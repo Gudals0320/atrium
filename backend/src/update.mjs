@@ -24,6 +24,7 @@ export const RESULT_FILE = 'last-update.json';
 export const JOB_FILE = 'swap-job.json';
 export const LAUNCHER = 'launch.mjs';
 export const LAUNCHER_CMD = 'Atrium.cmd';
+export const INSTALL_ICON = 'atrium.ico'; // P394: 설치 폴더의 아이콘 사본. 창의 다시 띄우기 아이콘(app/src/main/app-id.mjs)과 바로 가기가 쓴다
 export const STAGING_SUFFIX = '.staging';
 const TAG_RE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 export const CHANNELS = ['stable', 'dev']; // P70: 업데이트 채널. stable은 정식 릴리즈만, dev는 사전 릴리즈(dev 빌드)도
@@ -403,8 +404,8 @@ export function writeLauncher(dir, root) {
   fs.copyFileSync(path.join(root, 'app', 'scripts', 'launch.mjs'), path.join(dir, LAUNCHER));
   fs.writeFileSync(path.join(dir, LAUNCHER_CMD), '@echo off\r\nrem Atrium 실행기(P69). 바탕화면 바로가기가 부른다. current.json이 가리키는 버전의 창을 띄운다\r\nchcp 65001 >nul\r\nnode "%~dp0launch.mjs" %*\r\nif errorlevel 1 pause\r\n');
   const ico = path.join(root, 'app', 'assets', 'icon.ico');
-  if (fs.existsSync(ico)) fs.copyFileSync(ico, path.join(dir, 'atrium.ico'));
-  return { launcher: path.join(dir, LAUNCHER_CMD), icon: fs.existsSync(path.join(dir, 'atrium.ico')) ? path.join(dir, 'atrium.ico') : null };
+  if (fs.existsSync(ico)) fs.copyFileSync(ico, path.join(dir, INSTALL_ICON));
+  return { launcher: path.join(dir, LAUNCHER_CMD), icon: fs.existsSync(path.join(dir, INSTALL_ICON)) ? path.join(dir, INSTALL_ICON) : null };
 }
 
 export function readResult(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, RESULT_FILE), 'utf8')); } catch { return null; } }
