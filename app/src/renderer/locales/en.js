@@ -3492,4 +3492,10 @@ export default {
     escSet: 'You are notified if the parent has not answered within {n} min.',
     escOff: 'Sub-session questions will not notify you. The parent session answers them.',
   },
+  // P393: file and folder paths in terminal text
+  pathLink: {
+    hint: 'Ctrl+click to open, middle-click to show in File Explorer',
+    blocked: 'Not opened because it can run as a program. Shown in File Explorer instead ({name}).',
+    failed: 'Could not open it ({name}).',
+  },
 };

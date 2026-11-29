@@ -8,12 +8,36 @@
 //   그래서 여기서 mousedown(고르기보다 먼저 건 capture)에 마우스 밑 링크(Linkifier.currentLink, 밑줄 친 그 링크)를 잡고,
 //   여는 누르기면 고르기를 시작하지 않게 멈춘 뒤 mouseup이 같은 링크 위면 연다. Linkifier는 xterm 6.0.0 내부(_core._linkifier)라 판 올릴 때 확인한다.
 // - 연 누르기의 click은 판(React Flow)으로 보내지 않는다: Ctrl+누르기는 판에서 노드 여럿 고르기다.
+// - P393: 글 속 파일·폴더 경로(lib/paths.js). PC 창에서만(window.mt.pathStat이 있을 때, 휴대폰·원격 웹은 없다) 마우스를 올린 줄의 후보를
+//   창 main에 물어(있는 것만, 5초 캐시) 밑줄을 친다. 누르기 규칙은 lib/paths.js pathOpensOnClick 한 곳: Ctrl+누르기 = 열기(폴더 탐색기·파일 기본 앱),
+//   가운데 누르기 = 고른 채 탐색기. 여는 것과 실행 꼴 막기는 main(path-open.mjs)이 한다. 상대 경로 바탕은 attachTermLinks의 pathBases().
 import { cellLinks, opensOnClick } from './lib/links.js';
 import { openLink } from './open-link.js';
+import { cellPaths, absCandidates, pathOpensOnClick } from './lib/paths.js'; // P393
+import { toast } from './store.js';
 import { t } from './lib/i18n.js';
 
 const MAX_WRAP = 12; // 한 논리 줄로 이어 볼 감싼 줄 수 상한
 const CLICK_SWALLOW_MS = 700;
+const PATH_TTL_MS = 5000; // P393: 경로가 있는지 본 결과를 이만큼 둔다
+const PATH_MAX_PER_LINE = 24; // P393: 한 줄에서 main에 물을 절대 경로 수 상한
+
+// P393: PC 창(Electron preload)에만 경로 열기가 있다. 웹 어댑터(web.js)에는 없어 휴대폰·원격 창은 밑줄도 치지 않는다
+export const canPaths = () => typeof window !== 'undefined' && !!window.mt && typeof window.mt.pathStat === 'function' && typeof window.mt.pathOpen === 'function';
+const statCache = new Map(); // 절대 경로 → { kind: 'dir'|'file'|null, at }
+let homeDir = null, homeAsked = false;
+async function statPaths(list) {
+  const now = performance.now();
+  const need = list.filter((p) => { const c = statCache.get(p); return !c || now - c.at > PATH_TTL_MS; });
+  if (need.length) {
+    let kinds = [];
+    try { kinds = await window.mt.pathStat(need); } catch {}
+    need.forEach((p, i) => statCache.set(p, { kind: (kinds && kinds[i]) || null, at: performance.now() }));
+    if (statCache.size > 2000) for (const k of [...statCache.keys()].slice(0, 1000)) statCache.delete(k);
+  }
+  return (p) => (statCache.get(p) || {}).kind || null;
+}
+const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 
 // 버퍼 줄 y(1부터)가 든 논리 줄의 칸들
 function logicalCells(term, y) {
@@ -36,17 +60,22 @@ function logicalCells(term, y) {
 
 const sameLink = (a, b) => !!(a && b && a.text === b.text && a.range.start.x === b.range.start.x && a.range.start.y === b.range.start.y && a.range.end.x === b.range.end.x && a.range.end.y === b.range.end.y);
 
-export function attachTermLinks(term, host, { log } = {}) {
+export function attachTermLinks(term, host, { log, pathBases } = {}) {
   let pointerType = 'mouse', openedAt = 0, openedUrl = null, hintEl = null, pending = null;
+  const paths = canPaths() && typeof pathBases === 'function'; // P393
+  if (paths && !homeAsked && typeof window.mt.pathHome === 'function') { homeAsked = true; window.mt.pathHome().then((h) => { homeDir = h || null; }).catch(() => {}); }
   const lk = term._core && term._core._linkifier;
   const linkifier = () => (lk && ('currentLink' in lk ? lk : lk.value)) || null;
   if (!linkifier() && log) log('term_link_no_linkifier', {});
   const onPointerDown = (e) => { pointerType = e.pointerType || 'mouse'; };
   // 여는 누르기(PC Ctrl+누르기, 손가락 탭)가 링크 위에서 시작하면 글 고르기·판 고르기로 넘기지 않고 놓을 때 연다
+  // P393: 경로 링크는 pathOpensOnClick(Ctrl+왼쪽, 가운데)
   const onMouseDown = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 && e.button !== 1) return;
     const cur = linkifier() && linkifier().currentLink;
-    if (!cur || !opensOnClick(e, pointerType)) return;
+    if (!cur) return;
+    const opens = cur.link && cur.link.mtPath ? !!pathOpensOnClick(e, pointerType) : e.button === 0 && opensOnClick(e, pointerType);
+    if (!opens) return;
     e.stopImmediatePropagation(); e.preventDefault();
     pending = cur.link;
     window.addEventListener('mouseup', onMouseUp, true);
@@ -62,15 +91,16 @@ export function attachTermLinks(term, host, { log } = {}) {
   host.addEventListener('pointerdown', onPointerDown, true);
   host.addEventListener('mousedown', onMouseDown, true); // term-selection.js보다 먼저 건다(같은 요소의 capture는 건 차례로 돈다)
   host.addEventListener('click', onClick, true);
+  host.addEventListener('auxclick', onClick, true); // P393: 가운데 누르기로 연 것
 
   const hideHint = () => { if (hintEl) { hintEl.remove(); hintEl = null; } };
-  const showHint = (e, url) => {
+  const showHint = (e, url, text = t('urlLink.hint')) => {
     if (pointerType === 'touch' || pointerType === 'pen') return;
     hideHint();
     hintEl = document.createElement('div');
     hintEl.className = 'mt-link-hint';
     hintEl.dataset.role = 'link-hint';
-    hintEl.textContent = t('urlLink.hint');
+    hintEl.textContent = text;
     hintEl.title = url;
     hintEl.style.left = `${Math.round(e.clientX + 12)}px`;
     hintEl.style.top = `${Math.round(e.clientY + 16)}px`;
@@ -85,6 +115,42 @@ export function attachTermLinks(term, host, { log } = {}) {
     if (log) log('term_link_open', { how, ok, pointer: pointerType });
   };
 
+  // P393: 경로 열기(창 main). how: 'open'(폴더 탐색기·파일 기본 앱) | 'reveal'(고른 채 탐색기)
+  const activatePath = (e, abs, kind) => {
+    const how = pathOpensOnClick(e, pointerType);
+    if (!how) return;
+    const key = `${how}|${abs}`;
+    if (key === openedUrl && performance.now() - openedAt < CLICK_SWALLOW_MS) return;
+    openedAt = performance.now(); openedUrl = key;
+    hideHint();
+    window.mt.pathOpen({ path: abs, how }).then((r) => {
+      if (!r || !r.ok) toast(t('pathLink.failed', { name: baseName(abs) }));
+      else if (r.blocked) toast(t('pathLink.blocked', { name: baseName(abs) }));
+      if (log) log('term_path_open', { how, kind, ok: !!(r && r.ok), did: r && r.did, blocked: !!(r && r.blocked) });
+    }).catch(() => toast(t('pathLink.failed', { name: baseName(abs) })));
+  };
+  // 줄 y의 경로 링크(있는 것만). 후보마다 긴 것부터, 바탕 폴더 차례로 처음 있는 것
+  const pathLinks = async (cells, y) => {
+    let bases = [];
+    try { bases = pathBases() || []; } catch {}
+    const cands = cellPaths(cells).map((c) => ({ ...c, tries: c.tries.filter((tr) => tr.range.start.y <= y && tr.range.end.y >= y).map((tr) => ({ ...tr, abs: absCandidates(tr.path, { bases, home: homeDir }) })) })).filter((c) => c.tries.length);
+    const all = [...new Set(cands.flatMap((c) => c.tries.flatMap((tr) => tr.abs)))].slice(0, PATH_MAX_PER_LINE);
+    if (!all.length) return [];
+    const kindOf = await statPaths(all);
+    const out = [];
+    for (const c of cands) {
+      let hit = null;
+      for (const tr of c.tries) { const abs = tr.abs.find((a) => all.includes(a) && kindOf(a)); if (abs) { hit = { tr, abs, kind: kindOf(abs) }; break; } }
+      if (hit) out.push(hit);
+    }
+    return out.map(({ tr, abs, kind }) => ({
+      range: tr.range, text: abs, mtPath: true, decorations: { pointerCursor: true, underline: true },
+      activate: (e) => activatePath(e, abs, kind),
+      hover: (e) => showHint(e, abs, t('pathLink.hint')),
+      leave: hideHint,
+    }));
+  };
+
   term.options.linkHandler = {
     allowNonHttpProtocols: true, // http(s)가 아닌 것도 받아 open-link.js가 알림을 낸다
     activate: (e, text) => activate(e, text, 'osc8'),
@@ -93,14 +159,17 @@ export function attachTermLinks(term, host, { log } = {}) {
   };
   const provider = term.registerLinkProvider({
     provideLinks(y, cb) {
-      let links;
-      try { links = cellLinks(logicalCells(term, y)).filter((l) => l.range.start.y <= y && l.range.end.y >= y); } catch { links = []; }
-      cb(links.length ? links.map((l) => ({
+      let links, cells = [];
+      try { cells = logicalCells(term, y); links = cellLinks(cells).filter((l) => l.range.start.y <= y && l.range.end.y >= y); } catch { links = []; }
+      const urlLinks = links.map((l) => ({
         range: l.range, text: l.url, decorations: { pointerCursor: true, underline: true },
         activate: (e) => activate(e, l.url, 'text'),
         hover: (e) => showHint(e, l.url),
         leave: hideHint,
-      })) : undefined);
+      }));
+      if (!paths || !cells.length) { cb(urlLinks.length ? urlLinks : undefined); return; }
+      // P393: 경로는 main에 물어 본 뒤 함께 돌려준다(http 주소와 겹치지 않는다)
+      pathLinks(cells, y).catch(() => []).then((pl) => { const all = [...urlLinks, ...pl]; cb(all.length ? all : undefined); });
     },
   });
   return () => {
@@ -110,5 +179,6 @@ export function attachTermLinks(term, host, { log } = {}) {
     host.removeEventListener('mousedown', onMouseDown, true);
     window.removeEventListener('mouseup', onMouseUp, true);
     host.removeEventListener('click', onClick, true);
+    host.removeEventListener('auxclick', onClick, true);
   };
 }
