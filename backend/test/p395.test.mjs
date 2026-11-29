@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { applySchedHook, schedOf, schedList, schedHolds, schedView, cronNext, parseCron, SCHED_NEAR_MS, SCHED_STALE_MS, SCHED_CARRY } from '../src/cc-sched.mjs';
-import { sessionActivity, sessionSleepPlan, parseExitBackground, backgroundList, Sleeper, SLEEP_REASONS, isActivity } from '../src/sleep.mjs';
+import { sessionActivity, sessionSleepPlan, parseExitBackground, backgroundList, harnessWork, HARNESS_SETTLE_MS, agyTasksOf, Sleeper, SLEEP_REASONS, isActivity } from '../src/sleep.mjs';
 import { newRuntime, deriveState, applyTermStatus, applyAgentDetected, applyAgentReleased, applyHook } from '../src/state.mjs';
 import { transcriptPathFor } from '../src/launch.mjs';
 import { LoopEngine } from '../src/loops.mjs';
@@ -231,4 +231,56 @@ test('P395 루프: 때가 된 주기 차례는 시간 멈춤 판정보다 먼저
   const v2 = e2.create({ target: { kind: 'session', id: 's1', name: 'w1' }, prompt: 'p', trigger: { type: 'interval', every: '1h', immediate: false }, stop: { maxMs: '30m' } });
   r2.clock.t += 31 * MIN; e2.tick(r2.clock.t);
   assert.deepEqual([r2.sent.length, e2.loops.get(v2.loopId).stopReason], [0, 'max_time']);
+});
+
+// ---------- 다른 하네스의 뒤 셸(P246 harnessWork) ----------
+test('P395 Codex: 명령 도우미(codex-command-runner) 아래 셸은 뜬 직후(첫 지시)에 띄운 뒤 터미널이라도 센다. 뜰 때 함께 뜬 MCP 셸은 그대로 뺀다', () => {
+  const t = 1_000_000;
+  // 개발용 판 실측(Codex 0.171) 나무를 일반화: 셸 → node(codex 실행 껍데기) → codex.exe → codex-command-runner → powershell → ping
+  const procs = new Map([
+    [10, { pid: 10, ppid: 1, name: 'cmd.exe', created: t - 500 }],
+    [11, { pid: 11, ppid: 10, name: 'node.exe', created: t }],
+    [12, { pid: 12, ppid: 11, name: 'codex.exe', created: t + 50 }],
+    [13, { pid: 13, ppid: 12, name: 'cmd.exe', created: t + 900 }], // 뜰 때의 MCP 서버(cmd /c npx)
+    [14, { pid: 14, ppid: 13, name: 'node.exe', created: t + 950 }],
+    [15, { pid: 15, ppid: 12, name: 'codex-command-runner-0.171.0.exe', created: t + 18_600 }],
+    [16, { pid: 16, ppid: 15, name: 'powershell.exe', created: t + 18_630 }],
+    [17, { pid: 17, ppid: 16, name: 'PING.EXE', created: t + 18_800 }],
+  ]);
+  assert.equal(harnessWork(procs, 11, { harness: true }), 1, '뒤 터미널 하나');
+  procs.delete(16); procs.delete(17);
+  assert.equal(harnessWork(procs, 11, { harness: true }), 0, '명령이 끝나면 0(MCP 셸은 세지 않는다)');
+  // 도우미 없이 뜬 직후의 셸은 지금처럼 빼고, 30초 뒤의 셸은 센다
+  procs.set(20, { pid: 20, ppid: 12, name: 'powershell.exe', created: t + 5_000 });
+  assert.equal(harnessWork(procs, 11, { harness: true }), 0);
+  procs.set(21, { pid: 21, ppid: 12, name: 'bash.exe', created: t + HARNESS_SETTLE_MS + 1 });
+  assert.equal(harnessWork(procs, 11, { harness: true }), 1);
+});
+
+// ---------- AGY: 화면의 작업 줄(타이머·cron·데몬) ----------
+test('P395 AGY: 화면 아래 줄의 작업 수와 타이머·cron 줄을 읽는다(실측 화면을 일반화)', () => {
+  const foot = (n) => `? for shortcuts                                       auto · Gemini Flash · medium · ${n} task(s) · /tasks`;
+  const timer = ['> do it', '○ Scheduling 1 timer (600s: say TIMER)', '  scheduled', '────', '  ● [12:26:02] 10m timer running', '────', foot(1)].join('\n');
+  const cron = ['● Scheduling 1 cron (*/30 * * * *: say TICK)', '────', '  ● [12:27:00] cron (every 30 minutes) running', '────', foot(1)].join('\n');
+  const cmd = ['● Running ping', '────', '  ● [12:28:00] ping -n 400 127.0.0.1 running', '────', foot(1)].join('\n');
+  assert.deepEqual(agyTasksOf(timer), { n: 1, sched: 1 });
+  assert.deepEqual(agyTasksOf(cron), { n: 1, sched: 1 });
+  assert.deepEqual(agyTasksOf(cmd), { n: 1, sched: 0 }, '뒤 명령은 예약이 아니다(background)');
+  assert.deepEqual(agyTasksOf(['> hi', '  hello', '────', '? for shortcuts   auto · Gemini Flash · medium'].join('\n')), { n: 0, sched: 0 });
+  assert.equal(agyTasksOf('loading…'), null, '아래 줄이 없으면 모른다');
+});
+
+test('P395 AGY: 데몬 cron이 보이는 쉬는 AGY 세션은 scheduled로 막고, 뒤 명령만 보이면 background. 이번 실행 전에 잰 값은 버린다', () => {
+  const b = { sessions: new Map(), store: { saveRuntime() {}, addEvent() {} }, cfg: {}, log() {}, hooked: () => false, features: null };
+  const sl = new Sleeper(b, { timers: false });
+  const now = Date.now();
+  const s = { sessionId: 'g', name: 'g3', kind: 'agy', paneId: 'w:p', rt: { sleep: null, launchedAt: now - 60000 } };
+  sl.screenWork.set('g', { at: now - 1000, n: 1, sched: 1 });
+  assert.equal(sl.schedOn(s), true);
+  assert.equal(sl.bgAny(s), null, '예약은 뒤 일로 세지 않는다');
+  sl.screenWork.set('g', { at: now - 1000, n: 2, sched: 1 });
+  assert.deepEqual(sl.bgAny(s), { n: 1, via: 'process' });
+  sl.screenWork.set('g', { at: now - 120000, n: 1, sched: 1 });
+  assert.equal(sl.schedOn(s), false, '깨우기 전(이번 실행 전)에 잰 값은 버린다');
+  assert.equal(sl.schedOn({ ...s, kind: 'codex' }), false, 'Codex는 판이 읽을 예약이 없다');
 });
