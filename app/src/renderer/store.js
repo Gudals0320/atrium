@@ -62,6 +62,7 @@ const state = {
   threadBefore: null, // 다음 쪽을 읽을 seq
   threadOpen: false,
   loops: new Map(), // loopId → 루프
+  schedules: new Map(), // P397: 예약 번호 → 열린 판 예약(schedule.list, schedule.updated)
   settings: null, // { tray, language, … }. language를 받으면 화면 언어를 바꾼다(P16)
   launchers: null, // P33 호출자: { launchers: [{ id, name, harness, …, favorite, preview }], favorites: [id], harnesses }
   outputView: null, // { sessionId, turn } 출력 보기 창
@@ -304,6 +305,7 @@ export async function loadThread({ older = false } = {}) {
   putThread(r.items, { front: older });
 }
 export async function loadLoops() { const ls = await api.call('loop.list'); state.loops = new Map(ls.map((l) => [l.loopId, l])); changed(); }
+export async function loadSchedules() { const r = await api.call('schedule.list'); state.schedules = new Map(((r && r.schedules) || []).map((v) => [v.id, v])); changed(); } // P397
 
 api.on('$status', ({ status, detail }) => { state.conn = status; state.connDetail = detail || null; changed(); });
 api.on('$open', async (r) => {
@@ -333,7 +335,7 @@ async function loadAux() {
     changed();
     api.call('usage.get').then((v) => { state.usage = v; changed(); }).catch(() => {}); // P211: 옛 백엔드면 없다
     // P6c: Thread, 루프, 설정. P6b 전 백엔드면 없다(조용히 넘어간다)
-    await Promise.all([bootState().phone && !threadLoaded ? null : loadThread().catch(() => {}), loadLoops().catch(() => {}), api.call('settings.get').then((r) => { putSettings(r.settings); }).catch(() => {}), loadLaunchers(), loadDecisions()]); // P293: 휴대폰 부팅은 Thread를 받지 않는다(판 화면이 그려지면 ensureThread)
+    await Promise.all([bootState().phone && !threadLoaded ? null : loadThread().catch(() => {}), loadLoops().catch(() => {}), loadSchedules().catch(() => {}), api.call('settings.get').then((r) => { putSettings(r.settings); }).catch(() => {}), loadLaunchers(), loadDecisions()]); // P293: 휴대폰 부팅은 Thread를 받지 않는다(판 화면이 그려지면 ensureThread)
   }
 }
 onShowAll(() => { if (state.auxHeld && api.conn && api.conn.phase === 'open') loadAux().catch((e) => toast(t('store.loadFailed', { error: errText(e) }), 'error')); else { state.auxHeld = false; changed(); } });
@@ -420,6 +422,7 @@ api.on('kanban.removed', (d) => { state.kanbans = new Map(state.kanbans); state.
 api.on('thread.item', (it) => putThread([it]));
 api.on('loop.updated', (l) => { state.loops = new Map(state.loops); state.loops.set(l.loopId, l); changed(); });
 api.on('loop.removed', (d) => { state.loops = new Map(state.loops); state.loops.delete(d.loopId); changed(); });
+api.on('schedule.updated', (v) => { if (!v || v.id == null) return; state.schedules = new Map(state.schedules); if (v.status === 'active') state.schedules.set(v.id, v); else state.schedules.delete(v.id); changed(); }); // P397: 끝난 것(done·cancelled·failed)은 뺀다
 // P62: 웹 화면은 패스키로 확인이 바뀌면 세션 쿠키를 새 수명으로 다시 받는다(web.js passkeyMode)
 api.on('settings.updated', (v) => { const s = v.settings || v; try { if (s && window.mt && typeof window.mt.passkeyMode === 'function') window.mt.passkeyMode(s.remotePasskey); } catch {} putSettings(s); });
 // P33 호출자(왼쪽 레일 즐겨찾기, 설정의 호출자 탭, 새 세션 창). 옛 백엔드면 없다

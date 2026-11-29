@@ -33,6 +33,7 @@ import { NodeBoundary } from './ErrorBoundary.jsx';
 import { InterruptedBanner } from './SessionExtras.jsx';
 import { enterSession, markInteracted } from './touch.js';
 import { LoopBadge, SessionLoopList } from './Loops.jsx';
+import { ScheduleBadge, SessionScheduleList } from './Schedules.jsx'; // P397: 판 예약 배지·목록
 import { BranchBadge } from './Branch.jsx'; // P8(K4): "@lead의 워커 · 2단계"
 import { MergerTag } from './Merger.jsx'; // P268: merger 세션 꼬리표
 import { orchTag, sessionProgress, progressChip, progressRows, progressPopText } from './lib/orch.js'; // P296: 자체 오케스트레이션 표. P300: 안 진행 칩
@@ -123,7 +124,7 @@ function GitLine({ s }) {
 
 // P11: 콘솔 머리(목업): 종류 아이콘, 세션마다 다른 색 점, 이름(굵게), 표시들, 오른쪽에 상태 알약과 동작 아이콘.
 //   머리 높이와 글은 월드 28px·13px(P324: 배율과 상관없이 고정. 화면에서 8px 아래가 되는 배율부터는 틀 얼굴로 가린다)
-function Header({ s, onKill, onMenu, onLoops }) {
+function Header({ s, onKill, onMenu, onLoops, onScheds }) {
   const t = useT();
   const waiting = s.state === 'waiting' || s.state === 'trust_wait';
   useTick(waiting);
@@ -153,7 +154,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       <DecisionMark sessionId={s.sessionId} />
       <ManagerChip sessionId={s.sessionId} />
       {/* 표시들은 좁으면 먼저 잘린다(이름이 먼저 보이게) */}
-      <span className="mt-head-badges"><Badges s={s} /><Origin s={s} /><BranchBadge s={s} /><LoopBadge s={s} onClick={onLoops} /></span>
+      <span className="mt-head-badges"><Badges s={s} /><Origin s={s} /><BranchBadge s={s} /><LoopBadge s={s} onClick={onLoops} /><ScheduleBadge s={s} onClick={onScheds} /></span>
       <span className="mt-node-sp" />
       <RecordChip sessionId={s.sessionId} /> {/* P334: 일 기록 */}
       {s.output && s.output.long && <button className="mt-btn small nodrag mt-output-btn" data-action="output-open" title={t('node.outputTitle', { n: s.output.chars })} onClick={() => setOutputView({ sessionId: s.sessionId, turn: null })}>{t('node.output')}</button>}
@@ -337,6 +338,7 @@ function NodeMenu({ s, docked, onClose }) {
       {s.state === 'sleeping' && <div className="mt-menu-row"><button className="mt-btn small" data-action="wake" disabled={!!s.waking} onClick={() => { onClose(); wakeSession(s.sessionId); }}><Icon name="moon" />{t(sleptAlone(s) ? 'sessionSleep.menuWake' : 'sleep.menuWake')}</button><span className="dim">{t(sleptAlone(s) ? 'sessionSleep.menuWakeHint' : 'sleep.menuWakeHint')}</span></div>}
       <ForkSdkRow s={s} onClose={onClose} />{/* P360: Claude Code 세션의 대화를 SDK(API 크레딧)로 갈라 연다 */}
       {s.kind !== 'shell' && <div className="mt-menu-row"><button className="mt-btn small" data-action="loop-new" onClick={() => { onClose(); openDialog({ kind: 'loop', target: { session: s.sessionId } }); }}>{t('node.loopNew')}</button><span className="dim">{t('node.loopNewHint')}</span></div>}
+      {s.kind !== 'shell' && <div className="mt-menu-row"><button className="mt-btn small" data-action="schedule-new" onClick={() => { onClose(); openDialog({ kind: 'schedule', target: { session: s.sessionId } }); }}>{t('sched.menu')}</button><span className="dim">{t('sched.menuHint')}</span></div>}{/* P397 */}
       {/* P68: 리드의 하위 세션(워커)을 워크트리가 달라도 한 덩어리로 */}
       {s.branch && s.branch.children >= 2 && <div className="mt-menu-row"><button className="mt-btn small" data-action="dock-workers" onClick={() => api.call('dock.workers', { lead: s.sessionId }).then((r) => { onClose(); toast(t('dockWorkers.done', { n: (r.workers || []).length })); }, (e) => toast(errText(e), 'error'))}>{t('dockWorkers.action')}</button><span className="dim">{t('dockWorkers.hint', { n: s.branch.children })}</span></div>}
       {/* P81: 부모가 있으면 부모에서 떼기 → P159: 일 부모(위 세션)가 있으면 독립으로 두기(child-kill·잠재우기 묶음에서 빠지고 작업 완료로 센다, 계보는 남는다) */}
@@ -548,6 +550,7 @@ function SessionNodeInner({ id, selected }) {
   }, [killAsk, id]);
   const [menu, setMenu] = useState(false);
   const [loopsOpen, setLoopsOpen] = useState(false);
+  const [schedsOpen, setSchedsOpen] = useState(false); // P397
   const docked = useStore((st) => dockOf(id));
   // P23: 이 덩어리 안 세션끼리 연결이 있으면 가운데 점이 보인다(Docks.jsx DockLinks가 점끼리 선을 겹쳐 그린다)
   const dockLinked = useStore((st) => { const d = dockOf(id); if (!d) return false; for (const l of st.links.values()) if (d.members.includes(l.from) && d.members.includes(l.to)) return true; return false; });
@@ -600,7 +603,7 @@ function SessionNodeInner({ id, selected }) {
       {/* P23: 덩어리 안에서는 가장자리 손잡이 대신 가운데 점으로 잇는다(분할선과 겹치지 않게, 잇기 모드에서만 끈다) */}
       {docked && <Handle type="source" position={Position.Top} id="c" className="mt-handle h-c nodrag" title={t('dock.dotTitle')} />}
       {runsRing(tier, face) && <RunRing w={n.w} h={n.h} />}
-      {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onLoops={() => setLoopsOpen((o) => !o)} />}
+      {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onLoops={() => setLoopsOpen((o) => !o)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
       {!far && <GitLine s={s} />}
       {far && (s.state === 'waiting' || s.state === 'trust_wait') && (face === 'icon' || shortNode) && <AskCallout s={s} />}
@@ -623,6 +626,7 @@ function SessionNodeInner({ id, selected }) {
         {killing && <KillConfirm s={s} onClose={() => setKilling(false)} />}
         {menu && <NodeMenu s={s} docked={!!docked} onClose={() => setMenu(false)} />}
         {loopsOpen && <SessionLoopList s={s} onClose={() => setLoopsOpen(false)} />}
+        {schedsOpen && <SessionScheduleList s={s} onClose={() => setSchedsOpen(false)} />}
       </div>
     </div>
   );

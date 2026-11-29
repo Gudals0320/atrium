@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('mt', {
   pathStat: (list) => ipcRenderer.invoke('mt:pathStat', list), // P393
   pathOpen: (req) => ipcRenderer.invoke('mt:pathOpen', req), // P393: { path, how: 'open'|'reveal' }
   pathHome: () => ipcRenderer.invoke('mt:pathHome'), // P393
+  loginItem: () => ipcRenderer.invoke('mt:loginItem'), // P397: 로그인 때 트레이로 켜기 { available, reason, on }
+  setLoginItem: (on) => ipcRenderer.invoke('mt:setLoginItem', on), // P397
   setZoom: (f) => webFrame.setZoomFactor(clampZoom(f)), // P45: 화면 배율
   zoomFactor: () => webFrame.getZoomFactor(),
   onNavigate: (fn) => { const h = (_e, id) => fn(id); ipcRenderer.on('mt:navigate', h); return () => ipcRenderer.removeListener('mt:navigate', h); },

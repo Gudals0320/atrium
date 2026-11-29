@@ -43,6 +43,7 @@ export const ITEMS = [
   { id: 'workLight', page: 'general', name: 'workLight.name', hint: 'workLight.hint', note: 'workLight.note' },
   { id: 'gazeTag', page: 'general', name: 'gaze.name', hint: 'gaze.hint', note: 'gaze.note' }, // P354
   { id: 'tray', page: 'general', name: 'settings.trayName', hint: 'settings.tray', note: 'settings.trayNote' },
+  { id: 'loginStart', page: 'general', name: 'loginStart.name', hint: 'loginStart.hint', note: 'loginStart.note' }, // P397: PC 창만 그린다(웹에는 칸이 없다)
   { id: 'updateCheck', page: 'general', name: 'update.checkName', hint: 'update.checkHint', note: 'update.note' },
   { id: 'updateChannel', page: 'general', name: 'update.channelName', hint: 'update.channelDevHint', parent: 'updateCheck' },
   { id: 'launchers', page: 'launchers', name: 'launchers.tab', hint: 'launchers.note' },

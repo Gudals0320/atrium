@@ -164,7 +164,7 @@ export function attachFeatures(b, { timers = true } = {}) {
     'launcher.parse': async (p) => f.launchers.parse({ ...p, kinds: await b.adapter.agentKinds().then((ks) => ks.map((k) => k.kind)).catch(() => []) }),
   };
   // 세션 요약에 덧붙이는 값: 긴 답인지(출력 보기), 켜진 루프 수(노드 배지)
-  f.summaryExtra = (s) => ({ output: { long: isLongAnswer(s.rt.lastAnswer), chars: typeof s.rt.lastAnswer === 'string' ? s.rt.lastAnswer.length : 0 }, loops: f.loops.activeCount(s.sessionId) });
+  f.summaryExtra = (s) => ({ output: { long: isLongAnswer(s.rt.lastAnswer), chars: typeof s.rt.lastAnswer === 'string' ? s.rt.lastAnswer.length : 0 }, loops: f.loops.activeCount(s.sessionId), sched: f.schedules ? f.schedules.schedOf(s.sessionId) : null }); // P397: sched(판 예약 배지)
   f.stop = () => { if (f.piPrefetch) clearTimeout(f.piPrefetch); f.loops.stop(); f.schedules.stop(); }; // P396
   return f;
 }

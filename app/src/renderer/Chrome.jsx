@@ -20,6 +20,7 @@ import { createItem } from './Memo.jsx';
 import { arrangeBoard, BOARD_ARRANGED } from './Regions.jsx'; // P31: 칩의 정리는 판 전체
 import { toggleSidebar, openArchiveBox, useSide } from './Sidebar.jsx';
 import { LoopList } from './Loops.jsx';
+import { ScheduleSection } from './Schedules.jsx'; // P397
 import { useDialog } from './dialog.js'; // P52
 import { useInbox } from './InboxBar.jsx';
 import { DecisionPill } from './Decisions.jsx'; // P284: 결정 카드
@@ -415,8 +416,9 @@ export function LoopsPanel({ onClose }) {
   const now = useNow();
   const list = [...loops.values()];
   const box = useDialog(onClose, { modal: false }); // P52: 떠 있는 창. Esc로 닫는다
-  if (!list.length) return <div ref={box} className="mt-loops-panel"><div className="mt-loop-list" data-role="loop-list"><div className="mt-card-head"><span className="mt-card-title">{t('loops.title')}</span><button className="mt-card-min" onClick={onClose}><Icon name="x" /></button></div><div className="dim">{t('loops.panelEmpty')}</div></div></div>;
-  return <div ref={box} className="mt-loops-panel"><LoopList loops={list} now={now} onClose={onClose} /></div>;
+  // P397: 루프 아래에 판 예약 절(ScheduleSection, 판 전체·다음 때 순)
+  if (!list.length) return <div ref={box} className="mt-loops-panel"><div className="mt-loop-list" data-role="loop-list"><div className="mt-card-head"><span className="mt-card-title">{t('loops.title')}</span><button className="mt-card-min" onClick={onClose}><Icon name="x" /></button></div><div className="dim">{t('loops.panelEmpty')}</div></div><ScheduleSection /></div>;
+  return <div ref={box} className="mt-loops-panel"><LoopList loops={list} now={now} onClose={onClose} /><ScheduleSection /></div>;
 }
 
 // ---------- 아래 ----------
