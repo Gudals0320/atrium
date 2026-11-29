@@ -331,3 +331,26 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 /* P384: 부모 처리 중인 하위 질문 카드(흐리게, 꼬리표) */
 .mt-mp-card.need.held { opacity: 0.6; background: transparent; }
 .mt-mp-held { margin-top: 6px; font-size: 0.8125rem; color: var(--text-2); }
+/* P391: 휴대폰 세션 화면 음성 입력 줄. 휴대폰 페이지(P353·P355)는 styles.css를 읽지 않아 P165·P176이 정한 것이 빠졌었다.
+   - 입력 줄은 줄바꿈 flex: 녹음 중 미확정 글 줄(.mt-voice-live, flex 0 0 100%)이 입력 줄 안 첫 줄을 차지하고 마이크·입력칸·스티어링·보내기는 그 아래 줄 그대로.
+     줄바꿈이 없으면 그 줄이 단추들을 화면 오른쪽 밖으로 밀어내 멈추기·보내기가 사라졌다(옛 휴대폰 판 .mt-ph-input은 wrap)
+   - 마이크 아이콘은 선 아이콘(styles.css .mt-i가 없으면 검게 채워진다), 듣는 중은 빨간 색과 점, 시작 중·멈추는 중은 점선(P165)
+   - 녹음 알약(P176): 마이크 단추가 가려지면 화면 위 가운데에 뜬다. 모양은 styles.css와 같다. 움직임 없음 */
+.mt-mp-input { flex-wrap: wrap; }
+.mt-mp-input .mt-voice-live { box-sizing: border-box; } /* 너비 100%에 좌우 여백을 넣는다(넘치면 오른쪽 끝 글이 화면 밖) */
+.mt-mp-session:has(.mt-mp-input .mt-voice-live) .mt-ms-termarea { min-height: 56px; } /* 미확정 글 줄(24px)은 터미널 칸의 최소 높이(80px)에서 빌린다: 키보드가 열렸거나 가로인 낮은 화면에서도 녹음 중 입력 줄 단추가 쉬는 때보다 아래로 밀리지 않는다 */
+.mt-mp-input .mt-voice-btn { position: relative; cursor: pointer; }
+.mt-mp-input .mt-voice-btn .mt-i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; display: block; }
+.mt-mp-input .mt-voice-btn[data-state="connecting"], .mt-mp-input .mt-voice-btn[data-state="stopping"] { color: var(--chrome-text-3); border-style: dashed; }
+.mt-mp-input .mt-voice-btn[data-state="listening"] { border-color: var(--badge); color: var(--badge-text); background: var(--badge-bg); }
+.mt-mp-input .mt-voice-btn[data-state="error"] { border-color: var(--bad); color: var(--bad); }
+.mt-mp-input .mt-voice-dot { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; border-radius: 50%; background: var(--badge); box-shadow: 0 0 0 2px var(--chrome-bg); }
+.mt-voice-pill { position: fixed; top: calc(8px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); z-index: 2147483000;
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 11px; border-radius: 15px; cursor: pointer;
+  border: 1px solid var(--badge); background: var(--chrome-bg-2, var(--panel)); color: var(--chrome-text, var(--text)); font: inherit; font-size: 12.5px; line-height: 1;
+  box-shadow: 0 0 0 3px var(--badge-bg), var(--panel-shadow, none); white-space: nowrap; max-width: calc(100vw - 32px); }
+.mt-voice-pill-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--badge); flex: none; }
+.mt-voice-pill[data-state="connecting"] .mt-voice-pill-dot, .mt-voice-pill[data-state="stopping"] .mt-voice-pill-dot { background: transparent; border: 1.5px dashed var(--badge); }
+.mt-voice-pill-label { overflow: hidden; text-overflow: ellipsis; }
+.mt-voice-pill-time { font-variant-numeric: tabular-nums; color: var(--badge-text); font-weight: 600; }
+.mt-voice-pill-stop { padding: 4px 9px; border-radius: 11px; background: var(--badge); color: #fff; font-weight: 600; }

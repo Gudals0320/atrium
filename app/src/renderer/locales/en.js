@@ -3503,4 +3503,10 @@ export default {
     muteTitle: 'Close this card and make no new PC CPU card for 30 minutes.',
     muted: 'No PC CPU cards for 30 minutes',
   },
+  // P393: file and folder paths in terminal text
+  pathLink: {
+    hint: 'Ctrl+click to open, middle-click to show in File Explorer',
+    blocked: 'Not opened because it can run as a program. Shown in File Explorer instead ({name}).',
+    failed: 'Could not open it ({name}).',
+  },
 };
