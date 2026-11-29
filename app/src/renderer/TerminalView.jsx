@@ -25,6 +25,7 @@ import { api } from './api.js';
 import { useStore, getState, takePendingInput, pendingFor } from './store.js';
 import { earlyInput } from './lib/term-early.js'; // P358: 휴대폰 페이지에서 붙기 전에 친 글
 import { wrapPaste, wheelToSgr, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
+import { copyPayload, wantsRaw } from './lib/term-table.js';
 import { findShift, bigChange, historyAbove, scrollUpSeq, serializeScreen, stripAnsi } from './lib/term-select.js';
 import { TermSelection } from './term-selection.js';
 import { TouchSelect, writeClipboard } from './term-touch.js'; // P151: 휴대폰 웹의 길게 눌러 고르기
@@ -267,22 +268,23 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       term, host, mode: shell ? 'buffer' : 'live',
       sendWheel: (steps, c) => { if (wheelMode() === 'report') sendMouse(sgrWheel(steps, c.cell + 1, c.row + 1, term.cols, term.rows), 'edge'); }, // P126: 마우스 추적을 끈 프로그램에는 보내지 않는다. P135: 보고 바이트 상한
       onActivate: () => { if (onActivateRef.current) onActivateRef.current(); },
-      onSelectEnd: () => { const text = sel.text(); if (copyOnRelease({ hasSelection: sel.has(), text })) copySel(text, 'select'); }, // P125: 끌어 고르면 바로 복사
+      onSelectEnd: ({ shiftKey } = {}) => { const text = sel.text(); if (copyOnRelease({ hasSelection: sel.has(), text })) copySel('select', { shiftKey }); }, // P125: 끌어 고르면 바로 복사
       log: (name, d) => perfLog(name, { sessionId, ...d }),
     });
     // P42·P125: 고른 글 전체(화면 밖으로 나간 부분까지)를 복사한다. 선택은 남긴다(clearsSelection: 복사로는 지우지 않음)
-    function copySel(raw, how) {
-      const text = copyText(raw);
-      navigator.clipboard.writeText(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how }); flash('terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
+    // P406: 고른 글에 표가 있으면 Markdown 표로 바꿔 복사한다(lib/term-table.js). 원래 글 몸짓(wantsRaw)이면 그대로
+    function copySel(how, { shiftKey = false } = {}) {
+      const { text, table } = copyPayload(sel.lines(), { raw: wantsRaw({ how, shiftKey }) });
+      navigator.clipboard.writeText(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how, table }); flash(table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
     }
     st.sel = sel;
     // P151: 손가락 고르기. 복사는 막대에서 하고(클립보드 API, 안 되면 execCommand), 복사하면 고르기를 끝낸다
     if (touchSelectRef.current) {
       const ts = new TouchSelect({ sel, wrap: host.parentElement || host, owner: sessionId, onUi: setTouchUi, log: (name, d) => perfLog(name, { sessionId, ...d }) });
       ts.copy = () => {
-        const text = copyText(sel.text());
-        if (!text.trim()) { ts.close('touch-copy-empty'); return; }
-        writeClipboard(text).then((how) => { perfLog('term_copy', { sessionId, chars: text.length, how: `touch-${how}` }); flash('terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
+        if (!copyText(sel.text()).trim()) { ts.close('touch-copy-empty'); return; }
+        const { text, table } = copyPayload(sel.lines(), { raw: wantsRaw({ how: 'touch' }) }); // P406: 표는 Markdown으로
+        writeClipboard(text).then((how) => { perfLog('term_copy', { sessionId, chars: text.length, how: `touch-${how}`, table }); flash(table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
         ts.close('touch-copy');
       };
       st.touch = ts;
@@ -300,7 +302,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       if (a === 'copy') {
         // P42: 화면 밖으로 나간 부분까지 고른 글 전체. 일하는 중에도 프레임이 선택을 지우지 않는다.
         // P125: 고른 글이 있으면 Ctrl+C는 복사만 하고 ^C를 보내지 않는다. 선택을 남겨 다시 눌러도 복사다(세션이 끝나지 않는다)
-        copySel(sel.text(), 'key');
+        copySel('key', { shiftKey: e.shiftKey }); // P406: Ctrl+Shift+C면 원래 글(RAW_COPY 'ctrl-shift-c')
         e.preventDefault(); return false;
       }
       return true;

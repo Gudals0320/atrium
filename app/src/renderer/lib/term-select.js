@@ -135,7 +135,14 @@ export const emptyRange = (a, b) => !a || !b || (a.line === b.line && a.col === 
 
 // 고른 글. 줄마다 끝 빈칸을 빼고 \r\n으로 잇는다(지금의 복사 규칙). lineAt(i) → 칸 배열 또는 null
 export function rangeText(lineAt, a, b, cols) {
-  if (emptyRange(a, b)) return '';
+  return rangeLines(lineAt, a, b, cols).map((l) => l.text).join('\r\n');
+}
+// P406: 고른 줄마다 { text(rangeText의 그 줄), cells(고른 칸만, 앞쪽 안 고른 칸은 빈칸이라 열 자리가 화면과 같다), wrapped(앞 줄이 감겨 이어진 줄) }.
+// wrappedAt(i): 셸 버퍼의 xterm isWrapped(없으면 false). 표를 Markdown으로 바꿀 때 쓴다(lib/term-table.js)
+// soft: 셸 버퍼면 true. 터미널 서버가 다시 그린 프레임은 감김 표시(isWrapped)를 잃으므로 둘째 줄부터 soft(감김일 수 있음)로 적는다.
+//   어느 줄을 이을지는 lib/term-table.js가 표 꼴을 보고 정한다
+export function rangeLines(lineAt, a, b, cols, wrappedAt = () => false, { soft = false } = {}) {
+  if (emptyRange(a, b)) return [];
   const [s, e] = orderRange(a, b);
   const out = [];
   for (let L = s.line; L <= e.line; L++) {
@@ -143,9 +150,10 @@ export function rangeText(lineAt, a, b, cols) {
     let c0 = L === s.line ? s.col : 0;
     const c1 = L === e.line ? e.col : cols;
     if (c0 > 0 && cells[c0] === '') c0--; // 넓은 글자의 오른쪽 반에서 시작하면 그 글자부터
-    out.push(cells.slice(c0, c1).join('').replace(/\s+$/, ''));
+    const picked = cells.slice(0, c1).map((c, i) => (i < c0 ? ' ' : c));
+    out.push({ text: cells.slice(c0, c1).join('').replace(/\s+$/, ''), cells: picked, wrapped: L > s.line && !!wrappedAt(L), soft: soft && L > s.line });
   }
-  return out.join('\r\n');
+  return out;
 }
 
 // 보이는 문서 줄 first..last 안의 부분을 xterm select(col, row, length)로 바꾼다(row = 문서 줄 - rowBase). 보이는 부분이 없으면 null

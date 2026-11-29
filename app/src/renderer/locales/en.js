@@ -3567,4 +3567,8 @@ export default {
     off: 'Atrium does not start when you sign in',
     why: { dev: 'Not available on a development board (it does not change your sign-in items).', repo: 'Not available in a window started from the repository. Turn it on in the installed Atrium.', error: 'Could not read the sign-in item.', blocked: 'On here, but turned off in Task Manager › Startup apps, so it will not start at sign-in.' },
   },
+  // P406: the selected table was copied as a Markdown table (drag, Ctrl+C, phone copy bar). Ctrl+Shift+C copies the original text (terminal.copied)
+  termTable: {
+    copied: 'Copied the table as Markdown',
+  },
 };

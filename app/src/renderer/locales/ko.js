@@ -3571,4 +3571,8 @@ export default {
     off: '로그인할 때 Atrium을 켜지 않습니다.',
     why: { dev: '개발용 보드에서는 켤 수 없습니다(사용자 로그인 항목을 바꾸지 않습니다).', repo: '저장소에서 띄운 창에서는 켤 수 없습니다. 설치한 Atrium에서 켭니다.', error: '로그인 항목을 읽지 못했습니다.', blocked: '켜 두었지만 작업 관리자 › 시작 앱에서 꺼져 있어 로그인할 때 켜지지 않습니다.' },
   },
+  // P406: 고른 표를 Markdown 표로 바꿔 복사했을 때(끌어 고르기·Ctrl+C·휴대폰 복사 막대). Ctrl+Shift+C는 원래 글(terminal.copied)
+  termTable: {
+    copied: '표를 Markdown으로 복사했습니다',
+  },
 };
