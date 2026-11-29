@@ -90,20 +90,22 @@ test('P395 끝남: claude가 끝나면 rt.sched를 비우고 끝난 때의 목�
   assert.equal(rt.sched, null); assert.equal(rt.schedLast.why, 'released');
 });
 
-test('P395 판정: 예약은 잠재우지 않는 일(scheduled)이고 손으로도 막는다. 이 단위는 문턱과 상관없이 막는다(옮겨 싣기 전)', () => {
+test('P395 판정: 예약은 잠재우지 않는 일(scheduled)이다. P398: 옮겨 싣기를 켜 Claude Code는 문턱(10분) 안만 막고, 손으로 잠재울 때는 옮겨 실을 것이 있으면 막지 않는다', () => {
   assert.ok(SLEEP_REASONS.includes('scheduled')); assert.equal(isActivity('scheduled'), true);
   const x = { kind: 'claude', state: 'ready', sched: true };
   assert.equal(sessionActivity(x), 'scheduled');
-  assert.equal(sessionActivity(x, { mode: 'hand' }), 'scheduled');
+  assert.equal(sessionActivity(x, { mode: 'hand' }), 'scheduled', '옮겨 실을 수 없는 예약(AGY)은 손으로도 막는다');
+  assert.equal(sessionActivity({ ...x, schedCarry: true }, { mode: 'hand' }), null, 'P398: 손으로 잠재우면 옮겨 싣는다(D3 (a))');
+  assert.equal(sessionActivity({ ...x, schedCarry: true }), 'scheduled', '저절로는 문턱 안이면 막는다');
   assert.equal(sessionActivity({ ...x, bg: true }), 'background', '뒤 일이 먼저(P105 그대로)');
   assert.equal(sessionSleepPlan({ name: 'a', kind: 'claude', hooked: true, convKnown: true, state: 'ready', sched: true, idleSince: 0 }, { now: 100 * MIN, afterMs: MIN }).why, 'scheduled');
-  // 문턱은 한 곳의 상수. 옮겨 싣기(SCHED_CARRY)가 켜지기 전에는 먼 예약도 막는다
+  // 문턱은 한 곳의 상수. P398: 옮겨 싣기(SCHED_CARRY)를 켰다 → 10분 밖은 막지 않는다(잠재울 때 판 예약으로 옮겨 싣는다)
   const rt = newRuntime({ kind: 'claude', hooked: true }); const now = Date.now();
   applyHook(rt, wake(now, 3600), now);
-  assert.equal(SCHED_NEAR_MS, 10 * MIN); assert.equal(SCHED_CARRY, false);
-  assert.equal(schedHolds(rt, now), true);
-  assert.equal(schedHolds(rt, now, { carry: true }), false, '켜지면 10분 밖은 막지 않는다(다음 단위)');
-  assert.equal(schedHolds(rt, now + 55 * MIN, { carry: true }), true);
+  assert.equal(SCHED_NEAR_MS, 10 * MIN); assert.equal(SCHED_CARRY, true);
+  assert.equal(schedHolds(rt, now), false);
+  assert.equal(schedHolds(rt, now, { carry: false }), true, '끄면 먼 예약도 막는다');
+  assert.equal(schedHolds(rt, now + 55 * MIN), true, '10분 안이 되면 막는다');
 });
 
 test('P395 확인 창: /exit 확인 창의 scheduled task 줄을 센다(안내 줄은 세지 않음)', () => {
@@ -172,8 +174,10 @@ test('P395 불변식: 예약이 걸린 쉬는 세션에 판은 /exit도 Esc도 �
   const st = sl.status().repos[0];
   assert.equal(st.why, 'scheduled'); assert.equal(st.who, 'a1');
   await assert.rejects(sl.sleep(s, { by: 'auto' }), (e) => e.code === 'sleep_scheduled' && e.key === 'sleepRefused' && e.vars.reason.key === 'sleepWhy_scheduled');
-  await assert.rejects(sl.sleepRepoHand({ session: 'a1' }), (e) => e.code === 'sleep_scheduled' && /예약된 작업/.test(e.message));
-  assert.equal(exits(calls) + escs(calls), 0, '손으로 잠재워도 키를 보내지 않고 까닭을 알린다');
+  // P398: 손으로 잠재우면 옮겨 싣는다. 판 예약이 없는(실을 수 없는) 판이면 키를 보내기 전에 거절한다(옮겨 싣기 흐름은 p398.test.mjs)
+  const hand = await sl.sleepRepoHand({ session: 'a1' });
+  assert.equal(hand.slept, 0); assert.equal(hand.skipped[0].reason, 'sleep_scheduled');
+  assert.equal(exits(calls) + escs(calls), 0, '손으로 잠재워도 실을 수 없으면 키를 보내지 않는다');
   assert.equal(deriveState(s.rt).state, 'ready');
   // 깨우기가 지나 낡으면(Stop 없이 Esc로 지워진 경우와 같다) 지금처럼 잠든다
   s.rt.sched.items[0].at = now - SCHED_STALE_MS - 1000;

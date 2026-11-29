@@ -202,3 +202,15 @@ export function dshLaunchFiles({ dir, sessionId, prompt, uploadLog = false }) {
   const patch = `${d}/${String(sessionId).replace(/[^A-Za-z0-9_.-]/g, '_')}.patch.yml`;
   return { patch, files: [{ file: plugin, text: DSH_BOARD_PLUGIN }, { file: patch, text: dshPatchText({ prompt, pluginFile: plugin, uploadLog }) }] };
 }
+
+// P398: 지금 도는 job 수(run_in_background로 띄운 뒤 일). 기록의 job/registered(startedAt)에서 job/settled를 뺀다. since(이번 실행이 뜬 때) 전에 시작한 job은 옛 실행의 것이라 세지 않는다
+// (프로세스가 꺼져 settled가 없는 job이 남는다). 판은 dsh가 뜬 뒤 30초 안에 띄운 job을 프로세스 나무로 가르지 못한다(도우미가 이름 없는 node라 시작 때의 MCP 셸과 같다). 순수 함수 → 수
+export function dshJobsOf(events = [], since = 0) {
+  const open = new Map();
+  for (const e of events || []) {
+    if (!e || typeof e !== 'object' || !e.data || !e.data.jobId) continue;
+    if (e.type === 'job/registered') { const at = Number(e.data.startedAt ?? e.time ?? 0); if (at >= since) open.set(String(e.data.jobId), at); }
+    else if (e.type === 'job/settled') open.delete(String(e.data.jobId));
+  }
+  return open.size;
+}

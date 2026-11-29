@@ -142,7 +142,7 @@ export function applyHook(rt, body, now = Date.now()) {
     case 'SessionEnd':
       rt.sessionEnd = { reason: body.reason || null, at: now };
       rt.bg = null;
-      if (body.reason !== 'clear') endSched(rt, now, `session_end:${body.reason || '-'}`); // P395: /clear는 예약을 이어 간다(다음 Stop 목록이 맞춘다)
+      if (body.reason !== 'clear') endSched(rt, now, `session_end:${body.reason || '-'}${rt.exitRequested || rt.boardExit ? ':requested' : ''}`); // P395: /clear는 예약을 이어 간다(다음 Stop 목록이 맞춘다). P398: 판이 끄라고 했는가
       break;
     case 'SubagentStop': // 상태는 바꾸지 않는다(E2 2.4). P322: 끝난 서브에이전트(agent_id)를 적어 두어 칩이 바로 "끝"으로 본다
       if (body.agent_id) rt.subStops = [...(rt.subStops || []).slice(-31), String(body.agent_id)];
@@ -233,6 +233,7 @@ export function applyAgentDetected(rt, now = Date.now()) {
   rt.term.present = true;
   if (rt.exit) { rt.bg = null; if (rt.sched) endSched(rt, now, 'relaunch'); } // P92: 다시 뜬 claude에는 뒤 일이 없다. P395: 예약도
   if (rt.exit) { rt.exit = null; rt.phase = 'starting'; rt.launchedAt = now; rt.hooksSinceLaunch = 0; rt.sessionEnd = null; }
+  if (rt.sched && rt.launchedAt && (rt.sched.at || 0) < rt.launchedAt) endSched(rt, now, 'relaunch'); // P398: 판이 꺼진 동안 패널째 잃고(PC 꺼짐) 다시 띄운 claude. 예약은 옛 프로세스의 것
 }
 
 // P125: 사람이 스스로 끝낸 것으로 보는 SessionEnd 까닭(입력 칸의 Ctrl+C 두 번·Ctrl+D·/exit, /logout)과 종료 코드.
@@ -266,9 +267,9 @@ export function applyAgentReleased(rt, now = Date.now(), { termStopping = false,
   rt.turnError = null; // P383
   rt.worktreeExit = null;
   rt.bg = null; // P92: claude가 끝나면 뒤 일도 끝난다
-  if (rt.sched) endSched(rt, now, 'released'); // P395: 세션 안 예약도 함께 끝난다(끝난 때의 목록은 rt.schedLast)
   const reason = rt.sessionEnd && rt.sessionEnd.reason;
   const requested = !!(rt.exitRequested || rt.boardExit);
+  if (rt.sched) endSched(rt, now, requested ? 'released_requested' : 'released'); // P395: 세션 안 예약도 함께 끝난다(끝난 때의 목록은 rt.schedLast). P398: 판이 끄라고 하지 않은 끝만 다시 건다(rearmPlan)
   const kind = exitKind({ reason, termStopping, before, hooked: rt.hooked, hooksSinceLaunch: rt.hooksSinceLaunch, launchPending: rt.term.launchPending, requested, exitCode });
   rt.exitRequested = false;
   rt.exit = { kind, reason: reason || null, at: now, ...(exitCode != null ? { code: exitCode } : {}), ...(requested ? { requested: true } : {}), ...(kind === 'trust_declined' && before !== 'trust_wait' ? { guessed: true } : {}) }; // P337: 신뢰 질문을 보지 못하고 짐작한 신뢰 거부

@@ -74,6 +74,7 @@ import { WorktreeSessions } from './worktree-session.mjs'; // P321: 빠른 워�
 import { writeHarnessFiles, writeTokenFile, tokenFileOf } from './launch.mjs'; // P115
 import { attachDesktopImport } from './desktop-import.mjs'; // P34: 데스크톱 앱 세션 가져오기
 import { attachUpdater } from './updater.mjs'; // P69: 앱 안 업데이트
+import { rearmAfterLaunch, rearmOnStop } from './cc-carry.mjs'; // P398: 재시작 뒤 ScheduleWakeup 다시 걸기(p389 U4)
 import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
 import { draftEdit, draftMover, stashKeyChanged, clearKeyChanged } from './draft-aside.mjs'; // P128: 쓰다 만 글을 비키고 지시를 보낸 뒤 되돌린다
 import { migrateLegacyData, fixLegacyRecords, writeTombstone, MARKER } from './rename-migrate.mjs'; // P18: 이름 옮기기(multitask → Atrium)
@@ -330,11 +331,11 @@ export class Backend {
       inspect: async (sid, text) => {
         const s = this.sessions.get(sid); const k = s && (s.kind || 'claude');
         if (isSdk(s)) return { box: 'empty', seen: false, noResend: true }; // P363: SDK 세션은 입력 칸이 없다(stdin 한 줄이 곧 제출). 다시 보내지 않는다
-        if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo')) return null; // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
+        if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo' && k !== 'agy')) return null; // P398: agy(작업만 도는 AGY에 넣은 글은 화면으로 확인한다. 다시 보내지 않는다) // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
         if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
-        return k === 'codex' || k === 'hermes' || k === 'omo' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
+        return k === 'codex' || k === 'hermes' || k === 'omo' || k === 'agy' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
       },
       pressEnter: async (sid) => { const s = this.sessions.get(sid); if (s && s.paneId) await this.adapter.paneKeys(s.paneId, ['enter']); },
       drafts: this.draftIo(),
@@ -658,7 +659,7 @@ export class Backend {
     const state = sleeping ? 'sleeping' : gated ? 'starting' : s.waking && st !== 'sleeping' ? 'starting' : s._readyInput && st === 'ready' ? 'starting' : st; // P299: 준비된 뒤 넣을 글(Hermes /reasoning)을 넣는 동안은 보내지 않는다
     // P240: 턴은 끝났고 뒤 일만 돈다(bgOnlyOf). 전달은 쉬는 세션처럼 보낸다. 판의 상태(working)와 뒤 일 표시는 그대로
     const bg = state === 'working' ? (isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null) : null;
-    const bgOnly = state === 'working' && bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s) });
+    const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔)
     return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
 
@@ -1013,6 +1014,7 @@ export class Backend {
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && !s.rt.pendingAsk && s.rt.term.status === 'blocked') this.recheckBlockedLater(s); // P232(H18)
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && s.rt.pendingAsk && s.rt.pendingAsk.kind === 'permission' && !s.rt.pendingAsk.choices) this.readChoicesLater(s); // P232: 줄의 다음 질문이 올라왔다
     if (ev === 'Stop' || ev === 'SessionStart') this.refreshModelNow(s); // P137: 턴이 끝나면 지금 모델을 바로 본다(broadcast는 아래)
+    if (ev === 'Stop' && s.rt.schedRearm) try { rearmOnStop(this, s, body); } catch (e) { this.log('schedule rearm check error', e.stack); } // P398: 다시 건 뒤 첫 Stop 목록으로 맞춘다
     if (ev === 'Stop') this.probeGit(s, s.rt.cwd || s.cwd); // A2: 바뀐 파일 수. F4: 지금 폴더(워크트리일 수 있다)로 본다
     const late = s.rt.lastWork && s.rt.lastWork.late && !s.rt.lastWork.lateSeen ? s.rt.lastWork : null; // P173: 턴 hook이 턴 없는 일로 본 구간 뒤에 늦게 왔다
     if (late) late.lateSeen = true;
@@ -1088,6 +1090,7 @@ export class Backend {
     } else if (e.type === 'agent_detected') {
       applyAgentDetected(s.rt, now);
       this.store.addEvent(s.sessionId, 'terminal_agent', { detected: true });
+      try { rearmAfterLaunch(this, s, now); } catch (err) { this.log('schedule rearm error', err.stack); } // P398: 판이 끄라고 하지 않았는데 끝난 claude가 다시 떴다
       this.broadcastSession(s, { cause: 'term:agent_detected' });
       // P97·P106: 터미널이 에이전트를 새로 알아볼 때(다시 켠 뒤 이어 가기, 뜬 직후 놓았다가 다시 알아봄) 이름을 잃을 수 있다. 판이 띄운 세션이면 알아본 뒤 이름을 다시 맞춘다
       if ((s.startCommand && this.hooked(s)) || s.origin === 'board') for (const ms of [1500, 6000]) { const tm = setTimeout(() => { if (this.sessions.has(s.sessionId)) this.ensureAgentName(s); }, ms); if (tm.unref) tm.unref(); }

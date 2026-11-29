@@ -29,7 +29,10 @@ import { m, keyed } from './msg.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
 import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
-import { schedHolds } from './cc-sched.mjs'; // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mjs'; // P398: 옮겨 싣기
+import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
+import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
+import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -138,6 +141,22 @@ export function agyTasksOf(screen) {
   return { n, sched: Math.min(sched, n) };
 }
 
+// P398: AGY가 턴 없이 작업(타이머·cron·뒤 명령)만 도는가. AGY는 작업이 걸려 있으면 턴이 끝나도 OSC가 working이라 판의 글이 대기열에서 기다렸다(P395 실측 +424초).
+// 턴이 도는 동안은 아래 줄이 "esc to cancel"이고 돌개(⣾ Running command…) 줄이 보이며, 작업만 돌면 아래 줄이 "? for shortcuts"다(AGY 1.5.20 실측).
+// 순수 함수 → { n, sched, idle, box: 'empty' | 'text' | 'none' } | null(아래 줄이 없음)
+const SPIN_RE = /^\s*[\u2800-\u28ff]\s/;
+export function agyIdleOf(screen) {
+  const t = String(screen || '');
+  const w = agyTasksOf(t);
+  if (!w) return null;
+  const lines = t.split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim());
+  const foot = lines[lines.length - 1] || '';
+  const idle = /^\s*\? for shortcuts/.test(foot) && !/esc to cancel/i.test(foot) && !lines.slice(-12).some((l) => SPIN_RE.test(l));
+  const b = agyInputBox(t);
+  return { ...w, idle, box: !b.found ? 'none' : b.text ? 'text' : 'empty' };
+}
+export const AGY_LOOK_MS = 2500; // 이보다 오래된 화면으로는 바로 넣지 않는다
+
 // 판 터미널에서 친 글이 입력 칸에 남아 있는지(보내지 않은 초안). 잠재우기의 /exit와 Enter가 그 글 뒤에 붙어 초안을 제출하지 않게 한다.
 // 키 입력 덩어리 data를 차례로 본다: Enter(\r, \n)·Ctrl+C·Ctrl+U는 입력 칸을 비우거나 제출하므로 초안 없음,
 // 글자(붙여 넣기 포함)는 초안 있음, 지우기·화살표·초점 알림 같은 이스케이프 열은 그대로. 순수 함수
@@ -206,7 +225,7 @@ export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.loops) return 'loop';
   if (x.inner) return 'inner_work'; // P296: 안의 에이전트가 화면 없이 돈다(잠재우면 함께 끝난다)
   if (x.bg) return 'background'; // P105: 뒤 셸·뒤 하위 에이전트. 손으로 잠재울 때도(잠재우면 claude와 함께 끝난다)
-  if (x.sched) return 'scheduled'; // P395: 세션 안 예약. 손으로 잠재울 때도(잠재우면 예약이 사라진다. 옮겨 싣기는 다음 단위)
+  if (x.sched && !(mode === 'hand' && x.schedCarry)) return 'scheduled'; // P395: 세션 안 예약. P398: Claude Code는 다음 차례가 문턱 안일 때만(멀면 옮겨 싣고 잠재운다), 손으로 잠재울 때는 옮겨 싣는다(D3). AGY 예약은 옮길 수 없어 늘 막는다
   if (x.childBusy) return 'child_busy';
   if (x.parentBusy) return 'parent_busy';
   if (x.viewed && mode !== 'hand') return 'viewing';
@@ -303,7 +322,10 @@ export class Sleeper {
     this.blocked = new Map(); // P105: 세션 ID → { why, at, idle, n, until } 실패한 잠재우기를 미루는 중
     this.bgShown = new Map(); // P164: 세션 ID → 마지막으로 보낸 뒤 일 표시 키(수·종류)
     this.inner = new Map(); // P296: 세션 ID → 안 일 측정(inner-work.mjs innerWork 값)
-    this.screenWork = new Map(); // P395: 세션 ID → { at, n, sched } AGY 화면의 작업 줄(agyTasksOf)
+    this.screenWork = new Map(); // P395: 세션 ID → { at, n, sched } AGY 화면의 작업 줄(agyTasksOf). P398: dsh는 기록의 도는 job 수(via record)
+    this.agyLook = new Map(); // P398: 세션 ID → { at, n, sched, idle, box } 일하는 AGY의 화면(바로 넣기, agyIdleOf)
+    this.agyLooking = new Set();
+    this.dshRec = new Map(); // P398: 세션 ID → { file, size, mtimeMs, n } dsh 기록 읽기(바뀌지 않았으면 다시 풀지 않는다)
     // 백엔드가 잠재우던 중에 꺼졌다: 패널이 남았으면 깨어 있는 것으로 돌리고(resync가 상태를 맞춘다), 없으면 잠든 것으로 둔다
     for (const s of b.sessions.values()) {
       if (!s.rt.sleep || !s.rt.sleep.going) continue;
@@ -408,7 +430,8 @@ export class Sleeper {
       draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
-      sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면)
+      sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면). P398: Claude Code는 문턱 안만
+      schedCarry: kind === 'claude' && !s.rt.sleep && !!s.paneId && b.hooked(s) && schedList(s.rt).length > 0, // P398: 판 예약으로 옮겨 실을 Claude Code 예약이 있다
       childBusy: kids.some(busy), descBusy: desc.some(busy), parentBusy: !!(parent && busy(parent)), viewed: viewAt > 0, viewAt, idleSince: idleSince(s),
     };
   }
@@ -462,6 +485,41 @@ export class Sleeper {
     if (kind === 'claude') return schedHolds(s.rt, now);
     const w = kind === 'agy' ? this.screenOf(s) : null;
     return !!(w && w.sched > 0);
+  }
+  // P398: 일하는 AGY가 턴 없이 작업만 돈다(입력 칸 빔) → 전달은 쉬는 세션처럼 바로 넣는다(backend.deliveryView bgOnly). 화면이 낡았으면 다시 읽고 대기열을 찌른다
+  agyIdleNow(s, now = Date.now()) {
+    if ((s.kind || 'claude') !== 'agy' || !s.paneId || s.rt.sleep || !this.b.adapter) return false;
+    const l = this.agyLook.get(s.sessionId);
+    const fresh = !!l && now - l.at <= AGY_LOOK_MS && l.at >= (s.rt.launchedAt || 0);
+    if (!fresh && this.b.queue && this.b.queue.pending(s.sessionId) > 0) this.lookAgy(s);
+    return fresh && l.idle && l.n > 0 && l.box === 'empty';
+  }
+  async lookAgy(s) {
+    if (this.agyLooking.has(s.sessionId)) return;
+    this.agyLooking.add(s.sessionId);
+    try {
+      const scr = await Promise.race([this.b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null), sleep(3000).then(() => null)]); // 늦은 읽기 하나가 다음 읽기를 막지 않게
+      const v = scr != null ? agyIdleOf(scr) : null;
+      const was = this.agyLook.get(s.sessionId);
+      if (v) this.agyLook.set(s.sessionId, { at: Date.now(), ...v }); else this.agyLook.delete(s.sessionId);
+      const on = !!(v && v.idle && v.n > 0 && v.box === 'empty');
+      if (on !== !!(was && was.idle && was.n > 0 && was.box === 'empty')) this.b.store.addEvent(s.sessionId, 'agy_idle_tasks', { on, n: v ? v.n : null, sched: v ? v.sched : null });
+      if (on && this.b.queue && this.b.queue.poke) this.b.queue.poke(s.sessionId);
+    } finally { this.agyLooking.delete(s.sessionId); }
+  }
+  // P398: dsh 기록(~/.dsh/sessions/…)의 도는 job 수. 이번 실행(launchedAt) 뒤 시작한 것만. 기록을 모르면 null
+  dshJobs(s) {
+    const id = harnessConvId(s);
+    if (!id) return null;
+    let r = this.dshRec.get(s.sessionId);
+    if (!r || r.id !== id || !r.file) { const file = (() => { try { return findDshSession(dshHomeOf(), id); } catch { return null; } })(); if (!file) return null; r = { id, file, size: -1, mtimeMs: 0, n: null, since: -1 }; this.dshRec.set(s.sessionId, r); }
+    let st; try { st = fs.statSync(r.file); } catch { return null; }
+    const since = s.rt.launchedAt || 0;
+    if (st.size === r.size && st.mtimeMs === r.mtimeMs && since === r.since) return r.n;
+    let ev = null; try { ev = readDshEvents(r.file); } catch { ev = null; }
+    if (!ev) return r.n;
+    Object.assign(r, { size: st.size, mtimeMs: st.mtimeMs, since, n: dshJobsOf(ev, since) });
+    return r.n;
   }
   // P246: 세션 하나의 프로세스를 지금 보고 뒤 일을 돌려준다
   async backgroundNow(s) {
@@ -551,6 +609,7 @@ export class Sleeper {
           const w = scr != null ? agyTasksOf(scr) : null;
           if (w) this.screenWork.set(s.sessionId, { at: now, ...w });
         }
+        if (kind === 'dsh') { const n = this.dshJobs(s); if (n != null) this.screenWork.set(s.sessionId, { at: now, n, sched: 0, via: 'record' }); } // P398: 뜬 뒤 30초 안에 띄운 job도
         continue;
       }
       const c = (info.foreground_processes || []).find((p) => /claude/i.test(p.name || ''));
@@ -814,6 +873,7 @@ export class Sleeper {
   }
   async _sleep(s, by, mode, scope = 'repo') {
     const b = this.b, rt = s.rt, t0 = Date.now();
+    let carryLive = null; // P398: 실었으나 아직 끝내지 못한 판 예약(도중에 실패하면 지운다)
     if (b.guard) await b.guard.beforeSleep(s); // P341: 멈춘(일시정지) 세션은 먼저 다시 돌린다(멈춘 에이전트는 /exit를 받지 못한다)
     b.killing.add(s.sessionId); // 판이 닫는 패널: pane_closed·workspace_closed를 "판 밖에서 닫음"으로 보지 않는다
     try {
@@ -842,6 +902,7 @@ export class Sleeper {
       rt.sleep = { at: Date.now(), by, scope, going: true, convId: conv.convId };
       b.broadcastSession(s, { cause: `sleep:${by}` });
       const steps = [];
+      let carriedIds = null; // P398: 옮겨 실은 판 예약 번호
       if (rt.term.present && !claude) {
         // P170: 하네스는 그 종류의 끝내기(backend.stopHarnessAgent: Ctrl+C 두 번, pi는 Ctrl+D도)로 끝낸다. 끝나지 않으면 잠재우지 않고 미룬다
         rt.exitRequested = true;
@@ -857,19 +918,56 @@ export class Sleeper {
         steps.push(`${s.kind} exit ${Date.now() - t}ms`);
       } else if (rt.term.present) {
         rt.exitRequested = true;
+        // P398(p389 U3): 살아 있는 Claude Code 예약을 /exit 앞에 판 예약으로 먼저 싣는다(끝난 뒤에 실으면 그 사이 판이 꺼질 때 예약을 잃는다).
+        //   확인 창의 scheduled task 줄과 맞춘 것만 남기고 1번(Exit and stop tasks)으로 끝낸다. 맞지 않으면 실은 것을 지우고 지금처럼 Esc로 막는다
+        const live = b.hooked(s) ? schedList(rt) : [];
+        let carry = null;
+        if (live.length) {
+          try { carry = { items: live, made: carryCreate(b, s, live, { why: `sleep:${by}` }), why: null }; carryLive = carry; }
+          catch (e) {
+            rt.sleep = null; rt.exitRequested = false; b.broadcastSession(s, { cause: 'sleep:failed' });
+            b.store.addEvent(s.sessionId, 'sched_carry_failed', { error: e.code || e.message });
+            throw keyed(apiError('sleep_scheduled', `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: scheduled`), 'sleepRefused', { name: s.name, reason: m('sleepWhy_scheduled') });
+          }
+        }
         await b.adapter.sendText(s.paneId, '/exit'); await sleep(150); await b.adapter.paneKeys(s.paneId, ['enter']);
         const t = Date.now();
         // P71: `claude -w` 세션의 워크트리 나가기 질문에는 남기기로 답한다. P105: 뒤 일 확인 창이 뜨면 그 자리에서 멈춘다
-        const w = await waitClaudeExitOr(b, s, b.cfg.killWaitMs, { by: 'sleep', steps, stopOn: parseExitBackground });
-        const restored = w.stopped || rt.term.present ? await this.restoreAfterExit(s, !!w.stopped) : null;
+        let w = await waitClaudeExitOr(b, s, b.cfg.killWaitMs, { by: 'sleep', steps, stopOn: parseExitBackground });
+        if (w.stopped && carry) {
+          const scr = await b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => '');
+          const mt = carryMatch(carry.items, parseExitTasks(scr));
+          if (mt.ok) {
+            const mine = new Set(mt.matched.map((x) => x.item));
+            const keep = new Set(carry.made.filter((x) => mine.has(x.item)).map((x) => x.key));
+            carryDrop(b, carry.made, keep, 'not_in_dialog'); // 판이 아는데 창에 없는 예약(그새 지워짐)
+            carry.made = carry.made.filter((x) => keep.has(x.key));
+            await b.adapter.paneKeys(s.paneId, ['enter']); // 1. Exit and stop tasks(창이 1번에 있음을 carryMatch가 보았다)
+            steps.push(`carried ${keep.size}: 1. Exit and stop tasks`);
+            w = await waitClaudeExitOr(b, s, b.cfg.killWaitMs, { by: 'sleep', steps });
+            if (rt.term.present) { carryDrop(b, carry.made, new Set(), 'exit_failed'); carry.why = 'exit_failed'; }
+            else carry.done = true;
+          } else { carryDrop(b, carry.made, new Set(), `dialog_${mt.why}`); carry.why = mt.why; }
+        } else if (carry && !rt.term.present) { carry.done = true; carry.nodialog = true; } // 창 없이 끝났다: 실은 것을 둔다(예약을 잃지 않는다)
+        else if (carry) { carryDrop(b, carry.made, new Set(), 'exit_failed'); carry.why = 'exit_failed'; }
+        const restored = !(carry && carry.done) && (w.stopped || rt.term.present) ? await this.restoreAfterExit(s, !!w.stopped) : null;
         if (restored && rt.term.present) {
           // 확인 창을 Esc로 닫아(Stay) 원래 화면으로 돌렸다. 같은 세션을 곧바로 다시 잠재우지 않는다
           rt.sleep = null; rt.exitRequested = false; b.broadcastSession(s, { cause: 'sleep:failed' });
           const bg = !!(w.stopped || restored.background);
-          const e = this.block(s, bg ? 'background' : 'sleep_failed');
-          b.store.addEvent(s.sessionId, 'sleep_exit_screen', { background: bg, tasks: (w.stopped && w.stopped.tasks) || 0, esc: restored.esc, cleared: restored.cleared, retryMs: e.until - e.at });
-          if (bg) throw keyed(apiError('sleep_background', `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: background`), 'sleepRefused', { name: s.name, reason: m('sleepWhy_background') });
+          const why = carry && (carry.why === 'unmatched' || carry.why === 'no_option' || carry.why === 'no_lines') ? 'scheduled' : bg ? 'background' : 'sleep_failed'; // P398
+          const e = this.block(s, why);
+          b.store.addEvent(s.sessionId, 'sleep_exit_screen', { background: bg, tasks: (w.stopped && w.stopped.tasks) || 0, esc: restored.esc, cleared: restored.cleared, retryMs: e.until - e.at, ...(carry ? { carry: carry.why } : {}) });
+          if (why !== 'sleep_failed') throw keyed(apiError(`sleep_${why}`, `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: ${why}`), 'sleepRefused', { name: s.name, reason: m(`sleepWhy_${why}`) });
           throw apiError('still_running', `@${s.name} 세션의 claude 프로세스가 /exit 후에도 종료되지 않았습니다.`);
+        }
+        if (carry && carry.done) {
+          // 실은 예약은 판이 지킨다. 끝난 때의 목록을 carried로 남겨 다시 뜰 때 두 번 걸지 않는다(rearmPlan)
+          carriedIds = carry.made.map((x) => x.id);
+          rt.schedLast = { items: carry.made.map((x) => x.item), at: Date.now(), why: 'carried', ids: carriedIds };
+          rt.sched = null;
+          b.store.addEvent(s.sessionId, 'sched_carried', { ids: carriedIds, n: carriedIds.length, nodialog: !!carry.nodialog, by });
+          b.log(`schedule carried ${s.name}: ${carriedIds.length} → #${carriedIds.join(',#')}${carry.nodialog ? ' (no dialog)' : ''}`);
         }
         steps.push(`/exit ${Date.now() - t}ms`);
       }
@@ -883,13 +981,13 @@ export class Sleeper {
       s.paneId = null; s.termWorkspaceId = null; s.resumeVerified = false;
       rt.exit = null; rt.exitRequested = false; rt.sessionEnd = null; rt.pendingAsk = null; rt.interruptedTurn = null;
       rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
-      rt.sleep = { at: rt.sleep.at, by, scope: rt.sleep.scope || scope, convId: conv.convId, memMB: mem.memMB, procs: mem.procs.length, prevState: prev.state, pane };
+      rt.sleep = { at: rt.sleep.at, by, scope: rt.sleep.scope || scope, convId: conv.convId, memMB: mem.memMB, procs: mem.procs.length, prevState: prev.state, pane, ...(carriedIds ? { carried: carriedIds } : {}) }; // P398: carried
       b.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, resumeVerified: false, runtime: rt });
       await b.adapter.refreshSubscription();
       // 패널의 프로세스(claude, 셸, MCP 서버)가 끝났는지 본다
       let left = mem.procs;
       for (const tw = Date.now(); left.length && Date.now() - tw < 5000; ) { await sleep(250); left = left.filter((x) => pidAlive(x.pid)); }
-      const out = { slept: true, name: s.name, by, scope: rt.sleep.scope, memMB: mem.memMB, procs: mem.procs.map((x) => x.name), left: left.map((x) => `${x.name}:${x.pid}`), convId: conv.convId, steps, ms: Date.now() - t0 };
+      const out = { slept: true, name: s.name, by, scope: rt.sleep.scope, ...(carriedIds ? { carried: carriedIds } : {}), memMB: mem.memMB, procs: mem.procs.map((x) => x.name), left: left.map((x) => `${x.name}:${x.pid}`), convId: conv.convId, steps, ms: Date.now() - t0 };
       this.blocked.delete(s.sessionId); // P105
       b.store.addEvent(s.sessionId, 'slept', out);
       b.log(`slept ${s.name} by=${by} scope=${rt.sleep.scope} mem=${mem.memMB}MB procs=${mem.procs.length} left=${left.length} in ${out.ms}ms`);
@@ -897,6 +995,7 @@ export class Sleeper {
       if (b.resources && b.resources.sample) b.resources.sample().catch(() => {}); // 메모리 알약을 바로 줄인다(다음 30초 표본을 기다리지 않게)
       return out;
     } catch (e) {
+      if (carryLive && !carryLive.done) carryDrop(b, carryLive.made, new Set(), 'sleep_error'); // P398
       if (rt.sleep && rt.sleep.going && s.paneId) { rt.sleep = null; b.broadcastSession(s, { cause: 'sleep:failed' }); }
       b.store.addEvent(s.sessionId, 'sleep_failed', { by, error: e.code || e.message });
       throw e;
