@@ -124,7 +124,7 @@ export function ScheduleDialog({ target, onClose }) {
         <fieldset className="mt-loop-set">
           <legend>{t('sched.missedLegend')}</legend>
           <div className="mt-row" role="radiogroup">
-            {['send', 'skip', 'ask'].map((m) => <label key={m} className="mt-loop-inline"><input type="radio" name="sched-missed" checked={missed === m} onChange={() => { setAsk(false); setMissed(m); }} data-field={`sched-missed-${m}`} /> {t(`sched.missed.${m}`)}</label>)}
+            {['send', 'skip', 'ask'].map((m) => <label key={m} className="mt-loop-inline"><input type="radio" name="sched-missed" checked={missed === m} onChange={() => { setAsk(false); setMissed(m); }} data-field={`sched-missed-${m}`} /> {t(`sched.missedOpt.${m}`)}</label>)}
           </div>
         </fieldset>
         <div className="mt-card-sub">{t('sched.note')}</div>

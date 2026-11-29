@@ -20,6 +20,7 @@ export function liveFromRow(row) {
   if (row.model) live.model = row.model;
   if (row.effort) live.effort = row.effort;
   if (row.turnAt) live.turn = { startedAt: row.turnAt };
+  if (row.sched) live.sched = row.sched; // P397: 판 예약(줄 메타·맵 카드 ⏰14:30)
   if (row.shell) {
     live.shell = { atPrompt: row.shell.atPrompt, program: row.shell.program ? true : null };
     if (row.shell.atPrompt === false && l.kind === 'shell' && l.text) live.shell.command = l.text;

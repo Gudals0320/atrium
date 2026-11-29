@@ -80,8 +80,9 @@ const loginItem = () => {
 };
 ipcMain.handle('mt:loginItem', () => loginItem().state());
 ipcMain.handle('mt:setLoginItem', (_e, on) => { const r = loginItem().set(!!on); log(`login item ${on ? 'on' : 'off'}`); return r; });
-if (redirected) app.quit();
-else if (!app.requestSingleInstanceLock()) app.quit();
+// P397: 잠금을 못 얻은 실행(두 번째 실행)은 app.quit() 뒤에도 whenReady가 돌아 창·트레이·백엔드를 잠깐 띄웠다. ready에서 바로 돌아간다
+const gotLock = !redirected && app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
 
 let starting = null;
 async function ensureBackend() {
@@ -253,7 +254,7 @@ app.whenReady().then(() => {
     if (permission === 'media') log(`media permission ${ok ? 'allowed' : 'denied'} (${(details && details.mediaTypes || []).join(',') || '-'})`);
     cb(ok);
   });
-  if (redirected) return; // P397: 다른 버전으로 넘겼다
+  if (!gotLock) return; // P397: 다른 버전으로 넘겼거나 두 번째 실행(첫 실행이 second-instance로 받는다)
   if (TRAY_START) { log('tray start: no window, starting backend'); ensureBackend().catch(() => {}); } // P397: 로그인 항목. 창·초점 없이 트레이와 백엔드(예약이 돈다)
   else createWindow();
   try { const r = loginItem().refresh(); if (!r.skipped) log('login item refresh ' + JSON.stringify(r)); } catch (e) { log('login item refresh failed', e.message); } // P397: 켜져 있으면 지금 경로로 다시 등록

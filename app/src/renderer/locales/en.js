@@ -3531,6 +3531,7 @@ export default {
     once: 'once',
     by: { human: 'You (window)', phone: 'You (phone)', agent: '@{name}', carried: 'Session schedule saved before sleep', board: 'Board' },
     missed: { send: 'if missed: send late', skip: 'if missed: skip', ask: 'if missed: ask' },
+    missedOpt: { send: 'Send once, late', skip: 'Skip it', ask: 'Ask me' },
     cancel: 'Delete',
     cancelled: 'Schedule #{id} deleted',
     fail: 'Could not change the schedule: {error}',

@@ -19,8 +19,9 @@ export function schedIn(ms) {
   const m = Math.round(ms / 60000);
   if (m < 60) return { key: 'sched.inMin', n: Math.max(1, m) };
   const h = ms / 3600000;
-  if (h < 24) return { key: 'sched.inHour', n: Math.round(h * 10) / 10 };
-  return { key: 'sched.inDay', n: Math.round((h / 24) * 10) / 10 };
+  if (h < 10) return { key: 'sched.inHour', n: Math.round(h * 10) / 10 }; // 2.5시간 뒤
+  if (h < 48) return { key: 'sched.inHour', n: Math.round(h) }; // 26시간 뒤(1.1일보다 읽기 쉽다)
+  return { key: 'sched.inDay', n: Math.round(h / 24) };
 }
 export const schedInText = (ms, t) => { const r = schedIn(ms); return r ? t(r.key, { n: r.n }) : ''; };
 

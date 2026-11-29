@@ -3370,3 +3370,5 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-sched-when { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .mt-sched-row-text { color: var(--text); overflow-wrap: anywhere; }
 .mt-sched-boot { border-top: 1px solid var(--panel-line); padding-top: 6px; }
+.mt-sched-dialog .mt-loop-mid { width: 17em; }
+.mt-sched-dialog [data-field=sched-times] { width: 7.5em; }

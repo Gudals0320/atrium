@@ -3535,6 +3535,7 @@ export default {
     once: '한 번',
     by: { human: '사람(창)', phone: '사람(휴대폰)', agent: '@{name}', carried: '잠들기 전 세션 안 예약', board: '보드' },
     missed: { send: '놓치면 늦게 보냄', skip: '놓치면 건너뜀', ask: '놓치면 물어봄' },
+    missedOpt: { send: '늦게라도 한 번 보냄', skip: '건너뜀', ask: '사람에게 물어봄' },
     cancel: '지우기',
     cancelled: '예약 #{id}를 지웠습니다.',
     fail: '예약을 처리하지 못했습니다: {error}',

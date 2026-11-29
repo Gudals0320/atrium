@@ -26,7 +26,9 @@ test('P397 다음 때 글: 오늘은 HH:MM, 다른 날은 M/D HH:MM. 남은 때 
   assert.deepEqual(schedIn(10_000), { key: 'sched.inDue', n: 0 });
   assert.deepEqual(schedIn(5 * M), { key: 'sched.inMin', n: 5 });
   assert.deepEqual(schedIn(2 * H), { key: 'sched.inHour', n: 2 });
-  assert.deepEqual(schedIn(36 * H), { key: 'sched.inDay', n: 1.5 });
+  assert.deepEqual(schedIn(2.5 * H), { key: 'sched.inHour', n: 2.5 });
+  assert.deepEqual(schedIn(26.4 * H), { key: 'sched.inHour', n: 26 }, '48시간 안은 시간');
+  assert.deepEqual(schedIn(3 * 24 * H + H), { key: 'sched.inDay', n: 3 });
   assert.equal(schedInText(2 * H, tk), '2시간 뒤');
   assert.equal(schedInText(2 * H, te), 'in 2 h');
   assert.equal(durWords(24 * H, tk), '1일');
@@ -157,5 +159,7 @@ test('P397 불변식(main 소스): --tray-start는 창을 만들지 않고, 두 
   assert.match(src, /app\.on\('second-instance', \(_e, argv\) => \{ if \(updating\) return; if \(Array\.isArray\(argv\) && argv\.includes\(TRAY_START_ARG\)\)/);
   assert.equal(src.match(/app\.setLoginItemSettings/g).length, 1);
   assert.equal(src.match(/app\.getLoginItemSettings/g).length, 1);
+  assert.match(src, /const gotLock = !redirected && app\.requestSingleInstanceLock\(\);/);
+  assert.match(src, /if \(!gotLock\) return;/, '두 번째 실행은 ready에서 바로 돌아간다');
   assert.match(src, /availability: availabilityOf\(\{ profile: cfg\.profile, install: INSTALL, fake: !!fake \}\)/);
 });
