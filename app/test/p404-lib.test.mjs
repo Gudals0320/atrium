@@ -46,7 +46,9 @@ test('업데이트 뒤에도 명령은 같고 연결 너머 electron.exe가 새 
     const root = path.join(dir, tag);
     fs.mkdirSync(path.join(root, 'app', 'assets'), { recursive: true });
     fs.writeFileSync(path.join(root, 'app', 'assets', 'icon.ico'), 'ico');
-    fs.cpSync(path.join(APP, 'scripts', 'launcher'), path.join(root, 'app', 'scripts', 'launcher'), { recursive: true });
+    // fs.cpSync(recursive)는 비ASCII 경로에서 Node 22(Windows)가 죽는 일이 있어(0xC0000005) 파일을 하나씩 복사한다
+    fs.mkdirSync(path.join(root, 'app', 'scripts', 'launcher'), { recursive: true });
+    for (const n of fs.readdirSync(path.join(APP, 'scripts', 'launcher'))) fs.copyFileSync(path.join(APP, 'scripts', 'launcher', n), path.join(root, 'app', 'scripts', 'launcher', n));
     fs.writeFileSync(path.join(root, 'app', 'scripts', 'launch.mjs'), '');
     fs.mkdirSync(path.join(root, 'app', 'node_modules', 'electron', 'dist'), { recursive: true });
     fs.writeFileSync(path.join(root, 'app', 'node_modules', 'electron', 'dist', 'electron.exe'), tag);
