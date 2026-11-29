@@ -16,8 +16,7 @@ export function badgeParts(g) {
   if (g.paused) return [{ key: 'guard.badge.paused', vars: {} }];
   const out = [];
   for (const r of g.reasons || []) {
-    if (r.type === 'cpu') out.push(r.instant ? { key: 'p348.badgeCpuNow', vars: { pct: r.pct } } : { key: 'guard.badge.cpu', vars: { pct: r.pct, min: fmtMin(r.ms) } }); // P348: 곧바로 단 배지
-    else if (r.type === 'mem' && !(g.reasons || []).some((x) => x.type === 'grow')) out.push({ key: 'guard.badge.mem', vars: { mem: fmtMem(r.memMB) } });
+    if (r.type === 'mem' && !(g.reasons || []).some((x) => x.type === 'grow')) out.push({ key: 'guard.badge.mem', vars: { mem: fmtMem(r.memMB) } });
     else if (r.type === 'grow') out.push({ key: 'guard.badge.grow', vars: { mem: fmtMem(r.toMB) } });
   }
   return out;
@@ -40,7 +39,22 @@ export function guardActions(card, o = {}) {
 }
 // 카드 머리 글 조각(사전 열쇠 guard.why.*)
 export function whyParts(g) {
-  return (g && g.reasons ? g.reasons : []).map((r) => (r.type === 'cpu' && r.instant ? { key: 'p348.whyCpuNow', vars: { pct: r.pct } } : r.type === 'cpu' ? { key: 'guard.why.cpu', vars: { pct: r.pct, min: fmtMin(r.ms) } } : r.type === 'mem' ? { key: 'guard.why.mem', vars: { mem: fmtMem(r.memMB) } } : { key: 'guard.why.grow', vars: { from: fmtMem(r.fromMB), to: fmtMem(r.toMB), min: fmtMin(r.ms) } }));
+  return (g && g.reasons ? g.reasons : []).filter((r) => r.type === 'mem' || r.type === 'grow').map((r) => (r.type === 'mem' ? { key: 'guard.why.mem', vars: { mem: fmtMem(r.memMB) } } : { key: 'guard.why.grow', vars: { from: fmtMem(r.fromMB), to: fmtMem(r.toMB), min: fmtMin(r.ms) } }));
+}
+// P392: PC 전체 CPU 100% 판 카드인가(세션 ID '@pc', backend resource-guard.mjs PC_SID)
+export const PC_SID = '@pc';
+export const isPcCard = (d) => !!d && d.kind === 'guard' && (d.sessionId === PC_SID || (d.guard && d.guard.scope === 'pc'));
+// P392: 기본 우선순위(Windows base priority) → 사전 열쇠 p392.prio.*
+export function prioKey(p) { const n = Number(p); return `p392.prio.${p == null || !Number.isFinite(n) ? 'unknown' : n <= 4 ? 'low' : n <= 7 ? 'below' : n <= 9 ? 'normal' : n <= 12 ? 'above' : n <= 15 ? 'high' : 'realtime'}`; }
+// P392: PC 카드에 보일 값. card: PC 카드, live: 자원 표본의 pcCpu(지금 이어지는 중이면) | null, sysPct: 지금 PC 전체 CPU → { min, pct, top, eased, go(가장 많이 쓰는 판 세션) }. 순수 함수
+export function pcView(card, live = null, sysPct = null) {
+  const g = (card && card.guard) || {};
+  const on = live && live.since != null;
+  const top = (live && live.top && live.top.length ? live.top : g.top) || [];
+  const ms = on ? live.ms : g.ms;
+  const pct = sysPct != null ? sysPct : live && live.pct != null ? live.pct : g.pct;
+  const go = top.find((t) => t && t.sessionId) || null;
+  return { min: fmtMin(ms), pct: pct == null ? '?' : Math.round(pct), top, eased: !on && sysPct != null, go: go ? { sessionId: go.sessionId, name: go.session } : null };
 }
 // 지금 값의 가장 무거운 프로세스(같은 PID면 지금 표본의 값, 아니면 카드의 값)
 export function liveTop(card, row) {

@@ -1,4 +1,4 @@
-// P341 창 시험: 폭주 감시와 우선순위 낮추기(실제 개발용 판).
+// P341 창 시험: 폭주 감시와 우선순위 낮추기(실제 개발용 판). P392: 세션 CPU 기준을 걷어 busy.js(CPU) 단계는 배지·카드가 없어야 맞다(PC 전체 100%는 p392-cpu.mjs).
 // 판: 따로 띄운 개발용 판(atrium-dev-p341, 48091, 창 원격 디버깅 9572, backend/.dev)만 쓴다. 시험 폴더 C:\Workspace\mtask-p341-a(claude haiku 세션 p341-agent),
 //   C:\Workspace\mtask-p341-b(셸 세션 p341-sh). 시험 폴더의 .claude/settings.local.json은 node 명령만 허용한다(에이전트가 가짜 자식을 뒤에서 띄우게).
 // 가짜 자식(스스로 끝남): busy.js(코어 하나를 바쁜 고리로, 8분 뒤 끝), grow.js(5초마다 40MB씩 늘려 600MB까지, 8분 뒤 끝). 직접 띄운 것은 stop에서 PID로 정리한다.
@@ -51,7 +51,7 @@ async function setup() {
   for (const d of Object.values(DIRS)) { fs.writeFileSync(path.join(d, 'busy.js'), BUSY); fs.writeFileSync(path.join(d, 'grow.js'), GROW); }
   fs.writeFileSync(path.join(DIRS.a, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { allow: ['Bash(node busy.js)', 'Bash(node grow.js)', 'Bash(node:*)'] } }, null, 2));
   log(atrium('backend', 'start').trim().slice(0, 300));
-  for (const [key, value] of [['language', 'en'], ['guardCpuMin', 1], ['guardGrowMin', 1], ['guardBgCpuMin', 2], ['guardDetect', true], ['guardLowerPriority', true], ['mergerMode', 'off'], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) call('settings.set', { key, value });
+  for (const [key, value] of [['language', 'en'], ['guardGrowMin', 1], ['guardDetect', true], ['guardLowerPriority', true], ['mergerMode', 'off'], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) call('settings.set', { key, value });
   if (!sess('p341-agent')) log(atrium('--json', 'spawn', DIRS.a, '--kind', 'claude', '--model', 'haiku', '--name', 'p341-agent').slice(0, 300));
   if (!sess('p341-sh')) log(atrium('--json', 'spawn', DIRS.b, '--kind', 'shell', '--name', 'p341-sh').slice(0, 200));
   for (let i = 0; i < 60; i++) { const s = sess('p341-agent'); if (s && s.state === 'ready') break; await sleep(2000); }
@@ -179,7 +179,7 @@ async function settingsShots() {
       await pg.click('[data-role="settings-tabs"] [data-tab="resources"]'); await sleep(500);
       await pg.click('[data-action="guard-advanced"]'); await sleep(400);
       const rows = await pg.$$eval('[data-role="resources-settings"] [data-set-id]', (els) => els.map((e) => e.dataset.setId));
-      check(`settings ${lang}: resources page rows`, rows.includes('guardLowerPriority') && rows.includes('guardCpuPct'), rows);
+      check(`settings ${lang}: resources page rows`, rows.includes('guardLowerPriority') && rows.includes('guardMemGB') && !rows.includes('guardCpuPct'), rows);
       await shotTo(pg, `settings-resources-${lang}`, await boxOf(pg, '[data-role="settings"]', 4));
       await pg.click('[data-action="settings-close"]'); await sleep(400);
     }

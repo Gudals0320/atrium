@@ -59,7 +59,7 @@ test('3 ResourceMonitor: 첫 측정은 CPU를 모르고, 둘째 측정부터 세
     controllers: () => [], readTable: async () => { const i = n++; return { procs: tables[i], at: ats[i] }; }, cpus: () => cpus[c++],
   });
   const s1 = await m.sample();
-  assert.deepEqual(s1.cpu, { sessionsPct: null, systemPct: null, cores: 2, spanMs: null });
+  assert.deepEqual(s1.cpu, { sessionsPct: null, systemPct: null, cores: 2, spanMs: null, top: [] }); // P392: top = PC 전체 상위 프로세스(첫 측정은 모름)
   assert.equal(s1.sessions[0].cpuPct, null);
   const s2 = await m.sample();
   // 30초 동안 6초 CPU, 코어 둘 → 10%

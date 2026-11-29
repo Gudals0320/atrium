@@ -25,12 +25,11 @@ test('세션 목록 차례: 폭주 의심 → 무거움 → 나머지, 그 안�
   assert.equal(rows[0].sessionId, 'a'); // 제자리 정렬 아님
 });
 
-test('곧바로 배지 글: CPU는 "지금", 메모리는 그대로', () => {
-  assert.deepEqual(badgeParts({ reasons: [{ type: 'cpu', pct: 210, ms: 5000, instant: true }] }), [{ key: 'p348.badgeCpuNow', vars: { pct: 210 } }]);
+test('곧바로 배지 글: 메모리는 그대로. P392: CPU 곧바로 배지는 걷었다', () => {
+  assert.deepEqual(badgeParts({ reasons: [{ type: 'cpu', pct: 210, ms: 5000, instant: true }] }), []);
   assert.deepEqual(badgeParts({ reasons: [{ type: 'mem', memMB: 7000, instant: true }] }).map((p) => p.key), ['guard.badge.mem']);
-  assert.deepEqual(whyParts({ reasons: [{ type: 'cpu', pct: 210, instant: true }] }), [{ key: 'p348.whyCpuNow', vars: { pct: 210 } }]);
-  assert.equal(lookup(ko)('p348.badgeCpuNow', { pct: 210 }), 'CPU 210% 지금');
-  assert.equal(lookup(en)('p348.badgeCpuNow', { pct: 210 }), 'CPU 210% now');
+  assert.deepEqual(whyParts({ reasons: [{ type: 'cpu', pct: 210, instant: true }] }), []);
+  assert.equal(lookup(ko)('p348.badgeCpuNow'), 'p348.badgeCpuNow'); // 사전에서 뺐다
 });
 
 test('설정: 곧바로 표시 배수는 자원 쪽 폭주 감지의 딸린 칸, 찾기에 걸린다', () => {
