@@ -268,6 +268,10 @@ export function switchCurrent(dir, tag, now = Date.now()) {
 export function listVersions(dir) {
   try { return fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && TAG_RE.test(e.name)).map((e) => e.name).sort(compareVersions); } catch { return []; }
 }
+// P403: 버전 폴더가 온전한가(창과 백엔드를 띄울 파일이 다 있는가). 지우다 만 옛 버전 폴더(예: app이 비고 backend만 남음)는 온전하지 않다.
+// 온전하지 않은 폴더는 되돌릴 곳으로 쓰지 않는다(update-swap.mjs)
+export const INTACT_FILES = [['app', 'package.json'], ['app', 'scripts', 'real.mjs'], ['app', 'dist', 'index.html'], ['backend', 'package.json'], ['backend', 'src', 'main.mjs']];
+export const isIntactVersion = (root) => INTACT_FILES.every((f) => fs.existsSync(path.join(root, ...f)));
 function rmRetry(p) { fs.rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 function renameRetry(a, b) {
   for (let i = 0; ; i++) {
@@ -285,9 +289,20 @@ export function pruneVersions(dir, { keep = [], keepStaging = [] } = {}) {
   for (const e of entries) {
     const staging = e.name.endsWith(STAGING_SUFFIX) && TAG_RE.test(e.name.slice(0, -STAGING_SUFFIX.length));
     if (staging ? keepStaging.includes(e.name.slice(0, -STAGING_SUFFIX.length)) : (!TAG_RE.test(e.name) || hold.has(e.name))) continue;
-    try { rmRetry(path.join(dir, e.name)); removed.push(e.name); } catch (err) { failed.push({ name: e.name, error: err.code || err.message }); }
+    try { rmRetry(path.join(dir, e.name)); removed.push(e.name); } catch (err) { failed.push({ name: e.name, error: err.code || err.message, partial: !isIntactVersion(path.join(dir, e.name)) }); }
   }
   return { removed, failed };
+}
+// P403: 판이 뜰 때 지난 업데이트가 지우지 못한(반쯤 남은) 옛 버전 폴더를 다시 지운다. 지금 도는 버전(running)보다 낮은 버전만 지우고 current.json이 가리키는 버전은 남긴다
+// (지금 버전 이상은 막 준비한 새 버전일 수 있다. 바꾸기가 끝에 지운다).
+// 바꾸기가 도는 중(작업 파일이 STARTUP_PRUNE_JOB_MS 안에 쓰임)이면 되돌릴 옛 버전이 필요하니 하지 않는다(바꾸기가 끝에 지운다). 준비 폴더(.staging)는 준비가 스스로 치우므로 남긴다
+export const STARTUP_PRUNE_JOB_MS = 15 * 60 * 1000;
+export function pruneOnStart(dir, { running = null, now = Date.now() } = {}) {
+  try { if (now - fs.statSync(path.join(dir, JOB_FILE)).mtimeMs < STARTUP_PRUNE_JOB_MS) return { skipped: 'swap_job' }; } catch {}
+  let staging = [];
+  try { staging = fs.readdirSync(dir).filter((n) => n.endsWith(STAGING_SUFFIX)).map((n) => n.slice(0, -STAGING_SUFFIX.length)); } catch {}
+  const newer = running ? listVersions(dir).filter((t) => compareVersions(t, running) >= 0) : [];
+  return pruneVersions(dir, { keep: running ? [running, ...newer] : [], keepStaging: staging });
 }
 export function cleanStaging(dir, tag) {
   const p = path.join(dir, `${tag}${STAGING_SUFFIX}`);

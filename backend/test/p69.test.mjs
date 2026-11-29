@@ -318,6 +318,7 @@ function fakeRoot(inst, tag, { bad = false } = {}) {
   const root = path.join(inst, tag);
   write(path.join(root, 'app', 'package.json'), pkg(tag.slice(1)));
   write(path.join(root, 'app', 'scripts', 'launch.mjs'), `// launcher ${tag}\n`);
+  for (const f of U.INTACT_FILES) if (!fs.existsSync(path.join(root, ...f))) write(path.join(root, ...f), f.at(-1) === 'package.json' ? pkg(tag.slice(1)) : '// P403: 온전한 버전 꼴\n'); // P403: 되돌리기는 온전한 버전 폴더로만
   write(path.join(root, 'backend', 'src', 'config.mjs'), 'export const loadConfig = ({ argv }) => ({ profile: argv.includes("--dev") ? "dev" : "real" });\n');
   write(path.join(root, 'backend', 'src', 'client.mjs'), `import fs from 'node:fs';
 const LOG = ${JSON.stringify(path.join(inst, 'started.log'))};
