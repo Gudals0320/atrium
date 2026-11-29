@@ -9,13 +9,13 @@
 // - 키 줄: 늘 보이는 한 줄(펼침, Esc ⏎ ↑ ↓ 1 2 3)과 펼치면 두 줄(Ctrl C, Tab, ⇧Tab, ← →, 4, ⌫, y, n, /, Space, 글자 크기). 펼침은 이 기기에 기억.
 //   키는 session.keys 이름으로 보낸다(차례로, keyQueue). 응답 필요면 숫자가 노랗다
 // - 입력 줄: 에이전트는 대기열(고르면 스티어링), 셸은 한 줄 치기(phone.type)
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useMobile, call, putDeliveries, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
-import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage } from './lib/mobile.js';
+import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
 import { SessionMuteButton } from './PhonePush.jsx';
@@ -248,6 +248,37 @@ function SdkAnswer({ s, detail, t }) {
   );
 }
 
+// P402: 입력칸 최대 높이를 세션 칸에 남은 높이로 맞춘다(lib/mobile.js taRoom). 세션 칸·그 안의 칸(머리줄·터미널·예약·대기 글·키 줄·입력 줄)의
+// 크기가 바뀔 때(돌리기, 키보드, 키 줄 펼침, 녹음 중 미확정 글 줄이 생기고 없어질 때, 글이 자랄 때)와 칸이 들고 날 때 다시 잰다
+function useTaRoom(taRef) {
+  useLayoutEffect(() => {
+    const ta = taRef.current;
+    const form = ta && ta.closest('[data-role=mp-input]');
+    const sess = form && form.closest('[data-role=mp-session]');
+    if (!sess) return undefined;
+    let raf = 0;
+    const outer = (el) => { const cs = getComputedStyle(el); return el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0); };
+    const fit = () => {
+      raf = 0;
+      const term = sess.querySelector(':scope > [data-role=mp-termview]');
+      let others = 0;
+      for (const c of sess.children) if (c !== term) others += outer(c);
+      const floor = term ? parseFloat(getComputedStyle(term).minHeight) || 0 : 0;
+      const px = taRoom({ page: sess.clientHeight, others, floor, ta: ta.getBoundingClientRect().height }) + 'px';
+      if (ta.style.maxHeight !== px) ta.style.maxHeight = px;
+    };
+    const later = () => { if (!raf) raf = requestAnimationFrame(fit); };
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(later) : null;
+    const watch = () => { if (!ro) return; ro.disconnect(); ro.observe(sess); for (const c of sess.children) ro.observe(c); for (const c of form.children) ro.observe(c); };
+    watch();
+    const mo = new MutationObserver(() => { watch(); later(); });
+    mo.observe(sess, { childList: true }); mo.observe(form, { childList: true }); // 미확정 글 줄(VoiceInterim)은 입력 줄 안에 들고 난다
+    window.addEventListener('resize', later);
+    fit();
+    return () => { if (ro) ro.disconnect(); mo.disconnect(); window.removeEventListener('resize', later); if (raf) cancelAnimationFrame(raf); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 // 입력 줄: 에이전트는 대기열(session.send, 고르면 스티어링), 셸은 한 줄 치기(phone.type)
 function InputRow({ s }) {
   const t = useT();
@@ -261,8 +292,9 @@ function InputRow({ s }) {
   const textRef = useRef(text); textRef.current = text;
   useEffect(() => setDraftSource(() => ({ sessionId: id, text: textRef.current })), [id]);
   const voice = useVoice({ text, setText, taRef, inline: false });
-  const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 132) + 'px'; };
+  const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; };
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]);
+  useTaRoom(taRef);
   const why = steerBlock(s);
   async function send() {
     let cur = text;
