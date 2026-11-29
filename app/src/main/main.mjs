@@ -22,6 +22,7 @@ import { permissionAllowed } from './media-permission.mjs'; // P165: 음성 입�
 import { uriListPaths, splitFolders } from '../renderer/lib/desktop-paste.js'; // P162: 붙여 넣은 파일 목록
 import { processAppId, windowAppDetails } from './app-id.mjs'; // P277: 작업 표시줄 아이콘
 import { makePathOpener } from './path-open.mjs'; // P393: 터미널 글 속 경로 열기
+import { writeGuiLauncher, isDefaultInstallDir } from '../../../backend/src/update.mjs'; // P404: 콘솔 없는 창 실행기
 import { TRAY_START_ARG, installOf, availabilityOf, loginEntry, redirectOf, makeLoginItem, fakeApi } from './login-item.mjs'; // P397: 로그인 때 트레이로 켜기
 import { uploadDirOf, uploadPath, cleanupUploads, UPLOAD_MAX_BYTES } from '../../../backend/src/uploads.mjs'; // P162: 붙여 넣은 그림 자리와 정리(P48 웹 업로드와 같은 곳·규칙) // P113: 창을 닫고 트레이에 남을 때 GPU 프로세스 메모리 돌려주기
 
@@ -56,6 +57,11 @@ if (appMigration) early.push(`app profile migrated ${JSON.stringify({ ...appMigr
 // P397: 로그인 항목으로 떴다(--tray-start): 창을 열지 않고 트레이·백엔드만. current.json이 다른 버전을 가리키면 그 버전으로 다시 띄우고 끝낸다(launch.mjs와 같은 버전 고르기)
 const TRAY_START = process.argv.includes(TRAY_START_ARG);
 const INSTALL = installOf({ appRoot: APP_ROOT });
+// P404: 설치 판의 지금 버전이면 창 실행기(runtime 연결·launcher)를 이 버전 것으로 맞춘다(옛 설치·끊긴 연결 고치기). 창의 다시 띄우기 명령보다 먼저.
+// 개발용 판은 실제 설치 폴더를 바꾸지 않는다(installAllowed와 같은 규칙)
+if (INSTALL.installed && INSTALL.current === INSTALL.tag && !(cfg.profile === 'dev' && isDefaultInstallDir(INSTALL.dir))) {
+  try { const g = writeGuiLauncher(INSTALL.dir, path.resolve(APP_ROOT, '..')); early.push(`gui launcher ${g ? 'ok' : 'none'}`); } catch (e) { early.push('gui launcher failed ' + e.message); }
+}
 let redirected = false;
 if (TRAY_START && cfg.profile === 'real') {
   const to = redirectOf({ install: INSTALL });

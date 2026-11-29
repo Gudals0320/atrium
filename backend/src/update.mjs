@@ -26,6 +26,12 @@ export const JOB_FILE = 'swap-job.json';
 export const LAUNCHER = 'launch.mjs';
 export const LAUNCHER_CMD = 'Atrium.cmd';
 export const INSTALL_ICON = 'atrium.ico'; // P394: 설치 폴더의 아이콘 사본. 바로 가기가 쓴다
+// P404: 콘솔 없는 창 실행기. <설치>\runtime은 지금 버전의 Electron dist를 가리키는 디렉터리 연결(junction)이고, <설치>\launcher는 작은 실행기 앱
+// (app/scripts/launcher)이다. 창의 다시 띄우기 명령과 새 바탕화면 바로 가기는 "<설치>\runtime\electron.exe" "<설치>\launcher"를 부른다(app/src/main/app-id.mjs).
+// 두 이름은 버전 이름(TAG_RE)이 아니고 runtime은 디렉터리가 아니라(연결) listVersions·pruneVersions가 건드리지 않는다
+export const RUNTIME_LINK = 'runtime';
+export const LAUNCHER_APP = 'launcher';
+export const LAUNCHER_FILES = ['package.json', 'main.cjs', 'pick.cjs'];
 // P399: 창의 다시 띄우기 아이콘은 내용 해시 이름의 사본(atrium-<해시>.ico)이다. 탐색기는 한 번 없거나 깨진(쓰는 중) 채 읽은 아이콘 경로를
 // 빈 아이콘으로 계속 기억하므로 아이콘 사본은 제자리에 덮어쓰지 않는다(app/src/main/app-id.mjs와 같은 규칙, 시험이 본다)
 export const iconCopyName = (buf) => `atrium-${createHash('sha256').update(buf).digest('hex').slice(0, 12)}.ico`;
@@ -425,6 +431,37 @@ export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API
   }
 }
 
+// P404: 창 실행기(runtime 연결 + launcher 앱)를 root 버전의 것으로. 연결은 그 버전의 electron.exe가 있을 때만 두고, 없으면 옛 연결을 지운다
+// (끊긴 연결을 남기지 않는다. 그러면 창은 Atrium.cmd로 돌아간다). 옛 버전을 지우기(pruneVersions) 전에 부른다. 반환: { exe, app } 또는 null
+const stripLong = (p) => String(p).replace(/^\\\\\?\\/, '');
+export const guiLauncherOf = (dir) => ({ exe: path.join(dir, RUNTIME_LINK, 'electron.exe'), app: path.join(dir, LAUNCHER_APP) });
+export function writeGuiLauncher(dir, root) {
+  const src = path.join(root, 'app', 'scripts', LAUNCHER_APP);
+  const dist = path.join(root, 'app', 'node_modules', 'electron', 'dist');
+  const link = path.join(dir, RUNTIME_LINK);
+  const hasApp = LAUNCHER_FILES.every((f) => fs.existsSync(path.join(src, f)));
+  if (hasApp) {
+    const to = path.join(dir, LAUNCHER_APP);
+    fs.mkdirSync(to, { recursive: true });
+    for (const f of LAUNCHER_FILES) {
+      const buf = fs.readFileSync(path.join(src, f)), dest = path.join(to, f);
+      try { if (fs.readFileSync(dest).equals(buf)) continue; } catch {}
+      const tmp = `${dest}.${process.pid}-${Date.now()}.tmp`;
+      fs.writeFileSync(tmp, buf); renameRetry(tmp, dest);
+    }
+  }
+  const want = hasApp && fs.existsSync(path.join(dist, 'electron.exe')) ? dist : null;
+  let st = null, have = null;
+  try { st = fs.lstatSync(link); } catch {}
+  if (st && !st.isSymbolicLink()) return null; // 연결이 아닌 것(사람이 둔 폴더 등)은 건드리지 않는다
+  if (st) { try { have = stripLong(fs.readlinkSync(link)); } catch {} }
+  if (want && have && samePath(have, want) && fs.existsSync(path.join(link, 'electron.exe'))) return guiLauncherOf(dir);
+  if (st) fs.unlinkSync(link); // 연결만 지운다(가리키던 폴더는 그대로)
+  if (!want) return null;
+  fs.symlinkSync(want, link, 'junction');
+  return guiLauncherOf(dir);
+}
+
 // 바로가기가 부르는 실행기(설치 폴더의 launch.mjs와 Atrium.cmd)를 새 버전의 것으로 바꾼다. 아이콘도 설치 폴더로 복사한다(버전 폴더는 지워질 수 있다).
 // P399: 아이콘은 바로 가기용 atrium.ico와 창용 해시 이름 사본 둘 다 제자리에 덮어쓰지 않는다(writeIconAtomic). 옛 해시 사본은 지우지 않는다(작고, 지우면 그 경로가 망가진다)
 export function writeLauncher(dir, root) {
@@ -437,7 +474,9 @@ export function writeLauncher(dir, root) {
     writeIconAtomic(path.join(dir, INSTALL_ICON), buf);
     writeIconAtomic(path.join(dir, iconCopyName(buf)), buf);
   }
-  return { launcher: path.join(dir, LAUNCHER_CMD), icon: fs.existsSync(path.join(dir, INSTALL_ICON)) ? path.join(dir, INSTALL_ICON) : null };
+  let gui = null;
+  try { gui = writeGuiLauncher(dir, root); } catch {} // P404: 못 만들면 창은 Atrium.cmd로 다시 띄운다
+  return { launcher: path.join(dir, LAUNCHER_CMD), icon: fs.existsSync(path.join(dir, INSTALL_ICON)) ? path.join(dir, INSTALL_ICON) : null, gui };
 }
 
 export function readResult(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, RESULT_FILE), 'utf8')); } catch { return null; } }

@@ -37,6 +37,7 @@ async function installRelease(cfg, dir, apiUrl, rel) {
   let last = '';
   const r = await U.prepareRelease({ dir, release: rel, apiUrl, log, step: (s, d) => { const line = `${STEP[s] || s}${d && d.part ? ` (${d.part})` : ''}`; if (line !== last) { console.log(`  ${line}`); last = line; } } });
   U.switchCurrent(dir, rel.tag);
+  U.writeLauncher(dir, r.root); // P404: 실행기와 창 실행기 연결을 새 버전으로 옮긴 뒤에 옛 버전을 지운다(끊긴 연결을 남기지 않는다)
   const pruned = U.pruneVersions(dir).removed;
   return { root: r.root, pruned };
 }
@@ -55,11 +56,13 @@ export async function updateCommand(cfg, cmd, flags, { out, json }) {
     const rel = await latestRelease(apiUrl, channel || 'stable');
     console.log(`최신 릴리즈(${channel || 'stable'} 채널): ${rel.tag}`);
     const r = await installRelease(cfg, dir, apiUrl, rel);
-    const { launcher, icon } = U.writeLauncher(dir, path.join(dir, rel.tag));
+    const { launcher, icon, gui } = U.writeLauncher(dir, path.join(dir, rel.tag));
     let shortcut = null;
     if (!flags['no-shortcut']) {
       const ps = path.join(dir, rel.tag, 'app', 'scripts', 'make-shortcut.ps1');
-      const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps, '-Target', launcher, ...(icon ? ['-Icon', icon] : []), ...(typeof flags.shortcut === 'string' ? ['-Dest', path.resolve(flags.shortcut)] : [])];
+      // P404: 창 실행기가 있으면 바로 가기도 그것을 부른다(콘솔 창 없음). 없으면 Atrium.cmd(최소화한 콘솔)
+      const target = gui ? ['-Target', gui.exe, '-Arguments', `"${gui.app}"`, '-WorkDir', dir, '-Style', '1'] : ['-Target', launcher];
+      const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps, ...target, ...(icon ? ['-Icon', icon] : []), ...(typeof flags.shortcut === 'string' ? ['-Dest', path.resolve(flags.shortcut)] : [])];
       const p = spawnSync('powershell.exe', args, { encoding: 'utf8', windowsHide: true });
       if (p.status !== 0) console.error(`바로가기를 만들지 못했습니다: ${(p.stderr || p.stdout || '').trim().split(/\r?\n/).pop()}`);
       else shortcut = String(p.stdout).trim().split(/\r?\n/).pop();
