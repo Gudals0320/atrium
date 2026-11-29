@@ -22,10 +22,10 @@ import { innerWork, fileSignals, globTimes, expandPath, registerInnerReader, rea
 import { Sleeper, sessionActivity, sessionSleepPlan, SLEEP_REASONS } from '../src/sleep.mjs';
 import { normalizeLauncher, resolveLauncher } from '../src/launchers.mjs';
 import { FALLBACK_MARK } from '../src/work-units.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p284-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 
 // ---------- 가짜 판: 진짜 저장소·전달 대기열·Branch, 가짜 에이전트 ----------
 async function board({ dir = tmp() } = {}) {
@@ -268,10 +268,10 @@ test('P296 마지막 답 보고 물러섬: atrium을 못 돌리는 하위는 턴
     const w = subOf(b, add, lead, 'w3', { kind: 'pi', hooked: false, orch: { ...ORCH, reportFallback: 'last_answer' } });
     w.onText = async (text, s) => { s.rt.lastAnswer = 'p296 결과: 셋 다 고쳤다'; s.rt.lastAnswerAt = Date.now(); };
     await b.branch.dispatch('prompt', lead, { name: 'w3', text: 'p296 일을 해라' });
-    await until(() => b.store.db.prepare("SELECT * FROM work_units WHERE status = 'done'").all().length === 1, 5000);
+    await until(() => b.store.db.prepare("SELECT * FROM work_units WHERE status = 'done'").all().length === 1);
     const tr = b.store.db.prepare('SELECT * FROM unit_tries').all()[0];
     assert.equal(tr.result, 'ok'); assert.ok(tr.done_text.startsWith(FALLBACK_MARK)); assert.match(tr.done_text, /셋 다 고쳤다/);
-    await until(() => delivs(b, lead).some((d) => d.text.includes('셋 다 고쳤다')), 3000);
+    await until(() => delivs(b, lead).some((d) => d.text.includes('셋 다 고쳤다')));
     assert.equal(ev(b, w, 'unit_done_fallback').length, 1);
     assert.ok(!delivs(b, lead).some((d) => d.text.includes('맡긴 일이 멈췄다')), '멈춤 알림과 겹치지 않는다');
   } finally { await stop(); }
@@ -285,11 +285,11 @@ test('P296 안에서 일하는 중이면 멈춤 알림을 미루고, 조용해�
     const lead = add('lead');
     const w = subOf(b, add, lead, 'w4', { kind: 'pi', hooked: false, orch: ORCH });
     await b.branch.dispatch('prompt', lead, { name: 'w4', text: 'p296 일을 해라' });
-    await until(() => ev(b, w, 'unit_stop_quiet').length === 1, 4000);
+    await until(() => ev(b, w, 'unit_stop_quiet').length === 1);
     assert.equal(JSON.parse(ev(b, w, 'unit_stop_quiet')[0].data).because, 'inner_work');
     busy = false;
     assert.equal(b.branch.units.stops.onInnerQuiet(w), 'idle_no_done');
-    await until(() => delivs(b, lead).some((d) => d.text.includes('맡긴 일이 멈췄다')), 3000);
+    await until(() => delivs(b, lead).some((d) => d.text.includes('맡긴 일이 멈췄다')));
   } finally { await stop(); }
 });
 

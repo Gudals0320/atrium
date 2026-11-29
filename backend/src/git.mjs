@@ -5,8 +5,14 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { workspaceFromProbe } from './workspaces.mjs';
 
+// P405: git 읽기 하나의 시간 상한. 시간을 넘기면 null(git이 아님·모름)로 읽힌다.
+// 5초였을 때, 다른 워커의 시험·빌드로 PC가 바쁘면 git 한 번이 5초를 넘겨(부하 시험에서 1초 넘는 호출 206번, 가장 긴 것 4.7초,
+// 더 바쁜 회차는 5초 넘김) merger 판정이 워크트리 하위를 '워크트리 아님'으로 읽고 done을 부모에게 그대로 보냈다(합칠 일이 merger에게 가지 않음).
+// 상한은 git이 정말 멈췄을 때만 닿으므로 넉넉히 잡는다. 부르는 곳은 모두 비동기라 기다리는 동안 판은 멈추지 않는다.
+export const GIT_TIMEOUT_MS = 30_000;
+
 function git(cwd, args) {
-  return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out))));
+  return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err, out) => res(err ? null : String(out))));
 }
 
 const norm = (p) => path.resolve(p).split(path.sep).join('/');
@@ -80,5 +86,5 @@ export async function branchProbe(cwd, target = null) {
 }
 // a가 b의 조상인가(합친 뒤 하위의 끝 커밋이 합칠 브랜치에 들어갔나) → true | false | null(모름)
 export function isAncestor(cwd, a, b) {
-  return new Promise((res) => execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', String(a), String(b)], { windowsHide: true, timeout: 5000 }, (err) => res(!err ? true : err.code === 1 ? false : null)));
+  return new Promise((res) => execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', String(a), String(b)], { windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err) => res(!err ? true : err.code === 1 ? false : null)));
 }

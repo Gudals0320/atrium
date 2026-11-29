@@ -15,10 +15,10 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { promptTask } from '../src/text.mjs';
 import { WorktreeSessions, autoName, nameFromPrompt, launchPlan, quickHeader, mergeRequestHeader, mergeRequestSpec, wtBranch, wtDir, WT_NAME_RE, humanCardQuestion, whyText } from '../src/worktree-session.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 
 const tmp = (p = 'mtask-p321-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 5000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 const G = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', windowsHide: true }).trim();
 
 // ---------- 시험 저장소: 합칠 브랜치 dev가 본 체크아웃에 걸려 있다. 하위마다 워크트리와 커밋 ----------
@@ -191,7 +191,7 @@ test('P321 session.worktree: 다른 하네스는 판이 git worktree add 뒤 그
     // claude -w가 워크트리를 만들면 hook 전에도 그 폴더를 세션의 폴더로 본다
     const s2 = b.sessions.get(r2.sessionId);
     fs.mkdirSync(wtDir(dir, 'cl1'), { recursive: true }); fs.writeFileSync(path.join(wtDir(dir, 'cl1'), '.git'), 'gitdir: x\n');
-    await until(() => s2.rt.cwd && norm(s2.rt.cwd) === norm(wtDir(dir, 'cl1')), 5000);
+    await until(() => s2.rt.cwd && norm(s2.rt.cwd) === norm(wtDir(dir, 'cl1')));
     await assert.rejects(b.wtSessions.create({ workspace: ws.key, name: 'cx1', kind: 'codex' }), (e) => e.code === 'name_taken');
     await assert.rejects(b.wtSessions.create({ workspace: ws.key, name: 'Bad_Name', kind: 'codex' }), (e) => e.code === 'bad_request');
     G(dir, 'branch', 'worktree-taken');

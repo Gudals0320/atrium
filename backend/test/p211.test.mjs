@@ -152,10 +152,10 @@ test('P211 상태 줄 명령: 사용자 명령이 없거나 실패하거나 시�
   const failing = userScript(dir, 'process.exit(3)');
   const f = await runLine(['claude', '--user-settings', settingsWith(dir, nodeCmd(failing))], CLAUDE_IN);
   assert.equal(f.code, 0); assert.equal(f.stdout.toString('utf8'), 'Haiku 4.5 · 5h 34% 1W 86%');
-  const slow = userScript(dir, "setTimeout(()=>process.stdout.write('late'),10000)");
+  const slow = userScript(dir, "setTimeout(()=>process.stdout.write('late'),20000)"); // P405: 바쁜 PC에서 node 띄우기만 5초를 넘겼다(5598ms). 끊지 않았으면 20초를 기다리므로 15초 상한으로 가른다
   const s = await runLine(['claude', '--user-settings', settingsWith(dir, nodeCmd(slow))], CLAUDE_IN, { ATRIUM_STATUSLINE_TIMEOUT_MS: '400' });
   assert.equal(s.code, 0); assert.equal(s.stdout.toString('utf8'), 'Haiku 4.5 · 5h 34% 1W 86%');
-  assert.ok(s.ms < 5000, `시간 상한에서 끊는다(${s.ms}ms)`);
+  assert.ok(s.ms < 15000, `시간 상한에서 끊는다(${s.ms}ms)`);
   // AGY는 사용자 명령이 없으면 아무것도 쓰지 않는다(AGY 기본 줄을 쌓아 둔다)
   const quiet = await runLine(['agy', '--default', 'none'], { quota_buckets: {} });
   assert.equal(quiet.code, 0); assert.equal(quiet.stdout.length, 0);

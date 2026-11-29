@@ -26,10 +26,10 @@ import { Sleeper } from '../src/sleep.mjs';
 import { KIND_COMMAND, HcModel, isScreenStatus, LABEL } from '../src/hc/model.mjs';
 import { HARNESSES, describeHarnesses } from '../src/launchers.mjs';
 import { FALLBACK_MARK } from '../src/work-units.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p298-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 
 // ---------- 가짜 판: 진짜 저장소·전달 대기열·Branch, 가짜 에이전트 ----------
 async function board({ dir = tmp() } = {}) {
@@ -354,13 +354,13 @@ test('P298 하위 에이전트가 도는 동안은 마지막 답으로 닫지 �
     const w = subOf(b, add, lead, 'hm1', { kind: 'hermes', hooked: false, orch: orchOf('hermes', null) });
     w.onText = async (text, s) => { s.rt.lastAnswer = 'p298 결과: 하위가 PONG'; s.rt.lastAnswerAt = Date.now(); };
     await b.branch.dispatch('prompt', lead, { name: 'hm1', text: 'p298 일을 해라' });
-    await until(() => ev(b, w, 'unit_stop_quiet').length === 1, 5000);
+    await until(() => ev(b, w, 'unit_stop_quiet').length === 1);
     assert.equal(JSON.parse(ev(b, w, 'unit_stop_quiet')[0].data).because, 'inner_work');
     await tick(900);
     assert.equal(b.store.db.prepare("SELECT * FROM work_units WHERE status = 'done'").all().length, 0, '하위가 도는 동안은 닫지 않는다');
     busy = false;
     assert.equal(b.branch.units.stops.onInnerQuiet(w), 'fallback');
-    await until(() => b.store.db.prepare("SELECT * FROM work_units WHERE status = 'done'").all().length === 1, 5000);
+    await until(() => b.store.db.prepare("SELECT * FROM work_units WHERE status = 'done'").all().length === 1);
     const tr = b.store.db.prepare('SELECT * FROM unit_tries').all()[0];
     assert.equal(tr.result, 'ok'); assert.ok(tr.done_text.startsWith(FALLBACK_MARK)); assert.match(tr.done_text, /PONG/);
     assert.ok(!delivs(b, lead).some((d) => d.text.includes('맡긴 일이 멈췄다')), '멈춤 알림과 겹치지 않는다');

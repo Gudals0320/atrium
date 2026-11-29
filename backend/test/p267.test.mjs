@@ -18,10 +18,10 @@ import { promptTask, isBoardNotice } from '../src/text.mjs';
 import { readMergeConfig, mergerNameOf, mergeVerdict, mergeJobText, mergeHeader, mergerWorktreeOf, MERGER_JOBS, MERGE_CHILD_TAIL, readMergerGuide, mergerHandlers, pickMergerSpawn } from '../src/merger.mjs';
 import { SETTINGS, DEFAULTS, normalizePatch } from '../src/settings.mjs';
 import { VERBS } from '../src/cli-contract.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 
 const tmp = (p = 'mtask-p267-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 5000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 const G = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', windowsHide: true }).trim();
 
 // ---------- 시험 저장소: 합칠 브랜치 dev가 본 체크아웃에 걸려 있다. 하위마다 워크트리와 커밋 ----------
@@ -269,7 +269,7 @@ test('P267 merger 하나가 둘을 차례로: 두 번째 done ok는 같은 merge
     mergerAct(async (u) => { seen++; await tick(80); G(dir, 'merge', '-q', '--no-ff', u.meta.branch, '-m', 'm'); return ['ok', '합침 ' + G(dir, 'rev-parse', 'HEAD')]; });
     await assign(b, lead, 'a1'); await assign(b, lead2, 'a2');
     await until(() => w1.doneOut && w2.doneOut);
-    await until(() => seen === 2, 8000);
+    await until(() => seen === 2);
     assert.equal(b.spawned.length, 1, '워크스페이스+브랜치마다 하나');
     await until(() => b.killed.filter((x) => x.name === 'a1' || x.name === 'a2').length === 2);
     assert.equal(toS(lead).length + toS(lead2).length, 0);
@@ -288,7 +288,7 @@ test('P267 실패·고침 필요: merger failed는 부모에게만 가고 하위
     let n = 0;
     mergerAct(async (u) => { n++; if (n === 1) return ['failed', '결정 필요: a.txt가 dev와 겹친다']; G(dir, 'merge', '-q', '--no-ff', u.meta.branch, '-m', 'm'); return ['ok', '합침 x']; });
     await assign(b, lead, 'f1');
-    await until(() => toS(lead).length === 1, 8000);
+    await until(() => toS(lead).length === 1);
     const msg = toS(lead)[0].text;
     assert.match(msg, /^\[Atrium 보드\] @merger-.*가 일 u[0-9a-f]+\("병합: @f1 \(worktree-f1 → dev\)"\)을 닫았다: failed\n결정 필요: a\.txt가 dev와 겹친다/);
     assert.match(msg, /@f1는 재운 채 둔다\(워크트리 .*\.claude\/worktrees\/f1, 브랜치 worktree-f1\)/); assert.match(msg, /atrium prompt f1 "<할 일>"/);
@@ -301,9 +301,9 @@ test('P267 실패·고침 필요: merger failed는 부모에게만 가고 하위
     w.doneOut = null;
     fs.writeFileSync(path.join(wt, 'fix.txt'), 'fix'); G(wt, 'add', '.'); G(wt, 'commit', '-q', '-m', 'fix');
     await assign(b, lead, 'f1');
-    await until(() => w.doneOut || w.err, 5000).catch((e) => { throw new Error('again: ' + JSON.stringify({ err: w.err && w.err.message, texts: w.texts.length, sleep: w.rt.sleep })); });
+    await until(() => w.doneOut || w.err).catch((e) => { throw new Error('again: ' + JSON.stringify({ err: w.err && w.err.message, texts: w.texts.length, sleep: w.rt.sleep })); });
     assert.equal(w.doneOut.claimedBy, 'merger');
-    await until(() => b.killed.some((x) => x.name === 'f1'), 8000);
+    await until(() => b.killed.some((x) => x.name === 'f1'));
     assert.equal(toS(lead).length, 1, '합침 ok는 부모를 깨우지 않는다');
   } finally { await stop(); }
 });
@@ -381,7 +381,7 @@ test('P267 교대: 합치기 일 다섯 번을 닫으면 merger를 닫고 보관
     mergerAct(async (u, x) => { by.push([x.sessionId, u.meta.child]); return ['ok', '합침 x']; });
     for (let i = 1; i <= 6; i++) worker('j' + i, worktree(dir, 'j' + i), { parent: lead });
     for (let i = 1; i <= 6; i++) await assign(b, lead, 'j' + i);
-    await until(() => by.length === 6, 15000);
+    await until(() => by.length === 6);
     const first = by[0][0];
     assert.deepEqual(by.slice(0, 5).map((x) => x[0]), Array(5).fill(first), '다섯 번은 같은 merger');
     assert.notEqual(by[5][0], first, '여섯째는 새 merger');
@@ -402,7 +402,7 @@ test('P267 멈춤 알림: merger가 done 없이 쉬면 그 일의 부모에게, 
     b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; got.push([x.name, x.sessionId, m[1]]); if (!hold) await b.branch.units.doneVerb(x, { result: 'ok', text: '합침 y' }); }; };
     await assign(b, lead, 's1');
     await until(() => got.length === 1);
-    await until(() => toS(lead).length === 1, 5000);
+    await until(() => toS(lead).length === 1);
     assert.match(toS(lead)[0].text, /^\[Atrium 보드\] 맡긴 일이 멈췄다: @merger-.*의 일 u[0-9a-f]+\("병합: @s1 \(worktree-s1 → dev\)"\): 보고\(atrium done\) 없이 턴을 끝내고 쉰다/);
     const w2 = worker('s2', worktree(dir, 's2'), { parent: lead });
     await assign(b, lead, 's2');
@@ -410,10 +410,10 @@ test('P267 멈춤 알림: merger가 done 없이 쉬면 그 일의 부모에게, 
     hold = false;
     const m1 = b.sessions.get(got[0][1]);
     b.closeSession(m1, 'pane closed outside board');
-    await until(() => got.length === 2, 5000);
+    await until(() => got.length === 2);
     assert.notEqual(got[1][1], got[0][1]);
     assert.equal(b.spawned.length, 2);
-    await until(() => toS(lead).some((d) => /세션이 닫혔다/.test(d.text)), 5000);
+    await until(() => toS(lead).some((d) => /세션이 닫혔다/.test(d.text)));
   } finally { await stop(); }
 });
 
@@ -481,7 +481,7 @@ test('P275 거짓 합침: merger가 합치지 않고 ok → failed처럼(부모 
     const w = worker('v1', wt, { parent: lead });
     mergerAct(async () => ['ok', '합침 완료']);
     await assign(b, lead, 'v1');
-    await until(() => toS(lead).length === 1, 8000);
+    await until(() => toS(lead).length === 1);
     const msg = toS(lead)[0].text;
     assert.match(msg, /을 닫았다: failed\n합침 완료/);
     assert.match(msg, /done ok로 닫았지만 보드가 확인하니 합칠 브랜치 dev\([0-9a-f]{9}\)에 @v1의 끝 커밋 [0-9a-f]{9}이 없다/);
@@ -513,7 +513,7 @@ test('P275 참 합침: merger가 합치고 ok → 지금처럼(하위 닫고 보
     const w = worker('v2', wt, { parent: lead });
     mergerAct(async (u) => { G(dir, 'merge', '-q', '--no-ff', u.meta.branch, '-m', 'm'); return ['ok', '합침 ' + G(dir, 'rev-parse', 'HEAD')]; });
     await assign(b, lead, 'v2');
-    await until(() => b.killed.some((x) => x.name === 'v2'), 8000);
+    await until(() => b.killed.some((x) => x.name === 'v2'));
     const mu = b.store.mergeUnitOf(w.doneOut.unit);
     assert.equal(mu.status, 'done');
     assert.equal(mu.meta.merged.contains, true);
@@ -530,7 +530,7 @@ test('P275 확인 못함: 합칠 브랜치를 읽지 못하면 ok여도 failed(�
     const w = worker('v3', wt, { parent: lead });
     mergerAct(async (u) => { const mu = b.store.getUnit(u.id); b.store.updateUnit(u.id, { meta: { ...mu.meta, target: 'gone-branch' } }); return ['ok', '합침 y']; });
     await assign(b, lead, 'v3');
-    await until(() => toS(lead).length === 1, 8000);
+    await until(() => toS(lead).length === 1);
     assert.match(toS(lead)[0].text, /gone-branch에 @v3의 끝 커밋 [0-9a-f]{9}이 들어갔는지 git으로 확인하지 못했다/);
     const mu = b.store.mergeUnitOf(w.doneOut.unit);
     assert.equal(mu.status, 'failed');
@@ -575,7 +575,7 @@ test('P275 둘 다 없으면 merger를 띄우지 않고 부모에게 done을 그
     const wt = worktree(dir, 'n1');
     worker('n1', wt, { parent: lead });
     await assign(b, lead, 'n1');
-    await until(() => toS(lead).length === 1, 8000);
+    await until(() => toS(lead).length === 1);
     const msg = toS(lead)[0].text;
     assert.match(msg, /을 닫았다: ok/);
     assert.match(msg, /merger에게 맡기지 못해 너에게 그대로 보낸다\(merger를 띄울 하네스가 이 PC에 설치돼 있지 않다/);

@@ -18,9 +18,9 @@ import { turnErrorDetail } from '../src/unit-stops.mjs';
 import { readOmoRecord, promptInRecord, omoTurnFailure, omoAskOf } from '../src/omo-record.mjs';
 import { screenTurnFailure, promptOnScreen } from '../src/screen.mjs';
 import { rowOf } from '../src/phone.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p383-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 
 // ---------- 가짜 판: 진짜 저장소·전달 대기열·Branch, 가짜 에이전트 ----------
 async function board({ dir = tmp() } = {}) {
@@ -249,13 +249,13 @@ test('P383 전달: 일하는 OmO에 스티어링 글은 지금 넣고(typed), �
   const { q, st, store, stop } = omoQueue();
   try {
     const d = q.enqueue('o1', 'also check the README spelling', { typeNow: true, aside: true, origin: { kind: 'human' } });
-    await until(() => st.sent.length === 1, 2000);
-    await until(() => store.getDelivery(d.deliveryId).status === 'sent', 1000);
+    await until(() => st.sent.length === 1);
+    await until(() => store.getDelivery(d.deliveryId).status === 'sent');
     assert.equal(store.getDelivery(d.deliveryId).reason, 'typed');
     await tick(600); // 일하는 동안 기록에 아직 없다: sent 그대로, Enter·다시 보내기 없음
     assert.equal(store.getDelivery(d.deliveryId).status, 'sent');
     st.recorded = true; // OmO가 도구 호출을 마치고 스티어링 글을 넣었다
-    await until(() => store.getDelivery(d.deliveryId).status === 'confirmed', 2000);
+    await until(() => store.getDelivery(d.deliveryId).status === 'confirmed');
     assert.equal(store.getDelivery(d.deliveryId).reason, 'record');
     assert.equal(st.sent.length, 1); assert.ok(!st.enter);
   } finally { stop(); }
@@ -265,18 +265,18 @@ test('P383 전달: 턴이 끝난 뒤 기록에서 확인돼도 confirmed, 기록
   const a = omoQueue();
   try {
     const d = a.q.enqueue('o1', 'steer me', { typeNow: true, aside: true });
-    await until(() => a.st.sent.length === 1, 2000);
+    await until(() => a.st.sent.length === 1);
     a.st.state = 'ready';
     await tick(400);
     a.st.recorded = true;
-    await until(() => a.store.getDelivery(d.deliveryId).status === 'confirmed', 2000);
+    await until(() => a.store.getDelivery(d.deliveryId).status === 'confirmed');
   } finally { a.stop(); }
   const b2 = omoQueue();
   try {
     const d = b2.q.enqueue('o1', 'steer me', { typeNow: true, aside: true });
-    await until(() => b2.st.sent.length === 1, 2000);
+    await until(() => b2.st.sent.length === 1);
     b2.st.state = 'ready';
-    await until(() => b2.store.getDelivery(d.deliveryId).status === 'unconfirmed', 4000);
+    await until(() => b2.store.getDelivery(d.deliveryId).status === 'unconfirmed');
     assert.equal(b2.st.sent.length, 1, '두 번 넣지 않는다');
   } finally { b2.stop(); }
 });
@@ -289,7 +289,7 @@ test('P383 전달: OmO 입력 칸에 사람이 쓰던 글이 있으면 비키지
     assert.equal(st.sent.length, 0);
     assert.equal(store.getDelivery(d.deliveryId).status, 'queued');
     st.box = 'empty';
-    await until(() => st.sent.length === 1, 2000);
+    await until(() => st.sent.length === 1);
   } finally { stop(); }
 });
 
@@ -304,7 +304,7 @@ test('P383 전달: Hermes(자체 오케스트레이션)에 고른 스티어링�
     await tick(400);
     assert.equal(st.sent.length, 0);
     st.state = 'ready';
-    await until(() => st.sent.length === 1, 2000);
+    await until(() => st.sent.length === 1);
   } finally { q.stop(); store.close(); }
 });
 
@@ -317,7 +317,7 @@ test('P383 물러섬: 성공한 OmO 턴은 그대로 마지막 답으로 닫는�
     const w = subOf(b, add, lead, 'o1', { kind: 'omo', hooked: false, orch: ORCH_OMO });
     w.onText = async (text, s) => { s.rt.lastAnswer = 'p383 결과: README를 고쳤다'; s.rt.lastAnswerAt = Date.now(); };
     await b.branch.dispatch('prompt', lead, { name: 'o1', text: 'p383 일을 해라' });
-    await until(() => units(b).some((u) => u.status === 'done'), 5000);
+    await until(() => units(b).some((u) => u.status === 'done'));
     const tr = tries(b)[0];
     assert.equal(tr.result, 'ok'); assert.ok(tr.done_text.startsWith(FALLBACK_MARK));
     assert.equal(ev(b, w, 'unit_done_fallback').length, 1);
@@ -335,14 +335,14 @@ test('P383 물러섬: 실패한 턴(물러섬 직전에 실패를 앎)은 ok로 
     b.turnFailure = (s) => (s === w && failNow ? { type: 'provider_error', message: 'Your authentication token has expired', via: 'record' } : null);
     w.onText = async (text, s) => { s.rt.lastAnswer = 'Error: Your authentication token has expired'; s.rt.lastAnswerAt = Date.now(); failNow = true; };
     await b.branch.dispatch('prompt', lead, { name: 'o2', text: 'p383 일을 해라' });
-    await until(() => ev(b, w, 'unit_done_fallback_skipped').length === 1, 5000);
+    await until(() => ev(b, w, 'unit_done_fallback_skipped').length === 1);
     const sk = JSON.parse(ev(b, w, 'unit_done_fallback_skipped')[0].data);
     assert.equal(sk.why, 'turn_failed'); assert.equal(sk.type, 'provider_error');
     assert.equal(ev(b, w, 'unit_done_fallback').length, 0);
     const tr = tries(b)[0];
     assert.equal(tr.result, null, 'ok로 닫지 않았다'); assert.equal(tr.stop_reason, 'turn_error');
     assert.equal(units(b)[0].status, 'open');
-    await until(() => delivs(b, lead).some((d) => d.text.includes('오류로 턴이 끝났다')), 3000);
+    await until(() => delivs(b, lead).some((d) => d.text.includes('오류로 턴이 끝났다')));
     const n = delivs(b, lead).find((d) => d.text.includes('오류로 턴이 끝났다'));
     assert.match(n.text, /provider_error: Your authentication token has expired/);
     assert.ok(!delivs(b, lead).some((d) => d.text.includes(FALLBACK_MARK)), '부모에게 ok 보고가 가지 않는다');
@@ -359,7 +359,7 @@ test('P383 실패한 턴이 쉬자마자 보이면(카드 error) 물러섬을 �
     const orig = w.agent;
     w.agent = (text) => { orig(text); setTimeout(() => { w.rt.turnError = { type: 'provider_error', message: 'token expired', via: 'record' }; }, 40); }; // 쉬기 전에 기록에서 실패를 읽었다
     await b.branch.dispatch('prompt', lead, { name: 'o3', text: 'p383 일을 해라' });
-    await until(() => delivs(b, lead).some((d) => d.text.includes('오류로 턴이 끝났다')), 5000);
+    await until(() => delivs(b, lead).some((d) => d.text.includes('오류로 턴이 끝났다')));
     assert.equal(deriveState(w.rt).state, 'error');
     assert.match(delivs(b, lead).find((d) => d.text.includes('오류로 턴이 끝났다')).text, /provider_error: token expired/);
     assert.equal(ev(b, w, 'unit_done_fallback').length, 0);
