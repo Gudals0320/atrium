@@ -108,7 +108,7 @@ export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs 
 export const typedText = (text) => toLF(text).replace(/\n+$/, '');
 // P182: 전달의 출처 → 행의 칸
 const ORIGINS = new Set(['human', 'agent', 'board']);
-function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board'; return { origin: kind, fromSession: kind === 'agent' && o.session ? String(o.session) : null }; }
+function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board'; return { origin: kind, fromSession: (kind === 'agent' || kind === 'board') && o && o.session ? String(o.session) : null }; } // P396: 판 예약은 board + 건 세션
 // P172: 세션 안 차례(작을수록 먼저). 차례 값이 없으면 넣은 시각
 const order = (d) => d.seq ?? d.createdAt;
 

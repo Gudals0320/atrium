@@ -2,12 +2,12 @@
 // - 한 줄(item)은 보낸 글 하나다. 대상 세션마다 결과(result)가 하나씩 붙는다: 전달 상태(B1), 완료 보고.
 // - 완료 보고는 받는 쪽의 마지막 답을 최대 4,000자까지 쓴다(참고 제품과 같다). 제출된 뒤 그 세션의 턴이 끝나면(ready, error) 붙인다.
 // - 기다리다 버려진 전달(15분, `failed` + `timeout (…)`)도 남는다(abandoned). 최근 500개만 둔다.
-// - 루프(I5)가 보낸 지시도 여기에 남는다(source `loop`, loopId).
+// - 루프(I5)가 보낸 지시도 여기에 남는다(source `loop`, loopId). 판 예약(I8, P396)이 넣은 글은 source `schedule`.
 // 순수 함수(결과·줄의 단계, 보고 글)와 백엔드에 붙는 ThreadLog가 있다.
 
 export const THREAD_KEEP = 500;
 export const REPORT_CHARS = 4000;
-export const SOURCES = new Set(['bar', 'output', 'loop', 'atrium', 'mtask']); // mtask는 옛 CLI 이름(P18 전 기록)
+export const SOURCES = new Set(['bar', 'output', 'loop', 'atrium', 'mtask', 'schedule']); // P396: schedule // mtask는 옛 CLI 이름(P18 전 기록)
 
 // 결과 하나의 단계: delivering(대기열·보내는 중·보냄) → running(제출됨, 턴 도는 중) → done(보고 있음) | failed | abandoned | cancelled
 export function resultPhase(r) {

@@ -51,7 +51,9 @@
 //   부른 세션이 OmO(omo)면 사람 글 출력에서 홀로 선 위험 낱말(risky-words.mjs)을 다른 표기로 바꾸고(--json·경로·플래그 값은 그대로), child --kind는 대소문자를 가리지 않는다. 보내는 글의 모양을 바꾸는 새 약속이라 올렸다
 // 14(P384): answer 동사(하위의 질문 창에 부모가 번호·글로 답한다, 일 부모만 = 그 밖은 not_parent)를 더하고, 하위 세션의 질문 창은 사람 대신 부모에게 판 알림으로 간다.
 //   부모가 사람 대신 하위의 질문에 답하는 새 약속이라 올렸다. wait의 ask에 answer 칸(답하는 명령)
-export const CONTRACT_VERSION = 14;
+// 15(P396): schedule 동사(판 예약: 정한 때에 판이 자기·일 하위 세션을 깨워 글을 넣는다, 동료·독립·상위는 not_yours, --list·--cancel)를 더했다.
+//   판이 나중에 깨워 넣는 새 약속이라 올렸다
+export const CONTRACT_VERSION = 15;
 // P284: 결정 카드의 상한(질문·보기·맥락 글자 수, 보기 수, 세션당 열린 카드, 사람의 답 글자 수)
 export const ASK_QUESTION_MAX = 300;
 export const ASK_OPTION_MAX = 80;
@@ -113,6 +115,8 @@ export const VERBS = [
   { name: 'know', args: ['"<물음>"', '[-k N]', '[--kind doc|log|record|review|code|db]', '[--before <시각|커밋>]', '[--self]', '| open <포인터> [--context n]', '| unit <PNNN>', '| build [--full]', '| --usage [--since <날짜|7d>]', '[--json]'], does: '작업 지식 찾기: 이 워크스페이스(리포)의 지우지 않은 원문(문서, docs/log·experiments·.atrium/records 기록, 코드 주석, 판의 일 spec·done 보고·결정·할 일 카드)을 전문 검색(trigram BM25)해 상위 N개(기본 5)의 위치(경로:줄-줄 또는 db:<표>/<행>)·날짜·단위 번호·종류와 짧은 발췌를 돌려준다. 첫 줄은 돌려준 글자 수. 결과 하나는 한 파일에서 맞은 낱말이 가장 몰린 절(제목 경계)이고 발췌 앞 L<줄>은 맞은 줄이고, 그 가까이 제약을 적은 줄(주의·상한·하지 않는다 등)이 있으면 제약 L<줄>로 함께 보인다. 같은 파일의 다른 맞은 절(다른 절)과 같은 글의 다른 자리(같은 글)는 꼬리표로 붙는다. 부른 세션 단위(세션 이름·지금 일의 PNNN)의 작업 파일·기록·판 일·done은 빼고 --self면 넣는다. 시작할 때 건드릴 부분을 한 번 찾고 막히면 다시 찾고, 필요한 파일만 연다. 하위에게 맡기기 전에는 그 일이 건드릴 부분을 1~3번 찾아 지시의 힌트로 적는다. open <포인터>는 원문(--context n줄 더), unit <PNNN>은 그 단위의 작업 파일·기록·검토·판 일·코드 주석·커밋을 순위와 상관없이. --kind로 종류를, --before <시각|커밋>으로 그 뒤에 생긴 원천을 뺀다. 걷어낸 기능의 것이면 걷어냄, 대체된 결정이면 대체됨 → 지금: <문장>(<포인터>) 표시와 status 칸(둘 다 저장소의 .atrium/know.json 선언대로). build [--full]은 색인 다시 짓기, --usage [--since]는 사용 집계. 읽기만', out: ['total_chars', 'mode', 'results', 'pointer', 'kind', 'date', 'unit', 'flags', 'status', 'excerpt', 'line', 'caution', 'copies', 'also', 'self', 'text', 'usage'] },
   // P384: 하위의 질문 창에 답하기(일 부모만)
   { name: 'answer', args: ['<이름>', '<번호|"글">', '[<번호|"글">]…', '[--json]'], does: '너의 하위가 띄운 질문 창(Claude Code AskUserQuestion, OmO ask_user_question)에 답한다. 보드가 사람 대신 너에게 질문 본문·번호 붙인 보기·추천을 판 알림으로 보낸다. 번호는 그 보기, 보기 밖의 답은 따옴표로 묶은 글, 여러 개 고르기는 1,3, 질문이 여럿이면 차례로 하나씩. 보드가 그 답을 질문 창에 치고 질문이 닫혔는지(answered)를 돌려준다. 일상적인 구현·설계 질문은 네가 정해 답하고, 기능을 없앰·입력이나 기본값을 바꿈·범위나 비용이 바뀜·되돌리기 어려움·BRIEF 결정과 다름이면 atrium ask로 사람에게 묻고 그 답으로 답한다. 정해진 시간(보드 설정, 기본 10분) 안에 답하지 않으면 보드가 그 질문을 사람에게 올린다. 일 부모만 쓴다(그 밖은 not_parent). 권한 승인·신뢰 질문은 사람이 답한다', out: ['name', 'answered', 'label', 'state', 'next'] },
+  // P396: 판 예약(자기 자신·일 하위, 판이 그때 깨워 넣는다)
+  { name: 'schedule', args: ['"<글>"', '(--in <기간> | --at "<시각>")', '[--to <이름>]', '[--every <기간> [--times N] [--until "<시각>"]]', '[--missed send|skip|ask]', '[--file 경로]', '| --list [--all]', '| --cancel <번호>', '[--json]'], does: '판 예약: 정한 때에 보드가 너(기본)나 너의 일 하위(--to, 자손까지)에게 글을 대기열로 넣는다(잠들었으면 깨운 뒤). 나중에 다시 볼 일(원격 작업 끝 확인, 리마인드)은 세션 안 예약(ScheduleWakeup·cron·sleep 대기) 대신 이것으로 걸고 턴을 끝내 쉰다: 예약은 잠재우기를 막지 않고, Atrium·PC를 껐다 켜도 판 표에 남아 이어 간다. --in 10m·2h·1d(1분~30일), --at "YYYY-MM-DD HH:MM"·"HH:MM"(오늘, 지났으면 내일)·"YYYY-MM-DD"(그날 9시), 이 PC 시간대. --every 10분~7일 되풀이(벽시계. --at HH:MM과 하루 단위면 그 지역 시각), --times·--until로 끝. 꺼진 동안 지난 것(10분 넘게 늦음)은 --missed대로: send(기본, 원래 시각과 늦게 보냄을 머리에 붙여 한 번), skip(건너뛰고 건 쪽에 알림), ask(사람에게 결정 카드). 글은 [Atrium 보드] 예약 #번호 머리 뒤에 들어가고 일을 만들지 않는다(새 일을 맡길 거면 예약으로 너를 깨워 atrium prompt로). 동료·독립·상위에게는 거절(not_yours, 지금 보낼 거면 atrium prompt). 열린 예약은 세션마다 20개. --list는 네가 건 것과 너에게 걸린 것(--all 판 전체, 읽기만), --cancel <번호>는 네가 건 것이나 너에게 걸린 것을 지운다', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
 ];
 // 종료 코드: 0 성공, 1 보드가 거절하거나 실패(이유는 stderr와 --json의 error), 2 명령을 잘못 씀, 3 기다리는 시간이 끝남(일은 계속된다. 다시 atrium wait)
 export const EXIT = { ok: 0, refused: 1, usage: 2, timeout: 3 };
@@ -129,6 +133,9 @@ export const KNOW_RULE = '시작할 때 네가 건드릴 부분을 `atrium know 
 export const KNOW_RULE_PLAIN = '시작할 때 네가 건드릴 부분을 `atrium know <따옴표로 묶은 물음>`로 한 번 찾고, 막히면 다시 찾는다(위치와 짧은 발췌, 필요한 파일만 연다).';
 // P368: 맡기는 쪽(판·하네스 안내문, help, 스킬). 자체 오케스트레이션 하네스에는 주지 않는다(판이 하위를 주지 않는다). 줄바꿈·큰따옴표 없음
 export const KNOW_HINT_RULE = '하위에게 맡기기 전에 그 일이 건드릴 부분을 `atrium know`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트로 적는다.';
+// P396(p390 5.6): 나중에 다시 볼 일은 세션 안 예약 대신 판 예약으로(판 안내문은 큰따옴표 꼴, 하네스 안내문은 큰따옴표 없는 꼴)
+export const SCHEDULE_RULE = '나중에 다시 볼 일(원격 작업 끝, 리마인드)은 세션 안 예약 대신 `atrium schedule "<글>" --in 2h`로 건다(판이 그때 너를 깨워 넣는다).';
+export const SCHEDULE_RULE_PLAIN = '나중에 다시 볼 일(원격 작업 끝, 리마인드)은 세션 안 예약 대신 `atrium schedule <따옴표로 묶은 글> --in 2h`로 건다(판이 그때 너를 깨워 넣는다).';
 export const REVIVE_RULE_SHORT = '사람이 세션 이름·ID로 되살리거나 SDK로 갈라 열라고 할 때만 `atrium revive`·`atrium fork`.'; // 판·하네스 안내문의 짧은 꼴
 export const RELATION_HELP = [
   '띄울 때 관계를 고른다: 사용자가 협력·동료·같이·파트너·나란히를 말하면 --peer(동료: 같은 위계, 사람에게 직접 답해도 된다). 워커·하위·맡겨·나눠·병렬을 말하면 기본(하위 워커: 끝나면 atrium done으로 너에게 보고, child-kill로 함께 꺼진다). 그 밖에는 첫 지시와 역할 이름으로 판단한다(같은 수준의 다른 일을 맡은 상대면 동료, 네 일의 한 조각이면 하위). 나중에 바꾸기: atrium relate <이름> sub|peer|none|auto.',

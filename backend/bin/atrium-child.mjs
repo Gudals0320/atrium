@@ -22,6 +22,7 @@
 //       atrium revive <이름|ID> [--json] · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer] [--json]   (P360: 되살리기·갈라 열기, 사람이 시킬 때만)
 //       atrium plan [show|list|new|goal|metric|ms|focus|item|check|owner|status|import|export|log] … [--plan <이름|번호>] [--json]   (P304: 리포별 목표·마일스톤 레인. 사용법 atrium help plan)
 //       atrium answer <이름> <번호|"글"> [<번호|"글">]… [--json]   (P384: 하위의 질문 창에 답하기, 일 부모만)
+//       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약)
 //       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -74,6 +75,12 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
   atrium models                 띄울 수 있는 런처와 모델(하네스 모델, 별칭, 게이트웨이 모델)과 각각을 띄우는 atrium child 명령
   atrium child-kill <이름> [--only]   너의 하위 세션을 끈다(하위 관계로만 그 아래도 함께. --only면 그것만). 동료·독립은 끄지 않고 남긴 이름을 적는다. 사람이 끄라고 할 때만 쓴다
   atrium wake <이름>   잠든(sleeping) 세션을 깨운다. 혼자 잠든 세션은 그 세션만, 리포째 잠들었으면 그 리포에서 리포째 잠든 세션을 모두 깨운다. 같은 대화로 이어 가고 그 세션이 준비되면 돌려준다. atrium prompt는 잠든 세션을 깨운 뒤 넣으므로 미리 깨울 때만 쓴다
+  atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask]
+      판 예약: 정한 때에 보드가 너(기본)나 너의 일 하위(--to, 자손까지)에게 글을 넣는다(잠들었으면 깨운 뒤). 나중에 다시 볼 일(원격 작업 끝 확인, 리마인드)은
+      세션 안 예약(ScheduleWakeup·cron·sleep 대기) 대신 이것으로 걸고 턴을 끝내 쉰다. 예약은 잠재우기를 막지 않고, Atrium·PC를 껐다 켜도 이어 간다.
+      --in 10m·2h·1d(1분~30일), --at "YYYY-MM-DD HH:MM"·"HH:MM"(오늘, 지났으면 내일)·"YYYY-MM-DD"(그날 9시). --every 10분~7일 되풀이, --times·--until로 끝.
+      꺼진 동안 10분 넘게 지난 것은 --missed대로: send(기본, 늦게 보냄 표시를 붙여 한 번), skip(건너뛰고 알림), ask(사람에게 묻기). 글은 일을 만들지 않는다.
+      동료·독립·상위에게는 거절(not_yours, 지금 보낼 거면 atrium prompt). 열린 예약은 세션마다 20개. --list [--all] 목록, --cancel <번호> 지우기
   atrium answer <이름> <번호|"글"> [<번호|"글">]…
       너의 하위가 띄운 질문 창(Claude Code AskUserQuestion, OmO ask_user_question)에 답한다. 보드가 사람 대신 너에게 질문 본문·번호 붙인 보기·추천을 알림으로 보낸다.
       번호는 그 보기, 보기 밖의 답은 따옴표로 묶은 글, 여러 개 고르기는 1,3, 질문이 여럿이면 차례로. 보드가 질문 창에 치고 닫혔는지 돌려준다. 일 부모만 쓴다.
@@ -217,6 +224,7 @@ async function main() {
   if (cmd === 'revive' || cmd === 'fork') return reviveVerb(cmd); // P360
   if (cmd === 'know') return knowVerb(); // P364
   if (cmd === 'answer') return answerVerb(); // P384
+  if (cmd === 'schedule') return scheduleVerb(); // P396
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
     if (!['status', 'init', 'on', 'off'].includes(action)) fail(`알 수 없는 docs 낱말: ${action}. 사용: atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]`, 2);
@@ -529,6 +537,41 @@ async function answerVerb() {
   if (r.error) fail(`답하지 않았다(${r.error.code}): ${r.error.message}`);
   const x = r.result;
   say(x.answered ? `@${x.name}의 질문에 답했다: ${x.label}. 질문 창이 닫혔다(지금 ${x.state}).` : `@${x.name}의 질문 창에 답을 쳤다(${x.label}). 아직 닫히지 않았다(지금 ${x.state}). 화면 보기: ${x.next.read}`);
+}
+// ---------- P396: atrium schedule "<글>" (--in | --at) [--to] [--every [--times] [--until]] [--missed] | --list [--all] | --cancel <번호> ----------
+function relIn(ms) { if (ms <= 30000) return '곧'; const m = Math.round(ms / 60000); return m < 60 ? m + '분 뒤' : m < 2880 ? Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '') + ' 뒤' : Math.round(m / 1440) + '일 뒤'; }
+function schedLine(x) {
+  const when = x.status === 'active' ? (x.dueText ? x.dueText + '(' + (x.inMs != null ? relIn(x.inMs) : '') + ')' : '사람의 답을 기다림') : x.status;
+  const rep = x.every ? ' · ' + x.every + '마다' + (x.times ? ' ' + x.times + '번까지' : '') + (x.until ? ' ' + x.until + '까지' : '') : x.cron ? ' · cron ' + x.cron : '';
+  const by = x.by && x.by.kind === 'human' ? '사람' : x.source === 'carried' ? '잠들기 전 옮겨 실음' : x.by && x.by.name ? '@' + x.by.name : '판';
+  return '  #' + x.id + ' → @' + (x.targetName || '?') + ' ' + when + rep + ' · 건 쪽 ' + by + (x.missed !== 'send' ? ' · 놓치면 ' + x.missed : '') + ': ' + x.text;
+}
+const SCHED_KEYS = ['in', 'at', 'to', 'every', 'times', 'until', 'missed'];
+async function scheduleVerb() {
+  let body;
+  if (flags.list) { if (rest.length || flags.cancel != null) fail('사용법: atrium schedule --list [--all]', 2); body = { list: true, all: !!flags.all }; }
+  else if (flags.cancel != null) { if (flags.cancel === true || rest.length) fail('사용법: atrium schedule --cancel <번호>', 2); body = { cancel: String(flags.cancel) }; }
+  else {
+    let text = rest.join(' '); // atrium prompt와 같다: 큰따옴표가 빠지는 하네스 셸(Codex의 PowerShell 5.1 등)에서도 낱말이 이어진 글로 온다
+    if (flags.file) { if (text) fail('글은 인자나 --file 가운데 하나로 준다', 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail('--file을 읽지 못했다: ' + e.message, 2); } }
+    if (!text.trim()) fail('사용법: atrium schedule "<글>" (--in 2h | --at "YYYY-MM-DD HH:MM") [--to <이름>] [--every 1d [--times N] [--until "<시각>"]] [--missed send|skip|ask] | --list | --cancel <번호>', 2);
+    for (const k of SCHED_KEYS) if (k in flags && (flags[k] == null || flags[k] === true)) fail('--' + k + ' 뒤에 값을 준다', 2);
+    if (flags.in == null && flags.at == null && flags.every == null) fail('언제 보낼지 준다: --in 2h 또는 --at "YYYY-MM-DD HH:MM"(되풀이는 --every 1d)', 2);
+    body = { text, ...Object.fromEntries(SCHED_KEYS.filter((k) => flags[k] != null).map((k) => [k, String(flags[k])])) };
+  }
+  const r = await call('schedule', body, 20000);
+  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(r.error.code === 'bad_request' ? 2 : 1); return; }
+  if (r.error) fail((body.list ? '읽지 않았다' : body.cancel ? '지우지 않았다' : '예약하지 않았다') + '(' + r.error.code + '): ' + r.error.message, r.error.code === 'bad_request' ? 2 : 1);
+  const x = r.result;
+  if (body.list) {
+    if (!x.schedules.length) return say(x.all ? '판에 열린 예약이 없다.' : '네가 건 것도 너에게 걸린 것도 열린 예약이 없다.');
+    say((x.all ? '판의 열린 예약' : '네가 건 것과 너에게 걸린 열린 예약') + ' ' + x.schedules.length + '개(다음 때 순):');
+    for (const s of x.schedules) say(schedLine(s));
+    return say('지우기: atrium schedule --cancel <번호>');
+  }
+  if (body.cancel) return say('예약 #' + x.id + '(@' + (x.targetName || '?') + '에게)을 지웠다.');
+  if (x.existing) return say('같은 예약이 이미 있다: #' + x.id + '(' + x.dueText + ').');
+  for (const line of x.lines || []) say(line);
 }
 // ---------- P364: atrium know ----------
 // atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] | open <포인터> [--context n] | unit <PNNN> | build [--full] | --usage [--since 날짜|7d]
