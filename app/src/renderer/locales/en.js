@@ -3565,6 +3565,6 @@ export default {
     note: 'Only the installed Atrium can turn this on. While on, Atrium registers its current version each time it starts. Turning it off removes the sign-in item. You can also turn it off in Task Manager › Startup apps.',
     on: 'Atrium starts in the tray when you sign in',
     off: 'Atrium does not start when you sign in',
-    why: { dev: 'Not available on a development board (it does not change your sign-in items).', repo: 'Not available in a window started from the repository. Turn it on in the installed Atrium.', error: 'Could not read the sign-in item.' },
+    why: { dev: 'Not available on a development board (it does not change your sign-in items).', repo: 'Not available in a window started from the repository. Turn it on in the installed Atrium.', error: 'Could not read the sign-in item.', blocked: 'On here, but turned off in Task Manager › Startup apps, so it will not start at sign-in.' },
   },
 };

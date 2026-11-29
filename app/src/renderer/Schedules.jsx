@@ -62,7 +62,7 @@ export function ScheduleSection() {
   const list = sortSchedules(all.values());
   const [login, setLogin] = useState(null);
   useEffect(() => { if (window.mt && window.mt.loginItem) window.mt.loginItem().then(setLogin, () => {}); }, []);
-  const off = list.length > 0 && !(login && login.on);
+  const off = list.length > 0 && !(login && login.on && !(login.os && login.os.willLaunch === false)); // 작업 관리자에서 꺼 둔 것도 꺼진 것으로
   return (
     <div className="mt-loop-list mt-sched-section" data-role="sched-section" data-count={list.length}>
       <div className="mt-card-head"><span className="mt-card-title">{t('sched.title')}</span><span className="dim">{list.length ? t('sched.count', { n: list.length }) : ''}</span></div>

@@ -202,8 +202,9 @@ function LoginStartSetting() {
     setBusy(false);
   };
   const off = !st || !st.available;
+  const blocked = !!(st && st.on && st.os && st.os.willLaunch === false); // 작업 관리자 › 시작 앱에서 꺼 둠
   return (
-    <SetRow id="loginStart" dim={off} name={t('loginStart.name')} hint={off && st ? t(`loginStart.why.${st.reason === 'dev' ? 'dev' : st.reason === 'repo' ? 'repo' : 'error'}`) : t('loginStart.hint')} info={t('loginStart.note')} role="login-start-setting">
+    <SetRow id="loginStart" dim={off} name={t('loginStart.name')} hint={off && st ? t(`loginStart.why.${st.reason === 'dev' ? 'dev' : st.reason === 'repo' ? 'repo' : 'error'}`) : blocked ? t('loginStart.why.blocked') : t('loginStart.hint')} info={t('loginStart.note')} role="login-start-setting">
       <Toggle checked={!!(st && st.on)} disabled={off || busy} onChange={set} field="setting-loginStart" />
     </SetRow>
   );
