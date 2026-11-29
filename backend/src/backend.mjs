@@ -12,6 +12,8 @@ import { ApiServer } from './api.mjs';
 import { VoiceRelay } from './voice.mjs'; // P165
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
 import { envVar } from './config.mjs';
+import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
+import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
 import { DeliveryQueue, bgOnlyOf, steerBlock } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
@@ -166,7 +168,11 @@ export class Backend {
   // ---------- 시작과 끝 ----------
   // P54: 실패해도 기다리던 요청은 풀어 준다(백엔드는 곧 끝난다)
   async start() {
-    try { return await this.startInner(); } finally { this._markReady(); }
+    try { return await this.startInner(); } catch (e) {
+      if (this.front) await this.front.close(0).catch(() => {}); // P400: 뜨지 못했으면 앞문이 판 포트를 쥐고 있지 않게
+      if (this.stopLoopWatch) this.stopLoopWatch();
+      throw e;
+    } finally { this._markReady(); }
   }
   async startInner() {
     const cfg = this.cfg;
@@ -175,8 +181,19 @@ export class Backend {
       const prev = JSON.parse(fs.readFileSync(cfg.backendFile, 'utf8'));
       if (prev.pid !== process.pid && pidAlive(prev.pid)) throw apiError('already_running', `백엔드가 이미 실행 중입니다 (PID ${prev.pid}, 포트 ${prev.port})`);
     } catch (e) { if (e.code === 'already_running') throw e; }
+    // P400: 판 포트는 hook 앞문(worker thread)이 가장 먼저 받는다. 주 스레드가 아래 초기화(큰 판에서 수십 초)로 바쁜 동안에도 hook과 /health에
+    //   곧바로 답하고(받은 hook은 다 뜬 뒤 차례대로 처리, openHooks), 다른 연결은 안쪽 서버가 뜰 때까지 붙잡는다. 같은 판을 둘이 띄우면 늦은 쪽은 여기서 포트를 못 연다
+    const clock = phaseClock();
+    this.stopLoopWatch = watchLoop({ log: (m) => this.log(m) });
+    this.hookBox = []; this.hooksOpen = false; this.hooksClosed = false;
+    if (this.useFront()) {
+      this.front = new HookFront({ port: cfg.port, log: (...m) => this.log(...m), onHook: (m) => this.onFrontHook(m), onExit: () => this.frontGone() });
+      await this.front.start();
+    }
+    clock.mark('front');
     // P18: 옛 이름(multitask) 판을 옮긴다(실제 판 프로필에서 한 번). 옮기지 못하면 LegacyBlocked를 던져 뜨지 않는다(새 판을 빈 채로 만들지 않게)
     this.migration = await migrateLegacyData(cfg, { log: (m) => this.log(m) });
+    clock.mark('migrate');
 
     this.store = new Store(cfg.dbFile);
     if (this.migration) {
@@ -192,6 +209,7 @@ export class Backend {
     this.store.setMeta('apiToken', this.apiToken);
     this.startedAt = Date.now();
     this.hookUrl = `http://127.0.0.1:${cfg.port}/hooks/claude`;
+    clock.mark('store');
 
     // P48(R2): 웹 화면, 짝 맺기, 기기 토큰. 판 API 토큰 연결은 이 PC의 프로세스만, 기기 연결은 같은 출처의 브라우저만 받는다(web.mjs)
     // P49(R3): Tailscale 상태 읽기(바꾸지 않는다). 이름을 Host 허용 목록에 넣고 로그인 사용자를 제한한다
@@ -212,7 +230,11 @@ export class Backend {
     this.http = http.createServer((req, res) => this.onHttp(req, res));
     this.http.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
     // 포트는 고정이다. 이미 띄운 세션의 hook 주소가 설정 파일 안에 있기 때문이다(ARCH 1절).
-    await new Promise((res, rej) => { this.http.once('error', rej); this.http.listen(cfg.port, '127.0.0.1', res); });
+    if (this.front) { // P400: 안쪽 서버(임의 포트). 앞문이 판 포트의 다른 연결을 바이트 그대로 잇는다(Host 머리글·루프백 주소 그대로)
+      await new Promise((res, rej) => { this.http.once('error', rej); this.http.listen(0, '127.0.0.1', res); });
+      this.front.setInner(this.http.address().port);
+    } else await new Promise((res, rej) => { this.http.once('error', rej); this.http.listen(cfg.port, '127.0.0.1', res); });
+    clock.mark('listen');
     fs.writeFileSync(cfg.backendFile, JSON.stringify({ pid: process.pid, port: cfg.port, token: this.apiToken, startedAt: this.startedAt, profile: cfg.profile, terminalSession: cfg.terminalSession }, null, 2));
     // P18: 옮긴 옛 폴더의 backend.json도 이 백엔드를 가리킨다(열린 옛 창이 옛 백엔드를 다시 띄우지 않고 이 판에 붙는다)
     if (cfg.legacy && fs.existsSync(path.join(cfg.legacy.dataDir, MARKER))) writeTombstone(cfg.legacy.dataDir, { pid: process.pid, port: cfg.port, token: this.apiToken, terminalSession: cfg.terminalSession, movedTo: cfg.dataDir });
@@ -222,6 +244,7 @@ export class Backend {
     this.adapter.resolveTarget = (t) => { const s = this.sessions.get(t) || [...this.sessions.values()].find((x) => x.agentName === t || x.paneId === t); return s ? s.paneId : null; };
     this.log(`terminal backend: hc${this.adapter.mixed && this.adapter.mixed() ? ` (moving from ${this.adapter.backends().filter((n) => n !== 'hc').join(',')})` : ''}`);
     this.adapter.on('log', (m) => this.log(`[${this.adapter.backend}]`, m));
+    clock.mark('terminal-open');
     // P21: 판 터미널에서 친 글로 보내지 않은 초안이 있는지 기억한다(초안이 있으면 잠재우지 않는다)
     // P126: 휠·초점 알림처럼 터미널이 대신 보낸 보고뿐인 입력은 "사람이 치는 중"(전달 규칙 4)으로 세지 않는다
     this.relay = new TerminalRelay({ adapter: this.adapter, remoteBatchMs: envVar('REMOTE_BATCH_MS') != null ? Number(envVar('REMOTE_BATCH_MS')) : undefined, onInput: (sid, data, c) => { const s = this.sessions.get(sid); if (s) { if (!terminalReportsOnly(data)) s.lastUserInputAt = Date.now(); if (this.sleeper && !terminalReportsOnly(data)) this.sleeper.noteInput(c); s.draft = draftAfterInput(s.draft, data); this.noteDraftKeys(s, data); this.touch(s); } if (c) this.peers.touch(c); }, log: (m) => this.log(m) });
@@ -255,6 +278,9 @@ export class Backend {
     // P9: 이미 겹친 영역은 뜰 때 편다(영역째 오른쪽·아래로 밀어 상대 자리를 지킨다, H1)
     syncWsGroups(this, 'start'); // P91: 폴더가 안팎인 워크스페이스를 한 묶음으로(영역 겹침 풀기가 묶음을 한 덩어리로 본다)
     settleRegions(this, 'start');
+    clock.mark('sessions-workspaces');
+    // P400 시험: 개발용 판에서만, 뜰 때 주 스레드를 막는다(실제 판의 긴 초기화 흉내, ATRIUM_TEST_START_BLOCK_MS)
+    { const tb = cfg.profile === 'dev' ? Number(process.env.ATRIUM_TEST_START_BLOCK_MS) : 0; if (tb > 0) { this.log(`test: blocking the main thread ${tb}ms while starting`); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, tb); } }
     this.know = new KnowService(this); // P364: 작업 지식 찾기(색인은 데이터 폴더 know/, worker thread)
     // P211: 구독 사용량(판의 상태 줄 명령이 알린 Claude·AGY 값, Codex rollout). 상태 줄 명령 파일은 판 데이터 폴더 plugin/에 둔다.
     //   하위 세션 명령(설정 파일의 statusLine)보다 먼저 만든다
@@ -308,6 +334,7 @@ export class Backend {
     this.childAsks = new ChildAsks(this); // P384: 하위 질문은 부모가 받는다(요약 askRoute, atrium answer)
     Object.assign(this.api.handlers, this.branch.handlers);
     this.branch.refreshSettings();
+    clock.mark('know-usage-branch');
     // P4: 판 플러그인 폴더(판이 띄우는 Claude Code에 --plugin-dir로 넘긴다)
     this.plugin = writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin'), ...this.branch.pluginExtra() });
     // P115: Claude Code 밖 하네스에 주는 것: 데이터 폴더 bin/의 atrium(그 세션의 PATH 앞)과 하네스와 상관없는 안내문 파일
@@ -324,6 +351,7 @@ export class Backend {
       this.migration.fixed.resumeArgv = n;
     }
     this.adopting = new Set();
+    clock.mark('plugin-files');
 
     this.queue = new DeliveryQueue({
       store: this.store, cfg, view: (sid, d) => this.deliveryView(sid, d), send: (sid, text) => this.sendPrompt(sid, text),
@@ -383,8 +411,11 @@ export class Backend {
     // P27: 리포마다 살아 있는 워크트리의 영역. 대화 노드(recall)보다 먼저 한 번 읽어 처음부터 워크트리 영역에 놓는다
     this.worktrees = attachWorktrees(this, { tickMs: cfg.worktreePollMs ?? 10000, ...(cfg.wsGoneGraceMs != null ? { goneGraceMs: cfg.wsGoneGraceMs } : {}) });
     Object.assign(this.api.handlers, this.worktrees.handlers);
+    clock.mark('queue');
     await this.worktrees.sync('start').catch((e) => this.log('worktree sync error', e.stack));
+    clock.mark('worktrees');
     this.features = attachFeatures(this);
+    clock.mark('features');
     Object.assign(this.api.handlers, this.features.handlers);
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
@@ -396,6 +427,7 @@ export class Backend {
     this.api.handlers['perf.report'] = (p, c) => this.perfTrace.report(p, c);
     this.api.handlers['perf.status'] = () => this.perfTrace.status();
     this.recall = attachRecall(this);
+    clock.mark('perf-recall');
     Object.assign(this.api.handlers, this.recall.handlers);
     this.sleeper = attachSleep(this, { tickMs: cfg.sleepTickMs });
     this.progress = new ProgressWatcher(this, { pollMs: cfg.progressPollMs ?? undefined }).start(); // P300: 안 진행(바쁠 때만 몇 초 간격)
@@ -404,10 +436,12 @@ export class Backend {
     Object.assign(this.api.handlers, this.desktopImport.handlers);
     this.updater = attachUpdater(this); // P69: 새 릴리즈 확인과 업데이트(백엔드만 바꾸고 터미널 서버는 그대로)
     Object.assign(this.api.handlers, this.updater.handlers);
+    clock.mark('sleep-import-updater');
 
     // 터미널 서버가 백엔드가 꺼진 동안 다시 떴는가(재부팅 포함). 저장한 서버 PID와 비교한다(C3, P3)
     const prevPid = this.store.getMeta('terminalServerPid');
     await this.ensureTerminal();
+    clock.mark('ensure-terminal');
     // P117: 주 밖의 백엔드(옮기다 남은 세션)의 서버가 없으면 떼고, 그 세션은 백엔드가 꺼진 것으로 본다(다시 붙으면 판이 주 백엔드에서 되살린다)
     const goneBackends = this.adapter.ensureOthers ? await this.adapter.ensureOthers().catch(() => []) : [];
     if (goneBackends.length) { this.log(`terminal backends gone while board was down: ${goneBackends.join(',')}`); for (const s of this.sessions.values()) if (s.paneId && goneBackends.includes(this.adapter.backendOfPane(s.paneId)) && !s.rt.exit) this.markTermStopped(s, 'terminal backend gone while board was down'); this.termWasDown = true; }
@@ -481,8 +515,11 @@ export class Backend {
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
+    clock.mark('rest');
+    this.openHooks(); // P400: 뜨는 동안 앞문이 받아 둔 hook을 차례대로
     this.store.addEvent(null, 'backend_started', { pid: process.pid, previousRun: this.previousRun });
     this.log(`backend up pid=${process.pid} port=${cfg.port} profile=${cfg.profile} terminal=${cfg.terminalSession} previousRun=${JSON.stringify(this.previousRun)}`);
+    this.log(clock.line());
   }
 
   async stop(reason = 'stop') {
@@ -509,6 +546,7 @@ export class Backend {
     if (this.voice) this.voice.closeAll(); // P165
     this.peers.stop();
     this.adapter.stopEvents();
+    this.hooksClosed = true; // P400: 이 뒤에 온 hook은 처리하지 않는다(앞문은 끝까지 답한다)
     for (const s of this.sessions.values()) this.store.saveRuntime(s.sessionId, s.rt);
     this.store.setMeta('heartbeat', Date.now());
     this.store.setMeta('cleanShutdown', true);
@@ -520,7 +558,8 @@ export class Backend {
     // 기다리는 /branch 요청에 먼저 답하고, 쉬는 연결은 바로, 나머지는 1초 뒤 끊는다
     const aborted = this.branch && this.branch.abortInflight ? this.branch.abortInflight() : 0;
     if (aborted) this.log(`answered ${aborted} waiting /branch request(s) before stopping`);
-    await closeHttp(this.http);
+    await Promise.all([this.front ? this.front.close() : null, closeHttp(this.http), this.directHttp ? closeHttp(this.directHttp) : null]); // P400: 앞문과 안쪽 서버를 함께 닫는다
+    if (this.stopLoopWatch) this.stopLoopWatch();
     try { const b = JSON.parse(fs.readFileSync(this.cfg.backendFile, 'utf8')); if (b.pid === process.pid) fs.rmSync(this.cfg.backendFile); } catch {}
     this.store.close();
   }
@@ -948,6 +987,34 @@ export class Backend {
   }
 
   // ---------- hook 수신기 ----------
+  // P400: hook 앞문. 끄기는 판 설정 파일 대신 cfg.hookFront false 또는 ATRIUM_HOOK_FRONT=0(옛 길: 주 스레드가 판 포트를 바로 받는다)
+  useFront() { return this.cfg.hookFront ?? envVar('HOOK_FRONT') !== '0'; }
+  // 앞문이 받은 hook 하나. PreToolUse(wait)는 판의 허용 결정을 곧바로 돌려주고, 처리는 다 뜬 뒤(openHooks)·멈추기 전까지만
+  onFrontHook(m) {
+    let allow = null;
+    if (m.wait) { try { allow = this.preToolAllow(m.headers, m.raw); } catch (e) { this.log('pre-tool allow error', e.stack); } this.front.answer(m.id, allow); }
+    const given = !!allow && Date.now() - m.at < this.front.deadlineMs; // 앞문이 기다리는 동안 닿은 결정만 Claude Code가 받았다
+    if (this.hooksClosed) return;
+    if (!this.hooksOpen) { if (this.hookBox.length < 5000) this.hookBox.push([m.headers, m.raw, given]); else this.hookBoxDropped = (this.hookBoxDropped || 0) + 1; return; }
+    setImmediate(() => { try { this.processHook(m.headers, m.raw, given); } catch (e) { this.log('hook error', e.stack); } });
+  }
+  openHooks() {
+    this.hooksOpen = true;
+    if (this.front) this.front.setReady(); // /health의 ready(client.mjs waitReady)
+    const box = this.hookBox ? this.hookBox.splice(0) : [];
+    if (box.length || this.hookBoxDropped) this.log(`hooks received while starting: ${box.length}${this.hookBoxDropped ? `, dropped ${this.hookBoxDropped}` : ''}`);
+    for (const [h, raw, given] of box) { try { this.processHook(h, raw, given); } catch (e) { this.log('hook error', e.stack); } }
+  }
+  // 앞문(worker)이 예기치 않게 끝났다: 주 스레드가 판 포트를 바로 받는다(옛 길)
+  frontGone() {
+    if (this.hooksClosed) return;
+    this.front = null;
+    const srv = http.createServer((req, res) => this.onHttp(req, res));
+    srv.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
+    srv.once('error', (e) => this.log(`board port reopen failed: ${e.message}`));
+    srv.listen(this.cfg.port, '127.0.0.1', () => this.log('board port reopened without the hook front'));
+    this.directHttp = srv;
+  }
   onHttp(req, res) {
     const u = req.url.split('?')[0];
     // P48: hook과 하위 세션 명령은 이 PC의 프로세스만 부른다(브라우저·앞단 프록시를 거친 요청은 막는다)

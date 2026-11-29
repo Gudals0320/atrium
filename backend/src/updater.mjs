@@ -16,7 +16,7 @@ import * as U from './update.mjs';
 export const CHECK_EVERY_MS = 6 * 3600 * 1000; // 몇 시간마다
 export const FIRST_CHECK_MS = 20000; // 뜬 뒤 이만큼 기다렸다가 처음 확인한다(창을 켤 때)
 export const LEAVE_WAIT_MS = 1500; // update.restart 뒤 창들이 PID를 알릴 시간
-export const HEALTH_MS = 60000; // 새 백엔드가 이 안에 건강 확인을 통과해야 한다
+export const HEALTH_MS = 120000; // 새 백엔드가 이 안에 건강 확인을 통과해야 한다. P400: 큰 판은 뜨는 데 40초를 넘겼다(60초에서 늘림, 그동안 hook은 앞문이 받는다)
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

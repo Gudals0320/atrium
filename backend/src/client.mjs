@@ -15,6 +15,20 @@ export function health(port) {
   return new Promise((res) => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 1000 }, (x) => { let b = ''; x.on('data', (d) => (b += d)); x.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); });
 }
 
+// P400: hook 앞문은 판 본체가 뜨는 동안에도 /health에 { ready: false }로 답한다(살아 있으니 하나 더 띄우지 않는다). API를 쓰기 전에는 ready까지 기다린다.
+// ready 칸이 없는 답(옛 백엔드, 앞문을 끈 판)은 준비된 것으로 본다. ms가 지나면 마지막 답을 돌려준다
+export async function waitReady(port, ms = START_WAIT_MS) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const h = await health(port);
+    if (h && h.ready !== false) return h;
+    if (Date.now() > end) return h;
+    await sleep(300);
+  }
+}
+// 새 백엔드가 다 뜨기를 기다리는 한도. 큰 판은 뜨는 데 40초를 넘겼다(2026-11-29 실제 판 41초, 그 전 한도 60초)
+export const START_WAIT_MS = 120000;
+
 export class ApiClient {
   constructor(info) { this.info = info; this.n = 0; this.wait = new Map(); this.handlers = []; }
   // handshakeTimeoutMs: 받기만 하고 답하지 않는 서버에 끝없이 매달리지 않게 연결 수립에 기한을 둔다(이슈 #1-13)
@@ -39,7 +53,9 @@ export class ApiClient {
 
 export async function connect(cfg) {
   const info = backendInfo(cfg);
-  if (!info || !(await health(info.port))) throw new Error(`백엔드가 실행 중이 아닙니다 (프로필 ${cfg.profile}, 데이터 ${cfg.dataDir}). 먼저: atrium${cfg.profile === 'dev' ? ' --dev' : ''} backend start`);
+  const h = info ? await health(info.port) : null;
+  if (h && h.ready === false) await waitReady(info.port); // P400: 뜨는 중이면 다 뜰 때까지
+  if (!info || !h) throw new Error(`백엔드가 실행 중이 아닙니다 (프로필 ${cfg.profile}, 데이터 ${cfg.dataDir}). 먼저: atrium${cfg.profile === 'dev' ? ' --dev' : ''} backend start`);
   const c = new ApiClient(info); await c.open(); return c;
 }
 
@@ -47,7 +63,7 @@ export async function connect(cfg) {
 // nodePath: 백엔드를 돌릴 Node(22.x는 22.15 이상, 또는 24.14 이상: node:sqlite·zlib zstd, node-check.mjs). Electron main에서는 process.execPath가 electron.exe라서 따로 준다.
 export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
   const info = backendInfo(cfg);
-  if (info && (await health(info.port))) return { already: true, pid: info.pid, port: info.port };
+  if (info) { const h = await health(info.port); if (h) { if (h.ready === false) await waitReady(info.port); return { already: true, pid: info.pid, port: info.port }; } } // P400: 뜨는 중이면 다 뜰 때까지
   fs.mkdirSync(cfg.logDir, { recursive: true });
   const log = fs.openSync(path.join(cfg.logDir, 'backend.out'), 'a');
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_)/.test(k)));
@@ -58,11 +74,12 @@ export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
   p.unref();
   fs.closeSync(log);
   const t0 = Date.now();
-  while (Date.now() - t0 < 60000) { // P18: 처음 뜰 때 옛 판 옮기기(옛 백엔드 끄기)가 몇십 초 걸릴 수 있다
+  while (Date.now() - t0 < START_WAIT_MS) { // P18: 처음 뜰 때 옛 판 옮기기(옛 백엔드 끄기)가 몇십 초 걸릴 수 있다. P400: 큰 판은 뜨는 데 40초를 넘긴다
     await sleep(200);
     if (spawnError) throw new Error(`백엔드를 시작하지 못했습니다 (${nodePath}): ${spawnError.code || spawnError.message}`);
     const b = backendInfo(cfg);
-    if (b && b.pid === p.pid && (await health(b.port))) {
+    const bh = b && b.pid === p.pid ? await health(b.port) : null;
+    if (bh && bh.ready !== false) { // P400: 앞문은 뜨는 동안에도 답한다(ready false). 다 뜬 뒤에 API를 연다
       const c = new ApiClient(b); await c.open();
       for (let i = 0; i < 50; i++) { const st = await c.call('backend.status'); const t = st.terminal || {}; if (t.connected || (t.compat && !t.compat.ok)) { c.close(); return { started: true, pid: p.pid, port: b.port, ms: Date.now() - t0, terminal: st.terminal }; } await sleep(200); }
       c.close(); return { started: true, pid: p.pid, port: b.port, terminal: 'not connected yet' };
@@ -72,7 +89,7 @@ export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
   // P54: 같은 판을 둘이 함께 띄우면(CLI 둘, 창과 CLI) 늦은 쪽은 포트를 못 열고 끝난다. 먼저 뜬 백엔드가 돌면 그것을 쓴다
   for (let i = 0; i < 15; i++) {
     const other = backendInfo(cfg);
-    if (other && other.pid !== p.pid && (await health(other.port))) return { already: true, pid: other.pid, port: other.port };
+    if (other && other.pid !== p.pid && (await health(other.port))) { await waitReady(other.port); return { already: true, pid: other.pid, port: other.port }; }
     await sleep(200);
   }
   // P18: 백엔드가 까닭을 남기고 끝났으면(예: 옛 판을 옮기지 못함) 그 줄을 함께 알린다

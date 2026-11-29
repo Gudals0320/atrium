@@ -218,19 +218,9 @@ export function originOk(req, hosts) {
     return (u.protocol === 'http:' || u.protocol === 'https:') && hosts.has(oh) && oh === String(req.headers.host || '').toLowerCase();
   } catch { return false; }
 }
-const FORWARD_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip'];
-// 이 PC의 프로세스가 직접 부른 요청인지(브라우저도, 앞단 프록시를 거친 것도 아니다). hook·branch·판 API 토큰 연결이 쓴다.
-// allowFileOrigin: Electron 창(file:// 페이지)의 WebSocket은 Origin "file://"(또는 "null")을 보낸다
-export function isLocalProcess(req, port, { allowFileOrigin = false } = {}) {
-  const h = req.headers;
-  if (String(h.host || '').toLowerCase() !== `127.0.0.1:${port}` && String(h.host || '').toLowerCase() !== `localhost:${port}`) return false;
-  if (FORWARD_HEADERS.some((k) => h[k] != null) || Object.keys(h).some((k) => k.startsWith('tailscale-'))) return false;
-  const a = req.socket && req.socket.remoteAddress;
-  if (a && !/^(127\.|::1$|::ffff:127\.)/.test(a)) return false;
-  if (h.origin != null) return allowFileOrigin && (h.origin === 'file://' || h.origin === 'null');
-  if (h['sec-fetch-site'] != null) return false; // 브라우저가 보낸 요청
-  return true;
-}
+// P400: isLocalProcess는 local-req.mjs로 옮겼다(hook 앞문 worker가 이 모듈 없이 쓴다). 이름은 그대로 내보낸다
+import { isLocalProcess } from './local-req.mjs';
+export { isLocalProcess };
 export function clientIp(req) {
   const a = (req.socket && req.socket.remoteAddress) || '';
   const xf = req.headers['x-forwarded-for'];
