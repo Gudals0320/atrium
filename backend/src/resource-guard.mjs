@@ -2,7 +2,7 @@
 // 사용자(2026-11-23): "세션 하나에서 CPU·RAM 폭주가 종종 생긴다. 모니터링하고 폭발하면 멈추는 기능". 자동으로 하는 것은 되돌릴 수 있는 것
 //   (우선순위 낮추기)뿐이고, 프로세스 끄기·일시정지·재우기는 사람이 카드에서 누른다.
 // A. 판정(judge, 순수): 세션 나무(패널 셸 아래 모든 프로세스)의 표본 기록으로
-//   - cpu: 코어 하나 대비 사용률(줄의 cpuPct × 코어 수)이 기준(기본 90%) 이상인 측정이 끝에서부터 이어진 시간이 기준(기본 3분) 이상
+//   - (P392에서 걷음) cpu: 코어 하나 대비 사용률이 기준(기본 90%) 이상인 측정이 기준(기본 3분) 이상 이어짐
 //   - mem: 나무 메모리가 기준(기본 3GB) 이상
 //   - grow: 기준 시간(기본 10분, 0이면 끔) 내내 측정마다 줄지 않고 그동안 GROW_MIN_MB 이상 늘었다
 //   종류(classify): 셸 패널은 늘 무거움(heavy, 표시만), 에이전트가 일하는 중(working·starting)이면 무거움, 쉼·기다림·잠듦·끝남이면 폭주 의심(suspect).
@@ -28,10 +28,26 @@
 //   hc는 에이전트를 셸 없이 터미널의 첫 프로세스로 띄워(terminal.run argv) "명령을 치기 전에 셸을 낮추는" 자리가 없다. 대신 패널이 생기거나 바뀌면(pane_created·pane_moved)
 //   곧바로 그 뿌리 프로세스를 낮춘다(onPane): 그 뒤에 뜨는 자식은 Windows가 보통 이하 등급을 물려준다. 그 전에 뜬 자식은 다음 측정이 낮춘다.
 //   끄면 세션 나무의 보통 이하(6) 프로세스를 보통으로 되돌린다(판이 낮췄던 것과 그 등급을 물려받은 자식). 터미널 서버·백엔드·창·판 밖 프로세스는 나무에 없어 건드리지 않는다.
+// P392(사용자 2026-11-29 "CPU 알림도 그냥 없애. CPU 부하 걸린다고 작업 안할거 아니잖아. 대신, PC 전체 CPU가 100% 도달하면 … 그건 보고해야지. 100% 일때만 보고"):
+//   - 세션 나무의 CPU 기준(옛 guardCpuPct·guardCpuMin·guardBgCpuMin, P348의 곧바로 CPU 배지)을 걷었다. 배지·카드는 메모리(mem·grow)로만 단다. 위 A의 cpu 줄과
+//     뒤 일만 도는 세션의 CPU 시간 규칙은 더 쓰지 않는다(뒤 일만 도는 세션은 메모리만 걸려도 무거움 그대로). 메모리 알약의 CPU 숫자·추이(P255·P370)는 보기라 그대로다.
+//   - PC 전체 CPU(측정의 cpu.systemPct, os.cpus() 차이)가 PC_RULE.pct 이상으로 PC_RULE.holdMs 넘게(표본 PC_RULE.minSamples 이상) 이어지면 할 일 목록에 판 카드 한 장
+//     (kind guard, guard.scope 'pc', 세션 ID PC_SID). PC_RULE.easeMs 동안 아래로 내려가면 판이 닫고(closed, via guard_resolved), 닫힌 뒤(사람이 닫아도)
+//     PC_RULE.quietMs 동안은 다시 만들지 않는다(pcStep). 카드에는 PC 전체에서 CPU를 가장 많이 쓴 프로세스(이름·PID·CPU·우선순위·판 세션 | 판 밖)와 까닭을 적는다.
+//     카드 보기는 그 세션으로 가기와 30분 묻지 않기뿐이다(우선순위 낮추기 단추는 두지 않는다: 리드 2026-11-29).
 import { descendants, suspectTree } from './resources.mjs';
 import { PRIO, setPrio, getPrio } from './proc-control.mjs';
 
-export const GUARD_DEFAULTS = { cpuPct: 90, cpuMin: 3, memGB: 3, growMin: 10, bgCpuMin: 15, instantX: 2 }; // P341(검토 뒤): bgCpuMin = 뒤 일만 도는 세션이 의심이 되는 CPU 시간. P348: instantX = 곧바로 배지를 다는 배수(0이면 끔)
+export const GUARD_DEFAULTS = { memGB: 3, growMin: 10, instantX: 2 }; // P348: instantX = 곧바로 배지를 다는 배수(0이면 끔). P392: CPU 기준(cpuPct·cpuMin·bgCpuMin)은 걷었다
+// P392: PC 전체 CPU 100% 보고의 기준(한 곳). pct 이상 = 100%(0.1% 단위 값의 흔들림), holdMs·minSamples = 이만큼 이어져야(한 번 튄 것은 뺀다),
+//   easeMs = 이만큼 아래로 머물면 닫는다, quietMs = 닫힌 뒤 다시 만들지 않는 시간, top = 카드에 적을 프로세스 수
+export const PC_RULE = { pct: 99, holdMs: 60_000, minSamples: 3, easeMs: 30_000, quietMs: 30 * 60_000, top: 3 };
+// P392: 시험 판(ATRIUM_TEST_PREFIX가 있는 판)에서만 ATRIUM_TEST_PC_PCT로 "100%" 기준을 낮춘다(창 시험용: 워커 셸에서 띄운 부하로는 PC 전체가 100%에 닿지 않는다). 순수 함수
+export function testPcRule(env = {}) {
+  const v = Number(env.ATRIUM_TEST_PC_PCT);
+  return env.ATRIUM_TEST_PREFIX && Number.isFinite(v) && v > 0 && v < PC_RULE.pct ? { ...PC_RULE, pct: v } : PC_RULE;
+}
+export const PC_SID = '@pc'; // P392: PC 카드의 세션 ID(판 세션이 아니다. decisions.mjs openAll이 따로 받는다)
 export const GROW_MIN_MB = 200; // grow: 그 시간 동안 적어도 이만큼은 늘어야
 export const FAST_MS = 10_000; // 후보가 있을 때 측정 간격
 export const NEAR = 0.8; // 후보: 기준의 이만큼
@@ -39,7 +55,6 @@ export const MUTE_MS = 30 * 60_000; // 30분 묻지 않기
 export const HIST_MAX = 5000; // 세션마다 남기는 표본 수의 상한(P348: 기준 시간만큼만 남긴다, trimHist)
 export const TRANSIT_GRACE_MS = 45_000; // P348: 전환(뜨기·깨우기·잠들기·압축)이 끝난 뒤 판정하지 않는 시간(실시험으로 정함, 기록)
 export const SYSTEM_GAP_MS = 120_000; // P348: 측정 사이가 이보다 길면 PC가 잠들었다 깨어난 것으로 본다
-export const DIP_MS = 15_000; // P348: CPU 연속을 끊지 않는 짧은 내려감(5초 표본의 흔들림)
 export const MEM_CONFIRM = 2; // P348: 메모리 기준은 이만큼 이어진 표본에서(뚜렷하면 한 번에)
 export const ACTIONS = ['kill', 'pause', 'resume', 'sleep', 'mute'];
 const BUSY = new Set(['working', 'starting']);
@@ -51,39 +66,23 @@ export function guardConfig(st = {}) {
   return {
     detect: st.guardDetect !== false,
     lower: st.guardLowerPriority !== false,
-    cpuPct: n(st.guardCpuPct, GUARD_DEFAULTS.cpuPct),
-    cpuMs: n(st.guardCpuMin, GUARD_DEFAULTS.cpuMin) * 60_000,
     memMB: n(st.guardMemGB, GUARD_DEFAULTS.memGB) * 1024,
     growMs: n(st.guardGrowMin, GUARD_DEFAULTS.growMin) * 60_000,
-    bgCpuMs: n(st.guardBgCpuMin, GUARD_DEFAULTS.bgCpuMin) * 60_000,
     instantX: n(st.guardInstantX, GUARD_DEFAULTS.instantX),
   };
 }
 
-// 측정 줄 → 표본 { at, spanMs, core(코어 하나 대비 %), memMB }. 순수 함수
+// 측정 줄 → 표본 { at, spanMs, memMB }. 순수 함수(P392: CPU는 판정에 쓰지 않는다)
 export function sampleOf(row, snap) {
-  const cores = (snap && snap.cpu && snap.cpu.cores) || 1;
-  return { at: snap.at, spanMs: (snap.cpu && snap.cpu.spanMs) || 0, core: row.cpuPct == null ? null : Math.round(row.cpuPct * cores * 10) / 10, memMB: row.memMB ?? null };
+  return { at: snap.at, spanMs: (snap.cpu && snap.cpu.spanMs) || 0, memMB: row.memMB ?? null };
 }
 
-// 표본 기록(오래된 것 먼저) → 걸린 기준들 [{ type: cpu, pct, ms, since } | { type: mem, memMB } | { type: grow, fromMB, toMB, ms }]. 순수 함수
+// 표본 기록(오래된 것 먼저) → 걸린 기준들 [{ type: mem, memMB } | { type: grow, fromMB, toMB, ms }]. 순수 함수(P392: cpu 기준은 없다)
 export function judge(hist, cfg, now = hist.length ? hist[hist.length - 1].at : Date.now()) {
   const out = [];
   if (!hist || !hist.length) return out;
   const last = hist[hist.length - 1];
-  // cpu: 끝에서부터 이어진 높은 측정. 시작은 그 첫 측정이 잰 구간의 앞끝. P348: DIP_MS 이하로 이어진 낮은 측정은 건너뛴다(모르는 값은 끊는다)
-  const x = cfg.instantX > 0 ? cfg.instantX : null; // P348: 뚜렷함 배수
-  let start = null, dip = 0, peak = null, burst = false;
-  for (let i = hist.length - 1; i >= 0; i--) {
-    const h = hist[i];
-    if (h.core == null) break;
-    if (h.core < cfg.cpuPct) { dip += h.spanMs || 0; if (dip > DIP_MS) break; continue; }
-    dip = 0; start = h.at - (h.spanMs || 0); if (peak == null) peak = h.core;
-    if (x && h.core >= cfg.cpuPct * x) burst = true;
-  }
-  if (start != null && now - start >= cfg.cpuMs) out.push({ type: 'cpu', pct: Math.round(peak), ms: now - start, since: start });
-  // 곧바로: 이어진 높은 측정 가운데 한 번이라도 기준 × 배수를 넘었다(넘은 뒤에는 기준 아래로 내려갈 때까지 이어 보인다. 경쟁으로 값이 오르내려 배지가 깜빡이지 않게)
-  else if (start != null && burst) out.push({ type: 'cpu', pct: Math.round(peak), ms: now - start, since: start, instant: true });
+  const x = cfg.instantX > 0 ? cfg.instantX : null; // P348: 뚜렷함 배수(메모리)
   if (last.memMB != null && last.memMB >= cfg.memMB) {
     const tail = hist.slice(-MEM_CONFIRM);
     if (tail.length >= MEM_CONFIRM && tail.every((h) => h.memMB != null && h.memMB >= cfg.memMB)) out.push({ type: 'mem', memMB: last.memMB });
@@ -119,7 +118,7 @@ export function transitOf(d, s) {
 }
 // P348: 기준 시간(가장 긴 것)과 여유만큼만 남긴다. 순수 함수(제자리에서 자른다)
 export function trimHist(h, cfg, now) {
-  const keep = Math.max(cfg.cpuMs || 0, cfg.growMs || 0, cfg.bgCpuMs || 0) + 2 * 60_000;
+  const keep = (cfg.growMs || 0) + 2 * 60_000;
   let cut = 0;
   while (cut < h.length && h[cut].at < now - keep) cut++;
   if (h.length - cut > HIST_MAX) cut = h.length - HIST_MAX;
@@ -130,7 +129,7 @@ export function trimHist(h, cfg, now) {
 export function nearAlert(hist, cfg) {
   const last = hist && hist.length ? hist[hist.length - 1] : null;
   if (!last) return false;
-  return (last.core != null && last.core >= cfg.cpuPct * NEAR) || (last.memMB != null && last.memMB >= cfg.memMB * NEAR);
+  return last.memMB != null && last.memMB >= cfg.memMB * NEAR; // P392: 메모리만
 }
 // 폭주 의심(suspect) | 무거움(heavy). shell: 셸 패널인가, state: 판의 세션 상태. 순수 함수
 export function classify(shell, state, bgOnly = false) {
@@ -138,13 +137,11 @@ export function classify(shell, state, bgOnly = false) {
   if (bgOnly) return 'suspect';
   return BUSY.has(state) ? 'heavy' : 'suspect';
 }
-// 검토 뒤(지휘 세션 2026-11-23): 뒤 일만 도는 세션은 먼저 무거움(노란 배지). 에이전트가 긴 빌드·시험을 일부러 뒤에 띄우고 턴을 끝내는 일이 잦아서,
-//   CPU가 더 긴 시간(guardBgCpuMin, 기본 15분) 기준을 넘을 때만 의심(카드)이 된다. 메모리 기준만 걸리면 무거움 그대로. 순수 함수
-export function kindOf(shell, state, bgOnly, reasons, cfg) {
+// 검토 뒤(지휘 세션 2026-11-23): 뒤 일만 도는 세션은 무거움(노란 배지). 메모리 기준만 걸리면 무거움 그대로(카드 없음).
+//   P392: 뒤 일만 도는 세션을 의심으로 올리던 CPU 시간(guardBgCpuMin) 규칙은 걷었다. 순수 함수
+export function kindOf(shell, state, bgOnly) {
   const k = classify(shell, state, bgOnly);
-  if (k !== 'suspect' || !bgOnly) return k;
-  const c = (reasons || []).find((r) => r.type === 'cpu');
-  return c && c.ms >= cfg.bgCpuMs ? 'suspect' : 'heavy';
+  return k === 'suspect' && bgOnly ? 'heavy' : k;
 }
 // 카드에 보일 가장 무거운 프로세스: CPU가 걸렸으면 CPU 맨 위, 아니면 메모리 맨 위. agent: 패널 뿌리이거나 에이전트 본체(끄기 대신 재우기). 순수 함수
 export function topOf(row, reasons) {
@@ -159,6 +156,46 @@ export function mayCard(alert, { detect = true, mutedUntil = 0, now = Date.now()
   const instantOnly = !!(alert && alert.reasons && alert.reasons.length && alert.reasons.every((r) => r.instant)); // P348: 곧바로 단 배지만으로는 카드를 내지 않는다
   return !!alert && detect && alert.kind === 'suspect' && !instantOnly && !alert.carded && !open && !(mutedUntil > now);
 }
+// P392: PC 전체 CPU 100% 판정 한 걸음. st: { since(이어짐의 앞끝 | null), n(이어진 표본 수), below(아래로 내려간 앞끝 | null), open(카드가 열렸나), quietUntil },
+//   s: { at, pct(systemPct | null), spanMs }. → { st(새 상태), act: 'open' | 'close' | null }. 모르는 값(null)은 이어짐을 끊고 열린 카드는 그대로 둔다. 순수 함수
+export const PC_IDLE = Object.freeze({ since: null, n: 0, below: null, open: false, quietUntil: 0 });
+export function pcStep(st = PC_IDLE, s = {}, rule = PC_RULE) {
+  const out = { ...PC_IDLE, ...st };
+  const span = Number(s.spanMs) || 0;
+  let act = null;
+  if (s.pct == null || !Number.isFinite(Number(s.pct))) { out.since = null; out.n = 0; return { st: out, act }; }
+  if (Number(s.pct) >= rule.pct) {
+    if (out.since == null) { out.since = s.at - span; out.n = 0; }
+    out.n++; out.below = null;
+    if (!out.open && out.n >= rule.minSamples && s.at - out.since >= rule.holdMs && !(out.quietUntil > s.at)) { act = 'open'; out.open = true; }
+  } else {
+    out.since = null; out.n = 0;
+    if (out.open) {
+      if (out.below == null) out.below = s.at - span;
+      if (s.at - out.below >= rule.easeMs) { act = 'close'; out.open = false; out.below = null; out.quietUntil = s.at + rule.quietMs; }
+    }
+  }
+  return { st: out, act };
+}
+// P392: 카드 머리 글(판 언어). 휴대폰 옛 창·atrium todo --list용(창은 guard 칸으로 다시 그린다)
+const PRIO_WORD = { 4: ['low', '낮음'], 6: ['below normal', '보통 이하'], 8: ['normal', '보통'], 10: ['above normal', '보통 이상'], 13: ['high', '높음'], 24: ['realtime', '실시간'] };
+export const prioWord = (p, ko = false) => { const w = PRIO_WORD[Number(p)]; return w ? w[ko ? 1 : 0] : p == null ? '?' : String(p); };
+export function pcCardText(g, lang = 'en') {
+  const ko = lang === 'ko';
+  const min = Math.max(1, Math.round((g.ms || 0) / 60000));
+  const top = (g.top || []).map((t) => `${t.name} (PID ${t.pid}, ${t.cpuPct ?? '?'}%, ${prioWord(t.prio, ko)}, ${t.session ? `@${t.session}` : ko ? '판 밖' : 'outside the board'})`).join(', ');
+  return ko ? `PC 전체 CPU 100% · ${min}분째${top ? ` · 가장 많이 쓰는 프로세스 ${top}` : ''}. 한 단위가 여러 스레드로 높은 우선순위로 과하게 돌면 처리량이 오히려 줄 수 있다.`
+    : `Whole-PC CPU at 100% for ${min} min${top ? ` · top processes ${top}` : ''}. One unit running many threads at a high priority can lower total throughput.`;
+}
+// P392: PC 전체 상위 프로세스(측정의 cpu.top) → 판 세션 이름을 붙인 줄. trees: Map(세션 → 나무), name: 세션 ID → 이름. 순수 함수
+export function pcTopOf(top, trees = new Map(), name = () => null) {
+  return (top || []).map((t) => {
+    let sid = null;
+    for (const [id, tree] of trees) if ((tree || []).some((p) => Number(p.pid) === Number(t.pid))) { sid = id; break; }
+    return { pid: t.pid, created: t.created ?? null, name: t.name, cpuPct: t.cpuPct, prio: t.prio ?? null, sessionId: sid, session: sid ? name(sid) || sid : null };
+  });
+}
+
 // 동작 전 확인: tree(지금 읽은 세션 나무)에 pid가 있고 생성 시각이 맞으면 그 프로세스, 아니면 까닭. 순수 함수
 export function verifyTarget(tree, pid, created = null) {
   if (!tree || !tree.length) return { why: 'no_tree' };
@@ -202,8 +239,7 @@ const apiErr = (code, message, extra = {}) => Object.assign(new Error(message), 
 const fmtMB = (m) => (m >= 1024 ? `${(m / 1024).toFixed(1)}GB` : `${Math.round(m)}MB`);
 export function cardText(name, g, lang = 'en') {
   const ko = lang === 'ko';
-  const bits = g.reasons.map((r) => r.type === 'cpu' ? (ko ? `CPU ${r.pct}% · ${Math.round(r.ms / 60000)}분` : `CPU ${r.pct}% for ${Math.round(r.ms / 60000)} min`)
-    : r.type === 'mem' ? (ko ? `메모리 ${fmtMB(r.memMB)}` : `memory ${fmtMB(r.memMB)}`)
+  const bits = g.reasons.filter((r) => r.type !== 'cpu').map((r) => r.type === 'mem' ? (ko ? `메모리 ${fmtMB(r.memMB)}` : `memory ${fmtMB(r.memMB)}`)
     : (ko ? `메모리 ${fmtMB(r.fromMB)} → ${fmtMB(r.toMB)} 계속 늘어남` : `memory growing ${fmtMB(r.fromMB)} → ${fmtMB(r.toMB)}`));
   const top = g.top ? (ko ? ` · 가장 무거운 프로세스 ${g.top.name} (PID ${g.top.pid})` : ` · heaviest process ${g.top.name} (PID ${g.top.pid})`) : '';
   return ko ? `@${name} 폭주 의심: 쉬는 중인데 ${bits.join(', ')}${top}` : `@${name} may be running away: idle but ${bits.join(', ')}${top}`;
@@ -211,8 +247,8 @@ export function cardText(name, g, lang = 'en') {
 
 export class ResourceGuard {
   // b: 백엔드(sessions, store, decisions, sleeper, adapter, log), monitor: ResourceMonitor, proc: ProcControl, settings: () => 판 설정
-  constructor(b, { monitor, proc, settings = () => ({}), now = () => Date.now(), setPriority = setPrio, getPriority = getPrio } = {}) {
-    Object.assign(this, { b, monitor, proc, settings, now, setPriority, getPriority });
+  constructor(b, { monitor, proc, settings = () => ({}), now = () => Date.now(), setPriority = setPrio, getPriority = getPrio, pcRule = PC_RULE } = {}) {
+    Object.assign(this, { b, monitor, proc, settings, now, setPriority, getPriority, pcRule });
     this.hist = new Map(); // 세션 → 표본[]
     this.alerts = new Map(); // 세션 → { kind, reasons, since, top, carded, cardId, state }
     this.mute = new Map(); // 세션 → 이때까지 카드를 만들지 않는다
@@ -223,6 +259,9 @@ export class ResourceGuard {
     this.lastStepAt = null; // P348: 앞 측정 때(사이가 길면 PC가 잠들었다 깨어남)
     this.systemHoldUntil = 0; // P348: 이때까지 판 전체 판정을 쉰다
     this.held = 0; // P348: 전환이라 판정을 쉰 줄 수(이번 실행)
+    this.pc = { ...PC_IDLE }; // P392: PC 전체 CPU 100% 판정 상태(pcStep)
+    this.pcCard = null; // P392: 열린 PC 카드 ID
+    this.pcView = null; // P392: 창에 보낼 지금 값 { since, ms, pct, top, card }
     try { const p = b.store.getMeta('guardPaused') || {}; for (const [sid, v] of Object.entries(p)) if (v && Array.isArray(v.procs)) this.paused.set(sid, v); } catch {}
     this.lowerWas = (() => { try { return !!b.store.getMeta('guardLowered'); } catch { return false; } })(); // 앞 실행이 낮춰 둔 채인가(끔이면 되돌린다)
   }
@@ -233,6 +272,7 @@ export class ResourceGuard {
     const cfg = this.cfg();
     if (!cfg.detect) return null;
     for (const [sid, h] of this.hist) if (!this.paused.has(sid) && (this.alerts.has(sid) || nearAlert(h, cfg))) return FAST_MS;
+    if (this.pc.since != null || this.pc.open) return FAST_MS; // P392: PC 100%가 이어지는 중이거나 카드가 열렸다
     return null;
   }
   savePaused() { try { this.b.store.setMeta('guardPaused', Object.fromEntries(this.paused)); } catch {} }
@@ -245,7 +285,7 @@ export class ResourceGuard {
     const now = snap.at || this.now();
     const live = new Set();
     // P348: PC가 잠들었다 깨어났다(측정 사이가 길다) → 판 전체를 잠깐 판정하지 않는다
-    if (this.lastStepAt != null && now - this.lastStepAt > SYSTEM_GAP_MS) { this.systemHoldUntil = now + TRANSIT_GRACE_MS; try { this.b.log(`resources: ${Math.round((now - this.lastStepAt) / 1000)}s since the last sample (PC sleep?), not judging for ${TRANSIT_GRACE_MS / 1000}s`); } catch {} }
+    if (this.lastStepAt != null && now - this.lastStepAt > SYSTEM_GAP_MS) { this.systemHoldUntil = now + TRANSIT_GRACE_MS; this.pc = { ...this.pc, since: null, n: 0 }; try { this.b.log(`resources: ${Math.round((now - this.lastStepAt) / 1000)}s since the last sample (PC sleep?), not judging for ${TRANSIT_GRACE_MS / 1000}s`); } catch {} }
     this.lastStepAt = now;
     for (const row of snap.sessions || []) {
       const sid = row.sessionId; live.add(sid);
@@ -284,7 +324,46 @@ export class ResourceGuard {
     for (const sid of [...this.hist.keys()]) if (!live.has(sid)) { this.hist.delete(sid); this.transitSeen.delete(sid); this.endAlert(sid, 'gone'); }
     for (const sid of [...this.paused.keys()]) if (!this.b.sessions.has(sid)) { this.paused.delete(sid); this.savePaused(); }
     this.closeOrphans();
+    this.stepPc(snap, cfg, mon, now); // P392
     this.sweepPriority(cfg, mon && mon.trees ? mon.trees : new Map(), snap);
+  }
+  // P392: PC 전체 CPU 100% 판 카드
+  openPcCard() { const d = this.dec(); if (!d) return null; return d.store().openDecisions(PC_SID).find((x) => x.kind === 'guard') || null; }
+  stepPc(snap, cfg, mon, now) {
+    const open = this.openPcCard();
+    if (!this.pc.open && open) { this.pc = { ...this.pc, open: true }; this.pcCard = open.id; } // 판이 다시 떴을 때 열린 카드를 이어 받는다(풀리면 닫는다)
+    if (this.pc.open && !open) { this.pc = { ...this.pc, open: false, below: null, quietUntil: Math.max(this.pc.quietUntil || 0, now + PC_RULE.quietMs) }; this.pcCard = null; } // 사람이 닫았다(무시·묻지 않기)
+    if (!cfg.detect) { if (open) this.closePc(open, 'off', now, false); this.pc = { ...PC_IDLE, quietUntil: this.pc.quietUntil }; this.pcView = null; snap.pcCpu = undefined; return; }
+    const cpu = snap.cpu || {};
+    const hold = now < this.systemHoldUntil;
+    const { st, act } = hold ? { st: { ...this.pc, since: null, n: 0 }, act: null } : pcStep(this.pc, { at: now, pct: cpu.systemPct, spanMs: cpu.spanMs }, this.pcRule);
+    this.pc = st;
+    const top = () => pcTopOf(cpu.top, (mon && mon.trees) || new Map(), (sid) => { const s = this.b.sessions.get(sid); return s ? s.name : null; }).slice(0, PC_RULE.top);
+    if (act === 'open') this.makePcCard({ pct: cpu.systemPct, since: st.since, ms: now - st.since, top: top() }, now);
+    else if (act === 'close' && open) this.closePc(open, 'resolved', now, true);
+    if (st.since != null || st.open) { this.pcView = { since: st.since, ms: st.since != null ? now - st.since : null, pct: cpu.systemPct ?? null, top: top(), ...(this.pcCard ? { card: this.pcCard } : {}) }; snap.pcCpu = this.pcView; }
+    else { this.pcView = null; }
+  }
+  makePcCard(g0, now) {
+    const d = this.dec();
+    if (!d) return null;
+    let lang = 'en'; try { lang = (this.settings() || {}).language || 'en'; } catch {}
+    const g = { scope: 'pc', pct: g0.pct, since: g0.since, ms: g0.ms, top: g0.top, at: now };
+    const card = d.store().addDecision({ sessionId: PC_SID, name: 'PC', question: pcCardText(g, lang), options: [], createdAt: now, kind: 'guard', guard: g });
+    this.pcCard = card.id;
+    this.b.store.addEvent(PC_SID, 'resource_alert', { kind: 'pc', type: 'system_cpu', types: ['system_cpu'], cpuPct: g.pct, memMB: null, growMB: null, ms: g.ms, top: g.top[0] ? { name: g.top[0].name, pid: g.top[0].pid, cpuPct: g.top[0].cpuPct, prio: g.top[0].prio, session: g.top[0].session } : null, tops: g.top.map((t) => ({ name: t.name, cpuPct: t.cpuPct, prio: t.prio, board: !!t.sessionId })), state: null });
+    this.b.store.addEvent(PC_SID, 'decision_todo', { id: card.id, kind: 'guard', by: 'board', scope: 'pc' });
+    this.b.log(`resource alert PC cpu=${g.pct}% for ${Math.round(g.ms / 1000)}s top=${g.top.map((t) => `${t.name}(${t.pid},${t.cpuPct}%,prio ${t.prio},${t.session || 'outside'})`).join(' ')}`);
+    d.changed();
+    try { d.push({ sessionId: PC_SID, name: 'PC' }, card); } catch {}
+    return card;
+  }
+  closePc(card, via, now, quiet) {
+    const since = this.pc.since;
+    this.closeCard(card, via);
+    this.b.store.addEvent(PC_SID, 'resource_alert_end', { kind: 'pc', ms: card.guard && card.guard.since ? now - card.guard.since : since != null ? now - since : null, by: via });
+    this.pcCard = null;
+    if (quiet) this.pc = { ...this.pc, open: false, below: null, quietUntil: Math.max(this.pc.quietUntil || 0, now + PC_RULE.quietMs) };
   }
   view(a) { return { kind: a.kind, reasons: a.reasons, since: a.since, top: a.top, ...(a.bgOnly ? { bgOnly: true } : {}), ...(a.cardId ? { card: a.cardId } : {}) }; }
   logAlert(sid, a, row) {
@@ -326,7 +405,7 @@ export class ResourceGuard {
   closeOrphans() {
     const d = this.dec();
     if (!d) return;
-    for (const c of d.store().openDecisions()) if (c.kind === 'guard' && !this.alerts.has(c.sessionId) && !this.paused.has(c.sessionId)) this.closeCard(c, 'resolved');
+    for (const c of d.store().openDecisions()) if (c.kind === 'guard' && c.sessionId !== PC_SID && !this.alerts.has(c.sessionId) && !this.paused.has(c.sessionId)) this.closeCard(c, 'resolved');
   }
 
   // ---------- B. 우선순위 ----------
@@ -382,12 +461,24 @@ export class ResourceGuard {
     if (!ACTIONS.includes(action)) throw apiErr('bad_request', `action is one of ${ACTIONS.join(', ')}`);
     const d = this.dec();
     const card = p.id != null && d ? d.store().getDecision(p.id) : null;
+    if (card && card.sessionId === PC_SID) return this.actPc(card, action); // P392
     const sid = card ? card.sessionId : p.session ? (this.b.resolve ? this.b.resolve(p.session).sessionId : String(p.session)) : null;
     const s = sid ? this.b.sessions.get(sid) : null;
     if (!s) throw apiErr('not_found', 'That session is not on the board.');
     const out = await this['_' + action](s, p, card);
     this.refresh();
     return out;
+  }
+  // P392: PC 카드는 30분 묻지 않기만 받는다(가기는 창이 한다)
+  actPc(card, action) {
+    if (action !== 'mute') throw apiErr('bad_request', 'The PC card only takes mute.');
+    const now = this.now();
+    if (card.state === 'open') this.closeCard(card, 'mute', 'ignored');
+    this.pc = { ...this.pc, open: false, below: null, quietUntil: Math.max(this.pc.quietUntil || 0, now + MUTE_MS) };
+    this.pcCard = null;
+    this.b.store.addEvent(PC_SID, 'resource_action', { action: 'mute', ok: true, until: now + MUTE_MS, scope: 'pc' });
+    this.refresh();
+    return { ok: true, action: 'mute', until: now + MUTE_MS };
   }
   async _kill(s, p, card) {
     const g = card && card.guard ? card.guard : {};
@@ -473,6 +564,7 @@ export class ResourceGuard {
       else if (a) row.guard = this.view(a); else delete row.guard;
     }
     last.guard = this.status();
+    if (this.pcView) last.pcCpu = { ...this.pcView, ...(this.pcCard ? { card: this.pcCard } : { card: undefined }) }; else delete last.pcCpu; // P392
     try { this.b.api.broadcast('resources', last); } catch {}
   }
   status() { const cfg = this.cfg(); return { detect: cfg.detect, lower: cfg.lower, canPause: this.canPause(), lowered: this.lowered }; }
@@ -482,7 +574,7 @@ export class ResourceGuard {
     const since = this.now() - days * 86400_000;
     const ev = this.b.store.eventsAfter(since, ['resource_alert', 'resource_alert_end', 'resource_action'], 100000);
     const names = (id) => { const s = this.b.sessions.get(id) || (this.b.store.getSession ? this.b.store.getSession(id) : null); return s ? s.name : null; };
-    return { days, since, cfg: this.cfg(), ...reportOf(ev, names) };
+    return { days, since, cfg: this.cfg(), pc: PC_RULE, ...reportOf(ev, names) }; // P392: pc = PC 전체 CPU 100% 기준
   }
   handlers() {
     return {

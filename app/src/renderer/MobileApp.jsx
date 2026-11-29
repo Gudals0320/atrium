@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { useStore, toast } from './store.js';
 import { useMobile, getMobile, call, setCardsLocal, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
+import { isPcCard } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, shortChoice, uiFactor, pageBox, layScreen, OVERLAY_CHOICE_CHARS } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
@@ -301,8 +302,8 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
   const run = (method, params) => { if (busy) return; setBusy(true); call(method, { id: d.id, ...params }, { kind: 'todo' }).then(() => { setCardsLocal(cards.filter((x) => x.id !== d.id || method === 'decision.snooze' ? x.id !== d.id : false)); }).catch((e) => toast(t('mobile.todoFailed', { error: errText(e) }), 'error')).finally(() => setBusy(false)); };
   const st = snoozeTimes(now);
   const kindKey = d.kind === 'decide' ? 'decide' : d.kind === 'check' ? 'check' : 'do';
-  const top = <div className="mt-mp-todo-line"><span className="nm">@{d.name}</span><span className={`kind k-${d.kind}`} data-k={d.kind} data-role="mp-todo-kind">{t(kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
-  const q = d.kind === 'guard' ? t('guard.cardQ') : d.question;
+  const top = <div className="mt-mp-todo-line"><span className="nm">{isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${d.kind}`} data-k={d.kind} data-role="mp-todo-kind">{t(isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
+  const q = isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
   if (later) return (
     <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-later="1" data-hot={hot ? '1' : undefined}>
       {top}

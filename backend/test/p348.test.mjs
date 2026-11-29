@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { judge, guardConfig, transitHold, transitOf, trimHist, mayCard, ResourceGuard, TRANSIT_GRACE_MS, SYSTEM_GAP_MS, DIP_MS } from '../src/resource-guard.mjs';
+import { judge, guardConfig, transitHold, transitOf, trimHist, mayCard, ResourceGuard, TRANSIT_GRACE_MS, SYSTEM_GAP_MS } from '../src/resource-guard.mjs';
 import { tableReader, ResourceMonitor } from '../src/resources.mjs';
 import { parseSnapshot, ProcControl } from '../src/proc-control.mjs';
 import { Store } from '../src/store.mjs';
@@ -102,30 +102,22 @@ test('흐름: PC가 잠들었다 깨어나면(측정 사이가 김) 쉼 시간 �
   assert.ok(s.sessions[0].guard);
 });
 
-test('곧바로 배지: CPU가 기준 × 배수면 다음 측정에서(카드 없음), 지속 기준이 되면 카드', async () => {
-  const { b, store, logs } = fakeBoard();
+test('P392 불변식: 세션 CPU가 기준 × 배수여도(코어 여럿) 배지·카드·경보 기록 없음, 메모리 곧바로 배지는 배수 0이면 없음', async () => {
+  const { b, store } = fakeBoard();
   const g = guard(b);
-  let t = 10_000_000;
+  let t = 10_000_000, s = null;
   t += 5_000; await g.step(snapOf(t, [row('ready', 1, 100)]));
-  t += 5_000; let s = snapOf(t, [row('ready', 200, 100)]); await g.step(s);
-  assert.equal(s.sessions[0].guard.reasons[0].type, 'cpu'); assert.equal(s.sessions[0].guard.reasons[0].instant, true); assert.equal(s.sessions[0].guard.reasons[0].pct, 200);
+  for (let i = 0; i < 60; i++) { t += 5_000; s = snapOf(t, [row('ready', 400, 100)]); await g.step(s); }
+  assert.equal(s.sessions[0].guard, undefined);
   assert.equal(store.openDecisions().length, 0);
-  assert.equal(store.eventsAfter(0, ['resource_alert'])[0].data.instant, true);
-  for (let i = 0; i < 36; i++) { t += 5_000; s = snapOf(t, [row('ready', 200, 100)]); await g.step(s); }
-  assert.equal(s.sessions[0].guard.reasons[0].instant, undefined);
-  assert.equal(store.openDecisions().length, 1);
-  assert.equal(store.eventsAfter(0, ['resource_alert']).length, 2); // 곧바로 → 지속, 한 번 더 기록
-  // 배수 0이면 곧바로 배지 없음
+  assert.equal(store.eventsAfter(0, ['resource_alert']).length, 0);
+  // 배수 0이면 메모리 곧바로 배지 없음(두 번 이어져야)
   const g2 = guard(fakeBoard().b, { guardInstantX: 0 });
   t += 5_000; await g2.step(snapOf(t, [row('ready', 1, 100)]));
-  t += 5_000; s = snapOf(t, [row('ready', 400, 100)]); await g2.step(s);
+  t += 5_000; s = snapOf(t, [row('ready', 1, 7000)]); await g2.step(s);
   assert.equal(s.sessions[0].guard, undefined);
-  // 기준 × 배수 아래(코어 하나 남짓)는 곧바로 배지 없음
-  assert.deepEqual(judge(hist(2, () => ({ core: 170, memMB: 100 })), cfg), []);
-  // 한 번 넘은 뒤 기준(90%) 위에서 오르내리면 이어 보인다(실시험: 보통 이하 우선순위로 160~187%), 기준 아래로 길게 내려가면 끝
-  const flap = judge(hist(5, (i) => ({ core: [120, 187, 162, 170, 165][i], memMB: 100 })), cfg);
-  assert.equal(flap.length, 1); assert.equal(flap[0].instant, true); assert.equal(flap[0].pct, 165);
-  assert.deepEqual(judge(hist(8, (i) => ({ core: i < 3 ? 190 : 30, memMB: 100 })), cfg), []);
+  t += 5_000; s = snapOf(t, [row('ready', 1, 7000)]); await g2.step(s);
+  assert.equal(s.sessions[0].guard.reasons[0].type, 'mem');
 });
 
 test('곧바로 배지 판정: 메모리 두 배면 한 번에, 한 배면 두 번 이어져야', () => {
@@ -136,20 +128,10 @@ test('곧바로 배지 판정: 메모리 두 배면 한 번에, 한 배면 두 �
   assert.equal(mayCard({ kind: 'suspect', reasons: [{ type: 'mem', instant: true }, { type: 'cpu', ms: 1 }] }, { now: 1 }), true);
 });
 
-test('CPU 지속: 5초 표본의 짧은 내려감(DIP_MS 이하)은 끊지 않고, 길면 끊는다', () => {
-  const n = 3 * 12 + 1; // 3분 + 1
-  const r = judge(hist(n, (i) => ({ core: i === 20 || i === 21 ? 50 : 95, memMB: 100 })), cfg);
-  assert.equal(r.length, 1); assert.equal(r[0].type, 'cpu'); assert.equal(r[0].pct, 95);
-  const k = Math.floor(DIP_MS / 5_000) + 1;
-  assert.deepEqual(judge(hist(n, (i) => ({ core: i >= 20 && i < 20 + k ? 50 : 95, memMB: 100 })), cfg), []);
-  // 끝의 짧은 내려감 동안은 경보가 이어진다
-  assert.equal(judge(hist(n, (i) => ({ core: i === n - 1 ? 40 : 95, memMB: 100 })), cfg)[0].type, 'cpu');
-});
-
 test('기록 자르기: 가장 긴 기준 시간 + 2분만', () => {
   const h = hist(400, () => ({ core: 1, memMB: 1 }), 10_000_000, 5_000);
   trimHist(h, cfg, 10_000_000);
-  const keep = 15 * MIN + 2 * MIN;
+  const keep = 10 * MIN + 2 * MIN; // P392: 가장 긴 기준은 메모리 증가(10분)
   assert.ok(h[0].at >= 10_000_000 - keep);
   assert.equal(h.length, Math.floor(keep / 5_000) + 1);
 });

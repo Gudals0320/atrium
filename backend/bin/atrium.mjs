@@ -217,7 +217,7 @@ async function main() {
         if (JSONOUT) return out(r);
         const kv = (o) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', ') || '-';
         console.log(`최근 ${r.days}일: 경보 ${r.alerts}번(${kv(r.byKind)}), 기준별 ${kv(r.byType)}, 끝난 경보 ${r.ends}번(가운데 길이 ${r.medianEndMs != null ? Math.round(r.medianEndMs / 1000) + '초' : '-'})`);
-        console.log(`  기준: CPU 코어 하나의 ${r.cfg.cpuPct}% ${r.cfg.cpuMs / 60000}분, 메모리 ${r.cfg.memMB / 1024}GB, 증가 ${r.cfg.growMs / 60000}분${r.cfg.detect ? '' : ' (감지 꺼짐)'}`);
+        console.log(`  기준: 메모리 ${r.cfg.memMB / 1024}GB, 증가 ${r.cfg.growMs / 60000}분${r.pc ? `, PC 전체 CPU ${r.pc.pct}% 이상 ${r.pc.holdMs / 1000}초` : ''}${r.cfg.detect ? '' : ' (감지 꺼짐)'}`); // P392: 세션 CPU 기준은 걷었다
         console.log(`  가장 무거운 프로세스: ${kv(r.top)}`);
         console.log(`  사람의 선택: ${kv(r.actions)}`);
         for (const x of r.rows.slice(-30)) console.log(`  ${new Date(x.t).toISOString().slice(5, 16).replace('T', ' ')} @${x.session} ${x.kind} ${(x.types || []).join('+')} cpu=${x.cpuPct ?? '-'}% mem=${x.memMB ?? '-'}MB${x.growMB ? ` +${x.growMB}MB` : ''} ${x.top || ''} (${x.state || '?'})`);

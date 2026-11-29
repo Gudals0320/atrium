@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, toast } from './store.js';
 import { useT, errText } from './lib/i18n.js';
-import { badgeParts, guardActions, whyParts, liveTop, rowOf, fmtMem } from './lib/guard.js';
+import { badgeParts, guardActions, whyParts, liveTop, rowOf, fmtMem, isPcCard, pcView, prioKey } from './lib/guard.js';
 import { SetRow, Toggle } from './Settings.jsx';
 
 const act = (p) => api.call('guard.act', p);
@@ -30,8 +30,41 @@ export function GuardBadge({ sessionId, where = 'node' }) {
   );
 }
 
-// 폭주 카드 몸통(머리는 Decisions.jsx CardHead)
-export function GuardBody({ d, t }) {
+// P392: PC 전체 CPU 100% 판 카드 몸통. 지금 값은 자원 표본의 pcCpu(이어지는 동안)와 cpu.systemPct. 보기는 가장 많이 쓰는 판 세션으로 가기와 30분 묻지 않기뿐
+function PcBody({ d, t, onGo }) {
+  const live = useStore((st) => (st.resources && st.resources.pcCpu) || null);
+  const sys = useStore((st) => (st.resources && st.resources.cpu ? st.resources.cpu.systemPct : null));
+  const [busy, setBusy] = useState(false);
+  const v = pcView(d, live, sys);
+  const mute = async () => { if (busy) return; setBusy(true); try { await act({ id: d.id, action: 'mute' }); toast(t('p392.muted')); } catch (e) { toast(t('guard.fail', { error: errText(e) }), 'error'); } setBusy(false); };
+  return (
+    <div className="mt-guard-body mt-pc-body" data-role="guard-body" data-scope="pc" data-eased={v.eased ? '1' : undefined}>
+      <div className="mt-guard-why" data-role="guard-why">{v.eased ? t('p392.eased', { pct: v.pct }) : t('p392.why', { min: v.min, pct: v.pct })}</div>
+      {v.top.length ? (
+        <div className="mt-pc-top" data-role="pc-top">
+          <div className="mt-pc-top-h dim">{t('p392.top')}</div>
+          {v.top.map((x) => (
+            <div key={x.pid} className="mt-guard-top mono" data-role="pc-top-row" data-pid={x.pid} data-board={x.sessionId ? '1' : undefined}>
+              <b>{x.name}</b> · PID {x.pid} · CPU {x.cpuPct ?? '?'}% · {t(prioKey(x.prio))} · {x.sessionId ? `@${x.session}` : t('p392.outside')}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className="mt-guard-hint" data-role="pc-reason">{t('p392.reason')}</div>
+      <div className="mt-ut-acts mt-guard-acts">
+        {v.go && onGo ? <button type="button" className="mt-btn small primary" data-action="pc-go" disabled={busy} onClick={() => onGo(v.go.sessionId)}>{t('p392.go', { name: v.go.name })}</button> : null}
+        <button type="button" className="mt-btn small ghost" data-action="guard-mute" disabled={busy} title={t('p392.muteTitle')} onClick={mute}>{t('guard.act.mute')}</button>
+      </div>
+    </div>
+  );
+}
+
+// 폭주 카드 몸통(머리는 Decisions.jsx CardHead). P392: PC 카드는 PcBody
+export function GuardBody({ d, t, onGo = null }) {
+  if (isPcCard(d)) return <PcBody d={d} t={t} onGo={onGo} />;
+  return <SessionGuardBody d={d} t={t} />;
+}
+function SessionGuardBody({ d, t }) {
   const row = useStore((st) => rowOf(st.resources, d.sessionId));
   const canPause = useStore((st) => !!(st.resources && st.resources.guard && st.resources.guard.canPause));
   const s = useStore((st) => st.sessions.get(d.sessionId));
@@ -108,12 +141,9 @@ export function ResourcesTab({ settings, schema }) {
       {status && !status.canPause ? <div className="mt-guard-foldrow mt-set-note dim" data-role="guard-no-pause">{t('guard.set.noPause')}</div> : null}
       <div className="mt-guard-foldrow"><button type="button" className="mt-bot-fold" data-action="guard-advanced" aria-expanded={adv} onClick={() => setAdv(!adv)}>{adv ? '▾' : '▸'} {t('guard.set.advanced')}</button></div>
       {adv && <>
-        <GuardNum k="guardCpuPct" settings={settings} schema={schema} label="guard.set.cpuPct" hint="guard.set.cpuPctHint" dim={off} />
-        <GuardNum k="guardCpuMin" settings={settings} schema={schema} label="guard.set.cpuMin" hint="guard.set.cpuMinHint" dim={off} />
         <GuardNum k="guardMemGB" settings={settings} schema={schema} label="guard.set.memGB" hint="guard.set.memGBHint" dim={off} />
         <GuardNum k="guardGrowMin" settings={settings} schema={schema} label="guard.set.growMin" hint="guard.set.growMinHint" dim={off} />
         {settings.guardInstantX != null && <GuardNum k="guardInstantX" settings={settings} schema={schema} label="p348.instantX" hint="p348.instantXHint" dim={off} />}
-        {settings.guardBgCpuMin != null && <GuardNum k="guardBgCpuMin" settings={settings} schema={schema} label="guard.set.bgCpuMin" hint="guard.set.bgCpuMinHint" dim={off} />}
       </>}
     </div>
   );
