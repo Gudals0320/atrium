@@ -21,7 +21,7 @@ test('창 AUMID는 알림 AUMID와 다르다(Electron.lnk가 알림 AUMID를 가
 
 test('저장소에서 돈 창: 이 Electron과 app 폴더로 다시 띄운다, 아이콘은 Atrium ico', () => {
   const d = windowAppDetails({ appId: 'atrium', appName: 'Atrium', profile: 'dev', iconPath: ICO, appRoot: 'C:\\A\\app', execPath: EXE, exists: () => false });
-  assert.equal(d.appId, 'atrium.dev.board');
+  assert.match(d.appId, /^atrium\.dev\.board\.[0-9a-f]{12}$/); // P401: 아이콘 해시가 붙는다(p401-lib.test.mjs)
   assert.equal(d.appIconPath, ICO);
   assert.equal(d.appIconIndex, 0);
   assert.equal(d.relaunchCommand, `"${EXE}" "C:\\A\\app" --dev`);

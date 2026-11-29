@@ -115,7 +115,7 @@ try {
   for (let i = 0; i < 3; i++) { const p = pruneVersions(INST); log('prune', p); if (!p.failed.length) break; await new Promise((r) => setTimeout(r, 2000)); }
   step('A의 창 다시 띄우기 아이콘(A를 지운 뒤 있는가)', fs.existsSync(iconFile(ra)), ra.icon);
   const rb = await openAndRead(b, 'B(v9.9.2)');
-  step('창 AUMID는 atrium.dev.board(A·B 같음)', ra.id === 'atrium.dev.board' && rb.id === ra.id, [ra.id, rb.id]);
+  step('창 AUMID는 atrium.dev.board.<아이콘 해시>(A·B 같음, P401)', /^atrium\.dev\.board\.[0-9a-f]{12}$/.test(ra.id) && rb.id === ra.id, [ra.id, rb.id]);
   step('다시 띄우기 명령은 설치 폴더의 Atrium.cmd', /Atrium\.cmd"$/i.test(rb.command), rb.command);
   step('A와 B의 다시 띄우기 아이콘 경로가 같다(버전 폴더 밖)', ra.icon === rb.icon && !/v9\.9\.[12]/.test(rb.icon), [ra.icon, rb.icon]);
   step('B의 다시 띄우기 아이콘 파일이 있다', fs.existsSync(iconFile(rb)), rb.icon);

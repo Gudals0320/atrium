@@ -68,7 +68,7 @@ try {
   const out = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', psFile, hwnd, OUT], { encoding: 'utf8' }).trim().split(/\r?\n/);
   log('window', out);
   const prop = (n) => (out.find((l) => l.startsWith(`prop ${n}=`)) || '').slice(`prop ${n}=`.length);
-  step('창 AUMID는 알림 AUMID(atrium.dev)가 아닌 atrium.dev.board다', prop('AppUserModel.ID') === 'atrium.dev.board', prop('AppUserModel.ID'));
+  step('창 AUMID는 알림 AUMID(atrium.dev)가 아닌 atrium.dev.board.<아이콘 해시>다(P401)', /^atrium\.dev\.board\.[0-9a-f]{12}$/.test(prop('AppUserModel.ID')), prop('AppUserModel.ID'));
   step('다시 띄우기 아이콘이 Atrium ico다', /app[\\/]assets[\\/]icon\.ico/i.test(prop('RelaunchIconResource')), prop('RelaunchIconResource'));
   step('다시 띄우기 명령은 이 Electron과 app 폴더(--dev)다', /electron\.exe" ".*app" --dev$/i.test(prop('RelaunchCommand')), prop('RelaunchCommand'));
   step('다시 띄우기 이름은 Atrium (dev)다', prop('RelaunchDisplayNameResource') === 'Atrium (dev)', prop('RelaunchDisplayNameResource'));
