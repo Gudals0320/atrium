@@ -109,6 +109,7 @@ export default {
     sleepWhy_background: 'background work (a shell or agent) is running in it; try again when it finishes, or stop it in the session first',
     sleepWhy_inner_work: 'the self-orchestrating session is working inside (its inner agents run even when the screen is quiet); it sleeps once that work ends', // P296
     sleepWhy_sleep_failed: 'the last try to put it to sleep failed, so it will try again later',
+    sleepWhy_scheduled: 'it has a scheduled task (a wakeup or cron the agent set in the session); sleeping would drop it, so it stays awake until the task runs', // P395
     wsClose: 'Close empty workspace {name} ({root}). The folder and repo stay.',
     wsCloseMany: { one: 'Remove {n} workspace from the board. Folders and conversation files stay.', other: 'Remove {n} workspaces from the board. Folders and conversation files stay.' },
     wsCloseSessions: 'Remove {n} workspace(s) from the board ({sessions} sessions, {running} CLIs running). Choose whether to archive or delete the sessions. Folders and conversation files stay.',
@@ -2481,7 +2482,7 @@ export default {
     badge: 'Background {n}',
     title: 'Background work',
     kindN: '{kind} {n}',
-    kind: { shell: 'Shell', agent: 'Agent', other: 'Other' },
+    kind: { shell: 'Shell', agent: 'Agent', monitor: 'Monitor', other: 'Other' }, // P395: monitor
     noLabel: 'No description',
   },
   // P165: voice input (mic button in the command line and phone inputs)

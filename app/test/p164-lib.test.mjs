@@ -37,7 +37,8 @@ test('글: "백그라운드 2"와 종류별 수', () => {
   assert.equal(bgText(BG, tOf(ko)), '백그라운드 2');
   assert.equal(bgText(BG, tOf(en)), 'Background 2');
   assert.equal(bgKindsText(BG, tOf(ko)), '셸 1 · 에이전트 1');
-  assert.equal(bgKindsText({ n: 3, kinds: ['shell'], items: [{ kind: 'shell' }, { kind: 'shell' }, { kind: 'monitor' }] }, tOf(en)), 'Shell 2 · Other 1');
+  assert.equal(bgKindsText({ n: 3, kinds: ['shell'], items: [{ kind: 'shell' }, { kind: 'shell' }, { kind: 'workflow' }] }, tOf(en)), 'Shell 2 · Other 1');
+  assert.equal(bgKindsText({ n: 2, kinds: ['shell', 'monitor'], items: [{ kind: 'shell' }, { kind: 'monitor' }] }, tOf(ko)), '셸 1 · 모니터 1', 'P395: Monitor 감시');
   assert.equal(bgText(null, tOf(ko)), '');
 });
 

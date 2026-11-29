@@ -109,6 +109,7 @@ export default {
     sleepWhy_background: '백그라운드 작업(셸, 에이전트)이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.',
     sleepWhy_inner_work: '자체 오케스트레이션 세션이 안에서 일하고 있습니다(화면은 조용해도 안의 에이전트가 돕니다). 일이 끝나면 절전 모드로 전환합니다.', // P296
     sleepWhy_sleep_failed: '조금 전 절전 모드 전환에 실패해 나중에 다시 시도합니다.',
+    sleepWhy_scheduled: '세션에 예약된 작업(에이전트가 세션 안에서 건 깨우기나 반복 예약)이 있습니다. 절전하면 예약이 사라지므로 예약이 실행될 때까지 깨어 있습니다.', // P395
     wsClose: '빈 프로젝트를 닫습니다: {name} ({root}). 폴더와 Git 저장소는 그대로 유지합니다.',
     wsCloseMany: '프로젝트 {n}개를 보드에서 제거합니다. 폴더와 대화 기록 파일은 그대로 유지합니다.',
     wsCloseSessions: '프로젝트 {n}개를 보드에서 제거합니다(세션 {sessions}개, 실행 중인 CLI {running}개). 세션을 보관할지 삭제할지 선택하세요. 폴더와 대화 기록 파일은 그대로 유지합니다.',
@@ -2483,7 +2484,7 @@ export default {
     badge: '백그라운드 {n}',
     title: '백그라운드 작업',
     kindN: '{kind} {n}',
-    kind: { shell: '셸', agent: '에이전트', other: '기타' },
+    kind: { shell: '셸', agent: '에이전트', monitor: '모니터', other: '기타' }, // P395: monitor
     noLabel: '설명 없음',
   },
   // P165: 음성 입력(명령줄·휴대폰 입력칸의 마이크 단추)

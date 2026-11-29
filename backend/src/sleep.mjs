@@ -28,7 +28,8 @@ import { workspaceNames } from './workspaces.mjs';
 import { m, keyed } from './msg.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
-import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs'; // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
+import { schedHolds } from './cc-sched.mjs'; // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -48,8 +49,9 @@ export const SLEEP_RETRY_MAX_MS = 4 * 60 * 60000;
 export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // 리포를 잠재우지 않는 까닭: 대상 없음(asleep, nothing), 일(sessionActivity), 시간(off, idle_short), terminal_down, 잠재우기 실패 뒤 기다림(sleep_failed, P105)
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed'];
-const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing']);
+// P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled'];
+const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
 // P105: 세션에 도는 Claude Code 뒤 일(뒤 셸·뒤 하위 에이전트)이 있는가. 순수 함수. → { n, via: 'process'|'hook' } | null
@@ -95,7 +97,7 @@ export function harnessWork(procs, root, { harness = true, launchedAt = 0, settl
 // - 셸 수: hook 뒤에 프로세스를 보았으면 그 수(0이면 hook의 셸 항목은 끝났다), 아니면 hook 셸 항목 수와 본 수 가운데 큰 것. 설명은 hook 항목 차례로 붙이고 모자라면 빈 줄(프로세스만 앎)
 // - 셸이 아닌 항목(하위 에이전트)은 프로세스가 따로 없어 hook을 BG_HOOK_MAX_MS까지 믿는다. 끝나면 Claude Code가 새 턴을 돌리고 그 Stop이 목록을 줄인다
 // - 있다/없다는 backgroundOf와 같게 나온다(절전 판정과 화면이 어긋나지 않게)
-const BG_KIND = { shell: 'shell', subagent: 'agent' };
+const BG_KIND = { shell: 'shell', subagent: 'agent', monitor: 'monitor' }; // P395: Monitor 감시는 monitor
 export function backgroundList(hook, scan, now = Date.now()) {
   const hat = (hook && hook.at) || 0;
   const tasks = hook && Array.isArray(hook.tasks) && now - hat <= BG_HOOK_MAX_MS ? hook.tasks : [];
@@ -114,10 +116,11 @@ export function backgroundList(hook, scan, now = Date.now()) {
 
 // P105: /exit에 Claude Code가 띄우는 "뒤 일이 돈다" 확인 창(Background work is running … 1. Exit and stop tasks 2. Move to background and exit 3. Stay).
 // 그대로 두면 판이 "응답 필요"로 보이고, 사람이 Enter를 누르면 1번(뒤 일을 끄고 나감)이 골라진다. 순수 함수. → { tasks: 목록 줄 수 } | null
+// P395: 목록 줄은 소문자 종류 이름(빈칸 든 "scheduled task"도) 뒤 " · "로 시작한다. 대문자로 시작하는 안내 줄("Enter to confirm · Esc to cancel")은 세지 않는다
 export function parseExitBackground(screen) {
   const t = String(screen || '');
   if (!/Background work is running|will stop when you exit/i.test(t)) return null;
-  return { tasks: (t.match(/^\s*[a-z-]+ · /gim) || []).length };
+  return { tasks: (t.match(/^[\s│|]*[a-z][a-z-]*(?: [a-z-]+)? · /gm) || []).length };
 }
 
 // 판 터미널에서 친 글이 입력 칸에 남아 있는지(보내지 않은 초안). 잠재우기의 /exit와 Enter가 그 글 뒤에 붙어 초안을 제출하지 않게 한다.
@@ -177,7 +180,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
 }
 
 // 세션 하나가 그 리포를 깨워 두는 일(없으면 null). 순수 함수.
-// x: { kind, state, waking, draft, delivering, loops, bg, childBusy, parentBusy, viewed }
+// x: { kind, state, waking, draft, delivering, loops, bg, sched, childBusy, parentBusy, viewed }
 // mode: auto(저절로), bulk(쉬는 리포 모두), hand(사람이 이 리포를 잠재움. 메뉴를 누르면 늘 보고 있으므로 보는 노드는 보지 않는다)
 export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.waking) return 'waking';
@@ -188,6 +191,7 @@ export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.loops) return 'loop';
   if (x.inner) return 'inner_work'; // P296: 안의 에이전트가 화면 없이 돈다(잠재우면 함께 끝난다)
   if (x.bg) return 'background'; // P105: 뒤 셸·뒤 하위 에이전트. 손으로 잠재울 때도(잠재우면 claude와 함께 끝난다)
+  if (x.sched) return 'scheduled'; // P395: 세션 안 예약. 손으로 잠재울 때도(잠재우면 예약이 사라진다. 옮겨 싣기는 다음 단위)
   if (x.childBusy) return 'child_busy';
   if (x.parentBusy) return 'parent_busy';
   if (x.viewed && mode !== 'hand') return 'viewing';
@@ -388,6 +392,7 @@ export class Sleeper {
       draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
+      sched: !s.rt.sleep && kind === 'claude' && !!s.paneId && schedHolds(s.rt), // P395: 걸린 Claude Code 예약(다른 하네스는 판이 읽을 신호가 없다)
       childBusy: kids.some(busy), descBusy: desc.some(busy), parentBusy: !!(parent && busy(parent)), viewed: viewAt > 0, viewAt, idleSince: idleSince(s),
     };
   }
@@ -663,7 +668,7 @@ export class Sleeper {
     if (pl.why) {
       const repo = this.repoName(key);
       // P105: 뒤 일은 사람이 골라 멈추게 한다(잠재우면 claude와 함께 끝나고, 깨워도 되살아나지 않는다). CLI는 message를 찍으므로 할 일을 함께 적는다
-      const more = pl.why === 'background' ? ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)' : '';
+      const more = pl.why === 'background' ? ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)' : pl.why === 'scheduled' ? ' (세션에 예약된 작업이 있습니다. 절전하면 예약이 사라집니다. 예약이 끝난 뒤 다시 시도하세요.)' : '';
       throw keyed(apiError(`sleep_${pl.why}`, `리포 ${repo} 프로젝트를 지금 절전 모드로 전환할 수 없습니다: ${pl.who ? `@${pl.who} ` : ''}${pl.why}${more}`), 'repoSleepRefused', { repo, name: pl.who ? `@${pl.who}` : '', reason: m(`sleepWhy_${pl.why}`) });
     }
     return this.sleepRepo(key, { by: 'hand', mode: 'hand' });
