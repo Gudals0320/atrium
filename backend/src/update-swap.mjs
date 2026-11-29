@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { writeCurrent, writeResult, pruneVersions, writeLauncher, cleanEnv, CURRENT_FILE } from './update.mjs';
+import { writeCurrent, writeResult, pruneVersions, writeLauncher, cleanEnv, isIntactVersion, CURRENT_FILE } from './update.mjs';
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const t0 = Date.now();
@@ -98,6 +98,8 @@ async function main() {
     await stopAt(job.toRoot);
     setCurrent(job.currentBefore);
     result.rolledBack = true;
+    // P403: 옛 코드 폴더가 지우다 만 폴더면 되돌릴 곳으로 쓰지 않는다
+    if (!isIntactVersion(job.fromRoot)) { result.rollbackError = `옛 버전 폴더가 온전하지 않음: ${job.fromRoot}`; log(result.rollbackError); return finish(result, job.fromRoot); }
     try { const r = await startAt(job.fromRoot, Math.max(job.healthMs || 0, 60000)); result.backendPid = r.pid; log(`old backend back pid=${r.pid}`); }
     catch (err) { result.rollbackError = String(err.message || err).slice(0, 500); log(`old backend failed too: ${result.rollbackError}`); }
   }

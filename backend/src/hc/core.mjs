@@ -44,8 +44,16 @@ export function coreEnv(base = process.env, { session, configHome }) {
   return env;
 }
 
-const runJson = (exe, args, env, timeoutMs = 30000) => new Promise((res) => {
-  execFile(exe, args, { env, encoding: 'utf8', windowsHide: true, timeout: timeoutMs }, (err, so, se) => {
+// P403: hc CLI와 그것이 띄우는 코어의 작업 폴더. 주지 않으면 백엔드의 작업 폴더(설치 판은 창이 뜬 버전 폴더 <태그>\app)를 물려받아,
+// 업데이트 뒤에도 도는 코어가 옛 버전 폴더를 쥐고 옛 버전 지우기(pruneVersions)가 EPERM으로 반만 지운다. 판의 hc 폴더(<데이터 폴더>\hc)로 띄운다.
+// hc는 설정을 XDG_CONFIG_HOME에서, 상태를 %LOCALAPPDATA%\herdr-core\<세션>에서 읽고 작업 폴더에서는 읽지 않는다. 판이 여는 터미널은 늘 cwd를 준다
+export function coreCwd({ dataDir = null, configHome = null } = {}) {
+  const dir = dataDir ? hcRoot(dataDir) : configHome ? path.dirname(configHome) : null;
+  if (!dir) return undefined;
+  try { fs.mkdirSync(dir, { recursive: true }); return dir; } catch { return undefined; }
+}
+const runJson = (exe, args, env, timeoutMs = 30000, cwd = undefined) => new Promise((res) => {
+  execFile(exe, args, { env, cwd, encoding: 'utf8', windowsHide: true, timeout: timeoutMs }, (err, so, se) => {
     const out = String(so || '').trim(); let json = null;
     try { json = out ? JSON.parse(out.split(/\r?\n/).filter(Boolean).pop()) : null; } catch {}
     res({ code: err ? (err.code ?? 1) : 0, out, err: String(se || '').trim(), json });
@@ -53,8 +61,8 @@ const runJson = (exe, args, env, timeoutMs = 30000) => new Promise((res) => {
 });
 
 // `hc server start` → 코어 상태(JSON). 이미 돌면 그대로 상태를 준다
-export async function startCore({ exe, session, configHome, base = process.env }) {
-  const r = await runJson(exe, ['server', 'start', '--json'], coreEnv(base, { session, configHome }));
+export async function startCore({ exe, session, configHome, base = process.env, cwd = coreCwd({ configHome }) }) {
+  const r = await runJson(exe, ['server', 'start', '--json'], coreEnv(base, { session, configHome }), 30000, cwd);
   if (r.code !== 0 || !r.json || r.json.error) {
     const e = r.json && r.json.error;
     throw Object.assign(new Error(`hc server start failed: ${(e && e.message) || r.err || r.out || r.code}`), { code: (e && e.kind) || 'start_failed' });
@@ -62,8 +70,8 @@ export async function startCore({ exe, session, configHome, base = process.env }
   return r.json;
 }
 // 새 빌드로 바꾼다(코어가 돌면 hc update가 다시 띄우고 터미널은 산다). from: staging의 herdr-core.exe
-export async function upgradeCore({ exe, from, session, configHome, base = process.env }) {
-  const r = await runJson(exe, ['update', '--from', from, '--json'], coreEnv(base, { session, configHome }), 120000);
+export async function upgradeCore({ exe, from, session, configHome, base = process.env, cwd = coreCwd({ configHome }) }) {
+  const r = await runJson(exe, ['update', '--from', from, '--json'], coreEnv(base, { session, configHome }), 120000, cwd);
   if (r.code !== 0 || !r.json || r.json.error) throw Object.assign(new Error(`hc update failed: ${(r.json && r.json.error && r.json.error.message) || r.err || r.out}`), { code: 'update_failed' });
   return r.json;
 }
