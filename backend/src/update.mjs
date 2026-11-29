@@ -13,6 +13,7 @@ import http from 'node:http';
 import https from 'node:https';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { stripDenied, envDenyList } from './proc-env.mjs';
 import { envVar } from './config.mjs';
 
@@ -24,7 +25,18 @@ export const RESULT_FILE = 'last-update.json';
 export const JOB_FILE = 'swap-job.json';
 export const LAUNCHER = 'launch.mjs';
 export const LAUNCHER_CMD = 'Atrium.cmd';
-export const INSTALL_ICON = 'atrium.ico'; // P394: 설치 폴더의 아이콘 사본. 창의 다시 띄우기 아이콘(app/src/main/app-id.mjs)과 바로 가기가 쓴다
+export const INSTALL_ICON = 'atrium.ico'; // P394: 설치 폴더의 아이콘 사본. 바로 가기가 쓴다
+// P399: 창의 다시 띄우기 아이콘은 내용 해시 이름의 사본(atrium-<해시>.ico)이다. 탐색기는 한 번 없거나 깨진(쓰는 중) 채 읽은 아이콘 경로를
+// 빈 아이콘으로 계속 기억하므로 아이콘 사본은 제자리에 덮어쓰지 않는다(app/src/main/app-id.mjs와 같은 규칙, 시험이 본다)
+export const iconCopyName = (buf) => `atrium-${createHash('sha256').update(buf).digest('hex').slice(0, 12)}.ico`;
+// 같은 내용이면 그대로 두고, 아니면 옆 파일에 쓴 뒤 이름을 바꾼다(반쯤 쓴 파일이 그 경로에 보이지 않는다)
+export function writeIconAtomic(dest, buf) {
+  try { if (fs.readFileSync(dest).equals(buf)) return dest; } catch {}
+  const tmp = `${dest}.${process.pid}-${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, buf);
+  try { fs.renameSync(tmp, dest); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} if (!fs.existsSync(dest)) throw e; }
+  return dest;
+}
 export const STAGING_SUFFIX = '.staging';
 const TAG_RE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 export const CHANNELS = ['stable', 'dev']; // P70: 업데이트 채널. stable은 정식 릴리즈만, dev는 사전 릴리즈(dev 빌드)도
@@ -398,13 +410,18 @@ export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API
   }
 }
 
-// 바로가기가 부르는 실행기(설치 폴더의 launch.mjs와 Atrium.cmd)를 새 버전의 것으로 바꾼다. 아이콘도 설치 폴더로 복사한다(버전 폴더는 지워질 수 있다)
+// 바로가기가 부르는 실행기(설치 폴더의 launch.mjs와 Atrium.cmd)를 새 버전의 것으로 바꾼다. 아이콘도 설치 폴더로 복사한다(버전 폴더는 지워질 수 있다).
+// P399: 아이콘은 바로 가기용 atrium.ico와 창용 해시 이름 사본 둘 다 제자리에 덮어쓰지 않는다(writeIconAtomic). 옛 해시 사본은 지우지 않는다(작고, 지우면 그 경로가 망가진다)
 export function writeLauncher(dir, root) {
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(path.join(root, 'app', 'scripts', 'launch.mjs'), path.join(dir, LAUNCHER));
   fs.writeFileSync(path.join(dir, LAUNCHER_CMD), '@echo off\r\nrem Atrium 실행기(P69). 바탕화면 바로가기가 부른다. current.json이 가리키는 버전의 창을 띄운다\r\nchcp 65001 >nul\r\nnode "%~dp0launch.mjs" %*\r\nif errorlevel 1 pause\r\n');
   const ico = path.join(root, 'app', 'assets', 'icon.ico');
-  if (fs.existsSync(ico)) fs.copyFileSync(ico, path.join(dir, INSTALL_ICON));
+  if (fs.existsSync(ico)) {
+    const buf = fs.readFileSync(ico);
+    writeIconAtomic(path.join(dir, INSTALL_ICON), buf);
+    writeIconAtomic(path.join(dir, iconCopyName(buf)), buf);
+  }
   return { launcher: path.join(dir, LAUNCHER_CMD), icon: fs.existsSync(path.join(dir, INSTALL_ICON)) ? path.join(dir, INSTALL_ICON) : null };
 }
 
