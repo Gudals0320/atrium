@@ -3360,3 +3360,13 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-dc-name.mt-dc-pc { cursor: default; }
 .mt-pc-top { display: flex; flex-direction: column; gap: 2px; }
 .mt-pc-top-h { font-size: 11px; }
+
+/* P397: 판 예약 노드 배지(⏰n)·목록 줄·레일 패널 절(루프 아래)·대화상자 */
+.mt-badge.sched { cursor: pointer; color: var(--text-2); border-color: var(--panel-line-2); font-variant-numeric: tabular-nums; }
+.mt-loops-panel { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.mt-loops-panel .mt-sched-section { position: static; width: 460px; max-height: none; }
+.mt-sched-row { display: grid; gap: 2px; border-top: 1px solid var(--panel-line); padding-top: 6px; }
+.mt-sched-row-head { display: flex; align-items: center; gap: 6px; }
+.mt-sched-when { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.mt-sched-row-text { color: var(--text); overflow-wrap: anywhere; }
+.mt-sched-boot { border-top: 1px solid var(--panel-line); padding-top: 6px; }

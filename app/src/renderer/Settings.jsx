@@ -53,9 +53,9 @@ export function SetNote({ children }) {
 }
 export const SetSub = ({ children }) => <div className="mt-set-sub">{children}</div>;
 // 체크 상자 하나와 켜짐·꺼짐 글
-export function Toggle({ checked, onChange, field }) {
+export function Toggle({ checked, onChange, field, disabled = false }) { // P397: disabled(켤 수 없는 칸)
   const t = useT();
-  return <span className="mt-set-toggle"><input type="checkbox" checked={checked} data-field={field} onChange={(e) => onChange(e.target.checked)} /><span>{checked ? t('settings.on') : t('settings.off')}</span></span>;
+  return <span className="mt-set-toggle"><input type="checkbox" checked={checked} disabled={disabled} data-field={field} onChange={(e) => onChange(e.target.checked)} /><span>{checked ? t('settings.on') : t('settings.off')}</span></span>;
 }
 
 // P16: 화면 언어. 이름은 그 언어 자체로 보인다
@@ -188,6 +188,27 @@ function GazeSetting() {
   return <SetRow id="gazeTag" name={t('gaze.name')} hint={t('gaze.hint')} info={t('gaze.note')} role="gaze-setting"><Toggle checked={on} onChange={(v) => setGazeOn(v)} field="setting-gazeTag" /></SetRow>;
 }
 
+// P397: Windows에 로그인하면 Atrium 켜기(트레이로). 이 PC 창만(main login-item.mjs, 웹·휴대폰에는 없다). 설치 판에서만 켤 수 있고 기본 끔
+function LoginStartSetting() {
+  const t = useT();
+  const [st, setSt] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const has = typeof window !== 'undefined' && window.mt && window.mt.loginItem;
+  useEffect(() => { if (has) window.mt.loginItem().then(setSt, () => setSt({ available: false, reason: 'error', on: false })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!has) return null;
+  const set = async (v) => {
+    setBusy(true);
+    try { setSt(await window.mt.setLoginItem(v)); toast(v ? t('loginStart.on') : t('loginStart.off')); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
+    setBusy(false);
+  };
+  const off = !st || !st.available;
+  return (
+    <SetRow id="loginStart" dim={off} name={t('loginStart.name')} hint={off && st ? t(`loginStart.why.${st.reason === 'dev' ? 'dev' : st.reason === 'repo' ? 'repo' : 'error'}`) : t('loginStart.hint')} info={t('loginStart.note')} role="login-start-setting">
+      <Toggle checked={!!(st && st.on)} disabled={off || busy} onChange={set} field="setting-loginStart" />
+    </SetRow>
+  );
+}
+
 // 일반: 화면(언어, 배율 P45, 작업 중 테두리 빛 P107, 시선 태그 P354), 앱(트레이 상주, 업데이트 P69)
 function GeneralTab({ settings }) {
   const t = useT();
@@ -208,6 +229,7 @@ function GeneralTab({ settings }) {
         <GazeSetting />
         <SetSub>{t('setNav.sub.app')}</SetSub>
         <SetRow id="tray" name={t('settings.trayName')} hint={t('settings.tray')} info={t('settings.trayNote')} role="tray-setting"><Toggle checked={pending ?? !!settings.tray} onChange={set} field="setting-tray" /></SetRow>
+        <LoginStartSetting />
         {'updateCheck' in settings && <UpdateSettings settings={settings} />}
       </>}
     </div>

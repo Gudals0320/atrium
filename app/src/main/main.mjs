@@ -9,6 +9,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
 import { loadConfig, BACKEND_ROOT, APP_NAME, APP_ID, envVar, legacyAppUserData } from '../../../backend/src/config.mjs';
 import { startBackend, stopBackend, backendInfo, health } from '../../../backend/src/client.mjs';
 import { startTray, whenBoardReady } from './tray.mjs'; // I7(P6b): 트레이 상주
@@ -21,6 +22,7 @@ import { permissionAllowed } from './media-permission.mjs'; // P165: 음성 입�
 import { uriListPaths, splitFolders } from '../renderer/lib/desktop-paste.js'; // P162: 붙여 넣은 파일 목록
 import { processAppId, windowAppDetails } from './app-id.mjs'; // P277: 작업 표시줄 아이콘
 import { makePathOpener } from './path-open.mjs'; // P393: 터미널 글 속 경로 열기
+import { TRAY_START_ARG, installOf, availabilityOf, loginEntry, redirectOf, makeLoginItem, fakeApi } from './login-item.mjs'; // P397: 로그인 때 트레이로 켜기
 import { uploadDirOf, uploadPath, cleanupUploads, UPLOAD_MAX_BYTES } from '../../../backend/src/uploads.mjs'; // P162: 붙여 넣은 그림 자리와 정리(P48 웹 업로드와 같은 곳·규칙) // P113: 창을 닫고 트레이에 남을 때 GPU 프로세스 메모리 돌려주기
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -51,7 +53,35 @@ function log(...a) {
 // P18: 옛 창 프로필을 새 프로필로 복사한다(profile.mjs). 단일 실행 잠금이 새 프로필 폴더를 만들기 전에 한다
 const appMigration = (() => { try { return migrateAppProfile(legacyAppUserData(cfg), app.getPath('userData')); } catch (e) { return { failed: [String(e.message)] }; } })();
 if (appMigration) early.push(`app profile migrated ${JSON.stringify({ ...appMigration, failed: appMigration.failed.slice(0, 10) })}`);
-if (!app.requestSingleInstanceLock()) app.quit();
+// P397: 로그인 항목으로 떴다(--tray-start): 창을 열지 않고 트레이·백엔드만. current.json이 다른 버전을 가리키면 그 버전으로 다시 띄우고 끝낸다(launch.mjs와 같은 버전 고르기)
+const TRAY_START = process.argv.includes(TRAY_START_ARG);
+const INSTALL = installOf({ appRoot: APP_ROOT });
+let redirected = false;
+if (TRAY_START && cfg.profile === 'real') {
+  const to = redirectOf({ install: INSTALL });
+  if (to) {
+    try {
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k))); // real.mjs cleanEnv와 같다
+      spawn(to.exe, to.args, { cwd: to.cwd, env, detached: true, stdio: 'ignore' }).unref();
+      redirected = true;
+      early.push(`tray start redirected ${INSTALL.tag} -> ${INSTALL.current}`);
+    } catch (e) { early.push('tray start redirect failed ' + e.message); }
+  }
+}
+// P397: 로그인 항목(설정 › 일반). 개발용 판·저장소 창은 OS를 부르지 않는다. 시험은 global.__mtLoginItemFake
+const loginItem = () => {
+  const fake = global.__mtLoginItemFake || null;
+  return makeLoginItem({
+    api: fake ? fakeApi(fake) : { get: (o) => app.getLoginItemSettings(o), set: (o) => app.setLoginItemSettings(o) },
+    availability: availabilityOf({ profile: cfg.profile, install: INSTALL, fake: !!fake }),
+    entry: loginEntry({ execPath: process.execPath, appRoot: APP_ROOT }),
+    prefsFile: path.join(app.getPath('userData'), fake ? 'login-item.fake.json' : 'login-item.json'),
+  });
+};
+ipcMain.handle('mt:loginItem', () => loginItem().state());
+ipcMain.handle('mt:setLoginItem', (_e, on) => { const r = loginItem().set(!!on); log(`login item ${on ? 'on' : 'off'}`); return r; });
+if (redirected) app.quit();
+else if (!app.requestSingleInstanceLock()) app.quit();
 
 let starting = null;
 async function ensureBackend() {
@@ -194,7 +224,7 @@ function createWindow() {
 }
 
 app.on('before-quit', () => { quitting = true; }); // P113
-app.on('second-instance', () => { if (!updating) showNode(null); }); // 트레이에 남아 있을 때 다시 실행하면 창을 다시 연다(I7)
+app.on('second-instance', (_e, argv) => { if (updating) return; if (Array.isArray(argv) && argv.includes(TRAY_START_ARG)) { log('second instance with --tray-start: no window'); return; } showNode(null); }); // P397: 로그인 항목으로 한 번 더 떠도 창을 열지 않는다 // 트레이에 남아 있을 때 다시 실행하면 창을 다시 연다(I7)
 // P14: 트레이 메뉴의 확인창. 시험은 global.__mtTrayConfirm으로 답을 정한다
 const tr = (key, vars) => translate(tray ? tray.lang() : DEFAULT_LANGUAGE, key, vars);
 async function trayConfirm({ message, detail, ok }) {
@@ -223,7 +253,10 @@ app.whenReady().then(() => {
     if (permission === 'media') log(`media permission ${ok ? 'allowed' : 'denied'} (${(details && details.mediaTypes || []).join(',') || '-'})`);
     cb(ok);
   });
-  createWindow();
+  if (redirected) return; // P397: 다른 버전으로 넘겼다
+  if (TRAY_START) { log('tray start: no window, starting backend'); ensureBackend().catch(() => {}); } // P397: 로그인 항목. 창·초점 없이 트레이와 백엔드(예약이 돈다)
+  else createWindow();
+  try { const r = loginItem().refresh(); if (!r.skipped) log('login item refresh ' + JSON.stringify(r)); } catch (e) { log('login item refresh failed', e.message); } // P397: 켜져 있으면 지금 경로로 다시 등록
   tray = startTray({ cfg, log, hasWindow: () => !!win, showNode, quit: () => app.quit(), notifications, closeWindow: () => { if (win) win.close(); }, startBackend: ensureBackend, stopBackend: () => stopBackend(cfg), confirm: trayConfirm, onUpdateRestart, appVersion: APP_VERSION });
   global.__mtTray = tray;
   global.__mtAppMigration = appMigration; // 시험이 읽는다

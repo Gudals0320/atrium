@@ -66,6 +66,7 @@ export function rowOf(s) {
   if (s.lastAnswerAt) r.lastAnswerAt = s.lastAnswerAt;
   if (s.cwdNow && s.git && s.git.isWorktree && s.git.branch) r.branch = String(s.git.branch).slice(0, 60);
   if (s.state === 'working' && s.turn && s.turn.startedAt) r.turnAt = s.turn.startedAt; // P356: 맵 카드의 "일한 시간"
+  if (s.sched && s.sched.n) r.sched = { n: s.sched.n, nextAt: s.sched.nextAt ?? null }; // P397: 판 예약(줄 메타 ⏰14:30)
   return r;
 }
 
@@ -162,6 +163,7 @@ export function phoneRoute(feed, b, event, data) {
     case 'session.removed': { const x = feed.remove(data && data.sessionId); return x ? () => ['phone.gone', x] : null; }
     case 'decision.changed': { const v = { cards: cardsOf(data && data.cards) }; return () => ['phone.cards', v]; }
     case 'delivery': { if (!data) return null; const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null }; return (c) => (c.phoneOpen === data.sessionId ? ['delivery', v] : null); }
+    case 'schedule.updated': { if (!data) return null; return (c) => (c.phoneOpen === data.target ? ['schedule.updated', data] : null); } // P397: 연 세션의 예약 목록
     case 'settings.updated': { const v = { language: data && data.language }; return () => ['phone.settings', v]; }
     case 'update.state': case 'update.restart': case 'device.updated': case 'terminal': return () => [event, data];
     default: return null;

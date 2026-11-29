@@ -24,6 +24,7 @@ import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
 import { activeCards } from './lib/decisions.js';
 import { TodoCard } from './MobileApp.jsx'; // P357: 할 일 카드(홈과 같은 카드)
+import { schedClock, schedInText, byText, byKey, repeatText, ofSession } from './lib/schedules.js'; // P397: 판 예약 목록
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const DONE = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
@@ -195,6 +196,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
           </div>
         )}
       </div>
+      {s.kind !== 'shell' && <PhoneScheds id={id} />}
       {queue.length > 0 && (
         <div className="mt-mp-queue" data-role="mp-queue">{queue.slice(0, 3).map((d) => (
           <div key={d.deliveryId} className="q"><span>{deliveryText(d)}{d.text ? ' · “' + d.text + '”' : ''}</span>
@@ -205,6 +207,31 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
       {live && <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} />}
       {(live || (sdk && alive)) && !direct && <InputRow s={s} />}
     </div>
+  );
+}
+
+// P397: 이 세션에 걸린 판 예약(다음 때 순)과 지우기(✕). 걸기는 PC에서. schedule.updated는 이 세션을 연 휴대폰에만 온다(phone.mjs phoneRoute)
+function PhoneScheds({ id }) {
+  const t = useT();
+  const [list, setList] = useState([]);
+  const now = useNow(30000);
+  useEffect(() => {
+    let alive = true;
+    const load = () => call('schedule.list', { session: id }).then((r) => { if (alive) setList(ofSession((r && r.schedules) || [], id)); }).catch(() => {});
+    load();
+    const off = api.on('schedule.updated', (v) => { if (v && v.target === id) load(); });
+    const off2 = api.on('$open', load);
+    return () => { alive = false; off(); off2(); };
+  }, [id]);
+  if (!list.length) return null;
+  const cancel = (v) => call('schedule.cancel', { id: v.id }).then(() => setList((l) => l.filter((x) => x.id !== v.id)), (e) => toast(t('sched.fail', { error: errText(e) }), 'error'));
+  return (
+    <div className="mt-mp-queue mt-mp-scheds" data-role="mp-scheds" data-count={list.length}>{list.slice(0, 5).map((v) => (
+      <div key={v.id} className="q" data-role="mp-sched-row" data-sched={v.id} data-by={byKey(v)}>
+        <span>⏰ {schedClock(v.dueAt, now)} · {schedInText(v.dueAt - now, t)} · “{String(v.text || '').replace(/\s+/g, ' ').slice(0, 60)}” · {byText(v, t)}{v.everyMs || v.cron ? ' · ' + repeatText(v, t) : ''}</span>
+        <button type="button" data-action="mp-sched-cancel" aria-label={t('sched.cancel')} title={t('sched.cancel')} onClick={() => cancel(v)}>✕</button>
+      </div>
+    ))}{list.length > 5 ? <div className="q dim">{t('sched.more', { n: list.length - 5 })}</div> : null}</div>
   );
 }
 
