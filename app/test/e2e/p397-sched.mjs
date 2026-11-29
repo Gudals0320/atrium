@@ -128,7 +128,8 @@ async function pc() {
       const note = await page.$eval('[data-role=sched-boot-note]', (e) => e.textContent).catch(() => null);
       check('[' + lang + '] 자동 시작이 꺼져 있고(개발용 판) 예약이 있으면 "PC를 다시 켜면…" 한 줄', !!note, note);
       const loopsTitle = await page.$eval('[data-role=loop-list] .mt-card-title', (e) => e.textContent).catch(() => null);
-      check('[' + lang + '] 루프 패널 이름은 그대로', loopsTitle === (lang === 'ko' ? '반복 작업' : 'Loops') || !!loopsTitle, loopsTitle);
+      const railTip = await page.$eval('[data-action=loops-open]', (e) => e.getAttribute('title') || e.getAttribute('aria-label') || e.textContent).catch(() => null);
+      check('[' + lang + '] 패널 이름(사람 결정): 반복·예약 / Repeat & schedule, 레일 풍선도', loopsTitle === (lang === 'ko' ? '반복·예약' : 'Repeat & schedule') && (railTip || '').startsWith(lang === 'ko' ? '반복·예약' : 'Repeat & schedule'), { loopsTitle, railTip });
       await shot(page, lang + '-3-panel');
       await page.click('[data-action=loops-open]');
       // 대화상자: 한 번짜리(확인 없이) → 되풀이(확인 글 한 번)

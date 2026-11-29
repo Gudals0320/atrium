@@ -353,7 +353,7 @@ export default {
     fitAll: 'Fit all: bring every area into view',
     sidebar: 'Sidebar: repos and their sessions, closed sessions, outside conversations',
     mission: 'Session map: who directs whom, at a glance (Tab)',
-    loops: 'Loops: every prompt that is resent on a condition',
+    loops: 'Repeat & schedule: prompts resent on a condition and messages sent at a set time',
     archive: 'Archive: archived sessions and conversations (bottom of the sidebar)',
     settings: 'Settings',
   },
@@ -378,7 +378,7 @@ export default {
     in: 'Zoom in',
   },
   loops: {
-    title: 'Loops',
+    title: 'Repeat & schedule',
     panelEmpty: 'No loops. Create one from a node ⋯ menu.',
     status: {
       active: 'Running',
