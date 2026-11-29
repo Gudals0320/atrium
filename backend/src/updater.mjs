@@ -16,6 +16,7 @@ import * as U from './update.mjs';
 export const CHECK_EVERY_MS = 6 * 3600 * 1000; // 몇 시간마다
 export const FIRST_CHECK_MS = 20000; // 뜬 뒤 이만큼 기다렸다가 처음 확인한다(창을 켤 때)
 export const LEAVE_WAIT_MS = 1500; // update.restart 뒤 창들이 PID를 알릴 시간
+export const PRUNE_START_MS = 30000; // P403: 뜬 뒤 이만큼 기다렸다가 반쯤 남은 옛 버전 폴더를 지운다(바꾸기 프로세스가 끝날 틈)
 export const HEALTH_MS = 120000; // 새 백엔드가 이 안에 건강 확인을 통과해야 한다. P400: 큰 판은 뜨는 데 40초를 넘겼다(60초에서 늘림, 그동안 hook은 앞문이 받는다)
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,11 +53,22 @@ export class Updater {
     if (timers) {
       this.firstTimer = setTimeout(() => this.autoCheck('start'), firstCheckMs ?? Number(envVar('UPDATE_FIRST_CHECK_MS', env) || FIRST_CHECK_MS));
       this.timer = setInterval(() => this.autoCheck('timer'), this.checkMs);
+      this.pruneTimer = setTimeout(() => this.pruneLeftovers(), Number(envVar('UPDATE_PRUNE_START_MS', env) || PRUNE_START_MS));
+      if (this.pruneTimer.unref) this.pruneTimer.unref();
       // 뜬 직후 바꾸기 결과가 생기면 알린다(이 백엔드가 바꾸기 프로세스가 띄운 것일 때)
       this.resultTimers = [1000, 3000, 8000, 20000].map((ms) => setTimeout(() => { if (this.noteResult()) this.broadcast(); }, ms));
     }
   }
-  stop() { clearTimeout(this.firstTimer); clearInterval(this.timer); for (const t of this.resultTimers || []) clearTimeout(t); }
+  // P403: 설치 판이면 지난 업데이트가 지우지 못한 옛 버전 폴더를 지운다(update.mjs pruneOnStart). 개발용 판이 실제 설치 폴더를 보면 하지 않는다
+  pruneLeftovers() {
+    if (!this.running.installed || this.job || !U.installAllowed(this.b.cfg, this.dir).ok) return null;
+    try {
+      const r = U.pruneOnStart(this.dir, { running: this.running.tag });
+      if (r.skipped || r.removed.length || r.failed.length) this.log(`prune on start ${JSON.stringify(r)}`);
+      return r;
+    } catch (e) { this.log(`prune on start failed ${e.message}`); return { error: e.message }; }
+  }
+  stop() { clearTimeout(this.firstTimer); clearTimeout(this.pruneTimer); clearInterval(this.timer); for (const t of this.resultTimers || []) clearTimeout(t); }
   log(...a) { const line = `${new Date().toISOString()} ${a.join(' ')}`; try { fs.mkdirSync(path.dirname(this.logFile), { recursive: true }); fs.appendFileSync(this.logFile, line + '\n'); } catch {} }
 
   settings() { return (this.b.features && this.b.features.settings.get()) || this.b.store.getMeta('settings') || {}; }
