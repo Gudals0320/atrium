@@ -344,6 +344,7 @@ export class Decisions {
   answer(p = {}, c = null) {
     const d = this.card(p.id);
     if (d.kind !== 'decide') throw apiError('wrong_kind', '결정 카드가 아닙니다(실행은 했음, 확인은 됐다·안 됐다).', { kind: d.kind });
+    if (this.claims && this.claims.has(d.id)) return this.claimedAnswer(d, String(p.answer ?? '').trim(), this.viaOf(c)); // P396: 판이 만든 예약 카드는 판이 받는다(세션에 [결정] 글을 넣지 않는다)
     const s = this.b.sessions.get(d.sessionId);
     if (!s) throw apiError('closed', '그 세션은 닫혔습니다.');
     const text = String(p.answer ?? '').trim();
@@ -362,11 +363,33 @@ export class Decisions {
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;
     return { id: d.id, state: 'answered', deliveryId: f ? f.deliveryId : null, held: !f, waiting, riding: !f && !!this.ridingCounts()[s.sessionId], timing: tm.timing, open: this.store().openDecisions(s.sessionId).length, card: this.store().getDecision(d.id) }; // P295: riding(다음 글에 실려 감)
   }
+  // P396: 판이 만든 결정 카드(예약 놓침의 "지금 보낼까요?")를 판이 받는다. fn(답 | null = 무시·닫힘). 백엔드가 다시 뜨면 만든 쪽이 다시 건다
+  claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
+  unclaim(id) { if (this.claims) this.claims.delete(Number(id)); }
+  // 판이 만드는 결정 카드(그 세션의 카드 목록에 뜬다. 에이전트 상한에 세지 않는다) → 카드
+  boardCard(sessionId, { question, options = [], why = null } = {}) {
+    const s = this.b.sessions.get(sessionId);
+    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now() });
+    this.b.store.addEvent(sessionId, 'decision_ask', { id: d.id, by: 'board' });
+    if (s) this.push(s, d);
+    this.changed();
+    return d;
+  }
+  claimedAnswer(d, text, via) {
+    if (!text) throw apiError('bad_request', '답을 입력하세요.');
+    if (!this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
+    const fn = this.claims.get(d.id); this.claims.delete(d.id);
+    this.b.store.addEvent(d.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: (d.options || []).includes(text), claimed: true });
+    try { fn(text, via); } catch (e) { this.b.log('decision claim error', e && e.stack); }
+    this.changed();
+    return { id: d.id, state: 'answered', claimed: true, deliveryId: null, held: false, waiting: 0, riding: false, open: this.store().openDecisions(d.sessionId).length, card: this.store().getDecision(d.id) };
+  }
   // 무시: 세션에 아무것도 보내지 않는다
   ignore(p = {}, c = null) {
     const d = this.card(p.id);
     const via = this.viaOf(c);
     const r = this.store().endDecision(d.id, { state: 'ignored', via });
+    { const fn = this.claims && this.claims.get(d.id); if (fn) { this.claims.delete(d.id); try { fn(null, via); } catch (e) { this.b.log('decision claim error', e && e.stack); } } } // P396
     this.b.store.addEvent(d.sessionId, 'decision_end', { id: d.id, state: 'ignored', via, auto: d.auto, kind: d.kind });
     const f = this.settle(d.sessionId);
     this.changed();

@@ -21,6 +21,7 @@ import { piModels } from './pi-models.mjs'; // P201: pi 모델 목록
 import { omoModels } from './omo-models.mjs'; // P329: omo(Codex 구독) 모델 목록
 export const PI_PREFETCH_MS = 1500; // P205: 판이 켜진 뒤 pi 목록을 미리 받기까지
 import { placeItem } from './canvas-ops.mjs';
+import { attachSchedules } from './schedule-board.mjs'; // P396: 판 예약(I8)
 
 const SHELL = 'shell';
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -102,6 +103,7 @@ export function attachFeatures(b, { timers = true } = {}) {
     store.addEvent(s.sessionId, 'answer_screen', { text: clip(s.rt.lastAnswer, 20000), prompt: last ? clip(last.text, 2000) : null });
   });
   f.loops.start({ timers });
+  f.schedules = attachSchedules(b, f, { timers }); // P396: 판 예약(atrium schedule, schedule.*). 잠재우기를 막지 않는다
 
   // 루프 만들기: 대상 확인(셸 거부), 시작·멈춤 조건 확인, 확인(confirm)
   const loopCreate = (p) => {
@@ -140,6 +142,8 @@ export function attachFeatures(b, { timers = true } = {}) {
     'loop.resume': (p) => f.loops.resume(loopRef(p)),
     'loop.delete': (p) => f.loops.delete(loopRef(p)),
     'loop.list': (p) => f.loops.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null }),
+    // I8 판 예약(P396)
+    ...f.schedules.handlers,
     // I6 미션 맵
     'mission.graph': () => missionGraph({
       sessions: [...b.sessions.values()].map((s) => b.summary(s)), links: b.linksOpen(), thread: f.thread.list({ limit: 500 }).items, loops: [...f.loops.loops.values()], relations: b.store.relationRows ? b.store.relationRows() : [], called: { kids: b.store.branchRows ? b.store.branchRows() : [], assigns: b.store.assignSenders ? b.store.assignSenders(Date.now() - CALLED_MS) : [] } }), // P156: 일 관계, P157: 하위를 불렀던 기록
@@ -161,6 +165,6 @@ export function attachFeatures(b, { timers = true } = {}) {
   };
   // 세션 요약에 덧붙이는 값: 긴 답인지(출력 보기), 켜진 루프 수(노드 배지)
   f.summaryExtra = (s) => ({ output: { long: isLongAnswer(s.rt.lastAnswer), chars: typeof s.rt.lastAnswer === 'string' ? s.rt.lastAnswer.length : 0 }, loops: f.loops.activeCount(s.sessionId) });
-  f.stop = () => { if (f.piPrefetch) clearTimeout(f.piPrefetch); f.loops.stop(); };
+  f.stop = () => { if (f.piPrefetch) clearTimeout(f.piPrefetch); f.loops.stop(); f.schedules.stop(); }; // P396
   return f;
 }

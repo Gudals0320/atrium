@@ -13,6 +13,7 @@ import { UNITS_SCHEMA, UNITS_COLUMNS, installUnits } from './store-units.mjs'; /
 import { NEWS_SCHEMA, installNews } from './store-news.mjs'; // P204: 동료 소식
 import { DECISIONS_SCHEMA, DECISIONS_COLUMNS, installDecisions } from './store-decisions.mjs'; // P284: 결정 카드. P286: auto 열
 import { PLAN_SCHEMA, installPlans } from './store-plan.mjs'; // P304: 리포별 목표·마일스톤
+import { SCHEDULES_SCHEMA, installSchedules } from './store-schedules.mjs'; // P396: 판 예약
 import { normalize, fromLine, leaves, isLeaf } from './dock-tree.mjs';
 import { upgradeRuntime } from './state.mjs'; // P129: 옛 runtime 이름 // P17: 덩어리 분할 나무
 
@@ -122,6 +123,7 @@ export class Store {
     this.db.exec(NEWS_SCHEMA); // P204: 동료 소식
     this.db.exec(DECISIONS_SCHEMA); // P284: 결정 카드
     this.db.exec(PLAN_SCHEMA); // P304: 리포별 목표·마일스톤
+    this.db.exec(SCHEDULES_SCHEMA); // P396: 판 예약
     for (const [table, cols] of [...Object.entries(ADDED_COLUMNS), ...Object.entries(RECALL_COLUMNS), ...Object.entries(BRANCH_COLUMNS), ...Object.entries(WORKTREE_COLUMNS), ...Object.entries(UNITS_COLUMNS), ...Object.entries(DECISIONS_COLUMNS)]) {
       const have = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
       for (const [col, type] of Object.entries(cols)) if (!have.has(col)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
@@ -305,3 +307,4 @@ installUnits(Store); // P180
 installNews(Store); // P204
 installDecisions(Store); // P284
 installPlans(Store); // P304
+installSchedules(Store); // P396
