@@ -23,6 +23,12 @@ export const windowAppId = (appId, profile, tag) => `${appId}.${profile}.board${
 // 설치 폴더(<dir>\<태그>\app)에서 돌면 설치 폴더의 실행기(backend/src/update.mjs LAUNCHER_CMD)로 다시 띄운다(업데이트 뒤에도 맞는 버전).
 // 아니면(저장소에서 돈 창) 이 Electron과 이 app 폴더로 다시 띄운다
 export const LAUNCHER_CMD = 'Atrium.cmd';
+// P404: Atrium.cmd는 콘솔 프로그램이라 고정 단추·점프 목록으로 다시 띄우면 콘솔(터미널) 창이 잠깐 떴다. 설치 폴더에 창 실행기
+// (runtime 연결 → 지금 버전의 Electron dist, launcher 앱. backend/src/update.mjs writeGuiLauncher)가 있으면 그것으로 다시 띄운다. 둘 다 버전 밖 고정 경로다.
+// 연결이 끊겼거나(가리키는 버전이 없음) 실행기가 없으면(옛 설치) Atrium.cmd 그대로. 이름은 update.mjs와 같다(시험이 본다)
+export const RUNTIME_LINK = 'runtime';
+export const LAUNCHER_APP = 'launcher';
+export const guiRelaunchCommand = (dir) => `"${path.join(dir, RUNTIME_LINK, 'electron.exe')}" "${path.join(dir, LAUNCHER_APP)}"`;
 // P394: 다시 띄우기 아이콘은 지워지는 버전 폴더 밖, 설치 폴더의 사본을 쓴다.
 // 탐색기는 다시 띄우기 아이콘 경로를 한 번 "없음"이나 "깨짐"으로 읽으면 그 경로를 빈 문서 아이콘으로 기억한다. 나중에 파일이 생기거나 고쳐져도,
 // 다른 AUMID여도, 탐색기를 다시 켜도 그대로다(P394·P399 실험: 이 시험 창의 단추 그림, experiments/p394·p399). 경로의 기억은 AUMID와 상관없다(P399: 실패를 본 AUMID도 새 경로면 로고). 다만 같은 AUMID의 암시적 앱 바로 가기가 있으면 그것이 이긴다(P401, windowAppId).
@@ -49,7 +55,8 @@ export function windowAppDetails({ appId, appName, profile, iconPath, appRoot, e
   const dir = path.resolve(appRoot, '..', '..');
   const launcher = path.join(dir, LAUNCHER_CMD);
   const installed = exists(launcher) && exists(path.join(dir, 'current.json'));
-  const relaunchCommand = installed ? `"${launcher}"` : `"${execPath}" "${appRoot}"${profile === 'dev' ? ' --dev' : ''}`;
+  const gui = installed && exists(path.join(dir, RUNTIME_LINK, 'electron.exe')) && exists(path.join(dir, LAUNCHER_APP, 'main.cjs'));
+  const relaunchCommand = gui ? guiRelaunchCommand(dir) : installed ? `"${launcher}"` : `"${execPath}" "${appRoot}"${profile === 'dev' ? ' --dev' : ''}`;
   // 사본을 못 만들면 버전 폴더의 ico(그 버전이 도는 동안은 있다)
   let appIconPath = iconPath;
   if (installed) { try { appIconPath = ensureIcon(dir, iconPath); } catch {} }

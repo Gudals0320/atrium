@@ -1,0 +1,6 @@
+{
+  "name": "atrium-launcher",
+  "private": true,
+  "main": "main.cjs",
+  "description": "Atrium window launcher (P404)"
+}
