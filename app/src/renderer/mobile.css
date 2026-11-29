@@ -354,3 +354,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-voice-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .mt-voice-pill-time { font-variant-numeric: tabular-nums; color: var(--badge-text); font-weight: 600; }
 .mt-voice-pill-stop { padding: 4px 9px; border-radius: 11px; background: var(--badge); color: #fff; font-weight: 600; }
+
+/* P397: 휴대폰 세션 줄 메타의 ⏰14:30과 세션 화면의 예약 목록 */
+.mt-mp-sched { margin-left: 6px; font-variant-numeric: tabular-nums; }
+.mt-mp-scheds .q span { color: var(--text-2); }

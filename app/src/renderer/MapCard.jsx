@@ -12,6 +12,7 @@ import { useRowFit } from './lib/row-fit.js'; // P307
 import { onLightStart } from './lib/work-light.js';
 import { costRender } from './lib/cost-slot.js'; // P361: SDK 세션이 쓴 금액(추정, PC 창만 SdkCost.jsx가 채운다)
 import { nowShort } from './lib/sdk-face.js'; // P367: SDK 세션의 지금 하는 일 한 줄
+import { metaOf as schedMeta } from './lib/schedules.js'; // P397: 판 예약 ⏰14:30
 
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 export const BgIcon = () => <svg className="mt-bg-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="2.5" width="8" height="8" rx="1.5" /><path d="M10.5 13.5h-6a2 2 0 0 1-2-2v-6" /></svg>;
@@ -63,15 +64,16 @@ export function cardFacts(n, live, m, tier, t, now, { parentName = null, parentW
   const rel = parentName ? t(`mmTerr.rel.${['spawn', 'role', 'prompt'].includes(n._rel) ? n._rel : 'spawn'}`, { name: parentName }) : kids ? t('mmTerr.leads', { n: kids }) : t('mmTerr.rel.none');
   const relText = cross && parentWs ? t('mmTerr.rel.inWs', { text: rel, ws: parentWs }) : rel;
   const branch = n.gitBranch || branchOfLive(live);
-  // 카드 맨 아래 줄은 다른 워크스페이스에서 온 것(선이 멀리 간다)·브랜치·루프만(풍선 도움말 relAll에는 관계 전부)
-  const extra = [branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null];
+  // 카드 맨 아래 줄은 다른 워크스페이스에서 온 것(선이 멀리 간다)·브랜치·루프·예약만(풍선 도움말 relAll에는 관계 전부)
+  const sched = schedMeta((live && live.sched) || n.sched || null, now); // P397: 가장 이른 판 예약
+  const extra = [branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null, sched];
   const more = [cross && parentWs ? relText : null, ...extra].filter(Boolean).join(' · ');
   const relAll = [relText, ...extra].filter(Boolean).join(' · ');
   const bg = bgShow(n, live, tier); // P164: 쉬는 세션에 도는 뒤 일(뒤 셸·뒤 하위 에이전트)
   const orch = orchTag({ orch: (live && live.orch) || n.orch || null }, t); // P296: 자체 오케스트레이션 표
   const progress = sessionProgress({ orch: (live && live.orch) || null, subs: (live && live.subs) || null }); // P322: 보통 세션의 서브에이전트 // P300: 안 진행(깨어 있는 세션의 요약에만 있다)
   const prog = progress ? progressChip(progress, t) : null;
-  return { orch, progress, prog, kind, k, shell, state, stateText, age, model, role, taskKind, task: task ? clip(task, 200) : null, sdkNow: !!sdkNow, err: tier === 'alert' && err ? clip(err, 200) : null, more, relAll, harness: k.label, api: !!((live && live.billing === 'api') || n.billing === 'api'), /* P359: API 키 과금 */ sdk: !!((live && live.billing === 'sdk') || n.billing === 'sdk'), /* P363: SDK 세션 */ bg, bgText: bg ? bgText(bg, t) : null, bgKinds: bg ? bgKindsText(bg, t) : null };
+  return { sched, orch, progress, prog, kind, k, shell, state, stateText, age, model, role, taskKind, task: task ? clip(task, 200) : null, sdkNow: !!sdkNow, err: tier === 'alert' && err ? clip(err, 200) : null, more, relAll, harness: k.label, api: !!((live && live.billing === 'api') || n.billing === 'api'), /* P359: API 키 과금 */ sdk: !!((live && live.billing === 'sdk') || n.billing === 'sdk'), /* P363: SDK 세션 */ bg, bgText: bg ? bgText(bg, t) : null, bgKinds: bg ? bgKindsText(bg, t) : null };
 }
 
 // 카드 하나. 멀리 타일(이름·상태)과 보통 사실을 둘 다 그리고 단계 클래스(.lv-far 등)로 갈아 끼운다

@@ -36,6 +36,7 @@ import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow,
 import { OutputPanel } from './Output.jsx';
 import { RecordPanel } from './Records.jsx'; // P334: 일 기록 보기
 import { LoopDialog } from './Loops.jsx';
+import { ScheduleDialog } from './Schedules.jsx'; // P397
 import { MissionMap } from './Mission.jsx';
 import { SettingsDialog } from './Settings.jsx';
 import { Canvas, MAX_CONTROLLERS } from './Canvas.jsx';
@@ -77,6 +78,7 @@ function Dialogs() {
   if (d.kind === 'desktopImport') return <DesktopImportDialog onClose={close} />;
   if (d.kind === 'wsclose') return <CloseWsDialog ws={d.ws} onClose={close} />;
   if (d.kind === 'loop') return <LoopDialog target={d.target} onClose={close} />;
+  if (d.kind === 'schedule') return <ScheduleDialog target={d.target} onClose={close} />; // P397
   if (d.kind === 'settings') return <SettingsDialog tab={d.tab} newLauncher={d.newLauncher} onClose={close} />; // P97: 레일 +는 런처 탭의 새 런처로
   return null;
 }

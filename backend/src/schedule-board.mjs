@@ -33,8 +33,11 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     return { exists: true, kind: s.kind || 'claude', userClosed: userClosed(s), sleeping: st === 'sleeping' || !!s.rt.sleep, state: st, name: nameOf(s) };
   };
   const decisions = () => (b.branch && b.branch.decisions) || null;
+  // P397: 예약이 바뀌면 대상 세션의 요약(sched: 노드 배지·맵 카드·휴대폰 줄)을 다시 보낸다. 같은 틱의 여러 바뀜은 한 번에
+  const bumped = new Set();
+  const bump = (sid) => { if (!sid) return; if (!bumped.size) setImmediate(() => { const ids = [...bumped]; bumped.clear(); for (const id of ids) { const s = sessionOf(id); if (s && b.broadcastSession) try { b.broadcastSession(s); } catch (e) { b.log('schedule bump error', e.message); } } }); bumped.add(sid); };
   const engine = new ScheduleEngine({
-    store, now: () => Date.now(), log: (m) => b.log(m), broadcast: (ev, d) => b.api && b.api.broadcast(ev, d),
+    store, now: () => Date.now(), log: (m) => b.log(m), broadcast: (ev, d) => { if (b.api) b.api.broadcast(ev, d); if (ev === 'schedule.updated' && d) bump(d.target); },
     targetOf,
     enqueue: (sid, text, o = {}) => b.queue.enqueue(sid, text, { ...(o.raw ? { raw: true } : {}), origin: o.origin || { kind: 'board' } }),
     wake: (sid) => { const s = sessionOf(sid); if (s && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(s, 'schedule').catch(() => {}); },
@@ -105,5 +108,7 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     'schedule.cancel': (p = {}) => engine.cancel(p.id, { kind: 'human' }),
     'schedule.list': (p = {}) => ({ schedules: engine.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null, all: !!p.all }) }),
   };
-  return { engine, verb, handlers, stop: () => engine.stop() };
+  // P397: 세션 요약의 sched { n, nextAt }(열린 예약 수와 가장 이른 때). 없으면 null
+  const schedOf = (sid) => { let n = 0, nextAt = null; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) nextAt = r.dueAt; } return n ? { n, nextAt } : null; };
+  return { engine, verb, handlers, schedOf, stop: () => engine.stop() };
 }

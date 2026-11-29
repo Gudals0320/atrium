@@ -30,6 +30,7 @@ import { MissionLight, DoneMark } from './MapCard.jsx'; // P356
 import { missionStyleOf } from './lib/mission-terr.js';
 import { LineageMap } from './MissionLineage.jsx';
 import { SummaryColumn } from './SummaryColumn.jsx';
+import { metaOf as schedMeta } from './lib/schedules.js'; // P397
 
 // P152·P153 r7: 기본은 세션 맵(시안 B Lineage, MissionLineage.jsx). 이 파일의 열 지도(ClassicMission)는 숨은 판 설정 missionStyle: classic일 때만 쓴다(되돌릴 길)
 export function MissionMap() {
@@ -61,7 +62,7 @@ function facts(n, live, m, tier, t, now, cross = false) {
   const model = shell ? null : live && live.model ? modelText(live.model, live.effort) : modelText(n.model, n.effort);
   const launched = !shell && live && live.launchModel && live.model && live.launchModel !== live.model ? t('mmMap2.launchedWith', { model: modelText(live.launchModel, live.launchEffort) }) : null;
   const branch = n.gitBranch || branchOfLive(live);
-  const meta = [model, age, branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null].filter(Boolean).join(' · ');
+  const meta = [model, age, branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null, schedMeta(live && live.sched, now)].filter(Boolean).join(' · '); // P397: ⏰14:30
   const away = cross ? t('mmMap.crossWs', { ws: wsName(n.workspaceKey) }) : null; // P101: 다른 워크스페이스의 하위 세션(부모 팀의 판 안에 놓였다)
   const warn = m && m.climb ? t('mmMap.warnClimb', { n: m.climb }) : null; // P149: 응답 필요·오류는 둘째 줄 상태 글(색)에 있어 메타 줄에서 뺐다(같은 말이 세 번 겹쳤다)
   // P149: 카드는 네 줄. 둘째 줄 = 역할 · 상태 · 팀 요약(쉬는 리드는 "워커 n 기다림"), 셋째 줄 = 일(응답 필요는 묻는 글, 오류는 오류, 일하면 지금 하는 일, 아니면 마지막 일).
