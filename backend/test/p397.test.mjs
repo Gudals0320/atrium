@@ -10,6 +10,7 @@ import { EventEmitter } from 'node:events';
 import { Store } from '../src/store.mjs';
 import { attachSchedules } from '../src/schedule-board.mjs';
 import { rowOf, phoneRoute, PhoneFeed } from '../src/phone.mjs';
+import { flush } from './wait.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p397-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -44,12 +45,12 @@ test('P397 세션 요약 sched: 열린 예약 수와 가장 이른 때, 끝나�
     const s = x.sb.schedOf('c');
     assert.equal(s.n, 2);
     assert.equal(s.nextAt, b2.dueAt, '가장 이른 때');
-    await tick(5);
+    await flush(); // P405: setImmediate로 미룬 요약 보내기는 tick(5) 대신 flush()로(바쁜 PC에서 5ms 시계가 먼저 울렸다)
     assert.deepEqual(x.bumped, ['c'], '같은 틱의 두 바뀜은 한 번');
     assert.ok(x.broadcasts.some(([ev, d]) => ev === 'schedule.updated' && d.id === a.id));
     h['schedule.cancel']({ id: b2.id });
     assert.deepEqual(x.sb.schedOf('c'), { n: 1, nextAt: a.dueAt });
-    await tick(5);
+    await flush(); // P405: setImmediate로 미룬 요약 보내기는 tick(5) 대신 flush()로(바쁜 PC에서 5ms 시계가 먼저 울렸다)
     assert.deepEqual(x.bumped, ['c', 'c']);
     h['schedule.cancel']({ id: a.id });
     assert.equal(x.sb.schedOf('c'), null);

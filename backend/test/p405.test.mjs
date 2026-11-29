@@ -22,7 +22,7 @@ test('P405 부하에 흔들리던 시험 파일은 공통 until을 쓴다(제 �
     assert.doesNotMatch(s, /function until\(|const until =/, f + ': 제 until');
     assert.doesNotMatch(s, /until\([^\n]*?, \d{3,5}\)[;.)]/, f + ': 호출마다 다른 상한');
   }
-  assert.doesNotMatch(src('./p384.test.mjs'), /await tick\(5\)/, 'p384: setImmediate 알림은 flush()로');
+  for (const f of ['p384', 'p397']) assert.doesNotMatch(src('./' + f + '.test.mjs'), /await tick\(5\)/, f + ': setImmediate로 미룬 일은 flush()로');
   assert.ok(UNTIL_MS >= 30000);
 });
 
