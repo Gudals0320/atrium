@@ -144,7 +144,9 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     const onFocusIn = () => { if (st.pid) api.call('terminal.focus', { session: sessionId }).catch(() => {}); };
     if (term.textarea) term.textarea.addEventListener('focus', onFocusIn);
     fixMouseScale(term, sessionId);
-    const offLinks = attachTermLinks(term, host, { log: (name, d) => perfLog(name, { sessionId, ...d }) }); // P283
+    // P283. P393: 글 속 상대 경로는 세션의 지금 폴더 → 작업 폴더 → git 뿌리 차례로 푼다
+    const pathBases = () => { const s = infoRef.current ? null : getState().sessions.get(sessionId); return s ? [s.cwdNow, s.git && s.git.cwd, s.cwd, s.git && s.git.root] : []; };
+    const offLinks = attachTermLinks(term, host, { log: (name, d) => perfLog(name, { sessionId, ...d }), pathBases }); // P283
 
     let renderer = webgl === false ? 'dom' : budget.acquire(sessionId);
     st.renderer = renderer;

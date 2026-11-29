@@ -20,6 +20,7 @@ import { shouldPurgeOnClose, purgeAndDestroy } from './gpu-purge.mjs';
 import { permissionAllowed } from './media-permission.mjs'; // P165: 음성 입력 마이크 권한
 import { uriListPaths, splitFolders } from '../renderer/lib/desktop-paste.js'; // P162: 붙여 넣은 파일 목록
 import { processAppId, windowAppDetails } from './app-id.mjs'; // P277: 작업 표시줄 아이콘
+import { makePathOpener } from './path-open.mjs'; // P393: 터미널 글 속 경로 열기
 import { uploadDirOf, uploadPath, cleanupUploads, UPLOAD_MAX_BYTES } from '../../../backend/src/uploads.mjs'; // P162: 붙여 넣은 그림 자리와 정리(P48 웹 업로드와 같은 곳·규칙) // P113: 창을 닫고 트레이에 남을 때 GPU 프로세스 메모리 돌려주기
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -114,6 +115,12 @@ ipcMain.handle('mt:clipPaste', async () => {
   }
   return null;
 });
+
+// P393: 터미널 글 속 경로. 있는지 보기(밑줄)와 열기(폴더 탐색기, 파일 기본 앱, 가운데 누르기는 고른 채 탐색기). 실행 꼴은 보이기만(path-open.mjs)
+const pathOpener = makePathOpener({ shell, log });
+ipcMain.handle('mt:pathStat', (_e, list) => pathOpener.stat(list));
+ipcMain.handle('mt:pathOpen', (_e, req) => pathOpener.open(req));
+ipcMain.handle('mt:pathHome', () => os.homedir()); // ~/… 경로 풀기
 
 // A1 OS 알림(P3). 띄울지는 창(renderer)이 정한다(같은 대기에 한 번, 창에 초점이 있고 그 노드가 보이면 띄우지 않음).
 // 누르면 창을 앞으로 가져오고 그 노드로 화면을 옮긴다. 알림 객체를 들고 있어야 Windows에서 눌림 이벤트가 온다.
