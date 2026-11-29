@@ -55,6 +55,8 @@ import { findAsks, mayAsk } from './auto-ask.mjs';
 import { clip, startsAsBoardNotice } from './text.mjs';
 import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
+import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
+export const isPcCard = (d) => !!d && d.kind === 'guard' && d.sessionId === PC_SID;
 import { ASK_QUESTION_MAX, ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, ASK_ANSWER_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, TODO_LATER_TEXT_MAX, TODO_NOTE_MAX } from './cli-contract.mjs';
 
 export const ANSWER_HEAD = '[결정]';
@@ -184,7 +186,7 @@ export class Decisions {
     return this.timingOf(d, s);
   }
   view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
-  openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }
+  openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다
   // P357: 최근 하루 사이 터미널 글로 닫은 손 카드(할 일 목록의 "터미널에서 답함" 줄, 다시 열기)
   recentTerminal() { return this.store().endedVia('terminal', this.now() - TERMINAL_RECENT_MS, 10).filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }
   changed() { try { this.b.api.broadcast('decision.changed', { cards: this.openAll(), held: this.heldCounts(), riding: this.ridingCounts(), recent: this.recentTerminal() }); } catch (e) { this.b.log('decision broadcast error', e && e.stack); } }

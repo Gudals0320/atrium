@@ -185,6 +185,19 @@ export function systemCpuPct(a, b) {
   if (!(total > 0)) return null;
   return Math.round(Math.min(100, Math.max(0, (1 - idle / total) * 100)) * 10) / 10;
 }
+// P392: PC 전체에서 앞 측정 뒤에 CPU를 가장 많이 쓴 프로세스 n개 [{ pid, created, name, cpuPct(PC 전체 대비), prio }]. 쉬는 프로세스(PID 0, Idle)는 뺀다.
+//   앞 측정이 없으면 []. 순수 함수
+export function pcTops(procs, prev, prevAt, ms, cores, n = 3) {
+  if (!procs || !prev) return [];
+  const all = [];
+  for (const p of procs.values()) {
+    if (!p || Number(p.pid) === 0 || /^(system idle process|idle)$/i.test(p.name || '')) continue;
+    const t = procCpu(p, prev, prevAt);
+    if (t != null && t > 0) all.push([p, t]);
+  }
+  all.sort((a, b) => b[1] - a[1]);
+  return all.slice(0, n).map(([p, t]) => ({ pid: p.pid, created: Number.isFinite(p.created) ? p.created : null, name: p.name || '?', cpuPct: cpuPct(t, ms, cores), prio: p.prio ?? null }));
+}
 export const mb = (bytes) => Math.round((bytes / 1048576) * 10) / 10;
 
 // P348: 프로세스 표 읽기. 판의 도우미(atrium-proc snapshot, 커널 한 번)가 있으면 그것, 없거나 실패하면 PowerShell CIM(readProcessTable).
@@ -281,7 +294,7 @@ export class ResourceMonitor {
       controllers: { count: ctl.length, memMB: ctlMB, pids: ctl.map((c) => c.controllerPid) },
       terminalServer: hp && table.procs.get(hp) ? { pid: hp, memMB: mb(table.procs.get(hp).ws) } : null,
       backend: { pid: process.pid, memMB: mb(process.memoryUsage().rss) },
-      cpu: { sessionsPct: cpuPct(cpuSum, dt, cores), systemPct: prev ? systemCpuPct(prev.cpus, cpusNow) : null, cores, spanMs: prev ? dt : null }, // P255
+      cpu: { sessionsPct: cpuPct(cpuSum, dt, cores), systemPct: prev ? systemCpuPct(prev.cpus, cpusNow) : null, cores, spanMs: prev ? dt : null, top: prev ? pcTops(table.procs, prev.times, prev.at, dt, cores) : [] }, // P255. P392: top = PC 전체 상위 프로세스(100% 카드)
     };
     this.prevCpu = { times: cpuTimes(table.procs), at: tAt, cpus: cpusNow };
     this.trees = trees; // P341

@@ -36,7 +36,7 @@ import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentR
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
 import { summarizeChanges, CHANGE_KINDS } from './changes.mjs';
 import { ResourceMonitor, childProcesses, tableReader } from './resources.mjs';
-import { ResourceGuard, transitOf } from './resource-guard.mjs'; // P341: 폭주 감시·우선순위 낮추기
+import { ResourceGuard, transitOf, testPcRule } from './resource-guard.mjs'; // P341: 폭주 감시·우선순위 낮추기. P392: 시험 판의 PC 100% 기준 낮추기
 import { ResourceTrend } from './resource-trend.mjs'; // P370: 메모리 알약 펼침의 추이(메모리에만)
 import { ProcControl } from './proc-control.mjs'; // P341: 일시정지·끄기 도우미
 import { UsageBook, writeStatusLineScript, writeStatusLineShim } from './usage.mjs'; // P211: 구독 사용량
@@ -469,7 +469,7 @@ export class Backend {
       log: (m) => this.log(m), // P168: 버린 이상한 값
     });
     // P341: 폭주 감시와 우선순위 낮추기. 측정이 끝날 때마다(창에 보내기 전) 줄에 guard를 싣고 카드·우선순위를 다룬다
-    this.guard = new ResourceGuard(this, { monitor: this.resources, proc: this.proc, settings: () => (this.features && this.features.settings ? this.features.settings.get() : {}) });
+    this.guard = new ResourceGuard(this, { monitor: this.resources, proc: this.proc, settings: () => (this.features && this.features.settings ? this.features.settings.get() : {}), pcRule: testPcRule(process.env) });
     this.resources.nextDelay = () => this.guard.nextDelay();
     this.resources.after.push(async (snap, mon) => { await this.guard.step(snap, mon); snap.guard = this.guard.status(); });
     // P370: 추이 고리(30초 칸 60개, 메모리에만). 폭주 감시 뒤라 줄의 guard로 경보 표시를 고른다. 잠재우기 표시에는 누가 재웠는지(by)
