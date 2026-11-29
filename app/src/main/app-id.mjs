@@ -7,6 +7,7 @@
 // 창의 다시 띄우기 아이콘(System.AppUserModel.RelaunchIconResource)을 쓴다. 고정해도 Atrium 아이콘과 실행기로 고정된다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 // 알림(프로세스)의 AUMID. Electron이 Electron.lnk에 적는 값이다
 export const processAppId = (appId, profile) => `${appId}.${profile}`;
@@ -16,22 +17,39 @@ export const windowAppId = (appId, profile) => `${appId}.${profile}.board`;
 // 설치 폴더(<dir>\<태그>\app)에서 돌면 설치 폴더의 실행기(backend/src/update.mjs LAUNCHER_CMD)로 다시 띄운다(업데이트 뒤에도 맞는 버전).
 // 아니면(저장소에서 돈 창) 이 Electron과 이 app 폴더로 다시 띄운다
 export const LAUNCHER_CMD = 'Atrium.cmd';
-// P394: 다시 띄우기 아이콘도 설치 폴더의 바뀌지 않는 사본(update.mjs writeLauncher가 버전을 바꿀 때마다 복사, 바탕화면 바로 가기도 이것)을 쓴다.
-// 탐색기는 다시 띄우기 아이콘 경로를 한 번 "없음"으로 보면 그 경로를 빈 문서 아이콘으로 기억한다. 나중에 파일이 생겨도, 다른 AUMID여도,
-// 탐색기를 다시 켜도 그대로다(P394 실험: 이 시험 창의 단추 그림, experiments/p394). 버전 폴더는 이름을 바꿔 들어오고 업데이트 뒤 지워지며
-// (pruneVersions, EPERM으로 반쯤 지워진 채 남기도 한다) 그 사이 경로가 비면 그 버전의 창은 끝까지 빈 아이콘이었다.
-// 그래서 설치 판은 지워지지 않는 설치 폴더의 사본을 쓰고, 없으면 setAppDetails 전에 이 버전의 ico를 복사해 둔다. 복사도 못 하면 버전 폴더의 ico
-export const INSTALL_ICON = 'atrium.ico';
-export function windowAppDetails({ appId, appName, profile, iconPath, appRoot, execPath, exists = fs.existsSync, copy = fs.copyFileSync }) {
+// P394: 다시 띄우기 아이콘은 지워지는 버전 폴더 밖, 설치 폴더의 사본을 쓴다.
+// 탐색기는 다시 띄우기 아이콘 경로를 한 번 "없음"이나 "깨짐"으로 읽으면 그 경로를 빈 문서 아이콘으로 기억한다. 나중에 파일이 생기거나 고쳐져도,
+// 다른 AUMID여도, 탐색기를 다시 켜도 그대로다(P394·P399 실험: 이 시험 창의 단추 그림, experiments/p394·p399). AUMID는 상관없다(P399: 실패를 본 AUMID도 새 경로면 로고).
+// P399: P394의 <설치 폴더>\atrium.ico는 업데이트(writeLauncher)가 버전마다 제자리에 덮어써서, 탐색기가 그 사이(0바이트·쓰는 중)에 읽으면 그 경로가 빈 아이콘으로 굳었다
+// (시험 창이 가리키는 파일을 덮어쓰는 동안 단추를 다시 그리게 하면 재현). 사용자 바로 가기도 이 경로를 가리킨다.
+// 그래서 창은 내용 해시 이름의 사본(atrium-<해시>.ico)을 쓴다. 없을 때만 옆에 써서 이름을 바꿔 들이고(반쯤 쓴 파일이 보이지 않음) 덮어쓰거나 지우지 않는다.
+// 아이콘 내용이 바뀌면 이름도 바뀌므로 탐색기가 한 번도 실패를 본 적 없는 새 경로다. 이름 규칙은 backend/src/update.mjs와 같다(시험이 본다)
+export const INSTALL_ICON = 'atrium.ico'; // 바로 가기용 사본(update.mjs writeLauncher)
+export const iconCopyName = (buf) => `atrium-${createHash('sha256').update(buf).digest('hex').slice(0, 12)}.ico`;
+// 제자리에 덮어쓰지 않는다: 같은 내용이면 그대로 두고, 아니면 옆 파일에 쓴 뒤 이름을 바꾼다
+export function writeIconAtomic(dest, buf) {
+  try { if (fs.readFileSync(dest).equals(buf)) return dest; } catch {}
+  const tmp = `${dest}.${process.pid}-${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, buf);
+  try { fs.renameSync(tmp, dest); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} if (!fs.existsSync(dest)) throw e; }
+  return dest;
+}
+// 설치 폴더(dir)에 src 아이콘의 해시 이름 사본을 두고 그 경로를 돌려준다
+export function stableIconPath(dir, src) {
+  const buf = fs.readFileSync(src);
+  return writeIconAtomic(path.join(dir, iconCopyName(buf)), buf);
+}
+export function windowAppDetails({ appId, appName, profile, iconPath, appRoot, execPath, exists = fs.existsSync, ensureIcon = stableIconPath }) {
   const dir = path.resolve(appRoot, '..', '..');
   const launcher = path.join(dir, LAUNCHER_CMD);
   const installed = exists(launcher) && exists(path.join(dir, 'current.json'));
   const relaunchCommand = installed ? `"${launcher}"` : `"${execPath}" "${appRoot}"${profile === 'dev' ? ' --dev' : ''}`;
-  const stableIcon = path.join(dir, INSTALL_ICON);
-  if (installed && !exists(stableIcon)) { try { copy(iconPath, stableIcon); } catch {} }
+  // 사본을 못 만들면 버전 폴더의 ico(그 버전이 도는 동안은 있다)
+  let appIconPath = iconPath;
+  if (installed) { try { appIconPath = ensureIcon(dir, iconPath); } catch {} }
   return {
     appId: windowAppId(appId, profile),
-    appIconPath: installed && exists(stableIcon) ? stableIcon : iconPath, appIconIndex: 0,
+    appIconPath, appIconIndex: 0,
     // 둘은 함께 있어야 쓰인다(Electron setAppDetails)
     relaunchCommand, relaunchDisplayName: profile === 'real' ? appName : `${appName} (${profile})`,
   };
