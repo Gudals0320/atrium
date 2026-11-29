@@ -5,7 +5,7 @@
 // - buffer(셸): 터미널 기록과 밀려난 줄이 xterm scrollback에 있다(TerminalView). 문서 줄 = 버퍼의 절대 줄, 스크롤은 판 안에서 한다.
 // 끄는 중 가장자리 가까이·밖으로 가면 거리만큼 빠르게 저절로 스크롤하고, 끄는 중 휠을 굴려도 선택이 따라 늘어난다.
 // 끝내기는 웹과 같다(밖 누르기, 글 입력, Esc). 붙여넣기 뒤에도 지운다(clearsSelection). P125: 놓으면 고른 글을 복사하고(onSelectEnd), 복사로는 지우지 않는다.
-import { cellAt, edgeSpeed, scrollStep, TermDoc, rangeText, visibleSpan, wordRange, lineRange, emptyRange } from './lib/term-select.js';
+import { cellAt, edgeSpeed, scrollStep, TermDoc, rangeText, rangeLines, visibleSpan, wordRange, lineRange, emptyRange } from './lib/term-select.js';
 
 export const LINES_PER_WHEEL = 3; // Claude Code가 SGR 휠 한 번에 움직이는 줄 수(E12에서 잰 값 2~3줄)
 const TICK_MS = 40;
@@ -31,7 +31,8 @@ export function screenCells(term) {
 
 export class TermSelection {
   // mode: 'live' | 'buffer'. sendWheel(steps, cell): live에서 앱에 SGR 휠 steps번(아래 +, 위 -). onActivate: 누르면 부른다
-  // onSelectEnd(): P125 끌어 고르기(두세 번 누르기, Shift+누르기 포함)를 놓았고 고른 글이 있을 때 부른다(창이 클립보드로 복사한다)
+  // onSelectEnd({ shiftKey }): P125 끌어 고르기(두세 번 누르기, Shift+누르기 포함)를 놓았고 고른 글이 있을 때 부른다(창이 클립보드로 복사한다).
+  //   P406: 놓을 때 Shift를 눌렀는지 넘긴다(원래 글 복사 몸짓을 lib/term-table.js RAW_COPY가 고른다)
   constructor({ term, host, mode, sendWheel, onActivate, onSelectEnd, log }) {
     Object.assign(this, { term, host, mode, sendWheel, onActivate, onSelectEnd, log: log || (() => {}) });
     this.doc = new TermDoc();
@@ -57,6 +58,13 @@ export class TermSelection {
   note(o) { (this.trace ||= []).push({ at: Math.round(performance.now()), ...o }); if (this.trace.length > 200) this.trace.shift(); }
   has() { return !emptyRange(this.anchor, this.focus); }
   text() { return this.has() ? rangeText((i) => this.lineAt(i), this.anchor, this.focus, this.term.cols) : ''; }
+  // P406: 고른 줄의 칸(표를 Markdown으로 바꿀 때). 셸 버퍼는 xterm이 터미널 폭에서 감은 줄(isWrapped)을 알린다
+  lines() {
+    if (!this.has()) return [];
+    const b = this.term.buffer.active;
+    const wrapped = this.mode === 'buffer' ? (i) => { const l = b.getLine(i); return !!(l && l.isWrapped); } : () => false;
+    return rangeLines((i) => this.lineAt(i), this.anchor, this.focus, this.term.cols, wrapped, { soft: this.mode === 'buffer' });
+  }
   clear(why) {
     if (!this.anchor && !this.dragging) return;
     this.anchor = this.focus = null;
@@ -149,11 +157,11 @@ export class TermSelection {
     this.render();
     this.checkAuto();
   }
-  onUp() {
+  onUp(e) {
     const was = this.dragging;
     this.endDrag();
     if (!this.has()) { this.anchor = this.focus = null; this.term.clearSelection(); window.removeEventListener('mousedown', this._outside, true); this.changed(); return; }
-    if (was && this.onSelectEnd) this.onSelectEnd();
+    if (was && this.onSelectEnd) this.onSelectEnd({ shiftKey: !!(e && e.shiftKey) });
   }
   endDrag() {
     this.dragging = false;
