@@ -11,6 +11,7 @@ import { parseHerdrCommands } from '../src/spawns.mjs'; // P129: 옛 대화 기�
 import { writeSessionSettings, buildStartArgs, buildResumeArgv, writeBoardPlugin } from '../src/launch.mjs';
 import { Store } from '../src/store.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
+import { until } from './wait.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p4-'));
 
@@ -174,11 +175,11 @@ test('F5: hook이 없는 세션은 보낸 뒤 터미널 working으로 제출을 
   let release;
   const q = new DeliveryQueue({ store, cfg, view: () => ({ state: 'ready', agentPresent: true, termConnected: true, closed: false }), send: () => new Promise((r) => { release = r; }) });
   const d = q.enqueue('c', 'hi');
-  await new Promise((r) => setTimeout(r, 20));
+  await until(() => d.status !== 'queued'); // P405: 고정 20ms 대신 보내기 시작을 기다린다(바쁜 PC에서 20ms 안에 시작하지 못했다)
   assert.equal(d.status, 'sending');
   q.onAgentWorking('c'); // working이 agent.prompt 응답보다 먼저
   release();
-  await new Promise((r) => setTimeout(r, 20));
+  await until(() => store.getDelivery(d.deliveryId).status !== 'sending');
   assert.equal(store.getDelivery(d.deliveryId).status, 'confirmed');
   assert.equal(store.getDelivery(d.deliveryId).reason, 'term working');
   store.close();
