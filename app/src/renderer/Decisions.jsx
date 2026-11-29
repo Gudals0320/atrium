@@ -14,6 +14,7 @@
 //   세션 카드·맵 카드 표식 옆에 "실어 보낼 답 n"(RideMark).
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GuardBody } from './Guard.jsx'; // P341: 폭주 카드
+import { isPcCard } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드
 import { useStore, getState, setMissionOpen, toast, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, wsName } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago } from './lib/labels.js';
@@ -69,9 +70,10 @@ function CardHead({ d, onGo, now, t, timing = null, onTiming = null }) {
   const name = nameOf(d);
   return (
     <div className="mt-dc-line">
-      <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>
+      {isPcCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-pc" title={t('p392.pcTitle')}>{t('p392.pc')}</span> /* P392: 판 세션이 아니라 가기 단추가 없다 */
+        : <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>}
       {d.workspaceKey ? <span className="mt-chip-ws">{wsName(d.workspaceKey)}</span> : null}
-      <span className={`mt-ut-kind k-${d.kind}`} data-role="decision-kind" data-kind={d.kind}>{t(kindWord(d.kind))}</span>
+      <span className={`mt-ut-kind k-${d.kind}`} data-role="decision-kind" data-kind={d.kind}>{t(isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다 */}
       {d.auto ? <span className="mt-dc-auto" data-role="decision-auto" title={t('autoDecisions.tagTitle')}>{t('autoDecisions.tag')}</span> : null}
       {d.tell ? <span className="mt-ut-tell" data-role="decision-tell" title={t('userTasks.tellTitle')}>{t('userTasks.tell')}</span> : null}
       {onTiming && sendsAnswer(d) ? <TimingTag d={d} timing={timing} onTiming={onTiming} t={t} /> : null}
@@ -242,11 +244,11 @@ export function DecisionRow({ d, onGo, now, t }) { // P331: 세션 맵 미니 �
   return (
     <div className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-auto={d.auto ? '1' : undefined}>
       <CardHead d={d} onGo={onGo} now={now} t={t} timing={timing} onTiming={setTiming} />
-      <div className="mt-dc-q" data-role="decision-question">{d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
+      <div className="mt-dc-q" data-role="decision-question">{isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
       {d.why ? <div className="mt-dc-why" data-role="decision-why">{d.why}</div> : null}
       {d.kind === 'later' && d.later ? <div className="mt-ut-when-line" data-role="decision-later">{t('userTasks.laterWas', { text: d.later })}</div> : null}
       <Cmds d={d} t={t} />
-      {d.kind === 'guard' ? <GuardBody d={d} t={t} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
+      {d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
     </div>
   );
 }

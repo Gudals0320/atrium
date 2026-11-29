@@ -3355,3 +3355,8 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-chip.need.mt-chip-held { opacity: 0.55; background: transparent; }
 .mt-chip.need.mt-chip-held .mt-chip-what { color: var(--dim); }
 .mt-chip-held-tag { margin-left: auto; font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+
+/* P392: PC 전체 CPU 100% 판 카드(Guard.jsx PcBody) */
+.mt-dc-name.mt-dc-pc { cursor: default; }
+.mt-pc-top { display: flex; flex-direction: column; gap: 2px; }
+.mt-pc-top-h { font-size: 11px; }

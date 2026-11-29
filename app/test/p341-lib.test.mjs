@@ -8,14 +8,14 @@ import en from '../src/renderer/locales/en.js';
 
 const lookup = (dict) => (k, v = {}) => { const s = k.split('.').reduce((o, p) => (o && typeof o === 'object' ? o[p] : undefined), dict); return typeof s === 'string' ? s.replace(/\{(\w+)\}/g, (m, n) => (n in v ? v[n] : m)) : k; };
 
-test('배지 글: CPU·메모리·증가, 증가가 있으면 메모리는 증가로, 멈춘 세션은 일시정지 하나', () => {
-  assert.deepEqual(badgeParts({ reasons: [{ type: 'cpu', pct: 97, ms: 4 * 60000 }] }), [{ key: 'guard.badge.cpu', vars: { pct: 97, min: 4 } }]);
+test('배지 글: 메모리·증가, 증가가 있으면 메모리는 증가로, 멈춘 세션은 일시정지 하나. P392: 옛 cpu 까닭은 배지에 넣지 않는다', () => {
+  assert.deepEqual(badgeParts({ reasons: [{ type: 'cpu', pct: 97, ms: 4 * 60000 }] }), []);
   assert.deepEqual(badgeParts({ reasons: [{ type: 'mem', memMB: 3500 }, { type: 'grow', fromMB: 1000, toMB: 3500, ms: 1 }] }).map((p) => p.key), ['guard.badge.grow']);
   assert.deepEqual(badgeParts({ reasons: [{ type: 'mem', memMB: 3500 }] })[0].vars, { mem: '3.4GB' });
   assert.deepEqual(badgeParts({ paused: { at: 1 }, reasons: [{ type: 'cpu', pct: 1, ms: 1 }] }), [{ key: 'guard.badge.paused', vars: {} }]);
   assert.deepEqual(badgeParts(null), []);
   const t = lookup(ko);
-  assert.equal(t('guard.badge.cpu', { pct: 95, min: 4 }), 'CPU 95% · 4분');
+  assert.equal(t('guard.badge.mem', { mem: '3.4GB' }), '메모리 3.4GB');
   assert.equal(lookup(en)('guard.badge.grow', { mem: '3.4GB' }), 'Mem 3.4GB ↑');
 });
 
@@ -51,9 +51,9 @@ test('설정: 세션 묶음에 자원 쪽(설정 키가 있을 때), 기준값�
   assert.deepEqual(navOf(st, { launchers: [] }, false).find((g) => g.group === 'session').pages, ['launchers', 'sleep', 'resources', 'recall']);
   assert.equal(pagesOf(navOf({ sleepAfterMin: 30 }, null, false)).includes('resources'), false); // 옛 판
   assert.equal(PAGE_ICON.resources, 'gauge');
-  assert.deepEqual(rowState('guardCpuPct', { guardDetect: false }), { child: true, dim: true });
-  assert.deepEqual(rowState('guardCpuPct', { guardDetect: true }), { child: true, dim: false });
-  assert.deepEqual(rowState('guardBgCpuMin', { guardDetect: false }), { child: true, dim: true });
+  assert.deepEqual(rowState('guardMemGB', { guardDetect: false }), { child: true, dim: true });
+  assert.deepEqual(rowState('guardMemGB', { guardDetect: true }), { child: true, dim: false });
+  assert.deepEqual(rowState('guardGrowMin', { guardDetect: false }), { child: true, dim: true }); // P392: CPU 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다
   const pages = pagesOf(navOf(st, { launchers: [] }, false));
   assert.equal(searchItems('폭주', lookup(ko), pages)[0].id, 'guardDetect');
   assert.equal(searchItems('priority', lookup(en), pages)[0].id, 'guardLowerPriority');

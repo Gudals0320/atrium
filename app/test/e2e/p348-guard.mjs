@@ -85,7 +85,7 @@ async function setup() {
 async function cycles(n) {
   // P348_LOW=1: 기준을 낮춰(CPU 10% · 배수 2 = 코어 하나의 20%) 깨운 직후의 튐이 쉼 없이는 걸리는 상황을 만든다
   const low = process.env.P348_LOW === '1';
-  if (low) { call('settings.set', { key: 'guardCpuPct', value: 10 }); call('settings.set', { key: 'guardInstantX', value: 2 }); }
+  if (low) call('settings.set', { key: 'guardInstantX', value: 2 }); // P392: CPU 기준(guardCpuPct)은 걷었다. CPU 곧바로 배지 단계는 더 서지 않는다
   const instantAt = low ? 20 : 180; // 기준 × 배수(코어 하나 대비 %)
   const ws = (call('workspace.list').workspaces || []).find((w) => /mtask-p348-a/i.test(w.key || w.name));
   if (!ws) throw new Error('no workspace a');
@@ -112,7 +112,7 @@ async function cycles(n) {
   const heldOver = rec.rows.reduce((a, s) => a + s.rows.filter((x) => AGENTS.includes(x.name) && x.hold && (x.core || 0) >= instantAt).length, 0); // 쉬지 않았다면 곧바로 배지가 섰을 줄
   const gaps = rec.rows.slice(1).map((s, i) => s.at - rec.rows[i].at).sort((a, b) => a - b);
   const calls = rec.rows.map((s) => s.callMs).sort((a, b) => a - b);
-  if (low) { call('settings.set', { key: 'guardCpuPct', value: 90 }); call('settings.set', { key: 'guardInstantX', value: 2 }); }
+  if (low) call('settings.set', { key: 'guardInstantX', value: 2 });
   const peak = rec.rows.reduce((m, s) => { for (const x of s.rows) if (AGENTS.includes(x.name)) { m.core = Math.max(m.core, x.core || 0); m.mem = Math.max(m.mem, x.memMB || 0); } return m; }, { core: 0, mem: 0 });
   // 쉼 시간 재기: 전환이 끝난 뒤(hold 'after' 또는 끝) 코어 하나 대비 CPU가 20% 아래로 처음 내려간 때까지
   const settle = [];
