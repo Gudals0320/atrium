@@ -13,8 +13,10 @@ import { orchPromptLines, permOf, opRefusal } from '../src/orchestration.mjs';
 import { BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
 import { HARNESS_PROMPT } from '../src/harness.mjs';
 import { boardSkill } from '../src/branch.mjs';
+import { flush } from './wait.mjs';
 
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+// P405: setImmediate로 미룬 알림·푸시는 tick(5) 대신 flush()로 기다린다(바쁜 PC에서 5ms 시계가 먼저 울렸다)
 const fakeSub = () => { const ua = crypto.createECDH('prime256v1'); ua.generateKeys(); return { endpoint: `https://web.push.apple.com/3/device/${crypto.randomBytes(6).toString('hex')}`, keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(crypto.randomBytes(16)) } }; };
 const Q = (o = {}) => ({ kind: 'question', tool: 'ask_user_question', toolUseId: 'toolu_A', since: 1000, questions: [{ question: 'Which color should the test button be?', header: 'Color', multiSelect: false, options: ['Red', 'Blue (Recommended)', 'Green'], recommended: 'Blue (Recommended)' }], source: 'record', waitingHuman: true, ...o });
 
@@ -55,7 +57,7 @@ test('P384 하위 질문 → 부모에게 판 알림 한 번(번호 보기·추�
     const ld = x.add('ld'); const w1 = x.add('w1', { kind: 'omo', parent: ld });
     const v = x.ask(w1);
     assert.equal(v.parent, 'ld'); assert.equal(v.escalated, null); assert.ok(v.escalateAt > Date.now());
-    await tick(5);
+    await flush();
     assert.equal(x.queued.length, 1);
     assert.equal(x.queued[0].sid, ld.sessionId);
     const t = x.queued[0].text;
@@ -68,13 +70,13 @@ test('P384 하위 질문 → 부모에게 판 알림 한 번(번호 보기·추�
     // 같은 질문: 다시 보내지 않는다(요약이 몇 번 불려도, 백엔드를 다시 켜도 rt에 남는다)
     for (let i = 0; i < 3; i++) x.b.childAsks.sync(w1, deriveState(w1.rt));
     const again = new ChildAsks(x.b); again.sync(w1, deriveState(w1.rt)); again.stop();
-    await tick(5);
+    await flush();
     assert.equal(x.queued.length, 1);
     assert.equal(x.b.childAsks.held(w1), true);
     assert.ok(x.events.some((e) => e.kind === 'child_ask_routed') && x.events.some((e) => e.kind === 'child_ask_notice'));
     // 다른 질문이면 새로 한 번
     x.ask(w1, Q({ toolUseId: 'toolu_B' }));
-    await tick(5);
+    await flush();
     assert.equal(x.queued.length, 2);
     assert.ok(x.events.some((e) => e.kind === 'child_ask_end' && e.data.how === 'replaced'));
     // 질문이 닫히면 길도 닫힌다
@@ -99,7 +101,7 @@ test('P384 맨 위 세션·권한 질문·셸 부모는 길이 없다(지금처�
     const w3 = x.add('w3', { kind: 'omo', parent: ld });
     x.waiters.set(`${ld.sessionId}>${w3.sessionId}`, new Set([{}]));
     assert.ok(x.ask(w3));
-    await tick(5);
+    await flush();
     assert.equal(x.queued.length, 0);
     assert.ok(x.events.some((e) => e.kind === 'child_ask_notice' && e.data.via === 'wait'));
   } finally { x.stop(); }
@@ -134,7 +136,7 @@ test('P384 올리기: 정한 시간 안에 답이 없으면 사람에게(흐림 
     const ld = y.add('ld'); const w1 = y.add('w1', { kind: 'omo', parent: ld });
     const v = y.ask(w1);
     assert.equal(v.escalateAt, null);
-    await tick(5);
+    await flush();
     assert.doesNotMatch(y.queued[0].text, /분 안에/);
   } finally { y.stop(); }
   assert.equal(escalateMsOf({}), 10 * 60000, '기본 10분');
@@ -148,7 +150,7 @@ test('P384 부모가 닫히면(같은 질문이 남음) 사람에게: 길이 닫
     x.ask(w1);
     x.b.sessions.delete(ld.sessionId);
     assert.equal(x.b.childAsks.sync(w1, deriveState(w1.rt)), null);
-    await tick(5);
+    await flush();
     assert.ok(x.events.some((e) => e.kind === 'child_ask_end' && e.data.how === 'parent_gone'));
     assert.equal(x.pushes.length, 1);
   } finally { x.stop(); }

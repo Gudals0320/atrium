@@ -17,12 +17,12 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { SdkHost } from '../src/sdk-session.mjs';
 import { isBoardNotice } from '../src/text.mjs';
+import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'p363-fake-claude.mjs');
 
 const tmp = (p = 'mtask-p369-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 5000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 const G = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', windowsHide: true }).trim();
 
 // ---------- 시험 저장소: 합칠 브랜치 dev가 본 체크아웃에 걸려 있다. 하위마다 워크트리와 커밋 ----------
@@ -150,7 +150,7 @@ async function heldSetup(x, w) {
   const H = add('head'), L = add('lead');
   b.branch.setRelation(H, w, 'sub', { quiet: true });
   const first = await b.branch.verbs.prompt(H, { name: w.name, text: '첫 일: 그림을 보내고 기다려라' });
-  await until(() => gotUnit(w, first.unit.id) === 1 && deriveState(w.rt).state === 'ready', 8000);
+  await until(() => gotUnit(w, first.unit.id) === 1 && deriveState(w.rt).state === 'ready');
   b.branch.setRelation(H, w, 'none', { quiet: true });
   b.branch.setRelation(L, w, 'sub', { quiet: true });
   const go = await b.branch.verbs.prompt(L, { name: w.name, text: 'GO: 작은 수정 뒤 닫아라' });
@@ -167,7 +167,7 @@ test('P369 재현(대화형): 붙잡아 둔 일을 넣을 때 그 전달의 방�
     const { L, go } = await heldSetup(x, w);
     // 사람이 w에게 친 한 턴이 done 없이 끝난다 → H의 시도를 끝내고 L의 일을 넣는다(옛 판: 여기서 같은 일 수백 개)
     busy(w); rest(w);
-    await until(() => gotUnit(w, go.unit.id) === 1, 8000);
+    await until(() => gotUnit(w, go.unit.id) === 1);
     assert.equal(triesOf(b, go.unit.id).length, 1, '시도 하나');
     assert.equal(headsOf(b, w, go.unit.id).length, 1, '머리 전달 하나');
     // 하위가 done으로 닫고, 몇 턴을 더 돌아도 같은 일이 다시 들어가지 않는다
@@ -189,13 +189,13 @@ test('P369 재현(SDK): 가짜 claude -p 하위도 같은 길에서 시도·머�
     const { L, go } = await heldSetup(x, w);
     // SDK 하위에 사람이 보낸 글(대기열) 한 턴 → 끝나면 판이 L의 일을 넣는다
     b.queue.enqueue(w.sessionId, '사람의 글 한 줄', { origin: { kind: 'human' } });
-    await until(() => gotUnit(w, go.unit.id) === 1, 10000);
-    await until(() => deriveState(w.rt).state === 'ready', 10000);
+    await until(() => gotUnit(w, go.unit.id) === 1);
+    await until(() => deriveState(w.rt).state === 'ready');
     assert.equal(triesOf(b, go.unit.id).length, 1, '시도 하나');
     assert.equal(headsOf(b, w, go.unit.id).length, 1, '머리 전달 하나');
     await U().doneVerb(w, { result: 'ok', text: '다 했다' });
     b.queue.enqueue(w.sessionId, '사람의 글 둘', { origin: { kind: 'human' } });
-    await until(() => w.texts.includes('사람의 글 둘') && deriveState(w.rt).state === 'ready', 10000);
+    await until(() => w.texts.includes('사람의 글 둘') && deriveState(w.rt).state === 'ready');
     await tick(300);
     assert.equal(gotUnit(w, go.unit.id), 1, 'done 뒤 다시 들어가지 않는다');
     assert.equal(lostTo(b, L).length, 0);
@@ -213,7 +213,7 @@ test('P369 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다
     const st = await b.branch.verbs.prompt(L, { name: 'w', text: '같은 뜻: 다섯 가지 고친 뒤 done', steer: true });
     assert.equal(st.unit.kind, 'followup'); assert.equal(st.unit.joined, true);
     assert.equal(st.deliveryId, go.deliveryId, '새 전달 없이 머리 전달에 붙였다');
-    await until(() => w.texts.length === 1, 5000);
+    await until(() => w.texts.length === 1);
     assert.match(w.texts[0], new RegExp('맡긴 일 ' + go.unit.id)); assert.match(w.texts[0], /GO: 다섯 가지를 고쳐라/); assert.match(w.texts[0], /같은 뜻: 다섯 가지 고친 뒤 done$/);
     assert.match(b.store.getDelivery(go.deliveryId).reason, /typed$/, '지금 턴에 넣었다(스티어링)');
     rest(w); await tick(400);
@@ -233,9 +233,9 @@ test('P369 끝난 일의 머리 전달은 넣지 않는다(unit_closed, 보낸 �
     assert.equal(more.unit.kind, 'followup');
     U().done(w, { result: 'ok', text: '이미 했다' }); // 하위가 머리를 받기 전에(다른 길로 받은 지시로) 닫았다
     rest(w);
-    await until(() => b.store.getDelivery(go.deliveryId).status === 'cancelled', 4000);
+    await until(() => b.store.getDelivery(go.deliveryId).status === 'cancelled');
     assert.equal(b.store.getDelivery(go.deliveryId).reason, 'unit_closed');
-    await until(() => w.texts.includes('하나 더: 기록도'), 4000);
+    await until(() => w.texts.includes('하나 더: 기록도'));
     await tick(400);
     assert.equal(gotUnit(w, go.unit.id), 0, '끝난 일의 머리는 들어가지 않는다');
     assert.equal(lostTo(b, L).length, 0, '잃음 알림 없음');
@@ -279,13 +279,13 @@ test('P369 done 하나 → 합치기 일 많아야 하나: 같은 하위·같은
     const w = worker('d1', wt, { parent: lead });
     b.onSpawn = () => {}; // merger는 합치지 않고 쉰다(합치기 일이 열린 채)
     await assign(b, lead, 'd1');
-    await until(() => w.doneOut, 5000);
+    await until(() => w.doneOut);
     assert.equal(w.doneOut.claimedBy, 'merger');
     assert.equal(mergeUnits(b).length, 1);
     // 같은 끝 커밋으로 다시 done(옛 판: 같은 일이 다시 들어올 때마다 합치기 일이 하나씩 늘었다)
     w.doneOut = null;
     const again = await b.branch.verbs.prompt(lead, { name: 'd1', text: 'd1의 일: 고쳐라' });
-    await until(() => w.doneOut || w.err, 5000).catch(() => { throw new Error('again: ' + JSON.stringify({ again: again.unit, delivery: again.delivery, err: w.err && w.err.message, texts: w.texts.map((t) => t.slice(-30)), sleep: w.rt.sleep, state: deriveState(w.rt).state, open: U().store().openTryOf(w.sessionId) })); });
+    await until(() => w.doneOut || w.err).catch(() => { throw new Error('again: ' + JSON.stringify({ again: again.unit, delivery: again.delivery, err: w.err && w.err.message, texts: w.texts.map((t) => t.slice(-30)), sleep: w.rt.sleep, state: deriveState(w.rt).state, open: U().store().openTryOf(w.sessionId) })); });
     assert.equal(w.doneOut.claimedBy, 'merger'); assert.equal(w.doneOut.merge.dup, true);
     assert.equal(w.doneOut.merge.unit, mergeUnits(b)[0].id, '이미 맡긴 합치기 일');
     assert.equal(mergeUnits(b).length, 1, '합치기 일은 그대로 하나');
@@ -293,7 +293,7 @@ test('P369 done 하나 → 합치기 일 많아야 하나: 같은 하위·같은
     fs.writeFileSync(path.join(wt, 'more.txt'), 'more'); G(wt, 'add', '.'); G(wt, 'commit', '-q', '-m', 'more');
     w.doneOut = null;
     await assign(b, lead, 'd1');
-    await until(() => w.doneOut, 5000);
+    await until(() => w.doneOut);
     assert.ok(!w.doneOut.merge.dup);
     assert.equal(mergeUnits(b).length, 2);
   } finally { await stop(); }
@@ -309,7 +309,7 @@ test('P369 세션 닫힘 → 보낸 세션마다 잃음 알림 하나("글 n개"
     const gone = await b.branch.verbs.prompt(L, { name: 'x', text: '사람이 지울 글' });
     b.queue.cancel(gone.deliveryId);
     b.closeSession(xs, 'test');
-    await until(() => lostTo(b, L).length === 1 && lostTo(b, L2).length === 1, 4000);
+    await until(() => lostTo(b, L).length === 1 && lostTo(b, L2).length === 1);
     const n = lostTo(b, L)[0].text;
     assert.match(n, /^\[Atrium 보드\] @x에게 보낸 글 5개가 들어가지 않았다\(cancelled: session closed\)\. 첫 글: "글 0"\. @x는 닫혔다/);
     assert.match(lostTo(b, L2)[0].text, /^\[Atrium 보드\] @x에게 보낸 글\("다른 보낸 쪽의 글"\)이 들어가지 않았다/, '하나면 옛 꼴');
