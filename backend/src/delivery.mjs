@@ -286,7 +286,7 @@ export class DeliveryQueue extends EventEmitter {
   _screenConfirms(d) {
     if (!this.inspect) return false;
     const v = this.view(d.sessionId, d) || {};
-    return v.kind === 'codex' && !v.hooked;
+    return (v.kind === 'codex' && !v.hooked) || (v.kind === 'agy' && !!d.bgOnly); // P398: 작업만 도는 AGY는 이미 working이라 working 신호가 새로 오지 않는다. 화면으로 확인한다
   }
   _screenMs() { return this.cfg.screenCheckMs ?? 1500; }
   // P184: 그 세션의 맨 앞 전달이 Codex 입력 칸에 남아 아직 제출되지 않았다(마지막으로 본 화면). 그동안 끝난 "턴"(MCP 시작)은 답이 아니다
