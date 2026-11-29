@@ -28,7 +28,8 @@ import { workspaceNames } from './workspaces.mjs';
 import { m, keyed } from './msg.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
-import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs'; // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
+import { schedHolds } from './cc-sched.mjs'; // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -48,8 +49,9 @@ export const SLEEP_RETRY_MAX_MS = 4 * 60 * 60000;
 export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // 리포를 잠재우지 않는 까닭: 대상 없음(asleep, nothing), 일(sessionActivity), 시간(off, idle_short), terminal_down, 잠재우기 실패 뒤 기다림(sleep_failed, P105)
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed'];
-const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing']);
+// P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled'];
+const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
 // P105: 세션에 도는 Claude Code 뒤 일(뒤 셸·뒤 하위 에이전트)이 있는가. 순수 함수. → { n, via: 'process'|'hook' } | null
@@ -72,6 +74,8 @@ export function backgroundOf(hook, scan, now = Date.now()) {
 // procs: readProcessTable의 Map(pid → { pid, ppid, name, created }), root: 하네스(또는 셸) PID, harness: root가 하네스 자신인가. 순수 함수 → 수
 export const HARNESS_SHELL_RE = /^(powershell|pwsh|cmd|bash|sh|zsh|dash|fish|nu|wsl|busybox)(\.exe)?$/i;
 export const HARNESS_SETTLE_MS = 30000;
+// P395: 하네스의 명령 실행 도우미(Codex codex-command-runner) 바로 아래 셸은 도구 명령이다. 뜬 뒤 HARNESS_SETTLE_MS 안(첫 지시)에 띄운 뒤 셸도 센다
+export const HARNESS_RUNNER_RE = /command-runner/i;
 export function harnessWork(procs, root, { harness = true, launchedAt = 0, settleMs = HARNESS_SETTLE_MS } = {}) {
   const tree = descendants(procs, Number(root));
   if (!tree.length) return 0;
@@ -79,7 +83,8 @@ export function harnessWork(procs, root, { harness = true, launchedAt = 0, settl
   const born = harness && Number.isFinite(top.created) ? top.created : launchedAt || top.created || 0;
   const since = born + settleMs;
   const byPid = new Map(tree.map((p) => [p.pid, p]));
-  const work = (p) => p !== top && HARNESS_SHELL_RE.test(String(p.name || '')) && Number.isFinite(p.created) && p.created >= since;
+  const viaRunner = (p) => { const a = byPid.get(p.ppid); return !!a && HARNESS_RUNNER_RE.test(String(a.name || '')); };
+  const work = (p) => p !== top && HARNESS_SHELL_RE.test(String(p.name || '')) && Number.isFinite(p.created) && (p.created >= since || viaRunner(p));
   let n = 0;
   for (const p of tree) {
     if (!work(p)) continue;
@@ -95,7 +100,7 @@ export function harnessWork(procs, root, { harness = true, launchedAt = 0, settl
 // - 셸 수: hook 뒤에 프로세스를 보았으면 그 수(0이면 hook의 셸 항목은 끝났다), 아니면 hook 셸 항목 수와 본 수 가운데 큰 것. 설명은 hook 항목 차례로 붙이고 모자라면 빈 줄(프로세스만 앎)
 // - 셸이 아닌 항목(하위 에이전트)은 프로세스가 따로 없어 hook을 BG_HOOK_MAX_MS까지 믿는다. 끝나면 Claude Code가 새 턴을 돌리고 그 Stop이 목록을 줄인다
 // - 있다/없다는 backgroundOf와 같게 나온다(절전 판정과 화면이 어긋나지 않게)
-const BG_KIND = { shell: 'shell', subagent: 'agent' };
+const BG_KIND = { shell: 'shell', subagent: 'agent', monitor: 'monitor' }; // P395: Monitor 감시는 monitor
 export function backgroundList(hook, scan, now = Date.now()) {
   const hat = (hook && hook.at) || 0;
   const tasks = hook && Array.isArray(hook.tasks) && now - hat <= BG_HOOK_MAX_MS ? hook.tasks : [];
@@ -114,10 +119,23 @@ export function backgroundList(hook, scan, now = Date.now()) {
 
 // P105: /exit에 Claude Code가 띄우는 "뒤 일이 돈다" 확인 창(Background work is running … 1. Exit and stop tasks 2. Move to background and exit 3. Stay).
 // 그대로 두면 판이 "응답 필요"로 보이고, 사람이 Enter를 누르면 1번(뒤 일을 끄고 나감)이 골라진다. 순수 함수. → { tasks: 목록 줄 수 } | null
+// P395: 목록 줄은 소문자 종류 이름(빈칸 든 "scheduled task"도) 뒤 " · "로 시작한다. 대문자로 시작하는 안내 줄("Enter to confirm · Esc to cancel")은 세지 않는다
 export function parseExitBackground(screen) {
   const t = String(screen || '');
   if (!/Background work is running|will stop when you exit/i.test(t)) return null;
-  return { tasks: (t.match(/^\s*[a-z-]+ · /gim) || []).length };
+  return { tasks: (t.match(/^[\s│|]*[a-z][a-z-]*(?: [a-z-]+)? · /gm) || []).length };
+}
+
+// P395: AGY(Antigravity CLI) 화면의 작업 줄. AGY는 hook이 판에 없고, 타이머·cron(schedule 도구)과 뒤 명령을 /tasks의 작업으로 둔다.
+// 아래 줄 "… · 1 task(s) · /tasks", 작업 줄 "● [12:26:02] 10m timer running", "● [12:27:00] cron (every 30 minutes) running"(AGY 1.5.19 실측).
+// 데몬 작업(IsDaemon)은 상태 알림(OSC 7501)이 idle로 돌아가 판이 쉬는 것으로 본다. 그래서 화면의 줄로 센다. 순수 함수 → { n, sched } | null(아래 줄이 없음: 모름)
+export function agyTasksOf(screen) {
+  const t = String(screen || '');
+  const m = [...t.matchAll(/(\d+)\s+task\(s\)/g)].pop();
+  if (!m) return /\? for shortcuts/.test(t) ? { n: 0, sched: 0 } : null;
+  const n = Number(m[1]);
+  const sched = (t.match(/^[\s│|]*●\s*\[[\d:]+\]\s*(?:\S+\s+timer\b|cron\b)[^\n]*running/gm) || []).length;
+  return { n, sched: Math.min(sched, n) };
 }
 
 // 판 터미널에서 친 글이 입력 칸에 남아 있는지(보내지 않은 초안). 잠재우기의 /exit와 Enter가 그 글 뒤에 붙어 초안을 제출하지 않게 한다.
@@ -177,7 +195,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
 }
 
 // 세션 하나가 그 리포를 깨워 두는 일(없으면 null). 순수 함수.
-// x: { kind, state, waking, draft, delivering, loops, bg, childBusy, parentBusy, viewed }
+// x: { kind, state, waking, draft, delivering, loops, bg, sched, childBusy, parentBusy, viewed }
 // mode: auto(저절로), bulk(쉬는 리포 모두), hand(사람이 이 리포를 잠재움. 메뉴를 누르면 늘 보고 있으므로 보는 노드는 보지 않는다)
 export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.waking) return 'waking';
@@ -188,6 +206,7 @@ export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.loops) return 'loop';
   if (x.inner) return 'inner_work'; // P296: 안의 에이전트가 화면 없이 돈다(잠재우면 함께 끝난다)
   if (x.bg) return 'background'; // P105: 뒤 셸·뒤 하위 에이전트. 손으로 잠재울 때도(잠재우면 claude와 함께 끝난다)
+  if (x.sched) return 'scheduled'; // P395: 세션 안 예약. 손으로 잠재울 때도(잠재우면 예약이 사라진다. 옮겨 싣기는 다음 단위)
   if (x.childBusy) return 'child_busy';
   if (x.parentBusy) return 'parent_busy';
   if (x.viewed && mode !== 'hand') return 'viewing';
@@ -284,6 +303,7 @@ export class Sleeper {
     this.blocked = new Map(); // P105: 세션 ID → { why, at, idle, n, until } 실패한 잠재우기를 미루는 중
     this.bgShown = new Map(); // P164: 세션 ID → 마지막으로 보낸 뒤 일 표시 키(수·종류)
     this.inner = new Map(); // P296: 세션 ID → 안 일 측정(inner-work.mjs innerWork 값)
+    this.screenWork = new Map(); // P395: 세션 ID → { at, n, sched } AGY 화면의 작업 줄(agyTasksOf)
     // 백엔드가 잠재우던 중에 꺼졌다: 패널이 남았으면 깨어 있는 것으로 돌리고(resync가 상태를 맞춘다), 없으면 잠든 것으로 둔다
     for (const s of b.sessions.values()) {
       if (!s.rt.sleep || !s.rt.sleep.going) continue;
@@ -388,6 +408,7 @@ export class Sleeper {
       draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
+      sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면)
       childBusy: kids.some(busy), descBusy: desc.some(busy), parentBusy: !!(parent && busy(parent)), viewed: viewAt > 0, viewAt, idleSince: idleSince(s),
     };
   }
@@ -424,7 +445,23 @@ export class Sleeper {
   bgAny(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
-    return backgroundOf(kind === 'claude' ? s.rt.bg : null, this.bgScan.get(s.sessionId) || null, now);
+    return backgroundOf(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
+  }
+  // P395: 프로세스로 센 뒤 일에 AGY 화면의 작업 줄(예약이 아닌 것)을 더한다. 이번 실행(launchedAt) 전에 잰 값은 버린다
+  screenOf(s) { const w = this.screenWork.get(s.sessionId); return w && w.at >= (s.rt.launchedAt || 0) ? w : null; }
+  scanOf(s) {
+    const sc = this.bgScan.get(s.sessionId) || null, w = this.screenOf(s);
+    if (!w) return sc;
+    const n = Math.max(sc ? sc.n : 0, w.n - w.sched);
+    return { at: Math.max(sc ? sc.at : 0, w.at), n };
+  }
+  // P395: 세션 안 예약이 걸려 있는가. Claude Code는 hook(rt.sched), AGY는 화면의 타이머·cron 줄. Codex·dsh는 판이 읽을 예약이 없다
+  schedOn(s, now = Date.now()) {
+    if (s.rt.sleep || !s.paneId) return false;
+    const kind = s.kind || 'claude';
+    if (kind === 'claude') return schedHolds(s.rt, now);
+    const w = kind === 'agy' ? this.screenOf(s) : null;
+    return !!(w && w.sched > 0);
   }
   // P246: 세션 하나의 프로세스를 지금 보고 뒤 일을 돌려준다
   async backgroundNow(s) {
@@ -435,7 +472,7 @@ export class Sleeper {
   bgView(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
-    return backgroundList(kind === 'claude' ? s.rt.bg : null, this.bgScan.get(s.sessionId) || null, now);
+    return backgroundList(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
   }
   // P164: 뒤 일이 보이는 세션은 tick마다(SLEEP_TICK_MS) 프로세스를 다시 보고, 보이는 수·종류가 바뀌면 요약을 다시 보낸다(뒤 셸이 끝나면 표시가 꺼진다).
   // 일하는 중인 세션은 턴 끝의 Stop이 목록을 새로 준다
@@ -509,6 +546,11 @@ export class Sleeper {
       if (kind !== 'claude') {
         const fg = (info.foreground_processes || []).find((p) => p.pid && Number(p.pid) !== Number(info.shell_pid));
         roots.set(s.sessionId, { pid: Number(fg ? fg.pid : info.shell_pid) || null, harness: !!fg, launchedAt: s.rt.launchedAt || 0 });
+        if (kind === 'agy') { // P395: AGY 작업 줄(타이머·cron·뒤 명령). AGY는 패널의 첫 프로세스로 뜬다(셸 없음)
+          const scr = await b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null);
+          const w = scr != null ? agyTasksOf(scr) : null;
+          if (w) this.screenWork.set(s.sessionId, { at: now, ...w });
+        }
         continue;
       }
       const c = (info.foreground_processes || []).find((p) => /claude/i.test(p.name || ''));
@@ -595,7 +637,7 @@ export class Sleeper {
       await this.refreshBackground().catch((e) => b.log(`background refresh failed: ${e.message}`)); // P164: 세션 맵의 뒤 일 표시
       this.learnHarnessIds(); // P170: 대화 ID를 아직 모르는 하네스 세션
       // P105: 곧 잠들 리포와 뒤 일이 보이는 리포만 프로세스를 다시 본다(뒤 셸이 끝났는지, 쉬는 claude 아래 도구 명령이 도는지)
-      const scan = this.repoKeys().filter((key) => { const w = this.plan(key, 'auto').why; return !w || w === 'background'; }); // P296: inner_work는 위 scanInner가 tick마다 잰다
+      const scan = this.repoKeys().filter((key) => { const w = this.plan(key, 'auto').why; return !w || w === 'background' || w === 'scheduled'; }); // P395: AGY 화면의 예약 줄도 다시 본다 // P296: inner_work는 위 scanInner가 tick마다 잰다
       if (scan.length) await this.scanBackground(scan.flatMap((key) => this.members(key)));
       const busyRepos = [];
       for (const key of this.repoKeys()) {
@@ -611,7 +653,7 @@ export class Sleeper {
     const b = this.b, cand = [];
     for (const key of keys) {
       if (!this.plan(key, 'auto').why) continue; // 그새 리포가 쉬게 되었으면 다음 tick의 리포 규칙에 맡긴다
-      for (const s of this.members(key)) { const w = this.sessionPlan(s).why; if (!w || w === 'background') cand.push(s); }
+      for (const s of this.members(key)) { const w = this.sessionPlan(s).why; if (!w || w === 'background' || w === 'scheduled') cand.push(s); }
     }
     if (!cand.length) return [];
     await this.scanBackground(cand);
@@ -663,7 +705,7 @@ export class Sleeper {
     if (pl.why) {
       const repo = this.repoName(key);
       // P105: 뒤 일은 사람이 골라 멈추게 한다(잠재우면 claude와 함께 끝나고, 깨워도 되살아나지 않는다). CLI는 message를 찍으므로 할 일을 함께 적는다
-      const more = pl.why === 'background' ? ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)' : '';
+      const more = pl.why === 'background' ? ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)' : pl.why === 'scheduled' ? ' (세션에 예약된 작업이 있습니다. 절전하면 예약이 사라집니다. 예약이 끝난 뒤 다시 시도하세요.)' : '';
       throw keyed(apiError(`sleep_${pl.why}`, `리포 ${repo} 프로젝트를 지금 절전 모드로 전환할 수 없습니다: ${pl.who ? `@${pl.who} ` : ''}${pl.why}${more}`), 'repoSleepRefused', { repo, name: pl.who ? `@${pl.who}` : '', reason: m(`sleepWhy_${pl.why}`) });
     }
     return this.sleepRepo(key, { by: 'hand', mode: 'hand' });

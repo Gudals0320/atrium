@@ -5,12 +5,15 @@
 // - 전달은 전달 대기열(B1 규칙)로 한다. 그룹 대상은 그룹 전달이라 동시 실행 상한을 지킨다. 셸에는 걸 수 없다.
 // - 백엔드가 꺼지면 루프도 멈춘다. 다시 뜨면 남은 횟수와 시간으로 이어 간다: 돈 시간(elapsedMs)은 백엔드가 돌고 루프가 켜져 있을 때만 세고,
 //   다음 차례(nextAt)는 꺼져 있던 시간만큼 뒤로 민다.
+// - P395(p390 U0): OS 절전(타이머가 멈춤)에서 깨어난 tick의 큰 틈(LOOP.suspendGapMs 넘음, 타이머로 돌 때만)은 돈 시간에 넣지 않는다.
+//   그리고 때가 된 주기 차례는 시간 멈춤(max_time) 판정보다 먼저 본다(그 차례를 보낸 뒤 멈춘다). 전에는 깨어난 첫 tick이 절전 시간을 돈 시간에 넣어
+//   한 번도 보내지 않고 max_time으로 끝났다(p390 실측 2).
 // - 토큰을 쓰므로 만들 때 확인을 받는다(confirm). 루프가 보낸 지시는 Thread에 남는다(source loop).
 // 순수 함수(조건 풀기, 차례 판정, 멈춤 판정)와 시계를 받는 LoopEngine이 있다. 시험은 시계를 흉내 낸다(backend/test/p6b.test.mjs).
 import crypto from 'node:crypto';
 import { m } from './msg.mjs'; // P16: 화면 글 열쇠
 
-export const LOOP = { minEveryMs: 60_000, maxEveryMs: 24 * 3600_000, minGapMs: 5000, screenPollMs: 5000, saveMs: 5000, historyKeep: 50, maxPrompt: 20000, maxText: 200 };
+export const LOOP = { minEveryMs: 60_000, maxEveryMs: 24 * 3600_000, minGapMs: 5000, screenPollMs: 5000, saveMs: 5000, historyKeep: 50, maxPrompt: 20000, maxText: 200, suspendGapMs: 30_000 };
 const NEEDS_YOU = new Set(['waiting', 'trust_wait']);
 const OPEN_DELIVERY = new Set(['queued', 'sending', 'sent']);
 const bad = (m) => Object.assign(new Error(m), { code: 'bad_request' });
@@ -139,8 +142,10 @@ export class LoopEngine {
   now() { return this.ctx.now ? this.ctx.now() : Date.now(); }
 
   // 백엔드가 뜰 때: 켜져 있던 루프의 다음 차례를 꺼져 있던 시간만큼 민다(남은 시간으로 이어 가기)
-  start({ timers = true } = {}) {
+  // gapMs(P395): tick 사이 틈이 이보다 크면 OS 절전으로 본다. 1초 타이머로 돌 때의 기본값이고, 시계를 흉내 내는 시험(timers: false)은 0(끔)이다
+  start({ timers = true, gapMs = timers ? LOOP.suspendGapMs : 0 } = {}) {
     const now = this.now();
+    this.gapMs = gapMs;
     const aliveAt = this.ctx.store.getMeta('loopsAliveAt');
     const down = aliveAt ? Math.max(0, now - aliveAt) : 0;
     for (const l of this.loops.values()) {
@@ -232,9 +237,9 @@ export class LoopEngine {
 
   save(l) { this.ctx.store.saveLoop(l); this.emit(l); }
   // 다 보낸 횟수로 끝나면 마지막 전달은 그대로 간다. 그 밖의 이유로 끝나면 아직 대기열에 있는 루프 전달을 취소한다
-  finish(l, status, reason) {
+  finish(l, status, reason, { keepSent = false } = {}) {
     l.status = status; l.stopReason = reason; l.nextAt = null;
-    if (reason !== 'max_runs') this.cancelOpen(l, `loop ${reason}`);
+    if (reason !== 'max_runs' && !keepSent) this.cancelOpen(l, `loop ${reason}`); // P395: 방금 보낸 때가 된 차례(keepSent)는 그대로 간다
     this.record(l, 'stopped', { reason });
     this.save(l);
     this.ctx.log && this.ctx.log(`loop ${l.loopId} ${status}: ${reason}`);
@@ -249,6 +254,10 @@ export class LoopEngine {
   tickTime(now) {
     const dt = Math.max(0, now - (this.lastTick || now));
     this.lastTick = now;
+    if (this.gapMs && dt > this.gapMs) { // P395: OS 절전에서 깨어났다. 그 틈은 돈 시간이 아니다
+      for (const l of this.loops.values()) if (l.status === 'active') this.record(l, 'suspend_gap', { gapMs: dt });
+      return;
+    }
     for (const l of this.loops.values()) if (l.status === 'active') l.elapsedMs += dt;
   }
 
@@ -271,9 +280,9 @@ export class LoopEngine {
         }
       }
       if (targets.some((t) => goalReached(l, t))) { this.finish(l, 'done', 'goal_text'); continue; }
-      const sr = stopReason(l, now);
-      if (sr) { this.finish(l, 'done', sr); continue; }
       const due = l.trigger.type === 'interval' && l.nextAt != null && now >= l.nextAt;
+      const sr = stopReason(l, now);
+      if (sr && !(sr === 'max_time' && due)) { this.finish(l, 'done', sr); continue; } // P395: 때가 된 차례는 시간 멈춤보다 먼저(보낸 뒤 아래에서 멈춘다)
       const fire = [];
       const skipped = [];
       for (const t of targets) {
@@ -300,6 +309,7 @@ export class LoopEngine {
         const after = stopReason(l, now);
         if (after === 'max_runs') { this.finish(l, 'done', after); continue; }
       }
+      if (sr === 'max_time') { this.finish(l, 'done', sr, { keepSent: fire.length > 0 }); continue; } // P395: 때가 된 차례를 본 뒤 시간 멈춤
       if (changed) this.save(l);
     }
     if (!this.lastSave || now - this.lastSave >= LOOP.saveMs) {

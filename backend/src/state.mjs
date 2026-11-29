@@ -4,6 +4,7 @@
 //   묻는 내용은 화면(pane.read)에서 읽고, 승인 카드는 "터미널에서 답하기"로 보낸다.
 import { unwrapPasted, clip, isBoardNotice } from './text.mjs';
 import { bgTasksOf } from './push-cycle.mjs'; // P92
+import { applySchedHook, endSched } from './cc-sched.mjs'; // P395: Claude Code 자체 예약(rt.sched)
 
 // P41: Claude Code가 고른 모델을 쓰지 못할 때의 글("There's an issue with the selected model (x). It may not exist or you may not have access to it.")과 오류 종류
 // 답 글로 볼 때는 그 글로 시작하는 것만(답 안에서 그 글을 인용한 것은 오류가 아니다)
@@ -141,6 +142,7 @@ export function applyHook(rt, body, now = Date.now()) {
     case 'SessionEnd':
       rt.sessionEnd = { reason: body.reason || null, at: now };
       rt.bg = null;
+      if (body.reason !== 'clear') endSched(rt, now, `session_end:${body.reason || '-'}`); // P395: /clear는 예약을 이어 간다(다음 Stop 목록이 맞춘다)
       break;
     case 'SubagentStop': // 상태는 바꾸지 않는다(E2 2.4). P322: 끝난 서브에이전트(agent_id)를 적어 두어 칩이 바로 "끝"으로 본다
       if (body.agent_id) rt.subStops = [...(rt.subStops || []).slice(-31), String(body.agent_id)];
@@ -154,6 +156,7 @@ export function applyHook(rt, body, now = Date.now()) {
   }
   // P92: Stop·SubagentStop의 background_tasks = 지금 도는 뒤 일(뒤 셸, 뒤 하위 에이전트). 없으면(옛 Claude Code) 전 값을 둔다
   if (ev === 'Stop' || ev === 'SubagentStop') { const tasks = bgTasksOf(body); if (tasks) rt.bg = { tasks, at: now }; }
+  applySchedHook(rt, body, now); // P395: ScheduleWakeup·CronCreate·CronDelete(PostToolUse)와 Stop·SubagentStop의 session_crons
 }
 
 function askFrom(kind, tool, input, toolUseId, since) {
@@ -228,7 +231,7 @@ export function applyTermStatus(rt, status, now = Date.now(), extra = {}) {
 // 터미널이 패널에서 에이전트를 다시 찾음(처음 띄울 때, 서버 재시작 뒤 이어 갈 때)
 export function applyAgentDetected(rt, now = Date.now()) {
   rt.term.present = true;
-  if (rt.exit) rt.bg = null; // P92: 다시 뜬 claude에는 뒤 일이 없다
+  if (rt.exit) { rt.bg = null; if (rt.sched) endSched(rt, now, 'relaunch'); } // P92: 다시 뜬 claude에는 뒤 일이 없다. P395: 예약도
   if (rt.exit) { rt.exit = null; rt.phase = 'starting'; rt.launchedAt = now; rt.hooksSinceLaunch = 0; rt.sessionEnd = null; }
 }
 
@@ -263,6 +266,7 @@ export function applyAgentReleased(rt, now = Date.now(), { termStopping = false,
   rt.turnError = null; // P383
   rt.worktreeExit = null;
   rt.bg = null; // P92: claude가 끝나면 뒤 일도 끝난다
+  if (rt.sched) endSched(rt, now, 'released'); // P395: 세션 안 예약도 함께 끝난다(끝난 때의 목록은 rt.schedLast)
   const reason = rt.sessionEnd && rt.sessionEnd.reason;
   const requested = !!(rt.exitRequested || rt.boardExit);
   const kind = exitKind({ reason, termStopping, before, hooked: rt.hooked, hooksSinceLaunch: rt.hooksSinceLaunch, launchPending: rt.term.launchPending, requested, exitCode });

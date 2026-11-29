@@ -31,8 +31,9 @@ test('뒤 일 목록: hook만, 프로세스만, 둘 다, 낡은 hook은 프로�
   assert.equal(backgroundList(hook([sh()]), { at: now - 6 * MIN, n: 0 }, now).n, 1);
   // 오래된 hook은 믿지 않는다
   assert.equal(backgroundList(hook([ag()], now - BG_HOOK_MAX_MS - 1), null, now), null);
-  // 알 수 없는 종류는 other
-  assert.deepEqual(backgroundList(hook([{ id: 'x', type: 'monitor', label: null }]), null, now).kinds, ['other']);
+  // 알 수 없는 종류는 other. P395: Monitor 감시는 monitor
+  assert.deepEqual(backgroundList(hook([{ id: 'x', type: 'workflow', label: null }]), null, now).kinds, ['other']);
+  assert.deepEqual(backgroundList(hook([{ id: 'x', type: 'monitor', label: null }]), null, now).kinds, ['monitor']);
 });
 
 test('있다·없다는 절전 판정(backgroundOf)과 같다', () => {
