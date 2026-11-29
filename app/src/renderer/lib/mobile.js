@@ -202,3 +202,13 @@ export function layScreen({ view, kb = false } = {}) {
   if (kb) return 'kb';
   return LAY_SCREENS.includes(view) ? view : null;
 }
+
+// P402: 휴대폰 세션 화면 입력칸의 최대 높이 = 세션 칸에서 남은 높이. 낮은 화면(가로 + 키 줄 펼침 등)에서 입력칸이 자라 입력 줄이 화면 아래로 밀리지 않게 한다.
+//   page: 세션 칸 높이, others: 터미널 칸을 뺀 나머지 칸(머리줄·예약·대기 글·키 줄·입력 줄)의 높이 합, floor: 터미널 칸 최소 높이(쉼 80, 녹음 중 56),
+//   ta: 입력칸 지금 높이(입력 줄 안에 든 높이라 되돌려 더한다). 넘는 글은 입력칸 안에서 스크롤한다(132px을 넘을 때와 같다).
+//   남은 높이가 한 줄보다 작아도 한 줄(min)은 남긴다(그때는 잘림을 받아들인다: 가로 + 화면 키보드처럼 머리줄·키 줄·터미널 최소만으로 화면을 넘는 경우)
+export const TA_MAX = 132, TA_MIN = 42;
+export function taRoom({ page, others, floor, ta, max = TA_MAX, min = TA_MIN }) {
+  const room = Math.floor((Number(page) || 0) - (Number(others) || 0) - (Number(floor) || 0) + (Number(ta) || 0));
+  return Math.max(min, Math.min(max, room));
+}
