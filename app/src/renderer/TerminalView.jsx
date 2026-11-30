@@ -24,9 +24,9 @@ import { FitAddon } from '@xterm/addon-fit';
 import { api } from './api.js';
 import { useStore, getState, takePendingInput, pendingFor } from './store.js';
 import { earlyInput } from './lib/term-early.js'; // P358: 휴대폰 페이지에서 붙기 전에 친 글
-import { wrapPaste, wheelToSgr, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
+import { wrapPaste, wheelToSgr, wheelSteps, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
 import { copyPayload, wantsRaw } from './lib/term-table.js';
-import { findShift, bigChange, historyAbove, scrollUpSeq, serializeScreen, stripAnsi } from './lib/term-select.js';
+import { findShift, bigChange, historyAbove, scrollUpSeq, serializeScreen, stripAnsi, cellAt, shellFrameAction } from './lib/term-select.js';
 import { TermSelection } from './term-selection.js';
 import { TouchSelect, writeClipboard } from './term-touch.js'; // P151: 휴대폰 웹의 길게 눌러 고르기
 import { RendererBudget, DEFAULT_WEBGL_BUDGET } from './lib/faces.js';
@@ -59,6 +59,7 @@ const termPlan = termBudgetNow(Infinity, readNumber('webglBudget', DEFAULT_WEBGL
 export const budget = new RendererBudget(termPlan.webgl);
 export const terms = new Map(); // sessionId → Terminal (시험과 E6에서 읽는다)
 const SHELL_SCROLLBACK = 5000; // P42: 셸 노드의 판 안 기록 줄 수
+const SHADOW_SCROLLBACK = 2000, SHADOW_TRIM = 200; // P409: 그림자 기록(스스로 굴러간 줄 수 재기)
 const HISTORY_WAIT = 1500; // P42: 셸 기록을 첫 프레임 앞에 넣으려고 기다리는 시간(넘으면 기록 없이 그린다)
 const SHARP_SETTLE_MS = 160; // P65: 판이 이만큼 멈춰 있으면 화면 해상도로 다시 그린다(움직이는 동안은 다시 그리지 않는다)
 const SHARP_CHECK_MS = 1000; // P65: 노드를 옮겨 캔버스가 장치 픽셀 경계에서 벗어났는지 보는 주기
@@ -275,7 +276,8 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     // P406: 고른 글에 표가 있으면 Markdown 표로 바꿔 복사한다(lib/term-table.js). 원래 글 몸짓(wantsRaw)이면 그대로
     function copySel(how, { shiftKey = false } = {}) {
       const { text, table } = copyPayload(sel.lines(), { raw: wantsRaw({ how, shiftKey }) });
-      navigator.clipboard.writeText(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how, table }); flash(table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
+      const lost = sel.lost; // P409: 고르는 동안 겹친 줄 없이 넘어간 프레임이 있었다
+      navigator.clipboard.writeText(text).then(() => { perfLog('term_copy', { sessionId, chars: text.length, how, table, lost }); flash(lost ? 'termGap.copied' : table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
     }
     st.sel = sel;
     // P151: 손가락 고르기. 복사는 막대에서 하고(클립보드 API, 안 되면 execCommand), 복사하면 고르기를 끝낸다
@@ -284,7 +286,8 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       ts.copy = () => {
         if (!copyText(sel.text()).trim()) { ts.close('touch-copy-empty'); return; }
         const { text, table } = copyPayload(sel.lines(), { raw: wantsRaw({ how: 'touch' }) }); // P406: 표는 Markdown으로
-        writeClipboard(text).then((how) => { perfLog('term_copy', { sessionId, chars: text.length, how: `touch-${how}`, table }); flash(table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
+        const lost = sel.lost; // P409
+        writeClipboard(text).then((how) => { perfLog('term_copy', { sessionId, chars: text.length, how: `touch-${how}`, table, lost }); flash(lost ? 'termGap.copied' : table ? 'termTable.copied' : 'terminal.copied'); }, (err) => { window.mt.log(`clipboard write failed ${sessionId}: ${err && err.message}`); flash('termSelect.copyFail'); });
         ts.close('touch-copy');
       };
       st.touch = ts;
@@ -311,6 +314,15 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       if (shell) return false; // 셸은 아래 onShellWheel이 먼저 받는다
       if (wheelMode() === 'swallow') { st.acc = 0; ev.preventDefault(); return false; } // P126: 마우스 추적이 꺼진 프로그램(보고가 입력창에 글로 남는다)
       const screen = host.querySelector('.xterm-screen') || host;
+      // P409: 고른 글이 있는 동안(끄는 중 포함)은 휠을 하나씩 조절해 보낸다(term-selection.js wheel). 고른 글이 없으면 아래 예전 그대로
+      if (sel.wantsWheel()) {
+        const w = wheelSteps({ deltaY: ev.deltaY, deltaMode: ev.deltaMode, rows: term.rows, acc: st.acc });
+        st.acc = w.acc;
+        const c = cellAt({ clientX: ev.clientX, clientY: ev.clientY, rect: screen.getBoundingClientRect(), cols: term.cols, rows: term.rows });
+        sel.wheel(w.steps, { cell: c.cell, row: c.row });
+        ev.preventDefault();
+        return false;
+      }
       const r = wheelToSgr({ deltaY: ev.deltaY, deltaMode: ev.deltaMode, clientX: ev.clientX, clientY: ev.clientY, rect: screen.getBoundingClientRect(), cols: term.cols, rows: term.rows, acc: st.acc });
       st.acc = r.acc;
       sendMouse(r.seq, 'wheel'); // P135: 보고 바이트 상한. P42: 선택은 지우지 않는다. 다음 프레임에서 글과 함께 움직인다(끄는 중이면 늘어난다)
@@ -369,7 +381,8 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     let shadow = null, chain = Promise.resolve(), history = 'wait';
     const writeP = (tm, data) => new Promise((res) => tm.write(data, res));
     const rowsOf = (tm) => { const b = tm.buffer.active, out = []; for (let r = 0; r < tm.rows; r++) { const l = b.getLine(b.viewportY + r); out.push(l ? l.translateToString(true) : ''); } return out; };
-    if (shell) { shadow = new Terminal({ allowProposedApi: true, scrollback: 0, cols: 80, rows: 24 }); const su = new Unicode11Addon(); shadow.loadAddon(su); shadow.unicode.activeVersion = '11'; }
+    // P409: 그림자도 기록을 두어, 프레임이 스스로 굴러간 줄 수(baseY가 는 만큼)를 잰다(shellFrameAction). 쌓이면 ESC[3J로 비운다
+    if (shell) { shadow = new Terminal({ allowProposedApi: true, scrollback: SHADOW_SCROLLBACK, cols: 80, rows: 24 }); const su = new Unicode11Addon(); shadow.loadAddon(su); shadow.unicode.activeVersion = '11'; }
     // 터미널 기록 가운데 지금 화면 위의 줄(ANSI). 맞는 자리가 없으면 null
     const readHistory = async (screen) => {
       const r = await Promise.race([api.call('terminal.history', { session: sessionId }).catch(() => null), new Promise((res) => setTimeout(() => res(null), HISTORY_WAIT))]);
@@ -415,20 +428,24 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
       const first = !st.wrote; st.wrote = true;
       if (first || bytes.length >= 16000) step('fw0', { b: bytes.length, c: f.width || term.cols, r: f.height || term.rows }); // P86: 첫 프레임(과 큰 프레임) 쓰기 전
       let resized = false;
-      if (f.width && f.height && (f.width !== shadow.cols || f.height !== shadow.rows)) { shadow.resize(f.width, f.height); resized = true; }
+      if (f.width && f.height && (f.width !== shadow.cols || f.height !== shadow.rows)) { await writeP(shadow, '\x1b[3J'); shadow.resize(f.width, f.height); resized = true; } // P409: 기록을 비우고 바꾼다(줄이 늘 때 기록 줄을 화면으로 끌어오지 않게)
       const before = resized ? null : rowsOf(shadow);
+      const base0 = shadow.buffer.active.baseY;
       await writeP(shadow, bytes);
       if (!st.alive) return;
+      const selfScroll = resized ? 0 : shadow.buffer.active.baseY - base0; // P409
+      if (shadow.buffer.active.baseY > SHADOW_TRIM) await writeP(shadow, '\x1b[3J');
       const after = rowsOf(shadow);
       if (f.width && f.height && (f.width !== term.cols || f.height !== term.rows)) { const d = capDims({ cols: f.width, rows: f.height }, isWeb); term.resize(d.cols, d.rows); st.applyScale(); } // P86: 웹은 상한
       if (history === 'wait') { history = 'done'; await prefill(after); if (!st.alive) return; }
       else if (!before) markStale();
       else {
         const s = findShift(before, after);
+        const how = shellFrameAction({ selfScroll, shift: s.d, big: !s.d && bigChange(before, after) }); // P409: 스스로 굴러간 프레임은 그대로 쓴다(영역을 또 올리면 같은 줄이 두 번 들어간다)
         // 영역을 올려 밀려난 줄을 scrollback으로 보낸 뒤, 화면은 그림자(터미널 서버의 새 화면)를 칸 그대로 다시 쓴다.
         // 터미널 프레임은 서버의 앞 화면에서 바뀐 칸만 쓰므로, 올린 화면에 그대로 쓰면 글이 깨진다. 그 뒤 프레임을 써도 같은 칸을 같은 글로 쓸 뿐이다
-        if (s.d > 0) { const sb = shadow.buffer.active; term.write(scrollUpSeq(s.d, s.hi, term.rows) + serializeScreen(sb, { base: sb.baseY, rows: shadow.rows, cols: shadow.cols, cursorX: sb.cursorX, cursorY: sb.cursorY, cell: sb.getNullCell() })); }
-        else if (bigChange(before, after)) markStale();
+        if (how === 'scroll') { const sb = shadow.buffer.active; term.write(scrollUpSeq(s.d, s.hi, term.rows) + serializeScreen(sb, { base: sb.baseY, rows: shadow.rows, cols: shadow.cols, cursorX: sb.cursorX, cursorY: sb.cursorY, cell: sb.getNullCell() })); }
+        else if (how === 'stale') markStale();
       }
       term.write(bytes, () => { onWritten(t0); if (first) requestAnimationFrame(() => step('fw1', { cells: cellsOf(term), dom: document.getElementsByTagName('*').length, sb: term.buffer.active.length })); }); // P86: 쓰고 그린 뒤(sb: 기록 줄 수)
       if (st.stale) { clearTimeout(st.syncTimer); st.syncTimer = setTimeout(trySync, 500); } // 출력이 이어지는 동안은 미룬다
