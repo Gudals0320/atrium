@@ -3708,6 +3708,7 @@ export default {
   },
   // P508: checker bot (board P506). When work handed out on a lane item (--item) finishes, a session that did not make it checks it once
   checker: {
+    name: 'Checker bot', // P506: agents table name (same as bots name.checker)
     desc: 'When work handed out on a lane item finishes, a bot session that did not make it checks it before the merge.',
     modelHint: 'Model of the checker bot session',
     effortHint: 'Reasoning level of the checker bot session',
