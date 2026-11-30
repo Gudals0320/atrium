@@ -233,21 +233,21 @@ test('P503 C5 순수: 약하게 하는 변경은 종류마다 합의한 레인�
     { op: 'bound', text: '안 함', kind: 'out' }, { op: 'bound', text: '지킴', kind: 'must' }, { op: 'bound', text: '가정', kind: 'assumed' }, { op: 'stop', text: '멈춤' }], { actor: AG }).doc;
   const agreed = { ...D(base), agreed: { at: 1, by: 'user', rev: 3 } };
   const weakOps = [
-    ['critRm', { op: 'critRm', id: 'M1.c1' }], ['critEdit', { op: 'critEdit', id: 'M1.c1', text: '다른 글' }], ['critEdit', { op: 'critEdit', id: 'M1.c1', check: '다른 확인' }],
-    ['boundRm', { op: 'boundRm', id: 'b1' }], ['boundEdit', { op: 'boundEdit', id: 'b2', text: '고침' }], ['stopRm', { op: 'stop', text: null }], ['stopEdit', { op: 'stop', text: '다른 멈춤' }],
-    ['msRm', { op: 'msRm', code: 'M1' }], ['msClose', { op: 'msDone', code: 'M1' }], ['goal', { op: 'goal', text: '다른 목표' }],
+    ['crit', { op: 'critRm', id: 'M1.c1' }], ['crit', { op: 'critEdit', id: 'M1.c1', text: '다른 글' }], ['crit', { op: 'critEdit', id: 'M1.c1', check: '다른 확인' }],
+    ['out', { op: 'boundRm', id: 'b1' }], ['must', { op: 'boundEdit', id: 'b2', text: '고침' }], ['stop', { op: 'stop', text: null }], ['stop', { op: 'stop', text: '다른 멈춤' }],
+    ['ms', { op: 'msRm', code: 'M1' }], ['close', { op: 'msDone', code: 'M1' }], ['goal', { op: 'goal', text: '다른 목표' }],
   ];
   for (const [what, o] of weakOps) {
-    assert.equal(codeOf(() => applyPlanOp(agreed, o, { actor: AG })), what === 'msClose' ? 'criteria_open' : 'why_needed', what + ': 까닭 없이 거절');
+    assert.equal(codeOf(() => applyPlanOp(agreed, o, { actor: AG })), what === 'close' ? 'criteria_open' : 'why_needed', what + ': 까닭 없이 거절');
     const r = applyPlanOp(agreed, { ...o, why: '까닭 ' + what }, { actor: AG });
     const w = r.log.find((l) => l.weak);
     assert.ok(w, what + ': weak 표시');
     assert.equal(w.weak.what, what); assert.equal(w.weak.why, '까닭 ' + what);
     // 사람이 하면 까닭도 표시도 없다
-    const hr = applyPlanOp(agreed, { ...o, ...(what === 'msClose' ? { confirm: true } : {}) }, { actor: HU });
+    const hr = applyPlanOp(agreed, { ...o, ...(what === 'close' ? { confirm: true } : {}) }, { actor: HU });
     assert.ok(!hr.log.some((l) => l.weak), what + ': 사람은 표시 없음');
     // 합의 전: 까닭은 선택(닫기만 늘 까닭), 표시는 남는다(판이 카드를 띄우지 않는다)
-    if (what !== 'msClose' && what !== 'goal') assert.ok(applyPlanOp(base, o, { actor: AG }).log.some((l) => l.weak), what + ': 합의 전도 거절하지 않는다');
+    if (what !== 'close' && what !== 'goal') assert.ok(applyPlanOp(base, o, { actor: AG }).log.some((l) => l.weak), what + ': 합의 전도 거절하지 않는다');
   }
   assert.ok(!applyPlanOp(base, { op: 'goal', text: '초안 고침' }, { actor: AG }).log.some((l) => l.weak), '합의 전 목표 고침은 약하게 하는 것이 아니다');
   // 약하게 하지 않는 짝: 더하기, 가정 고침·지움, 누가만 바꿈, 통과된 마일스톤 지움, 처음 멈춤 줄
@@ -490,7 +490,7 @@ test('P503 C5 약해진 계약 카드: 합의한 레인에서 에이전트가 �
     op(B, lead, { op: 'boundRm', id: 'b1', why: '범위 넓힘' }); // 같은 턴
     let cs = weak();
     assert.equal(cs.length, 1, '같은 턴은 한 장');
-    assert.deepEqual(cs[0].guard.changes.map((c) => [c.what, c.why]), [['critRm', '중복'], ['boundRm', '범위 넓힘']]);
+    assert.deepEqual(cs[0].guard.changes.map((c) => [c.what, c.why]), [['crit', '중복'], ['out', '범위 넓힘']]);
     assert.deepEqual(Object.keys(cs[0].guard).filter((k) => ['scope', 'planId', 'no', 'name', 'why', 'changes', 'open', 'at'].includes(k)).sort(), ['at', 'changes', 'name', 'no', 'open', 'planId', 'scope', 'why']);
     assert.equal(cs[0].sessionId, LANE_SID); assert.equal(cs[0].kind, 'guard'); assert.equal(typeof cs[0].question, 'string');
     assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId), null, '약해진 계약 카드는 깨우기를 막지 않는다');
@@ -509,13 +509,14 @@ test('P503 C5 약해진 계약 카드: 합의한 레인에서 에이전트가 �
     assert.ok(ir.weakened);
     assert.equal(weak().at(-1).guard.changes[0].what, 'import');
     assert.ok(docOf(B, planId).agreed, '덮어써도 합의는 그대로');
-    assert.deepEqual(evs(B.b, 'lane_weakened').map((x) => x.ops.join()), ['critRm', 'critRm', 'boundRm', 'goal', 'import']);
+    assert.deepEqual(evs(B.b, 'lane_weakened').map((x) => x.ops.join()), ['crit', 'crit', 'out', 'goal', 'import']);
     // 더하는 변경은 자유(카드 없음)
     const n = weak().length;
     op(B, lead, [{ op: 'crit', code: 'M1', text: '새 기준', check: 'x' }, { op: 'itemAdd', ms: 'M1', text: '가' }, { op: 'itemAdd', ms: 'M1', text: '발견', from: 'M1.1' }]);
     assert.equal(weak().length, n);
-    assert.match(weakCardText({ no: 1, name: '수집', by: 'lead', changes: [{ what: 'critRm', text: 'M1.c2 나', why: '중복' }] }, 'ko'), /^레인 #1 수집: 계약이 약해졌습니다\(@lead, 1건\)\. 기준 지움 M1\.c2 나 \(까닭: 중복\)$/);
-    assert.match(weakCardText({ no: 1, name: '수집', by: 'lead', changes: [{ what: 'critRm', text: 'M1.c2 나', why: null }] }, 'en'), /^Lane #1 수집: the contract was weakened \(@lead, 1 change\)\./);
+    assert.equal(weakCardText({ no: 1, name: '수집', by: 'lead', changes: [{ what: 'crit', text: 'M1.c2 나', why: '중복' }, { what: 'must', text: 'b2 가 → 나', why: null }, { what: 'close', text: 'M1 M1.c3', why: 'x' }] }, 'ko'), '레인 #1 수집: 계약이 약해졌습니다(@lead, 3건). 기준 지움: M1.c2 나 (까닭: 중복); 지킬 것 고침: b2 가 → 나; 통과 안 된 기준을 두고 닫음: M1 M1.c3 (까닭: x)');
+    assert.equal(weakCardText({ no: 1, name: '수집', by: 'lead', changes: [{ what: 'crit', text: 'M1.c2 나', why: null }] }, 'en'), 'Lane #1 수집: the contract was weakened (@lead, 1 change). criterion removed: M1.c2 나');
+    assert.ok(weak().flatMap((c) => c.guard.changes).every((c) => ['crit', 'out', 'must', 'stop', 'ms', 'close', 'import', 'goal'].includes(c.what)), 'what은 창과 같은 값만');
   } finally { await B.stop(); }
 });
 
@@ -527,7 +528,8 @@ test('P503 C6 합의: propose → 관리자 결정 카드(합의 | 고칠 것이
     const p1 = B.b.plans.verb(lead, { action: 'propose' });
     const card = B.b.store.getDecision(p1.card);
     assert.equal(card.sessionId, lead.sessionId); assert.deepEqual(card.options, [AGREE, AGREE_FIX]); assert.deepEqual(card.lane, { planId, kind: 'agree', rev: card.lane.rev });
-    assert.match(card.question, /^레인 #1 수집 계약에 합의할까요\? · 목표: 수집을 끝낸다 · 하지 않는 것: 결제는 안 한다 · 가정: 100명 · M1 기준: c1 가져오기$/);
+    assert.equal(card.question, 'Lane #1 수집: agree to the contract? 1 out of scope, 0 constraints, 1 assumption, 1 criterion for the first milestone', '판 언어(시험 판은 영어), 쌍점 꼴');
+    assert.equal(proposeText(B.b.store.getPlan(planId), 'ko').text, '레인 #1 수집: 계약에 합의할까요? 하지 않는 것 1, 제약 0, 가정 1, 첫 마일스톤 기준 1');
     assert.equal(B.b.store.planLog(planId, { limit: 1 })[0].summary, '합의 카드 남김(rev ' + card.lane.rev + ')');
     // 다시 propose하면 앞 카드는 닫힌다
     const p2 = B.b.plans.verb(lead, { action: 'propose' });
@@ -547,8 +549,8 @@ test('P503 C6 합의: propose → 관리자 결정 카드(합의 | 고칠 것이
     await hop(B, planId, { op: 'agree' });
     assert.equal(B.b.store.getDecision(p4.card).state, 'answered');
     // 긴 계약은 줄이고 레인 열기로 본다
-    const long = proposeText({ no: 1, name: 'x', doc: { goal: 'g'.repeat(250), bounds: [{ kind: 'out', text: 'o'.repeat(150) }], milestones: [], focus: null } });
-    assert.equal(long.clipped, true); assert.ok(long.text.length <= 300); assert.match(long.text, /전체는 레인 열기\)$/);
+    const long = proposeText({ no: 1, name: 'x'.repeat(290), doc: { bounds: [], milestones: [], focus: null } }, 'ko');
+    assert.equal(long.clipped, true); assert.ok(long.text.length <= 300); assert.match(long.text, /레인 열기\)$/);
     // 관리자 없음 → 거절
     const n2 = B.b.plans.verb(lead, { action: 'new', name: '둘째' });
     B.b.plans.verb(lead, { action: 'owner', plan: n2.plan.no, owner: 'none' });

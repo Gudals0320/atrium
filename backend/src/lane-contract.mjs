@@ -28,33 +28,34 @@ const EV_OPS = new Set(['pass', 'fail', 'block']);
 export const isWeakCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.guard.scope === 'lane' && d.guard.why === 'weakened';
 
 // 약해진 계약 카드 글(판 언어). 레인 이름·세션 이름에 조사를 붙이지 않는다(쌍점 꼴)
+// changes[].what: crit | out | must | stop | ms | close | import | goal(창과 같은 값). text는 고침이면 "전 → 후", 지움이면 그 줄
 const WHAT = {
-  ko: { critRm: '기준 지움', critEdit: '기준 고침', boundRm: '계약 줄 지움', boundEdit: '계약 줄 고침', stopRm: '멈춤 줄 지움', stopEdit: '멈춤 줄 고침', msRm: '통과 안 된 기준이 있는 마일스톤 지움', msClose: '통과 안 된 기준을 두고 닫음', goal: '목표 고침', import: '가져와 덮어씀' },
-  en: { critRm: 'criterion removed', critEdit: 'criterion changed', boundRm: 'contract line removed', boundEdit: 'contract line changed', stopRm: 'stop line removed', stopEdit: 'stop line changed', msRm: 'milestone with open criteria removed', msClose: 'closed with open criteria', goal: 'goal changed', import: 'replaced by import' },
+  ko: { crit: '기준', out: '하지 않는 것', must: '지킬 것', stop: '멈춤 줄', ms: '마일스톤', close: '통과 안 된 기준을 두고 닫음', import: '가져와 덮어씀', goal: '목표' },
+  en: { crit: 'criterion', out: 'out of scope', must: 'constraint', stop: 'stop line', ms: 'milestone', close: 'closed with open criteria', import: 'replaced by import', goal: 'goal' },
 };
+const VERB = { ko: { edit: '고침', rm: '지움' }, en: { edit: 'changed', rm: 'removed' } };
+const ONE = new Set(['close', 'import']); // 동사가 이름에 든 것
 export function weakCardText(g, lang = 'en') {
   const L = lang === 'ko' ? 'ko' : 'en';
   const lane = '#' + g.no + ' ' + g.name;
-  const parts = (g.changes || []).map((c) => (WHAT[L][c.what] || c.what) + ' ' + c.text + (c.why ? (L === 'ko' ? ' (까닭: ' : ' (why: ') + c.why + ')' : ''));
+  const parts = (g.changes || []).map((c) => (WHAT[L][c.what] || c.what) + (ONE.has(c.what) ? '' : ' ' + VERB[L][String(c.text || '').includes(' → ') ? 'edit' : 'rm']) + ': ' + c.text + (c.why ? (L === 'ko' ? ' (까닭: ' : ' (why: ') + c.why + ')' : ''));
   const head = L === 'ko' ? '레인 ' + lane + ': 계약이 약해졌습니다(@' + (g.by || '?') + ', ' + parts.length + '건). ' : 'Lane ' + lane + ': the contract was weakened (@' + (g.by || '?') + ', ' + parts.length + (parts.length === 1 ? ' change). ' : ' changes). ');
   return clip(head + parts.join('; '), ASK_QUESTION_MAX);
 }
-// 합의 카드 글 → { text, clipped }
-export function proposeText(r) {
+// 합의 카드 글(판 언어) → { text, clipped }. 쌍점 꼴(레인 이름에 조사를 붙이지 않는다)이고 수만 싣는다: 내용은 사람이 레인을 열어 본다
+export function proposeText(r, lang = 'ko') {
   const d = r.doc;
-  const bs = d.bounds || [];
-  const list = (k) => bs.filter((b) => b.kind === k && !b.vetoed).map((b) => b.text);
+  const bs = (d.bounds || []).filter((b) => !b.vetoed);
+  const n = (k) => bs.filter((b) => b.kind === k).length;
   const f = d.focus ? findMs(d, d.focus) : null;
-  const cs = f && f.criteria ? f.criteria : [];
-  const bits = ['레인 #' + r.no + ' ' + r.name + ' 계약에 합의할까요?', '목표: ' + (d.goal || '(없음)')];
-  if (list('out').length) bits.push('하지 않는 것: ' + list('out').join('; '));
-  if (list('must').length) bits.push('지킬 것: ' + list('must').join('; '));
-  if (list('assumed').length) bits.push('가정: ' + list('assumed').join('; '));
-  if (d.stop) bits.push('멈춤: ' + d.stop);
-  if (f) bits.push(f.code + ' 기준: ' + (cs.length ? cs.map((c) => c.id.slice(f.code.length + 1) + ' ' + c.text).join('; ') : '(없음)'));
-  const full = bits.join(' · ');
-  const tail = ' …(전체는 레인 열기)';
+  const cs = f && f.criteria ? f.criteria.length : 0;
+  const first = !!(f && d.milestones[0] === f);
+  const lane = '#' + r.no + ' ' + r.name;
+  const full = lang === 'ko'
+    ? '레인 ' + lane + ': 계약에 합의할까요? 하지 않는 것 ' + n('out') + ', 제약 ' + n('must') + ', 가정 ' + n('assumed') + (f ? ', ' + (first ? '첫 마일스톤' : f.code) + ' 기준 ' + cs : '') + (d.stop ? ', 멈춤 줄 있음' : '')
+    : 'Lane ' + lane + ': agree to the contract? ' + n('out') + ' out of scope, ' + n('must') + (n('must') === 1 ? ' constraint, ' : ' constraints, ') + n('assumed') + (n('assumed') === 1 ? ' assumption' : ' assumptions') + (f ? ', ' + cs + (cs === 1 ? ' criterion' : ' criteria') + ' for ' + (first ? 'the first milestone' : f.code) : '') + (d.stop ? ', a stop line' : '');
   if (full.length <= ASK_QUESTION_MAX) return { text: full, clipped: false };
+  const tail = lang === 'ko' ? ' …(레인 열기)' : ' … (open the lane)';
   return { text: full.slice(0, ASK_QUESTION_MAX - tail.length).trimEnd() + tail, clipped: true };
 }
 
@@ -183,7 +184,7 @@ export class LaneContract {
     if (!r.owner || !this.b.sessions.has(r.owner)) throw err('no_owner', '레인 ' + this.plans.laneText(r) + '의 관리자 세션이 없거나 닫혀 합의 카드를 둘 곳이 없다. atrium plan owner로 관리자를 정한 뒤 다시 친다.');
     const replaced = [];
     for (const x of this.agreeCards(r)) if (d.store().endDecision(x.id, { state: 'closed', via: 'replaced', at: this.now() })) { replaced.push(x.id); this.event(x.sessionId, 'decision_end', { id: x.id, state: 'closed', via: 'replaced' }); }
-    const { text, clipped } = proposeText(r);
+    const { text, clipped } = proposeText(r, this.lang());
     const card = d.boardCard(r.owner, { question: text, options: [AGREE, AGREE_FIX], lane: { planId: r.planId, kind: 'agree', rev: r.rev } });
     const at = this.now(); const manager = this.plans.managerFlag(r, actor);
     const summary = '합의 카드 남김(rev ' + r.rev + ')';

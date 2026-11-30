@@ -13,7 +13,7 @@
 // - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 그 마일스톤 일을 맡았던 세션(ctx.lane.makers)은
 //   pass를 못 찍고, who=user 기준의 pass·fail은 사람만, block은 메모가 있어야 한다. 통과 안 된 기준이 있는 마일스톤은 에이전트가 --why, 사람이 confirm을 줘야 닫힌다.
 //   약하게 하는 변경(기준 지움·글이나 확인 고침, out·must 줄 지움·고침, 멈춤 줄 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 합의한 레인의 목표 고침)은
-//   바뀜 기록 줄에 weak { what, text, why }를 달고, 합의한 레인에서 에이전트가 하면 까닭(--why)이 있어야 한다(카드는 plan-board가 띄운다). 사람이 하면 까닭도 카드도 없다.
+//   바뀜 기록 줄에 weak { what: crit | out | must | stop | ms | close | goal(plan-board가 import), text(고침은 "전 → 후", 지움은 그 줄), why }를 달고, 합의한 레인에서 에이전트가 하면 까닭(--why)이 있어야 한다(카드는 plan-board가 띄운다). 사람이 하면 까닭도 카드도 없다.
 export const PLAN_VERSION = 1;
 // 상한(설계 1.1)
 export const PLAN = {
@@ -282,7 +282,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
           }
           forced = { why: why || '', open: open.map((c) => c.id), by: actor.by, at: now };
           m.closedWhy = forced;
-          w = weaken('msClose', m.code + ' ' + open.map((c) => c.id).join(', '), why);
+          w = weaken('close', m.code + ' ' + open.map((c) => c.id).join(', '), why);
         }
       }
       if (!done && 'closedWhy' in m) delete m.closedWhy;
@@ -295,7 +295,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const m = needMs(doc, op.code);
       const open = (m.criteria || []).filter(critOpen);
       const why = whyOf(op.why);
-      const w = open.length ? weaken('msRm', m.code + ' ' + clipS(m.title, 60) + '(통과 안 된 기준 ' + open.length + ')', why) : null; // P503
+      const w = open.length ? weaken('ms', m.code + ' ' + clipS(m.title, 60) + '(통과 안 된 기준 ' + open.length + ')', why) : null; // P503
       doc.milestones.splice(doc.milestones.indexOf(m), 1);
       delete doc.nextItem[m.code];
       if (doc.nextCrit) delete doc.nextCrit[m.code];
@@ -404,7 +404,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const why = whyOf(op.why);
       const firm = b.kind !== 'assumed'; // 하지 않는 것·지킬 것을 빼거나 고치는 것이 약하게 하는 것(가정은 아니다)
       if (op.op === 'boundRm') {
-        const w = firm ? weaken('boundRm', b.id + ' ' + clipS(b.text), why) : null;
+        const w = firm ? weaken(b.kind, b.id + ' ' + clipS(b.text), why) : null;
         doc.bounds.splice(doc.bounds.indexOf(b), 1);
         say(b.id, b.id + ' ' + BOUND_TEXT[b.kind] + ' 지움' + whyTail(why), w);
         return { doc, result: { id: b.id, removed: true }, log };
@@ -412,7 +412,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       if (op.text === undefined) throw bad('고칠 글을 준다: atrium plan bound ' + b.id + ' --text "<글>"');
       const text = textOf(op.text, '계약 줄', PLAN.boundTextMax);
       if (text === b.text) { if (!firm && why) b.why = why; return { doc, result: { id: b.id, changed: false }, log }; }
-      const w = firm ? weaken('boundEdit', b.id + ' ' + clipS(b.text, 60) + ' → ' + clipS(text, 60), why) : null;
+      const w = firm ? weaken(b.kind, b.id + ' ' + clipS(b.text, 60) + ' → ' + clipS(text, 60), why) : null;
       b.text = text;
       if (!firm && why) b.why = why; // 가정은 고치는 까닭이 그 가정의 까닭이다
       say(b.id, b.id + ' ' + BOUND_TEXT[b.kind] + ' 고침' + (firm ? whyTail(why) : ''), w);
@@ -437,7 +437,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const prev = doc.stop ?? null;
       const why = whyOf(op.why);
       if (text === prev) return { doc, result: { stop: text, changed: false }, log };
-      const w = prev ? weaken(text ? 'stopEdit' : 'stopRm', clipS(prev) + (text ? ' → ' + clipS(text) : ''), why) : null;
+      const w = prev ? weaken('stop', clipS(prev) + (text ? ' → ' + clipS(text) : ''), why) : null;
       doc.stop = text;
       say(null, '멈춤 줄 ' + (!prev ? '정함' : text ? '고침' : '지움') + whyTail(why), w);
       return { doc, result: { stop: text, changed: true }, log };
@@ -462,7 +462,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const why = whyOf(op.why);
       if (op.op === 'critRm') {
         const was = allBefore(m);
-        const w = weaken('critRm', c.id + ' ' + clipS(c.text), why);
+        const w = weaken('crit', c.id + ' ' + clipS(c.text), why);
         m.criteria.splice(f.index, 1);
         say(c.id, c.id + ' 기준 지움' + whyTail(why), w);
         if (!was) allPass(m, false);
@@ -471,7 +471,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const changed = []; const old = [];
       if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { old.push(clipS(c.text, 60) + ' → ' + clipS(t, 60)); c.text = t; changed.push('글'); } }
       if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { old.push('확인 ' + clipS(c.check || '-', 60) + ' → ' + clipS(t, 60)); c.check = t; changed.push('확인'); } }
-      const w = old.length ? weaken('critEdit', c.id + ' ' + old.join('; '), why) : null; // 글이나 확인 방법을 고치는 것이 약하게 하는 것
+      const w = old.length ? weaken('crit', c.id + ' ' + old.join('; '), why) : null; // 글이나 확인 방법을 고치는 것이 약하게 하는 것
       if (op.who !== undefined) { const v = whoOf(op.who); if (v !== c.who) { c.who = v; changed.push('누가 ' + v); } }
       if (op.text === undefined && op.check === undefined && op.who === undefined) throw bad('고칠 것을 준다: --text, --check, --who, --rm');
       if (!changed.length) return { doc, result: { id: c.id, changed: [] }, log };
