@@ -430,8 +430,11 @@ test('P504 C7 관리자가 안내를 본다: plan new·넘겨받은 plan owner·
     const v = B.b.plans.verb(lead, { action: 'new', name: '수집' });
     const nl = writeLines(v, req('new'));
     assert.equal(nl[nl.length - 1], '굴리는 법: atrium guide lane');
+    const showEmpty = showLines(B.b.plans.verb(lead, { action: 'show', plan: v.plan.no }));
+    assert.equal(showEmpty[showEmpty.length - 1], '굴리는 법: atrium guide lane', '빈 레인');
+    B.b.plans.verb(lead, { action: 'op', plan: v.plan.no, ops: [{ op: 'goal', text: '수집이 1초 안에 끝난다' }, { op: 'ms', code: 'M1', title: '하나' }] });
     const showMine = showLines(B.b.plans.verb(lead, { action: 'show', plan: v.plan.no }));
-    assert.equal(showMine[showMine.length - 1], '굴리는 법: atrium guide lane');
+    assert.equal(showMine[showMine.length - 1], '굴리는 법: atrium guide lane', '찬 레인');
     const showOther = showLines(B.b.plans.verb(w, { action: 'show', plan: v.plan.no }));
     assert.ok(!showOther.includes('굴리는 법: atrium guide lane'), '관리자가 아니면 없다');
     const give = B.b.plans.verb(lead, { action: 'owner', plan: String(v.plan.no), owner: 'w2' });
@@ -459,5 +462,29 @@ test('P504 C8 끈 레인은 자동 카드가 열려도 깨우지 않고 흔적�
     await until(() => other.texts.length === 1 && lead.texts.length === 1);
     assert.equal(other.texts[0], '안녕');
     assert.equal(lead.texts[0], '[목표] 수집 M1.1 체크(사용자) · M1 1/2\n\n다음 일', 'P306 줄 그대로(고치기 전 글과 같은 바이트)');
+  } finally { await B.stop(); }
+});
+
+test('P504 C4 판처럼 대기열이 LaneDrive보다 나중에 생겨도(backend.mjs: Branch가 먼저) 깨우는 글이 들어가면 흔적을 쓰고, 취소되면 되돌린다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    B.b.laneDrive.stop();
+    const late = { ...B.b }; delete late.queue; // 생성자 때는 대기열이 없다
+    const ld = new LaneDrive(late, { wakeMs: 150, nudgeMs: 60_000, tickMs: 100, pokeMs: 10, cap: 8, stallGraceMs: 30 });
+    late.queue = B.b.queue; B.b.laneDrive = ld;
+    await check(B, planId, ['M1.1']);
+    await until(() => wakes(lead).length === 1);
+    await until(() => wakeRows(B, planId).length === 1);
+    assert.equal(wakeRows(B, planId)[0].summary, '보드가 깨움: @lead, 바뀜 1');
+    // 취소된 깨우는 글은 모인 것을 되돌린다(P501 restore가 실제 판에서도 돈다)
+    const q = B.b.queue; const orig = q.enqueue.bind(q); let cancelled = null;
+    q.enqueue = (sid, text, o) => { const d = orig(sid, text, o); if (!cancelled && WAKE(text)) { cancelled = d.deliveryId; queueMicrotask(() => q.cancel(d.deliveryId)); } return d; };
+    await check(B, planId, ['M1.2']);
+    await until(() => cancelled && evs(B.b, 'lane_wake_back').length === 1);
+    q.enqueue = orig;
+    await until(() => wakes(lead).length === 2);
+    assert.match(wakes(lead)[1], /M1\.2 체크\(사용자\)/, '되돌린 바뀜이 다음 글로 간다');
+    ld.stop();
   } finally { await B.stop(); }
 });

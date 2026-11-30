@@ -418,6 +418,7 @@ export class LaneDrive {
     }
     let unanswered = 0; try { unanswered = this.store().openDecisions(owner).filter(waitsAnswer).length; } catch {}
     const text = wakeText(lanes, { unanswered });
+    this.wireQueue(b.queue); // P504: 판은 Branch(곧 LaneDrive)를 대기열보다 먼저 만든다(backend.mjs). 생성자에서 못 단 대기열 손을 처음 넣을 때 단다(없으면 흔적·되돌리기가 돌지 않는다)
     const d = b.queue.enqueue(owner, text, { origin: { kind: 'board' } });
     const who = '@' + (this.nameOf(owner) || '?');
     const trace = lanes.map((l, i) => ({ planId: want[i].r.planId, summary: l.why === 'progress' ? '보드가 깨움: ' + who + ', 바뀜 ' + l.bits.length : '보드가 재촉함: ' + who })); // P504: 들어간 뒤 바뀜 기록에
