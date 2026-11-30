@@ -158,10 +158,14 @@ test('P501 C1 진행 깨우기(사람 체크): 관리자가 쉬면 1분(시험 1
   try {
     const { lead, planId } = await lane(B);
     assert.equal(B.b.store.getPlan(planId).drive, true, '새 레인은 깨우기 켬');
+    await tick(400); // 관리자가 오래 쉬었어도
+    const t0 = Date.now();
     await check(B, planId, ['M1.1']);
+    await tick(40); await check(B, planId, ['M1.2']); await check(B, planId, ['M1.2'], true); // 잇단 바뀜은 한 글로
     await until(() => wakes(lead).length === 1);
+    assert.ok(Date.now() - t0 >= 150, '첫 바뀜에서 wakeMs 뒤에 깨운다: ' + (Date.now() - t0));
     const t = wakes(lead)[0];
-    assert.match(t, /레인 #1 수집: M1\.1 체크\(사용자\) · 열린 항목 1 · focus M1 1\/2/);
+    assert.match(t, /레인 #1 수집: M1\.1 체크\(사용자\), M1\.2 체크 풂\(사용자\) · 열린 항목 1 · focus M1 1\/2/);
     await tick(600);
     assert.equal(wakes(lead).length, 1, '같은 바뀜으로 두 번 깨우지 않는다');
     const e = evs(B.b, 'lane_wake'); assert.equal(e.length, 1); assert.equal(e[0].why, 'progress'); assert.equal(e[0].wakes, 1);
