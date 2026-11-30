@@ -11,7 +11,7 @@ import { readScale, saveScale, SCALE_KEYS } from './lib/scale.js'; // P45
 import { loadSpot, saveSpot, applySpot } from './lib/overview.js'; // P85
 import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
 import { decisionsOf, withoutCard, heldOf, withDeferred } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
-import { laneOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인
+import { laneOf, reconnectLanes } from './lib/plans.js'; // P306: 목표·마일스톤 레인, P502: 다시 붙을 때
 import { mergerViewOf, withAsk, withoutAsk, rememberParents } from './lib/merger.js'; // P268. P276: rememberParents
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
 import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
@@ -521,8 +521,8 @@ export async function raiseDecision(id) { const r = await api.call('decision.rai
 state.plans = new Map(); // planId → 레인(lib/plans.js laneOf)
 state.planPanel = null; // 열린 목표 판 { planId, wsKey, x, y }(화면 기준 자리)
 export function putLane(raw) { const old = state.plans.get(raw && raw.planId); const l = laneOf(raw, old); if (!l) return; state.plans = new Map(state.plans); if (l.deletedAt) state.plans.delete(l.planId); else state.plans.set(l.planId, l); changed(); }
-// P502: (다시) 붙을 때 읽으므로 앞 값(문서·일 칸)을 잇지 않고(fresh), 열린 목표 판의 레인은 plan.get으로 다시 읽는다(목록 줄에는 일 칸이 없다)
-export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const m = new Map(); for (const raw of (r && r.plans) || []) { const l = laneOf(raw, null, Date.now(), { fresh: true }); if (l) m.set(l.planId, l); } state.plans = m; changed(); const p = state.planPanel; if (p && m.has(p.planId)) loadPlanDoc(p.planId).catch(() => {}); }).catch(() => {});
+// P502: (다시) 붙을 때 읽는다: 같은 rev의 문서는 지금처럼 잇고 일 칸(work·reopened)은 버리며(lib/plans.js reconnectLanes), 열린 목표 판의 레인은 plan.get으로 다시 읽는다(목록 줄에는 일 칸이 없다)
+export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const m = reconnectLanes((r && r.plans) || [], state.plans); state.plans = m; changed(); const p = state.planPanel; if (p && m.has(p.planId)) loadPlanDoc(p.planId).catch(() => {}); }).catch(() => {});
 api.on('plan.changed', (ev) => putLane(ev));
 api.on('$open', (r) => { if (r && r.phone) return; loadPlans(); }); // P355: 휴대폰 전용 페이지는 목표 레인을 읽지 않는다
 // 판의 문서와 바뀜 기록(판을 열 때). → 레인

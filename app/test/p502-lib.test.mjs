@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { laneOf, chipOf, regionChips, workChip, sessionFor, stallOf, ownerGone, hasDrive, workSigOf, WORK_STATES } from '../src/renderer/lib/plans.js';
+import { laneOf, chipOf, regionChips, workChip, sessionFor, stallOf, ownerGone, hasDrive, workSigOf, reconnectLanes, WORK_STATES } from '../src/renderer/lib/plans.js';
 import { isLaneCard, isPcCard, laneCardView, LANE_WHYS } from '../src/renderer/lib/guard.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 import { LANE_STATES } from '../../backend/src/lane-work.mjs';
@@ -44,20 +44,30 @@ test('laneOf: work·reopened·drive·stalled를 받고, 칸이 없는 줄은 같
   assert.equal(laneOf(raw({ planId: 2 }), a).work, undefined);
 });
 
-test('잇기 규칙: 같은 레인의 앞 값만 잇고, 다시 붙을 때(fresh)는 아무것도 잇지 않는다', () => {
+test('잇기 규칙: (다시) 붙을 때 같은 rev면 문서를 잇고 일 칸만 버린다, rev가 다르면 문서도 버린다(reconnectLanes)', () => {
   const work = { 'M1.1': { state: 'assigned', unitId: 'u1', to: 'w1', at: 5, units: [{ unitId: 'u1', to: 'w1', state: 'assigned', at: 5 }] } };
-  const a = laneOf(raw({ work, reopened: 0, drive: true, stalled: { since: 1, why: 'cap' } }));
-  const row = { planId: 1, wsKey: 'w', name: '수집', status: 'active', rev: 2, summary: a.summary, userItems: a.userItems }; // plan.list 줄(work·doc 없음, 옛 판이면 drive·stalled도 없음)
-  const kept = laneOf(row, a);
-  assert.equal(kept.work, work); assert.equal(kept.doc, a.doc); assert.equal(kept.drive, true);
-  const fresh = laneOf(row, a, Date.now(), { fresh: true });
-  for (const k of ['work', 'reopened', 'drive', 'stalled']) assert.equal(fresh[k], undefined, k + ': 다시 붙으면 옛 칸을 잇지 않는다');
-  assert.equal(fresh.doc, null, '옛 문서도 잇지 않는다(열린 판은 plan.get으로 다시 읽는다)');
-  assert.equal(workChip(fresh, a.doc.milestones[0].items[0]), null, '다시 붙은 뒤 옛 칩이 남지 않는다');
-  const S = read('store.js');
-  assert.match(S, /laneOf\(raw, null, Date\.now\(\), \{ fresh: true \}\)/, 'loadPlans((다시) 붙을 때)는 fresh');
-  assert.match(S, /if \(p && m\.has\(p\.planId\)\) loadPlanDoc\(p\.planId\)/, '열린 목표 판은 plan.get으로 다시 읽는다');
-  assert.match(S, /api\.on\('\$open', \(r\) => \{ if \(r && r\.phone\) return; loadPlans\(\); \}\)/);
+  const a = laneOf(raw({ work, reopened: 1, drive: true, stalled: { since: 1, why: 'cap' } }));
+  const old = new Map([[1, a]]);
+  const row = (o = {}) => ({ planId: 1, wsKey: 'w', name: '수집', status: 'active', rev: 2, summary: a.summary, userItems: a.userItems, drive: false, stalled: null, ...o }); // plan.list 줄: work·doc 없음
+  // 같은 rev: 문서 그대로(열린 목표 판의 몸통이 내려가지 않는다), 일 칸 없음, drive·stalled는 목록 줄 값
+  const same = reconnectLanes([row()], old).get(1);
+  assert.equal(same.doc, a.doc, '같은 rev면 옛 문서를 잇는다(origin/dev와 같다)');
+  assert.equal(same.work, undefined); assert.equal(same.reopened, undefined);
+  assert.equal(workChip(same, a.doc.milestones[0].items[0]), null, '다시 붙은 뒤 옛 일 칩이 남지 않는다');
+  assert.equal(same.drive, false); assert.equal(same.stalled, null);
+  // 다른 rev: 문서도 버린다(지금처럼)
+  const other = reconnectLanes([row({ rev: 3 })], old).get(1);
+  assert.equal(other.doc, null); assert.equal(other.work, undefined);
+  // 새 칸 없는 옛 판의 레인도 같은 rev면 문서를 잇는다
+  const plain = laneOf(raw());
+  const p2 = reconnectLanes([{ planId: 1, wsKey: 'w', name: '수집', status: 'active', rev: 2, summary: plain.summary, userItems: plain.userItems }], new Map([[1, plain]])).get(1);
+  assert.equal(p2.doc, plain.doc);
+  for (const k of ['work', 'reopened', 'drive', 'stalled']) assert.equal(p2[k], undefined, k);
+  // 목록에 없는 레인은 빠지고, 앞 값이 없으면 줄 그대로
+  assert.equal(reconnectLanes([], old).size, 0);
+  assert.equal(reconnectLanes([row()], new Map()).get(1).doc, null);
+  // 다시 붙지 않은 보통 잇기(같은 rev의 plan.list 줄)는 일 칸도 잇는다
+  assert.equal(laneOf(row(), a).work, work);
 });
 
 test('일 칩: 여섯 상태, 색 갈래, +n, 최근 것부터, 다시 엶', () => {

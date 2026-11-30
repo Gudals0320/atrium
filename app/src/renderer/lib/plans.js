@@ -14,10 +14,11 @@ export const CARDS_PER_LANE = 2;
 export const LANE_STATUSES = ['active', 'paused', 'done', 'archived'];
 
 // 판이 준 레인(목록 줄·이벤트) → 창이 쓰는 꼴. old: 같은 레인의 앞 값(문서를 이어 둔다)
-// P502: fresh면 앞 값을 잇지 않는다(다시 붙음: 판이 다시 켜졌거나 다른 데이터일 수 있어 같은 planId·rev라도 옛 문서·일 칸을 믿지 않는다. 열린 판은 plan.get으로 다시 읽는다)
+// P502: fresh(다시 붙음)면 문서는 지금처럼 같은 rev일 때 잇고(열린 목표 판의 몸통이 내려가지 않게), 일 칸(work·reopened)만 잇지 않는다
+//   (목록 줄에는 일 칸이 없고 다시 붙기 전 값은 낡았을 수 있다. drive·stalled는 목록 줄이 준다). 열린 판은 plan.get으로 다시 읽는다(store.js loadPlans)
 export function laneOf(raw, old = null, now = Date.now(), { fresh = false } = {}) {
   if (!raw || raw.planId == null) return null;
-  if (fresh) old = null;
+  if (fresh && old) old = { ...old, work: undefined, reopened: undefined };
   const doc = raw.doc || (old && old.rev === raw.rev ? old.doc : null) || null;
   const status = LANE_STATUSES.includes(raw.status) ? raw.status : 'active';
   const summary = doc ? planSummary(doc, now) : raw.summary || null;
@@ -130,6 +131,12 @@ export function stallOf(l) {
 export const ownerGone = (l) => !l || !l.owner || l.owner.open === false;
 // 깨우기 스위치를 그리나(판이 drive 칸을 줄 때만)
 export const hasDrive = (l) => !!l && typeof l.drive === 'boolean';
+// (다시) 붙을 때 plan.list 줄들 → 새 레인 지도(planId → 레인). old: 지금 지도. 같은 rev의 문서는 잇고 일 칸은 버린다(laneOf fresh)
+export function reconnectLanes(rows, old = new Map(), now = Date.now()) {
+  const m = new Map();
+  for (const raw of rows || []) { const l = laneOf(raw, old.get(raw && raw.planId) || null, now, { fresh: true }); if (l) m.set(l.planId, l); }
+  return m;
+}
 // 일 상태 서명(목표 판이 기록을 다시 읽을 때): 항목마다 일 수와 상태. 같은 상태면 같은 문자열
 export function workSigOf(work) {
   if (!work || typeof work !== 'object') return '';
