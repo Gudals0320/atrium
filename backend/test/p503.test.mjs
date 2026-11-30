@@ -192,6 +192,8 @@ test('P503 C1 순수: 계약 줄·끝내는 때·기준을 쓰고 읽는다. 기
   const s = planSummary(d);
   assert.deepEqual(s.milestones[0].crit, { total: 4, pass: 0, fail: 0, blocked: 0, open: 4 });
   assert.deepEqual(s.milestones[1].crit, { total: 0, pass: 0, fail: 0, blocked: 0, open: 0 });
+  assert.deepEqual(userCriteria(d), [], 'P507: 확인 요청 전 사람 기준은 싣지 않는다');
+  d = applyPlanOp(d, { op: 'ready', id: 'A1.c2' }, { actor: AG }).doc; // P507
   assert.deepEqual(userCriteria(d).map((c) => [c.id, c.ms, c.snoozed]), [['A1.c2', 'A1', false]]);
   const later = Date.now() + 3600_000;
   const sn = applyPlanOp(d, { op: 'snooze', id: 'A1.c2', until: later }, { actor: HU });
@@ -272,7 +274,7 @@ test('P503 C2·C3 순수: pass는 근거, block은 메모, who=user는 사람만
   assert.equal(codeOf(() => applyPlanOp(d, { op: 'fail', id: 'M1.c2' }, { actor: AG })), 'not_permitted');
   assert.equal(applyPlanOp(d, { op: 'block', id: 'M1.c2', note: '사람이 없다' }, { actor: AG }).doc.milestones[0].criteria[1].state, 'blocked', '에이전트는 block만');
   assert.equal(codeOf(() => applyPlanOp(d, { op: 'critCheck', id: 'M1.c2', ok: true }, { actor: AG })), 'not_permitted', 'critCheck는 사람 연산');
-  const hc = applyPlanOp(d, { op: 'critCheck', id: 'M1.c2', ok: false, note: '버튼이 없다' }, { actor: HU });
+  const hc = applyPlanOp(applyPlanOp(d, { op: 'ready', id: 'M1.c2' }, { actor: AG }).doc, { op: 'critCheck', id: 'M1.c2', ok: false, note: '버튼이 없다' }, { actor: HU }); // P507: 요청 뒤
   assert.deepEqual([hc.doc.milestones[0].criteria[1].state, hc.doc.milestones[0].criteria[1].by, hc.doc.milestones[0].criteria[1].note], ['fail', 'user', '버튼이 없다']);
   assert.equal(codeOf(() => applyPlanOp(d, { op: 'critCheck', id: 'M1.c1', ok: true }, { actor: HU })), 'not_permitted', '사람 확인은 who=user 기준만');
   // 만든 쪽: 세션 ID로 가린다(이름은 보지 않는다)
@@ -366,7 +368,7 @@ test('P503 C1 실판 길: CLI로 계약·기준을 쓰고 plan show·--json·exp
     assert.match(await run('crit', 'M1', '화면이 맞다', '--check', '사람이 본다', '--who', 'user'), /M1\.c2은 사람이 확인한다/);
     const show = await run('show');
     assert.match(show, /하지 않는 것  b1 결제는 하지 않는다\(까닭: 범위 밖\)/); assert.match(show, /가정  b2 사용자는 100명/); assert.match(show, /끝내는 때  데이터가 지워지면 멈춘다/); assert.match(show, /합의  전/);
-    assert.match(show, /기준 M1\.c1 +\[열림\] 가져오기가 된다  — 확인: 시험 p1이 통과/); assert.match(show, /기준 M1\.c2 +\[열림\] \(사람\) 화면이 맞다/); assert.match(show, /0\/2 · 기준 0\/2/);
+    assert.match(show, /기준 M1\.c1 +\[열림\] 가져오기가 된다  — 확인: 시험 p1이 통과/); assert.match(show, /기준 M1\.c2 +\[열림·요청 전\] \(사람\) 화면이 맞다/); // P507 assert.match(show, /0\/2 · 기준 0\/2/);
     const j = JSON.parse(await run('show', '--json'));
     assert.equal(j.doc.bounds.length, 2); assert.equal(j.doc.milestones[0].criteria.length, 2); assert.deepEqual(j.summary.milestones[0].crit, { total: 2, pass: 0, fail: 0, blocked: 0, open: 2 });
     assert.match(await run('export', '--md'), /## 계약/);
@@ -375,8 +377,10 @@ test('P503 C1 실판 길: CLI로 계약·기준을 쓰고 plan show·--json·exp
     const bad = await runCli(['plan', 'pass', 'M1.c1'], env);
     assert.equal(bad.code, 1); assert.match(bad.stderr, /evidence_needed/);
     // plan.list 줄의 userCriteria(사람 기준, 진행 레인의 focus 마일스톤, 열림)
+    assert.deepEqual((await H(B.b)['plan.list']({})).plans[0].userCriteria, [], 'P507: 요청 전에는 없다');
+    assert.match(await run('ready', 'M1.c2', '--note', '설정 화면을 본다'), /M1\.c2 확인을 사람에게 요청했다/); // P507
     const list = await H(B.b)['plan.list']({});
-    assert.deepEqual(list.plans[0].userCriteria.map((c) => [c.id, c.ms, c.text, c.check, c.snoozed]), [['M1.c2', 'M1', '화면이 맞다', '사람이 본다', false]]);
+    assert.deepEqual(list.plans[0].userCriteria.map((c) => [c.id, c.ms, c.text, c.check, c.snoozed, c.note]), [['M1.c2', 'M1', '화면이 맞다', '사람이 본다', false, '설정 화면을 본다']]);
   } finally { srv.close(); await B.stop(); }
 });
 
@@ -564,6 +568,7 @@ test('P503 C7 사람 연산과 관리자 소식: 가정 거부·되돌리기, cr
     const v = B.add('v');
     op(B, lead, [{ op: 'bound', text: '100명', kind: 'assumed' }, { op: 'crit', code: 'M1', text: '가', check: 'x' }, { op: 'crit', code: 'M1', text: '사람', check: 'y', who: 'user' }]);
     await hop(B, planId, { op: 'boundVeto', id: 'b1', note: '1000명이다' });
+    op(B, lead, { op: 'ready', id: 'M1.c2' }); // P507: 요청 뒤에 사람이 찍는다
     await hop(B, planId, { op: 'critCheck', id: 'M1.c2', ok: false, note: '버튼이 없다' });
     await until(() => wakes(lead).length === 1);
     assert.match(wakes(lead)[0], /b1 가정 거부: 100명 — 1000명이다\(사용자\)/);
@@ -587,6 +592,7 @@ test('P503 C7 사람 연산과 관리자 소식: 가정 거부·되돌리기, cr
     // 마지막을 남(사람)이 찍어 모두 통과 → "닫을 차례"
     fs.writeFileSync(path.join(B.dir, 'r.md'), 'x');
     op(B, v, { op: 'pass', id: 'M1.c1', evidence: [ev(path.join(B.dir, 'r.md'))] });
+    op(B, lead, [{ op: 'critReopen', id: 'M1.c2' }, { op: 'ready', id: 'M1.c2' }]); // P507: 안 됐다 뒤에 다시 물으려면 reopen → ready
     await hop(B, planId, { op: 'critCheck', id: 'M1.c2', ok: true });
     await until(() => wakes(lead).length === 4);
     assert.match(wakes(lead)[3], /M1 기준 모두 통과, 닫을 차례/);
@@ -605,8 +611,8 @@ test('P503 C10 비용: 레인 보기·목록·plan.changed의 조회 수는 기�
     const count = async (fn) => { let n = 0; const orig = st.st; st.st = function (...a) { n++; return orig.apply(this, a); }; try { await fn(); } finally { st.st = orig; } return n; };
     const one = await lane(B, { name: '하나' });
     const eight = await lane(B, { name: '여덟', lead: one.lead });
-    op(B, one.lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x', who: 'user' }], { plan: one.no });
-    op(B, one.lead, Array.from({ length: 8 }, (_, i) => ({ op: 'crit', code: 'M1', text: 't' + i, check: 'c', who: i % 2 ? 'user' : 'head' })), { plan: eight.no });
+    op(B, one.lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x', who: 'user' }, { op: 'ready', id: 'M1.c1' }], { plan: one.no }); // P507: 요청한 것
+    op(B, one.lead, [...Array.from({ length: 8 }, (_, i) => ({ op: 'crit', code: 'M1', text: 't' + i, check: 'c', who: i % 2 ? 'user' : 'head' })), ...[2, 4, 6, 8].map((n) => ({ op: 'ready', id: 'M1.c' + n }))], { plan: eight.no });
     const view = (id) => count(() => B.b.plans.view(st.getPlan(id)));
     const brief = (id) => count(() => B.b.plans.brief(st.getPlan(id)));
     assert.equal(await view(eight.planId), await view(one.planId), 'plan.get·plan.changed의 보기');
@@ -695,6 +701,7 @@ test('P503 검토 2 사람 기준: 누가를 바꾸면 판정이 처음으로(us
     const r2 = op(B, lead, { op: 'critEdit', id: 'M1.c1', who: 'user' });
     assert.equal(r2.weakened, undefined, 'head → user는 조이는 쪽');
     // (b) 사람의 "안 됐다"는 에이전트가 다시 열어도 남는다
+    op(B, lead, { op: 'ready', id: 'M1.c1' }); // P507
     await hop(B, planId, { op: 'critCheck', id: 'M1.c1', ok: false, note: '버튼이 없다' });
     const back = op(B, lead, { op: 'critReopen', id: 'M1.c1' });
     c = findCrit(docOf(B, planId), 'M1.c1').crit;
@@ -874,6 +881,7 @@ test('P503 C 판정하는 것(글·확인 방법)을 고치면 판정이 처음�
     const v = B.add('v');
     op(B, lead, [{ op: 'crit', code: 'M1', text: '화면 A가 맞다', check: '사람이 본다', who: 'user' }, { op: 'crit', code: 'M1', text: '가', check: 'x' }]);
     // R3: 사람이 통과시킨 뒤 에이전트가 글을 바꿈
+    op(B, lead, { op: 'ready', id: 'M1.c1' }); // P507
     await hop(B, planId, { op: 'critCheck', id: 'M1.c1', ok: true, note: '맞다' });
     op(B, lead, { op: 'critEdit', id: 'M1.c1', text: '화면 B가 맞다' });
     let c = findCrit(docOf(B, planId), 'M1.c1').crit;
@@ -890,7 +898,7 @@ test('P503 C 판정하는 것(글·확인 방법)을 고치면 판정이 처음�
     assert.equal(findCrit(docOf(B, planId), 'M1.c2').crit.state, 'pass', '바뀐 것이 없으면 그대로');
     // plan show에 사람의 마지막 판정
     const show = showLines(B.b.plans.showFor(lead, B.b.store.getPlan(planId), { all: true })).join('\n');
-    assert.match(show, /M1\.c1 +\[열림\] \(사람\) 화면 B가 맞다.*사람의 마지막 판정: 통과\(맞다\)/);
+    assert.match(show, /M1\.c1 +\[열림·요청 전\] \(사람\) 화면 B가 맞다.*사람의 마지막 판정: 통과\(맞다\)/); // P507
   } finally { await B.stop(); }
 });
 
