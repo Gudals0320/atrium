@@ -12,6 +12,7 @@ import en from '../src/renderer/locales/en.js';
 const A = { now: 1000, actor: { by: 'lead', via: 'agent' } };
 const NOW = 5_000_000;
 const base = () => applyPlanOps(emptyPlan(), [{ op: 'goal', text: 'g' }, { op: 'ms', code: 'M1', title: 'a' }, { op: 'itemAdd', ms: 'M1', text: 'x' }, { op: 'itemAdd', ms: 'M1', text: 'u1', who: 'user' }, { op: 'itemAdd', ms: 'M1', text: 'u2', who: 'user' }, { op: 'itemAdd', ms: 'M1', text: 'u3', who: 'user' }, { op: 'focus', code: 'M1' }], A).doc;
+const R = { at: 1, by: 'lead', note: null }; // P508: 확인 요청(ready)이 온 사람 몫 기준만 사람에게 묻는다
 const crit = (id, o = {}) => ({ id, text: 't ' + id, check: 'c ' + id, who: 'head', state: 'open', evidence: [], by: null, at: null, self: false, note: null, ...o });
 const withCrits = (cs, extra = {}) => { const d = base(); d.milestones[0].criteria = cs; return { ...d, ...extra }; };
 const raw = (o = {}) => ({ planId: 1, wsKey: 'w', workspace: 'shop', no: 1, name: '수집', status: 'active', rev: 2, owner: { sessionId: 's1', name: 'lead', open: true }, doc: base(), ...o });
@@ -48,19 +49,20 @@ test('contractOf: 줄 있는 갈래만 out·must·assumed 차례, 끝내는 때�
 });
 
 test('기준: 셈(모르는 상태는 열림), 끝내기 전에 남은 것, 사람이 누를 수 있는 것', () => {
-  const m = { criteria: [crit('M1.c1', { state: 'pass' }), crit('M1.c2', { state: 'fail' }), crit('M1.c3', { state: 'blocked' }), crit('M1.c4', { state: '??', who: 'user' }), crit('M1.c5', { text: '' })] };
+  const m = { criteria: [crit('M1.c1', { state: 'pass' }), crit('M1.c2', { state: 'fail' }), crit('M1.c3', { state: 'blocked' }), crit('M1.c4', { state: '??', who: 'user', ready: R }), crit('M1.c5', { text: '' })] };
   assert.equal(critsOf(m).length, 4, '글이 없는 기준은 뺀다');
   assert.deepEqual(critCount(m), { total: 4, pass: 1, fail: 1, blocked: 1, open: 1 });
   assert.deepEqual(critsLeft(m).map((c) => c.id), ['M1.c2', 'M1.c3', 'M1.c4']);
   assert.deepEqual(critsLeft({ criteria: [crit('a', { state: 'pass' })] }), [], '모두 통과면 바로 끝낸다');
   assert.equal(critAsksUser(critsOf(m)[3]), true);
-  assert.equal(critAsksUser(crit('x', { who: 'user', state: 'fail' })), false, '닫힌 사람 기준은 단추 없음');
+  assert.equal(critAsksUser(crit('x', { who: 'user', state: 'fail', ready: R })), false, '닫힌 사람 기준은 단추 없음');
+  assert.equal(critAsksUser(crit('x', { who: 'user' })), false, 'P508: 요청(ready) 전이면 단추 없음');
   assert.equal(critAsksUser(crit('x', { who: 'head' })), false);
   assert.deepEqual(CRIT_STATES, ['open', 'pass', 'fail', 'blocked']);
 });
 
 test('focusUserCriteria: focus 마일스톤의 사람 몫 열린 기준만(끝난 마일스톤·멈춘 레인은 없음), 미룸 표', () => {
-  const d = withCrits([crit('M1.c1', { who: 'user' }), crit('M1.c2', { who: 'user', state: 'pass' }), crit('M1.c3'), crit('M1.c4', { who: 'user', snoozeUntil: NOW + 10 })]);
+  const d = withCrits([crit('M1.c1', { who: 'user', ready: R }), crit('M1.c2', { who: 'user', state: 'pass', ready: R }), crit('M1.c3'), crit('M1.c4', { who: 'user', snoozeUntil: NOW + 10, ready: R }), crit('M1.c5', { who: 'user' })]);
   assert.deepEqual(focusUserCriteria(d, NOW).map((c) => [c.id, c.ms, c.snoozed]), [['M1.c1', 'M1', false], ['M1.c4', 'M1', true]]);
   assert.deepEqual(focusUserCriteria({ ...d, focus: null }, NOW), []);
   const done = structuredClone(d); done.milestones[0].state = 'done';
@@ -69,7 +71,7 @@ test('focusUserCriteria: focus 마일스톤의 사람 몫 열린 기준만(끝�
 });
 
 test('할 일: 사람 몫 기준이 같은 자리·같은 수 규칙(레인당 2장, 기준이 먼저), 미룬 것은 빠지고 수에도 안 든다', () => {
-  const d = withCrits([crit('M1.c1', { who: 'user' }), crit('M1.c2', { who: 'user', snoozeUntil: NOW + 10 })]);
+  const d = withCrits([crit('M1.c1', { who: 'user', ready: R }), crit('M1.c2', { who: 'user', snoozeUntil: NOW + 10, ready: R })]);
   const l = laneOf(raw({ doc: d }), null, NOW);
   const r = planCards([l], NOW);
   assert.deepEqual(r.cards.map((c) => c.source + ':' + (c.critId || c.itemId)), ['crit:M1.c1', 'plan:M1.2']);
@@ -78,12 +80,12 @@ test('할 일: 사람 몫 기준이 같은 자리·같은 수 규칙(레인당 2
   assert.equal(r.total, 4, '기준 1 + 항목 3');
   assert.equal(planCountFor([l], 's1', NOW), 4, '세션 표식에도 든다');
   // 목록 줄(문서 없음)의 userCriteria(P503): snoozed가 참·때·snoozeUntil
-  const row = laneOf({ ...raw(), doc: undefined, userItems: [], userCriteria: [{ id: 'M1.c1', text: 'a', ms: 'M1' }, { id: 'M1.c2', text: 'b', ms: 'M1', snoozed: true }, { id: 'M1.c3', text: 'c', ms: 'M1', snoozed: NOW + 5 }, { id: 'M1.c4', text: 'd', ms: 'M1', snoozeUntil: NOW + 5 }, { id: 'M1.c5', text: 'e', ms: 'M1', snoozed: NOW - 5 }] }, null, NOW);
+  const row = laneOf({ ...raw(), doc: undefined, userItems: [], userCriteria: [{ id: 'M1.c1', text: 'a', ms: 'M1', ready: R }, { id: 'M1.c2', text: 'b', ms: 'M1', snoozed: true, ready: R }, { id: 'M1.c3', text: 'c', ms: 'M1', snoozed: NOW + 5, ready: R }, { id: 'M1.c4', text: 'd', ms: 'M1', snoozeUntil: NOW + 5, ready: R }, { id: 'M1.c5', text: 'e', ms: 'M1', snoozed: NOW - 5, ready: R }] }, null, NOW);
   assert.deepEqual(userCritsLeft(row, NOW).map((c) => c.id), ['M1.c1', 'M1.c5']);
 });
 
 test('laneOf·reconnectLanes: 같은 rev면 사람 몫 기준·기록 수를 잇고(다시 붙어도 열린 판이 내려가지 않는다), rev가 바뀌면 버린다', () => {
-  const d = withCrits([crit('M1.c1', { who: 'user' })]);
+  const d = withCrits([crit('M1.c1', { who: 'user', ready: R })]);
   const full = laneOf(raw({ doc: d }), null, NOW); full.logSeq = 3;
   const row = { ...raw(), doc: undefined, summary: full.summary, userItems: undefined };
   const m = reconnectLanes([row], new Map([[1, full]]), NOW);

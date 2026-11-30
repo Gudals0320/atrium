@@ -8,10 +8,10 @@
 // 사람이 바꾸면 판이 그 레인의 관리자에게 알린다(plan-notify.mjs, 설정 planNotify).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView } from './store.js';
+import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView, answerDecision } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago, agoText } from './lib/labels.js';
-import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho } from './lib/plans.js';
+import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho, critBeforeAsk, critReady, agreeCardFor, agreeAnswerOf, agreeSummary, confirmArmed } from './lib/plans.js';
 import { snoozeTimes, whenText } from './lib/decisions.js';
 
 const stop = (e) => e.stopPropagation();
@@ -152,7 +152,7 @@ function PlanPanel({ p, lane }) {
       <LaneBar lane={lane} t={t} />
       {!doc ? <div className="mt-dropdown-empty">{t('plan.loading')}</div> : <>
         <div className={`mt-plan-goal${doc.goal ? '' : ' none'}`} data-role="plan-goal">{doc.goal || t('plan.noGoal')}</div>
-        <Contract doc={doc} t={t} op={op} now={now} />
+        <Contract doc={doc} t={t} op={op} now={now} lane={lane} />
         {doc.metrics.length > 0 && <div className="mt-plan-metrics" data-role="plan-metrics">{doc.metrics.map((m) => <Metric key={m.id} m={m} t={t} onSave={(v) => op({ op: 'metricNow', metric: m.id, now: v }, t('plan.metricSaved', { name: m.name }))} />)}</div>}
         {doc.milestones.length ? <>
           <div className="mt-plan-steps" data-role="plan-steps">
@@ -323,13 +323,15 @@ function WorkChip({ wc, x, t, now }) {
   const target = useMemo(() => sessionFor(sessions.values(), wc), [sessions, wc]);
   const many = !target && wc.to && [...sessions.values()].filter((s) => (s.label || s.name) === wc.to || s.name === wc.to).length > 1;
   const lines = [t('planWork.chipTitle', { id: x.id }), ...wc.units.map((u) => t('planWork.unit', { to: u.to || '?', state: t(`planWork.state.${u.state}`), ago: u.at ? agoText(u.at, now) : '-' }) + (u.reopen ? t('planWork.reopenUnit') : ''))];
+  if (wc.check) lines.splice(1, 0, t('planWork.roundTitle', wc.check)); // P508: 확인 횟수
+  if (wc.state === 'held') lines.splice(1, 0, t('planWork.heldTitle')); // P508: 결정 기다림은 레인 관리자가 움직인다(사람 차례 아님)
   lines.push(target ? t('planWork.go', { to: wc.to }) : many ? t('planWork.ambiguous', { to: wc.to }) : t('planWork.closed', { to: wc.to }));
   const go = (e) => { e.stopPropagation(); if (!target) return; closePlanPanel(); const nav = getState().navigateTo; if (nav) nav(target); };
   return (
     <>
       {wc.reopened ? <span className="mt-plan-reopen" data-role="plan-reopen" data-count={wc.reopened} title={t('planWork.reopened', { n: wc.reopened })}>↺</span> : null}
-      <button type="button" className={`mt-plan-work t-${wc.tone}${target ? '' : ' off'}`} data-role="plan-work" data-state={wc.state} data-tone={wc.tone} data-to={wc.to} data-more={wc.more || undefined} data-go={target ? '1' : '0'} aria-disabled={target ? undefined : 'true'} title={lines.join('\n')} onClick={go}>
-        @{wc.to} · {t(`planWork.state.${wc.state}`)}{wc.more ? <span className="mt-plan-work-more">+{wc.more}</span> : null}
+      <button type="button" className={`mt-plan-work t-${wc.tone}${target ? '' : ' off'}`} data-role="plan-work" data-state={wc.state} data-tone={wc.tone} data-to={wc.to} data-more={wc.more || undefined} data-round={wc.check ? `${wc.check.round}/${wc.check.rounds}` : undefined} data-go={target ? '1' : '0'} aria-disabled={target ? undefined : 'true'} title={lines.join('\n')} onClick={go}>
+        @{wc.to} · {t(`planWork.state.${wc.state}`)}{wc.check ? <span className="mt-plan-work-round" data-role="plan-work-round"> {wc.check.round}/{wc.check.rounds}</span> : null}{wc.more ? <span className="mt-plan-work-more">+{wc.more}</span> : null}
       </button>
     </>
   );
@@ -355,8 +357,10 @@ function DriveSwitch({ lane, t }) {
 
 // ---------- P505: 레인 계약 덩이, 마일스톤 기준 줄, 끝내기 확인 ----------
 // 계약 덩이(목표 문장 아래): 줄이 있는 갈래만(하지 않는 것·제약·가정), 끝내는 때, 합의 표. 칸이 하나도 없으면 그리지 않는다(옛 레인은 지금 화면 그대로)
-function Contract({ doc, t, op, now }) {
+function Contract({ doc, t, op, now, lane = null }) {
   const c = contractOf(doc);
+  const card = useStore((st) => agreeCardFor(st.decisions, lane ? lane.planId : null)); // P508: 관리자가 plan propose로 물은 열린 합의 카드(없으면 단추 없음)
+  const [ask, setAsk] = useState(null); // P508: 합의를 한 번 더 묻는 줄이 나타난 때(다시 붙어도 이 판이 그대로면 남는다)
   if (!c) return null;
   const a = c.agreed;
   return (
@@ -365,7 +369,11 @@ function Contract({ doc, t, op, now }) {
         <span className="dim">{t('planContract.head')}</span>
         {a ? <span className="mt-plan-agree ok" data-role="plan-agreed" data-state="agreed" title={t('planContract.agreedTitle', { when: a.at ? agoText(a.at, now) : '-', rev: a.rev ?? '-' })}>{t('planContract.agreed', { when: a.at ? agoText(a.at, now) : '-' })}</span>
           : <span className="mt-plan-agree need" data-role="plan-agreed" data-state="not" title={t('planContract.notAgreedTitle')}>{t('planContract.notAgreed')}</span>}
+        {!a ? (card
+          ? (ask == null ? <button type="button" className="mt-btn small" data-action="plan-agree" data-card={card.id} title={t('planContract.agreeTitle')} onClick={() => setAsk(Date.now())}>{t('planContract.agree')}</button> : null)
+          : <span className="dim mt-plan-agree-wait" data-role="plan-agree-wait">{t('planContract.agreeWait')}</span>) : null}
       </div>
+      {!a && card && ask != null ? <AgreeConfirm doc={doc} card={card} lane={lane} shownAt={ask} t={t} onNo={() => setAsk(null)} /> : null}
       {c.groups.map((g) => (
         <div key={g.kind} className="mt-plan-ct-group" data-role="plan-bounds" data-kind={g.kind}>
           <span className="mt-plan-ct-label">{t(`planContract.kind.${g.kind}`)}</span>
@@ -404,23 +412,65 @@ function Bound({ b, t, op, now }) {
     </div>
   );
 }
+// P508: 목표 판에서 합의: 무엇에 합의하는지 한 줄로 보이고 한 번 더 묻는다 → 그 합의 카드에 "합의"로 답(할 일 카드의 보기 단추와 같은 decision.answer, 카드도 닫힘)
+//   확인 단추는 첫 단추("합의", 머리 줄) 아래 줄의 글 뒤에 놓이고, 나타난 뒤 CONFIRM_GUARD_MS 동안은 누름을 받지 않는다(두 번 누름이 확인이 되지 않게)
+function agreeParts(s, t) {
+  const p = [t('planContract.agreeParts.out', { n: s.out }), t('planContract.agreeParts.must', { n: s.must }), t('planContract.agreeParts.assumed', { n: s.assumed }) + (s.vetoed ? ' (' + t('planContract.agreeParts.vetoed', { n: s.vetoed }) + ')' : '')];
+  if (s.stop) p.push(t('planContract.agreeParts.stop'));
+  if (s.ms) p.push(t('planContract.agreeParts.crits', { ms: s.ms, n: s.crits }));
+  return p.join(' · ');
+}
+function AgreeConfirm({ doc, card, lane, shownAt, t, onNo }) {
+  const [busy, setBusy] = useState(false);
+  const inflight = useRef(false);
+  const go = async () => {
+    if (inflight.current || !confirmArmed(shownAt)) return;
+    const answer = agreeAnswerOf(card);
+    if (!answer) return;
+    inflight.current = true; setBusy(true);
+    try { await answerDecision(card.id, answer); toast(t('planContract.agreeSent', { no: lane ? lane.no : '?', name: lane ? lane.name : '?' })); onNo(); }
+    catch (e) { fail(t, e); }
+    inflight.current = false; setBusy(false);
+  };
+  return (
+    <div className="mt-plan-confirm mt-plan-okq" data-role="plan-agree-confirm" data-card={card.id} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onNo(); } }}>
+      <span className="mt-plan-okq-t" data-role="plan-agree-what">{t('planContract.agreeQ', { parts: agreeParts(agreeSummary(doc), t) })}</span>
+      <button type="button" className="mt-btn small primary" data-action="plan-agree-confirm" disabled={busy} title={t('planContract.agreeConfirmTitle')} onClick={go}>{t('planContract.agreeConfirm')}</button>
+      <button type="button" className="mt-btn small ghost" data-action="plan-agree-cancel" aria-label={t('common.cancel')} onClick={onNo}>×</button>
+    </div>
+  );
+}
+// P508: "됐다"를 한 번 더 묻는 줄: 기준 글 한 줄 + [됐다로 확인] [×]. 글이 줄을 채워 확인 단추는 첫 단추와 다른 자리에 놓이고, 나타난 뒤 잠깐은 누름을 받지 않는다
+function OkConfirm({ text, shownAt, busy, onYes, onNo, t, role, action }) {
+  return (
+    <span className="mt-plan-memo mt-plan-okq" data-role={role}>
+      <span className="mt-plan-okq-t" title={text}>{text}</span>
+      <button type="button" className="mt-btn small primary" data-action={action} disabled={busy} title={t('planContract.okConfirmTitle')} onClick={() => { if (confirmArmed(shownAt)) onYes(); }}>{t('planContract.okConfirm')}</button>
+      <button type="button" className="mt-btn small ghost" data-action={action + '-cancel'} aria-label={t('common.cancel')} onClick={onNo}>×</button>
+    </span>
+  );
+}
 const CRIT_MARK = { open: '○', pass: '✓', fail: '✕', blocked: '‖' };
 // 기준 줄: 상태 표, 글, 확인 방법, 근거, 스스로 확인, 누가·언제. 사람 몫 열린 기준은 됐다 / 안 됐다(메모) → critCheck
 export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kinds }) {
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const inflight = useRef(false); // Enter·누름을 거듭해도 한 번만
+  const [okAt, setOkAt] = useState(null); // P508: "됐다"를 한 번 더 묻는 줄이 나타난 때
   const ask = critAsksUser(c) && !readOnly;
-  const check = async (ok, n) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(critCheckOp(c.id, ok, n), t(ok ? 'planContract.okToast' : 'planContract.failToast', { id: c.id })); inflight.current = false; setBusy(false); if (r) setNote(null); };
+  const before = critBeforeAsk(c); // P508: 사람 몫 열린 기준인데 확인 요청 전(단추·사람 차례 색 없음)
+  const rd = critReady(c) && (c.state || 'open') === 'open' ? c.ready : null;
+  const check = async (ok, n) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(critCheckOp(c.id, ok, n), t(ok ? 'planContract.okToast' : 'planContract.failToast', { id: c.id })); inflight.current = false; setBusy(false); if (r) { setNote(null); setOkAt(null); } };
   const by = c.by ? (c.by === 'user' ? t('plan.who.user') : '@' + c.by) : null;
   return (
-    <div className={`mt-plan-crit s-${c.state}${critAsksUser(c) ? ' ask' : ''}${phone ? ' phone' : ''}`} data-role="plan-crit" data-crit={c.id} data-state={c.state} data-who={c.who || 'head'} data-self={c.self ? '1' : undefined}>
+    <div className={`mt-plan-crit s-${c.state}${critAsksUser(c) ? ' ask' : ''}${before ? ' before' : ''}${phone ? ' phone' : ''}`} data-role="plan-crit" data-crit={c.id} data-state={c.state} data-who={c.who || 'head'} data-self={c.self ? '1' : undefined} data-ask={c.who === 'user' && c.state === 'open' ? (rd ? 'ready' : 'before') : undefined}>
       <span className="mt-plan-cmark" data-role="plan-crit-state" title={t(`planContract.state.${c.state}`)}><i aria-hidden="true">{CRIT_MARK[c.state]}</i>{t(`planContract.state.${c.state}`)}</span>
       <span className="mono dim mt-plan-iid">{c.id}</span>
       <span className="mt-plan-ctext">
         <span className="mt-plan-ct">{c.text}</span>
         {c.check ? <span className="mt-plan-ccheck" data-role="plan-crit-check">{t('planContract.check', { check: c.check })}</span> : null}
         {c.note ? <span className="mt-plan-ccheck" data-role="plan-crit-note">{c.note}</span> : null}
+        {rd && rd.note ? <span className="mt-plan-ccheck mt-plan-ready" data-role="plan-crit-ready">{t('planContract.readyNote', { note: rd.note })}</span> : null}
         {(Array.isArray(c.evidence) && c.evidence.length) || c.self || by ? (
           <span className="mt-plan-cmeta">
             {(c.evidence || []).map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={phone} kinds={kinds} />)}
@@ -428,6 +478,8 @@ export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kin
             {by ? <span className="dim" data-role="plan-crit-by">{by}{c.at ? ' · ' + agoText(c.at, now) : ''}</span> : null}
           </span>
         ) : null}
+        {rd ? <span className="mt-plan-cmeta dim" data-role="plan-crit-ready-by">{t('planContract.ready', { by: rd.by ? (rd.by === 'user' ? t('plan.who.user') : '@' + rd.by) : '-', when: rd.at ? agoText(rd.at, now) : '-' })}</span> : null}
+        {ask && note == null && okAt != null ? <OkConfirm text={c.text} shownAt={okAt} busy={busy} onYes={() => check(true)} onNo={() => setOkAt(null)} t={t} role="crit-ok-confirm" action="crit-ok-confirm" /> : null}
         {ask && note != null ? (
           <span className="mt-plan-memo" data-role="crit-fail-memo">
             <input autoFocus className="mt-plan-input small" data-field="crit-fail-note" value={note} maxLength={200} placeholder={t('userTasks.notePh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') check(false, note); if (e.key === 'Escape') setNote(null); }} />
@@ -436,12 +488,13 @@ export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kin
           </span>
         ) : null}
       </span>
-      {ask && note == null ? (
+      {ask && note == null && okAt == null ? (
         <span className="mt-plan-cacts">
-          <button type="button" className="mt-btn small primary" data-action="crit-ok" disabled={busy} onClick={() => check(true)}>{t('userTasks.ok')}</button>
+          <button type="button" className="mt-btn small primary" data-action="crit-ok" disabled={busy} onClick={() => setOkAt(Date.now())}>{t('userTasks.ok')}</button>
           <button type="button" className="mt-btn small" data-action="crit-fail" disabled={busy} onClick={() => setNote('')}>{t('userTasks.fail')}</button>
         </span>
       ) : null}
+      {before ? <span className="mt-plan-before" data-role="plan-crit-before" title={t('planContract.beforeAskTitle')}>{t('planContract.beforeAsk')}</span> : null}
       <span className={`mt-plan-who ${c.who === 'user' ? 'user' : 'head'}`} data-role="plan-who">{t(`plan.who.${c.who === 'user' ? 'user' : 'head'}`)}</span>
     </div>
   );
@@ -562,6 +615,10 @@ function CritCardRow({ c, onGo, t, say = null }) {
   const [busy, setBusy] = useState(false);
   const [snz, setSnz] = useState(false);
   const [note, setNote] = useState(null);
+  const [okAt, setOkAt] = useState(null); // P508: "됐다"를 한 번 더 묻는 줄이 나타난 때
+  const lane = useStore((st) => st.plans.get(c.planId)) || null; // P508: 근거 칩(일 근거는 그 레인의 일 칸으로 세션을 찾는다)
+  const evs = Array.isArray(c.evidence) ? c.evidence : [];
+  const kinds = useEvidenceKinds(evs.length ? [{ evidence: evs }] : [], lane);
   const inflight = useRef(false); // Enter를 거듭 눌러도 한 번만(답하면 카드가 사라진다)
   const tell = (long, short, level) => (say ? say(long, short, level) : toast(long, level));
   const run = async (o, long, short) => {
@@ -581,8 +638,14 @@ function CritCardRow({ c, onGo, t, say = null }) {
       </div>
       <div className="mt-dc-q" data-role="decision-question"><span className="mono dim">{c.critId}</span> {c.text}</div>
       {c.check ? <div className="mt-dc-why" data-role="plan-card-check">{t('planContract.check', { check: c.check })}</div> : null}
+      {c.note ? <div className="mt-dc-why mt-plan-ready" data-role="plan-card-ready">{t('planContract.readyNote', { note: c.note })}</div> : null}
+      {evs.length ? <div className="mt-plan-cmeta" data-role="plan-card-evidence">{evs.map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={false} kinds={kinds} />)}</div> : null}
       <div className="mt-dc-why">{c.ms}{c.msTitle ? ' · ' + c.msTitle : ''}</div>
-      {note != null ? (
+      {okAt != null && note == null ? (
+        <div className="mt-ut-acts" data-role="crit-card-ok-row">
+          <OkConfirm text={c.text} shownAt={okAt} busy={busy} onYes={() => run(critCheckOp(c.critId, true), t('planContract.okCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent'))} onNo={() => setOkAt(null)} t={t} role="crit-card-ok-confirm" action="crit-card-ok-confirm" />
+        </div>
+      ) : note != null ? (
         <div className="mt-ut-acts" data-role="crit-card-memo">
           <input autoFocus className="mt-dc-input" data-field="crit-card-note" value={note} maxLength={200} placeholder={t('userTasks.notePh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') run(critCheckOp(c.critId, false, note), t('planContract.failCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent')); if (e.key === 'Escape') setNote(null); }} />
           <button type="button" className="mt-btn small" data-action="crit-card-fail-send" disabled={busy} onClick={() => run(critCheckOp(c.critId, false, note), t('planContract.failCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent'))}>{t('userTasks.fail')}</button>
@@ -590,7 +653,7 @@ function CritCardRow({ c, onGo, t, say = null }) {
         </div>
       ) : (
         <div className="mt-ut-acts">
-          <button type="button" className="mt-btn small primary" data-action="crit-card-ok" disabled={busy} title={t('planContract.okTitle')} onClick={() => run(critCheckOp(c.critId, true), t('planContract.okCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent'))}>{t('userTasks.ok')}</button>
+          <button type="button" className="mt-btn small primary" data-action="crit-card-ok" disabled={busy} title={t('planContract.okTitle')} onClick={() => setOkAt(Date.now())}>{t('userTasks.ok')}</button>
           <button type="button" className="mt-btn small" data-action="crit-card-fail" disabled={busy} onClick={() => setNote('')}>{t('userTasks.fail')}</button>
           <button type="button" className="mt-btn small" data-action="plan-card-board" data-plan-anchor="1" onClick={(e) => openPlanBoard(c.planId, e.currentTarget)}>{t('plan.card.board')}</button>
           {snz ? <span className="mt-ut-snooze" data-role="snooze-menu">
