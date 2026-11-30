@@ -23,8 +23,10 @@ export function laneOf(raw, old = null, now = Date.now(), { fresh = false } = {}
   const status = LANE_STATUSES.includes(raw.status) ? raw.status : 'active';
   const summary = doc ? planSummary(doc, now) : raw.summary || null;
   const userItems = doc ? (status === 'active' ? focusUserItems(doc, now) : []) : Array.isArray(raw.userItems) ? raw.userItems : old && old.rev === raw.rev ? old.userItems : [];
+  // P505: 사람 몫 기준(focus 마일스톤의 who=user·state=open). 문서가 있으면 여기서, 없으면 목록 줄의 userCriteria(P503), 그것도 없으면 같은 rev의 앞 값
+  const userCriteria = doc ? (status === 'active' ? focusUserCriteria(doc, now) : []) : Array.isArray(raw.userCriteria) ? raw.userCriteria : old && old.rev === raw.rev && old.userCriteria ? old.userCriteria : [];
   return { planId: raw.planId, wsKey: raw.wsKey, workspace: raw.workspace || raw.wsKey, no: Number(raw.no) || 0, name: String(raw.name || '?'), status, rev: Number(raw.rev) || 0,
-    summary, owner: raw.owner || null, updatedAt: raw.updatedAt || raw.at || null, updatedBy: raw.updatedBy || raw.by || null, userItems, doc,
+    summary, owner: raw.owner || null, updatedAt: raw.updatedAt || raw.at || null, updatedBy: raw.updatedBy || raw.by || null, userItems, userCriteria, doc,
     work: keepOf(raw, old, 'work'), reopened: keepOf(raw, old, 'reopened'), drive: keepOf(raw, old, 'drive'), stalled: keepOf(raw, old, 'stalled') };
 }
 // P502: 줄에 칸이 있으면 그 값(null 포함), 없으면 같은 레인의 앞 값
@@ -66,17 +68,22 @@ export function planCards(lanes, now = Date.now(), per = CARDS_PER_LANE) {
   const ls = [...(lanes || [])].filter((l) => l && l.status === 'active').sort((a, b) => String(a.workspace).localeCompare(String(b.workspace)) || byNo(a, b));
   for (const l of ls) {
     const items = (l.userItems || []).filter((x) => !x.done && !(x.snoozeUntil && x.snoozeUntil > now));
-    total += items.length;
-    items.slice(0, per).forEach((x) => cards.push({ key: `plan:${l.planId}:${x.id}`, source: 'plan', planId: l.planId, lane: l.name, wsKey: l.wsKey, workspace: l.workspace,
-      ownerId: l.owner ? l.owner.sessionId : null, ownerName: l.owner ? l.owner.name : null, itemId: x.id, text: x.text, note: x.note || null, ms: x.ms, msTitle: x.msTitle || '' }));
-    if (items.length > per) more.push({ planId: l.planId, lane: l.name, wsKey: l.wsKey, workspace: l.workspace, ms: items[0].ms, n: items.length - per });
+    const crits = userCritsLeft(l, now); // P505: 사람 몫 기준이 같은 자리·같은 수 규칙으로 앞에 선다(기준이 없는 레인은 지금과 같다)
+    const all = [...crits.map((x) => ({ x, crit: true })), ...items.map((x) => ({ x, crit: false }))];
+    total += all.length;
+    all.slice(0, per).forEach(({ x, crit }) => cards.push(crit
+      ? { key: `crit:${l.planId}:${x.id}`, source: 'crit', planId: l.planId, lane: l.name, wsKey: l.wsKey, workspace: l.workspace,
+        ownerId: l.owner ? l.owner.sessionId : null, ownerName: l.owner ? l.owner.name : null, critId: x.id, text: x.text, check: x.check || null, ms: x.ms, msTitle: x.msTitle || '' }
+      : { key: `plan:${l.planId}:${x.id}`, source: 'plan', planId: l.planId, lane: l.name, wsKey: l.wsKey, workspace: l.workspace,
+        ownerId: l.owner ? l.owner.sessionId : null, ownerName: l.owner ? l.owner.name : null, itemId: x.id, text: x.text, note: x.note || null, ms: x.ms, msTitle: x.msTitle || '' }));
+    if (all.length > per) { const m = { planId: l.planId, lane: l.name, wsKey: l.wsKey, workspace: l.workspace, ms: all[0].x.ms, n: all.length - per }; if (crits.length) m.crits = true; more.push(m); }
   }
   return { cards, more, total };
 }
 // 세션 카드 표식에 더할 수(그 세션이 관리하는 레인의 카드 수)
 export function planCountFor(lanes, sessionId, now = Date.now()) {
   let n = 0;
-  for (const l of managerLanes(lanes, sessionId)) if (l.status === 'active') n += (l.userItems || []).filter((x) => !x.done && !(x.snoozeUntil && x.snoozeUntil > now)).length;
+  for (const l of managerLanes(lanes, sessionId)) if (l.status === 'active') n += (l.userItems || []).filter((x) => !x.done && !(x.snoozeUntil && x.snoozeUntil > now)).length + userCritsLeft(l, now).length; // P505: 사람 몫 기준도
   return n;
 }
 // 판의 체크 = 할 일 목록의 했음: 같은 항목 하나(어느 쪽에서 체크해도 같은 plan.op)
@@ -132,13 +139,107 @@ export const ownerGone = (l) => !l || !l.owner || l.owner.open === false;
 // 깨우기 스위치를 그리나(판이 drive 칸을 줄 때만)
 export const hasDrive = (l) => !!l && typeof l.drive === 'boolean';
 // (다시) 붙을 때 plan.list 줄들 → 새 레인 지도(planId → 레인). old: 지금 지도. 같은 rev의 문서는 잇고 일 칸은 버린다(laneOf fresh)
-export function reconnectLanes(rows, old = new Map(), now = Date.now()) {
+//   P505: 기록 수(logSeq)는 잇되, 열린 목표 판의 레인(openId)만 한 번 올린다: 끊긴 동안 rev 없이 쓰인 줄(일 줄·보드가 깨운 줄)을 그 판이 한 번 다시 읽는다
+export function reconnectLanes(rows, old = new Map(), now = Date.now(), { openId = null } = {}) {
   const m = new Map();
-  for (const raw of rows || []) { const l = laneOf(raw, old.get(raw && raw.planId) || null, now, { fresh: true }); if (l) m.set(l.planId, l); }
+  for (const raw of rows || []) {
+    const o = old.get(raw && raw.planId) || null; const l = laneOf(raw, o, now, { fresh: true }); if (!l) continue;
+    const n = (o && Number(o.logSeq)) || 0;
+    if (n || (openId != null && l.planId === openId)) l.logSeq = n + (openId != null && l.planId === openId ? 1 : 0);
+    m.set(l.planId, l);
+  }
   return m;
 }
-// 일 상태 서명(목표 판이 기록을 다시 읽을 때): 항목마다 일 수와 상태. 같은 상태면 같은 문자열
-export function workSigOf(work) {
-  if (!work || typeof work !== 'object') return '';
-  return Object.keys(work).sort().map((k) => { const w = work[k] || {}; return k + ':' + (Array.isArray(w.units) ? w.units.map((u) => u.unitId + '=' + u.state).join(',') : w.state); }).join('|');
+
+// ---------- P505: 레인 계약(하지 않는 것·제약·가정·끝내는 때·합의)과 마일스톤 기준 ----------
+// 칸(P503과의 약속): doc.bounds [{ id, kind: out|must|assumed, text, why, vetoed: null | { at, note } }], doc.stop 글 | null, doc.agreed null | { at, by, rev },
+//   doc.milestones[].criteria [{ id, text, check, who: head|user, state: open|pass|fail|blocked, evidence [{ kind: file|unit, ref, note }], by, at, self, note, snoozeUntil? }].
+//   칸이 없으면 빈 것으로 읽고 아무것도 그리지 않는다(옛 레인은 지금 화면 그대로).
+export const BOUND_KINDS = ['out', 'must', 'assumed'];
+export const CRIT_STATES = ['open', 'pass', 'fail', 'blocked'];
+// 계약 덩이 → { groups: [{ kind, rows }](줄이 있는 갈래만, out·must·assumed 차례), stop, agreed } | null(칸이 하나도 없으면)
+export function contractOf(doc) {
+  if (!doc) return null;
+  const bounds = Array.isArray(doc.bounds) ? doc.bounds.filter((b) => b && BOUND_KINDS.includes(b.kind) && b.text) : [];
+  const stop = typeof doc.stop === 'string' && doc.stop.trim() ? doc.stop : null;
+  const agreed = doc.agreed && typeof doc.agreed === 'object' ? doc.agreed : null;
+  if (!bounds.length && !stop && !agreed) return null;
+  const groups = BOUND_KINDS.map((kind) => ({ kind, rows: bounds.filter((b) => b.kind === kind) })).filter((g) => g.rows.length);
+  return { groups, stop, agreed };
 }
+// 마일스톤의 기준(모르는 상태는 open으로 읽는다)
+export function critsOf(m) {
+  return m && Array.isArray(m.criteria) ? m.criteria.filter((c) => c && c.id && c.text).map((c) => (CRIT_STATES.includes(c.state) ? c : { ...c, state: 'open' })) : [];
+}
+// 마일스톤 기준 셈 → { total, pass, fail, blocked, open } | null(기준이 없으면: 머리에 "기준 p/n"을 그리지 않는다)
+export function critCount(m) {
+  const cs = critsOf(m);
+  if (!cs.length) return null;
+  const n = { total: cs.length, pass: 0, fail: 0, blocked: 0, open: 0 };
+  for (const c of cs) n[c.state]++;
+  return n;
+}
+// 끝내기 전에 보일 통과 안 된 기준(없으면 빈 배열: 지금처럼 바로 끝낸다)
+export const critsLeft = (m) => critsOf(m).filter((c) => c.state !== 'pass');
+// 사람이 됐다/안 됐다를 누를 수 있는 기준(사람 몫이고 열림)
+export const critAsksUser = (c) => !!c && c.who === 'user' && (c.state || 'open') === 'open';
+// 할 일 후보: focus 마일스톤의 사람 몫 열린 기준(backend focusUserItems와 같은 꼴: ms·msTitle·snoozed)
+export function focusUserCriteria(doc, now = Date.now()) {
+  const m = doc && doc.focus && Array.isArray(doc.milestones) ? doc.milestones.find((x) => x.code === doc.focus) : null;
+  if (!m || m.state === 'done') return [];
+  return critsOf(m).filter(critAsksUser).map((c) => ({ id: c.id, text: c.text, check: c.check || null, ms: m.code, msTitle: m.title, snoozeUntil: c.snoozeUntil || null, snoozed: !!(c.snoozeUntil && c.snoozeUntil > now) }));
+}
+// 레인의 미루지 않은 사람 몫 기준. 목록 줄(P503)은 snoozed(참/거짓 또는 때)나 snoozeUntil을 준다
+export function userCritsLeft(l, now = Date.now()) {
+  return (l && Array.isArray(l.userCriteria) ? l.userCriteria : []).filter((c) => c && c.id && !(c.snoozeUntil && c.snoozeUntil > now) && !(typeof c.snoozed === 'number' ? c.snoozed > now : c.snoozed === true && !c.snoozeUntil));
+}
+// 사람용 연산(plan.op)
+export const vetoOp = (id, note) => ({ op: 'boundVeto', id, ...(note && note.trim() ? { note: note.trim() } : {}) });
+export const unvetoOp = (id) => ({ op: 'boundUnveto', id });
+export const critCheckOp = (id, ok, note) => ({ op: 'critCheck', id, ok: !!ok, ...(!ok && note && note.trim() ? { note: note.trim() } : {}) });
+export const msDoneOp = (code, confirm = false) => ({ op: 'msDone', code, ...(confirm ? { confirm: true } : {}) });
+// 판이 끝내기를 거절했나(통과 안 된 기준). 오류(code)든 답(error)이든
+export const isCritsOpen = (e) => !!e && (e.code === 'criteria_open' || e.error === 'criteria_open' || (e.result && e.result.error === 'criteria_open'));
+// 근거 하나를 누르면 갈 곳 → { act: 'session', sessionId } | { act: 'record', unitId, file } | { act: 'path', path } | { act: null }(흐린 단추)
+//   unit: 레인 일 칸(work.units)에 그 일이 있으면 그 세션(sessionFor 규칙), 아니면 그 일의 기록을 가진 세션 요약(records.unitId)의 기록 보기.
+//   file: .atrium/records/<이름>-<일>/<파일>이면 기록 보기(records.read), 아니면 워크스페이스 뿌리 기준 PC에서 열기(창 main의 P393 검사가 막을 것은 막는다).
+//   root: 레인 워크스페이스의 뿌리(없으면 상대 경로는 열지 않는다), canOpen: PC 창인가(window.mt.pathOpen)
+//   kinds: 경로 → 'file' | 'dir' | null(창 main pathStat, 마일스톤을 펼칠 때 한 번). 주면 아직 모르거나(kinds null) 없는 경로는 흐린 단추(누르면 오류가 나는 단추를 만들지 않는다)
+export function evidenceTarget(ev, { lane = null, sessions = [], root = null, canOpen = false, kinds } = {}) {
+  if (!ev || !ev.ref) return { act: null };
+  const ref = String(ev.ref);
+  const list = [...(sessions || [])];
+  if (ev.kind === 'unit') {
+    for (const w of Object.values((lane && lane.work) || {})) {
+      const u = w && Array.isArray(w.units) ? w.units.find((x) => x && x.unitId === ref) : w && w.unitId === ref ? w : null;
+      if (u) { const sid = sessionFor(list, { sessionId: u.sessionId || null, to: u.to }); if (sid) return { act: 'session', sessionId: sid }; }
+    }
+    const s = list.find((x) => x && x.records && x.records.unitId === ref);
+    return s ? { act: 'record', unitId: ref, file: null } : { act: null };
+  }
+  if (ev.kind !== 'file') return { act: null };
+  const rec = ref.replace(/\\/g, '/').match(/(?:^|\/)\.atrium\/records\/[^/]+-([A-Za-z0-9_]+)\/([^/]+)$/);
+  if (rec) return { act: 'record', unitId: rec[1], file: rec[2] };
+  if (!canOpen) return { act: null };
+  const abs = /^[A-Za-z]:[\\/]|^[\\/]{2}/.test(ref) ? ref : root ? String(root).replace(/[\\/]+$/, '') + '\\' + ref.replace(/^\.?[\\/]+/, '').replace(/\//g, '\\') : null;
+  if (!abs) return { act: null };
+  if (kinds === undefined) return { act: 'path', path: abs };
+  if (kinds === null) return { act: null, pending: true, path: abs };
+  return kinds[abs] === 'file' || kinds[abs] === 'dir' ? { act: 'path', path: abs } : { act: null, missing: true, path: abs };
+}
+// 마일스톤 기준들의 근거 가운데 PC에서 열 경로(pathStat에 한 번에 물을 것, 겹침 없이 차례대로)
+export function evidencePaths(crits, o = {}) {
+  const out = [];
+  for (const c of crits || []) for (const ev of (c && c.evidence) || []) { const t = evidenceTarget(ev, { ...o, kinds: undefined }); if (t.act === 'path' && !out.includes(t.path)) out.push(t.path); }
+  return out;
+}
+// 근거 칩 글: 파일은 이름만, 일은 ID
+export const evidenceLabel = (ev) => (ev && ev.ref ? (ev.kind === 'file' ? String(ev.ref).split(/[\\/]/).pop() : String(ev.ref)) : '?');
+// 열린 목표 판의 바뀜 기록을 다시 읽을 때(P505): plan.changed 이벤트가 changes를 실어 오면 한 번 센다(rev를 올리지 않는 일 줄·보드가 깨운 줄도).
+//   이벤트가 아닌 답(plan.get·plan.op)은 세지 않는다: 다시 읽은 답이 다시 읽기를 부르지 않는다
+export function logSeqOf(old, ev, { event = false } = {}) {
+  const n = (old && Number(old.logSeq)) || 0;
+  return event && ev && Array.isArray(ev.changes) && ev.changes.length ? n + 1 : n;
+}
+// 바뀜 기록 줄을 누가 썼나 → 'board'(보드가 깨움·재촉함 같은 판의 줄) | 'agent' | 'user'
+export const logWho = (r) => (r && r.by === 'board' ? 'board' : r && r.via === 'agent' ? 'agent' : 'user');

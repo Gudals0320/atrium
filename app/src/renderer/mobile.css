@@ -378,3 +378,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 /* P502: 목표 레인 카드(멈춤·관리자 없음)는 폭주 카드가 아니다: 사람이 볼 것 노랑(--attn) */
 .mt-mp-todo-line .kind.k-guard.lane { color: var(--attn); background: var(--attn-bg); }
 .mt-mp-card.mt-mp-todo.k-guard.lane { border-left-color: var(--attn); }
+
+/* P505: 약해진 계약 카드의 바뀐 것과 까닭(보조 글색) */
+.mt-mp-lane-changes { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; overflow-wrap: anywhere; }
+.mt-mp-lane-changes .dim { color: var(--dim); }
