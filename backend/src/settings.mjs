@@ -53,6 +53,10 @@ export const SETTINGS = {
   autoDecisions: { type: 'boolean', default: true, label: '자동 결정 카드: 에이전트가 결정 카드 없이 사람에게 묻는 글로 턴을 끝내면 보드가 그 질문으로 결정 카드를 만듭니다.' },
   // P306: 사람이 목표 레인을 바꾸면(체크·focus·측정값 등) 그 레인의 관리자에게 알리는 때(plan-notify.mjs). 마일스톤이 모두 체크되면 next여도 곧바로 한 번
   planNotify: { type: 'choice', default: 'next', options: ['next', 'now', 'off'], label: '목표 레인을 사람이 바꾸면 그 레인의 관리자 세션에 알립니다 (next: 다음 메시지와 함께, now: 곧바로, off: 알리지 않음).' },
+  // P501: 레인 깨우기(lane-drive.mjs, 깨우기를 켠 레인만). 관리자가 쉬는 동안 바뀐 것을 모아 이 시간 뒤 한 글로, 진행 없이 쉬면 재촉 한 번, 연속 깨움 상한
+  laneWakeSec: { type: 'number', default: 60, min: 0, max: 3600, label: '목표 레인 깨우기: 관리자가 쉬는 동안 레인이 바뀌면 지정한 시간(초) 뒤 관리자 세션을 한 번 깨웁니다.' },
+  laneNudgeMin: { type: 'number', default: 10, min: 1, max: 1440, label: '목표 레인 재촉: 열린 항목이 남았는데 관리자가 진행 없이 지정한 시간(분) 동안 쉬면 한 번 재촉합니다. 그래도 그대로면 할 일 목록에 알립니다.' },
+  laneWakeCap: { type: 'number', default: 8, min: 1, max: 100, label: '목표 레인 깨우기 상한: 사람 입력 없이 보드가 한 관리자 세션을 연속으로 깨우는 최대 횟수입니다.' },
   // P316: 할 일 정리(todo-tidy.mjs). 자동 할 일 카드 후보를 작은 모델(하네스의 헤드리스 실행, 구독)로 걸러 낸다. 끄면 규칙만
   todoTidyMode: { type: 'choice', default: 'on', options: ['on', 'off'], label: '할 일 정리 (on: 자동 할 일 카드 후보를 작은 모델로 걸러 냅니다, off: 규칙만 씁니다).' },
   todoTidyKind: { type: 'choice', default: 'claude', options: ['claude', 'codex'], label: '할 일 정리가 부르는 하네스입니다 (claude: Claude Code claude -p, codex: codex exec).' },

@@ -56,6 +56,7 @@ import { clip, startsAsBoardNotice } from './text.mjs';
 import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
 import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
+import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자 없음 판 카드(판 세션이 아니다)
 export const isPcCard = (d) => !!d && d.kind === 'guard' && d.sessionId === PC_SID;
 import { ASK_QUESTION_MAX, ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, ASK_ANSWER_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, TODO_LATER_TEXT_MAX, TODO_NOTE_MAX } from './cli-contract.mjs';
 
@@ -150,6 +151,7 @@ export class Decisions {
     this.autoSetting = null; // 시험이 바꾼다(없으면 판 설정 autoDecisions)
     this.askSeen = new Map(); // P385: 세션 ID → 마지막으로 본 응답 필요 질문의 열쇠(바뀔 때만 자동 카드와 견준다)
     this.rides = new Map(); // P295: 전달 ID → 그 전달에 실은 카드 ID들(실패·취소되면 다시 붙잡는다)
+    this.tidying = new Map(); // P501: 세션 ID → 할 일 정리(모델)가 턴 끝 답을 보는 중인 수(자동 카드가 아직 없을 수 있다. 같은 세션의 턴 끝이 겹쳐도 마지막 것까지)
     this.wireQueue(b.queue);
   }
   // P295: 전달 대기열에 실어 보내기 손을 단다(처음 보낼 때 앞에 붙임, 실패·취소되면 되돌림)
@@ -186,7 +188,7 @@ export class Decisions {
     return this.timingOf(d, s);
   }
   view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
-  openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다
+  openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d) || isLaneCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다. P501: 레인 카드도
   // P357: 최근 하루 사이 터미널 글로 닫은 손 카드(할 일 목록의 "터미널에서 답함" 줄, 다시 열기)
   recentTerminal() { return this.store().endedVia('terminal', this.now() - TERMINAL_RECENT_MS, 10).filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }
   changed() { try { this.b.api.broadcast('decision.changed', { cards: this.openAll(), held: this.heldCounts(), riding: this.ridingCounts(), recent: this.recentTerminal() }); } catch (e) { this.b.log('decision broadcast error', e && e.stack); } }
@@ -537,6 +539,7 @@ export class Decisions {
   //   손 실행·나중에 카드는 사람이 할 일이라 남긴다. 그 밖에 대화로 답을 받은 에이전트가 atrium ask|todo --done으로 닫는다. 자동 카드는 마지막 질문을 떠 둔 것이라 다음 대화가 갈음해 닫되,
   //   만들어진 지 AUTO_FRESH_MS 안이면 사람이 카드를 보기 전에 보낸 글로 보고 남긴다. 남긴 카드는 decision_kept { hand, fresh, where }로 센다.
   onHuman(sessionId, where = 'session') {
+    try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sessionId); } catch (e) { this.b.log('lane drive human error', e && e.stack); } // P501: 사람 입력이면 연속 깨운 수 0, 그 관리자의 멈춤 풀기
     const at = this.now();
     const closed = where === 'terminal' ? this.terminalClose(sessionId, at) : []; // P357: 터미널 글은 손 결정·확인 카드도 닫는다
     const active = this.activeOpen(sessionId);
@@ -669,6 +672,8 @@ export class Decisions {
     run();
   }
   clearPending(sid) { const p = this.pending.get(sid); if (!p) return; clearTimeout(p.timer); p.off(); this.pending.delete(sid); }
+  // P501: 이 세션의 턴 끝 답에서 자동 카드를 아직 정하는 중인가(화면 답을 기다림, 할 일 정리가 모델에 묻는 중). 레인 깨우기가 사람 기다림으로 본다
+  settling(sid) { return this.pending.has(sid) || (this.tidying.get(sid) || 0) > 0; }
   // 이 세션에 지금 자동 카드를 만들 수 없나 → null | 까닭(hand_open: 열린 손 결정·확인 카드, hand_turn: 이 턴에 만들어 아직 열린 손 카드)
   // P410: 이 턴에 만들었어도 이미 답한 손 카드(앞 카드 답이 턴 중에 들어옴, atrium ask --wait)는 막지 않는다. 그와 같은 질문의 후보만 autoCards가 뺀다
   autoBlockedWhy(sid, since = 0) {
@@ -697,7 +702,8 @@ export class Decisions {
     const tidy = this.b.todoTidy;
     if (!tidy || !tidy.on() || !mayAsk(t) || this.autoBlocked(sid, since)) { this.autoAsk(s, t, since, { turn: true, fallback: !tidy || !tidy.on() ? 'off' : !mayAsk(t) ? 'quiet' : null }); return null; }
     const at = s.rt.lastAnswerAt || 0;
-    return tidy.ask(sid, t).then((r) => {
+    this.tidying.set(sid, (this.tidying.get(sid) || 0) + 1); // P501: 겹친 턴 끝마다 하나씩
+    return tidy.ask(sid, t).finally(() => { const n = (this.tidying.get(sid) || 1) - 1; if (n > 0) this.tidying.set(sid, n); else this.tidying.delete(sid); }).then((r) => {
       const ev = { harness: r.harness || null, model: r.model || null, ms: r.ms ?? null, cards: r.cards ? r.cards.length : null, fallback: r.fallback || null, tokensIn: r.tokensIn ?? null, tokensOut: r.tokensOut ?? null, costUsd: r.costUsd ?? null, ...(r.dropped ? { dropped: r.dropped } : {}) }; // P328: dropped = 사람 몫이 아니라 버린 카드
       // 묻는 사이 세션이 닫혔거나 새 턴이 열렸거나 다른 답이 왔으면 버린다
       const stale = !this.b.sessions.has(sid) || (s.rt.lastAnswerAt || 0) !== at || this.prev.get(sid) === 'working';

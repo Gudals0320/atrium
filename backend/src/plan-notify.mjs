@@ -9,6 +9,9 @@
 //   같은 대상(항목 체크·풀기, focus, 측정값, 마일스톤 상태, 관리자, 상태)의 바뀜은 가장 나중 것만 남긴다. 진행 수는 보낼 때의 지금 값.
 // - "모두 체크됨 → 곧바로"는 마일스톤마다 한 번(판 기록 meta planAllNotified, 다시 켜도 같다). 그 뒤 다시 풀고 체크해도 다음 메시지와 간다.
 // - 모인 줄은 백엔드 메모리에만 둔다(백엔드를 다시 켜면 버린다. 레인의 바뀜 기록 plan_log와 atrium plan show의 "남이 바꾼 것"은 그대로).
+// - P501: 깨우기를 켠 레인(drive)은 이 메모리 길을 쓰지 않고 lane-drive.mjs가 판 기록에 모은다(때는 drive가 정한다: now·next와 "모두 체크됨 → 곧바로"는
+//   보지 않고, off면 사람의 바뀜을 모으지 않는다). 실어 보내기는 같은 자리(take)에서 켠 레인의 모인 줄도 함께 꺼내고, 실패·취소되면 둘 다 되돌린다.
+//   끈 레인은 아래 그대로다.
 import { planSummary } from './plan.mjs';
 
 export const PLAN_NOTIFY = ['next', 'now', 'off'];
@@ -69,6 +72,11 @@ export class PlanNotes {
   // Plans.commit이 사람의 바뀜마다 부른다. before·after: 레인 줄(plans 표), logs: [{ op, ref, summary }]
   onHuman(before, after, logs) {
     const mode = this.mode();
+    if (after && after.drive && this.b.laneDrive) { // P501: 켠 레인은 lane-drive가 모은다
+      const bits = mode === 'off' ? [] : (logs || []).filter((l) => !QUIET_OPS.has(l.op) && changeBit(l)).map((l) => [bitKey(l), changeBit(l)]);
+      this.b.laneDrive.gatherHuman(after, bits);
+      return { sent: false, queued: bits.length > 0, why: 'drive' };
+    }
     if (mode === 'off') return { sent: false, why: 'off' };
     const loud = (logs || []).filter((l) => !QUIET_OPS.has(l.op) && changeBit(l));
     if (!loud.length) return { sent: false, why: 'quiet' };
@@ -108,8 +116,9 @@ export class PlanNotes {
   }
   // 모인 줄 글(레인마다 지금 focus 진행을 붙인다) → { text, pend } | null. 꺼내면 모인 줄은 비운다
   take(owner) {
+    let dv = null; try { dv = this.b.laneDrive ? this.b.laneDrive.takeFor(owner) : null; } catch (e) { this.b.log && this.b.log('lane drive take error', e && e.stack); } // P501: 켠 레인의 모인 줄
     const m = this.pending.get(owner);
-    if (!m || !m.size) return null;
+    if (!m || !m.size) return dv ? { text: dv.lines.join('\n'), pend: new Map(), lanes: dv.lines.length, drive: dv.back } : null;
     this.pending.delete(owner);
     if (this.timers.has(owner)) { clearTimeout(this.timers.get(owner)); this.timers.delete(owner); }
     if (!this.ownerOpen(owner)) return null;
@@ -120,14 +129,15 @@ export class PlanNotes {
       const s = planSummary(r.doc, this.now());
       lines.push(noteLine({ name: r.name, bits: [...p.bits.values()], focus: s && s.focus ? { code: s.focus.code, done: s.focus.done, total: s.focus.total } : null }));
     }
+    if (dv) lines.push(...dv.lines);
     if (!lines.length) return null;
-    return { text: lines.join('\n'), pend: m, lanes: lines.length };
+    return { text: lines.join('\n'), pend: m, lanes: lines.length, ...(dv ? { drive: dv.back } : {}) };
   }
   // 전달에 실어 보냄(attachFront·명령 바 글 앞) → 글 | null
   attach(owner, deliveryId, why = 'ride') {
     const h = this.take(owner);
     if (!h) return null;
-    if (deliveryId) this.rides.set(deliveryId, { sessionId: owner, pend: h.pend });
+    if (deliveryId) this.rides.set(deliveryId, { sessionId: owner, pend: h.pend, ...(h.drive ? { drive: h.drive } : {}) });
     try { this.b.store.addEvent(owner, 'plan_note', { why, deliveryId: deliveryId || null, lanes: h.lanes }); } catch {}
     return h.text;
   }
@@ -136,7 +146,7 @@ export class PlanNotes {
     const h = this.take(owner);
     if (!h || !this.b.queue) return null;
     const d = this.b.queue.enqueue(owner, h.text, { origin: { kind: 'human' } });
-    this.rides.set(d.deliveryId, { sessionId: owner, pend: h.pend });
+    this.rides.set(d.deliveryId, { sessionId: owner, pend: h.pend, ...(h.drive ? { drive: h.drive } : {}) });
     try { this.b.store.addEvent(owner, 'plan_note', { why, deliveryId: d.deliveryId, lanes: h.lanes }); } catch {}
     return { deliveryId: d.deliveryId };
   }
@@ -145,6 +155,7 @@ export class PlanNotes {
     if (e.status === 'confirmed' || e.status === 'unconfirmed') { this.rides.delete(e.deliveryId); return; }
     if (e.status !== 'failed' && e.status !== 'cancelled') return;
     const r = this.rides.get(e.deliveryId); this.rides.delete(e.deliveryId);
+    if (r.drive && this.b.laneDrive) try { this.b.laneDrive.restore(r.drive); } catch {} // P501: 켠 레인의 줄은 레인 기록으로 되돌린다
     if (!this.ownerOpen(r.sessionId)) return;
     const m = this.pending.get(r.sessionId) || new Map();
     // 되돌린 줄 뒤에 그새 모인 줄(같은 열쇠면 그새 것이 나중이라 이긴다)

@@ -4,7 +4,7 @@
 //   항목이 없거나, 레인을 못 고르거나, 보관 레인이거나, 일이 만들어지지 않는 글(동료·독립·--steer)이면 일을 만들지 않고 거절한다(resolve).
 // - 이음은 일 단위 쪽에만 둔다. 레인 문서(JSON)와 그 검증은 바꾸지 않는다. 항목을 지우면 이음은 남지만 보기는 그것을 건너뛰고 기록 줄도 쓰지 않는다.
 // - 항목의 일 상태는 늘 일 단위(와 그 합치기 일)에서 센다(저장하지 않는다): 맡김 assigned(열린 일, 줄 선 일 포함) / 보고됨 reported(done ok) /
-//   병합 중 merging(합치기 일이 열림) / 합침 merged(합치기 일이 판이 git으로 확인한 ok: merger.mjs onMergeDone의 contains === true 갈래만 meta.merged를 쓴다) /
+//   병합 중 merging(합치기 일이 열림) / 병합됨 merged(합치기 일이 판이 git으로 확인한 ok: merger.mjs onMergeDone의 contains === true 갈래만 meta.merged를 쓴다) /
 //   실패 failed(done failed, 병합 실패·확인 실패) / 끊김 cancelled(세션이 닫힘·끝남). 일이 여럿이면 가장 나중 일이 항목의 상태다.
 // - 바뀔 때마다(touch) 그 레인의 바뀜 기록에 한 줄("M2.3 @p1 보고됨"), 판 이벤트 lane_work { planId, item, unitId, state }, 창에 plan.changed.
 //   레인 문서가 바뀌지 않으므로 rev는 그대로다(import --if-rev가 워커의 진행으로 깨지지 않게). 사람의 바뀜이 아니라 관리자 알림(plan-notify)을 부르지 않는다.
@@ -16,7 +16,7 @@ import { shownName } from './session-label.mjs';
 import { clip } from './text.mjs';
 
 export const LANE_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled'];
-export const LANE_STATE_TEXT = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '합침', failed: '실패', cancelled: '끊김' };
+export const LANE_STATE_TEXT = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김' }; // P501: merged는 창 사전(P313)과 같은 "병합됨"(merger의 첫 줄 "합침 <해시>"와는 따로다)
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 // --item 값들(되풀이, 쉼표·빈칸으로 여럿) → 겹치지 않는 ID 목록
 export function itemIds(v) {
@@ -126,7 +126,10 @@ export class LaneWork {
         n++;
       }
       if (P) P.emit(r, { by, via: 'agent', at, manager, changes });
+      // P501: 판이 git으로 확인한 합침은 조용히 일어나므로 켠 레인이면 관리자에게 모은다(보고됨·실패·끊김은 done·멈춤 알림으로 이미 간다)
+      if (state === 'merged' && this.b.laneDrive) try { this.b.laneDrive.gatherWork(r, changes.map((c) => ['work:' + c.ref, c.summary])); } catch (e) { if (this.b.log) this.b.log('lane drive gather error', e && e.stack); }
     }
+    if (n && this.b.laneDrive) try { this.b.laneDrive.poke(); } catch {} // P501: 서명이 바뀌었을 수 있다(판정은 타이머로 미룬다: P369)
     return n;
   }
 
@@ -147,14 +150,14 @@ export class LaneWork {
       const u = units.get(l.unitId);
       if (!u) continue;
       const state = unitLaneState(u, u.status === 'done' ? merges.get(u.id) || null : null);
-      const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, at: 0, units: [], reopened: 0 });
-      w.units.push({ unitId: u.id, to: nameOf(u.to), state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) });
+      const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, sessionId: null, at: 0, units: [], reopened: 0 });
+      w.units.push({ unitId: u.id, to: nameOf(u.to), sessionId: u.to || null, state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) }); // P501: sessionId = 맡은 세션 ID(창의 칩이 이름보다 먼저 쓴다, app lib/plans.js)
       if (l.reopen) { w.reopened++; reopened++; }
     }
     for (const w of Object.values(work)) {
       w.units.sort((a, b) => a.at - b.at);
       const last = w.units[w.units.length - 1];
-      Object.assign(w, { state: last.state, unitId: last.unitId, to: last.to, at: last.at });
+      Object.assign(w, { state: last.state, unitId: last.unitId, to: last.to, sessionId: last.sessionId, at: last.at });
     }
     return { work, reopened };
   }

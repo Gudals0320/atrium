@@ -49,7 +49,7 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
       --raw는 보드 머리 줄(관계·일·약속)과 앞에 붙는 사람의 답 없이 글을 그대로 맨 앞에 넣는다. 슬래시 명령(/ulw-plan, /handoff 등)은 입력 맨 앞이어야 하네스가 명령으로 받는다.
       하위에게 새 일이면 일은 그대로 만들어지고(atrium item, done 연결) 머리는 판 기록에만 남는다. 머리가 빠지므로 그 하위는 자기 일을 atrium item으로 안다. --raw는 슬래시 명령용이다(보통 지시는 --raw 없이).
       --item <ID>…는 레인 항목으로 맡긴다(P500. 되풀이하거나 쉼표로 여럿, --plan으로 레인을 고르고 빼면 네가 관리하는 레인). 하위에게 새 일이나 그 하위의 열린 일에만 붙고(동료·독립·--steer는 거절),
-      보드가 그 일의 진행(맡김·보고됨·병합 중·합침·실패·끊김)을 레인 항목 옆과 바뀜 기록에 남긴다(atrium plan). 체크는 네가 확인하고 한다. 없는 항목이면 보내지 않고 있는 항목을 보인다.
+      보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 레인 항목 옆과 바뀜 기록에 남긴다(atrium plan). 체크는 네가 확인하고 한다. 없는 항목이면 보내지 않고 있는 항목을 보인다.
   atrium wait <이름> [--timeout ms]
       그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(Claude Code는 hook의 답, 다른 종류는 보드가 화면에서 고른 답).
       사람의 답을 기다리면 바로 돌아온다(waiting). 시간이 끝나면 종료 코드 3이고 일은 계속된다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다
@@ -748,6 +748,7 @@ async function planVerb() {
   if (req.action === 'new') body.name = req.name;
   if (req.action === 'owner') body.owner = req.owner;
   if (req.action === 'status') body.status = req.status;
+  if (req.action === 'drive') body.on = req.on; // P501
   if (req.action === 'op') body.ops = req.ops;
   if (req.action === 'export') body.format = req.format;
   if (req.action === 'log') body.lines = req.lines;
