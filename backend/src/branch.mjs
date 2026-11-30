@@ -50,6 +50,7 @@ import { Decisions } from './decisions.mjs'; // P284: 결정 카드(atrium ask)
 import { Plans } from './plan-board.mjs';
 import { BriefNotices, boardPromptOf } from './verbs-notice.mjs'; // P317: 판 명령이 늘었다는 한 줄
 import { LaneDrive } from './lane-drive.mjs'; // P501: 판이 레인 관리자를 깨운다
+import { readLaneGuide } from './lane-guide.mjs'; // P504: atrium guide lane
 import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표·마일스톤(atrium plan, 판 API plan.*)
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
 import { permOf, permKey, opRefusal, refusalText } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
@@ -332,10 +333,8 @@ const SKILL_BODY = `# Atrium 보드에서 일하기: 워커로 나눠 맡기기
 
 ## 리포의 목표·마일스톤(레인)
 
-- 리포의 목표·마일스톤은 보드의 레인에 있다(한 리포에 여럿): \`atrium plan list\`, 보기 \`atrium plan --plan <이름|번호>\`. 쓰는 법 \`atrium help plan\`.
-- 사람이 목표를 맡기면 \`atrium plan new "<이름>"\`으로 만든다(만든 세션이 관리자). 관리자는 그 레인을 지금 상태로 유지하고(마일스톤·항목·체크·focus) 그에 맞춰 워커에게 일을 시킨다.
-- 고치라는 지시가 없으면 남의 레인은 읽기만 한다. 항목은 \`--item M2.5\`로 맡긴다(\`atrium child\`·\`atrium prompt\`). 진행은 보드가 레인에 남기고 체크는 관리자가 한다.
-- 마일스톤의 끝 기준에 드는 사람 몫은 \`item … --who user\`(사람의 할 일 목록에 뜬다), 일회성으로 사람에게 넘기는 것은 \`atrium todo\`. 같은 일을 둘로 만들지 않는다. 다 체크돼도 저절로 닫히지 않는다: \`ms M2 --done\`.
+- 리포의 목표·마일스톤은 보드의 레인에 있다: \`atrium plan list\`. 레인을 만들거나 맡으면 \`atrium guide lane\`을 먼저 읽는다.
+- 고치라는 지시가 없으면 남의 레인은 읽기만 한다. 항목은 \`--item\`으로 맡긴다.
 `;
 export function boardSkill(name = SKILL_NAME) {
   const description = name === SKILL_NAME
@@ -739,9 +738,10 @@ export class Branch {
     return { ...x, lines: forkLines(x) };
   }
   // P182: atrium guide [주제]. 판의 일반 안내(help --long)는 CLI가 붙인다. P269: rig 안내는 걷어 냈다
-  // P267: atrium guide merger는 merger 안내(merger-guide.md)
+  // P267: atrium guide merger는 merger 안내(merger-guide.md). P504: atrium guide lane은 레인 관리자 안내(lane-guide.md)
   guideVerb(s, o = {}) {
     if (o.topic === 'merger') return { merger: { text: readMergerGuide(), enabled: this.merger.enabledFor(s.workspaceKey), mode: this.merger.modeFor(s.workspaceKey).mode } };
+    if (o.topic === 'lane') return { lane: { text: readLaneGuide() } }; // P504: 레인 관리자 안내(lane-guide.md)
     return {};
   }
   // K1: 하위 세션 만들기. o: { name, prompt, role, cwd(절대 경로), worktree, model, kind, wait }

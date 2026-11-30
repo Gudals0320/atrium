@@ -181,7 +181,7 @@ test('P267 설정·계약·스킬: mergerMode 기본 ask, 모델 sonnet medium, 
   assert.deepEqual(normalizePatch({ mergerMode: 'on', mergerModel: 'haiku' }), { mergerMode: 'on', mergerModel: 'haiku' });
   assert.throws(() => normalizePatch({ mergerMode: 'maybe' }));
   assert.equal(MERGER_JOBS, 5);
-  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger]', '[--json]']);
+  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane]', '[--json]']); // P504: lane(더하기만)
   const sk = boardSkill();
   assert.match(sk, /브랜치에서 일한 워커가 \x60atrium done ok\x60로 닫으면 보드가 그 워커를 재우고 병합을 merger에게 맡긴다\. 합쳐지면 보드가 그 워커를 닫고 보관한다\./);
   assert.match(sk, /그 밖의 끝난 워커는 끄지 않고 둔다\(사람이 끄라고 할 때만 \x60atrium child-kill <이름>\x60/);

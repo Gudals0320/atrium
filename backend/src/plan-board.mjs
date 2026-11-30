@@ -246,7 +246,7 @@ export class Plans {
     if (action === 'op') return withOwner(this.write(r, Array.isArray(body.ops) ? body.ops : [body.op].filter(Boolean), actor));
     if (action === 'owner') {
       const to = body.owner == null || /^(none|-|없음)$/i.test(String(body.owner)) ? null : body.owner === 'me' ? s : this.resolveSession(s, body.owner);
-      return withOwner(this.setOwner(r, to ? to.sessionId : null, actor));
+      return withOwner({ ...this.setOwner(r, to ? to.sessionId : null, actor), mine: !!to && to.sessionId === s.sessionId }); // P504: mine(넘겨받음 → 안내 한 줄)
     }
     if (action === 'status') return withOwner(this.setStatus(r, body.status, actor));
     if (action === 'drive') return withOwner(this.setDrive(r, body.on === true || body.on === 'on', actor)); // P501

@@ -150,7 +150,7 @@ test('P501 순수: 서명은 판의 값(rev·바뀜 기록·깨운 수)을 넣�
   assert.match(laneCardText({ no: 2, name: '수집', why: 'cap', open: 3, owner: 'lead', cap: 8 }, 'en'), /8 times in a row/);
   const w = wakeText([{ no: 1, name: '수집', why: 'progress', bits: ['M1.1 체크(사용자)'], open: 1, focus: { code: 'M1', done: 1, total: 2 } }]);
   assert.ok(w.startsWith('[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다.'));
-  assert.match(w, /--item <ID>/); assert.match(w, /atrium plan check <ID>/); assert.match(w, /ms <코드> --done/); assert.match(w, /atrium ask/); assert.match(w, /paused/);
+  assert.match(w, /--item <ID>/); assert.match(w, /atrium plan check <ID>/); assert.match(w, /atrium guide lane/); // P504: "할 수 있는 것"은 가장 흔한 둘만 두고 나머지(ms --done·ask·paused)는 안내로
 });
 
 test('P501 C1 진행 깨우기(사람 체크): 관리자가 쉬면 1분(시험 150ms) 뒤 한 글, 한 번만, 이벤트 lane_wake progress', async () => {

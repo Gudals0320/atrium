@@ -12,6 +12,7 @@ import { tailLines } from './screen.mjs';
 import { readMessages } from './transcript.mjs';
 import { transcriptPathFor } from './launch.mjs';
 import { readGroups } from './ws-groups.mjs'; // P356: 맵 탭의 폴더(가상 그룹)
+import { isLaneCard } from './lane-drive.mjs'; // P504: 레인 카드는 guard 칸을 싣는다
 
 export const LINE_MAX = 120;
 export const GONE_MAX = 500;
@@ -109,8 +110,13 @@ export function mapOf(graph, groups = []) {
 export const mapKeyOf = (m) => crypto.createHash('sha1').update(JSON.stringify(m)).digest('hex').slice(0, 12);
 
 // 할 일 카드를 짧게
+// P504: 레인 카드(P501 멈춤·상한·관리자 없음, P503 약해진 계약)는 guard의 레인 칸을, 레인에 달린 결정 카드(P503 합의)는 lane { planId, kind }를 싣는다.
+//   자원·PC 카드와 그 밖의 카드는 고치기 전과 바이트까지 같다(guard를 싣지 않는다)
+const LANE_GUARD_KEYS = ['scope', 'planId', 'no', 'name', 'why', 'changes', 'open', 'at'];
+const laneGuardOf = (g) => Object.fromEntries(LANE_GUARD_KEYS.filter((k) => g && g[k] !== undefined).map((k) => [k, g[k]]));
 export function cardOf(d) {
-  return { id: d.id, kind: d.kind, sessionId: d.sessionId, name: d.name, question: d.question, options: d.options || [], why: d.why ? clip(String(d.why), 300) : null, createdAt: d.createdAt, deferred: !!d.deferred, wakeAt: d.wakeAt || null, ...(d.auto ? { auto: true } : {}), ...(d.cond ? { cond: clip(String(d.cond), 120) } : {}) }; // P357: auto(자동 표시), cond(나중 묶음의 조건)
+  return { id: d.id, kind: d.kind, sessionId: d.sessionId, name: d.name, question: d.question, options: d.options || [], why: d.why ? clip(String(d.why), 300) : null, createdAt: d.createdAt, deferred: !!d.deferred, wakeAt: d.wakeAt || null, ...(d.auto ? { auto: true } : {}), ...(d.cond ? { cond: clip(String(d.cond), 120) } : {}), // P357: auto(자동 표시), cond(나중 묶음의 조건)
+    ...(isLaneCard(d) && d.guard ? { guard: laneGuardOf(d.guard) } : {}), ...(d.lane && d.lane.planId != null ? { lane: { planId: d.lane.planId, kind: d.lane.kind ?? null } } : {}) }; // P504
 }
 export const cardsOf = (list) => (list || []).map(cardOf);
 

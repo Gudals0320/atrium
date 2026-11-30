@@ -1,5 +1,7 @@
 // P304: atrium plan의 인자 풀기와 사람이 읽는 출력(설계 experiments/p301/p301-design.md 3절). 순수 함수라 단위 시험이 쉽다.
 // CLI(bin/atrium-child.mjs)는 parsePlanArgs로 /branch/plan 요청 몸을 만들고, 응답을 planLines로 글로 바꾼다.
+// P504: 관리자가 보는 레인 안내 한 줄(lane-guide.mjs LANE_GUIDE_HINT와 같은 글. 하네스 bin의 lib 묶음(P184)에 lane-guide를 끌어들이지 않으려고 따로 둔다. p504 시험이 둘을 견준다)
+export const LANE_GUIDE_HINT = '굴리는 법: atrium guide lane';
 export const PLAN_HELP = [
   'atrium plan: 이 리포(워크스페이스)의 목표·마일스톤 레인. 한 리포에 레인이 여럿 있을 수 있고, 레인마다 이름·목표·측정값·마일스톤(M1…)·focus·상태와 관리자 세션이 있다. 사람도 판에서 체크한다.',
   '  atrium plan list [--all]                     레인들: 번호·이름·관리자·상태·지금 마일스톤·진행(--all은 보관한 것도)',
@@ -160,7 +162,7 @@ export function showLines(x) {
   const d = x.doc;
   const now = x.at || Date.now();
   const L = ['레인  ' + laneHead(x) + (x.manager ? ' (너)' : '') + (x.drive === false ? ' · 깨우기 끔' : '') + (x.stalled ? ' · 멈춤(' + (x.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ', 보드가 사람에게 알림)' : '')]; // P501
-  if (!d.goal && !d.metrics.length && !d.milestones.length) { L.push('아직 비었다: atrium plan goal "<문장>" · atrium plan ms M1 "<이름>" --done-when "<끝 기준>" · atrium plan item M1 "<글>" --who user|head (atrium help plan)'); return L; }
+  if (!d.goal && !d.metrics.length && !d.milestones.length) { L.push('아직 비었다: atrium plan goal "<문장>" · atrium plan ms M1 "<이름>" --done-when "<끝 기준>" · atrium plan item M1 "<글>" --who user|head (atrium help plan)'); if (x.manager) L.push(LANE_GUIDE_HINT); return L; } // P504
   L.push('목표  ' + (d.goal || '(없음: atrium plan goal "<문장>")'));
   if (d.metrics.length) L.push('측정  ' + d.metrics.map(metricText).join(' · '));
   const sum = x.summary;
@@ -180,13 +182,14 @@ export function showLines(x) {
   const h = otherLine(x.otherChanges, now);
   if (h) L.push(h);
   if (!x.manager) L.push('(너는 이 레인의 관리자가 아니다. 고치라는 지시가 없으면 읽기만 한다)');
+  else L.push(LANE_GUIDE_HINT); // P504
   return L;
 }
 const notManager = (x) => (x.manager === false ? ['(관리자 아님: 이 레인의 관리자는 ' + (x.lane && x.lane.owner ? '@' + x.lane.owner : '없음') + '. 바뀜 기록에 관리자 아님으로 남았다)'] : []);
 // 쓰기 응답 → 줄들. req: 보낸 요청
 export function writeLines(x, req) {
-  if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name];
-  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
+  if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name, LANE_GUIDE_HINT]; // P504
+  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x), ...(x.mine ? [LANE_GUIDE_HINT] : [])]; // P504: 넘겨받았으면
   if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
   if (req.action === 'drive') return ['#' + x.plan.no + ' ' + x.plan.name + ' 깨우기 ' + (x.drive ? '켬' : '끔') + (x.changed ? '' : '(그대로)') + (x.plan.stalled ? ' · 멈춤(' + (x.plan.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ')' : ''), ...notManager(x)]; // P501
   const op = (req.ops && req.ops[0]) || {};
