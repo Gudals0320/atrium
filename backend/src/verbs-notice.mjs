@@ -178,7 +178,7 @@ export class BriefNotices {
   constructor(b, { promptOf = () => '', permOf = () => null, now = null } = {}) {
     this.b = b; this.promptOf = promptOf; this.permOf = permOf; this.now = now || (() => Date.now());
     this.rides = new Map(); // 전달 ID → { sessionId, prev(올리기 전 판 | null), cur }
-    this.wireQueue(b.queue);
+    this.wireQueue(b.queue); // 대기열이 먼저 있는 판(시험). 판은 Branch를 대기열보다 먼저 만들어 여기서는 b.queue가 없다(P411: 처음 실을 때 잇는다)
   }
   wireQueue(q) {
     if (!q || typeof q.on !== 'function' || this.wiredQueue === q) return;
@@ -209,6 +209,7 @@ export class BriefNotices {
   }
   // 전달 대기열이 그 세션에 글을 처음 보내기 직전(decisions.mjs attachFront가 부른다) → 앞에 붙일 한 줄 | null
   attach(sessionId, deliveryId = null) {
+    this.wireQueue(this.b.queue); // P411: 실은 전달의 실패·취소를 받으려면 대기열을 이어 둔다(한 번만)
     const s = this.b.sessions && this.b.sessions.get(sessionId);
     if (!this.eligible(s)) return null;
     const old = this.known(s);

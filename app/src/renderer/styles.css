@@ -3458,3 +3458,58 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-dc-row.k-guard.lane { border-left: 3px solid var(--attn); }
 .mt-ut-kind.k-guard.lane { background: var(--attn-bg); color: var(--attn); }
 .mt-lane-body .mt-guard-why { color: var(--dim); font-weight: 400; font-size: 12.5px; } /* 까닭은 보통 보조 글색(노랑은 "레인" 표와 카드 가장자리만) */
+
+/* P505: 레인 계약 덩이(목표 문장 아래), 마일스톤 기준 줄, 끝내기 확인, 까닭을 적고 닫음, 보드가 쓴 바뀜 줄, 약해진 계약 카드의 바뀐 것.
+   P502의 색 규칙: 사람이 움직일 것만 사람 차례 색(--attn: 합의 전, 사람 몫 열린 기준), 실패는 문제 색(--st-error), 통과는 흐리지 않은 차분한 녹색(--ok 글색),
+   막힘·열림은 보조 글색. 바탕은 채우지 않는다(테두리와 글색). 접거나 숨기지 않는다: 길면 판이 굴러간다 */
+.mt-plan-contract { display: grid; gap: 5px; padding: 7px 9px; border: 1px solid var(--panel-line-2); border-radius: 7px; font-size: 12.5px; }
+.mt-plan-ct-top { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.mt-plan-agree { margin-left: auto; padding: 0 6px; border-radius: 5px; border: 1px solid var(--panel-line-2); font-size: 11px; line-height: 17px; white-space: nowrap; }
+.mt-plan-agree.need { color: var(--attn); border-color: var(--attn-line); font-weight: 600; }
+.mt-plan-agree.ok { color: var(--dim); }
+.mt-plan-ct-group { display: grid; grid-template-columns: 84px 1fr; gap: 8px; align-items: start; }
+.mt-plan-ct-label { color: var(--dim); font-size: 11.5px; line-height: 19px; }
+.mt-plan-ct-rows { display: grid; gap: 3px; min-width: 0; }
+.mt-plan-bound { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; line-height: 19px; }
+.mt-plan-bt { min-width: 0; overflow-wrap: anywhere; }
+.mt-plan-bwhy, .mt-plan-bveto { color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.mt-plan-bound.vetoed .mt-plan-bt { text-decoration: line-through; color: var(--dim); }
+.mt-plan-bound .mt-btn.small { margin-left: auto; }
+.mt-plan-memo { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 1 220px; min-width: 0; }
+.mt-plan-memo .mt-plan-input { flex: 1 1 140px; min-width: 0; }
+.mt-plan-crits { display: grid; gap: 1px; padding-bottom: 4px; border-bottom: 1px solid var(--panel-line); }
+.mt-plan-crit { display: grid; grid-template-columns: 54px 44px 1fr auto auto; align-items: start; gap: 8px; padding: 5px 4px; border-radius: 6px; border: 1px solid transparent; }
+.mt-plan-crit.ask { border-color: var(--attn-line); }
+.mt-plan-cmark { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; line-height: 18px; white-space: nowrap; color: var(--dim); }
+.mt-plan-cmark i { font-style: normal; width: 1em; text-align: center; }
+.mt-plan-crit.s-pass .mt-plan-cmark, .mt-plan-cmark.s-pass { color: var(--ok); }
+.mt-plan-crit.s-fail .mt-plan-cmark, .mt-plan-cmark.s-fail { color: var(--st-error); font-weight: 600; }
+.mt-plan-crit.ask .mt-plan-cmark { color: var(--attn); font-weight: 600; }
+.mt-plan-ctext { display: grid; gap: 2px; min-width: 0; }
+.mt-plan-ct { overflow-wrap: anywhere; }
+.mt-plan-ccheck { color: var(--dim); font-size: 11.5px; overflow-wrap: anywhere; }
+.mt-plan-cmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; font-size: 11px; }
+.mt-plan-cacts { display: inline-flex; gap: 4px; white-space: nowrap; }
+.mt-plan-ev { display: inline-flex; align-items: center; max-width: 220px; padding: 0 6px; border-radius: 5px; border: 1px solid var(--panel-line-2); background: transparent; color: var(--text-2); font: inherit; font-size: 10.5px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.mt-plan-ev:not(.off):not(.text):hover { border-color: currentColor; }
+.mt-plan-ev.off { color: var(--dim-2); border-style: dashed; cursor: default; }
+.mt-plan-ev.text { cursor: default; }
+.mt-plan-self { padding: 0 5px; border-radius: 5px; border: 1px solid var(--panel-line-2); color: var(--dim); font-size: 10.5px; line-height: 16px; white-space: nowrap; }
+.mt-plan-ms-crit { color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.mt-plan-ms-crit.bad { color: var(--st-error); }
+.mt-plan-confirm, .mt-plan-closedwhy { display: grid; gap: 5px; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--panel-line-2); font-size: 12.5px; }
+.mt-plan-confirm { border-color: var(--attn-line); }
+.mt-plan-confirm-acts { display: flex; gap: 6px; }
+.mt-plan-left { margin: 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
+.mt-plan-log-row.board > span:nth-child(2) { color: var(--dim); }
+.mt-lane-changes { margin: 2px 0 0; padding-left: 16px; display: grid; gap: 2px; font-size: 12px; }
+.mt-lane-changes li > * + * { margin-left: 6px; }
+.mt-dc-row.k-crit .mt-ut-acts .mt-dc-input { flex: 1 1 160px; }
+.mt-pp-crits .mt-plan-crit.phone { grid-template-columns: 54px 1fr auto; padding: 7px 2px; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-iid { display: none; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-who { grid-column: 3; grid-row: 1; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-cacts { grid-column: 2 / -1; justify-content: flex-end; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-memo { flex-basis: 100%; justify-content: flex-end; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-memo .mt-plan-input { flex-basis: 100%; }
+.mt-pp-crits .mt-plan-crit.phone .mt-btn.small { min-height: 36px; padding: 0 14px; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-input { font-size: 16px; min-height: 36px; }
