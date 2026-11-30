@@ -823,6 +823,7 @@ export class Backend {
     const ws = await workspaceOf(dir);
     if (git) this.store.addEvent(null, 'workspace_git_init', { key: ws.key, root: ws.root, commit: git.commit, why: git.why || null });
     const created = this.ensureWorkspace(ws, 'open');
+    try { if (this.know) this.know.prebuildSoon(ws.key, 'open'); } catch {} // P408: 첫 atrium know가 다 지은 색인을 찾게 뒤에서 미리 짓는다
     this.bus.emit('workspace_opened', ws.key); // P10: 사람이 연 워크스페이스는 저절로 연 것이 아니다(닫은 기억도 지운다)
     if (p.select !== false) { this.store.setMeta('currentWorkspace', ws.key); this.broadcastWorkspaces(); }
     return { created, workspace: this.workspaceList().find((w) => w.key === ws.key), ...(git ? { git } : {}) };
@@ -1959,6 +1960,7 @@ export class Backend {
       const harnessPlan = harness ? { model, args: (plan.args || []).map(String), launcher: plan.launcher || null, launcherId: plan.launcherId || null, harnessSessionId: null, ...(hermesEffort && hermesOwn == null ? { effort: hermesEffort } : {}), ...(omoEffort ? { effort: omoEffort } : {}) } : null; // P329: omo 노력 수준. P299: Hermes 노력 수준(런처 인자의 --reasoning은 args에서 읽는다)
 
       this.ensureWorkspace(ws, `spawn ${name}`);
+      try { if (this.know) this.know.prebuildSoon(ws.key, 'spawn'); } catch {} // P408: 색인이 없으면 뒤에서 미리 짓는다(있으면 worker가 곧 돌아온다)
       const rt = newRuntime({ trustPredicted: !!trust.needsTrust, kind, hooked: claude });
       if (shell) rt.phase = 'running';
       if (claude && p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 갈라 온 대화(계보 선, 대화 기록이 생기기 전 다시 띄울 때)
@@ -2030,6 +2032,7 @@ export class Backend {
       const model = p.model || plan.model || null, effort = p.effort || plan.effort || null;
       const extraArgs = plan.extraArgs || [];
       this.ensureWorkspace(ws, `spawn ${name}`);
+      try { if (this.know) this.know.prebuildSoon(ws.key, 'spawn'); } catch {} // P408
       const rt = newRuntime({ kind: 'claude', hooked: true });
       rt.phase = 'running'; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false;
       if (p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 첫 프로세스가 원래 대화를 갈라 연다(SdkHost.planOf)

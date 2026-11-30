@@ -46,12 +46,20 @@ export function gitOut(root, args, { maxBuffer = 256 * 1024 * 1024 } = {}) {
 }
 export const isRepo = (root) => (gitOut(root, ['rev-parse', '--is-inside-work-tree']) || '').trim() === 'true';
 
-// 추적되는 파일(git ls-files) + git 밖 기록 폴더의 글 → [{ rel, kind, tracked }]
+// 짓는 차례(P408): 처음 짓기를 상한에서 끊으면 앞의 것만 색인에 든다. 방향 잡기에 쓰는 문서부터, 코드 주석, 기록 순
+const KIND_RANK = { doc: 0, log: 1, code: 2, review: 3, record: 4 };
+const docRank = (rel) => (/^(?:readme|claude|agents)[^/]*$/i.test(rel) ? 0 : /^docs\/[^/]+$/i.test(rel) ? 1 : 2);
+// 추적되는 파일(git ls-files) + 추적 안 되고 무시되지 않는 파일(P408) + git 밖 기록 폴더의 글 → [{ rel, kind, tracked }](짓는 차례로)
+// P408: 새 리포는 판이 만든 빈 첫 커밋 뒤 한동안 거의 모든 파일이 추적되지 않는다(첫 물음이 빈 색인을 찾았다). 그래서 git이 무시하지 않는 파일은
+// 추적 여부와 상관없이 같은 규칙(글·코드 주석)으로 넣는다. tracked는 git 이력 날짜를 쓸지만 가른다
 export function listFiles(root) {
   const out = []; const seen = new Set();
   const add = (rel, tracked) => { if (seen.has(rel) || out.length >= MAX_FILES) return; const k = kindOf(rel, tracked); if (!k) return; seen.add(rel); out.push({ rel, kind: k, tracked }); };
   const repo = isRepo(root);
   if (repo) for (const rel of (gitOut(root, ['ls-files', '-z']) || '').split('\0')) if (rel) add(rel, true);
+  const untracked = [];
+  if (repo) for (const rel of (gitOut(root, ['ls-files', '-z', '--others', '--exclude-standard']) || '').split('\0')) if (rel && !seen.has(rel)) untracked.push(rel);
+  for (const rel of untracked) { const before = out.length; add(rel, true); if (out.length > before) out[out.length - 1].tracked = false; }
   const walk = (relDir, allowCode) => {
     let ents; try { ents = fs.readdirSync(path.join(root, relDir), { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
@@ -64,6 +72,8 @@ export function listFiles(root) {
   };
   if (repo) { for (const r of LOCAL_ROOTS) walk(r, false); }
   else walk('', true); // git이 아닌 폴더 워크스페이스: 폴더 전체(코드도)
+  const at = new Map(out.map((f, i) => [f, i]));
+  out.sort((x, y) => (KIND_RANK[x.kind] ?? 9) - (KIND_RANK[y.kind] ?? 9) || (x.kind === 'doc' ? docRank(x.rel) - docRank(y.rel) : 0) || at.get(x) - at.get(y));
   return { repo, files: out };
 }
 

@@ -19,6 +19,7 @@ const kerr = (code, message) => Object.assign(new Error(message), { code });
 const indexes = new Map(); // 색인 파일 → KnowIndex(worker 안에서 열어 둔다)
 const lastRefresh = new Map(); // 색인 파일 → 마지막 고침 시각
 export const FRESH_MS = 3000; // 이보다 가까이 고쳤으면 묻기 전 고침을 건너뛴다
+export const COMMIT_EVERY_MS = 1000; // P408: 짓기·고치기의 커밋 묶음(시간)
 
 export function indexOf(file) {
   let idx = indexes.get(file);
@@ -43,20 +44,35 @@ function chunksOf(rel, kind, text) {
   }
   return { chunks, links };
 }
-// 색인 짓기·고치기. o: { root, key, dbFile, indexFile, full }
+// 색인 짓기·고치기. o: { root, key, dbFile, indexFile, full, deadlineAt? }
+// P408: deadlineAt(밀리초 시각)을 넘기면 그때까지 지은 것만 커밋하고 { partial: true, progress: { done, total } }로 돌아온다. 지운 원천 빼기와
+// builtAt은 끝까지 지었을 때만 한다(다음 고침이 고친 시각·크기로 이미 넣은 것을 건너뛰고 이어 짓는다)
 export function refresh(o) {
   const t0 = performance.now();
   const idx = indexOf(o.indexFile);
   if (o.full) idx.reset();
   const stats = { indexed: 0, removed: 0, unchanged: 0, skipped: 0 };
-  idx.tx(() => {
+  let partial = false; let done = 0; let total = 0;
+  // P408: 커밋을 COMMIT_EVERY_MS마다 나눈다. 큰 리포의 처음 짓기를 한 트랜잭션으로 하면 끝의 COMMIT(WAL 체크포인트, 2만 파일에 214MB)이
+  // 상한 검사 뒤에 몰려 첫 물음이 상한을 크게 넘겼다(바쁜 PC에서 52.9초). 묶음마다 커밋하면 상한 검사가 그 시간을 센다
+  let open = false; let since = 0;
+  const begin = () => { if (!open) { idx.db.exec('BEGIN IMMEDIATE'); open = true; since = Date.now(); } };
+  const commit = () => { if (open) { idx.db.exec('COMMIT'); open = false; } };
+  const step = () => { if (Date.now() - since >= COMMIT_EVERY_MS) { commit(); begin(); } };
+  try {
+    begin();
     const repo = fs.existsSync(path.join(o.root, '.git')) || null;
     const git = repo ? scanGitLog(idx, o.root, !!o.full) : { head: null, commits: 0 };
     stats.commits = git.commits;
     const gf = idx.gitFiles();
     const seen = new Set();
     const { files } = fs.existsSync(o.root) ? listFiles(o.root) : { files: [] };
+    total = files.length;
     for (const f of files) {
+      // 한 번 부를 때마다 새 파일 하나는 짓는다(상한이 짧거나 git 이력 읽기가 길어도 이어 짓기가 앞으로 간다)
+      if (o.deadlineAt && stats.indexed + stats.skipped > 0 && Date.now() >= o.deadlineAt) { partial = true; break; }
+      step();
+      done++;
       const abs = path.join(o.root, f.rel);
       let st; try { st = fs.statSync(abs); } catch { continue; }
       const g = f.tracked ? gf.get(f.rel) : null;
@@ -90,21 +106,27 @@ export function refresh(o) {
       idx.putSource({ path: s.path, origin: 'db', kind: 'db', token: null, hash, born: s.born, changed: s.changed, unit: s.unit, size: body.length }, mdChunks(body).map((c) => ({ ...c, heading: c.heading || s.heading })), links.map(([u]) => [u, 1, lines]));
       stats.indexed++;
     }
-    for (const s of idx.sources()) if (!seen.has(s.path)) { idx.removeSource(s.path); stats.removed++; }
-    idx.setMeta('builtAt', Date.now());
-  });
-  lastRefresh.set(o.indexFile, Date.now());
+    if (!partial) {
+      for (const s of idx.sources()) if (!seen.has(s.path)) { idx.removeSource(s.path); stats.removed++; }
+      idx.setMeta('builtAt', Date.now());
+    }
+    commit();
+  } catch (e) { if (open) { try { idx.db.exec('ROLLBACK'); } catch {} } throw e; }
+  if (!partial) lastRefresh.set(o.indexFile, Date.now());
   const st = idx.stats();
   let bytes = 0; for (const sfx of ['', '-wal']) try { bytes += fs.statSync(o.indexFile + sfx).size; } catch {}
-  return { ...stats, ...st, bytes, seconds: Math.round(performance.now() - t0) / 1000 };
+  return { ...stats, ...st, bytes, seconds: Math.round(performance.now() - t0) / 1000, ...(partial ? { partial: true, progress: { done, total } } : {}) };
 }
+// 색인을 끝까지 지었나(P408: 미리 짓기가 이미 끝났으면 다시 부르지 않는다)
+export const isBuilt = (o) => !!indexOf(o.indexFile).meta('builtAt');
+// P408: 처음 짓기(색인 없음·덜 지음)는 o.deadlineAt까지만 짓는다. 다 지은 색인은 바뀐 것만 고친다(상한 없음, 늘 짧다)
 function ensureFresh(o) {
   const idx = indexOf(o.indexFile);
   const built = idx.meta('builtAt');
-  if (!built) return refresh(o); // 처음 물을 때 짓는다
+  if (!built) return refresh(o); // 처음 물을 때 짓는다(덜 지었으면 이어 짓는다)
   const last = lastRefresh.get(o.indexFile) || 0;
   if (o.noRefresh || Date.now() - last < (o.freshMs ?? FRESH_MS)) return null;
-  return refresh(o);
+  return refresh({ ...o, deadlineAt: null });
 }
 
 // --before: 시각(YYYY-MM-DD[THH:MM], ISO) 또는 커밋(해시·ref) → 밀리초
@@ -180,7 +202,10 @@ export function search(o, a = {}) {
     results.push(res); kept.push({ me, res });
     if (results.length >= k) break;
   }
-  return { command: 'search', mode, q, k, kind, before: a.before || null, results, ...(parseUnit(a.selfUnit) ? { self: { unit: parseUnit(a.selfUnit), included: !!a.self, hidden } } : {}), ...(built ? { built: brief(built) } : {}) };
+  // P408: 덜 지은 색인(처음 짓기가 상한에 닿음)이면 building { done, total, eta }, 결과가 없으면 색인에 든 원천 수(sources)
+  const building = built && built.partial ? { ...built.progress, eta: etaOf(built) } : null;
+  return { command: 'search', mode, q, k, kind, before: a.before || null, results, ...(parseUnit(a.selfUnit) ? { self: { unit: parseUnit(a.selfUnit), included: !!a.self, hidden } } : {}), ...(built ? { built: brief(built) } : {}),
+    ...(building ? { building } : {}), ...(results.length ? {} : { sources: idx.stats().sources }) };
 }
 // P371: 덩어리 행 → 파일 순위. 행은 이미 점수 순(작을수록 좋음)이다. 같은 절(경로·sa)의 덩어리를 묶고, 절마다 맞은 낱말 수(cov)를 센다.
 // 절 점수 = 가장 좋은 덩어리 점수 × (1 + 0.25 × (cov − 1)). 파일 대표 = cov가 가장 큰 절(같으면 점수), 파일 순위 = 대표 절의 점수.
@@ -214,7 +239,13 @@ export function rankSections(rows, terms, mode = 'fts5') {
   }
   return files.sort((x, y) => x.rep.score - y.rep.score);
 }
-const brief = (b) => ({ seconds: b.seconds, indexed: b.indexed, removed: b.removed, sources: b.sources });
+const brief = (b) => ({ seconds: b.seconds, indexed: b.indexed, removed: b.removed, sources: b.sources, ...(b.partial ? { partial: true } : {}) });
+// P408: 덜 지은 색인을 마저 짓는 데 걸릴 초(이번에 지은 빠르기로, 5초 아래는 5초)
+function etaOf(b) {
+  const { done = 0, total = 0 } = b.progress || {};
+  const left = Math.max(0, total - done);
+  return Math.max(5, Math.ceil(done ? (b.seconds / done) * left : b.seconds || 5));
+}
 
 // 원문 열기. a: { pointer, context, before }
 export function open(o, a = {}) {
@@ -310,9 +341,14 @@ export function format(res, json = false) {
         : cmd === 'unit' ? `총 ${n}자 · ${res.unit} · ${items.length}곳${res.more && (res.more.links || res.more.commits) ? ` (더 있음: 언급 ${res.more.links}, 커밋 ${res.more.commits})` : ''}`
         : cmd === 'open' ? `총 ${n}자 · ${res.pointer}${res.kind ? ` [${res.kind} · ${res.date}]` : ''}`
         : `총 ${n}자 · ${cmd}`;
-      const tail = cmd === 'search' && items.length ? '원문: atrium know open <포인터> [--context n] 또는 그 파일을 직접 연다' : cmd === 'search' ? '없다. 낱말을 바꾸거나 --kind를 뺀다' : null;
+      // P408: 결과가 없으면 색인에 든 원천 수를 함께 보인다(0곳이면 무엇을 넣는지)
+      const none = res.sources === 0 ? '없다. 이 워크스페이스의 색인에 든 원천이 없다(git이 무시하지 않는 글·코드 주석, docs/·experiments/·.atrium/records의 글, 판의 일·보고를 넣는다)'
+        : `없다(색인에 든 원천 ${res.sources ?? '?'}곳). 낱말을 바꾸거나 --kind를 뺀다`;
+      const tail = cmd === 'search' && items.length ? '원문: atrium know open <포인터> [--context n] 또는 그 파일을 직접 연다' : cmd === 'search' ? none : null;
+      // P408: 처음 짓기가 상한에 닿았으면 둘째 줄에 진행과 다시 물을 때
+      const building = cmd === 'search' && res.building ? `색인을 아직 짓는 중이다(파일 ${res.building.done}/${res.building.total}곳). 지금까지 지은 만큼에서 찾았다. 판이 뒤에서 이어 지으니 ${res.building.eta}초쯤 뒤 다시 묻는다` : null;
       const self = cmd === 'search' && res.self && res.self.hidden ? `자기 단위 ${res.self.unit}의 것 ${res.self.hidden}곳은 뺐다(--self로 넣는다)` : null; // P371
-      out = [head, ...blocks, ...(self ? [self] : []), ...(tail ? [tail] : []), ...(res.lines || [])].join('\n') + '\n';
+      out = [head, ...(building ? [building] : []), ...blocks, ...(self ? [self] : []), ...(tail ? [tail] : []), ...(res.lines || [])].join('\n') + '\n';
     }
     if (out.length === n) break;
     n = out.length;
@@ -321,9 +357,11 @@ export function format(res, json = false) {
 }
 
 // worker 진입: op → 결과(format까지)
+// P408: args.deadlineAt(찾기의 처음 짓기 상한, 밀리초 시각), args.sliceMs(refresh 한 번에 지을 시간: 미리 짓기가 나눠 짓는다)
 export function runOp(op, args = {}) {
-  const o = args.ctx;
-  if (op === 'build') { const r = refresh({ ...o, full: !!args.full }); return { command: 'build', stats: r, ...format({ command: 'build', lines: [JSON.stringify(r)] }, false), ...(args.json ? { out: JSON.stringify({ command: 'build', stats: r }) + '\n' } : {}) }; }
+  const o = { ...args.ctx, ...(args.deadlineAt ? { deadlineAt: args.deadlineAt } : {}) };
+  if (op === 'prebuild') return isBuilt(o) ? { built: true } : refresh({ ...o, deadlineAt: Date.now() + (Number(args.sliceMs) || 2000) });
+  if (op === 'build') { const r = refresh({ ...o, full: !!args.full, deadlineAt: null }); return { command: 'build', stats: r, ...format({ command: 'build', lines: [JSON.stringify(r)] }, false), ...(args.json ? { out: JSON.stringify({ command: 'build', stats: r }) + '\n' } : {}) }; }
   if (op === 'refresh') return refresh(o);
   const res = op === 'search' ? search(o, args) : op === 'open' ? open(o, args) : op === 'unit' ? unit(o, args) : null;
   if (!res) throw kerr('bad_request', `알 수 없는 know 명령: ${op}`);
