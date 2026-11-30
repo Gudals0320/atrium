@@ -529,6 +529,8 @@ export async function loadPlanDoc(planId) { const v = await api.call('plan.get',
 export async function planOp(planId, ops, via = null) { const r = await api.call('plan.op', { planId, ops: Array.isArray(ops) ? ops : [ops], ...(via ? { via } : {}) }); if (r && r.plan) putLane(r.plan); return r; }
 export async function planOwner(planId, session) { const r = await api.call('plan.owner', { planId, session }); if (r && r.plan) putLane(r.plan); return r; }
 export async function planStatus(planId, status) { const r = await api.call('plan.status', { planId, status }); if (r && r.plan) putLane(r.plan); return r; }
+// P502: 레인의 깨우기 켜고 끄기(판 plan.drive, P501). 답은 레인 보기이거나 { plan }
+export async function planDrive(planId, on) { const r = await api.call('plan.drive', { planId, on: !!on }); const v = r && r.plan ? r.plan : r; if (v && v.planId != null) putLane(v); return r; }
 // 목표 판 열기(anchor: 누른 요소. 그 아래에 화면 기준으로 뜬다). 같은 레인을 다시 누르면 닫는다
 export function openPlanPanel(planId, anchor = null, wsKey = null) {
   if (state.planPanel && state.planPanel.planId === planId && anchor) { state.planPanel = null; changed(); return; }

@@ -374,3 +374,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-sched-row.tone-soon .l2 { color: var(--accent-2); }
 .mt-mp-toast.has-action { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
 .mt-mp-toast .mt-toast-act { margin-left: auto; height: 32px; }
+
+/* P502: 목표 레인 카드(멈춤·관리자 없음)는 폭주 카드가 아니다: 사람이 볼 것 노랑(--attn) */
+.mt-mp-todo-line .kind.k-guard.lane { color: var(--attn); background: var(--attn-bg); }
+.mt-mp-card.mt-mp-todo.k-guard.lane { border-left-color: var(--attn); }

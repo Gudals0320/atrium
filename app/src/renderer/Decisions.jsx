@@ -14,8 +14,8 @@
 //   세션 카드·맵 카드 표식 옆에 "실어 보낼 답 n"(RideMark).
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GuardBody } from './Guard.jsx'; // P341: 폭주 카드
-import { isPcCard } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드
-import { useStore, getState, setMissionOpen, toast, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, wsName } from './store.js';
+import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드
+import { useStore, getState, setMissionOpen, toast, openPlanBoard, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, wsName } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago } from './lib/labels.js';
 import { usePlanCards, PlanCardRow, PlanMoreLine } from './Plan.jsx'; // P306: 목표 레인의 가상 "실행" 카드
@@ -24,7 +24,7 @@ import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누�
 import { answerReady, firstCardIds, allAuto, activeCards, laterCards, actionOf, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldOnly, heldTotal, kindWord } from './lib/decisions.js';
 
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
-const nameOf = (d) => { const s = getState().sessions.get(d.sessionId); return (s && s.name) || d.name || '?'; };
+const nameOf = (d) => { if (isLaneCard(d)) { const v = laneCardView(d); return `#${v.no} ${v.name}`; } const s = getState().sessions.get(d.sessionId); return (s && s.name) || d.name || '?'; }; // P502: 레인 카드는 세션 '@lane'이 아니라 레인 이름
 const stop = (e) => e.stopPropagation();
 // P292: 알림. PC는 판의 알림 줄(긴 글), 휴대폰 시트는 시트 머리 아래 한 줄(짧은 글, 새 것이 옛 것을 바꾼다. 누르는 카드를 가리지 않게)
 const SayCtx = createContext((long, short, level) => toast(long, level));
@@ -70,10 +70,11 @@ function CardHead({ d, onGo, now, t, timing = null, onTiming = null }) {
   const name = nameOf(d);
   return (
     <div className="mt-dc-line">
-      {isPcCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-pc" title={t('p392.pcTitle')}>{t('p392.pc')}</span> /* P392: 판 세션이 아니라 가기 단추가 없다 */
+      {isLaneCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-lane">{t('planWork.laneName', laneCardView(d))}</span> /* P502: 레인 카드는 세션이 아니라 가기 단추가 없다 */
+        : isPcCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-pc" title={t('p392.pcTitle')}>{t('p392.pc')}</span> /* P392: 판 세션이 아니라 가기 단추가 없다 */
         : <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>}
       {d.workspaceKey ? <span className="mt-chip-ws">{wsName(d.workspaceKey)}</span> : null}
-      <span className={`mt-ut-kind k-${d.kind}`} data-role="decision-kind" data-kind={d.kind}>{t(isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다 */}
+      <span className={`mt-ut-kind k-${d.kind}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision-kind" data-kind={d.kind}>{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다. P502: 레인 카드도 */}
       {d.auto ? <span className="mt-dc-auto" data-role="decision-auto" title={t('autoDecisions.tagTitle')}>{t('autoDecisions.tag')}</span> : null}
       {d.tell ? <span className="mt-ut-tell" data-role="decision-tell" title={t('userTasks.tellTitle')}>{t('userTasks.tell')}</span> : null}
       {onTiming && sendsAnswer(d) ? <TimingTag d={d} timing={timing} onTiming={onTiming} t={t} /> : null}
@@ -237,18 +238,33 @@ function CheckBody({ d, t, busy, setBusy, timing = null }) {
   );
 }
 
+// P502: 목표 레인 카드. 물음은 판이 판 언어로 쓴 글(없으면 창 사전으로 만든다), 몸통은 레인 열기와 무시뿐(자원 단추·guard.act 없음)
+export const laneQ = (d, t) => (d.question && String(d.question).trim() ? d.question : t(`planWork.laneQ.${laneCardView(d).why}`, laneCardView(d)));
+function LaneBody({ d, t, busy, setBusy }) {
+  const v = laneCardView(d);
+  return (
+    <div className="mt-guard-body mt-lane-body" data-role="guard-body" data-scope="lane" data-why={v.why}>
+      <div className="mt-guard-why" data-role="lane-why">{t(`planWork.laneWhy.${v.why}`)}</div>
+      <div className="mt-ut-acts mt-guard-acts">
+        <button type="button" className="mt-btn small primary" data-action="lane-open" data-plan-anchor="1" disabled={v.planId == null} title={t('planWork.laneOpenTitle')} onClick={(e) => openPlanBoard(v.planId, e.currentTarget)}>{t('planWork.laneOpen')}</button>
+        <IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} />
+      </div>
+    </div>
+  );
+}
+
 export function DecisionRow({ d, onGo, now, t }) { // P331: 세션 맵 미니 창(MapTodo.jsx)도 같은 카드를 쓴다
   const [busy, setBusy] = useState(false);
   const [timing, setTiming] = useState(null); // P295: 사람이 바꾼 보내는 때(답할 때 넘긴다)
   const act = actionOf(d);
   return (
-    <div className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-auto={d.auto ? '1' : undefined}>
+    <div className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined}>
       <CardHead d={d} onGo={onGo} now={now} t={t} timing={timing} onTiming={setTiming} />
-      <div className="mt-dc-q" data-role="decision-question">{isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
+      <div className="mt-dc-q" data-role="decision-question">{isLaneCard(d) ? laneQ(d, t) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
       {d.why ? <div className="mt-dc-why" data-role="decision-why">{d.why}</div> : null}
       {d.kind === 'later' && d.later ? <div className="mt-ut-when-line" data-role="decision-later">{t('userTasks.laterWas', { text: d.later })}</div> : null}
       <Cmds d={d} t={t} />
-      {d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
+      {isLaneCard(d) ? <LaneBody d={d} t={t} busy={busy} setBusy={setBusy} /> : d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
     </div>
   );
 }

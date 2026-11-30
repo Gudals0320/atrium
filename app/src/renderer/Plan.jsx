@@ -8,10 +8,10 @@
 // 사람이 바꾸면 판이 그 레인의 관리자에게 알린다(plan-notify.mjs, 설정 planNotify).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, wsName } from './store.js';
+import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago, agoText } from './lib/labels.js';
-import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES } from './lib/plans.js';
+import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, workSigOf } from './lib/plans.js';
 import { snoozeTimes, whenText } from './lib/decisions.js';
 
 const stop = (e) => e.stopPropagation();
@@ -21,23 +21,26 @@ function useNow(ms = 30000) { const [n, set] = useState(Date.now()); useEffect((
 const fail = (t, e) => toast(t('plan.fail', { error: errText(e) }), 'error');
 
 // ---------- 칩 ----------
-function Chip({ c, t, onOpen, small = false }) {
+function Chip({ c, t, onOpen, small = false, marks = false }) {
+  const st = marks && c.stall, gone = marks && c.gone; // P502: 영역 머리 칩만 멈춤·관리자 없음 표(관리자 칩은 그대로)
   return (
-    <button type="button" className={`mt-plan-chip nodrag${c.dim ? ' dim' : ''}${c.allChecked && !c.dim ? ' all' : ''}${small ? ' small' : ''}`} data-role="plan-chip" data-plan={c.planId} data-status={c.status} data-user-left={c.userLeft || undefined} data-all={c.allChecked ? '1' : undefined} data-plan-anchor="1"
-      title={t('plan.chipTitle', { name: c.name, status: t(`plan.status.${c.status}`), progress: c.code ? `${c.code} ${c.done}/${c.total}` : t('plan.noMsShort') }) + (c.userLeft ? ' · ' + t('plan.userLeftTitle', { n: c.userLeft }) : '') + (c.allChecked ? ' · ' + t('plan.allChecked') : '')}
+    <button type="button" className={`mt-plan-chip nodrag${c.dim ? ' dim' : ''}${c.allChecked && !c.dim ? ' all' : ''}${small ? ' small' : ''}`} data-role="plan-chip" data-plan={c.planId} data-status={c.status} data-user-left={c.userLeft || undefined} data-all={c.allChecked ? '1' : undefined} data-stall={st ? st.why : undefined} data-gone={gone ? '1' : undefined} data-plan-anchor="1"
+      title={t('plan.chipTitle', { name: c.name, status: t(`plan.status.${c.status}`), progress: c.code ? `${c.code} ${c.done}/${c.total}` : t('plan.noMsShort') }) + (c.userLeft ? ' · ' + t('plan.userLeftTitle', { n: c.userLeft }) : '') + (c.allChecked ? ' · ' + t('plan.allChecked') : '') + (st ? ' · ' + t('planWork.stall') + ' · ' + t(`planWork.stallWhy.${st.why}`) : '') + (gone ? ' · ' + t('planWork.goneTitle') : '')}
       onMouseDown={stop} onClick={(e) => { e.stopPropagation(); onOpen(c.planId, e.currentTarget); }}>
       <span className="mt-plan-ring" aria-hidden="true" />{c.code ? <><span className="mt-plan-cn">{c.name} </span>{`${c.code} ${c.done}/${c.total}`}</> : chipText(c)}{c.userLeft > 0 && !c.dim ? <i className="mt-plan-udot" aria-hidden="true" /> : null}
+      {st ? <span className="mt-plan-mark" data-role="plan-stall-mark">{t('planWork.stall')}</span> : null}{gone ? <span className="mt-plan-mark" data-role="plan-gone-mark">{t('planWork.gone')}</span> : null}
     </button>
   );
 }
 // 접은 칩("레인 n") → 누르면 레인 목록
-function FoldedChips({ chips, n, userLeft, allChecked, t, small = false, label = null }) {
+function FoldedChips({ chips, n, userLeft, allChecked, t, small = false, label = null, stalled = 0, gone = 0 }) {
   const [menu, setMenu] = useState(null);
   return (
     <>
       <button type="button" className={`mt-plan-chip nodrag fold${allChecked ? ' all' : ''}${small ? ' small' : ''}`} data-role="plan-chip-fold" data-count={n} data-plan-anchor="1" title={t('plan.foldedTitle', { n })}
         onMouseDown={stop} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: r.left, y: r.bottom + 4 }); }}>
         <span className="mt-plan-ring" aria-hidden="true" />{label || t('plan.folded', { n })}{userLeft > 0 ? <i className="mt-plan-udot" aria-hidden="true" /> : null}
+        {stalled ? <span className="mt-plan-mark" data-role="plan-stall-mark" data-count={stalled}>{t('planWork.stallN', { n: stalled })}</span> : null}{gone ? <span className="mt-plan-mark" data-role="plan-gone-mark" data-count={gone}>{t('planWork.goneN', { n: gone })}</span> : null}
       </button>
       {menu && <LaneMenu at={menu} chips={chips} t={t} close={() => setMenu(null)} />}
     </>
@@ -56,6 +59,7 @@ function LaneMenu({ at, chips, t, close }) {
       {chips.map((c) => (
         <button key={c.planId} type="button" className={`mt-plan-mi${c.dim ? ' dim' : ''}${c.allChecked && !c.dim ? ' all' : ''}`} data-action="plan-lane-open" data-plan={c.planId} onClick={() => { const a = box.current; close(); openPlanPanel(c.planId, a); }}>
           <b>{c.name}</b><span className="mono">{c.code ? `${c.code} ${c.done}/${c.total}` : '—'}</span>{c.userLeft > 0 && !c.dim ? <span className="mt-plan-mi-user">{t('plan.userN', { n: c.userLeft })}</span> : null}{c.dim ? <span className="mt-plan-mi-st">{t(`plan.status.${c.status}`)}</span> : null}
+          {c.stall ? <span className="mt-plan-mark" data-role="plan-stall-mark">{t('planWork.stall')}</span> : null}{c.gone ? <span className="mt-plan-mark" data-role="plan-gone-mark">{t('planWork.gone')}</span> : null}
         </button>
       ))}
     </div>,
@@ -70,7 +74,7 @@ export function LaneChips({ wsKey }) {
   const open = (id, el) => openPlanPanel(id, el, wsKey);
   return (
     <span className="mt-plan-chips" data-role="plan-chips" data-ws={wsKey} data-count={r.n} data-folded={r.folded ? '1' : undefined}>
-      {r.folded ? <FoldedChips chips={r.chips} n={r.n} userLeft={r.userLeft} allChecked={r.allChecked} t={t} /> : r.chips.map((c) => <Chip key={c.planId} c={c} t={t} onOpen={open} />)}
+      {r.folded ? <FoldedChips chips={r.chips} n={r.n} userLeft={r.userLeft} allChecked={r.allChecked} t={t} stalled={r.stalled || 0} gone={r.gone || 0} /> : r.chips.map((c) => <Chip key={c.planId} c={c} t={t} onOpen={open} marks />)}
     </span>
   );
 }
@@ -109,8 +113,9 @@ function PlanPanel({ p, lane }) {
   const [picked, setPicked] = useState(null);
   const [pos, setPos] = useState({ left: p.x, top: p.y });
   useEffect(() => { setPicked(null); setLogOpen(false); }, [lane.planId]);
-  // 문서와 기록: 열 때와 레인이 바뀔 때(rev)
-  useEffect(() => { let off = false; loadPlanDoc(lane.planId).then((v) => { if (!off) setLog(v.log || []); }).catch((e) => { if (!off) fail(t, e); }); return () => { off = true; }; }, [lane.planId, lane.rev]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 문서와 기록: 열 때와 레인이 바뀔 때(rev). P502: 일 상태가 바뀔 때도(P500의 일 줄은 rev를 올리지 않아 열린 판의 기록에 안 보였다). 서명은 문자열이라 다시 읽어도 되풀이되지 않는다
+  const workSig = useMemo(() => workSigOf(lane.work), [lane.work]);
+  useEffect(() => { let off = false; loadPlanDoc(lane.planId).then((v) => { if (!off) setLog(v.log || []); }).catch((e) => { if (!off) fail(t, e); }); return () => { off = true; }; }, [lane.planId, lane.rev, workSig]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     const w = el.offsetWidth || 520;
@@ -130,7 +135,9 @@ function PlanPanel({ p, lane }) {
     <div ref={box} className="mt-plan-panel" data-role="plan-panel" data-plan={lane.planId} data-ws={lane.wsKey} data-rev={lane.rev} style={{ left: pos.left, top: pos.top, maxHeight: `min(78vh, ${Math.max(240, window.innerHeight - pos.top - 12)}px)` }} onMouseDown={stop} onWheel={stop}>
       <div className="mt-plan-head">
         <b className="mt-plan-ws">{lane.workspace || wsName(lane.wsKey)}</b><span className="mt-plan-hsub">· {t('plan.head')}</span>
+        <StallMark lane={lane} t={t} now={now} />
         <span className="mt-plan-rev mono" data-role="plan-rev">{t('plan.rev', { rev: lane.rev, ago: lane.updatedAt ? agoText(lane.updatedAt, now) : '-', by })}</span>
+        <DriveSwitch lane={lane} t={t} />
         <button type="button" className="mt-dc-x" data-action="plan-close" aria-label={t('common.close')} onClick={closePlanPanel}>×</button>
       </div>
       {tabs.length > 1 && (
@@ -156,7 +163,7 @@ function PlanPanel({ p, lane }) {
               </span>
             ); })}
           </div>
-          {ms && <Milestone key={ms.code} m={ms} doc={doc} t={t} op={op} now={now} />}
+          {ms && <Milestone key={ms.code} m={ms} doc={doc} t={t} op={op} now={now} lane={lane} />}
         </> : <div className="mt-plan-none" data-role="plan-no-ms">{t('plan.noMs')}</div>}
         <div className="mt-plan-foot">
           {ms ? <AddItem ms={ms} t={t} op={op} /> : <span />}
@@ -175,10 +182,11 @@ function LaneBar({ lane, t }) {
   const o = lane.owner;
   const open = o && sessions.has(o.sessionId);
   const go = () => { if (o && open) { closePlanPanel(); const nav = getState().navigateTo; if (nav) nav(o.sessionId); } };
+  const need = lane.drive === true; // P502: 깨우기를 켠 레인의 관리자 없음·닫힘은 사람이 볼 것(내 차례 색)
   return (
     <div className="mt-plan-bar" data-role="plan-bar">
       <span className="dim">{t('plan.manager')}</span>
-      {o ? <button type="button" className={`mt-plan-owner${open ? '' : ' closed'}`} data-role="plan-owner" data-session={o.sessionId} disabled={!open} onClick={go}>@{o.name || '?'}{open ? '' : ' ' + t('plan.managerClosed')}</button> : <span className="mt-plan-owner none" data-role="plan-owner">{t('plan.noManager')}</span>}
+      {o ? <button type="button" className={`mt-plan-owner${open ? '' : ' closed'}${!open && need ? ' need' : ''}`} data-role="plan-owner" data-session={o.sessionId} data-need={!open && need ? '1' : undefined} title={!open && need ? t('planWork.goneTitle') : undefined} disabled={!open} onClick={go}>@{o.name || '?'}{open ? '' : ' ' + t('plan.managerClosed')}</button> : <span className={`mt-plan-owner none${need ? ' need' : ''}`} data-role="plan-owner" data-need={need ? '1' : undefined} title={need ? t('planWork.goneTitle') : undefined}>{t('plan.noManager')}</span>}
       <select className="mt-plan-sel" data-field="plan-owner" value="" title={t('plan.handOverTitle')} onChange={(e) => { const v = e.target.value; if (!v) return; planOwner(lane.planId, v === '-' ? null : v).then(() => toast(t('plan.handedOver', { name: lane.name }))).catch((er) => fail(t, er)); }}>
         <option value="">{t('plan.handOver')}</option>
         {cands.filter((s) => !o || s.sessionId !== o.sessionId).map((s) => <option key={s.sessionId} value={s.name}>@{s.name}</option>)}
@@ -208,7 +216,7 @@ function Metric({ m, t, onSave }) {
     </div>
   );
 }
-function Milestone({ m, doc, t, op, now }) {
+function Milestone({ m, doc, t, op, now, lane }) {
   const [more, setMore] = useState(false);
   const done = m.items.filter((x) => x.done).length;
   const user = m.items.filter((x) => x.who === 'user');
@@ -233,16 +241,17 @@ function Milestone({ m, doc, t, op, now }) {
         </div>
       )}
       <div className="mt-plan-items" data-role="plan-items">
-        {m.items.map((x) => <Item key={x.id} x={x} t={t} op={op} now={now} />)}
+        {m.items.map((x) => <Item key={x.id} x={x} t={t} op={op} now={now} lane={lane} />)}
         {!m.items.length && <div className="dim mt-plan-none">{t('plan.noItems')}</div>}
       </div>
     </div>
   );
 }
-function Item({ x, t, op, now }) {
+function Item({ x, t, op, now, lane }) {
   const [edit, setEdit] = useState(null);
   const save = () => { const e = edit; setEdit(null); const o = { op: 'itemEdit', id: x.id }; if (e.text.trim() !== x.text) o.text = e.text.trim(); if ((e.note || '').trim() !== (x.note || '')) o.note = e.note.trim(); if (o.text != null || o.note != null) op(o); };
   const done = !!x.done;
+  const wc = workChip(lane, x); // P502
   if (edit) return (
     <div className="mt-plan-item editing" data-role="plan-item" data-item={x.id}>
       <span className="mono dim mt-plan-iid">{x.id}</span>
@@ -258,7 +267,7 @@ function Item({ x, t, op, now }) {
       <input type="checkbox" className="mt-plan-check" data-action="plan-check" checked={done} title={done ? t('plan.uncheckTitle') : t('plan.checkTitle')} onChange={() => op(checkOp(x.id, !done), done ? t('plan.unchecked', { id: x.id }) : t('plan.checked', { id: x.id }))} />
       <span className="mono dim mt-plan-iid">{x.id}</span>
       <span className="mt-plan-itext">
-        <span className="mt-plan-it">{x.text}</span>
+        {wc ? <span className="mt-plan-iline"><span className="mt-plan-it">{x.text}</span><WorkChip wc={wc} x={x} t={t} now={now} /></span> : <span className="mt-plan-it">{x.text}</span>}{/* P502: 일이 있으면 글 뒤에 칩(글이 길면 칩이 다음 줄로) */}
         {x.note ? <span className="mt-plan-inote">{x.note}</span> : null}
         {done ? <span className="mt-plan-inote" data-role="plan-item-done">{t('plan.checkedBy', { by: x.done.by === 'user' ? t('plan.who.user') : '@' + x.done.by, ago: agoText(x.done.at, now) })}</span> : x.snoozeUntil && x.snoozeUntil > now ? <span className="mt-plan-inote">{t('plan.snoozedUntil', { when: whenText(x.snoozeUntil, now) })}</span> : null}
       </span>
@@ -283,6 +292,43 @@ function AddItem({ ms, t, op }) {
       <button type="button" className="mt-btn small primary" data-action="plan-add" disabled={!text.trim()} onClick={add}>{t('plan.add')}</button>
       <button type="button" className="mt-btn small ghost" data-action="plan-add-cancel" onClick={() => setOpen(false)}>×</button>
     </span>
+  );
+}
+
+// ---------- P502: 항목의 일 칩, 멈춤 표, 깨우기 스위치 ----------
+// 일 칩 "@w1 · 보고됨 +2". 누르면 그 세션으로(판에 없거나 같은 이름이 둘 이상이면 아무 일도 하지 않는다). title은 모든 일(최근 것부터)
+function WorkChip({ wc, x, t, now }) {
+  const sessions = useStore((st) => st.sessions);
+  const target = useMemo(() => sessionFor(sessions.values(), wc), [sessions, wc]);
+  const many = !target && wc.to && [...sessions.values()].filter((s) => (s.label || s.name) === wc.to || s.name === wc.to).length > 1;
+  const lines = [t('planWork.chipTitle', { id: x.id }), ...wc.units.map((u) => t('planWork.unit', { to: u.to || '?', state: t(`planWork.state.${u.state}`), ago: u.at ? agoText(u.at, now) : '-' }) + (u.reopen ? t('planWork.reopenUnit') : ''))];
+  lines.push(target ? t('planWork.go', { to: wc.to }) : many ? t('planWork.ambiguous', { to: wc.to }) : t('planWork.closed', { to: wc.to }));
+  const go = (e) => { e.stopPropagation(); if (!target) return; closePlanPanel(); const nav = getState().navigateTo; if (nav) nav(target); };
+  return (
+    <>
+      {wc.reopened ? <span className="mt-plan-reopen" data-role="plan-reopen" data-count={wc.reopened} title={t('planWork.reopened', { n: wc.reopened })}>↺</span> : null}
+      <button type="button" className={`mt-plan-work t-${wc.tone}${target ? '' : ' off'}`} data-role="plan-work" data-state={wc.state} data-tone={wc.tone} data-to={wc.to} data-more={wc.more || undefined} data-go={target ? '1' : '0'} aria-disabled={target ? undefined : 'true'} title={lines.join('\n')} onClick={go}>
+        @{wc.to} · {t(`planWork.state.${wc.state}`)}{wc.more ? <span className="mt-plan-work-more">+{wc.more}</span> : null}
+      </button>
+    </>
+  );
+}
+// 목표 판 머리의 멈춤 표(판이 stalled를 줄 때만)
+function StallMark({ lane, t, now }) {
+  const s = stallOf(lane);
+  if (!s) return null;
+  return <span className="mt-plan-mark head" data-role="plan-head-stall" data-why={s.why} title={t('planWork.stallTitle', { when: s.since ? agoText(s.since, now) : '-', why: t(`planWork.stallWhy.${s.why}`) })}>{t('planWork.stall')} · {t(`planWork.stallWhy.${s.why}`)}</span>;
+}
+// 깨우기 스위치(판이 drive 칸을 줄 때만). plan.drive { planId, on }
+function DriveSwitch({ lane, t }) {
+  const [busy, setBusy] = useState(false);
+  if (!hasDrive(lane)) return null;
+  const flip = async (on) => { setBusy(true); try { await planDrive(lane.planId, on); toast(t(on ? 'planWork.driveOn' : 'planWork.driveOff', { name: lane.name })); } catch (e) { fail(t, e); } setBusy(false); };
+  return (
+    <label className="mt-plan-drive" data-role="plan-drive" data-on={lane.drive ? '1' : '0'} title={t('planWork.driveTitle')}>
+      <input type="checkbox" className="mt-switch" role="switch" data-field="plan-drive" checked={lane.drive} disabled={busy} onChange={(e) => flip(e.target.checked)} />
+      <span>{t('planWork.drive')}</span>
+    </label>
   );
 }
 

@@ -3619,5 +3619,33 @@ export default {
   termGap: {
     copied: '복사했지만 일부 줄이 빠졌을 수 있습니다. 고르는 동안 화면이 너무 빨리 넘어갔습니다.',
   },
+  // P502: 목표 판 항목의 일 칩, 레인 멈춤·관리자 없음, 깨우기 스위치, 목표 레인 카드
+  planWork: {
+    state: { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '합침', failed: '실패', cancelled: '끊김' },
+    chipTitle: '{id}의 일(최근 것부터):',
+    unit: '@{to} · {state} · {ago}',
+    reopenUnit: ' (다시 엶)',
+    go: '눌러서 @{to}(으)로 갑니다',
+    closed: '@{to}은(는) 보드에 없어 갈 수 없습니다',
+    ambiguous: '@{to} 이름의 세션이 둘 이상입니다. 보드에서 여세요',
+    reopened: '{n}번 다시 엶: 체크한 뒤 다시 맡겼습니다',
+    stall: '멈춤',
+    stallWhy: { no_progress: '진행 없음', cap: '깨우기 상한' },
+    stallTitle: '{when}부터 보드가 이 레인을 멈춘 것으로 봅니다: {why}. 할 일 목록의 카드가 확인을 묻습니다.',
+    stallN: '멈춤 {n}',
+    gone: '관리자 없음',
+    goneTitle: '보드가 이 레인의 관리자를 깨우지만 열린 관리자가 없어 진행할 수 없습니다. 목표 판에서 넘기세요.',
+    goneN: '관리자 없음 {n}',
+    drive: '보드가 관리자를 깨움',
+    driveTitle: '켜면 진행이 있을 때 보드가 이 레인의 관리자를 깨웁니다(횟수 상한)',
+    driveOn: '{name}: 보드가 관리자를 깨웁니다',
+    driveOff: '{name}: 보드가 관리자를 깨우지 않습니다',
+    laneKind: '레인',
+    laneName: '레인 #{no} {name}',
+    laneQ: { no_progress: '레인 #{no} {name}: 진행 없이 멈췄습니다', cap: '레인 #{no} {name}: 깨우기 상한에 닿았습니다', orphan: '레인 #{no} {name}: 관리자가 없습니다' },
+    laneWhy: { no_progress: '진행 없음: 열린 항목이 남았는데 관리자가 쉬고 있습니다.', cap: '깨우기 상한: 사람 글 없이 보드가 관리자를 여러 번 깨웠습니다.', orphan: '관리자 없음: 관리자 세션이 닫혔거나 없어 레인이 움직이지 못합니다.' },
+    laneOpen: '레인 열기',
+    laneOpenTitle: '이 레인의 목표 판을 엽니다',
+  },
 };
 

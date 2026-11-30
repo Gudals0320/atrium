@@ -3615,5 +3615,33 @@ export default {
   termGap: {
     copied: 'Copied, but some lines may be missing: the screen moved too fast while selecting.',
   },
+  // P502: 목표 판 항목의 일 칩, 레인 멈춤·관리자 없음, 깨우기 스위치, 목표 레인 카드
+  planWork: {
+    state: { assigned: 'assigned', reported: 'reported', merging: 'merging', merged: 'merged', failed: 'failed', cancelled: 'cut off' },
+    chipTitle: 'Work on {id}, newest first:',
+    unit: '@{to} · {state} · {ago}',
+    reopenUnit: ' (reopened)',
+    go: 'Click to go to @{to}',
+    closed: '@{to} is not on the board, so there is nothing to go to',
+    ambiguous: 'More than one session is named @{to}; open it from the board',
+    reopened: 'Reopened {n}×: work was handed over again after the item was checked',
+    stall: 'stalled',
+    stallWhy: { no_progress: 'no progress', cap: 'wake limit' },
+    stallTitle: 'The board has seen this lane as stalled since {when}: {why}. A card in your to-do list asks you to look.',
+    stallN: 'stalled {n}',
+    gone: 'no manager',
+    goneTitle: 'The board wakes this lane\'s manager, but the lane has no open manager, so nothing can move. Hand it over in the goal panel.',
+    goneN: 'no manager {n}',
+    drive: 'Board wakes the manager',
+    driveTitle: 'When on, the board wakes this lane\'s manager when there is progress to act on (up to a limit)',
+    driveOn: '{name}: the board will wake the manager',
+    driveOff: '{name}: the board will not wake the manager',
+    laneKind: 'Lane',
+    laneName: 'Lane #{no} {name}',
+    laneQ: { no_progress: 'Lane #{no} {name}: stopped without progress', cap: 'Lane #{no} {name}: reached the wake limit', orphan: 'Lane #{no} {name}: no manager' },
+    laneWhy: { no_progress: 'No progress: open items are left and the manager is resting.', cap: 'Wake limit: the board woke the manager many times without a message from you.', orphan: 'No manager: the manager session is closed or missing, so the lane cannot move.' },
+    laneOpen: 'Open lane',
+    laneOpenTitle: 'Open this lane\'s goal panel',
+  },
 };
 
