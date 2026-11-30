@@ -360,6 +360,7 @@ export class Decisions {
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
     try { if (this.b.touch) this.b.touch(s); } catch {}
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: d.options.includes(text), auto: d.auto, timing: tm.timing, timingBy: tm.by });
+    if (d.lane && this.b.plans && this.b.plans.contract) try { this.b.plans.contract.agreeByCard(d, text, via); } catch (e) { this.b.log('lane agree error', e && e.stack); } // P503: 합의 카드의 "합의" → doc.agreed(답은 아래 길대로 관리자에게)
     const f = this.settle(s.sessionId);
     this.changed();
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;
@@ -369,9 +370,9 @@ export class Decisions {
   claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
   unclaim(id) { if (this.claims) this.claims.delete(Number(id)); }
   // 판이 만드는 결정 카드(그 세션의 카드 목록에 뜬다. 에이전트 상한에 세지 않는다) → 카드
-  boardCard(sessionId, { question, options = [], why = null } = {}) {
+  boardCard(sessionId, { question, options = [], why = null, lane = null } = {}) { // P503: lane(레인 합의 카드)
     const s = this.b.sessions.get(sessionId);
-    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now() });
+    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now(), lane });
     this.b.store.addEvent(sessionId, 'decision_ask', { id: d.id, by: 'board' });
     if (s) this.push(s, d);
     this.changed();
