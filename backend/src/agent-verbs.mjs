@@ -306,7 +306,7 @@ export class AgentVerbs {
     const turnOf = () => t.rt.turn || {};
     let s = sum();
     for (;;) {
-      if (waiter && waiter.got) { s = sum(); status = 'done'; break; } // P180: done이 왔다(끊긴 명령보다 먼저 본다)
+      if (waiter && waiter.got) { s = sum(); status = waiter.got.checking ? 'checking' : 'done'; break; } // P180: done이 왔다(끊긴 명령보다 먼저 본다). P506: 검증 봇이 확인 중이면 checking(값 없음)
       if (gone()) { status = 'aborted'; break; }
       s = sum();
       if (!s) { status = 'closed'; break; }
@@ -340,9 +340,12 @@ export class AgentVerbs {
     const row = deliveryId ? b.store.getDelivery(deliveryId) : null;
     const st = s ? s.state : 'closed';
     // P180: 기다리는 동안 받은 done 값(이 기다림이 가져갔다), 없으면 앞서 가져온 값
-    const got = waiter && waiter.got ? waiter.got : null;
-    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
-    const answer = got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
+    let got = waiter && waiter.got ? waiter.got : null;
+    let unit;
+    if (got && got.checking) { const tr = b.store.getTry(got.tryId); unit = { id: tr ? tr.unitId : null, tryId: got.tryId, status: 'checking', result: null, text: null, claimedBy: 'checker', alreadyDelivered: false, check: got.check, line: got.line }; got = null; } // P506
+    else unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
+    if (unit && unit.status === 'checking') status = 'checking'; // P506: 확인 중·붙잡힌 일은 값을 주지 않는다(통과하면 대기열로)
+    const answer = status === 'checking' ? null : got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
     const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: `atrium answer ${t.name} <번호|"글">` } : {}) } : null, // P384: 질문 창은 부모가 답한다
       error: status === 'error' && s && s.error ? { type: s.error.type || null, message: clip(s.error.message, 300) } : null,
       delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name) };

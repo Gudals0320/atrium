@@ -129,7 +129,7 @@ export const VERBS = [
 export const EXIT = { ok: 0, refused: 1, usage: 2, timeout: 3 };
 export const VERB_NAMES = VERBS.map((v) => v.name).filter((n) => n !== 'help');
 // P116: atrium wait의 결과(status)
-export const WAIT_STATUS = ['done', 'idle', 'waiting', 'timeout', 'failed', 'unconfirmed', 'closed', 'exited', 'sleeping', 'error'];
+export const WAIT_STATUS = ['done', 'idle', 'waiting', 'timeout', 'failed', 'unconfirmed', 'closed', 'exited', 'sleeping', 'error', 'checking']; // P506: checking(검증 봇이 확인 중·붙잡음, 값 없음)
 
 // P156: 띄울 때 관계를 고르는 안내(짧은 help, --long, 스킬, 판의 짧은 안내가 같은 뜻을 말한다)
 // P360: 되살리기·갈라 열기는 사람이 시킬 때만(스킬·판 안내문·help가 같은 뜻)

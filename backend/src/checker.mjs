@@ -206,6 +206,9 @@ export function heldText({ held, bot, child, src, unitId, round, rounds, lane, t
   if (report) out.push('', '기록 ' + report);
   return out.join('\n');
 }
+export const passedLine = (id) => '[Atrium 보드] 이 끝 커밋은 이미 확인을 통과했다(확인 일 ' + id + ').';
+export const skipLine = (fx) => '[Atrium 보드] 이 저장소에서 검증 봇이 꺼져 다시 확인(확인 ' + ((fx && fx.round) || 1) + '/' + ((fx && fx.rounds) || CHECK_ROUNDS_DEFAULT) + ' 다음)을 건너뛰었다(앞 확인 ' + ((fx && fx.check) || '?') + ').';
+export const followLine = (id) => '같은 끝 커밋의 확인 ' + id + '을 따랐다';
 export const fallbackLine = (why) => '[Atrium 보드] 검증 봇이 확인하지 못해 그대로 보냈다(' + why + ').';
 export const passLine = ({ bot, round, rounds, report }) => '[Atrium 보드] 검증 봇 @' + bot + ' 확인 통과(확인 ' + round + '/' + rounds + ')' + (report ? '. 보고서 ' + report : '') + '.';
 export const goLine = ({ why }) => '[Atrium 보드] 맡긴 세션이 붙잡힌 확인을 넘겼다: ' + String(why).replace(/[.。]+$/, '') + '.';
@@ -232,6 +235,8 @@ export class Checker {
     this.spawning = new Map(); // 워크스페이스 → 띄우는 약속
     this.termWaiting = new Set();
     this._recoverT = null;
+    this.termWaits = new Map(); // 터미널 서버 기다림 타이머 → 끝내기(stop이 지운다)
+    this.stopped = false;
     if (b.adapter && typeof b.adapter.on === 'function') b.adapter.on('connected', () => this.recoverSoon('connected'));
   }
   store() { return this.b.store; }
@@ -239,7 +244,13 @@ export class Checker {
   emit(e, v) { try { if (this.b.api && this.b.api.broadcast) this.b.api.broadcast(e, v); } catch {} }
   settings() { const f = this.b.features; const find = (id) => (f && f.launchers ? f.launchers.find(id) : null); if (this._settings) return resolveBotSettings({ ...DEFAULTS, ...this._settings() }, find); try { return f && f.settings ? resolveBotSettings(f.settings.get(), find) : DEFAULTS; } catch { return DEFAULTS; } }
   nameOf(id) { return this.units.nameOf(id); }
-  stop() { if (this._recoverT) { clearTimeout(this._recoverT); this._recoverT = null; } }
+  // 판을 끌 때: 다시 보기 타이머와 터미널 서버 기다림을 멈춘다(기다리던 띄우기는 연결 안 됨으로 끝나 일을 붙잡아 둔다)
+  stop() {
+    this.stopped = true;
+    if (this._recoverT) { clearTimeout(this._recoverT); this._recoverT = null; }
+    for (const [t, done] of this.termWaits) { clearTimeout(t); done(false); }
+    this.termWaits.clear();
+  }
   // ---------- 기록 ----------
   meta(k) { return this.store().getMeta(k) || {}; }
   recs() { return this.meta(META_RECS); }
@@ -276,25 +287,31 @@ export class Checker {
     const ws = child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     if (!root) return null;
     const cfg = readCheckConfig(root);
-    if (!cfg.config.on) return null;
     const fx = unit.origin === 'check_fix' && unit.meta && unit.meta.checkFix ? unit.meta.checkFix : null;
+    if (!cfg.config.on) return fx ? { route: false, unitId: unit.id, fixEnd: true, line: skipLine(fx) } : null; // 고치는 동안 꺼졌다: 다시 확인을 건너뛰고 원래 길 + 한 줄
     const round = fx ? fx.round + 1 : 1; const rounds = fx ? fx.rounds : cfg.config.rounds;
     let merge = null;
     try { merge = this.b.merger ? await this.b.merger.planFor(child, unit) : null; } catch (e) { this.log('check merge plan ' + e.message); merge = null; }
     const probe = merge && merge.probe && merge.probe.isWorktree && merge.probe.tip ? merge.probe : null;
     let base = null, snap = null;
     if (probe) [base, snap] = await Promise.all([merge.target ? mergeBaseOf(probe.root, merge.target, probe.tip).catch(() => null) : null, treeSnap(probe.root).catch(() => null)]);
-    return { route: true, unitId: unit.id, ws, root, cfg, round, rounds, fix: fx, links,
+    // 같은 워커·브랜치·끝 커밋의 다른 일: 이미 통과했으면 봇을 건너뛰고 원래 길 + 한 줄, 아직 확인 중이면 그 확인 뒤에 붙어 판정을 따른다
+    const same = probe ? this.sameTip(child, unit, probe) : { passed: null, open: null };
+    if (same.passed) return { route: false, unitId: unit.id, passed: same.passed, mergePlan: merge, line: passedLine(same.passed.id) };
+    return { route: true, unitId: unit.id, ws, root, cfg, round, rounds, fix: fx, links, mergePlan: merge, follow: same.open ? same.open.id : null,
       merge: merge ? { route: !!merge.route, why: merge.why || null, target: merge.target || null } : null,
       git: probe ? { worktree: slash(probe.root), branch: probe.branch, tip: probe.tip, base, snap } : null, cwd: (child.rt && child.rt.cwd) || child.cwd || null };
   }
   // 같은 일, 또는 같은 하위의 같은 브랜치·끝 커밋을 보는 열린·통과한 확인 일
-  dupOf(child, unit, g) {
-    const st = this.store();
-    const same = st.checkUnitOf(unit.id);
-    if (same && same.status === 'open') return same;
-    if (!g || !g.tip) return null;
-    return st.checkUnitsOfChild(child.sessionId).find((u) => { const m = u.meta.check; return m.tip === g.tip && m.branch === g.branch && (u.status === 'open' || m.verdict === 'pass'); }) || null;
+  // 같은 일이 자기 확인이 열린 동안 다시 닫힐 때만 흡수한다(다른 일의 done은 삼키지 않는다)
+  dupOf(child, unit) {
+    const same = this.store().checkUnitOf(unit.id);
+    return same && same.status === 'open' ? same : null;
+  }
+  // 같은 워커·브랜치·끝 커밋을 본 다른 일의 확인: 통과한 것(passed)과 열린 것(open, 따라 붙은 것은 빼고 맨 앞)
+  sameTip(child, unit, probe) {
+    const list = this.store().checkUnitsOfChild(child.sessionId).filter((u) => { const m = u.meta.check; return u.source !== unit.id && m.tip === probe.tip && m.branch === probe.branch; });
+    return { passed: list.find((u) => u.meta.check.verdict === 'pass') || null, open: list.find((u) => u.status === 'open' && !u.meta.check.follow && !u.meta.check.followFix) || null };
   }
   laneOf(links) {
     if (!links || !links.length) return null;
@@ -307,7 +324,7 @@ export class Checker {
   take(plan, child, unit, text) {
     const st = this.store();
     const childName = shownName(child) || child.name;
-    const dup = this.dupOf(child, unit, plan.git);
+    const dup = this.dupOf(child, unit);
     if (dup) {
       st.addEvent(child.sessionId, 'check_dup', { unitId: dup.id, source: unit.id, tip: plan.git ? plan.git.tip : null });
       this.log('check dup ' + dup.id + ' @' + childName);
@@ -320,7 +337,7 @@ export class Checker {
     const c = { src: unit.id, first: plan.fix ? plan.fix.first : unit.id, child: childName, childId: child.sessionId, parentId: unit.from, ws: plan.ws, root: slash(plan.root),
       round: plan.round, rounds: plan.rounds, branch: g.branch || null, tip: g.tip || null, base: g.base || null, worktree: g.worktree || null, snap: g.snap || null,
       target: plan.merge ? plan.merge.target : null, merge: !!(plan.merge && plan.merge.route), lane, prev: prev ? prev.id : null, prevBot: prev ? prev.to || null : null,
-      held: null, verdict: null, guide: plan.cfg.config.guide || null };
+      held: null, verdict: null, guide: plan.cfg.config.guide || null, ...(plan.follow ? { follow: plan.follow } : {}) };
     let laneLines = [];
     try { const r = lane ? st.getPlan(lane.planId) : null; laneLines = r ? laneLinesFor(r.doc, lane.items) : []; } catch (e) { this.log('check lane lines ' + e.message); }
     const pm = prev ? prev.meta.check : null;
@@ -331,6 +348,8 @@ export class Checker {
     st.addEvent(child.sessionId, 'check_job', { unitId: cu.id, src: unit.id, round: c.round });
     this.log('check ' + cu.id + ' @' + childName + ' round ' + c.round + '/' + c.rounds + ' (' + plan.ws + ')');
     this.sleepWorker(child);
+    if (plan.follow) { this.changed(plan.ws); return { unit: cu.id, bot: null, round: c.round, rounds: c.rounds, follow: plan.follow }; } // 같은 끝 커밋의 열린 확인 뒤에 붙는다(봇에게 넣지 않는다)
+    if (plan.fix) this.refollow(unit.id, cu.id); // 고칠 것을 기다리던 따라 붙은 확인은 이 다시 확인을 따른다
     // 다시 확인은 앞 확인을 한 봇이 살아 있으면 그 세션(워크스페이스마다 봇이 하나라 지금 봇과 같다), 아니면 새 봇
     const s = this.sessionOfWs(plan.ws);
     if (s && !this.retiring.has(s.sessionId)) this.assign(st.getUnit(cu.id), s);
@@ -364,7 +383,8 @@ export class Checker {
   }
   async _ensure(ws) {
     const st = this.store();
-    const waiting = () => st.unassignedCheckUnits().filter((u) => u.meta && u.meta.check && u.meta.check.ws === ws);
+    if (this.stopped) return null;
+    const waiting = () => st.unassignedCheckUnits().filter((u) => u.meta && u.meta.check && u.meta.check.ws === ws && !u.meta.check.follow && !u.meta.check.followFix); // 따라 붙은 확인은 봇에게 넣지 않는다
     if (!waiting().length) return null;
     let s = this.sessionOfWs(ws);
     try {
@@ -417,15 +437,19 @@ export class Checker {
     const a = this.b.adapter;
     if (!a || a.connected !== false) return Promise.resolve(true);
     if (typeof a.once !== 'function') return Promise.resolve(false);
+    if (this.stopped) return Promise.resolve(false);
     return new Promise((res) => {
       let t = null;
-      const on = () => { if (t) clearTimeout(t); res(true); };
+      const done = (v) => { if (t) { clearTimeout(t); this.termWaits.delete(t); } (a.off || a.removeListener).call(a, 'connected', on); res(v); };
+      const on = () => done(true);
       a.once('connected', on);
-      t = setTimeout(() => { (a.off || a.removeListener).call(a, 'connected', on); res(a.connected !== false); }, ms);
+      t = setTimeout(() => done(a.connected !== false), ms);
+      if (t.unref) t.unref();
+      this.termWaits.set(t, done);
     });
   }
   recoverSoon(why) {
-    if (this._recoverT) return;
+    if (this._recoverT || this.stopped) return;
     this._recoverT = setTimeout(() => { this._recoverT = null; this.recover(why).catch((e) => this.log('checker recover ' + e.message)); }, this.recoverDelayMs);
     if (this._recoverT.unref) this._recoverT.unref();
   }
@@ -435,6 +459,7 @@ export class Checker {
     for (const u of st.openCheckUnits()) {
       const ws = u.meta && u.meta.check && u.meta.check.ws;
       if (!ws) continue;
+      if (u.meta.check.follow || u.meta.check.followFix) { this.recoverFollower(u); continue; } // 따라 붙은 확인: 앞 확인이 이미 끝났으면 그 판정을 따른다
       if (!u.to) { wss.add(ws); continue; }
       const s = this.b.sessions.get(u.to);
       if (s && !s.closedAt) continue;
@@ -517,7 +542,9 @@ export class Checker {
     st.updateUnit(cu.id, { status: 'cancelled', closedAt: now, meta: { ...cur.meta, check: { ...cur.meta.check, verdict: 'fallback', fallback: { at: now, why: String(why) } } } });
     st.addEvent(cur.meta.check.childId || null, 'check_done', { unitId: cu.id, src: cur.meta.check.src, round: cur.meta.check.round, verdict: 'fallback', ms: now - cur.createdAt });
     this.log('check ' + cu.id + ' fallback: ' + why);
-    return this.release(st.getUnit(cu.id), [fallbackLine(why)], { notify: true });
+    const out = await this.release(st.getUnit(cu.id), [fallbackLine(why)], { notify: true });
+    this.settleFollowers(st.getUnit(cu.id), 'fallback', { why });
+    return out;
   }
 
   // ---------- 봇이 확인 일을 닫았다(work-units done, 동기) ----------
@@ -535,7 +562,7 @@ export class Checker {
     Object.assign(m, { bot, botId: caller.sessionId, said: clip(String(text || ''), 4000), report, closedAt: now });
     let verdict, held = null, why = null, noticeDeliveryId = null, claimedBy = 'record', touch = true;
     const parent = b.sessions.get(cu.from) || null;
-    const sendParent = (t) => { if (!parent || !b.queue) return null; const d = b.queue.enqueue(parent.sessionId, t); claimedBy = 'checker'; noticeDeliveryId = d.deliveryId; return d; };
+    const sendParent = (t, to = parent) => { if (!to || !b.queue) return null; const d = b.queue.enqueue(to.sessionId, t); claimedBy = 'checker'; noticeDeliveryId = d.deliveryId; return d; };
     if (said === 'ok') {
       why = this.invalidWhy(m, pre);
       if (why) { verdict = 'invalid'; held = 'invalid'; }
@@ -563,9 +590,11 @@ export class Checker {
       m.fixUnit = made.unit.id;
       touch = false; // 고치는 중은 돌려보낸 일의 이음이 적는다(원래 일에 같은 줄을 두 번 쓰지 않는다)
     } else {
-      sendParent(heldText({ held, bot, child: m.child, src: m.src, unitId: cu.id, round: m.round, rounds: m.rounds, lane: m.lane, text, report, why }));
+      const to = this.heldTo(cu);
+      if (to) { sendParent(heldText({ held, bot, child: m.child, src: m.src, unitId: cu.id, round: m.round, rounds: m.rounds, lane: m.lane, text, report, why }), to); m.heldTo = to.sessionId; }
     }
     st.updateUnit(cu.id, { meta: { ...cu.meta, check: m } });
+    this.settleFollowers(st.getUnit(cu.id), verdict, { fixUnit: m.fixUnit || null });
     st.addEvent(m.childId || null, 'check_done', { unitId: cu.id, src: m.src, round: m.round, verdict, ms: now - cu.createdAt });
     this.log('check ' + cu.id + ' ' + verdict + ' by ' + bot);
     this.changed(m.ws);
@@ -577,9 +606,23 @@ export class Checker {
     const st = this.store();
     const u = st.getUnit(id);
     if (u && u.origin === 'check') return u;
-    if (u) { const c = st.checkUnitOf(u.id); if (c) return c; }
-    return st.checkUnitsOfFirst(id)[0] || null;
+    let cu = u ? st.checkUnitOf(u.id) : null;
+    if (!cu) cu = st.checkUnitsOfFirst(id)[0] || null;
+    if (!cu) return null;
+    const latest = st.checkUnitsOfFirst(cu.meta.check.first)[0]; // 그 고리의 마지막 확인(확인 2/2에서 붙잡혔으면 그것)
+    return latest && latest.createdAt >= cu.createdAt ? latest : cu;
   }
+  // 이 확인 일의 레인 관리자(지금 레인 주인) 세션 ID | null
+  laneOwnerOf(cu) { const l = cu.meta.check.lane; const r = l ? this.store().getPlan(l.planId) : null; return r && !r.deletedAt ? r.owner || null : null; }
+  // 붙잡힘 글을 받을 세션: 맡긴 세션이 열려 있고 레인 주인이거나 주인이 없으면 맡긴 세션, 아니면 지금 레인 관리자, 그도 없으면 맡긴 세션(열려 있으면)
+  heldTo(cu) {
+    const b = this.b; const open = (id) => { const s = id ? b.sessions.get(id) : null; return s && !s.closedAt ? s : null; };
+    const parent = open(cu.from); const ownerId = this.laneOwnerOf(cu); const owner = open(ownerId);
+    if (parent && (!ownerId || ownerId === cu.from)) return parent;
+    return owner || parent || null;
+  }
+  // 레인의 붙잡힌 확인 수(관리자 없음 카드)
+  heldOfLane(planId) { return this.store().checkUnitsClosedSince(0).filter((u) => { const m = u.meta.check; return m.held && !m.go && m.lane && Number(m.lane.planId) === Number(planId); }).length; }
   async verb(caller, o = {}) {
     const action = String(o.action || '');
     if (action !== 'go') throw apiError('bad_request', '사용: atrium check go <일 ID> --why "<까닭>"');
@@ -590,7 +633,8 @@ export class Checker {
     const cu = this.findHeld(id);
     if (!cu) throw apiError('not_found', '그 ID의 확인 일이 없다: ' + id + '. 붙잡힌 일은 atrium items의 check 칸에 보인다.');
     const m = cu.meta.check;
-    if (cu.from !== caller.sessionId) throw apiError('not_yours', '그 일은 @' + this.nameOf(cu.from) + '가 맡겼다. 붙잡힌 확인은 그 일을 맡긴 세션만 넘긴다.');
+    const ownerId = this.laneOwnerOf(cu);
+    if (cu.from !== caller.sessionId && ownerId !== caller.sessionId) throw apiError('not_yours', '그 일은 @' + this.nameOf(cu.from) + '가 맡겼다. 붙잡힌 확인은 그 일을 맡긴 세션이나 그 레인의 관리자' + (ownerId ? '(@' + this.nameOf(ownerId) + ')' : '') + '만 넘긴다.');
     if (!m.held || m.go) throw apiError('not_held', '그 확인은 붙잡혀 있지 않다(' + (m.go ? '이미 넘겼다' : cu.status === 'open' ? '확인 중' : '판정 ' + (m.verdict || '없음')) + ').');
     const now = Date.now();
     const go = { at: now, by: shownName(caller) || caller.name, why: clip(why, 300) };
@@ -598,6 +642,56 @@ export class Checker {
     this.store().addEvent(caller.sessionId, 'check_go', { src: m.src, unitId: cu.id, held: m.held });
     const r = await this.release(this.store().getUnit(cu.id), [goLine(go)]);
     return { unit: cu.id, src: m.src, held: m.held, path: r.path, ...(r.merge ? { merge: r.merge } : {}) };
+  }
+
+  // ---------- 같은 끝 커밋의 확인을 따르는 확인(follow) ----------
+  followersOf(pred) { return this.store().openCheckUnits().filter((u) => pred(u.meta.check)); }
+  // 앞 확인이 닫혔다: 고칠 것이면 그 돌려보낸 일의 다시 확인을 기다리고, 그 밖은 같은 판정으로 닫는다
+  settleFollowers(leader, verdict, { fixUnit = null, why = null } = {}) {
+    if (!leader) return;
+    for (const u of this.followersOf((m) => m.follow === leader.id)) {
+      if (verdict === 'fix' && fixUnit) { this.store().updateUnit(u.id, { meta: { ...u.meta, check: { ...u.meta.check, follow: null, followFix: fixUnit } } }); continue; }
+      this.closeFollower(u, verdict, leader, why);
+    }
+  }
+  // 고칠 것을 기다리던 확인이 그 다시 확인을 따른다
+  refollow(fixUnitId, cuId) { for (const u of this.followersOf((m) => m.followFix === fixUnitId)) this.store().updateUnit(u.id, { meta: { ...u.meta, check: { ...u.meta.check, followFix: null, follow: cuId } } }); }
+  closeFollower(u, verdict, leader, why = null) {
+    const st = this.store(); const now = Date.now();
+    const lm = (leader && leader.meta && leader.meta.check) || {};
+    const m = { ...u.meta.check, follow: null, followFix: null, followed: leader ? leader.id : null, closedAt: now };
+    const note = leader ? followLine(leader.id) : null;
+    if (verdict === 'pass') {
+      m.verdict = 'pass';
+      st.updateUnit(u.id, { status: 'done', closedAt: now, meta: { ...u.meta, check: m } });
+      this.release(st.getUnit(u.id), m.merge ? [] : ['[Atrium 보드] ' + note + ': 확인 통과.']).catch((e) => this.log('check follow ' + e.message));
+    } else if (CHECK_HELD.includes(verdict)) {
+      Object.assign(m, { verdict, held: verdict, why: lm.why || note });
+      st.updateUnit(u.id, { status: 'failed', closedAt: now, meta: { ...u.meta, check: m } });
+      const to = this.heldTo(u);
+      if (to && this.b.queue) { this.b.queue.enqueue(to.sessionId, heldText({ held: verdict, bot: lm.bot || '?', child: m.child, src: m.src, unitId: u.id, round: m.round, rounds: m.rounds, lane: m.lane, text: note, report: lm.report || null, why: m.why })); m.heldTo = to.sessionId; st.updateUnit(u.id, { meta: { ...u.meta, check: m } }); }
+      if (u.source && this.units.laneTouch) this.units.laneTouch(u.source);
+    } else {
+      const w = why || (leader ? note + '(' + (lm.verdict || verdict) + ')' : '다시 확인 없이 고칠 것이 끝났다');
+      Object.assign(m, { verdict: 'fallback', fallback: { at: now, why: w } });
+      st.updateUnit(u.id, { status: 'cancelled', closedAt: now, meta: { ...u.meta, check: m } });
+      this.release(st.getUnit(u.id), [fallbackLine(w)], { notify: true }).catch((e) => this.log('check follow ' + e.message));
+    }
+    st.addEvent(m.childId || null, 'check_done', { unitId: u.id, src: m.src, round: m.round, verdict: m.verdict, ms: now - u.createdAt });
+  }
+  // 판을 다시 켰을 때 따라 붙은 확인: 앞 확인이나 고칠 것이 이미 끝났으면 그 판정을 따른다
+  recoverFollower(u) {
+    const st = this.store(); const m = u.meta.check;
+    if (m.follow) { const l = st.getUnit(m.follow); if (!l) return this.closeFollower(u, 'fallback', null, '따르던 확인이 없다'); if (l.status !== 'open') { const v = l.meta.check.verdict; if (v === 'fix' && l.meta.check.fixUnit) { st.updateUnit(u.id, { meta: { ...u.meta, check: { ...m, follow: null, followFix: l.meta.check.fixUnit } } }); return this.recoverFollower(st.getUnit(u.id)); } return this.closeFollower(u, v || 'fallback', l); } return; }
+    if (m.followFix) { const next = st.checkUnitOf(m.followFix); if (next) { this.refollow(m.followFix, next.id); return this.recoverFollower(st.getUnit(u.id)); } const f = st.getUnit(m.followFix); if (!f || f.status !== 'open') return this.closeFollower(u, 'fallback', null, '다시 확인 없이 고칠 것이 끝났다'); }
+  }
+  // 돌려보낸 일이 다시 확인 없이 끝났다(실패로 닫음, 워커가 닫힘·끝남, 고치는 동안 검증 봇이 꺼짐): 기다리던 확인을 원래 길로, 봇의 수명을 다시 본다
+  onFixEnd(fu, why) {
+    if (!fu || fu.origin !== 'check_fix') return;
+    for (const u of this.followersOf((m) => m.followFix === fu.id)) this.closeFollower(u, 'fallback', null, why);
+    const ws = fu.meta && fu.meta.checkFix && fu.meta.checkFix.ws;
+    const s = ws ? this.sessionOfWs(ws) : null;
+    if (s && !this.store().openTryOf(s.sessionId) && !this.retiring.has(s.sessionId)) { const st = this.b.summary ? this.b.summary(s).state : null; if (st === 'ready' || st === 'error') this.lifecycle(s).catch((e) => this.log('checker lifecycle ' + e.message)); else this.pendingCheck.add(s.sessionId); }
   }
 
   // ---------- 레인(lane-work) ----------
@@ -664,7 +758,7 @@ export class Checker {
       try { st.addEvent(sid, 'checker_retire', { workspace: ws, why, jobs: rec ? rec.jobs : null }); } catch {}
       this.log('checker ' + (ws || '?') + ' retired ' + s.name + ' (' + why + ')');
     } finally { this.retiring.delete(sid); this.pendingCheck.delete(sid); }
-    if (ws) { this.changed(ws); if (st.unassignedCheckUnits().some((u) => u.meta.check.ws === ws)) await this.ensure(ws); }
+    if (ws) { this.changed(ws); if (st.unassignedCheckUnits().some((u) => u.meta.check.ws === ws && !u.meta.check.follow && !u.meta.check.followFix)) await this.ensure(ws); }
     return { retired: s.name, why };
   }
   // 일 표가 봇의 닫힘을 볼 때(units.onClosed가 줄 선 일을 취소하기 전에): 확인 중이던 일은 원래 길 + 한 줄, 줄 선 일은 새 봇에게
