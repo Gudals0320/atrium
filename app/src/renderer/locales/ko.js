@@ -3165,7 +3165,7 @@ export default {
   bots: {
     tab: '봇',
     note: '봇은 보드가 스스로 띄워 쓰는 보조 에이전트입니다. 봇마다 켜기와 쓸 런처를 정합니다.',
-    name: { merge: '병합 봇', todoTidy: '할 일 정리 봇' },
+    name: { merge: '병합 봇', todoTidy: '할 일 정리 봇', checker: '검증 봇' },
     launcher: '런처',
     launchers: '런처',
     harnesses: '하네스(런처 없이)',
@@ -3622,7 +3622,7 @@ export default {
   },
   // P502: 목표 판 항목의 일 칩, 레인 멈춤·관리자 없음, 깨우기 스위치, 목표 레인 카드
   planWork: {
-    state: { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김' }, // 사전은 "합침"을 쓰지 않는다(P313)
+    state: { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김', checking: '확인 중', fixing: '고치는 중', held: '결정 기다림' }, // 사전은 "합침"을 쓰지 않는다(P313). P508: 검증 봇 셋
     chipTitle: '{id}의 일(최근 것부터):',
     unit: '@{to} · {state} · {ago}',
     reopenUnit: ' (다시 엶)',
@@ -3649,15 +3649,17 @@ export default {
     laneOpenTitle: '이 레인의 목표 판을 엽니다',
     laneIgnored: '레인 #{no} {name} 카드를 무시했습니다',
     laneRaised: '레인 #{no} {name} 카드를 꺼냈습니다',
+    roundTitle: '확인 {round}번째(이 일은 {rounds}번까지 확인합니다)', // P508
+    heldTitle: '레인 관리자가 정할 차례입니다: 확인에서 결정이 필요한 것이 나왔습니다',
   },
-  // P505: 레인 계약(하지 않는 것·제약·가정·끝내는 때·합의)과 마일스톤 기준. 됐다/안 됐다는 확인 카드 글(userTasks.ok·fail)을 쓴다
+  // P505: 레인 계약(하지 않는 것·지킬 것·가정·끝내는 때·합의)과 마일스톤 기준. 됐다/안 됐다는 확인 카드 글(userTasks.ok·fail)을 쓴다
   planContract: {
     head: '계약',
     notAgreed: '합의 전',
     notAgreedTitle: '아직 이 계약에 합의하지 않았습니다. 관리자가 보낸 합의 카드에서 답합니다(레인은 막히지 않습니다)',
     agreed: '합의함 · {when}',
     agreedTitle: '{when} 합의함(rev {rev})',
-    kind: { out: '하지 않는 것', must: '제약', assumed: '가정' },
+    kind: { out: '하지 않는 것', must: '지킬 것', assumed: '가정' }, // P508: 명령(--kind must)의 말 "지킬 것"
     stop: '끝내는 때',
     why: '까닭: {why}',
     noWhy: '까닭 없음',
@@ -3691,7 +3693,42 @@ export default {
     evMissing: '파일이 없어 열 수 없습니다',
     byBoard: '보드',
     more: '사람 몫 {n}개 더',
-    what: { crit: '기준', bound: '계약 줄', out: '하지 않는 것', must: '제약', assumed: '가정', stop: '끝내는 때', ms: '마일스톤', close: '닫음', import: '가져오기', goal: '목표 문장' },
+    what: { crit: '기준', bound: '계약 줄', out: '하지 않는 것', must: '지킬 것', assumed: '가정', stop: '끝내는 때', ms: '마일스톤', close: '닫음', import: '가져오기', goal: '목표 문장' },
+    // P508: 확인 요청(ready)이 온 사람 몫 기준만 됐다/안 됐다를 묻는다. 됐다·합의는 그 자리에서 한 번 더 묻는다
+    beforeAsk: '요청 전',
+    beforeAskTitle: '관리자가 볼 것이 준비되면 확인을 요청합니다. 그때 여기서 됐다 / 안 됐다를 누릅니다',
+    ready: '확인 요청 · {by} · {when}',
+    readyNote: '요청: {note}',
+    okConfirm: '됐다로 확인',
+    okConfirmTitle: '이 기준이 됐다고 적습니다. 적은 뒤에는 여기서 되돌릴 수 없습니다',
+    agree: '합의',
+    agreeTitle: '관리자가 물은 합의 카드에 여기서 답합니다',
+    agreeWait: '관리자가 물으면 여기서 합의합니다',
+    agreeQ: '이 계약에 합의합니다: {parts}',
+    agreeParts: { out: '하지 않는 것 {n}', must: '지킬 것 {n}', assumed: '가정 {n}', vetoed: '거부 {n}', stop: '끝내는 때', crits: '{ms} 기준 {n}' },
+    agreeConfirm: '합의로 확인',
+    agreeConfirmTitle: '합의 카드에 합의로 답합니다(카드도 닫힙니다). 고칠 것이 있으면 할 일 카드에서 답하세요',
+    agreeSent: '레인 #{no} {name}: 합의로 답했습니다',
+  },
+  // P508: 검증 봇(판 P506). 레인 항목으로 맡긴 일(--item)이 끝나면 만들지 않은 세션이 한 번 본다
+  checker: {
+    desc: '레인 항목으로 맡긴 일이 끝나면 병합 전에 그 일을 만들지 않은 봇 세션이 확인합니다.',
+    modelHint: '검증 봇 세션의 모델',
+    effortHint: '검증 봇 세션의 추론 수준',
+    permissionHint: '맡긴 세션 따름: 일을 맡긴 세션의 승인 방식을 씁니다. 다음에 띄우는 검증 봇부터 적용됩니다',
+    modeNote: '저장소마다 켭니다(▸ 저장소별). 켠 저장소에서 레인 항목으로 맡긴 일이 done ok로 끝나면 보드가 검증 봇에게 확인을 맡기고, 통과하면 병합으로 넘깁니다. 고칠 것은 워커에게, 결정할 것은 맡긴 세션에게 갑니다.',
+    tag: '검증',
+    tagTitle: '검증 봇: 확인 중 {checking} · 줄 선 일 {queued} · 닫은 확인 {closed}',
+    itemOnly: '레인 항목으로 맡긴 일({flag})만 봅니다',
+    reposNote: '프로젝트마다 {file}에 저장합니다. 처음에는 모두 꺼져 있습니다.',
+    col: { project: '프로젝트', on: '검증 봇', rounds: '확인 횟수', guide: '안내 파일' },
+    roundsOpt: '{n}번',
+    guidePh: '예: docs/log/checker.md',
+    repoOn: '{name}: 검증 봇을 켰습니다',
+    repoOff: '{name}: 검증 봇을 껐습니다',
+    st: { repos: '켠 저장소 {n}', checking: '확인 중 {n}', queued: '줄 선 일 {n}', closed: '닫은 확인 {n}', problem: '문제: {why}' },
+    bad: { on: '켬 또는 끔을 고르세요', rounds: '1~3번 가운데 고르세요', guide: '저장소 안 상대 경로를 쓰세요', key: '모르는 칸입니다', kind: '에이전트 종류는 소문자, 숫자, -, _만 씁니다', model: '모델 이름은 글자, 숫자, . _ : / [ ] -만 씁니다', effort: '목록에서 노력을 고르세요', permission: '목록에서 승인 방식을 고르세요', launcher: '런처를 목록에서 고르세요' },
   },
 };
+
 

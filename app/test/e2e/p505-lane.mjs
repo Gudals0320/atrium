@@ -95,7 +95,7 @@ function fakesFor(L, owner) {
             crit('M2.c1', '하루 동안 빈 칸 없이 채워진다', '어제 줄에 빈 칸 0', 'pass', { by: 'lead', at: now - 20 * m, self: true, evidence: [{ kind: 'file', ref: '.atrium/records/w1-u505a/report.md', note: '어제 표 요약' }, { kind: 'file', ref: 'logs/fill-check.txt', note: null }, { kind: 'file', ref: 'logs/missing.txt', note: '지운 파일' }] }),
             crit('M2.c2', '빠진 값이 생기면 알림이 간다', '센서 하나를 끄고 알림이 오는지', 'fail', { by: 'w2', at: now - 15 * m, note: '알림이 두 번 갔다', evidence: [{ kind: 'unit', ref: 'u505b', note: null }, { kind: 'unit', ref: 'u505gone', note: null }] }),
             crit('M2.c3', '하루 요약 줄이 맞다', '요약 줄과 표의 수가 같다', 'blocked', { by: 'lead', at: now - 10 * m, note: '요약 줄 형식이 아직 없다' }),
-            crit('M2.c4', '온실에서 보는 화면이 읽기 쉽다', '휴대폰으로 열어 본다', 'open', { who: 'user' }),
+            crit('M2.c4', '온실에서 보는 화면이 읽기 쉽다', '휴대폰으로 열어 본다', 'open', { who: 'user', ready: { at: now - 5 * m, by: 'lead', note: null } }), // P508: 확인 요청이 온 사람 기준만 단추
             crit('M2.c5', '일주일치 기록이 쌓인다', '7일 뒤 표', 'open')] },
         },
       },
@@ -129,7 +129,7 @@ async function installFakes(page, fakes) {
     if (!api.__p505orig) api.__p505orig = api.call.bind(api);
     const NEW = ['boundVeto', 'boundUnveto', 'critCheck'];
     const crits = (f, code) => (f.doc.ms[code] && f.doc.ms[code].criteria) || [];
-    const userCrits = (f, doc) => { const m = doc && doc.milestones.find((x) => x.code === doc.focus); if (!m) return []; return crits(f, m.code).filter((c) => c.who === 'user' && c.state === 'open').map((c) => ({ id: c.id, text: c.text, check: c.check, ms: m.code, msTitle: m.title, snoozeUntil: c.snoozeUntil || null, snoozed: !!(c.snoozeUntil && c.snoozeUntil > Date.now()) })); };
+    const userCrits = (f, doc) => { const m = doc && doc.milestones.find((x) => x.code === doc.focus); if (!m) return []; return crits(f, m.code).filter((c) => c.who === 'user' && c.state === 'open' && c.ready).map((c) => ({ id: c.id, text: c.text, check: c.check, ms: m.code, msTitle: m.title, ready: c.ready, snoozeUntil: c.snoozeUntil || null, snoozed: !!(c.snoozeUntil && c.snoozeUntil > Date.now()) })); };
     const add = (v) => {
       const f = v && v.planId != null ? window.__p505.fakes[v.planId] : null;
       if (!f) return v;
@@ -165,7 +165,7 @@ async function installFakes(page, fakes) {
         }
       }
       const r = await api.__p505orig(m, p);
-      if (m === 'plan.get') { window.__p505.loads++; add(r); } else if (m === 'plan.list' && r && r.plans) r.plans.forEach((row) => { const f = window.__p505.fakes[row.planId]; if (f) { if (f.work) row.work = f.work; if (f.owner) row.owner = f.owner; const d = row.doc; row.userCriteria = (() => { const raw = { milestones: [], focus: row.summary && row.summary.focus && row.summary.focus.code }; const ms = f.doc.ms[raw.focus]; return ms ? (ms.criteria || []).filter((c) => c.who === 'user' && c.state === 'open').map((c) => ({ id: c.id, text: c.text, check: c.check, ms: raw.focus, msTitle: row.summary.focus.title || '', snoozeUntil: c.snoozeUntil || null })) : []; })(); void d; } }); else if (r && r.plan) add(r.plan);
+      if (m === 'plan.get') { window.__p505.loads++; add(r); } else if (m === 'plan.list' && r && r.plans) r.plans.forEach((row) => { const f = window.__p505.fakes[row.planId]; if (f) { if (f.work) row.work = f.work; if (f.owner) row.owner = f.owner; const d = row.doc; row.userCriteria = (() => { const raw = { milestones: [], focus: row.summary && row.summary.focus && row.summary.focus.code }; const ms = f.doc.ms[raw.focus]; return ms ? (ms.criteria || []).filter((c) => c.who === 'user' && c.state === 'open' && c.ready).map((c) => ({ id: c.id, text: c.text, check: c.check, ready: c.ready, ms: raw.focus, msTitle: row.summary.focus.title || '', snoozeUntil: c.snoozeUntil || null })) : []; })(); void d; } }); else if (r && r.plan) add(r.plan);
       return r;
     };
     const st = window.__mt.getState();

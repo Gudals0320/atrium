@@ -36,6 +36,7 @@ import { LoopBadge, SessionLoopList } from './Loops.jsx';
 import { ScheduleBadge, SessionScheduleList } from './Schedules.jsx'; // P397: 판 예약 배지·목록
 import { BranchBadge } from './Branch.jsx'; // P8(K4): "@lead의 워커 · 2단계"
 import { MergerTag } from './Merger.jsx'; // P268: merger 세션 꼬리표
+import { CheckerTag } from './Checker.jsx'; // P508: 검증 봇 꼬리표
 import { orchTag, sessionProgress, progressChip, progressRows, progressPopText } from './lib/orch.js'; // P296: 자체 오케스트레이션 표. P300: 안 진행 칩
 import { createPortal } from 'react-dom'; // P300: 갈래 목록 겉판
 import { DecisionMark } from './Decisions.jsx'; // P284: 결정 카드 표식
@@ -149,6 +150,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       {!editing && renamed(s) && <span className="mt-node-addr" data-role="node-address" title={t('rename.address', { address: addressOf(s) })}>{addressOf(s)}</span>}
       {dockBranch && <span className={`mt-dock-branch${dbKind === 'wt' ? ' wt' : ''}`} data-role="dock-branch" data-branch={dbName} title={t(dbKind === 'wt' ? 'dockWorkers.branchWt' : 'dockWorkers.branchMain', { branch: dbName })}>⎇ {dbName}</span>}
       <MergerTag s={s} />
+      <CheckerTag s={s} />
       <OrchTag s={s} />
       <ProgressChip s={s} />
       <DecisionMark sessionId={s.sessionId} />

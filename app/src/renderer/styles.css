@@ -3513,3 +3513,17 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-pp-crits .mt-plan-crit.phone .mt-plan-memo .mt-plan-input { flex-basis: 100%; }
 .mt-pp-crits .mt-plan-crit.phone .mt-btn.small { min-height: 36px; padding: 0 14px; }
 .mt-pp-crits .mt-plan-crit.phone .mt-plan-input { font-size: 16px; min-height: 36px; }
+/* P508: 확인 요청 전 기준(흐린 글, 단추·사람 차례 색 없음), "됐다"·합의를 한 번 더 묻는 줄, 항목 칩의 결정 기다림, 검증 봇 꼬리표.
+   한 번 더 묻는 줄은 글이 줄을 채워 확인 단추가 첫 단추와 다른 자리에 놓인다. 바탕은 채우지 않는다(P505와 같은 색 규칙) */
+.mt-plan-before { color: var(--dim-2); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.mt-plan-ready { color: var(--text-2); }
+.mt-plan-okq { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.mt-plan-okq-t { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; color: var(--text-2); font-size: 12px; user-select: none; }
+.mt-plan-confirm.mt-plan-okq { display: flex; }
+.mt-plan-agree-wait { font-size: 11px; white-space: nowrap; }
+.mt-plan-ct-top .mt-btn.small { flex: none; }
+.mt-plan-work.t-held { color: var(--text); border-color: var(--con-line-error); border-style: dashed; }
+.mt-dc-row.k-crit .mt-plan-cmeta { margin: 2px 0; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-okq { justify-content: flex-start; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-okq-t { flex-basis: 100%; }
+.mt-pp-crits .mt-plan-crit.phone .mt-plan-before { grid-column: 2 / -1; justify-self: end; }
