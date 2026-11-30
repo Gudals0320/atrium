@@ -30,8 +30,8 @@ export const isWeakCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.gua
 // 약해진 계약 카드 글(판 언어). 레인 이름·세션 이름에 조사를 붙이지 않는다(쌍점 꼴)
 // changes[].what: crit | out | must | stop | ms | close | import | goal(창과 같은 값). text는 고침이면 "전 → 후", 지움이면 그 줄
 const WHAT = {
-  ko: { crit: '기준', out: '하지 않는 것', must: '지킬 것', stop: '멈춤 줄', ms: '마일스톤', close: '통과 안 된 기준을 두고 닫음', import: '가져와 덮어씀', goal: '목표' },
-  en: { crit: 'criterion', out: 'out of scope', must: 'constraint', stop: 'stop line', ms: 'milestone', close: 'closed with open criteria', import: 'replaced by import', goal: 'goal' },
+  ko: { crit: '기준', out: '하지 않는 것', must: '지킬 것', stop: '끝내는 때', ms: '마일스톤', close: '통과 안 된 기준을 두고 닫음', import: '가져와 덮어씀', goal: '목표' },
+  en: { crit: 'criterion', out: 'out of scope', must: 'constraint', stop: 'ends when', ms: 'milestone', close: 'closed with open criteria', import: 'replaced by import', goal: 'goal' },
 };
 const VERB = { ko: { edit: '고침', rm: '지움' }, en: { edit: 'changed', rm: 'removed' } };
 const ONE = new Set(['close', 'import']); // 동사가 이름에 든 것
@@ -52,8 +52,8 @@ export function proposeText(r, lang = 'ko') {
   const first = !!(f && d.milestones[0] === f);
   const lane = '#' + r.no + ' ' + r.name;
   const full = lang === 'ko'
-    ? '레인 ' + lane + ': 계약에 합의할까요? 하지 않는 것 ' + n('out') + ', 제약 ' + n('must') + ', 가정 ' + n('assumed') + (f ? ', ' + (first ? '첫 마일스톤' : f.code) + ' 기준 ' + cs : '') + (d.stop ? ', 멈춤 줄 있음' : '')
-    : 'Lane ' + lane + ': agree to the contract? ' + n('out') + ' out of scope, ' + n('must') + (n('must') === 1 ? ' constraint, ' : ' constraints, ') + n('assumed') + (n('assumed') === 1 ? ' assumption' : ' assumptions') + (f ? ', ' + cs + (cs === 1 ? ' criterion' : ' criteria') + ' for ' + (first ? 'the first milestone' : f.code) : '') + (d.stop ? ', a stop line' : '');
+    ? '레인 ' + lane + ': 계약에 합의할까요? 하지 않는 것 ' + n('out') + ', 제약 ' + n('must') + ', 가정 ' + n('assumed') + (f ? ', ' + (first ? '첫 마일스톤' : f.code) + ' 기준 ' + cs : '') + (d.stop ? ', 끝내는 때 있음' : '')
+    : 'Lane ' + lane + ': agree to the contract? ' + n('out') + ' out of scope, ' + n('must') + (n('must') === 1 ? ' constraint, ' : ' constraints, ') + n('assumed') + (n('assumed') === 1 ? ' assumption' : ' assumptions') + (f ? ', ' + cs + (cs === 1 ? ' criterion' : ' criteria') + ' for ' + (first ? 'the first milestone' : f.code) : '') + (d.stop ? ', an end condition' : '');
   if (full.length <= ASK_QUESTION_MAX) return { text: full, clipped: false };
   const tail = lang === 'ko' ? ' …(레인 열기)' : ' … (open the lane)';
   return { text: full.slice(0, ASK_QUESTION_MAX - tail.length).trimEnd() + tail, clipped: true };

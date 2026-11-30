@@ -7,12 +7,12 @@
 // - 바뀜은 순수 함수 applyPlanOp(doc, op, { now, actor }) → { doc, result, log }(칸반 applyKanbanOp와 같은 짜임). 받은 문서는 바꾸지 않는다.
 // - 사람(창·휴대폰)은 HUMAN_OPS만 한다(설계 2절: 체크·풀기, 항목 글·메모·더하기·지우기, focus, 마일스톤 끝내기·다시 열기, 측정값 지금, 미루기). 목표·마일스톤 구조는 head 명령으로만.
 // - P503 계약(레인 개편 M2.2, 설계 lane-rework s2-contract 2~4절). 칸은 더하기만이라 version 1 그대로이고, 새 칸은 처음 쓸 때만 생긴다(옛 문서는 바이트 그대로):
-//   doc.bounds [{ id: b1, kind: out 하지 않는 것 | must 지킬 것 | assumed 가정, text, why, vetoed: null | { at, note } }], doc.stop(멈춤 줄), doc.agreed { at, by: user, rev }(사람이 합의한 판),
+//   doc.bounds [{ id: b1, kind: out 하지 않는 것 | must 지킬 것 | assumed 가정, text, why, vetoed: null | { at, note } }], doc.stop(끝내는 때: 레인이 끝나 더 하지 않는 상태. 명령은 atrium plan stop), doc.agreed { at, by: user, rev }(사람이 합의한 판),
 //   doc.nextCrit { <코드>: <다음 기준 번호> }(지운 번호를 다시 쓰지 않는다), 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
 //   evidence [{ kind: file | unit, ref, note }], by, at, self, note, snoozeUntil? }], 마일스톤 closedWhy { why, open: [기준 ID], by, at }(통과 안 된 기준을 두고 닫음), 항목 from(나온 항목·일 ID).
 // - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 그 마일스톤 일을 맡았던 세션(ctx.lane.makers)은
 //   pass를 못 찍고, who=user 기준의 pass·fail은 사람만, block은 메모가 있어야 한다. 통과 안 된 기준이 있는 마일스톤은 에이전트가 --why, 사람이 confirm을 줘야 닫힌다.
-//   약하게 하는 변경(기준 지움·글이나 확인 고침, out·must 줄 지움·고침, 멈춤 줄 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 합의한 레인의 목표 고침)은
+//   약하게 하는 변경(기준 지움·글이나 확인 고침, out·must 줄 지움·고침, 끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 합의한 레인의 목표 고침)은
 //   바뀜 기록 줄에 weak { what: crit | out | must | stop | ms | close | goal(plan-board가 import), text(고침은 "전 → 후", 지움은 그 줄), why }를 달고, 합의한 레인에서 에이전트가 하면 까닭(--why)이 있어야 한다(카드는 plan-board가 띄운다). 사람이 하면 까닭도 카드도 없다.
 export const PLAN_VERSION = 1;
 // 상한(설계 1.1)
@@ -433,13 +433,13 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       return { doc, result: { id: b.id, vetoed: b.vetoed }, log };
     }
     case 'stop': {
-      const text = op.text == null || op.text === '' ? null : textOf(op.text, '멈춤 줄', PLAN.stopMax);
+      const text = op.text == null || op.text === '' ? null : textOf(op.text, '끝내는 때', PLAN.stopMax);
       const prev = doc.stop ?? null;
       const why = whyOf(op.why);
       if (text === prev) return { doc, result: { stop: text, changed: false }, log };
       const w = prev ? weaken('stop', clipS(prev) + (text ? ' → ' + clipS(text) : ''), why) : null;
       doc.stop = text;
-      say(null, '멈춤 줄 ' + (!prev ? '정함' : text ? '고침' : '지움') + whyTail(why), w);
+      say(null, '끝내는 때 ' + (!prev ? '정함' : text ? '고침' : '지움') + whyTail(why), w);
       return { doc, result: { stop: text, changed: true }, log };
     }
     case 'crit': {
@@ -725,7 +725,7 @@ function contractMd(doc) {
   if (!bs.length && !doc.stop && !doc.agreed) return [];
   const L = ['', '## 계약', ''];
   for (const k of BOUND_KINDS) for (const b of bs.filter((x) => x.kind === k)) L.push('- ' + BOUND_TEXT[k] + ' ' + b.id + ': ' + b.text + (b.why ? ' — 까닭: ' + b.why : '') + (b.vetoed ? ' (사람이 거부' + (b.vetoed.note ? ': ' + b.vetoed.note : '') + ')' : ''));
-  if (doc.stop) L.push('- 멈춤: ' + doc.stop);
+  if (doc.stop) L.push('- 끝내는 때: ' + doc.stop);
   L.push('- 합의: ' + (doc.agreed ? day(doc.agreed.at) + ' (rev ' + (doc.agreed.rev ?? '-') + ')' : '전'));
   return L;
 }

@@ -149,7 +149,7 @@ const OLD_DOCS = [
     ], nextItem: { M1: 2, M2: 5 } },
 ];
 
-test('P503 C1 순수: 계약 줄·멈춤 줄·기준을 쓰고 읽는다. 기준 번호는 다시 쓰지 않고, 코드를 바꾸면 기준 ID·from도 따라간다', () => {
+test('P503 C1 순수: 계약 줄·끝내는 때·기준을 쓰고 읽는다. 기준 번호는 다시 쓰지 않고, 코드를 바꾸면 기준 ID·from도 따라간다', () => {
   let d = OLD.emptyPlan();
   ({ doc: d } = applyPlanOps(d, [{ op: 'ms', code: 'M1', title: '하나' }, { op: 'itemAdd', ms: 'M1', text: '가' }, { op: 'itemAdd', ms: 'M1', text: '나', from: 'M1.1' },
     { op: 'bound', text: '결제는 하지 않는다', kind: 'out', why: '범위' }, { op: 'bound', text: 'API 1.0 그대로', kind: 'must' }, { op: 'bound', text: '사용자 100명', kind: 'assumed', why: '추정' },
@@ -250,12 +250,12 @@ test('P503 C5 순수: 약하게 하는 변경은 종류마다 합의한 레인�
     if (what !== 'close' && what !== 'goal') assert.ok(applyPlanOp(base, o, { actor: AG }).log.some((l) => l.weak), what + ': 합의 전도 거절하지 않는다');
   }
   assert.ok(!applyPlanOp(base, { op: 'goal', text: '초안 고침' }, { actor: AG }).log.some((l) => l.weak), '합의 전 목표 고침은 약하게 하는 것이 아니다');
-  // 약하게 하지 않는 짝: 더하기, 가정 고침·지움, 누가만 바꿈, 통과된 마일스톤 지움, 처음 멈춤 줄
+  // 약하게 하지 않는 짝: 더하기, 가정 고침·지움, 누가만 바꿈, 통과된 마일스톤 지움, 처음 끝내는 때
   const free = [{ op: 'crit', code: 'M1', text: '다', check: 'z' }, { op: 'bound', text: '새', kind: 'out' }, { op: 'boundEdit', id: 'b3', text: '가정 고침' }, { op: 'boundRm', id: 'b3' },
     { op: 'critEdit', id: 'M1.c1', who: 'user' }, { op: 'msRm', code: 'M2' }, { op: 'itemAdd', ms: 'M1', text: '새 항목' }, { op: 'ms', code: 'M3', title: '셋' }, { op: 'critReopen', id: 'M1.c1' }];
   for (const o of free) { const r = applyPlanOp(agreed, o, { actor: AG }); assert.ok(!r.log.some((l) => l.weak), o.op + ': 표시 없음'); }
   const noStop = D(agreed); delete noStop.stop;
-  assert.ok(!applyPlanOp(noStop, { op: 'stop', text: '처음' }, { actor: AG }).log.some((l) => l.weak), '처음 멈춤 줄은 더하기');
+  assert.ok(!applyPlanOp(noStop, { op: 'stop', text: '처음' }, { actor: AG }).log.some((l) => l.weak), '처음 끝내는 때는 더하기');
 });
 
 test('P503 C2·C3 순수: pass는 근거, block은 메모, who=user는 사람만, 만든 쪽(세션 ID)은 pass 못 함, self는 관리자가 워커 없이 한 일', () => {
@@ -316,7 +316,7 @@ test('P503 C8 새 칸이 든 문서는 내보냈다 가져와도 잃는 것이 �
   assert.deepEqual(back, d);
   assert.deepEqual(back.nextCrit, { M1: 4 }, '지운 기준 번호도 이어진다');
   const md = planMarkdown(d);
-  assert.match(md, /## 계약/); assert.match(md, /- 하지 않는 것 b1: 안 함 — 까닭: 범위/); assert.match(md, /- 가정 b2: 가정 \(사람이 거부: 아니다\)/); assert.match(md, /- 멈춤: 멈춤/); assert.match(md, /- 합의: .* \(rev 9\)/);
+  assert.match(md, /## 계약/); assert.match(md, /- 하지 않는 것 b1: 안 함 — 까닭: 범위/); assert.match(md, /- 가정 b2: 가정 \(사람이 거부: 아니다\)/); assert.match(md, /- 끝내는 때: 멈춤/); assert.match(md, /- 합의: .* \(rev 9\)/);
   assert.match(md, /- \[통과\] M1\.c1 \(head\) 가 — 확인: x — 근거: \.atrium\/records\/lane-1\/M1\.c1\/a\.md — 메모: 확인$/m); assert.match(md, /닫은 까닭\(통과 안 된 기준 M1\.c2\): 까닭/); assert.match(md, /M1\.2 \(head\) 나 \(← M1\.1\)/);
   // 가져오기 검사: 잘못된 꼴은 문제로 모은다
   const bad = errOf(() => validatePlanDoc({ milestones: [{ code: 'M1', title: 'x', criteria: [{ text: 'a', state: 'done', evidence: [{ kind: 'web', ref: 'x' }] }] }], bounds: [{ kind: 'nope', text: 't' }] }));
@@ -362,7 +362,7 @@ test('P503 C1 실판 길: CLI로 계약·기준을 쓰고 plan show·--json·exp
     assert.match(await run('crit', 'M1', '가져오기가 된다', '--check', '시험 p1이 통과'), /M1\.c1 기준 더함\(head\)/);
     assert.match(await run('crit', 'M1', '화면이 맞다', '--check', '사람이 본다', '--who', 'user'), /M1\.c2은 사람이 확인한다/);
     const show = await run('show');
-    assert.match(show, /하지 않는 것  b1 결제는 하지 않는다\(까닭: 범위 밖\)/); assert.match(show, /가정  b2 사용자는 100명/); assert.match(show, /멈춤  데이터가 지워지면 멈춘다/); assert.match(show, /합의  전/);
+    assert.match(show, /하지 않는 것  b1 결제는 하지 않는다\(까닭: 범위 밖\)/); assert.match(show, /가정  b2 사용자는 100명/); assert.match(show, /끝내는 때  데이터가 지워지면 멈춘다/); assert.match(show, /합의  전/);
     assert.match(show, /기준 M1\.c1 +\[열림\] 가져오기가 된다  — 확인: 시험 p1이 통과/); assert.match(show, /기준 M1\.c2 +\[열림\] \(사람\) 화면이 맞다/); assert.match(show, /0\/2 · 기준 0\/2/);
     const j = JSON.parse(await run('show', '--json'));
     assert.equal(j.doc.bounds.length, 2); assert.equal(j.doc.milestones[0].criteria.length, 2); assert.deepEqual(j.summary.milestones[0].crit, { total: 2, pass: 0, fail: 0, blocked: 0, open: 2 });

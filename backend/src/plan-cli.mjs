@@ -16,7 +16,7 @@ export const PLAN_HELP = [
   '  atrium plan item <ID> [--text "<글>"] [--who …] [--note …] [--move <코드>[:<자리>]] | --rm',
   '  atrium plan check <ID>… | --undo <ID>…',
   '  계약(P503): atrium plan bound "<글>" --kind out|must|assumed [--why "<까닭>"]   하지 않는 것·지킬 것·가정 줄(b1…) · bound <ID> --text "<글>" | --rm [--why]',
-  '  atrium plan stop "<글>" | --rm [--why]       멈춤 줄("…이면 바로 멈춘다")',
+  '  atrium plan stop "<글>" | --rm [--why]       끝내는 때(레인이 끝나 더 하지 않는 상태: "…이면 끝낸다")',
   '  atrium plan crit <코드> "<무엇이 참인가>" --check "<어떻게 확인하나>" [--who user]   마일스톤 기준(M1.c1…) · crit <ID> [--text …] [--check …] [--who …] | --rm [--why]',
   '  atrium plan pass|fail <ID> [--evidence <파일|일 ID>]… [--note "<글>"] · block <ID> --note "<무엇이 막나>" · reopen <ID>',
   '                                               pass는 근거가 있어야 한다(워크스페이스·작업 폴더 안 파일, 이 레인에 이어진 끝난 일). 그 마일스톤 일을 맡았던 세션은 pass를 못 찍는다.',
@@ -24,7 +24,7 @@ export const PLAN_HELP = [
   '  atrium plan propose                           목표·하지 않는 것·가정·focus 기준을 관리자 카드 한 장으로 사람에게(합의 | 고칠 것이 있다)',
   '  atrium plan ms <코드> --done --why "<까닭>"     통과 안 된 기준이 있으면 까닭이 있어야 닫힌다(기록에 남는다)',
   '  atrium plan item <코드> "<글>" --from <항목|일 ID>   새 항목이 어디서 나왔나',
-  '- 합의한 레인에서 계약을 약하게 하는 변경(기준 지움·고침, 하지 않는 것·지킬 것·멈춤 줄 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 목표 고침, import --replace)은 --why가 있어야 하고 사람에게 카드 한 장이 간다(막지 않는다).',
+  '- 합의한 레인에서 계약을 약하게 하는 변경(기준 지움·고침, 하지 않는 것·지킬 것·끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 목표 고침, import --replace)은 --why가 있어야 하고 사람에게 카드 한 장이 간다(막지 않는다).',
   '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
   '  atrium plan status <레인> active|paused|done|archived',
@@ -96,7 +96,7 @@ export function parsePlanArgs(args) {
       return op({ op: 'bound', text: pos.slice(1).join(' '), kind: f.kind, why: opt('why') });
     case 'stop':
       if (f.rm) return op({ op: 'stop', text: null, why: opt('why') });
-      if (!pos[1]) throw usage('멈춤 줄을 준다: atrium plan stop "<…이면 바로 멈춘다>" | --rm [--why]');
+      if (!pos[1]) throw usage('끝내는 때를 준다: atrium plan stop "<…이면 끝낸다>" | --rm [--why]');
       return op({ op: 'stop', text: pos.slice(1).join(' '), why: opt('why') });
     case 'crit':
       if (!pos[1]) throw usage('atrium plan crit <코드> "<무엇이 참인가>" --check "<어떻게 확인하나>" [--who user] | crit <ID> [--text …] [--check …] [--who …] | --rm [--why]');
@@ -241,7 +241,7 @@ export function contractLines(d, now = Date.now()) {
     const xs = bs.filter((b) => b.kind === k);
     if (xs.length) L.push(BOUND[k] + '  ' + xs.map((b) => b.id + ' ' + b.text + (b.why ? '(까닭: ' + b.why + ')' : '') + (b.vetoed ? ' [사람이 거부' + (b.vetoed.note ? ': ' + b.vetoed.note : '') + ']' : '')).join(' · '));
   }
-  if (d.stop) L.push('멈춤  ' + d.stop);
+  if (d.stop) L.push('끝내는 때  ' + d.stop);
   L.push('합의  ' + (d.agreed ? '함 ' + ago(d.agreed.at, now) + (d.agreed.rev ? '(rev ' + d.agreed.rev + ')' : '') : '전(atrium plan propose로 사람에게 묻는다)'));
   return L;
 }
