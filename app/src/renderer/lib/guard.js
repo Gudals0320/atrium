@@ -43,7 +43,16 @@ export function whyParts(g) {
 }
 // P392: PC 전체 CPU 100% 판 카드인가(세션 ID '@pc', backend resource-guard.mjs PC_SID)
 export const PC_SID = '@pc';
-export const isPcCard = (d) => !!d && d.kind === 'guard' && (d.sessionId === PC_SID || (d.guard && d.guard.scope === 'pc'));
+export const isPcCard = (d) => !!d && d.kind === 'guard' && !isLaneCard(d) && (d.sessionId === PC_SID || (d.guard && d.guard.scope === 'pc'));
+// P502: 목표 레인 카드(backend P501: 레인이 멈췄거나 관리자를 잃음, 세션 ID '@lane', guard { scope: 'lane', planId, no, name, why, open, at }).
+//   세션·자원 카드도 PC 카드도 아니다: 머리는 레인 이름(가기 단추 없음), 몸통은 "레인 열기"와 무시뿐(guard.act를 부르지 않는다). 카드를 그리는 곳은 이것부터 가른다
+export const isLaneCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.guard.scope === 'lane';
+export const LANE_WHYS = ['no_progress', 'cap', 'orphan'];
+// 레인 카드에 보일 값 → { planId, no, name, why }
+export function laneCardView(d) {
+  const g = (d && d.guard) || {};
+  return { planId: g.planId ?? null, no: g.no ?? '?', name: g.name || '?', why: LANE_WHYS.includes(g.why) ? g.why : 'no_progress' };
+}
 // P392: 기본 우선순위(Windows base priority) → 사전 열쇠 p392.prio.*
 export function prioKey(p) { const n = Number(p); return `p392.prio.${p == null || !Number.isFinite(n) ? 'unknown' : n <= 4 ? 'low' : n <= 7 ? 'below' : n <= 9 ? 'normal' : n <= 12 ? 'above' : n <= 15 ? 'high' : 'realtime'}`; }
 // P392: PC 카드에 보일 값. card: PC 카드, live: 자원 표본의 pcCpu(지금 이어지는 중이면) | null, sysPct: 지금 PC 전체 CPU → { min, pct, top, eased, go(가장 많이 쓰는 판 세션) }. 순수 함수
