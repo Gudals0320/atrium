@@ -24,10 +24,17 @@
 // - 카드: resource-guard의 판 카드와 같은 길(decisions 표, kind guard, 세션 ID LANE_SID, guard { scope: 'lane', planId, no, name, why, open, at }).
 //   질문 글은 판 언어(설정 language)로. 웹 푸시는 PC 카드처럼 카드마다 한 번(decisions push).
 // - 재기: 이벤트 lane_wake { planId, why: progress | nudge, wakes }, lane_stall { planId, why }, lane_orphan { planId }.
+// - P504(레인 개편 M2.3, 설계 lane-rework s2-contract 1절): 막는 카드를 두 갈래로 센다. 모인 것 깨우기(진행 깨우기)는 관리자가 손으로 만든
+//   답 기다리는 카드(atrium ask·todo --check·--tell) 가운데 --no-wait(timing next)가 아닌 것만 막는다. 자동 카드(할 일 정리·규칙)와 --no-wait 카드는
+//   막지 않고(사람이 미룬 손 카드도, 판이 둔 카드(합의 카드·예약 놓침 카드)도 막지 않는다), 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다" 한 줄을 싣는다(사람과 대화하는 관리자의 답이 질문으로 끝나 자동 카드가 열리면
+//   깨우기가 늘 막혔다). 멈춤 재촉·멈춤 판정은 그대로 모든 답 기다리는 카드가 막는다(사람을 기다리는 것은 멈춤이 아니다). 조건이 풀린 때도 갈래마다 센다.
+// - P504 깨운 흔적: 깨우는 글이 들어가면(confirmed·unconfirmed) 레인마다 바뀜 기록(plan_log)에 op wake 한 줄("보드가 깨움: @관리자, 바뀜 n" /
+//   "보드가 재촉함: @관리자")과 plan.changed 한 번. rev는 올리지 않고(P500 일 줄과 같은 길) 서명·모으기에 들어가지 않는다. 실패·취소된 글은 줄을 쓰지 않는다.
 import crypto from 'node:crypto';
 import { planSummary } from './plan.mjs';
 import { deriveState } from './state.mjs';
 import { shownName } from './session-label.mjs';
+import { LANE_GUIDE_CMD } from './lane-guide.mjs'; // P504
 
 export const LANE_SID = '@lane'; // 레인 카드의 세션 ID(판 세션이 아니다. decisions.mjs openAll이 따로 받는다)
 export const isLaneCard = (d) => !!d && d.kind === 'guard' && (d.sessionId === LANE_SID || !!(d.guard && d.guard.scope === 'lane'));
@@ -38,6 +45,8 @@ export const STALL_GRACE_MS = 5000; // 재촉 뒤 턴 끝에서 멈춤을 판정
 export const WAKE_HEAD = '[Atrium 보드]';
 const BUSY = new Set(['working', 'starting']);
 const HUMAN = new Set(['waiting', 'trust_wait']);
+// 사람의 답을 기다리는 카드(결정·확인·--tell 실행. 나중에·tell 없는 실행·판 카드는 아니다)
+export const waitsAnswer = (d) => !!d && (d.kind === 'decide' || d.kind === 'check' || (d.kind === 'do' && !!d.tell));
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // ---------- 순수 함수 ----------
@@ -64,7 +73,8 @@ export function driveLine({ name, human = [], work = [], focus = null }) {
   return '[목표] ' + name + ' ' + (parts.length ? parts.join(', ') : '바뀜') + (focus ? ' · ' + focus.code + ' ' + focus.done + '/' + focus.total : '');
 }
 // 판 알림 글. lanes: [{ no, name, why: progress|nudge, bits, open, focus, items(재촉: 남은 head 항목), pick(--plan을 붙일까) }]
-export function wakeText(lanes) {
+//   o.unanswered: 답 없는 열린 카드 수(P504: 자동·--no-wait 카드는 깨우기를 막지 않으니 글에 적는다)
+export function wakeText(lanes, o = {}) {
   const L = [];
   const progress = lanes.filter((l) => l.why === 'progress'), nudge = lanes.filter((l) => l.why === 'nudge');
   const tail = (l) => ' · 열린 항목 ' + l.open + (l.focus ? ' · focus ' + l.focus.code + ' ' + l.focus.done + '/' + l.focus.total : '');
@@ -78,7 +88,9 @@ export function wakeText(lanes) {
     for (const l of nudge) L.push('- ' + lane(l) + ': ' + (l.focusDone ? 'focus ' + l.focus.code + ' 항목이 모두 체크됐는데 닫히지 않았다' : '남은 항목 ' + l.items.slice(0, 6).join(', ') + (l.items.length > 6 ? ' 외 ' + (l.items.length - 6) + '개' : '')) + tail(l));
   }
   const pl = lanes.some((l) => l.pick) ? ' --plan <번호>' : '';
-  L.push('할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>' + pl + '`, 확인한 항목 `atrium plan check <ID>' + pl + '`, 끝 기준을 채웠으면 `atrium plan ms <코드> --done' + pl + '`, 사람이 정할 것은 `atrium ask`, 지금 할 것이 없으면 `atrium plan status <번호> paused`.');
+  const n = Number(o.unanswered) || 0;
+  if (n > 0) L.push('사람에게 물은 것 ' + n + '개는 아직 답이 없다(그 답이 필요한 일은 기다린다).'); // P504
+  L.push('할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>' + pl + '`, 확인한 항목 `atrium plan check <ID>' + pl + '`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `' + LANE_GUIDE_CMD + '`.'); // P504: 가장 흔한 둘만
   return L.join('\n');
 }
 // 카드 글(판 언어). g: { no, name, why, open, owner, cap, idleMin }. 레인 이름·세션 이름에 조사를 붙이지 않는다(쌍점 꼴: "레인 #2 결제: …")
@@ -108,7 +120,8 @@ export class LaneDrive {
     this.now = opts.now || (() => Date.now());
     this.prev = new Map(); // 세션 ID → 마지막으로 본 상태
     this.turnStart = new Map(); this.turnEnd = new Map(); // 세션 ID → 턴 시작·끝 시각(메모리. 다시 뜨면 판이 뜬 때부터 센다)
-    this.clearSince = new Map(); // 관리자 ID → 막는 조건이 모두 풀린 때
+    this.clearSince = new Map(); // 관리자 ID → 막는 조건이 모두 풀린 때(재촉·멈춤 판정 갈래)
+    this.clearWake = new Map(); // P504: 관리자 ID → 모인 것 깨우기 갈래의 막는 조건이 풀린 때(자동·--no-wait 카드는 막지 않는다)
     this.rides = new Map(); // 전달 ID → { owner, back: [{ planId, pending }], nudge: [{ planId, sig, at }] }
     this.startedAt = this.now();
     this.owners = new Map(); // 관리자 ID → 켠 진행 레인 ID들(전달마다 레인 표를 읽지 않게. 뜰 때·레인이 바뀔 때·판정마다 다시 짓는다)
@@ -211,6 +224,7 @@ export class LaneDrive {
     const ride = this.rides.get(e.deliveryId);
     if (ride && fin) {
       this.rides.delete(e.deliveryId);
+      if (e.status === 'confirmed' || e.status === 'unconfirmed') this.writeTrace(ride.trace);
       if (e.status === 'failed' || e.status === 'cancelled') {
         this.restore(ride.back);
         if (ride.counted) { const n = this.wakesOf(ride.owner); if (n > 0) this.setWakes(ride.owner, n - 1); } // 들어가지 않은 깨움은 세지 않는다
@@ -219,6 +233,17 @@ export class LaneDrive {
       }
     }
     if (fin) this.poke();
+  }
+  // P504: 깨운 흔적(바뀜 기록 한 줄, rev 그대로, plan.changed 한 번). 서명(progressSig)은 바뀜 기록을 넣지 않고 모으기는 사람·일 바뀜만 받으니 이 줄은 다시 깨우지 않는다
+  writeTrace(trace) {
+    for (const t of trace || []) {
+      try {
+        const r = this.lane(t.planId); if (!r) continue;
+        const at = this.now(); const changes = [{ op: 'wake', ref: null, summary: t.summary }];
+        this.store().addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'wake', ref: null, summary: t.summary, by: 'board', via: 'agent', manager: null });
+        if (this.b.plans) this.b.plans.emit(r, { by: 'board', via: 'agent', at, manager: null, changes });
+      } catch (err) { this.log('lane wake trace error', err && err.stack); }
+    }
   }
   // 세션 상태(Branch의 bus 'session'): 턴 시작·끝만 적고 판정은 미룬다
   onSession(s, sum) {
@@ -230,7 +255,7 @@ export class LaneDrive {
     if (HUMAN.has(prev) && (st === 'ready' || st === 'error') && (this.turnStart.get(sid) || 0) > (this.turnEnd.get(sid) || 0)) this.turnEnd.set(sid, this.now()); // 사람의 답을 거쳐 끝난 턴(working → waiting → ready)도 턴 끝
     this.poke();
   }
-  onClosed(s) { const id = s && (s.sessionId || s); this.prev.delete(id); this.clearSince.delete(id); this.poke(); }
+  onClosed(s) { const id = s && (s.sessionId || s); this.prev.delete(id); this.clearSince.delete(id); this.clearWake.delete(id); this.poke(); }
   // 사람이 그 세션에 글을 보냈다(decisions.onHuman: 명령 바·휴대폰·터미널): 연속 깨운 수 0, 그 관리자의 멈춤 풀기
   onHuman(sid) {
     if (!sid) return;
@@ -281,8 +306,8 @@ export class LaneDrive {
   stop() { this.stopped = true; if (this.timer) clearTimeout(this.timer); this.timer = null; }
 
   // ---------- 판정 ----------
-  // 관리자를 깨우면 안 되는 까닭 | null
-  blockedWhy(owner) {
+  // 관리자를 깨우면 안 되는 까닭 | null. o.wake: 모인 것 깨우기(P504: 손으로 만든, --no-wait 아닌 답 기다리는 카드만 막는다). 없으면 재촉·멈춤 판정(모든 답 기다리는 카드)
+  blockedWhy(owner, o = {}) {
     const b = this.b; const s = b.sessions.get(owner);
     if (!s) return 'closed';
     if (b.killing && b.killing.has(owner)) return 'closing';
@@ -293,7 +318,9 @@ export class LaneDrive {
     if (state === 'exited') return 'exited';
     let cards = [];
     try { cards = this.store().openDecisions(owner); } catch {}
-    if (cards.some((d) => d.kind === 'decide' || d.kind === 'check' || (d.kind === 'do' && d.tell))) return 'card';
+    const later = (d) => { try { return !!(b.decisions && b.decisions.isDeferred && b.decisions.isDeferred(d)); } catch { return false; } }; // P504: 사람이 미룬(나중에) 카드
+    const boardMade = (d) => !!(d.lane && d.lane.kind === 'agree') || !!(b.decisions && b.decisions.claims && b.decisions.claims.has(d.id)); // P504: 판이 관리자 세션에 둔 카드(P503 합의 카드, P396 예약 놓침 카드)
+    if (cards.some((d) => waitsAnswer(d) && (!o.wake || (!d.auto && d.timing !== 'next' && !later(d) && !boardMade(d))))) return 'card';
     try { if (b.decisions && b.decisions.settling && b.decisions.settling(owner)) return 'settling'; } catch {} // 턴 끝 답을 자동 카드로 정하는 중
     for (const c of b.sessions.values()) { const r = c.rt && c.rt.askRoute; if (r && r.parentId === owner && !r.escalated) return 'child_ask'; }
     try { if (this.store().openUnitsFromCount(owner) > 0) return 'units'; } catch {}
@@ -324,11 +351,15 @@ export class LaneDrive {
     const due = (t) => { if (next == null || t < next) next = t; };
     for (const [owner, lanes] of groups) {
       const why = this.blockedWhy(owner);
-      // 재촉 뒤의 턴 끝: 서명이 같으면 멈춤(막는 조건이 있으면 기다린다)
+      const whyWake = why === 'card' ? this.blockedWhy(owner, { wake: true }) : why; // P504: 모인 것 깨우기는 손으로 만든 기다리는 카드만 막는다
+      // 재촉 뒤의 턴 끝: 서명이 같으면 멈춤(막는 조건이 있으면 기다린다. 자동 카드도 막는다)
       for (const r of lanes) this.judgeAfterNudge(r, owner, why);
-      if (why) { this.clearSince.delete(owner); continue; }
-      if (!this.clearSince.has(owner)) this.clearSince.set(owner, now);
-      const quiet = Math.max(this.clearSince.get(owner), this.turnEnd.get(owner) || this.startedAt);
+      if (whyWake) { this.clearSince.delete(owner); this.clearWake.delete(owner); continue; }
+      if (!this.clearWake.has(owner)) this.clearWake.set(owner, now);
+      if (why) this.clearSince.delete(owner); else if (!this.clearSince.has(owner)) this.clearSince.set(owner, now);
+      const end = this.turnEnd.get(owner) || this.startedAt;
+      const quietWake = Math.max(this.clearWake.get(owner), end);
+      const quiet = why ? null : Math.max(this.clearSince.get(owner), end); // 재촉 갈래(답 기다리는 카드가 열렸으면 재촉하지 않는다)
       const want = [];
       const work = (r) => { try { return b.laneWork ? b.laneWork.viewOf(r).work : {}; } catch { return {}; } };
       for (const r of lanes) {
@@ -339,7 +370,8 @@ export class LaneDrive {
           else continue;
         }
         // 첫 바뀜에서 wakeMs 동안 모아 한 글로(조건이 풀린 때가 더 나중이면 그때부터)
-        if (hasPending(row)) { const t = Math.max(quiet, row.pendingAt || 0) + this.wakeMs(); if (now >= t) want.push({ r, row, sig, why: 'progress' }); else due(t); continue; }
+        if (hasPending(row)) { const t = Math.max(quietWake, row.pendingAt || 0) + this.wakeMs(); if (now >= t) want.push({ r, row, sig, why: 'progress' }); else due(t); continue; }
+        if (quiet == null) continue;
         const ow = openWork(r.doc);
         if (!ow.any || row.nudgeSig === sig) continue;
         const t = quiet + this.nudgeMs();
@@ -388,9 +420,13 @@ export class LaneDrive {
       }
       this.save(r.planId, row);
     }
-    const text = wakeText(lanes);
+    let unanswered = 0; try { unanswered = this.store().openDecisions(owner).filter(waitsAnswer).length; } catch {}
+    const text = wakeText(lanes, { unanswered });
+    this.wireQueue(b.queue); // P504: 판은 Branch(곧 LaneDrive)를 대기열보다 먼저 만든다(backend.mjs). 생성자에서 못 단 대기열 손을 처음 넣을 때 단다(없으면 흔적·되돌리기가 돌지 않는다)
     const d = b.queue.enqueue(owner, text, { origin: { kind: 'board' } });
-    this.rides.set(d.deliveryId, { owner, back, nudge, counted: true });
+    const who = '@' + (this.nameOf(owner) || '?');
+    const trace = lanes.map((l, i) => ({ planId: want[i].r.planId, summary: l.why === 'progress' ? '보드가 깨움: ' + who + ', 바뀜 ' + l.bits.length : '보드가 재촉함: ' + who })); // P504: 들어간 뒤 바뀜 기록에
+    this.rides.set(d.deliveryId, { owner, back, nudge, counted: true, trace });
     this.setWakes(owner, n0 + 1);
     for (const w of want) this.event(owner, 'lane_wake', { planId: w.r.planId, why: w.why, wakes: n0 + 1, deliveryId: d.deliveryId });
     this.log('lane wake → ' + this.nameOf(owner) + ': ' + want.map((w) => '#' + w.r.no + ' ' + w.why).join(', ') + ' (' + (n0 + 1) + ')');

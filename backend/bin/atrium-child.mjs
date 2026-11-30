@@ -15,7 +15,7 @@
 //       atrium done ok|failed "<보고>" [--file 경로] [--record 파일]… [--json]   (P180: 보드가 맡긴 지금 일을 닫는다. P334: 기록 파일)
 //       atrium item [--json] · atrium items [--json]   (P180: 지금 일, 네가 맡긴 일들)
 //       atrium log "<한 줄>" [--json] · atrium news [<이름>] [--all] [--json]   (P204: 동료 소식)
-//       atrium guide [merger] [--json]   (P182: 자세한 사용법. P267: merger 안내)
+//       atrium guide [merger | lane] [--json]   (P182: 자세한 사용법. P267: merger 안내. P504: 레인 관리자 안내)
 //       atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만)
 //       atrium ask "<질문>" [--option "<보기>"]… [--why "<맥락>"] [--no-wait | --wait] | --done <번호> | --list [--json]   (P284: 결정 카드. P295: 보내는 때)
 //       atrium todo "<할 일>" [--cmd "<명령>"]… [--check] [--later "<날짜 또는 조건>"] [--why "<맥락>"] [--tell] [--no-wait | --wait] | --done <번호> | --list [--json]   (P292: 사용자 몫. P295: 보내는 때)
@@ -132,6 +132,7 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
   atrium know build [--full]    색인 다시 짓기(--full은 처음부터) · atrium know --usage [--since <날짜|7d>]  사용 집계(세션·날짜별 호출 수와 글자 수)
   atrium guide                  이 사용법
   atrium guide merger           병합 merger의 안내(P267: 보드가 브랜치 워커의 병합을 맡기는 세션)
+  atrium guide lane             레인 관리자가 레인을 굴리는 법(계약 쓰기·맡기기·확인하고 통과·바꾸기·닫기·보드가 깨울 때)
   atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]
       문서 점검 결과(P257). init은 살아 있는 문서가 없는 저장소에 BRIEF·ARCH·PLAN 틀을 만들고(있는 파일은 덮지 않는다) .atrium/docs.json에 예산을 적어 점검을 켠다.
       on·off는 점검을 켜고 끈다. init·on·off는 지휘 세션만(P346)
@@ -618,6 +619,14 @@ async function guideVerb() {
     const g = (m.result && m.result.merger) || {};
     say(String(g.text || '').replace(/\s+$/, ''));
     return say(`\n이 프로젝트의 merger: ${g.enabled ? '켜짐' : '꺼짐'}(설정 ${g.mode || '?'}).`);
+  }
+  // P504: atrium guide lane(레인 관리자 안내)
+  if (rest[0] === 'lane') {
+    const m = await call('guide', { topic: 'lane' }, 20000);
+    { const want = terminalSessionVar(); if (m.board && want && m.board.terminalSession !== want) fail(`다른 보드에서 응답했습니다 (${m.board.terminalSession}, 기대 ${want})`); }
+    if (flags.json) { say(JSON.stringify(m.result ?? { error: m.error }, null, 2)); if (m.error) process.exit(1); return; }
+    if (m.error) fail(`읽지 않았다(${m.error.code}): ${m.error.message}`);
+    return say(String((m.result && m.result.lane && m.result.lane.text) || '').replace(/\s+$/, ''));
   }
   const r = await call('guide', {}, 20000);
   { const want = terminalSessionVar(); if (r.board && want && r.board.terminalSession !== want) fail(`다른 보드에서 응답했습니다 (${r.board.terminalSession}, 기대 ${want})`); }

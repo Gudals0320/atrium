@@ -105,7 +105,7 @@ function runCli(args, env) {
 const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit, findBound } from '../src/plan.mjs';
-import { parsePlanArgs, showLines, writeLines } from '../src/plan-cli.mjs';
+import { parsePlanArgs, showLines, writeLines, LANE_GUIDE_HINT } from '../src/plan-cli.mjs';
 import { progressSig, isLaneCard, LANE_SID } from '../src/lane-drive.mjs';
 import { isWeakCard, proposeText, weakCardText, contractSig, underOtherTree, AGREE, AGREE_FIX } from '../src/lane-contract.mjs';
 import * as OLD from './fixtures/p503-before/plan.mjs';
@@ -299,7 +299,8 @@ test('P503 C8 옛 문서(새 칸 없음): 가져오기·내보내기(JSON·Markd
     assert.equal(JSON.stringify(b), JSON.stringify(a), '가져온 문서');
     assert.equal(planMarkdown(b, { name: 'w · 수집' }), OLD.planMarkdown(a, { name: 'w · 수집' }), 'Markdown');
     const x = (S, doc) => ({ no: 1, name: '수집', owner: { name: 'lead', open: true }, status: 'active', drive: true, stalled: null, rev: 4, doc, summary: S.planSummary(doc, 5), manager: true, at: 10, updatedAt: 5, updatedBy: 'lead', otherChanges: [], work: {}, reopened: 0 });
-    for (const all of [false, true]) assert.deepEqual(showLines({ ...x({ planSummary }, b), all }), OLDCLI.showLines({ ...x(OLD, a), all }), '보기 글 all=' + all);
+    const noHint = (L) => { assert.equal(L[L.length - 1], LANE_GUIDE_HINT, 'P504: 관리자의 보기 끝 줄은 레인 안내'); return L.slice(0, -1); }; // P504가 일부러 더한 줄(관리자만)을 빼고 견준다
+    for (const all of [false, true]) assert.deepEqual(noHint(showLines({ ...x({ planSummary }, b), all })), OLDCLI.showLines({ ...x(OLD, a), all }), '보기 글 all=' + all);
     // 옛 연산들도 같은 문서를 만든다
     const ops = [{ op: 'ms', code: 'M9', title: '새' }, { op: 'itemAdd', ms: 'M9', text: '가' }, { op: 'check', ids: ['M9.1'] }, { op: 'ms', code: 'M9', newCode: 'M8' }, { op: 'msDone', code: 'M8' }, { op: 'msReopen', code: 'M8' }, { op: 'goal', text: '새 목표' }, { op: 'msRm', code: 'M8' }];
     const ctx = { now: 7, actor: { by: 'lead', via: 'agent' } };

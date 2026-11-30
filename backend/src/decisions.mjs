@@ -358,6 +358,7 @@ export class Decisions {
     const r = this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() });
     if (!r) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
     this.store().setTiming(d.id, tm.timing);
+    this.laneHuman(s.sessionId); // P504
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
     try { if (this.b.touch) this.b.touch(s); } catch {}
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: d.options.includes(text), auto: d.auto, timing: tm.timing, timingBy: tm.by });
@@ -420,6 +421,7 @@ export class Decisions {
     const tm = d.tell ? this.pickTiming(d, p, s) : null; // P295
     if (!this.store().endDecision(d.id, { state: 'answered', answer: DID, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 카드입니다.');
     if (tm) this.store().setTiming(d.id, tm.timing);
+    this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: d.kind, tell: d.tell, ...(tm ? { timing: tm.timing, timingBy: tm.by } : {}) });
     return this.finish(d, s, DID, d.tell, tm ? { timing: tm.timing } : {});
   }
@@ -437,6 +439,7 @@ export class Decisions {
     const tm = this.pickTiming(d, p, s); // P295
     if (!this.store().endDecision(d.id, { state: 'answered', answer, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 카드입니다.');
     this.store().setTiming(d.id, tm.timing);
+    this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: 'check', ok: p.ok, note: !!note, timing: tm.timing, timingBy: tm.by });
     return this.finish(d, s, answer, true, { timing: tm.timing });
   }
@@ -675,6 +678,8 @@ export class Decisions {
   }
   clearPending(sid) { const p = this.pending.get(sid); if (!p) return; clearTimeout(p.timer); p.off(); this.pending.delete(sid); }
   // P501: 이 세션의 턴 끝 답에서 자동 카드를 아직 정하는 중인가(화면 답을 기다림, 할 일 정리가 모델에 묻는 중). 레인 깨우기가 사람 기다림으로 본다
+  // P504: 사람이 그 세션의 카드에 답했다(결정·했음·확인) = 사람 입력. 레인 깨우기의 연속 깨운 수 0, 그 관리자 레인의 멈춤 풀기(명령 바 글·레인 고침과 같다)
+  laneHuman(sid) { try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sid); } catch (e) { this.b.log && this.b.log('lane drive human error', e && e.stack); } }
   settling(sid) { return this.pending.has(sid) || (this.tidying.get(sid) || 0) > 0; }
   // 이 세션에 지금 자동 카드를 만들 수 없나 → null | 까닭(hand_open: 열린 손 결정·확인 카드, hand_turn: 이 턴에 만들어 아직 열린 손 카드)
   // P410: 이 턴에 만들었어도 이미 답한 손 카드(앞 카드 답이 턴 중에 들어옴, atrium ask --wait)는 막지 않는다. 그와 같은 질문의 후보만 autoCards가 뺀다

@@ -99,7 +99,7 @@ export const VERBS = [
   { name: 'item', args: ['[--json]'], does: '너의 지금 일: 맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수, 레인 항목으로 맡았으면 그 항목(item.lane)', out: ['item', 'queued'] },
   { name: 'items', args: ['[--json]'], does: '네가 맡긴 일들: 맡은 세션, 상태(open·done·failed·cancelled), 결과와 보고', out: ['items', 'open'] },
   // P182: 자세한 사용법. P267: merger 안내
-  { name: 'guide', args: ['[merger]', '[--json]'], does: '자세한 사용법(help --long). merger면 병합 merger의 안내', out: ['merger'] },
+  { name: 'guide', args: ['[merger | lane]', '[--json]'], does: '자세한 사용법(help --long). merger면 병합 merger의 안내, lane이면 레인 관리자가 레인을 굴리는 법', out: ['merger', 'lane'] }, // P504: lane(더하기만)
   // P257: 문서 점검(보드가 지휘 세션의 턴 끝과 done 알림에 한 줄로 알리는 것의 자세한 결과)
   // P346: init·on·off(지휘 세션만)
   { name: 'docs', args: ['[init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]', '[--json]'], does: '이 워크스페이스의 문서 점검 결과: 문서마다 글자 수와 예산, 허락한 꼴, PLAN의 세 절과 끝남 표시, HEAD보다 커짐. 막지 않는다. 문서는 지휘 세션이 고치고 워커는 바꿀 문장을 done 보고에 적는다. init은 살아 있는 문서가 없는 저장소에 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조)·PLAN(지금 / 다음 / 열린 결정) 틀을 만들고(없는 파일만, 있는 파일은 덮지 않는다) .atrium/docs.json에 예산을 적어 점검을 켠다(--only로 고르고 --dir로 자리를 정한다). on·off는 점검을 켜고 끈다. init·on·off는 지휘 세션만(워커는 not_lead로 거절)', out: ['on', 'dir', 'rows', 'total', 'problems', 'lead', 'action', 'created', 'skipped', 'next', 'off'] },
