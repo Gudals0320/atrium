@@ -99,6 +99,7 @@ async function run() {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1584, 921));
     await sleep(800);
     const ids = { c1: byName('c1').sessionId, sh1: byName('sh1').sessionId };
+    await page.evaluate(() => window.__mt.pinBottom && window.__mt.pinBottom(false)); // 아래 바가 노드 아래 끝의 복사 알림을 가리지 않게
     // 보통 크기(판이 띄운 크기)를 적어 둔다
     const n0 = { w: 1440, h: 810 }; // 판이 띄운 claude 노드 크기(첫 실행에서 읽은 값)
     log('보통 노드 크기', n0);
@@ -192,9 +193,9 @@ async function run() {
       await page.screenshot({ path: path.join(OUT, name + '-1-selected.png') });
       const tEnd = Date.now();
       await page.mouse.up(); await sleep(500);
-      await page.screenshot({ path: path.join(OUT, name + '-2-copied.png') });
       const hint = await page.evaluate((i) => { const el = document.querySelector('.mt-term[data-session="' + i + '"]')?.parentElement?.querySelector('[data-role="term-hint"]'); return el ? el.textContent : ''; }, id);
       const lostN = await page.evaluate((i) => window.__mt.terms.get(i)._mtSel.lost, id);
+      await page.screenshot({ path: path.join(OUT, name + '-2-copied.png') });
       await sleep(300);
       const got = await clipRead();
       fs.writeFileSync(path.join(OUT, name + '-clip.txt'), got);
