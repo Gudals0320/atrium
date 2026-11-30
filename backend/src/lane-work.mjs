@@ -126,7 +126,10 @@ export class LaneWork {
         n++;
       }
       if (P) P.emit(r, { by, via: 'agent', at, manager, changes });
+      // P501: 판이 git으로 확인한 합침은 조용히 일어나므로 켠 레인이면 관리자에게 모은다(보고됨·실패·끊김은 done·멈춤 알림으로 이미 간다)
+      if (state === 'merged' && this.b.laneDrive) try { this.b.laneDrive.gatherWork(r, changes.map((c) => ['work:' + c.ref, c.summary])); } catch (e) { if (this.b.log) this.b.log('lane drive gather error', e && e.stack); }
     }
+    if (n && this.b.laneDrive) try { this.b.laneDrive.poke(); } catch {} // P501: 서명이 바뀌었을 수 있다(판정은 타이머로 미룬다: P369)
     return n;
   }
 

@@ -18,6 +18,9 @@ export const PLAN_HELP = [
   '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
   '  atrium plan status <레인> active|paused|done|archived',
+  '  atrium plan drive on|off                      보드의 깨우기(새 레인은 켬): 네가 쉬는 동안 사람의 바뀜·확인된 합침이 생기면 조건이 풀린 뒤 한 글로 깨우고,',
+  '                                               열린 항목이 남았는데 진행 없이 쉬면 한 번 재촉한다. 그래도 그대로면(또는 사람 입력 없이 연속 상한) 사람에게 알리고 멈춤으로 둔다.',
+  '                                               네가 일하는 중, 사람을 기다림, 맡긴 일이 돎, 줄 선 글이 있으면 깨우지 않는다. 받은 글이 할 수 있는 것을 싣는다.',
   '  atrium plan import <파일|-> [--replace] [--if-rev <n>] [--dry] [--new "<새 레인 이름>"]   export --json과 같은 꼴의 JSON',
   '  atrium plan export [--json | --md]',
   '  atrium plan log [--lines n]                   바뀜 기록(누가, 어디서, 무엇, 관리자 아님)',
@@ -29,7 +32,7 @@ export const PLAN_HELP = [
   '- 옮겨 오기: 다른 곳의 계획은 위 꼴의 JSON 파일로 쓰고 import --dry로 미리 본 뒤 사람이 맞다고 하면 --dry 없이. 새 레인으로는 --new "<이름>", 있는 레인을 덮어쓰려면 --replace(먼저 export로 받아 둔다).',
 ].join('\n');
 
-export const PLAN_WORDS = ['show', 'list', 'new', 'goal', 'metric', 'ms', 'focus', 'item', 'check', 'owner', 'status', 'import', 'export', 'log'];
+export const PLAN_WORDS = ['show', 'list', 'new', 'goal', 'metric', 'ms', 'focus', 'item', 'check', 'owner', 'status', 'import', 'export', 'log', 'drive']; // P501: drive
 const VALUE = new Set(['target', 'now', 'unit', 'purpose', 'done-when', 'before', 'after', 'code', 'who', 'note', 'text', 'move', 'if-rev', 'lines', 'file', 'plan', 'new']);
 const BOOLS = new Set(['rm', 'done', 'reopen', 'undo', 'all', 'json', 'replace', 'dry', 'md', 'help', 'long']);
 const usage = (m) => Object.assign(new Error(m), { usage: true });
@@ -66,6 +69,9 @@ export function parsePlanArgs(args) {
       if (!pos[1] || !pos[2]) throw usage('atrium plan status <레인> active|paused|done|archived');
       if (!['active', 'paused', 'done', 'archived'].includes(pos[2])) throw usage('레인 상태는 active, paused, done, archived 가운데 하나다: ' + pos[2]);
       return { ...base, action: 'status', plan: pos[1], status: pos[2] };
+    case 'drive': // P501
+      if (!['on', 'off'].includes(pos[1])) throw usage('atrium plan drive on|off [--plan <이름|번호>]');
+      return { ...base, action: 'drive', on: pos[1] === 'on' };
     case 'goal':
       if (f.rm) return op({ op: 'goal', text: null });
       if (!pos[1]) throw usage('목표 문장을 준다: atrium plan goal "<문장>"');
@@ -153,7 +159,7 @@ export function showLines(x) {
   if (x.pick) return [x.why, ...(x.lanes || []).map(laneLine)];
   const d = x.doc;
   const now = x.at || Date.now();
-  const L = ['레인  ' + laneHead(x) + (x.manager ? ' (너)' : '')];
+  const L = ['레인  ' + laneHead(x) + (x.manager ? ' (너)' : '') + (x.drive === false ? ' · 깨우기 끔' : '') + (x.stalled ? ' · 멈춤(' + (x.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ', 보드가 사람에게 알림)' : '')]; // P501
   if (!d.goal && !d.metrics.length && !d.milestones.length) { L.push('아직 비었다: atrium plan goal "<문장>" · atrium plan ms M1 "<이름>" --done-when "<끝 기준>" · atrium plan item M1 "<글>" --who user|head (atrium help plan)'); return L; }
   L.push('목표  ' + (d.goal || '(없음: atrium plan goal "<문장>")'));
   if (d.metrics.length) L.push('측정  ' + d.metrics.map(metricText).join(' · '));
@@ -182,6 +188,7 @@ export function writeLines(x, req) {
   if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name];
   if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
   if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
+  if (req.action === 'drive') return ['#' + x.plan.no + ' ' + x.plan.name + ' 깨우기 ' + (x.drive ? '켬' : '끔') + (x.changed ? '' : '(그대로)') + (x.plan.stalled ? ' · 멈춤(' + (x.plan.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ')' : ''), ...notManager(x)]; // P501
   const op = (req.ops && req.ops[0]) || {};
   const ch = (x.changed && x.changed[0]) || {};
   const rev = ' · rev ' + x.rev;

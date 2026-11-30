@@ -64,6 +64,7 @@ export function installUnits(Store) {
     // 그 세션이 맡긴 일(최근 것부터)
     unitsFrom(sessionId, limit = 50) { return this.st('SELECT * FROM work_units WHERE from_session = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, limit).map(unitRow); },
     // 그 세션이 맡긴 일 가운데 아직 열린 것의 수(하위를 기다리며 쉬는 워커인가)
+    unitsFromSince(sessionId, t) { return Number(this.st('SELECT COUNT(*) AS n FROM work_units WHERE from_session = ? AND created_at > ?').get(sessionId, Number(t) || 0).n); }, // P501: 재촉 뒤 관리자가 맡긴 일(lane-drive)
     openUnitsFromCount(sessionId) { return Number(this.st("SELECT COUNT(*) AS n FROM work_units WHERE from_session = ? AND status = 'open'").get(sessionId).n); },
     // from → to로 맡긴 일의 마지막으로 done이 닫은 시도
     lastDoneTry(fromId, toId) {

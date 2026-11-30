@@ -32,6 +32,7 @@ async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if 
 // ---------- 가짜 판: 진짜 저장소·전달 대기열·Branch, 가짜 에이전트 ----------
 async function board({ dir = tmp() } = {}) {
   const store = new Store(path.join(dir, 'board.db'));
+  { const cp = store.createPlan.bind(store); store.createPlan = (o) => cp({ drive: false, ...o }); } // P501: P306 시험은 깨우기를 끈 레인(옛 판에서 옮긴 레인)의 동작 그대로를 본다
   const ws = await workspaceOf(dir);
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p306test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };

@@ -748,6 +748,7 @@ async function planVerb() {
   if (req.action === 'new') body.name = req.name;
   if (req.action === 'owner') body.owner = req.owner;
   if (req.action === 'status') body.status = req.status;
+  if (req.action === 'drive') body.on = req.on; // P501
   if (req.action === 'op') body.ops = req.ops;
   if (req.action === 'export') body.format = req.format;
   if (req.action === 'log') body.lines = req.lines;

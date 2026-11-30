@@ -74,7 +74,9 @@ export class Plans {
     const owner = r.owner ? { sessionId: r.owner, name: this.nameOf(r.owner), open: this.b.sessions.has(r.owner) } : null;
     let lw = { work: {}, reopened: 0 }; // P500: 항목마다 일 상태(일 단위에서 센 값, lane-work.mjs)
     if (work && this.b.laneWork) try { lw = this.b.laneWork.viewOf(r); } catch (e) { this.b.log && this.b.log('lane view error', e && e.stack); }
-    return { planId: r.planId, wsKey: r.wsKey, workspace: this.wsName(r.wsKey), no: r.no, name: r.name, status: r.status, rev: r.rev, doc: r.doc, summary: planSummary(r.doc, this.now()), owner, createdAt: r.createdAt, updatedAt: r.updatedAt, updatedBy: r.updatedBy, ...(log ? { log: this.store().planLog(r.planId, { limit: log }) } : {}), ...(work ? { work: lw.work, reopened: lw.reopened } : {}) };
+    let dv = { drive: !!r.drive, stalled: null }; // P501: 깨우기 켬과 판이 멈춤으로 본 레인(lane-drive.mjs)
+    if (this.b.laneDrive) try { dv = this.b.laneDrive.viewOf(r); } catch (e) { this.b.log && this.b.log('lane drive view error', e && e.stack); }
+    return { planId: r.planId, wsKey: r.wsKey, workspace: this.wsName(r.wsKey), no: r.no, name: r.name, status: r.status, drive: dv.drive, stalled: dv.stalled, rev: r.rev, doc: r.doc, summary: planSummary(r.doc, this.now()), owner, createdAt: r.createdAt, updatedAt: r.updatedAt, updatedBy: r.updatedBy, ...(log ? { log: this.store().planLog(r.planId, { limit: log }) } : {}), ...(work ? { work: lw.work, reopened: lw.reopened } : {}) };
   }
   brief(r) { const v = this.view(r, { log: 0, work: false }); const { doc, ...rest } = v; return { ...rest, userItems: r.status === 'active' ? focusUserItems(r.doc, this.now()) : [] }; }
   emit(r, extra = {}) {
@@ -91,6 +93,7 @@ export class Plans {
     const nr = this.store().savePlan({ planId: r.planId, rev, at, by: actor.by, keep: PLAN.logKeep, ...fields, log: logs.map((l) => ({ ...l, by: actor.by, via: actor.via, manager })) });
     try { this.store().addEvent(actor.sessionId || null, 'plan_op', { planId: r.planId, ws: r.wsKey, rev, ops: logs.map((l) => l.op), by: actor.sessionId ? 'agent' : 'user', via: actor.via, manager, ...extraEvent }); } catch {}
     const v = this.emit(nr, { by: actor.by, via: actor.via, at, manager, changes: logs.map((l) => ({ op: l.op, ref: l.ref ?? null, summary: l.summary })) });
+    if (this.b.laneDrive) try { this.b.laneDrive.onLane(nr); } catch (e) { this.b.log && this.b.log('lane drive error', e && e.stack); } // P501: 상태·관리자·항목이 바뀌었다(판정은 미룬다)
     // P306: 사람이 바꾸면 그 레인의 관리자에게 알린다(plan-notify.mjs. 다음 메시지와 | 곧바로 | 끔, 마일스톤이 모두 체크되면 곧바로)
     let note = null;
     if (!actor.sessionId && this.b.planNotes) { try { note = this.b.planNotes.onHuman(r, nr, logs); } catch (e) { this.b.log && this.b.log('plan note error', e && e.stack); } }
@@ -122,6 +125,21 @@ export class Plans {
     const summary = '관리자 ' + (from ? '@' + (this.nameOf(from) || '?') : '없음') + ' → ' + (ownerId ? '@' + (this.nameOf(ownerId) || '?') : '없음');
     const { v, manager } = this.commit(r, { owner: ownerId }, [{ op: 'owner', ref: null, summary }], actor);
     return { ok: true, rev: v.rev, from: from ? this.nameOf(from) : null, owner: v.owner, manager, log: [summary], plan: v };
+  }
+  // P501: 깨우기 켜고 끄기(레인 문서·rev는 그대로, 바뀜 기록 한 줄). 끄면 모인 것·멈춤·관리자 없음 카드를 거둔다
+  setDrive(r, on, actor) {
+    const v0 = !!r.drive; const want = !!on;
+    if (v0 !== want) {
+      const at = this.now(); const manager = this.managerFlag(r, actor);
+      const nr = this.store().setPlanDrive(r.planId, want);
+      const summary = '깨우기 ' + (want ? '켬' : '끔');
+      this.store().addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'drive', ref: null, summary, by: actor.by, via: actor.via, manager });
+      try { this.store().addEvent(actor.sessionId || null, 'plan_drive', { planId: r.planId, on: want, by: actor.sessionId ? 'agent' : 'user', via: actor.via }); } catch {}
+      if (this.b.laneDrive) try { this.b.laneDrive.onLane(nr); } catch (e) { this.b.log && this.b.log('lane drive error', e && e.stack); }
+      const v = this.emit(nr, { by: actor.by, via: actor.via, at, manager, changes: [{ op: 'drive', ref: null, summary }] });
+      return { ok: true, rev: v.rev, drive: want, changed: true, manager, log: [summary], plan: v };
+    }
+    return { ok: true, rev: r.rev, drive: want, changed: false, manager: this.managerFlag(r, actor), log: [], plan: this.view(r, { log: 0 }) };
   }
   setStatus(r, status, actor) {
     const st = String(status || '').trim();
@@ -186,6 +204,8 @@ export class Plans {
       // p: { planId, session | null }(사람이 관리자를 넘김)
       'plan.owner': async (p, c) => { const r = await this.laneOfApi(p); const sid = p.session ? this.resolveSession(null, p.session).sessionId : null; return this.setOwner(r, sid, human(p, c)); },
       'plan.status': async (p, c) => this.setStatus(await this.laneOfApi(p), p.status, human(p, c)),
+      // P501: p: { planId, on } → 레인 보기(plan)를 담은 응답
+      'plan.drive': async (p, c) => this.setDrive(await this.laneOfApi(p), p.on === true || p.on === 'on' || p.on === 1, human(p, c)),
       'plan.import': async (p, c) => (p.new ? this.importNew(await this.keyOf(p.workspace), p.new, p.doc, p, human(p, c)) : this.importDoc(await this.laneOfApi(p), { doc: p.doc, replace: !!p.replace, ifRev: p.ifRev, dry: !!p.dry }, human(p, c))),
       'plan.export': async (p) => this.exportDoc(await this.laneOfApi(p), p.format === 'md' ? 'md' : 'json'),
       'plan.log': async (p) => ({ rows: this.store().planLog((await this.laneOfApi(p)).planId, { limit: p.limit || PLAN.logShow }) }),
@@ -229,6 +249,7 @@ export class Plans {
       return withOwner(this.setOwner(r, to ? to.sessionId : null, actor));
     }
     if (action === 'status') return withOwner(this.setStatus(r, body.status, actor));
+    if (action === 'drive') return withOwner(this.setDrive(r, body.on === true || body.on === 'on', actor)); // P501
     throw err('bad_request', '알 수 없는 atrium plan 동작이다: ' + action);
   }
   // atrium plan [show]: 그 레인 + 관리자면 지난번 본 뒤 남이 바꾼 것

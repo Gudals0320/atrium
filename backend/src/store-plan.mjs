@@ -12,9 +12,13 @@ CREATE TABLE IF NOT EXISTS plans (plan_id INTEGER PRIMARY KEY AUTOINCREMENT, ws_
 CREATE UNIQUE INDEX IF NOT EXISTS plans_ws_no ON plans(ws_key, no);
 CREATE TABLE IF NOT EXISTS plan_log (id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, ws_key TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, via TEXT, op TEXT NOT NULL, ref TEXT, summary TEXT NOT NULL, rev INTEGER NOT NULL, manager INTEGER) STRICT;
 CREATE INDEX IF NOT EXISTS plan_log_plan ON plan_log(plan_id, id);
+CREATE TABLE IF NOT EXISTS plan_drive (plan_id INTEGER PRIMARY KEY, state TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
 `;
+// P501: 레인마다 판이 관리자를 깨우는가(drive 1 = 켬). 옛 판 DB의 레인은 ALTER로 생긴 NULL = 끔, 새로 만드는 레인은 1(createPlan).
+//   plan_drive: 켠 레인의 깨우기 기록(lane-drive.mjs, JSON: 모인 바뀜, 재촉 서명, 멈춤, 관리자 없음). 판을 다시 켜도 이어진다
+export const PLAN_COLUMNS = { plans: { drive: 'INTEGER' } };
 
-const planRow = (r) => (r ? { planId: Number(r.plan_id), wsKey: r.ws_key, no: Number(r.no), name: r.name, status: r.status, doc: JSON.parse(r.doc), rev: Number(r.rev), owner: r.owner_session ?? null, createdBy: r.created_by ?? null, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by ?? null, deletedAt: r.deleted_at ?? null } : null);
+const planRow = (r) => (r ? { drive: r.drive === 1, planId: Number(r.plan_id), wsKey: r.ws_key, no: Number(r.no), name: r.name, status: r.status, doc: JSON.parse(r.doc), rev: Number(r.rev), owner: r.owner_session ?? null, createdBy: r.created_by ?? null, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by ?? null, deletedAt: r.deleted_at ?? null } : null);
 const logRow = (r) => ({ id: Number(r.id), planId: Number(r.plan_id), wsKey: r.ws_key, at: r.at, by: r.by, via: r.via ?? null, op: r.op, ref: r.ref ?? null, summary: r.summary, rev: Number(r.rev), manager: r.manager == null ? null : !!r.manager });
 
 export function installPlans(Store) {
@@ -24,11 +28,11 @@ export function installPlans(Store) {
     plansIn(wsKey, { deleted = false } = {}) { return (deleted ? this.st('SELECT * FROM plans WHERE ws_key = ? ORDER BY no') : this.st('SELECT * FROM plans WHERE ws_key = ? AND deleted_at IS NULL ORDER BY no')).all(String(wsKey)).map(planRow); },
     plans() { return this.st('SELECT * FROM plans WHERE deleted_at IS NULL ORDER BY ws_key, no').all().map(planRow); },
     // 새 레인(번호는 그 워크스페이스의 다음 번호) → 줄
-    createPlan({ wsKey, name, doc, status = 'active', owner = null, createdBy = null, at, by = null, log = [] }) {
+    createPlan({ wsKey, name, doc, status = 'active', owner = null, createdBy = null, at, by = null, log = [], drive = true }) {
       return this.tx(() => {
         const n = this.st('SELECT MAX(no) AS n FROM plans WHERE ws_key = ?').get(wsKey);
         const no = (n && n.n != null ? Number(n.n) : 0) + 1;
-        const r = this.st('INSERT INTO plans (ws_key, no, name, status, doc, rev, owner_session, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)').run(wsKey, no, name, status, JSON.stringify(doc), owner, createdBy, at, at, by);
+        const r = this.st('INSERT INTO plans (ws_key, no, name, status, doc, rev, owner_session, created_by, created_at, updated_at, updated_by, drive) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)').run(wsKey, no, name, status, JSON.stringify(doc), owner, createdBy, at, at, by, drive ? 1 : 0);
         const id = Number(r.lastInsertRowid);
         for (const l of log) this.addPlanLog(id, wsKey, at, 1, l);
         return planRow(this.st('SELECT * FROM plans WHERE plan_id = ?').get(id));
@@ -68,9 +72,16 @@ export function installPlans(Store) {
     restorePlans(wsKey) { return Number(this.st('UPDATE plans SET deleted_at = NULL WHERE ws_key = ? AND deleted_at IS NOT NULL').run(String(wsKey)).changes); },
     prunePlans(now = Date.now(), keepMs = PLAN_KEEP_MS) {
       const gone = this.st('SELECT plan_id FROM plans WHERE deleted_at IS NOT NULL AND deleted_at < ?').all(now - keepMs).map((r) => Number(r.plan_id));
-      for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); }
+      for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id); }
       return gone;
     },
+    // P501: 깨우기 켜고 끄기(문서·rev는 그대로)
+    setPlanDrive(planId, on) { this.st('UPDATE plans SET drive = ? WHERE plan_id = ?').run(on ? 1 : 0, Number(planId)); return planRow(this.st('SELECT * FROM plans WHERE plan_id = ?').get(Number(planId))); },
+    // P501: 켠 레인의 깨우기 기록(lane-drive.mjs). JSON 한 덩어리
+    getPlanDrive(planId) { const r = this.st('SELECT state FROM plan_drive WHERE plan_id = ?').get(Number(planId)); try { return r ? JSON.parse(r.state) : null; } catch { return null; } },
+    putPlanDrive(planId, state, at = Date.now()) { this.st('INSERT INTO plan_drive (plan_id, state, updated_at) VALUES (?, ?, ?) ON CONFLICT(plan_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at').run(Number(planId), JSON.stringify(state), at); },
+    deletePlanDrive(planId) { this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(Number(planId)); },
+    planDrives() { return this.st('SELECT plan_id FROM plan_drive ORDER BY plan_id').all().map((r) => ({ planId: Number(r.plan_id) })); },
     // P37: 워크스페이스 키 옮기기(폴더가 저장소가 됨). 번호는 새 키의 뒤로 잇고, 같은 이름이 있으면 " (2)"를 붙인다
     movePlans(from, to) {
       if (!from || !to || from === to) return 0;

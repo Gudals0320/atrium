@@ -37,6 +37,7 @@
 //     카드 보기는 그 세션으로 가기와 30분 묻지 않기뿐이다(우선순위 낮추기 단추는 두지 않는다: 리드 2026-11-29).
 import { descendants, suspectTree } from './resources.mjs';
 import { PRIO, setPrio, getPrio } from './proc-control.mjs';
+import { LANE_SID, isLaneCard } from './lane-drive.mjs'; // P501: 레인 판 카드(같은 kind guard)는 이 모듈의 것이 아니다
 
 export const GUARD_DEFAULTS = { memGB: 3, growMin: 10, instantX: 2 }; // P348: instantX = 곧바로 배지를 다는 배수(0이면 끔). P392: CPU 기준(cpuPct·cpuMin·bgCpuMin)은 걷었다
 // P392: PC 전체 CPU 100% 보고의 기준(한 곳). pct 이상 = 100%(0.1% 단위 값의 흔들림), holdMs·minSamples = 이만큼 이어져야(한 번 튄 것은 뺀다),
@@ -405,7 +406,7 @@ export class ResourceGuard {
   closeOrphans() {
     const d = this.dec();
     if (!d) return;
-    for (const c of d.store().openDecisions()) if (c.kind === 'guard' && c.sessionId !== PC_SID && !this.alerts.has(c.sessionId) && !this.paused.has(c.sessionId)) this.closeCard(c, 'resolved');
+    for (const c of d.store().openDecisions()) if (c.kind === 'guard' && c.sessionId !== PC_SID && c.sessionId !== LANE_SID && !isLaneCard(c) && !this.alerts.has(c.sessionId) && !this.paused.has(c.sessionId)) this.closeCard(c, 'resolved');
   }
 
   // ---------- B. 우선순위 ----------
@@ -461,6 +462,7 @@ export class ResourceGuard {
     if (!ACTIONS.includes(action)) throw apiErr('bad_request', `action is one of ${ACTIONS.join(', ')}`);
     const d = this.dec();
     const card = p.id != null && d ? d.store().getDecision(p.id) : null;
+    if (card && isLaneCard(card)) throw apiErr('bad_request', 'A lane card has no resource actions; open the lane or dismiss the card.'); // P501
     if (card && card.sessionId === PC_SID) return this.actPc(card, action); // P392
     const sid = card ? card.sessionId : p.session ? (this.b.resolve ? this.b.resolve(p.session).sessionId : String(p.session)) : null;
     const s = sid ? this.b.sessions.get(sid) : null;
