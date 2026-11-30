@@ -87,7 +87,7 @@ function fakesFor(L, lang = 'ko') {
         stop: '일주일 동안 기록 표가 빈 칸 없이 저절로 채워지면 이 레인은 끝난다',
         agreed: null,
         ms: {
-          M1: { criteria: [crit('M1.c1', '센서 값이 표에 들어온다', '표의 오늘 줄', 'pass', { by: 'lead', at: now - 130 * m, self: true })] },
+          M1: { criteria: [crit('M1.c1', '센서 값이 표에 들어온다', '표의 오늘 줄', 'pass', { by: 'lead', at: now - 130 * m, self: true }), crit('M1.c2', '센서 표가 읽기 쉽다', '표를 열어 본다', 'open', { who: 'user', ready: { at: now - 8 * m, by: 'lead', note: null } })] }, // A1-T1: B의 M1.c2와 같은 ID
           M2: { criteria: [
             crit('M2.c1', '하루 동안 빈 칸 없이 채워진다', '어제 줄에 빈 칸 0', 'pass', { by: 'lead', at: now - 20 * m }),
             crit('M2.c2', '빠진 값이 생기면 알림이 간다', '센서 하나를 끄고 알림이 오는지', 'fail', { by: 'w2', at: now - 15 * m, note: '알림이 두 번 갔다' }),
@@ -105,7 +105,7 @@ function fakesFor(L, lang = 'ko') {
     },
     [B.planId]: {
       doc: { bounds: [{ id: 'b1', kind: 'must', text: '카드 번호는 알림에 넣지 않는다', why: '개인정보', vetoed: null }], stop: null, agreed: { at: now - 180 * m, by: 'user', rev: 3 },
-        ms: { M1: { criteria: [crit('M1.c1', '알림 글이 정해졌다', '글 초안', 'pass', { by: 'lead', at: now - 50 * m })] } } },
+        ms: { M1: { criteria: [crit('M1.c1', '알림 글이 정해졌다', '글 초안', 'pass', { by: 'lead', at: now - 50 * m }), crit('M1.c2', '알림 글이 읽기 쉽다', '알림을 받아 본다', 'open', { who: 'user', ready: { at: now - 7 * m, by: 'lead', note: null } })] } } },
     },
   };
 }
@@ -263,6 +263,27 @@ async function shots() {
       const ans = await p8(page);
       const afterAns = await page.evaluate(() => { const c = document.querySelector('[data-role=plan-panel] [data-role=plan-contract]'); return { btn: !!c.querySelector('[data-action=plan-agree]'), confirm: !!document.querySelector('[data-action=plan-agree-confirm]'), card: [...window.__mt.getState().decisions].some((d) => d.id === 95101) }; });
       check('[' + lang + '] C3 확인 → 그 합의 카드에 "합의"로 답(decision.answer { id: 95101, answer: 합의 }, 할 일 카드의 보기 단추와 같은 길), 카드가 닫혀 단추도 사라진다', ans.answers.length === 1 && ans.answers[0].m === 'decision.answer' && ans.answers[0].p.id === 95101 && ans.answers[0].p.answer === '합의' && !afterAns.btn && !afterAns.confirm && !afterAns.card, { ans: ans.answers, afterAns });
+      // A1-T3: 합의를 묻는 중에 카드가 닫히고 관리자가 다시 물으면(다른 카드) 묻는 줄은 열려 있지 않다
+      await emitCards(page, [{ ...agreeCard(A, w2), id: 95103 }]); await sleep(500);
+      await page.click('[data-role=plan-panel] [data-action=plan-agree]'); await sleep(500);
+      const t3a = await page.evaluate(() => !!document.querySelector('[data-action=plan-agree-confirm]'));
+      await emitCards(page, []); await sleep(400);
+      await emitCards(page, [{ ...agreeCard(A, w2), id: 95104 }]); await sleep(600);
+      const t3 = await page.evaluate(() => ({ confirm: !!document.querySelector('[data-action=plan-agree-confirm]'), btn: (document.querySelector('[data-role=plan-panel] [data-action=plan-agree]') || {}).dataset?.card || null }));
+      const t3n = (await p8(page)).answers.length;
+      check('[' + lang + '] A1-T3 합의를 묻는 중 카드가 닫히고 다시 물은 카드(95104)가 오면 묻는 줄은 닫혀 있고 합의 단추부터 다시', t3a && !t3.confirm && t3.btn === '95104' && t3n === 1, { t3a, t3, answers: t3n });
+      await emitCards(page, []); await sleep(300);
+      // A1-T1: A의 M1.c2에서 됐다를 누른 채 B 탭으로 가면 B의 같은 ID(M1.c2)에 묻는 줄이 없다
+      await page.click('[data-role=plan-panel] [data-action=plan-step][data-ms="M1"]').catch(() => {}); await sleep(500);
+      await into(page, '[data-role=plan-panel] [data-crit="M1.c2"]');
+      await page.click('[data-role=plan-panel] [data-crit="M1.c2"] [data-action=crit-ok]'); await sleep(300);
+      const t1a = await page.evaluate(() => !!document.querySelector('[data-role=plan-panel] [data-crit="M1.c2"] [data-action=crit-ok-confirm]'));
+      await page.click('[data-role=plan-panel] [data-action=plan-tab][data-plan="' + by('결제').planId + '"]'); await sleep(900);
+      const t1 = await page.evaluate(() => { const p = document.querySelector('[data-role=plan-panel]'); const e = p.querySelector('[data-crit="M1.c2"]'); return { plan: p.dataset.plan, row: !!e, confirm: !!(e && e.querySelector('[data-action=crit-ok-confirm]')), ok: !!(e && e.querySelector('[data-action=crit-ok]')) }; });
+      const t1n = (await p8(page)).calls.length;
+      check('[' + lang + '] A1-T1 A에서 됐다를 누른 채 B 탭으로 가면 B의 같은 기준 ID(M1.c2)는 묻는 줄 없이 됐다 단추부터, 부름 없음', t1a && t1.plan === String(by('결제').planId) && t1.row && !t1.confirm && t1.ok && t1n === 0, { t1a, t1, calls: t1n });
+      await page.click('[data-role=plan-panel] [data-action=plan-tab][data-plan="' + A.planId + '"]'); await sleep(900);
+      await page.click('[data-role=plan-panel] [data-action=plan-step][data-ms="M2"]').catch(() => {}); await sleep(500);
       // C2 됐다: 한 번 더 묻기
       await into(page, '[data-role=plan-panel] [data-crit="M2.c3"]');
       await dblFirst(page, '[data-role=plan-panel] [data-crit="M2.c3"] [data-action=crit-ok]', '[data-role=plan-panel] [data-crit="M2.c3"] [data-action=crit-ok-confirm]', '[' + lang + '] C2 기준 줄 됐다');
@@ -294,7 +315,7 @@ async function shots() {
       await emitCards(page, []); await sleep(400);
       const pill0 = await page.evaluate(() => document.querySelector('[data-role=decisions]').dataset.total);
       await page.click('[data-role=decisions]'); await sleep(800);
-      const td = await page.evaluate(() => [...document.querySelectorAll('[data-role=plan-card][data-source=crit]')].map((e) => ({ id: e.dataset.crit, ready: (e.querySelector('[data-role=plan-card-ready]') || {}).textContent || null, ev: [...e.querySelectorAll('[data-role=plan-evidence]')].map((x) => x.dataset.act), acts: [...e.querySelectorAll('button[data-action]')].map((b) => b.dataset.action) })));
+      const td = await page.evaluate((pid) => [...document.querySelectorAll('[data-role=plan-card][data-source=crit][data-plan="' + pid + '"]')].map((e) => ({ id: e.dataset.crit, ready: (e.querySelector('[data-role=plan-card-ready]') || {}).textContent || null, ev: [...e.querySelectorAll('[data-role=plan-evidence]')].map((x) => x.dataset.act), acts: [...e.querySelectorAll('button[data-action]')].map((b) => b.dataset.action) })), A.planId);
       check('[' + lang + '] C1 할 일: 확인 요청 온 기준(M2.c3)만 카드, 요청 글·근거 칩, 요청 전 M2.c4는 카드 없음', td.length === 1 && td[0].id === 'M2.c3' && td[0].ready && td[0].ready.includes(READY_NOTE[lang]) && td[0].ev.join() === 'path' && td[0].acts.includes('crit-card-ok'), td);
       // 수: M2.c4에 ready를 주면 하나 는다
       await page.evaluate(async (pid) => { const c = window.__p508.fakes[pid].doc.ms.M2.criteria.find((x) => x.id === 'M2.c4'); c.ready = { at: Date.now(), by: 'lead', note: null }; const v = await window.__mt.api.call('plan.get', { planId: pid, log: 0 }); window.__mt.api.emit('plan.changed', v); }, A.planId); await sleep(600);

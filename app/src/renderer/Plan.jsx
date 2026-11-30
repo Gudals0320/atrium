@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView, answerDecision } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago, agoText } from './lib/labels.js';
-import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho, critBeforeAsk, critReady, agreeCardFor, agreeAnswerOf, agreeSummary, confirmArmed } from './lib/plans.js';
+import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho, critBeforeAsk, critReady, agreeCardFor, agreeAnswerOf, agreeSummary, confirmArmed, critAskKey, agreeAskKey, askedAt } from './lib/plans.js';
 import { snoozeTimes, whenText } from './lib/decisions.js';
 
 const stop = (e) => e.stopPropagation();
@@ -360,7 +360,11 @@ function DriveSwitch({ lane, t }) {
 function Contract({ doc, t, op, now, lane = null }) {
   const c = contractOf(doc);
   const card = useStore((st) => agreeCardFor(st.decisions, lane ? lane.planId : null)); // P508: 관리자가 plan propose로 물은 열린 합의 카드(없으면 단추 없음)
-  const [ask, setAsk] = useState(null); // P508: 합의를 한 번 더 묻는 줄이 나타난 때(다시 붙어도 이 판이 그대로면 남는다)
+  const [askSt, setAskSt] = useState(null); // P508: 합의를 한 번 더 묻는 상태 { key: 레인|카드, at }(다시 붙어도 같은 카드면 남는다)
+  const askKey = agreeAskKey(lane ? lane.planId : null, card);
+  const ask = askedAt(askSt, askKey); // 다른 레인·다시 물은 카드면 묻지 않은 것
+  useEffect(() => { if (askSt && askSt.key !== askKey) setAskSt(null); }, [askSt, askKey]); // 단추가 사라지거나 대상이 바뀌면 버린다
+  const setAsk = (at) => setAskSt(at == null ? null : { key: askKey, at });
   if (!c) return null;
   const a = c.agreed;
   return (
@@ -456,7 +460,11 @@ export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kin
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const inflight = useRef(false); // Enter·누름을 거듭해도 한 번만
-  const [okAt, setOkAt] = useState(null); // P508: "됐다"를 한 번 더 묻는 줄이 나타난 때
+  const [okSt, setOkSt] = useState(null); // P508: "됐다"를 한 번 더 묻는 상태 { key: 레인|기준|요청 시각, at }
+  const okKey = critAskKey(lane ? lane.planId : null, c);
+  const okAt = askedAt(okSt, okKey); // 다른 레인의 같은 기준 ID·다시 온 요청이면 묻지 않은 것
+  useEffect(() => { if (okSt && okSt.key !== okKey) setOkSt(null); }, [okSt, okKey]); // 줄이 숨거나 대상이 바뀌면 버린다
+  const setOkAt = (at) => setOkSt(at == null || okKey == null ? null : { key: okKey, at });
   const ask = critAsksUser(c) && !readOnly;
   const before = critBeforeAsk(c); // P508: 사람 몫 열린 기준인데 확인 요청 전(단추·사람 차례 색 없음)
   const rd = critReady(c) && (c.state || 'open') === 'open' ? c.ready : null;

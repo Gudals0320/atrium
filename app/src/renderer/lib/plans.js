@@ -283,3 +283,9 @@ export function agreeSummary(doc) {
 // 한 번 더 묻는 단추가 막 나타났을 때 그 자리 두 번 누름이 확인으로 이어지지 않게, 나타난 뒤 이만큼은 누름을 받지 않는다(ms)
 export const CONFIRM_GUARD_MS = 400;
 export const confirmArmed = (shownAt, now = Date.now()) => Number.isFinite(shownAt) && now - shownAt >= CONFIRM_GUARD_MS;
+// 한 번 더 묻는 상태는 그 대상에 묶는다(검토 A1): 대상이 바뀌면(다른 레인의 같은 기준 ID, 다시 온 확인 요청, 다시 물은 합의 카드) 묻지 않은 것으로 본다
+//   기준: 레인·기준 ID·요청 시각(ready.at), 요청이 없으면 null. 합의: 레인·카드 ID
+export const critAskKey = (planId, c) => (planId != null && critReady(c) ? planId + '|' + c.id + '|' + (c.ready.at ?? '') : null);
+export const agreeAskKey = (planId, card) => (planId != null && card && card.id != null ? planId + '|' + card.id : null);
+// 묻는 상태 { key, at } → 지금 대상(key)과 같으면 나타난 때, 아니면 null(묻지 않음)
+export const askedAt = (st, key) => (st && key != null && st.key === key ? st.at : null);

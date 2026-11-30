@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { laneOf, planCards, planCountFor, reconnectLanes, critAsksUser, critBeforeAsk, critReady, focusUserCriteria, userCritsLeft, workChip, WORK_STATES, checkRoundOf,
-  agreeCardFor, agreeAnswerOf, agreeSummary, AGREE_ANSWERS, confirmArmed, CONFIRM_GUARD_MS } from '../src/renderer/lib/plans.js';
+  agreeCardFor, agreeAnswerOf, agreeSummary, AGREE_ANSWERS, confirmArmed, CONFIRM_GUARD_MS, critAskKey, agreeAskKey, askedAt } from '../src/renderer/lib/plans.js';
 import { checkerViewOf, checkerSessionIds, checkerStatusOf, checkRows, checkFieldOf, CHECK_DEFAULT } from '../src/renderer/lib/checker.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 
@@ -157,4 +157,31 @@ test('검증 봇 저장소별 표: 기본값(끔·2·없음), 칸 값 검사', (
   assert.deepEqual(checkFieldOf('guide', '../x'), { error: 'guide' });
   assert.deepEqual(checkFieldOf('guide', 'C:/x'), { error: 'guide' });
   assert.deepEqual(checkFieldOf('nope', 1), { error: 'key' });
+});
+
+// 검토 A1: 한 번 더 묻는 상태는 대상에 묶인다. 대상이 바뀌면 묻지 않은 것(확인 단추가 열린 채·가드가 지난 채 다른 대상에 나타나지 않는다)
+test('A1-T1 다른 레인의 같은 기준 ID(M1.c1)는 묻지 않은 것', () => {
+  const c = crit('M1.c1', { ready: READY });
+  const st = { key: critAskKey(1, c), at: 100 };
+  assert.equal(askedAt(st, critAskKey(1, c)), 100, '같은 레인·같은 요청이면 그대로(다시 붙어도 남는다)');
+  assert.equal(askedAt(st, critAskKey(2, c)), null);
+});
+test('A1-T2 확인 요청이 거둬졌다가 다시 오면(ready.at이 다름) 묻지 않은 것, 요청이 없으면 열쇠도 없다', () => {
+  const c = crit('M1.c1', { ready: READY });
+  const st = { key: critAskKey(1, c), at: 100 };
+  assert.equal(critAskKey(1, crit('M1.c1')), null, '요청 전이면 묻는 상태가 없다');
+  assert.equal(askedAt(st, critAskKey(1, crit('M1.c1'))), null);
+  assert.equal(askedAt(st, critAskKey(1, crit('M1.c1', { text: '바뀐 글', ready: { ...READY, at: READY.at + 5000 } }))), null);
+  assert.equal(critAskKey(null, c), null, '레인을 모르면 묻지 않는다');
+});
+test('A1-T3 합의 카드가 닫히고 다시 물은 카드(다른 ID)는 묻지 않은 것', () => {
+  const st = { key: agreeAskKey(1, { id: 7 }), at: 100 };
+  assert.equal(askedAt(st, agreeAskKey(1, { id: 7 })), 100);
+  assert.equal(askedAt(st, agreeAskKey(1, null)), null, '카드가 닫히면 없다');
+  assert.equal(askedAt(st, agreeAskKey(1, { id: 8 })), null);
+});
+test('A1-T4 다른 레인의 합의 카드는 묻지 않은 것', () => {
+  const st = { key: agreeAskKey(1, { id: 7 }), at: 100 };
+  assert.equal(askedAt(st, agreeAskKey(2, { id: 9 })), null);
+  assert.equal(askedAt(null, agreeAskKey(1, { id: 7 })), null);
 });
