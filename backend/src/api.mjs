@@ -5,6 +5,10 @@ import { parseClientHello, bindAuth } from './multiclient.mjs';
 import { isWebKitBrowser, WsStats, parsePrevClose } from './remote-ws.mjs'; // P82
 
 // P49(R3): 원격 연결(tailscale serve를 거친 기기)에만 WebSocket 압축(permessage-deflate)을 켠다. 이 PC 안 연결은 압축하지 않는다(CPU만 든다)
+// 판 API 오류의 꼴. P16: 화면 글 열쇠(msg.mjs). P503: criteria_open만 detail { open: [남은 기준] }(다른 오류의 detail은 싣지 않는다)
+export function errorPayload(e) {
+  return { code: e.code || 'internal', message: e.message, ...(e.key ? { key: e.key, vars: e.vars || {} } : {}), ...(e.code === 'criteria_open' && e.detail && typeof e.detail === 'object' && !Array.isArray(e.detail) ? { detail: e.detail } : {}) };
+}
 export const REMOTE_DEFLATE = { threshold: 512, zlibDeflateOptions: { level: 1 }, serverNoContextTakeover: false, clientNoContextTakeover: false };
 
 export class ApiServer {
@@ -74,7 +78,7 @@ export class ApiServer {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: result ?? null }));
       } catch (e) {
         if (!e.code) this.log(`api ${msg.method} failed: ${e.stack}`);
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: { code: e.code || 'internal', message: e.message, ...(e.key ? { key: e.key, vars: e.vars || {} } : {}), ...(e.detail ? { detail: e.detail } : {}) } })); // P16: 화면 글 열쇠(msg.mjs). P503: detail(criteria_open의 남은 기준 목록)
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: errorPayload(e) }));
       }
     });
     ws.on('close', (code, why) => { client.wsClose = { code, reason: why ? String(why) : '' }; this.clients.delete(client); this.onClose(client); }); // P82: 받은 닫힘 코드와 까닭 글

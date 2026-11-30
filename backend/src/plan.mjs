@@ -10,7 +10,7 @@
 //   doc.bounds [{ id: b1, kind: out 하지 않는 것 | must 지킬 것 | assumed 가정, text, why, vetoed: null | { at, note } }], doc.stop(끝내는 때: 레인이 끝나 더 하지 않는 상태. 명령은 atrium plan stop), doc.agreed { at, by: user, rev }(사람이 합의한 판),
 //   doc.nextCrit { <코드>: <다음 기준 번호> }(지운 번호를 다시 쓰지 않는다), 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
 //   evidence [{ kind: file | unit, ref, note }], by, at, self, note, snoozeUntil? }], 마일스톤 closedWhy { why, open: [기준 ID], by, at }(통과 안 된 기준을 두고 닫음), 항목 from(나온 항목·일 ID).
-// - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 그 마일스톤 일을 맡았던 세션(ctx.lane.makers)은
+// - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 이 레인의 일을 맡았던 세션(ctx.lane.makers, 레인 단위)은
 //   pass를 못 찍고, who=user 기준의 pass·fail은 사람만, block은 메모가 있어야 한다. 통과 안 된 기준이 있는 마일스톤은 에이전트가 --why, 사람이 confirm을 줘야 닫힌다.
 //   약하게 하는 변경(기준 지움·글이나 확인 고침, out·must 줄 지움·고침, 끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 합의한 레인의 목표 고침)은
 //   바뀜 기록 줄에 weak { what: crit | out | must | stop | ms | close | goal(plan-board가 import), text(고침은 "전 → 후", 지움은 그 줄), why }를 달고, 합의한 레인에서 에이전트가 하면 까닭(--why)이 있어야 한다(카드는 plan-board가 띄운다). 사람이 하면 까닭도 카드도 없다.
@@ -110,6 +110,8 @@ export function critCounts(m) { const cs = (m && m.criteria) || []; const n = (s
 const clipS = (s, n = 80) => { const t = oneLine(s); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const whyTail = (why) => (why ? '(까닭: ' + why + ')' : '');
 // 항목 ID가 바뀌면(코드 바꾸기, 옮기기) 그 항목을 가리키는 from도 따라 바꾼다
+// 사람이 찍은 판정을 지우기 전에 last로 남긴다(이미 있으면 그대로)
+function keepHuman(c) { if (c.by === 'user' && c.state !== 'open' && !c.last) c.last = { state: c.state, note: c.note ?? null, at: c.at ?? null }; }
 function repointFrom(doc, map) { for (const m of doc.milestones) for (const it of m.items) if (it.from && map[it.from]) it.from = map[it.from]; }
 // 남기는 근거 ref 검사(가져오기에도): 파일은 주 체크아웃 기준 상대 경로, 위로 나가지 않고(..), .git·.ssh 밖, 비밀 꼴 이름이 아님. 일은 ID 꼴
 const SECRET_REF = [/^\.env(\..*)?$/i, /^\.?(npmrc|netrc|pypirc|pgpass|git-credentials)$/i, /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i, /\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg|crt|cer)$/i, /secret|credential|passw(or)?d|token|api[-_]?key|private[-_]?key/i]; // records.mjs SECRET_NAMES와 같은 규칙
@@ -261,7 +263,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
         doc.milestones.splice(doc.milestones.indexOf(m), 1);
         doc.milestones.splice(placeIndex(doc, op.before, op.after), 0, m);
       }
-      let renamed = null, recode = null;
+      let renamed = null;
       if (op.newCode != null) {
         const nc = codeOf(op.newCode, '새 코드');
         if (nc !== m.code) {
@@ -276,12 +278,11 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
           if (doc.nextCrit && doc.nextCrit[old] != null) { doc.nextCrit[nc] = doc.nextCrit[old]; delete doc.nextCrit[old]; }
           if (doc.focus === old) doc.focus = nc;
           m.code = nc;
-          recode = { from: old, to: nc }; // P503: 만든 쪽 기록(lane_makers)도 따라 바꾼다(plan-board가 꺼낸다)
           say(nc, '마일스톤 코드 ' + old + ' → ' + nc);
         }
       }
       if (Object.keys(fields).length || op.before != null || op.after != null) say(m.code, '마일스톤 고침: ' + m.code);
-      return { doc, result: { code: m.code, created: false, ...(renamed ? { renamed } : {}), ...(recode ? { recode } : {}) }, log };
+      return { doc, result: { code: m.code, created: false, ...(renamed ? { renamed } : {}) }, log };
     }
     case 'msDone': case 'msReopen': {
       const m = needMs(doc, op.code);
@@ -488,12 +489,15 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const changed = []; const old = [];
       if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { old.push({ text: c.id + ' ' + clipS(c.text, 60) + ' → ' + clipS(t, 60) }); c.text = t; changed.push('글'); } }
       if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { old.push({ text: c.id + ' ' + clipS(c.check || '-', 60) + ' → ' + clipS(t, 60), field: 'check' }); c.check = t; changed.push('확인'); } }
+      // 판정하는 것(글·확인 방법)이 바뀌면 판정을 처음으로. 사람의 마지막 판정(last)은 남긴다
+      if (old.length && c.state !== 'open') { keepHuman(c); Object.assign(c, { state: 'open', evidence: [], by: null, at: null, self: false, note: null }); changed.push('판정 처음으로'); }
       if (op.who !== undefined) {
         const v = whoOf(op.who);
         if (v !== c.who) {
           // 누가를 바꾸면 판정을 처음으로(열림, 근거 없음). 사람의 마지막 판정(last)은 남긴다. user → head는 사람 확인을 빼는 것이라 약하게 하는 것
           if (c.who === 'user' && v === 'head') old.push({ text: c.id + ' user → head', field: 'who' });
           const was = c.state;
+          keepHuman(c);
           Object.assign(c, { who: v, state: 'open', evidence: [], by: null, at: null, self: false, note: null });
           changed.push('누가 ' + v + (was !== 'open' ? ', 판정 처음으로' : ''));
         }
@@ -519,10 +523,11 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       let self = false;
       if (!human && state === 'pass') {
         if (!ev.length) throw err('evidence_needed', '통과는 근거가 하나 이상 있어야 한다: atrium plan pass ' + c.id + ' --evidence <파일|일 ID> [--note "<글>"]');
-        const makers = lane.makers ? lane.makers(m.code) : null;
+        // 만든 쪽은 레인 단위(리드 결정): 이 레인의 항목에 이어진 일을 한 번이라도 맡았던 세션은 이 레인의 어떤 기준에도 통과를 못 찍는다
+        const makers = lane.makers ? lane.makers() : null;
         if (actor.sessionId && makers && makers.has(actor.sessionId)) {
           const other = lane.owner && lane.owner !== actor.sessionId ? '관리자(@' + (lane.ownerName || '?') + ')나 ' : '';
-          throw err('maker', c.id + ': 너는 ' + m.code + ' 항목의 일을 맡았던 세션(만든 쪽)이라 통과를 찍지 못한다. ' + other + m.code + ' 일을 맡지 않은 다른 세션(확인 워커)이 근거를 보고 찍는다. 사람이 확인할 것이면 기준을 --who user로. fail·block은 된다.');
+          throw err('maker', c.id + ': 너는 이 레인의 일을 맡았던 세션(만든 쪽)이라 이 레인의 기준에는 통과를 찍지 못한다. ' + other + '이 레인에서 일하지 않은 세션(새 확인 워커)이 근거를 보고 찍는다. 사람이 확인할 것이면 기준을 --who user로. fail·block은 된다.');
         }
         // 관리자가 워커 없이 스스로 한 일: 찍는 세션이 관리자이고 이 마일스톤에 이어진 일이 없는데 체크된 항목이 있다
         self = !!(actor.sessionId && lane.owner === actor.sessionId && lane.linked && !lane.linked(m.code) && m.items.some((it) => it.done));
@@ -538,6 +543,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
     case 'critReopen': {
       const f = needCrit(doc, op.id); const c = f.crit;
       const prev = c.state !== 'open' ? CRIT_TEXT[c.state] + (c.by ? '(' + (c.by === 'user' ? '사람' : '@' + c.by) + ')' : '') + (c.note ? ': ' + clipS(c.note, 80) : '') : null;
+      keepHuman(c);
       Object.assign(c, { state: 'open', evidence: [], by: human ? 'user' : actor.by, at: now, self: false, note: null }); // 사람의 마지막 판정(last)은 지우지 않는다
       say(c.id, c.id + ' 기준 다시 엶' + (prev ? '(전: ' + prev + ')' : ''));
       return { doc, result: { id: c.id, ms: f.ms.code, state: 'open', crit: critCounts(f.ms) }, log };
@@ -723,6 +729,12 @@ export function validatePlanDoc(input) {
   checkSize(out);
   return out;
 }
+// P503: 계약이 있는 레인(기준·계약 줄·끝내는 때·합의·사람의 표시). 에이전트는 이런 레인 위에 가져오지 못한다(plan-board)
+export function hasContract(doc) {
+  if (!doc) return false;
+  if ((doc.bounds || []).length || doc.stop || doc.agreed) return true;
+  return doc.milestones.some((m) => (m.criteria || []).length || m.closedWhy);
+}
 // P503: 에이전트의 가져오기는 판정·합의·사람의 표시를 파일에서 받지 않는다: 기준은 모두 열림(근거·by·at·메모 없음), 거부 표시·사람의 마지막 판정·미루기 없음,
 //   agreed는 keepAgreed(있는 레인의 것)만, 기준이 있는 끝난 마일스톤은 closedWhy { why: 'import', open }. → 닫힌 마일스톤 코드들(lane_ms_forced)
 export function agentImportDoc(doc, { keepAgreed = null, now = Date.now(), by = null } = {}) {
@@ -730,6 +742,7 @@ export function agentImportDoc(doc, { keepAgreed = null, now = Date.now(), by = 
   if ('agreed' in doc || keepAgreed) { if (keepAgreed) doc.agreed = keepAgreed; else delete doc.agreed; }
   for (const b of doc.bounds || []) b.vetoed = null;
   for (const m of doc.milestones) {
+    if ('closedWhy' in m) delete m.closedWhy; // 파일의 닫은 까닭은 받지 않고 아래에서 판이 만든다
     if (!m.criteria) continue;
     for (const c of m.criteria) { Object.assign(c, { state: 'open', evidence: [], by: null, at: null, self: false, note: null }); delete c.last; delete c.snoozeUntil; }
     if (m.state === 'done' && m.criteria.length) { m.closedWhy = { why: 'import', open: m.criteria.map((c) => c.id), by, at: now }; forced.push(m.code); }

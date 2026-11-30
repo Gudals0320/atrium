@@ -13,10 +13,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS plans_ws_no ON plans(ws_key, no);
 CREATE TABLE IF NOT EXISTS plan_log (id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, ws_key TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, via TEXT, op TEXT NOT NULL, ref TEXT, summary TEXT NOT NULL, rev INTEGER NOT NULL, manager INTEGER) STRICT;
 CREATE INDEX IF NOT EXISTS plan_log_plan ON plan_log(plan_id, id);
 CREATE TABLE IF NOT EXISTS plan_drive (plan_id INTEGER PRIMARY KEY, state TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
-CREATE TABLE IF NOT EXISTS lane_makers (plan_id INTEGER NOT NULL, ms TEXT NOT NULL, session_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (plan_id, ms, session_id)) STRICT;
+CREATE TABLE IF NOT EXISTS lane_makers (plan_id INTEGER NOT NULL, session_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (plan_id, session_id)) STRICT;
 `;
-// P503: lane_makers = 마일스톤마다 그 항목에 이어진 일을 맡았던 세션(만든 쪽, 통과를 못 찍는다). 이을 때(lane-work addLinks) 쓰고, 마일스톤 코드가 바뀌면 따라 바꾸고,
-//   항목을 옮기면 옮긴 마일스톤에도 더한다. 항목을 지우거나 옮겨도 지우지 않는다(한 번 만든 쪽이면 그 마일스톤에서 늘 만든 쪽)
+// P503: lane_makers = 이 레인의 항목에 이어진 일을 맡았던 세션(만든 쪽: 이 레인의 어떤 기준에도 통과를 못 찍는다). 이을 때(lane-work addLinks) 쓰고 지우지 않는다.
+//   판정은 이것과 unit_lanes(옛 이음·지운 항목의 이음 포함)의 맡은 세션을 합쳐 본다. 레인 단위라 항목·마일스톤을 지우거나 옮기거나 코드를 바꿔도 그대로다
 // P501: 레인마다 판이 관리자를 깨우는가(drive 1 = 켬). 옛 판 DB의 레인은 ALTER로 생긴 NULL = 끔, 새로 만드는 레인은 1(createPlan).
 //   plan_drive: 켠 레인의 깨우기 기록(lane-drive.mjs, JSON: 모인 바뀜, 재촉 서명, 멈춤, 관리자 없음). 판을 다시 켜도 이어진다
 export const PLAN_COLUMNS = { plans: { drive: 'INTEGER' } };
@@ -74,9 +74,10 @@ export function installPlans(Store) {
     markPlansDeleted(wsKey, at = Date.now()) { this.st('UPDATE plans SET deleted_at = ? WHERE ws_key = ? AND deleted_at IS NULL').run(at, String(wsKey)); },
     restorePlans(wsKey) { return Number(this.st('UPDATE plans SET deleted_at = NULL WHERE ws_key = ? AND deleted_at IS NOT NULL').run(String(wsKey)).changes); },
     // P503: 만든 쪽 기록
-    addLaneMaker(planId, ms, sessionId, at = Date.now()) { if (!sessionId || !ms) return 0; return Number(this.st('INSERT OR IGNORE INTO lane_makers (plan_id, ms, session_id, at) VALUES (?, ?, ?, ?)').run(Number(planId), String(ms), String(sessionId), at).changes); },
-    laneMakers(planId, ms) { return this.st('SELECT session_id FROM lane_makers WHERE plan_id = ? AND lower(ms) = lower(?)').all(Number(planId), String(ms)).map((r) => r.session_id); },
-    renameLaneMakers(planId, from, to) { this.st('UPDATE OR IGNORE lane_makers SET ms = ? WHERE plan_id = ? AND ms = ?').run(String(to), Number(planId), String(from)); this.st('DELETE FROM lane_makers WHERE plan_id = ? AND ms = ?').run(Number(planId), String(from)); },
+    addLaneMaker(planId, sessionId, at = Date.now()) { if (!sessionId) return 0; return Number(this.st('INSERT OR IGNORE INTO lane_makers (plan_id, session_id, at) VALUES (?, ?, ?)').run(Number(planId), String(sessionId), at).changes); },
+    // 이 레인의 만든 쪽 세션 ID들: 기록 ∪ 이 레인의 모든 이음(unit_lanes)의 맡은 세션
+    laneMakers(planId) { return this.st("SELECT session_id FROM lane_makers WHERE plan_id = ? UNION SELECT u.to_session FROM unit_lanes l JOIN work_units u ON u.id = l.unit_id WHERE l.plan_id = ? AND u.to_session != ''").all(Number(planId), Number(planId)).map((r) => r.session_id); },
+    hasLaneMakers(planId) { return !!this.st('SELECT 1 FROM lane_makers WHERE plan_id = ? UNION ALL SELECT 1 FROM unit_lanes WHERE plan_id = ? LIMIT 1').get(Number(planId), Number(planId)); },
     prunePlans(now = Date.now(), keepMs = PLAN_KEEP_MS) {
       const gone = this.st('SELECT plan_id FROM plans WHERE deleted_at IS NOT NULL AND deleted_at < ?').all(now - keepMs).map((r) => Number(r.plan_id));
       for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id); this.st('DELETE FROM lane_makers WHERE plan_id = ?').run(id); }

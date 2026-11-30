@@ -4,7 +4,8 @@
 //   주 체크아웃 안(.atrium/records 포함)의 파일은 주 체크아웃 기준 상대 경로로 남긴다. 그 밖(워커 워크트리 등)의 파일은 찍을 때 주 체크아웃의
 //   .atrium/records/lane-<번호>/<기준 ID>/로 복사하고 그 복사본을 남긴다(merger가 병합 뒤 워크트리를 치워도 남게). 복사가 실패하면 찍지 않는다.
 //   연산을 먼저 한 번 돌려 규칙(만든 쪽·근거 수 등)에 걸리지 않을 때만 복사한다(거절된 pass가 파일을 남기지 않게).
-// - 레인 정보(ctx.lane): 관리자, 마일스톤마다 일을 맡았던 세션 ID(makers), 이어진 일이 있나(linked), 이 레인에 이어진 일인가(unitLinked). 쓰기 때만 읽는다(보기 길은 읽지 않는다).
+// - 레인 정보(ctx.lane): 관리자, 이 레인의 일을 맡았던 세션 ID(makers, 레인 단위: 리드 결정 — 마일스톤 단위는 지우기·옮기기·코드 바꾸기·가져오기로 두 번 뚫렸다),
+//   마일스톤에 이어진 일이 있나(linked, 스스로 확인 판정), 이 레인에 이어진 일인가(unitLinked). 쓰기 때만 읽는다(보기 길은 읽지 않는다).
 // - 약해진 계약 카드: 합의한 레인에서 에이전트가 계약을 약하게 하면 레인 카드 한 장(decisions 표, kind guard, '@lane', guard { scope: 'lane', planId, no, name,
 //   why: 'weakened', changes: [{ what, text, why }], open, at, by, bySid }). 같은 세션이 한 턴 안에(그 세션의 턴이 끝나기 전, WEAK_BUNDLE_MS 안) 다시 약하게 하면 같은 카드에 더한다.
 //   답을 기다리는 카드가 아니다(관리자 세션의 카드가 아니라 깨우기를 막지 않는다). 사람은 무시(닫기)한다.
@@ -27,6 +28,8 @@ export function contractSig(doc) {
   const v = [d.goal || null, (d.bounds || []).map((b) => [b.id, b.kind, b.text]), d.stop || null, (d.milestones || []).map((m) => [m.code, (m.criteria || []).map((c) => [c.id, c.text, c.check, c.who])])];
   return crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 }
+// 빈칸(공백·탭·줄바꿈)뿐인 파일
+function blankFile(p) { try { const b = fs.readFileSync(p); for (const x of b) if (x !== 0x20 && x !== 0x09 && x !== 0x0a && x !== 0x0d && x !== 0x0b && x !== 0x0c) return false; return true; } catch { return false; } }
 // 주 체크아웃 안이어도 다른 git 작업 트리(.claude/worktrees/<이름> 같은 연결 워크트리, 하위 저장소) 안이면 참: 그 사이 폴더에 .git이 있다
 export function underOtherTree(file, main) {
   const rel = path.relative(main, file);
@@ -89,7 +92,7 @@ export class LaneContract {
   // ---------- 쓰기 때만 읽는 레인 정보 ----------
   laneCtx(r) {
     const st = this.store();
-    let links = null, units = null;
+    let links = null, units = null, makers = null;
     const load = () => { if (links) return; links = st.planUnitLanes ? st.planUnitLanes(r.planId) : []; units = new Map((links.length && st.planLaneUnits ? st.planLaneUnits(r.planId) : []).map((u) => [u.id, u])); };
     const itemIds = (code) => { const m = findMs(r.doc, code); return new Set(m ? m.items.map((it) => it.id) : []); };
     const msOf = (id) => { const i = String(id).lastIndexOf('.'); return i > 0 ? String(id).slice(0, i).toLowerCase() : ''; };
@@ -98,8 +101,8 @@ export class LaneContract {
     return {
       owner: r.owner || null,
       ownerName: r.owner ? this.plans.nameOf(r.owner) : null,
-      // 지금 항목에 이어진 일의 세션 + 기록(lane_makers: 그 마일스톤에 한 번이라도 이어졌던 세션. 항목을 지우거나 옮기거나 코드를 바꿔도 남는다)
-      makers: (code) => { load(); const s = new Set(ofMs(code).map((l) => units.get(l.unitId)).filter(Boolean).map((u) => u.to).filter(Boolean)); if (st.laneMakers) for (const x of st.laneMakers(r.planId, code)) s.add(x); return s; },
+      // 만든 쪽은 레인 단위: 이 레인의 항목에 한 번이라도 이어진 일을 맡았던 세션(기록 lane_makers ∪ 모든 이음). 마일스톤 코드는 보지 않는다
+      makers: () => { if (!makers) makers = new Set(st.laneMakers ? st.laneMakers(r.planId) : []); return makers; },
       linked: (code) => { load(); return ofMs(code).some((l) => units.has(l.unitId)); },
       unitLinked: (id) => { load(); return units.has(String(id)); },
     };
@@ -139,7 +142,7 @@ export class LaneContract {
         if (!path.isAbsolute(abs)) abs = path.resolve((s.rt && s.rt.cwd) || s.cwd || where.main, abs);
         let f;
         try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', '근거 파일을 받지 않았다: ' + String(x.message).replaceAll('기록 파일', '파일').replaceAll('기록으로', '근거로').replaceAll('기록은', '근거는')); } // 검사는 done --record와 같다
-        if (!f.bytes) throw err('bad_request', '근거 파일이 비었다: ' + abs);
+        if (!f.bytes || blankFile(f.src)) throw err('bad_request', '근거 파일이 비었다(빈칸뿐): ' + abs);
         if (inside(f.src, where.main) && !underOtherTree(f.src, where.main)) return { kind: 'file', ref: slash(path.relative(where.main, f.src)), note }; // 주 체크아웃 안(.atrium/records 포함, 다른 작업 트리 밖): 상대 경로
         copies.push({ op: i, k, file: f, crit: String(op.id) });
         return { kind: 'file', ref: 'copy:' + copies.length, note }; // 자리표: 연산이 통과하면 복사본 경로로 바꾼다
@@ -174,27 +177,10 @@ export class LaneContract {
     }
     return null;
   }
-  // 쓰기 뒤(저장과 같은 트랜잭션): 마일스톤 코드가 바뀌면 만든 쪽 기록도 따라가고, 항목을 옮기면 그 항목의 일을 맡은 세션을 옮긴 마일스톤에도 더한다
-  //   이음을 옮기기(renameUnitLanes) 전에 부른다: 옮기는 항목의 이음으로 옛 마일스톤과 새 마일스톤 둘 다에 남긴다(만든 쪽 기록이 없던 옛 이음도)
-  repointMakers(planId, recodes, moved) {
-    const st = this.store(); if (!st.addLaneMaker) return;
-    const msOf = (id) => { const i = String(id).lastIndexOf('.'); return i > 0 ? String(id).slice(0, i) : null; };
-    const pairs = Object.entries(moved || {});
-    if (pairs.length) {
-      const links = st.planUnitLanes(planId);
-      for (const [from, to] of pairs) for (const l of links.filter((x) => x.item === from)) { const u = st.getUnit(l.unitId); if (!u || !u.to) continue; for (const ms of [msOf(from), msOf(to)]) if (ms) st.addLaneMaker(planId, ms, u.to); }
-    }
-    for (const x of recodes) st.renameLaneMakers(planId, x.from, x.to);
-  }
   // 계약이 바뀌었으면(서명) 열린 합의 카드를 닫는다 → 닫은 카드 ID들(응답이 관리자에게 다시 propose하라고 말한다)
   staleAgree(r0, nr) {
-    const cards = this.agreeCards(nr);
-    if (!cards.length) return [];
     if (contractSig(r0.doc) === contractSig(nr.doc)) return [];
-    const d = this.b.decisions; const out = [];
-    for (const x of cards) if (d.store().endDecision(x.id, { state: 'closed', via: 'stale', at: this.now() })) { out.push(x.id); this.event(x.sessionId, 'decision_end', { id: x.id, state: 'closed', via: 'stale' }); }
-    if (out.length) try { d.changed(); } catch {}
-    return out;
+    return this.closeAgree(nr, 'stale');
   }
   // ---------- 쓴 뒤: 이벤트·소식·카드 ----------
   after(r0, nr, log, results, actor) {
@@ -239,13 +225,36 @@ export class LaneContract {
   }
 
   // ---------- 합의 ----------
-  agreeCards(r) { const d = this.b.decisions; if (!d || !r.owner) return []; return d.store().openDecisions(r.owner).filter((x) => x.lane && x.lane.planId === r.planId && x.lane.kind === 'agree'); }
+  // 이 레인의 열린 합의 카드(관리자가 바뀌었어도 레인으로 찾는다)
+  agreeCards(r) { const d = this.b.decisions; if (!d) return []; return d.store().openDecisions().filter((x) => x.lane && x.lane.planId === r.planId && x.lane.kind === 'agree'); }
+  closeAgree(r, via) {
+    const d = this.b.decisions; const out = [];
+    for (const x of this.agreeCards(r)) if (d.store().endDecision(x.id, { state: 'closed', via, at: this.now() })) { out.push(x.id); this.event(x.sessionId, 'decision_end', { id: x.id, state: 'closed', via }); }
+    if (out.length) try { d.changed(); } catch {}
+    return out;
+  }
+  // 관리자가 바뀌면 열린 합의 카드를 닫고 새 관리자에게 다시 propose하라고 알린다
+  onOwner(r, nr) {
+    const closed = this.closeAgree(nr, 'owner');
+    if (closed.length && nr.owner && this.b.queue && this.b.sessions.has(nr.owner)) try { this.b.queue.enqueue(nr.owner, '[Atrium 보드] 레인 #' + nr.no + ' ' + nr.name + '의 관리자가 되었다. 앞 관리자가 남긴 합의 카드(#' + closed.join(', #') + ')는 닫았다. 계약을 확인하고 사람에게 다시 묻으려면 atrium plan propose' + ' --plan ' + nr.no, { origin: { kind: 'board' } }); } catch {}
+    return closed;
+  }
+  // decisions.answer가 끝내기 전에 부른다: 지난 계약의 합의 카드에 "합의"면 카드를 닫고 거절(사람에게 받아들여진 것처럼 보이지 않게)
+  checkAgree(card, text) {
+    if (!card || !card.lane || card.lane.kind !== 'agree') return;
+    const yes = (card.options && card.options[0]) || AGREE;
+    if (oneLine(text) !== yes && oneLine(text) !== AGREE) return;
+    let r = null; try { r = this.plans.laneById(card.lane.planId); } catch { return; }
+    if (!card.lane.sig || card.lane.sig === contractSig(r.doc)) return;
+    const d = this.b.decisions;
+    if (d.store().endDecision(card.id, { state: 'closed', via: 'stale', at: this.now() })) { this.event(card.sessionId, 'lane_agree_stale', { planId: r.planId, card: card.id }); try { d.changed(); } catch {} }
+    throw err('stale_agree', this.lang() === 'ko' ? '이 합의 카드를 만든 뒤 계약이 바뀌어 합의를 적용하지 않았습니다. 카드를 닫았고, 관리자가 바뀐 계약으로 다시 묻습니다.' : 'The contract changed after this card was made, so the agreement was not applied. The card is closed; the manager will ask again with the current contract.');
+  }
   propose(s, r, actor) {
     const d = this.b.decisions;
     if (!d) throw err('unavailable', '이 보드에는 결정 카드가 없다.');
     if (!r.owner || !this.b.sessions.has(r.owner)) throw err('no_owner', '레인 ' + this.plans.laneText(r) + '의 관리자 세션이 없거나 닫혀 합의 카드를 둘 곳이 없다. atrium plan owner로 관리자를 정한 뒤 다시 친다.');
-    const replaced = [];
-    for (const x of this.agreeCards(r)) if (d.store().endDecision(x.id, { state: 'closed', via: 'replaced', at: this.now() })) { replaced.push(x.id); this.event(x.sessionId, 'decision_end', { id: x.id, state: 'closed', via: 'replaced' }); }
+    const replaced = this.closeAgree(r, 'replaced');
     const lang = this.lang();
     const { text, clipped } = proposeText(r, lang);
     const card = d.boardCard(r.owner, { question: text, options: AGREE_OPTIONS[lang], lane: { planId: r.planId, kind: 'agree', rev: r.rev, sig: contractSig(r.doc) } });

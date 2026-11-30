@@ -19,12 +19,15 @@ export const PLAN_HELP = [
   '  atrium plan stop "<글>" | --rm [--why]       끝내는 때(레인이 끝나 더 하지 않는 상태: "…이면 끝낸다")',
   '  atrium plan crit <코드> "<무엇이 참인가>" --check "<어떻게 확인하나>" [--who user]   마일스톤 기준(M1.c1…) · crit <ID> [--text …] [--check …] [--who …] | --rm [--why]',
   '  atrium plan pass|fail <ID> [--evidence <파일|일 ID>]… [--note "<글>"] · block <ID> --note "<무엇이 막나>" · reopen <ID>',
-  '                                               pass는 근거가 있어야 한다(워크스페이스·작업 폴더 안 파일, 이 레인에 이어진 끝난 일). 그 마일스톤 일을 맡았던 세션은 pass를 못 찍는다.',
+  '                                               pass는 근거가 있어야 한다(워크스페이스·작업 폴더 안 파일, 이 레인에 이어진 done 일).',
   '                                               who user 기준의 pass·fail은 사람이 할 일 목록에서 찍는다',
+  '                                               만든 쪽은 레인 단위다: 이 레인의 항목에 이어진 일을 한 번이라도 맡았던 세션은 이 레인의 어떤 기준에도 pass를 못 찍는다',
+  '                                               (이 레인에서 일하지 않은 세션: 새 확인 워커나 관리자가 찍는다. 관리자가 워커 없이 한 일은 스스로 확인)',
+  '                                               기준의 글·확인 방법·누가를 고치면 판정이 처음(열림)으로 돌아간다(사람의 마지막 판정은 남는다)',
   '  atrium plan propose                           목표·하지 않는 것·가정·focus 기준을 관리자 카드 한 장으로 사람에게(합의 | 고칠 것이 있다)',
   '  atrium plan ms <코드> --done --why "<까닭>"     통과 안 된 기준이 있으면 까닭이 있어야 닫힌다(기록에 남는다)',
   '  atrium plan item <코드> "<글>" --from <항목|일 ID>   새 항목이 어디서 나왔나',
-  '- 합의한 레인에서 계약을 약하게 하는 변경(기준 지움·고침, 하지 않는 것·지킬 것·끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 목표 고침, import --replace)은 --why가 있어야 하고 사람에게 카드 한 장이 간다(막지 않는다).',
+  '- 합의한 레인에서 계약을 약하게 하는 변경(기준 지움·고침, 하지 않는 것·지킬 것·끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 목표 고침, 남은 것이 있는 채 레인 done·archived)은 --why가 있어야 하고 사람에게 카드 한 장이 간다(막지 않는다).',
   '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
   '  atrium plan status <레인> active|paused|done|archived [--why "<까닭>"]',
@@ -32,6 +35,7 @@ export const PLAN_HELP = [
   '                                               열린 항목이 남았는데 진행 없이 쉬면 한 번 재촉한다. 그래도 그대로면(또는 사람 입력 없이 연속 상한) 사람에게 알리고 멈춤으로 둔다.',
   '                                               네가 일하는 중, 사람을 기다림, 맡긴 일이 돎, 줄 선 글이 있으면 깨우지 않는다. 받은 글이 할 수 있는 것을 싣는다.',
   '  atrium plan import <파일|-> [--replace] [--if-rev <n>] [--dry] [--new "<새 레인 이름>"]   export --json과 같은 꼴의 JSON',
+  '                                               계약(기준·계약 줄·끝내는 때·합의·사람 표시)이나 맡긴 일이 있는 레인 위에는 에이전트가 가져오지 못한다(plan 명령으로 고치거나 사람이 창에서)',
   '  atrium plan export [--json | --md]',
   '  atrium plan log [--lines n]                   바뀜 기록(누가, 어디서, 무엇, 관리자 아님)',
   '- 관리자는 자기 레인을 지금 상태로 유지하고 그에 맞춰 워커에게 일을 시킨다. 고치라는 지시가 없으면 남의 레인은 읽기만 한다(보드는 막지 않고 관리자 아님으로 남긴다). 항목은 --item으로 하위 워커에게 맡긴다: 보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 항목 옆과 바뀜 기록에 저절로 남긴다(체크는 관리자가 확인하고 한다). 체크된 항목에 새 일을 맡기면 다시 엶으로 센다.',
@@ -168,7 +172,7 @@ function itemLine(it, w = null) { return '  [' + (it.done ? 'x' : ' ') + '] ' + 
 const CRIT = { open: '열림', pass: '통과', fail: '실패', blocked: '막힘' };
 function critLine(c) {
   const ev = (c.evidence || []).map((e) => (e.kind === 'unit' ? '일 ' : '') + e.ref);
-  return '  기준 ' + pad(c.id, 7) + ' [' + CRIT[c.state] + '] ' + (c.who === 'user' ? '(사람) ' : '') + c.text + (c.check ? '  — 확인: ' + c.check : '') + (ev.length ? '  · 근거 ' + ev.join(', ') : '') + (c.self ? '  · 스스로 확인' : '') + (c.state !== 'open' && c.by ? '  · ' + (c.by === 'user' ? '사람' : '@' + c.by) : '') + (c.note ? '  · 메모: ' + c.note : '');
+  return '  기준 ' + pad(c.id, 7) + ' [' + CRIT[c.state] + '] ' + (c.who === 'user' ? '(사람) ' : '') + c.text + (c.check ? '  — 확인: ' + c.check : '') + (ev.length ? '  · 근거 ' + ev.join(', ') : '') + (c.self ? '  · 스스로 확인' : '') + (c.state !== 'open' && c.by ? '  · ' + (c.by === 'user' ? '사람' : '@' + c.by) : '') + (c.note ? '  · 메모: ' + c.note : '') + (c.last ? '  · 사람의 마지막 판정: ' + CRIT[c.last.state] + (c.last.note ? '(' + c.last.note + ')' : '') : '');
 }
 function msBlock(m, c, { focus = false, work = null } = {}) {
   const L = [];
@@ -249,7 +253,7 @@ const notManager = (x) => (x.manager === false ? ['(관리자 아님: 이 레인
 // 쓰기 응답 → 줄들. req: 보낸 요청
 export function writeLines(x, req) {
   if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name];
-  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
+  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
   if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
   if (req.action === 'drive') return ['#' + x.plan.no + ' ' + x.plan.name + ' 깨우기 ' + (x.drive ? '켬' : '끔') + (x.changed ? '' : '(그대로)') + (x.plan.stalled ? ' · 멈춤(' + (x.plan.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ')' : ''), ...notManager(x)]; // P501
   const op = (req.ops && req.ops[0]) || {};

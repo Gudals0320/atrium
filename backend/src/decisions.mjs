@@ -353,6 +353,7 @@ export class Decisions {
     if (!text) throw apiError('bad_request', '답을 입력하세요.');
     if (text.length > ASK_ANSWER_MAX) throw apiError('too_long', `답이 너무 깁니다(${text.length}자, ${ASK_ANSWER_MAX}자까지).`);
     const via = this.viaOf(c);
+    if (d.lane && this.b.plans && this.b.plans.contract) this.b.plans.contract.checkAgree(d, text); // P503: 지난 계약의 합의 카드면 닫고 거절(stale_agree)
     const tm = this.pickTiming(d, p, s); // P295: 보내는 때
     const r = this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() });
     if (!r) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
