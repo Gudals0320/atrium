@@ -369,7 +369,7 @@ export const PROCEED_OPTIONS = { ko: ['진행', '보류'], en: ['Proceed', 'Hold
 const KO_COND = /(말씀|알려|확인|답|승인|허락|결정|정해|골라|지시|컨펌|오케이|좋다고)[가-힣\s]{0,12}?(주시면|주신다면|하시면|하신다면)\s*/;
 const KO_WILL = /(겠습니다|겠어요|할게요|할께요|드릴게요|올릴게요|갈게요|볼게요|둘게요|만들게요|고칠게요)\s*[.!]*$/;
 const KO_GENERIC = /^(더\s?)?(자세히\s?)?(도와|도움|답변|답해|설명|안내|알려\s?드리|말씀\s?드리|정리해\s?드리|찾아\s?드리)/;
-const EN_COND = /\b(let me know|tell me|say the word|give me the (go-ahead|ok|word)|confirm|approve it|once you('ve| have)? (reviewed|confirmed|approved|checked) [^,]{1,80})\s*(,\s*)?(and|then)?\s*,?\s*I('ll| will)\s+(.+?)\s*[.!]*$/i;
+const EN_COND = /\b(let me know|tell me|say the word|say go|give me the (go-ahead|ok|word)|once you (?:give|say)(?: me)?(?: the)? (?:go|go-ahead|ok|okay|word)|confirm|approve it|once you('ve| have)? (reviewed|confirmed|approved|checked) [^,]{1,80})\s*(,\s*)?(and|then)?\s*,?\s*I('ll| will)\s+(.+?)\s*[.!]*$/i;
 const EN_GENERIC = /^(be (happy|glad)|gladly|help|assist|answer|explain|clarify|walk you through|go into (more )?detail)/i;
 const GENERIC_KO_ACT = /^(진행|시작|계속|이어서 진행|작업|처리|그렇게)\s?하기$/;
 const GENERIC_EN_ACT = /^(proceed|continue|go ahead|do (it|that|so)|get started|start)$/i;
@@ -378,6 +378,7 @@ function koAct(s) {
   let t = String(s).replace(/[.!]+$/, '').trim();
   t = t.replace(/\s?(해\s?)?드리겠습니다$|\s?드릴게요$/, (m) => (/해/.test(m) ? '하기' : '기'));
   t = t.replace(/하겠습니다$|하겠어요$|할게요$|할께요$/, '하기').replace(/겠습니다$|겠어요$/, '기');
+  t = t.replace(/([가-힣])니다$/, (m, ch) => (presentB(ch) ? dropB(ch) + '기' : m)); // P410: "합니다" → "하기", "올립니다" → "올리기"
   t = t.replace(/([가-힣])게요$/, (m, ch) => (JONG_L(ch) ? dropL(ch) + '기' : ch + '기'));
   t = t.replace(/^(\S+)(을|를)\s(\S+기)$/, '$1 $3'); // "PR을 올리기" → "PR 올리기"
   return t.trim();
@@ -397,10 +398,50 @@ function genericOffer(s) {
   if (!c || !KO_WILL.test(s)) return false;
   return KO_GENERIC.test(s.slice(c.index + c[0].length).trim());
 }
+// P410: 끝이 "…합니다"(ㅂ니다 현재꼴)인가. 입니다·습니다(했습니다·좋습니다)·됩니다·바랍니다는 아니다
+const JONG_B = (ch) => { const c = (ch || '').charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 && c % 28 === 17; };
+const presentB = (ch) => JONG_B(ch) && !'입습됩랍'.includes(ch);
+const dropB = (ch) => String.fromCharCode(ch.charCodeAt(0) - 17);
+function presentEnd(s) { const m = String(s).match(/([가-힣])니다\s*[.!]*$/); return !!m && presentB(m[1]); }
+// P410: 사람의 "하라" 말("개발을 시작하라고 하시면", "진행해도 된다고 하시면") — 앞 마디가 할 일이다
+const KO_COND_SAY = /([^\s,]+(?:\s[^\s,]+)?)\s?(?:하라고|해도\s?된다고|해\s?달라고|하자고)\s?(?:하시면|하신다면|말씀하시면|말씀해\s?주시면|해\s?주시면|주시면)\s*/;
+// P410: 허락 꼴("괜찮으시면", "go 주시면", "OK 해 주시면") — 뒤 마디가 할 일이다
+const KO_COND_OK = /(?:^|\s)(?:괜찮으시면|좋으시면|동의하시면|문제\s?없으시면|(?:go|ok|okay|오케이|승인|허락|컨펌|진행\s?신호)\s?(?:를|을)?\s?(?:주시면|주신다면|하시면|해\s?주시면))\s*/i;
+const KO_WILL_FROM = /부터\s?(?:합니다|시작합니다|진행합니다)\s*[.!]*$/;
+// P410: 뒤 마디의 끝말을 떼어 낸 할 일 꼴("PLAN의 1번(…)부터 합니다" → "PLAN의 1번(…)부터")
+const postCore = (post) => post.replace(/\s*[.!]+$/, '').replace(/^(제가|저는|바로|곧바로|그러면|그럼)\s+/, '').replace(/\s?(?:진행|시작|착수)?(?:하겠습니다|하겠어요|할게요|합니다)$/, '').replace(/\s?(?:들어가겠습니다|들어갑니다)$/, '').trim();
+const EN_IFWANT = /\bif you(?:'d| would)? (?:want|like) me to (.+?),?\s+(?:just\s+)?(?:say so|let me know|tell me|say the word|give me the go-ahead|say go)\b/i;
 // 한 문장 → { question, lang } | null
 export function proceedOf(sentence) {
   const s = noCode(plain(String(sentence ?? ''))).replace(/\s+/g, ' ').trim();
   if (!s || /[?？]\s*$/.test(s)) return null;
+  const want = s.match(EN_IFWANT);
+  if (want) {
+    const act = want[1].replace(/\s*[.!]+$/, '').trim();
+    if (act && !EN_GENERIC.test(act)) return { question: clipTo(act[0].toUpperCase() + act.slice(1), AUTO_QUESTION_MAX), lang: 'en' };
+  }
+  const say = s.match(KO_COND_SAY);
+  if (say && (KO_WILL.test(s) || presentEnd(s))) {
+    const post = s.slice(say.index + say[0].length).trim();
+    if (post && !KO_GENERIC.test(post)) {
+      const act = koAct(say[1].trim() + '하겠습니다');
+      const rest = postCore(post).replace(/(을|를)$/, '');
+      const full = koAct(post);
+      // "진행해도 된다고 하시면 마이그레이션을 시작합니다" → 앞 할 일이 두루뭉술하면 뒤 마디로("마이그레이션 시작하기")
+      const q = GENERIC_KO_ACT.test(act) ? (GENERIC_KO_ACT.test(full) ? act : full) : rest && !GENERIC_KO_ACT.test(full) ? `${act} — ${rest}` : act;
+      return { question: clipTo(q, AUTO_QUESTION_MAX), lang: 'ko' };
+    }
+  }
+  const ok = s.match(KO_COND_OK);
+  if (ok && (KO_WILL.test(s) || presentEnd(s))) {
+    const pre = s.slice(0, ok.index).trim();
+    const post = s.slice(ok.index + ok[0].length).trim();
+    if (post && !KO_GENERIC.test(post)) {
+      const topic = pre ? koTopic(pre) : null;
+      const act = koAct(post);
+      return { question: clipTo(topic || (GENERIC_KO_ACT.test(act) ? s : act), AUTO_QUESTION_MAX), lang: 'ko' };
+    }
+  }
   const en = s.match(EN_COND);
   if (en) {
     const act = en[en.length - 1].replace(/\s*[.!]+$/, '').trim();
@@ -409,7 +450,7 @@ export function proceedOf(sentence) {
     return { question: clipTo(q[0].toUpperCase() + q.slice(1), AUTO_QUESTION_MAX), lang: 'en' };
   }
   const c = s.match(KO_COND);
-  if (!c || !KO_WILL.test(s)) return null;
+  if (!c || !(KO_WILL.test(s) || KO_WILL_FROM.test(s))) return null; // P410: "…부터 합니다"
   const pre = s.slice(0, c.index).trim();
   const post = s.slice(c.index + c[0].length).trim();
   if (!post || KO_GENERIC.test(post)) return null;
@@ -432,7 +473,7 @@ function parasOf(text) {
   if (cur.length) paras.push(cur);
   return paras;
 }
-const proseOf = (ls) => ls.filter((x) => !isItem(x) && !/^\s*#{1,6}\s/.test(x) && !/[:：]\s*$/.test(x) && !/^\s*\*\*[^*]+\*\*\s*$/.test(x));
+const proseOf = (ls) => ls.filter((x) => !isItem(x) && !/^\s*#{1,6}\s/.test(x) && !/[:：]\s*$/.test(x) && !/^\s*\*\*[^*]+\*\*\s*$/.test(x) && !isOpenHead(x)); // P410: "남은 열린 결정" 머리는 맥락이 아니다
 // 끝 문단의 끝 문장이 조건부 진행 요청이면 → { kind: 'decide', question, options, context, line, proceed: true } | null
 export function findProceed(text) {
   if (typeof text !== 'string' || !text.trim()) return null;
@@ -479,9 +520,25 @@ export const AUTO_CARDS_MAX = 3;
 export function findAsks(text) {
   const t = typeof text === 'string' ? text : '';
   const steps = agentSteps(t); // P328: 다른 에이전트·자기가 할 순서는 사람 할 일이 아니다
-  return findAsksRaw(t).filter((c) => !agentCard(c, steps));
+  return fitCards(findAsksRaw(t).filter((c) => !agentCard(c, steps)), HANGUL.test(t) ? 'ko' : 'en');
+}
+// P410: 후보 차례 = 첫 장(질문·실행·조건부 진행) → 열린 결정 목록 항목 → 사람 손 일 → 목록의 확인 부탁. 한 턴 AUTO_CARDS_MAX장,
+//   넘치면 열린 결정 항목(2개 이상)을 한 장으로 묶는다(bundleOpen)
+export function fitCards(cards, lang = 'ko', max = AUTO_CARDS_MAX) {
+  if (cards.length <= max) return cards;
+  const open = cards.filter((c) => c.group === 'open');
+  if (open.length < 2) return cards.slice(0, max);
+  const at = cards.indexOf(open[0]);
+  const rest = cards.filter((c) => c.group !== 'open');
+  rest.splice(Math.min(at, rest.length), 0, bundleOpen(open, lang));
+  return rest.slice(0, max);
 }
 function findAsksRaw(t) {
+  const more = () => { // P410: 열린 결정 목록·사람 손 일(첫 장이 없어도)
+    const out = [];
+    for (const c of [...findOpenList(t), ...findHands(t)]) if (!out.some((x) => x.question === c.question || (x.line && x.line === c.line))) out.push(c);
+    return out;
+  };
   let first = findAsk(t);
   const p = findProceed(t);
   if (p) {
@@ -490,17 +547,16 @@ function findAsksRaw(t) {
     // 끝 문단 안에 진짜 질문(물음표·고르기 부탁)이 있으면 그것이 먼저다. 앞 문단에서 찾은 질문이나 질문 없음이면 진행 요청을 쓴다
     if (!first || first.kind !== 'do' && !(first.line && lastPara.includes(first.line))) first = p;
   }
-  if (!first) return [];
-  const out = [first];
-  if (first.kind !== 'do') for (const c of findListChecks(t)) {
-    if (out.length >= AUTO_CARDS_MAX) break;
+  const out = first ? [first] : [];
+  for (const c of more()) if (!out.some((x) => x.question === c.question || (x.line && x.line === c.line))) out.push(c);
+  if (first && first.kind !== 'do') for (const c of findListChecks(t)) { // 실행 부탁이 첫 장이면 확인 목록은 보지 않는다(P316)
     if (out.some((x) => x.question === c.question || (x.line && x.line === c.line))) continue;
     out.push(c);
   }
   return out;
 }
 // P316: 할 일 정리(todo-tidy.mjs)의 넓힌 예비 거르기: 끝 몇 문단(코드 밖)에 사람에게 말을 거는 표지가 있는가
-const ADDRESS = /(주세요|주십시오|주시면|주신다면|주실래요|주시겠어요|할까요|까요|나요|[?？]|말씀|확인|승인|허락|골라|정해|결정|선택|부탁|\bplease\b|\blet me know\b|\btell me\b|\bconfirm\b|\bapprove\b|\bshould I\b|\bdo you want\b|\bwould you\b|\bcan you\b|\bcould you\b|\byour call\b)/i;
+const ADDRESS = /(주세요|주십시오|주시면|주신다면|주실래요|주시겠어요|할까요|까요|나요|[?？]|말씀|확인|승인|허락|골라|정해|결정|선택|부탁|하시면|하신다면|괜찮으시면|좋으시면|권합니다|권장|추천|주셔야|하셔야|\bopen (?:decisions?|questions?)\b|\bsay so\b|\bsay go\b|\bgo-ahead\b|\bif you want me to\b|\brecommend|\byou(?:'ll| will)? need to\b|\bplease\b|\blet me know\b|\btell me\b|\bconfirm\b|\bapprove\b|\bshould I\b|\bdo you want\b|\bwould you\b|\bcan you\b|\bcould you\b|\byour call\b)/i;
 export function mayAsk(text, paras = 3) {
   if (typeof text !== 'string' || !text.trim()) return false;
   const ps = parasOf(text).slice(-paras);
@@ -517,7 +573,7 @@ const KO_AGENT_SUBJ = new RegExp(`^\\s*(?:${AGENT_WHO}\\s?(?:은|는|이|가|께
 const EN_AGENT_SUBJ = /^\s*(?:@[\w.-]+(?=\s)|the (?:worker|sub-?agent|sub-?session|agent|merger)|I|I'll|I will|I'm going to|we'll|we will)\b/i;
 const KO_DELEGATE = new RegExp(`${AGENT_WHO}\\s?(?:에게|한테|께|에)\\s?[^.!?]{0,80}?(?:전달|맡기|맡겼|보냈|보냄|시켰|넘겼|요청했|지시했|부탁했|알렸)`);
 const EN_DELEGATE = /\b(?:asked|told|handed|delegated|sent|assigned|instructed|passed)\b[^.!?]{0,60}?(?:@[\w.-]+|the (?:worker|sub-?agent|sub-?session|agent))|(?:^|\s)(?:@[\w.-]+|the (?:worker|sub-?agent|sub-?session)) (?:will|is going to|now)\b/i;
-const HUMAN_ASK = /(주세요|주십시오|주시면|주시겠어요|주실래요|하세요|하십시오|보세요|\bplease\b|\byou (?:need|should|can|must|'ll need)\b|\blet me know\b)/i;
+const HUMAN_ASK = /(주세요|주십시오|주시면|주시겠어요|주실래요|하세요|하십시오|보세요|하시면|하신다면|괜찮으시면|좋으시면|\bplease\b|\byou (?:need|should|can|must|'ll need)\b|\blet me know\b)/i;
 const stripItem = (l) => plain(String(l).replace(/^\s*(\d{1,2}[.)]|[-*+])\s+/, '')).replace(/\s+/g, ' ').trim();
 // 한 문장(목록 머리 없이)의 주어가 에이전트인가(사람에게 청하는 말이 들었으면 아니다)
 // 주어 바로 뒤 낱말이 꾸미는 꼴(받침 ㄴ·"던")이면 에이전트는 주어가 아니라 꾸밈이다("워커가 열어 둔 창에서 …을 엽니다", "워커가 고친 것을 …")
@@ -580,4 +636,123 @@ export function agentCard(card, steps) {
   const pool = new Set(); for (const s of steps) for (const x of grams(s)) pool.add(x);
   let hit = 0; for (const x of q) if (pool.has(x)) hit++;
   return hit / q.size >= AGENT_MATCH;
+}
+
+// ---------- P410: 열린 결정 목록과 사람 손 일 ----------
+// 보고 끝의 "남은 열린 결정", "정할 것", "Open decisions" 같은 머리 아래 번호·점 목록은 항목마다 결정 카드다(질문 "X 정하기", 맥락 = 항목 설명,
+//   보기 = 글의 두세 안 이름(alternatives), 권장이 적힌 보기는 "(권장)"). 카드가 한 턴 상한을 넘으면 fitCards가 "열린 결정 n개 정하기: A · B" 한 장으로 묶고,
+//   그 맥락 줄에 항목마다 짧은 설명과 권장을 이어 적는다(사람이 글 한 번으로 모두 답할 수 있게).
+// 사람만 할 수 있는 일(로그인·자격증명·키 넣기·설치·등록·실제 기기에서 하기)을 사람에게 청하는 문장은 실행 카드다(확인 부탁이면 확인 카드).
+//   명령은 그 문장 안 줄 안 코드에 있는 것만(P316: 명령은 답에 있는 것만). "직접 해 주실 것:" 머리 뒤 목록 줄도 같다.
+const HANGUL = /[\uAC00-\uD7A3]/;
+const OPEN_HEAD_KO = /(남은|남아\s?있는|열린|미정|미결|아직\s?정하지\s?않은)\s?(?:열린\s?)?(결정|질문|선택|안건|결정\s?사항)|(정해야\s?할|정할|결정할|결정이\s?필요한|결정해\s?주실|정해\s?주실|골라\s?주실)\s?(것|일|사항|점|부분|질문|항목)/;
+const OPEN_HEAD_EN = /\b(open|remaining|pending|outstanding|unresolved|undecided)\s+(decisions?|questions?|choices?)\b|\bdecisions?\s+(needed|for you|to make|required|pending)\b|\b(things|points)\s+to\s+decide\b|\bquestions\s+for\s+you\b/i;
+export const OPEN_ITEMS_MAX = 10; // 목록 항목을 이만큼까지 본다
+const OPEN_LABEL_MAX = 30;
+const OPEN_BRIEF_MAX = 70; // 묶음 카드 맥락의 항목 하나
+const REC = /(권합니다|권해\s?드립니다|권장(?:합니다|해요|드립니다)?|추천(?:합니다|해요|드립니다)?|제안합니다|\brecommend(?:ed)?\b|\bsuggest(?:ed)?\b)/i;
+export function isOpenHead(line) {
+  if (isItem(line) && !BOLD_HEAD.test(line)) return false;
+  const p = noCode(plain(line)).replace(/[:：]\s*$/, '').trim();
+  if (!p || p.length > 60) return false;
+  return OPEN_HEAD_KO.test(p) || OPEN_HEAD_EN.test(p);
+}
+// 권장 글: 괄호 안이면 그것, 아니면 그 문장 → { text, core } | null
+function recOf(rest) {
+  const paren = [...rest.matchAll(/[(（]([^()（）]+)[)）]/g)].find((m) => REC.test(m[1]));
+  const text = paren ? paren[1].trim() : sentences(rest).find((x) => REC.test(x));
+  if (!text) return null;
+  const core = text.replace(/\s*[.!]+$/, '').replace(/^(?:I|we)\s+(?:would\s+)?(?:recommend|suggest)\s+/i, '').replace(/\s*\(?(?:recommended|suggested)\)?$/i, '').replace(/(?:을|를)?\s?(?:권합니다|권해\s?드립니다|권장합니다|권장해요|권장드립니다|추천합니다|추천해요|추천드립니다|제안합니다)$/, '').replace(/\s*[,(]?\s*권장\)?$/, '').trim();
+  return { text, paren: !!paren, core: core || text };
+}
+// 목록 줄 하나 → 결정 카드 후보
+function openItem(line, lang) {
+  const raw = line.replace(/^\s*(\d{1,2}[.)]|[-*+])\s+/, '');
+  let label; let rest;
+  const b = raw.match(/^\*\*(.+?)\*\*\s*[:：\-—–]?\s*(.*)$/);
+  if (b) { label = plain(b[1]).replace(/[:：]\s*$/, ''); rest = plain(b[2]); }
+  else {
+    const p = plain(raw);
+    const m = p.match(/^(.{1,40}?)\s*[:：]\s+(.*)$/) || p.match(/^(.{1,40}?)\s+[—–]\s+(.*)$/);
+    if (m) { label = m[1]; rest = m[2]; } else { label = p; rest = ''; }
+  }
+  label = label.replace(/`/g, '').replace(/\s+/g, ' ').trim(); rest = rest.replace(/`/g, '').replace(/\s+/g, ' ').trim();
+  if (label.length > OPEN_LABEL_MAX) { if (!rest) rest = label; label = clipTo(label, OPEN_LABEL_MAX); }
+  const ko = lang === 'ko';
+  const question = ko ? (/(정하기|결정하기)$/.test(label) ? label : `${label} 정하기`) : `Decide: ${label}`;
+  const rec = rest ? recOf(rest) : null;
+  let options = rest ? alternatives(rest) : [];
+  if (options.length >= 2 && rec) {
+    const mark = ko ? ' (권장)' : ' (recommended)';
+    const coreOf = (o) => o.replace(/\s?쪽$/, '').trim();
+    const hit = options.filter((o) => coreOf(o) && rec.core.includes(coreOf(o)));
+    if (hit.length === 1) options = options.map((o) => (o === hit[0] ? clipTo(o, AUTO_OPTION_MAX - mark.length) + mark : o));
+  }
+  if (options.length < 2) options = [];
+  const desc = rec ? rest.replace(rec.paren ? `(${rec.text})` : rec.text, '').replace(/[(（]\s*[)）]/g, '').replace(/\s+/g, ' ').replace(/[,，]\s*$/, '').trim() : rest;
+  const recPart = rec ? (ko ? ` (권장: ${clipTo(rec.core, 40)})` : ` (recommended: ${clipTo(rec.core, 40)})`) : '';
+  const brief = desc ? `${label}: ${clipTo(desc, OPEN_BRIEF_MAX)}${recPart}` : `${label}${recPart}`;
+  return { kind: 'decide', question: clipTo(question, AUTO_QUESTION_MAX), options, cmds: [], context: rest || null, line: plain(line), group: 'open', label, brief };
+}
+// 마지막 답 → 열린 결정 항목 후보들(끝쪽 5문단 안의 마지막 머리 아래 목록)
+export function findOpenList(text) {
+  if (typeof text !== 'string' || !text.trim()) return [];
+  const paras = parasOf(text);
+  const from = Math.max(0, paras.length - 5);
+  const lang = HANGUL.test(text) ? 'ko' : 'en';
+  for (let i = paras.length - 1; i >= from; i--) {
+    const p = paras[i];
+    for (let j = p.length - 1; j >= 0; j--) {
+      if (!isOpenHead(p[j])) continue;
+      // 머리 뒤: 같은 문단의 나머지, 그다음 목록뿐인 문단들(항목 사이 빈 줄을 견딘다). 들여 쓴 이어지는 줄은 앞 항목에 붙인다
+      const items = [];
+      const take = (ls) => { for (const l of ls) { if (isItem(l) && !/^\s{2,}/.test(l)) items.push(l); else if (items.length && /^\s+\S/.test(l)) items[items.length - 1] += ' ' + l.trim(); else return false; } return true; };
+      let go = take(p.slice(j + 1));
+      for (let k = i + 1; go && k < paras.length && items.length < OPEN_ITEMS_MAX; k++) { if (!isItem(paras[k][0]) || /^\s{2,}/.test(paras[k][0])) break; go = take(paras[k]); }
+      if (!items.length) continue;
+      return items.slice(0, OPEN_ITEMS_MAX).map((l) => openItem(l, lang));
+    }
+  }
+  return [];
+}
+// 열린 결정 항목 여럿 → 한 장(질문에 이름들, 맥락에 항목마다 짧은 설명과 권장)
+export const OPEN_BUNDLE_WHY_MAX = 300; // cli-contract ASK_WHY_MAX와 같다
+export function bundleOpen(cards, lang = 'ko') {
+  const n = cards.length;
+  const labels = cards.map((c) => c.label || c.question).join(' · ');
+  const question = clipTo(lang === 'en' ? `Decide ${n} open items: ${labels}` : `열린 결정 ${n}개 정하기: ${labels}`, AUTO_QUESTION_MAX);
+  const context = clipTo(cards.map((c) => c.brief || c.label || c.question).join(' · '), OPEN_BUNDLE_WHY_MAX);
+  return { kind: 'decide', question, options: [], cmds: [], context, whyMax: OPEN_BUNDLE_WHY_MAX, line: null, group: 'open-bundle', bundle: n };
+}
+const HAND_KO_WORD = /(로그인|로그\s?인|자격\s?증명|토큰|API\s?키|키를|키\s?값|비밀번호|암호|비밀\s?값|설치|등록|발급|인증|페어링|허용|권한|직접|실제\s?(?:기기|휴대폰|폰|PC|장치)|휴대폰에서|기기에서)/i;
+const HAND_KO_ASK = /(주세요|주십시오|주셔야\s?(?:합니다|해요|됩니다)|하셔야\s?(?:합니다|해요|됩니다)|하십시오)\s*[.!]*$/;
+const HAND_EN = /^(?:please\s+|you(?:'ll| will)?\s+(?:need|have)\s+to\s+|you\s+must\s+)(?:\S+\s+){0,3}?(?:log\s?in|sign\s?in|install|enter|paste|set|add|register|authorize|approve|pair|connect|plug|grant)\b/i;
+export function isHandSentence(sentence) {
+  const s = noCode(plain(String(sentence ?? ''))).replace(/\s+/g, ' ').trim();
+  if (!s || /[?？]\s*$/.test(s) || isPolite(s) || isAgentSentence(s)) return false;
+  return (HAND_KO_WORD.test(s) && HAND_KO_ASK.test(s)) || HAND_EN.test(s);
+}
+const cmdsIn = (s) => [...new Set([...String(s).matchAll(/`([^`]+)`/g)].map((m) => cleanCmd(m[1])).filter((c) => c && /\s/.test(c) && !/^\S+\.(md|txt|json|png|jpg|log)$/i.test(c)))].slice(0, AUTO_CMDS_MAX);
+// 마지막 답 → 사람 손 일 후보들(끝쪽 4문단)
+export function findHands(text) {
+  if (typeof text !== 'string' || !text.trim()) return [];
+  const out = [];
+  const add = (sentence, line, lead = []) => {
+    const q = clipTo(plain(sentence).replace(/`/g, '').replace(/\s+/g, ' ').replace(/[:：.!]+\s*$/, '').trim(), AUTO_QUESTION_MAX);
+    if (!q || out.some((x) => x.question === q)) return;
+    out.push({ kind: isCheck(sentence) ? 'check' : 'do', question: q, options: [], cmds: cmdsIn(sentence), context: lead.length ? contextOf(lead, q) : null, line: plain(line), hand: true }); // 맥락: 같은 줄의 앞 문장
+  };
+  let human = false; // "직접 해 주실 것:" 머리 뒤 목록
+  for (const p of parasOf(text).slice(-4)) {
+    for (const l of p) {
+      const body = l.replace(/^\s*(\d{1,2}[.)]|[-*+])\s+/, '');
+      if (isItem(l) && !BOLD_HEAD.test(l)) { if (human) { add(body, l); continue; } }
+      else human = HUMAN_HEAD.test(noCode(plain(body))) && /[:：]\s*$/.test(plain(body));
+      if (human && !isItem(l)) continue;
+      const codes = []; const masked = body.replace(/`[^`]*`/g, (m) => { codes.push(m); return `\u0000${codes.length - 1}\u0000`; });
+      const ss = sentences(masked).map((x) => x.replace(/\u0000(\d+)\u0000/g, (_, n) => codes[Number(n)]));
+      ss.forEach((s, k) => { if (isHandSentence(s)) add(s, l, ss.slice(0, k)); });
+    }
+  }
+  return out;
 }
