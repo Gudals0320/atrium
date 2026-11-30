@@ -179,7 +179,7 @@ test('P304 연산: 목표·측정값·마일스톤·focus·항목·체크·미�
   assert.equal(err(() => applyPlanOp(d, { op: 'itemEdit', id: 'M2.1' })).code, 'bad_request', '고칠 것이 없다');
   assert.equal(err(() => applyPlanOps(d, [{ op: 'check', ids: ['M2.1'] }, { op: 'check', ids: ['X.1'] }], A)).code, 'not_found');
   assert.equal(d.milestones[1].items[0].done, null, '여러 연산 가운데 하나가 실패하면 아무것도 바꾸지 않는다');
-  assert.deepEqual(HUMAN_OPS.slice().sort(), ['check', 'focus', 'itemAdd', 'itemEdit', 'itemRm', 'metricNow', 'msDone', 'msReopen', 'snooze', 'uncheck']);
+  assert.deepEqual(HUMAN_OPS.slice().sort(), ['agree', 'boundUnveto', 'boundVeto', 'check', 'critCheck', 'focus', 'itemAdd', 'itemEdit', 'itemRm', 'metricNow', 'msDone', 'msReopen', 'snooze', 'uncheck']); // P503: 가정 거부·되돌리기, 사람 기준 확인, 합의
 });
 
 test('P304 상한과 검증: 글 길이, 수, 코드 꼴, 문서 200KB', () => {
