@@ -4,8 +4,10 @@
 //   본 줄을 문서(TermDoc)에 모은다. 그래서 고른 글이 화면 밖으로 나가도, 스피너가 돌아도 그대로이고 복사된다.
 // - buffer(셸): 터미널 기록과 밀려난 줄이 xterm scrollback에 있다(TerminalView). 문서 줄 = 버퍼의 절대 줄, 스크롤은 판 안에서 한다.
 // 끄는 중 가장자리 가까이·밖으로 가면 거리만큼 빠르게 저절로 스크롤하고, 끄는 중 휠을 굴려도 선택이 따라 늘어난다.
+// P409: live에서 고른 글이 있는 동안 휠(가장자리 자동 스크롤과 사람 휠)은 WheelPacer로 보낸다. 한 프레임에 스크롤 영역보다 많이 넘어가
+//   그 사이 줄을 못 보는 일(복사 글 가운데가 빠짐)을 막는다. 그래도 겹친 줄 없이 넘어간 프레임이 있으면 lost를 세고, 복사 알림이 알린다.
 // 끝내기는 웹과 같다(밖 누르기, 글 입력, Esc). 붙여넣기 뒤에도 지운다(clearsSelection). P125: 놓으면 고른 글을 복사하고(onSelectEnd), 복사로는 지우지 않는다.
-import { cellAt, edgeSpeed, scrollStep, TermDoc, rangeText, rangeLines, visibleSpan, wordRange, lineRange, emptyRange } from './lib/term-select.js';
+import { cellAt, edgeSpeed, scrollStep, TermDoc, rangeText, rangeLines, visibleSpan, wordRange, lineRange, emptyRange, WheelPacer, PACE_MARGIN } from './lib/term-select.js';
 
 export const LINES_PER_WHEEL = 3; // Claude Code가 SGR 휠 한 번에 움직이는 줄 수(E12에서 잰 값 2~3줄)
 const TICK_MS = 40;
@@ -38,6 +40,7 @@ export class TermSelection {
     this.doc = new TermDoc();
     this.anchor = null; this.focus = null;
     this.dragging = false; this.pt = null; this.speed = 0; this.acc = 0; this.timer = null; this.lastTick = 0;
+    this.pacer = new WheelPacer(); this.pace = true; this.lost = 0; this.wheelAt = null; this.pumpTimer = null; // P409 (pace: 시험이 끄고 예전 보내기를 본다)
     this._down = (e) => this.onDown(e);
     this._move = (e) => this.onMove(e);
     this._up = (e) => this.onUp(e);
@@ -48,7 +51,7 @@ export class TermSelection {
     this._offResize = term.onResize(() => { if (this.anchor) this.clear('resize'); });
   }
   dispose() {
-    this.stopAuto(); this.endDrag();
+    this.stopAuto(); this.endDrag(); clearTimeout(this.pumpTimer);
     this.host.removeEventListener('mousedown', this._down, true);
     window.removeEventListener('mousedown', this._outside, true);
     this._offScroll.dispose(); this._offResize.dispose();
@@ -69,6 +72,7 @@ export class TermSelection {
     if (!this.anchor && !this.dragging) return;
     this.anchor = this.focus = null;
     this.stopAuto();
+    this.pacer.reset(); this.lost = 0; // P409
     this.term.clearSelection();
     window.removeEventListener('mousedown', this._outside, true);
     if (this.mode === 'buffer' && why === 'escape') this.term.scrollToBottom(); // 셸: 지금 화면으로 돌아온다
@@ -99,10 +103,12 @@ export class TermSelection {
   // live: 프레임을 쓴 뒤 부른다. 고르는 중일 때만 화면을 견준다
   onFrame() {
     if (this.mode !== 'live' || (!this.anchor && !this.dragging)) return;
-    const s = this.doc.update(screenCells(this.term));
+    const s = this.doc.update(screenCells(this.term), { dir: this.pacer.pending(performance.now()) });
     if (s.resized) { this.clear('resize'); return; }
-    if (s.d) this.note({ d: s.d, lo: s.lo, hi: s.hi, top: this.doc.top });
+    if (s.d) { this.note({ d: s.d, lo: s.lo, hi: s.hi, top: this.doc.top }); this.pacer.moved(s.d); }
+    if (s.lost) { this.lost++; this.note({ lost: true, top: this.doc.top }); this.pacer.moved(this.term.rows); } // P409: 겹친 줄 없이 넘어감(다음 휠은 가속이 풀린 뒤)
     this.afterMove();
+    this.pump();
   }
   // 글이 움직였다(프레임, 판 안 스크롤): 끄는 중이면 마우스 밑 칸으로 끝을 다시 잡는다
   afterMove() {
@@ -133,7 +139,7 @@ export class TermSelection {
       this.focus = this.posAt(pt); // Shift+누르기: 선택을 거기까지 늘린다
     } else {
       // live: 새 선택은 지금 화면에서 문서를 시작한다(스크롤 영역은 화면 전체에서 시작해, 글이 움직이면 알아낸다)
-      if (this.mode === 'live') this.doc.reset(screenCells(this.term));
+      if (this.mode === 'live') { this.doc.reset(screenCells(this.term)); this.pacer.reset(); this.lost = 0; }
       const p = this.posAt(pt);
       if (e.detail >= 2) { // 두 번: 낱말, 세 번: 줄
         const cells = this.lineAt(p.line) || [];
@@ -182,7 +188,7 @@ export class TermSelection {
     if (this.speed && !this.timer) { this.acc = 0; this.lastTick = performance.now(); this.timer = setInterval(() => this.tick(), TICK_MS); }
     else if (!this.speed) this.stopAuto();
   }
-  stopAuto() { if (this.timer) { clearInterval(this.timer); this.timer = null; } this.speed = 0; this.acc = 0; }
+  stopAuto() { if (this.timer) { clearInterval(this.timer); this.timer = null; } this.speed = 0; this.acc = 0; if (this.pacer) this.pacer.owed = 0; } // P409: 가장자리를 벗어나면 남은 휠 몫도 버린다
   tick() {
     if (!this.dragging) { this.stopAuto(); return; }
     const now = performance.now(), dt = now - this.lastTick;
@@ -196,14 +202,43 @@ export class TermSelection {
     } else {
       const s = scrollStep(this.acc, this.speed / LINES_PER_WHEEL, dt); // 줄/초 → 휠/초
       this.acc = s.acc;
-      if (s.lines) {
+      if (s.lines && this.pace) { this.pacer.add(s.lines); this.pump(); } // P409: 요구량은 예전과 같고 보내기만 조절한다
+      else if (s.lines) {
         // 휠은 스크롤 영역 안의 칸에서 보낸다(가장자리 밖 점을 그대로 쓰면 입력칸·상태 줄 위의 휠이 된다)
         const c = this.cell(this.pt), [lo, hi] = this.region();
         const at = { ...c, row: clamp(c.row, lo, hi) };
         const n = clamp(s.lines, -5, 5);
         this.note({ wheel: n, row: at.row });
+        this.pacer.sent(n, performance.now()); // P409: 조절하지 않아도 보낸 방향은 적어 둔다(겹침 없는 프레임 알아보기)
         this.sendWheel(n, at); // 다음 프레임에서 onFrame → afterMove
       }
     }
+  }
+
+  // ---------- P409: 고른 글이 있는 동안 휠 보내기(live) ----------
+  // 판이 휠을 이것으로 보내야 하는가(고른 글이 있거나 끄는 중인 live 노드). 고른 글이 없으면 휠은 예전 그대로다
+  wantsWheel() { return this.mode === 'live' && this.pace && (this.dragging || this.has()); }
+  // 사람 휠 steps칸(아래 +) at = { cell, row }. 예전처럼 한 번에 5칸까지
+  wheel(steps, at) {
+    if (!steps) return;
+    this.wheelAt = at;
+    this.pacer.add(clamp(steps, -5, 5));
+    this.pump();
+  }
+  // 휠을 보낼 칸: 끄는 중이면 마우스 밑(스크롤 영역 안으로), 아니면 사람 휠이 굴린 칸
+  wheelCell() {
+    const [lo, hi] = this.region();
+    if (this.dragging && this.pt) { const c = this.cell(this.pt); return { ...c, row: clamp(c.row, lo, hi) }; }
+    const w = this.wheelAt || { cell: 0, row: lo };
+    return { ...w, row: clamp(w.row, lo, hi) };
+  }
+  pump() {
+    clearTimeout(this.pumpTimer); this.pumpTimer = null;
+    if (this.mode !== 'live') return;
+    const [lo, hi] = this.region();
+    const now = performance.now();
+    const dir = this.pacer.next(now, hi - lo + 1 - PACE_MARGIN);
+    if (dir) { const at = this.wheelCell(); this.note({ wheel: dir, row: at.row, paced: true }); this.sendWheel(dir, at); }
+    if (this.pacer.busy()) this.pumpTimer = setTimeout(() => this.pump(), this.pacer.delay(performance.now()));
   }
 }
