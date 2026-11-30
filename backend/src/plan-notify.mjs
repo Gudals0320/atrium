@@ -12,6 +12,7 @@
 // - P501: 깨우기를 켠 레인(drive)은 이 메모리 길을 쓰지 않고 lane-drive.mjs가 판 기록에 모은다(때는 drive가 정한다: now·next와 "모두 체크됨 → 곧바로"는
 //   보지 않고, off면 사람의 바뀜을 모으지 않는다). 실어 보내기는 같은 자리(take)에서 켠 레인의 모인 줄도 함께 꺼내고, 실패·취소되면 둘 다 되돌린다.
 //   끈 레인은 아래 그대로다.
+// - P504: 대기열 손(실패·취소 되돌리기)은 처음 줄을 꺼낼 때(take) 단다. 판은 PlanNotes를 대기열보다 먼저 만들어 생성자에서는 달지 못했다(실제 판에서 되돌리기가 돌지 않았다).
 import { planSummary } from './plan.mjs';
 
 export const PLAN_NOTIFY = ['next', 'now', 'off'];
@@ -116,6 +117,7 @@ export class PlanNotes {
   }
   // 모인 줄 글(레인마다 지금 focus 진행을 붙인다) → { text, pend } | null. 꺼내면 모인 줄은 비운다
   take(owner) {
+    this.wireQueue(this.b.queue); // P504: 판은 Branch(곧 PlanNotes)를 대기열보다 먼저 만든다(backend.mjs). 생성자에서 못 단 대기열 손을 처음 꺼낼 때 단다(없으면 실패·취소 되돌리기가 돌지 않는다)
     let dv = null; try { dv = this.b.laneDrive ? this.b.laneDrive.takeFor(owner) : null; } catch (e) { this.b.log && this.b.log('lane drive take error', e && e.stack); } // P501: 켠 레인의 모인 줄
     const m = this.pending.get(owner);
     if (!m || !m.size) return dv ? { text: dv.lines.join('\n'), pend: new Map(), lanes: dv.lines.length, drive: dv.back } : null;

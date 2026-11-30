@@ -28,7 +28,8 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
 
 // ---------- 가짜 판: 진짜 저장소·전달 대기열·Branch, 가짜 에이전트 ----------
-async function board({ dir = tmp(), drive = {} } = {}) {
+// realOrder: 판(backend.mjs)처럼 Branch를 대기열보다 먼저 만들고, 대기열을 만든 뒤 decisions만 다시 단다(P504)
+async function board({ dir = tmp(), drive = {}, realOrder = false } = {}) {
   const store = new Store(path.join(dir, 'board.db'));
   const ws = await workspaceOf(dir);
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
@@ -55,13 +56,16 @@ async function board({ dir = tmp(), drive = {} } = {}) {
     },
     closeSession(s, reason) { b.sessions.delete(s.sessionId); store.updateSession(s.sessionId, { closedAt: Date.now() }); b.bus.emit('closed', s, reason); },
   };
+  const makeBranch = () => new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, laneDrive: { wakeMs: 150, nudgeMs: 60_000, tickMs: 100, pokeMs: 10, cap: 8, stallGraceMs: 30, ...drive } });
+  if (realOrder) b.branch = makeBranch();
   b.queue = new DeliveryQueue({
     store, cfg,
     view: (sid) => { const s = b.sessions.get(sid); if (!s) return { closed: true }; return { state: deriveState(s.rt).state, agentPresent: s.rt.term.present, termConnected: true, lastUserInputAt: 0, closed: false, kind: s.kind, hooked: b.hooked(s) }; },
-    send: async (sid, text) => { if (b.stopped) return; b.sent.push({ sid, text }); const s = b.sessions.get(sid); if (s && s.agent) setTimeout(() => s.agent(text), 5); },
+    send: async (sid, text) => { if (b.stopped) return; if (b.failSend && b.failSend(sid, text)) throw Object.assign(new Error('시험이 막은 보내기'), { code: 'test_fail' }); b.sent.push({ sid, text }); const s = b.sessions.get(sid); if (s && s.agent) setTimeout(() => s.agent(text), 5); },
   });
   b.queue.start();
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, laneDrive: { wakeMs: 150, nudgeMs: 60_000, tickMs: 100, pokeMs: 10, cap: 8, stallGraceMs: 30, ...drive } });
+  if (realOrder) b.decisions.wireQueue(b.queue); // backend.mjs 375행과 같다
+  else b.branch = makeBranch();
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   // 가짜 에이전트: 글을 받으면 일하고(workMs) 쉰다. onText(text, s)는 일하는 중에 부른다(done을 치는 워커 등)
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 80, onText = null, ...extra } = {}) => {
@@ -486,5 +490,52 @@ test('P504 C4 판처럼 대기열이 LaneDrive보다 나중에 생겨도(backend
     await until(() => wakes(lead).length === 2);
     assert.match(wakes(lead)[1], /M1\.2 체크\(사용자\)/, '되돌린 바뀜이 다음 글로 간다');
     ld.stop();
+  } finally { await B.stop(); }
+});
+
+// ---------- 대기열 손(판의 만드는 차례) ----------
+test('P504 판의 만드는 차례(Branch가 대기열보다 먼저)에서 끈 레인(P306) 줄을 실은 전달이 실패하면 모인 줄이 되돌아와 다음 글에 실린다', async () => {
+  const B = await board({ realOrder: true });
+  try {
+    const { lead, planId } = await lane(B);
+    await H(B.b)['plan.drive']({ planId, on: false }, null);
+    await check(B, planId, ['M1.1']);
+    assert.equal(B.b.planNotes.pendingCount(lead.sessionId), 1);
+    B.b.failSend = (sid, text) => sid === lead.sessionId && text.includes('[목표]') && text.includes('첫 글');
+    B.b.queue.enqueue(lead.sessionId, '첫 글', { origin: { kind: 'human' } });
+    await until(() => evs(B.b, 'plan_note_back').length === 1);
+    assert.equal(B.b.planNotes.pendingCount(lead.sessionId), 1, '실패한 전달의 줄이 되돌아왔다');
+    B.b.failSend = null;
+    B.b.queue.enqueue(lead.sessionId, '둘째 글', { origin: { kind: 'human' } });
+    await until(() => lead.texts.length === 1);
+    assert.equal(lead.texts[0], '[목표] 수집 M1.1 체크(사용자) · M1 1/2\n\n둘째 글');
+  } finally { await B.stop(); }
+});
+
+test('P504 판의 만드는 차례에서 켠 레인 줄을 실은 전달이 실패하면 레인 기록으로 되돌아가 다음 글에 실린다', async () => {
+  const B = await board({ realOrder: true, drive: { wakeMs: 60_000 } });
+  try {
+    const { lead, planId } = await lane(B);
+    await check(B, planId, ['M1.1']);
+    assert.equal(B.b.laneDrive.row(planId).pending.human.length, 1);
+    B.b.failSend = (sid, text) => sid === lead.sessionId && text.includes('첫 글');
+    B.b.queue.enqueue(lead.sessionId, '첫 글', { origin: { kind: 'human' } });
+    await until(() => evs(B.b, 'plan_note_back').length === 1);
+    assert.equal(B.b.laneDrive.row(planId).pending.human.length, 1, '켠 레인의 줄이 레인 기록으로 되돌아왔다');
+    B.b.failSend = null;
+    B.b.queue.enqueue(lead.sessionId, '둘째 글', { origin: { kind: 'human' } });
+    await until(() => lead.texts.length === 1);
+    assert.match(lead.texts[0], /^\[목표\] 수집 M1\.1 체크\(사용자\)/);
+  } finally { await B.stop(); }
+});
+
+test('P504 판의 만드는 차례에서 깨우는 글이 들어가면 흔적을 쓴다(LaneDrive 대기열 손)', async () => {
+  const B = await board({ realOrder: true });
+  try {
+    const { lead, planId } = await lane(B);
+    await check(B, planId, ['M1.1']);
+    await until(() => wakes(lead).length === 1);
+    await until(() => wakeRows(B, planId).length === 1);
+    assert.equal(wakeRows(B, planId)[0].summary, '보드가 깨움: @lead, 바뀜 1');
   } finally { await B.stop(); }
 });
