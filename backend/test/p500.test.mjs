@@ -459,7 +459,7 @@ test('P500 지시 3: ms --code·item --move는 이음을 새 ID로, itemRm·msRm
     await plan(b, lead, { action: 'op', ops: [{ op: 'itemAdd', ms: 'A1', text: '셋' }] });
     const r3 = await b.branch.spawnChild(lead, { name: 'w3', prompt: '3', items: ['A1.3'], wait: false });
     const doc = applyPlanOps(emptyPlan(), [{ op: 'ms', code: 'Z1', title: '새' }, { op: 'itemAdd', ms: 'Z1', text: 'z' }]).doc;
-    await plan(b, lead, { action: 'import', doc: JSON.stringify(doc), replace: true });
+    await b.plans.handlers()['plan.import']({ planId: pid, doc: JSON.stringify(doc), replace: true }, null); // P503: 맡긴 일이 있는 레인은 에이전트가 덮어쓰지 못해 사람이 창에서 가져온다
     const n = workLog(b, pid).length;
     await U(b).doneVerb(b.sessions.get(r3.sessionId), { result: 'ok', text: '끝3' });
     assert.deepEqual(view(b, pid).work, {}); assert.equal(workLog(b, pid).length, n);
