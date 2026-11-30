@@ -380,13 +380,13 @@ test('P504 C3 깨우는 글: 답 없는 카드 한 줄, 짧은 "할 수 있는 �
 
 // ---------- C5 atrium guide lane ----------
 // P503(레인 계약)이 더하는 것. P503이 dev에 합쳐지면 이 목록에 있는 것이 풀리므로 시험이 지우라고 말한다(그때 안내와 다시 맞춘다)
-const P503_PENDING_WORDS = ['bound', 'stop', 'crit', 'pass', 'fail', 'block', 'reopen', 'propose'];
-const P503_PENDING_FLAGS = ['--kind', '--why', '--check', '--evidence', '--from'];
+const P503_PENDING_WORDS = []; // P503이 dev에 들어왔다(ac4ed24f): 모든 명령을 실제로 풀어 본다
+const P503_PENDING_FLAGS = [];
 function guideCommands(text) {
   return [...text.matchAll(/`(atrium [^`]+)`/g)].map((m) => m[1]);
 }
 function argv(cmd) { return [...cmd.matchAll(/"[^"]*"|\S+/g)].map((m) => m[0].replace(/^"|"$/g, '')); }
-test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명령·플래그가 모두 실제로 있다(P503 것은 합쳐지면 지울 목록)', async () => {
+test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명령·플래그가 모두 실제로 있다(P503 명령까지 실제로 풀어 본다)', async () => {
   const { readLaneGuide, LANE_GUIDE_CMD } = await import('../src/lane-guide.mjs');
   const { VERBS, VERB_NAMES } = await import('../src/cli-contract.mjs');
   const text = readLaneGuide();
@@ -424,7 +424,8 @@ test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명�
       if (verb === 'guide') assert.equal(c, LANE_GUIDE_CMD);
     }
   }
-  assert.ok(pendingSeen.size >= 8, 'P503 명령이 안내에 있다');
+  assert.equal(pendingSeen.size, 0);
+  for (const w of ['bound', 'stop', 'crit', 'pass', 'fail', 'block', 'reopen', 'propose']) assert.ok(cmds.some((c) => argv(c)[2] === w), '안내에 P503 명령 ' + w);
 });
 
 // ---------- C6·C7 스킬 글과 안내 가리키기 ----------
@@ -641,5 +642,19 @@ test('P504 리드 확인 3: 사람이 미룬 손 카드는 모인 것 깨우기�
     await until(() => wakes(lead).length === 1);
     assert.match(wakes(lead)[0], /쉬는 동안 레인이 바뀌었다/);
     assert.match(wakes(lead)[0], /사람에게 물은 것 1개는 아직 답이 없다/);
+  } finally { await B.stop(); }
+});
+
+test('P504 관리자의 plan show "남이 바꾼 것"에 깨운 흔적(op wake)은 없고, 같은 때의 사람 바뀜은 있다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId, no } = await lane(B);
+    B.b.plans.verb(lead, { action: 'show', plan: no }); // 지난번 본 때
+    await check(B, planId, ['M1.1']);
+    await until(() => wakeRows(B, planId).length === 1);
+    const x = B.b.plans.verb(lead, { action: 'show', plan: no });
+    assert.ok(x.otherChanges.some((l) => l.op === 'check'), '사람의 체크는 보인다');
+    assert.ok(!x.otherChanges.some((l) => l.op === 'wake'), '깨운 흔적은 남이 바꾼 것이 아니다');
+    assert.doesNotMatch(showLines(x).join('\n'), /보드가 깨움/);
   } finally { await B.stop(); }
 });

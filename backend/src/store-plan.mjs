@@ -13,7 +13,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS plans_ws_no ON plans(ws_key, no);
 CREATE TABLE IF NOT EXISTS plan_log (id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, ws_key TEXT NOT NULL, at INTEGER NOT NULL, by TEXT NOT NULL, via TEXT, op TEXT NOT NULL, ref TEXT, summary TEXT NOT NULL, rev INTEGER NOT NULL, manager INTEGER) STRICT;
 CREATE INDEX IF NOT EXISTS plan_log_plan ON plan_log(plan_id, id);
 CREATE TABLE IF NOT EXISTS plan_drive (plan_id INTEGER PRIMARY KEY, state TEXT NOT NULL, updated_at INTEGER NOT NULL) STRICT;
+CREATE TABLE IF NOT EXISTS lane_makers (plan_id INTEGER NOT NULL, session_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (plan_id, session_id)) STRICT;
 `;
+// P503: lane_makers = 이 레인의 항목에 이어진 일을 맡았던 세션(만든 쪽: 이 레인의 어떤 기준에도 통과를 못 찍는다). 이을 때(lane-work addLinks) 쓰고 지우지 않는다.
+//   판정은 이것과 unit_lanes(옛 이음·지운 항목의 이음 포함)의 맡은 세션을 합쳐 본다. 레인 단위라 항목·마일스톤을 지우거나 옮기거나 코드를 바꿔도 그대로다
 // P501: 레인마다 판이 관리자를 깨우는가(drive 1 = 켬). 옛 판 DB의 레인은 ALTER로 생긴 NULL = 끔, 새로 만드는 레인은 1(createPlan).
 //   plan_drive: 켠 레인의 깨우기 기록(lane-drive.mjs, JSON: 모인 바뀜, 재촉 서명, 멈춤, 관리자 없음). 판을 다시 켜도 이어진다
 export const PLAN_COLUMNS = { plans: { drive: 'INTEGER' } };
@@ -70,9 +73,14 @@ export function installPlans(Store) {
     // 판에서 워크스페이스를 지웠다: 표시만(30일 뒤 prunePlans가 지운다). 다시 열면 restorePlans가 되살린다
     markPlansDeleted(wsKey, at = Date.now()) { this.st('UPDATE plans SET deleted_at = ? WHERE ws_key = ? AND deleted_at IS NULL').run(at, String(wsKey)); },
     restorePlans(wsKey) { return Number(this.st('UPDATE plans SET deleted_at = NULL WHERE ws_key = ? AND deleted_at IS NOT NULL').run(String(wsKey)).changes); },
+    // P503: 만든 쪽 기록
+    addLaneMaker(planId, sessionId, at = Date.now()) { if (!sessionId) return 0; return Number(this.st('INSERT OR IGNORE INTO lane_makers (plan_id, session_id, at) VALUES (?, ?, ?)').run(Number(planId), String(sessionId), at).changes); },
+    // 이 레인의 만든 쪽 세션 ID들: 기록 ∪ 이 레인의 모든 이음(unit_lanes)의 맡은 세션
+    laneMakers(planId) { return this.st("SELECT session_id FROM lane_makers WHERE plan_id = ? UNION SELECT u.to_session FROM unit_lanes l JOIN work_units u ON u.id = l.unit_id WHERE l.plan_id = ? AND u.to_session != ''").all(Number(planId), Number(planId)).map((r) => r.session_id); },
+    hasLaneMakers(planId) { return !!this.st('SELECT 1 FROM lane_makers WHERE plan_id = ? UNION ALL SELECT 1 FROM unit_lanes WHERE plan_id = ? LIMIT 1').get(Number(planId), Number(planId)); },
     prunePlans(now = Date.now(), keepMs = PLAN_KEEP_MS) {
       const gone = this.st('SELECT plan_id FROM plans WHERE deleted_at IS NOT NULL AND deleted_at < ?').all(now - keepMs).map((r) => Number(r.plan_id));
-      for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id); }
+      for (const id of gone) { this.st('DELETE FROM plans WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_log WHERE plan_id = ?').run(id); this.st('DELETE FROM plan_drive WHERE plan_id = ?').run(id); this.st('DELETE FROM lane_makers WHERE plan_id = ?').run(id); }
       return gone;
     },
     // P501: 깨우기 켜고 끄기(문서·rev는 그대로)

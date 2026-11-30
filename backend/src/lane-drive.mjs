@@ -54,6 +54,8 @@ const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 export function progressSig(r, work = {}) {
   const doc = (r && r.doc) || { milestones: [] };
   const v = [r ? r.status : null, (doc.milestones || []).map((m) => [m.code, m.state, (m.items || []).map((it) => { const w = work[it.id]; return [it.id, !!it.done, w ? w.state : null, w && w.units ? w.units.length : 0]; })])];
+  // P503: 기준 상태도 진행이다(기준이 통과하면 진행). 기준이 하나도 없는 레인은 서명 값이 고치기 전과 같다(판을 올린 뒤 가짜 진행이 없게)
+  if ((doc.milestones || []).some((m) => m.criteria && m.criteria.length)) v.push(doc.milestones.map((m) => [m.code, (m.criteria || []).map((c) => [c.id, c.state])]));
   return crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 }
 // 재촉할 일이 남았나: 열린 마일스톤의 체크 안 된 head 항목 수, focus가 모두 체크됐는데 닫히지 않았나
