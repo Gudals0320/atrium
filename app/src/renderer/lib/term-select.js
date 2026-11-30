@@ -39,6 +39,65 @@ export function scrollStep(acc, speed, dtMs) {
   return { lines, acc: total - lines };
 }
 
+// P409: live 노드(claude 등)에서 고른 글이 있는 동안 휠 보내기 조절. 프레임은 터미널 서버가 다시 그린 화면이라, 한 프레임에
+// 스크롤 영역보다 많이 넘어가면 앞뒤 화면에 겹친 줄이 없어 그 사이 줄을 문서에 모으지 못한다(복사 글 가운데가 빠짐).
+// Claude Code는 휠 사이가 짧으면 가속한다(P409 잰 값: 100ms 이상 사이면 휠당 3줄, 70ms면 7→16줄, 40ms면 8→27줄).
+// 휠 요구량(owed, 휠 수: 아래 +, 위 -)은 예전과 같이 쌓는다(가장자리는 빠르기 ÷ LINES_PER_WHEEL × 시간, 사람 휠은 칸 수). 보내는 것만 조절한다:
+// 하나씩, 앞 휠의 움직임이 프레임에 보인 뒤 보낸다. 다음 휠의 예상 움직임(앞 휠 + 앞 두 휠 차이, 처음은 grow)이 safe(영역 - margin)를
+// 넘으면 앞 사이보다 조금 길게 두어 가속을 그 자리에 머물게 하고, 앞 휠이 이미 safe 가까이면 가속이 풀리게 coolMs까지 쉰다(쉰 뒤의 휠은 늘 보낸다:
+// 작은 노드도 굴러간다). 여유가 있으면 사이를 당긴다. 그래서 큰 노드는 가속을 safe 바로 아래에서 쓴다
+export const PACE = { coolMs: 120, minGapMs: 40, holdMaxMs: 66, waitMs: 250, grow: 5, maxOwed: 10 };
+export const PACE_MARGIN = 3; // safe = 스크롤 영역 줄 수 - 이만큼(findShift가 맞출 겹친 줄 2 + 여유 1)
+export class WheelPacer {
+  constructor(opt = PACE) { this.opt = opt; this.owed = 0; this.inflight = 0; this.sentAt = -Infinity; this.lastMove = 0; this.gap = opt.minGapMs; this.prevMove = 0; }
+  // 휠 요구량을 더한다(소수는 모아 둔다). 방향이 바뀌면 앞의 것은 버린다
+  add(steps) {
+    if (!steps) return;
+    if (this.owed && Math.sign(steps) !== Math.sign(this.owed)) this.owed = 0;
+    this.owed = clamp(this.owed + steps, -this.opt.maxOwed, this.opt.maxOwed);
+  }
+  // 프레임에서 글이 d줄 움직였다
+  moved(d) { if (!d) return; this.lastMove += Math.abs(d); this.inflight = 0; }
+  // 보냈지만 아직 화면에 안 보인 휠 방향(TermDoc.update의 dir)
+  pending(now) { return this.inflight && now - this.sentAt < this.opt.waitMs ? this.inflight : 0; }
+  // 지금 휠을 하나 보낼까 → -1 | 0 | 1. safe = 한 프레임에 움직여도 되는 줄 수
+  next(now, safe) {
+    if (Math.abs(this.owed) < 1) return 0;
+    const o = this.opt, since = now - this.sentAt;
+    if (this.inflight) {
+      if (since < o.waitMs) return 0;
+      this.inflight = 0; this.owed = 0; return 0; // 움직이지 않았다(문서 끝): 남은 몫을 버린다
+    }
+    if (since < this.gap) return 0;
+    const cooled = since >= o.coolMs;
+    // 다음 휠의 예상: 앞 휠 + 늘어난 만큼(가속이 붙는 중이면 더 늘고, 같은 사이로 굴리면 머문다). 처음은 grow
+    const predict = this.lastMove + Math.max(2, this.prevMove ? this.lastMove - this.prevMove : o.grow);
+    if (!cooled && predict > safe - 4) {
+      // 앞 휠이 이미 safe 가까이 움직였으면 가속이 풀리기를(coolMs) 기다린다.
+      // 아니면 가속이 아직 붙는 중이면 앞 사이보다 조금 길게, 멈췄으면 같은 사이로 보낸다: Claude Code는 사이가 같거나 길면 휠당 줄 수가 늘지 않는다
+      // (P409 잰 값: 66~77ms 사이 15~16줄 유지, 80ms 넘으면 3줄로 돌아감)
+      if (this.lastMove + 2 > safe) return 0;
+      const hold = Math.min(o.holdMaxMs, this.gap + (this.lastMove > this.prevMove ? 8 : 0)); // holdMaxMs: 이보다 길면 가속이 풀려 3줄로 돌아간다
+      if (since < hold) return 0;
+      this.gap = hold;
+    } else if (!cooled && predict + 6 < safe) this.gap = Math.max(o.minGapMs, this.gap - 3); // 여유가 있으면 당긴다
+    this.prevMove = cooled ? 0 : this.lastMove;
+    const dir = Math.sign(this.owed);
+    this.owed -= dir; this.sent(dir, now);
+    return dir;
+  }
+  // 조절 없이 보낸 휠도 적어 둔다(pending이 안다)
+  sent(dir, now) { if (dir) { this.inflight = Math.sign(dir); this.sentAt = now; this.lastMove = 0; } }
+  // 아직 할 일이 있는가(프레임이 오면 그때도 본다)
+  busy() { return Math.abs(this.owed) >= 1 || !!this.inflight; }
+  // 다음에 볼 때까지의 ms(사이가 차는 때. 앞 휠이 아직 안 보였으면 waitMs가 차는 때, 그 전에 프레임이 오면 그때 본다)
+  delay(now) {
+    const since = now - this.sentAt;
+    return Math.max(1, Math.ceil((this.inflight ? this.opt.waitMs : this.gap) - since));
+  }
+  reset() { this.owed = 0; this.inflight = 0; this.lastMove = 0; this.gap = this.opt.minGapMs; this.prevMove = 0; }
+}
+
 // ---------- 화면이 움직인 줄 수 ----------
 const keyOf = (s) => String(s ?? '').replace(/\s+$/, '');
 // 빈 줄과 테두리·구분선만 있는 줄은 어디와도 같아 보여 맞추기에 쓰지 않는다
@@ -77,8 +136,20 @@ export function findShift(prev, next, { minMatch = 2 } = {}) {
   return { d: best, lo, hi };
 }
 
+// P409: 영역 안 글이 많이 바뀌었는데 움직인 줄 수를 못 찾았다(앞뒤 화면에 겹친 줄이 없다: 한 프레임에 영역보다 많이 넘어감).
+// 바뀐 줄(구분되는 글)이 영역의 절반 이상이고 3줄 이상일 때
+export function lostFrame(prev, next, lo, hi) {
+  if (!prev || !next || prev.length !== next.length || hi < lo) return false;
+  let n = 0;
+  for (let i = Math.max(0, lo); i <= Math.min(hi, next.length - 1); i++) if (keyOf(prev[i]) !== keyOf(next[i]) && distinct(keyOf(next[i]))) n++;
+  return n >= 3 && n * 2 >= hi - lo + 1;
+}
+
 // 화면 줄들을 이어 붙인 문서. 줄은 칸 배열(넓은 글자의 오른쪽 반 칸은 '')이다.
 // top: 화면 0번 줄의 문서 줄 번호, lo..hi: 스크롤되는 영역(머리줄·입력칸을 뺀 줄). 처음에는 화면 전체다.
+// P409: update(rows, { dir })의 dir은 판이 보낸 휠이 아직 화면에 안 보인 방향(아래 +1, 위 -1, 없으면 0).
+//   겹친 줄 없이 영역이 많이 바뀌면(lostFrame) { lost: true }를 돌려주고, 휠 때문이면(dir) 본 줄을 덮지 않게 새 화면을 그 방향으로
+//   빈 줄 하나 건너 이어 붙인다(그 사이 줄은 못 봤다). 휠이 아니면(빠른 출력, 다시 그림) 예전처럼 그 자리에 쓴다
 export class TermDoc {
   constructor(rows) { this.lines = new Map(); this.top = 0; this.prev = null; this.lo = 0; this.hi = -1; if (rows) this.reset(rows); }
   reset(rows) {
@@ -88,11 +159,21 @@ export class TermDoc {
     rows.forEach((r, i) => this.lines.set(i, rowCells(r)));
   }
   // 새 화면. 크기가 바뀌었으면 { resized: true }(줄이 다시 감겨 문서를 이어 갈 수 없다)
-  update(rows) {
+  update(rows, { dir = 0 } = {}) {
     const texts = rows.map(rowText);
     if (!this.prev || this.prev.length !== texts.length) { this.reset(rows); return { d: 0, resized: true }; }
     const s = findShift(this.prev, texts);
     if (s.d) { this.top += s.d; this.lo = s.lo; this.hi = s.hi; }
+    else if (lostFrame(this.prev, texts, this.lo, this.hi)) {
+      s.lost = true;
+      if (dir) {
+        const old = this.top;
+        this.top += Math.sign(dir) * (this.hi - this.lo + 2);
+        // 건넌 빈 줄(못 본 자리)에 남은 옛 줄(처음 화면의 입력칸 등)은 지운다
+        const [a, b] = dir > 0 ? [old + this.hi + 1, this.top + this.lo - 1] : [this.top + this.hi + 1, old + this.lo - 1];
+        for (let i = a; i <= b; i++) this.lines.delete(i);
+      }
+    }
     for (let i = this.lo; i <= this.hi; i++) {
       let cells = rowCells(rows[i]);
       // 영역 아래 끝 줄에 겹쳐 그린 안내(Claude Code의 "Jump to bottom (ctrl+End) ↓")는 글이 움직여도 같은 칸에 남는다. 문서에 넣지 않는다
@@ -256,6 +337,18 @@ export function serializeScreen(buffer, { base, rows, cols, cursorX, cursorY, ce
     }
   }
   return `${out}\x1b[0m\x1b[${cursorY + 1};${cursorX + 1}H`;
+}
+
+// P409: 셸 프레임을 판 안 기록(xterm)에 어떻게 쓸까. 터미널 서버(hc)는 빠른 출력 때 다시 그린 화면이 아니라 원래 출력 흐름(줄바꿈으로
+// 스스로 굴러감)을 보낸다. 그런 프레임에 영역을 한 번 더 올리면 같은 줄이 두 번 기록에 들어간다(P409 재현: 400줄 중 6~34줄이 두 번).
+// selfScroll: 그림자 터미널(기록 있음)에 쓰며 스스로 굴러간 줄 수, shift: findShift의 d, big: bigChange
+//   'write'  그대로 쓴다(스스로 굴러가면 밀려난 줄이 저절로 기록에 들어간다)
+//   'scroll' 다시 그린 화면이 d줄 올라갔다: 영역을 올려 밀려난 줄을 기록으로 보낸 뒤 쓴다(scrollUpSeq)
+//   'stale'  움직임으로 설명되지 않게 많이 바뀌었다: 쓰고, 출력이 멈추면 터미널 기록으로 다시 맞춘다
+export function shellFrameAction({ selfScroll = 0, shift = 0, big = false } = {}) {
+  if (selfScroll > 0) return 'write';
+  if (shift > 0) return 'scroll';
+  return big ? 'stale' : 'write';
 }
 
 // 새 출력으로 화면이 위로 d줄 밀렸을 때, 프레임을 쓰기 전 xterm에서 영역(1..hi+1 줄)을 d줄 올려 밀려난 줄을 scrollback으로 보내는 글.

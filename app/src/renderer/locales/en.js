@@ -3611,5 +3611,9 @@ export default {
     bootLink: 'Settings',
     aria: { sched: 'schedule {at}', loops: '{n} loops' },
   },
+  // P409: copy notice when the screen jumped too far in one frame while drag-selecting (no shared line), so some lines were never seen
+  termGap: {
+    copied: 'Copied, but some lines may be missing: the screen moved too fast while selecting.',
+  },
 };
 
