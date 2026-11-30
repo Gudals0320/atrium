@@ -3451,7 +3451,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-plan-chip .mt-plan-mark { margin-left: .1em; }
 .mt-plan-mark.head { font-size: 11px; padding: 0 6px; }
 .mt-plan-mi .mt-plan-mark { margin-left: 6px; font-size: 10.5px; }
-.mt-plan-head { flex-wrap: wrap; }
+.mt-plan-head.wrap { flex-wrap: wrap; } /* 멈춤 표나 깨우기 스위치가 있을 때만(옛 판·새 칸 없는 레인의 머리는 지금처럼 줄어든다) */
 .mt-plan-drive { display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: 11px; white-space: nowrap; cursor: pointer; }
 .mt-plan-drive[data-on="1"] { color: var(--text-2); }
 .mt-plan-owner.closed.need, .mt-plan-owner.none.need { color: var(--attn); font-weight: 600; border: 1px solid var(--attn-line); border-radius: 5px; padding: 0 6px; }

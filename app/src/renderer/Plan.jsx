@@ -133,7 +133,7 @@ function PlanPanel({ p, lane }) {
   const by = !lane.updatedBy ? '' : lane.updatedBy === 'user' ? t('plan.who.user') : '@' + lane.updatedBy; // 사람이 바꿨으면 "사용자"
   return createPortal(
     <div ref={box} className="mt-plan-panel" data-role="plan-panel" data-plan={lane.planId} data-ws={lane.wsKey} data-rev={lane.rev} style={{ left: pos.left, top: pos.top, maxHeight: `min(78vh, ${Math.max(240, window.innerHeight - pos.top - 12)}px)` }} onMouseDown={stop} onWheel={stop}>
-      <div className="mt-plan-head">
+      <div className={`mt-plan-head${stallOf(lane) || hasDrive(lane) ? ' wrap' : ''}`}>
         <b className="mt-plan-ws">{lane.workspace || wsName(lane.wsKey)}</b><span className="mt-plan-hsub">· {t('plan.head')}</span>
         <StallMark lane={lane} t={t} now={now} />
         <span className="mt-plan-rev mono" data-role="plan-rev">{t('plan.rev', { rev: lane.rev, ago: lane.updatedAt ? agoText(lane.updatedAt, now) : '-', by })}</span>

@@ -3646,6 +3646,8 @@ export default {
     laneWhy: { no_progress: '진행 없음: 열린 항목이 남았는데 관리자가 쉬고 있습니다.', cap: '깨우기 상한: 사람 글 없이 보드가 관리자를 여러 번 깨웠습니다.', orphan: '관리자 없음: 관리자 세션이 닫혔거나 없어 레인이 움직이지 못합니다.' },
     laneOpen: '레인 열기',
     laneOpenTitle: '이 레인의 목표 판을 엽니다',
+    laneIgnored: '레인 #{no} {name} 카드를 무시했습니다',
+    laneRaised: '레인 #{no} {name} 카드를 꺼냈습니다',
   },
 };
 

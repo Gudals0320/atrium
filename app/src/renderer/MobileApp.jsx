@@ -307,7 +307,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
   const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${d.kind}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
   const q = isLaneCard(d) ? (d.question && String(d.question).trim() ? d.question : t(`planWork.laneQ.${laneCardView(d).why}`, laneCardView(d))) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
   if (later) return (
-    <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-later="1" data-hot={hot ? '1' : undefined}>
+    <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-later="1" data-hot={hot ? '1' : undefined}>
       {top}
       <div className="mt-mp-q">{q}</div>
       <div className="mt-mp-why">{d.cond ? t('userTasks.cond', { text: d.cond }) : d.wakeAt ? t('userTasks.at', { when: whenText(d.wakeAt, now) }) : null}</div>

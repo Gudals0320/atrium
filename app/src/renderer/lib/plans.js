@@ -14,8 +14,10 @@ export const CARDS_PER_LANE = 2;
 export const LANE_STATUSES = ['active', 'paused', 'done', 'archived'];
 
 // 판이 준 레인(목록 줄·이벤트) → 창이 쓰는 꼴. old: 같은 레인의 앞 값(문서를 이어 둔다)
-export function laneOf(raw, old = null, now = Date.now()) {
+// P502: fresh면 앞 값을 잇지 않는다(다시 붙음: 판이 다시 켜졌거나 다른 데이터일 수 있어 같은 planId·rev라도 옛 문서·일 칸을 믿지 않는다. 열린 판은 plan.get으로 다시 읽는다)
+export function laneOf(raw, old = null, now = Date.now(), { fresh = false } = {}) {
   if (!raw || raw.planId == null) return null;
+  if (fresh) old = null;
   const doc = raw.doc || (old && old.rev === raw.rev ? old.doc : null) || null;
   const status = LANE_STATUSES.includes(raw.status) ? raw.status : 'active';
   const summary = doc ? planSummary(doc, now) : raw.summary || null;

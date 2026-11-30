@@ -80,7 +80,7 @@ function fakesFor(L, owner) {
     [B.planId]: { work: {}, reopened: 0, drive: true, stalled: { since: now - 25 * m, why: 'no_progress' }, owner },
     [C.planId]: { work: {}, reopened: 0, drive: true, stalled: null }, // 관리자 없음(import 레인은 관리자가 없다)
     [D.planId]: { work: {}, reopened: 0, drive: false, stalled: { since: now - 70 * m, why: 'cap' } },
-    [E.planId]: { work: {}, reopened: 0, drive: true, stalled: null },
+    [E.planId]: { work: {}, reopened: 0, drive: true, stalled: null, owner: { sessionId: 'gone-p502', name: 'old-lead', open: false } }, // 깨우기 켠 레인의 닫힌 관리자("@이름 (닫힘)")
   };
 }
 // 페이지에 흉내를 건다: plan.* 답에 칸 덧붙이기, plan.drive는 적고 답 만들기, 지금 레인을 다시 넣기(emit)
@@ -91,6 +91,7 @@ async function installFakes(page, fakes) {
     if (!api.__p502orig) api.__p502orig = api.call.bind(api);
     const add = (v) => { if (v && v.planId != null && window.__p502.fakes[v.planId]) Object.assign(v, window.__p502.fakes[v.planId]); return v; };
     api.call = async (m, p) => {
+      if ((m === 'decision.ignore' || m === 'decision.raise') && p && p.id >= 95000) { window.__p502.calls.push({ m, p }); return { ok: true }; } // 흉내 레인 카드
       if (m === 'plan.drive') { window.__p502.calls.push({ m, p }); const v = await api.__p502orig('plan.get', { planId: p.planId, log: 0 }); window.__p502.fakes[p.planId] = { ...(window.__p502.fakes[p.planId] || {}), drive: !!p.on }; return add(v); }
       const r = await api.__p502orig(m, p);
       if (m === 'plan.get') add(r); else if (m === 'plan.list' && r && r.plans) r.plans.forEach(add); else if (r && r.plan) add(r.plan);
@@ -104,7 +105,8 @@ async function installFakes(page, fakes) {
   await sleep(500);
 }
 const laneCards = (L) => { const by = (n) => L.find((l) => l.name === n); const now = Date.now(); const card = (id, l, why, q) => ({ id, sessionId: '@lane', name: '@lane', question: q, options: [], why: null, createdAt: now - 4 * 60000, state: 'open', auto: false, kind: 'guard', workspaceKey: l.wsKey, cmds: [], guard: { scope: 'lane', planId: l.planId, no: l.no, name: l.name, why, open: true, at: now - 4 * 60000 } });
-  return [card(95001, by('결제'), 'no_progress', `레인 #${by('결제').no} 결제가 25분째 진행 없이 멈췄습니다. 열린 항목 2개`), card(95002, by('문서'), 'cap', ''), card(95003, by('배송'), 'orphan', `레인 #${by('배송').no} 배송의 관리자가 없습니다`)]; };
+  return [card(95001, by('결제'), 'no_progress', `레인 #${by('결제').no} 결제: 25분째 진행 없이 멈췄습니다. 열린 항목 2개`), card(95002, by('문서'), 'cap', ''), card(95003, by('배송'), 'orphan', `레인 #${by('배송').no} 배송: 관리자가 없습니다`),
+    { ...card(95004, by('배송'), 'orphan', ''), deferred: true, wakeAt: now + 3600e3 }]; }; // 95004: 미룬 레인 카드(나중 묶음, 물음이 비어 창 사전)
 
 async function openWin() {
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
@@ -164,7 +166,7 @@ async function shots() {
         await zoom(app, 1); await sleep(600);
         // C2: 칩 누름 → 그 세션으로, 판에 없으면 아무 일 없음
         await openPanel(page, ka, by('수집').planId);
-        await page.click('[data-item="M1.7"] [data-role=plan-work]', { force: true }); // aria-disabled라 Playwright가 기다린다 await sleep(500);
+        await page.click('[data-item="M1.7"] [data-role=plan-work]', { force: true }); await sleep(500); // aria-disabled라 Playwright가 기다린다
         const stay = await page.evaluate(() => ({ panel: !!document.querySelector('[data-role=plan-panel]'), nav: window.__p502.nav.slice() }));
         check('C2 판에 없는 세션(p9) 칩을 누르면 아무 일 없음(판 그대로)', stay.panel && stay.nav.length === 0, stay);
         await page.click('[data-item="M1.1"] [data-role=plan-work]'); await sleep(900);
@@ -187,13 +189,19 @@ async function shots() {
         check('C4 다시 켜면 on: true', dc2.calls.join() === 'false,true' && dc2.on === '1', dc2);
         await openPanel(page, kb, by('검색').planId);
         const nd = await page.evaluate(() => ({ sw: !!document.querySelector('[data-role=plan-drive]'), stall: !!document.querySelector('[data-role=plan-head-stall]') }));
-        check('C4 drive 칸이 없는 레인은 스위치 없음', !nd.sw && !nd.stall, nd);
+        const wrapNo = await page.evaluate(() => document.querySelector('[data-role=plan-panel] .mt-plan-head').classList.contains('wrap'));
+        check('C4 drive 칸이 없는 레인은 스위치 없음, 머리 줄바꿈도 없음(옛 머리처럼 줄어든다)', !nd.sw && !nd.stall && !wrapNo, { nd, wrapNo });
         await shot(page, 'c4-head-no-drive', { clip: { ...(await panelBox(page)), height: 120 } });
         // 관리자 없음(배송, 켬)
         await openPanel(page, ka, by('배송').planId);
         const ow = await page.evaluate(() => { const o = document.querySelector('[data-role=plan-owner]'); return { text: o.textContent, need: o.dataset.need || null, color: getComputedStyle(o).color }; });
         check('C3 깨우기 켠 레인의 관리자 없음은 같은 자리에 눈에 띄게(need)', ow.need === '1' && /관리자 없음/.test(ow.text), ow);
         await shot(page, 'c3-head-no-manager', { clip: { ...(await panelBox(page)), height: 150 } });
+        // 깨우기 켠 레인의 닫힌 관리자("@이름 (닫힘)")도 같은 자리에 눈에 띄게
+        await openPanel(page, kb, by('배포').planId);
+        const oc = await page.evaluate(() => { const o = document.querySelector('[data-role=plan-owner]'); return { text: o.textContent, need: o.dataset.need || null, closed: o.classList.contains('closed'), disabled: o.disabled }; });
+        check('C3 깨우기 켠 레인의 닫힌 관리자: "@old-lead (닫힘)"이 need 꼴(누를 수 없음)', oc.need === '1' && oc.closed && oc.disabled && /@old-lead/.test(oc.text), oc);
+        await shot(page, 'c3-head-closed-manager', { clip: { ...(await panelBox(page)), height: 150 } });
         await page.evaluate(() => document.querySelector('[data-action=plan-close]').click());
       }
       // 2. 영역 머리 칩
@@ -221,6 +229,16 @@ async function shots() {
       check(`[${lang}] 물음은 판이 쓴 글, 비었으면 창 사전(cap, 레인 이름 뒤 콜론)`, /: /.test(lc.find((c) => c.id === '95002').q), lc.find((c) => c.id === '95002').q);
       check(`[${lang}] 물음은 판이 쓴 글, 비었으면 창 사전(cap)`, lc.find((c) => c.id === '95001').q.includes('25분째') && lc.find((c) => c.id === '95002').q.length > 5, lc.map((c) => c.q));
       await shot(page, `c3-lane-cards-${lang}`);
+      // 미룬 레인 카드(나중 묶음): 레인 꼴(노랑 가장자리), 물음이 비면 창 사전, 자원 글 없음
+      await page.click('[data-action=later-toggle]'); await sleep(400);
+      const lt = await page.evaluate(() => { const e = document.querySelector('[data-role=later-card][data-id="95004"]'); if (!e) return null; return { scope: e.dataset.scope || null, lane: e.classList.contains('lane'), edge: getComputedStyle(e).borderLeftColor, q: e.querySelector('[data-role=decision-question]').textContent, head: (e.querySelector('[data-role=decision-lane]') || {}).textContent || null, go: !!e.querySelector('[data-action=decision-go]'), text: e.textContent }; });
+      check(`[${lang}] 미룬 레인 카드: lane 꼴·노랑 가장자리, 물음은 창 사전(콜론), 가기 단추·자원 글 없음`, lt && lt.scope === 'lane' && lt.lane && lt.edge === 'rgb(255, 224, 61)' && /#\d+ .+: /.test(lt.q) && !lt.go && !/@lane|폭주|Runaway/.test(lt.text), lt);
+      await page.evaluate(() => document.querySelector('[data-role=later-card][data-id="95004"]').scrollIntoView({ block: 'center' })); await sleep(200);
+      await shot(page, `c3-lane-card-later-${lang}`);
+      // 무시: 알림 글에 "@"가 없다(레인 이름)
+      await page.click('[data-role=decision][data-id="95002"] [data-action=decision-ignore]'); await sleep(500);
+      const toastText = await page.evaluate(() => [...document.querySelectorAll('.mt-toast')].map((e) => e.textContent).join(' | '));
+      check(`[${lang}] 레인 카드 무시 알림: "@" 없이 레인 이름`, /#\d+ 문서/.test(toastText) && !/@/.test(toastText), toastText);
       if (lang === 'ko') {
         await page.click('[data-role=decision][data-id="95003"] [data-action=lane-open]'); await sleep(1000);
         const op = await page.evaluate(() => (document.querySelector('[data-role=plan-panel]') || {}).dataset?.plan || null);

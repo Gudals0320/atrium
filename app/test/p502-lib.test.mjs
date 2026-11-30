@@ -44,6 +44,22 @@ test('laneOf: work·reopened·drive·stalled를 받고, 칸이 없는 줄은 같
   assert.equal(laneOf(raw({ planId: 2 }), a).work, undefined);
 });
 
+test('잇기 규칙: 같은 레인의 앞 값만 잇고, 다시 붙을 때(fresh)는 아무것도 잇지 않는다', () => {
+  const work = { 'M1.1': { state: 'assigned', unitId: 'u1', to: 'w1', at: 5, units: [{ unitId: 'u1', to: 'w1', state: 'assigned', at: 5 }] } };
+  const a = laneOf(raw({ work, reopened: 0, drive: true, stalled: { since: 1, why: 'cap' } }));
+  const row = { planId: 1, wsKey: 'w', name: '수집', status: 'active', rev: 2, summary: a.summary, userItems: a.userItems }; // plan.list 줄(work·doc 없음, 옛 판이면 drive·stalled도 없음)
+  const kept = laneOf(row, a);
+  assert.equal(kept.work, work); assert.equal(kept.doc, a.doc); assert.equal(kept.drive, true);
+  const fresh = laneOf(row, a, Date.now(), { fresh: true });
+  for (const k of ['work', 'reopened', 'drive', 'stalled']) assert.equal(fresh[k], undefined, k + ': 다시 붙으면 옛 칸을 잇지 않는다');
+  assert.equal(fresh.doc, null, '옛 문서도 잇지 않는다(열린 판은 plan.get으로 다시 읽는다)');
+  assert.equal(workChip(fresh, a.doc.milestones[0].items[0]), null, '다시 붙은 뒤 옛 칩이 남지 않는다');
+  const S = read('store.js');
+  assert.match(S, /laneOf\(raw, null, Date\.now\(\), \{ fresh: true \}\)/, 'loadPlans((다시) 붙을 때)는 fresh');
+  assert.match(S, /if \(p && m\.has\(p\.planId\)\) loadPlanDoc\(p\.planId\)/, '열린 목표 판은 plan.get으로 다시 읽는다');
+  assert.match(S, /api\.on\('\$open', \(r\) => \{ if \(r && r\.phone\) return; loadPlans\(\); \}\)/);
+});
+
 test('일 칩: 여섯 상태, 색 갈래, +n, 최근 것부터, 다시 엶', () => {
   assert.deepEqual(WORK_STATES, LANE_STATES, '판의 상태와 같은 목록');
   const it = (id, who = 'head', done = null) => ({ id, who, done, text: id });
@@ -114,6 +130,17 @@ test('레인 카드: 자원·PC 카드가 아니다, 그리는 곳마다 먼저 
   const body = D.slice(D.indexOf('function LaneBody'), D.indexOf('export function DecisionRow'));
   assert.doesNotMatch(body, /guard\.act|act\(|onGo/, '레인 카드 몸통은 guard.act·세션 가기를 부르지 않는다');
   assert.match(body, /openPlanBoard\(v\.planId/);
+  const later = D.slice(D.indexOf('function LaterRow'), D.indexOf('function LaterSection'));
+  assert.match(later, /isLaneCard\(d\) \? ' lane' : ''/, '미룬 레인 카드도 lane 꼴');
+  assert.match(later, /isLaneCard\(d\) \? laneQ\(d, t\) : d\.question/, '미룬 레인 카드도 물음 대신 글');
+  assert.match(later, /planWork\.laneRaised/);
+  const ign = D.slice(D.indexOf('function IgnoreBtn'), D.indexOf('function DecideBody'));
+  assert.match(ign, /isLaneCard\(d\) \? t\('planWork\.laneIgnored', laneCardView\(d\)\)/, '레인 카드 무시 알림은 "@" 없이');
+  assert.doesNotMatch(translate('ko', 'planWork.laneIgnored', { no: 2, name: '결제' }), /@/);
+  assert.doesNotMatch(translate('en', 'planWork.laneIgnored', { no: 2, name: 'pay' }), /@/);
+  const card = M.slice(M.indexOf('export function TodoCard'), M.indexOf('function Row('));
+  assert.ok(card.includes("mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '')"), '휴대폰 미룬 카드도 lane 꼴');
+  assert.ok(card.includes("mt-mp-todo k-${d.kind}` + (isLaneCard(d) ? ' lane' : '')"), '휴대폰 할 일 카드 lane 꼴');
   assert.ok(M.indexOf('isLaneCard(d) ? (d.question') >= 0 && M.indexOf('isLaneCard(d) ? (d.question') < M.indexOf("d.kind === 'guard' ? t('guard.cardQ')"), '휴대폰: 레인 카드는 판 글');
 });
 
@@ -122,6 +149,13 @@ test('관리자 세션 카드의 레인 칩은 표를 그리지 않는다(영역
   const mgr = P.slice(P.indexOf('export function ManagerChip'), P.indexOf('// ---------- 목표 판'));
   assert.doesNotMatch(mgr, /marks/);
   assert.match(P, /<Chip key=\{c\.planId\} c=\{c\} t=\{t\} onOpen=\{open\} marks \/>/);
+});
+
+test('목표 판 머리 줄바꿈은 멈춤 표·깨우기 스위치가 있을 때만(옛 판 머리는 지금처럼 줄어든다)', () => {
+  const css = read('styles.css');
+  assert.doesNotMatch(css, /\.mt-plan-head \{ flex-wrap: wrap; \}/);
+  assert.match(css, /\.mt-plan-head\.wrap \{ flex-wrap: wrap; \}/);
+  assert.match(read('Plan.jsx'), /mt-plan-head\$\{stallOf\(lane\) \|\| hasDrive\(lane\) \? ' wrap' : ''\}/);
 });
 
 test('CSS: P502 덩어리에 opacity와 바탕 채움이 없다', () => {

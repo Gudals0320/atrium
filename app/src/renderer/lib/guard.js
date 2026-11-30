@@ -46,7 +46,6 @@ export const PC_SID = '@pc';
 export const isPcCard = (d) => !!d && d.kind === 'guard' && !isLaneCard(d) && (d.sessionId === PC_SID || (d.guard && d.guard.scope === 'pc'));
 // P502: 목표 레인 카드(backend P501: 레인이 멈췄거나 관리자를 잃음, 세션 ID '@lane', guard { scope: 'lane', planId, no, name, why, open, at }).
 //   세션·자원 카드도 PC 카드도 아니다: 머리는 레인 이름(가기 단추 없음), 몸통은 "레인 열기"와 무시뿐(guard.act를 부르지 않는다). 카드를 그리는 곳은 이것부터 가른다
-export const LANE_SID = '@lane';
 export const isLaneCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.guard.scope === 'lane';
 export const LANE_WHYS = ['no_progress', 'cap', 'orphan'];
 // 레인 카드에 보일 값 → { planId, no, name, why }

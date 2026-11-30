@@ -147,7 +147,7 @@ function IgnoreBtn({ d, t, busy, setBusy }) {
   const name = nameOf(d);
   const ignore = async () => {
     setBusy(true);
-    try { await ignoreDecision(d.id); say(t('decisions.ignored', { name }), t('userTasks.s.ignored')); }
+    try { await ignoreDecision(d.id); say(isLaneCard(d) ? t('planWork.laneIgnored', laneCardView(d)) : t('decisions.ignored', { name }), t('userTasks.s.ignored')); } // P502: 레인 카드는 "@" 없이 레인 이름
     catch (e) { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); }
   };
   return <button type="button" className="mt-btn small ghost" data-action="decision-ignore" title={t('decisions.ignoreTitle')} disabled={busy} onClick={ignore}>{t('decisions.ignore')}</button>;
@@ -276,13 +276,13 @@ function LaterRow({ d, onGo, now, t }) {
   const name = nameOf(d);
   const raise = async () => {
     setBusy(true);
-    try { await raiseDecision(d.id); say(t('userTasks.raised', { name }), t('userTasks.s.raised')); }
+    try { await raiseDecision(d.id); say(isLaneCard(d) ? t('planWork.laneRaised', laneCardView(d)) : t('userTasks.raised', { name }), t('userTasks.s.raised')); }
     catch (e) { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); }
   };
   return (
-    <div className={`mt-dc-row mt-ut-later-row k-${d.kind}${d.auto ? ' auto' : ''}`} data-role="later-card" data-id={d.id} data-kind={d.kind}>
+    <div className={`mt-dc-row mt-ut-later-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="later-card" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined}>{/* P502: 미룬 레인 카드도 레인 카드(노랑 가장자리, 물음 대신 글) */}
       <CardHead d={d} onGo={onGo} now={now} t={t} />
-      <div className="mt-dc-q" data-role="decision-question">{d.question}</div>
+      <div className="mt-dc-q" data-role="decision-question">{isLaneCard(d) ? laneQ(d, t) : d.question}</div>
       <div className="mt-ut-when-line" data-role="later-when">{d.cond ? t('userTasks.cond', { text: d.cond }) : t('userTasks.at', { when: whenText(d.wakeAt, now) })}</div>
       <div className="mt-ut-acts">
         <button type="button" className="mt-btn small" data-action="later-raise" title={t('userTasks.raiseTitle')} disabled={busy} onClick={raise}>{t('userTasks.raise')}</button>

@@ -521,7 +521,8 @@ export async function raiseDecision(id) { const r = await api.call('decision.rai
 state.plans = new Map(); // planId → 레인(lib/plans.js laneOf)
 state.planPanel = null; // 열린 목표 판 { planId, wsKey, x, y }(화면 기준 자리)
 export function putLane(raw) { const old = state.plans.get(raw && raw.planId); const l = laneOf(raw, old); if (!l) return; state.plans = new Map(state.plans); if (l.deletedAt) state.plans.delete(l.planId); else state.plans.set(l.planId, l); changed(); }
-export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const m = new Map(); for (const raw of (r && r.plans) || []) { const l = laneOf(raw, state.plans.get(raw.planId)); if (l) m.set(l.planId, l); } state.plans = m; changed(); }).catch(() => {});
+// P502: (다시) 붙을 때 읽으므로 앞 값(문서·일 칸)을 잇지 않고(fresh), 열린 목표 판의 레인은 plan.get으로 다시 읽는다(목록 줄에는 일 칸이 없다)
+export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const m = new Map(); for (const raw of (r && r.plans) || []) { const l = laneOf(raw, null, Date.now(), { fresh: true }); if (l) m.set(l.planId, l); } state.plans = m; changed(); const p = state.planPanel; if (p && m.has(p.planId)) loadPlanDoc(p.planId).catch(() => {}); }).catch(() => {});
 api.on('plan.changed', (ev) => putLane(ev));
 api.on('$open', (r) => { if (r && r.phone) return; loadPlans(); }); // P355: 휴대폰 전용 페이지는 목표 레인을 읽지 않는다
 // 판의 문서와 바뀜 기록(판을 열 때). → 레인

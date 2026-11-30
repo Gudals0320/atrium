@@ -3642,6 +3642,8 @@ export default {
     laneWhy: { no_progress: 'No progress: open items are left and the manager is resting.', cap: 'Wake limit: the board woke the manager many times without a message from you.', orphan: 'No manager: the manager session is closed or missing, so the lane cannot move.' },
     laneOpen: 'Open lane',
     laneOpenTitle: 'Open this lane\'s goal panel',
+    laneIgnored: 'Ignored the card for lane #{no} {name}',
+    laneRaised: 'Brought out the card for lane #{no} {name}',
   },
 };
 
