@@ -185,6 +185,8 @@ export function unreadyCriteria(doc) {
 }
 // P507: 사람에게 보이는 거절 글(판 언어. plan-board가 언어를 고른다)
 export const NOT_READY_TEXT = { ko: '아직 확인을 요청하지 않은 기준입니다. 관리자가 준비되면 요청합니다.', en: 'This criterion has not been sent to you for checking yet. The manager will ask when it is ready.' };
+// 이미 판정이 난 기준(통과·실패·막힘)에 온 사람 확인(코드는 같은 not_ready, judged: true)
+export const JUDGED_TEXT = { ko: '이미 판정한 기준입니다. 다시 확인하려면 관리자가 다시 열어 요청합니다.', en: 'This criterion has already been judged. The manager reopens it to ask you again.' };
 
 // ---------- 연산 ----------
 // op: { op, ... }. ctx: { now, actor: { by, via, sessionId? }, lane?, rev? }. → { doc, result, log: [{ op, ref, summary, weak? }] }
@@ -539,7 +541,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       if (!state) throw bad('확인은 ok: true(됐다) 또는 false(안 됐다)다.');
       const note = op.note == null || op.note === '' ? null : textOf(op.note, '메모', PLAN.evidenceNoteMax);
       if (op.op === 'critCheck' && c.who !== 'user') throw err('not_permitted', c.id + '은 관리자가 확인하는 기준이다(사람 확인은 who=user 기준만).');
-      if (op.op === 'critCheck' && !critReady(c)) throw err('not_ready', NOT_READY_TEXT.ko, { id: c.id }); // P507: 요청 전(옛 창·휴대폰에서 누른 것도)
+      if (op.op === 'critCheck' && !critReady(c)) throw err('not_ready', c.state === 'open' ? NOT_READY_TEXT.ko : JUDGED_TEXT.ko, { id: c.id, judged: c.state !== 'open' }); // P507: 요청 전(옛 창·휴대폰에서 누른 것도)
       const ev = op.op === 'critCheck' ? (c.evidence || []).map((e) => ({ ...e })) : evidenceOf(op.evidence); // P507: 사람의 판정은 요청이 붙인 근거를 남긴다
       if (!human && c.who === 'user' && state !== 'blocked') throw err('not_permitted', c.id + '은 사람이 확인하는 기준(who user)이다. 통과·실패는 사람이 할 일 목록에서 찍는다(에이전트는 block만 된다).');
       if (state === 'blocked' && !note) throw bad('block은 무엇이 막는지 --note "<글>"로 준다.');

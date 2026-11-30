@@ -104,7 +104,7 @@ function runCli(args, env) {
 }
 const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
-import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit, findItem, NOT_READY_TEXT, HUMAN_OPS } from '../src/plan.mjs';
+import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit, findItem, NOT_READY_TEXT, JUDGED_TEXT, HUMAN_OPS } from '../src/plan.mjs';
 import { parsePlanArgs, showLines, writeLines } from '../src/plan-cli.mjs';
 import { progressSig, wakeText } from '../src/lane-drive.mjs';
 import * as OLD from './fixtures/p507-before/plan.mjs';
@@ -182,6 +182,8 @@ test('P507 리드 c: 고치기 전에 만든 레인(focus 마일스톤의 사람
     await hop(B, v.plan.planId, { op: 'critCheck', id: 'M3.c1', ok: true });
     assert.equal(findCrit(docOf(B, v.plan.planId), 'M3.c1').crit.state, 'pass');
     assert.equal(await acode(hop(B, v.plan.planId, { op: 'critCheck', id: 'M3.c2', ok: true })), 'not_ready', '요청하지 않은 다른 기준은 그대로 막힌다');
+    const ej = await hop(B, v.plan.planId, { op: 'critCheck', id: 'M3.c1', ok: false, note: 'x' }).catch((x) => x);
+    assert.deepEqual([ej.code, ej.message], ['not_ready', JUDGED_TEXT.en], '이미 판정한 기준은 그 뜻의 한 문장(코드는 같다)');
     // 판 언어가 ko면 ko 문장
     B.b.features = { settings: { get: () => ({ language: 'ko' }) } };
     const e2 = await hop(B, v.plan.planId, { op: 'critCheck', id: 'M3.c2', ok: false, note: 'x' }).catch((x) => x);
@@ -267,7 +269,8 @@ test('P507 C3 요청이 풀리는 때: 글·확인·누가 고침, reopen, block
   // 사람의 "안 됐다" → 다시 묻기
   const no = applyPlanOp(r, { op: 'critCheck', id: 'M1.c1', ok: false, note: '버튼이 없다' }, { actor: HU }).doc;
   assert.deepEqual([C(no).state, C(no).ready, C(no).last.state], ['fail', null, 'fail']);
-  assert.equal(codeOf(() => applyPlanOp(no, { op: 'critCheck', id: 'M1.c1', ok: true }, { actor: HU })), 'not_ready', '답한 뒤에는 다시 요청해야 한다');
+  const ej = errOf(() => applyPlanOp(no, { op: 'critCheck', id: 'M1.c1', ok: true }, { actor: HU }));
+  assert.deepEqual([ej.code, ej.message, ej.judged], ['not_ready', JUDGED_TEXT.ko, true], '답한 뒤에는 다시 요청해야 한다(이미 판정한 기준의 글)');
   assert.equal(codeOf(() => applyPlanOp(no, { op: 'ready', id: 'M1.c1' }, { actor: AG })), 'not_open', '실패인 채로는 요청하지 못한다(먼저 reopen)');
   const re = applyPlanOps(no, [{ op: 'critReopen', id: 'M1.c1' }, { op: 'ready', id: 'M1.c1', note: '고쳤다' }], { actor: AG }).doc;
   assert.deepEqual(userCriteria(re).map((c) => [c.id, c.note]), [['M1.c1', '고쳤다']]);

@@ -11,7 +11,7 @@
 // - atrium plan show는 관리자에게 지난번 본 뒤 남(사람 또는 다른 세션)이 바꾼 것을 한 줄로 보이고 본 자리를 옮긴다(meta planSeen:<세션 ID>).
 import { shownName } from './session-label.mjs';
 import { workspaceNames } from './workspaces.mjs';
-import { PLAN, HUMAN_OPS, emptyPlan, applyPlanOps, planSummary, validatePlanDoc, importCounts, planMarkdown, focusUserItems, userCriteria, critOpen, agentImportDoc, hasContract, NOT_READY_TEXT } from './plan.mjs';
+import { PLAN, HUMAN_OPS, emptyPlan, applyPlanOps, planSummary, validatePlanDoc, importCounts, planMarkdown, focusUserItems, userCriteria, critOpen, agentImportDoc, hasContract, NOT_READY_TEXT, JUDGED_TEXT } from './plan.mjs';
 import { LaneContract } from './lane-contract.mjs'; // P503: 근거 검사·약해진 계약 카드·합의 카드
 
 export const LANE_STATUSES = ['active', 'paused', 'done', 'archived'];
@@ -110,7 +110,7 @@ export class Plans {
     let prep = { ops, copies: [] };
     if (actor.sessionId) prep = this.contract.prepare(r, ops, actor);
     let doc, results, log;
-    try { ({ doc, results, log } = applyPlanOps(r.doc, prep.ops, ctx)); } catch (e) { if (e && e.code === 'not_ready') e.message = NOT_READY_TEXT[this.contract.lang()]; throw e; } // P507: 사람이 토스트로 읽는 글(판 언어)
+    try { ({ doc, results, log } = applyPlanOps(r.doc, prep.ops, ctx)); } catch (e) { if (e && e.code === 'not_ready') e.message = (e.judged ? JUDGED_TEXT : NOT_READY_TEXT)[this.contract.lang()]; throw e; } // P507: 사람이 토스트로 읽는 글(판 언어)
     if (prep.copies.length) ({ doc, results, log } = applyPlanOps(r.doc, this.contract.copy(r, prep.ops, prep.copies, prep.main), ctx));
     // P500: 항목 ID가 바뀌면(ms --code, item --move) 일 단위 이음도 새 ID로. 레인 저장과 같은 트랜잭션에서(저장이 실패하면 이음도 그대로, 방송 전에)
     const moved = {};

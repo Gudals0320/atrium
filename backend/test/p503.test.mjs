@@ -368,7 +368,8 @@ test('P503 C1 실판 길: CLI로 계약·기준을 쓰고 plan show·--json·exp
     assert.match(await run('crit', 'M1', '화면이 맞다', '--check', '사람이 본다', '--who', 'user'), /M1\.c2은 사람이 확인한다/);
     const show = await run('show');
     assert.match(show, /하지 않는 것  b1 결제는 하지 않는다\(까닭: 범위 밖\)/); assert.match(show, /가정  b2 사용자는 100명/); assert.match(show, /끝내는 때  데이터가 지워지면 멈춘다/); assert.match(show, /합의  전/);
-    assert.match(show, /기준 M1\.c1 +\[열림\] 가져오기가 된다  — 확인: 시험 p1이 통과/); assert.match(show, /기준 M1\.c2 +\[열림·요청 전\] \(사람\) 화면이 맞다/); // P507 assert.match(show, /0\/2 · 기준 0\/2/);
+    assert.match(show, /기준 M1\.c1 +\[열림\] 가져오기가 된다  — 확인: 시험 p1이 통과/); assert.match(show, /기준 M1\.c2 +\[열림·요청 전\] \(사람\) 화면이 맞다/); // P507
+    assert.match(show, /0\/2 · 기준 0\/2/);
     const j = JSON.parse(await run('show', '--json'));
     assert.equal(j.doc.bounds.length, 2); assert.equal(j.doc.milestones[0].criteria.length, 2); assert.deepEqual(j.summary.milestones[0].crit, { total: 2, pass: 0, fail: 0, blocked: 0, open: 2 });
     assert.match(await run('export', '--md'), /## 계약/);
