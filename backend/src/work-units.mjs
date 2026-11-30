@@ -314,7 +314,7 @@ export class WorkUnits {
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
-      const extra = [...recLines, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
+      const extra = [...recLines, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
       const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra }));
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }

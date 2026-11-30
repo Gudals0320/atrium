@@ -14,6 +14,7 @@ import { applyTermStatus } from './state.mjs';
 import { cleanEnv } from './proc-env.mjs';
 import { transcriptPathFor } from './launch.mjs';
 import { clip } from './text.mjs';
+import { resumeCwdOf } from './home-wt.mjs'; // P412
 import { readFaceEvent, applyBgEvent, applyNow, sdkBackground, clearBg, toolGist, turnUsage, addTurnUsage } from './sdk-face.mjs'; // P367
 
 export const SDK_HARNESS = 'claude-sdk'; // 런처 하네스 ID(launchers.mjs HARNESSES)
@@ -154,7 +155,8 @@ export class SdkHost {
   // 띄울 계획(명령·인자·폴더) → 시험이 본다
   planOf(s, { relayUrl }) {
     const resume = !!s.sdkStarted || this.hasTranscript(s);
-    const cwd = resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
+    const rc = resumeCwdOf(s); // P412: 제 워크트리가 있으면 그 폴더에서 잇는다(rt.cwd가 다른 폴더로 바뀌었어도)
+    const cwd = resume && rc.home && !rc.gone ? rc.cwd : resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
     const plug = this.b.pluginFor ? this.b.pluginFor(s.orch ? s : null) : this.b.plugin || {};
     const forkFrom = !resume && s.rt && s.rt.forkFrom ? s.rt.forkFrom.convId || null : null; // P360: 갈라 연 세션의 첫 프로세스
     const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: s.extraArgs || [] });

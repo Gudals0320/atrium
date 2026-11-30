@@ -44,7 +44,21 @@ export const mergeKey = (ws, target) => ws + '|' + target;
 export const short = (h) => (h ? String(h).slice(0, 9) : '?');
 // 세션이 지금 일하는 폴더: 판의 git 조사가 본 폴더(hook의 cwd·터미널의 foreground_cwd, claude -w면 워크트리) → 없으면 띄운 폴더
 // P363: 판이 다시 떠 git을 아직 못 읽었으면 hook·stream이 알린 지금 폴더(rt.cwd, 판 기록에 남는다)를 쓴다(패널 없는 SDK 워크트리 세션이 저장소 뿌리로 판정돼 병합을 놓치지 않게)
-export const workCwd = (s) => (s && s.git && s.git.cwd) || (s && s.rt && s.rt.cwd) || (s && s.cwd) || null;
+// P412: 판이 아는 제 워크트리(rt.home, home-wt.mjs)가 있고 지금 폴더가 워크트리가 아니면(잠재웠다 깬 뒤 주 체크아웃에서 이어 간 옛 세션 등) 그 워크트리로 판정한다
+export const workCwd = (s) => {
+  const h = s && s.rt && s.rt.home;
+  if (h && h.path && !(s.git && s.git.isWorktree)) return h.path;
+  return (s && s.git && s.git.cwd) || (s && s.rt && s.rt.cwd) || (s && s.cwd) || null;
+};
+const dirExists = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+// P412: done 판정을 제 워크트리로 했을 때 부모 글에 붙는 한 줄(브랜치와 두 경로)
+export function homeNoteOf(child, name, { gone = false } = {}) {
+  const h = child && child.rt && child.rt.home; if (!h) return null;
+  const now = (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || child.cwd || '?';
+  return gone
+    ? `[Atrium 보드] @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})가 없어 merger에 맡기지 못했다. done 때 @${name}은 ${slash(now)}에서 돌았다(그 폴더는 ${h.branch || '그 브랜치'}가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 병합을 맡긴다.`
+    : `[Atrium 보드] done 때 @${name}은 ${slash(now)}(워크트리 아님)에서 돌았다. 판은 @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})로 병합을 판정했다.`;
+}
 
 export function readMergerGuide(file = MERGER_GUIDE_FILE) { try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { return '(merger 안내 파일을 읽지 못했다: ' + e.message + ')'; } }
 
@@ -323,10 +337,19 @@ export class Merger {
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
     const cwd = workCwd(child); // claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
+    // P412: 지금 폴더가 워크트리가 아니라 판이 아는 제 워크트리로 판정한다. 그 폴더가 지워졌으면 조용히 부모에게 보내지 않고 까닭(worktree_gone)과 한 줄을 붙인다
+    const home = child.rt && child.rt.home && !(child.git && child.git.isWorktree) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 워크트리에 있으면 예전 판정 그대로
+    const childName = shownName(child) || child.name;
+    if (home) {
+      const gone = !dirExists(home.path);
+      this.store().addEvent(child.sessionId, 'merge_home', { unitId: unit.id, path: home.path, branch: home.branch || null, gone, now: (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || null });
+      this.log('merge plan @' + childName + ' by home worktree ' + home.path + (gone ? ' (gone)' : ''));
+      if (gone) return { route: false, why: 'worktree_gone', ask: false, unitId: unit.id, ws, root, target, probe: null, cfg, homeNote: homeNoteOf(child, childName, { gone: true }) };
+    }
     const pcwd = workCwd(parent); // P320: 부모의 작업 트리 뿌리(같으면 같은 워크트리 보조 하위)
     const [probe, repoCommonDir, parentRoot] = await Promise.all([cwd ? branchProbe(cwd, target).catch(() => null) : null, this.repoCommonDir(root), pcwd ? worktreeRootOf(pcwd).catch(() => null) : null]);
     const v = mergeVerdict({ mode, answer, probe, repoCommonDir, target, parentRoot });
-    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg };
+    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(home ? { homeNote: homeNoteOf(child, childName) } : {}) };
     if (v.ask) this.ask(ws, { child: shownName(child) || child.name, branch: probe.branch, target, root });
     if (!v.route) return out;
     const list = await worktreeList(root).catch(() => null);

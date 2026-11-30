@@ -28,6 +28,7 @@ import { workspaceNames } from './workspaces.mjs';
 import { m, keyed } from './msg.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
+import { resumeCwdOf, humanWake, tellParent, tellSession, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
 import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mjs'; // P398: 옮겨 싣기
 import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
@@ -1022,12 +1023,20 @@ export class Sleeper {
     let created = null;
     try {
       b.requireTerminal();
-      if (!s.cwd || !fs.existsSync(s.cwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${s.cwd}`), 'noFolder', { path: s.cwd });
+      // P412: 워크트리에서 일하던 세션은 그 워크트리에서 잇는다(home-wt.mjs). 지워졌으면 저절로 깨울 때는 잇지 않고(아래 실패 길: 보낼 글 취소) 부모에게 알리고,
+      //   사람이 깨우면 주 체크아웃에서 잇되 세션의 첫 글로 알린다
+      const rc = resumeCwdOf(s);
+      if (rc.gone && !humanWake(why)) {
+        tellParent(b, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why }));
+        throw keyed(apiError('worktree_gone', `워크트리 폴더가 없습니다: ${rc.home.path} (브랜치 ${rc.home.branch || '?'})`), 'worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' });
+      }
+      const runCwd = rc.cwd;
+      if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${runCwd}`), 'noFolder', { path: runCwd });
       const claude = (s.kind || 'claude') === 'claude';
       const conv = this.convFor(s);
       // P170: 하네스는 되살리기·다시 열기와 같은 하네스 이어 가기 값(연결·안내문·PATH의 atrium·토큰 파일, backend.startHarness)으로 같은 대화를 잇는다
       const { plan, args, model: rm } = claude ? wakeArgs(b.launchOf(s), conv, b.modelNowFor ? b.modelNowFor(s) : s.rt.modelNow) : { plan: conv.convId ? 'resume' : 'fresh', args: null };
-      created = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.cwd, label: s.name }), (r) => {
+      created = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name }), (r) => {
         s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
         const rt = s.rt;
         rt.sleep = null; rt.exit = null; rt.phase = 'starting'; rt.launchedAt = Date.now(); rt.hooksSinceLaunch = 0; rt.sessionEnd = null; rt.pendingAsk = null; rt.lastError = null; rt.turnError = null; // P383
@@ -1038,7 +1047,7 @@ export class Sleeper {
       b.broadcastSession(s, { cause: `wake:${why}` });
       if (claude) {
         await b.adapter.waitShellReady(s.paneId, 8000);
-        const st = await b.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, ...startOpt(s) }); // P97: 실행 명령
+        const st = await b.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, cwd: runCwd, ...startOpt(s) }); // P97: 실행 명령. P412: 이어 갈 폴더
         if (st.agent && st.agent.launchPending !== undefined) s.rt.term.launchPending = st.agent.launchPending;
       } else await b.startHarness(s, { resume: true, why: 'wake' });
       // 준비될 때까지(ready, 또는 사람이 필요한 상태). claude가 끝나면(이어 가기 실패) 잠듦으로 되돌린다
@@ -1057,7 +1066,8 @@ export class Sleeper {
       if (s.rt.exit) throw apiError('resume_failed', `대화를 재개한 직후 ${s.kind || 'claude'} 프로세스가 종료되었습니다 (${s.rt.exit.kind})`);
       state = deriveState(s.rt).state;
       s.wokeAt = Date.now(); s.waking = null; s.draft = false;
-      const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, ...(rm ? { model: rm } : {}) }; // P227: 이어 간 모델·노력 수준과 출처
+      const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, cwd: runCwd, ...(rm ? { model: rm } : {}), ...(rc.gone ? { worktreeGone: rc.home.path } : {}) }; // P227: 이어 간 모델·노력 수준과 출처. P412: 이어 간 폴더
+      if (rc.gone) tellSession(b, s, rc.home, runCwd, why); // P412: 사람이 깨운 세션, 워크트리가 없어 주 체크아웃
       b.store.addEvent(s.sessionId, 'woke', out);
       b.log(`woke ${s.name} why=${why} plan=${plan} in ${out.ms}ms`);
       b.broadcastSession(s, { cause: `wake:${why}` });
@@ -1086,7 +1096,7 @@ export class Sleeper {
       }
       b.store.addEvent(s.sessionId, 'wake_failed', { why, error, ms: Date.now() - t0 });
       b.log(`wake ${s.name} failed: ${error.code} ${error.message}`);
-      throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', `@${s.name} 세션의 작업을 재개하지 못했습니다: ${error.message}`), 'wakeFailed', { name: s.name, error: error.message });
+      throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', `@${s.name} 세션의 작업을 재개하지 못했습니다: ${error.message}`), 'wakeFailed', { name: s.name, error: e.key === 'worktreeGone' ? m(e.key, e.vars) : error.message }); // P412: 워크트리 없음은 사전 글
     }
   }
 }

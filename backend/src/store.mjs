@@ -188,6 +188,8 @@ export class Store {
       : this.st('SELECT * FROM events WHERE t >= ? ORDER BY id DESC LIMIT ?').all(since, limit);
     return rows.reverse().map(eventRow);
   }
+  // P412: 세션의 그 종류 이벤트를 오래된 순서로 앞에서 limit개(제 워크트리 채우기)
+  firstEvents(sessionId, kind, limit = 5) { return this.st('SELECT * FROM events WHERE session_id = ? AND kind = ? ORDER BY id LIMIT ?').all(sessionId, kind, limit).map(eventRow); }
   // A3 복귀 요약: 시각 뒤의 이벤트를 오래된 순서로. 종류를 고를 수 있다.
   eventsAfter(t, kinds = null, limit = 20000) {
     const rows = kinds

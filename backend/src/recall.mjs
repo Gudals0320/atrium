@@ -32,6 +32,7 @@ import { CONVO_CAP, placeCards, boardSpawnDup } from './convo-canvas.mjs';
 import { m, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { takenNames, keepLabel, findSession } from './session-label.mjs'; // P66
 import { startOpt } from './launchers.mjs'; // P97: 실행 명령
+import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
 import { adapterOf, harnessResumable, codexSessionOf } from './harness.mjs'; // P115: Claude Code 밖 하네스의 이어 가기
 import { SDK_BILLING } from './sdk-session.mjs'; // P360: SDK 세션 다시 열기
 import { restoreRelations } from './revive.mjs'; // P360: 다시 연 세션의 계보 부모·선 되찾기
@@ -843,6 +844,7 @@ export class Recall {
     b.requireTerminal();
     const cwd = path.resolve(String(spec.cwd || ''));
     if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${spec.cwd}`), 'noFolder', { path: spec.cwd });
+    const runCwd = spec.runCwd ? path.resolve(String(spec.runCwd)) : cwd; // P412: 패널을 열 폴더(제 워크트리)
     const id = spec.id;
     if (b.sessions.has(id)) throw apiError('already_open', "이미 보드에 열린 세션입니다.");
     const kind = spec.kind || 'claude';
@@ -870,13 +872,14 @@ export class Recall {
     const harnessPlan = harness ? { model: null, args, launcher: null, launcherId: null, ...(spec.harnessPlan || {}), harnessSessionId: (spec.harnessPlan && spec.harnessPlan.harnessSessionId) || spec.harnessSessionId || null } : null;
     b.ensureWorkspace(ws, `reopen ${name}`);
     const prev = this.store.nodeOf(spec.nodeFrom || id);
-    const area = b.worktrees ? b.worktrees.areaOf(ws.key, cwd) : ''; // P27: 워크트리 폴더의 세션은 그 워크트리 영역
+    const area = b.worktrees ? b.worktrees.areaOf(ws.key, runCwd) : ''; // P27: 워크트리 폴더의 세션은 그 워크트리 영역
     const at = this.placeFor(id, ws.key, prev && (prev.area || '') === area ? prev : null, spec.near || null, area);
     const rt = newRuntime({ trustPredicted: !!trust.needsTrust, kind, hooked: claude });
+    if (spec.home) rt.home = { ...spec.home }; // P412: 다시 연 세션도 제 워크트리를 기억한다
     if (shell) rt.phase = 'running';
     if (spec.modelNow) rt.modelNow = spec.modelNow; // P227: 다시 연 세션도 지금 모델을 보인다(대화 기록을 다시 읽기 전에)
     let s;
-    const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd, label: name }), (r) => {
+    const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: name }), (r) => {
       const now = Date.now();
       s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan }; // P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
       if (spec.reuseRow) {
@@ -892,16 +895,17 @@ export class Recall {
     this.store.setNode({ session_id: id, x: at.x, y: at.y, w: at.w, h: at.h, z: 0, size: at.size || null, aspect: at.aspect || null, area });
     if (spec.near) { this.store.setConvoNodesShown([id], false); this.layoutCanvas().catch(() => {}); } // P13: 대화 노드는 세션 노드가 됐다
     settleRegions(b, 'reopen');
-    this.store.addEvent(id, 'reopened', { from: spec.from, kind, cwd: slash(cwd), workspace: ws.key, resume: !!spec.resume, args, place: at.kept ? 'last' : 'slot', name });
+    this.store.addEvent(id, 'reopened', { from: spec.from, kind, cwd: slash(cwd), ...(runCwd !== cwd ? { runCwd: slash(runCwd), worktreeGone: !!spec.homeGone } : {}), workspace: ws.key, resume: !!spec.resume, args, place: at.kept ? 'last' : 'slot', name });
     await b.adapter.refreshSubscription();
     b.api.broadcast('session.created', { sessionId: id, name, workspaceKey: ws.key, reopened: true });
     b.broadcastSession(s, { cause: `reopen:${spec.from}` });
-    b.probeGit(s, cwd);
+    b.probeGit(s, runCwd);
+    if (spec.homeGone && spec.home) tellSession(b, s, spec.home, runCwd, 'reopen'); // P412
     this.changed().catch(() => {});
     const out = { sessionId: id, name, kind, paneId: hw.paneId, workspaceKey: ws.key, resume: !!spec.resume, trust, place: at.kept ? 'last' : 'slot' };
     if (shell) return out;
     await b.adapter.waitShellReady(hw.paneId);
-    try { const st = harness ? await b.startHarness(s, { resume: true, why: 'start', name }) : await b.adapter.startAgent({ name, paneId: hw.paneId, args, kind, ...startOpt(s) }); out.argv = st.argv; if (harness) out.resumed = !!st.resumed; rt.term.launchPending = st.agent ? st.agent.launchPending : true; } // P115: 하네스는 같은 세션 ID로 이어 간다
+    try { const st = harness ? await b.startHarness(s, { resume: true, why: 'start', name }) : await b.adapter.startAgent({ name, paneId: hw.paneId, args, kind, cwd: runCwd, ...startOpt(s) }); out.argv = st.argv; if (harness) out.resumed = !!st.resumed; rt.term.launchPending = st.agent ? st.agent.launchPending : true; } // P115: 하네스는 같은 세션 ID로 이어 간다
     catch (e) { if (e.code !== 'agent_not_ready') throw e; this.store.addEvent(id, 'agent_not_ready', { kind }); }
     b.log(`reopened ${name} ${kind} ${id} from=${spec.from} resume=${!!spec.resume} pane=${hw.paneId}`);
     return out;
@@ -922,6 +926,7 @@ export class Recall {
     const rt = newRuntime({ kind: 'claude', hooked: true });
     rt.phase = 'running'; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false;
     if (prevRt.cwd) rt.cwd = prevRt.cwd; // 워크트리로 들어간 세션은 그 폴더에서 이어 간다
+    if (prevRt.home) rt.home = prevRt.home; // P412: 제 워크트리(SdkHost.planOf가 먼저 본다)
     if (prevRt.forkFrom) rt.forkFrom = prevRt.forkFrom;
     if (prevRt.lastAnswer) { rt.lastAnswer = prevRt.lastAnswer; rt.lastAnswerAt = prevRt.lastAnswerAt || null; }
     if (spec.modelNow) rt.modelNow = spec.modelNow;
@@ -986,6 +991,9 @@ export class Recall {
       if (!conv || conv === row.sessionId.toLowerCase()) {
         // 판이 띄운 claude(또는 대화 ID를 모르는 판에 올린 claude): 같은 행, 같은 세션 ID
         const resume = !!conv && this.transcriptExists(conv, row.cwd);
+        // P412: 워크트리에서 일하던 세션은 그 워크트리에 패널을 연다(지워졌으면 주 체크아웃에서 열고 첫 글로 알린다). 띄운 폴더(row.cwd)는 그대로 둔다
+        const rc = resumeCwdOf({ cwd: row.cwd, rt: row.runtime || {} });
+        if (rc.home) Object.assign(base, { runCwd: rc.cwd, home: rc.home, homeGone: rc.gone });
         // P227: 띄운 값을 바꾸지 않고 다시 열면 그 대화가 마지막으로 쓰던 모델·노력 수준으로 이어 간다
         const now = resume && p.model === undefined && p.effort === undefined ? this.closedModelNow(row) : null;
         const out = await this.bring({ ...base, id: row.sessionId, reuseRow: row, from: 'closed', resume, ...(now ? { modelNow: now, resumeModel: resumeModel('claude', { model: base.model, effort: base.effort }, now) } : {}) });

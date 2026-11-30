@@ -191,6 +191,7 @@ export default {
     chgCommand: '명령: {p}', chgPrompt: '요청: {p}', chgWasState: '중단 전 상태: {state}', chgKilled: '보드에서 종료', chgRemoved: '보드에서 제거됨 ({reason})',
     chgTerminalDown: '터미널 서버가 예기치 않게 {n}회 종료되었습니다.{up}', chgReattached: ' (다시 연결됨)',
     chgBackendRestarts: '앱 연결 서비스가 {n}회 다시 시작되었습니다.{down}', chgDownFor: ' (중단 시간: {s}초)', chgList: '{items}', // P190
+    worktreeGone: '워크트리 폴더가 없습니다: {path} (브랜치 {branch})', // P412
   },
   closeReason: {
     killed: '보드에서 종료',
