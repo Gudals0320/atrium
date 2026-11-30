@@ -333,7 +333,7 @@ const SKILL_BODY = `# Atrium 보드에서 일하기: 워커로 나눠 맡기기
 
 - 리포의 목표·마일스톤은 보드의 레인에 있다(한 리포에 여럿): \`atrium plan list\`, 보기 \`atrium plan --plan <이름|번호>\`. 쓰는 법 \`atrium help plan\`.
 - 사람이 목표를 맡기면 \`atrium plan new "<이름>"\`으로 만든다(만든 세션이 관리자). 관리자는 그 레인을 지금 상태로 유지하고(마일스톤·항목·체크·focus) 그에 맞춰 워커에게 일을 시킨다.
-- 고치라는 지시가 없으면 남의 레인은 읽기만 한다. 하위 워커는 끝낸 항목을 done 보고에 적는다(예: "M2.5 끝").
+- 고치라는 지시가 없으면 남의 레인은 읽기만 한다. 항목은 \`--item M2.5\`로 맡긴다(\`atrium child\`·\`atrium prompt\`). 진행은 보드가 레인에 남기고 체크는 관리자가 한다.
 - 마일스톤의 끝 기준에 드는 사람 몫은 \`item … --who user\`(사람의 할 일 목록에 뜬다), 일회성으로 사람에게 넘기는 것은 \`atrium todo\`. 같은 일을 둘로 만들지 않는다. 다 체크돼도 저절로 닫히지 않는다: \`ms M2 --done\`.
 `;
 export function boardSkill(name = SKILL_NAME) {
@@ -747,7 +747,7 @@ export class Branch {
     b.requireTerminal();
     // P21(D4): 잠든 자기 하위 세션의 이름이면 새로 만들지 않고 깨운다(첫 지시가 있으면 깬 뒤 보낸다)
     const asleep = o.name && [...b.sessions.values()].find((x) => x.name === String(o.name).replace(/^@/, '') && x.parentSessionId === parent.sessionId && (x.rt.sleep || (b.sleeper && b.sleeper.wakes.has(x.sessionId))));
-    if (asleep) return this.wakeAgent(parent, { name: asleep.name, prompt: o.prompt });
+    if (asleep) return this.wakeAgent(parent, { name: asleep.name, prompt: o.prompt, ...(o.items != null ? { items: o.items, plan: o.plan } : {}) }); // P500: --item도 함께
     // P81: --head는 부모의 워커가 아니라 따로 일을 이끄는 세션이다. 워크트리는 리드가 합칠 브랜치를 만드는 워커의 방식이라(합치는 것은 띄운 쪽) 함께 받지 않는다
     const head = !!o.head;
     if (head && o.worktree) throw apiError('bad_request', "--head와 --worktree는 함께 쓰지 않는다. 워크트리는 네가 합칠 브랜치를 만드는 워커의 방식이다. 헤드는 --cwd로 다른 폴더·저장소에 띄운다.");
@@ -796,6 +796,13 @@ export class Branch {
     const taken = takenNames(b.sessions.values(), [...this.pendingNames]); // P66: 판의 이름(label)도 피한다
     const name = childName({ want: o.name ? String(o.name) : null, parentName: parent.name, taken });
     const promptText = prompt;
+    // P500: --item(레인 항목으로 맡김). 띄우기 전에 고르고, 못 고르면 띄우지 않고 거절한다
+    let lane = null;
+    if (o.items != null) {
+      if (head || peer) throw apiError('bad_request', `--item은 하위 워커에게 맡기는 일에만 붙는다(${head ? '--head' : '--peer'}로 띄운 세션에는 일이 만들어지지 않는다). 세션은 띄우지 않았다.`);
+      if (prompt == null) throw apiError('bad_request', '--item은 --prompt의 일에 붙는다: atrium child <이름> --item M2.3 --prompt "<할 일>". 세션은 띄우지 않았다.');
+      lane = this.units.lanes.resolve(parent, { items: o.items, plan: o.plan });
+    }
 
     // K3: P36에서 상한을 없앴다
     const parentDepth = this.depth(parent.sessionId);
@@ -841,12 +848,12 @@ export class Branch {
       // 첫 지시는 ready 뒤 B1 규칙으로 보낸다
       // P156: 첫 요청 앞에 관계 한 줄(하위는 지시의 보고 방법을, 동료는 보낼 때와 동료 소식을. P204). 헤드는 따로 이끄는 세션이라 붙이지 않는다
       // P180: 하위로 띄우면 첫 요청은 일 단위다(머리: 관계 + 일 + 약속). 동료·헤드는 옛 그대로
-      const u = !head && !peer ? this.units.create(parent, child, promptText, 'child') : null;
+      const u = !head && !peer ? this.units.create(parent, child, promptText, 'child', { lane }) : null; // P500: lane
       const header = head ? null : u ? u.header : relationHeader({ relation, parent: parent.name });
       const d = u ? u.d : b.queue.enqueue(child.sessionId, header ? `${header}\n\n${promptText}` : promptText, { origin: { kind: 'agent', session: parent.sessionId } });
       b.linkEvent(l, 'prompt', promptText, { via: 'board', deliveryId: d.deliveryId, ...(header ? { header, tag: 'assign' } : {}), ...(peer ? { tag: 'share' } : {}), ...(u ? { unitId: u.unit.id } : {}) });
       child.openPromptFrom = { linkId: l.linkId, at: Date.now(), text: promptText };
-      first = { deliveryId: d.deliveryId, status: d.status, ...(u ? { unit: u.unit.id } : {}) };
+      first = { deliveryId: d.deliveryId, status: d.status, ...(u ? { unit: u.unit.id } : {}), ...(u && lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) }; // P500: lane
       this.firstOf.set(d.deliveryId, child.sessionId);
       this.verbs.noteSent(parent, child, d.deliveryId); // P116: 부모의 atrium wait <이름>이 이 첫 요청의 턴을 기다린다
     }
@@ -1052,19 +1059,29 @@ export class Branch {
     const t = [...b.sessions.values()].find((x) => x.name === ref || x.agentName === ref || x.sessionId === ref);
     if (!t) throw apiError('not_found', `보드에서 세션을 찾을 수 없습니다: ${ref}`);
     if (o.prompt != null && String(o.prompt).trim()) checkAgentText(String(o.prompt), '지시'); // P180
+    // P500: --item은 깨우며 맡기는 일에만(일이 만들어지거나 열린 일에 붙을 때). 깨우기 전에 고르고 못 고르면 깨우지 않고 거절한다
+    let lane = null, lanePlan = null;
+    if (o.items != null) {
+      if (o.prompt == null || !String(o.prompt).trim()) throw apiError('bad_request', '--item은 맡기는 지시에 붙는다(지시 없이 깨우기만 할 때는 주지 않는다).');
+      lanePlan = this.units.plan(caller, t);
+      if (lanePlan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 깨우지 않았다.`);
+      lane = this.units.lanes.resolve(caller, { items: o.items, plan: o.plan });
+    }
     const was = !!(t.rt.sleep || (b.sleeper && b.sleeper.wakes.has(t.sessionId)));
     const r = was ? await b.sleeper.wakeFor(t, `atrium:${caller.name}`) : null; // P24: 그 리포의 잠든 세션을 모두 깨우고 이 세션이 준비될 때까지. P111: 혼자 잠든 세션은 그 세션만
     let first = null;
     if (o.prompt != null && String(o.prompt).trim()) {
       const text = String(o.prompt);
       // P180: 깨우며 맡긴 일. 일 하위면 일 단위(이어지는 지시면 그 시도에 붙는 글), 아니면 옛 그대로
-      const plan = this.units.plan(caller, t);
-      const u = plan.kind === 'unit' ? this.units.create(caller, t, text, 'wake') : null;
-      if (u && u.held) first = { deliveryId: null, status: 'queued', reason: 'unit_wait', unit: u.unit.id };
+      const plan = lanePlan || this.units.plan(caller, t);
+      const u = plan.kind === 'unit' ? this.units.create(caller, t, text, 'wake', { lane }) : null; // P500: lane
+      if (lane && plan.kind === 'followup') this.units.lanes.link(plan.unit, lane, caller); // P500: 열린 일에 항목을 더한다
+      const laneOut = lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}; // P500
+      if (u && u.held) first = { deliveryId: null, status: 'queued', reason: 'unit_wait', unit: u.unit.id, ...laneOut };
       else {
         const d = u ? u.d : b.queue.enqueue(t.sessionId, text, { origin: { kind: 'agent', session: caller.sessionId } });
         if (plan.kind === 'followup') this.units.noteFollowup(plan.tryRow, caller, d.deliveryId);
-        first = { deliveryId: d.deliveryId, status: d.status, ...(u ? { unit: u.unit.id } : {}) }; this.firstOf.set(d.deliveryId, t.sessionId); this.verbs.noteSent(caller, t, d.deliveryId);
+        first = { deliveryId: d.deliveryId, status: d.status, ...(u ? { unit: u.unit.id } : {}), ...laneOut }; this.firstOf.set(d.deliveryId, t.sessionId); this.verbs.noteSent(caller, t, d.deliveryId);
       }
     }
     b.store.addEvent(caller.sessionId, 'branch_wake', { target: t.name, woke: was, ms: r ? r.ms : null });

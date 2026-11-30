@@ -9,7 +9,7 @@ import { BRANCH_COLUMNS, BRANCH_SCHEMA, installBranch } from './store-branch.mjs
 import { WORKTREE_SCHEMA, WORKTREE_COLUMNS, installWorktrees } from './store-worktrees.mjs'; // P27: 워크트리 영역
 import { IMPORTS_SCHEMA, installImports } from './store-imports.mjs'; // P34: 데스크톱 앱 가져오기 장부
 import { installMerge } from './store-merge.mjs'; // P37: 워크스페이스 키 옮기기(폴더가 저장소가 되면 합치기)
-import { UNITS_SCHEMA, UNITS_COLUMNS, installUnits } from './store-units.mjs'; // P180: 일 단위와 시도
+import { UNITS_SCHEMA, UNITS_COLUMNS, UNITS_INDEXES, installUnits } from './store-units.mjs'; // P180: 일 단위와 시도
 import { NEWS_SCHEMA, installNews } from './store-news.mjs'; // P204: 동료 소식
 import { DECISIONS_SCHEMA, DECISIONS_COLUMNS, installDecisions } from './store-decisions.mjs'; // P284: 결정 카드. P286: auto 열
 import { PLAN_SCHEMA, installPlans } from './store-plan.mjs'; // P304: 리포별 목표·마일스톤
@@ -128,6 +128,7 @@ export class Store {
       const have = new Set(this.db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
       for (const [col, type] of Object.entries(cols)) if (!have.has(col)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
     }
+    this.db.exec(UNITS_INDEXES); // P500: 더한 열(source_unit)의 색인은 열을 더한 뒤에
     this.q = {};
   }
   close() { this.db.close(); }

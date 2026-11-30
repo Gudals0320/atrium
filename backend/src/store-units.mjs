@@ -18,7 +18,14 @@ CREATE TABLE IF NOT EXISTS unit_tries (id TEXT PRIMARY KEY, unit_id TEXT NOT NUL
 CREATE INDEX IF NOT EXISTS unit_tries_session ON unit_tries(session_id, ended_at);
 CREATE INDEX IF NOT EXISTS unit_tries_unit ON unit_tries(unit_id);
 CREATE INDEX IF NOT EXISTS unit_tries_delivery ON unit_tries(delivery_id);
+CREATE TABLE IF NOT EXISTS unit_lanes (unit_id TEXT NOT NULL, plan_id INTEGER NOT NULL, item TEXT NOT NULL, state TEXT, reopen INTEGER NOT NULL DEFAULT 0, by TEXT, at INTEGER NOT NULL, PRIMARY KEY (unit_id, plan_id, item)) STRICT;
+CREATE INDEX IF NOT EXISTS unit_lanes_plan ON unit_lanes(plan_id);
 `; // P369: 전달 → 시도(끝난 일의 머리 전달 거르기)
+// P500: 합치기 일 찾기(mergeUnitOf, 레인 보기)가 source_unit으로 읽는다. 열은 옛 판 DB에 UNITS_COLUMNS가 ALTER로 더하므로 그 뒤에 만든다(store.mjs)
+export const UNITS_INDEXES = 'CREATE INDEX IF NOT EXISTS work_units_source ON work_units(source_unit);';
+// P500: unit_lanes = 일 단위 ↔ 레인 항목 이음(lane-work.mjs). 일 하나에 항목 여럿, 항목 하나에 일 여럿. 레인 문서(plans.doc)는 건드리지 않는다.
+//   state = 그 이음으로 마지막으로 레인 기록에 쓴 상태(기록 줄 거듭 쓰기를 막는 데만 쓴다. 항목의 상태는 늘 일 단위에서 다시 센다).
+//   reopen 1 = 이을 때 그 항목이 이미 체크돼 있었다(다시 엶 수). by = 이은 세션 이름
 
 // P182: 옛 board.db의 unit_tries에 더하는 열. quiet_at: 나무 전체가 쉼(tree_quiet)을 알린 때(나무에 움직임이 생기면 지운다. 다시 떠도 되풀이하지 않게)
 // P267: work_units의 source_unit(합치기 일이 나온 원래 일)과 meta(합치기 일의 git 값과 결과, JSON)
@@ -28,6 +35,7 @@ export const UNITS_COLUMNS = { unit_tries: { quiet_at: 'INTEGER' }, work_units: 
 const J = (s) => { if (s == null) return null; try { return JSON.parse(s); } catch { return null; } };
 const unitRow = (r) => (r ? { id: r.id, from: r.from_session, to: r.to_session, origin: r.origin, spec: r.spec, status: r.status, createdAt: r.created_at, closedAt: r.closed_at ?? null, source: r.source_unit ?? null, meta: J(r.meta), records: J(r.records) } : null);
 const tryRow = (r) => (r ? { id: r.id, unitId: r.unit_id, sessionId: r.session_id, header: !!r.header, deliveryId: r.delivery_id ?? null, startedAt: r.started_at, endedAt: r.ended_at ?? null, result: r.result ?? null, doneText: r.done_text ?? null, stopReason: r.stop_reason ?? null, notifiedAt: r.notified_at ?? null, claimedBy: r.claimed_by ?? null, noticeDeliveryId: r.notice_delivery_id ?? null, quietAt: r.quiet_at ?? null } : null);
+const laneRow = (r) => (r ? { unitId: r.unit_id, planId: Number(r.plan_id), item: r.item, state: r.state ?? null, reopen: !!r.reopen, by: r.by ?? null, at: r.at } : null); // P500
 const TRY_COLS = { endedAt: 'ended_at', result: 'result', doneText: 'done_text', stopReason: 'stop_reason', notifiedAt: 'notified_at', claimedBy: 'claimed_by', noticeDeliveryId: 'notice_delivery_id', deliveryId: 'delivery_id', startedAt: 'started_at', quietAt: 'quiet_at' };
 const UNIT_COLS = { status: 'status', closedAt: 'closed_at', to: 'to_session', meta: 'meta', records: 'records' }; // P334: records // P267: to(합치기 일을 다른 merger로), meta
 
@@ -76,6 +84,25 @@ export function installUnits(Store) {
     tryByDelivery(deliveryId) { return deliveryId ? tryRow(this.st('SELECT * FROM unit_tries WHERE delivery_id = ? LIMIT 1').get(deliveryId)) : null; },
     // P369: 그 하위의 합치기 일(최근 것부터). meta.childId로 찾는다
     mergeUnitsOfChild(childId) { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND meta LIKE ? ORDER BY created_at DESC LIMIT 50").all(`%"childId":${JSON.stringify(String(childId))}%`).map(unitRow).filter((u) => u.meta && u.meta.childId === childId); },
+    // P500: 일 단위 ↔ 레인 항목 이음(lane-work.mjs)
+    addUnitLane({ unitId, planId, item, reopen = false, by = null, at = Date.now() }) { return Number(this.st('INSERT OR IGNORE INTO unit_lanes (unit_id, plan_id, item, reopen, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(unitId, Number(planId), String(item), reopen ? 1 : 0, by, at).changes); },
+    unitLanes(unitId) { return this.st('SELECT * FROM unit_lanes WHERE unit_id = ? ORDER BY plan_id, at, item').all(unitId).map(laneRow); },
+    // 레인에 이어진 일들과 그 합치기 일들(레인 보기가 이음 수와 상관없이 두 번에 읽는다)
+    planLaneUnits(planId) { return this.st('SELECT * FROM work_units WHERE id IN (SELECT unit_id FROM unit_lanes WHERE plan_id = ?)').all(Number(planId)).map(unitRow); },
+    planLaneMergeUnits(planId) { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND source_unit IN (SELECT unit_id FROM unit_lanes WHERE plan_id = ?) ORDER BY created_at").all(Number(planId)).map(unitRow); },
+    planUnitLanes(planId) { return this.st('SELECT * FROM unit_lanes WHERE plan_id = ? ORDER BY at, unit_id').all(Number(planId)).map(laneRow); },
+    setUnitLaneState(unitId, planId, item, state) { this.st('UPDATE unit_lanes SET state = ? WHERE unit_id = ? AND plan_id = ? AND item = ?').run(state, unitId, Number(planId), String(item)); },
+    // 항목 ID가 바뀌었다(ms --code, item --move): { 옛 ID: 새 ID } → 바꾼 이음 수. 같은 일이 새 ID에도 이어져 있으면 옛 줄을 지운다
+    //   트랜잭션을 열지 않는다: 레인 저장(savePlan onSave)과 같은 트랜잭션 안에서 부른다(저장이 실패하면 함께 되돌린다)
+    renameUnitLanes(planId, map) {
+      let n = 0;
+      for (const [from, to] of Object.entries(map || {})) {
+        if (!from || !to || from === to) continue;
+        n += Number(this.st('UPDATE OR IGNORE unit_lanes SET item = ? WHERE plan_id = ? AND item = ?').run(String(to), Number(planId), String(from)).changes);
+        this.st('DELETE FROM unit_lanes WHERE plan_id = ? AND item = ?').run(Number(planId), String(from));
+      }
+      return n;
+    },
     lastTryOfUnit(unitId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at DESC LIMIT 1').get(unitId)); },
   });
 }

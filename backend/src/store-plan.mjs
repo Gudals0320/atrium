@@ -37,7 +37,7 @@ export function installPlans(Store) {
     addPlanLog(planId, wsKey, at, rev, l) {
       this.st('INSERT INTO plan_log (plan_id, ws_key, at, by, via, op, ref, summary, rev, manager) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(planId, wsKey, at, String(l.by ?? '?'), l.via ?? null, l.op, l.ref ?? null, String(l.summary).slice(0, 300), rev, l.manager == null ? null : l.manager ? 1 : 0);
     },
-    // 레인을 고쳐 쓴다(rev는 부르는 쪽이 옛 rev + 1). fields: { doc?, name?, status?, owner?(undefined면 그대로) } → 쓴 줄
+    // 레인을 고쳐 쓴다(rev는 부르는 쪽이 옛 rev + 1). fields: { doc?, name?, status?, owner?(undefined면 그대로), onSave?(같은 트랜잭션 안에서 부름, P500 이음 옮기기) } → 쓴 줄
     savePlan({ planId, rev, at, by = null, log = [], keep = 500, ...fields }) {
       return this.tx(() => {
         const old = this.st('SELECT * FROM plans WHERE plan_id = ?').get(Number(planId));
@@ -48,7 +48,16 @@ export function installPlans(Store) {
         for (const l of log) this.addPlanLog(Number(planId), old.ws_key, at, rev, l);
         const cut = this.st('SELECT id FROM plan_log WHERE plan_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?').get(Number(planId), keep);
         if (cut) this.st('DELETE FROM plan_log WHERE plan_id = ? AND id <= ?').run(Number(planId), cut.id);
+        if (typeof fields.onSave === 'function') fields.onSave();
         return planRow(this.st('SELECT * FROM plans WHERE plan_id = ?').get(Number(planId)));
+      });
+    },
+    // P500: 일 단위의 바뀜 한 줄(문서와 rev는 그대로). 레인마다 최근 keep줄
+    addPlanWorkLog(planId, wsKey, at, rev, l, keep = 500) {
+      return this.tx(() => {
+        this.addPlanLog(Number(planId), wsKey, at, rev, l);
+        const cut = this.st('SELECT id FROM plan_log WHERE plan_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?').get(Number(planId), keep);
+        if (cut) this.st('DELETE FROM plan_log WHERE plan_id = ? AND id <= ?').run(Number(planId), cut.id);
       });
     },
     // 최근 기록(새 것 먼저). afterId를 주면 그 뒤 것만
