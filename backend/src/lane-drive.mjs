@@ -31,7 +31,7 @@
 // - P504 깨운 흔적: 깨우는 글이 들어가면(confirmed·unconfirmed) 레인마다 바뀜 기록(plan_log)에 op wake 한 줄("보드가 깨움: @관리자, 바뀜 n" /
 //   "보드가 재촉함: @관리자")과 plan.changed 한 번. rev는 올리지 않고(P500 일 줄과 같은 길) 서명·모으기에 들어가지 않는다. 실패·취소된 글은 줄을 쓰지 않는다.
 import crypto from 'node:crypto';
-import { planSummary } from './plan.mjs';
+import { planSummary, unreadyCriteria } from './plan.mjs';
 import { deriveState } from './state.mjs';
 import { shownName } from './session-label.mjs';
 import { LANE_GUIDE_CMD } from './lane-guide.mjs'; // P504
@@ -55,7 +55,8 @@ export function progressSig(r, work = {}) {
   const doc = (r && r.doc) || { milestones: [] };
   const v = [r ? r.status : null, (doc.milestones || []).map((m) => [m.code, m.state, (m.items || []).map((it) => { const w = work[it.id]; return [it.id, !!it.done, w ? w.state : null, w && w.units ? w.units.length : 0]; })])];
   // P503: 기준 상태도 진행이다(기준이 통과하면 진행). 기준이 하나도 없는 레인은 서명 값이 고치기 전과 같다(판을 올린 뒤 가짜 진행이 없게)
-  if ((doc.milestones || []).some((m) => m.criteria && m.criteria.length)) v.push(doc.milestones.map((m) => [m.code, (m.criteria || []).map((c) => [c.id, c.state])]));
+  // P507: 확인 요청(ready)도 진행이다. 요청이 없는 기준은 고치기 전과 같은 값(판을 올린 뒤 가짜 진행이 없게)
+  if ((doc.milestones || []).some((m) => m.criteria && m.criteria.length)) v.push(doc.milestones.map((m) => [m.code, (m.criteria || []).map((c) => (c.ready ? [c.id, c.state, 'r'] : [c.id, c.state]))]));
   return crypto.createHash('sha1').update(JSON.stringify(v)).digest('hex').slice(0, 16);
 }
 // 재촉할 일이 남았나: 열린 마일스톤의 체크 안 된 head 항목 수, focus가 모두 체크됐는데 닫히지 않았나
@@ -77,7 +78,7 @@ export function driveLine({ name, human = [], work = [], focus = null }) {
 export function wakeText(lanes, o = {}) {
   const L = [];
   const progress = lanes.filter((l) => l.why === 'progress'), nudge = lanes.filter((l) => l.why === 'nudge');
-  const tail = (l) => ' · 열린 항목 ' + l.open + (l.focus ? ' · focus ' + l.focus.code + ' ' + l.focus.done + '/' + l.focus.total : '');
+  const tail = (l) => ' · 열린 항목 ' + l.open + (l.focus ? ' · focus ' + l.focus.code + ' ' + l.focus.done + '/' + l.focus.total : '') + (Number(l.unready) > 0 ? ' · 사람 몫 기준 ' + l.unready + '개 요청 전(볼 것이 준비되면 atrium plan ready <ID>)' : ''); // P507
   const lane = (l) => '레인 #' + l.no + ' ' + l.name;
   if (progress.length) {
     L.push(WAKE_HEAD + ' 네가 쉬는 동안 레인이 바뀌었다' + (progress.length > 1 ? '(레인 ' + progress.length + '개)' : '') + '.');
@@ -409,7 +410,7 @@ export class LaneDrive {
     for (const w of want) {
       const r = w.r; const row = w.row; const s = planSummary(r.doc, now);
       const ow = w.ow || openWork(r.doc);
-      const base = { no: r.no, name: r.name, why: w.why, open: ow.open, focus: s && s.focus ? s.focus : null, pick: many };
+      const base = { no: r.no, name: r.name, why: w.why, open: ow.open, focus: s && s.focus ? s.focus : null, pick: many, unready: unreadyCriteria(r.doc).length }; // P507
       if (w.why === 'progress') {
         lanes.push({ ...base, bits: [...row.pending.human.map(([, v]) => v + '(사용자)'), ...row.pending.work.map(([, v]) => v)] });
         back.push({ planId: r.planId, pending: row.pending }); row.pending = { human: [], work: [] }; row.pendingAt = null;
