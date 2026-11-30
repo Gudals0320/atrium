@@ -33,6 +33,7 @@ import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
 import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin } from './launch.mjs';
+import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
 import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk } from './state.mjs';
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
@@ -482,6 +483,7 @@ export class Backend {
     this.quietTimer = setInterval(() => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }, 10000);
 
     // F4: 세션 폴더의 git(워크트리). hook이 없는 세션은 터미널이 아는 폴더를 주기적으로 본다
+    try { this.fillHomes(); } catch (e) { this.log('home fill error', e.stack); } // P412
     for (const s of this.sessions.values()) this.probeGit(s, s.rt.cwd || s.cwd);
     this.gitTimer = setInterval(() => this.pollCwd().catch(() => {}), cfg.gitPollMs);
     // G2: 일반 셸이 쉬는지, 무슨 명령을 돌리는지
@@ -1068,6 +1070,7 @@ export class Backend {
     if (ev === 'Stop') s.rt.answerSource = 'hook';
     // F4: Claude Code는 워크트리로 들어가면 hook의 cwd가 바뀐다
     if (body.cwd && body.cwd !== s.rt.cwd) { s.rt.cwd = body.cwd; this.probeGit(s, body.cwd); }
+    if (s.rt.hooksSinceLaunch === 1 && body.cwd) this.noteHome(s, body.cwd); // P412: 띄운 뒤 첫 hook의 폴더(SessionStart는 http hook이 없다)가 워크트리면 제 워크트리
     if (ev === 'UserPromptSubmit') { s.draft = false; this.onLinkTargetPrompt(s, body.prompt); }
     const info = { ev, tool: body.tool_name || null, authOk, bytes: raw.length, sessionIdMatches: body.session_id === s.sessionId, permissionMode: body.permission_mode || null };
     if (ev === 'Stop') info.lastAnswer = clip(body.last_assistant_message, 300);
@@ -1279,10 +1282,12 @@ export class Backend {
     if (fs.existsSync(tx)) { this.store.addEvent(s.sessionId, 'resume_failed', { transcript: true }); return; }
     await sleep(500);
     if (!this.sessions.has(s.sessionId) || s.rt.term.present) return;
+    const rc = resumeCwdOf(s); // P412: 워크트리 세션은 그 워크트리에서. 지워졌으면 저절로 다시 띄우지 않는다
+    if (rc.gone) { this.store.addEvent(s.sessionId, 'relaunch_skipped', { why: 'worktree_gone', path: rc.home.path, branch: rc.home.branch || null }); tellParent(this, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'relaunch' })); return; }
     await this.adapter.waitShellReady(s.paneId, 5000);
     const args = buildStartArgs(this.launchOf(s));
     try {
-      await this.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, ...startOpt(s) });
+      await this.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, cwd: rc.cwd, ...startOpt(s) });
       s.rt.exit = null; s.rt.phase = 'starting'; s.rt.launchedAt = Date.now(); s.rt.hooksSinceLaunch = 0; s.rt.sessionEnd = null;
       s.rt.term.launchPending = true; s.rt.term.agentSessionId = null;
       this.store.addEvent(s.sessionId, 'relaunched_fresh', { reason: 'resume found no conversation', args });
@@ -1788,8 +1793,11 @@ export class Backend {
     const resume = plan === 'recreate_resume' || plan === 'start_resume' || plan === 'restart_with_settings';
     const steps = [];
     s.resumingAfterRestart = null; // 여기서 끝나는 claude는 relaunchIfEmpty가 다루지 않는다
+    // P412: 워크트리에서 일하던 세션은 그 워크트리에서 잇는다. 지워졌으면 판이 저절로 잇지 않는다(패널이 없으면 까닭을 단 잠듦으로 두어 사람이 깨우면 주 체크아웃에서 첫 글과 함께 잇는다) + 부모에게 알림
+    const rc = resumeCwdOf(s);
+    if (rc.gone) return this.recoverGone(s, plan, rc);
     if (plan === 'recreate_resume' || plan === 'recreate_fresh') {
-      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: s.cwd, label: s.name }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
+      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: rc.cwd, label: s.name }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
       steps.push(`workspace ${ws.workspaceId} recreated`);
     }
     if (plan === 'restart_with_settings') {
@@ -1803,7 +1811,7 @@ export class Backend {
     }
     await this.adapter.waitShellReady(s.paneId, 8000);
     const args = resume ? buildResumeArgs(this.resumeLaunchOf(s)) : buildStartArgs(this.launchOf(s)); // P227: 이어 갈 때는 지금 모델
-    await this.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, ...startOpt(s) });
+    await this.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args, cwd: rc.cwd, ...startOpt(s) }); // P412: 같은 패널이어도 그 워크트리에서(셸은 띄운 폴더에 있다)
     s.rt.exit = null; s.rt.phase = 'starting'; s.rt.launchedAt = Date.now(); s.rt.hooksSinceLaunch = 0; s.rt.sessionEnd = null;
     s.rt.term.launchPending = true; s.resumingAfterRestart = null;
     s.resumeVerified = false; this.store.updateSession(s.sessionId, { resumeVerified: false });
@@ -1812,6 +1820,21 @@ export class Backend {
     this.store.addEvent(s.sessionId, 'recovered_by_board', { plan, steps, args });
     this.log(`recovered ${s.name}: ${plan}`);
     this.broadcastSession(s, { cause: `recover:${plan}` });
+  }
+
+  // P412: 워크트리가 지워진 세션의 J1 복구. 잇지 않는다. 패널이 없으면(recreate) 까닭을 단 잠듦(세션 범위, 저절로 다시 깨우지 않음)으로 둔다
+  async recoverGone(s, plan, rc) {
+    const error = { code: 'worktree_gone', message: `워크트리 폴더가 없습니다: ${rc.home.path} (브랜치 ${rc.home.branch || '?'})`, at: Date.now() };
+    if (plan === 'recreate_resume' || plan === 'recreate_fresh') {
+      s.paneId = null; s.termWorkspaceId = null;
+      s.rt.exit = null; s.rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
+      s.rt.sleep = { at: Date.now(), by: 'recover', scope: 'session', convId: s.rt.claudeSessionId || s.sessionId, error };
+      this.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, runtime: s.rt });
+    }
+    this.store.addEvent(s.sessionId, 'recover_skipped', { plan, why: 'worktree_gone', path: rc.home.path, branch: rc.home.branch || null });
+    this.log(`recover skipped ${s.name}: ${plan}, worktree ${rc.home.path} gone`);
+    tellParent(this, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'recover' }));
+    this.broadcastSession(s, { cause: 'recover:worktree_gone' });
   }
 
   // 패널 ID가 바뀌었다(이어 가기로 작업 공간을 다시 만듦, hc가 같은 자리를 바꿔 띄움). 판에서 정한 역할이 있으면 그 연결 기록에 남긴다(F2)
@@ -2600,6 +2623,33 @@ export class Backend {
       if (changed || filesChanged) this.broadcastSession(s, { cause: changed ? 'git' : undefined });
       if (changed && this.worktrees) this.worktrees.kick('git'); // P27: 워크트리로 들어갔거나 새 워크트리가 생겼을 수 있다
     }).catch(() => {});
+  }
+  // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·merger 판정이 쓴다)
+  noteHome(s, cwd) {
+    return gitProbe(cwd).then((g) => {
+      if (!this.sessions.has(s.sessionId)) return;
+      const h = homeFrom(s, g);
+      const old = s.rt.home;
+      if (!h || (old && samePath(old.path, h.path) && old.branch === h.branch)) return;
+      s.rt.home = { ...h, at: Date.now(), via: 'first_hook' };
+      this.store.saveRuntime(s.sessionId, s.rt);
+      this.store.addEvent(s.sessionId, 'home_worktree', { path: h.path, branch: h.branch, via: 'first_hook', ...(old ? { from: old.path } : {}) });
+    }).catch(() => {});
+  }
+  // P412: 이 고침 전에 띄운 판 세션(제 워크트리 기록 없음)은 띄운 뒤 2분 안의 첫 워크트리 git 이벤트로 한 번 채운다(잠든 동안 rt.cwd는 주 체크아웃이라 그것으로는 모른다)
+  fillHomes() {
+    let n = 0;
+    for (const s of this.sessions.values()) {
+      if (s.rt.home || !this.hooked(s) || (s.kind || 'claude') !== 'claude' || typeof this.store.firstEvents !== 'function') continue;
+      const h = homeFromEvents(s, this.store.firstEvents(s.sessionId, 'git', 5));
+      if (!h) continue;
+      s.rt.home = { ...h, at: Date.now(), via: 'git_event' };
+      this.store.saveRuntime(s.sessionId, s.rt);
+      this.store.addEvent(s.sessionId, 'home_worktree', { path: h.path, branch: h.branch, via: 'git_event' });
+      n++;
+    }
+    if (n) this.log(`home worktrees filled for ${n} sessions`);
+    return n;
   }
   // hook이 없는 세션은 터미널이 아는 패널 폴더(foreground_cwd)를, 모든 세션은 브랜치가 바뀌었는지를 주기적으로 본다
   async pollCwd() {

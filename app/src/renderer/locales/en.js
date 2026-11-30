@@ -191,6 +191,7 @@ export default {
     chgCommand: 'Command: {p}', chgPrompt: 'Prompt: {p}', chgWasState: 'Was {state}', chgKilled: 'Stopped on the board', chgRemoved: 'Removed from the board ({reason})',
     chgTerminalDown: { one: 'The terminal server stopped unexpectedly {n} time{up}', other: 'The terminal server stopped unexpectedly {n} times{up}' }, chgReattached: ' (reconnected)',
     chgBackendRestarts: { one: 'Backend restarted {n} time{down}', other: 'Backend restarted {n} times{down}' }, chgDownFor: ' (down for {s}s)', chgList: '{items}', // P190
+    worktreeGone: 'Worktree folder is gone: {path} (branch {branch})', // P412
   },
   closeReason: {
     killed: 'Stopped on the board',

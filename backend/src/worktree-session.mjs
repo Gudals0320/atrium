@@ -78,7 +78,7 @@ export function mergeRequestSpec({ branch, tip, ahead, dirty, target }) {
   return '병합 맡기기: ' + (branch || '?') + ' → ' + (target || '?') + '\n\n- 끝 커밋 ' + short(tip) + ', ' + (target || '?') + '보다 앞선 커밋 ' + (ahead ?? '?') + '개, 커밋 안 한 변경 ' + (dirty ?? '?') + '개\n- 커밋 안 한 변경이 있으면 커밋하고, 시험을 돌린 뒤 done 글을 쓴다.';
 }
 // merger가 받지 못한 까닭(mergeVerdict why) → 사람이 읽을 말
-const WHY_TEXT = { off: '이 리포는 merger가 꺼져 있다', answered_off: '이 리포는 merger를 쓰지 않기로 답했다', not_git: 'git 폴더가 아니다', not_worktree: '워크트리가 아니다', other_repo: '다른 저장소의 워크트리다', detached: '브랜치가 없다(떼어 둔 HEAD)', no_target: '합칠 브랜치를 모른다', same_branch: '합칠 브랜치와 같은 브랜치다', no_commits: '합칠 브랜치보다 앞선 커밋이 없다', ask: '이 리포에서 merger를 쓸지 아직 답하지 않았다' };
+const WHY_TEXT = { off: '이 리포는 merger가 꺼져 있다', answered_off: '이 리포는 merger를 쓰지 않기로 답했다', not_git: 'git 폴더가 아니다', not_worktree: '워크트리가 아니다', other_repo: '다른 저장소의 워크트리다', detached: '브랜치가 없다(떼어 둔 HEAD)', no_target: '합칠 브랜치를 모른다', same_branch: '합칠 브랜치와 같은 브랜치다', no_commits: '합칠 브랜치보다 앞선 커밋이 없다', worktree_gone: '워크트리 폴더가 없다', ask: '이 리포에서 merger를 쓸지 아직 답하지 않았다' };
 export const whyText = (why) => WHY_TEXT[why] || String(why || '까닭 모름');
 // 사람에게 남길 결정 카드 질문(한 줄, decisions ASK_QUESTION_MAX 안쪽)
 export function humanCardQuestion({ name, kind, line }) {

@@ -543,7 +543,7 @@ export class HcAdapter extends EventEmitter {
   }
   // 에이전트 띄우기(판의 세션 시작, 이어 가기, 되살리기): 그 패널을 에이전트가 첫 argv인 터미널로 바꾼다. env·pathFirst는 하네스(harnessLaunch)가 준 값.
   // 옛 자리가 같은 hc 이름을 쥔 에이전트면 먼저 끈다(hc 이름은 살아 있는 터미널 사이에서 겹치지 않는다. 끝난 기록은 막지 않는다)
-  async startAgent({ name, paneId: asked, args = [], kind = 'claude', command = null, env = null, pathFirst = null }) {
+  async startAgent({ name, paneId: asked, args = [], kind = 'claude', command = null, env = null, pathFirst = null, cwd: want = null }) { // P412: want(이어 갈 폴더, 워크트리). 없으면 패널의 폴더
     const paneId = await this._follow(asked); // P117: 그새 셸 자리로 바뀐 패널(passGate의 /exit 뒤 등)
     let t = null;
     try { t = await this.call('terminal.get', { terminal: paneId }); } catch (e) { if (e.code === 'unreachable') throw e; }
@@ -553,7 +553,7 @@ export class HcAdapter extends EventEmitter {
     const n = hcName(name);
     const baseLabels = Object.fromEntries(Object.entries((t && t.labels) || {}).filter(([k]) => k !== LABEL.launch && k !== LABEL.name && k !== LABEL.agent));
     if (t && isLive(t) && n && t.name === n) { this._replaced.add(paneId); await this._kill(paneId); }
-    const cwd = (t && t.cwd) || undefined;
+    const cwd = want || (t && t.cwd) || undefined;
     const r = await this._replacePane(paneId, (launch) => this.runAgent({ name, argv, cwd, env: env || {}, pathFirst: pathFirst || [], labels: { ...baseLabels, [LABEL.launch]: launch }, workspaceId: ws, kind }), 'startAgent');
     await this._kill(paneId).catch(() => {}); await this._rm(paneId);
     this._envOf.delete(paneId);

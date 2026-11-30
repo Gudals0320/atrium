@@ -9,6 +9,7 @@ import { keyed } from './msg.mjs';
 import { deriveState } from './state.mjs';
 import { convoOf, wakeArgs } from './sleep.mjs';
 import { startOpt } from './launchers.mjs';
+import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
 
 const SHELL = 'shell';
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -44,7 +45,10 @@ export async function reopenSession(b, p = {}) {
 
 async function reopenInPlace(b, s, p) {
   b.requireTerminal();
-  if (!s.cwd || !fs.existsSync(s.cwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${s.cwd}`), 'noFolder', { path: s.cwd });
+  // P412: 워크트리에서 일하던 세션은 그 워크트리에서 다시 연다. 지워졌으면(사람이 누름) 주 체크아웃에서 열고 첫 글로 알린다
+  const rc = resumeCwdOf(s);
+  const runCwd = rc.cwd;
+  if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${runCwd}`), 'noFolder', { path: runCwd });
   const claude = (s.kind || 'claude') === 'claude' && b.hooked(s);
   const before = s.rt.exit;
   // 남은 셸 패널(hc는 같은 자리에 셸을 띄웠다). 없으면 같은 폴더에 새 패널
@@ -52,7 +56,7 @@ async function reopenInPlace(b, s, p) {
   if (pane && pane.agent) throw keyed(apiError('busy', `@${s.name} 패널에서 다른 에이전트가 실행 중입니다.`), 'userClose.err.busy', { name: s.name });
   let created = false;
   if (!pane) {
-    await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.cwd, label: s.name }), (r) => {
+    await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name }), (r) => {
       s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
       b.store.updateSession(s.sessionId, { paneId: r.paneId, termWorkspaceId: r.workspaceId });
     });
@@ -69,7 +73,7 @@ async function reopenInPlace(b, s, p) {
       const w = wakeArgs(b.launchOf(s), conv, b.modelNowFor ? b.modelNowFor(s) : s.rt.modelNow); // P227: 이어 갈 때는 지금 모델
       plan = w.plan;
       await b.adapter.waitShellReady(s.paneId, 8000);
-      const st = await b.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args: w.args, ...startOpt(s) }); // P97: 실행 명령
+      const st = await b.adapter.startAgent({ name: s.agentName, paneId: s.paneId, args: w.args, cwd: runCwd, ...startOpt(s) }); // P97: 실행 명령. P412: 남은 셸은 띄운 폴더에 있다
       if (st.agent && st.agent.launchPending !== undefined) s.rt.term.launchPending = st.agent.launchPending;
       argv = st.argv || null;
     } else {
@@ -85,7 +89,8 @@ async function reopenInPlace(b, s, p) {
     throw e;
   }
   s.touchedAt = Date.now();
-  const out = { sessionId: s.sessionId, name: s.name, kind: s.kind || 'claude', where: 'board', plan, resume: plan === 'resume', paneId: s.paneId, newPane: created, was: before && before.kind };
+  const out = { sessionId: s.sessionId, name: s.name, kind: s.kind || 'claude', where: 'board', plan, resume: plan === 'resume', paneId: s.paneId, newPane: created, was: before && before.kind, cwd: runCwd, ...(rc.gone ? { worktreeGone: rc.home.path } : {}) };
+  if (rc.gone) tellSession(b, s, rc.home, runCwd, 'reopen');
   b.store.addEvent(s.sessionId, 'reopened_in_place', { ...out, argv });
   b.log(`reopened in place ${s.name} plan=${plan} pane=${s.paneId}${created ? ' (new pane)' : ''} was=${out.was}`);
   b.broadcastSession(s, { cause: 'reopen:user' });
