@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES } from './merger.mjs';
 import { ensureAtriumDir } from './doc-check.mjs';
+import { readCheckConfig } from './checker.mjs'; // P506: 검증 봇 한 줄
 
 const BRANCH_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._\/-]{1,200}(?<![/.])$/; // merger.mjs와 같다
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -116,7 +117,20 @@ export function botsHandlers(b) {
       const evs = b.store.eventsAfter(since - 1, ['decision_tidy']);
       todoTidy = { mode: c.on ? 'on' : 'off', state: !c.on ? 'off' : tt.busy > 0 ? 'working' : 'idle', hour, perHour: c.perHour, today: tidyToday(evs), autoDecisions: set.autoDecisions !== false };
     }
-    return { at: now, since, merge, todoTidy };
+    // P506: 검증 봇. on = 켠 저장소 수(저장소마다 .atrium/check.json), state = working(확인 중) | waiting(줄 선 확인) | idle | off(켠 저장소 없음)
+    let check = null;
+    if (b.checker) {
+      const st = b.checker.status(null);
+      const on = b.store.workspaces().filter((w) => w.root && fs.existsSync(w.root) && readCheckConfig(w.root).config.on).length;
+      const jobs = [...st.bots.flatMap((x) => x.jobs), ...st.queued];
+      const closed = b.store.checkUnitsClosedSince ? b.store.checkUnitsClosedSince(since) : [];
+      const today = { pass: 0, fix: 0, held: 0, fallback: 0 };
+      for (const u of closed) { const v = u.meta && u.meta.check && u.meta.check.verdict; if (v === 'pass' || v === 'fix' || v === 'fallback') today[v]++; else if (v) today.held++; }
+      check = { on, state: !on && !jobs.length ? 'off' : jobs.some((j) => j.state === 'checking') ? 'working' : jobs.length ? 'waiting' : 'idle',
+        bots: st.bots.map((x) => ({ name: x.name, sessionId: x.sessionId, workspace: x.workspace, jobs: x.jobs.length, closed: x.closed })),
+        open: { checking: jobs.filter((j) => j.state === 'checking').length, queued: jobs.filter((j) => j.state === 'queued').length }, today, problem: st.problem || null };
+    }
+    return { at: now, since, merge, todoTidy, check };
   };
   const rootOf = (key) => { const w = b.store.getWorkspace(key); return w && w.root ? w.root : null; };
   return {

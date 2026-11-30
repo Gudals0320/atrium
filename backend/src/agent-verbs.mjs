@@ -198,9 +198,10 @@ export class AgentVerbs {
       if (!U || plan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${shownName(t) || t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`);
       lane = U.lanes.resolve(caller, { items: o.items, plan: o.plan });
     }
+    if (U) U.noCheckOk(o); // P506: --no-check는 --item과 함께
     const woke = this.asleep(t);
-    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane
-    if (lane && plan.kind === 'followup') U.lanes.link(plan.unit, lane, caller); // P500: 열린 일에 항목을 더한다
+    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane, meta: U.noCheckMeta(o) }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane. P506: --no-check
+    if (lane && plan.kind === 'followup') { U.lanes.link(plan.unit, lane, caller); U.markNoCheck(plan.unit, o); } // P500: 열린 일에 항목을 더한다
     if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
     if (made && made.held) return this.heldPrompt(caller, t, made, o, res, woke);
     const held = !made && plan.kind === 'followup' && o.now && !o.raw ? U.steerHeld(plan.tryRow, text) : null; // P380: --raw는 머리 전달 뒤에 붙이지 않는다(맨 앞이어야 한다) // P369: 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다(일은 한 번만 들어간다)
