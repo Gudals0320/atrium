@@ -143,6 +143,9 @@ async function pc() {
       check('[' + lang + '] 칩 수: 전체 = 반복 + 한 번, 문제 = 문제 줄 수', cn['rp-filter-all'] === rows.length && cn['rp-filter-repeat'] + cn['rp-filter-once'] === rows.length && cn['rp-filter-problem'] === probs.length, cn);
       const body = await page.evaluate(() => document.body.innerText);
       check('[' + lang + '] 불변식: 화면 어디에도 ⏰·⟳·⏸·■ 글자 없음', !GLYPH.test(body), (body.match(GLYPH) || []).join(''));
+      // 패널 제목: 이름(사람 결정) 사이 구분이 보인다(옛 그림: 굵은 제목 글꼴에서 붙인 "·"가 한글 사이에 묻혀 "반복예약"으로 보였다)
+      const ttl = await page.$eval('[data-role=rp-panel] .mt-card-title', (e) => { const txt = e.textContent; const node = e.firstChild; const i = txt.search(/[·&]/); const r = document.createRange(); r.setStart(node, Math.max(0, i - 1)); r.setEnd(node, i + 2); const w3 = r.getBoundingClientRect().width; r.setStart(node, i); r.setEnd(node, i + 1); return { txt, sepW: r.getBoundingClientRect().width, w3 }; });
+      check('[' + lang + '] 패널 제목: 반복 · 예약 / Repeat & schedule, 구분 글자가 보이는 폭(띄어 씀)', ttl.txt === (lang === 'ko' ? '반복 · 예약' : 'Repeat & schedule') && ttl.sepW >= 3 && ttl.w3 >= ttl.sepW + 4, ttl);
       const note = await page.$('[data-role=sched-boot-note] [data-action=rp-boot-settings]');
       check('[' + lang + '] 아래 안내: 로그인 때 켜기가 꺼져 있어(개발용 판) 짧은 한 줄 + 설정 링크', !!note);
       await shot(page, lang + '-2-panel', await panelBox(page));
@@ -236,6 +239,12 @@ async function pc() {
       await page.waitForSelector('.mt-node[data-name=b1] [data-role=sched-list] [data-role=rp-row]', { timeout: 5000 }).catch(() => {});
       const nrows = await page.$$eval('.mt-node[data-name=b1] [data-role=sched-list] [data-role=rp-row]', (rs) => rs.map((r) => r.querySelector('[data-role=rp-title]').textContent));
       check('[' + lang + '] 노드 배지 목록: 패널과 같은 줄(제목)', nrows.length >= 2, nrows);
+      const askLine = await page.$$eval('.mt-node[data-name=b1] [data-role=sched-list] [data-role=rp-row]', (rs) => rs.map((r) => r.querySelector('[data-role=rp-status]').textContent).find((s) => /묻는|asking/.test(s)) || null);
+      check('[' + lang + '] 노드 목록 묻는 중 글: 사전 그대로(보낼지)', askLine === (lang === 'ko' ? '한 번 · 늦음 · 보낼지 묻는 중' : 'Once · Late · asking whether to send'), askLine);
+      // 글을 읽을 수 있게 목록만 2배로 키운 그림 하나(그림 뒤 되돌림)
+      const lb = await page.$eval('.mt-node[data-name=b1] [data-role=sched-list]', (e) => { e.style.transformOrigin = 'top left'; e.style.transform = 'scale(2)'; e.style.zIndex = '50'; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => null);
+      if (lb) await shot(page, lang + '-7b-node-list-2x', { x: Math.max(0, lb.x - 6), y: Math.max(0, lb.y - 6), width: Math.min(1590, lb.width + 12), height: Math.min(950, lb.height + 12) });
+      await page.$eval('.mt-node[data-name=b1] [data-role=sched-list]', (e) => { e.style.transform = ''; e.style.zIndex = ''; }).catch(() => {});
       const nb = await page.$('.mt-node[data-name=b1]'); const bb = nb && await nb.boundingBox();
       await shot(page, lang + '-7-node-list', bb ? { x: Math.max(0, bb.x - 10), y: Math.max(0, bb.y - 10), width: Math.min(900, bb.width + 20), height: Math.min(760, bb.height + 20) } : undefined);
       // 세션 맵 카드

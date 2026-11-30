@@ -108,6 +108,7 @@ test('P407 둘째 줄: 종류·남은 횟수·상태, 건 쪽은 다른 에이�
   assert.deepEqual(statusParts(it(V({ status: 'failed', reason: 'delivery_failed', dueAt: null, endedAt: NOW })), NOW, te), ['Failed: message did not go in']);
   assert.deepEqual(statusParts(it(V({ status: 'paused', everyMs: H })), NOW, tk), ['반복 1시간마다', '멈춤']);
   assert.deepEqual(statusParts(it(V({ ask: { cardId: 1 } })), NOW, tk), ['한 번', '늦음 · 보낼지 묻는 중']);
+  assert.equal(tk('loops.title'), '반복 · 예약', '패널 제목은 띄어 쓴 가운뎃점(굵은 제목 글꼴에서 붙인 점이 묻혔다)');
   assert.deepEqual(statusParts(it(V({ everyMs: H, lateFiredAt: L(2026, 11, 30, 9, 5) })), NOW, tk), ['반복 1시간마다', '늦게 보냄 09:05']);
   assert.deepEqual(statusParts(it(V({ by: { kind: 'agent', sessionId: 'h', name: 'head' }, source: 'agent' })), NOW, tk), ['한 번', '건 쪽 @head']);
   assert.deepEqual(statusParts(it(V({ by: { kind: 'agent', sessionId: 's1', name: 'w1' }, source: 'agent' })), NOW, tk), ['한 번'], '자기가 건 것');
