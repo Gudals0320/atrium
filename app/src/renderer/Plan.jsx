@@ -8,10 +8,10 @@
 // 사람이 바꾸면 판이 그 레인의 관리자에게 알린다(plan-notify.mjs, 설정 planNotify).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName } from './store.js';
+import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago, agoText } from './lib/labels.js';
-import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, workSigOf } from './lib/plans.js';
+import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho } from './lib/plans.js';
 import { snoozeTimes, whenText } from './lib/decisions.js';
 
 const stop = (e) => e.stopPropagation();
@@ -113,9 +113,9 @@ function PlanPanel({ p, lane }) {
   const [picked, setPicked] = useState(null);
   const [pos, setPos] = useState({ left: p.x, top: p.y });
   useEffect(() => { setPicked(null); setLogOpen(false); }, [lane.planId]);
-  // 문서와 기록: 열 때와 레인이 바뀔 때(rev). P502: 일 상태가 바뀔 때도(P500의 일 줄은 rev를 올리지 않아 열린 판의 기록에 안 보였다). 서명은 문자열이라 다시 읽어도 되풀이되지 않는다
-  const workSig = useMemo(() => workSigOf(lane.work), [lane.work]);
-  useEffect(() => { let off = false; loadPlanDoc(lane.planId).then((v) => { if (!off) setLog(v.log || []); }).catch((e) => { if (!off) fail(t, e); }); return () => { off = true; }; }, [lane.planId, lane.rev, workSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 문서와 기록: 열 때와 레인이 바뀔 때(rev). P505: rev를 올리지 않는 줄(P500 일 줄, P504 보드가 깨운 줄)은 plan.changed가 changes를 실어 오므로
+  //   그 이벤트마다 한 번(logSeq, store.js putLane). 다시 읽은 답(plan.get)은 logSeq를 올리지 않아 되풀이되지 않는다(P502의 일 상태 서명 짐작을 바꿈)
+  useEffect(() => { let off = false; loadPlanDoc(lane.planId).then((v) => { if (!off) setLog(v.log || []); }).catch((e) => { if (!off) fail(t, e); }); return () => { off = true; }; }, [lane.planId, lane.rev, lane.logSeq || 0]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
     const w = el.offsetWidth || 520;
@@ -152,6 +152,7 @@ function PlanPanel({ p, lane }) {
       <LaneBar lane={lane} t={t} />
       {!doc ? <div className="mt-dropdown-empty">{t('plan.loading')}</div> : <>
         <div className={`mt-plan-goal${doc.goal ? '' : ' none'}`} data-role="plan-goal">{doc.goal || t('plan.noGoal')}</div>
+        <Contract doc={doc} t={t} op={op} now={now} />
         {doc.metrics.length > 0 && <div className="mt-plan-metrics" data-role="plan-metrics">{doc.metrics.map((m) => <Metric key={m.id} m={m} t={t} onSave={(v) => op({ op: 'metricNow', metric: m.id, now: v }, t('plan.metricSaved', { name: m.name }))} />)}</div>}
         {doc.milestones.length ? <>
           <div className="mt-plan-steps" data-role="plan-steps">
@@ -169,7 +170,7 @@ function PlanPanel({ p, lane }) {
           {ms ? <AddItem ms={ms} t={t} op={op} /> : <span />}
           <button type="button" className="mt-plan-log-btn" data-action="plan-log" aria-expanded={logOpen} onClick={() => setLogOpen((v) => !v)}>{t('plan.changes', { n: log ? log.length : '…' })} {logOpen ? '▴' : '▾'}</button>
         </div>
-        {logOpen && log && <div className="mt-plan-log" data-role="plan-log">{log.length ? log.map((r) => <div key={r.id} className="mt-plan-log-row"><span className="mono dim">{ago(r.at, now)}</span><span>{r.summary}</span><span className="dim">{r.via === 'agent' ? '@' + r.by : t('plan.byUser', { via: r.via })}{r.manager === 0 || r.manager === false ? ' · ' + t('plan.notManager') : ''}</span></div>) : <div className="dim">{t('plan.noChanges')}</div>}</div>}
+        {logOpen && log && <div className="mt-plan-log" data-role="plan-log">{log.length ? log.map((r) => { const who = logWho(r); return <div key={r.id} className={`mt-plan-log-row${who === 'board' ? ' board' : ''}`} data-role="plan-log-row" data-op={r.op || undefined} data-who={who}><span className="mono dim">{ago(r.at, now)}</span><span>{r.summary}</span><span className="dim">{who === 'board' ? t('planContract.byBoard') : who === 'agent' ? '@' + r.by : t('plan.byUser', { via: r.via })}{who !== 'board' && (r.manager === 0 || r.manager === false) ? ' · ' + t('plan.notManager') : ''}</span></div>; }) : <div className="dim">{t('plan.noChanges')}</div>}</div>}
       </>}
     </div>,
     document.body,
@@ -224,6 +225,22 @@ function Milestone({ m, doc, t, op, now, lane }) {
   const hDone = done - uDone;
   const total = m.items.length || 1;
   const focus = m.code === doc.focus;
+  const crits = critsOf(m), cc = critCount(m); // P505: 기준(없으면 지금 화면 그대로)
+  const kinds = useEvidenceKinds(crits, lane); // P505: 근거 파일이 있는지(마일스톤을 펼칠 때 한 번)
+  const [confirm, setConfirm] = useState(null); // P505: 통과 안 된 기준이 남은 끝내기 확인(남은 기준 목록)
+  const finish = async () => {
+    if (m.state === 'done') { op({ op: 'msReopen', code: m.code }); return; }
+    const left = critsLeft(m);
+    if (left.length) { setConfirm(left); return; }
+    try { await planOp(lane.planId, msDoneOp(m.code)); }
+    catch (e) { // 다른 창·관리자가 기준을 바꿨으면 판이 거절한다(criteria_open): 문서를 다시 읽고 같은 확인을 연다
+      if (!isCritsOpen(e)) { fail(t, e); return; }
+      const v = await loadPlanDoc(lane.planId).catch(() => null);
+      const nm = v && v.doc && Array.isArray(v.doc.milestones) ? v.doc.milestones.find((x) => x.code === m.code) : null;
+      setConfirm(critsLeft(nm || m));
+    }
+  };
+  const finishAnyway = async () => { const r = await op(msDoneOp(m.code, true)); if (r) setConfirm(null); };
   return (
     <div className={`mt-plan-ms${focus ? ' focus' : ''}${m.state === 'done' ? ' done' : ''}`} data-role="plan-ms" data-ms={m.code}>
       <div className="mt-plan-ms-head">
@@ -231,8 +248,11 @@ function Milestone({ m, doc, t, op, now, lane }) {
         {focus ? <span className="mt-plan-now" data-role="plan-focus-tag">{t('plan.now')}</span> : <button type="button" className="mt-btn small ghost" data-action="plan-focus" onClick={() => op({ op: 'focus', code: m.code }, t('plan.focusSet', { code: m.code }))}>{t('plan.makeFocus')}</button>}
         <span className="mt-node-sp" />
         <span className="mono dim" data-role="plan-ms-count">{t('plan.progress', { done, total: m.items.length, n: user.length - uDone })}</span>
-        <button type="button" className="mt-btn small ghost" data-action={m.state === 'done' ? 'plan-ms-reopen' : 'plan-ms-done'} title={m.state === 'done' ? '' : t('plan.msDoneTitle')} onClick={() => op({ op: m.state === 'done' ? 'msReopen' : 'msDone', code: m.code })}>{m.state === 'done' ? t('plan.msReopen') : t('plan.msDone')}</button>
+        {cc ? <span className={`mono mt-plan-ms-crit${cc.fail ? ' bad' : ''}`} data-role="plan-ms-crit" data-pass={cc.pass} data-total={cc.total} title={t('planContract.critCountTitle', cc)}>{t('planContract.critCount', cc)}</span> : null}
+        <button type="button" className="mt-btn small ghost" data-action={m.state === 'done' ? 'plan-ms-reopen' : 'plan-ms-done'} title={m.state === 'done' ? '' : t('plan.msDoneTitle')} onClick={finish}>{m.state === 'done' ? t('plan.msReopen') : t('plan.msDone')}</button>
       </div>
+      {confirm && m.state !== 'done' ? <FinishConfirm left={confirm} m={m} t={t} onYes={finishAnyway} onNo={() => setConfirm(null)} /> : null}
+      {m.state === 'done' && m.closedWhy && typeof m.closedWhy === 'object' ? <ClosedWhy cw={m.closedWhy} crits={crits} t={t} now={now} /> : null}
       <div className="mt-plan-bar2" aria-hidden="true"><i className="h" style={{ width: `${(hDone / total) * 100}%` }} /><i className="u" style={{ width: `${(uDone / total) * 100}%` }} /></div>
       {(m.purpose || m.doneWhen) && (
         <div className={`mt-plan-why${more ? ' open' : ''}`} data-role="plan-why" onClick={() => setMore((v) => !v)} title={t('plan.whyTitle')}>
@@ -240,6 +260,7 @@ function Milestone({ m, doc, t, op, now, lane }) {
           {m.doneWhen ? <div><span className="dim">{t('plan.doneWhen')}</span><span>{m.doneWhen}</span></div> : null}
         </div>
       )}
+      {crits.length ? <div className="mt-plan-crits" data-role="plan-crits">{crits.map((c) => <Crit key={c.id} c={c} t={t} op={op} now={now} lane={lane} kinds={kinds} />)}</div> : null}
       <div className="mt-plan-items" data-role="plan-items">
         {m.items.map((x) => <Item key={x.id} x={x} t={t} op={op} now={now} lane={lane} />)}
         {!m.items.length && <div className="dim mt-plan-none">{t('plan.noItems')}</div>}
@@ -332,12 +353,165 @@ function DriveSwitch({ lane, t }) {
   );
 }
 
+// ---------- P505: 레인 계약 덩이, 마일스톤 기준 줄, 끝내기 확인 ----------
+// 계약 덩이(목표 문장 아래): 줄이 있는 갈래만(하지 않는 것·제약·가정), 끝내는 때, 합의 표. 칸이 하나도 없으면 그리지 않는다(옛 레인은 지금 화면 그대로)
+function Contract({ doc, t, op, now }) {
+  const c = contractOf(doc);
+  if (!c) return null;
+  const a = c.agreed;
+  return (
+    <div className="mt-plan-contract" data-role="plan-contract">
+      <div className="mt-plan-ct-top">
+        <span className="dim">{t('planContract.head')}</span>
+        {a ? <span className="mt-plan-agree ok" data-role="plan-agreed" data-state="agreed" title={t('planContract.agreedTitle', { when: a.at ? agoText(a.at, now) : '-', rev: a.rev ?? '-' })}>{t('planContract.agreed', { when: a.at ? agoText(a.at, now) : '-' })}</span>
+          : <span className="mt-plan-agree need" data-role="plan-agreed" data-state="not" title={t('planContract.notAgreedTitle')}>{t('planContract.notAgreed')}</span>}
+      </div>
+      {c.groups.map((g) => (
+        <div key={g.kind} className="mt-plan-ct-group" data-role="plan-bounds" data-kind={g.kind}>
+          <span className="mt-plan-ct-label">{t(`planContract.kind.${g.kind}`)}</span>
+          <div className="mt-plan-ct-rows">{g.rows.map((b) => <Bound key={b.id} b={b} t={t} op={op} now={now} />)}</div>
+        </div>
+      ))}
+      {c.stop ? (
+        <div className="mt-plan-ct-group" data-role="plan-stop">
+          <span className="mt-plan-ct-label">{t('planContract.stop')}</span>
+          <div className="mt-plan-ct-rows"><div className="mt-plan-bound"><span className="mt-plan-bt">{c.stop}</span></div></div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+// 계약 줄 하나. 가정은 "거부"(한 줄 메모) → boundVeto, 거부된 줄은 줄 긋고 메모와 "되돌리기" → boundUnveto
+function Bound({ b, t, op, now }) {
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const inflight = useRef(false); // Enter를 거듭 눌러도 한 번만 보낸다(busy 상태는 다음 그리기까지 늦다)
+  const run = async (o, ok) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(o, ok); inflight.current = false; setBusy(false); if (r) setNote(null); };
+  const v = b.vetoed && typeof b.vetoed === 'object' ? b.vetoed : null;
+  return (
+    <div className={`mt-plan-bound${v ? ' vetoed' : ''}`} data-role="plan-bound" data-bound={b.id} data-kind={b.kind} data-vetoed={v ? '1' : undefined}>
+      <span className="mt-plan-bt">{b.text}</span>
+      {b.why ? <span className="mt-plan-bwhy" data-role="plan-bound-why">{t('planContract.why', { why: b.why })}</span> : null}
+      {v ? <span className="mt-plan-bveto" data-role="plan-bound-veto">{t('planContract.vetoed', { when: v.at ? agoText(v.at, now) : '-' })}{v.note ? ': ' + v.note : ''}</span> : null}
+      {b.kind === 'assumed' ? (v
+        ? <button type="button" className="mt-btn small ghost" data-action="bound-unveto" disabled={busy} onClick={() => run(unvetoOp(b.id), t('planContract.unvetoed', { id: b.id }))}>{t('planContract.undo')}</button>
+        : note == null ? <button type="button" className="mt-btn small ghost mt-plan-veto" data-action="bound-veto" title={t('planContract.vetoTitle')} onClick={() => setNote('')}>{t('planContract.veto')}</button>
+          : <span className="mt-plan-memo" data-role="bound-veto-memo">
+            <input autoFocus className="mt-plan-input small" data-field="bound-veto-note" value={note} maxLength={200} placeholder={t('planContract.vetoPh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') run(vetoOp(b.id, note), t('planContract.vetoedToast', { id: b.id })); if (e.key === 'Escape') setNote(null); }} />
+            <button type="button" className="mt-btn small" data-action="bound-veto-send" disabled={busy} onClick={() => run(vetoOp(b.id, note), t('planContract.vetoedToast', { id: b.id }))}>{t('planContract.veto')}</button>
+            <button type="button" className="mt-btn small ghost" data-action="bound-veto-cancel" onClick={() => setNote(null)}>×</button>
+          </span>) : null}
+    </div>
+  );
+}
+const CRIT_MARK = { open: '○', pass: '✓', fail: '✕', blocked: '‖' };
+// 기준 줄: 상태 표, 글, 확인 방법, 근거, 스스로 확인, 누가·언제. 사람 몫 열린 기준은 됐다 / 안 됐다(메모) → critCheck
+export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kinds }) {
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const inflight = useRef(false); // Enter·누름을 거듭해도 한 번만
+  const ask = critAsksUser(c) && !readOnly;
+  const check = async (ok, n) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(critCheckOp(c.id, ok, n), t(ok ? 'planContract.okToast' : 'planContract.failToast', { id: c.id })); inflight.current = false; setBusy(false); if (r) setNote(null); };
+  const by = c.by ? (c.by === 'user' ? t('plan.who.user') : '@' + c.by) : null;
+  return (
+    <div className={`mt-plan-crit s-${c.state}${critAsksUser(c) ? ' ask' : ''}${phone ? ' phone' : ''}`} data-role="plan-crit" data-crit={c.id} data-state={c.state} data-who={c.who || 'head'} data-self={c.self ? '1' : undefined}>
+      <span className="mt-plan-cmark" data-role="plan-crit-state" title={t(`planContract.state.${c.state}`)}><i aria-hidden="true">{CRIT_MARK[c.state]}</i>{t(`planContract.state.${c.state}`)}</span>
+      <span className="mono dim mt-plan-iid">{c.id}</span>
+      <span className="mt-plan-ctext">
+        <span className="mt-plan-ct">{c.text}</span>
+        {c.check ? <span className="mt-plan-ccheck" data-role="plan-crit-check">{t('planContract.check', { check: c.check })}</span> : null}
+        {c.note ? <span className="mt-plan-ccheck" data-role="plan-crit-note">{c.note}</span> : null}
+        {(Array.isArray(c.evidence) && c.evidence.length) || c.self || by ? (
+          <span className="mt-plan-cmeta">
+            {(c.evidence || []).map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={phone} kinds={kinds} />)}
+            {c.self ? <span className="mt-plan-self" data-role="plan-crit-self" title={t('planContract.selfTitle')}>{t('planContract.self')}</span> : null}
+            {by ? <span className="dim" data-role="plan-crit-by">{by}{c.at ? ' · ' + agoText(c.at, now) : ''}</span> : null}
+          </span>
+        ) : null}
+        {ask && note != null ? (
+          <span className="mt-plan-memo" data-role="crit-fail-memo">
+            <input autoFocus className="mt-plan-input small" data-field="crit-fail-note" value={note} maxLength={200} placeholder={t('userTasks.notePh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') check(false, note); if (e.key === 'Escape') setNote(null); }} />
+            <button type="button" className="mt-btn small" data-action="crit-fail-send" disabled={busy} onClick={() => check(false, note)}>{t('userTasks.fail')}</button>
+            <button type="button" className="mt-btn small ghost" data-action="crit-fail-cancel" onClick={() => setNote(null)}>×</button>
+          </span>
+        ) : null}
+      </span>
+      {ask && note == null ? (
+        <span className="mt-plan-cacts">
+          <button type="button" className="mt-btn small primary" data-action="crit-ok" disabled={busy} onClick={() => check(true)}>{t('userTasks.ok')}</button>
+          <button type="button" className="mt-btn small" data-action="crit-fail" disabled={busy} onClick={() => setNote('')}>{t('userTasks.fail')}</button>
+        </span>
+      ) : null}
+      <span className={`mt-plan-who ${c.who === 'user' ? 'user' : 'head'}`} data-role="plan-who">{t(`plan.who.${c.who === 'user' ? 'user' : 'head'}`)}</span>
+    </div>
+  );
+}
+// 근거 파일이 있는지 창 main(P393 pathStat)에 묻는다: 마일스톤을 펼칠 때·경로가 바뀔 때 한 번(그릴 때마다 묻지 않는다). → undefined(물을 것 없음·PC 아님) | null(묻는 중) | { 경로: kind }
+function useEvidenceKinds(crits, lane) {
+  const root = useStore((st) => { const w = (st.workspaces || []).find((x) => x && x.key === (lane && lane.wsKey)); return w ? w.root || w.path || null : null; });
+  const canOpen = typeof window !== 'undefined' && !!(window.mt && window.mt.pathOpen && window.mt.pathStat);
+  const paths = evidencePaths(crits, { root, canOpen });
+  const key = paths.join('\n');
+  const [kinds, setKinds] = useState(null);
+  useEffect(() => {
+    if (!key) return undefined;
+    let off = false; setKinds(null);
+    const list = key.split('\n');
+    window.mt.pathStat(list).then((ks) => { if (!off) setKinds(Object.fromEntries(list.map((p, i) => [p, (ks && ks[i]) || null]))); }).catch(() => { if (!off) setKinds({}); });
+    return () => { off = true; };
+  }, [key]);
+  return key ? kinds : undefined;
+}
+// 근거 칩: 누르면 그 세션 / 기록 보기 / PC에서 열기. 갈 곳이 없으면 흐린 단추와 title(오류를 내지 않는다). 휴대폰은 글만
+function Evidence({ ev, lane, t, phone, kinds }) {
+  const sessions = useStore((st) => st.sessions);
+  const root = useStore((st) => { const w = (st.workspaces || []).find ? (st.workspaces || []).find((x) => x && x.key === (lane && lane.wsKey)) : null; return w ? w.root || w.path || null : null; });
+  const canOpen = !phone && typeof window !== 'undefined' && !!(window.mt && window.mt.pathOpen);
+  const to = useMemo(() => evidenceTarget(ev, { lane, sessions: sessions.values(), root, canOpen, kinds }), [ev, lane, sessions, root, canOpen, kinds]);
+  const label = evidenceLabel(ev);
+  if (phone) return <span className="mt-plan-ev text" data-role="plan-evidence" data-kind={ev.kind} data-act="none">{ev.kind === 'unit' ? '⚑ ' : '▤ '}{label}</span>; // 휴대폰은 글만
+  const title = [ev.kind === 'unit' ? t('planContract.evUnit', { ref: ev.ref }) : t('planContract.evFile', { ref: ev.ref }), ev.note || null, to.act ? t(`planContract.evGo.${to.act}`) : to.missing ? t('planContract.evMissing') : t('planContract.evNone')].filter(Boolean).join('\n');
+  const go = async (e) => {
+    e.stopPropagation();
+    if (to.act === 'session') { closePlanPanel(); const nav = getState().navigateTo; if (nav) nav(to.sessionId); }
+    else if (to.act === 'record') setRecordView({ sessionId: null, unitId: to.unitId, file: to.file });
+    else if (to.act === 'path') { try { const r = await window.mt.pathOpen({ path: to.path, how: 'open' }); if (r && r.ok === false) toast(t('planContract.evBlocked', { ref: label }), 'error'); } catch { toast(t('planContract.evBlocked', { ref: label }), 'error'); } }
+  };
+  return <button type="button" className={`mt-plan-ev${to.act ? '' : ' off'}`} data-role="plan-evidence" data-kind={ev.kind} data-act={to.act || 'none'} data-missing={to.missing ? '1' : undefined} aria-disabled={to.act ? undefined : 'true'} title={title} onClick={go}>{ev.kind === 'unit' ? '⚑ ' : '▤ '}{label}</button>;
+}
+// 통과 안 된 기준이 남은 끝내기: 남은 것을 보이고 한 번 더 묻는다 → msDone { code, confirm: true }
+function FinishConfirm({ left, m, t, onYes, onNo }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-plan-confirm" data-role="plan-finish-confirm" data-ms={m.code} data-count={left.length}>
+      <div>{t('planContract.finishQ', { code: m.code, n: left.length })}</div>
+      {left.length ? <ul className="mt-plan-left">{left.map((c) => <li key={c.id} data-crit={c.id}><span className={`mt-plan-cmark s-${c.state}`}><i aria-hidden="true">{CRIT_MARK[c.state]}</i>{t(`planContract.state.${c.state}`)}</span> <span className="mono dim">{c.id}</span> {c.text}</li>)}</ul> : null}
+      <div className="mt-plan-confirm-acts">
+        <button type="button" className="mt-btn small" data-action="plan-ms-done-confirm" disabled={busy} onClick={async () => { setBusy(true); await onYes(); setBusy(false); }}>{t('planContract.finishAnyway')}</button>
+        <button type="button" className="mt-btn small ghost" data-action="plan-ms-done-cancel" onClick={onNo}>{t('common.cancel')}</button>
+      </div>
+    </div>
+  );
+}
+// 통과 안 된 기준을 남기고 닫은 마일스톤: ms.closedWhy { why, open: [기준 ID], by, at }(다시 열면 판이 지운다). 사람이 확인하고 닫으면 why가 비어 있다(까닭 줄 없이)
+function ClosedWhy({ cw, crits, t, now }) {
+  const ids = Array.isArray(cw.open) ? cw.open : [];
+  return (
+    <div className="mt-plan-closedwhy" data-role="plan-closed-why" data-count={ids.length}>
+      <div>{cw.why ? t('planContract.closedWhy', { why: cw.why }) : t('planContract.closedOpen')}<span className="dim">{cw.by ? ' · ' + (cw.by === 'user' ? t('plan.who.user') : '@' + cw.by) : ''}{cw.at ? ' · ' + agoText(cw.at, now) : ''}</span></div>
+      {ids.length ? <ul className="mt-plan-left">{ids.map((id) => { const c = crits.find((x) => x.id === id); return <li key={id} data-crit={id}><span className="mono dim">{id}</span> {c ? c.text : ''}</li>; })}</ul> : null}
+    </div>
+  );
+}
+
 // ---------- 할 일 목록의 가상 "실행" 카드 ----------
 export function usePlanCards(now) {
   const lanes = useLanes();
   return useMemo(() => planCards(lanes, now), [lanes, now]);
 }
-export function PlanCardRow({ c, onGo, t, say = null }) {
+// P505: 사람 몫 기준 카드(source 'crit')는 CritCardRow, 항목 카드는 지금 그대로
+export function PlanCardRow(props) { return props.c.source === 'crit' ? <CritCardRow {...props} /> : <ItemCardRow {...props} />; }
+function ItemCardRow({ c, onGo, t, say = null }) {
   const [busy, setBusy] = useState(false);
   const [snz, setSnz] = useState(false);
   const tell = (long, short, level) => (say ? say(long, short, level) : toast(long, level));
@@ -377,8 +551,55 @@ export function PlanCardRow({ c, onGo, t, say = null }) {
 export function PlanMoreLine({ m, t }) {
   return (
     <div className="mt-plan-more" data-role="plan-card-more" data-plan={m.planId} data-count={m.n}>
-      <span><b>{m.workspace} {m.lane} {m.ms}</b> {t('plan.card.more', { n: m.n })}</span>
+      <span><b>{m.workspace} {m.lane} {m.ms}</b> {t(m.crits ? 'planContract.more' : 'plan.card.more', { n: m.n })}</span>
       <button type="button" className="mt-btn small" data-action="plan-card-board" data-plan-anchor="1" onClick={(e) => openPlanBoard(m.planId, e.currentTarget)}>{t('plan.card.board')}</button>
+    </div>
+  );
+}
+
+// P505: 사람 몫 기준 카드: 기준 글, 확인 방법, 됐다 / 안 됐다(메모) → plan.op critCheck, 목표 판, 미루기 → plan.op snooze(기준 ID). 항목 카드와 같은 자리
+function CritCardRow({ c, onGo, t, say = null }) {
+  const [busy, setBusy] = useState(false);
+  const [snz, setSnz] = useState(false);
+  const [note, setNote] = useState(null);
+  const inflight = useRef(false); // Enter를 거듭 눌러도 한 번만(답하면 카드가 사라진다)
+  const tell = (long, short, level) => (say ? say(long, short, level) : toast(long, level));
+  const run = async (o, long, short) => {
+    if (inflight.current) return; inflight.current = true;
+    setBusy(true);
+    try { await planOp(c.planId, o, 'foryou'); tell(long, short); }
+    catch (er) { tell(t('plan.fail', { error: errText(er) }), t('plan.fail', { error: errText(er) }), 'error'); setBusy(false); inflight.current = false; }
+  };
+  const tm = snoozeTimes();
+  return (
+    <div className="mt-dc-row k-plan k-crit" data-role="plan-card" data-source="crit" data-plan={c.planId} data-crit={c.critId} data-session={c.ownerId || undefined}>
+      <div className="mt-dc-line">
+        {c.ownerId ? <button type="button" className="mt-dc-name" data-action="decision-go" onClick={() => onGo(c.ownerId)}>@{c.ownerName || '?'}</button> : <span className="mt-dc-name dim">{t('plan.noManager')}</span>}
+        {c.wsKey ? <span className="mt-chip-ws">{c.workspace || wsName(c.wsKey)}</span> : null}
+        <span className="mt-ut-kind k-check" data-role="decision-kind" data-kind="crit">{t('userTasks.kind.check')}</span>
+        <span className="mt-plan-mstag" data-role="plan-card-ms">{c.lane} · {c.ms}</span>
+      </div>
+      <div className="mt-dc-q" data-role="decision-question"><span className="mono dim">{c.critId}</span> {c.text}</div>
+      {c.check ? <div className="mt-dc-why" data-role="plan-card-check">{t('planContract.check', { check: c.check })}</div> : null}
+      <div className="mt-dc-why">{c.ms}{c.msTitle ? ' · ' + c.msTitle : ''}</div>
+      {note != null ? (
+        <div className="mt-ut-acts" data-role="crit-card-memo">
+          <input autoFocus className="mt-dc-input" data-field="crit-card-note" value={note} maxLength={200} placeholder={t('userTasks.notePh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') run(critCheckOp(c.critId, false, note), t('planContract.failCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent')); if (e.key === 'Escape') setNote(null); }} />
+          <button type="button" className="mt-btn small" data-action="crit-card-fail-send" disabled={busy} onClick={() => run(critCheckOp(c.critId, false, note), t('planContract.failCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent'))}>{t('userTasks.fail')}</button>
+          <button type="button" className="mt-btn small ghost" data-action="crit-card-fail-cancel" onClick={() => setNote(null)}>×</button>
+        </div>
+      ) : (
+        <div className="mt-ut-acts">
+          <button type="button" className="mt-btn small primary" data-action="crit-card-ok" disabled={busy} title={t('planContract.okTitle')} onClick={() => run(critCheckOp(c.critId, true), t('planContract.okCardToast', { lane: c.lane, id: c.critId }), t('userTasks.s.checkSent'))}>{t('userTasks.ok')}</button>
+          <button type="button" className="mt-btn small" data-action="crit-card-fail" disabled={busy} onClick={() => setNote('')}>{t('userTasks.fail')}</button>
+          <button type="button" className="mt-btn small" data-action="plan-card-board" data-plan-anchor="1" onClick={(e) => openPlanBoard(c.planId, e.currentTarget)}>{t('plan.card.board')}</button>
+          {snz ? <span className="mt-ut-snooze" data-role="snooze-menu">
+            <button type="button" className="mt-btn small" data-action="snooze-hour" disabled={busy} onClick={() => run(snoozeOp(c.critId, tm.hour), t('plan.card.snoozed', { id: c.critId, when: whenText(tm.hour) }), t('userTasks.s.snoozed', { when: whenText(tm.hour) }))}>{t('userTasks.snoozeHour')}</button>
+            <button type="button" className="mt-btn small" data-action="snooze-morning" disabled={busy} onClick={() => run(snoozeOp(c.critId, tm.morning), t('plan.card.snoozed', { id: c.critId, when: whenText(tm.morning) }), t('userTasks.s.snoozed', { when: whenText(tm.morning) }))}>{t('userTasks.snoozeMorning')}</button>
+            <button type="button" className="mt-btn small ghost" data-action="snooze-cancel" onClick={() => setSnz(false)}>×</button>
+          </span> : <button type="button" className="mt-btn small ghost" data-action="plan-card-snooze" disabled={busy} onClick={() => setSnz(true)}>{t('userTasks.snooze')}</button>}
+        </div>
+      )}
     </div>
   );
 }

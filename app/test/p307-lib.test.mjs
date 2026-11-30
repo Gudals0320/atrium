@@ -82,7 +82,7 @@ test('연결: 맵 폴더 머리 칩(가볍게 열림 넘김), 휴대폰 뿌리�
   assert.match(pm, /<PhoneLaneChip wsKey=\{r\.key\} lite=\{plan\.lite\} \/>/);
   assert.match(read('Phone.jsx'), /<PhonePlanSheet \/>/);
   const plan = read('Plan.jsx');
-  assert.equal((plan.match(/openPlanBoard\((c|m)\.planId, e\.currentTarget\)/g) || []).length, 2, '실행 카드와 n개 더 줄');
+  assert.equal((plan.match(/openPlanBoard\((c|m)\.planId, e\.currentTarget\)/g) || []).length, 3, '실행 카드·사람 몫 기준 카드(P505)와 n개 더 줄');
   const st = read('store.js');
   assert.match(st, /export function openPlanBoard\(planId, anchor = null\) \{\r?\n  if \(phonePlanHosts > 0\)/);
 });
