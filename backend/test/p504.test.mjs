@@ -18,9 +18,9 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { parsePlanArgs, writeLines, showLines } from '../src/plan-cli.mjs';
 import { LaneDrive, LANE_SID, isLaneCard, wakeText } from '../src/lane-drive.mjs';
+import { ResourceGuard } from '../src/resource-guard.mjs';
 import { cardOf, cardsOf, phoneRoute, phoneHandlers, PhoneFeed } from '../src/phone.mjs';
 import { clip } from '../src/text.mjs';
-import { ResourceGuard } from '../src/resource-guard.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p504-'));
@@ -187,16 +187,28 @@ test('P504 C10 레인에 달린 결정 카드는 lane { planId, kind }를, 약�
   assert.equal('owner' in cardOf(weak).guard, false, '정해 둔 칸만');
 });
 
-test('P504 C10 자원·PC 카드와 그 밖의 카드는 휴대폰 꼴이 고치기 전과 바이트까지 같다', () => {
+test('P504 C10 자원·PC 카드와 그 밖의 카드는 휴대폰 꼴이 고치기 전과 바이트까지 같다(자원 카드는 판의 ResourceGuard가 만든 진짜 카드)', async () => {
+  const B = await board();
+  try {
+    const w = B.add('w1');
+    const G = new ResourceGuard(B.b, { monitor: null });
+    const now = Date.now();
+    const pc = G.makePcCard({ pct: 97, since: now - 60_000, ms: 60_000, top: [{ name: 'node', pid: 4, cpuPct: 90, prio: 8, session: null }] }, now);
+    const run = G.makeCard(w, { kind: 'runaway', reasons: [{ type: 'cpu', pct: 99 }], top: { name: 'node', pid: 5, cpuPct: 99, memMB: 300, agent: true }, state: 'working' });
+    const open = B.b.decisions.openAll();
+    const real = [pc, run].map((c) => open.find((d) => d.id === c.id));
+    assert.ok(real.every(Boolean) && real.every((d) => d.kind === 'guard' && d.guard && !isLaneCard(d)));
+    for (const d of real) { assert.equal(JSON.stringify(cardOf(d)), JSON.stringify(cardOfBefore(d)), 'card ' + d.id); assert.equal('guard' in cardOf(d), false); }
+    const tap = phoneTap(B);
+    B.b.decisions.changed();
+    for (const d of real) assert.equal(JSON.stringify(tap.lastCards().find((c) => c.id === d.id)), JSON.stringify(cardOfBefore(d)), '휴대폰 길 card ' + d.id);
+  } finally { await B.stop(); }
   const list = [
-    { id: 1, kind: 'guard', sessionId: '@pc', name: 'PC', question: 'PC가 바쁩니다', options: [], why: null, createdAt: 1, guard: { kind: 'pc', pct: 97, ms: 60000, top: [] } },
-    { id: 2, kind: 'guard', sessionId: 's1', name: 'w1', question: '폭주', options: [], why: null, createdAt: 2, guard: { kind: 'cpu', pid: 4, cpuPct: 99 } },
     { id: 3, kind: 'decide', sessionId: 's1', name: 'w1', question: 'q?', options: ['a'], why: '길게 '.repeat(200), createdAt: 3, auto: true, deferred: true },
     { id: 4, kind: 'later', sessionId: 's1', name: 'w1', question: 'l', options: null, createdAt: 4, cond: '조건', wakeAt: 9 },
     { id: 5, kind: 'check', sessionId: 's1', name: 'w1', question: 'c', options: [], createdAt: 5, tell: true, timing: 'next' },
   ];
   for (const d of list) assert.equal(JSON.stringify(cardOf(d)), JSON.stringify(cardOfBefore(d)), 'card ' + d.id);
-  assert.equal(JSON.stringify(cardsOf(list)), JSON.stringify(list.map(cardOfBefore)));
 });
 
 // ---------- C1·C2 막는 카드 두 갈래 ----------
@@ -398,7 +410,9 @@ test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명�
   const pendingSeen = new Set();
   for (const c of cmds) {
     const a = argv(c); assert.equal(a[0], 'atrium', c);
-    const verb = a[1]; assert.ok(VERB_NAMES.includes(verb), c + ': 동사 ' + verb);
+    const verb = a[1];
+    if (verb === 'help') { assert.ok(VERB_NAMES.includes(a[2]), c + ': help의 동사 ' + a[2]); continue; } // atrium help <동사>는 CLI가 늘 받는다
+    assert.ok(VERB_NAMES.includes(verb), c + ': 동사 ' + verb);
     if (verb === 'plan') {
       const pending = P503_PENDING_WORDS.includes(a[2]) || a.some((x) => P503_PENDING_FLAGS.includes(x));
       let ok = true; try { parsePlanArgs(a.slice(2).map((x) => x.replace(/^<([^|>]+)[^>]*>$/, (m, v) => (v === '번호' ? '1' : 'M1')))); } catch { ok = false; }
@@ -537,5 +551,95 @@ test('P504 판의 만드는 차례에서 깨우는 글이 들어가면 흔적을
     await until(() => wakes(lead).length === 1);
     await until(() => wakeRows(B, planId).length === 1);
     assert.equal(wakeRows(B, planId)[0].summary, '보드가 깨움: @lead, 바뀜 1');
+  } finally { await B.stop(); }
+});
+
+// ---------- 리드 확인 1: 자동 카드가 다른 막는 조건을 건너뛰지 않는다 ----------
+const BLOCKS = [
+  ['맡긴 일이 돎', 'units', (B, lead) => { const w = B.add('w9'); B.b.store.insertUnit({ id: 'ux9', from: lead.sessionId, to: w.sessionId, origin: 'child', spec: 'x', status: 'open', createdAt: Date.now() }); return () => B.b.store.updateUnit('ux9', { status: 'done', closedAt: Date.now() }); }],
+  ['줄 선 전달', 'queued', (B, lead) => { const q = B.b.queue; const pend = q.pending.bind(q); q.pending = (sid) => (sid === lead.sessionId ? 1 : pend(sid)); return () => { q.pending = pend; }; }],
+  ['하위의 질문 창', 'child_ask', (B, lead) => { const w = B.add('w8'); w.rt.askRoute = { key: 'k', parentId: lead.sessionId, since: Date.now(), escalated: null }; return () => { w.rt.askRoute = null; }; }],
+  ['할 일 정리가 도는 중', 'settling', (B, lead) => { const t = B.b.decisions.tidying; t.set(lead.sessionId, (t.get(lead.sessionId) || 0) + 1); return () => t.set(lead.sessionId, t.get(lead.sessionId) - 1); }],
+];
+for (const [what, why, make] of BLOCKS) {
+  test('P504 리드 확인 1: 자동 카드가 열려 있어도 ' + what + '이면 모인 것 깨우기를 막는다(풀리면 깨운다)', async () => {
+    const B = await board();
+    try {
+      const { lead, planId } = await lane(B);
+      const auto = card(B, lead, { kind: 'decide', auto: true });
+      const undo = make(B, lead);
+      assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId, { wake: true }), why);
+      assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId), 'card', '재촉 갈래는 카드가 먼저 막는다');
+      await check(B, planId, ['M1.1']);
+      await tick(500);
+      assert.equal(wakes(lead).length, 0);
+      undo(); B.b.laneDrive.poke();
+      await until(() => wakes(lead).length === 1);
+      endCard(B, auto);
+    } finally { await B.stop(); }
+  });
+}
+
+// ---------- 리드 확인 2: 카드에 답하는 것도 사람 입력(연속 깨운 수 0) ----------
+test('P504 리드 확인 2: 사람이 그 관리자의 카드에 답하면(결정·했음·확인) 연속 깨운 수가 0이 된다. 무시·미루기는 아니다', async () => {
+  const B = await board();
+  try {
+    const { lead } = await lane(B);
+    const LD = B.b.laneDrive; const D = B.b.decisions;
+    const runs = [
+      ['결정 답', { kind: 'decide' }, (d) => D.answer({ id: d.id, answer: '예' }, null), true],
+      ['했음', { kind: 'do', tell: true }, (d) => D.did({ id: d.id }, null), true],
+      ['확인', { kind: 'check' }, (d) => D.checked({ id: d.id, ok: true }, null), true],
+      ['무시', { kind: 'decide' }, (d) => D.ignore({ id: d.id }, null), false],
+      ['미루기', { kind: 'decide' }, (d) => D.snooze({ id: d.id, until: Date.now() + 3_600_000 }, null), false],
+    ];
+    for (const [what, extra, act, resets] of runs) {
+      LD.setWakes(lead.sessionId, 5);
+      const d = card(B, lead, extra);
+      act(d);
+      assert.equal(LD.wakesOf(lead.sessionId), resets ? 0 : 5, what);
+    }
+  } finally { await B.stop(); }
+});
+
+test('P504 리드 확인 2: 자동 카드에 답이 늦어도 사람이 카드에 답하면 상한 카드까지 가지 않는다(확인된 합침으로 거듭 깨움)', async () => {
+  const B = await board({ drive: { cap: 2 } });
+  try {
+    const { lead, planId } = await lane(B);
+    const LD = B.b.laneDrive;
+    const r = () => B.b.store.getPlan(planId);
+    const wakeEvs = () => evs(B.b, 'lane_wake').length;
+    card(B, lead, { kind: 'decide', auto: true }); // 사람이 늦게 답하는 자동 카드(깨우기를 막지 않는다)
+    LD.gatherWork(r(), [['work:M1.1', 'M1.1 @w1 병합됨']]);
+    await until(() => wakeEvs() === 1 && lead.texts.length === 1);
+    const hand = card(B, lead, { kind: 'check', timing: 'next' }); // --no-wait 확인 카드(깨우기를 막지 않는다)에 사람이 답한다
+    B.b.decisions.checked({ id: hand.id, ok: true }, null);
+    assert.equal(LD.wakesOf(lead.sessionId), 0, '답이 수를 0으로');
+    await tick(300);
+    LD.gatherWork(r(), [['work:M1.2', 'M1.2 @w1 병합됨']]);
+    await until(() => wakeEvs() === 2 && lead.texts.length === 2);
+    LD.gatherWork(r(), [['work:M1.3', 'M1.3 @w2 병합됨']]);
+    await until(() => wakeEvs() === 3 && lead.texts.length === 3);
+    assert.equal(laneCards(B).length, 0, '상한 카드 없음(답이 수를 0으로)');
+  } finally { await B.stop(); }
+});
+
+// ---------- 리드 확인 3: 사람이 미룬 손 카드 ----------
+test('P504 리드 확인 3: 사람이 미룬 손 카드는 모인 것 깨우기를 막지 않고, 재촉·멈춤 갈래는 그대로 막는다', async () => {
+  const B = await board({ drive: { nudgeMs: 250 } });
+  try {
+    const { lead, planId } = await lane(B);
+    const LD = B.b.laneDrive;
+    const d = card(B, lead, { kind: 'decide' });
+    assert.equal(LD.blockedWhy(lead.sessionId, { wake: true }), 'card', '미루기 전에는 막는다');
+    B.b.decisions.snooze({ id: d.id, until: Date.now() + 3_600_000 }, null);
+    assert.equal(LD.blockedWhy(lead.sessionId, { wake: true }), null, '미룬 카드는 깨우기를 막지 않는다');
+    assert.equal(LD.blockedWhy(lead.sessionId), 'card', '재촉·멈춤 갈래는 막는다');
+    await tick(700);
+    assert.equal(wakes(lead).length, 0, '모인 것 없이는 재촉하지 않는다(미룬 카드가 막음)');
+    await check(B, planId, ['M1.1']);
+    await until(() => wakes(lead).length === 1);
+    assert.match(wakes(lead)[0], /쉬는 동안 레인이 바뀌었다/);
+    assert.match(wakes(lead)[0], /사람에게 물은 것 1개는 아직 답이 없다/);
   } finally { await B.stop(); }
 });

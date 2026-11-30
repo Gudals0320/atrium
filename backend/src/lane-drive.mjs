@@ -26,7 +26,7 @@
 // - 재기: 이벤트 lane_wake { planId, why: progress | nudge, wakes }, lane_stall { planId, why }, lane_orphan { planId }.
 // - P504(레인 개편 M2.3, 설계 lane-rework s2-contract 1절): 막는 카드를 두 갈래로 센다. 모인 것 깨우기(진행 깨우기)는 관리자가 손으로 만든
 //   답 기다리는 카드(atrium ask·todo --check·--tell) 가운데 --no-wait(timing next)가 아닌 것만 막는다. 자동 카드(할 일 정리·규칙)와 --no-wait 카드는
-//   막지 않고, 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다" 한 줄을 싣는다(사람과 대화하는 관리자의 답이 질문으로 끝나 자동 카드가 열리면
+//   막지 않고(사람이 미룬 손 카드도 막지 않는다: "나중에"다), 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다" 한 줄을 싣는다(사람과 대화하는 관리자의 답이 질문으로 끝나 자동 카드가 열리면
 //   깨우기가 늘 막혔다). 멈춤 재촉·멈춤 판정은 그대로 모든 답 기다리는 카드가 막는다(사람을 기다리는 것은 멈춤이 아니다). 조건이 풀린 때도 갈래마다 센다.
 // - P504 깨운 흔적: 깨우는 글이 들어가면(confirmed·unconfirmed) 레인마다 바뀜 기록(plan_log)에 op wake 한 줄("보드가 깨움: @관리자, 바뀜 n" /
 //   "보드가 재촉함: @관리자")과 plan.changed 한 번. rev는 올리지 않고(P500 일 줄과 같은 길) 서명·모으기에 들어가지 않는다. 실패·취소된 글은 줄을 쓰지 않는다.
@@ -316,7 +316,8 @@ export class LaneDrive {
     if (state === 'exited') return 'exited';
     let cards = [];
     try { cards = this.store().openDecisions(owner); } catch {}
-    if (cards.some((d) => waitsAnswer(d) && (!o.wake || (!d.auto && d.timing !== 'next')))) return 'card';
+    const later = (d) => { try { return !!(b.decisions && b.decisions.isDeferred && b.decisions.isDeferred(d)); } catch { return false; } }; // P504: 사람이 미룬(나중에) 카드
+    if (cards.some((d) => waitsAnswer(d) && (!o.wake || (!d.auto && d.timing !== 'next' && !later(d))))) return 'card';
     try { if (b.decisions && b.decisions.settling && b.decisions.settling(owner)) return 'settling'; } catch {} // 턴 끝 답을 자동 카드로 정하는 중
     for (const c of b.sessions.values()) { const r = c.rt && c.rt.askRoute; if (r && r.parentId === owner && !r.escalated) return 'child_ask'; }
     try { if (this.store().openUnitsFromCount(owner) > 0) return 'units'; } catch {}
