@@ -624,20 +624,16 @@ test('P501 지시 MUST3 켠 레인을 관리하지 않는 세션으로 가는 �
     await lane(B);
     const other = B.add('other');
     await tick(300);
-    const st = B.b.store; const st0 = st.st.bind(st); let q = 0;
-    st.st = (sql) => { if (/\bplans\b|plan_drive/.test(sql)) q++; return st0(sql); };
+    B.b.laneDrive.stop(); // 판정 시계의 질의는 빼고 전달 길만 센다
+    const st = B.b.store; const st0 = st.st.bind(st); let n = 0;
+    st.st = (sql) => { if (/\bplans\b|plan_drive/.test(sql)) n++; return st0(sql); };
     try {
-      for (let i = 0; i < 5; i++) B.b.planNotes.attach(other.sessionId, 'dz' + i);
+      for (let i = 0; i < 5; i++) assert.equal(B.b.planNotes.attach(other.sessionId, 'dz' + i), null);
       B.b.queue.enqueue(other.sessionId, '보통 글', { origin: { kind: 'human' } });
       await until(() => other.texts.length === 1);
-      // 판정 시계는 따로 돈다: 그 수는 빼고 전달 길만 본다
       assert.equal(B.b.laneDrive.takeFor(other.sessionId), null);
     } finally { st.st = st0; }
-    const LD = B.b.laneDrive; const ev = LD.evaluate.bind(LD); let n = 0;
-    st.st = (sql) => { if (/\bplans\b|plan_drive/.test(sql)) n++; return st0(sql); };
-    try { B.b.planNotes.attach(other.sessionId, 'dq'); LD.takeFor(other.sessionId); } finally { st.st = st0; }
     assert.equal(n, 0, '켠 레인이 없는 세션은 표를 읽지 않는다');
-    assert.ok(ev);
   } finally { await B.stop(); }
 });
 
@@ -665,8 +661,9 @@ test('P501 지시 MUST5 멈춘 레인 깨우기는 판정도 넣기도 하지 �
     assert.equal(wakes(lead).length, 0);
     assert.equal(B.b.laneDrive.wake(lead.sessionId, [{ r: B.b.store.getPlan(planId), row: B.b.laneDrive.row(planId), sig: 's', why: 'progress' }]), null);
     const src = fs.readFileSync(path.join(HERE, '..', 'src', 'backend.mjs'), 'utf8');
-    const stop = src.slice(src.indexOf('  async stop('), src.indexOf('this.queue.stop();', src.indexOf('  async stop(')));
-    assert.match(stop, /this\.laneDrive\.stop\(\)/, '대기열을 멈추기 전에 레인 깨우기를 멈춘다');
+    const s0 = src.indexOf('  async stop(');
+    const stop = src.slice(s0, src.indexOf('await ', s0));
+    assert.match(stop, /this\.laneDrive\.stop\(\)/, 'stop()의 첫 await 전에(그 사이 시계가 넣지 않게) 레인 깨우기를 멈춘다');
   } finally { await B.stop(); }
 });
 
@@ -704,5 +701,44 @@ test('P501 지시 8·9a·10: 레인 보기의 drive(참거짓)·stalled(멈춤 �
     assert.equal(typeof card.question, 'string');
     assert.match(laneCardText({ no: 1, name: '수집', why: 'no_progress', open: 1, owner: 'lead' }, 'en'), /\. 1 open item\.$/);
     assert.match(laneCardText({ no: 1, name: '수집', why: 'no_progress', open: 2, owner: 'lead' }, 'en'), /\. 2 open items\.$/);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 ready3-2 같은 세션의 할 일 정리가 겹치면 마지막 것이 끝날 때까지 settling', async () => {
+  const B = await board();
+  try {
+    const lead = B.add('lead');
+    const waits = [];
+    B.b.todoTidy = { on: () => true, ask: () => new Promise((r) => waits.push(r)) };
+    const D = B.b.decisions;
+    lead.rt.lastAnswerAt = Date.now();
+    D.autoTurn(lead, '두 갈래가 있습니다. 이대로 갈까요, 멈출까요?', 0);
+    D.autoTurn(lead, '두 갈래가 있습니다. 이대로 갈까요, 멈출까요?', 0);
+    assert.equal(waits.length, 2);
+    assert.equal(D.settling(lead.sessionId), true);
+    waits[0]({ cards: [] }); await tick(20);
+    assert.equal(D.settling(lead.sessionId), true, '첫 정리가 끝나도 둘째가 남았다');
+    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId), 'settling');
+    waits[1]({ cards: [] }); await tick(20);
+    assert.equal(D.settling(lead.sessionId), false);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 ready3-3 재촉의 턴이 사람의 답(working → waiting → ready)을 거쳐 끝나도 턴 끝으로 보고 멈춤을 판정한다', async () => {
+  const B = await board({ drive: { nudgeMs: 250 } });
+  try {
+    const lead = B.add('lead');
+    lead.agent = (text) => { // 재촉을 받아 일하다 권한 질문에서 사람의 답을 기다렸다가 끝내는 관리자(레인은 바꾸지 않음)
+      lead.texts.push(text);
+      applyHook(lead.rt, { hook_event_name: 'UserPromptSubmit', prompt: text }); B.b.queue.onUserPromptSubmit(lead.sessionId, text); applyTermStatus(lead.rt, 'working'); B.b.broadcastSession(lead);
+      setTimeout(() => { lead.rt.pendingAsk = { kind: 'permission', tool: 'Bash' }; B.b.broadcastSession(lead); }, 60);
+      setTimeout(() => { lead.rt.pendingAsk = null; applyHook(lead.rt, { hook_event_name: 'Stop', last_assistant_message: '확인' }); applyTermStatus(lead.rt, 'idle'); B.b.broadcastSession(lead); }, 160);
+    };
+    const { planId } = await lane(B, { lead });
+    await until(() => wakes(lead).length === 1, 4000);
+    await until(() => deriveState(lead.rt).state === 'waiting');
+    await until(() => !!B.b.plans.view(B.b.store.getPlan(planId)).stalled, 1500);
+    assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled.why, 'no_progress');
+    assert.equal(cards(B).length, 1);
   } finally { await B.stop(); }
 });

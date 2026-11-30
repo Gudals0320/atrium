@@ -225,6 +225,7 @@ export class LaneDrive {
     if (prev === st) return;
     if (st === 'working' && prev !== 'working' && !HUMAN.has(prev)) this.turnStart.set(sid, this.now());
     if (prev === 'working' && (st === 'ready' || st === 'error')) this.turnEnd.set(sid, this.now());
+    if (HUMAN.has(prev) && (st === 'ready' || st === 'error') && (this.turnStart.get(sid) || 0) > (this.turnEnd.get(sid) || 0)) this.turnEnd.set(sid, this.now()); // 사람의 답을 거쳐 끝난 턴(working → waiting → ready)도 턴 끝
     this.poke();
   }
   onClosed(s) { const id = s && (s.sessionId || s); this.prev.delete(id); this.clearSince.delete(id); this.poke(); }
