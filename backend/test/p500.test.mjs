@@ -1,5 +1,5 @@
 // P500 단위 시험: 레인 항목 ↔ 일 단위 이음(lane-work.mjs, --item). 레인 개편 M1.1(지시 lane-rework p500-lane-link.md).
-// C6: --item 없는 일의 머리·전달 글·done 알림은 고치기 전 코드(1d213e26 위 dev fca08600)에서 뽑은 바이트와 같다.
+// C6: --item 없는 일의 머리·전달 글·done 알림(붙잡아 둔 일·깨우며 맡긴 일 포함)은 고치기 전 코드(dev b2c4d7bc)에서 같은 시나리오로 뽑은 바이트와 같다.
 // C7: 붙잡아 둔 일에 이음이 있어도 시도는 한 번(P369), 레인 갈고리는 pump·세션 방송·대기열을 부르지 않는다, 사람 알림(P306)은 그대로.
 // C2~C5: 합침은 판이 확인한 ok만, 거절, 항목 여럿·일 여럿·다시 엶, 실패·끊김. 지시 3·6·7: 항목 ID 바뀜·고아 이음, 워크트리 done은 곧바로 병합 중, 다른 워크스페이스 하위.
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p304 시험의 틀). herdr·hc와 claude 없이 돈다.
@@ -119,6 +119,7 @@ import { logLines } from '../src/plan-cli.mjs';
 
 // ---------- C6: --item 없는 일의 머리·전달 글·done 알림(고치기 전 코드에서 뽑은 바이트) ----------
 const norm = (s) => String(s).replace(/\bu[0-9a-f]{6}\b/g, 'uX').replace(/\bt[0-9a-f]{8}\b/g, 'tX');
+const normD = (s) => norm(s).replace(/\bd[0-9a-f]{8,}\b/g, 'dX');
 const lastTo = (b, s) => { const rows = b.store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(s.sessionId); return rows.length ? rows[rows.length - 1].text : null; };
 async function c6Scenario() {
   const { b, add, stop } = await board();
@@ -147,6 +148,25 @@ async function c6Scenario() {
     await b.branch.verbs.prompt(lead, { name: 'cx', text: '셋째 일' });
     await until(() => cx.texts.length >= 1);
     out.codexText = norm(cx.texts[0]);
+    // 붙잡아 둔 일(다른 위 세션의 열린 시도가 끝난 뒤 판이 넣는다)
+    const H = add('head'); const w = add('w', { workMs: 60 });
+    b.branch.setRelation(H, w, 'sub', { quiet: true });
+    await b.branch.verbs.prompt(H, { name: 'w', text: '먼저 일' });
+    b.branch.setRelation(H, w, 'none', { quiet: true });
+    b.branch.setRelation(lead, w, 'sub', { quiet: true });
+    const hr = await b.branch.verbs.prompt(lead, { name: 'w', text: '붙잡아 둘 일' });
+    out.heldResp = normD(JSON.stringify({ unit: hr.unit, delivery: hr.delivery, deliveryId: hr.deliveryId }));
+    await until(() => w.texts.length >= 1);
+    await U(b).doneVerb(w, { result: 'ok', text: '먼저 끝' });
+    await until(() => w.texts.length >= 2);
+    out.heldText = norm(w.texts[1]);
+    // 깨우며 맡긴 일(atrium child <잠든 하위 이름> --prompt의 길, wakeAgent)
+    const z = add('z');
+    b.branch.setRelation(lead, z, 'sub', { quiet: true });
+    const wk = await b.branch.wakeAgent(lead, { name: 'z', prompt: '깨우며 맡긴 일' });
+    out.wakeResp = JSON.stringify({ keys: Object.keys(wk.firstPrompt), woke: wk.woke }); // 상태(queued 등)는 때에 따라 다르다
+    await until(() => z.texts.length >= 1);
+    out.wakeText = norm(z.texts[0]);
   } finally { await stop(); }
   return out;
 }
@@ -158,16 +178,20 @@ const GOLDEN = {
   "doneOkNotice": "[Atrium 보드] @w1가 일 uX(\"첫 일: 파일 하나를 고친다\")을 닫았다: ok\n고쳤다. 시험 통과",
   "promptText": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 uX이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.\n\n둘째 일: 다른 파일",
   "doneFailNotice": "[Atrium 보드] @w1가 일 uX(\"둘째 일: 다른 파일\")을 닫았다: failed\n못 했다: 파일이 없다",
-  "codexText": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 uX이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다. 여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.\n\n셋째 일"
+  "codexText": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 uX이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다. 여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.\n\n셋째 일",
+  "heldResp": "{\"unit\":{\"id\":\"uX\",\"kind\":\"new\",\"held\":true,\"ahead\":1},\"delivery\":{\"status\":\"queued\",\"reason\":\"unit_wait\"},\"deliveryId\":null}",
+  "heldText": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 uX이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.\n\n붙잡아 둘 일",
+  "wakeResp": "{\"keys\":[\"deliveryId\",\"status\",\"unit\"],\"woke\":false}",
+  "wakeText": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 uX이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.\n\n깨우며 맡긴 일"
 };
 
-test('P500 C6 --item 없는 일: 머리·전달 글·done 알림·item·done 응답이 고치기 전과 바이트로 같다', async () => {
+test('P500 C6 --item 없는 일: 머리·전달 글·done 알림·item·done 응답·붙잡아 둔 일·깨우며 맡긴 일이 고치기 전과 바이트로 같다', async () => {
   const now = await c6Scenario();
   for (const k of Object.keys(GOLDEN)) assert.equal(now[k], GOLDEN[k], k);
 });
 
 // ---------- 공통: 레인 하나와 항목 ----------
-const plan = (b, s, body) => b.branch.dispatch('plan', s, body);
+const plan = async (b, s, body) => b.branch.dispatch('plan', s, body);
 async function laneSetup(b, lead, name = '개편') {
   const n = await plan(b, lead, { action: 'new', name });
   await plan(b, lead, { action: 'op', plan: name, ops: [{ op: 'ms', code: 'M1', title: '이음' }, { op: 'itemAdd', ms: 'M1', text: '백엔드 이음' }, { op: 'itemAdd', ms: 'M1', text: '창' }, { op: 'ms', code: 'M2', title: '깨우기' }, { op: 'itemAdd', ms: 'M2', text: '서명' }] });
@@ -327,6 +351,18 @@ test('P500 C5 done failed는 실패, 세션이 닫히면 끊김(줄 선 일도),
     await until(() => view(b, pid).work['M1.2'].state === 'cancelled');
     assert.deepEqual(workLog(b, pid).map((l) => l.summary), ['M1.1 @w1 맡김(@lead)', 'M1.1 @w1 실패', 'M1.2 @w2 맡김(@lead)', 'M1.2 @w2 끊김']);
     assert.equal(unitLaneState({ status: 'open' }), 'assigned');
+    // 줄 선 일(다른 위 세션의 열린 시도 뒤에 붙잡아 둔 일)도 세션이 닫히면 끊김
+    const H = add('head'); const w3 = add('w3');
+    b.branch.setRelation(H, w3, 'sub', { quiet: true });
+    await b.branch.verbs.prompt(H, { name: 'w3', text: '먼저 일' });
+    b.branch.setRelation(H, w3, 'none', { quiet: true });
+    b.branch.setRelation(lead, w3, 'sub', { quiet: true });
+    const q = await b.branch.verbs.prompt(lead, { name: 'w3', text: '줄 설 일', items: ['M2.1'] });
+    assert.equal(q.unit.held, true);
+    assert.equal(view(b, pid).work['M2.1'].state, 'assigned');
+    b.closeSession(w3, 'test');
+    await until(() => view(b, pid).work['M2.1'].state === 'cancelled');
+    assert.equal(b.store.triesOfUnit(q.unit.id).length, 0, '한 번도 넣지 않은 줄 선 일');
     b.closeSession(w1, 'test');
     await tick(50);
     assert.equal(view(b, pid).work['M1.1'].state, 'failed', '닫힌 일은 끊김이 되지 않는다');
@@ -525,4 +561,119 @@ test('P500 CLI: --item 되풀이·쉼표가 요청 몸으로, 응답에 레인 �
     const js = JSON.parse((await runCli(['plan', '--json'], envOf(b, lead))).stdout);
     assert.equal(js.work['M1.1'].state, 'assigned');
   } finally { srv.close(); await stop(); }
+});
+
+test('P500 지시 MUST1 레인 보기는 이음 수와 상관없이 같은 수의 질의, 합치기 일 찾기는 source_unit 색인', async () => {
+  const { b, add, stop } = await board();
+  try {
+    const lead = add('lead');
+    const pid = await laneSetup(b, lead);
+    const st = b.store; const big = 'x'.repeat(2048);
+    const mk = (i, item, status) => {
+      const u = { id: 'ua' + i, from: lead.sessionId, to: 'sess-' + (i % 3), origin: 'child', spec: big, status, createdAt: 1000 + i, closedAt: status === 'open' ? null : 2000 + i };
+      st.insertUnit(u); st.addUnitLane({ unitId: u.id, planId: pid, item, at: 1000 + i });
+      if (status === 'done' && i % 2) st.insertUnit({ id: 'um' + i, from: lead.sessionId, to: 'm', origin: 'merge', spec: 's', status: i % 4 === 1 ? 'done' : 'open', createdAt: 3000 + i, source: u.id, meta: i % 4 === 1 ? { merged: { contains: true } } : {} });
+    };
+    for (let i = 0; i < 2000; i++) st.insertUnit({ id: 'uo' + i, from: 'x', to: 'y', origin: 'child', spec: big, status: 'done', createdAt: i }); // 이음 없는 일
+    const count = () => { let n = 0; const orig = st.st; st.st = function (sql) { n++; return orig.call(this, sql); }; try { b.plans.view(st.getPlan(pid), { log: 0 }); } finally { delete st.st; } return n; };
+    for (let i = 0; i < 3; i++) mk(i, 'M1.1', 'done');
+    const few = count();
+    for (let i = 3; i < 300; i++) mk(i, ['M1.1', 'M1.2', 'M2.1'][i % 3], i % 5 ? 'done' : 'open');
+    const many = count();
+    assert.equal(many, few, '이음 300개도 3개와 같은 수의 질의(' + few + ')');
+    const t0 = Date.now(); const v = b.plans.view(st.getPlan(pid), { log: 0 }); const ms = Date.now() - t0;
+    assert.equal(v.work['M1.1'].units.length, 102); assert.ok(ms < 1000, ms + 'ms');
+    assert.equal(v.work['M1.1'].units.find((x) => x.unitId === 'ua3').state, 'merging', '열린 합치기 일');
+    assert.equal(v.work['M1.1'].units.find((x) => x.unitId === 'ua9').state, 'merged', '확인된 합치기 일');
+    assert.equal(v.work['M1.1'].units.find((x) => x.unitId === 'ua6').state, 'reported', '합치기 일 없음');
+    const qp = st.db.prepare("EXPLAIN QUERY PLAN SELECT * FROM work_units WHERE source_unit = ? AND origin = 'merge' ORDER BY created_at DESC LIMIT 1").all('ua1').map((r) => r.detail).join(' | ');
+    assert.match(qp, /work_units_source/);
+    assert.equal(b.plans.brief(st.getPlan(pid)).work, undefined, '목록(brief)에는 붙이지 않는다');
+  } finally { await stop(); }
+});
+
+test('P500 지시 MUST1 옛 DB(source_unit 열이 없던 표)에도 열을 더한 뒤 색인이 생기고, 다시 열어도 된다', () => {
+  const dir = tmp(); const f = path.join(dir, 'old.db');
+  { const s = new Store(f); s.db.exec('DROP INDEX IF EXISTS work_units_source'); s.db.exec('ALTER TABLE work_units DROP COLUMN source_unit'); s.close(); }
+  const s2 = new Store(f);
+  try { assert.ok(s2.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'work_units_source'").get()); } finally { s2.close(); }
+  const s3 = new Store(f); s3.close();
+});
+
+test('P500 지시 MUST2 레인 칸이 던져도 머리·done 알림·item은 그대로(레인 줄 없이), 이음 쓰기가 실패하면 일도 없다', async () => {
+  const { b, add, stop } = await board();
+  try {
+    const lead = add('lead');
+    const pid = await laneSetup(b, lead);
+    const L = U(b).lanes;
+    const boom = () => { throw new Error('lane boom'); };
+    L.headerTail = boom; L.doneLines = boom; L.itemView = boom; L.touch = boom;
+    const r = await b.branch.spawnChild(lead, { name: 'w1', prompt: '일', items: ['M1.1'], wait: false });
+    const w1 = b.sessions.get(r.sessionId);
+    await until(() => w1.texts.length >= 1);
+    assert.ok(w1.texts[0].split('\n')[0].endsWith('(지금 일 보기: `atrium item`).'), '꼬리 없이 머리');
+    assert.equal(U(b).item(w1).item.lane, undefined);
+    const d = await U(b).doneVerb(w1, { result: 'ok', text: '끝' });
+    assert.equal(d.claimedBy, 'queue');
+    await until(() => !!lastTo(b, lead));
+    assert.ok(lastTo(b, lead).endsWith('을 닫았다: ok\n끝'), '레인 줄 없이 알림은 간다');
+    assert.equal(b.store.unitLanes(d.unit).length, 1, '이음은 남았다');
+    b.store.addUnitLane = boom;
+    const n0 = unitsCount(b); const t0 = w1.texts.length;
+    const e = await b.branch.verbs.prompt(lead, { name: 'w1', text: '새 일', items: ['M1.2'] }).catch((x) => x);
+    assert.match(String(e && e.message), /lane boom/);
+    assert.equal(unitsCount(b), n0, '일이 없다'); await tick(100); assert.equal(w1.texts.length, t0, '아무것도 넣지 않았다');
+    assert.ok(!view(b, pid).work['M1.2']);
+  } finally { await stop(); }
+});
+
+test('P500 지시 SHOULD3 맡김 줄은 판의 이름(shownName)으로: 이름을 붙인 관리자의 "남이 바꾼 것"에 자기 줄이 없다', async () => {
+  const { b, add, stop } = await board();
+  try {
+    const lead = add('lead', { label: '리드' });
+    const pid = await laneSetup(b, lead);
+    await plan(b, lead, { action: 'show' });
+    await b.branch.spawnChild(lead, { name: 'w1', prompt: '일', items: ['M1.1'], wait: false });
+    const l = workLog(b, pid)[0];
+    assert.equal(l.summary, 'M1.1 @w1 맡김(@리드)'); assert.equal(l.by, '리드');
+    const sh = await plan(b, lead, { action: 'show' });
+    assert.ok(!sh.otherChanges.some((x) => x.op === 'work' && /맡김/.test(x.summary)), '자기 맡김 줄은 남이 바꾼 것이 아니다');
+  } finally { await stop(); }
+});
+
+test('P500 지시 SHOULD4 이음 옮기기는 레인 저장과 같은 트랜잭션: 저장이 실패하면 이음도 문서도 그대로', async () => {
+  const { b, add, stop } = await board();
+  try {
+    const lead = add('lead');
+    const pid = await laneSetup(b, lead);
+    await b.branch.spawnChild(lead, { name: 'w1', prompt: '일', items: ['M1.1'], wait: false });
+    const orig = b.store.renameUnitLanes;
+    b.store.renameUnitLanes = function (...a) { orig.apply(this, a); throw new Error('save boom'); };
+    const e = await plan(b, lead, { action: 'op', ops: [{ op: 'ms', code: 'M1', newCode: 'A1' }] }).catch((x) => x);
+    assert.match(String(e && e.message), /save boom/);
+    assert.deepEqual(b.store.planUnitLanes(pid).map((l) => l.item), ['M1.1'], '이음이 옮겨지지 않았다');
+    assert.ok(b.store.getPlan(pid).doc.milestones.some((m) => m.code === 'M1'), '레인 문서도 그대로');
+    delete b.store.renameUnitLanes;
+    await plan(b, lead, { action: 'op', ops: [{ op: 'ms', code: 'M1', newCode: 'A1' }] });
+    assert.deepEqual(b.store.planUnitLanes(pid).map((l) => l.item), ['A1.1']);
+  } finally { await stop(); }
+});
+
+test('P500 지시 SHOULD5 합치기 일이 done이어도 meta.merged(contains true)가 없으면 합침이 아니다', async () => {
+  assert.equal(unitLaneState({ status: 'done' }, { status: 'done', meta: {} }), 'reported');
+  assert.equal(unitLaneState({ status: 'done' }, { status: 'done', meta: { merged: { contains: false } } }), 'reported');
+  assert.equal(unitLaneState({ status: 'done' }, { status: 'done', meta: null }), 'reported');
+  assert.equal(unitLaneState({ status: 'done' }, { status: 'done', meta: { merged: { contains: true } } }), 'merged');
+  const { b, add, stop } = await board();
+  try {
+    const lead = add('lead');
+    const pid = await laneSetup(b, lead);
+    const r = await b.branch.spawnChild(lead, { name: 'w1', prompt: '일', items: ['M1.1'], wait: false });
+    const uid = U(b).item(b.sessions.get(r.sessionId)).item.id;
+    b.store.updateUnit(uid, { status: 'done', closedAt: Date.now() });
+    b.store.insertUnit({ id: 'umx', from: lead.sessionId, to: 'm', origin: 'merge', spec: 's', status: 'done', createdAt: Date.now(), source: uid, meta: { target: 'dev' } });
+    U(b).lanes.touch(uid);
+    assert.equal(view(b, pid).work['M1.1'].state, 'reported');
+    assert.ok(!workLog(b, pid).some((l) => /합침/.test(l.summary)));
+  } finally { await stop(); }
 });

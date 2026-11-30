@@ -12,6 +12,7 @@
 // - 기록 줄은 창(Plan.jsx)이 via agent면 "@by"로 보이므로 via 'agent', by = 이은 세션(맡김) 또는 맡은 세션(그 밖). 맡김 줄은 이은 세션이 관리자가 아니면 관리자 아님(manager 0).
 // - 체크는 저절로 하지 않는다(관리자와 사람이 한다). done의 꼴도 그대로다(위 세션이 받는 done 글 끝에 레인 한 줄만 붙는다).
 import { findItem } from './plan.mjs';
+import { shownName } from './session-label.mjs';
 import { clip } from './text.mjs';
 
 export const LANE_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled'];
@@ -64,12 +65,17 @@ export class LaneWork {
     }
     return { planId: r.planId, no: r.no, name: r.name, items, reopen };
   }
-  // 일에 잇는다(새 일이면 머리를 넣기 전에) → 새로 이은 항목 ID
-  link(unit, sel, caller) {
+  // 이음 줄만 쓴다 → 새로 이은 항목 ID. 새 일은 WorkUnits.create가 일 단위를 넣는 트랜잭션 안에서 부른다(실패하면 일도 없다)
+  addLinks(unit, sel, caller) {
     const st = this.store(); const at = Date.now();
-    const by = caller ? caller.name : null;
+    const by = caller ? shownName(caller) || caller.name : null;
     const added = [];
     for (const id of sel.items) if (st.addUnitLane({ unitId: unit.id, planId: sel.planId, item: id, reopen: !!sel.reopen[id], by, at })) added.push(id);
+    return added;
+  }
+  // 열린 일에 잇는다(이어지는 지시). 실패하면 던진다(부른 쪽은 글을 넣기 전이다) → 새로 이은 항목 ID
+  link(unit, sel, caller) {
+    const added = this.addLinks(unit, sel, caller);
     if (added.length) this.touch(unit.id, { linker: caller || null, only: added });
     return added;
   }
@@ -108,11 +114,12 @@ export class LaneWork {
     for (const { r, rows } of byPlan.values()) {
       const at = Date.now();
       const assigned = state === 'assigned' && linker;
-      const by = assigned ? linker.name : to;
+      const lname = assigned ? shownName(linker) || linker.name : null; // 다른 레인 쓰기와 같은 이름(관리자의 "남이 바꾼 것"에서 자기 줄이 빠지게)
+      const by = assigned ? lname : to;
       const manager = assigned ? r.owner === linker.sessionId : null;
       const changes = [];
       for (const l of rows) {
-        const summary = l.item + ' @' + to + ' ' + LANE_STATE_TEXT[state] + (assigned ? '(@' + linker.name + ')' : '');
+        const summary = l.item + ' @' + to + ' ' + LANE_STATE_TEXT[state] + (assigned ? '(@' + lname + ')' : '');
         st.addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'work', ref: l.item, summary, by, via: 'agent', manager });
         try { st.addEvent(u.to || null, 'lane_work', { planId: r.planId, item: l.item, unitId, state }); } catch {}
         changes.push({ op: 'work', ref: l.item, summary });
@@ -125,20 +132,23 @@ export class LaneWork {
 
   // ---------- 보기 ----------
   // 레인 보기에 붙는 칸 → { work: { <항목 ID>: { state, unitId, to, at, units: [{ unitId, to, state, at, closedAt, reopen }], reopened } }, reopened }
+  //   이음 수와 상관없이 질의 세 번(이음, 일들, 합치기 일들)과 세션 이름(세션마다 한 번)으로 센다. 보기는 plan.get·plan.changed·plan show마다 판의 주 스레드에서 돈다
   viewOf(r) {
     const st = this.store();
     const work = {}; let reopened = 0;
     const links = st.planUnitLanes(r.planId);
     if (!links.length) return { work, reopened };
-    const cache = new Map();
-    const unitOf = (id) => { if (!cache.has(id)) { const u = st.getUnit(id); cache.set(id, u ? { u, state: this.stateOf(id) } : null); } return cache.get(id); };
+    const units = new Map(st.planLaneUnits(r.planId).map((u) => [u.id, u]));
+    const merges = new Map(); for (const mu of st.planLaneMergeUnits(r.planId)) merges.set(mu.source, mu); // 차례가 만든 때라 마지막이 가장 나중 합치기 일(mergeUnitOf와 같다)
+    const names = new Map(); const nameOf = (id) => { if (!names.has(id)) names.set(id, this.nameOf(id)); return names.get(id); };
     for (const l of links) {
       const f = findItem(r.doc, l.item);
       if (!f) continue; // 지운 항목의 이음은 건너뛴다
-      const x = unitOf(l.unitId);
-      if (!x) continue;
+      const u = units.get(l.unitId);
+      if (!u) continue;
+      const state = unitLaneState(u, u.status === 'done' ? merges.get(u.id) || null : null);
       const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, at: 0, units: [], reopened: 0 });
-      w.units.push({ unitId: x.u.id, to: this.nameOf(x.u.to), state: x.state, at: x.u.createdAt, closedAt: x.u.closedAt, ...(l.reopen ? { reopen: true } : {}) });
+      w.units.push({ unitId: u.id, to: nameOf(u.to), state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) });
       if (l.reopen) { w.reopened++; reopened++; }
     }
     for (const w of Object.values(work)) {
@@ -186,6 +196,4 @@ export class LaneWork {
     }
     return out;
   }
-  // 항목 ID가 바뀌었다(plan-board.mjs write: ms --code, item --move)
-  repoint(planId, map) { if (map && Object.keys(map).length) try { return this.store().renameUnitLanes(planId, map); } catch (e) { if (this.b.log) this.b.log('lane repoint error', e && e.stack); } return 0; }
 }
