@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore, wsName, openPhonePlan, closePhonePlan, phonePlanHost, loadPlanDoc, planOp } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { agoText } from './lib/labels.js';
-import { checkOp, metricPct, chipText } from './lib/plans.js';
+import { checkOp, metricPct, chipText, critsOf } from './lib/plans.js';
+import { Crit } from './Plan.jsx'; // P505: 기준 줄(읽기 전용, 사람 몫 열린 기준만 됐다 / 안 됐다)
 import { phoneChip, sheetPick, sheetItems, sheetSteps } from './lib/phone-plan.js';
 
 const lanesOf = (st) => st.plans;
@@ -128,6 +129,7 @@ function Lane({ lane, t, say }) {
                 <span className="mono dim" data-role="pp-ms-count">{t('plan.progress', { done: ms.items.filter((x) => x.done).length, total: ms.items.length, n: ms.items.filter((x) => x.who === 'user' && !x.done).length })}</span>
                 <button type="button" className={`mt-pp-toggle${userOnly ? ' on' : ''}`} data-action="pp-user-only" aria-pressed={userOnly} onClick={() => setUserOnly((x) => !x)}><i aria-hidden="true" />{t('phonePlan.userOnly')}</button>
               </div>
+              {critsOf(ms).length ? <div className="mt-plan-crits mt-pp-crits" data-role="pp-crits">{critsOf(ms).map((c) => <Crit key={c.id} c={c} t={t} op={op} now={Date.now()} lane={lane} phone />)}</div> : null}
               <div className="mt-pp-items" data-role="pp-items">
                 {items.map((x) => <Item key={x.id} x={x} t={t} busy={busy} onToggle={() => op(checkOp(x.id, !x.done), x.done ? t('plan.unchecked', { id: x.id }) : t('plan.checked', { id: x.id }))} />)}
                 {!items.length && <div className="mt-pp-none">{userOnly ? t('phonePlan.noUserItems') : t('plan.noItems')}</div>}

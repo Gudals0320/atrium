@@ -14,9 +14,9 @@
 //   세션 카드·맵 카드 표식 옆에 "실어 보낼 답 n"(RideMark).
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GuardBody } from './Guard.jsx'; // P341: 폭주 카드
-import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드
+import { isPcCard, isLaneCard, laneCardView, agreeLaneOf } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드
 import { useStore, getState, setMissionOpen, toast, openPlanBoard, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, wsName } from './store.js';
-import { useT, errText } from './lib/i18n.js';
+import { useT, errText, tOr } from './lib/i18n.js';
 import { ago } from './lib/labels.js';
 import { usePlanCards, PlanCardRow, PlanMoreLine } from './Plan.jsx'; // P306: 목표 레인의 가상 "실행" 카드
 import { planCountFor, planCards } from './lib/plans.js';
@@ -153,7 +153,7 @@ function IgnoreBtn({ d, t, busy, setBusy }) {
   return <button type="button" className="mt-btn small ghost" data-action="decision-ignore" title={t('decisions.ignoreTitle')} disabled={busy} onClick={ignore}>{t('decisions.ignore')}</button>;
 }
 
-function DecideBody({ d, t, busy, setBusy, timing = null }) {
+function DecideBody({ d, t, busy, setBusy, timing = null, extra = null }) { // P505: extra = 합의 카드의 "레인 열기"(미루기·무시 줄 앞)
   const say = useSay();
   const [text, setText] = useState('');
   const name = nameOf(d);
@@ -176,7 +176,7 @@ function DecideBody({ d, t, busy, setBusy, timing = null }) {
         <input type="text" className="mt-dc-input" data-field="decision-text" value={text} maxLength={2000} placeholder={t('decisions.placeholder')} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={stop} />
         <button type="submit" className="mt-btn small primary" data-action="decision-send" disabled={busy || !answerReady(text)}>{t('decisions.send')}</button>
       </form>
-      <div className="mt-ut-acts"><Snooze d={d} t={t} busy={busy} setBusy={setBusy} /><IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} /></div>
+      <div className="mt-ut-acts">{extra}<Snooze d={d} t={t} busy={busy} setBusy={setBusy} /><IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} /></div>
       </div>
     </>
   );
@@ -245,6 +245,7 @@ function LaneBody({ d, t, busy, setBusy }) {
   return (
     <div className="mt-guard-body mt-lane-body" data-role="guard-body" data-scope="lane" data-why={v.why}>
       <div className="mt-guard-why" data-role="lane-why">{t(`planWork.laneWhy.${v.why}`)}</div>
+      {v.changes.length ? <LaneChanges changes={v.changes} t={t} /> : null}
       <div className="mt-ut-acts mt-guard-acts">
         <button type="button" className="mt-btn small primary" data-action="lane-open" data-plan-anchor="1" disabled={v.planId == null} title={t('planWork.laneOpenTitle')} onClick={(e) => openPlanBoard(v.planId, e.currentTarget)}>{t('planWork.laneOpen')}</button>
         <IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} />
@@ -253,18 +254,34 @@ function LaneBody({ d, t, busy, setBusy }) {
   );
 }
 
+// P505: 약해진 계약 카드의 바뀐 것과 까닭(휴대폰 MobileApp.jsx도 쓴다)
+export function LaneChanges({ changes, t }) {
+  return (
+    <ul className="mt-lane-changes" data-role="lane-changes" data-count={changes.length}>
+      {changes.map((c, i) => <li key={i} data-what={c.what}><b>{tOr(`planContract.what.${c.what}`, c.what || '?')}</b>{c.text ? <span>{c.text}</span> : null}{c.why ? <span className="dim" data-role="lane-change-why">{t('planContract.why', { why: c.why })}</span> : <span className="dim" data-role="lane-change-why">{t('planContract.noWhy')}</span>}</li>)}
+    </ul>
+  );
+}
+// P505: 합의 카드에 더하는 "레인 열기"(답은 지금 결정 카드의 보기 그대로). 결정 카드면 미루기·무시 줄에, 아니면 따로 한 줄
+const agreeOpenBtn = (d, t) => <button type="button" className="mt-btn small" data-action="lane-open" data-role="agree-open" data-plan-anchor="1" title={t('planWork.laneOpenTitle')} onClick={(e) => openPlanBoard(agreeLaneOf(d), e.currentTarget)}>{t('planWork.laneOpen')}</button>;
+function AgreeOpen({ d, t }) {
+  if (agreeLaneOf(d) == null) return null;
+  return <div className="mt-ut-acts mt-lane-agree">{agreeOpenBtn(d, t)}</div>;
+}
+
 export function DecisionRow({ d, onGo, now, t }) { // P331: 세션 맵 미니 창(MapTodo.jsx)도 같은 카드를 쓴다
   const [busy, setBusy] = useState(false);
   const [timing, setTiming] = useState(null); // P295: 사람이 바꾼 보내는 때(답할 때 넘긴다)
   const act = actionOf(d);
   return (
-    <div className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined}>
+    <div className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined} data-lane-kind={agreeLaneOf(d) != null ? 'agree' : undefined}>
       <CardHead d={d} onGo={onGo} now={now} t={t} timing={timing} onTiming={setTiming} />
       <div className="mt-dc-q" data-role="decision-question">{isLaneCard(d) ? laneQ(d, t) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
       {d.why ? <div className="mt-dc-why" data-role="decision-why">{d.why}</div> : null}
       {d.kind === 'later' && d.later ? <div className="mt-ut-when-line" data-role="decision-later">{t('userTasks.laterWas', { text: d.later })}</div> : null}
       <Cmds d={d} t={t} />
-      {isLaneCard(d) ? <LaneBody d={d} t={t} busy={busy} setBusy={setBusy} /> : d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
+      {isLaneCard(d) ? <LaneBody d={d} t={t} busy={busy} setBusy={setBusy} /> : d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} extra={agreeLaneOf(d) != null ? agreeOpenBtn(d, t) : null} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} />}
+      {agreeLaneOf(d) != null && act !== 'decide' && !isLaneCard(d) && d.kind !== 'guard' ? <AgreeOpen d={d} t={t} /> : null}
     </div>
   );
 }

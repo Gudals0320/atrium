@@ -94,7 +94,8 @@ test('기록 다시 읽기 서명: 일 상태가 바뀌면 달라지고, 같은 
   assert.equal(workSigOf(w('assigned')), workSigOf(w('assigned')));
   assert.notEqual(workSigOf(w('assigned')), workSigOf(w('reported')));
   assert.equal(workSigOf(undefined), ''); assert.equal(workSigOf({}), '');
-  const P = read('Plan.jsx'); assert.match(P, /\[lane\.planId, lane\.rev, workSig\]/);
+  // P505: 열린 판의 기록은 rev와 changes를 실은 plan.changed마다(logSeq, store.js putLane) 다시 읽는다(일 상태 서명 짐작을 바꿈. 단위 p505-lib logSeqOf)
+  const P = read('Plan.jsx'); assert.match(P, /\[lane\.planId, lane\.rev, lane\.logSeq \|\| 0\]/);
 });
 
 test('칩 누름의 세션: ID가 있으면 그것, 없으면 이름이 하나일 때만(짐작하지 않음)', () => {
@@ -129,7 +130,7 @@ test('레인 카드: 자원·PC 카드가 아니다, 그리는 곳마다 먼저 
   assert.equal(isPcCard({ kind: 'guard', sessionId: '@pc', guard: { scope: 'pc' } }), true);
   assert.equal(isLaneCard({ kind: 'guard', sessionId: 's', guard: { kind: 'suspect' } }), false);
   assert.equal(isLaneCard({ kind: 'decide', guard: { scope: 'lane' } }), false);
-  assert.deepEqual(laneCardView(lane), { planId: 3, no: 2, name: '결제', why: 'orphan' });
+  assert.deepEqual(laneCardView(lane), { planId: 3, no: 2, name: '결제', why: 'orphan', changes: [], n: 0 }); // P505: 바뀐 것 목록(약해진 계약)은 없으면 빈 것
   assert.equal(laneCardView({ guard: { scope: 'lane', why: '??' } }).why, 'no_progress');
   const D = read('Decisions.jsx'), M = read('MobileApp.jsx');
   const row = D.slice(D.indexOf('export function DecisionRow'));
