@@ -11,7 +11,7 @@
 // - atrium plan show는 관리자에게 지난번 본 뒤 남(사람 또는 다른 세션)이 바꾼 것을 한 줄로 보이고 본 자리를 옮긴다(meta planSeen:<세션 ID>).
 import { shownName } from './session-label.mjs';
 import { workspaceNames } from './workspaces.mjs';
-import { PLAN, HUMAN_OPS, emptyPlan, applyPlanOps, planSummary, validatePlanDoc, importCounts, planMarkdown, focusUserItems, userCriteria, critCounts } from './plan.mjs';
+import { PLAN, HUMAN_OPS, emptyPlan, applyPlanOps, planSummary, validatePlanDoc, importCounts, planMarkdown, focusUserItems, userCriteria, critCounts, critOpen, agentImportDoc } from './plan.mjs';
 import { LaneContract } from './lane-contract.mjs'; // P503: 근거 검사·약해진 계약 카드·합의 카드
 
 export const LANE_STATUSES = ['active', 'paused', 'done', 'archived'];
@@ -108,16 +108,24 @@ export class Plans {
     // P503: 레인 정보(만든 쪽·이어진 일)는 쓰기 때만 읽고, 에이전트의 근거는 판이 다시 가린다(파일·일 검사, 워크트리 파일은 규칙을 통과한 뒤 복사)
     const ctx = { now: this.now(), actor: { by: actor.by, via: actor.via, sessionId: actor.sessionId || null }, lane: this.contract.laneCtx(r), rev: r.rev };
     let prep = { ops, copies: [] };
-    if (actor.sessionId) prep = this.contract.prepare(r, ops, actor);
+    if (actor.sessionId) {
+      // 통과와 마일스톤 코드 바꾸기·항목 옮기기·지우기를 한 번에 하지 않는다(만든 쪽을 가리는 항목이 한 묶음 안에서 바뀌지 않게)
+      const pass = ops.some((o) => o && o.op === 'pass');
+      const moves = ops.some((o) => o && ((o.op === 'ms' && o.newCode != null) || (o.op === 'itemEdit' && o.move != null) || o.op === 'itemRm' || o.op === 'msRm'));
+      if (pass && moves) throw err('mixed_batch', '통과(pass)와 마일스톤 코드 바꾸기·항목 옮기기·지우기는 한 번에 하지 않는다. 따로 친다.');
+      prep = this.contract.prepare(r, ops, actor);
+    }
     let { doc, results, log } = applyPlanOps(r.doc, prep.ops, ctx);
     if (prep.copies.length) ({ doc, results, log } = applyPlanOps(r.doc, this.contract.copy(r, prep.ops, prep.copies, prep.main), ctx));
     // P500: 항목 ID가 바뀌면(ms --code, item --move) 일 단위 이음도 새 ID로. 레인 저장과 같은 트랜잭션에서(저장이 실패하면 이음도 그대로, 방송 전에)
     const moved = {};
     for (const x of results || []) { if (x && x.renamed) Object.assign(moved, x.renamed); if (x && x.from && x.id) moved[x.from] = x.id; }
-    const onSave = Object.keys(moved).length ? () => this.store().renameUnitLanes(r.planId, moved) : null;
+    const recodes = (results || []).filter((x) => x && x.recode).map((x) => x.recode);
+    const onSave = Object.keys(moved).length || recodes.length ? () => { if (Object.keys(moved).length) this.store().renameUnitLanes(r.planId, moved); this.contract.repointMakers(r.planId, recodes, moved); } : null; // P503: 만든 쪽 기록도
     const { nr, v, manager, note } = this.commit(r, { doc, ...(onSave ? { onSave } : {}) }, log, actor);
     let weakened = null; try { weakened = this.contract.after(r, nr, log, results, actor); } catch (e) { this.b.log && this.b.log('lane contract error', e && e.stack); } // P503
-    return { ok: true, rev: v.rev, changed: results, log: log.map((l) => l.summary), manager, plan: v, ...(note ? { note } : {}), ...(weakened ? { weakened } : {}) };
+    const stale = this.contract.staleAgree(r, nr); // P503: 열린 합의 카드는 지난 계약의 것이 된다
+    return { ok: true, rev: v.rev, changed: results, log: log.map((l) => l.summary), manager, plan: v, ...(note ? { note } : {}), ...(weakened ? { weakened } : {}), ...(stale.length ? { staleAgree: stale } : {}) };
   }
   create(wsKey, name, actor, doc = emptyPlan()) {
     const nm = laneName(name);
@@ -150,12 +158,18 @@ export class Plans {
     }
     return { ok: true, rev: r.rev, drive: want, changed: false, manager: this.managerFlag(r, actor), log: [], plan: this.view(r, { log: 0 }) };
   }
-  setStatus(r, status, actor) {
+  setStatus(r, status, actor, why = null) {
     const st = String(status || '').trim();
     if (!LANE_STATUSES.includes(st)) throw err('bad_request', '레인 상태는 ' + LANE_STATUSES.join(', ') + ' 가운데 하나다: ' + status);
-    const summary = '상태 ' + r.status + ' → ' + st;
-    const { v, manager } = this.commit(r, { status: st }, [{ op: 'status', ref: null, summary }], actor);
-    return { ok: true, rev: v.rev, status: st, manager, log: [summary], plan: v };
+    // P503: 합의한 레인을 에이전트가 끝냄으로 바꾸는데 열린 마일스톤이나 통과 안 된 기준이 남았으면 까닭이 있어야 하고 카드 한 장(what close)
+    const left = st === 'done' && r.status !== 'done' && actor.sessionId && r.doc.agreed ? [...r.doc.milestones.filter((m) => m.state !== 'done').map((m) => m.code), ...r.doc.milestones.flatMap((m) => (m.criteria || []).filter(critOpen).map((c) => c.id))] : [];
+    const w = why == null ? '' : String(why).replace(/\s+/g, ' ').trim().slice(0, PLAN.whyMax);
+    if (left.length && !w) throw err('why_needed', '합의한 레인에 열린 마일스톤·통과 안 된 기준이 남았다(' + left.slice(0, 8).join(', ') + '). 그래도 끝내려면 까닭을 준다: atrium plan status ' + r.no + ' done --why "<까닭>"(사람에게 카드 한 장이 간다).');
+    const summary = '상태 ' + r.status + ' → ' + st + (left.length ? '(남은 것 ' + left.slice(0, 8).join(', ') + ', 까닭: ' + w + ')' : '');
+    const { nr, v, manager } = this.commit(r, { status: st }, [{ op: 'status', ref: null, summary }], actor);
+    let weakened = null;
+    if (left.length) try { this.store().addEvent(actor.sessionId, 'lane_weakened', { planId: r.planId, ops: ['close'], agreed: true }); weakened = this.contract.weakCard(nr, actor, [{ what: 'close', text: this.contract.lang() === 'ko' ? '레인 끝냄, 남은 것 ' + left.join(', ') : 'lane done, left ' + left.join(', '), why: w }]); } catch (e) { this.b.log && this.b.log('lane contract error', e && e.stack); }
+    return { ok: true, rev: v.rev, status: st, manager, log: [summary], plan: v, ...(weakened ? { weakened } : {}) };
   }
   // 가져오기(그 레인에). o: { doc, replace, ifRev, dry }
   importDoc(r, o, actor) {
@@ -167,27 +181,34 @@ export class Plans {
     // P503: 합의한 레인을 에이전트가 덮어쓰면 약하게 하는 변경(기준을 통째로 뺄 수 있다): 까닭이 있어야 하고 카드 한 장. 합의는 그대로 둔다
     const weakImport = !!(actor.sessionId && has && r.doc.agreed && o.replace && !o.dry);
     if (weakImport && !(o.why && String(o.why).trim())) throw err('why_needed', '합의한 레인을 덮어쓰는 것은 계약을 약하게 하는 변경이다. 까닭을 --why "<까닭>"으로 준다(바뀌고, 사람에게 카드 한 장이 간다).');
-    if (has && r.doc.agreed && !doc.agreed) doc.agreed = r.doc.agreed;
+    let forced = [];
+    if (actor.sessionId) forced = agentImportDoc(doc, { keepAgreed: r.doc.agreed || null, now: this.now(), by: actor.by }); // 에이전트: 판정·합의·사람 표시를 파일에서 받지 않는다
+    else if (has && r.doc.agreed && !doc.agreed) doc.agreed = r.doc.agreed; // 사람: 파일 그대로(파일에 합의가 없으면 레인의 것을 둔다)
     if (has && !o.replace) throw err('plan_exists', '레인 ' + this.laneText(r) + '에 이미 계획이 있다(rev ' + r.rev + '). 덮어쓰려면 --replace(먼저 atrium plan export로 받아 둔다). 새 레인으로는 --new "<이름>".', { rev: r.rev });
     const summary = '가져옴: 마일스톤 ' + counts.milestones + ', 항목 ' + counts.items + (has ? '(덮어씀)' : '');
     const why = weakImport ? String(o.why).replace(/\s+/g, ' ').trim().slice(0, PLAN.whyMax) : null;
     const { nr, v, manager } = this.commit(r, { doc }, [{ op: 'import', ref: null, summary: summary + (why ? '(까닭: ' + why + ')' : '') }], actor, counts);
+    for (const code of forced) try { this.store().addEvent(actor.sessionId || null, 'lane_ms_forced', { planId: r.planId, code, via: 'import' }); } catch {}
     let weakened = null;
     if (weakImport) {
       const cc = (d) => d.milestones.reduce((n, m) => n + critCounts(m).total, 0);
-      try { this.store().addEvent(actor.sessionId, 'lane_weakened', { planId: r.planId, ops: ['import'], agreed: true }); weakened = this.contract.weakCard(nr, actor, [{ what: 'import', text: '마일스톤 ' + r.doc.milestones.length + ' → ' + doc.milestones.length + ', 기준 ' + cc(r.doc) + ' → ' + cc(doc), why }]); } catch (e) { this.b.log && this.b.log('lane contract error', e && e.stack); }
+      const ko = this.contract.lang() === 'ko';
+      try { this.store().addEvent(actor.sessionId, 'lane_weakened', { planId: r.planId, ops: ['import'], agreed: true }); weakened = this.contract.weakCard(nr, actor, [{ what: 'import', text: (ko ? '마일스톤 ' : 'milestones ') + r.doc.milestones.length + ' → ' + doc.milestones.length + (ko ? ', 기준 ' : ', criteria ') + cc(r.doc) + ' → ' + cc(doc), why }]); } catch (e) { this.b.log && this.b.log('lane contract error', e && e.stack); }
     }
-    return { ok: true, rev: v.rev, counts, replaced: has, manager, plan: v, ...(weakened ? { weakened } : {}) };
+    const stale = this.contract.staleAgree(r, nr);
+    return { ok: true, rev: v.rev, counts, replaced: has, manager, plan: v, ...(weakened ? { weakened } : {}), ...(stale.length ? { staleAgree: stale } : {}) };
   }
   // 새 레인으로 가져오기(이름은 --new, 없으면 JSON의 name)
   importNew(wsKey, name, raw, o, actor) {
     const doc = validatePlanDoc(raw);
+    const forced = actor.sessionId ? agentImportDoc(doc, { keepAgreed: null, now: this.now(), by: actor.by }) : []; // P503: 에이전트의 새 레인은 합의 없음, 판정 없음
     let nm = name;
     if (!nm) { try { const j = typeof raw === 'string' ? JSON.parse(raw.replace(/^﻿/, '')) : raw; nm = j && j.name; } catch {} }
     if (!nm) throw err('bad_request', '새 레인 이름을 준다: --new "<이름>"(JSON에 name이 없다)');
     const counts = importCounts(doc);
     if (o.dry) { laneName(nm); return { dry: true, counts, current: null, wouldReplace: false, newLane: laneName(nm) }; }
     const r = this.create(wsKey, nm, actor, doc);
+    for (const code of forced) try { this.store().addEvent(actor.sessionId, 'lane_ms_forced', { planId: r.plan.planId, code, via: 'import' }); } catch {}
     return { ok: true, rev: r.rev, counts, replaced: false, created: true, plan: r.plan };
   }
   exportDoc(r, format = 'json') {
@@ -222,7 +243,8 @@ export class Plans {
         if (ops.some((o) => o.op === 'agree') && this.b.decisions) {
           const card = this.contract.agreeCards(r).pop();
           if (card) {
-            try { this.b.decisions.answer({ id: card.id, answer: '합의' }, c); } catch (e) { if (e.code !== 'closed') throw e; return this.write(r, ops, human(p, c)); } // 관리자가 닫혔으면 합의만 쓴다
+            try { this.b.decisions.answer({ id: card.id, answer: card.options[0] }, c); } catch (e) { // card.options[0] = 판 언어의 "합의"
+              if (e.code !== 'closed') throw e; return this.write(r, ops, human(p, c)); } // 관리자가 닫혔으면 합의만 쓴다
             const rest = ops.filter((o) => o.op !== 'agree');
             const r2 = this.laneById(r.planId);
             return rest.length ? this.write(r2, rest, human(p, c)) : { ok: true, rev: r2.rev, changed: [{ op: 'agree', agreed: r2.doc.agreed }], log: [], manager: null, plan: this.view(r2, { log: 0 }), card: card.id };
@@ -278,7 +300,7 @@ export class Plans {
       const to = body.owner == null || /^(none|-|없음)$/i.test(String(body.owner)) ? null : body.owner === 'me' ? s : this.resolveSession(s, body.owner);
       return withOwner(this.setOwner(r, to ? to.sessionId : null, actor));
     }
-    if (action === 'status') return withOwner(this.setStatus(r, body.status, actor));
+    if (action === 'status') return withOwner(this.setStatus(r, body.status, actor, body.why)); // P503: --why
     if (action === 'drive') return withOwner(this.setDrive(r, body.on === true || body.on === 'on', actor)); // P501
     throw err('bad_request', '알 수 없는 atrium plan 동작이다: ' + action);
   }

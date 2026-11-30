@@ -747,7 +747,7 @@ async function planVerb() {
   if (req.action === 'show' || req.action === 'list') body.all = req.all;
   if (req.action === 'new') body.name = req.name;
   if (req.action === 'owner') body.owner = req.owner;
-  if (req.action === 'status') body.status = req.status;
+  if (req.action === 'status') { body.status = req.status; if (req.why !== undefined) body.why = req.why; } // P503
   if (req.action === 'drive') body.on = req.on; // P501
   if (req.action === 'op') body.ops = req.ops.map((o) => (o.evidence ? { ...o, evidence: o.evidence.map((e) => ({ ref: e, abs: path.resolve(e) })) } : o)); // P503: 근거는 글 그대로와 이 폴더 기준 절대 경로(판이 일 ID인지 파일인지 가린다)
   if (req.action === 'export') body.format = req.format;

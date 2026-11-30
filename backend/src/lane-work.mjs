@@ -71,6 +71,8 @@ export class LaneWork {
     const by = caller ? shownName(caller) || caller.name : null;
     const added = [];
     for (const id of sel.items) if (st.addUnitLane({ unitId: unit.id, planId: sel.planId, item: id, reopen: !!sel.reopen[id], by, at })) added.push(id);
+    // P503: 맡은 세션은 그 마일스톤의 만든 쪽(항목을 나중에 지우거나 옮겨도 남는다). 항목 ID "<코드>.<번호>"의 코드
+    if (unit.to && st.addLaneMaker) for (const id of sel.items) { const i = String(id).lastIndexOf('.'); if (i > 0) st.addLaneMaker(sel.planId, String(id).slice(0, i), unit.to, at); }
     return added;
   }
   // 열린 일에 잇는다(이어지는 지시). 실패하면 던진다(부른 쪽은 글을 넣기 전이다) → 새로 이은 항목 ID

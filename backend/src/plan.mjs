@@ -111,12 +111,27 @@ const clipS = (s, n = 80) => { const t = oneLine(s); return t.length > n ? t.sli
 const whyTail = (why) => (why ? '(까닭: ' + why + ')' : '');
 // 항목 ID가 바뀌면(코드 바꾸기, 옮기기) 그 항목을 가리키는 from도 따라 바꾼다
 function repointFrom(doc, map) { for (const m of doc.milestones) for (const it of m.items) if (it.from && map[it.from]) it.from = map[it.from]; }
+// 남기는 근거 ref 검사(가져오기에도): 파일은 주 체크아웃 기준 상대 경로, 위로 나가지 않고(..), .git·.ssh 밖, 비밀 꼴 이름이 아님. 일은 ID 꼴
+const SECRET_REF = [/^\.env(\..*)?$/i, /^\.?(npmrc|netrc|pypirc|pgpass|git-credentials)$/i, /^id_(rsa|dsa|ecdsa|ed25519)(\.pub)?$/i, /\.(pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg|crt|cer)$/i, /secret|credential|passw(or)?d|token|api[-_]?key|private[-_]?key/i]; // records.mjs SECRET_NAMES와 같은 규칙
+export function badRef(kind, ref) {
+  const s = String(ref ?? '');
+  if (kind === 'unit') return /^[A-Za-z0-9_-]{1,40}$/.test(s) ? null : '일 ID 꼴이 아니다';
+  if (/^[A-Za-z]:|^[\\/]/.test(s)) return '절대 경로';
+  const segs = s.split(/[\\/]+/);
+  if (segs.some((x) => x === '..')) return '위 폴더(..)';
+  if (segs.some((x) => x.toLowerCase() === '.git' || x.toLowerCase() === '.ssh')) return '.git·.ssh 안';
+  if (SECRET_REF.some((r) => r.test(segs[segs.length - 1] || ''))) return '비밀 꼴 이름';
+  return null;
+}
 function evidenceOf(v) {
   const arr = v == null ? [] : Array.isArray(v) ? v : [v];
   if (arr.length > PLAN.evidenceMax) throw err('too_many', '근거는 ' + PLAN.evidenceMax + '개까지다(' + arr.length + '개).');
   return arr.map((e) => {
     if (!e || typeof e !== 'object' || !EVIDENCE_KINDS.includes(e.kind)) throw bad('근거는 파일이나 이 레인에 이어진 일 ID다.');
-    return { kind: e.kind, ref: textOf(e.ref, '근거', PLAN.evidenceRefMax), note: e.note == null || e.note === '' ? null : textOf(e.note, '근거 메모', PLAN.evidenceNoteMax) };
+    const ref = textOf(e.ref, '근거', PLAN.evidenceRefMax);
+    const why = badRef(e.kind, ref);
+    if (why) throw bad('근거 경로가 잘못됐다(' + why + '): ' + ref);
+    return { kind: e.kind, ref, note: e.note == null || e.note === '' ? null : textOf(e.note, '근거 메모', PLAN.evidenceNoteMax) };
   });
 }
 function placeIndex(doc, before, after) {
@@ -246,7 +261,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
         doc.milestones.splice(doc.milestones.indexOf(m), 1);
         doc.milestones.splice(placeIndex(doc, op.before, op.after), 0, m);
       }
-      let renamed = null;
+      let renamed = null, recode = null;
       if (op.newCode != null) {
         const nc = codeOf(op.newCode, '새 코드');
         if (nc !== m.code) {
@@ -261,11 +276,12 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
           if (doc.nextCrit && doc.nextCrit[old] != null) { doc.nextCrit[nc] = doc.nextCrit[old]; delete doc.nextCrit[old]; }
           if (doc.focus === old) doc.focus = nc;
           m.code = nc;
+          recode = { from: old, to: nc }; // P503: 만든 쪽 기록(lane_makers)도 따라 바꾼다(plan-board가 꺼낸다)
           say(nc, '마일스톤 코드 ' + old + ' → ' + nc);
         }
       }
       if (Object.keys(fields).length || op.before != null || op.after != null) say(m.code, '마일스톤 고침: ' + m.code);
-      return { doc, result: { code: m.code, created: false, ...(renamed ? { renamed } : {}) }, log };
+      return { doc, result: { code: m.code, created: false, ...(renamed ? { renamed } : {}), ...(recode ? { recode } : {}) }, log };
     }
     case 'msDone': case 'msReopen': {
       const m = needMs(doc, op.code);
@@ -278,7 +294,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
           const why = whyOf(op.why);
           if (human ? op.confirm !== true : !why) {
             const list = open.map((c) => c.id + '(' + CRIT_TEXT[c.state] + ') ' + clipS(c.text, 60)).join(' · ');
-            throw err('criteria_open', m.code + '에 통과 안 된 기준이 ' + open.length + '개 남았다: ' + list + '. ' + (human ? '그래도 닫으려면 확인한다(confirm).' : '통과를 찍거나(atrium plan pass <ID> --evidence …), 그래도 닫으려면 까닭을 준다: atrium plan ms ' + m.code + ' --done --why "<까닭>"(기록에 남는다' + (doc.agreed ? ', 사람에게 카드 한 장이 간다' : '') + ').'), { open: open.map((c) => ({ id: c.id, text: c.text, state: c.state, who: c.who })) });
+            throw err('criteria_open', m.code + '에 통과 안 된 기준이 ' + open.length + '개 남았다: ' + list + '. ' + (human ? '그래도 닫으려면 확인한다(confirm).' : '통과를 찍거나(atrium plan pass <ID> --evidence …), 그래도 닫으려면 까닭을 준다: atrium plan ms ' + m.code + ' --done --why "<까닭>"(기록에 남는다' + (doc.agreed ? ', 사람에게 카드 한 장이 간다' : '') + ').'), (() => { const list = open.map((c) => ({ id: c.id, text: c.text, state: c.state, who: c.who })); return { open: list, detail: { open: list } }; })()); // detail: 판 API 오류가 창에 싣는다
           }
           forced = { why: why || '', open: open.map((c) => c.id), by: actor.by, at: now };
           m.closedWhy = forced;
@@ -295,7 +311,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const m = needMs(doc, op.code);
       const open = (m.criteria || []).filter(critOpen);
       const why = whyOf(op.why);
-      const w = open.length ? weaken('ms', m.code + ' ' + clipS(m.title, 60) + '(통과 안 된 기준 ' + open.length + ')', why) : null; // P503
+      const w = open.length ? weaken('ms', m.code + ' ' + clipS(m.title, 60), why) : null; // P503
       doc.milestones.splice(doc.milestones.indexOf(m), 1);
       delete doc.nextItem[m.code];
       if (doc.nextCrit) delete doc.nextCrit[m.code];
@@ -375,6 +391,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const u = op.until == null || op.until === '' ? null : Number(op.until);
       if (u != null && !(u > 0)) throw bad('미루기 시각이 잘못됐다.');
       if (!findItem(doc, op.id) && findCrit(doc, op.id)) { // P503: 사람 기준도 미룬다
+        if (!human) throw err('not_permitted', '기준 미루기는 사람이 할 일 목록에서 한다.');
         const c = findCrit(doc, op.id).crit;
         c.snoozeUntil = u;
         say(c.id, c.id + (u ? ' 미룸' : ' 미루기 풂'));
@@ -469,13 +486,25 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
         return { doc, result: { id: c.id, ms: m.code, removed: true, crit: critCounts(m) }, log };
       }
       const changed = []; const old = [];
-      if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { old.push(clipS(c.text, 60) + ' → ' + clipS(t, 60)); c.text = t; changed.push('글'); } }
-      if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { old.push('확인 ' + clipS(c.check || '-', 60) + ' → ' + clipS(t, 60)); c.check = t; changed.push('확인'); } }
-      const w = old.length ? weaken('crit', c.id + ' ' + old.join('; '), why) : null; // 글이나 확인 방법을 고치는 것이 약하게 하는 것
-      if (op.who !== undefined) { const v = whoOf(op.who); if (v !== c.who) { c.who = v; changed.push('누가 ' + v); } }
+      if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { old.push({ text: c.id + ' ' + clipS(c.text, 60) + ' → ' + clipS(t, 60) }); c.text = t; changed.push('글'); } }
+      if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { old.push({ text: c.id + ' ' + clipS(c.check || '-', 60) + ' → ' + clipS(t, 60), field: 'check' }); c.check = t; changed.push('확인'); } }
+      if (op.who !== undefined) {
+        const v = whoOf(op.who);
+        if (v !== c.who) {
+          // 누가를 바꾸면 판정을 처음으로(열림, 근거 없음). 사람의 마지막 판정(last)은 남긴다. user → head는 사람 확인을 빼는 것이라 약하게 하는 것
+          if (c.who === 'user' && v === 'head') old.push({ text: c.id + ' user → head', field: 'who' });
+          const was = c.state;
+          Object.assign(c, { who: v, state: 'open', evidence: [], by: null, at: null, self: false, note: null });
+          changed.push('누가 ' + v + (was !== 'open' ? ', 판정 처음으로' : ''));
+        }
+      }
+      // 글·확인 방법을 고치거나 사람 확인을 빼는 것이 약하게 하는 것(여럿이면 한 줄씩)
+      const ws = old.map((o) => { const x = weaken('crit', o.text, why); return x ? { weak: { ...x.weak, ...(o.field ? { field: o.field } : {}) } } : null; }).filter(Boolean);
       if (op.text === undefined && op.check === undefined && op.who === undefined) throw bad('고칠 것을 준다: --text, --check, --who, --rm');
       if (!changed.length) return { doc, result: { id: c.id, changed: [] }, log };
+      const w = ws[0] || null;
       say(c.id, c.id + ' 기준 고침(' + changed.join(', ') + ')' + (w ? whyTail(why) : ''), w);
+      for (const x of ws.slice(1)) log.push({ op: 'critEdit', ref: c.id, summary: c.id + ' 기준 고침(이어서)', ...x });
       return { doc, result: { id: c.id, ms: m.code, changed }, log };
     }
     case 'pass': case 'fail': case 'block': case 'critCheck': {
@@ -500,6 +529,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       }
       const was = allBefore(m);
       Object.assign(c, { state, evidence: ev, by: human ? 'user' : actor.by, at: now, self, note });
+      if (op.op === 'critCheck') c.last = { state, note, at: now }; // 사람의 마지막 판정(에이전트가 다시 열어도 남는다)
       const what = op.op === 'critCheck' ? '사람 확인: ' + (state === 'pass' ? '됐다' : '안 됐다') : CRIT_TEXT[state];
       say(c.id, c.id + ' ' + what + (ev.length ? '(근거 ' + ev.length + ')' : '') + (self ? '(스스로 확인)' : '') + (note ? ': ' + clipS(note) : ''));
       allPass(m, was);
@@ -507,8 +537,9 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
     }
     case 'critReopen': {
       const f = needCrit(doc, op.id); const c = f.crit;
-      Object.assign(c, { state: 'open', evidence: [], by: human ? 'user' : actor.by, at: now, self: false, note: null });
-      say(c.id, c.id + ' 기준 다시 엶');
+      const prev = c.state !== 'open' ? CRIT_TEXT[c.state] + (c.by ? '(' + (c.by === 'user' ? '사람' : '@' + c.by) + ')' : '') + (c.note ? ': ' + clipS(c.note, 80) : '') : null;
+      Object.assign(c, { state: 'open', evidence: [], by: human ? 'user' : actor.by, at: now, self: false, note: null }); // 사람의 마지막 판정(last)은 지우지 않는다
+      say(c.id, c.id + ' 기준 다시 엶' + (prev ? '(전: ' + prev + ')' : ''));
       return { doc, result: { id: c.id, ms: f.ms.code, state: 'open', crit: critCounts(f.ms) }, log };
     }
     case 'agree': { // 사람: 계약 합의(합의 카드의 "합의" 또는 창)
@@ -630,6 +661,8 @@ export function validatePlanDoc(input) {
           if (!e || typeof e !== 'object' || !EVIDENCE_KINDS.includes(e.kind)) return p(ea + ': { kind: file | unit, ref, note }');
           const ref = str(e.ref, ea + '.ref', PLAN.evidenceRefMax);
           if (!ref) return p(ea + '.ref가 없다');
+          const why = badRef(e.kind, ref);
+          if (why) return p(ea + '.ref: ' + why + '(' + ref + ')');
           evidence.push({ kind: e.kind, ref, note: str(e.note, ea + '.note', PLAN.evidenceNoteMax) });
         });
         let no = null;
@@ -638,6 +671,7 @@ export function validatePlanDoc(input) {
         const row = { id: no ? code + '.c' + no : null, text: text || '?', check: str(c.check, ca + '.check', PLAN.critTextMax), who: WHO.includes(who) ? who : 'head', state: CRIT_STATES.includes(state) ? state : 'open', evidence,
           by: c.by != null ? oneLine(c.by).slice(0, 64) || null : null, at: Number(c.at) > 0 ? Number(c.at) : null, self: c.self === true, note: str(c.note, ca + '.note', PLAN.evidenceNoteMax) };
         if (Number(c.snoozeUntil) > 0) row.snoozeUntil = Number(c.snoozeUntil);
+        if (c.last && typeof c.last === 'object' && CRIT_STATES.includes(c.last.state)) row.last = { state: c.last.state, note: str(c.last.note, ca + '.last.note', PLAN.evidenceNoteMax), at: Number(c.last.at) > 0 ? Number(c.last.at) : null }; // 사람의 마지막 판정
         if (no) { cids.add(no); cmax = Math.max(cmax, no); }
         cpend.push(row); ms.criteria.push(row);
       });
@@ -688,6 +722,19 @@ export function validatePlanDoc(input) {
   if (problems.length) throw err('bad_plan', '가져올 계획에 문제가 ' + problems.length + '개 있다: ' + problems.slice(0, 5).join('; ') + (problems.length > 5 ? ' …' : ''), { problems });
   checkSize(out);
   return out;
+}
+// P503: 에이전트의 가져오기는 판정·합의·사람의 표시를 파일에서 받지 않는다: 기준은 모두 열림(근거·by·at·메모 없음), 거부 표시·사람의 마지막 판정·미루기 없음,
+//   agreed는 keepAgreed(있는 레인의 것)만, 기준이 있는 끝난 마일스톤은 closedWhy { why: 'import', open }. → 닫힌 마일스톤 코드들(lane_ms_forced)
+export function agentImportDoc(doc, { keepAgreed = null, now = Date.now(), by = null } = {}) {
+  const forced = [];
+  if ('agreed' in doc || keepAgreed) { if (keepAgreed) doc.agreed = keepAgreed; else delete doc.agreed; }
+  for (const b of doc.bounds || []) b.vetoed = null;
+  for (const m of doc.milestones) {
+    if (!m.criteria) continue;
+    for (const c of m.criteria) { Object.assign(c, { state: 'open', evidence: [], by: null, at: null, self: false, note: null }); delete c.last; delete c.snoozeUntil; }
+    if (m.state === 'done' && m.criteria.length) { m.closedWhy = { why: 'import', open: m.criteria.map((c) => c.id), by, at: now }; forced.push(m.code); }
+  }
+  return forced;
 }
 // 가져오기 미리보기 수
 export function importCounts(doc) {

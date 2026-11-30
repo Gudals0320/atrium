@@ -107,7 +107,7 @@ const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s
 import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit, findBound } from '../src/plan.mjs';
 import { parsePlanArgs, showLines, writeLines } from '../src/plan-cli.mjs';
 import { progressSig, isLaneCard, LANE_SID } from '../src/lane-drive.mjs';
-import { isWeakCard, proposeText, weakCardText, AGREE, AGREE_FIX } from '../src/lane-contract.mjs';
+import { isWeakCard, proposeText, weakCardText, contractSig, underOtherTree, AGREE, AGREE_FIX } from '../src/lane-contract.mjs';
 import * as OLD from './fixtures/p503-before/plan.mjs';
 import * as OLDCLI from './fixtures/p503-before/plan-cli.mjs';
 
@@ -131,9 +131,11 @@ const op = (B, s, ops, extra = {}) => B.b.plans.verb(s, { action: 'op', plan: 1,
 const hop = (B, planId, o) => H(B.b)['plan.op']({ planId, op: o }, null);
 const docOf = (B, planId) => B.b.store.getPlan(planId).doc;
 // 일 단위를 레인 항목에 잇는다(맡긴 일). status: done | open | failed
-function unitFor(B, { id, from, to, planId, item, status = 'done' }) {
-  B.b.store.insertUnit({ id, from: from.sessionId, to: to.sessionId, origin: 'child', spec: 'x', status, createdAt: Date.now(), closedAt: status === 'open' ? null : Date.now() });
-  B.b.store.addUnitLane({ unitId: id, planId, item });
+function unitFor(B, { id, from, to, planId, item, status = 'done', legacy = false }) {
+  const u = { id, from: from.sessionId, to: to.sessionId, origin: 'child', spec: 'x', status, createdAt: Date.now(), closedAt: status === 'open' ? null : Date.now() };
+  B.b.store.insertUnit(u);
+  if (legacy) B.b.store.addUnitLane({ unitId: id, planId, item }); // 만든 쪽 기록 없이(옛 판의 이음)
+  else B.b.laneWork.addLinks(u, { planId, items: [item], reopen: {} }, from); // 판이 이을 때와 같은 길(만든 쪽 기록도)
 }
 const ev = (p) => ({ ref: p, abs: p });
 
@@ -527,7 +529,7 @@ test('P503 C6 합의: propose → 관리자 결정 카드(합의 | 고칠 것이
     op(B, lead, [{ op: 'bound', text: '결제는 안 한다', kind: 'out' }, { op: 'bound', text: '100명', kind: 'assumed' }, { op: 'crit', code: 'M1', text: '가져오기', check: '시험' }]);
     const p1 = B.b.plans.verb(lead, { action: 'propose' });
     const card = B.b.store.getDecision(p1.card);
-    assert.equal(card.sessionId, lead.sessionId); assert.deepEqual(card.options, [AGREE, AGREE_FIX]); assert.deepEqual(card.lane, { planId, kind: 'agree', rev: card.lane.rev });
+    assert.equal(card.sessionId, lead.sessionId); assert.deepEqual(card.options, ['Agree', 'Needs changes'], '판 언어(시험 판은 영어)'); assert.deepEqual(card.lane, { planId, kind: 'agree', rev: card.lane.rev, sig: contractSig(docOf(B, planId)) });
     assert.equal(card.question, 'Lane #1 수집: agree to the contract? 1 out of scope, 0 constraints, 1 assumption, 1 criterion for the first milestone', '판 언어(시험 판은 영어), 쌍점 꼴');
     assert.equal(proposeText(B.b.store.getPlan(planId), 'ko').text, '레인 #1 수집: 계약에 합의할까요? 하지 않는 것 1, 제약 0, 가정 1, 첫 마일스톤 기준 1');
     assert.equal(B.b.store.planLog(planId, { limit: 1 })[0].summary, '합의 카드 남김(rev ' + card.lane.rev + ')');
@@ -535,14 +537,14 @@ test('P503 C6 합의: propose → 관리자 결정 카드(합의 | 고칠 것이
     const p2 = B.b.plans.verb(lead, { action: 'propose' });
     assert.deepEqual(p2.replaced, [p1.card]); assert.equal(B.b.store.getDecision(p1.card).state, 'closed');
     // 고칠 것이 있다 → 합의 아님
-    B.b.decisions.answer({ id: p2.card, answer: AGREE_FIX });
+    B.b.decisions.answer({ id: p2.card, answer: 'Needs changes' });
     assert.equal(docOf(B, planId).agreed ?? null, null);
     const p3 = B.b.plans.verb(lead, { action: 'propose' });
     const before = lead.texts.length;
-    B.b.decisions.answer({ id: p3.card, answer: AGREE });
+    B.b.decisions.answer({ id: p3.card, answer: 'Agree' });
     const a = docOf(B, planId).agreed;
     assert.deepEqual([a.by, a.rev], ['user', B.b.store.getDecision(p3.card).lane.rev]);
-    await until(() => lead.texts.slice(before).some((t) => t.includes('[결정]') && t.includes(AGREE)));
+    await until(() => lead.texts.slice(before).some((t) => t.includes('[결정]') && t.includes('Agree')));
     assert.equal(evs(B.b, 'lane_agreed').length, 1);
     // 창의 합의는 열린 카드가 있으면 그 카드에 답한다
     const p4 = B.b.plans.verb(lead, { action: 'propose' });
@@ -629,4 +631,219 @@ test('P503 CLI 인자와 출력: 새 낱말, --evidence 여럿, 사용법', () =
   assert.equal(parsePlanArgs(['propose']).action, 'propose');
   assert.equal(parsePlanArgs(['import', 'f.json', '--replace', '--why', 'w']).why, 'w');
   assert.throws(() => parsePlanArgs(['bound', '글만']), /--kind/);
+});
+
+
+// ---------- P503 검토 고침(ready 2): 우회마다 거절과 허용 짝 ----------
+test('P503 검토 1 만든 쪽은 기록으로 남는다: 항목을 지우거나 옮기거나 코드를 바꿔도 pass 못 함(묶음·다른 묶음), 다른 세션은 됨', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    const w1 = B.add('w1'); const v = B.add('v');
+    op(B, lead, [{ op: 'ms', code: 'M2', title: '둘' }, { op: 'crit', code: 'M1', text: '가', check: 'x' }, { op: 'crit', code: 'M2', text: '나', check: 'y' }]);
+    unitFor(B, { id: 'u1', from: lead, to: w1, planId, item: 'M1.1' });
+    assert.deepEqual(B.b.store.laneMakers(planId, 'M1'), [w1.sessionId], '이을 때 만든 쪽 기록');
+    // (b) 항목을 M2로 옮김: M1에도 M2에도 만든 쪽
+    op(B, lead, { op: 'itemEdit', id: 'M1.1', move: 'M2' });
+    assert.equal(codeOf(() => op(B, w1, { op: 'pass', id: 'M1.c1', evidence: ['u1'] })), 'maker', '옮긴 뒤에도 옛 마일스톤');
+    assert.equal(codeOf(() => op(B, w1, { op: 'pass', id: 'M2.c1', evidence: ['u1'] })), 'maker', '옮긴 마일스톤에도');
+    // (a) 항목을 지움
+    op(B, lead, { op: 'itemRm', id: 'M2.1' });
+    assert.equal(codeOf(() => op(B, w1, { op: 'pass', id: 'M2.c1', evidence: ['u1'] })), 'maker', '지운 뒤에도');
+    // 다른 묶음에서 코드를 바꿈
+    op(B, lead, { op: 'ms', code: 'M1', newCode: 'X1' });
+    assert.equal(codeOf(() => op(B, w1, { op: 'pass', id: 'X1.c1', evidence: ['u1'] })), 'maker', '코드를 바꿔도');
+    // (c) 한 묶음: 코드 바꾸기·옮기기·지우기와 pass를 섞으면 거절
+    assert.equal(codeOf(() => op(B, w1, [{ op: 'ms', code: 'X1', newCode: 'M1' }, { op: 'pass', id: 'M1.c1', evidence: ['u1'] }, { op: 'ms', code: 'M1', newCode: 'X1' }])), 'mixed_batch');
+    assert.equal(codeOf(() => op(B, v, [{ op: 'itemAdd', ms: 'X1', text: 't' }, { op: 'itemRm', id: 'X1.3' }, { op: 'pass', id: 'X1.c1', evidence: ['u1'] }])), 'mixed_batch', '누구든 섞으면 거절');
+    // 허용 짝: 다른 세션, pass와 섞지 않은 이름 바꾸기, 더하기와 pass를 한 묶음
+    op(B, v, [{ op: 'crit', code: 'X1', text: '더', check: 'z' }, { op: 'pass', id: 'X1.c1', evidence: ['u1'] }]);
+    assert.equal(findCrit(docOf(B, planId), 'X1.c1').crit.state, 'pass');
+    op(B, w1, { op: 'fail', id: 'M2.c1', note: '만든 쪽도 fail은 된다' });
+    // 옛 판의 이음(기록 없이)도 지금 항목으로 가린다
+    op(B, lead, { op: 'itemAdd', ms: 'M2', text: '새' });
+    const w2 = B.add('w2');
+    unitFor(B, { id: 'u2', from: lead, to: w2, planId, item: 'M2.2', legacy: true });
+    assert.equal(codeOf(() => op(B, w2, { op: 'pass', id: 'M2.c1', evidence: ['u2'] })), 'maker');
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 2 사람 기준: 누가를 바꾸면 판정이 처음으로(user → head는 약하게 하는 것), 다시 열어도 사람의 마지막 판정은 남고, 기준 미루기는 사람만', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    op(B, lead, [{ op: 'crit', code: 'M1', text: '사람', check: 'y', who: 'user' }]);
+    fs.writeFileSync(path.join(B.dir, 'r.md'), 'x');
+    const E = [ev(path.join(B.dir, 'r.md'))];
+    // (a) 합의 전: [who head, pass, who user]는 열림으로 끝난다
+    op(B, lead, [{ op: 'critEdit', id: 'M1.c1', who: 'head' }, { op: 'pass', id: 'M1.c1', evidence: E }, { op: 'critEdit', id: 'M1.c1', who: 'user' }]);
+    let c = findCrit(docOf(B, planId), 'M1.c1').crit;
+    assert.deepEqual([c.who, c.state, c.evidence.length, c.by], ['user', 'open', 0, null]);
+    // 합의 뒤: user → head는 까닭 + 카드, head → user는 자유
+    await hop(B, planId, { op: 'agree' });
+    assert.equal(codeOf(() => op(B, lead, { op: 'critEdit', id: 'M1.c1', who: 'head' })), 'why_needed');
+    const r = op(B, lead, { op: 'critEdit', id: 'M1.c1', who: 'head', why: '사람이 볼 필요 없음' });
+    assert.ok(r.weakened);
+    const g = B.b.decisions.openAll().filter(isWeakCard).at(-1).guard.changes.at(-1);
+    assert.deepEqual([g.what, g.field, g.text], ['crit', 'who', 'M1.c1 user → head']);
+    const r2 = op(B, lead, { op: 'critEdit', id: 'M1.c1', who: 'user' });
+    assert.equal(r2.weakened, undefined, 'head → user는 조이는 쪽');
+    // (b) 사람의 "안 됐다"는 에이전트가 다시 열어도 남는다
+    await hop(B, planId, { op: 'critCheck', id: 'M1.c1', ok: false, note: '버튼이 없다' });
+    const back = op(B, lead, { op: 'critReopen', id: 'M1.c1' });
+    c = findCrit(docOf(B, planId), 'M1.c1').crit;
+    assert.equal(c.state, 'open', '에이전트도 다시 열 수 있다(사람에게 다시 봐 달라고)');
+    assert.deepEqual([c.last.state, c.last.note], ['fail', '버튼이 없다']);
+    assert.match(back.log[0], /다시 엶\(전: 실패\(사람\): 버튼이 없다\)/);
+    // (c) 미루기는 사람만
+    assert.equal(codeOf(() => op(B, lead, { op: 'snooze', id: 'M1.c1', until: Date.now() + 3600_000 })), 'not_permitted');
+    await hop(B, planId, { op: 'snooze', id: 'M1.c1', until: Date.now() + 3600_000 });
+    assert.ok(findCrit(docOf(B, planId), 'M1.c1').crit.snoozeUntil, '사람은 된다');
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 3 에이전트의 가져오기는 합의·판정·사람 표시를 파일에서 받지 않는다(--new, 빈 레인, --replace). 사람의 가져오기는 파일 그대로. 근거 ref는 가져올 때도 검사', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    const forged = { goal: 'g', agreed: { at: 5, by: 'user', rev: 1 }, bounds: [{ id: 'b1', kind: 'assumed', text: '가정', vetoed: { at: 1, note: '거부' } }],
+      milestones: [{ code: 'M1', title: '하나', state: 'done', criteria: [{ id: 'M1.c1', text: '가', check: 'x', who: 'user', state: 'pass', by: 'user', at: 3, evidence: [{ kind: 'file', ref: 'docs/a.md' }], last: { state: 'pass', note: 'n', at: 3 } }] }, { code: 'M2', title: '둘', state: 'done' }] };
+    const look = (d) => [d.agreed ?? null, d.bounds[0].vetoed, d.milestones[0].criteria[0].state, d.milestones[0].criteria[0].evidence.length, d.milestones[0].criteria[0].by, 'last' in d.milestones[0].criteria[0], d.milestones[0].closedWhy && d.milestones[0].closedWhy.why, 'closedWhy' in d.milestones[1]];
+    const n = B.b.plans.verb(lead, { action: 'import', new: '새 레인', doc: JSON.stringify(forged) });
+    assert.deepEqual(look(docOf(B, n.plan.planId)), [null, null, 'open', 0, null, false, 'import', false], '--new');
+    const e = B.b.plans.verb(lead, { action: 'new', name: '빈' });
+    B.b.plans.verb(lead, { action: 'import', plan: e.plan.no, doc: JSON.stringify(forged) });
+    assert.deepEqual(look(docOf(B, e.plan.planId)), [null, null, 'open', 0, null, false, 'import', false], '빈 레인');
+    await hop(B, planId, { op: 'agree' });
+    const mine = docOf(B, planId).agreed;
+    B.b.plans.verb(lead, { action: 'import', plan: 1, doc: JSON.stringify(forged), replace: true, why: '다시' });
+    assert.deepEqual(look(docOf(B, planId)), [mine, null, 'open', 0, null, false, 'import', false], '--replace: 레인의 합의를 둔다');
+    assert.equal(evs(B.b, 'lane_ms_forced').filter((x) => x.via === 'import').length, 3);
+    // 사람의 가져오기(창): 파일 그대로
+    const h = await H(B.b)['plan.import']({ workspace: B.ws.key, new: '사람', doc: JSON.stringify(forged) }, null);
+    assert.deepEqual(look(docOf(B, h.plan.planId)), [forged.agreed, forged.bounds[0].vetoed, 'pass', 1, 'user', true, undefined, false]);
+    // 근거 ref 검사(누가 가져오든)
+    for (const ref of ['../../outside/id_rsa', 'C:/x/a.md', '/etc/passwd', 'docs/.ssh/k', 'docs/api-token.txt']) {
+      const bad = { milestones: [{ code: 'M1', title: 'x', criteria: [{ text: 'a', evidence: [{ kind: 'file', ref }] }] }] };
+      assert.equal(codeOf(() => validatePlanDoc(JSON.stringify(bad))), 'bad_plan', ref);
+    }
+    assert.ok(validatePlanDoc(JSON.stringify({ milestones: [{ code: 'M1', title: 'x', criteria: [{ text: 'a', evidence: [{ kind: 'file', ref: '.atrium/records/lane-1/M1.c1/a.md' }] }] }] })), '허용 짝');
+    assert.equal(codeOf(() => applyPlanOp(validatePlanDoc({ milestones: [{ code: 'M1', title: 'x', criteria: [{ text: 'a' }] }] }), { op: 'pass', id: 'M1.c1', evidence: [{ kind: 'file', ref: '../x.md' }] }, { actor: AG })), 'bad_request', '연산에서도');
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 4 주 체크아웃 안의 다른 작업 트리(.claude/worktrees, .git 파일이 있는 폴더)의 근거는 복사한다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    const wt = path.join(B.dir, '.claude', 'worktrees', 'w1'); fs.mkdirSync(wt, { recursive: true });
+    const sub = path.join(B.dir, 'sub'); fs.mkdirSync(sub); fs.writeFileSync(path.join(sub, '.git'), 'gitdir: x');
+    const v = B.add('v', { cwd: wt });
+    op(B, lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x' }, { op: 'crit', code: 'M1', text: '나', check: 'y' }, { op: 'crit', code: 'M1', text: '다', check: 'z' }]);
+    fs.writeFileSync(path.join(wt, 'report.md'), '보고'); fs.writeFileSync(path.join(sub, 's.md'), '하위'); fs.mkdirSync(path.join(B.dir, 'docs')); fs.writeFileSync(path.join(B.dir, 'docs', 'in.md'), '안');
+    op(B, v, { op: 'pass', id: 'M1.c1', evidence: [ev(path.join(wt, 'report.md'))] });
+    op(B, v, { op: 'pass', id: 'M1.c2', evidence: [ev(path.join(sub, 's.md'))] });
+    op(B, v, { op: 'pass', id: 'M1.c3', evidence: [ev(path.join(B.dir, 'docs', 'in.md'))] });
+    const refs = docOf(B, planId).milestones[0].criteria.map((c) => c.evidence[0].ref);
+    assert.deepEqual(refs, ['.atrium/records/lane-1/M1.c1/report.md', '.atrium/records/lane-1/M1.c2/s.md', 'docs/in.md'], '연결 워크트리·하위 저장소는 복사, 보통 폴더는 상대 경로');
+    fs.rmSync(wt, { recursive: true });
+    assert.equal(fs.readFileSync(path.join(B.dir, refs[0]), 'utf8'), '보고', '워크트리를 치워도 열린다');
+    assert.equal(underOtherTree(path.join(B.dir, 'docs', 'in.md'), B.dir), false);
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 5 합의 카드가 열린 동안 계약이 바뀌면 카드를 닫고 다시 propose하라고 말한다. 지난 계약의 카드의 "합의"는 적용하지 않는다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    op(B, lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x' }, { op: 'crit', code: 'M1', text: '나', check: 'y' }]);
+    const p = B.b.plans.verb(lead, { action: 'propose' });
+    const snap = B.b.store.getDecision(p.card);
+    // 허용 짝: 계약이 아닌 바뀜(체크)은 카드를 그대로 둔다
+    op(B, lead, { op: 'check', ids: ['M1.1'] });
+    assert.equal(B.b.store.getDecision(p.card).state, 'open');
+    const r = op(B, lead, { op: 'critRm', id: 'M1.c2' });
+    assert.deepEqual(r.staleAgree, [p.card]);
+    assert.match(writeLines(r, { action: 'op', ops: [{ op: 'critRm' }] }).join('\n'), /합의 카드 #\d+을 닫았다\. 사람에게 다시 묻으려면 atrium plan propose/);
+    assert.equal(B.b.store.getDecision(p.card).state, 'closed');
+    assert.equal(codeOf(() => B.b.decisions.answer({ id: p.card, answer: 'Agree' })), 'already_closed');
+    // 닫히기 전에 온 답(지난 서명)도 적용하지 않는다
+    assert.equal(B.b.plans.contract.agreeByCard(snap, 'Agree', 'pc'), null);
+    assert.equal(docOf(B, planId).agreed ?? null, null);
+    for (const o of [{ op: 'goal', text: '새 목표' }, { op: 'bound', text: 'b', kind: 'out' }, { op: 'stop', text: '끝' }, { op: 'critEdit', id: 'M1.c1', check: '다른 확인' }]) {
+      const q = B.b.plans.verb(lead, { action: 'propose' });
+      assert.deepEqual(op(B, lead, o).staleAgree, [q.card], o.op);
+    }
+    const q = B.b.plans.verb(lead, { action: 'propose' });
+    B.b.decisions.answer({ id: q.card, answer: 'Agree' });
+    assert.ok(docOf(B, planId).agreed, '지금 계약의 카드는 적용된다');
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 6·10·11 합의한 레인을 에이전트가 남은 것이 있는 채 끝내면 까닭 + 카드(close). 마일스톤을 까닭으로 닫으면 lane_ms_forced. criteria_open은 남은 목록을 detail로', async () => {
+  const B = await board();
+  try {
+    const { lead, planId, no } = await lane(B);
+    op(B, lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x' }]);
+    // 허용 짝: 합의 전은 자유
+    B.b.plans.verb(lead, { action: 'status', plan: no, status: 'done' });
+    B.b.plans.verb(lead, { action: 'status', plan: no, status: 'active' });
+    await hop(B, planId, { op: 'agree' });
+    assert.equal(codeOf(() => B.b.plans.verb(lead, { action: 'status', plan: no, status: 'done' })), 'why_needed');
+    const r = B.b.plans.verb(lead, { action: 'status', plan: no, status: 'done', why: '다른 레인으로 옮김' });
+    assert.ok(r.weakened);
+    const g = B.b.decisions.openAll().filter(isWeakCard).at(-1).guard.changes.at(-1);
+    assert.deepEqual([g.what, g.text, g.why], ['close', 'lane done, left M1, M1.c1', '다른 레인으로 옮김']);
+    await H(B.b)['plan.status']({ planId, status: 'active' }, null);
+    await H(B.b)['plan.status']({ planId, status: 'done' }, null); // 사람은 자유
+    await H(B.b)['plan.status']({ planId, status: 'active' }, null);
+    const e = await H(B.b)['plan.op']({ planId, op: { op: 'msDone', code: 'M1' } }, null).catch((x) => x);
+    assert.equal(e.code, 'criteria_open'); assert.deepEqual(e.detail.open.map((c) => c.id), ['M1.c1'], '판 API 오류에 남은 목록');
+    op(B, lead, { op: 'msDone', code: 'M1', why: '범위 줄임' });
+    assert.deepEqual(evs(B.b, 'lane_ms_forced').at(-1), { planId, code: 'M1' });
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 7·8 실패한 일은 통과의 근거가 아니고(실패의 근거는 됨), 빈 파일은 거절. 같은 파일을 다시 근거로 주면 복사본을 다시 쓰지 않는다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    const w1 = B.add('w1'); const wt = tmp(); const v = B.add('v', { cwd: wt });
+    op(B, lead, [{ op: 'crit', code: 'M1', text: '가', check: 'x' }]);
+    unitFor(B, { id: 'uf', from: lead, to: w1, planId, item: 'M1.1', status: 'failed' });
+    unitFor(B, { id: 'uc', from: lead, to: w1, planId, item: 'M1.1', status: 'cancelled' });
+    unitFor(B, { id: 'uo', from: lead, to: w1, planId, item: 'M1.1' });
+    assert.equal(codeOf(() => op(B, v, { op: 'pass', id: 'M1.c1', evidence: ['uf'] })), 'evidence_unit');
+    assert.equal(codeOf(() => op(B, v, { op: 'pass', id: 'M1.c1', evidence: ['uc'] })), 'evidence_unit');
+    op(B, v, { op: 'fail', id: 'M1.c1', evidence: ['uf', 'uc'] });
+    op(B, v, { op: 'pass', id: 'M1.c1', evidence: ['uo'] });
+    fs.writeFileSync(path.join(wt, 'empty.md'), '');
+    op(B, v, { op: 'critReopen', id: 'M1.c1' });
+    assert.match(errOf(() => op(B, v, { op: 'pass', id: 'M1.c1', evidence: [ev(path.join(wt, 'empty.md'))] })).message, /비었다/);
+    fs.writeFileSync(path.join(wt, 'ok.md'), '내용');
+    for (let i = 0; i < 3; i++) { op(B, v, { op: 'critReopen', id: 'M1.c1' }); op(B, v, { op: 'pass', id: 'M1.c1', evidence: [ev(path.join(wt, 'ok.md'))] }); }
+    const dir = path.join(B.dir, '.atrium', 'records', 'lane-1', 'M1.c1');
+    assert.deepEqual(fs.readdirSync(dir), ['ok.md'], '같은 파일은 한 번만');
+    fs.writeFileSync(path.join(wt, 'ok.md'), '바뀐 내용');
+    op(B, v, { op: 'critReopen', id: 'M1.c1' }); op(B, v, { op: 'pass', id: 'M1.c1', evidence: [ev(path.join(wt, 'ok.md'))] });
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['ok-2.md', 'ok.md'], '내용이 다르면 새로');
+    assert.equal(findCrit(docOf(B, planId), 'M1.c1').crit.evidence[0].ref, '.atrium/records/lane-1/M1.c1/ok-2.md');
+  } finally { await B.stop(); }
+});
+
+test('P503 검토 9 판 언어: 영어 판의 합의 보기와 가져오기 카드 글에 한국어 조각이 없다, 한국어 판은 한국어', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    op(B, lead, [{ op: 'crit', code: 'M1', text: 'a', check: 'x' }]);
+    await hop(B, planId, { op: 'agree' });
+    B.b.plans.verb(lead, { action: 'import', plan: 1, doc: JSON.stringify({ goal: 'g', milestones: [{ code: 'M1', title: 'one' }] }), replace: true, why: 'redo' });
+    const card = B.b.decisions.openAll().filter(isWeakCard).at(-1);
+    assert.equal(card.guard.changes[0].text, 'milestones 1 → 1, criteria 1 → 0');
+    assert.ok(!/[가-힣]/.test(card.question.replace(/#1 수집/, '')), card.question);
+    const p = B.b.plans.verb(lead, { action: 'propose' });
+    assert.deepEqual(B.b.store.getDecision(p.card).options, ['Agree', 'Needs changes']);
+    assert.match(weakCardText({ no: 1, name: 'x', by: 'l', changes: [{ what: 'crit', field: 'check', text: 'M1.c1 a → b' }] }, 'ko'), /기준 확인 방법 고침: M1\.c1 a → b/);
+    assert.match(weakCardText({ no: 1, name: 'x', by: 'l', changes: [{ what: 'crit', field: 'check', text: 'M1.c1 a → b' }] }, 'en'), /criterion check changed: M1\.c1 a → b/);
+  } finally { await B.stop(); }
 });

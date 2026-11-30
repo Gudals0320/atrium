@@ -27,7 +27,7 @@ export const PLAN_HELP = [
   '- 합의한 레인에서 계약을 약하게 하는 변경(기준 지움·고침, 하지 않는 것·지킬 것·끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 목표 고침, import --replace)은 --why가 있어야 하고 사람에게 카드 한 장이 간다(막지 않는다).',
   '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
-  '  atrium plan status <레인> active|paused|done|archived',
+  '  atrium plan status <레인> active|paused|done|archived [--why "<까닭>"]',
   '  atrium plan drive on|off                      보드의 깨우기(새 레인은 켬): 네가 쉬는 동안 사람의 바뀜·확인된 병합이 생기면 조건이 풀린 뒤 한 글로 깨우고,',
   '                                               열린 항목이 남았는데 진행 없이 쉬면 한 번 재촉한다. 그래도 그대로면(또는 사람 입력 없이 연속 상한) 사람에게 알리고 멈춤으로 둔다.',
   '                                               네가 일하는 중, 사람을 기다림, 맡긴 일이 돎, 줄 선 글이 있으면 깨우지 않는다. 받은 글이 할 수 있는 것을 싣는다.',
@@ -79,7 +79,7 @@ export function parsePlanArgs(args) {
     case 'status':
       if (!pos[1] || !pos[2]) throw usage('atrium plan status <레인> active|paused|done|archived');
       if (!['active', 'paused', 'done', 'archived'].includes(pos[2])) throw usage('레인 상태는 active, paused, done, archived 가운데 하나다: ' + pos[2]);
-      return { ...base, action: 'status', plan: pos[1], status: pos[2] };
+      return { ...base, action: 'status', plan: pos[1], status: pos[2], ...(has('why') ? { why: f.why } : {}) }; // P503: 합의한 레인을 남은 것이 있는 채 끝내면 --why
     case 'drive': // P501
       if (!['on', 'off'].includes(pos[1])) throw usage('atrium plan drive on|off [--plan <이름|번호>]');
       return { ...base, action: 'drive', on: pos[1] === 'on' };
@@ -250,7 +250,7 @@ const notManager = (x) => (x.manager === false ? ['(관리자 아님: 이 레인
 export function writeLines(x, req) {
   if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name];
   if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
-  if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...notManager(x)];
+  if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
   if (req.action === 'drive') return ['#' + x.plan.no + ' ' + x.plan.name + ' 깨우기 ' + (x.drive ? '켬' : '끔') + (x.changed ? '' : '(그대로)') + (x.plan.stalled ? ' · 멈춤(' + (x.plan.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ')' : ''), ...notManager(x)]; // P501
   const op = (req.ops && req.ops[0]) || {};
   const ch = (x.changed && x.changed[0]) || {};
@@ -274,7 +274,8 @@ export function writeLines(x, req) {
   return [...L, ...weakLines(x), ...notManager(x)];
 }
 // P503: 약해진 계약 카드
-const weakLines = (x) => (x.weakened ? ['계약을 약하게 하는 변경이라 사람에게 카드를 남겼다(카드 #' + x.weakened.card + (x.weakened.merged ? ', 이번 턴의 카드에 더함' : '') + ')'] : []);
+const weakLines = (x) => [...(x.weakened ? ['계약을 약하게 하는 변경이라 사람에게 카드를 남겼다(카드 #' + x.weakened.card + (x.weakened.merged ? ', 이번 턴의 카드에 더함' : '') + ')'] : []),
+  ...(x.staleAgree && x.staleAgree.length ? ['계약이 바뀌어 열린 합의 카드 #' + x.staleAgree.join(', #') + '을 닫았다. 사람에게 다시 묻으려면 atrium plan propose'] : [])];
 // P503: atrium plan propose
 export function proposeLines(x) {
   return ['#' + x.plan.no + ' ' + x.plan.name + ' 합의 카드를 사람에게 남겼다(카드 #' + x.card + ', rev ' + x.rev + (x.clipped ? ', 글이 길어 줄였다: 사람은 레인을 열어 본다' : '') + (x.replaced && x.replaced.length ? ', 앞 카드 #' + x.replaced.join(', #') + ' 닫음' : '') + '). 답(합의 | 고칠 것이 있다)은 너에게 온다. 합의 전에도 막는 것은 없다.', ...notManager(x)];
@@ -285,7 +286,7 @@ export function importLines(x) {
   if (x.dry) return ['가져오기 미리보기(바꾸지 않음): ' + what,
     x.newLane ? '새 레인 "' + x.newLane + '"으로 만든다. 쓰려면 --dry 없이 다시 친다'
       : x.current ? '레인에 이미 계획이 있다(rev ' + x.current.rev + ', 마일스톤 ' + x.current.milestones + ', 항목 ' + x.current.items + '). 덮어쓰려면 --replace로 다시 친다(먼저 atrium plan export로 받아 둔다)' : '레인이 비어 있다. 쓰려면 --dry 없이 다시 친다'];
-  return ['가져왔다' + (x.created ? '(새 레인 #' + x.plan.no + ' ' + x.plan.name + ')' : x.replaced ? '(덮어씀)' : '') + ': ' + what + ' · rev ' + x.rev, ...notManager(x)];
+  return ['가져왔다' + (x.created ? '(새 레인 #' + x.plan.no + ' ' + x.plan.name + ')' : x.replaced ? '(덮어씀)' : '') + ': ' + what + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
 }
 export function logLines(x, now = Date.now()) {
   if (!x.rows.length) return ['바뀜 기록이 없다.'];

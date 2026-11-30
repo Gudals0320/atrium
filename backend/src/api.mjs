@@ -74,7 +74,7 @@ export class ApiServer {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: result ?? null }));
       } catch (e) {
         if (!e.code) this.log(`api ${msg.method} failed: ${e.stack}`);
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: { code: e.code || 'internal', message: e.message, ...(e.key ? { key: e.key, vars: e.vars || {} } : {}) } })); // P16: 화면 글 열쇠(msg.mjs)
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: { code: e.code || 'internal', message: e.message, ...(e.key ? { key: e.key, vars: e.vars || {} } : {}), ...(e.detail ? { detail: e.detail } : {}) } })); // P16: 화면 글 열쇠(msg.mjs). P503: detail(criteria_open의 남은 기준 목록)
       }
     });
     ws.on('close', (code, why) => { client.wsClose = { code, reason: why ? String(why) : '' }; this.clients.delete(client); this.onClose(client); }); // P82: 받은 닫힘 코드와 까닭 글
