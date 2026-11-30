@@ -255,7 +255,9 @@ export class WorkUnits {
     const u = this.store().getUnit(tr.unitId);
     if (!u || u.origin !== 'check') return;
     const d = tr.deliveryId ? this.store().getDelivery(tr.deliveryId) : null;
-    if (d && (d.status === 'confirmed' || d.status === 'unconfirmed')) return;
+    // 글이 봇 터미널에 들어간 뒤의 상태: sending(치는 중·쳤다, working이 먼저 올 수 있다) · sent(쳤고 제출 확인 전: hook 없는 하네스는 여기서 일한다) · confirmed · unconfirmed.
+    //   거절: queued(아직 넣지 않음: 봇이 앞 턴에 있는 동안), failed·cancelled(들어가지 않음), 전달 없음
+    if (d && ['sending', 'sent', 'confirmed', 'unconfirmed'].includes(d.status)) return;
     throw apiError('not_delivered', `확인 일 ${u.id}의 글이 아직 너에게 들어가지 않았다(지금 열린 일: ${u.id}, 전달 ${d ? d.status : '없음'}). 앞 확인을 이미 닫았으면 이 done은 보내지 않는다. 그 글을 받은 뒤 확인해 닫는다(atrium item).`);
   }
   // 위 세션이 받는 done 글(합치기 갈래가 부모에게 돌려보낼 때도 쓴다)

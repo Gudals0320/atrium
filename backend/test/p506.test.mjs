@@ -686,24 +686,24 @@ test('P506 C4 끈 저장소·--item 없는 일·--no-check·병합 봇의 done: 
 // ---------- 리드 확인 2(ready 1): 막을 것 A1~A3과 짧은 목록 ----------
 function worktreeBare(dir, name) { const wt = path.join(dir, '.claude', 'worktrees', name); G(dir, 'worktree', 'add', '-q', '-b', 'worktree-' + name, wt, 'dev'); return wt; } // 커밋 없는 워크트리(병합할 것이 없어 부모에게 보고)
 const doneTexts = (x, lead) => x.toS(lead).filter((d) => d.text.includes('을 닫았다')).map((d) => d.text);
-test('P506 A1(a) 같은 끝 커밋이 이미 통과했으면 다른 일의 done은 봇을 건너뛰고 원래 길 + 한 줄(삼키지 않는다)', async () => {
+test('P506 A1(a) 같은 끝 커밋이라도 다른 일(다른 항목)은 따로 확인한다(삼키지도 건너뛰지도 않는다), 봇은 새 커밋이 없다는 줄을 받는다', async () => {
   const x = await board({ dir: repo({ check: ON }) });
   const lead = x.add('lead'); await x.lane(lead);
   const wt = worktreeBare(x.dir, 'w1'); const w = x.worker('w1', wt, { parent: lead });
   x.b.branch.setRelation(lead, w, 'sub', { quiet: true });
-  let n = 0; x.acts.checker = async () => { n++; return { result: 'ok', text: '통과' }; };
+  const seen = []; x.acts.checker = async (cu, s, t) => { seen.push(t); return { result: 'ok', text: '통과' }; };
   try {
     await assign(x, lead, w);
     await until(() => doneTexts(x, lead).length === 1);
     await until(() => x.b.summary(w).state === 'ready' || w.rt.sleep);
     await x.b.branch.verbs.prompt(lead, { name: 'w1', text: '둘째 일', items: ['M1.2'] });
     await until(() => doneTexts(x, lead).length === 2);
-    const cu = x.units('check')[0];
-    assert.equal(n, 1, '봇은 한 번만 본다'); assert.equal(x.units('check').length, 1);
-    assert.ok(doneTexts(x, lead)[1].includes('[Atrium 보드] 이 끝 커밋은 이미 확인을 통과했다(확인 일 ' + cu.id + ').'), doneTexts(x, lead)[1]);
-    const u2 = x.units('prompt')[1];
-    assert.equal(x.store.lastTryOfUnit(u2.id).claimedBy, 'queue');
-    assert.equal(x.b.plans.view(x.store.getPlan(1), { log: 0 }).work['M1.2'].state, 'reported');
+    const [c1, c2] = x.units('check');
+    assert.equal(seen.length, 2, '둘째 일도 봇이 본다'); assert.equal(x.units('check').length, 2);
+    assert.equal(c2.meta.check.sameTip, c1.id);
+    assert.ok(seen[1].includes('이 끝 커밋은 확인 ' + c1.id + ' 뒤로 새 커밋이 없다'), '봇에게 알린다');
+    assert.ok(!doneTexts(x, lead)[1].includes('이미 확인을 통과했다'));
+    assert.match(doneTexts(x, lead)[1], /확인 통과\(확인 1\/2\)/);
   } finally { await x.stop(); }
 });
 test('P506 A1(b) 통과 뒤 병합이 실패해 다시 맡긴 일의 done ok(같은 끝 커밋)는 새 병합 일로 간다', async () => {
@@ -725,32 +725,27 @@ test('P506 A1(b) 통과 뒤 병합이 실패해 다시 맡긴 일의 done ok(같
     await until(() => x.units('merge')[1].status === 'done');
   } finally { await x.stop(); }
 });
-test('P506 A1 같은 끝 커밋의 확인이 열려 있으면 다른 일은 그 뒤에 붙어 판정을 따른다(봇은 한 번), 같은 일은 흡수', async () => {
+test('P506 A1 같은 일은 자기 확인이 열린 동안 흡수(dup), 같은 끝 커밋의 다른 일은 열린 확인 뒤에 줄 선다(따로 확인)', async () => {
   const x = await board({ dir: repo({ check: ON }) });
   const lead = x.add('lead'); await x.lane(lead);
   const wt = worktreeBare(x.dir, 'w1'); const w = x.worker('w1', wt, { parent: lead });
   x.b.branch.setRelation(lead, w, 'sub', { quiet: true });
   let release; const gate = new Promise((r) => { release = r; }); let n = 0;
-  x.acts.checker = async () => { n++; await gate; return { result: 'ok', text: '통과' }; };
+  x.acts.checker = async () => { n++; if (n === 1) await gate; return { result: 'ok', text: '통과' }; };
   try {
     await assign(x, lead, w);
     await until(() => n === 1);
     await until(() => x.b.summary(w).state === 'ready' || w.rt.sleep);
     await x.b.branch.verbs.prompt(lead, { name: 'w1', text: '둘째 일', items: ['M1.2'] });
     await until(() => x.units('check').length === 2);
-    const [lead1, fol] = x.units('check');
-    assert.equal(fol.meta.check.follow, lead1.id); assert.equal(fol.to, '', '봇에게 넣지 않는다');
-    assert.equal(x.b.plans.view(x.store.getPlan(1), { log: 0 }).work['M1.2'].state, 'checking');
-    assert.equal(doneTexts(x, lead).length, 0, '통과 전에는 둘 다 보고 없음');
-    // 같은 일이 다시 닫히면 흡수(dupOf): 열린 확인을 돌려준다
+    const [c1, c2] = x.units('check');
+    assert.ok(c2.to, '봇에게 줄 선다'); assert.equal(x.evs('unit_open').filter((e) => e.data.origin === 'check')[1].data.held, true);
     const ck = x.b.branch.checker;
-    const again = ck.take({ route: true, ws: x.ws.key, root: x.dir, cfg: C.readCheckConfig(x.dir), round: 1, rounds: 2, links: x.store.unitLanes(lead1.source), git: null, merge: null }, w, x.store.getUnit(lead1.source), '또');
-    assert.deepEqual([again.dup, again.unit], [true, lead1.id]);
+    const again = ck.take({ route: true, ws: x.ws.key, root: x.dir, cfg: C.readCheckConfig(x.dir), round: 1, rounds: 2, links: x.store.unitLanes(c1.source), git: null, merge: null }, w, x.store.getUnit(c1.source), '또');
+    assert.deepEqual([again.dup, again.unit], [true, c1.id], '같은 일은 흡수');
     release();
     await until(() => doneTexts(x, lead).length === 2);
-    assert.equal(n, 1);
-    assert.ok(doneTexts(x, lead).some((t) => t.includes('같은 끝 커밋의 확인 ' + lead1.id + '을 따랐다: 확인 통과.')));
-    assert.equal(x.store.getUnit(fol.id).meta.check.verdict, 'pass');
+    assert.equal(n, 2, '둘 다 봇이 봤다');
   } finally { await x.stop(); }
 });
 test('P506 A2 봇이 done ok를 두 번 쳐도 들어가지 않은 줄 선 확인은 닫히지 않는다', async () => {
@@ -931,4 +926,30 @@ test('P506 짧은 5 CLI: atrium guide checker, check go(--why 없음·붙잡히�
     assert.equal(gone.code, 0, gone.stderr); assert.match(gone.stdout, new RegExp('붙잡힌 확인 ' + cu.id + '\\(일 \\S+\\)을 원래 길로 보냈다: 병합을 merger에게 맡겼다'));
     const again = await runCli(['check', 'go', cu.id, '--why', '또'], envOf(x.b, x.lead)); assert.equal(again.code, 1); assert.match(again.stderr, /not_held/);
   } finally { srv.close(); await x.stop(); }
+});
+
+test('P506 A2 hook 없는 봇(Codex)이 글을 받자마자 닫아도(전달 sent, 제출 확인 전) not_delivered가 아니다: 실제 대기열의 상태 차례', async () => {
+  const x = await setup({ dir: repo({ check: ON }), settings: { mergerMode: 'on', checkerKind: 'codex' } });
+  const st = [];
+  try {
+    const on0 = x.b.onSpawn;
+    x.b.onSpawn = (s, p) => {
+      on0(s, p);
+      if (!s.name.startsWith('checker')) return;
+      // 판이 일하는 것을 보기 전에(터미널 working 전) 글을 읽고 곧바로 닫는 봇: 대기열은 sent(제출 확인 전)
+      s.agent = async (text) => {
+        s.texts.push(text);
+        const tr = x.store.openTryOf(s.sessionId);
+        st.push(x.store.getDelivery(tr.deliveryId).status);
+        s.out = await x.U().doneVerb(s, { result: 'ok', text: '통과' }).catch((e) => e);
+        x.m.applyTermStatus(s.rt, 'working'); x.b.queue.onAgentWorking(s.sessionId); x.b.broadcastSession(s);
+        setTimeout(() => { x.m.applyTermStatus(s.rt, 'idle'); x.b.broadcastSession(s); }, 20);
+      };
+    };
+    await assign(x, x.lead, x.w);
+    await until(() => x.units('merge').length === 1);
+    assert.equal(x.b.spawned.find((p) => p.name.startsWith('checker')).kind, 'codex');
+    assert.equal(st[0], 'sent', '제출 확인 전에 닫았다');
+    assert.equal(x.units('check')[0].meta.check.verdict, 'pass');
+  } finally { await x.stop(); }
 });
