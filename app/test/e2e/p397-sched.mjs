@@ -1,4 +1,5 @@
-// P397 창 시험: 판 예약 화면(노드 배지·목록·지우기, 레일 패널 "예약" 절, 노드 ⋯ "예약 보내기…" 대화상자, 세션 맵 카드 ⏰, 휴대폰 줄·세션 화면 목록·지우기)과
+// P397 창 시험: 판 예약 화면(노드 배지·목록·지우기, 레일 패널 "예약" 절, 노드 ⋯ "예약 보내기…" 대화상자, 세션 맵 카드 예약 표시, 휴대폰 줄·세션 화면 목록·지우기)과
+//   P407: 패널·줄·아이콘이 바뀌어(RepeatPanel, ⏰ 대신 선 아이콘) 선택자와 기대 글을 고쳤다. 새 패널의 자세한 시험은 p407-panel.mjs
 //   로그인 때 켜기(설정 › 일반 칸: 개발용 판은 흐림, 가짜 로그인 항목으로 켬·끔), --tray-start(창 없음·초점 없음·트레이에서 열기·두 번째 실행도 창 없음).
 // 네 종류(Claude Code c1·Codex cx·AGY ag·dsh ds)에 사람 API schedule.create로 예약을 걸어 같은 배지·목록이 보이는지 본다(말을 걸지 않아 할당량을 쓰지 않는다).
 // 에이전트가 건 것은 board-agent(말 걸지 않는 haiku c1 신원)로 atrium schedule을, 휴대폰이 건 것은 휴대폰 페이지 연결로 schedule.create를 부른다.
@@ -96,7 +97,7 @@ async function pc() {
       await sleep(2500);
       const b = await page.evaluate(BADGES);
       const want = {}; for (const v of call('schedule.list').schedules) want[v.targetName] = (want[v.targetName] || 0) + 1;
-      check('[' + lang + '] 노드 배지: 백엔드의 열린 예약 수와 같다(c1·cx·ds·ag 네 종류 같은 꼴), 셸 없음', ['c1', 'cx', 'ds', 'ag'].every((n) => b[n] === '⏰' + want[n]) && !b.sh0, { b, want });
+      check('[' + lang + '] 노드 배지: 백엔드의 열린 예약 수와 같다(c1·cx·ds·ag 네 종류 같은 꼴), 셸 없음', ['c1', 'cx', 'ds', 'ag'].every((n) => b[n] === String(want[n])) && !b.sh0, { b, want });
       const tip = await page.getAttribute('.mt-node[data-name=c1] [data-role=sched-badge]', 'title');
       check('[' + lang + '] 배지 풍선: 다음 때', /\d\d:\d\d/.test(tip || ''), tip);
       await shot(page, lang + '-1-board');
@@ -105,29 +106,29 @@ async function pc() {
       await page.click('.mt-node[data-name=c1] [data-role=sched-badge]');
       await page.waitForSelector('.mt-node[data-name=c1] [data-role=sched-list]');
       await page.evaluate(CARRIED, [I.c1, 'c1']); await sleep(300);
-      const rows = await page.$$eval('.mt-node[data-name=c1] [data-role=sched-row]', (rs) => rs.map((r) => ({ by: r.dataset.by, who: r.querySelector('[data-role=sched-by]').textContent, when: r.querySelector('[data-role=sched-when]').textContent, meta: r.querySelector('[data-role=sched-meta]').textContent })));
-      check('[' + lang + '] 세션 목록: 사람·에이전트·옮겨 실음을 글로 가름, 다음 때 순', rows.length === want.c1 + 1 && ['human', 'agent', 'carried'].every((k) => rows.some((r) => r.by === k)) && new Set(rows.map((r) => r.who)).size >= 3, rows);
+      const rows = await page.$$eval('.mt-node[data-name=c1] [data-role=sched-list] [data-role=rp-row]', (rs) => rs.map((r) => ({ by: r.dataset.by, when: (r.querySelector('[data-role=rp-when]') || {}).textContent, meta: r.querySelector('[data-role=rp-status]').textContent }))); // P407: 줄 꼴(건 쪽은 data-by, 글은 상세에)
+      check('[' + lang + '] 세션 목록: 사람·에이전트·옮겨 실음을 글로 가름, 다음 때 순', rows.length === want.c1 + 1 && ['human', 'agent', 'carried'].every((k) => rows.some((r) => r.by === k)), rows);
       const box = await page.$('.mt-node[data-name=c1]'); const bb = box && await box.boundingBox();
       await shot(page, lang + '-2-node-list', bb ? { x: Math.max(0, bb.x - 10), y: Math.max(0, bb.y - 10), width: Math.min(900, bb.width + 20), height: Math.min(700, bb.height + 20) } : undefined);
       if (lang === 'ko') {
         // 지우기: 사람이 건 2시간 뒤 것
-        const first = await page.$$eval('.mt-node[data-name=c1] [data-role=sched-row]', (rs) => rs.map((r) => [r.dataset.sched, r.textContent]).find(([, t]) => /원격 작업/.test(t))) || ['none'];
-        await page.click('.mt-node[data-name=c1] [data-role=sched-row][data-sched="' + first[0] + '"] [data-action=sched-cancel]');
-        await until(() => page.evaluate(() => (document.querySelector('.mt-node[data-name=c1] [data-role=sched-badge]') || {}).textContent).then((t) => t === '⏰2'), 8000, 200).catch(() => {});
+        const first = await page.$$eval('.mt-node[data-name=c1] [data-role=rp-row]', (rs) => rs.map((r) => [r.dataset.sched, r.textContent]).find(([, t]) => /원격 작업/.test(t))) || ['none'];
+        await page.$eval('.mt-node[data-name=c1] [data-role=rp-row][data-sched="' + first[0] + '"] [data-action=rp-delete]', (e) => e.click()); // P407: 마우스 올림 × 아이콘
+        await until(() => page.evaluate(() => (document.querySelector('.mt-node[data-name=c1] [data-role=sched-badge]') || {}).textContent).then((t) => t === '2'), 8000, 200).catch(() => {});
         const after = await page.evaluate(BADGES);
         const gone = !call('schedule.list').schedules.some((v) => String(v.id) === first[0]);
-        check('[ko] 지우기: 백엔드에서 지워지고 배지 ⏰3 → ⏰2', after.c1 === '⏰2' && gone, { after: after.c1, gone });
+        check('[ko] 지우기: 백엔드에서 지워지고 배지 3 → 2', after.c1 === '2' && gone, { after: after.c1, gone });
       }
       await page.evaluate(() => { const b = document.querySelector('.mt-node[data-name=c1] [data-role=sched-list] .mt-card-min'); if (b) b.click(); });
       // 레일 패널 절
       await page.click('[data-action=loops-open]');
-      await page.waitForSelector('[data-role=sched-section]');
-      const sec = await page.$$eval('[data-role=sched-section] [data-role=sched-row]', (rs) => rs.map((r) => ({ id: r.dataset.sched, target: (r.querySelector('[data-role=sched-target]') || {}).textContent, when: r.querySelector('[data-role=sched-when]').textContent })));
+      await page.waitForSelector('[data-role=rp-panel]'); // P407: 루프 + 예약 한 목록(리포 → 세션 묶음, 받는 이는 세션 머리)
+      const sec = await page.$$eval('[data-role=rp-panel] [data-role=rp-row][data-type=sched]', (rs) => rs.map((r) => ({ id: r.dataset.sched, target: r.closest('[data-role=rp-session]').querySelector('[data-role=rp-session-head]').textContent })));
       const due = call('schedule.list').schedules.map((v) => String(v.id));
-      check('[' + lang + '] 레일 패널 "예약" 절: 판 전체, 다음 때 순(백엔드 목록과 같은 차례 + 흉내 한 줄), 받는 이 보임', sec.filter((r) => r.id !== '9001').map((r) => r.id).join(',') === due.join(',') && sec.every((r) => r.target), { sec, due });
+      check('[' + lang + '] 레일 패널: 판 전체 예약이 모두 있고(+ 흉내 한 줄) 받는 이는 세션 머리', due.every((id) => sec.some((r) => r.id === id)) && sec.every((r) => r.target.startsWith('@')), { sec, due });
       const note = await page.$eval('[data-role=sched-boot-note]', (e) => e.textContent).catch(() => null);
       check('[' + lang + '] 자동 시작이 꺼져 있고(개발용 판) 예약이 있으면 "PC를 다시 켜면…" 한 줄', !!note, note);
-      const loopsTitle = await page.$eval('[data-role=loop-list] .mt-card-title', (e) => e.textContent).catch(() => null);
+      const loopsTitle = await page.$eval('[data-role=rp-panel] .mt-card-title', (e) => e.textContent).catch(() => null);
       const railTip = await page.$eval('[data-action=loops-open]', (e) => e.getAttribute('title') || e.getAttribute('aria-label') || e.textContent).catch(() => null);
       check('[' + lang + '] 패널 이름(사람 결정): 반복·예약 / Repeat & schedule, 레일 풍선도', loopsTitle === (lang === 'ko' ? '반복·예약' : 'Repeat & schedule') && (railTip || '').startsWith(lang === 'ko' ? '반복·예약' : 'Repeat & schedule'), { loopsTitle, railTip });
       await shot(page, lang + '-3-panel');
@@ -143,7 +144,7 @@ async function pc() {
       await until(() => page.evaluate(() => !document.querySelector('[data-role=sched-dialog]')), 8000, 200).catch(() => {});
       await sleep(600);
       const cxN = await page.evaluate(() => (document.querySelector('.mt-node[data-name=cx] [data-role=sched-badge]') || {}).textContent);
-      check('[' + lang + '] 한 번짜리: 확인 없이 만들고 배지가 는다(Codex 세션)', cxN === (lang === 'ko' ? '⏰2' : '⏰3'), cxN);
+      check('[' + lang + '] 한 번짜리: 확인 없이 만들고 배지가 는다(Codex 세션)', cxN === (lang === 'ko' ? '2' : '3'), cxN);
       await page.$eval('.mt-node[data-name=ds] [data-action=node-menu]', (e) => e.click());
       await page.waitForSelector('[data-action=schedule-new]', { state: 'attached' }); await page.$eval('[data-action=schedule-new]', (e) => e.click());
       await page.fill('[data-field=sched-text]', lang === 'ko' ? '매일 아침 결과 정리' : 'Sum up the results every morning');
@@ -162,12 +163,12 @@ async function pc() {
       const made = call('schedule.list').schedules.find((v) => v.targetName === 'ds' && v.everyMs);
       check('[' + lang + '] 되풀이 만듦: 매 1일, 3번, 놓치면 묻기(dsh 세션)', !!made && made.everyMs === 86400000 && made.times === 3 && made.missed === 'ask', made && { every: made.every, times: made.times, missed: made.missed, dueText: made.dueText });
       if (made) call('schedule.cancel', { id: made.id });
-      // 세션 맵 카드 맨 아래 줄 ⏰
+      // 세션 맵 카드 맨 아래 줄 예약(P407: 선 아이콘 + 시각)
       await page.click('[data-action=mission-rail]');
       await page.waitForSelector('[data-role=mm-node]', { timeout: 15000 }).catch(() => {});
       await sleep(1500);
-      const more = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => [n.dataset.name, (n.querySelector('[data-role=ta-more]') || {}).textContent || ''])));
-      check('[' + lang + '] 세션 맵 카드: 네 종류 모두 ⏰HH:MM, 셸 없음', ['c1', 'cx', 'ds', 'ag'].every((n) => /⏰\d/.test(more[n] || '')) && !/⏰/.test(more.sh0 || ''), more);
+      const more = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => [n.dataset.name, (n.querySelector('[data-role=ta-sched]') || {}).textContent || ''])));
+      check('[' + lang + '] 세션 맵 카드: 네 종류 모두 아이콘 + 시각, 셸 없음', ['c1', 'cx', 'ds', 'ag'].every((n) => /\d\d:\d\d/.test(more[n] || '')) && !more.sh0, more);
       await shot(page, lang + '-6-map');
       await page.evaluate(() => window.__mt.getState && 0); await page.keyboard.press('Escape'); await sleep(500);
       await page.$eval('[data-action=mission-rail]', (e) => { if (e.getAttribute('aria-pressed') === 'true' || e.classList.contains('on')) e.click(); }).catch(() => {}); await sleep(500);
@@ -271,7 +272,7 @@ async function phone() {
       await pg.waitForSelector('[data-role=mp-ready]', { state: 'attached', timeout: 60000 });
       await sleep(2000);
       const metas = await pg.$$eval('[data-role=mp-sched]', (es) => es.map((e) => e.textContent));
-      check('[' + lang + '] 휴대폰 줄 메타: ⏰HH:MM(네 종류)', metas.length >= 4 && metas.every((t) => /⏰\d/.test(t)), metas);
+      check('[' + lang + '] 휴대폰 줄 메타: 아이콘 + 시각(네 종류)', metas.length >= 4 && metas.every((t) => /\d\d:\d\d/.test(t)), metas); // P407
       await pg.screenshot({ path: path.join(OUT, 'phone-' + lang + '-1-list.png') });
       // 휴대폰에서 건 것(사람(휴대폰))
       if (lang === 'ko') await pg.evaluate((id) => window.__mt.api.call('schedule.create', { session: id, text: '휴대폰에서 건 리마인드', in: '90m' }), I.c1);

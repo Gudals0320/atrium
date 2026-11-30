@@ -51,12 +51,11 @@ export function stopText(s) {
   return out.length ? out.join(' · ') : tr('loops.stopManual');
 }
 
-// 노드 배지 한 줄: 상태, 남은 횟수, 다음 시각. now를 받는다(시험)
+// P407: 노드 배지의 상태 아이콘(선 아이콘 이름, lib/icons.jsx). 돌고 있음 repeat, 멈춤 pause, 끝 stop. 글자(⟳⏸■)는 쓰지 않는다
+export const loopIcon = (l) => (l && l.status === 'active' ? 'repeat' : l && l.status === 'paused' ? 'pause' : 'stop');
+// 노드 배지 한 줄(아이콘 뒤 글): 남은 횟수, 다음 시각. now를 받는다(시험)
 export function loopBadge(l, now = Date.now()) {
   const parts = [];
-  if (l.status === 'active') parts.push('⟳');
-  else if (l.status === 'paused') parts.push('⏸');
-  else parts.push('■');
   if (l.stop && l.stop.maxRuns) parts.push(tr('loops.badgeLeft', { n: Math.max(0, l.stop.maxRuns - (l.runs || 0)) }));
   else parts.push(tr('loops.badgeRuns', { n: l.runs || 0 }));
   if (l.status === 'active' && l.trigger && l.trigger.type === 'interval' && l.nextAt) parts.push(tr('loops.badgeNext', { d: dur(Math.max(0, l.nextAt - now)) }));

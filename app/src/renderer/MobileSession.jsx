@@ -24,7 +24,10 @@ import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
 import { activeCards } from './lib/decisions.js';
 import { TodoCard } from './MobileApp.jsx'; // P357: 할 일 카드(홈과 같은 카드)
-import { schedClock, schedInText, byText, byKey, repeatText, ofSession } from './lib/schedules.js'; // P397: 판 예약 목록
+import { byKey } from './lib/schedules.js'; // P397: 판 예약 목록
+import { schedItem, panelKeep, byWhen, whenOf, statusParts } from './lib/repeat-panel.js'; // P407: PC 패널과 같은 규칙
+import { schedDelete } from './Schedules.jsx'; // P407: 지우기 + 되돌리기
+import { IconMark } from './SchedMark.jsx'; // P407
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const DONE = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
@@ -211,27 +214,36 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
 }
 
 // P397: 이 세션에 걸린 판 예약(다음 때 순)과 지우기(✕). 걸기는 PC에서. schedule.updated는 이 세션을 연 휴대폰에만 온다(phone.mjs phoneRoute)
+// P407: PC 패널과 같은 규칙(선 아이콘, 제목, 둘째 줄 종류·상태, 시각 표기 lib/repeat-panel.js). 휴대폰은 마우스 올리기가 없어 ✕는 늘 보이고, 지운 뒤 되돌리기 알림
 function PhoneScheds({ id }) {
   const t = useT();
   const [list, setList] = useState([]);
   const now = useNow(30000);
   useEffect(() => {
     let alive = true;
-    const load = () => call('schedule.list', { session: id }).then((r) => { if (alive) setList(ofSession((r && r.schedules) || [], id)); }).catch(() => {});
+    const load = () => call('schedule.list', { session: id, panel: true }).then((r) => { if (alive) setList(((r && r.schedules) || []).filter((v) => v.target === id)); }).catch(() => {});
     load();
     const off = api.on('schedule.updated', (v) => { if (v && v.target === id) load(); });
     const off2 = api.on('$open', load);
     return () => { alive = false; off(); off2(); };
   }, [id]);
-  if (!list.length) return null;
-  const cancel = (v) => call('schedule.cancel', { id: v.id }).then(() => setList((l) => l.filter((x) => x.id !== v.id)), (e) => toast(t('sched.fail', { error: errText(e) }), 'error'));
+  const items = list.filter((v) => panelKeep(v, now)).map((v) => schedItem(v, now)).sort(byWhen);
+  if (!items.length) return null;
+  const del = (v) => schedDelete(v, t, call, () => setList((l) => l.filter((x) => x.id !== v.id)));
   return (
-    <div className="mt-mp-queue mt-mp-scheds" data-role="mp-scheds" data-count={list.length}>{list.slice(0, 5).map((v) => (
-      <div key={v.id} className="q" data-role="mp-sched-row" data-sched={v.id} data-by={byKey(v)}>
-        <span>⏰ {schedClock(v.dueAt, now)} · {schedInText(v.dueAt - now, t)} · “{String(v.text || '').replace(/\s+/g, ' ').slice(0, 60)}” · {byText(v, t)}{v.everyMs || v.cron ? ' · ' + repeatText(v, t) : ''}</span>
-        <button type="button" data-action="mp-sched-cancel" aria-label={t('sched.cancel')} title={t('sched.cancel')} onClick={() => cancel(v)}>✕</button>
-      </div>
-    ))}{list.length > 5 ? <div className="q dim">{t('sched.more', { n: list.length - 5 })}</div> : null}</div>
+    <div className="mt-mp-queue mt-mp-scheds" data-role="mp-scheds" data-count={items.length}>{items.slice(0, 5).map((it) => {
+      const w = whenOf(it, now, t);
+      const icon = it.v.status === 'paused' ? 'pause' : it.repeat ? 'repeat' : 'clock';
+      return (
+        <div key={it.key} className={'q mt-mp-sched-row' + (it.state.tone ? ' tone-' + it.state.tone : '')} data-role="mp-sched-row" data-sched={it.id} data-by={byKey(it.v)} data-tone={it.state.tone || undefined}>
+          <span className="mt-mp-sched-main">
+            <span className="l1"><IconMark icon={icon} role="mp-sched-icon" />{w.at ? <b data-role="mp-sched-when">{w.at}</b> : null}{w.in ? <span className="dim">{w.in}</span> : null}<span className="ttl" data-role="mp-sched-title">{it.title}</span></span>
+            <span className="l2 dim" data-role="mp-sched-status">{statusParts(it, now, t).join(' · ')}</span>
+          </span>
+          <button type="button" data-action="mp-sched-cancel" aria-label={t('rp.act.del')} title={t('rp.act.del')} onClick={() => del(it.v)}>✕</button>
+        </div>
+      );
+    })}{items.length > 5 ? <div className="q dim">{t('sched.more', { n: items.length - 5 })}</div> : null}</div>
   );
 }
 

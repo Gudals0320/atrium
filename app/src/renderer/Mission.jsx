@@ -31,6 +31,13 @@ import { missionStyleOf } from './lib/mission-terr.js';
 import { LineageMap } from './MissionLineage.jsx';
 import { SummaryColumn } from './SummaryColumn.jsx';
 import { metaOf as schedMeta } from './lib/schedules.js'; // P397
+import { IconMark } from './SchedMark.jsx'; // P407
+
+// P407: 메타 줄 끝의 루프 수·다음 예약(선 아이콘 + 글). 앞에 글이 있으면 " · "로 잇는다
+function Marks({ f }) {
+  if (!f.loopsN && !f.schedAt) return null;
+  return <>{f.loopsN ? <>{' · '}<IconMark icon="repeat" text={f.loopsN} role="mm-loops" /></> : null}{f.schedAt ? <>{' · '}<IconMark icon={f.schedRep ? 'repeat' : 'clock'} text={f.schedAt} role="mm-sched" /></> : null}</>;
+}
 
 // P152·P153 r7: 기본은 세션 맵(시안 B Lineage, MissionLineage.jsx). 이 파일의 열 지도(ClassicMission)는 숨은 판 설정 missionStyle: classic일 때만 쓴다(되돌릴 길)
 export function MissionMap() {
@@ -62,7 +69,10 @@ function facts(n, live, m, tier, t, now, cross = false) {
   const model = shell ? null : live && live.model ? modelText(live.model, live.effort) : modelText(n.model, n.effort);
   const launched = !shell && live && live.launchModel && live.model && live.launchModel !== live.model ? t('mmMap2.launchedWith', { model: modelText(live.launchModel, live.launchEffort) }) : null;
   const branch = n.gitBranch || branchOfLive(live);
-  const meta = [model, age, branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null, schedMeta(live && live.sched, now)].filter(Boolean).join(' · '); // P397: ⏰14:30
+  const meta = [model, age, branch ? `⎇ ${branch}` : null].filter(Boolean).join(' · ');
+  // P397·P407: 루프 수·가장 이른 예약은 글자(⟳·⏰) 대신 아이콘 조각(Marks). 풍선(tip)에는 낱말
+  const loopsN = n.loops || 0, schedAt = schedMeta(live && live.sched, now, t), schedRep = !!(live && live.sched && live.sched.repeat);
+  const marksText = [loopsN ? t('rp.aria.loops', { n: loopsN }) : null, schedAt ? t('rp.aria.sched', { at: schedAt }) : null].filter(Boolean).join(' · ');
   const away = cross ? t('mmMap.crossWs', { ws: wsName(n.workspaceKey) }) : null; // P101: 다른 워크스페이스의 하위 세션(부모 팀의 판 안에 놓였다)
   const warn = m && m.climb ? t('mmMap.warnClimb', { n: m.climb }) : null; // P149: 응답 필요·오류는 둘째 줄 상태 글(색)에 있어 메타 줄에서 뺐다(같은 말이 세 번 겹쳤다)
   // P149: 카드는 네 줄. 둘째 줄 = 역할 · 상태 · 팀 요약(쉬는 리드는 "워커 n 기다림"), 셋째 줄 = 일(응답 필요는 묻는 글, 오류는 오류, 일하면 지금 하는 일, 아니면 마지막 일).
@@ -75,7 +85,7 @@ function facts(n, live, m, tier, t, now, cross = false) {
     : doing ? { k: 'now', text: doing }
     : last ? { k: 'last', text: t('mmMap3.lastDid', { text: last }) }
     : { k: 'none', text: shell ? '' : t('mmMap3.noTask') };
-  return { kind, shell, ask, stateText, status, doing, last, role, team, meta, warn, line, task, away, launched };
+  return { kind, shell, ask, stateText, status, doing, last, role, team, meta, warn, line, task, away, launched, loopsN, schedAt, schedRep, marksText };
 }
 
 function Avatar({ kind, tier, shell, small }) {
@@ -100,7 +110,7 @@ function Node({ b, live, m, tier, t, now, no, human, hot, recede, dim, onGo, onH
   const style = { left: b.x, top: b.y, width: b.w, height: b.h };
   const st = (live && live.state) || n.state;
   const fromYou = human ? `${t('mmRole.relHuman')}${human.text ? `: “${clip(human.text, 80)}”` : ''}${human.count > 1 ? ` ×${human.count}` : ''}` : null; // P145
-  const tip = [`@${n.name} · ${f.role}`, f.team, fromYou, f.ask ? `${t('mmap.ask')} ${f.ask}` : null, n.lastPrompt ? `${t('mmap.prompt')} ${n.lastPrompt}` : null, b.cross ? t('mmMap.crossWs', { ws: wsName(n.workspaceKey) }) : null, f.meta || null, f.launched, t('mission.goSession')].filter(Boolean).join('\n');
+  const tip = [`@${n.name} · ${f.role}`, f.team, fromYou, f.ask ? `${t('mmap.ask')} ${f.ask}` : null, n.lastPrompt ? `${t('mmap.prompt')} ${n.lastPrompt}` : null, b.cross ? t('mmMap.crossWs', { ws: wsName(n.workspaceKey) }) : null, f.meta || null, f.marksText || null, f.launched, t('mission.goSession')].filter(Boolean).join('\n');
   const common = {
     'data-role': 'mm-node', 'data-kind': 'session', 'data-id': n.id, 'data-name': n.name, 'data-tier': tier, 'data-rank': m ? m.rank : undefined, 'data-family': m ? m.family : undefined, 'data-shape': b.kind,
     tabIndex: 0, title: tip, onClick: () => onGo(n), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onGo(n); } },
@@ -114,7 +124,7 @@ function Node({ b, live, m, tier, t, now, no, human, hot, recede, dim, onGo, onH
       <span className="mt-mm-r1"><span className="o" aria-hidden="true" /><span className="nm">{n.name}</span>
         {m && m.rank !== 'solo' && <span className="rl" data-role="mm-role">{f.role}</span>}
         <span className="st" data-role="mm-state">{f.status}</span></span>
-      <span className="mt-mm-rl2" data-role="mm-meta">{[f.away ? `↗ ${f.away}` : null, f.meta || (f.shell ? t('mmMap.noModel') : null), f.last ? t('mmMap3.lastDid', { text: f.last }) : null].filter(Boolean).join(' · ')}</span>
+      <span className="mt-mm-rl2" data-role="mm-meta">{[f.away ? `↗ ${f.away}` : null, f.meta || (f.shell ? t('mmMap.noModel') : null)].filter(Boolean).join(' · ')}<Marks f={f} />{[f.last ? t('mmMap3.lastDid', { text: f.last }) : null].filter(Boolean).map((x) => ` · ${x}`)}</span>
       <Avatar kind={f.kind} tier={tier} shell={f.shell} small />
     </div>
   );
@@ -127,7 +137,7 @@ function Node({ b, live, m, tier, t, now, no, human, hot, recede, dim, onGo, onH
         {f.line.main ? <b data-role="mm-role">{f.line.main}</b> : null}{f.line.main && f.line.text ? ' · ' : null}<span className="st">{f.line.text}</span>{f.line.team ? <span className="tm"> · {f.line.team}</span> : null}
       </div>
       {f.task.text ? <div className={`mt-mm-task k-${f.task.k}`} data-role={f.task.k === 'ask' ? 'mm-ask' : 'mm-line'}>{f.task.text}</div> : null}
-      <div className="mt-mm-c3"><span className="mt-mm-meta" data-role="mm-meta">{[f.away ? `↗ ${f.away}` : null, f.meta || (f.shell ? t('mmMap.noModel') : '')].filter(Boolean).join(' · ')}</span>{f.warn ? <span className="mt-mm-warn" data-role="mm-warn">{f.warn}</span> : null}</div>
+      <div className="mt-mm-c3"><span className="mt-mm-meta" data-role="mm-meta">{[f.away ? `↗ ${f.away}` : null, f.meta || (f.shell ? t('mmMap.noModel') : '')].filter(Boolean).join(' · ')}<Marks f={f} /></span>{f.warn ? <span className="mt-mm-warn" data-role="mm-warn">{f.warn}</span> : null}</div>
       <Avatar kind={f.kind} tier={tier} shell={f.shell} />
     </div>
   );

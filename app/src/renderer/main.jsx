@@ -32,6 +32,7 @@ import { createRoot } from 'react-dom/client';
 import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
 import { FlowApi } from './term-flow.js'; // P355: TerminalView가 판 배율을 이 길로 읽는다
 import { api } from './api.js';
+import { ToastBox } from './Toast.jsx'; // P407: 되돌리기 버튼
 import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setMissionOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
 import { OutputPanel } from './Output.jsx';
 import { RecordPanel } from './Records.jsx'; // P334: 일 기록 보기
@@ -220,7 +221,7 @@ function App() {
       {loaded && <RecordPanel />}
       <RemoteBar />
       {splash !== 'off' && <Splash error={!loaded && conn === 'error' ? t('app.backendFailed', { detail }) : null} leaving={splash === 'leaving'} />}
-      <div className="mt-toasts">{toasts.map((t) => <div key={t.id} className={`mt-toast ${t.kind}`}>{t.text}</div>)}</div>
+      <div className="mt-toasts">{toasts.map((t) => <ToastBox key={t.id} t={t} />)}</div>
     </div>
   );
   return (
@@ -254,7 +255,7 @@ function App() {
       {light && <LightBanner floating />}
       {!light && <LevelBadge />}
       {splash !== 'off' && <Splash error={!loaded && conn === 'error' ? t('app.backendFailed', { detail }) : null} leaving={splash === 'leaving'} />}
-      <div className="mt-toasts">{toasts.map((t) => <div key={t.id} className={`mt-toast ${t.kind}`}>{t.text}</div>)}</div>
+      <div className="mt-toasts">{toasts.map((t) => <ToastBox key={t.id} t={t} />)}</div>
     </div>
   );
 }

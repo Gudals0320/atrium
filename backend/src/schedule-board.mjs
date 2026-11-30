@@ -1,6 +1,6 @@
 // P396(p390 설계 U1·U2): 판 예약(I8, schedules.mjs)을 판에 붙인다. 엔진의 ctx(대상 상태, 전달 대기열, 깨우기, Thread, 연결, 결정 카드),
 // atrium schedule 동사(권한: 에이전트는 자기 자신과 일 하위(자손)에게만, 동료·독립·상위는 not_yours. 자체 오케스트레이션 세션은 자기 자신만),
-// 창·휴대폰 API(schedule.create | cancel | list, 알림 schedule.updated). 사람(창·휴대폰)은 모든 에이전트 세션에 건다.
+// 창·휴대폰 API(schedule.create | cancel | list, P407 get | fire | pause | resume | restore | dismiss, 알림 schedule.updated). 사람(창·휴대폰)은 모든 에이전트 세션에 건다.
 // 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity를 건드리지 않는다). features.mjs가 attachSchedules를 부른다.
 import { ScheduleEngine, SCHED, fmtFull, relText, durText } from './schedules.mjs';
 import { deriveState } from './state.mjs';
@@ -106,9 +106,16 @@ export function attachSchedules(b, f, { timers = true } = {}) {
       });
     },
     'schedule.cancel': (p = {}) => engine.cancel(p.id, { kind: 'human' }),
-    'schedule.list': (p = {}) => ({ schedules: engine.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null, all: !!p.all }) }),
+    'schedule.list': (p = {}) => ({ schedules: engine.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null, all: !!p.all, panel: !!p.panel }) }),
+    // P407: 반복·예약 패널의 상세·동작(사람만. atrium schedule CLI에는 없다)
+    'schedule.get': (p = {}) => engine.get(p.id),
+    'schedule.fire': (p = {}) => engine.fireNow(p.id, { kind: 'human' }),
+    'schedule.pause': (p = {}) => engine.pause(p.id),
+    'schedule.resume': (p = {}) => engine.resume(p.id),
+    'schedule.restore': (p = {}) => engine.restore(p.id),
+    'schedule.dismiss': (p = {}) => engine.dismiss(p.id, { undo: !!p.undo }),
   };
-  // P397: 세션 요약의 sched { n, nextAt }(열린 예약 수와 가장 이른 때). 없으면 null
-  const schedOf = (sid) => { let n = 0, nextAt = null; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) nextAt = r.dueAt; } return n ? { n, nextAt } : null; };
+  // P397: 세션 요약의 sched { n, nextAt }(열린 예약 수와 가장 이른 때). 없으면 null. P407: repeat = 가장 이른 것이 되풀이(배지 아이콘 순환 화살표). 멈춘 것은 세지 않는다
+  const schedOf = (sid) => { let n = 0, nextAt = null, repeat = false; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) { nextAt = r.dueAt; repeat = !!(r.spec && (r.spec.everyMs || r.spec.cron)); } } return n ? { n, nextAt, repeat } : null; };
   return { engine, verb, handlers, schedOf, stop: () => engine.stop() };
 }

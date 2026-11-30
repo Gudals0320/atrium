@@ -358,3 +358,19 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 /* P397: 휴대폰 세션 줄 메타의 ⏰14:30과 세션 화면의 예약 목록 */
 .mt-mp-sched { margin-left: 6px; font-variant-numeric: tabular-nums; }
 .mt-mp-scheds .q span { color: var(--text-2); }
+
+/* P407: 예약·루프 표시 조각(SchedMark.jsx IconMark). 휴대폰 페이지는 styles.css의 .mt-i가 없어 여기서 선 아이콘 꼴을 준다(없으면 검은 원으로 채워진다) */
+.mt-imark { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; font-variant-numeric: tabular-nums; }
+.mt-imark .mt-i { width: 1em; height: 1em; flex: none; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+/* P407: 휴대폰 세션 화면 예약 줄(PC 패널과 같은 규칙): 아이콘·시각·제목 / 종류·상태, ✕는 늘 보임. 알림의 되돌리기 버튼 */
+.mt-mp-scheds .q.mt-mp-sched-row { align-items: flex-start; }
+.mt-mp-sched-main { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.mt-mp-scheds .mt-mp-sched-main span { flex: initial; }
+.mt-mp-sched-main .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mt-mp-sched-main .l1 .ttl { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.mt-mp-sched-main .l2 { padding-left: 20px; font-size: 0.75rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mt-mp-sched-row.tone-late .l2 { color: var(--warn); }
+.mt-mp-sched-row.tone-fail .l2 { color: var(--bad); }
+.mt-mp-sched-row.tone-soon .l2 { color: var(--accent-2); }
+.mt-mp-toast.has-action { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
+.mt-mp-toast .mt-toast-act { margin-left: auto; height: 32px; }

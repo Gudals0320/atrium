@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { useStore, toast } from './store.js';
-import { loopBadge, loopsOfSession, triggerText, stopText, LOOP_STATUS, STOP_REASON, dur } from './lib/items.js';
+import { loopBadge, loopIcon, loopsOfSession, triggerText, stopText, LOOP_STATUS, STOP_REASON, dur } from './lib/items.js';
+import { Icon } from './lib/icons.jsx'; // P407: 상태는 글자(⟳⏸■) 대신 선 아이콘
 import { useT, errText, tMsg, fmtTime } from './lib/i18n.js';
 import { useDialog } from './dialog.js';
 
@@ -94,7 +95,7 @@ export function LoopRow({ l, now }) {
       <div className="mt-loop-row-head">
         <b>{l.targetName ? `@${l.targetName}` : ''}</b>
         <span className={`mt-loop-st ls-${l.status}`}>{LOOP_STATUS[l.status] || l.status}</span>
-        <span className="dim" data-role="loop-line">{loopBadge(l, now)}</span>
+        <span className="dim" data-role="loop-line"><Icon name={loopIcon(l)} />{loopBadge(l, now)}</span>
         <span className="mt-node-sp" />
         {l.status === 'active' && <button className="mt-btn small" data-action="loop-pause" onClick={() => call('loop.pause')}>{t('loops.pause')}</button>}
         {l.status === 'paused' && <button className="mt-btn small" data-action="loop-resume" onClick={() => call('loop.resume')}>{t('loops.resume')}</button>}
@@ -117,8 +118,8 @@ export function LoopBadge({ s, onClick }) {
   if (!mine.length) return null;
   const head = live[0];
   return (
-    <button className={`mt-badge loop nodrag${head ? ` ls-${head.status}` : ' ls-done'}`} data-role="loop-badge" data-status={head ? head.status : 'done'} title={t('loops.badgeTitle')} onClick={onClick}>
-      {head ? loopBadge(head, now) : t('loops.badgeDone')}{live.length > 1 ? ` +${live.length - 1}` : ''}
+    <button className={`mt-badge loop nodrag${head ? ` ls-${head.status}` : ' ls-done'}`} data-role="loop-badge" data-status={head ? head.status : 'done'} data-icon={loopIcon(head || { status: 'done' })} title={t('loops.badgeTitle')} onClick={onClick}>
+      <Icon name={loopIcon(head || { status: 'done' })} />{head ? loopBadge(head, now) : t('loops.badgeDone')}{live.length > 1 ? ` +${live.length - 1}` : ''}
     </button>
   );
 }

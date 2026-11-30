@@ -49,7 +49,7 @@ test('P397 세션 요약 sched: 열린 예약 수와 가장 이른 때, 끝나�
     assert.deepEqual(x.bumped, ['c'], '같은 틱의 두 바뀜은 한 번');
     assert.ok(x.broadcasts.some(([ev, d]) => ev === 'schedule.updated' && d.id === a.id));
     h['schedule.cancel']({ id: b2.id });
-    assert.deepEqual(x.sb.schedOf('c'), { n: 1, nextAt: a.dueAt });
+    assert.deepEqual(x.sb.schedOf('c'), { n: 1, nextAt: a.dueAt, repeat: false }); // P407: repeat(배지 아이콘)
     await flush(); // P405: setImmediate로 미룬 요약 보내기는 tick(5) 대신 flush()로(바쁜 PC에서 5ms 시계가 먼저 울렸다)
     assert.deepEqual(x.bumped, ['c', 'c']);
     h['schedule.cancel']({ id: a.id });
@@ -71,7 +71,7 @@ test('P397 불변식: 네 종류(Claude Code·Codex·AGY·dsh) 모두 같은 sch
 
 test('P397 휴대폰: rowOf가 sched를 싣고, schedule.updated는 그 세션을 연 휴대폰에만 간다', () => {
   const sum = { sessionId: 'c', name: 'n', state: 'ready', kind: 'claude', sched: { n: 2, nextAt: 123 } };
-  assert.deepEqual(rowOf(sum).sched, { n: 2, nextAt: 123 });
+  assert.deepEqual(rowOf(sum).sched, { n: 2, nextAt: 123, repeat: false }); // P407: repeat
   assert.equal(rowOf({ ...sum, sched: null }).sched, undefined, '없으면 칸도 없다(줄 크기 그대로)');
   const feed = new PhoneFeed({ boot: 'b' });
   const pick = phoneRoute(feed, { sessions: new Map() }, 'schedule.updated', { id: 1, target: 'c', status: 'active' });

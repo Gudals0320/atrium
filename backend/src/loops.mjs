@@ -170,6 +170,11 @@ export class LoopEngine {
 
   view(l) {
     const targets = this.ctx.targetsOf(l) || [];
+    // P407: 대상 이름은 저장되지 않아(store loops 표에 칸이 없다) 다시 띄운 뒤에는 비었다. 반복·예약 패널의 세션 묶음 머리를 위해 세션 기록(닫힌 세션도)에서 이름·리포를 한 번 채운다(동작은 그대로)
+    if ((!l.targetName || l.workspaceKey === undefined) && l.target && l.target.kind === 'session' && this.ctx.store && this.ctx.store.getSession) {
+      let row = null; try { row = this.ctx.store.getSession(l.target.id); } catch {}
+      if (row) { if (!l.targetName) l.targetName = row.label || row.name || null; l.workspaceKey = row.workspaceKey ?? null; } else if (l.workspaceKey === undefined) l.workspaceKey = null;
+    }
     return { ...l, targetName: l.targetName || null, targets: targets.map((t) => ({ sessionId: t.sessionId, name: t.name, state: t.state })), nextInMs: l.status === 'active' && l.nextAt ? Math.max(0, l.nextAt - this.now()) : null, history: (l.history || []).slice(-20) };
   }
   emit(l) { this.ctx.broadcast('loop.updated', this.view(l)); }
