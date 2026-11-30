@@ -13,6 +13,7 @@ import { agentValueOf } from './lib/agents.js';
 import { harnessName } from './lib/launchers.js';
 import { botsOf, allowedKinds, launcherPicks, harnessPicks, effectiveOf, patchFromLauncher, patchFromHarness, modelChoices, effortChoices, permissionShown, statusOf, mergeRows, mergeFieldOf, MERGE_WHERE } from './lib/bots.js';
 import { Icon } from './lib/icons.jsx';
+import { checkerViewOf, checkRows, checkFieldOf, CHECK_FILE, CHECK_ROUNDS } from './lib/checker.js'; // P508: 검증 봇
 import { SetRow, Toggle } from './Settings.jsx';
 
 const MERGE_FILE = '.atrium/merge.json';
@@ -96,7 +97,37 @@ function MergeRepos({ configs, reload, mode, t }) {
   );
 }
 
-function BotCard({ bot, settings, status, configs, reloadConfigs, onGo }) {
+// P508: 검증 봇의 저장소별 표(.atrium/check.json: 켬·확인 횟수·안내 파일). 기본은 모두 끔. 칸을 고치면 판이 그 프로젝트의 파일에 쓴다(checker.config.set)
+function CheckRepos({ configs, reload, t }) {
+  const workspaces = useStore((st) => st.workspaces);
+  const rows = checkRows(configs, workspaces);
+  const set = async (r, field, raw) => {
+    const v = checkFieldOf(field, raw);
+    if (v.error) { toast(t('checker.bad.' + v.error), 'error'); return; }
+    try { await api.call('checker.config.set', { workspace: r.workspace, patch: { [field]: v.value } }); toast(field === 'on' ? t(v.value ? 'checker.repoOn' : 'checker.repoOff', { name: r.name }) : t('bots.repoSaved', { name: r.name, file: CHECK_FILE })); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
+    reload();
+  };
+  if (!configs) return null;
+  return (
+    <div className="mt-bot-repos" data-role="check-repos">
+      <div className="mt-set-hint mt-bot-item-only" data-role="check-item-only"><b>{t('checker.itemOnly', { flag: '\u0000' }).split('\u0000').map((s, i) => (i ? [<code key={i} className="mono">--item</code>, s] : s))}</b></div>
+      <div className="mt-set-hint">{t('checker.reposNote', { file: CHECK_FILE })}</div>
+      {rows.length ? <table className="mt-bot-table">
+        <thead><tr>{['project', 'on', 'rounds', 'guide'].map((c) => <th key={c}>{t('checker.col.' + c)}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.workspace} data-ws={r.workspace} data-source={r.source || ''} data-on={r.on ? '1' : '0'}>
+            <td className="mt-bot-proj"><b title={r.root}>{r.name}</b>{r.problems.length > 0 && <span className="mt-bot-warn" title={t('bots.problems', { file: CHECK_FILE, list: r.problems.join('; ') })}>!</span>}</td>
+            <td><label className="mt-set-toggle"><input type="checkbox" data-field="check-on" checked={r.on} onChange={(e) => set(r, 'on', e.target.checked)} /><span>{r.on ? t('settings.on') : t('settings.off')}</span></label></td>
+            <td><select className="mt-set-select" data-field="check-rounds" value={r.rounds} onChange={(e) => set(r, 'rounds', e.target.value)}>{CHECK_ROUNDS.map((n) => <option key={n} value={n}>{t('checker.roundsOpt', { n })}</option>)}</select></td>
+            <td><TextCell value={r.guide || ''} placeholder={t('checker.guidePh')} field="check-guide" onSave={(v) => set(r, 'guide', v)} /></td>
+          </tr>
+        ))}</tbody>
+      </table> : <div className="dim">{t('bots.reposNone')}</div>}
+    </div>
+  );
+}
+
+function BotCard({ bot, settings, status, configs, reloadConfigs, onGo, checkConfigs = null, reloadCheck = null }) {
   const t = useT();
   const data = useStore((st) => st.launchers);
   const harnesses = data && data.harnesses;
@@ -129,7 +160,7 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo }) {
   return (
     <section className={`mt-bot${off ? ' off' : ''}`} data-role={bot.dict + '-settings'} data-bot={bot.id} data-agent={bot.id}>
       <header className="mt-bot-head" data-set-id={'bot-' + bot.id}>
-        <span className="mt-bot-ico"><Icon name={bot.id === 'merge' ? 'git' : 'note'} /></span>
+        <span className="mt-bot-ico"><Icon name={bot.id === 'merge' ? 'git' : bot.id === 'checker' ? 'search' : 'note'} /></span>
         <div className="mt-bot-title"><b className="mt-bot-name" data-set-anchor={'bot-' + bot.id}>{t('bots.name.' + bot.id)}</b><span className="mt-bot-desc">{t(bot.dict + '.desc')}</span></div>
         {bot.f.mode && <ModeSeg bot={bot} t={t} />}
       </header>
@@ -144,6 +175,7 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo }) {
       </div>
       <div className="mt-bot-folds">
         <button type="button" className="mt-bot-fold" data-action="bot-advanced" aria-expanded={adv} onClick={() => setAdv(!adv)}>{adv ? '▾' : '▸'} {t('bots.advanced')}</button>
+        {bot.id === 'checker' && checkConfigs && <button type="button" className="mt-bot-fold" data-action="bot-repos" aria-expanded={repos} onClick={() => setRepos(!repos)} data-set-id="bot-checker-repos"><span data-set-anchor="bot-checker-repos">{repos ? '▾' : '▸'} {t('bots.repos')}</span><span className="dim"> {checkConfigs.length}</span></button>}
         {bot.id === 'merge' && configs && <button type="button" className="mt-bot-fold" data-action="bot-repos" aria-expanded={repos} onClick={() => setRepos(!repos)} data-set-id="bot-merge-repos"><span data-set-anchor="bot-merge-repos">{repos ? '▾' : '▸'} {t('bots.repos')}</span><span className="dim"> {repoCount}</span></button>}
       </div>
       {adv && <div className="mt-set-grid mt-bot-adv" data-role="bot-advanced">
@@ -172,6 +204,7 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo }) {
         <p className="mt-set-note">{t(bot.dict + '.modeNote')}</p>
       </div>}
       {repos && bot.id === 'merge' && <MergeRepos configs={configs} reload={reloadConfigs} mode={bot.f.mode ? bot.f.mode.value : 'ask'} t={t} />}
+      {repos && bot.id === 'checker' && <CheckRepos configs={checkConfigs} reload={reloadCheck} t={t} />}
     </section>
   );
 }
@@ -195,20 +228,26 @@ export function BotsTab({ settings, table, onClose }) {
   const t = useT();
   const [status, setStatus] = useState(null);
   const [configs, setConfigs] = useState(null);
+  const [checker, setChecker] = useState(null); // P508: checker.status(답이 없으면 옛 판: 검증 봇 카드를 그리지 않는다)
+  const [checkConfigs, setCheckConfigs] = useState(null); // P508: checker.configs
   const load = () => api.call('bots.status').then(setStatus).catch(() => setStatus(null)); // 옛 판이면 없다: 설정 값만으로 켬·끔
   const loadConfigs = () => api.call('merger.configs').then(setConfigs).catch(() => setConfigs(null));
+  const loadChecker = () => api.call('checker.status').then((r) => setChecker(checkerViewOf(r))).catch(() => setChecker(null));
+  const loadCheckConfigs = () => api.call('checker.configs').then((r) => setCheckConfigs(Array.isArray(r) ? r : null)).catch(() => setCheckConfigs(null));
   useEffect(() => {
-    load(); loadConfigs();
-    const iv = setInterval(load, 5000); // 탭이 열린 동안만(가볍게)
+    load(); loadConfigs(); loadChecker(); loadCheckConfigs();
+    const iv = setInterval(() => { load(); loadChecker(); }, 5000); // 탭이 열린 동안만(가볍게)
     const off = api.on('merger.updated', () => load());
     const off2 = api.on('merger.answered', () => loadConfigs());
-    return () => { clearInterval(iv); off(); off2(); };
+    const off3 = api.on('checker.updated', () => { loadChecker(); loadCheckConfigs(); }); // P508
+    return () => { clearInterval(iv); off(); off2(); off3(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onGo = (id) => { const nav = getState().navigateTo; if (nav) { nav(id, { focusTerminal: true }); if (onClose) onClose(); } };
-  const list = botsOf(table, settings);
+  const list = botsOf(table, settings).filter((b) => b.id !== 'checker' || checker); // P508: 판 표에 줄이 있어도 checker.status에 답하지 않는 판이면 그리지 않는다
+  const st = { ...(status || {}), checker, checkerConfigs: checkConfigs }; // P508: 상태 줄(lib/bots.js statusOf의 checker 갈래)
   return (
     <div className="mt-bots" data-role="bots-settings">
-      {list.map((b) => <BotCard key={b.id} bot={b} settings={settings} status={status} configs={configs} reloadConfigs={loadConfigs} onGo={onGo} />)}
+      {list.map((b) => <BotCard key={b.id} bot={b} settings={settings} status={b.id === 'checker' ? st : status} configs={configs} reloadConfigs={loadConfigs} onGo={onGo} checkConfigs={checkConfigs} reloadCheck={loadCheckConfigs} />)}
     </div>
   );
 }

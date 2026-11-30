@@ -13,6 +13,7 @@ import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
 import { decisionsOf, withoutCard, heldOf, withDeferred } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
 import { laneOf, reconnectLanes, logSeqOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인, P502: 다시 붙을 때
 import { mergerViewOf, withAsk, withoutAsk, rememberParents } from './lib/merger.js'; // P268. P276: rememberParents
+import { checkerViewOf } from './lib/checker.js'; // P508: 검증 봇
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
 import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
 
@@ -496,6 +497,22 @@ api.on('merger.ask', (card) => { putMergerAsk(card); loadMerger(); });
 api.on('merger.problem', (p) => { if (p && p.why) toast(t('merger.problem', { name: p.workspaceName || p.workspace || '?', why: p.why }), 'error'); loadMerger(); }); // P275
 api.on('merger.answered', (d) => { if (d && d.workspace) dropMergerAsk(d.workspace); loadMerger(); });
 for (const ev of ['merger.updated', 'session.created', 'session.removed']) api.on(ev, () => loadMerger());
+
+// P508: 검증 봇(판 P506). 판 API checker.status를 처음 붙을 때와 checker.updated·세션 생김/닫힘 때 모아서 다시 읽는다(봇 세션 꼬리표).
+//   답이 없거나 꼴이 아니면(옛 판) null: 꼬리표·설정 카드가 없다
+const CHECKER_LOAD_MS = 300;
+let checkerT = 0, checkerSig = 'null';
+state.checker = null;
+export function loadChecker(delay = CHECKER_LOAD_MS) {
+  if (checkerT) return;
+  checkerT = setTimeout(() => {
+    checkerT = 0;
+    const put = (v) => { const sig = JSON.stringify(v); if (sig === checkerSig) return; checkerSig = sig; state.checker = v; changed(); };
+    api.call('checker.status').then((r) => put(checkerViewOf(r))).catch(() => put(null));
+  }, delay);
+}
+api.on('$open', (r) => { if (r && r.phone) return; loadChecker(0); }); // 휴대폰 전용 페이지는 읽지 않는다(merger와 같다)
+for (const ev of ['checker.updated', 'session.created', 'session.removed']) api.on(ev, () => loadChecker());
 
 // P284: 결정 카드(판 API decision.*). 처음 붙을 때 decision.list로 읽고, decision.changed { cards }로 바꾼다. 옛 판이면 빈 목록
 state.decisions = [];

@@ -46,7 +46,7 @@ const err = (code, message, extra = {}) => Object.assign(new Error(message), { c
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const slash = (p) => String(p).split(path.sep).join('/');
 const clip = (s, n) => { const t = oneLine(s); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const EV_OPS = new Set(['pass', 'fail', 'block']);
+const EV_OPS = new Set(['pass', 'fail', 'block', 'ready']); // P507: 확인 요청의 근거(사람이 볼 그림)도 pass와 같은 길
 export const isWeakCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.guard.scope === 'lane' && d.guard.why === 'weakened';
 
 // 약해진 계약 카드 글(판 언어). 레인 이름·세션 이름에 조사를 붙이지 않는다(쌍점 꼴)
@@ -132,7 +132,7 @@ export class LaneContract {
           const linked = (this.store().unitLanes(u.id) || []).some((l) => l.planId === r.planId);
           if (!linked) throw err('evidence_unit', '일 ' + ref + '은 이 레인에 이어진 일이 아니다(atrium child|prompt --item으로 이 레인 항목에 맡긴 일만 근거가 된다). 파일이면 경로로 준다.');
           if (u.status === 'open') throw err('evidence_unit', '일 ' + ref + '은 아직 끝나지 않았다. done으로 닫힌 뒤 근거로 준다.');
-          if (op.op === 'pass' && u.status !== 'done') throw err('evidence_unit', '일 ' + ref + '은 ' + u.status + '로 끝났다. 통과의 근거는 done ok로 닫힌 일이다(실패의 근거로는 된다).');
+          if ((op.op === 'pass' || op.op === 'ready') && u.status !== 'done') throw err('evidence_unit', '일 ' + ref + '은 ' + u.status + '로 끝났다. ' + (op.op === 'ready' ? '확인 요청' : '통과') + '의 근거는 done ok로 닫힌 일이다(실패의 근거로는 된다).');
           return { kind: 'unit', ref: u.id, note };
         }
         if (!s) throw err('bad_request', '근거 파일은 세션의 작업 폴더를 알아야 받는다.');
@@ -188,6 +188,7 @@ export class LaneContract {
     for (const x of results || []) {
       if (x && ['pass', 'fail', 'block', 'critCheck'].includes(x.op)) this.event(actor.sessionId, 'lane_crit', { planId: nr.planId, id: x.id, state: x.state, self: !!x.self, evidence: x.evidence || 0 });
       if (x && x.op === 'msDone' && x.forced) this.event(actor.sessionId, 'lane_ms_forced', { planId: nr.planId, code: x.code });
+      if (x && x.op === 'ready' && x.changed) this.event(actor.sessionId, 'lane_ready', { planId: nr.planId, id: x.id, evidence: x.evidence || 0, undo: !!x.undo }); // P507
       if (x && x.op === 'agree') this.event(null, 'lane_agreed', { planId: nr.planId, ms: Math.max(0, (x.agreed && x.agreed.at ? x.agreed.at : this.now()) - (r0.createdAt || 0)) });
     }
     // 관리자에게 가는 소식(켠 레인, 1단계 모으기): 남이 한 fail·blocked와, 관리자가 아닌 쪽이 마지막을 찍은 "모두 통과". 사람이 한 것은 commit이 사람 바뀜으로 넘긴다

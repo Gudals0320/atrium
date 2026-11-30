@@ -6,6 +6,7 @@
 import { agentsOf } from './agents.js';
 import { AGENT_HARNESSES, harnessFields, harnessModels, harnessEfforts, orderedLaunchers } from './launchers.js';
 import { PERMISSION_MODES } from './permission-modes.js';
+import { checkerStatusOf } from './checker.js'; // P508
 
 export const BOT_STATES = ['off', 'idle', 'waiting', 'working'];
 
@@ -106,6 +107,7 @@ export function statusOf(id, st, settings = {}) {
     if (x.today.fallback) parts.push({ key: 'bots.today.fallback', vars: { n: x.today.fallback } });
     return { state: x.state, parts, go: null, capped: x.perHour > 0 && x.hour >= x.perHour };
   }
+  if (id === 'checker') return checkerStatusOf(st && st.checker, st && st.checkerConfigs); // P508: 판 checker.status·checker.configs
   return { state: 'idle', parts: [], go: null };
 }
 
