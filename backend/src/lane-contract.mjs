@@ -113,7 +113,7 @@ export class LaneContract {
         let abs = typeof e === 'object' && e.abs ? String(e.abs) : ref;
         if (!path.isAbsolute(abs)) abs = path.resolve((s.rt && s.rt.cwd) || s.cwd || where.main, abs);
         let f;
-        try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', '근거 파일을 받지 않았다(done --record와 같은 검사): ' + x.message); }
+        try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', '근거 파일을 받지 않았다: ' + String(x.message).replaceAll('기록 파일', '파일').replaceAll('기록으로', '근거로').replaceAll('기록은', '근거는')); } // 검사는 done --record와 같다
         if (inside(f.src, where.main)) return { kind: 'file', ref: slash(path.relative(where.main, f.src)), note }; // 주 체크아웃 안(.atrium/records 포함): 상대 경로
         copies.push({ op: i, k, file: f, crit: String(op.id) });
         return { kind: 'file', ref: 'copy:' + copies.length, note }; // 자리표: 연산이 통과하면 복사본 경로로 바꾼다
