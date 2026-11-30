@@ -51,7 +51,7 @@
 //   ride·human_front·ride_steer 하나가 아낀 턴 하나다. decision_end에 timing(정해진 값)과 timingBy(human | agent | board)를 남긴다.
 // 표는 store-decisions.mjs.
 import { shownName } from './session-label.mjs';
-import { findAsks, mayAsk } from './auto-ask.mjs';
+import { findAsks, mayAsk, bundleOpen } from './auto-ask.mjs';
 import { clip, startsAsBoardNotice } from './text.mjs';
 import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
@@ -669,17 +669,25 @@ export class Decisions {
     run();
   }
   clearPending(sid) { const p = this.pending.get(sid); if (!p) return; clearTimeout(p.timer); p.off(); this.pending.delete(sid); }
-  // 이 세션에 지금 자동 카드를 만들 수 없나(열린 손 결정·확인 카드, 이 턴에 만든 손 카드)
-  autoBlocked(sid, since = 0) {
+  // 이 세션에 지금 자동 카드를 만들 수 없나 → null | 까닭(hand_open: 열린 손 결정·확인 카드, hand_turn: 이 턴에 만들어 아직 열린 손 카드)
+  // P410: 이 턴에 만들었어도 이미 답한 손 카드(앞 카드 답이 턴 중에 들어옴, atrium ask --wait)는 막지 않는다. 그와 같은 질문의 후보만 autoCards가 뺀다
+  autoBlockedWhy(sid, since = 0) {
     const now = this.now();
     const active = this.store().openDecisions(sid).filter((d) => !this.isDeferred(d, now));
-    if (active.some((d) => !d.auto && (d.kind === 'decide' || d.kind === 'check'))) return true; // 열린 손 결정·확인 카드가 있다(P292: 할 일·나중에는 오래 남으니 막지 않는다)
-    if (this.store().decisionsSince(sid, since).some((d) => !d.auto && d.kind !== 'guard')) return true; // 이 턴에 손 카드를 만들었다(P341: 판의 폭주 카드는 손 카드가 아니다)
-    return false;
+    if (active.some((d) => !d.auto && (d.kind === 'decide' || d.kind === 'check'))) return 'hand_open'; // 열린 손 결정·확인 카드가 있다(P292: 할 일·나중에는 오래 남으니 막지 않는다)
+    if (this.store().decisionsSince(sid, since).some((d) => !d.auto && d.kind !== 'guard' && d.state === 'open')) return 'hand_turn'; // 이 턴에 만든 손 카드가 열려 있다(P341: 판의 폭주 카드는 손 카드가 아니다)
+    return null;
+  }
+  autoBlocked(sid, since = 0) { return !!this.autoBlockedWhy(sid, since); }
+  // P410: 턴 끝에 자동 카드를 하나도 만들지 않은 까닭 한 줄(글 없음). via: tidy(모델 카드) | rules, fb: 할 일 정리가 물러선 까닭
+  skipped(sid, why, { turn = false, tidy = false, fallback = null } = {}) {
+    if (!turn) return null;
+    try { this.b.store.addEvent(sid, 'decision_skip', { why, via: tidy ? 'tidy' : 'rules', ...(fallback ? { fb: fallback } : {}) }); } catch {}
+    return null;
   }
   // 마지막 답에서 질문을 찾아 자동 카드를 만든다(규칙만) → 만든 첫 카드 | null
-  autoAsk(s, text, since = 0) {
-    const made = this.autoCards(s, findAsks(typeof text === 'string' ? text : ''), { since }); // P316: 여러 장
+  autoAsk(s, text, since = 0, opts = {}) {
+    const made = this.autoCards(s, findAsks(typeof text === 'string' ? text : ''), { since, ...opts }); // P316: 여러 장
     return made && made.length ? made[0] : null;
   }
   // P316: 턴 끝의 자동 카드. 할 일 정리(todo-tidy.mjs)가 켜져 있고 예비 거르기를 통과하면 모델에 묻고, 실패하면 규칙으로 물러선다
@@ -687,7 +695,7 @@ export class Decisions {
     const sid = s.sessionId;
     const t = typeof text === 'string' ? text : '';
     const tidy = this.b.todoTidy;
-    if (!tidy || !tidy.on() || !mayAsk(t) || this.autoBlocked(sid, since)) { this.autoAsk(s, t, since); return null; }
+    if (!tidy || !tidy.on() || !mayAsk(t) || this.autoBlocked(sid, since)) { this.autoAsk(s, t, since, { turn: true, fallback: !tidy || !tidy.on() ? 'off' : !mayAsk(t) ? 'quiet' : null }); return null; }
     const at = s.rt.lastAnswerAt || 0;
     return tidy.ask(sid, t).then((r) => {
       const ev = { harness: r.harness || null, model: r.model || null, ms: r.ms ?? null, cards: r.cards ? r.cards.length : null, fallback: r.fallback || null, tokensIn: r.tokensIn ?? null, tokensOut: r.tokensOut ?? null, costUsd: r.costUsd ?? null, ...(r.dropped ? { dropped: r.dropped } : {}) }; // P328: dropped = 사람 몫이 아니라 버린 카드
@@ -695,9 +703,9 @@ export class Decisions {
       const stale = !this.b.sessions.has(sid) || (s.rt.lastAnswerAt || 0) !== at || this.prev.get(sid) === 'working';
       if (!r.skipped) this.b.store.addEvent(sid, 'decision_tidy', { ...ev, stale }); // P316: for-you-report.mjs가 센다(decision%)
       if (stale) return null;
-      if (r.cards) return this.autoCards(s, r.cards, { since, tidy: true });
-      return this.autoCards(s, findAsks(t), { since, tidy: false, fallback: r.fallback || null });
-    }).catch((e) => { this.b.log('decision tidy error', e && e.stack); try { this.autoAsk(s, t, since); } catch {} return null; });
+      if (r.cards) return this.autoCards(s, r.cards, { since, tidy: true, turn: true });
+      return this.autoCards(s, findAsks(t), { since, tidy: false, fallback: r.fallback || null, turn: true });
+    }).catch((e) => { this.b.log('decision tidy error', e && e.stack); try { this.autoAsk(s, t, since, { turn: true, fallback: 'error' }); } catch {} return null; });
   }
   // P385: 이 세션에 이미 보이는 질문 → [{ question, options, why: ask | card }]. ask = 응답 필요 질문(훅 질문, OmO 기록의 열린 질문),
   //   card = 열린 손 카드(종류 무관: 결정·확인은 autoBlocked가 막지만 실행·나중에 손 카드는 막지 않는다). OmO는 기록을 한 번 더 읽는다
@@ -730,10 +738,12 @@ export class Decisions {
     return dup.length;
   }
   // 카드 후보들 → 만든 카드들 | null. cards: [{ kind, question, options, cmds, context, timing?, when? }]
-  autoCards(s, cards, { since = 0, tidy = false, fallback = null } = {}) {
+  autoCards(s, cards, { since = 0, tidy = false, fallback = null, turn = false } = {}) {
     const sid = s.sessionId;
     if (!this.autoEligible(s)) return null; // P385: 하위 세션(일 상위가 있음)·merger·셸은 어느 길로도 자동 카드를 만들지 않는다(turnEnded가 먼저 거르지만 여기서도 지킨다)
-    if (this.autoBlocked(sid, since)) return null;
+    const sk = { turn, tidy, fallback }; // P410: 만들지 않은 까닭(decision_skip)
+    const blocked = this.autoBlockedWhy(sid, since);
+    if (blocked) return this.skipped(sid, blocked, sk);
     const open = this.store().openDecisions(sid);
     const now = this.now();
     const active = open.filter((d) => !this.isDeferred(d, now));
@@ -745,14 +755,17 @@ export class Decisions {
       if (want.some((w) => w.question === question)) continue;
       const options = (f.options || []).map((x) => clip(oneLine(x), ASK_OPTION_MAX)).slice(0, ASK_OPTIONS_MAX);
       const cmds = (f.cmds || []).map((x) => clip(String(x), TODO_CMD_MAX)).slice(0, TODO_CMDS_MAX);
-      const head = f.context ? clip(oneLine(f.context), 160) : null; // P312: 답의 첫 줄이 아니라 질문 바로 앞 글(auto-ask.mjs contextOf)
+      const head = f.context ? clip(oneLine(f.context), Math.min(f.whyMax || 160, ASK_WHY_MAX)) : null; // P312: 답의 첫 줄이 아니라 질문 바로 앞 글(auto-ask.mjs contextOf). P410: 묶음 카드는 항목마다 설명을 담아 더 길다
       const plainOpt = options.map((o) => o.replace(/…$/, ''));
       const why = head && head !== question && !question.includes(head) && !head.includes(question) && !/^\s*(\d{1,2}[.)]|[-*+])\s/.test(head) && !plainOpt.some((o) => head.includes(o) || o.includes(head)) ? clip(oneLine(head), ASK_WHY_MAX) : null; // 첫 줄이 목록·보기와 겹치면 비운다
       const cond = kind === 'later' ? clip(oneLine(f.when || question), TODO_LATER_TEXT_MAX) : null; // P316: 모델의 나중에 카드는 조건으로 숨긴다
       if (cond && open.some((d) => d.auto && d.kind === 'later' && d.question === question)) continue; // 같은 나중에 카드가 숨어 있다
-      want.push({ kind, question, options, cmds, why, timing: TIMINGS.includes(f.timing) ? f.timing : null, cond });
+      want.push({ kind, question, options, cmds, why, timing: TIMINGS.includes(f.timing) ? f.timing : null, cond, ...(f.group === 'open' ? { group: 'open', label: f.label, brief: f.brief } : {}) });
     }
-    if (!want.length) return null;
+    // P410: 이 턴에 만들어 이미 답한 손 카드와 같은 질문은 만들지 않는다(막지는 않는다)
+    const answered = this.store().decisionsSince(sid, since).filter((d) => !d.auto && d.kind !== 'guard' && d.state !== 'open');
+    if (answered.length) for (let i = want.length - 1; i >= 0; i--) if (answered.some((d) => sameAsk(want[i], d))) want.splice(i, 1);
+    if (!want.length) return this.skipped(sid, answered.length ? 'answered' : 'no_ask', sk);
     // P385: 이미 보이는 질문(응답 필요 질문·열린 손 카드)과 같은 후보는 만들지 않는다(같은 질문이 할 일 목록에 두 번 뜨던 것)
     const shown = this.shownAsks(s);
     if (shown.length) {
@@ -762,7 +775,7 @@ export class Decisions {
       if (!want.length) {
         // 이 턴의 질문은 다른 자리에 이미 떠 있다: 앞 턴의 자동 카드는 새 질문에 바뀐 것과 같이 닫는다
         const stale = active.filter((d) => d.auto);
-        if (!stale.length) return null;
+        if (!stale.length) return this.skipped(sid, 'dup', sk);
         const at = this.now();
         for (const d of stale) { this.store().endDecision(d.id, { state: 'closed', via: 'replaced', at }); this.b.store.addEvent(sid, 'decision_end', { id: d.id, state: 'closed', via: 'replaced', auto: true }); }
         this.settle(sid, 'replaced'); this.changed();
@@ -771,7 +784,7 @@ export class Decisions {
     }
     const old = active.filter((d) => d.auto); // 사람이 미룬 자동 카드는 바꾸지 않는다
     const same = (a, w) => a.question === w.question && a.kind === w.kind && JSON.stringify(a.options) === JSON.stringify(w.options) && JSON.stringify(a.cmds) === JSON.stringify(w.cmds);
-    if (old.length === want.length && want.every((w, i) => same(old[i], w))) return null; // 같은 카드가 그대로 열려 있다
+    if (old.length === want.length && want.every((w, i) => same(old[i], w))) return this.skipped(sid, 'same', sk); // 같은 카드가 그대로 열려 있다
     const at = this.now(); // P303: 자동 카드의 만든 때는 판의 시계(onHuman의 AUTO_FRESH_MS와 같은 시계)
     for (const d of old) {
       this.store().endDecision(d.id, { state: 'closed', via: 'replaced', at });
@@ -779,6 +792,14 @@ export class Decisions {
     }
     let room = ASK_OPEN_MAX - (open.filter((d) => d.kind !== 'later').length - old.length);
     let laterRoom = TODO_LATER_MAX - open.filter((d) => d.kind === 'later').length;
+    // P410: 열린 자리가 모자라면 열린 결정 목록 항목(2개 이상)을 한 장으로 묶는다(auto-ask.mjs bundleOpen, 맥락에 항목마다 설명·권장)
+    const grouped = want.filter((w) => w.group === 'open');
+    if (grouped.length >= 2 && want.filter((w) => w.kind !== 'later').length > room) {
+      const b = bundleOpen(grouped, /[\uAC00-\uD7A3]/.test(grouped[0].question) ? 'ko' : 'en');
+      const at = want.indexOf(grouped[0]);
+      for (let i = want.length - 1; i >= 0; i--) if (want[i].group === 'open') want.splice(i, 1);
+      want.splice(Math.min(at, want.length), 0, { kind: 'decide', question: clip(oneLine(b.question), ASK_QUESTION_MAX), options: [], cmds: [], why: clip(oneLine(b.context), ASK_WHY_MAX), timing: null, cond: null });
+    }
     const made = [];
     for (const w of want) {
       if (w.kind === 'later' ? laterRoom <= 0 : room <= 0) continue;
@@ -787,7 +808,7 @@ export class Decisions {
       this.b.store.addEvent(sid, 'decision_auto', { id: d.id, replaced: made.length ? [] : old.map((x) => x.id), chars: w.question.length, options: w.options.length, kind: s.kind || 'claude', card: w.kind, cmds: w.cmds.length, source: s.rt.answerSource || null, tidy, ...(fallback ? { fallback } : {}) });
       made.push(d);
     }
-    if (!made.length) { if (old.length) { this.settle(sid, 'replaced'); this.changed(); } return null; }
+    if (!made.length) { if (old.length) { this.settle(sid, 'replaced'); this.changed(); } return this.skipped(sid, 'full', sk); }
     this.b.log(`decision auto ${s.name} #${made.map((x) => x.id).join(',')}${old.length ? ` (replaced #${old.map((x) => x.id).join(',')})` : ''}${tidy ? ' (tidy)' : ''}`);
     this.changed();
     const ring = made.find((d) => this.pushable(d) && !this.sameAsNotified(sid, d, old)); // P357: 지금 볼 새 질문만 알린다(나중·조건 카드, 같은 뜻으로 바뀐 카드는 알리지 않는다)

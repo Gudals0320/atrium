@@ -41,7 +41,11 @@ export function tidyPrompt(text) {
     'Never change who acts: do not rewrite a statement about what an agent does ("...합니다", "it will check ...") into an instruction for the human ("...하세요", "check ..."). Only make a card when the reply itself addresses the human.',
     'Example: "I passed it to @builder. The worker will: 1. Check the login works. 2. Record the test times." → {"cards":[]} (the worker checks and records, not the human).',
     'A sentence like "tell me after you review it and I will proceed/upload" IS a decide card: question = the pending action in a few words, options ["Proceed","Hold"] for an English reply or ["진행","보류"] for a Korean reply.',
-    'Write question, options and context in the language of the reply (Korean reply → Korean).',
+    // P410: 조건부 진행의 다른 꼴, 끝의 열린 결정 목록, 사람 손 일(프롬프트 길이는 p316 시험의 상한 안)
+    'Conditions on the human ("if you want me to start X, say so", "~하라고 하시면 ~합니다") are decide cards (Proceed/Hold).',
+    'Items under "Open decisions"/"남은 열린 결정": one decide card each ("X 정하기"/"Decide: X", options from the item, " (권장)"/" (recommended)" on the recommended one); if that makes over 3 cards, ONE card "열린 결정 n개 정하기: A · B" with each item and its recommendation in context.',
+    'Human-only work asked of the human (key, login, install, real device) is a do card.',
+    'Write question, options and context in the language of the reply (Korean reply → Korean, English reply → English).',
     'Card fields:',
     '- kind: "decide" (pick or approve), "do" (the human must do or run something), "check" (the human must look or test and report), "later" (something for the human to do at a later time or condition)',
     '- question: one short line in the language of the reply, stating what the human should decide/do/check',
@@ -80,6 +84,8 @@ export function parseTidy(raw, answerText = '') {
   if (!Array.isArray(o.cards)) return { error: 'bad_shape' };
   const cards = [];
   const steps = agentSteps(String(answerText ?? '')); // P328: 답 안의 에이전트 순서(그것을 옮겨 쓴 카드는 버린다)
+  // P410: 한글이 없는 영어 답에 한글 카드는 답의 언어를 어긴 것(프롬프트의 한국어 예시를 따라 씀) → 규칙으로 물러선다
+  if (/[A-Za-z]{3,}/.test(String(answerText ?? '')) && !HANGUL.test(String(answerText)) && o.cards.some((c) => isObj(c) && HANGUL.test(String(c.question ?? '')))) return { error: 'bad_lang' };
   let dropped = 0;
   for (const c of o.cards) {
     if (!isObj(c)) return { error: 'bad_card' };
