@@ -8,7 +8,7 @@
 // - 사람(창·휴대폰)은 HUMAN_OPS만 한다(설계 2절: 체크·풀기, 항목 글·메모·더하기·지우기, focus, 마일스톤 끝내기·다시 열기, 측정값 지금, 미루기). 목표·마일스톤 구조는 head 명령으로만.
 // - P503 계약(레인 개편 M2.2, 설계 lane-rework s2-contract 2~4절). 칸은 더하기만이라 version 1 그대로이고, 새 칸은 처음 쓸 때만 생긴다(옛 문서는 바이트 그대로):
 //   doc.bounds [{ id: b1, kind: out 하지 않는 것 | must 지킬 것 | assumed 가정, text, why, vetoed: null | { at, note } }], doc.stop(끝내는 때: 레인이 끝나 더 하지 않는 상태. 명령은 atrium plan stop), doc.agreed { at, by: user, rev }(사람이 합의한 판),
-//   doc.nextCrit { <코드>: <다음 기준 번호> }(지운 번호를 다시 쓰지 않는다), 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
+//   doc.nextCrit { <코드>: <다음 기준 번호> }·doc.nextBound(지운 번호를 다시 쓰지 않는다), 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
 //   evidence [{ kind: file | unit, ref, note }], by, at, self, note, snoozeUntil? }], 마일스톤 closedWhy { why, open: [기준 ID], by, at }(통과 안 된 기준을 두고 닫음), 항목 from(나온 항목·일 ID).
 // - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 이 레인의 일을 맡았던 세션(ctx.lane.makers, 레인 단위)은
 //   pass를 못 찍고, who=user 기준의 pass·fail은 사람만, block은 메모가 있어야 한다. 통과 안 된 기준이 있는 마일스톤은 에이전트가 --why, 사람이 confirm을 줘야 닫힌다.
@@ -172,7 +172,7 @@ export function userCriteria(doc, now = Date.now()) {
 
 // ---------- 연산 ----------
 // op: { op, ... }. ctx: { now, actor: { by, via, sessionId? }, lane?, rev? }. → { doc, result, log: [{ op, ref, summary, weak? }] }
-// P503: 사람 = via가 agent가 아님. lane(plan-board가 준다): { owner, ownerName, makers(code) → 세션 ID Set, linked(code) → bool, unitLinked(일 ID) → bool }
+// P503: 사람 = via가 agent가 아님. lane(plan-board가 준다): { owner, ownerName, makers() → 이 레인의 만든 쪽 세션 ID Set(레인 단위), linked(code) → bool, unitLinked(일 ID) → bool }
 export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', via: 'agent' }, lane = {}, rev = null } = {}) {
   const doc = structuredClone(doc0 || emptyPlan());
   if (!doc.nextItem) doc.nextItem = {};
@@ -411,7 +411,9 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const why = whyOf(op.why);
       if (!doc.bounds) doc.bounds = [];
       if (doc.bounds.length >= PLAN.boundsMax) throw err('too_many', '계약 줄(하지 않는 것·지킬 것·가정)은 ' + PLAN.boundsMax + '개까지다.');
-      const n = Math.max(0, ...doc.bounds.map((x) => Number(String(x.id).slice(1)) || 0)) + 1;
+      // 번호는 다시 쓰지 않는다(nextBound, 계약 줄을 처음 쓸 때 생긴다): 지운 b1 자리에 새 b1이 생겨 사람의 거부를 지우지 않게
+      const n = Math.max(Number(doc.nextBound) || 1, Math.max(0, ...doc.bounds.map((x) => Number(String(x.id).slice(1)) || 0)) + 1);
+      doc.nextBound = n + 1;
       const b = { id: 'b' + n, kind, text, why, vetoed: null };
       doc.bounds.push(b);
       say(b.id, b.id + ' ' + BOUND_TEXT[kind] + ' 더함: ' + clipS(text));
@@ -421,6 +423,8 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const b = needBound(doc, op.id);
       const why = whyOf(op.why);
       const firm = b.kind !== 'assumed'; // 하지 않는 것·지킬 것을 빼거나 고치는 것이 약하게 하는 것(가정은 아니다)
+      // 사람이 거부한 줄은 사람이 거부한 기록으로 남는다: 에이전트는 지우거나 고치지 못한다(사람이 거부를 되돌리면 보통 줄이 된다)
+      if (!human && b.vetoed) throw err('vetoed', b.id + '은 사람이 거부한 ' + BOUND_TEXT[b.kind] + '이라 에이전트가 지우거나 고치지 못한다(사람이 거부한 기록으로 남는다). 사람이 거부를 되돌리면 보통 줄이 된다. 다른 줄은 atrium plan bound "<글>" --kind …로 더한다.');
       if (op.op === 'boundRm') {
         const w = firm ? weaken(b.kind, b.id + ' ' + clipS(b.text), why) : null;
         doc.bounds.splice(doc.bounds.indexOf(b), 1);
@@ -717,6 +721,10 @@ export function validatePlanDoc(input) {
       const v = b.vetoed && typeof b.vetoed === 'object' ? { at: Number(b.vetoed.at) > 0 ? Number(b.vetoed.at) : null, note: str(b.vetoed.note, ba + '.vetoed.note', PLAN.evidenceNoteMax) } : null;
       out.bounds.push({ id, kind: BOUND_KINDS.includes(kind) ? kind : 'out', text: text || '?', why: str(b.why, ba + '.why', PLAN.whyMax), vetoed: v });
     });
+  }
+  if ('nextBound' in raw || (out.bounds && out.bounds.length)) {
+    const used = Math.max(0, ...(out.bounds || []).map((b) => Number(b.id.slice(1)) || 0));
+    if ('nextBound' in raw || used) out.nextBound = Math.max(used + 1, Number(raw.nextBound) > 0 ? Number(raw.nextBound) : 1);
   }
   if ('stop' in raw) out.stop = str(raw.stop, 'stop', PLAN.stopMax);
   if ('agreed' in raw) {

@@ -148,7 +148,7 @@ export function parsePlanArgs(args) {
     }
     case 'import':
       if (!pos[1] && !has('file')) throw usage('가져올 JSON 파일을 준다(- 는 표준 입력): atrium plan import <파일|-> [--replace] [--if-rev <n>] [--dry]');
-      return { ...base, action: 'import', file: pos[1] || f.file, replace: !!f.replace, ...(has('why') ? { why: f.why } : {}), ifRev: has('if-rev') ? Number(f['if-rev']) : undefined, dry: !!f.dry, ...(has('new') ? { new: f.new } : {}) };
+      return { ...base, action: 'import', file: pos[1] || f.file, replace: !!f.replace, ifRev: has('if-rev') ? Number(f['if-rev']) : undefined, dry: !!f.dry, ...(has('new') ? { new: f.new } : {}) };
     case 'export': return { ...base, action: 'export', format: f.md ? 'md' : 'json' };
     case 'log': return { ...base, action: 'log', lines: has('lines') ? Math.max(1, Math.min(500, Number(f.lines) || 20)) : 20 };
   }
@@ -253,7 +253,7 @@ const notManager = (x) => (x.manager === false ? ['(관리자 아님: 이 레인
 // 쓰기 응답 → 줄들. req: 보낸 요청
 export function writeLines(x, req) {
   if (req.action === 'new') return ['레인 #' + x.plan.no + ' ' + x.plan.name + ' 만듦 · 관리자 ' + ownerText(x.plan.owner) + '. 다음: atrium plan goal "<문장>" --plan ' + x.plan.name + ' · atrium plan ms M1 "<이름>" --plan ' + x.plan.name];
-  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
+  if (req.action === 'owner') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...(x.staleAgree && x.staleAgree.length ? ['관리자가 바뀌어 열린 합의 카드 #' + x.staleAgree.join(', #') + '을 닫았다. 새 관리자가 atrium plan propose로 사람에게 다시 묻는다'] : []), ...notManager(x)];
   if (req.action === 'status') return ['#' + x.plan.no + ' ' + x.plan.name + ' ' + x.log[0] + ' · rev ' + x.rev, ...weakLines(x), ...notManager(x)];
   if (req.action === 'drive') return ['#' + x.plan.no + ' ' + x.plan.name + ' 깨우기 ' + (x.drive ? '켬' : '끔') + (x.changed ? '' : '(그대로)') + (x.plan.stalled ? ' · 멈춤(' + (x.plan.stalled.why === 'cap' ? '연속 상한' : '진행 없음') + ')' : ''), ...notManager(x)]; // P501
   const op = (req.ops && req.ops[0]) || {};

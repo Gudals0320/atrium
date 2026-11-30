@@ -625,7 +625,8 @@ test('P503 CLI 인자와 출력: 새 낱말, --evidence 여럿, 사용법', () =
   assert.deepEqual(parsePlanArgs(['item', 'M1', '새 일', '--from', 'M1.2']).ops, [{ op: 'itemAdd', ms: 'M1', text: '새 일', from: 'M1.2' }]);
   assert.deepEqual(parsePlanArgs(['reopen', 'M1.c1']).ops, [{ op: 'critReopen', id: 'M1.c1' }]);
   assert.equal(parsePlanArgs(['propose']).action, 'propose');
-  assert.equal(parsePlanArgs(['import', 'f.json', '--replace', '--why', 'w']).why, 'w');
+  assert.equal(parsePlanArgs(['import', 'f.json', '--replace']).why, undefined, '가져오기에는 --why가 없다(에이전트는 계약 있는 레인을 덮어쓰지 못한다)');
+  assert.equal(parsePlanArgs(['status', '1', 'done', '--why', 'w']).why, 'w');
   assert.throws(() => parsePlanArgs(['bound', '글만']), /--kind/);
 });
 
@@ -945,5 +946,44 @@ test('P503 E 빈칸뿐인 근거 파일 거절, 합의한 레인의 archived도 
     const r = B.b.plans.verb(lead, { action: 'status', plan: no, status: 'archived', why: '그만둠' });
     assert.equal(B.b.decisions.openAll().filter(isWeakCard).at(-1).guard.changes[0].text, 'lane archived, left M1');
     assert.ok(r.weakened);
+  } finally { await B.stop(); }
+});
+
+
+test('P503 거부 기록: 사람이 거부한 계약 줄은 에이전트가 지우거나 고치지 못하고, 계약 줄 번호는 다시 쓰지 않는다', async () => {
+  // 순수: 번호
+  let d = applyPlanOps(OLD.emptyPlan(), [{ op: 'bound', text: '가정', kind: 'assumed' }, { op: 'bound', text: '둘', kind: 'out' }], { actor: AG }).doc;
+  assert.equal(d.nextBound, 3);
+  d = applyPlanOps(d, [{ op: 'boundRm', id: 'b2' }, { op: 'bound', text: '셋', kind: 'out' }], { actor: AG }).doc;
+  assert.deepEqual(d.bounds.map((b) => b.id), ['b1', 'b3'], '지운 b2를 다시 쓰지 않는다');
+  assert.equal(validatePlanDoc(JSON.stringify(d)).nextBound, 4, '가져와도 이어진다');
+  assert.equal('nextBound' in validatePlanDoc(JSON.stringify({ goal: 'g' })), false, '계약 줄이 없는 문서에는 생기지 않는다');
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    op(B, lead, [{ op: 'bound', text: '사용자는 100명', kind: 'assumed' }, { op: 'bound', text: '다른 가정', kind: 'assumed' }]);
+    await hop(B, planId, { op: 'boundVeto', id: 'b1', note: '1000명이다' });
+    // 두 명령으로 거부를 지우던 길(지우고 같은 글로 다시 더하기)
+    assert.match(errOf(() => op(B, lead, { op: 'boundRm', id: 'b1' })).message, /사람이 거부한 가정이라 에이전트가 지우거나 고치지 못한다/);
+    assert.equal(codeOf(() => op(B, lead, { op: 'boundEdit', id: 'b1', text: '고친 글' })), 'vetoed');
+    const add = op(B, lead, { op: 'bound', text: '사용자는 100명', kind: 'assumed' });
+    assert.equal(add.changed[0].id, 'b3', '같은 글을 더해도 새 번호');
+    assert.deepEqual(findBound(docOf(B, planId), 'b1').vetoed.note, '1000명이다', '거부는 그대로');
+    // 합의한 레인에서도
+    await hop(B, planId, { op: 'agree' });
+    assert.equal(codeOf(() => op(B, lead, { op: 'boundRm', id: 'b1', why: '까닭' })), 'vetoed');
+    // 허용 짝: 거부되지 않은 가정은 지운다, 사람이 거부를 되돌리면 지운다
+    op(B, lead, { op: 'boundRm', id: 'b2' });
+    await hop(B, planId, { op: 'boundUnveto', id: 'b1' });
+    op(B, lead, { op: 'boundRm', id: 'b1' });
+    assert.deepEqual(docOf(B, planId).bounds.map((b) => b.id), ['b3']);
+    assert.equal(op(B, lead, { op: 'bound', text: '넷', kind: 'out' }).changed[0].id, 'b4');
+    // 관리자 넘김 출력은 관리자가 바뀌었다고 말한다
+    const lead2 = B.add('lead2');
+    const p = B.b.plans.verb(lead, { action: 'propose' });
+    const h = B.b.plans.verb(lead, { action: 'owner', plan: 1, owner: 'lead2' });
+    assert.match(writeLines(h, { action: 'owner' }).join('\n'), new RegExp('관리자가 바뀌어 열린 합의 카드 #' + p.card + '을 닫았다'));
+    assert.ok(!/계약이 바뀌어/.test(writeLines(h, { action: 'owner' }).join('\n')));
+    void lead2;
   } finally { await B.stop(); }
 });

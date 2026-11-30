@@ -755,7 +755,7 @@ async function planVerb() {
   if (req.action === 'import') {
     let text;
     try { text = req.file === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(req.file), 'utf8'); } catch (e) { fail(`가져올 파일을 읽지 못했다: ${req.file} (${e.code || e.message})`, 2); }
-    Object.assign(body, { doc: text, replace: req.replace, dry: req.dry, ...(req.why !== undefined ? { why: req.why } : {}), ...(req.new !== undefined ? { new: req.new } : {}), ...(req.ifRev != null && !Number.isNaN(req.ifRev) ? { ifRev: req.ifRev } : {}) });
+    Object.assign(body, { doc: text, replace: req.replace, dry: req.dry, ...(req.new !== undefined ? { new: req.new } : {}), ...(req.ifRev != null && !Number.isNaN(req.ifRev) ? { ifRev: req.ifRev } : {}) });
   }
   const r = await call('plan', body, 30000);
   { const want = terminalSessionVar(); if (r.board && want && r.board.terminalSession !== want) fail(`다른 보드에서 응답했습니다 (${r.board.terminalSession}, 기대 ${want})`); }

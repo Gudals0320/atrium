@@ -55,7 +55,7 @@
 //   판이 나중에 깨워 넣는 새 약속이라 올렸다
 // P500: child·prompt의 --item <ID>…·--plan <이름|번호>(레인 항목으로 맡김), 응답 unit·firstPrompt의 lane 칸, item 응답의 lane 칸,
 //   plan 응답의 work·reopened 칸을 더했다(더하기만이라 15 그대로)
-// P503: plan의 bound·stop·crit·pass·fail·block·reopen·propose, ms --done --why, item --from, import --why, plan 응답의 weakened 칸을 더했다(더하기만이라 15 그대로)
+// P503: plan의 bound·stop·crit·pass·fail·block·reopen·propose, ms --done --why, item --from, status --why, plan 응답의 weakened·staleAgree 칸을 더했다(더하기만이라 15 그대로)
 export const CONTRACT_VERSION = 15;
 // P284: 결정 카드의 상한(질문·보기·맥락 글자 수, 보기 수, 세션당 열린 카드, 사람의 답 글자 수)
 export const ASK_QUESTION_MAX = 300;
