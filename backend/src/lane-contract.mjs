@@ -92,12 +92,15 @@ export class LaneContract {
     let links = null, units = null;
     const load = () => { if (links) return; links = st.planUnitLanes ? st.planUnitLanes(r.planId) : []; units = new Map((links.length && st.planLaneUnits ? st.planLaneUnits(r.planId) : []).map((u) => [u.id, u])); };
     const itemIds = (code) => { const m = findMs(r.doc, code); return new Set(m ? m.items.map((it) => it.id) : []); };
+    const msOf = (id) => { const i = String(id).lastIndexOf('.'); return i > 0 ? String(id).slice(0, i).toLowerCase() : ''; };
+    // 그 마일스톤의 이음: 지금 항목이거나, 항목 ID가 그 코드로 시작한다(지운 항목의 이음도 남는다)
+    const ofMs = (code) => { const ids = itemIds(code); const c = String(code).toLowerCase(); return links.filter((l) => ids.has(l.item) || msOf(l.item) === c); };
     return {
       owner: r.owner || null,
       ownerName: r.owner ? this.plans.nameOf(r.owner) : null,
       // 지금 항목에 이어진 일의 세션 + 기록(lane_makers: 그 마일스톤에 한 번이라도 이어졌던 세션. 항목을 지우거나 옮기거나 코드를 바꿔도 남는다)
-      makers: (code) => { load(); const ids = itemIds(code); const s = new Set(links.filter((l) => ids.has(l.item)).map((l) => units.get(l.unitId)).filter(Boolean).map((u) => u.to).filter(Boolean)); if (st.laneMakers) for (const x of st.laneMakers(r.planId, code)) s.add(x); return s; },
-      linked: (code) => { load(); const ids = itemIds(code); return links.some((l) => ids.has(l.item) && units.has(l.unitId)); },
+      makers: (code) => { load(); const s = new Set(ofMs(code).map((l) => units.get(l.unitId)).filter(Boolean).map((u) => u.to).filter(Boolean)); if (st.laneMakers) for (const x of st.laneMakers(r.planId, code)) s.add(x); return s; },
+      linked: (code) => { load(); return ofMs(code).some((l) => units.has(l.unitId)); },
       unitLinked: (id) => { load(); return units.has(String(id)); },
     };
   }
@@ -172,13 +175,16 @@ export class LaneContract {
     return null;
   }
   // 쓰기 뒤(저장과 같은 트랜잭션): 마일스톤 코드가 바뀌면 만든 쪽 기록도 따라가고, 항목을 옮기면 그 항목의 일을 맡은 세션을 옮긴 마일스톤에도 더한다
+  //   이음을 옮기기(renameUnitLanes) 전에 부른다: 옮기는 항목의 이음으로 옛 마일스톤과 새 마일스톤 둘 다에 남긴다(만든 쪽 기록이 없던 옛 이음도)
   repointMakers(planId, recodes, moved) {
     const st = this.store(); if (!st.addLaneMaker) return;
+    const msOf = (id) => { const i = String(id).lastIndexOf('.'); return i > 0 ? String(id).slice(0, i) : null; };
+    const pairs = Object.entries(moved || {});
+    if (pairs.length) {
+      const links = st.planUnitLanes(planId);
+      for (const [from, to] of pairs) for (const l of links.filter((x) => x.item === from)) { const u = st.getUnit(l.unitId); if (!u || !u.to) continue; for (const ms of [msOf(from), msOf(to)]) if (ms) st.addLaneMaker(planId, ms, u.to); }
+    }
     for (const x of recodes) st.renameLaneMakers(planId, x.from, x.to);
-    const to = Object.values(moved || {});
-    if (!to.length) return;
-    const links = st.planUnitLanes(planId).filter((l) => to.includes(l.item));
-    for (const l of links) { const u = st.getUnit(l.unitId); const i = l.item.lastIndexOf('.'); if (u && u.to && i > 0) st.addLaneMaker(planId, l.item.slice(0, i), u.to); }
   }
   // 계약이 바뀌었으면(서명) 열린 합의 카드를 닫는다 → 닫은 카드 ID들(응답이 관리자에게 다시 propose하라고 말한다)
   staleAgree(r0, nr) {

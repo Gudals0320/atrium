@@ -121,7 +121,7 @@ export class Plans {
     const moved = {};
     for (const x of results || []) { if (x && x.renamed) Object.assign(moved, x.renamed); if (x && x.from && x.id) moved[x.from] = x.id; }
     const recodes = (results || []).filter((x) => x && x.recode).map((x) => x.recode);
-    const onSave = Object.keys(moved).length || recodes.length ? () => { if (Object.keys(moved).length) this.store().renameUnitLanes(r.planId, moved); this.contract.repointMakers(r.planId, recodes, moved); } : null; // P503: 만든 쪽 기록도
+    const onSave = Object.keys(moved).length || recodes.length ? () => { this.contract.repointMakers(r.planId, recodes, moved); if (Object.keys(moved).length) this.store().renameUnitLanes(r.planId, moved); } : null; // P503: 만든 쪽 기록을 먼저(옮기기 전 이음으로)
     const { nr, v, manager, note } = this.commit(r, { doc, ...(onSave ? { onSave } : {}) }, log, actor);
     let weakened = null; try { weakened = this.contract.after(r, nr, log, results, actor); } catch (e) { this.b.log && this.b.log('lane contract error', e && e.stack); } // P503
     const stale = this.contract.staleAgree(r, nr); // P503: 열린 합의 카드는 지난 계약의 것이 된다

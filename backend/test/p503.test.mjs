@@ -665,6 +665,17 @@ test('P503 검토 1 만든 쪽은 기록으로 남는다: 항목을 지우거나
     const w2 = B.add('w2');
     unitFor(B, { id: 'u2', from: lead, to: w2, planId, item: 'M2.2', legacy: true });
     assert.equal(codeOf(() => op(B, w2, { op: 'pass', id: 'M2.c1', evidence: ['u2'] })), 'maker');
+    // 옛 판의 이음: 항목을 지우거나 옮겨도(이음 줄의 항목 ID로, 옮길 때 기록으로)
+    op(B, lead, { op: 'itemRm', id: 'M2.2' });
+    assert.equal(codeOf(() => op(B, w2, { op: 'pass', id: 'M2.c1', evidence: ['u2'] })), 'maker', '옛 이음, 지운 항목');
+    const w3 = B.add('w3');
+    op(B, lead, { op: 'itemAdd', ms: 'M2', text: '셋' });
+    unitFor(B, { id: 'u3', from: lead, to: w3, planId, item: 'M2.3', legacy: true });
+    op(B, lead, { op: 'itemEdit', id: 'M2.3', move: 'X1' });
+    assert.equal(codeOf(() => op(B, w3, { op: 'pass', id: 'M2.c1', evidence: ['u3'] })), 'maker', '옛 이음, 옮긴 항목의 옛 마일스톤');
+    assert.equal(codeOf(() => op(B, w3, { op: 'fail', id: 'X1.c1', note: 'x' })), null, 'fail은 된다');
+    op(B, v, { op: 'pass', id: 'M2.c1', evidence: ['u3'] });
+    assert.equal(findCrit(docOf(B, planId), 'M2.c1').crit.state, 'pass', '허용 짝: 다른 세션');
   } finally { await B.stop(); }
 });
 
