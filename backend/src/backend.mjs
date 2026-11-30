@@ -534,6 +534,7 @@ export class Backend {
     if (this.know) await this.know.close().catch(() => {}); // P364
     if (this.sdk) await this.sdk.stopAll().catch(() => {}); // P363: SDK 세션 프로세스도 판과 함께 끝난다(다음 글에서 --resume)
     if (this.authRelay) await this.authRelay.stop().catch(() => {}); // P359: 판과 함께 끈다
+    if (this.laneDrive) this.laneDrive.stop(); // P501: 끄는 동안 레인 깨우기가 판정·넣기를 하지 않게(대기열보다 먼저)
     this.queue.stop();
     if (this.features) this.features.stop();
     if (this.perfTrace) this.perfTrace.stop();

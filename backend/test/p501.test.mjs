@@ -60,7 +60,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
     send: async (sid, text) => { if (b.stopped) return; b.sent.push({ sid, text }); const s = b.sessions.get(sid); if (s && s.agent) setTimeout(() => s.agent(text), 5); },
   });
   b.queue.start();
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, laneDrive: { wakeMs: 150, nudgeMs: 60_000, tickMs: 100, pokeMs: 10, cap: 8, ...drive } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, laneDrive: { wakeMs: 150, nudgeMs: 60_000, tickMs: 100, pokeMs: 10, cap: 8, stallGraceMs: 30, ...drive } });
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   // 가짜 에이전트: 글을 받으면 일하고(workMs) 쉰다. onText(text, s)는 일하는 중에 부른다(done을 치는 워커 등)
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 80, onText = null, ...extra } = {}) => {
@@ -141,7 +141,7 @@ test('P501 순수: 서명은 판의 값(rev·바뀜 기록·깨운 수)을 넣�
   const d3 = structuredClone(d2); d3.milestones[0].items[1].done = true;
   assert.equal(openWork(d3).focusDone, true, 'focus가 모두 체크됐는데 닫히지 않음');
   assert.equal(driveLine({ name: '수집', human: ['M2.4 체크'], focus: { code: 'M2', done: 4, total: 7 } }), '[목표] 수집 M2.4 체크(사용자) · M2 4/7', '사람의 바뀜만이면 P306 줄과 같은 꼴');
-  assert.equal(driveLine({ name: '수집', human: ['M2.4 체크'], work: ['M2.3 @w1 합침'], focus: null }), '[목표] 수집 M2.4 체크(사용자), M2.3 @w1 합침');
+  assert.equal(driveLine({ name: '수집', human: ['M2.4 체크'], work: ['M2.3 @w1 병합됨'], focus: null }), '[목표] 수집 M2.4 체크(사용자), M2.3 @w1 병합됨');
   assert.equal(laneCardText({ no: 2, name: '결제', why: 'no_progress', open: 2, owner: 'lead', idleMin: 25 }, 'ko'), '레인 #2 결제: 25분째 진행 없이 멈췄습니다. 관리자(@lead)를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 2개');
   assert.match(laneCardText({ no: 1, name: '문서', why: 'cap', open: 2, owner: 'lead', cap: 8 }, 'ko'), /^레인 #1 문서: 깨우기 상한에 닿았습니다\./);
   assert.match(laneCardText({ no: 3, name: '배송', why: 'orphan', open: 2, owner: 'lead' }, 'ko'), /^레인 #3 배송: 관리자 세션이 닫혔습니다\(@lead\)\./);
@@ -187,7 +187,7 @@ test('P501 C1 진행 깨우기(확인된 합침): merged만 모으고 보고됨�
     st.insertUnit({ id: 'm2', from: lead.sessionId, to: '', origin: 'merge', spec: 'merge', status: 'done', createdAt: Date.now(), closedAt: Date.now(), source: 'u2', meta: { merged: { contains: true } } });
     B.b.laneWork.touch('u2');
     await until(() => wakes(lead).length === 1);
-    assert.match(wakes(lead)[0], /M1\.2 @w1 합침/);
+    assert.match(wakes(lead)[0], /M1\.2 @w1 병합됨/);
     assert.ok(!wakes(lead)[0].includes('M1.1 @w1 보고됨'));
   } finally { await B.stop(); }
 });
@@ -360,12 +360,21 @@ test('P501 C3 사람이 관리자에게 글을 보내면 멈춤이 풀리고 다
   } finally { await B.stop(); }
 });
 
-test('P501 C4 안전망: 사람 입력 없이 연속 cap번 깨웠으면 stalled cap과 카드, 사람 입력이 오면 0으로', async () => {
+// 확인된 합침 하나(관리자가 맡긴 일 → 합치기 일 done, merged). 사람 입력이 아니다
+function merged(B, lead, planId, item, k) {
+  const st = B.b.store; const w = B.b.sessions.get(B.wId) || (B.wId = B.add('w' + k).sessionId, B.b.sessions.get(B.wId));
+  st.insertUnit({ id: 'u' + k, from: lead.sessionId, to: w.sessionId, origin: 'child', spec: 'x', status: 'done', createdAt: Date.now(), closedAt: Date.now() });
+  st.addUnitLane({ unitId: 'u' + k, planId, item });
+  st.insertUnit({ id: 'mu' + k, from: lead.sessionId, to: '', origin: 'merge', spec: 'm', status: 'done', createdAt: Date.now(), closedAt: Date.now(), source: 'u' + k, meta: { merged: { contains: true } } });
+  B.b.laneWork.touch('u' + k);
+}
+test('P501 C4 안전망: 사람 입력 없이 연속 cap번 깨웠으면 stalled cap과 카드, 사람 글이 오면 0으로', async () => {
   const B = await board({ drive: { cap: 3, wakeMs: 60 } });
   try {
-    const { lead, planId } = await lane(B);
-    for (let i = 0; i < 3; i++) { await check(B, planId, ['M1.1'], i % 2 === 1); await until(() => wakes(lead).length === i + 1); await until(() => deriveState(lead.rt).state === 'ready' && B.b.queue.pending(lead.sessionId) === 0); await tick(50); }
-    await check(B, planId, ['M1.2']);
+    const { lead, planId } = await lane(B, { items: ['a', 'b', 'c', 'd', 'e'] });
+    const idle = () => until(() => deriveState(lead.rt).state === 'ready' && B.b.queue.pending(lead.sessionId) === 0);
+    for (let i = 1; i <= 3; i++) { merged(B, lead, planId, 'M1.' + i, i); await until(() => wakes(lead).length === i); await idle(); await tick(50); }
+    merged(B, lead, planId, 'M1.4', 4);
     await until(() => !!B.b.plans.view(B.b.store.getPlan(planId)).stalled);
     assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled.why, 'cap');
     await tick(300);
@@ -374,8 +383,20 @@ test('P501 C4 안전망: 사람 입력 없이 연속 cap번 깨웠으면 stalled
     assert.equal(B.b.store.getMeta('laneWakes')[lead.sessionId], 3);
     B.b.decisions.onHuman(lead.sessionId, 'terminal');
     assert.equal((B.b.store.getMeta('laneWakes') || {})[lead.sessionId], undefined);
+    assert.equal(cards(B).length, 0);
     await until(() => wakes(lead).length === 4, 3000);
-    assert.match(wakes(lead)[3], /M1\.2 체크/);
+    assert.match(wakes(lead)[3], /M1\.4 @w\d 병합됨/);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 6: 사람이 레인을 고친 것도 사람 입력이다(연속 깨운 수 0): 사람 체크 다섯 번은 cap 3에 닿지 않는다', async () => {
+  const B = await board({ drive: { cap: 3, wakeMs: 60 } });
+  try {
+    const { lead, planId } = await lane(B, { items: ['a', 'b', 'c', 'd', 'e'] });
+    for (let i = 1; i <= 5; i++) { await check(B, planId, ['M1.' + i]); await until(() => wakes(lead).length === i); await until(() => deriveState(lead.rt).state === 'ready' && B.b.queue.pending(lead.sessionId) === 0); await tick(50); }
+    assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled, null);
+    assert.equal(cards(B).length, 0);
+    assert.ok(((B.b.store.getMeta('laneWakes') || {})[lead.sessionId] || 0) <= 1);
   } finally { await B.stop(); }
 });
 
@@ -554,5 +575,134 @@ test('P501 CLI: atrium plan drive on|off 인자와 줄, 레인 보기·목록의
     assert.equal(g.drive, false);
     assert.match(showLines(B.b.plans.verb(lead, { action: 'show' }))[0], /깨우기 끔/);
     assert.equal(B.b.store.planLog(planId, { limit: 1 })[0].summary, '깨우기 끔');
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 MUST1 재촉과 턴 끝 사이에 판이 다시 켜져도(턴 끝을 못 봄) 조용히 nudgeMs가 지나면 멈춤과 카드', async () => {
+  const B = await board({ drive: { nudgeMs: 300 } });
+  try {
+    const lead = B.add('lead', { workMs: 700 });
+    const { planId } = await lane(B, { lead });
+    await until(() => wakes(lead).length === 1, 4000);
+    B.b.laneDrive.stop(); // 판이 꺼진다(재촉의 턴은 아직 도는 중)
+    await until(() => deriveState(lead.rt).state === 'ready');
+    await tick(100);
+    const LD = new LaneDrive(B.b, { wakeMs: 150, nudgeMs: 300, tickMs: 100, pokeMs: 10, stallGraceMs: 30 }); // 다시 켠 판(턴 시각은 메모리라 없다)
+    B.b.laneDrive = LD; B.b.branch.laneDrive = LD;
+    await until(() => !!B.b.plans.view(B.b.store.getPlan(planId)).stalled, 4000);
+    assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled.why, 'no_progress');
+    assert.equal(cards(B).length, 1);
+    await tick(600);
+    assert.equal(wakes(lead).length, 1, '다시 재촉하지 않는다');
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 MUST2 재촉에 물음으로 답한 턴: 할 일 정리가 그 답을 카드로 만드는 동안은 멈춤을 판정하지 않는다', async () => {
+  const B = await board({ drive: { nudgeMs: 250 } });
+  try {
+    let asked = 0;
+    B.b.todoTidy = { on: () => true, ask: () => { asked++; return new Promise((r) => setTimeout(() => r({ cards: [{ kind: 'decide', question: '레인을 멈출까요, 이어 갈까요?', options: ['멈춤', '이어 감'] }] }), 400)); } };
+    const lead = B.add('lead');
+    lead.agent = (text) => { // 재촉에 사람에게 묻는 글로 답하는 관리자
+      lead.texts.push(text);
+      applyHook(lead.rt, { hook_event_name: 'UserPromptSubmit', prompt: text }); B.b.queue.onUserPromptSubmit(lead.sessionId, text); applyTermStatus(lead.rt, 'working'); B.b.broadcastSession(lead);
+      setTimeout(() => { applyHook(lead.rt, { hook_event_name: 'Stop', last_assistant_message: '항목을 어떻게 할지 정해 주세요. 레인을 멈출까요, 이어 갈까요?' }); applyTermStatus(lead.rt, 'idle'); B.b.broadcastSession(lead); }, 60);
+    };
+    const { planId } = await lane(B, { lead });
+    await until(() => wakes(lead).length === 1, 4000);
+    await until(() => asked === 1);
+    await until(() => B.b.decisions.store().openDecisions(lead.sessionId).some((d) => d.auto), 3000);
+    await tick(400);
+    assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled, null, '관리자의 답이 사람에게 묻는 카드가 됐다: 사람을 기다린다');
+    assert.equal(cards(B).length, 0);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 MUST3 켠 레인을 관리하지 않는 세션으로 가는 전달은 레인 표를 읽지 않는다', async () => {
+  const B = await board();
+  try {
+    await lane(B);
+    const other = B.add('other');
+    await tick(300);
+    const st = B.b.store; const st0 = st.st.bind(st); let q = 0;
+    st.st = (sql) => { if (/\bplans\b|plan_drive/.test(sql)) q++; return st0(sql); };
+    try {
+      for (let i = 0; i < 5; i++) B.b.planNotes.attach(other.sessionId, 'dz' + i);
+      B.b.queue.enqueue(other.sessionId, '보통 글', { origin: { kind: 'human' } });
+      await until(() => other.texts.length === 1);
+      // 판정 시계는 따로 돈다: 그 수는 빼고 전달 길만 본다
+      assert.equal(B.b.laneDrive.takeFor(other.sessionId), null);
+    } finally { st.st = st0; }
+    const LD = B.b.laneDrive; const ev = LD.evaluate.bind(LD); let n = 0;
+    st.st = (sql) => { if (/\bplans\b|plan_drive/.test(sql)) n++; return st0(sql); };
+    try { B.b.planNotes.attach(other.sessionId, 'dq'); LD.takeFor(other.sessionId); } finally { st.st = st0; }
+    assert.equal(n, 0, '켠 레인이 없는 세션은 표를 읽지 않는다');
+    assert.ok(ev);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 MUST4 멈춤·끝·보관·끈 레인은 거둘 것이 없으면 판정마다 쓰지 않는다', async () => {
+  const B = await board();
+  try {
+    const { planId } = await lane(B);
+    await check(B, planId, ['M1.1']); // 모인 것 하나
+    await H(B.b)['plan.status']({ planId, status: 'paused' }, null);
+    const st = B.b.store; const put0 = st.putPlanDrive.bind(st); let w = 0;
+    st.putPlanDrive = (id, ...a) => { if (id === planId) w++; return put0(id, ...a); };
+    try { for (let i = 0; i < 20; i++) B.b.laneDrive.evaluate(); } finally { st.putPlanDrive = put0; }
+    assert.equal(w, 0);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 MUST5 멈춘 레인 깨우기는 판정도 넣기도 하지 않는다, backend.stop이 laneDrive.stop을 부른다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    B.b.laneDrive.stop();
+    await check(B, planId, ['M1.1']);
+    B.b.laneDrive.poke(); B.b.laneDrive.run();
+    await tick(500);
+    assert.equal(wakes(lead).length, 0);
+    assert.equal(B.b.laneDrive.wake(lead.sessionId, [{ r: B.b.store.getPlan(planId), row: B.b.laneDrive.row(planId), sig: 's', why: 'progress' }]), null);
+    const src = fs.readFileSync(path.join(HERE, '..', 'src', 'backend.mjs'), 'utf8');
+    const stop = src.slice(src.indexOf('  async stop('), src.indexOf('this.queue.stop();', src.indexOf('  async stop(')));
+    assert.match(stop, /this\.laneDrive\.stop\(\)/, '대기열을 멈추기 전에 레인 깨우기를 멈춘다');
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 7: 깨우는 글이 들어가지 않으면 연속 깨운 수를 되돌린다', async () => {
+  const B = await board({ drive: { wakeMs: 60_000 } });
+  try {
+    const { lead, planId } = await lane(B);
+    await check(B, planId, ['M1.1']);
+    const LD = B.b.laneDrive;
+    LD.setWakes(lead.sessionId, 2);
+    const d = LD.wake(lead.sessionId, [{ r: B.b.store.getPlan(planId), row: LD.row(planId), sig: 's', why: 'progress' }]);
+    assert.equal(LD.wakesOf(lead.sessionId), 3);
+    LD.onDelivery({ deliveryId: d.deliveryId, sessionId: lead.sessionId, status: 'cancelled' });
+    assert.equal(LD.wakesOf(lead.sessionId), 2);
+  } finally { await B.stop(); }
+});
+
+test('P501 지시 8·9a·10: 레인 보기의 drive(참거짓)·stalled(멈춤 아니면 null)는 plan.get·plan.changed·plan.list에 늘 있고, 일 칸에 맡은 세션 ID, 카드 질문은 글, 영어 단수', async () => {
+  const B = await board();
+  try {
+    const seen = []; B.b.api.broadcast = (ev, x) => { if (ev === 'plan.changed') seen.push(x); };
+    const { lead, planId } = await lane(B);
+    await check(B, planId, ['M1.1']);
+    const g = await H(B.b)['plan.get']({ planId });
+    assert.equal(g.drive, true); assert.ok('stalled' in g); assert.equal(g.stalled, null);
+    const l = (await H(B.b)['plan.list']({})).plans[0];
+    assert.equal(l.drive, true); assert.ok('stalled' in l); assert.equal(l.stalled, null);
+    assert.ok(seen.length && seen.every((x) => typeof x.drive === 'boolean' && 'stalled' in x && x.stalled === null));
+    const w = B.add('w9');
+    B.b.store.insertUnit({ id: 'u9', from: lead.sessionId, to: w.sessionId, origin: 'child', spec: 'x', status: 'open', createdAt: Date.now() });
+    B.b.store.addUnitLane({ unitId: 'u9', planId, item: 'M1.2' });
+    const v = B.b.plans.view(B.b.store.getPlan(planId));
+    assert.equal(v.work['M1.2'].toId, w.sessionId); assert.equal(v.work['M1.2'].units[0].toId, w.sessionId); assert.equal(v.work['M1.2'].to, 'w9');
+    const card = B.b.laneDrive.makeCard(B.b.store.getPlan(planId), 'orphan');
+    assert.equal(typeof card.question, 'string');
+    assert.match(laneCardText({ no: 1, name: '수집', why: 'no_progress', open: 1, owner: 'lead' }, 'en'), /\. 1 open item\.$/);
+    assert.match(laneCardText({ no: 1, name: '수집', why: 'no_progress', open: 2, owner: 'lead' }, 'en'), /\. 2 open items\.$/);
   } finally { await B.stop(); }
 });

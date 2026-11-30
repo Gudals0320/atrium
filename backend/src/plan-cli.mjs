@@ -18,13 +18,13 @@ export const PLAN_HELP = [
   '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
   '  atrium plan status <레인> active|paused|done|archived',
-  '  atrium plan drive on|off                      보드의 깨우기(새 레인은 켬): 네가 쉬는 동안 사람의 바뀜·확인된 합침이 생기면 조건이 풀린 뒤 한 글로 깨우고,',
+  '  atrium plan drive on|off                      보드의 깨우기(새 레인은 켬): 네가 쉬는 동안 사람의 바뀜·확인된 병합이 생기면 조건이 풀린 뒤 한 글로 깨우고,',
   '                                               열린 항목이 남았는데 진행 없이 쉬면 한 번 재촉한다. 그래도 그대로면(또는 사람 입력 없이 연속 상한) 사람에게 알리고 멈춤으로 둔다.',
   '                                               네가 일하는 중, 사람을 기다림, 맡긴 일이 돎, 줄 선 글이 있으면 깨우지 않는다. 받은 글이 할 수 있는 것을 싣는다.',
   '  atrium plan import <파일|-> [--replace] [--if-rev <n>] [--dry] [--new "<새 레인 이름>"]   export --json과 같은 꼴의 JSON',
   '  atrium plan export [--json | --md]',
   '  atrium plan log [--lines n]                   바뀜 기록(누가, 어디서, 무엇, 관리자 아님)',
-  '- 관리자는 자기 레인을 지금 상태로 유지하고 그에 맞춰 워커에게 일을 시킨다. 고치라는 지시가 없으면 남의 레인은 읽기만 한다(보드는 막지 않고 관리자 아님으로 남긴다). 항목은 --item으로 하위 워커에게 맡긴다: 보드가 그 일의 진행(맡김·보고됨·병합 중·합침·실패·끊김)을 항목 옆과 바뀜 기록에 저절로 남긴다(체크는 관리자가 확인하고 한다). 체크된 항목에 새 일을 맡기면 다시 엶으로 센다.',
+  '- 관리자는 자기 레인을 지금 상태로 유지하고 그에 맞춰 워커에게 일을 시킨다. 고치라는 지시가 없으면 남의 레인은 읽기만 한다(보드는 막지 않고 관리자 아님으로 남긴다). 항목은 --item으로 하위 워커에게 맡긴다: 보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 항목 옆과 바뀜 기록에 저절로 남긴다(체크는 관리자가 확인하고 한다). 체크된 항목에 새 일을 맡기면 다시 엶으로 센다.',
   '- 항목 ID는 "<마일스톤 코드>.<번호>"(M2.4, 레인마다 따로). 지운 번호는 다시 쓰지 않는다. 코드를 바꾸면(--code) 그 항목 ID도 바뀐다.',
   '- who: user(사람 몫. focus 마일스톤의 것은 사람의 할 일 목록에 뜬다) | head(관리자와 워커의 몫). 일회성으로 사람에게 넘기는 것은 atrium todo. 같은 일을 둘로 만들지 않는다.',
   '- 마일스톤은 항목이 다 체크돼도 저절로 닫히지 않는다. 끝 기준을 확인하고 ms <코드> --done.',
@@ -124,7 +124,7 @@ export function ago(at, now = Date.now()) {
 const pad = (s, n) => { s = String(s); return s.length >= n ? s : s + ' '.repeat(n - s.length); };
 const cnt = (c) => c.done + '/' + c.total;
 // P500: w = 그 항목의 일 상태(plan-board view의 work 칸, lane-work.mjs). 없으면 옛 줄 그대로
-const WORK = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '합침', failed: '실패', cancelled: '끊김' };
+const WORK = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김' }; // P501: 창 사전과 같은 말
 export const workText = (w) => (w ? '@' + (w.to || '?') + ' ' + (WORK[w.state] || w.state) + (w.units && w.units.length > 1 ? '(일 ' + w.units.length + '개)' : '') + (w.reopened ? ' · 다시 엶 ' + w.reopened : '') : '');
 function itemLine(it, w = null) { return '  [' + (it.done ? 'x' : ' ') + '] ' + pad(it.id, 6) + ' ' + pad(it.who, 5) + ' ' + it.text + (w ? '  · ' + workText(w) : '') + (it.note ? '   메모: ' + it.note.replace(/\n/g, ' ') : ''); }
 function msBlock(m, c, { focus = false, work = null } = {}) {

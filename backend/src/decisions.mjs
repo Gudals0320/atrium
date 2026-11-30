@@ -151,6 +151,7 @@ export class Decisions {
     this.autoSetting = null; // 시험이 바꾼다(없으면 판 설정 autoDecisions)
     this.askSeen = new Map(); // P385: 세션 ID → 마지막으로 본 응답 필요 질문의 열쇠(바뀔 때만 자동 카드와 견준다)
     this.rides = new Map(); // P295: 전달 ID → 그 전달에 실은 카드 ID들(실패·취소되면 다시 붙잡는다)
+    this.tidying = new Set(); // P501: 할 일 정리(모델)가 턴 끝 답을 보는 중인 세션(자동 카드가 아직 없을 수 있다)
     this.wireQueue(b.queue);
   }
   // P295: 전달 대기열에 실어 보내기 손을 단다(처음 보낼 때 앞에 붙임, 실패·취소되면 되돌림)
@@ -671,6 +672,8 @@ export class Decisions {
     run();
   }
   clearPending(sid) { const p = this.pending.get(sid); if (!p) return; clearTimeout(p.timer); p.off(); this.pending.delete(sid); }
+  // P501: 이 세션의 턴 끝 답에서 자동 카드를 아직 정하는 중인가(화면 답을 기다림, 할 일 정리가 모델에 묻는 중). 레인 깨우기가 사람 기다림으로 본다
+  settling(sid) { return this.pending.has(sid) || this.tidying.has(sid); }
   // 이 세션에 지금 자동 카드를 만들 수 없나 → null | 까닭(hand_open: 열린 손 결정·확인 카드, hand_turn: 이 턴에 만들어 아직 열린 손 카드)
   // P410: 이 턴에 만들었어도 이미 답한 손 카드(앞 카드 답이 턴 중에 들어옴, atrium ask --wait)는 막지 않는다. 그와 같은 질문의 후보만 autoCards가 뺀다
   autoBlockedWhy(sid, since = 0) {
@@ -699,7 +702,8 @@ export class Decisions {
     const tidy = this.b.todoTidy;
     if (!tidy || !tidy.on() || !mayAsk(t) || this.autoBlocked(sid, since)) { this.autoAsk(s, t, since, { turn: true, fallback: !tidy || !tidy.on() ? 'off' : !mayAsk(t) ? 'quiet' : null }); return null; }
     const at = s.rt.lastAnswerAt || 0;
-    return tidy.ask(sid, t).then((r) => {
+    this.tidying.add(sid); // P501
+    return tidy.ask(sid, t).finally(() => this.tidying.delete(sid)).then((r) => {
       const ev = { harness: r.harness || null, model: r.model || null, ms: r.ms ?? null, cards: r.cards ? r.cards.length : null, fallback: r.fallback || null, tokensIn: r.tokensIn ?? null, tokensOut: r.tokensOut ?? null, costUsd: r.costUsd ?? null, ...(r.dropped ? { dropped: r.dropped } : {}) }; // P328: dropped = 사람 몫이 아니라 버린 카드
       // 묻는 사이 세션이 닫혔거나 새 턴이 열렸거나 다른 답이 왔으면 버린다
       const stale = !this.b.sessions.has(sid) || (s.rt.lastAnswerAt || 0) !== at || this.prev.get(sid) === 'working';

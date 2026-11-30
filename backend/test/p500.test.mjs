@@ -404,8 +404,8 @@ for (const [name, said, check, want] of [
       U(b).done(job.m, { result: said, text: said === 'ok' ? '합쳤다' : '충돌' }, { mergeCheck: said === 'ok' && check ? { unitId: job.mu.id, ...check } : null });
       const v = view(b, pid);
       assert.equal(v.work['M1.1'].state, want);
-      assert.equal(workLog(b, pid).slice(-1)[0].summary, 'M1.1 @w1 ' + (want === 'merged' ? '합침' : '실패'));
-      if (want !== 'merged') assert.ok(!workLog(b, pid).some((l) => /합침/.test(l.summary)), '합치지 않고 ok면 합침이 붙지 않는다');
+      assert.equal(workLog(b, pid).slice(-1)[0].summary, 'M1.1 @w1 ' + (want === 'merged' ? '병합됨' : '실패'));
+      if (want !== 'merged') assert.ok(!workLog(b, pid).some((l) => /병합됨/.test(l.summary)), '합치지 않고 ok면 병합됨이 붙지 않는다'); // P501: merged 말은 창 사전과 같은 "병합됨"
     } finally { await stop(); }
   });
 }
@@ -674,6 +674,6 @@ test('P500 지시 SHOULD5 합치기 일이 done이어도 meta.merged(contains tr
     b.store.insertUnit({ id: 'umx', from: lead.sessionId, to: 'm', origin: 'merge', spec: 's', status: 'done', createdAt: Date.now(), source: uid, meta: { target: 'dev' } });
     U(b).lanes.touch(uid);
     assert.equal(view(b, pid).work['M1.1'].state, 'reported');
-    assert.ok(!workLog(b, pid).some((l) => /합침/.test(l.summary)));
+    assert.ok(!workLog(b, pid).some((l) => /병합됨/.test(l.summary)));
   } finally { await stop(); }
 });
