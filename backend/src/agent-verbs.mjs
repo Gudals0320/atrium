@@ -191,14 +191,23 @@ export class AgentVerbs {
     const U = this.units();
     const plan = U ? U.plan(caller, t, { now: !!o.now }) : { kind: 'plain' };
     let made = null;
+    // P500: --item(레인 항목으로 맡김). 일이 만들어지거나 열린 일에 붙는 글에만. 못 고르면 보내지 않고 거절한다
+    let lane = null;
+    if (o.items != null) {
+      if (o.now) throw apiError('bad_request', '--item은 일을 맡기는 글에 붙는다. --steer(--now)는 받는 쪽의 지금 턴에 넣는 정정이라 일을 만들거나 항목을 잇지 않는다. 보내지 않았다.');
+      if (!U || plan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${shownName(t) || t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`);
+      lane = U.lanes.resolve(caller, { items: o.items, plan: o.plan });
+    }
     const woke = this.asleep(t);
-    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt'); // P380: --raw면 머리 없는 일(일 연결은 그대로)
+    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane
+    if (lane && plan.kind === 'followup') U.lanes.link(plan.unit, lane, caller); // P500: 열린 일에 항목을 더한다
+    if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
     if (made && made.held) return this.heldPrompt(caller, t, made, o, res, woke);
     const held = !made && plan.kind === 'followup' && o.now && !o.raw ? U.steerHeld(plan.tryRow, text) : null; // P380: --raw는 머리 전달 뒤에 붙이지 않는다(맨 앞이어야 한다) // P369: 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다(일은 한 번만 들어간다)
     const d = made ? made.d : held || b.queue.enqueue(t.sessionId, text, { ...(o.now ? { typeNow: true, aside: true } : {}), ...(o.raw ? { raw: true } : {}), origin: { kind: 'agent', session: caller.sessionId } }); // B1 규칙(대기열이 줄바꿈을 LF로 맞춘다). 잠든 세션이면 대기열이 판의 깨우기를 부른다
     if (plan.kind === 'followup') U.noteFollowup(plan.tryRow, caller, d.deliveryId, { now: !!o.now });
     if (U && U.stops) U.stops.notePrompt(caller.sessionId, t.sessionId); // P281: 받는 쪽 대기열에 들어간 글(부모에게 묻고 쉬면 멈춤을 알리지 않는다)
-    const unitOut = made ? { id: made.unit.id, kind: 'new', held: false } : plan.kind === 'followup' ? { id: plan.unit.id, kind: 'followup', ...(held ? { joined: true } : {}) } : null; // P369: joined = 대기열의 머리 전달에 붙였다
+    const unitOut = made ? { id: made.unit.id, kind: 'new', held: false, ...(lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) } : plan.kind === 'followup' ? { id: plan.unit.id, kind: 'followup', ...(held ? { joined: true } : {}), ...(lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) } : null; // P500: lane // P369: joined = 대기열의 머리 전달에 붙였다
     const l = this.link(caller, t);
     // P156: 두 세션의 일 관계로 본 꼬리표(assign 위 → 하위 지시, report 하위 → 위 보고, share 동료끼리). 선·Thread가 보고와 공유를 가른다
     const tag = this.branch && this.branch.promptTagOf ? this.branch.promptTagOf(caller.sessionId, t.sessionId) : null;
@@ -227,7 +236,7 @@ export class AgentVerbs {
     const b = this.b;
     const tag = this.branch && this.branch.promptTagOf ? this.branch.promptTagOf(caller.sessionId, t.sessionId) : null;
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: null, unitId: made.unit.id, held: true, chars: made.unit.spec.length, wait: !!o.wait });
-    const unit = { id: made.unit.id, kind: 'new', held: true, ahead: made.ahead };
+    const unit = { id: made.unit.id, kind: 'new', held: true, ahead: made.ahead, ...(o.items != null && made.lane ? { lane: made.lane } : {}) };
     const out = { ...this.head(t), deliveryId: null, woke, tag, unit, next: verbLines(t.name) };
     if (!o.wait) return { ...out, state: this.state(t), delivery: { status: 'queued', reason: 'unit_wait' }, turn: null };
     const t0 = Date.now(); const gone = watchGone(res);

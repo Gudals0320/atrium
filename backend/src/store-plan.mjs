@@ -51,6 +51,14 @@ export function installPlans(Store) {
         return planRow(this.st('SELECT * FROM plans WHERE plan_id = ?').get(Number(planId)));
       });
     },
+    // P500: 일 단위의 바뀜 한 줄(문서와 rev는 그대로). 레인마다 최근 keep줄
+    addPlanWorkLog(planId, wsKey, at, rev, l, keep = 500) {
+      return this.tx(() => {
+        this.addPlanLog(Number(planId), wsKey, at, rev, l);
+        const cut = this.st('SELECT id FROM plan_log WHERE plan_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?').get(Number(planId), keep);
+        if (cut) this.st('DELETE FROM plan_log WHERE plan_id = ? AND id <= ?').run(Number(planId), cut.id);
+      });
+    },
     // 최근 기록(새 것 먼저). afterId를 주면 그 뒤 것만
     planLog(planId, { limit = 20, afterId = 0 } = {}) { return this.st('SELECT * FROM plan_log WHERE plan_id = ? AND id > ? ORDER BY id DESC LIMIT ?').all(Number(planId), Number(afterId) || 0, Math.max(1, Math.min(500, Number(limit) || 20))).map(logRow); },
     lastPlanLogId(planId) { const r = this.st('SELECT MAX(id) AS id FROM plan_log WHERE plan_id = ?').get(Number(planId)); return r && r.id != null ? Number(r.id) : 0; },

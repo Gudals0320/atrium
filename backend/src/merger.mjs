@@ -544,6 +544,7 @@ export class Merger {
     }
     this.pendingSleep.delete(m.childId);
     const src = mu.source ? st.getUnit(mu.source) : null;
+    if (src && this.units.lanes) this.units.lanes.touch(src.id); // P500: 병합 중 → 보고됨(부모에게 그대로 보냄)
     const tr = src ? st.lastTryOfUnit(src.id) : null;
     const parent = b.sessions.get(mu.from);
     if (!src || !tr || !parent) return;

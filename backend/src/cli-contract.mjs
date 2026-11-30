@@ -53,6 +53,8 @@
 //   부모가 사람 대신 하위의 질문에 답하는 새 약속이라 올렸다. wait의 ask에 answer 칸(답하는 명령)
 // 15(P396): schedule 동사(판 예약: 정한 때에 판이 자기·일 하위 세션을 깨워 글을 넣는다, 동료·독립·상위는 not_yours, --list·--cancel)를 더했다.
 //   판이 나중에 깨워 넣는 새 약속이라 올렸다
+// P500: child·prompt의 --item <ID>…·--plan <이름|번호>(레인 항목으로 맡김), 응답 unit·firstPrompt의 lane 칸, item 응답의 lane 칸,
+//   plan 응답의 work·reopened 칸을 더했다(더하기만이라 15 그대로)
 export const CONTRACT_VERSION = 15;
 // P284: 결정 카드의 상한(질문·보기·맥락 글자 수, 보기 수, 세션당 열린 카드, 사람의 답 글자 수)
 export const ASK_QUESTION_MAX = 300;
@@ -77,11 +79,11 @@ export const PEER_RULE_SHORT = '동료에게는 다섯 경우(상대만 답할 �
 // out: --json일 때 result의 주요 칸. 사람이 읽는 출력(--json 없음)은 같은 내용의 글이다
 export const VERBS = [
   { name: 'help', args: ['[--json]'], does: '이 사용법. --json은 이 계약(동사, 인자, 출력, 종료 코드, 버전)', out: ['contract', 'verbs', 'exit'] },
-  { name: 'prompt', args: ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--timeout ms]', '[--json]'], does: '다른 에이전트에게 일을 맡긴다. 보드가 받는 쪽 차례에 맞춰 넣고(일하는 중·응답 대기면 끝난 뒤, 잠들었으면 깨운 뒤) 연결을 판에 남긴다. 하위에게 맡겼으면 턴을 끝낸다: 하위가 atrium done으로 닫으면 보드가 그 보고를 너에게 넣고, 보고 없이 멈추면 알린다. --wait면 그 턴(또는 done)까지 기다려 답을 돌려준다(기본 100초, 지금 답이 꼭 필요할 때만). 기본은 대기열이다: 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다. 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정이면 --steer(스티어링, 옛 이름 --now): 일하는 중인 Claude Code에 기다리지 않고 대기 메시지로 넣는다(다른 종류는 대기열, --wait와 함께 쓰지 않는다). done 보고와 판 알림은 늘 대기열이다. --raw는 보드 머리 줄(관계·일·약속) 없이 글을 그대로 맨 앞에 넣는다: 슬래시 명령(/ulw-plan 등)은 입력 맨 앞이어야 하네스가 명령으로 받는다(하위에게 새 일이면 일은 그대로 만들어지고 머리는 판 기록에만 남는다. 머리가 빠지므로 그 하위는 자기 일을 atrium item으로 안다. --raw는 슬래시 명령용이고 보통 지시는 --raw 없이 보낸다)', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit'] },
+  { name: 'prompt', args: ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--timeout ms]', '[--json]'], does: '다른 에이전트에게 일을 맡긴다. 보드가 받는 쪽 차례에 맞춰 넣고(일하는 중·응답 대기면 끝난 뒤, 잠들었으면 깨운 뒤) 연결을 판에 남긴다. 하위에게 맡겼으면 턴을 끝낸다: 하위가 atrium done으로 닫으면 보드가 그 보고를 너에게 넣고, 보고 없이 멈추면 알린다. --wait면 그 턴(또는 done)까지 기다려 답을 돌려준다(기본 100초, 지금 답이 꼭 필요할 때만). 기본은 대기열이다: 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다. 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정이면 --steer(스티어링, 옛 이름 --now): 일하는 중인 Claude Code에 기다리지 않고 대기 메시지로 넣는다(다른 종류는 대기열, --wait와 함께 쓰지 않는다). done 보고와 판 알림은 늘 대기열이다. --raw는 보드 머리 줄(관계·일·약속) 없이 글을 그대로 맨 앞에 넣는다: 슬래시 명령(/ulw-plan 등)은 입력 맨 앞이어야 하네스가 명령으로 받는다(하위에게 새 일이면 일은 그대로 만들어지고 머리는 판 기록에만 남는다. 머리가 빠지므로 그 하위는 자기 일을 atrium item으로 안다. --raw는 슬래시 명령용이고 보통 지시는 --raw 없이 보낸다). --item은 레인 항목으로 맡긴다(하위에게 새 일이나 그 하위의 열린 일에만. 보드가 그 일의 진행을 레인 항목 옆과 바뀜 기록에 남기고, 체크는 맡긴 쪽이 한다. 없는 항목·고를 수 없는 레인·보관 레인·동료·--steer는 보내지 않고 거절)', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit'] },
   { name: 'wait', args: ['<이름>', '[--timeout ms]', '[--json]'], does: '그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(기본 100초). 사람의 답을 기다리면 바로 돌아온다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다', out: ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit'] },
   { name: 'read', args: ['<이름>', '[--lines n]', '[--json]'], does: '그 세션 화면의 최근 줄(기본 80줄). 잠든 세션은 마지막 답. omo는 기록 요약(record: 열린 질문·할 일 단계·하위 작업·goal)도', out: ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next'] },
   { name: 'me', args: ['[--json]'], does: '너의 지금 연결: 상위(너를 하위로 둔 세션), 동료, 하위, 독립, 역할 연결, 상대마다 종류와 마지막 지시. 보드의 지금 기록. 사람이 판에서 잇거나 끊은 역할 연결은 알림 없이 여기에만 보인다', out: ['me', 'parent', 'peers', 'children', 'independent', 'lineage', 'roles', 'news', 'plans'] },
-  { name: 'child', args: ['[이름]', '[--peer]', '[--prompt "첫 요청"]', '[--role 역할]', '[--cwd 폴더]', '[--worktree 이름]', '[--model 모델]', '[--launcher 런처]', '[--effort 수준]', '[--kind 종류]', '[--head]', '[--no-wait]', '[--json]'], does: '세션을 띄우고 준비될 때까지 기다린다. 기본은 하위 워커(--prompt의 일을 atrium done으로 너에게 보고), --peer면 동료(같은 위계의 협력자. 질문·넘기기·상대 일을 바꾸는 변경 때만 서로 보내고, 한 일은 보드의 동료 소식에 남는다). 응답 첫 줄이 관계다', out: ['name', 'agentName', 'paneId', 'kind', 'relation', 'role', 'depth', 'state', 'status', 'next'] },
+  { name: 'child', args: ['[이름]', '[--peer]', '[--prompt "첫 요청"]', '[--item <ID>… [--plan <이름|번호>]]', '[--role 역할]', '[--cwd 폴더]', '[--worktree 이름]', '[--model 모델]', '[--launcher 런처]', '[--effort 수준]', '[--kind 종류]', '[--head]', '[--no-wait]', '[--json]'], does: '세션을 띄우고 준비될 때까지 기다린다. 기본은 하위 워커(--prompt의 일을 atrium done으로 너에게 보고), --peer면 동료(같은 위계의 협력자. 질문·넘기기·상대 일을 바꾸는 변경 때만 서로 보내고, 한 일은 보드의 동료 소식에 남는다). 응답 첫 줄이 관계다. --item은 첫 요청의 일을 레인 항목으로 맡긴다(prompt --item과 같다. 못 고르면 띄우지 않는다)', out: ['name', 'agentName', 'paneId', 'kind', 'relation', 'role', 'depth', 'state', 'status', 'next'] },
   { name: 'relate', args: ['<이름>', 'sub|peer|none|auto', '[--json]'], does: '나와 그 세션의 관계를 바꾼다(그 세션이 나의 sub 하위, peer 동료, none 독립, auto 자동 = 띄움·역할 선을 따름). 너와 이어진 세션만, 사람이 정한 관계는 바꾸지 않는다', out: ['a', 'b', 'relation', 'source', 'effective', 'before'] },
   // P204: 동료 소식(보드가 남기는 기록. 동료끼리 결과를 보고하지 않고 필요할 때 읽는다)
   { name: 'log', args: ['"<한 줄>"', '[--json]'], does: `동료 소식에 너의 한 줄을 남긴다(${NEWS_LOG_MAX}자까지). 누구에게도 보내지 않고 누구도 깨우지 않는다. 동료가 알아 둘 결정·변경·상태를 남길 때`, out: ['id', 'at', 'chars'] },
@@ -93,7 +95,7 @@ export const VERBS = [
   { name: 'models', args: ['[--json]'], does: '띄울 수 있는 런처·모델과 각각을 띄우는 atrium child 명령', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium 보드] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
   { name: 'done', args: ['ok|failed', '"<보고>"', '[--file 경로]', '[--record 파일]…', '[--json]'], does: '보드가 맡긴 지금 일을 닫는다(ok 끝냈다, failed 못 했다). 값과 보고는 맡긴 세션에게 한 번 간다(그 세션이 기다리는 중이면 그 기다림이 받는다). 닫은 뒤 쉰다. 열린 일이 없으면 종료 코드 1. --record: 일의 결과 파일(조사·감사·제안·측정·인계)을 커밋하지 않고 붙인다(보드가 주 체크아웃의 .atrium/records/로 복사하고 보고에 경로를 붙인다. 저장소 안 파일만, 파일 2MB·20개까지)', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records'] },
-  { name: 'item', args: ['[--json]'], does: '너의 지금 일: 맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수', out: ['item', 'queued'] },
+  { name: 'item', args: ['[--json]'], does: '너의 지금 일: 맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수, 레인 항목으로 맡았으면 그 항목(item.lane)', out: ['item', 'queued'] },
   { name: 'items', args: ['[--json]'], does: '네가 맡긴 일들: 맡은 세션, 상태(open·done·failed·cancelled), 결과와 보고', out: ['items', 'open'] },
   // P182: 자세한 사용법. P267: merger 안내
   { name: 'guide', args: ['[merger]', '[--json]'], does: '자세한 사용법(help --long). merger면 병합 merger의 안내', out: ['merger'] },

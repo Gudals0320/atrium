@@ -15,12 +15,13 @@ export const PLAN_HELP = [
   '  atrium plan item <코드> "<글>" [--who user|head] [--note "<글>"]     항목 더하기(기본 who=head) → M2.6',
   '  atrium plan item <ID> [--text "<글>"] [--who …] [--note …] [--move <코드>[:<자리>]] | --rm',
   '  atrium plan check <ID>… | --undo <ID>…',
+  '  atrium child <이름> --item <ID>… --prompt "<할 일>" · atrium prompt <이름> "<할 일>" --item <ID>…   항목을 하위 워커에게 맡긴다(--plan으로 레인)',
   '  atrium plan owner <레인> <세션 이름|me|none>   관리자 넘기기',
   '  atrium plan status <레인> active|paused|done|archived',
   '  atrium plan import <파일|-> [--replace] [--if-rev <n>] [--dry] [--new "<새 레인 이름>"]   export --json과 같은 꼴의 JSON',
   '  atrium plan export [--json | --md]',
   '  atrium plan log [--lines n]                   바뀜 기록(누가, 어디서, 무엇, 관리자 아님)',
-  '- 관리자는 자기 레인을 지금 상태로 유지하고 그에 맞춰 워커에게 일을 시킨다. 고치라는 지시가 없으면 남의 레인은 읽기만 한다(보드는 막지 않고 관리자 아님으로 남긴다). 하위 워커는 끝낸 항목을 done 보고에 적는다(예: "M2.5 끝").',
+  '- 관리자는 자기 레인을 지금 상태로 유지하고 그에 맞춰 워커에게 일을 시킨다. 고치라는 지시가 없으면 남의 레인은 읽기만 한다(보드는 막지 않고 관리자 아님으로 남긴다). 항목은 --item으로 하위 워커에게 맡긴다: 보드가 그 일의 진행(맡김·보고됨·병합 중·합침·실패·끊김)을 항목 옆과 바뀜 기록에 저절로 남긴다(체크는 관리자가 확인하고 한다). 체크된 항목에 새 일을 맡기면 다시 엶으로 센다.',
   '- 항목 ID는 "<마일스톤 코드>.<번호>"(M2.4, 레인마다 따로). 지운 번호는 다시 쓰지 않는다. 코드를 바꾸면(--code) 그 항목 ID도 바뀐다.',
   '- who: user(사람 몫. focus 마일스톤의 것은 사람의 할 일 목록에 뜬다) | head(관리자와 워커의 몫). 일회성으로 사람에게 넘기는 것은 atrium todo. 같은 일을 둘로 만들지 않는다.',
   '- 마일스톤은 항목이 다 체크돼도 저절로 닫히지 않는다. 끝 기준을 확인하고 ms <코드> --done.',
@@ -116,13 +117,16 @@ export function ago(at, now = Date.now()) {
 }
 const pad = (s, n) => { s = String(s); return s.length >= n ? s : s + ' '.repeat(n - s.length); };
 const cnt = (c) => c.done + '/' + c.total;
-function itemLine(it) { return '  [' + (it.done ? 'x' : ' ') + '] ' + pad(it.id, 6) + ' ' + pad(it.who, 5) + ' ' + it.text + (it.note ? '   메모: ' + it.note.replace(/\n/g, ' ') : ''); }
-function msBlock(m, c, { focus = false } = {}) {
+// P500: w = 그 항목의 일 상태(plan-board view의 work 칸, lane-work.mjs). 없으면 옛 줄 그대로
+const WORK = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '합침', failed: '실패', cancelled: '끊김' };
+export const workText = (w) => (w ? '@' + (w.to || '?') + ' ' + (WORK[w.state] || w.state) + (w.units && w.units.length > 1 ? '(일 ' + w.units.length + '개)' : '') + (w.reopened ? ' · 다시 엶 ' + w.reopened : '') : '');
+function itemLine(it, w = null) { return '  [' + (it.done ? 'x' : ' ') + '] ' + pad(it.id, 6) + ' ' + pad(it.who, 5) + ' ' + it.text + (w ? '  · ' + workText(w) : '') + (it.note ? '   메모: ' + it.note.replace(/\n/g, ' ') : ''); }
+function msBlock(m, c, { focus = false, work = null } = {}) {
   const L = [];
   L.push((focus ? '지금  ' : '') + m.code + ' ' + m.title + '  ' + cnt(c) + (c.userLeft ? ' (사용자 ' + c.userLeft + ' 남음)' : '') + (m.state === 'done' ? '  ✓ 끝' : c.allChecked ? '  · 모두 체크됨, 끝내기? atrium plan ms ' + m.code + ' --done' : ''));
   if (m.purpose) L.push('  목적: ' + m.purpose.replace(/\n/g, ' '));
   if (m.doneWhen) L.push('  끝 기준: ' + m.doneWhen.replace(/\n/g, ' '));
-  for (const it of m.items) L.push(itemLine(it));
+  for (const it of m.items) L.push(itemLine(it, work ? work[it.id] : null));
   if (!m.items.length) L.push('  (항목 없음: atrium plan item ' + m.code + ' "<글>" --who user|head)');
   return L;
 }
@@ -156,16 +160,17 @@ export function showLines(x) {
   const sum = x.summary;
   const byCode = new Map(sum.milestones.map((m) => [m.code, m]));
   if (x.all) {
-    for (const m of d.milestones) { L.push(''); L.push(...msBlock(m, byCode.get(m.code), { focus: m.code === d.focus }).map((l, i) => (i === 0 && m.code !== d.focus ? '      ' + l : l))); }
+    for (const m of d.milestones) { L.push(''); L.push(...msBlock(m, byCode.get(m.code), { focus: m.code === d.focus, work: x.work }).map((l, i) => (i === 0 && m.code !== d.focus ? '      ' + l : l))); }
     L.push('');
     L.push('rev ' + x.rev + (x.updatedAt ? ' · ' + ago(x.updatedAt, now) + (x.updatedBy ? ' ' + (x.updatedBy === 'user' ? '사람' : '@' + x.updatedBy) : '') : ''));
   } else {
     const f = d.focus ? d.milestones.find((m) => m.code === d.focus) : null;
-    if (f) { const b = msBlock(f, byCode.get(f.code), { focus: true }); b[0] += '  rev ' + x.rev; L.push(...b); }
+    if (f) { const b = msBlock(f, byCode.get(f.code), { focus: true, work: x.work }); b[0] += '  rev ' + x.rev; L.push(...b); }
     else L.push('지금  (focus 마일스톤 없음: atrium plan focus <코드>)  rev ' + x.rev);
     const others = d.milestones.filter((m) => m.code !== d.focus);
     if (others.length) L.push('다른 마일스톤  ' + others.map((m) => { const c = byCode.get(m.code); return m.code + (m.state === 'done' ? ' ✓' : ' ' + cnt(c)); }).join(' · ') + '   (atrium plan --all)');
   }
+  if (x.reopened) L.push('다시 연 항목: ' + x.reopened + '번(체크된 항목에 새 일을 맡김)'); // P500
   const h = otherLine(x.otherChanges, now);
   if (h) L.push(h);
   if (!x.manager) L.push('(너는 이 레인의 관리자가 아니다. 고치라는 지시가 없으면 읽기만 한다)');

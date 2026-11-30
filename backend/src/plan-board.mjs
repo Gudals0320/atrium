@@ -71,7 +71,9 @@ export class Plans {
   // 창·CLI가 보는 꼴
   view(r, { log = PLAN.logShow } = {}) {
     const owner = r.owner ? { sessionId: r.owner, name: this.nameOf(r.owner), open: this.b.sessions.has(r.owner) } : null;
-    return { planId: r.planId, wsKey: r.wsKey, workspace: this.wsName(r.wsKey), no: r.no, name: r.name, status: r.status, rev: r.rev, doc: r.doc, summary: planSummary(r.doc, this.now()), owner, createdAt: r.createdAt, updatedAt: r.updatedAt, updatedBy: r.updatedBy, ...(log ? { log: this.store().planLog(r.planId, { limit: log }) } : {}) };
+    let lw = { work: {}, reopened: 0 }; // P500: 항목마다 일 상태(일 단위에서 센 값, lane-work.mjs)
+    if (this.b.laneWork) try { lw = this.b.laneWork.viewOf(r); } catch (e) { this.b.log && this.b.log('lane view error', e && e.stack); }
+    return { planId: r.planId, wsKey: r.wsKey, workspace: this.wsName(r.wsKey), no: r.no, name: r.name, status: r.status, rev: r.rev, doc: r.doc, summary: planSummary(r.doc, this.now()), owner, createdAt: r.createdAt, updatedAt: r.updatedAt, updatedBy: r.updatedBy, ...(log ? { log: this.store().planLog(r.planId, { limit: log }) } : {}), work: lw.work, reopened: lw.reopened };
   }
   brief(r) { const v = this.view(r, { log: 0 }); const { doc, ...rest } = v; return { ...rest, userItems: r.status === 'active' ? focusUserItems(r.doc, this.now()) : [] }; }
   emit(r, extra = {}) {
@@ -97,6 +99,10 @@ export class Plans {
   write(r, ops, actor) {
     if (!Array.isArray(ops) || !ops.length) throw err('bad_request', '연산을 준다.');
     const { doc, results, log } = applyPlanOps(r.doc, ops, { now: this.now(), actor: { by: actor.by, via: actor.via } });
+    // P500: 항목 ID가 바뀌면(ms --code, item --move) 일 단위 이음도 새 ID로(방송 전에)
+    const moved = {};
+    for (const x of results || []) { if (x && x.renamed) Object.assign(moved, x.renamed); if (x && x.from && x.id) moved[x.from] = x.id; }
+    if (Object.keys(moved).length && this.b.laneWork) this.b.laneWork.repoint(r.planId, moved);
     const { v, manager, note } = this.commit(r, { doc }, log, actor);
     return { ok: true, rev: v.rev, changed: results, log: log.map((l) => l.summary), manager, plan: v, ...(note ? { note } : {}) };
   }
