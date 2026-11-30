@@ -19,7 +19,7 @@ import { Branch } from '../src/branch.mjs';
 import { parsePlanArgs, writeLines, showLines } from '../src/plan-cli.mjs';
 import { LaneDrive, LANE_SID, isLaneCard, wakeText } from '../src/lane-drive.mjs';
 import { ResourceGuard } from '../src/resource-guard.mjs';
-import { cardOf, cardsOf, phoneRoute, phoneHandlers, PhoneFeed } from '../src/phone.mjs';
+import { cardOf, phoneRoute, phoneHandlers, PhoneFeed } from '../src/phone.mjs';
 import { clip } from '../src/text.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -656,5 +656,44 @@ test('P504 관리자의 plan show "남이 바꾼 것"에 깨운 흔적(op wake)�
     assert.ok(x.otherChanges.some((l) => l.op === 'check'), '사람의 체크는 보인다');
     assert.ok(!x.otherChanges.some((l) => l.op === 'wake'), '깨운 흔적은 남이 바꾼 것이 아니다');
     assert.doesNotMatch(showLines(x).join('\n'), /보드가 깨움/);
+  } finally { await B.stop(); }
+});
+
+// ---------- 리드 확인(ready 2) 1: 판이 둔 카드(합의 카드·예약 놓침 카드)는 모인 것 깨우기를 막지 않는다 ----------
+test('P504 합의 카드(atrium plan propose)가 열려 있어도 사람 체크·확인된 합침이 관리자를 깨운다. 재촉·멈춤 갈래는 막는다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId, no } = await lane(B);
+    B.b.plans.verb(lead, { action: 'op', plan: no, ops: [{ op: 'goal', text: '수집이 1초 안에 끝난다' }] });
+    const p = B.b.plans.verb(lead, { action: 'propose', plan: no });
+    const agree = B.b.decisions.store().openDecisions(lead.sessionId).find((d) => d.lane && d.lane.kind === 'agree');
+    assert.ok(agree, '합의 카드가 열렸다: ' + JSON.stringify(p).slice(0, 200));
+    assert.equal(agree.auto, false); assert.equal(agree.timing, null);
+    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId, { wake: true }), null, '깨우기 갈래는 막지 않는다');
+    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId), 'card', '재촉·멈춤 갈래는 막는다');
+    await check(B, planId, ['M1.1']);
+    await until(() => wakes(lead).length === 1);
+    B.b.laneDrive.gatherWork(B.b.store.getPlan(planId), [['work:M1.2', 'M1.2 @w1 병합됨']]);
+    await until(() => wakes(lead).length === 2);
+    assert.equal(B.b.decisions.store().getDecision(agree.id).state, 'open', '합의 카드는 열린 채');
+  } finally { await B.stop(); }
+});
+
+test('P504 판이 관리자 세션에 둔 카드(예약 놓침 "지금 보낼까요?", 판이 받는 카드)는 깨우기를 막지 않고, 같은 꼴의 손 카드(atrium ask)는 막는다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B);
+    const D = B.b.decisions;
+    const bc = D.boardCard(lead.sessionId, { question: '예약 #1이 지났다. 지금 보낼까요?', options: ['지금 보냄', '버림'] });
+    D.claim(bc.id, () => {});
+    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId, { wake: true }), null, '판이 받는 카드');
+    const hand = card(B, lead, { kind: 'decide' }); // 대조: 손으로 만든 atrium ask
+    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId, { wake: true }), 'card', '손 카드는 막는다');
+    await check(B, planId, ['M1.1']);
+    await tick(500);
+    assert.equal(wakes(lead).length, 0);
+    endCard(B, hand); B.b.laneDrive.poke();
+    await until(() => wakes(lead).length === 1);
+    assert.equal(D.store().getDecision(bc.id).state, 'open');
   } finally { await B.stop(); }
 });
