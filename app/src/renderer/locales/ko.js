@@ -3621,7 +3621,7 @@ export default {
   },
   // P502: 목표 판 항목의 일 칩, 레인 멈춤·관리자 없음, 깨우기 스위치, 목표 레인 카드
   planWork: {
-    state: { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '합침', failed: '실패', cancelled: '끊김' },
+    state: { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김' }, // 사전은 "합침"을 쓰지 않는다(P313)
     chipTitle: '{id}의 일(최근 것부터):',
     unit: '@{to} · {state} · {ago}',
     reopenUnit: ' (다시 엶)',
