@@ -31,7 +31,7 @@ export class DocWatch {
     this.ensured = new Set(); // .atrium/을 본 뿌리
     this.startPending = new Map(); // P346: 세션 ID → { root, line } 다음 전달 앞에 붙일 문서 시작 알림
     this.startRides = new Map(); // P346: 전달 ID → { sessionId, root, line }
-    this.wireQueue(b.queue);
+    this.wireQueue(b.queue); // 대기열이 먼저 있는 판(시험). 판은 Branch를 대기열보다 먼저 만들어 여기서는 b.queue가 없다(P411: 처음 실을 때 잇는다)
   }
   wireQueue(q) {
     if (!q || typeof q.on !== 'function' || this.wiredQueue === q) return;
@@ -152,6 +152,7 @@ export class DocWatch {
   }
   // P346: 전달 대기열이 그 세션에 글을 처음 보내기 직전(decisions.mjs attachFront) → 앞에 붙일 한 줄 | null
   attachFront(sessionId, deliveryId = null) {
+    this.wireQueue(this.b.queue); // P411: 실은 전달의 실패·취소를 받으려면 대기열을 이어 둔다(한 번만)
     const p = this.startPending.get(sessionId);
     if (!p) return null;
     this.startPending.delete(sessionId);
