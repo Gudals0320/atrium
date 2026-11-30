@@ -150,14 +150,14 @@ export class LaneWork {
       const u = units.get(l.unitId);
       if (!u) continue;
       const state = unitLaneState(u, u.status === 'done' ? merges.get(u.id) || null : null);
-      const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, toId: null, at: 0, units: [], reopened: 0 });
-      w.units.push({ unitId: u.id, to: nameOf(u.to), toId: u.to || null, state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) }); // P501: toId = 맡은 세션 ID(창의 칩이 이름보다 먼저 쓴다)
+      const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, sessionId: null, at: 0, units: [], reopened: 0 });
+      w.units.push({ unitId: u.id, to: nameOf(u.to), sessionId: u.to || null, state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) }); // P501: sessionId = 맡은 세션 ID(창의 칩이 이름보다 먼저 쓴다, app lib/plans.js)
       if (l.reopen) { w.reopened++; reopened++; }
     }
     for (const w of Object.values(work)) {
       w.units.sort((a, b) => a.at - b.at);
       const last = w.units[w.units.length - 1];
-      Object.assign(w, { state: last.state, unitId: last.unitId, to: last.to, toId: last.toId, at: last.at });
+      Object.assign(w, { state: last.state, unitId: last.unitId, to: last.to, sessionId: last.sessionId, at: last.at });
     }
     return { work, reopened };
   }

@@ -699,7 +699,7 @@ test('P501 지시 8·9a·10: 레인 보기의 drive(참거짓)·stalled(멈춤 �
     B.b.store.insertUnit({ id: 'u9', from: lead.sessionId, to: w.sessionId, origin: 'child', spec: 'x', status: 'open', createdAt: Date.now() });
     B.b.store.addUnitLane({ unitId: 'u9', planId, item: 'M1.2' });
     const v = B.b.plans.view(B.b.store.getPlan(planId));
-    assert.equal(v.work['M1.2'].toId, w.sessionId); assert.equal(v.work['M1.2'].units[0].toId, w.sessionId); assert.equal(v.work['M1.2'].to, 'w9');
+    assert.equal(v.work['M1.2'].sessionId, w.sessionId); assert.equal(v.work['M1.2'].units[0].sessionId, w.sessionId); assert.equal(v.work['M1.2'].to, 'w9');
     const card = B.b.laneDrive.makeCard(B.b.store.getPlan(planId), 'orphan');
     assert.equal(typeof card.question, 'string');
     assert.match(laneCardText({ no: 1, name: '수집', why: 'no_progress', open: 1, owner: 'lead' }, 'en'), /\. 1 open item\.$/);
