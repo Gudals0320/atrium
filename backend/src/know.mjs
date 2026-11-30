@@ -14,6 +14,13 @@ import { redact, parseWhen, dayOf, KNOW_KINDS, selfUnitOf, taskFileOf, hintPaths
 const kerr = (code, message) => Object.assign(new Error(message), { code });
 export const KNOW_TIMEOUT_MS = 180000; // 처음 짓기가 큰 저장소에서 길 수 있다
 export const TOUCH_DELAY_MS = 15000;
+// P408: 색인이 없거나 덜 지은 워크스페이스의 찾기·열기는 물은 때부터 이만큼만 짓고 지은 만큼에서 찾는다(나머지는 뒤에서 이어 짓는다).
+// 실측(experiments/p408): 이 저장소 1,231파일이 파일 캐시가 따뜻하면 1.5초, 갓 받은 워크트리(식은 캐시)는 30초
+export const FIRST_WAIT_MS = 20000;
+// P408: 미리 짓기는 worker에 이만큼씩 나눠 맡긴다(그 사이에 들어온 찾기가 한 조각 넘게 기다리지 않게)
+export const PREBUILD_SLICE_MS = 2000;
+// P408: 세션을 띄우거나 리포를 연 뒤 미리 짓기를 시작할 때까지(띄우기 자체와 겹치지 않게)
+export const PREBUILD_DELAY_MS = 3000;
 const QUESTION_LOG_MAX = 300;
 const TASK_FILE_MAX = 512 * 1024; // P388: 힌트를 읽을 작업 파일 크기 상한
 
@@ -46,7 +53,11 @@ export class KnowService {
     this.dbFile = o.dbFile || (b && b.cfg && b.cfg.dbFile) || null;
     this.dir = path.join(this.dataDir, 'know');
     this.useWorker = o.worker !== false;
+    this.firstWaitMs = o.firstWaitMs ?? null; // P408: 시험이 처음 짓기 상한을 줄인다
     this.worker = null; this.seq = 0; this.waiting = new Map(); this.touches = new Map();
+    this.prebuilds = new Map(); // P408: 워크스페이스 키 → 미리 짓기 약속(겹쳐 시작하지 않는다)
+    this.prebuildTimers = new Map();
+    this.closed = false;
   }
   get usageFile() { return path.join(this.dir, 'usage.jsonl'); }
   indexFile(key) { return path.join(this.dir, indexName(key)); }
@@ -75,8 +86,11 @@ export class KnowService {
     });
   }
   async close() {
+    this.closed = true;
     for (const t of this.touches.values()) clearTimeout(t);
     this.touches.clear();
+    for (const t of this.prebuildTimers.values()) clearTimeout(t);
+    this.prebuildTimers.clear();
     const w = this.worker; this.worker = null;
     if (w) { try { await w.terminate(); } catch {} }
   }
@@ -99,6 +113,43 @@ export class KnowService {
     this.touches.set(key, t);
   }
 
+  // P408: 색인이 없거나 덜 지은 워크스페이스를 뒤에서 미리 짓는다(리포를 열거나 세션을 띄울 때, 찾기가 상한에 닿았을 때).
+  // 다 지은 색인은 건드리지 않는다(worker가 builtAt만 보고 돌아온다). 짓기는 worker에서 PREBUILD_SLICE_MS씩 나눠 하고, 판의 이벤트 고리는 메시지만 보낸다
+  // delayMs를 주면 그만큼 뒤에 시작한다. → 약속(끝나면 { slices, ms, built }) | null(워크스페이스 없음·이미 도는 중)
+  prebuild(key, why = '', { delayMs = 0 } = {}) {
+    if (!key || this.closed || !this.b || !this.b.store || !this.b.store.getWorkspace) return null;
+    if (this.prebuilds.has(key)) return this.prebuilds.get(key);
+    if (delayMs > 0) {
+      if (this.prebuildTimers.has(key)) return null;
+      const t = setTimeout(() => { this.prebuildTimers.delete(key); this.prebuild(key, why); }, delayMs);
+      if (t.unref) t.unref();
+      this.prebuildTimers.set(key, t);
+      return null;
+    }
+    const w = this.b.store.getWorkspace(key);
+    if (!w || !w.root) return null;
+    const ctx = this.ctxOf({ key, root: w.root });
+    const p = (async () => {
+      const t0 = Date.now(); let slices = 0; let built = false;
+      try {
+        while (!this.closed) {
+          const r = await this.run('prebuild', { ctx, sliceMs: PREBUILD_SLICE_MS });
+          if (!r || r.built) { built = true; break; }
+          slices++;
+          if (!r.partial) { built = true; break; }
+        }
+        if (slices && this.b.log) this.b.log(`know prebuild ${key} (${why}): ${slices} slices, ${Date.now() - t0}ms`);
+      } catch (e) { if (this.b.log) this.b.log(`know prebuild failed ${key}: ${e.message}`); }
+      finally { this.prebuilds.delete(key); }
+      return { slices, ms: Date.now() - t0, built };
+    })();
+    this.prebuilds.set(key, p);
+    return p;
+  }
+
+  // P408: 리포를 열거나 세션을 띄운 뒤 부른다(PREBUILD_DELAY_MS 뒤 미리 짓기)
+  prebuildSoon(key, why) { return this.prebuild(key, why, { delayMs: PREBUILD_DELAY_MS }); }
+
   // ---------- 동사 ----------
   // body: { action: search|open|unit|build|usage, q, k, kind, before, self, pointer, context, unit, full, json, since }. who: { session?, unit?, selfUnit?, workspace, task? }(task: hintsOfTask)
   async handle(body = {}, who = {}) {
@@ -108,7 +159,7 @@ export class KnowService {
     if (!['search', 'open', 'unit', 'build'].includes(action)) throw kerr('bad_request', `알 수 없는 know 낱말: ${action}`);
     if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', `--kind는 ${KNOW_KINDS.join('|')}`);
     const ws = who.workspace;
-    const args = { ctx: this.ctxOf(ws), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
+    const args = { ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
       q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
       opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
@@ -116,6 +167,7 @@ export class KnowService {
     const task = who.task || null;
     try {
       const r = await this.run(action, args);
+      if (r.result && r.result.building) { rec.building = { done: r.result.building.done, total: r.result.building.total }; this.prebuild(ws.key, 'partial'); } // P408: 나머지는 뒤에서
       Object.assign(rec, { pointers: (r.pointers || []).map((p) => ({ p: p.pointer, chars: p.chars, ...(task ? { hinted: hintOf(p.pointer, task.hints) } : {}) })), total: r.total ?? (r.out || '').length, ms: Date.now() - t0 });
       return { out: r.out, total: r.total, pointers: r.pointers, ...(r.result ? { result: r.result } : {}), ...(r.stats ? { stats: r.stats } : {}) };
     } catch (e) { Object.assign(rec, { error: e.code || 'error', pointers: [], total: 0, ms: Date.now() - t0 }); throw e; }

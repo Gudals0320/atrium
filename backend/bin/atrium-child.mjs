@@ -594,7 +594,10 @@ async function knowVerb() {
   }
   if (body.action !== 'usage' && flags.before) body.before = flags.before;
   if (flags.json) body.json = true;
+  // P408: 오래 걸리면(처음 묻는 리포의 색인 짓기) 기다리는 까닭을 stderr에 한 줄 보인다(결과 글은 그대로 stdout)
+  const slow = setTimeout(() => process.stderr.write('atrium know: 색인을 짓거나 고치는 중이다. 처음 묻는 리포는 상한까지 지은 만큼에서 찾는다…\n'), 3000);
   const r = await call('know', body, 200000);
+  clearTimeout(slow);
   if (r.error) { if (flags.json) { say(JSON.stringify({ error: r.error })); process.exit(1); } fail(`찾지 못했다(${r.error.code}): ${r.error.message}`); }
   process.stdout.write(r.result.out);
 }
