@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { laneOf, chipOf, regionChips, workChip, sessionFor, stallOf, ownerGone, hasDrive, workSigOf, reconnectLanes, WORK_STATES } from '../src/renderer/lib/plans.js';
+import { laneOf, chipOf, regionChips, workChip, sessionFor, stallOf, ownerGone, hasDrive, reconnectLanes, WORK_STATES } from '../src/renderer/lib/plans.js';
 import { isLaneCard, isPcCard, laneCardView, LANE_WHYS } from '../src/renderer/lib/guard.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 import { LANE_STATES } from '../../backend/src/lane-work.mjs';
@@ -89,14 +89,7 @@ test('일 칩: 여섯 상태, 색 갈래, +n, 최근 것부터, 다시 엶', () 
   assert.deepEqual(c.units.map((u) => u.unitId), ['c', 'b', 'a'], 'title은 최근 것부터 모두');
 });
 
-test('기록 다시 읽기 서명: 일 상태가 바뀌면 달라지고, 같은 값의 새 객체면 같다(되풀이 읽기 없음)', () => {
-  const w = (s) => ({ 'M1.1': { state: s, units: [{ unitId: 'u1', state: s }] } });
-  assert.equal(workSigOf(w('assigned')), workSigOf(w('assigned')));
-  assert.notEqual(workSigOf(w('assigned')), workSigOf(w('reported')));
-  assert.equal(workSigOf(undefined), ''); assert.equal(workSigOf({}), '');
-  // P505: 열린 판의 기록은 rev와 changes를 실은 plan.changed마다(logSeq, store.js putLane) 다시 읽는다(일 상태 서명 짐작을 바꿈. 단위 p505-lib logSeqOf)
-  const P = read('Plan.jsx'); assert.match(P, /\[lane\.planId, lane\.rev, lane\.logSeq \|\| 0\]/);
-});
+// P505: 기록 다시 읽기 서명(workSigOf)은 뺐다. 열린 판은 rev와 changes를 실은 plan.changed마다(logSeq) 다시 읽는다: 단위 p505-lib logSeqOf·reconnectLanes, 창 시험 p505-lane "기록 다시 읽기"
 
 test('칩 누름의 세션: ID가 있으면 그것, 없으면 이름이 하나일 때만(짐작하지 않음)', () => {
   const S = [{ sessionId: 'a', name: 'w1' }, { sessionId: 'b', name: 'p2', label: '리뷰' }, { sessionId: 'c', name: 'dup' }, { sessionId: 'd', name: 'x', label: 'dup' }];

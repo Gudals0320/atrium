@@ -522,7 +522,8 @@ state.plans = new Map(); // planId → 레인(lib/plans.js laneOf)
 state.planPanel = null; // 열린 목표 판 { planId, wsKey, x, y }(화면 기준 자리)
 export function putLane(raw, { event = false } = {}) { const old = state.plans.get(raw && raw.planId); const l = laneOf(raw, old); if (!l) return; l.logSeq = logSeqOf(old, raw, { event }); /* P505: 이벤트의 changes마다 열린 판이 기록을 한 번 다시 읽는다 */ state.plans = new Map(state.plans); if (l.deletedAt) state.plans.delete(l.planId); else state.plans.set(l.planId, l); changed(); }
 // P502: (다시) 붙을 때 읽는다: 같은 rev의 문서는 지금처럼 잇고 일 칸(work·reopened)은 버리며(lib/plans.js reconnectLanes), 열린 목표 판의 레인은 plan.get으로 다시 읽는다(목록 줄에는 일 칸이 없다)
-export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const m = reconnectLanes((r && r.plans) || [], state.plans); state.plans = m; changed(); const p = state.planPanel; if (p && m.has(p.planId)) loadPlanDoc(p.planId).catch(() => {}); }).catch(() => {});
+// P505: 열린 목표 판의 레인은 logSeq를 한 번 올린다 → 그 판이 plan.get으로 문서·일 칸·기록을 한 번 다시 읽는다(끊긴 동안 rev 없이 쓰인 줄까지)
+export const loadPlans = () => api.call('plan.list', { all: true }).then((r) => { const p = state.planPanel; const m = reconnectLanes((r && r.plans) || [], state.plans, Date.now(), { openId: p ? p.planId : null }); state.plans = m; changed(); }).catch(() => {});
 api.on('plan.changed', (ev) => putLane(ev, { event: true }));
 api.on('$open', (r) => { if (r && r.phone) return; loadPlans(); }); // P355: 휴대폰 전용 페이지는 목표 레인을 읽지 않는다
 // 판의 문서와 바뀜 기록(판을 열 때). → 레인

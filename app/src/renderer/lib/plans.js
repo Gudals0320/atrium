@@ -139,15 +139,16 @@ export const ownerGone = (l) => !l || !l.owner || l.owner.open === false;
 // 깨우기 스위치를 그리나(판이 drive 칸을 줄 때만)
 export const hasDrive = (l) => !!l && typeof l.drive === 'boolean';
 // (다시) 붙을 때 plan.list 줄들 → 새 레인 지도(planId → 레인). old: 지금 지도. 같은 rev의 문서는 잇고 일 칸은 버린다(laneOf fresh)
-export function reconnectLanes(rows, old = new Map(), now = Date.now()) {
+//   P505: 기록 수(logSeq)는 잇되, 열린 목표 판의 레인(openId)만 한 번 올린다: 끊긴 동안 rev 없이 쓰인 줄(일 줄·보드가 깨운 줄)을 그 판이 한 번 다시 읽는다
+export function reconnectLanes(rows, old = new Map(), now = Date.now(), { openId = null } = {}) {
   const m = new Map();
-  for (const raw of rows || []) { const o = old.get(raw && raw.planId) || null; const l = laneOf(raw, o, now, { fresh: true }); if (l) { if (o && o.logSeq) l.logSeq = o.logSeq; m.set(l.planId, l); } }
+  for (const raw of rows || []) {
+    const o = old.get(raw && raw.planId) || null; const l = laneOf(raw, o, now, { fresh: true }); if (!l) continue;
+    const n = (o && Number(o.logSeq)) || 0;
+    if (n || (openId != null && l.planId === openId)) l.logSeq = n + (openId != null && l.planId === openId ? 1 : 0);
+    m.set(l.planId, l);
+  }
   return m;
-}
-// 일 상태 서명(목표 판이 기록을 다시 읽을 때): 항목마다 일 수와 상태. 같은 상태면 같은 문자열
-export function workSigOf(work) {
-  if (!work || typeof work !== 'object') return '';
-  return Object.keys(work).sort().map((k) => { const w = work[k] || {}; return k + ':' + (Array.isArray(w.units) ? w.units.map((u) => u.unitId + '=' + u.state).join(',') : w.state); }).join('|');
 }
 
 // ---------- P505: 레인 계약(하지 않는 것·제약·가정·끝내는 때·합의)과 마일스톤 기준 ----------
@@ -203,7 +204,8 @@ export const isCritsOpen = (e) => !!e && (e.code === 'criteria_open' || e.error 
 //   unit: 레인 일 칸(work.units)에 그 일이 있으면 그 세션(sessionFor 규칙), 아니면 그 일의 기록을 가진 세션 요약(records.unitId)의 기록 보기.
 //   file: .atrium/records/<이름>-<일>/<파일>이면 기록 보기(records.read), 아니면 워크스페이스 뿌리 기준 PC에서 열기(창 main의 P393 검사가 막을 것은 막는다).
 //   root: 레인 워크스페이스의 뿌리(없으면 상대 경로는 열지 않는다), canOpen: PC 창인가(window.mt.pathOpen)
-export function evidenceTarget(ev, { lane = null, sessions = [], root = null, canOpen = false } = {}) {
+//   kinds: 경로 → 'file' | 'dir' | null(창 main pathStat, 마일스톤을 펼칠 때 한 번). 주면 아직 모르거나(kinds null) 없는 경로는 흐린 단추(누르면 오류가 나는 단추를 만들지 않는다)
+export function evidenceTarget(ev, { lane = null, sessions = [], root = null, canOpen = false, kinds } = {}) {
   if (!ev || !ev.ref) return { act: null };
   const ref = String(ev.ref);
   const list = [...(sessions || [])];
@@ -220,7 +222,16 @@ export function evidenceTarget(ev, { lane = null, sessions = [], root = null, ca
   if (rec) return { act: 'record', unitId: rec[1], file: rec[2] };
   if (!canOpen) return { act: null };
   const abs = /^[A-Za-z]:[\\/]|^[\\/]{2}/.test(ref) ? ref : root ? String(root).replace(/[\\/]+$/, '') + '\\' + ref.replace(/^\.?[\\/]+/, '').replace(/\//g, '\\') : null;
-  return abs ? { act: 'path', path: abs } : { act: null };
+  if (!abs) return { act: null };
+  if (kinds === undefined) return { act: 'path', path: abs };
+  if (kinds === null) return { act: null, pending: true, path: abs };
+  return kinds[abs] === 'file' || kinds[abs] === 'dir' ? { act: 'path', path: abs } : { act: null, missing: true, path: abs };
+}
+// 마일스톤 기준들의 근거 가운데 PC에서 열 경로(pathStat에 한 번에 물을 것, 겹침 없이 차례대로)
+export function evidencePaths(crits, o = {}) {
+  const out = [];
+  for (const c of crits || []) for (const ev of (c && c.evidence) || []) { const t = evidenceTarget(ev, { ...o, kinds: undefined }); if (t.act === 'path' && !out.includes(t.path)) out.push(t.path); }
+  return out;
 }
 // 근거 칩 글: 파일은 이름만, 일은 ID
 export const evidenceLabel = (ev) => (ev && ev.ref ? (ev.kind === 'file' ? String(ev.ref).split(/[\\/]/).pop() : String(ev.ref)) : '?');

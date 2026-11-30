@@ -3686,6 +3686,8 @@ export default {
     finishQ: '{code}: 통과하지 않은 기준 {n}개가 남았습니다. 그래도 끝낼까요? 기록에 남습니다.',
     finishAnyway: '그래도 끝내기',
     closedWhy: '까닭을 적고 닫음: {why}',
+    closedOpen: '통과하지 않은 기준을 남기고 닫음',
+    evMissing: '파일이 없어 열 수 없습니다',
     byBoard: '보드',
     more: '사람 몫 {n}개 더',
     what: { crit: '기준', bound: '계약 줄', out: '하지 않는 것', must: '제약', assumed: '가정', stop: '끝내는 때', ms: '마일스톤', close: '닫음', import: '가져오기', goal: '목표 문장' },

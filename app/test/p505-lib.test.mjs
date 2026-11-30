@@ -3,7 +3,7 @@
 //   P502 기록: 다시 붙을 때 열린 판의 문서가 내려가면 쓰던 입력이 날아간다 → reconnectLanes는 같은 rev의 문서·사람 몫 기준·기록 수를 잇는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { laneOf, planCards, planCountFor, reconnectLanes, contractOf, critsOf, critCount, critsLeft, critAsksUser, focusUserCriteria, userCritsLeft, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, logSeqOf, logWho, BOUND_KINDS, CRIT_STATES } from '../src/renderer/lib/plans.js';
+import { laneOf, planCards, planCountFor, reconnectLanes, contractOf, critsOf, critCount, critsLeft, critAsksUser, focusUserCriteria, userCritsLeft, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logSeqOf, logWho, BOUND_KINDS, CRIT_STATES } from '../src/renderer/lib/plans.js';
 import { laneCardView, agreeLaneOf, LANE_WHYS, isLaneCard } from '../src/renderer/lib/guard.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 import ko from '../src/renderer/locales/ko.js';
@@ -90,7 +90,12 @@ test('laneOf·reconnectLanes: 같은 rev면 사람 몫 기준·기록 수를 잇
   const l = m.get(1);
   assert.equal(l.doc, full.doc, '같은 rev의 문서(열린 판 몸통)는 그대로');
   assert.deepEqual(l.userCriteria.map((c) => c.id), ['M1.c1']);
-  assert.equal(l.logSeq, 3);
+  assert.equal(l.logSeq, 3, '닫힌 판의 레인은 기록 수를 잇기만 한다(다시 읽지 않는다)');
+  // 열린 목표 판의 레인은 한 번 올린다: 끊긴 동안 rev 없이 쓰인 줄(일 줄·보드가 깨운 줄)을 그 판이 plan.get으로 한 번 다시 읽는다
+  const open = reconnectLanes([row, { ...row, planId: 2, rev: 1 }], new Map([[1, full]]), NOW, { openId: 1 });
+  assert.equal(open.get(1).logSeq, 4);
+  assert.equal(open.get(2).logSeq, undefined, '다른 레인은 그대로');
+  assert.equal(reconnectLanes([row], new Map(), NOW, { openId: 1 }).get(1).logSeq, 1, '앞 값이 없어도 열린 판은 한 번');
   const l2 = reconnectLanes([{ ...row, rev: 3 }], new Map([[1, full]]), NOW).get(1);
   assert.equal(l2.doc, null);
   assert.deepEqual(l2.userCriteria, [], 'rev가 바뀌었는데 목록 줄에 칸이 없으면 낡은 기준을 잇지 않는다');
@@ -124,6 +129,16 @@ test('근거 열기: 판의 일 → 그 세션(ID, 아니면 이름이 하나일
   assert.deepEqual(go({ kind: 'file', ref: 'logs/fill.txt' }, { root: null }), { act: null }, '뿌리를 모르면 상대 경로를 열지 않는다');
   assert.deepEqual(go({ kind: 'file', ref: '' }), { act: null });
   assert.deepEqual(go({ kind: 'url', ref: 'x' }), { act: null });
+  // 있는지 물은 결과(kinds): 없는 파일·아직 모름은 흐린 단추(오류를 내는 단추를 만들지 않는다)
+  const p = 'C:\\Work\\shop\\logs\\fill.txt';
+  assert.deepEqual(go({ kind: 'file', ref: 'logs/fill.txt' }, { kinds: { [p]: 'file' } }), { act: 'path', path: p });
+  assert.deepEqual(go({ kind: 'file', ref: 'logs/fill.txt' }, { kinds: { [p]: null } }), { act: null, missing: true, path: p });
+  assert.deepEqual(go({ kind: 'file', ref: 'logs/fill.txt' }, { kinds: {} }), { act: null, missing: true, path: p });
+  assert.deepEqual(go({ kind: 'file', ref: 'logs/fill.txt' }, { kinds: null }), { act: null, pending: true, path: p });
+  assert.deepEqual(go({ kind: 'file', ref: '.atrium/records/w1-u1/a.md' }, { kinds: {} }), { act: 'record', unitId: 'u1', file: 'a.md' }, '기록 파일은 판이 읽는다(묻지 않는다)');
+  const cs = [{ evidence: [{ kind: 'file', ref: 'logs/fill.txt' }, { kind: 'file', ref: './logs/fill.txt' }, { kind: 'unit', ref: 'u1' }, { kind: 'file', ref: '.atrium/records/w1-u1/a.md' }] }, { evidence: [{ kind: 'file', ref: 'D:\\x.md' }] }];
+  assert.deepEqual(evidencePaths(cs, { root: 'C:\\Work\\shop', canOpen: true }), [p, 'D:\\x.md'], 'pathStat에 한 번에 물을 경로(겹침 없이)');
+  assert.deepEqual(evidencePaths(cs, { root: 'C:\\Work\\shop', canOpen: false }), [], '휴대폰·웹은 묻지 않는다');
   assert.equal(evidenceLabel({ kind: 'file', ref: 'a\\b/c.md' }), 'c.md');
   assert.equal(evidenceLabel({ kind: 'unit', ref: 'u1' }), 'u1');
 });

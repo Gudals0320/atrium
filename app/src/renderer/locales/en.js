@@ -3682,6 +3682,8 @@ export default {
     finishQ: '{code} still has {n} criteria that have not passed. Finish anyway? This is kept in the record.',
     finishAnyway: 'Finish anyway',
     closedWhy: 'Closed with a reason: {why}',
+    closedOpen: 'Closed with criteria not passed',
+    evMissing: 'The file is missing, so it cannot be opened',
     byBoard: 'board',
     more: '{n} more for you',
     what: { crit: 'Criterion', bound: 'Contract line', out: 'Out of scope', must: 'Must hold', assumed: 'Assumed', stop: 'Ends when', ms: 'Milestone', close: 'Closed', import: 'Import', goal: 'Goal sentence' },

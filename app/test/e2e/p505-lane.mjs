@@ -56,6 +56,7 @@ const docLong = () => ({ version: 1, goal: '사진 보관함을 옮긴다', metr
 
 async function setup() {
   for (const f of FOLDERS) fs.mkdirSync(f, { recursive: true });
+  fs.mkdirSync(path.join(FOLDERS[0], 'logs'), { recursive: true }); fs.writeFileSync(path.join(FOLDERS[0], 'logs', 'fill-check.txt'), 'p505 근거 파일\n'); // 있는 근거 파일(PC에서 열기). logs/missing.txt는 없다
   log(atrium('backend', 'start'));
   for (const [n, f] of [['w1', 0], ['w2', 0], ['sh3', 1]]) if (!sess(n)) log(atrium('spawn', FOLDERS[f], '--name', n, '--kind', 'shell'));
   await waitFor(() => wsKey(FOLDERS[0]) && wsKey(FOLDERS[1]), 60000);
@@ -80,17 +81,18 @@ function fakesFor(L, owner) {
           { id: 'b1', kind: 'out', text: '센서 펌웨어는 고치지 않는다', why: '제조사 몫', vetoed: null },
           { id: 'b2', kind: 'out', text: '물 주는 장치는 건드리지 않는다', why: null, vetoed: null },
           { id: 'b3', kind: 'must', text: '기록 표의 옛 열 이름은 그대로', why: '다른 표가 읽는다', vetoed: null },
+          { id: 'b6', kind: 'must', text: '센서 값이 하루 넘게 안 들어오면 바로 멈추고 묻는다', why: null, vetoed: null },
           { id: 'b4', kind: 'assumed', text: '온실 PC는 밤에도 켜져 있다', why: '전기 요금 표에서 본 사용량', vetoed: null },
           { id: 'b5', kind: 'assumed', text: '센서는 10분마다 값을 보낸다', why: '설명서', vetoed: { at: now - 40 * m, note: '실제로는 30분마다 보낸다' } },
         ],
-        stop: '센서 값이 하루 넘게 안 들어오면 바로 멈추고 묻는다',
+        stop: '일주일 동안 기록 표가 빈 칸 없이 저절로 채워지면 이 레인은 끝난다',
         agreed: null,
         ms: {
           M1: { closedWhy: { why: '센서 교체가 늦어져 마지막 기준은 다음 단계에서 본다', open: ['M1.c2'], by: 'lead', at: now - 120 * m }, criteria: [
             crit('M1.c1', '센서 값이 표에 들어온다', '표의 오늘 줄', 'pass', { by: 'lead', at: now - 130 * m, self: true }),
             crit('M1.c2', '새 센서도 같은 형식으로 보낸다', '새 센서 값 한 줄', 'open')] },
           M2: { criteria: [
-            crit('M2.c1', '하루 동안 빈 칸 없이 채워진다', '어제 줄에 빈 칸 0', 'pass', { by: 'lead', at: now - 20 * m, self: true, evidence: [{ kind: 'file', ref: '.atrium/records/w1-u505a/report.md', note: '어제 표 요약' }, { kind: 'file', ref: 'logs/fill-check.txt', note: null }] }),
+            crit('M2.c1', '하루 동안 빈 칸 없이 채워진다', '어제 줄에 빈 칸 0', 'pass', { by: 'lead', at: now - 20 * m, self: true, evidence: [{ kind: 'file', ref: '.atrium/records/w1-u505a/report.md', note: '어제 표 요약' }, { kind: 'file', ref: 'logs/fill-check.txt', note: null }, { kind: 'file', ref: 'logs/missing.txt', note: '지운 파일' }] }),
             crit('M2.c2', '빠진 값이 생기면 알림이 간다', '센서 하나를 끄고 알림이 오는지', 'fail', { by: 'w2', at: now - 15 * m, note: '알림이 두 번 갔다', evidence: [{ kind: 'unit', ref: 'u505b', note: null }, { kind: 'unit', ref: 'u505gone', note: null }] }),
             crit('M2.c3', '하루 요약 줄이 맞다', '요약 줄과 표의 수가 같다', 'blocked', { by: 'lead', at: now - 10 * m, note: '요약 줄 형식이 아직 없다' }),
             crit('M2.c4', '온실에서 보는 화면이 읽기 쉽다', '휴대폰으로 열어 본다', 'open', { who: 'user' }),
@@ -115,7 +117,7 @@ function fakesFor(L, owner) {
         { id: 'b5', kind: 'assumed', text: '새 보관함의 용량은 2TB로 넉넉하다', why: '요금제 표', vetoed: null },
         { id: 'b6', kind: 'assumed', text: '같은 사진이 두 번 들어 있으면 하나만 옮겨도 된다', why: '가족이 말함', vetoed: null },
         { id: 'b7', kind: 'assumed', text: LONGB + ' 그리고 이 문장은 아주 길어서 판의 폭을 넘어 여러 줄로 내려가야 한다', why: '길게 쓴 가정이 잘리지 않는지 본다', vetoed: { at: now - 5 * m, note: LONGB } },
-      ], stop: '옮긴 사진 수가 옛 보관함과 다르면 바로 멈추고 다르게 된 폴더를 보고한다. 지우는 일은 어떤 경우에도 하지 않는다', agreed: null, ms: {} },
+      ], stop: '모든 사진이 새 보관함에서 날짜순으로 보이고 사진 수가 옛 보관함과 같으면 이 레인은 끝난다. 그 뒤 옛 보관함은 읽기 전용으로 두고 더 옮기지 않는다', agreed: null, ms: {} },
     },
   };
 }
@@ -148,6 +150,7 @@ async function installFakes(page, fakes) {
         const mine = ops.filter((o) => NEW.includes(o.op) || (o.op === 'snooze' && /\.c\d+$/.test(o.id || '')) || (o.op === 'msDone' && crits(f, o.code).length));
         if (mine.length) {
           window.__p505.calls.push({ m, p: JSON.parse(JSON.stringify(p)) });
+          await new Promise((r) => setTimeout(r, 300)); // 판이 답하는 동안 Enter를 거듭 눌러 보는 틈
           for (const o of mine) {
             if (o.op === 'boundVeto') { const b = f.doc.bounds.find((x) => x.id === o.id); b.vetoed = { at: Date.now(), note: o.note || null }; }
             if (o.op === 'boundUnveto') { const b = f.doc.bounds.find((x) => x.id === o.id); b.vetoed = null; }
@@ -175,7 +178,7 @@ const cardsFor = (L, w2) => { const by = (n) => L.find((l) => l.name === n); con
   return [
     { id: 95101, sessionId: w2.sessionId, name: 'w2', kind: 'decide', question: `레인 #${A.no} 수집: 계약에 합의할까요? 하지 않는 것 2, 제약 1, 가정 2, 첫 마일스톤 기준 5`, options: ['합의', '고칠 것이 있다'], why: '합의 전에도 레인은 진행합니다', createdAt: now - 6 * 60000, state: 'open', auto: false, workspaceKey: A.wsKey, cmds: [], lane: { planId: A.planId, kind: 'agree' } },
     { id: 95102, sessionId: '@lane', name: '@lane', question: '', options: [], why: null, createdAt: now - 3 * 60000, state: 'open', auto: false, kind: 'guard', workspaceKey: A.wsKey, cmds: [],
-      guard: { scope: 'lane', planId: A.planId, no: A.no, name: A.name, why: 'weakened', open: true, at: now - 3 * 60000, changes: [{ what: 'crit', text: 'M2.c6 지움: 알림 글이 한국어다', why: 'M2.c2와 겹친다' }, { what: 'stop', text: '"하루 넘게" → "이틀 넘게"', why: '' }, { what: 'import', text: '가져오기로 기준 1개가 빠졌다', why: '설계안을 새로 가져옴' }, { what: 'goal', text: '"하루 기록" → "주간 기록"', why: '사람과 이야기함' }] } },
+      guard: { scope: 'lane', planId: A.planId, no: A.no, name: A.name, why: 'weakened', open: true, at: now - 3 * 60000, changes: [{ what: 'crit', text: 'M2.c6 지움: 알림 글이 한국어다', why: 'M2.c2와 겹친다' }, { what: 'stop', text: '"일주일 동안 빈 칸 없음" → "사흘 동안 빈 칸 없음"', why: '' }, { what: 'import', text: '가져오기로 기준 1개가 빠졌다', why: '설계안을 새로 가져옴' }, { what: 'goal', text: '"하루 기록" → "주간 기록"', why: '사람과 이야기함' }] } },
   ]; };
 
 async function openWin() {
@@ -219,14 +222,14 @@ async function shots() {
         agreed: c.querySelector('[data-role=plan-agreed]').dataset.state, agreedText: c.querySelector('[data-role=plan-agreed]').textContent, agreedColor: getComputedStyle(c.querySelector('[data-role=plan-agreed]')).color,
         vetoed: [...c.querySelectorAll('[data-role=plan-bound][data-vetoed]')].map((b) => ({ id: b.dataset.bound, strike: getComputedStyle(b.querySelector('.mt-plan-bt')).textDecorationLine, note: (b.querySelector('[data-role=plan-bound-veto]') || {}).textContent, acts: [...b.querySelectorAll('button')].map((x) => x.dataset.action) })),
         vetoBtns: [...c.querySelectorAll('[data-action=bound-veto]')].map((b) => b.closest('[data-role=plan-bound]').dataset.bound), afterGoal: c.previousElementSibling && c.previousElementSibling.dataset.role }; });
-      check(`[${lang}] C1 계약 덩이: 갈래 셋(하지 않는 것 2·제약 1·가정 2), 끝내는 때, 목표 문장 바로 아래`, ct && ct.groups.join() === 'out:2,must:1,assumed:2' && ct.stop && ct.afterGoal === 'plan-goal', ct);
+      check(`[${lang}] C1 계약 덩이: 갈래 셋(하지 않는 것 2·제약 2·가정 2), 끝내는 때, 목표 문장 바로 아래`, ct && ct.groups.join() === 'out:2,must:2,assumed:2' && ct.stop && ct.afterGoal === 'plan-goal', ct);
       check(`[${lang}] C1 합의 전 표(사람 차례 색)`, ct && ct.agreed === 'not' && ct.agreedColor === 'rgb(255, 224, 61)', ct && [ct.agreedText, ct.agreedColor]);
       check(`[${lang}] C1 거부된 가정: 줄 긋고 메모, 되돌리기 단추. 거부 단추는 거부 안 된 가정에만`, ct && ct.vetoed.length === 1 && ct.vetoed[0].id === 'b5' && ct.vetoed[0].strike === 'line-through' && /30분마다/.test(ct.vetoed[0].note) && ct.vetoed[0].acts.join() === 'bound-unveto' && ct.vetoBtns.join() === 'b4', ct);
       await shot(page, `c1-contract-${lang}`, { clip: await panelBox(page) });
       // C3 기준 줄
       const cr = await page.evaluate(() => [...document.querySelectorAll('[data-role=plan-panel] [data-role=plan-crit]')].map((e) => ({ id: e.dataset.crit, state: e.dataset.state, who: e.dataset.who, self: !!e.querySelector('[data-role=plan-crit-self]'), check: (e.querySelector('[data-role=plan-crit-check]') || {}).textContent || null,
         mark: getComputedStyle(e.querySelector('[data-role=plan-crit-state]')).color, border: getComputedStyle(e).borderTopColor, bg: getComputedStyle(e).backgroundColor, acts: [...e.querySelectorAll('button[data-action]')].map((b) => b.dataset.action),
-        ev: [...e.querySelectorAll('[data-role=plan-evidence]')].map((x) => x.dataset.kind + ':' + x.dataset.act), by: (e.querySelector('[data-role=plan-crit-by]') || {}).textContent || null })));
+        ev: [...e.querySelectorAll('[data-role=plan-evidence]')].map((x) => x.dataset.kind + ':' + x.dataset.act), missing: [...e.querySelectorAll('[data-role=plan-evidence]')].map((x) => x.dataset.missing || ''), by: (e.querySelector('[data-role=plan-crit-by]') || {}).textContent || null })));
       const C = Object.fromEntries(cr.map((r) => [r.id, r]));
       const pos = await page.evaluate(() => { const c = document.querySelector('[data-role=plan-panel] [data-role=plan-crits]'); const i = document.querySelector('[data-role=plan-panel] [data-role=plan-items]'); return c && i ? c.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING : 0; });
       check(`[${lang}] C3 기준 줄 다섯(M2): 통과·실패·막힘·열림(사람)·열림, 항목 목록 위`, cr.map((r) => r.state).join() === 'pass,fail,blocked,open,open' && pos > 0, cr.map((r) => r.id + ':' + r.state));
@@ -235,7 +238,7 @@ async function shots() {
       check(`[${lang}] C3 사람 몫 열린 기준만 됐다/안 됐다 단추와 노랑 테두리`, C['M2.c4'].acts.join() === 'crit-ok,crit-fail' && /255, 224, 61/.test(C['M2.c4'].border), [C['M2.c4'].acts, C['M2.c4'].border]);
       check(`[${lang}] C3 head 기준·통과한 기준에는 단추 없음`, ['M2.c1', 'M2.c2', 'M2.c3', 'M2.c5'].every((id) => !C[id].acts.some((a) => /^crit-/.test(a))), cr.map((r) => r.acts));
       check(`[${lang}] C3 확인 방법, 스스로 확인(c1), 누가·언제`, C['M2.c1'].self && !C['M2.c2'].self && /어제 줄/.test(C['M2.c1'].check) && /@lead/.test(C['M2.c1'].by) && /@w2/.test(C['M2.c2'].by), C['M2.c1']);
-      check(`[${lang}] C3 근거 칩: 기록 파일 → 기록 보기, 워크스페이스 파일 → PC에서 열기, 판의 일 → 그 세션, 모르는 일 → 흐림`, C['M2.c1'].ev.join() === 'file:record,file:path' && C['M2.c2'].ev.join() === 'unit:session,unit:none', [C['M2.c1'].ev, C['M2.c2'].ev]);
+      check(`[${lang}] C3 근거 칩: 기록 파일 → 기록 보기, 있는 워크스페이스 파일 → PC에서 열기, 없는 파일 → 흐림(pathStat), 판의 일 → 그 세션, 모르는 일 → 흐림`, C['M2.c1'].ev.join() === 'file:record,file:path,file:none' && C['M2.c2'].ev.join() === 'unit:session,unit:none' && C['M2.c1'].missing.join() === ',,1', [C['M2.c1'].ev, C['M2.c2'].ev]);
       const hc = await page.evaluate(() => { const e = document.querySelector('[data-role=plan-panel] [data-role=plan-ms-crit]'); return e ? { text: e.textContent, pass: e.dataset.pass, total: e.dataset.total, bad: e.classList.contains('bad') } : null; });
       check(`[${lang}] C3 마일스톤 머리 "기준 1/5"(실패가 있어 문제 색)`, hc && hc.pass === '1' && hc.total === '5' && /1\/5/.test(hc.text) && hc.bad, hc);
       await into(page, '[data-role=plan-panel] [data-role=plan-crits]'); await sleep(200);
@@ -252,8 +255,10 @@ async function shots() {
         await page.evaluate(() => window.__mt.api.emit('$open', {})); await sleep(1500);
         const kept = await page.evaluate(() => ({ v: (document.querySelector('[data-crit="M2.c4"] [data-field=crit-fail-note]') || {}).value || null, loading: /불러오는 중/.test(document.querySelector('[data-role=plan-panel]').textContent), contract: !!document.querySelector('[data-role=plan-panel] [data-role=plan-contract]') }));
         check('C8 다시 붙어도($open) 쓰던 메모·계약 덩이·판 몸통이 그대로', kept.v === '글씨가 너무 작다' && !kept.loading && kept.contract, kept);
-        await page.click('[data-crit="M2.c4"] [data-action=crit-fail-send]'); await sleep(700);
+        const n0 = (await calls(page)).length;
+        await page.press('[data-crit="M2.c4"] [data-field=crit-fail-note]', 'Enter'); await page.press('[data-crit="M2.c4"] [data-field=crit-fail-note]', 'Enter').catch(() => {}); await page.press('[data-crit="M2.c4"] [data-field=crit-fail-note]', 'Enter').catch(() => {}); await sleep(900);
         const c1 = await calls(page);
+        check('C3 메모 칸에서 Enter를 거듭 눌러도 critCheck는 한 번', c1.length === n0 + 1, { n0, n: c1.length });
         check('C3 안 됐다 + 메모 → plan.op critCheck { id: M2.c4, ok: false, note }', JSON.stringify(c1[c1.length - 1]) === JSON.stringify([{ op: 'critCheck', id: 'M2.c4', ok: false, note: '글씨가 너무 작다' }]), c1);
         const after = await page.evaluate(() => { const e = document.querySelector('[data-role=plan-panel] [data-crit="M2.c4"]'); return { state: e.dataset.state, acts: [...e.querySelectorAll('button[data-action]')].map((b) => b.dataset.action), note: (e.querySelector('[data-role=plan-crit-note]') || {}).textContent }; });
         check('C3 판이 따른다: 실패·메모, 단추 사라짐', after.state === 'fail' && !after.acts.some((a) => /^crit-/.test(a)) && /작다/.test(after.note), after);
@@ -262,8 +267,10 @@ async function shots() {
         await page.click('[data-bound="b4"] [data-action=bound-veto]'); await sleep(300);
         await page.fill('[data-bound="b4"] [data-field=bound-veto-note]', '밤에는 끈다');
         await shot(page, 'c2-veto-memo', { clip: await panelBox(page) });
-        await page.click('[data-bound="b4"] [data-action=bound-veto-send]'); await sleep(700);
+        const nv = (await calls(page)).length;
+        await page.press('[data-bound="b4"] [data-field=bound-veto-note]', 'Enter'); await page.press('[data-bound="b4"] [data-field=bound-veto-note]', 'Enter').catch(() => {}); await page.press('[data-bound="b4"] [data-field=bound-veto-note]', 'Enter').catch(() => {}); await sleep(900);
         const v1 = await calls(page);
+        check('C2 거부 메모 칸에서 Enter를 거듭 눌러도 boundVeto는 한 번', v1.length === nv + 1, { nv, n: v1.length });
         const b4 = await page.evaluate(() => { const b = document.querySelector('[data-bound="b4"]'); return { vetoed: b.dataset.vetoed || null, note: (b.querySelector('[data-role=plan-bound-veto]') || {}).textContent || null, acts: [...b.querySelectorAll('button')].map((x) => x.dataset.action) }; });
         check('C2 거부 → plan.op boundVeto { id: b4, note }, 판이 줄 긋고 메모·되돌리기', JSON.stringify(v1[v1.length - 1]) === JSON.stringify([{ op: 'boundVeto', id: 'b4', note: '밤에는 끈다' }]) && b4.vetoed === '1' && /밤에는 끈다/.test(b4.note) && b4.acts.join() === 'bound-unveto', { last: v1[v1.length - 1], b4 });
         await page.click('[data-bound="b4"] [data-action=bound-unveto]'); await sleep(700);
@@ -286,6 +293,9 @@ async function shots() {
         await page.click('[data-crit="M2.c2"] [data-role=plan-evidence][data-act=none]', { force: true }).catch(() => {}); await sleep(400);
         const dimmed = await page.evaluate(() => { const e = document.querySelector('[data-crit="M2.c2"] [data-role=plan-evidence][data-act=none]'); return { panel: !!document.querySelector('[data-role=plan-panel]'), nav: window.__p505.nav.length, title: e.title, aria: e.getAttribute('aria-disabled'), errToast: [...document.querySelectorAll('.mt-toast')].map((x) => x.textContent).join('|') }; });
         check('C3 열 수 없는 근거는 흐린 단추 + title, 눌러도 오류 없음', dimmed.panel && dimmed.nav === navBefore && dimmed.aria === 'true' && /열 수 없습니다/.test(dimmed.title) && !/못했/.test(dimmed.errToast), dimmed);
+        await page.click('[data-crit="M2.c1"] [data-role=plan-evidence][data-missing="1"]', { force: true }).catch(() => {}); await sleep(500);
+        const miss = await page.evaluate(() => { const e = document.querySelector('[data-crit="M2.c1"] [data-role=plan-evidence][data-missing="1"]'); return { title: e.title, toast: [...document.querySelectorAll('.mt-toast')].map((x) => x.textContent).join('|') }; });
+        check('C3 없는 근거 파일(logs/missing.txt)은 흐린 단추 + "파일이 없어" title, 눌러도 오류 알림 없음', /파일이 없어/.test(miss.title) && !/열지 못했/.test(miss.toast), miss);
         // 일 근거 → 그 세션으로
         await page.click('[data-crit="M2.c2"] [data-role=plan-evidence][data-act=session]'); await sleep(700);
         const gone = await page.evaluate(() => ({ panel: !!document.querySelector('[data-role=plan-panel]'), nav: window.__p505.nav.slice() }));
@@ -312,6 +322,11 @@ async function shots() {
       const cw = await page.evaluate(() => { const e = document.querySelector('[data-role=plan-panel] [data-role=plan-closed-why]'); return e ? { text: e.textContent, ids: [...e.querySelectorAll('li')].map((x) => x.dataset.crit) } : null; });
       check(`[${lang}] 까닭을 적고 닫은 M1: 까닭과 그때 열려 있던 기준(M1.c2)`, cw && /센서 교체/.test(cw.text) && cw.ids.join() === 'M1.c2', cw);
       await shot(page, `c4-closed-why-${lang}`, { clip: await panelBox(page) });
+      // 사람이 확인하고 닫으면(P503) 까닭이 빈 글: 그래도 남긴 기준과 함께 보인다
+      await page.evaluate(async (pid) => { window.__p505.fakes[pid].doc.ms.M1.closedWhy = { why: '', open: ['M1.c2'], by: 'user', at: Date.now() - 60000 }; const v = await window.__mt.api.call('plan.get', { planId: pid, log: 0 }); window.__mt.api.emit('plan.changed', v); }, A.planId); await sleep(600);
+      const cw2 = await page.evaluate(() => { const e = document.querySelector('[data-role=plan-panel] [data-role=plan-closed-why]'); return e ? { text: e.textContent, ids: [...e.querySelectorAll('li')].map((x) => x.dataset.crit) } : null; });
+      check(`[${lang}] 사람이 확인하고 닫은 M1(까닭 빈 글): "기준을 남기고 닫음" 꼴, 까닭 줄 없음, 남은 기준 M1.c2`, cw2 && /남기고 닫음|criteria not passed/.test(cw2.text) && !/까닭|reason/.test(cw2.text) && cw2.ids.join() === 'M1.c2', cw2);
+      await shot(page, `c4-closed-open-${lang}`, { clip: await panelBox(page) });
       // 바뀜 기록: 보드가 쓴 줄
       await into(page, '[data-action=plan-log]'); await page.click('[data-action=plan-log]'); await sleep(500);
       const lr = await page.evaluate(() => [...document.querySelectorAll('[data-role=plan-log] [data-role=plan-log-row]')].map((r) => ({ who: r.dataset.who, op: r.dataset.op, text: r.textContent, color: getComputedStyle(r.children[1]).color })));
@@ -328,6 +343,11 @@ async function shots() {
         await ev(undefined); await sleep(800); const l3 = await loads();
         await ev([{ op: 'work', ref: 'M2.1', summary: 'M2.1 @w2 보고됨' }]); await sleep(1200); const l4 = await loads();
         check('기록 다시 읽기: changes 실은 이벤트마다 한 번(rev 그대로), 빈 changes·없는 changes는 없음, 되풀이 없음', l1 - l0 === 1 && l2 === l1 && l3 === l2 && l4 - l3 === 1, { l0, l1, l2, l3, l4 });
+        // 끊긴 동안 rev 없이 쓰인 줄: 다시 붙으면($open) 열린 판이 한 번 다시 읽어 보인다
+        await page.evaluate((pid) => window.__p505.fakes[pid].log.push({ id: 990009, at: Date.now(), by: 'board', via: 'agent', op: 'wake', ref: null, summary: '보드가 깨움: @lead, 바뀜 2(끊긴 동안)', rev: 0, manager: null }), A.planId);
+        const l5 = await loads(); await page.evaluate(() => window.__mt.api.emit('$open', {})); await sleep(1500); const l6 = await loads();
+        const seen = await page.evaluate(() => [...document.querySelectorAll('[data-role=plan-log] [data-role=plan-log-row]')].some((r) => /끊긴 동안/.test(r.textContent)));
+        check('다시 붙으면 열린 판이 기록을 한 번 다시 읽어 끊긴 동안의 줄이 보인다', l6 - l5 === 1 && seen, { l5, l6, seen });
         // 판이 거절(criteria_open): 다른 쪽에서 기준이 바뀌었다 → 다시 읽고 같은 확인
         await openPanel(page, ka, by('결제').planId);
         const okNow = await page.evaluate(() => [...document.querySelectorAll('[data-role=plan-panel] [data-role=plan-crit]')].map((e) => e.dataset.state).join());
@@ -388,8 +408,11 @@ async function shots() {
         await page.click('[data-role=plan-card][data-crit="M2.c4"] [data-action=crit-card-fail]'); await sleep(300);
         await page.fill('[data-role=plan-card][data-crit="M2.c4"] [data-field=crit-card-note]', '글씨가 작다');
         await shot(page, 'c5-crit-card-memo');
-        await page.click('[data-role=plan-card][data-crit="M2.c4"] [data-action=crit-card-fail-send]'); await sleep(800);
+        const nk = (await calls(page)).length;
+        const sel = '[data-role=plan-card][data-crit="M2.c4"] [data-field=crit-card-note]';
+        await page.press(sel, 'Enter'); await page.press(sel, 'Enter').catch(() => {}); await page.press(sel, 'Enter').catch(() => {}); await sleep(1000);
         const k1 = await calls(page);
+        check('C5 기준 카드 메모 칸에서 Enter를 거듭 눌러도 critCheck는 한 번', k1.length === nk + 1, { nk, n: k1.length });
         check('C5 사람 기준 카드 안 됐다 + 메모 → plan.op critCheck { id, ok: false, note } (via foryou)', JSON.stringify(k1[k1.length - 1]) === JSON.stringify([{ op: 'critCheck', id: 'M2.c4', ok: false, note: '글씨가 작다' }]) && (await page.evaluate(() => window.__p505.calls[window.__p505.calls.length - 1].p.via)) === 'foryou', k1[k1.length - 1]);
         const gone2 = await page.evaluate(() => !document.querySelector('[data-role=plan-card][data-crit="M2.c4"]'));
         check('C5 답하면 카드가 사라진다(기준이 열림이 아님)', gone2, gone2);
@@ -529,7 +552,7 @@ async function phone() {
       const vw = await pg.evaluate(() => ({ vw: innerWidth, ox: document.documentElement.scrollWidth > innerWidth }));
       const ag = got.find((c) => c.id === '95101'), wk = got.find((c) => c.id === '95102');
       check(`[${w}] C6 휴대폰 합의 카드: 결정 카드 그대로(보기 둘이 답 단추), 화면 안`, ag && ag.lk === 'agree' && ag.kind === '결정' && ag.acts.filter((a) => a === 'mp-todo-answer').length === 2 && /합의고칠 것이 있다/.test(ag.text) && ag.w <= vw.vw, ag);
-      check(`[${w}] C6 휴대폰 약해진 계약 카드: "레인"·레인 이름·창 사전 물음(3개), 바뀐 것 넷과 까닭, 폭주 글·했음 없음, 무시 단추`, wk && wk.acts.includes('mp-todo-ignore') && wk.scope === 'lane' && wk.why === 'weakened' && wk.kind === '레인' && /레인 #\d+ 수집/.test(wk.text) && /4개/.test(wk.text) && wk.changes.length === 4 && /까닭 없음/.test(wk.changes[1]) && !/@lane|폭주|CPU|PID/.test(wk.text) && !wk.acts.includes('mp-todo-done') && wk.w <= vw.vw && !vw.ox, { wk, vw });
+      check(`[${w}] C6 휴대폰 약해진 계약 카드: "레인"·레인 이름·창 사전 물음(4개), 바뀐 것 넷과 까닭, 폭주 글·했음 없음, 무시 단추`, wk && wk.acts.includes('mp-todo-ignore') && wk.scope === 'lane' && wk.why === 'weakened' && wk.kind === '레인' && /레인 #\d+ 수집/.test(wk.text) && /4개/.test(wk.text) && wk.changes.length === 4 && /까닭 없음/.test(wk.changes[1]) && !/@lane|폭주|CPU|PID/.test(wk.text) && !wk.acts.includes('mp-todo-done') && wk.w <= vw.vw && !vw.ox, { wk, vw });
       check(`[${w}] 페이지 오류 없음`, !errs.length, errs);
       await shot(pg, `c6-phone-cards-${w}`, { fullPage: true });
       if (w === 390) {
