@@ -3,7 +3,7 @@
 // P506·P507(검증 봇·확인 요청 백엔드)이 아직 dev에 없어 새 칸·API는 페이지 안 흉내로 넣는다(P505 방식): api.call의 plan.* 답에 계약·기준(ready)·일 칸(check)을 덧붙이고,
 //   critCheck는 부른 인자를 적고 흉내 칸을 바꾼다(ready 없는 기준이면 not_ready로 거절: P507 약속). 합의 카드는 decision.changed emit, 답(decision.answer)은 적기만.
 //   검증 봇: settings.get에 봇 표 줄(checker)과 checker* 키, checker.status·checker.configs·checker.config.set 흉내, settings.set(checker*)은 적고 settings.updated로 되돌린다.
-// 실행(워크트리 뿌리): node app/test/e2e/p508-checker.mjs <setup|shots|sheet|plain|cmp|stop> [round]   결과는 experiments/p508/<round>/(저장소 밖).
+// 실행(워크트리 뿌리): node app/test/e2e/p508-checker.mjs <setup|shots|sheet|plain|cmp|real|stop> [round]   결과는 experiments/p508/<round>/(저장소 밖).
 //   plain: 흉내 없이 찍는다(새 칸 없는 레인·레인 없는 영역·옛 판 설정 › 봇). P508_DIST=before P508_OLD_DIST=<옛 빌드 app/dist>면 고치기 전 빌드로. cmp: before·after 그림을 픽셀로 견준다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -505,13 +505,53 @@ async function cmp() {
     fs.writeFileSync(path.join(OUT, 'c8-compare.json'), JSON.stringify(out, null, 1));
   } finally { await browser.close(); }
 }
+
+// 실시험(P507이 dev에 들어간 뒤): 흉내 없이 판의 ready 칸·plan.list userCriteria·critCheck(not_ready)로. 새 레인 "확인<수>"(사람이 가져온 문서: M1.c1 ready, M1.c2 요청 전)
+async function real() {
+  const ka = wsKey(FOLDERS[0]);
+  const NAME = '확인' + (Date.now() % 100000); // 매번 새 레인(앞 돌림의 판정이 남지 않게)
+  {
+    const d = { version: 1, goal: '실시험: 확인 요청', metrics: [], focus: 'M1', milestones: [{ code: 'M1', title: '첫 단계', purpose: null, doneWhen: null, state: 'open', items: [{ text: '준비', who: 'head', done: null }],
+      criteria: [{ id: 'M1.c1', text: '화면 글씨가 읽기 쉽다', check: '휴대폰으로 연다', who: 'user', state: 'open', ready: { at: Date.now() - 60000, by: 'lead', note: '휴대폰으로 열어 글씨만 보면 됩니다' } },
+        { id: 'M1.c2', text: '빠짐 표시가 보인다', check: '빈 칸 하나', who: 'user', state: 'open' }] }] };
+    call('plan.import', { workspace: ka, new: NAME, doc: JSON.stringify(d) });
+  }
+  const R = lanes().find((l) => l.name === NAME);
+  const row = call('plan.list', { all: true }).plans.find((l) => l.planId === R.planId);
+  check('실시험 plan.list 줄의 userCriteria: 요청 온 M1.c1만, ready{at,by,note}·note·evidence(Q1 약속)', row && Array.isArray(row.userCriteria) && row.userCriteria.map((c) => c.id).join() === 'M1.c1' && row.userCriteria[0].ready && row.userCriteria[0].ready.by === 'lead' && /글씨만/.test(row.userCriteria[0].note) && Array.isArray(row.userCriteria[0].evidence), row && row.userCriteria);
+  let nr = null; try { call('plan.op', { planId: R.planId, ops: [{ op: 'critCheck', id: 'M1.c2', ok: true }] }); } catch (e) { nr = String(e.message || e); }
+  check('실시험 요청 전 기준에 사람 critCheck → 판이 not_ready로 거절', nr && /not_ready|요청하지 않은/.test(nr), nr && nr.slice(0, 300));
+  const { app, page } = await openWin();
+  try {
+    call('settings.set', { key: 'language', value: 'ko' }); await sleep(900);
+    await openPanel(page, ka, R.planId);
+    const cr = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-role=plan-panel] [data-role=plan-crit]')].map((e) => [e.dataset.crit, { ask: e.dataset.ask || null, acts: [...e.querySelectorAll('button[data-action]')].map((b) => b.dataset.action), ready: (e.querySelector('[data-role=plan-crit-ready]') || {}).textContent || null }])));
+    check('실시험 목표 판: M1.c1 됐다/안 됐다 + 요청 글, M1.c2 요청 전(단추 없음)', cr['M1.c1'] && cr['M1.c1'].ask === 'ready' && cr['M1.c1'].acts.join() === 'crit-ok,crit-fail' && /글씨만/.test(cr['M1.c1'].ready) && cr['M1.c2'].ask === 'before' && !cr['M1.c2'].acts.length, cr);
+    await shot(page, 'real-crits', { clip: await panelBox(page) });
+    await page.evaluate(() => { const b = document.querySelector('[data-action=plan-close]'); if (b) b.click(); });
+    await page.click('[data-role=decisions]'); await sleep(800);
+    const td = await page.evaluate((pid) => [...document.querySelectorAll('[data-role=plan-card][data-source=crit][data-plan="' + pid + '"]')].map((e) => e.dataset.crit), R.planId);
+    check('실시험 할 일: 이 레인의 사람 기준 카드는 M1.c1만', td.join() === 'M1.c1', td);
+    await shot(page, 'real-todo');
+    await page.keyboard.press('Escape'); await sleep(300);
+    await openPanel(page, ka, R.planId);
+    await page.click('[data-role=plan-panel] [data-crit="M1.c1"] [data-action=crit-ok]'); await sleep(600);
+    await page.click('[data-role=plan-panel] [data-crit="M1.c1"] [data-action=crit-ok-confirm]'); await sleep(1500);
+    const doc = call('plan.get', { planId: R.planId, log: 0 }).doc;
+    const c1 = doc.milestones[0].criteria.find((c) => c.id === 'M1.c1');
+    check('실시험 됐다 → 됐다로 확인 → 판의 M1.c1이 통과(by user), ready는 지워짐', c1.state === 'pass' && c1.by === 'user' && !c1.ready, { state: c1.state, by: c1.by, ready: c1.ready });
+    const after = await page.evaluate(() => { const e = document.querySelector('[data-role=plan-panel] [data-crit="M1.c1"]'); return e ? { state: e.dataset.state, acts: [...e.querySelectorAll('button[data-action^=crit-]')].length } : null; });
+    check('실시험 판이 따른다: 통과, 단추 없음', after && after.state === 'pass' && after.acts === 0, after);
+    await shot(page, 'real-after', { clip: await panelBox(page) });
+  } finally { await closeApp(app); }
+}
 async function stop() {
   for (const n of call('session.list').map((s) => s.name)) try { log(atrium('kill', n, '--yes')); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 100)); }
   try { log(atrium('terminal', 'stop', '--yes')); } catch (e) { log(e.message.slice(0, 200)); }
   try { log(atrium('backend', 'stop')); } catch (e) { log(e.message.slice(0, 200)); }
 }
 try {
-  if (WHAT === 'setup') await setup(); else if (WHAT === 'shots') await shots(); else if (WHAT === 'sheet') await sheet(); else if (WHAT === 'plain') await plain(); else if (WHAT === 'cmp') await cmp(); else if (WHAT === 'stop') await stop();
+  if (WHAT === 'setup') await setup(); else if (WHAT === 'shots') await shots(); else if (WHAT === 'sheet') await sheet(); else if (WHAT === 'plain') await plain(); else if (WHAT === 'cmp') await cmp(); else if (WHAT === 'real') await real(); else if (WHAT === 'stop') await stop();
 } catch (e) { check('예외 없음', false, e.stack); }
 fs.writeFileSync(path.join(OUT, 'results-' + WHAT + '.json'), JSON.stringify(results, null, 1));
 const fails = results.filter((r) => !r.ok);
