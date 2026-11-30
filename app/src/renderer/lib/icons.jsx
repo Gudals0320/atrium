@@ -42,6 +42,9 @@ export const PATHS = {
   gauge: 'm12 14 4-4M3.34 19a10 10 0 1 1 17.32 0', // P341: 설정 › 자원
   play: 'M6 3l14 9-14 9z', // P338: 런처
   steer: 'M13 2 4 14h7l-1 8 9-12h-7z', // P274: 스티어링 토글(번개, 지금 턴에 넣기)
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 7v5l3 2', // P407: 한 번짜리 예약(⏰ 이모지 대신). 반복은 repeat
+  pause: 'M9 5v14M15 5v14', // P407: 멈춘 루프·예약
+  stop: 'M7 7h10v10H7z', // P407: 끝난 루프
 };
 
 export function Icon({ name, className = '', title }) {

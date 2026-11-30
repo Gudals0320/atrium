@@ -44,7 +44,7 @@ async function spawn(dir, name, ...extra) {
   spawned.push(name);
   return until(() => page.evaluate((n) => { const st = window.__mt.getState(); const s = [...st.sessions.values()].find((x) => x.name === n); return s && st.nodes.has(s.sessionId) ? s.sessionId : null; }, name), 40000);
 }
-const active = () => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'BODY'; if (a.closest && a.closest('.xterm')) return 'terminal'; const box = a.closest && a.closest('.mt-modal, [data-role="return-summary"], [data-role="loop-list"]'); return `${a.tagName}${a.dataset.action ? '[' + a.dataset.action + ']' : ''}${a.dataset.field ? '{' + a.dataset.field + '}' : ''}${box ? ' inside' : ''}`; });
+const active = () => page.evaluate(() => { const a = document.activeElement; if (!a || a === document.body) return 'BODY'; if (a.closest && a.closest('.xterm')) return 'terminal'; const box = a.closest && a.closest('.mt-modal, [data-role="return-summary"], [data-role="loop-list"], [data-role="rp-panel"]'); return `${a.tagName}${a.dataset.action ? '[' + a.dataset.action + ']' : ''}${a.dataset.field ? '{' + a.dataset.field + '}' : ''}${box ? ' inside' : ''}`; });
 // 사이드바의 워크스페이스 줄: 세는 값(data-count)
 const sidebarWs = (name) => page.evaluate((n) => { const r = document.querySelector(`.mt-sb2-row.ws[data-name="${n}"]`); if (!r) return null; const c = {}; for (const e of r.querySelectorAll('[data-count]')) c[e.dataset.count] = Number(e.textContent); return c; }, name);
 const cliWs = (name) => atrium('ws').split('\n').filter((l) => l.includes(name)).join(' ').trim();
@@ -105,7 +105,7 @@ const cases = {
     await tryEsc('newSession', async () => { const b = (await page.$$('[data-role="rail-favorites"] [data-action="launch"]'))[0]; await page.keyboard.down('Shift'); await b.click(); await page.keyboard.up('Shift'); }, '.mt-modal', { tab: true });
     await tryEsc('openProject', () => page.click('[data-action="ws-open"]'), '.mt-modal', { tab: true });
     await tryEsc('settings', () => page.click('[data-action="settings-open"]'), '[data-role="settings"]', { tab: true });
-    await tryEsc('loops', () => page.click('[data-action="loops-open"]'), '[data-role="loop-list"]');
+    await tryEsc('loops', () => page.click('[data-action="loops-open"]'), '[data-role="rp-panel"]'); // P407: 레일 패널은 RepeatPanel(rp-panel)
     await tryEsc('desktopImport', async () => { await page.click('[data-action="ws-open"]'); await sleep(400); await page.click('[data-action="desktop-import-open"]'); }, '[data-role="desktop-import"]');
     // P347: 터미널 Esc가 떠 있는 변경 내역을 닫지 않는지 보던 단계는 변경 내역 창과 함께 걷었다
     const notClosed = Object.entries(res).filter(([, v]) => !v.closedByEsc).map(([k]) => k);

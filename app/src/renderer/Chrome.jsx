@@ -19,8 +19,7 @@ import { isWeb } from './web.js';
 import { createItem } from './Memo.jsx';
 import { arrangeBoard, BOARD_ARRANGED } from './Regions.jsx'; // P31: 칩의 정리는 판 전체
 import { toggleSidebar, openArchiveBox, useSide } from './Sidebar.jsx';
-import { LoopList } from './Loops.jsx';
-import { ScheduleSection } from './Schedules.jsx'; // P397
+import { RepeatPanel } from './Schedules.jsx'; // P397·P407: 루프 + 예약 한 목록
 import { useDialog } from './dialog.js'; // P52
 import { useInbox } from './InboxBar.jsx';
 import { DecisionPill } from './Decisions.jsx'; // P284: 결정 카드
@@ -411,14 +410,9 @@ export function RightRail({ loopsOpen, setLoopsOpen }) {
 
 // 오른쪽 레일의 루프 목록(모든 루프). 만들기는 노드 ⋯ 메뉴에서 한다
 export function LoopsPanel({ onClose }) {
-  const t = useT();
-  const loops = useStore((st) => st.loops);
-  const now = useNow();
-  const list = [...loops.values()];
   const box = useDialog(onClose, { modal: false }); // P52: 떠 있는 창. Esc로 닫는다
-  // P397: 루프 아래에 판 예약 절(ScheduleSection, 판 전체·다음 때 순)
-  if (!list.length) return <div ref={box} className="mt-loops-panel"><div className="mt-loop-list" data-role="loop-list"><div className="mt-card-head"><span className="mt-card-title">{t('loops.title')}</span><button className="mt-card-min" onClick={onClose}><Icon name="x" /></button></div><div className="dim">{t('loops.panelEmpty')}</div></div><ScheduleSection /></div>;
-  return <div ref={box} className="mt-loops-panel"><LoopList loops={list} now={now} onClose={onClose} /><ScheduleSection /></div>;
+  // P407: 루프와 판 예약을 한 목록(RepeatPanel: 리포 → 세션 묶음, 거르기 칩, 펼치는 상세)
+  return <div ref={box} className="mt-loops-panel"><RepeatPanel onClose={onClose} /></div>;
 }
 
 // ---------- 아래 ----------

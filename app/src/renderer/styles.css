@@ -3372,3 +3372,62 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-sched-boot { border-top: 1px solid var(--panel-line); padding-top: 6px; }
 .mt-sched-dialog .mt-loop-mid { width: 17em; }
 .mt-sched-dialog [data-field=sched-times] { width: 7.5em; }
+
+/* P407: 반복·예약 패널(Schedules.jsx RepeatPanel). 리포 → 세션 묶음 머리(접지 않음), 거르기 칩, 두 줄짜리 줄, 펼치는 상세. 지우기 ×는 마우스를 올리거나 초점이 있을 때만 */
+.mt-rp { display: grid; gap: 8px; }
+.mt-rp-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.mt-rp-chip { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--panel-line); background: transparent; color: var(--text-2); font-size: 12px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.mt-rp-chip .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+.mt-rp-chip.on { border-color: var(--accent-line); color: var(--accent-2); background: var(--accent-soft); }
+.mt-rp-chip.on .n { color: inherit; }
+.mt-rp-chip.zero { color: var(--dim); border-color: color-mix(in srgb, var(--panel-line) 60%, transparent); }
+.mt-rp-chip.warn .n { color: var(--warn); }
+.mt-rp-body { display: grid; gap: 10px; max-height: min(62vh, 560px); overflow: auto; padding-right: 2px; }
+.mt-rp-ws { display: grid; gap: 4px; }
+.mt-rp-wshead { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .02em; color: var(--dim); text-transform: none; padding-bottom: 2px; border-bottom: 1px solid var(--panel-line); }
+.mt-rp-wshead .mt-i { width: 13px; height: 13px; }
+.mt-rp-sess { display: grid; gap: 2px; padding-left: 4px; }
+.mt-rp-shead { justify-self: start; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; color: var(--text); font-weight: 650; font-size: 12.5px; cursor: pointer; }
+.mt-rp-shead:hover { color: var(--accent-2); }
+.mt-rp-shead .n { color: var(--dim); font-weight: 400; font-size: 11.5px; }
+.mt-rp-row { position: relative; display: grid; border-radius: 8px; }
+.mt-rp-row:hover, .mt-rp-row.open { background: var(--panel-2, rgba(255, 255, 255, .03)); }
+.mt-rp-main { display: grid; gap: 1px; text-align: left; border: 0; background: none; color: inherit; padding: 5px 28px 5px 6px; cursor: pointer; min-width: 0; font: inherit; }
+.mt-rp-l1 { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; }
+.mt-rp-ic { flex: none; color: var(--teal); display: inline-flex; }
+.mt-rp-ic .mt-i { width: 14px; height: 14px; }
+.mt-rp-ic[data-icon="clock"] { color: var(--accent-2); }
+.mt-rp-ic[data-icon="pause"], .mt-rp-ic[data-icon="stop"] { color: var(--dim); }
+.mt-rp-when { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
+.mt-rp-in { flex: none; color: var(--dim); font-size: 11.5px; }
+.mt-rp-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text); }
+.mt-rp-l2 { padding-left: 20px; font-size: 11.5px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mt-rp-row.tone-soon .mt-rp-l2 { color: var(--accent-2); }
+.mt-rp-row.tone-late .mt-rp-l2, .mt-rp-row.tone-late .mt-rp-ic { color: var(--warn); }
+.mt-rp-row.tone-fail .mt-rp-l2, .mt-rp-row.tone-fail .mt-rp-ic { color: var(--bad); }
+.mt-rp-row.ended .mt-rp-title { color: var(--text-2); }
+.mt-rp-del { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 6px; background: none; color: var(--dim); display: inline-flex; align-items: center; justify-content: center; opacity: 0; cursor: pointer; }
+.mt-rp-del .mt-i { width: 13px; height: 13px; }
+.mt-rp-row:hover .mt-rp-del, .mt-rp-row:focus-within .mt-rp-del { opacity: 1; }
+.mt-rp-del:hover { color: var(--bad); background: var(--panel-line); }
+.mt-rp-detail { display: grid; gap: 8px; padding: 2px 8px 8px 26px; font-size: 12px; }
+.mt-rp-text { white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; color: var(--text); background: var(--panel-3, rgba(0, 0, 0, .15)); border-radius: 6px; padding: 6px 8px; }
+.mt-rp-facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+.mt-rp-facts > div { display: contents; }
+.mt-rp-facts dt { color: var(--dim); }
+.mt-rp-facts dd { margin: 0; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.mt-rp-sub { color: var(--dim); margin-bottom: 2px; }
+.mt-rp-hist { display: grid; gap: 1px; color: var(--text-2); }
+.mt-rp-ht { color: var(--dim); font-variant-numeric: tabular-nums; }
+.mt-rp-acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.mt-linkbtn { border: 0; background: none; padding: 0; color: var(--accent-2); text-decoration: underline; cursor: pointer; font: inherit; }
+/* P407: 예약·루프 표시 조각(선 아이콘 + 글, SchedMark.jsx)과 노드 배지 아이콘 */
+.mt-imark { display: inline-flex; align-items: center; gap: 3px; vertical-align: -2px; font-variant-numeric: tabular-nums; }
+.mt-imark .mt-i { width: 1em; height: 1em; }
+.mt-badge.sched, .mt-badge.loop { display: inline-flex; align-items: center; gap: 3px; }
+.mt-badge.sched .mt-i, .mt-badge.loop .mt-i { width: 12px; height: 12px; }
+[data-role="loop-line"] { display: inline-flex; align-items: center; gap: 4px; }
+[data-role="loop-line"] .mt-i { width: 12px; height: 12px; }
+/* P407: 알림의 동작 버튼(되돌리기) */
+.mt-toast.has-action { display: flex; align-items: center; gap: 12px; }
+.mt-toast-act { flex: none; border: 1px solid var(--accent-line); background: transparent; color: var(--accent-2); border-radius: 6px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; pointer-events: auto; }

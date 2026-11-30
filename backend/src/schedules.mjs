@@ -9,14 +9,30 @@
 // - 예약 글은 일을 만들지 않는다(판 알림 머리 한 줄 + 글). 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity에 넣지 않는다: 그때 깨우는 것이 요점).
 // - 옮겨 실은 Claude Code 자체 예약(source carried, p389 설계 5절): 한 번(at)이나 5칸 cron(지역 시각) 되풀이, maxAgeMs(되풀이 30일 끝), dedupeKey로 겹치지 않게, cancelByKey.
 // 순수 함수(parseWhen·nextDue·missedPlan·decideFire·nextCron, 글 머리)와 시계를 받는 ScheduleEngine이 있다. 시험은 시계를 흉내 낸다(backend/test/p396.test.mjs).
+// - P407(사람 API만): get(전체 글), fireNow(지금 보내기: 한 번은 끝, 되풀이는 다음 때를 두고 횟수에 세지 않는 덤 한 번), pause·resume(되풀이만, status paused,
+//   이어 가면 놓친 차례는 보내지 않고 지금 뒤 첫 차례로), restore(지운 예약을 새 번호로 다시 만듦, 되돌리기), dismiss(끝난 문제 줄을 패널에서 치움),
+//   list({ panel }): 열린 것·멈춘 것 + 끝난 문제 줄(실패, 늦게 보냄)을 끝난 뒤 24시간(PANEL_KEEP_MS) 또는 치울 때까지. 창 lib/schedules.js panelKeep과 같은 기준
 import { parseDuration } from './loops.mjs';
 import { parseLater } from './decisions.mjs';
 
 export const SCHED = {
   minInMs: 60_000, maxAheadMs: 30 * 86400_000, minEveryMs: 10 * 60_000, maxEveryMs: 7 * 86400_000, maxTimes: 1000,
   openMax: 20, graceMs: 10 * 60_000, gapMs: 30_000, tickMs: 1000, saveMs: 5000, historyKeep: 20, listChars: 120, textMax: 100000,
-  keepEndedMs: 30 * 86400_000, carriedMaxAgeMs: 30 * 86400_000, askCheckMs: 5000,
+  keepEndedMs: 30 * 86400_000, carriedMaxAgeMs: 30 * 86400_000, askCheckMs: 5000, panelKeepMs: 86400_000, restoreSoonMs: 60_000,
 };
+const OPEN = (r) => r.status === 'active' || r.status === 'paused';
+// 가장 최근에 늦게(graceMs 넘게) 보낸 때(history fired). 없으면 null
+export const lateFiredAt = (r, graceMs = SCHED.graceMs) => { const h = [...(r.history || [])].reverse().find((x) => x.kind === 'fired' && (x.lateMs || 0) > graceMs); return h ? h.t : null; };
+// 패널에 남길 줄인가(P407): 열린·멈춘 것, 끝난 것은 실패나 늦게 보낸 것만 끝난 뒤 24시간·치우기 전까지
+export function panelKeep(r, now, graceMs = SCHED.graceMs) {
+  if (OPEN(r)) return true;
+  if (r.dismissed || r.status === 'cancelled') return false;
+  const ended = r.endedAt || r.updatedAt || 0;
+  if (now - ended > SCHED.panelKeepMs) return false;
+  if (r.status === 'failed') return true;
+  const late = lateFiredAt(r, graceMs);
+  return late != null && now - late <= SCHED.panelKeepMs;
+}
 export const MISSED = ['send', 'skip', 'ask'];
 const DAY = 86400_000;
 const bad = (message, extra = {}) => Object.assign(new Error(message), { code: 'bad_request' }, extra);
@@ -180,7 +196,7 @@ export function decideFire(t) {
   return { ok: true };
 }
 // 판이 넣는 글: 판 알림 머리 한 줄 + 글. raw(옮겨 실은 슬래시 명령)는 글 그대로(입력 맨 앞이어야 하네스가 명령으로 받는다)
-export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = r.dueAt, graceMs = SCHED.graceMs } = {}) {
+export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = r.dueAt, graceMs = SCHED.graceMs, manual = false } = {}) {
   if (r.raw) return r.text;
   const by = r.by || {};
   const who = r.source === 'carried' ? `잠들기 전 ${(r.origin && r.origin.tool) || '세션 안 예약'}`
@@ -188,6 +204,7 @@ export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = 
       : by.sessionId && by.sessionId === r.target ? `네가 ${fmtShort(r.createdAt, now)}에 건 것`
         : `@${by.name || '?'}가 ${fmtShort(r.createdAt, now)}에 건 것`;
   const parts = [who, lateMs > graceMs ? `원래 ${fmtShort(dueAt, now)}, ${fmtShort(now, now)}에 늦게 보냄` : fmtShort(dueAt, now)];
+  if (manual) parts.push('사람이 지금 보냄'); // P407: 지금 보내기
   if (merged > 1) parts.push(`놓친 ${merged}번을 한 번으로`);
   if (r.spec && r.spec.everyMs) parts.push(`${durText(r.spec.everyMs)}마다`); else if (r.spec && r.spec.cron) parts.push('되풀이');
   return `[Atrium 보드] 예약 #${r.id}(${parts.join(', ')}): ${r.text}`;
@@ -215,7 +232,7 @@ export class ScheduleEngine {
   now() { return this.ctx.now ? this.ctx.now() : Date.now(); }
   event(r, kind, data = {}) { try { this.ctx.store.addEvent(r.target, kind, { scheduleId: r.id, ...data }); } catch {} }
   record(r, kind, data = {}) { r.history = [...(r.history || []), { t: this.now(), kind, ...data }].slice(-SCHED.historyKeep); }
-  save(r) { r.updatedAt = this.now(); this.ctx.store.saveSchedule(r); this.emit(r); }
+  save(r) { r.updatedAt = this.now(); if (!OPEN(r) && !r.endedAt) r.endedAt = r.updatedAt; this.ctx.store.saveSchedule(r); this.emit(r); }
   emit(r) { try { this.ctx.broadcast && this.ctx.broadcast('schedule.updated', this.view(r)); } catch {} }
 
   start({ timers = true } = {}) {
@@ -238,9 +255,11 @@ export class ScheduleEngine {
     if (!r) throw Object.assign(new Error(`예약을 찾을 수 없다: ${id}. 목록: atrium schedule --list`), { code: 'not_found' });
     return r;
   }
-  view(r, now = this.now()) {
+  view(r, now = this.now(), { full = false } = {}) {
     const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
     return {
+      workspaceKey: r.workspaceKey || null, endedAt: r.endedAt || null, dismissed: !!r.dismissed, restoredFrom: r.restoredFrom || null, restoredTo: r.restoredTo || null,
+      lateFiredAt: lateFiredAt(r, this.graceMs), graceMs: this.graceMs, ...(full ? { fullText: r.text } : {}),
       id: r.id, target: r.target, targetName: (t && t.name) || r.targetName || null, status: r.status, reason: r.reason || null,
       dueAt: r.dueAt, dueText: r.dueAt != null ? fmtFull(r.dueAt) : null, inMs: r.status === 'active' && r.dueAt != null ? r.dueAt - now : null,
       every: r.spec.every || null, everyMs: r.spec.everyMs || null, cron: r.spec.cron || null, times: r.spec.times || null, until: r.spec.until || null,
@@ -293,7 +312,8 @@ export class ScheduleEngine {
   }
   cancel(id, who = {}) {
     const r = this.find(id);
-    if (r.status !== 'active') throw Object.assign(new Error(`이미 끝난 예약이다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
+    if (!OPEN(r)) throw Object.assign(new Error(`이미 끝난 예약이다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
+    r.was = r.status; // P407: 되돌리기(restore)가 멈춘 것은 멈춘 채로
     r.status = 'cancelled'; r.reason = who.reason || 'cancelled'; r.dueAt = r.dueAt ?? null;
     if (r.ask && r.ask.cardId != null && this.ctx.closeCard) try { this.ctx.closeCard(r.ask.cardId); } catch {}
     r.ask = null;
@@ -309,14 +329,88 @@ export class ScheduleEngine {
     return n;
   }
   // 목록: sessionId를 주면 그 세션이 건 것과 그 세션에 걸린 것. active만(all이면 끝난 것도 최근 것)
-  list({ sessionId = null, all = false } = {}) {
+  list({ sessionId = null, all = false, panel = false } = {}) {
     const now = this.now();
     return [...this.rows.values()]
-      .filter((r) => (all || r.status === 'active') && (!sessionId || r.target === sessionId || r.by.sessionId === sessionId))
+      .filter((r) => (all || (panel ? panelKeep(r, now, this.graceMs) : r.status === 'active')) && (!sessionId || r.target === sessionId || r.by.sessionId === sessionId))
       .sort((a, b) => (a.status === 'active') !== (b.status === 'active') ? (a.status === 'active' ? -1 : 1) : (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity) || a.id - b.id)
       .map((r) => this.view(r, now));
   }
   activeFor(sessionId) { return [...this.rows.values()].filter((r) => r.status === 'active' && r.target === sessionId); }
+
+  // ---------- P407: 사람 API(창·휴대폰) ----------
+  get(id) { return this.view(this.find(id), this.now(), { full: true }); }
+  // 지금 보내기. 묻는 카드가 떠 있으면 "보냄"으로 답한 것과 같다. 닫힌·셸 대상은 거절(예약은 그대로)
+  fireNow(id, who = { kind: 'human' }) {
+    const r = this.find(id);
+    if (r.status !== 'active') throw Object.assign(new Error(`열린 예약만 지금 보낸다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
+    if (r.ask) return this.answerAsk(r.id, '지금 보냄');
+    const now = this.now();
+    const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
+    const dec = decideFire(t);
+    if (!dec.ok) throw Object.assign(new Error(dec.reason === 'not_agent' ? '대상이 에이전트 세션이 아니다' : `@${r.targetName || '?'}이 닫혀 있어 보내지 못한다`), { code: dec.reason });
+    this.send(r, now, { dueAt: now, target: t, manual: true });
+    this.event(r, 'schedule_fire_now', { by: who.kind || null });
+    if (!repeats(r.spec)) { r.dueAt = null; r.status = 'done'; r.reason = 'sent'; }
+    this.save(r);
+    return this.view(r);
+  }
+  pause(id) {
+    const r = this.find(id);
+    if (!repeats(r.spec)) throw Object.assign(new Error(`되풀이 예약만 멈춘다(#${r.id})`), { code: 'bad_request' });
+    if (r.status !== 'active') throw Object.assign(new Error(`열린 예약만 멈춘다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
+    if (r.ask) throw Object.assign(new Error(`예약 #${r.id}은 지금 사람에게 묻는 중이다. 카드에 먼저 답한다`), { code: 'busy' });
+    r.status = 'paused'; r.pausedAt = this.now();
+    this.record(r, 'paused');
+    this.event(r, 'schedule_paused', {});
+    this.save(r);
+    return this.view(r);
+  }
+  // 이어 가기. 멈춘 동안 지난 차례는 보내지 않고(세지도 않는다) 지금 뒤 첫 차례로. 끝(until·만료)을 넘으면 끝낸다
+  resume(id) {
+    const r = this.find(id);
+    if (r.status !== 'paused') throw Object.assign(new Error(`멈춘 예약이 아니다(#${r.id}, ${r.status})`), { code: 'not_paused', state: r.status });
+    const now = this.now();
+    let next = r.dueAt, n = 0;
+    while (next != null && next <= now && n < 100000) { next = nextDue(r.spec, next); n++; }
+    r.status = 'active'; r.pausedAt = null; r.dueAt = next;
+    this.record(r, 'resumed', n ? { skipped: n } : {});
+    const end = next == null ? 'cron_end' : r.spec.untilAt && next > r.spec.untilAt ? 'until' : r.expiresAt && next > r.expiresAt ? 'expired' : null;
+    if (end) { r.status = 'done'; r.reason = end; r.dueAt = null; }
+    this.event(r, 'schedule_resumed', { skipped: n });
+    this.save(r);
+    return this.view(r);
+  }
+  // 되돌리기: 지운 예약을 같은 글·때·되풀이·놓쳤을 때·건 쪽으로 새 번호에 다시 만든다. 때가 지났으면 되풀이는 지금 뒤 첫 차례, 한 번짜리는 1분 뒤
+  restore(id) {
+    const o = this.find(id);
+    if (o.status !== 'cancelled') throw Object.assign(new Error(`지운 예약만 되살린다(#${o.id}, ${o.status})`), { code: 'not_cancelled', state: o.status });
+    if (o.restoredTo) throw Object.assign(new Error(`이미 #${o.restoredTo}로 되살렸다`), { code: 'already', id: o.restoredTo });
+    const now = this.now();
+    let dueAt = o.dueAt;
+    if (dueAt == null || dueAt <= now) {
+      if (repeats(o.spec) && dueAt != null) { while (dueAt != null && dueAt <= now) dueAt = nextDue(o.spec, dueAt); }
+      else dueAt = now + SCHED.restoreSoonMs;
+    }
+    const r = {
+      ...o, id: null, status: o.was === 'paused' ? 'paused' : 'active', reason: null, dueAt, ask: null, history: [], lastDeliveryId: null,
+      restoredFrom: o.id, restoredTo: null, endedAt: null, dismissed: false, was: null, pausedAt: o.was === 'paused' ? now : null, updatedAt: now,
+    };
+    this.record(r, 'restored', { from: o.id });
+    r.id = this.ctx.store.insertSchedule(r);
+    this.rows.set(r.id, r);
+    o.restoredTo = r.id; this.save(o);
+    this.event(r, 'schedule_restored', { from: o.id });
+    this.emit(r);
+    return this.view(r, now);
+  }
+  // 끝난 문제 줄(실패·늦게 보냄)을 패널에서 치운다. undo면 다시 보인다
+  dismiss(id, { undo = false } = {}) {
+    const r = this.find(id);
+    if (OPEN(r)) throw Object.assign(new Error(`열린 예약은 치우지 않고 지운다(#${r.id})`), { code: 'not_ended', state: r.status });
+    r.dismissed = !undo; this.save(r);
+    return this.view(r);
+  }
 
   // 1초마다. 절전 틈 → 끝난 되풀이 → 묻는 카드 → 때가 된 예약
   tick(now = this.now()) {
@@ -364,14 +458,14 @@ export class ScheduleEngine {
     else { r.dueAt = null; if (!r.ask) { r.status = 'done'; r.reason = adv.end === 'once' ? (plan.action === 'skip' ? 'skipped' : 'sent') : adv.end; } }
     this.save(r);
   }
-  send(r, now, { lateMs = 0, merged = 1, dueAt = r.dueAt, target = null } = {}) {
-    const text = fireText(r, { now, lateMs, merged, dueAt, graceMs: this.graceMs });
+  send(r, now, { lateMs = 0, merged = 1, dueAt = r.dueAt, target = null, manual = false } = {}) {
+    const text = fireText(r, { now, lateMs, merged, dueAt, graceMs: this.graceMs, manual });
     const t = target || (this.ctx.targetOf ? this.ctx.targetOf(r.target) : null);
     if (t && t.sleeping && this.ctx.wake) try { this.ctx.wake(r.target); } catch {}
     const d = this.ctx.enqueue(r.target, text, { raw: !!r.raw, origin: { kind: 'board', session: r.by.sessionId || null } });
     r.runs++; r.lastFiredAt = now; r.lastDeliveryId = d.deliveryId;
     this.byDelivery.set(d.deliveryId, r.id);
-    this.record(r, 'fired', { deliveryId: d.deliveryId, dueAt, lateMs, merged, ...(t && t.sleeping ? { woke: true } : {}) });
+    this.record(r, 'fired', { deliveryId: d.deliveryId, dueAt, lateMs, merged, ...(t && t.sleeping ? { woke: true } : {}), ...(manual ? { manual: true } : {}) });
     this.event(r, 'schedule_fired', { deliveryId: d.deliveryId, dueAt, lateMs, merged, late: lateMs > this.graceMs, woke: !!(t && t.sleeping), by: r.by.kind, bySession: r.by.sessionId });
     try { if (this.ctx.thread) this.ctx.thread({ text, targets: [`@${(t && t.name) || r.targetName || '?'}`], deliveries: [{ deliveryId: d.deliveryId, sessionId: r.target, name: (t && t.name) || r.targetName, status: d.status }], scheduleId: r.id }); } catch (e) { this.ctx.log && this.ctx.log('schedule thread error ' + e.message); }
     try { if (this.ctx.link && r.by.sessionId && r.by.sessionId !== r.target) this.ctx.link(r.by.sessionId, r.target, { text: r.text, deliveryId: d.deliveryId, scheduleId: r.id }); } catch (e) { this.ctx.log && this.ctx.log('schedule link error ' + e.message); }

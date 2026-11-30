@@ -12,7 +12,8 @@ import { useRowFit } from './lib/row-fit.js'; // P307
 import { onLightStart } from './lib/work-light.js';
 import { costRender } from './lib/cost-slot.js'; // P361: SDK 세션이 쓴 금액(추정, PC 창만 SdkCost.jsx가 채운다)
 import { nowShort } from './lib/sdk-face.js'; // P367: SDK 세션의 지금 하는 일 한 줄
-import { metaOf as schedMeta } from './lib/schedules.js'; // P397: 판 예약 ⏰14:30
+import { metaOf as schedMeta } from './lib/schedules.js'; // P397: 판 예약 다음 때
+import { IconMark } from './SchedMark.jsx'; // P407: 예약·루프는 선 아이콘 + 글
 
 const clip = (s, n) => { const x = String(s || '').replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 export const BgIcon = () => <svg className="mt-bg-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="2.5" width="8" height="8" rx="1.5" /><path d="M10.5 13.5h-6a2 2 0 0 1-2-2v-6" /></svg>;
@@ -65,15 +66,19 @@ export function cardFacts(n, live, m, tier, t, now, { parentName = null, parentW
   const relText = cross && parentWs ? t('mmTerr.rel.inWs', { text: rel, ws: parentWs }) : rel;
   const branch = n.gitBranch || branchOfLive(live);
   // 카드 맨 아래 줄은 다른 워크스페이스에서 온 것(선이 멀리 간다)·브랜치·루프·예약만(풍선 도움말 relAll에는 관계 전부)
-  const sched = schedMeta((live && live.sched) || n.sched || null, now); // P397: 가장 이른 판 예약
-  const extra = [branch ? `⎇ ${branch}` : null, n.loops ? `⟳${n.loops}` : null, sched];
+  // P397: 가장 이른 판 예약. P407: 글자(⏰·⟳)를 빼고 아이콘 조각으로 그린다(schedAt·schedRep·loopsN 스칼라, factsKeeper 비교가 그대로). 풍선·aria에는 낱말
+  const sd = (live && live.sched) || n.sched || null;
+  const schedAt = schedMeta(sd, now, t), schedRep = !!(sd && sd.repeat), loopsN = n.loops || 0;
+  const sched = schedAt; // 옛 이름(있으면 예약이 있다)
+  const words = [loopsN ? t('rp.aria.loops', { n: loopsN }) : null, schedAt ? t('rp.aria.sched', { at: schedAt }) : null];
+  const extra = [branch ? `⎇ ${branch}` : null];
   const more = [cross && parentWs ? relText : null, ...extra].filter(Boolean).join(' · ');
-  const relAll = [relText, ...extra].filter(Boolean).join(' · ');
+  const relAll = [relText, ...extra, ...words].filter(Boolean).join(' · ');
   const bg = bgShow(n, live, tier); // P164: 쉬는 세션에 도는 뒤 일(뒤 셸·뒤 하위 에이전트)
   const orch = orchTag({ orch: (live && live.orch) || n.orch || null }, t); // P296: 자체 오케스트레이션 표
   const progress = sessionProgress({ orch: (live && live.orch) || null, subs: (live && live.subs) || null }); // P322: 보통 세션의 서브에이전트 // P300: 안 진행(깨어 있는 세션의 요약에만 있다)
   const prog = progress ? progressChip(progress, t) : null;
-  return { sched, orch, progress, prog, kind, k, shell, state, stateText, age, model, role, taskKind, task: task ? clip(task, 200) : null, sdkNow: !!sdkNow, err: tier === 'alert' && err ? clip(err, 200) : null, more, relAll, harness: k.label, api: !!((live && live.billing === 'api') || n.billing === 'api'), /* P359: API 키 과금 */ sdk: !!((live && live.billing === 'sdk') || n.billing === 'sdk'), /* P363: SDK 세션 */ bg, bgText: bg ? bgText(bg, t) : null, bgKinds: bg ? bgKindsText(bg, t) : null };
+  return { sched, schedAt, schedRep, loopsN, orch, progress, prog, kind, k, shell, state, stateText, age, model, role, taskKind, task: task ? clip(task, 200) : null, sdkNow: !!sdkNow, err: tier === 'alert' && err ? clip(err, 200) : null, more, relAll, harness: k.label, api: !!((live && live.billing === 'api') || n.billing === 'api'), /* P359: API 키 과금 */ sdk: !!((live && live.billing === 'sdk') || n.billing === 'sdk'), /* P363: SDK 세션 */ bg, bgText: bg ? bgText(bg, t) : null, bgKinds: bg ? bgKindsText(bg, t) : null };
 }
 
 // 카드 하나. 멀리 타일(이름·상태)과 보통 사실을 둘 다 그리고 단계 클래스(.lv-far 등)로 갈아 끼운다
@@ -108,7 +113,7 @@ export const Card = memo(function Card({ id, b, f, tier, lead, tagged, onTag, on
           <span className="c2" data-role="ta-meta">{f.role ? <span className="crole">{f.role}</span> : null}{f.role ? <span className="dotsep">/</span> : null}<span className="hb">{f.k.mark}</span><span>{f.harness}</span>{f.api ? <span className="mt-api-tag map" data-role="ta-api" title={t('authRelay.tagTitle')}>API</span> : null}{f.sdk ? <span className="mt-api-tag mt-sdk-tag map" data-role="ta-sdk" title={t('sdkSession.tagTitle')}>{t('sdkSession.tag')}</span> : null}{f.sdk ? costRender(n.sessionId) : null}{f.model ? <><span className="dotsep">/</span><span className={f.prog ? 'cmodel' : undefined}>{f.model}</span></> : null}{f.prog ? <span className={`mt-prog-chip map${f.prog.finished ? ' finished' : ''}${f.prog.failed ? ' failed' : ''}${f.prog.running ? ' running' : ''}`} data-role="ta-progress" data-done={f.progress.done} data-total={f.progress.total} data-finished={f.prog.finished ? '1' : '0'}>{f.prog.text}</span> : null}</span>
           <span className={`c3${f.err ? ' one' : ''}`} data-role="ta-task">{f.task ? <b>{t(`mmTerr.kind.${f.taskKind}`)}</b> : null}{f.sdkNow ? <span data-role="ta-sdk-now">{f.task}</span> : f.task || t('mmMap3.noTask')}</span>
           {f.err ? <span className="cerr" data-role="ta-err">{f.err}</span> : null}
-          {f.more ? <span className="c4" data-role="ta-more">{f.more}</span> : null}
+          {f.more || f.loopsN || f.schedAt ? <span className="c4" data-role="ta-more">{f.more}{f.loopsN ? <>{f.more ? ' · ' : null}<IconMark icon="repeat" text={f.loopsN} role="ta-loops" /></> : null}{f.schedAt ? <>{f.more || f.loopsN ? ' · ' : null}<IconMark icon={f.schedRep ? 'repeat' : 'clock'} text={f.schedAt} role="ta-sched" /></> : null}</span> : null}
         </span>}
         {/* P153 r11: 깊이 접기 칩. 누르면 이 가지만 펴거나 다시 접는다(카드 태그·판으로 가기와 따로) */}
         {onFold && (b.fold > 0 || unfold) ? (

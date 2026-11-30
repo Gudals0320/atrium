@@ -13,6 +13,7 @@ import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
 import { decisionsOf, withoutCard, heldOf, withDeferred } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
 import { laneOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인
 import { mergerViewOf, withAsk, withoutAsk, rememberParents } from './lib/merger.js'; // P268. P276: rememberParents
+import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
 import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
 
 const state = {
@@ -62,7 +63,8 @@ const state = {
   threadBefore: null, // 다음 쪽을 읽을 seq
   threadOpen: false,
   loops: new Map(), // loopId → 루프
-  schedules: new Map(), // P397: 예약 번호 → 열린 판 예약(schedule.list, schedule.updated)
+  schedules: new Map(), // P397: 예약 번호 → 열린 판 예약(schedule.list, schedule.updated). P407: 멈춘 것과 끝난 문제 줄(실패·늦게 보냄, lib/repeat-panel.js panelKeep)도
+  hiddenLoops: new Set(), // P407: 지우기를 6초 미룬 루프(되돌리기 알림 동안 목록에서 숨김)
   settings: null, // { tray, language, … }. language를 받으면 화면 언어를 바꾼다(P16)
   launchers: null, // P33 호출자: { launchers: [{ id, name, harness, …, favorite, preview }], favorites: [id], harnesses }
   outputView: null, // { sessionId, turn } 출력 보기 창
@@ -87,12 +89,20 @@ export function useStore(select) {
 export const getState = () => state;
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 
-export function toast(text, kind = 'info') {
-  const t = { id: Math.random().toString(36).slice(2), text, kind };
+// P407: opts.action = { label, run } 이면 알림에 버튼 하나(되돌리기). 누르면 run을 부르고 알림을 닫는다. 버튼이 있으면 6초(ACTION_TOAST_MS) 뜬다
+export const ACTION_TOAST_MS = 6000;
+export function toast(text, kind = 'info', opts = {}) {
+  const t = { id: Math.random().toString(36).slice(2), text, kind, ...(opts.action ? { action: opts.action } : {}) };
   state.toasts = [...state.toasts, t].slice(-4);
   changed();
-  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); changed(); }, kind === 'error' ? 8000 : 4000);
+  setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); changed(); }, opts.action ? ACTION_TOAST_MS : kind === 'error' ? 8000 : 4000);
 }
+export function toastAction(id) {
+  const t = state.toasts.find((x) => x.id === id);
+  state.toasts = state.toasts.filter((x) => x.id !== id); changed();
+  if (t && t.action && t.action.run) try { t.action.run(); } catch {}
+}
+export function hideLoop(loopId, on) { state.hiddenLoops = new Set(state.hiddenLoops); if (on) state.hiddenLoops.add(loopId); else state.hiddenLoops.delete(loopId); changed(); } // P407
 
 function putSession(sum) {
   state.sessions = new Map(state.sessions);
@@ -305,7 +315,7 @@ export async function loadThread({ older = false } = {}) {
   putThread(r.items, { front: older });
 }
 export async function loadLoops() { const ls = await api.call('loop.list'); state.loops = new Map(ls.map((l) => [l.loopId, l])); changed(); }
-export async function loadSchedules() { const r = await api.call('schedule.list'); state.schedules = new Map(((r && r.schedules) || []).map((v) => [v.id, v])); changed(); } // P397
+export async function loadSchedules() { const r = await api.call('schedule.list', { panel: true }); state.schedules = new Map(((r && r.schedules) || []).map((v) => [v.id, v])); changed(); } // P397
 
 api.on('$status', ({ status, detail }) => { state.conn = status; state.connDetail = detail || null; changed(); });
 api.on('$open', async (r) => {
@@ -422,7 +432,7 @@ api.on('kanban.removed', (d) => { state.kanbans = new Map(state.kanbans); state.
 api.on('thread.item', (it) => putThread([it]));
 api.on('loop.updated', (l) => { state.loops = new Map(state.loops); state.loops.set(l.loopId, l); changed(); });
 api.on('loop.removed', (d) => { state.loops = new Map(state.loops); state.loops.delete(d.loopId); changed(); });
-api.on('schedule.updated', (v) => { if (!v || v.id == null) return; state.schedules = new Map(state.schedules); if (v.status === 'active') state.schedules.set(v.id, v); else state.schedules.delete(v.id); changed(); }); // P397: 끝난 것(done·cancelled·failed)은 뺀다
+api.on('schedule.updated', (v) => { if (!v || v.id == null) return; state.schedules = new Map(state.schedules); if (panelKeep(v, Date.now())) state.schedules.set(v.id, v); else state.schedules.delete(v.id); changed(); }); // P397·P407: 열린·멈춘 것과 끝난 문제 줄만 남긴다(지움·제때 보냄은 뺀다)
 // P62: 웹 화면은 패스키로 확인이 바뀌면 세션 쿠키를 새 수명으로 다시 받는다(web.js passkeyMode)
 api.on('settings.updated', (v) => { const s = v.settings || v; try { if (s && window.mt && typeof window.mt.passkeyMode === 'function') window.mt.passkeyMode(s.remotePasskey); } catch {} putSettings(s); });
 // P33 호출자(왼쪽 레일 즐겨찾기, 설정의 호출자 탭, 새 세션 창). 옛 백엔드면 없다

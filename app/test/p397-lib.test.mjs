@@ -51,7 +51,7 @@ test('P397 건 쪽 네 가지와 옮겨 실은 예약: 두 사전 모두 글이 
   assert.equal(byKey({ by: { kind: 'agent' }, source: 'carried' }), 'carried', '옮겨 실은 것은 건 쪽보다 먼저');
 });
 
-test('P397 되풀이·놓침 글, 배지·메타(⏰n, ⏰14:30), 열린 예약 정렬', () => {
+test('P397 되풀이·놓침 글, 배지·메타(n + 아이콘, 14:30), 열린 예약 정렬', () => {
   assert.equal(repeatText({ everyMs: 24 * H, times: 3 }, tk), '매 1일 · 3번까지');
   assert.equal(repeatText({ cron: '0 9 * * 1' }, te), 'repeats (0 9 * * 1)');
   assert.equal(repeatText({}, tk), '한 번');
@@ -61,9 +61,12 @@ test('P397 되풀이·놓침 글, 배지·메타(⏰n, ⏰14:30), 열린 예약 
   assert.equal(badgeOf(null, now, tk), null);
   assert.equal(badgeOf({ n: 0 }, now, tk), null);
   const b = badgeOf({ n: 2, nextAt: L(2026, 11, 29, 14, 30) }, now, tk);
-  assert.equal(b.text, '⏰2');
+  assert.equal(b.text, '2'); // P407: ⏰ 이모지 대신 아이콘(icon)
+  assert.equal(b.icon, 'clock');
+  assert.equal(badgeOf({ n: 1, nextAt: L(2026, 11, 29, 14, 30), repeat: true }, now, tk).icon, 'repeat');
   assert.match(b.tip, /14:30/); assert.match(b.tip, /2\.5시간 뒤|2시간|3시간/);
-  assert.equal(metaOf({ n: 1, nextAt: L(2026, 11, 29, 14, 30) }, now), '⏰14:30');
+  assert.equal(metaOf({ n: 1, nextAt: L(2026, 11, 29, 14, 30) }, now), '14:30'); // P407: 아이콘은 SchedMark.jsx
+  assert.equal(metaOf({ n: 1, nextAt: L(2026, 11, 30, 7, 40) }, now, tk), '내일 07:40');
   assert.equal(metaOf(null, now), null);
   const list = [{ id: 3, status: 'active', dueAt: 300, target: 'a' }, { id: 1, status: 'done', dueAt: 100, target: 'a' }, { id: 2, status: 'active', dueAt: 200, target: 'b' }, { id: 4, status: 'active', dueAt: 200, target: 'a' }];
   assert.deepEqual(sortSchedules(list).map((v) => v.id), [2, 4, 3]);
@@ -74,7 +77,7 @@ test('P397 불변식: 예약 표시는 세션 종류와 상관없이 같은 값�
   const now = L(2026, 11, 29, 12, 0);
   const sched = { n: 1, nextAt: L(2026, 11, 29, 16, 0) };
   const outs = ['claude', 'codex', 'agy', 'dsh'].map((kind) => ({ kind, sched }));
-  for (const s of outs) { assert.equal(metaOf(s.sched, now), '⏰16:00'); assert.equal(badgeOf(s.sched, now, tk).text, '⏰1'); }
+  for (const s of outs) { assert.equal(metaOf(s.sched, now), '16:00'); assert.equal(badgeOf(s.sched, now, tk).text, '1'); assert.equal(badgeOf(s.sched, now, tk).icon, 'clock'); }
 });
 
 test('P397 대화상자 → schedule.create 인자', () => {

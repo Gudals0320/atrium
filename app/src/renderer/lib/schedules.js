@@ -2,6 +2,7 @@
 // - 다음 때 글: 오늘이면 "14:30", 아니면 "11/30 14:30"(두 언어 같은 꼴). 남은 때 "2시간 뒤"는 사전(sched.in*)
 // - 건 쪽: 사람(창)·사람(휴대폰)·@이름(에이전트)·잠들기 전 세션 안 예약(옮겨 실음, source carried)·판
 // - 세션 요약의 sched { n, nextAt }(features.mjs summaryExtra)는 그 세션에 걸린 열린 예약 수와 가장 이른 때다. 종류(Claude Code·Codex·AGY·dsh)와 상관없다
+import { whenText } from './repeat-panel.js'; // P407: 시각 표기 하나로
 const pad = (n) => String(n).padStart(2, '0');
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 
@@ -54,14 +55,14 @@ export function repeatText(v, t) {
 }
 export const missedText = (v, t) => t(`sched.missed.${['send', 'skip', 'ask'].includes(v && v.missed) ? v.missed : 'send'}`);
 
-// 노드 배지 글과 풍선: ⏰n, "다음: 14:30(2시간 뒤)"
+// 노드 배지 글과 풍선: n, "다음: 14:30(2시간 뒤)". P407: ⏰ 이모지 대신 아이콘(icon: 가장 이른 것이 되풀이면 repeat, 아니면 clock), 시각은 whenText(내일·요일)
 export function badgeOf(sched, now, t) {
   if (!sched || !sched.n) return null;
   const at = sched.nextAt;
-  return { text: `⏰${sched.n}`, tip: t('sched.badgeTitle', { at: schedClock(at, now), in: schedInText(at - now, t), n: sched.n }) };
+  return { text: String(sched.n), icon: sched.repeat ? 'repeat' : 'clock', tip: t('sched.badgeTitle', { at: whenText(at, now, t), in: schedInText(at - now, t), n: sched.n }) };
 }
-// 맵 카드·미션 메타 줄의 ⏰14:30(가장 이른 것)
-export const metaOf = (sched, now = Date.now()) => (sched && sched.n && sched.nextAt ? `⏰${schedClock(sched.nextAt, now)}` : null);
+// 맵 카드·미션 메타 줄의 다음 때 글(가장 이른 것, 아이콘은 부르는 쪽 SchedMark.jsx). t를 주면 "내일 07:40"·"12/7(일) 11:00"
+export const metaOf = (sched, now = Date.now(), t = null) => (sched && sched.n && sched.nextAt ? whenText(sched.nextAt, now, t) : null);
 
 // 판 전체 목록(패널 절): 열린 것만, 다음 때 순(같으면 번호 순)
 export function sortSchedules(list) {
