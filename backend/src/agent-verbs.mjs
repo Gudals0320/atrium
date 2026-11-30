@@ -198,9 +198,10 @@ export class AgentVerbs {
       if (!U || plan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${shownName(t) || t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`);
       lane = U.lanes.resolve(caller, { items: o.items, plan: o.plan });
     }
+    if (U) U.noCheckOk(o); // P506: --no-check는 --item과 함께
     const woke = this.asleep(t);
-    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane
-    if (lane && plan.kind === 'followup') U.lanes.link(plan.unit, lane, caller); // P500: 열린 일에 항목을 더한다
+    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane, meta: U.noCheckMeta(o) }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane. P506: --no-check
+    if (lane && plan.kind === 'followup') { U.lanes.link(plan.unit, lane, caller); U.markNoCheck(plan.unit, o); } // P500: 열린 일에 항목을 더한다
     if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
     if (made && made.held) return this.heldPrompt(caller, t, made, o, res, woke);
     const held = !made && plan.kind === 'followup' && o.now && !o.raw ? U.steerHeld(plan.tryRow, text) : null; // P380: --raw는 머리 전달 뒤에 붙이지 않는다(맨 앞이어야 한다) // P369: 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다(일은 한 번만 들어간다)
@@ -305,7 +306,7 @@ export class AgentVerbs {
     const turnOf = () => t.rt.turn || {};
     let s = sum();
     for (;;) {
-      if (waiter && waiter.got) { s = sum(); status = 'done'; break; } // P180: done이 왔다(끊긴 명령보다 먼저 본다)
+      if (waiter && waiter.got) { s = sum(); status = waiter.got.checking ? 'checking' : 'done'; break; } // P180: done이 왔다(끊긴 명령보다 먼저 본다). P506: 검증 봇이 확인 중이면 checking(값 없음)
       if (gone()) { status = 'aborted'; break; }
       s = sum();
       if (!s) { status = 'closed'; break; }
@@ -339,9 +340,12 @@ export class AgentVerbs {
     const row = deliveryId ? b.store.getDelivery(deliveryId) : null;
     const st = s ? s.state : 'closed';
     // P180: 기다리는 동안 받은 done 값(이 기다림이 가져갔다), 없으면 앞서 가져온 값
-    const got = waiter && waiter.got ? waiter.got : null;
-    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
-    const answer = got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
+    let got = waiter && waiter.got ? waiter.got : null;
+    let unit;
+    if (got && got.checking) { const tr = b.store.getTry(got.tryId); unit = { id: tr ? tr.unitId : null, tryId: got.tryId, status: 'checking', result: null, text: null, claimedBy: 'checker', alreadyDelivered: false, check: got.check, line: got.line }; got = null; } // P506
+    else unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
+    if (unit && unit.status === 'checking') status = 'checking'; // P506: 확인 중·붙잡힌 일은 값을 주지 않는다(통과하면 대기열로)
+    const answer = status === 'checking' ? null : got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
     const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: `atrium answer ${t.name} <번호|"글">` } : {}) } : null, // P384: 질문 창은 부모가 답한다
       error: status === 'error' && s && s.error ? { type: s.error.type || null, message: clip(s.error.message, 300) } : null,
       delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name) };

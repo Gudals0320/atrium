@@ -404,7 +404,7 @@ test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명�
     assert.equal(JSON.parse(j.stdout).lane.text, text);
     } finally { srv.close(); }
   } finally { await B.stop(); }
-  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane]', '[--json]']);
+  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane | checker]', '[--json]']); // P506: checker(더하기만)
   const cmds = guideCommands(text);
   assert.ok(cmds.length >= 15, '명령 예가 ' + cmds.length + '개');
   const pendingSeen = new Set();

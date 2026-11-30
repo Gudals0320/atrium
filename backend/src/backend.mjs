@@ -19,6 +19,7 @@ import { DeliveryQueue, bgOnlyOf, steerBlock } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
 import { mergerHandlers } from './merger.mjs'; // P267: merger.status | asks | answer
+import { checkerHandlers } from './checker.mjs'; // P506: checker.status | configs | config.set
 import { botsHandlers } from './bots.mjs'; // P338: bots.status, merger.configs, merger.config.set
 import { retireRigRoles } from './old-roles.mjs'; // P269: 옛 rig 역할 세션을 보통 세션으로(한 번)
 import { TerminalRelay } from './relay.mjs';
@@ -534,6 +535,7 @@ export class Backend {
     clearTimeout(this.sdkCostTimer); // P366
     if (this.childAsks) this.childAsks.stop(); // P384
     if (this.laneDrive) this.laneDrive.stop(); // P501: 끄는 동안 레인 깨우기가 판정·넣기를 하지 않게(아래 await들과 대기열보다 먼저)
+    if (this.checker) this.checker.stop(); // P506: 끄는 동안 검증 봇 다시 보기 타이머가 돌지 않게
     if (this.know) await this.know.close().catch(() => {}); // P364
     if (this.sdk) await this.sdk.stopAll().catch(() => {}); // P363: SDK 세션 프로세스도 판과 함께 끝난다(다음 글에서 --resume)
     if (this.authRelay) await this.authRelay.stop().catch(() => {}); // P359: 판과 함께 끈다
@@ -2694,6 +2696,7 @@ export class Backend {
       ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
       ...mergerHandlers(this), // P267: 합치기 merger(창 쪽 계약: merger.status, merger.asks, merger.answer)
+      ...checkerHandlers(this), // P506: 검증 봇(창 쪽 계약: checker.status, checker.configs, checker.config.set, 알림 checker.updated)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)
       'session.rename': (p) => renameSession(this, p), // P66: 판의 이름 바꾸기(name, clear, by: human|cli)
       'delivery.cancel': (p) => this.queue.cancelWait(p.deliveryId), // P106: 막혀 다시 보내는 중(sending)인 전달도 취소한다

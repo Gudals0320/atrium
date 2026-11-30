@@ -30,6 +30,13 @@ export const FALLBACK_AGENTS = [
     { field: 'model', key: 'todoTidyModel', default: 'haiku' },
     { field: 'effort', key: 'todoTidyEffort', default: 'low', options: AGENT_EFFORTS },
   ] },
+  { id: 'checker', dict: 'checker', ready: true, fields: [ // P506: 검증 봇(판 checker*). 켬/끔은 저장소마다(.atrium/check.json)라 mode 칸이 없다
+    { field: 'launcher', key: 'checkerLauncher', default: '' },
+    { field: 'kind', key: 'checkerKind', default: 'claude' },
+    { field: 'model', key: 'checkerModel', default: 'claude-opus-5-5' },
+    { field: 'effort', key: 'checkerEffort', default: 'high', options: AGENT_EFFORTS },
+    { field: 'permission', key: 'checkerPermission', default: '', options: ['', 'inherit', ...PERMISSION_MODES] },
+  ] },
 ];
 
 // 칸 하나가 고를 값 목록(창 쪽). 판이 준 options는 쓰되 permission의 inherit는 빈 값과 같아 뺀다
