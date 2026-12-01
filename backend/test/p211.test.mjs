@@ -172,10 +172,14 @@ test('P211 상태 줄 명령: 판에 사용량을 알린다(POST /branch/usage-r
   const port = String(srv.address().port);
   await runLine(['claude'], CLAUDE_IN, { ATRIUM_PORT: port, ATRIUM_SESSION_ID: 's1', ATRIUM_SESSION_TOKEN: 'tok1' });
   assert.equal(got.length, 1);
-  assert.deepEqual(got[0], { url: '/branch/usage-report', auth: 'Bearer tok1', sid: 's1', body: { kind: 'claude', input: { rate_limits: CLAUDE_IN.rate_limits, model: { id: 'claude-haiku-4-5', display_name: 'Haiku 4.5' } } } });
-  // rate_limits가 없으면 알리지 않는다
+  // P428: 이 세션의 계정(설정 폴더 등, 키 값은 없음)을 함께 보낸다
+  const { account, ...body0 } = got[0].body;
+  assert.deepEqual({ ...got[0], body: body0 }, { url: '/branch/usage-report', auth: 'Bearer tok1', sid: 's1', body: { kind: 'claude', input: { rate_limits: CLAUDE_IN.rate_limits, model: { id: 'claude-haiku-4-5', display_name: 'Haiku 4.5' } } } });
+  assert.deepEqual(Object.keys(account).sort(), ['api', 'base', 'dir', 'oauth']);
+  // P428: rate_limits가 없어도 판의 값을 받으려 묻는다(rate_limits null)
   await runLine(['claude'], { model: { id: 'x' } }, { ATRIUM_PORT: port, ATRIUM_SESSION_ID: 's1', ATRIUM_SESSION_TOKEN: 'tok1' });
-  assert.equal(got.length, 1);
+  assert.equal(got.length, 2); assert.equal(got[1].body.input.rate_limits, null);
+  got.pop();
   const data = tmp(); fs.mkdirSync(path.join(data, 'sessions')); fs.writeFileSync(path.join(data, 'sessions', 's2.token'), 'tok2\n');
   await runLine(['agy', '--default', 'none'], { quota_buckets: { g: { remaining_fraction: 0.5 } }, cwd: 'C:/w' }, { ATRIUM_PORT: port, ATRIUM_SESSION_ID: 's2', ATRIUM_DATA_DIR: data });
   assert.equal(got.length, 2); assert.equal(got[1].auth, 'Bearer tok2'); assert.deepEqual(got[1].body, { kind: 'agy', input: { quota_buckets: { g: { remaining_fraction: 0.5 } }, model: null } });
@@ -194,16 +198,17 @@ test('P211 장부: 값이 바뀌면 usage.updated, 같으면 1분 안에 다시 
   const store = memStore(); const sent = [];
   const book = new UsageBook({ store, broadcast: (e, v) => sent.push([e, v]), now: () => now, settings: () => ({ usageAlerts: true }) });
   assert.deepEqual(book.get().providers, { claude: null, codex: null, agy: null });
-  assert.deepEqual(book.report('claude', CLAUDE_IN), { ok: true, changed: true });
+  const pick = (r) => ({ ok: r.ok, changed: r.changed }); // P428: 답에 합친 값(line)도 있다
+  assert.deepEqual(pick(book.report('claude', CLAUDE_IN)), { ok: true, changed: true });
   assert.equal(sent.filter(([e]) => e === 'usage.updated').length, 1);
   now += 1000;
-  assert.deepEqual(book.report('claude', CLAUDE_IN), { ok: true, changed: false });
+  assert.deepEqual(pick(book.report('claude', CLAUDE_IN)), { ok: true, changed: false });
   assert.equal(sent.filter(([e]) => e === 'usage.updated').length, 1, '같은 값은 바로 다시 보내지 않는다');
   assert.equal(book.get().providers.claude.at, now, '받은 때는 따라간다');
   now += 61000;
   book.report('claude', CLAUDE_IN);
   assert.equal(sent.filter(([e]) => e === 'usage.updated').length, 2, '1분 뒤에는 받은 때를 보낸다');
-  assert.deepEqual(book.report('claude', { model: {} }), { ok: false, changed: false });
+  assert.deepEqual(pick(book.report('claude', { model: {} })), { ok: false, changed: false });
   assert.deepEqual(book.report('nope', CLAUDE_IN), { ok: false, changed: false });
   const again = new UsageBook({ store, now: () => now });
   assert.equal(again.get().providers.claude.windows[1].usedPct, 86);
