@@ -368,7 +368,7 @@ test('P286 답 모아 보내기와 사람의 직접 글: 명령 바 글은 앞�
     const n1 = dl(lead).length;
     b.cfg.rideGraceMs = 50; // P295: 턴을 못 본 채 이만큼 지나면 취소
     b.decisions.onHuman(lead.sessionId, 'terminal');
-    assert.equal(dl(lead).length, n1 + 1); assert.equal(dl(lead).at(-1).text, '[결정] T1? → 1\n[결정] T2? → 2');
+    assert.equal(dl(lead).length, n1 + 1); assert.equal(dl(lead).at(-1).text, '[결정] T1? → 1 (카드에서 먼저 고른 답, 방금 친 글이 더 나중)\n[결정] T2? → 2 (카드에서 먼저 고른 답, 방금 친 글이 더 나중)'); // P429: 터미널 글 뒤로 실려 가는 답 표시
     assert.ok(events(b, 'decision_flush').some((e) => e.data.why === 'ride_steer'));
     await until(() => b.store.heldAnswers(lead.sessionId).length === 2); // 쉬는 세션이라 그 턴에 넣지 못하고 취소 → 다시 붙잡는다(P295)
     b.decisions.flushNow({ sessionId: lead.sessionId });
