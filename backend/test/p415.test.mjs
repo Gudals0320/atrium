@@ -369,7 +369,8 @@ test('P415 쪽을 닫거나 창이 사라지거나 판이 끝나면 worker를 �
     assert.equal(done.partial, false);
     assert.equal(find(done.view, 'all', 'claude', 'claude-haiku-5-5').n, 2 + 60);
     // 쪽을 연 창이 사라짐: tokens.get이 leaseMs 동안 없으면 멈춘다
-    const tu2 = new TokenUsage({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p415-data-')), homes: H, sliceMs: 0, pauseMs: 30, leaseMs: 300 });
+    // 창이 사라졌는지 보는 검사는 최소 1초 간격이다(token-usage.mjs). 읽기가 그보다 확실히 길도록 쉼을 늘린다(30ms면 빠른 PC에서 1초 전에 끝나 흔들렸다)
+    const tu2 = new TokenUsage({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p415-data-')), homes: H, sliceMs: 0, pauseMs: 150, leaseMs: 300 });
     tu2.get();
     const s2 = await tu2.scanning;
     assert.equal(s2.partial, true, '보는 창이 없으면 끝까지 읽지 않는다');
