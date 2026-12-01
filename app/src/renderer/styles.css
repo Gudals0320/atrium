@@ -3451,7 +3451,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tok-col { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; min-height: 0; }
 .mt-tok-col > i { display: block; }
 .mt-tok-dlabel { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--dim); white-space: nowrap; }
-.mt-tok-daily .mt-tok-day:not(:first-child):not(:last-child):not(:nth-last-child(7n+1)) .mt-tok-dlabel { display: none; }
+.mt-tok-daily .mt-tok-day:not(:nth-last-child(7n+1)) .mt-tok-dlabel { display: none; } /* 오늘부터 7일마다 */
 .mt-tok-daily + * { margin-top: 14px; }
 .mt-tok-kind h5 { display: flex; align-items: center; gap: 7px; margin: 4px 0 6px; font-size: 13.5px; font-weight: 700; color: var(--text); }
 .mt-tok-kind h5 > .dim { margin-left: 6px; font-weight: 400; font-size: 12px; }
