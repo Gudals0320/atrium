@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseRevParse } from './git.mjs'; // P413: 링크 워크트리의 주 저장소
-import { PEER_RULE_SHORT, REVIVE_RULE_SHORT, KNOW_RULE, KNOW_HINT_RULE, SCHEDULE_RULE } from './cli-contract.mjs'; // P396: SCHEDULE_RULE // P368: KNOW_HINT_RULE // P364: KNOW_RULE // P204: 동료에게 보낼 때. P360: 되살리기·갈라 열기
+import { briefText } from './texts/brief.mjs'; // P418: 판 안내문·일 기록 한 줄·플러그인 설명은 언어별 사전(texts/brief.mjs). 안에 드는 규칙(P204 동료, P360 되살리기, P364·P368 know, P396 예약)도 거기서 잇는다
+import { langOf } from './lang.mjs';
 
 // http hook으로 받을 이벤트. SessionStart는 http hook을 부르지 않으므로 넣지 않는다(E2 2.5).
 export const HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied', 'Notification', 'Stop', 'StopFailure', 'SubagentStop', 'SessionEnd', 'PreCompact', 'PostCompact']; // P173: 압축 시작·끝(턴이 아니다)
@@ -87,36 +88,34 @@ export const OLD_PLUGIN_NAMES = ['atrium-herdr'];
 export const LEGACY_PLUGIN_NAME = 'multitask-herdr'; // P18 전의 플러그인 폴더 이름(옮기기가 이어 가기 인자를 고칠 때 찾는다)
 // P116: 일 시키기·기다리기·읽기는 판의 atrium 명령이다(터미널 백엔드와 상관없다). 터미널 명령을 직접 쓰라고 하지 않는다
 // P334: 일 결과는 저장소 문서가 아니라 판의 기록으로(한 줄. 하네스 안내문·일 머리·스킬·새 안내 알림이 같은 뜻)
-export const RECORD_RULE = '조사·감사·제안·인계 결과는 커밋하지 않고 `--record <파일>`로 done에 붙인다(문서는 지금 상태만, 날짜별 결정 로그 없음)';
-export const BOARD_SYSTEM_PROMPT = [
-  '너는 Atrium 보드가 띄운 세션 안에서 돈다. 보드와는 셸의 `atrium` 명령으로 말한다(사용법 `atrium help`). ' + KNOW_RULE, // P364: 작업 지식 찾기(줄 수는 그대로)
-  '다른 에이전트에게 일을 맡길 때는 `atrium prompt <이름> "<할 일>"`(새 워커는 `atrium child <이름> --prompt "<할 일>"`)로 맡기고 턴을 끝낸다. ' + KNOW_HINT_RULE + ' 하위가 `atrium done`으로 닫으면 보드가 그 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다. 사람이 결과를 물어도 폴링하지 말고 보고가 오면 전한다. 화면은 `atrium read <이름>`. 지금 답이 꼭 필요할 때만 `--wait`(맡긴 뒤면 `atrium wait <이름>`).', // P368: 맡기기 전 know로 힌트 찾기(줄 수는 그대로). P143, P181: 맡기고 턴을 끝낸다(판이 done 보고를 가져다준다). P182: 사람이 물어도 폴링하지 않는다(종류마다 같은 동작)
-  '다른 에이전트에게는 `atrium prompt`로만 보낸다. 보드가 받는 쪽 차례에 맞춰 넣고 그 연결을 판에 남긴다. 터미널 명령으로 직접 보내지 않는다. 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다(대기열). 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정이면 `--steer`(스티어링).', // P248: 대기열·스티어링(줄 수는 그대로)
-  '"[Atrium]"(예전 "[Atrium 보드]" 등도)로 시작하는 글은 보드 알림이다. 판에서 잇거나 끊은 역할 연결은 알리지 않으니 `atrium me`로 본다.', // P263: 연결 알림을 넣지 않는다
-  '계속 대화·관리할 일(워크트리 코드, 길게 다듬는 시안)이나 사용자가 워커·하위 세션·워크트리를 말하면 atrium 스킬(atrium:atrium)대로 `atrium child`로 워커를 맡긴다. 결과만 받고 끝날 조사·작은 분할은 네 서브에이전트로 한다. 워커 모델을 말로 들으면 `atrium models`에서 고른다. 예전 이름 mtask도 같은 명령이다.', // P8(K2), P36, P41. P318: 세션·서브에이전트 나눔
-  '보드는 오래 쉬는 리포의 세션을 모두 잠재우고, 리포가 바빠도 오래 쉰 세션은 혼자 잠재운다(sleeping). 잠든 세션에 `atrium prompt`하면 보드가 깨운 뒤 넣는다. 미리 깨우려면 `atrium wake <이름>`으로 그 세션을(리포째 잠들었으면 그 리포를) 깨운다. ' + REVIVE_RULE_SHORT + ' ' + SCHEDULE_RULE, // P21·P24(D4), P111, P116. P360: 되살리기·갈라 열기(줄 수는 그대로). P396: 판 예약(같은 줄에)
-  `세션을 띄울 때 관계를 고른다: 협력·동료·같이·파트너면 \`atrium child <이름> --peer\`(동료), 워커·하위·맡겨·나눠면 기본(하위 워커), 그 밖에는 첫 지시와 역할로 판단한다. 첫 요청 앞의 "[Atrium] 관계:" 줄이 너의 관계와 보고 방식이다. 하위는 \`atrium done ok|failed "<보고>"\`로 닫고 쉰다. ${RECORD_RULE}. ${PEER_RULE_SHORT}. 바꾸기: \`atrium relate <이름> sub|peer|none|auto\`.`, // P156. P204: 동료에게 보낼 때(다섯 경우)와 동료 소식
-  '관계와 역할 연결은 `atrium me`가 보드의 지금 기록이다. 헷갈리면 먼저 치고, 예전 알림과 다르면 이것을 믿는다. 매 턴 치지는 않는다.', // P81. P204: 동료 줄을 넣으려고 줄였다
-  '사람에게 답을 받아야 하는 질문("이대로 마무리할까요?" 같은 결정)으로 턴을 끝낼 때는 글로 묻고 그 질문을 `atrium ask "<질문>"`로 남긴다(보기가 있으면 `--option "<보기>"`. 권한·하네스 질문은 아니다. 하위 워커는 질문 창 대신 `atrium prompt <부모>`로 부모에게 묻는다. 사람에게 넘기는 일·명령·확인·미룬 일은 `atrium todo`로. 기다리지 않는 질문·확인은 `--no-wait`). 하위의 질문 창은 너에게 알림으로 온다: 일상 구현·설계는 `atrium answer`로 답하고, 기능 없앰·입력·기본값·범위·비용·되돌리기 어려움·BRIEF와 다름이면 `atrium ask`로 사람에게.', // P384: 하위 질문은 부모가 받는다(같은 줄에 더했다). P284: 결정 카드(한 줄만 더했다). P286: 턴을 끝낼 때마다로 더 분명하게. P292: 사용자 몫(atrium todo) 몇 낱말. P295: --no-wait 몇 낱말
-].join('\n');
+// P418: 글은 texts/brief.mjs(en·ko). 아래 이름(RECORD_RULE·BOARD_SYSTEM_PROMPT)은 한국어 판(P418 전과 같은 글, 시험과 옛 호출). 세션에는 boardSystemPrompt(세션 언어)
+//   판 안내문 줄의 까닭: P364 작업 지식 찾기, P368 맡기기 전 know 힌트, P143·P181 맡기고 턴을 끝낸다, P182 사람이 물어도 폴링하지 않는다, P248 대기열·스티어링,
+//   P263 연결 알림을 넣지 않는다, P8(K2)·P36·P41·P318 세션·서브에이전트 나눔, P21·P24·P111·P116 잠재우기, P360 되살리기, P396 판 예약, P156 관계, P204 동료,
+//   P81 atrium me, P284·P286·P292·P295·P384 결정 카드·사용자 몫·하위 질문은 부모가
+export const RECORD_RULES = { en: briefText('en', 'recordRule'), ko: briefText('ko', 'recordRule') };
+export const RECORD_RULE = RECORD_RULES.ko;
+export const BOARD_SYSTEM_PROMPTS = { en: briefText('en', 'boardPrompt'), ko: briefText('ko', 'boardPrompt') };
+export const BOARD_SYSTEM_PROMPT = BOARD_SYSTEM_PROMPTS.ko;
+export const boardSystemPrompt = (lang) => BOARD_SYSTEM_PROMPTS[langOf(lang)];
 // P8(K2): skills는 더할 스킬 { 이름: SKILL.md 글 }, bin은 Bash 도구 PATH에 오르는 명령 { 파일 이름: 글 }(플러그인 bin/)
 // P129: 옛 터미널 스킬(P4~P116에 둔 것)은 지운다
 const OLD_TERMINAL_SKILL = 'herdr';
-function writePluginAt(root, name, { skills, bin }) {
+function writePluginAt(root, name, { skills, bin, lang = 'ko' }) {
   fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version: '0.1.0', description: 'Atrium 보드가 띄운 에이전트에게 주는 보드 명령(atrium)과 스킬' }, null, 2));
+  fs.writeFileSync(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name, version: '0.1.0', description: briefText(lang, 'pluginDescription') }, null, 2));
   fs.rmSync(path.join(root, 'skills', OLD_TERMINAL_SKILL), { recursive: true, force: true });
   for (const [n, text] of Object.entries(skills)) { fs.mkdirSync(path.join(root, 'skills', n), { recursive: true }); fs.writeFileSync(path.join(root, 'skills', n, 'SKILL.md'), text); }
   if (Object.keys(bin).length) fs.mkdirSync(path.join(root, 'bin'), { recursive: true });
   for (const [n, text] of Object.entries(bin)) { const f = path.join(root, 'bin', n); fs.writeFileSync(f, text); try { fs.chmodSync(f, 0o755); } catch {} }
 }
-export function writeBoardPlugin({ dir, skills = {}, bin = {} }) {
+// P418: lang은 그 플러그인의 언어(스킬 글은 skills가 이미 그 언어). 판은 언어마다 한 벌씩 쓴다(backend.mjs: ko는 <데이터>/plugin, en은 <데이터>/plugin/en)
+export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   const root = path.join(dir, PLUGIN_NAME);
-  writePluginAt(root, PLUGIN_NAME, { skills, bin });
+  writePluginAt(root, PLUGIN_NAME, { skills, bin, lang });
   // P132: 옛 이름 폴더가 있으면(그 이름으로 띄운 세션이 아직 돌 수 있다) 같은 스킬과 명령으로 다시 쓴다
-  for (const old of OLD_PLUGIN_NAMES) { const r = path.join(dir, old); if (fs.existsSync(r)) writePluginAt(r, old, { skills, bin }); }
+  for (const old of OLD_PLUGIN_NAMES) { const r = path.join(dir, old); if (fs.existsSync(r)) writePluginAt(r, old, { skills, bin, lang }); }
   const promptFile = path.join(dir, 'board-system-prompt.md');
-  fs.writeFileSync(promptFile, BOARD_SYSTEM_PROMPT + '\n');
+  fs.writeFileSync(promptFile, boardSystemPrompt(lang) + '\n');
   return { pluginDir: slash(root), systemPromptFile: slash(promptFile) };
 }
 // P115: Claude Code 밖 하네스에 주는 파일. binDir에 플러그인 bin/과 같은 명령(atrium, mtask)을 두고(그 세션의 PATH 앞에 둔다),

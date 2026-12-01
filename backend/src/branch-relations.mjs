@@ -4,7 +4,7 @@
 // - 계보(parent_session_id)는 건드리지 않는다. P159부터 잠재우기 묶음·닫힘 알림·작업 완료 세기도 일 부모를 따르고, 사람의 "떼기"는 독립(none)으로 두기다.
 import { relationIndex, RELATIONS, RELATION_SET, promptTag, workDescendantsOf, roleCode, ROLE_CODES } from './relations.mjs';
 import { shownName } from './session-label.mjs';
-import { PEER_RULE } from './cli-contract.mjs'; // P204: 동료에게 보낼 때와 동료 소식
+import { briefText } from './texts/brief.mjs'; // P204·P418: 동료에게 보낼 때와 동료 소식(언어별 한 원본)
 import { BOARD_PREFIX } from './text.mjs';
 import { langOf } from './lang.mjs';
 import { langFor, boardLang } from './notice-lang.mjs'; // P420: 알림·에이전트 오류는 받는(부르는) 세션의, 사람의 관계 바꾸기 오류는 판 언어
@@ -19,8 +19,8 @@ export const RELATION_WORD = { sub: t('ko', 'rel.word.sub'), peer: t('ko', 'rel.
 export const relationWord = (relation, lang = 'ko') => (RELATION_SET.includes(relation) ? t(lang, `rel.word.${relation}`) : relation);
 // P420: 역할을 글에 넣을 때(판이 정한 역할 코드와 옛 한국어 값 → 받는 쪽 언어의 낱말. 사람이 지은 역할은 그대로). ko는 워커·헤드·동료(P420 전 글 그대로)
 export const roleWord = (role, lang = 'ko') => { const c = roleCode(role); return ROLE_CODES.includes(c) ? t(lang, `role.${c}`) : role; };
-// P420: 동료 규칙. ko는 cli-contract.mjs PEER_RULE 한 원본(P204), en은 사전의 영어판
-export const peerRule = (lang = 'ko') => (langOf(lang) === 'ko' ? PEER_RULE : t('en', 'rel.peerRule'));
+// P420: 동료 규칙. 한 원본(P204)은 texts/brief.mjs peerRule(P418, 언어별)
+export const peerRule = (lang = 'ko') => briefText(langOf(lang), 'peerRule');
 
 // 알림 줄: 세션 me에게 상대 other와의 새 관계를 말한다. rel = { relation, up } | null(자동으로 되돌림). P420 lang: me의 언어(주지 않으면 ko)
 export function relationLine(me, other, rel, by, lang = 'ko') {

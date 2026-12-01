@@ -39,6 +39,9 @@ import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트
 import { adapterOf, harnessResumable, codexSessionOf } from './harness.mjs'; // P115: Claude Code 밖 하네스의 이어 가기
 import { SDK_BILLING } from './sdk-session.mjs'; // P360: SDK 세션 다시 열기
 import { restoreRelations } from './revive.mjs'; // P360: 다시 연 세션의 계보 부모·선 되찾기
+import { sessionLangOf } from './lang.mjs'; // P418: 다시 여는 세션의 언어
+// P418: 되살리기(옛 행)는 그 세션이 띄울 때 받은 언어(값 없는 판 세션은 ko), 새로 여는 대화는 판 언어
+const recallLang = (b, row) => { const board = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; return row ? sessionLangOf(row, board) : board; };
 
 const SHELL = 'shell';
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
@@ -860,6 +863,7 @@ export class Recall {
     const name = this.freeName(spec.name, shell ? 'sh' : 's');
     const ws = await workspaceOf(cwd);
     const permissionMode = spec.permissionMode || 'manual';
+    const lang = recallLang(b, spec.reuseRow); // P418: 되살리기는 그 세션이 띄울 때 받은 언어, 새로 여는 대화는 판 언어
     let hookToken = '', settingsPath = '', resumeArgv = null, args = [], trust = { needsTrust: null, reason: `${kind}: not expected` };
     if (claude) {
       hookToken = crypto.randomBytes(24).toString('hex');
@@ -871,7 +875,7 @@ export class Recall {
       if (Object.keys(env).length) extra.env = { ...env, ...(extra.env || {}) };
       settingsPath = writeSessionSettings({ file: path.join(cfg.sessionsDir, `${id}.json`), hookUrl: b.hookUrl, token: hookToken, sessionId: id, timeoutSec: cfg.hookTimeoutSec, ...extra });
       trust = predictTrust(cwd, cfg.claudeJson);
-      const launch = { sessionId: id, settingsPath, permissionMode, model: spec.model || null, effort: spec.effort || null, extraArgs: spec.extraArgs || [], ...b.plugin };
+      const launch = { sessionId: id, settingsPath, permissionMode, model: spec.model || null, effort: spec.effort || null, extraArgs: spec.extraArgs || [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang }) : b.plugin) }; // P418: 그 세션 언어의 플러그인
       args = spec.resume ? buildResumeArgs(spec.resumeModel ? { ...launch, model: spec.resumeModel.model, effort: spec.resumeModel.effort } : launch) : buildStartArgs(launch); // P227: 이어 갈 때는 그 대화의 마지막 모델
       resumeArgv = buildResumeArgv({ claudeCommand: cfg.claudeCommand, startCommand: spec.startCommand || '', ...launch }); // P97: 실행 명령
     } else if (!shell) args = (spec.args || []).map(String);
@@ -889,7 +893,7 @@ export class Recall {
     let s;
     const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: name }), (r) => {
       const now = Date.now();
-      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan }; // P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
+      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang }; // P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
       if (spec.reuseRow) {
         this.store.reopenRow(id, { name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: s.agentName, settingsPath, hookToken, resumeArgv, resumeVerified: false, runtime: rt, kind, origin: 'board', workspaceKey: ws.key, permissionMode, model: s.model, effort: s.effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: s.startCommand || null, harnessPlan }); // P360: 계보 부모는 사실이라 남긴다(spec.parentSessionId)
         if (spec.reuseRow.name !== name) this.store.addEvent(id, 'renamed', { from: spec.reuseRow.name, to: name, why: 'name taken on reopen' });
@@ -945,7 +949,7 @@ export class Recall {
     const prev = this.store.nodeOf(id);
     const at = this.placeFor(id, ws.key, prev && (prev.area || '') === area ? prev : null, null, area);
     const now = Date.now();
-    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null };
+    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null, lang: recallLang(b, row) }; // P418: 그 세션 언어
     this.store.reopenRow(id, { name, cwd, paneId: null, termWorkspaceId: null, agentName: name, settingsPath, hookToken, resumeArgv: null, resumeVerified: false, runtime: rt, kind: 'claude', origin: 'board', workspaceKey: ws.key, permissionMode: 'bypassPermissions', model, effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: null, harnessPlan: null });
     if (row.name !== name) this.store.addEvent(id, 'renamed', { from: row.name, to: name, why: 'name taken on reopen' });
     s.label = keepLabel(row.label, b.sessions.values(), s);
