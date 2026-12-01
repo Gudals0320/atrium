@@ -6,6 +6,7 @@
 // 머리 줄(type session)이 없거나 줄 대부분이 JSON이 아니면 ok=false로 두고 판은 지금처럼 화면으로 물러난다.
 // 이 모듈은 파일을 읽기만 한다(omo 기록을 고치지 않는다).
 import fs from 'node:fs';
+import { textOf as boardText } from './text-error.mjs'; // P423: 멈춤 알림 질문 꼬리의 칸 이름(texts/board-cli.mjs)
 
 const QUESTION_TOOLS = new Set(['ask_user_question']);
 const GOAL_TOOLS = new Set(['create_goal', 'update_goal']);
@@ -199,18 +200,20 @@ export function omoRecordView(st) {
 }
 
 // 멈춤 알림 한 줄에 붙일 질문 글(에이전트가 읽는다): 질문 본문, 보기(추천 표시), 마감
-export function askDetailText(ask, { max = 440, maxOptions = 6 } = {}) {
+// P423: lang = 받는 부모의 언어(주지 않으면 ko: 옛 글 그대로). 칸 이름은 texts/board-cli.mjs ad*
+export function askDetailText(ask, { max = 440, maxOptions = 6, lang = 'ko' } = {}) {
+  const A = (k, v) => boardText(lang, 'board.' + k, v);
   if (!ask || ask.kind !== 'question' || !Array.isArray(ask.questions) || !ask.questions.length) return null;
   const q = ask.questions[0];
   const opts = (q.options || []).map((o) => (typeof o === 'string' ? o : (o && o.label) || '')).filter(Boolean);
   // 알림은 한 줄로 짧게: 질문 160자, 보기는 6개까지 하나에 30자(더 있으면 "외 n개"), 전체 max자
-  const parts = [`질문: ${clip(String(q.question || q.header || '').replace(/\s+/g, ' '), 160)}`];
+  const parts = [`${A('adQuestion')}: ${clip(String(q.question || q.header || '').replace(/\s+/g, ' '), 160)}`];
   const one = (o) => clip(String(o).replace(/\s+/g, ' '), 30);
-  if (opts.length) parts.push(`보기: ${opts.slice(0, maxOptions).map(one).join(' / ')}${opts.length > maxOptions ? ` 외 ${opts.length - maxOptions}개` : ''}`);
+  if (opts.length) parts.push(`${A('adOptions')}: ${opts.slice(0, maxOptions).map(one).join(' / ')}${opts.length > maxOptions ? A('adMore', { n: opts.length - maxOptions }) : ''}`);
   const rec = q.recommended || opts.find((o) => RECOMMENDED_RE.test(o));
-  if (rec) parts.push(`추천: ${one(rec)}`);
-  if (ask.deadline) parts.push(`마감: ${new Date(ask.deadline).toISOString()}`);
-  if (ask.questions.length > 1) parts.push(`질문 ${ask.questions.length}개 중 첫째`);
+  if (rec) parts.push(`${A('adRecommended')}: ${one(rec)}`);
+  if (ask.deadline) parts.push(`${A('adDeadline')}: ${new Date(ask.deadline).toISOString()}`);
+  if (ask.questions.length > 1) parts.push(A('adFirstOf', { n: ask.questions.length }));
   return clip(parts.join('; '), max);
 }
 

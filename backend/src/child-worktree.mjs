@@ -14,7 +14,8 @@ import { execFile } from 'node:child_process';
 import { wtBranch, wtRel, findClaudeWt, cleanWtRoot, boardWtPath } from './worktree-names.mjs';
 import { parseWorktreeList } from './worktree-areas.mjs';
 
-function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
+import { textError, textOf } from './text-error.mjs'; // P423: 글은 texts/board-cli.mjs(오류는 글 열쇠: 판 API·/branch가 받는 쪽 언어로 짓는다)
+const B = (lang, k, v) => textOf(lang, 'board.' + k, v);
 const slash = (p) => (p ? String(p).split(path.sep).join('/') : p);
 const clip = (s, n) => { const t = String(s || '').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 function gitRun(args, timeout = 30000) {
@@ -33,8 +34,8 @@ export function boardWtRoot(b) {
 export function checkWtRoot(wtRoot, exists = fs.existsSync) {
   const r = cleanWtRoot(wtRoot);
   if (!r) return;
-  if (!exists(r.slice(0, 3))) throw apiError('bad_worktree_root', `워크트리 위치(설정 › 보관 및 Git 저장소)의 드라이브가 없습니다: ${r}. 위치를 고치거나 비우세요.`, { worktreeRoot: r });
-  if (exists(r) && !fs.statSync(r).isDirectory()) throw apiError('bad_worktree_root', `워크트리 위치가 폴더가 아닙니다: ${r}.`, { worktreeRoot: r });
+  if (!exists(r.slice(0, 3))) throw Object.assign(textError('bad_worktree_root', 'board.cwRootNoDrive', { r }), { worktreeRoot: r });
+  if (exists(r) && !fs.statSync(r).isDirectory()) throw Object.assign(textError('bad_worktree_root', 'board.cwRootNotDir', { r }), { worktreeRoot: r });
 }
 
 // 만드는 길(순수). live: 그 리포의 git 워크트리 목록(parseWorktreeList), branchExists: 브랜치 worktree-<이름>이 있나, dirExists: 기본 자리에 폴더가 있나
@@ -61,9 +62,9 @@ export async function makeChildWorktree({ cwd, name, probe, wtRoot = '' }) {
   const base = (probe && probe.branch) || null;
   if (plan.via === 'reuse') return { dir: plan.dir, branch: plan.branch, base, reused: true, made: { dir: false, branch: false } };
   checkWtRoot(wtRoot); // P386: 새로 만들 때만(다시 쓰기는 자리를 묻지 않는다)
-  if (plan.via === 'blocked') throw apiError('name_taken', `같은 이름의 폴더가 이미 있지만 워크트리가 아닙니다: ${slash(plan.dir)}. 다른 --worktree 이름을 쓰세요.`, { why: plan.why });
+  if (plan.via === 'blocked') throw Object.assign(textError('name_taken', 'board.cwNameTaken', { dir: slash(plan.dir) }), { why: plan.why });
   const r = await gitRun(plan.git);
-  if (!r.ok) throw apiError('git_failed', 'git worktree add가 실패했습니다: ' + clip(r.err, 300));
+  if (!r.ok) throw textError('git_failed', 'board.cwGitFailed', { err: clip(r.err, 300) });
   return { dir: plan.dir, branch: plan.branch, base, reused: false, made: { dir: true, branch: plan.newBranch } };
 }
 
@@ -75,12 +76,13 @@ export async function undoChildWorktree(wt, root) {
 }
 
 // 주 체크아웃 경고(순수). probe: gitProbe(cwd). omo가 아니거나 --worktree면, 또는 git이 아니거나 이미 연결 워크트리면 null
-export function omoMainWarning({ kind, worktree = null, probe = null }) {
+// P423: lang = 받는 부모의 언어(주지 않으면 ko: 옛 글 그대로)
+export function omoMainWarning({ kind, worktree = null, probe = null, lang = 'ko' }) {
   if (kind !== 'omo' || worktree || !probe || !probe.isRepo || probe.isWorktree) return null;
-  return `경고: omo 하위가 주 체크아웃(${probe.branch || 'HEAD'})에서 뜬다. OMO의 /ulw-execute는 체크아웃된 브랜치에 파동 워크트리를 직접 합치므로 검토 없이 ${probe.branch || '그 브랜치'}에 합쳐진다. 코드를 고치는 일이면 --worktree <이름>으로 띄운다.`;
+  return B(lang, 'omoMainWarn', { branch: probe.branch || 'HEAD', into: probe.branch || B(lang, 'omoThatBranch') });
 }
 // --worktree omo 하위의 브랜치 표시(순수)
-export function omoBranchNote({ kind, branch, name = null }) {
+export function omoBranchNote({ kind, branch, name = null, lang = 'ko' }) {
   if (kind !== 'omo' || !branch) return null;
-  return `브랜치 ${branch}는 ${name ? '@' + name : '그 하위'}가 done으로 닫을 때까지 OMO가 쓴다(파동 워크트리를 이 브랜치에 합친다). 그동안 이 브랜치에 커밋하거나 병합하지 않는다. 닫으면 보드가 merger(꺼져 있으면 너)에게 병합을 맡긴다.`;
+  return B(lang, 'omoBranchNote', { branch, who: name ? '@' + name : B(lang, 'omoThatSub') });
 }

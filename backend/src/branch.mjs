@@ -28,6 +28,7 @@ import { deriveState, isModelError } from './state.mjs';
 import { EFFORTS } from './settings.mjs';
 import { clip, promptTask, dropBoardLines } from './text.mjs';
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P416
+import { textOf } from './text-error.mjs'; // P423: 글 열쇠가 있는 오류를 부른 세션의 언어로(errText)
 import { makeT } from './texts/index.mjs';
 import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium 명령에 돌려주는 글(en·ko)
 import { BACKEND_ROOT, terminalSessionEnv } from './config.mjs';
@@ -101,6 +102,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // P81: 전달이 끝난 상태
 export const HEAD_ROLE = 'head'; // P81: --head로 띄운 세션의 역할(첫 요청 뒤 판이 떼기 전까지). P420: 코드로 저장(옛 '헤드'도 읽는다)
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
+// P423: 오류 글. 글 열쇠(text-error.mjs textError)가 있으면 그 언어로 다시 짓고, 없으면 message 그대로
+const errText = (e, lang) => { if (e && e.textKey) { try { return textOf(lang, e.textKey, e.textVars || {}); } catch {} } return e.message; };
 
 // ---------- 승인 규칙(K2) ----------
 // 판이 띄운 세션의 설정 파일에 넣어 묻지 않고 돌게 하는 것: 하위 세션 명령, 일 시키기(atrium prompt), 끝나기 기다리기(atrium wait), 화면 읽기(atrium read). 다른 atrium 명령은 넣지 않는다.
@@ -474,7 +477,7 @@ export class Branch {
     const r = opRefusal(p, op, { targetId });
     if (!r) return null;
     const parentName = p.parentOnly ? shownName(this.b.sessions.get(p.parentOnly) || this.rowOf(p.parentOnly)) : null;
-    const message = refusalText(r, { parentName, allowed: p.allowed });
+    const message = refusalText(r, { parentName, allowed: p.allowed, lang: this.callerLang(s) }); // P423: 거절받는 세션의 언어
     try { this.b.store.addEvent(s.sessionId, 'branch_rejected', { op, why: 'not_permitted', reason: r.why }); } catch {}
     this.b.log(`branch ${op} not permitted for ${s.name} (${r.why})`);
     return { code: 'not_permitted', message, reason: r.why, verb: r.verb, allowed: p.allowed, scope: p.scope, ...(parentName ? { parent: parentName } : {}) };
@@ -587,7 +590,7 @@ export class Branch {
         send(200, { result, board: { terminalSession: this.b.cfg.terminalSession, port: this.b.cfg.port }, caller: callerKind(caller.s), lang }); // P380: 부른 세션의 종류(OmO면 atrium 명령이 출력을 거른다)
       } catch (e) {
         if (!e.code) this.b.log(`branch ${op} failed: ${e.stack}`);
-        send(['not_parent', 'not_sub', 'not_linked', 'user_set'].includes(e.code) ? 403 : e.code === 'not_found' ? 404 : 400, { caller: callerKind(caller.s), lang, error: { code: e.code || 'error', message: e.message, ...(e.limit ? { limit: e.limit, now: e.now } : {}), ...(e.candidates ? { candidates: e.candidates } : {}), ...(e.problems ? { problems: e.problems } : {}), ...(e.parent ? { parent: e.parent } : {}) } }); // P304: 계획 가져오기의 문제 목록, 거절의 부모
+        send(['not_parent', 'not_sub', 'not_linked', 'user_set'].includes(e.code) ? 403 : e.code === 'not_found' ? 404 : 400, { caller: callerKind(caller.s), lang, error: { code: e.code || 'error', message: errText(e, lang), /* P423: 글 열쇠(text-error.mjs)가 있으면 부른 세션의 언어로 */ ...(e.limit ? { limit: e.limit, now: e.now } : {}), ...(e.candidates ? { candidates: e.candidates } : {}), ...(e.problems ? { problems: e.problems } : {}), ...(e.parent ? { parent: e.parent } : {}) } }); // P304: 계획 가져오기의 문제 목록, 거절의 부모
       }
     });
     return true;
@@ -712,7 +715,7 @@ export class Branch {
     if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', tb(lang, 'wtName', { wt: worktree }));
     // P382: Claude Code가 아닌 하네스는 판이 git worktree add로 만든 폴더에서 띄운다(child-worktree.mjs). omo는 주 체크아웃이면 경고 한 줄
     const probe = worktree || kind === 'omo' ? await gitProbe(cwd) : null;
-    const warning = omoMainWarning({ kind, worktree, probe });
+    const warning = omoMainWarning({ kind, worktree, probe, lang }); // P423: 부른 부모의 언어
     if (worktree && !probe.isRepo) throw apiError('bad_request', tb(lang, 'wtRepo', { cwd }));
     // P36: 커밋이 없는 저장소는 워크트리를 만들 곳이 없다. 판과 명령은 빈 커밋을 대신 만들지 않는다
     if (worktree && !repoHasCommit(cwd)) throw apiError('needs_commit', tb(lang, 'needsCommit', { repo: cwd.split(path.sep).join('/') }));
@@ -776,7 +779,7 @@ export class Branch {
     b.linkEvent(l, 'spawn', `atrium child ${name}${peer ? ' --peer' : ''}`, { by: 'atrium child', paneId: child.paneId, kind, depth, relation }, { quiet: true });
     // P156: 동료면 일 관계를 저장한다(출처 agent, 알림 없음: 띄운 쪽은 이 응답, 띄운 세션은 첫 요청 앞 줄로 안다)
     if (peer) this.setRelation(parent, child, 'peer', { source: 'agent', by: parent.name, quiet: true });
-    const branchNote = gw ? omoBranchNote({ kind, branch: gw.branch, name }) : null; // P382
+    const branchNote = gw ? omoBranchNote({ kind, branch: gw.branch, name, lang }) : null; // P382. P423: 부모의 언어
     const plang = noticeLang(b, parent); // P420: 부모의 언어
     const notice = [head ? headNotice({ name: child.name, kind, lang: plang }) : peer ? peerNotice({ role, name: child.name, kind, lang: plang }) : childNotice({ role, name: child.name, kind, depth, lang: plang }), warning, branchNote].filter(Boolean).join('\n'); // P116: 판의 이름과 atrium 명령. P382: OMO 경고·브랜치 표시
     b.linkEvent(l, 'role', role, { notice, via: 'command' });

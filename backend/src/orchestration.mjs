@@ -1,3 +1,4 @@
+import { textOf } from './text-error.mjs'; // P423: 거절 글(texts/board-cli.mjs)
 import { briefText } from './texts/brief.mjs'; // P418: 자체 오케스트레이션 안내문은 언어별 사전(texts/brief.mjs orch*). 끝 줄에 P364 작업 지식 찾기 한 줄
 // P296: 자체 오케스트레이션 하네스(안에서 DAG·팀·하위 에이전트를 스스로 돌리는 무거운 하네스)를 판이 받친다. 순수 함수와 표.
 // - 두 축이 세션의 실제 권한을 정한다.
@@ -113,12 +114,13 @@ export function opRefusal(perm, op, { targetId = null } = {}) {
   return null;
 }
 // 거절 글(에이전트가 읽는다)
-export function refusalText(r, { parentName = null, allowed = [] } = {}) {
+// P423: lang = 거절받는 세션의 언어(주지 않으면 ko: 옛 글 그대로). 글은 texts/board-cli.mjs
+export function refusalText(r, { parentName = null, allowed = [], lang = 'ko' } = {}) {
   const list = allowed.filter((v) => v !== 'help').map((v) => `atrium ${v}`).join(', ');
-  const p = parentName || '부모';
-  if (r.why === 'spawn') return `이 세션은 자체 오케스트레이션 하네스라 보드가 atrium ${r.verb}을 주지 않는다(하위 세션 만들기·끄기·관계 바꾸기). 안의 일은 네 하네스가 나눈다. 쓸 수 있는 명령: ${list}`;
-  if (r.why === 'target') return `너는 @${p}의 하위 오케스트레이션 세션이라 부모에게만 atrium prompt를 보낸다: atrium prompt ${p} "<글>"`;
-  return `너는 @${p}의 하위 오케스트레이션 세션이라 보드와는 부모하고만 말한다. atrium ${r.verb}은 없다. 쓸 수 있는 명령: ${list}`;
+  const p = parentName || textOf(lang, 'board.orchParent');
+  if (r.why === 'spawn') return textOf(lang, 'board.orchRefuseSpawn', { verb: r.verb, list });
+  if (r.why === 'target') return textOf(lang, 'board.orchRefuseTarget', { p });
+  return textOf(lang, 'board.orchRefuseScope', { verb: r.verb, p, list });
 }
 
 // 판 안내문(그 세션용). 줄바꿈·큰따옴표 없이(Codex -c 값, 하네스 안내문 한 줄). scope: sub | free

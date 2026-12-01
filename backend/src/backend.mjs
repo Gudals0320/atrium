@@ -31,6 +31,8 @@ import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoic
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
+import { textError } from './text-error.mjs'; // P423: 이름 규칙·추론 수준 오류 글 열쇠
+import { enText } from './board-msg.mjs'; // P423: atrium changes 줄 글을 영어 판에서 창 영어 사전 글로
 import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
@@ -1973,7 +1975,7 @@ export class Backend {
     let name = p.name;
     const prefix = shell ? 'sh' : 's';
     if (!name) { let i = 1; while (taken.has(`${prefix}${i}`)) i++; name = `${prefix}${i}`; }
-    if (!NAME_RE.test(name) || name === 'all') throw apiError('bad_request', `이름에는 영문, 숫자, -, _만 사용할 수 있습니다 (all 제외): ${name}`);
+    if (!NAME_RE.test(name) || name === 'all') throw textError('bad_request', 'board.nameBad', { name }); // P423: 글 열쇠(판 API가 판 언어로)
     if (taken.has(name)) throw keyed(apiError('name_taken', `이미 사용 중인 이름입니다: ${name}`), 'nameTaken', { name });
     // 이름 검사와 세션 등록 사이에 await가 있어, 같은 이름의 요청 둘이 함께 지나가지 않게 예약해 둔다(이슈 #1-7, branch.mjs의 pendingNames와 같은 방식)
     pending.add(name);
@@ -2090,9 +2092,9 @@ export class Backend {
     const taken = takenNames(this.sessions.values(), pending);
     let name = p.name;
     if (!name) { let i = 1; while (taken.has(`s${i}`)) i++; name = `s${i}`; }
-    if (!NAME_RE.test(name) || name === 'all') throw apiError('bad_request', `이름에는 영문, 숫자, -, _만 사용할 수 있습니다 (all 제외): ${name}`);
+    if (!NAME_RE.test(name) || name === 'all') throw textError('bad_request', 'board.nameBad', { name }); // P423: 글 열쇠(판 API가 판 언어로)
     if (taken.has(name)) throw keyed(apiError('name_taken', `이미 사용 중인 이름입니다: ${name}`), 'nameTaken', { name });
-    if (p.effort && !EFFORTS.includes(String(p.effort))) throw apiError('bad_request', `추론 수준: ${p.effort}`);
+    if (p.effort && !EFFORTS.includes(String(p.effort))) throw textError('bad_request', 'board.effortBadSpawn', { v: p.effort }); // P423
     pending.add(name);
     try {
       await this.authRelay.ensure(); // 키가 없으면 auth_relay_no_key(세션을 만들지 않는다)
@@ -2416,7 +2418,10 @@ export class Backend {
     const events = this.store.eventsAfter(since, CHANGE_KINDS);
     const nameOf = (sid) => { const s = this.sessions.get(sid); if (s) return s.name; const r = this.store.getSession(sid); return r ? r.name : null; };
     const current = new Map([...this.sessions.values()].map((s) => [s.sessionId, this.summary(s)]));
-    return { since, until: Date.now(), events: events.length, lines: summarizeChanges(events, { nameOf, current }) };
+    const lines = summarizeChanges(events, { nameOf, current });
+    // P423: 줄 글(text)은 한국어로 지어진다(창은 msg 열쇠로 번역). 영어 판이면 msg가 있는 줄을 창 영어 사전 글로(atrium changes가 text를 찍는다)
+    if (this.boardLang() !== 'ko') for (const l of lines) { const s = l.msg ? enText(l.msg) : null; if (s) l.text = s; }
+    return { since, until: Date.now(), events: events.length, lines };
   }
 
   // ---------- 세션끼리 연결(P4, ARCH 4절 F) ----------

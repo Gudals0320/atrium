@@ -166,3 +166,40 @@ test('P423 사람 atrium usage: 판 언어로 찍는다(LANG을 넘긴다, 빠�
   assert.ok(calls.length >= 1);
   for (const c of calls) assert.match(c, /,\s*LANG\)$/, c);
 });
+
+test('P423 분류에서 찾은 새는 글: OMO 거절·경고·브랜치 줄·멈춤 질문 꼬리·하위 워크트리 오류·이름 규칙·atrium changes', async () => {
+  const { refusalText } = await import('../src/orchestration.mjs');
+  const { omoMainWarning, omoBranchNote, checkWtRoot } = await import('../src/child-worktree.mjs');
+  const { askDetailText } = await import('../src/omo-record.mjs');
+  const { summarizeChanges } = await import('../src/changes.mjs');
+  const { enText } = await import('../src/board-msg.mjs');
+  for (const why of ['spawn', 'target', 'scope']) {
+    const r = { verb: 'child', why };
+    noHangul(refusalText(r, { parentName: null, allowed: ['prompt', 'done'], lang: 'en' }), 'refusal ' + why);
+  }
+  assert.equal(refusalText({ verb: 'child', why: 'target' }, { parentName: null, allowed: [] }), '너는 @부모의 하위 오케스트레이션 세션이라 부모에게만 atrium prompt를 보낸다: atrium prompt 부모 "<글>"');
+  const probe = { isRepo: true, isWorktree: false, branch: 'dev' };
+  assert.match(omoMainWarning({ kind: 'omo', probe }), /^경고: omo 하위가 주 체크아웃\(dev\)에서 뜬다/);
+  noHangul(omoMainWarning({ kind: 'omo', probe: { ...probe, branch: null }, lang: 'en' }), 'omoMainWarning en');
+  assert.equal(omoBranchNote({ kind: 'omo', branch: 'worktree-x' }), '브랜치 worktree-x는 그 하위가 done으로 닫을 때까지 OMO가 쓴다(파동 워크트리를 이 브랜치에 합친다). 그동안 이 브랜치에 커밋하거나 병합하지 않는다. 닫으면 보드가 merger(꺼져 있으면 너)에게 병합을 맡긴다.');
+  noHangul(omoBranchNote({ kind: 'omo', branch: 'worktree-x', name: 'w1', lang: 'en' }), 'omoBranchNote en');
+  const ask = { kind: 'question', deadline: Date.UTC(2026, 11, 1), questions: [{ question: 'Pick one', options: ['a (recommended)', 'b', 'c', 'd', 'e', 'f', 'g'] }, { question: 'x' }] };
+  assert.match(askDetailText(ask), /^질문: Pick one; 보기: .* 외 1개; 추천: a \(recommended\); 마감: 2026-12-01T00:00:00.000Z; 질문 2개 중 첫째$/);
+  noHangul(askDetailText(ask, { lang: 'en' }), 'askDetailText en');
+  assert.throws(() => checkWtRoot('Q:/nowhere', () => false), (e) => e.code === 'bad_worktree_root' && /드라이브가 없습니다/.test(e.message) && !HANGUL.test(textOf('en', e.textKey, e.textVars)) && e.worktreeRoot === 'Q:/nowhere');
+  assert.equal(textOf('ko', 'board.nameBad', { name: 'a b' }), '이름에는 영문, 숫자, -, _만 사용할 수 있습니다 (all 제외): a b');
+  noHangul(textOf('en', 'board.nameBad', { name: 'a b' }), 'nameBad en');
+  // atrium changes: 줄마다 msg 열쇠가 창 영어 사전에 있다(영어 판은 그 글로 바꾼다)
+  const t0 = 1000;
+  const ev = [
+    { kind: 'state', sessionId: 's1', t: t0, data: { from: 'working', to: 'waiting', ask: { kind: 'permission', tool: 'Bash' } } },
+    { kind: 'state', sessionId: 's2', t: t0, data: { from: 'working', to: 'trust_wait' } },
+    { kind: 'state', sessionId: 's3', t: t0, data: { from: 'working', to: 'error' } },
+    { kind: 'state', sessionId: 's4', t: t0, data: { from: 'ready', to: 'exited', exit: { kind: 'user' } } },
+    { kind: 'turn_interrupted', sessionId: 's5', t: t0, data: { prompt: 'do x', state: 'working' } },
+    { kind: 'closed', sessionId: 's6', t: t0, data: { reason: 'killed' } },
+    { kind: 'terminal_disconnected', sessionId: null, t: t0, data: {} },
+    { kind: 'backend_started', sessionId: null, t: t0, data: { previousRun: { lastHeartbeatAt: 1, downMs: 3000 } } },
+  ];
+  for (const l of summarizeChanges(ev, { nameOf: (s) => s })) { assert.ok(l.msg, l.kind + ' msg'); const s = enText(l.msg); assert.ok(s, l.kind + ': ' + JSON.stringify(l.msg)); noHangul(s, l.kind); }
+});
