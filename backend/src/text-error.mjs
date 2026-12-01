@@ -6,8 +6,9 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS as CANVAS } from './texts/canvas.mjs';
 import { TEXTS as LAUNCHERS } from './texts/launchers.mjs';
 import { TEXTS as SETTINGS } from './texts/settings.mjs';
+import { TEXTS as ITEMS } from './texts/items.mjs'; // P423: 메모·칸반·출력 저장
 
-const AREAS = { canvas: makeT(CANVAS, 'canvas'), launchers: makeT(LAUNCHERS, 'launchers'), settings: makeT(SETTINGS, 'settings') };
+const AREAS = { canvas: makeT(CANVAS, 'canvas'), launchers: makeT(LAUNCHERS, 'launchers'), settings: makeT(SETTINGS, 'settings'), items: makeT(ITEMS, 'items') };
 // 글 하나: ref는 '영역.열쇠'
 export function textOf(lang, ref, vars = {}) {
   const i = String(ref).indexOf('.');

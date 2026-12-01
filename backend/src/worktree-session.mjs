@@ -34,7 +34,7 @@ import { predictTrust, repoHasCommit } from './launch.mjs';
 import { shownName } from './session-label.mjs';
 import { deriveState } from './state.mjs';
 import { relationHeader } from './branch-relations.mjs';
-import { PS_DONE_TAIL } from './work-units.mjs';
+import { psDoneTail } from './work-units.mjs';
 import { readMergeConfig, workCwd, short } from './merger.mjs';
 import { relaunchInWorktree } from './branch.mjs';
 import { clip, dropBoardHead, BOARD_PREFIX } from './text.mjs';
@@ -52,7 +52,7 @@ const newId = (p, n = 3) => p + crypto.randomBytes(n).toString('hex');
 const slash = (p) => (p ? String(p).split(path.sep).join('/') : p);
 const t = makeT(TEXTS, 'worktree');
 const H = (s) => BOARD_PREFIX + ' ' + s; // 판 알림 줄
-const psTail = (lang) => (langOf(lang) === 'ko' ? PS_DONE_TAIL : t('en', 'mr.psTail')); // ko는 work-units.mjs 한 원본
+const psTail = (lang) => psDoneTail(langOf(lang)); // P423: 두 언어 모두 work-units.mjs 한 원본(texts/work.mjs psDoneTail)
 
 export { WT_NAME_RE, wtBranch, autoName, nameFromPrompt } from './worktree-names.mjs';
 export const WT_ORIGIN = 'merge_request';

@@ -3,6 +3,7 @@
 // I4 칸반 노드도 같은 자리 규칙을 쓴다(kanban.mjs).
 import crypto from 'node:crypto';
 import { m as mk, confirmResult } from './msg.mjs'; // P16: 화면 글 열쇠
+import { textError, textOf } from './text-error.mjs'; // P423: 오류 글 사전(items, 판 API가 판 언어로 다시 짓는다)
 
 export const MEMO = { w: 360, h: 240, minW: 120, minH: 80, maxText: 20000 };
 const GAP = 40;
@@ -25,9 +26,9 @@ export function placeAt(ctx, size, wsKey, near) {
 // 자리·크기 값 고르기(숫자만, 크기는 최소값 이상)
 export function geometry(p, base, min = MEMO) {
   const f = {};
-  for (const k of ['x', 'y']) if (p[k] !== undefined) { const v = Number(p[k]); if (!Number.isFinite(v)) throw Object.assign(new Error(`${k}는 숫자`), { code: 'bad_request' }); f[k] = Math.round(v); }
-  if (p.w !== undefined) { const v = Number(p.w); if (!Number.isFinite(v)) throw Object.assign(new Error('w는 숫자'), { code: 'bad_request' }); f.w = Math.max(min.minW, Math.round(v)); }
-  if (p.h !== undefined) { const v = Number(p.h); if (!Number.isFinite(v)) throw Object.assign(new Error('h는 숫자'), { code: 'bad_request' }); f.h = Math.max(min.minH, Math.round(v)); }
+  for (const k of ['x', 'y']) if (p[k] !== undefined) { const v = Number(p[k]); if (!Number.isFinite(v)) throw textError('bad_request', 'items.notNumber', { k }); f[k] = Math.round(v); }
+  if (p.w !== undefined) { const v = Number(p.w); if (!Number.isFinite(v)) throw textError('bad_request', 'items.notNumber', { k: 'w' }); f.w = Math.max(min.minW, Math.round(v)); }
+  if (p.h !== undefined) { const v = Number(p.h); if (!Number.isFinite(v)) throw textError('bad_request', 'items.notNumber', { k: 'h' }); f.h = Math.max(min.minH, Math.round(v)); }
   return { ...base, ...f };
 }
 
@@ -41,12 +42,12 @@ export class Memos {
   }
   find(ref) {
     const m = ref && this.ctx.store.getMemo(String(ref));
-    if (!m) throw this.ctx.apiError('not_found', `메모를 찾을 수 없습니다: ${ref}`);
+    if (!m) throw textError('not_found', 'items.memoNotFound', { ref });
     return m;
   }
   text(t) {
     const s = String(t ?? '').replace(/\r\n?/g, '\n');
-    if (s.length > MEMO.maxText) throw this.ctx.apiError('bad_request', `메모는 ${MEMO.maxText}자까지`);
+    if (s.length > MEMO.maxText) throw textError('bad_request', 'items.memoTooLong', { max: MEMO.maxText });
     return s;
   }
 
@@ -78,7 +79,7 @@ export class Memos {
   // memo.delete { memo, confirm? }. 글이 있는 메모는 확인을 받는다(되돌릴 수 없다)
   delete(p) {
     const m = this.find(p.memo);
-    if (m.text.trim() && !p.confirm) return confirmResult(`메모(${m.text.trim().split('\n')[0].slice(0, 40)}…)를 삭제합니다. 이 작업은 되돌릴 수 없습니다.`, mk('memoDelete', { text: m.text.trim().split('\n')[0].slice(0, 40) }));
+    if (m.text.trim() && !p.confirm) return confirmResult(textOf('ko', 'items.memoDelete', { text: m.text.trim().split('\n')[0].slice(0, 40) }), mk('memoDelete', { text: m.text.trim().split('\n')[0].slice(0, 40) }));
     this.ctx.store.deleteMemo(m.memoId);
     this.ctx.broadcast('memo.removed', { memoId: m.memoId });
     return { deleted: true, memoId: m.memoId };

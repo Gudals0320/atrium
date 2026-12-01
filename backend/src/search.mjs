@@ -2,7 +2,10 @@
 // 대화 기록 파일 전체는 뒤지지 않는다(PLAN 열린 결정). 결과는 세션마다 하나(가장 잘 맞은 곳)와 워크스페이스 이름.
 // P6c: 출력(hook이 없는 세션의 화면 답), 메모 노드, 칸반(제목, 열, 카드)도 찾는다. 메모·칸반은 노드마다 하나.
 
-export const FIELD_LABEL = { name: '이름', workspace: '프로젝트', ask: '질문', prompt: '요청', answer: "응답", history: "이전 요청", reply: "이전 응답", linked: "받은 요청", output: '출력', memo: '메모 카드', kanban: '칸반', card: '카드' };
+import { textOf } from './text-error.mjs'; // P423: 칸 이름·빈 메모 글(items 사전)
+
+export const FIELD_LABEL = textOf('ko', 'items.fieldLabels'); // ko 꼴(옛 이름). P423: 결과의 label은 lang(판 언어)으로
+const labelsOf = (lang) => textOf(lang, 'items.fieldLabels');
 const WEIGHT = { name: 100, ask: 80, prompt: 60, workspace: 45, answer: 40, linked: 35, history: 30, reply: 25, output: 25, memo: 50, kanban: 55, card: 50 };
 
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
@@ -30,7 +33,8 @@ export function matchScore(text, q) {
 // sessions: [{ sessionId, name, workspaceKey, ask, lastPrompt, lastAnswer, state }], workspaces: [{ key, name }]
 // texts: [{ sessionId, field, text, t }](판 기록에서 미리 고른 글), limit
 // → [{ kind: 'session' | 'workspace', sessionId?, workspaceKey, name, field, label, snippet, score, hits }]
-export function searchBoard({ q, sessions = [], workspaces = [], texts = [], limit = 20 }) {
+export function searchBoard({ q, sessions = [], workspaces = [], texts = [], limit = 20, lang = 'ko' }) {
+  const FIELD_LABEL = labelsOf(lang); // P423
   const query = norm(q);
   if (!query) return [];
   const wsName = new Map(workspaces.map((w) => [w.key, w.name]));
@@ -60,14 +64,15 @@ export function searchBoard({ q, sessions = [], workspaces = [], texts = [], lim
 
 // 메모 노드와 칸반 노드에서 찾는다(P6c). memos: store.memos(), kanbans: store.kanbans()
 // → [{ kind: 'memo' | 'kanban', memoId | kanbanId, cardId?, workspaceKey, name, field, label, snippet, score, hits }]
-export function searchItems({ q, memos = [], kanbans = [], limit = 20 }) {
+export function searchItems({ q, memos = [], kanbans = [], limit = 20, lang = 'ko' }) {
+  const FIELD_LABEL = labelsOf(lang); // P423
   const query = norm(q);
   if (!query) return [];
   const out = [];
   const firstLine = (t) => norm(String(t || '').split('\n').find((l) => l.trim()) || '').replace(/^#+\s*/, '').slice(0, 60);
   for (const m of memos) {
     const s = matchScore(m.text, query);
-    if (s) out.push({ kind: 'memo', memoId: m.memoId, workspaceKey: m.workspaceKey || null, name: firstLine(m.text) || '(빈 메모)', field: 'memo', label: FIELD_LABEL.memo, snippet: snippet(m.text, query), score: WEIGHT.memo * s, hits: 1 });
+    if (s) out.push({ kind: 'memo', memoId: m.memoId, workspaceKey: m.workspaceKey || null, name: firstLine(m.text) || textOf(lang, 'items.emptyMemo'), field: 'memo', label: FIELD_LABEL.memo, snippet: snippet(m.text, query), score: WEIGHT.memo * s, hits: 1 });
   }
   for (const k of kanbans) {
     let best = null, hits = 0;

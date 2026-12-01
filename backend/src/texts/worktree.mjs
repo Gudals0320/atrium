@@ -9,8 +9,6 @@ export const TEXTS = {
     'quick.how': ({ branch }) => `This session works in the worktree of branch ${branch}. Commit your work to this branch. When a person presses "Hand off merge" on the board, the board asks for a done report and hands the merge to the merger.`,
     'mr.rel': ({ unitId, head }) => `Relationship: a person handed off the merge of this session on the board (task ${unitId}, report to ${head ? '@' + head : 'the person'}. See the current task: \`atrium item\`).`,
     'mr.do': ({ tail }) => 'Commit all your work to this branch, then close with `atrium done ok "<report>"`: the branch, the last commit, the tests you ran and their results, and one line on what the user gets. If there is nothing to commit or it cannot be handed off now, `atrium done failed "<reason>"`.' + (tail ? ' ' + tail : ''),
-    // work-units.mjs PS_DONE_TAIL(한국어)의 영어판. 한국어 판은 PS_DONE_TAIL을 그대로 쓴다
-    'mr.psTail': 'Put a report with several lines or double quotes in a file and pass it with `atrium done ok --file <path>`.',
     'mr.merger': 'When you close it, the board puts you to sleep and hands the merge to the merger. Once merged, the board closes and archives this session.',
     'mr.head': ({ head }) => `The merger is off for this repo, so when you close it the board sends the done report to @${head} and @${head} merges it.`,
     'mr.spec': ({ branch, target, tip, ahead, dirty }) => `Merge handoff: ${q(branch)} → ${q(target)}\n\n- Last commit ${tip}, ${q(ahead)} commit(s) ahead of ${q(target)}, ${q(dirty)} uncommitted change(s)\n- If there are uncommitted changes, commit them, run the tests, then write the done report.`,

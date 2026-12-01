@@ -537,7 +537,7 @@ export default {
     on: '켬',
     off: '끔',
     language: '언어',
-    languageHint: '선택한 언어를 화면에 바로 적용합니다.',
+    languageHint: '선택한 언어를 화면에 바로 적용합니다. atrium 명령과 이후 띄우는 세션도 이 언어를 따르고, 이미 뜬 세션은 띄울 때의 언어를 유지합니다.',
     trayName: '창을 닫아도 알림 받기',
     autoOpenName: 'Git 저장소 자동 열기',
     claudeModelHint: '비우면 Claude Code의 기본 모델을 사용합니다.',
@@ -3738,5 +3738,9 @@ export default {
       pull_error: '꺼내지 못함',
       user_typing: '터미널에 친 글이 있어 손대지 않음',
     },
+  },
+  // P423: 옛 이름 판 옮기기에서 옮기지 못한 파일(트레이 알림 몸통·메뉴, backend rename-migrate problemItems)
+  p423: {
+    migrationMoveFailed: '옮기지 못한 파일 {n}개 (이전 폴더에 유지): {names}',
   },
 };

@@ -1688,7 +1688,7 @@ export class Backend {
 
   migrationView() {
     const m = this.migration;
-    return m ? { from: m.from, to: m.to, data: m.data, problems: m.problems, fixed: m.fixed } : null;
+    return m ? { from: m.from, to: m.to, data: m.data, problems: m.problems, problemItems: m.problemItems || [], fixed: m.fixed } : null; // P423: problemItems(창 열쇠)
   }
 
   // C2·C3: 터미널의 현재 상태로 판을 다시 맞추고, 놓친 hook은 대화 기록에서 메운다

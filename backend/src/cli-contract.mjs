@@ -147,7 +147,7 @@ export const WAIT_STATUS = ['done', 'idle', 'waiting', 'timeout', 'failed', 'unc
 
 // P156: 띄울 때 관계를 고르는 안내(짧은 help, --long, 스킬, 판의 짧은 안내가 같은 뜻을 말한다)
 // P360: 되살리기·갈라 열기는 사람이 시킬 때만(스킬·판 안내문·help가 같은 뜻)
-export const REVIVE_RULE = '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만).';
+export const REVIVE_RULE = tc('ko', 'reviveRule'); // P423: 글은 texts/contract.mjs 한 곳(ko 꼴, 옛 이름)
 // P364: 막혔을 때 스스로 찾기(판 안내문·help·스킬이 같은 뜻. 하네스 안내문은 큰따옴표 없는 꼴)
 // P368: 시작할 때 한 번 찾고 막히면 다시(사용자 결정 2026-11-26: 시작 전에 찾은 쪽이 같은 품질에 시간·토큰을 약 15% 덜 썼다)
 export const KNOW_RULE = briefText('ko', 'knowRule');
@@ -164,7 +164,7 @@ export const RELATION_HELP = relationHelpOf('ko');
 // P419: 동료에게 보낼 때의 짧은 꼴(atrium child·me 출력), 그 언어로
 export const peerRuleShortOf = (lang = 'ko') => briefText(langOf(lang), 'peerRuleShort');
 // 한국어는 상수 그대로, 영어는 사전의 영어 꼴(KNOW_RULE·KNOW_HINT_RULE은 U2 사전, REVIVE_RULE은 이 단위 사전)
-const ruleOf = (lang, ko, key) => (langOf(lang) === 'ko' ? ko : key === 'reviveRule' ? tc(lang, key) : briefText(lang, key));
+const ruleOf = (lang, ko, key) => (key === 'reviveRule' ? tc(lang, key) : langOf(lang) === 'ko' ? ko : briefText(lang, key)); // P423: reviveRule은 두 언어 모두 사전
 
 // P296: 그 세션이 쓸 수 있는 동사만(allowed null = 모두). perm: { orchestrates, scope, allowed } | null. P419: lang은 글의 언어
 export const verbsFor = (allowed = null, lang = 'ko') => { const all = langOf(lang) === 'ko' ? VERBS : verbsOf(lang); return allowed ? all.filter((v) => allowed.includes(v.name)) : all; };

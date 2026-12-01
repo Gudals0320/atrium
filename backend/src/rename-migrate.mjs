@@ -131,7 +131,7 @@ export async function migrateLegacyData(cfg, { log = () => {}, shutdown = shutdo
   if (!lg) return null;
   const from = lg.dataDir, to = cfg.dataDir;
   if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase()) return null;
-  const res = { from, to, at: Date.now(), data: 'none', problems: [] };
+  const res = { from, to, at: Date.now(), data: 'none', problems: [], problemItems: [] }; // P423: problemItems = 창 열쇠와 값(트레이가 창 언어로 짓는다). problems는 로그용 한국어 글
   const marked = fs.existsSync(path.join(from, MARKER));
   const hasOld = fs.existsSync(path.join(from, 'board.db')) && !marked;
   if (fs.existsSync(cfg.dbFile)) res.data = 'already';
@@ -145,6 +145,7 @@ export async function migrateLegacyData(cfg, { log = () => {}, shutdown = shutdo
     try { res.move = moveDataDir(from, to, rename ? { rename } : {}); }
     catch (e) { log(`rename: data move failed ${e.message}`); throw e; }
     res.data = 'moved';
+    if (res.move.failed.length) res.problemItems.push({ key: 'p423.migrationMoveFailed', vars: { n: res.move.failed.length, names: res.move.failed.map((f) => f.name).slice(0, 5).join(', ') } });
     if (res.move.failed.length) res.problems.push(`옮기지 못한 파일 ${res.move.failed.length}개 (이전 폴더에 유지): ${res.move.failed.map((f) => f.name).slice(0, 5).join(', ')}`);
     fs.mkdirSync(from, { recursive: true });
     fs.writeFileSync(path.join(from, MARKER), JSON.stringify({ movedTo: to, at: res.at, method: res.move.method, copied: res.move.copied, failed: res.move.failed, note: "이 보드의 데이터를 Atrium으로 이전했습니다. 이 폴더에 남은 파일은 삭제해도 됩니다." }, null, 2));

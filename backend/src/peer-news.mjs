@@ -98,7 +98,7 @@ export class PeerNews {
     if (text.length > NEWS_LOG_MAX) throw apiError('too_long', t(L, 'news.logTooLong', { n: text.length, max: NEWS_LOG_MAX }));
     // 판 알림 머리 막기: ko는 work-units.mjs checkAgentText 글 그대로, en은 이 파일의 글(checkAgentText 글이 아직 한국어 고정이라)
     if (L === 'en' && startsAsBoardNotice(text)) throw apiError('board_prefix', t(L, 'news.logBoardPrefix'));
-    checkAgentText(text, t(L, 'news.logWhat'));
+    checkAgentText(text, 'note', L); // P423: 열쇠와 부른 세션의 언어(ko 글은 그대로)
     const r = this.add(caller, { kind: 'log', text });
     return { id: r.id, at: r.at, chars: text.length };
   }

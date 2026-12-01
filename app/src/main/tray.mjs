@@ -258,7 +258,8 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
 
   // P18: 옛 이름(multitask) 판을 옮기다 생긴 문제를 툴팁·메뉴에 두고, 처음 한 번 알림을 띄운다
   function noteMigration(m) {
-    const problems = (m && m.problems) || [];
+    // P423: 열쇠가 있으면 창 언어로 짓는다(백엔드의 problems는 한국어 글이라 영어 판에 그대로 보이던 것)
+    const problems = m && Array.isArray(m.problemItems) && m.problemItems.length ? m.problemItems.map((x) => tr(x.key, x.vars)) : (m && m.problems) || [];
     st.migration = problems.length ? tr('tray.migrationProblems', { list: problems.join(' / ') }) : null;
     if (problems.length) log(`tray migration problems ${JSON.stringify(problems)}`);
     if (problems.length && !st.migrationNoted && Notification.isSupported()) {

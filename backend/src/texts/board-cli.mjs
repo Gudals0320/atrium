@@ -80,6 +80,11 @@ export const TEXTS = {
     avItemNotSub: ({ name }) => `--item attaches only to work handed to a sub-worker. @${name} is not your task sub (peer or independent), so no task is created. Not sent.`,
     avBriefNotSub: ({ name }) => `--brief attaches only to work handed to a sub-worker. @${name} is not your task sub (peer or independent), so no task is created. Not sent.`,
     avAnswerCmd: ({ name }) => `atrium answer ${name} <n|"text">`,
+    // P423: 떼기·독립 오류(Branch detach·independent). 사람이 판에서 하면 판 언어, --head 길이면 그 세션의 언어
+    detachNoParent: ({ name }) => `@${name} has no parent.`,
+    detachGated: ({ name }) => `@${name} is restarting into its worktree after the trust question. Detach it after it is up.`,
+    indepNoParent: ({ name }) => `@${name} has no parent (session above).`,
+    indepGated: ({ name }) => `@${name} is restarting into its worktree after the trust question. Make it independent after it is up.`,
   },
   ko: {
     'hc.modelIgnored': ({ kind, model }) => '--model ' + model + '는 무시했다: ' + kind + '는 모델을 인자로 받지 않는다(' + kind + ' 안 /model 또는 ' + kind + ' 설정을 따른다).',
@@ -156,5 +161,9 @@ export const TEXTS = {
     avItemNotSub: ({ name }) => `--item은 하위 워커에게 맡기는 일에만 붙는다. @${name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`,
     avBriefNotSub: ({ name }) => `--brief는 하위 워커에게 맡기는 일에만 붙는다. @${name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`,
     avAnswerCmd: ({ name }) => `atrium answer ${name} <번호|"글">`,
+    detachNoParent: ({ name }) => `@${name}에게는 부모가 없습니다.`,
+    detachGated: ({ name }) => `@${name}은 신뢰 질문을 지나 워크트리로 다시 뜨는 중입니다. 다 뜬 뒤에 떼세요.`,
+    indepNoParent: ({ name }) => `@${name}에게는 부모(위 세션)가 없습니다.`,
+    indepGated: ({ name }) => `@${name}은 신뢰 질문을 지나 워크트리로 다시 뜨는 중입니다. 다 뜬 뒤에 독립으로 두세요.`,
   },
 };

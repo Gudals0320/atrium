@@ -1,5 +1,5 @@
 // P419 atrium know 글 사전(know-core.mjs: 오류, 결과 꼬리표, 단위 나열의 how, 출력 머리·꼬리 줄). ko 값은 P364·P371·P388·P408 한국어 글 그대로
-// 걷어냄·대체됨 → 지금(know-text.mjs retiredFlags·supersededLine)은 여기 없다
+// P423: 가림 표시(know-text.mjs maskLine), 걷어냄·대체됨 → 지금(retiredFlags·supersededLine), 판 DB 카드 글의 칸 이름(know-sources.mjs decisionText), 사람 API 오류도 여기
 export const TEXTS = {
   en: {
     errWorkerEnded: ({ msg }) => `The index job ended: ${msg}`,
@@ -51,6 +51,12 @@ export const TEXTS = {
     tail: 'Source: atrium know open <pointer> [--context n], or open the file directly',
     building: ({ done, total, eta }) => `The index is still being built (${done}/${total} files). Searched what is built so far. The board keeps building in the background; ask again in about ${eta}s`,
     self: ({ unit, hidden }) => `Left out ${hidden} places from your own unit ${unit} (add them with --self)`,
+    maskSpeech: '[conversation quote hidden]',
+    maskQuote: '[quote hidden]',
+    flagRetired: ({ date, pointer }) => `retired (${date}${pointer ? `, ${pointer}` : ''})`,
+    supersededNow: ({ now, pointer, scope }) => `superseded → now: ${now}${pointer ? ` (${pointer})` : ''}${scope ? ` [${scope}]` : ''}`,
+    dbOptions: 'Options', dbContext: 'Context', dbCommand: 'Command', dbUser: 'User',
+    errUnknownWs: "Don't know the workspace (give workspace)",
   },
   ko: {
     errWorkerEnded: ({ msg }) => `색인 작업이 끝났다: ${msg}`,
@@ -102,5 +108,11 @@ export const TEXTS = {
     tail: '원문: atrium know open <포인터> [--context n] 또는 그 파일을 직접 연다',
     building: ({ done, total, eta }) => `색인을 아직 짓는 중이다(파일 ${done}/${total}곳). 지금까지 지은 만큼에서 찾았다. 판이 뒤에서 이어 지으니 ${eta}초쯤 뒤 다시 묻는다`,
     self: ({ unit, hidden }) => `자기 단위 ${unit}의 것 ${hidden}곳은 뺐다(--self로 넣는다)`,
+    maskSpeech: '[대화 인용 생략]',
+    maskQuote: '[인용 생략]',
+    flagRetired: ({ date, pointer }) => `걷어냄(${date}${pointer ? `, ${pointer}` : ''})`,
+    supersededNow: ({ now, pointer, scope }) => `대체됨 → 지금: ${now}${pointer ? ` (${pointer})` : ''}${scope ? ` [${scope}]` : ''}`,
+    dbOptions: '보기', dbContext: '맥락', dbCommand: '명령', dbUser: '사용자',
+    errUnknownWs: '워크스페이스를 모른다(workspace를 준다)',
   },
 };

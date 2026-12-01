@@ -248,7 +248,7 @@ export function sinceOf(s, lang = 'ko') {
 
 // 판 API(사람·창): know.query·know.open·know.unit·know.build·know.usage
 export function knowHandlers(b) {
-  const ws = async (p) => { const w = await b.resolveWorkspace(p && p.workspace); const row = w && b.store.getWorkspace(w.key); if (!row || !row.root) throw kerr('not_found', '워크스페이스를 모른다(workspace를 준다)'); return { key: w.key, root: row.root }; };
+  const ws = async (p) => { const w = await b.resolveWorkspace(p && p.workspace); const row = w && b.store.getWorkspace(w.key); if (!row || !row.root) throw kerr('not_found', TK(boardLangOfBackend(b), 'errUnknownWs')); /* P423: 사람 API는 판 언어 */ return { key: w.key, root: row.root }; };
   const call = async (action, p = {}) => b.know.handle({ ...p, action }, { workspace: await ws(p) });
   return {
     'know.query': (p) => call('search', p),

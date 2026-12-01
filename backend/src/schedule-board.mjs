@@ -85,7 +85,7 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     }
     const text = o.text == null ? '' : String(o.text);
     if (!text.trim()) throw err('bad_request', T(lang, 'verb.noText'));
-    checkAgentText(text, T(lang, 'verb.textLabel'));
+    checkAgentText(text, 'schedule', lang); // P423: 열쇠와 부른 세션의 언어
     let t = caller;
     const ref = o.to == null || o.to === true ? '' : String(o.to).trim().replace(/^@/, '');
     if (o.to === true) throw err('bad_request', T(lang, 'verb.toEmpty'));

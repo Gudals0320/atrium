@@ -537,7 +537,7 @@ export default {
     on: 'On',
     off: 'Off',
     language: 'Language',
-    languageHint: 'Changes the screen at once',
+    languageHint: 'Changes the screen at once. The atrium command and sessions started after this follow it too; running sessions keep the language they started with.',
     trayName: 'Tray mode',
     autoOpenName: 'Find repos',
     claudeModelHint: 'Blank uses the Claude Code default',
@@ -3734,5 +3734,9 @@ export default {
       pull_error: 'could not pull it back',
       user_typing: 'someone typed in the terminal, left alone',
     },
+  },
+  // P423: files the old-name board move could not move (tray notification body and menu, backend rename-migrate problemItems)
+  p423: {
+    migrationMoveFailed: 'Could not move {n} files (kept in the old folder): {names}',
   },
 };

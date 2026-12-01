@@ -733,7 +733,7 @@ export class Branch {
     const effortPlan = otherEffort ? effortArgsOf(kind, otherEffort, other.args) : null;
     const prompt = o.prompt == null ? null : String(o.prompt);
     if (prompt != null && !prompt.trim()) throw apiError('bad_request', tb(lang, 'firstEmpty'));
-    if (prompt != null) checkAgentText(prompt, '첫 요청'); // P180: 판 알림 머리로 시작할 수 없다
+    if (prompt != null) checkAgentText(prompt, 'firstRequest', lang); // P180: 판 알림 머리로 시작할 수 없다. P423: 부른 세션의 언어
     const taken = takenNames(b.sessions.values(), [...this.pendingNames]); // P66: 판의 이름(label)도 피한다
     const name = childName({ want: o.name ? String(o.name) : null, parentName: parent.name, taken, lang });
     const promptText = prompt;
@@ -1010,7 +1010,7 @@ export class Branch {
     if (!ref) throw apiError('bad_request', tb(lang, 'wakeName'));
     const t = [...b.sessions.values()].find((x) => x.name === ref || x.agentName === ref || x.sessionId === ref);
     if (!t) throw apiError('not_found', tb(lang, 'notFound', { ref }));
-    if (o.prompt != null && String(o.prompt).trim()) checkAgentText(String(o.prompt), '지시'); // P180
+    if (o.prompt != null && String(o.prompt).trim()) checkAgentText(String(o.prompt), 'instruction', lang); // P180. P423: 부른 세션의 언어
     // P500: --item은 깨우며 맡기는 일에만(일이 만들어지거나 열린 일에 붙을 때). 깨우기 전에 고르고 못 고르면 깨우지 않고 거절한다
     let lane = null, lanePlan = null;
     if (o.items != null) {
@@ -1212,8 +1212,9 @@ export class Branch {
     if (by === 'user') return this.independent(s, { notify });
     const b = this.b;
     const pid = s.parentSessionId;
-    if (!pid) throw apiError('no_parent', `@${s.name}에게는 부모가 없습니다.`);
-    if (this.gated(s.sessionId) || this.passing.has(s.sessionId)) throw apiError('gated', `@${s.name}은 신뢰 질문을 지나 워크트리로 다시 뜨는 중입니다. 다 뜬 뒤에 떼세요.`);
+    const lang = this.callerLang(s); // P423: --head 길(그 세션의 언어)
+    if (!pid) throw apiError('no_parent', tb(lang, 'detachNoParent', { name: s.name }));
+    if (this.gated(s.sessionId) || this.passing.has(s.sessionId)) throw apiError('gated', tb(lang, 'detachGated', { name: s.name }));
     const parent = b.sessions.get(pid) || null;
     const pname = parent ? parent.name : (this.rowOf(pid) || {}).name || '?';
     const info = this.info.get(s.sessionId) || null;
@@ -1247,8 +1248,9 @@ export class Branch {
   independent(s, { notify = true } = {}) {
     const b = this.b;
     const pid = this.relIndex().workParentOf(s.sessionId);
-    if (!pid) throw apiError('no_parent', `@${s.name}에게는 부모(위 세션)가 없습니다.`);
-    if (this.gated(s.sessionId) || this.passing.has(s.sessionId)) throw apiError('gated', `@${s.name}은 신뢰 질문을 지나 워크트리로 다시 뜨는 중입니다. 다 뜬 뒤에 독립으로 두세요.`);
+    const lang = boardLangOfBackend(b); // P423: 사람이 판에서(판 언어)
+    if (!pid) throw apiError('no_parent', tb(lang, 'indepNoParent', { name: s.name }));
+    if (this.gated(s.sessionId) || this.passing.has(s.sessionId)) throw apiError('gated', tb(lang, 'indepGated', { name: s.name }));
     const parent = b.sessions.get(pid) || null;
     const row = this.rowOf(pid) || {};
     const pname = parent ? shownName(parent) : row.name || '?';
