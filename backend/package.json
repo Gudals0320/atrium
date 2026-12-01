@@ -15,6 +15,7 @@
   "scripts": {
     "backend": "node src/main.mjs",
     "check:skill": "node tools/check-skill.mjs",
+    "check:hangul": "node tools/check-hangul.mjs",
     "test": "node ../scripts/test-tmp.mjs test/*.test.mjs"
   },
   "dependencies": {

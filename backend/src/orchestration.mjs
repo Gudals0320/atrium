@@ -125,7 +125,7 @@ export function refusalText(r, { parentName = null, allowed = [] } = {}) {
 export function orchPromptLines(scope) {
   // P297 실시험: 보통 안내문의 "다른 에이전트에게는 atrium prompt로만" 줄이 하네스 안 위임(delegate_task)을 막았다. 그래서 하네스 안 오케스트레이션을 분명히 허락한다
   const head = '너는 Atrium 보드가 띄운 세션 안에서 돈다. 이 세션은 자체 오케스트레이션 하네스다: 일은 평소처럼 하네스 안에서 나눠 돌린다(하위 에이전트, 위임, DAG, 팀 모두 하네스의 방식대로 쓴다). atrium 명령은 보드와 말할 때만 쓴다(보드의 다른 세션에게 보내기, 맡은 일 보고 atrium done). 보드는 하위 세션을 만들어 주지 않는다(atrium child 없음). 하위로 내려가는 작업은 네가 하네스 안에서 서브에이전트를 만들어 나눠 맡긴다. 보드에서 하위 세션을 만들 필요가 없다.'; // P309: 사용자 요청 문장
-  const tail = '[Atrium 보드]로 시작하는 글은 보드 알림이다. 지금 쓸 수 있는 atrium 명령은 `atrium help`가 보인다(관계가 바뀌면 달라진다). 보드에 없는 명령은 보드가 거절한다. ' + KNOW_RULE_PLAIN; // P364: 읽기만이라 어느 범위든
+  const tail = '[Atrium](예전 [Atrium 보드] 등도)로 시작하는 글은 보드 알림이다. 지금 쓸 수 있는 atrium 명령은 `atrium help`가 보인다(관계가 바뀌면 달라진다). 보드에 없는 명령은 보드가 거절한다. ' + KNOW_RULE_PLAIN; // P364: 읽기만이라 어느 범위든
   if (scope === 'sub') return [head,
     '너는 보드에서 부모 세션의 하위다. 보드와는 셸의 atrium 명령으로 부모하고만 말한다: 맡은 일 보기 `atrium item`, 부모에게 묻거나 넘기기 `atrium prompt <부모 이름> <따옴표로 묶은 글>`(부모 이름은 `atrium me`), 끝나면 `atrium done ok|failed <따옴표로 묶은 보고>`로 닫는다. 읽기 전용 `atrium me`·`atrium usage`. 사람에게 물을 것도 하네스의 질문 도구(Ask user 등) 대신 `atrium prompt <부모 이름> <따옴표로 묶은 질문>`로 부모에게 묻는다(부모가 정하거나 사람에게 올린다).',
     tail];

@@ -141,7 +141,7 @@ test('P257 문서 자리: 따로 받은 문서 저장소(docs/.git), 옛 예산 
 test('P257 한 줄 경고: 판 알림 꼴 한 줄, 앞의 둘과 수, 상한', async () => {
   const many = { problems: Array.from({ length: 6 }, (_, i) => ({ code: 'c' + i, file: 'f' + i, text: 'x', short: '문제 ' + i + ' ' + '가'.repeat(120) })) };
   const line = warnLine(many);
-  assert.ok(line.startsWith('[Atrium 보드] 문서 점검(막지 않는다): '));
+  assert.ok(line.startsWith('[Atrium] 문서 점검(막지 않는다): '));
   assert.ok(!line.includes('\n')); assert.ok(line.length <= WARN_MAX);
   const two = warnLine({ problems: many.problems.slice(0, 3).map((p) => ({ ...p, short: '짧음' })) });
   assert.match(two, /짧음; 짧음 외 1개\. 자세히: atrium docs$/);
@@ -152,7 +152,7 @@ test('P257 짧은 규칙: 길이와 내용(규칙 묶음 2천 자 이하, 한 �
   assert.ok(rules.length <= 2000 && rules.length >= 200, String(rules.length));
   for (const w of ['BRIEF', 'ARCH', 'PLAN', '지금 / 다음 / 열린 결정', '합쳐진 뒤', '보고만', 'ARCH·PLAN과 다르면']) assert.ok(rules.includes(w), w);
   assert.ok(!rules.includes('\n'));
-  assert.ok(DOC_DONE_LINE.startsWith('[Atrium 보드] ') && DOC_DONE_LINE.length < 200);
+  assert.ok(DOC_DONE_LINE.startsWith('[Atrium] ') && DOC_DONE_LINE.length < 200);
   const tail = workerTail('docs');
   assert.match(tail, /문서\(docs\/\)는 고치지 않고 바꿀 문장을 done 보고에 적는다/);
   const h = unitHeader({ parent: 'lead', unitId: 'u1', docs: tail });
@@ -285,7 +285,7 @@ test('P257 판: 첫 위임에 .atrium/(git 밖), 일 머리에 문서 한 마디
     assert.ok(notice.includes(report));
     assert.ok(notice.includes(docRules('docs')), '첫 done에는 규칙 묶음');
     const warn = notice.split('\n').pop();
-    assert.match(warn, /^\[Atrium 보드\] 문서 점검\(막지 않는다\): ARCH\.md [\d,]+자 > 5\. 자세히: atrium docs$/);
+    assert.match(warn, /^\[Atrium\] 문서 점검\(막지 않는다\): ARCH\.md [\d,]+자 > 5\. 자세히: atrium docs$/);
     assert.equal(evs(b, 'doc_check').at(-1).data.why, 'done');
     // 하위(일 상위가 있는 세션)의 턴 끝에는 점검하지 않는다
     assert.equal(evs(b, 'doc_check').filter((e) => e.session_id === w1.sessionId).length, 0);
@@ -302,7 +302,7 @@ test('P257 판: 첫 위임에 .atrium/(git 밖), 일 머리에 문서 한 마디
     await turn(lead); // 다음 지시에 경고
     const last = lead.texts.at(-1);
     assert.ok(last.startsWith('사람의 일'), '지시는 그대로');
-    assert.match(last.split('\n').pop(), /^\[Atrium 보드\] 문서 점검\(막지 않는다\): ARCH\.md .*; PLAN 절 밖 1개\. 자세히: atrium docs$/);
+    assert.match(last.split('\n').pop(), /^\[Atrium\] 문서 점검\(막지 않는다\): ARCH\.md .*; PLAN 절 밖 1개\. 자세히: atrium docs$/);
     // 두 번째 done: 규칙은 한 줄
     await b.branch.verbs.prompt(lead, { name: 'w1', text: '둘째 일' });
     w1.onText = async (text, s) => { if (text.includes('둘째 일')) await b.branch.units.done(s, { result: 'ok', text: '둘째 보고' }); };
@@ -356,7 +356,7 @@ test('P257 전달: 점검이 도는 동안 잠깐 붙잡고(waitMs 뒤에는 그
   assert.equal(w.pending.has('s1'), true, '스티어링에는 싣지 않고 남겨 둔다');
   const d3 = { deliveryId: 'd3', sessionId: 's1', text: '다음', attempts: 0 };
   w.beforeDeliver(d3);
-  assert.equal(d3.text, '다음\n\n[Atrium 보드] 문서 점검(막지 않는다): 넘음. 자세히: atrium docs');
+  assert.equal(d3.text, '다음\n\n[Atrium] 문서 점검(막지 않는다): 넘음. 자세히: atrium docs');
   assert.equal(w.pending.has('s1'), false);
 });
 

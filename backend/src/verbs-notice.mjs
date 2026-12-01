@@ -1,7 +1,7 @@
 // P317: 판 명령이 늘었다는 한 줄 알림. 판 안내문은 띄울 때 한 번만 넣으므로, 그 뒤 계약에 새 동사(예: ask·todo·plan)가 생기면
 //   오래 도는 세션은 그것을 모른다. 그래서 세션마다 띄울 때 받은 안내문 판(계약 번호, 동사 목록, 안내문 해시)을 판 저장소(sessions.brief)에 남기고,
 //   판이 그 세션에 넣는 다음 전달(사람 글·다른 세션 글·판 알림·스티어링 무엇이든, 처음 보낼 때 = delivery.mjs attachFront)의 앞에
-//   "[Atrium 보드] 판 명령이 늘었다: …(자세히는 atrium help)" 한 줄을 한 번 붙인다. 안내문 전체는 다시 넣지 않는다(토큰).
+//   "[Atrium] 판 명령이 늘었다: …(자세히는 atrium help)" 한 줄을 한 번 붙인다. 안내문 전체는 다시 넣지 않는다(토큰).
 // - 새 동사 = 지금 계약의 동사 − 그 세션이 받은 판의 동사. 그 세션이 쓸 수 있는 동사(P296 permOf: 자체 오케스트레이션 하위·독립)만 알린다.
 //   관계가 바뀌어 쓸 수 있게 된 옛 동사는 알리지 않는다(판 명령이 는 것이 아니다. atrium help가 보인다).
 // - 붙였으면(또는 알릴 새 동사가 없이 판만 달랐으면) 그 세션의 판을 지금 것으로 올린다. 실은 전달이 실패·취소되면 되돌린다(다음 전달에 다시).
@@ -16,7 +16,7 @@ import { orchPromptLines } from './orchestration.mjs';
 
 // P334: 동사가 아닌 새 안내(안내문에 더한 약속). 판 기록(stamp.news)에 없으면 다음 전달 앞에 한 줄로 한 번 알린다.
 //   news 칸이 없는 판(P334 전의 판이 남긴 기록)은 아무것도 모른다고 본다. 판 기록이 없는 옛 세션(P317 전)은 띄운 때로 어림한다(since)
-export const NEWS_HEAD = '[Atrium 보드] 판 안내가 늘었다:';
+export const NEWS_HEAD = '[Atrium] 판 안내가 늘었다:';
 // P375: 받는 쪽 거르기(P296 permOf와 같은 뜻). orch: false면 자체 오케스트레이션 세션(그 안내문에 이 약속이 없다)에는 알리지 않는다.
 //   needs: 그 세션이 쓸 수 있어야 하는 동사(permOf allowed. null이면 모두). since: 그 안내가 dev에 합쳐진 때(판 기록이 없는 옛 세션의 어림)
 //   한 줄은 짧게 쓴다(여럿이 한꺼번에 가면 " / "로 한 줄에 묶인다). 안내문을 바꾸면 BRIEF_LEDGER에도 한 줄(p375 시험이 지킨다)
@@ -30,6 +30,8 @@ export const BRIEF_NEWS = [
   { id: 'ask-parent', needs: ['prompt'], since: Date.parse('2026-11-27T09:00:00+09:00') /* P384을 시작한 때 */, line: '하위 세션은 사람에게 묻는 질문 창 대신 `atrium prompt <부모>`로 부모에게 묻는다(하위의 질문 창은 보드가 부모에게 보낸다)' },
   // P396(사용자 결정 2026-11-29, p390 권장안): 나중에 다시 볼 일은 판 예약으로. 자체 오케스트레이션 안내문에는 없다(동사 알림이 뜻을 싣는다)
   { id: 'schedule', orch: false, needs: ['schedule'], since: Date.parse('2026-11-29T12:00:00+09:00') /* P396을 시작한 때 */, line: '오래 기다릴 일은 `atrium schedule "<글>" --in 2h`로 판에 예약하고 쉰다(잠들어도 그때 깨워 넣는다)' },
+  // P416(사용자 결정 2026-12-01): 판 알림 머리는 언어와 상관없이 [Atrium]. 그 전에 띄운 세션의 안내문은 [Atrium 보드]만 말하므로 한 번 알린다(모든 안내문 꼴에 있다)
+  { id: 'atrium-prefix', since: Date.parse('2026-12-01T12:00:00+09:00') /* P416을 시작한 때 */, line: '판 알림 머리는 이제 `[Atrium]`이다(옛 `[Atrium 보드]`와 같은 판 알림)' },
 ];
 export const NEWS_IDS = BRIEF_NEWS.map((n) => n.id);
 // 그 판이 모르는 새 안내(id 목록)
@@ -59,6 +61,7 @@ export const BRIEF_LEDGER = [
   { by: 'P368', hashes: { board: '063492902ffc', harness: '6360c236dfc6', 'orch-sub': '146181d817c1', 'orch-sub-plain': '28d35f3580d9', 'orch-free': '30dc13fa5f8f', 'orch-free-plain': '3dd2642fa9f3' }, news: ['know-start', 'know-hint'] }, // KNOW_RULE 바꿈, KNOW_HINT_RULE
   { by: 'P384', hashes: { board: 'aa193f11aacb', harness: '8edd88cf90c9', 'orch-sub': '5d6d6e5927d8', 'orch-sub-plain': 'e4ea0a52d2fa', 'orch-free': '30dc13fa5f8f', 'orch-free-plain': '3dd2642fa9f3' }, news: ['ask-parent'], verbs: ['answer'] }, // 하위는 질문 창 대신 부모에게, 부모는 atrium answer
   { by: 'P396', hashes: { board: 'bd53a77fba44', harness: 'b194884b5540', 'orch-sub': '5d6d6e5927d8', 'orch-sub-plain': 'e4ea0a52d2fa', 'orch-free': '30dc13fa5f8f', 'orch-free-plain': '3dd2642fa9f3' }, news: ['schedule'], verbs: ['schedule'] }, // SCHEDULE_RULE(판·하네스 안내문 한 줄), 스킬의 잠든 워커 줄
+  { by: 'P416', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '47463a94cd88', 'orch-sub-plain': 'eb2de36858dc', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417' }, news: ['atrium-prefix'] }, // 판 알림 머리 [Atrium](옛 머리도 같다)
 ];
 // P375: 장부 지킴(p375 시험). 지금 안내문 해시가 끝 줄과 다르거나 줄이 어긋나면 고칠 것을 말하는 글 목록([]면 됨)
 export function ledgerProblems(current = briefHashes(), ledger = BRIEF_LEDGER, { news = BRIEF_NEWS, verbs = VERB_NAMES } = {}) {
@@ -94,7 +97,7 @@ export function ledgerNews(hash, ledger = BRIEF_LEDGER) {
   return at < 0 ? [] : ledger.slice(0, at + 1).flatMap((e) => e.news || []);
 }
 
-export const NOTICE_HEAD = '[Atrium 보드] 판 명령이 늘었다:';
+export const NOTICE_HEAD = '[Atrium] 판 명령이 늘었다:';
 // 알림에 쓰는 동사의 한 줄 뜻(계약의 does는 길다). 없는 동사는 does의 첫 마디
 export const VERB_BRIEF = {
   prompt: '다른 세션에게 일·글 보내기', wait: '그 세션의 턴 끝 기다리기', read: '그 세션 화면 읽기', me: '나의 지금 연결',

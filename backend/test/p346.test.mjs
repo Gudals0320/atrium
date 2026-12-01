@@ -48,7 +48,7 @@ test('P346 알림 조건: git이고 BRIEF·ARCH·PLAN도 docs.json도 없을 때
   assert.equal(needsDocStart(offed), false, 'off면 없다');
   const legacy = repo({ files: { '.docs-budget.json': '{}' } });
   assert.equal(needsDocStart(legacy), false, '옛 예산 파일도 설정으로 본다');
-  assert.ok(DOC_START_LINE.startsWith('[Atrium 보드] ') && DOC_START_LINE.length < 220);
+  assert.ok(DOC_START_LINE.startsWith('[Atrium] ') && DOC_START_LINE.length < 220);
   for (const w of ['atrium docs init', 'BRIEF', 'ARCH', 'PLAN', 'CLAUDE.md', 'atrium docs off']) assert.ok(DOC_START_LINE.includes(w), w);
 });
 

@@ -93,7 +93,7 @@ const V = (b) => b.branch.verbs;
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ? ORDER BY id').all(kind).map((e) => ({ ...e, data: JSON.parse(e.data || 'null') }));
 
 const toSession = (b, s) => b.store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(s.sessionId);
-const stopNotices = (b, s) => toSession(b, s).filter((d) => d.text.startsWith('[Atrium 보드] 맡긴 일이 멈췄다'));
+const stopNotices = (b, s) => toSession(b, s).filter((d) => d.text.startsWith('[Atrium] 맡긴 일이 멈췄다'));
 // 에이전트만 끝나고 셸 패널이 남는다(hc agent_released). code: 종료 코드, reason: SessionEnd 까닭(Claude Code hook), requested: 판이 끄라고 함
 function exitAgent(b, s, { code = 1, reason = null, requested = false } = {}) {
   s.rt.term.launchPending = false;

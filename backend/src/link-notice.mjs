@@ -17,7 +17,7 @@ export const detachedChildLine = (parent) => `너는 이제 @${parent}의 하위
 export const childClosedLine = (child, why) => `@${child}가 닫혔다(${why}).`;
 
 export function noticeText(lines) {
-  const body = lines.length === 1 ? [`[Atrium 보드] ${lines[0]}`] : ['[Atrium 보드] 연결이 바뀌었다.', ...lines.map((l) => `- ${l}`)];
+  const body = lines.length === 1 ? [`[Atrium] ${lines[0]}`] : ['[Atrium] 연결이 바뀌었다.', ...lines.map((l) => `- ${l}`)];
   return [...body, ME_LINE].join('\n'); // P263: 알겠다고만 답하라던 줄을 뺐다(받는 쪽이 할 일을 바꾸는 알림이다)
 }
 

@@ -116,7 +116,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
   const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
   // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
-  const isSum = (d) => /^\[Atrium 보드\] 병합 정리: /.test(d.text);
+  const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
   const sumS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter(isSum);
   const stop = async () => { b.stopped = true; b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
@@ -146,7 +146,7 @@ test('P325 순수: git 인자, 결과 한 줄, merger 치우기 일 글과 머�
   assert.doesNotMatch(discardJobText({ ...x, keepBranch: true, force: false }), /branch -D|--force/);
   const h = discardHeader({ unitId: 'u1', child: 'a1' }).split('\n');
   assert.equal(h.length, 3);
-  assert.match(h[0], /^\[Atrium 보드\] 관계: 너는 이 워크스페이스의 merger다.*치우기 일 u1/);
+  assert.match(h[0], /^\[Atrium\] 관계: 너는 이 워크스페이스의 merger다.*치우기 일 u1/);
 });
 
 test('P325 확인 값(dryRun): 브랜치·앞선 커밋·변경·자리, merger 켬이면 via merger, 끔이면 board. 리포 뿌리 세션은 not_worktree', async () => {

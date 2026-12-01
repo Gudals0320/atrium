@@ -207,7 +207,7 @@ export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = 
   if (manual) parts.push('사람이 지금 보냄'); // P407: 지금 보내기
   if (merged > 1) parts.push(`놓친 ${merged}번을 한 번으로`);
   if (r.spec && r.spec.everyMs) parts.push(`${durText(r.spec.everyMs)}마다`); else if (r.spec && r.spec.cron) parts.push('되풀이');
-  return `[Atrium 보드] 예약 #${r.id}(${parts.join(', ')}): ${r.text}`;
+  return `[Atrium] 예약 #${r.id}(${parts.join(', ')}): ${r.text}`;
 }
 
 // ---------- 엔진 ----------
@@ -521,6 +521,6 @@ export class ScheduleEngine {
   tellBy(r, why) {
     const by = r.by || {};
     if (by.kind !== 'agent' || !by.sessionId || by.sessionId === r.target || !this.ctx.notify) return;
-    try { this.ctx.notify(by.sessionId, `[Atrium 보드] 예약 #${r.id}(@${r.targetName || '?'}에게): ${why}. 글 앞부분: ${clip(r.text, 80)}`); } catch {}
+    try { this.ctx.notify(by.sessionId, `[Atrium] 예약 #${r.id}(@${r.targetName || '?'}에게): ${why}. 글 앞부분: ${clip(r.text, 80)}`); } catch {}
   }
 }

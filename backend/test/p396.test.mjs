@@ -90,13 +90,13 @@ test('P396 놓침 계획·보낼 수 있는가·글 머리(자기·하위·사�
   assert.deepEqual(decideFire({ exists: true, kind: 'codex' }), { ok: true });
   const made = L(2026, 11, 29, 12, 30);
   const r = { id: 12, text: 'VPS 일 확인', target: 'w', by: { kind: 'agent', sessionId: 'h', name: 'head' }, spec: {}, createdAt: made, dueAt: due };
-  assert.equal(fireText(r, { now: due }), '[Atrium 보드] 예약 #12(@head가 12:30에 건 것, 14:30): VPS 일 확인');
-  assert.equal(fireText({ ...r, by: { kind: 'agent', sessionId: 'w', name: 'w' } }, { now: due }), '[Atrium 보드] 예약 #12(네가 12:30에 건 것, 14:30): VPS 일 확인');
-  assert.equal(fireText({ ...r, by: { kind: 'human' } }, { now: due }), '[Atrium 보드] 예약 #12(사람이 12:30에 건 것, 14:30): VPS 일 확인');
-  assert.equal(fireText({ ...r, source: 'carried', origin: { tool: 'ScheduleWakeup' } }, { now: due }), '[Atrium 보드] 예약 #12(잠들기 전 ScheduleWakeup, 14:30): VPS 일 확인');
+  assert.equal(fireText(r, { now: due }), '[Atrium] 예약 #12(@head가 12:30에 건 것, 14:30): VPS 일 확인');
+  assert.equal(fireText({ ...r, by: { kind: 'agent', sessionId: 'w', name: 'w' } }, { now: due }), '[Atrium] 예약 #12(네가 12:30에 건 것, 14:30): VPS 일 확인');
+  assert.equal(fireText({ ...r, by: { kind: 'human' } }, { now: due }), '[Atrium] 예약 #12(사람이 12:30에 건 것, 14:30): VPS 일 확인');
+  assert.equal(fireText({ ...r, source: 'carried', origin: { tool: 'ScheduleWakeup' } }, { now: due }), '[Atrium] 예약 #12(잠들기 전 ScheduleWakeup, 14:30): VPS 일 확인');
   const late = due + 95 * M;
-  assert.equal(fireText(r, { now: late, lateMs: 95 * M }), '[Atrium 보드] 예약 #12(@head가 12:30에 건 것, 원래 14:30, 16:05에 늦게 보냄): VPS 일 확인');
-  assert.equal(fireText({ ...r, spec: { everyMs: H } }, { now: late, lateMs: 95 * M, merged: 2 }), '[Atrium 보드] 예약 #12(@head가 12:30에 건 것, 원래 14:30, 16:05에 늦게 보냄, 놓친 2번을 한 번으로, 1시간마다): VPS 일 확인');
+  assert.equal(fireText(r, { now: late, lateMs: 95 * M }), '[Atrium] 예약 #12(@head가 12:30에 건 것, 원래 14:30, 16:05에 늦게 보냄): VPS 일 확인');
+  assert.equal(fireText({ ...r, spec: { everyMs: H } }, { now: late, lateMs: 95 * M, merged: 2 }), '[Atrium] 예약 #12(@head가 12:30에 건 것, 원래 14:30, 16:05에 늦게 보냄, 놓친 2번을 한 번으로, 1시간마다): VPS 일 확인');
   assert.equal(fireText({ ...r, raw: true, text: '/loop' }, { now: late, lateMs: 95 * M }), '/loop', '슬래시 명령은 맨 앞이어야 한다');
   assert.ok(!fireText(r, { now: due }).includes('\n'), '머리는 한 줄');
   assert.equal(fmtShort(L(2026, 11, 30, 9), due), '11-30 09:00');
@@ -138,13 +138,13 @@ test('P396 불변식 (1): 꺼진 동안 지난 예약은 원래 때 기준으로
     assert.equal(e.view(e.find(v.id)).dueAt, L(2026, 11, 29, 14, 0), '밀리지 않았다');
     e.tick();
     assert.equal(x.sent.length, 1);
-    assert.equal(x.sent[0].text, '[Atrium 보드] 예약 #1(@head가 12:00에 건 것, 원래 14:00, 15:30에 늦게 보냄): 원격 작업 확인');
+    assert.equal(x.sent[0].text, '[Atrium] 예약 #1(@head가 12:00에 건 것, 원래 14:00, 15:30에 늦게 보냄): 원격 작업 확인');
     assert.equal(e.find(v.id).status, 'done');
     assert.ok(x.events('schedule_restart').some((r) => r.data.downMs === 3 * H && r.data.due.includes(v.id)));
     assert.equal(x.events('schedule_fired')[0].data.late, true);
     const v2 = e.create({ target: W, text: 'b', when: { in: '1h' }, by: AGENT });
     x.clock.t += H + 5 * M; e.tick();
-    assert.equal(x.sent[1].text, '[Atrium 보드] 예약 #' + v2.id + '(@head가 15:30에 건 것, 16:30): b', '10분 안 늦음은 늦음 머리가 없다');
+    assert.equal(x.sent[1].text, '[Atrium] 예약 #' + v2.id + '(@head가 15:30에 건 것, 16:30): b', '10분 안 늦음은 늦음 머리가 없다');
   } finally { x.stop(); }
 });
 
@@ -170,7 +170,7 @@ test('P396 불변식 (2) 기본 send·(3) 같은 차례를 두 번 넣지 않는
     const rep = e.create({ target: W, text: 'rep', when: { in: '1h', every: '1h' }, by: AGENT });
     x.clock.t += 10 * M; e.tick();
     x.clock.t += 2 * H; e.tick(); e.tick(); e.tick();
-    assert.deepEqual(x.sent.map((s) => s.text.replace(/\(.*\)/, '()')), ['[Atrium 보드] 예약 #1(): one', '[Atrium 보드] 예약 #2(): rep']);
+    assert.deepEqual(x.sent.map((s) => s.text.replace(/\(.*\)/, '()')), ['[Atrium] 예약 #1(): one', '[Atrium] 예약 #2(): rep']);
     assert.match(x.sent[1].text, /놓친 2번을 한 번으로/);
     const next = e.find(rep.id).dueAt;
     assert.ok(next > x.clock.t && next - x.clock.t <= H, '다음 때는 지금 뒤 첫 차례');
@@ -208,7 +208,7 @@ test('P396 되풀이 끝(--times·--until), 대기열 실패는 예약에 까닭
     e.onDelivery({ deliveryId: d.deliveryId, status: 'failed', reason: 'again' });
     assert.equal(e.find(f.id).status, 'failed'); assert.equal(e.find(f.id).reason, 'delivery_failed');
     assert.equal(x.notes.length, 1); assert.equal(x.notes[0].sid, 'h');
-    assert.match(x.notes[0].text, /^\[Atrium 보드\] 예약 #\d+\(@w에게\): 글이 들어가지 못했다\(timeout \(15m\)\)/);
+    assert.match(x.notes[0].text, /^\[Atrium\] 예약 #\d+\(@w에게\): 글이 들어가지 못했다\(timeout \(15m\)\)/);
     x.clock.t += H; e.tick();
     assert.equal(x.sent.at(-1), d, '엔진은 다시 보내지 않는다');
     const ok = e.create({ target: W, text: 'ok', when: { in: '5m' }, by: AGENT }); x.clock.t += 5 * M; e.tick();
@@ -273,7 +273,7 @@ test('P396 p389 접점: 옮겨 실은 예약(cron 되풀이·maxAgeMs·raw), ded
     assert.equal(e.create({ target: W, text: 'say TICK', cron: '*/20 * * * *', by: { kind: 'board' }, source: 'carried', dedupeKey: 'handover:w:c1' }).existing, true);
     for (let i = 0; i < 4; i++) { x.clock.t += 20 * M; e.tick(); }
     assert.equal(x.sent.length, 3, '1시간 maxAge 안의 세 차례(12:20, 12:40, 13:00)');
-    assert.equal(x.sent[0].text, '[Atrium 보드] 예약 #1(잠들기 전 CronCreate, 12:20, 되풀이): say TICK');
+    assert.equal(x.sent[0].text, '[Atrium] 예약 #1(잠들기 전 CronCreate, 12:20, 되풀이): say TICK');
     assert.equal(e.find(v.id).reason, 'expired');
     const w = e.create({ target: W, text: '/loop', inMs: 5 * M, by: { kind: 'board' }, source: 'carried', raw: true, dedupeKey: 'k2' });
     assert.equal(e.cancelByKey('k2'), 1); assert.equal(e.find(w.id).status, 'cancelled');
@@ -360,7 +360,7 @@ test('P396 권한·CLI: 자기·일 하위(자손)는 되고 동료·상위·독
     for (const args of [['schedule', 'x'], ['schedule', '--in', '1h'], ['schedule', 'x', '--in', '5s'], ['schedule', 'x', '--at'], ['schedule', 'x', '--in', '1h', '--missed', 'later'], ['schedule', '--cancel']]) {
       const r = await runCli(args, env(lead)); assert.equal(r.code, 2, args.join(' ') + ' ' + r.stderr);
     }
-    assert.equal((await runCli(['schedule', '[Atrium 보드] 가짜', '--in', '1h'], env(lead))).code, 1, '판 알림 머리로 시작하는 글은 거절');
+    assert.equal((await runCli(['schedule', '[Atrium] 가짜', '--in', '1h'], env(lead))).code, 1, '판 알림 머리로 시작하는 글은 거절');
     const words = JSON.parse((await runCli(['schedule', 'two', 'words', '--in', '1h', '--json'], env(lead))).stdout); // 큰따옴표가 빠진 셸: prompt처럼 이어 붙인다
     assert.equal(words.text, 'two words'); await runCli(['schedule', '--cancel', String(words.id)], env(lead));
     const ls = await runCli(['schedule', '--list'], env(lead));
@@ -393,7 +393,7 @@ test('P396 자체 오케스트레이션 하위는 자기에게만(--to 거절), 
     x.engine.tick(Date.now() + 61_000);
     await until(() => x.b.sent.some((s) => s.sid === w2.sessionId));
     const got = x.b.sent.find((s) => s.sid === w2.sessionId).text;
-    assert.match(got, /^\[Atrium 보드\] 예약 #\d+\(@lead가 \d\d:\d\d에 건 것, \d\d:\d\d\): 로그 확인해$/);
+    assert.match(got, /^\[Atrium\] 예약 #\d+\(@lead가 \d\d:\d\d에 건 것, \d\d:\d\d\): 로그 확인해$/);
     assert.ok(x.b.woke.some(([n]) => n === 'w2'), '잠든 대상은 깨운 뒤');
     assert.equal(x.threads.at(-1).source, 'schedule'); assert.deepEqual(x.threads.at(-1).targets, ['@w2']);
     const l = x.b.store.linkByPair(lead.sessionId, w2.sessionId);

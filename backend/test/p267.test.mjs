@@ -118,7 +118,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
   const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
   // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
-  const isSum = (d) => /^\[Atrium 보드\] 병합 정리: /.test(d.text);
+  const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
   const sumS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter(isSum);
   const stop = async () => { b.stopped = true; b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
@@ -232,7 +232,7 @@ test('P267 흐름: 첫 done ok에 merger를 띄우고 하위를 재운다, 합�
     const ms = [...b.sessions.values()].find((x) => x.name === sp.name);
     await until(() => ms.texts.length >= 1);
     const job = ms.texts[0];
-    assert.match(job, /^\[Atrium 보드\] 관계: 너는 이 워크스페이스의 merger다\. 아래는 @lead가 맡긴 @p1의 결과를 합치는 일 u/);
+    assert.match(job, /^\[Atrium\] 관계: 너는 이 워크스페이스의 merger다\. 아래는 @lead가 맡긴 @p1의 결과를 합치는 일 u/);
     assert.match(job, /병합: @p1 \(worktree-p1 → dev\)/); assert.match(job, /p1: 브랜치 worktree-p1 끝냄; 시험 통과/);
     assert.match(job, /# merger 안내/, '처음 일에는 안내');
     await until(() => ms.mergeOut && ms.mergeOut.length === 1);
@@ -253,7 +253,7 @@ test('P267 흐름: 첫 done ok에 merger를 띄우고 하위를 재운다, 합�
     assert.equal(b.killed.find((x) => x.name === sp.name).after, 'archive');
     // P290: merger가 닫힐 때 판이 부모에게 정리 알림 하나
     await until(() => sumS(lead).length === 1);
-    assert.match(sumS(lead)[0].text, /^\[Atrium 보드\] 병합 정리: @merger-.*가 닫히기 전에 합친 것 1개\n- @p1: ok, 합침 [0-9a-f]{9} → dev/);
+    assert.match(sumS(lead)[0].text, /^\[Atrium\] 병합 정리: @merger-.*가 닫히기 전에 합친 것 1개\n- @p1: ok, 합침 [0-9a-f]{9} → dev/);
     const st = M().status();
     assert.equal(st.mergers[0].open, false); assert.equal(st.mergers[0].gen, 1);
   } finally { await stop(); }
@@ -403,7 +403,7 @@ test('P267 멈춤 알림: merger가 done 없이 쉬면 그 일의 부모에게, 
     await assign(b, lead, 's1');
     await until(() => got.length === 1);
     await until(() => toS(lead).length === 1);
-    assert.match(toS(lead)[0].text, /^\[Atrium 보드\] 맡긴 일이 멈췄다: @merger-.*의 일 u[0-9a-f]+\("병합: @s1 \(worktree-s1 → dev\)"\): 보고\(atrium done\) 없이 턴을 끝내고 쉰다/);
+    assert.match(toS(lead)[0].text, /^\[Atrium\] 맡긴 일이 멈췄다: @merger-.*의 일 u[0-9a-f]+\("병합: @s1 \(worktree-s1 → dev\)"\): 보고\(atrium done\) 없이 턴을 끝내고 쉰다/);
     const w2 = worker('s2', worktree(dir, 's2'), { parent: lead });
     await assign(b, lead, 's2');
     await until(() => w2.doneOut);

@@ -116,7 +116,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
   const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
   // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
-  const isSum = (d) => /^\[Atrium 보드\] 병합 정리: /.test(d.text);
+  const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
   const sumS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter(isSum);
   const stop = async () => { b.stopped = true; b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
@@ -156,10 +156,10 @@ test('P321 머리: 첫 지시 앞 판 줄 둘(관계 동료/독립, 끝내는 �
   const h = quickHeader({ head: 'lead', name: 'a1' });
   const lines = h.split('\n');
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /^\[Atrium 보드\] 관계: 너는 @lead의 동료다/);
+  assert.match(lines[0], /^\[Atrium\] 관계: 너는 @lead의 동료다/);
   assert.match(lines[1], /브랜치 worktree-a1/);
   assert.equal(promptTask(h + '\n\n고쳐라'), '고쳐라');
-  assert.match(quickHeader({ name: 'a1' }), /^\[Atrium 보드\] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다/);
+  assert.match(quickHeader({ name: 'a1' }), /^\[Atrium\] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다/);
   const m = mergeRequestHeader({ unitId: 'u1', head: null, kind: 'codex' });
   assert.equal(m.split('\n').length, 3);
   assert.match(m, /보고는 사람/); assert.match(m, /atrium done ok --file/);
@@ -177,7 +177,7 @@ test('P321 session.worktree: 다른 하네스는 판이 git worktree add 뒤 그
     const sp = b.spawned.at(-1);
     assert.equal(norm(sp.cwd), norm(wtDir(dir, 'cx1')));
     assert.equal(sp.kind, 'codex'); assert.equal(sp.worktree, undefined);
-    assert.match(sp.prompt, /^\[Atrium 보드\] 관계: 너는 @lead의 동료다[\s\S]*\n\nfix it$/);
+    assert.match(sp.prompt, /^\[Atrium\] 관계: 너는 @lead의 동료다[\s\S]*\n\nfix it$/);
     assert.ok(fs.existsSync(wtDir(dir, 'cx1')));
     assert.equal(G(wtDir(dir, 'cx1'), 'rev-parse', '--abbrev-ref', 'HEAD'), 'worktree-cx1');
     assert.equal(r.worktree.via, 'git'); assert.equal(r.worktree.base, 'dev'); assert.equal(r.peer, 'lead');
@@ -245,7 +245,7 @@ test('P321 병합 맡기기(사람): 일을 열고 done ok가 merger로 간다, 
     const u = b.store.getUnit(r.unit);
     assert.equal(u.origin, 'merge_request'); assert.equal(u.from, w.sessionId); assert.equal(u.meta.human, true);
     await until(() => w.doneOut);
-    assert.match(w.texts[0], /^\[Atrium 보드\] 관계: 사람이 판에서 이 세션의 병합을 맡겼다\(일 u[0-9a-f]+, 보고는 사람/);
+    assert.match(w.texts[0], /^\[Atrium\] 관계: 사람이 판에서 이 세션의 병합을 맡겼다\(일 u[0-9a-f]+, 보고는 사람/);
     assert.equal(w.doneOut.claimedBy, 'merger');
     await until(() => b.killed.some((k) => k.name === 'h1'));
     assert.equal(b.killed.find((k) => k.name === 'h1').after, 'archive');

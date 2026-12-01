@@ -60,8 +60,8 @@ export function tellSession(b, s, home, main, why) {
 }
 // 판 글(부모·세션). 브랜치와 두 경로를 함께 적는다
 export function goneParentText({ name, home, main, why }) {
-  return `[Atrium 보드] @${name}의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어 판이 @${name}을 이어 가지 않았다(${why}). 주 체크아웃 ${slash(main)}에서 조용히 이어 가면 ${home.branch || '그 브랜치'}가 아니라 주 체크아웃을 고치게 된다. 보낸 글은 취소됐다. 브랜치가 남았으면 그 브랜치로 워크트리를 다시 만들거나, 사람이 판에서 깨우면 주 체크아웃에서 이어 간다.`;
+  return `[Atrium] @${name}의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어 판이 @${name}을 이어 가지 않았다(${why}). 주 체크아웃 ${slash(main)}에서 조용히 이어 가면 ${home.branch || '그 브랜치'}가 아니라 주 체크아웃을 고치게 된다. 보낸 글은 취소됐다. 브랜치가 남았으면 그 브랜치로 워크트리를 다시 만들거나, 사람이 판에서 깨우면 주 체크아웃에서 이어 간다.`;
 }
 export function goneSessionText({ home, main }) {
-  return `[Atrium 보드] 너의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어져, 사람이 깨운 이 세션은 주 체크아웃 ${slash(main)}에서 이어 간다. 이 폴더는 ${home.branch || '그 브랜치'}가 아니다: 파일을 고치거나 커밋하기 전에 git branch --show-current로 확인하고, 상대 경로로 고치면 주 체크아웃을 고친다.`;
+  return `[Atrium] 너의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어져, 사람이 깨운 이 세션은 주 체크아웃 ${slash(main)}에서 이어 간다. 이 폴더는 ${home.branch || '그 브랜치'}가 아니다: 파일을 고치거나 커밋하기 전에 git branch --show-current로 확인하고, 상대 경로로 고치면 주 체크아웃을 고친다.`;
 }

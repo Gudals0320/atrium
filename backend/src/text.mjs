@@ -8,14 +8,24 @@ export function unwrapPasted(s) {
   return s.replace(WRAP, (_, _id, inner) => inner);
 }
 
-// P153 r13: 판이 세션에 보낸 알림(연결·관계·하위 세션 알림. "[Atrium 보드] …", 옛 이름 "[Atrium 판]", "[multitask 판]")인가.
+// P416: 판 알림 머리. 판 언어와 상관없이 하나다(2026-12-01 사용자 요청). 옛 머리 "[Atrium 보드]"·"[Atrium 판]"·"[multitask 판]"·"[mtask 보드]"도 판 알림으로 알아본다
+export const BOARD_PREFIX = '[Atrium]';
+// 머리 한 덩이(새 머리와 옛 머리 모두). 새 글은 BOARD_PREFIX만 쓴다
+const HEAD = String.raw`\[(?:atrium|multitask|mtask)(?:\s*(?:보드|판|board))?\]`;
+// P153 r13: 판이 세션에 보낸 알림(연결·관계·하위 세션 알림. "[Atrium] …", 옛 머리도)인가.
 // 알림은 그 세션의 일이 아니라서 마지막 지시(lastPrompt: 카드의 지금·마지막 일, 미리 보기, 휴대폰 대기 카드, 사이드바 일 줄)가 되지 않는다(그 앞 지시가 남는다).
 // 대화 보기·전달 기록에는 그대로 남는다
-const BOARD_NOTICE = /^\s*\[(?:atrium|multitask|mtask)\s*(?:보드|판)\]/i;
-// P159: 하위·동료의 첫 요청은 판의 관계 줄("[Atrium 보드] 관계: …") 한 줄 뒤에 진짜 지시가 온다. 그 줄만 떼면 일이고 알림이 아니다
-const RELATION_LINE = /^\s*\[(?:atrium|multitask|mtask)\s*(?:보드|판)\]\s*관계:[^\n]*(?:\n|$)/i;
+const BOARD_NOTICE = new RegExp(`^\\s*${HEAD}`, 'i');
+// P159: 하위·동료의 첫 요청은 판의 관계 줄("[Atrium] 관계: …", P416 영어 "Relationship:") 한 줄 뒤에 진짜 지시가 온다. 그 줄만 떼면 일이고 알림이 아니다
+const RELATION_LINE = new RegExp(`^\\s*${HEAD}\\s*(?:관계|relationship):[^\\n]*(?:\\n|$)`, 'i');
 // P180: 머리 묶음의 다음 줄(관계 줄 뒤에 이어지는 판 알림 줄)
-const BOARD_LINE = /^[ \t]*\[(?:atrium|multitask|mtask)\s*(?:보드|판)\][^\n]*(?:\n|$)/i;
+const BOARD_LINE = new RegExp(`^[ \\t]*${HEAD}[^\\n]*(?:\\n|$)`, 'i');
+// P416: 줄 맨 앞의 판 알림 머리와 뒤 띄어쓰기(새·옛 머리). 머리 떼기는 이것 하나로 한다
+export const BOARD_HEAD_AT = new RegExp(`^[ \\t]*${HEAD}[ \\t]?`, 'i');
+// 판 알림 줄(머리로 시작하는 줄)과 뒤 빈 줄을 모두 뗀다(전달 본문 앞부분 보기)
+export const dropBoardLines = (s) => String(s ?? '').replace(new RegExp(`^[ \\t]*${HEAD}[^\\n]*\\n+`, 'gim'), '');
+// 글 맨 앞의 머리 하나를 뗀다
+export const dropBoardHead = (s) => String(s ?? '').replace(BOARD_HEAD_AT, '');
 // P180: 에이전트가 보낸 글이 판 알림 꼴로 시작하는가(atrium prompt·child --prompt는 이 머리로 시작할 수 없다)
 export function startsAsBoardNotice(s) { return typeof s === 'string' && BOARD_NOTICE.test(unwrapPasted(s)); }
 // P164 뒤: 뒤 일(뒤 셸·뒤 하위 에이전트)이 끝나면 Claude Code가 `<task-notification>` 글로 새 턴을 연다. 사람·에이전트의 지시가 아니라 알림이다

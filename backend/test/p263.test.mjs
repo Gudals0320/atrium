@@ -96,7 +96,7 @@ test('P263 잇기(동료)와 관계 바꾸기: 관계 알림은 그대로 가고
   b.linkCreate({ from: A.sessionId, to: B.sessionId, role: '', relation: 'peer' });
   const q = flush(b);
   assert.equal(q.length, 2, '두 세션에 관계 알림');
-  for (const x of q) { assert.ok(x.text.startsWith('[Atrium 보드] '), x.text); assert.ok(x.text.endsWith(ME_LINE)); assert.doesNotMatch(x.text, ACK); assert.doesNotMatch(x.text, /연결 알림/); }
+  for (const x of q) { assert.ok(x.text.startsWith('[Atrium] '), x.text); assert.ok(x.text.endsWith(ME_LINE)); assert.doesNotMatch(x.text, ACK); assert.doesNotMatch(x.text, /연결 알림/); }
   const me = b.branch.me(A);
   assert.equal(me.peers[0].name, 'beta'); assert.equal(me.peers[0].kind, 'claude'); assert.equal(me.peers[0].paneId, 'w1:p1');
   b.branch.notices.stop();
@@ -160,14 +160,14 @@ test('P263 연결 알림 글(roleNotice·unlinkNotice·paneChangedNotice)은 없
   assert.deepEqual(hits, []);
 });
 
-test('P263 안내 글: 판 안내·하네스 안내·스킬·help가 "[Atrium 보드]" 글을 연결 알림이라고 하지 않고, 잇기·끊기는 atrium me로 본다고 말한다', () => {
+test('P263 안내 글: 판 안내·하네스 안내·스킬·help가 "[Atrium]" 글을 연결 알림이라고 하지 않고, 잇기·끊기는 atrium me로 본다고 말한다', () => {
   const texts = { board: BOARD_SYSTEM_PROMPT, harness: HARNESS_PROMPT, skill: boardSkill(), me: VERBS.find((v) => v.name === 'me').does };
   for (const [k, t] of Object.entries(texts)) {
     assert.doesNotMatch(t, /보드가 알려 주는 연결/, k);
     assert.match(t, /잇거나 끊은 역할 연결/, k);
     assert.match(t, /atrium me|여기에만 보인다/, k);
   }
-  assert.match(BOARD_SYSTEM_PROMPT, /"\[Atrium 보드\]"\(예전 이름도\)로 시작하는 글은 보드 알림이다/);
+  assert.match(BOARD_SYSTEM_PROMPT, /"\[Atrium\]"\(예전 "\[Atrium 보드\]" 등도\)로 시작하는 글은 보드 알림이다/);
   assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9, '판 안내는 아홉 줄 그대로(P284: 결정 카드 한 줄을 더했다)');
   assert.ok(!/[\r\n"]/.test(HARNESS_PROMPT), '하네스 안내문은 한 줄, 큰따옴표 없이');
   const help = fs.readFileSync(path.join(HERE, '..', 'bin', 'atrium-child.mjs'), 'utf8');

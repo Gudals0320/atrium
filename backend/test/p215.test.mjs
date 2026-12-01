@@ -198,7 +198,7 @@ test('P215 끝내 못 들어간 글(받는 세션 닫힘)은 보낸 세션에 �
     b.closeSession(x, 'test');
     await until(() => noticesTo(b, lead).length === 1);
     const n = noticesTo(b, lead)[0].text;
-    assert.ok(n.startsWith('[Atrium 보드] @x에게 보낸 글("이 글은 들어가지 못한다")이 들어가지 않았다(failed: session closed)'), n);
+    assert.ok(n.startsWith('[Atrium] @x에게 보낸 글("이 글은 들어가지 못한다")이 들어가지 않았다(failed: session closed)'), n);
     assert.match(n, /@x는 닫혔다/);
     assert.equal(lostEvents(b).length, 1);
   } finally { await stop(); }
@@ -229,7 +229,7 @@ test('P215 사람이 지운 글(cancel user)과 판 알림·사람이 보낸 글
     const r = await b.branch.verbs.prompt(lead, { name: 'x', text: '지울 글' });
     b.queue.cancel(r.deliveryId);
     b.queue.enqueue(x.sessionId, '사람의 글', { origin: { kind: 'human' } });
-    b.queue.enqueue(x.sessionId, '[Atrium 보드] 알림');
+    b.queue.enqueue(x.sessionId, '[Atrium] 알림');
     b.closeSession(x, 'test');
     await tick(700);
     assert.equal(lostEvents(b).length, 0);

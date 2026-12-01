@@ -93,11 +93,11 @@ const U = (b) => b.branch.units;
 const units = (b) => b.store.db.prepare('SELECT * FROM work_units').all();
 const tries = (b) => b.store.db.prepare('SELECT * FROM unit_tries').all();
 const toParent = (b, p) => b.store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(p.sessionId);
-const stopNotices = (b, p) => toParent(b, p).filter((d) => d.text.startsWith('[Atrium 보드] 맡긴 일이 멈췄다'));
+const stopNotices = (b, p) => toParent(b, p).filter((d) => d.text.startsWith('[Atrium] 맡긴 일이 멈췄다'));
 const doneNotices = (b, p) => toParent(b, p).filter((d) => /^\[Atrium 보드\] @\S+가 일 u/.test(d.text));
 const working = (s) => deriveState(s.rt).state === 'working';
 const ready = (s) => deriveState(s.rt).state === 'ready';
-const STOP_TEXT = '[Atrium 보드] 맡긴 일이 멈췄다';
+const STOP_TEXT = '[Atrium] 맡긴 일이 멈췄다';
 const quietEvents = (b, s) => b.store.db.prepare("SELECT data FROM events WHERE session_id = ? AND kind = 'unit_stop_quiet' ORDER BY id").all(s.sessionId).map((r) => JSON.parse(r.data));
 // 하위가 쉰 뒤 묶음 시간이 지나도록 기다린다
 async function settled(b, s) { await until(() => ready(s) && !b.queue.pending(s.sessionId)); await tick(200); }
