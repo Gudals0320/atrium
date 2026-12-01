@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { boardSkill, Branch, childShims } from '../src/branch.mjs';
-import { writeBoardPlugin, BOARD_SYSTEM_PROMPT, RECORD_RULE } from '../src/launch.mjs';
-import { HARNESS_PROMPT } from '../src/harness.mjs';
-import { NEWS_IDS, BRIEF_NEWS, newsLine } from '../src/verbs-notice.mjs';
+import { writeBoardPlugin, boardSystemPrompt, RECORD_RULES } from '../src/launch.mjs';
+import { harnessPrompt } from '../src/harness.mjs';
+import { NEWS_IDS, BRIEF_NEWS, newsLine, newsText } from '../src/verbs-notice.mjs';
 
 // 재는 것(what): 글을 만드는 길. unit B는 UTF-8 바이트(Buffer.byteLength), 자는 JS 글자 수(.length)
 export const SUBJECTS = {
@@ -25,7 +25,7 @@ export const SUBJECTS = {
 
 // 상한: 항목마다 steps 끝은 "  ] }," 한 줄(검사가 '여기 앞에 더한다'로 가리킨다). id(시험 쪽 limitOf 인자), 시험 파일과 그 test() 제목 머리(검사가 이 제목만 골라 돌린다), 재는 것, 비교 꼴, 더하는 값들
 export const LIMITS = [
-  { id: 'p8', test: 'p8.test.mjs', name: 'K2(P36): 플러그인에 atrium 스킬', subject: 'skill-file', op: '<=', steps: [
+  { id: 'p8', test: 'p8.test.mjs', name: 'K2(P36): 플러그인에 atrium 스킬', subject: 'skill-file', op: '<=', stepsEn: [[14059, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 819']], steps: [
     [2 * 3107, 'P8: delegate 글(3107바이트)의 두 배'],
     [80, 'P111: 잠든 워커 줄에 혼자 잠들기와 깨우기 범위'],
     [230, 'P143: 결과를 한 길로 받기(당겨 오기·--now 밀어 넣기)'],
@@ -45,7 +45,7 @@ export const LIMITS = [
     [400, 'P384: 질문 창은 부모가 atrium answer로 답한다'],
     [400, 'P396: 오래 쉰 워커 줄에 뒤 셸·atrium schedule 한 문장(p389·p390)'],
   ] },
-  { id: 'p41', test: 'p41.test.mjs', name: 'P41 스킬 글과 짧은 안내', subject: 'skill', op: '<', steps: [
+  { id: 'p41', test: 'p41.test.mjs', name: 'P41 스킬 글과 짧은 안내', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804']], steps: [
     [10700, 'P8~P295 누적(P248 전 8000, P156 관계 고르기, P204 동료, P248 대기열, P267 merger, P284 결정 카드, P292 사용자 몫)'],
     [900, 'P304: 목표·마일스톤 레인 절'],
     [300, 'P334: 일 기록(--record) 한 줄'],
@@ -56,7 +56,7 @@ export const LIMITS = [
     [400, 'P384: 질문 창은 부모가 atrium answer로'],
     [400, 'P396: 판 예약 한 문장'],
   ] },
-  { id: 'p46', test: 'p46.test.mjs', name: 'P46: 스킬 글', subject: 'skill', op: '<', steps: [
+  { id: 'p46', test: 'p46.test.mjs', name: 'P46: 스킬 글', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804']], steps: [
     [11000, 'P8~P295 누적(P248 전 8000, P156·P204·P248·P267·P284·P292·P295)'],
     [900, 'P304: 목표·마일스톤 레인 절'],
     [450, 'P360: 되살리기·갈라 열기 한 줄'],
@@ -66,31 +66,31 @@ export const LIMITS = [
     [400, 'P384: 질문 창은 부모가 atrium answer로'],
     [400, 'P396: 판 예약 한 문장'],
   ] },
-  { id: 'p143-board', test: 'p143.test.mjs', name: 'P143 안내 글', subject: 'board', op: '<', steps: [
+  { id: 'p143-board', test: 'p143.test.mjs', name: 'P143 안내 글', subject: 'board', op: '<', stepsEn: [[4422, 'P418: 영어 글 4403자에 한국어와 같은 여유 18']], steps: [
     [2088, 'P143 뒤 누적(P334 일 기록, P360 되살리기·갈라 열기, P364 막히면 atrium know, P368 맡기기 전 know 힌트, P384 하위 질문 창은 부모가 atrium answer로)'],
     [100, 'P396: 판 예약 한 줄(SCHEDULE_RULE, 2162자)'],
   ] },
-  { id: 'p204-board', test: 'p204.test.mjs', name: 'P204 안내 글', subject: 'board', op: '<=', steps: [
+  { id: 'p204-board', test: 'p204.test.mjs', name: 'P204 안내 글', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1']], steps: [
     [2070, 'P180 1323자에 P248 1419, P284 1533, P286 1559, P292 1598, P295 1626, P334 1704, P360 1772, P364 1857, P368 1925, P384 2070'],
     [100, 'P396: 판 예약 한 줄 2162'],
   ] },
-  { id: 'p181-board', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'board', op: '<=', steps: [
+  { id: 'p181-board', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1']], steps: [
     [2070, 'P180 1323자(P169: 판 안내문은 매 요청에 든다)에 P248·P284·P286·P292·P295·P334·P360·P364·P368·P384'],
     [100, 'P396: 판 예약 한 줄'],
   ] },
-  { id: 'p181-harness', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'harness', op: '<=', steps: [
+  { id: 'p181-harness', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'harness', op: '<=', stepsEn: [[2602, 'P418: 영어 글 2596자에 한국어와 같은 여유 6']], steps: [
     [1217, 'P180 뒤 누적(P284 566, P286 674, P292 700, P295 739, P334 767, P360 845, P364 913, P368 1004, P384 1072→1217)'],
     [100, 'P396: 판 예약 한 줄(SCHEDULE_RULE_PLAIN, 1315자)'],
     [20, 'P416: 판 알림 머리 [Atrium]과 옛 머리 [Atrium 보드](1331자)'],
   ] },
-  { id: 'p334-record', test: 'p334.test.mjs', name: 'P334 안내문 한 줄', subject: 'record', op: '<', steps: [
+  { id: 'p334-record', test: 'p334.test.mjs', name: 'P334 안내문 한 줄', subject: 'record', op: '<', stepsEn: [[251, 'P418: 영어 글 167자에 한국어와 같은 여유 83']], steps: [
     [160, 'P334: 일 기록 한 줄은 짧게'],
   ] },
-  { id: 'p375-news-all', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-all', op: '<=', steps: [
+  { id: 'p375-news-all', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-all', op: '<=', stepsEn: [[860, 'P418: 영어 글 821자에 한국어와 같은 여유 39']], steps: [
     [400, 'P375: 여러 항목 한 줄은 짧게(P384: 네 줄)'],
     [100, 'P396: 다섯 줄(schedule)'],
   ] },
-  { id: 'p375-news-line', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-line', op: '<=', steps: [
+  { id: 'p375-news-line', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-line', op: '<=', stepsEn: [[189, 'P418: 영어 글 174자에 한국어와 같은 여유 15']], steps: [
     [110, 'P375: 새 안내 한 줄마다'],
   ] },
 ];
@@ -98,6 +98,7 @@ export const LIMITS = [
 // 상한 값(steps의 합). 시험은 이 값으로 비교한다: op가 '<'면 value < limitOf(id), '<='면 value <= limitOf(id)
 // P416 언어별 상한: lang은 그 글의 언어(ko 기본: 지금까지의 상한은 모두 한국어 글을 잰 값). 영어 글의 상한은 항목에 stepsEn([바이트·자, '단위: 까닭'])으로 따로 둔다
 //   (스킬은 바이트라 영어가 대개 작고, 안내문은 글자 수라 영어가 2배 안팎 길다). 영어 글을 만든 단위(U2)가 옮긴 뒤 잰 값에 지금과 같은 여유를 두어 더한다
+//   P418: stepsEn은 항목 첫 줄에 둔다(검사가 steps 끝 '] },' 줄을 ko 상한을 고칠 곳으로 가리킨다). 영어 상한의 시험은 p418.test.mjs(limitOf(id, 'en'))
 export function limitOf(id, lang = 'ko') {
   const l = LIMITS.find((x) => x.id === id);
   if (!l) throw new Error(`text-limits: 없는 상한 ${id}`);
@@ -107,16 +108,17 @@ export function limitOf(id, lang = 'ko') {
 }
 
 // 지금 글을 잰다(시험이 재는 길 그대로). skill-file은 p8처럼 임시 폴더에 플러그인을 써서 SKILL.md를 읽는다
-export function measureAll() {
+// P418: lang은 잴 글의 언어(ko 기본: P418 전과 같은 글)
+export function measureAll(lang = 'ko') {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p387-'));
   let skillFile;
   try {
-    const extra = new Branch({ store: { branchRows: () => [] }, bus: new EventEmitter() }).pluginExtra();
-    writeBoardPlugin({ dir: d, skillText: '---\nname: herdr\n---\n', skills: extra.skills, bin: childShims({ node: 'C:\\node\\node.exe', script: 'C:\\m\\bin\\atrium-child.mjs' }) });
+    const extra = new Branch({ store: { branchRows: () => [] }, bus: new EventEmitter() }).pluginExtra(lang);
+    writeBoardPlugin({ dir: d, skillText: '---\nname: herdr\n---\n', skills: extra.skills, lang, bin: childShims({ node: 'C:\\node\\node.exe', script: 'C:\\m\\bin\\atrium-child.mjs' }) });
     skillFile = fs.readFileSync(path.join(d, 'atrium', 'skills', 'atrium', 'SKILL.md'), 'utf8');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
-  const longest = BRIEF_NEWS.reduce((a, n) => (n.line.length > a.length ? n.line : a), '');
-  return { 'skill-file': skillFile, skill: boardSkill(), board: BOARD_SYSTEM_PROMPT, harness: HARNESS_PROMPT, record: RECORD_RULE, 'news-all': newsLine(NEWS_IDS) || '', 'news-line': longest };
+  const longest = BRIEF_NEWS.map((n) => newsText(n, lang)).reduce((a, t) => (t.length > a.length ? t : a), '');
+  return { 'skill-file': skillFile, skill: boardSkill(undefined, lang), board: boardSystemPrompt(lang), harness: harnessPrompt(lang), record: RECORD_RULES[lang], 'news-all': newsLine(NEWS_IDS, lang) || '', 'news-line': longest };
 }
 
 export const sizeOf = (subject, text) => (SUBJECTS[subject].unit === 'B' ? Buffer.byteLength(text) : text.length);
