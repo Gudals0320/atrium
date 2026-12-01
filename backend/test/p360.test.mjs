@@ -48,9 +48,9 @@ test('명령줄: 갈라 열기는 --resume <원래> --fork-session --session-id 
 });
 
 test('계약 11: revive·fork 동사, 오케스트레이션 세션에는 없음, 승인 규칙, help·판 안내문·하네스 안내문·스킬에 사람이 시킬 때만 한 줄', () => {
-  assert.equal(CONTRACT_VERSION, 15); // P396: schedule로 15. // P384: answer로 14. // P364: know로 12
+  assert.equal(CONTRACT_VERSION, 16); // P396: schedule로 15. // P384: answer로 14. // P364: know로 12
   assert.deepEqual(VERB_NAMES.slice(-6, -4), ['revive', 'fork']); // P506: 뒤에 check도. P396: 뒤에 know, answer, schedule. P384: 뒤에 know, answer. P364: 뒤에 know
-  assert.equal(contractJson().contract, 15); // P396: schedule로 15. // P384 // P364
+  assert.equal(contractJson().contract, 16); // P396: schedule로 15. // P384 // P364
   const fork = contractJson().verbs.find((v) => v.name === 'fork');
   assert.ok(fork.args.includes('[--launcher 런처]') && fork.args.includes('[--peer]'));
   assert.equal(VERB_OP.revive, 'revive'); assert.equal(VERB_OP.fork, 'fork');

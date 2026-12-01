@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS decisions_open ON decisions(state, session_id);
 
 // P286: held(1 = 사람이 답했지만 그 세션의 다른 열린 카드가 남아 아직 보내지 않은 답). 그 세션의 열린 카드가 모두 끝나면 한 글로 보내고 비운다
 // P295: timing(보내는 때 now | next | 비어 있음). 만들 때는 에이전트가 준 값(--wait·--no-wait), 답할 때 정해진 값(사람이 바꾼 것 또는 판의 기본)으로 바꾼다
-export const DECISIONS_COLUMNS = { decisions: { auto: 'INTEGER', held: 'INTEGER', kind: 'TEXT', cmds: 'TEXT', tell: 'INTEGER', later: 'TEXT', wake_at: 'INTEGER', cond: 'TEXT', timing: 'TEXT', guard: 'TEXT', lane: 'TEXT' } }; // P286. P292: 사용자 몫. P295: 보내는 때. P341: 폭주 카드(kind guard)의 칸 JSON. P503: lane(레인 합의 카드 { planId, kind: 'agree', rev } JSON)
+export const DECISIONS_COLUMNS = { decisions: { auto: 'INTEGER', held: 'INTEGER', kind: 'TEXT', cmds: 'TEXT', tell: 'INTEGER', later: 'TEXT', wake_at: 'INTEGER', cond: 'TEXT', timing: 'TEXT', guard: 'TEXT', lane: 'TEXT' } }; // P286. P292: 사용자 몫. P295: 보내는 때. P341: 폭주 카드(kind guard)의 칸 JSON. P503: lane(레인 합의 카드 { planId, kind: 'agree', rev } JSON). P509: 합의 카드를 걷어 쓰는 길은 없고, 판이 뜰 때 옛 합의 카드를 찾아 닫으려고만 읽는다(plan-board retireContractCards)
 
 const parse = (s) => { try { const v = JSON.parse(s); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
 const parseObj = (s) => { try { const v = JSON.parse(s); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; } }; // P341
@@ -28,8 +28,8 @@ export function installDecisions(Store) {
   Object.assign(Store.prototype, {
     // 카드 한 장을 넣는다 → 넣은 줄
     addDecision(d, { keepMs = DECISIONS_KEEP_MS } = {}) {
-      const r = this.st('INSERT INTO decisions (session_id, name, question, options, why, created_at, state, auto, kind, cmds, tell, later, wake_at, cond, timing, guard, lane) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(d.sessionId, d.name ?? null, d.question, d.options && d.options.length ? JSON.stringify(d.options) : null, d.why ?? null, d.createdAt, 'open', d.auto ? 1 : null,
-        d.kind && d.kind !== 'decide' ? d.kind : null, d.cmds && d.cmds.length ? JSON.stringify(d.cmds) : null, d.tell ? 1 : null, d.later ?? null, d.wakeAt ?? null, d.cond ?? null, d.timing ?? null, d.guard ? JSON.stringify(d.guard) : null, d.lane ? JSON.stringify(d.lane) : null); // P292. P295: timing. P341: guard. P503: lane
+      const r = this.st('INSERT INTO decisions (session_id, name, question, options, why, created_at, state, auto, kind, cmds, tell, later, wake_at, cond, timing, guard) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(d.sessionId, d.name ?? null, d.question, d.options && d.options.length ? JSON.stringify(d.options) : null, d.why ?? null, d.createdAt, 'open', d.auto ? 1 : null,
+        d.kind && d.kind !== 'decide' ? d.kind : null, d.cmds && d.cmds.length ? JSON.stringify(d.cmds) : null, d.tell ? 1 : null, d.later ?? null, d.wakeAt ?? null, d.cond ?? null, d.timing ?? null, d.guard ? JSON.stringify(d.guard) : null); // P292. P295: timing. P341: guard
       this.st("DELETE FROM decisions WHERE state != 'open' AND COALESCE(answered_at, created_at) < ?").run(d.createdAt - keepMs);
       return decisionRow(this.st('SELECT * FROM decisions WHERE id = ?').get(r.lastInsertRowid));
     },
@@ -47,7 +47,6 @@ export function installDecisions(Store) {
     nextWake() { const r = this.st("SELECT MIN(wake_at) AS w FROM decisions WHERE state = 'open' AND wake_at IS NOT NULL").get(); return r && r.w != null ? Number(r.w) : null; },
     setTiming(id, timing) { this.st('UPDATE decisions SET timing = ? WHERE id = ?').run(timing ?? null, Number(id)); }, // P295
     setGuard(id, g) { this.st('UPDATE decisions SET guard = ? WHERE id = ?').run(g ? JSON.stringify(g) : null, Number(id)); }, // P341: 폭주 카드의 칸(일시정지 표시)
-    setDecisionQuestion(id, question) { this.st("UPDATE decisions SET question = ? WHERE id = ? AND state = 'open'").run(String(question), Number(id)); }, // P503: 약해진 계약 카드에 같은 턴의 변경을 더함
     setHeld(id, on) { this.st('UPDATE decisions SET held = ? WHERE id = ?').run(on ? 1 : null, Number(id)); },
     // P286: 한 세션이 t 뒤에 만든 카드(열림·끝남 모두). 그 턴에 손 카드(atrium ask)를 만들었는지 본다
     decisionsSince(sessionId, t) { return this.st('SELECT * FROM decisions WHERE session_id = ? AND created_at >= ? ORDER BY id').all(sessionId, Number(t) || 0).map(decisionRow); },
