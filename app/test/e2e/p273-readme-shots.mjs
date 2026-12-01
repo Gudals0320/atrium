@@ -12,9 +12,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const APP_ROOT = path.join(REPO, 'app');
 const DEV = path.join(REPO, 'backend', '.dev');
-const OUT = path.join(REPO, 'experiments', 'p273');
+const OUT_NAME = process.env.MT_E2E_OUT_DIR || 'p273'; // 촬영 단위마다 git 밖 experiments/<단위>/에 둔다
+const OUT = path.join(REPO, 'experiments', OUT_NAME);
 const IMAGES = path.join(REPO, '.github', 'images');
-const DEMO = 'C:\\Workspace\\atrium-demo';
+const DEMO = process.env.MT_E2E_DEMO || 'C:\\Workspace\\atrium-demo'; // 지어낸 저장소의 부모(폴더 이름 atrium-demo가 그림에 보일 수 있다)
 const WEB = path.join(DEMO, 'web-app');
 const OAUTH = path.join(DEMO, 'web-app-oauth');
 const API = path.join(DEMO, 'api');
@@ -50,7 +51,7 @@ const ENV = {
   ATRIUM_TAILSCALE: path.join(APP_ROOT, 'test', 'e2e', 'p49-fake-tailscale.mjs'),
   P49_FAKE_TS_PORT: String(PORT),
   ATRIUM_WEB_HOSTS: `${PC}:${SIM},localhost:${SIM}`,
-  MT_E2E_OUT: 'p273',
+  MT_E2E_OUT: OUT_NAME,
   LANG: 'en_US.UTF-8',
   LC_ALL: 'en_US.UTF-8',
 };
@@ -552,7 +553,7 @@ async function shoot() {
   });
 
   try {
-    const needPc = ['board', 'dock', 'sidebar', 'session-map'].some(want);
+    const needPc = ['board', 'dock', 'sidebar', 'session-map', 'todo', 'lane'].some(want);
     if (needPc) {
       const { ctx, pg: page } = await openPairedDesktop(browser, base, { width: W, height: H, dpr: 2, hideRtt: true, name: 'PC window' });
       const cdp = await ctx.newCDPSession(page);
@@ -686,20 +687,12 @@ async function shoot() {
         if (want('session-map')) {
           await clear();
           const shape = makeSessionMapShape();
+          await applyBoardOverlay(page, { withMerger: true }); // 위 알약(응답 필요·작업 중)을 맞춘다. HOOK_MAP보다 먼저(뒤면 api.call을 덮어 지어낸 맵이 빠진다)
           await page.evaluate(HOOK_MAP, [shape]);
           await page.click('[data-action="mission-rail"]');
           await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 });
           await sleep(1000);
-          await page.evaluate(() => {
-            if (!window.__mtTa) return;
-            const L = window.__mtTa.lay();
-            const k = 0.64;
-            const b = L.bounds;
-            const availW = innerWidth - (window.__mtTa.sumW || 260) - 48;
-            const x = Math.max(24, Math.round((availW - b.w * k) / 2 - b.x * k));
-            const y = Math.round(68 - b.y * k);
-            window.__mtTa.set({ k, x, y });
-          });
+          await page.evaluate(() => window.__mtTa && window.__mtTa.fit()); // 맵 배치가 바뀌어도 맞게 전체 맞추기로 본다
           await sleep(800);
           const hideTabs = await page.addStyleTag({ content: '[data-role="workspaces"]{visibility:hidden!important}' });
           const leadCard = await page.$('[data-role="mission"] .mt-ta-card[data-id="s:lead"]');
@@ -711,6 +704,68 @@ async function shoot() {
           await page.keyboard.press('Escape');
           await sleep(400);
           await page.evaluate(UNHOOK_MAP);
+        }
+
+        // 5. todo.png — 할 일 카드(에이전트가 사람에게 넘긴 결정·실행·확인과 자동 카드). 창 안 흉내 카드(decision.changed)로 그린다
+        if (want('todo')) {
+          await clear();
+          await page.evaluate(() => window.__mt.getState().fitAll(0));
+          await sleep(1000);
+          await applyBoardOverlay(page, { withMerger: true });
+          await page.evaluate(() => {
+            const st = window.__mt.getState();
+            const now = Date.now();
+            const sid = (n) => ([...st.sessions.values()].find((x) => x.name === n) || {}).sessionId;
+            const card = (id, n, kind, question, ago, extra = {}) => ({ id, sessionId: sid(n), name: n, kind, question, options: [], createdAt: now - ago * 60000, state: 'open', auto: false, cmds: [], ...extra });
+            const cards = [
+              card(8001, 'lead', 'decide', 'Ship v0.3 with the dark theme behind a flag, or turn it on for everyone?', 14, { options: ['Behind a flag', 'Everyone'] }),
+              card(8002, 'auth', 'do', 'Register the OAuth redirect URL in the provider console, then add the client ID to .env.local.', 9, { cmds: ['npm run oauth:check'] }),
+              card(8003, 'tests', 'check', 'Open the storefront in dark mode and confirm the header contrast looks right.', 6),
+              card(8004, 'ui', 'decide', 'Should the theme choice be remembered per device or per account?', 2, { auto: true }),
+            ];
+            window.__mt.api.emit('decision.changed', { cards, held: {}, riding: {}, recent: [] });
+          });
+          await sleep(700);
+          await page.click('[data-role="decisions"]');
+          await page.waitForSelector('[data-role="decisions-list"]', { timeout: 10000 });
+          await sleep(800);
+          await shotCrisp('todo');
+          await page.keyboard.press('Escape').catch(() => {});
+          await page.evaluate(() => window.__mt.api.emit('decision.changed', { cards: [], held: {}, riding: {}, recent: [] }));
+          await sleep(300);
+        }
+
+        // 6. lane.png — 목표 레인(plan.import로 만든 실제 레인) 패널
+        if (want('lane')) {
+          await clear();
+          const wss = api('workspace.list').workspaces || api('workspace.list');
+          const webKey = (wss.find((w) => w.name === 'web-app') || {}).key;
+          const lanesNow = () => api('plan.list', { all: true }).plans || [];
+          if (webKey && !lanesNow().find((l) => l.name === 'v0.3 release')) {
+            const it = (text, who = 'head', done = false) => ({ text, who, done: done ? { by: 'user', at: Date.now() - 3600e3, via: 'pc' } : null });
+            const doc = {
+              version: 1, goal: 'Release v0.3: dark theme and OAuth sign-in, with no regressions in checkout', metrics: [], focus: 'M2',
+              milestones: [
+                { code: 'M1', title: 'Dark theme', purpose: null, doneWhen: null, state: 'open', items: [it('ThemeToggle in the header', 'head', true), it('Dark surface and text tokens', 'head', true), it('Theme unit tests', 'head', true), it('Check header contrast in dark mode', 'user')] },
+                { code: 'M2', title: 'OAuth sign-in', purpose: null, doneWhen: null, state: 'open', items: [it('PKCE state helper', 'head', true), it('/oauth/callback endpoint'), it('Callback tests'), it('Register redirect URL with the provider', 'user'), it('Merge feature/oauth into main')] },
+                { code: 'M3', title: 'Release', purpose: null, doneWhen: null, state: 'open', items: [it('Staging smoke tests'), it('Release notes'), it('Approve the release', 'user')] },
+              ],
+            };
+            try { api('plan.import', { workspace: webKey, new: 'v0.3 release', doc: JSON.stringify(doc) }); } catch (e) { log('레인 만들기 실패', e.message.slice(0, 200)); }
+          }
+          const lane = lanesNow().find((l) => l.name === 'v0.3 release');
+          if (lane && !lane.owner) { try { api('plan.owner', { planId: lane.planId, session: 'lead' }); } catch (e) { log('레인 관리자 실패', e.message.slice(0, 160)); } } // 관리자 있는 레인으로 보인다
+          if (lane) {
+            await page.evaluate((k) => window.__mt.getState().fitWorkspace(k), webKey);
+            await sleep(1200);
+            await applyBoardOverlay(page, { withMerger: true });
+            const chip = await page.$(`[data-role=plan-chip][data-plan="${lane.planId}"]`);
+            if (chip) await chip.click();
+            await page.waitForSelector('[data-role=plan-panel]', { timeout: 10000 }).catch(() => {});
+            await sleep(1000);
+            await shotCrisp('lane');
+            await page.evaluate(() => { const b = document.querySelector('[data-action=plan-close]'); if (b) b.click(); });
+          }
         }
       } finally {
         await ctx.close();
@@ -751,24 +806,22 @@ async function shoot() {
       await pg.fill('[data-field=pair-name]', 'iPhone');
       await pg.fill('[data-field=pair-code]', code);
       await pg.click('[data-action=pair-submit]');
-      await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
+      await pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 }); // 휴대폰은 전용 페이지(MobileApp)라 getState가 없다
       await pg.addStyleTag({ content: '[data-role="dev-badge"]{display:none!important}' });
       await pg.evaluate(() => { for (const k of ['atrium.phoneMap.view', 'atrium.phoneMap.tab', 'atrium.usage.rep']) localStorage.removeItem(k); });
       await pg.reload();
-      await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
+      await pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 }); // 휴대폰은 전용 페이지(MobileApp)라 getState가 없다
       await pg.addStyleTag({ content: '[data-role="dev-badge"]{display:none!important}' });
       await sleep(1000);
       // Safari "Add to Home Screen" 안내 배너가 있으면 닫아 깔끔한 PWA 화면으로 찍는다
       const tipX = await pg.$('.mt-ph-tip-x');
       if (tipX) { await tipX.click().catch(() => {}); await sleep(300); }
-      const shape = makeSessionMapShape();
-      await pg.evaluate(HOOK_MAP, [shape]);
-      await pg.evaluate(() => window.__mtPhone && window.__mtPhone.mission());
-      await pg.waitForSelector('.mt-pmap .mt-ta-card', { timeout: 20000 });
+      // 휴대폰 맵은 phone.map(가벼운 구조 답)만 받으므로 지어낸 그래프 대신 데모 판의 실제 세션으로 그린다
+      await pg.evaluate(() => window.__mtMobile.tab('map'));
+      await sleep(2500);
+      await pg.evaluate(() => window.__mtMap && window.__mtMap.fit()); // 맵 띠 맞추기
       await sleep(1000);
       await pg.evaluate((u) => window.__mt.api.emit('usage.updated', u), makeFakeUsage());
-      await sleep(500);
-      await pg.evaluate(() => window.__mtPm && window.__mtPm.fit());
       await sleep(800);
       const rawPhone = path.join(OUT, 'phone-inner.png');
       await pg.screenshot({ path: rawPhone });
@@ -838,8 +891,9 @@ async function framePhone(browser, innerPng, out) {
 
 // ---------- publish ----------
 export const README_IMAGES = ['board', 'session-map', 'dock', 'sidebar', 'remote', 'phone'];
+export const README_EXTRA = ['todo', 'lane']; // 찍혔을 때만 옮긴다
 function publish() {
-  for (const n of README_IMAGES) {
+  for (const n of [...README_IMAGES, ...README_EXTRA.filter((x) => fs.existsSync(path.join(OUT, `${x}.png`)))]) {
     const src = path.join(OUT, `${n}.png`);
     if (!fs.existsSync(src)) throw new Error(`없음: ${path.relative(REPO, src)}. 먼저 shoot`);
     const size = fs.statSync(src).size;
