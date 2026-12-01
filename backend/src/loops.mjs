@@ -12,6 +12,11 @@
 // 순수 함수(조건 풀기, 차례 판정, 멈춤 판정)와 시계를 받는 LoopEngine이 있다. 시험은 시계를 흉내 낸다(backend/test/p6b.test.mjs).
 import crypto from 'node:crypto';
 import { m } from './msg.mjs'; // P16: 화면 글 열쇠
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/schedules.mjs';
+
+// P420: 창 오류·확인 글은 판 언어. 순수 함수는 끝 인자 lang(부르는 쪽이 판 언어를 준다. 주지 않으면 옛 한국어), 엔진은 ctx.lang()
+const T = makeT(TEXTS, 'schedules');
 
 export const LOOP = { minEveryMs: 60_000, maxEveryMs: 24 * 3600_000, minGapMs: 5000, screenPollMs: 5000, saveMs: 5000, historyKeep: 50, maxPrompt: 20000, maxText: 200, suspendGapMs: 30_000 };
 const NEEDS_YOU = new Set(['waiting', 'trust_wait']);
@@ -28,38 +33,41 @@ export function parseDuration(v) {
   const mul = { ms: 1, s: 1000, sec: 1000, m: 60_000, min: 60_000, h: 3600_000, d: 86400_000 }[unit];
   return Math.round(Number(m[1]) * mul);
 }
-function textCond(t) { const s = String(t ?? '').trim(); if (!s || s.length > LOOP.maxText) throw bad(`검색할 문구는 1~${LOOP.maxText}자`); return s; }
+function textCond(t, lang = 'ko') { const s = String(t ?? '').trim(); if (!s || s.length > LOOP.maxText) throw bad(T(lang, 'loop.textCond', { max: LOOP.maxText })); return s; }
 
 // 시작 조건 풀기. { type: 'interval', every | everyMs, immediate? } | { type: 'idle' } | { type: 'text', text, source?: answer|screen|any, immediate? }
-export function normalizeTrigger(t) {
-  if (!t || typeof t !== 'object') throw bad("trigger에 interval, idle 또는 text를 지정하세요.");
+export function normalizeTrigger(t, lang = 'ko') {
+  if (!t || typeof t !== 'object') throw bad(T(lang, 'loop.trigger'));
   if (t.type === 'interval') {
     const everyMs = parseDuration(t.everyMs ?? t.every);
-    if (!everyMs || everyMs < LOOP.minEveryMs || everyMs > LOOP.maxEveryMs) throw bad("반복 주기는 1분~24시간으로 설정하세요.");
+    if (!everyMs || everyMs < LOOP.minEveryMs || everyMs > LOOP.maxEveryMs) throw bad(T(lang, 'loop.every'));
     return { type: 'interval', everyMs, immediate: t.immediate !== false };
   }
   if (t.type === 'idle') return { type: 'idle' };
   if (t.type === 'text') {
     const source = t.source || 'answer';
-    if (!['answer', 'screen', 'any'].includes(source)) throw bad("text 조건의 source에는 answer, screen 또는 any를 지정하세요.");
-    return { type: 'text', text: textCond(t.text), source, immediate: !!t.immediate };
+    if (!['answer', 'screen', 'any'].includes(source)) throw bad(T(lang, 'loop.source'));
+    return { type: 'text', text: textCond(t.text, lang), source, immediate: !!t.immediate };
   }
-  throw bad(`알 수 없는 실행 조건입니다: ${t.type}`);
+  throw bad(T(lang, 'loop.unknownTrigger', { type: t.type }));
 }
 // 멈춤 조건 풀기. 모두 없어도 된다(사람이 멈출 때까지)
-export function normalizeStop(s = {}) {
+export function normalizeStop(s = {}, lang = 'ko') {
   const out = {};
-  if (s.maxRuns != null) { const n = Math.trunc(Number(s.maxRuns)); if (!(n >= 1 && n <= 10000)) throw bad("maxRuns는 1~10,000으로 설정하세요."); out.maxRuns = n; }
+  if (s.maxRuns != null) { const n = Math.trunc(Number(s.maxRuns)); if (!(n >= 1 && n <= 10000)) throw bad(T(lang, 'loop.maxRuns')); out.maxRuns = n; }
   const ms = parseDuration(s.maxMs ?? s.maxTime);
-  if (s.maxMs != null || s.maxTime != null) { if (!ms || ms < 1000 || ms > 30 * 86400_000) throw bad("maxMs는 1초~30일로 설정하세요."); out.maxMs = ms; }
-  if (s.untilText != null && s.untilText !== '') out.untilText = textCond(s.untilText);
+  if (s.maxMs != null || s.maxTime != null) { if (!ms || ms < 1000 || ms > 30 * 86400_000) throw bad(T(lang, 'loop.maxMs')); out.maxMs = ms; }
+  if (s.untilText != null && s.untilText !== '') out.untilText = textCond(s.untilText, lang);
   return out;
 }
-export function describeLoop({ targetLabel, prompt, trigger, stop }) {
-  const every = (ms) => (ms % 3600_000 === 0 ? `${ms / 3600_000}시간` : ms % 60_000 === 0 ? `${ms / 60_000}분` : `${Math.round(ms / 1000)}초`);
-  const when = trigger.type === 'interval' ? `${every(trigger.everyMs)}마다${trigger.immediate ? "(지금 한 번 전송한 뒤)" : ''}` : trigger.type === 'idle' ? "에이전트가 대기 상태(ready)가 될 때마다" : `${trigger.source === 'screen' ? '화면' : trigger.source === 'any' ? "마지막 응답 또는 화면" : "마지막 응답"}에 "${trigger.text}" 문구가 나타날 때마다`;
-  const stops = [stop.maxRuns && `${stop.maxRuns}회 전송 후`, stop.maxMs && `${every(stop.maxMs)} 지나면`, stop.untilText && `마지막 응답에 "${stop.untilText}" 문구가 나타나면`].filter(Boolean);
-  return `${targetLabel}에 "${String(prompt).replace(/\s+/g, ' ').slice(0, 60)}"를 ${when} 전송합니다. 중지 조건: ${stops.length ? stops.join(', ') : "직접 중지할 때까지"}(언제든 직접 중지할 수 있습니다). 요청을 보낼 때마다 토큰을 사용합니다. 사용자 응답이 필요한 세션은 해당 회차를 건너뜁니다.`;
+// 확인 글(창은 describeLoopMsg 열쇠로 번역하고, 이 글은 message·CLI·기록에 남는다). lang: 판 언어
+export function describeLoop({ targetLabel, prompt, trigger, stop, lang = 'ko' }) {
+  const every = (ms) => (ms % 3600_000 === 0 ? T(lang, 'loop.dur.h', { n: ms / 3600_000 }) : ms % 60_000 === 0 ? T(lang, 'loop.dur.m', { n: ms / 60_000 }) : T(lang, 'loop.dur.s', { n: Math.round(ms / 1000) }));
+  const when = trigger.type === 'interval' ? T(lang, 'loop.when.every', { every: every(trigger.everyMs), now: trigger.immediate })
+    : trigger.type === 'idle' ? T(lang, 'loop.when.idle')
+      : T(lang, 'loop.when.text', { where: T(lang, trigger.source === 'screen' ? 'loop.src.screen' : trigger.source === 'any' ? 'loop.src.any' : 'loop.src.answer'), text: trigger.text });
+  const stops = [stop.maxRuns && T(lang, 'loop.stop.runs', { n: stop.maxRuns }), stop.maxMs && T(lang, 'loop.stop.time', { every: every(stop.maxMs) }), stop.untilText && T(lang, 'loop.stop.text', { text: stop.untilText })].filter(Boolean);
+  return T(lang, 'loop.confirm', { target: targetLabel, prompt: String(prompt).replace(/\s+/g, ' ').slice(0, 60), when, stops: stops.length ? stops.join(', ') : T(lang, 'loop.stop.manual') });
 }
 
 // P16: 같은 확인 문구를 화면 글 열쇠로(창이 사전으로 번역한다, msg.mjs)
@@ -181,16 +189,19 @@ export class LoopEngine {
   record(l, kind, data = {}) {
     l.history = [...(l.history || []), { t: this.now(), kind, ...data }].slice(-LOOP.historyKeep);
   }
-  find(ref) { const l = ref && this.loops.get(String(ref)); if (!l) throw Object.assign(new Error(`반복 작업을 찾을 수 없습니다: ${ref}`), { code: 'not_found' }); return l; }
+  // P420: 오류 글의 언어. 부르는 쪽이 준 lang, 없으면 ctx.lang()(판 언어), 그것도 없으면 ko
+  langIn(lang) { return lang || (this.ctx.lang ? this.ctx.lang() : 'ko'); }
+  find(ref, lang) { const l = ref && this.loops.get(String(ref)); if (!l) throw Object.assign(new Error(T(this.langIn(lang), 'loop.notFound', { ref })), { code: 'not_found' }); return l; }
 
   // loop.create. 대상 확인(셸 거부)은 부르는 쪽(features.mjs)이 하고 target: { kind: 'session', id, name }를 넘긴다(P22에서 그룹 대상을 뺐다)
-  create({ target, prompt, trigger, stop }) {
+  create({ target, prompt, trigger, stop, lang: lg }) {
     const now = this.now();
+    const lang = this.langIn(lg);
     const text = String(prompt ?? '').replace(/\r\n?/g, '\n');
-    if (!text.trim() || text.length > LOOP.maxPrompt) throw bad(`요청은 1~${LOOP.maxPrompt}자`);
+    if (!text.trim() || text.length > LOOP.maxPrompt) throw bad(T(lang, 'loop.prompt', { max: LOOP.maxPrompt }));
     const l = {
       loopId: 'r' + crypto.randomBytes(5).toString('hex'), target: { kind: target.kind, id: target.id }, targetName: target.name, prompt: text,
-      trigger: normalizeTrigger(trigger), stop: normalizeStop(stop || {}), status: 'active', runs: 0, skips: 0, elapsedMs: 0,
+      trigger: normalizeTrigger(trigger, lang), stop: normalizeStop(stop || {}, lang), status: 'active', runs: 0, skips: 0, elapsedMs: 0,
       nextAt: null, lastRunAt: null, stopReason: null, per: {}, history: [], createdAt: now,
     };
     if (l.trigger.type === 'interval') l.nextAt = l.trigger.immediate ? now : now + l.trigger.everyMs;
@@ -205,9 +216,9 @@ export class LoopEngine {
     return this.view(l);
   }
   // 사람이 멈춤. 아직 대기열에 있는 루프 전달은 취소한다. 주기 루프는 남은 시간을 기억했다가 이어 간다
-  pause(ref) {
-    const l = this.find(ref);
-    if (l.status !== 'active') throw Object.assign(new Error(`실행 중이 아닌 반복 작업입니다: ${l.status}`), { code: 'not_active' });
+  pause(ref, { lang } = {}) {
+    const l = this.find(ref, lang);
+    if (l.status !== 'active') throw Object.assign(new Error(T(this.langIn(lang), 'loop.notActive', { status: l.status })), { code: 'not_active' });
     this.tickTime(this.now());
     l.status = 'paused';
     this.cancelOpen(l, 'loop paused');
@@ -215,9 +226,9 @@ export class LoopEngine {
     this.save(l);
     return this.view(l);
   }
-  resume(ref) {
-    const l = this.find(ref);
-    if (l.status !== 'paused') throw Object.assign(new Error(`일시 정지된 반복 작업만 재개할 수 있습니다: ${l.status}`), { code: 'not_paused' });
+  resume(ref, { lang } = {}) {
+    const l = this.find(ref, lang);
+    if (l.status !== 'paused') throw Object.assign(new Error(T(this.langIn(lang), 'loop.notPaused', { status: l.status })), { code: 'not_paused' });
     l.status = 'active';
     const paused = [...(l.history || [])].reverse().find((h) => h.kind === 'paused');
     if (l.trigger.type === 'interval') l.nextAt = this.now() + ((paused && paused.nextInMs) ?? 0);
@@ -226,8 +237,8 @@ export class LoopEngine {
     setImmediate(() => { try { this.tick(); } catch {} });
     return this.view(l);
   }
-  delete(ref) {
-    const l = this.find(ref);
+  delete(ref, { lang } = {}) {
+    const l = this.find(ref, lang);
     this.cancelOpen(l, 'loop deleted');
     this.loops.delete(l.loopId);
     this.ctx.store.deleteLoop(l.loopId);

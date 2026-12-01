@@ -234,7 +234,7 @@ test('K1: 하위 세션은 부모의 폴더·모델·노력 수준·권한 모�
   const p = b.spawned[0];
   assert.equal(p.cwd, dir); assert.equal(p.model, 'haiku'); assert.equal(p.effort, 'low'); assert.equal(p.permissionMode, 'acceptEdits'); assert.equal(p.group, undefined); assert.equal(p.parentSessionId, lead.sessionId);
   assert.equal(r.role, '워커'); assert.equal(r.depth, 2); assert.equal(r.agentName, 'w1'); assert.match(r.notice, /atrium prompt w1 "<할 일>" --wait/); // P116
-  assert.deepEqual(b.links[0], { linkId: 'l0', from: lead.sessionId, to: r.sessionId, role: '워커', spawned: true });
+  assert.deepEqual(b.links[0], { linkId: 'l0', from: lead.sessionId, to: r.sessionId, role: 'worker', spawned: true }); // P420: 저장은 역할 코드, 응답(r.role)은 부모 언어의 낱말
   assert.ok(b.store.events({ sessionId: lead.sessionId }).some((e) => e.kind === 'branch_child' && e.data.child === 'w1'));
   // 다른 모델·역할·첫 지시
   const r2 = await b.branch.spawnChild(lead, { name: 'w2', model: 'sonnet', role: '리뷰어', prompt: 'Reply with exactly: ok', wait: false });
@@ -243,7 +243,7 @@ test('K1: 하위 세션은 부모의 폴더·모델·노력 수준·권한 모�
   assert.match(b.queued[0].text, /^\[Atrium 보드\] 관계: 너는 @lead의 하위 워커다\..*\n\nReply with exactly: ok$/s);
   // 요약: 깊이와 부모 이름
   const sum = b.branch.summaryExtra(b.sessions.get(r.sessionId)).branch;
-  assert.equal(sum.depth, 2); assert.equal(sum.parentName, 'lead'); assert.equal(sum.role, '워커'); assert.equal(sum.child, true);
+  assert.equal(sum.depth, 2); assert.equal(sum.parentName, 'lead'); assert.equal(sum.role, 'worker'); assert.equal(sum.child, true);
   assert.equal(b.branch.summaryExtra(lead).branch.children, 2);
   // 워크트리는 git 저장소에서만
   await assert.rejects(b.branch.spawnChild(lead, { name: 'w3', worktree: 'feat', wait: false }), /Git 저장소/);

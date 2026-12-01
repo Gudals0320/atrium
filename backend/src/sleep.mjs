@@ -26,6 +26,9 @@ import { startOpt } from './launchers.mjs'; // P97: 실행 명령
 import { readProcessTable, descendants, mb, childCommands, isToolCommand, suspectTree, logOnce } from './resources.mjs';
 import { workspaceNames } from './workspaces.mjs';
 import { m, keyed } from './msg.mjs';
+import { boardLang } from './notice-lang.mjs'; // P420: 창·CLI 오류 글은 판 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/sessions.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
 import { resumeCwdOf, humanWake, tellParent, tellSession, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
@@ -34,6 +37,9 @@ import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mj
 import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
 import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
+// 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
+const BT = (b, key, vars) => T(boardLang(b), key, vars);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -765,8 +771,9 @@ export class Sleeper {
     if (pl.why) {
       const repo = this.repoName(key);
       // P105: 뒤 일은 사람이 골라 멈추게 한다(잠재우면 claude와 함께 끝나고, 깨워도 되살아나지 않는다). CLI는 message를 찍으므로 할 일을 함께 적는다
-      const more = pl.why === 'background' ? ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)' : pl.why === 'scheduled' ? ' (세션에 예약된 작업이 있습니다. 절전하면 예약이 사라집니다. 예약이 끝난 뒤 다시 시도하세요.)' : '';
-      throw keyed(apiError(`sleep_${pl.why}`, `리포 ${repo} 프로젝트를 지금 절전 모드로 전환할 수 없습니다: ${pl.who ? `@${pl.who} ` : ''}${pl.why}${more}`), 'repoSleepRefused', { repo, name: pl.who ? `@${pl.who}` : '', reason: m(`sleepWhy_${pl.why}`) });
+      const lang = boardLang(b);
+      const more = pl.why === 'background' ? T(lang, 'sleep.moreBackground') : pl.why === 'scheduled' ? T(lang, 'sleep.moreScheduled') : '';
+      throw keyed(apiError(`sleep_${pl.why}`, T(lang, 'sleep.repoRefused', { repo, who: pl.who, why: pl.why, more })), 'repoSleepRefused', { repo, name: pl.who ? `@${pl.who}` : '', reason: m(`sleepWhy_${pl.why}`) });
     }
     return this.sleepRepo(key, { by: 'hand', mode: 'hand' });
   }
@@ -884,17 +891,17 @@ export class Sleeper {
       const x = { ...this.info(s), closing: false };
       // P111: 혼자 잠재울 때는 세션 규칙의 일(일하는 자손을 보고, 일하는 부모는 보지 않는다)
       const why = sleepTarget(x, { mode }) || sessionActivity(scope === 'session' ? { ...x, childBusy: x.descBusy, parentBusy: false } : x, { mode });
-      if (why) throw keyed(apiError(`sleep_${why}`, `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: ${why}`), 'sleepRefused', { name: s.name, reason: m(`sleepWhy_${why}`) });
+      if (why) throw keyed(apiError(`sleep_${why}`, BT(b, 'sleep.refused', { name: s.name, why })), 'sleepRefused', { name: s.name, reason: m(`sleepWhy_${why}`) });
       const claude = (s.kind || 'claude') === 'claude';
       // P170: 하네스는 끝내는 키(Ctrl+C)가 입력 칸의 글을 지운다. 판 밖에서 들어온 글(붙여 넣기 등)도 있으므로 화면의 입력 칸을 한 번 더 본다
       if (!claude && rt.term.present) {
         const scr = await b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null);
         const box = scr != null ? readDraftBox(scr, s.kind) : null;
-        if (box && box.found && box.text) { this.block(s, 'draft'); throw keyed(apiError('sleep_draft', `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: draft`), 'sleepRefused', { name: s.name, reason: m('sleepWhy_draft') }); }
+        if (box && box.found && box.text) { this.block(s, 'draft'); throw keyed(apiError('sleep_draft', BT(b, 'sleep.refused', { name: s.name, why: 'draft' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_draft') }); }
       }
       const conv = this.convFor(s);
       if (!claude) {
-        if (!conv.convId) throw keyed(apiError('sleep_no_convo', `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: no_convo`), 'sleepRefused', { name: s.name, reason: m('sleepWhy_no_convo') });
+        if (!conv.convId) throw keyed(apiError('sleep_no_convo', BT(b, 'sleep.refused', { name: s.name, why: 'no_convo' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_no_convo') });
         // 잠들면 터미널이 아는 ID(rt.term.agentSessionId)가 지워진다. 깨울 때 같은 대화로 이어 가도록 판 기록에 남긴다
         if (!(s.harnessPlan || {}).harnessSessionId && s.harnessPlan) { s.harnessPlan = { ...s.harnessPlan, harnessSessionId: conv.convId }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); }
       }
@@ -914,7 +921,7 @@ export class Sleeper {
           rt.sleep = null; rt.exitRequested = false; b.broadcastSession(s, { cause: 'sleep:failed' });
           const e = this.block(s, 'sleep_failed');
           b.store.addEvent(s.sessionId, 'sleep_exit_screen', { background: false, harness: s.kind, steps, retryMs: e.until - e.at });
-          throw apiError('still_running', `@${s.name} 세션의 ${s.kind} 프로세스가 종료 키 입력 후에도 종료되지 않았습니다.`);
+          throw apiError('still_running', BT(b, 'sleep.stillRunningKeys', { name: s.name, kind: s.kind }));
         }
         steps.push(`${s.kind} exit ${Date.now() - t}ms`);
       } else if (rt.term.present) {
@@ -928,7 +935,7 @@ export class Sleeper {
           catch (e) {
             rt.sleep = null; rt.exitRequested = false; b.broadcastSession(s, { cause: 'sleep:failed' });
             b.store.addEvent(s.sessionId, 'sched_carry_failed', { error: e.code || e.message });
-            throw keyed(apiError('sleep_scheduled', `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: scheduled`), 'sleepRefused', { name: s.name, reason: m('sleepWhy_scheduled') });
+            throw keyed(apiError('sleep_scheduled', BT(b, 'sleep.refused', { name: s.name, why: 'scheduled' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_scheduled') });
           }
         }
         await b.adapter.sendText(s.paneId, '/exit'); await sleep(150); await b.adapter.paneKeys(s.paneId, ['enter']);
@@ -959,8 +966,8 @@ export class Sleeper {
           const why = carry && (carry.why === 'unmatched' || carry.why === 'no_option' || carry.why === 'no_lines') ? 'scheduled' : bg ? 'background' : 'sleep_failed'; // P398
           const e = this.block(s, why);
           b.store.addEvent(s.sessionId, 'sleep_exit_screen', { background: bg, tasks: (w.stopped && w.stopped.tasks) || 0, esc: restored.esc, cleared: restored.cleared, retryMs: e.until - e.at, ...(carry ? { carry: carry.why } : {}) });
-          if (why !== 'sleep_failed') throw keyed(apiError(`sleep_${why}`, `@${s.name} 세션을 지금 절전 모드로 전환할 수 없습니다: ${why}`), 'sleepRefused', { name: s.name, reason: m(`sleepWhy_${why}`) });
-          throw apiError('still_running', `@${s.name} 세션의 claude 프로세스가 /exit 후에도 종료되지 않았습니다.`);
+          if (why !== 'sleep_failed') throw keyed(apiError(`sleep_${why}`, BT(b, 'sleep.refused', { name: s.name, why })), 'sleepRefused', { name: s.name, reason: m(`sleepWhy_${why}`) });
+          throw apiError('still_running', BT(b, 'sleep.stillRunningExit', { name: s.name }));
         }
         if (carry && carry.done) {
           // 실은 예약은 판이 지킨다. 끝난 때의 목록을 carried로 남겨 다시 뜰 때 두 번 걸지 않는다(rearmPlan)
@@ -1027,11 +1034,11 @@ export class Sleeper {
       //   사람이 깨우면 주 체크아웃에서 잇되 세션의 첫 글로 알린다
       const rc = resumeCwdOf(s);
       if (rc.gone && !humanWake(why)) {
-        tellParent(b, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why }));
-        throw keyed(apiError('worktree_gone', `워크트리 폴더가 없습니다: ${rc.home.path} (브랜치 ${rc.home.branch || '?'})`), 'worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' });
+        tellParent(b, s, (lang) => goneParentText({ name: s.name, home: rc.home, main: s.cwd, why, lang }));
+        throw keyed(apiError('worktree_gone', BT(b, 'wake.worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' })), 'worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' });
       }
       const runCwd = rc.cwd;
-      if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${runCwd}`), 'noFolder', { path: runCwd });
+      if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', BT(b, 'noFolder', { path: runCwd })), 'noFolder', { path: runCwd });
       const claude = (s.kind || 'claude') === 'claude';
       const conv = this.convFor(s);
       // P170: 하네스는 되살리기·다시 열기와 같은 하네스 이어 가기 값(연결·안내문·PATH의 atrium·토큰 파일, backend.startHarness)으로 같은 대화를 잇는다
@@ -1054,16 +1061,16 @@ export class Sleeper {
       let state = deriveState(s.rt).state;
       for (const tw = Date.now(); Date.now() - tw < this.wakeReadyMs; ) {
         state = deriveState(s.rt).state;
-        if (s.rt.exit) throw apiError('resume_failed', `대화를 재개한 직후 ${s.kind || 'claude'} 프로세스가 종료되었습니다 (${s.rt.exit.kind}${s.rt.exit.reason ? `: ${s.rt.exit.reason}` : ''})`);
+        if (s.rt.exit) throw apiError('resume_failed', BT(b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: s.rt.exit.kind, reason: s.rt.exit.reason }));
         if (['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) break;
-        if (!b.sessions.has(s.sessionId)) throw apiError('closed', "작업을 재개하는 동안 세션이 닫혔습니다.");
+        if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
         await sleep(200);
       }
-      if (!['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) throw apiError('timeout', `${Math.round(this.wakeReadyMs / 1000)}초 안에 준비되지 않았습니다.`);
+      if (!['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) throw apiError('timeout', BT(b, 'wake.timeout', { sec: Math.round(this.wakeReadyMs / 1000) }));
       // 이어 간 직후 터미널이 idle을 알려도 Claude Code 입력 칸이 아직 Enter를 받지 않을 때가 있다(P21 창 시험: 깬 직후 보낸 글이 제출되지 않고 입력 칸에 남음).
       // 깨우는 중(s.waking)인 동안 전달은 starting으로 기다리므로 잠깐 더 둔다
       if (state === 'ready' && this.settleMs) await sleep(this.settleMs);
-      if (s.rt.exit) throw apiError('resume_failed', `대화를 재개한 직후 ${s.kind || 'claude'} 프로세스가 종료되었습니다 (${s.rt.exit.kind})`);
+      if (s.rt.exit) throw apiError('resume_failed', BT(b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: s.rt.exit.kind }));
       state = deriveState(s.rt).state;
       s.wokeAt = Date.now(); s.waking = null; s.draft = false;
       const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, cwd: runCwd, ...(rm ? { model: rm } : {}), ...(rc.gone ? { worktreeGone: rc.home.path } : {}) }; // P227: 이어 간 모델·노력 수준과 출처. P412: 이어 간 폴더
@@ -1096,7 +1103,7 @@ export class Sleeper {
       }
       b.store.addEvent(s.sessionId, 'wake_failed', { why, error, ms: Date.now() - t0 });
       b.log(`wake ${s.name} failed: ${error.code} ${error.message}`);
-      throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', `@${s.name} 세션의 작업을 재개하지 못했습니다: ${error.message}`), 'wakeFailed', { name: s.name, error: e.key === 'worktreeGone' ? m(e.key, e.vars) : error.message }); // P412: 워크트리 없음은 사전 글
+      throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', BT(b, 'wake.failed', { name: s.name, error: error.message })), 'wakeFailed', { name: s.name, error: e.key === 'worktreeGone' ? m(e.key, e.vars) : error.message }); // P412: 워크트리 없음은 사전 글
     }
   }
 }

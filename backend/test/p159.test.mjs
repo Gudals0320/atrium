@@ -250,7 +250,7 @@ test('P159 요약 branch: 부모·단계·역할·하위 수·순서는 일 관�
   await b.branch.spawnChild(w1, { name: 'g1', wait: false }); // w1의 하위(일 단계 3)
   const g1 = byName(b, 'g1');
   const br = (s) => b.branch.summaryExtra(s).branch;
-  assert.deepEqual([br(w1).parentSessionId, br(w1).parentName, br(w1).child, br(w1).role, br(w1).depth], [lead.sessionId, 'lead', true, '워커', 2]);
+  assert.deepEqual([br(w1).parentSessionId, br(w1).parentName, br(w1).child, br(w1).role, br(w1).depth], [lead.sessionId, 'lead', true, 'worker', 2]); // P420: 저장·창 값은 역할 코드
   assert.ok(br(w1).order >= 1);
   assert.deepEqual([br(x).parentSessionId, br(x).child, br(x).role, br(x).depth, br(x).order], [lead.sessionId, true, null, 2, null], '사람이 정한 하위(계보 없음, 역할 이름 없음 = 창의 "하위")');
   for (const s of [p1, w2]) {
@@ -279,7 +279,7 @@ test('P159 atrium tree·children: 일 관계 나무(동료·독립은 맨 위, �
   const tr = b.branch.tree(), rows = tr.rows;
   assert.equal(tr.total, 2, '하위 세션 수 = 일 하위(w1, x). 동료·독립은 세지 않는다');
   const r = (s) => rows.find((y) => y.sessionId === s.sessionId);
-  assert.deepEqual([r(w1).parentSessionId, r(w1).role, r(w1).depth], [lead.sessionId, '워커', 2]);
+  assert.deepEqual([r(w1).parentSessionId, r(w1).role, r(w1).depth], [lead.sessionId, 'worker', 2]); // P420: tree는 판 언어의 낱말(시험 판 en)
   assert.deepEqual([r(x).parentSessionId, r(x).role, r(x).adopted], [lead.sessionId, null, false]);
   assert.deepEqual([r(p1).parentSessionId, r(p1).role, r(p1).depth, r(p1).lineageParentSessionId], [null, null, 1, lead.sessionId]);
   assert.deepEqual(r(p1).peers, ['lead']); assert.deepEqual(r(lead).peers, ['p1']);
@@ -327,7 +327,7 @@ test('P159 선의 역할 이름: 동료·독립으로 정한 쌍은 역할 이�
   const { b, lead, w1, w2 } = await team();
   const me = { sessions: b.sessions, branch: b.branch, store: { linkPromptStats: () => ({ n: 0, at: null }) }, linkPromptView: Backend.prototype.linkPromptView };
   const view = (s) => Backend.prototype.linkView.call(me, b.store.linkByPair(lead.sessionId, s.sessionId));
-  assert.equal(view(w1).role, '워커');
-  assert.equal(view(w2).role, null); assert.equal(view(w2).storedRole, '워커');
+  assert.equal(view(w1).role, 'worker'); // P420: 역할 코드로 저장
+  assert.equal(view(w2).role, null); assert.equal(view(w2).storedRole, 'worker');
   b.branch.notices.stop();
 });

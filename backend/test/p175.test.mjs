@@ -88,7 +88,7 @@ test('P175 규칙: 고른 값 → 저장할 관계(하위는 자동에 맡기고
   assert.equal(linkRelationPlan('peer', null, 'a'), 'peer');
   assert.equal(linkRelationPlan('peer', { relation: 'sub', up: 'a' }, 'a'), 'peer');
   assert.equal(linkRelationPlan('peer', { relation: 'peer', up: null }, 'a'), null);
-  assert.equal(linkDefaultRole('peer'), PEER_ROLE); assert.equal(PEER_ROLE, '동료');
+  assert.equal(linkDefaultRole('peer'), PEER_ROLE); assert.equal(PEER_ROLE, 'peer'); // P420: 역할 코드로 저장
   assert.equal(linkDefaultRole('sub'), null);
 });
 

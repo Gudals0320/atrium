@@ -497,6 +497,7 @@ function fakeBackend() {
 
 test('I5: loop.create — 셸 거부, 만들 때 확인(confirm), 대상은 세션만(P22: 그룹 대상 없음)', async () => {
   const b = fakeBackend();
+  b.boardLang = () => 'ko'; // P420: 옛 한국어 글은 한국어 판에서 본다(영어 판은 아래 시험)
   const h = b.features.handlers;
   assert.throws(() => h['loop.create']({ session: 'sh1', prompt: 'x', trigger: { type: 'idle' }, confirm: true }), (e) => e.code === 'not_agent');
   const ask = h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 2 } });
@@ -515,6 +516,17 @@ test('I5: loop.create — 셸 거부, 만들 때 확인(confirm), 대상은 세�
   assert.equal(h['loop.list']({ session: 'a' }).length, 2);
   for (const l of h['loop.list']({})) h['loop.delete']({ loop: l.loopId });
   assert.equal(b.store.loops().length, 0);
+  b.features.stop();
+});
+
+test('P420 loop.create 영어 판: 확인 글과 오류가 영어(한글 없음)', () => {
+  const b = fakeBackend();
+  b.boardLang = () => 'en';
+  const h = b.features.handlers;
+  const ask = h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 2 } });
+  assert.match(ask.message, /tokens/);
+  assert.doesNotMatch(ask.message, /[\uAC00-\uD7A3]/);
+  assert.throws(() => h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '10s' }, confirm: true }), (e) => !/[\uAC00-\uD7A3]/.test(e.message));
   b.features.stop();
 });
 

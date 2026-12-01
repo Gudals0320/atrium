@@ -210,7 +210,7 @@ test('P81→P159 떼기 = 독립으로 두기: 계보·하위 세션 기록은 �
   const sl = new Sleeper(b, { timers: false });
   assert.equal(sl.info(lead).childBusy, true);
   const l = b.store.linkByPair(lead.sessionId, B.sessionId);
-  assert.equal(l.role, '워커');
+  assert.equal(l.role, 'worker'); // P420: 역할 코드로 저장
   const out = b.branch.detach(B, { by: 'user' });
   assert.deepEqual(out, { detached: true, name: 'b1', from: 'lead', by: 'user', relation: 'none' });
   // 계보는 사실로 남는다

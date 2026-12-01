@@ -40,9 +40,12 @@ import { CODEX_APPROVAL, HERMES_APPROVAL, OPENCODE_APPROVAL, hasApprovalArgs as 
 import { buildCatalog, resolveModel, candidateLines, describeEntry, launcherRef } from './models.mjs'; // P41
 import { takenNames, shownName } from './session-label.mjs'; // P66
 import { workspaceNames } from './workspaces.mjs';
-import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy, detachedParentLine, detachedChildLine, childClosedLine } from './link-notice.mjs'; // P81
+import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy, detachedParentLine, detachedChildLine, childClosedLine, noticeText } from './link-notice.mjs'; // P81
 import { AgentVerbs, verbLines } from './agent-verbs.mjs'; // P116: atrium prompt | wait | read
-import { installRelations, relationHeader, RELATION_WORD } from './branch-relations.mjs'; // P156: 일 관계
+import { installRelations, relationHeader, RELATION_WORD, roleWord, peerRule } from './branch-relations.mjs'; // P156: 일 관계. P420: 역할·동료 규칙을 받는 쪽 언어로
+import { langFor as noticeLang, boardLang as noticeBoardLang } from './notice-lang.mjs'; // P420 U4: 알림·응답 글은 받는 세션의 언어
+import { makeT as makeNoticeT } from './texts/index.mjs';
+import { TEXTS as NOTICE_TEXTS } from './texts/notices.mjs';
 import { WorkUnits, checkAgentText } from './work-units.mjs'; // P180: 일 단위와 시도
 import { Merger, readMergerGuide, readReviewGuide, readMergeConfig } from './merger.mjs'; // P267: 합치기 merger. P510: 보고 합치기 안내
 import { PEER_ROLE, workDescendantsOf, lineageKept } from './relations.mjs';
@@ -83,7 +86,7 @@ export async function relaunchInWorktree(b, s, worktree, { since = 0, trustWaitM
   return { trusted, slipped, args };
 }
 
-export const DEFAULT_ROLE = '워커';
+export const DEFAULT_ROLE = 'worker'; // P420: 역할은 코드로 저장한다(옛 줄의 '워커'는 relations.mjs roleCode가 같은 코드로 읽는다)
 export const CHILD_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/; // 에이전트 이름 규칙(P8 때 터미널의 에이전트 이름 규칙과 같게 정했다)
 export const WORKTREE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export { isModelName } from './model-name.mjs'; // P96: 슬래시 든 이름(zai/glm-flash)도 받는다. 검사는 model-name.mjs 한 곳
@@ -96,7 +99,7 @@ export const LOST_BATCH_MS = 300; // P369: 같은 까닭으로 한꺼번에 끝�
 const BODY_MAX = 256 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // P81: 전달이 끝난 상태
-export const HEAD_ROLE = '헤드'; // P81: --head로 띄운 세션의 역할(첫 요청 뒤 판이 떼기 전까지)
+export const HEAD_ROLE = 'head'; // P81: --head로 띄운 세션의 역할(첫 요청 뒤 판이 떼기 전까지). P420: 코드로 저장(옛 '헤드'도 읽는다)
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
 
 // ---------- 승인 규칙(K2) ----------
@@ -231,31 +234,21 @@ export const modelErrorText = (model, lang = 'ko') => tb(lang, 'modelError', { m
 export const trustSentence = (name, lang = 'ko') => tb(lang, 'trust', { name }); // P419: 에이전트가 사람에게 그대로 옮기는 문장이라 부른 세션의 언어로
 // 부모가 받는 알림 글(명령의 응답에 넣는다. F2 연결 알림과 같은 내용)
 // P116: 일 시키기·기다리기·읽기는 판의 atrium 명령(터미널 백엔드와 상관없다). 이름은 판의 세션 이름(주소)이다. paneId는 옛 호출 모양 때문에 받고 쓰지 않는다
-export function childNotice({ role, agentName, name = agentName, kind = 'claude', depth }) {
+// P420: lang은 받는 부모의 언어(주지 않으면 ko). 역할은 받는 쪽 언어의 낱말(roleWord: ko 워커·헤드·동료, 사람이 지은 역할은 그대로)
+const nt = makeNoticeT(NOTICE_TEXTS, 'notices');
+const withHead = (lines) => [`[Atrium] ${lines[0]}`, ...lines.slice(1)].join('\n');
+export function childNotice({ role, agentName, name = agentName, kind = 'claude', depth, lang = 'ko' }) {
   const v = verbLines(name);
-  return [
-    `[Atrium] 하위 세션: \`@${name}\`(종류 ${kind}, ${depth}단계)가 너의 "${role}"이다.`,
-    `일 맡기기: atrium prompt ${name} "<할 일>"(맡기고 턴을 끝내면 보드가 done 보고를 가져다준다) · 화면 읽기: ${v.read}`,
-    `지금 답이 꼭 필요할 때만: ${v.prompt} · ${v.wait}`,
-    `끄기(사람이 끄라고 할 때만): atrium child-kill ${name}`,
-  ].join('\n');
+  return withHead(nt(lang, 'spawn.child', { name, kind, depth, role: roleWord(role, lang), read: v.read, wait: v.wait, prompt: v.prompt }));
 }
 // P81: --head로 띄운 세션. 부모의 워커가 아니다(첫 요청 뒤 판이 부모 관계를 뗀다)
-export function headNotice({ agentName, name = agentName, kind = 'claude' }) {
-  return [
-    `[Atrium] 헤드: \`@${name}\`(종류 ${kind})를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.`,
-    '그 세션에는 첫 요청 뒤로 일을 시키거나 기다리지 않는다. 지금 연결은 `atrium me`.',
-  ].join('\n');
+export function headNotice({ agentName, name = agentName, kind = 'claude', lang = 'ko' }) {
+  return withHead(nt(lang, 'spawn.head', { name, kind }));
 }
 
 // P156: --peer로 띄운 동료. 하위 워커가 아니다(child-kill 연쇄에서 빠진다). P204: 결과를 보내오지 않고 한 일은 동료 소식에 남는다
-export function peerNotice({ role = PEER_ROLE, agentName, name = agentName, kind = 'claude' }) {
-  return [
-    `[Atrium] 동료: \`@${name}\`(종류 ${kind})를 너의 "${role}"(동료)로 띄웠다. 하위 워커가 아니다.`,
-    `필요한 것을 주고받기: atrium prompt ${name} "<할 일>" · 화면 읽기: atrium read ${name}`,
-    `@${name}는 끝나도 결과를 보내오지 않는다. 한 일은 보드가 동료 소식에 남긴다(atrium news ${name}). 기다리지 말고 턴을 끝낸다. child-kill 연쇄에서 빠진다. 관계 바꾸기: atrium relate ${name} sub|peer|none|auto`,
-    PEER_RULE, // P204
-  ].join('\n');
+export function peerNotice({ role = PEER_ROLE, agentName, name = agentName, kind = 'claude', lang = 'ko' }) {
+  return withHead(nt(lang, 'spawn.peer', { name, kind, role: roleWord(role, lang), rule: peerRule(lang) })); // P204
 }
 
 // ---------- 플러그인에 넣는 것(K2) ----------
@@ -327,6 +320,7 @@ export class Branch {
     this.notices = new NoticeBatcher({
       batchMs: noticeBatchMs,
       canSend: (sid) => { const s = b.sessions.get(sid); return !!s && !(b.killing && b.killing.has(sid)) && !this.asleep(s); },
+      format: (lines, sid) => noticeText(lines, noticeLang(b, sid)), // P420: 받는 세션의 언어
       send: (sid, text, lines) => { const d = b.queue.enqueue(sid, text); b.store.addEvent(sid, 'link_notice', { lines, deliveryId: d.deliveryId }); return d; },
       onDrop: (sid, lines) => { if (b.sessions.has(sid)) b.store.addEvent(sid, 'link_notice_dropped', { lines }); },
     });
@@ -366,7 +360,8 @@ export class Branch {
     if (this.byParentKill.delete(s.sessionId)) return;
     const pid = this.relIndex().workParentOf(s.sessionId) || s.parentSessionId;
     if (!pid || !this.b.sessions.has(pid) || pid === told) return;
-    this.notices.add(pid, childClosedLine(s.name, closeWhy(reason)));
+    const lang = noticeLang(this.b, pid); // P420: 받는 일 부모의 언어
+    this.notices.add(pid, childClosedLine(s.name, closeWhy(reason, lang), lang));
   }
 
   // ---------- 판을 찾아가기, 승인 규칙 ----------
@@ -487,7 +482,8 @@ export class Branch {
   tree() {
     // P159: atrium tree는 일 관계 나무(하위는 일 부모 아래, 동료·독립은 맨 위에 서고 동료 이름을 붙인다). lineageParentSessionId는 사실
     const idx = this.relIndex();
-    const rows = [...this.b.sessions.values()].map((s) => { const wp = idx.workParentOf(s.sessionId); const child = this.isWorkChild(s.sessionId, wp, idx); return { sessionId: s.sessionId, name: s.name, label: s.label || null, parentSessionId: wp, lineageParentSessionId: s.parentSessionId || null, depth: this.workDepth(s.sessionId, idx), child, adopted: !!wp && !child, role: child ? this.workRole(s, wp, idx) : null, order: child && wp === (s.parentSessionId || null) ? this.orderOf(s.sessionId) : null, peers: idx.peersOf(s.sessionId).map((p) => this.b.sessions.get(p.id)).filter(Boolean).map((x) => x.name), state: deriveState(s.rt).state, workspaceKey: s.workspaceKey || null }; });
+    const tlang = noticeBoardLang(this.b); // P420: 역할 낱말은 판 언어(사람의 atrium tree·창)
+    const rows = [...this.b.sessions.values()].map((s) => { const wp = idx.workParentOf(s.sessionId); const child = this.isWorkChild(s.sessionId, wp, idx); return { sessionId: s.sessionId, name: s.name, label: s.label || null, parentSessionId: wp, lineageParentSessionId: s.parentSessionId || null, depth: this.workDepth(s.sessionId, idx), child, adopted: !!wp && !child, role: child ? roleWord(this.workRole(s, wp, idx), tlang) : null, order: child && wp === (s.parentSessionId || null) ? this.orderOf(s.sessionId) : null, peers: idx.peersOf(s.sessionId).map((p) => this.b.sessions.get(p.id)).filter(Boolean).map((x) => x.name), state: deriveState(s.rt).state, workspaceKey: s.workspaceKey || null }; });
     return { total: rows.filter((r) => r.child).length, rows }; // P159: 하위 세션 수도 일 관계
   }
 
@@ -781,7 +777,8 @@ export class Branch {
     // P156: 동료면 일 관계를 저장한다(출처 agent, 알림 없음: 띄운 쪽은 이 응답, 띄운 세션은 첫 요청 앞 줄로 안다)
     if (peer) this.setRelation(parent, child, 'peer', { source: 'agent', by: parent.name, quiet: true });
     const branchNote = gw ? omoBranchNote({ kind, branch: gw.branch, name }) : null; // P382
-    const notice = [head ? headNotice({ name: child.name, kind }) : peer ? peerNotice({ role, name: child.name, kind }) : childNotice({ role, name: child.name, kind, depth }), warning, branchNote].filter(Boolean).join('\n'); // P116: 판의 이름과 atrium 명령. P382: OMO 경고·브랜치 표시
+    const plang = noticeLang(b, parent); // P420: 부모의 언어
+    const notice = [head ? headNotice({ name: child.name, kind, lang: plang }) : peer ? peerNotice({ role, name: child.name, kind, lang: plang }) : childNotice({ role, name: child.name, kind, depth, lang: plang }), warning, branchNote].filter(Boolean).join('\n'); // P116: 판의 이름과 atrium 명령. P382: OMO 경고·브랜치 표시
     b.linkEvent(l, 'role', role, { notice, via: 'command' });
     b.store.addEvent(parent.sessionId, 'branch_child', { child: name, sessionId: child.sessionId, role, depth, cwd: cwd.split(path.sep).join('/'), workspace: ws.key, worktree, ...(gw ? { wtVia: 'git', wtPath: info.wtPath, wtReused: gw.reused } : {}), ...(warning ? { warning } : {}), kind, model, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(other ? { harness: { ...other.record, argv: other.argv, ...(other.launcher && other.launcher.startCommand ? { start: other.launcher.startCommand } : {}) } } : {}) }); // P309: start(실행 명령, omh 등)
     b.store.addEvent(child.sessionId, 'branch_parent', { parent: parent.name, parentSessionId: parent.sessionId, role, depth });
@@ -795,7 +792,7 @@ export class Branch {
       // P156: 첫 요청 앞에 관계 한 줄(하위는 지시의 보고 방법을, 동료는 보낼 때와 동료 소식을. P204). 헤드는 따로 이끄는 세션이라 붙이지 않는다
       // P180: 하위로 띄우면 첫 요청은 일 단위다(머리: 관계 + 일 + 약속). 동료·헤드는 옛 그대로
       const u = !head && !peer ? this.units.create(parent, child, promptText, 'child', { lane, meta: this.units.reviewMeta(o), brief: this.units.briefFor(parent, brief, promptText) }) : null; // P500: lane. P510: --no-review, 지시서
-      const header = head ? null : u ? u.header : relationHeader({ relation, parent: parent.name });
+      const header = head ? null : u ? u.header : relationHeader({ relation, parent: parent.name, lang: noticeLang(b, child) });
       const d = u ? u.d : b.queue.enqueue(child.sessionId, header ? `${header}\n\n${promptText}` : promptText, { origin: { kind: 'agent', session: parent.sessionId } });
       b.linkEvent(l, 'prompt', promptText, { via: 'board', deliveryId: d.deliveryId, ...(header ? { header, tag: 'assign' } : {}), ...(peer ? { tag: 'share' } : {}), ...(u ? { unitId: u.unit.id } : {}) });
       child.openPromptFrom = { linkId: l.linkId, at: Date.now(), text: promptText };
@@ -814,7 +811,7 @@ export class Branch {
     // P36: 신뢰 질문에서 멈췄으면 needs_trust와 사람에게 할 한 문장(판 밖 터미널을 열라고 하지 않는다)
     const needsTrust = state === 'trust_wait' || (wait && wait.state === 'trust_wait') || (!!gate && !['exited', 'closed', 'error'].includes(state) && this.gated(child.sessionId));
     return {
-      name, sessionId: child.sessionId, agentName: child.agentName, paneId: child.paneId, kind, role, depth,
+      name, sessionId: child.sessionId, agentName: child.agentName, paneId: child.paneId, kind, role: roleWord(role, plang), depth, // P420: 역할은 부모 언어의 낱말
       relation: head ? null : relation, relationText: head ? null : tb(lang, peer ? 'relPeerText' : 'relSubText', { name }), /* P156 */ cwd: (gw ? gw.dir : cwd).split(path.sep).join('/'), workspaceKey: ws.key, worktree, worktreeVia: worktree ? (gw ? 'git' : 'claude-w') : null, worktreePath: gw ? info.wtPath : null, worktreeBranch: worktree ? (gw ? gw.branch : 'worktree-' + worktree) : null, worktreeReused: gw ? gw.reused : null, warning, branchNote, model: child.model || model, effort: child.effort || effort || (effortPlan && effortPlan.applied ? otherEffort : null),
       effortNote: effortPlan && effortPlan.ignored ? effortIgnoredLine(kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : otherEffort, effortPlan.why || null, lang) : null, // P419: 부른 세션의 언어. P299: Hermes 까닭 // P208: 노력 수준을 받지 않는 종류
       launcher: viaLauncher ? route.launcher.name : other && other.launcher ? other.launcher.name : null, resolved: route.resolved || null,
@@ -1046,10 +1043,11 @@ export class Branch {
     return { ...v, woke: was, ms: r ? r.ms : null, firstPrompt: first, next: verbLines(t.name, lang) }; // P116
   }
 
-  childView(x, lang = 'ko') { // P419: lang은 모델 오류 글의 언어
+  // P420 lang: 역할 낱말의 언어(기본: 그 세션의 일 부모, 보통 부르는 쪽). P419: 모델 오류 글도 이 언어(주지 않으면 P419 전 한국어)
+  childView(x, lang = null) {
     const sum = this.b.summary(x);
     const info = this.info.get(x.sessionId) || {};
-    return { name: x.name, sessionId: x.sessionId, agentName: x.agentName, paneId: x.paneId, kind: x.kind || 'claude', role: (() => { const i2 = this.relIndex(); return this.workRole(x, i2.workParentOf(x.sessionId), i2); })(), depth: this.workDepth(x.sessionId), parent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? (this.rowOf(p) || {}).name || null : null; })(), state: sum.state, ask: sum.ask ? clip(sum.ask.summary || sum.ask.kind, 160) : null, lastPrompt: clip(promptTask(x.rt.lastPrompt), 300), lastAnswer: clip(x.rt.lastAnswer, 1500), lastAnswerAt: x.rt.lastAnswerAt || null, error: sum.error ? { type: sum.error.type || null, message: clip(sum.error.message, 300) || (isModelError(sum.error) ? modelErrorText(x.model, lang) : null) } : null, model: x.model || null, cwd: x.rt.cwd || x.cwd, worktree: info.worktree || null, gated: this.gated(x.sessionId), children: this.workChildren(x.sessionId).length, firstPromptLost: this.lost.get(x.sessionId) || null, deliveryStuck: sum.deliveryStuck || null, workParent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? shownName(this.rowOf(p)) : null; })() }; // P106. P156: workParent(일 부모): deliveryStuck(터미널이 오래 받지 않는 전달)
+    return { name: x.name, sessionId: x.sessionId, agentName: x.agentName, paneId: x.paneId, kind: x.kind || 'claude', role: (() => { const i2 = this.relIndex(); const wp2 = i2.workParentOf(x.sessionId); return roleWord(this.workRole(x, wp2, i2), lang || (wp2 ? noticeLang(this.b, wp2) : noticeBoardLang(this.b))); })(), depth: this.workDepth(x.sessionId), parent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? (this.rowOf(p) || {}).name || null : null; })(), state: sum.state, ask: sum.ask ? clip(sum.ask.summary || sum.ask.kind, 160) : null, lastPrompt: clip(promptTask(x.rt.lastPrompt), 300), lastAnswer: clip(x.rt.lastAnswer, 1500), lastAnswerAt: x.rt.lastAnswerAt || null, error: sum.error ? { type: sum.error.type || null, message: clip(sum.error.message, 300) || (isModelError(sum.error) ? modelErrorText(x.model, lang || 'ko') : null) } : null, model: x.model || null, cwd: x.rt.cwd || x.cwd, worktree: info.worktree || null, gated: this.gated(x.sessionId), children: this.workChildren(x.sessionId).length, firstPromptLost: this.lost.get(x.sessionId) || null, deliveryStuck: sum.deliveryStuck || null, workParent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? shownName(this.rowOf(p)) : null; })() }; // P106. P156: workParent(일 부모): deliveryStuck(터미널이 오래 받지 않는 전달)
   }
   // P79: 하위 세션의 첫 요청이 끝내 들어가지 않았다(unconfirmed·failed). 판 이벤트로 남기고, 부모에게 그 사실과 다시 보낼 명령을 보낸다.
   //   첫 요청은 사람(리드)이 맡긴 일이라 조용히 사라지면 안 된다. 같은 전달은 한 번만 알린다
@@ -1099,12 +1097,13 @@ export class Branch {
     const to = b.sessions.get(g.to);
     const old = to ? null : b.store.getSession(g.to); // 닫힌 받는 쪽은 저장소의 이름
     const name = to ? to.name : (old && old.name) || String(g.to).slice(0, 8);
-    const again = to ? `다시 보내려면: atrium prompt ${name} "<글>"` : `@${name}는 닫혔다. 필요하면 새 세션에 맡긴다`;
+    const lang = noticeLang(b, from); // P420: 보낸 세션의 언어
+    const again = nt(lang, to ? 'lost.again' : 'lost.closed', { name });
     const why = `${g.status}: ${g.reason || '-'}`;
     const n1 = g.items.length;
-    const text = n1 === 1
-      ? `[Atrium] @${name}에게 보낸 글("${clip(g.items[0].body, 80)}")이 들어가지 않았다(${why}). ${again}` // P263: "알겠다" 줄을 뺐다(다시 보내라는 말과 어긋났다)
-      : `[Atrium] @${name}에게 보낸 글 ${n1}개가 들어가지 않았다(${why}). 첫 글: "${clip(g.items[0].body, 80)}". ${again}`;
+    const text = '[Atrium] ' + (n1 === 1
+      ? nt(lang, 'lost.one', { name, body: clip(g.items[0].body, 80), why, again }) // P263: "알겠다" 줄을 뺐다(다시 보내라는 말과 어긋났다)
+      : nt(lang, 'lost.many', { name, n: n1, why, body: clip(g.items[0].body, 80), again }));
     if (!to) this.lostClosed.add(`${g.from}>${g.to}`);
     const n = b.queue.enqueue(from.sessionId, text);
     const ids = g.items.map((x) => x.deliveryId);
@@ -1130,7 +1129,7 @@ export class Branch {
     b.log(`first prompt lost ${child.name} (${d.status}: ${d.reason || '-'})`);
     const parent = child.parentSessionId ? b.sessions.get(child.parentSessionId) : null;
     if (!parent) return lost;
-    const text = `@${child.name}에게 보낸 첫 요청이 들어가지 않았다(${d.status}${d.reason ? `: ${d.reason}` : ''}). 화면을 보고(${this.readCmd(child)}) 필요하면 다시 보낸다: atrium prompt ${child.name} "<할 일>"`;
+    const text = nt(noticeLang(b, parent), 'lost.first', { name: child.name, status: d.status, reason: d.reason || null, read: this.readCmd(child) }); // P420: 부모의 언어
     const n = b.queue.enqueue(parent.sessionId, text);
     const l = b.ensureLink(parent.sessionId, child.sessionId, {});
     b.linkEvent(l, 'notice', text, { deliveryId: n.deliveryId, why: 'first prompt lost' }, { quiet: true });
@@ -1147,7 +1146,7 @@ export class Branch {
       const child = b.sessions.get(sid);
       const parent = child && child.parentSessionId ? b.sessions.get(child.parentSessionId) : null;
       if (!child || !parent) return null;
-      const text = `@${child.name}에게 보낸 첫 요청은 늦게 들어갔다(앞 알림의 "들어가지 않았다"는 틀렸다). 다시 보내지 않는다.`;
+      const text = nt(noticeLang(b, parent), 'lost.late', { name: child.name }); // P420: 부모의 언어
       const n = b.queue.enqueue(parent.sessionId, text);
       const l = b.ensureLink(parent.sessionId, child.sessionId, {});
       b.linkEvent(l, 'notice', text, { deliveryId: n.deliveryId, why: 'first prompt late' }, { quiet: true });
@@ -1238,8 +1237,8 @@ export class Branch {
     b.log(`branch detach ${s.name} from ${pname} (${by})`);
     if (b.broadcastSession) for (const x of [s, ...below, parent].filter(Boolean)) b.broadcastSession(x, { cause: 'detach' });
     if (notify) {
-      if (parent) this.notices.add(pid, detachedParentLine(s.name));
-      this.notices.add(s.sessionId, detachedChildLine(pname));
+      if (parent) this.notices.add(pid, detachedParentLine(s.name, noticeLang(b, pid))); // P420: 받는 세션의 언어
+      this.notices.add(s.sessionId, detachedChildLine(pname, noticeLang(b, s)));
     }
     return { detached: true, name: s.name, from: pname, by };
   }
@@ -1261,8 +1260,8 @@ export class Branch {
     if (parent) b.store.addEvent(pid, 'branch_detached', { child: s.name, sessionId: s.sessionId, by: 'user', relation: 'none' });
     b.log(`branch independent ${s.name} from ${pname} (user)`);
     if (notify) {
-      if (parent) this.notices.add(pid, detachedParentLine(s.name));
-      this.notices.add(s.sessionId, detachedChildLine(pname));
+      if (parent) this.notices.add(pid, detachedParentLine(s.name, noticeLang(b, pid))); // P420: 받는 세션의 언어
+      this.notices.add(s.sessionId, detachedChildLine(pname, noticeLang(b, s)));
     }
     return { detached: true, name: s.name, from: pname, by: 'user', relation: 'none' };
   }
@@ -1286,6 +1285,7 @@ export class Branch {
   // P263: 판의 잇기·끊기 알림이 없어졌으므로 그 알림이 주던 것(상대의 종류·패널)을 상대마다 싣는다
   me(s) {
     const b = this.b;
+    const mlang = noticeLang(b, s); // P420: 역할 낱말은 부르는 세션의 언어
     const info = this.info.get(s.sessionId) || null;
     const links = b.store.links().filter((l) => !l.removedAt);
     const lastOf = (l) => {
@@ -1310,11 +1310,11 @@ export class Branch {
       const row = this.rowOf(wp) || {};
       const l = links.find((x) => x.from === wp && x.to === s.sessionId);
       const lineage = wp === s.parentSessionId;
-      parent = { name: p ? shownName(p) : row.name || '?', agentName: p ? p.agentName : null, kind: p ? p.kind || 'claude' : row.kind || null, paneId: p ? p.paneId || null : null, role: (lineage && info && info.role) || (l && l.role) || null, order: lineage && info ? this.orderOf(s.sessionId) : null, state: p ? stateOf(p) : 'closed', closed: !p, head: !!(info && info.head), last: lastOf(l), source: srcOf(wp, s.sessionId) };
+      parent = { name: p ? shownName(p) : row.name || '?', agentName: p ? p.agentName : null, kind: p ? p.kind || 'claude' : row.kind || null, paneId: p ? p.paneId || null : null, role: roleWord((lineage && info && info.role) || (l && l.role) || null, mlang), order: lineage && info ? this.orderOf(s.sessionId) : null, state: p ? stateOf(p) : 'closed', closed: !p, head: !!(info && info.head), last: lastOf(l), source: srcOf(wp, s.sessionId) };
     }
     const kids = this.workChildren(s.sessionId, idx).sort((x, y) => (this.orderOf(x.sessionId) || 0) - (this.orderOf(y.sessionId) || 0) || x.createdAt - y.createdAt);
     const kidIds = new Set(kids.map((x) => x.sessionId));
-    const children = kids.map((x) => { const i = this.info.get(x.sessionId) || {}; const own = x.parentSessionId === s.sessionId; return { name: shownName(x), agentName: x.agentName, kind: x.kind || 'claude', paneId: x.paneId || null, role: (own && i.role) || ((links.find((l) => l.from === s.sessionId && l.to === x.sessionId) || {}).role) || null, order: own ? this.orderOf(x.sessionId) : null, state: stateOf(x), worktree: i.worktree || null, last: lastOf(links.find((l) => l.from === s.sessionId && l.to === x.sessionId)), source: srcOf(s.sessionId, x.sessionId), ...modelEffortOf(x) }; });
+    const children = kids.map((x) => { const i = this.info.get(x.sessionId) || {}; const own = x.parentSessionId === s.sessionId; return { name: shownName(x), agentName: x.agentName, kind: x.kind || 'claude', paneId: x.paneId || null, role: roleWord((own && i.role) || ((links.find((l) => l.from === s.sessionId && l.to === x.sessionId) || {}).role) || null, mlang), order: own ? this.orderOf(x.sessionId) : null, state: stateOf(x), worktree: i.worktree || null, last: lastOf(links.find((l) => l.from === s.sessionId && l.to === x.sessionId)), source: srcOf(s.sessionId, x.sessionId), ...modelEffortOf(x) }; });
     // 동료·독립(명시한 관계). spawnedBy: 이 세션을 띄운 쪽이 상대인지(계보 부모), spawned: 내가 띄운 세션인지
     const sideOf = (list) => list.map((r) => b.sessions.get(r.id)).filter(Boolean).map((x) => ({ name: shownName(x), agentName: x.agentName, kind: x.kind || 'claude', paneId: x.paneId || null, state: stateOf(x), source: srcOf(s.sessionId, x.sessionId), spawnedBy: s.parentSessionId === x.sessionId, spawned: x.parentSessionId === s.sessionId, last: lastOf(pairLink(s.sessionId, x.sessionId)) }));
     const peers = sideOf(idx.peersOf(s.sessionId));
@@ -1333,7 +1333,7 @@ export class Branch {
       if (sideIds.has(out ? l.to : l.from)) continue;
       const o = b.sessions.get(out ? l.to : l.from);
       if (!o) continue;
-      roles.push({ dir: out ? 'out' : 'in', role: l.role, name: shownName(o), agentName: o.agentName, kind: o.kind || 'claude', paneId: o.paneId || null, state: stateOf(o), last: lastOf(l) });
+      roles.push({ dir: out ? 'out' : 'in', role: roleWord(l.role, mlang), name: shownName(o), agentName: o.agentName, kind: o.kind || 'claude', paneId: o.paneId || null, state: stateOf(o), last: lastOf(l) });
     }
     const news = this.news.meLine(s); // P204: 읽지 않은 동료 소식(없으면 칸이 없다)
     let plans = []; try { plans = this.plans.meLines(s); } catch {} // P304: 내가 관리하는 레인(없으면 칸이 없다)

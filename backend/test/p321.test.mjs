@@ -37,7 +37,7 @@ function worktree(dir, name, { commit = true, file = name + '.txt', text = name 
 }
 
 // ---------- 가짜 판(p180 시험의 틀 + 잠재우기·끄기·띄우기) ----------
-async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false, trust = true } = {}) {
+async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false, trust = true, lang = 'ko' } = {}) { // P420 lang: 판 언어(옛 시험은 한국어 판)
   const trustDirs = trust ? [dir] : [];
   const store = new Store(path.join(tmp('mtask-p321db-'), 'board.db'));
   const ws = await workspaceOf(dir);
@@ -45,7 +45,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p321test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const events = [];
   const b = {
-    cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), spawned: [], killed: [], slept: [], events,
+    cfg, boardLang: () => lang, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), spawned: [], killed: [], slept: [], events,
     api: { broadcast: (e, v) => events.push([e, v]) }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '', agentKinds: async () => [{ kind: 'claude' }, { kind: 'codex' }] },
     hooked: (s) => s.rt.hooked !== false,
@@ -326,4 +326,18 @@ test('P321 병합 맡기기: merger 꺼짐(head 없음) 거절, head가 있으�
     await z.b.wtSessions.request({ session: w.sessionId });
     await assert.rejects(z.b.wtSessions.request({ session: w.sessionId }), (e) => e.code === 'busy');
   } finally { await z.stop(); }
+});
+
+test('P420 en 판: 빠른 워크트리 세션의 첫 머리와 창 오류는 판 언어(영어)', async () => {
+  const { b, ws, add, stop } = await board({ lang: 'en' });
+  try {
+    add('lead');
+    await b.wtSessions.create({ workspace: ws.key, name: 'en1', kind: 'codex', prompt: 'fix it' });
+    const sp = b.spawned.at(-1);
+    assert.match(sp.prompt, /^\[Atrium\] Relationship: you are a worktree session a person started on the board[\s\S]*"Hand off merge"[\s\S]*\n\nfix it$/);
+    assert.ok(!/[\uAC00-\uD7A3]/.test(sp.prompt), sp.prompt);
+    assert.equal(promptTask(sp.prompt), 'fix it');
+    await assert.rejects(b.wtSessions.create({ workspace: ws.key, name: 'Bad_Name', kind: 'codex' }), (e) => e.code === 'bad_request' && /^The name must start/.test(e.message));
+    await assert.rejects(b.wtSessions.request({ session: 'lead' }), (e) => e.code === 'not_worktree' && /^@lead is not working on a worktree branch/.test(e.message));
+  } finally { await stop(); }
 });

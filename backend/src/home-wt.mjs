@@ -8,6 +8,12 @@
 //   주 체크아웃에서 이어 가되 세션의 첫 글로 분명히 알린다(합쳐진 뒤 닫힌 워커를 다시 열어 읽는 길은 남긴다).
 import fs from 'node:fs';
 import path from 'node:path';
+import { BOARD_PREFIX } from './text.mjs';
+import { langFor } from './notice-lang.mjs'; // P420: 받는 세션의 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/notices.mjs';
+
+const t = makeT(TEXTS, 'notices');
 
 export const HOME_EARLY_MS = 120000; // 옛 세션 채우기: 띄운 뒤 이 안의 첫 워크트리 git 이벤트를 제 워크트리로 본다
 const slash = (p) => (p ? path.resolve(String(p)).split(path.sep).join('/') : p);
@@ -42,26 +48,28 @@ export function resumeCwdOf(s, { exists = (p) => { try { return fs.statSync(p).i
 export const humanWake = (why) => why === 'hand' || why === 'revive:user';
 
 // 워크트리가 지워진 세션의 부모에게 한 번 알린다(같은 세션을 여러 번 깨워도 한 번). 부모가 없거나 닫혔으면 이벤트만 → 보냈는가
+// P420: text는 글 또는 (lang) → 글(부모의 언어로 짓는다). 부르는 쪽이 goneParentText({ …, lang })을 함수로 넘기면 부모 언어를 따른다
 export function tellParent(b, s, text) {
   const h = s.rt && s.rt.home;
   if (h && h.goneTold) return false;
   if (h) { h.goneTold = Date.now(); try { b.store.saveRuntime(s.sessionId, s.rt); } catch {} }
   const p = s.parentSessionId && b.sessions ? b.sessions.get(s.parentSessionId) : null;
-  const d = p && !p.closedAt && b.queue && typeof b.queue.enqueue === 'function' ? b.queue.enqueue(p.sessionId, text) : null;
+  const body = typeof text === 'function' ? (p ? text(langFor(b, p)) : null) : text;
+  const d = p && !p.closedAt && b.queue && typeof b.queue.enqueue === 'function' ? b.queue.enqueue(p.sessionId, body) : null;
   try { b.store.addEvent(s.sessionId, 'worktree_gone_told', { parent: p ? p.name : null, deliveryId: d ? d.deliveryId : null, path: h ? h.path : null, branch: h ? h.branch : null }); } catch {}
   return !!d;
 }
 // 사람이 주 체크아웃에서 이어 가게 한 세션에 첫 글을 넣는다(전달 대기열, 이벤트)
 export function tellSession(b, s, home, main, why) {
-  const d = b.queue && typeof b.queue.enqueue === 'function' ? b.queue.enqueue(s.sessionId, goneSessionText({ home, main })) : null;
+  const d = b.queue && typeof b.queue.enqueue === 'function' ? b.queue.enqueue(s.sessionId, goneSessionText({ home, main, lang: langFor(b, s) })) : null;
   try { b.store.addEvent(s.sessionId, 'resumed_main_checkout', { why, path: home.path, branch: home.branch || null, main: slash(main), deliveryId: d ? d.deliveryId : null }); } catch {}
   if (b.log) b.log(`resumed ${s.name} in main checkout ${slash(main)}: worktree ${home.path} gone (${why})`);
   return d;
 }
-// 판 글(부모·세션). 브랜치와 두 경로를 함께 적는다
-export function goneParentText({ name, home, main, why }) {
-  return `[Atrium] @${name}의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어 판이 @${name}을 이어 가지 않았다(${why}). 주 체크아웃 ${slash(main)}에서 조용히 이어 가면 ${home.branch || '그 브랜치'}가 아니라 주 체크아웃을 고치게 된다. 보낸 글은 취소됐다. 브랜치가 남았으면 그 브랜치로 워크트리를 다시 만들거나, 사람이 판에서 깨우면 주 체크아웃에서 이어 간다.`;
+// 판 글(부모·세션). 브랜치와 두 경로를 함께 적는다. P420 lang: 받는 세션의 언어(주지 않으면 ko)
+export function goneParentText({ name, home, main, why, lang = 'ko' }) {
+  return `${BOARD_PREFIX} ${t(lang, 'wt.goneParent', { name, path: home.path, branch: home.branch || null, main: slash(main), why })}`;
 }
-export function goneSessionText({ home, main }) {
-  return `[Atrium] 너의 워크트리 ${home.path}(브랜치 ${home.branch || '?'})가 없어져, 사람이 깨운 이 세션은 주 체크아웃 ${slash(main)}에서 이어 간다. 이 폴더는 ${home.branch || '그 브랜치'}가 아니다: 파일을 고치거나 커밋하기 전에 git branch --show-current로 확인하고, 상대 경로로 고치면 주 체크아웃을 고친다.`;
+export function goneSessionText({ home, main, lang = 'ko' }) {
+  return `${BOARD_PREFIX} ${t(lang, 'wt.goneSession', { path: home.path, branch: home.branch || null, main: slash(main) })}`;
 }

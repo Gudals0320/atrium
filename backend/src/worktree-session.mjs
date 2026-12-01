@@ -37,7 +37,11 @@ import { relationHeader } from './branch-relations.mjs';
 import { PS_DONE_TAIL } from './work-units.mjs';
 import { readMergeConfig, workCwd, short } from './merger.mjs';
 import { relaunchInWorktree } from './branch.mjs';
-import { clip, dropBoardHead } from './text.mjs';
+import { clip, dropBoardHead, BOARD_PREFIX } from './text.mjs';
+import { langFor, boardLang } from './notice-lang.mjs'; // P420: 세션에게 가는 머리·할 일은 그 세션의 언어, 카드·소식·창 오류는 판 언어
+import { langOf } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/worktree.mjs';
 import { resolveLauncher } from './launchers.mjs';
 import { WT_NAME_RE, wtBranch, autoName, findClaudeWt, wtFolderTaken, boardWtBase } from './worktree-names.mjs';
 import { childWtDir, boardWtRoot, checkWtRoot } from './child-worktree.mjs'; // P386: 워크트리 위치
@@ -46,7 +50,9 @@ import { parseWorktreeList } from './worktree-areas.mjs'; // P337
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
 const newId = (p, n = 3) => p + crypto.randomBytes(n).toString('hex');
 const slash = (p) => (p ? String(p).split(path.sep).join('/') : p);
-const BT = '\x60';
+const t = makeT(TEXTS, 'worktree');
+const H = (s) => BOARD_PREFIX + ' ' + s; // 판 알림 줄
+const psTail = (lang) => (langOf(lang) === 'ko' ? PS_DONE_TAIL : t('en', 'mr.psTail')); // ko는 work-units.mjs 한 원본
 
 export { WT_NAME_RE, wtBranch, autoName, nameFromPrompt } from './worktree-names.mjs';
 export const WT_ORIGIN = 'merge_request';
@@ -59,30 +65,30 @@ export function launchPlan({ kind, root, name, base = 'HEAD', wtRoot = '' }) {
   return { via: 'git', cwd: dir, git: ['-C', root, 'worktree', 'add', '-b', wtBranch(name), dir, base || 'HEAD'] };
 }
 // 첫 지시 앞의 판 알림 줄(관계, 끝내는 법). 첫 줄은 text.mjs RELATION_LINE 꼴이라 카드에는 사람의 지시만 보인다
-export function quickHeader({ head = null, name }) {
-  const rel = head ? relationHeader({ relation: 'peer', parent: head }) : '[Atrium] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다(일 상위 없음). 사람과 직접 일한다.';
-  const how = '[Atrium] 이 세션은 브랜치 ' + wtBranch(name) + '의 워크트리에서 일한다. 일은 이 브랜치에 커밋해 둔다. 사람이 판에서 "병합 맡기기"를 누르면 보드가 done 보고를 청하고 병합을 merger에게 맡긴다.';
+// P420 lang: 띄울 세션의 언어(띄우기 전이라 판 언어). 주지 않으면 ko
+export function quickHeader({ head = null, name, lang = 'ko' }) {
+  const rel = head ? relationHeader({ relation: 'peer', parent: head, lang }) : H(t(lang, 'quick.rel'));
+  const how = H(t(lang, 'quick.how', { branch: wtBranch(name) }));
   return rel + '\n' + how;
 }
-// 병합 맡기기 일 머리(세 줄). 첫 줄은 RELATION_LINE 꼴
-export function mergeRequestHeader({ unitId, head = null, kind = null, merger = true }) {
+// 병합 맡기기 일 머리(세 줄). 첫 줄은 RELATION_LINE 꼴. P420 lang: 받는 세션의 언어
+export function mergeRequestHeader({ unitId, head = null, kind = null, merger = true, lang = 'ko' }) {
   return [
-    '[Atrium] 관계: 사람이 판에서 이 세션의 병합을 맡겼다(일 ' + unitId + ', 보고는 ' + (head ? '@' + head : '사람') + '. 지금 일 보기: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium] 할 일을 모두 이 브랜치에 커밋한 뒤 ' + BT + 'atrium done ok "<보고>"' + BT + '로 닫는다: 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄. 커밋할 것이 없거나 지금 맡길 수 없으면 ' + BT + 'atrium done failed "<까닭>"' + BT + '.' + (kind === 'codex' ? ' ' + PS_DONE_TAIL : ''),
-    merger || !head ? '[Atrium] 닫으면 보드가 너를 재우고 병합을 merger에게 맡긴다. 병합되면 보드가 이 세션을 닫고 보관한다.'
-      : '[Atrium] 이 리포는 merger가 꺼져 있어 닫으면 보드가 done 글을 @' + head + '에게 보내고 @' + head + '가 합친다.',
+    H(t(lang, 'mr.rel', { unitId, head })),
+    H(t(lang, 'mr.do', { tail: kind === 'codex' ? psTail(lang) : null })),
+    H(merger || !head ? t(lang, 'mr.merger') : t(lang, 'mr.head', { head })),
   ].join('\n');
 }
-// 병합 맡기기 일의 할 일(첫 줄이 카드와 알림의 일 이름)
-export function mergeRequestSpec({ branch, tip, ahead, dirty, target }) {
-  return '병합 맡기기: ' + (branch || '?') + ' → ' + (target || '?') + '\n\n- 끝 커밋 ' + short(tip) + ', ' + (target || '?') + '보다 앞선 커밋 ' + (ahead ?? '?') + '개, 커밋 안 한 변경 ' + (dirty ?? '?') + '개\n- 커밋 안 한 변경이 있으면 커밋하고, 시험을 돌린 뒤 done 글을 쓴다.';
+// 병합 맡기기 일의 할 일(첫 줄이 카드와 알림의 일 이름). P420 lang: 받는 세션의 언어
+export function mergeRequestSpec({ branch, tip, ahead, dirty, target, lang = 'ko' }) {
+  return t(lang, 'mr.spec', { branch, target, tip: short(tip), ahead, dirty });
 }
-// merger가 받지 못한 까닭(mergeVerdict why) → 사람이 읽을 말
-const WHY_TEXT = { off: '이 리포는 merger가 꺼져 있다', answered_off: '이 리포는 merger를 쓰지 않기로 답했다', not_git: 'git 폴더가 아니다', not_worktree: '워크트리가 아니다', other_repo: '다른 저장소의 워크트리다', detached: '브랜치가 없다(떼어 둔 HEAD)', no_target: '합칠 브랜치를 모른다', same_branch: '합칠 브랜치와 같은 브랜치다', no_commits: '합칠 브랜치보다 앞선 커밋이 없다', worktree_gone: '워크트리 폴더가 없다', ask: '이 리포에서 merger를 쓸지 아직 답하지 않았다' };
-export const whyText = (why) => WHY_TEXT[why] || String(why || '까닭 모름');
-// 사람에게 남길 결정 카드 질문(한 줄, decisions ASK_QUESTION_MAX 안쪽)
-export function humanCardQuestion({ name, kind, line }) {
-  const head = kind === 'merge_failed' ? '@' + name + ' 병합 실패' : '@' + name + ' 병합을 맡기지 못함';
+// merger가 받지 못한 까닭(mergeVerdict why) → 사람이 읽을 말(사전 why.<까닭>). P420 lang: 판 언어
+const WHY_CODES = ['off', 'answered_off', 'not_git', 'not_worktree', 'other_repo', 'detached', 'no_target', 'same_branch', 'no_commits', 'worktree_gone', 'ask'];
+export const whyText = (why, lang = 'ko') => (WHY_CODES.includes(why) ? t(lang, 'why.' + why) : String(why || t(lang, 'why.unknown')));
+// 사람에게 남길 결정 카드 질문(한 줄, decisions ASK_QUESTION_MAX 안쪽). P420 lang: 판 언어
+export function humanCardQuestion({ name, kind, line, lang = 'ko' }) {
+  const head = t(lang, kind === 'merge_failed' ? 'card.merge_failed' : 'card.unrouted', { name });
   return clip(head + ': ' + String(line || '').replace(/\s+/g, ' ').trim(), 190);
 }
 
@@ -90,11 +96,12 @@ export function humanCardQuestion({ name, kind, line }) {
 export function discardGitArgs({ root, path: dir, branch, keepBranch = true, force = false }) {
   return { remove: ['-C', root, 'worktree', 'remove', ...(force ? ['--force'] : []), dir], branch: !keepBranch && branch ? ['-C', root, 'branch', '-D', branch] : null };
 }
-// 치운 결과 한 줄(소식·로그)
-export function discardResultText(job, r) {
-  if (!r.removed) return '워크트리 치우기 실패: ' + (r.error || '까닭 모름');
-  const b = job.branch ? (job.keepBranch ? '브랜치 ' + job.branch + ' 남김' : r.branchDeleted ? '브랜치 ' + job.branch + ' 지움' : '브랜치 ' + job.branch + ' 못 지움' + (r.error ? ' (' + r.error + ')' : '')) : '브랜치 없음';
-  return '워크트리 치움(' + (r.via === 'merger' ? 'merger' : '보드') + '): ' + job.path + ', ' + b;
+// 치운 결과 한 줄(소식·로그). P420 lang: 판 언어
+export function discardResultText(job, r, lang = 'ko') {
+  if (!r.removed) return t(lang, 'discard.failed', { error: r.error || t(lang, 'why.unknown') });
+  const v = { branch: job.branch, error: r.error };
+  const b = job.branch ? t(lang, job.keepBranch ? 'discard.kept' : r.branchDeleted ? 'discard.deleted' : 'discard.notDeleted', v) : t(lang, 'discard.noBranch');
+  return t(lang, 'discard.done', { via: r.via === 'merger' ? 'merger' : t(lang, 'discard.byBoard'), path: job.path, branch: b });
 }
 const same = (a, b) => !!a && !!b && slash(path.resolve(a)).toLowerCase() === slash(path.resolve(b)).toLowerCase();
 
@@ -161,32 +168,33 @@ export class WorktreeSessions {
   // ---------- 띄우기 ----------
   async create(p = {}) {
     const b = this.b;
+    const L0 = boardLang(b); const e = (k, v) => t(L0, k, v); // P420: 창의 빠른 워크트리 대화상자 오류는 판 언어
     const ws = await this.wsOf(p.workspace);
-    if (ws.kind !== 'repo') throw apiError('not_repo', '워크트리 세션은 Git 저장소에서만 띄울 수 있습니다: ' + slash(ws.root));
+    if (ws.kind !== 'repo') throw apiError('not_repo', e('err.notRepo', { root: slash(ws.root) }));
     const root = ws.root;
     const name = String(p.name || '').trim();
     const bad = await this.nameProblem(root, name, ws.key);
-    if (bad === 'bad_name') throw apiError('bad_request', '이름은 영문 소문자로 시작하고 소문자, 숫자, -만 씁니다(32자까지): ' + name);
-    if (bad) throw apiError('name_taken', bad === 'name_taken' ? '이미 사용 중인 이름입니다: ' + name : bad === 'dir_exists' ? '같은 이름의 워크트리 폴더가 이미 있습니다: ' + name : '브랜치가 이미 있습니다: ' + wtBranch(name), { why: bad });
-    if (!repoHasCommit(root)) throw apiError('needs_commit', '이 저장소(' + slash(root) + ')에 커밋이 없어 워크트리를 만들 수 없습니다. 먼저 첫 커밋을 만드세요. 보드에서 대신 생성하지는 않습니다.');
+    if (bad === 'bad_name') throw apiError('bad_request', e('err.badName', { name }));
+    if (bad) throw apiError('name_taken', bad === 'name_taken' ? e('err.nameTaken', { name }) : bad === 'dir_exists' ? e('err.dirExists', { name }) : e('err.branchExists', { branch: wtBranch(name) }), { why: bad });
+    if (!repoHasCommit(root)) throw apiError('needs_commit', e('err.needsCommit', { root: slash(root) }));
     const head = p.peerOf ? b.resolve(p.peerOf) : null;
-    if (head && head.workspaceKey !== ws.key) throw apiError('bad_request', '동료로 이을 세션(@' + shownName(head) + ')이 이 리포에 없습니다.');
+    if (head && head.workspaceKey !== ws.key) throw apiError('bad_request', e('err.peerElsewhere', { name: shownName(head) }));
     // 종류: 런처를 풀어 본다(spawn이 다시 푼다)
     const L = b.features && b.features.launchers;
     const launcher = p.launcher ? (L ? L.get(p.launcher) : null) : null;
-    if (p.launcher && !launcher) throw apiError('no_launcher', '런처를 찾을 수 없습니다: ' + p.launcher);
+    if (p.launcher && !launcher) throw apiError('no_launcher', e('err.noLauncher', { id: p.launcher }));
     const kind = launcher ? resolveLauncher(launcher).kind : String(p.kind || 'claude');
-    if (kind === 'shell' || kind === 'command') throw apiError('bad_request', '워크트리 세션은 에이전트 하네스로만 띄웁니다(셸·직접 명령 제외).');
+    if (kind === 'shell' || kind === 'command') throw apiError('bad_request', e('err.notAgent'));
     const base = (await branchOf(root).catch(() => null)) || 'HEAD';
     const wtRoot = boardWtRoot(b); // P386
     const plan = launchPlan({ kind, root, name, base, wtRoot });
     if (plan.via === 'git') checkWtRoot(wtRoot);
-    const prompt = p.prompt && String(p.prompt).trim() ? quickHeader({ head: head ? shownName(head) : null, name }) + '\n\n' + String(p.prompt).trim() : null;
+    const prompt = p.prompt && String(p.prompt).trim() ? quickHeader({ head: head ? shownName(head) : null, name, lang: L0 }) + '\n\n' + String(p.prompt).trim() : null;
     const gate = plan.via === 'claude-w' && predictTrust(root, b.cfg.claudeJson).needsTrust;
     let made = false;
     if (plan.via === 'git') {
       const r = await gitRun(plan.git);
-      if (!r.ok) throw apiError('git_failed', 'git worktree add가 실패했습니다: ' + clip(r.err.trim(), 300));
+      if (!r.ok) throw apiError('git_failed', e('err.gitFailed', { error: clip(r.err.trim(), 300) }));
       made = true;
       if (b.worktrees) await b.worktrees.sync('worktree session').catch(() => {}); // 상자를 먼저 세워 노드가 그 안에 서게
     }
@@ -258,11 +266,12 @@ export class WorktreeSessions {
   // ---------- 병합 맡기기 ----------
   async mergeView(s) {
     const b = this.b;
-    if (!s) throw apiError('not_found', '세션을 찾을 수 없습니다.');
-    if (s.kind === 'shell') throw apiError('not_agent', '셸 세션은 병합을 맡길 수 없습니다.');
-    if (this.isMerger(s)) throw apiError('bad_request', 'merger 세션입니다.');
+    const L0 = boardLang(b); // P420: 창의 병합 맡기기·치우기 오류는 판 언어
+    if (!s) throw apiError('not_found', t(L0, 'merge.notFound'));
+    if (s.kind === 'shell') throw apiError('not_agent', t(L0, 'merge.shell'));
+    if (this.isMerger(s)) throw apiError('bad_request', t(L0, 'merge.isMerger'));
     const ws = s.workspaceKey; const w = ws && b.store.getWorkspace ? b.store.getWorkspace(ws) : null; const root = w && w.root;
-    if (!root) throw apiError('not_repo', '이 세션의 리포를 찾을 수 없습니다.');
+    if (!root) throw apiError('not_repo', t(L0, 'merge.noRepo'));
     const cfg = readMergeConfig(root);
     const target = cfg.config.target || (await branchOf(root).catch(() => null));
     const cwd = workCwd(s);
@@ -278,16 +287,17 @@ export class WorktreeSessions {
     const s = b.resolve(p.session);
     const v = await this.mergeView(s);
     if (p.dryRun) return v;
-    if (!v.worktree || !v.branch) throw apiError('not_worktree', '@' + v.name + '는 워크트리 브랜치에서 일하지 않습니다(병합할 브랜치가 없다).');
-    if (v.branch === v.target) throw apiError('same_branch', '@' + v.name + '의 브랜치가 합칠 브랜치(' + v.target + ')와 같습니다.');
-    if (v.ahead === 0 && v.dirty === 0) throw apiError('no_commits', '@' + v.name + '의 브랜치에 ' + v.target + '보다 앞선 커밋도, 커밋 안 한 변경도 없습니다(병합할 것이 없다).');
-    if (v.busy) throw apiError('busy', '@' + v.name + '는 맡은 일이 열려 있습니다. 그 일이 닫힌 뒤 다시 맡기세요.');
+    const e = (k, x = {}) => t(boardLang(b), k, { name: v.name, target: v.target, ...x }); // P420: 판 언어
+    if (!v.worktree || !v.branch) throw apiError('not_worktree', e('merge.notWorktree'));
+    if (v.branch === v.target) throw apiError('same_branch', e('merge.same'));
+    if (v.ahead === 0 && v.dirty === 0) throw apiError('no_commits', e('merge.none'));
+    if (v.busy) throw apiError('busy', e('merge.busy'));
     if (!v.enabled && !v.headId) {
-      if (v.mode === 'ask' && v.answer == null && b.merger) { b.merger.ask(v.workspace, { child: v.name, branch: v.branch, target: v.target, root: v.root }); throw apiError('merger_ask', '이 리포에서 merger를 쓸지 먼저 답하세요(판의 merger 카드). 답한 뒤 다시 맡기세요.', { workspace: v.workspace }); }
-      throw apiError('merger_off', '이 리포는 merger가 꺼져 있어 맡길 곳이 없습니다(설정 › 에이전트 › 병합에서 켜거나 직접 합치세요).', { workspace: v.workspace });
+      if (v.mode === 'ask' && v.answer == null && b.merger) { b.merger.ask(v.workspace, { child: v.name, branch: v.branch, target: v.target, root: v.root }); throw apiError('merger_ask', e('merge.ask'), { workspace: v.workspace }); }
+      throw apiError('merger_off', e('merge.off'), { workspace: v.workspace });
     }
     const human = !v.headId;
-    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec(v), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target, merger: v.enabled } };
+    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec({ ...v, lang: langFor(b, s) }), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target, merger: v.enabled } };
     st.insertUnit(unit);
     const hold = st.queuedUnitsOf(s.sessionId).some((u) => u.id !== unit.id);
     st.addEvent(s.sessionId, 'unit_open', { unitId: unit.id, from: human ? '(human)' : v.head, origin: WT_ORIGIN, held: hold, chars: unit.spec.length });
@@ -298,23 +308,23 @@ export class WorktreeSessions {
     return { unit: unit.id, held: hold, ...v };
   }
   headerFor(unit) {
-    const t = this.b.sessions.get(unit.to);
+    const x = this.b.sessions.get(unit.to);
     const m = unit.meta || {};
-    return mergeRequestHeader({ unitId: unit.id, head: m.human ? null : this.b.branch.units.nameOf(unit.from), kind: t ? t.kind || 'claude' : null, merger: m.merger !== false });
+    return mergeRequestHeader({ unitId: unit.id, head: m.human ? null : this.b.branch.units.nameOf(unit.from), kind: x ? x.kind || 'claude' : null, merger: m.merger !== false, lang: langFor(this.b, unit.to) });
   }
   // 사람이 받는 쪽인 일의 끝을 사람에게(결정 카드). kind: 'unrouted'(merger에게 넘기지 못한 done) | 'merge_failed'(merger가 합치지 못함)
   tellHuman(s, { kind, line, why = null }) {
     const d = this.b.decisions;
     if (!s || !d) return null;
     try {
-      const r = d.create(s, { kind: 'decide', question: humanCardQuestion({ name: shownName(s) || s.name, kind, line }), options: [], why: why ? clip(why, 190) : null }, 'ask');
+      const r = d.create(s, { kind: 'decide', question: humanCardQuestion({ name: shownName(s) || s.name, kind, line, lang: boardLang(this.b) }), options: [], why: why ? clip(why, 190) : null }, 'ask');
       this.store().addEvent(s.sessionId, 'merge_request_told', { kind, card: r.id });
       return r.id;
     } catch (e) { this.b.log('merge request card ' + s.name + ' ' + (e.code || e.message)); return null; }
   }
   // work-units done이 부른다: 사람이 맡긴 병합 일의 done이 merger로 가지 않았다
   onUnrouted(caller, unit, result, text, merge) {
-    const line = result === 'failed' ? String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '' : whyText(merge && merge.why) + (merge && merge.probe && merge.probe.branch ? ' (' + merge.probe.branch + ')' : '');
+    const line = result === 'failed' ? String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '' : whyText(merge && merge.why, boardLang(this.b)) + (merge && merge.probe && merge.probe.branch ? ' (' + merge.probe.branch + ')' : '');
     return this.tellHuman(caller, { kind: 'unrouted', line });
   }
   // work-units done이 부른다: 사람이 맡긴 병합을 merger가 합치지 못했다(하위는 재운 채)
@@ -335,11 +345,12 @@ export class WorktreeSessions {
     const s = b.resolve(p.session);
     const v = await this.discardView(s);
     if (p.dryRun) return v;
-    if (!v.worktree || !v.path) throw apiError('not_worktree', '@' + v.name + '는 워크트리에서 일하지 않습니다(치울 워크트리가 없다).');
-    if (v.branch && v.branch === v.target) throw apiError('same_branch', '@' + v.name + '의 브랜치가 합칠 브랜치(' + v.target + ')와 같습니다. 치우지 않습니다.');
-    if (same(v.path, v.root)) throw apiError('not_worktree', '리포 뿌리는 치우지 않습니다: ' + v.root);
+    const e = (k, x = {}) => t(boardLang(b), k, { name: v.name, target: v.target, root: v.root, ...x }); // P420: 판 언어
+    if (!v.worktree || !v.path) throw apiError('not_worktree', e('discard.err.notWorktree'));
+    if (v.branch && v.branch === v.target) throw apiError('same_branch', e('discard.err.same'));
+    if (same(v.path, v.root)) throw apiError('not_worktree', e('discard.err.root'));
     const force = !!p.force; const keepBranch = p.keepBranch !== false || !v.branch;
-    if (v.dirty > 0 && !force) throw apiError('dirty', '@' + v.name + '의 워크트리에 커밋 안 한 변경이 ' + v.dirty + '개 있습니다. 변경까지 지우려면 force를 켭니다.', { dirty: v.dirty });
+    if (v.dirty > 0 && !force) throw apiError('dirty', e('discard.err.dirty', { n: v.dirty }), { dirty: v.dirty });
     const job = { name: v.name, sessionId: s.sessionId, kind: s.kind || 'claude', workspace: v.workspace, root: v.root, path: v.path, branch: v.branch, tip: v.tip, ahead: v.ahead, dirty: v.dirty, target: v.target, keepBranch, force };
     st.addEvent(s.sessionId, 'worktree_discard', { via: v.via, path: v.path, branch: v.branch, ahead: v.ahead, dirty: v.dirty, keepBranch, force });
     b.log('worktree discard @' + v.name + ' ' + v.path + ' (' + v.via + (keepBranch ? ', keep branch' : ', delete branch') + (force ? ', force' : '') + ')');
@@ -376,8 +387,9 @@ export class WorktreeSessions {
   discarded(job, r) {
     const st = this.store();
     const ok = !!r.removed && !r.error;
-    const text = '@' + job.name + ' ' + discardResultText(job, r);
-    try { st.addNews({ sessionId: job.sessionId, name: job.name, at: Date.now(), kind: 'discard', task: '치우기: @' + job.name, text, result: ok ? 'ok' : 'failed' }); } catch (e) { this.b.log('discard news ' + e.message); }
+    const lang = boardLang(this.b); // P420: 소식은 판 언어
+    const text = '@' + job.name + ' ' + discardResultText(job, r, lang);
+    try { st.addNews({ sessionId: job.sessionId, name: job.name, at: Date.now(), kind: 'discard', task: t(lang, 'discard.task', { name: job.name }), text, result: ok ? 'ok' : 'failed' }); } catch (e) { this.b.log('discard news ' + e.message); }
     try { st.addEvent(job.sessionId, 'worktree_discarded', { via: r.via, removed: !!r.removed, branchDeleted: !!r.branchDeleted, error: r.error || null }); } catch {}
     try { if (this.b.api && this.b.api.broadcast) this.b.api.broadcast('worktree.discarded', { name: job.name, workspace: job.workspace, branch: job.branch, path: job.path, via: r.via, removed: !!r.removed, branchDeleted: !!r.branchDeleted, keepBranch: job.keepBranch, error: r.error || null }); } catch {}
     this.b.log('worktree discarded @' + job.name + ' via ' + r.via + ': ' + text);

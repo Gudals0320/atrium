@@ -9,6 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/docs.mjs';
+
+// P420: 글은 받는 쪽 언어로(texts/docs.mjs). 내보내는 함수의 lang 기본값 'ko'는 이 파일 밖 부르는 곳(scripts/check-docs.mjs, 옛 시험)이 그대로 한국어를 받게 한다
+const t = makeT(TEXTS, 'docs');
 
 export const ATRIUM_DIR = '.atrium';
 export const DOCS_CONFIG = '.atrium/docs.json';
@@ -28,7 +33,7 @@ const LIVE = ['BRIEF.md', 'ARCH.md', 'PLAN.md', 'testing.md', 'README.md'];
 const MD = /\.(md|mdx|markdown)$/i;
 // P346: 영어 틀(atrium docs init, 화면 언어 en)의 Now / Next / Open decisions도 세 절로 본다
 const PLAN_H2 = /^(지금|다음|Now|Next)(\s*[:：].*)?$|^(열린 결정|Open decisions)$/i;
-const PLAN_ALIASES = { '지금': ['지금', 'now'], '다음': ['다음', 'next'], '열린 결정': ['열린 결정', 'open decisions'] };
+const PLAN_ALIASES = { now: ['지금', 'now'], next: ['다음', 'next'], open: ['열린 결정', 'open decisions'] }; // 절 코드 → 알아보는 이름(ko·en 절 이름 감지). 없는 절 이름은 texts/docs.mjs가 언어별로
 const PLAN_DONE = /끝남|끝났다|완료했다|\(P\d+[a-z]?\)/g;
 
 const norm = (s) => String(s).replace(/\r\n/g, '\n');
@@ -50,13 +55,14 @@ export function loadDocConfig(root) {
   let source = null; let note = null;
   const own = readJson(path.join(root, DOCS_CONFIG));
   let user = null;
-  if (own && own.__bad) note = DOCS_CONFIG + '을 읽지 못했다: ' + own.__bad;
+  let noteVars = null;
+  if (own && own.__bad) noteVars = { file: DOCS_CONFIG, error: own.__bad };
   else if (own) { user = own; source = DOCS_CONFIG; }
   if (typeof (user && user.dir) === 'string' && user.dir.trim()) config.dir = user.dir.trim().replace(/\\/g, '/').replace(/^\.\/|\/+$/g, '') || '.';
   if (!user) {
     for (const rel of [config.dir + '/.docs-budget.json', '.docs-budget.json']) {
       const j = readJson(path.join(root, rel));
-      if (j && j.__bad) { note = rel + '을 읽지 못했다: ' + j.__bad; break; }
+      if (j && j.__bad) { noteVars = { file: rel, error: j.__bad }; break; }
       if (j) { user = j; source = rel; break; }
     }
   }
@@ -74,7 +80,8 @@ export function loadDocConfig(root) {
     if (source === DOCS_CONFIG) config.explicit = true;
     if (!Array.isArray(user.docsAllow)) for (const k of config.ownFiles) if (!k.includes('/') && !ROOT_FILES.includes(k) && !config.docsAllow.includes(k)) config.docsAllow = [...config.docsAllow, k];
   }
-  return { config, source, note };
+  if (noteVars) note = t('ko', 'note.badConfig', noteVars); // note는 옛 꼴(한국어), noteVars로 다른 언어를 다시 짓는다
+  return { config, source, note, noteVars };
 }
 
 // 문서 자리의 꼴 → { docsAbs, privateRepo, present }. present: 살아 있는 문서(BRIEF·ARCH·PLAN) 가운데 하나라도 있다
@@ -125,29 +132,30 @@ async function growthOf(repo, rel) {
 
 function h2s(text) { return norm(text).split('\n').filter((l) => /^## /.test(l)).map((l) => l.slice(3).trim()); }
 
-// 점검 → { root, on, dir, privateRepo, source, note, rows: [{ file, chars, budget, over }], total, problems: [{ code, file, text, short }] }
-export async function checkDocs(root, { config: given = null } = {}) {
-  const loaded = given ? { config: given, source: 'given', note: null } : loadDocConfig(root);
+// 점검 → { root, on, dir, privateRepo, source, note, noteVars, rows: [{ file, chars, budget, over }], total, problems: [{ code, file, key, vars, text, short }] }
+// P420: 문제는 열쇠(key)와 값(vars)을 남기고 text·short는 lang으로 짓는다. 다른 언어로는 localizeDocs·problemText·problemShort가 다시 짓는다
+export async function checkDocs(root, { config: given = null, lang = 'ko' } = {}) {
+  const loaded = given ? { config: given, source: 'given', note: null, noteVars: null } : loadDocConfig(root);
   const { config } = loaded;
   const place = docPlace(root, config);
-  const res = { root, on: activeOf(config, place), dir: config.dir, privateRepo: place.privateRepo, source: loaded.source, note: loaded.note, rows: [], total: { chars: 0, budget: config.total, over: false }, problems: [] };
+  const res = { root, on: activeOf(config, place), dir: config.dir, privateRepo: place.privateRepo, source: loaded.source, note: loaded.noteVars ? t(lang, 'note.badConfig', loaded.noteVars) : loaded.note, noteVars: loaded.noteVars || null, rows: [], total: { chars: 0, budget: config.total, over: false }, problems: [] };
   if (!res.on) return res;
-  const P = (code, file, text, short) => res.problems.push({ code, file, text, short });
+  const P = (code, file, key, vars) => res.problems.push(makeProblem(code, file, key, vars, lang));
   const dirRel = (f) => config.dir === '.' ? f : config.dir + '/' + f;
   const abs = (f) => ROOT_FILES.includes(f) ? path.join(root, f) : path.join(place.docsAbs, f);
   const shown = (f) => ROOT_FILES.includes(f) ? f : dirRel(f);
 
   // 1. 예산
   for (const [f, budget] of Object.entries(config.budgets)) {
-    const t = readText(abs(f));
-    if (t == null) continue;
-    const chars = countChars(t);
+    const tx = readText(abs(f));
+    if (tx == null) continue;
+    const chars = countChars(tx);
     if (ROOT_FILES.includes(f) || LIVE.includes(f) || (config.ownFiles || []).includes(f)) res.total.chars += chars; // P334: docs.json 예산에 적은 파일도 합계에
     const over = chars > budget;
     res.rows.push({ file: shown(f), chars, budget, over });
-    if (over) P('budget', shown(f), shown(f) + ': ' + fmt(chars) + '자, 예산 ' + fmt(budget) + '자(' + fmt(chars - budget) + '자 넘음)', f + ' ' + fmt(chars) + '자 > ' + fmt(budget));
+    if (over) P('budget', shown(f), 'budget', { shown: shown(f), name: f, chars, budget });
   }
-  if (res.total.chars > config.total) { res.total.over = true; P('total', null, '살아 있는 문서 합계 ' + fmt(res.total.chars) + '자, 예산 ' + fmt(config.total) + '자. 옮기지 말고 줄인다', '합계 ' + fmt(res.total.chars) + '자 > ' + fmt(config.total)); }
+  if (res.total.chars > config.total) { res.total.over = true; P('total', null, 'total', { chars: res.total.chars, budget: config.total }); }
 
   // 2. 허락한 파일 꼴(git 안의 마크다운만)
   const files = await listFiles(root, config, place);
@@ -156,14 +164,14 @@ export async function checkDocs(root, { config: given = null } = {}) {
     const parts = rel.split('/');
     const inDocs = config.dir === '.' ? parts.length <= 2 : rel.startsWith(config.dir + '/');
     if (config.dir === '.' && parts.length === 1) {
-      if (!config.rootAllow.includes(rel) && !config.docsAllow.includes(rel)) P('shape', rel, '뿌리에 허락하지 않은 마크다운: ' + rel + '. 일 결과(조사·감사·제안·인계)면 git 밖 .atrium/records/에 둔다(atrium done --record)', rel + ' 꼴 밖');
+      if (!config.rootAllow.includes(rel) && !config.docsAllow.includes(rel)) P('shape', rel, 'shapeRoot', { rel });
       continue;
     }
-    if (parts.length === 1) { if (!config.rootAllow.includes(rel)) P('shape', rel, '뿌리에 허락하지 않은 마크다운: ' + rel + '. 일 결과(조사·감사·제안·인계)면 git 밖 .atrium/records/에 둔다(atrium done --record)', rel + ' 꼴 밖'); continue; }
+    if (parts.length === 1) { if (!config.rootAllow.includes(rel)) P('shape', rel, 'shapeRoot', { rel }); continue; }
     if (!inDocs) continue;
     const sub = config.dir === '.' ? parts : rel.slice(config.dir.length + 1).split('/');
-    if (sub.length === 1) { if (!config.docsAllow.includes(sub[0])) P('shape', rel, dirRel('') + ' 바로 아래에 허락하지 않은 문서: ' + rel + '. 문서는 ' + config.docsAllow.join(', ') + '뿐이다(일 결과면 git 밖 .atrium/records/로, atrium done --record)', rel + ' 꼴 밖'); }
-    else if (!config.docsDirs.includes(sub[0])) P('shape', rel, dirRel('') + ' 아래에 허락하지 않은 폴더: ' + dirRel(sub[0]) + '/ (' + rel + '). 폴더는 ' + config.docsDirs.join(', ') + '뿐이다(일 결과면 .atrium/records/로)', dirRel(sub[0]) + '/ 꼴 밖');
+    if (sub.length === 1) { if (!config.docsAllow.includes(sub[0])) P('shape', rel, 'shapeTop', { place: dirRel(''), rel, allow: config.docsAllow.join(', ') }); }
+    else if (!config.docsDirs.includes(sub[0])) P('shape', rel, 'shapeDir', { place: dirRel(''), folder: dirRel(sub[0]), rel, dirs: config.docsDirs.join(', ') });
   }
 
   // 3·4. PLAN의 세 절과 끝남 표시
@@ -171,18 +179,18 @@ export async function checkDocs(root, { config: given = null } = {}) {
   if (plan != null) {
     const hs = h2s(plan);
     const bad = hs.filter((h) => !PLAN_H2.test(h));
-    if (bad.length) P('plan_sections', dirRel('PLAN.md'), dirRel('PLAN.md') + '에 세 절(지금 / 다음 / 열린 결정) 밖의 절 ' + bad.length + '개: "## ' + bad.slice(0, 3).join('", "## ') + '"', 'PLAN 절 밖 ' + bad.length + '개');
-    const missing = ['지금', '다음', '열린 결정'].filter((w) => !hs.some((h0) => { const h = h0.toLowerCase(); return PLAN_ALIASES[w].some((a) => h === a || h.startsWith(a + ':') || h.startsWith(a + '：') || h.startsWith(a + ' ')); }));
-    if (missing.length) P('plan_missing', dirRel('PLAN.md'), dirRel('PLAN.md') + '에 없는 절: ' + missing.join(', '), 'PLAN 절 없음: ' + missing.join('·'));
+    if (bad.length) P('plan_sections', dirRel('PLAN.md'), 'planSections', { plan: dirRel('PLAN.md'), n: bad.length, heads: bad.slice(0, 3) });
+    const missing = Object.keys(PLAN_ALIASES).filter((w) => !hs.some((h0) => { const h = h0.toLowerCase(); return PLAN_ALIASES[w].some((a) => h === a || h.startsWith(a + ':') || h.startsWith(a + '：') || h.startsWith(a + ' ')); }));
+    if (missing.length) P('plan_missing', dirRel('PLAN.md'), 'planMissing', { plan: dirRel('PLAN.md'), missing });
     const done = norm(plan).match(PLAN_DONE);
-    if (done) P('plan_done', dirRel('PLAN.md'), dirRel('PLAN.md') + '에 끝남 표시 ' + done.length + '개(' + [...new Set(done)].slice(0, 4).join(', ') + '). 끝난 일은 PLAN에서 지운다', 'PLAN 끝남 표시 ' + done.length + '개');
+    if (done) P('plan_done', dirRel('PLAN.md'), 'planDone', { plan: dirRel('PLAN.md'), n: done.length, marks: [...new Set(done)].slice(0, 4).join(', ') });
   }
 
   // 5. BRIEF 정한 것 표 행
   const brief = readText(path.join(place.docsAbs, 'BRIEF.md'));
   if (brief != null) {
     const long = norm(brief).split('\n').filter((l) => l.startsWith('|') && countChars(l) > config.briefRowMax);
-    if (long.length) P('brief_row', dirRel('BRIEF.md'), dirRel('BRIEF.md') + ': ' + config.briefRowMax + '자를 넘는 표 행 ' + long.length + '개(예: "' + long[0].slice(0, 40) + '…"). 행을 다시 쓴다', 'BRIEF 긴 행 ' + long.length + '개');
+    if (long.length) P('brief_row', dirRel('BRIEF.md'), 'briefRow', { brief: dirRel('BRIEF.md'), max: config.briefRowMax, n: long.length, sample: long[0].slice(0, 40) });
   }
 
   // 6. HEAD보다 커졌는가(git diff만)
@@ -191,44 +199,54 @@ export async function checkDocs(root, { config: given = null } = {}) {
     if (!exists(abs(f))) continue;
     const rel = place.privateRepo ? f : path.relative(root, abs(f)).split(path.sep).join('/');
     const g = await growthOf(repo, rel);
-    if (g != null && g > slack) P('growth', shown(f), shown(f) + '가 HEAD보다 ' + fmt(g) + '자 커졌다(허용 +' + fmt(slack) + '). 덧붙이지 않고 틀린 문장을 고쳐 쓴다', f + ' HEAD보다 +' + fmt(g));
+    if (g != null && g > slack) P('growth', shown(f), 'growth', { shown: shown(f), name: f, g, slack });
   }
   return res;
+}
+
+// P420: 문제 하나 → { code, file, key, vars, text, short }(text·short는 lang)
+function makeProblem(code, file, key, vars, lang) {
+  return { code, file, key, vars, text: t(lang, 'p.' + key, vars), short: t(lang, 'p.' + key + '.short', vars) };
+}
+// 문제의 글을 lang으로(열쇠가 없는 문제, 예: 시험의 가짜 점검은 있는 글 그대로)
+export const problemText = (p, lang = 'ko') => (p && p.key && p.vars ? t(lang, 'p.' + p.key, p.vars) : p && p.text);
+export const problemShort = (p, lang = 'ko') => (p && p.key && p.vars ? t(lang, 'p.' + p.key + '.short', p.vars) : p && p.short);
+// 점검 결과를 lang으로 다시 짓는다(판이 워크스페이스마다 한 번 돌린 결과를 받는 쪽 언어로 보인다)
+export function localizeDocs(res, lang = 'ko') {
+  if (!res || typeof res !== 'object') return res;
+  return { ...res, ...(res.noteVars ? { note: t(lang, 'note.badConfig', res.noteVars) } : {}), problems: (res.problems || []).map((p) => ({ ...p, text: problemText(p, lang), short: problemShort(p, lang) })) };
 }
 
 // 문제 묶음의 서명(같은 문제면 다시 알리지 않는다)
 export const problemSig = (res) => (res && res.problems && res.problems.length ? res.problems.map((p) => p.code + ':' + (p.file || '')).sort().join('|') : '');
 
-// 한 줄 경고(막지 않는다). 앞의 둘만 보이고 나머지는 수
+// 한 줄 경고(막지 않는다). 앞의 둘만 보이고 나머지는 수. P420: 받는 세션의 언어(lang)
 export const WARN_MAX = 300;
-export const SHAPE_TAIL = '. 일 결과면 `.atrium/records/`로(atrium done --record)';
-export function warnLine(res) {
+export const shapeTail = (lang = 'ko') => t(lang, 'warn.shapeTail');
+export const SHAPE_TAIL = shapeTail('ko');
+export function warnLine(res, lang = 'ko') {
   if (!res || !res.problems || !res.problems.length) return null;
   const ps = res.problems;
-  const head = ps.slice(0, 2).map((p) => p.short).join('; ');
-  const more = ps.length > 2 ? ' 외 ' + (ps.length - 2) + '개' : '';
+  const head = ps.slice(0, 2).map((p) => problemShort(p, lang)).join('; ');
+  const more = ps.length > 2 ? t(lang, 'warn.more', { n: ps.length - 2 }) : '';
   // P334: 허락 밖 파일이 있으면 "일 결과면 .atrium/records/로"를 더한다(잘려도 이 꼬리는 남게)
-  const tail = ps.some((p) => p.code === 'shape') ? SHAPE_TAIL : '';
-  let line = '[Atrium] 문서 점검(막지 않는다): ' + head + more + '. 자세히: atrium docs';
+  const tail = ps.some((p) => p.code === 'shape') ? shapeTail(lang) : '';
+  let line = t(lang, 'warn.line', { head, more });
   if (line.length + tail.length > WARN_MAX) line = line.slice(0, WARN_MAX - tail.length - 1) + '…';
   return line + tail;
 }
 
-// 판이 싣는 짧은 규칙. done 알림에 붙는다(지휘 세션이 처음 받는 done에는 RULES, 그 뒤로는 한 줄)
+// 판이 싣는 짧은 규칙. done 알림에 붙는다(지휘 세션이 처음 받는 done에는 RULES, 그 뒤로는 한 줄). P420: 받는 지휘 세션의 언어(lang)
 // P346: 문서는 그것을 바꾼 코드가 합쳐진 뒤 지휘 세션이 고친다(문서 자리가 따로 받은 저장소일 수 있어 "같은 커밋"을 요구하지 않는다)
-export const DOC_FIX_WHEN = '문서는 그것을 바꾼 코드가 합쳐진 뒤 지휘 세션이 고친다';
-export const DOC_DONE_LINE = '[Atrium] 문서: 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다(덧붙이지 않고 다시 쓴다, 코드가 합쳐진 뒤).';
-export function docRules(dir = 'docs') {
+export const DOC_FIX_WHEN = t('ko', 'rule.fixWhen');
+export const docDoneLine = (lang = 'ko') => t(lang, 'rule.doneLine');
+export const DOC_DONE_LINE = docDoneLine('ko');
+export function docRules(dir = 'docs', lang = 'ko') {
   const d = dir === '.' ? '' : dir + '/';
-  return '[Atrium] 문서 규칙(' + (d || '뿌리') + '): 문서는 내용의 지금 상태만 담고, 다시 쓰고 덧붙이지 않는다. '
-    + d + 'BRIEF.md = 왜·무엇·정한 것(정한 것 표 행 500자 이하, 바뀌면 그 행을 다시 쓴다), '
-    + d + 'ARCH.md = 지금의 구조만(조율 값 없음), '
-    + d + 'PLAN.md = 지금 / 다음 / 열린 결정만(정해지면 BRIEF 행, 끝난 일은 지운다). '
-    + '작업 기록은 보드(일, done 보고)에 있고 문서가 아니다. 고치는 것은 지휘 세션(너)이고 워커는 바꿀 문장을 보고만 한다. '
-    + DOC_FIX_WHEN + '. 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다.';
+  return t(lang, 'rule.all', { d, fixWhen: t(lang, 'rule.fixWhen') });
 }
-// 일 머리 셋째 줄 끝(일을 받는 쪽: 문서는 고치지 않고 보고만)
-export const workerTail = (dir = 'docs') => '문서(' + (dir === '.' ? 'BRIEF·ARCH·PLAN' : dir + '/') + ')는 고치지 않고 바꿀 문장을 done 보고에 적는다.';
+// 일 머리 셋째 줄 끝(일을 받는 쪽: 문서는 고치지 않고 보고만). lang: 일을 받는 세션의 언어
+export const workerTail = (dir = 'docs', lang = 'ko') => t(lang, 'rule.workerTail', { dir });
 
 // .atrium/을 만들고 git 밖에 둔다(.git/info/exclude). → { created, excluded, exclude }
 export function ensureAtriumDir(root) {
@@ -243,7 +261,7 @@ export function ensureAtriumDir(root) {
   const has = norm(cur).split('\n').some((l) => /^\/?\.atrium\/?$/.test(l.trim()));
   if (!has) {
     fs.mkdirSync(path.dirname(ex), { recursive: true });
-    fs.appendFileSync(ex, (cur && !cur.endsWith('\n') ? '\n' : '') + '# Atrium: 판의 폴더(git 밖)\n/.atrium/\n');
+    fs.appendFileSync(ex, (cur && !cur.endsWith('\n') ? '\n' : '') + '# Atrium: board folder (outside git)\n/.atrium/\n');
     r.excluded = true;
   }
   return r;
@@ -260,15 +278,17 @@ export function excludeFileOf(root) {
   return path.join(common ? path.resolve(gitDir, common) : gitDir, 'info', 'exclude');
 }
 
-// 사람이 읽는 결과(atrium docs, scripts/check-docs.mjs)
-export function reportLines(res) {
-  if (!res.on) return ['문서 점검: 꺼짐(' + (res.note || (res.dir + '/에 BRIEF·ARCH·PLAN이 없거나 ' + DOCS_CONFIG + '의 off')) + ')'];
-  const lines = ['문서 점검: ' + res.dir + '/' + (res.privateRepo ? '(따로 받은 저장소)' : '') + (res.source ? ', 설정 ' + res.source : ', 기본 설정')];
-  if (res.note) lines.push('  설정: ' + res.note);
-  for (const r of res.rows) lines.push('  ' + r.file.padEnd(18) + ' ' + fmt(r.chars).padStart(8) + ' / ' + fmt(r.budget).padStart(8) + (r.over ? '  넘음' : ''));
-  lines.push('  ' + '합계'.padEnd(18) + ' ' + fmt(res.total.chars).padStart(8) + ' / ' + fmt(res.total.budget).padStart(8) + (res.total.over ? '  넘음' : ''));
-  if (!res.problems.length) lines.push('어긴 것 없음.');
-  else { lines.push('어긴 것 ' + res.problems.length + '개(막지 않는다. 지휘 세션이 고친다):'); for (const p of res.problems) lines.push('- ' + p.text); }
+// 사람이 읽는 결과(atrium docs, scripts/check-docs.mjs). P420: lang은 읽는 쪽(부른 세션, 창은 판 언어). 문제 글도 lang으로 다시 짓는다
+export function reportLines(res, lang = 'ko') {
+  const note = res.noteVars ? t(lang, 'note.badConfig', res.noteVars) : res.note;
+  if (!res.on) return [t(lang, 'r.off', { why: note || t(lang, 'r.offWhy', { dir: res.dir, file: DOCS_CONFIG }) })];
+  const lines = [t(lang, 'r.head', { dir: res.dir, priv: !!res.privateRepo, source: res.source })];
+  if (note) lines.push(t(lang, 'r.note', { note }));
+  const over = t(lang, 'r.over');
+  for (const r of res.rows) lines.push('  ' + r.file.padEnd(18) + ' ' + fmt(r.chars).padStart(8) + ' / ' + fmt(r.budget).padStart(8) + (r.over ? over : ''));
+  lines.push('  ' + t(lang, 'r.total').padEnd(18) + ' ' + fmt(res.total.chars).padStart(8) + ' / ' + fmt(res.total.budget).padStart(8) + (res.total.over ? over : ''));
+  if (!res.problems.length) lines.push(t(lang, 'r.none'));
+  else { lines.push(t(lang, 'r.some', { n: res.problems.length })); for (const p of res.problems) lines.push('- ' + problemText(p, lang)); }
   return lines;
 }
 
@@ -294,32 +314,31 @@ export const DOC_TEMPLATES = {
 // 지금 크기보다 넉넉한 예산(천 자 단위로 올림)
 export const roomyBudget = (chars, floor = 0) => Math.max(floor, Math.ceil((chars * 1.25 + 1000) / 1000) * 1000);
 // --only "brief,arch" → ['BRIEF.md', 'ARCH.md']. 모르는 이름은 오류
-export function parseOnly(only) {
+export function parseOnly(only, lang = 'ko') {
   if (only == null || only === '' || only === true) return Object.values(INIT_KINDS);
   const list = (Array.isArray(only) ? only : String(only).split(/[,\s]+/)).map((x) => String(x).trim().toLowerCase().replace(/\.md$/, '')).filter(Boolean);
   const bad = list.filter((x) => !INIT_KINDS[x]);
-  if (bad.length || !list.length) throw Object.assign(new Error('--only는 brief, arch, plan 가운데서 고른다(쉼표로): ' + (bad.join(', ') || '빈 값')), { code: 'bad_request' });
+  if (bad.length || !list.length) throw Object.assign(new Error(t(lang, 'init.badOnly', { bad: bad.join(', ') })), { code: 'bad_request' });
   return [...new Set(list.map((x) => INIT_KINDS[x]))];
 }
 // 문서 자리 이름 다듬기. 저장소 밖(.., 절대 경로)은 받지 않는다
-export function normDocDir(dir) {
+export function normDocDir(dir, lang = 'ko') {
   const d = String(dir || 'docs').trim().replace(/\\/g, '/').replace(/^\.\/|\/+$/g, '') || '.';
-  if (path.isAbsolute(d) || /^[a-zA-Z]:/.test(d) || d.split('/').includes('..')) throw Object.assign(new Error('--dir은 저장소 안의 상대 경로다: ' + dir), { code: 'bad_request' });
+  if (path.isAbsolute(d) || /^[a-zA-Z]:/.test(d) || d.split('/').includes('..')) throw Object.assign(new Error(t(lang, 'init.badDir', { dir })), { code: 'bad_request' });
   return d;
 }
-export const INIT_NEXT = [
-  'CLAUDE.md(AGENTS.md)의 목적·원칙·확인된 사실은 BRIEF로 옮기고, CLAUDE.md에는 짧은 규칙과 문서 가리킴만 둔다',
-  '마일스톤과 다음 할 일은 PLAN의 지금 / 다음 / 열린 결정으로(또는 atrium plan 레인으로)',
-  '일의 결과(조사·감사·측정·인계)는 문서로 커밋하지 않고 atrium done ok "<보고>" --record <파일>로 붙인다',
-];
+export const initNext = (lang = 'ko') => [t(lang, 'init.next1'), t(lang, 'init.next2'), t(lang, 'init.next3')];
+export const INIT_NEXT = initNext('ko');
 // → { dir, created: [상대 경로], skipped: [상대 경로], config: DOCS_CONFIG, budgets, total, lang, next, lines }
-export function initDocs(root, { dir = null, only = null, lang = 'en' } = {}) {
-  if (!root || !exists(root)) throw Object.assign(new Error('워크스페이스 폴더가 없다.'), { code: 'not_found' });
+// P420: lang은 틀의 언어(판 언어), msgLang은 lines·next·오류의 언어(읽는 쪽: 부른 세션, 창은 판 언어). msgLang이 없으면 lang
+export function initDocs(root, { dir = null, only = null, lang = 'en', msgLang = null } = {}) {
+  const ml = msgLang === 'ko' || msgLang === 'en' ? msgLang : (lang === 'ko' ? 'ko' : 'en');
+  if (!root || !exists(root)) throw Object.assign(new Error(t(ml, 'init.noRoot')), { code: 'not_found' });
   const cfgPath = path.join(root, DOCS_CONFIG);
   const cur = readJson(cfgPath);
-  if (cur && cur.__bad) throw Object.assign(new Error(DOCS_CONFIG + '을 읽지 못해 고치지 않는다: ' + cur.__bad), { code: 'bad_config' });
-  const d = normDocDir(dir || (cur && typeof cur.dir === 'string' && cur.dir.trim() ? cur.dir : 'docs'));
-  const files = parseOnly(only);
+  if (cur && cur.__bad) throw Object.assign(new Error(t(ml, 'init.badConfig', { file: DOCS_CONFIG, error: cur.__bad })), { code: 'bad_config' });
+  const d = normDocDir(dir || (cur && typeof cur.dir === 'string' && cur.dir.trim() ? cur.dir : 'docs'), ml);
+  const files = parseOnly(only, ml);
   const tpl = DOC_TEMPLATES[lang === 'ko' ? 'ko' : 'en'];
   const docsAbs = path.resolve(root, d);
   const rel = (f) => (d === '.' ? f : d + '/' + f);
@@ -353,12 +372,13 @@ export function initDocs(root, { dir = null, only = null, lang = 'en' } = {}) {
   if (!(Number.isFinite(next.total) && next.total > 0)) next.total = roomyBudget(sum, DOC_DEFAULTS.total);
   ensureAtriumDir(root);
   fs.writeFileSync(cfgPath, JSON.stringify(next, null, 2) + '\n');
+  const steps = initNext(ml);
   const lines = [
-    '문서 시작(' + (d === '.' ? '뿌리' : d + '/') + ', ' + (lang === 'ko' ? 'ko' : 'en') + ' 틀): 만든 파일 ' + (created.length ? created.join(', ') : '없음') + ', 건너뛴 파일(이미 있음, 덮지 않음) ' + (skipped.length ? skipped.join(', ') : '없음') + '.',
-    DOCS_CONFIG + '에 예산을 적고 점검을 켰다(자세히: atrium docs, 끄기: atrium docs off).',
-    '다음 할 일:', ...INIT_NEXT.map((l, i) => '  ' + (i + 1) + '. ' + l),
+    t(ml, 'init.done', { dir: d, tpl: lang === 'ko' ? 'ko' : 'en', created: created.join(', '), skipped: skipped.join(', ') }),
+    t(ml, 'init.config', { file: DOCS_CONFIG }),
+    t(ml, 'init.nextHead'), ...steps.map((l, i) => '  ' + (i + 1) + '. ' + l),
   ];
-  return { dir: d, created, skipped, config: DOCS_CONFIG, budgets, total: next.total, lang: lang === 'ko' ? 'ko' : 'en', next: [...INIT_NEXT], lines };
+  return { dir: d, created, skipped, config: DOCS_CONFIG, budgets, total: next.total, lang: lang === 'ko' ? 'ko' : 'en', next: steps, lines };
 }
 // docs.json의 off를 켜고 끈다(dir을 주면 그 자리). 읽지 못한 설정은 빈 것에서
 export function setDocsOff(root, off, dir = null) {
@@ -378,4 +398,6 @@ export function needsDocStart(root) {
   if (source || note || config.off || exists(path.join(root, DOCS_CONFIG))) return false;
   return !docPlace(root, config).present;
 }
-export const DOC_START_LINE = '[Atrium] 이 저장소에는 살아 있는 문서가 없다. `atrium docs init`으로 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조)·PLAN(지금·다음·열린 결정) 틀을 만들고, CLAUDE.md는 짧은 규칙과 가리킴만 둔다(필요 없으면 `atrium docs off`).';
+// P420: 받는 지휘 세션의 언어(lang)
+export const docStartLine = (lang = 'ko') => t(lang, 'start.line');
+export const DOC_START_LINE = docStartLine('ko');

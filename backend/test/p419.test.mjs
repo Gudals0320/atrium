@@ -203,7 +203,7 @@ test('P419 판이 짓는 글: 언어를 주면 그 언어, 주지 않으면 P419
   assert.equal(verbLines('w1').prompt, 'atrium prompt w1 "<할 일>" --wait');
   assert.equal(verbLines('w1', 'en').prompt, 'atrium prompt w1 "<task>" --wait');
   const rv = { name: 'w1', from: 'closed', state: 'ready', billing: 'sub', relations: { parent: 'lead', children: [], peers: ['p1'], roles: [], missing: [{ name: 'x', why: 'other_closed' }] } };
-  assert.deepEqual(reviveLines(rv).map((l) => HANGUL.test(l)), [true, true, true, true]);
+  assert.deepEqual(reviveLines(rv, 'ko').map((l) => HANGUL.test(l)), [true, true, true, true]); // 줄 글은 P420(U4)이 texts로 옮겼다
   assert.deepEqual(hangulLines(reviveLines(rv, 'en').join('\n') + forkLines({ name: 'f', from: { name: 'w1' }, sdk: true, size: { tokens: 1200, how: 'bytes' }, relation: 'peer' }, 'en').join('\n')), []);
   assert.deepEqual(hangulLines(contractLines('en').map((c) => c.text).join('\n')), []);
   assert.deepEqual(hangulLines(shortHelp(null, 'en') + shortHelp({ allowed: ['prompt', 'me'], scope: 'sub' }, 'en') + JSON.stringify(contractJson(null, 'en')) + relationHelpOf('en').join('\n')), []);

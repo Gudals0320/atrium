@@ -103,7 +103,7 @@ test('P346 init: 영어 틀도 점검에 맞고(Now / Next / Open decisions), --
   assert.deepEqual(parseOnly('brief, arch'), ['BRIEF.md', 'ARCH.md']);
   assert.deepEqual(parseOnly(undefined), ['BRIEF.md', 'ARCH.md', 'PLAN.md']);
   assert.throws(() => parseOnly('readme'), /--only/);
-  assert.throws(() => initDocs(repo(), { dir: '../out' }), /상대 경로/);
+  assert.throws(() => initDocs(repo(), { dir: '../out', msgLang: 'ko' }), /상대 경로/); // P420: 오류 글은 msgLang(없으면 틀 언어 lang, 기본 en)
   const bad = repo(); put(bad, DOCS_CONFIG, '{ nope');
   assert.throws(() => initDocs(bad, {}), (e) => e.code === 'bad_config');
   assert.equal(fs.existsSync(path.join(bad, 'docs', 'BRIEF.md')), false, '설정을 못 읽으면 아무것도 만들지 않는다');

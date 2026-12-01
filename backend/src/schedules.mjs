@@ -14,6 +14,12 @@
 //   list({ panel }): 열린 것·멈춘 것 + 끝난 문제 줄(실패, 늦게 보냄)을 끝난 뒤 24시간(PANEL_KEEP_MS) 또는 치울 때까지. 창 lib/schedules.js panelKeep과 같은 기준
 import { parseDuration } from './loops.mjs';
 import { parseLater } from './decisions.mjs';
+import { BOARD_PREFIX } from './text.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/schedules.mjs';
+
+// P420: 글은 언어별 사전(texts/schedules.mjs). 순수 함수는 끝 인자 lang(부르는 쪽이 준다. 주지 않으면 옛 한국어), 엔진은 ctx.langOf(세션)·ctx.boardLang()
+const T = makeT(TEXTS, 'schedules');
 
 export const SCHED = {
   minInMs: 60_000, maxAheadMs: 30 * 86400_000, minEveryMs: 10 * 60_000, maxEveryMs: 7 * 86400_000, maxTimes: 1000,
@@ -47,82 +53,83 @@ export function fmtShort(t, now = Date.now()) {
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate() ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 }
-export function durText(ms) {
-  if (ms % DAY === 0) return ms / DAY + '일';
-  if (ms % 3600_000 === 0) return ms / 3600_000 + '시간';
-  if (ms >= 3600_000) return Math.floor(ms / 3600_000) + '시간 ' + Math.round((ms % 3600_000) / 60_000) + '분';
-  return Math.max(1, Math.round(ms / 60_000)) + '분';
+export function durText(ms, lang = 'ko') {
+  if (ms % DAY === 0) return T(lang, 'dur.d', { n: ms / DAY });
+  if (ms % 3600_000 === 0) return T(lang, 'dur.h', { n: ms / 3600_000 });
+  if (ms >= 3600_000) return T(lang, 'dur.hm', { h: Math.floor(ms / 3600_000), m: Math.round((ms % 3600_000) / 60_000) });
+  return T(lang, 'dur.m', { n: Math.max(1, Math.round(ms / 60_000)) });
 }
-export function relText(ms) {
-  if (ms <= 30_000) return '곧';
-  if (ms < 2 * DAY) return durText(Math.round(ms / 60_000) * 60_000) + ' 뒤';
-  return Math.round(ms / DAY) + '일 뒤';
+export function relText(ms, lang = 'ko') {
+  if (ms <= 30_000) return T(lang, 'rel.soon');
+  if (ms < 2 * DAY) return T(lang, 'rel.in', { dur: durText(Math.round(ms / 60_000) * 60_000, lang) });
+  return T(lang, 'rel.days', { n: Math.round(ms / DAY) });
 }
 
 // ---------- 풀기 ----------
 // --at 글 → { dueAt, clock: 'HH:MM' | null }. "YYYY-MM-DD HH:MM"(또는 T), "YYYY-MM-DD"(그날 9시, parseLater와 같은 뜻), "HH:MM"(오늘, 지났으면 내일). 이 PC 시간대
-export function parseAt(text, now = Date.now()) {
+export function parseAt(text, now = Date.now(), lang = 'ko') {
   const s = String(text ?? '').replace(/\s+/g, ' ').trim();
-  if (!s) throw bad('--at에 시각을 준다: "YYYY-MM-DD HH:MM", "HH:MM"(오늘, 지났으면 내일) 또는 "YYYY-MM-DD"(그날 9시)');
+  if (!s) throw bad(T(lang, 'at.empty'));
   const hm = s.match(/^(\d{1,2}):(\d{2})$/);
   if (hm) {
     const h = Number(hm[1]), mi = Number(hm[2]);
-    if (h > 23 || mi > 59) throw bad(`시각이 틀렸다: ${s}`);
+    if (h > 23 || mi > 59) throw bad(T(lang, 'at.badClock', { s }));
     const d = new Date(now); d.setHours(h, mi, 0, 0);
     if (d.getTime() <= now) d.setDate(d.getDate() + 1);
     return { dueAt: d.getTime(), clock: `${pad(h)}:${pad(mi)}` };
   }
   const r = /^\d{4}-\d{1,2}-\d{1,2}(?:[ T]\d{1,2}:\d{2})?$/.test(s) ? parseLater(s.replace('T', ' '), now) : null;
-  if (!r || r.cond) throw bad(`시각을 읽지 못했다: ${s}. "YYYY-MM-DD HH:MM", "HH:MM" 또는 "YYYY-MM-DD"로 준다`);
-  if (r.bad) throw bad(`없는 날짜·시각이다: ${s}`);
-  if (r.far) throw bad(`${s}는 너무 멀다(30일 앞까지)`);
+  if (!r || r.cond) throw bad(T(lang, 'at.unreadable', { s }));
+  if (r.bad) throw bad(T(lang, 'at.noSuch', { s }));
+  if (r.far) throw bad(T(lang, 'at.far', { s }));
   const d = new Date(r.wakeAt);
   return { dueAt: r.wakeAt, clock: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 }
 // 언제(spec) → { dueAt, spec }. w: { in, at, every, times, until }
-export function parseWhen(w = {}, now = Date.now()) {
+export function parseWhen(w = {}, now = Date.now(), lang = 'ko') {
   const has = (v) => v != null && v !== '' && v !== false;
-  if (has(w.in) && has(w.at)) throw bad('--in과 --at은 함께 쓰지 않는다(하나만 준다)');
+  if (has(w.in) && has(w.at)) throw bad(T(lang, 'when.inAndAt'));
   const spec = {};
   let dueAt = null;
   if (has(w.in)) {
     const ms = parseDuration(w.in);
-    if (!ms || ms < SCHED.minInMs || ms > SCHED.maxAheadMs) throw bad(`--in은 1분~30일이다(예: 10m, 2h, 1.5h, 1d): ${w.in}`);
+    if (!ms || ms < SCHED.minInMs || ms > SCHED.maxAheadMs) throw bad(T(lang, 'when.inRange', { v: w.in }));
     spec.in = String(w.in); dueAt = now + ms;
   } else if (has(w.at)) {
-    const a = parseAt(w.at, now);
-    if (a.dueAt <= now) throw bad(`이미 지난 시각이다: ${w.at}`);
+    const a = parseAt(w.at, now, lang);
+    if (a.dueAt <= now) throw bad(T(lang, 'when.past', { v: w.at }));
     spec.at = String(w.at); dueAt = a.dueAt; if (/:/.test(String(w.at))) spec.clock = a.clock;
   }
   if (has(w.every)) {
     const ms = parseDuration(w.every);
-    if (!ms || ms < SCHED.minEveryMs || ms > SCHED.maxEveryMs) throw bad(`--every는 10분~7일이다(예: 30m, 6h, 1d): ${w.every}`);
+    if (!ms || ms < SCHED.minEveryMs || ms > SCHED.maxEveryMs) throw bad(T(lang, 'when.everyRange', { v: w.every }));
     spec.every = String(w.every); spec.everyMs = ms;
     if (dueAt == null) dueAt = now + ms;
-  } else if (has(w.times) || has(w.until)) throw bad('--times와 --until은 --every와 함께 쓴다');
-  if (dueAt == null) throw bad('언제 보낼지 준다: --in 2h 또는 --at "YYYY-MM-DD HH:MM"(되풀이는 --every 1d)');
-  if (dueAt - now > SCHED.maxAheadMs) throw bad('첫 때는 30일 앞까지다');
+  } else if (has(w.times) || has(w.until)) throw bad(T(lang, 'when.needEvery'));
+  if (dueAt == null) throw bad(T(lang, 'when.none'));
+  if (dueAt - now > SCHED.maxAheadMs) throw bad(T(lang, 'when.firstFar'));
   if (has(w.times)) {
     const n = Math.trunc(Number(w.times));
-    if (!(n >= 1 && n <= SCHED.maxTimes) || String(n) !== String(w.times).trim()) throw bad(`--times는 1~${SCHED.maxTimes}이다: ${w.times}`);
+    if (!(n >= 1 && n <= SCHED.maxTimes) || String(n) !== String(w.times).trim()) throw bad(T(lang, 'when.times', { max: SCHED.maxTimes, v: w.times }));
     spec.times = n;
   }
   if (has(w.until)) {
-    const u = parseAt(w.until, now);
-    if (u.dueAt <= dueAt) throw bad(`--until(${w.until})은 첫 때(${fmtFull(dueAt)}) 뒤여야 한다`);
+    const u = parseAt(w.until, now, lang);
+    if (u.dueAt <= dueAt) throw bad(T(lang, 'when.until', { v: w.until, first: fmtFull(dueAt) }));
     spec.until = String(w.until); spec.untilAt = u.dueAt;
   }
   return { dueAt, spec };
 }
-export function normalizeMissed(v) {
+export function normalizeMissed(v, lang = 'ko') {
   if (v == null || v === '') return 'send';
   const s = String(v).trim();
-  if (!MISSED.includes(s)) throw bad(`--missed는 send(늦게라도 한 번 보냄), skip(건너뛰고 알림), ask(사람에게 묻기) 가운데 하나다: ${s}`);
+  if (!MISSED.includes(s)) throw bad(T(lang, 'missed.bad', { s }));
   return s;
 }
 
 // ---------- 5칸 cron(옮겨 실은 Claude Code 되풀이 예약만, 지역 시각) ----------
-function cronField(src, lo, hi, name) {
+// name: 칸 코드(min·hour·dom·mon·dow)
+function cronField(src, lo, hi, name, lang = 'ko') {
   const out = new Set();
   for (const part of String(src).split(',')) {
     const [range, stepS] = part.split('/');
@@ -131,16 +138,16 @@ function cronField(src, lo, hi, name) {
     if (range === '*') { a = lo; b = hi; }
     else if (range.includes('-')) [a, b] = range.split('-').map(Number);
     else { a = Number(range); b = stepS != null ? hi : a; }
-    if (!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(step) || step < 1 || a < lo || b > hi || a > b) throw bad(`cron의 ${name} 칸을 읽지 못했다: ${src}`);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(step) || step < 1 || a < lo || b > hi || a > b) throw bad(T(lang, 'cron.badField', { name: T(lang, 'cron.f.' + name), src }));
     for (let v = a; v <= b; v += step) out.add(v);
   }
   return out;
 }
-export function parseCron(expr) {
+export function parseCron(expr, lang = 'ko') {
   const f = String(expr ?? '').trim().split(/\s+/);
-  if (f.length !== 5) throw bad(`cron은 5칸이다(분 시 일 월 요일): ${expr}`);
-  const dow = cronField(f[4], 0, 7, '요일'); if (dow.has(7)) { dow.delete(7); dow.add(0); }
-  return { min: cronField(f[0], 0, 59, '분'), hour: cronField(f[1], 0, 23, '시'), dom: cronField(f[2], 1, 31, '일'), mon: cronField(f[3], 1, 12, '월'), dow, domStar: f[2] === '*', dowStar: f[4] === '*' };
+  if (f.length !== 5) throw bad(T(lang, 'cron.fields', { expr }));
+  const dow = cronField(f[4], 0, 7, 'dow', lang); if (dow.has(7)) { dow.delete(7); dow.add(0); }
+  return { min: cronField(f[0], 0, 59, 'min', lang), hour: cronField(f[1], 0, 23, 'hour', lang), dom: cronField(f[2], 1, 31, 'dom', lang), mon: cronField(f[3], 1, 12, 'mon', lang), dow, domStar: f[2] === '*', dowStar: f[4] === '*' };
 }
 // after보다 뒤의 첫 때(분 단위, 지역 시각). 1년 안에 없으면 null
 export function nextCron(expr, after) {
@@ -195,19 +202,20 @@ export function decideFire(t) {
   if ((t.kind || 'claude') === 'shell') return { ok: false, reason: 'not_agent' };
   return { ok: true };
 }
-// 판이 넣는 글: 판 알림 머리 한 줄 + 글. raw(옮겨 실은 슬래시 명령)는 글 그대로(입력 맨 앞이어야 하네스가 명령으로 받는다)
-export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = r.dueAt, graceMs = SCHED.graceMs, manual = false } = {}) {
+// 판이 넣는 글: 판 알림 머리 한 줄 + 글. raw(옮겨 실은 슬래시 명령)는 글 그대로(입력 맨 앞이어야 하네스가 명령으로 받는다). lang: 대상 세션의 언어
+export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = r.dueAt, graceMs = SCHED.graceMs, manual = false, lang = 'ko' } = {}) {
   if (r.raw) return r.text;
   const by = r.by || {};
-  const who = r.source === 'carried' ? `잠들기 전 ${(r.origin && r.origin.tool) || '세션 안 예약'}`
-    : by.kind === 'human' ? `사람이 ${fmtShort(r.createdAt, now)}에 건 것`
-      : by.sessionId && by.sessionId === r.target ? `네가 ${fmtShort(r.createdAt, now)}에 건 것`
-        : `@${by.name || '?'}가 ${fmtShort(r.createdAt, now)}에 건 것`;
-  const parts = [who, lateMs > graceMs ? `원래 ${fmtShort(dueAt, now)}, ${fmtShort(now, now)}에 늦게 보냄` : fmtShort(dueAt, now)];
-  if (manual) parts.push('사람이 지금 보냄'); // P407: 지금 보내기
-  if (merged > 1) parts.push(`놓친 ${merged}번을 한 번으로`);
-  if (r.spec && r.spec.everyMs) parts.push(`${durText(r.spec.everyMs)}마다`); else if (r.spec && r.spec.cron) parts.push('되풀이');
-  return `[Atrium] 예약 #${r.id}(${parts.join(', ')}): ${r.text}`;
+  const at = fmtShort(r.createdAt, now);
+  const who = r.source === 'carried' ? T(lang, 'head.carried', { tool: (r.origin && r.origin.tool) || T(lang, 'head.carriedTool') })
+    : by.kind === 'human' ? T(lang, 'head.human', { at })
+      : by.sessionId && by.sessionId === r.target ? T(lang, 'head.self', { at })
+        : T(lang, 'head.agent', { name: by.name || '?', at });
+  const parts = [who, lateMs > graceMs ? T(lang, 'head.late', { due: fmtShort(dueAt, now), now: fmtShort(now, now) }) : fmtShort(dueAt, now)];
+  if (manual) parts.push(T(lang, 'head.manual')); // P407: 지금 보내기
+  if (merged > 1) parts.push(T(lang, 'head.merged', { n: merged }));
+  if (r.spec && r.spec.everyMs) parts.push(T(lang, 'head.every', { dur: durText(r.spec.everyMs, lang) })); else if (r.spec && r.spec.cron) parts.push(T(lang, 'head.repeat'));
+  return T(lang, 'head', { prefix: BOARD_PREFIX, id: r.id, parts: parts.join(', '), text: r.text });
 }
 
 // ---------- 엔진 ----------
@@ -215,7 +223,8 @@ export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = 
 //   store(insertSchedule·saveSchedule·schedules·pruneSchedules·getMeta·setMeta·addEvent), now(), log(m), broadcast(ev, data),
 //   targetOf(sessionId) → { exists, kind, userClosed, sleeping, name } | null, enqueue(sessionId, text, { raw, origin }) → { deliveryId, status },
 //   wake(sessionId), notify(sessionId, text)(판 알림을 그 세션 대기열에), thread({ text, targets, deliveries }), link(fromId, toId, { text, deliveryId, scheduleId }),
-//   askCard(r, info) → 카드 번호 | null, cardOpen(id) → bool, closeCard(id), claimCard(id, fn(answer|null)), canRun() → 보낼 수 있는가(터미널 서버에 붙음)
+//   askCard(r, info) → 카드 번호 | null, cardOpen(id) → bool, closeCard(id), claimCard(id, fn(answer|null)), canRun() → 보낼 수 있는가(터미널 서버에 붙음),
+//   P420: langOf(sessionId) → 그 세션의 언어(예약 글 머리·건 쪽 알림), boardLang() → 판 언어(lang을 주지 않은 사람 API 오류). 없으면 ko(옛 글)
 // }
 export class ScheduleEngine {
   constructor(ctx, { graceMs = SCHED.graceMs } = {}) {
@@ -230,6 +239,9 @@ export class ScheduleEngine {
     }
   }
   now() { return this.ctx.now ? this.ctx.now() : Date.now(); }
+  // P420: 오류 글의 언어. 부르는 쪽이 준 lang(atrium schedule은 부르는 세션 언어), 없으면 판 언어(창·휴대폰), 판을 모르면 ko
+  langIn(o) { return (o && o.lang) || (this.ctx.boardLang ? this.ctx.boardLang() : 'ko'); }
+  sessionLang(sid) { try { return this.ctx.langOf ? this.ctx.langOf(sid) : 'ko'; } catch { return 'ko'; } }
   event(r, kind, data = {}) { try { this.ctx.store.addEvent(r.target, kind, { scheduleId: r.id, ...data }); } catch {} }
   record(r, kind, data = {}) { r.history = [...(r.history || []), { t: this.now(), kind, ...data }].slice(-SCHED.historyKeep); }
   save(r) { r.updatedAt = this.now(); if (!OPEN(r) && !r.endedAt) r.endedAt = r.updatedAt; this.ctx.store.saveSchedule(r); this.emit(r); }
@@ -250,9 +262,9 @@ export class ScheduleEngine {
   }
   stop() { clearInterval(this.timer); this.timer = null; try { this.ctx.store.setMeta('schedulesAliveAt', this.now()); } catch {} }
 
-  find(id) {
+  find(id, lang = this.langIn()) {
     const r = this.rows.get(Number(String(id ?? '').replace(/^#/, '')));
-    if (!r) throw Object.assign(new Error(`예약을 찾을 수 없다: ${id}. 목록: atrium schedule --list`), { code: 'not_found' });
+    if (!r) throw Object.assign(new Error(T(lang, 'err.notFound', { id })), { code: 'not_found' });
     return r;
   }
   view(r, now = this.now(), { full = false } = {}) {
@@ -273,9 +285,10 @@ export class ScheduleEngine {
   //   source: agent | human | carried, origin, dedupeKey, raw, maxAgeMs, recurring }
   create(o) {
     const now = this.now();
+    const lang = this.langIn(o);
     const text = String(o.text ?? '').replace(/\r\n?/g, '\n');
-    if (!text.trim()) throw bad('보낼 글을 준다: atrium schedule "<글>" --in 2h');
-    if (text.length > SCHED.textMax) throw bad(`글이 너무 길다(${text.length}자, ${SCHED.textMax}자까지). 파일에 쓰고 그 경로를 보낸다`);
+    if (!text.trim()) throw bad(T(lang, 'err.noText'));
+    if (text.length > SCHED.textMax) throw bad(T(lang, 'err.tooLong', { n: text.length, max: SCHED.textMax }));
     if (o.dedupeKey) {
       const same = [...this.rows.values()].find((r) => r.status === 'active' && r.dedupeKey === o.dedupeKey);
       if (same) return { ...this.view(same, now), existing: true };
@@ -283,21 +296,21 @@ export class ScheduleEngine {
     const by = { kind: (o.by && o.by.kind) || 'board', sessionId: (o.by && o.by.sessionId) || null, name: (o.by && o.by.name) || null, via: (o.by && o.by.via) || null, ...(o.by && o.by.reason ? { reason: o.by.reason } : {}) };
     if (by.kind === 'agent' && by.sessionId) {
       const open = [...this.rows.values()].filter((r) => r.status === 'active' && r.by.kind === 'agent' && r.by.sessionId === by.sessionId).length;
-      if (open >= SCHED.openMax) throw Object.assign(new Error(`열린 예약이 이미 ${open}개다(세션마다 ${SCHED.openMax}개까지). 지울 것: atrium schedule --list`), { code: 'too_many', limit: SCHED.openMax, now: open });
+      if (open >= SCHED.openMax) throw Object.assign(new Error(T(lang, 'err.tooMany', { n: open, max: SCHED.openMax })), { code: 'too_many', limit: SCHED.openMax, now: open });
     }
     let dueAt, spec;
-    if (o.when) ({ dueAt, spec } = parseWhen(o.when, now));
+    if (o.when) ({ dueAt, spec } = parseWhen(o.when, now, lang));
     else {
       spec = {};
-      if (o.cron) { parseCron(o.cron); spec.cron = String(o.cron).trim(); }
+      if (o.cron) { parseCron(o.cron, lang); spec.cron = String(o.cron).trim(); }
       dueAt = o.dueAt != null ? Number(o.dueAt) : o.inMs != null ? now + Number(o.inMs) : spec.cron ? nextCron(spec.cron, now) : null;
-      if (!Number.isFinite(dueAt)) throw bad('예약 때가 없다(dueAt·inMs·cron)');
+      if (!Number.isFinite(dueAt)) throw bad(T(lang, 'err.noDue'));
       if (o.recurring === false) delete spec.cron;
     }
     const recurring = repeats(spec);
     const r = {
       id: null, target: o.target.sessionId, targetName: o.target.name || null, workspaceKey: o.target.workspaceKey || null, by, text, spec, dueAt,
-      missed: normalizeMissed(o.missed), status: 'active', reason: null, runs: 0, turns: 0, lastFiredAt: null, lastDeliveryId: null, history: [],
+      missed: normalizeMissed(o.missed, lang), status: 'active', reason: null, runs: 0, turns: 0, lastFiredAt: null, lastDeliveryId: null, history: [],
       dedupeKey: o.dedupeKey || null, source: o.source || by.kind, origin: o.origin || null, raw: !!o.raw, ask: null,
       expiresAt: recurring && (o.maxAgeMs || o.source === 'carried') ? now + Number(o.maxAgeMs || SCHED.carriedMaxAgeMs) : null,
       createdAt: now, updatedAt: now,
@@ -311,8 +324,9 @@ export class ScheduleEngine {
     return this.view(r, now);
   }
   cancel(id, who = {}) {
-    const r = this.find(id);
-    if (!OPEN(r)) throw Object.assign(new Error(`이미 끝난 예약이다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
+    const lang = this.langIn(who);
+    const r = this.find(id, lang);
+    if (!OPEN(r)) throw Object.assign(new Error(T(lang, 'err.ended', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
     r.was = r.status; // P407: 되돌리기(restore)가 멈춘 것은 멈춘 채로
     r.status = 'cancelled'; r.reason = who.reason || 'cancelled'; r.dueAt = r.dueAt ?? null;
     if (r.ask && r.ask.cardId != null && this.ctx.closeCard) try { this.ctx.closeCard(r.ask.cardId); } catch {}
@@ -339,27 +353,29 @@ export class ScheduleEngine {
   activeFor(sessionId) { return [...this.rows.values()].filter((r) => r.status === 'active' && r.target === sessionId); }
 
   // ---------- P407: 사람 API(창·휴대폰) ----------
-  get(id) { return this.view(this.find(id), this.now(), { full: true }); }
+  get(id, { lang } = {}) { return this.view(this.find(id, this.langIn({ lang })), this.now(), { full: true }); }
   // 지금 보내기. 묻는 카드가 떠 있으면 "보냄"으로 답한 것과 같다. 닫힌·셸 대상은 거절(예약은 그대로)
   fireNow(id, who = { kind: 'human' }) {
-    const r = this.find(id);
-    if (r.status !== 'active') throw Object.assign(new Error(`열린 예약만 지금 보낸다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
-    if (r.ask) return this.answerAsk(r.id, '지금 보냄');
+    const lang = this.langIn(who);
+    const r = this.find(id, lang);
+    if (r.status !== 'active') throw Object.assign(new Error(T(lang, 'err.fireOpenOnly', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
+    if (r.ask) return this.answerAsk(r.id, 'send'); // 카드 답 감지(answerAsk)가 보냄으로 읽는 언어와 상관없는 값
     const now = this.now();
     const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
     const dec = decideFire(t);
-    if (!dec.ok) throw Object.assign(new Error(dec.reason === 'not_agent' ? '대상이 에이전트 세션이 아니다' : `@${r.targetName || '?'}이 닫혀 있어 보내지 못한다`), { code: dec.reason });
+    if (!dec.ok) throw Object.assign(new Error(dec.reason === 'not_agent' ? T(lang, 'err.notAgent') : T(lang, 'err.closed', { name: r.targetName || '?' })), { code: dec.reason });
     this.send(r, now, { dueAt: now, target: t, manual: true });
     this.event(r, 'schedule_fire_now', { by: who.kind || null });
     if (!repeats(r.spec)) { r.dueAt = null; r.status = 'done'; r.reason = 'sent'; }
     this.save(r);
     return this.view(r);
   }
-  pause(id) {
-    const r = this.find(id);
-    if (!repeats(r.spec)) throw Object.assign(new Error(`되풀이 예약만 멈춘다(#${r.id})`), { code: 'bad_request' });
-    if (r.status !== 'active') throw Object.assign(new Error(`열린 예약만 멈춘다(#${r.id}, ${r.status})`), { code: 'not_active', state: r.status });
-    if (r.ask) throw Object.assign(new Error(`예약 #${r.id}은 지금 사람에게 묻는 중이다. 카드에 먼저 답한다`), { code: 'busy' });
+  pause(id, { lang: l } = {}) {
+    const lang = this.langIn({ lang: l });
+    const r = this.find(id, lang);
+    if (!repeats(r.spec)) throw Object.assign(new Error(T(lang, 'err.pauseRepeatOnly', { id: r.id })), { code: 'bad_request' });
+    if (r.status !== 'active') throw Object.assign(new Error(T(lang, 'err.pauseOpenOnly', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
+    if (r.ask) throw Object.assign(new Error(T(lang, 'err.asking', { id: r.id })), { code: 'busy' });
     r.status = 'paused'; r.pausedAt = this.now();
     this.record(r, 'paused');
     this.event(r, 'schedule_paused', {});
@@ -367,9 +383,10 @@ export class ScheduleEngine {
     return this.view(r);
   }
   // 이어 가기. 멈춘 동안 지난 차례는 보내지 않고(세지도 않는다) 지금 뒤 첫 차례로. 끝(until·만료)을 넘으면 끝낸다
-  resume(id) {
-    const r = this.find(id);
-    if (r.status !== 'paused') throw Object.assign(new Error(`멈춘 예약이 아니다(#${r.id}, ${r.status})`), { code: 'not_paused', state: r.status });
+  resume(id, { lang: l } = {}) {
+    const lang = this.langIn({ lang: l });
+    const r = this.find(id, lang);
+    if (r.status !== 'paused') throw Object.assign(new Error(T(lang, 'err.notPaused', { id: r.id, status: r.status })), { code: 'not_paused', state: r.status });
     const now = this.now();
     let next = r.dueAt, n = 0;
     while (next != null && next <= now && n < 100000) { next = nextDue(r.spec, next); n++; }
@@ -382,10 +399,11 @@ export class ScheduleEngine {
     return this.view(r);
   }
   // 되돌리기: 지운 예약을 같은 글·때·되풀이·놓쳤을 때·건 쪽으로 새 번호에 다시 만든다. 때가 지났으면 되풀이는 지금 뒤 첫 차례, 한 번짜리는 1분 뒤
-  restore(id) {
-    const o = this.find(id);
-    if (o.status !== 'cancelled') throw Object.assign(new Error(`지운 예약만 되살린다(#${o.id}, ${o.status})`), { code: 'not_cancelled', state: o.status });
-    if (o.restoredTo) throw Object.assign(new Error(`이미 #${o.restoredTo}로 되살렸다`), { code: 'already', id: o.restoredTo });
+  restore(id, { lang: l } = {}) {
+    const lang = this.langIn({ lang: l });
+    const o = this.find(id, lang);
+    if (o.status !== 'cancelled') throw Object.assign(new Error(T(lang, 'err.restoreCancelledOnly', { id: o.id, status: o.status })), { code: 'not_cancelled', state: o.status });
+    if (o.restoredTo) throw Object.assign(new Error(T(lang, 'err.restored', { to: o.restoredTo })), { code: 'already', id: o.restoredTo });
     const now = this.now();
     let dueAt = o.dueAt;
     if (dueAt == null || dueAt <= now) {
@@ -405,9 +423,10 @@ export class ScheduleEngine {
     return this.view(r, now);
   }
   // 끝난 문제 줄(실패·늦게 보냄)을 패널에서 치운다. undo면 다시 보인다
-  dismiss(id, { undo = false } = {}) {
-    const r = this.find(id);
-    if (OPEN(r)) throw Object.assign(new Error(`열린 예약은 치우지 않고 지운다(#${r.id})`), { code: 'not_ended', state: r.status });
+  dismiss(id, { undo = false, lang: l } = {}) {
+    const lang = this.langIn({ lang: l });
+    const r = this.find(id, lang);
+    if (OPEN(r)) throw Object.assign(new Error(T(lang, 'err.dismissOpen', { id: r.id })), { code: 'not_ended', state: r.status });
     r.dismissed = !undo; this.save(r);
     return this.view(r);
   }
@@ -435,14 +454,14 @@ export class ScheduleEngine {
       this.record(r, 'failed', { reason: dec.reason, dueAt: dueWas });
       this.event(r, 'schedule_failed', { reason: dec.reason, dueAt: dueWas });
       this.save(r);
-      this.tellBy(r, dec.reason === 'not_agent' ? '대상이 에이전트 세션이 아니라 보내지 않았다' : `@${r.targetName || '?'}이 닫혀 있어 보내지 않았다${repeats(r.spec) ? '(되풀이를 멈췄다)' : ''}`);
+      this.tellBy(r, (lang) => (dec.reason === 'not_agent' ? T(lang, 'tell.notAgent') : T(lang, 'tell.closed', { name: r.targetName || '?', rep: repeats(r.spec) })));
       return;
     }
     if (plan.action === 'send') this.send(r, now, { lateMs: plan.lateMs, merged, dueAt: dueWas, target: t });
     else if (plan.action === 'skip') {
       this.record(r, 'missed_skip', { dueAt: dueWas, lateMs: plan.lateMs, merged });
       this.event(r, 'schedule_missed', { action: 'skip', dueAt: dueWas, lateMs: plan.lateMs, merged });
-      this.tellBy(r, `원래 ${fmtShort(dueWas, now)}였는데 판이 꺼져 있는 동안 지나 건너뛰었다(--missed skip)${merged > 1 ? `. 놓친 ${merged}번` : ''}`);
+      this.tellBy(r, (lang) => T(lang, 'tell.skipped', { due: fmtShort(dueWas, now), merged }));
     } else {
       const cardId = this.ctx.askCard ? this.ctx.askCard(r, { dueAt: dueWas, lateMs: plan.lateMs, merged, now }) : null;
       if (cardId == null) { this.send(r, now, { lateMs: plan.lateMs, merged, dueAt: dueWas, target: t }); }
@@ -459,7 +478,7 @@ export class ScheduleEngine {
     this.save(r);
   }
   send(r, now, { lateMs = 0, merged = 1, dueAt = r.dueAt, target = null, manual = false } = {}) {
-    const text = fireText(r, { now, lateMs, merged, dueAt, graceMs: this.graceMs, manual });
+    const text = fireText(r, { now, lateMs, merged, dueAt, graceMs: this.graceMs, manual, lang: this.sessionLang(r.target) });
     const t = target || (this.ctx.targetOf ? this.ctx.targetOf(r.target) : null);
     if (t && t.sleeping && this.ctx.wake) try { this.ctx.wake(r.target); } catch {}
     const d = this.ctx.enqueue(r.target, text, { raw: !!r.raw, origin: { kind: 'board', session: r.by.sessionId || null } });
@@ -478,7 +497,8 @@ export class ScheduleEngine {
     if (!r || !r.ask) return null;
     const a = r.ask; r.ask = null;
     const now = this.now();
-    const send = typeof answer === 'string' && /보냄|보내|send|yes|예/i.test(answer) && !/버림|버려|skip|no/i.test(answer);
+    // 카드 보기(ko 지금 보냄·버림, en Send now·Discard)와 fireNow의 'send'. no는 낱말로만 본다(en 'Send now'의 now에 걸리지 않게)
+    const send = typeof answer === 'string' && /보냄|보내|send|yes|예/i.test(answer) && !/버림|버려|skip|discard|\bno\b/i.test(answer);
     if (send) {
       const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
       const dec = decideFire(t);
@@ -515,12 +535,12 @@ export class ScheduleEngine {
     this.event(r, 'schedule_failed', { reason: 'delivery', deliveryId: e.deliveryId, status: e.status, deliveryReason: e.reason || null });
     if (r.status === 'done') { r.status = 'failed'; r.reason = `delivery_${e.status}`; }
     this.save(r);
-    if (e.status === 'failed') this.tellBy(r, `글이 들어가지 못했다(${e.reason || 'failed'})`);
+    if (e.status === 'failed') this.tellBy(r, (lang) => T(lang, 'tell.deliveryFailed', { why: e.reason || 'failed' }));
   }
-  // 건 쪽에 한 줄(살아 있는 다른 에이전트 세션일 때만. 사람이 건 것은 창의 예약 목록·사건에 남는다)
+  // 건 쪽에 한 줄(살아 있는 다른 에이전트 세션일 때만. 사람이 건 것은 창의 예약 목록·사건에 남는다). why(lang) → 까닭 글(건 세션의 언어)
   tellBy(r, why) {
     const by = r.by || {};
     if (by.kind !== 'agent' || !by.sessionId || by.sessionId === r.target || !this.ctx.notify) return;
-    try { this.ctx.notify(by.sessionId, `[Atrium] 예약 #${r.id}(@${r.targetName || '?'}에게): ${why}. 글 앞부분: ${clip(r.text, 80)}`); } catch {}
+    try { const lang = this.sessionLang(by.sessionId); this.ctx.notify(by.sessionId, T(lang, 'tell', { prefix: BOARD_PREFIX, id: r.id, name: r.targetName || '?', why: why(lang), head: clip(r.text, 80) })); } catch {}
   }
 }

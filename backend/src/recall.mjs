@@ -30,6 +30,9 @@ import { classifyConvo, testDirKind, trashPlan, trashPaths, removeEmptyProjectDi
 import { findCodexRollout, refreshModel, resumeModel } from './model-now.mjs'; // P174: 판이 끈 Codex 세션의 rollout
 import { CONVO_CAP, placeCards, boardSpawnDup } from './convo-canvas.mjs';
 import { m, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
+import { boardLang } from './notice-lang.mjs'; // P420: 창·CLI 글(닫힌 까닭, 띄운 곳, 오류)은 판 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/sessions.mjs';
 import { takenNames, keepLabel, findSession } from './session-label.mjs'; // P66
 import { startOpt } from './launchers.mjs'; // P97: 실행 명령
 import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
@@ -56,12 +59,16 @@ const summaryOf = (f, o = {}) => (f.harness === CODEX_HARNESS ? readCodexSummary
 // Codex가 남긴 대화 이름(session_index.jsonl의 thread_name)이 있으면 제목으로
 function codexTitle(sum, name) { if (sum && name) { sum.title = name; sum.titleSource = 'codex'; } return sum; }
 
-// 닫힌 까닭을 사람이 읽는 말로(사이드바)
-export const CLOSE_REASON = {
-  killed: "보드에서 종료", 'pane gone': "터미널 창을 찾을 수 없음", 'pane exited': "셸 종료", 'pane closed outside board': "보드 외부에서 터미널 창 종료",
-  'workspace closed outside board': "보드 외부에서 작업 공간 종료", 'not resumed after terminal restart': "터미널 재시작 후 작업이 재개되지 않음",
-  'not resumed after herdr restart': "터미널 재시작 후 작업이 재개되지 않음", // P129: 옛 까닭(업데이트 전 기록)
-};
+const T = makeT(TEXTS, 'sessions');
+// 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
+const BT = (b, key, vars) => T(boardLang(b), key, vars);
+// 닫힌 까닭을 사람이 읽는 말로(사이드바). 'not resumed after herdr restart'는 P129 옛 까닭(업데이트 전 기록)
+const CLOSE_REASONS = ['killed', 'pane gone', 'pane exited', 'pane closed outside board', 'workspace closed outside board', 'not resumed after terminal restart', 'not resumed after herdr restart'];
+export const closeReasonLabel = (reason, lang) => (CLOSE_REASONS.includes(reason) ? T(lang, `closeReason.${reason}`) : null);
+// 한국어 표(옛 이름 그대로 둔다). 판 언어에 따른 글은 closeReasonLabel
+export const CLOSE_REASON = Object.fromEntries(CLOSE_REASONS.map((r) => [r, closeReasonLabel(r, 'ko')]));
+// 대화 폴더를 모를 때 missed 묶음 이름(판 언어). 지우기 요청의 folder로 돌아오면 어느 언어의 이름이든 같은 묶음으로 본다
+const NO_FOLDER_LABELS = ['en', 'ko'].map((l) => T(l, 'recall.noFolderGroup'));
 // 세션(열린 것이나 닫힌 행)의 Claude Code 대화 ID. 판이 띄운 claude는 세션 ID 그대로, 판에 올린 claude는 터미널이 아는 대화 ID
 export function convOf(row) {
   if ((row.kind || 'claude') !== 'claude') return null;
@@ -373,7 +380,7 @@ export class Recall {
     const bind = conv ? this.bindingFor(conv, idx, { strict: false }) : { bound: false };
     return {
       sessionId: row.sessionId, name: row.label || row.name, address: row.name, label: row.label || null, kind: row.kind, flavor: row.flavor || null, origin: row.origin, cwd: row.cwd, workspaceKey: row.workspaceKey, closedAt: row.closedAt, createdAt: row.createdAt,
-      reason: row.reason, reasonLabel: CLOSE_REASON[row.reason] || row.reason || null,
+      reason: row.reason, reasonLabel: closeReasonLabel(row.reason, boardLang(this.b)) || row.reason || null,
       lastPrompt: clip(rt.lastPrompt, 300), lastAnswer: clip(rt.lastAnswer, 300), lastActivityAt: Math.max(rt.lastActivityAt || 0, row.closedAt || 0) || null,
       convId: conv, hasTranscript: !!idx, binding: bind, canReopen: !bind.bound, nameFree: !names.has(row.name),
     };
@@ -618,15 +625,16 @@ export class Recall {
   }
   // 부모가 캔버스에 없을 때 노드에 적는 "띄운 곳" 글. 글이 저장된 대화(열린 워크스페이스)면 제목, 아니면 분류와 폴더 이름
   parentLabel(conv, row, boardConvs, marks) {
+    const lang = boardLang(this.b);
     const known = boardConvs.get(conv);
-    if (known) return known.open ? '보드 세션' : "보드에서 닫힌 세션";
-    if (!row) return '다른 대화';
+    if (known) return T(lang, known.open ? 'parent.board' : 'parent.boardClosed');
+    if (!row) return T(lang, 'parent.other');
     const cl = this.classOf(row, { boardConvs, marks });
     const folder = row.cwd ? normPath(row.cwd).split('/').pop() : null;
-    if (cl.cls === 'desktop') return '데스크톱 앱 대화';
-    if (cl.cls === 'missed') return `정리 대상 대화${folder ? ` · ${folder}` : ''}`;
-    if (cl.cls === 'archived') return `보관된 대화${row.title ? ` · ${clip(row.title, 40)}` : ''}`;
-    return row.title ? clip(row.title, 60) : `대화 · ${folder || conv.slice(0, 8)}`;
+    if (cl.cls === 'desktop') return T(lang, 'parent.desktop');
+    if (cl.cls === 'missed') return T(lang, 'parent.missed', { folder });
+    if (cl.cls === 'archived') return T(lang, 'parent.archived', { title: row.title ? clip(row.title, 40) : '' });
+    return row.title ? clip(row.title, 60) : T(lang, 'parent.convo', { name: folder || conv.slice(0, 8) });
   }
   // P16: 같은 글을 화면 글 열쇠로(창이 번역한다). 대화 제목은 사용자 내용이라 그대로 넣는다
   parentLabelMsg(conv, row, boardConvs, marks) {
@@ -644,7 +652,7 @@ export class Recall {
   moveConvo(p) {
     const id = String(p.convo || '').toLowerCase();
     const n = this.store.convoNodes().find((x) => x.convId === id);
-    if (!n) throw apiError('not_found', `캔버스에서 대화를 찾을 수 없습니다: ${p.convo}`);
+    if (!n) throw apiError('not_found', BT(this.b, 'recall.noCanvasConvo', { id: p.convo }));
     const x = Math.round(Number(p.x)), y = Math.round(Number(p.y));
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw apiError('bad_request', 'x, y');
     this.store.putConvoNode({ ...n, x, y, movedAt: Date.now() });
@@ -654,7 +662,7 @@ export class Recall {
   }
   async subagents(p) {
     const row = this.store.getConvoById(String(p.convo || '').toLowerCase());
-    if (!row) throw apiError('not_found', `대화 기록을 찾을 수 없습니다: ${p.convo}`);
+    if (!row) throw apiError('not_found', BT(this.b, 'recall.noTranscript', { id: p.convo }));
     return { convId: row.convId, subagents: row.harness === CODEX_HARNESS ? [] : await listSubagents(row.path) };
   }
 
@@ -694,7 +702,7 @@ export class Recall {
     const groups = new Map();
     let bytes = 0, titled = 0;
     for (const c of rows) {
-      const folder = c.cwd ? normPath(c.cwd) : "(폴더 확인 불가)";
+      const folder = c.cwd ? normPath(c.cwd) : BT(this.b, 'recall.noFolderGroup');
       const size = c.size + this.sideSize(c);
       bytes += size;
       const title = p.titles === false || titled >= MISSED_TITLE_MAX ? null : (titled++, await this.titleOf(c));
@@ -712,17 +720,17 @@ export class Recall {
     const rows = this.missedRows();
     let targets;
     if (p.all) targets = rows;
-    else if (p.folder) { const k = pathKey(p.folder); targets = rows.filter((c) => (c.cwd ? pathKey(c.cwd) : "(폴더 확인 불가)") === k || (!c.cwd && p.folder === "(폴더 확인 불가)")); }
+    else if (p.folder) { const k = pathKey(p.folder); targets = rows.filter((c) => (c.cwd ? pathKey(c.cwd) === k : NO_FOLDER_LABELS.includes(p.folder) || NO_FOLDER_LABELS.includes(k))); }
     else if (Array.isArray(p.convos) || p.convo) {
       const ids = new Set([].concat(p.convos || [], p.convo || []).map((x) => String(x).toLowerCase()));
       targets = rows.filter((c) => ids.has(c.convId));
       for (const id of ids) if (!targets.some((c) => c.convId === id)) { const row = this.store.getConvoById(id); if (row) targets.push({ ...row, notMissed: true }); else targets.push({ convId: id, path: '', notFound: true }); }
-    } else throw apiError('bad_request', "all, folder 또는 convos 중 하나를 지정하세요.");
+    } else throw apiError('bad_request', BT(this.b, 'recall.missedPick'));
     const folders = new Map();
     let bytes = 0;
-    for (const c of targets.filter((x) => !x.notMissed && !x.notFound)) { const f = c.cwd ? normPath(c.cwd) : "(폴더 확인 불가)"; const size = c.size + this.sideSize(c); bytes += size; const g = folders.get(f) || { folder: f, count: 0, bytes: 0 }; g.count++; g.bytes += size; folders.set(f, g); }
+    for (const c of targets.filter((x) => !x.notMissed && !x.notFound)) { const f = c.cwd ? normPath(c.cwd) : BT(this.b, 'recall.noFolderGroup'); const size = c.size + this.sideSize(c); bytes += size; const g = folders.get(f) || { folder: f, count: 0, bytes: 0 }; g.count++; g.bytes += size; folders.set(f, g); }
     const n = targets.filter((x) => !x.notMissed && !x.notFound).length;
-    if (!p.confirm) return { needsConfirm: true, count: n, bytes, folders: [...folders.values()], message: n ? `missed 대화 ${n}개(${fmtBytes(bytes)}, 폴더 ${folders.size}개)를 Windows 휴지통으로 보냅니다. 해당 대화의 기록 파일과 하위 에이전트 기록만 이동합니다.` : "삭제할 정리 대상 대화가 없습니다.", msg: n ? m('missedTrash', { n, size: fmtBytes(bytes), folders: folders.size }) : m('missedNone') };
+    if (!p.confirm) return { needsConfirm: true, count: n, bytes, folders: [...folders.values()], message: n ? BT(this.b, 'recall.missedTrash', { n, size: fmtBytes(bytes), folders: folders.size }) : BT(this.b, 'recall.missedNone'), msg: n ? m('missedTrash', { n, size: fmtBytes(bytes), folders: folders.size }) : m('missedNone') };
     // 지우기 직전 판정: 묶임은 출처 추측 없이(SDK 대화도 끝났으면 지운다) 세션 파일, 명령줄, 데스크톱 목록, 방금 기록됨으로
     this.refreshBindings(); await this.refreshProcs();
     const boardConvs = this.store.boardConversations(), marks = this.store.archiveMarks();
@@ -753,7 +761,7 @@ export class Recall {
   // 그래도 묶여 있거나 휴지통으로 못 보내면 지우지 않고 보관한다(대화 기록이 남으면 판 밖 대화로 다시 뜨므로).
   async forgetClosed(sessionId, { waitMs = 8000 } = {}) {
     const row = this.store.closedSession(sessionId);
-    if (!row) throw apiError('not_found', `닫힌 세션이 아닙니다: ${sessionId}`);
+    if (!row) throw apiError('not_found', BT(this.b, 'recall.notClosed', { ref: sessionId }));
     const codex = row.kind === CODEX_HARNESS; // P174: 판이 끈 Codex 세션도 그 rollout을 같은 규칙으로 지운다
     const conv = codex ? codexConvOf(row) : convOf(row);
     let file = null;
@@ -846,24 +854,24 @@ export class Recall {
     if (spec.reuseRow && spec.reuseRow.billing === SDK_BILLING) return this.bringSdk(spec);
     b.requireTerminal();
     const cwd = path.resolve(String(spec.cwd || ''));
-    if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${spec.cwd}`), 'noFolder', { path: spec.cwd });
+    if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', BT(this.b, 'noFolder', { path: spec.cwd })), 'noFolder', { path: spec.cwd });
     const runCwd = spec.runCwd ? path.resolve(String(spec.runCwd)) : cwd; // P412: 패널을 열 폴더(제 워크트리)
     const id = spec.id;
-    if (b.sessions.has(id)) throw apiError('already_open', "이미 보드에 열린 세션입니다.");
+    if (b.sessions.has(id)) throw apiError('already_open', BT(this.b, 'recall.alreadyOpen'));
     const kind = spec.kind || 'claude';
     const shell = kind === SHELL, claude = kind === 'claude';
     const name = this.freeName(spec.name, shell ? 'sh' : 's');
     const ws = await workspaceOf(cwd);
     const permissionMode = spec.permissionMode || 'manual';
     const lang = recallLang(b, spec.reuseRow); // P418: 되살리기는 그 세션이 띄울 때 받은 언어, 새로 여는 대화는 판 언어
-    let hookToken = '', settingsPath = '', resumeArgv = null, args = [], trust = { needsTrust: null, reason: `${kind}: 예상하지 않음` };
+    let hookToken = '', settingsPath = '', resumeArgv = null, args = [], trust = { needsTrust: null, reason: `${kind}: not expected` };
     if (claude) {
       hookToken = crypto.randomBytes(24).toString('hex');
       const extra = b.branch ? b.branch.settingsExtra(id) : {}; // P8: 다시 연 세션도 하위 세션 명령을 쓴다
       // P33: 띄울 때의 호출자 환경 변수. P255: 옛 연결 세션은 연결 주소 없이 호출자 env만(하네스 기본 로그인)
       const env = spec.env || {};
       // P363: 옛 대화형 API 런처로 띄운 세션은 다시 열지 않고 까닭을 보인다(대화형 Claude Code는 요금제 월 API 크레딧을 쓰지 못한다. 조용히 구독으로 돌리지 않는다)
-      if (usesRelay(env)) throw keyed(apiError('launcher_unusable', '대화형 API 과금 런처로 띄운 세션이라 다시 열 수 없습니다. 런처 "Claude Code SDK"로 새 세션을 띄우세요.'), 'sdkSession.err.relayGone', { name: spec.name || '' });
+      if (usesRelay(env)) throw keyed(apiError('launcher_unusable', BT(this.b, 'recall.relayGone')), 'sdkSession.err.relayGone', { name: spec.name || '' });
       if (Object.keys(env).length) extra.env = { ...env, ...(extra.env || {}) };
       settingsPath = writeSessionSettings({ file: path.join(cfg.sessionsDir, `${id}.json`), hookUrl: b.hookUrl, token: hookToken, sessionId: id, timeoutSec: cfg.hookTimeoutSec, ...extra });
       trust = predictTrust(cwd, cfg.claudeJson);
@@ -918,9 +926,9 @@ export class Recall {
   //   키가 없거나 중계기를 못 띄우면 열지 않고 까닭을 던진다(auth_relay_no_key). 마지막 자리·이름(겹치면 -2)·판의 이름을 되찾는다
   async bringSdk(spec) {
     const b = this.b, cfg = this.cfg, row = spec.reuseRow, id = spec.id;
-    if (b.sessions.has(id)) throw apiError('already_open', "이미 보드에 열린 세션입니다.");
+    if (b.sessions.has(id)) throw apiError('already_open', BT(this.b, 'recall.alreadyOpen'));
     const cwd = path.resolve(String(spec.cwd || ''));
-    if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${spec.cwd}`), 'noFolder', { path: spec.cwd });
+    if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', BT(this.b, 'noFolder', { path: spec.cwd })), 'noFolder', { path: spec.cwd });
     if (b.authRelay) await b.authRelay.ensure();
     const name = this.freeName(spec.name, 's');
     const ws = await workspaceOf(cwd);
@@ -978,8 +986,8 @@ export class Recall {
     const ref = String(p.session || '');
     let row = this.store.closedSession(ref);
     if (!row) { const byName = findSession(this.store.closedSessions(), ref); row = byName ? this.store.closedSession(byName.sessionId) : null; } // P66: 판의 이름으로도
-    if (!row) throw apiError('not_found', `닫힌 세션이 아닙니다: ${ref}`);
-    if (row.reopenedAs) throw apiError('moved', `이 세션은 이미 다른 세션(${row.reopenedAs})으로 다시 열었습니다.`);
+    if (!row) throw apiError('not_found', BT(this.b, 'recall.notClosed', { ref }));
+    if (row.reopenedAs) throw apiError('moved', BT(this.b, 'recall.moved', { id: row.reopenedAs }));
     const kind = row.kind || 'claude';
     const info = this.store.spawnInfo(row.sessionId) || {};
     // P25 세션(flavor만, env 기록 없음)은 그 아이콘의 런처 env. P255: 옛 연결 세션(spawn의 connection)은 연결이 더한 주소 없이 호출자 env(launcherEnv)만
@@ -990,7 +998,7 @@ export class Recall {
       if (conv) {
         this.refreshBindings(); await this.refreshProcs();
         const bind = this.bindingFor(conv, this.store.getConvoById(conv), { strict: false });
-        if (bind.bound) throw keyed(apiError('bound', `다른 곳에서 이 대화를 사용 중입니다: ${bind.label}. 해당 세션을 종료한 뒤 여세요.`, { binding: bind }), 'boundOpen', { where: bind.where || '' });
+        if (bind.bound) throw keyed(apiError('bound', BT(this.b, 'recall.boundOpen', { label: bind.label }), { binding: bind }), 'boundOpen', { where: bind.where || '' });
       }
       if (!conv || conv === row.sessionId.toLowerCase()) {
         // 판이 띄운 claude(또는 대화 ID를 모르는 판에 올린 claude): 같은 행, 같은 세션 ID
@@ -1005,7 +1013,7 @@ export class Recall {
       }
       // 판에 올린 claude: 판의 hook을 붙여 그 대화 ID로 이어 가는 판 세션이 된다. 세션 ID가 대화 ID와 달라 새 행을 쓰고, 옛 행은 옮겨 갔다고 남긴다
       const existing = this.store.getSession(conv);
-      if (existing && !existing.closedAt) throw apiError('already_open', "이미 보드 세션에서 사용 중인 대화입니다.");
+      if (existing && !existing.closedAt) throw apiError('already_open', BT(this.b, 'recall.convoInUse'));
       const cwd = (row.runtime && row.runtime.cwd) || row.cwd;
       const out = await this.bring({ ...base, cwd, permissionMode: p.permissionMode || 'manual', model: p.model || null, effort: p.effort || null, id: conv, reuseRow: existing || null, nodeFrom: row.sessionId, from: 'adopted', resume: this.transcriptExists(conv, cwd) });
       this.store.updateSession(row.sessionId, { reopenedAs: conv });
@@ -1035,16 +1043,16 @@ export class Recall {
       let row = this.store.closedSession(ref);
       if (!row) { const byName = this.store.closedSessions().find((x) => x.name === ref); row = byName ? this.store.closedSession(byName.sessionId) : null; }
       const open = this.b.sessions.get(ref) || [...this.b.sessions.values()].find((s) => s.name === ref);
-      if (!row && open) throw keyed(apiError('open_session', `@${open.name} 세션은 보드에 열려 있습니다. 먼저 세션을 종료한 뒤 보관하세요.`), 'openSession', { name: open.name });
-      if (!row) throw apiError('not_found', `닫힌 세션이 아닙니다: ${p.session}`);
+      if (!row && open) throw keyed(apiError('open_session', BT(this.b, 'recall.openSession', { name: open.name })), 'openSession', { name: open.name });
+      if (!row) throw apiError('not_found', BT(this.b, 'recall.notClosed', { ref: p.session }));
       return { kind: 'session', id: row.sessionId };
     }
     const id = String(p.convo || '').toLowerCase();
-    if (!/^[0-9a-f-]{36}$/.test(id)) throw apiError('bad_request', "convo(대화 ID) 또는 session을 지정하세요.");
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw apiError('bad_request', BT(this.b, 'recall.needConvo'));
     const known = this.store.boardConversations().get(id);
-    if (known && known.open) throw keyed(apiError('open_session', "이 대화는 보드에 열린 세션에서 사용 중입니다. 먼저 세션을 종료한 뒤 보관하세요."), 'openConvo');
+    if (known && known.open) throw keyed(apiError('open_session', BT(this.b, 'recall.openConvo')), 'openConvo');
     if (known && !known.movedTo) return { kind: 'session', id: known.sessionId }; // 판이 아는 대화는 그 닫힌 세션으로 보관한다
-    if (!this.store.getConvoById(id)) throw apiError('not_found', `대화 기록을 찾을 수 없습니다: ${id}`);
+    if (!this.store.getConvoById(id)) throw apiError('not_found', BT(this.b, 'recall.noTranscript', { id }));
     return { kind: 'convo', id };
   }
   markArchive(p, on, by = 'hand') {
@@ -1068,14 +1076,14 @@ export class Recall {
   async archiveOld(p = {}) {
     const w = await this.b.resolveWorkspace(p.workspace);
     const days = p.days != null ? Number(p.days) : OLD_DAYS;
-    if (!Number.isFinite(days) || days < 0) throw apiError('bad_request', "days는 0 이상으로 설정하세요.");
+    if (!Number.isFinite(days) || days < 0) throw apiError('bad_request', BT(this.b, 'recall.badDays'));
     const marks = this.store.archiveMarks();
     const v = (await this.compute({ only: w.key })).get(w.key) || { closed: [], convos: [] };
     const items = [
       ...v.closed.filter((c) => isOld({ lastAt: c.lastActivityAt || c.closedAt, mark: marks.get(itemKey('session', c.sessionId)), olderThanDays: days })).map((c) => ({ session: c.sessionId })),
       ...v.convos.filter((c) => !(c.binding && c.binding.open) && isOld({ lastAt: c.lastAt, mark: marks.get(itemKey('convo', c.convId)), olderThanDays: days })).map((c) => ({ convo: c.convId })),
     ];
-    if (!p.confirm) return { needsConfirm: true, count: items.length, days, message: items.length ? `마지막 활동이 ${days}일보다 오래된 ${items.length}개(닫힌 세션과 보드 외부 대화)를 보관합니다. 삭제하지 않으며 보관함에서 복원할 수 있습니다.` : `${days}일을 넘긴 항목이 없습니다.`, msg: items.length ? m('archiveOld', { days, n: items.length }) : m('archiveOldNone', { days }) };
+    if (!p.confirm) return { needsConfirm: true, count: items.length, days, message: items.length ? BT(this.b, 'recall.archiveOld', { days, n: items.length }) : BT(this.b, 'recall.archiveOldNone', { days }), msg: items.length ? m('archiveOld', { days, n: items.length }) : m('archiveOldNone', { days }) };
     if (!items.length) return { archived: 0, items: [] };
     return this.archiveAdd({ items, by: 'old' });
   }
@@ -1093,23 +1101,23 @@ export class Recall {
   // 판 밖 대화를 판으로 연다(J4). 묶여 있지 않은 대화만 같은 대화 ID로 이어 간다. 이미 판 세션이면 그 노드로 갈 뿐 새로 띄우지 않는다
   async openConvo(p) {
     const id = String(p.convo || '').toLowerCase();
-    if (!/^[0-9a-f-]{36}$/.test(id)) throw apiError('bad_request', `대화 ID: ${p.convo}`);
+    if (!/^[0-9a-f-]{36}$/.test(id)) throw apiError('bad_request', BT(this.b, 'recall.badConvoId', { id: p.convo }));
     const known = this.store.boardConversations().get(id);
     if (known && known.open) { const s = this.b.sessions.get(known.sessionId); return { existing: true, sessionId: known.sessionId, name: s ? s.name : null }; }
     if (known && known.movedTo) { const s = this.b.sessions.get(known.movedTo); if (s) return { existing: true, sessionId: s.sessionId, name: s.name }; }
     if (known) return { ...(await this.reopen({ ...p, session: known.sessionId })), reopenedClosed: true };
     let row = this.store.getConvoById(id);
     if (!row) { await this.scan({ wait: true }); row = this.store.getConvoById(id); }
-    if (!row || !row.cwd) throw apiError('not_found', `대화 기록을 찾을 수 없습니다: ${id}`);
+    if (!row || !row.cwd) throw apiError('not_found', BT(this.b, 'recall.noTranscript', { id }));
     this.refreshBindings(); await this.refreshProcs();
     const bind = this.bindingFor(id, { ...row, mtime: this.mtimeNow(row) });
     // P133: Codex 앱 대화는 그 대화를 이어 가지 않고 갈라 연다(`codex fork <ID>`, 원본은 그대로). 갈라 열기는 Codex 앱 대화에만 쓴다
     const codex = row.harness === CODEX_HARNESS;
     const fork = codex && !!p.fork;
-    if (p.fork && !(fork && bind.bound && bind.where === 'desktop')) throw keyed(apiError('bad_request', "갈라 열기는 Codex 앱 대화에만 쓸 수 있습니다."), 'codexConvo.forkOnlyDesktop');
-    if (bind.bound && !fork) throw keyed(apiError('bound', `다른 곳에서 이 대화를 사용 중입니다: ${bind.label}`, { binding: bind }), 'bound', { where: bind.where || '' });
+    if (p.fork && !(fork && bind.bound && bind.where === 'desktop')) throw keyed(apiError('bad_request', BT(this.b, 'recall.forkOnlyDesktop')), 'codexConvo.forkOnlyDesktop');
+    if (bind.bound && !fork) throw keyed(apiError('bound', BT(this.b, 'recall.bound', { label: bind.label }), { binding: bind }), 'bound', { where: bind.where || '' });
     const ws = await this.resolveWs(row.cwd);
-    if (!this.matchWorkspace(row.cwd, ws)) throw apiError('bad_request', "열린 프로젝트의 대화가 아닙니다.");
+    if (!this.matchWorkspace(row.cwd, ws)) throw apiError('bad_request', BT(this.b, 'recall.notWorkspace'));
     const card = this.store.convoNodes().find((n) => n.convId === id && n.shown); // P13: 캔버스의 대화 노드에서 열면 그 자리에서 세션 노드가 된다
     const near = card ? { x: card.x, y: card.y, w: card.w, h: card.h } : null;
     // P133: Codex는 판 세션 ID를 새로 만들고 하네스 세션 ID로 그 대화를 이어 간다(판의 Codex 줄: env·안내문·연결, P115). 연결과 모델은 사용자 Codex 설정 그대로
