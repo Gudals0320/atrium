@@ -682,7 +682,8 @@ export class Branch {
   mergerGuide(s) {
     const root = s.workspaceKey && this.b.store.getWorkspace ? (this.b.store.getWorkspace(s.workspaceKey) || {}).root : null;
     const review = !!(root && readMergeConfig(root).config.review);
-    return { text: readMergerGuide() + (review ? '\n\n' + readReviewGuide().trim() + '\n' : ''), review };
+    const lang = sessionLangOf(s, boardLangOfBackend(this.b)); // P421: 안내를 읽는 세션의 언어
+    return { text: readMergerGuide(lang) + (review ? '\n\n' + readReviewGuide(lang).trim() + '\n' : ''), review };
   }
   // K1: 하위 세션 만들기. o: { name, prompt, role, cwd(절대 경로), worktree, model, kind, wait }
   async spawnChild(parent, o = {}, res = null) {

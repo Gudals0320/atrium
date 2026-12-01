@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES, validModel, validEffort } from './merger.mjs';
 import { ensureAtriumDir } from './doc-check.mjs';
+import { boardLangOf } from './lang.mjs'; // P421: merge.json 문제 글은 판 언어(창이 그대로 보인다)
 
 const BRANCH_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._\/-]{1,200}(?<![/.])$/; // merger.mjs와 같다
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -88,7 +89,7 @@ export function mergeConfigJson(c) {
   return j;
 }
 // 저장소 뿌리에 쓴다. 파일에 다른 칸(모르는 칸)이 있으면 그대로 둔다. → readMergeConfig 결과
-export function writeMergeConfig(root, patch) {
+export function writeMergeConfig(root, patch, lang = undefined) {
   if (!root || !fs.existsSync(root)) throw apiError('not_found', '프로젝트 폴더가 없다');
   const cur = readMergeConfig(root);
   const file = path.join(root, MERGE_CONFIG);
@@ -97,7 +98,7 @@ export function writeMergeConfig(root, patch) {
   const next = patchMergeConfig(cur.config, patch);
   ensureAtriumDir(root);
   fs.writeFileSync(file, JSON.stringify({ ...extra, ...mergeConfigJson(next) }, null, 2) + '\n');
-  return readMergeConfig(root);
+  return readMergeConfig(root, { lang });
 }
 
 export function botsHandlers(b) {
@@ -134,14 +135,14 @@ export function botsHandlers(b) {
     'merger.configs': () => {
       const answers = (b.merger && b.merger.meta) ? b.merger.meta('mergerAnswers') || {} : {};
       return { file: MERGE_CONFIG, workspaces: b.store.workspaces().filter((w) => w.root && fs.existsSync(w.root)).map((w) => {
-        const r = readMergeConfig(w.root);
+        const r = readMergeConfig(w.root, { lang: boardLangOf(settings()) });
         return { workspace: w.key, root: w.root, ...r.config, source: r.source, problems: r.problems, answer: answers[w.key] || null };
       }) };
     },
     'merger.config.set': async (p = {}) => {
       const key = (await b.resolveWorkspace(p && p.workspace)).key;
       const root = rootOf(key);
-      const r = writeMergeConfig(root, p.patch || {});
+      const r = writeMergeConfig(root, p.patch || {}, boardLangOf(settings()));
       if (b.merger && b.merger.changed) b.merger.changed(key);
       return { workspace: key, ...r.config, source: r.source, problems: r.problems };
     },

@@ -30,13 +30,13 @@ test('P328 표본: 다른 에이전트에게 넘긴 순서는 카드 0장(규칙
 });
 
 test('P328 표본: 모델이 주어를 사람으로 바꿔 쓴 카드는 버린다(parseTidy)', () => {
-  const r = parseTidy(BAD_MODEL, HANDED);
+  const r = parseTidy(BAD_MODEL, HANDED, 'ko');
   assert.deepEqual(r.cards, []);
   assert.equal(r.dropped, 2);
   // 모델이 actor를 사람 밖으로 적으면 버린다
-  const a = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '배포 명령을 실행하기', actor: 'agent' }] }), '');
+  const a = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '배포 명령을 실행하기', actor: 'agent' }] }), '', 'ko');
   assert.deepEqual(a.cards, []);
-  const h = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '배포 명령을 실행하기', actor: 'human' }] }), '');
+  const h = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '배포 명령을 실행하기', actor: 'human' }] }), '', 'ko');
   assert.equal(h.cards.length, 1);
   assert.equal(h.dropped, undefined);
 });
@@ -54,7 +54,7 @@ test('P328 사람 몫은 남는다: 워커가 넘긴 뒤라도 사람에게 청�
   const kept = parseTidy(JSON.stringify({ cards: [
     { kind: 'check', question: '새 창에서 로그인 화면이 뜨는지 확인하기', actor: 'human' },
     { kind: 'do', question: '빌드를 돌리세요', actor: 'human' },
-  ] }), mixed);
+  ] }), mixed, 'ko');
   assert.deepEqual(kept.cards.map((c) => c.question), ['새 창에서 로그인 화면이 뜨는지 확인하기']);
   assert.equal(kept.dropped, 1);
 
@@ -69,7 +69,7 @@ test('P328 사람 몫은 남는다: 워커가 넘긴 뒤라도 사람에게 청�
     '승인하신 뒤 말씀해 주시면, 워커에게 끝날 때까지 기다렸다가 결과를 기록하게 하겠습니다.',
   ].join('\n');
   assert.deepEqual(agentSteps(yours).filter((s) => /브라우저 창|계속/.test(s)), []);
-  const human = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '브라우저 창에서 로그인 탭을 열고 계정을 확인한 뒤 "계속"을 누르세요', actor: 'human' }] }), yours);
+  const human = parseTidy(JSON.stringify({ cards: [{ kind: 'do', question: '브라우저 창에서 로그인 탭을 열고 계정을 확인한 뒤 "계속"을 누르세요', actor: 'human' }] }), yours, 'ko'); // P421: 한국어 카드는 한국어 판
   assert.equal(human.cards.length, 1);
 
   // 사람에게 직접 묻는 확인·결정은 그대로
