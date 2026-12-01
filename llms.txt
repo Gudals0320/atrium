@@ -1,0 +1,64 @@
+# Atrium
+
+> Atrium is a Windows desktop workbench for running many CLI coding agents at once. It puts Claude Code, Codex, Antigravity, opencode, pi, DeepSeek (dsh), Hermes, OmO and plain shells on one infinite canvas grouped by repository, shows who is working and who needs a human, lets you message any session from the board, and lets agents start, brief and collect each other's work through a shared `atrium` command. MIT licensed. Windows 10 / 11, Node.js 22.15+ or 24.14+, Electron window plus a laptop and phone web view over Tailscale.
+
+## Who it is for
+
+One person running 5 to 30+ agent sessions in parallel across several repositories.
+
+## Why it exists
+
+AI agents now do most of the first 90% of a task, so many tasks can run side by side, but the last 10% (review, decisions, finishing) is still one human. Activity-sorted tab lists reorder constantly, background sessions disappear, and decisions agents hand back get buried in chat. Atrium gives every session a fixed place, shows state from afar, and collects human hand-backs as cards.
+
+## Design goals
+
+- See everything: every session in every repository on one canvas; state as color and a moving border light.
+- Place stays put: status changes never move a session.
+- Talk from the board: per-session delivery queue by default, mid-turn steering when chosen.
+- Agents coordinate themselves with `atrium child`, `atrium prompt` and `atrium done`; the board draws the tree and records who handed what to whom.
+- Thin and harness-neutral: the board launches, connects and shows; worktrees, tests and reviews follow each harness's own rules, so harnesses can be swapped or mixed.
+- Fast experiments: a place to explore multi-agent workflows (leads, workers, peers, mixed harnesses) and change the setup on the next run.
+- The human presses the last Enter: decisions become cards with an end state.
+
+## Non-goals
+
+- Not a CI or QA system; it does not enforce a fixed workflow. For heavy verification, use a harness built for it or the merge bot's optional review step.
+- Does not answer terminal prompts (permission, question, trust) or kill processes on its own.
+- Does not edit the user's harness settings; each board session gets its own settings file.
+- Windows only for now.
+
+## Features
+
+- Infinite canvas with one region per repository, yellow boxes for live git worktrees, docks (tmux-style splits), zoom faces (live terminal, summary card, status frame), memos and kanban cards, arrange on demand.
+- Session Map (Tab): every session by folder, repository and depth, with parent-worker trees and peer chains; nothing folds or hides.
+- Command bar with @name / @all, per-session delivery queue, steering (Claude Code, Codex, OmO), recipient prefill, voice input (Soniox).
+- Needs-you, done, to-do and problem counters across all repositories; to-do cards from `atrium ask` / `atrium todo` plus auto cards from a small tidy bot; worker questions go to the parent first; Windows notifications and tray.
+- Agent coordination: `atrium child` (workers, peers, worktrees), work units reported once with `atrium done`, `--record` result files in `.atrium/records/`, `atrium know` knowledge search, `atrium schedule`, `atrium me` / `relate` / `news`.
+- Merge bot: merges finished worktree branches into the target branch, optional review step (`.atrium/merge.json`).
+- Goal lanes (`atrium plan`): goals, milestones with criteria lines (what is true / how checked / evidence), items, a manager session; the board refuses passes without evidence or from the session that did the work.
+- Doc checks (`atrium docs`), sleep and wake of idle sessions, resource guard (memory and whole-PC CPU cards, no automatic kills), subscription usage (Claude, Codex, Antigravity), token usage page, Claude Code SDK launcher with an encrypted API key.
+- Restart-proof sessions (terminals live in herdr-core), revive, archive and delete, outside Claude Code and Codex conversations shown per repository, Claude desktop app import.
+- Remote over Tailscale only (never public): code pairing bound to the Tailscale device, optional passkey, phone web app with Session Map, live terminal, keypad and web push.
+- UI and agent-facing texts follow the board language: English (default) or Korean.
+
+## Supported harnesses
+
+Claude Code (terminal state plus HTTP hooks), Claude Code SDK (board relay, API credits), Codex, Antigravity (agy), opencode, pi, DeepSeek (dsh), Hermes and OmO (self-orchestrating), shell and one-line command.
+
+## Architecture
+
+Electron window (React Flow, xterm.js) and web view talk over WebSocket to a Node backend on 127.0.0.1 (SQLite via node:sqlite, one npm dependency: ws). herdr-core owns all terminals outside the app, so sessions survive restarts and updates. Agents reach the board through the `atrium` CLI and Claude Code hooks.
+
+## Links
+
+- [README: At a glance](README.md#at-a-glance)
+- [README: Why Atrium](README.md#why-atrium)
+- [README: Design goals and non-goals](README.md#design-goals-and-non-goals)
+- [README: Features](README.md#features)
+- [README: Supported agents](README.md#supported-agents)
+- [README: How it works](README.md#how-it-works)
+- [README: Getting started](README.md#getting-started)
+- [README: CLI reference](README.md#cli-reference)
+- [README: FAQ](README.md#faq)
+- [Korean README](README.ko.md)
+- [Changelog](CHANGELOG.md)
