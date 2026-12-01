@@ -9,6 +9,7 @@ import path from 'node:path';
 import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs';
 
 export const RECORDS_DIR = ATRIUM_DIR + '/records';
+export const BRIEFS_DIR = ATRIUM_DIR + '/briefs'; // P510: 지시서 기록(work-units.mjs saveBrief, 같은 복사 규칙)
 export const RECORD_FILE_MAX = 2 * 1024 * 1024;
 export const RECORD_FILES_MAX = 20;
 export const RECORD_LINES_MAX = 5; // 알림에 보이는 파일 줄 수(나머지는 폴더 한 줄)
@@ -74,10 +75,10 @@ export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, file
 }
 
 // 검사한 파일을 주 체크아웃의 .atrium/records/<폴더>/로 복사한다 → { dir, files: [{ name, bytes }], at }
-export function copyRecords(files, main, folder, { now = Date.now() } = {}) {
+export function copyRecords(files, main, folder, { now = Date.now(), base = RECORDS_DIR } = {}) {
   if (!files.length) return null;
   ensureAtriumDir(main); // .atrium/을 만들고 git 밖(.git/info/exclude)에
-  const dir = path.join(main, RECORDS_DIR, folder);
+  const dir = path.join(main, base, folder);
   fs.mkdirSync(dir, { recursive: true });
   const used = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase()));
   const done = [];

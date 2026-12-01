@@ -79,10 +79,11 @@ test('C9: 다시 붙어도 같은 rev면 문서의 ready 기준이 이어진다(
 });
 
 test('항목 칩: 확인 중·고치는 중·결정 기다림과 횟수, 확인 없는 칩은 꼴이 그대로', () => {
-  for (const s of ['checking', 'fixing', 'held']) assert.ok(WORK_STATES.includes(s));
+  for (const s of ['fixing', 'held']) assert.ok(WORK_STATES.includes(s)); assert.ok(!WORK_STATES.includes('checking')); // P510: 검증 봇을 걷었다
   const lane = (w) => ({ work: { 'M1.1': w } });
   const x = { id: 'M1.1', who: 'head', done: null };
-  const a = workChip(lane({ state: 'checking', to: 'w1', at: 1, check: { round: 1, rounds: 2 } }), x);
+  assert.equal(workChip(lane({ state: 'checking', to: 'w1', at: 1 }), x), null); // P510: 판에 없는 상태
+  const a = workChip(lane({ state: 'fixing', to: 'w1', at: 1, check: { round: 1, rounds: 2 } }), x);
   assert.equal(a.tone, 'run');
   assert.deepEqual(a.check, { round: 1, rounds: 2 });
   assert.equal(workChip(lane({ state: 'fixing', to: 'w1', at: 1, check: { round: 2, rounds: 2 } }), x).tone, 'run');

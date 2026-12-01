@@ -128,13 +128,13 @@ const assign = async (b, lead, name) => { await b.branch.verbs.prompt(lead, { na
 
 test('P267 merge.json: 넷 칸, 기본값, 잘못된 칸은 기본값과 문제 줄', () => {
   const d = tmp();
-  assert.deepEqual(readMergeConfig(d), { config: { target: null, where: 'worktree', push: false, guide: null }, source: null, problems: [] });
+  assert.deepEqual(readMergeConfig(d), { config: { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null }, source: null, problems: [] });
   fs.mkdirSync(path.join(d, '.atrium'));
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), JSON.stringify({ target: 'dev', where: 'main', push: true, guide: 'docs/merge.md' }));
-  assert.deepEqual(readMergeConfig(d).config, { target: 'dev', where: 'main', push: true, guide: 'docs/merge.md' });
+  assert.deepEqual(readMergeConfig(d).config, { target: 'dev', where: 'main', push: true, guide: 'docs/merge.md', review: false, model: null, effort: null });
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), JSON.stringify({ target: '-x', where: 'there', push: 'yes', guide: '../x', extra: 1 }));
   const r = readMergeConfig(d);
-  assert.deepEqual(r.config, { target: null, where: 'worktree', push: false, guide: null });
+  assert.deepEqual(r.config, { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null }); // P510: review·model·effort 칸
   assert.equal(r.problems.length, 5);
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), '{ no');
   assert.match(readMergeConfig(d).problems[0], /JSON/);
@@ -181,7 +181,7 @@ test('P267 설정·계약·스킬: mergerMode 기본 ask, 모델 sonnet medium, 
   assert.deepEqual(normalizePatch({ mergerMode: 'on', mergerModel: 'haiku' }), { mergerMode: 'on', mergerModel: 'haiku' });
   assert.throws(() => normalizePatch({ mergerMode: 'maybe' }));
   assert.equal(MERGER_JOBS, 5);
-  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane | checker]', '[--json]']); // P504: lane(더하기만). P506: checker(더하기만)
+  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane]', '[--json]']); // P504: lane(더하기만)
   const sk = boardSkill();
   assert.match(sk, /브랜치에서 일한 워커가 \x60atrium done ok\x60로 닫으면 보드가 그 워커를 재우고 병합을 merger에게 맡긴다\. 합쳐지면 보드가 그 워커를 닫고 보관한다\./);
   assert.match(sk, /그 밖의 끝난 워커는 끄지 않고 둔다\(사람이 끄라고 할 때만 \x60atrium child-kill <이름>\x60/);

@@ -86,14 +86,6 @@ export async function branchProbe(cwd, target = null) {
 }
 // P506: 두 커밋의 merge-base(검증 봇이 볼 비교 기준) → 해시 | null(모름)
 export async function mergeBaseOf(cwd, a, b) { const out = await git(cwd, ['merge-base', String(a), String(b)]); return out ? out.trim() || null : null; }
-// P506: 작업 트리의 추적 파일 상태 지문(검증 봇이 확인하는 동안 워크트리가 바뀌었나). 추적 파일 상태 줄과 HEAD와의 차이 글을 함께 해시한다
-//   (상태 줄만으로는 이미 바뀐 파일을 더 고친 것을 못 본다). 읽지 못하면 null
-export async function treeSnap(cwd) {
-  const [st, diff] = await Promise.all([git(cwd, ['status', '--porcelain=v1', '--untracked-files=no']), git(cwd, ['diff', 'HEAD', '--no-color', '--no-ext-diff'])]);
-  if (st == null || diff == null) return null;
-  const { createHash } = await import('node:crypto');
-  return createHash('sha1').update(st).update('\0').update(diff).digest('hex');
-}
 // a가 b의 조상인가(합친 뒤 하위의 끝 커밋이 합칠 브랜치에 들어갔나) → true | false | null(모름)
 export function isAncestor(cwd, a, b) {
   return new Promise((res) => execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', String(a), String(b)], { windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err) => res(!err ? true : err.code === 1 ? false : null)));

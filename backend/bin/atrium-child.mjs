@@ -12,8 +12,8 @@
 //       atrium children [--all] [--json]
 //       atrium child-kill <이름> [--only] [--json]
 //       atrium wake <이름> [--json]   (P21: 잠든 세션 깨우기, P24: 그 리포째, P111: 혼자 잠든 세션은 그 세션만)
-//       atrium done ok|failed "<보고>" [--file 경로] [--record 파일]… [--to worker|parent] [--json]   (P180: 보드가 맡긴 지금 일을 닫는다. P334: 기록 파일. P506: --to는 검증 봇의 확인 일)
-//       atrium check go <일 ID> --why "<까닭>" [--json]   (P506: 검증 봇이 붙잡은 일을 원래 길로)
+//       atrium done ok|failed "<보고>" [--file 경로] [--record 파일]… [--to worker] [--json]   (P180: 보드가 맡긴 지금 일을 닫는다. P334: 기록 파일. P510: --to worker는 보고 합치기 병합 일)
+//       atrium merge go <일 ID> --why "<까닭>" [--json]   (P510: merger가 붙잡은 병합을 그대로 합치게 한다)
 //       atrium item [--json] · atrium items [--json]   (P180: 지금 일, 네가 맡긴 일들)
 //       atrium log "<한 줄>" [--json] · atrium news [<이름>] [--all] [--json]   (P204: 동료 소식)
 //       atrium guide [merger | lane] [--json]   (P182: 자세한 사용법. P267: merger 안내. P504: 레인 관리자 안내)
@@ -51,6 +51,8 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
       하위에게 새 일이면 일은 그대로 만들어지고(atrium item, done 연결) 머리는 판 기록에만 남는다. 머리가 빠지므로 그 하위는 자기 일을 atrium item으로 안다. --raw는 슬래시 명령용이다(보통 지시는 --raw 없이).
       --item <ID>…는 레인 항목으로 맡긴다(P500. 되풀이하거나 쉼표로 여럿, --plan으로 레인을 고르고 빼면 네가 관리하는 레인). 하위에게 새 일이나 그 하위의 열린 일에만 붙고(동료·독립·--steer는 거절),
       보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 레인 항목 옆과 바뀜 기록에 남긴다(atrium plan). 체크는 네가 확인하고 한다. 없는 항목이면 보내지 않고 있는 항목을 보인다.
+      --brief <파일>(P510)은 지시서를 판이 주 체크아웃의 .atrium/briefs/<워커>-<일>/(git 밖)로 복사해 둔다(병합 일 글·atrium items에 경로. 네 폴더·워크스페이스 안 파일만). 짧은 지시가 .md 절대 경로 하나를 가리키면 저절로 복사한다.
+      --no-review(P510)는 보고 합치기를 켠 저장소에서 이 일을 merger가 보지 않고 합치게 한다(child도 같다).
   atrium wait <이름> [--timeout ms]
       그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(Claude Code는 hook의 답, 다른 종류는 보드가 화면에서 고른 답).
       사람의 답을 기다리면 바로 돌아온다(waiting). 시간이 끝나면 종료 코드 3이고 일은 계속된다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다
@@ -94,8 +96,8 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
       값과 보고는 맡긴 세션에게 한 번 간다(그 세션이 atrium wait로 기다리는 중이면 그 기다림이 받고, 아니면 보드가 그 세션 차례에 넣는다).
       일이 보고하라는 것은 이 글에 넣고 다른 길로 따로 보내지 않는다. 닫은 뒤 쉰다. 열린 일이 없으면 종료 코드 1
       --record: 조사·감사·제안·측정·인계 같은 일의 결과 파일(여럿이면 되풀이)은 커밋하지 않고 붙인다. 보드가 주 체크아웃의 .atrium/records/<이름>-<일>/(git 밖)로 복사하고 보고에 경로를 붙인다(저장소 안 파일만, 파일 2MB·20개까지, 비밀 같은 이름은 거절)
-      검증 봇(P506): 검증 봇을 켠 저장소에서 레인 항목으로 맡은 일의 ok는 보드가 검증 봇에게 먼저 보인다. 검증 봇은 확인 일을 failed --to worker(고칠 것: 보드가 워커에게)·failed --to parent(결정 필요: 맡긴 세션에게)로 닫는다
-  atrium check go <일 ID> --why "<까닭>"   검증 봇이 붙잡은 일(상한·결정 필요·무효)을 원래 길로 보낸다(그 일을 맡긴 세션만)
+      --to worker(P510): 보고 합치기를 켠 저장소의 병합 일에서 merger가 failed --to worker "<고칠 것>"으로 닫으면 보드가 그 글을 워커에게 고칠 것 일로 보낸다
+  atrium merge go <일 ID> --why "<까닭>"   merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다(그 일을 맡긴 세션이나 레인 관리자만)
   atrium item                   너의 지금 일(맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수)
   atrium log "<한 줄>"          동료 소식에 너의 한 줄을 남긴다(${NEWS_LOG_MAX}자까지). 누구에게도 보내지 않고 누구도 깨우지 않는다. 동료가 알아 둘 결정·변경·상태를 남길 때
   atrium news [<이름>] [--all]  동료 소식: 보드가 남긴 동료의 턴 끝 한 줄(받은 일 + 답 첫 줄), done, atrium log.
@@ -136,7 +138,6 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
   atrium guide                  이 사용법
   atrium guide merger           병합 merger의 안내(P267: 보드가 브랜치 워커의 병합을 맡기는 세션)
   atrium guide lane             레인 관리자가 레인을 굴리는 법(계약 쓰기·맡기기·확인하고 통과·바꾸기·닫기·보드가 깨울 때)
-  atrium guide checker          검증 봇의 안내(P506: 레인 항목 일을 합치거나 보고하기 전에 한 번 보는 봇)
   atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]
       문서 점검 결과(P257). init은 살아 있는 문서가 없는 저장소에 BRIEF·ARCH·PLAN 틀을 만들고(있는 파일은 덮지 않는다) .atrium/docs.json에 예산을 적어 점검을 켠다.
       on·off는 점검을 켜고 끈다. init·on·off는 지휘 세션만(P346)
@@ -146,7 +147,7 @@ ${RELATION_HELP.join('\n')}
 이 명령은 보드가 띄운 세션에서만 된다. 다른 보드 명령은 없다. 다른 에이전트에게는 atrium prompt로만 보낸다(터미널 명령으로 직접 보내면 보드가 연결을 남기지 못한다).`;
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item']); // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-check']); // P506: child·prompt --no-check // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -178,7 +179,12 @@ for (const st of [process.stdout, process.stderr]) { const w = st.write.bind(st)
 const say = (s) => process.stdout.write(s + '\n');
 const fail = (msg, code = 1) => { process.stderr.write(`atrium: ${msg}\n`); process.exit(code); };
 // P500: child·prompt의 --item <ID>…(되풀이·쉼표)과 --plan <이름|번호>
-const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => String(v ?? '').split(/[\s,]+/)).filter(Boolean), ...(flags.plan != null ? { plan: String(flags.plan) } : {}) } : {}), ...(flags['no-check'] ? { noCheck: true } : {}) }); // P506: --no-check(보드가 --item 없으면 거절)
+const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => String(v ?? '').split(/[\s,]+/)).filter(Boolean), ...(flags.plan != null ? { plan: String(flags.plan) } : {}) } : {}), ...reviewFlags() });
+// P510: child·prompt의 --no-review와 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
+const reviewFlags = () => {
+  if (flags.brief === true || (flags.brief != null && !String(flags.brief).trim())) fail('--brief 뒤에 지시서 파일 경로를 준다: atrium prompt <이름> "<할 일>" --brief <파일>', 2);
+  return { ...(flags['no-review'] ? { noReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
+};
 const laneSaid = (l) => `레인 #${l.no} ${l.name}의 항목 ${l.items.join(', ')}에 이었다. 진행이 레인에 저절로 비친다(체크는 네가 한다: atrium plan check ${l.items.join(' ')}).`;
 
 function call(op, body, timeoutMs) {
@@ -235,7 +241,7 @@ async function main() {
   if (cmd === 'know') return knowVerb(); // P364
   if (cmd === 'answer') return answerVerb(); // P384
   if (cmd === 'schedule') return scheduleVerb(); // P396
-  if (cmd === 'check') return checkVerb(); // P506
+  if (cmd === 'merge') return mergeVerb(); // P510
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
     if (!['status', 'init', 'on', 'off'].includes(action)) fail(`알 수 없는 docs 낱말: ${action}. 사용: atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]`, 2);
@@ -509,7 +515,7 @@ async function unitVerb(cmd) {
     // P334: --record 파일(여럿)은 절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/records/로 복사한다
     const records = (flags.record || []).filter((x) => x != null && x !== true && String(x).trim()).map((x) => path.resolve(String(x)));
     if (flags.record && flags.record.some((x) => x == null)) fail('--record 뒤에 파일 경로를 준다: atrium done ok "<보고>" --record <파일>', 2);
-    if (flags.to === true || (flags.to != null && !['worker', 'parent'].includes(String(flags.to)))) fail('--to는 worker 또는 parent다(검증 봇의 확인 일에서만): atrium done failed --to worker "<고칠 것>"', 2); // P506
+    if (flags.to === true || (flags.to != null && String(flags.to) !== 'worker')) fail('--to는 worker만 있다(보고 합치기 병합 일에서 merger가): atrium done failed --to worker "<고칠 것>"', 2); // P510
     r = await call('done', { result, text, ...(records.length ? { records } : {}), ...(flags.to != null ? { to: String(flags.to) } : {}) }, 30000);
   } else r = await call(cmd, {}, 20000);
   { const want = terminalSessionVar(); if (r.board && want && r.board.terminalSession !== want) fail(`다른 보드에서 응답했습니다 (${r.board.terminalSession}, 기대 ${want})`); }
@@ -518,9 +524,9 @@ async function unitVerb(cmd) {
   const x = r.result;
   if (cmd === 'done') {
     // P267: merger = 브랜치에서 일한 결과라 보드가 합치기를 merger에게 맡겼다. 합치기 일의 ok(retire 칸이 있음)는 부모를 깨우지 않는다
-    const how = { wait: `@${x.parent}가 기다리던 atrium wait가 받았다`, queue: `보드가 @${x.parent} 차례에 한 번 넣는다`, merger: x.merge && x.merge.dup ? `같은 끝 커밋의 병합은 이미 ${x.merge.merger ? '@' + x.merge.merger : 'merger'}에게 맡겼다(일 ${x.merge.unit}). 새로 맡기지 않았다. 너는 이 턴이 끝나면 보드가 재운다` /* P369 */ : `보드가 병합을 ${x.merge && x.merge.merger ? '@' + x.merge.merger : 'merger'}에게 맡겼다(일 ${x.merge ? x.merge.unit : '?'}). 너는 이 턴이 끝나면 보드가 재운다`, checker: x.check && x.check.verdict ? { cap: `확인 상한이라 고칠 것을 워커에게 보내지 않고 @${x.parent}에게 "확인에서 남은 것"으로 보냈다`, decision: `@${x.parent}에게 결정 필요로 보냈다`, invalid: `이 확인은 무효라 @${x.parent}에게 알렸다` }[x.check.verdict] || x.check.verdict /* P506: 검증 봇 */ : x.check && x.check.dup ? `같은 끝 커밋의 확인은 이미 ${x.check.bot ? '@' + x.check.bot : '검증 봇'}에게 맡겼다(확인 일 ${x.check.unit}). 너는 이 턴이 끝나면 보드가 재운다` : `보드가 결과를 검증 봇${x.check && x.check.bot ? ' @' + x.check.bot : ''}에게 확인 일로 맡겼다(일 ${x.check ? x.check.unit : '?'}, 확인 ${x.check ? x.check.round + '/' + x.check.rounds : '?'}). 통과하면 보드가 원래 길(병합 또는 @${x.parent}에게 보고)로 보내고, 고칠 것이 있으면 너에게 돌아온다. 너는 이 턴이 끝나면 보드가 재운다`, /* P506 */
-      record: x.check && x.check.verdict ? { pass: '통과: 보드가 붙잡아 둔 원래 길로 보냈다', fix: '고칠 것: 보드가 그 글을 워커에게 보냈다(다시 done ok가 오면 너에게 다시 확인 일이 온다)' }[x.check.verdict] || x.check.verdict /* P506 */ : x.retire != null && x.result === 'ok' ? `병합을 보드가 소식에 남기고 @${x.parent}의 items에 보인다(@${x.parent}를 깨우지 않는다)` : x.parentOpen ? '네가 너에게 맡긴 일이라 기록만 남겼다' : `@${x.parent}는 닫혀 있어 기록만 남겼다` }[x.claimedBy] || x.claimedBy;
-    say(`일 ${x.unit}을 닫았다(${x.result}). ${how}. 다른 길로 따로 보고하지 않는다.`);
+    const how = { wait: `@${x.parent}가 기다리던 atrium wait가 받았다`, queue: `보드가 @${x.parent} 차례에 한 번 넣는다`, merger: x.merge && x.merge.dup ? `같은 끝 커밋의 병합은 이미 ${x.merge.merger ? '@' + x.merge.merger : 'merger'}에게 맡겼다(일 ${x.merge.unit}). 새로 맡기지 않았다. 너는 이 턴이 끝나면 보드가 재운다` /* P369 */ : `보드가 병합을 ${x.merge && x.merge.merger ? '@' + x.merge.merger : 'merger'}에게 맡겼다(일 ${x.merge ? x.merge.unit : '?'}). 너는 이 턴이 끝나면 보드가 재운다`, record: x.retire != null && x.result === 'ok' ? `병합을 보드가 소식에 남기고 @${x.parent}의 items에 보인다(@${x.parent}를 깨우지 않는다)` : x.parentOpen ? '네가 너에게 맡긴 일이라 기록만 남겼다' : `@${x.parent}는 닫혀 있어 기록만 남겼다` }[x.claimedBy] || x.claimedBy;
+    const rv = x.review ? (x.review.verdict === 'fix' ? `고칠 것: 보드가 그 글을 @${x.review.child || '?'}에게 고칠 것 일 ${x.review.fixUnit || '?'}로 보냈다(${x.review.round}/${x.review.rounds}). 다시 done ok가 오면 너에게 병합 일로 다시 온다` : `상한이라 @${x.review.child || '?'}에게 보내지 않고 병합을 붙잡아 @${x.parent}${x.claimedBy === 'merger' ? '(또는 레인 관리자)에게 보냈다' : '에게 보낼 세션이 없어 기록만 남겼다'}`) : null; // P510
+    say(`일 ${x.unit}을 닫았다(${x.result}). ${rv || how}. 다른 길로 따로 보고하지 않는다.`);
     if (x.records) say(`기록 ${x.records.files.length}개를 보드가 ${x.records.dir}/에 두었다(git 밖, 보고에 경로가 붙는다).`); // P334
     if (x.next) say(`줄 서 있던 다음 일 ${x.next.unit}을 보드가 넣는다.`); else if (x.retire) say('다섯 번째 병합 일이다. 이제 쉰다: 보드가 너를 닫고 남은 일은 새 merger가 받는다.'); else say('이제 쉰다.');
     return;
@@ -530,6 +536,7 @@ async function unitVerb(cmd) {
     const it = x.item;
     say(`일 ${it.id}: @${it.from}가 맡김(${it.origin}) · ${ago(it.startedAt, Date.now())} 시작${x.queued ? ` · 뒤에 줄 선 일 ${x.queued}개` : ''}`);
     for (const l of it.lane || []) say(`레인 #${l.no ?? '?'} ${l.name ?? '(지운 레인)'}의 항목: ${l.items.map((i) => `${i.id}${i.gone ? '(레인에서 지워짐)' : ` "${i.text}"${i.done ? '(체크됨)' : ''}`}`).join(' · ')}`); // P500
+    if (it.brief) say(`지시서 ${it.brief.path}${it.brief.followups ? ` · 덧붙인 지시 ${it.brief.followups}개: ${it.brief.dir}/followups.md` : ''}`); // P510
     say('--- 할 일 ---'); say(it.spec.replace(/\s+$/, '')); say('---');
     say('끝나면: atrium done ok "<보고>" (못 했으면 atrium done failed "<까닭>")');
     return;
@@ -539,22 +546,22 @@ async function unitVerb(cmd) {
   for (const it of x.items) {
     say(`  ${it.id} → @${it.to || '?'} · ${it.queued ? 'open(줄 서 있음)' : it.status}${it.result ? ` · ${it.result}` : ''}${it.stopReason && it.status === 'open' ? ` · 멈춤(${it.stopReason})` : ''} · ${ago(it.createdAt, Date.now())} · "${it.spec}"`);
     if (it.text) say(`      보고: ${it.text.replace(/\s+/g, ' ').slice(0, 400)}`);
-    if (it.check) say(`      확인: ${{ queued: '줄 서 있음', checking: '확인 중', pass: '통과', fix: '고칠 것(워커에게 보냄)', held: '붙잡힘(' + ({ cap: '상한', decision: '결정 필요', invalid: '무효' }[it.check.held] || it.check.held) + ', atrium check go ' + it.check.unit + ' --why "<까닭>")', go: '넘김', fallback: '확인 못 함(원래 길로)', cancelled: '취소' }[it.check.state] || it.check.state} · 확인 ${it.check.round}/${it.check.rounds}${it.check.bot ? ` · @${it.check.bot}` : ''}${it.check.report ? ` · 보고서 ${it.check.report}` : ''}`); // P506
-    if (it.merge) say(`      병합: ${{ queued: '줄 서 있음', merging: '병합 중', merged: '병합됨', failed: '실패(알림을 본다)', cancelled: '취소' }[it.merge.state] || it.merge.state}${it.merge.merger ? ` · @${it.merge.merger}` : ''}${it.merge.hash ? ` · ${String(it.merge.hash).slice(0, 9)}` : ''}`); // P267
+    if (it.brief) say(`      지시서 ${it.brief.path}${it.brief.followups ? ` · 덧붙인 지시 ${it.brief.followups}개` : ''}`); // P510
+    if (it.merge) say(`      병합: ${{ queued: '줄 서 있음', merging: '병합 중', merged: '병합됨', failed: '실패(알림을 본다)', cancelled: '취소', fixing: '고치는 중(merger가 워커에게 돌려보냄)', held: '붙잡힘(atrium merge go ' + it.merge.unit + ' --why "<까닭>")' }[it.merge.state] || it.merge.state}${it.merge.check ? ` · 본 차례 ${it.merge.check.round}/${it.merge.check.rounds}` : ''}${it.merge.merger ? ` · @${it.merge.merger}` : ''}${it.merge.hash ? ` · ${String(it.merge.hash).slice(0, 9)}` : ''}`); // P267. P510: fixing·held
   }
 }
-// ---------- P182: atrium guide ----------
-// ---------- P506: atrium check go <일 ID> --why "<까닭>" ----------
-async function checkVerb() {
+// ---------- P510: atrium merge go <일 ID> --why "<까닭>" ----------
+async function mergeVerb() {
   const [action, id] = rest;
-  if (action !== 'go' || !id || rest.length > 2) fail('사용법: atrium check go <일 ID> --why "<까닭>" (검증 봇이 붙잡은 일을 맡긴 세션이 원래 길로 보낸다)', 2);
-  if (flags.why == null || flags.why === true || !String(flags.why).trim()) fail('--why "<까닭>"을 준다(레인 바뀜 기록에 남는다)', 2);
-  const r = await call('check', { action, id, why: String(flags.why) }, 60000);
+  if (action !== 'go' || !id || rest.length > 2) fail('사용법: atrium merge go <일 ID> --why "<까닭>" (merger가 붙잡은 병합을 그 일을 맡긴 세션이나 레인 관리자가 보지 않고 합치게 한다)', 2);
+  if (flags.why == null || flags.why === true || !String(flags.why).trim()) fail('--why "<까닭>"을 준다(레인 바뀜 기록과 병합 일 글에 남는다)', 2);
+  const r = await call('merge', { action, id, why: String(flags.why) }, 60000);
   if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
   if (r.error) fail(`보내지 않았다(${r.error.code}): ${r.error.message}`, r.error.code === 'bad_request' ? 2 : 1);
   const x = r.result;
-  say(`붙잡힌 확인 ${x.unit}(일 ${x.src})을 원래 길로 보냈다: ${{ merge: '병합을 merger에게 맡겼다', parent: '너에게 done 알림으로 온다', record: '받을 세션이 없어 기록만 남겼다' }[x.path] || x.path}. 까닭은 레인 바뀜 기록에 남는다.`);
+  say(`붙잡힌 병합 ${x.unit}(일 ${x.src || '?'})을 넘겼다: ${{ merge: `보지 말고 합치라고 merger에게 다시 맡겼다(일 ${x.merge ? x.merge.unit : '?'})`, parent: '합칠 것이 없어 너에게 done 알림으로 온다', record: '받을 세션이 없어 기록만 남겼다' }[x.path] || x.path}.`);
 }
+// ---------- P182: atrium guide ----------
 // ---------- P384: atrium answer <이름> <번호|"글">… ----------
 async function answerVerb() {
   const [name, ...answers] = rest;
@@ -637,17 +644,7 @@ async function guideVerb() {
     if (m.error) fail(`읽지 않았다(${m.error.code}): ${m.error.message}`);
     const g = (m.result && m.result.merger) || {};
     say(String(g.text || '').replace(/\s+$/, ''));
-    return say(`\n이 프로젝트의 merger: ${g.enabled ? '켜짐' : '꺼짐'}(설정 ${g.mode || '?'}).`);
-  }
-  // P506: atrium guide checker(검증 봇 안내)
-  if (rest[0] === 'checker') {
-    const m = await call('guide', { topic: 'checker' }, 20000);
-    { const want = terminalSessionVar(); if (m.board && want && m.board.terminalSession !== want) fail(`다른 보드에서 응답했습니다 (${m.board.terminalSession}, 기대 ${want})`); }
-    if (flags.json) { say(JSON.stringify(m.result ?? { error: m.error }, null, 2)); if (m.error) process.exit(1); return; }
-    if (m.error) fail(`읽지 않았다(${m.error.code}): ${m.error.message}`);
-    const g = (m.result && m.result.checker) || {};
-    say(String(g.text || '').replace(/\s+$/, ''));
-    return say(`\n이 프로젝트의 검증 봇: ${g.on ? '켜짐' : '꺼짐'}(.atrium/check.json, 확인 상한 ${g.rounds ?? '?'}번${g.guide ? ', 저장소 안내 ' + g.guide : ''}).`);
+    return say(`\n이 프로젝트의 merger: ${g.enabled ? '켜짐' : '꺼짐'}(설정 ${g.mode || '?'}${g.review ? ', 보고 합치기 켜짐' : ''}).`); // P510
   }
   // P504: atrium guide lane(레인 관리자 안내)
   if (rest[0] === 'lane') {
@@ -752,7 +749,6 @@ function printTurn(x, t) {
   }
   switch (t.status) {
     case 'done': say(`@${n}: 턴이 끝났다(${secs(t.ms)} 기다림).`); printAnswer(x, t.answer); break;
-    case 'checking': say(`@${n}가 일 ${t.unit ? t.unit.id : '?'}을 닫았다. ${(t.unit && t.unit.line) || '검증 봇이 확인 중이다: 통과하면 보고가 온다.'} 기다리지 않고 턴을 끝낸다.`); break; // P506
     case 'error': say(`@${n}: 턴이 오류로 끝났다${t.error ? `(${t.error.type}: ${t.error.message || ''})` : ''}.`); printAnswer(x, t.answer); break;
     case 'idle': say(`@${n}: 지금 일하지 않는다(기다릴 턴 없음, 상태 ${t.state}).`); printAnswer(x, t.answer); break;
     case 'sleeping': say(`@${n}: 잠들어 있다(기다릴 턴 없음). 시키면 보드가 깨운 뒤 넣는다.`); printAnswer(x, t.answer); break;

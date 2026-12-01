@@ -2,13 +2,12 @@
 // - bots.status: 봇마다 지금 상태와 오늘 한 것. 병합 봇은 merger 기록(merger.status)과 오늘 닫힌 합치기 일(work_units origin merge),
 //   할 일 정리 봇은 TodoTidy의 지난 한 시간 부른 수·상한과 오늘의 decision_tidy 이벤트(카드 수, 버린 수, 규칙으로 물러섬)를 센다.
 //   판에 새로 쌓는 것은 없다(있는 표와 이벤트만 읽는다).
-// - merger.configs: 워크스페이스마다(뿌리 폴더가 있는 것) .atrium/merge.json 네 칸(target, where, push, guide)과 그 프로젝트에서 기억한 답.
+// - merger.configs: 워크스페이스마다(뿌리 폴더가 있는 것) .atrium/merge.json 칸(target, where, push, guide, P510: review, model, effort)과 그 프로젝트에서 기억한 답.
 // - merger.config.set: 한 워크스페이스의 칸을 고쳐 그 파일에 쓴다. 칸 확인은 readMergeConfig와 같은 규칙이고, 기본값인 칸은 파일에서 뺀다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES } from './merger.mjs';
+import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES, validModel, validEffort } from './merger.mjs';
 import { ensureAtriumDir } from './doc-check.mjs';
-import { readCheckConfig } from './checker.mjs'; // P506: 검증 봇 한 줄
 
 const BRANCH_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._\/-]{1,200}(?<![/.])$/; // merger.mjs와 같다
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -49,7 +48,7 @@ export function tidyToday(events = []) {
 
 // 칸 고치기(순수): 지금 값 + 고칠 칸 → 새 값 또는 throw. 빈 target·guide는 지움(기본)
 export function patchMergeConfig(cur, patch = {}) {
-  const next = { target: cur.target ?? null, where: cur.where || 'worktree', push: !!cur.push, guide: cur.guide ?? null };
+  const next = { target: cur.target ?? null, where: cur.where || 'worktree', push: !!cur.push, guide: cur.guide ?? null, review: !!cur.review, model: cur.model ?? null, effort: cur.effort ?? null };
   for (const [k, v] of Object.entries(patch || {})) {
     if (k === 'target') {
       const t = String(v ?? '').trim();
@@ -65,6 +64,13 @@ export function patchMergeConfig(cur, patch = {}) {
       const g = String(v ?? '').trim();
       if (g && (path.isAbsolute(g) || g.split(/[\\/]/).includes('..'))) throw apiError('bad_request', 'guide는 저장소 안 상대 경로다');
       next.guide = g ? g.split('\\').join('/') : null;
+    } else if (k === 'review') { // P510: 보고 합치기
+      if (typeof v !== 'boolean') throw apiError('bad_request', 'review는 true 또는 false다');
+      next.review = v;
+    } else if (k === 'model') { // P510: null·빈 글 = 판 설정 따름
+      if (v == null || v === '') next.model = null; else if (validModel(v)) next.model = v; else throw apiError('bad_request', 'model은 모델 이름이다: ' + v);
+    } else if (k === 'effort') {
+      if (v == null || v === '') next.effort = null; else if (validEffort(v)) next.effort = v; else throw apiError('bad_request', 'effort는 low·medium·high·xhigh·max 가운데 하나다: ' + v);
     } else throw apiError('bad_request', '모르는 칸: ' + k);
   }
   return next;
@@ -76,6 +82,9 @@ export function mergeConfigJson(c) {
   if (c.where && c.where !== 'worktree') j.where = c.where;
   if (c.push) j.push = true;
   if (c.guide) j.guide = c.guide;
+  if (c.review) j.review = true; // P510: 기본값(false·null)인 칸은 뺀다
+  if (c.model) j.model = c.model;
+  if (c.effort) j.effort = c.effort;
   return j;
 }
 // 저장소 뿌리에 쓴다. 파일에 다른 칸(모르는 칸)이 있으면 그대로 둔다. → readMergeConfig 결과
@@ -84,7 +93,7 @@ export function writeMergeConfig(root, patch) {
   const cur = readMergeConfig(root);
   const file = path.join(root, MERGE_CONFIG);
   let extra = {};
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); if (j && typeof j === 'object' && !Array.isArray(j)) extra = Object.fromEntries(Object.entries(j).filter(([k]) => !['target', 'where', 'push', 'guide'].includes(k))); } catch {}
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); if (j && typeof j === 'object' && !Array.isArray(j)) extra = Object.fromEntries(Object.entries(j).filter(([k]) => !['target', 'where', 'push', 'guide', 'review', 'model', 'effort'].includes(k))); } catch {}
   const next = patchMergeConfig(cur.config, patch);
   ensureAtriumDir(root);
   fs.writeFileSync(file, JSON.stringify({ ...extra, ...mergeConfigJson(next) }, null, 2) + '\n');
@@ -117,20 +126,7 @@ export function botsHandlers(b) {
       const evs = b.store.eventsAfter(since - 1, ['decision_tidy']);
       todoTidy = { mode: c.on ? 'on' : 'off', state: !c.on ? 'off' : tt.busy > 0 ? 'working' : 'idle', hour, perHour: c.perHour, today: tidyToday(evs), autoDecisions: set.autoDecisions !== false };
     }
-    // P506: 검증 봇. on = 켠 저장소 수(저장소마다 .atrium/check.json), state = working(확인 중) | waiting(줄 선 확인) | idle | off(켠 저장소 없음)
-    let check = null;
-    if (b.checker) {
-      const st = b.checker.status(null);
-      const on = b.store.workspaces().filter((w) => w.root && fs.existsSync(w.root) && readCheckConfig(w.root).config.on).length;
-      const jobs = [...st.bots.flatMap((x) => x.jobs), ...st.queued];
-      const closed = b.store.checkUnitsClosedSince ? b.store.checkUnitsClosedSince(since) : [];
-      const today = { pass: 0, fix: 0, held: 0, fallback: 0 };
-      for (const u of closed) { const v = u.meta && u.meta.check && u.meta.check.verdict; if (v === 'pass' || v === 'fix' || v === 'fallback') today[v]++; else if (v) today.held++; }
-      check = { on, state: !on && !jobs.length ? 'off' : jobs.some((j) => j.state === 'checking') ? 'working' : jobs.length ? 'waiting' : 'idle',
-        bots: st.bots.map((x) => ({ name: x.name, sessionId: x.sessionId, workspace: x.workspace, jobs: x.jobs.length, closed: x.closed })),
-        open: { checking: jobs.filter((j) => j.state === 'checking').length, queued: jobs.filter((j) => j.state === 'queued').length }, today, problem: st.problem || null };
-    }
-    return { at: now, since, merge, todoTidy, check };
+    return { at: now, since, merge, todoTidy };
   };
   const rootOf = (key) => { const w = b.store.getWorkspace(key); return w && w.root ? w.root : null; };
   return {

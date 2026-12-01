@@ -8,7 +8,7 @@ import en from '../src/renderer/locales/en.js';
 
 test('P316 할 일 정리 칸: 판 설정이 있으면 병합 다음에 켬/끔·하네스·모델·노력', () => {
   const list = agentsOf(agentsTable(), DEFAULTS);
-  assert.deepEqual(list.map((a) => a.id), ['merge', 'todoTidy', 'checker']); // P506: 검증 봇 줄
+  assert.deepEqual(list.map((a) => a.id), ['merge', 'todoTidy']); // P510: 검증 봇 줄을 걷었다
   const t = list[1];
   assert.deepEqual(t.fields.map((f) => [f.field, f.value]), [['mode', 'on'], ['launcher', ''], ['kind', 'claude'], ['model', 'haiku'], ['effort', 'low']]); // P338: launcher(봇의 런처 ID)
   assert.deepEqual(t.fields[0].options, ['on', 'off'], '물어봄 없음');

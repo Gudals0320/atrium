@@ -72,12 +72,12 @@ test('잇기 규칙: (다시) 붙을 때 같은 rev면 문서를 잇고 일 칸�
 
 test('일 칩: 여섯 상태, 색 갈래, +n, 최근 것부터, 다시 엶', () => {
   for (const s of LANE_STATES) assert.ok(WORK_STATES.includes(s), '판의 상태를 모두 안다: ' + s); // P508: 창은 P506의 checking·fixing·held를 먼저 안다
-  assert.deepEqual(WORK_STATES.filter((s) => !LANE_STATES.includes(s)).filter((s) => !['checking', 'fixing', 'held'].includes(s)), []);
+  assert.deepEqual(WORK_STATES.filter((s) => !LANE_STATES.includes(s)), []); // P510: 판과 같은 목록(checking 없음)
   const it = (id, who = 'head', done = null) => ({ id, who, done, text: id });
   const one = (state) => ({ state, unitId: 'u', to: 'w1', at: 1, units: [{ unitId: 'u', to: 'w1', state, at: 1 }], reopened: 0 });
   const L = { work: Object.fromEntries(WORK_STATES.map((s, i) => ['M' + i, one(s)])) };
   const tones = WORK_STATES.map((s, i) => workChip(L, it('M' + i)).tone);
-  assert.deepEqual(tones, ['run', 'plain', 'run', 'dim', 'bad', 'dim', 'run', 'run', 'held'], 'assigned reported merging merged failed cancelled checking fixing held');
+  assert.deepEqual(tones, ['run', 'plain', 'run', 'dim', 'bad', 'dim', 'run', 'held'], 'assigned reported merging merged failed cancelled fixing held'); // P510: checking 없음
   assert.equal(workChip(L, it('M1', 'user')).tone, 'turn', '사용자 항목의 보고됨은 사람 몫(노랑)');
   assert.equal(workChip(L, it('M1', 'user', { by: 'user' })).tone, 'dim', '체크된 항목의 보고됨은 흐리게');
   assert.equal(workChip(L, it('M3', 'head', { by: 'user' })).tone, 'dim');
