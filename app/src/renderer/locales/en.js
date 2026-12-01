@@ -3750,6 +3750,18 @@ export default {
     total: 'Total',
     plotLabel: 'Hover a bar or use ← → to read each value',
   },
+  // P429: placeholder row for a finished to-do card (keeps its place and height so the cards below do not move up) and undo (only for answers not yet sent)
+  p429: {
+    act: { answer: 'Answered: {answer}', did: 'Done', ok: 'Works', fail: "Doesn't work", ignore: 'Ignored' },
+    waiting: 'Not sent to the session yet',
+    sent: 'Sent to the session',
+    undo: 'Undo',
+    undoTitle: 'Take back the answer before it reaches the session and reopen the card',
+    undoing: 'Reopening the card',
+    undone: 'Reopened the card for @{name}. The answer will not be sent.',
+    undoneShort: 'Card reopened',
+    undoFail: "Couldn't undo: {error}",
+  },
   // P427: the board cannot read the unsent text in the input box exactly (several lines, a collapsed paste), so it waits instead of moving it aside (OmO)
   p427: {
     draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',
