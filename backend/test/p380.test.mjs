@@ -218,7 +218,7 @@ test('P380 prompt --raw: 하위에게 새 일이어도 머리 없이 글이 맨 
     assert.equal(b.branch.units.item(w1).item.id, u[0].id, 'atrium item이 그 일을 본다');
     const ev = b.store.db.prepare("SELECT * FROM link_events WHERE kind = 'prompt'").all().map((e) => ({ ...e, data: e.data ? JSON.parse(e.data) : null }));
     const rec = ev.find((e) => e.data && e.data.raw);
-    assert.ok(rec, '연결 기록에 raw'); assert.match(rec.data.header, /^\[Atrium 보드\] 관계: 너는 @lead의 하위 워커다/, '넣지 않은 머리는 판 기록에');
+    assert.ok(rec, '연결 기록에 raw'); assert.match(rec.data.header, /^\[Atrium\] 관계: 너는 @lead의 하위 워커다/, '넣지 않은 머리는 판 기록에'); // P513: 일 머리 [Atrium]
     // done으로 닫으면 위에 한 번(일 연결 유지)
     await until(() => deriveState(w1.rt).state === 'ready');
     const d = b.branch.units.done(w1, { result: 'ok', text: '실행 끝' });
@@ -226,7 +226,7 @@ test('P380 prompt --raw: 하위에게 새 일이어도 머리 없이 글이 맨 
     // 같은 하위에게 --raw 없이 새 일이면 머리가 붙는다(옛 그대로)
     await b.branch.verbs.prompt(lead, { name: 'w1', text: '보통 일' });
     await until(() => w1.texts.length === 2);
-    assert.match(w1.texts[1], /^\[Atrium 보드\] 관계:/);
+    assert.match(w1.texts[1], /^\[Atrium\] 관계:/);
   } finally { await stop(); }
 });
 

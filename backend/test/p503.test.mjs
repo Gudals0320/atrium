@@ -1,5 +1,6 @@
 // P503 단위 시험: 레인 기준(plan.mjs 칸·연산, lane-contract.mjs 근거, plan-board 연결). P509: 계약 덩이(계약 줄·끝내는 때·합의·약해진 계약 카드) 시험은 걷었다. 고치기 전 plan.mjs·plan-cli.mjs(test/fixtures/p503-before, d921f18a)와 견준다.
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p501 시험의 틀). herdr·hc와 claude 없이 돈다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -29,6 +30,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p503test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -102,7 +104,7 @@ function runCli(args, env) {
     execFile(process.execPath, [path.join(HERE, '..', 'bin', 'atrium-child.mjs'), ...args], { env: { ...clean, ...env }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 }
-const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
+const envOf = (b, s) => ({ ATRIUM_LANG: 'ko' /* P513: 판이 세션 env에 넣는 세션 언어(이 시험의 세션은 ko) */, ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit } from '../src/plan.mjs';
 import { parsePlanArgs, showLines, writeLines, LANE_GUIDE_HINT } from '../src/plan-cli.mjs';
@@ -114,7 +116,7 @@ import * as OLDCLI from './fixtures/p503-before/plan-cli.mjs';
 // ---------- P503 ----------
 const H = (b) => b.plans.handlers();
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ?').all(kind).map((e) => JSON.parse(e.data));
-const WAKE = (t) => t.startsWith('[Atrium 보드]') && t.includes('쉬는 동안 레인이 바뀌었다');
+const WAKE = (t) => t.startsWith('[Atrium]') && t.includes('쉬는 동안 레인이 바뀌었다');
 const wakes = (s) => s.texts.filter(WAKE);
 const AG = { by: 'lead', via: 'agent', sessionId: 'S-lead' };
 const HU = { by: 'user', via: 'pc' };

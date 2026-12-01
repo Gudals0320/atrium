@@ -35,6 +35,9 @@ import { planSummary, unreadyCriteria } from './plan.mjs';
 import { deriveState } from './state.mjs';
 import { shownName } from './session-label.mjs';
 import { LANE_GUIDE_CMD } from './lane-guide.mjs'; // P504
+import { BOARD_PREFIX } from './text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
+import { t as tl } from './texts/lane.mjs'; // P513: 깨우는 글·재촉·[목표] 줄은 관리자 세션의 언어, 깨운 흔적(바뀜 기록)은 판 언어
 
 export const LANE_SID = '@lane'; // 레인 카드의 세션 ID(판 세션이 아니다. decisions.mjs openAll이 따로 받는다)
 export const isLaneCard = (d) => !!d && d.kind === 'guard' && (d.sessionId === LANE_SID || !!(d.guard && d.guard.scope === 'lane'));
@@ -42,7 +45,7 @@ export const DRIVE_DEFAULTS = { wakeSec: 60, nudgeMin: 10, cap: 8 };
 export const DRIVE_TICK_MS = 30_000;
 export const POKE_MS = 50; // 이벤트 뒤 판정까지(같은 때의 이벤트를 한 번으로)
 export const STALL_GRACE_MS = 5000; // 재촉 뒤 턴 끝에서 멈춤을 판정하기까지(턴 끝 답의 자동 카드가 생길 틈. 할 일 정리가 도는 동안은 decisions.settling이 더 막는다)
-export const WAKE_HEAD = '[Atrium 보드]';
+export const WAKE_HEAD = BOARD_PREFIX; // P513: 판 알림 머리 하나(text.mjs)
 const BUSY = new Set(['working', 'starting']);
 const HUMAN = new Set(['waiting', 'trust_wait']);
 // 사람의 답을 기다리는 카드(결정·확인·--tell 실행. 나중에·tell 없는 실행·판 카드는 아니다)
@@ -68,30 +71,32 @@ export function openWork(doc) {
   return { head, focusDone, any: head.length > 0 || focusDone, open: ms.filter((m) => m.state !== 'done').reduce((n, m) => n + (m.items || []).filter((it) => !it.done).length, 0) };
 }
 // 레인 한 줄(실어 보내기와 깨우는 글이 같이 쓴다). 사람의 바뀜만이면 P306 noteLine과 같은 꼴
-export function driveLine({ name, human = [], work = [], focus = null }) {
+// P513: lang = 받는 관리자의 언어(빼면 ko). 낱말 묶음(human·work)은 저장된 글 그대로
+export function driveLine({ name, human = [], work = [], focus = null, lang = 'ko' }) {
   const h = [...new Set(human.filter(Boolean))], w = [...new Set(work.filter(Boolean))];
-  const parts = [...(h.length ? [h.join(', ') + '(사용자)'] : []), ...w];
-  return '[목표] ' + name + ' ' + (parts.length ? parts.join(', ') : '바뀜') + (focus ? ' · ' + focus.code + ' ' + focus.done + '/' + focus.total : '');
+  const parts = [...(h.length ? [h.join(', ') + tl(lang, 'byUser')] : []), ...w];
+  return tl(lang, 'goalHead') + ' ' + name + ' ' + (parts.length ? parts.join(', ') : tl(lang, 'changed')) + (focus ? ' · ' + focus.code + ' ' + focus.done + '/' + focus.total : '');
 }
 // 판 알림 글. lanes: [{ no, name, why: progress|nudge, bits, open, focus, items(재촉: 남은 head 항목), pick(--plan을 붙일까) }]
 //   o.unanswered: 답 없는 열린 카드 수(P504: 자동·--no-wait 카드는 깨우기를 막지 않으니 글에 적는다)
+//   P513: o.lang = 받는 관리자의 언어(빼면 ko)
 export function wakeText(lanes, o = {}) {
-  const L = [];
+  const L = []; const lang = o.lang || 'ko';
   const progress = lanes.filter((l) => l.why === 'progress'), nudge = lanes.filter((l) => l.why === 'nudge');
-  const tail = (l) => ' · 열린 항목 ' + l.open + (l.focus ? ' · focus ' + l.focus.code + ' ' + l.focus.done + '/' + l.focus.total : '') + (Number(l.unready) > 0 ? ' · 사람 몫 기준 ' + l.unready + '개 요청 전(볼 것이 준비되면 atrium plan ready <ID>)' : ''); // P507
-  const lane = (l) => '레인 #' + l.no + ' ' + l.name;
+  const tail = (l) => tl(lang, 'open', { n: l.open }) + (l.focus ? ' · focus ' + l.focus.code + ' ' + l.focus.done + '/' + l.focus.total : '') + (Number(l.unready) > 0 ? tl(lang, 'unready', { n: l.unready }) : ''); // P507
+  const lane = (l) => tl(lang, 'lane', { no: l.no, name: l.name });
   if (progress.length) {
-    L.push(WAKE_HEAD + ' 네가 쉬는 동안 레인이 바뀌었다' + (progress.length > 1 ? '(레인 ' + progress.length + '개)' : '') + '.');
+    L.push(WAKE_HEAD + ' ' + tl(lang, 'wakeHead', { n: progress.length }));
     for (const l of progress) L.push('- ' + lane(l) + ': ' + l.bits.join(', ') + tail(l));
   }
   if (nudge.length) {
-    L.push((progress.length ? '' : WAKE_HEAD + ' ') + '진행 없이 쉬는 레인이 있다(이 재촉은 서명마다 한 번이고, 그대로면 보드가 사람에게 알린다).');
-    for (const l of nudge) L.push('- ' + lane(l) + ': ' + (l.focusDone ? 'focus ' + l.focus.code + ' 항목이 모두 체크됐는데 닫히지 않았다' : '남은 항목 ' + l.items.slice(0, 6).join(', ') + (l.items.length > 6 ? ' 외 ' + (l.items.length - 6) + '개' : '')) + tail(l));
+    L.push((progress.length ? '' : WAKE_HEAD + ' ') + tl(lang, 'nudgeHead'));
+    for (const l of nudge) L.push('- ' + lane(l) + ': ' + (l.focusDone ? tl(lang, 'focusDone', { code: l.focus.code }) : tl(lang, 'itemsLeft', { items: l.items.slice(0, 6).join(', '), more: l.items.length > 6 ? l.items.length - 6 : 0 })) + tail(l));
   }
-  const pl = lanes.some((l) => l.pick) ? ' --plan <번호>' : '';
+  const pl = lanes.some((l) => l.pick) ? tl(lang, 'pickPlan') : '';
   const n = Number(o.unanswered) || 0;
-  if (n > 0) L.push('사람에게 물은 것 ' + n + '개는 아직 답이 없다(그 답이 필요한 일은 기다린다).'); // P504
-  L.push('할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>' + pl + '`, 확인한 항목 `atrium plan check <ID>' + pl + '`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `' + LANE_GUIDE_CMD + '`.'); // P504: 가장 흔한 둘만
+  if (n > 0) L.push(tl(lang, 'unanswered', { n })); // P504
+  L.push(tl(lang, 'canDo', { pl, cmd: LANE_GUIDE_CMD })); // P504: 가장 흔한 둘만
   return L.join('\n');
 }
 // 카드 글(판 언어). g: { no, name, why, open, owner, cap, idleMin }. 레인 이름·세션 이름에 조사를 붙이지 않는다(쌍점 꼴: "레인 #2 결제: …")
@@ -99,11 +104,7 @@ export function laneCardText(g, lang = 'en') {
   const lane = '#' + g.no + ' ' + g.name;
   const who = g.owner ? '@' + g.owner : '?';
   const idle = Number(g.idleMin) > 0 ? g.idleMin : null;
-  if (lang === 'ko') {
-    if (g.why === 'orphan') return '레인 ' + lane + ': 관리자 세션이 닫혔습니다(' + who + '). 열린 항목 ' + g.open + '개.' + (g.held ? ' merger가 붙잡은 병합 ' + g.held + '개가 결정을 기다립니다.' : '') + ' 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.'; // P510: 붙잡힌 병합
-    if (g.why === 'cap') return '레인 ' + lane + ': 깨우기 상한에 닿았습니다. 보드가 사람 입력 없이 관리자(' + who + ')를 ' + g.cap + '번 연속 깨웠습니다. 열린 항목 ' + g.open + '개';
-    return '레인 ' + lane + ': ' + (idle ? idle + '분째 ' : '') + '진행 없이 멈췄습니다. 관리자(' + who + ')를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 ' + g.open + '개';
-  }
+  if (lang === 'ko') return tl('ko', 'card.' + (g.why === 'orphan' || g.why === 'cap' ? g.why : 'stall'), { lane, who, open: g.open, held: g.held, cap: g.cap, idle }); // P510: 붙잡힌 병합. P513: ko 글은 사전(en 갈래는 아래 그대로)
   const items = g.open + (Number(g.open) === 1 ? ' open item' : ' open items');
   if (g.why === 'orphan') return 'Lane ' + lane + ': the manager session was closed (' + who + '). ' + items + '.' + (g.held ? ' ' + g.held + ' held ' + (g.held === 1 ? 'merge waits' : 'merges wait') + ' for a decision.' : '') + ' Open the lane to set a manager again or pause the lane.'; // P510
   if (g.why === 'cap') return 'Lane ' + lane + ': wake limit reached. The board woke the manager (' + who + ') ' + g.cap + ' times in a row without your input. ' + items + '.';
@@ -133,6 +134,9 @@ export class LaneDrive {
   }
   store() { return this.b.store; }
   settings() { try { const f = this.b.features; return f && f.settings ? f.settings.get() : {}; } catch { return {}; } }
+  // P513: 관리자가 받는 글의 언어(세션 언어), 저장하는 기록 줄의 언어(판 언어)
+  boardLang() { return boardLangOfBackend(this.b); }
+  langOfId(id) { let s = this.b.sessions.get(id); if (!s) try { s = this.store().getSession ? this.store().getSession(id) : null; } catch { s = null; } return sessionLangOf(s, this.boardLang()); }
   cfgN(k) { const v = this.b.cfg ? Number(this.b.cfg[k]) : NaN; return Number.isFinite(v) && v > 0 ? v : null; }
   setN(k, d) { const v = Number(this.settings()[k]); return Number.isFinite(v) && v >= 0 ? v : d; }
   wakeMs() { return this.o.wakeMs ?? this.cfgN('laneWakeMs') ?? this.setN('laneWakeSec', DRIVE_DEFAULTS.wakeSec) * 1000; }
@@ -181,7 +185,7 @@ export class LaneDrive {
     for (const r of this.ownedLanes(owner)) {
       const row = this.row(r.planId);
       if (!hasPending(row)) continue;
-      lines.push(this.lineOf(r, row));
+      lines.push(this.lineOf(r, row, this.langOfId(owner)));
       back.push({ planId: r.planId, pending: row.pending });
       row.pending = { human: [], work: [] }; row.pendingAt = null; this.save(r.planId, row);
     }
@@ -189,9 +193,9 @@ export class LaneDrive {
     this.event(owner, 'lane_ride', { lanes: back.map((x) => x.planId) });
     return { lines, back };
   }
-  lineOf(r, row) {
+  lineOf(r, row, lang = 'ko') {
     const s = planSummary(r.doc, this.now());
-    return driveLine({ name: r.name, human: row.pending.human.map(([, v]) => v), work: row.pending.work.map(([, v]) => v), focus: s && s.focus ? s.focus : null });
+    return driveLine({ name: r.name, human: row.pending.human.map(([, v]) => v), work: row.pending.work.map(([, v]) => v), focus: s && s.focus ? s.focus : null, lang });
   }
   // 실린 전달이 실패·취소됐다: 되돌린다(그새 모인 것이 나중이라 이긴다)
   restore(back) {
@@ -406,13 +410,14 @@ export class LaneDrive {
     const n0 = this.wakesOf(owner);
     if (n0 >= this.cap()) { for (const w of want) this.stall(w.r, w.row, 'cap', w.sig); return null; }
     const many = this.ownedLanes(owner).length > 1;
+    const lang = this.langOfId(owner); const bl = this.boardLang(); // P513
     const back = []; const nudge = []; const lanes = [];
     for (const w of want) {
       const r = w.r; const row = w.row; const s = planSummary(r.doc, now);
       const ow = w.ow || openWork(r.doc);
       const base = { no: r.no, name: r.name, why: w.why, open: ow.open, focus: s && s.focus ? s.focus : null, pick: many, unready: unreadyCriteria(r.doc).length }; // P507
       if (w.why === 'progress') {
-        lanes.push({ ...base, bits: [...row.pending.human.map(([, v]) => v + '(사용자)'), ...row.pending.work.map(([, v]) => v)] });
+        lanes.push({ ...base, bits: [...row.pending.human.map(([, v]) => v + tl(lang, 'byUser')), ...row.pending.work.map(([, v]) => v)] });
         back.push({ planId: r.planId, pending: row.pending }); row.pending = { human: [], work: [] }; row.pendingAt = null;
       } else {
         lanes.push({ ...base, items: ow.head, focusDone: ow.focusDone });
@@ -422,11 +427,11 @@ export class LaneDrive {
       this.save(r.planId, row);
     }
     let unanswered = 0; try { unanswered = this.store().openDecisions(owner).filter(waitsAnswer).length; } catch {}
-    const text = wakeText(lanes, { unanswered });
+    const text = wakeText(lanes, { unanswered, lang });
     this.wireQueue(b.queue); // P504: 판은 Branch(곧 LaneDrive)를 대기열보다 먼저 만든다(backend.mjs). 생성자에서 못 단 대기열 손을 처음 넣을 때 단다(없으면 흔적·되돌리기가 돌지 않는다)
     const d = b.queue.enqueue(owner, text, { origin: { kind: 'board' } });
     const who = '@' + (this.nameOf(owner) || '?');
-    const trace = lanes.map((l, i) => ({ planId: want[i].r.planId, summary: l.why === 'progress' ? '보드가 깨움: ' + who + ', 바뀜 ' + l.bits.length : '보드가 재촉함: ' + who })); // P504: 들어간 뒤 바뀜 기록에
+    const trace = lanes.map((l, i) => ({ planId: want[i].r.planId, summary: l.why === 'progress' ? tl(bl, 'woke', { who, n: l.bits.length }) : tl(bl, 'nudged', { who }) })); // P513: 저장하는 줄이라 판 언어 // P504: 들어간 뒤 바뀜 기록에
     this.rides.set(d.deliveryId, { owner, back, nudge, counted: true, trace });
     this.setWakes(owner, n0 + 1);
     for (const w of want) this.event(owner, 'lane_wake', { planId: w.r.planId, why: w.why, wakes: n0 + 1, deliveryId: d.deliveryId });

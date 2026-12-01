@@ -1,5 +1,6 @@
 // P504 단위 시험: 레인 안내와 깨우기(레인 개편 M2.3). 진행 깨우기를 막는 카드 좁히기, 깨우는 글, 깨운 흔적, atrium guide lane,
 // 스킬 글·장부, 휴대폰 레인 카드(C10). 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p501 시험의 틀). 시간은 laneDrive 옵션으로 줄인다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,6 +36,7 @@ async function board({ dir = tmp(), drive = {}, realOrder = false } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p504test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -118,7 +120,7 @@ const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s
 
 
 // ---------- P504 공통 ----------
-const WAKE = (t) => t.startsWith('[Atrium 보드]') && (t.includes('쉬는 동안 레인이 바뀌었다') || t.includes('진행 없이 쉬는 레인'));
+const WAKE = (t) => t.startsWith('[Atrium]') && (t.includes('쉬는 동안 레인이 바뀌었다') || t.includes('진행 없이 쉬는 레인'));
 const wakes = (s) => s.texts.filter(WAKE);
 const H = (b) => b.plans.handlers();
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ?').all(kind).map((e) => JSON.parse(e.data));
@@ -361,7 +363,7 @@ test('P504 C4 들어가지 않은(취소된) 깨우는 글은 흔적을 쓰지 �
 test('P504 C3 깨우는 글: 답 없는 카드 한 줄, 짧은 "할 수 있는 것"(이어 맡기기·체크) + atrium guide lane', () => {
   const w = wakeText([{ no: 1, name: '수집', why: 'progress', bits: ['M1.1 체크(사용자)'], open: 1, focus: { code: 'M1', done: 1, total: 2 } }], { unanswered: 2 });
   assert.equal(w, [
-    '[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다.',
+    '[Atrium] 네가 쉬는 동안 레인이 바뀌었다.',
     '- 레인 #1 수집: M1.1 체크(사용자) · 열린 항목 1 · focus M1 1/2',
     '사람에게 물은 것 2개는 아직 답이 없다(그 답이 필요한 일은 기다린다).',
     '할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>`, 확인한 항목 `atrium plan check <ID>`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `atrium guide lane`.',
@@ -381,7 +383,7 @@ function argv(cmd) { return [...cmd.matchAll(/"[^"]*"|\S+/g)].map((m) => m[0].re
 test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명령·플래그가 모두 실제로 있다(기준 명령까지 실제로 풀어 본다. P509: 걷은 계약 명령은 없다)', async () => {
   const { readLaneGuide, LANE_GUIDE_CMD } = await import('../src/lane-guide.mjs');
   const { VERBS, VERB_NAMES } = await import('../src/cli-contract.mjs');
-  const text = readLaneGuide();
+  const text = readLaneGuide('ko'); // P513: 한국어 안내(lane-guide.ko.md). 영어 안내(lane-guide.md)의 명령은 p513 시험이 같은 길로 풀어 본다
   assert.match(text, /^# 레인 안내/);
   const B = await board();
   try {

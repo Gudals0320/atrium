@@ -290,7 +290,7 @@ test('P267 실패·고침 필요: merger failed는 부모에게만 가고 하위
     await assign(b, lead, 'f1');
     await until(() => toS(lead).length === 1);
     const msg = toS(lead)[0].text;
-    assert.match(msg, /^\[Atrium 보드\] @merger-.*가 일 u[0-9a-f]+\("병합: @f1 \(worktree-f1 → dev\)"\)을 닫았다: failed\n결정 필요: a\.txt가 dev와 겹친다/);
+    assert.match(msg, /^\[Atrium\] @merger-.*가 일 u[0-9a-f]+\("병합: @f1 \(worktree-f1 → dev\)"\)을 닫았다: failed\n결정 필요: a\.txt가 dev와 겹친다/);
     assert.match(msg, /@f1는 재운 채 둔다\(워크트리 .*\.claude\/worktrees\/f1, 브랜치 worktree-f1\)/); assert.match(msg, /atrium prompt f1 "<할 일>"/);
     assert.equal(isBoardNotice(msg), true);
     await until(() => b.slept.some((x) => x.name === 'f1'));
@@ -464,7 +464,7 @@ test('P267 merger를 띄우지 못하면 원래 done을 부모에게 그대로(�
     await until(() => w.doneOut);
     await until(() => toS(lead).length === 1);
     const t = toS(lead)[0].text;
-    assert.match(t, /^\[Atrium 보드\] @x1가 일 u[0-9a-f]+\("x1의 일: 고쳐라"\)을 닫았다: ok\nx1: 브랜치 worktree-x1 끝냄/);
+    assert.match(t, /^\[Atrium\] @x1가 일 u[0-9a-f]+\("x1의 일: 고쳐라"\)을 닫았다: ok\nx1: 브랜치 worktree-x1 끝냄/);
     assert.match(t, /merger에게 맡기지 못해 너에게 그대로 보낸다\(terminal_down\)/);
     const mu = b.store.db.prepare("SELECT * FROM work_units WHERE origin = 'merge'").get();
     assert.equal(mu.status, 'cancelled');

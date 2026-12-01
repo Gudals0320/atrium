@@ -13,18 +13,20 @@ import { shownName } from './session-label.mjs';
 import { workspaceNames } from './workspaces.mjs';
 import { PLAN, HUMAN_OPS, emptyPlan, applyPlanOps, planSummary, validatePlanDoc, importCounts, planMarkdown, focusUserItems, userCriteria, agentImportDoc, hasCriteria, NOT_READY_TEXT, JUDGED_TEXT } from './plan.mjs';
 import { LaneContract } from './lane-contract.mjs'; // P503: 근거 검사·레인 정보·기준 소식
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
+import { t as tp } from './texts/plan.mjs'; // P513: 오류는 부른 쪽의 언어(에이전트는 세션 언어, 창은 판 언어), 바뀜 기록 줄은 판 언어
 
 export const LANE_STATUSES = ['active', 'paused', 'done', 'archived'];
 export const LANE_NAME_MAX = 40;
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-export function laneName(v) {
+export function laneName(v, lang = 'ko') {
   const s = oneLine(v).replace(/^#/, '');
-  if (!s) throw err('bad_request', '레인 이름을 준다: atrium plan new "<이름>"');
-  if (s.length > LANE_NAME_MAX) throw err('too_long', '레인 이름은 ' + LANE_NAME_MAX + '자까지다(' + s.length + '자).');
-  if (/^\d+$/.test(s)) throw err('bad_request', '레인 이름은 숫자만으로 짓지 않는다(번호와 헷갈린다): ' + s);
-  if (/["\n]/.test(s)) throw err('bad_request', '레인 이름에 큰따옴표·줄바꿈을 쓰지 않는다.');
+  if (!s) throw err('bad_request', tp(lang, 'nameNeed'));
+  if (s.length > LANE_NAME_MAX) throw err('too_long', tp(lang, 'nameLong', { max: LANE_NAME_MAX, n: s.length }));
+  if (/^\d+$/.test(s)) throw err('bad_request', tp(lang, 'nameDigits', { s }));
+  if (/["\n]/.test(s)) throw err('bad_request', tp(lang, 'nameChars'));
   return s;
 }
 
@@ -49,37 +51,40 @@ export class Plans {
     this.contract = new LaneContract(b, this); // P503
   }
   store() { return this.b.store; }
+  // P513: 판 언어(창·저장하는 기록 줄), 세션의 언어(에이전트가 부른 명령의 답)
+  boardLang() { return boardLangOfBackend(this.b); }
+  langOf(s) { return s ? sessionLangOf(s, this.boardLang()) : this.boardLang(); }
   wsName(key) { if (!key) return null; try { return workspaceNames(this.store().workspaces()).get(key) || key; } catch { return key; } }
   viaOf(c) { return c && (c.remote || (c.auth && c.auth.device)) ? 'remote' : 'pc'; }
   nameOf(id) { if (!id) return null; const s = this.b.sessions.get(id); if (s) return shownName(s) || s.name; const r = this.store().getSession ? this.store().getSession(id) : null; return r ? shownName(r) || r.name : null; }
   async keyOf(ref) {
-    if (!ref) throw err('bad_request', 'workspace를 준다.');
+    if (!ref) throw err('bad_request', tp(this.boardLang(), 'wsNeed'));
     if (this.b.resolveWorkspace) return (await this.b.resolveWorkspace(ref)).key;
-    const w = this.store().getWorkspace(String(ref)); if (!w) throw err('not_found', '보드에서 프로젝트를 찾을 수 없다: ' + ref); return w.key;
+    const w = this.store().getWorkspace(String(ref)); if (!w) throw err('not_found', tp(this.boardLang(), 'wsNotFound', { ref })); return w.key;
   }
   // 워크스페이스의 레인(다시 연 워크스페이스면 되살린다)
   lanes(wsKey) {
     try { if (this.store().getWorkspace(wsKey) && this.store().plansIn(wsKey, { deleted: true }).some((r) => r.deletedAt)) this.store().restorePlans(wsKey); } catch {}
     return this.store().plansIn(wsKey);
   }
-  laneText(r) { return '#' + r.no + ' ' + r.name + (r.owner ? '(@' + (this.nameOf(r.owner) || '?') + ')' : '(관리자 없음)'); }
+  laneText(r, lang = this.boardLang()) { const lane = '#' + r.no + ' ' + r.name; return r.owner ? tp(lang, 'laneOwner', { lane, owner: this.nameOf(r.owner) || '?' }) : tp(lang, 'laneNoManager', { lane }); }
   // 이름·번호(#3, 3)로 찾기
-  findLane(wsKey, ref) {
+  findLane(wsKey, ref, lang = this.boardLang()) {
     const list = this.lanes(wsKey);
     const s = oneLine(ref);
     const m = s.match(/^#?(\d+)$/);
     const r = m ? list.find((x) => x.no === Number(m[1])) : list.find((x) => x.name === s) || list.find((x) => x.name.toLowerCase() === s.toLowerCase());
-    if (!r) throw err('not_found', '레인이 없다: ' + s + '. ' + (list.length ? '이 워크스페이스의 레인: ' + list.map((x) => this.laneText(x)).join(', ') : '이 워크스페이스에는 아직 레인이 없다: atrium plan new "<이름>"'), { lanes: list.map((x) => ({ no: x.no, name: x.name })) });
+    if (!r) throw err('not_found', tp(lang, 'laneNotFound', { s, list: list.map((x) => this.laneText(x, lang)).join(', ') }), { lanes: list.map((x) => ({ no: x.no, name: x.name })) });
     return r;
   }
   // 부른 세션의 레인: --plan을 주면 그것, 아니면 관리하는 레인(보관 아닌 것)이 하나일 때 그것 → 줄 | 오류(pick_plan)
   laneFor(s, ref) {
-    if (ref != null && ref !== '') return this.findLane(s.workspaceKey, ref);
+    const lang = this.langOf(s); // P513: 부른 세션의 언어
+    if (ref != null && ref !== '') return this.findLane(s.workspaceKey, ref, lang);
     const list = this.lanes(s.workspaceKey);
     const mine = list.filter((r) => r.owner === s.sessionId && r.status !== 'archived');
     if (mine.length === 1) return mine[0];
-    const why = !list.length ? '이 워크스페이스에는 아직 레인이 없다. 만들기: atrium plan new "<이름>"(만든 세션이 관리자)'
-      : (mine.length ? '네가 관리하는 레인이 ' + mine.length + '개다' : '네가 관리하는 레인이 없다') + '. --plan <이름|번호>로 고른다. 레인: ' + list.map((x) => this.laneText(x)).join(', ');
+    const why = !list.length ? tp(lang, 'pickNone') : tp(lang, 'pickMany', { n: mine.length, list: list.map((x) => this.laneText(x, lang)).join(', ') });
     throw err('pick_plan', why, { lanes: list.map((x) => ({ no: x.no, name: x.name, owner: this.nameOf(x.owner) })) });
   }
   // 창·CLI가 보는 꼴
@@ -114,15 +119,17 @@ export class Plans {
     return { nr, v, manager, note };
   }
   // 연산 여럿을 원자로
+  // P513: actor.lang = 오류의 언어(부른 쪽). 바뀜 기록 줄은 판 언어로 저장
   write(r, ops, actor) {
-    if (!Array.isArray(ops) || !ops.length) throw err('bad_request', '연산을 준다.');
+    const lang = actor.lang || this.boardLang();
+    if (!Array.isArray(ops) || !ops.length) throw err('bad_request', tp(lang, 'opsNeed'));
     // P503: 레인 정보(만든 쪽·이어진 일)는 쓰기 때만 읽고, 에이전트의 근거는 판이 다시 가린다(파일·일 검사, 워크트리 파일은 규칙을 통과한 뒤 복사)
-    const ctx = { now: this.now(), actor: { by: actor.by, via: actor.via, sessionId: actor.sessionId || null }, lane: this.contract.laneCtx(r) };
+    const ctx = { now: this.now(), actor: { by: actor.by, via: actor.via, sessionId: actor.sessionId || null }, lane: this.contract.laneCtx(r), lang, logLang: this.boardLang() };
     let prep = { ops, copies: [] };
     if (actor.sessionId) prep = this.contract.prepare(r, ops, actor);
     let doc, results, log;
     try { ({ doc, results, log } = applyPlanOps(r.doc, prep.ops, ctx)); } catch (e) { if (e && e.code === 'not_ready') e.message = (e.judged ? JUDGED_TEXT : NOT_READY_TEXT)[this.contract.lang()]; throw e; } // P507: 사람이 토스트로 읽는 글(판 언어)
-    if (prep.copies.length) ({ doc, results, log } = applyPlanOps(r.doc, this.contract.copy(r, prep.ops, prep.copies, prep.main), ctx));
+    if (prep.copies.length) ({ doc, results, log } = applyPlanOps(r.doc, this.contract.copy(r, prep.ops, prep.copies, prep.main, prep.lang || lang), ctx));
     // P500: 항목 ID가 바뀌면(ms --code, item --move) 일 단위 이음도 새 ID로. 레인 저장과 같은 트랜잭션에서(저장이 실패하면 이음도 그대로, 방송 전에)
     const moved = {};
     for (const x of results || []) { if (x && x.renamed) Object.assign(moved, x.renamed); if (x && x.from && x.id) moved[x.from] = x.id; }
@@ -132,18 +139,21 @@ export class Plans {
     return { ok: true, rev: v.rev, changed: results, log: log.map((l) => l.summary), manager, plan: v, ...(note ? { note } : {}) };
   }
   create(wsKey, name, actor, doc = emptyPlan()) {
-    const nm = laneName(name);
+    const lang = actor.lang || this.boardLang();
+    const nm = laneName(name, lang);
     const list = this.lanes(wsKey);
-    if (list.some((x) => x.name.toLowerCase() === nm.toLowerCase())) throw err('exists', '이 워크스페이스에 같은 이름의 레인이 있다: ' + nm);
+    if (list.some((x) => x.name.toLowerCase() === nm.toLowerCase())) throw err('exists', tp(lang, 'exists', { name: nm }));
     const at = this.now();
-    const r = this.store().createPlan({ wsKey, name: nm, doc, owner: actor.sessionId || null, createdBy: actor.sessionId || null, at, by: actor.by, log: [{ op: 'new', ref: null, summary: '레인 만듦: ' + nm, by: actor.by, via: actor.via, manager: actor.sessionId ? true : null }] });
+    const made = tp(this.boardLang(), 'log.laneNew', { name: nm }); // P513: 저장하는 줄은 판 언어
+    const r = this.store().createPlan({ wsKey, name: nm, doc, owner: actor.sessionId || null, createdBy: actor.sessionId || null, at, by: actor.by, log: [{ op: 'new', ref: null, summary: made, by: actor.by, via: actor.via, manager: actor.sessionId ? true : null }] });
     try { this.store().addEvent(actor.sessionId || null, 'plan_new', { planId: r.planId, ws: wsKey }); } catch {}
-    const v = this.emit(r, { by: actor.by, via: actor.via, at, manager: actor.sessionId ? true : null, changes: [{ op: 'new', ref: null, summary: '레인 만듦: ' + nm }] });
+    const v = this.emit(r, { by: actor.by, via: actor.via, at, manager: actor.sessionId ? true : null, changes: [{ op: 'new', ref: null, summary: made }] });
     return { ok: true, created: true, rev: r.rev, plan: v };
   }
   setOwner(r, ownerId, actor) {
     const from = r.owner;
-    const summary = '관리자 ' + (from ? '@' + (this.nameOf(from) || '?') : '없음') + ' → ' + (ownerId ? '@' + (this.nameOf(ownerId) || '?') : '없음');
+    const bl = this.boardLang();
+    const summary = tp(bl, 'log.owner', { from: from ? '@' + (this.nameOf(from) || '?') : tp(bl, 'none'), to: ownerId ? '@' + (this.nameOf(ownerId) || '?') : tp(bl, 'none') });
     const { v, manager } = this.commit(r, { owner: ownerId }, [{ op: 'owner', ref: null, summary }], actor);
     return { ok: true, rev: v.rev, from: from ? this.nameOf(from) : null, owner: v.owner, manager, log: [summary], plan: v };
   }
@@ -153,7 +163,7 @@ export class Plans {
     if (v0 !== want) {
       const at = this.now(); const manager = this.managerFlag(r, actor);
       const nr = this.store().setPlanDrive(r.planId, want);
-      const summary = '깨우기 ' + (want ? '켬' : '끔');
+      const summary = tp(this.boardLang(), 'log.drive', { on: want });
       this.store().addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'drive', ref: null, summary, by: actor.by, via: actor.via, manager });
       try { this.store().addEvent(actor.sessionId || null, 'plan_drive', { planId: r.planId, on: want, by: actor.sessionId ? 'agent' : 'user', via: actor.via }); } catch {}
       if (this.b.laneDrive) try { this.b.laneDrive.onLane(nr); } catch (e) { this.b.log && this.b.log('lane drive error', e && e.stack); }
@@ -164,56 +174,58 @@ export class Plans {
   }
   setStatus(r, status, actor) {
     const st = String(status || '').trim();
-    if (!LANE_STATUSES.includes(st)) throw err('bad_request', '레인 상태는 ' + LANE_STATUSES.join(', ') + ' 가운데 하나다: ' + status);
-    const summary = '상태 ' + r.status + ' → ' + st;
+    if (!LANE_STATUSES.includes(st)) throw err('bad_request', tp(actor.lang || this.boardLang(), 'statusBad', { list: LANE_STATUSES.join(', '), s: status }));
+    const summary = tp(this.boardLang(), 'log.status', { from: r.status, to: st });
     const { v, manager } = this.commit(r, { status: st }, [{ op: 'status', ref: null, summary }], actor);
     return { ok: true, rev: v.rev, status: st, manager, log: [summary], plan: v };
   }
   // 가져오기(그 레인에). o: { doc, replace, ifRev, dry }
   importDoc(r, o, actor) {
-    const doc = validatePlanDoc(o.doc);
+    const lang = actor.lang || this.boardLang();
+    const doc = validatePlanDoc(o.doc, lang);
     const counts = importCounts(doc);
     const has = !!(r.doc.goal || r.doc.metrics.length || r.doc.milestones.length);
-    if (o.ifRev != null && o.ifRev !== '' && Number(o.ifRev) !== r.rev) throw err('stale_rev', '레인이 바뀌었다(지금 rev ' + r.rev + ', 준 값 ' + o.ifRev + '). atrium plan export로 다시 받고 고쳐 가져온다.', { rev: r.rev });
+    if (o.ifRev != null && o.ifRev !== '' && Number(o.ifRev) !== r.rev) throw err('stale_rev', tp(lang, 'staleRev', { rev: r.rev, given: o.ifRev }), { rev: r.rev });
     // P503: 기준이 있는 레인(기준·닫은 까닭·사람 표시) 또는 만든 쪽 기록이 있는 레인 위에는 에이전트가 가져오지 못한다(--replace도). 고치기는 plan 명령으로, 덮어쓰기는 사람이 창에서
-    if (actor.sessionId && (hasCriteria(r.doc) || (this.store().hasLaneMakers && this.store().hasLaneMakers(r.planId)))) throw err('lane_contract', '레인 ' + this.laneText(r) + '에는 기준(사람의 표시 포함)이나 맡긴 일의 기록이 있어 에이전트가 가져오기로 덮어쓰지 못한다. atrium plan 명령(crit·ms·item)으로 고치거나, 사람이 창에서 가져온다. 새 레인으로는 --new "<이름>".');
+    if (actor.sessionId && (hasCriteria(r.doc) || (this.store().hasLaneMakers && this.store().hasLaneMakers(r.planId)))) throw err('lane_contract', tp(lang, 'laneContract', { lane: this.laneText(r, lang) }));
     if (o.dry) return { dry: true, counts, current: has ? { rev: r.rev, ...importCounts(r.doc) } : null, wouldReplace: has, replace: !!o.replace, plan: { planId: r.planId, no: r.no, name: r.name } };
     let forced = [];
     if (actor.sessionId) forced = agentImportDoc(doc, { now: this.now(), by: actor.by }); // 에이전트: 판정·사람 표시를 파일에서 받지 않는다
-    if (has && !o.replace) throw err('plan_exists', '레인 ' + this.laneText(r) + '에 이미 계획이 있다(rev ' + r.rev + '). 덮어쓰려면 --replace(먼저 atrium plan export로 받아 둔다). 새 레인으로는 --new "<이름>".', { rev: r.rev });
-    const summary = '가져옴: 마일스톤 ' + counts.milestones + ', 항목 ' + counts.items + (has ? '(덮어씀)' : '');
+    if (has && !o.replace) throw err('plan_exists', tp(lang, 'planExists', { lane: this.laneText(r, lang), rev: r.rev }), { rev: r.rev });
+    const summary = tp(this.boardLang(), 'log.imported', { ms: counts.milestones, items: counts.items, replaced: has });
     const { v, manager } = this.commit(r, { doc }, [{ op: 'import', ref: null, summary }], actor, counts);
     for (const code of forced) try { this.store().addEvent(actor.sessionId || null, 'lane_ms_forced', { planId: r.planId, code, via: 'import' }); } catch {}
     return { ok: true, rev: v.rev, counts, replaced: has, manager, plan: v };
   }
   // 새 레인으로 가져오기(이름은 --new, 없으면 JSON의 name)
   importNew(wsKey, name, raw, o, actor) {
-    const doc = validatePlanDoc(raw);
+    const lang = actor.lang || this.boardLang();
+    const doc = validatePlanDoc(raw, lang);
     const forced = actor.sessionId ? agentImportDoc(doc, { now: this.now(), by: actor.by }) : []; // P503: 에이전트의 새 레인은 판정 없음
     let nm = name;
     if (!nm) { try { const j = typeof raw === 'string' ? JSON.parse(raw.replace(/^﻿/, '')) : raw; nm = j && j.name; } catch {} }
-    if (!nm) throw err('bad_request', '새 레인 이름을 준다: --new "<이름>"(JSON에 name이 없다)');
+    if (!nm) throw err('bad_request', tp(lang, 'newNeed'));
     const counts = importCounts(doc);
-    if (o.dry) { laneName(nm); return { dry: true, counts, current: null, wouldReplace: false, newLane: laneName(nm) }; }
+    if (o.dry) { laneName(nm, lang); return { dry: true, counts, current: null, wouldReplace: false, newLane: laneName(nm, lang) }; }
     const r = this.create(wsKey, nm, actor, doc);
     for (const code of forced) try { this.store().addEvent(actor.sessionId, 'lane_ms_forced', { planId: r.plan.planId, code, via: 'import' }); } catch {}
     return { ok: true, rev: r.rev, counts, replaced: false, created: true, plan: r.plan };
   }
-  exportDoc(r, format = 'json') {
-    if (format === 'md') return { format: 'md', rev: r.rev, text: planMarkdown(r.doc, { name: (this.wsName(r.wsKey) || '') + ' · ' + r.name }) };
+  exportDoc(r, format = 'json', lang = this.boardLang()) {
+    if (format === 'md') return { format: 'md', rev: r.rev, text: planMarkdown(r.doc, { name: (this.wsName(r.wsKey) || '') + ' · ' + r.name, lang }) };
     return { format: 'json', rev: r.rev, doc: { name: r.name, ...r.doc } };
   }
   listOf(wsKey, { all = false } = {}) { return this.lanes(wsKey).filter((r) => all || r.status !== 'archived').map((r) => this.brief(r)); }
 
   // ---------- 판 API(사람) ----------
-  laneById(id) { const r = this.store().getPlan(id); if (!r || r.deletedAt) throw err('not_found', '레인이 없다: ' + id); return r; }
+  laneById(id) { const r = this.store().getPlan(id); if (!r || r.deletedAt) throw err('not_found', tp(this.boardLang(), 'laneIdNotFound', { id })); return r; }
   async laneOfApi(p) {
     if (p.plan != null && /^\d+$/.test(String(p.plan)) && !p.workspace) return this.laneById(p.plan);
     if (p.planId != null) return this.laneById(p.planId);
     return this.findLane(await this.keyOf(p.workspace), p.plan);
   }
   handlers() {
-    const human = (p, c) => ({ by: 'user', via: p.via === 'foryou' ? 'foryou' : this.viaOf(c) });
+    const human = (p, c) => ({ by: 'user', via: p.via === 'foryou' ? 'foryou' : this.viaOf(c), lang: this.boardLang() }); // P513: 창(사람)은 판 언어
     return {
       // p: { workspace?, all? } → { plans: [레인 요약(문서 없이) + userItems] }
       'plan.list': async (p = {}) => {
@@ -226,7 +238,7 @@ export class Plans {
         const r = await this.laneOfApi(p);
         const ops = [...(p.op ? [typeof p.op === 'string' ? { ...p, op: p.op } : p.op] : []), ...(Array.isArray(p.ops) ? p.ops : [])].map((o) => { const { workspace, via, plan, planId, ...rest } = o; return rest; });
         const no = ops.find((o) => !HUMAN_OPS.includes(o.op));
-        if (no) throw err('not_permitted', '창에서는 체크·focus·항목·측정값 지금·사람 기준 확인만 고친다. 목표 문장과 마일스톤 구조는 그 레인의 관리자가 atrium plan으로 고친다: ' + no.op);
+        if (no) throw err('not_permitted', tp(this.boardLang(), 'windowOps', { op: no.op }));
         return this.write(r, ops, human(p, c));
       },
       // p: { planId, session | null }(사람이 관리자를 넘김)
@@ -244,7 +256,7 @@ export class Plans {
     const name = String(ref || '').replace(/^@/, '').trim();
     if (caller && this.branch && this.branch.verbs && this.branch.verbs.target) return this.branch.verbs.target(caller, name);
     const s = [...this.b.sessions.values()].find((x) => x.name === name || shownName(x) === name || x.sessionId === name);
-    if (!s) throw err('not_found', '보드에서 세션을 찾을 수 없다: ' + ref);
+    if (!s) throw err('not_found', tp(this.langOf(caller), 'sessionNotFound', { ref }));
     return s;
   }
 
@@ -252,9 +264,10 @@ export class Plans {
   // body: { action, plan?, all?, name?, ops?, owner?, status?, doc?, new?, replace?, ifRev?, dry?, format?, lines? }
   verb(s, body = {}) {
     const wsKey = s.workspaceKey;
-    if (!wsKey) throw err('no_workspace', '이 세션은 보드의 워크스페이스(리포)에 속하지 않아 레인이 없다.');
+    const lang = this.langOf(s); // P513: 부른 세션의 언어
+    if (!wsKey) throw err('no_workspace', tp(lang, 'noWsVerb'));
     const action = body.action || 'show';
-    const actor = { by: shownName(s) || s.name, via: 'agent', sessionId: s.sessionId };
+    const actor = { by: shownName(s) || s.name, via: 'agent', sessionId: s.sessionId, lang };
     if (action === 'list') return { wsKey, workspace: this.wsName(wsKey), me: s.sessionId, lanes: this.listOf(wsKey, { all: !!body.all }).map((l) => ({ ...l, mine: !!(l.owner && l.owner.sessionId === s.sessionId) })) };
     if (action === 'new') return this.create(wsKey, body.name, actor);
     if (action === 'show') {
@@ -267,7 +280,7 @@ export class Plans {
     }
     if (action === 'import' && body.new) return { ...this.importNew(wsKey, body.new, body.doc, body, actor) };
     const r = this.laneFor(s, body.plan);
-    if (action === 'export') return this.exportDoc(r, body.format === 'md' ? 'md' : 'json');
+    if (action === 'export') return this.exportDoc(r, body.format === 'md' ? 'md' : 'json', lang);
     if (action === 'log') return { planId: r.planId, no: r.no, name: r.name, rows: this.store().planLog(r.planId, { limit: body.lines || PLAN.logShow }) };
     const withOwner = (x) => ({ ...x, lane: { no: r.no, name: r.name, owner: r.owner ? this.nameOf(r.owner) : null } });
     if (action === 'import') return withOwner(this.importDoc(r, body, actor));
@@ -278,7 +291,7 @@ export class Plans {
     }
     if (action === 'status') return withOwner(this.setStatus(r, body.status, actor));
     if (action === 'drive') return withOwner(this.setDrive(r, body.on === true || body.on === 'on', actor)); // P501
-    throw err('bad_request', '알 수 없는 atrium plan 동작이다: ' + action);
+    throw err('bad_request', tp(lang, 'unknownAction', { action }));
   }
   // atrium plan [show]: 그 레인 + 관리자면 지난번 본 뒤 남이 바꾼 것
   showFor(s, r, body = {}) {

@@ -1,5 +1,6 @@
 // P509 단위 시험: 레인 계약 덩이 걷기(레인 개편 M4.2). 계약 낱말·연산·카드·규칙이 없고, 옛 문서의 계약 칸은 읽을 때 버리며, 칸이 없는 문서의 글은
 // 고치기 전(test/fixtures/p509-before = 7f5e33e4의 plan.mjs·plan-cli.mjs)과 바이트로 같다. 판이 뜰 때 옛 합의 카드·약해진 계약 카드를 닫는다. 판 틀은 p507 시험과 같다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,6 +29,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p509test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -101,7 +103,7 @@ function runCli(args, env) {
     execFile(process.execPath, [path.join(HERE, '..', 'bin', 'atrium-child.mjs'), ...args], { env: { ...clean, ...env }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 }
-const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
+const envOf = (b, s) => ({ ATRIUM_LANG: 'ko' /* P513: 판이 세션 env에 넣는 세션 언어(이 시험의 세션은 ko) */, ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 import { PLAN, OPS, HUMAN_OPS, RETIRED_KEYS, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, emptyPlan } from '../src/plan.mjs';
 import { parsePlanArgs, showLines, writeLines, PLAN_HELP, PLAN_WORDS } from '../src/plan-cli.mjs';
@@ -311,7 +313,7 @@ test('P509 C5 휴대폰·깨우기: 옛 카드에 lane·changes 칸이 있어도
 });
 
 test('P509 C6 안내·도움말·계약: 계약 쓰기 절과 낱말이 없고 두 문장이 있다. 계약 버전 16', () => {
-  const g = readLaneGuide();
+  const g = readLaneGuide('ko'); // P513: 한국어 안내(영어는 p513 시험)
   assert.doesNotMatch(g, /atrium plan (bound|stop|propose)|합의|계약|--kind|가정/);
   assert.match(g, /범위와 끝내는 때는 목표 문장에 쓴다\./);
   assert.match(g, /항목 글은 한 줄로 쓰고 근거와 사람 원문은 지시서에 둔다\./);

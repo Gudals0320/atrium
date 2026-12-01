@@ -155,7 +155,7 @@ async function fail() {
   check('판 이벤트 turn_failed, unit_done_fallback 없음', tf.some((x) => x.kind === 'turn_failed') && !tf.some((x) => x.kind === 'unit_done_fallback'), tf.map((x) => ({ kind: x.kind, data: x.data })));
   const note = await until(() => call('delivery.list', { session: 'ld', limit: 20 }).find((x) => /오류로 턴이 끝났다/.test(x.text || '') && x.text.includes('@' + name)), 90000, 2000);
   check('리드에게 멈춤 알림(오류로 턴이 끝났다 + 오류 글)', !!note, note && note.text.slice(0, 500));
-  const okNote = call('delivery.list', { session: 'ld', limit: 20 }).find((x) => (x.text || '').includes('[판이 마지막 답으로 닫음]') && x.text.includes('@' + name));
+  const okNote = call('delivery.list', { session: 'ld', limit: 20 }).find((x) => ((x.text || '').includes('[판이 마지막 답으로 닫음]') || (x.text || '').includes('[Closed by the board with the last answer]')) && x.text.includes('@' + name)); // P513: 맡긴 세션 언어의 표시(ko·en)
   check('리드에게 ok 보고(마지막 답으로 닫음)가 가지 않음', !okNote, okNote && okNote.text.slice(0, 300));
   fs.writeFileSync(path.join(OUT, 'fail-events.json'), JSON.stringify({ session: s, events: tf, note: note && note.text }, null, 1));
 }

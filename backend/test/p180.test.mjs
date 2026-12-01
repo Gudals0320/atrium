@@ -111,8 +111,8 @@ test('P180 머리: 세 줄(관계·일·약속), done이 다른 보고 지시를
   const h = unitHeader({ parent: 'lead', unitId: 'u1a2b3c' });
   const lines = h.split('\n');
   assert.equal(lines.length, 3);
-  assert.ok(lines.every((l) => l.startsWith('[Atrium 보드] ')));
-  assert.match(lines[0], /^\[Atrium 보드\] 관계: 너는 @lead의 하위 워커다\. 아래 일은 @lead가 맡긴 일 u1a2b3c이다/);
+  assert.ok(lines.every((l) => l.startsWith('[Atrium] '))); // P513: 판 알림 머리 [Atrium]
+  assert.match(lines[0], /^\[Atrium\] 관계: 너는 @lead의 하위 워커다\. 아래 일은 @lead가 맡긴 일 u1a2b3c이다/);
   assert.match(h, /atrium done ok "<보고>"/); assert.match(h, /atrium done failed "<까닭>"/);
   assert.match(h, /일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다/);
   assert.match(h, /사람이 직접 다르게 시키면 그것을 따른다/);
@@ -214,7 +214,7 @@ test('P180 done ok·failed: 시도와 일을 닫고, 위 세션에 판 알림 �
     assert.equal(t.result, 'ok'); assert.equal(t.done_text, '다 고쳤다'); assert.ok(t.ended_at); assert.equal(t.claimed_by, 'queue');
     const pd = toParent(b, lead);
     assert.equal(pd.length, 1, '위 세션에 한 번');
-    assert.ok(pd[0].text.startsWith('[Atrium 보드] @w1가 일 ')); assert.match(pd[0].text, /: ok\n다 고쳤다$/);
+    assert.ok(pd[0].text.startsWith('[Atrium] @w1가 일 ')); assert.match(pd[0].text, /: ok\n다 고쳤다$/);
     assert.equal(isBoardNotice(pd[0].text), true, '위 세션 카드의 마지막 지시가 되지 않는다');
     assert.throws(() => U(b).done(w1, { result: 'ok', text: '또' }), (e) => e.code === 'no_unit', '닫은 뒤 다시 닫지 못한다');
     // failed
@@ -238,7 +238,7 @@ test('P180 done 값(B1): 위 세션이 그 하위를 기다리는 중이면 기�
   const { b, add, stop } = await board();
   try {
     const lead = add('lead');
-    const w1 = add('w1', { parentSessionId: lead.sessionId, workMs: 150, onText: async (text, s) => { if (!text.includes('[Atrium 보드]')) return; U(b).done(s, { result: 'ok', text: '보고: 끝' }); } });
+    const w1 = add('w1', { parentSessionId: lead.sessionId, workMs: 150, onText: async (text, s) => { if (!text.includes('[Atrium]')) return; U(b).done(s, { result: 'ok', text: '보고: 끝' }); } });
     const r = await b.branch.verbs.prompt(lead, { name: 'w1', text: '해라', wait: true });
     assert.equal(r.turn.status, 'done');
     assert.equal(r.turn.unit.result, 'ok'); assert.equal(r.turn.unit.text, '보고: 끝'); assert.equal(r.turn.unit.claimedBy, 'wait'); assert.equal(r.turn.unit.alreadyDelivered, false);
@@ -247,7 +247,7 @@ test('P180 done 값(B1): 위 세션이 그 하위를 기다리는 중이면 기�
     await tick(200);
     assert.equal(toParent(b, lead).length, 0, '대기열로 두 번 보내지 않는다');
     // atrium wait로 기다리는 중(prompt 없이)
-    w1.onText = async (text, s) => { if (text.includes('[Atrium 보드]')) U(b).done(s, { result: 'failed', text: '못 했다' }); };
+    w1.onText = async (text, s) => { if (text.includes('[Atrium]')) U(b).done(s, { result: 'failed', text: '못 했다' }); };
     await b.branch.verbs.prompt(lead, { name: 'w1', text: '둘째' });
     const w = await b.branch.verbs.wait(lead, { name: 'w1' });
     assert.equal(w.unit.result, 'failed'); assert.equal(w.unit.claimedBy, 'wait');
@@ -324,7 +324,7 @@ test('P180 멈춤 기록: 머리 받은 시도의 턴이 done 없이 끝나면 s
     const lead = add('lead');
     const mid = add('mid', { parentSessionId: lead.sessionId, workMs: 60 });
     const leaf = add('leaf', { parentSessionId: mid.sessionId, workMs: 400 });
-    mid.onText = async (text) => { if (text.includes('[Atrium 보드]')) await b.branch.verbs.prompt(mid, { name: 'leaf', text: '조각' }); };
+    mid.onText = async (text) => { if (text.includes('[Atrium]')) await b.branch.verbs.prompt(mid, { name: 'leaf', text: '조각' }); };
     await b.branch.verbs.prompt(lead, { name: 'mid', text: '큰 일' });
     await until(() => mid.texts.length === 1 && deriveState(mid.rt).state === 'ready');
     await tick(50);
