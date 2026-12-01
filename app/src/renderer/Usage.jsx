@@ -99,9 +99,11 @@ function ExtraBlock({ row, now, probing = false }) {
 // compact(휴대폰 위쪽 줄): 점과 대표 구독의 값 하나만(81%). 구독별 값은 누르면 펼침에.
 // P256: 대표는 기본 Claude, 펼침에서 구독을 누르면 바뀌고 기기에 기억한다(lib/usage.js repPart). 대표 자료가 없으면 다음 구독. 점·테두리 색은 전처럼 모든 구독 가운데 가장 높은 값
 const lsOf = () => { try { return localStorage; } catch { return null; } };
-export function UsagePill({ compact = false }) {
+// P414: view를 주면 그 값을 그린다(휴대폰 간소 페이지는 판 store 대신 mobile-store의 usage를 준다)
+export function UsagePill({ compact = false, view = undefined }) {
   const t = useT();
-  const v = useStore((st) => st.usage);
+  const boardV = useStore((st) => st.usage);
+  const v = view !== undefined ? view : boardV;
   const now = useNow();
   const [open, setOpen, ref] = useDrop();
   const [rep, setRep] = useState(() => loadRep(lsOf()));

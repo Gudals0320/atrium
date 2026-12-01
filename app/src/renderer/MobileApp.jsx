@@ -22,6 +22,7 @@ import { clampPhoneScale, PHONE_SCALE_DEFAULT } from './lib/scale.js';
 import { isStandalone } from './lib/pwa.js';
 import { useConnSteady } from './steady.js';
 import { PushButton, PushSheet } from './PhonePush.jsx';
+import { UsagePill } from './Usage.jsx'; // P414: 위쪽 줄 구독 사용량 알약(P353 간소 페이지에서 빠졌던 것)
 import { setOpenHandler, launchOpen, launchCard, clearLaunchOpen } from './push.js';
 import { markInteracted } from './touch.js';
 import { cardFacts, DoneMark, ST } from './MapCard.jsx'; // P356: 줄·카드 얼굴은 판 세션 맵 카드와 같은 함수
@@ -102,6 +103,7 @@ export function MobileApp() {
   const loaded = useMobile((m) => m.loaded);
   const rows = useMobile((m) => m.rows);
   const toasts = useStore((st) => st.toasts);
+  const usage = useMobile((m) => m.usage); // P414
   const rootRef = useRef(null);
   const [tab, setTabRaw] = useState(() => { try { return store().getItem(TAB_KEY) || 'home'; } catch { return 'home'; } });
   const setTab = (v) => { setTabRaw(v); try { store().setItem(TAB_KEY, v); } catch {} };
@@ -185,6 +187,7 @@ export function MobileApp() {
             <header className="mt-mp-head">
               <h1>{tab === 'home' ? 'Atrium' : t(`mobile.tab_${tab}`)}</h1>
               <span className="mt-mp-sp" />
+              <UsagePill compact view={usage} />
               <Conn />
               <PushButton onClick={() => setPush(true)} />
               <button type="button" className="mt-mp-ib" data-action="mp-new" aria-label={t('phone.newSession')} title={t('phone.newSession')} onClick={() => setSpawn(true)}><Ic d={I.plus} /></button>

@@ -100,15 +100,15 @@ function book({ settings = {}, busy = () => false, data = {} } = {}) {
 }
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
-test('P314 원천 순서: 주기(tick)는 Codex만, Claude·잔액은 펼칠 때(refresh)만. 새 값이면 묻지 않는다', async () => {
+test('P314 원천 순서: 주기(tick)는 Codex(P414: 와 Claude), 잔액은 펼칠 때(refresh)만. 새 값이면 묻지 않는다', async () => {
   const x = book();
   x.b.tick(); await flush();
-  assert.deepEqual(x.calls, ['codex']);
+  assert.deepEqual([...x.calls].sort(), ['claude', 'codex'], 'P414: Claude /usage도 주기 탐침(처음은 물은 적이 없어 묻는다)');
   assert.equal(x.b.data.codex.source, 'probe:codex');
   x.b.tick(); await flush();
-  assert.deepEqual(x.calls, ['codex'], '방금 받은 값은 낡지 않았다');
+  assert.deepEqual([...x.calls].sort(), ['claude', 'codex'], '방금 받은 값은 낡지 않았다');
   x.b.refresh(); await flush();
-  assert.deepEqual(x.calls.sort(), ['balance', 'claude', 'codex'].sort());
+  assert.deepEqual([...x.calls].sort(), ['balance', 'claude', 'codex'], '펼칠 때: 방금 물은 Claude·Codex는 다시 묻지 않고 잔액만');
   assert.equal(x.b.get().providers.deepseek.balance.total, 12.35);
   assert.deepEqual(x.b.get().providers.claude.windows.map((w) => w.id), ['5h', 'week', 'week:Fable']);
   assert.ok(x.sent.some(([e, v]) => e === 'usage.updated' && Array.isArray(v.probing)));
@@ -117,20 +117,21 @@ test('P314 원천 순서: 주기(tick)는 Codex만, Claude·잔액은 펼칠 때
 test('P314 상태 줄·rollout이 새 값을 주면 묻지 않는다. 낡으면(간격 지남) 다시, 그 종류 세션이 일하면 묻지 않는다, 설정 끔이면 안 묻는다', async () => {
   const fresh = { codex: { provider: 'codex', source: 'rollout', at: NOW - 2 * MIN, windows: [{ id: '5h', usedPct: 1, resetsAt: null }] } };
   const x = book({ data: fresh });
+  const codexOnly = (c) => c.filter((k) => k === 'codex'); // P414: Claude 주기 탐침은 p414.test.mjs가 본다
   x.b.tick(); await flush();
-  assert.deepEqual(x.calls, []);
+  assert.deepEqual(codexOnly(x.calls), []);
   x.setNow(NOW + 9 * MIN); x.b.tick(); await flush();
-  assert.deepEqual(x.calls, ['codex'], '간격(10분)이 지나 낡았다');
+  assert.deepEqual(codexOnly(x.calls), ['codex'], '간격(10분)이 지나 낡았다');
   const y = book({ busy: (k) => k === 'codex' });
   y.b.tick(); await flush();
-  assert.deepEqual(y.calls, [], 'Codex 세션이 일하는 중');
+  assert.deepEqual(codexOnly(y.calls), [], 'Codex 세션이 일하는 중');
   const z = book({ settings: { usageProbe: false } });
   z.b.tick(); z.b.refresh(); await flush();
   assert.deepEqual(z.calls, []);
   assert.equal(z.b.get().probeOn, false);
   const m = book({ settings: { usageProbeMin: 60 }, data: { codex: { ...fresh.codex, at: NOW - 30 * MIN } } });
   m.b.tick(); await flush();
-  assert.deepEqual(m.calls, [], '간격 60분이면 30분 된 값은 아직 새 값');
+  assert.deepEqual(codexOnly(m.calls), [], '간격 60분이면 30분 된 값은 아직 새 값');
 });
 
 test('P314 실패한 탐침(값 없음)은 30분 쉬고 다시 묻는다', async () => {
@@ -138,9 +139,9 @@ test('P314 실패한 탐침(값 없음)은 30분 쉬고 다시 묻는다', async
   x.b.probe.codex = async () => { x.calls.push('codex'); return null; };
   x.b.tick(); await flush();
   x.setNow(NOW + 11 * MIN); x.b.tick(); await flush();
-  assert.deepEqual(x.calls, ['codex']);
+  assert.deepEqual(x.calls.filter((k) => k === 'codex'), ['codex']);
   x.setNow(NOW + 31 * MIN); x.b.tick(); await flush();
-  assert.deepEqual(x.calls, ['codex', 'codex']);
+  assert.deepEqual(x.calls.filter((k) => k === 'codex'), ['codex', 'codex']);
 });
 
 test('P347 Hermes 사용량을 걷었다: 탐침을 부르지 않고, 판 기록의 옛 hermes 값은 싣지 않고 다시 쓰지도 않는다', async () => {

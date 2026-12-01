@@ -2984,7 +2984,7 @@ export default {
       'probe:balance': 'Source: balance API (secret-run)',
     },
     name: 'Ask for usage directly',
-    hint: 'When values are stale, ask each tool\'s usage command: Codex periodically, Claude and key-only balances when you open the usage pill. Skipped while a session of that kind is working.',
+    hint: 'Ask each tool\'s usage command directly: Codex periodically when values are stale (not while a Codex session is working), Claude after it was used or every 6 hours and when you open the usage pill (per-model weekly limits), key-only balances when you open the pill. The Claude plan is read at start and every 6 hours.',
     setOn: 'Asking for usage directly.',
     setOff: 'Stopped asking for usage directly.',
     minName: 'Ask interval (minutes)',

@@ -1,6 +1,7 @@
 // P314: 구독 사용량 탐침. 판 값(상태 줄·rollout)이 낡으면 하네스 자신의 사용량 명령을 한 번 불러 채운다(P311 조사).
 // 자격 증명은 하네스가 쓰고 판은 출력만 읽는다(로그인·키 파일은 열지 않는다):
 // - Codex: codex app-server(stdio JSON-RPC) initialize → initialized → account/rateLimits/read (약 1~2초, JSON)
+// - Claude 요금제(P414): claude auth status --json에서 요금제 칸만(계정 정보는 버린다)
 // - Claude: claude -p "/usage" --output-format json(모델 턴 없음, 비용 0). 사용자 훅·플러그인·MCP를 끈 판 설정으로 띄우고
 //   대화를 남기지 않는다(--no-session-persistence). 판 데이터 아래 고정 폴더를 작업 폴더로 쓰고, Claude Code가 만든 빈 프로젝트 폴더는 치운다
 // - 키로만 읽히는 잔액(DeepSeek, OpenRouter): secret-run <grant> -- node bin/atrium-balance.mjs. 그 grant의 키만 읽개 프로세스가 받고 판은 잔액 숫자만 읽는다
@@ -84,6 +85,28 @@ export function claudeProbeUsageOf(text, at = Date.now()) {
   }
   if (!windows.length) return null;
   return { provider: 'claude', source: 'probe:claude', at, windows, credits: null, plan: null, model: null };
+}
+
+// P414: Claude 요금제. claude auth status --json(모델 턴 없음, 비용 0, 실측 0.4초)의 subscriptionType·planTier·authMethod만 읽는다.
+//   출력에는 계정 정보(메일, 조직 이름·id)가 있으므로 원문은 들고 있지도 로그에 쓰지도 않는다. 이름 글은 영문·숫자·_- 32자까지만 받는다
+const PLAN_WORDS = { pro: 'Pro', max: 'Max', team: 'Team', enterprise: 'Enterprise', free: 'Free' };
+const safeWord = (v) => (typeof v === 'string' && /^[A-Za-z0-9_ -]{1,32}$/.test(v.trim()) ? v.trim().toLowerCase() : '');
+const titled = (s) => PLAN_WORDS[s] || s.split(/[_\s-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+// 요금제 이름: planTier max_20x → "Max 20x", 그 밖은 subscriptionType(pro → "Pro"), 없으면 planTier를 낱말로 | null
+export function claudePlanLabel(subscriptionType, planTier) {
+  const tier = safeWord(planTier), sub = safeWord(subscriptionType);
+  const m = /^max_(\d+)x$/.exec(tier);
+  if (m) return `Max ${m[1]}x`;
+  if (sub) return titled(sub);
+  return tier ? titled(tier) : null;
+}
+// claude auth status --json 출력 → { plan } | null(읽지 못함). 로그인하지 않았거나 claude.ai 구독 로그인이 아니면(API 키 등) plan: null
+export function claudePlanOf(stdout) {
+  let o; try { o = typeof stdout === 'string' ? JSON.parse(stdout) : stdout; } catch { return null; }
+  if (!isObj(o)) return null;
+  if (o.loggedIn === false) return { plan: null };
+  if (typeof o.authMethod === 'string' && o.authMethod !== 'claude.ai') return { plan: null };
+  return { plan: claudePlanLabel(o.subscriptionType, o.planTier) };
 }
 
 // 잔액 읽개(bin/atrium-balance.mjs) 출력(한 줄에 JSON 하나) → [구독 값]. 키 값은 읽개가 내지 않고 판도 받지 않는다(숫자·통화·오류 꼴만 받는다)
@@ -185,6 +208,17 @@ export async function probeClaude({ command = 'claude', dir, projectsDir = path.
   let o; try { o = JSON.parse(r.out); } catch { return null; }
   if (!isObj(o) || o.is_error || (num(o.num_turns) && o.num_turns > 0)) return null; // 모델 턴이 돌았으면(/usage가 명령으로 읽히지 않음) 버린다
   return claudeProbeUsageOf(o.result, now());
+}
+// P414: claude auth status --json → { plan } | null. 작업 폴더는 /usage 탐침과 같은 판 폴더(빈 프로젝트 폴더가 생기면 치운다)
+export const CLAUDE_PLAN_ARGS = Object.freeze(['auth', 'status', '--json']);
+export async function probeClaudePlan({ command = 'claude', dir = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = 30000, run = runOnce } = {}) {
+  const cwd = dir ? path.join(dir, 'claude') : undefined;
+  if (cwd) fs.mkdirSync(cwd, { recursive: true });
+  let r;
+  try { r = await run(command, [...CLAUDE_PLAN_ARGS], { cwd, env, timeoutMs, shell: false }); }
+  finally { if (cwd && projectsDir) removeIfEmptyTree(path.join(projectsDir, claudeProjectDirName(cwd))); }
+  if (!r || r.code !== 0) return null;
+  return claudePlanOf(r.out);
 }
 // secret-run으로 잔액 읽개를 띄운다 → [구독 값] | null(grant가 없거나 실패). secretRun = { ps1 } 또는 { argv: [실행 파일, ...앞 인자] }(시험용 가짜)
 //   Windows: powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File <secret-run.ps1> <grant> -- <node> <읽개>, 자식 env에서 PSModulePath를 뺀다
