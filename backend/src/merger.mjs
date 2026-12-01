@@ -22,7 +22,7 @@ import { ensureAtriumDir, excludeFileOf } from './doc-check.mjs';
 import { DEFAULTS, PERMISSION_MODES, EFFORTS, SETTINGS, resolveBotSettings } from './settings.mjs';
 import { APPROVAL_ARGS } from './branch.mjs'; // P287: 종류마다 받는 승인 방식
 import { workspaceNames } from './workspaces.mjs';
-import { clip } from './text.mjs';
+import { clip, dropBoardHead } from './text.mjs';
 import { findItem } from './plan.mjs'; // P510: 보고 합치기 일 글의 마일스톤 기준 줄
 import { recordLines } from './records.mjs';
 
@@ -75,8 +75,8 @@ export function homeNoteOf(child, name, { gone = false } = {}) {
   const h = child && child.rt && child.rt.home; if (!h) return null;
   const now = (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || child.cwd || '?';
   return gone
-    ? `[Atrium 보드] @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})가 없어 merger에 맡기지 못했다. done 때 @${name}은 ${slash(now)}에서 돌았다(그 폴더는 ${h.branch || '그 브랜치'}가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 병합을 맡긴다.`
-    : `[Atrium 보드] done 때 @${name}은 ${slash(now)}(워크트리 아님)에서 돌았다. 판은 @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})로 병합을 판정했다.`;
+    ? `[Atrium] @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})가 없어 merger에 맡기지 못했다. done 때 @${name}은 ${slash(now)}에서 돌았다(그 폴더는 ${h.branch || '그 브랜치'}가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 병합을 맡긴다.`
+    : `[Atrium] done 때 @${name}은 ${slash(now)}(워크트리 아님)에서 돌았다. 판은 @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})로 병합을 판정했다.`;
 }
 
 export function readMergerGuide(file = MERGER_GUIDE_FILE) { try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { return '(merger 안내 파일을 읽지 못했다: ' + e.message + ')'; } }
@@ -226,18 +226,18 @@ export function discardJobText(x) {
 }
 export function discardHeader({ unitId, child }) {
   return [
-    '[Atrium 보드] 관계: 너는 이 워크스페이스의 merger다. 아래는 사람이 판에서 맡긴 @' + child + '의 워크트리 치우기 일 ' + unitId + '이다(병합하지 않는다. 지금 일: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium 보드] 아래 명령만 하고 ' + BT + 'atrium done ok "치움 <워크트리>"' + BT + '로 닫는다. 지우지 못했으면(잠김, 변경 있음 등) 더 하지 말고 ' + BT + 'atrium done failed "못 치움: <까닭>"' + BT + '. 보드가 git으로 확인하고 사람에게 알린다.',
-    '[Atrium 보드] 다른 워크트리·브랜치는 건드리지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '.',
+    '[Atrium] 관계: 너는 이 워크스페이스의 merger다. 아래는 사람이 판에서 맡긴 @' + child + '의 워크트리 치우기 일 ' + unitId + '이다(병합하지 않는다. 지금 일: ' + BT + 'atrium item' + BT + ').',
+    '[Atrium] 아래 명령만 하고 ' + BT + 'atrium done ok "치움 <워크트리>"' + BT + '로 닫는다. 지우지 못했으면(잠김, 변경 있음 등) 더 하지 말고 ' + BT + 'atrium done failed "못 치움: <까닭>"' + BT + '. 보드가 git으로 확인하고 사람에게 알린다.',
+    '[Atrium] 다른 워크트리·브랜치는 건드리지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '.',
   ].join('\n');
 }
 // 합치기 일 머리(세 줄, 판 알림 꼴). 첫 줄은 text.mjs RELATION_LINE 꼴이라 카드에는 아래 할 일만 지시로 보인다
 // P510: review = 보고 합치기 일(둘째 줄에 고칠 것 길이 붙는다). 그 밖은 그대로
 export function mergeHeader({ unitId, parent, child, review = false }) {
   return [
-    '[Atrium 보드] 관계: 너는 이 워크스페이스의 merger다. 아래는 @' + parent + '가 맡긴 @' + child + '의 결과를 합치는 일 ' + unitId + '이다(지금 일과 줄 선 일 수: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium 보드] 끝나면 ' + BT + 'atrium done ok "합침 <해시> …"' + BT + '(더 볼 것이 없다: 합쳤고 워크트리와 브랜치를 지웠다)나 ' + BT + 'atrium done failed "못 합침|합쳤지만 고침 필요|결정 필요: …"' + BT + '(부모가 봐야 한다: 워크트리를 남긴다)로 닫는다.' + (review ? ' 합치기 전에 지시와 견주어 시킨 것이 안 됐거나 시키지 않은 것을 바꿨거나 깨졌으면 ' + BT + 'atrium done failed --to worker "<고칠 것>"' + BT + '(보드가 @' + child + '에게 보낸다).' : ''),
-    '[Atrium 보드] 하위에게 지시하지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '(처음 일에는 아래에 붙였다).',
+    '[Atrium] 관계: 너는 이 워크스페이스의 merger다. 아래는 @' + parent + '가 맡긴 @' + child + '의 결과를 합치는 일 ' + unitId + '이다(지금 일과 줄 선 일 수: ' + BT + 'atrium item' + BT + ').',
+    '[Atrium] 끝나면 ' + BT + 'atrium done ok "합침 <해시> …"' + BT + '(더 볼 것이 없다: 합쳤고 워크트리와 브랜치를 지웠다)나 ' + BT + 'atrium done failed "못 합침|합쳤지만 고침 필요|결정 필요: …"' + BT + '(부모가 봐야 한다: 워크트리를 남긴다)로 닫는다.' + (review ? ' 합치기 전에 지시와 견주어 시킨 것이 안 됐거나 시키지 않은 것을 바꿨거나 깨졌으면 ' + BT + 'atrium done failed --to worker "<고칠 것>"' + BT + '(보드가 @' + child + '에게 보낸다).' : ''),
+    '[Atrium] 하위에게 지시하지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '(처음 일에는 아래에 붙였다).',
   ].join('\n');
 }
 // 하위 일 머리 셋째 줄 끝(브랜치에서 일하는 하위, 기능이 꺼지지 않은 워크스페이스)
@@ -245,14 +245,14 @@ export const MERGE_CHILD_TAIL = '브랜치에서 일했으면 done ok 뒤 보드
 // P510: 고칠 것 일(merge_fix) 머리 셋째 줄 끝
 export const fixTail = ({ round, rounds }) => 'merger가 고칠 것을 보냈다(' + round + '/' + rounds + '). 고쳐 커밋한 뒤 ' + BT + 'atrium done ok' + BT + '로 다시 닫는다(같은 merger가 다시 본다).';
 // P510: 고칠 것 일이 열린 고리의 다른 일이 done ok로 닫혔다(병합을 따로 맡기지 않는다: 한 고리에 열린 것 하나)
-export const fixOpenLine = ({ fix, child }) => '[Atrium 보드] @' + child + '의 이 브랜치에는 merger가 돌려보낸 고칠 것 일 ' + fix + '이 열려 있어 병합을 따로 맡기지 않았다. 그 일이 done ok로 닫히면 merger가 이 커밋까지 함께 본다.';
+export const fixOpenLine = ({ fix, child }) => '[Atrium] @' + child + '의 이 브랜치에는 merger가 돌려보낸 고칠 것 일 ' + fix + '이 열려 있어 병합을 따로 맡기지 않았다. 그 일이 done ok로 닫히면 merger가 이 커밋까지 함께 본다.';
 // P510: 붙잡힌 병합(맡긴 세션이 받는 글)
 export function heldText({ held, merger, child, src, unitId, round, rounds, lane, text, report, why }) {
   const where = '일 ' + src + (lane ? '(레인 #' + lane.no + ' ' + lane.items.join(', ') + ')' : '');
   const head = held === 'cap'
-    ? '[Atrium 보드] 병합에서 남은 것: merger @' + merger + '가 @' + child + '의 ' + where + '에 또 고칠 것을 냈지만 상한(' + rounds + '번)에 닿아 @' + child + '에게 보내지 않았다. 병합을 붙잡아 두었다.'
-    : '[Atrium 보드] merger @' + merger + '가 @' + child + '의 ' + where + '에 고칠 것을 냈지만(' + round + '/' + rounds + ') ' + why + '. 병합을 붙잡아 두었다.';
-  const pick = '[Atrium 보드] 고르기: 그대로 합치기 ' + BT + 'atrium merge go ' + unitId + ' --why "<까닭>"' + BT + ', 다시 맡기기 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + (lane ? ' --item ' + lane.items.join(',') : '') + BT + '(새 일이라 merger가 다시 본다), 또는 사람에게 묻기(' + BT + 'atrium ask' + BT + ').';
+    ? '[Atrium] 병합에서 남은 것: merger @' + merger + '가 @' + child + '의 ' + where + '에 또 고칠 것을 냈지만 상한(' + rounds + '번)에 닿아 @' + child + '에게 보내지 않았다. 병합을 붙잡아 두었다.'
+    : '[Atrium] merger @' + merger + '가 @' + child + '의 ' + where + '에 고칠 것을 냈지만(' + round + '/' + rounds + ') ' + why + '. 병합을 붙잡아 두었다.';
+  const pick = '[Atrium] 고르기: 그대로 합치기 ' + BT + 'atrium merge go ' + unitId + ' --why "<까닭>"' + BT + ', 다시 맡기기 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + (lane ? ' --item ' + lane.items.join(',') : '') + BT + '(새 일이라 merger가 다시 본다), 또는 사람에게 묻기(' + BT + 'atrium ask' + BT + ').';
   const out = [head, pick];
   if (text && String(text).trim()) out.push('', '## merger의 글', String(text).replace(/\s+$/, ''));
   if (report) out.push('', '기록 ' + report);
@@ -265,13 +265,13 @@ const reportOf = (records) => (records && records.files && records.files.length 
 
 // merger가 failed로 닫은 글 끝에 붙는 줄(부모가 받는다)
 export function mergeFailLines({ child, worktree, branch, merger }) {
-  return ['[Atrium 보드] @' + merger + '가 합치지 못했거나 고침이 필요하다. @' + child + '는 재운 채 둔다(워크트리 ' + slash(worktree) + ', 브랜치 ' + branch + '). 고칠 것은 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + BT + '로 다시 시킨다(깨어나 같은 워크트리에서 잇는다). 다 고쳐 done ok가 오면 보드가 다시 merger에게 맡긴다.'];
+  return ['[Atrium] @' + merger + '가 합치지 못했거나 고침이 필요하다. @' + child + '는 재운 채 둔다(워크트리 ' + slash(worktree) + ', 브랜치 ' + branch + '). 고칠 것은 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + BT + '로 다시 시킨다(깨어나 같은 워크트리에서 잇는다). 다 고쳐 done ok가 오면 보드가 다시 merger에게 맡긴다.'];
 }
 // P275: merger가 ok로 닫았지만 판이 git으로 보니 합칠 브랜치에 하위의 끝 커밋이 없다(또는 읽지 못했다). failed와 같이 다루며 부모가 받는 글 맨 앞에 붙는 줄
 export function mergeUnverifiedLine({ merger, child, tip, target, hash, contains }) {
   return contains === false
-    ? '[Atrium 보드] @' + merger + '가 done ok로 닫았지만 보드가 확인하니 합칠 브랜치 ' + target + '(' + short(hash) + ')에 @' + child + '의 끝 커밋 ' + short(tip) + '이 없다. 합쳐지지 않은 것으로 본다.'
-    : '[Atrium 보드] @' + merger + '가 done ok로 닫았지만 보드가 합칠 브랜치 ' + target + '에 @' + child + '의 끝 커밋 ' + short(tip) + '이 들어갔는지 git으로 확인하지 못했다. 합쳐지지 않은 것으로 본다.';
+    ? '[Atrium] @' + merger + '가 done ok로 닫았지만 보드가 확인하니 합칠 브랜치 ' + target + '(' + short(hash) + ')에 @' + child + '의 끝 커밋 ' + short(tip) + '이 없다. 합쳐지지 않은 것으로 본다.'
+    : '[Atrium] @' + merger + '가 done ok로 닫았지만 보드가 합칠 브랜치 ' + target + '에 @' + child + '의 끝 커밋 ' + short(tip) + '이 들어갔는지 git으로 확인하지 못했다. 합쳐지지 않은 것으로 본다.';
 }
 // P275: merger 종류 고르기(순수). 설정 종류가 설치돼 있으면(또는 판이 설치 목록을 모르면) 설정대로, 아니면 설치된 하네스 가운데 MERGER_FALLBACKS 차례로. 없으면 null
 //   kinds: adapter.agentKinds()의 [{ kind, installed }]. 설정 모델이 Claude 기본 모델인데 종류가 Claude가 아니면 모델을 넘기지 않는다(그 하네스의 기본 모델)
@@ -319,7 +319,7 @@ export function noKindWhy({ set = {}, kinds = [] } = {}) {
   return 'merger를 띄울 하네스가 이 PC에 설치돼 있지 않다(설정 종류 ' + (String(set.mergerKind || '').trim() || 'claude') + ', Claude Code와 Codex도 없음. 판이 읽은 하네스 목록: ' + (kindsLine(kinds) || '없음') + ')';
 }
 // 부모에게 돌려보낼 때(merger를 띄우지 못함) 붙는 줄
-export const mergeFallbackLine = (why) => '[Atrium 보드] 보드가 이 결과를 merger에게 맡기지 못해 너에게 그대로 보낸다(' + why + '). 지금처럼 네가 합친다.';
+export const mergeFallbackLine = (why) => '[Atrium] 보드가 이 결과를 merger에게 맡기지 못해 너에게 그대로 보낸다(' + why + '). 지금처럼 네가 합친다.';
 // 부모의 atrium items에 보이는 합치기 상태
 // P510: 보고 합치기로 돌려보냈으면 fixing, 붙잡혔으면 held(넘김·새 일로 갈음되면 failed와 같이)
 export const reviewHeld = (mu) => { const r = mu && mu.meta && mu.meta.review; return !!(r && r.verdict === 'held' && !r.go && !r.superseded); };
@@ -362,7 +362,7 @@ export function summaryLine(u) {
 // 부모 하나에게 가는 정리 알림(순수). extra: 문서 규칙 꼬리 줄
 export function mergeSummaryText({ merger, units, extra = [] }) {
   const ok = units.filter((u) => u.status !== 'failed').length; const bad = units.length - ok;
-  const head = '[Atrium 보드] 병합 정리: @' + merger + '가 닫히기 전에 합친 것 ' + ok + '개' + (bad ? ', 실패 ' + bad + '개' : '');
+  const head = '[Atrium] 병합 정리: @' + merger + '가 닫히기 전에 합친 것 ' + ok + '개' + (bad ? ', 실패 ' + bad + '개' : '');
   return [head, ...units.map(summaryLine), ...(extra.length ? ['', ...extra] : [])].join('\n');
 }
 
@@ -743,7 +743,7 @@ export class Merger {
         else {
           const parent = b.sessions.get(src.from);
           if (parent && !parent.closedAt && b.queue) {
-            const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium 보드] 검증 봇을 걷어 붙잡혀 있던 이 보고를 그대로 보낸다.'] }));
+            const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium] 검증 봇을 걷어 붙잡혀 있던 이 보고를 그대로 보낸다.'] }));
             st.updateTry(tr.id, { claimedBy: 'queue', noticeDeliveryId: d.deliveryId }); path = 'parent';
           } else st.updateTry(tr.id, { claimedBy: 'record' });
         }
@@ -835,7 +835,7 @@ export class Merger {
       // P275: ok라 했지만 합칠 브랜치에 커밋이 없다(또는 확인하지 못했다): failed와 같이. 하위는 재운 채 두고 부모에게 알린다
       const c = check || { hash: null, contains: null };
       const line = mergeUnverifiedLine({ merger: mergerName, child: m.child || '?', tip: m.tip, target: m.target, hash: c.hash, contains: c.contains });
-      st.updateUnit(unit.id, { meta: { ...m, summary: 'pending', merger: mergerName, failed: { at: Date.now(), line: clip(line.replace(/^\[Atrium 보드\] /, ''), 200), unverified: true, said: clip(firstLine, 200), hash: c.hash, contains: c.contains } } });
+      st.updateUnit(unit.id, { meta: { ...m, summary: 'pending', merger: mergerName, failed: { at: Date.now(), line: clip(dropBoardHead(line), 200), unverified: true, said: clip(firstLine, 200), hash: c.hash, contains: c.contains } } });
       try { st.addEvent(caller.sessionId, 'merge_unverified', { unitId: unit.id, target: m.target, tip: m.tip, hash: c.hash, contains: c.contains }); } catch {}
       try { st.addNews({ sessionId: caller.sessionId, name: mergerName, at: Date.now(), kind: 'merge', task: '병합: @' + (m.child || '?'), text: '@' + (m.child || '?') + ' 병합 확인 실패: 끝 커밋 ' + short(m.tip) + (c.contains === false ? '이 ' + m.target + '(' + short(c.hash) + ')에 없다' : '을 ' + (m.target || '?') + '에서 확인하지 못했다'), result: 'failed' }); } catch (e) { this.log('merge news ' + e.message); }
       this.log('merge ' + unit.id + ' ok by ' + mergerName + ' but not on ' + m.target + ' (contains ' + c.contains + ')');
@@ -936,7 +936,7 @@ export class Merger {
     // 합칠 것이 없다(워커가 닫혔거나 판정이 바뀜): 맡긴 세션에게 원래 done 글과 넘김 한 줄
     const parent = this.b.sessions.get(mu.from);
     if (!src || !tr || !parent || !this.b.queue) return { unit: mu.id, src: src ? src.id : null, path: 'record' };
-    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium 보드] 붙잡힌 병합을 넘겼지만 병합 일에 브랜치·끝 커밋이 적혀 있지 않아 합칠 것이 없다: 직접 본다.'] }));
+    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium] 붙잡힌 병합을 넘겼지만 병합 일에 브랜치·끝 커밋이 적혀 있지 않아 합칠 것이 없다: 직접 본다.'] }));
     return { unit: mu.id, src: src.id, path: 'parent', deliveryId: d.deliveryId };
   }
   // P510: 워커가 닫을 때 판이 기록한 브랜치·끝 커밋·워크트리로 만든 병합 계획(잠든 워커를 다시 판정하지 않는다: 잠든 하위의 지금 폴더는 띄운 폴더라

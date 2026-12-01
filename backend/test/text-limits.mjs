@@ -81,6 +81,7 @@ export const LIMITS = [
   { id: 'p181-harness', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'harness', op: '<=', steps: [
     [1217, 'P180 뒤 누적(P284 566, P286 674, P292 700, P295 739, P334 767, P360 845, P364 913, P368 1004, P384 1072→1217)'],
     [100, 'P396: 판 예약 한 줄(SCHEDULE_RULE_PLAIN, 1315자)'],
+    [20, 'P416: 판 알림 머리 [Atrium]과 옛 머리 [Atrium 보드](1331자)'],
   ] },
   { id: 'p334-record', test: 'p334.test.mjs', name: 'P334 안내문 한 줄', subject: 'record', op: '<', steps: [
     [160, 'P334: 일 기록 한 줄은 짧게'],
@@ -95,10 +96,14 @@ export const LIMITS = [
 ];
 
 // 상한 값(steps의 합). 시험은 이 값으로 비교한다: op가 '<'면 value < limitOf(id), '<='면 value <= limitOf(id)
-export function limitOf(id) {
+// P416 언어별 상한: lang은 그 글의 언어(ko 기본: 지금까지의 상한은 모두 한국어 글을 잰 값). 영어 글의 상한은 항목에 stepsEn([바이트·자, '단위: 까닭'])으로 따로 둔다
+//   (스킬은 바이트라 영어가 대개 작고, 안내문은 글자 수라 영어가 2배 안팎 길다). 영어 글을 만든 단위(U2)가 옮긴 뒤 잰 값에 지금과 같은 여유를 두어 더한다
+export function limitOf(id, lang = 'ko') {
   const l = LIMITS.find((x) => x.id === id);
   if (!l) throw new Error(`text-limits: 없는 상한 ${id}`);
-  return l.steps.reduce((a, [n]) => a + n, 0);
+  const steps = lang === 'en' ? l.stepsEn : l.steps;
+  if (!steps) throw new Error(`text-limits: ${id}에 ${lang} 상한(stepsEn)이 없다`);
+  return steps.reduce((a, [n]) => a + n, 0);
 }
 
 // 지금 글을 잰다(시험이 재는 길 그대로). skill-file은 p8처럼 임시 폴더에 플러그인을 써서 SKILL.md를 읽는다

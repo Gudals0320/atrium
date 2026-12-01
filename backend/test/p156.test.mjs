@@ -145,12 +145,12 @@ test('P156 atrium child --peer: 계보는 남고 관계는 동료(출처 agent),
   assert.ok(b.queued[0].text.endsWith('\n\ndo it'));
   const peer = await b.branch.spawnChild(lead, { name: 'p1', peer: true, prompt: 'crawl the site', wait: false });
   assert.equal(peer.relation, 'peer'); assert.equal(peer.role, '동료'); assert.match(peer.relationText, /^동료/);
-  assert.match(peer.notice, /\[Atrium 보드\] 동료: `@p1`.*하위 워커가 아니다/);
+  assert.match(peer.notice, /\[Atrium\] 동료: `@p1`.*하위 워커가 아니다/);
   const p1 = byName(b, 'p1');
   assert.equal(p1.parentSessionId, lead.sessionId, '계보는 남는다');
   assert.deepEqual(b.store.relationRows().map((r) => [r.a, r.b, r.relation, r.source]), [[lead.sessionId, p1.sessionId, 'peer', 'agent']]);
   const q = b.queued.find((x) => x.sid === p1.sessionId).text;
-  assert.match(q, /^\[Atrium 보드\] 관계: 너는 @lead의 동료다\(하위 워커가 아니다\)\. .*atrium prompt lead "<글>"/); // P204: 결과 공유 대신 보낼 때(다섯 경우)
+  assert.match(q, /^\[Atrium\] 관계: 너는 @lead의 동료다\(하위 워커가 아니다\)\. .*atrium prompt lead "<글>"/); // P204: 결과 공유 대신 보낼 때(다섯 경우)
   assert.ok(q.endsWith('\n\ncrawl the site'));
   // 연결 기록: 지시는 원래 글, 꼬리표
   const l = b.store.linkByPair(lead.sessionId, p1.sessionId);
@@ -340,7 +340,7 @@ test('P156 계약과 안내: 계약 3, relate 동사·child --peer·me/children/
   assert.match(sk, /## 관계 고르기/); assert.match(sk, /동료\(`--peer`\): 협력·동료·같이·파트너/); assert.match(sk, /atrium relate <이름> sub\|peer\|none\|auto/);
   assert.match(sk, /- 연결: `atrium me`가 상위·동료·하위·독립.*\n- 헤드:/, '연결 줄과 헤드 줄이 붙어 있던 것을 떼었다');
   assert.match(BOARD_SYSTEM_PROMPT, /세션을 띄울 때 관계를 고른다: 협력·동료·같이·파트너면 `atrium child <이름> --peer`/);
-  assert.match(BOARD_SYSTEM_PROMPT, /"\[Atrium 보드\] 관계:" 줄이 너의 관계와 보고 방식이다/);
+  assert.match(BOARD_SYSTEM_PROMPT, /"\[Atrium\] 관계:" 줄이 너의 관계와 보고 방식이다/);
   // 알림·관계 줄 글
   assert.match(relationLine('a', 'b', { relation: 'sub', up: 'a' }, 'user'), /^@b는 이제 너의 하위 워커다\(사람이 판에서 정함\)/);
   assert.match(relationLine('a', 'b', { relation: 'sub', up: 'b' }, 'lead'), /^너는 이제 @b의 하위 워커다\(@lead가 정함\)/);

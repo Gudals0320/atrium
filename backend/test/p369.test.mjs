@@ -128,7 +128,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
   const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
   // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
-  const isSum = (d) => /^\[Atrium 보드\] 병합 정리: /.test(d.text);
+  const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
   const sumS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter(isSum);
   const stop = async () => { b.stopped = true; await b.sdk.stopAll(); b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
@@ -311,8 +311,8 @@ test('P369 세션 닫힘 → 보낸 세션마다 잃음 알림 하나("글 n개"
     b.closeSession(xs, 'test');
     await until(() => lostTo(b, L).length === 1 && lostTo(b, L2).length === 1);
     const n = lostTo(b, L)[0].text;
-    assert.match(n, /^\[Atrium 보드\] @x에게 보낸 글 5개가 들어가지 않았다\(cancelled: session closed\)\. 첫 글: "글 0"\. @x는 닫혔다/);
-    assert.match(lostTo(b, L2)[0].text, /^\[Atrium 보드\] @x에게 보낸 글\("다른 보낸 쪽의 글"\)이 들어가지 않았다/, '하나면 옛 꼴');
+    assert.match(n, /^\[Atrium\] @x에게 보낸 글 5개가 들어가지 않았다\(cancelled: session closed\)\. 첫 글: "글 0"\. @x는 닫혔다/);
+    assert.match(lostTo(b, L2)[0].text, /^\[Atrium\] @x에게 보낸 글\("다른 보낸 쪽의 글"\)이 들어가지 않았다/, '하나면 옛 꼴');
     // 닫힌 세션에 늦게 끝난 전달(판 밖에서 넣은 글)도 같은 쌍이면 다시 알리지 않는다
     b.queue.enqueue(xs.sessionId, '늦은 글', { origin: { kind: 'agent', session: L.sessionId } });
     await tick(1200);

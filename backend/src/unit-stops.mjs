@@ -66,7 +66,7 @@ export function stopLine({ child, unitId, spec, why, detail = null }) {
 // 상위가 받는 글(판 알림 꼴이라 상위 카드의 마지막 지시가 되지 않는다)
 export function stopNoticeText(lines) {
   const ls = lines.map((l) => (typeof l === 'string' ? l : l.line));
-  const head = ls.length === 1 ? [`[Atrium 보드] 맡긴 일이 멈췄다: ${ls[0]}`] : ['[Atrium 보드] 맡긴 일이 멈췄다.', ...ls.map((l) => `- ${l}`)];
+  const head = ls.length === 1 ? [`[Atrium] 맡긴 일이 멈췄다: ${ls[0]}`] : ['[Atrium] 맡긴 일이 멈췄다.', ...ls.map((l) => `- ${l}`)];
   const exited = lines.some((l) => l && l.why === 'exited') ? ' 셸만 남은(종료) 세션에는 다시 시키지 않는다: 새 하위(`atrium child`)로 맡긴다.' : ''; // P216
   return [...head, `할 수 있는 것: 화면 보기 \`atrium read <이름>\`, 다시 시키기 \`atrium prompt <이름> "<할 일>"\`, 사람이 답해야 하면 사람에게 알린다. 이 일을 기다리며 폴링하지 않는다.${exited}`].join('\n');
 }

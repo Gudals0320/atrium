@@ -192,7 +192,7 @@ test('P398 옮겨 싣기: 먼 깨우기(25분) → /exit → 창의 줄과 맞�
     assert.equal(x.s.rt.schedLast.why, 'carried', '다시 뜰 때 두 번 걸지 않게');
     assert.ok(x.events.some((e) => e.kind === 'sched_carried' && e.data.n === 1));
     x.engine.tick(a[0].dueAt + 1000);
-    assert.match(x.sent[0].text, /^\[Atrium 보드\] 예약 #\d+\(잠들기 전 ScheduleWakeup, .*\): reply WOKE-C2$/, '그 시각에 머리 붙인 같은 글');
+    assert.match(x.sent[0].text, /^\[Atrium\] 예약 #\d+\(잠들기 전 ScheduleWakeup, .*\): reply WOKE-C2$/, '그 시각에 머리 붙인 같은 글');
   } finally { x.close(); }
 });
 

@@ -1,7 +1,7 @@
 // P204: 동료 소식. 동료(관계 peer) 세션끼리 결과를 메시지로 보고하지 않고, 판이 세션마다 한 일을 한 줄씩 남겨 두면 필요할 때 읽는다.
 // 표는 store-news.mjs. 누구에게도 보내지 않고 누구도 깨우지 않는다(전달 대기열을 쓰지 않는다).
 // - 턴 끝(turn): 세션의 턴이 끝날 때마다(working → ready·error, 압축만 한 턴은 빼고) 카드가 보이는 마지막 일(rt.lastPrompt) 한 줄 + 마지막 답 첫 줄.
-//   판 알림([Atrium 보드] 글)으로 시작한 턴은 일로 치지 않는다: 판 알림은 rt.lastPrompt를 바꾸지 않으므로(state.mjs, backend 전달 확인),
+//   판 알림([Atrium] 글)으로 시작한 턴은 일로 치지 않는다: 판 알림은 rt.lastPrompt를 바꾸지 않으므로(state.mjs, backend 전달 확인),
 //   마지막 일이 앞 기록과 같은 때(prompt_at이 같다)의 턴은 적지 않는다. 같은 일·같은 답도 거듭 적지 않는다.
 //   hook이 없는 종류는 턴이 끝난 뒤 판이 화면에서 답을 고르므로(screenAnswer) 그 답을 answerGraceMs까지 기다린다.
 // - done: atrium done으로 닫은 일(값 + 보고 첫 줄, 일의 첫 줄).

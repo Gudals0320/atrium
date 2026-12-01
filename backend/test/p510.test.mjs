@@ -271,6 +271,12 @@ async function c2Scenario(m, kind) {
     return { header: N(w.texts[0]), lead: x.toS(lead).map((d) => N(d.text)).sort(), merger: N((x.store.db.prepare("SELECT text FROM deliveries WHERE text LIKE '%합치는 일%'").all().map((r) => r.text))), units, tries, events, log: x.workLog(planId).map(N), _mg: !!mg };
   } finally { await x.stop(); }
 }
+// P416: 판 알림 머리만 [Atrium]으로 바뀌었다(옛 [Atrium 보드]). 양쪽 머리를 맞춘 뒤 견준다(머리 밖은 고치기 전과 바이트로 같다). 정렬해 둔 칸은 맞춘 뒤 다시 정렬
+const C2_SORTED = new Set(['lead', 'units', 'tries', 'events']);
+function headSame(v, f) {
+  const t = JSON.parse(JSON.stringify(v ?? null).split('[Atrium 보드]').join('[Atrium]'));
+  return C2_SORTED.has(f) && Array.isArray(t) ? [...t].sort() : t;
+}
 test('P510 C2 보고 합치기를 끈 저장소: 워커 머리·병합 일 글·merger 안내·닫는 값·정리 알림·이벤트·레인 기록이 7f5e33e4(검증 봇 꺼짐)와 바이트로 같다. 옛 check.json·review false도 같다', async () => {
   if (process.env.P510_GEN) {
     const old = await mods(pathToFileURL(path.resolve(process.env.P510_GEN) + path.sep));
@@ -282,7 +288,7 @@ test('P510 C2 보고 합치기를 끈 저장소: 워커 머리·병합 일 글·
   for (const [k, base] of [['off-item', 'off-item'], ['off-noitem', 'off-noitem'], ['checkjson-item', 'off-item'], ['review-off', 'off-item']]) {
     const now = await c2Scenario(M, k);
     assert.ok(now.merger.includes('# merger 안내') && !now.merger.includes('## 보고 합치기'), k + ': 안내는 그대로');
-    for (const f of Object.keys(before[base])) assert.deepEqual(now[f], before[base][f], k + ' ' + f);
+    for (const f of Object.keys(before[base])) assert.deepEqual(headSame(now[f], f), headSame(before[base][f], f), k + ' ' + f);
   }
 });
 
@@ -303,7 +309,7 @@ test('P510 C3 켠 저장소(실제 조립 차례): 병합 일 글에 맡긴 글�
     const [r1, r2] = seen; const src = x.units('prompt')[0];
     const base = G(x.dir, 'rev-list', '--max-parents=0', 'dev'); // 맡길 때의 갈라진 곳(init)
     assert.equal(r1.u.meta.review.base, base);
-    for (const want of ['[Atrium 보드] 관계: 너는 이 워크스페이스의 merger다', 'atrium done failed --to worker "<고칠 것>"', '## 보고 합치기(1번째로 본다, 고칠 것은 2번까지)', 'diff --stat ' + base + '..' + r1.u.meta.tip, '지시서 파일이 없다: 맡긴 글을 아래에 실었다.', '## 마일스톤 M1 이음의 기준', 'M1.c1 [open] 지시서가 남는다', '## 맡긴 글(@lead → @w1)', 'w1의 일: 고쳐라', '# merger 안내', '## 보고 합치기\n\n이 저장소는 보고 합치기를 켰다']) assert.ok(r1.t.includes(want), want);
+    for (const want of ['[Atrium] 관계: 너는 이 워크스페이스의 merger다', 'atrium done failed --to worker "<고칠 것>"', '## 보고 합치기(1번째로 본다, 고칠 것은 2번까지)', 'diff --stat ' + base + '..' + r1.u.meta.tip, '지시서 파일이 없다: 맡긴 글을 아래에 실었다.', '## 마일스톤 M1 이음의 기준', 'M1.c1 [open] 지시서가 남는다', '## 맡긴 글(@lead → @w1)', 'w1의 일: 고쳐라', '# merger 안내', '## 보고 합치기\n\n이 저장소는 보고 합치기를 켰다']) assert.ok(r1.t.includes(want), want);
     assert.deepEqual(r1.u.meta.review.lane.items, ['M1.1']);
     const fx = x.units('merge_fix')[0];
     assert.equal(fx.to, w.sessionId); assert.equal(fx.from, lead.sessionId); assert.equal(fx.spec, '고칠 것: w1.txt에 시험이 없다. 시험을 더한다.');
@@ -335,11 +341,11 @@ test('P510 C4 같은 고리의 두 번째 고칠 것은 워커에게 보내지 �
   x.acts.merger = async (u) => { n++; if (n <= 2) return ['failed', '고칠 것 ' + n + ': 지시와 다르다', 'worker']; G(x.dir, 'merge', '--no-ff', '-q', '-m', 'm', u.meta.branch); return ['ok', '합침 ' + G(x.dir, 'rev-parse', 'HEAD')]; };
   try {
     await assign(x, lead, w);
-    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 15000 });
+    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')), { timeoutMs: 15000 });
     const [mu1, mu2] = x.units('merge');
     assert.equal(x.units('merge_fix').length, 1, '두 번째 고칠 것은 워커에게 가지 않는다');
     assert.deepEqual([mu2.meta.review.verdict, mu2.meta.review.held, mu2.meta.review.round, mu2.status], ['held', 'cap', 2, 'failed']);
-    const held = x.toS(lead).find((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')).text;
+    const held = x.toS(lead).find((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')).text;
     for (const want of ['상한(2번)', 'atrium merge go ' + mu2.id + ' --why', '## merger의 글', '고칠 것 2: 지시와 다르다', '--item M1.1']) assert.ok(held.includes(want), want);
     await until(() => x.workLog(planId).includes('M1.1 @w1 결정 기다림(병합 상한)'));
     assert.equal(x.U().items(lead).items.find((r) => r.id === x.units('prompt')[0].id).merge.state, 'fixing', '처음 일은 고칠 것으로 닫힌 병합');
@@ -593,7 +599,7 @@ test('P510 C6 판을 다시 켜도 줄 선 병합·돌려보낸 고칠 것·붙�
     const r = await x.U().doneVerb(w, { result: 'ok', text: '고쳤다' });
     assert.equal(r.claimedBy, 'merger');
     await x.b.branch.merger.recover('t3');
-    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 10000 });
+    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')), { timeoutMs: 10000 });
     const mu2 = x.units('merge')[1]; assert.equal(mu2.meta.review.prev, mu1.id);
     await x.stop();
     ({ x, lead, w } = await again(ids));
@@ -733,7 +739,7 @@ test('P510 부모가 제 워크트리에 있고 하위가 잠들었다(지금 �
   x.acts.merger = async (u) => { n++; if (n <= 2) return ['failed', '고칠 것 ' + n, 'worker']; G(x.dir, 'merge', '--no-ff', '-q', '-m', 'm', u.meta.branch); return ['ok', '합침 ' + G(x.dir, 'rev-parse', 'HEAD')]; };
   try {
     await assign(x, lead, w);
-    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 15000 });
+    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')), { timeoutMs: 15000 });
     // 잠든 하위: 띄운 폴더가 부모의 워크트리라 /exit 뒤 hook·git 기록이 그 폴더(링크 워크트리)다. 제 워크트리는 P412 rt.home
     Object.assign(w, { cwd: pwt, git: { ...pgit } }); w.rt.cwd = slashP(pwt); w.rt.home = { path: slashP(wt), branch: 'worktree-w1' }; w.rt.sleep = { at: Date.now(), by: 'merge' };
     assert.equal(MG.workCwd(w), slashP(wt), '잠든 하위의 판정 폴더는 제 워크트리');
@@ -756,8 +762,8 @@ test('P510 살아남은 변이 막기: 붙잡힘 글은 맡긴 세션이 열려 
   x.acts.merger = async () => ['failed', '고칠 것', 'worker'];
   try {
     await assign(x, lead, w, { plan: '개편' });
-    await until(() => x.toS(owner).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 15000 });
-    assert.ok(!x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')));
+    await until(() => x.toS(owner).some((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')), { timeoutMs: 15000 });
+    assert.ok(!x.toS(lead).some((d) => d.text.startsWith('[Atrium] 병합에서 남은 것')));
     assert.equal(x.units('merge')[1].meta.review.heldTo, owner.sessionId);
   } finally { await x.stop(); }
 });

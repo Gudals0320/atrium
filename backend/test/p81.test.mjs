@@ -78,15 +78,15 @@ function mk(b, o) {
   b.sessions.set(s.sessionId, s);
   return s;
 }
-const notices = (b, s) => b.queued.filter((q) => q.sid === s.sessionId && /^\[Atrium 보드\]/.test(q.text) && q.text.includes(ME_LINE));
+const notices = (b, s) => b.queued.filter((q) => q.sid === s.sessionId && /^\[Atrium\]/.test(q.text) && q.text.includes(ME_LINE));
 
 // ---------- 알림 묶기(순수) ----------
 test('P81 알림 글: 한 줄이면 그대로, 여럿이면 목록. 끝에 atrium me(P263: "알겠다" 줄 없음)', () => {
   const one = noticeText(['@w1가 닫혔다(사람이 닫음).']);
-  assert.equal(one.split('\n')[0], '[Atrium 보드] @w1가 닫혔다(사람이 닫음).');
+  assert.equal(one.split('\n')[0], '[Atrium] @w1가 닫혔다(사람이 닫음).');
   assert.ok(one.endsWith(ME_LINE)); assert.ok(!one.includes('알겠다'));
   const two = noticeText(['a', 'b']).split('\n');
-  assert.deepEqual(two.slice(0, 3), ['[Atrium 보드] 연결이 바뀌었다.', '- a', '- b']);
+  assert.deepEqual(two.slice(0, 3), ['[Atrium] 연결이 바뀌었다.', '- a', '- b']);
   assert.equal(closeWhy('killed'), '사람이 닫음');
   assert.equal(closeWhy('pane exited'), '스스로 끝남');
   assert.equal(closeWhy('pane closed outside board'), '패널 사라짐');
@@ -274,7 +274,7 @@ test('P81 알림: 사람이 떼면 옛 부모와 뗀 세션에게, 하위 세션
   const toLead = notices(b, lead);
   assert.equal(toLead.length, 1, '부모의 턴은 하나');
   const t = toLead[0].text;
-  assert.match(t, /^\[Atrium 보드\] 연결이 바뀌었다\./);
+  assert.match(t, /^\[Atrium\] 연결이 바뀌었다\./);
   assert.match(t, /- @k1는 이제 너의 하위 세션이 아니다\(사람이 독립으로 둠\)\. 일을 시키지 마라\./);
   assert.match(t, /- @k2가 닫혔다\(사람이 닫음\)\./);
   assert.match(t, /- @k3가 닫혔다\(스스로 끝남\)\./);
@@ -282,7 +282,7 @@ test('P81 알림: 사람이 떼면 옛 부모와 뗀 세션에게, 하위 세션
   assert.ok(t.endsWith('지금 연결은 `atrium me`.')); assert.ok(!t.includes('알겠다'));
   const toK1 = notices(b, kids[0]);
   assert.equal(toK1.length, 1);
-  assert.equal(toK1[0].text.split('\n')[0], '[Atrium 보드] 너는 이제 @lead의 하위 세션이 아니다(사람이 독립으로 둠). 보고하지 않는다.');
+  assert.equal(toK1[0].text.split('\n')[0], '[Atrium] 너는 이제 @lead의 하위 세션이 아니다(사람이 독립으로 둠). 보고하지 않는다.');
   assert.ok(b.store.events({}).some((e) => e.kind === 'link_notice'));
   // child-kill이면 보내지 않는다
   const before = b.queued.length;

@@ -25,8 +25,8 @@ export function relationLine(me, other, rel, by) {
 // 띄울 때 첫 요청 앞에 붙이는 한 줄(관계에 맞는 보고 방식). 하위는 atrium done으로 닫고(P180부터 하위의 첫 요청은 일 머리 unitHeader),
 // 동료는 다섯 경우에만 보내고 결과는 보드의 동료 소식에 남는다(P204)
 export function relationHeader({ relation, parent }) {
-  if (relation === 'peer') return `[Atrium 보드] 관계: 너는 @${parent}의 동료다(하위 워커가 아니다). ${PEER_RULE} @${parent}에게 보낼 때는 \`atrium prompt ${parent} "<글>"\`(보드가 차례에 넣는다). 사람이 직접 물으면 사람에게 바로 답해도 된다.`;
-  return `[Atrium 보드] 관계: 너는 @${parent}의 하위 워커다. 맡은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫는다(일 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다).`;
+  if (relation === 'peer') return `[Atrium] 관계: 너는 @${parent}의 동료다(하위 워커가 아니다). ${PEER_RULE} @${parent}에게 보낼 때는 \`atrium prompt ${parent} "<글>"\`(보드가 차례에 넣는다). 사람이 직접 물으면 사람에게 바로 답해도 된다.`;
+  return `[Atrium] 관계: 너는 @${parent}의 하위 워커다. 맡은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫는다(일 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다).`;
 }
 
 export function installRelations(Branch) {

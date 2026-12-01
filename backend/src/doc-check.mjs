@@ -209,7 +209,7 @@ export function warnLine(res) {
   const more = ps.length > 2 ? ' 외 ' + (ps.length - 2) + '개' : '';
   // P334: 허락 밖 파일이 있으면 "일 결과면 .atrium/records/로"를 더한다(잘려도 이 꼬리는 남게)
   const tail = ps.some((p) => p.code === 'shape') ? SHAPE_TAIL : '';
-  let line = '[Atrium 보드] 문서 점검(막지 않는다): ' + head + more + '. 자세히: atrium docs';
+  let line = '[Atrium] 문서 점검(막지 않는다): ' + head + more + '. 자세히: atrium docs';
   if (line.length + tail.length > WARN_MAX) line = line.slice(0, WARN_MAX - tail.length - 1) + '…';
   return line + tail;
 }
@@ -217,10 +217,10 @@ export function warnLine(res) {
 // 판이 싣는 짧은 규칙. done 알림에 붙는다(지휘 세션이 처음 받는 done에는 RULES, 그 뒤로는 한 줄)
 // P346: 문서는 그것을 바꾼 코드가 합쳐진 뒤 지휘 세션이 고친다(문서 자리가 따로 받은 저장소일 수 있어 "같은 커밋"을 요구하지 않는다)
 export const DOC_FIX_WHEN = '문서는 그것을 바꾼 코드가 합쳐진 뒤 지휘 세션이 고친다';
-export const DOC_DONE_LINE = '[Atrium 보드] 문서: 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다(덧붙이지 않고 다시 쓴다, 코드가 합쳐진 뒤).';
+export const DOC_DONE_LINE = '[Atrium] 문서: 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다(덧붙이지 않고 다시 쓴다, 코드가 합쳐진 뒤).';
 export function docRules(dir = 'docs') {
   const d = dir === '.' ? '' : dir + '/';
-  return '[Atrium 보드] 문서 규칙(' + (d || '뿌리') + '): 문서는 내용의 지금 상태만 담고, 다시 쓰고 덧붙이지 않는다. '
+  return '[Atrium] 문서 규칙(' + (d || '뿌리') + '): 문서는 내용의 지금 상태만 담고, 다시 쓰고 덧붙이지 않는다. '
     + d + 'BRIEF.md = 왜·무엇·정한 것(정한 것 표 행 500자 이하, 바뀌면 그 행을 다시 쓴다), '
     + d + 'ARCH.md = 지금의 구조만(조율 값 없음), '
     + d + 'PLAN.md = 지금 / 다음 / 열린 결정만(정해지면 BRIEF 행, 끝난 일은 지운다). '
@@ -378,4 +378,4 @@ export function needsDocStart(root) {
   if (source || note || config.off || exists(path.join(root, DOCS_CONFIG))) return false;
   return !docPlace(root, config).present;
 }
-export const DOC_START_LINE = '[Atrium 보드] 이 저장소에는 살아 있는 문서가 없다. `atrium docs init`으로 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조)·PLAN(지금·다음·열린 결정) 틀을 만들고, CLAUDE.md는 짧은 규칙과 가리킴만 둔다(필요 없으면 `atrium docs off`).';
+export const DOC_START_LINE = '[Atrium] 이 저장소에는 살아 있는 문서가 없다. `atrium docs init`으로 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조)·PLAN(지금·다음·열린 결정) 틀을 만들고, CLAUDE.md는 짧은 규칙과 가리킴만 둔다(필요 없으면 `atrium docs off`).';

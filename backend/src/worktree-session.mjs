@@ -37,7 +37,7 @@ import { relationHeader } from './branch-relations.mjs';
 import { PS_DONE_TAIL } from './work-units.mjs';
 import { readMergeConfig, workCwd, short } from './merger.mjs';
 import { relaunchInWorktree } from './branch.mjs';
-import { clip } from './text.mjs';
+import { clip, dropBoardHead } from './text.mjs';
 import { resolveLauncher } from './launchers.mjs';
 import { WT_NAME_RE, wtBranch, autoName, findClaudeWt, wtFolderTaken, boardWtBase } from './worktree-names.mjs';
 import { childWtDir, boardWtRoot, checkWtRoot } from './child-worktree.mjs'; // P386: 워크트리 위치
@@ -60,17 +60,17 @@ export function launchPlan({ kind, root, name, base = 'HEAD', wtRoot = '' }) {
 }
 // 첫 지시 앞의 판 알림 줄(관계, 끝내는 법). 첫 줄은 text.mjs RELATION_LINE 꼴이라 카드에는 사람의 지시만 보인다
 export function quickHeader({ head = null, name }) {
-  const rel = head ? relationHeader({ relation: 'peer', parent: head }) : '[Atrium 보드] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다(일 상위 없음). 사람과 직접 일한다.';
-  const how = '[Atrium 보드] 이 세션은 브랜치 ' + wtBranch(name) + '의 워크트리에서 일한다. 일은 이 브랜치에 커밋해 둔다. 사람이 판에서 "병합 맡기기"를 누르면 보드가 done 보고를 청하고 병합을 merger에게 맡긴다.';
+  const rel = head ? relationHeader({ relation: 'peer', parent: head }) : '[Atrium] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다(일 상위 없음). 사람과 직접 일한다.';
+  const how = '[Atrium] 이 세션은 브랜치 ' + wtBranch(name) + '의 워크트리에서 일한다. 일은 이 브랜치에 커밋해 둔다. 사람이 판에서 "병합 맡기기"를 누르면 보드가 done 보고를 청하고 병합을 merger에게 맡긴다.';
   return rel + '\n' + how;
 }
 // 병합 맡기기 일 머리(세 줄). 첫 줄은 RELATION_LINE 꼴
 export function mergeRequestHeader({ unitId, head = null, kind = null, merger = true }) {
   return [
-    '[Atrium 보드] 관계: 사람이 판에서 이 세션의 병합을 맡겼다(일 ' + unitId + ', 보고는 ' + (head ? '@' + head : '사람') + '. 지금 일 보기: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium 보드] 할 일을 모두 이 브랜치에 커밋한 뒤 ' + BT + 'atrium done ok "<보고>"' + BT + '로 닫는다: 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄. 커밋할 것이 없거나 지금 맡길 수 없으면 ' + BT + 'atrium done failed "<까닭>"' + BT + '.' + (kind === 'codex' ? ' ' + PS_DONE_TAIL : ''),
-    merger || !head ? '[Atrium 보드] 닫으면 보드가 너를 재우고 병합을 merger에게 맡긴다. 병합되면 보드가 이 세션을 닫고 보관한다.'
-      : '[Atrium 보드] 이 리포는 merger가 꺼져 있어 닫으면 보드가 done 글을 @' + head + '에게 보내고 @' + head + '가 합친다.',
+    '[Atrium] 관계: 사람이 판에서 이 세션의 병합을 맡겼다(일 ' + unitId + ', 보고는 ' + (head ? '@' + head : '사람') + '. 지금 일 보기: ' + BT + 'atrium item' + BT + ').',
+    '[Atrium] 할 일을 모두 이 브랜치에 커밋한 뒤 ' + BT + 'atrium done ok "<보고>"' + BT + '로 닫는다: 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄. 커밋할 것이 없거나 지금 맡길 수 없으면 ' + BT + 'atrium done failed "<까닭>"' + BT + '.' + (kind === 'codex' ? ' ' + PS_DONE_TAIL : ''),
+    merger || !head ? '[Atrium] 닫으면 보드가 너를 재우고 병합을 merger에게 맡긴다. 병합되면 보드가 이 세션을 닫고 보관한다.'
+      : '[Atrium] 이 리포는 merger가 꺼져 있어 닫으면 보드가 done 글을 @' + head + '에게 보내고 @' + head + '가 합친다.',
   ].join('\n');
 }
 // 병합 맡기기 일의 할 일(첫 줄이 카드와 알림의 일 이름)
@@ -322,7 +322,7 @@ export class WorktreeSessions {
     const m = mu.meta || {};
     const s = m.childId ? this.b.sessions.get(m.childId) : null;
     const line = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
-    return this.tellHuman(s, { kind: 'merge_failed', line, why: extra.map((x) => String(x).replace(/^\[Atrium 보드\] /, '')).join(' ') });
+    return this.tellHuman(s, { kind: 'merge_failed', line, why: extra.map((x) => dropBoardHead(x)).join(' ') });
   }
   // ---------- P325 치우기 ----------
   async discardView(s) {

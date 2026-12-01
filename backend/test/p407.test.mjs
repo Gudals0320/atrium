@@ -193,5 +193,5 @@ test('P407 불변식 (6) 루프 view: 저장되지 않는 대상 이름·리포�
 
 test('P407 지금 보내기 머리 글: 사람이 지금 보냄', () => {
   const r = { id: 3, text: 'hi', by: { kind: 'human' }, createdAt: L(2026, 11, 30, 9), dueAt: L(2026, 11, 30, 15), spec: {} };
-  assert.equal(fireText(r, { now: L(2026, 11, 30, 12), dueAt: L(2026, 11, 30, 12), manual: true }), '[Atrium 보드] 예약 #3(사람이 09:00에 건 것, 12:00, 사람이 지금 보냄): hi');
+  assert.equal(fireText(r, { now: L(2026, 11, 30, 12), dueAt: L(2026, 11, 30, 12), manual: true }), '[Atrium] 예약 #3(사람이 09:00에 건 것, 12:00, 사람이 지금 보냄): hi');
 });

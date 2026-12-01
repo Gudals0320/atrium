@@ -14,7 +14,7 @@ export const ESCALATE_DEFAULT_MIN = 10;
 export const ANSWER_SETTLE_MS = 8000; // 답을 친 뒤 질문이 닫히기를 기다리는 시간
 export const ANSWER_STEP_MS = 400; // 키 묶음 사이(질문 창이 다음 입력을 받기까지)
 export const ANSWER_SUBMIT_MS = 1500; // OmO: 친 뒤 이만큼 안 닫히면 검토 화면(Submit)이라 enter를 한 번 더
-export const NOTICE_HEAD = '[Atrium 보드] 하위가 질문했다';
+export const NOTICE_HEAD = '[Atrium] 하위가 질문했다';
 const Q_MAX = 600, OPT_MAX = 120, OPTS_MAX = 12, QS_MAX = 6;
 const apiError = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const one = (s, n) => clip(String(s ?? '').replace(/\s+/g, ' ').trim(), n);

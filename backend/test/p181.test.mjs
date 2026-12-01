@@ -98,12 +98,12 @@ const U = (b) => b.branch.units;
 const units = (b) => b.store.db.prepare('SELECT * FROM work_units').all();
 const tries = (b) => b.store.db.prepare('SELECT * FROM unit_tries').all();
 const toParent = (b, p) => b.store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(p.sessionId);
-const stopNotices = (b, p) => toParent(b, p).filter((d) => d.text.startsWith('[Atrium 보드] 맡긴 일이 멈췄다'));
+const stopNotices = (b, p) => toParent(b, p).filter((d) => d.text.startsWith('[Atrium] 맡긴 일이 멈췄다'));
 const doneNotices = (b, p) => toParent(b, p).filter((d) => /^\[Atrium 보드\] @\S+가 일 u/.test(d.text));
 const working = (s) => deriveState(s.rt).state === 'working';
 const ready = (s) => deriveState(s.rt).state === 'ready';
 const BOARD_LEN_P180 = limitOf('p181-board'); const HARNESS_LEN_P180 = limitOf('p181-harness'); // P387: 두 상한과 늘린 까닭(P180 1323·P248…P384)은 text-limits.mjs의 p181-board·p181-harness 줄
-const STOP_TEXT = '[Atrium 보드] 맡긴 일이 멈췄다';
+const STOP_TEXT = '[Atrium] 맡긴 일이 멈췄다';
 
 // ---------- 알림 글 ----------
 test('P181 알림 글: 판 알림 꼴(상위 카드의 마지막 지시가 아님), 하위 이름·일 ID·할 일 앞부분·까닭·할 수 있는 것', () => {
@@ -114,7 +114,7 @@ test('P181 알림 글: 판 알림 꼴(상위 카드의 마지막 지시가 아�
   assert.match(one, /atrium read <이름>/); assert.match(one, /atrium prompt <이름>/); assert.match(one, /사람에게 알린다/);
   assert.equal(isBoardNotice(one), true);
   const two = stopNoticeText([{ line: l }, { line: stopLine({ child: 'w2', unitId: 'u2', spec: 'x', why: 'closed', detail: '사람이 닫음' }) }]);
-  assert.match(two, /^\[Atrium 보드\] 맡긴 일이 멈췄다\.\n- @w1.*\n- @w2의 일 u2\("x"\): 세션이 닫혔다\(사람이 닫음\)\./);
+  assert.match(two, /^\[Atrium\] 맡긴 일이 멈췄다\.\n- @w1.*\n- @w2의 일 u2\("x"\): 세션이 닫혔다\(사람이 닫음\)\./);
   assert.equal(isBoardNotice(two), true);
   assert.ok(stopLine({ child: 'w', unitId: 'u', spec: 'a'.repeat(300), why: 'turn_error' }).length < 140, '할 일은 앞부분만');
 });
@@ -187,7 +187,7 @@ test('P181 끝남(closed): 사람이 닫으면 상위에게 멈춤 알림 하나
     await tick(150);
     const all = toParent(b, lead);
     assert.equal(all.length, 1, '상위에게 하나');
-    assert.match(all[0].text, /^\[Atrium 보드\] 맡긴 일이 멈췄다: @w1의 일 u\w+\("오래 걸리는 일"\): 세션이 닫혔다\(사람이 닫음\)\./);
+    assert.match(all[0].text, /^\[Atrium\] 맡긴 일이 멈췄다: @w1의 일 u\w+\("오래 걸리는 일"\): 세션이 닫혔다\(사람이 닫음\)\./);
     assert.equal(tries(b)[0].stop_reason, 'closed'); assert.equal(units(b)[0].status, 'cancelled');
     // 열린 일이 없는 하위가 닫히면 옛 닫힘 알림(P81) 그대로
     const w2 = add('w2', { parentSessionId: lead.sessionId });
@@ -236,7 +236,7 @@ test('P181 중간 워커: 하위를 기다리며 쉬면 알리지 않고, 나무
     const mid = add('mid', { parentSessionId: lead.sessionId, workMs: 40 });
     const leaf = add('leaf', { parentSessionId: mid.sessionId, workMs: 60 });
     // mid는 일을 받으면 leaf에게 맡기고 턴을 끝낸다(done 없이). 판 알림은 읽고 쉰다
-    mid.onText = async (text, s) => { if (!text.startsWith('[Atrium 보드] 맡긴 일이 멈췄다') && text.includes('큰 일')) await b.branch.verbs.prompt(s, { name: 'leaf', text: '작은 조각' }); };
+    mid.onText = async (text, s) => { if (!text.startsWith('[Atrium] 맡긴 일이 멈췄다') && text.includes('큰 일')) await b.branch.verbs.prompt(s, { name: 'leaf', text: '작은 조각' }); };
     const r = await b.branch.verbs.prompt(lead, { name: 'mid', text: '큰 일' });
     assert.equal(r.unit.kind, 'new');
     await until(() => units(b).length === 2);
@@ -277,7 +277,7 @@ test('P181 묶기: 같은 상위로 가는 멈춤 알림은 짧은 사이면 하
     await tick(350);
     const ns = stopNotices(b, lead);
     assert.equal(ns.length, 1);
-    assert.match(ns[0].text, /^\[Atrium 보드\] 맡긴 일이 멈췄다\.\n- @w1의 일 .*\n- @w2의 일 /);
+    assert.match(ns[0].text, /^\[Atrium\] 맡긴 일이 멈췄다\.\n- @w1의 일 .*\n- @w2의 일 /);
     assert.equal(b.store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE kind = 'unit_stop_notice'").get().n, 1);
   } finally { await stop(); }
 });

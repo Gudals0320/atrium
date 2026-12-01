@@ -26,7 +26,8 @@ import { parseArea, isBoxKey } from './worktree-areas.mjs'; // P27
 import { lineSlot, peerSlot, bandOf, boxFrame, frameInner, LINE_GAP_Y } from './tree-line.mjs'; // P75: 하위 세션 줄
 import { deriveState, isModelError } from './state.mjs';
 import { EFFORTS } from './settings.mjs';
-import { clip, promptTask } from './text.mjs';
+import { clip, promptTask, dropBoardLines } from './text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P416
 import { BACKEND_ROOT, terminalSessionEnv } from './config.mjs';
 import { predictTrust, repoHasCommit, buildStartArgs, fillBoardHooks } from './launch.mjs';
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
@@ -227,7 +228,7 @@ export const trustSentence = (name) => `보드에서 @${name} 카드의 신뢰 �
 export function childNotice({ role, agentName, name = agentName, kind = 'claude', depth }) {
   const v = verbLines(name);
   return [
-    `[Atrium 보드] 하위 세션: \`@${name}\`(종류 ${kind}, ${depth}단계)가 너의 "${role}"이다.`,
+    `[Atrium] 하위 세션: \`@${name}\`(종류 ${kind}, ${depth}단계)가 너의 "${role}"이다.`,
     `일 맡기기: atrium prompt ${name} "<할 일>"(맡기고 턴을 끝내면 보드가 done 보고를 가져다준다) · 화면 읽기: ${v.read}`,
     `지금 답이 꼭 필요할 때만: ${v.prompt} · ${v.wait}`,
     `끄기(사람이 끄라고 할 때만): atrium child-kill ${name}`,
@@ -236,7 +237,7 @@ export function childNotice({ role, agentName, name = agentName, kind = 'claude'
 // P81: --head로 띄운 세션. 부모의 워커가 아니다(첫 요청 뒤 판이 부모 관계를 뗀다)
 export function headNotice({ agentName, name = agentName, kind = 'claude' }) {
   return [
-    `[Atrium 보드] 헤드: \`@${name}\`(종류 ${kind})를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.`,
+    `[Atrium] 헤드: \`@${name}\`(종류 ${kind})를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.`,
     '그 세션에는 첫 요청 뒤로 일을 시키거나 기다리지 않는다. 지금 연결은 `atrium me`.',
   ].join('\n');
 }
@@ -244,7 +245,7 @@ export function headNotice({ agentName, name = agentName, kind = 'claude' }) {
 // P156: --peer로 띄운 동료. 하위 워커가 아니다(child-kill 연쇄에서 빠진다). P204: 결과를 보내오지 않고 한 일은 동료 소식에 남는다
 export function peerNotice({ role = PEER_ROLE, agentName, name = agentName, kind = 'claude' }) {
   return [
-    `[Atrium 보드] 동료: \`@${name}\`(종류 ${kind})를 너의 "${role}"(동료)로 띄웠다. 하위 워커가 아니다.`,
+    `[Atrium] 동료: \`@${name}\`(종류 ${kind})를 너의 "${role}"(동료)로 띄웠다. 하위 워커가 아니다.`,
     `필요한 것을 주고받기: atrium prompt ${name} "<할 일>" · 화면 읽기: atrium read ${name}`,
     `@${name}는 끝나도 결과를 보내오지 않는다. 한 일은 보드가 동료 소식에 남긴다(atrium news ${name}). 기다리지 말고 턴을 끝낸다. child-kill 연쇄에서 빠진다. 관계 바꾸기: atrium relate ${name} sub|peer|none|auto`,
     PEER_RULE, // P204
@@ -446,7 +447,7 @@ export class Branch {
   // P115: token false면 토큰을 빼고 준다(패널에 치는 줄과 셸 기록에 남지 않게. atrium은 데이터 폴더 sessions/<ID>.token을 읽는다)
   envFor(sessionId, { token = true } = {}) {
     const c = this.b.cfg;
-    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}) };
+    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ATRIUM_LANG: sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b)), ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}) }; // P416: 세션 언어(띄우기 전이면 판 언어)
   }
   allowRules() { return [...branchAllow(), uploadsReadRule(this.b.cfg.dataDir)]; } // P162: 업로드 자리(붙여 넣은 그림) 읽기
   // writeSessionSettings에 더할 값
@@ -1137,7 +1138,7 @@ export class Branch {
     if (!from) return null;
     const pair = `${from.sessionId}>${row.sessionId}`;
     if (!b.sessions.has(row.sessionId) && this.lostClosed.has(pair)) { b.store.addEvent(from.sessionId, 'delivery_lost_quiet', { deliveryId: d.deliveryId, to: row.sessionId, status: d.status, reason: d.reason || null }); return null; }
-    const body = String(row.text || '').replace(/^\[Atrium 보드\][^\n]*\n+/gm, '').replace(/\s+/g, ' ').trim(); // 일 머리는 떼고 본문 앞부분
+    const body = dropBoardLines(row.text).replace(/\s+/g, ' ').trim(); // 일 머리는 떼고 본문 앞부분
     const key = `${pair}>${d.status}:${d.reason || '-'}`;
     let g = this.lostGroups.get(key);
     if (!g) {
@@ -1164,8 +1165,8 @@ export class Branch {
     const why = `${g.status}: ${g.reason || '-'}`;
     const n1 = g.items.length;
     const text = n1 === 1
-      ? `[Atrium 보드] @${name}에게 보낸 글("${clip(g.items[0].body, 80)}")이 들어가지 않았다(${why}). ${again}` // P263: "알겠다" 줄을 뺐다(다시 보내라는 말과 어긋났다)
-      : `[Atrium 보드] @${name}에게 보낸 글 ${n1}개가 들어가지 않았다(${why}). 첫 글: "${clip(g.items[0].body, 80)}". ${again}`;
+      ? `[Atrium] @${name}에게 보낸 글("${clip(g.items[0].body, 80)}")이 들어가지 않았다(${why}). ${again}` // P263: "알겠다" 줄을 뺐다(다시 보내라는 말과 어긋났다)
+      : `[Atrium] @${name}에게 보낸 글 ${n1}개가 들어가지 않았다(${why}). 첫 글: "${clip(g.items[0].body, 80)}". ${again}`;
     if (!to) this.lostClosed.add(`${g.from}>${g.to}`);
     const n = b.queue.enqueue(from.sessionId, text);
     const ids = g.items.map((x) => x.deliveryId);
