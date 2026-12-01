@@ -623,7 +623,7 @@ async function verb(cmd) {
 function turnExit(status) { return status === 'timeout' ? 3 : ['failed', 'closed', 'exited', 'aborted'].includes(status) ? 1 : 0; }
 // P215: 아직 넣지 못한 까닭(받는 쪽 상태). P139: draft는 입력 칸을 아직 비우지 못했을 때(또는 일하는 중에 바로 넣기를 못 할 때)뿐이다. P180: unit_wait
 const REASONS = ['working', 'waiting', 'trust_wait', 'user_typing', 'draft', 'sleeping', 'unit_wait', 'starting'];
-const reasonText = (reason, n) => (REASONS.includes(reason) ? T('reason.' + reason, { n }) : T('reason.other', { reason }));
+const reasonText = (reason, n, why = null) => (reason === 'draft' && why === 'inexact' ? T('reason.draftInexact', { n }) : REASONS.includes(reason) ? T('reason.' + reason, { n }) : T('reason.other', { reason })); // P427: 판이 정확히 모르는 쓰던 글(OmO)은 비키지 않고 기다린다
 // P128: 받는 쪽 입력 칸에 사람이 쓰다 만 글이 있어 잠시 비키고 보냈다(되돌리기 결과는 전달 기록의 까닭)
 const DRAFTS = ['draft_moved', 'draft_restored', 'draft_partial', 'draft_stashed', 'draft_held']; // P139: draft_partial
 const draftNote = (reason) => (DRAFTS.includes(reason) ? T('draft.' + reason) : '');
@@ -638,7 +638,7 @@ function printDelivery(x) {
   if (d.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(d.status)) say(T('typed', { name: x.name, into: typedInto(x.kind), conf: d.status === 'confirmed', id, note: draftNote(d.reason) })); // P143: --now. P417: 받는 쪽 종류로 적는다
   else if (d.status === 'confirmed') say(T('confirmed', { name: x.name, id, note: draftNote(d.reason) }));
   else if (d.status === 'sent' || d.status === 'sending') say(T('sending', { name: x.name, id }));
-  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name), id, nowFail: d.how === 'queue' && d.reason === 'working', flag: flags.steer ? 'steer' : 'now' }));
+  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', flag: flags.steer ? 'steer' : 'now' }));
   else if (d.status === 'unconfirmed' && d.reason === 'input_box_other') fail(boxOther(x.name, x.next, id));
   else if (d.status === 'unconfirmed') say(T('unconfirmedD', { name: x.name, id, read: x.next.read }));
   else if (d.status === 'failed' || d.status === 'cancelled') fail(T('failedD', { name: x.name, st: `${d.status}${d.reason ? `: ${d.reason}` : ''}`, id }));
