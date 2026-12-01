@@ -8,6 +8,7 @@
 // 판 기록 meta usage(마지막 값), usageAlerted(알린 열쇠)에 남는다(판이 다시 떠도 마지막 값과 "n분 전"이 보인다)
 import fs from 'node:fs';
 import path from 'node:path';
+import { accountOf } from '../bin/atrium-statusline.mjs'; // P428: 상태 줄 명령과 같은 계정 나누기(그 파일은 node 내장만 쓴다)
 
 export const PROVIDERS = ['claude', 'codex', 'agy'];
 // P314: 위 알약에 나오지 않고 펼침 아래쪽에만 나오는 것(키로 읽는 잔액). P347: Hermes 계정 한도는 걷었다(판 기록에 남은 옛 hermes 값은 읽지 않는다)
@@ -43,6 +44,10 @@ export const ALERT_PCT = 90;
 const TAIL_FIRST = 256 * 1024;
 const TAIL_MAX = 4 * 1024 * 1024;
 const QUIET_BROADCAST_MS = 60 * 1000; // 값이 같고 받은 때만 바뀌면 이보다 자주 보내지 않는다
+// P428: 한 창(같은 리셋)으로 볼 리셋 시각의 차이. 세션 셋이 받은 resets_at은 정각 초로 같았다(차이 0). 새 5시간 창은 옛 리셋보다 시간 단위로 늦다
+export const RESET_TOL_MS = 5 * 60 * 1000;
+// P428: 판이 띄운 Claude Code 상태 줄을 다시 부르는 주기(초, statusLine.refreshInterval). 쉬는 세션도 이 안에 판의 가장 새 값으로 다시 그린다. 사용자 값이 있으면 그것
+export const STATUSLINE_REFRESH_S = 60;
 
 export { spanText, usageLines } from './usage-text.mjs'; // atrium usage 글(하네스 bin의 atrium 명령도 쓴다. fs 없이)
 
@@ -184,6 +189,46 @@ export class CodexUsageReader {
   }
 }
 
+// ---------- P428: 세션마다 다른 값 맞추기 ----------
+// 상태 줄 입력의 rate_limits는 그 세션의 마지막 API 응답 값이라 쉬는 세션은 옛 값을 알린다. 한 창(같은 리셋) 안에서 쓴 양은 줄지 않으므로
+//   창마다: 리셋이 같으면(RESET_TOL_MS 안) 더 큰 사용률, 리셋이 더 나중이면 새 창(새 값), 더 이르면 지난 창의 옛 값이라 버린다.
+//   새 알림에 없는 창은 리셋 전이면 잇는다(haiku 세션은 주간만 받는다). 리셋을 모르는 값은 견줄 수 없어 새 값을 받는다
+export function mergeWindow(prev, next) {
+  if (!prev) return next;
+  if (!next) return prev;
+  if (!num(prev.resetsAt) || !num(next.resetsAt)) return next;
+  if (next.resetsAt > prev.resetsAt + RESET_TOL_MS) return next;
+  if (next.resetsAt < prev.resetsAt - RESET_TOL_MS) return prev;
+  return next.usedPct >= prev.usedPct ? next : { ...next, usedPct: prev.usedPct };
+}
+export function mergeWindows(prev, next, now = Date.now()) {
+  const before = Array.isArray(prev) ? prev : [];
+  const out = (Array.isArray(next) ? next : []).map((w) => mergeWindow(before.find((p) => p.id === w.id), w));
+  for (const p of before) if (!out.some((w) => w.id === p.id) && (/^week:/.test(p.id) ? !p.resetsAt || p.resetsAt > now : num(p.resetsAt) && p.resetsAt > now)) out.push(p);
+  return out;
+}
+// 구독 값 → Claude 상태 줄 입력 모양의 rate_limits(리셋 전 창만, 모델별 주간 week:*는 상태 줄에 없어 뺀다) | null
+const RL_KEY = { '5h': 'five_hour', week: 'seven_day' };
+export function rateLimitsOf(entry, now = Date.now()) {
+  if (!entry || !Array.isArray(entry.windows)) return null;
+  const out = {};
+  for (const w of entry.windows) {
+    if (/^week:/.test(w.id) || !num(w.usedPct) || !num(w.resetsAt) || w.resetsAt <= now) continue;
+    const key = RL_KEY[w.id] || (/^[a-z_]+$/.test(w.id) ? w.id : null);
+    if (key) out[key] = { used_percentage: w.usedPct, resets_at: Math.round(w.resetsAt / 1000) };
+  }
+  return Object.keys(out).length ? out : null;
+}
+// 계정 열쇠: 상태 줄 명령이 알린 { dir(CLAUDE_CONFIG_DIR), base(ANTHROPIC_BASE_URL의 origin), oauth(토큰 해시 앞 조각), api(API 키) }.
+//   API 키 세션은 'api'(받지도 주지도 않는다), 판과 같은 계정이면 'main'(알약), 아니면 그 계정끼리만 맞춘다. 알리지 않은 옛 명령은 'main'
+const normDir = (d) => { const p = path.resolve(String(d || '')).split(path.sep).join('/'); return process.platform === 'win32' ? p.toLowerCase() : p; };
+const acctSig = (a) => [normDir(a.dir), a.base || '', a.oauth || ''].join('|');
+export function accountKeyOf(a, main = accountOf(process.env)) {
+  if (!isObj(a)) return 'main';
+  if (a.api) return 'api';
+  return isObj(main) && acctSig(a) === acctSig(main) ? 'main' : acctSig(a);
+}
+
 // ---------- 90% 알림 ----------
 // 창이 리셋되기 전까지 한 번: 열쇠 = 구독|창|리셋 시각(10분 단위로 묶는다. AGY 리셋은 받은 때부터 센 초라 조금씩 흔들린다)
 export const alertKeyOf = (provider, w) => `${provider}|${w.id}|${w.resetsAt ? Math.round(w.resetsAt / 600000) : 'none'}`;
@@ -252,7 +297,8 @@ export class UsageBook {
     const cp = o.store ? o.store.getMeta('usageClaudeProbe') : null;
     this.claudeProbe = isObj(cp) ? cp : { okAt: 0, sig: null };
     this.lineSig = null;
-    this.planBusy = false;
+    this.account = o.account || accountOf(process.env); // P428: 판의 Claude 계정(알약에 세는 계정)
+    this.lines = new Map(); // P428: 판과 다른 Claude 계정의 상태 줄 값(계정 열쇠 → 구독 값). 알약에는 세지 않고 그 계정 세션끼리만 맞춘다
     this.lastSent = 0;
     this.timer = null;
   }
@@ -318,18 +364,29 @@ export class UsageBook {
     const e = codexUsageOf(r.rl, r.at || this.now());
     return e ? this.set(e) : false;
   }
-  // 상태 줄 명령이 알린 값. kind: claude | agy → { ok, changed }
-  report(kind, input) {
+  // 상태 줄 명령이 알린 값. kind: claude | agy, account: 상태 줄 명령이 본 계정(P428) → { ok, changed, line? }
+  //   P428: Claude는 창마다 합치고(mergeWindows), 그 계정의 합친 값을 상태 줄 입력 모양(line)으로 돌려준다. 상태 줄 명령이 그것을 입력에 넣어 사용자 상태 줄을 돌린다
+  report(kind, input, account = null) {
     const at = this.now();
     const e = kind === 'claude' ? claudeUsageOf(input, at) : kind === 'agy' ? agyUsageOf(input, at) : null;
-    if (!e) return { ok: false, changed: false };
-    if (kind === 'claude') this.lineSig = lineSigOf(e); // P414: 마지막 /usage 탐침 뒤 Claude를 썼는지
-    // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 리셋 전까지 잇는다
-    const prev = this.data[e.provider];
-    if (kind === 'claude' && prev && Array.isArray(prev.windows)) {
-      const keep = prev.windows.filter((w) => /^week:/.test(w.id) && !e.windows.some((x) => x.id === w.id) && (!w.resetsAt || w.resetsAt > at));
-      if (keep.length) e.windows = [...e.windows, ...keep];
+    if (kind === 'claude') {
+      const acct = accountKeyOf(account, this.account);
+      if (acct === 'api') return { ok: false, changed: false, skipped: 'api' };
+      if (acct !== 'main') {
+        const prev = this.lines.get(acct) || null;
+        const m = e ? { ...e, windows: mergeWindows(prev && prev.windows, e.windows, at) } : prev;
+        if (m) this.lines.set(acct, m);
+        return { ok: !!e, changed: false, other: true, line: rateLimitsOf(m, at) };
+      }
+      if (!e) return { ok: false, changed: false, line: rateLimitsOf(this.data.claude, at) };
+      // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 리셋 전까지 잇는다(mergeWindows)
+      const prev = this.data.claude;
+      e.windows = mergeWindows(prev && prev.windows, e.windows, at);
+      this.lineSig = lineSigOf(e); // P414: 마지막 /usage 탐침 뒤 Claude를 썼는지(합친 값이라 쉬는 세션의 옛 값은 바꾸지 않는다)
+      const changed = this.set(e);
+      return { ok: true, changed, line: rateLimitsOf(this.data.claude, at) };
     }
+    if (!e) return { ok: false, changed: false };
     return { ok: true, changed: this.set(e) };
   }
   set(e, { force = false } = {}) {
@@ -394,7 +451,8 @@ export class UsageBook {
     if (!this.o.script) return null;
     const u = this.o.claudeUserSettings ? readJson(this.o.claudeUserSettings) : null;
     const sl = u && isObj(u.statusLine) ? u.statusLine : null;
-    return { type: 'command', command: statusLineCommand({ node: this.o.node, script: this.o.script, kind: 'claude', userSettings: this.o.claudeUserSettings || null }), ...(sl && num(sl.padding) ? { padding: sl.padding } : {}) };
+    const every = sl && num(sl.refreshInterval) && sl.refreshInterval >= 1 ? sl.refreshInterval : STATUSLINE_REFRESH_S; // P428: 사용자 값이 이긴다
+    return { type: 'command', command: statusLineCommand({ node: this.o.node, script: this.o.script, kind: 'claude', userSettings: this.o.claudeUserSettings || null }), ...(sl && num(sl.padding) ? { padding: sl.padding } : {}), refreshInterval: every };
   }
   // 판이 띄우는 AGY의 statusLine(--settings). userLine = 호출자 --settings의 statusLine(있으면). 사용자 명령(호출자 것, 없으면 AGY 설정의 것)을 이어 부르고,
   //   사용자 명령이 없으면 AGY 기본 줄을 그대로 두도록 stack_with_default로 쌓고 판 명령은 아무것도 쓰지 않는다

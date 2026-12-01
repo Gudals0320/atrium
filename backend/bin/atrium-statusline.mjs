@@ -3,10 +3,14 @@
 // 1) 하네스가 표준 입력으로 준 JSON에서 사용량(Claude: rate_limits, AGY: quota·credit 칸)만 골라 판에 알린다(POST /branch/usage-report, 세션 토큰).
 // 2) 같은 입력으로 사용자의 상태 줄 명령을 돌려 그 출력을 바이트 그대로 내보낸다. 사용자 명령이 없거나 실패하거나 시간을 넘기면 판의 짧은 기본 줄.
 // 상태 줄은 자주 불린다. 늘 0으로 끝나고, 판에 알리기는 기다리되 짧게 끊는다(하네스를 막지 않는다).
+// P428: Claude는 판에 먼저 알리고(700ms까지) 판이 돌려준 같은 계정의 가장 새 값(line)을 입력의 rate_limits에 합쳐 사용자 명령에 넘긴다(세션마다 같은 값).
+//   판이 없거나 늦으면 입력 그대로. 입력이 시계 칸(cost.total_duration_ms)만 다르면 사용자 명령을 다시 돌리지 않고 지난 출력을 낸다(판이 주는 refreshInterval로 쉬는 세션도 불리므로)
 // 쓰는 법: atrium-statusline.mjs <claude|agy> [--user-settings <파일>] [--user-cmd-b64 <base64>] [--default line|none]
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import os from 'node:os';
+import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +21,8 @@ for (let i = 1; i < argv.length; i++) if (argv[i].startsWith('--')) { flags[argv
 const env = process.env;
 const USER_MS = Math.max(100, Number(env.ATRIUM_STATUSLINE_TIMEOUT_MS) || 2500);
 const POST_MS = 700;
+const RESET_TOL_S = 5 * 60; // 한 창으로 볼 리셋 차이(usage.mjs RESET_TOL_MS와 같다)
+const CACHE_MAX_MS = 5 * 60 * 1000; // 지난 출력을 다시 쓰는 최대 시간(사용자가 상태 줄 스크립트를 고쳐도 이 안에 따라간다)
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -42,6 +48,53 @@ export function reportOf(k, j) {
   if (k === 'claude') return isObj(j.rate_limits) ? { rate_limits: j.rate_limits, model } : null;
   const pick = Object.fromEntries(Object.entries(j).filter(([key]) => /quota|credit|plan|tier|limit/i.test(key) && !/mail|token|key/i.test(key))); // 계정 메일 등은 보내지 않는다
   return Object.keys(pick).length ? { ...pick, model } : null;
+}
+
+// P428: 이 세션의 Claude 계정(판이 계정끼리만 값을 맞춘다). 값 자체(키·토큰)는 보내지 않는다: 설정 폴더, 게이트웨이 origin, OAuth 토큰 해시 앞 8자, API 키 여부
+export function accountOf(e = env, home = os.homedir()) {
+  let base = null;
+  if (e.ANTHROPIC_BASE_URL) { try { base = new URL(e.ANTHROPIC_BASE_URL).origin.toLowerCase(); } catch { base = 'invalid'; } }
+  const oauth = e.CLAUDE_CODE_OAUTH_TOKEN ? crypto.createHash('sha256').update(String(e.CLAUDE_CODE_OAUTH_TOKEN)).digest('hex').slice(0, 8) : null;
+  return { dir: e.CLAUDE_CONFIG_DIR ? path.resolve(e.CLAUDE_CONFIG_DIR) : path.join(home, '.claude'), base, oauth, api: !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN) };
+}
+
+// P428: 입력의 rate_limits에 판의 값(line, 같은 모양)을 합친다. 창마다 리셋이 같으면 큰 사용률, 판의 리셋이 나중이면 판 값, 이르면 입력 값.
+//   입력에 없는 창은 리셋 전이면 더한다. 칸은 입력 것을 두고 used_percentage·resets_at만 바꾼다 → 합친 rate_limits | null(바뀐 것 없음)
+export function mergeRateLimits(input, line, nowMs = Date.now()) {
+  if (!isObj(line)) return null;
+  const rl = isObj(input) ? input : {};
+  const out = { ...rl };
+  let changed = false;
+  for (const [key, b] of Object.entries(line)) {
+    if (!isObj(b) || !num(b.used_percentage) || !num(b.resets_at)) continue;
+    const a = isObj(rl[key]) ? rl[key] : null;
+    let take = false;
+    if (!a || !num(a.used_percentage)) take = b.resets_at * 1000 > nowMs;
+    else if (!num(a.resets_at)) take = false;
+    else if (b.resets_at > a.resets_at + RESET_TOL_S) take = true;
+    else if (b.resets_at >= a.resets_at - RESET_TOL_S) take = b.used_percentage > a.used_percentage;
+    if (take) { out[key] = { ...(a || {}), used_percentage: b.used_percentage, resets_at: b.resets_at }; changed = true; }
+  }
+  return changed ? out : null;
+}
+
+// P428: 사용자 명령 출력 다시 쓰기의 열쇠. 시계 칸(cost.total_duration_ms)만 빼고 입력이 같고 명령이 같으면 같은 열쇠
+export function cacheKeyOf(cmd, j, raw) {
+  let text;
+  if (isObj(j)) { const c = isObj(j.cost) ? { ...j.cost } : j.cost; if (isObj(c)) delete c.total_duration_ms; text = JSON.stringify({ ...j, cost: c }); } else text = String(raw || '');
+  return crypto.createHash('sha1').update(String(cmd)).update('\0').update(text).digest('hex');
+}
+function cacheFile() {
+  if (!env.ATRIUM_DATA_DIR || !env.ATRIUM_SESSION_ID || !/^[\w-]+$/.test(env.ATRIUM_SESSION_ID)) return null;
+  return path.join(env.ATRIUM_DATA_DIR, 'tmp', 'statusline', env.ATRIUM_SESSION_ID + '.json');
+}
+export function readCache(file, key, now = Date.now()) {
+  if (!file) return null;
+  try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); return c && c.key === key && num(c.at) && now - c.at >= 0 && now - c.at < CACHE_MAX_MS ? Buffer.from(String(c.out || ''), 'base64') : null; } catch { return null; }
+}
+export function writeCache(file, key, out, now = Date.now()) {
+  if (!file) return;
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ key, at: now, out: Buffer.from(out).toString('base64') })); } catch {}
 }
 
 // 판의 짧은 기본 줄(사용자 상태 줄이 없을 때). 색 없이
@@ -89,18 +142,25 @@ function token() {
   if (!env.ATRIUM_DATA_DIR || !env.ATRIUM_SESSION_ID) return null;
   try { return fs.readFileSync(path.join(env.ATRIUM_DATA_DIR, 'sessions', env.ATRIUM_SESSION_ID + '.token'), 'utf8').trim() || null; } catch { return null; }
 }
+// 판에 알린다 → 판의 답(JSON) | null. P428: 답의 result.line이 그 계정의 합친 값
 function post(body) {
   return new Promise((resolve) => {
     const tok = token();
-    if (!env.ATRIUM_PORT || !env.ATRIUM_SESSION_ID || !tok) return resolve(false);
+    if (!env.ATRIUM_PORT || !env.ATRIUM_SESSION_ID || !tok) return resolve(null);
     const data = Buffer.from(JSON.stringify(body));
     const req = http.request({ host: '127.0.0.1', port: Number(env.ATRIUM_PORT), path: '/branch/usage-report', method: 'POST', timeout: POST_MS,
-      headers: { 'content-type': 'application/json', 'content-length': data.length, authorization: 'Bearer ' + tok, 'x-mt-session': env.ATRIUM_SESSION_ID } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode === 200)); });
+      headers: { 'content-type': 'application/json', 'content-length': data.length, authorization: 'Bearer ' + tok, 'x-mt-session': env.ATRIUM_SESSION_ID } }, (res) => {
+      const got = [];
+      res.on('data', (d) => got.push(d));
+      res.on('end', () => { if (res.statusCode !== 200) return resolve(null); try { resolve(JSON.parse(Buffer.concat(got).toString('utf8'))); } catch { resolve(null); } });
+      res.on('error', () => resolve(null));
+    });
     req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(false));
+    req.on('error', () => resolve(null));
     req.end(data);
   });
 }
+const within = (p, ms) => Promise.race([p, new Promise((res) => { const t = setTimeout(() => res(null), ms); if (t.unref) t.unref(); })]);
 
 // 입력 모양(키 이름과 값의 형만, 값은 남기지 않는다). ATRIUM_STATUSLINE_SHAPE=<파일>이면 그 파일에 쓴다(AGY 입력 확인용)
 export function shapeOf(v, depth = 0) {
@@ -118,12 +178,28 @@ async function main() {
   try { j = JSON.parse(raw.toString('utf8')); } catch {}
   if (env.ATRIUM_STATUSLINE_SHAPE) { try { fs.writeFileSync(env.ATRIUM_STATUSLINE_SHAPE, JSON.stringify(shapeOf(j), null, 2)); } catch {} }
   const rep = reportOf(kind, j);
-  const posting = rep ? post({ kind, input: rep }) : Promise.resolve(false);
+  let input = raw;
+  let posting = Promise.resolve(null);
+  if (kind === 'claude') {
+    // P428: 판에 먼저 알리고(POST_MS까지) 판의 값을 입력에 합친다. 입력에 rate_limits가 없어도 묻는다(판 값으로 채운다)
+    const acct = accountOf();
+    const res = isObj(j) ? await within(post({ kind, input: rep || { rate_limits: null, model: reportOf('claude', { ...j, rate_limits: {} })?.model ?? null }, account: acct }), POST_MS) : null;
+    const line = !acct.api && isObj(res) && isObj(res.result) ? res.result.line : null;
+    const m = line ? mergeRateLimits(j.rate_limits, line) : null;
+    if (m) { j = { ...j, rate_limits: m }; input = Buffer.from(JSON.stringify(j)); }
+  } else posting = rep ? post({ kind, input: rep }) : posting;
   const cmd = userCommandOf();
-  const r = cmd ? await runUser(cmd, raw) : null;
+  let r = null;
+  if (cmd) {
+    const file = kind === 'claude' ? cacheFile() : null;
+    const key = file ? cacheKeyOf(cmd, j, input) : null;
+    const hit = file ? readCache(file, key) : null;
+    if (hit) r = { ok: true, stdout: hit };
+    else { r = await runUser(cmd, input); if (file && r.ok) writeCache(file, key, r.stdout); }
+  }
   if (r && r.ok) process.stdout.write(r.stdout);
   else if (flags.default !== 'none') process.stdout.write(defaultLine(kind, j));
-  await Promise.race([posting, new Promise((res) => setTimeout(res, POST_MS))]);
+  await within(posting, POST_MS);
 }
 
 if (path.resolve(process.argv[1] || '').toLowerCase() === path.resolve(fileURLToPath(import.meta.url)).toLowerCase()) {
