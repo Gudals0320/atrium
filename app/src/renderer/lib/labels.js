@@ -22,13 +22,19 @@ export const WAIT_REASON_LABEL = labelMap('waitReason', ['waiting', 'starting', 
 // P289: 스티어링을 지금 턴에 넣지 못한 까닭(백엔드 delivery.mjs STEER_WHYS)
 export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box'];
 export const steerWhyText = (why) => (STEER_WHYS.includes(why) ? t(`steerWhy.${why}`) : why);
+// P417: 턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링을 꺼내지 못한 까닭(백엔드 delivery.mjs HELD_WHYS, 전달은 unconfirmed 'steer_held')
+export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing'];
+export const heldWhyText = (why) => (HELD_WHYS.includes(why) ? t(`p417.why.${why}`) : null);
 
 export function deliveryText(d) {
   const base = DELIVERY_LABEL[d.status] || d.status;
   if (d.status === 'queued' && d.steerWhy && d.reason !== 'editing') return t('delivery.withReason', { base, reason: steerWhyText(d.steerWhy) }); // P289: 대기 글 줄·명령 바 칩에 못 넣은 까닭
   if (!d.reason) return base;
-  if (d.reason === 'typed') return t('delivery.withReason', { base, reason: t('typeNow.typed') }); // P90: 일하는 중에 Claude Code 대기 메시지로 넣었다
-  if (d.reason === 'now' || d.reason === 'now_typed') return t('delivery.withReason', { base, reason: t(d.reason === 'now' ? 'deliveryQueue.sentNow' : 'deliveryQueue.sentNowTyped') }); // P172: 대기열에서 바로 보냄
+  const omo = d.kind === 'omo'; // P417: OmO는 받은 스티어링을 도는 도구 호출이 끝난 뒤 읽는다(백엔드가 전달에 받는 세션 종류를 싣는다)
+  if (d.reason === 'typed') return t('delivery.withReason', { base, reason: t(omo ? 'p417.typedOmo' : 'typeNow.typed') }); // P90: 일하는 중에 Claude Code 대기 메시지로 넣었다
+  if (d.reason === 'now' || d.reason === 'now_typed') return t('delivery.withReason', { base, reason: t(d.reason === 'now' ? 'deliveryQueue.sentNow' : omo ? 'p417.sentNowTypedOmo' : 'deliveryQueue.sentNowTyped') }); // P172: 대기열에서 바로 보냄
+  if (omo && d.typed && d.status === 'confirmed' && (d.reason === 'record' || d.reason === 'term working')) return t('delivery.withReason', { base, reason: t('p417.typedOmo') }); // P417: 기록·터미널로 확인된 OmO 스티어링
+  if (d.reason === 'steer_held') { const w = heldWhyText(d.steerWhy); return t('delivery.withReason', { base, reason: w ? t('p417.held', { why: w }) : t('p417.heldPlain') }); } // P417
   if (d.reason === 'draft') return t('delivery.withReason', { base, reason: t('typeNow.draft') }); // P141(#17): 보내는 중(sending)에도 원문 까닭 대신 사전 글
   if (d.reason === 'loop_dropped') return t('delivery.withReason', { base, reason: t('cmdHead.oldHoldDropped') }); // P249: 옛 흐름에 붙잡혔던 전달(다시 뜰 때 취소). P274: 글을 보통 말로
   if (d.status === 'queued') return t('delivery.withReason', { base, reason: WAIT_REASON_LABEL[d.reason] || d.reason });

@@ -43,8 +43,8 @@ const HELP = `atrium(보드가 띄운 세션의 명령. 옛 이름 mtask도 같�
       하위에게 맡겼으면 턴을 끝낸다: 하위가 atrium done으로 닫으면 보드가 그 값과 보고를 네 차례에 한 번 넣고, 보고 없이 멈추면(쉼, 오류, 사람의 답 기다림, 닫힘) 한 번 알린다. 폴링하지 않는다.
       --wait면 그 글로 시작한 턴(또는 done)까지 기다려 답을 돌려준다(지금 답이 꼭 필요할 때만. 기본 100초. 더 길게는 --timeout 600000과 셸 도구의 시간 제한을 함께 늘린다).
       기본은 대기열이다: 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다.
-      --steer(스티어링, 옛 이름 --now)는 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정일 때 쓴다. 받는 쪽이 일하는 중인 Claude Code면 끝나기를 기다리지 않고
-      그 세션의 대기 메시지로 바로 넣는다(지금 턴 안에서 읽는다). --now는 받는 쪽이 일하는 중인 Claude Code면 같은 길이다.
+      --steer(스티어링, 옛 이름 --now)는 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정일 때 쓴다. 받는 쪽이 일하는 중인 Claude Code·Codex·OmO면 끝나기를 기다리지 않고
+      그 세션의 지금 턴에 바로 넣는다(Claude Code는 대기 메시지, OmO는 스티어링 대기열이라 지금 도는 도구 호출이 끝난 뒤 읽는다). --now는 받는 쪽이 일하는 중인 Claude Code면 같은 길이다(Codex·OmO도 같다).
       그 밖(쉬는 중, 다른 종류, 사람의 답을 기다림, 잠듦)은 위와 같다(다른 종류는 일하는 중 입력을 받지 못해 대기열로 간다). --wait와 함께 쓰지 않는다. done 보고와 판 알림은 늘 대기열이다.
       --file은 글을 파일에서 읽는다(긴 글, 따옴표가 많은 글).
       --raw는 보드 머리 줄(관계·일·약속)과 앞에 붙는 사람의 답 없이 글을 그대로 맨 앞에 넣는다. 슬래시 명령(/ulw-plan, /handoff 등)은 입력 맨 앞이어야 하네스가 명령으로 받는다.
@@ -719,13 +719,19 @@ const DRAFT_NOTE = {
   draft_stashed: '입력 칸에 쓰다 만 글이 있어 잠시 비키고 지시만 제출했다. 그 글은 Claude Code가 쥐고 있다(빈 입력 칸에서 Ctrl+S로 꺼낸다).',
   draft_held: '입력 칸에 쓰다 만 글이 있어 잠시 비키고 지시만 제출했지만 되돌리지 못했다. 그 글은 보드 기록(delivery_draft)에 있다. 사용자에게 알린다.',
 };
+// P417: --steer로 일하는 세션에 바로 넣은 곳(종류마다). OmO는 받은 스티어링을 지금 도는 도구 호출이 끝난 뒤 다음 모델 호출 전에 읽는다(긴 동기 도구 호출이면 그만큼 늦다)
+const TYPED_INTO = {
+  claude: 'Claude Code의 대기 메시지로 바로 넣었다(지금 턴 안에서 읽는다',
+  codex: 'Codex의 지금 턴에 바로 넣었다(지금 턴 안에서 읽는다',
+  omo: 'OmO의 스티어링 대기열에 바로 넣었다(지금 도는 도구 호출이 끝난 뒤 지금 턴에서 읽는다',
+};
 // P126: 받는 쪽 입력 칸에 다른 글이 남아 보낸 글이 제출되지 않았다(판은 사람의 글일 수 있어 지우지 않는다)
 const boxOther = (n, next, id) => `@${n}의 입력 칸에 다른 글이 남아 있어 보낸 글이 제출되지 않았다${id ? `(${id})` : ''}. 보드가 그 글을 지우지 않는다. 사용자에게 "보드에서 @${n}의 입력 칸을 확인하고 Enter를 눌러 주세요"라고 알린다. 화면 보기: ${next.read}`;
 function printDelivery(x) {
   const d = x.delivery || {};
   const id = `전달 ${x.deliveryId}`;
   if (x.woke) say(`@${x.name}는 잠들어 있어 보드가 깨웠다(같은 대화로 이어 간다).`);
-  if (d.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(d.status)) say(`@${x.name}는 일하는 중이라 Claude Code의 대기 메시지로 바로 넣었다(지금 턴 안에서 읽는다, ${d.status === 'confirmed' ? '들어감' : '들어갔는지 확인하는 중'}, ${id}).${DRAFT_NOTE[d.reason] ? ` ${DRAFT_NOTE[d.reason]}` : ''}`); // P143: --now
+  if (d.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(d.status)) say(`@${x.name}는 일하는 중이라 ${TYPED_INTO[x.kind] || TYPED_INTO.claude}, ${d.status === 'confirmed' ? '들어감' : '들어갔는지 확인하는 중'}, ${id}).${DRAFT_NOTE[d.reason] ? ` ${DRAFT_NOTE[d.reason]}` : ''}`); // P143: --now. P417: 받는 쪽 종류로 적는다
   else if (d.status === 'confirmed') say(`@${x.name}에게 보냈다(들어감, ${id}).${DRAFT_NOTE[d.reason] ? ` ${DRAFT_NOTE[d.reason]}` : ''}`);
   else if (d.status === 'sent' || d.status === 'sending') say(`@${x.name}에게 넣었다(들어갔는지 확인하는 중, ${id}).`);
   else if (d.status === 'queued') say(`${(REASON[d.reason] || ((n) => `아직 넣지 못했다(${d.reason || '대기'}). 보드가 다시 넣는다`))(x.name)} (${id}).${d.how === 'queue' && d.reason === 'working' ? ` --${flags.steer ? 'steer' : 'now'}로 바로 넣지 못했다(판이 띄운 Claude Code가 아니거나 입력 칸을 읽지 못했다). 판 대기열에 두었다.` : ''}`);

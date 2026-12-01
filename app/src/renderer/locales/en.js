@@ -2617,8 +2617,8 @@ export default {
   // P248: steering choice in the command bar and the phone input row (default is the queue)
   cmdSteer: {
     label: 'Steer',
-    title: 'When on, the message goes into the current turn of a working Claude Code or Codex (Claude Code reads it between tool calls). Use it for extra information or a correction about what the session is doing now. When off, it goes in after the current turn ends (queue). Ctrl+Enter also sends as steering.',
-    phoneTitle: 'When on, the message goes into the current turn of a working Claude Code or Codex (Claude Code reads it between tool calls). Use it for extra information or a correction about what the session is doing now. When off, it goes in after the current turn ends (queue).',
+    title: 'When on, the message goes into the current turn of a working Claude Code, Codex or OmO (Claude Code reads it between tool calls, OmO after the running tool call ends). Use it for extra information or a correction about what the session is doing now. When off, it goes in after the current turn ends (queue). Ctrl+Enter also sends as steering.',
+    phoneTitle: 'When on, the message goes into the current turn of a working Claude Code, Codex or OmO (Claude Code reads it between tool calls, OmO after the running tool call ends). Use it for extra information or a correction about what the session is doing now. When off, it goes in after the current turn ends (queue).',
     off: 'Cannot steer: {why}. The message goes to the queue.',
     some: '{names} cannot be steered; those go to the queue.',
     fell: '{names}: cannot steer, sent to the queue ({why}).',
@@ -3689,5 +3689,19 @@ export default {
     follow: 'Merge bot setting',
     on: '{name}: review before merge on',
     off: '{name}: review before merge off',
+  },
+  // P417: OmO steering (a received steer is read after the running tool call) and a steer left in the OmO queue after the turn
+  p417: {
+    typedOmo: 'in the steering queue · read after the running tool call',
+    sentNowTypedOmo: 'sent now · in the steering queue · read after the running tool call',
+    held: 'left in the OmO queue: {why}',
+    heldPlain: 'left in the OmO queue',
+    why: {
+      held_box: 'other text in the input box, not pulled back',
+      held_mismatch: 'pulled-back text did not match, not submitted',
+      pull_unseen: 'pulled back and submitted, not in the record',
+      pull_error: 'could not pull it back',
+      user_typing: 'someone typed in the terminal, left alone',
+    },
   },
 };

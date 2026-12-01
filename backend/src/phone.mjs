@@ -168,7 +168,8 @@ export function phoneRoute(feed, b, event, data) {
     case 'session.created': { const s = data && b.sessions && b.sessions.get(data.sessionId); const x = s ? feed.touch(b.summary(s)) : null; return x ? () => ['phone.row', x] : null; }
     case 'session.removed': { const x = feed.remove(data && data.sessionId); return x ? () => ['phone.gone', x] : null; }
     case 'decision.changed': { const v = { cards: cardsOf(data && data.cards) }; return () => ['phone.cards', v]; }
-    case 'delivery': { if (!data) return null; const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null }; return (c) => (c.phoneOpen === data.sessionId ? ['delivery', v] : null); }
+    case 'delivery': { if (!data) return null; // P417: kind·typed도 싣는다
+ const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}) }; return (c) => (c.phoneOpen === data.sessionId ? ['delivery', v] : null); }
     case 'schedule.updated': { if (!data) return null; return (c) => (c.phoneOpen === data.target ? ['schedule.updated', data] : null); } // P397: 연 세션의 예약 목록
     case 'settings.updated': { const v = { language: data && data.language }; return () => ['phone.settings', v]; }
     case 'update.state': case 'update.restart': case 'device.updated': case 'terminal': return () => [event, data];
@@ -210,7 +211,8 @@ export function phoneHandlers(b) {
       const lines = Math.min(Math.max(Number(p.lines) || TAIL_DEFAULT, 1), TAIL_MAX);
       const brief = p.brief === true; // P355: 터미널 보기(xterm이 화면을 보인다)는 기다리는 요청·대기 글만. 마지막 답·지시·터미널 끝 줄은 빼고 화면도 읽지 않는다
       const q = b.queue && b.queue.list ? b.queue.list(s.sessionId) : [];
-      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null }; });
+      // P417: kind·typed(휴대폰 알림 줄이 OmO 스티어링을 "도는 도구 호출 뒤에 읽음"으로 적는다)
+      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null, ...(s.kind ? { kind: s.kind } : {}), ...(d.typed ? { typed: true } : {}) }; });
       const a = sum.ask;
       return {
         sessionId: s.sessionId, row: rowOf(sum), cwd: sum.cwdNow || s.cwd, model: sum.model || null, effort: sum.effort || null,
