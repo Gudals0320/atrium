@@ -196,7 +196,7 @@ export class WorkUnits {
   briefFiles(caller, p) {
     const { roots, main } = this.recordPlaces(caller);
     if (!main) throw apiError('bad_request', '이 세션의 워크스페이스를 몰라 지시서를 둘 곳이 없다. 보내지 않았다.');
-    try { return { files: checkRecordFiles([p], roots, { filesMax: 1 }), main }; } catch (e) { throw apiError(e.code || 'bad_request', `--brief: ${String(e.message).replace(/기록/g, '지시서')} 보내지 않았다.`); }
+    try { return { files: checkRecordFiles([p], roots, { filesMax: 1 }), main }; } catch (e) { throw apiError(e.code || 'bad_request', `--brief: ${String(e.message).replace(/기록으로/g, '지시서로').replace(/기록은/g, '지시서는').replace(/기록/g, '지시서')} 보내지 않았다.`); }
   }
   // 지시 글이 짧고(BRIEF_AUTO_MAX자 아래) .md 절대 경로 하나를 가리키면 그 파일(받을 수 없으면 조용히 건너뛴다) → brief | null. 경로가 없으면 파일을 보지 않는다
   autoBrief(caller, text) {
