@@ -46,7 +46,7 @@ export const SETTINGS = {
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
   usageAlerts: { type: 'boolean', default: true, label: '구독 사용량 알림: 한 한도 창(5시간·주간 등)이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알립니다.' },
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)
-  usageProbe: { type: 'boolean', default: true, label: '사용량 직접 묻기: 값이 낡으면 Codex는 주기적으로, Claude와 키로 읽는 잔액은 사용량 알약을 펼칠 때 각 도구의 사용량 명령으로 묻습니다.' },
+  usageProbe: { type: 'boolean', default: true, label: '사용량 직접 묻기: Codex는 값이 낡으면 주기적으로, Claude는 쓴 뒤나 6시간마다 한 번과 사용량 알약을 펼칠 때, 키로 읽는 잔액은 펼칠 때 각 도구의 사용량 명령으로 묻습니다. Claude 요금제는 뜰 때와 6시간마다 읽습니다.' },
   usageProbeMin: { type: 'number', default: 10, min: 2, max: 240, label: '사용량 직접 묻기 간격(분): 마지막 값이 이보다 오래되면 다시 묻습니다.' },
   // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)

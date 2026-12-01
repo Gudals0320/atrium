@@ -15,9 +15,23 @@ export const EXTRAS = ['deepseek', 'openrouter'];
 export const ALL_PROVIDERS = [...PROVIDERS, ...EXTRAS];
 // P314: 탐침(usage-probe.mjs)의 원천 순서와 낡음. 판 값(Codex rollout, Claude·AGY 상태 줄)이 먼저이고, 값이 usageProbeMin분 넘게 낡았고
 //   그 구독을 쓰는 판 세션이 일하지 않을 때만 하네스 명령을 부른다. Codex는 주기적으로, Claude와 잔액은 알약을 펼칠 때만(usage.refresh)
-export const PERIODIC_PROBES = ['codex'];
+// P414: Claude /usage도 주기적으로 묻는다(모델별 주간 창은 상태 줄에 없다). 다만 가볍게: 마지막으로 물은 뒤 상태 줄 값이 바뀌었을 때(Claude를 썼을 때)나
+//   6시간이 지났을 때만, usageProbeMin분에 한 번까지. 판 Claude 세션이 일해도 묻는다(상태 줄이 모델별 창을 주지 않으므로)
+export const PERIODIC_PROBES = ['codex', 'claude'];
 export const OPEN_PROBES = ['claude', 'codex', 'balance'];
 const FAIL_BACKOFF_MS = 30 * 60 * 1000; // 탐침이 실패하면(명령 없음, grant 없음 등) 이만큼 다시 묻지 않는다
+export const CLAUDE_PROBE_MAX_MS = 6 * 3600 * 1000; // P414: 상태 줄 값이 그대로여도 이만큼 지나면 /usage를 다시 묻는다
+export const PLAN_PROBE_MS = 6 * 3600 * 1000; // P414: Claude 요금제(claude auth status)를 다시 읽는 간격(판이 뜰 때 한 번 + 이만큼마다)
+// P414: Claude /usage 탐침이 낡았나. okAt = 마지막 성공, sig = 그때의 상태 줄 값, lineSig = 지금 상태 줄 값, open = 알약을 펼침
+export function claudeProbeStale({ okAt = 0, sig = null, lineSig = null, now, staleMs, open = false }) {
+  if (!okAt) return true;
+  const age = now - okAt;
+  if (age >= CLAUDE_PROBE_MAX_MS) return true;
+  if (age < staleMs) return false;
+  return open || (lineSig != null && lineSig !== sig);
+}
+// 상태 줄 값의 서명(사용률만. 리셋 시각은 보지 않는다)
+export const lineSigOf = (e) => (e && Array.isArray(e.windows) ? JSON.stringify(e.windows.filter((w) => !/^week:/.test(w.id)).map((w) => [w.id, w.usedPct])) : null);
 export function staleOf(entry, now, staleMs) { return !entry || !num(entry.at) || now - entry.at > staleMs; }
 // 탐침을 부를지: 켜짐, 낡음, 그 구독 세션이 일하지 않음, 묻는 중이 아님, 최근에 묻지 않음(성공은 낡음 간격, 실패는 30분)
 export function shouldProbe({ on, stale, busy, inflight, lastTry = 0, lastOk = true, now, staleMs }) {
@@ -232,6 +246,13 @@ export class UsageBook {
     this.probing = new Set(); // 지금 묻는 중인 탐침
     this.tries = {}; // 탐침 → { at, ok }
     this.alerted = pruneAlerted(o.store ? o.store.getMeta('usageAlerted') : null, this.now());
+    // P414: Claude 요금제 { claude: { plan, at } }(판 기록 meta usagePlan), /usage 탐침의 마지막 성공(meta usageClaudeProbe { okAt, sig }), 지금 상태 줄 서명
+    const plans = o.store ? o.store.getMeta('usagePlan') : null;
+    this.plans = isObj(plans) ? plans : {};
+    const cp = o.store ? o.store.getMeta('usageClaudeProbe') : null;
+    this.claudeProbe = isObj(cp) ? cp : { okAt: 0, sig: null };
+    this.lineSig = null;
+    this.planBusy = false;
     this.lastSent = 0;
     this.timer = null;
   }
@@ -240,7 +261,7 @@ export class UsageBook {
     const ms = this.o.pollMs ?? 30000;
     if (ms > 0) { this.timer = setInterval(() => this.tick(), ms); if (this.timer.unref) this.timer.unref(); }
   }
-  tick() { this.pollCodex(); for (const k of PERIODIC_PROBES) this.maybeProbe(k); }
+  tick() { this.pollCodex(); this.maybePlan(); for (const k of PERIODIC_PROBES) this.maybeProbe(k); }
   settingsNow() { return this.o.settings ? this.o.settings() || {} : {}; }
   probeOn() { return this.settingsNow().usageProbe !== false; }
   staleMs() { const m = Number(this.settingsNow().usageProbeMin); return (Number.isFinite(m) && m > 0 ? m : 10) * 60000; }
@@ -251,13 +272,15 @@ export class UsageBook {
     return list.length ? list.reduce((a, b) => (a.at < b.at ? a : b)) : null;
   }
   // 탐침 하나를 부를지 보고 부른다 → Promise<bool>(불렀나)
-  maybeProbe(k, { force = false } = {}) {
+  maybeProbe(k, { force = false, open = false } = {}) {
     const fn = this.probe[k];
     if (typeof fn !== 'function') return Promise.resolve(false);
     const now = this.now();
     const t = this.tries[k] || {};
-    const busy = k === 'balance' ? false : !!(this.o.busy && this.o.busy(k));
-    const ok = shouldProbe({ on: this.probeOn(), stale: force || staleOf(this.probeEntry(k), now, this.staleMs()), busy, inflight: this.probing.has(k), lastTry: t.at, lastOk: t.ok !== false, now, staleMs: force ? 0 : this.staleMs() });
+    const claude = k === 'claude'; // P414: Claude는 판 값(상태 줄)의 낡음이 아니라 마지막 탐침과 상태 줄 변화로 본다
+    const busy = k === 'balance' || claude ? false : !!(this.o.busy && this.o.busy(k));
+    const stale = force || (claude ? claudeProbeStale({ ...this.claudeProbe, lineSig: this.lineSig, now, staleMs: this.staleMs(), open }) : staleOf(this.probeEntry(k), now, this.staleMs()));
+    const ok = shouldProbe({ on: this.probeOn(), stale, busy, inflight: this.probing.has(k), lastTry: t.at, lastOk: t.ok !== false, now, staleMs: force ? 0 : this.staleMs() });
     if (!ok) return Promise.resolve(false);
     return this.runProbe(k, fn);
   }
@@ -271,6 +294,7 @@ export class UsageBook {
     this.probing.delete(k);
     const list = (Array.isArray(r) ? r : r ? [r] : []).filter((e) => isObj(e) && ALL_PROVIDERS.includes(e.provider));
     this.tries[k] = { at: this.now(), ok: list.length > 0 };
+    if (k === 'claude' && list.length) { this.claudeProbe = { okAt: this.now(), sig: this.lineSig }; if (this.o.store) this.o.store.setMeta('usageClaudeProbe', this.claudeProbe); }
     if (this.o.log) this.o.log(list.length ? `usage probe ${k}: ok ${Date.now() - t0}ms` : `usage probe ${k}: no value ${Date.now() - t0}ms`);
     let changed = false;
     for (const e of list) if (this.set(e, { force: true })) changed = true;
@@ -279,7 +303,7 @@ export class UsageBook {
   }
   // P314: 알약을 펼칠 때(usage.refresh). 낡은 것만 묻는다(Claude는 여기서만) → 지금 값
   refresh() {
-    for (const k of OPEN_PROBES) this.maybeProbe(k);
+    for (const k of OPEN_PROBES) this.maybeProbe(k, { open: true });
     return this.get();
   }
   sendNow() { this.lastSent = this.now(); if (this.o.broadcast) this.o.broadcast('usage.updated', this.get()); }
@@ -299,6 +323,7 @@ export class UsageBook {
     const at = this.now();
     const e = kind === 'claude' ? claudeUsageOf(input, at) : kind === 'agy' ? agyUsageOf(input, at) : null;
     if (!e) return { ok: false, changed: false };
+    if (kind === 'claude') this.lineSig = lineSigOf(e); // P414: 마지막 /usage 탐침 뒤 Claude를 썼는지
     // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 리셋 전까지 잇는다
     const prev = this.data[e.provider];
     if (kind === 'claude' && prev && Array.isArray(prev.windows)) {
@@ -309,6 +334,7 @@ export class UsageBook {
   }
   set(e, { force = false } = {}) {
     if (!e || !ALL_PROVIDERS.includes(e.provider)) return false; // P347: 걷은 구독(옛 hermes 등)은 받지 않는다
+    if (e.provider === 'claude' && e.plan == null && isObj(this.plans.claude) && this.plans.claude.plan) e = { ...e, plan: this.plans.claude.plan }; // P414: 요금제는 따로 읽어 잇는다
     const prev = this.data[e.provider];
     if (prev && e.at < (prev.at || 0) && e.provider === 'codex') return false; // 옛 rollout이 더 나중 값을 덮지 않는다
     const same = sameUsage(prev, e);
@@ -322,6 +348,32 @@ export class UsageBook {
     return !same;
   }
   save() { if (this.o.store) this.o.store.setMeta('usage', this.data); }
+  // P414: Claude 요금제(probe.claudePlan → { plan } | null). 판이 뜰 때 한 번, 그 뒤 6시간마다(실패하면 30분 뒤). 설정 usageProbe를 끄면 묻지 않는다
+  maybePlan() {
+    const fn = this.probe.claudePlan;
+    if (typeof fn !== 'function' || !this.probeOn() || this.planBusy) return Promise.resolve(false);
+    const t = this.tries.claudePlan || {};
+    const now = this.now();
+    if (t.at && now - t.at < (t.ok === false ? FAIL_BACKOFF_MS : PLAN_PROBE_MS)) return Promise.resolve(false);
+    return this.runPlan(fn);
+  }
+  async runPlan(fn) {
+    this.planBusy = true;
+    this.tries.claudePlan = { at: this.now(), ok: true };
+    let r = null;
+    try { r = await fn(); } catch { r = null; } // 오류 글은 로그에 쓰지 않는다(계정 정보가 섞일 수 있다)
+    this.planBusy = false;
+    const ok = isObj(r) && 'plan' in r;
+    this.tries.claudePlan = { at: this.now(), ok };
+    if (this.o.log) this.o.log(ok ? `usage plan claude: ${r.plan ? 'known' : 'none'}` : 'usage plan claude: no value');
+    if (!ok) return false;
+    const plan = typeof r.plan === 'string' && r.plan ? r.plan : null;
+    this.plans = { ...this.plans, claude: { plan, at: this.now() } };
+    if (this.o.store) this.o.store.setMeta('usagePlan', this.plans);
+    const e = this.data.claude;
+    if (e && e.plan !== plan) { this.set({ ...e, plan }, { force: true }); return true; }
+    return false;
+  }
   checkAlerts(e) {
     if (!this.alertsOn()) return [];
     const now = this.now();

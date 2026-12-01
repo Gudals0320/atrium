@@ -1,6 +1,6 @@
 // P353: 휴대폰 전용 간소 페이지의 상태. 판 store.js(세션 요약 전부, 판 배치)를 받지 않고 phone.subscribe의 작은 줄만 둔다.
 // - 처음: phone.subscribe {} → 줄 모두, 할 일 카드, 워크스페이스 이름. 다시 붙을 때: phone.subscribe { since: rev, boot } → 바뀐 줄만
-// - 이벤트: phone.row · phone.gone(줄), phone.cards(할 일), phone.settings(말), delivery(연 세션의 대기 글)
+// - 이벤트: phone.row · phone.gone(줄), phone.cards(할 일), phone.settings(말), delivery(연 세션의 대기 글), usage.updated(P414: 구독 사용량)
 // - 실패(판 API, 보내기)는 noteFail로 모은다(P352 휴대폰 자동 기록이 dev에 들어오면 그쪽으로 보낸다)
 import { useSyncExternalStore } from 'react';
 import { api } from './api.js';
@@ -9,7 +9,7 @@ import { applySync, applyRow, applyGone } from './lib/mobile.js';
 import { perfLog } from './perf.js';
 import { teleSendFail } from './lib/phone-telemetry.js'; // P352: 보내기·키 보내기 실패는 상황과 함께(API 실패와 화면 오류는 api.js tap과 window가 저절로 남긴다)
 
-const state = { loaded: false, rows: new Map(), rev: null, boot: null, cards: [], workspaces: [], current: null, me: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
+const state = { loaded: false, rows: new Map(), rev: null, boot: null, cards: [], workspaces: [], current: null, me: null, usage: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
 const subs = new Set();
 const changed = () => { state.v++; for (const fn of [...subs]) fn(); };
 export const getMobile = () => state;
@@ -41,6 +41,7 @@ function putSync(r) {
   if (r.workspaces) state.workspaces = r.workspaces;
   if (r.current !== undefined) state.current = r.current;
   if (r.me) state.me = r.me;
+  if (r.usage !== undefined) state.usage = r.usage || null; // P414: 구독 사용량(위쪽 줄 알약)
   if (r.settings && r.settings.language) setLanguage(r.settings.language);
   state.loaded = true;
   changed();
@@ -56,6 +57,7 @@ export function startMobileStore() {
   api.on('phone.settings', (v) => { if (v && v.language) setLanguage(v.language); });
   api.on('delivery', (d) => { if (!d || !d.deliveryId) return; const m = new Map(state.deliveries); m.set(d.deliveryId, { ...(m.get(d.deliveryId) || {}), ...d }); state.deliveries = m; changed(); });
   api.on('$status', () => changed());
+  api.on('usage.updated', (v) => { if (v && v.providers) { state.usage = v; changed(); } }); // P414
 }
 // 연 세션의 대기 글(phone.session 답으로 채우고 delivery 이벤트로 바꾼다)
 export function putDeliveries(list) { const m = new Map(state.deliveries); for (const d of list || []) m.set(d.deliveryId, { ...(m.get(d.deliveryId) || {}), ...d }); state.deliveries = m; changed(); }
