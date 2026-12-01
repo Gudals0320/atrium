@@ -321,7 +321,8 @@ test('P412 merger 판정: 지금 폴더가 워크트리가 아니면 제 워크�
   const home = { path: wt, branch: 'worktree-w1' };
   const child = { sessionId: 'c1', name: 'w1', cwd: main, workspaceKey: 'k', rt: { cwd: main, home }, git: { isWorktree: false, cwd: main } };
   assert.equal(workCwd(child), wt, '주 체크아웃에서 돌아도 제 워크트리');
-  assert.equal(workCwd({ ...child, git: { isWorktree: true, cwd: 'E:/other' } }), 'E:/other', '지금 워크트리에 있으면 그 폴더');
+  assert.equal(workCwd({ ...child, git: { isWorktree: true, cwd: path.join(wt, 'sub'), root: wt } }), path.join(wt, 'sub'), '지금 제 워크트리에 있으면 그 폴더');
+  assert.equal(workCwd({ ...child, git: { isWorktree: true, cwd: 'E:/other', root: 'E:/other' } }), wt, 'P510: 남의 워크트리(부모가 제 워크트리에서 띄워 잠든 뒤의 띄운 폴더)에 있으면 제 워크트리');
   assert.equal(workCwd({ ...child, rt: { cwd: main } }), main, '제 워크트리가 없으면 예전대로');
   const parent = { sessionId: 'p1', name: 'lead', cwd: main, rt: { cwd: main }, git: { isWorktree: false, cwd: main } };
   const evs = [];
@@ -340,7 +341,7 @@ test('P412 merger 판정: 지금 폴더가 워크트리가 아니면 제 워크�
   for (const w of [wt, 'worktree-w1', main]) assert.ok(v.homeNote.includes(w), w);
   assert.equal(homeNoteOf({ rt: {} }, 'x'), null);
   // 지금 워크트리에 있는 세션(제 워크트리를 알아도): 예전 판정, 한 줄 없음
-  const inWt = { ...child, git: { isWorktree: true, cwd: main } };
+  const inWt = { ...child, git: { isWorktree: true, cwd: wt, root: wt } }; // P510: 지금 "제" 워크트리에 있는 세션(남의 워크트리에 있으면 제 워크트리로 판정한다)
   v = await fake.planFor(inWt, unit);
   assert.equal(v.homeNote, undefined); assert.notEqual(v.why, 'worktree_gone');
 });

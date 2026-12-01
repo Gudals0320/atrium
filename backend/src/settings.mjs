@@ -77,12 +77,6 @@ export const SETTINGS = {
   // P287: merger의 승인 방식. 빈 값·inherit는 그 합치기를 맡긴 부모의 방식(전과 같음). 목록은 세션 띄우기 창의 승인 방식(PERMISSION_MODES).
   //   고른 종류가 받지 않는 값이면 부모 따름으로 되돌린다(merger.mjs mergerPermissionOf)
   mergerPermission: { type: 'choice', default: '', options: ['', 'inherit', ...PERMISSION_MODES], label: 'merger 세션의 승인 방식입니다 (빈 값: 병합을 맡긴 세션의 방식을 따름).' },
-  // P506: 검증 봇(checker.mjs)의 런처·종류·모델·노력·승인 방식. 병합 봇의 merger* 키와 같은 뜻·같은 풀이(resolveBotSettings). 켬/끔은 저장소의 .atrium/check.json on뿐이다(전역 키 없음)
-  checkerLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: '런처 ID', label: '검증 봇이 쓰는 런처 ID입니다 (빈 값: 아래 종류·모델·노력).' },
-  checkerKind: { type: 'string', default: 'claude', max: 40, pattern: /^[a-z][a-z0-9_-]{0,39}$/, hint: '에이전트 종류(예: claude)', label: '검증 봇 세션의 에이전트 종류입니다. 이 PC에 설치돼 있지 않으면 Claude Code를, 그것도 없으면 Codex를 씁니다.' },
-  checkerModel: { type: 'string', default: 'claude-opus-5-5', max: 80, pattern: /^([A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79})?$/, hint: '모델 이름(예: claude-opus-5-5)', label: '검증 봇 세션의 모델입니다. 런처를 골랐으면 비운 값은 런처의 모델입니다.' },
-  checkerEffort: { type: 'choice', default: 'high', options: EFFORTS, label: '검증 봇 세션의 추론 수준입니다 (빈 값: 넘기지 않음).' },
-  checkerPermission: { type: 'choice', default: '', options: ['', 'inherit', ...PERMISSION_MODES], label: '검증 봇 세션의 승인 방식입니다 (빈 값: 확인할 일을 맡긴 세션의 방식을 따름).' },
   // P341: 자원 감시(resource-guard.mjs). 판이 띄운 세션의 우선순위 낮추기(자동, 되돌릴 수 있음)와 폭주 감지(배지·할 일 카드)와 그 기준값.
   //   P392: CPU 기준 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   guardLowerPriority: { type: 'boolean', default: true, label: '보드에서 띄운 세션의 프로세스 우선순위를 "보통 이하"로 낮춰 PC의 다른 프로그램이 먼저 돌게 합니다. 끄면 되돌립니다.' },
@@ -100,7 +94,6 @@ export const AGENT_FIELDS = ['mode', 'launcher', 'kind', 'model', 'effort', 'per
 export const HELPER_AGENTS = [
   { id: 'merge', dict: 'merger', keys: { mode: 'mergerMode', launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', permission: 'mergerPermission' }, ready: true },
   { id: 'todoTidy', dict: 'todoTidy', keys: { mode: 'todoTidyMode', launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort' }, ready: true }, // P316: 할 일 정리(자동 할 일 카드 후보를 작은 모델로 걸러 냄). 시간당 상한은 창의 그만의 칸
-  { id: 'checker', dict: 'checker', keys: { launcher: 'checkerLauncher', kind: 'checkerKind', model: 'checkerModel', effort: 'checkerEffort', permission: 'checkerPermission' }, ready: true }, // P506: 검증 봇(켬/끔 칸 없음: 저장소마다 .atrium/check.json)
 ];
 export function agentsTable() {
   return HELPER_AGENTS.map((a) => ({
@@ -117,7 +110,6 @@ export function agentsTable() {
 export const BOT_LAUNCHER_KEYS = [
   { launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', allowed: null },
   { launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort', allowed: ['claude', 'codex'] },
-  { launcher: 'checkerLauncher', kind: 'checkerKind', model: 'checkerModel', effort: 'checkerEffort', allowed: null }, // P506
 ];
 export function resolveBotSettings(set, find) {
   const out = { ...(set || {}) };

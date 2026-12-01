@@ -179,14 +179,6 @@ test('P504 C10 진짜 레인 카드(관리자 없음·멈춤)가 휴대폰 길(d
   } finally { await B.stop(); }
 });
 
-test('P504 C10 레인에 달린 결정 카드는 lane { planId, kind }를, 약해진 계약 레인 카드는 changes를 싣는다(P503 칸)', () => {
-  const agree = { id: 7, kind: 'decide', sessionId: 's1', name: 'lead', question: '합의할까요?', options: ['합의', '고칠 것이 있다'], why: null, createdAt: 5, lane: { planId: 3, kind: 'agree' } };
-  assert.deepEqual(cardOf(agree).lane, { planId: 3, kind: 'agree' });
-  const weak = { id: 8, kind: 'guard', sessionId: LANE_SID, name: '#1 배송', question: 'q', options: [], createdAt: 6, guard: { scope: 'lane', planId: 3, no: 1, name: '배송', why: 'weakened', changes: [{ what: 'crit M1.c1', text: '지움', why: '범위 줄임' }], open: true, at: 6, owner: 'lead' } };
-  assert.deepEqual(cardOf(weak).guard, { scope: 'lane', planId: 3, no: 1, name: '배송', why: 'weakened', changes: [{ what: 'crit M1.c1', text: '지움', why: '범위 줄임' }], open: true, at: 6 });
-  assert.equal('owner' in cardOf(weak).guard, false, '정해 둔 칸만');
-});
-
 test('P504 C10 자원·PC 카드와 그 밖의 카드는 휴대폰 꼴이 고치기 전과 바이트까지 같다(자원 카드는 판의 ResourceGuard가 만든 진짜 카드)', async () => {
   const B = await board();
   try {
@@ -386,7 +378,7 @@ function guideCommands(text) {
   return [...text.matchAll(/`(atrium [^`]+)`/g)].map((m) => m[1]);
 }
 function argv(cmd) { return [...cmd.matchAll(/"[^"]*"|\S+/g)].map((m) => m[0].replace(/^"|"$/g, '')); }
-test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명령·플래그가 모두 실제로 있다(P503 명령까지 실제로 풀어 본다)', async () => {
+test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명령·플래그가 모두 실제로 있다(기준 명령까지 실제로 풀어 본다. P509: 걷은 계약 명령은 없다)', async () => {
   const { readLaneGuide, LANE_GUIDE_CMD } = await import('../src/lane-guide.mjs');
   const { VERBS, VERB_NAMES } = await import('../src/cli-contract.mjs');
   const text = readLaneGuide();
@@ -404,7 +396,7 @@ test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명�
     assert.equal(JSON.parse(j.stdout).lane.text, text);
     } finally { srv.close(); }
   } finally { await B.stop(); }
-  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane | checker]', '[--json]']); // P506: checker(더하기만)
+  assert.deepEqual(VERBS.find((v) => v.name === 'guide').args, ['[merger | lane]', '[--json]']);
   const cmds = guideCommands(text);
   assert.ok(cmds.length >= 15, '명령 예가 ' + cmds.length + '개');
   const pendingSeen = new Set();
@@ -425,7 +417,8 @@ test('P504 C5 atrium guide lane: 판이 안내 글을 내주고, 그 안의 명�
     }
   }
   assert.equal(pendingSeen.size, 0);
-  for (const w of ['bound', 'stop', 'crit', 'pass', 'fail', 'block', 'reopen', 'propose']) assert.ok(cmds.some((c) => argv(c)[2] === w), '안내에 P503 명령 ' + w);
+  for (const w of ['crit', 'pass', 'fail', 'block', 'reopen', 'ready']) assert.ok(cmds.some((c) => argv(c)[2] === w), '안내에 기준 명령 ' + w);
+  for (const w of ['bound', 'stop', 'propose']) assert.ok(!cmds.some((c) => argv(c)[2] === w), '안내에 걷은 명령 ' + w + '이 없다(P509)');
 });
 
 // ---------- C6·C7 스킬 글과 안내 가리키기 ----------
@@ -660,25 +653,6 @@ test('P504 관리자의 plan show "남이 바꾼 것"에 깨운 흔적(op wake)�
 });
 
 // ---------- 리드 확인(ready 2) 1: 판이 둔 카드(합의 카드·예약 놓침 카드)는 모인 것 깨우기를 막지 않는다 ----------
-test('P504 합의 카드(atrium plan propose)가 열려 있어도 사람 체크·확인된 합침이 관리자를 깨운다. 재촉·멈춤 갈래는 막는다', async () => {
-  const B = await board();
-  try {
-    const { lead, planId, no } = await lane(B);
-    B.b.plans.verb(lead, { action: 'op', plan: no, ops: [{ op: 'goal', text: '수집이 1초 안에 끝난다' }] });
-    const p = B.b.plans.verb(lead, { action: 'propose', plan: no });
-    const agree = B.b.decisions.store().openDecisions(lead.sessionId).find((d) => d.lane && d.lane.kind === 'agree');
-    assert.ok(agree, '합의 카드가 열렸다: ' + JSON.stringify(p).slice(0, 200));
-    assert.equal(agree.auto, false); assert.equal(agree.timing, null);
-    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId, { wake: true }), null, '깨우기 갈래는 막지 않는다');
-    assert.equal(B.b.laneDrive.blockedWhy(lead.sessionId), 'card', '재촉·멈춤 갈래는 막는다');
-    await check(B, planId, ['M1.1']);
-    await until(() => wakes(lead).length === 1);
-    B.b.laneDrive.gatherWork(B.b.store.getPlan(planId), [['work:M1.2', 'M1.2 @w1 병합됨']]);
-    await until(() => wakes(lead).length === 2);
-    assert.equal(B.b.decisions.store().getDecision(agree.id).state, 'open', '합의 카드는 열린 채');
-  } finally { await B.stop(); }
-});
-
 test('P504 판이 관리자 세션에 둔 카드(예약 놓침 "지금 보낼까요?", 판이 받는 카드)는 깨우기를 막지 않고, 같은 꼴의 손 카드(atrium ask)는 막는다', async () => {
   const B = await board();
   try {

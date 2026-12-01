@@ -26,7 +26,7 @@
 // - 재기: 이벤트 lane_wake { planId, why: progress | nudge, wakes }, lane_stall { planId, why }, lane_orphan { planId }.
 // - P504(레인 개편 M2.3, 설계 lane-rework s2-contract 1절): 막는 카드를 두 갈래로 센다. 모인 것 깨우기(진행 깨우기)는 관리자가 손으로 만든
 //   답 기다리는 카드(atrium ask·todo --check·--tell) 가운데 --no-wait(timing next)가 아닌 것만 막는다. 자동 카드(할 일 정리·규칙)와 --no-wait 카드는
-//   막지 않고(사람이 미룬 손 카드도, 판이 둔 카드(합의 카드·예약 놓침 카드)도 막지 않는다), 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다" 한 줄을 싣는다(사람과 대화하는 관리자의 답이 질문으로 끝나 자동 카드가 열리면
+//   막지 않고(사람이 미룬 손 카드도, 판이 둔 카드(예약 놓침 카드)도 막지 않는다), 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다" 한 줄을 싣는다(사람과 대화하는 관리자의 답이 질문으로 끝나 자동 카드가 열리면
 //   깨우기가 늘 막혔다). 멈춤 재촉·멈춤 판정은 그대로 모든 답 기다리는 카드가 막는다(사람을 기다리는 것은 멈춤이 아니다). 조건이 풀린 때도 갈래마다 센다.
 // - P504 깨운 흔적: 깨우는 글이 들어가면(confirmed·unconfirmed) 레인마다 바뀜 기록(plan_log)에 op wake 한 줄("보드가 깨움: @관리자, 바뀜 n" /
 //   "보드가 재촉함: @관리자")과 plan.changed 한 번. rev는 올리지 않고(P500 일 줄과 같은 길) 서명·모으기에 들어가지 않는다. 실패·취소된 글은 줄을 쓰지 않는다.
@@ -100,12 +100,12 @@ export function laneCardText(g, lang = 'en') {
   const who = g.owner ? '@' + g.owner : '?';
   const idle = Number(g.idleMin) > 0 ? g.idleMin : null;
   if (lang === 'ko') {
-    if (g.why === 'orphan') return '레인 ' + lane + ': 관리자 세션이 닫혔습니다(' + who + '). 열린 항목 ' + g.open + '개.' + (g.held ? ' 검증 봇이 붙잡은 일 ' + g.held + '개가 결정을 기다립니다.' : '') + ' 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.'; // P506: 붙잡힌 확인
+    if (g.why === 'orphan') return '레인 ' + lane + ': 관리자 세션이 닫혔습니다(' + who + '). 열린 항목 ' + g.open + '개.' + (g.held ? ' merger가 붙잡은 병합 ' + g.held + '개가 결정을 기다립니다.' : '') + ' 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.'; // P510: 붙잡힌 병합
     if (g.why === 'cap') return '레인 ' + lane + ': 깨우기 상한에 닿았습니다. 보드가 사람 입력 없이 관리자(' + who + ')를 ' + g.cap + '번 연속 깨웠습니다. 열린 항목 ' + g.open + '개';
     return '레인 ' + lane + ': ' + (idle ? idle + '분째 ' : '') + '진행 없이 멈췄습니다. 관리자(' + who + ')를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 ' + g.open + '개';
   }
   const items = g.open + (Number(g.open) === 1 ? ' open item' : ' open items');
-  if (g.why === 'orphan') return 'Lane ' + lane + ': the manager session was closed (' + who + '). ' + items + '.' + (g.held ? ' ' + g.held + ' checked ' + (g.held === 1 ? 'item waits' : 'items wait') + ' for a decision.' : '') + ' Open the lane to set a manager again or pause the lane.'; // P506
+  if (g.why === 'orphan') return 'Lane ' + lane + ': the manager session was closed (' + who + '). ' + items + '.' + (g.held ? ' ' + g.held + ' held ' + (g.held === 1 ? 'merge waits' : 'merges wait') + ' for a decision.' : '') + ' Open the lane to set a manager again or pause the lane.'; // P510
   if (g.why === 'cap') return 'Lane ' + lane + ': wake limit reached. The board woke the manager (' + who + ') ' + g.cap + ' times in a row without your input. ' + items + '.';
   return 'Lane ' + lane + ': no progress' + (idle ? ' for ' + idle + ' min' : '') + '. The board nudged the manager (' + who + ') once and nothing changed. ' + items + '.';
 }
@@ -320,7 +320,7 @@ export class LaneDrive {
     let cards = [];
     try { cards = this.store().openDecisions(owner); } catch {}
     const later = (d) => { try { return !!(b.decisions && b.decisions.isDeferred && b.decisions.isDeferred(d)); } catch { return false; } }; // P504: 사람이 미룬(나중에) 카드
-    const boardMade = (d) => !!(d.lane && d.lane.kind === 'agree') || !!(b.decisions && b.decisions.claims && b.decisions.claims.has(d.id)); // P504: 판이 관리자 세션에 둔 카드(P503 합의 카드, P396 예약 놓침 카드)
+    const boardMade = (d) => !!(b.decisions && b.decisions.claims && b.decisions.claims.has(d.id)); // P504: 판이 관리자 세션에 둔 카드(P396 예약 놓침 카드). P509: 합의 카드는 걷었다
     if (cards.some((d) => waitsAnswer(d) && (!o.wake || (!d.auto && d.timing !== 'next' && !later(d) && !boardMade(d))))) return 'card';
     try { if (b.decisions && b.decisions.settling && b.decisions.settling(owner)) return 'settling'; } catch {} // 턴 끝 답을 자동 카드로 정하는 중
     for (const c of b.sessions.values()) { const r = c.rt && c.rt.askRoute; if (r && r.parentId === owner && !r.escalated) return 'child_ask'; }
@@ -473,7 +473,7 @@ export class LaneDrive {
     const d = this.b.decisions; if (!d) return null;
     const now = this.now();
     const idleMin = why === 'no_progress' && row && row.quietAt ? Math.max(1, Math.round((now - row.quietAt) / 60_000)) : null;
-    let held = 0; if (why === 'orphan' && this.b.checker) try { held = this.b.checker.heldOfLane(r.planId); } catch {} // P506: 검증 봇이 붙잡은 일(관리자가 없어 넘길 세션이 없다)
+    let held = 0; if (why === 'orphan' && this.b.merger) try { held = this.b.merger.heldOfLane(r.planId); } catch {} // P510: merger가 붙잡은 병합(관리자가 없어 넘길 세션이 없다)
     const g = { scope: 'lane', planId: r.planId, no: r.no, name: r.name, why, open: openWork(r.doc).open, owner: this.nameOf(r.owner), at: now, ...(idleMin ? { idleMin } : {}), ...(why === 'cap' ? { cap: this.cap() } : {}), ...(held ? { held } : {}) };
     const lang = this.settings().language === 'ko' ? 'ko' : 'en';
     const card = d.store().addDecision({ sessionId: LANE_SID, name: '#' + r.no + ' ' + r.name, question: laneCardText({ ...g, cap: this.cap() }, lang), options: [], createdAt: now, kind: 'guard', guard: g });
