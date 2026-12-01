@@ -2,6 +2,7 @@
 // 언어는 부른 세션의 언어(branch.mjs callerLang: 세션 lang, 값이 없으면 lang.mjs sessionLangOf). ko 값은 P419 전 글 그대로다.
 export const TEXTS = {
   en: {
+    'hc.modelIgnored': ({ kind, model }) => `--model ${model} was ignored: ${kind} does not take the model as an argument (it follows /model inside ${kind} or ${kind}'s settings).`,
     'hc.modelConfig': '--model <provider/model> → model in the config (OPENCODE_CONFIG_CONTENT)',
     'hc.modelNone': ({ cmd }) => `--model not taken (/model inside ${cmd})`,
     'hc.effortNone': '--effort not taken',
@@ -81,6 +82,7 @@ export const TEXTS = {
     avAnswerCmd: ({ name }) => `atrium answer ${name} <n|"text">`,
   },
   ko: {
+    'hc.modelIgnored': ({ kind, model }) => '--model ' + model + '는 무시했다: ' + kind + '는 모델을 인자로 받지 않는다(' + kind + ' 안 /model 또는 ' + kind + ' 설정을 따른다).',
     'hc.modelConfig': '--model <제공자/모델> → 설정(OPENCODE_CONFIG_CONTENT)의 model',
     'hc.modelNone': ({ cmd }) => '--model 받지 않음(' + cmd + ' 안 /model)',
     'hc.effortNone': '--effort 받지 않음',

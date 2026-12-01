@@ -116,7 +116,7 @@ export function modelArgsFor(kind, model, startCommand = '', args = []) {
   return c.model.via === 'arg' ? [c.model.flags[0], kind === 'agy' ? agyModelArg(model, args) : model] : []; // P330: AGY 단계 붙은 ID + --effort
 }
 // 판이 넘기지 못하는 모델(하네스 안 /model로만 정한다)
-export const modelIgnoredLine = (kind, model) => '--model ' + model + '는 무시했다: ' + kind + '는 모델을 인자로 받지 않는다(' + kind + ' 안 /model 또는 ' + kind + ' 설정을 따른다).';
+export const modelIgnoredLine = (kind, model, lang = 'ko') => tbc(lang, 'hc.modelIgnored', { kind, model }); // P419: lang(판 언어, 띄움 응답에 실린다)
 export const takesModel = (kind, startCommand = '') => { const c = contractOf(kind, startCommand); return !c || c.model.via !== 'slash'; };
 
 // ---------- 추가 인자와 칸의 겹침 ----------

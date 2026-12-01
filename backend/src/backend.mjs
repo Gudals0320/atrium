@@ -1963,7 +1963,7 @@ export class Backend {
     // P330: 받지 않는 노력 수준·모델은 빼고 판 로그와 응답에 한 줄(조용히 버리지 않는다)
     const effortNote = effortPlan && effortPlan.ignored ? effortIgnoredLine(plan.kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : String(p.effort), effortPlan.why || null, boardLangOfBackend(this)) : null;
     if (effortNote) this.log(`effort dropped (${plan.kind}): ${effortNote}`);
-    const modelNote = plan.model && plan.kind !== 'claude' && plan.kind !== SHELL && !takesModel(plan.kind, plan.startCommand || '') ? modelIgnoredLine(plan.kind, plan.model) : null;
+    const modelNote = plan.model && plan.kind !== 'claude' && plan.kind !== SHELL && !takesModel(plan.kind, plan.startCommand || '') ? modelIgnoredLine(plan.kind, plan.model, boardLangOfBackend(this)) : null; // P419: effortIgnoredLine과 같은 언어
     if (modelNote) { this.log(`model dropped (${plan.kind}): ${modelNote}`); plan.model = null; }
     const { flavor, command } = plan;
     const kind = plan.kind;

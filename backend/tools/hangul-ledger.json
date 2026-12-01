@@ -35,7 +35,6 @@
  "backend/src/dpapi.mjs": 1,
  "backend/src/features.mjs": 2,
  "backend/src/harness-contract.md": 27,
- "backend/src/harness-contract.mjs": 1,
  "backend/src/harness.mjs": 4,
  "backend/src/hc/adapter.mjs": 1,
  "backend/src/hc/core.mjs": 2,
