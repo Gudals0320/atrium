@@ -1,10 +1,10 @@
 // P415: 설정 › 토큰 사용량. 이 PC의 하네스 기록에서 하네스 → 모델마다 쓴 토큰(입력·출력·캐시 읽기·캐시 쓰기)·응답·세션과 합계, 캐시 히트율.
 // 쪽을 열 때 tokens.get(낡았으면 백엔드 worker가 고치기 시작), 열려 있는 동안 60초마다 다시, 닫을 때 tokens.close(고치던 것을 멈춘다).
-// 고치는 동안 tokens.progress(n/m 파일)와 중간 합(tokens.updated partial: 최근 파일부터 읽은 데까지)을 보인다. 움직임 없이 그린다(막대는 너비만)
+// 고치는 동안 tokens.progress(n/m 파일)와 중간 합(tokens.updated partial: 최근 파일부터 읽은 데까지)을 보인다. 움직임 없이 그린다(막대는 너비·높이만). 기본 기간은 전체(P426)
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useT, getLanguage } from './lib/i18n.js';
-import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindColor, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, dailyBars, shortDay, shareOf, minutesAgo } from './lib/tokens-view.js';
+import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindColor, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, chartOf, labelEvery, monthLabel, weekdayOf, shortDay, shareOf, minutesAgo } from './lib/tokens-view.js';
 
 const COLS = ['n', 'in', 'out', 'cr', 'cw', 'sum'];
 
@@ -38,21 +38,66 @@ function Head() {
   return <thead><tr><th scope="col">{t('p415.col.model')}</th>{COLS.map((k) => <th key={k} scope="col">{t('p415.col.' + k)}</th>)}<th scope="col" title={t('p415.hitHead')}>{t('p415.col.hit')}</th><th scope="col">{t('p415.col.s')}</th><th scope="col" className="mt-tok-share">{t('p415.col.share')}</th></tr></thead>;
 }
 
-function Daily({ st, period }) {
+// P426: 기간 그래프(7일·30일은 날, 전체는 날·주·달). 사람이 고른 N2: 칸을 거의 다 채운 붙은 기둥(각진 끝, 1px 틈, 8칸 이하는 10px 틈)에
+// 하네스 색을 1px 어두운 선으로 나눠 쌓고, 눈금은 오른쪽, 평균은 가로선과 오른쪽 이름. 마우스·←→로 칸 값 상자. 움직임 없음(막대는 높이만)
+function Chart({ st, period }) {
   const t = useT();
-  const bars = dailyBars(st, period);
-  if (!bars || !bars.max) return null;
+  const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
+  const [hi, setHi] = useState(null);
+  const c = chartOf(st, period);
+  useEffect(() => { setHi(null); }, [period]);
+  if (!c) return null;
+  const n = c.bars.length;
+  const few = n <= 8;
+  const every = labelEvery(n, c.unit);
+  const today = st && st.view && st.view.daily && st.view.daily.days[st.view.daily.days.length - 1];
+  const when = (b, long = false) => c.unit === 'month' ? monthLabel(b.key, loc, long || b.key.endsWith('-01') || b === c.bars[0])
+    : c.unit === 'week' ? (long ? t('p426.range', { from: shortDay(b.from), to: shortDay(b.to) }) : shortDay(b.from))
+    : long ? shortDay(b.key) + ' (' + weekdayOf(b.key, loc) + ')' : b.key === today ? t('p426.today') : shortDay(b.key);
+  const key = (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setHi((h) => Math.max(0, Math.min(n - 1, h == null ? n - 1 : h + (e.key === 'ArrowLeft' ? -1 : 1)))); }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); setHi(e.key === 'Home' ? 0 : n - 1); }
+    else if (e.key === 'Escape') setHi(null);
+  };
+  const at = (x) => (x / c.top) * 100 + '%';
+  const tip = hi != null && c.bars[hi];
   return (
-    <div className="mt-tok-daily" data-role="tokens-daily" aria-label={t('p415.daily')}>
-      {bars.days.map((d) => (
-        <div key={d.day} className="mt-tok-day" title={shortDay(d.day) + ' · ' + fmtTok(d.total) + (d.parts.length ? '\n' + d.parts.map((x) => kindLabel(x.kind) + ' ' + fmtTok(x.v)).join('\n') : '')}>
-          <div className="mt-tok-col" style={{ height: Math.max(d.total ? 2 : 0, Math.round((d.total / bars.max) * 100)) + '%' }}>
-            {d.parts.map((x) => <i key={x.kind} style={{ flexGrow: x.v, background: kindColor(x.kind) }} />)}
+    <figure className={'mt-tok-chart' + (few ? ' few' : '')} data-role="tokens-daily" data-unit={c.unit} data-bars={n}>
+      <figcaption className="mt-tok-chart-head">
+        <b>{t('p426.title.' + c.unit)}</b>
+        {c.kinds.length > 1 && <span className="mt-tok-legend" data-role="tokens-legend">{c.kinds.map((k) => <span key={k} data-kind={k}><i style={{ background: kindColor(k) }} />{kindLabel(k)}</span>)}</span>}
+        <span className="mt-tok-chart-sum dim">{t('p426.avg.' + c.unit, { v: fmtTok(c.avg) })} · {t('p426.peak', { when: when(c.peak, true), v: fmtTok(c.peak.total) })}</span>
+      </figcaption>
+      <div className="mt-tok-plot" tabIndex={0} role="group" aria-label={t('p426.plotLabel')} onKeyDown={key} onMouseLeave={() => setHi(null)} onBlur={() => setHi(null)}>
+        <div className="mt-tok-area">
+          {c.ticks.map((x) => <i key={x} className="mt-tok-grid" style={{ bottom: at(x) }} />)}
+          <div className="mt-tok-bars">
+            {c.bars.map((b, i) => (
+              <div key={b.key} className={'mt-tok-slot' + (hi === i ? ' on' : '')} data-key={b.key} data-total={b.total} onMouseEnter={() => setHi(i)}>
+                <div className={'mt-tok-col' + (b.total ? '' : ' zero')} style={{ height: b.total ? 'max(2px, ' + at(b.total) + ')' : undefined }}>
+                  <div className="mt-tok-stack">{b.parts.map((x) => <i key={x.kind} data-kind={x.kind} style={{ flexGrow: x.v, background: kindColor(x.kind) }} />)}</div>
+                </div>
+              </div>
+            ))}
           </div>
-          <span className="mt-tok-dlabel">{shortDay(d.day)}</span>
+          <div className="mt-tok-avg" data-role="tokens-avg" style={{ bottom: at(c.avg) }} />
+          {tip && (
+            <div className={'mt-tok-tip' + (hi < n / 2 ? ' after' : ' before')} data-role="tokens-tip" style={{ left: ((hi < n / 2 ? hi + 1 : hi) / n) * 100 + '%' }}>
+              <div className="mt-tok-tip-when">{when(tip, true)}</div>
+              <div className="mt-tok-tip-total"><b>{fmtTok(tip.total)}</b><span className="dim">{t('p426.total')}</span></div>
+              {tip.parts.map((x) => <div key={x.kind} className="mt-tok-tip-row"><i style={{ background: kindColor(x.kind) }} /><b>{fmtTok(x.v)}</b><span>{kindLabel(x.kind)}</span></div>)}
+            </div>
+          )}
         </div>
-      ))}
-    </div>
+        <div className="mt-tok-yaxis" aria-hidden="true">
+          {c.ticks.filter((x) => Math.abs(x - c.avg) / c.top >= 0.07).map((x) => <span key={x} style={{ bottom: at(x) }}>{fmtTok(x)}</span>)}
+          <span className="avg" style={{ bottom: at(c.avg) }}>{t('p426.avgLine', { v: fmtTok(c.avg) })}</span>
+        </div>
+      </div>
+      <div className="mt-tok-xaxis" aria-hidden="true">
+        {c.bars.map((b, i) => <span key={b.key} className={(n - 1 - i) % every === 0 ? '' : 'hide'}>{when(b)}{c.unit === 'day' && few && <small>{weekdayOf(b.key, loc)}</small>}</span>)}
+      </div>
+    </figure>
   );
 }
 
@@ -102,7 +147,7 @@ export function TokensTab() {
           <div className="mt-tok-tile" data-col="n"><span>{t('p415.col.n')}</span><b>{fmtExact(view.total.n)}</b></div>
           <div className="mt-tok-tile" data-col="s"><span>{t('p415.col.s')}</span><b>{fmtExact(view.total.s)}</b></div>
         </div>
-        <Daily st={st} period={period} />
+        <Chart st={st} period={period} />
         {!view.kinds.length && <p className="mt-tok-note" data-role="tokens-empty">{t('p415.empty')}</p>}
         {view.kinds.map((k) => (
           <section key={k.kind} className="mt-tok-kind" data-kind={k.kind}>
