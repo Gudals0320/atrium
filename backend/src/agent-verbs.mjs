@@ -14,6 +14,10 @@ import { screenAnswerText, tailText } from './links.mjs';
 import { clip } from './text.mjs';
 import { LATE_CONFIRM_MS } from './delivery.mjs'; // P258
 import { checkAgentText } from './work-units.mjs'; // P180
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium prompt·wait·read 글(en·ko)
+const tb = makeT(BOARD_CLI_TEXTS, 'board-cli');
 
 export const WAIT_DEFAULT_MS = 100000; // 한 번에 기다리는 기본(Claude Code Bash 도구의 기본 시간 제한 2분 안쪽). 더 길면 --timeout
 export const WAIT_MAX_MS = 60 * 60 * 1000;
@@ -79,7 +83,8 @@ export function compactLines(text, n) {
 }
 
 // 다음에 칠 명령(사람과 모델이 그대로 친다). 이름은 판의 주소(바뀌지 않는다)
-export const verbLines = (name) => ({ prompt: `atrium prompt ${name} "<할 일>" --wait`, wait: `atrium wait ${name}`, read: `atrium read ${name}` });
+// P419: lang은 견본 자리표시의 언어(부른 세션의 언어)
+export const verbLines = (name, lang = 'ko') => ({ prompt: tb(lang, 'nextPrompt', { name }), wait: `atrium wait ${name}`, read: `atrium read ${name}` });
 
 // P381: atrium wait가 돌려주는 기다리는 질문. 질문(kind question: Claude AskUserQuestion, omo 기록의 ask_user_question)이면 본문과 보기·추천·마감도
 function askOut(a) {
@@ -134,21 +139,24 @@ export class AgentVerbs {
   }
 
   // ---------- 이름 풀기 ----------
+  // P419: 부른 세션의 언어(세션 lang, 값이 없으면 lang.mjs sessionLangOf)
+  langOf(caller) { return sessionLangOf(caller, boardLangOfBackend(this.b)); }
   target(caller, ref) {
     const b = this.b;
+    const lang = this.langOf(caller);
     const r = String(ref ?? '').trim().replace(/^@/, '');
-    if (!r) throw apiError('bad_request', '받을 세션 이름을 주세요. 예: atrium prompt w1 "<할 일>"');
+    if (!r) throw apiError('bad_request', tb(lang, 'avNoName'));
     const open = [...b.sessions.values()];
     const t = findSession(open, r) || open.find((x) => x.agentName === r || x.paneId === r) || null;
     if (!t) {
       const closed = b.store.closedSessions ? findSession(b.store.closedSessions(), r) : null;
-      if (closed) throw apiError('closed', `@${shownName(closed) || r}는 닫힌 세션이다(보드에서 끝났거나 꺼졌다). 보낼 수 없다. 지금 연결: atrium me`);
+      if (closed) throw apiError('closed', tb(lang, 'avClosed', { name: shownName(closed) || r }));
       const names = open.filter((x) => x !== caller && (x.kind || 'claude') !== 'shell').flatMap((x) => [shownName(x), x.name]);
       const near = similarNames(r, names);
-      throw apiError('not_found', `보드(${b.cfg.terminalSession})에서 세션을 찾을 수 없다: ${r}.${near.length ? ` 비슷한 이름: ${near.map((n) => '@' + n).join(', ')}.` : ''} 이름은 보드의 세션 이름이다(@ 없이도 된다). 지금 연결: atrium me`, { candidates: near });
+      throw apiError('not_found', tb(lang, 'avNotFound', { board: b.cfg.terminalSession, ref: r, near: near.length ? near.map((n) => '@' + n).join(', ') : '' }), { candidates: near });
     }
-    if (t === caller) throw apiError('self', '자기 자신에게는 보낼 수 없다. 다른 세션의 이름을 준다.');
-    if ((t.kind || 'claude') === 'shell') throw apiError('not_agent', `@${shownName(t)}는 일반 셸이다. atrium prompt|wait|read는 에이전트 세션에만 된다.`);
+    if (t === caller) throw apiError('self', tb(lang, 'avSelf'));
+    if ((t.kind || 'claude') === 'shell') throw apiError('not_agent', tb(lang, 'avShell', { name: shownName(t) }));
     return t;
   }
 
@@ -181,11 +189,12 @@ export class AgentVerbs {
   async prompt(caller, o = {}, res = null) {
     const b = this.b;
     if (o.steer) o = { ...o, now: true };
-    if (o.now && o.wait) throw apiError('bad_request', '--steer·--now와 --wait는 함께 쓸 수 없다. --now는 받는 쪽의 지금 턴에 대기 메시지로 넣어 그 글로 시작하는 턴이 없다(짝지을 답이 없다). 답을 받으려면 --wait만, 일하는 중에도 바로 알리려면 --now만 준다.');
+    const lang = this.langOf(caller); // P419
+    if (o.now && o.wait) throw apiError('bad_request', tb(lang, 'avNowWait'));
     const t = this.target(caller, o.name);
     const text = o.text == null ? '' : String(o.text);
-    if (!text.trim()) throw apiError('bad_request', '보낼 글을 주세요: atrium prompt <이름> "<할 일>"');
-    if (text.length > TEXT_MAX) throw apiError('bad_request', `글이 너무 길다(${text.length}자, ${TEXT_MAX}자까지). 파일에 쓰고 그 경로를 보낸다.`);
+    if (!text.trim()) throw apiError('bad_request', tb(lang, 'avNoText'));
+    if (text.length > TEXT_MAX) throw apiError('bad_request', tb(lang, 'avTooLong', { n: text.length, max: TEXT_MAX }));
     checkAgentText(text); // P180: 판 알림 머리로 시작할 수 없다
     // P180: 일 하위에게 가는 글은 일 단위(머리를 붙인다). 자기에게서 열린 시도를 가진 하위에게는 이어지는 지시(보통 글). --now·동료·독립은 옛 그대로
     const U = this.units();
@@ -194,12 +203,12 @@ export class AgentVerbs {
     // P500: --item(레인 항목으로 맡김). 일이 만들어지거나 열린 일에 붙는 글에만. 못 고르면 보내지 않고 거절한다
     let lane = null;
     if (o.items != null) {
-      if (o.now) throw apiError('bad_request', '--item은 일을 맡기는 글에 붙는다. --steer(--now)는 받는 쪽의 지금 턴에 넣는 정정이라 일을 만들거나 항목을 잇지 않는다. 보내지 않았다.');
-      if (!U || plan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${shownName(t) || t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`);
+      if (o.now) throw apiError('bad_request', tb(lang, 'avItemSteer'));
+      if (!U || plan.kind === 'plain') throw apiError('not_unit', tb(lang, 'avItemNotSub', { name: shownName(t) || t.name }));
       lane = U.lanes.resolve(caller, { items: o.items, plan: o.plan });
     }
     // P510: --brief(지시서 기록)는 일이 만들어지거나 열린 일에 붙는 글에만. 검사는 넣기 전에(거절이면 보내지 않는다)
-    if (o.brief != null && (!U || plan.kind === 'plain')) throw apiError('not_unit', `--brief는 하위 워커에게 맡기는 일에만 붙는다. @${shownName(t) || t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 보내지 않았다.`);
+    if (o.brief != null && (!U || plan.kind === 'plain')) throw apiError('not_unit', tb(lang, 'avBriefNotSub', { name: shownName(t) || t.name }));
     const brief = U ? U.briefOpt(caller, o) : null;
     const woke = this.asleep(t);
     if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane, meta: U.reviewMeta(o), brief: U.briefFor(caller, brief, text) }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane. P510: --no-review, 지시서
@@ -223,7 +232,7 @@ export class AgentVerbs {
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(o.raw ? { raw: true } : {}), woke });
     if (woke && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(t, `atrium:${caller.name}`).catch(() => {}); // 대기열도 깨우지만 여기서 먼저 부른다(같은 깨우기로 묶인다)
     b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
-    const out = { ...this.head(t), deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name) };
+    const out = { ...this.head(t), deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)) };
     if (o.wait) {
       const turn = await this.waitTurn(caller, t, { deliveryId: d.deliveryId, timeoutMs: o.timeoutMs, res });
       const row = b.store.getDelivery(d.deliveryId) || {};
@@ -241,7 +250,7 @@ export class AgentVerbs {
     const tag = this.branch && this.branch.promptTagOf ? this.branch.promptTagOf(caller.sessionId, t.sessionId) : null;
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: null, unitId: made.unit.id, held: true, chars: made.unit.spec.length, wait: !!o.wait });
     const unit = { id: made.unit.id, kind: 'new', held: true, ahead: made.ahead, ...(o.items != null && made.lane ? { lane: made.lane } : {}) };
-    const out = { ...this.head(t), deliveryId: null, woke, tag, unit, next: verbLines(t.name) };
+    const out = { ...this.head(t), deliveryId: null, woke, tag, unit, next: verbLines(t.name, this.langOf(caller)) };
     if (!o.wait) return { ...out, state: this.state(t), delivery: { status: 'queued', reason: 'unit_wait' }, turn: null };
     const t0 = Date.now(); const gone = watchGone(res);
     const limit = clamp(o.timeoutMs, 1000, WAIT_MAX_MS, WAIT_DEFAULT_MS);
@@ -251,7 +260,7 @@ export class AgentVerbs {
       if (tr) break;
       await sleep(this.pollMs);
     }
-    if (!tr) return { ...out, state: this.state(t), delivery: { status: 'queued', reason: 'unit_wait' }, turn: { status: b.sessions.has(t.sessionId) ? 'timeout' : 'closed', state: this.state(t), ms: Date.now() - t0, answer: null, ask: null, error: null, delivery: null, unit: null, next: verbLines(t.name) } };
+    if (!tr) return { ...out, state: this.state(t), delivery: { status: 'queued', reason: 'unit_wait' }, turn: { status: b.sessions.has(t.sessionId) ? 'timeout' : 'closed', state: this.state(t), ms: Date.now() - t0, answer: null, ask: null, error: null, delivery: null, unit: null, next: verbLines(t.name, this.langOf(caller)) } };
     const turn = await this.waitTurn(caller, t, { deliveryId: tr.deliveryId, timeoutMs: Math.max(1000, limit - (Date.now() - t0)), res });
     const row = b.store.getDelivery(tr.deliveryId) || {};
     return { ...out, deliveryId: tr.deliveryId, state: turn.state, delivery: { status: row.status || 'queued', reason: row.reason ?? null }, turn };
@@ -346,9 +355,9 @@ export class AgentVerbs {
     const got = waiter && waiter.got ? waiter.got : null;
     const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
     const answer = got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
-    const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: `atrium answer ${t.name} <번호|"글">` } : {}) } : null, // P384: 질문 창은 부모가 답한다
+    const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: tb(this.langOf(caller), 'avAnswerCmd', { name: t.name }) } : {}) } : null, // P384: 질문 창은 부모가 답한다
       error: status === 'error' && s && s.error ? { type: s.error.type || null, message: clip(s.error.message, 300) } : null,
-      delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name) };
+      delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name, this.langOf(caller)) };
     if (status !== 'aborted' && b.sessions.has(caller.sessionId)) {
       const l = this.openLink(caller, t);
       if (l) {
@@ -375,7 +384,7 @@ export class AgentVerbs {
     }
     const answer = this.answerOf(t);
     const record = b.omoRecordOf ? b.omoRecordOf(t) : undefined; // P381: omo는 기록 요약(열린 질문, 할 일 단계, 하위 작업, goal). 마지막 답은 answer
-    const out = { ...this.head(t), state: st, lines, source: text != null ? 'screen' : 'answer', text, why, answer, ...(record !== undefined ? { record } : {}), next: verbLines(t.name) };
+    const out = { ...this.head(t), state: st, lines, source: text != null ? 'screen' : 'answer', text, why, answer, ...(record !== undefined ? { record } : {}), next: verbLines(t.name, this.langOf(caller)) };
     const l = this.openLink(caller, t);
     if (l) b.linkEvent(l, 'reply', text != null ? screenAnswerText(text, 40, { kind: t.kind }) : answer ? answer.text : null, { via: 'atrium', verb: 'read', source: out.source, ...(text != null ? { screenTail: tailText(text, 60) } : {}) });
     b.store.addEvent(caller.sessionId, 'atrium_read', { target: t.name, sessionId: t.sessionId, lines, source: out.source, why });

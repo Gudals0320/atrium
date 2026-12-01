@@ -10,6 +10,10 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { redact, parseWhen, dayOf, KNOW_KINDS, selfUnitOf, taskFileOf, hintPathsOf, hintOf } from './know-text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P419
+import { makeT } from './texts/index.mjs';
+import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P419: atrium know 오류·사용 집계 글(en·ko)
+const TK = makeT(KNOW_TEXTS, 'know');
 
 const kerr = (code, message) => Object.assign(new Error(message), { code });
 export const KNOW_TIMEOUT_MS = 180000; // 처음 짓기가 큰 저장소에서 길 수 있다
@@ -69,9 +73,10 @@ export class KnowService {
     const w = new Worker(new URL('./know-worker.mjs', import.meta.url));
     w.unref();
     w.on('message', (m) => { const p = this.waiting.get(m.id); if (!p) return; this.waiting.delete(m.id); clearTimeout(p.timer); if (m.ok) p.resolve(m.result); else p.reject(kerr(m.error.code, m.error.message)); });
-    const fail = (e) => { for (const p of this.waiting.values()) { clearTimeout(p.timer); p.reject(kerr('know_failed', `색인 작업이 끝났다: ${e && e.message ? e.message : e}`)); } this.waiting.clear(); if (this.worker === w) this.worker = null; };
+    // P419: 글은 기다리던 부름의 언어로(texts/know.mjs)
+    const fail = (e) => { for (const p of this.waiting.values()) { clearTimeout(p.timer); const msg = e && e.exitCode !== undefined ? TK(p.lang, 'errWorkerExit', { code: e.exitCode }) : e && e.message ? e.message : e; p.reject(kerr('know_failed', TK(p.lang, 'errWorkerEnded', { msg }))); } this.waiting.clear(); if (this.worker === w) this.worker = null; };
     w.on('error', fail);
-    w.on('exit', (code) => fail(new Error(`worker 종료 ${code}`)));
+    w.on('exit', (code) => fail({ exitCode: code }));
     this.worker = w;
     return w;
   }
@@ -80,8 +85,9 @@ export class KnowService {
     const w = this.ensureWorker();
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.waiting.delete(id); reject(kerr('timeout', '색인 작업이 오래 걸린다. 잠시 뒤 다시 묻는다')); }, KNOW_TIMEOUT_MS);
-      this.waiting.set(id, { resolve, reject, timer });
+      const lang = (args && args.lang) || 'ko';
+      const timer = setTimeout(() => { this.waiting.delete(id); reject(kerr('timeout', TK(lang, 'errSlow'))); }, KNOW_TIMEOUT_MS);
+      this.waiting.set(id, { resolve, reject, timer, lang });
       w.postMessage({ id, op, args });
     });
   }
@@ -99,7 +105,7 @@ export class KnowService {
   wsOfSession(s) {
     const key = s && s.workspaceKey;
     const w = key && this.b.store.getWorkspace ? this.b.store.getWorkspace(key) : null;
-    if (!w || !w.root) throw kerr('no_workspace', '이 세션의 워크스페이스(리포)를 모른다');
+    if (!w || !w.root) throw kerr('no_workspace', TK(sessionLangOf(s, boardLangOfBackend(this.b)), 'errNoWorkspace'));
     return { key, root: w.root };
   }
   // done 뒤 등: 이미 색인이 있으면 뒤에서 고쳐 둔다(묻기 전 고침이 짧아지게). 없으면 짓지 않는다(처음 물을 때 짓는다)
@@ -155,11 +161,12 @@ export class KnowService {
   async handle(body = {}, who = {}) {
     const action = body.action || 'search';
     const t0 = Date.now();
-    if (action === 'usage') return this.usageVerb(body);
-    if (!['search', 'open', 'unit', 'build'].includes(action)) throw kerr('bad_request', `알 수 없는 know 낱말: ${action}`);
-    if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', `--kind는 ${KNOW_KINDS.join('|')}`);
+    const lang = who.lang || 'ko'; // P419
+    if (action === 'usage') return this.usageVerb(body, lang);
+    if (!['search', 'open', 'unit', 'build'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
+    if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', TK(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
     const ws = who.workspace;
-    const args = { ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
+    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
       q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
       opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
@@ -180,18 +187,18 @@ export class KnowService {
       const tr = this.b.store.openTryOf ? this.b.store.openTryOf(s.sessionId) : null; unit = tr ? tr.unitId : null;
       const u = unit && this.b.store.getUnit ? this.b.store.getUnit(unit) : null; spec = u ? u.spec : null;
     } catch {}
-    if (body.action === 'usage') return this.usageVerb(body);
+    if (body.action === 'usage') return this.usageVerb(body, sessionLangOf(s, boardLangOfBackend(this.b)));
     const workspace = this.wsOfSession(s);
     try { task = unit ? hintsOfTask(spec, workspace.root) : null; } catch {}
-    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task });
+    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task, lang: sessionLangOf(s, boardLangOfBackend(this.b)) }); // P419: 결과 글은 부른 세션의 언어
   }
   log(rec) {
     try { fs.mkdirSync(this.dir, { recursive: true }); fs.appendFileSync(this.usageFile, JSON.stringify(rec) + '\n'); } catch (e) { if (this.b && this.b.log) this.b.log(`know usage log failed: ${e.message}`); }
   }
 
   // ---------- 사용 집계(사람이 본다: atrium know --usage [--since]) ----------
-  usage({ since = null } = {}) {
-    const from = since ? sinceOf(since) : 0;
+  usage({ since = null, lang = 'ko' } = {}) {
+    const from = since ? sinceOf(since, lang) : 0;
     let text = ''; try { text = fs.readFileSync(this.usageFile, 'utf8'); } catch {}
     const bySession = new Map(); const byDay = new Map(); const byCmd = new Map();
     const total = { calls: 0, chars: 0, errors: 0 };
@@ -210,32 +217,32 @@ export class KnowService {
       if (!(t >= from)) continue;
       total.calls++; total.chars += r.total || 0; if (r.error) total.errors++;
       for (const p of r.pointers || []) { places.pointers++; places[placeOf(p)]++; }
-      add(bySession, r.session ? r.session.name : '(사람)', r);
+      add(bySession, r.session ? r.session.name : TK(lang, 'usageHuman'), r);
       add(byDay, dayOf(t), r);
       add(byCmd, r.cmd || 'search', r);
     }
     const list = (m) => [...m.entries()].map(([k, v]) => ({ key: k, ...v }));
     return { since: from ? new Date(from).toISOString() : null, total, places, bySession: list(bySession).sort((a, b) => b.calls - a.calls), byDay: list(byDay).sort((a, b) => (a.key < b.key ? -1 : 1)), byCmd: list(byCmd) };
   }
-  usageVerb(body = {}) {
-    const u = this.usage({ since: body.since || null });
-    const lines = [`know 사용${u.since ? `(${u.since.slice(0, 16).replace('T', ' ')} 뒤)` : ''}: 호출 ${u.total.calls}번, 돌려준 글 ${u.total.chars.toLocaleString('en-US')}자${u.total.errors ? `, 실패 ${u.total.errors}번` : ''}`,
-      `명령별: ${u.byCmd.map((x) => `${x.key} ${x.calls}번`).join(' · ') || '없음'}`,
+  usageVerb(body = {}, lang = 'ko') { // P419: lang(부른 세션의 언어, 사람 API는 한국어 그대로)
+    const u = this.usage({ since: body.since || null, lang });
+    const lines = [TK(lang, 'usageHead', { since: u.since ? u.since.slice(0, 16).replace('T', ' ') : '', calls: u.total.calls, chars: u.total.chars.toLocaleString('en-US'), errors: u.total.errors }),
+      TK(lang, 'usageByCmd', { list: u.byCmd.map((x) => TK(lang, 'usageCmdItem', { key: x.key, calls: x.calls })).join(' · ') }),
       // P388: 지휘 세션이 넘긴 위치와 워커가 새로 찾은 위치
-      `돌려준 위치 ${u.places.pointers}곳: 지시의 힌트에 있던 것 ${u.places.hint} · 지시의 다른 곳 ${u.places.task} · 새로 찾은 것 ${u.places.fresh}${u.places.none ? ` · 가르지 않음(지금 일 없음·옛 기록) ${u.places.none}` : ''}`,
-      '세션별:', ...u.bySession.map((x) => `  ${x.key}  ${x.calls}번  ${x.chars.toLocaleString('en-US')}자${x.hint + x.task + x.fresh ? `  힌트 ${x.hint} · 지시 ${x.task} · 새로 ${x.fresh}` : ''}`),
-      '날짜별:', ...u.byDay.map((x) => `  ${x.key}  ${x.calls}번  ${x.chars.toLocaleString('en-US')}자`)];
+      TK(lang, 'usagePlaces', { pointers: u.places.pointers, hint: u.places.hint, task: u.places.task, fresh: u.places.fresh, none: u.places.none }),
+      TK(lang, 'usageBySession'), ...u.bySession.map((x) => TK(lang, 'usageSessionRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US'), split: !!(x.hint + x.task + x.fresh), hint: x.hint, task: x.task, fresh: x.fresh })),
+      TK(lang, 'usageByDay'), ...u.byDay.map((x) => TK(lang, 'usageDayRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US') }))];
     const out = body.json ? JSON.stringify(u) + '\n' : lines.join('\n') + '\n';
     return { out, total: out.length, usage: u };
   }
 }
 // '2026-11-20' | ISO | '7d' | '12h' → 밀리초
-export function sinceOf(s) {
+export function sinceOf(s, lang = 'ko') {
   const v = String(s || '').trim();
   const m = /^(\d+)([dh])$/i.exec(v);
   if (m) return Date.now() - Number(m[1]) * (m[2].toLowerCase() === 'd' ? 86400000 : 3600000);
   const t = parseWhen(v);
-  if (t == null) throw kerr('bad_request', `--since에는 날짜(2026-11-20)나 7d·12h를 준다: ${v}`);
+  if (t == null) throw kerr('bad_request', TK(lang, 'errSince', { v }));
   return t;
 }
 
