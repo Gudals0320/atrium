@@ -47,15 +47,12 @@ export const isPcCard = (d) => !!d && d.kind === 'guard' && !isLaneCard(d) && (d
 // P502: 목표 레인 카드(backend P501: 레인이 멈췄거나 관리자를 잃음, 세션 ID '@lane', guard { scope: 'lane', planId, no, name, why, open, at }).
 //   세션·자원 카드도 PC 카드도 아니다: 머리는 레인 이름(가기 단추 없음), 몸통은 "레인 열기"와 무시뿐(guard.act를 부르지 않는다). 카드를 그리는 곳은 이것부터 가른다
 export const isLaneCard = (d) => !!d && d.kind === 'guard' && !!d.guard && d.guard.scope === 'lane';
-export const LANE_WHYS = ['no_progress', 'cap', 'orphan', 'weakened']; // P505: weakened = 관리자가 계약을 약하게 바꿈(바뀐 것과 까닭 목록)
-// 레인 카드에 보일 값 → { planId, no, name, why, changes }. changes(P505 약해진 계약): [{ what, text, why }](모르는 꼴은 뺀다, 없으면 빈 배열)
+export const LANE_WHYS = ['no_progress', 'cap', 'orphan'];
+// 레인 카드에 보일 값 → { planId, no, name, why }. P511: 모르는 why는 null(다른 까닭의 글을 빌리지 않는다: 판이 쓴 물음만, 까닭 줄 없음)
 export function laneCardView(d) {
   const g = (d && d.guard) || {};
-  const changes = Array.isArray(g.changes) ? g.changes.filter((c) => c && (c.text || c.what)).map((c) => ({ what: String(c.what || ''), text: c.text ? String(c.text) : '', why: c.why ? String(c.why) : '' })) : [];
-  return { planId: g.planId ?? null, no: g.no ?? '?', name: g.name || '?', why: LANE_WHYS.includes(g.why) ? g.why : 'no_progress', changes, n: changes.length };
+  return { planId: g.planId ?? null, no: g.no ?? '?', name: g.name || '?', why: LANE_WHYS.includes(g.why) ? g.why : null };
 }
-// P505: 합의 카드(관리자 세션의 결정 카드에 lane { planId, kind: 'agree' }가 붙은 것) → planId | null
-export const agreeLaneOf = (d) => (d && d.lane && d.lane.kind === 'agree' && d.lane.planId != null ? d.lane.planId : null);
 // P392: 기본 우선순위(Windows base priority) → 사전 열쇠 p392.prio.*
 export function prioKey(p) { const n = Number(p); return `p392.prio.${p == null || !Number.isFinite(n) ? 'unknown' : n <= 4 ? 'low' : n <= 7 ? 'below' : n <= 9 ? 'normal' : n <= 12 ? 'above' : n <= 15 ? 'high' : 'realtime'}`; }
 // P392: PC 카드에 보일 값. card: PC 카드, live: 자원 표본의 pcCpu(지금 이어지는 중이면) | null, sysPct: 지금 PC 전체 CPU → { min, pct, top, eased, go(가장 많이 쓰는 판 세션) }. 순수 함수

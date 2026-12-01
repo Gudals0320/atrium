@@ -71,13 +71,13 @@ test('잇기 규칙: (다시) 붙을 때 같은 rev면 문서를 잇고 일 칸�
 });
 
 test('일 칩: 여섯 상태, 색 갈래, +n, 최근 것부터, 다시 엶', () => {
-  for (const s of LANE_STATES) assert.ok(WORK_STATES.includes(s), '판의 상태를 모두 안다: ' + s); // P508: 창은 P506의 checking·fixing·held를 먼저 안다
-  assert.deepEqual(WORK_STATES.filter((s) => !LANE_STATES.includes(s)).filter((s) => !['checking', 'fixing', 'held'].includes(s)), []);
+  for (const s of LANE_STATES) assert.ok(WORK_STATES.includes(s), '판의 상태를 모두 안다: ' + s); // P508·P511: 창은 병합 봇이 돌려보낸 일의 fixing·held를 안다(검증 봇의 checking은 걷었다)
+  assert.deepEqual(WORK_STATES.filter((s) => !LANE_STATES.includes(s)).filter((s) => !['fixing', 'held'].includes(s)), []);
   const it = (id, who = 'head', done = null) => ({ id, who, done, text: id });
   const one = (state) => ({ state, unitId: 'u', to: 'w1', at: 1, units: [{ unitId: 'u', to: 'w1', state, at: 1 }], reopened: 0 });
   const L = { work: Object.fromEntries(WORK_STATES.map((s, i) => ['M' + i, one(s)])) };
   const tones = WORK_STATES.map((s, i) => workChip(L, it('M' + i)).tone);
-  assert.deepEqual(tones, ['run', 'plain', 'run', 'dim', 'bad', 'dim', 'run', 'run', 'held'], 'assigned reported merging merged failed cancelled checking fixing held');
+  assert.deepEqual(tones, ['run', 'plain', 'run', 'dim', 'bad', 'dim', 'run', 'held'], 'assigned reported merging merged failed cancelled fixing held');
   assert.equal(workChip(L, it('M1', 'user')).tone, 'turn', '사용자 항목의 보고됨은 사람 몫(노랑)');
   assert.equal(workChip(L, it('M1', 'user', { by: 'user' })).tone, 'dim', '체크된 항목의 보고됨은 흐리게');
   assert.equal(workChip(L, it('M3', 'head', { by: 'user' })).tone, 'dim');
@@ -124,8 +124,8 @@ test('레인 카드: 자원·PC 카드가 아니다, 그리는 곳마다 먼저 
   assert.equal(isPcCard({ kind: 'guard', sessionId: '@pc', guard: { scope: 'pc' } }), true);
   assert.equal(isLaneCard({ kind: 'guard', sessionId: 's', guard: { kind: 'suspect' } }), false);
   assert.equal(isLaneCard({ kind: 'decide', guard: { scope: 'lane' } }), false);
-  assert.deepEqual(laneCardView(lane), { planId: 3, no: 2, name: '결제', why: 'orphan', changes: [], n: 0 }); // P505: 바뀐 것 목록(약해진 계약)은 없으면 빈 것
-  assert.equal(laneCardView({ guard: { scope: 'lane', why: '??' } }).why, 'no_progress');
+  assert.deepEqual(laneCardView(lane), { planId: 3, no: 2, name: '결제', why: 'orphan' });
+  assert.equal(laneCardView({ guard: { scope: 'lane', why: '??' } }).why, null, 'P511: 모르는 까닭은 다른 까닭의 글을 빌리지 않는다');
   const D = read('Decisions.jsx'), M = read('MobileApp.jsx');
   const row = D.slice(D.indexOf('export function DecisionRow'));
   assert.ok(row.indexOf('isLaneCard(d) ? <LaneBody') >= 0 && row.indexOf('isLaneCard(d) ? <LaneBody') < row.indexOf('<GuardBody'), '몸통: 레인 카드가 GuardBody보다 먼저');

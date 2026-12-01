@@ -1,11 +1,10 @@
-// P508: 사람 확인 요청(ready)·목표 판에서 합의·항목 칩의 확인 상태·검증 봇의 창 셈(lib/plans.js, lib/checker.js)과 사전.
+// P508: 사람 확인 요청(ready)·한 번 더 묻기·항목 칩의 돌려보낸 상태의 창 셈(lib/plans.js)(P511: 목표 판의 합의와 검증 봇은 걷었다).
 // 불변식(사람 원문 2026-11-30 "아직 구현도 안한 M3 에서 막 활성화 되어있고 물어보고있으면 … 확인 누르기 너무 쉽잖아"):
 //   사람 몫 열린 기준은 ready가 있을 때만 사람에게 묻는다(판 줄·할 일 카드·수·휴대폰). ready 칸이 없는 옛 판의 기준·목록 줄은 요청 전이다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { laneOf, planCards, planCountFor, reconnectLanes, critAsksUser, critBeforeAsk, critReady, focusUserCriteria, userCritsLeft, workChip, WORK_STATES, checkRoundOf,
-  agreeCardFor, agreeAnswerOf, agreeSummary, AGREE_ANSWERS, confirmArmed, CONFIRM_GUARD_MS, critAskKey, agreeAskKey, askedAt } from '../src/renderer/lib/plans.js';
-import { checkerViewOf, checkerSessionIds, checkerStatusOf, checkRows, checkFieldOf, CHECK_DEFAULT } from '../src/renderer/lib/checker.js';
+  confirmArmed, CONFIRM_GUARD_MS, critAskKey, askedAt } from '../src/renderer/lib/plans.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 
 const A = { now: 1000, actor: { by: 'lead', via: 'agent' } };
@@ -78,14 +77,15 @@ test('C9: 다시 붙어도 같은 rev면 문서의 ready 기준이 이어진다(
   assert.equal(planCards([l], NOW).total, 1);
 });
 
-test('항목 칩: 확인 중·고치는 중·결정 기다림과 횟수, 확인 없는 칩은 꼴이 그대로', () => {
-  for (const s of ['checking', 'fixing', 'held']) assert.ok(WORK_STATES.includes(s));
+test('항목 칩: 고치는 중·결정 기다림과 횟수, 횟수 없는 칩은 꼴이 그대로(P511: 검증 봇의 확인 중은 칩이 없다)', () => {
+  for (const s of ['fixing', 'held']) assert.ok(WORK_STATES.includes(s));
+  assert.ok(!WORK_STATES.includes('checking'));
   const lane = (w) => ({ work: { 'M1.1': w } });
   const x = { id: 'M1.1', who: 'head', done: null };
-  const a = workChip(lane({ state: 'checking', to: 'w1', at: 1, check: { round: 1, rounds: 2 } }), x);
+  assert.equal(workChip(lane({ state: 'checking', to: 'w1', at: 1, check: { round: 1, rounds: 2 } }), x), null, '옛 판(dev.4)의 확인 중은 모르는 상태와 같이 칩 없음');
+  const a = workChip(lane({ state: 'fixing', to: 'w1', at: 1, check: { round: 2, rounds: 2 } }), x);
   assert.equal(a.tone, 'run');
-  assert.deepEqual(a.check, { round: 1, rounds: 2 });
-  assert.equal(workChip(lane({ state: 'fixing', to: 'w1', at: 1, check: { round: 2, rounds: 2 } }), x).tone, 'run');
+  assert.deepEqual(a.check, { round: 2, rounds: 2 });
   const h = workChip(lane({ state: 'held', to: 'w1', at: 1 }), x);
   assert.equal(h.tone, 'held', '결정 기다림은 사람 차례(turn)도 문제(bad)도 아니다');
   assert.notEqual(workChip(lane({ state: 'held', to: 'w1', at: 1 }), { ...x, who: 'user' }).tone, 'turn');
@@ -96,28 +96,6 @@ test('항목 칩: 확인 중·고치는 중·결정 기다림과 횟수, 확인 
   assert.equal(workChip(lane({ state: 'weird', to: 'w1' }), x), null);
 });
 
-test('합의 카드: 그 레인의 열린 agree 카드만, 보기는 카드 글 그대로', () => {
-  const ds = [{ id: 7, options: ['합의', '고칠 것이 있다'], lane: { planId: 1, kind: 'agree', rev: 3 }, createdAt: 10 },
-    { id: 8, options: ['예', '아니오'], lane: null, createdAt: 11 },
-    { id: 9, options: ['Agree', 'Needs changes'], lane: { planId: 2, kind: 'agree' }, createdAt: 12 },
-    { id: 10, options: ['x'], lane: { planId: 1, kind: 'stall' }, createdAt: 13 }];
-  assert.equal(agreeCardFor(ds, 1).id, 7);
-  assert.equal(agreeCardFor(ds, 2).id, 9);
-  assert.equal(agreeCardFor(ds, 3), null);
-  assert.equal(agreeCardFor([], 1), null);
-  assert.equal(agreeAnswerOf(ds[0]), '합의');
-  assert.equal(agreeAnswerOf(ds[2]), 'Agree');
-  assert.deepEqual(AGREE_ANSWERS, ['합의', 'Agree']);
-});
-
-test('합의 요약: 하지 않는 것·지킬 것·가정(거부)·끝내는 때·지금 마일스톤 기준 수(상태 무관)', () => {
-  const b = (id, kind, o = {}) => ({ id, kind, text: 'x ' + id, why: null, vetoed: null, ...o });
-  const doc = withCrits([crit('M1.c1', { state: 'pass', who: 'head' }), crit('M1.c2'), crit('M1.c3', { state: 'fail' })],
-    { bounds: [b('b1', 'out'), b('b2', 'out'), b('b3', 'must'), b('b4', 'assumed', { vetoed: { at: 1, note: null } }), b('b5', 'assumed')], stop: '목표를 이루면', agreed: null });
-  assert.deepEqual(agreeSummary(doc), { out: 2, must: 1, assumed: 2, vetoed: 1, stop: true, ms: 'M1', crits: 3 });
-  assert.deepEqual(agreeSummary({ bounds: [], stop: null }), { out: 0, must: 0, assumed: 0, vetoed: 0, stop: false, ms: null, crits: 0 });
-});
-
 test('한 번 더 묻기: 나타난 뒤 CONFIRM_GUARD_MS 안의 누름은 받지 않는다(두 번 누름이 확인이 되지 않게)', () => {
   assert.ok(CONFIRM_GUARD_MS >= 300);
   assert.equal(confirmArmed(1000, 1000), false);
@@ -126,40 +104,7 @@ test('한 번 더 묻기: 나타난 뒤 CONFIRM_GUARD_MS 안의 누름은 받지
   assert.equal(confirmArmed(undefined, 99999), false);
 });
 
-test('검증 봇 상태: 옛 판(답 꼴이 아님)은 null, 실린 봇은 모두 꼬리표', () => {
-  assert.equal(checkerViewOf(null), null);
-  assert.equal(checkerViewOf({ mergers: [] }), null);
-  const v = checkerViewOf({ bots: [{ workspace: 'w', name: 'checker-shop', sessionId: 's9', jobs: [{ unitId: 'u1', child: 'w1', round: 2, state: 'checking' }, { unitId: 'u2', state: 'queued' }], closed: 3, problem: null }, { name: 'x' }] });
-  assert.equal(v.bots.length, 1, '세션 ID 없는 줄은 뺀다');
-  assert.deepEqual([...checkerSessionIds(v).keys()], ['s9']);
-  assert.equal(checkerSessionIds(checkerViewOf({ bots: [{ sessionId: 'a', closed: 0 }] })).has('a'), true, 'closed는 수다: 0이어도 꼬리표');
-  const st = checkerStatusOf(v, [{ workspace: 'w', config: { on: true } }, { workspace: 'v', config: { on: false } }]);
-  assert.equal(st.state, 'working');
-  assert.equal(st.go, 's9');
-  assert.deepEqual(st.parts.map((p) => p.key), ['checker.st.repos', 'checker.st.checking', 'checker.st.queued', 'checker.st.closed', 'bots.today.sessions']);
-  assert.equal(checkerStatusOf({ bots: [] }, [{ workspace: 'w', config: { on: false } }]).state, 'off', '켠 저장소가 없으면 꺼짐');
-  assert.equal(checkerStatusOf({ bots: [] }, null).state, 'idle');
-  assert.equal(checkerStatusOf(checkerViewOf({ bots: [{ sessionId: 'a', jobs: [{ unitId: 'u', state: 'queued' }] }] }), []).state, 'waiting');
-});
-
-test('검증 봇 저장소별 표: 기본값(끔·2·없음), 칸 값 검사', () => {
-  assert.deepEqual(CHECK_DEFAULT, { on: false, rounds: 2, guide: null });
-  const rows = checkRows([{ workspace: 'b', name: 'zeta', root: 'r', config: { on: true, rounds: 3, guide: 'docs/log/checker.md' }, source: 'file', problems: [] },
-    { workspace: 'a', root: 'r2', config: {}, source: 'default' }], [{ key: 'a', name: 'alpha' }]);
-  assert.deepEqual(rows.map((r) => [r.name, r.on, r.rounds, r.guide]), [['alpha', false, 2, null], ['zeta', true, 3, 'docs/log/checker.md']]);
-  assert.deepEqual(checkRows(null), []);
-  assert.deepEqual(checkFieldOf('on', true), { value: true });
-  assert.deepEqual(checkFieldOf('on', 'yes'), { error: 'on' });
-  assert.deepEqual(checkFieldOf('rounds', '3'), { value: 3 });
-  assert.deepEqual(checkFieldOf('rounds', 4), { error: 'rounds' });
-  assert.deepEqual(checkFieldOf('guide', '  '), { value: null });
-  assert.deepEqual(checkFieldOf('guide', 'docs\\log\\checker.md'), { value: 'docs/log/checker.md' });
-  assert.deepEqual(checkFieldOf('guide', '../x'), { error: 'guide' });
-  assert.deepEqual(checkFieldOf('guide', 'C:/x'), { error: 'guide' });
-  assert.deepEqual(checkFieldOf('nope', 1), { error: 'key' });
-});
-
-// 검토 A1: 한 번 더 묻는 상태는 대상에 묶인다. 대상이 바뀌면 묻지 않은 것(확인 단추가 열린 채·가드가 지난 채 다른 대상에 나타나지 않는다)
+// 검토 A1: 한 번 더 묻는 상태는 대상에 묶인다(P511: 합의 쪽 T3·T4는 합의 단추와 함께 걷었다). 대상이 바뀌면 묻지 않은 것(확인 단추가 열린 채·가드가 지난 채 다른 대상에 나타나지 않는다)
 test('A1-T1 다른 레인의 같은 기준 ID(M1.c1)는 묻지 않은 것', () => {
   const c = crit('M1.c1', { ready: READY });
   const st = { key: critAskKey(1, c), at: 100 };
@@ -173,15 +118,4 @@ test('A1-T2 확인 요청이 거둬졌다가 다시 오면(ready.at이 다름) �
   assert.equal(askedAt(st, critAskKey(1, crit('M1.c1'))), null);
   assert.equal(askedAt(st, critAskKey(1, crit('M1.c1', { text: '바뀐 글', ready: { ...READY, at: READY.at + 5000 } }))), null);
   assert.equal(critAskKey(null, c), null, '레인을 모르면 묻지 않는다');
-});
-test('A1-T3 합의 카드가 닫히고 다시 물은 카드(다른 ID)는 묻지 않은 것', () => {
-  const st = { key: agreeAskKey(1, { id: 7 }), at: 100 };
-  assert.equal(askedAt(st, agreeAskKey(1, { id: 7 })), 100);
-  assert.equal(askedAt(st, agreeAskKey(1, null)), null, '카드가 닫히면 없다');
-  assert.equal(askedAt(st, agreeAskKey(1, { id: 8 })), null);
-});
-test('A1-T4 다른 레인의 합의 카드는 묻지 않은 것', () => {
-  const st = { key: agreeAskKey(1, { id: 7 }), at: 100 };
-  assert.equal(askedAt(st, agreeAskKey(2, { id: 9 })), null);
-  assert.equal(askedAt(null, agreeAskKey(1, { id: 7 })), null);
 });

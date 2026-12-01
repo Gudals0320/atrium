@@ -1,10 +1,9 @@
-// P505: 레인 계약 덩이·마일스톤 기준·사람 몫 기준 카드·근거 열기·바뀜 기록 다시 읽기의 창 셈(lib/plans.js, lib/guard.js)과 사전.
-// 불변식: 새 칸(bounds·stop·agreed·criteria·closedWhy·userCriteria)이 없는 레인은 덩이·기준·카드·수가 P505 전과 같다(창 시험 c7-*: 픽셀까지).
+// P505: 마일스톤 기준·사람 몫 기준 카드·근거 열기·바뀜 기록 다시 읽기의 창 셈(lib/plans.js)과 사전(P511: 레인 계약 덩이·합의·약해진 계약 카드는 걷었다).
+// 불변식: 새 칸(criteria·closedWhy·userCriteria)이 없는 레인은 기준·카드·수가 P505 전과 같다(창 시험: 픽셀까지).
 //   P502 기록: 다시 붙을 때 열린 판의 문서가 내려가면 쓰던 입력이 날아간다 → reconnectLanes는 같은 rev의 문서·사람 몫 기준·기록 수를 잇는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { laneOf, planCards, planCountFor, reconnectLanes, contractOf, critsOf, critCount, critsLeft, critAsksUser, focusUserCriteria, userCritsLeft, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logSeqOf, logWho, BOUND_KINDS, CRIT_STATES } from '../src/renderer/lib/plans.js';
-import { laneCardView, agreeLaneOf, LANE_WHYS, isLaneCard } from '../src/renderer/lib/guard.js';
+import { laneOf, planCards, planCountFor, reconnectLanes, critsOf, critCount, critsLeft, critAsksUser, focusUserCriteria, userCritsLeft, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logSeqOf, logWho, CRIT_STATES } from '../src/renderer/lib/plans.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -17,9 +16,8 @@ const crit = (id, o = {}) => ({ id, text: 't ' + id, check: 'c ' + id, who: 'hea
 const withCrits = (cs, extra = {}) => { const d = base(); d.milestones[0].criteria = cs; return { ...d, ...extra }; };
 const raw = (o = {}) => ({ planId: 1, wsKey: 'w', workspace: 'shop', no: 1, name: '수집', status: 'active', rev: 2, owner: { sessionId: 's1', name: 'lead', open: true }, doc: base(), ...o });
 
-test('불변식: 새 칸 없는 레인은 계약 덩이·기준·사람 몫 기준이 없고 할 일 카드·수가 P505 전과 같다', () => {
+test('불변식: 새 칸 없는 레인은 기준·사람 몫 기준이 없고 할 일 카드·수가 P505 전과 같다', () => {
   const l = laneOf(raw(), null, NOW);
-  assert.equal(contractOf(l.doc), null, '덩이를 그리지 않는다');
   assert.equal(critCount(l.doc.milestones[0]), null, '머리에 "기준 p/n"이 없다');
   assert.deepEqual(critsLeft(l.doc.milestones[0]), [], '끝내기는 확인 없이 바로');
   assert.deepEqual(l.userCriteria, []);
@@ -33,19 +31,6 @@ test('불변식: 새 칸 없는 레인은 계약 덩이·기준·사람 몫 기�
   // 목록 줄(문서 없음)에 userCriteria 칸이 없는 옛 판
   const row = laneOf({ ...raw(), doc: undefined, summary: null, userItems: [] }, null, NOW);
   assert.deepEqual(row.userCriteria, []);
-});
-
-test('contractOf: 줄 있는 갈래만 out·must·assumed 차례, 끝내는 때·합의만 있어도 덩이, 모르는 갈래·빈 글은 뺀다', () => {
-  const b = (id, kind, text = 'x') => ({ id, kind, text, why: null, vetoed: null });
-  const c = contractOf({ bounds: [b('b1', 'assumed'), b('b2', 'out'), b('b3', 'weird'), b('b4', 'out', '')], stop: null, agreed: null });
-  assert.deepEqual(c.groups.map((g) => g.kind + ':' + g.rows.map((r) => r.id).join()), ['out:b2', 'assumed:b1']);
-  assert.equal(c.stop, null);
-  assert.deepEqual(contractOf({ bounds: [], stop: '  끝  ', agreed: null }).groups, []);
-  assert.equal(contractOf({ bounds: [], stop: '   ', agreed: null }), null, '빈 끝내는 때는 칸이 없는 것');
-  assert.ok(contractOf({ agreed: { at: 1, by: 'user', rev: 3 } }), '합의만 있어도 합의 표');
-  assert.equal(contractOf({}), null);
-  assert.equal(contractOf(null), null);
-  assert.deepEqual(BOUND_KINDS, ['out', 'must', 'assumed']);
 });
 
 test('기준: 셈(모르는 상태는 열림), 끝내기 전에 남은 것, 사람이 누를 수 있는 것', () => {
@@ -146,9 +131,6 @@ test('근거 열기: 판의 일 → 그 세션(ID, 아니면 이름이 하나일
 });
 
 test('사람용 연산의 꼴(P503 약속): 빈 메모는 칸 없이, 됐다는 메모를 싣지 않는다, confirm은 있을 때만', () => {
-  assert.deepEqual(vetoOp('b4', '  '), { op: 'boundVeto', id: 'b4' });
-  assert.deepEqual(vetoOp('b4', ' 아님 '), { op: 'boundVeto', id: 'b4', note: '아님' });
-  assert.deepEqual(unvetoOp('b4'), { op: 'boundUnveto', id: 'b4' });
   assert.deepEqual(critCheckOp('M1.c1', true, 'x'), { op: 'critCheck', id: 'M1.c1', ok: true });
   assert.deepEqual(critCheckOp('M1.c1', false, ' 작다 '), { op: 'critCheck', id: 'M1.c1', ok: false, note: '작다' });
   assert.deepEqual(critCheckOp('M1.c1', false, ''), { op: 'critCheck', id: 'M1.c1', ok: false });
@@ -158,22 +140,7 @@ test('사람용 연산의 꼴(P503 약속): 빈 메모는 칸 없이, 됐다는 
   assert.ok(!isCritsOpen({ code: 'not_permitted' }) && !isCritsOpen(null));
 });
 
-test('약해진 계약 카드(레인 카드 why weakened)와 합의 카드(lane kind agree)', () => {
-  const d = { kind: 'guard', sessionId: '@lane', guard: { scope: 'lane', planId: 3, no: 2, name: '결제', why: 'weakened', changes: [{ what: 'crit', text: 'M1.c2 지움', why: '겹침' }, { what: 'import', text: '가져옴' }, null, { why: '글 없음' }] } };
-  assert.ok(LANE_WHYS.includes('weakened'));
-  const v = laneCardView(d);
-  assert.equal(v.why, 'weakened');
-  assert.deepEqual(v.changes, [{ what: 'crit', text: 'M1.c2 지움', why: '겹침' }, { what: 'import', text: '가져옴', why: '' }]);
-  assert.equal(v.n, 2);
-  assert.deepEqual(laneCardView({ kind: 'guard', guard: { scope: 'lane', why: 'orphan' } }).changes, [], 'P502 레인 카드는 바뀐 것 목록이 없다');
-  assert.equal(laneCardView({ kind: 'guard', guard: { scope: 'lane', why: '???' } }).why, 'no_progress');
-  assert.equal(agreeLaneOf({ kind: 'decide', lane: { planId: 3, kind: 'agree' } }), 3);
-  assert.equal(agreeLaneOf({ kind: 'decide', lane: { planId: 3, kind: 'other' } }), null);
-  assert.equal(agreeLaneOf({ kind: 'decide' }), null);
-  assert.equal(isLaneCard({ kind: 'decide', lane: { planId: 3, kind: 'agree' } }), false, '합의 카드는 레인 카드가 아니라 결정 카드');
-});
-
-test('사전: planContract 두 사전이 같은 열쇠, 이름 뒤 조사 없음(콜론 꼴), "멈춤"·"합침"을 쓰지 않는다, weakened 문구', () => {
+test('사전: planContract 두 사전이 같은 열쇠, 이름 뒤 조사 없음(콜론 꼴), "멈춤"·"합침"을 쓰지 않는다', () => {
   const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, p + k + '.') : [p + k])).sort();
   assert.deepEqual(keys(ko.planContract), keys(en.planContract));
   const all = keys(ko.planContract).map((k) => k.split('.').reduce((o, x) => o[x], ko.planContract));
@@ -181,8 +148,5 @@ test('사전: planContract 두 사전이 같은 열쇠, 이름 뒤 조사 없음
     assert.ok(!/\}(을|를|이|가|은|는|에|의|와|과|\()/.test(s), '자리표시 뒤에 조사: ' + s);
     assert.ok(!/합침|합치/.test(s), 'P313: ' + s);
   }
-  assert.equal(ko.planContract.stop, '끝내는 때');
   assert.ok(!all.includes('멈춤'), '멈춤은 레인 멈춤(P502)·멈춘 상태의 말');
-  assert.equal(en.planContract.stop, 'Ends when');
-  for (const d of [ko, en]) { assert.ok(d.planWork.laneQ.weakened.includes('{n}')); assert.ok(d.planWork.laneWhy.weakened); }
 });

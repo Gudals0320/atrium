@@ -3161,7 +3161,7 @@ export default {
   bots: {
     tab: 'Bots',
     note: 'Bots are helper agents the board starts on its own. Turn each one on and pick the launcher it uses.',
-    name: { merge: 'Merge bot', todoTidy: 'To-do tidy bot', checker: 'Checker bot' },
+    name: { merge: 'Merge bot', todoTidy: 'To-do tidy bot' },
     launcher: 'Launcher',
     launchers: 'Launchers',
     harnesses: 'Harness (no launcher)',
@@ -3618,7 +3618,7 @@ export default {
   },
   // P502: 목표 판 항목의 일 칩, 레인 멈춤·관리자 없음, 깨우기 스위치, 목표 레인 카드
   planWork: {
-    state: { assigned: 'assigned', reported: 'reported', merging: 'merging', merged: 'merged', failed: 'failed', cancelled: 'cut off', checking: 'checking', fixing: 'fixing', held: 'awaiting decision' }, // P508: checker states
+    state: { assigned: 'assigned', reported: 'reported', merging: 'merging', merged: 'merged', failed: 'failed', cancelled: 'cut off', fixing: 'fixing', held: 'awaiting decision' }, // P508·P511: work the merge bot sent back
     chipTitle: 'Work on {id}, newest first:',
     unit: '@{to} · {state} · {ago}',
     reopenUnit: ' (reopened)',
@@ -3639,33 +3639,18 @@ export default {
     driveOff: '{name}: the board will not wake the manager',
     laneKind: 'Lane',
     laneName: 'Lane #{no} {name}',
-    laneQ: { no_progress: 'Lane #{no} {name}: stopped without progress', cap: 'Lane #{no} {name}: reached the wake limit', orphan: 'Lane #{no} {name}: no manager', weakened: 'Lane #{no} {name}: the contract was weakened ({n})' },
-    laneWhy: { no_progress: 'No progress: open items are left and the manager is resting.', cap: 'Wake limit: the board woke the manager many times without a message from you.', orphan: 'No manager: the manager session is closed or missing, so the lane cannot move.', weakened: 'Contract weakened: the manager removed or changed criteria, out-of-scope lines or the end condition. Check the reasons.' },
+    laneQ: { no_progress: 'Lane #{no} {name}: stopped without progress', cap: 'Lane #{no} {name}: reached the wake limit', orphan: 'Lane #{no} {name}: no manager' },
+    laneWhy: { no_progress: 'No progress: open items are left and the manager is resting.', cap: 'Wake limit: the board woke the manager many times without a message from you.', orphan: 'No manager: the manager session is closed or missing, so the lane cannot move.' },
     laneOpen: 'Open lane',
     laneOpenTitle: 'Open this lane\'s goal panel',
     laneIgnored: 'Ignored the card for lane #{no} {name}',
     laneRaised: 'Brought out the card for lane #{no} {name}',
-    roundTitle: 'Check {round} of up to {rounds} for this work', // P508
-    heldTitle: 'The lane manager decides next: the check found something that needs a decision',
+    roundTitle: 'Sent back by the merge bot: {round} of up to {rounds} for this work', // P508. P511: the merge bot sends work back
+    fixingTitle: 'The merge bot sent this back: the worker is fixing it',
+    heldTitle: 'The delegating session decides next: something was still left to fix after it was sent back',
   },
-  // P505: lane contract (out of scope, must hold, assumed, ends when, agreement) and milestone criteria. Done / not done reuse the check-card words (userTasks.ok·fail)
+  // P505: milestone criteria (P511: the lane contract is gone). Done / not done reuse the check-card words (userTasks.ok·fail)
   planContract: {
-    head: 'Contract',
-    notAgreed: 'Not agreed yet',
-    notAgreedTitle: 'You have not agreed to this contract yet. Answer the agreement card the manager sent (the lane is not blocked)',
-    agreed: 'Agreed · {when}',
-    agreedTitle: 'Agreed {when} (rev {rev})',
-    kind: { out: 'Out of scope', must: 'Must hold', assumed: 'Assumed' },
-    stop: 'Ends when',
-    why: 'Why: {why}',
-    noWhy: 'no reason given',
-    veto: 'Reject',
-    vetoTitle: 'Reject this assumption. A one-line note goes to the manager with it',
-    vetoPh: 'Why not, in one line (optional)…',
-    vetoed: 'Rejected · {when}',
-    vetoedToast: 'Rejected assumption {id}',
-    undo: 'Undo',
-    unvetoed: 'Undid the rejection of {id}',
     state: { open: 'open', pass: 'passed', fail: 'failed', blocked: 'blocked' },
     check: 'Check: {check}',
     self: 'Self-checked',
@@ -3689,43 +3674,20 @@ export default {
     evMissing: 'The file is missing, so it cannot be opened',
     byBoard: 'board',
     more: '{n} more for you',
-    what: { crit: 'Criterion', bound: 'Contract line', out: 'Out of scope', must: 'Must hold', assumed: 'Assumed', stop: 'Ends when', ms: 'Milestone', close: 'Closed', import: 'Import', goal: 'Goal sentence' },
-    // P508: only criteria the manager asked you to check get works / doesn't work. Works and agree ask once more in place
+    // P508: only criteria the manager asked you to check get works / doesn't work. Works asks once more in place
     beforeAsk: 'Not asked yet',
     beforeAskTitle: 'The manager asks you to check this once there is something to look at. Then works / doesn\'t work appears here',
     ready: 'Check requested · {by} · {when}',
     readyNote: 'Request: {note}',
     okConfirm: 'Confirm it works',
     okConfirmTitle: 'Record that this criterion works. It cannot be undone from here',
-    agree: 'Agree',
-    agreeTitle: 'Answer the manager\'s agreement card from here',
-    agreeWait: 'When the manager asks, you agree here',
-    agreeQ: 'Agree to this contract: {parts}',
-    agreeParts: { out: 'out of scope {n}', must: 'must hold {n}', assumed: 'assumed {n}', vetoed: 'rejected {n}', stop: 'ends when', crits: '{ms} criteria {n}' },
-    agreeConfirm: 'Confirm agreement',
-    agreeConfirmTitle: 'Answers the agreement card with Agree (the card closes too). If something needs changing, answer the card in your to-do list',
-    agreeSent: 'Lane #{no} {name}: answered Agree',
   },
-  // P508: checker bot (board P506). When work handed out on a lane item (--item) finishes, a session that did not make it checks it once
-  checker: {
-    name: 'Checker bot', // P506: agents table name (same as bots name.checker)
-    desc: 'When work handed out on a lane item finishes, a bot session that did not make it checks it before the merge.',
-    modelHint: 'Model of the checker bot session',
-    effortHint: 'Reasoning level of the checker bot session',
-    permissionHint: 'Same as the delegating session: uses the approval mode of the session that handed out the work. Applies from the next checker bot',
-    modeNote: 'Turn it on per repository (▸ Per repository). In a repository where it is on, when work handed out on a lane item ends with done ok, the board has the checker bot check it and hands it to the merge if it passes. Fixes go to the worker, decisions go to the session that handed out the work.',
-    tag: 'check',
-    tagTitle: 'Checker bot: checking {checking} · queued {queued} · checks closed {closed}',
-    itemOnly: 'Only checks work handed out on a lane item ({flag})',
-    reposNote: 'Saved per project in {file}. All start turned off.',
-    col: { project: 'Project', on: 'Checker bot', rounds: 'Checks', guide: 'Guide file' },
-    roundsOpt: '{n}×',
-    guidePh: 'e.g. docs/log/checker.md',
-    repoOn: '{name}: checker bot on',
-    repoOff: '{name}: checker bot off',
-    st: { repos: 'repos on {n}', checking: 'checking {n}', queued: 'queued {n}', closed: 'checks closed {n}', problem: 'problem: {why}' },
-    bad: { on: 'Choose on or off', rounds: 'Choose 1 to 3', guide: 'Use a relative path inside the repository', key: 'Unknown field', kind: 'Agent kind uses lowercase letters, digits, - and _ only', model: 'Model names use letters, digits, . _ : / [ ] - only', effort: 'Choose an effort from the list', permission: 'Choose an approval mode from the list', launcher: 'Choose a launcher from the list' },
+  // P511: review-then-merge (.atrium/merge.json review) and model / effort overrides in the merge bot's per-repository table (empty = merge bot setting)
+  mergeReview: {
+    note: 'In a repository where this is on, the merge bot compares the instructions with the change once before merging and sends fixes back to the worker.',
+    col: { review: 'Review before merge', model: 'Model', effort: 'Effort' },
+    follow: 'Merge bot setting',
+    on: '{name}: review before merge on',
+    off: '{name}: review before merge off',
   },
 };
-
-

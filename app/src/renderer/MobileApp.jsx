@@ -8,8 +8,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, toast } from './store.js';
 import { useMobile, getMobile, call, setCardsLocal, noteFail } from './mobile-store.js';
-import { useT, errText, tOr } from './lib/i18n.js';
-import { isPcCard, isLaneCard, laneCardView, agreeLaneOf } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기뿐)
+import { useT, errText } from './lib/i18n.js';
+import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기뿐)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, shortChoice, uiFactor, pageBox, layScreen, OVERLAY_CHOICE_CHARS } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
@@ -295,14 +295,6 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
 
 // 할 일 카드: 결정(보기·답 쓰기), 실행(했음), 확인(됐다·안 됐다), 미루기(한 시간, 내일 아침)
 // P357: 종류 꼬리표는 PC와 같은 말(userTasks.kind), 자동 카드는 작은 "자동". hot = 알림을 눌러 온 카드(잠깐 강조). later = 나중 묶음(꺼내기만)
-// P505: 약해진 계약 카드(레인 카드 why weakened)의 바뀐 것과 까닭. PC는 Decisions.jsx LaneChanges(이 페이지는 그 묶음을 싣지 않는다)
-function MpLaneChanges({ changes, t }) {
-  return (
-    <ul className="mt-mp-lane-changes" data-role="mp-lane-changes" data-count={changes.length}>
-      {changes.map((c, i) => <li key={i} data-what={c.what}><b>{tOr(`planContract.what.${c.what}`, c.what || '?')}</b>{c.text ? <span> {c.text}</span> : null}<span className="dim"> · {c.why ? t('planContract.why', { why: c.why }) : t('planContract.noWhy')}</span></li>)}
-    </ul>
-  );
-}
 export function TodoCard({ d, now, cards, hot = false, later = false, compact = false }) { // P357: 세션 화면(MobileSession.jsx)도 쓴다. P358: compact = 세션 화면의 겹친 카드(보기 글을 짧게, 전체 글은 title)
   const t = useT();
   const [writing, setWriting] = useState(false);
@@ -313,7 +305,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
   const st = snoozeTimes(now);
   const kindKey = d.kind === 'decide' ? 'decide' : d.kind === 'check' ? 'check' : 'do';
   const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${d.kind}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
-  const q = isLaneCard(d) ? (d.question && String(d.question).trim() ? d.question : t(`planWork.laneQ.${laneCardView(d).why}`, laneCardView(d))) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
+  const q = isLaneCard(d) ? (d.question && String(d.question).trim() ? d.question : t(laneCardView(d).why ? `planWork.laneQ.${laneCardView(d).why}` : 'planWork.laneName', laneCardView(d))) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
   if (later) return (
     <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-later="1" data-hot={hot ? '1' : undefined}>
       {top}
@@ -323,11 +315,10 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
     </div>
   );
   return (
-    <div className={`mt-mp-card mt-mp-todo k-${d.kind}` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-why={isLaneCard(d) ? laneCardView(d).why : undefined} data-lane-kind={agreeLaneOf(d) != null ? 'agree' : undefined} data-hot={hot ? '1' : undefined}>
+    <div className={`mt-mp-card mt-mp-todo k-${d.kind}` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-why={isLaneCard(d) ? laneCardView(d).why || undefined : undefined} data-hot={hot ? '1' : undefined}>
       {top}
       <div className="mt-mp-q">{q}</div>
       {d.why && <div className="mt-mp-why">{d.why}</div>}
-      {isLaneCard(d) && laneCardView(d).changes.length ? <MpLaneChanges changes={laneCardView(d).changes} t={t} /> : null}{/* P505: 약해진 계약 카드의 바뀐 것과 까닭 */}
       <div className="mt-mp-acts">
         {kindKey === 'decide' && (d.options || []).map((o, i) => <button key={o} type="button" className={'mt-mp-btn' + (i === 0 ? ' pri' : '')} disabled={busy} data-action="mp-todo-answer" title={compact ? o : undefined} onClick={() => run('decision.answer', { answer: o })}>{compact ? shortChoice(o, OVERLAY_CHOICE_CHARS) : o}</button>)}
         {kindKey === 'do' && d.kind !== 'guard' && <button type="button" className="mt-mp-btn pri" disabled={busy} data-action="mp-todo-done" onClick={() => run('decision.done', {})}>{t('mobile.did')}</button>}

@@ -107,10 +107,10 @@ export function openMs(doc, picked) {
 
 // ---------- P502: 항목의 일 칩, 멈춤, 깨우기 ----------
 // 항목의 일 상태(backend lane-work.mjs LANE_STATES) → 칩의 색 갈래: 일하는 중 run(주황), 체크를 기다림 turn(노랑), 문제 bad, 끝남 dim
-export const WORK_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'checking', 'fixing', 'held']; // P508: 검증 봇(P506)의 확인 중·고치는 중·결정 기다림
+export const WORK_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held']; // P508: 고치는 중·결정 기다림(P511: 병합 봇이 돌려보낸 일. 검증 봇의 "확인 중"은 걷었다)
 //   보고됨은 관리자(에이전트)의 체크를 기다리므로 보통 글색(plain). 사용자 항목(who user)이면 체크가 사람 몫이라 내 차례(turn)
-//   P508: 확인 중·고치는 중은 병합 중과 같은 차분한 표시(run), 결정 기다림은 관리자가 움직일 것이라 사람 차례 색이 아닌 held(문제 색 테두리만, 실패보다 한 단계 낮게)
-const WORK_TONE = { assigned: 'run', merging: 'run', reported: 'plain', failed: 'bad', merged: 'dim', cancelled: 'dim', checking: 'run', fixing: 'run', held: 'held' };
+//   P508: 고치는 중은 병합 중과 같은 차분한 표시(run), 결정 기다림은 맡긴 세션이 움직일 것이라 사람 차례 색이 아닌 held(문제 색 테두리만, 실패보다 한 단계 낮게)
+const WORK_TONE = { assigned: 'run', merging: 'run', reported: 'plain', failed: 'bad', merged: 'dim', cancelled: 'dim', fixing: 'run', held: 'held' };
 // 항목 줄의 일 칩 → { state, to, more, reopened, tone } | null(일이 없거나 모르는 상태면 칩 없음). x: 레인 문서의 항목
 //   일이 여럿이면 가장 나중 일(판이 고른 state·to)과 나머지 수(more). 체크된 항목의 보고됨·합침은 끝난 것으로 흐리게
 export function workChip(lane, x) {
@@ -120,7 +120,7 @@ export function workChip(lane, x) {
   const tone = x.done && (w.state === 'reported' || w.state === 'merged') ? 'dim' : w.state === 'reported' && x.who === 'user' ? 'turn' : WORK_TONE[w.state];
   const units = (Array.isArray(w.units) && w.units.length ? [...w.units] : [{ unitId: w.unitId, to: w.to, state: w.state, at: w.at }]).sort((a, b) => (b.at || 0) - (a.at || 0)); // 최근 것부터(칩 title)
   const out = { state: w.state, to: w.to || '?', more: n - 1, reopened: Number(w.reopened) || 0, tone, units, sessionId: w.sessionId || null };
-  const ck = checkRoundOf(w); if (ck) out.check = ck; // P508: 확인이 걸린 일만 칸이 붙는다(옛 판·확인 없는 일의 칩은 그대로)
+  const ck = checkRoundOf(w); if (ck) out.check = ck; // P508: 돌려보낸 일만 칸이 붙는다(옛 판·돌려보내지 않은 일의 칩은 그대로)
   return out;
 }
 // 칩을 누르면 갈 세션 ID: 일 칸에 세션 ID가 있으면 그것(판에 있을 때만), 없으면 이름으로 찾고 둘 이상이거나 없으면 null(짐작하지 않는다)
@@ -155,22 +155,10 @@ export function reconnectLanes(rows, old = new Map(), now = Date.now(), { openId
   return m;
 }
 
-// ---------- P505: 레인 계약(하지 않는 것·제약·가정·끝내는 때·합의)과 마일스톤 기준 ----------
-// 칸(P503과의 약속): doc.bounds [{ id, kind: out|must|assumed, text, why, vetoed: null | { at, note } }], doc.stop 글 | null, doc.agreed null | { at, by, rev },
-//   doc.milestones[].criteria [{ id, text, check, who: head|user, state: open|pass|fail|blocked, evidence [{ kind: file|unit, ref, note }], by, at, self, note, snoozeUntil? }].
+// ---------- P505: 마일스톤 기준(P511: 레인 계약 bounds·stop·agreed는 걷었다. 옛 판이 실어 보내도 읽지 않는다) ----------
+// 칸(P503과의 약속): doc.milestones[].criteria [{ id, text, check, who: head|user, state: open|pass|fail|blocked, evidence [{ kind: file|unit, ref, note }], by, at, self, note, snoozeUntil? }].
 //   칸이 없으면 빈 것으로 읽고 아무것도 그리지 않는다(옛 레인은 지금 화면 그대로).
-export const BOUND_KINDS = ['out', 'must', 'assumed'];
 export const CRIT_STATES = ['open', 'pass', 'fail', 'blocked'];
-// 계약 덩이 → { groups: [{ kind, rows }](줄이 있는 갈래만, out·must·assumed 차례), stop, agreed } | null(칸이 하나도 없으면)
-export function contractOf(doc) {
-  if (!doc) return null;
-  const bounds = Array.isArray(doc.bounds) ? doc.bounds.filter((b) => b && BOUND_KINDS.includes(b.kind) && b.text) : [];
-  const stop = typeof doc.stop === 'string' && doc.stop.trim() ? doc.stop : null;
-  const agreed = doc.agreed && typeof doc.agreed === 'object' ? doc.agreed : null;
-  if (!bounds.length && !stop && !agreed) return null;
-  const groups = BOUND_KINDS.map((kind) => ({ kind, rows: bounds.filter((b) => b.kind === kind) })).filter((g) => g.rows.length);
-  return { groups, stop, agreed };
-}
 // 마일스톤의 기준(모르는 상태는 open으로 읽는다)
 export function critsOf(m) {
   return m && Array.isArray(m.criteria) ? m.criteria.filter((c) => c && c.id && c.text).map((c) => (CRIT_STATES.includes(c.state) ? c : { ...c, state: 'open' })) : [];
@@ -204,8 +192,6 @@ export function userCritsLeft(l, now = Date.now()) {
   return (l && Array.isArray(l.userCriteria) ? l.userCriteria : []).filter((c) => c && c.id && critReady(c) && !(c.snoozeUntil && c.snoozeUntil > now) && !(typeof c.snoozed === 'number' ? c.snoozed > now : c.snoozed === true && !c.snoozeUntil));
 }
 // 사람용 연산(plan.op)
-export const vetoOp = (id, note) => ({ op: 'boundVeto', id, ...(note && note.trim() ? { note: note.trim() } : {}) });
-export const unvetoOp = (id) => ({ op: 'boundUnveto', id });
 export const critCheckOp = (id, ok, note) => ({ op: 'critCheck', id, ok: !!ok, ...(!ok && note && note.trim() ? { note: note.trim() } : {}) });
 export const msDoneOp = (code, confirm = false) => ({ op: 'msDone', code, ...(confirm ? { confirm: true } : {}) });
 // 판이 끝내기를 거절했나(통과 안 된 기준). 오류(code)든 답(error)이든
@@ -254,38 +240,23 @@ export function logSeqOf(old, ev, { event = false } = {}) {
 // 바뀜 기록 줄을 누가 썼나 → 'board'(보드가 깨움·재촉함 같은 판의 줄) | 'agent' | 'user'
 export const logWho = (r) => (r && r.by === 'board' ? 'board' : r && r.via === 'agent' ? 'agent' : 'user');
 
-// ---------- P508: 확인 횟수, 목표 판에서 합의하기, 한 번 더 묻기 ----------
-// 일 칸의 확인 횟수(P506: 확인이 걸린 일의 work 줄에 check { round, rounds }) → { round, rounds } | null
+// ---------- P508: 돌려보낸 횟수, 한 번 더 묻기 ----------
+// 일 칸의 돌려보낸 횟수(work 줄의 check { round, rounds }. P511: 병합 봇이 돌려보낸 일, 칸 이름은 그대로) → { round, rounds } | null
 export function checkRoundOf(w) {
   const c = w && w.check;
   if (!c || typeof c !== 'object') return null;
   const round = Number(c.round), rounds = Number(c.rounds);
   return Number.isInteger(round) && round > 0 && Number.isInteger(rounds) && rounds > 0 ? { round, rounds } : null;
 }
-// 합의 카드의 "합의" 보기(판 lane-contract.mjs AGREE_OPTIONS: 판 언어에 따라 '합의' | 'Agree'). 판 쪽 모듈은 node를 읽어 창에서 가져오지 않는다
-export const AGREE_ANSWERS = ['합의', 'Agree'];
-// 그 레인의 열린 합의 카드(관리자가 plan propose로 물은 결정 카드: lane { planId, kind: 'agree' }). 여럿이면 가장 나중 것. 없으면 null
-export function agreeCardFor(decisions, planId) {
-  if (planId == null) return null;
-  const hit = (decisions || []).filter((d) => d && d.lane && d.lane.kind === 'agree' && d.lane.planId === planId && Array.isArray(d.options) && d.options.some((o) => AGREE_ANSWERS.includes(o)));
-  return hit.length ? hit.sort((a, b) => (b.createdAt || b.at || 0) - (a.createdAt || a.at || 0))[0] : null;
-}
-// 카드에서 고를 "합의" 보기(카드 보기 글 그대로 보낸다: 할 일 카드의 보기 단추와 같은 답)
-export const agreeAnswerOf = (d) => (d && Array.isArray(d.options) ? d.options.find((o) => AGREE_ANSWERS.includes(o)) || null : null);
-// 무엇에 합의하나: 하지 않는 것·지킬 것·가정(거부한 가정 수)·끝내는 때·지금 마일스톤 기준 수(상태와 무관) → 한 줄 확인의 값
-export function agreeSummary(doc) {
-  const bounds = doc && Array.isArray(doc.bounds) ? doc.bounds.filter((b) => b && BOUND_KINDS.includes(b.kind) && b.text) : [];
-  const n = (k) => bounds.filter((b) => b.kind === k).length;
-  const m = doc && doc.focus && Array.isArray(doc.milestones) ? doc.milestones.find((x) => x.code === doc.focus) : null;
-  return { out: n('out'), must: n('must'), assumed: n('assumed'), vetoed: bounds.filter((b) => b.kind === 'assumed' && b.vetoed).length,
-    stop: !!(doc && typeof doc.stop === 'string' && doc.stop.trim()), ms: m ? m.code : null, crits: m ? critsOf(m).length : 0 };
-}
 // 한 번 더 묻는 단추가 막 나타났을 때 그 자리 두 번 누름이 확인으로 이어지지 않게, 나타난 뒤 이만큼은 누름을 받지 않는다(ms)
 export const CONFIRM_GUARD_MS = 400;
 export const confirmArmed = (shownAt, now = Date.now()) => Number.isFinite(shownAt) && now - shownAt >= CONFIRM_GUARD_MS;
-// 한 번 더 묻는 상태는 그 대상에 묶는다(검토 A1): 대상이 바뀌면(다른 레인의 같은 기준 ID, 다시 온 확인 요청, 다시 물은 합의 카드) 묻지 않은 것으로 본다
-//   기준: 레인·기준 ID·요청 시각(ready.at), 요청이 없으면 null. 합의: 레인·카드 ID
+// 한 번 더 묻는 상태는 그 대상에 묶는다(검토 A1): 대상이 바뀌면(다른 레인의 같은 기준 ID, 다시 온 확인 요청) 묻지 않은 것으로 본다
+//   기준: 레인·기준 ID·요청 시각(ready.at), 요청이 없으면 null
 export const critAskKey = (planId, c) => (planId != null && critReady(c) ? planId + '|' + c.id + '|' + (c.ready.at ?? '') : null);
-export const agreeAskKey = (planId, card) => (planId != null && card && card.id != null ? planId + '|' + card.id : null);
 // 묻는 상태 { key, at } → 지금 대상(key)과 같으면 나타난 때, 아니면 null(묻지 않음)
 export const askedAt = (st, key) => (st && key != null && st.key === key ? st.at : null);
+
+// ---------- P511: 목표 판 줄이기 ----------
+// 기준 줄 안에 한 줄로 보일 메모: 실패·막힘의 메모만(다른 메모는 줄을 눌러 펼친 곳에)
+export const critInlineNote = (c) => (c && (c.state === 'fail' || c.state === 'blocked') && typeof c.note === 'string' && c.note.trim() ? c.note : null);
