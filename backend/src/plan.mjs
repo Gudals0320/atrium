@@ -6,14 +6,13 @@
 // - who: user | head. done: null | { at, by: user | head | <세션 이름>, via: pc | remote | agent | foryou | import }.
 // - 바뀜은 순수 함수 applyPlanOp(doc, op, { now, actor }) → { doc, result, log }(칸반 applyKanbanOp와 같은 짜임). 받은 문서는 바꾸지 않는다.
 // - 사람(창·휴대폰)은 HUMAN_OPS만 한다(설계 2절: 체크·풀기, 항목 글·메모·더하기·지우기, focus, 마일스톤 끝내기·다시 열기, 측정값 지금, 미루기). 목표·마일스톤 구조는 head 명령으로만.
-// - P503 계약(레인 개편 M2.2, 설계 lane-rework s2-contract 2~4절). 칸은 더하기만이라 version 1 그대로이고, 새 칸은 처음 쓸 때만 생긴다(옛 문서는 바이트 그대로):
-//   doc.bounds [{ id: b1, kind: out 하지 않는 것 | must 지킬 것 | assumed 가정, text, why, vetoed: null | { at, note } }], doc.stop(끝내는 때: 레인이 끝나 더 하지 않는 상태. 명령은 atrium plan stop), doc.agreed { at, by: user, rev }(사람이 합의한 판),
-//   doc.nextCrit { <코드>: <다음 기준 번호> }·doc.nextBound(지운 번호를 다시 쓰지 않는다), 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
+// - P503 기준(레인 개편 M2.2). 칸은 더하기만이라 version 1 그대로이고, 새 칸은 처음 쓸 때만 생긴다(옛 문서는 바이트 그대로):
+//   doc.nextCrit { <코드>: <다음 기준 번호> }, 마일스톤 criteria [{ id: M1.c1, text, check, who, state: open | pass | fail | blocked,
 //   evidence [{ kind: file | unit, ref, note }], by, at, self, note, snoozeUntil? }], 마일스톤 closedWhy { why, open: [기준 ID], by, at }(통과 안 된 기준을 두고 닫음), 항목 from(나온 항목·일 ID).
 // - 판정은 하지 않는다. 지키는 것은 연산 종류로만: 에이전트의 pass는 근거가 있어야 하고(근거 파일·일 검사는 plan-board가 미리 한다), 이 레인의 일을 맡았던 세션(ctx.lane.makers, 레인 단위)은
 //   pass를 못 찍고, who=user 기준의 pass·fail은 사람만, block은 메모가 있어야 한다. 통과 안 된 기준이 있는 마일스톤은 에이전트가 --why, 사람이 confirm을 줘야 닫힌다.
-//   약하게 하는 변경(기준 지움·글이나 확인 고침, out·must 줄 지움·고침, 끝내는 때 지움·고침, 통과 안 된 기준이 있는 마일스톤 지움·닫음, 합의한 레인의 목표 고침)은
-//   바뀜 기록 줄에 weak { what: crit | out | must | stop | ms | close | goal(plan-board가 import), text(고침은 "전 → 후", 지움은 그 줄), why }를 달고, 합의한 레인에서 에이전트가 하면 까닭(--why)이 있어야 한다(카드는 plan-board가 띄운다). 사람이 하면 까닭도 카드도 없다.
+// - P509: P503의 계약 덩이(doc.bounds·stop·agreed·nextBound, 연산 bound·stop·agree·가정 거부, 약하게 하는 변경 표시)를 걷었다. 범위와 끝내는 때는 목표 문장에 쓴다.
+//   옛 문서의 그 칸은 가져오기(validatePlanDoc)가 옮기지 않고, 판 기록은 store-plan이 읽을 때 버린다(RETIRED_KEYS, 다음 저장 때 사라진다).
 // - P507 사람 확인 요청(레인 개편 M3.7): who=user 기준의 칸 ready: null | { at, by, note }. 사람 몫 기준은 에이전트가 atrium plan ready로 요청한 뒤에만 사람에게 묻는다
 //   (userCriteria에 실리고 사람의 critCheck가 된다. 요청 전 critCheck는 not_ready). 근거는 pass와 같은 길로 기준의 evidence에 붙는다(사람이 볼 그림).
 //   불변식: ready가 있으면 who=user·state=open이다. 글·확인·누가 고침, reopen, block, 사람의 판정(critCheck: ready의 근거는 판정의 근거로 남긴다)이 ready를 지운다.
@@ -25,23 +24,23 @@ export const PLAN = {
   milestonesMax: 40, codeMax: 12, titleMax: 120, textBlockMax: 600,
   itemsMax: 60, itemTextMax: 300, noteMax: 600, docBytesMax: 200 * 1024,
   logKeep: 500, logShow: 20,
-  boundsMax: 12, boundTextMax: 200, stopMax: 200, critsMax: 8, critTextMax: 300, evidenceMax: 5, evidenceRefMax: 400, evidenceNoteMax: 200, whyMax: 200, // P503
+  critsMax: 8, critTextMax: 300, evidenceMax: 5, evidenceRefMax: 400, evidenceNoteMax: 200, whyMax: 200, // P503
 };
 export const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const WHO = ['user', 'head'];
 export const VIAS = ['pc', 'remote', 'agent', 'foryou', 'import'];
 export const MS_STATES = ['open', 'done'];
-export const BOUND_KINDS = ['out', 'must', 'assumed']; // P503
 export const CRIT_STATES = ['open', 'pass', 'fail', 'blocked'];
 export const EVIDENCE_KINDS = ['file', 'unit'];
-export const BOUND_TEXT = { out: '하지 않는 것', must: '지킬 것', assumed: '가정' };
 export const CRIT_TEXT = { open: '열림', pass: '통과', fail: '실패', blocked: '막힘' };
 // 사람이 창에서 하는 연산(설계 9절 1: 구조와 목표 문장은 head)
-// P503: 가정 거부·되돌리기, 사람 기준 확인(됐다·안 됐다), 계약 합의
-export const HUMAN_OPS = Object.freeze(['check', 'uncheck', 'itemAdd', 'itemEdit', 'itemRm', 'focus', 'msDone', 'msReopen', 'metricNow', 'snooze', 'boundVeto', 'boundUnveto', 'critCheck', 'agree']);
-const HUMAN_ONLY = new Set(['boundVeto', 'boundUnveto', 'critCheck', 'agree']);
+// P503: 사람 기준 확인(됐다·안 됐다)
+export const HUMAN_OPS = Object.freeze(['check', 'uncheck', 'itemAdd', 'itemEdit', 'itemRm', 'focus', 'msDone', 'msReopen', 'metricNow', 'snooze', 'critCheck']);
+const HUMAN_ONLY = new Set(['critCheck']);
+// P509: 걷은 계약 칸(옛 문서에 있으면 읽을 때 버린다)
+export const RETIRED_KEYS = Object.freeze(['bounds', 'nextBound', 'stop', 'agreed']);
 export const OPS = Object.freeze(['goal', 'metric', 'metricRm', 'metricNow', 'ms', 'msDone', 'msReopen', 'msRm', 'focus', 'itemAdd', 'itemEdit', 'itemRm', 'check', 'uncheck', 'snooze',
-  'bound', 'boundEdit', 'boundRm', 'stop', 'crit', 'critEdit', 'critRm', 'pass', 'fail', 'block', 'critReopen', 'boundVeto', 'boundUnveto', 'critCheck', 'agree', 'ready']); // P507: ready
+  'crit', 'critEdit', 'critRm', 'pass', 'fail', 'block', 'critReopen', 'critCheck', 'ready']); // P507: ready
 
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const bad = (m, extra) => err('bad_request', m, extra);
@@ -94,7 +93,7 @@ function findMetric(doc, ref) {
 }
 const nextNo = (doc, code) => { const n = Number(doc.nextItem[code]) || 1; const used = Math.max(0, ...findMs(doc, code).items.map((x) => Number(String(x.id).slice(code.length + 1)) || 0)); return Math.max(n, used + 1); };
 function newItemId(doc, ms) { const n = nextNo(doc, ms.code); doc.nextItem[ms.code] = n + 1; return ms.code + '.' + n; }
-// P503: 기준·계약 줄 찾기
+// P503: 기준 찾기
 export function findCrit(doc, id) {
   const s = String(id ?? '').trim();
   for (const m of doc.milestones) {
@@ -105,14 +104,11 @@ export function findCrit(doc, id) {
   return null;
 }
 function needCrit(doc, id) { const f = findCrit(doc, id); if (!f) throw err('not_found', '기준이 없다: ' + id + '(기준 ID는 "M1.c2" 꼴. 목록: atrium plan --all)'); return f; }
-export function findBound(doc, id) { const s = String(id ?? '').trim().toLowerCase(); return (doc.bounds || []).find((x) => x.id.toLowerCase() === s) || null; }
-function needBound(doc, id) { const b = findBound(doc, id); if (!b) throw err('not_found', '계약 줄이 없다: ' + id + ((doc.bounds || []).length ? '(있는 것: ' + doc.bounds.map((x) => x.id).join(', ') + ')' : '(아직 없다)')); return b; }
 const nextCritNo = (doc, m) => { const n = Number(doc.nextCrit && doc.nextCrit[m.code]) || 1; const used = Math.max(0, ...(m.criteria || []).map((c) => Number(String(c.id).slice(m.code.length + 2)) || 0)); return Math.max(n, used + 1); };
 // 통과 안 된 기준(열림·실패·막힘)
 export const critOpen = (c) => c.state !== 'pass';
 export function critCounts(m) { const cs = (m && m.criteria) || []; const n = (st) => cs.filter((c) => c.state === st).length; return { total: cs.length, pass: n('pass'), fail: n('fail'), blocked: n('blocked'), open: n('open') }; }
 const clipS = (s, n = 80) => { const t = oneLine(s); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const whyTail = (why) => (why ? '(까닭: ' + why + ')' : '');
 // 항목 ID가 바뀌면(코드 바꾸기, 옮기기) 그 항목을 가리키는 from도 따라 바꾼다
 // 사람이 찍은 판정을 지우기 전에 last로 남긴다(이미 있으면 그대로)
 // P507: 확인 요청을 지운다(열린 기준의 근거는 요청이 붙인 것이라 함께 지운다). 칸이 없던 기준에는 칸을 만들지 않는다
@@ -189,9 +185,9 @@ export const NOT_READY_TEXT = { ko: '아직 확인을 요청하지 않은 기준
 export const JUDGED_TEXT = { ko: '이미 판정한 기준입니다. 다시 확인하려면 관리자가 다시 열어 요청합니다.', en: 'This criterion has already been judged. The manager reopens it to ask you again.' };
 
 // ---------- 연산 ----------
-// op: { op, ... }. ctx: { now, actor: { by, via, sessionId? }, lane?, rev? }. → { doc, result, log: [{ op, ref, summary, weak? }] }
+// op: { op, ... }. ctx: { now, actor: { by, via, sessionId? }, lane? }. → { doc, result, log: [{ op, ref, summary }] }
 // P503: 사람 = via가 agent가 아님. lane(plan-board가 준다): { owner, ownerName, makers() → 이 레인의 만든 쪽 세션 ID Set(레인 단위), linked(code) → bool, unitLinked(일 ID) → bool }
-export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', via: 'agent' }, lane = {}, rev = null } = {}) {
+export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', via: 'agent' }, lane = {} } = {}) {
   const doc = structuredClone(doc0 || emptyPlan());
   if (!doc.nextItem) doc.nextItem = {};
   const log = [];
@@ -200,22 +196,14 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
   const human = actor.via !== 'agent';
   if (op && HUMAN_ONLY.has(op.op) && !human) throw err('not_permitted', op.op + '은 사람이 판에서 하는 연산이다.');
   const whyOf = (v) => (v == null || v === '' ? null : textOf(v, '까닭', PLAN.whyMax));
-  // 약하게 하는 변경(P503, 사람 결정 2): 합의한 레인에서 에이전트는 까닭이 있어야 한다. 사람이 한 것은 표시하지 않는다(까닭도 카드도 없다)
-  const weaken = (what, text, why) => {
-    if (human) return null;
-    if (doc.agreed && !why) throw err('why_needed', '합의한 레인의 계약을 약하게 하는 변경이다(' + text + '). 까닭을 --why "<까닭>"으로 준다(바뀌고, 사람에게 카드 한 장이 간다).');
-    return { weak: { what, text, why: why || null } };
-  };
   // 이 연산으로 그 마일스톤의 기준이 모두 통과가 됐으면 한 줄 더(관리자에게 "닫을 차례")
   const allPass = (m, before) => { const c = critCounts(m); if (c.total && c.pass === c.total && !before) log.push({ op: 'critAll', ref: m.code, summary: m.code + ' 기준 모두 통과, 닫을 차례' }); };
   const allBefore = (m) => { const c = critCounts(m); return c.total > 0 && c.pass === c.total; };
   switch (op && op.op) {
     case 'goal': {
       const g = op.text == null || op.text === '' ? null : textOf(op.text, '목표', PLAN.goalMax);
-      const why = whyOf(op.why);
-      const w = doc.agreed && g !== doc.goal ? weaken('goal', clipS(doc.goal || '-') + ' → ' + clipS(g || '-'), why) : null; // 합의한 레인의 목표 문장
       doc.goal = g;
-      say(null, (g ? '목표 바꿈' : '목표 지움') + whyTail(why), w);
+      say(null, g ? '목표 바꿈' : '목표 지움');
       return { doc, result: { goal: g }, log };
     }
     case 'metric': { // 이름(또는 id)으로 찾아 없으면 만들고 있으면 고친다
@@ -307,36 +295,32 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const m = needMs(doc, op.code);
       const done = op.op === 'msDone';
       // P503(사람 결정 1): 통과 안 된 기준이 있으면 에이전트는 까닭(--why), 사람은 confirm이 있어야 닫힌다. 닫으면 closedWhy에 남는다
-      let forced = null, w = null;
+      let forced = null;
       if (done && m.state !== 'done') {
         const open = (m.criteria || []).filter(critOpen);
         if (open.length) {
           const why = whyOf(op.why);
           if (human ? op.confirm !== true : !why) {
             const list = open.map((c) => c.id + '(' + CRIT_TEXT[c.state] + ') ' + clipS(c.text, 60)).join(' · ');
-            throw err('criteria_open', m.code + '에 통과 안 된 기준이 ' + open.length + '개 남았다: ' + list + '. ' + (human ? '그래도 닫으려면 확인한다(confirm).' : '통과를 찍거나(atrium plan pass <ID> --evidence …), 그래도 닫으려면 까닭을 준다: atrium plan ms ' + m.code + ' --done --why "<까닭>"(기록에 남는다' + (doc.agreed ? ', 사람에게 카드 한 장이 간다' : '') + ').'), (() => { const list = open.map((c) => ({ id: c.id, text: c.text, state: c.state, who: c.who })); return { open: list, detail: { open: list } }; })()); // detail: 판 API 오류가 창에 싣는다
+            throw err('criteria_open', m.code + '에 통과 안 된 기준이 ' + open.length + '개 남았다: ' + list + '. ' + (human ? '그래도 닫으려면 확인한다(confirm).' : '통과를 찍거나(atrium plan pass <ID> --evidence …), 그래도 닫으려면 까닭을 준다: atrium plan ms ' + m.code + ' --done --why "<까닭>"(기록에 남는다).'), (() => { const list = open.map((c) => ({ id: c.id, text: c.text, state: c.state, who: c.who })); return { open: list, detail: { open: list } }; })()); // detail: 판 API 오류가 창에 싣는다
           }
           forced = { why: why || '', open: open.map((c) => c.id), by: actor.by, at: now };
           m.closedWhy = forced;
-          w = weaken('close', m.code + ' ' + open.map((c) => c.id).join(', '), why);
         }
       }
       if (!done && 'closedWhy' in m) delete m.closedWhy;
       m.state = done ? 'done' : 'open';
       m.doneAt = done ? now : null;
-      say(m.code, m.code + (done ? ' 끝냄' : ' 다시 엶') + (forced ? '(통과 안 된 기준 ' + forced.open.join(', ') + (forced.why ? ', 까닭: ' + forced.why : '') + ')' : ''), w);
+      say(m.code, m.code + (done ? ' 끝냄' : ' 다시 엶') + (forced ? '(통과 안 된 기준 ' + forced.open.join(', ') + (forced.why ? ', 까닭: ' + forced.why : '') + ')' : ''));
       return { doc, result: { code: m.code, state: m.state, ...msCounts(m, now), ...(forced ? { forced } : {}) }, log };
     }
     case 'msRm': {
       const m = needMs(doc, op.code);
-      const open = (m.criteria || []).filter(critOpen);
-      const why = whyOf(op.why);
-      const w = open.length ? weaken('ms', m.code + ' ' + clipS(m.title, 60), why) : null; // P503
       doc.milestones.splice(doc.milestones.indexOf(m), 1);
       delete doc.nextItem[m.code];
       if (doc.nextCrit) delete doc.nextCrit[m.code];
       if (doc.focus === m.code) doc.focus = (doc.milestones.find((x) => x.state === 'open') || doc.milestones[0] || {}).code || null;
-      say(m.code, '마일스톤 지움: ' + m.code + '(항목 ' + m.items.length + (m.criteria && m.criteria.length ? ', 기준 ' + m.criteria.length : '') + ')' + whyTail(why), w);
+      say(m.code, '마일스톤 지움: ' + m.code + '(항목 ' + m.items.length + (m.criteria && m.criteria.length ? ', 기준 ' + m.criteria.length : '') + ')');
       return { doc, result: { code: m.code, removedItems: m.items.length, focus: doc.focus }, log };
     }
     case 'focus': {
@@ -422,67 +406,7 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       say(f.item.id, f.item.id + (u ? ' 미룸' : ' 미루기 풂'));
       return { doc, result: { id: f.item.id, snoozeUntil: u }, log };
     }
-    // ---------- P503: 계약 ----------
-    case 'bound': {
-      const kind = String(op.kind ?? '').trim().toLowerCase();
-      if (!BOUND_KINDS.includes(kind)) throw bad('--kind는 out(하지 않는 것)·must(지킬 것)·assumed(가정) 가운데 하나다' + (op.kind ? ': ' + op.kind : '.'));
-      const text = textOf(op.text, '계약 줄', PLAN.boundTextMax);
-      const why = whyOf(op.why);
-      if (!doc.bounds) doc.bounds = [];
-      if (doc.bounds.length >= PLAN.boundsMax) throw err('too_many', '계약 줄(하지 않는 것·지킬 것·가정)은 ' + PLAN.boundsMax + '개까지다.');
-      // 번호는 다시 쓰지 않는다(nextBound, 계약 줄을 처음 쓸 때 생긴다): 지운 b1 자리에 새 b1이 생겨 사람의 거부를 지우지 않게
-      const n = Math.max(Number(doc.nextBound) || 1, Math.max(0, ...doc.bounds.map((x) => Number(String(x.id).slice(1)) || 0)) + 1);
-      doc.nextBound = n + 1;
-      const b = { id: 'b' + n, kind, text, why, vetoed: null };
-      doc.bounds.push(b);
-      say(b.id, b.id + ' ' + BOUND_TEXT[kind] + ' 더함: ' + clipS(text));
-      return { doc, result: { id: b.id, kind }, log };
-    }
-    case 'boundEdit': case 'boundRm': {
-      const b = needBound(doc, op.id);
-      const why = whyOf(op.why);
-      const firm = b.kind !== 'assumed'; // 하지 않는 것·지킬 것을 빼거나 고치는 것이 약하게 하는 것(가정은 아니다)
-      // 사람이 거부한 줄은 사람이 거부한 기록으로 남는다: 에이전트는 지우거나 고치지 못한다(사람이 거부를 되돌리면 보통 줄이 된다)
-      if (!human && b.vetoed) throw err('vetoed', b.id + '은 사람이 거부한 ' + BOUND_TEXT[b.kind] + '이라 에이전트가 지우거나 고치지 못한다(사람이 거부한 기록으로 남는다). 사람이 거부를 되돌리면 보통 줄이 된다. 다른 줄은 atrium plan bound "<글>" --kind …로 더한다.');
-      if (op.op === 'boundRm') {
-        const w = firm ? weaken(b.kind, b.id + ' ' + clipS(b.text), why) : null;
-        doc.bounds.splice(doc.bounds.indexOf(b), 1);
-        say(b.id, b.id + ' ' + BOUND_TEXT[b.kind] + ' 지움' + whyTail(why), w);
-        return { doc, result: { id: b.id, removed: true }, log };
-      }
-      if (op.text === undefined) throw bad('고칠 글을 준다: atrium plan bound ' + b.id + ' --text "<글>"');
-      const text = textOf(op.text, '계약 줄', PLAN.boundTextMax);
-      if (text === b.text) { if (!firm && why) b.why = why; return { doc, result: { id: b.id, changed: false }, log }; }
-      const w = firm ? weaken(b.kind, b.id + ' ' + clipS(b.text, 60) + ' → ' + clipS(text, 60), why) : null;
-      b.text = text;
-      if (!firm && why) b.why = why; // 가정은 고치는 까닭이 그 가정의 까닭이다
-      say(b.id, b.id + ' ' + BOUND_TEXT[b.kind] + ' 고침' + (firm ? whyTail(why) : ''), w);
-      return { doc, result: { id: b.id, changed: true }, log };
-    }
-    case 'boundVeto': case 'boundUnveto': { // 사람: 가정 거부·되돌리기
-      const b = needBound(doc, op.id);
-      if (b.kind !== 'assumed') throw bad('거부는 가정(assumed)에만 한다: ' + b.id + '은 ' + BOUND_TEXT[b.kind] + '이다.');
-      if (op.op === 'boundVeto') {
-        const note = op.note == null || op.note === '' ? null : textOf(op.note, '메모', PLAN.evidenceNoteMax);
-        b.vetoed = { at: now, note };
-        say(b.id, b.id + ' 가정 거부: ' + clipS(b.text, 60) + (note ? ' — ' + note : ''));
-      } else {
-        if (!b.vetoed) return { doc, result: { id: b.id, vetoed: null }, log };
-        b.vetoed = null;
-        say(b.id, b.id + ' 가정 거부 되돌림');
-      }
-      return { doc, result: { id: b.id, vetoed: b.vetoed }, log };
-    }
-    case 'stop': {
-      const text = op.text == null || op.text === '' ? null : textOf(op.text, '끝내는 때', PLAN.stopMax);
-      const prev = doc.stop ?? null;
-      const why = whyOf(op.why);
-      if (text === prev) return { doc, result: { stop: text, changed: false }, log };
-      const w = prev ? weaken('stop', clipS(prev) + (text ? ' → ' + clipS(text) : ''), why) : null;
-      doc.stop = text;
-      say(null, '끝내는 때 ' + (!prev ? '정함' : text ? '고침' : '지움') + whyTail(why), w);
-      return { doc, result: { stop: text, changed: true }, log };
-    }
+    // ---------- P503: 기준 ----------
     case 'crit': {
       const m = needMs(doc, op.code ?? op.ms);
       if (!m.criteria) m.criteria = [];
@@ -500,39 +424,32 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
     }
     case 'critEdit': case 'critRm': {
       const f = needCrit(doc, op.id); const c = f.crit; const m = f.ms;
-      const why = whyOf(op.why);
       if (op.op === 'critRm') {
         const was = allBefore(m);
-        const w = weaken('crit', c.id + ' ' + clipS(c.text), why);
         m.criteria.splice(f.index, 1);
-        say(c.id, c.id + ' 기준 지움' + whyTail(why), w);
+        say(c.id, c.id + ' 기준 지움');
         if (!was) allPass(m, false);
         return { doc, result: { id: c.id, ms: m.code, removed: true, crit: critCounts(m) }, log };
       }
-      const changed = []; const old = [];
-      if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { old.push({ text: c.id + ' ' + clipS(c.text, 60) + ' → ' + clipS(t, 60) }); c.text = t; changed.push('글'); } }
-      if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { old.push({ text: c.id + ' ' + clipS(c.check || '-', 60) + ' → ' + clipS(t, 60), field: 'check' }); c.check = t; changed.push('확인'); } }
+      const changed = [];
+      if (op.text !== undefined) { const t = textOf(op.text, '기준 글', PLAN.critTextMax); if (t !== c.text) { c.text = t; changed.push('글'); } }
+      if (op.check !== undefined) { const t = textOf(op.check, '확인 방법', PLAN.critTextMax); if (t !== c.check) { c.check = t; changed.push('확인'); } }
       // 판정하는 것(글·확인 방법)이 바뀌면 판정을 처음으로. 사람의 마지막 판정(last)은 남긴다
-      if (old.length && c.state !== 'open') { keepHuman(c); Object.assign(c, { state: 'open', evidence: [], by: null, at: null, self: false, note: null }); changed.push('판정 처음으로'); }
+      if (changed.length && c.state !== 'open') { keepHuman(c); Object.assign(c, { state: 'open', evidence: [], by: null, at: null, self: false, note: null }); changed.push('판정 처음으로'); }
       if (op.who !== undefined) {
         const v = whoOf(op.who);
         if (v !== c.who) {
-          // 누가를 바꾸면 판정을 처음으로(열림, 근거 없음). 사람의 마지막 판정(last)은 남긴다. user → head는 사람 확인을 빼는 것이라 약하게 하는 것
-          if (c.who === 'user' && v === 'head') old.push({ text: c.id + ' user → head', field: 'who' });
+          // 누가를 바꾸면 판정을 처음으로(열림, 근거 없음). 사람의 마지막 판정(last)은 남긴다
           const was = c.state;
           keepHuman(c);
           Object.assign(c, { who: v, state: 'open', evidence: [], by: null, at: null, self: false, note: null });
           changed.push('누가 ' + v + (was !== 'open' ? ', 판정 처음으로' : ''));
         }
       }
-      // 글·확인 방법을 고치거나 사람 확인을 빼는 것이 약하게 하는 것(여럿이면 한 줄씩)
-      const ws = old.map((o) => { const x = weaken('crit', o.text, why); return x ? { weak: { ...x.weak, ...(o.field ? { field: o.field } : {}) } } : null; }).filter(Boolean);
       if (op.text === undefined && op.check === undefined && op.who === undefined) throw bad('고칠 것을 준다: --text, --check, --who, --rm');
       if (!changed.length) return { doc, result: { id: c.id, changed: [] }, log };
       if (c.ready) { clearReady(c); changed.push('확인 요청 거둠'); } // P507: 묻던 것이 바뀌었다
-      const w = ws[0] || null;
-      say(c.id, c.id + ' 기준 고침(' + changed.join(', ') + ')' + (w ? whyTail(why) : ''), w);
-      for (const x of ws.slice(1)) log.push({ op: 'critEdit', ref: c.id, summary: c.id + ' 기준 고침(이어서)', ...x });
+      say(c.id, c.id + ' 기준 고침(' + changed.join(', ') + ')');
       return { doc, result: { id: c.id, ms: m.code, changed }, log };
     }
     case 'pass': case 'fail': case 'block': case 'critCheck': {
@@ -592,12 +509,6 @@ export function applyPlanOp(doc0, op, { now = Date.now(), actor = { by: 'head', 
       const n = (c.evidence || []).length;
       say(c.id, '확인 요청: ' + c.id + (n ? '(근거 ' + n + ')' : '') + (note ? ': ' + clipS(note) : ''));
       return { doc, result: { id: c.id, ms: m.code, ready: c.ready, evidence: n, undo: false, changed: true, focus: doc.focus === m.code }, log };
-    }
-    case 'agree': { // 사람: 계약 합의(합의 카드의 "합의" 또는 창)
-      const r0 = op.rev ?? rev;
-      doc.agreed = { at: now, by: 'user', rev: Number(r0) > 0 ? Number(r0) : null };
-      say(null, '계약 합의(rev ' + (doc.agreed.rev ?? '-') + ')');
-      return { doc, result: { agreed: doc.agreed }, log };
     }
     default: throw bad('알 수 없는 계획 연산이다: ' + (op && op.op));
   }
@@ -746,53 +657,20 @@ export function validatePlanDoc(input) {
     const f = out.milestones.find((m) => m.code.toLowerCase() === String(raw.focus).trim().toLowerCase());
     if (!f) p('focus: 없는 마일스톤이다(' + raw.focus + ')'); else out.focus = f.code;
   } else out.focus = (out.milestones.find((m) => m.state === 'open') || {}).code || null;
-  // P503: 계약(있는 칸만)
-  if ('bounds' in raw) {
-    const bs = raw.bounds == null ? [] : Array.isArray(raw.bounds) ? raw.bounds : (p('bounds는 배열이다'), []);
-    if (bs.length > PLAN.boundsMax) p('bounds: ' + bs.length + '개(' + PLAN.boundsMax + '개까지)');
-    out.bounds = [];
-    const bids = new Set();
-    bs.slice(0, PLAN.boundsMax).forEach((b, i) => {
-      const ba = 'bounds[' + i + ']';
-      if (!b || typeof b !== 'object') return p(ba + ': 객체가 아니다');
-      const kind = String(b.kind ?? '').toLowerCase();
-      if (!BOUND_KINDS.includes(kind)) p(ba + '.kind: out·must·assumed(받은 값 ' + b.kind + ')');
-      const text = str(b.text, ba + '.text', PLAN.boundTextMax);
-      if (!text) p(ba + '.text가 없다');
-      let id = String(b.id ?? '').trim().toLowerCase();
-      if (!/^b\d{1,3}$/.test(id) || bids.has(id)) { let n = 1; while (bids.has('b' + n)) n++; id = 'b' + n; }
-      bids.add(id);
-      const v = b.vetoed && typeof b.vetoed === 'object' ? { at: Number(b.vetoed.at) > 0 ? Number(b.vetoed.at) : null, note: str(b.vetoed.note, ba + '.vetoed.note', PLAN.evidenceNoteMax) } : null;
-      out.bounds.push({ id, kind: BOUND_KINDS.includes(kind) ? kind : 'out', text: text || '?', why: str(b.why, ba + '.why', PLAN.whyMax), vetoed: v });
-    });
-  }
-  if ('nextBound' in raw || (out.bounds && out.bounds.length)) {
-    const used = Math.max(0, ...(out.bounds || []).map((b) => Number(b.id.slice(1)) || 0));
-    if ('nextBound' in raw || used) out.nextBound = Math.max(used + 1, Number(raw.nextBound) > 0 ? Number(raw.nextBound) : 1);
-  }
-  if ('stop' in raw) out.stop = str(raw.stop, 'stop', PLAN.stopMax);
-  if ('agreed' in raw) {
-    const a = raw.agreed;
-    if (a != null && typeof a !== 'object') p('agreed: null 또는 { at, by, rev }');
-    out.agreed = a && typeof a === 'object' ? { at: Number(a.at) > 0 ? Number(a.at) : null, by: a.by != null ? oneLine(a.by).slice(0, 64) || 'user' : 'user', rev: Number(a.rev) > 0 ? Number(a.rev) : null } : null;
-  }
   if ('nextCrit' in raw && !out.nextCrit) out.nextCrit = {};
   if (problems.length) throw err('bad_plan', '가져올 계획에 문제가 ' + problems.length + '개 있다: ' + problems.slice(0, 5).join('; ') + (problems.length > 5 ? ' …' : ''), { problems });
   checkSize(out);
   return out;
 }
-// P503: 계약이 있는 레인(기준·계약 줄·끝내는 때·합의·사람의 표시). 에이전트는 이런 레인 위에 가져오지 못한다(plan-board)
-export function hasContract(doc) {
+// P503: 기준이 있는 레인(기준·닫은 까닭·사람의 표시). 에이전트는 이런 레인 위에 가져오지 못한다(plan-board). P509: 계약 칸은 걷었다
+export function hasCriteria(doc) {
   if (!doc) return false;
-  if ((doc.bounds || []).length || doc.stop || doc.agreed) return true;
   return doc.milestones.some((m) => (m.criteria || []).length || m.closedWhy);
 }
-// P503: 에이전트의 가져오기는 판정·합의·사람의 표시를 파일에서 받지 않는다: 기준은 모두 열림(근거·by·at·메모 없음), 거부 표시·사람의 마지막 판정·미루기 없음,
-//   agreed는 keepAgreed(있는 레인의 것)만, 기준이 있는 끝난 마일스톤은 closedWhy { why: 'import', open }. → 닫힌 마일스톤 코드들(lane_ms_forced)
-export function agentImportDoc(doc, { keepAgreed = null, now = Date.now(), by = null } = {}) {
+// P503: 에이전트의 가져오기는 판정·사람의 표시를 파일에서 받지 않는다: 기준은 모두 열림(근거·by·at·메모 없음), 사람의 마지막 판정·미루기 없음,
+//   기준이 있는 끝난 마일스톤은 closedWhy { why: 'import', open }. → 닫힌 마일스톤 코드들(lane_ms_forced)
+export function agentImportDoc(doc, { now = Date.now(), by = null } = {}) {
   const forced = [];
-  if ('agreed' in doc || keepAgreed) { if (keepAgreed) doc.agreed = keepAgreed; else delete doc.agreed; }
-  for (const b of doc.bounds || []) b.vetoed = null;
   for (const m of doc.milestones) {
     if ('closedWhy' in m) delete m.closedWhy; // 파일의 닫은 까닭은 받지 않고 아래에서 판이 만든다
     if (!m.criteria) continue;
@@ -813,7 +691,6 @@ export function planMarkdown(doc, { name = null } = {}) {
   L.push('# ' + (name ? name + ' 목표' : '목표'));
   L.push('');
   L.push(doc.goal || '(목표 없음)');
-  L.push(...contractMd(doc)); // P503: 계약이 있을 때만
   if (doc.metrics.length) { L.push(''); L.push('## 측정값'); L.push(''); for (const m of doc.metrics) L.push('- ' + m.name + ': ' + (m.now ?? '-') + ' → ' + (m.target ?? '-') + (m.unit ? ' ' + m.unit : '')); }
   for (const m of doc.milestones) {
     const c = msCounts(m);
@@ -833,13 +710,3 @@ export function planMarkdown(doc, { name = null } = {}) {
 }
 // P507: 기준 상태 글. 사람 몫 열린 기준은 요청 전 / 확인 요청(plan show와 같은 말)
 export const critLabel = (c) => (c.who === 'user' && c.state === 'open' ? CRIT_TEXT.open + '·' + (c.ready ? '확인 요청' : '요청 전') : CRIT_TEXT[c.state]);
-const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : '-');
-function contractMd(doc) {
-  const bs = doc.bounds || [];
-  if (!bs.length && !doc.stop && !doc.agreed) return [];
-  const L = ['', '## 계약', ''];
-  for (const k of BOUND_KINDS) for (const b of bs.filter((x) => x.kind === k)) L.push('- ' + BOUND_TEXT[k] + ' ' + b.id + ': ' + b.text + (b.why ? ' — 까닭: ' + b.why : '') + (b.vetoed ? ' (사람이 거부' + (b.vetoed.note ? ': ' + b.vetoed.note : '') + ')' : ''));
-  if (doc.stop) L.push('- 끝내는 때: ' + doc.stop);
-  L.push('- 합의: ' + (doc.agreed ? day(doc.agreed.at) + ' (rev ' + (doc.agreed.rev ?? '-') + ')' : '전'));
-  return L;
-}

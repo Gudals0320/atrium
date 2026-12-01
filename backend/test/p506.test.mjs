@@ -145,7 +145,7 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on' }, che
   const plan = (s, body) => b.branch.dispatch('plan', s, body);
   const lane = async (lead, name = '개편') => {
     const n = await plan(lead, { action: 'new', name });
-    await plan(lead, { action: 'op', plan: name, ops: [{ op: 'ms', code: 'M1', title: '이음' }, { op: 'itemAdd', ms: 'M1', text: '백엔드' }, { op: 'itemAdd', ms: 'M1', text: '창' }, { op: 'crit', ms: 'M1', text: '확인 일이 생긴다', check: '단위 시험' }, { op: 'bound', kind: 'out', text: '창은 고치지 않는다' }] });
+    await plan(lead, { action: 'op', plan: name, ops: [{ op: 'ms', code: 'M1', title: '이음' }, { op: 'itemAdd', ms: 'M1', text: '백엔드' }, { op: 'itemAdd', ms: 'M1', text: '창' }, { op: 'crit', ms: 'M1', text: '확인 일이 생긴다', check: '단위 시험' }] }); // P509: 계약 줄(bound)은 걷었다
     return n.plan.planId;
   };
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(s.sessionId);
@@ -193,7 +193,7 @@ test('P506 C1 켠 저장소의 --item 워크트리 일: done ok → 확인 일 �
     assert.deepEqual(c.lane.items, ['M1.1']); assert.equal(c.lane.planId, planId); assert.equal(c.merge, true); assert.equal(c.held, null);
     const sp = b.spawned.find((p) => p.name.startsWith('checker'));
     assert.deepEqual([sp.kind, sp.model, sp.effort, slashP(sp.cwd).toLowerCase()], ['claude', 'claude-opus-5-5', 'high', slashP(x.dir).toLowerCase()], '기본 Opus 5.5 high, 워크스페이스 뿌리');
-    for (const want of ['너는 이 워크스페이스의 검증 봇이다', '# 검증 봇 안내', '## 마일스톤 M1 이음의 기준', 'M1.c1 [open] 확인 일이 생긴다 (확인: 단위 시험)', '하지 않는 것: 창은 고치지 않는다', '## @w1의 done 글', '## 원래 일의 지시(@lead → @w1)', 'w1의 일: 고쳐라', 'diff ' + c.base + '..' + c.tip]) assert.ok(seen.t.includes(want), want);
+    for (const want of ['너는 이 워크스페이스의 검증 봇이다', '# 검증 봇 안내', '## 마일스톤 M1 이음의 기준', 'M1.c1 [open] 확인 일이 생긴다 (확인: 단위 시험)', '## @w1의 done 글', '## 원래 일의 지시(@lead → @w1)', 'w1의 일: 고쳐라', 'diff ' + c.base + '..' + c.tip]) assert.ok(seen.t.includes(want), want);
     assert.ok(!seen.t.includes('atrium plan check'), '봇은 레인 체크 명령을 받지 않는다');
     const v = b.plans.view(b.store.getPlan(planId), { log: 0 });
     assert.equal(v.work['M1.1'].state, 'checking'); assert.deepEqual(v.work['M1.1'].check, { round: 1, rounds: 2 });
