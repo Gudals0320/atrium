@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS unit_lanes (unit_id TEXT NOT NULL, plan_id INTEGER NO
 CREATE INDEX IF NOT EXISTS unit_lanes_plan ON unit_lanes(plan_id);
 `; // P369: 전달 → 시도(끝난 일의 머리 전달 거르기)
 // P500: 합치기 일 찾기(mergeUnitOf, 레인 보기)가 source_unit으로 읽는다. 열은 옛 판 DB에 UNITS_COLUMNS가 ALTER로 더하므로 그 뒤에 만든다(store.mjs)
-// P506: 확인 일·돌려보낸 일 찾기(origin, status)도 색인으로(검증 봇 수명·복구·판 API)
+// P510: 고칠 것 일(origin merge_fix) 찾기와 옛 확인 일 치우기도 (origin, status) 색인으로(dev.4에서 만든 같은 이름의 색인을 그대로 쓴다)
 export const UNITS_INDEXES = 'CREATE INDEX IF NOT EXISTS work_units_source ON work_units(source_unit); CREATE INDEX IF NOT EXISTS work_units_origin ON work_units(origin, status);';
 // P500: unit_lanes = 일 단위 ↔ 레인 항목 이음(lane-work.mjs). 일 하나에 항목 여럿, 항목 하나에 일 여럿. 레인 문서(plans.doc)는 건드리지 않는다.
 //   state = 그 이음으로 마지막으로 레인 기록에 쓴 상태(기록 줄 거듭 쓰기를 막는 데만 쓴다. 항목의 상태는 늘 일 단위에서 다시 센다).
@@ -105,16 +105,20 @@ export function installUnits(Store) {
       }
       return n;
     },
-    // P506: 검증 봇(checker.mjs). 확인 일(origin check, source = 확인이 붙잡은 일, meta.check)과 돌려보낸 일(origin check_fix, meta.checkFix)
-    checkUnitOf(sourceId) { return unitRow(this.st("SELECT * FROM work_units WHERE source_unit = ? AND origin = 'check' ORDER BY created_at DESC LIMIT 1").get(sourceId)); },
-    openCheckUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND status = 'open' ORDER BY created_at").all().map(unitRow); },
-    unassignedCheckUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND status = 'open' AND to_session = '' ORDER BY created_at").all().map(unitRow); },
-    openFixUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'check_fix' AND status = 'open' ORDER BY created_at").all().map(unitRow); },
-    checkUnitsClosedSince(t) { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND status IN ('done', 'failed', 'cancelled') AND closed_at >= ? ORDER BY closed_at").all(t).map(unitRow); },
-    planLaneCheckUnits(planId) { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND source_unit IN (SELECT unit_id FROM unit_lanes WHERE plan_id = ?) ORDER BY created_at").all(Number(planId)).map(unitRow); },
-    // 그 하위의 확인 일(최근 것부터, dup 판정). 처음 일 ID로 찾기(atrium check go). 둘 다 origin 색인으로 좁힌 뒤 meta를 본다
-    checkUnitsOfChild(childId) { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND meta LIKE ? ORDER BY created_at DESC LIMIT 50").all(`%"childId":${JSON.stringify(String(childId))}%`).map(unitRow).filter((u) => u.meta && u.meta.check && u.meta.check.childId === childId); },
-    checkUnitsOfFirst(firstId) { return this.st("SELECT * FROM work_units WHERE origin = 'check' AND meta LIKE ? ORDER BY created_at DESC LIMIT 20").all(`%"first":${JSON.stringify(String(firstId))}%`).map(unitRow).filter((u) => u.meta && u.meta.check && u.meta.check.first === firstId); },
+    // P510: 보고 합치기. 열린 고칠 것 일(origin merge_fix, meta.mergeFix), 한 종류의 일(걷은 검증 봇의 확인 일 치우기), 그 일에 덧붙인 지시(unit_followup 이벤트 → 전달 글)
+    openMergeFixUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'merge_fix' AND status = 'open' ORDER BY created_at").all().map(unitRow); },
+    unitsOfOrigin(origin) { return this.st('SELECT * FROM work_units WHERE origin = ? ORDER BY created_at').all(String(origin)).map(unitRow); },
+    unitFollowups(sessionId, unitId) {
+      if (!sessionId) return [];
+      const out = [];
+      for (const r of this.st("SELECT t, data FROM events WHERE session_id = ? AND kind = 'unit_followup' ORDER BY id").all(sessionId)) {
+        let d = null; try { d = JSON.parse(r.data); } catch {}
+        if (!d || d.unitId !== unitId) continue;
+        const dl = d.deliveryId ? this.st('SELECT text FROM deliveries WHERE delivery_id = ?').get(d.deliveryId) : null;
+        out.push({ at: r.t, from: d.from || '?', text: dl ? dl.text : '' });
+      }
+      return out;
+    },
     lastTryOfUnit(unitId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at DESC LIMIT 1').get(unitId)); },
   });
 }

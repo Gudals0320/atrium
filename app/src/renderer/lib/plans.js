@@ -107,7 +107,7 @@ export function openMs(doc, picked) {
 
 // ---------- P502: 항목의 일 칩, 멈춤, 깨우기 ----------
 // 항목의 일 상태(backend lane-work.mjs LANE_STATES) → 칩의 색 갈래: 일하는 중 run(주황), 체크를 기다림 turn(노랑), 문제 bad, 끝남 dim
-export const WORK_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'checking', 'fixing', 'held']; // P508: 검증 봇(P506)의 확인 중·고치는 중·결정 기다림
+export const WORK_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held']; // P508: 고치는 중·결정 기다림. P510: 검증 봇을 걷어 확인 중(checking)은 없다(고치는 중·결정 기다림은 판의 병합 일에서 센다)
 //   보고됨은 관리자(에이전트)의 체크를 기다리므로 보통 글색(plain). 사용자 항목(who user)이면 체크가 사람 몫이라 내 차례(turn)
 //   P508: 확인 중·고치는 중은 병합 중과 같은 차분한 표시(run), 결정 기다림은 관리자가 움직일 것이라 사람 차례 색이 아닌 held(문제 색 테두리만, 실패보다 한 단계 낮게)
 const WORK_TONE = { assigned: 'run', merging: 'run', reported: 'plain', failed: 'bad', merged: 'dim', cancelled: 'dim', checking: 'run', fixing: 'run', held: 'held' };
