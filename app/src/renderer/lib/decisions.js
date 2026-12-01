@@ -90,3 +90,36 @@ export function heldOnly(held, cards) {
   return Object.keys(held || {}).filter((sid) => held[sid] > 0 && !has.has(sid));
 }
 export const heldTotal = (held) => Object.values(held || {}).reduce((a, n) => a + (Number(n) || 0), 0);
+
+// ---------- P429: 끝낸 카드의 자리표 ----------
+// 끝낸 카드(답·했음·확인·무시)를 목록에서 바로 빼면 아래 카드가 그 자리로 올라와, 연달아 누르면 다음 카드의 같은 자리 단추가 눌린다
+// (#964: #959를 답하고 4초 뒤 둘째 자리를 누른 것이 올라온 #964의 첫 보기였다). 자리표는 끝낸 카드와 같은 자리(오래 기다린 것 먼저)·같은 높이로 남고,
+// 목록 밖에 GONE_MS 머물면 함께 접는다(lib/use-gone.js). 다시 열린 카드가 목록에 돌아오면 그 자리표는 빠진다.
+export const GONE_MS = 2000;
+export const GONE_ACTS = ['answer', 'did', 'ok', 'fail', 'ignore'];
+// 지금 목록(cards)과 자리표(gone: [{ d, act, answer, undo, sends, h, undone? }]) → [{ d, gone? }] (오래 기다린 것 먼저)
+export function withGone(cards, gone) {
+  const list = cards || [];
+  const live = new Set(list.map((d) => d.id));
+  const stubs = (gone || []).filter((g) => g && g.d && !live.has(g.d.id));
+  return [...list.map((d) => ({ d })), ...stubs.map((g) => ({ d: g.d, gone: g }))].sort((a, b) => (a.d.createdAt || 0) - (b.d.createdAt || 0) || a.d.id - b.d.id);
+}
+// 자리표 하나 더하기(같은 카드면 바꾼다)
+export const addGone = (gone, g) => [...(gone || []).filter((x) => x.d.id !== g.d.id), g];
+// 되돌리기를 보일까: 판이 아직 붙잡았다고 답했고(undo) 되돌리는 중이 아니고, 세션마다 붙잡힌 답 수(held)를 알면 그 세션에 아직 남아 있다.
+// 판이 실어 보낸 뒤에는 수가 0이 되어 단추가 사라진다(그래도 눌리면 판이 not_held로 거절한다)
+export function canUndo(g, held = null) {
+  if (!g || !g.undo || g.undone || !g.d) return false;
+  if (held && typeof held === 'object') return (Number(held[g.d.sessionId]) || 0) > 0;
+  return true;
+}
+// 자리표가 있는 세션(그 세션의 모은 답 줄을 목록 위에 따로 띄우지 않는다: 띄우면 목록이 아래로 밀린다)
+export const goneSessions = (gone) => new Set((gone || []).map((g) => g.d.sessionId));
+// 판 API의 메서드·인자 → 자리표의 act(미루기·꺼내기는 자리표가 없다)
+export function actOf(method, params = {}) {
+  if (method === 'decision.answer') return 'answer';
+  if (method === 'decision.done') return 'did';
+  if (method === 'decision.check') return params.ok ? 'ok' : 'fail';
+  if (method === 'decision.ignore') return 'ignore';
+  return null;
+}

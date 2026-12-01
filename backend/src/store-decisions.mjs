@@ -55,6 +55,11 @@ export function installDecisions(Store) {
       const r = this.st("UPDATE decisions SET state = 'open', answer = NULL, answered_at = NULL, via = NULL, held = NULL WHERE id = ? AND state != 'open'").run(Number(id));
       return r.changes ? this.getDecision(id) : null;
     },
+    // P429: 붙잡힌 답(아직 세션에 가지 않은 답) 되돌리기. 답했고 held인 카드만 다시 연다(답·보낼 차례를 지운다). 이미 실려 갔거나 보냈으면 null
+    undoHeld(id) {
+      const r = this.st("UPDATE decisions SET state = 'open', answer = NULL, answered_at = NULL, via = NULL, held = NULL WHERE id = ? AND state = 'answered' AND held = 1").run(Number(id));
+      return r.changes ? this.getDecision(id) : null;
+    },
     // P357: t 뒤에 via로 끝난 카드(최근 것 먼저, n장까지). 할 일 목록의 "터미널에서 답함" 줄
     endedVia(via, t, n = 20) { return this.st('SELECT * FROM decisions WHERE state != \'open\' AND via = ? AND answered_at >= ? ORDER BY answered_at DESC, id DESC LIMIT ?').all(String(via), Number(t) || 0, n).map(decisionRow); },
     // 열린 카드 하나를 끝낸다(이미 끝났으면 null) → 끝낸 줄

@@ -3595,3 +3595,14 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-bot-review-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .mt-bot-review-cell { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .mt-bot-table td .mt-bot-review-cell select, .mt-bot-table td .mt-bot-review-cell .mt-set-text { width: auto; min-width: 120px; }
+
+/* P429: 끝낸 할 일 카드의 자리표. 끝낸 카드와 같은 높이로 그 자리에 남아(아래 카드가 올라오지 않게) 흐리게 한 줄 + 질문 한 줄 + 되돌리기 */
+.mt-dc-gone-item > .mt-dc-row.mt-dc-gone { height: 100%; }
+.mt-dc-row.mt-dc-gone { box-sizing: border-box; align-content: start; overflow: hidden; background: transparent; border: 1px dashed var(--panel-line-2); border-left: 3px dashed var(--teal); }
+.mt-dc-row.mt-dc-gone.k-do { border-left-color: var(--accent-2); }
+.mt-dc-row.mt-dc-gone.k-check { border-left-color: var(--warn); }
+.mt-dc-gone-name { flex: none; color: var(--dim); font-weight: 700; }
+.mt-dc-gone-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 600; }
+.mt-dc-gone-q { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 12.5px; }
+.mt-dc-gone-state { color: var(--dim); font-size: 12px; }
+.mt-dc-gone .mt-ut-acts > .mt-btn { margin-left: auto; }

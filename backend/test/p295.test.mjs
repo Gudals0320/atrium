@@ -284,7 +284,7 @@ test('P295 터미널에 직접 친 글로 연 턴: 넣을 수 있는 세션은 �
     const f = events(b, 'decision_flush').at(-1).data;
     assert.equal(f.why, 'ride_steer');
     await until(() => b.sent.length > n0);
-    assert.equal(b.sent.at(-1).text, '[결정] 터미널 하나? → 예');
+    assert.equal(b.sent.at(-1).text, '[결정] 터미널 하나? → 예 (카드에서 먼저 고른 답, 방금 친 글이 더 나중)'); // P429: 터미널 글 뒤로 실려 가는 답은 먼저 고른 답이라고 적는다
     const d0 = b.store.getDelivery(f.deliveryId);
     assert.ok(['sent', 'confirmed'].includes(d0.status)); assert.equal(d0.reason === 'typed' || d0.reason === null || d0.status === 'confirmed', true);
     await until(() => deriveState(lead.rt).state === 'ready', 4000);
