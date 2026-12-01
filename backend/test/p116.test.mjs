@@ -370,7 +370,7 @@ test('P116 CLI: atrium prompt|wait|read의 --json 모양과 글, 종료 코드(�
     assert.equal((await runCli(['wait'], env)).code, 2, '이름이 없다');
     assert.equal((await runCli(['read', 'w1', '--lines', 'x'], env)).code, 2);
     const help = JSON.parse((await runCli(['help', '--json'], {})).stdout);
-    assert.equal(help.contract, 15); // P396: schedule로 15. // P384 // P380. // P364. // P360. // P346. // P296. P292. P284. P269 assert.ok(help.verbs.some((v) => v.name === 'prompt'));
+    assert.equal(help.contract, 16); // P396: schedule로 15. // P384 // P380. // P364. // P360. // P346. // P296. P292. P284. P269 assert.ok(help.verbs.some((v) => v.name === 'prompt'));
     // 세션 토큰이 틀리면 거부(판에 없는 세션도)
     const bad = await runCli(['prompt', 'w1', 'x'], { ...env, ATRIUM_SESSION_TOKEN: 'nope' });
     assert.equal(bad.code, 1); assert.match(bad.stderr, /bad_token/);
