@@ -1033,7 +1033,7 @@ export class Branch {
     let s = st();
     while (Date.now() - t0 < limit) {
       s = st();
-      if (['exited', 'closed', 'error'].includes(s)) break;
+      if (['exited', 'closed', 'error'].includes(s) && !this.relaunching(t.sessionId, s)) break; // P512: 관문을 지나며 다시 띄우는 사이의 끝남은 기다린다
       if (!this.gated(t.sessionId) && !this.passing.has(t.sessionId) && ['ready', 'working', 'waiting'].includes(s)) break;
       if (s === 'trust_wait' && o.untilTrusted === false) break;
       await sleep(250);
@@ -1043,13 +1043,18 @@ export class Branch {
     const needsTrust = s === 'trust_wait';
     return { ...v, state: s, ms: Date.now() - t0, timeout: Date.now() - t0 >= limit, gated, needsTrust, status: needsTrust ? 'needs_trust' : s, tellHuman: needsTrust ? trustSentence(t.name) : null, next: this.nextOf(t, { gated }) };
   }
+  // P512: 신뢰 관문을 지나는 중(passing)의 끝남(exited)은 판이 /exit로 끄고 같은 패널에 claude -w로 다시 띄우는 사이다(relaunchInWorktree).
+  //   부모가 신뢰 기록이 없는 폴더(자기 워크트리 등)에서 --worktree 하위를 띄우면 관문이 열리고, 하위가 준비되자마자 이 사이가 온다.
+  //   그 끝남을 끝으로 읽으면 잘 뜬 하위를 "제대로 뜨지 않았다"고 알렸다. 다시 띄우기가 실패하면 passing이 풀리고 끝남이 남아 지금처럼 알린다.
+  //   관문을 지나기 전의 끝남(신뢰 질문에서 거절)은 passing이 아니라 그대로 끝이다
+  relaunching(sessionId, state) { return state === 'exited' && this.passing.has(sessionId); }
   // 하위 세션이 지시를 받을 수 있게 될 때까지(ready). 첫 지시를 줬으면 그것이 들어가 일을 시작할 때까지(그래야 부모의 atrium wait가 바로 끝나지 않는다)
   async waitReady(child, first) {
     const b = this.b; const t0 = Date.now();
     const st = () => (b.sessions.has(child.sessionId) ? deriveState(child.rt).state : 'closed');
     while (Date.now() - t0 < this.readyWaitMs) {
       const s = st();
-      if (['trust_wait', 'waiting', 'error', 'exited', 'closed'].includes(s)) return { state: s, ms: Date.now() - t0 };
+      if (['trust_wait', 'waiting', 'error', 'exited', 'closed'].includes(s) && !this.relaunching(child.sessionId, s)) return { state: s, ms: Date.now() - t0 }; // P512
       if (s === 'ready' && !first && !this.gated(child.sessionId) && !this.passing.has(child.sessionId)) return { state: s, ms: Date.now() - t0 }; // P36: 관문을 지나 -w로 뜬 뒤가 ready다
       if (first) {
         const d = b.store.getDelivery(first.deliveryId);
