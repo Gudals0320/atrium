@@ -191,19 +191,20 @@ export class CodexUsageReader {
 
 // ---------- P428: 세션마다 다른 값 맞추기 ----------
 // 상태 줄 입력의 rate_limits는 그 세션의 마지막 API 응답 값이라 쉬는 세션은 옛 값을 알린다. 한 창(같은 리셋) 안에서 쓴 양은 줄지 않으므로
-//   창마다: 리셋이 같으면(RESET_TOL_MS 안) 더 큰 사용률, 리셋이 더 나중이면 새 창(새 값), 더 이르면 지난 창의 옛 값이라 버린다.
+//   창마다: 리셋이 같으면(RESET_TOL_MS 안) 더 큰 사용률. 새 값의 리셋이 이미 지났으면(리셋 전 마지막 응답을 든 쉬는 세션) 버린다.
+//   그 밖에 리셋이 다르면 새 값(새 창, 또는 탐침 글의 리셋과 어긋난 값은 상태 줄 값이 이긴다).
 //   새 알림에 없는 창은 리셋 전이면 잇는다(haiku 세션은 주간만 받는다). 리셋을 모르는 값은 견줄 수 없어 새 값을 받는다
-export function mergeWindow(prev, next) {
+export function mergeWindow(prev, next, now = Date.now()) {
   if (!prev) return next;
   if (!next) return prev;
   if (!num(prev.resetsAt) || !num(next.resetsAt)) return next;
-  if (next.resetsAt > prev.resetsAt + RESET_TOL_MS) return next;
-  if (next.resetsAt < prev.resetsAt - RESET_TOL_MS) return prev;
-  return next.usedPct >= prev.usedPct ? next : { ...next, usedPct: prev.usedPct };
+  if (Math.abs(next.resetsAt - prev.resetsAt) <= RESET_TOL_MS) return next.usedPct >= prev.usedPct ? next : { ...next, usedPct: prev.usedPct };
+  if (next.resetsAt <= now && prev.resetsAt > now) return prev;
+  return next;
 }
 export function mergeWindows(prev, next, now = Date.now()) {
   const before = Array.isArray(prev) ? prev : [];
-  const out = (Array.isArray(next) ? next : []).map((w) => mergeWindow(before.find((p) => p.id === w.id), w));
+  const out = (Array.isArray(next) ? next : []).map((w) => mergeWindow(before.find((p) => p.id === w.id), w, now));
   for (const p of before) if (!out.some((w) => w.id === p.id) && (/^week:/.test(p.id) ? !p.resetsAt || p.resetsAt > now : num(p.resetsAt) && p.resetsAt > now)) out.push(p);
   return out;
 }

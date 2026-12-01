@@ -58,8 +58,9 @@ export function accountOf(e = env, home = os.homedir()) {
   return { dir: e.CLAUDE_CONFIG_DIR ? path.resolve(e.CLAUDE_CONFIG_DIR) : path.join(home, '.claude'), base, oauth, api: !!(e.ANTHROPIC_API_KEY || e.ANTHROPIC_AUTH_TOKEN) };
 }
 
-// P428: 입력의 rate_limits에 판의 값(line, 같은 모양)을 합친다. 창마다 리셋이 같으면 큰 사용률, 판의 리셋이 나중이면 판 값, 이르면 입력 값.
-//   입력에 없는 창은 리셋 전이면 더한다. 칸은 입력 것을 두고 used_percentage·resets_at만 바꾼다 → 합친 rate_limits | null(바뀐 것 없음)
+// P428: 입력의 rate_limits에 판의 값(line, 같은 모양, 리셋 전 창만)을 합친다. 창마다 리셋이 같으면 큰 사용률, 리셋이 다르면 판 값
+//   (판은 이 세션의 값까지 합친 가장 새 값이다). 입력에 없는 창은 리셋 전이면 더한다. 칸은 입력 것을 두고 used_percentage·resets_at만 바꾼다
+//   → 합친 rate_limits | null(바뀐 것 없음)
 export function mergeRateLimits(input, line, nowMs = Date.now()) {
   if (!isObj(line)) return null;
   const rl = isObj(input) ? input : {};
@@ -69,10 +70,10 @@ export function mergeRateLimits(input, line, nowMs = Date.now()) {
     if (!isObj(b) || !num(b.used_percentage) || !num(b.resets_at)) continue;
     const a = isObj(rl[key]) ? rl[key] : null;
     let take = false;
-    if (!a || !num(a.used_percentage)) take = b.resets_at * 1000 > nowMs;
-    else if (!num(a.resets_at)) take = false;
-    else if (b.resets_at > a.resets_at + RESET_TOL_S) take = true;
-    else if (b.resets_at >= a.resets_at - RESET_TOL_S) take = b.used_percentage > a.used_percentage;
+    if (b.resets_at * 1000 <= nowMs) take = false;
+    else if (!a || !num(a.used_percentage) || !num(a.resets_at)) take = true;
+    else if (Math.abs(b.resets_at - a.resets_at) <= RESET_TOL_S) take = b.used_percentage > a.used_percentage;
+    else take = true;
     if (take) { out[key] = { ...(a || {}), used_percentage: b.used_percentage, resets_at: b.resets_at }; changed = true; }
   }
   return changed ? out : null;

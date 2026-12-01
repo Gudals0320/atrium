@@ -29,14 +29,16 @@ const MAIN = { dir: path.join(os.homedir(), '.claude'), base: null, oauth: null,
 const bookAt = (now = () => NOW, o = {}) => new UsageBook({ store: memStore(), now, account: MAIN, ...o });
 
 // ---------- 합치기 ----------
-test('P428 창 합치기: 같은 리셋(허용 차 안)이면 큰 사용률, 나중 리셋은 새 창, 이른 리셋(지난 창)은 버린다', () => {
+test('P428 창 합치기: 같은 리셋(허용 차 안)이면 큰 사용률, 리셋이 지난 옛 창 값은 버리고, 그 밖에 리셋이 다르면 새 값', () => {
   const a = win('week', 72, WEEK_RESET);
-  assert.equal(mergeWindow(a, win('week', 71, WEEK_RESET)).usedPct, 72, '쉬는 세션의 옛 값은 내리지 않는다');
-  assert.equal(mergeWindow(a, win('week', 73, WEEK_RESET)).usedPct, 73);
-  assert.equal(mergeWindow(a, win('week', 70, WEEK_RESET + RESET_TOL_MS - 1000)).usedPct, 72, '허용 차 안의 리셋은 같은 창');
-  assert.deepEqual(mergeWindow(a, win('week', 2, WEEK_RESET + 7 * 24 * H)), win('week', 2, WEEK_RESET + 7 * 24 * H), '리셋 뒤 새 창은 낮아도 받는다');
-  assert.deepEqual(mergeWindow(win('week', 2, WEEK_RESET + 7 * 24 * H), a), win('week', 2, WEEK_RESET + 7 * 24 * H), '리셋 전 세션의 옛 창 값은 버린다');
-  assert.equal(mergeWindow(a, win('week', 10, null)).usedPct, 10, '리셋을 모르면 견줄 수 없어 새 값');
+  assert.equal(mergeWindow(a, win('week', 71, WEEK_RESET), NOW).usedPct, 72, '쉬는 세션의 옛 값은 내리지 않는다');
+  assert.equal(mergeWindow(a, win('week', 73, WEEK_RESET), NOW).usedPct, 73);
+  assert.equal(mergeWindow(a, win('week', 70, WEEK_RESET + RESET_TOL_MS - 1000), NOW).usedPct, 72, '허용 차 안의 리셋은 같은 창');
+  const next = win('week', 2, WEEK_RESET + 7 * 24 * H);
+  assert.deepEqual(mergeWindow(a, next, WEEK_RESET + 1000), next, '리셋 뒤 새 창은 낮아도 받는다');
+  assert.deepEqual(mergeWindow(next, a, WEEK_RESET + 1000), next, '리셋 전 마지막 응답을 든 세션의 지난 창 값은 버린다');
+  assert.deepEqual(mergeWindow(win('week', 55, WEEK_RESET + 3 * H), a, NOW), a, '둘 다 리셋 전인데 리셋이 다르면(탐침 글과 어긋남) 새 값');
+  assert.equal(mergeWindow(a, win('week', 10, null), NOW).usedPct, 10, '리셋을 모르면 견줄 수 없어 새 값');
   assert.equal(mergeWindow(null, a), a); assert.equal(mergeWindow(a, null), a);
   // 새 알림에 없는 창: 리셋 전이면 잇고(모델별 주간 week:*도), 지났거나 리셋을 모르면 뺀다
   const prev = [win('5h', 40, NOW + H), win('week', 72, WEEK_RESET), win('week:Fable', 10, WEEK_RESET), win('5h-old', 9, NOW - H), win('x', 5, null)];
@@ -109,12 +111,13 @@ test('P428 세션 설정의 statusLine: refreshInterval 60초, 사용자 값이 
 });
 
 // ---------- 상태 줄 명령 ----------
-test('P428 입력 합치기(mergeRateLimits): 같은 리셋이면 큰 값, 판의 나중 리셋, 입력에 없는 창은 리셋 전이면 더한다', () => {
+test('P428 입력 합치기(mergeRateLimits): 같은 리셋이면 큰 값, 리셋이 다르면 판 값(리셋 전만), 입력에 없는 창은 리셋 전이면 더한다', () => {
   const r = WEEK_RESET / 1000;
   const inp = { seven_day: { used_percentage: 71, resets_at: r, extra: 1 } };
   assert.deepEqual(mergeRateLimits(inp, { seven_day: { used_percentage: 72, resets_at: r } }, NOW), { seven_day: { used_percentage: 72, resets_at: r, extra: 1 } });
   assert.equal(mergeRateLimits(inp, { seven_day: { used_percentage: 70, resets_at: r } }, NOW), null, '판 값이 작으면 그대로');
-  assert.equal(mergeRateLimits({ seven_day: { used_percentage: 3, resets_at: r + 7 * 86400 } }, { seven_day: { used_percentage: 90, resets_at: r } }, NOW), null, '판의 지난 창 값은 넣지 않는다');
+  assert.equal(mergeRateLimits({ seven_day: { used_percentage: 3, resets_at: r + 7 * 86400 } }, { seven_day: { used_percentage: 90, resets_at: r } }, WEEK_RESET + 1000), null, '판 값의 리셋이 지났으면 넣지 않는다');
+  assert.equal(mergeRateLimits({ seven_day: { used_percentage: 90, resets_at: r - 7 * 86400 } }, { seven_day: { used_percentage: 3, resets_at: r } }, NOW).seven_day.used_percentage, 3, '입력이 지난 창이면 판의 새 창');
   assert.deepEqual(mergeRateLimits(inp, { seven_day: { used_percentage: 2, resets_at: r + 7 * 86400 } }, NOW).seven_day.used_percentage, 2, '판이 새 창을 알면 그것');
   const five = { used_percentage: 40, resets_at: (NOW + H) / 1000 };
   assert.deepEqual(mergeRateLimits(inp, { five_hour: five }, NOW), { ...inp, five_hour: five });
