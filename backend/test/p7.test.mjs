@@ -188,6 +188,7 @@ function fakeBackend({ convoRoots, sessionsDir = tmp(), desktop = null, workspac
     api: { broadcast: (ev, data) => events.push([ev, data]) },
     plugin: { pluginDir: 'P', systemPromptFile: 'S' }, hookUrl: 'http://127.0.0.1:1/hooks/claude',
     log: () => {}, hooked: (s) => s.rt.hooked !== false, requireTerminal: () => {},
+    boardLang: () => 'ko', // P420: 이 파일은 한국어 판의 글을 본다
     resolveWorkspace: async (r) => store.getWorkspace(r),
     ensureWorkspace: (ws) => { if (!store.getWorkspace(ws.key)) store.insertWorkspace({ ...ws, createdAt: Date.now() }); },
     withNewPane: async (create, register) => { const r = await create(); await register(r); return r; },

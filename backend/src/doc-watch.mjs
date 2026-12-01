@@ -13,7 +13,13 @@
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
 import { shownName } from './session-label.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
-import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, DOC_DONE_LINE, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, DOC_START_LINE } from './doc-check.mjs';
+import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine } from './doc-check.mjs';
+import { langFor, boardLang } from './notice-lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/docs.mjs';
+
+// P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
+const t = makeT(TEXTS, 'docs');
 
 export const DOC_WAIT_MS = 3000;
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -38,7 +44,8 @@ export class DocWatch {
     this.wiredQueue = q;
     q.on('delivery', (e) => { try { this.onDelivery(e); } catch (err) { this.b.log && this.b.log('doc start ride error', err && err.stack); } });
   }
-  lang() { try { const f = this.b.features; const l = f && f.settings ? f.settings.get().language : null; return l === 'ko' ? 'ko' : 'en'; } catch { return 'en'; } }
+  lang() { return boardLang(this.b); } // 판 언어(문서 틀)
+  langOf(s) { return langFor(this.b, s); } // 그 세션의 언어(받는 쪽)
   // P346: 문서를 시작·켜기·끄기 할 수 있는 세션(지휘 세션). leads가 있으면 그 세션만, 없으면 일 상위가 없는 세션
   mayWrite(s, root) {
     const { config } = loadDocConfig(root);
@@ -79,7 +86,7 @@ export class DocWatch {
       if (!sig) { this.warned.delete(sid); this.pending.delete(sid); return res; }
       if (!force && this.warned.get(sid) === sig) return res;
       this.warned.set(sid, sig);
-      this.pending.set(sid, warnLine(res));
+      this.pending.set(sid, warnLine(res, this.langOf(s)));
       try { this.store().addEvent(sid, 'doc_check', { why, problems: res.problems.map((p) => p.code + (p.file ? ':' + p.file : '')) }); } catch {}
       return res;
     }).finally(() => { const n = (this.waiting.get(sid) || 1) - 1; if (n > 0) this.waiting.set(sid, n); else this.waiting.delete(sid); });
@@ -120,10 +127,11 @@ export class DocWatch {
     this.runFor(parent, root, { force: true, why: 'done' });
     const first = !this.rulesSent.has(parent.sessionId);
     this.rulesSent.add(parent.sessionId);
-    return [first ? docRules(loadDocConfig(root).config.dir) : DOC_DONE_LINE];
+    const L = this.langOf(parent);
+    return [first ? docRules(loadDocConfig(root).config.dir, L) : docDoneLine(L)];
   }
   // 일 머리 셋째 줄 끝(일을 받는 세션)
-  headerTail(t) { const root = t ? this.onRoot(t) : null; return root ? workerTail(loadDocConfig(root).config.dir) : null; }
+  headerTail(to) { const root = to ? this.onRoot(to) : null; return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to)) : null; }
   // 첫 위임: 맡긴 세션의 워크스페이스에 .atrium/(git 워크스페이스만)
   onDelegate(caller) {
     const root = this.rootOf(caller);
@@ -146,7 +154,7 @@ export class DocWatch {
     if (!st.getMeta || st.getMeta(key)) return false;
     if (!needsDocStart(root) || !this.isLead(caller, root)) return false;
     st.setMeta(key, { at: Date.now(), session: caller.name });
-    this.startPending.set(caller.sessionId, { root, line: DOC_START_LINE });
+    this.startPending.set(caller.sessionId, { root, line: docStartLine(this.langOf(caller)) });
     try { st.addEvent(caller.sessionId, 'doc_start', { workspace: caller.workspaceKey }); } catch {}
     return true;
   }
@@ -171,25 +179,27 @@ export class DocWatch {
 
   // atrium docs(에이전트): 부르는 세션 워크스페이스의 점검 결과. P346: init | on | off(지휘 세션만)
   async verb(s, body = {}) {
+    const L = this.langOf(s); // P420: 부른 세션의 언어
     const root = this.rootOf(s);
-    if (!root) throw apiError('no_workspace', '이 세션의 워크스페이스를 모른다.');
+    if (!root) throw apiError('no_workspace', t(L, 'w.noWorkspace'));
     const action = body && body.action ? String(body.action) : 'status';
     if (action !== 'status') return this.write(s, root, action, body);
-    const res = await this.checker(root);
+    const res = localizeDocs(await this.checker(root), L);
     const lead = res.on ? this.isLead(s, root) : false;
-    const lines = reportLines(res);
-    if (res.on && res.problems.length) lines.push(lead ? '너는 이 워크스페이스의 지휘 세션이다: 틀린 문장을 고친다(그 코드가 합쳐진 뒤).' : '너는 지휘 세션이 아니다: 문서는 고치지 않고 바꿀 문장을 done 보고에 적는다.');
+    const lines = reportLines(res, L);
+    if (res.on && res.problems.length) lines.push(t(L, lead ? 'w.lead' : 'w.notLead'));
     return { ...res, lead, lines };
   }
   // P346: atrium docs init | on | off
   write(s, root, action, body = {}) {
-    if (!LEAD_ONLY_SUBS.docs.includes(action)) throw apiError('bad_request', '알 수 없는 docs 낱말: ' + action + '. atrium docs [init|on|off]');
-    if (!this.mayWrite(s, root)) throw apiError('not_lead', '문서 시작·켜기·끄기는 지휘 세션만 한다. 워커는 문서를 고치지 않고 바꿀 문장을 done 보고에 적는다.');
+    const L = this.langOf(s);
+    if (!LEAD_ONLY_SUBS.docs.includes(action)) throw apiError('bad_request', t(L, 'w.badWord', { action }));
+    if (!this.mayWrite(s, root)) throw apiError('not_lead', t(L, 'w.leadOnly'));
     const dir = body && typeof body.dir === 'string' && body.dir.trim() ? body.dir.trim() : null;
     const by = { by: 'agent', session: s.name };
     for (const [sid, p] of this.startPending) if (p.root === root) this.startPending.delete(sid); // 이제 알릴 까닭이 없다
     if (action === 'init') {
-      const r = initDocs(root, { dir, only: body.only, lang: this.lang() });
+      const r = initDocs(root, { dir, only: body.only, lang: this.lang(), msgLang: L }); // 틀은 판 언어, 줄은 부른 세션의 언어
       try { this.store().addEvent(s.sessionId, 'docs_init', { workspace: s.workspaceKey, created: r.created, skipped: r.skipped, dir: r.dir, ...by }); } catch {}
       return { action, ...r };
     }
@@ -199,20 +209,19 @@ export class DocWatch {
     try { this.store().addEvent(s.sessionId, off ? 'docs_off' : 'docs_on', { workspace: s.workspaceKey, ...by }); } catch {}
     const { config } = loadDocConfig(root);
     const present = docPlace(root, config).present;
-    const lines = off ? ['문서 점검을 껐다(' + DOCS_CONFIG + ' off). 다시 켜기: atrium docs on']
-      : ['문서 점검을 켰다(' + DOCS_CONFIG + ', 문서 자리 ' + config.dir + '/).' + (present ? '' : ' 아직 BRIEF·ARCH·PLAN이 없다: atrium docs init으로 틀을 만든다.')];
+    const lines = off ? [t(L, 'w.off', { file: DOCS_CONFIG })] : [t(L, 'w.on', { file: DOCS_CONFIG, dir: config.dir, present })];
     return { action, off, dir: config.dir, present, ...r, lines };
   }
 }
 
 // 판 API(사람·창). 켜기·끄기는 이 PC의 판 API 토큰으로 붙은 연결만
 export function docHandlers(b) {
-  const local = (c) => { if (!c || !c.auth || c.auth.kind !== 'local') throw apiError('forbidden', '문서 점검 켜기·끄기는 이 PC의 보드에서 한다(판 API 토큰).'); };
-  const rootOf = async (p) => { const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', '워크스페이스를 모른다.'); return { key: ws.key, root: w.root }; };
+  const langOf = () => boardLang(b); // P420: 창·사람에게 가는 글은 판 언어
+  const local = (c) => { if (!c || !c.auth || c.auth.kind !== 'local') throw apiError('forbidden', t(langOf(), 'w.localOnly')); };
+  const rootOf = async (p) => { const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace')); return { key: ws.key, root: w.root }; };
   const setOff = (root, off, dir) => setDocsOff(root, off, dir); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다)
-  const langOf = () => { try { const l = b.features && b.features.settings ? b.features.settings.get().language : null; return l === 'ko' ? 'ko' : 'en'; } catch { return 'en'; } };
   return {
-    'docs.status': async (p) => { const { root } = await rootOf(p); const res = await checkDocs(root); return { ...res, lines: reportLines(res) }; },
+    'docs.status': async (p) => { const { root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: reportLines(res, L) }; },
     // 켜기: .atrium/을 만들고 git 밖에 둔 뒤 docs.json(off 지움, dir을 주면 그 자리). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
     'docs.enable': async (p, c) => {
       local(c);
@@ -227,7 +236,7 @@ export function docHandlers(b) {
     'docs.init': async (p, c) => {
       local(c);
       const { key, root } = await rootOf(p);
-      const r = initDocs(root, { dir: p && typeof p.dir === 'string' && p.dir.trim() ? p.dir.trim() : null, only: p && p.only, lang: p && (p.lang === 'ko' || p.lang === 'en') ? p.lang : langOf() });
+      const r = initDocs(root, { dir: p && typeof p.dir === 'string' && p.dir.trim() ? p.dir.trim() : null, only: p && p.only, lang: p && (p.lang === 'ko' || p.lang === 'en') ? p.lang : langOf(), msgLang: langOf() });
       b.store.addEvent(null, 'docs_init', { workspace: key, created: r.created, skipped: r.skipped, dir: r.dir, by: 'human' });
       if (b.docs) for (const [sid, x] of b.docs.startPending) if (x.root === root) b.docs.startPending.delete(sid);
       return { workspace: key, ...r };

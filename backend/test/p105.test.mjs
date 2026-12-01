@@ -92,7 +92,7 @@ function fakeBoard({ exitScreen = null, kids = [], panes = [], panesFail = false
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 600 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
+    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0, language: 'ko' }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: (s, o) => calls.push(['broadcast', s.name, deriveState(s.rt).state, o && o.cause]),
@@ -187,6 +187,11 @@ test('P105 확인 창: /exit에 뒤 일 확인 창이 뜨면 Esc로 닫고(Enter
   await sl.tick(); await sl.tick();
   assert.equal(exits(calls), 1, '되풀이하지 않는다');
   await assert.rejects(sl.sleepRepoHand({ session: 'a1' }), (e) => e.code === 'sleep_background' && /백그라운드 작업/.test(e.message));
+  { // P420: 영어 판은 영어 글(code·key·vars는 그대로)
+    const get = sl.b.features.settings.get; sl.b.features.settings.get = () => ({ ...get(), language: 'en' });
+    await assert.rejects(sl.sleepRepoHand({ session: 'a1' }), (e) => e.code === 'sleep_background' && e.key === 'repoSleepRefused' && e.vars.reason.key === 'sleepWhy_background' && /background task is running/.test(e.message) && !/[\uAC00-\uD7A3]/.test(e.message));
+    sl.b.features.settings.get = get;
+  }
   assert.equal(exits(calls), 1, '손으로 잠재워도 뒤 일이 있으면 /exit를 보내지 않고 까닭을 알린다');
   // 새 활동(뒤 일이 끝나 Claude Code가 새 턴을 돌림)이 있으면 풀린다
   s.rt.lastHookAt = Date.now();

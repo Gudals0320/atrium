@@ -2,31 +2,41 @@
 // - 정하는 길: 띄울 때 atrium child --peer(출처 agent), 나중에 atrium relate(에이전트, 자기와 이어진 세션만), 판 API relation.set(사람, 출처 user).
 // - 바뀌면: 저장, 연결 기록(link_events kind 'relation'), 판 이벤트, 'relation.updated'와 두 세션(과 그 일 자손) 요약 방송, 받는 쪽에 짧은 알림(link-notice 묶음).
 // - 계보(parent_session_id)는 건드리지 않는다. P159부터 잠재우기 묶음·닫힘 알림·작업 완료 세기도 일 부모를 따르고, 사람의 "떼기"는 독립(none)으로 두기다.
-import { relationIndex, RELATIONS, RELATION_SET, promptTag, workDescendantsOf } from './relations.mjs';
+import { relationIndex, RELATIONS, RELATION_SET, promptTag, workDescendantsOf, roleCode, ROLE_CODES } from './relations.mjs';
 import { shownName } from './session-label.mjs';
 import { PEER_RULE } from './cli-contract.mjs'; // P204: 동료에게 보낼 때와 동료 소식
+import { BOARD_PREFIX } from './text.mjs';
+import { langOf } from './lang.mjs';
+import { langFor, boardLang } from './notice-lang.mjs'; // P420: 알림·에이전트 오류는 받는(부르는) 세션의, 사람의 관계 바꾸기 오류는 판 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/notices.mjs';
 
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
+const t = makeT(TEXTS, 'notices');
 
-// 관계 이름(한국어 낱말. 창은 지금 언어로 바꿔 보인다)
-export const RELATION_WORD = { sub: '하위', peer: '동료', none: '독립', auto: '자동' };
+// 관계 이름(한국어 낱말. 창은 지금 언어로 바꿔 보인다). P420: 글에 넣을 때는 relationWord(받는 쪽 언어)
+export const RELATION_WORD = { sub: t('ko', 'rel.word.sub'), peer: t('ko', 'rel.word.peer'), none: t('ko', 'rel.word.none'), auto: t('ko', 'rel.word.auto') };
+export const relationWord = (relation, lang = 'ko') => (RELATION_SET.includes(relation) ? t(lang, `rel.word.${relation}`) : relation);
+// P420: 역할을 글에 넣을 때(판이 정한 역할 코드와 옛 한국어 값 → 받는 쪽 언어의 낱말. 사람이 지은 역할은 그대로). ko는 워커·헤드·동료(P420 전 글 그대로)
+export const roleWord = (role, lang = 'ko') => { const c = roleCode(role); return ROLE_CODES.includes(c) ? t(lang, `role.${c}`) : role; };
+// P420: 동료 규칙. ko는 cli-contract.mjs PEER_RULE 한 원본(P204), en은 사전의 영어판
+export const peerRule = (lang = 'ko') => (langOf(lang) === 'ko' ? PEER_RULE : t('en', 'rel.peerRule'));
 
-// 알림 줄: 세션 me에게 상대 other와의 새 관계를 말한다. rel = { relation, up } | null(자동으로 되돌림)
-export function relationLine(me, other, rel, by) {
-  const who = by === 'user' ? '사람이 판에서 정함' : `@${by}가 정함`;
-  if (!rel) return `@${other}와의 관계를 자동으로 되돌렸다(띄움·역할 선을 따른다, ${who}).`;
-  if (rel.relation === 'sub') return rel.up === me
-    ? `@${other}는 이제 너의 하위 워커다(${who}). 일을 맡기고(atrium prompt) 턴을 끝내면 보드가 done 보고를 가져다준다.`
-    : `너는 이제 @${other}의 하위 워커다(${who}). 맡은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫는다(일 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다).`;
-  if (rel.relation === 'peer') return `@${other}와 너는 이제 동료다(하위가 아니다, ${who}). ${PEER_RULE}`; // P204
-  return `@${other}와 너는 이제 독립이다(${who}). 서로 보고하거나 일을 맡기지 않는다.`;
+// 알림 줄: 세션 me에게 상대 other와의 새 관계를 말한다. rel = { relation, up } | null(자동으로 되돌림). P420 lang: me의 언어(주지 않으면 ko)
+export function relationLine(me, other, rel, by, lang = 'ko') {
+  const who = by === 'user' ? t(lang, 'rel.by.user') : t(lang, 'rel.by.agent', { by });
+  if (!rel) return t(lang, 'rel.auto', { other, who });
+  if (rel.relation === 'sub') return t(lang, rel.up === me ? 'rel.subUp' : 'rel.subDown', { other, who });
+  if (rel.relation === 'peer') return t(lang, 'rel.peer', { other, who, rule: peerRule(lang) }); // P204
+  return t(lang, 'rel.none', { other, who });
 }
 
 // 띄울 때 첫 요청 앞에 붙이는 한 줄(관계에 맞는 보고 방식). 하위는 atrium done으로 닫고(P180부터 하위의 첫 요청은 일 머리 unitHeader),
 // 동료는 다섯 경우에만 보내고 결과는 보드의 동료 소식에 남는다(P204)
-export function relationHeader({ relation, parent }) {
-  if (relation === 'peer') return `[Atrium] 관계: 너는 @${parent}의 동료다(하위 워커가 아니다). ${PEER_RULE} @${parent}에게 보낼 때는 \`atrium prompt ${parent} "<글>"\`(보드가 차례에 넣는다). 사람이 직접 물으면 사람에게 바로 답해도 된다.`;
-  return `[Atrium] 관계: 너는 @${parent}의 하위 워커다. 맡은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫는다(일 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다).`;
+// P420 lang: 받는(띄운) 세션의 언어(주지 않으면 ko). 영어 첫 줄은 "[Atrium] Relationship:"(text.mjs RELATION_LINE이 알아본다)
+export function relationHeader({ relation, parent, lang = 'ko' }) {
+  if (relation === 'peer') return `${BOARD_PREFIX} ${t(lang, 'rel.headerPeer', { parent, rule: peerRule(lang) })}`;
+  return `${BOARD_PREFIX} ${t(lang, 'rel.headerSub', { parent })}`;
 }
 
 export function installRelations(Branch) {
@@ -76,15 +86,16 @@ export function installRelations(Branch) {
     // notify: 알림을 받을 세션들(바꾼 에이전트 자신은 빼고 부른다)
     setRelation(a, b, relation, { source = 'user', by = 'user', notify = null, quiet = false } = {}) {
       const B = this.b;
-      if (!a || !b) throw apiError('not_found', '세션을 찾을 수 없습니다.');
-      if (a.sessionId === b.sessionId) throw apiError('bad_request', '세션과 자기 자신의 관계는 정할 수 없습니다.');
-      if (!RELATION_SET.includes(relation)) throw apiError('bad_request', `관계는 ${RELATION_SET.join(', ')} 가운데 하나입니다: ${relation}`);
+      const el = source === 'user' || !a ? boardLang(B) : langFor(B, a); // P420: 사람(창)은 판 언어, 에이전트는 그 세션의 언어
+      if (!a || !b) throw apiError('not_found', t(el, 'rel.err.notFound'));
+      if (a.sessionId === b.sessionId) throw apiError('bad_request', t(el, 'rel.err.self'));
+      if (!RELATION_SET.includes(relation)) throw apiError('bad_request', t(el, 'rel.err.bad', { list: RELATION_SET.join(', '), relation }));
       const before = this.relIndex({ withLinks: true }).between(a.sessionId, b.sessionId);
       const pairOut = this.relRows().filter((r) => !((r.a === a.sessionId && r.b === b.sessionId) || (r.a === b.sessionId && r.b === a.sessionId)));
       const at = Date.now();
       const rows = relation === 'auto' ? pairOut : [...pairOut, { a: a.sessionId, b: b.sessionId, relation, source, at }];
       // 하위면 고리를 막는다(a가 b의 일 자손이 되면 안 된다)
-      if (relation === 'sub' && this.relIndex({ rows }).isWorkDescendant(a.sessionId, b.sessionId)) throw apiError('cycle', `@${shownName(a)}는 @${shownName(b)} 아래에 있어 @${shownName(b)}를 하위로 둘 수 없습니다.`);
+      if (relation === 'sub' && this.relIndex({ rows }).isWorkDescendant(a.sessionId, b.sessionId)) throw apiError('cycle', t(el, 'rel.err.cycle', { a: shownName(a), b: shownName(b) }));
       B.store.setRelation(a.sessionId, b.sessionId, relation === 'auto' ? null : relation, source, at);
       this._relRows = null;
       if (this.recomputePerms) this.recomputePerms(); // P296: 오케스트레이션 세션의 권한(하위 ↔ 독립)
@@ -118,7 +129,7 @@ export function installRelations(Branch) {
       }
       if (!quiet) for (const s of notify || [a, b]) {
         const other = s === a ? b : a;
-        if (this.notices) this.notices.add(s.sessionId, relationLine(s.sessionId, shownName(other), relation === 'auto' ? null : after, by));
+        if (this.notices) this.notices.add(s.sessionId, relationLine(s.sessionId, shownName(other), relation === 'auto' ? null : after, by, langFor(B, s)));
       }
       return { a: shownName(a), b: shownName(b), aSessionId: a.sessionId, bSessionId: b.sessionId, relation, source: relation === 'auto' ? 'auto' : source,
         effective: after ? { relation: after.relation, source: after.source, up: after.up ? shownName(B.sessions.get(after.up) || this.rowOf(after.up)) : null } : { relation: 'none', source: 'auto', up: null },
@@ -138,21 +149,23 @@ export function installRelations(Branch) {
     // atrium relate <이름> sub|peer|none|auto: 나와 그 세션의 관계("그 세션은 나의 …"). 에이전트는 자기와 이어진 세션만, 사람이 정한 관계는 바꾸지 않는다
     relateVerb(caller, o = {}) {
       const B = this.b;
+      const lang = langFor(B, caller); // P420: 부르는 세션의 언어
       const ref = String(o.name || '').replace(/^@/, '').trim();
       const relation = String(o.relation || '').trim();
-      if (!ref || !relation) throw apiError('bad_request', '사용법: atrium relate <이름> sub|peer|none|auto');
-      if (!RELATION_SET.includes(relation)) throw apiError('bad_request', `관계는 sub(하위), peer(동료), none(독립), auto(자동) 가운데 하나다: ${relation}`);
-      const t = [...B.sessions.values()].find((x) => x.name === ref || x.label === ref || x.agentName === ref || x.sessionId === ref);
-      if (!t) throw apiError('not_found', `보드에서 세션을 찾을 수 없습니다: ${ref}`);
-      if (t === caller) throw apiError('self', '자기 자신과의 관계는 정할 수 없다.');
+      if (!ref || !relation) throw apiError('bad_request', t(lang, 'rel.err.usage'));
+      if (!RELATION_SET.includes(relation)) throw apiError('bad_request', t(lang, 'rel.err.badVerb', { relation }));
+      const x0 = [...B.sessions.values()].find((x) => x.name === ref || x.label === ref || x.agentName === ref || x.sessionId === ref);
+      if (!x0) throw apiError('not_found', t(lang, 'rel.err.noSession', { ref }));
+      if (x0 === caller) throw apiError('self', t(lang, 'rel.err.selfVerb'));
+      const T = x0;
       const idx = this.relIndex({ withLinks: true });
       // P171: 일시 선이 판에서 빠진 뒤에도(지시가 오간 기록이 남은 쌍) 관계를 정할 수 있다
-      const pairOf = (l) => (l.from === caller.sessionId && l.to === t.sessionId) || (l.from === t.sessionId && l.to === caller.sessionId);
-      const linked = !!idx.between(caller.sessionId, t.sessionId) || B.store.links().some((l) => !l.removedAt && pairOf(l)) || B.store.links({ all: true }).some((l) => l.transient && pairOf(l));
-      if (!linked) throw apiError('not_linked', `@${shownName(t)}는 너와 이어진 세션이 아니다(띄움, 역할 선, 지시, 정한 관계가 없다). 에이전트는 자기와 이어진 세션의 관계만 바꾼다. 지금 연결: atrium me`);
-      const ex = idx.explicitOf(caller.sessionId, t.sessionId);
-      if (ex && ex.source === 'user') throw apiError('user_set', `@${shownName(t)}와의 관계(${RELATION_WORD[ex.relation]})는 사람이 판에서 정했다. 바꾸려면 사람에게 묻는다.`);
-      return this.setRelation(caller, t, relation, { source: 'agent', by: caller.name, notify: [t] });
+      const pairOf = (l) => (l.from === caller.sessionId && l.to === T.sessionId) || (l.from === T.sessionId && l.to === caller.sessionId);
+      const linked = !!idx.between(caller.sessionId, T.sessionId) || B.store.links().some((l) => !l.removedAt && pairOf(l)) || B.store.links({ all: true }).some((l) => l.transient && pairOf(l));
+      if (!linked) throw apiError('not_linked', t(lang, 'rel.err.notLinked', { name: shownName(T) }));
+      const ex = idx.explicitOf(caller.sessionId, T.sessionId);
+      if (ex && ex.source === 'user') throw apiError('user_set', t(lang, 'rel.err.userSet', { name: shownName(T), word: relationWord(ex.relation, lang) }));
+      return this.setRelation(caller, T, relation, { source: 'agent', by: caller.name, notify: [T] });
     },
   });
 }

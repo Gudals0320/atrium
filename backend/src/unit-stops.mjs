@@ -18,6 +18,10 @@
 //     사람이나 다른 세션이 깨워 다시 멈춘 것이다. 상위가 글을 보냈으면 다시 알린다(상위는 done을 기다린다).
 // - Claude hook에 기대지 않는다: 멈춤은 터미널 상태(broadcastSession → bus 'session'), 끝은 atrium done이라 Claude Code·Codex·opencode·pi가 같다.
 import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy } from './link-notice.mjs';
+import { BOARD_PREFIX } from './text.mjs';
+import { langFor } from './notice-lang.mjs'; // P420: 멈춤 알림은 받는 상위 세션의 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/notices.mjs';
 import { treeIndex, cycleCheck } from './push-cycle.mjs';
 import { clip } from './text.mjs';
 import { unitTitle } from './work-units.mjs';
@@ -44,31 +48,26 @@ export function launchArgsSuspect(rt, exit) {
   const argv = Array.isArray(rt.launchArgv) ? rt.launchArgv.map(String) : null;
   return { code: BAD_ARGS_CODE, ms, argv, line: argv ? commandLine(argv) : null };
 }
-// 멈춤 알림에 붙이는 글(에이전트가 읽는다)
-export const badArgsText = (x) => `띄우기 인자가 잘못됐을 수 있다(launch arguments may be invalid): 띄운 지 ${(x.ms / 1000).toFixed(1)}초 만에 종료 코드 ${x.code}${x.line ? `. 명령 줄: ${x.line}` : ''}`;
+const t = makeT(TEXTS, 'notices');
+// 멈춤 알림에 붙이는 글(에이전트가 읽는다). P420: lang은 받는 상위 세션의 언어(주지 않으면 ko)
+export const badArgsText = (x, lang = 'ko') => t(lang, 'stops.badArgs', { s: (x.ms / 1000).toFixed(1), code: x.code, line: x.line });
 
 export const STOP_REASONS = ['idle_no_done', 'turn_error', 'needs_human', 'closed', 'tree_quiet', 'exited'];
-const WHY = {
-  idle_no_done: '보고(atrium done) 없이 턴을 끝내고 쉰다',
-  turn_error: '오류로 턴이 끝났다',
-  needs_human: '사람의 답(승인·신뢰 질문 등)을 기다린다',
-  closed: '세션이 닫혔다',
-  tree_quiet: '아래 하위까지 모두 쉬는데 일이 열려 있다',
-  exited: '에이전트가 끝나 셸만 남았다(종료). 일은 끝나지 않은 채 멈췄다', // P216
-};
+// 까닭 → 글(사전 stops.why.<까닭>. exited는 P216)
+const whyText = (why, lang) => (STOP_REASONS.includes(why) ? t(lang, `stops.why.${why}`) : why);
 const STOPPED = new Set(['ready', 'error', 'sleeping']); // 쉼(보내기 전에 다시 일하기 시작했는지 볼 때)
 const HUMAN = new Set(['waiting', 'trust_wait']);
 
 // 알림 한 줄: @하위의 일 u…("할 일 앞부분"): 까닭
-export function stopLine({ child, unitId, spec, why, detail = null }) {
-  return `@${child}의 일 ${unitId}("${clip(String(spec || '').replace(/\s+/g, ' '), 50)}"): ${WHY[why] || why}${detail ? `(${detail})` : ''}.`;
+export function stopLine({ child, unitId, spec, why, detail = null, lang = 'ko' }) {
+  return t(lang, 'stops.line', { child, unitId, spec: clip(String(spec || '').replace(/\s+/g, ' '), 50), why: whyText(why, lang), detail });
 }
 // 상위가 받는 글(판 알림 꼴이라 상위 카드의 마지막 지시가 되지 않는다)
-export function stopNoticeText(lines) {
+export function stopNoticeText(lines, lang = 'ko') {
   const ls = lines.map((l) => (typeof l === 'string' ? l : l.line));
-  const head = ls.length === 1 ? [`[Atrium] 맡긴 일이 멈췄다: ${ls[0]}`] : ['[Atrium] 맡긴 일이 멈췄다.', ...ls.map((l) => `- ${l}`)];
-  const exited = lines.some((l) => l && l.why === 'exited') ? ' 셸만 남은(종료) 세션에는 다시 시키지 않는다: 새 하위(`atrium child`)로 맡긴다.' : ''; // P216
-  return [...head, `할 수 있는 것: 화면 보기 \`atrium read <이름>\`, 다시 시키기 \`atrium prompt <이름> "<할 일>"\`, 사람이 답해야 하면 사람에게 알린다. 이 일을 기다리며 폴링하지 않는다.${exited}`].join('\n');
+  const head = ls.length === 1 ? [`${BOARD_PREFIX} ${t(lang, 'stops.headOne', { line: ls[0] })}`] : [`${BOARD_PREFIX} ${t(lang, 'stops.headMany')}`, ...ls.map((l) => `- ${l}`)];
+  const exited = lines.some((l) => l && l.why === 'exited') ? t(lang, 'stops.exited') : ''; // P216
+  return [...head, t(lang, 'stops.can', { exited })].join('\n');
 }
 
 export class UnitStops {
@@ -83,7 +82,7 @@ export class UnitStops {
       batchMs,
       canSend: (sid) => b.sessions.has(sid) && !(b.killing && b.killing.has(sid)),
       keep: (sid, l) => this.still(l),
-      format: stopNoticeText,
+      format: (lines, sid) => stopNoticeText(lines, langFor(b, sid)), // P420: 받는 상위의 언어
       send: (sid, text, lines) => {
         const st = b.store; const d = b.queue.enqueue(sid, text); const now = Date.now();
         for (const l of lines) { st.updateTry(l.tryId, { notifiedAt: now }); if (l.why === 'idle_no_done') this.idleSent.set(l.tryId, now); }
@@ -116,7 +115,7 @@ export class UnitStops {
     if (unit.from === tr.sessionId) return false; // 자기에게 맡긴 일(자기에게 멈춤을 알리면 끝없이 돈다)
     if (unit.meta && unit.meta.human) return false; // P321: 사람이 맡긴 병합의 merger 멈춤은 재운 하위에게 알리지 않는다
     if (why !== 'tree_quiet' && this.waited(unit.from, unit.to)) return false;
-    const line = stopLine({ child: this.units.nameOf(tr.sessionId), unitId: unit.id, spec: unitTitle(unit), why, detail });
+    const line = stopLine({ child: this.units.nameOf(tr.sessionId), unitId: unit.id, spec: unitTitle(unit), why, detail, lang: langFor(this.b, unit.from) });
     this.store().addEvent(tr.sessionId, 'unit_stop_seen', { unitId: unit.id, tryId: tr.id, why });
     return this.batch.add(unit.from, { key: `${tr.id}:${why}:${tr.sessionId}${askKey ? `:${askKey}` : ''}`, tryId: tr.id, unitId: unit.id, sessionId: tr.sessionId, why, line, askKey });
   }
@@ -195,7 +194,7 @@ export class UnitStops {
     this.scheduleTree();
     this.turnAt.delete(s.sessionId); this.lastCmd.delete(s.sessionId); if (tr) this.idleSent.delete(tr.id);
     if (!tr || !tr.header || byParent || !unit) return null;
-    return this.add(tr, unit, 'closed', reason ? closeWhy(reason) : null) ? unit.from : null;
+    return this.add(tr, unit, 'closed', reason ? closeWhy(reason, langFor(this.b, unit.from)) : null) ? unit.from : null;
   }
 
   // P216: 에이전트가 끝나 셸만 남았다(work-units onExited가 시도를 닫은 뒤). detail: 다시 맡기는 길 → 알림을 건 상위 ID | null

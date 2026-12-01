@@ -214,7 +214,7 @@ test('관계 되찾기: 계보 부모를 다시 적고, 닫힐 때 뗀 역할 �
     assert.ok(!r.roles.some((l) => l.name === 'p1'), '사람이 먼저 끊은 선은 두다');
     const open = b.store.links().filter((l) => l.from === lead.sessionId);
     assert.deepEqual(open.map((l) => [l.to, l.role]), [[w1.sessionId, '워커']]);
-    const lines = reviveLines(x).join('\n');
+    const lines = reviveLines(x, 'ko').join('\n'); // P420: 한국어 글(영어는 p420-sessions)
     assert.match(lines, /닫힌 세션을 판으로 다시 열었다/); assert.match(lines, /하위 @w1/); assert.match(lines, /@w2\(상대가 닫혀 있음\)/);
   } finally { await done(); }
 });
@@ -243,7 +243,7 @@ test('갈라 열기(SDK): 원래 대화를 --resume <원래> --fork-session --se
     assert.equal(first.hasKey, false, 'env에 키가 없다'); assert.equal(first.base, `http://127.0.0.1:9/sec/${x.sessionId}`, '중계기 세션 주소');
     assert.equal(fs.readFileSync(f, 'utf8'), before, '원래 대화 기록은 그대로');
     assert.ok(b.sessions.has(src.sessionId), '원래 세션은 그대로');
-    const lines = forkLines(x).join('\n');
+    const lines = forkLines(x, 'ko').join('\n');
     assert.match(lines, /API 크레딧 과금/); assert.match(lines, /40,012 토큰/); assert.match(lines, /캐시에 새로 쓴다/);
     // 이름이 겹치면 -2, --peer면 부른 세션의 동료
     const y = await forkSession(b, 'lead', { launcher: SDK_LAUNCHER_ID, peer: true, caller: b.sessions.get(src.sessionId) });

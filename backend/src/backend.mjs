@@ -1299,7 +1299,7 @@ export class Backend {
     await sleep(500);
     if (!this.sessions.has(s.sessionId) || s.rt.term.present) return;
     const rc = resumeCwdOf(s); // P412: 워크트리 세션은 그 워크트리에서. 지워졌으면 저절로 다시 띄우지 않는다
-    if (rc.gone) { this.store.addEvent(s.sessionId, 'relaunch_skipped', { why: 'worktree_gone', path: rc.home.path, branch: rc.home.branch || null }); tellParent(this, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'relaunch' })); return; }
+    if (rc.gone) { this.store.addEvent(s.sessionId, 'relaunch_skipped', { why: 'worktree_gone', path: rc.home.path, branch: rc.home.branch || null }); tellParent(this, s, (lang) => goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'relaunch', lang })); return; }
     await this.adapter.waitShellReady(s.paneId, 5000);
     const args = buildStartArgs(this.launchOf(s));
     try {
@@ -1870,7 +1870,7 @@ export class Backend {
     }
     this.store.addEvent(s.sessionId, 'recover_skipped', { plan, why: 'worktree_gone', path: rc.home.path, branch: rc.home.branch || null });
     this.log(`recover skipped ${s.name}: ${plan}, worktree ${rc.home.path} gone`);
-    tellParent(this, s, goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'recover' }));
+    tellParent(this, s, (lang) => goneParentText({ name: s.name, home: rc.home, main: s.cwd, why: 'recover', lang }));
     this.broadcastSession(s, { cause: 'recover:worktree_gone' });
   }
 
@@ -2280,8 +2280,8 @@ export class Backend {
     const ask = s.rt.pendingAsk;
     if (!ask) return { sent: false, reason: 'no_pending_ask' };
     if (!sameAsk(ask, card)) return { sent: false, reason: 'stale' };
-    const plan = planAnswer(ask, p);
-    checkSteps(plan.steps);
+    const plan = planAnswer(ask, p, this.boardLang()); // P420: 오류·답 이름은 판 언어
+    checkSteps(plan.steps, this.boardLang());
     if (s.answering) throw keyed(apiError('busy', "이 세션에 이미 응답을 전송하고 있습니다."), 'answerBusy');
     s.answering = true;
     try {
@@ -2322,14 +2322,14 @@ export class Backend {
   async answerWorktreeExit(s, p) {
     const cur = s.rt.worktreeExit;
     if (p.since && p.since !== cur.at) return { sent: false, reason: 'stale' };
-    planAnswer(worktreeExitAsk(cur), p); // 답 모양과 지우기 확인을 먼저 본다
+    planAnswer(worktreeExitAsk(cur), p, this.boardLang()); // 답 모양과 지우기 확인을 먼저 본다
     if (s.answering) throw keyed(apiError('busy', "이 세션에 이미 응답을 전송하고 있습니다."), 'answerBusy');
     s.answering = true;
     try {
       const w = parseWorktreeExit(await this.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => ''));
       if (!w) { s.rt.worktreeExit = null; this.broadcastSession(s, { cause: 'worktree_exit:gone' }); return { sent: false, reason: 'stale' }; }
-      const plan = planAnswer(worktreeExitAsk({ ...w, at: cur.at }), p);
-      checkSteps(plan.steps);
+      const plan = planAnswer(worktreeExitAsk({ ...w, at: cur.at }), p, this.boardLang());
+      checkSteps(plan.steps, this.boardLang());
       s.rt.exitRequested = true; // 어느 답이든 claude는 끝난다(hook이 없는 세션도 정상 종료로 본다)
       await this.adapter.paneKeys(s.paneId, plan.steps[0].keys);
       this.touch(s);

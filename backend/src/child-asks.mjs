@@ -7,14 +7,19 @@
 //   휴대폰 푸시도 보내지 않는다(web-push.mjs onState). 맨 위 세션(부모 없음)과 질문 창이 아닌 대기(권한 승인·신뢰·계획 승인)는 지금처럼 사람에게 간다.
 // - 상태는 세션 runtime(rt.askRoute)에 둔다(백엔드를 다시 켜도 같은 질문에 알림을 되풀이하지 않는다). 판 요약(summary)이 sync를 불러 맞춘다.
 import { deriveState, needKey } from './state.mjs';
-import { clip } from './text.mjs';
+import { clip, BOARD_PREFIX } from './text.mjs';
+import { langFor } from './notice-lang.mjs'; // P420: 알림은 받는 부모의, atrium answer의 오류·결과는 부르는 세션의 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/notices.mjs';
 import { RECOMMENDED_RE } from './omo-record.mjs';
 
 export const ESCALATE_DEFAULT_MIN = 10;
 export const ANSWER_SETTLE_MS = 8000; // 답을 친 뒤 질문이 닫히기를 기다리는 시간
 export const ANSWER_STEP_MS = 400; // 키 묶음 사이(질문 창이 다음 입력을 받기까지)
 export const ANSWER_SUBMIT_MS = 1500; // OmO: 친 뒤 이만큼 안 닫히면 검토 화면(Submit)이라 enter를 한 번 더
-export const NOTICE_HEAD = '[Atrium] 하위가 질문했다';
+const t = makeT(TEXTS, 'notices');
+export const noticeHead = (lang = 'ko') => `${BOARD_PREFIX} ${t(lang, 'ask.head')}`;
+export const NOTICE_HEAD = noticeHead('ko');
 const Q_MAX = 600, OPT_MAX = 120, OPTS_MAX = 12, QS_MAX = 6;
 const apiError = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const one = (s, n) => clip(String(s ?? '').replace(/\s+/g, ' ').trim(), n);
@@ -26,56 +31,54 @@ export function routableAsk(d) {
 export const escalateMsOf = (settings) => { const v = Number(settings && settings.childAskEscalateMin); return (Number.isFinite(v) && v >= 0 ? v : ESCALATE_DEFAULT_MIN) * 60000; };
 
 // 질문 하나 → 글 줄(번호 붙인 보기, 추천, 여러 개 고르기)
-function questionLines(q, i, n) {
+function questionLines(q, i, n, lang = 'ko') {
   const opts = (q.options || []).slice(0, OPTS_MAX).map((o) => one(typeof o === 'string' ? o : (o && o.label) || '', OPT_MAX));
   const rec = q.recommended ? opts.findIndex((o) => o === one(q.recommended, OPT_MAX)) : opts.findIndex((o) => RECOMMENDED_RE.test(o));
-  const L = [`${n > 1 ? `질문 ${i + 1}/${n}` : '질문'}: ${one(q.question || q.header, Q_MAX)}`];
+  const L = [`${t(lang, 'ask.q', { i: i + 1, n })}: ${one(q.question || q.header, Q_MAX)}`];
   opts.forEach((o, k) => L.push(`  ${k + 1}. ${o}`));
-  if ((q.options || []).length > OPTS_MAX) L.push(`  (보기 ${q.options.length - OPTS_MAX}개 더)`);
-  if (rec >= 0) L.push(`  추천: ${rec + 1}`);
-  if (q.multiSelect) L.push('  여러 개 고르기: 번호를 쉼표로 잇는다(예: 1,3)');
+  if ((q.options || []).length > OPTS_MAX) L.push(t(lang, 'ask.more', { n: q.options.length - OPTS_MAX }));
+  if (rec >= 0) L.push(t(lang, 'ask.rec', { n: rec + 1 }));
+  if (q.multiSelect) L.push(t(lang, 'ask.multi'));
   return L;
 }
-// 부모가 받는 글(판 알림 꼴). minutes: 올리기까지 분(0이면 올리지 않음)
-export function askNoticeText({ child, unitId = null, spec = null, ask, minutes = ESCALATE_DEFAULT_MIN }) {
+// 부모가 받는 글(판 알림 꼴). minutes: 올리기까지 분(0이면 올리지 않음). P420 lang: 받는 부모의 언어
+export function askNoticeText({ child, unitId = null, spec = null, ask, minutes = ESCALATE_DEFAULT_MIN, lang = 'ko' }) {
   const qs = (ask.questions || []).slice(0, QS_MAX);
-  const head = `${NOTICE_HEAD}: @${child}${unitId ? `(일 ${unitId}${spec ? ` "${one(spec, 50)}"` : ''})` : ''}이 질문 창을 띄웠다. 사람 대신 네가 답한다.`;
-  const lines = [head, ...qs.flatMap((q, i) => questionLines(q, i, qs.length))];
-  const many = qs.length > 1;
-  lines.push(`답하기: \`atrium answer ${child} <번호>\` 또는 보기 밖의 답은 \`atrium answer ${child} "<글>"\`${many ? `(질문이 ${qs.length}개면 차례로: atrium answer ${child} 2 1)` : ''}.`);
-  lines.push('일상적인 구현·설계 질문이면 네가 정해 답한다. 기능을 없앰, 입력이나 기본값을 바꿈, 범위나 비용이 바뀜, 되돌리기 어려움, BRIEF 결정과 다름이면 `atrium ask`로 사람에게 묻고 그 답으로 atrium answer 한다.'
-    + (minutes > 0 ? ` ${minutes}분 안에 답하지 않으면 보드가 이 질문을 사람에게 올린다.` : ''));
+  const head = t(lang, 'ask.intro', { head: noticeHead(lang), child, unitId, spec: spec ? one(spec, 50) : null });
+  const lines = [head, ...qs.flatMap((q, i) => questionLines(q, i, qs.length, lang))];
+  lines.push(t(lang, 'ask.how', { child, n: qs.length }));
+  lines.push(t(lang, 'ask.rule', { minutes }));
   return lines.join('\n');
 }
 
 // 답 글들 → planAnswer 입력(Claude) 또는 질문마다의 답(OmO). answers: ['2'] | ['Blue'] | ['1,3'] | ['2', '1']
-export function parseAnswers(ask, answers) {
+export function parseAnswers(ask, answers, lang = 'ko') {
   const qs = ask.questions || [];
   const list = (Array.isArray(answers) ? answers : [answers]).map((a) => String(a ?? '').trim()).filter((a) => a !== '');
-  if (!list.length) throw apiError('bad_request', '답을 준다: atrium answer <이름> <번호> 또는 "<글>"');
-  if (list.length !== qs.length) throw apiError('bad_request', `질문이 ${qs.length}개다. 답을 ${qs.length}개 차례로 준다(지금 ${list.length}개).`);
+  if (!list.length) throw apiError('bad_request', t(lang, 'ask.err.empty'));
+  if (list.length !== qs.length) throw apiError('bad_request', t(lang, 'ask.err.count', { n: qs.length, got: list.length }));
   return qs.map((q, i) => {
     const a = list[i]; const n = (q.options || []).length;
     if (/^\d+(\s*,\s*\d+)*$/.test(a)) {
       const picks = [...new Set(a.split(',').map((x) => Number(x.trim())))];
-      for (const p of picks) if (!(p >= 1 && p <= n)) throw apiError('bad_request', `질문 ${i + 1}의 보기는 1~${n}번이다(받은 값 ${p}). 보기 밖의 답은 글로 준다.`);
-      if (picks.length > 1 && !q.multiSelect) throw apiError('bad_request', `질문 ${i + 1}은 하나만 고른다.`);
+      for (const p of picks) if (!(p >= 1 && p <= n)) throw apiError('bad_request', t(lang, 'ask.err.range', { i: i + 1, n, p }));
+      if (picks.length > 1 && !q.multiSelect) throw apiError('bad_request', t(lang, 'ask.err.one', { i: i + 1 }));
       return { picks, label: picks.map((p) => `${p}. ${q.options[p - 1]}`).join(', ') };
     }
-    if (a.length > 2000) throw apiError('bad_request', '글 답은 2000자까지');
-    return { text: a.replace(/\s+/g, ' '), label: `글: ${one(a, 80)}` };
+    if (a.length > 2000) throw apiError('bad_request', t(lang, 'ask.err.long'));
+    return { text: a.replace(/\s+/g, ' '), label: t(lang, 'ask.label.text', { text: one(a, 80) }) };
   });
 }
 // Claude Code(답하기 길 planAnswer) 입력. 질문 하나·하나 고르기면 번호(글이면 "Type something" = 보기 수 + 1), 여러 개 고르기면 picks, 질문 여럿이면 질문마다 번호
-export function claudeAnswerInput(ask, parsed) {
+export function claudeAnswerInput(ask, parsed, lang = 'ko') {
   const qs = ask.questions || [];
   if (qs.length === 1 && !qs[0].multiSelect) {
     const p = parsed[0];
     return p.text != null ? { choice: qs[0].options.length + 1, text: p.text } : { choice: p.picks[0] };
   }
-  if (parsed.some((p) => p.text != null)) throw apiError('answer_in_terminal', '이 질문 창(질문 여럿이거나 여러 개 고르기)은 글 답을 받지 않는다. 보기 번호로 답한다.');
+  if (parsed.some((p) => p.text != null)) throw apiError('answer_in_terminal', t(lang, 'ask.err.noText'));
   if (qs.length === 1) return { picks: parsed[0].picks };
-  if (parsed.some((p) => p.picks.length > 1)) throw apiError('answer_in_terminal', '질문이 여럿인 창에서 여러 개 고르기는 판이 칠 수 없다. 사람에게 올린다(atrium ask).');
+  if (parsed.some((p) => p.picks.length > 1)) throw apiError('answer_in_terminal', t(lang, 'ask.err.multiMany'));
   return { picks: parsed.map((p) => p.picks[0]) };
 }
 // OmO 질문 창에 칠 키 묶음(질문마다): 번호면 그 숫자 키(여러 개 고르기면 숫자마다 뒤에 enter), 글이면 글을 치고 enter
@@ -150,7 +153,7 @@ export class ChildAsks {
     if (ws && ws.size) { r.notified = { at: this.now(), via: 'wait' }; this.b.store.addEvent(sid, 'child_ask_notice', { parent: p.name, via: 'wait' }); return null; }
     const tr = this.b.store.openTryOf ? this.b.store.openTryOf(sid) : null;
     const unit = tr ? this.b.store.getUnit(tr.unitId) : null;
-    const text = askNoticeText({ child: s.name, unitId: unit && unit.from === r.parentId ? unit.id : null, spec: unit ? unit.spec : null, ask, minutes: r.minutes });
+    const text = askNoticeText({ child: s.name, unitId: unit && unit.from === r.parentId ? unit.id : null, spec: unit ? unit.spec : null, ask, minutes: r.minutes, lang: langFor(this.b, r.parentId) });
     const d = this.b.queue.enqueue(r.parentId, text);
     r.notified = { at: this.now(), deliveryId: d.deliveryId };
     this.b.store.addEvent(sid, 'child_ask_notice', { parent: p.name, deliveryId: d.deliveryId });
@@ -191,47 +194,49 @@ export class ChildAsks {
   // ---------- atrium answer <이름> <번호|"글">… ----------
   async answerVerb(caller, o = {}) {
     const b = this.b;
-    const t = b.branch.verbs.target(caller, o.name);
-    const pid = b.workParentOf(t.sessionId);
-    if (pid !== caller.sessionId) throw apiError('not_parent', `@${t.name}의 일 부모가 아니라 답할 수 없다(일 부모: ${pid && b.sessions.get(pid) ? '@' + b.sessions.get(pid).name : '없음'}). 부모가 아니면 사람에게 알린다.`);
-    const d = deriveState(t.rt);
-    if (!routableAsk(d)) throw apiError('no_question', `@${t.name}는 지금 질문 창을 기다리지 않는다(상태 ${d.state}${d.ask ? `, ${d.ask.kind}` : ''}). 권한 승인·신뢰 질문은 사람이 답한다.`);
+    const lang = langFor(b, caller); // P420: 부르는 세션의 언어
+    const tx = (k, v) => t(lang, k, v);
+    const T = b.branch.verbs.target(caller, o.name);
+    const pid = b.workParentOf(T.sessionId);
+    if (pid !== caller.sessionId) throw apiError('not_parent', tx('ask.err.notParent', { name: T.name, parent: pid && b.sessions.get(pid) ? '@' + b.sessions.get(pid).name : null }));
+    const d = deriveState(T.rt);
+    if (!routableAsk(d)) throw apiError('no_question', tx('ask.err.noQuestion', { name: T.name, state: d.state, kind: d.ask ? d.ask.kind : null }));
     const ask = d.ask; const key = needKey(d);
-    const parsed = parseAnswers(ask, o.answers);
+    const parsed = parseAnswers(ask, o.answers, lang);
     const label = parsed.map((p) => p.label).join(' / ');
-    const r = t.rt.askRoute;
+    const r = T.rt.askRoute;
     if (r && r.key === key) r.answeredBy = caller.sessionId;
     let sent;
-    if (b.hooked(t)) {
-      const input = claudeAnswerInput(ask, parsed);
-      sent = await b.answer({ session: t.sessionId, toolUseId: ask.toolUseId, since: ask.since, ...input });
-      if (!sent || !sent.sent) { if (r) r.answeredBy = null; throw apiError('not_sent', `@${t.name}의 질문 창에 답을 넣지 못했다(${(sent && sent.reason) || '?'}). 화면 보기: atrium read ${t.name}`); }
+    if (b.hooked(T)) {
+      const input = claudeAnswerInput(ask, parsed, lang);
+      sent = await b.answer({ session: T.sessionId, toolUseId: ask.toolUseId, since: ask.since, ...input });
+      if (!sent || !sent.sent) { if (r) r.answeredBy = null; throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: (sent && sent.reason) || '?' })); }
     } else {
-      if (!t.paneId) throw apiError('sleeping', `@${t.name}는 터미널이 닫혀 있다`);
+      if (!T.paneId) throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name }));
       const steps = omoAnswerSteps(ask, parsed);
       for (let i = 0; i < steps.length; i++) {
         if (i) await new Promise((res) => setTimeout(res, this.stepMs));
         const st = steps[i];
-        if (st.keys) await b.adapter.paneKeys(t.paneId, st.keys); else await b.adapter.sendText(t.paneId, st.text);
+        if (st.keys) await b.adapter.paneKeys(T.paneId, st.keys); else await b.adapter.sendText(T.paneId, st.text);
       }
       sent = { sent: true, steps: steps.map((x) => (x.keys ? x.keys.join('+') : `text(${x.text.length})`)) };
       // OmO 질문 창: 숫자 하나는 곧바로 낸다. 글 답·질문 여럿·여러 개 고르기는 "Review your answers → Submit" 화면에서 enter를 한 번 더 받는다(실측 omo 5.1.8x)
       const t1 = this.now();
-      while (this.now() - t1 < this.submitMs) { if (t.kind === 'omo' && b.refreshOmoRecord) { try { b.refreshOmoRecord(t); } catch {} } if (needKey(deriveState(t.rt)) !== key) break; await new Promise((res) => setTimeout(res, 250)); }
-      if (needKey(deriveState(t.rt)) === key) { await b.adapter.paneKeys(t.paneId, ['enter']); sent.steps.push('enter(submit)'); }
+      while (this.now() - t1 < this.submitMs) { if (T.kind === 'omo' && b.refreshOmoRecord) { try { b.refreshOmoRecord(T); } catch {} } if (needKey(deriveState(T.rt)) !== key) break; await new Promise((res) => setTimeout(res, 250)); }
+      if (needKey(deriveState(T.rt)) === key) { await b.adapter.paneKeys(T.paneId, ['enter']); sent.steps.push('enter(submit)'); }
     }
     // 질문이 닫혔는지(기록·hook이 그 질문을 닫음 = 다른 상태나 다른 질문)
     const t0 = this.now(); let closed = false;
     while (this.now() - t0 < this.settleMs) {
-      if (t.kind === 'omo' && b.refreshOmoRecord) { try { b.refreshOmoRecord(t); } catch {} }
-      if (needKey(deriveState(t.rt)) !== key) { closed = true; break; }
+      if (T.kind === 'omo' && b.refreshOmoRecord) { try { b.refreshOmoRecord(T); } catch {} }
+      if (needKey(deriveState(T.rt)) !== key) { closed = true; break; }
       await new Promise((res) => setTimeout(res, 250));
     }
-    if (closed) b.broadcastSession(t, { cause: 'child_ask:answered' });
-    b.store.addEvent(t.sessionId, 'answer', { by: 'parent', parent: caller.name, kind: 'question', tool: ask.tool || null, toolUseId: ask.toolUseId || null, label, steps: sent.steps || null, closed });
-    b.store.addEvent(caller.sessionId, 'atrium_answer', { target: t.name, sessionId: t.sessionId, label, closed });
-    b.log && b.log(`atrium answer ${caller.name} → ${t.name}: ${label} (${closed ? 'closed' : 'still open'})`);
-    return { name: t.name, answered: closed, label, state: deriveState(t.rt).state, next: { read: `atrium read ${t.name}` } };
+    if (closed) b.broadcastSession(T, { cause: 'child_ask:answered' });
+    b.store.addEvent(T.sessionId, 'answer', { by: 'parent', parent: caller.name, kind: 'question', tool: ask.tool || null, toolUseId: ask.toolUseId || null, label, steps: sent.steps || null, closed });
+    b.store.addEvent(caller.sessionId, 'atrium_answer', { target: T.name, sessionId: T.sessionId, label, closed });
+    b.log && b.log(`atrium answer ${caller.name} → ${T.name}: ${label} (${closed ? 'closed' : 'still open'})`);
+    return { name: T.name, answered: closed, label, state: deriveState(T.rt).state, next: { read: `atrium read ${T.name}` } };
   }
   stop() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
 }

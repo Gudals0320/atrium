@@ -11,7 +11,11 @@
 export const RELATIONS = ['sub', 'peer', 'none'];
 export const RELATION_SET = [...RELATIONS, 'auto']; // POST relation.set·atrium relate가 받는 값(auto = 명시한 관계를 지운다)
 export const RELATION_SOURCES = ['auto', 'agent', 'user'];
-export const PEER_ROLE = '동료'; // atrium child --peer의 기본 역할 이름(창이 지금 언어로 바꿔 보인다)
+export const PEER_ROLE = 'peer'; // atrium child --peer의 기본 역할(P420부터 코드로 저장한다. 창·알림이 지금 언어로 바꿔 보인다)
+// P420: 판이 정한 역할은 코드(worker·head·peer)로 저장한다. P420 전 줄에 남은 한국어 값(워커·헤드·동료)도 같은 코드로 읽는다(감지용 낱말). 사람이 지은 역할은 그대로
+export const ROLE_CODES = ['worker', 'head', 'peer'];
+const OLD_ROLE = { '워커': 'worker', '헤드': 'head', '동료': 'peer' };
+export const roleCode = (v) => (v == null ? v : Object.prototype.hasOwnProperty.call(OLD_ROLE, v) ? OLD_ROLE[v] : v);
 
 const key = (x, y) => (x < y ? `${x}|${y}` : `${y}|${x}`);
 
