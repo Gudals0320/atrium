@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { parseRevParse } from './git.mjs'; // P413: 링크 워크트리의 주 저장소
 import { PEER_RULE_SHORT, REVIVE_RULE_SHORT, KNOW_RULE, KNOW_HINT_RULE, SCHEDULE_RULE } from './cli-contract.mjs'; // P396: SCHEDULE_RULE // P368: KNOW_HINT_RULE // P364: KNOW_RULE // P204: 동료에게 보낼 때. P360: 되살리기·갈라 열기
 
 // http hook으로 받을 이벤트. SessionStart는 http hook을 부르지 않으므로 넣지 않는다(E2 2.5).
@@ -181,17 +182,29 @@ export function recoveryPlan({ paneExists, agentPresent, argv = null, settingsPa
 // (저장소 폴더 C:/Workspace/multitask를 신뢰했는데 그 아래 따로 git init한 폴더에서 대화상자가 떴다. docs/log/p1-backend.md).
 // P36(Claude Code 2.1.318 실험): 커밋이 하나도 없는 저장소는 git이 아닌 폴더처럼 상위 폴더의 신뢰를 물려받아 대화상자가 뜨지 않았다. 첫 커밋 뒤에는 떴다.
 //   그래서 루트에서 멈추는 것은 커밋이 있는 저장소만이다. claude -w는 둘 다 "Workspace trust not yet accepted"로 거부했다(대화상자를 띄우지 않고 바로 끝난다)
+// P413(Claude Code 2.1.333 실측, experiments/p413): 링크 워크트리(와 그 하위 폴더)는 주 저장소가 신뢰돼 있으면 묻지 않았다(신뢰 기록은 주 저장소에만 있고
+//   워크트리 경로의 기록은 생기지 않는다). 주 저장소가 신뢰되지 않았으면 워크트리가 신뢰된 폴더(C:/Workspace) 아래에 있어도 물었다.
+//   그래서 워크트리 자신의 기록으로 신뢰를 못 찾으면 주 저장소(공통 git 폴더 <주>/.git의 부모)의 기록을 그 루트에서만 본다(P1 규칙: 루트 위는 물려받지 않음).
+//   주 저장소를 모르면(맨 저장소 등) 지금처럼 needsTrust. 예측이 틀려 신뢰 질문이 떠도 판은 그 화면에 글·키를 넣지 않는다(trust_wait, hc 어댑터 _watchTrust)
 export function predictTrust(cwd, claudeJsonPath) {
   let projects = {};
   try { projects = JSON.parse(fs.readFileSync(claudeJsonPath, 'utf8')).projects || {}; } catch { return { needsTrust: null, reason: 'claude.json unreadable' }; }
-  const gitRoot = gitTop(cwd);
-  return predictTrustFrom(cwd, projects, gitRoot && repoHasCommit(cwd) ? gitRoot : null);
+  const rp = parseRevParse(gitOut(cwd, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-dir', '--git-common-dir']));
+  const gitRoot = rp ? rp.root : null;
+  return predictTrustFrom(cwd, projects, gitRoot && repoHasCommit(cwd) ? gitRoot : null, rp && rp.isWorktree ? rp.mainRoot : null);
 }
 const gitOut = (cwd, args) => { try { return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch { return null; } };
 export function gitTop(cwd) { return gitOut(cwd, ['rev-parse', '--show-toplevel']) || null; }
 // P36: 저장소에 커밋이 하나라도 있는가(HEAD가 가리키는 커밋). 없으면 claude -w가 워크트리를 만들 곳이 없다
 export function repoHasCommit(cwd) { return !!gitOut(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']); }
-export function predictTrustFrom(cwd, projects, gitRoot = null) {
+// mainRoot(P413): cwd가 링크 워크트리면 그 주 저장소 루트. 워크트리 쪽에서 못 찾으면 주 저장소 루트 하나만 본다(trustedBy는 그 키, via 'main')
+export function predictTrustFrom(cwd, projects, gitRoot = null, mainRoot = null) {
+  const own = trustWalk(cwd, projects, gitRoot);
+  if (!own.needsTrust || !mainRoot || !gitRoot) return own;
+  const main = trustWalk(mainRoot, projects, mainRoot);
+  return main.needsTrust ? own : { ...main, via: 'main' };
+}
+function trustWalk(cwd, projects, gitRoot) {
   const parts = slash(cwd).split('/').filter(Boolean); // ['C:', 'Workspace', ...]
   const stop = gitRoot ? slash(gitRoot).split('/').filter(Boolean).length : 1;
   for (let i = parts.length; i >= stop; i--) {
