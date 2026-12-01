@@ -216,7 +216,7 @@ export class WorkUnits {
     const lang = this.langOf(caller);
     if (!main) throw apiError('bad_request', tw(lang, 'briefNoWs'));
     // P513: records.mjs 오류 글은 records 쪽 글 그대로 싣는다. ko만 지금의 낱말 바꿔치기(기록 → 지시서)를 한다(사전 briefBad)
-    try { return { files: checkRecordFiles([p], roots, { filesMax: 1 }), main }; } catch (e) { throw apiError(e.code || 'bad_request', tw(lang, 'briefBad', { msg: String(e.message) })); }
+    try { return { files: checkRecordFiles([p], roots, { filesMax: 1, lang }), main }; } catch (e) { throw apiError(e.code || 'bad_request', tw(lang, 'briefBad', { msg: String(e.message) })); }
   }
   // 지시 글이 짧고(BRIEF_AUTO_MAX자 아래) .md 절대 경로 하나를 가리키면 그 파일(받을 수 없으면 조용히 건너뛴다) → brief | null. 경로가 없으면 파일을 보지 않는다
   autoBrief(caller, text) {
@@ -270,7 +270,7 @@ export class WorkUnits {
   }
   view(tr, { alreadyDelivered = false } = {}) {
     const u = this.store().getUnit(tr.unitId) || {};
-    return { id: tr.unitId, tryId: tr.id, status: u.status || null, result: tr.result, text: tr.doneText, at: tr.endedAt, claimedBy: tr.claimedBy, alreadyDelivered, ...(u.records ? { records: recordLines(u.records) } : {}) }; // P334
+    return { id: tr.unitId, tryId: tr.id, status: u.status || null, result: tr.result, text: tr.doneText, at: tr.endedAt, claimedBy: tr.claimedBy, alreadyDelivered, ...(u.records ? { records: recordLines(u.records, this.langOfId(u.from)) } : {}) }; // P334. P423: 받는 맡긴 세션의 언어
   }
   // 위 세션이 atrium wait를 칠 때(기다리는 중 done이 오지 않았으면): 그 하위에게서 마지막으로 done이 닫은 시도.
   // 대기열 것이 아직 들어가지 않았으면 취소하고 기다림이 가져간다. 이미 들어갔거나 기다림이 가져갔으면 "이미 전함"
@@ -298,7 +298,8 @@ export class WorkUnits {
     const b = this.b; const st = this.store();
     const tr = st.getTry(tryId); const unit = tr ? st.getUnit(tr.unitId) : null;
     if (!tr || !unit || tr.claimedBy !== 'wait' || !b.sessions.has(unit.from)) return null;
-    const d = b.queue.enqueue(unit.from, doneNotice({ child: this.nameOf(unit.to), unitId: unit.id, result: tr.result, text: tr.doneText, spec: unitTitle(unit), extra: [...recordLines(unit.records), ...this.laneLines(unit, tr.result, b.sessions.get(unit.from))] })); // P334: 기록 줄. P500: 레인 줄
+    const fl = this.langOfId(unit.from); // P423: 맡긴 세션의 언어
+    const d = b.queue.enqueue(unit.from, doneNotice({ child: this.nameOf(unit.to), unitId: unit.id, result: tr.result, text: tr.doneText, spec: unitTitle(unit), extra: [...recordLines(unit.records, fl), ...this.laneLines(unit, tr.result, b.sessions.get(unit.from))], lang: fl })); // P334: 기록 줄. P500: 레인 줄
     st.updateTry(tr.id, { claimedBy: 'queue', noticeDeliveryId: d.deliveryId });
     st.addEvent(unit.from, 'unit_claim', { unitId: unit.id, tryId: tr.id, by: 'queue', why: 'wait aborted' });
     return d;
@@ -368,7 +369,7 @@ export class WorkUnits {
   saveRecords(caller, unit, paths) {
     const { roots, main } = this.recordPlaces(caller);
     if (!main) throw apiError('bad_request', tw(this.langOf(caller), 'recordNoWs'));
-    const files = checkRecordFiles(paths, roots);
+    const files = checkRecordFiles(paths, roots, { lang: this.langOf(caller) }); // P423: 부른 세션의 언어
     let rec;
     try { rec = copyRecords(files, main, recordFolder(this.nameOf(caller.sessionId), unit.id)); } catch (e) { throw apiError('record_failed', tw(this.langOf(caller), 'recordCopy', { error: e.message })); }
     this.store().addEvent(caller.sessionId, 'unit_records', { unitId: unit.id, dir: rec.dir, files: rec.files });
@@ -386,7 +387,7 @@ export class WorkUnits {
     const st = this.store();
     const u = p.unit ? st.getUnit(String(p.unit)) : p.session ? st.lastRecordUnitTo(String(p.session)) : null;
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
-    return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null) };
+    return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
   done(caller, o = {}, { merge = null, mergeCheck = null, records = null } = {}) {
     const b = this.b; const st = this.store();
@@ -401,7 +402,7 @@ export class WorkUnits {
     const now = Date.now();
     st.updateTry(tr.id, { result, doneText: text, endedAt: now });
     st.updateUnit(unit.id, { status: result === 'failed' ? 'failed' : 'done', closedAt: now, ...(records ? { records } : {}) });
-    const recLines = recordLines(records); // P334: 위 세션이 받는 글 끝 "기록 <경로>"
+    const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
     if (records) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, records)); }
     const parent = b.sessions.get(unit.from) || null;
     const val = { result, text, ...(mergeDone && mergeDone.unverified ? { extra: mergeDone.extra } : {}), ...(recLines.length ? { records: recLines } : {}) };
@@ -532,7 +533,7 @@ export class WorkUnits {
     let detail = null;
     if (unit && unit.status === 'open') { st.updateUnit(unit.id, { status: 'cancelled', closedAt: now }); detail = tw(this.langOfId(unit.from), 'reassign'); this.laneTouch(unit.id); } // P500: 끊김
     if (unit && unit.origin === 'merge_fix' && b.merger) try { b.merger.onFixEnd(unit); } catch (e) { b.log('merge fix end error', e.stack); } // P510: 고칠 워커가 끝났다
-    if (sus) detail = detail ? `${badArgsText(sus)}. ${detail}` : badArgsText(sus);
+    if (sus) { const bl = unit ? this.langOfId(unit.from) : 'ko'; detail = detail ? `${badArgsText(sus, bl)}. ${detail}` : badArgsText(sus, bl); } // P423: 받는 부모의 언어
     if (exit.error) { const sl = tw(unit ? this.langOfId(unit.from) : 'ko', 'screenError', { error: exit.error }); detail = detail ? `${sl}. ${detail}` : sl; } // P513: 부모가 읽는다 // P337: 띄우자마자 끝난 에이전트의 끝 화면 문장(claude -w가 워크트리를 만들지 못함 등)
     this.stops.onExited(tr, unit, detail);
     return 'exited';

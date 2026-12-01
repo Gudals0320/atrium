@@ -104,7 +104,7 @@ test('P422 사람 CLI 언어: env ATRIUM_LANG → 데이터 폴더 board-lang �
 test('P422 설정: 이름표는 판 언어(describe), SETTINGS label은 옛 한국어 글, 바꾸기 오류도 글 열쇠', () => {
   let raw = {};
   const s = new Settings({ store: { getMeta: () => raw, setMeta: (_, v) => { raw = v; } }, broadcast: () => {} });
-  assert.match(SETTINGS.language.label, /화면 언어/);
+  assert.match(SETTINGS.language.label, /보드 언어/); // P423: 창·트레이에 더해 CLI·뒤에 띄우는 세션에도 적용된다는 이름표
   assert.equal(s.describe().language.label.startsWith('Board language'), true, '설정 language 기본 en');
   raw = { language: 'ko' };
   assert.equal(s.describe().language.label, SETTINGS.language.label);

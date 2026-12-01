@@ -19,7 +19,7 @@ const HINT_KO = {
   mergerModel: '모델 이름(예: claude-sonnet-5-5)',
 };
 const LABEL_EN = {
-  language: 'Board language (en: English, ko: Korean). Applies to the app window and the tray menu.',
+  language: 'Board language (en: English, ko: Korean). Applies to the app window, the tray menu, the atrium command and the agent text of sessions started after the change (running sessions keep the language they started with).',
   tray: 'Keep running in the tray and show notifications after the window closes. The tray menu can start or stop the backend.',
   archiveDays: 'Archive outside conversations and closed sessions this many days after their last activity (0: off).',
   autoOpenRepos: 'Open Git repositories you worked in from the terminal (Claude Code CLI) as workspaces automatically.',
@@ -65,7 +65,7 @@ const LABEL_EN = {
   guardInstantX: 'Immediate badge factor: when a session\'s memory passes this many times the memory threshold, badge it at the next measurement instead of waiting for two in a row (cards still follow the sustained rule). 0: off.',
 };
 const LABEL_KO = {
-  language: '화면 언어 (en: 영어, ko: 한국어). 앱 창과 트레이 메뉴에 적용합니다.',
+  language: '보드 언어 (en: 영어, ko: 한국어). 앱 창, 트레이 메뉴, atrium 명령과 바꾼 뒤 띄우는 세션의 에이전트 글에 적용합니다(이미 뜬 세션은 띄울 때의 언어를 유지합니다).',
   tray: '창을 닫아도 트레이에서 실행하며 알림을 표시합니다. 트레이 메뉴에서 백엔드를 시작하거나 중지할 수 있습니다.',
   archiveDays: '마지막 활동 이후 지정한 일수가 지난 보드 외부 대화와 닫힌 세션을 자동 보관합니다 (0: 사용 안 함).',
   autoOpenRepos: '터미널(Claude Code CLI)에서 작업한 Git 저장소를 프로젝트로 자동으로 엽니다.',

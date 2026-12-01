@@ -23,6 +23,18 @@ const argv = process.argv.slice(2);
 const cfg = loadConfig({ argv });
 const LANG = cliLang(cfg);
 const T = (key, vars) => t(LANG, key, vars);
+// P423: 다른 곳에 묶인 대화 표시. 한국어 판은 백엔드 label 그대로, 영어 판은 where·pid로 다시 짓는다(창 lib/sidebar.js bindingText와 같은 판단)
+const bindLabel = (b) => {
+  if (!b) return '';
+  if (LANG === 'ko') return b.label || '';
+  if (b.where === 'terminal' && b.pid) return T('bindTerminal', { pid: b.pid });
+  if (b.harness === 'codex' && b.where === 'codex') return T('bindCodexOpen');
+  if (b.harness === 'codex' && b.where === 'desktop') return b.open ? T('bindCodexAppOpen') : T('bindCodexApp');
+  if (b.where === 'desktop') return b.open ? T('bindDesktopOpen') : b.archived ? T('bindDesktopArchived') : T('bindDesktop');
+  const tail = String(b.label || '').split(' · ').slice(1).join(' · ');
+  const why = tail === t('ko', 'bindSrcUnknown') ? T('bindSrcUnknown') : tail === t('ko', 'bindJustWritten') ? T('bindJustWritten') : tail;
+  return why ? T('bindMaybe', { why }) : b.label || '';
+};
 const HELP = T('help', { features: featuresHelp(LANG) });
 // 시각 글: 한국어 판은 예전 그대로(OS 로캘), 영어 판은 영어 꼴(한국어 OS에서도 '오후'가 섞이지 않게)
 const clock = (t0) => new Date(t0).toLocaleTimeString(LANG === 'ko' ? undefined : 'en-US');
@@ -255,7 +267,7 @@ async function main() {
         for (const line of r.lines || []) console.log(line);
         return;
       }
-      case 'usage': { const r = await c.call('usage.get'); if (JSONOUT) return out(r); for (const line of usageLines(r, r.at || Date.now())) console.log(line); return; } // P211: 구독 사용량
+      case 'usage': { const r = await c.call('usage.get'); if (JSONOUT) return out(r); for (const line of usageLines(r, r.at || Date.now(), LANG)) console.log(line); return; } // P211: 구독 사용량. P423: 판 언어(LANG, 빠져서 한국어였다)
       // P24(D4): 리포 단위 잠재우기·깨우기
       case 'sleep': return out(rest[0] ? await c.call('workspace.sleep', { workspace: rest[0] }) : await c.call('workspace.sleepIdle'));
       case 'wake': {
@@ -299,7 +311,7 @@ async function main() {
         const r = await c.call('recall.closed', { workspace: flags.ws });
         if (JSONOUT) return out(r);
         if (!r.length) console.log(T('noClosed'));
-        for (const x of r) console.log(`${x.name.padEnd(10)} ${String(x.kind).padEnd(7)} ${ts(x.closedAt)} ${String(x.reasonLabel || '').padEnd(14)} ${x.binding && x.binding.bound ? `[${x.binding.label}]` : T('canOpen')}  ${x.sessionId}`);
+        for (const x of r) console.log(`${x.name.padEnd(10)} ${String(x.kind).padEnd(7)} ${ts(x.closedAt)} ${String(x.reasonLabel || '').padEnd(14)} ${x.binding && x.binding.bound ? `[${bindLabel(x.binding)}]` : T('canOpen')}  ${x.sessionId}`);
         return;
       }
       case 'reopen': return out(await c.call('recall.reopen', { session: rest[0], model: flags.model }));
@@ -324,7 +336,7 @@ async function main() {
         const r = await c.call('convo.list', { workspace: flags.ws, refresh: true });
         if (JSONOUT) return out(r);
         if (!r.length) console.log(T('noConvos'));
-        for (const x of r) console.log(`${x.convId}  ${ts(x.lastAt)} ${x.harness === 'codex' ? 'codex  ' : ''}${(x.binding.bound ? `[${x.binding.label}]` : T('canOpen')).padEnd(20)} ${x.branch ? `⎇ ${x.branch} ` : ''}${String(x.title || '').replace(/\s+/g, ' ').slice(0, 70)}`);
+        for (const x of r) console.log(`${x.convId}  ${ts(x.lastAt)} ${x.harness === 'codex' ? 'codex  ' : ''}${(x.binding.bound ? `[${bindLabel(x.binding)}]` : T('canOpen')).padEnd(20)} ${x.branch ? `⎇ ${x.branch} ` : ''}${String(x.title || '').replace(/\s+/g, ' ').slice(0, 70)}`);
         return;
       }
       case 'open-convo': return out(await c.call('convo.open', { convo: rest[0], model: flags.model, ...(flags.fork ? { fork: true } : {}) })); // P133: --fork(Codex 앱 대화)
@@ -332,7 +344,7 @@ async function main() {
       case 'convo-nodes': {
         const r = await c.call('convo.nodes');
         if (JSONOUT) return out(r);
-        for (const n of r.nodes) console.log(T('nodeRow', { id: n.convId, ws: String(n.wsName || n.workspaceKey).padEnd(16), block: n.block ? `⎇ ${n.block} `.padEnd(12) : ''.padEnd(12), x: n.x, y: n.y, subs: n.subagents, bind: n.binding && n.binding.open ? `[${n.binding.label}] ` : '', spawned: !!n.spawnedBy, onCanvas: n.spawnedBy && n.spawnedBy.onCanvas, spawnLabel: n.spawnedBy && n.spawnedBy.label, title: String(n.title || '').replace(/\s+/g, ' ').slice(0, 50) }));
+        for (const n of r.nodes) console.log(T('nodeRow', { id: n.convId, ws: String(n.wsName || n.workspaceKey).padEnd(16), block: n.block ? `⎇ ${n.block} `.padEnd(12) : ''.padEnd(12), x: n.x, y: n.y, subs: n.subagents, bind: n.binding && n.binding.open ? `[${bindLabel(n.binding)}] ` : '', spawned: !!n.spawnedBy, onCanvas: n.spawnedBy && n.spawnedBy.onCanvas, spawnLabel: n.spawnedBy && n.spawnedBy.label, title: String(n.title || '').replace(/\s+/g, ' ').slice(0, 50) }));
         for (const e of r.edges) console.log(T('nodeEdge', { from: e.from, to: e.to, via: e.via, name: e.name, by: e.by }));
         return;
       }

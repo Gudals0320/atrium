@@ -172,7 +172,7 @@ export class UnitStops {
     } else if (why === 'needs_human') {
       // P381: 질문이면 본문·보기·추천·마감을 붙인다. 하네스 기록에서 읽은 질문(omo)은 보낼 때 같은 질문을 아직 기다리는지 다시 본다
       const ask = sum.ask || null;
-      this.add(tr, unit, why, askDetailText(ask), { askKey: ask && ask.source === 'record' ? needKey({ state: 'waiting', ask }) : null });
+      this.add(tr, unit, why, askDetailText(ask, { lang: langFor(this.b, unit.from) }), { /* P423: 받는 부모의 언어 */ askKey: ask && ask.source === 'record' ? needKey({ state: 'waiting', ask }) : null });
     } else this.add(tr, unit, why, why === 'turn_error' && s.rt && s.rt.turnError ? turnErrorDetail(s.rt.turnError) : null); // P383: omo 실패한 턴은 오류 글 한 줄
     return why;
   }

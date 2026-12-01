@@ -1,6 +1,9 @@
 // P364: 작업 지식 찾기(atrium know)의 순수 함수. 원문을 덩어리로 나누고, 검색어를 풀고, 짧은 발췌를 고르고, 사람 대화 인용을 가리고,
 // 걷어낸 기능 표시를 판정한다. 파일·DB·git은 만지지 않는다(know-sources.mjs, store-know.mjs).
 // 설계 참고: 작업 지식 lab의 know 시제품(Python, 비공개 docs 저장소 lab 브랜치). 판 구조에 맞게 새로 지었다.
+import { makeT } from './texts/index.mjs';
+import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P423: 가림 표시·걷어냄·대체됨 글(en·ko)
+const TK = makeT(KNOW_TEXTS, 'know');
 
 export const KNOW_KINDS = Object.freeze(['doc', 'log', 'record', 'review', 'code', 'db']);
 export const KNOW_K_DEFAULT = 5;
@@ -49,18 +52,19 @@ export function redact(s) {
 const SPEECH_START = /^\s*(?:>|(?:[-*]\s*)?(?:사용자(?:의)?\s*(?:말|발언|원문)|user\s*(?:said|:)|assistant\s*:|사람의 말|원문\s*:))/i;
 const SPEAKER = /(?:사용자|사람|user|assistant|요청자)\s*(?:\([^)]{0,55}\))?\s*[:：]/i;
 export const isSpeech = (line) => SPEECH_START.test(line) || SPEAKER.test(line) || /사용자의 말|직접\s*(?:말|인용)/.test(line);
-export const SPEECH_MASK = '[대화 인용 생략]';
+export const SPEECH_MASK = TK('ko', 'maskSpeech'); // ko 꼴(옛 이름). P423: 글은 lang으로(maskLine)
 // P371: 문서에 바꿀 문장을 옮긴 인용(줄에서 인용 바로 앞이 "ARCH(…):", "testing:", "BRIEF(정한 것):" 꼴)은 사람의 말이 아니라 워커가 쓴 글이라 가리지 않는다
 const DOC_LABEL = /(?:^|[\s(\-*·,])(?:ARCH|BRIEF|PLAN|README(?:\.ko)?(?:\.md)?|testing(?:\.md)?|CLAUDE\.md|CHANGELOG(?:\.md)?|help|K\d+|[A-Z]\d{1,2})(?:\s*\([^)]{0,40}\))?[^"“「]{0,12}[:：]\s*$/;
 export const docQuote = (line, at) => DOC_LABEL.test(String(line).slice(Math.max(0, at - 80), at));
 // 한 줄을 내보낼 꼴로: 말을 옮긴 줄은 통째로 가리고, 긴 따옴표 인용(15낱말 넘음)은 그 인용만 가린다(문서에 바꿀 문장 인용은 빼고). 비밀은 늘 가린다
-export function maskLine(line) {
+// P423: lang = 표시 글의 말(주지 않으면 ko: 옛 글 그대로)
+export function maskLine(line, lang = 'ko') {
   const s = String(line || '');
-  if (isSpeech(s)) return SPEECH_MASK;
+  if (isSpeech(s)) return TK(lang, 'maskSpeech');
   const r = redact(s);
-  return r.replace(/“[^”]*”|「[^」]*」|"[^"\n]*"/g, (q, at) => (q.split(/\s+/).length > 15 && !docQuote(r, at) ? '[인용 생략]' : q));
+  return r.replace(/“[^”]*”|「[^」]*」|"[^"\n]*"/g, (q, at) => (q.split(/\s+/).length > 15 && !docQuote(r, at) ? TK(lang, 'maskQuote') : q));
 }
-export const maskText = (text) => String(text || '').split('\n').map(maskLine).join('\n');
+export const maskText = (text, lang = 'ko') => String(text || '').split('\n').map((l) => maskLine(l, lang)).join('\n');
 
 // ---------- 덩어리 나누기 ----------
 const CHUNK_CHARS = 1400;
@@ -393,11 +397,11 @@ export function isTopic(r, { path: p = '', heading = '', body = '' }) {
   return mentions(segs, r) || mentions(heading, r) || mentions(sentence, r);
 }
 // 결과의 걷어냄 표시들. 원천이 걷은 날보다 앞서고(changed < at), 경계(cut)가 걷은 날 뒤이고, 이름이 주제일 때만
-export function retiredFlags(retired, src, chunk, cut = NO_CUT) {
+export function retiredFlags(retired, src, chunk, cut = NO_CUT, lang = 'ko') { // P423: lang = 꼬리표의 말
   const out = [];
   for (const r of retired || []) {
     if (!(r.at < cut) || !(src.changed < r.at)) continue;
-    if (isTopic(r, { path: src.path, heading: chunk.heading, body: chunk.body })) out.push(`걷어냄(${r.date}${r.pointer ? `, ${r.pointer}` : ''})`);
+    if (isTopic(r, { path: src.path, heading: chunk.heading, body: chunk.body })) out.push(TK(lang, 'flagRetired', { date: r.date, pointer: r.pointer }));
   }
   return out;
 }
@@ -450,4 +454,4 @@ export function supersededOf(entries, hit, cut = NO_CUT) {
   }
   return out;
 }
-export const supersededLine = (s) => `대체됨 → 지금: ${s.now}${s.pointer ? ` (${s.pointer})` : ''}${s.scope ? ` [${s.scope}]` : ''}`;
+export const supersededLine = (s, lang = 'ko') => TK(lang, 'supersededNow', { now: s.now, pointer: s.pointer, scope: s.scope }); // P423: lang

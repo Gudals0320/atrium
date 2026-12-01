@@ -1,6 +1,6 @@
 // P419 atrium 계약(cli-contract.mjs)의 사람 글 사전(영어 전환 U3): 동사마다 인자 꼴(args.<동사>)과 설명(does.<동사>), 관계 고르기 안내, 짧은 사용법의 줄들.
 // ko 값은 P419 전 VERBS·RELATION_HELP·permHelpLine·shortHelp 글 그대로다. 상한 수(글자 수·장 수)는 부르는 쪽이 vars(L)로 넘긴다(cli-contract를 부르면 고리가 생긴다).
-// en에만 있는 열쇠 reviveRule은 cli-contract REVIVE_RULE(한국어 상수)의 영어 꼴이다. 동료·know 규칙의 영어는 U2 사전(texts/brief.mjs)을 쓴다.
+// reviveRule은 cli-contract REVIVE_RULE의 원본이다(P423: 두 언어 모두 여기). 동료·know 규칙의 영어는 U2 사전(texts/brief.mjs)을 쓴다.
 // 하네스 bin 묶음(branch.mjs childBundle)에 import를 따라 들어가므로 상대 경로 모듈만 부른다.
 export const TEXTS = {
   en: {
@@ -72,6 +72,7 @@ export const TEXTS = {
     exits: 'Exit codes: 0 success, 1 the board refused or it failed, 2 wrong usage, 3 the wait time ran out (atrium wait again). Machine contract: atrium help --json. Details: atrium help --long',
   },
   ko: {
+    reviveRule: '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만).', // P423: cli-contract REVIVE_RULE의 원본
     'args.help': ['[--json]'],
     'does.help': '이 사용법. --json은 이 계약(동사, 인자, 출력, 종료 코드, 버전)',
     'args.prompt': ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--brief <파일>]', '[--no-review]', '[--timeout ms]', '[--json]'],

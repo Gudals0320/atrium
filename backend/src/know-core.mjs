@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KnowIndex, boardRowsOf, boardRowText } from './store-know.mjs';
-import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, gitOut } from './know-sources.mjs';
+import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, dbLabels, gitOut } from './know-sources.mjs';
 import { mdChunks, commentChunks, unitsIn, lex, ftsExpr, shortTerms, sectionExcerpt, maskLine, parsePointer, parseWhen, normalizeRetired, retiredFlags, normalizeSuperseded, supersededOf, supersededLine, redact,
   normLines, copyReason, NO_CUT, OPEN_LINES_MAX, KNOW_K_DEFAULT, KNOW_K_MAX, KNOW_KINDS, ALSO_MAX, dayOf, minuteOf, parseUnit } from './know-text.mjs';
 import { makeT } from './texts/index.mjs';
@@ -197,14 +197,14 @@ export function search(o, a = {}) {
     const body = f.rep.parts.map((p) => p.body).join('\n');
     const hit = { path: r.path, a: f.rep.sa, b: f.rep.sb, unit: r.unit, heading: f.rep.heading, body };
     const src = { path: r.path, changed: r.changed };
-    const flags = retiredFlags(conf.retired, src, hit, cut);
+    const flags = retiredFlags(conf.retired, src, hit, cut, lang);
     const sup = supersededOf(conf.superseded, hit, cut);
     if (sup.length) flags.unshift(T(lang, 'flagSuperseded'));
     if (cut < NO_CUT && r.changed >= cut) flags.push(T(lang, 'flagChangedAfter', { day: dayOf(r.changed) }));
     const also = r.origin === 'db' ? [] : f.others.slice(0, ALSO_MAX).map((s) => `${s.sa}-${s.sb}`);
     const res = { pointer, kind: r.kind, date: dayOf(r.changed), at: Math.round(r.changed), unit: r.unit || r.sunit || null,
-      ...(f.rep.heading && r.origin !== 'db' ? { heading: f.rep.heading.slice(0, 80) } : {}), flags, status: statusOf(sup), excerpt: ex.text,
-      ...(ex.line != null && r.origin !== 'db' ? { line: ex.line } : {}), ...(ex.caution ? { caution: r.origin === 'db' ? { text: ex.caution.text } : ex.caution } : {}), ...(also.length ? { also } : {}), ...(sup.length ? { notes: sup.map(supersededLine) } : {}) };
+      ...(f.rep.heading && r.origin !== 'db' ? { heading: f.rep.heading.slice(0, 80) } : {}), flags, status: statusOf(sup), excerpt: r.origin === 'db' ? dbLabels(ex.text, lang) : ex.text, // P423: 카드 글 칸 이름
+      ...(ex.line != null && r.origin !== 'db' ? { line: ex.line } : {}), ...(ex.caution ? { caution: r.origin === 'db' ? { text: dbLabels(ex.caution.text, lang) } : ex.caution } : {}), ...(also.length ? { also } : {}), ...(sup.length ? { notes: sup.map((s) => supersededLine(s, lang)) } : {}) };
     results.push(res); kept.push({ me, res });
     if (results.length >= k) break;
   }
@@ -266,7 +266,7 @@ export function open(o, a = {}) {
     const c = idx.commit(p.sha);
     if (c.length !== 1) throw kerr('not_found', c.length ? T(lang, 'errCommitAmbiguous') : T(lang, 'errCommitUnknown'));
     if (c[0].t >= cut) throw kerr('not_found', T(lang, 'errCommitAfter'));
-    return { command: 'open', pointer: `git:${c[0].sha.slice(0, 12)}`, text: `${c[0].sha.slice(0, 12)} ${minuteOf(c[0].t)} ${maskLine(c[0].subject)}` };
+    return { command: 'open', pointer: `git:${c[0].sha.slice(0, 12)}`, text: `${c[0].sha.slice(0, 12)} ${minuteOf(c[0].t)} ${maskLine(c[0].subject, lang)}` };
   }
   const src = idx.source(p.path);
   if (!src) throw kerr('not_found', T(lang, 'errSourceUnknown', { path: p.path }));
@@ -275,7 +275,7 @@ export function open(o, a = {}) {
   if (src.origin === 'db') {
     const v = boardRowText(o.dbFile, p.table, p.row);
     if (v == null) throw kerr('not_found', T(lang, 'errRowMissing'));
-    lines = (typeof v === 'string' ? v : decisionText(v)).replace(/\r\n/g, '\n').split('\n');
+    lines = (typeof v === 'string' ? v : decisionText(v, lang)).replace(/\r\n/g, '\n').split('\n');
   } else {
     const r = readText(path.join(o.root, src.path));
     if (!r || r.skip) throw kerr('not_found', T(lang, 'errFileMissing'));
@@ -285,10 +285,10 @@ export function open(o, a = {}) {
   if (a0 > lines.length) throw kerr('bad_request', T(lang, 'errRange', { lines: lines.length }));
   const from = Math.max(1, a0 - ctx); const to = Math.min(lines.length, b0 + ctx, from + OPEN_LINES_MAX - 1);
   const body = [];
-  for (let n = from; n <= to; n++) body.push(`${String(n).padStart(5)}  ${maskLine(lines[n - 1])}`);
+  for (let n = from; n <= to; n++) body.push(`${String(n).padStart(5)}  ${maskLine(lines[n - 1], lang)}`);
   const more = Math.min(lines.length, b0 + ctx) > to ? T(lang, 'openMore', { n: Math.min(lines.length, b0 + ctx) - to }) : '';
   const sup = supersededOf(configOf(o.root).superseded, { path: src.path, a: from, b: to, unit: src.unit, heading: '', body: lines.slice(from - 1, to).join('\n') }, cut);
-  return { command: 'open', pointer: p.type === 'db' ? src.path : `${src.path}:${from}-${to}`, kind: src.kind, date: dayOf(src.changed), status: statusOf(sup), text: body.join('\n') + more + (sup.length ? `\n${sup.map(supersededLine).join('\n')}` : '') };
+  return { command: 'open', pointer: p.type === 'db' ? src.path : `${src.path}:${from}-${to}`, kind: src.kind, date: dayOf(src.changed), status: statusOf(sup), text: body.join('\n') + more + (sup.length ? `\n${sup.map((s) => supersededLine(s, lang)).join('\n')}` : '') };
 }
 
 // 단위 나열. a: { unit, before, lang }
@@ -319,7 +319,7 @@ export function unit(o, a = {}) {
   for (const l of linked.slice(0, LINK_MAX)) items.push({ pointer: l.origin === 'db' ? l.path : `${l.path}:${l.a}-${l.b}`, kind: l.kind, date: dayOf(l.changed), at: l.changed, unit: u, how: l.n > 1 ? T(lang, 'howMentions', { n: l.n }) : T(lang, 'howMention') });
   const commits = idx.unitCommits(u).filter((c) => c.t < cut);
   const COMMIT_MAX = 40;
-  for (const c of commits.slice(-COMMIT_MAX)) items.push({ pointer: `git:${c.sha.slice(0, 12)}`, kind: 'commit', date: dayOf(c.t), at: c.t, unit: u, how: maskLine(c.subject).slice(0, 100) });
+  for (const c of commits.slice(-COMMIT_MAX)) items.push({ pointer: `git:${c.sha.slice(0, 12)}`, kind: 'commit', date: dayOf(c.t), at: c.t, unit: u, how: maskLine(c.subject, lang).slice(0, 100) });
   items.sort((x, y) => (x.own ? 0 : 1) - (y.own ? 0 : 1) || KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || x.at - y.at);
   return { command: 'unit', unit: u, before: a.before || null, results: items.map(({ at, own, ...x }) => x), more: { links: Math.max(0, linked.length - LINK_MAX), commits: Math.max(0, commits.length - COMMIT_MAX) } };
 }

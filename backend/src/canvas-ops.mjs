@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { NODE, SIZE_STEPS, SIZE_DIRS, SIZE_LEVELS, ASPECTS, parseStep, resolveSize, fitsAspect, matchAspect, stepSize, DEFAULT_ASPECT, dirOf, aspectOf, DOCK_CELL, GAP, EMPTY_REGION, AUTO_EMPTY_REGION, regionsOf, regionRect, slotInRegion, newRegionSlot, nearRegionSlot, freeSlot, separateRegions, splitSide, arrangeTree, overlaps, bbox, REGION_GAP, dockSpot, levelOf, NEW_NODE, NEW_NODE_STEP, groupFrames, separateGrouped, groupSlot } from './canvas.mjs';
 import { layout as layoutTree, normalize, leaves, isLeaf, fromLine, minSize, remove as removeLeaf, removeWithOuter, insertWithOuter, rootSizes, presetTree, presetSize, PRESETS, sideDir, dockVirtual, dockFit } from './dock-tree.mjs'; // P17: 분할 나무
 import { searchBoard, searchItems } from './search.mjs';
+import { boardLangOfBackend } from './lang.mjs'; // P423: 검색 결과 칸 이름은 판 언어
 import { clip } from './text.mjs';
 import { areaKey, parseArea, wsOfArea, isBoxKey, WT_EMPTY, withBoxes, nestedRegions, regionConflicts, settleBoxes, migrateBoxes, dockedAreas, visibleAnchors, workersPreset } from './worktree-areas.mjs'; // P27: 워크트리 영역. P35: 리포 영역 안의 상자. P68: 워크트리끼리 붙인 덩어리
 import { layoutRegions, linkWeights } from './region-layout.mjs'; // P31: 판 전체 정리의 영역 배치. P99: 다른 영역끼리의 연결 무게
@@ -1190,9 +1191,10 @@ export function searchQuery(b, p) {
     if (d && d.text) texts.push({ sessionId: r.session_id, field: 'output', text: d.text, t: r.t });
   }
   const limit = Math.min(50, Number(p.limit) || 20);
-  const sessionHits = searchBoard({ q, sessions: sums, workspaces, texts, limit });
+  const lang = boardLangOfBackend(b); // P423
+  const sessionHits = searchBoard({ q, sessions: sums, workspaces, texts, limit, lang });
   // 메모 노드와 칸반 카드(P6c, ARCH 4절 H2 "메모"). 고르면 그 메모·칸반 노드로 간다
-  const itemHits = searchItems({ q, memos: b.store.memos(), kanbans: b.store.kanbans(), limit });
+  const itemHits = searchItems({ q, memos: b.store.memos(), kanbans: b.store.kanbans(), limit, lang });
   const results = [...sessionHits, ...itemHits].sort((x, y) => y.score - x.score || String(x.name).localeCompare(String(y.name))).slice(0, limit);
   return { q, results };
 }

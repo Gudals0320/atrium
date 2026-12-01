@@ -220,7 +220,7 @@ export class Decisions {
     const question = oneLine(o.question);
     if (!question) throw apiError('bad_request', tx(lang, 'ask.err.noQuestion'));
     if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', tx(lang, 'ask.err.questionLong', { n: question.length, max: ASK_QUESTION_MAX }));
-    checkAgentText(question, tx(lang, 'field.question'), lang);
+    checkAgentText(question, 'question', lang); // P423: 열쇠(work.mjs what.*)
     const options = (Array.isArray(o.options) ? o.options : o.options == null ? [] : [o.options]).map(oneLine).filter(Boolean);
     if (options.length > ASK_OPTIONS_MAX) throw apiError('too_long', tx(lang, 'ask.err.tooManyOptions', { n: options.length, max: ASK_OPTIONS_MAX }));
     const longOpt = options.find((x) => x.length > ASK_OPTION_MAX);
@@ -278,7 +278,7 @@ export class Decisions {
     const question = oneLine(o.text ?? o.question);
     if (!question) throw apiError('bad_request', tx(lang, 'todo.err.noText'));
     if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', tx(lang, 'todo.err.textLong', { n: question.length, max: ASK_QUESTION_MAX }));
-    checkAgentText(question, tx(lang, 'field.todo'), lang);
+    checkAgentText(question, 'todo', lang);
     const cmds = (Array.isArray(o.cmds) ? o.cmds : o.cmds == null ? [] : [o.cmds]).map((x) => String(x ?? '').trim()).filter(Boolean);
     if (cmds.length > TODO_CMDS_MAX) throw apiError('too_long', tx(lang, 'todo.err.tooManyCmds', { n: cmds.length, max: TODO_CMDS_MAX }));
     const longCmd = cmds.find((x) => x.length > TODO_CMD_MAX);
@@ -294,7 +294,7 @@ export class Decisions {
       if (p.far) throw apiError('bad_request', tx(lang, 'todo.err.farDate', { v: p.far }));
       later = oneLine(o.later);
       if (later.length > TODO_LATER_TEXT_MAX) throw apiError('too_long', tx(lang, 'todo.err.condLong', { n: later.length, max: TODO_LATER_TEXT_MAX }));
-      if (p.cond) checkAgentText(p.cond, tx(lang, 'field.cond'), lang);
+      if (p.cond) checkAgentText(p.cond, 'condition', lang);
       kind = 'later'; wakeAt = p.wakeAt ?? null; cond = p.cond ?? null;
     }
     const timing = timingArg(o, lang); // P295: --wait(now) | --no-wait(next)

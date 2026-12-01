@@ -93,7 +93,7 @@ export class LaneContract {
         let abs = typeof e === 'object' && e.abs ? String(e.abs) : ref;
         if (!path.isAbsolute(abs)) abs = path.resolve((s.rt && s.rt.cwd) || s.cwd || where.main, abs);
         let f;
-        try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', tl(lang, 'evBadFile', { msg: String(x.message) })); } // 검사는 done --record와 같다. P513: records 글 그대로, ko만 낱말 바꿔치기(사전)
+        try { [f] = checkRecordFiles([abs], where.roots, { lang }); } catch (x) { throw err(x.code || 'bad_request', tl(lang, 'evBadFile', { msg: String(x.message) })); } // 검사는 done --record와 같다. P513: records 글 그대로, ko만 낱말 바꿔치기(사전)
         if (!f.bytes || blankFile(f.src)) throw err('bad_request', tl(lang, 'evBlank', { path: abs }));
         if (inside(f.src, where.main) && !underOtherTree(f.src, where.main)) return { kind: 'file', ref: slash(path.relative(where.main, f.src)), note }; // 주 체크아웃 안(.atrium/records 포함, 다른 작업 트리 밖): 상대 경로
         copies.push({ op: i, k, file: f, crit: String(op.id) });

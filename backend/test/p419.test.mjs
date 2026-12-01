@@ -220,7 +220,7 @@ test('P419 판이 짓는 글: 언어를 주면 그 언어, 주지 않으면 P419
 });
 
 test('P419 사전: ko 열쇠는 en에도 있고, en에만 있는 열쇠는 한국어가 다른 단위의 상수를 그대로 쓰는 것뿐', () => {
-  const enOnly = { child: [], contract: ['reviveRule'], board: ['relWord.peer', 'relWord.none', 'relWord.sub', 'relWord.auto'] };
+  const enOnly = { child: [], contract: [] /* P423: reviveRule은 ko도 사전에(REVIVE_RULE 원본) */, board: ['relWord.peer', 'relWord.none', 'relWord.sub', 'relWord.auto'] };
   for (const [name, T, extra] of [['child', CHILD, enOnly.child], ['child-help', HELP, []], ['contract', CONTRACT, enOnly.contract], ['board-cli', BOARD_CLI, enOnly.board]]) {
     const ko = Object.keys(T.ko), en = Object.keys(T.en);
     assert.deepEqual(ko.filter((k) => !en.includes(k)), [], name + ': ko에만 있는 열쇠');

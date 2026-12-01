@@ -195,7 +195,7 @@ export class AgentVerbs {
     const text = o.text == null ? '' : String(o.text);
     if (!text.trim()) throw apiError('bad_request', tb(lang, 'avNoText'));
     if (text.length > TEXT_MAX) throw apiError('bad_request', tb(lang, 'avTooLong', { n: text.length, max: TEXT_MAX }));
-    checkAgentText(text); // P180: 판 알림 머리로 시작할 수 없다
+    checkAgentText(text, 'message', lang); // P180: 판 알림 머리로 시작할 수 없다. P423: 부른 세션의 언어
     // P180: 일 하위에게 가는 글은 일 단위(머리를 붙인다). 자기에게서 열린 시도를 가진 하위에게는 이어지는 지시(보통 글). --now·동료·독립은 옛 그대로
     const U = this.units();
     const plan = U ? U.plan(caller, t, { now: !!o.now }) : { kind: 'plain' };

@@ -253,6 +253,10 @@ ${features}
     backendSpawnFailed: ({ nodePath, code }) => `Could not start the backend (${nodePath}): ${code}`,
     backendNotStarted: ({ why, log }) => `The backend did not start${why != null ? `: ${why}` : ''}. Log: ${log}`,
     backendStartFailedLog: ({ message }) => `Backend failed to start: ${message}`,
+    // P423: 다른 곳에 묶인 대화 표시(convos.mjs·codex-convos.mjs label의 영어 꼴, 창 lib/sidebar.js bindingText와 같은 판단)
+    bindTerminal: ({ pid }) => `terminal · pid ${pid}`, bindDesktop: 'desktop app', bindDesktopOpen: 'desktop app · open', bindDesktopArchived: 'desktop app · archived',
+    bindCodexOpen: 'Codex · open', bindCodexApp: 'Codex app', bindCodexAppOpen: 'Codex app · open',
+    bindMaybe: ({ why }) => `may be in use elsewhere · ${why}`, bindSrcUnknown: 'cannot tell where it runs', bindJustWritten: 'recent activity seen',
   },
   ko: {
     help: ({ features }) => `atrium [--dev] [--json] <명령>
@@ -487,5 +491,8 @@ ${features}
     backendSpawnFailed: ({ nodePath, code }) => `백엔드를 시작하지 못했습니다 (${nodePath}): ${code}`,
     backendNotStarted: ({ why, log }) => `백엔드가 시작되지 않았습니다${why != null ? `: ${why}` : ''}. 로그: ${log}`,
     backendStartFailedLog: ({ message }) => `백엔드를 시작하지 못했습니다: ${message}`,
+    bindTerminal: ({ pid }) => `터미널 · pid ${pid}`, bindDesktop: '데스크톱 앱', bindDesktopOpen: '데스크톱 앱 · 열려 있음', bindDesktopArchived: '데스크톱 앱 · 보관됨',
+    bindCodexOpen: 'Codex · 열려 있음', bindCodexApp: 'Codex 앱', bindCodexAppOpen: 'Codex 앱 · 열려 있음',
+    bindMaybe: ({ why }) => `다른 곳에서 사용 중일 수 있음 · ${why}`, bindSrcUnknown: '실행 위치 확인 불가', bindJustWritten: '최근 활동 감지',
   },
 };

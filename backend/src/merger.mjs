@@ -939,7 +939,7 @@ export class Merger {
     const src = mu.source ? st.getUnit(mu.source) : null; const tr = src ? st.lastTryOfUnit(src.id) : null;
     const child = m.childId ? this.b.sessions.get(m.childId) : null;
     const text = String((tr && tr.doneText) || '');
-    const rl = src ? recordLines(src.records) : [];
+    const rl = src ? recordLines(src.records, this.mergerLang(m.key)) : []; // P423: merger가 받는 글이라 merger 언어
     const plan = src ? this.recordedPlan(m) : null; // 잠든 워커를 다시 판정하지 않는다: 붙잡힌 병합 일에 적힌 브랜치·끝 커밋·워크트리로
     if (src) this.units.laneTouch(src.id);
     if (plan) {

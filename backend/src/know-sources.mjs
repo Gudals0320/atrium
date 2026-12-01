@@ -10,6 +10,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { ownerOfPath, ownerOfName, unitsIn, redact } from './know-text.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P423: 카드 글 칸 이름(en·ko)
+const TK = makeT(KNOW_TEXTS, 'know');
 
 export const MAX_BYTES = 1024 * 1024; // 이보다 큰 파일은 넣지 않는다
 export const MAX_FILES = 60000;
@@ -118,11 +121,21 @@ export const ownerOf = (rel) => ownerOfPath(rel);
 // ---------- 판 DB 행 → 원천 ----------
 const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 // 결정·할 일 카드의 글. 사람의 답은 "사용자: …" 줄로 넣는다(색인으로는 찾되 발췌·열기에서는 가려진다)
-export function decisionText(r) {
+// P423: lang = 칸 이름의 말. 색인은 ko로 짓고(값이 굳는다) 열기(know open)는 부른 세션의 말로 다시 짓는다. 발췌는 dbLabels로 바꾼다
+export function decisionText(r, lang = 'ko') {
+  const L = (k) => TK(lang, k);
   const opts = Array.isArray(json(r.options)) ? json(r.options) : [];
   const cmds = Array.isArray(json(r.cmds)) ? json(r.cmds) : [];
-  return [r.question, ...(opts.length ? [`보기: ${opts.join(' | ')}`] : []), ...(r.why ? [`맥락: ${r.why}`] : []), ...cmds.map((c) => `명령: ${c}`),
-    ...(r.answer ? String(r.answer).split('\n').map((l) => `사용자: ${l}`) : [])].filter(Boolean).join('\n');
+  return [r.question, ...(opts.length ? [`${L('dbOptions')}: ${opts.join(' | ')}`] : []), ...(r.why ? [`${L('dbContext')}: ${r.why}`] : []), ...cmds.map((c) => `${L('dbCommand')}: ${c}`),
+    ...(r.answer ? String(r.answer).split('\n').map((l) => `${L('dbUser')}: ${l}`) : [])].filter(Boolean).join('\n');
+}
+// P423: 색인에 든 카드 글(ko 칸 이름)의 발췌를 lang 말로: 줄 머리(발췌 첫머리, 이은 줄 ⏎ 뒤, 잘린 앞 …)의 칸 이름만 바꾼다
+const DB_KEYS = ['dbOptions', 'dbContext', 'dbCommand', 'dbUser'];
+const DB_HEAD = new RegExp(`(^|⏎ |…)(${DB_KEYS.map((k) => TK('ko', k)).join('|')}): `, 'g');
+export function dbLabels(text, lang = 'ko') {
+  if (lang === 'ko' || !text) return text;
+  const to = Object.fromEntries(DB_KEYS.map((k) => [TK('ko', k), TK(lang, k)]));
+  return String(text).replace(DB_HEAD, (m, pre, w) => `${pre}${to[w]}: `);
 }
 // boardRowsOf 결과 → [{ path, kind: 'db', born, changed, unit, heading, text }]
 export function boardSources(rows) {

@@ -61,14 +61,14 @@ export function attachFeatures(b, { timers = true } = {}) {
   f.omoModels = b.cfg.omoCommand ? omoModels({ command: b.cfg.omoCommand, fallback: HARNESSES.omo.models }) : null;
   f.launchers = new Launchers({ store, broadcast, gateway: b.cfg.legacyGateway || {}, codexModels: f.codexModels, agyModels: f.agyModels, piModels: f.piModels, omoModels: f.omoModels, log: (m) => b.log(m) }); // 처음 켤 때 옛 새 세션 기본값과 옛 목록을 옮긴다. P255: 모델 연결은 걷어 냈다(옛 meta connections는 읽지 않는다)
   if (f.launchers.migrated) b.log(`launchers migrated to v2 (${f.launchers.migrated.oldBoard ? 'old board' : 'new board'}): favorites ${f.launchers.migrated.favorites.join(',')}`);
-  f.outputs = new Outputs({ cfg: b.cfg, store, resolve: (r) => b.resolve(r), hooked: (s) => b.hooked(s), transcriptOf, readMessages, workspaceName: wsName, apiError });
+  f.outputs = new Outputs({ cfg: b.cfg, store, resolve: (r) => b.resolve(r), hooked: (s) => b.hooked(s), transcriptOf, readMessages, workspaceName: wsName, apiError, lang: () => boardLang(b) }); // P423: 저장 문서 머리는 판 언어
   f.thread = new ThreadLog({
     store, broadcast,
     runtimeOf: (sessionId) => { const s = b.sessions.get(sessionId); if (!s) return null; const d = deriveState(s.rt); return { state: d.state, turn: s.rt.turn, lastAnswer: s.rt.lastAnswer, error: d.error || s.rt.lastError, answerSource: s.rt.answerSource || null }; },
   });
   f.memos = new Memos({ store, broadcast, resolveWorkspace: (r) => b.resolveWorkspace(r), occupied, place, apiError });
   f.kanbans = new Kanbans({
-    store, broadcast, resolveWorkspace: (r) => b.resolveWorkspace(r), occupied, place, apiError, resolveSession: (r) => b.resolve(r),
+    store, broadcast, resolveWorkspace: (r) => b.resolveWorkspace(r), occupied, place, apiError, resolveSession: (r) => b.resolve(r), lang: () => boardLang(b), // P423: 기본 제목·열 이름
     sessionCard: (sessionId) => {
       const s = b.sessions.get(sessionId);
       if (!s) { const row = store.getSession(sessionId); return { open: false, sessionId, name: row ? row.name : null, closedAt: row ? row.closedAt : null }; }

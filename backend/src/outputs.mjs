@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isSyntheticUserText } from './transcript.mjs';
+import { textError, textOf } from './text-error.mjs'; // P423: 문서 머리·오류 글 사전(items)
 
 export const LONG_ANSWER_CHARS = 80; // 참고 제품: 약 80자 또는 세 문단을 넘으면 "출력 보기"
 export const LONG_ANSWER_PARAGRAPHS = 3;
@@ -62,18 +63,20 @@ const stamp = (t) => { const d = new Date(t); const p = (n) => String(n).padStar
 export function outputFileName({ session, turn, at }) { return `${safeName(session, 'session')}-t${turn}-${stamp(at || Date.now())}.md`; }
 
 // 저장할 문서 글: 머리(세션, 워크스페이스, 턴, 시각, 지시)와 답 본문
-export function renderMarkdown({ session, workspace, cwd, turn, prompt, answer, answerAt, source }) {
+// P423: lang = 문서 머리의 말(저장할 때의 판 언어, 주지 않으면 ko: 옛 글 그대로)
+export function renderMarkdown({ session, workspace, cwd, turn, prompt, answer, answerAt, source, lang = 'ko' }) {
+  const L = (k, v) => textOf(lang, 'items.' + k, v);
   const quote = (s) => String(s || '').split('\n').map((l) => `> ${l}`).join('\n');
-  const head = [`# @${session} 턴 ${turn}`, '', `- 프로젝트: ${workspace || '-'}`, `- 폴더: ${cwd || '-'}`, `- 완료 시각: ${answerAt ? new Date(answerAt).toLocaleString() : '-'}`, `- 출처: ${source === 'screen' ? "터미널 화면에서 가져온 응답" : '대화 기록'}`];
+  const head = [L('mdHead', { session, turn }), '', `- ${L('mdProject')}: ${workspace || '-'}`, `- ${L('mdFolder')}: ${cwd || '-'}`, `- ${L('mdDoneAt')}: ${answerAt ? new Date(answerAt).toLocaleString(lang === 'ko' ? undefined : 'en-US') : '-'}`, `- ${L('mdSource')}: ${source === 'screen' ? L('mdSourceScreen') : L('mdSourceTranscript')}`];
   return `${head.join('\n')}
 
-## 요청
+## ${L('mdRequest')}
 
-${prompt ? quote(prompt) : '(알 수 없음)'}
+${prompt ? quote(prompt) : L('mdUnknown')}
 
-## 응답
+## ${L('mdAnswer')}
 
-${answer || "(응답 없음)"}\n`;
+${answer || L('mdNoAnswer')}\n`;
 }
 
 // 백엔드에 붙는 부분. ctx: { cfg, store, resolve(ref), summary(s), hooked(s), transcriptOf(s), readMessages(file), workspaceName(key), apiError }
@@ -100,7 +103,7 @@ export class Outputs {
     const s = c.resolve(p.session);
     const { source, turns } = this.turnsOf(s);
     const t = pickTurn(turns, p.turn);
-    if (p.turn != null && !t) throw c.apiError('not_found', `응답 기록을 찾을 수 없습니다: ${p.turn}(턴 ${turns.length}개)`);
+    if (p.turn != null && !t) throw textError('not_found', 'items.outTurnNotFound', { turn: p.turn, n: turns.length }); // P423
     return {
       sessionId: s.sessionId, name: s.name, workspaceKey: s.workspaceKey || null, workspace: c.workspaceName(s.workspaceKey), source,
       turnCount: turns.length,
@@ -115,12 +118,12 @@ export class Outputs {
     const s = c.resolve(p.session);
     const { source, turns } = this.turnsOf(s);
     const t = pickTurn(turns, p.turn);
-    if (!t || !t.answer) throw c.apiError('not_found', p.turn != null ? `응답 기록이 없거나 내용이 없습니다: ${p.turn}` : "저장할 응답이 없습니다.");
+    if (!t || !t.answer) throw p.turn != null ? textError('not_found', 'items.outTurnEmpty', { turn: p.turn }) : textError('not_found', 'items.outNothing'); // P423
     const wsName = c.workspaceName(s.workspaceKey) || 'board';
     const dir = path.join(c.cfg.dataDir, 'outputs', safeName(wsName));
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, outputFileName({ session: s.name, turn: t.turn, at: t.answerAt }));
-    const text = renderMarkdown({ session: s.name, workspace: wsName, cwd: s.cwd, turn: t.turn, prompt: t.prompt, answer: t.answer, answerAt: t.answerAt, source });
+    const text = renderMarkdown({ session: s.name, workspace: wsName, cwd: s.cwd, turn: t.turn, prompt: t.prompt, answer: t.answer, answerAt: t.answerAt, source, lang: c.lang ? c.lang() : 'ko' }); // P423: 판 언어
     fs.writeFileSync(file, text, 'utf8');
     c.store.addEvent(s.sessionId, 'output_saved', { turn: t.turn, file, bytes: Buffer.byteLength(text) });
     return { saved: true, file, turn: t.turn, bytes: Buffer.byteLength(text), dir };
