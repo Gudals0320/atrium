@@ -353,7 +353,6 @@ export class Decisions {
     if (!text) throw apiError('bad_request', '답을 입력하세요.');
     if (text.length > ASK_ANSWER_MAX) throw apiError('too_long', `답이 너무 깁니다(${text.length}자, ${ASK_ANSWER_MAX}자까지).`);
     const via = this.viaOf(c);
-    if (d.lane && this.b.plans && this.b.plans.contract) this.b.plans.contract.checkAgree(d, text); // P503: 지난 계약의 합의 카드면 닫고 거절(stale_agree)
     const tm = this.pickTiming(d, p, s); // P295: 보내는 때
     const r = this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() });
     if (!r) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
@@ -362,7 +361,6 @@ export class Decisions {
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
     try { if (this.b.touch) this.b.touch(s); } catch {}
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: d.options.includes(text), auto: d.auto, timing: tm.timing, timingBy: tm.by });
-    if (d.lane && this.b.plans && this.b.plans.contract) try { this.b.plans.contract.agreeByCard(d, text, via); } catch (e) { this.b.log('lane agree error', e && e.stack); } // P503: 합의 카드의 "합의" → doc.agreed(답은 아래 길대로 관리자에게)
     const f = this.settle(s.sessionId);
     this.changed();
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;
@@ -372,9 +370,9 @@ export class Decisions {
   claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
   unclaim(id) { if (this.claims) this.claims.delete(Number(id)); }
   // 판이 만드는 결정 카드(그 세션의 카드 목록에 뜬다. 에이전트 상한에 세지 않는다) → 카드
-  boardCard(sessionId, { question, options = [], why = null, lane = null } = {}) { // P503: lane(레인 합의 카드)
+  boardCard(sessionId, { question, options = [], why = null } = {}) {
     const s = this.b.sessions.get(sessionId);
-    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now(), lane });
+    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now() });
     this.b.store.addEvent(sessionId, 'decision_ask', { id: d.id, by: 'board' });
     if (s) this.push(s, d);
     this.changed();

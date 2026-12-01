@@ -32,7 +32,7 @@ import { envVar, terminalSessionVar } from '../src/config.mjs';
 import { shortHelp, contractJson, VERB_NAMES, RELATION_HELP, PEER_RULE_SHORT, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
-import { PLAN_HELP, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, proposeLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
+import { PLAN_HELP, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
 
 // P181: 하위에게 일을 맡긴 뒤의 안내(폴링하지 않고 턴을 끝낸다)
 const HAND_OFF = '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.';
@@ -782,7 +782,7 @@ async function planVerb() {
   if (req.action === 'show' || req.action === 'list') body.all = req.all;
   if (req.action === 'new') body.name = req.name;
   if (req.action === 'owner') body.owner = req.owner;
-  if (req.action === 'status') { body.status = req.status; if (req.why !== undefined) body.why = req.why; } // P503
+  if (req.action === 'status') body.status = req.status;
   if (req.action === 'drive') body.on = req.on; // P501
   if (req.action === 'op') body.ops = req.ops.map((o) => (o.evidence ? { ...o, evidence: o.evidence.map((e) => ({ ref: e, abs: path.resolve(e) })) } : o)); // P503: 근거는 글 그대로와 이 폴더 기준 절대 경로(판이 일 ID인지 파일인지 가린다)
   if (req.action === 'export') body.format = req.format;
@@ -806,7 +806,6 @@ async function planVerb() {
   if (req.action === 'export') return say(x.format === 'md' ? x.text.replace(/\n$/, '') : JSON.stringify(x.doc, null, 2));
   if (req.action === 'log') return logLines(x).forEach((l) => say(l));
   if (req.action === 'import') return importLines(x).forEach((l) => say(l));
-  if (req.action === 'propose') return proposeLines(x).forEach((l) => say(l)); // P503
   return writeLines(x, req).forEach((l) => say(l));
 }
 

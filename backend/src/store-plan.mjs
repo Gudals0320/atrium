@@ -5,6 +5,7 @@
 // plan_log: 바뀜 기록(누가 user | 세션 이름, 어디서 pc | remote | agent | foryou | import, 무엇 op, 대상 ref, 요약, manager 1 관리자 | 0 관리자 아닌 세션 | 비어 있음 사람).
 //   레인마다 최근 keep줄.
 // 옮기기: CREATE TABLE IF NOT EXISTS라 옛 board.db에는 빈 표가 생긴다. SQL은 store.mjs와 store-*.mjs에만 둔다(ARCH 5절 "저장소").
+import { RETIRED_KEYS } from './plan.mjs';
 export const PLAN_KEEP_MS = 30 * 24 * 3600 * 1000;
 
 export const PLAN_SCHEMA = `
@@ -21,7 +22,9 @@ CREATE TABLE IF NOT EXISTS lane_makers (plan_id INTEGER NOT NULL, session_id TEX
 //   plan_drive: 켠 레인의 깨우기 기록(lane-drive.mjs, JSON: 모인 바뀜, 재촉 서명, 멈춤, 관리자 없음). 판을 다시 켜도 이어진다
 export const PLAN_COLUMNS = { plans: { drive: 'INTEGER' } };
 
-const planRow = (r) => (r ? { drive: r.drive === 1, planId: Number(r.plan_id), wsKey: r.ws_key, no: Number(r.no), name: r.name, status: r.status, doc: JSON.parse(r.doc), rev: Number(r.rev), owner: r.owner_session ?? null, createdBy: r.created_by ?? null, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by ?? null, deletedAt: r.deleted_at ?? null } : null);
+// P509: 걷은 계약 칸(bounds·nextBound·stop·agreed)은 읽을 때 버린다. 칸이 없는 문서는 그대로이고, 있던 문서는 다음에 문서를 쓸 때 칸 없이 저장된다
+const docOf = (s) => { const d = JSON.parse(s); for (const k of RETIRED_KEYS) if (d && k in d) delete d[k]; return d; };
+const planRow = (r) => (r ? { drive: r.drive === 1, planId: Number(r.plan_id), wsKey: r.ws_key, no: Number(r.no), name: r.name, status: r.status, doc: docOf(r.doc), rev: Number(r.rev), owner: r.owner_session ?? null, createdBy: r.created_by ?? null, createdAt: r.created_at, updatedAt: r.updated_at, updatedBy: r.updated_by ?? null, deletedAt: r.deleted_at ?? null } : null);
 const logRow = (r) => ({ id: Number(r.id), planId: Number(r.plan_id), wsKey: r.ws_key, at: r.at, by: r.by, via: r.via ?? null, op: r.op, ref: r.ref ?? null, summary: r.summary, rev: Number(r.rev), manager: r.manager == null ? null : !!r.manager });
 
 export function installPlans(Store) {

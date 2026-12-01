@@ -318,7 +318,7 @@ const OLD_DOCS = [
       { code: 'M1', title: '시작', purpose: '틀', doneWhen: '모두 됨\n두 줄', state: 'done', doneAt: 1700000000000, items: [{ id: 'M1.1', text: '가', note: null, who: 'head', done: { at: 1, by: 'lead', via: 'agent' }, snoozeUntil: null }] },
       { code: 'M2', title: '둘', purpose: null, doneWhen: null, state: 'open', doneAt: null, items: [{ id: 'M2.1', text: '나', note: '메모\n둘', who: 'user', done: null, snoozeUntil: 1900000000000 }, { id: 'M2.3', text: '다', who: 'head', done: true }] },
     ], nextItem: { M1: 2, M2: 5 } },
-  { version: 1, goal: '계약', metrics: [], focus: 'M1', bounds: [{ id: 'b1', kind: 'out', text: '안 함', why: '범위', vetoed: null }], nextBound: 2, stop: '멈춤', agreed: { at: 1, by: 'user', rev: 3 },
+  { version: 1, goal: '계약', metrics: [], focus: 'M1', // P509: 계약 칸(bounds·nextBound·stop·agreed)은 걷어 표본에서 뺐다(그 칸이 든 문서는 p509 시험이 본다)
     milestones: [{ code: 'M1', title: '하나', purpose: null, doneWhen: null, state: 'open', doneAt: null, items: [{ id: 'M1.1', text: '가', note: null, who: 'head', done: null, snoozeUntil: null, from: 'M1.c1' }],
       criteria: [{ id: 'M1.c1', text: '가', check: 'x', who: 'head', state: 'pass', evidence: [{ kind: 'file', ref: 'a.md', note: null }], by: 'v', at: 2, self: false, note: null }, { id: 'M1.c2', text: '나', check: 'y', who: 'head', state: 'open', evidence: [], by: null, at: null, self: false, note: null }] }],
     nextItem: { M1: 2 }, nextCrit: { M1: 3 } },
@@ -330,9 +330,9 @@ test('P507 C5 옛 문서: 사람 몫 기준이 없는 문서의 가져오기·�
     const a = OLD.validatePlanDoc(JSON.stringify(raw)), b = validatePlanDoc(JSON.stringify(raw));
     assert.equal(JSON.stringify(b), JSON.stringify(a), '가져온 문서');
     assert.equal(planMarkdown(b, { name: 'w · 수집' }), OLD.planMarkdown(a, { name: 'w · 수집' }), 'Markdown');
-    for (const all of [false, true]) assert.deepEqual(showLines(X({ planSummary }, b, all)), OLDCLI.showLines(X(OLD, a, all)), '보기 글 all=' + all);
+    for (const all of [false, true]) assert.deepEqual(showLines(X({ planSummary }, b, all)), OLDCLI.showLines(X(OLD, a, all)).filter((l) => !l.startsWith('합의  ')), '보기 글 all=' + all); // P509: 기준이 있는 레인의 "합의  전" 줄은 걷었다
     assert.equal(progressSig({ status: 'active', doc: b }), OLDLD.progressSig({ status: 'active', doc: a }), '진행 서명');
-    const ops = [{ op: 'ms', code: 'M9', title: '새' }, { op: 'itemAdd', ms: 'M9', text: '가' }, { op: 'crit', code: 'M9', text: '관리자 기준', check: 'x' }, { op: 'block', id: 'M9.c1', note: 'n' }, { op: 'critReopen', id: 'M9.c1' }, { op: 'critEdit', id: 'M9.c1', text: '고침', why: 'w' }, { op: 'ms', code: 'M9', newCode: 'M8' }, { op: 'msRm', code: 'M8', why: 'w' }]; // 합의한 표본도 있어 까닭을 준다
+    const ops = [{ op: 'ms', code: 'M9', title: '새' }, { op: 'itemAdd', ms: 'M9', text: '가' }, { op: 'crit', code: 'M9', text: '관리자 기준', check: 'x' }, { op: 'block', id: 'M9.c1', note: 'n' }, { op: 'critReopen', id: 'M9.c1' }, { op: 'critEdit', id: 'M9.c1', text: '고침', why: 'w' }, { op: 'ms', code: 'M9', newCode: 'M8' }, { op: 'msRm', code: 'M8', why: 'w' }]; // (P509: why는 이제 읽지 않는다. 옛 코드와 같은 결과인지 본다)
     const ctx = { now: 7, actor: AG };
     assert.equal(JSON.stringify(applyPlanOps(b, ops, ctx).doc), JSON.stringify(OLD.applyPlanOps(a, ops, ctx).doc), '옛 연산 결과');
     assert.deepEqual(writeLines({ ok: true, rev: 5, changed: applyPlanOps(b, ops, ctx).results, log: ['x'], manager: true, plan: { doc: b } }, { action: 'op', ops }), OLDCLI.writeLines({ ok: true, rev: 5, changed: OLD.applyPlanOps(a, ops, ctx).results, log: ['x'], manager: true, plan: { doc: a } }, { action: 'op', ops }));

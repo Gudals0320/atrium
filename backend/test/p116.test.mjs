@@ -102,7 +102,7 @@ const events = (b, kind) => b.store.db.prepare('SELECT * FROM link_events').all(
 
 // ---------- 계약과 사용법 ----------
 test('P116 계약: 계약 2, 동사 prompt·wait·read(인자·출력 모양), 종료 코드 3(기다리는 시간이 끝남), 사용법에 다른 에이전트에게는 atrium prompt로만', () => {
-  assert.equal(CONTRACT_VERSION, 16); // P396: schedule로 15. // P384: answer로 14. // P380: prompt --raw로 13. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. // P292: todo로 8. P284: 7. P269: 6. P249: 5. P185: rig 자리로 4 // P156
+  assert.equal(CONTRACT_VERSION, 16); // P509·P510: 레인 계약·검증 봇을 걷어 16. // P396: schedule로 15. // P384: answer로 14. // P380: prompt --raw로 13. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. // P292: todo로 8. P284: 7. P269: 6. P249: 5. P185: rig 자리로 4 // P156
   for (const v of ['prompt', 'wait', 'read']) assert.ok(VERB_NAMES.includes(v), v);
   const by = Object.fromEntries(VERBS.map((v) => [v.name, v]));
   assert.deepEqual(by.prompt.args, ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--brief <파일>]', '[--no-review]', '[--timeout ms]', '[--json]']); // P510: --brief·--no-review. P500: --item·--plan(더하기만). P380: --raw. P248: --steer(= --now). P143: --now, P194: --case, P237: --talk(더하기만 해 계약은 그대로)
