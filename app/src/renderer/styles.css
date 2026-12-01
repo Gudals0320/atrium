@@ -3432,6 +3432,46 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-toast.has-action { display: flex; align-items: center; gap: 12px; }
 .mt-toast-act { flex: none; border: 1px solid var(--accent-line); background: transparent; color: var(--accent-2); border-radius: 6px; padding: 2px 10px; font: inherit; font-size: 12.5px; cursor: pointer; pointer-events: auto; }
 
+/* P415: 설정 › 토큰 사용량(Tokens.jsx). 움직임 없음(막대는 너비·높이만) */
+.mt-tok { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mt-tok-bar-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mt-tok-when { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mt-tok-progress { height: 4px; border-radius: 2px; background: var(--panel-3); overflow: hidden; }
+.mt-tok-progress > b { display: block; height: 100%; background: var(--chrome-text-2); }
+.mt-tok-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--chrome-text-3); }
+.mt-tok-note.bad { color: var(--bad); }
+.mt-tok-foot { margin: 4px 0 0; font-size: 11.5px; }
+.mt-tok-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 6px; }
+.mt-tok-tile { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--panel-line); min-width: 0; }
+.mt-tok-tile > span { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-tok-tile > b { font: 700 16px/1.2 var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mt-tok-tile.main > b { font-size: 17px; }
+.mt-tok-daily { display: flex; align-items: flex-end; gap: 3px; height: 92px; padding: 6px 2px 0; border-bottom: 1px solid var(--panel-line); }
+.mt-tok-day { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; }
+.mt-tok-col { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; min-height: 0; }
+.mt-tok-col > i { display: block; }
+.mt-tok-dlabel { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--dim); white-space: nowrap; }
+.mt-tok-daily .mt-tok-day:not(:first-child):not(:last-child):not(:nth-last-child(7n+1)) .mt-tok-dlabel { display: none; }
+.mt-tok-daily + * { margin-top: 14px; }
+.mt-tok-kind h5 { display: flex; align-items: center; gap: 7px; margin: 4px 0 6px; font-size: 13.5px; font-weight: 700; color: var(--text); }
+.mt-tok-kind h5 > .dim { margin-left: 6px; font-weight: 400; font-size: 12px; }
+.mt-tok-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.mt-tok-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12.5px; }
+.mt-tok-table th, .mt-tok-table td { padding: 4px 6px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-tok-table thead th { font-weight: 600; font-size: 11px; line-height: 1.2; color: var(--dim); border-bottom: 1px solid var(--panel-line); white-space: normal; overflow: visible; vertical-align: bottom; word-break: keep-all; }
+.mt-tok-table th:first-child { text-align: left; width: 23%; }
+.mt-tok-table .mt-tok-share { width: 9%; }
+.mt-tok-table tbody tr { border-bottom: 1px solid var(--panel-line); }
+.mt-tok-table tbody tr:last-child { border-bottom: 0; }
+.mt-tok-name { font-weight: 500; color: var(--text); }
+.mt-tok-name > span { overflow: hidden; text-overflow: ellipsis; }
+.mt-tok-row.sum th, .mt-tok-row.sum td { font-weight: 700; }
+.mt-tok-table.grand { margin-top: 2px; border-top: 2px solid var(--panel-line-2); }
+.mt-tok-table.grand thead { visibility: collapse; }
+.mt-tok-num, .mt-tok-rate { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.mt-tok-rate.none { color: var(--dim); }
+.mt-tok-bar { display: inline-block; width: 100%; height: 6px; border-radius: 3px; background: var(--panel-3); vertical-align: middle; overflow: hidden; }
+.mt-tok-bar > b { display: block; height: 100%; background: var(--chrome-text-2); }
 /* P502: 목표 판 항목의 일 칩(@세션 · 상태), 다시 엶 표, 레인 멈춤·관리자 없음 표, 깨우기 스위치, 목표 레인 카드.
    색은 판의 상태 색을 따른다: 일하는 중 주황(--st-working), 사람이 볼 것 노랑(--attn, 내 차례·응답 필요와 같은 값), 문제(--st-error), 끝남 흐림(글색만 낮춤, opacity 없음).
    바탕은 채우지 않는다(테두리와 글색). 칩은 글 뒤 같은 줄에 두고(flex-wrap) 글이 길면 글이 먼저이고 칩이 다음 줄 오른쪽으로 내려간다 */

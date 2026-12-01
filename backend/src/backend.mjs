@@ -43,6 +43,7 @@ import { ResourceGuard, transitOf, testPcRule } from './resource-guard.mjs'; // 
 import { ResourceTrend } from './resource-trend.mjs'; // P370: 메모리 알약 펼침의 추이(메모리에만)
 import { ProcControl } from './proc-control.mjs'; // P341: 일시정지·끄기 도우미
 import { UsageBook, writeStatusLineScript, writeStatusLineShim } from './usage.mjs'; // P211: 구독 사용량
+import { TokenUsage, tokenHomesOf } from './token-usage.mjs'; // P415: 토큰 사용량 대시보드(설정 › 토큰 사용량)
 import { AuthRelay } from './auth-relay.mjs'; // P359: 판 중계기(API 키 과금). P363: SDK 세션이 쓴다
 import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(추정, 중계기 기록 × 가격표)
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
@@ -299,6 +300,11 @@ export class Backend {
       extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드·맵 카드의 금액 칩
     });
     this.api.handlers['usage.get'] = () => this.usage.get();
+    // P415: 토큰 사용량(쓴 양). 창이 쪽을 열 때와 열려 있는 동안만 worker thread로 고친다
+    const pace = cfg.profile === 'dev' && process.env.ATRIUM_TOKENS_PACE ? process.env.ATRIUM_TOKENS_PACE.split(',').map(Number) : null; // 시험: 읽기 빠르기(일 ms, 쉼 ms)
+    this.tokens = new TokenUsage({ dataDir: cfg.dataDir, homes: tokenHomesOf(cfg), broadcast: (e, v) => this.api.broadcast(e, v), log: (m) => this.log(m), ...(pace ? { sliceMs: pace[0], pauseMs: pace[1] } : {}) });
+    this.api.handlers['tokens.get'] = (p) => this.tokens.get(p || {});
+    this.api.handlers['tokens.close'] = () => this.tokens.close();
     // P359: 판 중계기. 키는 OS 보호 저장소로 암호화한 암호문만 데이터 폴더에 두고, 푸는 것은 중계기 자식 프로세스뿐이다.
     //   키 넣기·지우기는 이 PC의 창에서만(휴대폰 등 기기 연결은 거부). 답과 로그에는 키 값이 없다(있음/없음만)
     this.authRelay = new AuthRelay({ dataDir: cfg.dataDir, upstream: cfg.authRelayUpstream || (cfg.profile === 'dev' ? process.env.ATRIUM_AUTH_RELAY_UPSTREAM || null : null), log: (m) => this.log(m), onChange: (st) => { this.api.broadcast('relay.status', st); this.sdkCostsChanged(); }, onNotice: (n) => this.relayNotice(n), onMoved: (urlOf) => this.relayMoved(urlOf) });
@@ -514,6 +520,7 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -534,6 +541,7 @@ export class Backend {
     clearTimeout(this.sdkCostTimer); // P366
     if (this.childAsks) this.childAsks.stop(); // P384
     if (this.laneDrive) this.laneDrive.stop(); // P501: 끄는 동안 레인 깨우기가 판정·넣기를 하지 않게(아래 await들과 대기열보다 먼저)
+    if (this.tokens) await this.tokens.stop().catch(() => {}); // P415: 고치던 worker를 파일 사이에서 멈춘다(레인 깨우기를 멈춘 뒤)
     if (this.know) await this.know.close().catch(() => {}); // P364
     if (this.sdk) await this.sdk.stopAll().catch(() => {}); // P363: SDK 세션 프로세스도 판과 함께 끝난다(다음 글에서 --resume)
     if (this.authRelay) await this.authRelay.stop().catch(() => {}); // P359: 판과 함께 끈다
