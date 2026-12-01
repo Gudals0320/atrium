@@ -18,6 +18,7 @@ import { promptTask, isBoardNotice } from '../src/text.mjs';
 import { applyHook } from '../src/state.mjs';
 import { treeIndex, cycleCheck } from '../src/push-cycle.mjs';
 import { relationHeader } from '../src/branch-relations.mjs';
+import { TEXTS as HUMAN_CLI } from '../src/texts/human-cli.mjs'; // P422: atrium tree 줄은 사전에
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p159-'));
@@ -289,9 +290,15 @@ test('P159 atrium tree·children: 일 관계 나무(동료·독립은 맨 위, �
   assert.deepEqual([k('w1').role, k('w1').parent, k('w1').depth], ['워커', 'lead', 2]);
   assert.deepEqual([k('x').role, k('x').parent, k('x').depth], [null, 'lead', 2]);
   assert.ok(!k('p1') && !k('w2'));
+  // P422: atrium tree 줄(사전 treeRow). 역할이 없으면 판에 올림·하위, 동료는 이름. ko는 옛 글 그대로
   const cli = fs.readFileSync(path.join(HERE, '..', 'bin', 'atrium.mjs'), 'utf8');
-  assert.match(cli, /x\.adopted \? ' \(보드에 올림\)' : x\.parentSessionId \? ' \(하위\)'/);
-  assert.match(cli, /동료: \$\{x\.peers/);
+  assert.match(cli, /adopted: x\.adopted, sub: !!x\.parentSessionId, peers: x\.peers && x\.peers\.length \? x\.peers\.map/);
+  const row = (lang, x) => HUMAN_CLI[lang].treeRow({ indent: '', name: 'w', label: '', depth: 2, state: 'ready', role: null, adopted: false, sub: false, peers: '', ...x });
+  assert.equal(row('ko', { adopted: true, sub: true }), '@w 2단계 ready (보드에 올림)');
+  assert.equal(row('ko', { sub: true, peers: '@a @b' }), '@w 2단계 ready (하위) 동료: @a @b');
+  assert.equal(row('ko', { role: '워커', sub: true }), '@w 2단계 ready "워커"');
+  assert.equal(row('en', { adopted: true, sub: true }), '@w depth 2 ready (adopted)');
+  assert.equal(row('en', { sub: true, peers: '@a @b' }), '@w depth 2 ready (sub) peers: @a @b');
   b.branch.notices.stop();
 });
 

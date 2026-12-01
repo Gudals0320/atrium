@@ -291,11 +291,21 @@ test('atrium remote 진단: 가짜 상태들', async () => {
   // 다른 포트로 serve 중이면 주소에 포트
   assert.equal(remoteUrl(await tsOf({ other443: true })), `https://${NAME}:8443/`);
   // 글
-  const text = formatStatus({ ...diagnose(await tsOf({ board: false }), ctx()), port: PORT });
+  const st = { ...diagnose(await tsOf({ board: false }), ctx()), port: PORT };
+  const text = formatStatus(st, 'ko');
   assert.match(text, /\[안 됨\] tailscale serve가 이 보드로 연결되도록 설정되어 있지 않습니다/);
   assert.match(text, /노트북에서 접속할 주소: https:\/\/pc\.example\.ts\.net\//);
+  // P422: 영어 판(기본)은 같은 줄을 영어로, 한글 없이
+  const en = formatStatus(st);
+  assert.match(en, /\[fail\] tailscale serve does not point to this board yet/);
+  assert.match(en, /Address to open on the laptop: https:\/\/pc\.example\.ts\.net\//);
+  assert.doesNotMatch(en, /[가-힣]/);
   assert.match(guideText(PORT), /funnel/);
   assert.match(guideText(PORT), new RegExp(`serve --bg --https=443 http://127.0.0.1:${PORT}`));
+  assert.match(guideText(PORT, 443, 'ko'), /원격 접속\(Tailscale\) 따라 하기/);
+  assert.match(guideText(PORT, 443, 'ko'), new RegExp(`serve --bg --https=443 http://127.0.0.1:${PORT}`));
+  assert.match(guideText(PORT), /^Remote access \(Tailscale\) setup/);
+  assert.doesNotMatch(guideText(PORT, 8443), /[가-힣]/);
   // 백엔드 없이 이 자리에서
   const ls = await localStatus({ port: PORT }, { run: runner(fakeStatus(), fakeServe()) });
   assert.equal(ls.offline, true); assert.equal(ls.checks.find((c) => c.id === 'devices').level, 'skip');

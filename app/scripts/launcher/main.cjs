@@ -8,19 +8,27 @@
 const path = require('path');
 const { spawn } = require('child_process');
 const { app, dialog } = require('electron');
-const { pick } = require('./pick.cjs');
+const { pick, errorText, textOf, langOfLocale } = require('./pick.cjs');
 
 try { app.setPath('userData', path.join(app.getPath('temp'), 'atrium-launcher')); } catch {}
 try { app.disableHardwareAcceleration(); } catch {}
+// P422: 오류 상자의 언어는 OS 언어(ko로 시작하면 한국어, 그 밖은 영어). getLocale()은 ready 전에는 빈 글이라 선호 언어·Intl로 잇는다
+function uiLang() {
+  let l = '';
+  try { l = app.getLocale(); } catch {}
+  if (!l) try { l = (app.getPreferredSystemLanguages() || [])[0] || ''; } catch {}
+  if (!l) try { l = Intl.DateTimeFormat().resolvedOptions().locale; } catch {}
+  return langOfLocale(l);
+}
 let problem = null;
 try {
   const t = pick(path.resolve(__dirname, '..'), process.argv.slice(2), process.env);
-  if (t.error) throw new Error(t.error);
+  if (t.error) throw Object.assign(new Error(t.error), { pick: t });
   const child = spawn(t.exe, t.args, { cwd: t.cwd, env: t.env, detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
-} catch (e) { problem = String((e && e.message) || e); }
+} catch (e) { problem = (e && e.pick) || String((e && e.message) || e); }
 if (problem && process.env.ATRIUM_LAUNCHER_QUIET !== '1') {
-  try { dialog.showErrorBox('Atrium', `Atrium을 띄우지 못했습니다 / Could not start Atrium\n\n${problem}\n\n설치 폴더의 Atrium.cmd로 띄우면 자세한 까닭이 보입니다 / Run Atrium.cmd in the install folder for details.`); } catch {}
+  try { const lang = uiLang(); const T = textOf(lang); dialog.showErrorBox('Atrium', `${T.failed}\n\n${errorText(problem, lang)}\n\n${T.hint}`); } catch {}
 }
 app.exit(problem ? 1 : 0);

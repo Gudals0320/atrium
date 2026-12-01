@@ -25,16 +25,21 @@ import { workspaceNames } from './workspaces.mjs';
 import { clip, dropBoardHead } from './text.mjs';
 import { findItem } from './plan.mjs'; // P510: 보고 합치기 일 글의 마일스톤 기준 줄
 import { recordLines } from './records.mjs';
+import { DEFAULT_LANG, langOf, boardLangOf, sessionLangOf } from './lang.mjs'; // P421: 글 언어(받는 쪽 세션 언어, 판 언어)
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/merger.mjs';
+const t = makeT(TEXTS, 'merger');
 
 export const MERGER_JOBS = 5; // 합치기 일 다섯 번마다 새 merger(설계 13절, 설정 칸으로 내지 않는다)
 export const MERGER_MODES = ['on', 'ask', 'off'];
 export const MERGE_CONFIG = '.atrium/merge.json';
 export const MERGE_WHERE = ['worktree', 'main'];
-export const MERGER_GUIDE_FILE = fileURLToPath(new URL('./merger-guide.md', import.meta.url));
+// P421: merger 안내는 언어별 두 벌(en: merger-guide.md, ko: merger-guide.ko.md). merger 세션 언어로 고른다
+export const MERGER_GUIDE_FILE = { en: fileURLToPath(new URL('./merger-guide.md', import.meta.url)), ko: fileURLToPath(new URL('./merger-guide.ko.md', import.meta.url)) };
 // P510: 보고 합치기(merge.json review). 켠 저장소의 병합 일만 지시서·변경 명령·기준 줄을 싣고, merger가 합치기 전에 지시와 변경을 한 번 견준다.
 //   고칠 것은 atrium done failed --to worker로 닫고 판이 워커에게 고칠 것 일(origin merge_fix)로 넣는다. 한 고리(처음 일 → 고칠 것 일들)에서 REVIEW_ROUNDS번째 고칠 것은
 //   워커에게 보내지 않고 붙잡아(held) 맡긴 세션에게 보낸다(atrium merge go로 그대로 합친다). 켠 저장소의 merger는 MERGER_REVIEW_JOBS건마다 새로 띄운다.
-export const MERGER_REVIEW_FILE = fileURLToPath(new URL('./merger-review.md', import.meta.url));
+export const MERGER_REVIEW_FILE = { en: fileURLToPath(new URL('./merger-review.md', import.meta.url)), ko: fileURLToPath(new URL('./merger-review.ko.md', import.meta.url)) };
 export const MERGER_REVIEW_JOBS = 3;
 export const REVIEW_ROUNDS = 2;
 // 스스로 검증하는 종류(판이 아는 오케스트레이션 하네스): OmO(kind omo)와 OMH(kind hermes, flavor omh). 보통 Hermes 세션은 merger가 본다
@@ -71,39 +76,41 @@ export const workCwd = (s) => {
 };
 const dirExists = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 // P412: done 판정을 제 워크트리로 했을 때 부모 글에 붙는 한 줄(브랜치와 두 경로)
-export function homeNoteOf(child, name, { gone = false } = {}) {
+// P421: lang = 받는 부모의 세션 언어
+export function homeNoteOf(child, name, { gone = false, lang = DEFAULT_LANG } = {}) {
   const h = child && child.rt && child.rt.home; if (!h) return null;
   const now = (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || child.cwd || '?';
-  return gone
-    ? `[Atrium] @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})가 없어 merger에 맡기지 못했다. done 때 @${name}은 ${slash(now)}에서 돌았다(그 폴더는 ${h.branch || '그 브랜치'}가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 병합을 맡긴다.`
-    : `[Atrium] done 때 @${name}은 ${slash(now)}(워크트리 아님)에서 돌았다. 판은 @${name}의 워크트리 ${h.path}(브랜치 ${h.branch || '?'})로 병합을 판정했다.`;
+  return t(lang, gone ? 'home.gone' : 'home.moved', { name, path: h.path, branch: h.branch || null, now: slash(now) });
 }
 
-export function readMergerGuide(file = MERGER_GUIDE_FILE) { try { return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { return '(merger 안내 파일을 읽지 못했다: ' + e.message + ')'; } }
-export function readReviewGuide(file = MERGER_REVIEW_FILE) { return readMergerGuide(file); }
+// P421: lang = merger 세션 언어(또는 atrium guide merger를 친 세션의 언어). file을 주면 그 파일(시험)
+const readGuide = (files, lang, file) => { const l = langOf(lang); const f = file || files[l] || files.en; try { return fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { return t(l, 'guide.unread', { error: e.message }); } };
+export function readMergerGuide(lang = DEFAULT_LANG, file = null) { return readGuide(MERGER_GUIDE_FILE, lang, file); }
+export function readReviewGuide(lang = DEFAULT_LANG, file = null) { return readGuide(MERGER_REVIEW_FILE, lang, file); }
 
 // .atrium/merge.json → { config: { target, where, push, guide, review, model, effort }, source, problems }. 잘못된 칸은 기본값으로 두고 problems에 적는다
 //   P510: review(보고 합치기, 기본 false), model·effort(그 저장소 merger의 모델·노력 덮어쓰기, null = 판 설정. 값은 판 설정 mergerModel·mergerEffort와 같은 범위)
-export function readMergeConfig(root) {
+// P421: lang = problems 글의 언어(받는 쪽: 창은 판 언어, 병합 일 글은 merger 언어)
+export function readMergeConfig(root, { lang = DEFAULT_LANG } = {}) {
   const config = { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null };
   const problems = [];
   const file = root ? path.join(root, MERGE_CONFIG) : null;
   let raw = null;
   try { raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); } catch { return { config, source: null, problems }; }
   let j;
-  try { j = JSON.parse(raw); } catch (e) { return { config, source: MERGE_CONFIG, problems: [MERGE_CONFIG + '을 읽지 못했다(JSON): ' + e.message] }; }
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return { config, source: MERGE_CONFIG, problems: [MERGE_CONFIG + '은 객체여야 한다'] };
-  for (const k of Object.keys(j)) if (!MERGE_KEYS.includes(k)) problems.push('모르는 칸: ' + k);
-  if (j.target != null) { if (typeof j.target === 'string' && BRANCH_RE.test(j.target)) config.target = j.target; else problems.push('target은 브랜치 이름이다: ' + JSON.stringify(j.target)); }
-  if (j.where != null) { if (MERGE_WHERE.includes(j.where)) config.where = j.where; else problems.push('where는 worktree 또는 main이다: ' + JSON.stringify(j.where)); }
-  if (j.push != null) { if (typeof j.push === 'boolean') config.push = j.push; else problems.push('push는 true 또는 false다: ' + JSON.stringify(j.push)); }
+  try { j = JSON.parse(raw); } catch (e) { return { config, source: MERGE_CONFIG, problems: [t(lang, 'cfg.json', { file: MERGE_CONFIG, error: e.message })] }; }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { config, source: MERGE_CONFIG, problems: [t(lang, 'cfg.object', { file: MERGE_CONFIG })] };
+  for (const k of Object.keys(j)) if (!MERGE_KEYS.includes(k)) problems.push(t(lang, 'cfg.unknown', { key: k }));
+  if (j.target != null) { if (typeof j.target === 'string' && BRANCH_RE.test(j.target)) config.target = j.target; else problems.push(t(lang, 'cfg.target', { v: JSON.stringify(j.target) })); }
+  if (j.where != null) { if (MERGE_WHERE.includes(j.where)) config.where = j.where; else problems.push(t(lang, 'cfg.where', { v: JSON.stringify(j.where) })); }
+  if (j.push != null) { if (typeof j.push === 'boolean') config.push = j.push; else problems.push(t(lang, 'cfg.push', { v: JSON.stringify(j.push) })); }
   if (j.guide != null) {
     const g = typeof j.guide === 'string' ? j.guide.trim() : '';
-    if (g && !path.isAbsolute(g) && !g.split(/[\\/]/).includes('..')) config.guide = g.split('\\').join('/'); else problems.push('guide는 저장소 안 상대 경로다: ' + JSON.stringify(j.guide));
+    if (g && !path.isAbsolute(g) && !g.split(/[\\/]/).includes('..')) config.guide = g.split('\\').join('/'); else problems.push(t(lang, 'cfg.guide', { v: JSON.stringify(j.guide) }));
   }
-  if (j.review != null) { if (typeof j.review === 'boolean') config.review = j.review; else problems.push('review는 true 또는 false다: ' + JSON.stringify(j.review)); }
-  if (j.model != null) { if (validModel(j.model)) config.model = j.model; else problems.push('model은 모델 이름이다: ' + JSON.stringify(j.model)); }
-  if (j.effort != null) { if (validEffort(j.effort)) config.effort = j.effort; else problems.push('effort는 ' + EFFORTS.filter(Boolean).join('·') + ' 가운데 하나다: ' + JSON.stringify(j.effort)); }
+  if (j.review != null) { if (typeof j.review === 'boolean') config.review = j.review; else problems.push(t(lang, 'cfg.review', { v: JSON.stringify(j.review) })); }
+  if (j.model != null) { if (validModel(j.model)) config.model = j.model; else problems.push(t(lang, 'cfg.model', { v: JSON.stringify(j.model) })); }
+  if (j.effort != null) { if (validEffort(j.effort)) config.effort = j.effort; else problems.push(t(lang, 'cfg.effort', { list: EFFORTS.filter(Boolean).join('·'), v: JSON.stringify(j.effort) })); }
   return { config, source: MERGE_CONFIG, problems };
 }
 
@@ -147,56 +154,56 @@ export function mergeVerdict({ mode = 'ask', answer = null, probe = null, repoCo
 
 // 합치기 일의 할 일(판이 쓰는 머리 + 하위의 done 글 그대로). 첫 줄이 카드와 알림의 일 이름이 된다
 // P510: x.brief = 지시서 기록({ dir, files, followups }, 있으면 한 줄), x.skip = 보지 않고 합치는 까닭 한 줄, x.review = 보고 합치기 칸(reviewLines)
+// P421: x.lang = merger 세션 언어(없으면 en)
 export function mergeJobText(x) {
-  const yes = (v) => (v ? '켜짐' : '꺼짐');
+  const lang = x.lang || DEFAULT_LANG;
   const lines = [
-    '병합: @' + x.child + ' (' + x.branch + ' → ' + x.target + ')',
+    t(lang, 'job.title', { child: x.child, branch: x.branch, target: x.target }),
     '',
     ...(x.skip ? ['- ' + x.skip] : []),
-    '- 맡긴 부모: @' + x.parent,
-    '- 하위: @' + x.child + (x.childKind && x.childKind !== 'claude' ? ' (종류 ' + x.childKind + ')' : ''),
-    '- 하위의 워크트리: ' + slash(x.worktree),
-    '- 브랜치: ' + x.branch + ', 끝 커밋 ' + (x.tip || '?') + ', 합칠 브랜치보다 앞선 커밋 ' + (x.ahead ?? '?') + '개, 커밋 안 한 변경 ' + (x.dirty ?? '?') + '개',
-    '- 합칠 브랜치: ' + x.target + (x.holder ? ' (걸린 체크아웃: ' + slash(x.holder) + ')' : ' (어디에도 걸려 있지 않다: 너의 워크트리가 건다)'),
-    '- 너의 워크트리: ' + slash(x.mergerWorktree),
-    '- 합치는 곳(where): ' + x.where + ', 원격에 올리기(push): ' + yes(x.push) + (x.guide ? ', 저장소 안내: ' + x.guide : '') + (x.configSource ? ' (' + x.configSource + ')' : ' (기본값, ' + MERGE_CONFIG + ' 없음)'),
+    t(lang, 'job.parent', { parent: x.parent }),
+    t(lang, 'job.child', { child: x.child, kind: x.childKind && x.childKind !== 'claude' ? x.childKind : null }),
+    t(lang, 'job.worktree', { path: slash(x.worktree) }),
+    t(lang, 'job.branch', { branch: x.branch, tip: x.tip || '?', ahead: x.ahead ?? '?', dirty: x.dirty ?? '?' }),
+    t(lang, 'job.target', { target: x.target, holder: x.holder ? slash(x.holder) : null }),
+    t(lang, 'job.mine', { path: slash(x.mergerWorktree) }),
+    t(lang, 'job.where', { where: x.where, push: t(lang, x.push ? 'on' : 'off'), guide: x.guide || null, source: x.configSource || null, file: MERGE_CONFIG }),
   ];
-  if (x.brief) lines.push('- 지시서: ' + briefLine(x.brief));
-  if (x.problems && x.problems.length) lines.push('- ' + MERGE_CONFIG + ' 문제(기본값을 썼다): ' + x.problems.join('; '));
+  if (x.brief) lines.push(t(lang, 'job.brief', { line: briefLine(x.brief, lang) }));
+  if (x.problems && x.problems.length) lines.push(t(lang, 'job.problems', { file: MERGE_CONFIG, list: x.problems.join('; ') }));
   if (x.review) lines.push('', ...reviewLines(x));
-  lines.push('', '## @' + x.child + '의 done 글', String(x.doneText || '').replace(/\s+$/, ''));
+  lines.push('', t(lang, 'job.done', { child: x.child }), String(x.doneText || '').replace(/\s+$/, ''));
   return lines.join('\n');
 }
 // P510: 지시서 기록 한 줄: 마지막 사본(여럿이면 수)과 덧붙인 지시 파일
 export function briefPath(b) { const f = b && b.files && b.files.length ? b.files[b.files.length - 1] : null; return b ? b.dir + (f ? '/' + f.name : '') : null; }
-export function briefLine(b) {
+export function briefLine(b, lang = DEFAULT_LANG) {
   if (!b) return null;
   const n = b.files ? b.files.length : 0;
-  return briefPath(b) + (n > 1 ? ' (사본 ' + n + '개, 마지막 것)' : '') + (b.followups ? ', 덧붙인 지시 ' + b.followups + '개: ' + b.dir + '/followups.md' : '');
+  return briefPath(b) + (n > 1 ? t(lang, 'brief.copies', { n }) : '') + (b.followups ? t(lang, 'brief.followups', { n: b.followups, file: b.dir + '/followups.md' }) : '');
 }
 // 넘치는 글은 앞만 싣고 남은 수를 적는다
-export const clipMore = (s, max) => { const t = String(s || '').replace(/\s+$/, ''); return t.length > max ? t.slice(0, max) + '\n…(' + (t.length - max) + '자 더: atrium items)' : t; };
+export const clipMore = (s, max, lang = DEFAULT_LANG) => { const x = String(s || '').replace(/\s+$/, ''); return x.length > max ? x.slice(0, max) + t(lang, 'clip.more', { n: x.length - max }) : x; };
 // P510: 보고 합치기 칸(순수). r = { round, rounds, base, worktree, tip, target, branch, laneLines, spec, followups, prev, parent }
 export function reviewLines(x) {
-  const r = x.review; const wt = slash(x.worktree);
-  const out = ['## 보고 합치기(' + r.round + '번째로 본다, 고칠 것은 ' + r.rounds + '번까지)'];
-  if (r.base && x.tip) {
-    out.push('- 먼저 ' + BT + 'git -C ' + wt + ' diff --stat ' + r.base + '..' + x.tip + BT + '과 done 글의 바뀐 것 목록을 보고, 지시와 닿는 파일만 ' + BT + 'git -C ' + wt + ' diff ' + r.base + '..' + x.tip + ' -- <파일>' + BT + '로 연다(변경 전체를 읽지 않는다).');
-  } else out.push('- 비교 기준(' + x.target + '와의 merge-base)을 읽지 못했다: ' + BT + 'git -C ' + wt + ' log --oneline ' + x.target + '..' + x.branch + BT + '로 본다.');
-  out.push(x.brief ? '- 지시: 위 지시서(덧붙인 지시가 있으면 그 파일도).' : '- 지시서 파일이 없다: 맡긴 글을 아래에 실었다.');
-  if (r.prev) out.push('- 두 번째로 본다: 앞에 보낸 고칠 것(아래)이 고쳐졌는지와 그 뒤 바뀐 부분만 본다. 또 고칠 것이면 보드가 워커에게 보내지 않고 맡긴 세션에게 붙잡아 둔다.');
+  const r = x.review; const wt = slash(x.worktree); const lang = x.lang || DEFAULT_LANG;
+  const out = [t(lang, 'rv.head', { round: r.round, rounds: r.rounds })];
+  if (r.base && x.tip) out.push(t(lang, 'rv.diff', { wt, base: r.base, tip: x.tip }));
+  else out.push(t(lang, 'rv.nobase', { wt, target: x.target, branch: x.branch }));
+  out.push(t(lang, x.brief ? 'rv.brief' : 'rv.nobrief'));
+  if (r.prev) out.push(t(lang, 'rv.prev'));
   if (r.laneLines && r.laneLines.length) out.push('', ...r.laneLines);
-  if (!x.brief && r.spec != null) out.push('', '## 맡긴 글(@' + x.parent + ' → @' + x.child + ')', clipMore(r.spec, INLINE_MAX));
+  if (!x.brief && r.spec != null) out.push('', t(lang, 'rv.spec', { parent: x.parent, child: x.child }), clipMore(r.spec, INLINE_MAX, lang));
   if (!x.brief && r.followups && r.followups.length) {
-    out.push('', '## 덧붙인 지시(' + r.followups.length + '개)');
-    for (const f of r.followups.slice(-FOLLOWUPS_SHOWN)) out.push('- ' + new Date(f.at).toISOString().slice(0, 16).replace('T', ' ') + ' @' + f.from + ': ' + clipMore(f.text, FOLLOWUP_MAX));
-    if (r.followups.length > FOLLOWUPS_SHOWN) out.push('…(앞 ' + (r.followups.length - FOLLOWUPS_SHOWN) + '개는 뺐다)');
+    out.push('', t(lang, 'rv.followups', { n: r.followups.length }));
+    for (const f of r.followups.slice(-FOLLOWUPS_SHOWN)) out.push('- ' + new Date(f.at).toISOString().slice(0, 16).replace('T', ' ') + ' @' + f.from + ': ' + clipMore(f.text, FOLLOWUP_MAX, lang));
+    if (r.followups.length > FOLLOWUPS_SHOWN) out.push(t(lang, 'rv.more', { n: r.followups.length - FOLLOWUPS_SHOWN }));
   }
-  if (r.prev) out.push('', '## 앞에 보낸 고칠 것(@' + (r.prev.merger || 'merger') + ', 일 ' + r.prev.unit + ')', clipMore(r.prev.text, INLINE_MAX));
+  if (r.prev) out.push('', t(lang, 'rv.prevHead', { merger: r.prev.merger || 'merger', unit: r.prev.unit }), clipMore(r.prev.text, INLINE_MAX, lang));
   return out;
 }
 // P510: 마일스톤 기준 줄(레인 항목으로 맡긴 일). 계약 줄은 싣지 않는다
-export function laneLinesFor(doc, items) {
+export function laneLinesFor(doc, items, lang = DEFAULT_LANG) {
   const out = [];
   if (!doc) return out;
   const seen = new Set();
@@ -204,74 +211,66 @@ export function laneLinesFor(doc, items) {
     const f = findItem(doc, id);
     if (!f || seen.has(f.ms.code)) continue;
     seen.add(f.ms.code);
-    out.push('## 마일스톤 ' + f.ms.code + ' ' + (f.ms.title || '') + '의 기준');
+    out.push(t(lang, 'lane.head', { code: f.ms.code, title: f.ms.title || '' }));
     const cs = f.ms.criteria || [];
-    if (!cs.length) out.push('(기준 없음)');
-    for (const c of cs) out.push('- ' + c.id + ' [' + c.state + (c.who === 'user' ? ', 사람 몫' : '') + '] ' + c.text);
+    if (!cs.length) out.push(t(lang, 'lane.none'));
+    for (const c of cs) out.push('- ' + c.id + ' [' + c.state + (c.who === 'user' ? t(lang, 'lane.human') : '') + '] ' + c.text);
   }
   return out;
 }
 // P325: 치우기 일(사람이 판에서 "워크트리 치우기"를 눌렀고 이 리포는 merger가 켜져 있다). 첫 줄이 카드와 알림의 일 이름
+// P421: x.lang = merger 세션 언어
 export function discardJobText(x) {
+  const lang = x.lang || DEFAULT_LANG;
   const lines = [
-    '치우기: @' + x.child + ' (' + (x.branch || '떼어 둔 HEAD') + ', 병합하지 않고 버린다)',
+    t(lang, 'dc.title', { child: x.child, branch: x.branch || null }),
     '',
-    '- 세션: @' + x.child + ' (보드가 이미 닫고 보관했다)',
-    '- 워크트리: ' + slash(x.worktree),
-    '- 브랜치: ' + (x.branch || '없음') + ', 끝 커밋 ' + (x.tip || '?') + ', ' + (x.target || '?') + '보다 앞선 커밋 ' + (x.ahead ?? '?') + '개, 커밋 안 한 변경 ' + (x.dirty ?? '?') + '개',
-    '- 할 일: ' + BT + 'git -C ' + slash(x.root) + ' worktree remove ' + (x.force ? '--force ' : '') + slash(x.worktree) + BT + (x.keepBranch || !x.branch ? ' (브랜치는 남긴다)' : ', 그다음 ' + BT + 'git -C ' + slash(x.root) + ' branch -D ' + x.branch + BT),
-    '- 사람이 고른 것: 브랜치 ' + (x.keepBranch ? '남기기' : '지우기') + ', 커밋 안 한 변경 ' + (x.force ? '까지 지우기(--force)' : '있으면 지우지 않기'),
+    t(lang, 'dc.session', { child: x.child }),
+    t(lang, 'dc.worktree', { path: slash(x.worktree) }),
+    t(lang, 'dc.branch', { branch: x.branch || null, tip: x.tip || '?', target: x.target || '?', ahead: x.ahead ?? '?', dirty: x.dirty ?? '?' }),
+    t(lang, 'dc.todo', { rm: BT + 'git -C ' + slash(x.root) + ' worktree remove ' + (x.force ? '--force ' : '') + slash(x.worktree) + BT, del: x.keepBranch || !x.branch ? null : BT + 'git -C ' + slash(x.root) + ' branch -D ' + x.branch + BT }),
+    t(lang, 'dc.choice', { keepBranch: !!x.keepBranch, force: !!x.force }),
   ];
   return lines.join('\n');
 }
-export function discardHeader({ unitId, child }) {
-  return [
-    '[Atrium] 관계: 너는 이 워크스페이스의 merger다. 아래는 사람이 판에서 맡긴 @' + child + '의 워크트리 치우기 일 ' + unitId + '이다(병합하지 않는다. 지금 일: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium] 아래 명령만 하고 ' + BT + 'atrium done ok "치움 <워크트리>"' + BT + '로 닫는다. 지우지 못했으면(잠김, 변경 있음 등) 더 하지 말고 ' + BT + 'atrium done failed "못 치움: <까닭>"' + BT + '. 보드가 git으로 확인하고 사람에게 알린다.',
-    '[Atrium] 다른 워크트리·브랜치는 건드리지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '.',
-  ].join('\n');
+export function discardHeader({ unitId, child, lang = DEFAULT_LANG }) {
+  return [t(lang, 'dh.1', { child, unitId }), t(lang, 'dh.2'), t(lang, 'dh.3')].join('\n');
 }
 // 합치기 일 머리(세 줄, 판 알림 꼴). 첫 줄은 text.mjs RELATION_LINE 꼴이라 카드에는 아래 할 일만 지시로 보인다
 // P510: review = 보고 합치기 일(둘째 줄에 고칠 것 길이 붙는다). 그 밖은 그대로
-export function mergeHeader({ unitId, parent, child, review = false }) {
-  return [
-    '[Atrium] 관계: 너는 이 워크스페이스의 merger다. 아래는 @' + parent + '가 맡긴 @' + child + '의 결과를 합치는 일 ' + unitId + '이다(지금 일과 줄 선 일 수: ' + BT + 'atrium item' + BT + ').',
-    '[Atrium] 끝나면 ' + BT + 'atrium done ok "합침 <해시> …"' + BT + '(더 볼 것이 없다: 합쳤고 워크트리와 브랜치를 지웠다)나 ' + BT + 'atrium done failed "못 합침|합쳤지만 고침 필요|결정 필요: …"' + BT + '(부모가 봐야 한다: 워크트리를 남긴다)로 닫는다.' + (review ? ' 합치기 전에 지시와 견주어 시킨 것이 안 됐거나 시키지 않은 것을 바꿨거나 깨졌으면 ' + BT + 'atrium done failed --to worker "<고칠 것>"' + BT + '(보드가 @' + child + '에게 보낸다).' : ''),
-    '[Atrium] 하위에게 지시하지 않는다. 안내: ' + BT + 'atrium guide merger' + BT + '(처음 일에는 아래에 붙였다).',
-  ].join('\n');
+// P421: lang = merger 세션 언어
+export function mergeHeader({ unitId, parent, child, review = false, lang = DEFAULT_LANG }) {
+  return [t(lang, 'mh.1', { parent, child, unitId }), t(lang, 'mh.2', { child, review }), t(lang, 'mh.3')].join('\n');
 }
-// 하위 일 머리 셋째 줄 끝(브랜치에서 일하는 하위, 기능이 꺼지지 않은 워크스페이스)
-export const MERGE_CHILD_TAIL = '브랜치에서 일했으면 done ok 뒤 보드가 너를 재우고 병합을 merger에게 맡긴다: done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.';
-// P510: 고칠 것 일(merge_fix) 머리 셋째 줄 끝
-export const fixTail = ({ round, rounds }) => 'merger가 고칠 것을 보냈다(' + round + '/' + rounds + '). 고쳐 커밋한 뒤 ' + BT + 'atrium done ok' + BT + '로 다시 닫는다(같은 merger가 다시 본다).';
-// P510: 고칠 것 일이 열린 고리의 다른 일이 done ok로 닫혔다(병합을 따로 맡기지 않는다: 한 고리에 열린 것 하나)
-export const fixOpenLine = ({ fix, child }) => '[Atrium] @' + child + '의 이 브랜치에는 merger가 돌려보낸 고칠 것 일 ' + fix + '이 열려 있어 병합을 따로 맡기지 않았다. 그 일이 done ok로 닫히면 merger가 이 커밋까지 함께 본다.';
-// P510: 붙잡힌 병합(맡긴 세션이 받는 글)
-export function heldText({ held, merger, child, src, unitId, round, rounds, lane, text, report, why }) {
-  const where = '일 ' + src + (lane ? '(레인 #' + lane.no + ' ' + lane.items.join(', ') + ')' : '');
-  const head = held === 'cap'
-    ? '[Atrium] 병합에서 남은 것: merger @' + merger + '가 @' + child + '의 ' + where + '에 또 고칠 것을 냈지만 상한(' + rounds + '번)에 닿아 @' + child + '에게 보내지 않았다. 병합을 붙잡아 두었다.'
-    : '[Atrium] merger @' + merger + '가 @' + child + '의 ' + where + '에 고칠 것을 냈지만(' + round + '/' + rounds + ') ' + why + '. 병합을 붙잡아 두었다.';
-  const pick = '[Atrium] 고르기: 그대로 합치기 ' + BT + 'atrium merge go ' + unitId + ' --why "<까닭>"' + BT + ', 다시 맡기기 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + (lane ? ' --item ' + lane.items.join(',') : '') + BT + '(새 일이라 merger가 다시 본다), 또는 사람에게 묻기(' + BT + 'atrium ask' + BT + ').';
+// 하위 일 머리 셋째 줄 끝(브랜치에서 일하는 하위, 기능이 꺼지지 않은 워크스페이스). P421: 하위 세션 언어로 고른다
+export const MERGE_CHILD_TAIL = { en: t('en', 'child.tail'), ko: t('ko', 'child.tail') };
+// P510: 고칠 것 일(merge_fix) 머리 셋째 줄 끝. P421: lang = 워커 세션 언어(일 meta.mergeFix.lang). P421 전에 만든 고칠 것 일(lang 없음)은 한국어 머리를 받던 워커라 ko
+export const fixTail = ({ round, rounds, lang = 'ko' }) => t(lang, 'fix.tail', { round, rounds });
+// P510: 고칠 것 일이 열린 고리의 다른 일이 done ok로 닫혔다(병합을 따로 맡기지 않는다: 한 고리에 열린 것 하나). P421: lang = 받는 부모의 언어
+export const fixOpenLine = ({ fix, child, lang = DEFAULT_LANG }) => t(lang, 'fix.open', { fix, child });
+// P510: 붙잡힌 병합(맡긴 세션이 받는 글). P421: lang = 받는 세션의 언어
+export function heldText({ held, merger, child, src, unitId, round, rounds, lane, text, report, why, lang = DEFAULT_LANG }) {
+  const where = t(lang, 'held.where', { src, lane: !!lane, no: lane ? lane.no : null, items: lane ? lane.items.join(', ') : '' });
+  const head = held === 'cap' ? t(lang, 'held.cap', { merger, child, where, rounds }) : t(lang, 'held.why', { merger, child, where, round, rounds, why });
+  const pick = t(lang, 'held.pick', { unitId, child, items: lane ? lane.items.join(',') : null });
   const out = [head, pick];
-  if (text && String(text).trim()) out.push('', '## merger의 글', String(text).replace(/\s+$/, ''));
-  if (report) out.push('', '기록 ' + report);
+  if (text && String(text).trim()) out.push('', t(lang, 'held.text'), String(text).replace(/\s+$/, ''));
+  if (report) out.push('', t(lang, 'record', { report }));
   return out.join('\n');
 }
-export const goSkip = (why) => '보지 말고 합친다(맡긴 세션이 넘김: ' + String(why).replace(/[.。]+$/, '') + ')';
-export const skipLine = (why) => '이 일은 보지 않고 합친다: ' + why;
-const HELD_TEXT = { cap: '병합 상한', invalid: '받을 워커 없음' };
-const reportOf = (records) => (records && records.files && records.files.length ? records.dir + (records.files.length === 1 ? '/' + records.files[0].name : '/ (' + records.files.length + '개)') : null);
+// P421: lang = 병합 일 글을 받는 merger의 언어
+export const goSkip = (why, lang = DEFAULT_LANG) => t(lang, 'skip.go', { why: String(why).replace(/[.。]+$/, '') });
+export const skipLine = (why, lang = DEFAULT_LANG) => t(lang, 'skip.line', { why });
+const heldShort = (held, lang) => t(lang, held === 'cap' ? 'held.cap.short' : held === 'invalid' ? 'held.invalid.short' : 'held.short');
+const reportOf = (records, lang = DEFAULT_LANG) => (records && records.files && records.files.length ? (records.files.length === 1 ? records.dir + '/' + records.files[0].name : t(lang, 'report.many', { dir: records.dir, n: records.files.length })) : null);
 
-// merger가 failed로 닫은 글 끝에 붙는 줄(부모가 받는다)
-export function mergeFailLines({ child, worktree, branch, merger }) {
-  return ['[Atrium] @' + merger + '가 합치지 못했거나 고침이 필요하다. @' + child + '는 재운 채 둔다(워크트리 ' + slash(worktree) + ', 브랜치 ' + branch + '). 고칠 것은 ' + BT + 'atrium prompt ' + child + ' "<할 일>"' + BT + '로 다시 시킨다(깨어나 같은 워크트리에서 잇는다). 다 고쳐 done ok가 오면 보드가 다시 merger에게 맡긴다.'];
+// merger가 failed로 닫은 글 끝에 붙는 줄(부모가 받는다). P421: lang = 부모의 언어
+export function mergeFailLines({ child, worktree, branch, merger, lang = DEFAULT_LANG }) {
+  return [t(lang, 'fail', { merger, child, worktree: slash(worktree), branch })];
 }
 // P275: merger가 ok로 닫았지만 판이 git으로 보니 합칠 브랜치에 하위의 끝 커밋이 없다(또는 읽지 못했다). failed와 같이 다루며 부모가 받는 글 맨 앞에 붙는 줄
-export function mergeUnverifiedLine({ merger, child, tip, target, hash, contains }) {
-  return contains === false
-    ? '[Atrium] @' + merger + '가 done ok로 닫았지만 보드가 확인하니 합칠 브랜치 ' + target + '(' + short(hash) + ')에 @' + child + '의 끝 커밋 ' + short(tip) + '이 없다. 합쳐지지 않은 것으로 본다.'
-    : '[Atrium] @' + merger + '가 done ok로 닫았지만 보드가 합칠 브랜치 ' + target + '에 @' + child + '의 끝 커밋 ' + short(tip) + '이 들어갔는지 git으로 확인하지 못했다. 합쳐지지 않은 것으로 본다.';
+export function mergeUnverifiedLine({ merger, child, tip, target, hash, contains, lang = DEFAULT_LANG }) {
+  return t(lang, contains === false ? 'unverified.missing' : 'unverified.unknown', { merger, child, tip: short(tip), target, hash: short(hash) });
 }
 // P275: merger 종류 고르기(순수). 설정 종류가 설치돼 있으면(또는 판이 설치 목록을 모르면) 설정대로, 아니면 설치된 하네스 가운데 MERGER_FALLBACKS 차례로. 없으면 null
 //   kinds: adapter.agentKinds()의 [{ kind, installed }]. 설정 모델이 Claude 기본 모델인데 종류가 Claude가 아니면 모델을 넘기지 않는다(그 하네스의 기본 모델)
@@ -303,23 +302,24 @@ export function mergerPermissionOf({ kind, set = {}, parentMode = null } = {}) {
 export const KINDS_WAIT_MS = 15_000; // agentKinds를 기다리는 시간(where.exe가 종류마다 5초까지)
 export const TERM_WAIT_MS = 120_000; // 판이 막 떴을 때 터미널 서버 연결을 기다리는 시간
 export const RECOVER_DELAY_MS = 10_000; // 터미널 서버에 연결된 뒤(세션 다시 붙이기가 끝나도록) 남은 합치기 일을 보기까지
-export async function readKinds(adapter, { timeoutMs = KINDS_WAIT_MS } = {}) {
-  if (!adapter || typeof adapter.agentKinds !== 'function') return { kinds: [], read: false, why: '판에 하네스 목록이 없다' };
-  let t = null;
+// P421: lang = 판 언어(까닭은 창 설정 › 합치기 탭과 부모 알림에 보인다)
+export async function readKinds(adapter, { timeoutMs = KINDS_WAIT_MS, lang = DEFAULT_LANG } = {}) {
+  if (!adapter || typeof adapter.agentKinds !== 'function') return { kinds: [], read: false, why: t(lang, 'kinds.none') };
+  let tm = null;
   try {
-    const ks = await Promise.race([adapter.agentKinds(), new Promise((_, rej) => { t = setTimeout(() => rej(apiError('timeout', (timeoutMs / 1000) + '초 안에 답이 없다')), timeoutMs); })]);
-    if (!Array.isArray(ks) || !ks.length) return { kinds: [], read: false, why: '빈 목록' };
+    const ks = await Promise.race([adapter.agentKinds(), new Promise((_, rej) => { tm = setTimeout(() => rej(apiError('timeout', t(lang, 'kinds.timeout', { s: timeoutMs / 1000 }))), timeoutMs); })]);
+    if (!Array.isArray(ks) || !ks.length) return { kinds: [], read: false, why: t(lang, 'kinds.empty') };
     return { kinds: ks, read: true, why: null };
-  } catch (e) { return { kinds: [], read: false, why: '읽기 실패: ' + (e.message || e.code || String(e)) }; } finally { if (t) clearTimeout(t); }
+  } catch (e) { return { kinds: [], read: false, why: t(lang, 'kinds.fail', { error: e.message || e.code || String(e) }) }; } finally { if (tm) clearTimeout(tm); }
 }
-// 사람과 판 로그에 보일 읽은 목록: "claude 없음, codex 없음, pi 있음, dsh 모름"
-export const kindsLine = (kinds) => (kinds || []).filter((k) => k && k.kind).map((k) => k.kind + ' ' + (k.installed === false ? '없음' : k.installed == null ? '모름' : '있음')).join(', ');
+// 사람과 판 로그에 보일 읽은 목록: "claude 없음, codex 없음, pi 있음, dsh 모름"(en: missing·installed·unknown)
+export const kindsLine = (kinds, lang = DEFAULT_LANG) => (kinds || []).filter((k) => k && k.kind).map((k) => k.kind + ' ' + t(lang, k.installed === false ? 'kinds.missing' : k.installed == null ? 'kinds.unknown' : 'kinds.installed')).join(', ');
 // P285: no_kind 까닭(읽은 목록을 붙인다)
-export function noKindWhy({ set = {}, kinds = [] } = {}) {
-  return 'merger를 띄울 하네스가 이 PC에 설치돼 있지 않다(설정 종류 ' + (String(set.mergerKind || '').trim() || 'claude') + ', Claude Code와 Codex도 없음. 판이 읽은 하네스 목록: ' + (kindsLine(kinds) || '없음') + ')';
+export function noKindWhy({ set = {}, kinds = [], lang = DEFAULT_LANG } = {}) {
+  return t(lang, 'noKind', { kind: String(set.mergerKind || '').trim() || 'claude', list: kindsLine(kinds, lang) || t(lang, 'kinds.nothing') });
 }
-// 부모에게 돌려보낼 때(merger를 띄우지 못함) 붙는 줄
-export const mergeFallbackLine = (why) => '[Atrium] 보드가 이 결과를 merger에게 맡기지 못해 너에게 그대로 보낸다(' + why + '). 지금처럼 네가 합친다.';
+// 부모에게 돌려보낼 때(merger를 띄우지 못함) 붙는 줄. P421: lang = 부모의 언어
+export const mergeFallbackLine = (why, lang = DEFAULT_LANG) => t(lang, 'fallback', { why });
 // 부모의 atrium items에 보이는 합치기 상태
 // P510: 보고 합치기로 돌려보냈으면 fixing, 붙잡혔으면 held(넘김·새 일로 갈음되면 failed와 같이)
 export const reviewHeld = (mu) => { const r = mu && mu.meta && mu.meta.review; return !!(r && r.verdict === 'held' && !r.go && !r.superseded); };
@@ -336,34 +336,35 @@ export function mergeState(mu, lastTry) {
 // P290: 합치기 정리 알림(merger가 닫힐 때 판이 쓴다. merger 에이전트는 따로 보고하지 않는다)
 //   merger가 끝낸 합치기 일은 meta.summary = 'pending'으로 표시해 두고, 그 키의 merger가 닫힐 때(retire: idle·jobs·exited, 사람이 닫음)
 //   또는 판이 그 키의 merger가 없음을 알아챌 때(recover) 부모별로 묶어 알림 하나씩 보낸 뒤 'sent'로 바꾼다(판 기록이라 판이 다시 떠도 다시 보내지 않는다)
-// 하위 done 글에서 "사용자가 얻는 것 …"(; 또는 줄 끝까지)
+// 하위 done 글에서 "사용자가 얻는 것 …"(; 또는 줄 끝까지). P421: 영어 done 글의 "User gets …"도
 export function gainOf(text) {
-  const m = /사용자가\s*얻는\s*것\s*[:：]?\s*([^;\n]+)/.exec(String(text || ''));
+  const m = /(?:사용자가\s*얻는\s*것|\buser\s+gets\b)\s*[:：]?\s*([^;\n]+)/i.exec(String(text || ''));
   return m ? clip(m[1].trim().replace(/[.。]$/, ''), 160) : null;
 }
 // merger done 글에서 검토 파일 경로와 dev 빌드
 export function reviewOf(text) { const m = /[\w./\\-]*review\.md/.exec(String(text || '')); return m ? m[0].split('\\').join('/') : null; }
 export function devBuildOf(text) { const m = /\bdev\.(\d+)\b/.exec(String(text || '')); return m ? 'dev.' + m[1] : null; }
 // 합치기 일의 하위 done 글(spec의 "## @<하위>의 done 글" 아래)
-export const childDoneOf = (spec) => { const s = String(spec || ''); const i = s.search(/^## @[^\n]*의 done 글$/m); return i < 0 ? '' : s.slice(s.indexOf('\n', i) + 1); };
+// P421: 영어 머리("## @x's done report")도
+export const childDoneOf = (spec) => { const s = String(spec || ''); const i = s.search(/^## @[^\n]*(?:의 done 글|'s done report)$/m); return i < 0 ? '' : s.slice(s.indexOf('\n', i) + 1); };
 // 정리 줄 하나(순수)
-export function summaryLine(u) {
+// P421: lang = 받는 부모의 언어
+export function summaryLine(u, lang = DEFAULT_LANG) {
   const m = u.meta || {}; const child = '@' + (m.child || '?');
-  if (u.status === 'failed') return '- ' + child + ': 실패(이미 알림)';
+  if (u.status === 'failed') return t(lang, 'sum.failed', { child });
   const said = (m.merged && m.merged.text) || (m.merged && m.merged.line) || '';
-  const parts = ['합침 ' + short(m.merged && m.merged.hash) + (m.target ? ' → ' + m.target : '')];
+  const parts = [t(lang, 'sum.merged', { hash: short(m.merged && m.merged.hash), target: m.target || null })];
   const dev = devBuildOf(said); if (dev) parts.push(dev);
-  const gain = gainOf(childDoneOf(u.spec)); if (gain) parts.push('사용자가 얻는 것: ' + gain);
-  const rv = reviewOf(said); if (rv) parts.push('검토 ' + rv);
+  const gain = gainOf(childDoneOf(u.spec)); if (gain) parts.push(t(lang, 'sum.gain', { gain }));
+  const rv = reviewOf(said); if (rv) parts.push(t(lang, 'sum.review', { path: rv }));
   const rec = u.records; // P334: 하위가 done --record로 남긴 기록(원래 일의 records, summarize가 붙인다)
-  if (rec && rec.files && rec.files.length) parts.push('기록 ' + rec.dir + '/' + (rec.files.length === 1 ? rec.files[0].name : ' (' + rec.files.length + '개)'));
+  if (rec && rec.files && rec.files.length) parts.push(t(lang, 'sum.record', { dir: rec.dir, name: rec.files[0].name, n: rec.files.length }));
   return '- ' + child + ': ok, ' + parts.join(' · ');
 }
 // 부모 하나에게 가는 정리 알림(순수). extra: 문서 규칙 꼬리 줄
-export function mergeSummaryText({ merger, units, extra = [] }) {
+export function mergeSummaryText({ merger, units, extra = [], lang = DEFAULT_LANG }) {
   const ok = units.filter((u) => u.status !== 'failed').length; const bad = units.length - ok;
-  const head = '[Atrium] 병합 정리: @' + merger + '가 닫히기 전에 합친 것 ' + ok + '개' + (bad ? ', 실패 ' + bad + '개' : '');
-  return [head, ...units.map(summaryLine), ...(extra.length ? ['', ...extra] : [])].join('\n');
+  return [t(lang, 'sum.head', { merger, ok, bad }), ...units.map((u) => summaryLine(u, lang)), ...(extra.length ? ['', ...extra] : [])].join('\n');
 }
 
 export class Merger {
@@ -388,6 +389,10 @@ export class Merger {
   // P338: 병합 봇이 런처를 골랐으면 종류·모델·노력은 그 런처를 따른다(settings.mjs resolveBotSettings)
   settings() { const f = this.b.features; const find = (id) => (f && f.launchers ? f.launchers.find(id) : null); if (this._settings) return resolveBotSettings({ ...DEFAULTS, ...this._settings() }, find); try { return f && f.settings ? resolveBotSettings(f.settings.get(), find) : DEFAULTS; } catch { return DEFAULTS; } }
   nameOf(id) { return this.units.nameOf(id); }
+  // P421: 글 언어. 판 언어(설정 language), 세션 언어(띄울 때 값, 세션 ID나 세션), 그 키의 merger 언어(지금 merger가 없으면 새로 띄울 판 언어)
+  boardLang() { try { return boardLangOf(this.settings()); } catch { return DEFAULT_LANG; } }
+  langOf(x) { const s = typeof x === 'string' ? this.b.sessions.get(x) : x; return sessionLangOf(s || null, this.boardLang()); }
+  mergerLang(key) { const s = key ? this.sessionOfKey(key) : null; return s ? this.langOf(s) : this.boardLang(); }
   // ---------- 기록(판 기록 meta) ----------
   meta(k) { return this.store().getMeta(k) || {}; }
   recs() { return this.meta(META_RECS); }
@@ -409,10 +414,10 @@ export class Merger {
     const wt = (t.git && t.git.isWorktree) || (info && info.worktree);
     if (!wt) return null;
     const { mode, answer } = this.modeFor(t.workspaceKey);
-    return mode === 'off' || (mode === 'ask' && answer === 'off') ? null : MERGE_CHILD_TAIL;
+    return mode === 'off' || (mode === 'ask' && answer === 'off') ? null : MERGE_CHILD_TAIL[this.langOf(t)];
   }
   // 합치기 일 머리와 꼬리(그 merger의 처음 일이면 안내를 붙인다)
-  headerFor(unit) { const m = unit.meta || {}; if (m.discard) return discardHeader({ unitId: unit.id, child: m.child || '?' }); return mergeHeader({ unitId: unit.id, parent: this.nameOf(unit.from), child: m.child || '?', ...(m.review ? { review: true } : {}) }); } // P325: 치우기 일. P510: 보고 합치기 일
+  headerFor(unit) { const m = unit.meta || {}; const lang = this.langOf(unit.to); if (m.discard) return discardHeader({ unitId: unit.id, child: m.child || '?', lang }); return mergeHeader({ unitId: unit.id, parent: this.nameOf(unit.from), child: m.child || '?', lang, ...(m.review ? { review: true } : {}) }); } // P421: merger 세션 언어 // P325: 치우기 일. P510: 보고 합치기 일
   // 그 merger의 처음 일이면 merger 안내를, P510: 처음 받는 보고 합치기 일이면 "보고 합치기" 안내를 따로 붙인다(꺼진 저장소의 안내 글은 그대로)
   tailFor(unit) {
     const [k, r] = this.recOfSession(unit.to);
@@ -420,7 +425,8 @@ export class Merger {
     const review = !!(unit.meta && unit.meta.review) && !r.reviewGuided;
     if (r.guided && !review) return '';
     this.saveRec(k, { ...r, guided: true, ...(review ? { reviewGuided: true } : {}) });
-    return (r.guided ? '' : '\n\n' + readMergerGuide().trim()) + (review ? '\n\n' + readReviewGuide().trim() : '');
+    const lang = this.langOf(unit.to); // P421: merger 세션 언어의 안내
+    return (r.guided ? '' : '\n\n' + readMergerGuide(lang).trim()) + (review ? '\n\n' + readReviewGuide(lang).trim() : '');
   }
   // P510: 그 키의 merger가 닫히기까지의 병합 일 수(보고 합치기를 켠 저장소는 MERGER_REVIEW_JOBS)
   jobsOf(rec) { return rec && rec.review ? Math.min(this.jobs, MERGER_REVIEW_JOBS) : this.jobs; }
@@ -441,7 +447,7 @@ export class Merger {
     if (!root) return null;
     const { mode, answer } = this.modeFor(ws);
     if (mode === 'off' || isMerger) return mergeVerdict({ mode, isMerger });
-    const cfg = readMergeConfig(root);
+    const cfg = readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다)
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
     const cwd = workCwd(child); // claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
@@ -452,12 +458,12 @@ export class Merger {
       const gone = !dirExists(home.path);
       this.store().addEvent(child.sessionId, 'merge_home', { unitId: unit.id, path: home.path, branch: home.branch || null, gone, now: (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || null });
       this.log('merge plan @' + childName + ' by home worktree ' + home.path + (gone ? ' (gone)' : ''));
-      if (gone) return { route: false, why: 'worktree_gone', ask: false, unitId: unit.id, ws, root, target, probe: null, cfg, homeNote: homeNoteOf(child, childName, { gone: true }) };
+      if (gone) return { route: false, why: 'worktree_gone', ask: false, unitId: unit.id, ws, root, target, probe: null, cfg, homeNote: homeNoteOf(child, childName, { gone: true, lang: this.langOf(unit.from) }) };
     }
     const pcwd = workCwd(parent); // P320: 부모의 작업 트리 뿌리(같으면 같은 워크트리 보조 하위)
     const [probe, repoCommonDir, parentRoot] = await Promise.all([cwd ? branchProbe(cwd, target).catch(() => null) : null, this.repoCommonDir(root), pcwd ? worktreeRootOf(pcwd).catch(() => null) : null]);
     const v = mergeVerdict({ mode, answer, probe, repoCommonDir, target, parentRoot });
-    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(home ? { homeNote: homeNoteOf(child, childName) } : {}) };
+    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
     if (v.ask) this.ask(ws, { child: shownName(child) || child.name, branch: probe.branch, target, root });
     if (!v.route) return out;
     const list = await worktreeList(root).catch(() => null);
@@ -465,8 +471,8 @@ export class Merger {
     const res = { ...out, holder: h ? h.path : null };
     // P510: 한 고리에 열린 것 하나. 이 브랜치에 고칠 것 일이 열려 있으면(그 일 말고 다른 일이 닫혔다) 병합을 따로 맡기지 않고 부모에게 한 줄과 함께
     const fix = this.openFixOf(child, probe, unit);
-    if (fix) return { ...res, route: false, why: 'fix_open', note: fixOpenLine({ fix: fix.id, child: childName }) };
-    if (cfg.config.review) res.review = await this.reviewPlan(child, unit, probe, target); // P510: 보고 합치기(켠 저장소만 git을 한 번 더 읽는다)
+    if (fix) return { ...res, route: false, why: 'fix_open', note: fixOpenLine({ fix: fix.id, child: childName, lang: this.langOf(unit.from) }) };
+    if (cfg.config.review) res.review = await this.reviewPlan(child, unit, probe, target, mergeKey(ws, target)); // P510: 보고 합치기(켠 저장소만 git을 한 번 더 읽는다)
     return res;
   }
   // P510: 그 하위의 같은 브랜치에 열린 고칠 것 일(그 일 자신은 빼고)
@@ -476,13 +482,14 @@ export class Merger {
     return st.openMergeFixUnits().find((u) => u.id !== unit.id && u.meta && u.meta.mergeFix && u.meta.mergeFix.childId === child.sessionId && u.meta.mergeFix.branch === probe.branch) || null;
   }
   // P510: 보고 합치기 판정 → { skip } | { round, rounds, first, prev, base }
-  async reviewPlan(child, unit, probe, target) {
+  async reviewPlan(child, unit, probe, target, key = null) {
     const fx = unit.origin === 'merge_fix' && unit.meta && unit.meta.mergeFix ? unit.meta.mergeFix : null;
     const first = fx ? fx.first : unit.id;
     const firstUnit = fx ? this.store().getUnit(first) : unit;
     const self = selfReviewOf(child);
-    const skip = firstUnit && firstUnit.meta && firstUnit.meta.noReview ? '맡길 때 --no-review' : self ? '스스로 검증하는 종류(' + self + ')' : null;
-    if (skip) return { skip: skipLine(skip) };
+    const lang = this.mergerLang(key); // P421: 병합 일 글을 받는 merger의 언어
+    const skip = firstUnit && firstUnit.meta && firstUnit.meta.noReview ? t(lang, 'skip.noReview') : self ? t(lang, 'skip.self', { kind: self }) : null;
+    if (skip) return { skip: skipLine(skip, lang) };
     const base = probe && probe.tip && target ? await mergeBaseOf(probe.root, target, probe.tip).catch(() => null) : null;
     return { round: fx ? fx.round + 1 : 1, rounds: fx ? fx.rounds : REVIEW_ROUNDS, first, prev: fx ? fx.merge : null, base };
   }
@@ -495,10 +502,10 @@ export class Merger {
     return { planId, no: r ? r.no : null, name: r ? r.name : null, items: links.filter((l) => l.planId === planId).map((l) => l.item) };
   }
   // P510: 보고 합치기 칸(병합 일 글에 싣는 것)
-  reviewText(rv, lane, firstUnit, brief) {
+  reviewText(rv, lane, firstUnit, brief, lang = DEFAULT_LANG) {
     const st = this.store();
     let laneLines = [];
-    try { const r = lane ? st.getPlan(lane.planId) : null; laneLines = r && !r.deletedAt ? laneLinesFor(r.doc, lane.items) : []; } catch (e) { this.log('merge lane lines ' + e.message); }
+    try { const r = lane ? st.getPlan(lane.planId) : null; laneLines = r && !r.deletedAt ? laneLinesFor(r.doc, lane.items, lang) : []; } catch (e) { this.log('merge lane lines ' + e.message); }
     let prev = null;
     if (rv.prev) { const pu = st.getUnit(rv.prev); const pr = pu && pu.meta && pu.meta.review; if (pr) prev = { unit: pu.id, merger: pr.by || null, text: pr.said || '' }; }
     let followups = [];
@@ -533,7 +540,9 @@ export class Merger {
       where: c.where, push: c.push, guide: c.guide, mergerWorktree: mergerWorktreeOf(plan.root, plan.target), ...(unit.meta && unit.meta.human ? { human: true } : {}), // P321: 사람이 맡긴 병합
       ...(review ? { review: { round: review.round, rounds: review.rounds, first: review.first, prev: review.prev || null, base: review.base || null, lane, verdict: null } } : {}), ...(rv && rv.skip ? { reviewSkip: rv.skip } : {}) };
     const { review: _r, reviewSkip: _s, ...shown } = meta;
-    const spec = mergeJobText({ ...shown, parent: this.nameOf(unit.from), configSource: plan.cfg.source, problems: plan.cfg.problems, doneText: text, ...(brief ? { brief } : {}), ...(rv && rv.skip ? { skip: rv.skip } : {}), ...(review ? { review: this.reviewText(review, lane, firstUnit, brief) } : {}) });
+    const lang = this.mergerLang(key); // P421: merger 세션 언어(지금 merger가 없으면 새로 띄울 판 언어)
+    const problems = plan.cfg.problems && plan.cfg.problems.length && plan.root ? readMergeConfig(plan.root, { lang }).problems : plan.cfg.problems;
+    const spec = mergeJobText({ ...shown, lang, parent: this.nameOf(unit.from), configSource: plan.cfg.source, problems, doneText: text, ...(brief ? { brief } : {}), ...(rv && rv.skip ? { skip: rv.skip } : {}), ...(review ? { review: this.reviewText(review, lane, firstUnit, brief, lang) } : {}) });
     const mu = { id: newId('u'), from: unit.from, to: '', origin: 'merge', spec, status: 'open', createdAt: Date.now(), source: unit.id, meta };
     st.insertUnit(mu);
     for (const hu of mine.filter((u) => reviewHeld(u) && u.meta.branch === meta.branch)) {
@@ -564,7 +573,7 @@ export class Merger {
     const st = this.store();
     const key = mergeKey(job.workspace, job.target);
     const meta = { key, discard: true, ws: job.workspace, root: slash(job.root), target: job.target, child: job.name, childId: job.sessionId, childKind: job.kind || 'claude', worktree: slash(job.path), branch: job.branch, tip: job.tip, ahead: job.ahead, dirty: job.dirty, keepBranch: !!job.keepBranch, force: !!job.force, mergerWorktree: mergerWorktreeOf(job.root, job.target) };
-    const mu = { id: newId('u'), from: job.sessionId, to: '', origin: 'merge', spec: discardJobText(meta), status: 'open', createdAt: Date.now(), source: null, meta };
+    const mu = { id: newId('u'), from: job.sessionId, to: '', origin: 'merge', spec: discardJobText({ ...meta, lang: this.mergerLang(key) }), status: 'open', createdAt: Date.now(), source: null, meta }; // P421: merger 언어
     st.insertUnit(mu);
     st.addEvent(job.sessionId, 'discard_open', { unitId: mu.id, key, branch: meta.branch, worktree: meta.worktree, keepBranch: meta.keepBranch, force: meta.force });
     this.log('discard ' + mu.id + ' @' + job.name + ' ' + meta.worktree + ' (' + job.workspace + ')');
@@ -632,23 +641,24 @@ export class Merger {
     const ws = m.ws; const target = m.target;
     const root = this.wsRoot(ws) || m.root;
     // P510: 저장소의 merge.json model·effort가 있으면 그 키의 merger는 그 값(없으면 판 설정). review를 켰으면 MERGER_REVIEW_JOBS건마다 새로
-    const mc = this.cfgs.get(key) || (root ? readMergeConfig(root).config : null); // 판이 다시 떠 판정 없이 띄우면 그때 읽는다
+    const mc = this.cfgs.get(key) || (root ? readMergeConfig(root, { lang: this.boardLang() }).config : null); // 판이 다시 떠 판정 없이 띄우면 그때 읽는다
     const over = mc && (mc.model || mc.effort) ? { ...(mc.model ? { mergerModel: mc.model } : {}), ...(mc.effort ? { mergerEffort: mc.effort } : {}) } : null;
     const set = over ? { ...this.settings(), ...over } : this.settings();
     const parent = b.sessions.get(mu.from) || null;
     // P285: 판이 막 떠 터미널 서버에 아직 닿지 않았으면 잠깐 기다린다(못 닿으면 terminal_down: _ensure가 일을 붙잡아 둔다)
-    if (!(await this.waitTerminal())) throw apiError('terminal_down', '터미널 서버에 연결되지 않았다(' + Math.round(this.termWaitMs / 1000) + '초 기다림)');
-    const kr = await readKinds(b.adapter, { timeoutMs: this.kindsWaitMs });
+    const lang = this.boardLang(); // P421: 까닭은 사람(창)과 부모 알림에 보인다
+    if (!(await this.waitTerminal())) throw apiError('terminal_down', t(lang, 'terminal_down', { s: Math.round(this.termWaitMs / 1000) }));
+    const kr = await readKinds(b.adapter, { timeoutMs: this.kindsWaitMs, lang });
     if (!kr.read) this.log('merger kinds unread (' + kr.why + '), trying setting kind');
     // P275: 설치된 하네스 가운데서 고른다(설정 종류가 설치돼 있지 않으면 Claude Code → Codex). 둘 다 없으면 띄우지 않는다(부모에게 그대로, 사람에게 까닭)
     const pick = pickMergerSpawn({ kinds: kr.kinds, set, read: kr.read });
     if (!pick) {
-      const why = noKindWhy({ set, kinds: kr.kinds });
-      this.log('merger no_kind ' + key + ': read ' + (kindsLine(kr.kinds) || '-'));
+      const why = noKindWhy({ set, kinds: kr.kinds, lang });
+      this.log('merger no_kind ' + key + ': read ' + (kindsLine(kr.kinds, lang) || '-'));
       throw apiError('no_kind', why);
     }
     const p = { kind: pick.kind, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) };
-    if (pick.picked === 'installed') this.log('merger kind ' + pick.wanted + ' not installed, using ' + pick.kind + ' (read ' + kindsLine(kr.kinds) + ')');
+    if (pick.picked === 'installed') this.log('merger kind ' + pick.wanted + ' not installed, using ' + pick.kind + ' (read ' + kindsLine(kr.kinds, lang) + ')');
     const taken = new Set([...b.sessions.values()].filter((x) => !x.closedAt).flatMap((x) => [x.name, shownName(x)].filter(Boolean)));
     const old = this.rec(key);
     const name = mergerNameOf({ wsName: this.wsName(ws) || path.basename(root || ''), target, taken });
@@ -658,7 +668,7 @@ export class Merger {
     if (perm.dropped) this.log('merger permission ' + perm.dropped + ' not for kind ' + p.kind + ', using parent (' + (perm.mode || '-') + ')');
     const res = await b.spawn({ name, cwd: root, ...p, ...(perm.mode ? { permissionMode: perm.mode } : {}) });
     const s = b.sessions.get(res.sessionId);
-    if (!s) throw apiError('spawn_failed', 'merger 세션이 판에 등록되지 않았다');
+    if (!s) throw apiError('spawn_failed', t(lang, 'spawn_failed'));
     s.mergerKey = key;
     const rec = { key, ws, target, root: slash(root), sessionId: s.sessionId, name: s.name, jobs: 0, gen: ((old && old.gen) || 0) + 1, spawnedAt: Date.now(), guided: false, kind: p.kind, model: p.model || null, ...(mc && mc.review ? { review: true } : {}) };
     this.saveRec(key, rec);
@@ -743,7 +753,7 @@ export class Merger {
         else {
           const parent = b.sessions.get(src.from);
           if (parent && !parent.closedAt && b.queue) {
-            const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium] 검증 봇을 걷어 붙잡혀 있던 이 보고를 그대로 보낸다.'] }));
+            const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: [t(this.langOf(parent), 'checker.release')] }));
             st.updateTry(tr.id, { claimedBy: 'queue', noticeDeliveryId: d.deliveryId }); path = 'parent';
           } else st.updateTry(tr.id, { claimedBy: 'record' });
         }
@@ -790,7 +800,7 @@ export class Merger {
     const tr = src ? st.lastTryOfUnit(src.id) : null;
     const parent = b.sessions.get(mu.from);
     if (!src || !tr || !parent) return;
-    const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result, text: tr.doneText, extra: [mergeFallbackLine(why)] }));
+    const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result, text: tr.doneText, extra: [mergeFallbackLine(why, this.langOf(parent))] }));
     st.updateTry(tr.id, { claimedBy: 'queue', noticeDeliveryId: d.deliveryId });
     st.addEvent(parent.sessionId, 'merge_fallback', { unitId: mu.id, source: src.id, why });
   }
@@ -824,7 +834,8 @@ export class Merger {
     const firstLine = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
     const mergerName = shownName(caller) || caller.name;
     if (m.discard) return this.onDiscardDone(caller, unit, result, text, check, retire); // P325
-    const failLines = mergeFailLines({ child: m.child || '?', worktree: m.worktree, branch: m.branch, merger: mergerName });
+    const plang = this.langOf(unit.from); // P421: 받는 부모의 언어
+    const failLines = mergeFailLines({ child: m.child || '?', worktree: m.worktree, branch: m.branch, merger: mergerName, lang: plang });
     if (result === 'ok' && check && check.contains === true) {
       st.updateUnit(unit.id, { meta: { ...m, summary: 'pending', merger: mergerName, merged: { at: Date.now(), line: clip(firstLine, 200), text: clip(String(text || ''), 600), hash: check.hash, contains: true } } }); // P290: 정리 알림에 넣을 일
       this.finishOk(caller, unit, check).catch((e) => this.log('merge finish ' + unit.id + ' ' + e.message));
@@ -834,10 +845,10 @@ export class Merger {
     if (result === 'ok') {
       // P275: ok라 했지만 합칠 브랜치에 커밋이 없다(또는 확인하지 못했다): failed와 같이. 하위는 재운 채 두고 부모에게 알린다
       const c = check || { hash: null, contains: null };
-      const line = mergeUnverifiedLine({ merger: mergerName, child: m.child || '?', tip: m.tip, target: m.target, hash: c.hash, contains: c.contains });
+      const line = mergeUnverifiedLine({ merger: mergerName, child: m.child || '?', tip: m.tip, target: m.target, hash: c.hash, contains: c.contains, lang: plang });
       st.updateUnit(unit.id, { meta: { ...m, summary: 'pending', merger: mergerName, failed: { at: Date.now(), line: clip(dropBoardHead(line), 200), unverified: true, said: clip(firstLine, 200), hash: c.hash, contains: c.contains } } });
       try { st.addEvent(caller.sessionId, 'merge_unverified', { unitId: unit.id, target: m.target, tip: m.tip, hash: c.hash, contains: c.contains }); } catch {}
-      try { st.addNews({ sessionId: caller.sessionId, name: mergerName, at: Date.now(), kind: 'merge', task: '병합: @' + (m.child || '?'), text: '@' + (m.child || '?') + ' 병합 확인 실패: 끝 커밋 ' + short(m.tip) + (c.contains === false ? '이 ' + m.target + '(' + short(c.hash) + ')에 없다' : '을 ' + (m.target || '?') + '에서 확인하지 못했다'), result: 'failed' }); } catch (e) { this.log('merge news ' + e.message); }
+      try { st.addNews({ sessionId: caller.sessionId, name: mergerName, at: Date.now(), kind: 'merge', task: t(plang, 'news.task', { child: m.child || '?' }), text: t(plang, 'news.unverified', { child: m.child || '?', tip: short(m.tip), target: c.contains === false ? m.target : m.target || '?', hash: short(c.hash), missing: c.contains === false }), result: 'failed' }); } catch (e) { this.log('merge news ' + e.message); }
       this.log('merge ' + unit.id + ' ok by ' + mergerName + ' but not on ' + m.target + ' (contains ' + c.contains + ')');
       this.keepAsleep(m.childId);
       this.changed(m.ws);
@@ -854,28 +865,29 @@ export class Merger {
     const st = this.store(); const b = this.b; const now = Date.now();
     const m = unit.meta || {}; const r = { ...m.review };
     const mergerName = shownName(caller) || caller.name;
-    const report = reportOf(records);
+    const report = reportOf(records, this.langOf(m.childId)); // P421: 고칠 것 일(워커)과 붙잡힘 글에 싣는다
     this.pendingCheck.add(caller.sessionId);
     Object.assign(r, { by: mergerName, said: clip(String(text || ''), 4000), report, at: now });
     const worker = m.childId ? b.sessions.get(m.childId) : null;
     let held = null; let why = null;
     if (r.round >= r.rounds) held = 'cap';
-    else if (!worker || worker.closedAt) { held = 'invalid'; why = '고칠 것을 받을 워커 @' + (m.child || '?') + '가 판에 없다'; }
+    const to0 = held || !worker || worker.closedAt ? this.heldTo(unit) : null; const hlang = this.langOf(to0); // P421: 붙잡힘 글을 받는 세션의 언어
+    if (!held && (!worker || worker.closedAt)) { held = 'invalid'; why = t(hlang, 'why.noWorker', { child: m.child || '?' }); }
     let claimedBy = 'record', noticeDeliveryId = null;
     if (!held) {
       const parent = b.sessions.get(unit.from) || null;
       const parentLike = parent || { sessionId: unit.from, name: this.nameOf(unit.from), workspaceKey: worker.workspaceKey };
       const lane = r.lane;
       const sel = lane ? { planId: lane.planId, no: lane.no, name: lane.name, items: lane.items, reopen: {} } : null;
-      const spec = String(text || '').replace(/\s+$/, '') + (report ? '\n\n기록 ' + report : '');
+      const spec = String(text || '').replace(/\s+$/, '') + (report ? '\n\n' + t(this.langOf(worker), 'record', { report }) : '');
       this.pendingSleep.delete(m.childId); // 고칠 것을 받은 워커를 재우지 않는다
-      const made = this.units.create(parentLike, worker, spec, 'merge_fix', { lane: sel, meta: { mergeFix: { merge: unit.id, first: r.first, key: m.key, branch: m.branch, childId: m.childId, round: r.round, rounds: r.rounds, merger: mergerName } }, quietDocs: !parent });
+      const made = this.units.create(parentLike, worker, spec, 'merge_fix', { lane: sel, meta: { mergeFix: { merge: unit.id, first: r.first, key: m.key, branch: m.branch, childId: m.childId, round: r.round, rounds: r.rounds, merger: mergerName, lang: this.langOf(worker) } }, quietDocs: !parent });
       Object.assign(r, { verdict: 'fix', fixUnit: made.unit.id });
     } else {
       Object.assign(r, { verdict: 'held', held, ...(why ? { why } : {}) });
-      const to = this.heldTo(unit);
+      const to = to0;
       if (to && b.queue) {
-        const d = b.queue.enqueue(to.sessionId, heldText({ held, merger: mergerName, child: m.child || '?', src: unit.source, unitId: unit.id, round: r.round, rounds: r.rounds, lane: r.lane, text, report, why }));
+        const d = b.queue.enqueue(to.sessionId, heldText({ held, merger: mergerName, child: m.child || '?', src: unit.source, unitId: unit.id, round: r.round, rounds: r.rounds, lane: r.lane, text, report: reportOf(records, hlang), why, lang: hlang }));
         claimedBy = 'merger'; noticeDeliveryId = d.deliveryId; r.heldTo = to.sessionId;
       }
       this.keepAsleep(m.childId);
@@ -909,16 +921,17 @@ export class Merger {
     return chain[0] || own || null;
   }
   async verb(caller, o = {}) {
-    if (String(o.action || '') !== 'go') throw apiError('bad_request', '사용: atrium merge go <일 ID> --why "<까닭>"');
+    const lang = this.langOf(caller); // P421: atrium merge go를 친 세션의 언어
+    if (String(o.action || '') !== 'go') throw apiError('bad_request', t(lang, 'go.usage'));
     const id = String(o.id || '').trim();
-    if (!id) throw apiError('bad_request', '붙잡힌 병합 일의 ID를 준다: atrium merge go <일 ID> --why "<까닭>"');
+    if (!id) throw apiError('bad_request', t(lang, 'go.noId'));
     const why = String(o.why || '').trim();
-    if (!why) throw apiError('bad_request', '--why "<까닭>"을 준다(레인 바뀜 기록과 병합 일 글에 남는다).');
+    if (!why) throw apiError('bad_request', t(lang, 'go.noWhy'));
     const mu = this.findHeld(id);
-    if (!mu) throw apiError('not_found', '그 ID의 병합 일이 없다: ' + id + '. 붙잡힌 병합은 atrium items의 병합 칸에 held로 보인다.');
+    if (!mu) throw apiError('not_found', t(lang, 'go.notFound', { id }));
     const ownerId = this.laneOwnerOf(mu);
-    if (mu.from !== caller.sessionId && ownerId !== caller.sessionId) throw apiError('not_yours', '그 일은 @' + this.nameOf(mu.from) + '가 맡겼다. 붙잡힌 병합은 그 일을 맡긴 세션이나 그 레인의 관리자' + (ownerId ? '(@' + this.nameOf(ownerId) + ')' : '') + '만 넘긴다.');
-    if (!reviewHeld(mu)) { const r = (mu.meta && mu.meta.review) || {}; throw apiError('not_held', '그 병합은 붙잡혀 있지 않다(' + (r.go ? '이미 넘겼다' : r.superseded ? '새 일로 갈음됐다' : mu.status === 'open' ? '병합 중' : '상태 ' + (mergeState(mu, null) || mu.status)) + ').'); }
+    if (mu.from !== caller.sessionId && ownerId !== caller.sessionId) throw apiError('not_yours', t(lang, 'go.notYours', { owner: this.nameOf(mu.from), lane: ownerId ? this.nameOf(ownerId) : null }));
+    if (!reviewHeld(mu)) { const r = (mu.meta && mu.meta.review) || {}; throw apiError('not_held', t(lang, 'go.notHeld', { state: r.go ? t(lang, 'go.state.go') : r.superseded ? t(lang, 'go.state.superseded') : mu.status === 'open' ? t(lang, 'go.state.open') : t(lang, 'go.state.other', { state: mergeState(mu, null) || mu.status }) })); }
     const st = this.store(); const m = mu.meta;
     const go = { at: Date.now(), by: shownName(caller) || caller.name, why: clip(why, 300) };
     st.updateUnit(mu.id, { meta: { ...m, review: { ...m.review, go } } });
@@ -930,13 +943,13 @@ export class Merger {
     const plan = src ? this.recordedPlan(m) : null; // 잠든 워커를 다시 판정하지 않는다: 붙잡힌 병합 일에 적힌 브랜치·끝 커밋·워크트리로
     if (src) this.units.laneTouch(src.id);
     if (plan) {
-      const taken = this.take({ ...plan, review: { skip: goSkip(go.why) } }, this.childOf(m), src, rl.length ? text + '\n\n' + rl.join('\n') : text);
+      const taken = this.take({ ...plan, review: { skip: goSkip(go.why, this.mergerLang(m.key)) } }, this.childOf(m), src, rl.length ? text + '\n\n' + rl.join('\n') : text);
       return { unit: mu.id, src: src.id, path: 'merge', merge: taken };
     }
     // 합칠 것이 없다(워커가 닫혔거나 판정이 바뀜): 맡긴 세션에게 원래 done 글과 넘김 한 줄
     const parent = this.b.sessions.get(mu.from);
     if (!src || !tr || !parent || !this.b.queue) return { unit: mu.id, src: src ? src.id : null, path: 'record' };
-    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium] 붙잡힌 병합을 넘겼지만 병합 일에 브랜치·끝 커밋이 적혀 있지 않아 합칠 것이 없다: 직접 본다.'] }));
+    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: [t(this.langOf(parent), 'go.nothing')] }));
     return { unit: mu.id, src: src.id, path: 'parent', deliveryId: d.deliveryId };
   }
   // P510: 워커가 닫을 때 판이 기록한 브랜치·끝 커밋·워크트리로 만든 병합 계획(잠든 워커를 다시 판정하지 않는다: 잠든 하위의 지금 폴더는 띄운 폴더라
@@ -963,8 +976,9 @@ export class Merger {
   // P510: 레인 바뀜 기록 줄 꼬리(상태 글 대신) | null
   laneNote(u, state, to) {
     if (!u) return null;
-    if (state === 'fixing' && u.origin === 'merge_fix') { const f = (u.meta && u.meta.mergeFix) || {}; return '고칠 것 → @' + to + '(' + f.round + '/' + f.rounds + ')'; }
-    if (state === 'held') { const mu = this.store().mergeUnitOf(u.id); const r = mu && mu.meta && mu.meta.review; return '@' + to + ' 결정 기다림(' + ((r && HELD_TEXT[r.held]) || '병합') + ')'; }
+    const lang = this.boardLang(); // P421: 레인 바뀜 기록(사람·레인 관리자가 본다)은 판 언어
+    if (state === 'fixing' && u.origin === 'merge_fix') { const f = (u.meta && u.meta.mergeFix) || {}; return t(lang, 'lane.fixing', { to, round: f.round, rounds: f.rounds }); }
+    if (state === 'held') { const mu = this.store().mergeUnitOf(u.id); const r = mu && mu.meta && mu.meta.review; return t(lang, 'lane.held', { to, what: heldShort(r && r.held, lang) }); }
     return null;
   }
   // P510: 레인 보기 줄의 check 칸 { round, rounds } | null
@@ -983,7 +997,8 @@ export class Merger {
     const firstLine = String(text || '').split('\n').map((l) => l.trim()).find(Boolean) || '';
     const c = check || { gone: null, branchGone: null, contains: null };
     const ok = result === 'ok' && c.contains === true;
-    const error = ok ? null : result === 'ok' ? (c.gone === false ? 'merger가 ok로 닫았지만 워크트리가 남아 있다' : c.gone == null ? 'merger가 ok로 닫았지만 보드가 git으로 확인하지 못했다' : 'merger가 ok로 닫았지만 브랜치 ' + m.branch + '가 남아 있다') : clip(firstLine, 200) || 'merger가 치우지 못했다';
+    const lang = this.boardLang(); // P421: 치우기 결과는 사람(창·소식)에게
+    const error = ok ? null : result === 'ok' ? (c.gone === false ? t(lang, 'dc.err.left') : c.gone == null ? t(lang, 'dc.err.unknown') : t(lang, 'dc.err.branch', { branch: m.branch })) : clip(firstLine, 200) || t(lang, 'dc.err.failed');
     const r = { via: 'merger', removed: c.gone === true, branchDeleted: !m.keepBranch && c.branchGone === true, error };
     st.updateUnit(unit.id, { meta: { ...m, merger: mergerName, discarded: { at: Date.now(), ok, line: clip(firstLine, 200), gone: c.gone, branchGone: c.branchGone } } });
     if (!ok) try { st.addEvent(caller.sessionId, 'discard_unverified', { unitId: unit.id, said: result, gone: c.gone, branchGone: c.branchGone }); } catch {}
@@ -1003,7 +1018,8 @@ export class Merger {
   async finishOk(caller, unit, check) {
     const st = this.store(); const m = unit.meta || {};
     const hash = check ? check.hash : null;
-    try { st.addNews({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, at: Date.now(), kind: 'merge', task: '병합: @' + (m.child || '?'), text: '@' + (m.child || '?') + ' 합침 ' + short(hash) + (m.target ? ' → ' + m.target : ''), result: 'ok' }); } catch (e) { this.log('merge news ' + e.message); }
+    const lang = this.langOf(unit.from); // P421: 소식은 부모가 본다
+    try { st.addNews({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, at: Date.now(), kind: 'merge', task: t(lang, 'news.task', { child: m.child || '?' }), text: t(lang, 'news.merged', { child: m.child || '?', hash: short(hash), target: m.target || null }), result: 'ok' }); } catch (e) { this.log('merge news ' + e.message); }
     this.changed(m.ws);
     if (m.childId) await this.closeChild(m.childId);
   }
@@ -1101,7 +1117,7 @@ export class Merger {
       if (parent && !parent.closedAt && b.queue && !units.every((u) => u.meta && u.meta.human)) { // P321: 사람이 맡긴 병합은 정리 알림을 보내지 않는다(실패는 결정 카드, 합침은 소식)
         const extra = b.docs ? b.docs.doneLines(parent) : []; // P257 문서 규칙 꼬리(한 번)
         const withRec = units.map((u) => { let src = null; try { src = u.source ? st.getUnit(u.source) : null; } catch {} return src && src.records ? { ...u, records: src.records } : u; }); // P334
-        const d = b.queue.enqueue(parent.sessionId, mergeSummaryText({ merger: name, units: withRec, extra }));
+        const d = b.queue.enqueue(parent.sessionId, mergeSummaryText({ merger: name, units: withRec, extra, lang: this.langOf(parent) }));
         deliveryId = d ? d.deliveryId : null;
       }
       for (const u of units) st.updateUnit(u.id, { meta: { ...u.meta, summary: deliveryId ? 'sent' : 'dropped', summaryAt: Date.now(), ...(deliveryId ? { summaryDelivery: deliveryId } : {}) } });
@@ -1138,7 +1154,7 @@ export class Merger {
   asks() { return Object.values(this.meta(META_ASKS)); }
   // answer: on | off(기억) | ask(잊는다: 다음 브랜치 하위의 done ok에 다시 묻는다)
   answer(ws, answer) {
-    if (!['on', 'off', 'ask'].includes(answer)) throw apiError('bad_request', 'answer는 on, off, ask 가운데 하나다: ' + answer);
+    if (!['on', 'off', 'ask'].includes(answer)) throw apiError('bad_request', t(this.boardLang(), 'api.answer', { answer }));
     const answers = this.meta(META_ANSWERS); const asks = this.meta(META_ASKS);
     if (answer === 'ask') delete answers[ws]; else answers[ws] = answer;
     delete asks[ws];
@@ -1183,7 +1199,7 @@ export class Merger {
 
 // 판 API(창·휴대폰·사람의 atrium call). 설정 값은 settings.set(mergerMode, mergerKind, mergerModel, mergerEffort, mergerPermission)
 export function mergerHandlers(b) {
-  const m = () => { if (!b.merger) throw apiError('merger_off', 'merger 기능이 없다'); return b.merger; };
+  const m = () => { if (!b.merger) throw apiError('merger_off', t(boardLangOf(b.features && b.features.settings), 'api.off')); return b.merger; };
   const wsOf = async (p, required) => { if (!(p && p.workspace) && !required) return null; return (await b.resolveWorkspace(p && p.workspace)).key; };
   return {
     'merger.status': async (p = {}) => m().status(await wsOf(p, false)),

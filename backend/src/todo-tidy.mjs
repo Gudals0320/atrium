@@ -13,6 +13,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { runOnce, probeEnv, removeIfEmptyTree, claudeProjectDirName } from './usage-probe.mjs';
 import { agentSteps, agentCard } from './auto-ask.mjs';
+import { DEFAULT_LANG, langOf, boardLangOf } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/tidy.mjs';
+const T = makeT(TEXTS, 'tidy');
 
 export const TIDY_KINDS = ['decide', 'do', 'check', 'later'];
 export const TIDY_CARDS_MAX = 3;
@@ -28,7 +32,8 @@ const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 
 // 모델에 주는 글. 답 글은 데이터로만 본다고 못 박는다(답 안 지시를 따르지 않는다)
-export function tidyPrompt(text) {
+// P421: lang = 부를 때의 판 언어. 카드 글(질문·보기·맥락)은 답의 말이 아니라 판 언어로 쓰게 한다(영어 판 사용자에게 한국어 카드가 뜨지 않게, 2026-12-01 사용자 요청)
+export function tidyPrompt(text, lang = DEFAULT_LANG) {
   let t = String(text ?? '');
   if (t.length > TIDY_TEXT_MAX) t = '…' + t.slice(-TIDY_TEXT_MAX);
   return [
@@ -40,15 +45,15 @@ export function tidyPrompt(text) {
     'The subject of every card is the HUMAN reader. A step done by the agent itself ("I will", "제가") or by another agent (an @name, a worker, a sub-session, a sub-agent) is NOT a card, even in a numbered list. When the reply says work was passed to another agent ("I told @x to ...", "@x에게 ... 전달했습니다", "워커는 다음 순서로 진행합니다"), the steps after it belong to that agent: no cards for them.',
     'Never change who acts: do not rewrite a statement about what an agent does ("...합니다", "it will check ...") into an instruction for the human ("...하세요", "check ..."). Only make a card when the reply itself addresses the human.',
     'Example: "I passed it to @builder. The worker will: 1. Check the login works. 2. Record the test times." → {"cards":[]} (the worker checks and records, not the human).',
-    'A sentence like "tell me after you review it and I will proceed/upload" IS a decide card: question = the pending action in a few words, options ["Proceed","Hold"] for an English reply or ["진행","보류"] for a Korean reply.',
+    T(lang, 'proceed'),
     // P410: 조건부 진행의 다른 꼴, 끝의 열린 결정 목록, 사람 손 일(프롬프트 길이는 p316 시험의 상한 안)
     'Conditions on the human ("if you want me to start X, say so", "~하라고 하시면 ~합니다") are decide cards (Proceed/Hold).',
-    'Items under "Open decisions"/"남은 열린 결정": one decide card each ("X 정하기"/"Decide: X", options from the item, " (권장)"/" (recommended)" on the recommended one); if that makes over 3 cards, ONE card "열린 결정 n개 정하기: A · B" with each item and its recommendation in context.',
+    'Items under "Open decisions"/"남은 열린 결정": one decide card each ' + T(lang, 'open'),
     'Human-only work asked of the human (key, login, install, real device) is a do card.',
-    'Write question, options and context in the language of the reply (Korean reply → Korean, English reply → English).',
+    T(lang, 'lang'),
     'Card fields:',
     '- kind: "decide" (pick or approve), "do" (the human must do or run something), "check" (the human must look or test and report), "later" (something for the human to do at a later time or condition)',
-    '- question: one short line in the language of the reply, stating what the human should decide/do/check',
+    T(lang, 'question'),
     '- options: only for decide cards that offer explicit choices (2-4 short labels); otherwise []',
     '- context: one or two sentences from the reply that explain the card; "" if none',
     '- cmds: for do cards, commands copied EXACTLY from the reply that the human should run; otherwise []. Never invent commands.',
@@ -78,14 +83,19 @@ export function jsonOf(raw) {
   return null;
 }
 // 모델 출력 → { cards } | { error }. cards: [{ kind, question, options, context, cmds, timing, when }]
-export function parseTidy(raw, answerText = '') {
+// P421: lang = 판 언어. 카드 글이 판 언어와 다르면(영어 판에 한글, 한국어 판에 한글 없는 영어 질문) bad_lang으로 규칙에 물러선다
+export function parseTidy(raw, answerText = '', lang = DEFAULT_LANG) {
+  const ko = langOf(lang) === 'ko';
   const o = jsonOf(raw);
   if (!o) return { error: 'bad_json' };
   if (!Array.isArray(o.cards)) return { error: 'bad_shape' };
   const cards = [];
   const steps = agentSteps(String(answerText ?? '')); // P328: 답 안의 에이전트 순서(그것을 옮겨 쓴 카드는 버린다)
-  // P410: 한글이 없는 영어 답에 한글 카드는 답의 언어를 어긴 것(프롬프트의 한국어 예시를 따라 씀) → 규칙으로 물러선다
-  if (/[A-Za-z]{3,}/.test(String(answerText ?? '')) && !HANGUL.test(String(answerText)) && o.cards.some((c) => isObj(c) && HANGUL.test(String(c.question ?? '')))) return { error: 'bad_lang' };
+  // P410: 카드 말이 어긋나면(프롬프트의 다른 말 예시를 따라 씀) 규칙으로 물러선다. P421: 기준은 답의 말이 아니라 판 언어
+  //   영어 판: 질문·보기에 한글이 있으면. 한국어 판: 질문에 한글이 없고 영어 낱말이 있으면(명령·파일 이름만인 질문은 봐준다: 낱말 3자 이상)
+  const words = (c) => [c.question, ...(Array.isArray(c.options) ? c.options : [])].map((x) => String(x ?? '')).join(' ');
+  const offLang = (c) => (ko ? !HANGUL.test(String(c.question ?? '')) && /[A-Za-z]{3,}/.test(String(c.question ?? '').replace(/`[^`]*`/g, ' ')) : HANGUL.test(words(c)));
+  if (o.cards.some((c) => isObj(c) && offLang(c))) return { error: 'bad_lang' };
   let dropped = 0;
   for (const c of o.cards) {
     if (!isObj(c)) return { error: 'bad_card' };
@@ -95,7 +105,7 @@ export function parseTidy(raw, answerText = '') {
     if (question.length < 2) return { error: 'bad_question' };
     let options = Array.isArray(c.options) ? [...new Set(c.options.map((x) => clip(one(x), OPTION_MAX)).filter(Boolean))] : [];
     if (kind !== 'decide' || options.length < 2 || options.length > 4) options = [];
-    if (HANGUL.test(question) && options.length === 2 && /^proceed$/i.test(options[0]) && /^(hold|wait|pause|stop)$/i.test(options[1])) options = ['진행', '보류']; // 한국어 답에 영어 보기를 주면 고친다
+    if (ko && options.length === 2 && /^proceed$/i.test(options[0]) && /^(hold|wait|pause|stop)$/i.test(options[1])) options = ['진행', '보류']; // 한국어 판에 영어 보기를 주면 고친다(P421: 판 언어 ko일 때만)
     const context = clip(one(typeof c.context === 'string' ? c.context : ''), CONTEXT_MAX) || null;
     let cmds = kind === 'do' && Array.isArray(c.cmds) ? c.cmds.filter((x) => typeof x === 'string').map((x) => x.trim()).filter((x) => x && cmdInText(x, answerText)).map((x) => clip(x, CMD_MAX)) : [];
     cmds = [...new Set(cmds)].slice(0, CMDS_MAX);
@@ -125,10 +135,10 @@ export function codexTidyArgs({ model, effort, outFile }) {
     ...(effort ? ['-c', 'model_reasoning_effort=' + (effort === 'max' || effort === 'xhigh' ? 'high' : effort)] : []), '--output-last-message', q(outFile), '-'];
 }
 // 한 번 부른다 → { ok, raw, ms, tokensIn, tokensOut, costUsd, error }
-export async function callTidyModel({ harness = 'claude', model = 'haiku', effort = 'low', text, dir, command = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = TIDY_TIMEOUT_MS, run = runOnce, now = () => Date.now() }) {
+export async function callTidyModel({ harness = 'claude', model = 'haiku', effort = 'low', text, lang = DEFAULT_LANG, dir, command = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = TIDY_TIMEOUT_MS, run = runOnce, now = () => Date.now() }) {
   const t0 = now();
   if (!dir) return { ok: false, error: 'no_dir', ms: 0 };
-  const input = tidyPrompt(text);
+  const input = tidyPrompt(text, lang);
   if (harness === 'codex') {
     const cwd = path.join(dir, 'codex'); fs.mkdirSync(cwd, { recursive: true });
     const outFile = path.join(cwd, 'last.txt'); try { fs.rmSync(outFile, { force: true }); } catch {}
@@ -165,7 +175,7 @@ export class TodoTidy {
     this.waiting = new Map(); // 세션 ID → 차례를 기다리는 것의 표(새것이 오면 옛것은 skipped)
     this.busy = 0;
   }
-  conf() { const s = this.settings() || {}; return { on: s.todoTidyMode !== 'off', harness: TIDY_HARNESSES.includes(s.todoTidyKind) ? s.todoTidyKind : 'claude', model: s.todoTidyModel || 'haiku', effort: s.todoTidyEffort ?? 'low', perHour: Number.isInteger(s.todoTidyPerHour) ? s.todoTidyPerHour : 30 }; }
+  conf() { const s = this.settings() || {}; return { on: s.todoTidyMode !== 'off', harness: TIDY_HARNESSES.includes(s.todoTidyKind) ? s.todoTidyKind : 'claude', model: s.todoTidyModel || 'haiku', effort: s.todoTidyEffort ?? 'low', perHour: Number.isInteger(s.todoTidyPerHour) ? s.todoTidyPerHour : 30, lang: boardLangOf(s) }; } // P421: 부를 때의 판 언어
   on() { return !!this.dir && this.conf().on; }
   // 지금 부를 수 있나 → null | 까닭(off | cap | gap)
   blocked(sid) {
@@ -191,10 +201,10 @@ export class TodoTidy {
       const c = this.conf();
       this.busy++;
       try {
-        const r = await this.callModel({ harness: c.harness, model: c.model, effort: c.effort, text, dir: this.dir });
+        const r = await this.callModel({ harness: c.harness, model: c.model, effort: c.effort, text, lang: c.lang, dir: this.dir });
         const base = { harness: c.harness, model: c.model, ms: r.ms ?? null, tokensIn: r.tokensIn ?? null, tokensOut: r.tokensOut ?? null, costUsd: r.costUsd ?? null };
         if (!r.ok) return { ...base, fallback: r.error || 'failed' };
-        const p = parseTidy(r.raw, text);
+        const p = parseTidy(r.raw, text, c.lang);
         if (p.error) return { ...base, fallback: p.error };
         return { ...base, cards: p.cards, ...(p.dropped ? { dropped: p.dropped } : {}) }; // P328: 사람 몫이 아니라 버린 카드 수
       } catch (e) { this.log('todo tidy error ' + (e && e.message)); return { harness: c.harness, model: c.model, fallback: 'error' }; }

@@ -30,6 +30,7 @@ import { readMessages, lastExchange, userPromptsSince } from './transcript.mjs';
 import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
+import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
 import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
@@ -219,7 +220,7 @@ export class Backend {
     this.tailscale = new TailscaleWatch({ port: cfg.port, log: (m) => this.log(m), onChange: (ts, info) => this.log(`tailscale: ${ts.status && ts.status.running ? 'running' : 'not running'}, hosts ${info ? info.hosts.length : tailscaleHosts(ts).length}${info && info.added.length ? ` +[${info.added.join(', ')}]` : ''}${info && info.removed.length ? ` -[${info.removed.join(', ')}]` : ''}${info ? `; ${info.why}` : ''}`) }); // P291: 바뀐 이름과 까닭
     this.web = new WebServer({ cfg, store: this.store, api: null, log: (m) => this.log(m), recentDirs: () => this.recentDirs(), tailscale: this.tailscale, settings: () => (this.features ? this.features.settings.get() : {}), wsName: (k) => workspaceNames(this.store.workspaces()).get(k) || null }); // P88: wsName = 푸시 알림의 프로젝트 이름
     this.phoneFeed = new PhoneFeed(); // P353
-    this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m) });
+    this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m), lang: () => boardLangOfBackend(this) }); // P422: lang
     this.web.api = this.api;
     this.api.phoneRoute = (e, d) => phoneRoute(this.phoneFeed, this, e, d); // P353: 휴대폰 연결이 받을 이벤트
     // P165: 음성 입력 중계(Soniox). 키는 SONIOX_API_KEY에서 백엔드만 읽는다. ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
@@ -433,6 +434,7 @@ export class Backend {
     await this.worktrees.sync('start').catch((e) => this.log('worktree sync error', e.stack));
     clock.mark('worktrees');
     this.features = attachFeatures(this);
+    writeBoardLang(cfg, boardLangOfBackend(this)); // P422
     clock.mark('features');
     Object.assign(this.api.handlers, this.features.handlers);
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
@@ -487,6 +489,7 @@ export class Backend {
       if (nowAccepting !== wasAccepting) r.remote = this.web.accessChanged(nowAccepting); // P58: 원격 받기 끄기·켜기(끄면 붙은 원격 연결을 닫는다)
       const nowPasskey = this.web.passkeyOn();
       if (nowPasskey !== wasPasskey) r.passkey = this.web.passkeyChanged(nowPasskey); // P62: 패스키로 확인 켜기·끄기
+      writeBoardLang(this.cfg, boardLangOfBackend(this)); // P422: 사람 CLI가 따른다
       return r;
     };
 
@@ -1958,7 +1961,7 @@ export class Backend {
     const effortPlan = p.effort && plan.kind !== 'claude' && plan.kind !== SHELL ? effortArgsOf(plan.kind, String(p.effort), plan.args || []) : null;
     if (effortPlan && effortPlan.applied) plan.args = effortPlan.args;
     // P330: 받지 않는 노력 수준·모델은 빼고 판 로그와 응답에 한 줄(조용히 버리지 않는다)
-    const effortNote = effortPlan && effortPlan.ignored ? effortIgnoredLine(plan.kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : String(p.effort), effortPlan.why || null) : null;
+    const effortNote = effortPlan && effortPlan.ignored ? effortIgnoredLine(plan.kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : String(p.effort), effortPlan.why || null, boardLangOfBackend(this)) : null;
     if (effortNote) this.log(`effort dropped (${plan.kind}): ${effortNote}`);
     const modelNote = plan.model && plan.kind !== 'claude' && plan.kind !== SHELL && !takesModel(plan.kind, plan.startCommand || '') ? modelIgnoredLine(plan.kind, plan.model) : null;
     if (modelNote) { this.log(`model dropped (${plan.kind}): ${modelNote}`); plan.model = null; }

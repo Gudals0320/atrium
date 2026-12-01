@@ -38,20 +38,33 @@ export function nodeSatisfies(version, range) {
   const have = verOf(String(version || '').trim().replace(/[-+].*$/, '')) || [0, 0, 0];
   return sets.some((set) => set.every(([op, v]) => OPS[op](cmp(have, v))));
 }
-// 범위를 사람이 읽을 글로: "^22.15.0 || >=24.14.0" → "22.x는 22.15 이상, 또는 24.14 이상"
+// P422: 글은 lang(en 기본, ko)으로 고른다. 이 파일은 node: 모듈만 쓰므로(위) texts 사전 대신 작은 표를 둔다. ko는 P422 전 글 그대로
+const TEXT = {
+  en: { caret: (major, v) => `${v} or a later ${major}.x`, atLeast: (v) => `${v} or later`, or: ', or ', problem: (version, need) => `Unsupported Node version (${version}). Required: ${need} (https://nodejs.org/)` },
+  ko: { caret: (major, v) => `${major}.x는 ${v} 이상`, atLeast: (v) => `${v} 이상`, or: ', 또는 ', problem: (version, need) => `지원하지 않는 Node 버전입니다(${version}). 필요한 버전: ${need}(https://nodejs.org/)` },
+};
+const textOf = (lang) => (String(lang || '').toLowerCase() === 'ko' ? TEXT.ko : TEXT.en);
+// 범위를 사람이 읽을 글로: "^22.15.0 || >=24.14.0" → "22.x from 22.15, or 24.14 or later"(ko: "22.x는 22.15 이상, 또는 24.14 이상")
 const short = (v) => (v[2] ? v.join('.') : `${v[0]}.${v[1]}`);
-export function rangeText(range) {
+export function rangeText(range, lang = 'en') {
+  const T = textOf(lang);
   return String(range).split('||').map((p) => {
     const t = p.trim();
     let m = /^\^(.+)$/.exec(t);
-    if (m && verOf(m[1])) { const v = verOf(m[1]); return `${v[0]}.x는 ${short(v)} 이상`; }
+    if (m && verOf(m[1])) { const v = verOf(m[1]); return T.caret(v[0], short(v)); }
     m = /^>=\s*(.+)$/.exec(t);
-    if (m && verOf(m[1])) return `${short(verOf(m[1]))} 이상`;
+    if (m && verOf(m[1])) return T.atLeast(short(verOf(m[1])));
     return t;
-  }).join(', 또는 ');
+  }).join(T.or);
+}
+// 이 확인은 판 설정·판 언어 파일을 읽기 전(설치·시작 때)이라 판 밖 글처럼 고른다: env ATRIUM_LANG(판이 띄운 세션), 없으면 OS 지역 설정(ko로 시작하면 ko)
+export function nodeLang(env = process.env) {
+  const v = env.ATRIUM_LANG || env.MTASK_LANG;
+  if (v) return String(v).trim().toLowerCase() === 'ko' ? 'ko' : 'en';
+  try { return /^ko\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale) ? 'ko' : 'en'; } catch { return 'en'; }
 }
 // 맞지 않으면 사람에게 보일 한 줄, 맞으면 null
-export function nodeProblem(version = process.versions.node, range = engineRange()) {
+export function nodeProblem(version = process.versions.node, range = engineRange(), lang = nodeLang()) {
   if (nodeSatisfies(version, range)) return null;
-  return `지원하지 않는 Node 버전입니다(${version}). 필요한 버전: ${rangeText(range)}(https://nodejs.org/)`;
+  return textOf(lang).problem(version, rangeText(range, lang));
 }

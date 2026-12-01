@@ -9,7 +9,7 @@ import * as U from '../src/update.mjs';
 import { Updater } from '../src/updater.mjs';
 import { SETTINGS, normalizePatch } from '../src/settings.mjs';
 import { checkRelease, checkDevRelease, isDevTag } from '../../scripts/release-check.mjs';
-import { channelFlag } from '../bin/atrium-update.mjs';
+import { channelFlag, printLines } from '../bin/atrium-update.mjs';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `mtask-p70-${p}-`));
 const rm = (d) => fs.rmSync(d, { recursive: true, force: true });
@@ -71,7 +71,8 @@ test('fetchLatest: stable은 releases/latest, dev는 목록 주소를 읽는다'
   assert.equal((await U.fetchLatest(fetchJson, U.DEFAULT_UPDATE_API, 'stable')).tag, 'v0.1.1');
   assert.equal((await U.fetchLatest(fetchJson, U.DEFAULT_UPDATE_API, 'dev')).tag, 'v0.1.2-dev.1');
   assert.deepEqual(asked, [U.DEFAULT_UPDATE_API, `${REPO}/releases?per_page=30`]);
-  await assert.rejects(U.fetchLatest(fetchJson, 'http://127.0.0.1:1/x', 'dev'), /목록 주소/);
+  await assert.rejects(U.fetchLatest(fetchJson, 'http://127.0.0.1:1/x', 'dev', 'ko'), /목록 주소/);
+  await assert.rejects(U.fetchLatest(fetchJson, 'http://127.0.0.1:1/x', 'dev'), /^Error: Cannot build the release list URL from http:\/\/127\.0\.0\.1:1\/x$/); // P422: 영어 판(기본)
 });
 
 // 가짜 판: 판 설정(features.settings)과 판 기록
@@ -228,6 +229,9 @@ test('CLI --channel 값 검사', () => {
   assert.equal(channelFlag({ channel: 'stable' }), 'stable');
   assert.throws(() => channelFlag({ channel: 'beta' }), /--channel/);
   assert.throws(() => channelFlag({ channel: true }), /--channel/); // 값 없이
+  // P422: 글은 판 언어(기본 en). 한국어 판은 P422 전 글 그대로
+  assert.throws(() => channelFlag({ channel: 'beta' }), { message: '--channel must be stable or dev' });
+  assert.throws(() => channelFlag({ channel: 'beta' }, 'ko'), { message: '--channel에는 stable 또는 dev를 지정하세요' });
 });
 
 test('release-check: dev 태그 검사(통과와 실패), 정식 태그 검사는 그대로', () => {
@@ -251,4 +255,15 @@ test('release-check: dev 태그 검사(통과와 실패), 정식 태그 검사�
   assert.deepEqual(checkRelease(st), []);
   assert.match(checkRelease({ ...st, dev }).join(), /fast-forward/);
   assert.match(checkRelease({ ...st, tag: 'v0.1.2-dev.1', appVersion: '0.1.2-dev.1', backendVersion: '0.1.2-dev.1' }).join(), /꼴이어야/);
+});
+
+test('P422 atrium update --check 글: 영어 판(기본)과 한국어 판(P422 전 글 그대로)', () => {
+  const v = { current: { version: '0.1.0', tag: 'v0.1.0', installed: true }, channel: 'dev', once: true, latest: { tag: 'v0.2.0-dev.1', url: 'https://example.invalid/r' }, available: true, error: null };
+  assert.deepEqual(printLines(v), ['Current version: 0.1.0 (installed v0.1.0)', 'Channel: dev (this time only)', 'Latest release: v0.2.0-dev.1 — a new version is available (atrium update --yes)\n  https://example.invalid/r']);
+  assert.deepEqual(printLines(v, 'ko'), ['지금 버전: 0.1.0 (설치 v0.1.0)', '채널: dev (이번 한 번)', '최신 릴리즈: v0.2.0-dev.1 — 새 버전이 있습니다(atrium update --yes)\n  https://example.invalid/r']);
+  const none = { current: { version: '0.1.0', installed: false }, channel: 'stable', latest: null, available: false, error: 'no_release' };
+  assert.deepEqual(printLines(none), ['Current version: 0.1.0 (outside the install folder)', 'Channel: stable', 'Check failed: No stable release found']);
+  assert.deepEqual(printLines(none, 'ko'), ['지금 버전: 0.1.0 (설치 폴더 밖)', '채널: stable', '확인 오류: 정식 릴리즈가 없습니다']);
+  assert.deepEqual(printLines({ ...none, channel: 'dev', latest: { tag: 'v0.1.0' }, error: null }, 'ko').slice(1), ['채널: dev', '최신 릴리즈: v0.1.0 — 최신입니다']);
+  assert.equal(printLines({ ...none, channel: 'dev' })[2], 'Check failed: No release found');
 });
