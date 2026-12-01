@@ -134,13 +134,14 @@ test('P334 done --record: 거절이면 닫지 않음, 받으면 복사·일 기�
   assert.ok(!git(root, 'status', '--porcelain', '--untracked-files=all').includes('.atrium'));
 });
 
-test('P334 merger 정리 줄에 기록', () => {
+test('P334 merger 정리 줄에 기록', () => { // P421: 옛 한국어 글은 lang ko(영어는 p421)
   const u = { status: 'done', spec: '', meta: { child: 'w1', merged: { hash: 'abcdef1234', text: 'merged' }, target: 'dev' }, records: { dir: 'C:/r/.atrium/records/w1-u1', files: [{ name: 'a.md' }] } };
-  assert.ok(summaryLine(u).includes('기록 C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u));
+  assert.ok(summaryLine(u, 'ko').includes('기록 C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u, 'ko'));
   const two = { ...u, records: { ...u.records, files: [{ name: 'a.md' }, { name: 'b.md' }] } };
-  assert.ok(summaryLine(two).includes('(2개)'));
-  assert.ok(!summaryLine({ ...u, records: null }).includes('기록'));
-  assert.ok(mergeSummaryText({ merger: 'm', units: [u] }).includes('기록 '));
+  assert.ok(summaryLine(two, 'ko').includes('(2개)'));
+  assert.ok(!summaryLine({ ...u, records: null }, 'ko').includes('기록'));
+  assert.ok(mergeSummaryText({ merger: 'm', units: [u], lang: 'ko' }).includes('기록 '));
+  assert.ok(summaryLine(u).includes('record C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u));
 });
 
 test('P334 안내문 한 줄: 판 안내·하네스 안내·일 머리·스킬·계약', () => {

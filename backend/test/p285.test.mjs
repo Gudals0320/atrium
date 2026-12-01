@@ -14,7 +14,7 @@ import { HcAdapter } from '../src/hc/adapter.mjs';
 const tmp = (p = 'mtask-p285-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(f, ms = 3000) { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('시간 넘김'); await tick(10); } }
-const SET = { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium' };
+const SET = { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium', language: 'ko' }; // P421: 옛 한국어 글은 한국어 판
 const K = (c, x) => [{ kind: 'claude', installed: c, path: c ? 'claude' : null }, { kind: 'codex', installed: x, path: x ? 'codex' : null }];
 
 // 가짜 판: 진짜 Store, 띄우기는 세션 표에 넣기만, 일 넣기(dispatch)는 적기만
@@ -48,16 +48,16 @@ test('P285 고르기(순수): 읽지 못함은 설정 종류, 읽었는데 없�
 });
 
 test('P285 readKinds: 오류·빈 목록·시간 넘김은 read false와 까닭, 목록 줄', async () => {
-  assert.deepEqual(await readKinds(null), { kinds: [], read: false, why: '판에 하네스 목록이 없다' });
-  const e = await readKinds({ agentKinds: async () => { throw new Error('boom'); } });
+  assert.deepEqual(await readKinds(null, { lang: 'ko' }), { kinds: [], read: false, why: '판에 하네스 목록이 없다' });
+  const e = await readKinds({ agentKinds: async () => { throw new Error('boom'); } }, { lang: 'ko' });
   assert.equal(e.read, false); assert.match(e.why, /읽기 실패: boom/);
-  assert.deepEqual(await readKinds({ agentKinds: async () => [] }), { kinds: [], read: false, why: '빈 목록' });
-  const slow = await readKinds({ agentKinds: () => new Promise((r) => setTimeout(() => r(K(true, true)), 300)) }, { timeoutMs: 30 });
+  assert.deepEqual(await readKinds({ agentKinds: async () => [] }, { lang: 'ko' }), { kinds: [], read: false, why: '빈 목록' });
+  const slow = await readKinds({ agentKinds: () => new Promise((r) => setTimeout(() => r(K(true, true)), 300)) }, { timeoutMs: 30, lang: 'ko' });
   assert.equal(slow.read, false); assert.match(slow.why, /답이 없다/);
   const ok = await readKinds({ agentKinds: async () => K(false, true) });
   assert.equal(ok.read, true); assert.equal(ok.why, null);
-  assert.equal(kindsLine([...K(false, true), { kind: 'pi', installed: null }]), 'claude 없음, codex 있음, pi 모름');
-  assert.match(noKindWhy({ set: SET, kinds: K(false, false) }), /판이 읽은 하네스 목록: claude 없음, codex 없음\)$/);
+  assert.equal(kindsLine([...K(false, true), { kind: 'pi', installed: null }], 'ko'), 'claude 없음, codex 있음, pi 모름');
+  assert.match(noKindWhy({ set: SET, kinds: K(false, false), lang: 'ko' }), /판이 읽은 하네스 목록: claude 없음, codex 없음\)$/);
 });
 
 for (const [name, kinds] of [

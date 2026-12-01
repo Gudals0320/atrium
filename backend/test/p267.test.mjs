@@ -44,7 +44,7 @@ function worktree(dir, name, { commit = true, file = name + '.txt', text = name 
 }
 
 // ---------- 가짜 판(p180 시험의 틀 + 잠재우기·끄기·띄우기) ----------
-async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false } = {}) {
+async function board({ dir = repo(), settings = { mergerMode: 'on', language: 'ko' }, jobs, spawnFail = false } = {}) { // P421: 옛 한국어 글을 보는 시험은 한국어 판
   const store = new Store(path.join(tmp('mtask-p267db-'), 'board.db'));
   const ws = await workspaceOf(dir);
   try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
@@ -160,18 +160,18 @@ test('P267 이름·판정·일 글: 워크스페이스+브랜치 이름, 판정 
   assert.deepEqual(mergeVerdict({ mode: 'ask', probe: p, target: 'dev' }), { route: false, why: 'ask', ask: true });
   assert.equal(mergeVerdict({ mode: 'ask', answer: 'on', probe: p, target: 'dev' }).route, true);
   assert.deepEqual(mergeVerdict({ mode: 'ask', answer: 'off', probe: p, target: 'dev' }), { route: false, why: 'answered_off', ask: false });
-  const job = mergeJobText({ child: 'p1', parent: 'lead', worktree: 'C:/r/.claude/worktrees/p1', branch: 'worktree-p1', tip: 'abc', ahead: 2, dirty: 0, target: 'dev', holder: 'C:/r', mergerWorktree: 'C:/r/.atrium/merge/dev', where: 'worktree', push: true, guide: 'docs/merge.md', configSource: '.atrium/merge.json', doneText: '끝냈다' });
+  const job = mergeJobText({ child: 'p1', parent: 'lead', worktree: 'C:/r/.claude/worktrees/p1', branch: 'worktree-p1', tip: 'abc', ahead: 2, dirty: 0, target: 'dev', holder: 'C:/r', mergerWorktree: 'C:/r/.atrium/merge/dev', where: 'worktree', push: true, guide: 'docs/merge.md', configSource: '.atrium/merge.json', doneText: '끝냈다', lang: 'ko' });
   assert.match(job, /^병합: @p1 \(worktree-p1 → dev\)/);
   for (const re of [/맡긴 부모: @lead/, /하위의 워크트리: C:\/r\/\.claude\/worktrees\/p1/, /끝 커밋 abc/, /앞선 커밋 2개/, /커밋 안 한 변경 0개/, /걸린 체크아웃: C:\/r/, /너의 워크트리: C:\/r\/\.atrium\/merge\/dev/, /push\): 켜짐/, /저장소 안내: docs\/merge\.md/, /## @p1의 done 글\n끝냈다$/]) assert.match(job, re);
-  assert.match(mergeJobText({ child: 'p1', parent: 'l', worktree: 'w', branch: 'b', target: 'dev', holder: null, mergerWorktree: 'm', where: 'worktree', push: false }), /어디에도 걸려 있지 않다: 너의 워크트리가 건다[\s\S]*push\): 꺼짐/);
-  const h = mergeHeader({ unitId: 'u1', parent: 'lead', child: 'p1' });
+  assert.match(mergeJobText({ child: 'p1', parent: 'l', worktree: 'w', branch: 'b', target: 'dev', holder: null, mergerWorktree: 'm', where: 'worktree', push: false, lang: 'ko' }), /어디에도 걸려 있지 않다: 너의 워크트리가 건다[\s\S]*push\): 꺼짐/);
+  const h = mergeHeader({ unitId: 'u1', parent: 'lead', child: 'p1', lang: 'ko' });
   assert.equal(h.split('\n').length, 3);
   assert.equal(promptTask(h + '\n\n' + job), job, '카드에는 일 글만 지시로');
   assert.match(h, /atrium done ok "합침 <해시> …"/); assert.match(h, /atrium done failed "못 합침\|합쳤지만 고침 필요\|결정 필요: …"/);
   assert.match(mergerWorktreeOf('C:/r', 'feature/x'), /\/\.atrium\/merge\/feature-x$/);
-  const ch = unitHeader({ parent: 'lead', unitId: 'u2', merge: MERGE_CHILD_TAIL });
+  const ch = unitHeader({ parent: 'lead', unitId: 'u2', merge: MERGE_CHILD_TAIL.ko });
   assert.equal(ch.split('\n').length, 3); assert.match(ch.split('\n')[2], /merger에게 맡긴다/);
-  const g = readMergerGuide();
+  const g = readMergerGuide('ko');
   for (const re of [/ok = 더 볼 것이 없다/, /failed = 부모가 봐야 한다/, /못 합침:/, /합쳤지만 고침 필요:/, /결정 필요:/, /merge --ff-only/, /하위에게 지시하지 않는다/, /push.*켜짐일 때만/]) assert.match(g, re);
 });
 
@@ -309,7 +309,7 @@ test('P267 실패·고침 필요: merger failed는 부모에게만 가고 하위
 });
 
 test('P267 설정: off는 지금처럼 부모에게, ask는 사람에게 판 카드로 한 번(그동안 부모에게), 답 on·off를 기억한다', async () => {
-  const settings = { mergerMode: 'off' };
+  const settings = { mergerMode: 'off', language: 'ko' };
   const { b, dir, ws, add, worker, mergerAct, M, stop, events } = await board({ settings });
   try {
     mergerAct(async () => ['ok', '합침 x']);
@@ -555,7 +555,7 @@ test('P275 merger 종류 고르기(순수): 설치 목록 조합별', () => {
 });
 
 test('P275 Claude가 없고 Codex만 있으면 Codex merger를 띄운다(dev60 재현)', async () => {
-  const { b, dir, add, M, stop } = await board({ settings: { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium' } });
+  const { b, dir, add, M, stop } = await board({ settings: { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium', language: 'ko' } });
   try {
     const parent = add('audit-parent', { kind: 'codex' });
     b.adapter.agentKinds = async () => [{ kind: 'claude', installed: false, path: null }, { kind: 'codex', installed: true, path: 'codex' }];

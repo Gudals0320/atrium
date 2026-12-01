@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import { Store } from '../src/store.mjs';
 import { Merger, mergeSummaryText, gainOf, reviewOf, devBuildOf, childDoneOf, mergeJobText } from '../src/merger.mjs';
 
-const SET = { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium' };
+const SET = { mergerMode: 'on', mergerKind: 'claude', mergerModel: 'claude-sonnet-5-5', mergerEffort: 'medium', language: 'ko' }; // P421: 옛 한국어 글은 한국어 판
 const K = [{ kind: 'claude', installed: true }];
 
 function board(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p290-'))) {
@@ -29,7 +29,7 @@ function board(dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p290-'))) {
   const key = 'ws1|dev';
   const job = (from, child, gain) => {
     const meta = { key, ws: 'ws1', root: dir.split(path.sep).join('/'), target: 'dev', child, childId: child + '-id', tip: 'abc' };
-    const u = { id: 'u' + crypto.randomBytes(3).toString('hex'), from, to: '', origin: 'merge', spec: mergeJobText({ ...meta, parent: from, branch: 'wt-' + child, mergerWorktree: 'x', where: 'worktree', push: false, doneText: 'p: 브랜치 wt-' + child + '; 시험 통과; 사용자가 얻는 것 ' + gain + '; 기록 r.md' }), status: 'open', createdAt: Date.now(), source: null, meta };
+    const u = { id: 'u' + crypto.randomBytes(3).toString('hex'), from, to: '', origin: 'merge', spec: mergeJobText({ ...meta, lang: 'ko', parent: from, branch: 'wt-' + child, mergerWorktree: 'x', where: 'worktree', push: false, doneText: 'p: 브랜치 wt-' + child + '; 시험 통과; 사용자가 얻는 것 ' + gain + '; 기록 r.md' }), status: 'open', createdAt: Date.now(), source: null, meta };
     store.insertUnit(u); return u;
   };
   const close = (mm, s, u, result, text, hash = 'f00dbeef1234') => {
@@ -46,7 +46,7 @@ test('P290 순수: 줄 만들기', () => {
   assert.equal(reviewOf('합침 abc\n검토 experiments/p290/review.md, dev.70'), 'experiments/p290/review.md');
   assert.equal(devBuildOf('검토 experiments/p290/review.md, dev.70'), 'dev.70');
   assert.equal(childDoneOf('머리\n\n## @w1의 done 글\n본문'), '본문');
-  const t = mergeSummaryText({ merger: 'merger-x', units: [{ status: 'failed', meta: { child: 'w2' } }], extra: ['꼬리'] });
+  const t = mergeSummaryText({ merger: 'merger-x', units: [{ status: 'failed', meta: { child: 'w2' } }], extra: ['꼬리'], lang: 'ko' });
   assert.equal(t, '[Atrium] 병합 정리: @merger-x가 닫히기 전에 합친 것 0개, 실패 1개\n- @w2: 실패(이미 알림)\n\n꼬리');
 });
 

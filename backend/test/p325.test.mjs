@@ -37,7 +37,7 @@ function worktree(dir, name, { commit = true, file = name + '.txt', text = name 
 }
 
 // ---------- 가짜 판(p180 시험의 틀 + 잠재우기·끄기·띄우기) ----------
-async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false, trust = true } = {}) {
+async function board({ dir = repo(), settings = { mergerMode: 'on', language: 'ko' }, jobs, spawnFail = false, trust = true } = {}) {
   const trustDirs = trust ? [dir] : [];
   const store = new Store(path.join(tmp('mtask-p325db-'), 'board.db'));
   const ws = await workspaceOf(dir);
@@ -138,19 +138,19 @@ test('P325 순수: git 인자, 결과 한 줄, merger 치우기 일 글과 머�
   assert.match(discardResultText({ path: p, branch: 'b', keepBranch: true }, { via: 'board', removed: true }), /워크트리 치움\(보드\).*브랜치 b 남김/);
   assert.match(discardResultText({ path: p, branch: 'b', keepBranch: false }, { via: 'merger', removed: true, branchDeleted: true }), /\(merger\).*브랜치 b 지움/);
   assert.match(discardResultText({ path: p, branch: 'b' }, { removed: false, error: '잠김' }), /실패: 잠김/);
-  const x = { child: 'a1', root, worktree: p, branch: 'worktree-a1', tip: 'abc', target: 'dev', ahead: 2, dirty: 1, keepBranch: false, force: true };
+  const x = { child: 'a1', root, worktree: p, branch: 'worktree-a1', tip: 'abc', target: 'dev', ahead: 2, dirty: 1, keepBranch: false, force: true, lang: 'ko' };
   const spec = discardJobText(x);
   assert.match(spec.split('\n')[0], /^치우기: @a1 \(worktree-a1/);
   assert.match(spec, /worktree remove --force \/r\/.claude\/worktrees\/a1/);
   assert.match(spec, /branch -D worktree-a1/);
   assert.doesNotMatch(discardJobText({ ...x, keepBranch: true, force: false }), /branch -D|--force/);
-  const h = discardHeader({ unitId: 'u1', child: 'a1' }).split('\n');
+  const h = discardHeader({ unitId: 'u1', child: 'a1', lang: 'ko' }).split('\n');
   assert.equal(h.length, 3);
   assert.match(h[0], /^\[Atrium\] 관계: 너는 이 워크스페이스의 merger다.*치우기 일 u1/);
 });
 
 test('P325 확인 값(dryRun): 브랜치·앞선 커밋·변경·자리, merger 켬이면 via merger, 끔이면 board. 리포 뿌리 세션은 not_worktree', async () => {
-  const on = await board({ settings: { mergerMode: 'on' } });
+  const on = await board({ settings: { mergerMode: 'on', language: 'ko' } });
   try {
     const wt = worktree(on.dir, 'a1');
     fs.writeFileSync(path.join(wt, 'dirty.txt'), 'x');
@@ -161,7 +161,7 @@ test('P325 확인 값(dryRun): 브랜치·앞선 커밋·변경·자리, merger 
     on.add('lead');
     await assert.rejects(on.b.wtSessions.discard({ session: 'lead' }), (e) => e.code === 'not_worktree');
   } finally { await on.stop(); }
-  const off = await board({ settings: { mergerMode: 'off' } });
+  const off = await board({ settings: { mergerMode: 'off', language: 'ko' } });
   try {
     const wt = worktree(off.dir, 'a2');
     off.add('a2', { cwd: wt });
@@ -170,7 +170,7 @@ test('P325 확인 값(dryRun): 브랜치·앞선 커밋·변경·자리, merger 
 });
 
 test('P325 판 직접(merger 끔): 세션을 닫고 보관 → git worktree remove, 브랜치는 남기기(기본) / 끄면 branch -D', async () => {
-  const x = await board({ settings: { mergerMode: 'off' } });
+  const x = await board({ settings: { mergerMode: 'off', language: 'ko' } });
   try {
     const wt1 = worktree(x.dir, 'k1'); const wt2 = worktree(x.dir, 'k2');
     const s1 = x.add('k1', { cwd: wt1 }); x.add('k2', { cwd: wt2 });
@@ -192,7 +192,7 @@ test('P325 판 직접(merger 끔): 세션을 닫고 보관 → git worktree remo
 });
 
 test('P325 변경 있음: force 없이는 거절(세션·워크트리 그대로), force면 변경까지 지운다', async () => {
-  const x = await board({ settings: { mergerMode: 'off' } });
+  const x = await board({ settings: { mergerMode: 'off', language: 'ko' } });
   try {
     const wt = worktree(x.dir, 'd1');
     fs.writeFileSync(path.join(wt, 'wip.txt'), 'not committed');
@@ -205,7 +205,7 @@ test('P325 변경 있음: force 없이는 거절(세션·워크트리 그대로)
 });
 
 test('P325 merger 켬: 세션을 닫고 merger에게 치우기 일, merger가 지우면 판이 git으로 확인하고 ok', async () => {
-  const x = await board({ settings: { mergerMode: 'on' } });
+  const x = await board({ settings: { mergerMode: 'on', language: 'ko' } });
   try {
     const wt = worktree(x.dir, 'm1');
     const s = x.add('m1', { cwd: wt });
@@ -227,7 +227,7 @@ test('P325 merger 켬: 세션을 닫고 merger에게 치우기 일, merger가 �
 });
 
 test('P325 merger 켬: merger가 ok라 했지만 워크트리가 남았으면 failed(사람에게 알림), 브랜치 남기기면 브랜치는 보지 않는다', async () => {
-  const x = await board({ settings: { mergerMode: 'on' } });
+  const x = await board({ settings: { mergerMode: 'on', language: 'ko' } });
   try {
     const wt = worktree(x.dir, 'm2');
     x.add('m2', { cwd: wt });
@@ -242,7 +242,7 @@ test('P325 merger 켬: merger가 ok라 했지만 워크트리가 남았으면 fa
 });
 
 test('P325 merger 켬인데 merger를 띄우지 못하면 판이 직접 치운다', async () => {
-  const x = await board({ settings: { mergerMode: 'on' }, spawnFail: true });
+  const x = await board({ settings: { mergerMode: 'on', language: 'ko' }, spawnFail: true });
   try {
     const wt = worktree(x.dir, 'f1');
     x.add('f1', { cwd: wt });
