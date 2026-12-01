@@ -3743,4 +3743,15 @@ export default {
   p423: {
     migrationMoveFailed: '옮기지 못한 파일 {n}개 (이전 폴더에 유지): {names}',
   },
+  // P426: 토큰 사용량 그래프(날·주·달 막대, 눈금, 범례, 칸마다 값)
+  p426: {
+    title: { day: '날마다 쓴 토큰', week: '주마다 쓴 토큰', month: '달마다 쓴 토큰' },
+    avg: { day: '하루 평균 {v}', week: '주 평균 {v}', month: '달 평균 {v}' },
+    peak: '가장 많이 쓴 때 {when} {v}',
+    today: '오늘',
+    range: '{from}–{to}',
+    avgLine: '평균 {v}',
+    total: '합계',
+    plotLabel: '막대에 마우스를 올리거나 ←→ 키로 칸마다 값을 봅니다',
+  },
 };

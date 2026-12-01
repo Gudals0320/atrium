@@ -39,7 +39,7 @@ test('P415 숫자 꼴·진행·응답당 평균·몫', () => {
   assert.equal(minutesAgo(null), null);
   assert.equal(shortDay('2026-12-01'), '12/1');
   assert.deepEqual(TOKEN_PERIODS, ['today', 'd7', 'd30', 'all']);
-  assert.equal(DEFAULT_PERIOD, 'd7');
+  assert.equal(DEFAULT_PERIOD, 'all', 'P426: 사람 원문 "전체를 기본값"');
   assert.equal(kindLabel('opencode'), 'opencode');
   assert.equal(kindLabel('agy'), 'Antigravity');
 });
@@ -57,7 +57,8 @@ test('P415 기록 없음·쓴 것 없음·일별 막대', () => {
   assert.equal(b7.days.length, 7);
   assert.equal(b7.max, 40);
   assert.deepEqual(b7.days[6].parts.map((p) => p.kind), ['claude', 'codex'], '큰 것부터 쌓는다');
-  assert.equal(dailyBars(st, 'all').days.length, 30);
+  assert.equal(dailyBars(st, 'd30').days.length, 30);
+  assert.equal(dailyBars(st, 'all').days.length, 7, 'P426: 전체는 기록이 있는 첫날부터(적어도 7칸)');
   assert.equal(dailyBars(st, 'today'), null);
 });
 

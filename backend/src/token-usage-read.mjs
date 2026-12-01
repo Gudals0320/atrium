@@ -432,12 +432,18 @@ const addTo = (a, v) => { a.n += v[0]; a.in += v[1]; a.out += v[2]; a.cr += v[3]
 // 오늘부터 거꾸로 n일의 날짜
 export function lastDays(now, n) { const out = []; const d = new Date(now); d.setHours(12, 0, 0, 0); for (let i = 0; i < n; i++) { out.push(dayOf(d.getTime())); d.setDate(d.getDate() - 1); } return out; }
 // 캐시 → { periods: { today|d7|d30|all: { total, kinds: [{ kind, total, models: [{ model, …합 }] }] } }, daily: { days(옛날부터), kinds: { 종류: [합…] } }, src }
+// P426: 일별은 적어도 dailyDays(30)칸, 기록이 그보다 오래면 가장 옛 날부터 오늘까지(DAILY_MAX일까지). 창이 7일·30일은 끝에서 잘라 쓰고 전체는 주·달로 묶는다
+export const DAILY_MAX = 800;
 export function viewOf(cache, now = Date.now(), dailyDays = 30) {
   const sets = {};
   for (const p of PERIODS) sets[p] = new Set(PERIOD_DAYS[p] === Infinity ? [] : lastDays(now, PERIOD_DAYS[p]));
   const acc = {}; const sess = {};
   for (const p of PERIODS) { acc[p] = {}; sess[p] = { all: new Set(), kind: {}, model: {} }; }
-  const days = lastDays(now, dailyDays).reverse();
+  let first = null;
+  for (const f of Object.values(cache.files || {})) if (f.d) for (const day of Object.keys(f.d)) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && (first == null || day < first)) first = day;
+  const today = dayOf(now);
+  const span = first && first < today ? Math.round((Date.parse(today + 'T12:00:00Z') - Date.parse(first + 'T12:00:00Z')) / 86400000) + 1 : 0;
+  const days = lastDays(now, Math.min(DAILY_MAX, Math.max(dailyDays, span))).reverse();
   const dayIx = new Map(days.map((d, i) => [d, i]));
   const daily = {};
   for (const f of Object.values(cache.files || {})) {
