@@ -3446,13 +3446,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tok-tile > span { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-tok-tile > b { font: 700 16px/1.2 var(--font-mono); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mt-tok-tile.main > b { font-size: 17px; }
-.mt-tok-daily { display: flex; align-items: flex-end; gap: 3px; height: 92px; padding: 6px 2px 0; border-bottom: 1px solid var(--panel-line); }
-.mt-tok-day { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; position: relative; }
-.mt-tok-col { display: flex; flex-direction: column-reverse; border-radius: 3px 3px 0 0; overflow: hidden; min-height: 0; }
-.mt-tok-col > i { display: block; }
-.mt-tok-dlabel { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 10px; color: var(--dim); white-space: nowrap; }
-.mt-tok-daily .mt-tok-day:not(:nth-last-child(7n+1)) .mt-tok-dlabel { display: none; } /* 오늘부터 7일마다 */
-.mt-tok-daily + * { margin-top: 14px; }
 .mt-tok-kind h5 { display: flex; align-items: center; gap: 7px; margin: 4px 0 6px; font-size: 13.5px; font-weight: 700; color: var(--text); }
 .mt-tok-kind h5 > .dim { margin-left: 6px; font-weight: 400; font-size: 12px; }
 .mt-tok-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
@@ -3472,6 +3465,43 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tok-rate.none { color: var(--dim); }
 .mt-tok-bar { display: inline-block; width: 100%; height: 6px; border-radius: 3px; background: var(--panel-3); vertical-align: middle; overflow: hidden; }
 .mt-tok-bar > b { display: block; height: 100%; background: var(--chrome-text-2); }
+/* P426: 토큰 사용량 그래프(Tokens.jsx Chart). 높이 180px, 막대 폭은 24px까지(남는 칸은 빈 자리), 위 4px 둥글게·바닥은 각지게,
+   쌓은 칸 사이 2px 틈(판 바탕), 격자는 1px 실선, 글은 글색(하네스 색은 표시 칸에만). 움직임 없음(높이만) */
+.mt-tok-chart { margin: 2px 0 4px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mt-tok-chart-head { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; font-size: 12.5px; }
+.mt-tok-chart-head > b { font-weight: 700; color: var(--text); }
+.mt-tok-chart-sum { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mt-tok-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-2); }
+.mt-tok-legend > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mt-tok-legend i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.mt-tok-plot { position: relative; display: flex; height: 180px; outline: none; border-radius: 6px; }
+.mt-tok-plot:focus-visible { box-shadow: 0 0 0 1px var(--accent-line); }
+.mt-tok-yaxis { position: relative; width: 40px; flex: none; }
+.mt-tok-yaxis > span { position: absolute; right: 8px; transform: translateY(50%); font: 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--dim-2); white-space: nowrap; }
+.mt-tok-area { position: relative; flex: 1; min-width: 0; border-bottom: 1px solid var(--panel-line-2); }
+.mt-tok-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--panel-line); pointer-events: none; }
+.mt-tok-bars { position: absolute; inset: 0; display: flex; align-items: stretch; }
+.mt-tok-slot { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-radius: 4px 4px 0 0; }
+.mt-tok-slot.on { background: var(--panel-2); }
+.mt-tok-col { position: relative; width: min(24px, calc(100% - 4px)); min-height: 0; }
+.mt-tok-col.zero { height: 2px; background: var(--panel-line-2); border-radius: 1px; }
+.mt-tok-stack { height: 100%; display: flex; flex-direction: column-reverse; gap: 2px; border-radius: 4px 4px 0 0; overflow: hidden; }
+.mt-tok-stack > i { display: block; min-height: 0; }
+.mt-tok-slot.on .mt-tok-stack { filter: brightness(1.15); }
+.mt-tok-val { position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); font: 600 11px/1 var(--font-mono); color: var(--text-2); white-space: nowrap; pointer-events: none; }
+.mt-tok-xaxis { display: flex; min-width: 0; margin-top: -2px; padding-left: 40px; }
+.mt-tok-xaxis > span { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; font-size: 10.5px; line-height: 1.3; color: var(--dim); white-space: nowrap; overflow: visible; font-variant-numeric: tabular-nums; }
+.mt-tok-xaxis > span.hide { visibility: hidden; }
+.mt-tok-xaxis small { font-size: 10px; color: var(--dim-2); }
+.mt-tok-tip { position: absolute; top: 4px; z-index: 2; min-width: 120px; padding: 7px 9px; border-radius: 8px; background: var(--panel); border: 1px solid var(--panel-line-2); box-shadow: var(--panel-shadow); font-size: 12px; pointer-events: none; display: grid; gap: 3px; }
+.mt-tok-tip.after { margin-left: 4px; }
+.mt-tok-tip.before { transform: translateX(-100%); margin-left: -4px; }
+.mt-tok-tip-when { color: var(--dim); font-size: 11.5px; }
+.mt-tok-tip-total { display: flex; align-items: baseline; gap: 6px; }
+.mt-tok-tip-total > b { font: 700 15px/1.2 var(--font-mono); color: var(--text); }
+.mt-tok-tip-row { display: grid; grid-template-columns: 10px auto 1fr; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap; }
+.mt-tok-tip-row > i { width: 10px; height: 2px; border-radius: 1px; }
+.mt-tok-tip-row > b { font: 600 12px/1.3 var(--font-mono); color: var(--text); text-align: right; }
 /* P502: 목표 판 항목의 일 칩(@세션 · 상태), 다시 엶 표, 레인 멈춤·관리자 없음 표, 깨우기 스위치, 목표 레인 카드.
    색은 판의 상태 색을 따른다: 일하는 중 주황(--st-working), 사람이 볼 것 노랑(--attn, 내 차례·응답 필요와 같은 값), 문제(--st-error), 끝남 흐림(글색만 낮춤, opacity 없음).
    바탕은 채우지 않는다(테두리와 글색). 칩은 글 뒤 같은 줄에 두고(flex-wrap) 글이 길면 글이 먼저이고 칩이 다음 줄 오른쪽으로 내려간다 */

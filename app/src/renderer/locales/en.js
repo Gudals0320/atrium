@@ -3739,4 +3739,14 @@ export default {
   p423: {
     migrationMoveFailed: 'Could not move {n} files (kept in the old folder): {names}',
   },
+  // P426: token usage chart (day, week or month bars, ticks, legend, per-bar values)
+  p426: {
+    title: { day: 'Tokens per day', week: 'Tokens per week', month: 'Tokens per month' },
+    avg: { day: 'Daily average {v}', week: 'Weekly average {v}', month: 'Monthly average {v}' },
+    peak: 'Peak {when} {v}',
+    today: 'Today',
+    range: '{from}–{to}',
+    total: 'Total',
+    plotLabel: 'Hover a bar or use ← → to read each value',
+  },
 };
