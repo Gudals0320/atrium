@@ -241,7 +241,8 @@ export class AgentVerbs {
     const row = await this.settle(d.deliveryId, res);
     // P143: how — typed(일하는 중이라 Claude Code 대기 메시지로 넣음) | queue(판 대기열: 바로 들어갔거나 차례를 기다림). --now일 때만
     const how = o.now ? (d.typed && row.status !== 'queued' ? 'typed' : 'queue') : undefined;
-    return { ...out, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}) }, turn: null };
+    const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
+    return { ...out, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
   }
   // P180: 판이 붙잡아 둔 일(받는 세션에 다른 위 세션의 열린 시도가 있다). 앞 시도가 끝나면 판이 머리를 붙여 넣는다.
   //   --wait면 넣을 때까지 기다린 뒤 그 턴(또는 done)을 기다린다

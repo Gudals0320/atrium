@@ -106,7 +106,7 @@ import { m, confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이스 지우기 판단
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
-import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
+import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
@@ -679,6 +679,7 @@ export class Backend {
     if (terminalReportsOnly(data)) return;
     s.draftEdit = draftEdit(s.draftEdit, data, { newlineKey: s.kind === 'opencode' || piLike(s.kind) }); // P131: opencode·pi의 Ctrl+J는 줄바꿈. P329: omo(pi 계열)도
     const t = String(data || '');
+    if (s.kind === 'omo' && t === '\x1b') this.omoEscLater(s); // P427: Esc 하나(끊기 키 app.interrupt). 화살표 같은 이스케이프 열은 아니다
     if (t.includes('\x13')) s.userStash = true;
     else if (t.includes('\r') && !t.includes('\x1b[200~')) s.userStash = false;
   }
@@ -989,6 +990,7 @@ export class Backend {
     for (const s of this.sessions.values()) {
       if (this.sleeper && this.sleeper.going.has(s.sessionId)) continue;
       if (this.refreshModelNow(s)) this.broadcastSession(s, { cause: 'model' });
+      this.pollOmoRecord(s); // P427
     }
   }
 
@@ -1597,12 +1599,45 @@ export class Backend {
     s._omoRec = st;
     if (st.ok === false && !s._omoRecWarned) { s._omoRecWarned = true; this.log(`omo record unreadable, screen fallback: ${s.name} ${path.basename(file)}${st.error ? ` (${st.error})` : ''}`); }
     const failed = this.noteOmoTurnFailure(s, st); // P383: 쉬는데 이 턴이 실패로 끝났으면 카드 상태 error
+    const paused = this.noteOmoPaused(s, st); // P427: 사람이 끊어 멈춘 omo(백그라운드 일이 남아 터미널은 working)
     const ask = omoAskOf(st);
     const was = JSON.stringify(s.rt.recordAsk || null);
     s.rt.recordAsk = ask;
-    if (was === JSON.stringify(ask)) return failed;
+    if (was === JSON.stringify(ask)) return failed || paused;
     this.store.addEvent(s.sessionId, 'record_ask', ask ? { id: ask.toolUseId, questions: ask.questions.length, waitingHuman: ask.waitingHuman, more: ask.more } : { closed: true });
     return true;
+  }
+  // P427: 기록의 멈춤(생명 주기 paused)을 rt.omoPaused에 둔다(state.mjs omoPausedNow가 본다) → 바뀌었으면 true. 판 기록은 멈춤이 생기고 풀릴 때만
+  noteOmoPaused(s, st) {
+    const p = omoPausedOf(st), was = s.rt.omoPaused || null;
+    if ((p ? p.at : null) === (was ? was.at : null) && !!p === !!was) return false;
+    s.rt.omoPaused = p;
+    if (!!p !== !!was) this.store.addEvent(s.sessionId, 'omo_paused', p ? { at: p.at, term: s.rt.term.status } : { cleared: true, term: s.rt.term.status });
+    return true;
+  }
+  // P427: 사람이 omo에 Esc를 쳤다(카드 터미널·키 줄). OmO가 멈춰도 백그라운드 일이 남으면 터미널 상태가 working 그대로라 판에 알림이 오지 않는다. 잠깐 뒤 기록을 다시 읽는다
+  omoEscLater(s) {
+    if (!s || s.kind !== 'omo') return;
+    const tok = (s._omoEsc = (s._omoEsc || 0) + 1);
+    for (const ms of [600, 1500, 3500]) {
+      const t = setTimeout(() => {
+        if (s._omoEsc !== tok || !this.sessions.has(s.sessionId)) return;
+        if (this.refreshOmoRecord(s)) { this.store.saveRuntime(s.sessionId, s.rt); this.broadcastSession(s, { cause: 'record:paused' }); }
+      }, ms);
+      if (t.unref) t.unref();
+    }
+  }
+  // P427: 일하는 omo의 기록을 판 주기(pollModels, 5초)마다 읽는다(덧붙은 줄만 접는다, readOmoRecord). 터미널 상태가 그대로인 멈춤·다시 이어 감을 잡는다.
+  //   걸린 시간은 omoPollCost(횟수·합·최대 ms, 판 상태 backend.status의 omoPoll)에 남긴다
+  pollOmoRecord(s) {
+    if (s.kind !== 'omo' || !s.paneId || !s.rt || s.rt.term.status !== 'working') return false;
+    const t0 = performance.now();
+    let changed = false;
+    try { changed = this.refreshOmoRecord(s); } catch (e) { this.log('omo record poll error', e.message); }
+    const ms = performance.now() - t0, c = (this.omoPollCost ||= { n: 0, ms: 0, max: 0 });
+    c.n++; c.ms += ms; if (ms > c.max) c.max = ms;
+    if (changed) { this.store.saveRuntime(s.sessionId, s.rt); this.broadcastSession(s, { cause: 'record:poll' }); }
+    return changed;
   }
   // P381: 터미널 상태(막힘·쉼)가 기록보다 먼저 올 수 있다. 그 상태가 이어지는 동안 몇 번 다시 읽고 바뀌면 알린다
   omoRecordLater(s, status) {
@@ -2325,6 +2360,7 @@ export class Backend {
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
     await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, keys));
     s.lastUserInputAt = Date.now();
+    if (s.kind === 'omo' && keys.some((k) => /^esc(ape)?$/i.test(k))) this.omoEscLater(s); // P427: 키 줄의 Esc
     this.touch(s);
     if (c) this.peers.touch(c);
     this.store.addEvent(s.sessionId, 'keys', { keys, ...keysBy(c) });
@@ -2732,7 +2768,7 @@ export class Backend {
 
   handlers() {
     return {
-      'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null }; },
+      'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null, omoPoll: this.omoPollCost || null /* P427: 일하는 omo 기록 주기 읽기(횟수·합·최대 ms) */ }; },
       'backend.shutdown': async () => { setTimeout(() => this.stop('api').then(() => process.exit(0)), 50); return { stopping: true }; },
       'terminal.status': () => this.terminalStatus(),
       'terminal.stop': (p) => this.terminalControl('stop', p.confirm),

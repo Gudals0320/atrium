@@ -64,6 +64,9 @@ export function bgOnlyOf(rt, state, bg, { kind = 'claude', hooked = true } = {})
 //   판은 붙여 넣고 화면에서 다 들어간 것을 본 뒤 Enter를 친다(adapter.pastePrompt). 제출 확인은 화면(입력 칸이 비고 대화에 보임, P184)
 // P383: OmO(omo)는 일하는 중 Enter가 스티어링 대기열이다(지금 턴의 도구 호출을 마친 뒤 다음 모델 호출 전에 들어간다). 자체 오케스트레이션이어도 스티어링을 받는다
 export const STEER_ORCH_KINDS = new Set(['omo']);
+// P427: 일하는 중 스티어링(typeAside)에 입력 칸의 쓰다 만 글을 비키고 넣는 종류. Claude Code(P143, 치워 두기)와 OmO(지우기, 정확히 아는 글만).
+//   Codex는 비우기 키 Ctrl+C가 지금 턴을 멈추므로 기다린다(P271). 실측 못 한 종류는 넣지 않는다
+export const ASIDE_NOW_KINDS = new Set(['claude', 'omo']);
 const orchBlocks = (o, kind) => !!(o && o.on !== false) && !STEER_ORCH_KINDS.has(kind || 'claude');
 export function canTypeNow(view) {
   if (view && orchBlocks(view.orch, view.kind)) return false; // P296: 대기열만(P383: OmO는 뺀다)
@@ -491,7 +494,7 @@ export class DeliveryQueue extends EventEmitter {
       const v2 = this.view(d.sessionId, d) || {};
       // P143: --now의 전달은 쓰다 만 글(other)을 비키고 넣는다. 비키지 못하면(keep) _aside가 'draft'로 대기열에 돌려 둔다
       // P271: 일하는 Codex는 비키지 않는다(비우는 키 Ctrl+C가 빈 칸에 닿으면 지금 턴을 멈춘다). 쓰다 만 글이 있으면 기다린다
-      const aside = box === 'other' && d.typeAside && !!this.drafts && (v2.kind || 'claude') === 'claude';
+      const aside = box === 'other' && d.typeAside && !!this.drafts && ASIDE_NOW_KINDS.has(v2.kind || 'claude'); // P427: OmO도
       if ((box !== 'empty' && !aside) || !canTypeNow(v2) || (v2.lastUserInputAt && Date.now() - v2.lastUserInputAt < this.cfg.inputQuietMs)) {
         const why = box === 'other' || box === 'ours' ? 'draft' : 'working'; // 입력 칸에 글이 있다 / 못 읽었거나 상태가 바뀌었다
         // P289: 못 넣은 까닭을 남긴다(이벤트·판 로그·창). 같은 까닭이면 한 번만
@@ -699,14 +702,14 @@ export class DeliveryQueue extends EventEmitter {
     let a;
     try { a = await this.drafts.aside(d.sessionId, d); } catch (e) { a = { state: 'clear', why: `error ${e.code || e.message}` }; }
     if (!a || a.state === 'clear') {
-      d.draftLookAt = 0;
+      d.draftLookAt = 0; d.draftWhy = null;
       // P135: 비키지 않고 보낸 까닭도 남긴다(입력 칸을 못 읽어 그대로 보냈는지 나중에 볼 수 있게). 손대지 않는 종류와 빈 칸으로 읽은 흔한 경우는 남기지 않는다
       //   (전달 기록에 draft 이벤트가 없으면 입력 칸을 빈 칸으로 읽고 보낸 것이다)
       if (a && a.why && a.why !== 'kind' && a.why !== 'empty') this.emit('draft', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'clear', why: a.why, ...(a.error ? { error: a.error } : {}) });
       return true;
     }
     if (a.state === 'moved') {
-      d.held = a.held; d.draftLookAt = 0;
+      d.held = a.held; d.draftLookAt = 0; d.draftWhy = null;
       this.emit('draft', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'aside', how: a.held.how, kind: a.held.kind, chars: a.held.text.length, rows: a.held.rows || null, from: a.held.from || null, ...(a.held.key ? { key: a.held.key } : {}), ...(a.held.exact === false ? { exact: false } : {}) });
       // 비키는 동안 사람이 쳤으면 보내지 않는다(그 글과 지시가 섞인다). 비켜 둔 글을 되돌리고 사람이 멈추기를 기다린다(규칙 4)
       const v = this.view(d.sessionId, d) || {};
@@ -718,6 +721,7 @@ export class DeliveryQueue extends EventEmitter {
     d.draftLookAt = Date.now() + (this.cfg.draftLookMs ?? 2000);
     if (d.draftWhy !== a.why) { d.draftWhy = a.why; this.emit('draft', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'keep', why: a.why, chars: a.text ? a.text.length : null, ...(a.error ? { error: a.error } : {}) }); }
     this._backToQueue(d, 'draft');
+    if (d.typeNow) this._steerBlocked(d, 'draft_in_box'); // P427: 일하는 중 스티어링을 쓰던 글 때문에 못 넣었다(정확히 모르는 글·비우지 못함). 까닭을 창·CLI에 보인다
     return false;
   }
   _backToQueue(d, reason) {
@@ -749,5 +753,5 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('steer_blocked', { deliveryId: d.deliveryId, sessionId: d.sessionId, why, ...(look && look.box ? { box: look.box } : {}) });
     this._emit(d);
   }
-  _emit(d) { this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}) }); } // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
+  _emit(d) { this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
 }

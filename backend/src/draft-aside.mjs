@@ -16,6 +16,8 @@
 //   붙여넣기는 하네스가 큰 붙여넣기를 접어 보이므로(opencode 3줄·150자, pi 10줄·1000자를 넘으면 [Pasted ~N lines]·[paste #N …]) 접히지 않는 크기로 나눠 넣는다.
 //   opencode의 입력 치워 두기(prompt.stash)는 기본 키가 없고(명령 팔레트로만) 사용자의 opencode 상태 폴더 파일에 남으므로 쓰지 않는다. pi는 치워 두기가 없다.
 //   사람이 그 하네스 설정에서 입력 비우기 키를 바꿨으면(opencode keybinds, pi keybindings.json) 비키지 않는다.
+// - omo(P427): Ctrl+C(app.clear, 누르기 직전 다시 보기)로 비우고, 판이 그 글을 정확히 알 때만 비킨다(모르면 기다린다). 되돌리기는 pi와 같은 조각의 괄호 붙여넣기다.
+//   일하는 OmO에도 쓴다(스티어링: 비우기 → 글+Enter는 OmO 스티어링 대기열 → 되돌리기). 그 Ctrl+C는 턴을 멈추지 않는다(실측). 사람이 그 키를 바꿨으면(~/.omo/agent/keybindings.json) 비키지 않는다
 // - 셸: 판이 글을 보내지 않는다. 그 밖의 종류는 입력 칸을 읽지 못하므로 손대지 않는다(전처럼 보낸다).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -125,10 +127,16 @@ export function pasteChunks(text, { lines = 2, chars = 150 } = {}) {
 }
 // 하네스마다 비우기 키와 되돌리기 조각 크기. gapMs: 판이 이어 누르는 비우기 키 사이(pi는 0.5초 안 두 번째 Ctrl+C가 끝내기)
 // recheck: 빈 칸에서 비우기 키가 끝내기라 누르기 직전에 입력 칸을 다시 본다(opencode)
+// P427: omo(OmO)의 Ctrl+C는 app.clear(처음은 입력 칸 전체 비우기, 이어 한 번 더는 끝내기)다. 커서가 어디 있든 다 비우고 일하는 턴을 멈추지 않는다(실측 5.1.90).
+//   OmO는 전체 화면 모드라 End가 입력 칸이 아니라 대화 스크롤로 가서 끝으로 가서 지우기(End, Backspace)를 쓰지 못한다(noErase: 일부만 지워진 채 남지 않게).
+//   빈 칸의 Ctrl+C가 끝내기 쪽이라 누르기 직전에 다시 보고(recheck), 판의 Ctrl+C 사이를 띄운다(gapMs, pi와 같다)
+//   exactOnly: 판이 그 글을 정확히 알 때만(한 줄로 다 보이거나 판이 받은 사람 입력과 화면이 같고, 접힌 붙여넣기·그림이 없을 때) 비킨다.
+//   모르면 비키지 않고 기다린다(keep 'inexact'). 화면에 보이던 대로 되돌리는 P139 물러섬은 omo에 쓰지 않는다(쓰던 글이 바뀌어 돌아온다)
 const CLEARS = {
   codex: { key: '\x03' },
   opencode: { key: '\x03', chunks: { lines: 2, chars: 150 }, recheck: true },
   pi: { key: '\x03', chunks: { lines: 9, chars: 1000 }, gapMs: 700 },
+  omo: { key: '\x03', chunks: { lines: 9, chars: 1000 }, exactOnly: true, recheck: true, gapMs: 700, noErase: true },
 };
 export const draftKinds = ['claude', ...Object.keys(CLEARS)];
 
@@ -148,6 +156,7 @@ export function clearKeyChanged(kind, { env = process.env, home = os.homedir() }
     return has(files, /input_clear|prompt\.clear|app_exit|app\.exit/);
   }
   if (kind === 'pi') return has([path.join(env.PI_CODING_AGENT_DIR || path.join(home, '.pi', 'agent'), 'keybindings.json')], /app\.clear|ctrl\+c/i);
+  if (kind === 'omo') return has([path.join(home, '.omo', 'agent', 'keybindings.json')], /app\.clear|ctrl\+c/i); // P427
   return false;
 }
 
@@ -221,6 +230,7 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
       }
       const edit = io.edit ? io.edit(sid) : null;
       const want = restoreText(box, edit);
+      if (CLEARS[kind] && CLEARS[kind].exactOnly && !want.exact) return { state: 'keep', why: 'inexact', text: box.text }; // P427: 정확히 모르는 글은 건드리지 않는다
       const held = (how, extra = {}) => ({ state: 'moved', held: { kind, how, text: want.text, from: want.from, exact: want.exact, rows: box.rows, ...extra } });
       if (kind === 'claude') {
         // 1) 치워 두기: 글·커서·접힌 붙여넣기·그림을 Claude Code가 쥐고 다음 제출 뒤 스스로 되돌린다. 사람이 치워 둔 글이 있으면 덮으므로 쓰지 않는다
@@ -237,7 +247,7 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
         return { state: 'keep', why: 'clear_failed', text: box.text };
       }
       const c = CLEARS[kind];
-      if (!io.clearKey || io.clearKey(kind)) {
+      if (c.key && (!io.clearKey || io.clearKey(kind))) {
         if (c.gapMs) { const wait = (lastClear.get(sid) || 0) + c.gapMs - Date.now(); if (wait > 0) await sleep(wait); }
         let go = true;
         if (c.recheck) { // 빈 칸의 비우기 키는 끝내기다: 누르기 직전에 글이 그대로 있고 그새 사람이 치지 않았는지 다시 본다
@@ -252,6 +262,7 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
           if (r.box && r.box.found && r.box.text && !sameDraft(r.box.text, box.text)) return { state: 'keep', why: 'clear_unclear', text: box.text };
         } else return { state: 'keep', why: 'box_changed', text: box.text };
       }
+      if (c.noErase) return { state: 'keep', why: 'clear_failed', text: box.text }; // P427: omo는 지우기를 쓰지 못한다
       // 비우기 키를 바꿨거나 먹히지 않았다: 끝으로 가서 지운다
       const r = await erase(sid, kind, box);
       if (r.ok) return held('clear', { key: 'erase' });

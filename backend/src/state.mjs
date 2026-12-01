@@ -59,6 +59,7 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     lastWork: null, // P173: 끝난 일 구간 { since, endedAt, turnless, compact } — turnless면 턴이 아니다(압축 등)
     compact: null, // P173: 대화 압축 { trigger: manual|auto|…, at, endedAt } (PreCompact·PostCompact hook)
     recordAsk: null, // P381: 하네스 기록에서 읽은 열린 질문(omo ask_user_question, omo-record.mjs omoAskOf). hook이 없는 세션의 응답 필요 본문
+    omoPaused: null, // P427: omo 기록의 생명 주기가 멈춤(paused, 사람의 Esc) { at }. 터미널이 working이어도 쉼으로 본다(omoPausedNow)
   };
 }
 
@@ -338,6 +339,15 @@ export function worktreeExitAsk(w) {
 export const boardClosing = (rt) => !!(rt.boardExit && !rt.boardExit.foreign);
 const closingState = (rt) => ({ state: 'ready', closing: rt.boardExit.by || 'close', estimate: 'board closing' });
 
+// P427: 끊긴(paused) omo인가. 기록의 멈춤이 지금 터미널 턴(working이 된 때, rt.turn.startedAt) 뒤에 적혔을 때만이다.
+//   다시 이어 간 턴은 터미널이 먼저 working을 알리고 기록의 running이 조금 늦게 적힐 수 있다(그 사이 옛 paused로 쉼이라 하지 않는다)
+export function omoPausedNow(rt) {
+  const p = rt && rt.omoPaused;
+  if (!p || rt.hooked !== false) return false;
+  const since = rt.turn && rt.turn.startedAt;
+  return p.at != null && (!since || p.at >= since);
+}
+
 export function deriveState(rt) {
   const h = rt.term;
   if (rt.sleep) return { state: 'sleeping' }; // P21(D4): 판이 잠재움. 패널이 없다(J1·J2의 닫힘과 다르다)
@@ -355,7 +365,7 @@ export function deriveState(rt) {
       if (rt.recordAsk) return { state: 'waiting', ask: rt.recordAsk }; // P381: 기록에서 읽은 질문(본문·선택지). 못 읽으면 아래 화면 끝
       return { state: 'waiting', ask: { kind: 'screen', tail: rt.screenAsk ? rt.screenAsk.tail : null, since: rt.screenAsk ? rt.screenAsk.at : h.at } };
     }
-    if (s === 'working') return { state: 'working' };
+    if (s === 'working') return omoPausedNow(rt) ? { state: 'ready', estimate: 'record paused, term working' } : { state: 'working' }; // P427: 끊긴 omo(백그라운드 일이 남아 7501 working)
     // P381: 턴은 쉬는데 기록의 생명 주기가 사람의 답을 기다린다(기다리지 않는 질문 waitForAnswer:false 등). 일하는 중에는 보지 않는다(기록이 늦게 닫힐 수 있다)
     if ((s === 'idle' || s === 'done') && rt.recordAsk && rt.recordAsk.waitingHuman) return { state: 'waiting', ask: rt.recordAsk, estimate: `record waiting_human, term ${s}` };
     if ((s === 'idle' || s === 'done') && rt.turnError) return { state: 'error', error: rt.turnError }; // P383: omo 턴이 실패로 끝났다(provider_error 등)

@@ -233,6 +233,14 @@ export function inputAcceptedSince(st, since = 0) {
   return st.inputs.some((x) => x.at != null && x.at >= (since || 0) - 1000);
 }
 
+// P427: OmO가 사람의 끊기(Esc)로 멈췄나 → { at } | null. 생명 주기의 마지막 상태가 paused면 멈춤이다(턴은 aborted, "paused · type to continue").
+//   OmO는 멈춘 뒤에도 턴을 열 백그라운드 일(떼어 낸 eval 셀·하위 에이전트·DAG)이 남으면 그 일이 끝날 때까지 터미널 상태(7501)를 working으로 낸다
+//   (OmO docs extensions.md herdr 보고기). 판은 이것으로 그동안을 쉼으로 본다. 다시 이어 가면(입력·/resume) 생명 주기가 running이 된다
+export function omoPausedOf(st) {
+  if (!st || st.ok === false || !st.lifecycle || st.lifecycle.state !== 'paused') return null;
+  return { at: st.lifecycle.at ?? null };
+}
+
 // P383: 그 턴(since 뒤)이 실패로 끝났나 → { type, message, via } | null. 실패 뒤에 성공한 답이 있으면(다시 시도가 됐다) 실패가 아니다
 export function omoTurnFailure(st, since = 0) {
   if (!st || st.ok === false || !st.failure) return null;

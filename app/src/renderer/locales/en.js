@@ -3739,4 +3739,8 @@ export default {
   p423: {
     migrationMoveFailed: 'Could not move {n} files (kept in the old folder): {names}',
   },
+  // P427: the board cannot read the unsent text in the input box exactly (several lines, a collapsed paste), so it waits instead of moving it aside (OmO)
+  p427: {
+    draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',
+  },
 };
