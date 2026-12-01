@@ -91,13 +91,21 @@ test('P410 할 일 정리의 예비 거르기와 프롬프트가 새 꼴을 안�
   assert.equal(mayAsk(D), true);
   assert.equal(mayAsk('개발을 시작하라고 하시면 1번부터 합니다.'), true);
   assert.equal(mayAsk('Say go and I\'ll merge.'), true);
-  const p = tidyPrompt(A);
+  const p = tidyPrompt(A, 'ko'); // P421: 카드 꼴은 판 언어(한국어 판)
   assert.match(p, /Open decisions/); assert.match(p, /열린 결정 n개 정하기/); assert.match(p, /하라고 하시면/); assert.match(p, /human-only/i);
+  const e = tidyPrompt(A, 'en'); // 영어 판: 한국어 답도 알아보되 카드 꼴은 영어
+  assert.match(e, /Open decisions/); assert.match(e, /Decide n open items/); assert.match(e, /하라고 하시면/); assert.doesNotMatch(e, /열린 결정 n개 정하기|"진행"/);
 });
-test('P410 한글이 없는 답에 한글 카드면 할 일 정리 결과를 버리고 규칙으로 물러선다(bad_lang)', () => {
-  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"마이그레이션 시작 여부 결정","options":["진행","보류"]}]}', D), { error: 'bad_lang' });
-  assert.equal(parseTidy('{"cards":[{"kind":"decide","question":"Start the migration","options":["Proceed","Hold"]}]}', D).cards.length, 1);
-  assert.equal(parseTidy('{"cards":[{"kind":"decide","question":"개발 시작하기","options":["진행","보류"]}]}', A).cards.length, 1);
+test('P410 P421 판 언어와 다른 말의 카드면 할 일 정리 결과를 버리고 규칙으로 물러선다(bad_lang)', () => {
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"마이그레이션 시작 여부 결정","options":["진행","보류"]}]}', D, 'en'), { error: 'bad_lang' });
+  assert.equal(parseTidy('{"cards":[{"kind":"decide","question":"Start the migration","options":["Proceed","Hold"]}]}', D, 'en').cards.length, 1);
+  assert.equal(parseTidy('{"cards":[{"kind":"decide","question":"개발 시작하기","options":["진행","보류"]}]}', A, 'ko').cards.length, 1);
+  // P421: 기준은 답의 말이 아니라 판 언어. 영어 판에 한국어 답이 와도 한글 카드는 버리고, 한국어 판에 영어 질문 카드는 버린다
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"개발 시작하기","options":["진행","보류"]}]}', A, 'en'), { error: 'bad_lang' });
+  assert.equal(parseTidy('{"cards":[{"kind":"decide","question":"Start development","options":["Proceed","Hold"]}]}', A, 'en').cards.length, 1);
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"Start the migration","options":["Proceed","Hold"]}]}', D, 'ko'), { error: 'bad_lang' });
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"do","question":"`npm test` 돌리기"}]}', D, 'ko').cards.length, 1);
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"do","question":"Start","options":[]},{"kind":"check","question":"보기 확인 a안"}]}', D, 'en'), { error: 'bad_lang' }, '카드 하나라도 어긋나면');
 });
 
 // ---------- 판 흐름 ----------

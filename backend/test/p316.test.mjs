@@ -87,17 +87,17 @@ test('P316 모델 출력 검사: 꼴이 맞는 카드만, 명령은 답에 있�
     { kind: 'decide', question: '올릴까요?', options: ['진행', '보류'], context: '', cmds: ['x'], waiting: false },
     { kind: 'later', question: '내일 다시 보기', options: [], context: '', cmds: [], when: '내일 아침' },
     { kind: 'check', question: '넷째', options: [], context: '', cmds: [] },
-  ] }), text);
+  ] }), text, 'ko'); // P421: 카드 말의 기준은 판 언어(옛 한국어 카드는 한국어 판)
   assert.equal(ok.cards.length, 3, '3장까지');
   assert.deepEqual(ok.cards[0].cmds, ['npm run build'], '답에 없는 명령은 버린다');
   assert.deepEqual(ok.cards[0].options, [], '고르는 질문이 아니면 보기 없음');
   assert.equal(ok.cards[0].timing, 'now'); assert.equal(ok.cards[1].timing, 'next');
   assert.deepEqual(ok.cards[1].cmds, []); assert.deepEqual(ok.cards[1].options, ['진행', '보류']);
   assert.equal(ok.cards[2].when, '내일 아침');
-  assert.deepEqual(parseTidy('{"cards":[]}', text), { cards: [] });
-  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"원격에 올리기","options":["Proceed","Hold"]}]}', text).cards[0].options, ['진행', '보류'], '한국어 질문에 영어 진행·보류 보기는 고친다');
-  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"Push it","options":["Proceed","Hold"]}]}', text).cards[0].options, ['Proceed', 'Hold']);
-  assert.equal(parseTidy(F + 'json\n{"cards":[{"kind":"check","question":"화면 보기"}]}\n' + F, text).cards.length, 1, '코드 울타리를 견딘다');
+  assert.deepEqual(parseTidy('{"cards":[]}', text, 'ko'), { cards: [] });
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"원격에 올리기","options":["Proceed","Hold"]}]}', text, 'ko').cards[0].options, ['진행', '보류'], '한국어 판에 영어 진행·보류 보기는 고친다');
+  assert.deepEqual(parseTidy('{"cards":[{"kind":"decide","question":"Push it","options":["Proceed","Hold"]}]}', text, 'en').cards[0].options, ['Proceed', 'Hold'], '영어 판은 그대로');
+  assert.equal(parseTidy(F + 'json\n{"cards":[{"kind":"check","question":"화면 보기"}]}\n' + F, text, 'ko').cards.length, 1, '코드 울타리를 견딘다');
   assert.equal(parseTidy('Here you go: {"cards":[]} thanks', text).cards.length, 0, '앞뒤 글을 견딘다');
   assert.deepEqual(parseTidy('카드 없음', text), { error: 'bad_json' });
   assert.deepEqual(parseTidy('{"items":[]}', text), { error: 'bad_shape' });
@@ -142,13 +142,13 @@ test('P316 하네스 인자: 도구·MCP·사용자 설정·대화 기록 없이
 
 test('P316 차례: 끔·시간당 상한·세션 간격, 한 번에 하나, 같은 세션의 기다리던 것은 새것이 대신', async () => {
   let clock = 1_000_000;
-  const conf = { todoTidyMode: 'on', todoTidyPerHour: 2 };
+  const conf = { todoTidyMode: 'on', todoTidyPerHour: 2, language: 'ko' }; // P421: 한국어 카드는 한국어 판
   let active = 0, maxActive = 0; const calls = [];
   const call = async (o) => { active++; maxActive = Math.max(maxActive, active); calls.push(o); await new Promise((r) => setTimeout(r, 20)); active--; return { ok: true, raw: '{"cards":[{"kind":"check","question":"봐 주세요"}]}', ms: 20 }; };
   const t = new TodoTidy({ settings: () => conf, dir: 'D', call, now: () => clock, minGapMs: 1000 });
   const [a, b] = await Promise.all([t.ask('s1', '?'), t.ask('s2', '?')]);
   assert.equal(a.cards.length, 1); assert.equal(b.cards.length, 1); assert.equal(maxActive, 1, '한 번에 하나');
-  assert.equal(calls[0].model, 'haiku'); assert.equal(calls[0].harness, 'claude'); assert.equal(calls[0].effort, 'low');
+  assert.equal(calls[0].model, 'haiku'); assert.equal(calls[0].harness, 'claude'); assert.equal(calls[0].effort, 'low'); assert.equal(calls[0].lang, 'ko', 'P421: 부를 때의 판 언어');
   clock += 2000;
   assert.deepEqual(await t.ask('s3', '?'), { fallback: 'cap', skipped: true }, '시간당 상한');
   clock += 3600_000;
