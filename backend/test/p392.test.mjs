@@ -160,8 +160,10 @@ test('설정: 걷은 CPU 칸의 옛 저장 값은 오류 없이 보이지 않고
   for (const k of ['guardCpuPct', 'guardCpuMin', 'guardBgCpuMin']) { assert.equal(k in v, false, k); assert.equal(k in DEFAULTS, false, k); assert.equal(k in s.describe(), false, k); assert.throws(() => normalizePatch({ [k]: 5 }), { code: 'bad_request' }); }
   assert.equal(v.guardMemGB, 4);
   assert.equal(s.set({ key: 'guardGrowMin', value: 5 }).guardGrowMin, 5);
-  assert.match(s.describe().guardDetect.label, /PC 전체 CPU/);
-  assert.doesNotMatch(s.describe().guardInstantX.label, /CPU/);
+  assert.match(s.describe('ko').guardDetect.label, /PC 전체 CPU/);
+  assert.doesNotMatch(s.describe('ko').guardInstantX.label, /CPU/);
+  assert.match(s.describe().guardDetect.label, /whole PC's CPU/, 'P422: 영어 판은 영어 이름표');
+  assert.doesNotMatch(s.describe('en').guardInstantX.label, /CPU/);
 });
 
 test('시험 판에서만 PC 기준을 낮출 수 있다(ATRIUM_TEST_PREFIX + ATRIUM_TEST_PC_PCT)', async () => {

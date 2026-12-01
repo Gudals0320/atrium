@@ -76,8 +76,13 @@ test('연결 기록 글: 마지막 단계와 보드 단계(CLI 한 줄)', () => 
   assert.equal(stepsLabel(stepsInfo(STEPS.slice(0, 2))), 'open in 0 1.2s › msg board.get 26K 1.3s');
   assert.equal(stepsLabel(null), '');
   const line = formatLogEntry({ at: Date.UTC(2026, 10, 7, 10, 0, 0), event: 'boot', deviceId: 'dev-12345678', deviceName: 'iPhone', crashed: true, level: 2, crash: { view: 'board', terms: 0, dpr: 3, up: 900, level: 1, steps: stepsInfo(STEPS) } });
-  assert.match(line, /닫히기 전=board · 0 term · dpr 3 · 0\.9s · L1/);
-  assert.match(line, /보드 단계=2/);
-  assert.match(line, /마지막 단계=open in 0 1\.2s › msg board\.get 26K 1\.3s › board .* › term 175x33 cw 8\.406 ch 18 z 1 1\.5s › msg terminal\.history 62K 1\.7s › fw0 57K 175x33 1\.7s/);
-  assert.match(formatLogEntry({ at: 1, event: 'level', deviceId: 'dev-12345678', level: 1 }), /보드 단계 기억.*보드 단계=1/);
+  assert.match(line, /before close=board · 0 term · dpr 3 · 0\.9s · L1/);
+  assert.match(line, /board level=2/);
+  assert.match(line, /last steps=open in 0 1\.2s › msg board\.get 26K 1\.3s › board .* › term 175x33 cw 8\.406 ch 18 z 1 1\.5s › msg terminal\.history 62K 1\.7s › fw0 57K 175x33 1\.7s/);
+  assert.match(formatLogEntry({ at: 1, event: 'level', deviceId: 'dev-12345678', level: 1 }), /Board level saved.*board level=1/);
+  const lineKo = formatLogEntry({ at: Date.UTC(2026, 10, 7, 10, 0, 0), event: 'boot', deviceId: 'dev-12345678', deviceName: 'iPhone', crashed: true, level: 2, crash: { view: 'board', terms: 0, dpr: 3, up: 900, level: 1, steps: stepsInfo(STEPS) } }, 'ko');
+  assert.match(lineKo, /닫히기 전=board · 0 term · dpr 3 · 0\.9s · L1/);
+  assert.match(lineKo, /보드 단계=2/);
+  assert.match(lineKo, /마지막 단계=open in 0 1\.2s › msg board\.get 26K 1\.3s › board .* › term 175x33 cw 8\.406 ch 18 z 1 1\.5s › msg terminal\.history 62K 1\.7s › fw0 57K 175x33 1\.7s/);
+  assert.match(formatLogEntry({ at: 1, event: 'level', deviceId: 'dev-12345678', level: 1 }, 'ko'), /보드 단계 기억.*보드 단계=1/);
 });

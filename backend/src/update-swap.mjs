@@ -9,8 +9,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { writeCurrent, writeResult, pruneVersions, writeLauncher, cleanEnv, isIntactVersion, CURRENT_FILE } from './update.mjs';
+import { langOf, envLang } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/update.mjs';
 
 const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+// P422: 결과 글(last-update.json error)의 언어. 업데이터가 작업 파일에 적은 판 언어, 없으면 env(ATRIUM_LANG), 그것도 없으면 en
+const LANG = job.lang ? langOf(job.lang) : envLang(process.env);
+const tx = (key, vars) => makeT(TEXTS, 'update')(LANG, key, vars);
 const t0 = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function log(...a) { try { fs.appendFileSync(job.logFile, `${new Date().toISOString()} [swap] ${a.join(' ')}\n`); } catch {} }
@@ -30,18 +36,18 @@ async function startAt(root, ms) {
   const { client, cfg } = await load(root);
   const end = Date.now() + ms;
   let timer;
-  const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`${Math.round(ms / 1000)}초 안에 뜨지 않음`)), ms); });
+  const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(tx('startTimeout', { sec: Math.round(ms / 1000) }))), ms); });
   try {
     const r = await Promise.race([client.startBackend(cfg, { nodePath: job.nodePath }), late]);
     const info = client.backendInfo(cfg);
-    if (!info || !(await client.health(info.port))) throw new Error('/health에 답하지 않음');
+    if (!info || !(await client.health(info.port))) throw new Error(tx('noHealth'));
     const c = new client.ApiClient(info); await c.open();
     try {
       for (;;) {
         const st = await c.call('backend.status');
         const t = st.terminal || st.herdr; // P129: 새 이름 terminal. 옛 버전으로 되돌릴 때 옛 이름
         if (t && t.connected) return { pid: st.pid, port: st.port, already: !!r.already };
-        if (Date.now() > end) throw new Error('터미널 서버에 다시 붙지 못함');
+        if (Date.now() > end) throw new Error(tx('noTerminal'));
         await sleep(300);
       }
     } finally { c.close(); }
@@ -81,7 +87,7 @@ async function main() {
     const old = job.oldBackendPid;
     if (old && alive(old)) { log(`old backend pid=${old} still running after ${job.waitMs || 30000}ms, killing it`); try { process.kill(old); } catch (e) { log('kill failed', e.message); } }
     if (!(await waitGone(job.waitPids || [], job.killWaitMs || 10000))) {
-      result.error = '옛 백엔드가 끝나지 않아 바꾸지 않았습니다';
+      result.error = tx('oldNotExited');
       log(result.error);
       return finish(result, job.fromRoot);
     }
@@ -99,7 +105,7 @@ async function main() {
     setCurrent(job.currentBefore);
     result.rolledBack = true;
     // P403: 옛 코드 폴더가 지우다 만 폴더면 되돌릴 곳으로 쓰지 않는다
-    if (!isIntactVersion(job.fromRoot)) { result.rollbackError = `옛 버전 폴더가 온전하지 않음: ${job.fromRoot}`; log(result.rollbackError); return finish(result, job.fromRoot); }
+    if (!isIntactVersion(job.fromRoot)) { result.rollbackError = tx('oldNotIntact', { root: job.fromRoot }); log(result.rollbackError); return finish(result, job.fromRoot); }
     try { const r = await startAt(job.fromRoot, Math.max(job.healthMs || 0, 60000)); result.backendPid = r.pid; log(`old backend back pid=${r.pid}`); }
     catch (err) { result.rollbackError = String(err.message || err).slice(0, 500); log(`old backend failed too: ${result.rollbackError}`); }
   }
@@ -122,4 +128,4 @@ function finish(result, activeRoot) {
   try { fs.rmSync(process.argv[2], { force: true }); } catch {}
 }
 
-main().catch((e) => { log('swap crashed', e.stack); try { writeResult(job.installDir, { kind: job.kind, at: Date.now(), ok: false, from: job.from, to: job.to, error: `바꾸기 오류: ${e.message}` }); } catch {} process.exit(1); }).then(() => process.exit(0));
+main().catch((e) => { log('swap crashed', e.stack); try { writeResult(job.installDir, { kind: job.kind, at: Date.now(), ok: false, from: job.from, to: job.to, error: tx('swapError', { error: e.message }) }); } catch {} process.exit(1); }).then(() => process.exit(0));

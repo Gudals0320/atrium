@@ -97,15 +97,18 @@ test('배치 값 화면별 기록: 홈·세션 목록·맵·세션 화면·키�
   assert.equal(layoutLine({ sc: 'weird' }, 1).lay.sc, undefined);
   const back = layOf(l);
   assert.equal(back.sc, 'session'); assert.equal(back.hh, 852); assert.equal(back.tl, true);
-  assert.match(layLabel(back), /높이 뿌리 852 · html 852 · body 852 \(화면 높이로 늘림\)/);
+  assert.match(layLabel(back, 'ko'), /높이 뿌리 852 · html 852 · body 852 \(화면 높이로 늘림\)/);
+  assert.match(layLabel(back), /height root 852 · html 852 · body 852 \(stretched to screen height\)/, 'P422: 영어 판'); // P422
   const s = errorSummary([
     { event: 'tele', at: 1, deviceName: 'iphone', tele: teleInfo({ k: 'lay', at: 1, lay: { ...back, sc: 'home', rb: 852 } }) },
     { event: 'tele', at: 2, deviceName: 'iphone', tele: teleInfo({ k: 'lay', at: 2, lay: back }) },
   ]);
   assert.equal(s.layout.iphone.lay.sc, 'session', '기기마다 마지막(그대로)');
   assert.deepEqual(Object.keys(s.layoutBy.iphone).sort(), ['home', 'session']);
-  const text = formatErrors(s);
+  const text = formatErrors(s, { lang: 'ko' });
   assert.match(text, /배치\(iphone, 홈,/); assert.match(text, /배치\(iphone, 세션 화면,/);
+  const textEn = formatErrors(s); // P422: 영어 판
+  assert.match(textEn, /Layout \(iphone, home,/); assert.match(textEn, /Layout \(iphone, session screen,/);
   const tel = src('lib/phone-telemetry.js');
   assert.match(tel, /rt\.layoutNoted\.has\(key\)/, '화면마다 한 번');
   const ma = src('MobileApp.jsx');

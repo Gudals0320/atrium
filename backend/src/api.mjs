@@ -3,6 +3,7 @@
 import { WebSocketServer } from 'ws';
 import { parseClientHello, bindAuth } from './multiclient.mjs';
 import { isWebKitBrowser, WsStats, parsePrevClose } from './remote-ws.mjs'; // P82
+import { localizeError, localizeResult } from './board-msg.mjs'; // P422
 
 // P49(R3): 원격 연결(tailscale serve를 거친 기기)에만 WebSocket 압축(permessage-deflate)을 켠다. 이 PC 안 연결은 압축하지 않는다(CPU만 든다)
 // 판 API 오류의 꼴. P16: 화면 글 열쇠(msg.mjs). P503: criteria_open만 detail { open: [남은 기준] }(다른 오류의 detail은 싣지 않는다)
@@ -14,8 +15,10 @@ export const REMOTE_DEFLATE = { threshold: 512, zlibDeflateOptions: { level: 1 }
 export class ApiServer {
   // authorize(req): P48 연결 허락. { kind: 'local' }(판 API 토큰), { kind: 'device', device, remote? }(기기 토큰), null(막음). 없으면 판 API 토큰만 본다
   // ready: P54 백엔드가 다 뜰 때 풀리는 약속. 그 전에 온 요청은 기다렸다가 처리한다(뜨는 중인 백엔드의 빈 필드나 아직 없는 처리기를 부르지 않게)
-  constructor({ token, handlers, onClose, onOpen, log, authorize, ready = null, onBinary = null }) {
+  // lang: P422 판 언어를 돌려주는 함수. 열쇠가 있는 오류·확인 message를 그 언어 글로(board-msg.mjs). 없으면 백엔드 글 그대로
+  constructor({ token, handlers, onClose, onOpen, log, authorize, ready = null, onBinary = null, lang = null }) {
     this.ready = ready;
+    this.lang = lang;
     this.onBinary = onBinary; // P165
     this.token = token; this.handlers = handlers; this.onClose = onClose; this.onOpen = onOpen || (() => {}); this.log = log || (() => {}); this.authorize = authorize || null;
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
@@ -26,6 +29,7 @@ export class ApiServer {
     this.wssRemote.on('connection', (ws, req, auth) => this._connection(ws, req, auth));
     this.wssRemotePlain.on('connection', (ws, req, auth) => this._connection(ws, req, auth));
   }
+  langNow() { try { return this.lang(); } catch { return null; } }
   // http 서버의 upgrade 이벤트에서 부른다
   handleUpgrade(req, socket, head) {
     const u = new URL(req.url, 'http://127.0.0.1');
@@ -75,10 +79,10 @@ export class ApiServer {
       if (!h) return ws.send(JSON.stringify({ id: msg.id, error: { code: 'unknown_method', message: msg.method } }));
       try {
         const result = await h(msg.params || {}, client);
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: result ?? null }));
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: this.lang ? localizeResult(result ?? null, this.langNow()) : result ?? null }));
       } catch (e) {
         if (!e.code) this.log(`api ${msg.method} failed: ${e.stack}`);
-        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: errorPayload(e) }));
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, error: this.lang ? localizeError(errorPayload(e), this.langNow(), e) : errorPayload(e) }));
       }
     });
     ws.on('close', (code, why) => { client.wsClose = { code, reason: why ? String(why) : '' }; this.clients.delete(client); this.onClose(client); }); // P82: 받은 닫힘 코드와 까닭 글

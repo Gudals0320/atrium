@@ -141,6 +141,9 @@ test('설치 폴더: ATRIUM_INSTALL_DIR가 덮고, 개발용 판은 실제 설�
   assert.equal(U.installAllowed({ profile: 'dev' }, U.defaultInstallDir()).ok, false);
   assert.equal(U.installAllowed({ profile: 'dev' }, path.resolve('C:\\x\\versions')).ok, true);
   assert.equal(U.installAllowed({ profile: 'real' }, U.defaultInstallDir()).ok, true);
+  // P422: 글은 판 언어(기본 en). 한국어 판은 P422 전 글 그대로
+  assert.equal(U.installAllowed({ profile: 'dev' }, U.defaultInstallDir()).message, 'The dev board does not change the real install folder. Set ATRIUM_INSTALL_DIR to a test folder.');
+  assert.equal(U.installAllowed({ profile: 'dev' }, U.defaultInstallDir(), 'ko').message, '개발용 판은 실제 설치 폴더를 바꾸지 않습니다. ATRIUM_INSTALL_DIR로 시험 폴더를 지정하세요.');
   assert.equal(U.updateApiOf({}), U.DEFAULT_UPDATE_API);
   assert.equal(U.updateApiOf({ ATRIUM_UPDATE_API: 'http://127.0.0.1:47897/x' }), 'http://127.0.0.1:47897/x');
   const r = U.runningVersion(path.join('C:\\x\\versions', 'v0.2.0'), path.resolve('C:\\x\\versions'));
@@ -183,7 +186,10 @@ test('실패한 준비의 정리: 버전이 다른 압축, npm 실패, 미리 �
     await assert.rejects(run({ npm: fakeNpm((a) => a[0] === 'run') }), /npm run build failed/);
     await assert.rejects(run({ verify: async () => ({ ok: false, problems: ['herdr 프로토콜 22을 받지 않음(23)'] }) }), (e) => e.code === 'verify_failed' && /프로토콜/.test(e.message));
     await assert.rejects(run({ fetchBuf: async () => { throw new Error('offline'); } }), /offline/);
-    await assert.rejects(run({ fetchBuf: async () => tarOf({ 'README.md': 'x' }) }), /backend·app이 없습니다|버전/);
+    await assert.rejects(run({ fetchBuf: async () => tarOf({ 'README.md': 'x' }), lang: 'ko' }), /backend·app이 없습니다|버전/);
+    await assert.rejects(run({ fetchBuf: async () => tarOf({ 'README.md': 'x' }) }), /The archive has no backend and app folders/); // P422: 영어 판
+    await assert.rejects(run({ fetchBuf: async () => tree('0.2.9') }), (e) => e.code === 'version_mismatch' && e.message === 'The archive version (0.2.9) does not match the tag (v0.3.0)');
+    await assert.rejects(run({ fetchBuf: async () => tree('0.2.9'), lang: 'ko' }), (e) => e.code === 'version_mismatch' && e.message === '압축의 버전(0.2.9)이 태그(v0.3.0)와 다릅니다');
     assert.deepEqual(fs.readdirSync(d), []);
   } finally { rm(d); }
 });
@@ -212,15 +218,25 @@ test('미리 보기: 빌드 결과·Electron·모듈이 없거나 터미널(hc) 
   const d = tmp('verify');
   try {
     write(path.join(d, 'backend', 'src', 'update-verify.mjs'), "console.log('noise'); console.log(JSON.stringify({ version: '0.2.0', protocols: [22, 2], hcGenerations: [2], problems: [] }));\n");
-    let v = await U.verifyRoot(d, { protocol: 1 });
+    let v = await U.verifyRoot(d, { protocol: 1, lang: 'ko' });
     assert.equal(v.ok, false);
     assert.ok(v.problems.some((p) => /app\/dist/.test(p)) && v.problems.some((p) => /Electron/.test(p)) && v.problems.some((p) => /세대 1/.test(p)));
+    assert.deepEqual(v.problems, ['app/dist 없음', 'Electron 실행 파일 없음', 'backend/node_modules 없음', 'herdr-core 세대 1을 받지 않음(2)']);
+    // P422: 영어 판(기본)
+    v = await U.verifyRoot(d, { protocol: 1 });
+    assert.deepEqual(v.problems, ['app/dist is missing', 'The Electron executable is missing', 'backend/node_modules is missing', 'Does not accept herdr-core generation 1 (2)']);
     write(path.join(d, 'app', 'dist', 'index.html'), ''); write(U.electronExe(d), ''); write(path.join(d, 'backend', 'node_modules', 'ws', 'index.js'), '');
     v = await U.verifyRoot(d, { protocol: 2 });
     assert.equal(v.ok, true, v.problems.join(';'));
     write(path.join(d, 'backend', 'src', 'update-verify.mjs'), 'process.exit(3);\n');
-    v = await U.verifyRoot(d, {});
+    v = await U.verifyRoot(d, { lang: 'ko' });
     assert.ok(v.problems.some((p) => /미리 보기 실패/.test(p)));
+    v = await U.verifyRoot(d, {});
+    assert.ok(v.problems.some((p) => /^Preview failed: .* failed \(code 3\)/.test(p)), v.problems.join(';'));
+    // P422: 미리 보기 프로세스에는 ATRIUM_LANG으로 언어를 넘긴다
+    write(path.join(d, 'backend', 'src', 'update-verify.mjs'), 'console.log(JSON.stringify({ problems: [process.env.ATRIUM_LANG] }));\n');
+    assert.deepEqual((await U.verifyRoot(d, { lang: 'ko' })).problems, ['ko']);
+    assert.deepEqual((await U.verifyRoot(d, {})).problems, ['en']);
   } finally { rm(d); }
 });
 
@@ -256,7 +272,7 @@ test('업데이터: 확인(판 기록에 둠), 확인을 묻고, 원격 기기�
     assert.equal(up.view().current.installed, true); assert.equal(up.view().current.tag, 'v0.1.0');
     let v = await up.handlers['update.check']();
     assert.equal(v.available, false); assert.ok(v.checkedAt);
-    await assert.rejects(up.handlers['update.apply']({ confirm: true }, { auth: { kind: 'local' } }), (e) => e.code === 'no_update');
+    await assert.rejects(up.handlers['update.apply']({ confirm: true }, { auth: { kind: 'local' } }), (e) => e.code === 'no_update' && e.message === 'No new version (current 0.1.0, stable channel)');
     latest = { ...latest, tag_name: 'v0.2.0', tarball_url: 'https://api.github.com/repos/Gudals0320/atrium/tarball/v0.2.0', html_url: 'https://github.com/Gudals0320/atrium/releases/tag/v0.2.0' };
     v = await up.check('timer');
     assert.equal(v.available, true); assert.equal(v.latest.tag, 'v0.2.0'); assert.equal(meta.get('update').latest.tag, 'v0.2.0');
@@ -266,12 +282,13 @@ test('업데이터: 확인(판 기록에 둠), 확인을 묻고, 원격 기기�
     await assert.rejects(up.handlers['update.apply']({ confirm: true }, { auth: { kind: 'device' } }), (e) => e.code === 'forbidden');
     const ask = await up.handlers['update.apply']({}, { auth: { kind: 'local' } });
     assert.equal(ask.needsConfirm, true); assert.equal(ask.to, 'v0.2.0');
+    assert.equal(ask.message, 'Update to v0.2.0 (stable channel). When it is ready, the backend and windows restart. Sessions keep running.');
     // 창이 update.restart를 받으면 PID를 알린다
     const origBroadcast = b.api.broadcast;
     b.api.broadcast = (e, x) => { origBroadcast(e, x); if (e === 'update.restart') up.handlers['update.leaving']({ pid: 4242, args: ['.', '--dev', '--evil'] }); };
     const r = await up.handlers['update.apply']({ confirm: true }, { auth: { kind: 'local' } });
     assert.deepEqual(r, { started: true, to: 'v0.2.0' });
-    await assert.rejects(up.handlers['update.apply']({ confirm: true }), (e) => e.code === 'update_busy');
+    await assert.rejects(up.handlers['update.apply']({ confirm: true }), (e) => e.code === 'update_busy' && e.message === 'An update is already in progress');
     assert.ok(await until(() => exits.length === 1), 'exit');
     assert.deepEqual(prepared, [{ tag: 'v0.2.0', protocol: 22 }]);
     const { job, file } = swaps[0];
@@ -281,6 +298,7 @@ test('업데이터: 확인(판 기록에 둠), 확인을 묻고, 원격 기기�
     assert.deepEqual(job.currentBefore.current, 'v0.1.0');
     assert.deepEqual(Object.keys(job.currentAfter).sort(), ['current', 'switchedAt']); assert.equal(job.currentAfter.current, 'v0.2.0'); // P71: previous 없음
     assert.deepEqual(job.profileArgv, []);
+    assert.equal(job.lang, 'en'); // P422: 바꾸기 프로세스의 결과 글 언어
     assert.ok(fs.existsSync(file));
     assert.equal(b.stopped, 'update'); assert.deepEqual(exits, [0]);
     assert.ok(events.some(([e, x]) => e === 'update.restart' && x.to.tag === 'v0.2.0'));
@@ -310,6 +328,41 @@ test('업데이터: 준비가 실패하면 실패를 보이고 백엔드는 그�
     assert.match(up.view().job.error, /npm ci failed/);
     assert.equal(b.stopped, null); assert.deepEqual(exits, []);
     assert.equal(up.handlers['update.rollback'], undefined);
+  } finally { rm(d); }
+});
+
+test('P422 업데이터 글은 판 언어(settings.language)를 따른다: 한국어 판은 P422 전 글 그대로, lang 옵션이 있으면 그것', async () => {
+  const d = tmp('updlang');
+  try {
+    const inst = path.join(d, 'versions');
+    const codeRoot = path.join(inst, 'v0.1.0');
+    write(path.join(codeRoot, 'app', 'package.json'), pkg('0.1.0'));
+    U.writeCurrent(inst, { current: 'v0.1.0', previous: null });
+    const { b } = fakeBoard(d);
+    let language = 'ko';
+    b.features = { settings: { get: () => ({ language }) } };
+    let latest = { tag_name: 'v0.1.0', tarball_url: 'https://api.github.com/repos/Gudals0320/atrium/tarball/v0.1.0' };
+    const prepared = [];
+    const up = new Updater(b, { env: { ATRIUM_INSTALL_DIR: inst }, codeRoot, timers: false, fetchJson: async () => latest, prepare: async (o) => { prepared.push(o.lang); throw new Error('stop'); }, spawnSwap: () => {}, exit: () => {} });
+    await assert.rejects(up.handlers['update.apply']({ confirm: true }), (e) => e.code === 'no_update' && e.message === '새 버전이 없습니다(지금 0.1.0, stable 채널)');
+    latest = { ...latest, tag_name: 'v0.2.0', tarball_url: 'https://api.github.com/repos/Gudals0320/atrium/tarball/v0.2.0' };
+    await up.check('manual');
+    assert.equal((await up.handlers['update.apply']({})).message, 'v0.2.0로 업데이트합니다(stable 채널). 준비가 끝나면 백엔드와 창이 다시 뜹니다. 세션은 그대로 이어집니다.');
+    language = 'en';
+    assert.equal((await up.handlers['update.apply']({})).message, 'Update to v0.2.0 (stable channel). When it is ready, the backend and windows restart. Sessions keep running.');
+    language = 'ko';
+    await up.handlers['update.apply']({ confirm: true });
+    assert.ok(await until(() => up.job && up.job.phase === 'failed'));
+    assert.deepEqual(prepared, ['ko']); // 준비(받기·미리 보기)의 오류 글도 판 언어로
+    up.job = { phase: 'prepare' };
+    await assert.rejects(up.handlers['update.apply']({ confirm: true }), (e) => e.code === 'update_busy' && e.message === '업데이트가 이미 진행 중입니다');
+    const fixed = new Updater(b, { env: { ATRIUM_INSTALL_DIR: inst }, codeRoot, timers: false, lang: () => 'en' });
+    assert.equal(fixed.lang(), 'en');
+    // 확인 오류(받기·HTTP)도 판 언어로: fetchJson에 lang을 넘긴다
+    const seen = [];
+    const up2 = new Updater(b, { env: { ATRIUM_INSTALL_DIR: inst }, codeRoot, timers: false, fetchJson: async (u, o) => { seen.push(o && o.lang); throw new Error('x'); } });
+    await up2.check('manual');
+    assert.deepEqual(seen, ['ko']);
   } finally { rm(d); }
 });
 
@@ -381,13 +434,20 @@ test('바꾸기 프로세스: 옛 백엔드가 끝나지 않으면 아무것도 
     const before = U.readCurrent(inst);
     // 이 시험 프로세스(살아 있음)를 기다리게 한다. 기다림은 waitMs로 줄인다
     const file = path.join(inst, U.JOB_FILE);
-    fs.writeFileSync(file, JSON.stringify({ kind: 'update', installDir: inst, fromRoot: from, toRoot: to, from: { tag: 'v0.1.0' }, to: { tag: 'v0.2.0' }, currentBefore: before, currentAfter: { current: 'v0.2.0', previous: 'v0.1.0' }, waitPids: [process.pid], waitMs: 800, relaunch: false, healthMs: 1000, nodePath: process.execPath, logFile: path.join(inst, 'swap.log') }));
+    const job = JSON.stringify({ kind: 'update', installDir: inst, fromRoot: from, toRoot: to, from: { tag: 'v0.1.0' }, to: { tag: 'v0.2.0' }, currentBefore: before, currentAfter: { current: 'v0.2.0', previous: 'v0.1.0' }, waitPids: [process.pid], waitMs: 800, killWaitMs: 800, relaunch: false, healthMs: 1000, nodePath: process.execPath, logFile: path.join(inst, 'swap.log'), lang: 'ko' });
+    fs.writeFileSync(file, job);
     const r = spawnSync(process.execPath, [SWAP, file], { encoding: 'utf8', timeout: 60000 });
     assert.equal(r.status, 0, r.stderr);
     const res = U.readResult(inst);
     assert.equal(res.ok, false); assert.match(res.error, /끝나지 않아/);
+    assert.equal(res.error, '옛 백엔드가 끝나지 않아 바꾸지 않았습니다');
     assert.deepEqual(U.readCurrent(inst), before);
     assert.ok(!fs.existsSync(path.join(inst, 'started.log')));
+    // P422: 영어 판의 작업 파일(lang en)이면 결과 글도 영어
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(job), lang: 'en' }));
+    const r2 = spawnSync(process.execPath, [SWAP, file], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r2.status, 0, r2.stderr);
+    assert.equal(U.readResult(inst).error, 'The old backend did not exit, so nothing was changed');
   } finally { rm(d); }
 });
 
