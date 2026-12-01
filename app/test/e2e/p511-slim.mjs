@@ -2,7 +2,7 @@
 // 판: 따로 띄운 개발용 판(atrium-dev-p511, 48158, backend/.dev)만. 창의 원격 디버깅 포트 9658. 한 번에 한 창.
 // P509·P510(백엔드)이 아직 dev에 없어 새 칸은 페이지 안 흉내로 넣는다(P508 방식): plan.* 답에 기준·일 칸(옛 판처럼 계약 칸도)을 덧붙이고,
 //   merger.configs 줄에 review·model·effort를 더하고 merger.config.set은 적기만 한다.
-// 실행(워크트리 뿌리): node app/test/e2e/p511-slim.mjs <setup|shots|check|sheet|phone|plain|cmp|stop> [round]   결과는 experiments/p511/<round>/(저장소 밖).
+// 실행(워크트리 뿌리): node app/test/e2e/p511-slim.mjs <setup|shots|check|sheet|phone|plain|cmp|real|stop> [round]   결과는 experiments/p511/<round>/(저장소 밖).
 //   P511_DIST=before P511_OLD_DIST=<옛 빌드 app/dist>면 고치기 전 빌드로 같은 그림을 찍는다(이름 끝 -before).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -597,13 +597,41 @@ async function cmp() {
     fs.writeFileSync(path.join(OUT, 'c6-compare.json'), JSON.stringify(out, null, 1));
   } finally { await browser.close(); }
 }
+// 실시험(P509·P510이 dev에 들어간 뒤): 흉내 없이 판의 merger.configs·merger.config.set·설정 표로
+async function real() {
+  const ka = wsKey(FOLDERS[0]);
+  const rows = call('merger.configs').workspaces;
+  const was = !!(rows.find((r) => r.workspace === ka) || {}).review; // 앞 돌림이 남긴 값에서 뒤집는다
+  check('실시험 merger.configs 줄에 review·model·effort(P510 약속)', rows.length && rows.every((r) => 'review' in r && 'model' in r && 'effort' in r), rows.map((r) => ({ ws: r.workspace, review: r.review, model: r.model, effort: r.effort })));
+  const { app, page } = await openWin();
+  try {
+    call('settings.set', { key: 'language', value: 'ko' }); await sleep(900);
+    await openSettings(page, 'bots');
+    const bots = await page.evaluate(() => [...document.querySelectorAll('[data-bot]')].map((b) => b.dataset.bot));
+    check('실시험 설정 › 봇: 병합 봇·할 일 정리 봇만(판 표에 검증 봇 줄 없음)', bots.join() === 'merge,todoTidy', bots);
+    await page.click('[data-bot=merge] [data-action=bot-repos]'); await sleep(600);
+    const sel = '[data-role=merge-review-row][data-ws="' + ka + '"]';
+    check('실시험 저장소 줄 아래 병합 전 확인·모델·노력과 안내 줄', !!(await page.$(sel + ' [data-field=merge-review]')) && !!(await page.$('[data-role=merge-review-note]')));
+    await page.click(sel + ' [data-field=merge-review]'); await sleep(900);
+    const opts = await page.$$eval(sel + ' [data-field=merge-effort] option', (o) => o.map((x) => x.value));
+    await page.selectOption(sel + ' [data-field=merge-effort]', opts.includes('xhigh') ? 'xhigh' : opts[1]); await sleep(900);
+    const mj = JSON.parse(fs.readFileSync(path.join(FOLDERS[0], '.atrium', 'merge.json'), 'utf8'));
+    check('실시험 병합 전 확인 뒤집기·노력 → 그 저장소의 .atrium/merge.json(빈 칸·기본값은 쓰지 않는다)', !!mj.review === !was && mj.effort === (opts.includes('xhigh') ? 'xhigh' : opts[1]), mj);
+    await page.screenshot({ path: path.join(OUT, 'real-bots.png'), clip: await modalClip(page) }); log('그림 real-bots.png');
+    await page.click(sel + ' [data-field=merge-review]'); await sleep(600);
+    await page.selectOption(sel + ' [data-field=merge-effort]', ''); await sleep(600);
+    const mj2 = JSON.parse(fs.readFileSync(path.join(FOLDERS[0], '.atrium', 'merge.json'), 'utf8'));
+    check('실시험 다시 뒤집기·빈 노력 → 처음 값·effort 없음(병합 봇 설정 따름)', !!mj2.review === was && (mj2.effort == null), { was, mj2 });
+    await closeSettings(page);
+  } finally { await closeApp(app); }
+}
 async function stop() {
   for (const n of call('session.list').map((s) => s.name)) try { log(atrium('kill', n, '--yes')); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 100)); }
   try { log(atrium('terminal', 'stop', '--yes')); } catch (e) { log(e.message.slice(0, 200)); }
   try { log(atrium('backend', 'stop')); } catch (e) { log(e.message.slice(0, 200)); }
 }
 try {
-  if (WHAT === 'setup') await setup(); else if (WHAT === 'shots') await shots(); else if (WHAT === 'check') await checks(); else if (WHAT === 'sheet') await sheet(); else if (WHAT === 'phone') await phone(); else if (WHAT === 'plain') await plain(); else if (WHAT === 'cmp') await cmp(); else if (WHAT === 'stop') await stop();
+  if (WHAT === 'setup') await setup(); else if (WHAT === 'shots') await shots(); else if (WHAT === 'check') await checks(); else if (WHAT === 'sheet') await sheet(); else if (WHAT === 'phone') await phone(); else if (WHAT === 'plain') await plain(); else if (WHAT === 'cmp') await cmp(); else if (WHAT === 'real') await real(); else if (WHAT === 'stop') await stop();
 } catch (e) { check('예외 없음', false, e.stack); }
 fs.writeFileSync(path.join(OUT, 'results-' + WHAT + (DIST === 'before' ? '-before' : '') + '.json'), JSON.stringify(results, null, 1));
 const fails = results.filter((r) => !r.ok);
