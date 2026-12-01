@@ -15,7 +15,8 @@ import { makePathOpener, parseRegValue } from '../src/main/path-open.mjs';
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(APP, f), 'utf8');
-const paths = (s, skip) => findPaths(s, skip).map((c) => c.tries.map((t) => t.path));
+// P424: 빈칸을 끼고 이은 후보(joined)는 p424-lib이 본다. 여기서는 이어 붙이지 않은 후보가 P393 그대로인지 본다
+const paths = (s, skip) => findPaths(s, skip).map((c) => c.tries.filter((t) => !t.joined).map((t) => t.path));
 
 test('경로 꼴: 절대·Git Bash·집·상대·이름, 꼬리와 문장 부호를 뗀다', () => {
   assert.deepEqual(paths('see src/app.js:12 and C:\\x\\y.txt, then /c/Users/a (12,3)'), [['src/app.js'], ['C:\\x\\y.txt'], ['/c/Users/a']]);

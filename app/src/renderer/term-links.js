@@ -11,16 +11,19 @@
 // - P393: 글 속 파일·폴더 경로(lib/paths.js). PC 창에서만(window.mt.pathStat이 있을 때, 휴대폰·원격 웹은 없다) 마우스를 올린 줄의 후보를
 //   창 main에 물어(있는 것만, 5초 캐시) 밑줄을 친다. 누르기 규칙은 lib/paths.js pathOpensOnClick 한 곳: Ctrl+누르기 = 열기(폴더 탐색기·파일 기본 앱),
 //   가운데 누르기 = 고른 채 탐색기. 여는 것과 실행 꼴 막기는 main(path-open.mjs)이 한다. 상대 경로 바탕은 attachTermLinks의 pathBases().
+// - P424: 빈칸 든 경로(따옴표 없이)와 진짜 줄바꿈으로 나뉜 경로도 후보로 보고(lib/paths.js), 세션 폴더로 못 찾은 상대 경로는
+//   같은 답의 위쪽 줄(과 같은 줄)에서 폴더로 확인된 경로들(맥락 폴더, 가까운 것부터)로 한 번 더 푼다. 세션 폴더가 먼저 이긴다.
+//   겹치는 링크는 긴 경로가 이긴다. 없는 경로에는 밑줄을 치지 않는 규칙은 그대로다.
 import { cellLinks, opensOnClick } from './lib/links.js';
 import { openLink } from './open-link.js';
-import { cellPaths, absCandidates, pathOpensOnClick } from './lib/paths.js'; // P393
+import { pathOpensOnClick, linePathHits, rangesOverlap } from './lib/paths.js'; // P393
 import { toast } from './store.js';
 import { t } from './lib/i18n.js';
 
 const MAX_WRAP = 12; // 한 논리 줄로 이어 볼 감싼 줄 수 상한
 const CLICK_SWALLOW_MS = 700;
 const PATH_TTL_MS = 5000; // P393: 경로가 있는지 본 결과를 이만큼 둔다
-const PATH_MAX_PER_LINE = 24; // P393: 한 줄에서 main에 물을 절대 경로 수 상한
+const PATH_MAX_PER_LINE = 48; // P393: 한 줄에서 main에 물을 절대 경로 수 상한(P424: 빈칸·줄바꿈 후보가 늘어 24 → 48, main은 한 번에 64까지)
 
 // P393: PC 창(Electron preload)에만 경로 열기가 있다. 웹 어댑터(web.js)에는 없어 휴대폰·원격 창은 밑줄도 치지 않는다
 export const canPaths = () => typeof window !== 'undefined' && !!window.mt && typeof window.mt.pathStat === 'function' && typeof window.mt.pathOpen === 'function';
@@ -39,24 +42,28 @@ async function statPaths(list) {
 }
 const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 
-// 버퍼 줄 y(1부터)가 든 논리 줄의 칸들
-function logicalCells(term, y) {
+// 버퍼 줄 y(1부터)가 든 논리 줄(감싼 줄을 이은 것): { cells, top, bottom }(줄 번호 1부터). 없는 줄이면 null
+function logicalLine(term, y) {
   const b = term.buffer.active, cell = b.getNullCell();
+  if (y < 1 || !b.getLine(y - 1)) return null;
   let top = y - 1;
   for (let i = 0; i < MAX_WRAP && top > 0; i++) { const l = b.getLine(top); if (!l || !l.isWrapped) break; top--; }
   const cells = [];
-  for (let row = top, n = 0; n < MAX_WRAP * 2; row++, n++) {
+  let row = top, last = top;
+  for (let n = 0; n < MAX_WRAP * 2; row++, n++) {
     const line = b.getLine(row);
     if (!line) break;
     if (row > top && !line.isWrapped) break;
+    last = row;
     for (let x = 0; x < term.cols; x++) {
       const c = line.getCell(x, cell);
       if (!c || c.getWidth() === 0) continue;
       cells.push({ ch: c.getChars() || ' ', x: x + 1, y: row + 1 });
     }
   }
-  return cells;
+  return { cells, top: top + 1, bottom: last + 1 };
 }
+
 
 const sameLink = (a, b) => !!(a && b && a.text === b.text && a.range.start.x === b.range.start.x && a.range.start.y === b.range.start.y && a.range.end.x === b.range.end.x && a.range.end.y === b.range.end.y);
 
@@ -129,20 +136,11 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
       if (log) log('term_path_open', { how, kind, ok: !!(r && r.ok), did: r && r.did, blocked: !!(r && r.blocked) });
     }).catch(() => toast(t('pathLink.failed', { name: baseName(abs) })));
   };
-  // 줄 y의 경로 링크(있는 것만). 후보마다 긴 것부터, 바탕 폴더 차례로 처음 있는 것
-  const pathLinks = async (cells, y) => {
+  // 줄 y의 경로 링크(있는 것만). 계산은 lib/paths.js linePathHits(P424: 빈칸·줄바꿈·맥락 폴더)
+  const pathLinks = async (L, y) => {
     let bases = [];
-    try { bases = pathBases() || []; } catch {}
-    const cands = cellPaths(cells).map((c) => ({ ...c, tries: c.tries.filter((tr) => tr.range.start.y <= y && tr.range.end.y >= y).map((tr) => ({ ...tr, abs: absCandidates(tr.path, { bases, home: homeDir }) })) })).filter((c) => c.tries.length);
-    const all = [...new Set(cands.flatMap((c) => c.tries.flatMap((tr) => tr.abs)))].slice(0, PATH_MAX_PER_LINE);
-    if (!all.length) return [];
-    const kindOf = await statPaths(all);
-    const out = [];
-    for (const c of cands) {
-      let hit = null;
-      for (const tr of c.tries) { const abs = tr.abs.find((a) => all.includes(a) && kindOf(a)); if (abs) { hit = { tr, abs, kind: kindOf(abs) }; break; } }
-      if (hit) out.push(hit);
-    }
+    try { bases = (pathBases() || []).filter(Boolean); } catch {}
+    const out = await linePathHits({ y, line: L, lineAt: (n) => logicalLine(term, n), bases, home: homeDir, stat: statPaths, max: PATH_MAX_PER_LINE });
     return out.map(({ tr, abs, kind }) => ({
       range: tr.range, text: abs, mtPath: true, decorations: { pointerCursor: true, underline: true },
       activate: (e) => activatePath(e, abs, kind),
@@ -159,8 +157,8 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
   };
   const provider = term.registerLinkProvider({
     provideLinks(y, cb) {
-      let links, cells = [];
-      try { cells = logicalCells(term, y); links = cellLinks(cells).filter((l) => l.range.start.y <= y && l.range.end.y >= y); } catch { links = []; }
+      let links, L = null, cells = [];
+      try { L = logicalLine(term, y); cells = L ? L.cells : []; links = cellLinks(cells).filter((l) => l.range.start.y <= y && l.range.end.y >= y); } catch { links = []; }
       const urlLinks = links.map((l) => ({
         range: l.range, text: l.url, decorations: { pointerCursor: true, underline: true },
         activate: (e) => activate(e, l.url, 'text'),
@@ -169,7 +167,7 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
       }));
       if (!paths || !cells.length) { cb(urlLinks.length ? urlLinks : undefined); return; }
       // P393: 경로는 main에 물어 본 뒤 함께 돌려준다(http 주소와 겹치지 않는다)
-      pathLinks(cells, y).catch(() => []).then((pl) => { const all = [...urlLinks, ...pl]; cb(all.length ? all : undefined); });
+      pathLinks(L, y).catch(() => []).then((pl) => { const all = [...urlLinks, ...pl.filter((p) => !urlLinks.some((u) => rangesOverlap(u.range, p.range)))]; cb(all.length ? all : undefined); });
     },
   });
   return () => {
