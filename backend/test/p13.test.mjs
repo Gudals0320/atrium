@@ -238,7 +238,7 @@ function fakeBackend({ convoRoots, workspaces = [], sessionsDir = tmp(), extraCf
     cfg: { convoRoots, claudeSessionsDir: sessionsDir, desktopSessionsDir: null, convoScanMs: 60000, claudeProjects: convoRoots[0], sessionsDir: path.join(dataDir, 'sessions'), dataDir, hookTimeoutSec: 2, claudeJson: path.join(dataDir, 'none.json'), claudeCommand: 'claude', ...extraCfg },
     store, bus: new EventEmitter(), sessions: new Map(), events, killing: new Set(),
     api: { broadcast: (ev, data) => events.push([ev, data]) },
-    log: () => {}, hooked: () => true,
+    log: () => {}, hooked: () => true, boardLang: () => 'ko', // P420: 이 파일은 한국어 판의 글을 본다
     resolveWorkspace: async (r) => store.getWorkspace(r) || store.workspaces().find((w) => w.root === normPath(r)),
     ensureWorkspace: (ws) => { if (store.getWorkspace(ws.key)) return false; store.insertWorkspace({ ...ws, createdAt: Date.now() }); return true; },
     broadcastWorkspaces: () => events.push(['workspace.updated']),

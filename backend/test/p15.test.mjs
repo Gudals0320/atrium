@@ -26,6 +26,7 @@ function setup() {
     cfg: { convoRoots: [root], claudeProjects: root, claudeSessionsDir: sessionsDir, desktopSessionsDir: null, convoScanMs: 60000, sessionsDir: path.join(dataDir, 'sessions'), dataDir, hookTimeoutSec: 2, claudeJson: path.join(dataDir, 'none.json'), claudeCommand: 'claude' },
     store, bus: new EventEmitter(), sessions: new Map(), killing: new Set(), api: { broadcast: () => {} }, log: () => {}, hooked: () => true,
     ensureWorkspace: () => false, broadcastWorkspaces: () => {},
+    boardLang: () => 'ko', // P420: 이 파일은 한국어 판의 글을 본다
   };
   const trashed = [];
   const r = new Recall(b, { resolveCwd: async () => ws, readProcs: async () => [], settings: () => ({ ...DEFAULTS, autoOpenRepos: false }), trash: async (paths) => { for (const p of paths) { fs.rmSync(p, { recursive: true, force: true }); trashed.push(p); } return { trashed: paths, failed: [] }; } });

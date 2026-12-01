@@ -243,3 +243,18 @@ test('P384 계약·안내: answer 동사(계약 14), 하위 오케스트레이�
   const two = askNoticeText({ child: 'w1', ask: Q({ questions: [Q().questions[0], { question: 'Size?', options: ['S', 'M'], multiSelect: true }] }) });
   assert.match(two, /질문 1\/2: /); assert.match(two, /질문 2\/2: Size\?/); assert.match(two, /여러 개 고르기/); assert.match(two, /차례로: atrium answer w1 2 1/);
 });
+
+test('P420 en: 부모 세션 언어가 en이면 질문 알림·atrium answer 오류가 영어(한국어 세션은 위 시험처럼 그대로)', async () => {
+  const x = board();
+  try {
+    const ld = x.add('ld'); ld.lang = 'en'; const w1 = x.add('w1', { kind: 'omo', parent: ld });
+    x.ask(w1); await flush();
+    const t = x.queued[0].text;
+    assert.ok(t.startsWith('[Atrium] A sub-session asked a question: @w1'), t);
+    assert.ok(!/[\uAC00-\uD7A3]/.test(t), t);
+    assert.match(t, /\n  Recommended: 2/); assert.match(t, /atrium answer w1 <number>/); assert.match(t, /within 10 min/);
+    await assert.rejects(x.b.childAsks.answerVerb(ld, { name: 'w1', answers: ['9'] }), (e) => e.code === 'bad_request' && /options 1-3/.test(e.message) && !/[\uAC00-\uD7A3]/.test(e.message));
+    const ot = x.add('ot'); ot.lang = 'en';
+    await assert.rejects(x.b.childAsks.answerVerb(ot, { name: 'w1', answers: ['1'] }), (e) => e.code === 'not_parent' && /task parent: @ld/.test(e.message));
+  } finally { x.stop(); }
+});

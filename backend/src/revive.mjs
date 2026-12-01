@@ -18,21 +18,32 @@ import { isSdk, SDK_LAUNCHER_ID, SDK_BILLING } from './sdk-session.mjs';
 import { findSession, shownName } from './session-label.mjs';
 import { slotFor, settleRegions } from './canvas-ops.mjs';
 import { PEER_ROLE } from './relations.mjs';
+import { roleWord } from './branch-relations.mjs'; // P420: 저장된 역할 코드(옛 한국어 값도)를 받는 쪽 말로
 import { clip } from './text.mjs';
 import { archiveState, itemKey } from './archive.mjs';
+import { boardLang, langFor } from './notice-lang.mjs'; // P420: 응답·오류 글은 부른 세션의 언어(창이 부르면 판 언어)
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/sessions.mjs';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TAIL_BYTES = 512 * 1024; // 대화 크기를 읽을 때 기록 끝에서 읽는 양
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
+const T = makeT(TEXTS, 'sessions');
+// 부른 쪽의 언어. by: 'agent:<이름>'이면 그 세션의 언어, 아니면(사람·창) 판 언어
+function callerLang(b, by) {
+  const name = typeof by === 'string' && by.startsWith('agent:') ? by.slice(6) : '';
+  const s = name && b.sessions ? findSession(b.sessions.values(), name) : null;
+  return s ? langFor(b, s) : boardLang(b);
+}
 
 // 세션 런타임에 남길 갈라 온 대화 표(계보 선, 대화 기록이 생기기 전에 다시 띄울 때)
 export const forkMark = (f) => ({ sessionId: (f && f.sessionId) || null, convId: String((f && f.convId) || '').toLowerCase() || null, name: (f && f.name) || null, at: (f && f.at) || Date.now() });
 
 // 이름·ID → 지금 상태. 판의 세션(살아 있음·잠듦·끝남)이 닫힌 세션보다 먼저다. 닫힌 세션 이름이 겹치면 가장 늦게 닫힌 것.
 //   → { state: 'live'|'sleeping'|'exited'|'closed'|'convo'|'none', s?, row?, convId?, archived? }
-export function findTarget(b, ref) {
+export function findTarget(b, ref, lang = boardLang(b)) {
   const key = String(ref ?? '').trim().replace(/^@/, '');
-  if (!key) throw apiError('bad_request', '되살릴 세션의 이름이나 세션 ID를 준다.');
+  if (!key) throw apiError('bad_request', T(lang, 'revive.needRef'));
   const live = findSession(b.sessions.values(), key) || [...b.sessions.values()].find((x) => x.agentName === key || x.sessionId.toLowerCase() === key.toLowerCase());
   if (live) {
     if (live.rt && live.rt.sleep) return { state: 'sleeping', s: live };
@@ -44,14 +55,14 @@ export function findTarget(b, ref) {
   if (!row) { const hit = findSession(st.closedSessions(), key); row = hit ? st.closedSession(hit.sessionId) : null; } // closedSessions는 늦게 닫힌 것부터
   if (row && row.reopenedAs) { // 다른 세션 ID로 옮겨 간 판에 올린 세션: 옮겨 간 세션을 본다
     const moved = b.sessions.get(row.reopenedAs);
-    if (moved) return findTarget(b, moved.sessionId);
+    if (moved) return findTarget(b, moved.sessionId, lang);
     const r2 = st.closedSession(row.reopenedAs);
     if (r2) row = r2;
   }
   if (row) return { state: 'closed', row, archived: archivedNow(b, row) };
   if (UUID_RE.test(key)) {
     const known = st.boardConversations ? st.boardConversations().get(key.toLowerCase()) : null;
-    if (known) { const s = b.sessions.get(known.movedTo || known.sessionId); if (s) return findTarget(b, s.sessionId); const r = st.closedSession(known.sessionId); if (r) return { state: 'closed', row: r, archived: false }; }
+    if (known) { const s = b.sessions.get(known.movedTo || known.sessionId); if (s) return findTarget(b, s.sessionId, lang); const r = st.closedSession(known.sessionId); if (r) return { state: 'closed', row: r, archived: false }; }
     return { state: 'convo', convId: key.toLowerCase() };
   }
   return { state: 'none' };
@@ -145,10 +156,10 @@ export function transcriptOf(b, src) {
 }
 
 // 되살리기. by: 'agent:<이름>' | 'user'. → { name, sessionId, from: 'sleeping'|'exited'|'closed'|'archived'|'convo', ... }
-export async function reviveSession(b, ref, { by = 'user' } = {}) {
-  const t = findTarget(b, ref);
-  if (t.state === 'none') throw apiError('not_found', `판에서 그 이름이나 세션 ID를 찾지 못했다: ${ref}. 닫힌·보관된 세션은 판 사이드바의 닫힌 세션과 보관함에 있다`);
-  if (t.state === 'live') throw keyed(apiError('alive', `@${shownName(t.s)}은 살아 있다(되살릴 것이 없다). 일을 맡기려면 atrium prompt ${t.s.name}`, { name: t.s.name }), 'revive.err.alive', { name: shownName(t.s) });
+export async function reviveSession(b, ref, { by = 'user', lang = callerLang(b, by) } = {}) {
+  const t = findTarget(b, ref, lang);
+  if (t.state === 'none') throw apiError('not_found', T(lang, 'revive.notFound', { ref }));
+  if (t.state === 'live') throw keyed(apiError('alive', T(lang, 'revive.alive', { shown: shownName(t.s), name: t.s.name }), { name: t.s.name }), 'revive.err.alive', { name: shownName(t.s) });
   let out;
   if (t.state === 'sleeping') {
     const r = b.sleeper ? await b.sleeper.wakeFor(t.s, `revive:${by}`) : null;
@@ -166,30 +177,31 @@ export async function reviveSession(b, ref, { by = 'user' } = {}) {
   b.store.addEvent(out.sessionId || null, 'revived', { by, from: out.from, name: out.name });
   b.log(`revived ${out.name} from=${out.from} by=${by}`);
   const s = b.sessions.get(out.sessionId);
-  return { ...out, kind: (s && s.kind) || out.kind || 'claude', billing: s && isSdk(s) ? 'api' : 'subscription', state: s ? b.summary(s).state : null };
+  return { ...out, kind: (s && s.kind) || out.kind || 'claude', billing: s && isSdk(s) ? 'api' : 'subscription', state: s ? b.summary(s).state : null, lang }; // P420: lang은 응답 글(reviveLines)의 언어
 }
 
 // 갈라 열 원래 세션을 푼다. 판의 세션이면 그 세션, 닫혔으면 그 행, 판 밖 대화 ID면 그 대화. Claude Code만 → { src, live, file, cwd, convId }
-export function forkSource(b, ref) {
-  const t = findTarget(b, ref);
-  if (t.state === 'none') throw apiError('not_found', `판에서 그 이름이나 세션 ID를 찾지 못했다: ${ref}`);
+export function forkSource(b, ref, lang = boardLang(b)) {
+  const t = findTarget(b, ref, lang);
+  if (t.state === 'none') throw apiError('not_found', T(lang, 'revive.notFoundShort', { ref }));
   let src = null, live = false;
   if (t.state === 'convo') {
     const row = b.store.getConvoById ? b.store.getConvoById(t.convId) : null;
-    if (!row || !row.path || (row.harness && row.harness !== 'claude')) throw apiError('not_found', `Claude Code 대화 기록을 찾지 못했다: ${t.convId}`);
+    if (!row || !row.path || (row.harness && row.harness !== 'claude')) throw apiError('not_found', T(lang, 'revive.noClaudeConvo', { id: t.convId }));
     src = { sessionId: t.convId, name: null, cwd: row.cwd, kind: 'claude', convo: true, runtime: { transcriptPath: row.path, cwd: row.cwd } };
   } else if (t.s) { src = t.s; live = true; }
   else src = t.row;
-  if ((src.kind || 'claude') !== 'claude') throw keyed(apiError('not_claude', `갈라 열기는 Claude Code 세션만 된다(@${shownName(src) || ref}는 ${src.kind}).`), 'revive.err.notClaude', { name: shownName(src) || String(ref) });
-  if (live && !b.hooked(src) && !(src.rt && (src.rt.claudeSessionId || src.rt.transcriptPath))) throw apiError('no_transcript', `@${shownName(src)}의 대화 ID를 모른다.`);
+  if ((src.kind || 'claude') !== 'claude') throw keyed(apiError('not_claude', T(lang, 'revive.notClaude', { name: shownName(src) || ref, kind: src.kind })), 'revive.err.notClaude', { name: shownName(src) || String(ref) });
+  if (live && !b.hooked(src) && !(src.rt && (src.rt.claudeSessionId || src.rt.transcriptPath))) throw apiError('no_transcript', T(lang, 'revive.noConvId', { name: shownName(src) }));
   const tx = transcriptOf(b, src);
-  if (!tx) throw keyed(apiError('no_transcript', `@${shownName(src) || ref}의 대화 기록이 없다(아직 첫 턴 전이거나 지워졌다). 갈라 열 대화가 없다.`), 'revive.err.noTranscript', { name: shownName(src) || String(ref) });
+  if (!tx) throw keyed(apiError('no_transcript', T(lang, 'revive.noTranscript', { name: shownName(src) || ref })), 'revive.err.noTranscript', { name: shownName(src) || String(ref) });
   return { src, live, ...tx };
 }
 
 // 갈라 열기. o: { launcher, name, model, effort, peer, caller(부른 세션), near(자리, 창) }
 export async function forkSession(b, ref, o = {}) {
-  const { src, live, file, cwd, convId } = forkSource(b, ref);
+  const lang = o.lang || (o.caller ? langFor(b, o.caller) : boardLang(b)); // P420: 부른 세션의 언어(창은 판 언어)
+  const { src, live, file, cwd, convId } = forkSource(b, ref, lang);
   const srcName = shownName(src) || convId.slice(0, 8);
   const info = !src.convo && b.store.spawnInfo ? b.store.spawnInfo(src.sessionId) || {} : {};
   const L = b.features && b.features.launchers;
@@ -197,7 +209,7 @@ export async function forkSession(b, ref, o = {}) {
   if (launcher && L && !o.launcher) { try { L.get(launcher); } catch { launcher = null; } } // 원래 런처가 없어졌으면 기본 claude
   const plan = launcher && L ? L.get(launcher) : null;
   const sdk = !!(plan && (plan.harness === 'claude-sdk'));
-  if (plan && !sdk && plan.harness !== 'claude') throw keyed(apiError('bad_request', `갈라 열기는 Claude Code 런처(대화형 또는 SDK)로만 된다: ${launcher}`), 'revive.err.launcher', { launcher });
+  if (plan && !sdk && plan.harness !== 'claude') throw keyed(apiError('bad_request', T(lang, 'revive.launcher', { launcher })), 'revive.err.launcher', { launcher });
   // 모델·노력: 준 값 > 원래 세션의 지금 값(대화 기록 → 판 DB) > 띄운 값
   const now = live ? (b.modelNowFor ? b.modelNowFor(src) : src.rt.modelNow) : b.recall && b.recall.closedModelNow ? b.recall.closedModelNow(src) : null;
   const rm = resumeModel('claude', { model: src.model || null, effort: src.effort || null }, now);
@@ -205,7 +217,7 @@ export async function forkSession(b, ref, o = {}) {
   const effort = o.effort || rm.effort || null;
   const name = b.recall.freeName(o.name ? String(o.name).replace(/^@/, '') : `${(src.name || 'fork').slice(0, 24)}-fork`, 's');
   const forkFrom = { sessionId: src.convo ? null : src.sessionId || null, convId, name: src.name ? srcName : null };
-  if (sdk && b.authRelay && !b.authRelay.keyPresent()) throw keyed(apiError('auth_relay_no_key', 'API 키가 없어 SDK(API 크레딧)로 갈라 열 수 없다. 사람이 설정 › 런처의 API 키 칸에 넣어야 한다.'), 'authRelay.err.noKey');
+  if (sdk && b.authRelay && !b.authRelay.keyPresent()) throw keyed(apiError('auth_relay_no_key', T(lang, 'revive.noKey')), 'authRelay.err.noKey');
   const peer = !!(o.peer && o.caller);
   const p = { cwd, name, ...(launcher ? { launcher } : { kind: 'claude', permissionMode: src.permissionMode || 'manual' }), ...(model ? { model } : {}), ...(effort ? { effort } : {}), forkFrom, ...(peer ? { parentSessionId: o.caller.sessionId } : {}) };
   const r = await b.spawn(p);
@@ -233,7 +245,7 @@ export async function forkSession(b, ref, o = {}) {
   return {
     sessionId: r.sessionId, name: r.name, from: { name: srcName, sessionId: forkFrom.sessionId, convId, live }, launcher: launcher || null,
     billing: sdk ? 'api' : 'subscription', sdk, model, effort, relation: peer ? 'peer' : 'none',
-    size: size ? { tokens: size.tokens, bytes: size.bytes, how: size.how } : null, cacheNote: true,
+    size: size ? { tokens: size.tokens, bytes: size.bytes, how: size.how } : null, cacheNote: true, lang,
   };
 }
 
@@ -250,31 +262,31 @@ export function reviveHandlers(b) {
   };
 }
 
-// 에이전트 응답 글(atrium revive·fork). x: reviveSession·forkSession의 결과
-export function reviveLines(x) {
+// 에이전트 응답 글(atrium revive·fork). x: reviveSession·forkSession의 결과. lang: 응답 언어(기본은 결과에 적힌 부른 쪽의 언어)
+export function reviveLines(x, lang = x.lang) {
   const out = [];
-  const how = { sleeping: '잠든 세션을 깨웠다', exited: '끝난 세션을 같은 자리에서 다시 열었다', closed: '닫힌 세션을 판으로 다시 열었다', archived: '보관된 세션을 꺼내 판으로 다시 열었다', convo: '판 밖 대화를 판으로 열었다' }[x.from] || '되살렸다';
-  out.push(`@${x.name}: ${how}(같은 세션 ID·같은 대화${x.resume === false ? ', 대화 기록이 없어 새로 시작' : ''}). 상태 ${x.state || '?'} · ${x.billing === 'api' ? 'API 크레딧(SDK)' : '구독'}`);
-  if (x.was && x.was !== x.name) out.push(`이름 @${x.was}는 다른 세션이 쓰고 있어 @${x.name}로 열었다.`);
+  const how = ['sleeping', 'exited', 'closed', 'archived', 'convo'].includes(x.from) ? T(lang, `revive.how.${x.from}`) : T(lang, 'revive.how.other');
+  out.push(T(lang, 'revive.head', { name: x.name, how, fresh: x.resume === false, state: x.state || '?', api: x.billing === 'api' }));
+  if (x.was && x.was !== x.name) out.push(T(lang, 'revive.renamed', { was: x.was, name: x.name }));
   const r = x.relations;
   if (r) {
     const bits = [];
-    if (r.parent) bits.push(`상위 @${r.parent}`);
-    if (r.children.length) bits.push(`하위 ${r.children.map((n) => '@' + n).join(', ')}`);
-    if (r.peers.length) bits.push(`동료 ${r.peers.map((n) => '@' + n).join(', ')}`);
-    if (r.roles.length) bits.push(`다시 이은 역할 선 ${r.roles.map((l) => `@${l.name}(${l.role})`).join(', ')}`);
-    out.push(bits.length ? `되찾은 관계: ${bits.join(' · ')}` : '되찾은 관계: 없음(독립)');
-    const why = { parent_closed: '상위가 닫혀 있음', other_closed: '상대가 닫혀 있음', child_closed: '하위가 닫혀 있음' };
-    if (r.missing.length) out.push(`되찾지 못한 것: ${r.missing.map((m) => `@${m.name}(${why[m.why] || m.why})`).join(', ')}. 붙여 묶기 덩어리는 되찾지 않는다.`);
+    if (r.parent) bits.push(T(lang, 'revive.parent', { name: r.parent }));
+    if (r.children.length) bits.push(T(lang, 'revive.children', { list: r.children.map((n) => '@' + n).join(', ') }));
+    if (r.peers.length) bits.push(T(lang, 'revive.peers', { list: r.peers.map((n) => '@' + n).join(', ') }));
+    if (r.roles.length) bits.push(T(lang, 'revive.roles', { list: r.roles.map((l) => `@${l.name}(${roleWord(l.role, lang)})`).join(', ') }));
+    out.push(bits.length ? T(lang, 'revive.relations', { list: bits.join(' · ') }) : T(lang, 'revive.relationsNone'));
+    const why = (w) => (['parent_closed', 'other_closed', 'child_closed'].includes(w) ? T(lang, `revive.why.${w}`) : w);
+    if (r.missing.length) out.push(T(lang, 'revive.missing', { list: r.missing.map((m) => `@${m.name}(${why(m.why)})`).join(', ') }));
   }
-  out.push(`일 맡기기: atrium prompt ${x.name} "<할 일>" · 화면 읽기: atrium read ${x.name}`);
+  out.push(T(lang, 'revive.next', { name: x.name }));
   return out;
 }
-export function forkLines(x) {
+export function forkLines(x, lang = x.lang) {
   const out = [];
-  out.push(`@${x.name}: @${x.from.name}의 대화를 이어받아 갈라 열었다(${x.sdk ? 'SDK, API 크레딧 과금' : '대화형, 구독 과금'}${x.model ? ` · 모델 ${x.model}` : ''}${x.effort ? ` · 노력 ${x.effort}` : ''}). 원래 세션은 그대로다.`);
-  if (x.size) out.push(`대화 크기 약 ${x.size.tokens.toLocaleString('en-US')} 토큰${x.size.how === 'bytes' ? '(파일 크기로 어림)' : ''}. 첫 턴에 이 대화 전체를 캐시에 새로 쓴다${x.sdk ? '(API 크레딧에서 나간다)' : ''}.`);
-  out.push(x.relation === 'peer' ? `관계: 너의 동료.` : '관계: 독립(너의 하위가 아니다. 보고는 오지 않는다).');
-  out.push(`일 맡기기: atrium prompt ${x.name} "<할 일>" · 화면 읽기: atrium read ${x.name}`);
+  out.push(T(lang, 'fork.head', { name: x.name, from: x.from.name, sdk: x.sdk, model: x.model, effort: x.effort }));
+  if (x.size) out.push(T(lang, 'fork.size', { tokens: x.size.tokens.toLocaleString('en-US'), est: x.size.how === 'bytes', sdk: x.sdk }));
+  out.push(x.relation === 'peer' ? T(lang, 'fork.peer') : T(lang, 'fork.none'));
+  out.push(T(lang, 'revive.next', { name: x.name }));
   return out;
 }

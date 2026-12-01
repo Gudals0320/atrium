@@ -32,7 +32,8 @@ async function fakeBoard() {
   const ws = await workspaceOf(dir);
   store.insertWorkspace({ ...ws, createdAt: 1 });
   const b = {
-    cfg: { profile: 'dev', terminalSession: 'atrium-dev-p156test', port: 0, dataDir: dir }, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(),
+    cfg: { profile: 'dev', terminalSession: 'atrium-dev-p156test', port: 0, dataDir: dir }, apiToken: 'board-api-token', store, boardLang: () => 'ko', // P420: 사람 쪽 글(관계 바꾸기 오류)은 한국어 판으로
+ sessions: new Map(), bus: new EventEmitter(),
     broadcasts: [], spawned: [], killed: [], queued: [], killing: new Set(),
     api: { broadcast: (e, d) => b.broadcasts.push([e, d]) }, log: () => {}, requireTerminal: () => {},
     hooked: (s) => s.kind === 'claude' && s.origin === 'board',

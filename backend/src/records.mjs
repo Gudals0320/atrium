@@ -7,6 +7,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/records.mjs';
+
+// P420: 글은 받는 쪽 언어로(texts/records.mjs). lang 기본값 'ko'는 이 파일 밖 부르는 곳(work-units.mjs·merger.mjs·lane-contract.mjs)이 lang을 넘기기 전까지 지금 글 그대로이게 한다
+const t = makeT(TEXTS, 'records');
 
 export const RECORDS_DIR = ATRIUM_DIR + '/records';
 export const BRIEFS_DIR = ATRIUM_DIR + '/briefs'; // P510: 지시서 기록(work-units.mjs saveBrief, 같은 복사 규칙)
@@ -51,24 +56,25 @@ export function recordFolder(name, unitId) {
 }
 
 // 받은 경로들을 검사한다 → [{ src, name, bytes }]. roots: 받는 폴더들(진짜 경로로 비교)
-export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, filesMax = RECORD_FILES_MAX } = {}) {
+// P420: lang = 부른 세션의 언어. ko 글은 lane-contract.mjs·work-units.mjs가 낱말을 바꿔 다시 쓰므로 바꾸지 않는다
+export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, filesMax = RECORD_FILES_MAX, lang = 'ko' } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => p != null && String(p).trim()).map(String);
   if (!list.length) return [];
-  if (list.length > filesMax) throw apiError('bad_request', `기록 파일이 너무 많다(${list.length}개, ${filesMax}개까지). 한 파일로 묶거나 폴더 목록 파일을 쓴다.`);
+  if (list.length > filesMax) throw apiError('bad_request', t(lang, 'rec.tooMany', { n: list.length, max: filesMax }));
   const okRoots = [...new Set((roots || []).filter(Boolean).map(real).filter(Boolean))];
-  if (!okRoots.length) throw apiError('bad_request', '이 세션의 작업 폴더를 몰라 기록 파일을 받을 수 없다.');
+  if (!okRoots.length) throw apiError('bad_request', t(lang, 'rec.noRoots'));
   const out = [];
   for (const p of list) {
-    if (!path.isAbsolute(p)) throw apiError('bad_request', `기록 파일 경로는 절대 경로다: ${p}`);
+    if (!path.isAbsolute(p)) throw apiError('bad_request', t(lang, 'rec.notAbs', { p }));
     const r = real(p);
-    if (!r) throw apiError('bad_request', `기록 파일이 없다: ${p}`);
-    let st; try { st = fs.statSync(r); } catch (e) { throw apiError('bad_request', `기록 파일을 읽지 못했다: ${p} (${e.message})`); }
-    if (!st.isFile()) throw apiError('bad_request', `기록은 파일만 받는다(폴더 아님): ${p}`);
-    if (!okRoots.some((d) => inside(r, d))) throw apiError('bad_request', `저장소(작업 폴더) 밖 파일은 기록으로 받지 않는다: ${p}`);
-    if (low(r).split('/').some((seg) => seg === '.git' || seg === '.ssh')) throw apiError('bad_request', `.git·.ssh 안 파일은 기록으로 받지 않는다: ${p}`);
+    if (!r) throw apiError('bad_request', t(lang, 'rec.missing', { p }));
+    let st; try { st = fs.statSync(r); } catch (e) { throw apiError('bad_request', t(lang, 'rec.unreadable', { p, error: e.message })); }
+    if (!st.isFile()) throw apiError('bad_request', t(lang, 'rec.notFile', { p }));
+    if (!okRoots.some((d) => inside(r, d))) throw apiError('bad_request', t(lang, 'rec.outside', { p }));
+    if (low(r).split('/').some((seg) => seg === '.git' || seg === '.ssh')) throw apiError('bad_request', t(lang, 'rec.gitSsh', { p }));
     const name = path.basename(r);
-    if (secretName(name)) throw apiError('bad_request', `비밀이 든 것 같은 이름이라 기록으로 받지 않는다: ${name}. 비밀을 빼고 다른 이름으로 준다.`);
-    if (st.size > fileMax) throw apiError('bad_request', `기록 파일이 너무 크다: ${name} (${st.size}바이트, ${fileMax}바이트까지)`);
+    if (secretName(name)) throw apiError('bad_request', t(lang, 'rec.secret', { name }));
+    if (st.size > fileMax) throw apiError('bad_request', t(lang, 'rec.tooBig', { name, size: st.size, max: fileMax }));
     out.push({ src: r, name, bytes: st.size });
   }
   return out;
@@ -92,24 +98,24 @@ export function copyRecords(files, main, folder, { now = Date.now(), base = RECO
   return { dir: slash(dir), files: done, at: now };
 }
 
-// 알림 줄: "기록 <경로>"(파일마다, RECORD_LINES_MAX개까지. 넘으면 폴더 한 줄)
-export function recordLines(rec) {
+// 알림 줄: "기록 <경로>"(파일마다, RECORD_LINES_MAX개까지. 넘으면 폴더 한 줄). P420: lang = done 알림을 받는 세션의 언어
+export function recordLines(rec, lang = 'ko') {
   if (!rec || !rec.files || !rec.files.length) return [];
   const shown = rec.files.length > RECORD_LINES_MAX ? rec.files.slice(0, RECORD_LINES_MAX - 1) : rec.files;
-  const lines = shown.map((f) => `기록 ${rec.dir}/${f.name}`);
-  if (shown.length < rec.files.length) lines.push(`기록 ${rec.dir}/ (외 ${rec.files.length - shown.length}개)`);
+  const lines = shown.map((f) => t(lang, 'rec.line', { path: `${rec.dir}/${f.name}` }));
+  if (shown.length < rec.files.length) lines.push(t(lang, 'rec.more', { dir: rec.dir, n: rec.files.length - shown.length }));
   return lines;
 }
 // 요약(창)에 싣는 꼴
 export const recordBrief = (unitId, rec) => (rec && rec.files && rec.files.length ? { unitId, dir: rec.dir, count: rec.files.length, files: rec.files.map((f) => f.name), at: rec.at } : null);
 
-// 기록 파일 하나를 읽는다(창의 보기). 폴더 밖 이름은 거절
-export function readRecord(rec, name = null, { max = RECORD_FILE_MAX } = {}) {
-  if (!rec || !rec.files || !rec.files.length) throw apiError('not_found', '이 일에 남긴 기록이 없다.');
+// 기록 파일 하나를 읽는다(창의 보기). 폴더 밖 이름은 거절. P420: lang = 판 언어(창)
+export function readRecord(rec, name = null, { max = RECORD_FILE_MAX, lang = 'ko' } = {}) {
+  if (!rec || !rec.files || !rec.files.length) throw apiError('not_found', t(lang, 'rec.none'));
   const f = name ? rec.files.find((x) => x.name === name) : rec.files[0];
-  if (!f) throw apiError('not_found', `기록에 없는 파일: ${name}`);
+  if (!f) throw apiError('not_found', t(lang, 'rec.notInRecord', { name }));
   const p = path.join(rec.dir, f.name);
-  let buf; try { buf = fs.readFileSync(p); } catch (e) { throw apiError('not_found', `기록 파일을 읽지 못했다(지워졌을 수 있다): ${slash(p)}`); }
+  let buf; try { buf = fs.readFileSync(p); } catch (e) { throw apiError('not_found', t(lang, 'rec.readFail', { path: slash(p) })); }
   const clipped = buf.length > max;
   const body = clipped ? buf.subarray(0, max) : buf;
   const binary = body.subarray(0, 8000).includes(0);

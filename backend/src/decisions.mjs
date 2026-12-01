@@ -57,23 +57,33 @@ import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
 import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
 import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자 없음 판 카드(판 세션이 아니다)
+// P420: 글은 texts/decisions.mjs. 답 줄(머리·낱말)은 받는 세션의 언어, atrium ask·todo 오류는 부른 세션의 언어, 카드 답하기 API 오류는 판 언어
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/decisions.mjs';
+import { boardLang, langFor } from './notice-lang.mjs';
+const tx = makeT(TEXTS, 'decisions');
 export const isPcCard = (d) => !!d && d.kind === 'guard' && d.sessionId === PC_SID;
 import { ASK_QUESTION_MAX, ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, ASK_ANSWER_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, TODO_LATER_TEXT_MAX, TODO_NOTE_MAX } from './cli-contract.mjs';
 
-export const ANSWER_HEAD = '[결정]';
 export const KINDS = ['decide', 'do', 'check', 'later']; // P292
-export const HEADS = { decide: '[결정]', do: '[실행]', check: '[확인]', later: '[실행]' }; // P292: 답 모으기 줄 머리. P305: 할 일 → 실행(목록 이름 "할 일"과 겹쳐서)
+// P292: 답 모으기 줄 머리. P305: 할 일 → 실행(목록 이름 "할 일"과 겹쳐서). P420: 언어마다(ko [결정]·[실행]·[확인], en [Decision]·[Do]·[Check])
+const headsOf = (lang) => ({ decide: tx(lang, 'head.decide'), do: tx(lang, 'head.do'), check: tx(lang, 'head.check'), later: tx(lang, 'head.do') });
+export const HEADS = headsOf('ko');
+export const ANSWER_HEAD = HEADS.decide;
 const OLD_HEADS = ['[할 일]']; // P305 전의 머리(그 뒤에도 사람 글이 아니다)
-export const DID = '했음';
-export const CHECK_OK = '됐다';
-export const CHECK_FAIL = '안 됐다';
+// P420: 사람 글이 아닌 답 줄 머리(두 말과 옛 머리). 세션 언어와 상관없이 모두 알아본다
+const REPLY_HEADS = [...new Set([...Object.values(headsOf('ko')), ...Object.values(headsOf('en')), ...OLD_HEADS])];
+// 저장 값(answered 카드의 answer): 판 언어와 상관없이 ko 낱말로 둔다(옛 줄과 같다). 세션에 보낼 때 answerText가 그 세션의 말로 바꾼다
+export const DID = tx('ko', 'word.did');
+export const CHECK_OK = tx('ko', 'word.ok');
+export const CHECK_FAIL = tx('ko', 'word.fail');
 export const TIMINGS = ['now', 'next']; // P295: 보내는 때
 // P303: 자동 카드가 만들어진 뒤 이만큼 안에 온 사람의 직접 글은 그 카드를 보기 전에 보낸 것으로 보고 닫지 않는다
 export const AUTO_FRESH_MS = 10_000;
 // P295: 에이전트 인자(wait·noWait 또는 timing) → now | next | null
-export function timingArg(o = {}) {
-  if (o.timing != null && o.timing !== false) { const t = String(o.timing); if (!TIMINGS.includes(t)) throw apiError('bad_request', `보내는 때는 now 또는 next다: ${t}`); return t; }
-  if (o.noWait && o.wait) throw apiError('bad_request', '--wait와 --no-wait는 함께 쓰지 않는다.');
+export function timingArg(o = {}, lang = 'ko') { // P420: lang = 부른 세션의 언어
+  if (o.timing != null && o.timing !== false) { const t = String(o.timing); if (!TIMINGS.includes(t)) throw apiError('bad_request', tx(lang, 'ask.err.timing', { t })); return t; }
+  if (o.noWait && o.wait) throw apiError('bad_request', tx(lang, 'ask.err.waitBoth'));
   return o.noWait ? 'next' : o.wait ? 'now' : null;
 }
 const SNOOZE_MAX_MS = 400 * 24 * 3600 * 1000; // 미루기·나중 날짜는 400일까지
@@ -136,7 +146,13 @@ export function askQuestions(a) {
   return a.questions.map((q) => ({ question: String((q && (q.question || q.header)) || ''), options: Array.isArray(q && q.options) ? q.options.map((o) => String(o ?? '')) : [] })).filter((q) => q.question.trim());
 }
 // 세션에 들어가는 답 글: "[결정] <질문 줄임> → <답>"
-export function answerText(question, answer, kind = 'decide') { return `${HEADS[kind] || ANSWER_HEAD} ${clip(oneLine(question), QUESTION_SHORT)} → ${String(answer ?? '').trim()}`; } // P292: 종류마다 머리
+// P420: lang = 받는 세션의 언어. 머리와 저장된 답 낱말(했음·됐다·안 됐다)을 그 말로 바꾼다(사람이 쓴 답·메모는 그대로)
+export function answerText(question, answer, kind = 'decide', lang = 'ko') { const h = headsOf(lang); return `${h[kind] || h.decide} ${clip(oneLine(question), QUESTION_SHORT)} → ${answerWord(String(answer ?? '').trim(), kind, lang)}`; } // P292: 종류마다 머리
+function answerWord(a, kind, lang) {
+  if ((kind === 'do' || kind === 'later') && a === DID) return tx(lang, 'word.did');
+  if (kind === 'check') for (const [k, w] of [['word.fail', CHECK_FAIL], ['word.ok', CHECK_OK]]) if (a === w || a.startsWith(w + ': ')) return tx(lang, k) + a.slice(w.length);
+  return a;
+}
 
 export class Decisions {
   // b: 백엔드(sessions, store, queue, api, web, log, touch?). branch: Branch(relIndex)
@@ -184,7 +200,7 @@ export class Decisions {
   timingOf(d, s) { return d.timing ? { timing: d.timing, by: 'agent' } : { timing: this.defaultTiming(d, s), by: 'board' }; }
   // P295: 답할 때 정하는 값(사람이 바꾼 값이 먼저)
   pickTiming(d, p, s) {
-    if (p && p.timing != null) { if (!TIMINGS.includes(p.timing)) throw apiError('bad_request', '보내는 때는 now 또는 next입니다.'); return { timing: p.timing, by: 'human' }; }
+    if (p && p.timing != null) { if (!TIMINGS.includes(p.timing)) throw apiError('bad_request', tx(boardLang(this.b), 'win.timing')); return { timing: p.timing, by: 'human' }; }
     return this.timingOf(d, s);
   }
   view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
@@ -199,18 +215,19 @@ export class Decisions {
     if (o.list) return { cards: this.store().openDecisions(caller.sessionId).filter((d) => d.kind === 'decide').map((d) => ({ ...d, deferred: this.isDeferred(d) })), max: ASK_OPEN_MAX };
     if (o.done != null && o.done !== false) return this.doneVerb(caller, o.done);
     if (o.reopen != null && o.reopen !== false) return this.reopenVerb(caller, o.reopen); // P357
+    const lang = langFor(this.b, caller); // P420: 부른 세션의 언어
     this.leadOnly(caller, 'ask');
     const question = oneLine(o.question);
-    if (!question) throw apiError('bad_request', '질문 한 줄을 준다: atrium ask "<질문>" [--option "<보기>"]… [--why "<맥락>"]');
-    if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', `질문이 너무 길다(${question.length}자, ${ASK_QUESTION_MAX}자까지). 한 줄로 줄이고 맥락은 --why에 쓴다.`);
-    checkAgentText(question, '질문');
+    if (!question) throw apiError('bad_request', tx(lang, 'ask.err.noQuestion'));
+    if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', tx(lang, 'ask.err.questionLong', { n: question.length, max: ASK_QUESTION_MAX }));
+    checkAgentText(question, tx(lang, 'field.question'), lang);
     const options = (Array.isArray(o.options) ? o.options : o.options == null ? [] : [o.options]).map(oneLine).filter(Boolean);
-    if (options.length > ASK_OPTIONS_MAX) throw apiError('too_long', `보기가 너무 많다(${options.length}개, ${ASK_OPTIONS_MAX}개까지).`);
+    if (options.length > ASK_OPTIONS_MAX) throw apiError('too_long', tx(lang, 'ask.err.tooManyOptions', { n: options.length, max: ASK_OPTIONS_MAX }));
     const longOpt = options.find((x) => x.length > ASK_OPTION_MAX);
-    if (longOpt) throw apiError('too_long', `보기가 너무 길다(${longOpt.length}자, ${ASK_OPTION_MAX}자까지): ${clip(longOpt, 40)}`);
-    if (new Set(options).size !== options.length) throw apiError('bad_request', '같은 보기가 두 번 있다.');
-    const why = this.whyOf(o.why);
-    const timing = timingArg(o); // P295: --wait(now) | --no-wait(next)
+    if (longOpt) throw apiError('too_long', tx(lang, 'ask.err.optionLong', { n: longOpt.length, max: ASK_OPTION_MAX, opt: clip(longOpt, 40) }));
+    if (new Set(options).size !== options.length) throw apiError('bad_request', tx(lang, 'ask.err.dupOption'));
+    const why = this.whyOf(o.why, lang);
+    const timing = timingArg(o, lang); // P295: --wait(now) | --no-wait(next)
     return this.create(caller, { kind: 'decide', question, options, why, timing }, 'ask');
   }
   // P292: 하위 워커는 거절(사람에게 넘길 것은 부모에게)
@@ -218,12 +235,13 @@ export class Decisions {
     const pid = this.workParent(caller);
     if (!pid) return;
     const pname = this.nameOf(pid);
-    if (verb === 'todo') throw apiError('sub_worker', `하위 워커는 사용자 몫 카드를 남기지 않는다. 사람이 할 일은 부모에게 넘긴다: atrium prompt ${pname} "<사람이 할 일>"`, { parent: pname });
-    throw apiError('sub_worker', `하위 워커는 결정 카드를 남기지 않는다. 사람에게 물을 것은 부모에게 묻는다: atrium prompt ${pname} "<질문>"`, { parent: pname });
+    const lang = langFor(this.b, caller); // P420
+    if (verb === 'todo') throw apiError('sub_worker', tx(lang, 'sub.todo', { parent: pname }), { parent: pname });
+    throw apiError('sub_worker', tx(lang, 'sub.ask', { parent: pname }), { parent: pname });
   }
-  whyOf(w) {
+  whyOf(w, lang = 'ko') {
     const why = w == null ? null : oneLine(w) || null;
-    if (why && why.length > ASK_WHY_MAX) throw apiError('too_long', `맥락이 너무 길다(${why.length}자, ${ASK_WHY_MAX}자까지). 긴 글은 파일에 쓰고 그 경로를 적는다.`);
+    if (why && why.length > ASK_WHY_MAX) throw apiError('too_long', tx(lang, 'ask.err.whyLong', { n: why.length, max: ASK_WHY_MAX }));
     return why;
   }
   // P292: 카드 한 장 만들기(상한: 나중에 아닌 열린 카드 ASK_OPEN_MAX, 나중에 TODO_LATER_MAX)
@@ -233,8 +251,7 @@ export class Decisions {
     const mine = open.filter((d) => d.kind !== 'guard' && (d.kind === 'later') === later); // P341: 판의 폭주 카드는 에이전트 상한에 세지 않는다
     const max = later ? TODO_LATER_MAX : ASK_OPEN_MAX;
     if (mine.length >= max) {
-      const how = verb === 'ask' ? 'atrium ask --done <번호>로 닫는다(목록: atrium ask --list)' : 'atrium todo --done <번호>로 닫는다(목록: atrium todo --list)';
-      throw apiError('too_many', `열린 ${later ? '나중에 카드' : verb === 'ask' ? '결정 카드' : '카드(결정·실행·확인 합쳐)'}가 이미 ${mine.length}장이다(${max}장까지). 사람이 끝냈거나 쓸모없어진 카드를 ${how}.`, { open: mine.map((d) => d.id) });
+      throw apiError('too_many', tx(langFor(this.b, caller), 'create.tooMany', { later, verb, n: mine.length, max }), { open: mine.map((d) => d.id) }); // P420: 부른 세션의 언어
     }
     const d = this.store().addDecision({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, question: c.question, options: c.options || [], why: c.why || null, createdAt: this.now(), kind: c.kind, cmds: c.cmds || [], tell: !!c.tell, later: c.later || null, wakeAt: c.wakeAt ?? null, cond: c.cond ?? null, timing: c.timing || null }); // P295: timing
     if (verb === 'ask') this.b.store.addEvent(caller.sessionId, 'decision_ask', { id: d.id, chars: c.question.length, options: (c.options || []).length, timing: d.timing }); // P295
@@ -256,30 +273,31 @@ export class Decisions {
     }
     if (o.done != null && o.done !== false) return this.doneVerb(caller, o.done, 'todo');
     if (o.reopen != null && o.reopen !== false) return this.reopenVerb(caller, o.reopen, 'todo'); // P357
+    const lang = langFor(this.b, caller); // P420: 부른 세션의 언어
     this.leadOnly(caller, 'todo');
     const question = oneLine(o.text ?? o.question);
-    if (!question) throw apiError('bad_request', '할 일 한 줄을 준다: atrium todo "<할 일>" [--cmd "<명령>"]… [--check] [--later "<날짜 또는 조건>"] [--why "<맥락>"] [--tell]');
-    if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', `할 일이 너무 길다(${question.length}자, ${ASK_QUESTION_MAX}자까지). 한 줄로 줄이고 맥락은 --why에 쓴다.`);
-    checkAgentText(question, '할 일');
+    if (!question) throw apiError('bad_request', tx(lang, 'todo.err.noText'));
+    if (question.length > ASK_QUESTION_MAX) throw apiError('too_long', tx(lang, 'todo.err.textLong', { n: question.length, max: ASK_QUESTION_MAX }));
+    checkAgentText(question, tx(lang, 'field.todo'), lang);
     const cmds = (Array.isArray(o.cmds) ? o.cmds : o.cmds == null ? [] : [o.cmds]).map((x) => String(x ?? '').trim()).filter(Boolean);
-    if (cmds.length > TODO_CMDS_MAX) throw apiError('too_long', `명령이 너무 많다(${cmds.length}개, ${TODO_CMDS_MAX}개까지).`);
+    if (cmds.length > TODO_CMDS_MAX) throw apiError('too_long', tx(lang, 'todo.err.tooManyCmds', { n: cmds.length, max: TODO_CMDS_MAX }));
     const longCmd = cmds.find((x) => x.length > TODO_CMD_MAX);
-    if (longCmd) throw apiError('too_long', `명령이 너무 길다(${longCmd.length}자, ${TODO_CMD_MAX}자까지). 긴 스크립트는 파일에 쓰고 그 파일을 부르는 명령을 준다.`);
-    const why = this.whyOf(o.why);
-    if (o.check && o.later != null && o.later !== false) throw apiError('bad_request', '--check와 --later는 함께 쓰지 않는다(나중에 할 확인은 --later로 남기고, 때가 되면 사람이 했음으로 닫는다).');
+    if (longCmd) throw apiError('too_long', tx(lang, 'todo.err.cmdLong', { n: longCmd.length, max: TODO_CMD_MAX }));
+    const why = this.whyOf(o.why, lang);
+    if (o.check && o.later != null && o.later !== false) throw apiError('bad_request', tx(lang, 'todo.err.checkLater'));
     let kind = o.check ? 'check' : 'do'; let wakeAt = null; let cond = null; let later = null;
     if (o.later != null && o.later !== false) {
-      if (o.later === true) throw apiError('bad_request', '언제·어떤 조건에 할지 준다: --later "YYYY-MM-DD[ HH:MM]" 또는 --later "<조건 글>"');
+      if (o.later === true) throw apiError('bad_request', tx(lang, 'todo.err.laterWhen'));
       const p = parseLater(o.later, this.now());
-      if (!p) throw apiError('bad_request', '언제·어떤 조건에 할지 준다: --later "YYYY-MM-DD[ HH:MM]" 또는 --later "<조건 글>"');
-      if (p.bad) throw apiError('bad_request', `날짜가 틀렸다: ${p.bad} (YYYY-MM-DD 또는 YYYY-MM-DD HH:MM)`);
-      if (p.far) throw apiError('bad_request', `날짜가 너무 멀다: ${p.far} (400일 안)`);
+      if (!p) throw apiError('bad_request', tx(lang, 'todo.err.laterWhen'));
+      if (p.bad) throw apiError('bad_request', tx(lang, 'todo.err.badDate', { v: p.bad }));
+      if (p.far) throw apiError('bad_request', tx(lang, 'todo.err.farDate', { v: p.far }));
       later = oneLine(o.later);
-      if (later.length > TODO_LATER_TEXT_MAX) throw apiError('too_long', `조건 글이 너무 길다(${later.length}자, ${TODO_LATER_TEXT_MAX}자까지).`);
-      if (p.cond) checkAgentText(p.cond, '조건');
+      if (later.length > TODO_LATER_TEXT_MAX) throw apiError('too_long', tx(lang, 'todo.err.condLong', { n: later.length, max: TODO_LATER_TEXT_MAX }));
+      if (p.cond) checkAgentText(p.cond, tx(lang, 'field.cond'), lang);
       kind = 'later'; wakeAt = p.wakeAt ?? null; cond = p.cond ?? null;
     }
-    const timing = timingArg(o); // P295: --wait(now) | --no-wait(next)
+    const timing = timingArg(o, lang); // P295: --wait(now) | --no-wait(next)
     return this.create(caller, { kind, question, cmds, why, tell: !!o.tell && kind !== 'check', later, wakeAt, cond, timing }, 'todo');
   }
   // P357: 만들 때 알리는 카드인가. 나중·조건 카드(숨김)와 나중에 종류는 깨어날 때(wakeDue) 한 번만 알린다
@@ -299,10 +317,11 @@ export class Decisions {
   }
   push(s, d, { wake = false } = {}) { this.noteNotified(s.sessionId, d); try { if (this.b.web && this.b.web.push && this.b.web.push.decision) this.b.web.push.decision({ id: d.id, sessionId: s.sessionId, name: shownName(s) || s.name, workspaceKey: s.workspaceKey || null, ...(wake ? { wake: this.now() } : {}) }); } catch (e) { this.b.log('decision push error', e && e.stack); } } // P292: 숨겼다 띄운 카드는 한 번 더(wake)
   doneVerb(caller, ref, verb = 'ask') {
+    const lang = langFor(this.b, caller); // P420
     const id = Number(String(ref).replace(/^#/, ''));
-    if (!Number.isInteger(id) || id <= 0) throw apiError('bad_request', `닫을 카드 번호를 준다: atrium ${verb} --done <번호>(목록: atrium ${verb} --list)`);
+    if (!Number.isInteger(id) || id <= 0) throw apiError('bad_request', tx(lang, 'done.err.noId', { verb }));
     const d = this.store().getDecision(id);
-    if (!d || d.sessionId !== caller.sessionId) throw apiError('not_found', `너의 카드 #${id}가 없다. 목록: atrium ${verb} --list`);
+    if (!d || d.sessionId !== caller.sessionId) throw apiError('not_found', tx(lang, 'card.err.notYours', { id, verb }));
     if (d.state !== 'open') return { id, closed: false, state: d.state, card: d };
     const r = this.store().endDecision(id, { state: 'closed', via: 'agent' });
     this.b.store.addEvent(caller.sessionId, 'decision_end', { id, state: 'closed', via: 'agent', auto: d.auto, kind: d.kind });
@@ -314,15 +333,16 @@ export class Decisions {
 
   // P357: 에이전트가 끝난 자기 카드를 다시 연다(사람이 터미널에 친 글이 답이 아니었다)
   reopenVerb(caller, ref, verb = 'ask') {
+    const lang = langFor(this.b, caller); // P420
     const id = Number(String(ref).replace(/^#/, ''));
-    if (!Number.isInteger(id) || id <= 0) throw apiError('bad_request', `다시 열 카드 번호를 준다: atrium ${verb} --reopen <번호>`);
+    if (!Number.isInteger(id) || id <= 0) throw apiError('bad_request', tx(lang, 'reopen.err.noId', { verb }));
     const d = this.store().getDecision(id);
-    if (!d || d.sessionId !== caller.sessionId) throw apiError('not_found', `너의 카드 #${id}가 없다. 목록: atrium ${verb} --list`);
+    if (!d || d.sessionId !== caller.sessionId) throw apiError('not_found', tx(lang, 'card.err.notYours', { id, verb }));
     return this.reopenCard(d, 'agent');
   }
   reopenHuman(p, c) {
     const d = this.store().getDecision(p && p.id);
-    if (!d) throw apiError('not_found', `결정 카드를 찾을 수 없습니다: ${p && p.id}`);
+    if (!d) throw apiError('not_found', tx(boardLang(this.b), 'win.notFound', { id: p && p.id }));
     return this.reopenCard(d, this.viaOf(c));
   }
   reopenCard(d, by) {
@@ -335,27 +355,29 @@ export class Decisions {
   }
 
   // ---------- 사람(판 API) ----------
+  // P420: 이 아래 오류 글은 판 언어(사람이 창에서 본다). code는 그대로
+  winT(key, vars) { return tx(boardLang(this.b), key, vars); }
   card(id) {
     const d = this.store().getDecision(id);
-    if (!d) throw apiError('not_found', `결정 카드를 찾을 수 없습니다: ${id}`);
-    if (d.state !== 'open') throw Object.assign(apiError('already_closed', '이미 끝난 결정 카드입니다.'), { state: d.state });
+    if (!d) throw apiError('not_found', this.winT('win.notFound', { id }));
+    if (d.state !== 'open') throw Object.assign(apiError('already_closed', this.winT('win.alreadyClosed')), { state: d.state });
     return d;
   }
   viaOf(c) { return c && (c.remote || (c.auth && c.auth.device)) ? 'remote' : 'pc'; }
   // 답하기: 보기(option) 또는 한 줄 답(text). 세션에 보통 메시지(대기열)로 넣고 answered
   answer(p = {}, c = null) {
     const d = this.card(p.id);
-    if (d.kind !== 'decide') throw apiError('wrong_kind', '결정 카드가 아닙니다(실행은 했음, 확인은 됐다·안 됐다).', { kind: d.kind });
+    if (d.kind !== 'decide') throw apiError('wrong_kind', this.winT('win.notDecide'), { kind: d.kind });
     if (this.claims && this.claims.has(d.id)) return this.claimedAnswer(d, String(p.answer ?? '').trim(), this.viaOf(c)); // P396: 판이 만든 예약 카드는 판이 받는다(세션에 [결정] 글을 넣지 않는다)
     const s = this.b.sessions.get(d.sessionId);
-    if (!s) throw apiError('closed', '그 세션은 닫혔습니다.');
+    if (!s) throw apiError('closed', this.winT('win.sessionClosed'));
     const text = String(p.answer ?? '').trim();
-    if (!text) throw apiError('bad_request', '답을 입력하세요.');
-    if (text.length > ASK_ANSWER_MAX) throw apiError('too_long', `답이 너무 깁니다(${text.length}자, ${ASK_ANSWER_MAX}자까지).`);
+    if (!text) throw apiError('bad_request', this.winT('win.noAnswer'));
+    if (text.length > ASK_ANSWER_MAX) throw apiError('too_long', this.winT('win.answerLong', { n: text.length, max: ASK_ANSWER_MAX }));
     const via = this.viaOf(c);
     const tm = this.pickTiming(d, p, s); // P295: 보내는 때
     const r = this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() });
-    if (!r) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
+    if (!r) throw apiError('already_closed', this.winT('win.alreadyClosed'));
     this.store().setTiming(d.id, tm.timing);
     this.laneHuman(s.sessionId); // P504
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
@@ -379,8 +401,8 @@ export class Decisions {
     return d;
   }
   claimedAnswer(d, text, via) {
-    if (!text) throw apiError('bad_request', '답을 입력하세요.');
-    if (!this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 결정 카드입니다.');
+    if (!text) throw apiError('bad_request', this.winT('win.noAnswer'));
+    if (!this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() })) throw apiError('already_closed', this.winT('win.alreadyClosed'));
     const fn = this.claims.get(d.id); this.claims.delete(d.id);
     this.b.store.addEvent(d.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: (d.options || []).includes(text), claimed: true });
     try { fn(text, via); } catch (e) { this.b.log('decision claim error', e && e.stack); }
@@ -412,12 +434,12 @@ export class Decisions {
   // P292: 할 일(나중에 포함) 했음. 기록만, 에이전트가 --tell을 줬으면 답 모으기로 보낸다
   did(p = {}, c = null) {
     const d = this.card(p.id);
-    if (d.kind !== 'do' && d.kind !== 'later') throw apiError('wrong_kind', '실행 카드가 아닙니다.', { kind: d.kind });
+    if (d.kind !== 'do' && d.kind !== 'later') throw apiError('wrong_kind', this.winT('win.notDo'), { kind: d.kind });
     const s = this.b.sessions.get(d.sessionId);
-    if (!s) throw apiError('closed', '그 세션은 닫혔습니다.');
+    if (!s) throw apiError('closed', this.winT('win.sessionClosed'));
     const via = this.viaOf(c);
     const tm = d.tell ? this.pickTiming(d, p, s) : null; // P295
-    if (!this.store().endDecision(d.id, { state: 'answered', answer: DID, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 카드입니다.');
+    if (!this.store().endDecision(d.id, { state: 'answered', answer: DID, via, at: this.now() })) throw apiError('already_closed', this.winT('win.cardClosed'));
     if (tm) this.store().setTiming(d.id, tm.timing);
     this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: d.kind, tell: d.tell, ...(tm ? { timing: tm.timing, timingBy: tm.by } : {}) });
@@ -426,16 +448,16 @@ export class Decisions {
   // P292: 확인 결과(됐다/안 됐다 + 한 줄 메모). 늘 답 모으기로 보낸다
   checked(p = {}, c = null) {
     const d = this.card(p.id);
-    if (d.kind !== 'check') throw apiError('wrong_kind', '확인 카드가 아닙니다.', { kind: d.kind });
+    if (d.kind !== 'check') throw apiError('wrong_kind', this.winT('win.notCheck'), { kind: d.kind });
     const s = this.b.sessions.get(d.sessionId);
-    if (!s) throw apiError('closed', '그 세션은 닫혔습니다.');
-    if (typeof p.ok !== 'boolean') throw apiError('bad_request', '됐는지(ok: true|false)를 줍니다.');
+    if (!s) throw apiError('closed', this.winT('win.sessionClosed'));
+    if (typeof p.ok !== 'boolean') throw apiError('bad_request', this.winT('win.needOk'));
     const note = oneLine(p.note);
-    if (note.length > TODO_NOTE_MAX) throw apiError('too_long', `메모가 너무 깁니다(${note.length}자, ${TODO_NOTE_MAX}자까지).`);
+    if (note.length > TODO_NOTE_MAX) throw apiError('too_long', this.winT('win.noteLong', { n: note.length, max: TODO_NOTE_MAX }));
     const answer = `${p.ok ? CHECK_OK : CHECK_FAIL}${note ? `: ${note}` : ''}`;
     const via = this.viaOf(c);
     const tm = this.pickTiming(d, p, s); // P295
-    if (!this.store().endDecision(d.id, { state: 'answered', answer, via, at: this.now() })) throw apiError('already_closed', '이미 끝난 카드입니다.');
+    if (!this.store().endDecision(d.id, { state: 'answered', answer, via, at: this.now() })) throw apiError('already_closed', this.winT('win.cardClosed'));
     this.store().setTiming(d.id, tm.timing);
     this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: 'check', ok: p.ok, note: !!note, timing: tm.timing, timingBy: tm.by });
@@ -446,8 +468,8 @@ export class Decisions {
     const d = this.card(p.id);
     const until = Number(p.until);
     const now = this.now();
-    if (!Number.isFinite(until) || until <= now) throw apiError('bad_request', '미룰 때(지금보다 뒤)를 줍니다.');
-    if (until - now > SNOOZE_MAX_MS) throw apiError('bad_request', '400일 안으로 미룹니다.');
+    if (!Number.isFinite(until) || until <= now) throw apiError('bad_request', this.winT('win.snoozeWhen'));
+    if (until - now > SNOOZE_MAX_MS) throw apiError('bad_request', this.winT('win.snoozeFar'));
     const r = this.store().setDefer(d.id, { wakeAt: Math.round(until), cond: null });
     this.b.store.addEvent(d.sessionId, 'decision_snooze', { id: d.id, kind: d.kind, auto: d.auto, ms: Math.round(until - now), via: this.viaOf(c) });
     const f = this.settle(d.sessionId);
@@ -498,7 +520,8 @@ export class Decisions {
     if (!held.length) return null;
     for (const d of held) this.store().setHeld(d.id, false);
     const nNow = held.filter((d) => (d.timing || 'now') === 'now').length; // P295: 기록용(now·next 수)
-    return { ids: held.map((d) => d.id), text: held.map((d) => answerText(d.question, d.answer, d.kind)).join('\n'), now: nNow, next: held.length - nNow }; // P292: 종류마다 머리
+    const lang = langFor(this.b, sessionId); // P420: 받는 세션의 언어
+    return { ids: held.map((d) => d.id), text: held.map((d) => answerText(d.question, d.answer, d.kind, lang)).join('\n'), now: nNow, next: held.length - nNow }; // P292: 종류마다 머리
   }
   // 모은 답을 한 글로 보통 메시지(대기열)에 넣는다 → { deliveryId, ids } | null
   flush(sessionId, why = 'now') {
@@ -515,9 +538,9 @@ export class Decisions {
   flushNow(p = {}) {
     const sid = p.sessionId || p.session;
     const s = sid ? this.b.sessions.get(sid) : null;
-    if (!s) throw apiError('not_found', '세션을 찾을 수 없습니다.');
+    if (!s) throw apiError('not_found', this.winT('win.noSession'));
     const f = this.flush(s.sessionId, 'now');
-    if (!f) throw apiError('nothing_held', '보낼 답이 없습니다.');
+    if (!f) throw apiError('nothing_held', this.winT('win.nothingHeld'));
     this.changed();
     return { sessionId: s.sessionId, ...f };
   }
@@ -833,7 +856,7 @@ export function humanPrompt(prompt) {
   const p = String(prompt ?? '').trim();
   if (!p) return false;
   if (startsAsBoardNotice(p)) return false;
-  if ([...Object.values(HEADS), ...OLD_HEADS].some((h) => p.startsWith(h))) return false; // P292: [결정]·[확인]·[실행](옛 [할 일])
+  if (REPLY_HEADS.some((h) => p.startsWith(h))) return false; // P292: [결정]·[확인]·[실행](옛 [할 일]). P420: 영어 [Decision]·[Check]·[Do]도
   if (p.startsWith('<')) return false; // <task-notification> 등
   return true;
 }

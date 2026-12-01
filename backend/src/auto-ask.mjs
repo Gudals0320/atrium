@@ -665,6 +665,10 @@ function recOf(rest) {
   const core = text.replace(/\s*[.!]+$/, '').replace(/^(?:I|we)\s+(?:would\s+)?(?:recommend|suggest)\s+/i, '').replace(/\s*\(?(?:recommended|suggested)\)?$/i, '').replace(/(?:을|를)?\s?(?:권합니다|권해\s?드립니다|권장합니다|권장해요|권장드립니다|추천합니다|추천해요|추천드립니다|제안합니다)$/, '').replace(/\s*[,(]?\s*권장\)?$/, '').trim();
   return { text, paren: !!paren, core: core || text };
 }
+// P420: 열린 결정 카드 이름 꼴(…정하기, (권장), 열린 결정 n개 정하기)은 texts/decisions.mjs(open.*). 말은 지금처럼 에이전트 글의 한글 여부로 고른다(판 언어가 아니다)
+import { makeT as makeCardT } from './texts/index.mjs';
+import { TEXTS as CARD_TEXTS } from './texts/decisions.mjs';
+const cardT = makeCardT(CARD_TEXTS, 'decisions');
 // 목록 줄 하나 → 결정 카드 후보
 function openItem(line, lang) {
   const raw = line.replace(/^\s*(\d{1,2}[.)]|[-*+])\s+/, '');
@@ -679,18 +683,19 @@ function openItem(line, lang) {
   label = label.replace(/`/g, '').replace(/\s+/g, ' ').trim(); rest = rest.replace(/`/g, '').replace(/\s+/g, ' ').trim();
   if (label.length > OPEN_LABEL_MAX) { if (!rest) rest = label; label = clipTo(label, OPEN_LABEL_MAX); }
   const ko = lang === 'ko';
-  const question = ko ? (/(정하기|결정하기)$/.test(label) ? label : `${label} 정하기`) : `Decide: ${label}`;
+  const cl = ko ? 'ko' : 'en';
+  const question = ko && /(정하기|결정하기)$/.test(label) ? label : cardT(cl, 'open.decide', { label });
   const rec = rest ? recOf(rest) : null;
   let options = rest ? alternatives(rest) : [];
   if (options.length >= 2 && rec) {
-    const mark = ko ? ' (권장)' : ' (recommended)';
+    const mark = cardT(cl, 'open.rec');
     const coreOf = (o) => o.replace(/\s?쪽$/, '').trim();
     const hit = options.filter((o) => coreOf(o) && rec.core.includes(coreOf(o)));
     if (hit.length === 1) options = options.map((o) => (o === hit[0] ? clipTo(o, AUTO_OPTION_MAX - mark.length) + mark : o));
   }
   if (options.length < 2) options = [];
   const desc = rec ? rest.replace(rec.paren ? `(${rec.text})` : rec.text, '').replace(/[(（]\s*[)）]/g, '').replace(/\s+/g, ' ').replace(/[,，]\s*$/, '').trim() : rest;
-  const recPart = rec ? (ko ? ` (권장: ${clipTo(rec.core, 40)})` : ` (recommended: ${clipTo(rec.core, 40)})`) : '';
+  const recPart = rec ? cardT(cl, 'open.recPart', { rec: clipTo(rec.core, 40) }) : '';
   const brief = desc ? `${label}: ${clipTo(desc, OPEN_BRIEF_MAX)}${recPart}` : `${label}${recPart}`;
   return { kind: 'decide', question: clipTo(question, AUTO_QUESTION_MAX), options, cmds: [], context: rest || null, line: plain(line), group: 'open', label, brief };
 }
@@ -720,7 +725,7 @@ export const OPEN_BUNDLE_WHY_MAX = 300; // cli-contract ASK_WHY_MAX와 같다
 export function bundleOpen(cards, lang = 'ko') {
   const n = cards.length;
   const labels = cards.map((c) => c.label || c.question).join(' · ');
-  const question = clipTo(lang === 'en' ? `Decide ${n} open items: ${labels}` : `열린 결정 ${n}개 정하기: ${labels}`, AUTO_QUESTION_MAX);
+  const question = clipTo(cardT(lang === 'en' ? 'en' : 'ko', 'open.bundle', { n, labels }), AUTO_QUESTION_MAX);
   const context = clipTo(cards.map((c) => c.brief || c.label || c.question).join(' · '), OPEN_BUNDLE_WHY_MAX);
   return { kind: 'decide', question, options: [], cmds: [], context, whyMax: OPEN_BUNDLE_WHY_MAX, line: null, group: 'open-bundle', bundle: n };
 }

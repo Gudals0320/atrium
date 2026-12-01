@@ -8,23 +8,30 @@ import { userClosed } from './user-close.mjs';
 import { checkAgentText } from './work-units.mjs';
 import { shownName } from './session-label.mjs';
 import { clip } from './text.mjs';
+import { boardLang, langFor } from './notice-lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/schedules.mjs';
+
+// P420: atrium schedule의 출력·오류는 부르는 세션의 언어, 창 오류·놓침 결정 카드는 판 언어, 예약 글 머리·건 쪽 알림은 받는 세션의 언어(엔진 ctx.langOf)
+const T = makeT(TEXTS, 'schedules');
 
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const nameOf = (s) => (s ? shownName(s) || s.name : null);
 
-// 만든 예약의 사람 글(atrium schedule 출력)
-export function createdLines(v, { self = true, now = Date.now() } = {}) {
-  const who = self ? '너에게' : `@${v.targetName}에게`;
-  const rep = v.everyMs ? `, 그 뒤 ${durText(v.everyMs)}마다${v.times ? ` ${v.times}번까지` : ''}${v.until ? ` ${v.until}까지` : ''}` : '';
+// 만든 예약의 사람 글(atrium schedule 출력). lang: 부르는 세션의 언어
+export function createdLines(v, { self = true, now = Date.now(), lang = 'ko' } = {}) {
+  const who = self ? T(lang, 'created.whoSelf') : T(lang, 'created.whoOther', { name: v.targetName });
+  const rep = v.everyMs ? T(lang, 'created.rep', { dur: durText(v.everyMs, lang), times: v.times, until: v.until }) : '';
   return [
-    `예약 #${v.id}: ${who} ${v.dueText}(${relText(v.dueAt - now)}) 보낸다${rep}. 지우기: atrium schedule --cancel ${v.id}`,
-    self ? '판이 그때 너를 깨워 넣는다(잠들어도 된다). 기다리는 동안 턴을 끝내고 쉰다.' : '판이 그때 그 세션을 깨워 넣는다(새 일을 만들지 않는 이어지는 글이다).',
-    `Atrium이나 PC가 꺼졌다 켜지면 Atrium을 연 때부터 이어 간다(꺼진 동안 지난 것은 ${v.missed === 'skip' ? '건너뛰고 알린다' : v.missed === 'ask' ? '사람에게 보낼지 묻는다' : '늦음 표시를 붙여 한 번 보낸다'}).`,
+    T(lang, 'created.line', { id: v.id, who, due: v.dueText, rel: relText(v.dueAt - now, lang), rep }),
+    T(lang, self ? 'created.wakeSelf' : 'created.wakeOther'),
+    T(lang, 'created.restart', { missed: T(lang, v.missed === 'skip' ? 'created.missed.skip' : v.missed === 'ask' ? 'created.missed.ask' : 'created.missed.send') }),
   ];
 }
 
 export function attachSchedules(b, f, { timers = true } = {}) {
   const store = b.store;
+  const BL = () => boardLang(b);
   const sessionOf = (id) => (id ? b.sessions.get(id) || null : null);
   const targetOf = (id) => {
     const s = sessionOf(id);
@@ -52,45 +59,49 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     askCard: (r, info) => {
       const D = decisions();
       if (!D || !sessionOf(r.target)) return null;
-      const who = r.by.kind === 'human' ? '사람이 건 것' : r.source === 'carried' ? '잠들기 전 세션 안 예약' : `@${r.by.name || '?'}가 건 것`;
-      const d = D.boardCard(r.target, { question: `예약 #${r.id}(${who})이 판이 꺼져 있는 동안 지났다(원래 ${fmtFull(info.dueAt)}). 지금 @${r.targetName || nameOf(sessionOf(r.target))}에게 보낼까요? 글: ${clip(r.text, 120)}`, options: ['지금 보냄', '버림'] });
+      // 사람 카드: 판 언어. 보기는 엔진 answerAsk의 감지(보냄·send / 버림·discard)와 짝이다
+      const lang = BL();
+      const who = r.by.kind === 'human' ? T(lang, 'card.whoHuman') : r.source === 'carried' ? T(lang, 'card.whoCarried') : T(lang, 'card.whoAgent', { name: r.by.name || '?' });
+      const d = D.boardCard(r.target, { question: T(lang, 'card.question', { id: r.id, who, due: fmtFull(info.dueAt), name: r.targetName || nameOf(sessionOf(r.target)), text: clip(r.text, 120) }), options: [T(lang, 'card.send'), T(lang, 'card.skip')] });
       return d ? d.id : null;
     },
     cardOpen: (id) => { const D = decisions(); const d = D ? D.store().getDecision(id) : null; return !!d && d.state === 'open'; },
     closeCard: (id) => { const D = decisions(); if (!D) return; D.unclaim(id); D.store().endDecision(id, { state: 'closed', via: 'schedule' }); D.changed(); },
     claimCard: (id, fn) => { const D = decisions(); if (D) D.claim(id, fn); },
     canRun: () => !!(b.adapter && b.adapter.connected && b.termOk),
+    langOf: (sid) => langFor(b, sid), boardLang: BL, // P420
   }, { graceMs: (b.cfg && b.cfg.scheduleGraceMs) || SCHED.graceMs });
   if (b.queue && typeof b.queue.on === 'function') b.queue.on('delivery', (d) => { try { engine.onDelivery(d); } catch (e) { b.log('schedule delivery error', e.stack); } });
   engine.start({ timers });
 
   // atrium schedule. o: { text, in, at, to, every, times, until, missed } | { list, all } | { cancel }
   const verb = (caller, o = {}) => {
+    const lang = langFor(b, caller);
     if (o.list) return { schedules: engine.list({ sessionId: o.all ? null : caller.sessionId }), all: !!o.all, me: caller.sessionId, now: Date.now() };
     if (o.cancel != null && o.cancel !== true) {
-      const r = engine.find(o.cancel);
-      if (r.by.sessionId !== caller.sessionId && r.target !== caller.sessionId) throw err('not_yours', `예약 #${r.id}은 네가 건 것도 너에게 걸린 것도 아니다. 지울 수 없다(사람은 판에서 지운다). 너의 것: atrium schedule --list`);
-      return { ...engine.cancel(r.id, { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller) }), cancelled: true };
+      const r = engine.find(o.cancel, lang);
+      if (r.by.sessionId !== caller.sessionId && r.target !== caller.sessionId) throw err('not_yours', T(lang, 'verb.notYoursCancel', { id: r.id }));
+      return { ...engine.cancel(r.id, { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller), lang }), cancelled: true };
     }
     const text = o.text == null ? '' : String(o.text);
-    if (!text.trim()) throw err('bad_request', '보낼 글을 준다: atrium schedule "<글>" --in 2h (또는 --at "YYYY-MM-DD HH:MM")');
-    checkAgentText(text, '예약 글');
+    if (!text.trim()) throw err('bad_request', T(lang, 'verb.noText'));
+    checkAgentText(text, T(lang, 'verb.textLabel'));
     let t = caller;
     const ref = o.to == null || o.to === true ? '' : String(o.to).trim().replace(/^@/, '');
-    if (o.to === true) throw err('bad_request', '--to 뒤에 받을 세션 이름을 준다(빼면 너 자신)');
+    if (o.to === true) throw err('bad_request', T(lang, 'verb.toEmpty'));
     if (ref && ![caller.name, caller.agentName, nameOf(caller), caller.sessionId].filter(Boolean).includes(ref)) {
       t = b.branch.verbs.target(caller, ref); // 닫힘(closed)·없음(not_found, 비슷한 이름)·셸(not_agent)은 여기서 거절
       const perm = b.branch.permFor ? b.branch.permFor(caller) : null;
-      if (perm && perm.orchestrates) throw err('not_yours', `이 세션은 자체 오케스트레이션 하네스라 예약은 너 자신에게만 건다(--to 없이). 지금 보낼 거면 atrium prompt ${t.name} "<글>"`);
-      if (!b.branch.relIndex().isWorkDescendant(t.sessionId, caller.sessionId)) throw err('not_yours', `@${nameOf(t)}는 너의 일 하위가 아니다. 예약은 너 자신과 너의 일 하위(자손)에게만 건다(동료·독립·상위에게는 안 된다). 지금 보낼 거면 atrium prompt ${t.name} "<글>"`);
+      if (perm && perm.orchestrates) throw err('not_yours', T(lang, 'verb.orchSelf', { name: t.name }));
+      if (!b.branch.relIndex().isWorkDescendant(t.sessionId, caller.sessionId)) throw err('not_yours', T(lang, 'verb.notDescendant', { shown: nameOf(t), name: t.name }));
     }
     const v = engine.create({
       target: { sessionId: t.sessionId, name: nameOf(t), workspaceKey: t.workspaceKey || null }, text,
       when: { in: o.in, at: o.at, every: o.every, times: o.times, until: o.until }, missed: o.missed,
-      by: { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller), via: 'cli' }, source: 'agent',
+      by: { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller), via: 'cli' }, source: 'agent', lang,
     });
     b.log(`atrium schedule ${caller.name} → ${t.name} #${v.id} at ${v.dueText}`);
-    return { ...v, self: t === caller, lines: createdLines(v, { self: t === caller }) };
+    return { ...v, self: t === caller, lines: createdLines(v, { self: t === caller, lang }) };
   };
 
   // 창·휴대폰(사람). 모든 에이전트 세션에 건다
@@ -98,22 +109,22 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     'schedule.create': (p = {}, c = null) => {
       if (!p.session) throw err('bad_request', 'session required');
       const s = b.resolve(p.session);
-      if ((s.kind || 'claude') === 'shell') throw err('not_agent', `@${nameOf(s)} 세션은 일반 셸입니다. 예약은 에이전트 세션에만 걸 수 있습니다.`);
+      if ((s.kind || 'claude') === 'shell') throw err('not_agent', T(BL(), 'win.shell', { name: nameOf(s) }));
       return engine.create({
         target: { sessionId: s.sessionId, name: nameOf(s), workspaceKey: s.workspaceKey || null }, text: p.text,
         when: { in: p.in, at: p.at, every: p.every, times: p.times, until: p.until }, missed: p.missed,
-        by: { kind: 'human', via: c && (c.remote || (c.auth && c.auth.device)) ? 'phone' : 'ui' }, source: 'human',
+        by: { kind: 'human', via: c && (c.remote || (c.auth && c.auth.device)) ? 'phone' : 'ui' }, source: 'human', lang: BL(),
       });
     },
-    'schedule.cancel': (p = {}) => engine.cancel(p.id, { kind: 'human' }),
+    'schedule.cancel': (p = {}) => engine.cancel(p.id, { kind: 'human', lang: BL() }),
     'schedule.list': (p = {}) => ({ schedules: engine.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null, all: !!p.all, panel: !!p.panel }) }),
     // P407: 반복·예약 패널의 상세·동작(사람만. atrium schedule CLI에는 없다)
-    'schedule.get': (p = {}) => engine.get(p.id),
-    'schedule.fire': (p = {}) => engine.fireNow(p.id, { kind: 'human' }),
-    'schedule.pause': (p = {}) => engine.pause(p.id),
-    'schedule.resume': (p = {}) => engine.resume(p.id),
-    'schedule.restore': (p = {}) => engine.restore(p.id),
-    'schedule.dismiss': (p = {}) => engine.dismiss(p.id, { undo: !!p.undo }),
+    'schedule.get': (p = {}) => engine.get(p.id, { lang: BL() }),
+    'schedule.fire': (p = {}) => engine.fireNow(p.id, { kind: 'human', lang: BL() }),
+    'schedule.pause': (p = {}) => engine.pause(p.id, { lang: BL() }),
+    'schedule.resume': (p = {}) => engine.resume(p.id, { lang: BL() }),
+    'schedule.restore': (p = {}) => engine.restore(p.id, { lang: BL() }),
+    'schedule.dismiss': (p = {}) => engine.dismiss(p.id, { undo: !!p.undo, lang: BL() }),
   };
   // P397: 세션 요약의 sched { n, nextAt }(열린 예약 수와 가장 이른 때). 없으면 null. P407: repeat = 가장 이른 것이 되풀이(배지 아이콘 순환 화살표). 멈춘 것은 세지 않는다
   const schedOf = (sid) => { let n = 0, nextAt = null, repeat = false; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) { nextAt = r.dueAt; repeat = !!(r.spec && (r.spec.everyMs || r.spec.cron)); } } return n ? { n, nextAt, repeat } : null; };

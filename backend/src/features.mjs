@@ -11,6 +11,7 @@ import { ThreadLog } from './thread.mjs';
 import { Memos } from './memos.mjs';
 import { Kanbans } from './kanban.mjs';
 import { LoopEngine, normalizeTrigger, normalizeStop, describeLoop, describeLoopMsg } from './loops.mjs';
+import { boardLang } from './notice-lang.mjs'; // P420: 반복 작업 창 오류·확인 글은 판 언어
 import { confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { missionGraph, CALLED_MS } from './mission.mjs';
 import { Settings, agentsTable } from './settings.mjs'; // P313: 보조 에이전트 표
@@ -76,6 +77,7 @@ export function attachFeatures(b, { timers = true } = {}) {
     },
   });
   f.loops = new LoopEngine({
+    lang: () => boardLang(b),
     store, broadcast, log: (m) => b.log(m), canRun: () => !!(b.adapter && b.adapter.connected && b.termOk),
     targetsOf: (l) => {
       const toT = (s) => {
@@ -111,9 +113,10 @@ export function attachFeatures(b, { timers = true } = {}) {
     const s = b.resolve(p.session);
     if (s.kind === SHELL) throw keyed(apiError('not_agent', `@${s.name} 세션은 일반 셸입니다. 반복 작업은 에이전트 세션에서만 사용할 수 있습니다.`), 'shellNoLoop', { name: s.name });
     const target = { kind: 'session', id: s.sessionId, name: s.name };
-    const trigger = normalizeTrigger(p.trigger), stop = normalizeStop(p.stop || {});
+    const BL = boardLang(b);
+    const trigger = normalizeTrigger(p.trigger, BL), stop = normalizeStop(p.stop || {}, BL);
     if (!String(p.prompt || '').trim()) throw apiError('bad_request', "보낼 요청을 입력하세요.");
-    if (!p.confirm) return confirmResult(describeLoop({ targetLabel: `@${target.name}`, prompt: p.prompt, trigger, stop }), describeLoopMsg({ target: `@${target.name}`, prompt: p.prompt, trigger, stop }));
+    if (!p.confirm) return confirmResult(describeLoop({ targetLabel: `@${target.name}`, prompt: p.prompt, trigger, stop, lang: BL }), describeLoopMsg({ target: `@${target.name}`, prompt: p.prompt, trigger, stop }));
     const v = f.loops.create({ target, prompt: String(p.prompt), trigger, stop });
     store.addEvent(target.id, 'loop_created', { loopId: v.loopId, target, trigger, stop });
     return v;
