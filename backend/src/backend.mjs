@@ -48,7 +48,7 @@ import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeClaude, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침
+import { probeCodex, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
 import { workspaceNames, workspaceCounts, elsewhereOf, pathKey } from './workspaces.mjs';
 import { migrateWorkspaces } from './migrate.mjs';
@@ -293,6 +293,7 @@ export class Backend {
       probe: cfg.usageProbe === false ? {} : {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
+        claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }), // P414
         balance: () => { const sr = findSecretRun(); return sr ? probeBalance({ secretRun: sr, grant: cfg.usageGrant || 'atrium-usage' }) : Promise.resolve(null); },
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
