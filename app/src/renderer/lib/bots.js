@@ -6,7 +6,6 @@
 import { agentsOf } from './agents.js';
 import { AGENT_HARNESSES, harnessFields, harnessModels, harnessEfforts, orderedLaunchers } from './launchers.js';
 import { PERMISSION_MODES } from './permission-modes.js';
-import { checkerStatusOf } from './checker.js'; // P508
 
 export const BOT_STATES = ['off', 'idle', 'waiting', 'working'];
 
@@ -107,7 +106,6 @@ export function statusOf(id, st, settings = {}) {
     if (x.today.fallback) parts.push({ key: 'bots.today.fallback', vars: { n: x.today.fallback } });
     return { state: x.state, parts, go: null, capped: x.perHour > 0 && x.hour >= x.perHour };
   }
-  if (id === 'checker') return checkerStatusOf(st && st.checker, st && st.checkerConfigs); // P508: 판 checker.status·checker.configs
   return { state: 'idle', parts: [], go: null };
 }
 
@@ -126,5 +124,18 @@ export function mergeFieldOf(field, raw) {
   if (field === 'where') return MERGE_WHERE.includes(raw) ? { value: raw } : { error: 'where' };
   if (field === 'push') return typeof raw === 'boolean' ? { value: raw } : { error: 'push' };
   if (field === 'guide') { const v = norm(raw).split('\\').join('/'); return !v || (!/^([A-Za-z]:|\/)/.test(v) && !v.split('/').includes('..')) ? { value: v } : { error: 'guide' }; }
+  return { error: 'key' };
+}
+
+// ---- P511: 저장소별 표의 병합 전 확인(review)·모델·노력 덮어쓰기(.atrium/merge.json, 판 P510) ----
+// 판이 그 칸을 주나(merger.configs의 줄에 review 칸이 없으면 옛 판: 세 칸을 그리지 않는다)
+export const mergeHasReview = (configs) => !!(configs && Array.isArray(configs.workspaces) && configs.workspaces.some((c) => c && 'review' in c));
+const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,120}$/;
+// 칸에 친 값 → { value } | { error }(사전 bots.bad.<error>). 빈 모델·노력 = null(병합 봇 설정 따름). efforts: 그 하네스가 받는 노력 값
+export function reviewFieldOf(field, raw, efforts = null) {
+  if (field === 'review') return typeof raw === 'boolean' ? { value: raw } : { error: 'push' };
+  const v = norm(raw);
+  if (field === 'model') return !v ? { value: null } : MODEL_RE.test(v) ? { value: v } : { error: 'key' };
+  if (field === 'effort') return !v ? { value: null } : !efforts || efforts.includes(v) ? { value: v } : { error: 'where' };
   return { error: 'key' };
 }

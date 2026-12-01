@@ -32,12 +32,11 @@ import { TodoBadge, TodoPop } from './MapTodo.jsx'; // P331: 할 일 배지·그
 import { todoCount, opensTodo, todoPlace } from './lib/map-todo.js';
 import { planCountFor } from './lib/plans.js';
 import { RecordChip } from './Records.jsx'; // P334: 일 기록 단추
-import { CheckerMark } from './Checker.jsx'; // P508: 검증 봇 꼬리표
 import { Card as BaseCard, cardFacts, BgIcon, BgBadge, branchOfLive, ST, IDLE, setCardDrawHook } from './MapCard.jsx'; // P356: 카드·카드 사실은 가벼운 공용 모듈(휴대폰 맵 탭도 쓴다)
 export { cardFacts, BgIcon, BgBadge };
 setCardDrawHook(() => noteMap('cards')); // P210: 카드 그리기 세기(판 화면만)
 // P356: 판 store에 기대는 표식은 판 화면(PC 세션 맵·옛 휴대폰 맵)이 넘긴다
-const PC_PARTS = { Decision: DecisionMark, Manager: ManagerChip, Record: RecordChip, Guard: GuardBadge, Todo: TodoBadge, Checker: CheckerMark };
+const PC_PARTS = { Decision: DecisionMark, Manager: ManagerChip, Record: RecordChip, Guard: GuardBadge, Todo: TodoBadge };
 export const Card = memo(function PcCard(p) { return <BaseCard {...p} parts={PC_PARTS} />; });
 
 const TOPH = 52; // 위 줄(세션 맵 머리) 높이(보기 칸 기준)

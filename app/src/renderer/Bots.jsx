@@ -5,15 +5,14 @@
 // 할 일 정리 봇의 "▸ 고급"에 옛 일반 탭의 "자동 결정 카드"(판 설정 autoDecisions)를 둔다: 봇 끔 = 규칙만, 자동 카드 끔 = 카드를 만들지 않음.
 // 카드에는 런처 한 줄만(+ 상태 줄, 켬/물어봄/끔). 런처를 고르면 판 설정 mergerLauncher·todoTidyLauncher에 그 ID를 두고 하네스·모델·노력은 그 런처를 따른다
 //   (런처를 고치면 봇도 따라간다). 모델·노력 덮어쓰기는 "▸ 고급"에 있고 비우면 런처 값이다. 런처 ID가 없거나 런처가 없어지면 옛 키(merger*·todoTidy*) 그대로.
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { toast, useStore, getState } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { agentValueOf } from './lib/agents.js';
 import { harnessName } from './lib/launchers.js';
-import { botsOf, allowedKinds, launcherPicks, harnessPicks, effectiveOf, patchFromLauncher, patchFromHarness, modelChoices, effortChoices, permissionShown, statusOf, mergeRows, mergeFieldOf, MERGE_WHERE } from './lib/bots.js';
+import { botsOf, allowedKinds, launcherPicks, harnessPicks, effectiveOf, patchFromLauncher, patchFromHarness, modelChoices, effortChoices, permissionShown, statusOf, mergeRows, mergeFieldOf, MERGE_WHERE, mergeHasReview, reviewFieldOf } from './lib/bots.js';
 import { Icon } from './lib/icons.jsx';
-import { checkerViewOf, checkRows, checkFieldOf, CHECK_FILE, CHECK_ROUNDS } from './lib/checker.js'; // P508: 검증 봇
 import { SetRow, Toggle } from './Settings.jsx';
 
 const MERGE_FILE = '.atrium/merge.json';
@@ -60,9 +59,31 @@ function StatusLine({ bot, status, settings, onGo, t }) {
 }
 
 // 병합 봇의 저장소별 표(.atrium/merge.json). 칸을 고치면 판이 그 프로젝트의 파일에 쓴다(merger.config.set)
-function MergeRepos({ configs, reload, mode, t }) {
+// P511: 판이 줄에 review 칸을 주면 병합 전 확인(켬/끔)·모델·노력 세 칸을 더한다(빈 모델·노력 = 병합 봇 설정 따름, 목록은 병합 봇이 쓰는 하네스의 것)
+function MergeRepos({ configs, reload, mode, t, harnesses = null, kind = null }) {
   const workspaces = useStore((st) => st.workspaces);
   const rows = mergeRows(configs, workspaces);
+  const review = mergeHasReview(configs);
+  const mc = review && kind ? modelChoices(harnesses, kind, '') : { show: true, list: [], free: true };
+  const ec = review && kind ? effortChoices(harnesses, kind) : { show: true, list: ['', 'low', 'medium', 'high', 'xhigh', 'max'] };
+  const efforts = ec.list.filter(Boolean);
+  const setReview = async (r, field, raw) => {
+    const v = reviewFieldOf(field, raw, efforts);
+    if (v.error) { toast(t('bots.bad.' + v.error), 'error'); return; }
+    try { await api.call('merger.config.set', { workspace: r.workspace, patch: { [field]: v.value } }); toast(field === 'review' ? t(v.value ? 'mergeReview.on' : 'mergeReview.off', { name: r.name }) : t('bots.repoSaved', { name: r.name, file: MERGE_FILE })); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
+    reload();
+  };
+  const modelCell = (r) => {
+    const v = r.model || '';
+    if (mc.free) return <TextCell value={v} placeholder={t('mergeReview.follow')} field="merge-model" onSave={(x) => setReview(r, 'model', x)} />;
+    const list = v && !mc.list.includes(v) ? [...mc.list, v] : mc.list;
+    return <select className="mt-set-select" data-field="merge-model" value={v} onChange={(e) => setReview(r, 'model', e.target.value)}><option value="">{t('mergeReview.follow')}</option>{list.map((m) => <option key={m} value={m}>{m}</option>)}</select>;
+  };
+  const effortCell = (r) => {
+    const v = r.effort || '';
+    const list = v && !efforts.includes(v) ? [...efforts, v] : efforts;
+    return <select className="mt-set-select" data-field="merge-effort" value={v} onChange={(e) => setReview(r, 'effort', e.target.value)}><option value="">{t('mergeReview.follow')}</option>{list.map((x) => <option key={x} value={x}>{x}</option>)}</select>;
+  };
   const set = async (r, field, raw) => {
     const v = mergeFieldOf(field, raw);
     if (v.error) { toast(t('bots.bad.' + v.error), 'error'); return; }
@@ -80,10 +101,11 @@ function MergeRepos({ configs, reload, mode, t }) {
   return (
     <div className="mt-bot-repos" data-role="merge-repos">
       <div className="mt-set-hint">{t('bots.reposNote', { file: MERGE_FILE })}</div>
-      {rows.length ? <table className="mt-bot-table">
+      {review ? <div className="mt-set-hint" data-role="merge-review-note">{t('mergeReview.note')}</div> : null}
+      {rows.length ? <table className={`mt-bot-table${review ? ' review' : ''}`}>
         <thead><tr>{['project', 'target', 'where', 'push', 'guide', 'answer'].map((c) => <th key={c}>{t('bots.col.' + c)}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => (
-          <tr key={r.workspace} data-ws={r.workspace} data-source={r.source || ''}>
+        <tbody>{rows.map((r) => (<Fragment key={r.workspace}>
+          <tr data-ws={r.workspace} data-source={r.source || ''}>
             <td className="mt-bot-proj"><b title={r.root}>{r.name}</b>{r.problems && r.problems.length > 0 && <span className="mt-bot-warn" title={t('bots.problems', { file: MERGE_FILE, list: r.problems.join('; ') })}>!</span>}</td>
             <td><TextCell value={r.target} placeholder={t('bots.targetAuto')} field="merge-target" onSave={(v) => set(r, 'target', v)} /></td>
             <td><select className="mt-set-select" data-field="merge-where" value={r.where} onChange={(e) => set(r, 'where', e.target.value)}>{MERGE_WHERE.map((w) => <option key={w} value={w}>{t('bots.where.' + w)}</option>)}</select></td>
@@ -91,43 +113,21 @@ function MergeRepos({ configs, reload, mode, t }) {
             <td><TextCell value={r.guide} placeholder={t('bots.guidePh')} field="merge-guide" onSave={(v) => set(r, 'guide', v)} /></td>
             <td>{answer(r)}</td>
           </tr>
-        ))}</tbody>
+          {review ? <tr className="mt-bot-review" data-role="merge-review-row" data-ws={r.workspace} data-review={r.review ? '1' : '0'}>
+            <td />
+            <td colSpan={5}><span className="mt-bot-review-cells">
+              <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.review')}</span><span className="mt-set-toggle"><input type="checkbox" data-field="merge-review" checked={!!r.review} onChange={(e) => setReview(r, 'review', e.target.checked)} /><span>{r.review ? t('settings.on') : t('settings.off')}</span></span></label>
+              <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.model')}</span>{modelCell(r)}</label>
+              <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.effort')}</span>{effortCell(r)}</label>
+            </span></td>
+          </tr> : null}
+        </Fragment>))}</tbody>
       </table> : <div className="dim">{t('bots.reposNone')}</div>}
     </div>
   );
 }
 
-// P508: 검증 봇의 저장소별 표(.atrium/check.json: 켬·확인 횟수·안내 파일). 기본은 모두 끔. 칸을 고치면 판이 그 프로젝트의 파일에 쓴다(checker.config.set)
-function CheckRepos({ configs, reload, t }) {
-  const workspaces = useStore((st) => st.workspaces);
-  const rows = checkRows(configs, workspaces);
-  const set = async (r, field, raw) => {
-    const v = checkFieldOf(field, raw);
-    if (v.error) { toast(t('checker.bad.' + v.error), 'error'); return; }
-    try { await api.call('checker.config.set', { workspace: r.workspace, patch: { [field]: v.value } }); toast(field === 'on' ? t(v.value ? 'checker.repoOn' : 'checker.repoOff', { name: r.name }) : t('bots.repoSaved', { name: r.name, file: CHECK_FILE })); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
-    reload();
-  };
-  if (!configs) return null;
-  return (
-    <div className="mt-bot-repos" data-role="check-repos">
-      <div className="mt-set-hint mt-bot-item-only" data-role="check-item-only"><b>{t('checker.itemOnly', { flag: '\u0000' }).split('\u0000').map((s, i) => (i ? [<code key={i} className="mono">--item</code>, s] : s))}</b></div>
-      <div className="mt-set-hint">{t('checker.reposNote', { file: CHECK_FILE })}</div>
-      {rows.length ? <table className="mt-bot-table">
-        <thead><tr>{['project', 'on', 'rounds', 'guide'].map((c) => <th key={c}>{t('checker.col.' + c)}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => (
-          <tr key={r.workspace} data-ws={r.workspace} data-source={r.source || ''} data-on={r.on ? '1' : '0'}>
-            <td className="mt-bot-proj"><b title={r.root}>{r.name}</b>{r.problems.length > 0 && <span className="mt-bot-warn" title={t('bots.problems', { file: CHECK_FILE, list: r.problems.join('; ') })}>!</span>}</td>
-            <td><label className="mt-set-toggle"><input type="checkbox" data-field="check-on" checked={r.on} onChange={(e) => set(r, 'on', e.target.checked)} /><span>{r.on ? t('settings.on') : t('settings.off')}</span></label></td>
-            <td><select className="mt-set-select" data-field="check-rounds" value={r.rounds} onChange={(e) => set(r, 'rounds', e.target.value)}>{CHECK_ROUNDS.map((n) => <option key={n} value={n}>{t('checker.roundsOpt', { n })}</option>)}</select></td>
-            <td><TextCell value={r.guide || ''} placeholder={t('checker.guidePh')} field="check-guide" onSave={(v) => set(r, 'guide', v)} /></td>
-          </tr>
-        ))}</tbody>
-      </table> : <div className="dim">{t('bots.reposNone')}</div>}
-    </div>
-  );
-}
-
-function BotCard({ bot, settings, status, configs, reloadConfigs, onGo, checkConfigs = null, reloadCheck = null }) {
+function BotCard({ bot, settings, status, configs, reloadConfigs, onGo }) {
   const t = useT();
   const data = useStore((st) => st.launchers);
   const harnesses = data && data.harnesses;
@@ -160,7 +160,7 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo, checkCon
   return (
     <section className={`mt-bot${off ? ' off' : ''}`} data-role={bot.dict + '-settings'} data-bot={bot.id} data-agent={bot.id}>
       <header className="mt-bot-head" data-set-id={'bot-' + bot.id}>
-        <span className="mt-bot-ico"><Icon name={bot.id === 'merge' ? 'git' : bot.id === 'checker' ? 'search' : 'note'} /></span>
+        <span className="mt-bot-ico"><Icon name={bot.id === 'merge' ? 'git' : 'note'} /></span>
         <div className="mt-bot-title"><b className="mt-bot-name" data-set-anchor={'bot-' + bot.id}>{t('bots.name.' + bot.id)}</b><span className="mt-bot-desc">{t(bot.dict + '.desc')}</span></div>
         {bot.f.mode && <ModeSeg bot={bot} t={t} />}
       </header>
@@ -175,7 +175,6 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo, checkCon
       </div>
       <div className="mt-bot-folds">
         <button type="button" className="mt-bot-fold" data-action="bot-advanced" aria-expanded={adv} onClick={() => setAdv(!adv)}>{adv ? '▾' : '▸'} {t('bots.advanced')}</button>
-        {bot.id === 'checker' && checkConfigs && <button type="button" className="mt-bot-fold" data-action="bot-repos" aria-expanded={repos} onClick={() => setRepos(!repos)} data-set-id="bot-checker-repos"><span data-set-anchor="bot-checker-repos">{repos ? '▾' : '▸'} {t('bots.repos')}</span><span className="dim"> {checkConfigs.length}</span></button>}
         {bot.id === 'merge' && configs && <button type="button" className="mt-bot-fold" data-action="bot-repos" aria-expanded={repos} onClick={() => setRepos(!repos)} data-set-id="bot-merge-repos"><span data-set-anchor="bot-merge-repos">{repos ? '▾' : '▸'} {t('bots.repos')}</span><span className="dim"> {repoCount}</span></button>}
       </div>
       {adv && <div className="mt-set-grid mt-bot-adv" data-role="bot-advanced">
@@ -203,8 +202,7 @@ function BotCard({ bot, settings, status, configs, reloadConfigs, onGo, checkCon
         {problem && <SetRow as="div" name={t('bots.lastProblem')} hint={problem.why} role="merger-problem"><span className="dim">{problem.workspace || ''}</span></SetRow>}
         <p className="mt-set-note">{t(bot.dict + '.modeNote')}</p>
       </div>}
-      {repos && bot.id === 'merge' && <MergeRepos configs={configs} reload={reloadConfigs} mode={bot.f.mode ? bot.f.mode.value : 'ask'} t={t} />}
-      {repos && bot.id === 'checker' && <CheckRepos configs={checkConfigs} reload={reloadCheck} t={t} />}
+      {repos && bot.id === 'merge' && <MergeRepos configs={configs} reload={reloadConfigs} mode={bot.f.mode ? bot.f.mode.value : 'ask'} t={t} harnesses={harnesses} kind={kind} />}
     </section>
   );
 }
@@ -228,26 +226,20 @@ export function BotsTab({ settings, table, onClose }) {
   const t = useT();
   const [status, setStatus] = useState(null);
   const [configs, setConfigs] = useState(null);
-  const [checker, setChecker] = useState(null); // P508: checker.status(답이 없으면 옛 판: 검증 봇 카드를 그리지 않는다)
-  const [checkConfigs, setCheckConfigs] = useState(null); // P508: checker.configs
   const load = () => api.call('bots.status').then(setStatus).catch(() => setStatus(null)); // 옛 판이면 없다: 설정 값만으로 켬·끔
   const loadConfigs = () => api.call('merger.configs').then(setConfigs).catch(() => setConfigs(null));
-  const loadChecker = () => api.call('checker.status').then((r) => setChecker(checkerViewOf(r))).catch(() => setChecker(null));
-  const loadCheckConfigs = () => api.call('checker.configs').then((r) => setCheckConfigs(Array.isArray(r) ? r : null)).catch(() => setCheckConfigs(null));
   useEffect(() => {
-    load(); loadConfigs(); loadChecker(); loadCheckConfigs();
-    const iv = setInterval(() => { load(); loadChecker(); }, 5000); // 탭이 열린 동안만(가볍게)
+    load(); loadConfigs();
+    const iv = setInterval(load, 5000); // 탭이 열린 동안만(가볍게)
     const off = api.on('merger.updated', () => load());
     const off2 = api.on('merger.answered', () => loadConfigs());
-    const off3 = api.on('checker.updated', () => { loadChecker(); loadCheckConfigs(); }); // P508
-    return () => { clearInterval(iv); off(); off2(); off3(); };
+    return () => { clearInterval(iv); off(); off2(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const onGo = (id) => { const nav = getState().navigateTo; if (nav) { nav(id, { focusTerminal: true }); if (onClose) onClose(); } };
-  const list = botsOf(table, settings).filter((b) => b.id !== 'checker' || checker); // P508: 판 표에 줄이 있어도 checker.status에 답하지 않는 판이면 그리지 않는다
-  const st = { ...(status || {}), checker, checkerConfigs: checkConfigs }; // P508: 상태 줄(lib/bots.js statusOf의 checker 갈래)
+  const list = botsOf(table, settings);
   return (
     <div className="mt-bots" data-role="bots-settings">
-      {list.map((b) => <BotCard key={b.id} bot={b} settings={settings} status={b.id === 'checker' ? st : status} configs={configs} reloadConfigs={loadConfigs} onGo={onGo} checkConfigs={checkConfigs} reloadCheck={loadCheckConfigs} />)}
+      {list.map((b) => <BotCard key={b.id} bot={b} settings={settings} status={status} configs={configs} reloadConfigs={loadConfigs} onGo={onGo} />)}
     </div>
   );
 }

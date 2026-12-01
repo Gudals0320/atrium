@@ -8,10 +8,10 @@
 // 사람이 바꾸면 판이 그 레인의 관리자에게 알린다(plan-notify.mjs, 설정 planNotify).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView, answerDecision } from './store.js';
+import { useStore, getState, toast, openPlanPanel, openPlanBoard, closePlanPanel, pickPlanTab, loadPlanDoc, planOp, planOwner, planStatus, planDrive, wsName, setRecordView } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago, agoText } from './lib/labels.js';
-import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, contractOf, critsOf, critCount, critsLeft, critAsksUser, vetoOp, unvetoOp, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho, critBeforeAsk, critReady, agreeCardFor, agreeAnswerOf, agreeSummary, confirmArmed, critAskKey, agreeAskKey, askedAt } from './lib/plans.js';
+import { regionChips, chipText, managerLanes, wsLanes, planCards, checkOp, snoozeOp, metricPct, openMs, LANE_STATUSES, workChip, sessionFor, stallOf, ownerGone, hasDrive, critsOf, critCount, critsLeft, critAsksUser, critCheckOp, msDoneOp, isCritsOpen, evidenceTarget, evidenceLabel, evidencePaths, logWho, critBeforeAsk, critReady, confirmArmed, critAskKey, askedAt, critInlineNote } from './lib/plans.js';
 import { snoozeTimes, whenText } from './lib/decisions.js';
 
 const stop = (e) => e.stopPropagation();
@@ -152,7 +152,6 @@ function PlanPanel({ p, lane }) {
       <LaneBar lane={lane} t={t} />
       {!doc ? <div className="mt-dropdown-empty">{t('plan.loading')}</div> : <>
         <div className={`mt-plan-goal${doc.goal ? '' : ' none'}`} data-role="plan-goal">{doc.goal || t('plan.noGoal')}</div>
-        <Contract doc={doc} t={t} op={op} now={now} lane={lane} />
         {doc.metrics.length > 0 && <div className="mt-plan-metrics" data-role="plan-metrics">{doc.metrics.map((m) => <Metric key={m.id} m={m} t={t} onSave={(v) => op({ op: 'metricNow', metric: m.id, now: v }, t('plan.metricSaved', { name: m.name }))} />)}</div>}
         {doc.milestones.length ? <>
           <div className="mt-plan-steps" data-role="plan-steps">
@@ -270,6 +269,7 @@ function Milestone({ m, doc, t, op, now, lane }) {
 }
 function Item({ x, t, op, now, lane }) {
   const [edit, setEdit] = useState(null);
+  const [noteOpen, setNoteOpen] = useState(false); // P511: 메모는 한 줄(넘치면 말줄임), 누르면 전부
   const save = () => { const e = edit; setEdit(null); const o = { op: 'itemEdit', id: x.id }; if (e.text.trim() !== x.text) o.text = e.text.trim(); if ((e.note || '').trim() !== (x.note || '')) o.note = e.note.trim(); if (o.text != null || o.note != null) op(o); };
   const done = !!x.done;
   const wc = workChip(lane, x); // P502
@@ -289,7 +289,7 @@ function Item({ x, t, op, now, lane }) {
       <span className="mono dim mt-plan-iid">{x.id}</span>
       <span className="mt-plan-itext">
         {wc ? <span className="mt-plan-iline"><span className="mt-plan-it">{x.text}</span><WorkChip wc={wc} x={x} t={t} now={now} /></span> : <span className="mt-plan-it">{x.text}</span>}{/* P502: 일이 있으면 글 뒤에 칩(글이 길면 칩이 다음 줄로) */}
-        {x.note ? <span className="mt-plan-inote">{x.note}</span> : null}
+        {x.note ? <span className={`mt-plan-inote mt-plan-imemo${noteOpen ? ' open' : ''}`} data-role="plan-item-note" data-open={noteOpen ? '1' : undefined} title={noteOpen ? undefined : x.note} onClick={() => setNoteOpen((v) => !v)}>{x.note}</span> : null}
         {done ? <span className="mt-plan-inote" data-role="plan-item-done">{t('plan.checkedBy', { by: x.done.by === 'user' ? t('plan.who.user') : '@' + x.done.by, ago: agoText(x.done.at, now) })}</span> : x.snoozeUntil && x.snoozeUntil > now ? <span className="mt-plan-inote">{t('plan.snoozedUntil', { when: whenText(x.snoozeUntil, now) })}</span> : null}
       </span>
       <span className="mt-plan-iacts">
@@ -323,8 +323,9 @@ function WorkChip({ wc, x, t, now }) {
   const target = useMemo(() => sessionFor(sessions.values(), wc), [sessions, wc]);
   const many = !target && wc.to && [...sessions.values()].filter((s) => (s.label || s.name) === wc.to || s.name === wc.to).length > 1;
   const lines = [t('planWork.chipTitle', { id: x.id }), ...wc.units.map((u) => t('planWork.unit', { to: u.to || '?', state: t(`planWork.state.${u.state}`), ago: u.at ? agoText(u.at, now) : '-' }) + (u.reopen ? t('planWork.reopenUnit') : ''))];
-  if (wc.check) lines.splice(1, 0, t('planWork.roundTitle', wc.check)); // P508: 확인 횟수
-  if (wc.state === 'held') lines.splice(1, 0, t('planWork.heldTitle')); // P508: 결정 기다림은 레인 관리자가 움직인다(사람 차례 아님)
+  if (wc.check) lines.splice(1, 0, t('planWork.roundTitle', wc.check)); // P508: 돌려보낸 횟수(P511: 병합 봇이 돌려보낸다)
+  if (wc.state === 'fixing') lines.splice(1, 0, t('planWork.fixingTitle')); // P511: 병합 봇이 돌려보내 워커가 고치는 중
+  if (wc.state === 'held') lines.splice(1, 0, t('planWork.heldTitle')); // P508: 결정 기다림은 맡긴 세션이 움직인다(사람 차례 아님)
   lines.push(target ? t('planWork.go', { to: wc.to }) : many ? t('planWork.ambiguous', { to: wc.to }) : t('planWork.closed', { to: wc.to }));
   const go = (e) => { e.stopPropagation(); if (!target) return; closePlanPanel(); const nav = getState().navigateTo; if (nav) nav(target); };
   return (
@@ -355,95 +356,7 @@ function DriveSwitch({ lane, t }) {
   );
 }
 
-// ---------- P505: 레인 계약 덩이, 마일스톤 기준 줄, 끝내기 확인 ----------
-// 계약 덩이(목표 문장 아래): 줄이 있는 갈래만(하지 않는 것·제약·가정), 끝내는 때, 합의 표. 칸이 하나도 없으면 그리지 않는다(옛 레인은 지금 화면 그대로)
-function Contract({ doc, t, op, now, lane = null }) {
-  const c = contractOf(doc);
-  const card = useStore((st) => agreeCardFor(st.decisions, lane ? lane.planId : null)); // P508: 관리자가 plan propose로 물은 열린 합의 카드(없으면 단추 없음)
-  const [askSt, setAskSt] = useState(null); // P508: 합의를 한 번 더 묻는 상태 { key: 레인|카드, at }(다시 붙어도 같은 카드면 남는다)
-  const askKey = agreeAskKey(lane ? lane.planId : null, card);
-  const ask = askedAt(askSt, askKey); // 다른 레인·다시 물은 카드면 묻지 않은 것
-  useEffect(() => { if (askSt && askSt.key !== askKey) setAskSt(null); }, [askSt, askKey]); // 단추가 사라지거나 대상이 바뀌면 버린다
-  const setAsk = (at) => setAskSt(at == null ? null : { key: askKey, at });
-  if (!c) return null;
-  const a = c.agreed;
-  return (
-    <div className="mt-plan-contract" data-role="plan-contract">
-      <div className="mt-plan-ct-top">
-        <span className="dim">{t('planContract.head')}</span>
-        {a ? <span className="mt-plan-agree ok" data-role="plan-agreed" data-state="agreed" title={t('planContract.agreedTitle', { when: a.at ? agoText(a.at, now) : '-', rev: a.rev ?? '-' })}>{t('planContract.agreed', { when: a.at ? agoText(a.at, now) : '-' })}</span>
-          : <span className="mt-plan-agree need" data-role="plan-agreed" data-state="not" title={t('planContract.notAgreedTitle')}>{t('planContract.notAgreed')}</span>}
-        {!a ? (card
-          ? (ask == null ? <button type="button" className="mt-btn small" data-action="plan-agree" data-card={card.id} title={t('planContract.agreeTitle')} onClick={() => setAsk(Date.now())}>{t('planContract.agree')}</button> : null)
-          : <span className="dim mt-plan-agree-wait" data-role="plan-agree-wait">{t('planContract.agreeWait')}</span>) : null}
-      </div>
-      {!a && card && ask != null ? <AgreeConfirm doc={doc} card={card} lane={lane} shownAt={ask} t={t} onNo={() => setAsk(null)} /> : null}
-      {c.groups.map((g) => (
-        <div key={g.kind} className="mt-plan-ct-group" data-role="plan-bounds" data-kind={g.kind}>
-          <span className="mt-plan-ct-label">{t(`planContract.kind.${g.kind}`)}</span>
-          <div className="mt-plan-ct-rows">{g.rows.map((b) => <Bound key={b.id} b={b} t={t} op={op} now={now} />)}</div>
-        </div>
-      ))}
-      {c.stop ? (
-        <div className="mt-plan-ct-group" data-role="plan-stop">
-          <span className="mt-plan-ct-label">{t('planContract.stop')}</span>
-          <div className="mt-plan-ct-rows"><div className="mt-plan-bound"><span className="mt-plan-bt">{c.stop}</span></div></div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-// 계약 줄 하나. 가정은 "거부"(한 줄 메모) → boundVeto, 거부된 줄은 줄 긋고 메모와 "되돌리기" → boundUnveto
-function Bound({ b, t, op, now }) {
-  const [note, setNote] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const inflight = useRef(false); // Enter를 거듭 눌러도 한 번만 보낸다(busy 상태는 다음 그리기까지 늦다)
-  const run = async (o, ok) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(o, ok); inflight.current = false; setBusy(false); if (r) setNote(null); };
-  const v = b.vetoed && typeof b.vetoed === 'object' ? b.vetoed : null;
-  return (
-    <div className={`mt-plan-bound${v ? ' vetoed' : ''}`} data-role="plan-bound" data-bound={b.id} data-kind={b.kind} data-vetoed={v ? '1' : undefined}>
-      <span className="mt-plan-bt">{b.text}</span>
-      {b.why ? <span className="mt-plan-bwhy" data-role="plan-bound-why">{t('planContract.why', { why: b.why })}</span> : null}
-      {v ? <span className="mt-plan-bveto" data-role="plan-bound-veto">{t('planContract.vetoed', { when: v.at ? agoText(v.at, now) : '-' })}{v.note ? ': ' + v.note : ''}</span> : null}
-      {b.kind === 'assumed' ? (v
-        ? <button type="button" className="mt-btn small ghost" data-action="bound-unveto" disabled={busy} onClick={() => run(unvetoOp(b.id), t('planContract.unvetoed', { id: b.id }))}>{t('planContract.undo')}</button>
-        : note == null ? <button type="button" className="mt-btn small ghost mt-plan-veto" data-action="bound-veto" title={t('planContract.vetoTitle')} onClick={() => setNote('')}>{t('planContract.veto')}</button>
-          : <span className="mt-plan-memo" data-role="bound-veto-memo">
-            <input autoFocus className="mt-plan-input small" data-field="bound-veto-note" value={note} maxLength={200} placeholder={t('planContract.vetoPh')} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') run(vetoOp(b.id, note), t('planContract.vetoedToast', { id: b.id })); if (e.key === 'Escape') setNote(null); }} />
-            <button type="button" className="mt-btn small" data-action="bound-veto-send" disabled={busy} onClick={() => run(vetoOp(b.id, note), t('planContract.vetoedToast', { id: b.id }))}>{t('planContract.veto')}</button>
-            <button type="button" className="mt-btn small ghost" data-action="bound-veto-cancel" onClick={() => setNote(null)}>×</button>
-          </span>) : null}
-    </div>
-  );
-}
-// P508: 목표 판에서 합의: 무엇에 합의하는지 한 줄로 보이고 한 번 더 묻는다 → 그 합의 카드에 "합의"로 답(할 일 카드의 보기 단추와 같은 decision.answer, 카드도 닫힘)
-//   확인 단추는 첫 단추("합의", 머리 줄) 아래 줄의 글 뒤에 놓이고, 나타난 뒤 CONFIRM_GUARD_MS 동안은 누름을 받지 않는다(두 번 누름이 확인이 되지 않게)
-function agreeParts(s, t) {
-  const p = [t('planContract.agreeParts.out', { n: s.out }), t('planContract.agreeParts.must', { n: s.must }), t('planContract.agreeParts.assumed', { n: s.assumed }) + (s.vetoed ? ' (' + t('planContract.agreeParts.vetoed', { n: s.vetoed }) + ')' : '')];
-  if (s.stop) p.push(t('planContract.agreeParts.stop'));
-  if (s.ms) p.push(t('planContract.agreeParts.crits', { ms: s.ms, n: s.crits }));
-  return p.join(' · ');
-}
-function AgreeConfirm({ doc, card, lane, shownAt, t, onNo }) {
-  const [busy, setBusy] = useState(false);
-  const inflight = useRef(false);
-  const go = async () => {
-    if (inflight.current || !confirmArmed(shownAt)) return;
-    const answer = agreeAnswerOf(card);
-    if (!answer) return;
-    inflight.current = true; setBusy(true);
-    try { await answerDecision(card.id, answer); toast(t('planContract.agreeSent', { no: lane ? lane.no : '?', name: lane ? lane.name : '?' })); onNo(); }
-    catch (e) { fail(t, e); }
-    inflight.current = false; setBusy(false);
-  };
-  return (
-    <div className="mt-plan-confirm mt-plan-okq" data-role="plan-agree-confirm" data-card={card.id} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onNo(); } }}>
-      <span className="mt-plan-okq-t" data-role="plan-agree-what">{t('planContract.agreeQ', { parts: agreeParts(agreeSummary(doc), t) })}</span>
-      <button type="button" className="mt-btn small primary" data-action="plan-agree-confirm" disabled={busy} title={t('planContract.agreeConfirmTitle')} onClick={go}>{t('planContract.agreeConfirm')}</button>
-      <button type="button" className="mt-btn small ghost" data-action="plan-agree-cancel" aria-label={t('common.cancel')} onClick={onNo}>×</button>
-    </div>
-  );
-}
+// ---------- P505: 마일스톤 기준 줄, 끝내기 확인(P511: 계약 덩이와 합의는 걷었다) ----------
 // P508: "됐다"를 한 번 더 묻는 줄: 기준 글 한 줄 + [됐다로 확인] [×]. 글이 줄을 채워 확인 단추는 첫 단추와 다른 자리에 놓이고, 나타난 뒤 잠깐은 누름을 받지 않는다
 function OkConfirm({ text, shownAt, busy, onYes, onNo, t, role, action }) {
   return (
@@ -455,10 +368,13 @@ function OkConfirm({ text, shownAt, busy, onYes, onNo, t, role, action }) {
   );
 }
 const CRIT_MARK = { open: '○', pass: '✓', fail: '✕', blocked: '‖' };
-// 기준 줄: 상태 표, 글, 확인 방법, 근거, 스스로 확인, 누가·언제. 사람 몫 열린 기준은 됐다 / 안 됐다(메모) → critCheck
+// 기준 줄(P511: 한 줄): 상태 표 + 글(말줄임) + [됐다 / 안 됐다](사람 몫이고 확인 요청이 왔을 때) 또는 흐린 "요청 전" + 누구 몫.
+//   실패·막힘의 메모는 한 줄까지 줄 안에. 확인 방법·요청 글·근거·스스로 확인·누가·언제는 줄을 누르면 그 아래에 펼쳐진다.
+//   묻는 기준(사람 몫, 요청 옴, 단추 보임)은 누르기 전에 읽어야 하므로 글을 줄이지 않고(전부, 줄바꿈) 관리자가 쓴 요청 글과 근거도 줄 안에 보인다
 export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kinds }) {
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false); // P511: 펼침(다시 붙어도 같은 줄이면 남는다)
   const inflight = useRef(false); // Enter·누름을 거듭해도 한 번만
   const [okSt, setOkSt] = useState(null); // P508: "됐다"를 한 번 더 묻는 상태 { key: 레인|기준|요청 시각, at }
   const okKey = critAskKey(lane ? lane.planId : null, c);
@@ -470,23 +386,33 @@ export function Crit({ c, t, op, now, lane, readOnly = false, phone = false, kin
   const rd = critReady(c) && (c.state || 'open') === 'open' ? c.ready : null;
   const check = async (ok, n) => { if (inflight.current) return; inflight.current = true; setBusy(true); const r = await op(critCheckOp(c.id, ok, n), t(ok ? 'planContract.okToast' : 'planContract.failToast', { id: c.id })); inflight.current = false; setBusy(false); if (r) { setNote(null); setOkAt(null); } };
   const by = c.by ? (c.by === 'user' ? t('plan.who.user') : '@' + c.by) : null;
+  const inNote = critInlineNote(c); // 실패·막힘의 메모(줄 안, 한 줄)
+  const evs = Array.isArray(c.evidence) ? c.evidence : [];
+  const toggle = (e) => { if (e.detail > 1 || (e.target.closest && e.target.closest('button, input, a, select, textarea'))) return; setOpen((v) => !v); }; // 단추를 두 번 누른 둘째 누름(단추가 바뀐 자리)은 펼치지 않는다
   return (
-    <div className={`mt-plan-crit s-${c.state}${critAsksUser(c) ? ' ask' : ''}${before ? ' before' : ''}${phone ? ' phone' : ''}`} data-role="plan-crit" data-crit={c.id} data-state={c.state} data-who={c.who || 'head'} data-self={c.self ? '1' : undefined} data-ask={c.who === 'user' && c.state === 'open' ? (rd ? 'ready' : 'before') : undefined}>
+    <div className={`mt-plan-crit s-${c.state}${critAsksUser(c) ? ' ask' : ''}${ask ? ' asking' : ''}${before ? ' before' : ''}${open ? ' open' : ''}${phone ? ' phone' : ''}`} data-role="plan-crit" data-crit={c.id} data-state={c.state} data-who={c.who || 'head'} data-self={c.self ? '1' : undefined} data-ask={c.who === 'user' && c.state === 'open' ? (rd ? 'ready' : 'before') : undefined} data-open={open ? '1' : undefined} onClick={toggle}>
       <span className="mt-plan-cmark" data-role="plan-crit-state" title={t(`planContract.state.${c.state}`)}><i aria-hidden="true">{CRIT_MARK[c.state]}</i>{t(`planContract.state.${c.state}`)}</span>
       <span className="mono dim mt-plan-iid">{c.id}</span>
       <span className="mt-plan-ctext">
-        <span className="mt-plan-ct">{c.text}</span>
-        {c.check ? <span className="mt-plan-ccheck" data-role="plan-crit-check">{t('planContract.check', { check: c.check })}</span> : null}
-        {c.note ? <span className="mt-plan-ccheck" data-role="plan-crit-note">{c.note}</span> : null}
-        {rd && rd.note ? <span className="mt-plan-ccheck mt-plan-ready" data-role="plan-crit-ready">{t('planContract.readyNote', { note: rd.note })}</span> : null}
-        {(Array.isArray(c.evidence) && c.evidence.length) || c.self || by ? (
-          <span className="mt-plan-cmeta">
-            {(c.evidence || []).map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={phone} kinds={kinds} />)}
-            {c.self ? <span className="mt-plan-self" data-role="plan-crit-self" title={t('planContract.selfTitle')}>{t('planContract.self')}</span> : null}
-            {by ? <span className="dim" data-role="plan-crit-by">{by}{c.at ? ' · ' + agoText(c.at, now) : ''}</span> : null}
+        <span className="mt-plan-ct" title={open || ask ? undefined : c.text}>{c.text}</span>
+        {inNote ? <span className="mt-plan-ccheck mt-plan-cnote" data-role="plan-crit-note">{inNote}</span> : null}
+        {ask && rd && rd.note ? <span className="mt-plan-ccheck mt-plan-ready" data-role="plan-crit-ready">{t('planContract.readyNote', { note: rd.note })}</span> : null}
+        {ask && evs.length ? <span className="mt-plan-cmeta" data-role="plan-crit-evidence">{evs.map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={phone} kinds={kinds} />)}</span> : null}
+        {open ? (
+          <span className="mt-plan-cmore" data-role="plan-crit-more">
+            {c.check ? <span className="mt-plan-ccheck" data-role="plan-crit-check">{t('planContract.check', { check: c.check })}</span> : null}
+            {c.note && !inNote ? <span className="mt-plan-ccheck" data-role="plan-crit-note">{c.note}</span> : null}
+            {!ask && rd && rd.note ? <span className="mt-plan-ccheck mt-plan-ready" data-role="plan-crit-ready">{t('planContract.readyNote', { note: rd.note })}</span> : null}
+            {(evs.length && !ask) || c.self || by ? (
+              <span className="mt-plan-cmeta">
+                {(ask ? [] : evs).map((ev, i) => <Evidence key={i} ev={ev} lane={lane} t={t} phone={phone} kinds={kinds} />)}
+                {c.self ? <span className="mt-plan-self" data-role="plan-crit-self" title={t('planContract.selfTitle')}>{t('planContract.self')}</span> : null}
+                {by ? <span className="dim" data-role="plan-crit-by">{by}{c.at ? ' · ' + agoText(c.at, now) : ''}</span> : null}
+              </span>
+            ) : null}
+            {rd ? <span className="mt-plan-cmeta dim" data-role="plan-crit-ready-by">{t('planContract.ready', { by: rd.by ? (rd.by === 'user' ? t('plan.who.user') : '@' + rd.by) : '-', when: rd.at ? agoText(rd.at, now) : '-' })}</span> : null}
           </span>
         ) : null}
-        {rd ? <span className="mt-plan-cmeta dim" data-role="plan-crit-ready-by">{t('planContract.ready', { by: rd.by ? (rd.by === 'user' ? t('plan.who.user') : '@' + rd.by) : '-', when: rd.at ? agoText(rd.at, now) : '-' })}</span> : null}
         {ask && note == null && okAt != null ? <OkConfirm text={c.text} shownAt={okAt} busy={busy} onYes={() => check(true)} onNo={() => setOkAt(null)} t={t} role="crit-ok-confirm" action="crit-ok-confirm" /> : null}
         {ask && note != null ? (
           <span className="mt-plan-memo" data-role="crit-fail-memo">
