@@ -223,7 +223,7 @@ test('P143 안내 글: --now는 계약과 CLI 사용법에 그대로, 안내 글
   }
   assert.match(shortHelp(), /--now/);
   assert.ok(VERBS.find((v) => v.name === 'prompt').args.includes('[--wait | --steer]')); // P248: --steer(= --now)
-  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
+  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').replace(/\r\n/g, '\n').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
   assert.match(long, /--now는 받는 쪽이 일하는 중인 Claude Code면/);
   assert.ok(BOARD_SYSTEM_PROMPT.length < limitOf('p143-board'), `판 시스템 글 ${BOARD_SYSTEM_PROMPT.length}자`); // P387: 상한과 늘린 까닭은 text-limits.mjs의 p143-board 줄
   assert.ok(!/[\r\n"]/.test(HARNESS_PROMPT), '하네스 안내문은 한 줄, 큰따옴표 없이');

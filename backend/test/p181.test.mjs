@@ -327,7 +327,7 @@ test('P181 안내문: 옛 "결과는 한 길로·섞으면 두 번" 주된 가�
   assert.match(BOARD_SYSTEM_PROMPT, /--wait/);
   assert.ok(VERBS.find((v) => v.name === 'prompt').args.includes('[--wait | --steer]')); // P248: --steer(= --now)
   assert.match(VERBS.find((v) => v.name === 'prompt').does, /턴을 끝/);
-  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
+  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').replace(/\r\n/g, '\n').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
   assert.match(long, /턴을 끝/);
   assert.ok(!/[\r\n"]/.test(HARNESS_PROMPT), '하네스 안내문은 한 줄, 큰따옴표 없이');
 });

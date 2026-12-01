@@ -251,7 +251,7 @@ test('P248 안내 글: 판 시스템 글·atrium help·atrium 스킬에 대기�
   assert.match(shortHelp(), /--steer\(스티어링, 옛 이름 --now\)/);
   assert.match(shortHelp(), /done 보고와 판 알림은 늘 대기열/);
   assert.ok(VERBS.find((v) => v.name === 'prompt').args.includes('[--wait | --steer]'));
-  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
+  const long = fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').replace(/\r\n/g, '\n').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */;
   assert.match(long, /\[--wait \| --steer\]/); assert.match(long, /--steer\(스티어링, 옛 이름 --now\)는 받는 쪽이 지금 하고 있는 일의 방향/);
   assert.match(long, /done 보고와 판 알림은 늘 대기열/);
 });
