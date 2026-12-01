@@ -17,6 +17,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { branchProbe, worktreeList, revOf, branchOf, isAncestor, worktreeRootOf, mergeBaseOf } from './git.mjs';
 import { shownName } from './session-label.mjs';
+import { inside as insidePath } from './home-wt.mjs'; // P510: 제 워크트리 안인가
 import { ensureAtriumDir, excludeFileOf } from './doc-check.mjs';
 import { DEFAULTS, PERMISSION_MODES, EFFORTS, SETTINGS, resolveBotSettings } from './settings.mjs';
 import { APPROVAL_ARGS } from './branch.mjs'; // P287: 종류마다 받는 승인 방식
@@ -60,9 +61,12 @@ export const short = (h) => (h ? String(h).slice(0, 9) : '?');
 // 세션이 지금 일하는 폴더: 판의 git 조사가 본 폴더(hook의 cwd·터미널의 foreground_cwd, claude -w면 워크트리) → 없으면 띄운 폴더
 // P363: 판이 다시 떠 git을 아직 못 읽었으면 hook·stream이 알린 지금 폴더(rt.cwd, 판 기록에 남는다)를 쓴다(패널 없는 SDK 워크트리 세션이 저장소 뿌리로 판정돼 병합을 놓치지 않게)
 // P412: 판이 아는 제 워크트리(rt.home, home-wt.mjs)가 있고 지금 폴더가 워크트리가 아니면(잠재웠다 깬 뒤 주 체크아웃에서 이어 간 옛 세션 등) 그 워크트리로 판정한다
+// P510: "지금 폴더가 워크트리"여도 제 워크트리 밖이면 제 워크트리로 판정한다. 부모가 자기 워크트리에서 띄운 하위는 띄운 폴더(s.cwd)가 부모의 워크트리라
+//   잠재운 뒤(/exit) hook·git 기록이 그 폴더(링크 워크트리)로 바뀐다. 예전 조건(!isWorktree)으로는 부모의 워크트리로 판정해 parent_worktree가 됐다
+export const awayFromHome = (s) => { const h = s && s.rt && s.rt.home; if (!h || !h.path) return false; const g = s.git; return !(g && g.isWorktree) || !insidePath(g.root || g.cwd, h.path); };
 export const workCwd = (s) => {
   const h = s && s.rt && s.rt.home;
-  if (h && h.path && !(s.git && s.git.isWorktree)) return h.path;
+  if (h && h.path && awayFromHome(s)) return h.path;
   return (s && s.git && s.git.cwd) || (s && s.rt && s.rt.cwd) || (s && s.cwd) || null;
 };
 const dirExists = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
@@ -442,7 +446,7 @@ export class Merger {
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
     const cwd = workCwd(child); // claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
     // P412: 지금 폴더가 워크트리가 아니라 판이 아는 제 워크트리로 판정한다. 그 폴더가 지워졌으면 조용히 부모에게 보내지 않고 까닭(worktree_gone)과 한 줄을 붙인다
-    const home = child.rt && child.rt.home && !(child.git && child.git.isWorktree) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 워크트리에 있으면 예전 판정 그대로
+    const home = child.rt && child.rt.home && awayFromHome(child) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 제 워크트리에 있으면 예전 판정 그대로(P510: 남의 워크트리에 있어도 제 워크트리로)
     const childName = shownName(child) || child.name;
     if (home) {
       const gone = !dirExists(home.path);
@@ -732,11 +736,10 @@ export class Merger {
         const src = cu.source ? st.getUnit(cu.source) : null; const tr = src ? st.lastTryOfUnit(src.id) : null;
         if (!src || !tr || tr.claimedBy !== 'checker') continue;
         const text = String(tr.doneText || '');
-        const child = b.sessions.get(m.childId || src.to) || null;
-        let plan = null;
-        if (child && !child.closedAt) try { plan = await this.planFor(child, src); } catch (e) { this.log('checker retire plan ' + e.message); }
+        // 확인을 맡길 때 기록한 병합 판정·브랜치·끝 커밋으로(잠든 워커를 다시 판정하지 않는다)
+        const plan = m.merge ? this.recordedPlan({ ...m, childId: m.childId || src.to }) : null;
         let path = 'record';
-        if (plan && plan.route) { this.take(plan, child, src, text); st.updateTry(tr.id, { claimedBy: 'merger' }); path = 'merge'; }
+        if (plan) { this.take(plan, this.childOf({ ...m, childId: m.childId || src.to }), src, text); st.updateTry(tr.id, { claimedBy: 'merger' }); path = 'merge'; }
         else {
           const parent = b.sessions.get(src.from);
           if (parent && !parent.closedAt && b.queue) {
@@ -924,19 +927,29 @@ export class Merger {
     const child = m.childId ? this.b.sessions.get(m.childId) : null;
     const text = String((tr && tr.doneText) || '');
     const rl = src ? recordLines(src.records) : [];
-    let plan = null;
-    if (child && !child.closedAt && src) try { plan = await this.planFor(child, src); } catch (e) { this.log('merge go plan ' + e.message); plan = null; }
+    const plan = src ? this.recordedPlan(m) : null; // 잠든 워커를 다시 판정하지 않는다: 붙잡힌 병합 일에 적힌 브랜치·끝 커밋·워크트리로
     if (src) this.units.laneTouch(src.id);
-    if (plan && plan.route) {
-      const taken = this.take({ ...plan, review: { skip: goSkip(go.why) } }, child, src, rl.length ? text + '\n\n' + rl.join('\n') : text);
+    if (plan) {
+      const taken = this.take({ ...plan, review: { skip: goSkip(go.why) } }, this.childOf(m), src, rl.length ? text + '\n\n' + rl.join('\n') : text);
       return { unit: mu.id, src: src.id, path: 'merge', merge: taken };
     }
     // 합칠 것이 없다(워커가 닫혔거나 판정이 바뀜): 맡긴 세션에게 원래 done 글과 넘김 한 줄
     const parent = this.b.sessions.get(mu.from);
     if (!src || !tr || !parent || !this.b.queue) return { unit: mu.id, src: src ? src.id : null, path: 'record' };
-    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium 보드] 붙잡힌 병합을 넘겼지만 합칠 것이 없다(' + (plan ? plan.why : child ? '판정을 읽지 못함' : '워커가 판에 없다') + '): 직접 본다.'] }));
+    const d = this.b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result || 'ok', text, extra: ['[Atrium 보드] 붙잡힌 병합을 넘겼지만 병합 일에 브랜치·끝 커밋이 적혀 있지 않아 합칠 것이 없다: 직접 본다.'] }));
     return { unit: mu.id, src: src.id, path: 'parent', deliveryId: d.deliveryId };
   }
+  // P510: 워커가 닫을 때 판이 기록한 브랜치·끝 커밋·워크트리로 만든 병합 계획(잠든 워커를 다시 판정하지 않는다: 잠든 하위의 지금 폴더는 띄운 폴더라
+  //   판정이 흔들린다). m = 병합 일 meta 또는 옛 확인 일 meta.check(ws·target·worktree·branch·tip) → plan | null
+  recordedPlan(m) {
+    if (!m || !m.ws || !m.target || !m.worktree || !m.branch || !m.tip) return null;
+    const root = this.wsRoot(m.ws) || m.root || null;
+    if (!root) return null;
+    return { route: true, why: 'ok', ask: false, ws: m.ws, root, target: m.target, cfg: readMergeConfig(root), holder: m.holder || null,
+      probe: { repo: true, isWorktree: true, root: m.worktree, branch: m.branch, tip: m.tip, dirty: m.dirty ?? 0, ahead: m.ahead ?? null } };
+  }
+  // 기록의 하위 세션(판에 없으면 기록의 이름·종류로)
+  childOf(m) { const s = m.childId ? this.b.sessions.get(m.childId) : null; return s || { sessionId: m.childId, name: m.child || '?', kind: m.childKind || 'claude', rt: {} }; }
   // P510: 고칠 것 일이 다시 병합 없이 끝났다(실패로 닫음, 워커가 닫힘·끝남): 그 키의 merger 수명을 다시 본다
   onFixEnd(fu) {
     const k = fu && fu.meta && fu.meta.mergeFix && fu.meta.mergeFix.key;

@@ -372,9 +372,9 @@ test('P510 C4 레인 관리자도 넘길 수 있고, 받을 워커가 판에 없
     assert.deepEqual([mu.meta.review.verdict, mu.meta.review.held], ['held', 'invalid']);
     assert.equal(x.units('merge_fix').length, 0);
     const owner = x.add('owner'); x.store.db.prepare('UPDATE plans SET owner_session = ? WHERE plan_id = ?').run(owner.sessionId, planId);
-    const g = await go(x, owner, { id: mu.id, why: '관리자가 넘김' }); // 워커가 없어 합칠 것이 없다: 맡긴 세션에게 원래 done 글
-    assert.equal(g.path, 'parent');
-    assert.ok(x.toS(lead).some((d) => d.text.includes('붙잡힌 병합을 넘겼지만 합칠 것이 없다')));
+    const g = await go(x, owner, { id: mu.id, why: '관리자가 넘김' }); // 워커가 닫혀도 기록된 브랜치·끝 커밋으로 합친다(다시 판정하지 않는다)
+    assert.equal(g.path, 'merge');
+    assert.equal(x.units('merge')[1].meta.branch, 'worktree-w1'); assert.equal(x.units('merge')[1].meta.tip, mu.meta.tip);
   } finally { await x.stop(); }
 });
 
@@ -641,7 +641,7 @@ test('P510 C7 옛 검증 봇 기록이 남은 판: 뜰 때 한 번 치운다(열
     const src = (w, claimed) => { const id = 'u' + crypto.randomBytes(3).toString('hex'); x.store.insertUnit({ id, from: lead.sessionId, to: w.sessionId, origin: 'prompt', spec: '옛 일 ' + (++i), status: 'done', createdAt: now + i, closedAt: now + i }); const t = 't' + crypto.randomBytes(4).toString('hex'); x.store.insertTry({ id: t, unitId: id, sessionId: w.sessionId, header: true, startedAt: now }); x.store.updateTry(t, { result: 'ok', doneText: '옛 보고 ' + i, endedAt: now + i, claimedBy: claimed }); return id; };
     const cu = (s, check, status = 'done', to = bot.sessionId) => { const id = 'u' + crypto.randomBytes(3).toString('hex'); x.store.insertUnit({ id, from: lead.sessionId, to, origin: 'check', spec: '확인', status, createdAt: now + (++i), closedAt: status === 'open' ? null : now + i, source: s, meta: { check } }); if (status === 'open') x.store.insertTry({ id: 't' + crypto.randomBytes(4).toString('hex'), unitId: id, sessionId: to, header: true, startedAt: now }); return id; };
     const a = src(w1, 'checker'); const b2 = src(w2, 'checker'); const c = src(w1, 'merger'); const d = src(w2, 'queue');
-    const cOpen = cu(a, { childId: w1.sessionId, round: 1, verdict: null }, 'open');
+    const cOpen = cu(a, { childId: w1.sessionId, child: 'w1', round: 1, verdict: null, merge: true, ws: x.ws.key, root: slashP(x.dir), target: 'dev', worktree: slashP(wt1), branch: 'worktree-w1', tip: G(wt1, 'rev-parse', 'HEAD') }, 'open'); // 확인을 맡길 때 기록한 병합 판정·브랜치·끝 커밋
     const cHeld = cu(b2, { childId: w2.sessionId, round: 1, verdict: 'decision', held: 'decision' });
     const cPass = cu(c, { childId: w1.sessionId, round: 1, verdict: 'pass' });
     const cFix = cu(d, { childId: w2.sessionId, round: 1, verdict: 'fix' });
@@ -720,4 +720,70 @@ test('P510 C3 병합 일 글의 지시: 지시서가 있으면 경로 한 줄(�
       assert.equal(s.includes('## 보고 합치기'), !!merge);
     } finally { await y.stop(); }
   }
+});
+
+// ---------- 다시 맡긴 일(리드 확인): 잠든 하위를 다시 판정하지 않는다 ----------
+test('P510 부모가 제 워크트리에 있고 하위가 잠들었다(지금 폴더 = 부모의 워크트리): 판정은 하위의 제 워크트리, merge go는 하위 브랜치의 병합 일(부모 알림이 아님)', async () => {
+  const x = await setup({ dir: repo({ merge: { review: true, target: 'dev' } }) }); // multitask처럼 합칠 브랜치를 적은 저장소(없으면 부모 워크트리의 브랜치가 합칠 브랜치다)
+  const { lead, w, wt } = x;
+  const pwt = path.join(x.dir, '.claude', 'worktrees', 'lead'); G(x.dir, 'worktree', 'add', '-q', '-b', 'worktree-lead', pwt, 'dev');
+  const pgit = { isRepo: true, isWorktree: true, cwd: slashP(pwt), root: slashP(pwt), branch: 'worktree-lead' };
+  Object.assign(lead, { cwd: pwt, git: pgit }); lead.rt.home = { path: slashP(pwt), branch: 'worktree-lead' };
+  let n = 0;
+  x.acts.merger = async (u) => { n++; if (n <= 2) return ['failed', '고칠 것 ' + n, 'worker']; G(x.dir, 'merge', '--no-ff', '-q', '-m', 'm', u.meta.branch); return ['ok', '합침 ' + G(x.dir, 'rev-parse', 'HEAD')]; };
+  try {
+    await assign(x, lead, w);
+    await until(() => x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 15000 });
+    // 잠든 하위: 띄운 폴더가 부모의 워크트리라 /exit 뒤 hook·git 기록이 그 폴더(링크 워크트리)다. 제 워크트리는 P412 rt.home
+    Object.assign(w, { cwd: pwt, git: { ...pgit } }); w.rt.cwd = slashP(pwt); w.rt.home = { path: slashP(wt), branch: 'worktree-w1' }; w.rt.sleep = { at: Date.now(), by: 'merge' };
+    assert.equal(MG.workCwd(w), slashP(wt), '잠든 하위의 판정 폴더는 제 워크트리');
+    const p = await x.b.branch.merger.planFor(w, x.units('merge_fix')[0]);
+    assert.equal(p.why, 'ok', '부모의 워크트리로 판정하지 않는다(parent_worktree가 아님)'); assert.equal(p.probe.branch, 'worktree-w1');
+    const held = x.units('merge')[1];
+    const g = await go(x, lead, { id: held.id, why: '그대로 합친다' });
+    assert.equal(g.path, 'merge', '부모 알림이 아니라 병합 일');
+    await mergeDone(x);
+    const mu = x.units('merge')[2];
+    assert.deepEqual([mu.meta.branch, mu.meta.tip, mu.meta.worktree.toLowerCase()], ['worktree-w1', held.meta.tip, slashP(wt).toLowerCase()]);
+    assert.ok(!x.toS(lead).some((d) => d.text.includes('붙잡힌 병합을 넘겼지만')));
+    assert.ok(G(x.dir, 'log', '--oneline', 'dev').includes('work w1'));
+  } finally { await x.stop(); }
+});
+test('P510 살아남은 변이 막기: 붙잡힘 글은 맡긴 세션이 열려 있어도 레인 관리자가 따로 있으면 관리자에게', async () => {
+  const x = await setup({ dir: repo({ merge: REVIEW }) });
+  const { lead, w, planId } = x;
+  const owner = x.add('owner'); x.store.db.prepare('UPDATE plans SET owner_session = ? WHERE plan_id = ?').run(owner.sessionId, planId);
+  x.acts.merger = async () => ['failed', '고칠 것', 'worker'];
+  try {
+    await assign(x, lead, w, { plan: '개편' });
+    await until(() => x.toS(owner).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')), { timeoutMs: 15000 });
+    assert.ok(!x.toS(lead).some((d) => d.text.startsWith('[Atrium 보드] 병합에서 남은 것')));
+    assert.equal(x.units('merge')[1].meta.review.heldTo, owner.sessionId);
+  } finally { await x.stop(); }
+});
+test('P510 살아남은 변이 막기: 워크트리 밖으로 보이는 워커라도 돌아올 고칠 것이 있으면 merger는 idle로 닫지 않는다, 고칠 것을 받은 워커는 재우지 않는다', async () => {
+  const x = await setup({ dir: repo({ merge: REVIEW }) });
+  const { lead, w } = x;
+  x.acts.merger = async () => { x.b.branch.merger.pendingSleep.set(w.sessionId, 0); x.sleptBefore = x.b.slept.filter((z) => z.name === 'w1').length; return ['failed', '고칠 것', 'worker']; };
+  w.onText = async (t, s) => { if (t.includes('merger가 고칠 것을 보냈다')) { s.fixT = t; return; } if (t.includes('맡긴 일 u')) await x.U().doneVerb(s, { result: 'ok', text: '끝' }); };
+  try {
+    await assign(x, lead, w);
+    await until(() => w.fixT);
+    await until(() => x.b.summary(w).state === 'ready'); await tick(300);
+    assert.equal(x.b.slept.filter((z) => z.name === 'w1').length, x.sleptBefore, '고칠 것을 받은 워커는 재우지 않는다(병합 때 걸어 둔 재우기를 지운다)');
+    w.cwd = x.dir; // 워크트리 밖으로 보인다(openBranchWork가 세지 않는다)
+    const ms = x.merger();
+    assert.equal(x.b.branch.merger.openBranchWork(x.ws.key, ms), 0);
+    await until(() => x.b.summary(ms).state === 'ready');
+    assert.equal(await x.b.branch.merger.lifecycle(ms), null, '돌아올 고칠 것이 있다');
+    assert.ok(x.b.sessions.has(ms.sessionId) && !x.evs('merger_retire').length);
+  } finally { await x.stop(); }
+});
+test('P510 살아남은 변이 막기: 고칠 것으로 닫힌 병합의 원래 일은 고치는 중(held는 넘기거나 갈음되면 아님)', () => {
+  const u = { status: 'done' };
+  assert.equal(LW.unitLaneState(u, { status: 'failed', meta: { review: { verdict: 'fix' } } }), 'fixing');
+  assert.equal(LW.unitLaneState(u, { status: 'failed', meta: { review: { verdict: 'held', held: 'cap' } } }), 'held');
+  assert.equal(LW.unitLaneState(u, { status: 'failed', meta: { review: { verdict: 'held', held: 'cap', go: { at: 1 } } } }), 'failed');
+  assert.equal(LW.unitLaneState(u, { status: 'failed', meta: {} }), 'failed');
+  assert.equal(LW.unitLaneState({ status: 'open', origin: 'merge_fix' }, null), 'fixing');
 });
