@@ -29,7 +29,8 @@ import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince } from './transcript.mjs';
 import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
-import { boardLangOfBackend } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
+import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
+import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
 import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
@@ -67,7 +68,7 @@ import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, sta
 import { takesModel, modelIgnoredLine } from './harness-contract.mjs'; // P330 // P33: 호출자. P97: 실행 명령
 import { humanPrompt } from './decisions.mjs'; // P284: 터미널에 직접 친 글
 import { orchOf, orchPromptLines } from './orchestration.mjs'; // P296: 자체 오케스트레이션
-import { HARNESS_PROMPT, adapterOf, harnessResumable, harnessLaunch, writeLaunchFiles, codexSessionOf, agySessionOf, agyHomeOf, removeWrapperDir, hermesReasoningOf, reasoningIn, omoEffortOf, thinkingIn, piLike } from './harness.mjs'; // P299: Hermes 노력 수준. P329: omo 생각 수준·pi 계열
+import { harnessPrompt, adapterOf, harnessResumable, harnessLaunch, writeLaunchFiles, codexSessionOf, agySessionOf, agyHomeOf, removeWrapperDir, hermesReasoningOf, reasoningIn, omoEffortOf, thinkingIn, piLike } from './harness.mjs'; // P299: Hermes 노력 수준. P329: omo 생각 수준·pi 계열
 import { hermesHomeOf, hermesSessionOf, hermesLastAnswer, hermesUsageOf, hermesBusyOf, hermesProgressOf, omhHomeOf } from './hermes.mjs'; // P298: Hermes(+OMH) state.db 읽기 전용
 import { registerInnerReader } from './inner-work.mjs'; // P298: Hermes 바쁨 읽개
 import { registerProgressReader, registerKindProgress, ProgressWatcher } from './inner-progress.mjs'; // P300: 안 진행 읽개와 감시
@@ -219,7 +220,7 @@ export class Backend {
     this.tailscale = new TailscaleWatch({ port: cfg.port, log: (m) => this.log(m), onChange: (ts, info) => this.log(`tailscale: ${ts.status && ts.status.running ? 'running' : 'not running'}, hosts ${info ? info.hosts.length : tailscaleHosts(ts).length}${info && info.added.length ? ` +[${info.added.join(', ')}]` : ''}${info && info.removed.length ? ` -[${info.removed.join(', ')}]` : ''}${info ? `; ${info.why}` : ''}`) }); // P291: 바뀐 이름과 까닭
     this.web = new WebServer({ cfg, store: this.store, api: null, log: (m) => this.log(m), recentDirs: () => this.recentDirs(), tailscale: this.tailscale, settings: () => (this.features ? this.features.settings.get() : {}), wsName: (k) => workspaceNames(this.store.workspaces()).get(k) || null }); // P88: wsName = 푸시 알림의 프로젝트 이름
     this.phoneFeed = new PhoneFeed(); // P353
-    this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m) });
+    this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m), lang: () => boardLangOfBackend(this) }); // P422: lang
     this.web.api = this.api;
     this.api.phoneRoute = (e, d) => phoneRoute(this.phoneFeed, this, e, d); // P353: 휴대폰 연결이 받을 이벤트
     // P165: 음성 입력 중계(Soniox). 키는 SONIOX_API_KEY에서 백엔드만 읽는다. ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
@@ -345,14 +346,18 @@ export class Backend {
     this.branch.refreshSettings();
     clock.mark('know-usage-branch');
     // P4: 판 플러그인 폴더(판이 띄우는 Claude Code에 --plugin-dir로 넘긴다)
-    this.plugin = writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin'), ...this.branch.pluginExtra() });
+    // P418: 언어마다 한 벌(세션은 띄울 때의 언어 것을 받는다, pluginFor). ko는 옛 자리(<데이터>/plugin/atrium): P418 전에 띄운 세션(모두 한국어)의 이어 가기 명령이 그 경로를 쥐고 있다
+    this.plugins = { ko: writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin'), ...this.branch.pluginExtra('ko') }), en: writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin', 'en'), ...this.branch.pluginExtra('en') }) };
+    this.plugin = this.plugins.ko; // 옛 이름(시험·판 상태 backend.status)
     // P115: Claude Code 밖 하네스에 주는 것: 데이터 폴더 bin/의 atrium(그 세션의 PATH 앞)과 하네스와 상관없는 안내문 파일
     // P184: 하네스의 atrium은 데이터 폴더 bin/lib/에 둔 코드를 부른다(샌드박스 Codex가 판 코드 폴더를 읽지 못해도 데이터 폴더만 읽히면 된다)
     const hbin = path.join(cfg.dataDir, 'bin');
-    this.harnessFiles = writeHarnessFiles({ dir: path.join(cfg.dataDir, 'plugin'), binDir: hbin, bin: childShims({ script: path.join(hbin, 'lib', 'bin', 'atrium-child.mjs') }), lib: childBundle(), prompt: HARNESS_PROMPT });
+    this.harnessFiles = writeHarnessFiles({ dir: path.join(cfg.dataDir, 'plugin'), binDir: hbin, bin: childShims({ script: path.join(hbin, 'lib', 'bin', 'atrium-child.mjs') }), lib: childBundle(), prompt: harnessPrompt('ko') });
+    // P418: 영어 안내문 파일(같은 bin, 안내문만 <데이터>/plugin/en). 세션 언어로 고른다(harnessLaunchOf)
+    this.harnessFiles.promptFiles = { ko: this.harnessFiles.promptFile, en: writeHarnessFiles({ dir: path.join(cfg.dataDir, 'plugin', 'en'), binDir: hbin, prompt: harnessPrompt('en') }).promptFile };
     // P208: PowerShell·cmd가 cmd를 거치지 않게 실행 파일 꾸러미(atrium.exe)를 두 bin 폴더에 둔다(글이 바뀌었을 때만 csc로 빌드, 기다리지 않는다).
     //   단위 시험(node --test)은 빌드하지 않는다(cfg.shimExe로 켜고 끈다)
-    if (cfg.shimExe ?? !process.env.NODE_TEST_CONTEXT) this.shimExe = ensureShimExe({ dirs: [hbin, path.join(this.plugin.pluginDir, 'bin')], buildDir: path.join(cfg.dataDir, 'tmp', 'shim-build'), log: (m) => this.log(m) }).catch(() => null);
+    if (cfg.shimExe ?? !process.env.NODE_TEST_CONTEXT) this.shimExe = ensureShimExe({ dirs: [hbin, ...Object.values(this.plugins).map((p) => path.join(p.pluginDir, 'bin'))], buildDir: path.join(cfg.dataDir, 'tmp', 'shim-build'), log: (m) => this.log(m) }).catch(() => null);
     // P18: 데이터 폴더를 옮겼으면 --settings·--plugin-dir 경로가 바뀌었다. 이어 가기 인자를 다시 만든다
     if (this.migration && this.migration.data === 'moved') {
       let n = 0;
@@ -429,6 +434,7 @@ export class Backend {
     await this.worktrees.sync('start').catch((e) => this.log('worktree sync error', e.stack));
     clock.mark('worktrees');
     this.features = attachFeatures(this);
+    writeBoardLang(cfg, boardLangOfBackend(this)); // P422
     clock.mark('features');
     Object.assign(this.api.handlers, this.features.handlers);
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
@@ -483,6 +489,7 @@ export class Backend {
       if (nowAccepting !== wasAccepting) r.remote = this.web.accessChanged(nowAccepting); // P58: 원격 받기 끄기·켜기(끄면 붙은 원격 연결을 닫는다)
       const nowPasskey = this.web.passkeyOn();
       if (nowPasskey !== wasPasskey) r.passkey = this.web.passkeyChanged(nowPasskey); // P62: 패스키로 확인 켜기·끄기
+      writeBoardLang(this.cfg, boardLangOfBackend(this)); // P422: 사람 CLI가 따른다
       return r;
     };
 
@@ -1323,20 +1330,24 @@ export class Backend {
     return { sessionId: s.sessionId, settingsPath: s.settingsPath, permissionMode: s.permissionMode, model: s.model, effort: s.effort, extraArgs: s.extraArgs || [], startCommand: s.startCommand || '', ...(s.rt && s.rt.forkFrom && s.rt.forkFrom.convId ? { forkFrom: s.rt.forkFrom.convId } : {}), ...(withPlugin ? this.pluginFor(s) : {}) }; // P360: 갈라 연 세션은 대화 기록이 생기기 전이면 다시 갈라 연다(wakeArgs fresh → buildStartArgs)
   }
   // P296: 자체 오케스트레이션 세션의 판 안내문(그 세션의 지금 권한 범위: sub | free). Claude Code는 줄마다, 하네스는 한 줄. → { file, text } | null
+  // P418: 세션 언어(띄울 때 적은 값)의 글
+  sessionLang(s) { return sessionLangOf(s, this.boardLang()); }
   orchPrompt(s, scope = null) {
     if (!s || !s.orch) return null;
     const perm = !scope && this.branch && typeof this.branch.permFor === 'function' ? this.branch.permFor(s) : null;
     const sc = scope || (perm && perm.scope === 'sub' ? 'sub' : 'free');
-    const lines = orchPromptLines(sc);
+    const lines = orchPromptLines(sc, this.sessionLang(s));
     const text = (s.kind || 'claude') === 'claude' ? lines.join('\n') : lines.join(' ');
     const file = path.join(this.cfg.sessionsDir, `${s.sessionId}.orch-prompt.md`);
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text + '\n'); } catch (e) { this.log(`orch prompt write failed ${s.name}: ${e.message}`); return null; }
     return { file: slash(file), text, scope: sc };
   }
   // P296: 판 플러그인 값. 오케스트레이션 세션은 판 안내문만 그 세션의 것으로 바꾼다
+  // P418: 그 세션 언어의 플러그인(스킬·판 안내문). s가 없으면 판 언어
   pluginFor(s, scope = null) {
     const o = s && s.orch ? this.orchPrompt(s, scope) : null;
-    return o ? { ...this.plugin, systemPromptFile: o.file } : this.plugin;
+    const p = (this.plugins && this.plugins[s ? this.sessionLang(s) : this.boardLang()]) || this.plugin;
+    return o ? { ...p, systemPromptFile: o.file } : p;
   }
 
   // ---------- P115: Claude Code 밖 하네스(harness.mjs) ----------
@@ -1384,7 +1395,7 @@ export class Backend {
     const hsid = resume ? this.harnessSessionIdOf(s) : null;
     const rm = resume && (piLike(s.kind) || (s.kind === 'codex' && hsid)) ? resumeModel(s.kind, { model: plan.model || null }, this.modelNowFor(s)) : null;
     const orchP = s.orch ? this.orchPrompt(s) : null; // P296: 오케스트레이션 세션은 그 세션의 안내문(허용 동사만)
-    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: hf.promptFile, text: HARNESS_PROMPT } : null, boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
+    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: (hf.promptFiles && hf.promptFiles[this.sessionLang(s)]) || hf.promptFile, text: harnessPrompt(this.sessionLang(s)) } : null, /* P418: 세션 언어의 안내문 */ boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
   }
   // 그 패널에 판의 줄로 하네스를 띄운다(hc: terminal.run의 env). 이어 가기·되살리기·다시 열기가 함께 쓴다
   async startHarness(s, { resume = false, why = 'start', name = s.agentName } = {}) {
@@ -1950,7 +1961,7 @@ export class Backend {
     const effortPlan = p.effort && plan.kind !== 'claude' && plan.kind !== SHELL ? effortArgsOf(plan.kind, String(p.effort), plan.args || []) : null;
     if (effortPlan && effortPlan.applied) plan.args = effortPlan.args;
     // P330: 받지 않는 노력 수준·모델은 빼고 판 로그와 응답에 한 줄(조용히 버리지 않는다)
-    const effortNote = effortPlan && effortPlan.ignored ? effortIgnoredLine(plan.kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : String(p.effort), effortPlan.why || null) : null;
+    const effortNote = effortPlan && effortPlan.ignored ? effortIgnoredLine(plan.kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : String(p.effort), effortPlan.why || null, boardLangOfBackend(this)) : null;
     if (effortNote) this.log(`effort dropped (${plan.kind}): ${effortNote}`);
     const modelNote = plan.model && plan.kind !== 'claude' && plan.kind !== SHELL && !takesModel(plan.kind, plan.startCommand || '') ? modelIgnoredLine(plan.kind, plan.model) : null;
     if (modelNote) { this.log(`model dropped (${plan.kind}): ${modelNote}`); plan.model = null; }
@@ -2013,7 +2024,7 @@ export class Backend {
         if (env) extra.env = { ...env, ...(extra.env || {}) }; // P33: 호출자의 환경 변수. 판의 값이 이긴다
         settingsPath = writeSessionSettings({ file: path.join(this.cfg.sessionsDir, `${sessionId}.json`), hookUrl: this.hookUrl, token: hookToken, sessionId, timeoutSec: this.cfg.hookTimeoutSec, ...extra });
         trust = predictTrust(cwd, this.cfg.claudeJson);
-        const launch = { sessionId, settingsPath, permissionMode, model, effort, extraArgs, worktree: p.worktree || null, ...(p.forkFrom ? { forkFrom: p.forkFrom.convId } : {}), ...this.pluginFor(orch ? { sessionId, name, kind, orch } : null, orchScope) }; // P296. P360: 갈라 열기(--resume <원래> --fork-session --session-id <새 ID>)
+        const launch = { sessionId, settingsPath, permissionMode, model, effort, extraArgs, worktree: p.worktree || null, ...(p.forkFrom ? { forkFrom: p.forkFrom.convId } : {}), ...this.pluginFor({ sessionId, name, kind, orch, lang: this.boardLang() }, orchScope) }; // P418: 띄울 때의 판 언어 플러그인. P296. P360: 갈라 열기(--resume <원래> --fork-session --session-id <새 ID>)
         args = buildStartArgs(launch);
         resumeArgv = buildResumeArgv({ claudeCommand: this.cfg.claudeCommand, startCommand, ...launch });
       }

@@ -12,6 +12,11 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { BACKEND_ROOT, envVar } from './config.mjs';
 import * as U from './update.mjs';
+import { boardLangOfBackend, langOf } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/update.mjs';
+
+const t = makeT(TEXTS, 'update');
 
 export const CHECK_EVERY_MS = 6 * 3600 * 1000; // 몇 시간마다
 export const FIRST_CHECK_MS = 20000; // 뜬 뒤 이만큼 기다렸다가 처음 확인한다(창을 켤 때)
@@ -30,8 +35,10 @@ export function relaunchArgsOf(args, profile) {
 }
 
 export class Updater {
-  constructor(b, { fetchJson = U.httpGetJson, prepare = U.prepareRelease, verify = U.verifyRoot, spawnSwap = null, exit = (code) => process.exit(code), codeRoot = path.resolve(BACKEND_ROOT, '..'), env = process.env, checkMs, firstCheckMs, leaveWaitMs = LEAVE_WAIT_MS, timers = true } = {}) {
-    this.b = b; this.fetchJson = fetchJson; this.prepare = prepare; this.verify = verify; this.exit = exit; this.leaveWaitMs = leaveWaitMs;
+  constructor(b, { fetchJson = U.httpGetJson, prepare = U.prepareRelease, verify = U.verifyRoot, spawnSwap = null, exit = (code) => process.exit(code), codeRoot = path.resolve(BACKEND_ROOT, '..'), env = process.env, checkMs, firstCheckMs, leaveWaitMs = LEAVE_WAIT_MS, timers = true, lang = null } = {}) {
+    this.b = b;
+    // P422: 오류·확인 글의 언어. lang(값 또는 함수)을 주지 않으면 판 설정 language(en 기본)
+    this.langOpt = lang; this.fetchJson = fetchJson; this.prepare = prepare; this.verify = verify; this.exit = exit; this.leaveWaitMs = leaveWaitMs;
     this.spawnSwap = spawnSwap || ((file, job) => this.defaultSpawnSwap(file, job));
     this.codeRoot = codeRoot;
     this.dir = U.installDirOf(env);
@@ -68,6 +75,7 @@ export class Updater {
       return r;
     } catch (e) { this.log(`prune on start failed ${e.message}`); return { error: e.message }; }
   }
+  lang() { try { const v = typeof this.langOpt === 'function' ? this.langOpt() : this.langOpt; return v ? langOf(v) : boardLangOfBackend(this.b); } catch { return 'en'; } }
   stop() { clearTimeout(this.firstTimer); clearTimeout(this.pruneTimer); clearInterval(this.timer); for (const t of this.resultTimers || []) clearTimeout(t); }
   log(...a) { const line = `${new Date().toISOString()} ${a.join(' ')}`; try { fs.mkdirSync(path.dirname(this.logFile), { recursive: true }); fs.appendFileSync(this.logFile, line + '\n'); } catch {} }
 
@@ -115,7 +123,7 @@ export class Updater {
   async fetchRecord(channel) {
     const rec = { channel, checkedAt: null, latest: null, error: null };
     try {
-      rec.latest = await U.fetchLatest(this.fetchJson, this.apiUrl, channel);
+      rec.latest = await U.fetchLatest(this.fetchJson, this.apiUrl, channel, this.lang());
       if (!rec.latest) rec.error = 'no_release';
     } catch (e) { rec.error = e.code === 'no_release' ? 'no_release' : String(e.message || e).slice(0, 300); }
     rec.checkedAt = Date.now();
@@ -156,9 +164,10 @@ export class Updater {
 
   guard(c) {
     if (c && c.auth && c.auth.kind !== 'local') throw apiError('forbidden', 'only the board on this PC can update');
-    const ok = U.installAllowed(this.b.cfg, this.dir);
+    const lang = this.lang();
+    const ok = U.installAllowed(this.b.cfg, this.dir, lang);
     if (!ok.ok) throw apiError(ok.reason, ok.message);
-    if (this.job && this.job.phase !== 'failed') throw apiError('update_busy', '업데이트가 이미 진행 중입니다');
+    if (this.job && this.job.phase !== 'failed') throw apiError('update_busy', t(lang, 'busy'));
   }
   setJob(patch) { this.job = { ...(this.job || {}), ...patch, at: Date.now() }; this.broadcast(); }
 
@@ -175,8 +184,8 @@ export class Updater {
       const m = this.meta();
       rel = this.fresh(m) ? m.latest : null;
     }
-    if (!v.available || !rel) throw apiError('no_update', `새 버전이 없습니다(지금 ${v.current.version}, ${v.channel} 채널)`);
-    if (!p.confirm) return { needsConfirm: true, to: v.latest.tag, channel: v.channel, message: `${v.latest.tag}로 업데이트합니다(${v.channel} 채널). 준비가 끝나면 백엔드와 창이 다시 뜹니다. 세션은 그대로 이어집니다.` };
+    if (!v.available || !rel) throw apiError('no_update', t(this.lang(), 'noUpdate', { current: v.current.version, channel: v.channel }));
+    if (!p.confirm) return { needsConfirm: true, to: v.latest.tag, channel: v.channel, message: t(this.lang(), 'confirm', { tag: v.latest.tag, channel: v.channel }) };
     this.job = null;
     this.setJob({ kind: 'update', phase: 'prepare', step: 'download', to: rel.tag, error: null, startedAt: Date.now() });
     this.runUpdate(rel).catch(() => {});
@@ -186,7 +195,7 @@ export class Updater {
     this.log(`update start ${this.running.version} → ${rel.tag}`);
     try {
       const protocol = this.b.termCompat && this.b.termCompat.ok ? this.b.termCompat.protocol : null;
-      const r = await this.prepare({ dir: this.dir, release: rel, apiUrl: this.apiUrl, protocol, step: (step, d) => { this.log(`step ${step}${d ? ` ${JSON.stringify(d)}` : ''}`); this.setJob({ step, part: null, bytes: null, ...(d || {}) }); }, log: (l) => this.log(l) });
+      const r = await this.prepare({ dir: this.dir, release: rel, apiUrl: this.apiUrl, protocol, lang: this.lang(), step: (step, d) => { this.log(`step ${step}${d ? ` ${JSON.stringify(d)}` : ''}`); this.setJob({ step, part: null, bytes: null, ...(d || {}) }); }, log: (l) => this.log(l) });
       await this.prefetchHc(r.root);
       await this.swap({ kind: 'update', toRoot: r.root, to: { tag: rel.tag, version: rel.version }, currentAfter: { current: rel.tag, switchedAt: Date.now() } });
     } catch (e) {
@@ -232,7 +241,7 @@ export class Updater {
       currentBefore: U.readCurrent(this.dir), currentAfter,
       waitPids: [process.pid, ...this.leaving.map((x) => x.pid).filter(Boolean)], oldBackendPid: process.pid,
       relaunch: this.leaving.length > 0, relaunchArgs: (this.leaving.find((x) => x.args.length) || { args: [] }).args,
-      healthMs: this.healthMs, nodePath: process.execPath, profileArgv: this.b.cfg.profile === 'dev' ? ['--dev'] : [], logFile: this.logFile,
+      healthMs: this.healthMs, nodePath: process.execPath, lang: this.lang(), profileArgv: this.b.cfg.profile === 'dev' ? ['--dev'] : [], logFile: this.logFile,
     };
     const file = path.join(this.dir, U.JOB_FILE);
     fs.mkdirSync(this.dir, { recursive: true });

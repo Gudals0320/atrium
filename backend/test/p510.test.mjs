@@ -51,7 +51,8 @@ const commit = (wt, file, text) => { fs.writeFileSync(path.join(wt, file), text)
 
 // ---------- 가짜 판 ----------
 // bot(cu, s, text) → { result, text, to?, records? } | null(닫지 않음): 검증 봇이 확인 일을 받으면 하는 일. merge: 병합 봇이 합칠 때 진짜 git merge
-async function board({ m = M, dir = repo(), settings = { mergerMode: 'on' }, spawnFail = null, kinds = null, realOrder = false, store: store0 = null } = {}) {
+async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', language: 'ko' }, // P421: 옛 한국어 글(7f5e33e4 바이트 비교 포함)은 한국어 판
+   spawnFail = null, kinds = null, realOrder = false, store: store0 = null } = {}) {
   const store = store0 || new m.Store(path.join(tmp('mtask-p510db-'), 'board.db'));
   const ws = await m.workspaceOf(dir);
   try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}

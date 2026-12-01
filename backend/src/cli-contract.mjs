@@ -60,6 +60,7 @@
 // P510: merge 동사(go: merger가 붙잡은 병합을 맡긴 세션·레인 관리자가 보지 않고 합치게), child·prompt --brief·--no-review, done --to worker(보고 합치기 병합 일에서만),
 //   done 응답의 review 칸, item·items의 brief 칸, items 병합 칸의 state fixing·held와 check·held·skip 칸을 더했다(더하기만이라 그대로)
 // 16(P509·P510): P509가 plan의 bound·stop·propose 낱말, status --why, plan 응답의 weakened·staleAgree 칸을 걷었다(레인 계약 덩이). P510의 검증 봇 걷기와 한 번에 올린다(둘 다 dev에만 있던 것)
+import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규칙 한 줄(KNOW_RULE 등)은 언어별 사전에. 아래 상수 이름은 한국어 판
 export const CONTRACT_VERSION = 16;
 // P284: 결정 카드의 상한(질문·보기·맥락 글자 수, 보기 수, 세션당 열린 카드, 사람의 답 글자 수)
 export const ASK_QUESTION_MAX = 300;
@@ -78,8 +79,8 @@ export const TODO_NOTE_MAX = 300; // 사람의 확인 메모
 export const NEWS_LOG_MAX = 300;
 export const NEWS_LINES = 20;
 // P204: 동료에게 보낼 때와 안 보낼 때(한 원본. 스킬·help·관계 알림·띄움 답이 이 글을 쓴다. 판 안내문은 짧은 PEER_RULE_SHORT)
-export const PEER_RULE = '동료에게 `atrium prompt`로 보내는 것은 다섯 경우뿐이다: (1) 상대만 답하거나 정할 수 있는 질문, (2) 일·소유권 넘기기나 받기(넘길 때는 지금 상태와 다음 할 일을 함께), (3) 내 변경이 상대가 맡은 것(파일·설계·결정)이나 상대가 지금 하는 일을 깨거나 바꿀 때(바꾸기 전에), (4) 상대가 기다리는 답, (5) 사람이 전하라고 할 때. 끝날 때마다 결과 보고, 진행 알림, "받았다/알겠다" 답장, 상대 일과 상관없는 일은 보내지 않는다. 한 일은 보드가 동료 소식에 남긴다: 상대 일과 닿는 일을 시작할 때, 상대에게 묻기 전, 일을 넘겨받을 때 `atrium news`로 본다(남길 결정은 `atrium log "<한 줄>"`).';
-export const PEER_RULE_SHORT = '동료에게는 다섯 경우(상대만 답할 질문, 일 넘기기·받기, 상대 일을 깨기 전, 기다리는 답, 사람이 시킨 전달)만 보내고 결과 보고·진행·답장은 안 보낸다. 최신 상태는 `atrium news`';
+export const PEER_RULE = briefText('ko', 'peerRule'); // P418: 글은 texts/brief.mjs(언어별 briefText(lang, 'peerRule')). 이 이름은 한국어 판
+export const PEER_RULE_SHORT = briefText('ko', 'peerRuleShort');
 
 // out: --json일 때 result의 주요 칸. 사람이 읽는 출력(--json 없음)은 같은 내용의 글이다
 export const VERBS = [
@@ -138,14 +139,14 @@ export const WAIT_STATUS = ['done', 'idle', 'waiting', 'timeout', 'failed', 'unc
 export const REVIVE_RULE = '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만).';
 // P364: 막혔을 때 스스로 찾기(판 안내문·help·스킬이 같은 뜻. 하네스 안내문은 큰따옴표 없는 꼴)
 // P368: 시작할 때 한 번 찾고 막히면 다시(사용자 결정 2026-11-26: 시작 전에 찾은 쪽이 같은 품질에 시간·토큰을 약 15% 덜 썼다)
-export const KNOW_RULE = '시작할 때 네가 건드릴 부분을 `atrium know "<물음>"`로 한 번 찾고, 막히면 다시 찾는다(위치와 짧은 발췌, 필요한 파일만 연다).';
-export const KNOW_RULE_PLAIN = '시작할 때 네가 건드릴 부분을 `atrium know <따옴표로 묶은 물음>`로 한 번 찾고, 막히면 다시 찾는다(위치와 짧은 발췌, 필요한 파일만 연다).';
+export const KNOW_RULE = briefText('ko', 'knowRule');
+export const KNOW_RULE_PLAIN = briefText('ko', 'knowRulePlain');
 // P368: 맡기는 쪽(판·하네스 안내문, help, 스킬). 자체 오케스트레이션 하네스에는 주지 않는다(판이 하위를 주지 않는다). 줄바꿈·큰따옴표 없음
-export const KNOW_HINT_RULE = '하위에게 맡기기 전에 그 일이 건드릴 부분을 `atrium know`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트로 적는다.';
+export const KNOW_HINT_RULE = briefText('ko', 'knowHintRule');
 // P396(p390 5.6): 나중에 다시 볼 일은 세션 안 예약 대신 판 예약으로(판 안내문은 큰따옴표 꼴, 하네스 안내문은 큰따옴표 없는 꼴)
-export const SCHEDULE_RULE = '나중에 다시 볼 일(원격 작업 끝, 리마인드)은 세션 안 예약 대신 `atrium schedule "<글>" --in 2h`로 건다(판이 그때 너를 깨워 넣는다).';
-export const SCHEDULE_RULE_PLAIN = '나중에 다시 볼 일(원격 작업 끝, 리마인드)은 세션 안 예약 대신 `atrium schedule <따옴표로 묶은 글> --in 2h`로 건다(판이 그때 너를 깨워 넣는다).';
-export const REVIVE_RULE_SHORT = '사람이 세션 이름·ID로 되살리거나 SDK로 갈라 열라고 할 때만 `atrium revive`·`atrium fork`.'; // 판·하네스 안내문의 짧은 꼴
+export const SCHEDULE_RULE = briefText('ko', 'scheduleRule');
+export const SCHEDULE_RULE_PLAIN = briefText('ko', 'scheduleRulePlain');
+export const REVIVE_RULE_SHORT = briefText('ko', 'reviveRuleShort'); // 판·하네스 안내문의 짧은 꼴
 export const RELATION_HELP = [
   '띄울 때 관계를 고른다: 사용자가 협력·동료·같이·파트너·나란히를 말하면 --peer(동료: 같은 위계, 사람에게 직접 답해도 된다). 워커·하위·맡겨·나눠·병렬을 말하면 기본(하위 워커: 끝나면 atrium done으로 너에게 보고, child-kill로 함께 꺼진다). 그 밖에는 첫 지시와 역할 이름으로 판단한다(같은 수준의 다른 일을 맡은 상대면 동료, 네 일의 한 조각이면 하위). 나중에 바꾸기: atrium relate <이름> sub|peer|none|auto.',
   PEER_RULE, // P204

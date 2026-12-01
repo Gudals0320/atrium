@@ -119,7 +119,8 @@ test('끔: 코드로 짝 맺으면 패스키 등록 없이 기기와 세션 쿠�
     const ok = log.find((e) => e.event === 'pair.ok');
     assert.equal(ok.passkey, false); assert.equal(ok.via, 'code'); assert.equal(ok.node, 'laptop-a');
     assert.ok(!log.some((e) => e.event === 'pair.grant'));
-    assert.match(formatLogEntry(ok), /패스키 없이/);
+    assert.match(formatLogEntry(ok, 'ko'), /패스키 없이/);
+    assert.match(formatLogEntry(ok), /Paired .*via=code  no passkey/);
     // 기록 파일에 비밀(세션 ID)이 없다
     b.web.remoteLog.flush();
     assert.ok(!fs.readFileSync(path.join(b.dir, 'remote-log.jsonl'), 'utf8').includes(a.cookie.split('=')[1]));
@@ -285,7 +286,8 @@ test('켬 → 끔: 살아 있는 세션은 끔의 수명으로 늘어나고 쿠�
     assert.equal(r.settings.remotePasskey, false); assert.equal(r.passkey.closed, 0);
     await wait(30);
     const offLine = (await wsCall(local.ws, 'remote.log', { limit: 50 })).result.entries.find((e) => e.event === 'passkey.off');
-    assert.ok(offLine); assert.match(formatLogEntry(offLine), /패스키 인증 사용 안 함/);
+    assert.ok(offLine); assert.match(formatLogEntry(offLine, 'ko'), /패스키 인증 사용 안 함/);
+    assert.match(formatLogEntry(offLine), /Passkey check off/);
     // 12시간·끊긴 30분이 지나도 살아 있다
     b.clock.off = 40 * DAY; b.web.sweepSessions();
     const m = await me(b, a.cookie);
@@ -341,7 +343,8 @@ test('설정은 이 PC만 바꾼다: 기기가 remotePasskey를 바꾸면 forbid
     // remote.status: passkey 값, 진단 줄
     let s = (await wsCall(local.ws, 'remote.status', {})).result;
     assert.equal(s.passkey, false); assert.ok(s.checks.some((c) => c.id === 'passkey_off' && c.level === 'ok'));
-    assert.match(checkText(s.checks.find((c) => c.id === 'passkey_off'), b.port), /꺼짐/);
+    assert.match(checkText(s.checks.find((c) => c.id === 'passkey_off'), b.port, 'ko'), /꺼짐/);
+    assert.match(checkText(s.checks.find((c) => c.id === 'passkey_off'), b.port), /Passkey check is off/);
     await wsCall(local.ws, 'settings.set', { remotePasskey: true });
     s = (await wsCall(local.ws, 'remote.status', {})).result;
     assert.equal(s.passkey, true); assert.ok(s.checks.some((c) => c.id === 'passkey_on'));

@@ -152,7 +152,8 @@ test('P375 장부 지킴: 안내문 해시가 바뀌었는데 장부에 줄이 �
   const problems = ledgerProblems();
   assert.deepEqual(problems, [], problems.join('\n'));
   const cur = briefHashes();
-  assert.deepEqual(Object.keys(cur), ['board', 'harness', 'orch-sub', 'orch-sub-plain', 'orch-free', 'orch-free-plain']);
+  const KO6 = ['board', 'harness', 'orch-sub', 'orch-sub-plain', 'orch-free', 'orch-free-plain'];
+  assert.deepEqual(Object.keys(cur), [...KO6, ...KO6.map((k) => k + '-en')]); // P418: 영어 꼴은 -en 이름으로(세션 언어는 바뀌지 않는다)
   assert.equal(cur.board, promptHash(BOARD_SYSTEM_PROMPT));
   assert.equal(cur['orch-sub'], promptHash(orchPromptLines('sub').join('\n')));
   // 흉내: 판 안내문이 바뀌고 장부에 줄이 없다 → 무엇을 할지 말하며 실패

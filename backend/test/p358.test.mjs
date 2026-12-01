@@ -24,10 +24,18 @@ test('요약: 기기·화면마다 마지막 배치 값, 표에 화면별 줄', 
   const s = errorSummary(entries);
   assert.equal(s.layout.iphone.lay.sc, 'kb', '기기마다 마지막(P355 그대로)');
   assert.deepEqual(Object.keys(s.layoutBy.iphone), ['home', 'session', 'kb']);
-  const text = formatErrors(s);
+  const text = formatErrors(s, { lang: 'ko' });
   assert.match(text, /배치\(iphone, 홈, [^)]*\): .*높이 뿌리 852 · html 852 · body 852 \(화면 높이로 늘림\)/);
   assert.match(text, /배치\(iphone, 세션 화면, [^)]*\): .*html 793 · body 793/);
   assert.match(text, /배치\(iphone, 키보드 열림, [^)]*\): .*키보드 열림/);
   assert.match(text, /배치\(old, [^)]*\): 창 390x844/, '화면 이름이 없는 옛 기록은 한 줄');
-  assert.doesNotMatch(layLabel({ iw: 1 }), /높이 뿌리/);
+  assert.doesNotMatch(layLabel({ iw: 1 }, 'ko'), /높이 뿌리/);
+  // P422: 영어 판(기본)
+  const en = formatErrors(s);
+  assert.match(en, /Layout \(iphone, home, [^)]*\): .*height root 852 · html 852 · body 852 \(stretched to screen height\)/);
+  assert.match(en, /Layout \(iphone, session screen, [^)]*\): .*html 793 · body 793/);
+  assert.match(en, /Layout \(iphone, keyboard open, [^)]*\): .*keyboard open/);
+  assert.match(en, /Layout \(old, [^)]*\): window 390x844/);
+  assert.doesNotMatch(en, /[가-힣]/);
+  assert.doesNotMatch(layLabel({ iw: 1 }), /height root/);
 });

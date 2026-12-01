@@ -13,6 +13,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = [path.join(ROOT, 'src', 'renderer'), path.resolve(ROOT, '..', 'backend', 'src'), path.join(ROOT, 'scripts', 'build.mjs')];
 const DIST = path.join(ROOT, 'dist', 'renderer.js');
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+// P422: 콘솔 글은 OS 언어로(판 설정을 읽지 못한다). ko로 시작하면 한국어(P422 전 글 그대로), 그 밖은 영어
+const KO = (() => { try { return /^ko\b/i.test(Intl.DateTimeFormat().resolvedOptions().locale); } catch { return false; } })();
+const T = KO
+  ? { noElectron: (f) => `Electron이 없다: ${f}\napp 폴더에서 npm install을 먼저 한다`, started: (name, pid, built) => `${name} 창을 띄웠다(pid ${pid}${built ? ', 빌드함' : ''})` }
+  : { noElectron: (f) => `Electron not found: ${f}\nRun npm install in the app folder first`, started: (name, pid, built) => `Started the ${name} window (pid ${pid}${built ? ', rebuilt' : ''})` };
 
 function newest(p) {
   let st;
@@ -38,8 +43,8 @@ if (dry) {
   console.log(JSON.stringify({ build, exe: ELECTRON, args, cwd: ROOT, profile: cfg.profile, terminalSession: cfg.terminalSession, port: cfg.port, dataDir: cfg.dataDir, appUserData: envVar('APP_USERDATA') || null }, null, 2));
   process.exit(0);
 }
-if (!fs.existsSync(ELECTRON)) { console.error(`Electron이 없다: ${ELECTRON}\napp 폴더에서 npm install을 먼저 한다`); process.exit(1); }
+if (!fs.existsSync(ELECTRON)) { console.error(T.noElectron(ELECTRON)); process.exit(1); }
 if (build) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit' });
 const child = spawn(ELECTRON, args, { cwd: ROOT, env: cleanEnv(), detached: true, stdio: 'ignore', windowsHide: false });
 child.unref();
-console.log(`${APP_NAME} 창을 띄웠다(pid ${child.pid}${build ? ', 빌드함' : ''})`);
+console.log(T.started(APP_NAME, child.pid, build));

@@ -90,6 +90,6 @@ test('P313 사전: 에이전트 탭·병합·칸 이름이 두 사전에, "합�
 test('P313 판 설정 풀이와 판 알림 글에 "합치기"가 남지 않음', async () => {
   for (const [k, v] of Object.entries(SETTINGS)) assert.ok(!/합치기/.test(v.label || ''), k);
   const m = await import('../../backend/src/merger.mjs');
-  assert.ok(!/합치기/.test(m.MERGE_CHILD_TAIL));
-  assert.match(m.MERGE_CHILD_TAIL, /병합을 merger에게 맡긴다/);
+  assert.ok(!/합치기/.test(m.MERGE_CHILD_TAIL.ko)); // P421: 하위 세션 언어별 두 벌
+  assert.match(m.MERGE_CHILD_TAIL.ko, /병합을 merger에게 맡긴다/);
 });

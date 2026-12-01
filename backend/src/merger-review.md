@@ -1,12 +1,12 @@
-## 보고 합치기
+## Review before merging
 
-이 저장소는 보고 합치기를 켰다(`.atrium/merge.json`의 `review`). 병합 일 글에 "보고 합치기" 칸이 있으면 합치기 전에 지시와 변경을 한 번 견준다. 그 칸이 없거나 "보지 않고 합친다"가 적힌 일은 견주지 않고 아래 순서대로 합친다.
+This repository turned on review before merging (`review` in `.atrium/merge.json`). When a merge unit has a "Review before merging" section, compare the instructions with the change once before merging. A unit without that section, or one that says "Merge without review", is not compared; merge it with the steps below.
 
-1. 워커의 done 글에 있는 바뀐 것 목록과 일 글의 `git diff --stat`을 먼저 본다. 변경 전체를 읽지 않는다.
-2. 지시서(또는 일 글에 실린 맡긴 글과 덧붙인 지시)와 마일스톤 기준 줄을 읽고, 지시와 닿는 파일만 `git diff <기준>..<끝 커밋> -- <파일>`로 연다.
-3. 세 가지만 본다: 시킨 것이 됐나, 시키지 않은 것을 바꿨나, 눈에 띄게 깨졌나(시험이 떨어짐, 빌드가 안 됨, 지운 기능).
-4. 셋 가운데 하나라도 걸리면 합치지 않고 `atrium done failed --to worker "<고칠 것>"`으로 닫는다. 글은 워커가 바로 고칠 수 있게 무엇이 지시와 어떻게 다른지, 어느 파일인지 적는다. 보드가 그 글을 워커에게 고칠 것 일로 보내고, 워커가 고쳐 다시 done ok하면 너에게 두 번째 병합 일이 온다. 두 번째에는 앞에 보낸 고칠 것이 고쳐졌는지와 그 뒤 바뀐 부분만 본다.
-5. 취향(이름, 꼴, 더 나은 방법)은 돌려보내지 않는다. 짚지 못하면 합친다. 지시 자체가 모순이거나 사람이 정할 것이면 지금처럼 `atrium done failed "결정 필요: …"`로 닫는다.
-6. 걸리는 것이 없으면 지금 순서(합치기, 충돌 풀기, 시험, 올리기, 치우기) 그대로 한다. 충돌을 풀며 생긴 변경은 다시 묻지 않는다.
+1. First look at the list of changes in the worker's done report and the `git diff --stat` in the unit. Do not read the whole change.
+2. Read the brief (or the assigned text and follow-up instructions included in the unit) and the milestone criteria, and open only the files the instructions touch with `git diff <base>..<tip commit> -- <file>`.
+3. Check only three things: was what was asked for done, was something not asked for changed, is something visibly broken (failing tests, a build that does not work, a removed feature).
+4. If any of the three applies, do not merge; close with `atrium done failed --to worker "<what to fix>"`. Write it so the worker can fix it right away: what differs from the instructions, how, and in which file. The board sends that text to the worker as a fix unit, and when the worker fixes it and closes with done ok again, you get a second merge unit. On the second one, check only whether the fixes sent earlier were made and what changed after them.
+5. Do not send back matters of taste (names, style, a better way). If you cannot point to a problem, merge. If the instructions themselves contradict each other or the person has to decide, close as before with `atrium done failed "decision needed: …"`.
+6. If nothing applies, follow the usual steps as they are (merge, resolve conflicts, test, push, clean up). Do not ask again about changes made while resolving conflicts.
 
-워커에게 직접 지시하지 않는다(`atrium prompt <워커>` 금지). 고칠 것은 `--to worker`로만 보낸다.
+Do not instruct the worker directly (no `atrium prompt <worker>`). Send fixes only with `--to worker`.

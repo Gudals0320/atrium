@@ -9,6 +9,10 @@
 // P97: 호출자에 실행 명령(startCommand, 예: 래퍼 명령 `mywrap claude`)을 둔다. 비우면 그 하네스의 명령. P115: 모든 에이전트 하네스. 판은 그 명령 뒤에 판의 인자를 붙여
 //      터미널에 띄운다(hc 어댑터 startAgent). 이어 가기·되살리기·워크트리·하위 세션도 같은 실행 명령이다.
 //      명령줄 붙여 넣기(parseCommandLine)는 한 줄(여러 줄도)을 하네스·실행 명령·모델·옵션·추가 인자·환경 변수로 나눈다. 판이 모르는 명령이면 명령 한 줄 호출자다.
+import { textError } from './text-error.mjs'; // P422: 오류 글 사전
+import { makeT } from './texts/index.mjs';
+import { TEXTS as LAUNCHER_TEXTS } from './texts/launchers.mjs';
+const tL = makeT(LAUNCHER_TEXTS, 'launchers');
 import crypto from 'node:crypto';
 import { normalizeOrchFields, ORCH_DEFAULTS } from './orchestration.mjs'; // P296
 import fs from 'node:fs';
@@ -99,7 +103,8 @@ export function modelWarning(l, harnesses) {
   return unlistedModel(l.model, { models: h.models, hidden: h.hiddenModels || [] }) ? { key: 'launcherModels.unlisted', vars: { harness: h.label, model: l.model } } : null;
 }
 
-const err = (code, message, key, vars = {}) => Object.assign(new Error(message), { code, key: `launchers.err.${key}`, vars });
+// P422: 글은 사전(texts/launchers.mjs의 text 열쇠), 판 API가 판 언어로 짓는다. 창 열쇠는 launchers.err.<key>. textVars는 글에만 쓰는 값(없으면 vars)
+const err = (code, text, key, vars = {}, textVars = vars) => textError(code, `launchers.${text}`, textVars, `launchers.err.${key}`, vars);
 
 // 추가 인자 나누기. P205: 공백으로 나누되 따옴표를 안다: '...'는 글자 그대로, "..."는 안에서 \" \\만 이스케이프.
 // 따옴표 밖의 역슬래시는 글자 그대로 둔다(Windows 경로 C:\x\y가 그대로). 따옴표가 없는 옛 인자는 예전과 같이 나뉜다
@@ -137,16 +142,16 @@ export const defaultPermission = (harness) => (harness === 'agy' ? 'bypassPermis
 export function normalizeEnv(v) {
   let pairs = [];
   if (v == null || v === '') pairs = [];
-  else if (typeof v === 'string') pairs = v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('='); if (i < 1) throw err('bad_request', `환경 변수는 이름=값: ${l.slice(0, 40)}`, 'envLine', { line: l.slice(0, 40) }); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; });
+  else if (typeof v === 'string') pairs = v.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('='); if (i < 1) throw err('bad_request', 'envLine', 'envLine', { line: l.slice(0, 40) }); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; });
   else if (typeof v === 'object' && !Array.isArray(v)) pairs = Object.entries(v);
-  else throw err('bad_request', '환경 변수 형식', 'envLine', { line: String(v).slice(0, 40) });
-  if (pairs.length > ENV_MAX) throw err('bad_request', `환경 변수는 ${ENV_MAX}개까지`, 'envMany', { max: ENV_MAX });
+  else throw err('bad_request', 'envFormat', 'envLine', { line: String(v).slice(0, 40) });
+  if (pairs.length > ENV_MAX) throw err('bad_request', 'envMany', 'envMany', { max: ENV_MAX });
   const out = {};
   for (const [k, raw] of pairs) {
     const val = String(raw ?? '');
-    if (!ENV_NAME_RE.test(k)) throw err('bad_request', `환경 변수 이름: ${k}`, 'envName', { name: String(k).slice(0, 40) });
-    if (RESERVED_ENV.test(k)) throw err('bad_request', `보드가 정하는 환경 변수: ${k}`, 'envReserved', { name: k });
-    if (val.length > ENV_VALUE_MAX || CTRL_RE.test(val)) throw err('bad_request', `환경 변수 값(${k}): 한 줄, ${ENV_VALUE_MAX}자까지`, 'envValue', { name: k, max: ENV_VALUE_MAX });
+    if (!ENV_NAME_RE.test(k)) throw err('bad_request', 'envName', 'envName', { name: String(k).slice(0, 40) }, { name: k });
+    if (RESERVED_ENV.test(k)) throw err('bad_request', 'envReserved', 'envReserved', { name: k });
+    if (val.length > ENV_VALUE_MAX || CTRL_RE.test(val)) throw err('bad_request', 'envValue', 'envValue', { name: k, max: ENV_VALUE_MAX });
     out[k] = val;
   }
   return out;
@@ -155,8 +160,8 @@ export function normalizeEnv(v) {
 // 직접 명령 글 검사: 한 줄(줄바꿈과 제어 문자 없음), 길이 제한. 앞뒤 빈칸은 뗀다. 빈 글이면 ''
 export function checkCommand(text) {
   const c = String(text ?? '').trim();
-  if (c.length > COMMAND_MAX) throw err('bad_request', `실행 명령이 너무 깁니다 (${c.length}자, ${COMMAND_MAX}자까지)`, 'commandLong', { n: c.length, max: COMMAND_MAX });
-  if (CTRL_RE.test(c)) throw err('bad_request', "실행 명령은 줄바꿈, 탭, 제어 문자 없이 한 줄로 입력하세요.", 'commandLine');
+  if (c.length > COMMAND_MAX) throw err('bad_request', 'commandLong', 'commandLong', { n: c.length, max: COMMAND_MAX });
+  if (CTRL_RE.test(c)) throw err('bad_request', 'commandLine', 'commandLine');
   return c;
 }
 
@@ -181,10 +186,10 @@ export function normalizeStartCommand(v, harness = 'claude') {
   const s = String(v ?? '').trim().replace(/\s+/g, ' ');
   if (!s) return '';
   const w = s.split(' ');
-  if (s.length > START_MAX || w.length > START_WORDS || CTRL_RE.test(s) || !START_FIRST_RE.test(w[0]) || w.slice(1).some((x) => !START_WORD_RE.test(x))) throw Object.assign(new Error(`실행 명령: 첫 낱말은 명령 이름, 따옴표·셸 기호 없이 ${START_MAX}자까지`), { code: 'bad_request', key: 'launcherStart.bad', vars: { max: START_MAX } });
+  if (s.length > START_MAX || w.length > START_WORDS || CTRL_RE.test(s) || !START_FIRST_RE.test(w[0]) || w.slice(1).some((x) => !START_WORD_RE.test(x))) throw textError('bad_request', 'launchers.startBad', { max: START_MAX }, 'launcherStart.bad');
   const h = harnessOf(harness);
   const bad = !h || h.id === 'claude' ? w.find((x) => RESERVED_CLAUDE_ARGS.has(x.split('=')[0])) : reservedArg(h.kind, w.slice(1));
-  if (bad) throw Object.assign(new Error(`보드가 정하는 인자: ${bad}`), { code: 'bad_request', key: 'launcherStart.reserved', vars: { arg: bad } });
+  if (bad) throw textError('bad_request', 'launchers.argReserved', { arg: bad }, 'launcherStart.reserved');
   return s.toLowerCase() === defaultCommandOf(harness) ? '' : s;
 }
 // 명령 이름이 PATH에 있는가(Windows는 PATHEXT와 .ps1도). 30초 담아 둔다. 없어도 저장은 막지 않는다(PowerShell 별칭·함수일 수 있다)
@@ -214,40 +219,40 @@ export function startWarning(l, find = onPath) {
 // 호출자 하나를 확인하고 정리한다. others는 이름 겹침을 볼 다른 호출자들. 하네스가 받지 않는 칸은 비운다
 // P255: input.connection(옛 연결 참조)은 읽지 않는다
 export function normalizeLauncher(input, { others = [] } = {}) {
-  if (!input || typeof input !== 'object') throw err('bad_request', "런처를 지정하세요.", 'empty');
+  if (!input || typeof input !== 'object') throw err('bad_request', 'empty', 'empty');
   const name = String(input.name ?? '').trim();
-  if (!name || name.length > NAME_MAX || CTRL_RE.test(name)) throw err('bad_request', `이름은 1~${NAME_MAX}자 한 줄`, 'name', { max: NAME_MAX });
-  if (others.some((o) => o.id !== input.id && o.name.toLowerCase() === name.toLowerCase())) throw err('name_taken', `이미 사용 중인 런처 이름입니다: ${name}`, 'nameTaken', { name });
+  if (!name || name.length > NAME_MAX || CTRL_RE.test(name)) throw err('bad_request', 'name', 'name', { max: NAME_MAX });
+  if (others.some((o) => o.id !== input.id && o.name.toLowerCase() === name.toLowerCase())) throw err('name_taken', 'nameTaken', 'nameTaken', { name });
   const h = harnessOf(String(input.harness || 'claude'));
-  if (!h) throw err('bad_request', `하네스: ${input.harness}`, 'harness', { harness: String(input.harness).slice(0, 32) });
+  if (!h) throw err('bad_request', 'harness', 'harness', { harness: String(input.harness).slice(0, 32) }, { harness: input.harness });
   const has = (f) => h.fields.includes(f);
   const icon = String(input.icon ?? '').trim();
-  if (icon && !ICON_RE.test(icon)) throw err('bad_request', `아이콘: ${icon}`, 'icon', { icon: icon.slice(0, 20) });
+  if (icon && !ICON_RE.test(icon)) throw err('bad_request', 'icon', 'icon', { icon: icon.slice(0, 20) }, { icon });
   const model = has('model') ? String(input.model ?? '').trim() : '';
-  if (model.length > 80 || !MODEL_RE.test(model)) throw err('bad_request', `모델: 영문·숫자·._:/[]-만, 80자까지`, 'model', { model: model.slice(0, 40) });
+  if (model.length > 80 || !MODEL_RE.test(model)) throw err('bad_request', 'modelChars', 'model', { model: model.slice(0, 40) });
   const effort = has('effort') ? String(input.effort ?? '') : '';
-  if (!(h.efforts || EFFORTS).includes(effort)) throw err('bad_request', `추론 수준: ${effort}`, 'effort', { effort });
+  if (!(h.efforts || EFFORTS).includes(effort)) throw err('bad_request', 'effort', 'effort', { effort });
   const permissionMode = has('permissionMode') ? String(input.permissionMode || defaultPermission(h.id)) : '';
-  if (has('permissionMode') && !PERMISSION_MODES.includes(permissionMode)) throw err('bad_request', `승인 방식: ${permissionMode}`, 'permissionMode', { mode: permissionMode });
+  if (has('permissionMode') && !PERMISSION_MODES.includes(permissionMode)) throw err('bad_request', 'permissionMode', 'permissionMode', { mode: permissionMode });
   const args = has('args') ? String(input.args ?? '').trim() : '';
-  if (args.length > ARGS_MAX || CTRL_RE.test(args)) throw err('bad_request', `추가 인자: 한 줄, ${ARGS_MAX}자까지`, 'args', { max: ARGS_MAX });
-  if (h.id === 'claude' || h.sdk) { const bad = splitArgs(args).find((a) => RESERVED_CLAUDE_ARGS.has(a.split('=')[0]) || (h.sdk && ['--input-format', '--output-format', '--verbose'].includes(a.split('=')[0]))); if (bad) throw err('bad_request', `보드가 정하는 인자: ${bad}`, 'argsReserved', { arg: bad }); }
-  else { const bad = reservedArg(h.kind, splitArgs(args)); if (bad) throw err('bad_request', `보드가 정하는 인자: ${bad}`, 'argsReserved', { arg: bad }); } // P115: 하네스 어댑터가 정하는 인자
+  if (args.length > ARGS_MAX || CTRL_RE.test(args)) throw err('bad_request', 'args', 'args', { max: ARGS_MAX });
+  if (h.id === 'claude' || h.sdk) { const bad = splitArgs(args).find((a) => RESERVED_CLAUDE_ARGS.has(a.split('=')[0]) || (h.sdk && ['--input-format', '--output-format', '--verbose'].includes(a.split('=')[0]))); if (bad) throw err('bad_request', 'argReserved', 'argsReserved', { arg: bad }); }
+  else { const bad = reservedArg(h.kind, splitArgs(args)); if (bad) throw err('bad_request', 'argReserved', 'argsReserved', { arg: bad }); } // P115: 하네스 어댑터가 정하는 인자
   let command = '';
   if (has('command')) {
     command = checkCommand(input.command);
-    if (!command) throw err('bad_request', "명령을 입력하세요.", 'commandEmpty');
+    if (!command) throw err('bad_request', 'commandEmpty', 'commandEmpty');
   }
   const env = has('env') ? normalizeEnv(input.env) : {};
   // P309: 명령 한 줄 런처의 하네스 계열(빈 값 = 자동: 감싼 호출자 표(omh → hermes)에 있으면 그 계열, 아니면 셸 명령)
   let family = '';
   if (h.id === 'command') {
     family = String(input.family ?? '').trim();
-    if (family && !COMMAND_FAMILIES.includes(family)) throw famErr(`하네스 계열: ${family}`, 'errFamily', { family: family.slice(0, 20) });
+    if (family && !COMMAND_FAMILIES.includes(family)) throw famErr('family', 'errFamily', { family: family.slice(0, 20) }, { family });
     const fam = familyOf({ harness: 'command', command, family });
     if (fam !== 'shell') {
       commandAgent(command, fam); // 명령 이름과 판이 정하는 인자를 확인한다(던진다)
-      if (Object.keys(env).length) throw famErr('하네스 계열 런처는 환경 변수를 받지 않습니다(셸 명령으로 두거나 환경 변수를 지우세요).', 'errEnv');
+      if (Object.keys(env).length) throw famErr('familyEnv', 'errEnv');
     }
   }
   const startCommand = has('startCommand') ? normalizeStartCommand(input.startCommand, h.id) : ''; // P97. P115: 모든 에이전트 하네스
@@ -281,7 +286,7 @@ export const flavorOf = (l) => {
 // shell: 셸 패널에 그 줄을 친다(지금까지와 같다), hermes: Hermes 계열(어댑터 hermes: 화면 상태·state.db·이어 가기·안내문), agent: 그 밖의 에이전트(어댑터가 없으면
 //   판 env와 PATH만, 상태는 터미널이 아는 것과 화면 기반 일반 규칙). 빈 값은 자동(감싼 호출자 표에 있으면 그 계열, 아니면 shell)
 export const COMMAND_FAMILIES = ['shell', 'hermes', 'agent'];
-const famErr = (message, key, vars = {}) => Object.assign(new Error(message), { code: 'bad_request', key: `launcherFamily.${key}`, vars }); // 창 사전 launcherFamily.*
+const famErr = (text, key, vars = {}, textVars = vars) => textError('bad_request', `launchers.${text}`, textVars, `launcherFamily.${key}`, vars); // 창 사전 launcherFamily.*
 export function familyOf(l) {
   if (!l || l.harness !== 'command') return null;
   if (l.family && COMMAND_FAMILIES.includes(l.family)) return l.family;
@@ -299,13 +304,13 @@ export function agentLauncherOf(l) {
 export function commandAgent(command, family) {
   const st = shellStatements(command);
   const words = st.length === 1 ? st[0] : null;
-  if (!words || words.some(isSpaced) || !START_FIRST_RE.test(wordText(words[0]))) throw famErr('하네스 계열 런처의 명령은 한 줄, 첫 낱말은 명령 이름(경로·따옴표 없이)입니다.', 'errCommand');
+  if (!words || words.some(isSpaced) || !START_FIRST_RE.test(wordText(words[0]))) throw famErr('familyCommand', 'errCommand');
   const first = wordText(words[0]);
   const base = exeBase(first);
   const kind = family === 'hermes' ? 'hermes' : KIND_RE.test(base) && base !== 'shell' && base !== 'command' ? base : 'agent';
   const args = words.slice(1).map(wordText);
   const bad = kind === 'claude' ? args.find((a) => RESERVED_CLAUDE_ARGS.has(a.split('=')[0])) : reservedArg(kind, args);
-  if (bad) throw err('bad_request', `보드가 정하는 인자: ${bad}`, 'argsReserved', { arg: bad });
+  if (bad) throw err('bad_request', 'argReserved', 'argsReserved', { arg: bad });
   return { kind, startCommand: first, args };
 }
 
@@ -315,15 +320,15 @@ export function resolveLauncher(l, over = {}) {
   const pick = (k) => (over[k] !== undefined && over[k] !== null && over[k] !== '' ? over[k] : l[k]);
   const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다)
   // P363: 옛 대화형 API 런처({{authRelay}})는 띄우지 않고 까닭을 보인다(조용히 구독으로 돌리지 않는다)
-  if (l.unusable === 'authRelay' || relayLauncher(l)) throw Object.assign(new Error(`런처 ${l.name}는 대화형 API 과금 런처라 더 쓸 수 없습니다. 대화형 Claude Code는 요금제 월 API 크레딧을 쓰지 못합니다. 런처 "Claude Code SDK"를 쓰세요.`), { code: 'launcher_unusable', key: 'sdkSession.err.relayGone', vars: { name: l.name } });
+  if (l.unusable === 'authRelay' || relayLauncher(l)) throw textError('launcher_unusable', 'launchers.relayGone', { name: l.name }, 'sdkSession.err.relayGone');
   if (h.sdk) {
     const model = String(pick('model') || '').trim();
-    if (!MODEL_RE.test(model)) throw err('bad_request', `모델: ${model}`, 'model', { model: model.slice(0, 40) });
+    if (!MODEL_RE.test(model)) throw err('bad_request', 'model', 'model', { model: model.slice(0, 40) }, { model });
     return { ...base, sdk: true, model: model || null, effort: pick('effort') || null, permissionMode: 'bypassPermissions', extraArgs: splitArgs(pick('args')), env: {}, gateway: null, command: '', startCommand: '' };
   }
   if (h.id === 'claude') {
     const model = String(pick('model') || '').trim();
-    if (!MODEL_RE.test(model)) throw err('bad_request', `모델: ${model}`, 'model', { model: model.slice(0, 40) });
+    if (!MODEL_RE.test(model)) throw err('bad_request', 'model', 'model', { model: model.slice(0, 40) }, { model });
     return { ...base, model: model || null, effort: pick('effort') || null, permissionMode: pick('permissionMode') || 'manual', extraArgs: splitArgs(pick('args')), env: { ...(l.env || {}) }, gateway: gatewayOf(l), command: '', startCommand: l.startCommand || '' }; // P97: 실행 명령(빈 값은 claude)
   }
   if (h.id === 'shell') return { ...base, command: '' };
@@ -337,7 +342,7 @@ export function resolveLauncher(l, over = {}) {
     return { ...base, kind: a.kind, flavor: flavorOf({ ...l, command: c }), model: null, args: a.args, command: '', startCommand: a.startCommand.toLowerCase() === defaultCommandOf(a.kind) ? '' : a.startCommand, gateway: null, ...(a.kind === 'hermes' || a.kind === 'omo' ? { effort: over.effort || null } : {}), ...(ah && ah.fields.includes('permissionMode') ? { permissionMode: over.permissionMode || defaultPermission(ah.id) } : {}) };
   }
   const model = h.fields.includes('model') ? String(pick('model') || '').trim() : '';
-  if (!MODEL_RE.test(model)) throw err('bad_request', `모델: ${model}`, 'model', { model: model.slice(0, 40) });
+  if (!MODEL_RE.test(model)) throw err('bad_request', 'model', 'model', { model: model.slice(0, 40) }, { model });
   // P115: 모델과 추가 인자를 따로 준다. 하네스 어댑터(harness.mjs)가 그 하네스의 모양(-m, --model, 설정의 model)으로 바꾼다
   const args = splitArgs(pick('args'));
   // P192: 노력 수준·승인 방식 칸이 있는 하네스(AGY)는 그 값을 그 하네스 인자로 붙인다(추가 인자에 이미 있으면 그것이 이긴다)
@@ -356,7 +361,7 @@ export function effortArgsOf(kind, effort, args = []) {
   const e = String(effort || '').trim();
   if (!e || kind === 'claude') return { args: a, applied: false, effort: e || null };
   if (kind === 'codex') {
-    if (!CODEX_EFFORTS.includes(e)) throw err('bad_request', `Codex 추론 수준은 ${CODEX_EFFORTS.join(', ')} 가운데 하나: ${e}`, 'effort', { effort: e.slice(0, 20) });
+    if (!CODEX_EFFORTS.includes(e)) throw err('bad_request', 'codexEffort', 'effort', { effort: e.slice(0, 20) }, { list: CODEX_EFFORTS.join(', '), effort: e });
     const isKey = (v) => new RegExp(`^${CODEX_EFFORT_KEY}\\s*=`).test(String(v));
     const out = [];
     for (let i = 0; i < a.length; i++) {
@@ -367,14 +372,14 @@ export function effortArgsOf(kind, effort, args = []) {
     return { args: [...out, '-c', `${CODEX_EFFORT_KEY}="${e}"`], applied: true, effort: e };
   }
   if (kind === 'agy') {
-    if (!EFFORTS.includes(e)) throw err('bad_request', `추론 수준은 ${EFFORTS.filter(Boolean).join(', ')} 가운데 하나: ${e}`, 'effort', { effort: e.slice(0, 20) });
+    if (!EFFORTS.includes(e)) throw err('bad_request', 'claudeEffort', 'effort', { effort: e.slice(0, 20) }, { list: EFFORTS.filter(Boolean).join(', '), effort: e });
     const out = [];
     for (let i = 0; i < a.length; i++) { if (a[i] === '--effort') { i++; continue; } if (a[i].startsWith('--effort=')) continue; out.push(a[i]); }
     return { args: [...out, '--effort', e], applied: true, effort: e };
   }
   // P330: pi는 --thinking <값>(호출자 인자의 --thinking을 뺀다)
   if (kind === 'pi') {
-    if (!PI_THINKING.includes(e)) throw err('bad_request', `pi 사고 수준은 ${PI_THINKING.join(', ')} 가운데 하나: ${e}`, 'effort', { effort: e.slice(0, 20) });
+    if (!PI_THINKING.includes(e)) throw err('bad_request', 'piEffort', 'effort', { effort: e.slice(0, 20) }, { list: PI_THINKING.join(', '), effort: e });
     const out = [];
     for (let i = 0; i < a.length; i++) { if (a[i] === '--thinking') { i++; continue; } if (a[i].startsWith('--thinking=')) continue; out.push(a[i]); }
     return { args: [...out, '--thinking', e], applied: true, effort: e };
@@ -398,12 +403,13 @@ export function effortArgsOf(kind, effort, args = []) {
   return { args: a, applied: false, ignored: true, effort: e };
 }
 // 노력 수준을 무시한 까닭 한 줄(atrium child 응답). P299: Hermes의 까닭(받지 않는 값, 런처 인자의 --reasoning)
-export const effortIgnoredLine = (kind, effort, why = null) => why === 'omoValue' ? `--effort ${effort}는 무시했다: omo는 ${OMO_EFFORTS.join(', ')}만 받는다(omo 설정의 기본을 따른다).`
-  : why === 'omoLauncherArgs' ? `--effort는 무시했다: 런처 추가 인자의 --thinking ${effort}를 따른다.`
-  : why === 'value' ? `--effort ${effort}는 무시했다: ${kind}는 ${HERMES_EFFORTS.join(', ')}만 받는다(${kind} 설정의 기본을 따른다).`
-  : why === 'launcherArgs' ? `--effort는 무시했다: 런처 추가 인자의 --reasoning ${effort}를 따른다.`
-  : CONTRACTS[kind] && CONTRACTS[kind].effort.via === 'slash' && !CONTRACTS[kind].effort.values ? `--effort ${effort}는 무시했다: ${kind}는 노력 수준을 인자로 받지 않는다(${kind} 안 ${CONTRACTS[kind].effort.slash}로 정한다).` // P330: 계약 표
-  : `--effort ${effort}는 무시했다: ${kind}는 노력 수준을 받지 않는다(호출자 인자나 ${kind} 설정을 따른다).`;
+// P422: lang은 그 글을 받는 쪽 언어(판 응답을 읽는 에이전트). 부르는 쪽이 주지 않으면 옮기기 전처럼 한국어
+export const effortIgnoredLine = (kind, effort, why = null, lang = 'ko') => why === 'omoValue' ? tL(lang, 'effortOmo', { effort, list: OMO_EFFORTS.join(', ') })
+  : why === 'omoLauncherArgs' ? tL(lang, 'effortOmoArgs', { effort })
+  : why === 'value' ? tL(lang, 'effortValue', { effort, kind, list: HERMES_EFFORTS.join(', ') })
+  : why === 'launcherArgs' ? tL(lang, 'effortLauncherArgs', { effort })
+  : CONTRACTS[kind] && CONTRACTS[kind].effort.via === 'slash' && !CONTRACTS[kind].effort.values ? tL(lang, 'effortSlash', { effort, kind, slash: CONTRACTS[kind].effort.slash })
+  : tL(lang, 'effortNone', { effort, kind });
 // P192: 노력 수준·승인 방식 → 그 하네스 인자. 추가 인자에 같은 인자가 있으면 붙이지 않는다(런처 인자가 이긴다)
 // P330: 계약 표(harness-contract.mjs): AGY --effort·--mode, Codex -c model_reasoning_effort·승인 표, pi --thinking, Hermes --yolo, opencode --auto.
 //   Hermes 노력 수준은 인자가 아니다(준비된 뒤 /reasoning). 실행 명령 omh는 승인 인자를 받지 않는다
@@ -483,7 +489,7 @@ export function launcherContract(l) {
 export function fixLauncher(l, action) {
   if (action === 'harness') {
     const c = convertCommandLauncher(l);
-    if (!c) throw err('bad_request', '판이 아는 하네스 명령이 아닙니다.', 'notConvertible');
+    if (!c) throw err('bad_request', 'notConvertible', 'notConvertible');
     const m = moveArgsToFields(c.launcher, { fields: harnessOf(c.launcher.harness).fields, split: splitArgs, join: joinArgs });
     return { launcher: m.launcher, moved: m.moved, from: c.from };
   }
@@ -628,7 +634,7 @@ export class Launchers {
     const items = this.data().items;
     return items.find((l) => l.id.toLowerCase() === r) || items.find((l) => l.name.toLowerCase() === r) || null;
   }
-  get(ref) { const l = this.find(ref); if (!l) throw err('no_launcher', `런처를 찾을 수 없습니다: ${ref}`, 'notFound', { ref: String(ref).slice(0, 40) }); return l; }
+  get(ref) { const l = this.find(ref); if (!l) throw err('no_launcher', 'notFound', 'notFound', { ref: String(ref).slice(0, 40) }, { ref }); return l; }
   create(p) {
     const d = this.data();
     const l = normalizeLauncher({ ...(p && p.launcher ? p.launcher : p), id: null }, { others: d.items });
@@ -665,7 +671,7 @@ export class Launchers {
   order(p) {
     const d = this.data();
     const ids = Array.isArray(p && p.ids) ? p.ids.map(String) : null;
-    if (!ids || ids.length !== d.favorites.length || new Set(ids).size !== ids.length || ids.some((x) => !d.favorites.includes(x))) throw err('bad_request', "즐겨찾기 순서에는 현재 즐겨찾기에 추가된 ID가 모두 포함되어야 합니다.", 'order');
+    if (!ids || ids.length !== d.favorites.length || new Set(ids).size !== ids.length || ids.some((x) => !d.favorites.includes(x))) throw err('bad_request', 'order', 'order');
     d.favorites = ids;
     return this.save(d);
   }
@@ -688,7 +694,7 @@ export class Launchers {
     const d = this.data();
     const l = normalizeLauncher((p && p.launcher) || {}, { others: d.items });
     const plan = checkPlanOf(l);
-    if (!plan) throw err('bad_request', '점검할 에이전트 명령이 없습니다(셸·셸 명령 런처).', 'checkNone');
+    if (!plan) throw err('bad_request', 'checkNone', 'checkNone');
     const r = await runCheck({ words: plan.words, flags: plan.flags, ...(run ? { run } : {}) });
     this.log(`launcher check ${plan.words.join(' ')}: ${r.error || (r.ok ? 'ok' : 'missing ' + r.flags.filter((f) => !f.ok).map((f) => f.flag).join(' '))}`);
     return { ...r, harness: plan.harness, contract: plan.contract };
@@ -862,5 +868,5 @@ export async function checkGateway({ url, health = false, name = '', timeoutMs =
       why = `status ${body.status}`;
     } else why = `HTTP ${r.status}`;
   } catch (e) { why = e && e.name === 'TimeoutError' ? 'timeout' : (e && (e.cause && e.cause.code)) || (e && e.message) || 'unreachable'; }
-  throw err('gateway_down', `${name ? `${name}: ` : ''}게이트웨이에 연결할 수 없습니다 (${url}: ${why}). 게이트웨이를 실행한 뒤 다시 시도하세요.`, 'gatewayDown', { url, why, name });
+  throw err('gateway_down', 'gatewayDown', 'gatewayDown', { url, why, name });
 }
