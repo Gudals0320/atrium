@@ -3,8 +3,12 @@
 //   대화 글·경로·토큰이 들어갈 자리가 없다. 줄 하나 TELE_LINE_MAX 바이트를 넘으면 큰 것부터 버린다
 // - errorSummary: `atrium remote errors`(remote.errors)가 보이는 요약. 오류를 종류·메서드·코드·글로 묶어 횟수·기기·처음·마지막과 가장 가까운 상황 기록(snap)을 붙인다.
 //   부팅 줄(boot)의 판단 까닭(why)과 가볍게 열린 수, 메서드별 받은 크기(기기의 마지막 bytes 줄)도 함께
-// - formatErrors: CLI의 짧은 표(한국어)
+// - formatErrors: CLI의 짧은 표(P422: lang en 기본·ko, 글은 texts/remote.mjs)
 import { crashInfo, stepsInfo, stepsLabel, crashLabel } from './web-crash.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS, hasText } from './texts/remote.mjs';
+
+const t = makeT(TEXTS, 'remote');
 
 export const TELE_KINDS = ['err', 'rej', 'api', 'send', 'ws', 'bytes', 'snap', 'cap', 'lay']; // P355: lay(휴대폰 페이지의 배치 값, 부팅마다 한 번)
 export const ERROR_KINDS = ['err', 'rej', 'api', 'send', 'ws'];
@@ -70,10 +74,8 @@ export function teleInfo(x) {
 }
 // 오류 묶음 열쇠와 사람이 읽는 이름
 export const teleKey = (t) => [t.k, t.m || '', t.code || '', t.msg || '', t.src || ''].join('|');
-const KIND_TEXT = { err: '화면 오류', rej: '처리 안 된 거부', api: 'API 실패', send: '보내기 실패', ws: '다시 연결', bytes: '받은 크기', snap: '상황 기록', cap: '기록 상한' };
-export const kindText = (k) => KIND_TEXT[k] || k;
-const SNAP_TEXT = { reload: '보이는 채 닫힌 뒤 다시 열림', api: '같은 API 반복 실패', send: '보내기 실패', wsloop: '다시 연결 반복', down: '오래 끊겼다가 다시 연결' };
-export const snapText = (w) => SNAP_TEXT[w] || w || '';
+export const kindText = (k, lang = 'en') => (hasText(`kind.${k}`) ? t(lang, `kind.${k}`) : k);
+export const snapText = (w, lang = 'en') => (w && hasText(`snap.${w}`) ? t(lang, `snap.${w}`) : w || '');
 
 // entries: 연결 기록(오래된 것부터, RemoteLog.entries). since: 이 시각 뒤만
 export function errorSummary(entries, { since = 0, limit = 20 } = {}) {
@@ -129,72 +131,74 @@ const p2 = (n) => String(n).padStart(2, '0');
 const when = (t) => { const d = new Date(t); return `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
 const kb = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)}M` : b >= 1000 ? `${Math.round(b / 1000)}K` : `${b}B`);
 export const bytesLabel = (b) => Object.entries(b || {}).sort((x, y) => y[1] - x[1]).slice(0, 6).map(([k, v]) => `${k} ${kb(v)}`).join(', ');
-export function ctxLabel(c) {
+export function ctxLabel(c, lang = 'en') {
   if (!c) return '';
   const p = [];
-  if (c.why) p.push(snapText(c.why));
-  if (c.view) p.push(`화면 ${c.view}`);
-  if (c.sess) p.push(`세션 ${c.sess}`);
-  if (c.conn) p.push(`연결 ${c.conn.ph}${c.conn.rtt ? ` ${/^\d+$/.test(c.conn.rtt) ? `${c.conn.rtt}ms` : c.conn.rtt}` : ''}${c.conn.cl ? ` 끊김 ${c.conn.cl}번` : ''}${c.conn.lc ? ` 마지막 ${c.conn.lc}` : ''}`);
-  if (c.dn != null) p.push(`끊겨 있던 ${Math.round(c.dn / 1000)}s`);
-  if (c.boot && c.boot.why) p.push(`부팅 ${c.boot.why}${c.boot.lite ? ' 가볍게' : ''}`);
-  if (c.app || c.board) p.push(`버전 ${c.app || '?'}/${c.board || '?'}`);
+  const T = (key, vars) => t(lang, key, vars);
+  if (c.why) p.push(snapText(c.why, lang));
+  if (c.view) p.push(T('ctx.view', { view: c.view }));
+  if (c.sess) p.push(T('ctx.sess', { sess: c.sess }));
+  if (c.conn) p.push(T('ctx.conn', { ph: c.conn.ph, rtt: c.conn.rtt ? (/^\d+$/.test(c.conn.rtt) ? `${c.conn.rtt}ms` : c.conn.rtt) : '', cl: c.conn.cl, lc: c.conn.lc }));
+  if (c.dn != null) p.push(T('ctx.down', { secs: Math.round(c.dn / 1000) }));
+  if (c.boot && c.boot.why) p.push(T('ctx.boot', { why: c.boot.why, lite: c.boot.lite }));
+  if (c.app || c.board) p.push(T('ctx.ver', { app: c.app || '?', board: c.board || '?' }));
   if (c.scr) p.push(`${c.scr.w}x${c.scr.h}@${c.scr.dpr}`);
   return p.join(' · ');
 }
 // P355: 배치 값 한 줄. 잘림 = 뿌리 아래 끝 - (보이는 위치 + 보이는 높이)
-export function layLabel(l) {
+export function layLabel(l, lang = 'en') {
   if (!l) return '';
   const p = [];
-  if (l.iw != null || l.ih != null) p.push(`창 ${l.iw ?? '?'}x${l.ih ?? '?'}`);
-  if (l.vh != null) p.push(`보이는 ${l.vh}${l.vt ? `(+${l.vt})` : ''}`);
-  if (l.ch != null) p.push(`문서 ${l.ch}`);
-  if (l.sw != null || l.sh != null) p.push(`화면 ${l.sw ?? '?'}x${l.sh ?? '?'}`);
-  if (['st', 'sr', 'sb', 'sl'].some((f) => l[f] != null)) p.push(`안전 영역 위${l.st ?? 0} 오${l.sr ?? 0} 아래${l.sb ?? 0} 왼${l.sl ?? 0}`);
-  if (l.rb != null) p.push(`뿌리 아래 끝 ${l.rb}`);
-  if (l.tb != null) p.push(`${l.on || '아래 줄'} 아래 끝 ${l.tb}`);
-  if (l.rb != null && l.vh != null) { const cut = Math.round((l.rb - ((l.vt || 0) + l.vh)) * 10) / 10; p.push(cut > 0 ? `잘림 ${cut}px` : '잘림 없음'); }
-  p.push(l.sd ? '홈 화면 앱' : '브라우저 탭');
-  if (l.kb) p.push('키보드 열림');
+  const T = (key, vars) => t(lang, key, vars);
+  if (l.iw != null || l.ih != null) p.push(T('lay.window', { w: l.iw ?? '?', h: l.ih ?? '?' }));
+  if (l.vh != null) p.push(T('lay.visible', { vh: l.vh, vt: l.vt }));
+  if (l.ch != null) p.push(T('lay.doc', { ch: l.ch }));
+  if (l.sw != null || l.sh != null) p.push(T('lay.screen', { w: l.sw ?? '?', h: l.sh ?? '?' }));
+  if (['st', 'sr', 'sb', 'sl'].some((f) => l[f] != null)) p.push(T('lay.safe', { t: l.st ?? 0, r: l.sr ?? 0, b: l.sb ?? 0, l: l.sl ?? 0 }));
+  if (l.rb != null) p.push(T('lay.root', { rb: l.rb }));
+  if (l.tb != null) p.push(T('lay.bar', { on: l.on, tb: l.tb }));
+  if (l.rb != null && l.vh != null) { const cut = Math.round((l.rb - ((l.vt || 0) + l.vh)) * 10) / 10; p.push(cut > 0 ? T('lay.cut', { cut }) : T('lay.noCut')); }
+  p.push(T(l.sd ? 'lay.app' : 'lay.tab'));
+  if (l.kb) p.push(T('lay.kb'));
   // P358: 뿌리가 문서 높이를 넘는지(홈 화면 앱은 문서를 상태 표시줄만큼 짧게 준다), 뿌리·html·body 높이
-  if (l.ph != null || l.hh != null || l.bh != null) p.push(`높이 뿌리 ${l.ph ?? '?'} · html ${l.hh ?? '?'} · body ${l.bh ?? '?'}${l.tl ? ' (화면 높이로 늘림)' : ''}`);
+  if (l.ph != null || l.hh != null || l.bh != null) p.push(T('lay.heights', { ph: l.ph ?? '?', hh: l.hh ?? '?', bh: l.bh ?? '?', tl: l.tl }));
   return p.join(' · ');
 }
-const SCREEN_WORD = { home: '홈', sessions: '세션 목록', map: '맵', session: '세션 화면', kb: '키보드 열림' };
-// CLI 표
-export function formatErrors(s, { sinceText = '' } = {}) {
+// CLI 표(P422: lang en 기본·ko)
+export function formatErrors(s, { sinceText = '', lang = 'en' } = {}) {
   const L = [];
-  L.push(`휴대폰 이상 동작${sinceText ? ` (${sinceText})` : ''}: 묶음 ${s.groups.length}개, 상황 기록 ${s.snaps.length}개, 다시 열림 ${s.boots.n}번(가볍게 ${s.boots.lite}번)`);
+  const T = (key, vars) => t(lang, key, vars);
+  L.push(T('err.head', { since: sinceText, groups: s.groups.length, snaps: s.snaps.length, boots: s.boots.n, lite: s.boots.lite }));
   const why = Object.entries(s.boots.why).map(([k, v]) => `${k} ${v}`).join(', ');
-  if (why) L.push(`  다시 열림 까닭: ${why}`);
-  if (!s.groups.length) L.push('  오류·실패 없음');
+  if (why) L.push(T('err.why', { why }));
+  if (!s.groups.length) L.push(T('err.none'));
   const shown = new Set(); // 이미 자세히 보인 상황 기록(같은 것은 한 줄로)
   for (const g of s.groups) {
-    const head = [kindText(g.k), g.m, g.code, g.msg ? `"${g.msg}"` : null, g.src].filter(Boolean).join(' ');
+    const head = [kindText(g.k, lang), g.m, g.code, g.msg ? `"${g.msg}"` : null, g.src].filter(Boolean).join(' ');
     L.push(`- ${head}  ×${g.count}  ${when(g.first)}~${when(g.last)}  ${g.devices.join(', ')}`);
-    if (g.ctx && shown.has(g.ctx.at)) { L.push(`    상황: 위와 같음(${when(g.ctx.at)} ${snapText(g.ctx.why)})`); continue; }
+    if (g.ctx && shown.has(g.ctx.at)) { L.push(T('err.ctxSame', { when: when(g.ctx.at), snap: snapText(g.ctx.why, lang) })); continue; }
     if (g.ctx) {
       shown.add(g.ctx.at);
-      L.push(`    상황: ${ctxLabel(g.ctx)}`);
-      if (g.ctx.steps) L.push(`    단계: ${stepsLabel(g.ctx.steps.slice(-STEPS_SHOWN))}`);
-      if (g.ctx.bytes) L.push(`    받은 크기: ${bytesLabel(g.ctx.bytes)}`);
-      if (g.ctx.prev) L.push(`    닫히기 전: ${crashLabel(g.ctx.prev)}`);
+      L.push(T('err.ctx', { ctx: ctxLabel(g.ctx, lang) }));
+      if (g.ctx.steps) L.push(T('err.steps', { steps: stepsLabel(g.ctx.steps.slice(-STEPS_SHOWN)) }));
+      if (g.ctx.bytes) L.push(T('err.bytes', { bytes: bytesLabel(g.ctx.bytes) }));
+      if (g.ctx.prev) L.push(T('err.prev', { prev: crashLabel(g.ctx.prev), steps: '' }));
     }
   }
   const snapOnly = s.snaps.filter((x) => !s.groups.some((g) => g.ctx && g.ctx.at === x.at));
   if (snapOnly.length) {
-    L.push('상황 기록(오류 묶음에 붙지 않은 것):');
+    L.push(T('err.snapHead'));
     for (const x of snapOnly.slice(0, 8)) {
-      L.push(`- ${when(x.at)} ${x.device || ''} ${ctxLabel(x)}`);
-      if (x.prev) L.push(`    닫히기 전: ${crashLabel(x.prev)}${x.prev.steps ? ` · 단계 ${stepsLabel(x.prev.steps)}` : ''}`);
-      if (x.bytes) L.push(`    받은 크기: ${bytesLabel(x.bytes)}`);
+      L.push(`- ${when(x.at)} ${x.device || ''} ${ctxLabel(x, lang)}`);
+      if (x.prev) L.push(T('err.prev', { prev: crashLabel(x.prev), steps: x.prev.steps ? stepsLabel(x.prev.steps) : '' }));
+      if (x.bytes) L.push(T('err.bytes', { bytes: bytesLabel(x.bytes) }));
     }
   }
-  for (const [dev, b] of Object.entries(s.bytes)) L.push(`받은 크기(${dev}, ${when(b.at)}까지): ${bytesLabel(b.bytes)}`);
+  for (const [dev, b] of Object.entries(s.bytes)) L.push(T('err.devBytes', { dev, when: when(b.at), bytes: bytesLabel(b.bytes) }));
   for (const [dev, x] of Object.entries(s.layout || {})) {
     const by = (s.layoutBy || {})[dev];
-    if (!by) { L.push(`배치(${dev}, ${when(x.at)}): ${layLabel(x.lay)}`); continue; }
-    for (const sc of LAY_SCREENS) if (by[sc]) L.push(`배치(${dev}, ${SCREEN_WORD[sc]}, ${when(by[sc].at)}): ${layLabel(by[sc].lay)}`);
+    if (!by) { L.push(T('err.lay', { dev, when: when(x.at), lay: layLabel(x.lay, lang) })); continue; }
+    for (const sc of LAY_SCREENS) if (by[sc]) L.push(T('err.layScreen', { dev, screen: T(`screen.${sc}`), when: when(by[sc].at), lay: layLabel(by[sc].lay, lang) }));
   }
   return L.join('\n');
 }

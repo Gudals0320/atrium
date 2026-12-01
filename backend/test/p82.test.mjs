@@ -74,8 +74,11 @@ test('소켓 통계와 기록 필드: 수·바이트·마지막으로 보낸 것
   assert.deepEqual(c.ws, { deflate: false }); assert.deepEqual(c.prev, { code: 1006, clean: false, ms: 3400 });
   assert.equal(logEntry('connect', { prev: 'nope' }).prev, undefined);
   assert.equal(wsLabel({ code: 1006, ms: 3400, deflate: true }), '1006 · 3.4s · deflate');
-  assert.match(formatLogEntry(e), /소켓=1006 · WS_ERR_UNEXPECTED_RSV_1 · 0\.6s · deflate 보냄 7개/);
-  assert.match(formatLogEntry(c), /직전 닫힘=1006 \(깨끗하지 않음\) 3\.4s/);
+  assert.match(formatLogEntry(e, 'ko'), /소켓=1006 · WS_ERR_UNEXPECTED_RSV_1 · 0\.6s · deflate 보냄 7개/);
+  assert.match(formatLogEntry(c, 'ko'), /직전 닫힘=1006 \(깨끗하지 않음\) 3\.4s/);
+  // P422: 영어 판(기본)
+  assert.match(formatLogEntry(e), /socket=1006 · WS_ERR_UNEXPECTED_RSV_1 · 0\.6s · deflate sent 7 /);
+  assert.match(formatLogEntry(c), /previous close=1006 \(unclean\) 3\.4s/);
 });
 
 // ---------- 실제 ws 클라이언트로 원격 소켓 ----------

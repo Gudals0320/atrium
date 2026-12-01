@@ -24,6 +24,8 @@ import { TEXTS as HELP } from '../src/texts/child-help.mjs';
 import { TEXTS as CONTRACT } from '../src/texts/contract.mjs';
 import { TEXTS as BOARD_CLI } from '../src/texts/board-cli.mjs';
 import { workspaceOf } from '../src/git.mjs';
+import { KnowService } from '../src/know.mjs';
+import { effortIgnoredLine } from '../src/launchers.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p419-'));
@@ -209,10 +211,16 @@ test('P419 판이 짓는 글: 언어를 주면 그 언어, 주지 않으면 P419
   const en = verbsOf('en');
   assert.deepEqual(en.map((v) => [v.name, v.out, v.args.length]), VERBS.map((v) => [v.name, v.out, v.args.length]));
   assert.deepEqual(RELATION_HELP, relationHelpOf('ko'));
+  // atrium know --usage(에이전트가 부른다)와 child 응답의 노력 무시 줄
+  const u = { since: '2026-11-20T00:00:00.000Z', total: { calls: 3, chars: 1200, errors: 1 }, places: { pointers: 4, hint: 1, task: 1, fresh: 2, none: 1 }, bySession: [{ key: 'w1', calls: 3, chars: 1200, hint: 1, task: 1, fresh: 2 }], byDay: [{ key: '2026-11-20', calls: 3, chars: 1200 }], byCmd: [{ key: 'search', calls: 3 }] };
+  const fakeKnow = { usage: () => u };
+  assert.deepEqual(hangulLines(KnowService.prototype.usageVerb.call(fakeKnow, {}, 'en').out), []);
+  assert.match(KnowService.prototype.usageVerb.call(fakeKnow, {}).out, /^know 사용\(2026-11-20 00:00 뒤\): 호출 3번, 돌려준 글 1,200자, 실패 1번/);
+  assert.deepEqual(hangulLines(effortIgnoredLine('pi', 'high', null, 'en')), []);
 });
 
 test('P419 사전: ko 열쇠는 en에도 있고, en에만 있는 열쇠는 한국어가 다른 단위의 상수를 그대로 쓰는 것뿐', () => {
-  const enOnly = { child: ['peerRuleShort'], contract: ['peerRule', 'reviveRule', 'knowRule', 'knowHintRule'], board: ['relWord.peer', 'relWord.none', 'relWord.sub', 'relWord.auto'] };
+  const enOnly = { child: [], contract: ['reviveRule'], board: ['relWord.peer', 'relWord.none', 'relWord.sub', 'relWord.auto'] };
   for (const [name, T, extra] of [['child', CHILD, enOnly.child], ['child-help', HELP, []], ['contract', CONTRACT, enOnly.contract], ['board-cli', BOARD_CLI, enOnly.board]]) {
     const ko = Object.keys(T.ko), en = Object.keys(T.en);
     assert.deepEqual(ko.filter((k) => !en.includes(k)), [], name + ': ko에만 있는 열쇠');

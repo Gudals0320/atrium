@@ -5,20 +5,22 @@
 // - 한 세션의 요청은 차례로 보낸다(keyChain). 터미널 요청은 부를 때마다 연결이 따로라, 겹쳐 보내면 차례가 섞일 수 있다
 // - 무엇을 보냈는지는 세션 이벤트 'keys'로 남긴다(키 이름과 보낸 쪽만. 글은 없다)
 
+import { textError } from './text-error.mjs';
 export const KEY_NAMES = Object.freeze(['up', 'down', 'left', 'right', 'enter', 'esc', 'tab', 'space', 'backspace', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'y', 'n', 'shift+tab', 'ctrl+c', 'slash']); // P353: 휴대폰 빠른 키 y·n. P355: ⇧Tab, Ctrl+C, /
 const ALLOWED = new Set(KEY_NAMES);
 export const KEYS_MAX = 32;
 
-const bad = (message, key, vars = {}) => Object.assign(new Error(message), { code: 'bad_request', key, vars });
+// P422: 글은 사전(texts/canvas.mjs), 판 API가 판 언어로. 창 열쇠(key)는 그대로
+const bad = (key, vars = {}) => textError('bad_request', 'canvas.' + key, vars, key);
 
 // 받은 키 목록을 검사한다. 맞으면 같은 키 배열(문자열), 아니면 bad_request(key: keysEmpty | keysTooMany | keysBad)
 export function checkKeys(keys) {
-  if (!Array.isArray(keys) || !keys.length) throw bad('keys에 보낼 키를 하나 이상 지정하세요.', 'keysEmpty');
-  if (keys.length > KEYS_MAX) throw bad(`한 번에 보낼 수 있는 키는 ${KEYS_MAX}개까지입니다: ${keys.length}`, 'keysTooMany', { n: keys.length, max: KEYS_MAX });
+  if (!Array.isArray(keys) || !keys.length) throw bad('keysEmpty');
+  if (keys.length > KEYS_MAX) throw bad('keysTooMany', { n: keys.length, max: KEYS_MAX });
   const out = [];
   for (const k of keys) {
     const name = typeof k === 'number' && Number.isInteger(k) ? String(k) : k;
-    if (typeof name !== 'string' || !ALLOWED.has(name)) throw bad(`허용되지 않은 키입니다: ${String(k).slice(0, 20)}`, 'keysBad', { key: String(k).slice(0, 20) });
+    if (typeof name !== 'string' || !ALLOWED.has(name)) throw bad('keysBad', { key: String(k).slice(0, 20) });
     out.push(name);
   }
   return out;

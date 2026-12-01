@@ -80,7 +80,12 @@ test('연결 기록 글: crashLabel과 CLI 한 줄', () => {
   assert.equal(crashLabel({ view: 'list', terms: 0, up: 65000, hidden: true }), 'list · 0 term · 65s · hidden');
   assert.equal(crashLabel(null), '');
   const line = formatLogEntry({ at: Date.UTC(2026, 10, 7, 10, 0, 0), event: 'boot', deviceId: 'dev-12345678', deviceName: 'iPhone', crashed: true, light: true, crash: { view: 'board', terms: 1, px: 1e7, gl: 1, dpr: 3, up: 5800, ago: 1200, inB: 350000, boots: 2, retry: true } });
-  assert.match(line, /화면이 닫힌 뒤 다시 열림/);
-  assert.match(line, /가벼운 화면으로 열림/);
-  assert.match(line, /닫히기 전=board · 1 term · 10\.0M px · gl 1 · dpr 3 · 5\.8s 다시 열기까지 1\.2s 받음 350000B 이어 닫힘 2번 보드로 다시 연 뒤/);
+  assert.match(line, /Reopened after the screen closed/);
+  assert.match(line, /opened in light mode/);
+  assert.match(line, /before close=board · 1 term · 10\.0M px · gl 1 · dpr 3 · 5\.8s reopened after 1\.2s received 350000B closed 2 times in a row after reopening the board/);
+  assert.doesNotMatch(line, /[가-힣]/);
+  const lineKo = formatLogEntry({ at: Date.UTC(2026, 10, 7, 10, 0, 0), event: 'boot', deviceId: 'dev-12345678', deviceName: 'iPhone', crashed: true, light: true, crash: { view: 'board', terms: 1, px: 1e7, gl: 1, dpr: 3, up: 5800, ago: 1200, inB: 350000, boots: 2, retry: true } }, 'ko');
+  assert.match(lineKo, /화면이 닫힌 뒤 다시 열림/);
+  assert.match(lineKo, /가벼운 화면으로 열림/);
+  assert.match(lineKo, /닫히기 전=board · 1 term · 10\.0M px · gl 1 · dpr 3 · 5\.8s 다시 열기까지 1\.2s 받음 350000B 이어 닫힘 2번 보드로 다시 연 뒤/);
 });

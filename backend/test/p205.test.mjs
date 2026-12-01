@@ -116,13 +116,21 @@ test('P205 추가 인자 나누기: 따옴표(작은·큰)와 이스케이프를
 });
 
 test('P205 atrium ls 응답 필요 줄: 도구 이름·질문이 없으면 undefined 대신 알맞은 글', () => {
-  assert.equal(fmtAsk({ kind: 'screen', tail: 'x', since: 1 }), '화면에서 답을 기다린다(질문 글은 atrium read로 확인)');
-  assert.equal(fmtAsk({ kind: 'permission' }), '권한 요청(내용은 화면에서 확인: atrium read)');
-  assert.equal(fmtAsk({}), '권한 요청(내용은 화면에서 확인: atrium read)');
-  assert.equal(fmtAsk({ tool: 'Bash', question: 'Run?' }), '권한 요청 Bash — "Run?"');
-  assert.equal(fmtAsk({ summary: 'Bash: ls', choices: [{ n: 1, label: 'Yes' }] }), '권한 요청 Bash: ls  선택지: 1.Yes');
-  assert.equal(fmtAsk({ question: 'Allow?' }), '권한 요청 — "Allow?"');
-  for (const a of [{ kind: 'screen' }, {}, { kind: 'permission', choices: [] }]) assert.doesNotMatch(fmtAsk(a), /undefined/);
+  // P422: 한국어 판(ko)은 옛 글 그대로, 영어 판(en, 기본)은 영어
+  assert.equal(fmtAsk({ kind: 'screen', tail: 'x', since: 1 }, 'ko'), '화면에서 답을 기다린다(질문 글은 atrium read로 확인)');
+  assert.equal(fmtAsk({ kind: 'permission' }, 'ko'), '권한 요청(내용은 화면에서 확인: atrium read)');
+  assert.equal(fmtAsk({}, 'ko'), '권한 요청(내용은 화면에서 확인: atrium read)');
+  assert.equal(fmtAsk({ tool: 'Bash', question: 'Run?' }, 'ko'), '권한 요청 Bash — "Run?"');
+  assert.equal(fmtAsk({ summary: 'Bash: ls', choices: [{ n: 1, label: 'Yes' }] }, 'ko'), '권한 요청 Bash: ls  선택지: 1.Yes');
+  assert.equal(fmtAsk({ question: 'Allow?' }, 'ko'), '권한 요청 — "Allow?"');
+  for (const a of [{ kind: 'screen' }, {}, { kind: 'permission', choices: [] }]) assert.doesNotMatch(fmtAsk(a, 'ko'), /undefined/);
+  assert.equal(fmtAsk({ kind: 'screen', tail: 'x', since: 1 }), 'Waiting for an answer on screen (read the question with atrium read)');
+  assert.equal(fmtAsk({ kind: 'permission' }, 'en'), 'Permission request (see the screen for details: atrium read)');
+  assert.equal(fmtAsk({}), 'Permission request (see the screen for details: atrium read)');
+  assert.equal(fmtAsk({ tool: 'Bash', question: 'Run?' }), 'Permission request Bash — "Run?"');
+  assert.equal(fmtAsk({ summary: 'Bash: ls', choices: [{ n: 1, label: 'Yes' }] }), 'Permission request Bash: ls  Choices: 1.Yes');
+  assert.equal(fmtAsk({ question: 'Allow?' }), 'Permission request — "Allow?"');
+  for (const a of [{ kind: 'screen' }, {}, { kind: 'permission', choices: [] }]) assert.doesNotMatch(fmtAsk(a), /undefined|[\uAC00-\uD7A3]/);
 });
 
 test('P205 에이전트 종류: 결과는 잠깐만 쓰고(TTL), fresh면 다시 찾는다. 겹친 찾기는 하나로', async () => {

@@ -94,10 +94,18 @@ test('errorSummary·formatErrors: 종류별 묶음, 횟수 합, 가까운 상황
   assert.equal(send.ctx.sess, 'worker-1');
   assert.equal(s.boots.n, 2); assert.equal(s.boots.lite, 1); assert.deepEqual(s.boots.why, { hidden: 1, fast: 1 });
   assert.equal(s.bytes.iPhone.bytes['board.get'], 70000);
-  const text = formatErrors(s, { sinceText: '최근 1d' });
+  const text = formatErrors(s, { sinceText: '최근 1d', lang: 'ko' });
   assert.match(text, /보내기 실패 session\.send disconnected {2}×3/);
   assert.match(text, /세션 worker-1/); assert.match(text, /events\.subscribe 160K/);
   assert.match(text, /화면 오류 "Cannot read/);
   assert.match(text, /다시 열림 까닭: hidden 1, fast 1/);
+  // P422: 영어 판(기본)
+  const en = formatErrors(s, { sinceText: 'last 1d' });
+  assert.match(en, /^Phone problems \(last 1d\): 2 group\(s\)/);
+  assert.match(en, /send failure session\.send disconnected {2}×3/);
+  assert.match(en, /session worker-1/); assert.match(en, /events\.subscribe 160K/);
+  assert.match(en, /screen error "Cannot read/);
+  assert.match(en, /Reopen reasons: hidden 1, fast 1/);
+  assert.doesNotMatch(en, /[가-힣]/);
   assert.equal(sinceMs('6h'), 6 * 36e5); assert.equal(sinceMs('30m'), 30 * 6e4); assert.equal(sinceMs('2'), 2 * 864e5); assert.equal(sinceMs('x'), 864e5);
 });

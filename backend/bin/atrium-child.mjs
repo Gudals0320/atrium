@@ -29,7 +29,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { envVar, terminalSessionVar } from '../src/config.mjs';
-import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, PEER_RULE_SHORT, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
+import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
 import { PLAN_HELP, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
@@ -276,9 +276,9 @@ async function main() {
   say(T('killed', { list: x.killed.map((k) => `@${k.name}${k.closed ? '' : T('killFail', { err: k.error || '' })}`).join(', ') }));
   if (x.kept && x.kept.length) say(T('kept', { list: x.kept.map((k) => `@${k.name}(${relWord(k.relation)})`).join(', ') })); // P156
 }
-// P419: 관계 낱말, 동료에게 보낼 때(한국어는 cli-contract PEER_RULE_SHORT 그대로)
+// P419: 관계 낱말, 동료에게 보낼 때(cli-contract peerRuleShortOf: 한국어는 PEER_RULE_SHORT 그대로)
 const relWord = (r) => (['sub', 'peer', 'none', 'auto'].includes(r) ? T('rel.' + r) : r);
-const peerRule = () => (LANG === 'ko' ? PEER_RULE_SHORT : T('peerRuleShort'));
+const peerRule = () => peerRuleShortOf(LANG);
 // ---------- P284: atrium ask ----------
 // P295: 보내는 때. --no-wait면 답을 기다리지 않는 질문·확인(답은 너에게 다음 글이 갈 때 그 앞에 실려 온다), --wait면 답을 기다린다(곧바로 온다)
 const timingFlags = () => (flags['no-wait'] ? { noWait: true } : flags.wait ? { wait: true } : {});

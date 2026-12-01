@@ -66,9 +66,14 @@ test('배치 값은 기기마다 마지막 것을 요약·CLI 표에 보이고 �
   const s = errorSummary(entries);
   assert.equal(s.layout.iphone.lay.rb, 793);
   assert.equal(s.groups.length, 0, '배치 값은 오류 묶음이 아니다');
-  const text = formatErrors(s);
+  const text = formatErrors(s, { lang: 'ko' });
   assert.match(text, /배치\(iphone/);
-  assert.match(layLabel(LAY), /잘림 0\.3px/);
-  assert.match(layLabel({ ...LAY, vh: 793 }), /잘림 없음/);
-  assert.match(layLabel({ ...LAY, sd: true }), /홈 화면 앱/);
+  assert.match(layLabel(LAY, 'ko'), /잘림 0\.3px/);
+  assert.match(layLabel({ ...LAY, vh: 793 }, 'ko'), /잘림 없음/);
+  assert.match(layLabel({ ...LAY, sd: true }, 'ko'), /홈 화면 앱/);
+  // P422: 영어 판(기본)
+  assert.match(formatErrors(s), /Layout \(iphone/);
+  assert.match(layLabel(LAY), /cut off 0\.3px/);
+  assert.match(layLabel({ ...LAY, vh: 793 }), /nothing cut off/);
+  assert.match(layLabel({ ...LAY, sd: true }), /home screen app/);
 });

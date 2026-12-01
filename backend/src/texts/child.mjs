@@ -388,8 +388,6 @@ export const TEXTS = {
     todoListName: 'To do',
     // 역할 값은 아직 한국어 낱말로 저장된다(워커·헤드·동료, 역할 코드는 사람 쪽 단위). 영어 출력에서만 보이는 말로 바꾼다
     roleName: ({ role }) => ({ '워커': 'worker', '헤드': 'head', '동료': 'peer' })[role] || role,
-    // 동료에게 보낼 때(cli-contract PEER_RULE_SHORT의 영어 꼴. 한국어는 그 상수를 그대로 넘긴다)
-    peerRuleShort: 'Message peers only in five cases (a question only they can answer, handing work over or taking it, before breaking their work, an answer they are waiting for, a relay the human asked for); no result reports, progress updates or acknowledgements. Latest status: `atrium news`',
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',

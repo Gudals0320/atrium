@@ -141,5 +141,6 @@ test('P416 한글 줄 장부: 장부보다 는 파일이 없다(cd backend && np
 
 test('P416 언어별 글 상한 틀: ko는 지금 상한 그대로, 영어 상한이 없으면 까닭을 말하며 던짐', () => {
   assert.equal(limitOf('p181-board'), limitOf('p181-board', 'ko'));
-  assert.throws(() => limitOf('p181-board', 'en'), /en 상한\(stepsEn\)이 없다/);
+  assert.ok(limitOf('p181-board', 'en') > limitOf('p181-board'), 'P418: 영어 상한(stepsEn)은 따로'); // P418 전에는 영어 상한이 없어 던졌다
+  assert.throws(() => limitOf('nope', 'en'), /없는 상한/);
 });
