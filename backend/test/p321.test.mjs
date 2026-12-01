@@ -226,9 +226,10 @@ test('P321 신뢰 관문: 신뢰 안 받은 리포의 Claude Code는 리포 뿌�
 });
 
 // 워크트리 세션: 판이 만든 워크트리 폴더에서 일하고 커밋한다. onText: 병합 맡기기 일 머리를 받으면 done
-const wtWorker = (x, name, { result = 'ok', commit = true } = {}) => {
+// hold(P430): 이 약속이 풀릴 때까지 done을 미룬다(일이 열려 있는 동안을 시간이 아니라 조건으로 잡는다)
+const wtWorker = (x, name, { result = 'ok', commit = true, hold = null } = {}) => {
   const wt = worktree(x.dir, name, { commit });
-  const s = x.add(name, { cwd: wt, onText: async (t, s) => { if (t.includes('병합을 맡겼다(일 u')) s.doneOut = await x.U().doneVerb(s, { result, text: name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과; 사용자가 얻는 것 빠름' }); } });
+  const s = x.add(name, { cwd: wt, onText: async (t, s) => { if (hold) await hold; if (t.includes('병합을 맡겼다(일 u')) s.doneOut = await x.U().doneVerb(s, { result, text: name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과; 사용자가 얻는 것 빠름' }); } });
   s.git = { isWorktree: true, cwd: wt };
   return s;
 };
@@ -321,10 +322,15 @@ test('P321 병합 맡기기: merger 꺼짐(head 없음) 거절, head가 있으�
   } finally { await y.stop(); }
   const z = await board();
   try {
-    const w = wtWorker(z, 'b1');
-    w.workMs = 400;
+    // P430: 전에는 워커가 400ms 일한 뒤 done해 '바쁨' 창이 그 400ms뿐이었다. 두 번째 요청의 git 조회(mergeView)가 부하 때 2초까지 걸려
+    //   그 사이 첫 일이 닫히면 거절 없이 두 번째 일이 열렸다('Missing expected rejection.'). 이제 거절을 본 뒤에 done을 푼다
+    let release; const hold = new Promise((r) => { release = r; });
+    const w = wtWorker(z, 'b1', { hold });
     await z.b.wtSessions.request({ session: w.sessionId });
     await assert.rejects(z.b.wtSessions.request({ session: w.sessionId }), (e) => e.code === 'busy');
+    release();
+    await until(() => w.doneOut);
+    assert.equal(w.doneOut.claimedBy, 'merger');
   } finally { await z.stop(); }
 });
 

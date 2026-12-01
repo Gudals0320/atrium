@@ -35,9 +35,11 @@ function rig({ failStart = false, readyWaitMs = 3000 } = {}) {
       startAgent: async ({ args }) => {
         if (failStart) throw new Error('start failed');
         b.started = args;
-        // 다시 뜬 claude -w가 준비되고, 판이 붙잡아 둔 첫 요청이 들어가 일한다
+        // 다시 뜬 claude -w가 준비되고, 판이 붙잡아 둔 첫 요청이 있으면 그것이 들어가 일한다.
+        // P430: 첫 요청이 없으면 ready에 머문다(실제 claude도 그렇다). 전에는 첫 요청 없이도 120ms에 일함으로 바꿔 ready가 60ms만 있었고,
+        //   waitReady의 250ms 되묻기가 그 창을 부하 때 놓쳐 'working' 시간 초과로 떨어졌다(동시 6벌 부하 없이 3/12, 부하 아래 17/18)
         setTimeout(() => { applyAgentDetected(s.rt); applyTermStatus(s.rt, 'idle'); note(); }, 60);
-        setTimeout(() => { for (const d of deliveries.values()) d.status = 'confirmed'; applyTermStatus(s.rt, 'working'); note(); }, 120);
+        setTimeout(() => { if (!deliveries.size) return; for (const d of deliveries.values()) d.status = 'confirmed'; applyTermStatus(s.rt, 'working'); note(); }, 120);
       },
     },
   };
