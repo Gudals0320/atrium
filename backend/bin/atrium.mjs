@@ -255,7 +255,7 @@ async function main() {
         for (const line of r.lines || []) console.log(line);
         return;
       }
-      case 'usage': { const r = await c.call('usage.get'); if (JSONOUT) return out(r); for (const line of usageLines(r, r.at || Date.now())) console.log(line); return; } // P211: 구독 사용량
+      case 'usage': { const r = await c.call('usage.get'); if (JSONOUT) return out(r); for (const line of usageLines(r, r.at || Date.now(), LANG)) console.log(line); return; } // P211: 구독 사용량. P423: 판 언어(LANG, 빠져서 한국어였다)
       // P24(D4): 리포 단위 잠재우기·깨우기
       case 'sleep': return out(rest[0] ? await c.call('workspace.sleep', { workspace: rest[0] }) : await c.call('workspace.sleepIdle'));
       case 'wake': {

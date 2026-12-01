@@ -159,3 +159,10 @@ test('P423 트레이 옛 판 옮기기 문제: 창 사전 두 벌에 열쇠가 �
   noHangul(EN.p423.migrationMoveFailed, 'en p423');
   assert.equal(KO.p423.migrationMoveFailed, '옮기지 못한 파일 {n}개 (이전 폴더에 유지): {names}');
 });
+
+test('P423 사람 atrium usage: 판 언어로 찍는다(LANG을 넘긴다, 빠져서 영어 판에도 한국어였다)', () => {
+  const src = fs.readFileSync(path.join(SRC, '..', 'bin', 'atrium.mjs'), 'utf8');
+  const calls = [...src.matchAll(/usageLines\(([^)]*\))?[^)]*\)/g)].map((m) => m[0]);
+  assert.ok(calls.length >= 1);
+  for (const c of calls) assert.match(c, /,\s*LANG\)$/, c);
+});
