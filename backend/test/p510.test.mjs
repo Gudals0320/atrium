@@ -60,6 +60,7 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', langu
   const events = [];
   const adapter = Object.assign(new EventEmitter(), { backend: 'hc', connected: true, readScreen: async () => '', agentKinds: async () => kinds || [{ kind: 'claude' }, { kind: 'codex' }] });
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), spawned: [], killed: [], slept: [], events,
     api: { broadcast: (e, v) => events.push([e, v]) }, log: () => {}, requireTerminal: () => {}, adapter,
     hooked: (s) => s.rt.hooked !== false,

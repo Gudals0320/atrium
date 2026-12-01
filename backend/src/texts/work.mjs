@@ -1,0 +1,65 @@
+// P513: 일 단위(work-units.mjs) 글 사전. 일 머리는 받는 워커의 언어, done 알림·판이 닫은 표시는 맡긴 세션의 언어, 오류는 부른 세션의 언어.
+// ko 값은 고치기 전 글 그대로(판 알림 머리는 부르는 쪽이 BOARD_PREFIX로 붙인다).
+import { makeT } from './index.mjs';
+
+const KO_WHAT = { message: '보낼 글', firstRequest: '첫 요청', instruction: '지시', question: '질문', todo: '할 일', condition: '조건', note: '남길 글', schedule: '예약 글' };
+export const TEXTS = {
+  en: {
+    relation: ({ parent, unitId }) => 'Relationship: you are a sub worker of @' + parent + '. The task below is task ' + unitId + ' from @' + parent + ' (see it: `atrium item`).',
+    close: 'When finished, close with `atrium done ok "<report>"` (or `atrium done failed "<reason>"` if you could not) and rest. Put what the task asks you to report in the done text; do not send it another way.',
+    recordTail: 'Do not commit result files of research, audits, proposals, measurements or handovers; attach them with `--record <file>`.',
+    psDoneTail: 'For a report with several lines or double quotes, write it to a file and give `atrium done ok --file <path>`.',
+    human: 'If the person tells you otherwise directly, follow them.',
+    doneHead: ({ child, unitId, spec, result }) => '@' + child + ' closed task ' + unitId + ' ("' + spec + '"): ' + result,
+    'what.message': 'The message', 'what.firstRequest': 'The first request', 'what.instruction': 'The instruction', 'what.question': 'The question',
+    'what.todo': 'The to-do', 'what.condition': 'The condition', 'what.note': 'The note', 'what.schedule': 'The scheduled text',
+    boardPrefix: ({ what }) => what + ' cannot start with a board notice head ("[Atrium]" and the like). Only the board adds that head. Remove it and send again.',
+    briefNoWs: 'This session has no known workspace, so there is no place to keep the brief. Not sent.',
+    briefBad: ({ msg }) => '--brief: ' + msg + ' Not sent.',
+    badResult: ({ result }) => 'The result is ok or failed: ' + (result || '(none)') + '. Use: atrium done ok|failed "<report>"',
+    needText: 'Give the report text: atrium done ok|failed "<report>"',
+    tooLong: ({ n, max }) => 'The text is too long (' + n + ' characters, up to ' + max + '). Write it to a file and give its path.',
+    noUnit: 'No open task. atrium done closes a task the board handed you (a first request headed "[Atrium] … task u…"). See your task: atrium item. Report a task that came without that head the way its instructions say.',
+    toWorkerOnly: ({ v }) => '--to only takes worker (the merger sends fixes to the worker): ' + v,
+    toWorkerFailed: '--to worker goes with failed: atrium done failed --to worker "<what to fix>"',
+    toWorkerMerge: '--to worker is only for a merge task in a repository with review-then-merge on (.atrium/merge.json review). For a normal task use atrium done ok|failed "<report>".',
+    notDelivered: ({ id, status }) => 'The text of merge task ' + id + ' has not reached you yet (delivery ' + (status || 'none') + '). If you already closed the merge task before it, do not send this done. Close it after you receive that text (atrium item).',
+    recordNoWs: 'This session has no known workspace, so there is no place to keep the records.',
+    recordCopy: ({ error }) => 'Could not copy the records: ' + error,
+    noRecords: 'No records were left.',
+    fallbackMark: '[Closed by the board with the last answer]',
+    noAnswer: '(could not read the last answer)',
+    reassign: 'To hand it over again, start a new sub worker (atrium child)',
+    screenError: ({ error }) => 'Error on screen: ' + error,
+  },
+  ko: {
+    relation: ({ parent, unitId }) => '관계: 너는 @' + parent + '의 하위 워커다. 아래 일은 @' + parent + '가 맡긴 일 ' + unitId + '이다(지금 일 보기: `atrium item`).',
+    close: '끝나면 `atrium done ok "<보고>"`(못 했으면 `atrium done failed "<까닭>"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다.',
+    recordTail: '조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.',
+    psDoneTail: '여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.',
+    human: '사람이 직접 다르게 시키면 그것을 따른다.',
+    doneHead: ({ child, unitId, spec, result }) => '@' + child + '가 일 ' + unitId + '("' + spec + '")을 닫았다: ' + result,
+    ...Object.fromEntries(Object.entries(KO_WHAT).map(([k, v]) => ['what.' + k, v])),
+    boardPrefix: ({ what }) => what + '은 보드 알림 머리("[Atrium]" 등)로 시작할 수 없다. 그 머리는 보드만 붙인다. 머리를 빼고 다시 보낸다.',
+    briefNoWs: '이 세션의 워크스페이스를 몰라 지시서를 둘 곳이 없다. 보내지 않았다.',
+    briefBad: ({ msg }) => '--brief: ' + String(msg).replace(/기록으로/g, '지시서로').replace(/기록은/g, '지시서는').replace(/기록/g, '지시서') + ' 보내지 않았다.',
+    badResult: ({ result }) => '결과는 ok 또는 failed다: ' + (result || '(없음)') + '. 사용: atrium done ok|failed "<보고>"',
+    needText: '보고 글을 준다: atrium done ok|failed "<보고>"',
+    tooLong: ({ n, max }) => '글이 너무 길다(' + n + '자, ' + max + '자까지). 파일에 쓰고 그 경로를 적는다.',
+    noUnit: '열린 일이 없다. atrium done은 보드가 맡긴 일(첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일)을 닫는다. 지금 일 보기: atrium item. 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다.',
+    toWorkerOnly: ({ v }) => '--to는 worker만 있다(merger가 고칠 것을 워커에게): ' + v,
+    toWorkerFailed: '--to worker는 failed와 함께 쓴다: atrium done failed --to worker "<고칠 것>"',
+    toWorkerMerge: '--to worker는 보고 합치기를 켠 저장소(.atrium/merge.json review)의 병합 일에서만 쓴다. 보통 일은 atrium done ok|failed "<보고>".',
+    notDelivered: ({ id, status }) => '병합 일 ' + id + '의 글이 아직 너에게 들어가지 않았다(전달 ' + (status || '없음') + '). 앞 병합 일을 이미 닫았으면 이 done은 보내지 않는다. 그 글을 받은 뒤 보고 닫는다(atrium item).',
+    recordNoWs: '이 세션의 워크스페이스를 몰라 기록을 둘 곳이 없다.',
+    recordCopy: ({ error }) => '기록을 복사하지 못했다: ' + error,
+    noRecords: '남긴 기록이 없다.',
+    fallbackMark: '[판이 마지막 답으로 닫음]',
+    noAnswer: '(마지막 답을 읽지 못했다)',
+    reassign: '다시 맡기려면 새 하위를 띄운다(atrium child)',
+    screenError: ({ error }) => '화면의 오류: ' + error,
+  },
+};
+// 부르는 쪽이 넘긴 what(열쇠 또는 지금의 한국어 낱말) → 열쇠 | null
+export const whatKey = (what) => { if (what == null) return 'message'; if (Object.prototype.hasOwnProperty.call(KO_WHAT, what)) return what; const k = Object.keys(KO_WHAT).find((x) => KO_WHAT[x] === what); return k || null; };
+export const t = makeT(TEXTS, 'work');

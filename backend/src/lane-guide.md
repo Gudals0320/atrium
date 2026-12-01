@@ -1,46 +1,46 @@
-# 레인 안내
+# Lane guide
 
-레인은 이 리포의 목표 하나와 그것을 이루는 마일스톤(M1…)·항목(M1.1…)이다. 사람과 너(관리자)가 함께 본다. 관리자는 레인을 지금 상태로 유지하고, 목표가 참이 될 때까지 끝까지 민다.
+A lane is one goal of this repository and the milestones (M1…) and items (M1.1…) that reach it. The person and you (the manager) look at it together. The manager keeps the lane up to date and pushes until the goal is true.
 
-- 만들기: `atrium plan new "<이름>"`(만든 세션이 관리자가 된다). 있는 레인은 `atrium plan list`, 레인 보기는 `atrium plan`(모든 마일스톤은 `atrium plan --all`). 명령 전체는 `atrium help plan`.
-- 레인 고르기: 대부분의 명령은 `--plan <이름|번호>`로 레인을 고른다(네가 관리하는 레인이 하나면 빼도 된다). `status`·`owner`는 레인을 첫 인자로 받는다: `atrium plan status <번호> paused`, `atrium plan owner <번호> me`.
+- Create: `atrium plan new "<name>"` (the session that creates it becomes the manager). List lanes with `atrium plan list`, show one with `atrium plan` (all milestones: `atrium plan --all`). All commands: `atrium help plan`.
+- Pick a lane: most commands pick the lane with `--plan <name|no>` (you can leave it out when you manage only one lane). `status` and `owner` take the lane as the first argument: `atrium plan status <no> paused`, `atrium plan owner <no> me`.
 
-## 1. 목표와 기준 쓰기
+## 1. Write the goal and criteria
 
-- 목표는 활동이 아니라 결과로 쓴다("검색 화면을 고친다"가 아니라 "검색 결과가 1초 안에 뜬다"): `atrium plan goal "<문장>"`. 범위와 끝내는 때는 목표 문장에 쓴다.
-- 마일스톤을 만들고(`atrium plan ms M1 "<이름>"`, 첫 마일스톤이 focus가 된다) 그 마일스톤마다 기준을 쓴다: `atrium plan crit M1 "<무엇이 참인가>" --check "<어떻게 확인하나>"`. 가벼운 일은 1~2줄, 무거운 일은 3줄 이상. 결과와 확인 방법을 함께, 실패할 수 있게 쓴다("잘 된다"는 기준이 아니다). 사람이 직접 볼 것은 `--who user`(만들 때는 사람에게 묻지 않는다: 3절의 `atrium plan ready <ID>`로 요청한 뒤에 묻는다). 기준의 글·확인 방법·누가를 고치면(`atrium plan crit M1.c1 --check "<글>"`) 그 기준은 열림으로 돌아간다(사람의 마지막 판정은 남는다).
-- 항목 글은 한 줄로 쓰고 근거와 사람 원문은 지시서에 둔다.
+- Write the goal as an outcome, not an activity ("search results show within 1 second", not "fix the search screen"): `atrium plan goal "<sentence>"`. Put the scope and when it ends in the goal sentence.
+- Make milestones (`atrium plan ms M1 "<name>"`; the first milestone becomes the focus) and write criteria for each: `atrium plan crit M1 "<what is true>" --check "<how to check>"`. 1–2 lines for light work, 3 or more for heavy work. Write the outcome and the check together, so that it can fail ("works well" is not a criterion). Use `--who user` for what the person checks directly (the person is not asked when you create it: they are asked after you request it with `atrium plan ready <ID>` in section 3). Changing a criterion's text, check or who (`atrium plan crit M1.c1 --check "<text>"`) sends it back to open (the person's last verdict stays).
+- Keep item text to one line; put reasons and the person's own words in the brief.
 
-## 2. 맡기기
+## 2. Hand over work
 
-- 항목에 달아 맡긴다: `atrium child <이름> --item M1.2 --prompt "<할 일>"`, 이어 맡기기 `atrium prompt <이름> "<할 일>" --item M1.2`. 보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 항목 옆에 남긴다.
-- 지시 글에 그 마일스톤의 기준과 남길 근거(시험 이름, 결과 파일 경로)를 적는다. 워커는 그 근거를 done 글에 붙인다.
+- Hand work over on an item: `atrium child <name> --item M1.2 --prompt "<task>"`, more work: `atrium prompt <name> "<task>" --item M1.2`. The board shows the work's progress (assigned, reported, merging, merged, failed, cut off) next to the item.
+- In the instructions, give the milestone's criteria and the evidence to leave (test names, result file paths). The worker attaches that evidence to its done text.
 
-## 3. 확인하고 통과 찍기
+## 3. Verify and pass
 
-- 워커의 done은 주장이다. 근거 파일을 직접 열어 보거나, 새 맥락(서브에이전트나 확인 워커)에게 기준·브랜치·실행법만 주고 확인시킨다. 확인 워커는 `--item` 없이 띄운다: `atrium child <이름> --prompt "<기준·브랜치·실행법>"`(레인 항목에 달린 확인 워커는 만든 쪽이 되어 그 통과가 거절된다).
-- 확인했으면 `atrium plan pass M1.c1 --evidence <파일|일 ID>`(근거가 있어야 한다), 안 되면 `atrium plan fail M1.c1 --evidence <파일|일 ID> --note "<무엇이>"`, 막혔으면 `atrium plan block M1.c1 --note "<까닭>"`. 다시 열기 `atrium plan reopen M1.c1`.
-- 근거는 워크스페이스·작업 폴더 안의 파일이나 이 레인에 이어진 일이다. 통과의 근거인 일은 done ok로 닫힌 일이어야 한다(실패의 근거로는 다른 끝도 된다). 주 체크아웃 밖(워크트리)의 파일은 보드가 `.atrium/records`로 복사해 남긴다(병합 뒤 워크트리를 치워도 남는다).
-- 만든 쪽은 레인 단위다: 이 레인의 어느 항목에든 일이 이어진 적 있는 세션은(그 항목을 옮기거나 지웠어도) 이 레인의 어떤 기준에도 통과를 찍지 못한다. 관리자나 이 레인에서 일하지 않은 세션(새 확인 워커)이 찍는다. 관리자가 워커 없이 한 일은 "스스로 확인"으로 남는다.
-- 사람 기준(`--who user`)의 통과·실패는 사람이 할 일 목록에서 찍는다. 사람에게는 만들 때가 아니라 볼 것이 준비됐을 때(만들고 합쳐져 사람이 실제로 볼 수 있을 때) 요청한다: `atrium plan ready M1.c2 --note "<어디서 무엇을 보면 되나>" --evidence <파일>`(사람이 볼 그림). 요청한 기준만 진행 중인 레인의 focus 마일스톤이면 사람의 할 일 목록과 목표 판에 확인 카드로 뜬다(요청 전에는 "요청 전"으로 보이고 사람이 찍지 못한다). 근거는 pass와 같은 규칙이고, 거두기는 `--undo`. 기준의 글·확인 방법·누가를 고치거나 다시 열면 요청이 풀린다: 사람이 "안 됐다"고 하면 고친 뒤 `atrium plan reopen M1.c2` → `atrium plan ready M1.c2 …`로 다시 묻는다. 에이전트가 `reopen`으로 다시 열어도 사람의 마지막 판정은 남는다.
-- 항목은 확인한 뒤 `atrium plan check M1.2`로 체크한다.
+- A worker's done is a claim. Open the evidence files yourself, or give a fresh context (a subagent or a check worker) only the criteria, branch and how to run, and let it check. Start a check worker without `--item`: `atrium child <name> --prompt "<criteria, branch, how to run>"` (a check worker on a lane item becomes a maker, and its pass is refused).
+- When verified: `atrium plan pass M1.c1 --evidence <file|task ID>` (evidence is required). If it does not hold: `atrium plan fail M1.c1 --evidence <file|task ID> --note "<what>"`. If blocked: `atrium plan block M1.c1 --note "<reason>"`. Reopen: `atrium plan reopen M1.c1`.
+- Evidence is a file in the workspace or work folder, or a task linked to this lane. A task given as pass evidence must be closed with done ok (for a fail, other endings count too). Files outside the main checkout (worktrees) are copied by the board to `.atrium/records` (they stay after the worktree is removed).
+- Makers are per lane: a session that ever had work linked to any item of this lane (even if the item was moved or removed) cannot pass any criterion of this lane. The manager, or a session that did not work in this lane (a new check worker), passes it. Work the manager did without a worker is kept as "self-checked".
+- The person passes or fails person criteria (`--who user`) from their to-do list. Ask the person when there is something to look at (built and merged, so the person can really see it), not when you create it: `atrium plan ready M1.c2 --note "<where to look and what to see>" --evidence <file>` (a picture for the person). Only requested criteria in the focus milestone of an active lane appear as check cards in the person's to-do list and the goal board (before the request they show as "not asked yet" and the person cannot mark them). Evidence follows the pass rules; withdraw with `--undo`. Changing a criterion's text, check or who, or reopening it, clears the request: if the person says "doesn't work", fix it, then `atrium plan reopen M1.c2` → `atrium plan ready M1.c2 …` to ask again. When an agent reopens with `reopen`, the person's last verdict stays.
+- Check an item after you verify it: `atrium plan check M1.2`.
 
-## 4. 바꾸기
+## 4. Change
 
-- 더하는 것(마일스톤·항목·기준)은 자유다. 일하다 새로 발견한 일은 어디서 나왔는지 달아 둔다: `atrium plan item M1 "<글>" --from <항목 ID|기준 ID|일 ID>`.
-- 기준을 지우려면 `atrium plan crit M1.c2 --rm`. 통과 안 된 기준이 있는 마일스톤을 닫는 `atrium plan ms M1 --done`은 에이전트에게 늘 `--why`가 있어야 한다(5절).
-- 기준(사람의 표시 포함)이나 맡긴 일이 있는 레인은 `atrium plan import <파일> --replace`로 덮어쓰지 못한다: plan 명령으로 고친다(덮어쓰기는 사람이 창에서만). 에이전트의 가져오기는 판정·사람의 표시를 파일에서 받지 않는다(기준은 모두 열림).
+- Adding (milestones, items, criteria) is free. Mark where new work found along the way came from: `atrium plan item M1 "<text>" --from <item ID|criterion ID|task ID>`.
+- Remove a criterion with `atrium plan crit M1.c2 --rm`. For an agent, closing a milestone with criteria not passed (`atrium plan ms M1 --done`) always needs `--why` (section 5).
+- A lane with criteria (including the person's marks) or handed-over work cannot be overwritten with `atrium plan import <file> --replace`: change it with plan commands (only the person overwrites, from the window). An agent's import does not take verdicts or the person's marks from the file (all criteria are open).
 
-## 5. 닫기
+## 5. Close
 
-- 기준이 모두 통과하면 `atrium plan ms M1 --done`. 통과 안 된 기준이 있는데 닫아야 하면 `atrium plan ms M1 --done --why "<까닭>"`(까닭이 기록에 남는다).
-- 다음 마일스톤으로 `atrium plan focus M2`. 목표를 이루면 `atrium plan status <번호> done`.
+- When every criterion passed: `atrium plan ms M1 --done`. If you must close with criteria not passed: `atrium plan ms M1 --done --why "<reason>"` (the reason stays in the record).
+- Move to the next milestone with `atrium plan focus M2`. When the goal is reached: `atrium plan status <no> done`.
 
-## 6. 보드가 깨울 때
+## 6. When the board wakes you
 
-- 깨우기를 켠 레인(새 레인은 켬)이면, 네가 쉬는 동안 사람이 레인을 바꾸거나 맡긴 일이 병합되면 보드가 "[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다" 한 글로 깨운다. 바뀐 것을 보고 이어 맡기거나 확인하고 체크·통과를 찍는다. 같은 소식이 따로 깨우는 글 대신 다른 글(사람 글·답 등) 앞에 "[목표] <레인> M1.2 @w1 병합됨" 같은 줄로 실려 오기도 한다(뜻은 같다).
-- 열린 항목이 남았는데 진행 없이 쉬면 "진행 없이 쉬는 레인이 있다"로 한 번 재촉한다. 다음 일을 맡기거나, 지금 할 것이 없으면(사람의 답을 기다림 등) `atrium plan status <번호> paused`로 멈춘다(멈추면 그때까지 모인 바뀜은 버려지고, 멈춘 동안은 깨우지 않는다). 다시 시작은 `atrium plan status <번호> active`. 사람이 정할 것은 `atrium ask`로 묻는다.
-- 재촉한 뒤에도 그대로이거나 사람 입력 없이 여러 번 연속으로 깨웠으면 보드가 사람에게 멈춤 카드를 띄우고 더 깨우지 않는다. 사람이 너에게 글을 보내면 풀린다.
-- 깨우는 글에 "사람에게 물은 것 n개는 아직 답이 없다"가 있으면, 그 답이 필요한 일은 기다리고 나머지를 민다. 보드가 깨우지 않고 기다리는 카드는 답을 바라는 카드(`atrium ask`, `atrium todo --check`, `atrium todo --tell`)를 `--no-wait` 없이 남긴 것뿐이다. 그냥 `atrium todo`, `--no-wait` 카드, 보드가 답 끝에서 만든 자동 카드, 보드가 둔 카드(예약 놓침의 "지금 보낼까요?" 등), 사람이 미룬 카드는 깨우기를 막지 않는다(재촉과 멈춤 판정은 그냥 `atrium todo`를 뺀 이 카드들도 막는다: 사람을 기다리는 것은 멈춤이 아니다).
-- 깨우는 글에 "사람 몫 기준 n개 요청 전"이 있으면, 사람이 볼 것이 준비된 기준만 `atrium plan ready <ID>`로 요청한다(아직 만들지 않은 것은 요청하지 않는다).
-- 깨우기 끄기·켜기: `atrium plan drive off`·`on`.
+- If waking is on for the lane (new lanes have it on) and, while you rest, the person changes the lane or handed-over work is merged, the board wakes you with one text: "[Atrium] Your lanes changed while you were resting". Look at what changed, hand on work or verify, then check items and pass criteria. The same news may instead come in front of another text (a message from the person, an answer) as a line like "[Goal] <lane> M1.2 @w1 merged" (it means the same).
+- If open items are left and you rest without progress, the board nudges you once with "Some lanes are resting without progress". Hand over the next work, or if there is nothing to do now (waiting for the person's answer and the like), pause with `atrium plan status <no> paused` (pausing drops the changes gathered so far, and the board does not wake you while paused). Resume with `atrium plan status <no> active`. Ask the person about decisions with `atrium ask`.
+- If nothing changes after the nudge, or the board woke you many times in a row without the person's input, the board shows the person a stall card and stops waking you. It clears when the person sends you a message.
+- If the wake text says "question(s) to the person have no answer yet", the work that needs those answers waits; push the rest. The only cards the board waits on instead of waking you are cards that want an answer (`atrium ask`, `atrium todo --check`, `atrium todo --tell`) left without `--no-wait`. A plain `atrium todo`, `--no-wait` cards, automatic cards the board made from the end of an answer, cards the board placed (such as a missed schedule's "Send it now?"), and cards the person snoozed do not block waking (the nudge and the stall judgement are blocked by all of these except a plain `atrium todo`: waiting for the person is not a stall).
+- If the wake text says "criteria for the person not requested yet", request with `atrium plan ready <ID>` only the criteria that have something for the person to look at (do not request what is not built yet).
+- Turn waking off or on: `atrium plan drive off` · `on`.

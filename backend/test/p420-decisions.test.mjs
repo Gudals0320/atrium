@@ -14,7 +14,7 @@ import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
 import { Decisions, answerText, humanPrompt, timingArg, HEADS, ANSWER_HEAD, DID, CHECK_OK, CHECK_FAIL } from '../src/decisions.mjs';
 import { planAnswer, checkSteps } from '../src/answer.mjs';
-import { bundleOpen, findOpenList } from '../src/auto-ask.mjs';
+import { bundleOpen, findOpenList, findAsks, findProceed, PROCEED_OPTIONS } from '../src/auto-ask.mjs';
 import { textProblems } from '../src/texts/index.mjs';
 import { TEXTS as DEC_TEXTS } from '../src/texts/decisions.mjs';
 import { TEXTS as ANS_TEXTS } from '../src/texts/answer.mjs';
@@ -206,4 +206,34 @@ test('P420 열린 결정 카드 이름 꼴은 글의 말을 따른다(판 언어
   assert.equal(kc[0].question, '원격 접속 방식 정하기');
   assert.ok(kc[0].options.some((o) => o.endsWith(' (권장)')), JSON.stringify(kc[0].options));
   assert.match(kc[0].brief, /\(권장: /);
+});
+
+
+// P421이 넘긴 일(2026-12-01 리드): 자동 카드 틀 낱말(…정하기, (권장), 진행·보류)은 판 언어. 에이전트 글에서 옮긴 질문·이름·맥락은 그대로
+test('P420 자동 카드 틀 낱말은 판 언어(lang), 옮긴 글은 그대로, lang 없으면 옛 꼴(글의 말)', () => {
+  const ko = '남은 열린 결정:\n1. **원격 접속 방식**: 프록시 쪽과 VPN 쪽 중 하나(프록시 쪽을 권합니다)\n2. **연락 메일**: 설정 값으로 받기';
+  // 옛 꼴: 판이 lang을 주지 않으면 글의 말
+  assert.deepEqual(findAsks(ko).map((c) => c.question), ['원격 접속 방식 정하기', '연락 메일 정하기']);
+  // 한국어 판은 같다
+  assert.deepEqual(findAsks(ko, { lang: 'ko' }), findAsks(ko));
+  // 영어 판: 틀만 영어, 이름·보기는 에이전트 글 그대로
+  const en = findAsks(ko, { lang: 'en' });
+  assert.deepEqual(en.map((c) => c.question), ['Decide: 원격 접속 방식', 'Decide: 연락 메일']);
+  assert.ok(en[0].options.some((o) => /\(recommended\)$/.test(o) && o.includes('프록시')), JSON.stringify(en[0].options));
+  assert.ok(!en[0].options.some((o) => o.includes('(권장)')));
+  // 조건부 진행 요청: 질문은 글 그대로, 보기(진행·보류)는 판 언어
+  const proceed = '설정 파일을 바꿀 준비가 됐습니다. 괜찮으시면 진행하겠습니다.';
+  const p0 = findProceed(proceed);
+  assert.ok(p0, '조건부 진행 요청을 찾는다');
+  assert.deepEqual(p0.options, PROCEED_OPTIONS.ko);
+  assert.deepEqual(findProceed(proceed, 'ko').options, PROCEED_OPTIONS.ko);
+  const pe = findProceed(proceed, 'en');
+  assert.deepEqual(pe.options, ['Proceed', 'Hold']);
+  assert.equal(pe.question, p0.question, '질문은 에이전트 글에서 옮긴 그대로');
+  const enText = 'The config change is ready. If you are OK with it, I will proceed.';
+  const pk = findProceed(enText, 'ko');
+  if (pk) assert.deepEqual(pk.options, PROCEED_OPTIONS.ko, '한국어 판은 영어 글이어도 진행·보류');
+  // 묶음 카드 틀
+  assert.match(bundleOpen(findOpenList(ko, 'en'), 'en').question, /^Decide 2 open items: 원격 접속 방식 · 연락 메일/);
+  assert.match(bundleOpen(findOpenList(ko, 'ko'), 'ko').question, /^열린 결정 2개 정하기: /);
 });

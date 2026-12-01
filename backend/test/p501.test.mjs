@@ -1,6 +1,7 @@
 // P501 단위 시험: 판이 레인 관리자를 깨운다(lane-drive.mjs). 진행 깨우기(사람의 바뀜·확인된 합침), 깨우지 않는 때, 멈춤 재촉·멈춤 알림, 안전망,
 // 판이 깨운 것은 진행이 아님, 관리자 없음 카드, 끈 레인·옛 DB 그대로, 다시 켜도 같음, 옛 사고(P369·P306) 불변식, 레인 카드(openAll·guard.act).
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p306 시험의 틀). herdr·hc와 claude 없이 돈다. 시간은 laneDrive 옵션으로 줄인다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,6 +34,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p501test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -112,7 +114,7 @@ const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s
 
 
 // ---------- P501 ----------
-const WAKE = (t) => t.startsWith('[Atrium 보드]') && (t.includes('쉬는 동안 레인이 바뀌었다') || t.includes('진행 없이 쉬는 레인'));
+const WAKE = (t) => t.startsWith('[Atrium]') && (t.includes('쉬는 동안 레인이 바뀌었다') || t.includes('진행 없이 쉬는 레인'));
 const wakes = (s) => s.texts.filter(WAKE);
 const H = (b) => b.plans.handlers();
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ?').all(kind).map((e) => JSON.parse(e.data));
@@ -149,7 +151,7 @@ test('P501 순수: 서명은 판의 값(rev·바뀜 기록·깨운 수)을 넣�
   assert.match(laneCardText({ no: 2, name: '수집', why: 'no_progress', open: 3, owner: 'lead', idleMin: 12 }, 'en'), /^Lane #2 수집: no progress for 12 min\./);
   assert.match(laneCardText({ no: 2, name: '수집', why: 'cap', open: 3, owner: 'lead', cap: 8 }, 'en'), /8 times in a row/);
   const w = wakeText([{ no: 1, name: '수집', why: 'progress', bits: ['M1.1 체크(사용자)'], open: 1, focus: { code: 'M1', done: 1, total: 2 } }]);
-  assert.ok(w.startsWith('[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다.'));
+  assert.ok(w.startsWith('[Atrium] 네가 쉬는 동안 레인이 바뀌었다.'));
   assert.match(w, /--item <ID>/); assert.match(w, /atrium plan check <ID>/); assert.match(w, /atrium guide lane/); // P504: "할 수 있는 것"은 가장 흔한 둘만 두고 나머지(ms --done·ask·paused)는 안내로
 });
 

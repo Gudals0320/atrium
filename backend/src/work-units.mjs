@@ -10,7 +10,9 @@
 // - 머리 없이 도는 세션(옛 세션)의 동작은 그대로다. 멈춤 알림(보고 없이 쉼, L4)은 P181 unit-stops.mjs가 이 표의 stop_reason·notified_at으로 한다.
 import crypto from 'node:crypto';
 import { shownName } from './session-label.mjs';
-import { clip, startsAsBoardNotice } from './text.mjs';
+import { clip, startsAsBoardNotice, BOARD_PREFIX } from './text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P513: 글은 받는(부른) 세션의 언어
+import { t as tw, whatKey } from './texts/work.mjs'; // P513: 일 머리·done 알림·오류 사전
 import { UnitStops, launchArgsSuspect, badArgsText, turnErrorDetail } from './unit-stops.mjs'; // P181: 보고 없이 멈춤 알림
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,15 +33,21 @@ export const unitTitle = (u) => (u && (u.origin === 'merge' || u.origin === 'mer
 const DONE_TEXT_MAX = 100000;
 // P296: 판이 마지막 답으로 닫을 때 턴의 답을 기다리는 상한과 보고 머리 표시
 export const FALLBACK_ANSWER_MS = 20000;
-export const FALLBACK_MARK = '[판이 마지막 답으로 닫음]';
+// P513: 맡긴 세션의 언어로 붙인다. FALLBACK_MARK는 옛 이름(ko 표시). 저장된 글을 알아볼 때는 둘 다(isFallbackText)
+export const FALLBACK_MARKS = { en: tw('en', 'fallbackMark'), ko: tw('ko', 'fallbackMark') };
+export const FALLBACK_MARK = FALLBACK_MARKS.ko;
+export const isFallbackText = (s) => Object.values(FALLBACK_MARKS).some((m) => String(s ?? '').startsWith(m));
 
 // 첫 요청 머리(세 줄). 맨 위 관계 줄은 text.mjs RELATION_LINE과 같은 꼴이라 카드에는 아래 할 일만 지시로 보인다
 // P208: Codex(Windows PowerShell 5.1)는 글 안의 큰따옴표를 빼먹으므로 둘째 줄 끝에 --file 길을 붙인다
-export const PS_DONE_TAIL = '여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.';
+// P513: 언어별(psDoneTail). PS_DONE_TAIL은 ko 글(worktree-session.mjs가 쓴다)
+export const psDoneTail = (lang) => tw(lang, 'psDoneTail');
+export const PS_DONE_TAIL = psDoneTail('ko');
 // P257: docs = 문서가 있는 워크스페이스면 셋째 줄 끝에 "문서는 고치지 않고 보고만"(doc-check.mjs workerTail)
 // P267: merge = 브랜치에서 일하는 하위면 셋째 줄 끝에 합치기 한 마디(merger.mjs MERGE_CHILD_TAIL)
 // P334: 둘째 줄 끝 한 마디(일 결과 파일은 커밋하지 않고 --record)
-export const RECORD_TAIL = '조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.';
+export const recordTail = (lang) => tw(lang, 'recordTail');
+export const RECORD_TAIL = recordTail('ko');
 // P510: 지시서 기록. 맡긴 글이 이보다 짧고 있는 .md 파일 하나를 절대 경로로 가리키면 그 파일을 저절로 복사한다
 export const BRIEF_AUTO_MAX = 1500;
 const BRIEF_PATH_RE = /(?<![\w:/\\.])(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|*?()]+?\.md(?![\w.])/gi;
@@ -47,21 +55,28 @@ const BRIEF_PATH_RE = /(?<![\w:/\\.])(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|*?()]+?\.md(
 export const mdPathsOf = (text) => [...new Set(String(text || '').match(BRIEF_PATH_RE) || [])];
 // P500: lane = 레인 항목으로 맡긴 일이면 첫 줄 끝 "(레인 항목 M2.3)"(lane-work.mjs headerTail)
 // P510: fix = merger가 돌려보낸 고칠 것 일이면 셋째 줄 끝 한 마디(merger.mjs fixTail)
-export function unitHeader({ parent, unitId, kind = null, docs = null, merge = null, lane = '', fix = null }) {
+// P513: lang = 받는 워커의 언어(빼면 ko: 옛 길). 머리는 BOARD_PREFIX
+export function unitHeader({ parent, unitId, kind = null, docs = null, merge = null, lane = '', fix = null, lang = 'ko' }) {
   return [
-    `[Atrium 보드] 관계: 너는 @${parent}의 하위 워커다. 아래 일은 @${parent}가 맡긴 일 ${unitId}이다(지금 일 보기: \`atrium item\`).${lane ? ` ${lane}` : ''}`,
-    `[Atrium 보드] 끝나면 \`atrium done ok "<보고>"\`(못 했으면 \`atrium done failed "<까닭>"\`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. ${RECORD_TAIL}${kind === 'codex' ? ` ${PS_DONE_TAIL}` : ''}`,
-    `[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.${docs ? ` ${docs}` : ''}${merge ? ` ${merge}` : ''}${fix ? ` ${fix}` : ''}`, // 판 줄은 세 줄 이하라 덧붙임은 셋째 줄 끝에
+    `${BOARD_PREFIX} ${tw(lang, 'relation', { parent, unitId })}${lane ? ` ${lane}` : ''}`,
+    `${BOARD_PREFIX} ${tw(lang, 'close')} ${recordTail(lang)}${kind === 'codex' ? ` ${psDoneTail(lang)}` : ''}`,
+    `${BOARD_PREFIX} ${tw(lang, 'human')}${docs ? ` ${docs}` : ''}${merge ? ` ${merge}` : ''}${fix ? ` ${fix}` : ''}`, // 판 줄은 세 줄 이하라 덧붙임은 셋째 줄 끝에
   ].join('\n');
 }
 // 위 세션이 받는 done 글(판 알림 꼴이라 위 세션 카드의 마지막 지시가 되지 않는다)
 // P257: extra = 글 끝에 붙는 판 줄(문서 규칙, doc-watch.mjs doneLines)
-export function doneNotice({ child, unitId, result, text, spec, extra = [] }) {
-  return `[Atrium 보드] @${child}가 일 ${unitId}("${clip(String(spec || '').replace(/\s+/g, ' '), 60)}")을 닫았다: ${result}\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}`;
+// P513: lang = 맡긴 세션의 언어(빼면 ko)
+export function doneNotice({ child, unitId, result, text, spec, extra = [], lang = 'ko' }) {
+  return `${BOARD_PREFIX} ${tw(lang, 'doneHead', { child, unitId, spec: clip(String(spec || '').replace(/\s+/g, ' '), 60), result })}\n${text}${extra.length ? `\n\n${extra.join('\n')}` : ''}`;
 }
 // 에이전트가 보내는 글은 판 알림 꼴로 시작할 수 없다(판 알림을 흉내 내 다른 세션의 머리·알림처럼 보이지 않게)
-export function checkAgentText(text, what = '보낼 글') {
-  if (startsAsBoardNotice(text)) throw apiError('board_prefix', `${what}은 보드 알림 머리("[Atrium 보드]" 등)로 시작할 수 없다. 그 머리는 보드만 붙인다. 머리를 빼고 다시 보낸다.`);
+// P513: what = 열쇠(message·firstRequest·instruction·question·todo·condition·note·schedule) 또는 지금의 한국어 낱말. lang = 부른 세션의 언어.
+//   lang을 넘기지 않으면 지금의 한국어 글 그대로(부르는 자리가 lang을 넘길 때까지 바뀌는 것이 없다)
+export function checkAgentText(text, what, lang) {
+  if (!startsAsBoardNotice(text)) return;
+  const k = whatKey(what);
+  if (lang == null) throw apiError('board_prefix', tw('ko', 'boardPrefix', { what: k ? tw('ko', 'what.' + k) : String(what) }));
+  throw apiError('board_prefix', tw(lang, 'boardPrefix', { what: k ? tw(lang, 'what.' + k) : String(what) }));
 }
 
 export class WorkUnits {
@@ -77,10 +92,13 @@ export class WorkUnits {
     this.lanes = new LaneWork(b, this); b.laneWork = this.lanes; // P500: 레인 항목 ↔ 일 단위
   }
   store() { return this.b.store; }
+  // P513: 그 세션이 받는 글의 언어(띄울 때의 판 언어, 없으면 판 언어)
+  langOf(s) { return sessionLangOf(s, boardLangOfBackend(this.b)); }
+  langOfId(id) { return this.langOf(this.b.sessions.get(id) || (this.branch && this.branch.rowOf ? this.branch.rowOf(id) : null)); }
   // P500: 레인 칸(머리 꼬리, done 글 끝 줄, item의 항목)은 실패해도 일의 머리·done 알림을 잃지 않는다: 없는 것으로 치고 로그 한 줄
   laneTry(what, fn, dflt) { try { return fn(); } catch (e) { this.b.log(`lane ${what} error`, e && e.stack); return dflt; } }
   laneTouch(unitId, o) { return this.laneTry('touch', () => this.lanes.touch(unitId, o), 0); }
-  laneLines(unit, result, parent) { return this.laneTry('done line', () => this.lanes.doneLines(unit, result, parent), []); }
+  laneLines(unit, result, parent) { return this.laneTry('done line', () => this.lanes.doneLines(unit, result, parent, this.langOf(parent)), []); }
   nameOf(id) { const s = this.b.sessions.get(id); if (s) return shownName(s) || s.name; const r = this.branch && this.branch.rowOf ? this.branch.rowOf(id) : null; return r ? r.name : '?'; }
   // 그 세션이 caller의 일 하위인가(일 관계 P156 workParentOf)
   isWorkSub(callerId, targetId) { return !!this.branch && this.branch.relIndex().workParentOf(targetId) === callerId; }
@@ -139,7 +157,7 @@ export class WorkUnits {
     if (unit.origin === 'merge' && b.merger) return b.merger.headerFor(unit); // P267: 합치기 일 머리
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 병합(worktree-session.mjs)
     const fx = unit.origin === 'merge_fix' && unit.meta && unit.meta.mergeFix ? fixTail(unit.meta.mergeFix) : null; // P510: merger가 돌려보낸 고칠 것
-    return unitHeader({ merge: b.merger ? b.merger.childTail(t) : null, /* P267 */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id), ''), ...(fx ? { fix: fx } : {}) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    return unitHeader({ merge: b.merger ? b.merger.childTail(t) : null, /* P267 */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
   }
   // P380: --raw 일이 넣지 않은 머리(판 연결 기록에만 남긴다)
   recordHeaderOf(unit) { return this.headerOf({ ...unit, origin: 'prompt' }); }
@@ -195,8 +213,10 @@ export class WorkUnits {
   // --brief <파일>: 맡긴 세션의 폴더·워크스페이스·주 체크아웃 안의 보통 파일만(records.mjs 규칙: 비밀 꼴 이름·.git 거절, 2MB). 거절이면 던진다(보내지 않는다)
   briefFiles(caller, p) {
     const { roots, main } = this.recordPlaces(caller);
-    if (!main) throw apiError('bad_request', '이 세션의 워크스페이스를 몰라 지시서를 둘 곳이 없다. 보내지 않았다.');
-    try { return { files: checkRecordFiles([p], roots, { filesMax: 1 }), main }; } catch (e) { throw apiError(e.code || 'bad_request', `--brief: ${String(e.message).replace(/기록으로/g, '지시서로').replace(/기록은/g, '지시서는').replace(/기록/g, '지시서')} 보내지 않았다.`); }
+    const lang = this.langOf(caller);
+    if (!main) throw apiError('bad_request', tw(lang, 'briefNoWs'));
+    // P513: records.mjs 오류 글은 records 쪽 글 그대로 싣는다. ko만 지금의 낱말 바꿔치기(기록 → 지시서)를 한다(사전 briefBad)
+    try { return { files: checkRecordFiles([p], roots, { filesMax: 1 }), main }; } catch (e) { throw apiError(e.code || 'bad_request', tw(lang, 'briefBad', { msg: String(e.message) })); }
   }
   // 지시 글이 짧고(BRIEF_AUTO_MAX자 아래) .md 절대 경로 하나를 가리키면 그 파일(받을 수 없으면 조용히 건너뛴다) → brief | null. 경로가 없으면 파일을 보지 않는다
   autoBrief(caller, text) {
@@ -288,32 +308,33 @@ export class WorkUnits {
   // 검사(값, 글, 열린 시도) → { result, text, tr }
   doneCheck(caller, o = {}) {
     const result = String(o.result || '');
-    if (!DONE_RESULTS.includes(result)) throw apiError('bad_request', `결과는 ok 또는 failed다: ${result || '(없음)'}. 사용: atrium done ok|failed "<보고>"`);
+    const lang = this.langOf(caller);
+    if (!DONE_RESULTS.includes(result)) throw apiError('bad_request', tw(lang, 'badResult', { result }));
     const text = o.text == null ? '' : String(o.text);
-    if (!text.trim()) throw apiError('bad_request', '보고 글을 준다: atrium done ok|failed "<보고>"');
-    if (text.length > DONE_TEXT_MAX) throw apiError('bad_request', `글이 너무 길다(${text.length}자, ${DONE_TEXT_MAX}자까지). 파일에 쓰고 그 경로를 적는다.`);
+    if (!text.trim()) throw apiError('bad_request', tw(lang, 'needText'));
+    if (text.length > DONE_TEXT_MAX) throw apiError('bad_request', tw(lang, 'tooLong', { n: text.length, max: DONE_TEXT_MAX }));
     const tr = this.store().openTryOf(caller.sessionId);
-    if (tr && o.to != null && o.to !== '') this.mergeTo(tr, result, o.to); // P510: --to worker는 보고 합치기 병합 일에서만
-    if (!tr) throw apiError('no_unit', '열린 일이 없다. atrium done은 보드가 맡긴 일(첫 요청 앞에 "[Atrium 보드] … 맡긴 일 u…" 머리가 붙은 일)을 닫는다. 지금 일 보기: atrium item. 머리 없이 받은 일은 지시에 적힌 방법으로 보고한다.');
+    if (tr && o.to != null && o.to !== '') this.mergeTo(tr, result, o.to, lang); // P510: --to worker는 보고 합치기 병합 일에서만
+    if (!tr) throw apiError('no_unit', tw(lang, 'noUnit'));
     return { result, text, tr };
   }
   // P510: atrium done failed --to worker = merger가 보고 합치기 병합 일을 고칠 것으로 닫는다. 그 일의 머리가 merger에게 들어간 뒤에만 받는다
   //   (두 번 친 done이 줄 선 다음 병합 일을 돌려보내지 않게). 들어간 뒤의 전달 상태: sending · sent(hook 없는 하네스는 여기서 일한다) · confirmed · unconfirmed
-  mergeTo(tr, result, to) {
+  mergeTo(tr, result, to, lang = 'ko') {
     const v = String(to);
-    if (v !== 'worker') throw apiError('bad_request', `--to는 worker만 있다(merger가 고칠 것을 워커에게): ${v}`);
-    if (result !== 'failed') throw apiError('bad_request', '--to worker는 failed와 함께 쓴다: atrium done failed --to worker "<고칠 것>"');
+    if (v !== 'worker') throw apiError('bad_request', tw(lang, 'toWorkerOnly', { v }));
+    if (result !== 'failed') throw apiError('bad_request', tw(lang, 'toWorkerFailed'));
     const u = this.store().getUnit(tr.unitId);
-    if (!u || u.origin !== 'merge' || !u.meta || !u.meta.review) throw apiError('bad_request', '--to worker는 보고 합치기를 켠 저장소(.atrium/merge.json review)의 병합 일에서만 쓴다. 보통 일은 atrium done ok|failed "<보고>".');
+    if (!u || u.origin !== 'merge' || !u.meta || !u.meta.review) throw apiError('bad_request', tw(lang, 'toWorkerMerge'));
     const d = tr.deliveryId ? this.store().getDelivery(tr.deliveryId) : null;
     if (d && ['sending', 'sent', 'confirmed', 'unconfirmed'].includes(d.status)) return;
-    throw apiError('not_delivered', `병합 일 ${u.id}의 글이 아직 너에게 들어가지 않았다(전달 ${d ? d.status : '없음'}). 앞 병합 일을 이미 닫았으면 이 done은 보내지 않는다. 그 글을 받은 뒤 보고 닫는다(atrium item).`);
+    throw apiError('not_delivered', tw(lang, 'notDelivered', { id: u.id, status: d ? d.status : null }));
   }
   // 위 세션이 받는 done 글(합치기 갈래가 부모에게 돌려보낼 때도 쓴다)
   noticeOf({ unit, result, text, extra = [] }) {
     const parent = this.b.sessions.get(unit.from);
     const more = parent && this.b.docs ? this.b.docs.doneLines(parent) : [];
-    return doneNotice({ child: this.nameOf(unit.to), unitId: unit.id, result, text, spec: unitTitle(unit), extra: [...extra, ...more, ...this.laneLines(unit, result, parent)] }); // P500: 레인 줄
+    return doneNotice({ child: this.nameOf(unit.to), unitId: unit.id, result, text, spec: unitTitle(unit), extra: [...extra, ...more, ...this.laneLines(unit, result, parent)], lang: this.langOf(parent) }); // P500: 레인 줄. P513: 맡긴 세션의 언어
   }
   // 명령(/branch/done)의 길. P267: ok면 먼저 git을 읽어 합치기 갈래(merger.mjs planFor)를 본다
   async doneVerb(caller, o = {}) {
@@ -346,10 +367,10 @@ export class WorkUnits {
   }
   saveRecords(caller, unit, paths) {
     const { roots, main } = this.recordPlaces(caller);
-    if (!main) throw apiError('bad_request', '이 세션의 워크스페이스를 몰라 기록을 둘 곳이 없다.');
+    if (!main) throw apiError('bad_request', tw(this.langOf(caller), 'recordNoWs'));
     const files = checkRecordFiles(paths, roots);
     let rec;
-    try { rec = copyRecords(files, main, recordFolder(this.nameOf(caller.sessionId), unit.id)); } catch (e) { throw apiError('record_failed', `기록을 복사하지 못했다: ${e.message}`); }
+    try { rec = copyRecords(files, main, recordFolder(this.nameOf(caller.sessionId), unit.id)); } catch (e) { throw apiError('record_failed', tw(this.langOf(caller), 'recordCopy', { error: e.message })); }
     this.store().addEvent(caller.sessionId, 'unit_records', { unitId: unit.id, dir: rec.dir, files: rec.files });
     this.b.log(`unit ${unit.id} records ${rec.files.length} → ${rec.dir}`);
     return rec;
@@ -364,7 +385,7 @@ export class WorkUnits {
   readRecords(p = {}) {
     const st = this.store();
     const u = p.unit ? st.getUnit(String(p.unit)) : p.session ? st.lastRecordUnitTo(String(p.session)) : null;
-    if (!u || !u.records) throw apiError('not_found', '남긴 기록이 없다.');
+    if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null) };
   }
   done(caller, o = {}, { merge = null, mergeCheck = null, records = null } = {}) {
@@ -397,7 +418,7 @@ export class WorkUnits {
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
       const extra = [...recLines, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
-      const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra }));
+      const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra, lang: this.langOf(parent) })); // P513: 맡긴 세션의 언어
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }
     st.updateTry(tr.id, { claimedBy, noticeDeliveryId });
@@ -478,8 +499,9 @@ export class WorkUnits {
       return null;
     }
     const answer = s.rt && s.rt.lastAnswer ? String(s.rt.lastAnswer) : '';
-    const body = answer.trim() ? clip(answer, DONE_TEXT_MAX - 200) : '(마지막 답을 읽지 못했다)';
-    const text = `${FALLBACK_MARK} ${body}`;
+    const pl = this.langOfId((st.getUnit(tr.unitId) || {}).from); // P513: 맡긴 세션(보고를 읽는 쪽)의 언어
+    const body = answer.trim() ? clip(answer, DONE_TEXT_MAX - 200) : tw(pl, 'noAnswer');
+    const text = `${FALLBACK_MARKS[pl]} ${body}`;
     st.addEvent(sid, 'unit_done_fallback', { unitId: tr.unitId, tryId: tr.id, chars: body.length, fresh: fresh() });
     b.log(`unit ${tr.unitId} closed by board with last answer of ${this.nameOf(sid)}`);
     try { return await this.doneVerb(s, { result: 'ok', text, fallback: true }); } catch (e) { b.log(`fallback done failed: ${e.message}`); return null; }
@@ -508,10 +530,10 @@ export class WorkUnits {
     if (s.rt) s.rt.launchSuspect = sus;
     if (sus) b.log(`${this.nameOf(sid)} exited ${sus.ms}ms after launch with code ${sus.code}: launch arguments may be invalid`);
     let detail = null;
-    if (unit && unit.status === 'open') { st.updateUnit(unit.id, { status: 'cancelled', closedAt: now }); detail = '다시 맡기려면 새 하위를 띄운다(atrium child)'; this.laneTouch(unit.id); } // P500: 끊김
+    if (unit && unit.status === 'open') { st.updateUnit(unit.id, { status: 'cancelled', closedAt: now }); detail = tw(this.langOfId(unit.from), 'reassign'); this.laneTouch(unit.id); } // P500: 끊김
     if (unit && unit.origin === 'merge_fix' && b.merger) try { b.merger.onFixEnd(unit); } catch (e) { b.log('merge fix end error', e.stack); } // P510: 고칠 워커가 끝났다
     if (sus) detail = detail ? `${badArgsText(sus)}. ${detail}` : badArgsText(sus);
-    if (exit.error) detail = detail ? `화면의 오류: ${exit.error}. ${detail}` : `화면의 오류: ${exit.error}`; // P337: 띄우자마자 끝난 에이전트의 끝 화면 문장(claude -w가 워크트리를 만들지 못함 등)
+    if (exit.error) { const sl = tw(unit ? this.langOfId(unit.from) : 'ko', 'screenError', { error: exit.error }); detail = detail ? `${sl}. ${detail}` : sl; } // P513: 부모가 읽는다 // P337: 띄우자마자 끝난 에이전트의 끝 화면 문장(claude -w가 워크트리를 만들지 못함 등)
     this.stops.onExited(tr, unit, detail);
     return 'exited';
   }

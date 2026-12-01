@@ -475,7 +475,8 @@ function parasOf(text) {
 }
 const proseOf = (ls) => ls.filter((x) => !isItem(x) && !/^\s*#{1,6}\s/.test(x) && !/[:：]\s*$/.test(x) && !/^\s*\*\*[^*]+\*\*\s*$/.test(x) && !isOpenHead(x)); // P410: "남은 열린 결정" 머리는 맥락이 아니다
 // 끝 문단의 끝 문장이 조건부 진행 요청이면 → { kind: 'decide', question, options, context, line, proceed: true } | null
-export function findProceed(text) {
+// P420: lang = 카드 틀 낱말(진행·보류 보기)의 말. 판이 부를 때는 판 언어, 없으면 옛 꼴(글의 말)
+export function findProceed(text, lang = null) {
   if (typeof text !== 'string' || !text.trim()) return null;
   const paras = parasOf(text);
   if (!paras.length) return null;
@@ -492,7 +493,7 @@ export function findProceed(text) {
       let ctx = ss.slice(0, j);
       if (!ctx.length) ctx = proseOf(last.slice(0, last.length - tailLines.length + i));
       if (!ctx.length) for (let k = paras.length - 2, skipped = 0; k >= 0; k--) { const pl = proseOf(paras[k]); if (!pl.length) { if (++skipped > 3) break; continue; } ctx = pl; break; }
-      return { kind: 'decide', question: p.question, options: PROCEED_OPTIONS[p.lang], cmds: [], context: contextOf(ctx, p.question), line: plain(l), proceed: true };
+      return { kind: 'decide', question: p.question, options: PROCEED_OPTIONS[lang === 'ko' || lang === 'en' ? lang : p.lang], cmds: [], context: contextOf(ctx, p.question), line: plain(l), proceed: true };
     }
     if (i === tailLines.length - 1 && ss.length && !isPolite(ss[ss.length - 1]) && ss[ss.length - 1].length > 80) break; // 끝 줄이 긴 글이면 그 앞 줄은 보지 않는다
   }
@@ -517,10 +518,13 @@ export function findListChecks(text, max = 2) {
 }
 // P316: 마지막 답 → 카드 후보 0~3장(규칙). 첫 장은 findAsk(실행·확인·결정)나 조건부 진행 요청, 그다음 끝쪽 목록의 확인 부탁
 export const AUTO_CARDS_MAX = 3;
-export function findAsks(text) {
+// P420: { lang } = 카드 틀 낱말(…정하기·(권장)·열린 결정 n개 정하기·진행/보류)의 말. 판은 판 언어를 준다(사람이 읽는 카드).
+//   에이전트 글에서 옮긴 질문·보기·맥락은 그대로다. lang이 없으면 옛 꼴(에이전트 글의 한글 여부)
+export function findAsks(text, { lang = null } = {}) {
   const t = typeof text === 'string' ? text : '';
+  const frame = lang === 'ko' || lang === 'en' ? lang : HANGUL.test(t) ? 'ko' : 'en';
   const steps = agentSteps(t); // P328: 다른 에이전트·자기가 할 순서는 사람 할 일이 아니다
-  return fitCards(findAsksRaw(t).filter((c) => !agentCard(c, steps)), HANGUL.test(t) ? 'ko' : 'en');
+  return fitCards(findAsksRaw(t, frame).filter((c) => !agentCard(c, steps)), frame);
 }
 // P410: 후보 차례 = 첫 장(질문·실행·조건부 진행) → 열린 결정 목록 항목 → 사람 손 일 → 목록의 확인 부탁. 한 턴 AUTO_CARDS_MAX장,
 //   넘치면 열린 결정 항목(2개 이상)을 한 장으로 묶는다(bundleOpen)
@@ -533,14 +537,14 @@ export function fitCards(cards, lang = 'ko', max = AUTO_CARDS_MAX) {
   rest.splice(Math.min(at, rest.length), 0, bundleOpen(open, lang));
   return rest.slice(0, max);
 }
-function findAsksRaw(t) {
+function findAsksRaw(t, frame = null) {
   const more = () => { // P410: 열린 결정 목록·사람 손 일(첫 장이 없어도)
     const out = [];
-    for (const c of [...findOpenList(t), ...findHands(t)]) if (!out.some((x) => x.question === c.question || (x.line && x.line === c.line))) out.push(c);
+    for (const c of [...findOpenList(t, frame), ...findHands(t)]) if (!out.some((x) => x.question === c.question || (x.line && x.line === c.line))) out.push(c);
     return out;
   };
   let first = findAsk(t);
-  const p = findProceed(t);
+  const p = findProceed(t, frame);
   if (p) {
     const paras = parasOf(t);
     const lastPara = paras.length ? paras[paras.length - 1].map(plain).join('\n') : '';
@@ -665,7 +669,7 @@ function recOf(rest) {
   const core = text.replace(/\s*[.!]+$/, '').replace(/^(?:I|we)\s+(?:would\s+)?(?:recommend|suggest)\s+/i, '').replace(/\s*\(?(?:recommended|suggested)\)?$/i, '').replace(/(?:을|를)?\s?(?:권합니다|권해\s?드립니다|권장합니다|권장해요|권장드립니다|추천합니다|추천해요|추천드립니다|제안합니다)$/, '').replace(/\s*[,(]?\s*권장\)?$/, '').trim();
   return { text, paren: !!paren, core: core || text };
 }
-// P420: 열린 결정 카드 이름 꼴(…정하기, (권장), 열린 결정 n개 정하기)은 texts/decisions.mjs(open.*). 말은 지금처럼 에이전트 글의 한글 여부로 고른다(판 언어가 아니다)
+// P420: 열린 결정 카드 이름 꼴(…정하기, (권장), 열린 결정 n개 정하기)은 texts/decisions.mjs(open.*). 말은 부른 쪽이 준 lang(판 언어), 없으면 에이전트 글의 한글 여부
 import { makeT as makeCardT } from './texts/index.mjs';
 import { TEXTS as CARD_TEXTS } from './texts/decisions.mjs';
 const cardT = makeCardT(CARD_TEXTS, 'decisions');
@@ -700,11 +704,11 @@ function openItem(line, lang) {
   return { kind: 'decide', question: clipTo(question, AUTO_QUESTION_MAX), options, cmds: [], context: rest || null, line: plain(line), group: 'open', label, brief };
 }
 // 마지막 답 → 열린 결정 항목 후보들(끝쪽 5문단 안의 마지막 머리 아래 목록)
-export function findOpenList(text) {
+export function findOpenList(text, frame = null) {
   if (typeof text !== 'string' || !text.trim()) return [];
   const paras = parasOf(text);
   const from = Math.max(0, paras.length - 5);
-  const lang = HANGUL.test(text) ? 'ko' : 'en';
+  const lang = frame === 'ko' || frame === 'en' ? frame : HANGUL.test(text) ? 'ko' : 'en';
   for (let i = paras.length - 1; i >= from; i--) {
     const p = paras[i];
     for (let j = p.length - 1; j >= 0; j--) {

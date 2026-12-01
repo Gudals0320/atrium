@@ -32,7 +32,7 @@ import { envVar, terminalSessionVar } from '../src/config.mjs';
 import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
-import { PLAN_HELP, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
+import { PLAN_HELPS, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
 import { langOf, envLang } from '../src/lang.mjs'; // P419: 글의 언어(세션 env ATRIUM_LANG, 판 응답의 lang)
 import { makeT } from '../src/texts/index.mjs';
 import { TEXTS as CHILD_TEXTS } from '../src/texts/child.mjs'; // P419: 이 명령의 글 사전(en·ko)
@@ -125,7 +125,7 @@ const roleName = (role) => T('roleName', { role }); // P419: 저장된 한국어
 async function main() {
   // P115: help는 모델이 읽는 짧은 사용법, --json은 기계용 계약, --long은 예전의 긴 설명. 보드에 묻지 않는다
   // P296: 판이 띄운 세션이면 보드에 이 세션의 허용 동사를 묻는다(자체 오케스트레이션 세션은 허용 동사만 보인다). 묻지 못하면 전체
-  if ((cmd === 'help' && rest[0] === 'plan') || (cmd === 'plan' && (flags.help || argv.includes('--help')))) return say(PLAN_HELP); // P304: atrium help plan
+  if ((cmd === 'help' && rest[0] === 'plan') || (cmd === 'plan' && (flags.help || argv.includes('--help')))) return say(PLAN_HELPS[LANG]); // P304: atrium help plan. P419: 이 명령의 언어(LANG)
   if (!cmd || cmd === 'help' || flags.help) {
     const perm = await permNow();
     const orch = !!(perm && perm.allowed);
@@ -685,8 +685,8 @@ function printRead(x) {
 // P304: atrium plan(리포별 목표·마일스톤). 인자는 따로 푼다(--done·--rm 같은 낱말이 다른 동사와 뜻이 다르다)
 async function planVerb() {
   let req;
-  try { req = parsePlanArgs(argv.slice(argv.indexOf('plan') + 1)); } catch (e) { if (e.usage) fail(e.message, 2); throw e; }
-  if (req.action === 'help') return say(PLAN_HELP);
+  try { req = parsePlanArgs(argv.slice(argv.indexOf('plan') + 1), LANG); } catch (e) { if (e.usage) fail(e.message, 2); throw e; }
+  if (req.action === 'help') return say(PLAN_HELPS[LANG]);
   const body = { action: req.action, ...(req.plan !== undefined ? { plan: req.plan } : {}) };
   if (req.action === 'show' || req.action === 'list') body.all = req.all;
   if (req.action === 'new') body.name = req.name;
@@ -710,12 +710,12 @@ async function planVerb() {
     process.stderr.write(`atrium plan: ${e.message} (${e.code})\n`); process.exit(1);
   }
   const x = r.result;
-  if (req.action === 'show') return showLines(x).forEach((l) => say(l));
-  if (req.action === 'list') return listLines(x).forEach((l) => say(l));
+  if (req.action === 'show') return showLines(x, LANG).forEach((l) => say(l));
+  if (req.action === 'list') return listLines(x, LANG).forEach((l) => say(l));
   if (req.action === 'export') return say(x.format === 'md' ? x.text.replace(/\n$/, '') : JSON.stringify(x.doc, null, 2));
-  if (req.action === 'log') return logLines(x).forEach((l) => say(l));
-  if (req.action === 'import') return importLines(x).forEach((l) => say(l));
-  return writeLines(x, req).forEach((l) => say(l));
+  if (req.action === 'log') return logLines(x, Date.now(), LANG).forEach((l) => say(l));
+  if (req.action === 'import') return importLines(x, LANG).forEach((l) => say(l));
+  return writeLines(x, req, LANG).forEach((l) => say(l));
 }
 
 // P81: atrium me. 보통 20줄 안. 하위 세션이 많으면 10개까지 보이고 나머지는 atrium children으로
@@ -755,7 +755,7 @@ function printMe(x) {
     say(T('meRolesHead')); // P263
     for (const r of x.roles.slice(0, 8)) say(`  ${r.dir === 'out' ? T('meRoleOut', { role: roleName(r.role), name: r.name }) : T('meRoleIn', { role: roleName(r.role), name: r.name })} (${kindOf(r)}${r.state})${last(r.last)}`);
   }
-  for (const l of planMeLines(x.plans)) say(l); // P304: 내가 관리하는 레인
+  for (const l of planMeLines(x.plans, LANG)) say(l); // P304: 내가 관리하는 레인
   if (x.news) say(T('meNews', { list: x.news.by.map((c) => T('meNewsItem', { name: c.name, n: c.n })).join(', ') })); // P204: 읽지 않은 것이 있을 때만
   say(T('meHand', { read: x.commands.read })); // P181
   say(T('meTrust'));

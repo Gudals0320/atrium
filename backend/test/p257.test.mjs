@@ -281,7 +281,7 @@ test('P257 판: 첫 위임에 .atrium/(git 밖), 일 머리에 문서 한 마디
     // done 알림: 규칙 묶음(첫 done) + 경고 한 줄(점검이 도는 동안 잠깐 붙잡아 그 알림에 싣는다)
     await until(() => lead.texts.length === 1);
     const notice = lead.texts[0];
-    assert.match(notice, /^\[Atrium 보드\] @w1가 일 u/);
+    assert.match(notice, /^\[Atrium\] @w1가 일 u/); // P513: done 알림 머리 [Atrium]
     assert.ok(notice.includes(report));
     assert.ok(notice.includes(docRules('docs')), '첫 done에는 규칙 묶음');
     const warn = notice.split('\n').pop();

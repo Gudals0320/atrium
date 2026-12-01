@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { findMs } from './plan.mjs';
 import { checkRecordFiles, copyRecords, inside, mainCheckoutOf } from './records.mjs';
+import { sessionLangOf } from './lang.mjs';
+import { t as tl } from './texts/lane.mjs'; // P513: 근거 오류는 부른 세션의 언어
 
 
 // 빈칸(공백·탭·줄바꿈)뿐인 파일
@@ -67,6 +69,7 @@ export class LaneContract {
   // 에이전트의 연산들 → { ops(근거를 고른 꼴로), copies: [{ op: 번호, k: 근거 번호, file, crit }] }. 받은 kind는 믿지 않고 늘 다시 가린다
   prepare(r, ops, actor) {
     const s = actor.sessionId ? this.b.sessions.get(actor.sessionId) : null;
+    const lang = s ? sessionLangOf(s, this.lang()) : this.lang(); // P513
     const copies = [];
     let where = null;
     const out = ops.map((op, i) => {
@@ -75,40 +78,40 @@ export class LaneContract {
       const evidence = raw.map((e, k) => {
         const ref = oneLine(typeof e === 'object' ? e.ref : e);
         const note = typeof e === 'object' && e.note ? e.note : null;
-        if (!ref) throw err('bad_request', '근거가 비었다.');
+        if (!ref) throw err('bad_request', tl(lang, 'evEmpty'));
         const u = this.store().getUnit ? this.store().getUnit(ref) : null;
         if (u) {
           const linked = (this.store().unitLanes(u.id) || []).some((l) => l.planId === r.planId);
-          if (!linked) throw err('evidence_unit', '일 ' + ref + '은 이 레인에 이어진 일이 아니다(atrium child|prompt --item으로 이 레인 항목에 맡긴 일만 근거가 된다). 파일이면 경로로 준다.');
-          if (u.status === 'open') throw err('evidence_unit', '일 ' + ref + '은 아직 끝나지 않았다. done으로 닫힌 뒤 근거로 준다.');
-          if ((op.op === 'pass' || op.op === 'ready') && u.status !== 'done') throw err('evidence_unit', '일 ' + ref + '은 ' + u.status + '로 끝났다. ' + (op.op === 'ready' ? '확인 요청' : '통과') + '의 근거는 done ok로 닫힌 일이다(실패의 근거로는 된다).');
+          if (!linked) throw err('evidence_unit', tl(lang, 'evNotLinked', { ref }));
+          if (u.status === 'open') throw err('evidence_unit', tl(lang, 'evOpen', { ref }));
+          if ((op.op === 'pass' || op.op === 'ready') && u.status !== 'done') throw err('evidence_unit', tl(lang, 'evEnded', { ref, status: u.status, ready: op.op === 'ready' }));
           return { kind: 'unit', ref: u.id, note };
         }
-        if (!s) throw err('bad_request', '근거 파일은 세션의 작업 폴더를 알아야 받는다.');
+        if (!s) throw err('bad_request', tl(lang, 'evNoCwd'));
         if (!where) where = this.places(s);
-        if (!where.main) throw err('bad_request', '이 세션의 워크스페이스를 몰라 근거 파일을 받을 수 없다.');
+        if (!where.main) throw err('bad_request', tl(lang, 'evNoWs'));
         let abs = typeof e === 'object' && e.abs ? String(e.abs) : ref;
         if (!path.isAbsolute(abs)) abs = path.resolve((s.rt && s.rt.cwd) || s.cwd || where.main, abs);
         let f;
-        try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', '근거 파일을 받지 않았다: ' + String(x.message).replaceAll('기록 파일', '파일').replaceAll('기록으로', '근거로').replaceAll('기록은', '근거는')); } // 검사는 done --record와 같다
-        if (!f.bytes || blankFile(f.src)) throw err('bad_request', '근거 파일이 비었다(빈칸뿐): ' + abs);
+        try { [f] = checkRecordFiles([abs], where.roots); } catch (x) { throw err(x.code || 'bad_request', tl(lang, 'evBadFile', { msg: String(x.message) })); } // 검사는 done --record와 같다. P513: records 글 그대로, ko만 낱말 바꿔치기(사전)
+        if (!f.bytes || blankFile(f.src)) throw err('bad_request', tl(lang, 'evBlank', { path: abs }));
         if (inside(f.src, where.main) && !underOtherTree(f.src, where.main)) return { kind: 'file', ref: slash(path.relative(where.main, f.src)), note }; // 주 체크아웃 안(.atrium/records 포함, 다른 작업 트리 밖): 상대 경로
         copies.push({ op: i, k, file: f, crit: String(op.id) });
         return { kind: 'file', ref: 'copy:' + copies.length, note }; // 자리표: 연산이 통과하면 복사본 경로로 바꾼다
       });
       return { ...op, evidence };
     });
-    return { ops: out, copies, main: where && where.main };
+    return { ops: out, copies, main: where && where.main, lang };
   }
   // 복사하고 자리표를 실제 경로로 → 새 연산들. 실패하면 던진다(찍지 않는다)
-  copy(r, prepared, copies, main) {
+  copy(r, prepared, copies, main, lang = 'ko') {
     const ops = prepared.map((op) => (op && op.evidence ? { ...op, evidence: op.evidence.map((e) => ({ ...e })) } : op));
     for (const c of copies) {
       const folder = 'lane-' + r.no + '/' + c.crit.replace(/[^\w.-]+/g, '-');
       const same = this.sameCopy(path.join(main, '.atrium', 'records', folder), c.file); // 같은 파일이 이미 있으면 다시 복사하지 않는다
       if (same) { ops[c.op].evidence[c.k].ref = slash(path.relative(main, same)); continue; }
       let rec;
-      try { rec = copyRecords([c.file], main, folder, { now: this.now() }); } catch (e) { throw err('record_failed', '근거 파일을 .atrium/records로 복사하지 못해 찍지 않았다: ' + e.message); }
+      try { rec = copyRecords([c.file], main, folder, { now: this.now() }); } catch (e) { throw err('record_failed', tl(lang, 'evCopy', { error: e.message })); }
       ops[c.op].evidence[c.k].ref = slash(path.relative(main, path.join(rec.dir, rec.files[0].name)));
       this.event(null, 'lane_evidence_copy', { planId: r.planId, crit: c.crit, bytes: c.file.bytes });
     }
