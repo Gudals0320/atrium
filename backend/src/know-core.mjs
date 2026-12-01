@@ -14,8 +14,13 @@ import { KnowIndex, boardRowsOf, boardRowText } from './store-know.mjs';
 import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, gitOut } from './know-sources.mjs';
 import { mdChunks, commentChunks, unitsIn, lex, ftsExpr, shortTerms, sectionExcerpt, maskLine, parsePointer, parseWhen, normalizeRetired, retiredFlags, normalizeSuperseded, supersededOf, supersededLine, redact,
   normLines, copyReason, NO_CUT, OPEN_LINES_MAX, KNOW_K_DEFAULT, KNOW_K_MAX, KNOW_KINDS, ALSO_MAX, dayOf, minuteOf, parseUnit } from './know-text.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/know.mjs'; // P419: 오류·꼬리표·출력 글(en·ko)
 
 const kerr = (code, message) => Object.assign(new Error(message), { code });
+const T = makeT(TEXTS, 'know');
+// P419: 글 언어. 주지 않으면 ko(P419 전 호출자가 받던 글 그대로), 주면 langOf(ko만 ko, 그 밖은 en)
+const langArg = (v) => (v == null || v === '' ? 'ko' : v);
 const indexes = new Map(); // 색인 파일 → KnowIndex(worker 안에서 열어 둔다)
 const lastRefresh = new Map(); // 색인 파일 → 마지막 고침 시각
 export const FRESH_MS = 3000; // 이보다 가까이 고쳤으면 묻기 전 고침을 건너뛴다
@@ -130,7 +135,7 @@ function ensureFresh(o) {
 }
 
 // --before: 시각(YYYY-MM-DD[THH:MM], ISO) 또는 커밋(해시·ref) → 밀리초
-export function cutoffOf(before, root) {
+export function cutoffOf(before, root, lang = 'ko') {
   if (before == null || before === '') return NO_CUT;
   const t = parseWhen(before);
   if (t != null) return t;
@@ -138,7 +143,7 @@ export function cutoffOf(before, root) {
     const out = gitOut(root, ['show', '-s', '--format=%ct', `${before}^{commit}`, '--']);
     if (out && /^\d+$/.test(out.trim())) return Number(out.trim()) * 1000;
   }
-  throw kerr('bad_request', `--before에는 날짜·시각(2026-11-20, 2026-11-20T18:00)이나 이 저장소의 커밋을 준다: ${before}`);
+  throw kerr('bad_request', T(lang, 'errBefore', { before }));
 }
 // 저장소의 선언(.atrium/know.json, git 밖): retired(걷어낸 기능), superseded(대체된 결정). 없거나 깨졌으면 둘 다 빈 목록
 export function configOf(root) {
@@ -149,14 +154,15 @@ export function configOf(root) {
 // 결과의 상태 칸: 대체 선언에 맞으면 { state: 'superseded', now, pointer, id, since, scope, more }, 아니면 null
 const statusOf = (list) => (list.length ? { state: 'superseded', ...list[0], ...(list.length > 1 ? { more: list.slice(1) } : {}) } : null);
 
-// 찾기. a: { q, k, kind, before, self, selfUnit }
+// 찾기. a: { q, k, kind, before, self, selfUnit, lang }
 export function search(o, a = {}) {
+  const lang = langArg(a.lang);
   const q = String(a.q || '').trim();
-  if (!q) throw kerr('bad_request', '물음을 준다: atrium know "<물음>"');
+  if (!q) throw kerr('bad_request', T(lang, 'errNoQuery'));
   const k = Math.max(1, Math.min(KNOW_K_MAX, Number(a.k) || KNOW_K_DEFAULT));
   const kind = a.kind ? String(a.kind) : null;
-  if (kind && !KNOW_KINDS.includes(kind)) throw kerr('bad_request', `--kind는 ${KNOW_KINDS.join('|')}`);
-  const cut = cutoffOf(a.before, o.root);
+  if (kind && !KNOW_KINDS.includes(kind)) throw kerr('bad_request', T(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
+  const cut = cutoffOf(a.before, o.root, lang);
   const built = ensureFresh(o);
   const idx = indexOf(o.indexFile);
   const terms = lex(q); const expr = ftsExpr(terms);
@@ -172,7 +178,7 @@ export function search(o, a = {}) {
       rows = rows.map((r) => ({ ...r, score: r.score * (1 + 0.5 * hits(r)) })).sort((x, y) => x.score - y.score);
     }
   } else if (shorts.length) { rows = idx.substring(shorts, { kind, cut, limit: 240 }); mode = 'substring'; }
-  else throw kerr('bad_request', '찾을 낱말이 없다(두 글자 이상의 낱말을 준다)');
+  else throw kerr('bad_request', T(lang, 'errNoWords'));
   const conf = configOf(o.root);
   const searchTerms = terms.length ? [...terms] : shorts;
   const files = rankSections(rows, searchTerms, mode);
@@ -193,8 +199,8 @@ export function search(o, a = {}) {
     const src = { path: r.path, changed: r.changed };
     const flags = retiredFlags(conf.retired, src, hit, cut);
     const sup = supersededOf(conf.superseded, hit, cut);
-    if (sup.length) flags.unshift('대체됨');
-    if (cut < NO_CUT && r.changed >= cut) flags.push(`뒤에 바뀜(${dayOf(r.changed)})`);
+    if (sup.length) flags.unshift(T(lang, 'flagSuperseded'));
+    if (cut < NO_CUT && r.changed >= cut) flags.push(T(lang, 'flagChangedAfter', { day: dayOf(r.changed) }));
     const also = r.origin === 'db' ? [] : f.others.slice(0, ALSO_MAX).map((s) => `${s.sa}-${s.sb}`);
     const res = { pointer, kind: r.kind, date: dayOf(r.changed), at: Math.round(r.changed), unit: r.unit || r.sunit || null,
       ...(f.rep.heading && r.origin !== 'db' ? { heading: f.rep.heading.slice(0, 80) } : {}), flags, status: statusOf(sup), excerpt: ex.text,
@@ -247,49 +253,52 @@ function etaOf(b) {
   return Math.max(5, Math.ceil(done ? (b.seconds / done) * left : b.seconds || 5));
 }
 
-// 원문 열기. a: { pointer, context, before }
+// 원문 열기. a: { pointer, context, before, lang }
 export function open(o, a = {}) {
+  const lang = langArg(a.lang);
   const p = parsePointer(a.pointer);
-  if (!p) throw kerr('bad_request', '포인터를 준다: atrium know open <경로:줄-줄 | db:<표>/<행> | git:<커밋>>');
-  const cut = cutoffOf(a.before, o.root);
+  if (!p) throw kerr('bad_request', T(lang, 'errNoPointer'));
+  const cut = cutoffOf(a.before, o.root, lang);
   ensureFresh(o);
   const idx = indexOf(o.indexFile);
   const ctx = Math.max(0, Math.min(50, Number(a.context) || 0));
   if (p.type === 'git') {
     const c = idx.commit(p.sha);
-    if (c.length !== 1) throw kerr('not_found', c.length ? '커밋 앞머리가 여럿에 맞는다. 더 길게 준다' : '색인에 없는 커밋이다');
-    if (c[0].t >= cut) throw kerr('not_found', '--before 경계 뒤의 커밋이다');
+    if (c.length !== 1) throw kerr('not_found', c.length ? T(lang, 'errCommitAmbiguous') : T(lang, 'errCommitUnknown'));
+    if (c[0].t >= cut) throw kerr('not_found', T(lang, 'errCommitAfter'));
     return { command: 'open', pointer: `git:${c[0].sha.slice(0, 12)}`, text: `${c[0].sha.slice(0, 12)} ${minuteOf(c[0].t)} ${maskLine(c[0].subject)}` };
   }
   const src = idx.source(p.path);
-  if (!src) throw kerr('not_found', `색인에 없는 원천이다: ${p.path}(atrium know 결과의 포인터를 준다)`);
-  if (src.born >= cut) throw kerr('not_found', '--before 경계 뒤에 생긴 원천이다');
+  if (!src) throw kerr('not_found', T(lang, 'errSourceUnknown', { path: p.path }));
+  if (src.born >= cut) throw kerr('not_found', T(lang, 'errSourceAfter'));
   let lines;
   if (src.origin === 'db') {
     const v = boardRowText(o.dbFile, p.table, p.row);
-    if (v == null) throw kerr('not_found', '판 DB에서 그 행을 찾지 못했다');
+    if (v == null) throw kerr('not_found', T(lang, 'errRowMissing'));
     lines = (typeof v === 'string' ? v : decisionText(v)).replace(/\r\n/g, '\n').split('\n');
   } else {
     const r = readText(path.join(o.root, src.path));
-    if (!r || r.skip) throw kerr('not_found', '파일이 없거나 읽을 수 없다(지워졌거나 커졌다)');
+    if (!r || r.skip) throw kerr('not_found', T(lang, 'errFileMissing'));
     lines = r.text.split('\n');
   }
   const a0 = p.a || 1; const b0 = p.b || lines.length;
-  if (a0 > lines.length) throw kerr('bad_request', `줄 범위가 원문(${lines.length}줄)을 벗어난다`);
+  if (a0 > lines.length) throw kerr('bad_request', T(lang, 'errRange', { lines: lines.length }));
   const from = Math.max(1, a0 - ctx); const to = Math.min(lines.length, b0 + ctx, from + OPEN_LINES_MAX - 1);
   const body = [];
   for (let n = from; n <= to; n++) body.push(`${String(n).padStart(5)}  ${maskLine(lines[n - 1])}`);
-  const more = Math.min(lines.length, b0 + ctx) > to ? `\n(… ${Math.min(lines.length, b0 + ctx) - to}줄 더. 범위를 좁히거나 파일을 직접 연다)` : '';
+  const more = Math.min(lines.length, b0 + ctx) > to ? T(lang, 'openMore', { n: Math.min(lines.length, b0 + ctx) - to }) : '';
   const sup = supersededOf(configOf(o.root).superseded, { path: src.path, a: from, b: to, unit: src.unit, heading: '', body: lines.slice(from - 1, to).join('\n') }, cut);
   return { command: 'open', pointer: p.type === 'db' ? src.path : `${src.path}:${from}-${to}`, kind: src.kind, date: dayOf(src.changed), status: statusOf(sup), text: body.join('\n') + more + (sup.length ? `\n${sup.map(supersededLine).join('\n')}` : '') };
 }
 
-// 단위 나열. a: { unit, before }
+// 단위 나열. a: { unit, before, lang }
+// P419: 차례는 own(단위의 것인가) 칸으로 정하고 how는 보일 글만 담는다(how 값은 lang 말, ko면 P419 전과 같다). own은 결과에서 뗀다
 const KIND_ORDER = ['doc', 'log', 'record', 'review', 'db', 'code', 'commit'];
 export function unit(o, a = {}) {
+  const lang = langArg(a.lang);
   const u = parseUnit(a.unit);
-  if (!u) throw kerr('bad_request', '단위 번호를 준다(예: atrium know unit P201)');
-  const cut = cutoffOf(a.before, o.root);
+  if (!u) throw kerr('bad_request', T(lang, 'errNoUnit'));
+  const cut = cutoffOf(a.before, o.root, lang);
   ensureFresh(o);
   const idx = indexOf(o.indexFile);
   const items = []; const owned = new Set();
@@ -297,7 +306,7 @@ export function unit(o, a = {}) {
     if (s.born >= cut) continue;
     owned.add(s.path);
     const span = idx.chunkSpan(s.path);
-    items.push({ pointer: s.origin === 'db' ? s.path : `${s.path}:${span && span.a ? span.a : 1}-${span && span.b ? span.b : 1}`, kind: s.kind, date: dayOf(s.changed), at: s.changed, unit: u, how: '단위의 것' });
+    items.push({ pointer: s.origin === 'db' ? s.path : `${s.path}:${span && span.a ? span.a : 1}-${span && span.b ? span.b : 1}`, kind: s.kind, date: dayOf(s.changed), at: s.changed, unit: u, own: true, how: T(lang, 'howOwn') });
   }
   const byPath = new Map();
   for (const l of idx.unitLinks(u)) {
@@ -307,47 +316,47 @@ export function unit(o, a = {}) {
   }
   const LINK_MAX = 60;
   const linked = [...byPath.values()].sort((x, y) => KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || x.changed - y.changed);
-  for (const l of linked.slice(0, LINK_MAX)) items.push({ pointer: l.origin === 'db' ? l.path : `${l.path}:${l.a}-${l.b}`, kind: l.kind, date: dayOf(l.changed), at: l.changed, unit: u, how: l.n > 1 ? `언급 ${l.n}곳` : '언급' });
+  for (const l of linked.slice(0, LINK_MAX)) items.push({ pointer: l.origin === 'db' ? l.path : `${l.path}:${l.a}-${l.b}`, kind: l.kind, date: dayOf(l.changed), at: l.changed, unit: u, how: l.n > 1 ? T(lang, 'howMentions', { n: l.n }) : T(lang, 'howMention') });
   const commits = idx.unitCommits(u).filter((c) => c.t < cut);
   const COMMIT_MAX = 40;
   for (const c of commits.slice(-COMMIT_MAX)) items.push({ pointer: `git:${c.sha.slice(0, 12)}`, kind: 'commit', date: dayOf(c.t), at: c.t, unit: u, how: maskLine(c.subject).slice(0, 100) });
-  items.sort((x, y) => (x.how === '단위의 것' ? 0 : 1) - (y.how === '단위의 것' ? 0 : 1) || KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || x.at - y.at);
-  return { command: 'unit', unit: u, before: a.before || null, results: items.map(({ at, ...x }) => x), more: { links: Math.max(0, linked.length - LINK_MAX), commits: Math.max(0, commits.length - COMMIT_MAX) } };
+  items.sort((x, y) => (x.own ? 0 : 1) - (y.own ? 0 : 1) || KIND_ORDER.indexOf(x.kind) - KIND_ORDER.indexOf(y.kind) || x.at - y.at);
+  return { command: 'unit', unit: u, before: a.before || null, results: items.map(({ at, own, ...x }) => x), more: { links: Math.max(0, linked.length - LINK_MAX), commits: Math.max(0, commits.length - COMMIT_MAX) } };
 }
 
 // ---------- 출력 ----------
-function block(cmd, x) {
+function block(cmd, x, lang = 'ko') {
   if (cmd === 'open') return x.text;
   if (cmd === 'unit') return `${x.pointer}  [${x.kind} · ${x.date}] ${x.how}`;
-  const meta = [x.kind, x.date, x.unit || '단위 없음', ...(x.flags || [])].join(' · ');
+  const meta = [x.kind, x.date, x.unit || T(lang, 'noUnit'), ...(x.flags || [])].join(' · ');
   // P371: 발췌 앞의 L<줄>은 맞은 줄의 원문 줄 번호. 같은 글(접은 복사본 자리)과 같은 파일의 다른 맞은 절은 꼬리표 한 줄씩
-  const copies = x.copies && x.copies.length ? `\n  같은 글: ${x.copies.slice(0, 3).map((p) => p.replace(/:\d+-\d+$/, '')).join(', ')}${x.copies.length > 3 ? ` 외 ${x.copies.length - 3}곳` : ''}` : '';
-  const also = x.also && x.also.length ? `\n  다른 절: ${x.also.join(', ')}` : '';
+  const copies = x.copies && x.copies.length ? T(lang, 'copies', { list: x.copies.slice(0, 3).map((p) => p.replace(/:\d+-\d+$/, '')).join(', '), more: x.copies.length > 3 ? x.copies.length - 3 : 0 }) : '';
+  const also = x.also && x.also.length ? T(lang, 'also', { list: x.also.join(', ') }) : '';
   // P388: 맞은 줄 가까이의 제약 줄(주의·상한·하지 않는다 …)은 발췌 바로 아래 "제약 L<줄>" 한 줄
-  const caution = x.caution ? `\n  제약 ${x.caution.line ? `L${x.caution.line} ` : ''}${x.caution.text}` : '';
+  const caution = x.caution ? T(lang, 'caution', { line: x.caution.line, text: x.caution.text }) : '';
   return `${x.pointer}  [${meta}]${x.heading ? ` § ${x.heading}` : ''}\n  ${x.line ? `L${x.line} ` : ''}${x.excerpt}${caution}${copies}${also}${(x.notes || []).map((n) => `\n  ${n}`).join('')}`;
 }
 // 결과 → { out(그대로 찍을 글), pointers: [{ pointer, chars }], total }. 첫 줄의 글자 수는 마지막 줄바꿈까지 센 out 전체의 글자 수다
-export function format(res, json = false) {
+// P419: lang(en|ko, 주지 않으면 ko)은 글의 말. JSON은 결과 값 그대로(how·flags는 결과를 만들 때의 lang 말)
+export function format(res, json = false, lang = 'ko') {
   const cmd = res.command;
   const items = cmd === 'open' ? [res] : res.results || [];
-  const blocks = items.map((x) => block(cmd, x));
+  const blocks = items.map((x) => block(cmd, x, lang));
   const sizes = json ? items.map((x) => JSON.stringify(x).length) : blocks.map((b) => b.length + 1);
   let n = 0; let out = '';
   for (let i = 0; i < 4; i++) {
     if (json) out = JSON.stringify({ total_chars: n, ...res }) + '\n';
     else {
-      const head = cmd === 'search' ? `총 ${n}자 · ${res.mode} · ${items.length}건${res.before ? ` · ${res.before} 앞` : ''}${res.built ? ` · 색인 고침 ${res.built.seconds}초` : ''}`
-        : cmd === 'unit' ? `총 ${n}자 · ${res.unit} · ${items.length}곳${res.more && (res.more.links || res.more.commits) ? ` (더 있음: 언급 ${res.more.links}, 커밋 ${res.more.commits})` : ''}`
-        : cmd === 'open' ? `총 ${n}자 · ${res.pointer}${res.kind ? ` [${res.kind} · ${res.date}]` : ''}`
-        : `총 ${n}자 · ${cmd}`;
+      const head = cmd === 'search' ? T(lang, 'headSearch', { n, mode: res.mode, count: items.length, before: res.before, built: !!res.built, secs: res.built && res.built.seconds })
+        : cmd === 'unit' ? T(lang, 'headUnit', { n, unit: res.unit, count: items.length, more: !!(res.more && (res.more.links || res.more.commits)), links: res.more && res.more.links, commits: res.more && res.more.commits })
+        : cmd === 'open' ? T(lang, 'headOpen', { n, pointer: res.pointer, kind: res.kind, date: res.date })
+        : T(lang, 'headOther', { n, cmd });
       // P408: 결과가 없으면 색인에 든 원천 수를 함께 보인다(0곳이면 무엇을 넣는지)
-      const none = res.sources === 0 ? '없다. 이 워크스페이스의 색인에 든 원천이 없다(git이 무시하지 않는 글·코드 주석, docs/·experiments/·.atrium/records의 글, 판의 일·보고를 넣는다)'
-        : `없다(색인에 든 원천 ${res.sources ?? '?'}곳). 낱말을 바꾸거나 --kind를 뺀다`;
-      const tail = cmd === 'search' && items.length ? '원문: atrium know open <포인터> [--context n] 또는 그 파일을 직접 연다' : cmd === 'search' ? none : null;
+      const none = res.sources === 0 ? T(lang, 'noneEmpty') : T(lang, 'none', { sources: res.sources ?? '?' });
+      const tail = cmd === 'search' && items.length ? T(lang, 'tail') : cmd === 'search' ? none : null;
       // P408: 처음 짓기가 상한에 닿았으면 둘째 줄에 진행과 다시 물을 때
-      const building = cmd === 'search' && res.building ? `색인을 아직 짓는 중이다(파일 ${res.building.done}/${res.building.total}곳). 지금까지 지은 만큼에서 찾았다. 판이 뒤에서 이어 지으니 ${res.building.eta}초쯤 뒤 다시 묻는다` : null;
-      const self = cmd === 'search' && res.self && res.self.hidden ? `자기 단위 ${res.self.unit}의 것 ${res.self.hidden}곳은 뺐다(--self로 넣는다)` : null; // P371
+      const building = cmd === 'search' && res.building ? T(lang, 'building', { done: res.building.done, total: res.building.total, eta: res.building.eta }) : null;
+      const self = cmd === 'search' && res.self && res.self.hidden ? T(lang, 'self', { unit: res.self.unit, hidden: res.self.hidden }) : null; // P371
       out = [head, ...(building ? [building] : []), ...blocks, ...(self ? [self] : []), ...(tail ? [tail] : []), ...(res.lines || [])].join('\n') + '\n';
     }
     if (out.length === n) break;
@@ -358,12 +367,14 @@ export function format(res, json = false) {
 
 // worker 진입: op → 결과(format까지)
 // P408: args.deadlineAt(찾기의 처음 짓기 상한, 밀리초 시각), args.sliceMs(refresh 한 번에 지을 시간: 미리 짓기가 나눠 짓는다)
+// P419: args.lang(en|ko, 주지 않으면 ko)은 오류·결과·출력 글의 말
 export function runOp(op, args = {}) {
+  const lang = langArg(args.lang);
   const o = { ...args.ctx, ...(args.deadlineAt ? { deadlineAt: args.deadlineAt } : {}) };
   if (op === 'prebuild') return isBuilt(o) ? { built: true } : refresh({ ...o, deadlineAt: Date.now() + (Number(args.sliceMs) || 2000) });
-  if (op === 'build') { const r = refresh({ ...o, full: !!args.full, deadlineAt: null }); return { command: 'build', stats: r, ...format({ command: 'build', lines: [JSON.stringify(r)] }, false), ...(args.json ? { out: JSON.stringify({ command: 'build', stats: r }) + '\n' } : {}) }; }
+  if (op === 'build') { const r = refresh({ ...o, full: !!args.full, deadlineAt: null }); return { command: 'build', stats: r, ...format({ command: 'build', lines: [JSON.stringify(r)] }, false, lang), ...(args.json ? { out: JSON.stringify({ command: 'build', stats: r }) + '\n' } : {}) }; }
   if (op === 'refresh') return refresh(o);
   const res = op === 'search' ? search(o, args) : op === 'open' ? open(o, args) : op === 'unit' ? unit(o, args) : null;
-  if (!res) throw kerr('bad_request', `알 수 없는 know 명령: ${op}`);
-  return { ...format(res, !!args.json), result: res };
+  if (!res) throw kerr('bad_request', T(lang, 'errOp', { op }));
+  return { ...format(res, !!args.json, lang), result: res };
 }

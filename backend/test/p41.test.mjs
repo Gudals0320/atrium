@@ -125,7 +125,7 @@ async function board({ gatewayUrl }) {
   const b = new Backend({ quietMs: 600000, port: 0, logDir: dir, sessionsDir: path.join(dir, 'sessions'), claudeJson: path.join(dir, 'none.json'), claudeCommand: 'claude', hookTimeoutSec: 2, terminalSession: 'atrium-dev-p41test', profile: 'dev', dataDir: dir });
   b.store = new Store(path.join(dir, 'board.db'));
   b.sessions = new Map(); b.termOk = true; b.hookUrl = 'http://127.0.0.1:1/hook'; b.plugin = {}; b.apiToken = 'board-api-token';
-  b.features = { settings: { get: () => ({ ...DEFAULTS }) }, launchers: null };
+  b.features = { settings: { get: () => ({ ...DEFAULTS, language: 'ko' }) }, launchers: null }; // P419: 옛 한국어 글을 보는 시험은 한국어 판으로
   b.store.setMeta('settings', {}); // DeepSeek 호출자가 있는 옛 판. P115: 그 호출자는 연결(게이트웨이 주소)을 쓰는 claude 런처로 옮겨진다
   b.features.launchers = new Launchers({ store: b.store, gateway: { healthUrl: `${gatewayUrl}/healthz` } });
   b.queue = { enqueue: () => ({ deliveryId: 'd1', status: 'queued' }), pending: () => 0 };

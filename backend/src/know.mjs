@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { redact, parseWhen, dayOf, KNOW_KINDS, selfUnitOf, taskFileOf, hintPathsOf, hintOf } from './know-text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P419
 
 const kerr = (code, message) => Object.assign(new Error(message), { code });
 export const KNOW_TIMEOUT_MS = 180000; // 처음 짓기가 큰 저장소에서 길 수 있다
@@ -159,7 +160,7 @@ export class KnowService {
     if (!['search', 'open', 'unit', 'build'].includes(action)) throw kerr('bad_request', `알 수 없는 know 낱말: ${action}`);
     if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', `--kind는 ${KNOW_KINDS.join('|')}`);
     const ws = who.workspace;
-    const args = { ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
+    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
       q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
       opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
@@ -183,7 +184,7 @@ export class KnowService {
     if (body.action === 'usage') return this.usageVerb(body);
     const workspace = this.wsOfSession(s);
     try { task = unit ? hintsOfTask(spec, workspace.root) : null; } catch {}
-    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task });
+    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task, lang: sessionLangOf(s, boardLangOfBackend(this.b)) }); // P419: 결과 글은 부른 세션의 언어
   }
   log(rec) {
     try { fs.mkdirSync(this.dir, { recursive: true }); fs.appendFileSync(this.usageFile, JSON.stringify(rec) + '\n'); } catch (e) { if (this.b && this.b.log) this.b.log(`know usage log failed: ${e.message}`); }

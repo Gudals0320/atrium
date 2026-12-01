@@ -8,6 +8,10 @@
 import { HARNESSES, harnessOf } from './launchers.mjs';
 import { launcherOrch } from './orchestration.mjs'; // P296
 import { RELAY_PLACEHOLDER } from './auth-relay-core.mjs'; // P359: 옛 API 런처(P363: 목록에서 뺀다)
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/models.mjs'; // P419: 한 줄 설명·명령의 이름 자리(en·ko)
+
+const T = makeT(TEXTS, 'models');
 
 // 짧은 별칭. opus·sonnet·haiku는 Claude Code가 아는 별칭이라 그대로 넘기고, fable은 전체 ID로 푼다
 export const CLAUDE_ALIASES = { fable: 'claude-fable-5-1' };
@@ -52,20 +56,22 @@ function targetOfModel(harness, model) {
 
 // 목록 만들기. launchers: 호출자들, gateways: [{ url(연결 base URL), connection, name, host(호출자), ok, models: [모델 목록의 data], why }](P115: 연결마다 하나)
 // harnessModels: 하네스별로 읽어 온 모델 목록 { codex: [...] }(P72). 없으면 HARNESSES의 고정 목록
-export function buildCatalog({ launchers = [], gateways = [], harnessModels = {} } = {}) {
+// P419: lang(en|ko, 주지 않으면 ko)은 명령의 이름 자리 말(<name> | <이름>)
+export function buildCatalog({ launchers = [], gateways = [], harnessModels = {}, lang = 'ko' } = {}) {
   const entries = [];
+  const ph = T(lang, 'namePh');
   for (const l of launchers) {
     const h = harnessOf(l.harness);
     if (!AGENT_HARNESS(h)) continue;
     if (l.unusable || (l.harness === 'claude' && l.env && Object.values(l.env).some((v) => String(v).includes(RELAY_PLACEHOLDER)))) continue; // P363: 쓸 수 없는 옛 API 런처
     const t = targetOfModel(h.id, l.model || '');
-    entries.push({ source: 'launcher', harness: h.id, kind: h.kind, launcher: l.name, launcherId: l.id, model: l.model || '', gateway: (l.harness === 'claude' && l.env && l.env.ANTHROPIC_BASE_URL && !String(l.env.ANTHROPIC_BASE_URL).includes(RELAY_PLACEHOLDER) ? l.env.ANTHROPIC_BASE_URL : null), ...(h.sdk ? { billing: 'sdk' } : {}), connection: null, keys: { exact: [l.name, l.id], exactModel: l.model ? [l.model] : [], alias: l.model ? [t.base] : [] }, ...t, words: [l.name, l.model, t.base].filter(Boolean).join(' '), command: `atrium child <이름> --launcher ${launcherRef(l)}`, startCommand: l.startCommand || '', orchestrates: launcherOrch(l, h.kind).orchestrates }); // P97: 실행 명령. P296: 자체 오케스트레이션
+    entries.push({ source: 'launcher', harness: h.id, kind: h.kind, launcher: l.name, launcherId: l.id, model: l.model || '', gateway: (l.harness === 'claude' && l.env && l.env.ANTHROPIC_BASE_URL && !String(l.env.ANTHROPIC_BASE_URL).includes(RELAY_PLACEHOLDER) ? l.env.ANTHROPIC_BASE_URL : null), ...(h.sdk ? { billing: 'sdk' } : {}), connection: null, keys: { exact: [l.name, l.id], exactModel: l.model ? [l.model] : [], alias: l.model ? [t.base] : [] }, ...t, words: [l.name, l.model, t.base].filter(Boolean).join(' '), command: `atrium child ${ph} --launcher ${launcherRef(l)}`, startCommand: l.startCommand || '', orchestrates: launcherOrch(l, h.kind).orchestrates }); // P97: 실행 명령. P296: 자체 오케스트레이션
   }
   for (const h of Object.values(HARNESSES)) {
     if (h.sdk) continue; // P363: SDK 하네스 모델은 런처로만(모델 이름으로 돈이 드는 길을 고르지 않는다)
     for (const m of harnessModels[h.id] || h.models || []) {
       const aliases = Object.entries(CLAUDE_ALIASES).filter(([, v]) => h.id === 'claude' && v === m).map(([k]) => k);
-      entries.push({ source: 'harness', harness: h.id, kind: h.kind, launcher: null, model: m, gateway: null, keys: { exact: [], exactModel: [m], alias: aliases }, target: `${h.id}:${m.toLowerCase()}`, base: m, provider: h.id, variants: [], aliases, words: [m, ...aliases].join(' '), command: h.id === 'claude' ? `atrium child <이름> --model ${q(m)}` : `atrium child <이름> --kind ${h.kind} --model ${q(m)}` });
+      entries.push({ source: 'harness', harness: h.id, kind: h.kind, launcher: null, model: m, gateway: null, keys: { exact: [], exactModel: [m], alias: aliases }, target: `${h.id}:${m.toLowerCase()}`, base: m, provider: h.id, variants: [], aliases, words: [m, ...aliases].join(' '), command: h.id === 'claude' ? `atrium child ${ph} --model ${q(m)}` : `atrium child ${ph} --kind ${h.kind} --model ${q(m)}` });
     }
   }
   const known = new Set(entries.filter((e) => e.source === 'harness').map((e) => e.model.toLowerCase()));
@@ -80,12 +86,12 @@ export function buildCatalog({ launchers = [], gateways = [], harnessModels = {}
       if (!g.host) continue; // 그 연결을 쓰는 런처가 없으면 띄울 하네스가 없다
       seen.add(sk);
       const hh = harnessOf(g.host.harness) || HARNESSES.claude;
-      entries.push({ source: 'gateway', harness: hh.id, kind: hh.kind, launcher: null, host: g.host.name, hostId: g.host.id, model: p.id, label: p.label, gateway: g.url, connection: g.name || null, keys: { exact: [], exactModel: [p.id], alias: [`${p.base}${p.variants.includes('fast') ? '--fast' : ''}${p.variants.includes('1m') ? '[1m]' : ''}`, `${p.provider}/${p.base}`] }, target: `${p.provider}:${p.base.toLowerCase()}`, base: p.base, provider: p.provider, variants: p.variants, words: [p.base, p.provider, p.label].join(' '), command: `atrium child <이름> --model ${q(p.id)}` });
+      entries.push({ source: 'gateway', harness: hh.id, kind: hh.kind, launcher: null, host: g.host.name, hostId: g.host.id, model: p.id, label: p.label, gateway: g.url, connection: g.name || null, keys: { exact: [], exactModel: [p.id], alias: [`${p.base}${p.variants.includes('fast') ? '--fast' : ''}${p.variants.includes('1m') ? '[1m]' : ''}`, `${p.provider}/${p.base}`] }, target: `${p.provider}:${p.base.toLowerCase()}`, base: p.base, provider: p.provider, variants: p.variants, words: [p.base, p.provider, p.label].join(' '), command: `atrium child ${ph} --model ${q(p.id)}` });
     }
   }
   // P115: 같은 모델 ID를 여러 연결(하네스가 다른)이 알려 주면 명령에 --kind를 붙여 그 연결의 하네스로 띄우게 한다
   const viaConn = entries.filter((e) => e.source === 'gateway');
-  for (const e of viaConn) if (viaConn.some((x) => x !== e && x.model === e.model && x.kind !== e.kind)) e.command = `atrium child <이름> --kind ${e.kind} --model ${q(e.model)}`;
+  for (const e of viaConn) if (viaConn.some((x) => x !== e && x.model === e.model && x.kind !== e.kind)) e.command = `atrium child ${ph} --kind ${e.kind} --model ${q(e.model)}`;
   return { entries, gateways: gateways.map((g) => ({ url: g.url, connection: g.name || null, protocol: g.protocol || null, host: g.host ? g.host.name : null, ok: !!g.ok, why: g.why || null, count: g.ok ? (g.models || []).length : 0 })) };
 }
 
@@ -165,11 +171,12 @@ function lev(a, b) {
   return d[b.length];
 }
 
-// 한 줄 설명(atrium models, 후보 목록)
-export function describeEntry(e) {
-  if (e.source === 'launcher') return `런처 ${e.launcher} · ${HARNESSES[e.harness] ? HARNESSES[e.harness].label : e.harness}${e.orchestrates ? ' · 자체 오케스트레이션(하위로 띄우면 너하고만 말하고 하위 세션을 만들지 않는다)' : ''}${e.startCommand ? ` · 실행 명령 ${e.startCommand}` : ''} · 모델 ${e.model || '(하네스 기본)'}${e.connection ? ` · 연결 ${e.connection}(${e.gateway})` : e.gateway ? ` · 게이트웨이 경유(${e.gateway})` : ''}${e.billing === 'sdk' ? ' · API 크레딧 과금(판이 claude -p로 돌리고 판 중계기를 거친다. 요금제 월 API 크레딧을 쓴다. 사람이 설정 › 런처에 API 키를 넣어야 뜬다. --model·--effort·--worktree 함께 쓸 수 있다)' : ''}`;
-  if (e.source === 'harness') return `${HARNESSES[e.harness].label} 모델 ${e.model}${e.aliases && e.aliases.length ? `(별칭 ${e.aliases.join(', ')})` : ['opus', 'sonnet', 'haiku'].includes(e.model) ? '(Claude Code 별칭)' : ''}`;
-  return `연결 ${e.connection || e.gateway}의 모델 ${e.label || e.model} · ${HARNESSES[e.harness] ? HARNESSES[e.harness].label : e.harness} · 런처 ${e.host}로 띄운다`;
+// 한 줄 설명(atrium models, 후보 목록). P419: lang(en|ko, 주지 않으면 ko)
+const harnessLabel = (id) => (HARNESSES[id] ? HARNESSES[id].label : id);
+export function describeEntry(e, lang = 'ko') {
+  if (e.source === 'launcher') return `${T(lang, 'launcher', { launcher: e.launcher, harness: harnessLabel(e.harness) })}${e.orchestrates ? T(lang, 'orch') : ''}${e.startCommand ? T(lang, 'startCmd', { cmd: e.startCommand }) : ''}${T(lang, 'model', { model: e.model || T(lang, 'harnessDefault') })}${e.connection ? T(lang, 'conn', { conn: e.connection, gateway: e.gateway }) : e.gateway ? T(lang, 'viaGateway', { gateway: e.gateway }) : ''}${e.billing === 'sdk' ? T(lang, 'sdk') : ''}`;
+  if (e.source === 'harness') return `${T(lang, 'harnessEntry', { label: HARNESSES[e.harness].label, model: e.model })}${e.aliases && e.aliases.length ? T(lang, 'aliases', { list: e.aliases.join(', ') }) : ['opus', 'sonnet', 'haiku'].includes(e.model) ? T(lang, 'ccAlias') : ''}`;
+  return T(lang, 'gatewayEntry', { conn: e.connection || e.gateway, model: e.label || e.model, harness: harnessLabel(e.harness), host: e.host });
 }
-export const candidateLines = (list) => list.map((e) => `  - ${describeEntry(e)}\n    ${e.command}`).join('\n');
+export const candidateLines = (list, lang = 'ko') => list.map((e) => `  - ${describeEntry(e, lang)}\n    ${e.command}`).join('\n');
 

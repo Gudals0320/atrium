@@ -8,6 +8,8 @@
 //   새 세션을 띄운다. 원래 세션은 건드리지 않는다. 기본 런처는 원래 세션의 런처, 모델·노력은 원래 세션의 지금 값(model-now.mjs).
 //   새 세션은 원래 세션 곁에 놓고 rt.forkFrom을 남긴다(창의 옅은 "갈라 옴" 계보 선). 관계는 기본 독립이고 peer면 부른 세션의 동료다.
 //   응답에 과금(구독 | API), 첫 턴에 대화 전체를 캐시에 새로 쓴다는 것과 대화 크기(대략 토큰)를 적는다.
+import { makeT } from './texts/index.mjs';
+import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium revive·fork 응답 줄(en·ko)
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { keyed } from './msg.mjs';
@@ -250,31 +252,33 @@ export function reviveHandlers(b) {
   };
 }
 
-// 에이전트 응답 글(atrium revive·fork). x: reviveSession·forkSession의 결과
-export function reviveLines(x) {
+// 에이전트 응답 글(atrium revive·fork). x: reviveSession·forkSession의 결과. P419: lang(부른 세션의 언어, 글 사전 texts/board-cli.mjs)
+const tb = makeT(BOARD_CLI_TEXTS, 'board-cli');
+const RV_FROM = ['sleeping', 'exited', 'closed', 'archived', 'convo'];
+const RV_WHY = ['parent_closed', 'other_closed', 'child_closed'];
+export function reviveLines(x, lang = 'ko') {
   const out = [];
-  const how = { sleeping: '잠든 세션을 깨웠다', exited: '끝난 세션을 같은 자리에서 다시 열었다', closed: '닫힌 세션을 판으로 다시 열었다', archived: '보관된 세션을 꺼내 판으로 다시 열었다', convo: '판 밖 대화를 판으로 열었다' }[x.from] || '되살렸다';
-  out.push(`@${x.name}: ${how}(같은 세션 ID·같은 대화${x.resume === false ? ', 대화 기록이 없어 새로 시작' : ''}). 상태 ${x.state || '?'} · ${x.billing === 'api' ? 'API 크레딧(SDK)' : '구독'}`);
-  if (x.was && x.was !== x.name) out.push(`이름 @${x.was}는 다른 세션이 쓰고 있어 @${x.name}로 열었다.`);
+  const how = tb(lang, 'rvHow.' + (RV_FROM.includes(x.from) ? x.from : 'other'));
+  out.push(tb(lang, 'rvHead', { name: x.name, how, fresh: x.resume === false, state: x.state || '?', api: x.billing === 'api' }));
+  if (x.was && x.was !== x.name) out.push(tb(lang, 'rvRenamed', { was: x.was, name: x.name }));
   const r = x.relations;
   if (r) {
     const bits = [];
-    if (r.parent) bits.push(`상위 @${r.parent}`);
-    if (r.children.length) bits.push(`하위 ${r.children.map((n) => '@' + n).join(', ')}`);
-    if (r.peers.length) bits.push(`동료 ${r.peers.map((n) => '@' + n).join(', ')}`);
-    if (r.roles.length) bits.push(`다시 이은 역할 선 ${r.roles.map((l) => `@${l.name}(${l.role})`).join(', ')}`);
-    out.push(bits.length ? `되찾은 관계: ${bits.join(' · ')}` : '되찾은 관계: 없음(독립)');
-    const why = { parent_closed: '상위가 닫혀 있음', other_closed: '상대가 닫혀 있음', child_closed: '하위가 닫혀 있음' };
-    if (r.missing.length) out.push(`되찾지 못한 것: ${r.missing.map((m) => `@${m.name}(${why[m.why] || m.why})`).join(', ')}. 붙여 묶기 덩어리는 되찾지 않는다.`);
+    if (r.parent) bits.push(tb(lang, 'rvParent', { name: r.parent }));
+    if (r.children.length) bits.push(tb(lang, 'rvChildren', { list: r.children.map((n) => '@' + n).join(', ') }));
+    if (r.peers.length) bits.push(tb(lang, 'rvPeers', { list: r.peers.map((n) => '@' + n).join(', ') }));
+    if (r.roles.length) bits.push(tb(lang, 'rvRoles', { list: r.roles.map((l) => `@${l.name}(${l.role})`).join(', ') }));
+    out.push(bits.length ? tb(lang, 'rvRelations', { bits: bits.join(' · ') }) : tb(lang, 'rvNoRelations'));
+    if (r.missing.length) out.push(tb(lang, 'rvMissing', { list: r.missing.map((m) => `@${m.name}(${RV_WHY.includes(m.why) ? tb(lang, 'rvWhy.' + m.why) : m.why})`).join(', ') }));
   }
-  out.push(`일 맡기기: atrium prompt ${x.name} "<할 일>" · 화면 읽기: atrium read ${x.name}`);
+  out.push(tb(lang, 'rvNext', { name: x.name }));
   return out;
 }
-export function forkLines(x) {
+export function forkLines(x, lang = 'ko') {
   const out = [];
-  out.push(`@${x.name}: @${x.from.name}의 대화를 이어받아 갈라 열었다(${x.sdk ? 'SDK, API 크레딧 과금' : '대화형, 구독 과금'}${x.model ? ` · 모델 ${x.model}` : ''}${x.effort ? ` · 노력 ${x.effort}` : ''}). 원래 세션은 그대로다.`);
-  if (x.size) out.push(`대화 크기 약 ${x.size.tokens.toLocaleString('en-US')} 토큰${x.size.how === 'bytes' ? '(파일 크기로 어림)' : ''}. 첫 턴에 이 대화 전체를 캐시에 새로 쓴다${x.sdk ? '(API 크레딧에서 나간다)' : ''}.`);
-  out.push(x.relation === 'peer' ? `관계: 너의 동료.` : '관계: 독립(너의 하위가 아니다. 보고는 오지 않는다).');
-  out.push(`일 맡기기: atrium prompt ${x.name} "<할 일>" · 화면 읽기: atrium read ${x.name}`);
+  out.push(tb(lang, 'fkHead', { name: x.name, from: x.from.name, sdk: !!x.sdk, model: x.model, effort: x.effort }));
+  if (x.size) out.push(tb(lang, 'fkSize', { tokens: x.size.tokens.toLocaleString('en-US'), bytes: x.size.how === 'bytes', sdk: !!x.sdk }));
+  out.push(tb(lang, x.relation === 'peer' ? 'fkPeer' : 'fkIndep'));
+  out.push(tb(lang, 'rvNext', { name: x.name }));
   return out;
 }

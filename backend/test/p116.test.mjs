@@ -382,7 +382,7 @@ const DIRECT = /herdr (agent|pane|workspace|tab|worktree|--session)|hc (send|rea
 test('P116 안내 글: 판 시스템 글, 하네스 안내문, atrium 스킬(옛 이름), CLI 사용법, 하위 세션·연결 알림에 herdr·hc 직접 명령이 없고 atrium prompt|wait|read가 있다', () => {
   const texts = {
     board: BOARD_SYSTEM_PROMPT, harness: HARNESS_PROMPT, skill: boardSkill(), delegate: boardSkill('delegate'), short: shortHelp(),
-    long: fs.readFileSync(path.join(HERE, '..', 'bin', 'atrium-child.mjs'), 'utf8').match(/const HELP = `([\s\S]*?)`;/)[1],
+    long: fs.readFileSync(path.join(HERE, '..', 'src', 'texts', 'child-help.mjs'), 'utf8').match(/  ko: \{\n    help: \([^)]*\) => `([\s\S]*?)`,\n  \},/)[1] /* P419: 긴 사용법은 texts/child-help.mjs(ko는 P419 전 HELP 그대로) */,
     child: childNotice({ role: '워커', name: 'w1', depth: 2 }), head: headNotice({ name: 'h1' }),
     shim: Object.values(childShims({ node: 'C:\\n\\node.exe', script: 'C:\\b\\atrium-child.mjs' })).join('\n'),
   };

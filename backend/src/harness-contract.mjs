@@ -4,6 +4,9 @@
 // 이 모듈은 하네스 설정·로그인 파일을 열지 않는다. 점검(runCheck)은 실행 명령에 --version·--help만 붙여 돌린다(모델을 부르지 않는다).
 import { execFile } from 'node:child_process';
 import { AGY_APPROVAL, HERMES_EFFORTS, hermesEffortOf, wrapperOf, agyModelArg, OMO_EFFORTS, omoEffortOf, adapterOf } from './harness.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium models의 계약 줄(en·ko)
+const tbc = makeT(BOARD_CLI_TEXTS, 'board-cli');
 
 const PERMISSION_MODES = ['manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']; // settings.mjs와 같다
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // claude --effort
@@ -227,12 +230,12 @@ export function contractHint(harness, { startCommand = '', permissionMode = '' }
   const modelHow = c.model.via === 'arg' ? c.model.flags[0] + ' <model>' : c.model.via === 'config' ? 'OPENCODE_CONFIG_CONTENT {model}' : c.model.via === 'env' ? c.model.env + '=<model>' : '/model';
   return { id: c.id, source: c.model.source, modelVia: c.model.via, modelHow, effortVia: c.effort.via, effortHow, efforts: c.effort.values || [], approval, approvalVia: c.approval === 'permission-mode' ? 'mode' : c.approval ? 'table' : 'none' };
 }
-// atrium models 줄(하네스마다 판이 칸 값을 넘기는 길)
-export function contractLines() {
+// atrium models 줄(하네스마다 판이 칸 값을 넘기는 길). P419: lang(부른 세션의 언어, texts/board-cli.mjs hc.*)
+export function contractLines(lang = 'ko') {
   return Object.values(CONTRACTS).map((c) => {
     const h = contractHint(c.id);
-    const model = c.model.via === 'arg' ? '--model → ' + c.model.flags[0] : c.model.via === 'config' ? '--model <제공자/모델> → 설정(OPENCODE_CONFIG_CONTENT)의 model' : c.model.via === 'env' ? '--model → env ' + c.model.env : '--model 받지 않음(' + c.command + ' 안 /model)';
-    const effort = c.effort.via === 'none' ? '--effort 받지 않음' : !c.effort.values ? '--effort 받지 않음(' + c.command + ' 안 ' + c.effort.slash + ')' : '--effort ' + c.effort.values.join('|') + ' → ' + h.effortHow + (c.effort.via === 'slash' ? '(준비되면 보드가 넣는다)' : '');
+    const model = c.model.via === 'arg' ? '--model → ' + c.model.flags[0] : c.model.via === 'config' ? tbc(lang, 'hc.modelConfig') : c.model.via === 'env' ? '--model → env ' + c.model.env : tbc(lang, 'hc.modelNone', { cmd: c.command });
+    const effort = c.effort.via === 'none' ? tbc(lang, 'hc.effortNone') : !c.effort.values ? tbc(lang, 'hc.effortSlashOnly', { cmd: c.command, slash: c.effort.slash }) : '--effort ' + c.effort.values.join('|') + ' → ' + h.effortHow + (c.effort.via === 'slash' ? tbc(lang, 'hc.effortReady') : '');
     return { id: c.id, command: c.command, model, effort, text: c.id + (c.id !== c.command ? '(' + c.command + ')' : '') + ': ' + model + ' · ' + effort };
   });
 }

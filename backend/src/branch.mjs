@@ -28,6 +28,8 @@ import { deriveState, isModelError } from './state.mjs';
 import { EFFORTS } from './settings.mjs';
 import { clip, promptTask, dropBoardLines } from './text.mjs';
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P416
+import { makeT } from './texts/index.mjs';
+import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium 명령에 돌려주는 글(en·ko)
 import { BACKEND_ROOT, terminalSessionEnv } from './config.mjs';
 import { predictTrust, repoHasCommit, buildStartArgs, fillBoardHooks } from './launch.mjs';
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
@@ -207,22 +209,24 @@ export function descendantsOf(rootId, rows) {
   return out.sort((a, b) => b.rel - a.rel);
 }
 // 하위 세션 이름. want가 있으면 그대로(이름 규칙), 없으면 <부모>-w<n>(부모 이름이 규칙에 안 맞으면 w<n>)
-export function childName({ want, parentName, taken }) {
+// P419: 판이 atrium 명령에 돌려주는 글(부른 세션의 언어, Branch.callerLang)
+const tb = makeT(BOARD_CLI_TEXTS, 'board-cli');
+export function childName({ want, parentName, taken, lang = 'ko' }) {
   if (want) {
-    if (!CHILD_NAME_RE.test(want) || want === 'all') throw apiError('bad_request', `하위 세션 이름은 영문 소문자로 시작해야 하며 소문자, 숫자, -, _를 사용해 32자까지 입력할 수 있습니다: ${want}`);
-    if (taken.has(want)) throw apiError('name_taken', `보드에서 이미 사용 중인 이름입니다: ${want}. 다른 이름을 지정하세요.`);
+    if (!CHILD_NAME_RE.test(want) || want === 'all') throw apiError('bad_request', tb(lang, 'nameRule', { want }));
+    if (taken.has(want)) throw apiError('name_taken', tb(lang, 'nameTaken', { want }));
     return want;
   }
   const p = String(parentName || '').toLowerCase();
   const base = CHILD_NAME_RE.test(`${p}-w`) ? `${p.slice(0, 26)}-w` : 'w';
   for (let i = 1; i < 1000; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
-  throw apiError('name_taken', "이름을 지정하지 못했습니다.");
+  throw apiError('name_taken', tb(lang, 'nameNone'));
 }
 // K4 자리 계산은 P75부터 tree-line.mjs(lineSlot: 부모 오른쪽 열, 띄운 순서, P200: 상한을 넘으면 오른쪽 새 열). 옛 childSlot(열을 부모 높이 두 배에서 접어 격자로 쌓았다)은 뺐다
 // P36: 하위 세션이 신뢰 질문에서 멈췄을 때 부모가 사람에게 할 한 문장
 // P41: Claude Code의 StopFailure(model_not_found)는 글 없이 온다. 판이 부모에게 보일 까닭
-export const modelErrorText = (model) => `사용할 수 없는 모델입니다: ${model || '(기본)'}. 모델이 없거나 현재 실행 설정으로 접근할 수 없습니다 (게이트웨이 환경 변수 누락 등).`;
-export const trustSentence = (name) => `보드에서 @${name} 카드의 신뢰 질문에 답해 주세요.`;
+export const modelErrorText = (model, lang = 'ko') => tb(lang, 'modelError', { model });
+export const trustSentence = (name, lang = 'ko') => tb(lang, 'trust', { name }); // P419: 에이전트가 사람에게 그대로 옮기는 문장이라 부른 세션의 언어로
 // 부모가 받는 알림 글(명령의 응답에 넣는다. F2 연결 알림과 같은 내용)
 // P116: 일 시키기·기다리기·읽기는 판의 atrium 명령(터미널 백엔드와 상관없다). 이름은 판의 세션 이름(주소)이다. paneId는 옛 호출 모양 때문에 받고 쓰지 않는다
 export function childNotice({ role, agentName, name = agentName, kind = 'claude', depth }) {
@@ -648,20 +652,22 @@ export class Branch {
     req.on('data', (d) => { size += d.length; if (size > BODY_MAX) tooBig = true; else chunks.push(d); });
     req.on('end', async () => {
       const send = (status, obj) => { if (!res.headersSent) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); } };
-      if (tooBig) return send(413, { error: { code: 'too_big', message: "요청 크기가 너무 큽니다." } });
+      const boardLang = boardLangOfBackend(this.b); // P419: 세션을 알기 전의 글은 판 언어
+      if (tooBig) return send(413, { lang: boardLang, error: { code: 'too_big', message: tb(boardLang, 'tooBig') } });
       let body = {};
-      try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return send(400, { error: { code: 'bad_json', message: "유효한 JSON 형식이 아닙니다." } }); }
+      try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return send(400, { lang: boardLang, error: { code: 'bad_json', message: tb(boardLang, 'badJson') } }); }
       const caller = this.auth(req.headers, op);
-      if (caller.error) return send(caller.status, { error: caller.error });
+      if (caller.error) return send(caller.status, { lang: caller.lang || boardLang, error: caller.error });
+      const lang = this.callerLang(caller.s); // P419: 응답 봉투에 부른 세션의 언어(atrium 명령이 판에 묻기 전 글과 판이 지은 글을 맞춘다)
       // P296: 오케스트레이션 세션은 허용 동사만(보드가 막는다. 안내 글만으로는 부족하다)
       const refused = this.refusalOf(caller.s, op, body);
-      if (refused) return send(403, { caller: callerKind(caller.s), error: refused });
+      if (refused) return send(403, { caller: callerKind(caller.s), lang, error: refused });
       try {
         const result = await this.dispatch(op, caller.s, body, res);
-        send(200, { result, board: { terminalSession: this.b.cfg.terminalSession, port: this.b.cfg.port }, caller: callerKind(caller.s) }); // P380: 부른 세션의 종류(OmO면 atrium 명령이 출력을 거른다)
+        send(200, { result, board: { terminalSession: this.b.cfg.terminalSession, port: this.b.cfg.port }, caller: callerKind(caller.s), lang }); // P380: 부른 세션의 종류(OmO면 atrium 명령이 출력을 거른다)
       } catch (e) {
         if (!e.code) this.b.log(`branch ${op} failed: ${e.stack}`);
-        send(['not_parent', 'not_sub', 'not_linked', 'user_set'].includes(e.code) ? 403 : e.code === 'not_found' ? 404 : 400, { caller: callerKind(caller.s), error: { code: e.code || 'error', message: e.message, ...(e.limit ? { limit: e.limit, now: e.now } : {}), ...(e.candidates ? { candidates: e.candidates } : {}), ...(e.problems ? { problems: e.problems } : {}), ...(e.parent ? { parent: e.parent } : {}) } }); // P304: 계획 가져오기의 문제 목록, 거절의 부모
+        send(['not_parent', 'not_sub', 'not_linked', 'user_set'].includes(e.code) ? 403 : e.code === 'not_found' ? 404 : 400, { caller: callerKind(caller.s), lang, error: { code: e.code || 'error', message: e.message, ...(e.limit ? { limit: e.limit, now: e.now } : {}), ...(e.candidates ? { candidates: e.candidates } : {}), ...(e.problems ? { problems: e.problems } : {}), ...(e.parent ? { parent: e.parent } : {}) } }); // P304: 계획 가져오기의 문제 목록, 거절의 부모
       }
     });
     return true;
@@ -669,7 +675,7 @@ export class Branch {
   // 백엔드가 끝날 때(업데이트, 다시 띄우기): 아직 답하지 않은 /branch 요청에 다시 시작한다고 답한다. 열린 연결이 http.close를 붙잡아
   // 업데이트의 바꾸기가 옛 백엔드를 기다리다 포기한 일이 있었다(2026-11-07)
   abortInflight() {
-    const msg = '보드가 업데이트나 다시 시작으로 잠시 꺼집니다. 하위 세션은 만들어졌을 수 있으니 잠시 뒤 atrium children으로 확인한 뒤 다시 하세요.';
+    const msg = tb(boardLangOfBackend(this.b), 'restarting');
     let n = 0;
     for (const res of [...(this.inflight || [])]) {
       if (res.headersSent || res.writableEnded) continue;
@@ -681,15 +687,17 @@ export class Branch {
   auth(headers, op) {
     const sid = String(headers['x-mt-session'] || '');
     const s = this.b.sessions.get(sid);
-    if (!s) return { status: 404, error: { code: 'not_on_board', message: `이 보드(${this.b.cfg.terminalSession})에서 찾을 수 없는 세션입니다. 보드에서 시작한 세션에서만 호출할 수 있습니다.` } };
+    if (!s) return { status: 404, error: { code: 'not_on_board', message: tb(boardLangOfBackend(this.b), 'notOnBoard', { board: this.b.cfg.terminalSession }) } };
     const given = String(headers.authorization || '').replace(/^Bearer /, '');
     const want = this.token(sid);
     const ok = given.length === want.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want));
-    if (!ok) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'bad token' }); return { status: 401, error: { code: 'bad_token', message: "세션 토큰이 일치하지 않습니다." } }; }
+    if (!ok) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'bad token' }); return { status: 401, lang: this.callerLang(s), error: { code: 'bad_token', message: tb(this.callerLang(s), 'badToken') } }; }
     // P115: hook 유무가 아니라 세션 토큰으로 본다(판이 띄운 에이전트 세션이면 종류와 상관없이). 셸은 에이전트가 아니다
-    if ((s.kind || 'claude') === 'shell') return { status: 403, error: { code: 'not_board_session', message: "보드에서 시작한 에이전트 세션에서만 호출할 수 있습니다." } };
+    if ((s.kind || 'claude') === 'shell') return { status: 403, lang: this.callerLang(s), error: { code: 'not_board_session', message: tb(this.callerLang(s), 'shellSession') } };
     return { s };
   }
+  // P419: atrium 명령에 돌려주는 글의 언어(부른 세션의 언어. 세션이 없으면 판 언어)
+  callerLang(s) { return sessionLangOf(s, boardLangOfBackend(this.b)); }
   dispatch(op, s, body, res) {
     try { this.units.stops.noteCommand(s.sessionId, op); } catch {} // P281: 그 턴의 마지막 판 명령(멈춤 알림 줄이기)
     if (op === 'child') return this.spawnChild(s, body, res);
@@ -715,9 +723,9 @@ export class Branch {
     if (op === 'plan') return this.plans.verb(s, body); // P304: atrium plan …
     if (op === 'revive') return this.reviveVerb(s, body); // P360: atrium revive <이름|ID>
     if (op === 'fork') return this.forkVerb(s, body); // P360: atrium fork <이름|ID> [--launcher …]
-    if (op === 'answer') return this.b.childAsks ? this.b.childAsks.answerVerb(s, body) : Promise.reject(apiError('unavailable', '이 보드에는 atrium answer가 없다')); // P384: 하위의 질문 창에 답하기(일 부모만)
-    if (op === 'know') return this.b.know ? this.b.know.verb(s, body) : Promise.reject(apiError('unavailable', '이 보드에는 atrium know가 없다')); // P364: 작업 지식 찾기
-    if (op === 'schedule') return this.b.features && this.b.features.schedules ? this.b.features.schedules.verb(s, body) : Promise.reject(apiError('unavailable', '이 보드에는 atrium schedule이 없다')); // P396: 판 예약(자기·일 하위)
+    if (op === 'answer') return this.b.childAsks ? this.b.childAsks.answerVerb(s, body) : Promise.reject(apiError('unavailable', tb(this.callerLang(s), 'noAnswerVerb'))); // P384: 하위의 질문 창에 답하기(일 부모만)
+    if (op === 'know') return this.b.know ? this.b.know.verb(s, body) : Promise.reject(apiError('unavailable', tb(this.callerLang(s), 'noKnowVerb'))); // P364: 작업 지식 찾기
+    if (op === 'schedule') return this.b.features && this.b.features.schedules ? this.b.features.schedules.verb(s, body) : Promise.reject(apiError('unavailable', tb(this.callerLang(s), 'noScheduleVerb'))); // P396: 판 예약(자기·일 하위)
     if (op === 'docs') return this.docs.verb(s, body); // P257: atrium docs(문서 점검 결과). P346: init|on|off(지휘 세션만)
     if (op === 'usage') return this.b.usage ? this.b.usage.get() : { providers: {}, alertsOn: false, at: Date.now() }; // P211: atrium usage
     if (op === 'perm') return this.permView(s); // P296: 이 세션의 허용 동사(atrium help가 묻는다)
@@ -727,17 +735,17 @@ export class Branch {
       if (ss && (ss.billing === 'api' || ss.billing === 'sdk')) return { ok: false, skipped: ss.billing }; // P363: SDK 세션도
       return this.b.usage ? this.b.usage.report(String(body.kind || ''), body.input) : { ok: false };
     }
-    throw apiError('unknown_op', `알 수 없는 명령입니다: ${op}`);
+    throw apiError('unknown_op', tb(this.callerLang(s), 'unknownOp', { op }));
   }
 
   // P360: atrium revive·fork. 사람이 시킬 때만(안내). 결과에 사람이 읽을 줄(lines)을 붙인다
   async reviveVerb(s, o = {}) {
     const x = await reviveSession(this.b, String(o.name || ''), { by: `agent:${s.name}` });
-    return { ...x, lines: reviveLines(x) };
+    return { ...x, lines: reviveLines(x, this.callerLang(s)) };
   }
   async forkVerb(s, o = {}) {
     const x = await forkSession(this.b, String(o.name || ''), { launcher: o.launcher || null, name: o.as || null, model: o.model || null, effort: o.effort || null, peer: !!o.peer, caller: s });
-    return { ...x, lines: forkLines(x) };
+    return { ...x, lines: forkLines(x, this.callerLang(s)) };
   }
   // P182: atrium guide [주제]. 판의 일반 안내(help --long)는 CLI가 붙인다. P269: rig 안내는 걷어 냈다
   // P267: atrium guide merger는 merger 안내(merger-guide.md). P504: atrium guide lane은 레인 관리자 안내(lane-guide.md)
@@ -761,31 +769,32 @@ export class Branch {
     if (asleep) return this.wakeAgent(parent, { name: asleep.name, prompt: o.prompt, ...(o.items != null ? { items: o.items, plan: o.plan } : {}) }); // P500: --item도 함께
     // P81: --head는 부모의 워커가 아니라 따로 일을 이끄는 세션이다. 워크트리는 리드가 합칠 브랜치를 만드는 워커의 방식이라(합치는 것은 띄운 쪽) 함께 받지 않는다
     const head = !!o.head;
-    if (head && o.worktree) throw apiError('bad_request', "--head와 --worktree는 함께 쓰지 않는다. 워크트리는 네가 합칠 브랜치를 만드는 워커의 방식이다. 헤드는 --cwd로 다른 폴더·저장소에 띄운다.");
+    const lang = this.callerLang(parent); // P419
+    if (head && o.worktree) throw apiError('bad_request', tb(lang, 'headWorktree'));
     // P156: --peer는 동료로 띄운다(계보는 남고 일 관계는 동료). 헤드는 띄운 뒤 떼는 세션이라 함께 받지 않는다
     const peer = !!o.peer;
-    if (head && peer) throw apiError('bad_request', "--head와 --peer는 함께 쓰지 않는다. 동료는 너와 이어져 결과를 주고받고, 헤드는 첫 요청 뒤 보드가 뗀다.");
+    if (head && peer) throw apiError('bad_request', tb(lang, 'headPeer'));
     const relation = peer ? 'peer' : 'sub';
     const role = o.role == null || o.role === '' ? (head ? HEAD_ROLE : peer ? PEER_ROLE : DEFAULT_ROLE) : String(o.role).trim();
-    if (!ROLE_RE.test(role)) throw apiError('bad_request', "역할은 1~40자로 입력하세요. 줄바꿈, 따옴표, $, \\는 사용할 수 없습니다.");
+    if (!ROLE_RE.test(role)) throw apiError('bad_request', tb(lang, 'roleBad'));
     if (o.kind != null && o.kind !== '') o = { ...o, kind: String(o.kind).toLowerCase() }; // P380: 종류 이름은 소문자로 맞춘다(OmO 세션은 출력에서 대문자 표기를 본다)
-    if (o.kind === 'shell') throw apiError('bad_request', "하위 세션은 에이전트만 만들 수 있습니다. 셸은 사람이 보드에서 엽니다.");
+    if (o.kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
     // P41: 무엇으로 띄우는가(호출자, 말로 한 모델 이름 풀기, 부모의 게이트웨이 물려받기)
     const route = await this.routeOf(parent, o);
     const kind = route.kind;
     const claude = kind === 'claude';
-    if (kind === 'shell') throw apiError('bad_request', "하위 세션은 에이전트만 만들 수 있습니다. 셸은 사람이 보드에서 엽니다.");
+    if (kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
     const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const cwd = o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
-    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw apiError('bad_request', `폴더를 찾을 수 없습니다: ${o.cwd}. Windows 경로는 슬래시로 입력하세요 (--cwd C:/Workspace/x). 따옴표로 묶지 않은 백슬래시는 Bash에서 제거됩니다.`);
+    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw apiError('bad_request', tb(lang, 'noFolder', { cwd: o.cwd }));
     const worktree = o.worktree ? String(o.worktree) : null;
-    if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', `워크트리 이름에는 영문, 숫자, ., -, _만 사용할 수 있습니다: ${worktree}`);
+    if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', tb(lang, 'wtName', { wt: worktree }));
     // P382: Claude Code가 아닌 하네스는 판이 git worktree add로 만든 폴더에서 띄운다(child-worktree.mjs). omo는 주 체크아웃이면 경고 한 줄
     const probe = worktree || kind === 'omo' ? await gitProbe(cwd) : null;
     const warning = omoMainWarning({ kind, worktree, probe });
-    if (worktree && !probe.isRepo) throw apiError('bad_request', `--worktree는 Git 저장소 안에서만 사용할 수 있습니다: ${cwd}`);
+    if (worktree && !probe.isRepo) throw apiError('bad_request', tb(lang, 'wtRepo', { cwd }));
     // P36: 커밋이 없는 저장소는 워크트리를 만들 곳이 없다. 판과 명령은 빈 커밋을 대신 만들지 않는다
-    if (worktree && !repoHasCommit(cwd)) throw apiError('needs_commit', `이 저장소(${cwd.split(path.sep).join('/')})에 커밋이 없어 워크트리를 만들 수 없습니다. 먼저 첫 커밋을 만드세요. 보드에서 대신 생성하지는 않습니다.`);
+    if (worktree && !repoHasCommit(cwd)) throw apiError('needs_commit', tb(lang, 'needsCommit', { repo: cwd.split(path.sep).join('/') }));
     // Claude Code는 신뢰를 받지 않은 저장소에서 -w를 신뢰 대화상자 없이 거부하고 바로 끝난다("Workspace trust not yet accepted", P8·P36 시험).
     // P36: 미리 거부하지 않고 신뢰 관문으로 띄운다(그 저장소에서 claude를 띄워 신뢰 질문을 노드에 보이고, 사람이 답하면 claude -w로 다시 띄운다)
     const gate = worktree && claude && !route.sdk && predictTrust(cwd, b.cfg.claudeJson).needsTrust ? worktree : null; // P363: SDK 세션(claude -p)은 신뢰 화면이 없다(관문 없이 -w)
@@ -793,25 +802,25 @@ export class Branch {
     // P96: 다른 종류(codex 등)는 판 레일의 그 종류 호출자를 바탕으로 띄우고, 부모의 권한 모드를 그 하네스의 승인 인자로 옮긴다
     const other = claude ? null : otherKindPlan({ route, permissionMode: parent.permissionMode || 'manual', lists: this.launchersData() });
     const model = other ? other.model : route.sdk && o.model ? String(o.model) : route.type === 'launcher' ? route.launcher.model || null : route.type === 'model' || route.type === 'gateway' ? route.model : claude && (parent.kind || 'claude') === 'claude' ? parent.model || null : null; // P185: 다른 종류 부모(codex)의 모델 이름을 Claude Code에 물려주지 않는다
-    if (model && !isModelName(model)) throw apiError('bad_request', `모델: ${model}`);
+    if (model && !isModelName(model)) throw apiError('bad_request', tb(lang, 'modelBad', { model }));
     const launcherEffort = route.type === 'launcher' && harnessOf(route.launcher.harness).fields.includes('effort') ? route.launcher.effort || null : null;
     const effort = claude ? (o.effort ? String(o.effort) : route.type === 'launcher' ? launcherEffort : parent.effort || null) : null; // P36: --effort, 빼면 물려받는다. P41: 호출자면 호출자의 것
-    if (effort && !EFFORTS.includes(effort)) throw apiError('bad_request', `추론 수준은 ${EFFORTS.filter(Boolean).join(', ')} 가운데 하나: ${effort}`);
+    if (effort && !EFFORTS.includes(effort)) throw apiError('bad_request', tb(lang, 'effortBad', { list: EFFORTS.filter(Boolean).join(', '), effort }));
     // P208: 다른 종류에 준 --effort는 판의 띄우기 길(backend spawn, effortArgsOf)이 그 하네스 인자로 옮긴다(Codex -c model_reasoning_effort, 호출자 인자를 이긴다).
     //   여기서는 띄우기 전에 값을 검사하고 응답에 보일 인자·"무시했다" 줄을 만든다
     const otherEffort = !claude && o.effort ? String(o.effort) : null;
     const effortPlan = otherEffort ? effortArgsOf(kind, otherEffort, other.args) : null;
     const prompt = o.prompt == null ? null : String(o.prompt);
-    if (prompt != null && !prompt.trim()) throw apiError('bad_request', "첫 요청을 입력하세요.");
+    if (prompt != null && !prompt.trim()) throw apiError('bad_request', tb(lang, 'firstEmpty'));
     if (prompt != null) checkAgentText(prompt, '첫 요청'); // P180: 판 알림 머리로 시작할 수 없다
     const taken = takenNames(b.sessions.values(), [...this.pendingNames]); // P66: 판의 이름(label)도 피한다
-    const name = childName({ want: o.name ? String(o.name) : null, parentName: parent.name, taken });
+    const name = childName({ want: o.name ? String(o.name) : null, parentName: parent.name, taken, lang });
     const promptText = prompt;
     // P500: --item(레인 항목으로 맡김). 띄우기 전에 고르고, 못 고르면 띄우지 않고 거절한다
     let lane = null;
     if (o.items != null) {
-      if (head || peer) throw apiError('bad_request', `--item은 하위 워커에게 맡기는 일에만 붙는다(${head ? '--head' : '--peer'}로 띄운 세션에는 일이 만들어지지 않는다). 세션은 띄우지 않았다.`);
-      if (prompt == null) throw apiError('bad_request', '--item은 --prompt의 일에 붙는다: atrium child <이름> --item M2.3 --prompt "<할 일>". 세션은 띄우지 않았다.');
+      if (head || peer) throw apiError('bad_request', tb(lang, 'itemNotSub', { flag: head ? '--head' : '--peer' }));
+      if (prompt == null) throw apiError('bad_request', tb(lang, 'itemNeedsPrompt'));
       lane = this.units.lanes.resolve(parent, { items: o.items, plan: o.plan });
     }
     const brief = prompt != null ? this.units.briefOpt(parent, o) : null; // P510: --brief는 띄우기 전에 검사한다(거절이면 띄우지 않는다)
@@ -839,7 +848,7 @@ export class Branch {
       try { out = await b.spawn(sp); } catch (e) { if (gw) { await undoChildWorktree(gw, (probe && (probe.mainRoot || probe.root)) || cwd); b.log(`branch child ${name}: spawn failed, removed its worktree ${gw.dir}`); } throw e; }
     } finally { this.pending.splice(this.pending.indexOf(parent.sessionId), 1); this.pendingNames.delete(name); }
     const child = b.sessions.get(out.sessionId);
-    if (!child) throw apiError('spawn_failed', "하위 세션이 보드에 등록되지 않았습니다.");
+    if (!child) throw apiError('spawn_failed', tb(lang, 'spawnFailed'));
 
     // 부모와 역할 선(F2처럼), 띄움 기록
     const l = b.ensureLink(parent.sessionId, child.sessionId, { role, spawned: true });
@@ -881,16 +890,16 @@ export class Branch {
     const needsTrust = state === 'trust_wait' || (wait && wait.state === 'trust_wait') || (!!gate && !['exited', 'closed', 'error'].includes(state) && this.gated(child.sessionId));
     return {
       name, sessionId: child.sessionId, agentName: child.agentName, paneId: child.paneId, kind, role, depth,
-      relation: head ? null : relation, relationText: head ? null : peer ? `동료(@${name}는 너의 하위 워커가 아니다. 결과를 보내오지 않고 한 일은 보드의 동료 소식에 남는다: atrium news ${name})` : `하위 워커(@${name}는 너의 워커다. 끝나면 너에게 보고한다)`, /* P156 */ cwd: (gw ? gw.dir : cwd).split(path.sep).join('/'), workspaceKey: ws.key, worktree, worktreeVia: worktree ? (gw ? 'git' : 'claude-w') : null, worktreePath: gw ? info.wtPath : null, worktreeBranch: worktree ? (gw ? gw.branch : 'worktree-' + worktree) : null, worktreeReused: gw ? gw.reused : null, warning, branchNote, model: child.model || model, effort: child.effort || effort || (effortPlan && effortPlan.applied ? otherEffort : null),
+      relation: head ? null : relation, relationText: head ? null : tb(lang, peer ? 'relPeerText' : 'relSubText', { name }), /* P156 */ cwd: (gw ? gw.dir : cwd).split(path.sep).join('/'), workspaceKey: ws.key, worktree, worktreeVia: worktree ? (gw ? 'git' : 'claude-w') : null, worktreePath: gw ? info.wtPath : null, worktreeBranch: worktree ? (gw ? gw.branch : 'worktree-' + worktree) : null, worktreeReused: gw ? gw.reused : null, warning, branchNote, model: child.model || model, effort: child.effort || effort || (effortPlan && effortPlan.applied ? otherEffort : null),
       effortNote: effortPlan && effortPlan.ignored ? effortIgnoredLine(kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : otherEffort, effortPlan.why || null) : null, // P299: Hermes 까닭 // P208: 노력 수준을 받지 않는 종류
       launcher: viaLauncher ? route.launcher.name : other && other.launcher ? other.launcher.name : null, resolved: route.resolved || null,
       gateway: route.gateway || null, inheritedGateway: route.type === 'inherit-gateway' ? route.gateway : null, // P41
       harness: other ? { ...other.record, argv: effortPlan && effortPlan.applied ? [...modelArgsFor(kind, other.model, other.launcher ? other.launcher.startCommand || '' : '', effortPlan.args), ...effortPlan.args] : other.argv, ...(effortPlan && effortPlan.applied ? { effort: otherEffort } : {}) } : null, // P208: 옮긴 노력 수준 // P96: 다른 종류가 물려받은 것(바탕 호출자, 모델, 옮긴 승인 인자, 띄운 인자)
       permissionMode: child.permissionMode, state, trust: out.trust, waited: wait,
-      status: needsTrust ? 'needs_trust' : state, needsTrust, tellHuman: needsTrust ? trustSentence(name) : null, gate: gate ? 'trust' : null,
+      status: needsTrust ? 'needs_trust' : state, needsTrust, tellHuman: needsTrust ? trustSentence(name, lang) : null, gate: gate ? 'trust' : null,
       exit: state === 'exited' && child.rt.exit ? { kind: child.rt.exit.kind, code: child.rt.exit.code ?? null, error: child.rt.exit.error || null } : null, // P337: 끝 화면의 오류 문장(claude -w가 워크트리를 만들지 못함 등)
       firstPrompt: first ? { ...first, status: (b.store.getDelivery(first.deliveryId) || {}).status || first.status } : null,
-      notice, next: this.nextOf(child, { gated: !!gate && needsTrust }),
+      notice, next: this.nextOf(child, { gated: !!gate && needsTrust, lang }),
       counts: this.countsOf(parent),
       head: head ? { detached: !child.parentSessionId } : null, // P81
     };
@@ -900,58 +909,60 @@ export class Branch {
   launchersData() { const L = this.b.features && this.b.features.launchers; return L ? L.data() : { items: [], favorites: [] }; } // P96: 레일 순서(즐겨찾기)도
   findLauncher(ref) { const L = this.b.features && this.b.features.launchers; return L ? L.find(ref) : null; }
   // P255: 모델 연결(P115)을 걷어 내 게이트웨이 모델 목록은 없다(gateways는 빈 목록)
-  async catalog() {
+  async catalog(lang = 'ko') { // P419: lang은 명령 견본의 자리표시(<name>·<이름>)
     const launchers = this.launchersData().items;
     const probed = [];
     const L = this.b.features && this.b.features.launchers;
     const lists = L && L.freshModelLists ? await L.freshModelLists() : L && L.modelLists ? L.modelLists() : {}; // P72: Codex 모델 목록(Codex 캐시). P192: AGY 목록은 잠깐 기다린다
     const harnessModels = Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.models]));
-    return { ...buildCatalog({ launchers, gateways: probed, harnessModels }), hosts: probed };
+    return { ...buildCatalog({ launchers, gateways: probed, harnessModels, lang }), hosts: probed };
   }
   // atrium models: 띄울 수 있는 것과 그 명령
   async listModels(parent) {
-    const cat = await this.catalog();
-    const row = (e) => ({ source: e.source, harness: e.harness, kind: e.kind, launcher: e.launcher, model: e.model || null, label: e.label || null, aliases: e.aliases || [], gateway: e.gateway, connection: e.connection || null, host: e.host || null, variants: e.variants, text: describeEntry(e), command: e.command });
+    const lang = this.callerLang(parent); // P419
+    const cat = await this.catalog(lang);
+    const row = (e) => ({ source: e.source, harness: e.harness, kind: e.kind, launcher: e.launcher, model: e.model || null, label: e.label || null, aliases: e.aliases || [], gateway: e.gateway, connection: e.connection || null, host: e.host || null, variants: e.variants, text: describeEntry(e, lang), command: e.command });
     const inherit = await this.routeOf(parent, {}).catch(() => null);
     // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 안내 한 줄(이름을 그대로 -m으로, 노력 수준 값)
-    const freeModels = Object.values(HARNESSES).filter((h) => h.freeModel).map((h) => ({ harness: h.id, kind: h.kind, label: h.label, efforts: (h.efforts || []).filter(Boolean), command: `atrium child <이름> --kind ${h.kind} --model <모델 이름>${h.efforts ? ' [--effort <노력>]' : ''}` }));
-    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, contracts: contractLines(), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, model: parent.model || null, effort: parent.effort || null, gateway: inherit && inherit.gateway ? inherit.gateway : null } };
+    const freeModels = Object.values(HARNESSES).filter((h) => h.freeModel).map((h) => ({ harness: h.id, kind: h.kind, label: h.label, efforts: (h.efforts || []).filter(Boolean), command: tb(lang, 'freeCmd', { kind: h.kind, efforts: !!h.efforts }) }));
+    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, model: parent.model || null, effort: parent.effort || null, gateway: inherit && inherit.gateway ? inherit.gateway : null } };
   }
   // 풀지 못한 이름의 오류(후보와 고르는 명령을 글에 넣는다)
-  modelError(query, r, cat) {
+  modelError(query, r, cat, lang = 'ko') {
     const down = cat.gateways.filter((g) => !g.ok);
-    const downLine = down.length ? `\n연결이 닿지 않아 그 모델 목록은 보지 못했다: ${down.map((g) => `${g.connection || g.url}(${g.url}, ${g.why})`).join(', ')}` : '';
-    if (r.code === 'model_ambiguous') return apiError('model_ambiguous', `모델 "${query}"에 맞는 것이 여럿이다. 띄우지 않았다. 사용자에게 어느 것인지 묻거나 아래 명령 가운데 하나로 띄운다:\n${candidateLines(r.candidates)}`, { candidates: r.candidates.map((e) => ({ text: describeEntry(e), command: e.command })) });
-    return apiError('model_unknown', `보드가 모르는 모델: "${query}". 띄우지 않았다.${r.candidates.length ? ` 가까운 것:\n${candidateLines(r.candidates)}` : ''}\n전체 목록: atrium models${downLine}`, { candidates: r.candidates.map((e) => ({ text: describeEntry(e), command: e.command })) });
+    const downLine = down.length ? tb(lang, 'gwDown', { list: down.map((g) => `${g.connection || g.url}(${g.url}, ${g.why})`).join(', ') }) : '';
+    if (r.code === 'model_ambiguous') return apiError('model_ambiguous', tb(lang, 'modelAmbiguous', { query, lines: candidateLines(r.candidates, lang) }), { candidates: r.candidates.map((e) => ({ text: describeEntry(e, lang), command: e.command })) });
+    return apiError('model_unknown', tb(lang, 'modelUnknown', { query, near: r.candidates.length ? candidateLines(r.candidates, lang) : '', down: downLine }), { candidates: r.candidates.map((e) => ({ text: describeEntry(e, lang), command: e.command })) });
   }
   // 무엇으로 띄우는가. type: launcher(호출자 그대로) | model(하네스 모델) | gateway(연결 모델, 그 연결을 쓰는 호출자로) | inherit-gateway(부모가 연결을 쓰는 claude) | inherit-harness(P115) | plain
   async routeOf(parent, o) {
+    const lang = this.callerLang(parent); // P419
     if (o.launcher) {
       const found = this.findLauncher(o.launcher);
-      if (!found) throw apiError('no_launcher', `런처를 찾을 수 없습니다: ${o.launcher}. 런처와 모델 목록: atrium models`);
+      if (!found) throw apiError('no_launcher', tb(lang, 'noLauncher', { launcher: o.launcher }));
       const l = agentLauncherOf(found) || found; // P309: 하네스 계열 명령 런처(omh 등)는 그 계열의 에이전트 런처로
       const h = harnessOf(l.harness);
-      if (!h || h.id === 'shell' || h.id === 'command') throw apiError('bad_request', `하위 세션에는 에이전트를 실행하는 런처만 사용할 수 있습니다: ${l.name}(${h ? h.label : l.harness})`);
-      if (o.kind && o.kind !== h.kind) throw apiError('bad_request', `런처 ${l.name}은 종류 ${h.kind}다(--kind ${o.kind}와 다르다)`);
-      if (o.model && !h.sdk) throw apiError('bad_request', "--launcher와 --model은 함께 지정할 수 없습니다. 다른 모델을 사용하려면 atrium models에서 해당 모델의 실행 명령을 확인하세요.");
+      if (!h || h.id === 'shell' || h.id === 'command') throw apiError('bad_request', tb(lang, 'agentLauncherOnly', { name: l.name, label: h ? h.label : l.harness }));
+      if (o.kind && o.kind !== h.kind) throw apiError('bad_request', tb(lang, 'launcherKind', { name: l.name, kind: h.kind, want: o.kind }));
+      if (o.model && !h.sdk) throw apiError('bad_request', tb(lang, 'launcherModel'));
       const gw = h.id === 'claude' && l.env && l.env.ANTHROPIC_BASE_URL ? l.env.ANTHROPIC_BASE_URL : null;
       return { type: 'launcher', launcher: l, kind: h.kind, gateway: gw, resolved: null, ...(h.sdk ? { sdk: true } : {}) }; // P363: SDK 런처는 --model·--effort로 덮을 수 있다
     }
     if (o.model) {
-      const cat = await this.catalog();
+      const cat = await this.catalog(lang);
       const r = resolveModel(String(o.model), cat, { kind: o.kind || null });
       // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 --kind와 함께 준 이름을 그대로 넘긴다(-m)
       const fh = o.kind ? harnessOf(String(o.kind)) : null;
-      if (!r.ok && fh && fh.freeModel && isModelName(String(o.model))) { const m = String(o.model); return { type: 'model', kind: fh.kind, model: m, args: ['-m', m], gateway: null, resolved: { from: m, how: 'as-is', source: 'harness', to: `${fh.label} 모델 ${m}(이름 그대로 ${fh.kind === 'omo' ? '--model' : '-m'})`, launcher: null, model: m, gateway: null, command: `atrium child <이름> --kind ${fh.kind} --model ${m}` } }; }
-      if (!r.ok) throw this.modelError(String(o.model), r, cat);
+      if (!r.ok && fh && fh.freeModel && isModelName(String(o.model))) { const m = String(o.model); return { type: 'model', kind: fh.kind, model: m, args: ['-m', m], gateway: null, resolved: { from: m, how: 'as-is', source: 'harness', to: tb(lang, 'asIs', { label: fh.label, model: m, flag: fh.kind === 'omo' ? '--model' : '-m' }), launcher: null, model: m, gateway: null, command: `atrium child ${tb(lang, 'nameSlot')} --kind ${fh.kind} --model ${m}` } }; }
+      if (!r.ok) throw this.modelError(String(o.model), r, cat, lang);
       const e = r.entry;
-      const resolved = { from: String(o.model), how: r.how, source: e.source, to: describeEntry(e), launcher: e.launcher || null, model: e.model || null, gateway: e.gateway || null, command: e.command };
+      const resolved = { from: String(o.model), how: r.how, source: e.source, to: describeEntry(e, lang), launcher: e.launcher || null, model: e.model || null, gateway: e.gateway || null, command: e.command };
       if (e.source === 'launcher') {
         const l = this.findLauncher(e.launcherId);
         return { type: 'launcher', launcher: l, kind: e.kind, gateway: e.gateway, resolved };
       }
       if (e.source === 'harness') return { type: 'model', kind: e.kind, model: e.model, args: e.kind === 'claude' ? null : ['-m', e.model], gateway: null, resolved };
-      throw apiError('model_unknown', `보드가 모르는 모델: "${o.model}". 띄우지 않았다.`);
+      throw apiError('model_unknown', tb(lang, 'modelUnknownShort', { model: o.model }));
     }
     // P115: 다른 종류 부모(codex 등)가 종류를 주지 않으면 같은 하네스와 그 호출자 값(모델, 추가 인자, 실행 명령)을 물려준다. 권한 모드는 옮기지 않는다
     const pk = parent.kind || 'claude';
@@ -976,8 +987,8 @@ export class Branch {
     return { type: 'plain', kind, gateway: null, resolved: null };
   }
 
-  nextOf(x, { gated = false } = {}) {
-    const v = verbLines(x.name); // P116: 판의 atrium 명령(터미널 백엔드와 상관없다)
+  nextOf(x, { gated = false, lang = 'ko' } = {}) {
+    const v = verbLines(x.name, lang); // P419: 견본 자리표시는 부른 세션의 언어로 // P116: 판의 atrium 명령(터미널 백엔드와 상관없다)
     return { prompt: v.prompt, wait: gated ? `atrium child-wait ${x.name}` : v.wait, read: v.read, ...(gated ? { childWait: `atrium child-wait ${x.name}` } : {}) };
   }
   // P156: 너의 하위 세션 수는 하위 관계(일 자식)만 센다(동료는 peers). total은 판 전체 atrium child 세션
@@ -1024,10 +1035,11 @@ export class Branch {
   async waitChild(parent, o = {}) {
     const b = this.b;
     const ref = String(o.name || '').replace(/^@/, '');
-    if (!ref) throw apiError('bad_request', "대기할 하위 세션 이름을 지정하세요: atrium child-wait <이름>");
+    const lang = this.callerLang(parent); // P419
+    if (!ref) throw apiError('bad_request', tb(lang, 'cwName'));
     const t = [...b.sessions.values()].find((x) => x.name === ref || x.agentName === ref);
-    if (!t) throw apiError('not_found', `보드에서 세션을 찾을 수 없습니다: ${ref}`);
-    if (!isDescendant(t.sessionId, parent.sessionId, this.rowOf)) throw apiError('not_parent', `@${t.name}은 너(@${parent.name})의 하위 세션이 아닙니다.`);
+    if (!t) throw apiError('not_found', tb(lang, 'notFound', { ref }));
+    if (!isDescendant(t.sessionId, parent.sessionId, this.rowOf)) throw apiError('not_parent', tb(lang, 'notYourSub', { name: t.name, parent: parent.name }));
     const limit = Math.min(Number(o.timeoutMs) || this.childWaitMs, this.childWaitMs);
     const t0 = Date.now();
     const st = () => (b.sessions.has(t.sessionId) ? deriveState(t.rt).state : 'closed');
@@ -1040,9 +1052,9 @@ export class Branch {
       await sleep(250);
     }
     const gated = this.gated(t.sessionId) || this.passing.has(t.sessionId);
-    const v = b.sessions.has(t.sessionId) ? this.childView(t) : { name: t.name, state: 'closed' };
+    const v = b.sessions.has(t.sessionId) ? this.childView(t, lang) : { name: t.name, state: 'closed' };
     const needsTrust = s === 'trust_wait';
-    return { ...v, state: s, ms: Date.now() - t0, timeout: Date.now() - t0 >= limit, gated, needsTrust, status: needsTrust ? 'needs_trust' : s, tellHuman: needsTrust ? trustSentence(t.name) : null, next: this.nextOf(t, { gated }) };
+    return { ...v, state: s, ms: Date.now() - t0, timeout: Date.now() - t0 >= limit, gated, needsTrust, status: needsTrust ? 'needs_trust' : s, tellHuman: needsTrust ? trustSentence(t.name, lang) : null, next: this.nextOf(t, { gated, lang }) };
   }
   // P512: 신뢰 관문을 지나는 중(passing)의 끝남(exited)은 판이 /exit로 끄고 같은 패널에 claude -w로 다시 띄우는 사이다(relaunchInWorktree).
   //   부모가 신뢰 기록이 없는 폴더(자기 워크트리 등)에서 --worktree 하위를 띄우면 관문이 열리고, 하위가 준비되자마자 이 사이가 온다.
@@ -1072,16 +1084,17 @@ export class Branch {
   async wakeAgent(caller, o = {}) {
     const b = this.b;
     const ref = String(o.name || '').replace(/^@/, '');
-    if (!ref) throw apiError('bad_request', "작업을 재개할 세션 이름을 지정하세요: atrium wake <이름>");
+    const lang = this.callerLang(caller); // P419
+    if (!ref) throw apiError('bad_request', tb(lang, 'wakeName'));
     const t = [...b.sessions.values()].find((x) => x.name === ref || x.agentName === ref || x.sessionId === ref);
-    if (!t) throw apiError('not_found', `보드에서 세션을 찾을 수 없습니다: ${ref}`);
+    if (!t) throw apiError('not_found', tb(lang, 'notFound', { ref }));
     if (o.prompt != null && String(o.prompt).trim()) checkAgentText(String(o.prompt), '지시'); // P180
     // P500: --item은 깨우며 맡기는 일에만(일이 만들어지거나 열린 일에 붙을 때). 깨우기 전에 고르고 못 고르면 깨우지 않고 거절한다
     let lane = null, lanePlan = null;
     if (o.items != null) {
-      if (o.prompt == null || !String(o.prompt).trim()) throw apiError('bad_request', '--item은 맡기는 지시에 붙는다(지시 없이 깨우기만 할 때는 주지 않는다).');
+      if (o.prompt == null || !String(o.prompt).trim()) throw apiError('bad_request', tb(lang, 'itemWake'));
       lanePlan = this.units.plan(caller, t);
-      if (lanePlan.kind === 'plain') throw apiError('not_unit', `--item은 하위 워커에게 맡기는 일에만 붙는다. @${t.name}는 너의 일 하위가 아니라(동료·독립) 일이 만들어지지 않는다. 깨우지 않았다.`);
+      if (lanePlan.kind === 'plain') throw apiError('not_unit', tb(lang, 'itemWakeNotSub', { name: t.name }));
       lane = this.units.lanes.resolve(caller, { items: o.items, plan: o.plan });
     }
     const brief = o.prompt != null && String(o.prompt).trim() ? this.units.briefOpt(caller, o) : null; // P510: --brief는 깨우기 전에 검사한다
@@ -1104,14 +1117,14 @@ export class Branch {
       }
     }
     b.store.addEvent(caller.sessionId, 'branch_wake', { target: t.name, woke: was, ms: r ? r.ms : null });
-    const v = this.childView(t);
-    return { ...v, woke: was, ms: r ? r.ms : null, firstPrompt: first, next: verbLines(t.name) }; // P116
+    const v = this.childView(t, lang);
+    return { ...v, woke: was, ms: r ? r.ms : null, firstPrompt: first, next: verbLines(t.name, lang) }; // P116
   }
 
-  childView(x) {
+  childView(x, lang = 'ko') { // P419: lang은 모델 오류 글의 언어
     const sum = this.b.summary(x);
     const info = this.info.get(x.sessionId) || {};
-    return { name: x.name, sessionId: x.sessionId, agentName: x.agentName, paneId: x.paneId, kind: x.kind || 'claude', role: (() => { const i2 = this.relIndex(); return this.workRole(x, i2.workParentOf(x.sessionId), i2); })(), depth: this.workDepth(x.sessionId), parent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? (this.rowOf(p) || {}).name || null : null; })(), state: sum.state, ask: sum.ask ? clip(sum.ask.summary || sum.ask.kind, 160) : null, lastPrompt: clip(promptTask(x.rt.lastPrompt), 300), lastAnswer: clip(x.rt.lastAnswer, 1500), lastAnswerAt: x.rt.lastAnswerAt || null, error: sum.error ? { type: sum.error.type || null, message: clip(sum.error.message, 300) || (isModelError(sum.error) ? modelErrorText(x.model) : null) } : null, model: x.model || null, cwd: x.rt.cwd || x.cwd, worktree: info.worktree || null, gated: this.gated(x.sessionId), children: this.workChildren(x.sessionId).length, firstPromptLost: this.lost.get(x.sessionId) || null, deliveryStuck: sum.deliveryStuck || null, workParent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? shownName(this.rowOf(p)) : null; })() }; // P106. P156: workParent(일 부모): deliveryStuck(터미널이 오래 받지 않는 전달)
+    return { name: x.name, sessionId: x.sessionId, agentName: x.agentName, paneId: x.paneId, kind: x.kind || 'claude', role: (() => { const i2 = this.relIndex(); return this.workRole(x, i2.workParentOf(x.sessionId), i2); })(), depth: this.workDepth(x.sessionId), parent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? (this.rowOf(p) || {}).name || null : null; })(), state: sum.state, ask: sum.ask ? clip(sum.ask.summary || sum.ask.kind, 160) : null, lastPrompt: clip(promptTask(x.rt.lastPrompt), 300), lastAnswer: clip(x.rt.lastAnswer, 1500), lastAnswerAt: x.rt.lastAnswerAt || null, error: sum.error ? { type: sum.error.type || null, message: clip(sum.error.message, 300) || (isModelError(sum.error) ? modelErrorText(x.model, lang) : null) } : null, model: x.model || null, cwd: x.rt.cwd || x.cwd, worktree: info.worktree || null, gated: this.gated(x.sessionId), children: this.workChildren(x.sessionId).length, firstPromptLost: this.lost.get(x.sessionId) || null, deliveryStuck: sum.deliveryStuck || null, workParent: (() => { const p = this.relIndex().workParentOf(x.sessionId); return p ? shownName(this.rowOf(p)) : null; })() }; // P106. P156: workParent(일 부모): deliveryStuck(터미널이 오래 받지 않는 전달)
   }
   // P79: 하위 세션의 첫 요청이 끝내 들어가지 않았다(unconfirmed·failed). 판 이벤트로 남기고, 부모에게 그 사실과 다시 보낼 명령을 보낸다.
   //   첫 요청은 사람(리드)이 맡긴 일이라 조용히 사라지면 안 된다. 같은 전달은 한 번만 알린다
@@ -1224,7 +1237,7 @@ export class Branch {
     const b = this.b;
     const idx = this.relIndex();
     const list = []; const seen = new Set([parent.sessionId]);
-    const walk = (id, level) => { for (const x of this.workChildren(id, idx).sort((a, c) => a.createdAt - c.createdAt)) { if (seen.has(x.sessionId)) continue; seen.add(x.sessionId); list.push({ ...this.childView(x), level, relation: 'sub' }); if (o.all) walk(x.sessionId, level + 1); } };
+    const walk = (id, level) => { for (const x of this.workChildren(id, idx).sort((a, c) => a.createdAt - c.createdAt)) { if (seen.has(x.sessionId)) continue; seen.add(x.sessionId); list.push({ ...this.childView(x, this.callerLang(parent)), level, relation: 'sub' }); if (o.all) walk(x.sessionId, level + 1); } };
     walk(parent.sessionId, 1);
     const peers = idx.peersOf(parent.sessionId).map((p) => b.sessions.get(p.id)).filter(Boolean).map((x) => ({ name: shownName(x), address: x.name, state: b.summary(x).state, kind: x.kind || 'claude' }));
     return { parent: parent.name, depth: this.depth(parent.sessionId), children: list, peers, counts: this.countsOf(parent) };
@@ -1233,16 +1246,17 @@ export class Branch {
   async killChild(parent, o = {}) {
     const b = this.b;
     const ref = String(o.name || '').replace(/^@/, '');
-    if (!ref) throw apiError('bad_request', "종료할 하위 세션 이름을 지정하세요.");
+    const lang = this.callerLang(parent); // P419
+    if (!ref) throw apiError('bad_request', tb(lang, 'killName'));
     const t = [...b.sessions.values()].find((x) => x.name === ref || x.agentName === ref || x.paneId === ref || x.sessionId === ref);
-    if (!t) throw apiError('not_found', `보드에서 세션을 찾을 수 없습니다: ${ref}`);
+    if (!t) throw apiError('not_found', tb(lang, 'notFound', { ref }));
     // P156: 하위 관계(일 부모를 따라)로만 내려간다. 계보 자손이라도 동료·독립으로 바꾼 세션은 끄지 않는다
     const idx = this.relIndex();
     if (t === parent || !idx.isWorkDescendant(t.sessionId, parent.sessionId)) {
       const rel = t !== parent && isDescendant(t.sessionId, parent.sessionId, this.rowOf) ? idx.between(this.lineageOf(t.sessionId), t.sessionId) : null;
-      const msg = t === parent ? "atrium child-kill로 자기 세션을 종료할 수 없습니다."
-        : rel && rel.relation !== 'sub' ? `@${t.name}은 너(@${parent.name})의 ${RELATION_WORD[rel.relation]}이라 하위 끄기로 끄지 않습니다. 사람이 끄라고 했으면 사람에게 보드에서 닫아 달라고 하거나, 하위로 바꾼 뒤(atrium relate ${t.name} sub) 끕니다.`
-        : `@${t.name}은 너(@${parent.name})의 하위 세션이 아닙니다. 자신의 하위 세션과 그 하위 세션만 종료할 수 있습니다.`;
+      const msg = t === parent ? tb(lang, 'killSelf')
+        : rel && rel.relation !== 'sub' ? tb(lang, 'killRel', { name: t.name, parent: parent.name, rel: lang === 'ko' ? RELATION_WORD[rel.relation] : tb(lang, `relWord.${rel.relation}`) })
+        : tb(lang, 'killNotSub', { name: t.name, parent: parent.name });
       const code = rel && rel.relation !== 'sub' ? 'not_sub' : 'not_parent';
       b.store.addEvent(parent.sessionId, 'branch_refused', { code, reason: msg, target: t.name });
       b.api.broadcast('branch.refused', { sessionId: parent.sessionId, name: parent.name, code, reason: msg, target: t.name });
@@ -1400,7 +1414,7 @@ export class Branch {
     let plans = []; try { plans = this.plans.meLines(s); } catch {} // P304: 내가 관리하는 레인(없으면 칸이 없다)
     const pv = this.permView(s); // P296: 오케스트레이션 세션이면 허용 동사(하위면 줄어든다)
     return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(pv.orchestrates ? { permissions: pv } : {}),
-      commands: { prompt: 'atrium prompt <이름> "<할 일>" --wait', wait: 'atrium wait <이름>', read: 'atrium read <이름>' } }; // P116
+      commands: { prompt: tb(this.callerLang(s), 'cmdPrompt'), wait: tb(this.callerLang(s), 'cmdWait'), read: tb(this.callerLang(s), 'cmdRead') } }; // P116. P419: 자리표시는 부른 세션의 언어
   }
 }
 installRelations(Branch); // P156
