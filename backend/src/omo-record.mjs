@@ -15,13 +15,14 @@ const MAX_LINE_CHECK = 50; // 꼴 판정에 쓰는 첫 줄 수
 export const RECOMMENDED_RE = /[(（[]\s*(추천|권장|recommended)\s*[)）\]]/i;
 
 const USERS_KEEP = 20;
+const INPUTS_KEEP = 20; // P417
 const USER_TEXT_MAX = 4000;
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text' && typeof x.text === 'string').map((x) => x.text).join('\n') : '').trim();
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const tsOf = (o) => { const t = Date.parse(o && o.timestamp); return Number.isFinite(t) ? t : null; };
 
 export function newOmoRecord(file = null) {
-  return { file, pos: 0, size: 0, ok: null, header: false, sessionId: null, lines: 0, bad: 0, calls: {}, asks: {}, resolved: null, lifecycle: null, todo: null, goal: null, children: null, at: null, users: [], failure: null, okAt: null }; // P383: users(최근 user 메시지), failure(실패한 턴), okAt(마지막 성공 답)
+  return { file, pos: 0, size: 0, ok: null, header: false, sessionId: null, lines: 0, bad: 0, calls: {}, asks: {}, resolved: null, lifecycle: null, todo: null, goal: null, children: null, at: null, users: [], failure: null, okAt: null, inputRev: null, inputs: [] }; // P383: users(최근 user 메시지), failure(실패한 턴), okAt(마지막 성공 답). P417: inputRev·inputs(입력을 받은 시각들)
 }
 
 // 질문 도구 인자 → 보일 질문들. 선택지는 꼬리표 글(창이 이미 그렇게 그린다), 설명은 notes, 추천은 꼬리표에 추천 표시가 든 첫 선택지
@@ -97,6 +98,10 @@ export function foldOmoLine(st, o) {
     const w = data.waitingOn || {};
     const human = (Array.isArray(w.human) ? w.human : []).filter((h) => h && h.requestId).map((h) => ({ id: String(h.requestId), kind: h.kind || null, since: Date.parse(h.since) || null, raw: h }));
     st.lifecycle = { state: String(data.state), at, human };
+    // P417: 생명 주기의 humanInputRevision은 OmO가 입력(사람·판이 친 글, 일하는 중이면 스티어링 대기열)을 받을 때마다 오른다.
+    //   오른 시각을 최근 INPUTS_KEEP개 남긴다(판이 넣은 스티어링을 OmO가 받았는지 본다. 그 글이 user 메시지가 되는 것은 지금 도는 도구 호출이 끝난 뒤다)
+    const rev = Number(data.humanInputRevision);
+    if (Number.isFinite(rev)) { if (st.inputRev != null && rev > st.inputRev && at) st.inputs = [...(st.inputs || []), { rev, at }].slice(-INPUTS_KEEP); st.inputRev = rev; }
     if (data.state === 'failed') st.failure = { type: (data.error && (data.error.code || data.error.type)) || 'failed', message: data.error ? clip(data.error.message || data.error, 300) : (st.failure && st.failure.at >= (at || 0) - 5000 ? st.failure.message : null), at: at || Date.now(), via: 'lifecycle' }; // P383: 제공자 오류로 끝난 생명 주기(P381 실측)
     const sources = Array.isArray(w.childSources) ? w.childSources : [];
     st.children = { count: Number(w.children) || 0, sources: sources.slice(0, 6).map((x) => ({ source: (x && x.source) || null, active: Number(x && x.activeCount) || 0, items: (Array.isArray(x && x.items) ? x.items : []).slice(0, 6).map((i) => clip(i.label || i.description || i.id || '', 120)) })) };
@@ -120,7 +125,7 @@ function judge(st) {
 // 기록 파일 → 새 읽기 상태(st가 같은 파일이면 덧붙은 줄만 접는다). 파일이 없으면 st 그대로(같은 파일일 때)나 null
 export function readOmoRecord(file, st = null) {
   let stat; try { stat = fs.statSync(file); } catch { return st && st.file === file ? st : null; }
-  let cur = st && st.file === file && stat.size >= st.pos ? { ...st, calls: { ...st.calls }, asks: { ...st.asks }, users: [...(st.users || [])] } : newOmoRecord(file);
+  let cur = st && st.file === file && stat.size >= st.pos ? { ...st, calls: { ...st.calls }, asks: { ...st.asks }, users: [...(st.users || [])], inputs: [...(st.inputs || [])] } : newOmoRecord(file);
   if (stat.size === cur.size && cur.pos === cur.size) return cur;
   let pos = cur.pos;
   while (pos < stat.size) {
@@ -216,6 +221,13 @@ export function promptInRecord(st, text, since = 0, match = null) {
   if (!want) return false;
   const same = match || ((a, b) => { const x = String(b || '').replace(/\s+/g, ' ').trim(); const n = Math.min(80, want.length); return x.includes(want.slice(0, n)) || (x.length >= 8 && want.includes(x.slice(0, 80))); });
   return st.users.some((u) => (u.at == null || u.at >= (since || 0) - 2000) && same(text, u.text));
+}
+
+// P417: 판이 넣은 글을 OmO가 입력으로 받았나(user 메시지가 되기 전, 스티어링 대기열). since(보낸 시각) - 1초 뒤에 humanInputRevision이 올랐으면 true.
+//   일하는 OmO는 받은 스티어링을 지금 도는 도구 호출이 끝난 뒤 다음 모델 호출 전에 읽는다(OmO usage.md "Message Queue")
+export function inputAcceptedSince(st, since = 0) {
+  if (!st || st.ok === false || !Array.isArray(st.inputs)) return false;
+  return st.inputs.some((x) => x.at != null && x.at >= (since || 0) - 1000);
 }
 
 // P383: 그 턴(since 뒤)이 실패로 끝났나 → { type, message, via } | null. 실패 뒤에 성공한 답이 있으면(다시 시도가 됐다) 실패가 아니다

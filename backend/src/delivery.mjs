@@ -88,7 +88,10 @@ export function steerBlock(s, hooked = s ? s.hooked !== false : false) {
 //   kind·no_hook: 일하는 중 입력을 받지 않는 세션(steerBlock), user_typing: 사람이 그 터미널에 치는 중, box_unknown: 화면을 읽지 못함,
 //   no_box: 화면에서 입력 칸을 찾지 못함, draft_in_box: 입력 칸에 다른 글(쓰다 만 글)이 있고 비킬 수 없다(aside 거짓).
 //   못 넣으면 대기열은 지금처럼 기다렸다가 턴이 끝나면 보통 보내기로 넣는다(글이 사라지거나 두 번 들어가지 않는다)
+//   P417(턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링을 꺼내지 못한 까닭, 전달은 unconfirmed 'steer_held'): held_box(꺼내기 전 입력 칸이 비지 않았거나 못 읽음),
+//   held_mismatch(꺼낸 뒤 입력 칸이 보낸 글과 꼭 같지 않아 Enter를 치지 않음), pull_unseen(Enter를 쳤지만 기록에 들어가지 않음), pull_error, user_typing(턴이 끝난 뒤 사람이 그 터미널에 쳤음) = HELD_WHYS
 export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box'];
+export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing']; // P417(창 lib/labels.js HELD_WHYS와 같다)
 export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs = 3000 } = {}) {
   const v = view || {};
   if (v.closed || !v.termConnected) return 'term_disconnected';
@@ -122,12 +125,14 @@ export class DeliveryQueue extends EventEmitter {
   //   손쓰기로 세지 않고 다시 본다(submitLooks번까지). 입력 칸에 보낸 글이 남았으면 submitEnterMs 뒤에 Enter, 다시 보내기는 submitRetryMs 뒤에만
   // P128: drafts = { aside(sid, d) → { state: 'clear'|'moved'|'keep', held?, why? }, back(sid, held, d) → { result, why? } }(draft-aside.mjs draftMover).
   //   보내기 직전에 입력 칸에 쓰다 만 글이 있으면 비키고(moved), 지시가 끝나면(확인·확인 못 함·실패·취소) 되돌린다. 비우지 못하면(keep, P139) 'draft'로 기다리며 draftLookMs마다 다시 본다
-  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null }) {
+  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null }) {
     super();
     this.store = store; this.cfg = cfg; this.view = view; this.send = send; this.inspect = inspect; this.pressEnter = pressEnter; this.drafts = drafts;
-    this.recordSeen = recordSeen; // P383: (sessionId, 글, 보낸 시각) → 하네스 기록에 그 글이 user 메시지로 들어갔나(OmO). 없으면 null
+    this.recordSeen = recordSeen; // P383: (sessionId, 글, 보낸 시각) → 하네스 기록에 그 글이 user 메시지로 들어갔나(OmO). 없으면 null. P417: true(user 메시지) | 'accepted'(OmO가 입력을 받음) | false | null(OmO 아님)
     this.items = new Map();
     this.late = new Map(); // P258: sessionId → 미확인으로 끝난 전달들(늦은 확인을 기다린다, lateUntil까지)
+    this.pullHeld = pullHeld; // P417: (sessionId, 글) → { sent } | { why, pulled? }. 턴이 끝난 OmO 대기열에 갇힌 스티어링을 입력 칸으로 꺼내 제출한다(backend.omoPullSteer)
+    this.held = new Map(); // P417: deliveryId → { d, at, idleAt } 확인됐지만 OmO 기록에 아직 user 메시지가 없는 스티어링
     for (const d of store.activeDeliveries()) {
       // 백엔드가 보내는 중에 꺼졌다면 들어갔는지 모른다 → sent로 보고 확인을 기다린다(C2에서 대화 기록으로 맞춘다)
       // sentAt이 없으면 확인 기한을 셀 수 없어 영영 sent로 남는다 → 복구 시각을 넣는다(이슈 #1-1)
@@ -411,6 +416,7 @@ export class DeliveryQueue extends EventEmitter {
   pump() {
     const now = Date.now();
     this._account(now);
+    if (this.recordSeen) this._recordTick(now); // P417
     const sessions = new Set([...this.items.values()].map((d) => d.sessionId));
     for (const sid of sessions) {
       const d = this._head(sid);
@@ -421,7 +427,10 @@ export class DeliveryQueue extends EventEmitter {
         // P383: OmO에 넣은 글은 세션 기록의 user 메시지(넣은 뒤 생긴 것)로 확인한다. 일하는 중에 넣은 스티어링은 working 신호가 새로 오지 않는다
         if (this.recordSeen && now - (d.recordAt || 0) >= (this.cfg.recordCheckMs ?? 1000)) {
           d.recordAt = now;
-          let seen = false; try { seen = !!this.recordSeen(sid, d.text, d.sentAt); } catch { seen = false; }
+          let seen = false; try { seen = this.recordSeen(sid, d.text, d.sentAt); } catch { seen = false; }
+          // P417: 'accepted' = OmO가 그 입력을 받았다(일하는 중이면 OmO 스티어링 대기열. user 메시지는 지금 도는 도구 호출이 끝난 뒤 생긴다).
+          //   일하는 중에 넣은 글(typed)만 그것으로 확인한다: 받은 글을 확인 못 함으로 붙잡아 두면 그 세션의 뒤 글(다음 스티어링)이 그 도구 호출이 끝날 때까지 막힌다
+          if (seen === 'accepted' && !d.typed) seen = false;
           if (seen) { this._set(d, 'confirmed', 'record', { confirmedAt: now }); setImmediate(() => this.pump()); continue; }
         }
         // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
@@ -610,6 +619,60 @@ export class DeliveryQueue extends EventEmitter {
     }
   }
 
+  // P417: OmO에 일하는 중 넣은 글(typed)은 확인된 뒤에도 하네스 기록에 user 메시지가 생길 때까지 지켜본다(held).
+  //   OmO는 받은 스티어링을 지금 도는 도구 호출이 끝난 뒤에 읽고, 턴이 중단(마감·제공자 오류)되면 그 글을 자기 대기열에 쥔 채 쉴 수 있다(실제 판 11-29: 다음 입력이 올 때까지).
+  //   턴이 끝나 쉰 지 heldGraceMs 동안 기록에 없으면, OmO가 받았다는 기록(accepted)이 있을 때만 한 번 꺼낸다(pullHeld: 입력 칸이 비었는지 보고 Alt+Q,
+  //   입력 칸이 보낸 글과 꼭 같을 때만 Enter). 못 꺼내면 아무 키도 더 치지 않고 까닭(steerWhy)과 함께 unconfirmed('steer_held'). 턴이 끝난 뒤 사람이 쳤으면 손대지 않는다.
+  //   받았다는 기록이 없으면(옛 OmO·기록 없음) 지금처럼 steer_held 이벤트만 남긴다. 다시 보내지는 않는다(OmO 대기열에 있으면 두 번 들어간다).
+  //   미확인으로 끝난 OmO 전달(late)도 같은 기록으로 늦게 확인한다(P258의 늦은 확인을 기록으로)
+  _recordTick(now) {
+    if (now - (this._recordTickAt || 0) < (this.cfg.recordCheckMs ?? 1000)) return;
+    this._recordTickAt = now;
+    const seenOf = (x) => { try { return this.recordSeen(x.sessionId, x.text, x.sentAt); } catch { return false; } };
+    for (const [id, h] of this.held) {
+      const d = h.d;
+      const r = seenOf(d);
+      if (r === null || r === true || now - h.at > (this.cfg.deliveryLongWaitMs ?? 12 * 3600000)) { this.held.delete(id); if (r === true && h.pulled) this.emit('steer_pulled', { deliveryId: id, sessionId: d.sessionId, afterMs: now - h.pulled }); continue; }
+      if (h.pulling) continue;
+      const v = this.view(d.sessionId, d) || {};
+      if (v.closed) { this.held.delete(id); continue; }
+      // 쉼(ready·error, 실패한 턴)일 때만 센다. 일하는 중이면 처음부터, 질문·잠듦 등은 그대로 기다린다
+      if (v.state !== 'ready' && v.state !== 'error') { h.idleAt = 0; continue; }
+      if (!h.idleAt) h.idleAt = now;
+      if (h.pulled) { if (now - h.pulled >= this._heldMs()) this._heldFail(d, 'pull_unseen', r); continue; } // Enter를 쳤는데 기록에 들어가지 않았다
+      if (now - h.idleAt < this._heldMs()) continue;
+      // OmO가 받았다는 기록이 없으면(옛 OmO·기록 없음) 지금처럼 둔다: 기록만 남긴다(P417 리드 결정 2)
+      if (r !== 'accepted' || !this.pullHeld) { this.held.delete(id); this.emit('steer_held', { deliveryId: id, sessionId: d.sessionId, accepted: r === 'accepted', afterMs: now - (d.sentAt || h.at), state: v.state || null }); continue; }
+      // 턴이 끝난 뒤 사람이 그 터미널에 쳤으면 손대지 않는다
+      if (v.lastUserInputAt && v.lastUserInputAt >= h.idleAt) { this._heldFail(d, 'user_typing', r); continue; }
+      h.pulling = true; // 전달마다 한 번
+      Promise.resolve().then(() => this.pullHeld(d.sessionId, d.text)).then((res) => {
+        h.pulling = false;
+        if (res && res.sent) { h.pulled = Date.now(); this.emit('steer_pull', { deliveryId: id, sessionId: d.sessionId, result: 'sent' }); }
+        else this._heldFail(d, (res && res.why) || 'pull_error', 'accepted', res && res.pulled);
+      }, (e) => { h.pulling = false; this._heldFail(d, 'pull_error', 'accepted', false, e && (e.code || e.message)); });
+    }
+    for (const [sid, list] of [...this.late]) {
+      const live = list.filter((x) => x.lateUntil > now && x.status === 'unconfirmed');
+      const hit = live.find((x) => seenOf(x) === true) || null;
+      const rest = hit ? live.filter((x) => x !== hit) : live;
+      if (rest.length) this.late.set(sid, rest); else this.late.delete(sid);
+      if (!hit) continue;
+      const from = hit.unconfirmedAt || now;
+      this._set(hit, 'confirmed', 'late', { confirmedAt: now });
+      this.emit('late_confirm', { deliveryId: hit.deliveryId, sessionId: sid, afterMs: now - from, why: hit.unconfirmedWhy || null, via: 'record' });
+    }
+  }
+
+  _heldMs() { return this.cfg.heldGraceMs ?? 15000; }
+  // P417: 갇힌 OmO 스티어링을 꺼내지 못했다(또는 꺼내지 않았다). 다시 넣지 않고 까닭(steerWhy)을 남겨 확인 못 함으로 보인다(늦게 기록에 들어가면 늦은 확인)
+  _heldFail(d, why, r = 'accepted', pulled = false, err = null) {
+    this.held.delete(d.deliveryId); d.heldDone = true;
+    d.steerWhy = why;
+    this.emit('steer_held', { deliveryId: d.deliveryId, sessionId: d.sessionId, accepted: r === 'accepted', why, ...(pulled ? { pulled: true } : {}), ...(err ? { error: String(err).slice(0, 120) } : {}), afterMs: Date.now() - (d.sentAt || d.createdAt) });
+    this._set(d, 'unconfirmed', 'steer_held');
+  }
+
   _set(d, status, reason, extra = {}) {
     if (status === 'confirmed' && d.held) reason = 'draft_moved';
     else if (d.sentNow && (status === 'sent' || status === 'confirmed') && (reason == null || reason === 'typed' || reason === 'term working' || reason === 'screen' || reason === 'transcript' || reason === 'record')) reason = d.typed ? 'now_typed' : 'now'; // P172: 바로 보낸 글(전달 기록의 "바로 보냄") // P128: 쓰다 만 글을 잠시 비키고 보냈다(되돌린 뒤 draft_restored 등으로 바꾼다)
@@ -620,6 +683,7 @@ export class DeliveryQueue extends EventEmitter {
     d.updatedAt = Date.now();
     this.store.updateDelivery(d.deliveryId, { status, reason, ...extra });
     if (FINAL.has(status)) this.items.delete(d.deliveryId);
+    if (status === 'confirmed' && d.typed && this.recordSeen && reason !== 'late' && !d.heldDone && !this.held.has(d.deliveryId)) this.held.set(d.deliveryId, { d, at: Date.now(), idleAt: 0 }); // P417: OmO 스티어링이 기록에 들어갈 때까지 지켜본다(OmO가 아니면 첫 확인에서 빠진다)
     if (status === 'unconfirmed') { // P258: 늦게 제출될 수 있다(압축 중 쥐고 있던 글 등). 잠시 기억해 둔다
       const now = Date.now();
       d.unconfirmedAt = now; d.unconfirmedWhy = reason ?? null; d.lateUntil = now + (this.cfg.lateConfirmMs ?? LATE_CONFIRM_MS);
@@ -685,5 +749,5 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('steer_blocked', { deliveryId: d.deliveryId, sessionId: d.sessionId, why, ...(look && look.box ? { box: look.box } : {}) });
     this._emit(d);
   }
-  _emit(d) { this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null }); }
+  _emit(d) { this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}) }); } // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
 }
