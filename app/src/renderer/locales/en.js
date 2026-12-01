@@ -3739,4 +3739,16 @@ export default {
   p423: {
     migrationMoveFailed: 'Could not move {n} files (kept in the old folder): {names}',
   },
+  // P429: placeholder row for a finished to-do card (keeps its place and height so the cards below do not move up) and undo (only for answers not yet sent)
+  p429: {
+    act: { answer: 'Answered: {answer}', did: 'Done', ok: 'Works', fail: "Doesn't work", ignore: 'Ignored' },
+    waiting: 'Not sent to the session yet',
+    sent: 'Sent to the session',
+    undo: 'Undo',
+    undoTitle: 'Take back the answer before it reaches the session and reopen the card',
+    undoing: 'Reopening the card',
+    undone: 'Reopened the card for @{name}. The answer will not be sent.',
+    undoneShort: 'Card reopened',
+    undoFail: "Couldn't undo: {error}",
+  },
 };

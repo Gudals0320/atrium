@@ -386,7 +386,7 @@ export class Decisions {
     const f = this.settle(s.sessionId);
     this.changed();
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;
-    return { id: d.id, state: 'answered', deliveryId: f ? f.deliveryId : null, held: !f, waiting, riding: !f && !!this.ridingCounts()[s.sessionId], timing: tm.timing, open: this.store().openDecisions(s.sessionId).length, card: this.store().getDecision(d.id) }; // P295: riding(다음 글에 실려 감)
+    return { id: d.id, state: 'answered', deliveryId: f ? f.deliveryId : null, held: !f, undo: !f, waiting, riding: !f && !!this.ridingCounts()[s.sessionId], timing: tm.timing, open: this.store().openDecisions(s.sessionId).length, card: this.store().getDecision(d.id) }; // P295: riding(다음 글에 실려 감). P429: undo = 아직 붙잡힌 답(되돌릴 수 있다)
   }
   // P396: 판이 만든 결정 카드(예약 놓침의 "지금 보낼까요?")를 판이 받는다. fn(답 | null = 무시·닫힘). 백엔드가 다시 뜨면 만든 쪽이 다시 건다
   claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
@@ -409,6 +409,18 @@ export class Decisions {
     this.changed();
     return { id: d.id, state: 'answered', claimed: true, deliveryId: null, held: false, waiting: 0, riding: false, open: this.store().openDecisions(d.sessionId).length, card: this.store().getDecision(d.id) };
   }
+  // P429: 되돌리기(사람). 붙잡힌 답(세션에 아직 가지 않음)만 카드를 다시 열고 답을 버린다. 실려 갔거나 보낸 답은 not_held.
+  //   held는 takeHeld(실어 보내기·곧바로 보내기)가 같은 차례 안에서 지우므로, 되돌린 답은 어느 길로도 보내지지 않는다(onDelivery의 다시 붙잡기도 answered만 본다)
+  undo(p = {}, c = null) {
+    const d = this.store().getDecision(p && p.id);
+    if (!d) throw apiError('not_found', this.winT('win.notFound', { id: p && p.id }));
+    const r = this.store().undoHeld(d.id);
+    if (!r) throw Object.assign(apiError('not_held', this.winT('win.notHeld')), { state: d.state });
+    this.b.store.addEvent(d.sessionId, 'decision_undo', { id: d.id, kind: d.kind, auto: d.auto, via: this.viaOf(c), ms: d.answeredAt ? this.now() - d.answeredAt : null });
+    this.changed();
+    this.scheduleWake();
+    return { id: d.id, state: 'open', card: r };
+  }
   // 무시: 세션에 아무것도 보내지 않는다
   ignore(p = {}, c = null) {
     const d = this.card(p.id);
@@ -429,7 +441,7 @@ export class Decisions {
     this.changed();
     this.scheduleWake();
     const waiting = f ? 0 : this.store().heldAnswers(d.sessionId).length;
-    return { id: d.id, state: 'answered', kind: d.kind, answer, sent: send, deliveryId: f ? f.deliveryId : null, held: send && !f, waiting, riding: send && !f && !!this.ridingCounts()[d.sessionId], open: this.activeOpen(d.sessionId).length, card: this.store().getDecision(d.id), ...extra };
+    return { id: d.id, state: 'answered', kind: d.kind, answer, sent: send, deliveryId: f ? f.deliveryId : null, held: send && !f, undo: send && !f, waiting, riding: send && !f && !!this.ridingCounts()[d.sessionId], open: this.activeOpen(d.sessionId).length, card: this.store().getDecision(d.id), ...extra };
   }
   // P292: 할 일(나중에 포함) 했음. 기록만, 에이전트가 --tell을 줬으면 답 모으기로 보낸다
   did(p = {}, c = null) {
@@ -515,13 +527,15 @@ export class Decisions {
     return this.flush(sessionId, why);
   }
   // 모은 답을 꺼낸다(보낸 것으로 친다) → { ids, text } | null
-  takeHeld(sessionId) {
+  // P429: earlier = 사람이 터미널에 친 글로 연 턴에 그 글 뒤로 실려 가는 답(ride_steer). 줄 끝에 먼저 고른 답이라고 적는다
+  takeHeld(sessionId, { earlier = false } = {}) {
     const held = this.store().heldAnswers(sessionId);
     if (!held.length) return null;
     for (const d of held) this.store().setHeld(d.id, false);
     const nNow = held.filter((d) => (d.timing || 'now') === 'now').length; // P295: 기록용(now·next 수)
     const lang = langFor(this.b, sessionId); // P420: 받는 세션의 언어
-    return { ids: held.map((d) => d.id), text: held.map((d) => answerText(d.question, d.answer, d.kind, lang)).join('\n'), now: nNow, next: held.length - nNow }; // P292: 종류마다 머리
+    const tail = earlier ? tx(lang, 'ride.earlier') : '';
+    return { ids: held.map((d) => d.id), text: held.map((d) => answerText(d.question, d.answer, d.kind, lang) + tail).join('\n'), now: nNow, next: held.length - nNow }; // P292: 종류마다 머리
   }
   // 모은 답을 한 글로 보통 메시지(대기열)에 넣는다 → { deliveryId, ids } | null
   flush(sessionId, why = 'now') {
@@ -548,6 +562,7 @@ export class Decisions {
     return {
       'decision.list': () => ({ cards: this.openAll(), held: this.heldCounts(), riding: this.ridingCounts(), recent: this.recentTerminal() }), // P295: riding. P357: recent
       'decision.reopen': (p, c) => this.reopenHuman(p, c), // P357: 터미널에서 답함 → 다시 열기
+      'decision.undo': (p, c) => this.undo(p, c), // P429: 붙잡힌 답 되돌리기(자리표의 되돌리기)
       'decision.flush': (p) => this.flushNow(p), // P286
       'decision.answer': (p, c) => this.answer(p, c),
       'decision.ignore': (p, c) => this.ignore(p, c),
@@ -597,7 +612,7 @@ export class Decisions {
     if (!s || !this.store().heldAnswers(sessionId).length) return null;
     let hooked = true; try { hooked = this.b.hooked ? this.b.hooked(s) : true; } catch {}
     if (steerBlock(s, hooked)) return null; // 일하는 중 입력을 받지 않는 세션: 다음 판 전달을 기다린다
-    const h = this.takeHeld(sessionId);
+    const h = this.takeHeld(sessionId, { earlier: true }); // P429: 사람 글 뒤에 들어가니 먼저 고른 답이라고 적는다(#964: 반려 뒤에 온 "A안 유지"를 새 결정으로 읽음)
     if (!h) return null;
     const q = this.b.queue.enqueue(sessionId, h.text, { typeNow: true, aside: true, rideOnly: true, origin: { kind: 'human' } });
     q.frontDone = true; // 이 글이 곧 모은 답이다

@@ -427,3 +427,9 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp .mt-usage-extras-head { font-size: 0.7188rem; padding: 0 2px; }
 .mt-mp .mt-usage-foot { padding: 2px 4px; font-size: 0.75rem; }
 .mt-mp .mt-usage-list .dim { color: var(--dim); }
+
+/* P429: 휴대폰 끝낸 할 일 카드의 자리표(같은 높이, 점선, 되돌리기) */
+.mt-mp-card.mt-mp-todo.mt-mp-gone-card { box-sizing: border-box; overflow: hidden; background: transparent; border-style: dashed; }
+.mt-mp-gone-card .gone-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
+.mt-mp-gone-card .gone-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-mp-gone-card .gone-state { color: var(--dim); font-size: 0.8125rem; }

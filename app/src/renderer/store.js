@@ -510,6 +510,7 @@ export async function reopenDecision(id) { const r = await api.call('decision.re
 export async function flushDecisions(sessionId) { const r = await api.call('decision.flush', { sessionId }); const h = { ...state.decisionHeld }; delete h[sessionId]; state.decisionHeld = h; const g = { ...state.decisionRiding }; delete g[sessionId]; state.decisionRiding = g; changed(); return r; } // P286: 모은 답 지금 보내기
 const timingOpt = (timing) => (timing ? { timing } : {}); // P295: 사람이 바꾼 보내는 때(now | next)
 export async function answerDecision(id, answer, timing = null) { const r = await api.call('decision.answer', { id, answer, ...timingOpt(timing) }); state.decisions = withoutCard(state.decisions, id); changed(); return r; }
+export async function undoDecision(id) { return api.call('decision.undo', { id }); } // P429: 붙잡힌 답 되돌리기(카드는 판의 decision.changed로 돌아온다)
 export async function ignoreDecision(id) { const r = await api.call('decision.ignore', { id }); state.decisions = withoutCard(state.decisions, id); changed(); return r; }
 // P292: 할 일 했음, 확인 됐다/안 됐다, 미루기, 나중에서 꺼내기
 export async function doneDecision(id, timing = null) { const r = await api.call('decision.done', { id, ...timingOpt(timing) }); state.decisions = withoutCard(state.decisions, id); changed(); return r; }

@@ -3743,4 +3743,16 @@ export default {
   p423: {
     migrationMoveFailed: '옮기지 못한 파일 {n}개 (이전 폴더에 유지): {names}',
   },
+  // P429: 끝낸 할 일 카드의 자리표(같은 자리·같은 높이로 남아 아래 카드가 올라오지 않는다)와 되돌리기(아직 세션에 가지 않은 답만)
+  p429: {
+    act: { answer: '답함: {answer}', did: '했음', ok: '됐다', fail: '안 됐다', ignore: '무시함' },
+    waiting: '아직 세션에 가지 않음',
+    sent: '세션에 보냄',
+    undo: '되돌리기',
+    undoTitle: '아직 세션에 가지 않은 답을 거두고 카드를 다시 엽니다',
+    undoing: '카드를 다시 여는 중',
+    undone: '@{name} 카드를 다시 열었습니다. 답은 보내지 않습니다.',
+    undoneShort: '카드를 다시 열었습니다',
+    undoFail: '되돌리지 못했습니다: {error}',
+  },
 };
