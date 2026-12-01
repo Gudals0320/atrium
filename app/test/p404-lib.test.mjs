@@ -13,7 +13,7 @@ import * as U from '../../backend/src/update.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.join(HERE, '..');
 const require = createRequire(import.meta.url);
-const { pick, TAG_RE } = require('../scripts/launcher/pick.cjs');
+const { pick, errorText, textOf, langOfLocale, TAG_RE } = require('../scripts/launcher/pick.cjs');
 const EXE = 'C:\\x\\electron.exe';
 const details = (appRoot) => windowAppDetails({ appId: 'atrium', appName: 'Atrium', profile: 'real', iconPath: path.join(appRoot, 'assets', 'icon.ico'), appRoot, execPath: EXE });
 
@@ -79,6 +79,19 @@ test('pick: current.json의 버전 창을 "."으로, 정리한 환경으로. 없
   assert.match(pick(dir, [], {}, () => true, read(null)).error, /No installed version/);
   assert.match(pick(dir, [], {}, () => true, read({ current: '../evil' })).error, /Bad version name/);
   assert.match(pick(dir, [], {}, () => false, read({ current: 'v1.2.3' })).error, /not ready/);
+  // P422: 오류 상자 글은 OS 언어로 고른다(ko로 시작하면 한국어, 그 밖은 영어). 한국어는 P422 전 한국어 반쪽 그대로
+  const none = pick(dir, [], {}, () => true, read(null));
+  assert.equal(none.code, 'no_install');
+  assert.equal(errorText(none, 'en'), `No installed version: ${path.join(dir, 'current.json')}`);
+  assert.equal(errorText(none, 'ko'), `설치된 버전이 없습니다: ${path.join(dir, 'current.json')}`);
+  assert.equal(errorText(pick(dir, [], {}, () => true, read({ current: '../evil' })), 'ko'), 'current.json의 버전 이름이 맞지 않습니다: ../evil');
+  assert.equal(errorText(pick(dir, [], {}, () => false, read({ current: 'v1.2.3' })), 'ko'), `버전 폴더가 준비되지 않았습니다: ${path.join(dir, 'v1.2.3')}`);
+  assert.equal(errorText(pick(dir, [], {}, () => false, read({ current: 'v1.2.3' })), 'en'), `Version folder not ready: ${path.join(dir, 'v1.2.3')}`);
+  assert.equal(errorText('spawn failed', 'ko'), 'spawn failed');
+  assert.deepEqual([langOfLocale('ko-KR'), langOfLocale('ko'), langOfLocale('en-US'), langOfLocale(''), langOfLocale('kok-IN')], ['ko', 'ko', 'en', 'en', 'en']);
+  assert.equal(textOf('ko').failed, 'Atrium을 띄우지 못했습니다');
+  assert.equal(textOf('en').failed, 'Could not start Atrium');
+  for (const s of Object.values(textOf('en'))) assert.doesNotMatch(String(typeof s === 'function' ? s('x') : s), /[\uAC00-\uD7A3]/);
 });
 
 test('launcher main: 잠금을 잡지 않고, 사용자 데이터는 임시 폴더, 띄우지 못해도 끝난다', () => {
@@ -87,6 +100,9 @@ test('launcher main: 잠금을 잡지 않고, 사용자 데이터는 임시 폴�
   assert.match(src, /setPath\('userData', path\.join\(app\.getPath\('temp'\)/);
   assert.match(src, /detached: true/);
   assert.match(src, /\napp\.exit\(problem \? 1 : 0\);\s*$/); // 맨 끝에서 늘 끝낸다(오류여도)
+  // P422: 한 언어만 보인다(옛 'ko / en' 병기 없음). ready 전에는 getLocale()이 빈 글이라 선호 언어로 잇는다
+  assert.doesNotMatch(src, / \/ Could not start/);
+  assert.match(src, /getPreferredSystemLanguages/);
 });
 
 test('main: 설치 판의 지금 버전이면 창 실행기를 고친다(창보다 먼저, 개발용 판은 실제 설치 폴더 제외)', () => {

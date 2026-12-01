@@ -20,6 +20,8 @@ import { loginAllowed, parseLogins, isRemoteRequest, diagnose, requestAddr, node
 import { WebAuth, sessionIdOf, sessionCookie, clearCookies, isHttpsOrigin, sentSecureCookie, COOKIE_MAX_MS } from './web-auth.mjs'; // P56(S2·S3)
 import { PasskeyError, passkeyKind } from './passkey.mjs';
 import { errorSummary, teleKey, ERROR_KINDS, TELE_BATCH_MAX, TELE_BOOT_MAX } from './phone-errors.mjs'; // P352: 휴대폰 이상 동작 기록과 요약
+import { makeT } from './texts/index.mjs';
+import { TEXTS as REMOTE_TEXTS } from './texts/remote.mjs'; // P422: 원격 HTML 쪽 글
 import { RemoteLog, ConnectWatch, browserOf } from './remote-log.mjs'; // P58(S4): 연결 기록, 새로 붙음 알림
 import { Pusher } from './web-push.mjs'; // P88: 웹 푸시
 import { ACTIVE_MS } from './multiclient.mjs';
@@ -265,22 +267,24 @@ export function misdirectedPage(lang = 'en') {
     `<style>body{font:15px/1.5 system-ui,sans-serif;background:#16181d;color:#d8dce3;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}main{max-width:26rem;padding:1.5rem;text-align:center}a{color:#8ab4ff}</style></head>` +
     `<body><main data-role="misdirected"><h1 style="font-size:1.1rem">${t.title}</h1><p>${t.body}</p><p><a href="">${t.retry}</a></p></main></body></html>`;
 }
+// P422: 사람이 보는 HTML 쪽의 언어(브라우저 Accept-Language가 ko로 시작하면 ko, 아니면 en)
+export const pageLang = (req) => (/^\s*ko\b/i.test(String((req && req.headers && req.headers['accept-language']) || '')) ? 'ko' : 'en');
+const pageText = makeT(REMOTE_TEXTS, 'remote');
 export function misdirected(req, res) {
   const wantsHtml = req.method === 'GET' && /text\/html/i.test(String(req.headers.accept || ''));
   if (!wantsHtml) { res.writeHead(421, { 'content-type': 'text/plain' }); res.end('misdirected request'); return; }
-  const lang = /^\s*ko\b/i.test(String(req.headers['accept-language'] || '')) ? 'ko' : 'en';
+  const lang = pageLang(req);
   res.writeHead(421, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': String(MISDIRECTED_RETRY_S), 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", ...SECURITY_HEADERS });
   res.end(misdirectedPage(lang));
 }
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin' };
-const NO_BUILD = `<!doctype html><html><head><meta charset="utf-8"><title>Atrium</title><style>body{background:#070705;color:#e9e6dc;font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh}div{max-width:520px;padding:24px}code{background:#1d1c18;padding:2px 6px;border-radius:4px}</style></head>
-<body><div><h2>The board screen is not built</h2><p>The backend serves the window from <code>app/dist</code>, which does not exist yet. On the PC, run <code>cd app &amp;&amp; npm run build</code>, then reload this page.</p>
-<h2>화면 빌드가 없습니다</h2><p>백엔드는 <code>app/dist</code>의 화면을 내줍니다. PC에서 <code>cd app &amp;&amp; npm run build</code>를 실행한 뒤 이 페이지를 다시 엽니다.</p></div></body></html>`;
+// P422: 본문은 Accept-Language로 고른다(ko는 P422 전 쪽 그대로: 영어 다음에 한국어)
+export const noBuildPage = (lang = 'en') => `<!doctype html><html><head><meta charset="utf-8"><title>Atrium</title><style>body{background:#070705;color:#e9e6dc;font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh}div{max-width:520px;padding:24px}code{background:#1d1c18;padding:2px 6px;border-radius:4px}</style></head>
+<body><div>${pageText(lang, 'page.noBuild')}</div></body></html>`;
 
 // P58: 원격 받기가 꺼진 동안 바깥에서 온 화면 요청에 주는 쪽(15초마다 다시 읽는다)
-const BLOCKED_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>Atrium</title><style>body{background:#070705;color:#e9e6dc;font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh}div{max-width:520px;padding:24px}</style></head>
-<body><div data-role="remote-blocked"><h2>Remote access is blocked on the PC</h2><p>Someone at the PC turned off remote access to this board. This page tries again every 15 seconds.</p>
-<h2>원격 접속이 차단되어 있습니다</h2><p>PC에서 이 보드의 원격 접속을 차단했습니다. 이 페이지는 15초마다 다시 시도합니다.</p></div></body></html>`;
+export const blockedPage = (lang = 'en') => `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="15"><title>Atrium</title><style>body{background:#070705;color:#e9e6dc;font:15px/1.6 system-ui,sans-serif;margin:0;display:grid;place-items:center;height:100vh}div{max-width:520px;padding:24px}</style></head>
+<body><div data-role="remote-blocked">${pageText(lang, 'page.blocked')}</div></body></html>`;
 
 export class StaticFiles {
   constructor(dir) { this.dir = dir; this.zipped = new Map(); }
@@ -296,7 +300,7 @@ export class StaticFiles {
     if (!file.startsWith(path.resolve(this.dir) + path.sep)) return false;
     if (!this.built()) {
       if (rel !== 'index.html') return false;
-      res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS }); res.end(NO_BUILD); return true;
+      res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS }); res.end(noBuildPage(pageLang(req))); return true;
     }
     let st; try { st = fs.statSync(file); } catch { return false; }
     if (!st.isFile()) return false;
@@ -519,7 +523,7 @@ export class WebServer {
   blocked(req, res, isWeb) {
     this.note('deny', req, { reason: 'remote_blocked' });
     if (isWeb) { res.writeHead(403, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...SECURITY_HEADERS }); res.end(JSON.stringify({ error: { code: 'remote_blocked', message: 'remote access is blocked on the PC' } })); }
-    else { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '15', ...SECURITY_HEADERS }); res.end(req.method === 'HEAD' ? undefined : BLOCKED_PAGE); }
+    else { res.writeHead(503, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '15', ...SECURITY_HEADERS }); res.end(req.method === 'HEAD' ? undefined : blockedPage(pageLang(req))); }
     return true;
   }
   // P49: atrium remote status와 설정의 연결된 기기 탭이 보이는 진단

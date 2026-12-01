@@ -12,6 +12,7 @@ import { newRuntime, deriveState, applyTermStatus, applyAgentDetected, applyAgen
 import { transcriptPathFor, BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
 import { SETTINGS, DEFAULTS, normalizePatch } from '../src/settings.mjs';
 import { boardSkill } from '../src/branch.mjs';
+import { TEXTS as HUMAN_CLI } from '../src/texts/human-cli.mjs'; // P422: atrium.mjs 도움말은 사전에
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p111-'));
 const MIN = 60000;
@@ -61,7 +62,8 @@ test('P111 에이전트 글: 판 시스템 글, atrium 스킬, CLI 도움말이 
   assert.match(boardSkill('delegate'), /미리 깨우려면 `atrium wake <이름>`/); // P116: 깨우기 범위는 판 시스템 글과 CLI 도움말이 말한다(atrium prompt가 깨운 뒤 넣으므로 스킬은 줄였다)
   const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin');
   assert.match(fs.readFileSync(path.join(bin, 'atrium-child.mjs'), 'utf8'), /혼자 잠든 세션은 그 세션만, 리포째 잠들었으면/);
-  assert.match(fs.readFileSync(path.join(bin, 'atrium.mjs'), 'utf8'), /이름이면 그 세션\(프로젝트 전체가 절전되었으면 그 프로젝트\)/);
+  assert.match(HUMAN_CLI.ko.help({ features: '' }), /이름이면 그 세션\(프로젝트 전체가 절전되었으면 그 프로젝트\)/);
+  assert.match(HUMAN_CLI.en.help({ features: '' }), /a name wakes that session \(or its project, if the whole project is asleep\)/);
 });
 
 // ---------- 가짜 판: 리포 A(헤드 lead, 하위 c1·c2·c3, c1 아래 g1)와 리포 B(b1) ----------

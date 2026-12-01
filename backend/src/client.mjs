@@ -6,6 +6,15 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import WebSocket from 'ws';
 import { profileEnv, BACKEND_ROOT } from './config.mjs';
+import { cliLang } from './cli-lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/human-cli.mjs';
+
+// P422: 오류 글은 언어별(기본 cliLang(cfg)). 창(Electron main)이 제 사전으로 옮길 수 있게 열쇠(key: 'p422.<이름>')와 vars도 붙인다
+const t = makeT(TEXTS, 'human-cli');
+const keyedError = (lang, name, vars) => Object.assign(new Error(t(lang, name, vars)), { key: `p422.${name}`, vars });
+// 백엔드(main.mjs)가 시작에 실패하며 남기는 줄의 머리(옛 한국어 두 꼴과 영어)
+export const START_FAILED_LINE = /^(?:백엔드를 시작하지 못(?:했다|했습니다)|Backend failed to start):\s*/;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -51,17 +60,17 @@ export class ApiClient {
   close() { this.ws.close(); }
 }
 
-export async function connect(cfg) {
+export async function connect(cfg, { lang } = {}) {
   const info = backendInfo(cfg);
   const h = info ? await health(info.port) : null;
   if (h && h.ready === false) await waitReady(info.port); // P400: 뜨는 중이면 다 뜰 때까지
-  if (!info || !h) throw new Error(`백엔드가 실행 중이 아닙니다 (프로필 ${cfg.profile}, 데이터 ${cfg.dataDir}). 먼저: atrium${cfg.profile === 'dev' ? ' --dev' : ''} backend start`);
+  if (!info || !h) throw keyedError(lang || cliLang(cfg), 'backendNotRunning', { profile: cfg.profile, dataDir: cfg.dataDir, cmd: `atrium${cfg.profile === 'dev' ? ' --dev' : ''} backend start` });
   const c = new ApiClient(info); await c.open(); return c;
 }
 
 // 백엔드가 없으면 띄운다. 백엔드는 터미널 서버가 없으면 띄운다(ARCH 1절 백엔드 수명).
 // nodePath: 백엔드를 돌릴 Node(22.x는 22.15 이상, 또는 24.14 이상: node:sqlite·zlib zstd, node-check.mjs). Electron main에서는 process.execPath가 electron.exe라서 따로 준다.
-export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
+export async function startBackend(cfg, { nodePath = process.execPath, lang } = {}) {
   const info = backendInfo(cfg);
   if (info) { const h = await health(info.port); if (h) { if (h.ready === false) await waitReady(info.port); return { already: true, pid: info.pid, port: info.port }; } } // P400: 뜨는 중이면 다 뜰 때까지
   fs.mkdirSync(cfg.logDir, { recursive: true });
@@ -76,7 +85,7 @@ export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
   const t0 = Date.now();
   while (Date.now() - t0 < START_WAIT_MS) { // P18: 처음 뜰 때 옛 판 옮기기(옛 백엔드 끄기)가 몇십 초 걸릴 수 있다. P400: 큰 판은 뜨는 데 40초를 넘긴다
     await sleep(200);
-    if (spawnError) throw new Error(`백엔드를 시작하지 못했습니다 (${nodePath}): ${spawnError.code || spawnError.message}`);
+    if (spawnError) throw keyedError(lang || cliLang(cfg), 'backendSpawnFailed', { nodePath, code: spawnError.code || spawnError.message });
     const b = backendInfo(cfg);
     const bh = b && b.pid === p.pid ? await health(b.port) : null;
     if (bh && bh.ready !== false) { // P400: 앞문은 뜨는 동안에도 답한다(ready false). 다 뜬 뒤에 API를 연다
@@ -94,14 +103,14 @@ export async function startBackend(cfg, { nodePath = process.execPath } = {}) {
   }
   // P18: 백엔드가 까닭을 남기고 끝났으면(예: 옛 판을 옮기지 못함) 그 줄을 함께 알린다
   let why = '';
-  try { why = fs.readFileSync(path.join(cfg.logDir, 'backend.out'), 'utf8').split(/\r?\n/).reverse().find((l) => /^백엔드를 시작하지 못(?:했다|했습니다):/.test(l)) || ''; } catch {}
-  throw new Error(`백엔드가 시작되지 않았습니다${why ? `: ${why.replace(/^백엔드를 시작하지 못(?:했다|했습니다):\s*/, '')}` : ''}. 로그: ${path.join(cfg.logDir, 'backend.out')}`);
+  try { why = fs.readFileSync(path.join(cfg.logDir, 'backend.out'), 'utf8').split(/\r?\n/).reverse().find((l) => START_FAILED_LINE.test(l)) || ''; } catch {}
+  throw keyedError(lang || cliLang(cfg), 'backendNotStarted', { why: why ? why.replace(START_FAILED_LINE, '') : null, log: path.join(cfg.logDir, 'backend.out') });
 }
 
-export async function stopBackend(cfg) {
+export async function stopBackend(cfg, { lang } = {}) {
   const info = backendInfo(cfg);
   if (!info || !(await health(info.port))) return { running: false };
-  const c = await connect(cfg); await c.call('backend.shutdown'); c.close();
+  const c = await connect(cfg, { lang }); await c.call('backend.shutdown'); c.close();
   const t0 = Date.now();
   while (Date.now() - t0 < 10000) { await sleep(200); if (!(await health(info.port))) return { stopped: true, pid: info.pid, ms: Date.now() - t0 }; }
   return { stopped: false, pid: info.pid };

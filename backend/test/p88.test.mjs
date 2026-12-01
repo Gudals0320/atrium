@@ -287,8 +287,11 @@ test('연결 기록: push.on은 푸시 서비스 이름만, push.fail은 되풀�
   log.add('push.fail', { deviceId: 'd1', reason: 'http_500' }); log.add('push.fail', { deviceId: 'd1', reason: 'http_500' });
   assert.equal(log.entries.length, 1);
   assert.equal(log.entries[0].count, 2);
-  assert.equal(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: true }), '[ok]   iPhone (abcdef12): 시험 알림을 보냈습니다');
-  assert.match(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: false, reason: 'gone_410' }), /다시 켜세요/);
+  assert.equal(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: true }, 'ko'), '[ok]   iPhone (abcdef12): 시험 알림을 보냈습니다');
+  assert.match(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: false, reason: 'gone_410' }, 'ko'), /다시 켜세요/);
+  // P422: 영어 판(기본)
+  assert.equal(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: true }), '[ok]   iPhone (abcdef12): test notification sent');
+  assert.match(pushTestLine({ id: 'abcdef123456', name: 'iPhone', ok: false, reason: 'gone_410' }), /^\[fail\] iPhone \(abcdef12\): the push service dropped the subscription \(410\)\. Turn notifications on again/);
 });
 
 // ---------- WebServer: 짝 풀기·원격 막기, 기기만 부르는 처리기, PC 목록 ----------

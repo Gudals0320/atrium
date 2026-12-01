@@ -16,6 +16,11 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { stripDenied, envDenyList } from './proc-env.mjs';
 import { envVar } from './config.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/update.mjs';
+
+// P422: 사람에게 보이는 오류·문제 글은 lang(판 언어, 기본 en)으로 고른다. 오류 code는 그대로
+const t = makeT(TEXTS, 'update');
 
 export const UPDATE_REPO = 'Gudals0320/atrium';
 export const DEFAULT_UPDATE_API = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
@@ -56,8 +61,8 @@ export const updateApiOf = (env = process.env) => envVar('UPDATE_API', env) || D
 const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 export const isDefaultInstallDir = (dir) => samePath(dir, defaultInstallDir());
 // 개발용 판은 실제 설치 폴더를 바꾸지 않는다(확인만 한다)
-export function installAllowed(cfg, dir) {
-  if (cfg.profile === 'dev' && isDefaultInstallDir(dir)) return { ok: false, reason: 'dev_real_install', message: '개발용 판은 실제 설치 폴더를 바꾸지 않습니다. ATRIUM_INSTALL_DIR로 시험 폴더를 지정하세요.' };
+export function installAllowed(cfg, dir, lang = 'en') {
+  if (cfg.profile === 'dev' && isDefaultInstallDir(dir)) return { ok: false, reason: 'dev_real_install', message: t(lang, 'devRealInstall') };
   return { ok: true };
 }
 
@@ -125,11 +130,11 @@ export function releasesListUrl(apiUrl = DEFAULT_UPDATE_API) {
   return u.href;
 }
 // P70: 채널의 최신 릴리즈를 읽는다. stable은 releases/latest, dev는 목록. 없으면 null
-export async function fetchLatest(fetchJson, apiUrl = DEFAULT_UPDATE_API, channel = 'stable') {
-  if (channelOf(channel) === 'stable') return parseRelease(await fetchJson(apiUrl));
+export async function fetchLatest(fetchJson, apiUrl = DEFAULT_UPDATE_API, channel = 'stable', lang = 'en') {
+  if (channelOf(channel) === 'stable') return parseRelease(await fetchJson(apiUrl, { lang }));
   const url = releasesListUrl(apiUrl);
-  if (!url) throw new Error(`릴리즈 목록 주소를 만들 수 없습니다: ${apiUrl}`);
-  return pickRelease(await fetchJson(url), 'dev');
+  if (!url) throw new Error(t(lang, 'listUrlBad', { url: apiUrl }));
+  return pickRelease(await fetchJson(url, { lang }), 'dev');
 }
 
 const isLoopback = (h) => h === '127.0.0.1' || h === 'localhost' || h === '[::1]' || h === '::1';
@@ -161,41 +166,41 @@ export function checkApiUrl(apiUrl) {
 
 // ---------- 받기 ----------
 const UA = 'atrium-updater';
-function get(url, { headers = {}, timeoutMs = 30000 } = {}) {
+function get(url, { headers = {}, timeoutMs = 30000, lang = 'en' } = {}) {
   return new Promise((res, rej) => {
     const u = new URL(url);
     const mod = u.protocol === 'https:' ? https : http;
     const r = mod.get(u, { headers: { 'User-Agent': UA, ...headers }, timeout: timeoutMs }, res);
     r.on('error', rej);
-    r.on('timeout', () => r.destroy(new Error(`시간 초과: ${u.host}`)));
+    r.on('timeout', () => r.destroy(new Error(t(lang, 'timeout', { host: u.host }))));
   });
 }
-async function readBody(x, maxBytes, onBytes) {
+async function readBody(x, maxBytes, onBytes, lang = 'en') {
   const chunks = []; let n = 0;
-  for await (const c of x) { n += c.length; if (n > maxBytes) throw new Error(`받은 크기가 너무 큽니다(${maxBytes}바이트 넘음)`); chunks.push(c); if (onBytes) onBytes(n); }
+  for await (const c of x) { n += c.length; if (n > maxBytes) throw new Error(t(lang, 'tooBig', { max: maxBytes })); chunks.push(c); if (onBytes) onBytes(n); }
   return Buffer.concat(chunks);
 }
-export async function httpGetJson(url, { timeoutMs = 20000 } = {}) {
+export async function httpGetJson(url, { timeoutMs = 20000, lang = 'en' } = {}) {
   const ok = checkApiUrl(url);
-  if (!ok.ok) throw new Error(`릴리즈 확인 주소를 쓸 수 없습니다(${ok.reason})`);
-  const x = await get(url, { headers: { Accept: 'application/vnd.github+json' }, timeoutMs });
-  const body = await readBody(x, 2 * 1024 * 1024);
-  if (x.statusCode === 404) throw Object.assign(new Error('릴리즈가 없습니다'), { code: 'no_release' });
-  if (x.statusCode !== 200) throw new Error(`릴리즈 확인 실패: HTTP ${x.statusCode}`);
+  if (!ok.ok) throw new Error(t(lang, 'apiUrlBad', { reason: ok.reason }));
+  const x = await get(url, { headers: { Accept: 'application/vnd.github+json' }, timeoutMs, lang });
+  const body = await readBody(x, 2 * 1024 * 1024, null, lang);
+  if (x.statusCode === 404) throw Object.assign(new Error(t(lang, 'noRelease')), { code: 'no_release' });
+  if (x.statusCode !== 200) throw new Error(t(lang, 'checkHttp', { status: x.statusCode }));
   return JSON.parse(body.toString('utf8'));
 }
 // 압축을 받는다. 넘겨 주기(30x)도 주소마다 다시 검사한다
-export async function download(url, { apiUrl = DEFAULT_UPDATE_API, maxBytes = 300 * 1024 * 1024, onBytes, timeoutMs = 120000 } = {}) {
+export async function download(url, { apiUrl = DEFAULT_UPDATE_API, maxBytes = 300 * 1024 * 1024, onBytes, timeoutMs = 120000, lang = 'en' } = {}) {
   let cur = url;
   for (let hop = 0; hop < 6; hop++) {
     const ok = checkDownloadUrl(cur, apiUrl);
-    if (!ok.ok) throw Object.assign(new Error(`받기 주소를 쓸 수 없습니다(${ok.reason}): ${cur}`), { code: 'bad_download_url' });
-    const x = await get(cur, { timeoutMs });
+    if (!ok.ok) throw Object.assign(new Error(t(lang, 'downloadUrlBad', { reason: ok.reason, url: cur })), { code: 'bad_download_url' });
+    const x = await get(cur, { timeoutMs, lang });
     if (x.statusCode >= 300 && x.statusCode < 400 && x.headers.location) { x.resume(); cur = new URL(x.headers.location, cur).href; continue; }
-    if (x.statusCode !== 200) { x.resume(); throw new Error(`받기 실패: HTTP ${x.statusCode}`); }
-    return readBody(x, maxBytes, onBytes);
+    if (x.statusCode !== 200) { x.resume(); throw new Error(t(lang, 'downloadHttp', { status: x.statusCode })); }
+    return readBody(x, maxBytes, onBytes, lang);
   }
-  throw new Error('넘겨 주기가 너무 많습니다');
+  throw new Error(t(lang, 'tooManyRedirects'));
 }
 
 // ---------- 압축 풀기(tar, tar.gz) ----------
@@ -218,7 +223,8 @@ function paxRecords(buf) {
   return out;
 }
 // tar를 dest에 푼다. strip: 앞 경로 몇 마디를 뗀다(GitHub 압축은 맨 위 폴더 하나). 절대 경로, .., 드라이브, 역슬래시는 거부한다. 링크는 건너뛴다
-export function untar(buf, dest, { strip = 1 } = {}) {
+export function untar(buf, dest, { strip = 1, lang = 'en' } = {}) {
+  const badPath = (name) => Object.assign(new Error(t(lang, 'badArchivePath', { name })), { code: 'bad_archive' });
   if (buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
   const root = path.resolve(dest);
   fs.mkdirSync(root, { recursive: true });
@@ -240,13 +246,13 @@ export function untar(buf, dest, { strip = 1 } = {}) {
     const prefix = ustar ? str(345, 155) : '';
     const name = (pax && pax.path) || longName || (prefix ? `${prefix}/${str(0, 100)}` : str(0, 100));
     pax = null; longName = null;
-    if (name.startsWith('/') || name.includes('\\') || /^[A-Za-z]:/.test(name)) throw Object.assign(new Error(`압축 안의 경로를 쓸 수 없습니다: ${name}`), { code: 'bad_archive' });
+    if (name.startsWith('/') || name.includes('\\') || /^[A-Za-z]:/.test(name)) throw badPath(name);
     const parts = name.split('/').filter((p) => p && p !== '.');
-    if (parts.some((p) => p === '..' || p.includes(':'))) throw Object.assign(new Error(`압축 안의 경로를 쓸 수 없습니다: ${name}`), { code: 'bad_archive' });
+    if (parts.some((p) => p === '..' || p.includes(':'))) throw badPath(name);
     const rel = parts.slice(strip);
     if (!rel.length) continue;
     const out = path.join(root, ...rel);
-    if (!out.startsWith(root + path.sep)) throw Object.assign(new Error(`압축 안의 경로를 쓸 수 없습니다: ${name}`), { code: 'bad_archive' });
+    if (!out.startsWith(root + path.sep)) throw badPath(name);
     if (type === '5') { fs.mkdirSync(out, { recursive: true }); dirs++; }
     else if (type === '0' || type === '7') { fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, body); files++; }
     else skipped.push(rel.join('/'));
@@ -344,7 +350,7 @@ export function childEnv(env = process.env) {
   return out;
 }
 // 프로세스를 돌리고 끝을 기다린다. 실패하면 출력의 끝 몇 줄을 함께 던진다. 환경은 기본으로 childEnv(P275)
-export function run(cmd, args, { cwd, env = childEnv(), timeoutMs = 15 * 60 * 1000, onLine } = {}) {
+export function run(cmd, args, { cwd, env = childEnv(), timeoutMs = 15 * 60 * 1000, onLine, lang = 'en' } = {}) {
   return new Promise((res, rej) => {
     const p = spawn(cmd, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const tail = [];
@@ -354,7 +360,7 @@ export function run(cmd, args, { cwd, env = childEnv(), timeoutMs = 15 * 60 * 10
     p.stderr.on('data', take);
     const timer = setTimeout(() => { try { p.kill(); } catch {} }, timeoutMs);
     p.on('error', (e) => { clearTimeout(timer); rej(e); });
-    p.on('close', (code) => { clearTimeout(timer); if (code === 0) res({ out, tail }); else rej(Object.assign(new Error(`${path.basename(cmd)} ${args.slice(-2).join(' ')} 실패(코드 ${code}): ${tail.slice(-6).join(' | ')}`), { tail })); });
+    p.on('close', (code) => { clearTimeout(timer); if (code === 0) res({ out, tail }); else rej(Object.assign(new Error(t(lang, 'runFailed', { cmd: path.basename(cmd), args: args.slice(-2).join(' '), code, tail: tail.slice(-6).join(' | ') })), { tail })); });
   });
 }
 // npm. 이 Node 옆의 npm-cli.js가 있으면 그것을(.cmd를 셸 없이 띄울 수 없다), 없으면 cmd로 npm을 부른다
@@ -368,22 +374,23 @@ const runNpm = (args, cwd, o) => { const [c, a] = npmCommand(args); return run(c
 export const electronExe = (root) => path.join(root, 'app', 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 // 새 버전이 뜰 수 있는지 미리 본다: 빌드한 창, Electron 실행 파일, 백엔드 모듈 불러오기, Node 버전, 터미널 세대(지금 도는 hc와 맞는지)
 // P123·P129: protocol은 지금 도는 hc의 세대다. 새 버전의 hcGenerations에서 찾는다
-export async function verifyRoot(root, { protocol = null, node = process.execPath } = {}) {
+// P422: 미리 보기 프로세스(새 버전의 update-verify.mjs)에는 ATRIUM_LANG으로 언어를 넘긴다
+export async function verifyRoot(root, { protocol = null, node = process.execPath, lang = 'en' } = {}) {
   const problems = [];
-  if (!fs.existsSync(path.join(root, 'app', 'dist', 'index.html'))) problems.push('app/dist 없음');
-  if (!fs.existsSync(electronExe(root))) problems.push('Electron 실행 파일 없음');
-  if (!fs.existsSync(path.join(root, 'backend', 'node_modules', 'ws'))) problems.push('backend/node_modules 없음');
+  if (!fs.existsSync(path.join(root, 'app', 'dist', 'index.html'))) problems.push(t(lang, 'noAppDist'));
+  if (!fs.existsSync(electronExe(root))) problems.push(t(lang, 'noElectron'));
+  if (!fs.existsSync(path.join(root, 'backend', 'node_modules', 'ws'))) problems.push(t(lang, 'noBackendModules'));
   let info = null;
   try {
-    const r = await run(node, ['--disable-warning=ExperimentalWarning', path.join(root, 'backend', 'src', 'update-verify.mjs')], { cwd: path.join(root, 'backend'), timeoutMs: 60000 });
+    const r = await run(node, ['--disable-warning=ExperimentalWarning', path.join(root, 'backend', 'src', 'update-verify.mjs')], { cwd: path.join(root, 'backend'), env: { ...childEnv(), ATRIUM_LANG: lang }, timeoutMs: 60000, lang });
     info = JSON.parse(r.out.trim().split(/\r?\n/).pop());
-  } catch (e) { problems.push(`미리 보기 실패: ${String(e.message).slice(0, 300)}`); }
+  } catch (e) { problems.push(t(lang, 'previewFailed', { error: String(e.message).slice(0, 300) })); }
   if (info) {
     problems.push(...(info.problems || []));
     if (protocol != null) {
       // 세대 목록이 없는 버전(P114 전)은 herdr-core를 모른다
-      if (!Array.isArray(info.hcGenerations)) problems.push('herdr-core를 모르는 버전');
-      else if (!info.hcGenerations.includes(protocol)) problems.push(`herdr-core 세대 ${protocol}을 받지 않음(${info.hcGenerations.join(', ')})`);
+      if (!Array.isArray(info.hcGenerations)) problems.push(t(lang, 'hcUnknown'));
+      else if (!info.hcGenerations.includes(protocol)) problems.push(t(lang, 'hcGeneration', { protocol, list: info.hcGenerations.join(', ') }));
     }
   }
   return { ok: !problems.length, problems, info };
@@ -391,10 +398,10 @@ export async function verifyRoot(root, { protocol = null, node = process.execPat
 
 // 릴리즈를 받아 설치 폴더의 <태그>에 준비한다: 받기 → <태그>.staging에 풀기 → npm ci(backend, app) → Electron 받기 → 빌드 → 미리 보기 → <태그>로 이름 바꾸기.
 // 실패하면 준비 폴더를 지우고 던진다. step(name, detail)로 진행을 알린다
-export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API, protocol = null, step = () => {}, log = () => {}, fetchBuf = download, npm = runNpm, verify = verifyRoot, node = process.execPath }) {
-  if (!release || !release.tag || !release.tarball) throw new Error('받을 릴리즈가 없습니다');
+export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API, protocol = null, step = () => {}, log = () => {}, fetchBuf = download, npm = runNpm, verify = verifyRoot, node = process.execPath, lang = 'en' }) {
+  if (!release || !release.tag || !release.tarball) throw new Error(t(lang, 'noReleaseToGet'));
   const cur = readCurrent(dir);
-  if (cur && cur.current === release.tag) throw Object.assign(new Error(`이미 ${release.tag}입니다`), { code: 'already_current' });
+  if (cur && cur.current === release.tag) throw Object.assign(new Error(t(lang, 'alreadyCurrent', { tag: release.tag })), { code: 'already_current' });
   const staging = path.join(dir, `${release.tag}${STAGING_SUFFIX}`);
   fs.mkdirSync(dir, { recursive: true });
   rmRetry(staging);
@@ -402,25 +409,25 @@ export async function prepareRelease({ dir, release, apiUrl = DEFAULT_UPDATE_API
   try {
     step('download');
     let last = 0;
-    const tgz = await fetchBuf(release.tarball, { apiUrl, onBytes: (n) => { if (n - last > 1024 * 1024) { last = n; step('download', { bytes: n }); } } });
+    const tgz = await fetchBuf(release.tarball, { apiUrl, lang, onBytes: (n) => { if (n - last > 1024 * 1024) { last = n; step('download', { bytes: n }); } } });
     step('extract', { bytes: tgz.length });
-    const x = untar(tgz, staging, { strip: 1 });
+    const x = untar(tgz, staging, { strip: 1, lang });
     log(`extracted ${x.files} files${x.skipped.length ? `, skipped ${x.skipped.length}` : ''}`);
     const got = versionOfRoot(staging);
-    if (!fs.existsSync(path.join(staging, 'backend', 'package.json')) || !fs.existsSync(path.join(staging, 'app', 'package.json'))) throw new Error('압축에 backend·app이 없습니다');
-    if (got !== release.version) throw Object.assign(new Error(`압축의 버전(${got})이 태그(${release.tag})와 다릅니다`), { code: 'version_mismatch' });
+    if (!fs.existsSync(path.join(staging, 'backend', 'package.json')) || !fs.existsSync(path.join(staging, 'app', 'package.json'))) throw new Error(t(lang, 'archiveIncomplete'));
+    if (got !== release.version) throw Object.assign(new Error(t(lang, 'versionMismatch', { got, tag: release.tag })), { code: 'version_mismatch' });
     step('install', { part: 'backend' });
-    await npm(['ci', '--no-audit', '--no-fund'], path.join(staging, 'backend'), { onLine });
+    await npm(['ci', '--no-audit', '--no-fund'], path.join(staging, 'backend'), { onLine, lang });
     step('install', { part: 'app' });
-    await npm(['ci', '--no-audit', '--no-fund'], path.join(staging, 'app'), { onLine });
+    await npm(['ci', '--no-audit', '--no-fund'], path.join(staging, 'app'), { onLine, lang });
     // Electron 45는 npm ci 때 실행 파일을 받지 않고 처음 쓸 때 받는다. 여기서 미리 받는다(내려받은 것은 Electron 캐시에 남는다)
     const inst = path.join(staging, 'app', 'node_modules', 'electron', 'install.js');
-    if (!fs.existsSync(electronExe(staging)) && fs.existsSync(inst)) { step('install', { part: 'electron' }); await run(node, [inst], { cwd: path.join(staging, 'app'), onLine }); }
+    if (!fs.existsSync(electronExe(staging)) && fs.existsSync(inst)) { step('install', { part: 'electron' }); await run(node, [inst], { cwd: path.join(staging, 'app'), onLine, lang }); }
     step('build');
-    await npm(['run', 'build'], path.join(staging, 'app'), { onLine });
+    await npm(['run', 'build'], path.join(staging, 'app'), { onLine, lang });
     step('verify');
-    const v = await verify(staging, { protocol, node });
-    if (!v.ok) throw Object.assign(new Error(`새 버전을 확인하지 못했습니다: ${v.problems.join('; ')}`), { code: 'verify_failed', problems: v.problems });
+    const v = await verify(staging, { protocol, node, lang });
+    if (!v.ok) throw Object.assign(new Error(t(lang, 'verifyFailed', { problems: v.problems.join('; ') })), { code: 'verify_failed', problems: v.problems });
     const final = path.join(dir, release.tag);
     if (fs.existsSync(final)) { log(`replacing ${release.tag}`); rmRetry(final); } // 지난번에 지우지 못한 같은 버전 폴더
     renameRetry(staging, final);

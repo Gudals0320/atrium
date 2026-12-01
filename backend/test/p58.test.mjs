@@ -280,7 +280,9 @@ test('원격 받기 끄기: 바깥 요청과 기기 연결 거부, 붙은 연결
     assert.equal(b.web.auth.sessions.countFor(a.device.id) + b.web.auth.sessions.countFor(lo.device.id), 0, '원격 받기를 끄면 세션이 끝남');
     assert.equal((await raw(b.port, '/web/pair/request', { method: 'POST', headers: { ...viaServe(), origin: ORIGIN, 'content-type': 'application/json' }, body: '{}' })).status, 403);
     const page = await raw(b.port, '/', { headers: viaServe() });
-    assert.equal(page.status, 503); assert.match(page.text, /원격 접속이 차단되어 있습니다/);
+    assert.equal(page.status, 503); assert.match(page.text, /Remote access is blocked on the PC/); assert.doesNotMatch(page.text, /[가-힣]/, 'P422: 영어 브라우저에는 영어만');
+    const pageKo = await raw(b.port, '/', { headers: { ...viaServe(), 'accept-language': 'ko-KR,ko;q=0.9' } });
+    assert.equal(pageKo.status, 503); assert.match(pageKo.text, /원격 접속이 차단되어 있습니다/);
     // 이 PC: 창(판 API 토큰)과 CLI 연결, 이 PC 안 화면 파일은 된다
     assert.equal((await wsCall(local.ws, 'ping')).result.at > 0, true);
     const cli = await wsOpen(`ws://127.0.0.1:${b.port}/api?token=${b.apiToken}`);
@@ -289,7 +291,8 @@ test('원격 받기 끄기: 바깥 요청과 기기 연결 거부, 붙은 연결
     // 진단에 보인다
     const d = (await wsCall(local.ws, 'remote.status')).result;
     assert.equal(d.accepting, false); assert.equal(d.ready, false);
-    assert.match(formatStatus(d), /\[차단\] 원격 접속이 차단되어 있습니다/);
+    assert.match(formatStatus(d, 'ko'), /\[차단\] 원격 접속이 차단되어 있습니다/);
+    assert.match(formatStatus(d), /\[blocked\] Remote access is blocked/);
     // 켜면 다시 된다(P59: 끈 동안 끝난 세션은 패스키로 다시 확인한 뒤)
     assert.equal((await wsCall(local.ws, 'settings.set', { remoteAccess: true })).result.settings.remoteAccess, true);
     assert.equal((await openDevice(b, a)).ok, false, '옛 세션 쿠키는 끝났다');
@@ -300,7 +303,8 @@ test('원격 받기 끄기: 바깥 요청과 기기 연결 거부, 붙은 연결
     assert.equal((await raw(b.port, '/', { headers: viaServe() })).status, 200);
     const d2 = (await wsCall(local.ws, 'remote.status')).result;
     assert.equal(d2.accepting, true); assert.equal(d2.connected, 1);
-    assert.match(formatStatus(d2), /원격 접속 허용 \(현재 연결된 기기 1대\)/);
+    assert.match(formatStatus(d2, 'ko'), /원격 접속 허용 \(현재 연결된 기기 1대\)/);
+    assert.match(formatStatus(d2), /Remote access is allowed \(1 device\(s\) connected now\)/);
     // 기록: 끔·켬, 끊김(blocked), 거부(remote_blocked)
     await new Promise((x) => setTimeout(x, 50));
     const log = (await wsCall(local.ws, 'remote.log')).result.entries;
@@ -309,7 +313,8 @@ test('원격 받기 끄기: 바깥 요청과 기기 연결 거부, 붙은 연결
     assert.ok(log.some((e) => e.event === 'deny' && e.reason === 'remote_blocked' && e.remote === true));
     assert.ok(log.some((e) => e.event === 'deny' && e.reason === 'remote_blocked' && e.remote === false));
     assert.deepEqual(b.hooks.filter((h) => h.reason === 'blocked').map((h) => h.id).sort(), [a.device.id, lo.device.id].sort());
-    assert.ok(log.every((e) => typeof formatLogEntry(e) === 'string'));
+    assert.ok(log.every((e) => typeof formatLogEntry(e) === 'string' && typeof formatLogEntry(e, 'ko') === 'string'));
+    assert.ok(log.every((e) => !/[가-힣]/.test(formatLogEntry(e))), 'P422: 영어 판 기록 줄에 한글이 없다');
     again.ws.close(); local.ws.close();
   } finally { await b.close(); }
 });

@@ -36,14 +36,18 @@ test('verifyRoot(P129): 판의 터미널은 hc 하나라 프로토콜은 hc 세�
     verifyOut(d, { version: '0.1.7', protocols: [22, 1], herdrProtocols: [22], hcGenerations: [1], problems: [] });
     assert.equal((await U.verifyRoot(d, { protocol: 1 })).ok, true);
     // herdr 프로토콜(22)은 hc 세대와 섞지 않는다
-    let v = await U.verifyRoot(d, { protocol: 22 });
+    let v = await U.verifyRoot(d, { protocol: 22, lang: 'ko' });
     assert.equal(v.ok, false); assert.ok(v.problems.some((p) => /herdr-core 세대 22/.test(p)));
-    v = await U.verifyRoot(d, { protocol: 2 });
+    v = await U.verifyRoot(d, { protocol: 2, lang: 'ko' });
     assert.equal(v.ok, false); assert.ok(v.problems.some((p) => /herdr-core 세대 2/.test(p)));
+    v = await U.verifyRoot(d, { protocol: 2 }); // P422: 영어 판(기본)
+    assert.equal(v.ok, false); assert.ok(v.problems.some((p) => /herdr-core generation 2 \(1\)/.test(p)));
     // hc를 모르는 옛 버전(세대 목록 없음)으로는 판을 바꾸지 않는다
     verifyOut(d, { version: '0.1.5', protocols: [22], problems: [] });
-    v = await U.verifyRoot(d, { protocol: 1 });
+    v = await U.verifyRoot(d, { protocol: 1, lang: 'ko' });
     assert.equal(v.ok, false); assert.ok(v.problems.some((p) => /herdr-core를 모르는/.test(p)));
+    v = await U.verifyRoot(d, { protocol: 1 });
+    assert.equal(v.ok, false); assert.ok(v.problems.some((p) => /does not know herdr-core/.test(p)));
     // 프로토콜을 모르면(터미널 서버가 붙지 않음) 세대를 보지 않는다
     assert.equal((await U.verifyRoot(d, { protocol: null })).ok, true);
   } finally { rm(d); }

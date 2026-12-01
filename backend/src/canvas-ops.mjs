@@ -12,7 +12,7 @@ import { readGroups, groupIndex } from './ws-groups.mjs'; // P44: 가상 그룹�
 import { blockTree, pushLine, pushFrom, looseSlot, bandOf, subtreeIds, lineKids, boxFrame, frameInner, BOX_PAD, LINE_GAP_X, LINE_GAP_Y } from './tree-line.mjs'; // P75: 하위 세션 줄. P350: 뿌리 줄 밀기(pushFrom)
 
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
-import { keyed } from './msg.mjs'; // P16: 화면 글 열쇠
+import { textError } from './text-error.mjs'; // P16: 화면 글 열쇠. P422: 글은 사전(texts/canvas.mjs), 판 API가 판 언어로
 
 // ---------- 영역과 빈자리(H1) ----------
 // 캔버스 위에서 자리를 차지한 것: 세션 노드, 메모·칸반 노드(P6c). ws는 워크스페이스 키
@@ -188,7 +188,7 @@ export function placeItem(b, { wsKey = null, size, near = null }) {
 export function workspaceMove(b, p) {
   const key = p.workspace;
   const w = b.store.getWorkspace(key);
-  if (!w) throw keyed(apiError('not_found', `보드에서 프로젝트를 찾을 수 없습니다: ${key}`), 'wsNotFound', { ref: key });
+  if (!w) throw textError('not_found', 'canvas.wsNotFound', { ref: key }, 'wsNotFound');
   const dx = Math.round(Number(p.dx) || 0), dy = Math.round(Number(p.dy) || 0);
   if (!dx && !dy) return { moved: 0 };
   const items = canvasItems(b);
@@ -197,7 +197,7 @@ export function workspaceMove(b, p) {
   const own = items.filter((i) => i.wsKey === key && i.kind !== 'wtbox');
   const mine = [...before].filter(([k]) => wsOfArea(k) === key);
   const hit = mine.map(([, r]) => ({ ...r, x: r.x + dx, y: r.y + dy })).map((after) => [...before].find(([k, r]) => wsOfArea(k) !== key && overlaps(after, r, -1))).find(Boolean);
-  if (hit && !p.force) throw keyed(apiError('overlap', `다른 프로젝트 영역과 겹칩니다 (${hit[0]})`), 'regionOverlap', { ws: wsOfArea(hit[0]) });
+  if (hit && !p.force) throw textError('overlap', 'canvas.regionOverlap', { area: hit[0], ws: wsOfArea(hit[0]) }, 'regionOverlap', { ws: wsOfArea(hit[0]) });
   shiftWorkspace(b, key, dx, dy, items);
   b.store.addEvent(null, 'workspace_moved', { key, dx, dy, items: own.length, areas: mine.length - (before.has(key) ? 1 : 0) });
   b.api.broadcast('board.changed', { why: 'workspace.move' });
@@ -209,15 +209,15 @@ export function workspaceMove(b, p) {
 //   리포 영역 밖으로 끌면 리포 영역이 그 상자를 감싸도록 커진다
 export function worktreeMove(b, p) {
   const w = b.store.getWorkspace(p.workspace);
-  if (!w) throw keyed(apiError('not_found', `보드에서 프로젝트를 찾을 수 없습니다: ${p.workspace}`), 'wsNotFound', { ref: p.workspace });
+  if (!w) throw textError('not_found', 'canvas.wsNotFound', { ref: p.workspace }, 'wsNotFound');
   const row = areaRows(b).find((a) => a.wsKey === w.key && (a.wt === p.worktree || a.path === p.worktree || a.branch === p.worktree));
-  if (!row) throw apiError('not_found', `보드에서 워크트리 영역을 찾을 수 없습니다: ${p.worktree}`);
+  if (!row) throw textError('not_found', 'canvas.wtAreaNotFound', { ref: p.worktree });
   const dx = Math.round(Number(p.dx) || 0), dy = Math.round(Number(p.dy) || 0);
   if (!dx && !dy) return { moved: 0 };
   const key = areaKey(w.key, row.wt);
   const items = canvasItems(b);
   const hit = boxMoveHit(areaAnchors(b), items, key, dx, dy);
-  if (hit && !p.force) throw keyed(apiError('overlap', `다른 영역과 겹칩니다 (${hit})`), 'regionOverlap', { ws: w.key });
+  if (hit && !p.force) throw textError('overlap', 'canvas.areaOverlap', { hit }, 'regionOverlap', { ws: w.key });
   const n = shiftWorkspace(b, key, dx, dy, items);
   b.store.putWorktreeArea({ ...b.store.worktreeAreas().find((a) => a.wsKey === w.key && a.wt === row.wt), movedAt: Date.now() });
   b.store.addEvent(null, 'worktree_area_moved', { key: w.key, worktree: row.path, dx, dy, items: n });
@@ -410,12 +410,12 @@ export function dockAttach(b, p, why = 'user') {
 }
 function attachInner(b, p, why) {
   const s = b.resolve(p.session), t = b.resolve(p.to);
-  if (s === t) throw apiError('bad_request', "카드를 자기 자신과 묶을 수 없습니다.");
+  if (s === t) throw textError('bad_request', 'canvas.dockSelf');
   const side = String(p.side || 'right');
   if (!SIDES.includes(side)) throw apiError('bad_request', `side: ${side}`);
-  if (p.at != null && !['leaf', 'dock'].includes(p.at)) throw apiError('bad_request', `at에는 leaf 또는 dock을 지정하세요: ${p.at}`);
+  if (p.at != null && !['leaf', 'dock'].includes(p.at)) throw textError('bad_request', 'canvas.dockAt', { at: p.at });
   const ws = sameWs(b, [s.sessionId, t.sessionId]);
-  if (ws === undefined) throw apiError('bad_request', "창 그룹은 하나의 프로젝트 안에서만 만들 수 있습니다. 서로 다른 프로젝트의 카드는 묶을 수 없습니다.");
+  if (ws === undefined) throw textError('bad_request', 'canvas.dockCrossWs');
   const sRect = nodeRect(b, s.sessionId);
   // 붙는 노드가 다른 덩어리에 있었으면 먼저 뗀다. 같은 덩어리 안에서 옮기면 바깥은 그대로 두고 나무 안에서만 옮긴다
   const old = dockOf(b, s.sessionId), td0 = dockOf(b, t.sessionId);
@@ -455,9 +455,9 @@ export function dockCreate(b, p) {
 }
 function createInner(b, p) {
   const ids = (p.members || []).map((x) => b.resolve(x).sessionId);
-  if (ids.length < 2 || new Set(ids).size !== ids.length) throw apiError('bad_request', "창 그룹에는 서로 다른 카드가 2개 이상 있어야 합니다.");
+  if (ids.length < 2 || new Set(ids).size !== ids.length) throw textError('bad_request', 'canvas.dockFew');
   const ws = sameWs(b, ids);
-  if (ws === undefined) throw apiError('bad_request', "창 그룹은 하나의 프로젝트 안에서만 만들 수 있습니다.");
+  if (ws === undefined) throw textError('bad_request', 'canvas.dockOneWs');
   const dir = p.dir === 'col' ? 'col' : 'row';
   for (const id of ids) { const d = dockOf(b, id); if (d) detach(b, d, id, 'recreate'); }
   const rects = ids.map((id) => nodeRect(b, id));
@@ -478,7 +478,7 @@ export function dockLayout(b, p) {
 }
 function layoutInner(b, p) {
   const preset = String(p.preset || '');
-  if (!PRESETS[preset]) throw apiError('bad_request', `분할 레이아웃: ${Object.keys(PRESETS).join(', ')}`);
+  if (!PRESETS[preset]) throw textError('bad_request', 'canvas.layoutPreset', { list: Object.keys(PRESETS).join(', ') });
   const picked = [];
   const docks = [];
   for (const x of p.members || []) {
@@ -488,9 +488,9 @@ function layoutInner(b, p) {
     if (d) { if (!docks.some((y) => y.dockId === d.dockId)) docks.push(d); for (const m of d.members) if (!picked.includes(m) && b.sessions.has(m)) picked.push(m); }
     else picked.push(sid);
   }
-  if (picked.length < 2) throw apiError('bad_request', "분할 레이아웃에는 카드가 2개 이상 있어야 합니다.");
+  if (picked.length < 2) throw textError('bad_request', 'canvas.layoutFew');
   const ws = sameWs(b, picked);
-  if (ws === undefined) throw apiError('bad_request', "창 그룹은 하나의 프로젝트 안에서만 만들 수 있습니다. 서로 다른 프로젝트의 카드는 함께 배치할 수 없습니다.");
+  if (ws === undefined) throw textError('bad_request', 'canvas.layoutCrossWs');
   const one = docks.length === 1 && docks[0].members.length === picked.length ? docks[0] : null;
   const head = dockOf(b, picked[0]);
   const start = head ? dockOuter(b, head) : nodeRect(b, picked[0]);
@@ -526,7 +526,7 @@ export function dockWorkers(b, p) {
   const kids = [...b.sessions.values()]
     .filter((s) => s.parentSessionId === lead.sessionId && nodes.has(s.sessionId) && (s.workspaceKey || null) === (lead.workspaceKey || null))
     .sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0) || String(x.name).localeCompare(String(y.name)));
-  if (kids.length < 2) throw keyed(apiError('bad_request', `같은 프로젝트에서 붙여 묶을 워커가 2개 이상 있어야 합니다 (@${lead.name}: ${kids.length}개)`), 'dockWorkersFew', { name: lead.name, n: kids.length });
+  if (kids.length < 2) throw textError('bad_request', 'canvas.dockWorkersFew', { name: lead.name, n: kids.length }, 'dockWorkersFew');
   const preset = p.preset ? String(p.preset) : workersPreset(kids.length);
   const r = dockLayout(b, { members: kids.map((s) => s.sessionId), preset, origin: 'workers' });
   b.store.addEvent(lead.sessionId, 'workers_docked', { workers: kids.map((s) => s.name), preset, dockId: r.dock && r.dock.dockId });
@@ -553,16 +553,16 @@ function presetSpot(b, picked, outer) {
 // x·y: 덩어리째 옮기기(바깥 왼쪽 위), w·h: 바깥 크기(비율대로 다시 나누고 잎마다 최소 크기를 지킨다)
 export function dockUpdate(b, p) {
   const d = b.store.getDock(p.dock);
-  if (!d) throw apiError('not_found', `창 그룹을 찾을 수 없습니다: ${p.dock}`);
+  if (!d) throw textError('not_found', 'canvas.dockNotFound', { ref: p.dock });
   let tree = d.tree, outer = dockOuter(b, d);
   if (p.tree != null) {
     const t = normalize(p.tree);
     const ls = leaves(t);
-    if (ls.length !== d.members.length || ls.some((x) => !d.members.includes(x))) throw apiError('bad_request', 'tree: 이 창 그룹의 구성 카드를 모두 한 번씩(붙이기·떼기는 dock.attach, dock.remove)');
+    if (ls.length !== d.members.length || ls.some((x) => !d.members.includes(x))) throw textError('bad_request', 'canvas.dockTree');
     tree = t;
   }
   if (Array.isArray(p.sizes)) {
-    if (isLeaf(tree) || p.sizes.length !== tree.kids.length || p.sizes.some((x) => !(Number(x) >= 120))) throw apiError('bad_request', 'sizes: 뿌리 마디의 자식마다 120 이상');
+    if (isLeaf(tree) || p.sizes.length !== tree.kids.length || p.sizes.some((x) => !(Number(x) >= 120))) throw textError('bad_request', 'canvas.dockSizes');
     ({ tree, outer } = rootSizes(tree, outer, p.sizes));
   }
   if (p.x != null && p.y != null) outer = { ...outer, x: Math.round(Number(p.x)), y: Math.round(Number(p.y)) };
@@ -599,7 +599,7 @@ export function dockRemove(b, p) {
 function removeInner(b, p) {
   if (p.dock) {
     const d = b.store.getDock(p.dock);
-    if (!d) throw apiError('not_found', `창 그룹을 찾을 수 없습니다: ${p.dock}`);
+    if (!d) throw textError('not_found', 'canvas.dockNotFound', { ref: p.dock });
     b.store.deleteDock(d.dockId);
     b.store.addEvent(null, 'dock_removed', { dockId: d.dockId, why: 'user' });
     b.api.broadcast('board.changed', { why: 'dock' });
@@ -859,7 +859,7 @@ export function sizeRequest(p) {
   const req = {};
   if (p.size != null) {
     const st = parseStep(p.size);
-    if (!st) throw apiError('bad_request', `크기: ${Object.keys(SIZE_STEPS).join(', ')}`);
+    if (!st) throw textError('bad_request', 'canvas.sizeStep', { list: Object.keys(SIZE_STEPS).join(', ') });
     Object.assign(req, st);
   }
   if (p.dir != null) { if (!SIZE_DIRS.includes(p.dir)) throw apiError('bad_request', `dir: ${SIZE_DIRS.join(', ')}`); req.dir = p.dir; }
@@ -869,7 +869,7 @@ export function sizeRequest(p) {
     req.aspect = a;
   }
   if (p.level != null) { if (!SIZE_LEVELS.includes(p.level)) throw apiError('bad_request', `level: ${SIZE_LEVELS.join(', ')}`); req.level = p.level; }
-  if (!Object.keys(req).length) throw apiError('bad_request', 'size, dir, aspect, level 가운데 하나');
+  if (!Object.keys(req).length) throw textError('bad_request', 'canvas.sizeNone');
   return req;
 }
 export function setSize(b, p) {
@@ -993,7 +993,7 @@ export function markHandSize(b, sid, on = true, rect = null) {
 export function clearHandSize(b, p) {
   const s = b.resolve(p.session);
   const r = nodeRect(b, s.sessionId);
-  if (!r) throw apiError('not_found', '판에 노드가 없습니다.');
+  if (!r) throw textError('not_found', 'canvas.arrangeEmpty');
   markHandSize(b, s.sessionId, false);
   if (!dockOf(b, s.sessionId)) {
     const ws = s.workspaceKey || null, before = overlapKeys(b, ws); // P362
@@ -1026,12 +1026,12 @@ function applyWorkspacePlan(b, { blocks, out }) {
 export function arrange(b, p) {
   if (p.all) return arrangeBoard(b, p);
   const w = b.store.getWorkspace(p.workspace) || null;
-  if (!w) throw keyed(apiError('not_found', `보드에서 프로젝트를 찾을 수 없습니다: ${p.workspace}`), 'wsNotFound', { ref: p.workspace });
+  if (!w) throw textError('not_found', 'canvas.wsNotFound', { ref: p.workspace }, 'wsNotFound');
   const key = w.key;
   const undoKey = `arrangeUndo:${key}`;
   if (p.undo) {
     const u = b.store.getMeta(undoKey);
-    if (!u) throw keyed(apiError('not_found', "되돌릴 자동 정렬 내역이 없습니다."), 'noArrangeUndo');
+    if (!u) throw textError('not_found', 'canvas.noArrangeUndo', {}, 'noArrangeUndo');
     for (const n of u.nodes) if (b.sessions.has(n.session_id)) { b.store.setNode({ ...n, size: n.size ?? '' }); b.store.setNodeAspect(n.session_id, n.aspect ?? null); } // 크기 단계도 정리 전 값으로(없었으면 지운다). P73: 고른 비율도
     for (const it of u.items || []) moveItem(b, it.kind, it.id, it.x, it.y);
     // P35: 상자는 정리 전 자리로 상자째 되돌린다(그 사이 안의 노드가 바뀌어도 상대 자리는 지킨다)
@@ -1067,7 +1067,7 @@ const BOARD_UNDO = 'arrangeUndo:*';
 function arrangeBoard(b, p) {
   if (p.undo) {
     const u = b.store.getMeta(BOARD_UNDO);
-    if (!u) throw keyed(apiError('not_found', "되돌릴 자동 정렬 내역이 없습니다."), 'noArrangeUndo');
+    if (!u) throw textError('not_found', 'canvas.noArrangeUndo', {}, 'noArrangeUndo');
     for (const n of u.nodes) if (b.sessions.has(n.session_id)) { b.store.setNode({ ...n, size: n.size ?? '' }); b.store.setNodeAspect(n.session_id, n.aspect ?? null); }
     for (const it of u.items || []) moveItem(b, it.kind, it.id, it.x, it.y);
     const ws = new Set(b.store.workspaces().map((w) => w.key));
@@ -1153,7 +1153,7 @@ export function arrangeAspect(v) {
 // 옮긴 구성 영역이 구성 아닌 영역과 겹치면 거부(overlap, force면 옮긴다)
 export function groupShift(b, p) {
   const g = readGroups(b).groups.find((x) => x.id === String(p.group || ''));
-  if (!g) throw keyed(apiError('not_found', `그룹을 찾을 수 없습니다: ${p.group}`), 'groupNotFound', { ref: p.group });
+  if (!g) throw textError('not_found', 'canvas.groupNotFound', { ref: p.group }, 'groupNotFound');
   const dx = Math.round(Number(p.dx) || 0), dy = Math.round(Number(p.dy) || 0);
   if (!dx && !dy) return { moved: 0 };
   const items = canvasItems(b);
@@ -1161,7 +1161,7 @@ export function groupShift(b, p) {
   const keys = g.members.filter((k) => before.has(k));
   const mine = new Set(keys);
   const hit = keys.map((k) => { const r = before.get(k); return { ...r, x: r.x + dx, y: r.y + dy }; }).map((after) => [...before].find(([k, r]) => !mine.has(k) && overlaps(after, r, -1))).find(Boolean);
-  if (hit && !p.force) throw keyed(apiError('overlap', `다른 프로젝트 영역과 겹칩니다 (${hit[0]})`), 'regionOverlap', { ws: hit[0] });
+  if (hit && !p.force) throw textError('overlap', 'canvas.regionOverlap', { area: hit[0], ws: hit[0] }, 'regionOverlap', { ws: hit[0] });
   let n = 0;
   for (const k of keys) n += shiftWorkspace(b, k, dx, dy, items);
   b.store.addEvent(null, 'group_moved', { group: g.id, dx, dy, workspaces: keys.length, items: n });
