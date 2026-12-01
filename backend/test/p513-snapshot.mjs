@@ -32,10 +32,12 @@ function sampleDoc() {
 
 export function snapshot(lang = 'ko') {
   const out = {};
+  const en = lang === 'en'; // 넣는 글(사람·에이전트가 쓴 글)도 그 언어로
+  const lane1 = en ? 'collect' : '수집';
   // ---------- 일 머리·done ----------
   out['unitHeader.plain'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', lang });
-  out['unitHeader.codex.lane'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', kind: 'codex', lane: '(레인 항목 M1.2)', docs: 'DOCS', merge: 'MERGE', fix: 'FIX', lang });
-  out['doneNotice'] = WU.doneNotice({ child: 'w1', unitId: 'u123', result: 'ok', text: '보고 글', spec: '할 일\n둘째 줄', extra: ['끝 줄'], lang });
+  out['unitHeader.codex.lane'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', kind: 'codex', lane: en ? '(lane item M1.2)' : '(레인 항목 M1.2)', docs: 'DOCS', merge: 'MERGE', fix: 'FIX', lang });
+  out['doneNotice'] = WU.doneNotice({ child: 'w1', unitId: 'u123', result: 'ok', text: en ? 'report' : '보고 글', spec: en ? 'task\nsecond line' : '할 일\n둘째 줄', extra: [en ? 'last line' : '끝 줄'], lang });
   out['checkAgentText.default'] = tryMsg(() => WU.checkAgentText('[Atrium] x', undefined, lang));
   out['checkAgentText.what'] = tryMsg(() => WU.checkAgentText('[Atrium 보드] x', '첫 요청', lang));
   out['FALLBACK_MARK'] = WU.FALLBACK_MARKS ? WU.FALLBACK_MARKS[lang] : WU.FALLBACK_MARK;
@@ -43,21 +45,21 @@ export function snapshot(lang = 'ko') {
   // ---------- 깨우기·[목표] ----------
   const focus = { code: 'M1', done: 1, total: 3 };
   out['driveLine.mixed'] = LD.driveLine({ name: '수집', human: ['M1.1 체크'], work: ['M1.2 @w1 병합됨'], focus, lang });
-  out['driveLine.empty'] = LD.driveLine({ name: '수집', lang });
-  out['wakeText.progress'] = LD.wakeText([{ no: 1, name: '수집', why: 'progress', bits: ['M1.1 체크(사용자)', 'M1.2 @w1 병합됨'], open: 2, focus, pick: false, unready: 2 }], { unanswered: 1, lang });
+  out['driveLine.empty'] = LD.driveLine({ name: lane1, lang });
+  out['wakeText.progress'] = LD.wakeText([{ no: 1, name: lane1, why: 'progress', bits: en ? ['M1.1 checked(user)', 'M1.2 @w1 merged'] : ['M1.1 체크(사용자)', 'M1.2 @w1 병합됨'], open: 2, focus, pick: false, unready: 2 }], { unanswered: 1, lang });
   out['wakeText.both'] = LD.wakeText([
-    { no: 1, name: '수집', why: 'progress', bits: ['x'], open: 2, focus, pick: true },
-    { no: 2, name: '결제', why: 'nudge', items: ['M2.1', 'M2.2', 'M2.3', 'M2.4', 'M2.5', 'M2.6', 'M2.7'], focusDone: false, open: 7, focus: null, pick: true },
-    { no: 3, name: '셋', why: 'nudge', items: [], focusDone: true, open: 0, focus, pick: true },
+    { no: 1, name: lane1, why: 'progress', bits: ['x'], open: 2, focus, pick: true },
+    { no: 2, name: en ? 'pay' : '결제', why: 'nudge', items: ['M2.1', 'M2.2', 'M2.3', 'M2.4', 'M2.5', 'M2.6', 'M2.7'], focusDone: false, open: 7, focus: null, pick: true },
+    { no: 3, name: en ? 'three' : '셋', why: 'nudge', items: [], focusDone: true, open: 0, focus, pick: true },
   ], { lang });
-  out['wakeText.nudge'] = LD.wakeText([{ no: 2, name: '결제', why: 'nudge', items: ['M2.1'], focusDone: false, open: 1, focus: null, pick: false }], { lang });
+  out['wakeText.nudge'] = LD.wakeText([{ no: 2, name: en ? 'pay' : '결제', why: 'nudge', items: ['M2.1'], focusDone: false, open: 1, focus: null, pick: false }], { lang });
   out['laneCardText.ko'] = ['orphan', 'cap', 'no_progress'].map((why) => LD.laneCardText({ no: 1, name: '수집', why, open: 2, owner: 'lead', cap: 8, idleMin: 12, held: 1 }, 'ko')).join('\n');
   out['noteLine'] = PN.noteLine({ name: '수집', bits: ['M1.1 체크', 'M1.1 체크', 'M1.2 더함(head)'], focus, lang });
-  out['noteLine.empty'] = PN.noteLine({ name: '수집', bits: [], focus: null, lang });
+  out['noteLine.empty'] = PN.noteLine({ name: lane1, bits: [], focus: null, lang });
   // ---------- 레인 안내 ----------
   out['LANE_GUIDE_HINT'] = LG.laneGuideHint ? LG.laneGuideHint(lang) : LG.LANE_GUIDE_HINT;
   out['PC.LANE_GUIDE_HINT'] = PC.laneGuideHint ? PC.laneGuideHint(lang) : PC.LANE_GUIDE_HINT;
-  const gfile = (n) => fs.readFileSync(fileURLToPath(new URL('../src/' + n, import.meta.url)), 'utf8');
+  const gfile = (n) => fs.readFileSync(fileURLToPath(new URL('../src/' + n, import.meta.url)), 'utf8').replace(/\r\n/g, '\n'); // 체크아웃 줄끝(autocrlf)과 상관없이
   out['lane-guide'] = lang === 'ko' && fs.existsSync(fileURLToPath(new URL('../src/lane-guide.ko.md', import.meta.url))) ? gfile('lane-guide.ko.md') : lang === 'en' ? gfile('lane-guide.md') : gfile('lane-guide.md');
   // ---------- plan.mjs: 기록 줄·오류·md ----------
   const { doc, log } = sampleDoc();
@@ -146,7 +148,7 @@ export function snapshot(lang = 'ko') {
   return out;
 }
 // 고치기 전 ko 묶음을 고친 뒤의 꼴로: 판 알림 머리만 [Atrium]
-export const headSame = (s) => String(s).replaceAll('[Atrium 보드]', '[Atrium]');
+export const headSame = (s) => String(s).replaceAll('[Atrium 보드]', '[Atrium]').replace(/\r\n/g, '\n'); // 줄끝은 체크아웃 설정(autocrlf)에 따른다
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1] && process.argv[2] === '--write') {
   const f = fileURLToPath(new URL('./fixtures/p513-ko-before.json', import.meta.url));

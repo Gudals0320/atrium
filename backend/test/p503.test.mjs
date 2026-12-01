@@ -29,6 +29,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p503test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -114,7 +115,7 @@ import * as OLDCLI from './fixtures/p503-before/plan-cli.mjs';
 // ---------- P503 ----------
 const H = (b) => b.plans.handlers();
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ?').all(kind).map((e) => JSON.parse(e.data));
-const WAKE = (t) => t.startsWith('[Atrium 보드]') && t.includes('쉬는 동안 레인이 바뀌었다');
+const WAKE = (t) => t.startsWith('[Atrium]') && t.includes('쉬는 동안 레인이 바뀌었다');
 const wakes = (s) => s.texts.filter(WAKE);
 const AG = { by: 'lead', via: 'agent', sessionId: 'S-lead' };
 const HU = { by: 'user', via: 'pc' };

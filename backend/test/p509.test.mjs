@@ -28,6 +28,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p509test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -311,7 +312,7 @@ test('P509 C5 휴대폰·깨우기: 옛 카드에 lane·changes 칸이 있어도
 });
 
 test('P509 C6 안내·도움말·계약: 계약 쓰기 절과 낱말이 없고 두 문장이 있다. 계약 버전 16', () => {
-  const g = readLaneGuide();
+  const g = readLaneGuide('ko'); // P513: 한국어 안내(영어는 p513 시험)
   assert.doesNotMatch(g, /atrium plan (bound|stop|propose)|합의|계약|--kind|가정/);
   assert.match(g, /범위와 끝내는 때는 목표 문장에 쓴다\./);
   assert.match(g, /항목 글은 한 줄로 쓰고 근거와 사람 원문은 지시서에 둔다\./);

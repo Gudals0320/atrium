@@ -743,7 +743,7 @@ export class Branch {
   // P267: atrium guide merger는 merger 안내(merger-guide.md). P504: atrium guide lane은 레인 관리자 안내(lane-guide.md)
   guideVerb(s, o = {}) {
     if (o.topic === 'merger') { const g = this.mergerGuide(s); return { merger: { text: g.text, enabled: this.merger.enabledFor(s.workspaceKey), mode: this.merger.modeFor(s.workspaceKey).mode, ...(g.review ? { review: true } : {}) } }; } // P510: review
-    if (o.topic === 'lane') return { lane: { text: readLaneGuide() } }; // P504: 레인 관리자 안내(lane-guide.md)
+    if (o.topic === 'lane') return { lane: { text: readLaneGuide(this.units ? this.units.langOf(s) : 'en') } }; // P504: 레인 관리자 안내(lane-guide.md). P513: 부른 세션의 언어(lane-guide.ko.md)
     return {};
   }
   // P510: merger 안내에 이 저장소가 보고 합치기를 켰으면 그 절을 붙인다

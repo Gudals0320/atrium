@@ -14,10 +14,14 @@
 import { findItem } from './plan.mjs';
 import { shownName } from './session-label.mjs';
 import { clip } from './text.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
+import { t as tl } from './texts/lane.mjs'; // P513: 오류는 부른 세션, 머리 꼬리는 받는 워커, done 끝 줄은 맡긴 세션, 바뀜 기록 줄은 판 언어
 
 // P510: 보고 합치기(merger.mjs) 상태 둘: fixing 고치는 중(merger가 돌려보낸 고칠 것 일이 열림, 또는 고칠 것으로 닫힌 병합 일) / held 결정 기다림(병합이 붙잡힘)
 export const LANE_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held'];
-export const LANE_STATE_TEXT = { assigned: '맡김', reported: '보고됨', merging: '병합 중', merged: '병합됨', failed: '실패', cancelled: '끊김', fixing: '고치는 중', held: '결정 기다림' }; // P501: merged는 창 사전(P313)과 같은 "병합됨"(merger의 첫 줄 "합침 <해시>"와는 따로다)
+// P501: merged는 창 사전(P313)과 같은 "병합됨"(merger의 첫 줄 "합침 <해시>"와는 따로다). P513: 언어별은 laneStateText(lang, state), 이 표는 ko(옛 이름)
+export const laneStateText = (lang, state) => tl(lang, 'state.' + state);
+export const LANE_STATE_TEXT = Object.fromEntries(LANE_STATES.map((s) => [s, laneStateText('ko', s)]));
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 // --item 값들(되풀이, 쉼표·빈칸으로 여럿) → 겹치지 않는 ID 목록
 export function itemIds(v) {
@@ -53,19 +57,20 @@ export class LaneWork {
   // ---------- 맡길 때 ----------
   // caller의 워크스페이스에서 레인과 항목을 고른다 → { planId, no, name, items: [ID], reopen: { ID: true } }. 못 고르면 오류(일을 만들지 않는다)
   resolve(caller, o = {}) {
+    const lang = sessionLangOf(caller, boardLangOfBackend(this.b)); // P513: 부른 세션의 언어
     const ids = itemIds(o.items);
-    if (!ids.length) throw err('bad_request', '--item에 레인 항목 ID를 준다(예: --item M2.3, 여럿이면 되풀이하거나 쉼표로).');
+    if (!ids.length) throw err('bad_request', tl(lang, 'itemNeed'));
     const P = this.plans();
-    if (!P) throw err('unavailable', '이 보드에는 레인이 없다.');
-    if (!caller.workspaceKey) throw err('no_workspace', '이 세션은 보드의 워크스페이스(리포)에 속하지 않아 레인이 없다. --item 없이 맡긴다.');
+    if (!P) throw err('unavailable', tl(lang, 'noLanes'));
+    if (!caller.workspaceKey) throw err('no_workspace', tl(lang, 'noWs'));
     const r = P.laneFor(caller, o.plan); // pick_plan·not_found는 그대로(레인 목록이 붙는다)
-    if (r.status === 'archived') throw err('lane_archived', '레인 ' + P.laneText(r) + '은 보관됐다. 보관한 레인의 항목에는 맡기지 않는다(atrium plan status ' + r.no + ' active로 되돌리거나 다른 레인을 --plan으로 고른다).');
+    if (r.status === 'archived') throw err('lane_archived', tl(lang, 'archived', { lane: P.laneText(r, lang), no: r.no }));
     const items = []; const missing = []; const reopen = {};
     for (const id of ids) { const f = findItem(r.doc, id); if (!f) missing.push(id); else if (!items.includes(f.item.id)) { items.push(f.item.id); if (f.item.done) reopen[f.item.id] = true; } }
     if (missing.length) {
       const all = r.doc.milestones.flatMap((m) => m.items.map((it) => ({ ...it, open: !it.done && m.state !== 'done' })));
-      const list = [...all.filter((x) => x.open), ...all.filter((x) => !x.open)].slice(0, 30).map((x) => x.id + (x.done ? '(체크됨)' : '') + ' ' + clip(String(x.text).replace(/\s+/g, ' '), 40));
-      throw err('no_item', '레인 ' + P.laneText(r) + '에 없는 항목이다: ' + missing.join(', ') + '. ' + (list.length ? '있는 항목: ' + list.join(' · ') + (all.length > 30 ? ' 외 ' + (all.length - 30) + '개(atrium plan --all)' : '') : '이 레인에는 아직 항목이 없다: atrium plan item <코드> "<글>"') + '. 일은 만들지 않았다.', { plan: { no: r.no, name: r.name } });
+      const list = [...all.filter((x) => x.open), ...all.filter((x) => !x.open)].slice(0, 30).map((x) => x.id + (x.done ? tl(lang, 'checkedMark') : '') + ' ' + clip(String(x.text).replace(/\s+/g, ' '), 40));
+      throw err('no_item', tl(lang, 'noItem', { lane: P.laneText(r, lang), missing: missing.join(', '), list: list.join(' · '), more: all.length > 30 ? all.length - 30 : 0 }), { plan: { no: r.no, name: r.name } });
     }
     return { planId: r.planId, no: r.no, name: r.name, items, reopen };
   }
@@ -116,6 +121,7 @@ export class LaneWork {
       byPlan.get(l.planId).rows.push(l);
     }
     const P = this.plans();
+    const bl = boardLangOfBackend(this.b); // P513: 바뀜 기록 줄은 쓸 때의 판 언어로 저장
     let n = 0;
     for (const { r, rows } of byPlan.values()) {
       const at = Date.now();
@@ -126,7 +132,7 @@ export class LaneWork {
       const changes = [];
       for (const l of rows) {
         const note = (state === 'fixing' || state === 'held') && this.b.merger ? this.b.merger.laneNote(u, state, to) : null; // P510: 고칠 것 → @w(1/2), @w 결정 기다림(병합 상한)
-        const summary = l.item + ' ' + (note || '@' + to + ' ' + LANE_STATE_TEXT[state] + (assigned ? '(@' + lname + ')' : ''));
+        const summary = l.item + ' ' + (note || '@' + to + ' ' + laneStateText(bl, state) + (assigned ? '(@' + lname + ')' : ''));
         st.addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'work', ref: l.item, summary, by, via: 'agent', manager });
         try { st.addEvent(u.to || null, 'lane_work', { planId: r.planId, item: l.item, unitId, state }); } catch {}
         changes.push({ op: 'work', ref: l.item, summary });
@@ -172,13 +178,14 @@ export class LaneWork {
     return { work, reopened };
   }
   // 일 머리 첫 줄 끝 "(레인 항목 M2.3)". 이음이 없으면 ''
-  headerTail(unitId) {
+  // P513: lang = 받는 워커의 언어(빼면 ko)
+  headerTail(unitId, lang = 'ko') {
     const links = this.store().unitLanes(unitId);
     if (!links.length) return '';
     const plans = [...new Set(links.map((l) => l.planId))];
     const one = plans.length === 1;
     const ids = links.map((l) => { if (one) return l.item; const r = this.lane(l.planId); return (r ? '#' + r.no + ' ' : '') + l.item; });
-    return '(레인 항목 ' + ids.join(', ') + ')';
+    return tl(lang, 'headerTail', { ids: ids.join(', ') });
   }
   // atrium item의 레인 칸 → [{ planId, no, name, items: [{ id, text, done }] }] | null
   itemView(unitId) {
@@ -194,7 +201,8 @@ export class LaneWork {
     return [...out.values()];
   }
   // 위 세션이 받는 done 글 끝 줄(대기열로 가는 done). result ok → 보고됨 + 체크 명령, failed → 실패. parent: 위 세션(레인을 --plan 없이 고를 수 있나)
-  doneLines(unit, result, parent = null) {
+  // P513: lang = 맡긴 세션의 언어(빼면 ko)
+  doneLines(unit, result, parent = null, lang = 'ko') {
     const links = unit ? this.store().unitLanes(unit.id) : [];
     if (!links.length) return [];
     const out = [];
@@ -205,7 +213,7 @@ export class LaneWork {
       if (!ids.length) continue;
       let hint = '';
       if (result === 'ok' && parent) { let mine = null; try { mine = this.plans().laneFor(parent, null); } catch {} if (!mine || mine.planId !== r.planId) hint = ' --plan ' + r.no; }
-      out.push('레인 #' + r.no + ' ' + r.name + ' ' + ids.join(', ') + ' ' + (result === 'ok' ? '보고됨. 확인하면 atrium plan check ' + ids.join(' ') + hint : '실패'));
+      out.push(result === 'ok' ? tl(lang, 'doneOk', { no: r.no, name: r.name, ids: ids.join(', '), check: ids.join(' '), hint }) : tl(lang, 'doneFailed', { no: r.no, name: r.name, ids: ids.join(', ') }));
     }
     return out;
   }

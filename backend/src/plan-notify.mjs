@@ -14,9 +14,11 @@
 //   끈 레인은 아래 그대로다.
 // - P504: 대기열 손(실패·취소 되돌리기)은 처음 줄을 꺼낼 때(take) 단다. 판은 PlanNotes를 대기열보다 먼저 만들어 생성자에서는 달지 못했다(실제 판에서 되돌리기가 돌지 않았다).
 import { planSummary } from './plan.mjs';
+import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
+import { t as tl } from './texts/lane.mjs'; // P513: [목표] 줄은 관리자 세션의 언어(en [Goal])
 
 export const PLAN_NOTIFY = ['next', 'now', 'off'];
-export const PLAN_NOTE_HEAD = '[목표]';
+export const PLAN_NOTE_HEAD = tl('ko', 'goalHead'); // P513: ko 머리(옛 이름). 언어별은 tl(lang, 'goalHead')
 export const NOW_DEBOUNCE_MS = 2000;
 const QUIET_OPS = new Set(['snooze']); // 알리지 않는 사람 연산
 
@@ -44,10 +46,11 @@ export function newlyAllChecked(beforeDoc, afterDoc, now = Date.now()) {
   return a.milestones.filter((m) => m.allChecked && !was.get(m.code)).map((m) => m.code);
 }
 // 레인 한 줄: { name, bits: [...], focus: { code, done, total } | null } → "[목표] 수집 M2.4 체크, M2.6 체크(사용자) · M2 4/7"
-export function noteLine({ name, bits, focus }) {
+// P513: lang = 받는 관리자의 언어(빼면 ko). bits는 저장된 바뀜 기록 글 그대로
+export function noteLine({ name, bits, focus, lang = 'ko' }) {
   const uniq = [...new Set((bits || []).filter(Boolean))];
   const tail = focus ? ' · ' + focus.code + ' ' + focus.done + '/' + focus.total : '';
-  return PLAN_NOTE_HEAD + ' ' + name + ' ' + (uniq.length ? uniq.join(', ') : '바뀜') + '(사용자)' + tail;
+  return tl(lang, 'goalHead') + ' ' + name + ' ' + (uniq.length ? uniq.join(', ') : tl(lang, 'changed')) + tl(lang, 'byUser') + tail;
 }
 
 export class PlanNotes {
@@ -125,11 +128,12 @@ export class PlanNotes {
     if (this.timers.has(owner)) { clearTimeout(this.timers.get(owner)); this.timers.delete(owner); }
     if (!this.ownerOpen(owner)) return null;
     const lines = [];
+    let lang = 'ko'; try { lang = sessionLangOf(this.b.sessions.get(owner), boardLangOfBackend(this.b)); } catch {} // P513
     for (const [planId, p] of m) {
       let r = null; try { r = this.b.store.getPlan(planId); } catch {}
       if (!r || r.deletedAt || r.owner !== owner) continue; // 지운 레인, 그새 관리자가 바뀐 레인은 뺀다
       const s = planSummary(r.doc, this.now());
-      lines.push(noteLine({ name: r.name, bits: [...p.bits.values()], focus: s && s.focus ? { code: s.focus.code, done: s.focus.done, total: s.focus.total } : null }));
+      lines.push(noteLine({ name: r.name, bits: [...p.bits.values()], focus: s && s.focus ? { code: s.focus.code, done: s.focus.done, total: s.focus.total } : null, lang }));
     }
     if (dv) lines.push(...dv.lines);
     if (!lines.length) return null;

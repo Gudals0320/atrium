@@ -37,6 +37,7 @@ async function board({ dir = tmp() } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p304test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
+    features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
@@ -187,7 +188,7 @@ const GOLDEN = {
 
 test('P500 C6 --item 없는 일: 머리·전달 글·done 알림·item·done 응답·붙잡아 둔 일·깨우며 맡긴 일이 고치기 전과 바이트로 같다', async () => {
   const now = await c6Scenario();
-  for (const k of Object.keys(GOLDEN)) assert.equal(now[k], GOLDEN[k], k);
+  for (const k of Object.keys(GOLDEN)) assert.equal(now[k], GOLDEN[k].split('[Atrium 보드]').join('[Atrium]'), k); // P513: 옛 출력은 그대로 두고 판 알림 머리만 맞춰 견준다(p510 headSame과 같은 꼴)
 });
 
 // ---------- 공통: 레인 하나와 항목 ----------

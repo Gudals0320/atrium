@@ -114,7 +114,7 @@ import * as OLDLD from './fixtures/p507-before/lane-drive.mjs';
 // ---------- P507 ----------
 const H = (b) => b.plans.handlers();
 const evs = (b, kind) => b.store.db.prepare('SELECT * FROM events WHERE kind = ?').all(kind).map((e) => JSON.parse(e.data));
-const WAKE = (t) => t.startsWith('[Atrium 보드]') && t.includes('쉬는 동안 레인이 바뀌었다');
+const WAKE = (t) => t.startsWith('[Atrium]') && t.includes('쉬는 동안 레인이 바뀌었다');
 const wakes = (s) => s.texts.filter(WAKE);
 const AG = { by: 'lead', via: 'agent', sessionId: 'S-lead' };
 const HU = { by: 'user', via: 'pc' };
@@ -338,7 +338,7 @@ test('P507 C5 옛 문서: 사람 몫 기준이 없는 문서의 가져오기·�
     assert.deepEqual(writeLines({ ok: true, rev: 5, changed: applyPlanOps(b, ops, ctx).results, log: ['x'], manager: true, plan: { doc: b } }, { action: 'op', ops }), OLDCLI.writeLines({ ok: true, rev: 5, changed: OLD.applyPlanOps(a, ops, ctx).results, log: ['x'], manager: true, plan: { doc: a } }, { action: 'op', ops }));
   }
   const lanes = [{ no: 1, name: '수집', why: 'progress', bits: ['M1.1 체크(사용자)'], open: 2, focus: { code: 'M1', done: 1, total: 3 }, unready: 0 }, { no: 2, name: '둘', why: 'nudge', items: ['M1.2'], focusDone: false, open: 1, focus: null, unready: 0, pick: true }];
-  assert.equal(wakeText(lanes, { unanswered: 1 }), OLDLD.wakeText(lanes, { unanswered: 1 }), '요청 전 기준이 없으면 깨우는 글도 같다');
+  assert.equal(wakeText(lanes, { unanswered: 1 }), OLDLD.wakeText(lanes, { unanswered: 1 }).split('[Atrium 보드]').join('[Atrium]'), '요청 전 기준이 없으면 깨우는 글도 같다'); // P513: 옛 코드 사본은 그대로, 견줄 때 판 알림 머리만 맞춘다
   // 사람 몫 열린 기준이 있던 문서: 요청 전
   const old = OLD.applyPlanOps(OLD.emptyPlan(), [{ op: 'ms', code: 'M1', title: '하나' }, { op: 'crit', code: 'M1', text: '화면', check: '본다', who: 'user' }], { actor: AG }).doc;
   const d = validatePlanDoc(JSON.stringify(old));
