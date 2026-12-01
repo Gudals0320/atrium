@@ -157,7 +157,7 @@ export class SdkHost {
     const resume = !!s.sdkStarted || this.hasTranscript(s);
     const rc = resumeCwdOf(s); // P412: 제 워크트리가 있으면 그 폴더에서 잇는다(rt.cwd가 다른 폴더로 바뀌었어도)
     const cwd = resume && rc.home && !rc.gone ? rc.cwd : resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
-    const plug = this.b.pluginFor ? this.b.pluginFor(s.orch ? s : null) : this.b.plugin || {};
+    const plug = this.b.pluginFor ? this.b.pluginFor(s) : this.b.plugin || {}; // P418: 세션 언어의 플러그인(오케스트레이션이면 그 안내문)
     const forkFrom = !resume && s.rt && s.rt.forkFrom ? s.rt.forkFrom.convId || null : null; // P360: 갈라 연 세션의 첫 프로세스
     const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: s.extraArgs || [] });
     const head = this.command || [this.b.cfg.sdkCommand || this.b.cfg.claudeCommand || 'claude'];

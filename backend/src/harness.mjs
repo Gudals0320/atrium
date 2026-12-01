@@ -8,24 +8,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { codexHomeOf } from './codex-models.mjs';
-import { REVIVE_RULE_SHORT, KNOW_RULE_PLAIN, KNOW_HINT_RULE, SCHEDULE_RULE_PLAIN } from './cli-contract.mjs'; // P360. P364: KNOW_RULE_PLAIN. P368: KNOW_HINT_RULE. P396: SCHEDULE_RULE_PLAIN
+import { briefText } from './texts/brief.mjs'; // P418: 하네스 안내문은 언어별 사전(texts/brief.mjs harnessPrompt). 안에 드는 규칙: P360 되살리기, P364·P368 know, P396 예약
+import { langOf } from './lang.mjs';
 import { dshLaunchFiles } from './dsh.mjs';
 import { hasRiskyWord, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 안내문에서 위험 낱말을 뺀다
 
 // 하네스와 상관없는 안내문(한 줄). 줄바꿈·큰따옴표 없이: Codex는 -c 값으로 받고, 판은 이것을 패널에 한 줄로 친다
 // P116: 일 시키기·기다리기·읽기는 판의 atrium 명령이다(터미널 백엔드와 상관없다). 터미널 명령을 직접 쓰라고 하지 않는다
-export const HARNESS_PROMPT = [
-  '너는 Atrium 보드가 띄운 세션 안에서 돈다.',
-  '보드와 말할 때는 셸에서 atrium 명령을 쓴다. 자세한 사용법이 필요할 때만 `atrium help`를 본다(기계용 계약은 `atrium help --json`).', // P169: 시작하자마자 help를 치지 않게(맥락 약 2,700토큰)
-  '일을 맡길 때는 `atrium prompt <이름> <따옴표로 묶은 할 일>`로 맡기고 턴을 끝낸다. 하위가 `atrium done`으로 닫으면 보드가 그 보고를 가져다주고 보고 없이 멈추면 알린다. 화면은 `atrium read <이름>`(이름은 보드의 세션 이름). 다른 에이전트에게는 이 명령으로만 보낸다. 맡은 일은 끝나면 `atrium done ok|failed <보고>`로 닫고 쉰다. 조사·감사·제안·인계 결과는 커밋하지 않고 `--record <파일>`로 done에 붙인다(문서는 지금 상태만, 날짜별 결정 로그 없음). 사람이 결과를 물어도 폴링하지 말고 보고가 오면 전한다(--wait·`atrium wait`는 꼭 필요할 때만).', // P143, P181: 맡기고 턴을 끝낸다
-  '계속 대화할 하위 일은 `atrium child`, 결과만 받을 일은 하네스 서브에이전트, 연결 기록은 `atrium me`, 모델은 `atrium models`.', // P318: 세션·서브에이전트 나눔
-  '[Atrium](예전 [Atrium 보드] 등도)로 시작하는 글은 보드 알림이다. 잇거나 끊은 역할 연결은 알리지 않는다(`atrium me`).', // P263: 연결 알림을 넣지 않는다
-  KNOW_RULE_PLAIN, // P364: 작업 지식 찾기(줄바꿈·큰따옴표 없음)
-  KNOW_HINT_RULE, // P368: 맡기기 전 know로 힌트 찾기(줄바꿈·큰따옴표 없음)
-  REVIVE_RULE_SHORT, // P360: 되살리기·갈라 열기(사람이 시킬 때만, 줄바꿈·큰따옴표 없음)
-  SCHEDULE_RULE_PLAIN, // P396: 나중에 다시 볼 일은 판 예약(줄바꿈·큰따옴표 없음)
-  '사람에게 답을 받아야 하는 질문(결정)으로 턴을 끝낼 때는 글로 묻고 그 질문을 `atrium ask <따옴표로 묶은 질문>`로 남긴다(보기가 있으면 `--option <보기>`. 권한·하네스 질문은 아니다. 하위 워커는 질문 창 대신 `atrium prompt <부모>`로 부모에게 묻는다. 사람에게 넘기는 일·명령·확인·미룬 일은 `atrium todo`로. 기다리지 않는 질문·확인은 `--no-wait`). 하위의 질문 창은 너에게 알림으로 온다: 일상 구현·설계는 `atrium answer`로 답하고, 기능 없앰·입력·기본값·범위·비용·되돌리기 어려움·BRIEF와 다름이면 `atrium ask`로 사람에게.', // P384: 하위 질문은 부모가 받는다. P284: 결정 카드(줄바꿈·큰따옴표 없이). P286: 턴을 끝낼 때마다로 더 분명하게. P292: 사용자 몫(atrium todo) 몇 낱말. P295: --no-wait 몇 낱말
-].join(' ');
+// P418: 글은 texts/brief.mjs(en·ko). HARNESS_PROMPT는 한국어 판(P418 전과 같은 글, 시험과 옛 호출). 세션에는 harnessPrompt(세션 언어)
+//   줄의 까닭: P169 시작하자마자 help를 치지 않게(맥락 약 2,700토큰), P143·P181 맡기고 턴을 끝낸다, P318 세션·서브에이전트 나눔, P263 연결 알림을 넣지 않는다,
+//   P284·P286·P292·P295·P384 결정 카드·사용자 몫·하위 질문은 부모가
+export const HARNESS_PROMPTS = { en: briefText('en', 'harnessPrompt'), ko: briefText('ko', 'harnessPrompt') };
+export const HARNESS_PROMPT = HARNESS_PROMPTS.ko;
+export const harnessPrompt = (lang) => HARNESS_PROMPTS[langOf(lang)];
 
 // P299: Hermes 노력 수준(값은 hermes --help의 --reasoning LEVEL). 판의 노력 값(low·medium·high·xhigh·max)은 이름이 같고,
 //   흔한 다른 이름(off, min, x-high 등)은 맞춰 바꾼다. 받지 않는 값은 null(빼고 판 로그에 한 줄은 부르는 쪽이 쓴다).

@@ -320,14 +320,15 @@ export class DesktopImport {
     const hookToken = crypto.randomBytes(24).toString('hex');
     const extra = b.branch ? b.branch.settingsExtra(id) : {};
     const settingsPath = writeSessionSettings({ file: path.join(cfg.sessionsDir, `${id}.json`), hookUrl: b.hookUrl, token: hookToken, sessionId: id, timeoutSec: cfg.hookTimeoutSec, ...extra });
-    const launch = { sessionId: id, settingsPath, permissionMode, model, effort, extraArgs: [], ...(b.plugin || {}) };
+    const lang = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; // P418: 가져온 대화도 판 세션이라 판 언어의 안내문·스킬
+    const launch = { sessionId: id, settingsPath, permissionMode, model, effort, extraArgs: [], ...(typeof b.pluginFor === 'function' ? b.pluginFor({ lang }) : b.plugin || {}) };
     const resumeArgv = buildResumeArgv({ claudeCommand: cfg.claudeCommand, ...launch });
     const now = Date.now();
     const rt = newRuntime({ kind: 'claude', hooked: true });
     rt.sleep = { at: now, by: 'import', convId: id };
     rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: now };
     if (summary) { rt.lastPrompt = summary.lastPrompt || null; rt.lastPromptAt = summary.lastPromptAt || null; rt.lastAnswer = summary.lastAnswer || null; rt.lastAnswerAt = summary.lastAnswerAt || null; rt.lastActivityAt = summary.lastAt || null; }
-    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: now, closedAt: null, seenAt: now, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: null, workspaceKey: ws.key, flavor: null, extraArgs: [] };
+    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: now, closedAt: null, seenAt: now, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: null, workspaceKey: ws.key, flavor: null, extraArgs: [], lang }; // P418: 띄울 때의 판 언어
     this.store.insertSession({ ...s, runtime: rt });
     b.sessions.set(id, s);
     const area = b.worktrees ? b.worktrees.areaOf(ws.key, cwd) : '';
