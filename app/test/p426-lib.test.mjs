@@ -101,21 +101,27 @@ test('P426 사전: 영어·한국어 열쇠가 같고 쓰는 열쇠가 모두 �
   }
 });
 
-test('P426 CSS 불변식: 그래프는 180px, 막대는 24px까지, 움직임 없음(옛 92px 납작 막대가 돌아오지 않게)', () => {
+test('P426 CSS 불변식: 붙은 기둥(사람이 고른 N2) — 각진 끝, 칸을 거의 다 채움, 1px 나눔 선, 그래프 높이, 움직임 없음', () => {
   const css = fs.readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
   const a = css.indexOf('/* P426:'), b = css.indexOf('/* P', a + 8);
   assert.ok(a > 0 && b > a);
   const blk = css.slice(a, b);
-  assert.match(blk, /\.mt-tok-plot \{[^}]*height: 180px/);
-  assert.match(blk, /\.mt-tok-col \{[^}]*width: min\(24px/);
-  assert.match(blk, /\.mt-tok-stack \{[^}]*gap: 2px/);
+  const rule = (sel) => { const m = new RegExp('\\n' + sel.replace(/[.*+?^$()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(blk); assert.ok(m, sel); return m[1]; };
+  assert.match(rule('.mt-tok-plot'), /height: (\d+)px/);
+  assert.ok(Number(/height: (\d+)px/.exec(rule('.mt-tok-plot'))[1]) >= 180, '옛 92px 납작 막대가 돌아오지 않게');
+  for (const sel of ['.mt-tok-col', '.mt-tok-stack', '.mt-tok-stack > i', '.mt-tok-slot', '.mt-tok-col.zero']) assert.doesNotMatch(rule(sel), /border-radius/, sel + ': 둥근 끝 없음(사람 원문 "동글동글한 막대가 불편")');
+  assert.match(rule('.mt-tok-col'), /width: calc\(100% - 2px\)/, '칸을 거의 다 채운다(1px 틈)');
+  assert.match(rule('.mt-tok-chart.few .mt-tok-col'), /width: calc\(100% - 10px\)/);
+  assert.match(rule('.mt-tok-stack > i + i'), /border-bottom: 1px solid/, '하네스 사이 1px 어두운 선');
+  assert.doesNotMatch(rule('.mt-tok-stack'), /gap/, '쌓은 칸 사이 빈 틈 없음');
   assert.doesNotMatch(blk, /animation|transition/, '움직임 없음(줄이기 설정과 상관없이)');
   assert.doesNotMatch(css, /\.mt-tok-daily \{[^}]*height: 92px/, '옛 납작 막대');
   assert.ok(a < css.indexOf('/* P502:'), 'P502 꼬리 검사 앞');
 });
 
-test('P426 막대 위 합계는 막대가 8개 이하일 때만(리드 go: A + C의 막대 위 값), 시안 고르개는 남지 않는다', () => {
+test('P426 그래프 틀: 오른쪽 눈금·평균선·범례·값 상자, 시안 고르개는 남지 않는다', () => {
   const src = fs.readFileSync(new URL('../src/renderer/Tokens.jsx', import.meta.url), 'utf8');
-  assert.match(src, /const labelled = n <= 8;/);
-  assert.doesNotMatch(src, /atrium\.p426\.variant|localStorage/);
+  for (const s of ['mt-tok-yaxis', 'tokens-avg', 'tokens-legend', 'tokens-tip', 'ArrowLeft', 'Escape']) assert.ok(src.includes(s), s);
+  assert.ok(src.indexOf('mt-tok-area') < src.indexOf('mt-tok-yaxis'), '눈금은 그래프 오른쪽');
+  assert.doesNotMatch(src, /atrium\.p426\.variant|localStorage|VARIANT/);
 });

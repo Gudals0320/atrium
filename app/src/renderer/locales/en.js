@@ -3746,6 +3746,7 @@ export default {
     peak: 'Peak {when} {v}',
     today: 'Today',
     range: '{from}–{to}',
+    avgLine: 'avg {v}',
     total: 'Total',
     plotLabel: 'Hover a bar or use ← → to read each value',
   },

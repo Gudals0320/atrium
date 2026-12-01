@@ -1,7 +1,7 @@
 // P426 창 시험: 설정 › 토큰 사용량 그래프(기본 기간 전체, 날·주·달 막대, 눈금·범례·칸마다 값). p415-tokens.mjs의 가짜 기록을 길게(P426_DAYS일, 기본 120) 늘렸다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p426, 48118, backend/.dev)만. 창의 원격 디버깅 포트 9599. 한 번에 한 창.
 // 실행(워크트리 뿌리): node app/test/e2e/p426-chart.mjs <fake|shots|stop> [round]   결과는 experiments/p426/<round>/(저장소 밖).
-//   shots: 기본 기간이 전체인지, 7일·30일·전체의 칸 수와 단위, 막대 높이가 합에 비례하는지, ←→ 키·마우스로 칸 값이 뜨는지 보고 ko·en 그림을 찍는다.
+//   shots: 기본 기간이 전체인지, 7일·30일·전체의 칸 수와 단위, 막대 높이가 합에 비례하는지, 붙은 기둥(각진 끝, 칸을 거의 채움)·평균선, ←→ 키·마우스로 칸 값이 뜨는지 보고 ko·en 그림을 찍는다.
 //   fake: 가짜 홈(backend/.dev/p426/home, 지어 낸 기록 8종: pi는 없음, dsh는 캐시 칸 없음)을 만들고 그것을 읽는 판을 띄운다.
 //   shots: 창으로 쪽을 열어 진행·중간 합·표·기간·히트율 "—"·쪽 닫기(tokens.close·60초 고침 멈춤)를 보고 ko·en 그림을 찍는다.
 //   real: 판을 실제 기록(ATRIUM_TOKENS=real, 읽기만)으로 다시 띄워 첫 집계·다음 고침 시간, 그동안 판 API 답 지연(주 스레드), worker CPU·힙 정점을 잰다(창 없음).
@@ -161,16 +161,15 @@ async function shots() {
         }
         for (const p of ['d7', 'd30', 'all']) {
           await page.click('[data-field=tokens-period] [data-period=' + p + ']'); await sleep(400);
-          const g = await page.evaluate(() => { const f = document.querySelector('[data-role=tokens-daily]'); if (!f) return null; const top = f.querySelector('.mt-tok-area').getBoundingClientRect().height; return { unit: f.dataset.unit, n: Number(f.dataset.bars), plotH: Math.round(f.querySelector('.mt-tok-plot').getBoundingClientRect().height), bars: [...f.querySelectorAll('.mt-tok-slot')].map((x) => [Number(x.dataset.total), x.querySelector('.mt-tok-col').getBoundingClientRect().height, x.querySelector('.mt-tok-col').getBoundingClientRect().width]), top, labels: [...f.querySelectorAll('.mt-tok-xaxis > span:not(.hide)')].map((x) => x.textContent) }; });
+          const g = await page.evaluate(() => { const f = document.querySelector('[data-role=tokens-daily]'); if (!f) return null; const top = f.querySelector('.mt-tok-area').getBoundingClientRect().height; return { unit: f.dataset.unit, n: Number(f.dataset.bars), plotH: Math.round(f.querySelector('.mt-tok-plot').getBoundingClientRect().height), bars: [...f.querySelectorAll('.mt-tok-slot')].map((x) => [Number(x.dataset.total), x.querySelector('.mt-tok-col').getBoundingClientRect().height, x.querySelector('.mt-tok-col').getBoundingClientRect().width, x.getBoundingClientRect().width, getComputedStyle(x.querySelector('.mt-tok-stack')).borderTopLeftRadius]), avg: !!f.querySelector('[data-role=tokens-avg]'), top, labels: [...f.querySelectorAll('.mt-tok-xaxis > span:not(.hide)')].map((x) => x.textContent) }; });
           if (lang === 'ko') {
             check(p + ': 칸 수와 단위', g && (p === 'd7' ? g.n === 7 && g.unit === 'day' : p === 'd30' ? g.n === 30 && g.unit === 'day' : g.unit === (SPAN <= 31 ? 'day' : SPAN <= 182 ? 'week' : 'month')), g && { unit: g.unit, n: g.n, labels: g.labels });
             const nz = g ? g.bars.filter((x) => x[0] > 0) : [];
             const ratio = nz.map((x) => x[1] / x[0]); const okProp = nz.length > 1 && ratio.every((r) => Math.abs(r / ratio[0] - 1) < 0.08 || false);
             check(p + ': 막대 높이가 합에 비례(3px 바닥 밖)', okProp || nz.filter((x) => x[1] > 6).every((x, i, arr) => Math.abs((x[1] / x[0]) / (arr[0][1] / arr[0][0]) - 1) < 0.08), nz.slice(0, 4));
-            check(p + ': 막대 폭은 24px 이하', g && g.bars.every((x) => x[2] <= 24.5), g && g.bars.slice(0, 2).map((x) => x[2]));
-            check(p + ': 그래프 높이 180px', g && g.plotH === 180, g && g.plotH);
-            const vals = await page.evaluate(() => document.querySelectorAll('[data-role=tokens-daily] .mt-tok-val').length);
-            check(p + ': 막대 위 합계는 8칸 이하에서만', g && (g.n <= 8 ? vals === g.bars.filter((x) => x[0] > 0).length : vals === 0), { n: g && g.n, vals });
+            check(p + ': 붙은 기둥(칸 폭 - 기둥 폭이 1px·8칸 이하 10px 안팎)', g && g.bars.every((x) => x[3] - x[2] <= (g.n <= 8 ? 10.5 : 2.5) && x[3] - x[2] >= 1.5), g && g.bars.slice(0, 2).map((x) => [x[2], x[3]]));
+            check(p + ': 각진 끝(둥글리지 않음)', g && g.bars.every((x) => x[4] === '0px'), g && g.bars[0][4]);
+            check(p + ': 그래프 높이 208px, 평균선', g && g.plotH === 208 && g.avg, g && [g.plotH, g.avg]);
             if (p === 'd7') check('7일: 빈 날(이틀 전)은 바닥 표시', g.bars.some((x) => x[0] === 0 && x[1] > 0 && x[1] <= 2.5), g.bars.map((x) => x[0]));
           }
           await shot(page, lang + '-' + p, { clip: await modalClip(page) });
@@ -194,6 +193,8 @@ async function shots() {
     call('settings.set', { key: 'language', value: 'ko' }); await sleep(500);
   } finally { await closeApp(app); }
 }
+
+
 
 async function stop() {
   try { for (const n of call('session.list').map((s) => s.name)) try { log(atrium('kill', n, '--yes')); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 100)); } } catch {}

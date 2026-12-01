@@ -3750,6 +3750,7 @@ export default {
     peak: '가장 많이 쓴 때 {when} {v}',
     today: '오늘',
     range: '{from}–{to}',
+    avgLine: '평균 {v}',
     total: '합계',
     plotLabel: '막대에 마우스를 올리거나 ←→ 키로 칸마다 값을 봅니다',
   },
