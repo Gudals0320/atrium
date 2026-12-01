@@ -111,10 +111,10 @@ test('P410 P421 판 언어와 다른 말의 카드면 할 일 정리 결과를 �
 // ---------- 판 흐름 ----------
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p410-'));
 const fakeTidy = (result) => ({ asked: [], on: () => true, ask(sid, text) { this.asked.push(text); return Promise.resolve(typeof result === 'function' ? result(text) : result); } });
-function board(tidy) {
+function board(tidy, lang = 'ko') { // P420: 카드 틀 낱말(…정하기·권장·열린 결정 n개)은 판 언어. 옛 단언은 한국어 판
   const dir = tmp();
   const store = new Store(path.join(dir, 'board.db'));
-  const b = { store, sessions: new Map(), bus: new EventEmitter(), api: { broadcast: () => {} }, log: () => {}, hooked: () => true, todoTidy: tidy };
+  const b = { store, sessions: new Map(), bus: new EventEmitter(), api: { broadcast: () => {} }, log: () => {}, hooked: () => true, todoTidy: tidy, boardLang: () => lang };
   const branch = { relIndex: () => ({ workParentOf: () => null }) };
   const decisions = new Decisions(b, branch, {});
   decisions.autoSetting = () => true;
@@ -190,6 +190,19 @@ test('P410 열린 자리가 모자라면 열린 결정 항목을 한 장으로 �
     const auto = t.open(s).filter((d) => d.auto);
     assert.deepEqual(auto.map((d) => d.question), ['개발 시작하기 — PLAN의 1번(원격 접속 방식 조사)부터', '열린 결정 2개 정하기: 원격 접속 방식 · 연락 메일']);
     assert.match(auto[1].why, /권장: 프록시 쪽/);
+  } finally { t.done(); }
+});
+test('P420 영어 판: 한국어 글의 열린 결정 카드도 틀 낱말은 영어(Decide·recommended·Decide n open items), 옮긴 이름은 그대로', async () => {
+  const t = board(null, 'en');
+  try {
+    const s = t.add('lead');
+    for (let i = 0; i < 8; i++) t.hand(s, '옛 실행 ' + i, 'do', 60_000);
+    t.start(s);
+    await t.end(s, A);
+    const auto = t.open(s).filter((d) => d.auto);
+    assert.deepEqual(auto.map((d) => d.question), ['개발 시작하기 — PLAN의 1번(원격 접속 방식 조사)부터', 'Decide 2 open items: 원격 접속 방식 · 연락 메일']);
+    assert.match(auto[1].why, /recommended: 프록시 쪽/);
+    assert.doesNotMatch(auto[1].why, /권장:/);
   } finally { t.done(); }
 });
 test('P410 decision_skip: 턴마다 한 줄, 글 없음(no_ask·same)', async () => {

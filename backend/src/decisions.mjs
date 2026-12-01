@@ -720,7 +720,7 @@ export class Decisions {
   }
   // 마지막 답에서 질문을 찾아 자동 카드를 만든다(규칙만) → 만든 첫 카드 | null
   autoAsk(s, text, since = 0, opts = {}) {
-    const made = this.autoCards(s, findAsks(typeof text === 'string' ? text : ''), { since, ...opts }); // P316: 여러 장
+    const made = this.autoCards(s, findAsks(typeof text === 'string' ? text : '', { lang: boardLang(this.b) }), { since, ...opts }); // P316: 여러 장. P420: 카드 틀 낱말은 판 언어
     return made && made.length ? made[0] : null;
   }
   // P316: 턴 끝의 자동 카드. 할 일 정리(todo-tidy.mjs)가 켜져 있고 예비 거르기를 통과하면 모델에 묻고, 실패하면 규칙으로 물러선다
@@ -738,7 +738,7 @@ export class Decisions {
       if (!r.skipped) this.b.store.addEvent(sid, 'decision_tidy', { ...ev, stale }); // P316: for-you-report.mjs가 센다(decision%)
       if (stale) return null;
       if (r.cards) return this.autoCards(s, r.cards, { since, tidy: true, turn: true });
-      return this.autoCards(s, findAsks(t), { since, tidy: false, fallback: r.fallback || null, turn: true });
+      return this.autoCards(s, findAsks(t, { lang: boardLang(this.b) }), { since, tidy: false, fallback: r.fallback || null, turn: true });
     }).catch((e) => { this.b.log('decision tidy error', e && e.stack); try { this.autoAsk(s, t, since, { turn: true, fallback: 'error' }); } catch {} return null; });
   }
   // P385: 이 세션에 이미 보이는 질문 → [{ question, options, why: ask | card }]. ask = 응답 필요 질문(훅 질문, OmO 기록의 열린 질문),
@@ -829,7 +829,7 @@ export class Decisions {
     // P410: 열린 자리가 모자라면 열린 결정 목록 항목(2개 이상)을 한 장으로 묶는다(auto-ask.mjs bundleOpen, 맥락에 항목마다 설명·권장)
     const grouped = want.filter((w) => w.group === 'open');
     if (grouped.length >= 2 && want.filter((w) => w.kind !== 'later').length > room) {
-      const b = bundleOpen(grouped, /[\uAC00-\uD7A3]/.test(grouped[0].question) ? 'ko' : 'en');
+      const b = bundleOpen(grouped, boardLang(this.b)); // P420: 묶음 카드 틀은 판 언어
       const at = want.indexOf(grouped[0]);
       for (let i = want.length - 1; i >= 0; i--) if (want[i].group === 'open') want.splice(i, 1);
       want.splice(Math.min(at, want.length), 0, { kind: 'decide', question: clip(oneLine(b.question), ASK_QUESTION_MAX), options: [], cmds: [], why: clip(oneLine(b.context), ASK_WHY_MAX), timing: null, cond: null });
