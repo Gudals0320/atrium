@@ -49,7 +49,7 @@ import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeClaude, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침
+import { probeCodex, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
 import { workspaceNames, workspaceCounts, elsewhereOf, pathKey } from './workspaces.mjs';
 import { migrateWorkspaces } from './migrate.mjs';
@@ -102,7 +102,7 @@ import { m, confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이스 지우기 판단
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
-import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
+import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
@@ -294,6 +294,7 @@ export class Backend {
       probe: cfg.usageProbe === false ? {} : {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
+        claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }), // P414
         balance: () => { const sr = findSecretRun(); return sr ? probeBalance({ secretRun: sr, grant: cfg.usageGrant || 'atrium-usage' }) : Promise.resolve(null); },
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
@@ -375,6 +376,7 @@ export class Backend {
       pressEnter: async (sid) => { const s = this.sessions.get(sid); if (s && s.paneId) await this.adapter.paneKeys(s.paneId, ['enter']); },
       drafts: this.draftIo(),
       recordSeen: (sid, text, since) => this.omoPromptSeen(sid, text, since), // P383: OmO 스티어링 제출 확인(세션 기록의 user 메시지)
+      pullHeld: (sid, text) => this.omoPullSteer(sid, text), // P417: 턴이 끝난 OmO 대기열에 갇힌 스티어링 꺼내기
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
@@ -397,6 +399,10 @@ export class Backend {
     this.queue.on('now', (r) => { this.store.addEvent(r.sessionId, 'delivery_now', r); this.log(`delivery now ${this.nameOf(r.sessionId)} ${r.deliveryId} (${r.state})${r.why ? ` blocked: ${r.why}` : ''}${r.n > 1 ? ` #${r.n}` : ''}`); }); // P172: 판에서 바로 보내기. P289: 앞서 못 넣은 까닭과 누른 수
     // P289: 스티어링을 지금 턴에 넣지 못한 까닭(바뀔 때만 온다). 끝내 못 넣으면 턴이 끝난 뒤 보통 보내기로 들어간다
     this.queue.on('steer_blocked', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_blocked', r); this.log(`delivery steer blocked ${this.nameOf(r.sessionId)} ${r.deliveryId}: ${r.why}${r.box ? ` (box ${r.box})` : ''}`); });
+    // P417: OmO에 넣은 스티어링이 턴이 끝난 뒤에도 그 세션 기록에 들어가지 않았다(OmO 대기열에 남았거나 입력이 제출되지 않음). 다시 넣지 않고 기록만 남긴다
+    this.queue.on('steer_held', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_held', r); this.log(`delivery steer held ${this.nameOf(r.sessionId)} ${r.deliveryId}: not in the session record ${Math.round(r.afterMs / 1000)}s after send (${r.accepted ? 'OmO accepted it, still in its queue' : 'no sign OmO took it'}${r.why ? `, ${r.why}` : ''}, state ${r.state || '-'})`); });
+    this.queue.on('steer_pull', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_pull', r); this.log(`delivery steer pull ${this.nameOf(r.sessionId)} ${r.deliveryId}: pulled the held steer back from the OmO queue and submitted it`); }); // P417
+    this.queue.on('steer_pulled', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_pulled', r); }); // P417: 꺼낸 글이 기록에 들어감
     this.queue.on('bg_only', (r) => { this.store.addEvent(r.sessionId, 'delivery_bg_only', r); this.log(`delivery bg-only ${this.nameOf(r.sessionId)} ${r.deliveryId}: turn ended, only background work runs → sent now`); }); // P240
     // P258: 미확인으로 끝난 전달이 늦게 제출됐다(압축 뒤 Claude Code가 쥐고 있던 글을 제출 등). 전달은 confirmed로 바뀌었다(delivery 이벤트)
     this.queue.on('late_confirm', (r) => { this.store.addEvent(r.sessionId, 'delivery_late_confirmed', r); this.log(`delivery late confirm ${this.nameOf(r.sessionId)} ${r.deliveryId} (${Math.round(r.afterMs / 1000)}s after unconfirmed)`); if (this.branch && this.branch.onLateConfirm) this.branch.onLateConfirm(r); });
@@ -404,7 +410,7 @@ export class Backend {
     this.queue.on('delivery', (d) => {
       this.store.addEvent(d.sessionId, 'delivery', d);
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
-      this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))) });
+      this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
       const s = this.sessions.get(d.sessionId);
       if (s && d.status === 'unconfirmed') s.draft = true; // P21: 보낸 글이 제출되지 않고 입력 칸에 남았을 수 있다(잠재우지 않는다)
       if (this.branch && ['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) this.branch.onDeliveryEnd(d); // P79: 하위 세션의 첫 요청이 들어가지 않았으면 부모에게
@@ -1531,11 +1537,32 @@ export class Backend {
     return true;
   }
   // P383: 판이 그 세션에 넣은 글이 세션 기록에 user 메시지로 들어갔나(OmO 스티어링 제출 확인). OmO가 아니면 null(대기열의 다른 확인 길)
+  // P417: user 메시지는 아직 없지만 보낸 뒤 OmO가 입력을 받았으면(생명 주기 humanInputRevision 오름) 'accepted'(OmO 스티어링 대기열)
   omoPromptSeen(sid, text, since) {
     const s = this.sessions.get(sid);
     if (!s || s.kind !== 'omo') return null;
     if (this.refreshOmoRecord(s)) this.broadcastSession(s, { cause: 'omo record' });
-    return promptInRecord(s._omoRec, text, since);
+    if (promptInRecord(s._omoRec, text, since)) return true;
+    return inputAcceptedSince(s._omoRec, since) ? 'accepted' : false;
+  }
+  kindOfDelivery(sid) { const s = this.sessions.get(sid); return (s && s.kind) || null; } // P417
+  // P417: 턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링(OmO가 받았지만 기록에 user 메시지가 없다)을 한 번 꺼낸다 → { sent } | { why, pulled? }.
+  //   입력 칸이 비었을 때만 Alt+Q(OmO Windows 키 app.message.dequeue: 대기열 글을 입력 칸으로 되돌린다. Alt+Up은 열린 질문 창 키)를 치고,
+  //   그 뒤 입력 칸이 보낸 글과 꼭 같을 때만 Enter. 아니면 더 치지 않는다(되돌아온 글은 입력 칸에 그대로 둔다). 실제 판 11-29: 마감으로 끊긴 턴 뒤 그 글이 다음 입력까지 갇혔다
+  async omoPullSteer(sid, text) {
+    const s = this.sessions.get(sid);
+    if (!s || s.kind !== 'omo' || !s.paneId) return { why: 'pull_error' };
+    const read = async () => { try { return omoInputBox(await this.adapter.readScreen(s.paneId, { source: 'visible' })); } catch { return null; } };
+    const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+    const b0 = await read();
+    if (!b0 || !b0.found || b0.text) return { why: 'held_box' };
+    await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, ['alt+q']));
+    let b1 = null;
+    for (let i = 0; i < 6; i++) { await sleep(250); b1 = await read(); if (b1 && b1.found && b1.text) break; }
+    if (!b1 || !b1.found || b1.clipped || b1.folded || flat(b1.text) !== flat(text)) return { why: 'held_mismatch', pulled: true };
+    if (s.lastUserInputAt && Date.now() - s.lastUserInputAt < (this.cfg.inputQuietMs ?? 3000)) return { why: 'user_typing', pulled: true };
+    await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, ['enter']));
+    return { sent: true };
   }
   // P383: 마지막 답 물러섬 전에 본다. 이 턴이 실패로 끝났나 → { type, message, via } | null
   turnFailure(s) {
@@ -2713,7 +2740,7 @@ export class Backend {
       'delivery.now': (p) => this.queue.sendNow(p.deliveryId),
       'delivery.reorder': (p) => this.queue.reorder(p.ids),
       // P106: active면 아직 끝나지 않은 전달 모두(창이 다시 열려도 막힌 전달을 보이고 취소할 수 있게)
-      'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId) })),
+      'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })),
       'session.kill': (p) => this.kill(p),
       'session.sdkStop': (p) => this.stopSdkTurn(p), // P363: SDK 세션 멈추기(프로세스 끊기)
       'session.answer': (p) => this.answer(p),
