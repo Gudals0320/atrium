@@ -1,7 +1,7 @@
 // P415: 토큰 사용량 쪽(설정 › 토큰 사용량)의 순수 함수. 값은 백엔드 tokens.get·tokens.updated(token-usage.mjs status())다.
 // 위 막대의 구독 사용량(lib/usage.js: 한도 %)과 다른 것이다(쓴 양). 단위 시험 app/test/p415-lib.test.mjs
 export const TOKEN_PERIODS = ['today', 'd7', 'd30', 'all'];
-export const DEFAULT_PERIOD = 'd7';
+export const DEFAULT_PERIOD = 'all'; // P426: 사람 원문 "전체를 기본값"
 export const REFRESH_MS = 60 * 1000; // 쪽이 열려 있는 동안 다시 묻는 간격(백엔드는 50초보다 새 값이면 다시 읽지 않는다)
 
 // 하네스 이름(판 카드의 이름과 같게. opencode는 카드 종류에 없어 여기서만)
@@ -55,19 +55,74 @@ export function idleKinds(st, period) {
   const shown = new Set(((periodOf(st, period) || {}).kinds || []).map((k) => k.kind));
   return Object.entries(src).filter(([k, s]) => s && s.status === 'ok' && !shown.has(k)).map(([k]) => k);
 }
-// 일별 막대: 기간이 오늘이면 없음. 7일은 마지막 7칸, 30일·전체는 30칸. → { days: [{ day, total, parts: [{ kind, v }] }], max }
+// 일별 막대: 기간이 오늘이면 없음. 7일은 마지막 7칸, 30일은 마지막 30칸, 전체는 기록이 있는 첫날부터(적어도 7칸).
+// → { days: [{ day, total, parts: [{ kind, v }] }], max }. 판이 30칸만 주던 옛 백엔드도 같은 셈(P426)
 export function dailyBars(st, period) {
   const d = st && st.view && st.view.daily;
   if (!d || !Array.isArray(d.days) || period === 'today') return null;
-  const n = period === 'd7' ? 7 : d.days.length;
-  const from = Math.max(0, d.days.length - n);
   const kinds = Object.keys(d.kinds || {});
+  const sumAt = (i) => kinds.reduce((a, k) => a + ((d.kinds[k] && d.kinds[k][i]) || 0), 0);
+  let n = period === 'd7' ? 7 : period === 'd30' ? 30 : d.days.length;
+  if (period === 'all') { let f = 0; while (f < d.days.length - 7 && !sumAt(f)) f++; n = d.days.length - f; }
+  const from = Math.max(0, d.days.length - n);
   const days = d.days.slice(from).map((day, i) => {
     const parts = kinds.map((k) => ({ kind: k, v: (d.kinds[k] && d.kinds[k][from + i]) || 0 })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
     return { day, total: parts.reduce((a, x) => a + x.v, 0), parts };
   });
   return { days, max: Math.max(0, ...days.map((x) => x.total)) };
 }
+
+// P426: 그래프 단위. 날이 31칸 이하면 날, 26주(182일) 이하면 주(월요일 시작), 그보다 길면 달
+export const unitFor = (n) => (n <= 31 ? 'day' : n <= 182 ? 'week' : 'month');
+const ymd = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null; };
+const iso = (d) => d.toISOString().slice(0, 10);
+// 그 날이 든 주의 월요일 'YYYY-MM-DD'
+export function weekOf(day) { const d = ymd(day); if (!d) return String(day || ''); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return iso(d); }
+// 날 칸들을 단위로 묶는다 → [{ key, from, to, days, total, parts }] (parts는 큰 것부터). 첫·끝 묶음은 기간 안의 날만 든다
+export function bucketBars(days, unit) {
+  const out = [];
+  for (const x of days) {
+    const key = unit === 'day' ? x.day : unit === 'week' ? weekOf(x.day) : String(x.day).slice(0, 7);
+    let b = out[out.length - 1];
+    if (!b || b.key !== key) { b = { key, from: x.day, to: x.day, days: 0, total: 0, by: {} }; out.push(b); }
+    b.to = x.day; b.days++; b.total += x.total;
+    for (const p of x.parts) b.by[p.kind] = (b.by[p.kind] || 0) + p.v;
+  }
+  return out.map(({ by, ...b }) => ({ ...b, parts: Object.entries(by).map(([kind, v]) => ({ kind, v })).sort((a, c) => c.v - a.v) }));
+}
+// 눈금: 0부터 깔끔한 수(1·2·2.5·5 × 10ⁿ)로 3~4칸, 맨 위 눈금이 가장 큰 막대 이상
+export function niceTicks(max, want = 3) {
+  if (!(max > 0)) return [0];
+  const raw = max / want, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw);
+  const n = Math.ceil(max / step - 1e-9);
+  return Array.from({ length: n + 1 }, (_, i) => Math.round(i * step * 1e6) / 1e6);
+}
+// 그래프 하나: { unit, bars, top, ticks, kinds(이 기간에 쓴 하네스, 합이 큰 차례), avg(칸당 평균, 오늘이 든 칸 제외 안 함), peak(가장 큰 칸) } | null
+export function chartOf(st, period) {
+  const b = dailyBars(st, period);
+  if (!b || !b.max) return null;
+  const unit = period === 'all' ? unitFor(b.days.length) : 'day';
+  const bars = bucketBars(b.days, unit);
+  const ticks = niceTicks(Math.max(...bars.map((x) => x.total)));
+  const by = {};
+  for (const x of bars) for (const p of x.parts) by[p.kind] = (by[p.kind] || 0) + p.v;
+  const kinds = Object.keys(by).sort((a, c) => by[c] - by[a]);
+  const total = bars.reduce((a, x) => a + x.total, 0);
+  const peak = bars.reduce((a, x) => (x.total > a.total ? x : a), bars[0]);
+  return { unit, bars, top: ticks[ticks.length - 1], ticks, kinds, avg: total / bars.length, peak };
+}
+// x축 이름을 몇 칸마다 붙일지: 날 7칸은 모두, 그 밖은 끝(오늘)에서 거꾸로 7칸·4칸·3칸마다처럼 8개 안팎
+export const labelEvery = (n, unit) => (n <= 8 ? 1 : unit === 'day' ? 7 : unit === 'month' ? (n <= 12 ? 1 : Math.ceil(n / 8)) : Math.ceil(n / 8));
+// 'YYYY-MM' → 달 이름(그 말의 짧은 꼴). 'YYYY-MM-DD'는 shortDay
+export function monthLabel(key, locale = 'en-US', withYear = false) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(key || ''));
+  if (!m) return String(key || '');
+  return new Date(Date.UTC(+m[1], +m[2] - 1, 15)).toLocaleDateString(locale, { timeZone: 'UTC', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
+}
+// 요일 짧은 이름('YYYY-MM-DD' → 월·Mon)
+export function weekdayOf(day, locale = 'en-US') { const d = ymd(day); return d ? d.toLocaleDateString(locale, { timeZone: 'UTC', weekday: 'short' }) : ''; }
+
 // 'YYYY-MM-DD' → 'M/D'
 export const shortDay = (day) => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(day || '')); return m ? Number(m[1]) + '/' + Number(m[2]) : String(day || ''); };
 // 하네스 합 안에서 그 모델의 몫(막대 너비 %)

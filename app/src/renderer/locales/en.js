@@ -3739,6 +3739,17 @@ export default {
   p423: {
     migrationMoveFailed: 'Could not move {n} files (kept in the old folder): {names}',
   },
+  // P426: token usage chart (day, week or month bars, ticks, legend, per-bar values)
+  p426: {
+    title: { day: 'Tokens per day', week: 'Tokens per week', month: 'Tokens per month' },
+    avg: { day: 'Daily average {v}', week: 'Weekly average {v}', month: 'Monthly average {v}' },
+    peak: 'Peak {when} {v}',
+    today: 'Today',
+    range: '{from}–{to}',
+    avgLine: 'avg {v}',
+    total: 'Total',
+    plotLabel: 'Hover a bar or use ← → to read each value',
+  },
   // P427: the board cannot read the unsent text in the input box exactly (several lines, a collapsed paste), so it waits instead of moving it aside (OmO)
   p427: {
     draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',

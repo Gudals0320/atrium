@@ -154,10 +154,11 @@ test('P415 기간(오늘·7일·30일·전체)과 일별 합', async () => {
     assert.deepEqual(pick(find(v, 'd30', 'claude')), [4, 23, 192, 1903, 54, 2]);
     assert.deepEqual(pick(find(v, 'all', 'claude')), [5, 24, 193, 1903, 54, 3]);
     assert.equal(find(v, 'today', 'codex', 'gpt-6-astra'), null, '90일 전 것은 전체에만');
-    assert.equal(v.daily.days.length, 30);
-    assert.equal(v.daily.days[29], dayOf(NOW), '일별은 옛날부터 오늘까지');
+    const L = v.daily.days.length;
+    assert.equal(L, 91, 'P426: 90일 전 기록이 있어 일별은 그날부터 오늘까지');
+    assert.equal(v.daily.days[L - 1], dayOf(NOW), '일별은 옛날부터 오늘까지');
     const todaySum = v.periods.today.total.sum;
-    assert.equal(Object.values(v.daily.kinds).reduce((a, arr) => a + arr[29], 0), todaySum, '일별 마지막 칸 = 오늘 합');
+    assert.equal(Object.values(v.daily.kinds).reduce((a, arr) => a + arr[L - 1], 0), todaySum, '일별 마지막 칸 = 오늘 합');
     assert.deepEqual(lastDays(NOW, 3).length, 3);
     // 종류는 합이 큰 차례, 모델도 합이 큰 차례
     const ks = v.periods.all.kinds.map((k) => k.total.sum);
