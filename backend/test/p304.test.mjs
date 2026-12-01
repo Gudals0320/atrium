@@ -1,6 +1,7 @@
 // P304 단위 시험: 리포별 목표·마일스톤 레인(atrium plan, 설계 v2). 연산 전부, 검증·상한, 레인과 관리자·느슨한 권한(관리자 아님 표시, 오케스트레이션 하위만 막힘), 가져오기·내보내기 왕복,
 // 바뀜 기록(최근 500줄), 방송(plan.changed), 판 API(사람은 HUMAN_OPS만), CLI 출력(설계 3.2 꼴)과 me 한 줄, 계약 9 그대로.
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p284 시험의 틀). herdr·hc와 claude 없이 돈다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -109,7 +110,7 @@ function runCli(args, env) {
     execFile(process.execPath, [path.join(HERE, '..', 'bin', 'atrium-child.mjs'), ...args], { env: { ...clean, ...env }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 }
-const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
+const envOf = (b, s) => ({ ATRIUM_LANG: 'ko' /* P513: 판이 세션 env에 넣는 세션 언어(이 시험의 세션은 ko) */, ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 
 
@@ -482,7 +483,7 @@ test('P304 계약과 안내: plan 동사, 계약 9 그대로, 허용 규칙, 판
   for (const c of ['atrium', 'mtask']) for (const a of ['Bash(' + c + ' plan)', 'Bash(' + c + ' plan *)', 'PowerShell(' + c + ' plan *)']) assert.ok(ATRIUM_ALLOW.includes(a), a);
   assert.doesNotMatch(BOARD_SYSTEM_PROMPT, /atrium plan/, '판 안내문에는 줄을 더하지 않는다');
   assert.match(boardSkill(), /## 리포의 목표·마일스톤\(레인\)/); assert.match(boardSkill(), /남의 레인은 읽기만/);
-  const h = (await runCli(['help', 'plan'], {})).stdout;
+  const h = (await runCli(['help', 'plan'], { ATRIUM_LANG: 'ko' })).stdout; // P513: 세션 env의 언어(ko). en 도움말은 p513 시험
   assert.equal(h.trim(), PLAN_HELP);
   assert.match((await runCli(['help', '--long'], {})).stdout, /atrium plan list/);
   assert.deepEqual(parsePlanArgs([]), { json: false, help: false, action: 'show', all: false });

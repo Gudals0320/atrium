@@ -1,5 +1,6 @@
 // P507 단위 시험: 사람 확인 요청(레인 개편 M3.7). 기준 칸 ready, atrium plan ready, userCriteria·critCheck 조건, 풀리는 때, 가져오기, 보기·소식, --from 기준 ID.
 // 고치기 전 plan.mjs·plan-cli.mjs·lane-drive 서명·글(test/fixtures/p507-before, 5d456c4f)과 견준다. 판 틀은 p503 시험과 같다(진짜 저장소·전달 대기열·Branch, 가짜 에이전트).
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -102,7 +103,7 @@ function runCli(args, env) {
     execFile(process.execPath, [path.join(HERE, '..', 'bin', 'atrium-child.mjs'), ...args], { env: { ...clean, ...env }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 }
-const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
+const envOf = (b, s) => ({ ATRIUM_LANG: 'ko' /* P513: 판이 세션 env에 넣는 세션 언어(이 시험의 세션은 ko) */, ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 import { PLAN, applyPlanOp, applyPlanOps, validatePlanDoc, planMarkdown, planSummary, userCriteria, findCrit, findItem, NOT_READY_TEXT, JUDGED_TEXT, HUMAN_OPS } from '../src/plan.mjs';
 import { parsePlanArgs, showLines, writeLines } from '../src/plan-cli.mjs';
@@ -177,7 +178,7 @@ test('P507 리드 c: 고치기 전에 만든 레인(focus 마일스톤의 사람
     assert.deepEqual([e.code, e.message], ['not_ready', NOT_READY_TEXT.en], '사람이 읽는 한 문장(판 언어, 이 판은 en)');
     assert.equal(findCrit(docOf(B, v.plan.planId), 'M3.c1').crit.state, 'open', '거절된 확인은 아무것도 바꾸지 않는다');
     const r = B.b.plans.verb(lead, { action: 'op', plan: v.plan.no, ops: [{ op: 'ready', id: 'M3.c1', note: '설정 › 봇 표를 본다' }] });
-    assert.match(r.log[0], /확인 요청: M3\.c1: 설정 › 봇 표를 본다/);
+    assert.match(r.log[0], /check requested: M3\.c1: 설정 › 봇 표를 본다/); // P513: 바뀜 기록 줄은 쓸 때의 판 언어(이 판은 en)
     assert.deepEqual((await listed(B, v.plan.planId)).map((c) => [c.id, c.note, c.ready.note, c.ready.by]), [['M3.c1', '설정 › 봇 표를 본다', '설정 › 봇 표를 본다', 'lead']], '요청한 것만(ready 객체도 plan.list 줄에)');
     await hop(B, v.plan.planId, { op: 'critCheck', id: 'M3.c1', ok: true });
     assert.equal(findCrit(docOf(B, v.plan.planId), 'M3.c1').crit.state, 'pass');
@@ -369,6 +370,7 @@ test('P507 C6 보기·소식: plan show·--md의 요청 전/확인 요청, 바�
   assert.throws(() => parsePlanArgs(['ready']), /기준 ID/);
   // 실제 판: 사람의 체크로 깨우는 글에 요청 전 구절, 요청한 뒤에는 없다. 바뀜 기록 줄
   const B = await board();
+  B.b.features = { settings: { get: () => ({ language: 'ko' }) } }; // P513: 바뀜 기록 줄(판 언어)과 깨우는 글(세션 ko)을 옛 한국어로 견준다
   try {
     const { lead, planId } = await lane(B);
     op(B, lead, [{ op: 'crit', code: 'M1', text: '화면', check: '본다', who: 'user' }]);

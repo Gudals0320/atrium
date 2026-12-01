@@ -240,7 +240,7 @@ test('K1: 하위 세션은 부모의 폴더·모델·노력 수준·권한 모�
   const r2 = await b.branch.spawnChild(lead, { name: 'w2', model: 'sonnet', role: '리뷰어', prompt: 'Reply with exactly: ok', wait: false });
   assert.equal(b.spawned[1].model, 'sonnet'); assert.equal(r2.role, '리뷰어');
   assert.equal(b.queued[0].sid, r2.sessionId); // P156: 첫 요청 앞에 관계 한 줄
-  assert.match(b.queued[0].text, /^\[Atrium 보드\] 관계: 너는 @lead의 하위 워커다\..*\n\nReply with exactly: ok$/s);
+  assert.match(b.queued[0].text, /^\[Atrium\] 관계: 너는 @lead의 하위 워커다\..*\n\nReply with exactly: ok$/s); // P513: 일 머리 [Atrium]
   // 요약: 깊이와 부모 이름
   const sum = b.branch.summaryExtra(b.sessions.get(r.sessionId)).branch;
   assert.equal(sum.depth, 2); assert.equal(sum.parentName, 'lead'); assert.equal(sum.role, '워커'); assert.equal(sum.child, true);

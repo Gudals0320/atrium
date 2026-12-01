@@ -1,5 +1,6 @@
 // P504 단위 시험: 레인 안내와 깨우기(레인 개편 M2.3). 진행 깨우기를 막는 카드 좁히기, 깨우는 글, 깨운 흔적, atrium guide lane,
 // 스킬 글·장부, 휴대폰 레인 카드(C10). 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p501 시험의 틀). 시간은 laneDrive 옵션으로 줄인다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -99,7 +99,7 @@ const units = (b) => b.store.db.prepare('SELECT * FROM work_units').all();
 const tries = (b) => b.store.db.prepare('SELECT * FROM unit_tries').all();
 const toParent = (b, p) => b.store.db.prepare('SELECT * FROM deliveries WHERE session_id = ? ORDER BY created_at').all(p.sessionId);
 const stopNotices = (b, p) => toParent(b, p).filter((d) => d.text.startsWith('[Atrium] 맡긴 일이 멈췄다'));
-const doneNotices = (b, p) => toParent(b, p).filter((d) => /^\[Atrium 보드\] @\S+가 일 u/.test(d.text));
+const doneNotices = (b, p) => toParent(b, p).filter((d) => /^\[Atrium\] @\S+가 일 u/.test(d.text)); // P513: done 알림 머리 [Atrium]
 const working = (s) => deriveState(s.rt).state === 'working';
 const ready = (s) => deriveState(s.rt).state === 'ready';
 const BOARD_LEN_P180 = limitOf('p181-board'); const HARNESS_LEN_P180 = limitOf('p181-harness'); // P387: 두 상한과 늘린 까닭(P180 1323·P248…P384)은 text-limits.mjs의 p181-board·p181-harness 줄

@@ -69,3 +69,17 @@ test('P513 C2: 영어 안내의 명령·플래그도 모두 실제로 풀린다(
   }
   for (const w of ['crit', 'pass', 'fail', 'block', 'reopen', 'ready']) assert.ok(cmds.some((c) => argv(c)[2] === w), w);
 });
+
+test('P513 C2: atrium plan 도움말·md·기준 낱말의 en 글에 한글이 없고, ko 도움말은 고치기 전 글이다', async () => {
+  const { PLAN_HELPS } = await import('../src/plan-cli.mjs');
+  const PL = await import('../src/plan.mjs');
+  assert.ok(!HANGUL.test(PLAN_HELPS.en)); assert.equal(PLAN_HELPS.en.split('\n').length, PLAN_HELPS.ko.split('\n').length, '줄마다 옮겼다');
+  assert.match(PLAN_HELPS.en, /ms <code> --done --why/);
+  const doc = PL.applyPlanOps(PL.emptyPlan(), [{ op: 'ms', code: 'M1', title: 'one' }, { op: 'crit', code: 'M1', text: 't', check: 'c', who: 'user' }, { op: 'itemAdd', ms: 'M1', text: 'x', who: 'user' }], { lang: 'en', logLang: 'en' });
+  assert.ok(doc.log.every((l) => !HANGUL.test(l.summary)), JSON.stringify(doc.log));
+  const md = PL.planMarkdown(doc.doc, { name: 'repo · lane', lang: 'en' });
+  assert.ok(!HANGUL.test(md), md);
+  assert.equal(PL.critLabel({ who: 'user', state: 'open' }, 'en'), 'open·not asked yet');
+  assert.throws(() => PL.validatePlanDoc('[]', 'en'), /^Error: The plan is a JSON object/);
+  assert.throws(() => PL.applyPlanOps(doc.doc, [{ op: 'nope' }], { lang: 'en' }), /^Error: Unknown plan operation: nope$/);
+});

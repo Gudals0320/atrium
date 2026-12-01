@@ -3,6 +3,7 @@
 // C7: 붙잡아 둔 일에 이음이 있어도 시도는 한 번(P369), 레인 갈고리는 pump·세션 방송·대기열을 부르지 않는다, 사람 알림(P306)은 그대로.
 // C2~C5: 합침은 판이 확인한 ok만, 거절, 항목 여럿·일 여럿·다시 엶, 실패·끊김. 지시 3·6·7: 항목 ID 바뀜·고아 이음, 워크트리 done은 곧바로 병합 중, 다른 워크스페이스 하위.
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p304 시험의 틀). herdr·hc와 claude 없이 돈다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -111,7 +112,7 @@ function runCli(args, env) {
     execFile(process.execPath, [path.join(HERE, '..', 'bin', 'atrium-child.mjs'), ...args], { env: { ...clean, ...env }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, stdout, stderr }));
   });
 }
-const envOf = (b, s) => ({ ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
+const envOf = (b, s) => ({ ATRIUM_LANG: 'ko' /* P513: 판이 세션 env에 넣는 세션 언어(이 시험의 세션은 ko) */, ATRIUM_PORT: String(b.cfg.port), ATRIUM_SESSION_ID: s.sessionId, ATRIUM_SESSION_TOKEN: b.branch.token(s.sessionId), ATRIUM_TERMINAL_SESSION: b.cfg.terminalSession });
 
 
 

@@ -1,6 +1,7 @@
 // P501 단위 시험: 판이 레인 관리자를 깨운다(lane-drive.mjs). 진행 깨우기(사람의 바뀜·확인된 합침), 깨우지 않는 때, 멈춤 재촉·멈춤 알림, 안전망,
 // 판이 깨운 것은 진행이 아님, 관리자 없음 카드, 끈 레인·옛 DB 그대로, 다시 켜도 같음, 옛 사고(P369·P306) 불변식, 레인 카드(openAll·guard.act).
 // 진짜 저장소·전달 대기열·Branch, 가짜 에이전트(p306 시험의 틀). herdr·hc와 claude 없이 돈다. 시간은 laneDrive 옵션으로 줄인다.
+import './lang-ko.mjs'; // P513: 옛 한국어 단언은 ko 세션 env로(맨 먼저)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
