@@ -4,6 +4,8 @@
 //   node app/test/e2e/p273-readme-shots.mjs shoot      장면 여섯(board, session-map, dock, sidebar, remote, phone)을 experiments/p273/에 찍는다
 //   node app/test/e2e/p273-readme-shots.mjs publish    1MiB 아래인지 확인해 .github/images/로 옮긴다
 //   node app/test/e2e/p273-readme-shots.mjs clean      세션·터미널 서버(이 판만)·백엔드·데모 폴더·데이터 폴더를 정리한다
+// P431: 실제 계정 정보가 그림에 남지 않게 한다. 데모 Claude 세션의 사용자 상태 줄은 모델 이름·비용만 찍는 데모 명령(ATRIUM_CLAUDE_USER_SETTINGS)이고,
+//   Claude Code 시작 배너의 요금제 이름 같은 계정 글은 찍기 직전 창 안 xterm 칸을 지운다(readme-mask.mjs). 지운 자리는 출력 폴더 mask.json에 남는다
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -52,6 +54,7 @@ const ENV = {
   P49_FAKE_TS_PORT: String(PORT),
   ATRIUM_WEB_HOSTS: `${PC}:${SIM},localhost:${SIM}`,
   MT_E2E_OUT: OUT_NAME,
+  ATRIUM_CLAUDE_USER_SETTINGS: path.join(DEV, 'demo-claude-settings.json'), // P431: 판이 이어 부르는 사용자 상태 줄을 데모 명령으로(실제 사용률을 찍지 않는다)
   LANG: 'en_US.UTF-8',
   LC_ALL: 'en_US.UTF-8',
 };
@@ -59,6 +62,16 @@ Object.assign(process.env, ENV);
 for (const d of [OUT, ENV.ATRIUM_CLAUDE_PROJECTS, ENV.ATRIUM_CLAUDE_SESSIONS, ENV.ATRIUM_CODEX_HOME, ENV.ATRIUM_AGY_HOME]) {
   fs.mkdirSync(d, { recursive: true });
 }
+const { demoStatusLineSource, demoUserSettings, maskAccount } = await import('./readme-mask.mjs');
+const DEMO_STATUSLINE = path.join(DEV, 'demo-statusline.cjs'); // backend 아래라 .cjs(backend는 type: module)
+// seed·shoot 처음에 쓴다(run은 clean이 먼저 지운다). 판의 상태 줄 명령이 부를 때마다 이 파일을 읽는다
+const writeDemoSettings = () => {
+  fs.writeFileSync(DEMO_STATUSLINE, demoStatusLineSource());
+  fs.writeFileSync(ENV.ATRIUM_CLAUDE_USER_SETTINGS, JSON.stringify(demoUserSettings(process.execPath, DEMO_STATUSLINE), null, 2) + '\n');
+};
+const MASKED = []; // 장면마다 지운 자리(mask.json)
+const names = () => { try { return Object.fromEntries(sessionList().map((s) => [s.sessionId, s.name])); } catch { return {}; } };
+const mask = async (pg, scene) => { const r = await maskAccount(pg, scene, { names: names() }); MASKED.push(r); log('계정 글 덮음', scene, r.masked.length); return r; };
 
 const { assertTestBoard } = await import('./p9-guard.mjs');
 assertTestBoard(ENV, { root: DEV });
@@ -159,6 +172,7 @@ const waitSess = (name, states, ms = 180000) => until(() => {
 // ---------- seed ----------
 const EN = 'Reply in concise English (2 lines max).';
 async function seed() {
+  writeDemoSettings();
   makeDemoDirs();
   log('데모 폴더 생성', DEMO);
   log('백엔드 시작', atrium('backend', 'start').trim().slice(0, 200));
@@ -528,6 +542,7 @@ async function openPairedDesktop(browser, base, { width = W, height = H, dpr = 2
 }
 
 async function shoot() {
+  writeDemoSettings();
   const only = (process.argv[3] || '').split(',').filter(Boolean);
   const want = (n) => !only.length || only.includes(n);
   log('백엔드 확인', atrium('backend', 'start').trim().slice(0, 200));
@@ -561,6 +576,7 @@ async function shoot() {
         // 백엔드에서 실제 usage.updated가 끼어들어 가짜 사용량을 덮지 않도록 찍기 직전 한 번 더 고정한다
         await page.evaluate((u) => window.__mt.api.emit('usage.updated', u), makeFakeUsage());
         await sleep(150);
+        await mask(page, name);
         const file = path.join(OUT, `${name}.png`);
         await page.screenshot({ path: file });
         let size = fs.statSync(file).size;
@@ -568,6 +584,7 @@ async function shoot() {
           log(`${name}.png ${(size / 1024).toFixed(0)} KiB → DPR 1.5로 다시 찍음`);
           await cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1.5, mobile: false });
           await sleep(500);
+          await mask(page, name + '@1.5');
           await page.screenshot({ path: file });
           size = fs.statSync(file).size;
           await cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -781,6 +798,7 @@ async function shoot() {
       await web.mouse.move(880, 120);
       await sleep(600);
       const inner = path.join(OUT, 'remote-inner.png');
+      await mask(web, 'remote');
       await web.screenshot({ path: inner });
       await frameLaptop(browser, inner, `https://${PC_DISPLAY}/`, path.join(OUT, 'remote.png'));
       await bctx.close();
@@ -824,6 +842,7 @@ async function shoot() {
       await pg.evaluate((u) => window.__mt.api.emit('usage.updated', u), makeFakeUsage());
       await sleep(800);
       const rawPhone = path.join(OUT, 'phone-inner.png');
+      await mask(pg, 'phone');
       await pg.screenshot({ path: rawPhone });
       await framePhone(browser, rawPhone, path.join(OUT, 'phone.png'));
       await pctx.close();
@@ -831,6 +850,7 @@ async function shoot() {
   } finally {
     await browser.close().catch(() => {});
     sim.close && sim.close();
+    if (MASKED.length) fs.writeFileSync(path.join(OUT, 'mask.json'), JSON.stringify(MASKED, null, 2) + '\n');
   }
 }
 
@@ -930,7 +950,7 @@ async function clean() {
   }
   await sleep(1000);
   if (fs.existsSync(DEMO)) { fs.rmSync(DEMO, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); log('지움', DEMO); }
-  for (const d of [ENV.ATRIUM_DATA_DIR, ENV.ATRIUM_APP_USERDATA, ENV.ATRIUM_CLAUDE_PROJECTS, ENV.ATRIUM_CLAUDE_SESSIONS, ENV.ATRIUM_CODEX_HOME, ENV.ATRIUM_AGY_HOME]) {
+  for (const d of [ENV.ATRIUM_DATA_DIR, ENV.ATRIUM_APP_USERDATA, ENV.ATRIUM_CLAUDE_PROJECTS, ENV.ATRIUM_CLAUDE_SESSIONS, ENV.ATRIUM_CODEX_HOME, ENV.ATRIUM_AGY_HOME, ENV.ATRIUM_CLAUDE_USER_SETTINGS, DEMO_STATUSLINE]) {
     if (fs.existsSync(d)) { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }); log('지움', path.relative(REPO, d)); }
   }
   const hcDir = path.join(process.env.LOCALAPPDATA || '', 'herdr-core', SESSION);
