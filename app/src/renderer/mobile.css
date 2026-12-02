@@ -433,3 +433,6 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-gone-card .gone-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
 .mt-mp-gone-card .gone-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-mp-gone-card .gone-state { color: var(--dim); font-size: 0.8125rem; }
+
+/* P438: 자리표의 [되돌리기][지금 보내기]는 한 묶음으로 오른쪽에(좁으면 묶음째 다음 줄, 순서 그대로) */
+.mt-mp-gone-card .gone-btns { display: flex; gap: 8px; margin-left: auto; flex: none; }

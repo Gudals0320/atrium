@@ -3813,6 +3813,11 @@ export default {
       note: 'from Codex. Includes other devices and other tools on the same login (OmO, Hermes), so it is not added to the totals above',
     },
   },
+  // P438: Send now on a finished to-do card's placeholder (right of Undo)
+  p438: {
+    sending: 'Sending',
+    sendTitle: 'Send the held answers for this session now as one message. Once sent, they cannot be undone',
+  },
   // P436: 받는 이 없이 보낸 글(판 가운데 세션으로)
   cmdPick: {
     sentCentre: 'Sent to @{name}, the session in the middle of the board.',
