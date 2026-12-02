@@ -34,6 +34,7 @@ export function deliveryText(d) {
   if (d.reason === 'typed') return t('delivery.withReason', { base, reason: t(omo ? 'p417.typedOmo' : 'typeNow.typed') }); // P90: 일하는 중에 Claude Code 대기 메시지로 넣었다
   if (d.reason === 'now' || d.reason === 'now_typed') return t('delivery.withReason', { base, reason: t(d.reason === 'now' ? 'deliveryQueue.sentNow' : omo ? 'p417.sentNowTypedOmo' : 'deliveryQueue.sentNowTyped') }); // P172: 대기열에서 바로 보냄
   if (omo && d.typed && d.status === 'confirmed' && (d.reason === 'record' || d.reason === 'term working')) return t('delivery.withReason', { base, reason: t('p417.typedOmo') }); // P417: 기록·터미널로 확인된 OmO 스티어링
+  if (d.reason === 'record_missing' || d.reason === 'omo_held') return t('delivery.withReason', { base, reason: t('p434.' + d.reason) }); // P434: OmO 기록에 끝내 들어가지 않은 글(보낸 세션에 알림)
   if (d.reason === 'steer_held') { const w = heldWhyText(d.steerWhy); return t('delivery.withReason', { base, reason: w ? t('p417.held', { why: w }) : t('p417.heldPlain') }); } // P417
   if (d.reason === 'draft') return t('delivery.withReason', { base, reason: t(d.draftWhy === 'inexact' ? 'p427.draftInexact' : 'typeNow.draft') }); // P427: 판이 정확히 모르는 글이라 비키지 않고 기다림 // P141(#17): 보내는 중(sending)에도 원문 까닭 대신 사전 글
   if (d.reason === 'loop_dropped') return t('delivery.withReason', { base, reason: t('cmdHead.oldHoldDropped') }); // P249: 옛 흐름에 붙잡혔던 전달(다시 뜰 때 취소). P274: 글을 보통 말로

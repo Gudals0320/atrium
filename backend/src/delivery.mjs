@@ -95,6 +95,10 @@ export function steerBlock(s, hooked = s ? s.hooked !== false : false) {
 //   held_mismatch(꺼낸 뒤 입력 칸이 보낸 글과 꼭 같지 않아 Enter를 치지 않음), pull_unseen(Enter를 쳤지만 기록에 들어가지 않음), pull_error, user_typing(턴이 끝난 뒤 사람이 그 터미널에 쳤음) = HELD_WHYS
 export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box'];
 export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing']; // P417(창 lib/labels.js HELD_WHYS와 같다)
+// P434: 기록으로만 확인하는 OmO(recordOnly)에 넣은 글이 기록에 끝내 들어가지 않아 확인 못 함으로 끝난 까닭. 보낸 세션에 알린다(branch.mjs senderLost, 창 lib/labels.js)
+//   record_missing: OmO가 받았다는 기록(입력 번호)도 user 메시지도 없이 확인 기한(submitConfirmMs)이 지났다(실제 판 12-02: OmO 자체 턴 시작과 겹친 Enter의 글이 사라졌다)
+//   omo_held: OmO가 받아 쥐었지만 user 메시지로 내지 않았고, 쉼에서 한 번 꺼내기(P417)도 못 했거나 큰 상한(deliveryLongWaitMs)이 지났다
+export const RECORD_LOST = new Set(['record_missing', 'omo_held']);
 export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs = 3000 } = {}) {
   const v = view || {};
   if (v.closed || !v.termConnected) return 'term_disconnected';
@@ -128,7 +132,7 @@ export class DeliveryQueue extends EventEmitter {
   //   손쓰기로 세지 않고 다시 본다(submitLooks번까지). 입력 칸에 보낸 글이 남았으면 submitEnterMs 뒤에 Enter, 다시 보내기는 submitRetryMs 뒤에만
   // P128: drafts = { aside(sid, d) → { state: 'clear'|'moved'|'keep', held?, why? }, back(sid, held, d) → { result, why? } }(draft-aside.mjs draftMover).
   //   보내기 직전에 입력 칸에 쓰다 만 글이 있으면 비키고(moved), 지시가 끝나면(확인·확인 못 함·실패·취소) 되돌린다. 비우지 못하면(keep, P139) 'draft'로 기다리며 draftLookMs마다 다시 본다
-  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null }) {
+  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null }) {
     super();
     this.store = store; this.cfg = cfg; this.view = view; this.send = send; this.inspect = inspect; this.pressEnter = pressEnter; this.drafts = drafts;
     this.recordSeen = recordSeen; // P383: (sessionId, 글, 보낸 시각) → 하네스 기록에 그 글이 user 메시지로 들어갔나(OmO). 없으면 null. P417: true(user 메시지) | 'accepted'(OmO가 입력을 받음) | false | null(OmO 아님)
@@ -136,6 +140,10 @@ export class DeliveryQueue extends EventEmitter {
     this.late = new Map(); // P258: sessionId → 미확인으로 끝난 전달들(늦은 확인을 기다린다, lateUntil까지)
     this.pullHeld = pullHeld; // P417: (sessionId, 글) → { sent } | { why, pulled? }. 턴이 끝난 OmO 대기열에 갇힌 스티어링을 입력 칸으로 꺼내 제출한다(backend.omoPullSteer)
     this.held = new Map(); // P417: deliveryId → { d, at, idleAt } 확인됐지만 OmO 기록에 아직 user 메시지가 없는 스티어링
+    // P434: (sessionId) → 이 세션에 넣은 글은 세션 기록의 user 메시지로만 확인한다(기록을 읽는 OmO). 터미널 working은 확인이 아니다:
+    //   OmO는 쉼 뒤 0.1~1초 안에 스스로 턴을 연다(ulw-execute 이어가기·goal). 실제 판 12-02에 판의 Enter가 그 턴 시작 순간에 닿은 글 셋이
+    //   'term working'으로 확인됐지만 하나는 OmO가 3.5시간 쥐었다 냈고 둘은 기록에 끝내 없었다. 없으면 null(지금 길)
+    this.recordOnly = recordOnly;
     for (const d of store.activeDeliveries()) {
       // 백엔드가 보내는 중에 꺼졌다면 들어갔는지 모른다 → sent로 보고 확인을 기다린다(C2에서 대화 기록으로 맞춘다)
       // sentAt이 없으면 확인 기한을 셀 수 없어 영영 sent로 남는다 → 복구 시각을 넣는다(이슈 #1-1)
@@ -282,6 +290,7 @@ export class DeliveryQueue extends EventEmitter {
     const d = this._head(sessionId);
     if (d && d.status === 'sending') { d.workingSeen = true; return null; } // agent.prompt 응답보다 working이 먼저 왔다
     if (!d || d.status !== 'sent') return null;
+    if (this._isRecordOnly(d)) { d.workingSeen = true; return null; } // P434: 그 working은 OmO 자체 턴일 수 있다. 기록(pump)이 확인한다
     if (this._screenConfirms(d)) { d.workingSeen = true; this._checkScreen(d); return null; } // P184: Codex는 화면으로 본 뒤에만
     this._set(d, 'confirmed', 'term working', { confirmedAt: Date.now() });
     setImmediate(() => this.pump());
@@ -433,9 +442,10 @@ export class DeliveryQueue extends EventEmitter {
           let seen = false; try { seen = this.recordSeen(sid, d.text, d.sentAt); } catch { seen = false; }
           // P417: 'accepted' = OmO가 그 입력을 받았다(일하는 중이면 OmO 스티어링 대기열. user 메시지는 지금 도는 도구 호출이 끝난 뒤 생긴다).
           //   일하는 중에 넣은 글(typed)만 그것으로 확인한다: 받은 글을 확인 못 함으로 붙잡아 두면 그 세션의 뒤 글(다음 스티어링)이 그 도구 호출이 끝날 때까지 막힌다
-          if (seen === 'accepted' && !d.typed) seen = false;
+          if (seen === 'accepted' && !d.typed) { if (!d.acceptedAt && this._isRecordOnly(d)) { d.acceptedAt = now; this.emit('record_held', { deliveryId: d.deliveryId, sessionId: sid, afterMs: now - d.sentAt }); } seen = false; } // P434: OmO가 받아 쥐었다(아직 user 메시지가 아니다)
           if (seen) { this._set(d, 'confirmed', 'record', { confirmedAt: now }); setImmediate(() => this.pump()); continue; }
         }
+        if (this._isRecordOnly(d)) { this._recordWait(d, sid, now); continue; } // P434: 기록으로만 확인한다. 그동안 이 세션의 뒤 글은 판 대기열에서 기다린다
         // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
         if (this._screenConfirms(d) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
         const last = d.triedAt || d.sentAt;
@@ -522,6 +532,7 @@ export class DeliveryQueue extends EventEmitter {
       if (v && riskyKind(v.kind)) { const t = dropRiskyWords(d.text); if (t !== d.text) { d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); } }
     }
     d.workingSeen = false; // 앞 시도(실패) 중의 working 신호를 이 시도의 확인으로 쓰지 않는다(이슈 #1-3)
+    d.recordOnly = undefined; this._isRecordOnly(d); // P434: 보낼 때 정한다(그 세션 기록을 읽을 수 있는가)
     d.typed = typed; // P90: Claude Code 대기 메시지로 넣었다(전달 기록의 이유 'typed')
     if (typed) d.steerWhy = null; // P289: 지금 턴에 넣었다. 못 넣던 까닭은 지운다(턴 끝에 보통 보내기로 들어가면 남겨 둔다: 기록에서 왜 늦었는지 보인다)
     // P106: 앞 시도를 터미널이 받지 않았으면(물러남 중) 다시 보내기는 조용히 한다. 시도 수만 세고 이벤트는 쓰지 않는다(처음 한 번과 까닭이 바뀔 때만)
@@ -535,7 +546,7 @@ export class DeliveryQueue extends EventEmitter {
       await this.send(d.sessionId, d.text);
       if (d.status === 'sending') { this._clearRefusal(d); this._set(d, 'sent', typed ? 'typed' : null, { sentAt: Date.now() }); }
       else if (d.status === 'cancelled') this.emit('late', { deliveryId: d.deliveryId, sessionId: d.sessionId }); // P106: 취소한 뒤에 이 시도가 들어갔다(cancelWaitMs보다 오래 걸린 시도)
-      if (d.workingSeen && d.status === 'sent') { if (this._screenConfirms(d)) this._checkScreen(d); else this._set(d, 'confirmed', 'term working', { confirmedAt: Date.now() }); }
+      if (d.workingSeen && d.status === 'sent' && !this._isRecordOnly(d)) { if (this._screenConfirms(d)) this._checkScreen(d); else this._set(d, 'confirmed', 'term working', { confirmedAt: Date.now() }); } // P434: 기록으로만 확인하는 OmO는 working으로 확인하지 않는다
     } catch (e) {
       // 그사이 hook 등으로 confirmed가 되었거나 상태가 바뀌었으면 늦은 오류로 되돌리지 않는다(이슈 #1-2)
       if (d.status !== 'sending' || !this.items.has(d.deliveryId)) return;
@@ -668,6 +679,61 @@ export class DeliveryQueue extends EventEmitter {
   }
 
   _heldMs() { return this.cfg.heldGraceMs ?? 15000; }
+  // P434: 이 전달을 기록으로만 확인하는가(보낼 때 한 번 정해 둔다. 백엔드가 다시 떠 되살린 전달은 처음 볼 때)
+  _isRecordOnly(d) {
+    if (d.recordOnly === undefined) { let r = false; try { r = !!(this.recordOnly && this.recordOnly(d.sessionId)); } catch { r = false; } d.recordOnly = r; }
+    return d.recordOnly;
+  }
+  // P434: 기록으로만 확인하는 OmO에 넣은 글(sent)이 아직 user 메시지가 아니다. 다시 치지 않는다(OmO가 쥐고 있으면 두 번 들어간다).
+  //   - OmO가 받아 쥐었다(acceptedAt, 입력 번호 오름): 일하는 동안은 기다린다(뒤 글도 판 대기열에서 기다린다). 쉼(ready·error)이 heldGraceMs 이어지면
+  //     한 번 꺼낸다(P417 pullHeld: 빈 입력 칸에서 Alt+Q, 칸이 보낸 글과 꼭 같을 때만 Enter). 못 꺼내거나 꺼낸 뒤에도 없거나 큰 상한이 지나면 unconfirmed('omo_held')
+  //   - 받았다는 기록이 없다: 입력 칸에 보낸 글이 그대로 남았으면 Enter만(다시 치기 아님, OmO는 일하는 중 Enter가 스티어링 대기열). 그 밖에는 확인 기한
+  //     (submitConfirmMs) 뒤 unconfirmed('record_missing')로 끝내 대기열을 푼다. 늦게 기록에 들어가면 늦은 확인(late)이 된다
+  _recordWait(d, sid, now) {
+    const v = this.view(sid, d) || {};
+    if (v.closed) { this._set(d, 'failed', 'session closed'); return; }
+    if (d.acceptedAt) {
+      if (now - (d.sentAt || now) > (this.cfg.deliveryLongWaitMs ?? 12 * 3600000)) { this._recordLost(d, 'omo_held', null); return; }
+      if (d.pulling) return;
+      if (v.state !== 'ready' && v.state !== 'error') { d.idleAt = 0; return; } // 일하는 중·질문 중·잠듦: 기다린다
+      if (!d.idleAt) d.idleAt = now;
+      if (d.pulledAt) { if (now - d.pulledAt >= this._heldMs()) this._recordLost(d, 'omo_held', 'pull_unseen'); return; }
+      if (now - d.idleAt < this._heldMs()) return;
+      if (!this.pullHeld) { this._recordLost(d, 'omo_held', null); return; }
+      if (v.lastUserInputAt && v.lastUserInputAt >= d.idleAt) { this._recordLost(d, 'omo_held', 'user_typing'); return; }
+      d.pulling = true; // 전달마다 한 번
+      Promise.resolve().then(() => this.pullHeld(d.sessionId, d.text)).then((res) => {
+        d.pulling = false;
+        if (d.status !== 'sent') return;
+        if (res && res.sent) { d.pulledAt = Date.now(); this.emit('steer_pull', { deliveryId: d.deliveryId, sessionId: d.sessionId, result: 'sent' }); }
+        else this._recordLost(d, 'omo_held', (res && res.why) || 'pull_error');
+      }, () => { d.pulling = false; if (d.status === 'sent') this._recordLost(d, 'omo_held', 'pull_error'); });
+      return;
+    }
+    const last = d.triedAt || d.sentAt;
+    if (this.inspect && this.pressEnter && !d.recovering && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs())) { this._recordEnter(d); return; }
+    if (now - last > this.cfg.submitConfirmMs) this._recordLost(d, 'record_missing', null);
+  }
+  // P434: 입력 칸에 보낸 글이 그대로면 Enter만 누른다(사람이 치는 중이면 누르지 않는다). 손쓰기 수만 센다
+  async _recordEnter(d) {
+    d.recovering = true;
+    let action = 'none', box = null;
+    try {
+      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      if (d.status !== 'sent') return;
+      box = look ? look.box : 'unknown';
+      const v = this.view(d.sessionId, d) || {};
+      if (box === 'ours' && !(v.lastUserInputAt && Date.now() - v.lastUserInputAt < this.cfg.inputQuietMs)) { await this.pressEnter(d.sessionId); action = 'enter'; }
+    } catch { action = 'error'; } finally {
+      d.recoveries = (d.recoveries || 0) + 1; d.triedAt = Date.now(); d.recovering = false;
+      this.emit('recover', { deliveryId: d.deliveryId, sessionId: d.sessionId, action, box, n: d.recoveries, via: 'record' });
+    }
+  }
+  _recordLost(d, reason, why) {
+    d.steerWhy = why || null;
+    this.emit('record_lost', { deliveryId: d.deliveryId, sessionId: d.sessionId, reason, why: why || null, accepted: !!d.acceptedAt, afterMs: Date.now() - (d.sentAt || d.createdAt) });
+    this._set(d, 'unconfirmed', reason);
+  }
   // P417: 갇힌 OmO 스티어링을 꺼내지 못했다(또는 꺼내지 않았다). 다시 넣지 않고 까닭(steerWhy)을 남겨 확인 못 함으로 보인다(늦게 기록에 들어가면 늦은 확인)
   _heldFail(d, why, r = 'accepted', pulled = false, err = null) {
     this.held.delete(d.deliveryId); d.heldDone = true;

@@ -731,7 +731,12 @@ function ago(at, now) {
 }
 const kindOf = (c) => (c && c.kind ? `${c.kind}, ` : ''); // P263: 상대의 종류(옛 연결 알림이 주던 것)
 function printMe(x) {
-  const last = (l) => (l ? T('meLast', { ago: ago(l.at, x.at), text: l.text }) : '');
+  // P434: 마지막 지시의 상태(대기열·넣음·확인 못 함 등)와 앞부분만 보이는지를 붙인다. 전문은 --json의 full
+  const lastNote = (l) => {
+    const k = l.status === 'queued' || l.status === 'sending' ? 'queued' : l.status === 'sent' ? 'sent' : l.status === 'unconfirmed' ? 'unconfirmed' : l.status === 'failed' ? 'failed' : l.status === 'cancelled' ? 'cancelled' : l.cut ? 'cut' : null;
+    return k ? T('meLastNote.' + k) : '';
+  };
+  const last = (l) => (l ? T('meLast', { ago: ago(l.at, x.at), text: l.text }) + lastNote(l) : '');
   const m = x.me;
   // P116: 이름은 보드의 세션 이름(atrium prompt|wait|read가 받는다). 에이전트 주소·패널은 보이지 않는다(--json에는 남는다)
   const me2 = (c) => `${c.model ? T('meModel', { v: c.model }) : ''}${c.effort ? T('meEffort', { v: c.effort }) : ''}`; // P299

@@ -3787,6 +3787,11 @@ export default {
     hist: { ok: '확인: 맞음', exit: '확인: 종료 코드 {code}', timeout: '확인: 시간 넘김', error: '확인: 돌리지 못함', watch_end: '맞지 않은 채 끝남({n}번 확인)' },
     badgeTitle: '예약 {n}개 · 다음 확인 {at}({in}), 명령이 성공하면 보냅니다. 누르면 목록을 엽니다.',
   },
+  // P434: OmO 세션 기록에 끝내 들어가지 않은 전달의 까닭(판은 기록의 user 메시지로만 확인한다)
+  p434: {
+    record_missing: 'OmO 대화에 들어가지 않음(받은 흔적 없음)',
+    omo_held: 'OmO가 받았지만 대화에 넣지 않음',
+  },
   // P432: Claude Code /stats 합계와 토큰 사용량 쪽 합이 다른 까닭(stats-cache.json이 있을 때 Claude Code 표 아래 한 줄)
   p432: {
     statsRatio: 'Claude Code /stats 합계는 {stats}입니다. /stats는 응답 하나를 대화 기록 줄마다 세고(응답 하나가 2~3줄), 여기서는 응답마다 한 번 셉니다(전체 기간 {board}). /stats가 약 {ratio}배 큽니다.',
