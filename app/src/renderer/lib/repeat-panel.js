@@ -54,6 +54,7 @@ export function schedState(v, now) {
   const grace = (v && v.graceMs) || GRACE_MS;
   if (v.status === 'failed') return { tone: 'fail', key: 'failed', problem: true };
   if (v.status === 'paused') return { tone: 'paused', key: 'paused', problem: false };
+  if (v.watch) return v.status === 'done' && v.reason && String(v.reason).startsWith('watch_') ? { tone: null, key: 'watchEnded', problem: false } : { tone: null, key: v.status === 'done' ? 'done' : null, problem: false }; // P433: 조건 예약은 늦음·곧이 없다(1분마다 확인)
   if (v.status === 'active' && v.ask) return { tone: 'late', key: 'asking', problem: true };
   if (v.status === 'active' && v.dueAt != null && now - v.dueAt > grace) return { tone: 'late', key: 'overdue', problem: true };
   const l = lateAt(v);
@@ -67,11 +68,12 @@ export const loopProblem = (l) => !!l && l.status === 'stopped' && l.stopReason 
 export const loopSession = (l) => (l.target && l.target.kind === 'session' ? l.target.id : ((l.targets || [])[0] || {}).sessionId || null);
 
 // 항목 만들기. sessions: Map(sessionId → 요약), 이름·리포를 거기서
+// P433: 조건 예약(v.watch)은 한 번 보낸다(repeat false, 거르기 "한 번"), watch true(아이콘 눈)
 export function schedItem(v, now, sessions = new Map()) {
   const s = sessions.get(v.target);
   const st = schedState(v, now);
   return {
-    key: 's' + v.id, type: 'sched', id: v.id, v, repeat: !!(v.everyMs || v.cron), at: v.status === 'active' || v.status === 'paused' ? v.dueAt : null,
+    key: 's' + v.id, type: 'sched', id: v.id, v, repeat: !v.watch && !!(v.everyMs || v.cron), watch: !!v.watch, at: v.status === 'active' || v.status === 'paused' ? v.dueAt : null,
     sessionId: v.target, name: (s && s.name) || v.targetName || '?', wsKey: (s && s.workspaceKey) || v.workspaceKey || null, title: titleOf(v.text),
     state: st, problem: st.problem, ended: !(v.status === 'active' || v.status === 'paused'),
   };
@@ -135,6 +137,7 @@ export function statusParts(it, now, t, { loopTrigger = null } = {}) {
   if (it.type === 'sched') {
     const v = it.v, st = it.state;
     if (st.key === 'failed') return [t('rp.failed', { why: t(`rp.why.${['target_closed', 'not_agent', 'delivery_failed', 'delivery_cancelled'].includes(v.reason) ? v.reason : 'other'}`, { reason: v.reason || '?' }) })];
+    if (v.watch) return watchParts(v, now, t, st);
     parts.push(v.everyMs ? t('rp.kindEvery', { d: durWords(v.everyMs, t) }) : v.cron ? t('rp.kindCron') : t('rp.kindOnce'));
     if (v.times && v.status !== 'done') parts.push(t('rp.left', { n: Math.max(0, v.times - (v.turns || 0)) }));
     if (st.key === 'paused') parts.push(t('rp.paused'));
@@ -155,6 +158,24 @@ export function statusParts(it, now, t, { loopTrigger = null } = {}) {
   else if (l.status === 'done' || l.status === 'stopped') parts.push(t('rp.loopDone'));
   return parts;
 }
+// P433 조건 예약 둘째 줄: "조건 · 1분마다 확인", 마지막 확인 결과(또는 확인 중·아직 확인 전), 멈춤·끝, 건 쪽
+export function checkResult(c, t) {
+  if (!c) return '';
+  if (c.timedOut) return t('p433.r.timeout');
+  if (c.error) return t('p433.r.error');
+  return c.code === 0 ? t('p433.r.ok') : t('p433.r.exit', { code: c.code });
+}
+export function watchParts(v, now, t, st = schedState(v, now)) {
+  const parts = [t('p433.kind', { d: durWords(v.everyMs, t) })];
+  if (v.checking) parts.push(t('p433.checking'));
+  else if (v.check) parts.push(t('p433.last', { at: whenText(v.check.at, now, t), r: checkResult(v.check, t), n: v.check.n }));
+  else if (v.status === 'active') parts.push(t('p433.never'));
+  if (st.key === 'paused') parts.push(t('rp.paused'));
+  else if (v.status === 'done') parts.push(v.reason === 'matched' ? t('p433.matched') : t('p433.ended'));
+  const by = v.by || {};
+  if (by.kind === 'agent' && by.sessionId && by.sessionId !== v.target) parts.push(t('rp.by', { name: by.name || '?' }));
+  return parts;
+}
 // 첫 줄 시각 자리: 예약은 다음 때(끝난 것은 끝난 때), 루프는 다음 차례 또는 "쉴 때"·"글이 보이면"
 export function whenOf(it, now, t) {
   if (it.type === 'sched') {
@@ -173,14 +194,17 @@ export function whenOf(it, now, t) {
 // 노드 배지·맵 카드·휴대폰 줄: sched { n, nextAt, repeat } → { repeat, text }
 export function markOf(sched, now, t) {
   if (!sched || !sched.n) return null;
-  return { repeat: !!sched.repeat, text: sched.nextAt ? whenText(sched.nextAt, now, t) : '' };
+  return { repeat: !!sched.repeat, ...(sched.watch ? { watch: true } : {}), text: sched.nextAt ? whenText(sched.nextAt, now, t) : '' };
 }
 // 최근 기록 줄(상세): history 끝에서 n개, 새 것 먼저 → [{ t, key, vars }]
-const HIST = new Set(['created', 'fired', 'confirmed', 'unconfirmed', 'failed', 'delivery_failed', 'missed_skip', 'missed_ask', 'ask_skip', 'paused', 'resumed', 'cancelled', 'restored']);
+const HIST = new Set(['created', 'fired', 'confirmed', 'unconfirmed', 'failed', 'delivery_failed', 'missed_skip', 'missed_ask', 'ask_skip', 'paused', 'resumed', 'cancelled', 'restored', 'checked', 'watch_end']);
+// P433: 조건 예약 기록(결과가 바뀐 확인, 안 맞고 끝남)은 사전 p433.hist.*(tkey). 그 밖은 rp.hist.<key>
 export function historyRows(v, n = 5) {
   return [...((v && v.history) || [])].filter((h) => HIST.has(h.kind)).slice(-n).reverse().map((h) => {
     let key = h.kind;
     if (h.kind === 'fired') key = h.manual ? 'manual' : (h.lateMs || 0) > ((v && v.graceMs) || GRACE_MS) ? 'firedLate' : 'fired';
+    if (h.kind === 'checked') { const k = String(h.key || ''); return { t: h.t, key, tkey: k === 'ok' ? 'p433.hist.ok' : k === 'timeout' ? 'p433.hist.timeout' : k.startsWith('exit:') ? 'p433.hist.exit' : 'p433.hist.error', vars: { code: h.code ?? k.slice(5) } }; }
+    if (h.kind === 'watch_end') return { t: h.t, key, tkey: 'p433.hist.watch_end', vars: { n: h.n ?? '' } };
     return { t: h.t, key, vars: { from: h.from ?? '', reason: h.reason || '' } };
   });
 }

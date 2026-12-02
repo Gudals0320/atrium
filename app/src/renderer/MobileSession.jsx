@@ -233,7 +233,7 @@ function PhoneScheds({ id }) {
   return (
     <div className="mt-mp-queue mt-mp-scheds" data-role="mp-scheds" data-count={items.length}>{items.slice(0, 5).map((it) => {
       const w = whenOf(it, now, t);
-      const icon = it.v.status === 'paused' ? 'pause' : it.repeat ? 'repeat' : 'clock';
+      const icon = it.v.status === 'paused' ? 'pause' : it.watch ? 'eye' : it.repeat ? 'repeat' : 'clock'; // P433 조건 예약
       return (
         <div key={it.key} className={'q mt-mp-sched-row' + (it.state.tone ? ' tone-' + it.state.tone : '')} data-role="mp-sched-row" data-sched={it.id} data-by={byKey(it.v)} data-tone={it.state.tone || undefined}>
           <span className="mt-mp-sched-main">

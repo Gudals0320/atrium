@@ -29,6 +29,7 @@ export const schedInText = (ms, t) => { const r = schedIn(ms); return r ? t(r.ke
 // 기간(ms) → 사람 글(되풀이 "매 1일")
 export function durWords(ms, t) {
   if (!ms) return '';
+  if (ms < 60000 || (ms < 600000 && ms % 60000)) return t('p433.dSec', { n: Math.max(1, Math.round(ms / 1000)) }); // P433: 조건 예약 간격 30초
   const m = Math.round(ms / 60000);
   if (m % 1440 === 0) return t('sched.dDay', { n: m / 1440 });
   if (m % 60 === 0) return t('sched.dHour', { n: m / 60 });
@@ -49,6 +50,7 @@ export const byText = (v, t) => { const k = byKey(v); return t(`sched.by.${k}`, 
 // 되풀이 글: 한 번 | 매 n(횟수·끝) | 옮겨 실은 cron
 export function repeatText(v, t) {
   if (!v) return '';
+  if (v.watch) return t('p433.repeat', { d: durWords(v.everyMs, t) }); // P433 조건 예약
   if (v.everyMs) return [t('sched.every', { d: durWords(v.everyMs, t) }), v.times ? t('sched.times', { n: v.times }) : null].filter(Boolean).join(' · ');
   if (v.cron) return t('sched.cron', { cron: v.cron });
   return t('sched.once');
@@ -59,6 +61,7 @@ export const missedText = (v, t) => t(`sched.missed.${['send', 'skip', 'ask'].in
 export function badgeOf(sched, now, t) {
   if (!sched || !sched.n) return null;
   const at = sched.nextAt;
+  if (sched.watch) return { text: String(sched.n), icon: 'eye', tip: t('p433.badgeTitle', { at: whenText(at, now, t), in: schedInText(at - now, t), n: sched.n }) }; // P433: 가장 이른 것이 조건 예약(다음 확인)
   return { text: String(sched.n), icon: sched.repeat ? 'repeat' : 'clock', tip: t('sched.badgeTitle', { at: whenText(at, now, t), in: schedInText(at - now, t), n: sched.n }) };
 }
 // 맵 카드·미션 메타 줄의 다음 때 글(가장 이른 것, 아이콘은 부르는 쪽 SchedMark.jsx). t를 주면 "내일 07:40"·"12/7(일) 11:00"

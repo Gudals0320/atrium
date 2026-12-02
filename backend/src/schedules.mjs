@@ -8,6 +8,9 @@
 //   닫힘·사람이 끝냄은 failed(target_closed), 셸은 failed(not_agent)로 건 쪽에 알린다. 대기열이 실패로 끝내면 그 까닭을 예약에 붙이고 한 번 알린다(엔진은 다시 보내지 않는다).
 // - 예약 글은 일을 만들지 않는다(판 알림 머리 한 줄 + 글). 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity에 넣지 않는다: 그때 깨우는 것이 요점).
 // - 옮겨 실은 Claude Code 자체 예약(source carried, p389 설계 5절): 한 번(at)이나 5칸 cron(지역 시각) 되풀이, maxAgeMs(되풀이 30일 끝), dedupeKey로 겹치지 않게, cancelByKey.
+// - P433 조건 예약(spec.when): 정한 간격마다 판이 확인 명령(ctx.runCheck, 백엔드 자식 프로세스, 비밀을 거른 env·대상 세션 폴더·시간 상한)을 돌리고,
+//   종료 코드 0이면 글과 출력 끝을 한 번 보내고 끝(matched). 확인 중에는 세션에 아무것도 넣지 않는다(턴·토큰 0). 끝(--until·--times, 기본 24시간)까지 안 맞으면
+//   대상에 한 줄 알리고 끝(watch_until·watch_times). 확인마다 history·사건을 쌓지 않고 결과 갈래가 바뀔 때만 남긴다. 판이 꺼진 동안은 확인하지 않는다
 // 순수 함수(parseWhen·nextDue·missedPlan·decideFire·nextCron, 글 머리)와 시계를 받는 ScheduleEngine이 있다. 시험은 시계를 흉내 낸다(backend/test/p396.test.mjs).
 // - P407(사람 API만): get(전체 글), fireNow(지금 보내기: 한 번은 끝, 되풀이는 다음 때를 두고 횟수에 세지 않는 덤 한 번), pause·resume(되풀이만, status paused,
 //   이어 가면 놓친 차례는 보내지 않고 지금 뒤 첫 차례로), restore(지운 예약을 새 번호로 다시 만듦, 되돌리기), dismiss(끝난 문제 줄을 패널에서 치움),
@@ -25,7 +28,12 @@ export const SCHED = {
   minInMs: 60_000, maxAheadMs: 30 * 86400_000, minEveryMs: 10 * 60_000, maxEveryMs: 7 * 86400_000, maxTimes: 1000,
   openMax: 20, graceMs: 10 * 60_000, gapMs: 30_000, tickMs: 1000, saveMs: 5000, historyKeep: 20, listChars: 120, textMax: 100000,
   keepEndedMs: 30 * 86400_000, carriedMaxAgeMs: 30 * 86400_000, askCheckMs: 5000, panelKeepMs: 86400_000, restoreSoonMs: 60_000,
+  // P433 조건 예약(--when): 확인 간격 30초~1시간(기본 1분), 끝을 주지 않으면 24시간 뒤 끝(최대 7일), 명령 시간 상한 기본 30초(1초~5분),
+  // 판 전체 동시 확인 4개, 명령 글 2000자, 글에 붙이는 출력 끝 20줄·2000자
+  watchMinEveryMs: 30_000, watchEveryMs: 60_000, watchMaxEveryMs: 3600_000, watchLifeMs: 86400_000, watchMaxLifeMs: 7 * 86400_000,
+  watchTimeoutMs: 30_000, watchMinTimeoutMs: 1000, watchMaxTimeoutMs: 300_000, watchConcurrent: 4, watchCmdMax: 2000, watchTailLines: 20, watchTailChars: 2000,
 };
+export const WATCH_SHELLS = ['bash', 'powershell', 'cmd'];
 const OPEN = (r) => r.status === 'active' || r.status === 'paused';
 // 가장 최근에 늦게(graceMs 넘게) 보낸 때(history fired). 없으면 null
 export const lateFiredAt = (r, graceMs = SCHED.graceMs) => { const h = [...(r.history || [])].reverse().find((x) => x.kind === 'fired' && (x.lateMs || 0) > graceMs); return h ? h.t : null; };
@@ -54,6 +62,7 @@ export function fmtShort(t, now = Date.now()) {
   return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate() ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 }
 export function durText(ms, lang = 'ko') {
+  if (ms < 60_000 || (ms < 600_000 && ms % 60_000)) return T(lang, 'dur.s', { n: Math.max(1, Math.round(ms / 1000)) }); // P433: 조건 예약 간격 30초·90초
   if (ms % DAY === 0) return T(lang, 'dur.d', { n: ms / DAY });
   if (ms % 3600_000 === 0) return T(lang, 'dur.h', { n: ms / 3600_000 });
   if (ms >= 3600_000) return T(lang, 'dur.hm', { h: Math.floor(ms / 3600_000), m: Math.round((ms % 3600_000) / 60_000) });
@@ -85,9 +94,79 @@ export function parseAt(text, now = Date.now(), lang = 'ko') {
   const d = new Date(r.wakeAt);
   return { dueAt: r.wakeAt, clock: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 }
+// P433 조건 예약. w: { cmd, shell, timeout, in, at, every, times, until } → { dueAt, spec }. spec.when = { cmd, shell, timeoutMs }, spec.everyMs = 확인 간격,
+// spec.times = 확인 횟수 상한, spec.untilAt = 끝(주지 않으면 24시간 뒤, 최대 7일). 첫 확인은 --in·--at이 없으면 곧(다음 tick)
+export function parseWatch(w = {}, now = Date.now(), lang = 'ko') {
+  const has = (v) => v != null && v !== '' && v !== false;
+  const cmd = String(w.cmd ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!cmd) throw bad(T(lang, 'watch.noCmd'));
+  if (cmd.length > SCHED.watchCmdMax) throw bad(T(lang, 'watch.cmdLong', { n: cmd.length, max: SCHED.watchCmdMax }));
+  const shell = has(w.shell) ? String(w.shell).trim().toLowerCase() : 'bash';
+  if (!WATCH_SHELLS.includes(shell)) throw bad(T(lang, 'watch.shell', { s: w.shell }));
+  let timeoutMs = SCHED.watchTimeoutMs;
+  if (has(w.timeout)) {
+    timeoutMs = parseDuration(/^\d+(\.\d+)?$/.test(String(w.timeout).trim()) ? String(w.timeout).trim() + 's' : w.timeout);
+    if (!timeoutMs || timeoutMs < SCHED.watchMinTimeoutMs || timeoutMs > SCHED.watchMaxTimeoutMs) throw bad(T(lang, 'watch.timeout', { v: w.timeout }));
+  }
+  let everyMs = SCHED.watchEveryMs, every = '1m';
+  if (has(w.every)) {
+    everyMs = parseDuration(w.every);
+    if (!everyMs || everyMs < SCHED.watchMinEveryMs || everyMs > SCHED.watchMaxEveryMs) throw bad(T(lang, 'watch.every', { v: w.every }));
+    every = String(w.every);
+  }
+  if (has(w.in) && has(w.at)) throw bad(T(lang, 'when.inAndAt'));
+  const spec = { when: { cmd, shell, timeoutMs }, every, everyMs };
+  let dueAt = now;
+  if (has(w.in)) {
+    const ms = parseDuration(w.in);
+    if (!ms || ms < SCHED.minInMs || ms > SCHED.watchMaxLifeMs) throw bad(T(lang, 'watch.in', { v: w.in }));
+    spec.in = String(w.in); dueAt = now + ms;
+  } else if (has(w.at)) {
+    const a = parseAt(w.at, now, lang);
+    if (a.dueAt <= now) throw bad(T(lang, 'when.past', { v: w.at }));
+    if (a.dueAt - now > SCHED.watchMaxLifeMs) throw bad(T(lang, 'watch.far'));
+    spec.at = String(w.at); dueAt = a.dueAt;
+  }
+  if (has(w.times)) {
+    const n = Math.trunc(Number(w.times));
+    if (!(n >= 1 && n <= SCHED.maxTimes) || String(n) !== String(w.times).trim()) throw bad(T(lang, 'when.times', { max: SCHED.maxTimes, v: w.times }));
+    spec.times = n;
+  }
+  const cap = now + SCHED.watchMaxLifeMs;
+  if (has(w.until)) {
+    const u = parseAt(w.until, now, lang);
+    if (u.dueAt <= dueAt) throw bad(T(lang, 'when.until', { v: w.until, first: fmtFull(dueAt) }));
+    if (u.dueAt > cap) throw bad(T(lang, 'watch.far'));
+    spec.until = String(w.until); spec.untilAt = u.dueAt;
+  } else spec.untilAt = spec.times ? cap : Math.min(cap, dueAt + SCHED.watchLifeMs);
+  return { dueAt, spec };
+}
+// 확인 결과의 갈래(바뀔 때만 history에 남긴다): ok | timeout | error | exit:N
+export function checkKey(res) {
+  if (!res) return 'error';
+  if (res.timedOut) return 'timeout';
+  if (res.error) return 'error';
+  return res.code === 0 ? 'ok' : 'exit:' + res.code;
+}
+// 출력 끝 lines줄·chars자(앞을 자른다)
+export function tailOf(out, lines = SCHED.watchTailLines, chars = SCHED.watchTailChars) {
+  let s = String(out ?? '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  s = s.split('\n').slice(-lines).join('\n');
+  return s.length > chars ? '…' + s.slice(-(chars - 1)) : s;
+}
+export const isWatch = (r) => !!(r && r.spec && r.spec.when);
+// 결과 한 마디(글·패널 공용 값): 종료 코드 n | 시간 넘김 | 못 돌림
+export function checkWord(c, lang = 'ko') {
+  if (!c) return '';
+  if (c.timedOut) return T(lang, 'watch.r.timeout');
+  if (c.error) return T(lang, 'watch.r.error', { e: clip(c.error, 80) });
+  return T(lang, 'watch.r.exit', { code: c.code });
+}
+
 // 언제(spec) → { dueAt, spec }. w: { in, at, every, times, until }
 export function parseWhen(w = {}, now = Date.now(), lang = 'ko') {
   const has = (v) => v != null && v !== '' && v !== false;
+  if (has(w.cmd)) return parseWatch(w, now, lang); // P433
   if (has(w.in) && has(w.at)) throw bad(T(lang, 'when.inAndAt'));
   const spec = {};
   let dueAt = null;
@@ -214,6 +293,12 @@ export function fireText(r, { now = Date.now(), lateMs = 0, merged = 1, dueAt = 
   const parts = [who, lateMs > graceMs ? T(lang, 'head.late', { due: fmtShort(dueAt, now), now: fmtShort(now, now) }) : fmtShort(dueAt, now)];
   if (manual) parts.push(T(lang, 'head.manual')); // P407: 지금 보내기
   if (merged > 1) parts.push(T(lang, 'head.merged', { n: merged }));
+  if (isWatch(r)) { // P433: 조건이 맞아 한 번 보낸다. 확인 명령과 출력 끝을 붙인다
+    const c = r.check || {};
+    parts.push(T(lang, 'head.watch', { n: c.n || 1 }));
+    const tail = c.tail ? T(lang, 'head.watchOut', { tail: c.tail }) : '';
+    return T(lang, 'head', { prefix: BOARD_PREFIX, id: r.id, parts: parts.join(', '), text: r.text }) + T(lang, 'head.watchCmd', { cmd: r.spec.when.cmd }) + tail;
+  }
   if (r.spec && r.spec.everyMs) parts.push(T(lang, 'head.every', { dur: durText(r.spec.everyMs, lang) })); else if (r.spec && r.spec.cron) parts.push(T(lang, 'head.repeat'));
   return T(lang, 'head', { prefix: BOARD_PREFIX, id: r.id, parts: parts.join(', '), text: r.text });
 }
@@ -231,6 +316,7 @@ export class ScheduleEngine {
     this.ctx = ctx; this.graceMs = graceMs;
     this.rows = new Map();
     this.byDelivery = new Map();
+    this.checking = new Map(); // P433: 지금 도는 조건 확인(예약 번호 → 약속)
     const now = this.now();
     try { if (ctx.store.pruneSchedules) ctx.store.pruneSchedules(now - SCHED.keepEndedMs); } catch {}
     for (const r of ctx.store.schedules()) {
@@ -278,6 +364,9 @@ export class ScheduleEngine {
       missed: r.missed, by: r.by, source: r.source, origin: r.origin || null, runs: r.runs, turns: r.turns || 0, lastFiredAt: r.lastFiredAt || null,
       lastDeliveryId: r.lastDeliveryId || null, text: clip(r.text, SCHED.listChars), chars: r.text.length, ask: r.ask || null, createdAt: r.createdAt,
       history: (r.history || []).slice(-SCHED.historyKeep), next: { cancel: `atrium schedule --cancel ${r.id}` },
+      // P433 조건 예약: 확인 명령·셸·시간 상한, 마지막 확인({ at, code, timedOut, error, ms, tail, n }), 지금 도는 중, 끝 때
+      watch: isWatch(r) ? { cmd: r.spec.when.cmd, shell: r.spec.when.shell, timeoutMs: r.spec.when.timeoutMs } : null,
+      check: r.check || null, checking: this.checking.has(r.id), untilAt: r.spec.untilAt || null,
     };
   }
 
@@ -307,6 +396,7 @@ export class ScheduleEngine {
       if (!Number.isFinite(dueAt)) throw bad(T(lang, 'err.noDue'));
       if (o.recurring === false) delete spec.cron;
     }
+    if (spec.when && o.missed != null && o.missed !== '') throw bad(T(lang, 'watch.noMissed')); // P433: 판이 꺼진 동안은 확인하지 않고 켜지면 곧 확인한다
     const recurring = repeats(spec);
     const r = {
       id: null, target: o.target.sessionId, targetName: o.target.name || null, workspaceKey: o.target.workspaceKey || null, by, text, spec, dueAt,
@@ -361,6 +451,12 @@ export class ScheduleEngine {
     if (r.status !== 'active') throw Object.assign(new Error(T(lang, 'err.fireOpenOnly', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
     if (r.ask) return this.answerAsk(r.id, 'send'); // 카드 답 감지(answerAsk)가 보냄으로 읽는 언어와 상관없는 값
     const now = this.now();
+    if (isWatch(r)) { // P433: 조건 예약은 조건을 건너뛰고 보내지 않는다. 지금 한 번 확인한다(맞으면 그때 보낸다)
+      r.dueAt = now;
+      this.event(r, 'schedule_check_now', { by: who.kind || null });
+      this.check(r, now);
+      return this.view(r);
+    }
     const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
     const dec = decideFire(t);
     if (!dec.ok) throw Object.assign(new Error(dec.reason === 'not_agent' ? T(lang, 'err.notAgent') : T(lang, 'err.closed', { name: r.targetName || '?' })), { code: dec.reason });
@@ -389,10 +485,11 @@ export class ScheduleEngine {
     if (r.status !== 'paused') throw Object.assign(new Error(T(lang, 'err.notPaused', { id: r.id, status: r.status })), { code: 'not_paused', state: r.status });
     const now = this.now();
     let next = r.dueAt, n = 0;
-    while (next != null && next <= now && n < 100000) { next = nextDue(r.spec, next); n++; }
+    if (isWatch(r)) next = now; // P433: 조건 예약은 이어 가면 곧 한 번 확인한다(끝 때가 지났으면 그 확인 뒤 끝)
+    while (next != null && next <= now && n < 100000 && !isWatch(r)) { next = nextDue(r.spec, next); n++; }
     r.status = 'active'; r.pausedAt = null; r.dueAt = next;
     this.record(r, 'resumed', n ? { skipped: n } : {});
-    const end = next == null ? 'cron_end' : r.spec.untilAt && next > r.spec.untilAt ? 'until' : r.expiresAt && next > r.expiresAt ? 'expired' : null;
+    const end = next == null ? 'cron_end' : !isWatch(r) && r.spec.untilAt && next > r.spec.untilAt ? 'until' : r.expiresAt && next > r.expiresAt ? 'expired' : null;
     if (end) { r.status = 'done'; r.reason = end; r.dueAt = null; }
     this.event(r, 'schedule_resumed', { skipped: n });
     this.save(r);
@@ -439,8 +536,75 @@ export class ScheduleEngine {
     this.lastTick = now;
     if (!this.lastAskCheck || now - this.lastAskCheck >= SCHED.askCheckMs || now < this.lastAskCheck) { this.lastAskCheck = now; this.checkAsks(); }
     if (this.ctx.canRun && !this.ctx.canRun()) return; // 터미널 서버에 붙지 않았으면 보내지 않는다(때는 벽시계라 붙은 뒤 늦음으로 다룬다)
-    for (const r of [...this.rows.values()]) if (r.status === 'active' && r.dueAt != null && r.dueAt <= now && !r.ask) this.fire(r, now);
+    for (const r of [...this.rows.values()]) if (r.status === 'active' && r.dueAt != null && r.dueAt <= now && !r.ask) { if (isWatch(r)) this.check(r, now); else this.fire(r, now); }
     if (!this.lastSave || now - this.lastSave >= SCHED.saveMs || now < this.lastSave) { this.lastSave = now; try { this.ctx.store.setMeta('schedulesAliveAt', now); } catch {} }
+  }
+  // ---------- P433 조건 예약 ----------
+  // 확인 명령을 한 번 돌린다(ctx.runCheck: 판 백엔드 자식 프로세스, 갈아 끼울 수 있다). 앞 확인이 아직 돌면 건너뛰고, 판 전체 동시 확인이 차면 다음 tick에.
+  // 확인 중에는 턴·토큰을 쓰지 않는다(세션에 아무것도 넣지 않는다). → 약속(시험이 기다린다) | null
+  check(r, now = this.now()) {
+    if (this.checking.has(r.id)) return this.checking.get(r.id);
+    if (this.checking.size >= SCHED.watchConcurrent) return null;
+    const w = r.spec.when;
+    let cwd = null;
+    try { cwd = (this.ctx.cwdOf && (this.ctx.cwdOf(r.target) || (r.by && r.by.sessionId ? this.ctx.cwdOf(r.by.sessionId) : null))) || null; } catch {}
+    const started = now;
+    const run = this.ctx.runCheck ? Promise.resolve().then(() => this.ctx.runCheck({ cmd: w.cmd, shell: w.shell, timeoutMs: w.timeoutMs, cwd, scheduleId: r.id })) : Promise.resolve({ error: 'no runner' });
+    const p = run.then((res) => res || { error: 'no result' }, (e) => ({ error: (e && e.message) || String(e) }))
+      .then((res) => { this.checking.delete(r.id); try { this.onCheck(r.id, res, started); } catch (e) { this.ctx.log && this.ctx.log('schedule check error ' + e.stack); } });
+    this.checking.set(r.id, p);
+    this.emit(r);
+    return p;
+  }
+  onCheck(id, res, started = this.now()) {
+    const r = this.rows.get(Number(id));
+    if (!r) return;
+    const now = this.now();
+    const key = checkKey(res);
+    const prev = r.check || null;
+    const n = ((prev && prev.n) || 0) + 1;
+    r.check = { at: now, ms: res.ms != null ? res.ms : Math.max(0, now - started), code: res.code ?? null, timedOut: !!res.timedOut, error: res.error ? clip(res.error, 200) : null, key, tail: tailOf(res.out), n, ...(res.shell && res.shell !== r.spec.when.shell ? { shell: res.shell } : {}) };
+    r.turns = n;
+    if (r.status !== 'active') { this.save(r); return; } // 확인 중에 멈춤·지움: 결과만 남긴다
+    if (!prev || prev.key !== key) this.record(r, 'checked', { key, code: r.check.code, n });
+    if (key === 'ok') {
+      const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
+      const dec = decideFire(t);
+      r.dueAt = null;
+      if (!dec.ok) {
+        r.status = 'failed'; r.reason = dec.reason;
+        this.record(r, 'failed', { reason: dec.reason });
+        this.event(r, 'schedule_failed', { reason: dec.reason, watch: true });
+        this.save(r);
+        this.tellBy(r, (lang) => (dec.reason === 'not_agent' ? T(lang, 'tell.notAgent') : T(lang, 'tell.closed', { name: r.targetName || '?', rep: false })));
+        return;
+      }
+      this.send(r, now, { dueAt: started, target: t });
+      r.status = 'done'; r.reason = 'matched';
+      this.event(r, 'schedule_matched', { checks: n, ms: r.check.ms });
+      this.save(r);
+      return;
+    }
+    let next = Math.max(r.dueAt != null ? r.dueAt : started, started) + r.spec.everyMs;
+    while (next <= now) next += r.spec.everyMs;
+    const end = r.spec.times && n >= r.spec.times ? 'times' : r.spec.untilAt && next > r.spec.untilAt ? 'until' : null;
+    if (end) { r.dueAt = null; r.status = 'done'; r.reason = 'watch_' + end; this.endWatch(r, now); }
+    else r.dueAt = next;
+    this.save(r);
+  }
+  // 조건이 끝내 맞지 않고 끝났다: 대상 세션에 한 줄 한 번(기다리던 에이전트가 영영 기다리지 않게. 리드 결정 기본 켬). 건 쪽이 다른 에이전트면 그쪽에도 알린다
+  endWatch(r, now) {
+    const c = r.check || {};
+    this.record(r, 'watch_end', { reason: r.reason, n: c.n || 0 });
+    this.event(r, 'schedule_watch_end', { reason: r.reason, checks: c.n || 0, last: c.key || null });
+    const t = this.ctx.targetOf ? this.ctx.targetOf(r.target) : null;
+    if (decideFire(t).ok) {
+      const lang = this.sessionLang(r.target);
+      const text = T(lang, 'watch.endText', { prefix: BOARD_PREFIX, id: r.id, n: c.n || 0, last: checkWord(c, lang), cmd: clip(r.spec.when.cmd, 200), text: clip(r.text, 200), tail: c.tail ? clip(c.tail.split('\n').slice(-5).join('\n'), 500) : '' });
+      if (t.sleeping && this.ctx.wake) try { this.ctx.wake(r.target); } catch {}
+      try { const d = this.ctx.enqueue(r.target, text, { origin: { kind: 'board', session: r.by.sessionId || null } }); r.lastDeliveryId = d.deliveryId; } catch (e) { this.ctx.log && this.ctx.log('schedule watch end error ' + e.message); }
+    }
+    this.tellBy(r, (lang) => T(lang, 'tell.watchEnd', { n: c.n || 0, last: checkWord(c, lang) }));
   }
   fire(r, now) {
     const plan = missedPlan(r, now, this.graceMs);
