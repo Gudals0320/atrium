@@ -19,6 +19,19 @@ import { agyHomeOf } from './harness.mjs';
 export const TOKENS_MIN_AGE_MS = 50 * 1000; // 이보다 새 값이면 다시 읽지 않는다(창은 열려 있는 동안 60초마다 묻는다)
 export const TOKENS_TIMEOUT_MS = 10 * 60 * 1000;
 export const TOKENS_LEASE_MS = 150 * 1000; // 이만큼 tokens.get이 없으면(쪽을 연 창이 닫혔거나 끊김) 고치던 것을 멈춘다
+// P435: ChatGPT 계정 합계(codex app-server account/usage/read)는 쪽을 열 때 값이 이보다 낡았으면 한 번 묻는다(실패해도 같은 간격 뒤에 다시)
+export const TOKENS_ACCOUNT_MAX_AGE_MS = 10 * 60 * 1000;
+
+// P435: 계정 합계를 물을 Codex 명령 | null(묻지 않음). ATRIUM_TOKENS_ACCOUNT=none이면 끄고, 다른 값이면 그 명령(시험용 가짜).
+//   그 밖에는 실제 기록을 읽는 판(가짜 홈·시험 판이 아님)에서 사용량 탐침(usageProbe)이 켜져 있을 때만 Codex 명령(usageCodexCommand 또는 codex)
+export function tokenAccountOf(cfg = {}, env = process.env, homes = undefined) {
+  const v = env.ATRIUM_TOKENS_ACCOUNT;
+  if (v === 'none') return null;
+  if (v) return v;
+  const h = homes === undefined ? tokenHomesOf(cfg, env) : homes;
+  if (!h || env.ATRIUM_TOKENS_ROOT || cfg.usageProbe === false) return null;
+  return cfg.usageCodexCommand || 'codex';
+}
 
 // 가짜 홈(root) 아래 하네스 기록 자리. 실제 홈과 같은 꼴(Hermes는 .hermes)
 export function tokenHomesUnder(root) {
@@ -67,7 +80,8 @@ export function readClaudeStats(file, readFile = (f) => fs.readFileSync(f, 'utf8
 }
 
 export class TokenUsage {
-  // o: { dataDir, homes(null이면 읽지 않음), broadcast(사건, 값), log, minAgeMs, leaseMs, worker: false면 같은 스레드(시험), sliceMs·pauseMs(시험) }
+  // o: { dataDir, homes(null이면 읽지 않음), broadcast(사건, 값), log, minAgeMs, leaseMs, worker: false면 같은 스레드(시험), sliceMs·pauseMs(시험),
+  //      account: () => Promise<계정 합계 | null>(P435, 없으면 묻지 않음), accountMaxAgeMs }
   constructor(o = {}) {
     this.cacheFile = path.join(o.dataDir || '.', 'token-usage.json');
     this.homes = o.homes || null;
@@ -80,14 +94,27 @@ export class TokenUsage {
     this.claudeStats = null; this.claudeStatsSig = null; // P432: Claude Code /stats 합(쪽을 열 때와 열려 있는 동안 tokens.get마다 파일이 바뀌었으면 다시 읽는다)
     this.view = null; this.at = 0; this.ms = null; this.files = 0; this.error = null; this.partial = false; this.stats = null;
     this.scanning = null; this.progress = null; this.worker = null; this.lastProgressAt = 0; this.wantedAt = 0; this.leaseTimer = null; this.stopFlag = false;
+    this.accountFn = o.account || null; this.accountMaxAgeMs = o.accountMaxAgeMs ?? TOKENS_ACCOUNT_MAX_AGE_MS;
+    this.account = null; this.accountTriedAt = 0; this.accountBusy = null;
+  }
+  // P435: 계정 합계를 낡았을 때만 묻는다. 실패는 조용히(값이 없으면 창이 줄을 숨긴다, 있던 값은 둔다). 끝나면 tokens.updated
+  askAccount(force = false) {
+    if (!this.accountFn || this.accountBusy) return this.accountBusy;
+    if (!force && Date.now() - this.accountTriedAt < this.accountMaxAgeMs) return null;
+    this.accountTriedAt = Date.now();
+    this.accountBusy = Promise.resolve().then(() => this.accountFn()).then((v) => {
+      if (v && Array.isArray(v.daily)) { this.account = v; this.broadcast('tokens.updated', this.status()); }
+    }, () => {}).finally(() => { this.accountBusy = null; });
+    return this.accountBusy;
   }
   // 창에 줄 값. partial: 고치는 중의 중간 합(최근 파일부터 읽은 데까지)
   status() {
-    return { on: !!this.homes, claudeStats: this.claudeStats, at: this.at || null, ms: this.ms, files: this.files, scanning: !!this.scanning, progress: this.scanning ? this.progress : null, partial: this.partial, error: this.error, stats: this.stats, view: this.view };
+    return { on: !!this.homes, claudeStats: this.claudeStats, at: this.at || null, ms: this.ms, files: this.files, scanning: !!this.scanning, progress: this.scanning ? this.progress : null, partial: this.partial, error: this.error, stats: this.stats, view: this.view, account: this.account };
   }
   // tokens.get: 창이 쪽을 열 때와 열려 있는 동안 60초마다. 값이 낡았으면 고치기를 시작하고 지금 값을 곧바로 준다(끝나면 tokens.updated). p.refresh면 낡지 않아도
   get(p = {}) {
     this.wantedAt = Date.now();
+    this.askAccount(!!p.refresh && Date.now() - this.accountTriedAt > 60000); // P435: 새로 고침은 1분에 한 번까지 계정도 다시
     this.readStats();
     if (this.homes && !this.scanning && (p.refresh || !this.at || this.partial || Date.now() - this.at > this.minAgeMs)) this.scan().catch(() => {});
     return this.status();

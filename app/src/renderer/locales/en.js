@@ -3795,4 +3795,22 @@ export default {
     statsOnly: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once.',
     statsTitle: '/stats {stats} · this page, all time {board}',
   },
+  // P435: token usage, more complete sources (archived Codex conversations, deleted Codex conversations from Codex's own total, OmO sub-task logs) and the ChatGPT account line
+  p435: {
+    deletedRow: "Deleted conversations (Codex's own total)",
+    deletedSeries: 'Codex · deleted conversations',
+    deletedTitle: "Conversations whose Codex log was deleted. Codex kept only each conversation's total, so input, output and cache are unknown. Counted in the totals and the bars, not in the cache hit rate.",
+    deletedCell: 'Unknown: Codex kept only the total',
+    src: {
+      archived: 'includes {n} archived conversations',
+      deleted: "{n} deleted conversations from Codex's own total",
+      children: 'includes {n} sub-task logs',
+    },
+    account: {
+      title: 'ChatGPT account (all devices)',
+      period: { today: 'today {v}', d7: '7 days {v}', d30: '30 days {v}', all: 'all time {v}' },
+      lifetime: 'all time {v}',
+      note: 'from Codex. Includes other devices and other tools on the same login (OmO, Hermes), so it is not added to the totals above',
+    },
+  },
 };
