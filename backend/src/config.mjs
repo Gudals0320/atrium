@@ -96,6 +96,8 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     usageCodexCommand: E('USAGE_CODEX_CMD') || null,
     usageClaudeCommand: E('USAGE_CLAUDE_CMD') || null,
     usageClaudeProjects: path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
+    // P432: 요금제 이름(planDisplayName 한 칸만)을 읽을 Claude Code 전역 설정 파일. Claude Code와 같은 자리(CLAUDE_CONFIG_DIR/.claude.json, 없으면 ~/.claude.json), 시험은 ATRIUM_USAGE_CLAUDE_JSON
+    usageClaudeJson: E('USAGE_CLAUDE_JSON') ? path.resolve(E('USAGE_CLAUDE_JSON')) : path.join((env.CLAUDE_CONFIG_DIR && env.CLAUDE_CONFIG_DIR.trim()) || os.homedir(), '.claude.json'),
     usageGrant: E('USAGE_GRANT') || 'atrium-usage',
     // P13(BRIEF "판 밖 대화"): missed로 보는 이 앱의 시험 폴더. 판 코드 저장소(이 코드가 있는 저장소와 그 본 저장소)의 backend/.dev·experiments, OS 임시 폴더, 이름 접두어.
     // 시험 판은 고정 자료 폴더 이름(mtask-p13-*)이 접두어에 걸리지 않게 ATRIUM_TEST_PREFIX로 바꾼다(빈 글이면 접두어 규칙을 끈다).

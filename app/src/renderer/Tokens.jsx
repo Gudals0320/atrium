@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useT, getLanguage } from './lib/i18n.js';
-import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindColor, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, chartOf, labelEvery, monthLabel, weekdayOf, shortDay, shareOf, minutesAgo } from './lib/tokens-view.js';
+import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindColor, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, chartOf, labelEvery, monthLabel, weekdayOf, shortDay, shareOf, minutesAgo, claudeStatsNote } from './lib/tokens-view.js';
 
 const COLS = ['n', 'in', 'out', 'cr', 'cw', 'sum'];
 
@@ -36,6 +36,17 @@ function Row({ name, r, share, cls = '', color }) {
 function Head() {
   const t = useT();
   return <thead><tr><th scope="col">{t('p415.col.model')}</th>{COLS.map((k) => <th key={k} scope="col">{t('p415.col.' + k)}</th>)}<th scope="col" title={t('p415.hitHead')}>{t('p415.col.hit')}</th><th scope="col">{t('p415.col.s')}</th><th scope="col" className="mt-tok-share">{t('p415.col.share')}</th></tr></thead>;
+}
+
+// P432: Claude Code /stats 합계와 이 쪽의 합이 왜 다른지 한 줄(stats-cache.json이 없으면 보이지 않는다)
+function ClaudeStatsNote({ st }) {
+  const t = useT();
+  const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
+  const n = claudeStatsNote(st);
+  if (!n) return null;
+  const v = { stats: fmtTok(n.stats), board: n.board == null ? '' : fmtTok(n.board), ratio: n.ratio == null ? '' : n.ratio.toFixed(1) };
+  const key = n.board == null ? 'p432.statsOnly' : n.ratio == null ? 'p432.statsBoth' : 'p432.statsRatio';
+  return <p className="mt-tok-note dim" data-role="tokens-claude-stats" data-stats={n.stats} data-ratio={n.ratio == null ? '' : n.ratio} title={t('p432.statsTitle', { stats: fmtExact(n.stats, loc), board: n.board == null ? '—' : fmtExact(n.board, loc) })}>{t(key, v)}</p>;
 }
 
 // P426: 기간 그래프(7일·30일은 날, 전체는 날·주·달). 사람이 고른 N2: 칸을 거의 다 채운 붙은 기둥(각진 끝, 1px 틈, 8칸 이하는 10px 틈)에
@@ -159,6 +170,7 @@ export function TokensTab() {
                 {k.models.length > 1 && <Row name={t('p415.kindTotal')} r={k.total} cls="sum" />}
               </tbody>
             </table>
+            {k.kind === 'claude' && <ClaudeStatsNote st={st} />}
           </section>
         ))}
         {view.kinds.length > 1 && (
