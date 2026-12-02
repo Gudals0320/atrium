@@ -100,6 +100,8 @@ export const LOST_BATCH_MS = 300; // P369: 같은 까닭으로 한꺼번에 끝�
 const BODY_MAX = 256 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // P81: 전달이 끝난 상태
+// P434: 기록으로만 확인하는 OmO에 넣은 글이 기록에 끝내 없어 확인 못 함으로 끝난 까닭(delivery.mjs RECORD_LOST와 같다). 보낸 세션에 잃음을 알린다
+const RECORD_LOST = new Set(['record_missing', 'omo_held']);
 export const HEAD_ROLE = 'head'; // P81: --head로 띄운 세션의 역할(첫 요청 뒤 판이 떼기 전까지). P420: 코드로 저장(옛 '헤드'도 읽는다)
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
 // P423: 오류 글. 글 열쇠(text-error.mjs textError)가 있으면 그 언어로 다시 짓고, 없으면 message 그대로
@@ -1069,7 +1071,7 @@ export class Branch {
   // P369: 끝난 일의 머리 전달을 판이 거른 것(cancelled unit_closed)도 알리지 않는다(일은 이미 닫혔다). 같은 까닭으로 한꺼번에 끝난 전달(세션 닫힘 등)은
   //   lostBatchMs 동안 모아 보낸 세션·받는 세션·까닭마다 한 줄로 묶는다("글 n개"). 닫힌 받는 쪽을 이미 알린 쌍에는 늦게 끝난 전달을 다시 알리지 않는다
   senderLost(d) {
-    if (d.status !== 'failed' && !(d.status === 'cancelled' && d.reason && d.reason !== 'user' && d.reason !== 'unit_closed')) return null;
+    if (d.status !== 'failed' && !(d.status === 'cancelled' && d.reason && d.reason !== 'user' && d.reason !== 'unit_closed') && !(d.status === 'unconfirmed' && RECORD_LOST.has(d.reason))) return null; // P434: OmO 기록에 끝내 없는 글도
     const b = this.b;
     const row = b.store.getDelivery(d.deliveryId);
     if (!row || row.origin !== 'agent' || !row.fromSession || row.fromSession === row.sessionId) return null;
@@ -1293,11 +1295,19 @@ export class Branch {
     const mlang = noticeLang(b, s); // P420: 역할 낱말은 부르는 세션의 언어
     const info = this.info.get(s.sessionId) || null;
     const links = b.store.links().filter((l) => !l.removedAt);
+    // P434: 마지막 지시의 앞 80자(text)에 그 연결로 간 마지막 에이전트 글의 전달(전달 ID·상태·까닭)과 전문(full)을 싣는다.
+    //   실제 판 12-02: OmO 워커가 아직 대기열인 글(또는 OmO가 쥔 글)의 80자 앞부분 "…"만 보고 "글이 잘려 들어왔다"며 재전송을 부탁했다.
+    //   cut: 앞부분만 보인다(첫 줄이 80자를 넘거나 줄이 더 있다). 화면 글은 상태와 함께 "앞부분·전문은 대화에·아직 안 들어감"을 적는다(texts meLastNote)
     const lastOf = (l) => {
       if (!l) return null;
       const st = b.store.linkPromptStats ? b.store.linkPromptStats(l.linkId) : { n: 0, at: null };
       if (!st.at && !l.lastText) return null;
-      return { at: st.at || l.lastAt || null, text: clip(String(l.lastText || '').split('\n').find((x) => x.trim()) || '', 80) };
+      const raw = String(l.lastText || '');
+      const first = raw.split('\n').find((x) => x.trim()) || '';
+      let dv = null;
+      try { dv = b.store.st ? b.store.st("SELECT delivery_id, text, status, reason FROM deliveries WHERE session_id = ? AND from_session = ? AND origin = 'agent' ORDER BY created_at DESC LIMIT 1").get(l.to, l.from) || null : null; } catch { dv = null; }
+      const full = dv ? dv.text : raw || null;
+      return { at: st.at || l.lastAt || null, text: clip(first, 80), cut: first.length > 80 || raw.trim() !== first.trim(), full, deliveryId: dv ? dv.delivery_id : null, status: dv ? dv.status : null, reason: dv ? dv.reason ?? null : null };
     };
     const stateOf = (x) => (b.sessions.has(x.sessionId) ? b.summary(x).state : 'closed');
     const wsName = (k) => { if (!k) return null; try { return workspaceNames(b.store.workspaces()).get(k) || k; } catch { return k; } };

@@ -217,12 +217,14 @@ export function askDetailText(ask, { max = 440, maxOptions = 6, lang = 'ko' } = 
   return clip(parts.join('; '), max);
 }
 
-// P383: 판이 넣은 글이 기록에 user 메시지로 들어갔나. since(보낸 시각) - 2초 뒤에 적힌 것 가운데 같은 글(앞부분)이 있으면 true
+// P383: 판이 넣은 글이 기록에 user 메시지로 들어갔나. since(보낸 시각) - 2초 뒤에 적힌 것 가운데 같은 글이 있으면 true
+// P434: 보낸 글 전문이 들어가야 같은 글이다(빈칸은 하나로 본다, OmO가 뒤에 붙이는 꼬리는 괜찮다). 앞부분만 같은 글(잘려 들어간 글)은 아니다.
+//   기록 읽개가 user 메시지를 USER_TEXT_MAX자까지만 남기므로 그보다 긴 글은 남긴 길이만큼 견준다
 export function promptInRecord(st, text, since = 0, match = null) {
   if (!st || st.ok === false || !Array.isArray(st.users)) return false;
   const want = String(text || '').replace(/\s+/g, ' ').trim();
   if (!want) return false;
-  const same = match || ((a, b) => { const x = String(b || '').replace(/\s+/g, ' ').trim(); const n = Math.min(80, want.length); return x.includes(want.slice(0, n)) || (x.length >= 8 && want.includes(x.slice(0, 80))); });
+  const same = match || ((a, b) => { const x = String(b || '').replace(/\s+/g, ' ').trim(); return x.includes(want.slice(0, USER_TEXT_MAX - 200)); });
   return st.users.some((u) => (u.at == null || u.at >= (since || 0) - 2000) && same(text, u.text));
 }
 

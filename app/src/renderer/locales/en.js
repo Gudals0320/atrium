@@ -3766,4 +3766,9 @@ export default {
   p427: {
     draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',
   },
+  // P434: why a delivery never showed up in the OmO session record (the board confirms OmO only from the record's user message)
+  p434: {
+    record_missing: 'never reached the OmO conversation (no sign OmO took it)',
+    omo_held: 'OmO took it but never put it into the conversation',
+  },
 };

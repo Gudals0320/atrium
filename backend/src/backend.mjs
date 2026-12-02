@@ -385,6 +385,7 @@ export class Backend {
       drafts: this.draftIo(),
       recordSeen: (sid, text, since) => this.omoPromptSeen(sid, text, since), // P383: OmO 스티어링 제출 확인(세션 기록의 user 메시지)
       pullHeld: (sid, text) => this.omoPullSteer(sid, text), // P417: 턴이 끝난 OmO 대기열에 갇힌 스티어링 꺼내기
+      recordOnly: (sid) => this.omoRecordConfirms(sid), // P434: 기록을 읽는 OmO는 user 메시지로만 확인한다(자체 턴의 working은 확인이 아니다)
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
@@ -408,6 +409,8 @@ export class Backend {
     // P289: 스티어링을 지금 턴에 넣지 못한 까닭(바뀔 때만 온다). 끝내 못 넣으면 턴이 끝난 뒤 보통 보내기로 들어간다
     this.queue.on('steer_blocked', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_blocked', r); this.log(`delivery steer blocked ${this.nameOf(r.sessionId)} ${r.deliveryId}: ${r.why}${r.box ? ` (box ${r.box})` : ''}`); });
     // P417: OmO에 넣은 스티어링이 턴이 끝난 뒤에도 그 세션 기록에 들어가지 않았다(OmO 대기열에 남았거나 입력이 제출되지 않음). 다시 넣지 않고 기록만 남긴다
+    this.queue.on('record_held', (r) => { this.store.addEvent(r.sessionId, 'delivery_record_held', r); this.log(`delivery held by omo ${this.nameOf(r.sessionId)} ${r.deliveryId}: OmO took it but it is not a user message yet (${Math.round(r.afterMs / 1000)}s after send), later deliveries wait`); }); // P434
+    this.queue.on('record_lost', (r) => { this.store.addEvent(r.sessionId, 'delivery_record_lost', r); this.log(`delivery not in record ${this.nameOf(r.sessionId)} ${r.deliveryId}: ${r.reason}${r.why ? ` (${r.why})` : ''} ${Math.round(r.afterMs / 1000)}s after send${r.accepted ? ', OmO had taken it' : ''}`); }); // P434
     this.queue.on('steer_held', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_held', r); this.log(`delivery steer held ${this.nameOf(r.sessionId)} ${r.deliveryId}: not in the session record ${Math.round(r.afterMs / 1000)}s after send (${r.accepted ? 'OmO accepted it, still in its queue' : 'no sign OmO took it'}${r.why ? `, ${r.why}` : ''}, state ${r.state || '-'})`); });
     this.queue.on('steer_pull', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_pull', r); this.log(`delivery steer pull ${this.nameOf(r.sessionId)} ${r.deliveryId}: pulled the held steer back from the OmO queue and submitted it`); }); // P417
     this.queue.on('steer_pulled', (r) => { this.store.addEvent(r.sessionId, 'delivery_steer_pulled', r); }); // P417: 꺼낸 글이 기록에 들어감
@@ -1561,6 +1564,13 @@ export class Backend {
     if (this.refreshOmoRecord(s)) this.broadcastSession(s, { cause: 'omo record' });
     if (promptInRecord(s._omoRec, text, since)) return true;
     return inputAcceptedSince(s._omoRec, since) ? 'accepted' : false;
+  }
+  // P434: 이 세션에 넣은 글을 세션 기록의 user 메시지로만 확인하는가: 기록(꼴 맞음)을 읽는 OmO. 기록이 아직 없거나 꼴이 다르면 false(터미널 working 확인 그대로)
+  omoRecordConfirms(sid) {
+    const s = this.sessions.get(sid);
+    if (!s || s.kind !== 'omo') return false;
+    if (this.refreshOmoRecord(s)) this.broadcastSession(s, { cause: 'omo record' });
+    return !!(s._omoRec && s._omoRec.ok === true);
   }
   kindOfDelivery(sid) { const s = this.sessions.get(sid); return (s && s.kind) || null; } // P417
   // P417: 턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링(OmO가 받았지만 기록에 user 메시지가 없다)을 한 번 꺼낸다 → { sent } | { why, pulled? }.
