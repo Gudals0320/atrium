@@ -1,6 +1,7 @@
 // P396: 판 예약 표(I8, schedules.mjs). store.mjs가 이 파일을 불러 표를 만들고 Store에 메서드를 붙인다. SQL은 store-*.mjs에만(ARCH 5절).
 // 새 표라 옛 board.db에는 CREATE TABLE IF NOT EXISTS로 빈 표가 생길 뿐 옮길 것이 없다. 번호(id)는 CLI의 --cancel <번호>에 그대로 쓴다.
-// spec: { in|at 원문, every, everyMs, clock, times, until, untilAt, cron }. extra: { targetName, turns, source, origin, raw, ask, expiresAt, byVia, byReason, endedAt, dismissed, restoredFrom, restoredTo, was, pausedAt }
+// spec: { in|at 원문, every, everyMs, clock, times, until, untilAt, cron }. extra: { targetName, turns, source, origin, raw, ask, expiresAt, byVia, byReason, endedAt, dismissed, restoredFrom, restoredTo, was, pausedAt, check }
+// P433: spec.when = { cmd, shell, timeoutMs }(조건 예약), extra.check = 마지막 확인 { at, ms, code, timedOut, error, key, tail, n }
 export const SCHEDULES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS schedules (
   id INTEGER PRIMARY KEY AUTOINCREMENT, target_session TEXT NOT NULL, workspace_key TEXT, by_kind TEXT NOT NULL, by_session TEXT, by_name TEXT, via TEXT,
@@ -21,10 +22,11 @@ function scheduleRow(r) {
     turns: x.turns || 0, lastFiredAt: r.last_fired_at ?? null, lastDeliveryId: r.last_delivery_id ?? null, history: P(r.history, []) || [], dedupeKey: r.dedupe_key ?? null,
     source: x.source || r.by_kind, origin: x.origin ?? null, raw: !!x.raw, ask: x.ask ?? null, expiresAt: x.expiresAt ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
     endedAt: x.endedAt ?? null, dismissed: !!x.dismissed, restoredFrom: x.restoredFrom ?? null, restoredTo: x.restoredTo ?? null, was: x.was ?? null, pausedAt: x.pausedAt ?? null, // P407
+    check: x.check ?? null, // P433
   };
 }
 const extraOf = (s) => J({ targetName: s.targetName ?? null, turns: s.turns || 0, source: s.source || null, origin: s.origin ?? null, raw: !!s.raw, ask: s.ask ?? null, expiresAt: s.expiresAt ?? null, byReason: (s.by && s.by.reason) || null,
-  endedAt: s.endedAt ?? null, dismissed: !!s.dismissed, restoredFrom: s.restoredFrom ?? null, restoredTo: s.restoredTo ?? null, was: s.was ?? null, pausedAt: s.pausedAt ?? null }); // P407
+  endedAt: s.endedAt ?? null, dismissed: !!s.dismissed, restoredFrom: s.restoredFrom ?? null, restoredTo: s.restoredTo ?? null, was: s.was ?? null, pausedAt: s.pausedAt ?? null, check: s.check ?? null }); // P407, P433 check
 
 export const scheduleMethods = {
   schedules() { return this.st('SELECT * FROM schedules ORDER BY id').all().map(scheduleRow); },

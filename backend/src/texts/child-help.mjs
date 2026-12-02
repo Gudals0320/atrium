@@ -46,12 +46,14 @@ export const TEXTS = {
   atrium models                 The launchers and models you can launch (harness models, aliases, gateway models) and the atrium child command for each
   atrium child-kill <name> [--only]   Shuts down your sub-session (and the ones below it through sub relationships only; --only for just that one). Peers and independents are not shut down; their names are listed as kept. Use only when the human says to
   atrium wake <name>   Wakes a sleeping session. A session that slept on its own wakes alone; if the whole repo slept, every session in that repo that slept with it wakes. The same conversation continues, and it returns when that session is ready. atrium prompt puts the message in after waking a sleeping session, so use this only to wake one ahead of time
-  atrium schedule "<text>" (--in <duration> | --at "<time>") [--to <name>] [--every <duration> [--times N] [--until "<time>"]] [--missed send|skip|ask]
+  atrium schedule "<text>" (--in <duration> | --at "<time>" | --when "<command>") [--to <name>] [--every <duration> [--times N] [--until "<time>"]] [--missed send|skip|ask]
       Board schedule: at the set time the board puts the text in for you (default) or for your task sub (--to, descendants too), waking it first if it is asleep. For things to check later (remote work finishing, reminders),
       set it with this instead of in-session timers (ScheduleWakeup, cron, sleep waits), then end your turn and rest. Schedules don't keep sessions awake, and they carry on even if Atrium or the PC restarts.
       --in 10m, 2h, 1d (1 minute to 30 days), --at "YYYY-MM-DD HH:MM", "HH:MM" (today, tomorrow if already past), "YYYY-MM-DD" (9:00 that day). --every 10 minutes to 7 days repeats; end it with --times or --until.
       Ones that passed more than 10 minutes while things were off follow --missed: send (default, sent once with a late mark), skip (skipped, with a notice), ask (ask the human). The text does not create a task.
       Refused for peers, independents and your parent (not_yours; to send now, use atrium prompt). Up to 20 open schedules per session. --list [--all] lists them, --cancel <n> deletes one
+      Waiting on a condition (a PC is up, a file appears, a build ends)? Use --when "<command>": the board runs it every --every (30s-1h, default 1m) without a turn and sends the text once when it exits 0
+      (with the end of its output; --shell bash|powershell|cmd, default bash; --timeout default 30s; ends after 24h by default, --until/--times up to 7 days, with one line if it never matched).
   atrium answer <name> <n|"text"> [<n|"text">]…
       Answers a question window your sub opened (Claude Code AskUserQuestion, OmO ask_user_question). Instead of the human, the board sends you a notice with the question, numbered options and a recommendation.
       A number picks that option, quoted text is an answer outside the options, 1,3 picks several, and several questions are answered in order. The board types it into the question window and returns whether it closed. Only the task parent uses it.
@@ -157,12 +159,14 @@ This command works only in sessions the board launched. There are no other board
   atrium models                 띄울 수 있는 런처와 모델(하네스 모델, 별칭, 게이트웨이 모델)과 각각을 띄우는 atrium child 명령
   atrium child-kill <이름> [--only]   너의 하위 세션을 끈다(하위 관계로만 그 아래도 함께. --only면 그것만). 동료·독립은 끄지 않고 남긴 이름을 적는다. 사람이 끄라고 할 때만 쓴다
   atrium wake <이름>   잠든(sleeping) 세션을 깨운다. 혼자 잠든 세션은 그 세션만, 리포째 잠들었으면 그 리포에서 리포째 잠든 세션을 모두 깨운다. 같은 대화로 이어 가고 그 세션이 준비되면 돌려준다. atrium prompt는 잠든 세션을 깨운 뒤 넣으므로 미리 깨울 때만 쓴다
-  atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask]
+  atrium schedule "<글>" (--in <기간> | --at "<시각>" | --when "<명령>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask]
       판 예약: 정한 때에 보드가 너(기본)나 너의 일 하위(--to, 자손까지)에게 글을 넣는다(잠들었으면 깨운 뒤). 나중에 다시 볼 일(원격 작업 끝 확인, 리마인드)은
       세션 안 예약(ScheduleWakeup·cron·sleep 대기) 대신 이것으로 걸고 턴을 끝내 쉰다. 예약은 잠재우기를 막지 않고, Atrium·PC를 껐다 켜도 이어 간다.
       --in 10m·2h·1d(1분~30일), --at "YYYY-MM-DD HH:MM"·"HH:MM"(오늘, 지났으면 내일)·"YYYY-MM-DD"(그날 9시). --every 10분~7일 되풀이, --times·--until로 끝.
       꺼진 동안 10분 넘게 지난 것은 --missed대로: send(기본, 늦게 보냄 표시를 붙여 한 번), skip(건너뛰고 알림), ask(사람에게 묻기). 글은 일을 만들지 않는다.
       동료·독립·상위에게는 거절(not_yours, 지금 보낼 거면 atrium prompt). 열린 예약은 세션마다 20개. --list [--all] 목록, --cancel <번호> 지우기
+      조건을 기다리는 확인(PC가 켜졌나, 파일이 생겼나, 빌드가 끝났나)은 --when "<명령>": 판이 턴 없이 --every(30초~1시간, 기본 1분)마다 돌려 종료 코드 0이면 글을 한 번 보낸다
+      (출력 끝을 붙인다. --shell bash|powershell|cmd, 기본 bash. --timeout 기본 30초. 기본 24시간 뒤 끝, --until·--times로 7일까지, 끝내 안 맞으면 한 줄 알림).
   atrium answer <이름> <번호|"글"> [<번호|"글">]…
       너의 하위가 띄운 질문 창(Claude Code AskUserQuestion, OmO ask_user_question)에 답한다. 보드가 사람 대신 너에게 질문 본문·번호 붙인 보기·추천을 알림으로 보낸다.
       번호는 그 보기, 보기 밖의 답은 따옴표로 묶은 글, 여러 개 고르기는 1,3, 질문이 여럿이면 차례로. 보드가 질문 창에 치고 닫혔는지 돌려준다. 일 부모만 쓴다.

@@ -23,7 +23,7 @@
 //       atrium revive <이름|ID> [--json] · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer] [--json]   (P360: 되살리기·갈라 열기, 사람이 시킬 때만)
 //       atrium plan [show|list|new|goal|metric|ms|focus|item|check|owner|status|import|export|log] … [--plan <이름|번호>] [--json]   (P304: 리포별 목표·마일스톤 레인. 사용법 atrium help plan)
 //       atrium answer <이름> <번호|"글"> [<번호|"글">]… [--json]   (P384: 하위의 질문 창에 답하기, 일 부모만)
-//       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약)
+//       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--when "<명령>" [--shell bash|powershell|cmd] [--timeout 30s]] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약, P433: 조건 예약 --when)
 //       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
 import http from 'node:http';
 import fs from 'node:fs';
@@ -497,11 +497,16 @@ async function answerVerb() {
 function relIn(ms) { if (ms <= 30000) return T('in.soon'); const m = Math.round(ms / 60000); return m < 60 ? T('in.min', { m }) : m < 2880 ? T('in.hour', { h: Math.floor(m / 60), m: m % 60 }) : T('in.day', { d: Math.round(m / 1440) }); }
 function schedLine(x) {
   const when = x.status === 'active' ? (x.dueText ? x.dueText + '(' + (x.inMs != null ? relIn(x.inMs) : '') + ')' : T('schedWaitHuman')) : x.status;
+  if (x.watch) { // P433 조건 예약: 다음 확인 때, 간격, 마지막 결과, 명령
+    const last = x.check ? T('schedWatchLast', { n: x.check.n, r: x.check.timedOut ? 'timeout' : x.check.error ? 'error' : 'exit ' + x.check.code }) : '';
+    const by = x.by && x.by.kind === 'human' ? T('by.human') : x.by && x.by.name ? '@' + x.by.name : T('by.board');
+    return '  #' + x.id + ' → @' + (x.targetName || '?') + ' ' + when + T('schedWatch', { every: x.every, cmd: x.watch.cmd }) + last + T('schedBy', { by }) + ': ' + x.text;
+  }
   const rep = x.every ? T('schedEvery', { every: x.every }) + (x.times ? T('schedTimes', { n: x.times }) : '') + (x.until ? T('schedUntil', { until: x.until }) : '') : x.cron ? ' · cron ' + x.cron : '';
   const by = x.by && x.by.kind === 'human' ? T('by.human') : x.source === 'carried' ? T('by.carried') : x.by && x.by.name ? '@' + x.by.name : T('by.board');
   return '  #' + x.id + ' → @' + (x.targetName || '?') + ' ' + when + rep + T('schedBy', { by }) + (x.missed !== 'send' ? T('schedMissed', { m: x.missed }) : '') + ': ' + x.text;
 }
-const SCHED_KEYS = ['in', 'at', 'to', 'every', 'times', 'until', 'missed'];
+const SCHED_KEYS = ['in', 'at', 'to', 'every', 'times', 'until', 'missed', 'when', 'shell', 'timeout']; // P433: when·shell·timeout(조건 예약)
 async function scheduleVerb() {
   let body;
   if (flags.list) { if (rest.length || flags.cancel != null) fail(T('schedListUsage'), 2); body = { list: true, all: !!flags.all }; }
@@ -511,7 +516,7 @@ async function scheduleVerb() {
     if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (!text.trim()) fail(T('schedUsage'), 2);
     for (const k of SCHED_KEYS) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2);
-    if (flags.in == null && flags.at == null && flags.every == null) fail(T('schedWhen'), 2);
+    if (flags.in == null && flags.at == null && flags.every == null && flags.when == null) fail(T('schedWhen'), 2);
     body = { text, ...Object.fromEntries(SCHED_KEYS.filter((k) => flags[k] != null).map((k) => [k, String(flags[k])])) };
   }
   const r = await call('schedule', body, 20000);

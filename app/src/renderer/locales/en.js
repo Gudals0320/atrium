@@ -3766,4 +3766,21 @@ export default {
   p427: {
     draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',
   },
+  // P433: condition schedules (atrium schedule --when). The board runs a check command without a turn and sends the text once when it exits 0
+  p433: {
+    kind: 'Condition · checks every {d}',
+    dSec: '{n} s',
+    checking: 'Checking…',
+    last: 'Last check {at}: {r}',
+    never: 'Not checked yet',
+    matched: 'Condition met, sent',
+    ended: 'Ended without a match',
+    r: { ok: 'met', exit: 'exit code {code}', timeout: 'timed out', error: 'could not run' },
+    repeat: 'Sends once when the command succeeds (checks every {d})',
+    d: { cmd: 'Command', shell: 'Runs in', shellVal: '{shell} · up to {s}s each', last: 'Last check', checks: '{n} checks', until: 'Ends', out: 'End of output' },
+    act: { check: 'Check now', pause: 'Pause checks' },
+    checkedNow: 'Checking now',
+    hist: { ok: 'Check: met', exit: 'Check: exit code {code}', timeout: 'Check: timed out', error: 'Check: could not run', watch_end: 'Ended without a match ({n} checks)' },
+    badgeTitle: '{n} scheduled · next check {at} ({in}), sends when the command succeeds. Click to open the list.',
+  },
 };

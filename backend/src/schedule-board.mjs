@@ -3,6 +3,7 @@
 // 창·휴대폰 API(schedule.create | cancel | list, P407 get | fire | pause | resume | restore | dismiss, 알림 schedule.updated). 사람(창·휴대폰)은 모든 에이전트 세션에 건다.
 // 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity를 건드리지 않는다). features.mjs가 attachSchedules를 부른다.
 import { ScheduleEngine, SCHED, fmtFull, relText, durText } from './schedules.mjs';
+import { makeRunner } from './watch-run.mjs';
 import { deriveState } from './state.mjs';
 import { userClosed } from './user-close.mjs';
 import { checkAgentText } from './work-units.mjs';
@@ -20,6 +21,14 @@ const nameOf = (s) => (s ? shownName(s) || s.name : null);
 
 // 만든 예약의 사람 글(atrium schedule 출력). lang: 부르는 세션의 언어
 export function createdLines(v, { self = true, now = Date.now(), lang = 'ko' } = {}) {
+  if (v.watch) { // P433 조건 예약
+    const end = [v.times ? T(lang, 'created.watchTimes', { n: v.times }) : null, v.untilAt ? T(lang, 'created.watchUntil', { at: fmtFull(v.untilAt), rel: relText(v.untilAt - now, lang) }) : null].filter(Boolean).join(', ');
+    return [
+      T(lang, 'created.watchLine', { id: v.id, who: self ? T(lang, 'created.whoSelf') : T(lang, 'created.whoOther', { name: v.targetName }), every: durText(v.everyMs, lang), first: v.dueAt - now > 30_000 ? relText(v.dueAt - now, lang) : null, end }),
+      T(lang, 'created.watchHow', { shell: v.watch.shell, timeout: Math.round(v.watch.timeoutMs / 1000) }),
+      T(lang, self ? 'created.watchWaitSelf' : 'created.watchWaitOther'),
+    ];
+  }
   const who = self ? T(lang, 'created.whoSelf') : T(lang, 'created.whoOther', { name: v.targetName });
   const rep = v.everyMs ? T(lang, 'created.rep', { dur: durText(v.everyMs, lang), times: v.times, until: v.until }) : '';
   return [
@@ -29,7 +38,8 @@ export function createdLines(v, { self = true, now = Date.now(), lang = 'ko' } =
   ];
 }
 
-export function attachSchedules(b, f, { timers = true } = {}) {
+// P433: runCheck(조건 예약 확인 실행기)를 주지 않으면 판 백엔드 자식 프로세스(watch-run.mjs). 시험·다른 실행 자리가 갈아 끼운다
+export function attachSchedules(b, f, { timers = true, runCheck = null } = {}) {
   const store = b.store;
   const BL = () => boardLang(b);
   const sessionOf = (id) => (id ? b.sessions.get(id) || null : null);
@@ -69,6 +79,9 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     closeCard: (id) => { const D = decisions(); if (!D) return; D.unclaim(id); D.store().endDecision(id, { state: 'closed', via: 'schedule' }); D.changed(); },
     claimCard: (id, fn) => { const D = decisions(); if (D) D.claim(id, fn); },
     canRun: () => !!(b.adapter && b.adapter.connected && b.termOk),
+    // P433 조건 예약: 확인 명령 실행기와 세션의 지금 폴더(닫힌 세션은 기록의 폴더)
+    runCheck: runCheck || b.scheduleRunCheck || makeRunner({ log: (m) => b.log(m) }),
+    cwdOf: (sid) => { const s = sessionOf(sid); if (s) return (s.rt && s.rt.cwd) || s.cwd || null; try { const row = store.getSession(sid); return row ? row.cwd || null : null; } catch { return null; } },
     langOf: (sid) => langFor(b, sid), boardLang: BL, // P420
   }, { graceMs: (b.cfg && b.cfg.scheduleGraceMs) || SCHED.graceMs });
   if (b.queue && typeof b.queue.on === 'function') b.queue.on('delivery', (d) => { try { engine.onDelivery(d); } catch (e) { b.log('schedule delivery error', e.stack); } });
@@ -86,6 +99,7 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     const text = o.text == null ? '' : String(o.text);
     if (!text.trim()) throw err('bad_request', T(lang, 'verb.noText'));
     checkAgentText(text, 'schedule', lang); // P423: 열쇠와 부른 세션의 언어
+    if (o.when === true) throw err('bad_request', T(lang, 'watch.noCmd'));
     let t = caller;
     const ref = o.to == null || o.to === true ? '' : String(o.to).trim().replace(/^@/, '');
     if (o.to === true) throw err('bad_request', T(lang, 'verb.toEmpty'));
@@ -97,14 +111,14 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     }
     const v = engine.create({
       target: { sessionId: t.sessionId, name: nameOf(t), workspaceKey: t.workspaceKey || null }, text,
-      when: { in: o.in, at: o.at, every: o.every, times: o.times, until: o.until }, missed: o.missed,
+      when: { in: o.in, at: o.at, every: o.every, times: o.times, until: o.until, cmd: o.when, shell: o.shell, timeout: o.timeout }, missed: o.missed,
       by: { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller), via: 'cli' }, source: 'agent', lang,
     });
-    b.log(`atrium schedule ${caller.name} → ${t.name} #${v.id} at ${v.dueText}`);
+    b.log(`atrium schedule ${caller.name} → ${t.name} #${v.id} at ${v.dueText}${v.watch ? ' (when)' : ''}`);
     return { ...v, self: t === caller, lines: createdLines(v, { self: t === caller, lang }) };
   };
 
-  // 창·휴대폰(사람). 모든 에이전트 세션에 건다
+  // 창·휴대폰(사람). 모든 에이전트 세션에 건다. P433: 조건 예약(확인 명령)은 여기서 만들지 않는다(when·cmd를 넘기지 않는다. 휴대폰에서 임의 명령 = 원격 실행)
   const handlers = {
     'schedule.create': (p = {}, c = null) => {
       if (!p.session) throw err('bad_request', 'session required');
@@ -127,6 +141,7 @@ export function attachSchedules(b, f, { timers = true } = {}) {
     'schedule.dismiss': (p = {}) => engine.dismiss(p.id, { undo: !!p.undo, lang: BL() }),
   };
   // P397: 세션 요약의 sched { n, nextAt }(열린 예약 수와 가장 이른 때). 없으면 null. P407: repeat = 가장 이른 것이 되풀이(배지 아이콘 순환 화살표). 멈춘 것은 세지 않는다
-  const schedOf = (sid) => { let n = 0, nextAt = null, repeat = false; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) { nextAt = r.dueAt; repeat = !!(r.spec && (r.spec.everyMs || r.spec.cron)); } } return n ? { n, nextAt, repeat } : null; };
+  // P433: watch = 가장 이른 것이 조건 예약(배지 아이콘 눈)
+  const schedOf = (sid) => { let n = 0, nextAt = null, repeat = false, watch = false; for (const r of engine.activeFor(sid)) { n++; if (r.dueAt != null && (nextAt == null || r.dueAt < nextAt)) { nextAt = r.dueAt; watch = !!(r.spec && r.spec.when); repeat = !watch && !!(r.spec && (r.spec.everyMs || r.spec.cron)); } } return n ? { n, nextAt, repeat, ...(watch ? { watch } : {}) } : null; };
   return { engine, verb, handlers, schedOf, stop: () => engine.stop() };
 }

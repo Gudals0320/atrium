@@ -3770,4 +3770,21 @@ export default {
   p427: {
     draftInexact: '입력란의 작성 중인 글을 정확히 알 수 없어 기다림(보내거나 지우면 넣음)',
   },
+  // P433: 조건 예약(atrium schedule --when). 판이 턴 없이 확인 명령을 돌리고 종료 코드 0이면 글을 한 번 보낸다
+  p433: {
+    kind: '조건 · {d}마다 확인',
+    dSec: '{n}초',
+    checking: '확인 중',
+    last: '마지막 확인 {at}: {r}',
+    never: '아직 확인 전',
+    matched: '조건이 맞아 보냄',
+    ended: '맞지 않은 채 끝남',
+    r: { ok: '맞음', exit: '종료 코드 {code}', timeout: '시간 넘김', error: '돌리지 못함' },
+    repeat: '명령이 성공하면 한 번 보냄({d}마다 확인)',
+    d: { cmd: '확인 명령', shell: '실행', shellVal: '{shell} · 한 번에 {s}초까지', last: '마지막 확인', checks: '{n}번 확인', until: '끝', out: '출력 끝' },
+    act: { check: '지금 확인', pause: '확인 멈춤' },
+    checkedNow: '지금 확인합니다.',
+    hist: { ok: '확인: 맞음', exit: '확인: 종료 코드 {code}', timeout: '확인: 시간 넘김', error: '확인: 돌리지 못함', watch_end: '맞지 않은 채 끝남({n}번 확인)' },
+    badgeTitle: '예약 {n}개 · 다음 확인 {at}({in}), 명령이 성공하면 보냅니다. 누르면 목록을 엽니다.',
+  },
 };
