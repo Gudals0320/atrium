@@ -3621,3 +3621,9 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 /* P433 조건 예약: 반복·예약 패널 상세의 확인 명령과 출력 끝 */
 .mt-rp-cmd { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; word-break: break-all; }
 .mt-rp-out { margin: 2px 0 0; max-height: 140px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-family: var(--mono, ui-monospace, monospace); font-size: 11px; color: var(--text-2); }
+
+/* P438: 자리표의 [되돌리기][지금 보내기]는 붙여서 오른쪽에(상태 글은 왼쪽). 세션 맵 미니 창의 자리표는 답한 카드 높이 그대로 */
+.mt-dc-gone .mt-ut-acts[data-state] > .mt-btn { margin-left: 0; }
+.mt-dc-gone .mt-ut-acts[data-state] > .mt-dc-gone-state { margin-right: auto; }
+.mt-sm-todopop-gone { display: flex; }
+.mt-sm-todopop-gone > .mt-dc-row.mt-dc-gone { flex: 1; }

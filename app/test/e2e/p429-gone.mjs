@@ -89,7 +89,7 @@ async function pcRound(page, lang) {
   await page.waitForSelector('[data-role=decisions-list] [data-role=decision][data-id="' + ids[2] + '"]', { timeout: 15000 });
   await page.mouse.move(200, 300); await sleep(300);
   const items = R('[data-role=decisions-list] .mt-dc-item > [data-role=decision], [data-role=decisions-list] .mt-dc-item > [data-role=decision-gone]');
-  const itemBox = (pg) => pg.$$eval('[data-role=decisions-list] .mt-dc-item', (xs) => xs.map((x) => { const r = x.getBoundingClientRect(); const c = x.querySelector('[data-id]'); return { id: c ? Number(c.dataset.id) : null, gone: !!x.querySelector('[data-role=decision-gone]'), y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 }; }));
+  const itemBox = (pg) => pg.$$eval('[data-role=decisions-list] .mt-dc-item', (xs) => xs.map((x) => { const r = x.getBoundingClientRect(); const c = x.querySelector('[data-id]'); return { id: c ? Number(c.dataset.id) : null, gone: !!x.querySelector('[data-role=decision-gone]'), held: !!x.querySelector('[data-role=decision-gone][data-state=held]'), y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 }; }));
   const before = await itemBox(page);
   const at = (xs, id) => xs.find((x) => x.id === id);
   const optBox = async (id) => page.$eval('[data-role=decisions-list] [data-role=decision][data-id="' + id + '"] [data-action=decision-option]', (x) => { const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -128,7 +128,7 @@ async function pcRound(page, lang) {
   // 목록 밖 2초 → 자리표 접힘
   await page.mouse.move(1550, 950); await sleep(2600);
   const after4 = await itemBox(page);
-  check('[' + lang + '] 포인터가 목록 밖에 2초 있으면 자리표가 접힘', !after4.some((x) => x.gone), after4);
+  check('[' + lang + '] 포인터가 목록 밖에 2초 있으면 자리표가 접힘(P438: 붙잡힌 답의 자리표는 남는다)', !after4.some((x) => x.gone && !x.held), after4);
   await shot(page, 'pc-' + lang + '-5-collapsed');
   await page.keyboard.press('Escape'); await sleep(300);
 }
@@ -166,7 +166,7 @@ async function phone() {
       await pg.waitForSelector('[data-role=mp-ready]', { state: 'attached', timeout: 60000 });
       await pg.waitForSelector('[data-role=mp-todo][data-id="' + ids[2] + '"]', { timeout: 20000 });
       await sleep(1000);
-      const box = () => pg.$$eval('[data-role=mp-home] [data-role=mp-todo], [data-role=mp-home] [data-role=mp-todo-gone]', (xs) => xs.map((x) => { const r = x.getBoundingClientRect(); return { id: Number(x.dataset.id), gone: x.dataset.role === 'mp-todo-gone', y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 }; }));
+      const box = () => pg.$$eval('[data-role=mp-home] [data-role=mp-todo], [data-role=mp-home] [data-role=mp-todo-gone]', (xs) => xs.map((x) => { const r = x.getBoundingClientRect(); return { id: Number(x.dataset.id), gone: x.dataset.role === 'mp-todo-gone', held: x.dataset.state === 'held', y: Math.round(r.top * 10) / 10, h: Math.round(r.height * 10) / 10 }; }));
       const at = (xs, id) => xs.find((x) => x.id === id);
       await pg.evaluate((id) => document.querySelector('[data-role=mp-todo][data-id="' + id + '"]').scrollIntoView({ block: 'start' }), ids[0]);
       await sleep(400);
@@ -195,7 +195,7 @@ async function phone() {
       await shot(pg, 'phone-' + lang + '-4-undone');
       await sleep(2600);
       const after4 = await box();
-      check('[phone ' + lang + '] 손을 뗀 뒤 2초면 자리표가 접힘', !after4.some((x) => x.gone), after4);
+      check('[phone ' + lang + '] 손을 뗀 뒤 2초면 자리표가 접힘(P438: 붙잡힌 답의 자리표는 남는다)', !after4.some((x) => x.gone && !x.held), after4);
       await shot(pg, 'phone-' + lang + '-5-collapsed');
       check('[phone ' + lang + '] 페이지 오류 없음', errs.length === 0, errs.slice(0, 3));
       await ctx.close();

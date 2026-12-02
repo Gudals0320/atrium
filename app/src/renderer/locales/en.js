@@ -3813,4 +3813,9 @@ export default {
       note: 'from Codex. Includes other devices and other tools on the same login (OmO, Hermes), so it is not added to the totals above',
     },
   },
+  // P438: Send now on a finished to-do card's placeholder (right of Undo)
+  p438: {
+    sending: 'Sending',
+    sendTitle: 'Send the held answers for this session now as one message. Once sent, they cannot be undone',
+  },
 };
