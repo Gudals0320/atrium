@@ -31,16 +31,19 @@ export function onScreen(n, view, screen) {
 // 받을 수 있는 세션인가: 셸·끝난 세션은 아니다(잠든 세션은 판이 깨워 넣는다)
 export const canReceive = (s) => !!s && s.kind !== 'shell' && s.state !== 'exited';
 
-// 후보마다 점수 → [{ id, name, score, inside }] 높은 차례
-export function gazeScores({ nodes, view, screen }) {
+// 후보마다 점수 → [{ id, name, score, inside }] 높은 차례(같으면 노드 가운데가 화면 가운데에 가까운 차례)
+//   far(P436 보낼 때): MAX_DIST 밖의 노드도 빼지 않고 거리만으로 맨 뒤에 둔다(점수 -d, 가까운 차례)
+export function gazeScores({ nodes, view, screen, far = false }) {
   const W = screen.width, H = screen.height;
   if (!(W > 0) || !(H > 0) || !view || !(view.zoom > 0)) return [];
   const cx = W / 2, cy = H / 2, short = Math.min(W, H), area = W * H;
   const out = [];
   for (const n of nodes || []) {
     if (!n || !(n.w > 0) || !(n.h > 0)) continue;
-    const v = visiblePart(screenRect(n, view), screen);
+    const sr = screenRect(n, view);
+    const v = visiblePart(sr, screen);
     if (!v) continue;
+    const c = Math.hypot((sr.l + sr.r) / 2 - cx, (sr.t + sr.b) / 2 - cy);
     const share = ((v.r - v.l) * (v.b - v.t)) / area;
     const inside = cx >= v.l && cx <= v.r && cy >= v.t && cy <= v.b;
     let score;
@@ -48,12 +51,11 @@ export function gazeScores({ nodes, view, screen }) {
     else {
       const dx = Math.max(v.l - cx, 0, cx - v.r), dy = Math.max(v.t - cy, 0, cy - v.b);
       const d = Math.hypot(dx, dy) / short;
-      if (d >= MAX_DIST) continue;
-      score = (1 - d / MAX_DIST) * Math.sqrt(share);
+      if (d >= MAX_DIST) { if (!far) continue; score = -d; } else score = (1 - d / MAX_DIST) * Math.sqrt(share);
     }
-    out.push({ id: n.id, name: n.name, score, inside });
+    out.push({ id: n.id, name: n.name, score, inside, c });
   }
-  return out.sort((a, b) => b.score - a.score);
+  return out.sort((a, b) => b.score - a.score || a.c - b.c);
 }
 
 // 고른다 → { id, name } 또는 null.
@@ -72,6 +74,20 @@ export function gazePick({ nodes, view, screen, current = null }) {
   if (!clear) return pick(cur); // 비슷하다: 지금 태그가 아직 후보면 그대로, 아니면 비운다
   if (cur && cur.id !== a.id && a.score < cur.score * KEEP) return pick(cur); // 흔들림 막기
   return pick(a);
+}
+
+// P436: 보낼 때 받는 이(앞머리 @태그 없이 보냈을 때, CommandBar.jsx send → GazeTag.jsx 'sendpick'). → { id, name, by: 'click' | 'centre' } 또는 null.
+//   미리 채우기(gazePick)와 달리 비우지 않는다(사람 결정 2026-12-03: 거절하지 말고 가운데에 가장 가까운 세션으로).
+//   그래서 비슷하면 비우기(LEAD), 멀리 축소(MIN_ZOOM), 거리 상한(MAX_DIST), MANY 규칙을 쓰지 않는다. 차례는 gazeScores 그대로라 미리 채우기가 고를 때는 같은 세션이다.
+//   1) 누른 세션(P176)이 아직 화면에 보이면 그것, 2) 화면에 보이는 받을 수 있는 세션(nodes, canReceive로 거른 것) 가운데 1등, 3) 화면에 하나도 없으면 null(보내지 않는다)
+export function sendPick({ nodes, view, screen, clicked = null }) {
+  if (!view || !(view.zoom > 0)) return null;
+  if (clicked != null) {
+    const c = (nodes || []).find((n) => n && n.id === clicked);
+    if (c && c.w > 0 && c.h > 0 && onScreen(c, view, screen)) return { id: c.id, name: c.name, by: 'click' };
+  }
+  const [a] = gazeScores({ nodes, view, screen, far: true });
+  return a ? { id: a.id, name: a.name, by: 'centre' } : null;
 }
 
 // 명령줄에 시선 태그를 넣을지(CommandBar.jsx). st = { text, auto, by }(by: 'click' 누른 세션 | 'gaze' 시선 | null), name = 고른 세션 이름(없으면 null).

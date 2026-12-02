@@ -3818,4 +3818,10 @@ export default {
     sending: 'Sending',
     sendTitle: 'Send the held answers for this session now as one message. Once sent, they cannot be undone',
   },
+  // P436: 받는 이 없이 보낸 글(판 가운데 세션으로)
+  cmdPick: {
+    sentCentre: 'Sent to @{name}, the session in the middle of the board.',
+    sentClicked: 'Sent to @{name}, the session you clicked.',
+    noneInView: 'No session in view to send to. Move one to the middle of the board or start with @name.',
+  },
 };
