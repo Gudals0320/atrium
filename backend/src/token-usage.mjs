@@ -6,6 +6,7 @@
 // - 이 PC 실측(2026-12-01, 기록 약 5,000개·약 20GB, 개발용 판): 처음 약 70초(worker CPU 약 53초), 그동안 주 스레드 지연 p99 33ms·최대 60ms, 캐시 6MB.
 // - 시험 판(ATRIUM_CLAUDE_PROJECTS로 대화 기록을 따로 준 판)과 단위 시험은 ATRIUM_TOKENS_ROOT(가짜 홈)를 주지 않으면 아무 기록도 읽지 않는다(실제 기록을 읽지 않게).
 //   ATRIUM_TOKENS=none이면 끄고, real이면 시험 판에서도 실제 기록을 읽는다(실측). 개발용 판은 ATRIUM_TOKENS_PACE=<일 ms>,<쉼 ms>로 읽기 빠르기를 바꾼다(시험)
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -22,7 +23,7 @@ export const TOKENS_LEASE_MS = 150 * 1000; // 이만큼 tokens.get이 없으면(
 // 가짜 홈(root) 아래 하네스 기록 자리. 실제 홈과 같은 꼴(Hermes는 .hermes)
 export function tokenHomesUnder(root) {
   return {
-    claude: [path.join(root, '.claude', 'projects')], codex: path.join(root, '.codex'), agy: path.join(root, '.gemini', 'antigravity-cli'),
+    claude: [path.join(root, '.claude', 'projects')], claudeStats: path.join(root, '.claude', 'stats-cache.json'), codex: path.join(root, '.codex'), agy: path.join(root, '.gemini', 'antigravity-cli'),
     omo: path.join(root, '.omo', 'agent', 'sessions'), pi: path.join(root, '.pi', 'agent', 'sessions'),
     opencode: path.join(root, '.local', 'share', 'opencode', 'opencode.db'), hermes: path.join(root, '.hermes'), dsh: path.join(root, '.dsh'),
   };
@@ -37,11 +38,32 @@ export function tokenHomesOf(cfg = {}, env = process.env) {
   const xdg = env.XDG_DATA_HOME ? path.resolve(env.XDG_DATA_HOME) : path.join(home, '.local', 'share');
   return {
     claude: [path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects')],
+    claudeStats: path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'stats-cache.json'), // P432: Claude Code /stats의 집계 파일(합계 안내 한 줄에만 쓴다)
     codex: codexHomeOf(env), agy: cfg.agyHome || agyHomeOf(env),
     omo: cfg.omoSessionsDir || path.join(home, '.omo', 'agent', 'sessions'),
     pi: path.join(env.PI_CODING_AGENT_DIR ? path.resolve(env.PI_CODING_AGENT_DIR) : path.join(home, '.pi', 'agent'), 'sessions'),
     opencode: path.join(xdg, 'opencode', 'opencode.db'), hermes: hermesHomeOf(env), dsh: dshHomeOf(env),
   };
+}
+
+// P432: Claude Code /stats 집계 파일(stats-cache.json) → { sum, in, out, cr, cw, first, upTo } | null(없거나 읽지 못함).
+//   /stats는 대화 기록의 assistant 줄마다 usage를 더한다(claude.exe 2.1.333 실측: message.id로 겹침을 빼지 않는다). Claude Code는 응답 하나를
+//   내용 조각마다 한 줄씩(같은 usage로) 쓰므로 응답마다 한 번 세는 판 합(token-usage-read.mjs foldClaude)보다 크다(이 PC 2026-12-02 약 2.8배).
+//   판 합에 섞지 않고 쪽의 안내 한 줄에만 보인다. modelUsage의 네 토큰 칸 합, firstSessionDate·lastComputedDate의 날짜만 읽는다
+export function readClaudeStats(file, readFile = (f) => fs.readFileSync(f, 'utf8')) {
+  if (!file) return null;
+  let o; try { o = JSON.parse(readFile(file)); } catch { return null; }
+  if (!o || typeof o !== 'object' || !o.modelUsage || typeof o.modelUsage !== 'object' || Array.isArray(o.modelUsage)) return null;
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const r = { sum: 0, in: 0, out: 0, cr: 0, cw: 0 };
+  for (const [model, u] of Object.entries(o.modelUsage)) {
+    if (!u || typeof u !== 'object' || model in Object.prototype) continue;
+    r.in += n(u.inputTokens); r.out += n(u.outputTokens); r.cr += n(u.cacheReadInputTokens); r.cw += n(u.cacheCreationInputTokens);
+  }
+  r.sum = r.in + r.out + r.cr + r.cw;
+  if (!r.sum) return null;
+  const day = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+  return { ...r, first: day(o.firstSessionDate), upTo: day(o.lastComputedDate) };
 }
 
 export class TokenUsage {
@@ -55,18 +77,29 @@ export class TokenUsage {
     this.leaseMs = o.leaseMs ?? TOKENS_LEASE_MS;
     this.useWorker = o.worker !== false;
     this.pace = { sliceMs: o.sliceMs, pauseMs: o.pauseMs };
+    this.claudeStats = null; this.claudeStatsSig = null; // P432: Claude Code /stats 합(쪽을 열 때와 열려 있는 동안 tokens.get마다 파일이 바뀌었으면 다시 읽는다)
     this.view = null; this.at = 0; this.ms = null; this.files = 0; this.error = null; this.partial = false; this.stats = null;
     this.scanning = null; this.progress = null; this.worker = null; this.lastProgressAt = 0; this.wantedAt = 0; this.leaseTimer = null; this.stopFlag = false;
   }
   // 창에 줄 값. partial: 고치는 중의 중간 합(최근 파일부터 읽은 데까지)
   status() {
-    return { on: !!this.homes, at: this.at || null, ms: this.ms, files: this.files, scanning: !!this.scanning, progress: this.scanning ? this.progress : null, partial: this.partial, error: this.error, stats: this.stats, view: this.view };
+    return { on: !!this.homes, claudeStats: this.claudeStats, at: this.at || null, ms: this.ms, files: this.files, scanning: !!this.scanning, progress: this.scanning ? this.progress : null, partial: this.partial, error: this.error, stats: this.stats, view: this.view };
   }
   // tokens.get: 창이 쪽을 열 때와 열려 있는 동안 60초마다. 값이 낡았으면 고치기를 시작하고 지금 값을 곧바로 준다(끝나면 tokens.updated). p.refresh면 낡지 않아도
   get(p = {}) {
     this.wantedAt = Date.now();
+    this.readStats();
     if (this.homes && !this.scanning && (p.refresh || !this.at || this.partial || Date.now() - this.at > this.minAgeMs)) this.scan().catch(() => {});
     return this.status();
+  }
+  // P432: stats-cache.json을 읽는다(크기·시각이 그대로면 다시 읽지 않는다). 파일이 없어지면 null(안내 줄이 사라진다)
+  readStats() {
+    const f = this.homes && this.homes.claudeStats;
+    let st = null; if (f) { try { st = fs.statSync(f); } catch { st = null; } }
+    if (!st) { this.claudeStats = null; this.claudeStatsSig = null; return null; }
+    const sig = st.size + ':' + st.mtimeMs;
+    if (sig !== this.claudeStatsSig) { this.claudeStats = readClaudeStats(f); this.claudeStatsSig = sig; }
+    return this.claudeStats;
   }
   // tokens.close: 창이 쪽을 닫았다. 고치는 중이면 깔끔하게 멈춘다(읽은 데까지는 캐시에 남아 다음에 이어 읽는다)
   close() { return this.halt('closed'); }

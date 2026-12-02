@@ -3783,4 +3783,11 @@ export default {
     hist: { ok: 'Check: met', exit: 'Check: exit code {code}', timeout: 'Check: timed out', error: 'Check: could not run', watch_end: 'Ended without a match ({n} checks)' },
     badgeTitle: '{n} scheduled · next check {at} ({in}), sends when the command succeeds. Click to open the list.',
   },
+  // P432: why Claude Code /stats differs from the token page (one line under the Claude Code table while stats-cache.json exists)
+  p432: {
+    statsRatio: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once ({board} all time). /stats is about {ratio}× larger.',
+    statsBoth: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once ({board} all time, still reading).',
+    statsOnly: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once.',
+    statsTitle: '/stats {stats} · this page, all time {board}',
+  },
 };
