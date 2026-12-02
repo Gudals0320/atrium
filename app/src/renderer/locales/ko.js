@@ -3770,4 +3770,11 @@ export default {
   p427: {
     draftInexact: '입력란의 작성 중인 글을 정확히 알 수 없어 기다림(보내거나 지우면 넣음)',
   },
+  // P432: Claude Code /stats 합계와 토큰 사용량 쪽 합이 다른 까닭(stats-cache.json이 있을 때 Claude Code 표 아래 한 줄)
+  p432: {
+    statsRatio: 'Claude Code /stats 합계는 {stats}입니다. /stats는 응답 하나를 대화 기록 줄마다 세고(응답 하나가 2~3줄), 여기서는 응답마다 한 번 셉니다(전체 기간 {board}). /stats가 약 {ratio}배 큽니다.',
+    statsBoth: 'Claude Code /stats 합계는 {stats}입니다. /stats는 응답 하나를 대화 기록 줄마다 세고(응답 하나가 2~3줄), 여기서는 응답마다 한 번 셉니다(전체 기간 {board}, 읽는 중).',
+    statsOnly: 'Claude Code /stats 합계는 {stats}입니다. /stats는 응답 하나를 대화 기록 줄마다 세고(응답 하나가 2~3줄), 여기서는 응답마다 한 번 셉니다.',
+    statsTitle: '/stats {stats} · 여기 전체 기간 {board}',
+  },
 };
