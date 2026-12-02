@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <img src=".github/images/demo.webp" alt="데모 영상: 판에 에이전트 넷이 뜨고, 일하는 동안 테두리가 주황, 나를 기다리면 노랑으로 바뀌고, 명령줄에서 @ui에게 글을 보내고, 할 일 카드가 뜨고, Tab으로 세션 맵이 열린다" width="960">
+</p>
+
+<p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white">
   <img alt="Node.js 22.15+ or 24.14+" src="https://img.shields.io/badge/Node.js-22.15%2B%20%7C%2024.14%2B-5FA04E?logo=nodedotjs&logoColor=white">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1CB66D">
