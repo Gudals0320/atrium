@@ -4,9 +4,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useT, getLanguage } from './lib/i18n.js';
-import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindColor, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, chartOf, labelEvery, monthLabel, weekdayOf, shortDay, shareOf, minutesAgo } from './lib/tokens-view.js';
+import { TOKEN_PERIODS, DEFAULT_PERIOD, REFRESH_MS, kindLabel, kindLabelKey, kindColor, accountOf, sourceNotes, fmtTok, fmtExact, hitRate, fmtRate, perResponse, progressOf, periodOf, missingKinds, idleKinds, chartOf, labelEvery, monthLabel, weekdayOf, shortDay, shareOf, minutesAgo } from './lib/tokens-view.js';
 
 const COLS = ['n', 'in', 'out', 'cr', 'cw', 'sum'];
+// P435: 일별 막대·범례의 이름(지워진 Codex 대화 몫은 사전 이름)
+const useKindName = () => { const t = useT(); return (k) => (kindLabelKey(k) ? t(kindLabelKey(k)) : kindLabel(k)); };
+// P435: 지워진 Codex 대화(Codex 자체 합계)의 줄: 합계와 몫 막대만, 나머지 칸은 "—"
+function DeletedRow({ r, share }) {
+  const t = useT();
+  const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
+  const dash = (k) => <span className="mt-tok-num none" data-col={k} title={t('p435.deletedCell')}>—</span>;
+  return (
+    <tr className="mt-tok-row model deleted" data-model=":deleted" title={t('p435.deletedTitle')}>
+      <th scope="row" className="mt-tok-name"><i className="mt-tok-dot" style={{ background: kindColor('codex:deleted') }} /><span>{t('p435.deletedRow')}</span></th>
+      {COLS.map((k) => <td key={k}>{k === 'sum' ? <span className="mt-tok-num" data-col="sum" title={fmtExact(r.sum, loc)}>{fmtTok(r.sum)}</span> : dash(k)}</td>)}
+      <td>{dash('hit')}</td>
+      <td>{dash('s')}</td>
+      <td className="mt-tok-share">{share != null && <span className="mt-tok-bar" title={share + '%'}><b style={{ width: share + '%' }} /></span>}</td>
+    </tr>
+  );
+}
+// P435: ChatGPT 계정(모든 기기) 한 줄. 하네스 합계와 따로, 더하지 않는다. 값이 없으면(묻지 못함) 숨긴다
+function AccountLine({ st, period }) {
+  const t = useT();
+  const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
+  const a = accountOf(st, period);
+  if (!a) return null;
+  const ago = minutesAgo(a.at);
+  return (
+    <div className="mt-tok-account" data-role="tokens-account" data-sum={a.sum} data-lifetime={a.lifetime}>
+      <b className="mt-tok-account-name">{t('p435.account.title')}</b>
+      <span className="mt-tok-account-v" title={fmtExact(a.sum, loc)}>{t('p435.account.period.' + period, { v: fmtTok(a.sum) })}</span>
+      {period !== 'all' && <span className="mt-tok-account-v dim" title={fmtExact(a.lifetime, loc)}>{t('p435.account.lifetime', { v: fmtTok(a.lifetime) })}</span>}
+      <span className="mt-tok-account-note dim">{t('p435.account.note')}{ago != null ? ' · ' + (ago === 0 ? t('p415.justNow') : t('p415.ago', { n: ago })) : ''}</span>
+    </div>
+  );
+}
 
 function Num({ v, k }) {
   const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
@@ -42,6 +75,7 @@ function Head() {
 // 하네스 색을 1px 어두운 선으로 나눠 쌓고, 눈금은 오른쪽, 평균은 가로선과 오른쪽 이름. 마우스·←→로 칸 값 상자. 움직임 없음(막대는 높이만)
 function Chart({ st, period }) {
   const t = useT();
+  const kname = useKindName();
   const loc = getLanguage() === 'ko' ? 'ko-KR' : 'en-US';
   const [hi, setHi] = useState(null);
   const c = chartOf(st, period);
@@ -65,7 +99,7 @@ function Chart({ st, period }) {
     <figure className={'mt-tok-chart' + (few ? ' few' : '')} data-role="tokens-daily" data-unit={c.unit} data-bars={n}>
       <figcaption className="mt-tok-chart-head">
         <b>{t('p426.title.' + c.unit)}</b>
-        {c.kinds.length > 1 && <span className="mt-tok-legend" data-role="tokens-legend">{c.kinds.map((k) => <span key={k} data-kind={k}><i style={{ background: kindColor(k) }} />{kindLabel(k)}</span>)}</span>}
+        {c.kinds.length > 1 && <span className="mt-tok-legend" data-role="tokens-legend">{c.kinds.map((k) => <span key={k} data-kind={k}><i style={{ background: kindColor(k) }} />{kname(k)}</span>)}</span>}
         <span className="mt-tok-chart-sum dim">{t('p426.avg.' + c.unit, { v: fmtTok(c.avg) })} · {t('p426.peak', { when: when(c.peak, true), v: fmtTok(c.peak.total) })}</span>
       </figcaption>
       <div className="mt-tok-plot" tabIndex={0} role="group" aria-label={t('p426.plotLabel')} onKeyDown={key} onMouseLeave={() => setHi(null)} onBlur={() => setHi(null)}>
@@ -85,7 +119,7 @@ function Chart({ st, period }) {
             <div className={'mt-tok-tip' + (hi < n / 2 ? ' after' : ' before')} data-role="tokens-tip" style={{ left: ((hi < n / 2 ? hi + 1 : hi) / n) * 100 + '%' }}>
               <div className="mt-tok-tip-when">{when(tip, true)}</div>
               <div className="mt-tok-tip-total"><b>{fmtTok(tip.total)}</b><span className="dim">{t('p426.total')}</span></div>
-              {tip.parts.map((x) => <div key={x.kind} className="mt-tok-tip-row"><i style={{ background: kindColor(x.kind) }} /><b>{fmtTok(x.v)}</b><span>{kindLabel(x.kind)}</span></div>)}
+              {tip.parts.map((x) => <div key={x.kind} className="mt-tok-tip-row"><i style={{ background: kindColor(x.kind) }} /><b>{fmtTok(x.v)}</b><span>{kname(x.kind)}</span></div>)}
             </div>
           )}
         </div>
@@ -152,10 +186,11 @@ export function TokensTab() {
         {view.kinds.map((k) => (
           <section key={k.kind} className="mt-tok-kind" data-kind={k.kind}>
             <h5><i className="mt-tok-dot" style={{ background: kindColor(k.kind) }} />{kindLabel(k.kind)}<span className="dim">{t('p415.kindSum', { sum: fmtTok(k.total.sum), n: fmtExact(k.total.n), s: fmtExact(k.total.s) })}</span></h5>
+            {sourceNotes(st, k.kind).length > 0 && <p className="mt-tok-src dim" data-role="tokens-src">{sourceNotes(st, k.kind).map((x) => t('p435.src.' + x.key, { n: fmtExact(x.n) })).join(' · ')}</p>}
             <table className="mt-tok-table">
               <Head />
               <tbody>
-                {k.models.map((m) => <Row key={m.model} name={m.model} r={m} share={shareOf(m, k.total)} cls="model" />)}
+                {k.models.map((m) => (m.deleted ? <DeletedRow key={m.model} r={m} share={shareOf(m, k.total)} /> : <Row key={m.model} name={m.model} r={m} share={shareOf(m, k.total)} cls="model" />))}
                 {k.models.length > 1 && <Row name={t('p415.kindTotal')} r={k.total} cls="sum" />}
               </tbody>
             </table>
@@ -164,6 +199,7 @@ export function TokensTab() {
         {view.kinds.length > 1 && (
           <table className="mt-tok-table grand" data-role="tokens-grand"><Head /><tbody><Row name={t('p415.grand')} r={view.total} cls="sum grand" /></tbody></table>
         )}
+        <AccountLine st={st} period={period} />
       </>}
       {st && st.view && (missing.length > 0 || idle.length > 0) && (
         <p className="mt-tok-note dim" data-role="tokens-missing">

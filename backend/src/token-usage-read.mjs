@@ -6,6 +6,9 @@
 // - 겹침: 이어 가기·갈라 열기·하위 스레드는 앞 기록을 새 파일에 복사한다. 응답마다 열쇠(Claude message.id+requestId, Codex 시각+누적 합,
 //   omo·pi 줄 id+시각)를 53비트 해시로 바꿔 종류마다 한 번만 센다. 해시는 처음 센 파일의 h에 둔다(그 파일을 다시 읽을 때 함께 지운다).
 // - 입력 = 캐시가 아닌 입력, 캐시 읽기·캐시 쓰기는 따로(하네스마다 이름이 다르다), 출력 = 생성 토큰(추론 포함).
+// - P435: Codex는 보관한 대화(archived_sessions)도 같은 열쇠로 함께 읽고, rollout이 지워진 스레드는 Codex 자체 합계(state_5.sqlite
+//   threads.tokens_used)로 채운다. 그 몫은 나눔이 없어 모델 DELETED_MODEL 줄의 여섯째 칸(합계만)에 두고, 입력·출력·캐시 칸과 히트율에는 넣지 않는다.
+//   OmO는 하위 작업 기록(projects/*/senpi-task/children/*/sessions/*/*.jsonl)도 읽는다(이 PC 실측 기록: docs 밖 experiments/p435)
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -35,14 +38,19 @@ export const emptyCache = () => ({ v: CACHE_VERSION, files: {}, src: {} });
 const num = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 
 // 파일 몫에 응답 하나(또는 n개 묶음)를 더한다
-function add(f, ms, model, n, inp, out, cr, cw) {
+function add(f, ms, model, n, inp, out, cr, cw, only = 0) {
   const day = dayOf(ms);
-  if (!day || !(n || inp || out || cr || cw)) return;
+  if (!day || !(n || inp || out || cr || cw || only)) return;
   const m = String(model || UNKNOWN).slice(0, 120);
   const dd = (f.d[day] ||= {});
   const v = (dd[m] ||= [0, 0, 0, 0, 0]);
   v[0] += n; v[1] += inp; v[2] += out; v[3] += cr; v[4] += cw;
+  if (only) v[5] = (v[5] || 0) + only; // P435: 합계만(나눔 없음)
 }
+// P435: rollout이 지워진 Codex 스레드의 몫(Codex 자체 합계, 나눔 없음)을 담는 모델 이름. 실제 모델 이름은 ':'로 시작하지 않는다
+export const DELETED_MODEL = ':deleted';
+// P435: 일별 막대에서 그 몫을 따로 쌓는 이름(종류 codex 아래)
+export const DELETED_SERIES = 'codex:deleted';
 // 읽기 문맥: seen(종류 → Set), 파일 하나의 h에 새 해시를 적는다
 function claim(ctx, kind, f, key) {
   const h = hash53(key);
@@ -201,7 +209,28 @@ export function claudeSidOf(file) {
   if (i > 0) return parts[i - 1];
   return parts[parts.length - 1].replace(/\.jsonl$/i, '');
 }
-export const codexSidOf = (file) => { const m = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$/i.exec(file); return m ? m[1].toLowerCase() : path.basename(file); };
+// Codex 스레드 ID. P435: 옛 이름 rollout-<시각>-<스레드>_<둘째>.jsonl은 앞 UUID가 스레드 ID다(Codex state_5 threads와 같게, 이 PC 43개 모두)
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+export const codexSidOf = (file) => { const b = path.basename(file); const m = /([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(\.zst)?$/i.exec(b); return m && /^[0-9a-f]{8}-/i.test(m[1]) ? m[1].toLowerCase() : b; };
+// rollout 파일 이름(.zst 뺌) → 그 이름의 UUID 모두(state의 스레드가 이 파일을 가졌나 볼 때)
+const rolloutBase = (p) => path.basename(String(p)).replace(/\.zst$/i, '').toLowerCase();
+// P435: OmO 하위 작업 기록 폴더들(<projects>/<프로젝트>/senpi-task/children/<st>/sessions/<st>). 한 하위 작업은 한 번만
+export function omoChildDirs(projects) {
+  const out = [];
+  let ps = []; try { ps = fs.readdirSync(projects, { withFileTypes: true }); } catch { return out; }
+  for (const p of ps) {
+    if (!p.isDirectory()) continue;
+    const kids = path.join(projects, p.name, 'senpi-task', 'children');
+    let ks = []; try { ks = fs.readdirSync(kids, { withFileTypes: true }); } catch { continue; }
+    for (const k of ks) {
+      if (!k.isDirectory()) continue;
+      const sess = path.join(kids, k.name, 'sessions');
+      let ss = []; try { ss = fs.readdirSync(sess, { withFileTypes: true }); } catch { continue; }
+      for (const s of ss) if (s.isDirectory()) out.push(path.join(sess, s.name));
+    }
+  }
+  return out;
+}
 export const piSidOf = (file) => { const b = path.basename(file).replace(/\.jsonl$/i, ''); const i = b.lastIndexOf('_'); return i >= 0 ? b.slice(i + 1) : b; };
 
 // 자료원 목록: 종류 → [{ key, file, sid, kind: 'jsonl'|'whole', fold }] | { error } | null(없음)
@@ -214,14 +243,30 @@ export function listSources(homes = {}) {
     out.claude = roots.some((r) => fs.existsSync(r)) ? { where: roots.join(';'), files: files.map((p) => ({ key: 'claude:' + p, file: p, sid: claudeSidOf(p), mode: 'jsonl' })) } : null;
   }
   if (homes.codex) {
+    // P435: 보관한 대화(archived_sessions, 날짜 폴더 없이 바로 아래)도 같은 종류·같은 열쇠로
     const root = path.join(homes.codex, 'sessions');
-    const files = walk(root, (n) => n.startsWith('rollout-') && (n.endsWith('.jsonl') || n.endsWith('.jsonl.zst')), [], 0, 4);
-    out.codex = fs.existsSync(root) ? { where: root, files: files.map((p) => ({ key: 'codex:' + p, file: p, sid: codexSidOf(p), mode: p.endsWith('.zst') ? 'whole' : 'jsonl' })) } : null;
+    const arch = path.join(homes.codex, 'archived_sessions');
+    const isRollout = (n) => n.startsWith('rollout-') && (n.endsWith('.jsonl') || n.endsWith('.jsonl.zst'));
+    const live = walk(root, isRollout, [], 0, 4);
+    const archived = walk(arch, isRollout, [], 0, 0);
+    const files = [...live, ...archived];
+    const ok = fs.existsSync(root) || fs.existsSync(arch);
+    const list = files.map((p) => ({ key: 'codex:' + p, file: p, sid: codexSidOf(p), mode: p.endsWith('.zst') ? 'whole' : 'jsonl' }));
+    // P435: rollout이 지워진 스레드는 Codex 자체 합계(state_5.sqlite)로. 있는 rollout 이름·ID를 넘겨 겹치지 않게 하고, 그 목록이 바뀌면 다시 읽는다
+    const db = path.join(homes.codex, 'state_5.sqlite');
+    if (ok && fs.existsSync(db)) {
+      const names = files.map(rolloutBase).sort();
+      list.push({ key: 'codex-state:' + db, file: db, sid: null, mode: 'codex-state', also: [db + '-wal'], have: names, extraSig: names.length + '/' + hash53(names.join('|')) });
+    }
+    out.codex = ok ? { where: root, files: list, archived: archived.length } : null;
   }
   for (const k of ['omo', 'pi']) {
     if (!homes[k]) continue;
     const files = walk(homes[k], jl, [], 0, 2);
-    out[k] = fs.existsSync(homes[k]) ? { where: homes[k], files: files.map((p) => ({ key: k + ':' + p, file: p, sid: piSidOf(p), mode: 'jsonl' })) } : null;
+    // P435: OmO 하위 작업 기록(세션 폴더 옆 projects/)
+    let kids = 0;
+    if (k === 'omo') for (const d of omoChildDirs(path.join(path.dirname(homes[k]), 'projects'))) for (const p of walk(d, jl, [], 0, 0)) { files.push(p); kids++; }
+    out[k] = fs.existsSync(homes[k]) ? { where: homes[k], files: files.map((p) => ({ key: k + ':' + p, file: p, sid: piSidOf(p), mode: 'jsonl' })), ...(k === 'omo' ? { children: kids } : {}) } : null;
   }
   if (homes.agy) {
     const root = path.join(homes.agy, 'conversations');
@@ -329,6 +374,29 @@ export function readHermesDb(file) {
   } finally { try { db.close(); } catch {} }
 }
 
+// P435: Codex state_5.sqlite threads 중 rollout이 없는 스레드 → [{ sid, at, model, tot }]. have = 있는 rollout 파일 이름(.zst 뺀 소문자).
+//   rollout_path의 파일 이름이 have에 있거나, 스레드 ID가 있는 rollout 이름의 UUID 가운데 하나면 뺀다(rollout 몫과 겹치지 않게). tokens_used 0은 뺀다
+export function readCodexStateDb(file, have = []) {
+  if (!DatabaseSync) throw new Error('node:sqlite unavailable');
+  const names = new Set(have);
+  const ids = new Set();
+  for (const n of have) for (const m of String(n).match(UUID_RE) || []) ids.add(m.toLowerCase());
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    try { db.exec('PRAGMA busy_timeout = 500'); } catch {}
+    const cols = new Set(db.prepare('PRAGMA table_info(threads)').all().map((r) => r.name));
+    if (!cols.has('tokens_used') || !cols.has('rollout_path')) throw new Error('Codex threads table has an unexpected shape');
+    const rows = [];
+    for (const r of db.prepare('SELECT id, rollout_path, tokens_used, created_at' + (cols.has('model') ? ', model' : '') + ' FROM threads WHERE tokens_used > 0').iterate()) {
+      const id = String(r.id || '').toLowerCase();
+      if (!id || ids.has(id) || names.has(rolloutBase(r.rollout_path || ''))) continue;
+      const c = Number(r.created_at);
+      rows.push({ sid: id, at: c > 1e12 ? c : c * 1000, model: r.model || null, tot: num(r.tokens_used) });
+    }
+    return rows;
+  } finally { try { db.close(); } catch {} }
+}
+
 // ---------- 한 번 고치기 ----------
 // 캐시 꼴 검사: 깨졌거나 옛 꼴이면 빈 캐시(판을 넘어뜨리지 않고 처음부터 다시 짓는다)
 export function validCache(c) {
@@ -339,6 +407,8 @@ export function validCache(c) {
     if (!f.st || typeof f.st !== 'object') f.st = {};
   }
   if (!c.src || typeof c.src !== 'object') c.src = {};
+  // P435: Codex 옛 이름(<스레드>_<둘째>)의 세션 ID를 새 규칙으로(토큰 합은 그대로, 세션 수만)
+  for (const [k, f] of Object.entries(c.files)) if (f.k === 'codex' && !f.of && k.startsWith('codex:')) f.sid = codexSidOf(k.slice(6));
   return c;
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -358,7 +428,11 @@ export async function scanAll(cache, homes, o = {}) {
     const l = lists[k];
     if (l === undefined) { c.src[k] = { status: 'off' }; continue; }
     if (l === null) { c.src[k] = { status: 'none' }; }
-    else { c.src[k] = { status: 'ok', where: l.where, files: l.files.length }; for (const s of l.files) all.push({ ...s, k, stat: statOf(s.file) }); }
+    else {
+      // P435: 자료원 상태에 보관 대화 수(Codex)·하위 작업 기록 수(OmO). 파일 수에는 Codex 자체 합계 DB를 넣지 않는다
+      c.src[k] = { status: 'ok', where: l.where, files: l.files.filter((s) => s.mode !== 'codex-state').length, ...(l.archived != null ? { archived: l.archived } : {}), ...(l.children != null ? { children: l.children } : {}) };
+      for (const s of l.files) all.push({ ...s, k, stat: statOf(s.file) });
+    }
     // 없어진 파일(그 종류의 폴더째 없어진 것도)의 몫은 뺀다
     const keep = new Set(l ? l.files.map((s) => s.key) : []);
     for (const [key, f] of Object.entries(c.files)) {
@@ -388,7 +462,7 @@ export async function scanAll(cache, homes, o = {}) {
 async function scanOne(c, ctx, s) {
   const st = s.stat || statOf(s.file); if (!st) return false;
   const also = (s.also || []).map(statOf).filter(Boolean);
-  const sig = also.reduce((a, x) => a + ':' + x.size + '/' + x.mtime, '');
+  const sig = also.reduce((a, x) => a + ':' + x.size + '/' + x.mtime, '') + (s.extraSig ? '|' + s.extraSig : '');
   let f = c.files[s.key];
   if (!f) f = c.files[s.key] = { k: s.k, sid: s.sid, size: 0, mtime: 0, pos: 0, sig: '', st: {}, d: {}, h: [] };
   if (f.size === st.size && f.mtime === st.mtime && (f.sig || '') === sig) return false;
@@ -410,6 +484,14 @@ async function scanOne(c, ctx, s) {
   } else if (s.mode === 'agy') {
     resetFile(ctx, f);
     for (const r of readAgyDb(s.file, st.mtime)) add(f, r.at, r.model, 1, r.in, r.out, r.cr, 0);
+  } else if (s.mode === 'codex-state') {
+    // P435: 스레드마다 자리(열쇠 codex-state:<스레드>)를 다시 만든다. 합계만(여섯째 칸), 응답 수 0, 날 = 스레드를 만든 날
+    const rows = readCodexStateDb(s.file, s.have || []);
+    for (const key of Object.keys(c.files)) if (c.files[key].k === 'codex' && c.files[key].of === s.key) delete c.files[key];
+    for (const r of rows) {
+      const g = (c.files['codex-state:' + r.sid] ||= { k: 'codex', sid: r.sid, of: s.key, del: true, d: {} });
+      add(g, r.at, DELETED_MODEL, 0, 0, 0, 0, 0, r.tot);
+    }
   } else if (s.mode === 'opencode' || s.mode === 'hermes') {
     // 저장소 하나에 세션 여럿: 세션마다 자리(열쇠 <종류>:<세션>)를 다시 만든다
     const rows = s.mode === 'opencode' ? readOpencodeDb(s.file) : readHermesDb(s.file);
@@ -427,8 +509,10 @@ async function scanOne(c, ctx, s) {
 // ---------- 보기 ----------
 export const PERIODS = ['today', 'd7', 'd30', 'all'];
 const PERIOD_DAYS = { today: 1, d7: 7, d30: 30, all: Infinity };
-const zero = () => ({ n: 0, in: 0, out: 0, cr: 0, cw: 0, sum: 0, s: 0 });
-const addTo = (a, v) => { a.n += v[0]; a.in += v[1]; a.out += v[2]; a.cr += v[3]; a.cw += v[4]; a.sum += v[1] + v[2] + v[3] + v[4]; };
+// only: P435 합계만 있는 몫(나눔 없음). sum에는 들고, in·out·cr·cw(그래서 히트율)에는 들지 않는다
+const zero = () => ({ n: 0, in: 0, out: 0, cr: 0, cw: 0, only: 0, sum: 0, s: 0 });
+const addTo = (a, v) => { const o = v[5] || 0; a.n += v[0]; a.in += v[1]; a.out += v[2]; a.cr += v[3]; a.cw += v[4]; a.only += o; a.sum += v[1] + v[2] + v[3] + v[4] + o; };
+const totOf = (v) => v[1] + v[2] + v[3] + v[4] + (v[5] || 0);
 // 오늘부터 거꾸로 n일의 날짜
 export function lastDays(now, n) { const out = []; const d = new Date(now); d.setHours(12, 0, 0, 0); for (let i = 0; i < n; i++) { out.push(dayOf(d.getTime())); d.setDate(d.getDate() - 1); } return out; }
 // 캐시 → { periods: { today|d7|d30|all: { total, kinds: [{ kind, total, models: [{ model, …합 }] }] } }, daily: { days(옛날부터), kinds: { 종류: [합…] } }, src }
@@ -456,7 +540,10 @@ export function viewOf(cache, now = Date.now(), dailyDays = 30) {
         sess[p].all.add(sid); (sess[p].kind[f.k] ||= new Set()).add(sid);
         for (const [m, v] of Object.entries(models)) { addTo((ka[m] ||= zero()), v); (sess[p].model[f.k + '\n' + m] ||= new Set()).add(sid); }
       }
-      if (dayIx.has(day)) { const arr = (daily[f.k] ||= new Array(days.length).fill(0)); for (const v of Object.values(models)) arr[dayIx.get(day)] += v[1] + v[2] + v[3] + v[4]; }
+      if (dayIx.has(day)) {
+        // P435: 지워진 Codex 대화의 합계만 몫은 일별 막대에서 따로 쌓는다(DELETED_SERIES)
+        for (const [m, v] of Object.entries(models)) { const key = m === DELETED_MODEL ? DELETED_SERIES : f.k; const arr = (daily[key] ||= new Array(days.length).fill(0)); arr[dayIx.get(day)] += totOf(v); }
+      }
     }
   }
   const periods = {};
@@ -466,14 +553,18 @@ export function viewOf(cache, now = Date.now(), dailyDays = 30) {
     for (const k of TOKEN_KINDS) {
       const ka = acc[p][k]; if (!ka) continue;
       const kt = zero();
-      const models = Object.entries(ka).map(([model, v]) => { addTo(kt, [v.n, v.in, v.out, v.cr, v.cw]); return { model, ...v, s: (sess[p].model[k + '\n' + model] || new Set()).size }; }).sort((a, b) => b.sum - a.sum || b.n - a.n);
+      const models = Object.entries(ka).map(([model, v]) => { addTo(kt, [v.n, v.in, v.out, v.cr, v.cw, v.only]); return { model, ...v, s: (sess[p].model[k + '\n' + model] || new Set()).size, ...(model === DELETED_MODEL ? { deleted: true } : {}) }; }).sort((a, b) => (a.deleted ? 1 : 0) - (b.deleted ? 1 : 0) || b.sum - a.sum || b.n - a.n);
       kt.s = (sess[p].kind[k] || new Set()).size;
-      addTo(total, [kt.n, kt.in, kt.out, kt.cr, kt.cw]);
+      addTo(total, [kt.n, kt.in, kt.out, kt.cr, kt.cw, kt.only]);
       kinds.push({ kind: k, total: kt, models });
     }
     total.s = sess[p].all.size;
     kinds.sort((a, b) => b.total.sum - a.total.sum);
     periods[p] = { total, kinds };
   }
-  return { periods, daily: { days, kinds: daily }, src: cache.src || {} };
+  // P435: 자료원 상태에 지워진 Codex 대화 수(Codex 자체 합계로 채운 스레드)
+  const src = { ...(cache.src || {}) };
+  let deleted = 0; for (const f of Object.values(cache.files || {})) if (f.del) deleted++;
+  if (src.codex && deleted) src.codex = { ...src.codex, deleted };
+  return { periods, daily: { days, kinds: daily }, src };
 }

@@ -3770,4 +3770,22 @@ export default {
   p427: {
     draftInexact: '입력란의 작성 중인 글을 정확히 알 수 없어 기다림(보내거나 지우면 넣음)',
   },
+  // P435: 토큰 사용량의 더 빠짐없는 출처(보관한 Codex 대화, 지워진 Codex 대화의 Codex 자체 합계, OmO 하위 작업 기록)와 ChatGPT 계정 줄
+  p435: {
+    deletedRow: '지워진 대화(Codex 자체 합계)',
+    deletedSeries: 'Codex · 지워진 대화',
+    deletedTitle: 'Codex 기록 파일이 지워진 대화입니다. Codex가 대화마다 합계만 남겨 입력·출력·캐시는 알 수 없습니다. 합계와 막대에는 들고 캐시 히트율에는 들지 않습니다.',
+    deletedCell: '알 수 없음: Codex가 합계만 남겼습니다',
+    src: {
+      archived: '보관한 대화 {n}개 포함',
+      deleted: '지워진 대화 {n}개는 Codex 자체 합계',
+      children: '하위 작업 기록 {n}개 포함',
+    },
+    account: {
+      title: 'ChatGPT 계정(모든 기기)',
+      period: { today: '오늘 {v}', d7: '7일 {v}', d30: '30일 {v}', all: '전체 {v}' },
+      lifetime: '전체 {v}',
+      note: 'Codex가 알려 준 값. 다른 기기와 같은 로그인을 쓰는 다른 도구(OmO, Hermes)까지 들어 있어 위 합계에 더하지 않습니다',
+    },
+  },
 };

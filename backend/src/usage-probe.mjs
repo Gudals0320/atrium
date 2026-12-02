@@ -155,8 +155,31 @@ export function runOnce(file, args, { cwd, env, timeoutMs = 60000, shell = false
   });
 }
 
+// P435: codex app-server account/usage/read 결과 → { at, lifetime, peakDaily, daily: [{ day, tokens }] } | null.
+//   ChatGPT 계정 전체(모든 기기, 같은 로그인을 쓰는 다른 도구 포함)의 일별 토큰. 하네스 기록 합과 다른 값이다(더하지 않는다). 숫자와 날짜만 받는다
+export function codexAccountUsageOf(result, at = Date.now()) {
+  if (!isObj(result)) return null;
+  const s = isObj(result.summary) ? result.summary : {};
+  const daily = [];
+  for (const b of Array.isArray(result.dailyUsageBuckets) ? result.dailyUsageBuckets : []) {
+    if (!isObj(b) || typeof b.startDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.startDate) || !num(b.tokens) || b.tokens < 0) continue;
+    daily.push({ day: b.startDate, tokens: Math.round(b.tokens) });
+  }
+  daily.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+  const lifetime = num(s.lifetimeTokens) && s.lifetimeTokens >= 0 ? Math.round(s.lifetimeTokens) : daily.reduce((a, x) => a + x.tokens, 0);
+  if (!daily.length && !num(s.lifetimeTokens)) return null;
+  return { at, lifetime, peakDaily: num(s.peakDailyTokens) ? Math.round(s.peakDailyTokens) : null, daily };
+}
 // codex app-server에 사용량을 묻는다 → 구독 값 | null. command는 Windows면 셸로 부른다(npm 꾸러미 codex.cmd)
 export function probeCodex({ command = 'codex', env = probeEnv(), timeoutMs = 15000, now = () => Date.now() } = {}) {
+  return codexAppServerCall({ command, env, timeoutMs, method: 'account/rateLimits/read', parse: (r) => codexProbeUsageOf(r, now()) });
+}
+// P435: ChatGPT 계정의 일별 토큰(account/usage/read, 모델 턴 없음, 실측 1~1.6초) → codexAccountUsageOf 꼴 | null
+export function probeCodexAccount({ command = 'codex', env = probeEnv(), timeoutMs = 15000, now = () => Date.now() } = {}) {
+  return codexAppServerCall({ command, env, timeoutMs, method: 'account/usage/read', parse: (r) => codexAccountUsageOf(r, now()) });
+}
+// codex app-server(stdio JSON-RPC): initialize → initialized → method 하나 → parse(result) | null(실패·기한)
+export function codexAppServerCall({ command = 'codex', env = probeEnv(), timeoutMs = 15000, method, parse }) {
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
     let p; try { p = win ? spawn(`${command} app-server`, { shell: true, env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) : spawn(command, ['app-server'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { resolve(null); return; }
@@ -173,8 +196,8 @@ export function probeCodex({ command = 'codex', env = probeEnv(), timeoutMs = 15
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
         let o; try { o = JSON.parse(line); } catch { continue; }
         if (!isObj(o)) continue;
-        if (o.id === 1) { if (o.error) { end(null); return; } send({ jsonrpc: '2.0', method: 'initialized' }); send({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read', params: null }); }
-        else if (o.id === 2) { end(o.error ? null : codexProbeUsageOf(o.result, now())); return; }
+        if (o.id === 1) { if (o.error) { end(null); return; } send({ jsonrpc: '2.0', method: 'initialized' }); send({ jsonrpc: '2.0', id: 2, method, params: null }); }
+        else if (o.id === 2) { let v = null; if (!o.error) { try { v = parse(o.result); } catch { v = null; } } end(v); return; }
       }
     });
     send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'atrium-usage', version: '1' } } });

@@ -6,7 +6,13 @@ export const REFRESH_MS = 60 * 1000; // 쪽이 열려 있는 동안 다시 묻�
 
 // 하네스 이름(판 카드의 이름과 같게. opencode는 카드 종류에 없어 여기서만)
 const LABEL = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity', omo: 'OmO', pi: 'Pi', opencode: 'opencode', hermes: 'Hermes', dsh: 'DeepSeek (dsh)' };
-const COLOR = { claude: 'var(--kind-claude)', codex: 'var(--kind-codex)', agy: 'var(--kind-agy)', omo: 'var(--kind-omo)', pi: 'var(--kind-pi)', opencode: 'var(--kind-other)', hermes: 'var(--kind-hermes)', dsh: 'var(--kind-deepseek)' };
+// P435: 지워진 Codex 대화(Codex 자체 합계)의 일별 몫은 Codex 색의 빗금으로 따로 쌓는다(백엔드 DELETED_SERIES)
+export const DELETED_SERIES = 'codex:deleted';
+export const DELETED_MODEL = ':deleted';
+const COLOR = { claude: 'var(--kind-claude)', codex: 'var(--kind-codex)', agy: 'var(--kind-agy)', omo: 'var(--kind-omo)', pi: 'var(--kind-pi)', opencode: 'var(--kind-other)', hermes: 'var(--kind-hermes)', dsh: 'var(--kind-deepseek)',
+  [DELETED_SERIES]: 'repeating-linear-gradient(135deg, var(--kind-codex) 0 2px, color-mix(in srgb, var(--kind-codex) 35%, transparent) 2px 5px)' };
+// 이름이 사전에 있는 것(창이 t로 바꾼다): 지워진 Codex 대화
+export const kindLabelKey = (k) => (k === DELETED_SERIES ? 'p435.deletedSeries' : null);
 export const kindLabel = (k) => LABEL[k] || String(k || '');
 export const kindColor = (k) => COLOR[k] || 'var(--kind-other)';
 
@@ -33,7 +39,36 @@ export function hitRate(r) {
 }
 export const fmtRate = (x) => (x == null ? '—' : x >= 0.995 && x < 1 ? '99%' : x > 0 && x < 0.01 ? '<1%' : Math.round(x * 100) + '%');
 // 응답당 평균 토큰(응답 수에 마우스를 올렸을 때)
-export const perResponse = (r) => (r && r.n > 0 ? Math.round((Number(r.sum) || 0) / r.n) : null);
+// P435: 합계만 있는 몫(only, 응답 수 없음)은 빼고 나눈다
+export const perResponse = (r) => (r && r.n > 0 ? Math.round(((Number(r.sum) || 0) - (Number(r.only) || 0)) / r.n) : null);
+
+// P435: ChatGPT 계정 합계(백엔드 status().account: { at, lifetime, peakDaily, daily: [{ day, tokens }] })의 기간 합 | null(값 없음 → 줄을 숨긴다).
+//   기간은 이 PC 날짜로 오늘부터 거꾸로 센다(전체 = lifetime). 하네스 합에 더하지 않는다
+export function accountOf(st, period, now = Date.now()) {
+  const a = st && st.account;
+  if (!a || !Array.isArray(a.daily)) return null;
+  const n = period === 'today' ? 1 : period === 'd7' ? 7 : period === 'd30' ? 30 : 0;
+  let sum = 0;
+  if (!n) sum = Number(a.lifetime) || a.daily.reduce((x, b) => x + (Number(b.tokens) || 0), 0);
+  else {
+    const want = new Set();
+    const d = new Date(now); d.setHours(12, 0, 0, 0);
+    for (let i = 0; i < n; i++) { want.add(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')); d.setDate(d.getDate() - 1); }
+    for (const b of a.daily) if (want.has(b.day)) sum += Number(b.tokens) || 0;
+  }
+  const first = a.daily.length ? a.daily[0].day : null;
+  return { sum, lifetime: Number(a.lifetime) || 0, first, at: a.at || null };
+}
+// P435: 하네스 자료원 줄(Codex: 보관 대화 수·지워진 대화 수, OmO: 하위 작업 기록 수) → [{ key, n }](사전 열쇠 p435.src.<key>)
+export function sourceNotes(st, kind) {
+  const s = st && st.view && st.view.src && st.view.src[kind];
+  if (!s) return [];
+  const out = [];
+  if (kind === 'codex' && s.archived) out.push({ key: 'archived', n: s.archived });
+  if (kind === 'codex' && s.deleted) out.push({ key: 'deleted', n: s.deleted });
+  if (kind === 'omo' && s.children) out.push({ key: 'children', n: s.children });
+  return out;
+}
 
 // 고치는 중 진행: { done, total, pct } | null
 export function progressOf(st) {

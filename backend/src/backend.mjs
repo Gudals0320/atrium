@@ -47,13 +47,13 @@ import { ResourceGuard, transitOf, testPcRule } from './resource-guard.mjs'; // 
 import { ResourceTrend } from './resource-trend.mjs'; // P370: 메모리 알약 펼침의 추이(메모리에만)
 import { ProcControl } from './proc-control.mjs'; // P341: 일시정지·끄기 도우미
 import { UsageBook, writeStatusLineScript, writeStatusLineShim } from './usage.mjs'; // P211: 구독 사용량
-import { TokenUsage, tokenHomesOf } from './token-usage.mjs'; // P415: 토큰 사용량 대시보드(설정 › 토큰 사용량)
+import { TokenUsage, tokenHomesOf, tokenAccountOf } from './token-usage.mjs'; // P415: 토큰 사용량 대시보드(설정 › 토큰 사용량)
 import { AuthRelay } from './auth-relay.mjs'; // P359: 판 중계기(API 키 과금). P363: SDK 세션이 쓴다
 import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(추정, 중계기 기록 × 가격표)
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
+import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
 import { workspaceNames, workspaceCounts, elsewhereOf, pathKey } from './workspaces.mjs';
 import { migrateWorkspaces } from './migrate.mjs';
@@ -307,7 +307,8 @@ export class Backend {
     this.api.handlers['usage.get'] = () => this.usage.get();
     // P415: 토큰 사용량(쓴 양). 창이 쪽을 열 때와 열려 있는 동안만 worker thread로 고친다
     const pace = cfg.profile === 'dev' && process.env.ATRIUM_TOKENS_PACE ? process.env.ATRIUM_TOKENS_PACE.split(',').map(Number) : null; // 시험: 읽기 빠르기(일 ms, 쉼 ms)
-    this.tokens = new TokenUsage({ dataDir: cfg.dataDir, homes: tokenHomesOf(cfg), broadcast: (e, v) => this.api.broadcast(e, v), log: (m) => this.log(m), ...(pace ? { sliceMs: pace[0], pauseMs: pace[1] } : {}) });
+    const tokenAccount = tokenAccountOf(cfg); // P435: ChatGPT 계정 합계(codex app-server account/usage/read)
+    this.tokens = new TokenUsage({ dataDir: cfg.dataDir, homes: tokenHomesOf(cfg), ...(tokenAccount ? { account: () => ((this.features && this.features.settings ? this.features.settings.get() : {}).usageProbe === false ? null : probeCodexAccount({ command: tokenAccount })) } : {}), broadcast: (e, v) => this.api.broadcast(e, v), log: (m) => this.log(m), ...(pace ? { sliceMs: pace[0], pauseMs: pace[1] } : {}) });
     this.api.handlers['tokens.get'] = (p) => this.tokens.get(p || {});
     this.api.handlers['tokens.close'] = () => this.tokens.close();
     // P359: 판 중계기. 키는 OS 보호 저장소로 암호화한 암호문만 데이터 폴더에 두고, 푸는 것은 중계기 자식 프로세스뿐이다.
