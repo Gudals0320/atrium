@@ -298,7 +298,7 @@ export class Backend {
       probe: cfg.usageProbe === false ? {} : {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
-        claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }), // P414
+        claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects, claudeJson: cfg.usageClaudeJson }), // P414. P432: 요금제 이름은 전역 설정 파일의 planDisplayName 먼저
         balance: () => { const sr = findSecretRun(); return sr ? probeBalance({ secretRun: sr, grant: cfg.usageGrant || 'atrium-usage' }) : Promise.resolve(null); },
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),

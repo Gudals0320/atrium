@@ -31,8 +31,8 @@ test('P418 한국어 판: 안내문·스킬·알림은 P418 전과 같은 글', 
   assert.equal(BOARD_SYSTEM_PROMPT, boardSystemPrompt('ko'));
   assert.equal(HARNESS_PROMPT, harnessPrompt('ko'));
   // 스킬과 새 안내 한 줄(P418 전 boardSkill()·boardSkill('delegate')·newsLine(NEWS_IDS)의 sha256 앞 12자)
-  assert.equal(sha(boardSkill()), 'c2cca9feb164');
-  assert.equal(sha(boardSkill('delegate')), '6e578ecf4447');
+  assert.equal(sha(boardSkill()), '4e00851329b9'); // P433: 스킬의 잠·예약 줄에 조건 예약(--when) 한 마디를 더했다(그 전 c2cca9feb164)
+  assert.equal(sha(boardSkill('delegate')), 'e30c19155565'); // P433: 같은 줄(그 전 6e578ecf4447)
   assert.equal(sha(newsLine(NEWS_IDS)), 'caba765ae732');
   assert.equal(noticeLine(['ask', 'todo']), "[Atrium] 판 명령이 늘었다: atrium ask(사람이 정할 질문을 결정 카드로 남기기), atrium todo(사람에게 넘기는 일·명령·확인·미룬 일을 할 일 카드로 남기기)(자세히는 atrium help)");
   assert.ok(KNOW_RULE.startsWith('시작할 때') && PEER_RULE.startsWith('동료에게'), 'cli-contract 옛 이름은 한국어 판');

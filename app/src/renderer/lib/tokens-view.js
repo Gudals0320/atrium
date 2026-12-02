@@ -164,3 +164,17 @@ export const shortDay = (day) => { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(Stri
 export const shareOf = (row, total) => (total && total.sum > 0 ? Math.round((row.sum / total.sum) * 1000) / 10 : 0);
 // 고친 때 → 몇 분 전(0이면 방금)
 export const minutesAgo = (at, now = Date.now()) => (at ? Math.max(0, Math.floor((now - at) / 60000)) : null);
+
+// P432: Claude Code /stats 합계 안내 한 줄. stats-cache.json(백엔드 status().claudeStats)이 있을 때만 { stats, board, ratio } | null.
+//   /stats는 응답 하나를 대화 기록 줄마다(응답 하나가 2~3줄) 세고, 토큰 사용량 쪽은 응답마다 한 번 센다. board = 전체 기간 Claude Code 합.
+//   ratio(stats ÷ board, 소수 한 자리)는 다 읽은 값일 때만(고치는 중의 중간 합이면 null)
+export function claudeStatsNote(st) {
+  const cs = st && st.claudeStats;
+  if (!cs || !(Number(cs.sum) > 0)) return null;
+  const all = periodOf(st, 'all');
+  const k = all && (all.kinds || []).find((x) => x.kind === 'claude');
+  const board = k && k.total && Number(k.total.sum) > 0 ? Number(k.total.sum) : null;
+  const done = !st.scanning && !st.partial;
+  const ratio = board && done ? Math.round((cs.sum / board) * 10) / 10 : null;
+  return { stats: Number(cs.sum), board, ratio, first: cs.first || null };
+}

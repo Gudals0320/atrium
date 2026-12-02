@@ -13,7 +13,7 @@ import { useT, errText, fmtTime } from './lib/i18n.js';
 import { useDialog } from './dialog.js';
 import { Icon } from './lib/icons.jsx';
 import { badgeOf, schedInText, byText, byKey, repeatText, missedText, createParams } from './lib/schedules.js';
-import { buildItems, groupItems, filterCounts, passes, FILTERS, statusParts, whenOf, whenText, historyRows, schedItem, panelKeep, byWhen } from './lib/repeat-panel.js';
+import { buildItems, groupItems, filterCounts, passes, FILTERS, statusParts, whenOf, whenText, historyRows, schedItem, panelKeep, byWhen, checkResult } from './lib/repeat-panel.js';
 import { loopIcon, triggerText, stopText, loopsOfSession } from './lib/items.js';
 import { wsName } from './store.js';
 
@@ -52,7 +52,7 @@ const failToast = (t) => (e) => toast(t('sched.fail', { error: errText(e) }), 'e
 
 // ---------- 한 줄 ----------
 function RowIcon({ it }) {
-  const name = it.type === 'loop' ? loopIcon(it.l) : it.v.status === 'paused' ? 'pause' : it.repeat ? 'repeat' : 'clock';
+  const name = it.type === 'loop' ? loopIcon(it.l) : it.v.status === 'paused' ? 'pause' : it.watch ? 'eye' : it.repeat ? 'repeat' : 'clock'; // P433: 조건 예약 눈
   return <span className="mt-rp-ic" data-role="rp-icon" data-icon={name}><Icon name={name} /></span>;
 }
 export function ItemRow({ it, now, call }) {
@@ -89,6 +89,8 @@ function SchedDetail({ v, now, call = (m, p) => api.call(m, p) }) {
   const run = (m, okKey) => { setBusy(true); call(m, { id: v.id }).then(() => { if (okKey) toast(t(okKey)); }, failToast(t)).finally(() => setBusy(false)); };
   const hist = historyRows(x, 5);
   const rep = !!(v.everyMs || v.cron);
+  const w = v.watch; // P433 조건 예약: 명령·셸·마지막 확인·끝, 출력 끝, "지금 확인"(조건을 건너뛰고 보내지 않는다)
+  const c = v.check || x.check; // 창 목록(schedule.updated)이 더 새것
   return (
     <div className="mt-rp-detail" data-role="rp-detail">
       <div className="mt-rp-text" data-role="rp-fulltext">{x.fullText != null ? x.fullText : v.text}</div>
@@ -97,13 +99,19 @@ function SchedDetail({ v, now, call = (m, p) => api.call(m, p) }) {
         [t('rp.d.by'), byText(v, t), 'rp-d-by'],
         [t('rp.d.created'), whenText(v.createdAt, now, t), 'rp-d-created'],
         [t('rp.d.repeat'), repeatText(v, t), 'rp-d-repeat'],
-        [t('rp.d.missed'), missedText(v, t), 'rp-d-missed'],
+        w ? [t('p433.d.cmd'), <code className="mt-rp-cmd">{w.cmd}</code>, 'rp-d-cmd'] : null,
+        w ? [t('p433.d.shell'), t('p433.d.shellVal', { shell: w.shell, s: Math.round(w.timeoutMs / 1000) }), 'rp-d-shell'] : null,
+        w ? [t('p433.d.last'), c ? `${whenText(c.at, now, t)} · ${checkResult(c, t)} · ${t('p433.d.checks', { n: c.n })}` : t('p433.never'), 'rp-d-last'] : null,
+        w && v.untilAt && (v.status === 'active' || v.status === 'paused') ? [t('p433.d.until'), whenText(v.untilAt, now, t), 'rp-d-until'] : null,
+        w ? null : [t('rp.d.missed'), missedText(v, t), 'rp-d-missed'],
         [t('rp.d.id'), `#${v.id}`, 'rp-d-id'],
       ]} />
-      {hist.length > 0 && <div className="mt-rp-hist" data-role="rp-history"><div className="mt-rp-sub">{t('rp.d.history')}</div>{hist.map((h, i) => <div key={i}><span className="mt-rp-ht">{whenText(h.t, now, t)}</span> {t(`rp.hist.${h.key}`, h.vars)}</div>)}</div>}
+      {w && c && c.tail ? <div className="mt-rp-hist" data-role="rp-d-out"><div className="mt-rp-sub">{t('p433.d.out')}</div><pre className="mt-rp-out">{c.tail}</pre></div> : null}
+      {hist.length > 0 && <div className="mt-rp-hist" data-role="rp-history"><div className="mt-rp-sub">{t('rp.d.history')}</div>{hist.map((h, i) => <div key={i}><span className="mt-rp-ht">{whenText(h.t, now, t)}</span> {t(h.tkey || `rp.hist.${h.key}`, h.vars)}</div>)}</div>}
       <div className="mt-rp-acts">
-        {v.status === 'active' && <button type="button" className="mt-btn small" disabled={busy} data-action="rp-fire" onClick={() => run('schedule.fire', 'rp.sentNow')}>{t('rp.act.now')}</button>}
-        {rep && v.status === 'active' && !v.ask && <button type="button" className="mt-btn small" disabled={busy} data-action="rp-pause" onClick={() => run('schedule.pause')}>{t('rp.act.pause')}</button>}
+        {v.status === 'active' && (w ? <button type="button" className="mt-btn small" disabled={busy || v.checking} data-action="rp-check" onClick={() => run('schedule.fire', 'p433.checkedNow')}>{t('p433.act.check')}</button>
+          : <button type="button" className="mt-btn small" disabled={busy} data-action="rp-fire" onClick={() => run('schedule.fire', 'rp.sentNow')}>{t('rp.act.now')}</button>)}
+        {rep && v.status === 'active' && !v.ask && <button type="button" className="mt-btn small" disabled={busy} data-action="rp-pause" onClick={() => run('schedule.pause')}>{w ? t('p433.act.pause') : t('rp.act.pause')}</button>}
         {v.status === 'paused' && <button type="button" className="mt-btn small" disabled={busy} data-action="rp-resume" onClick={() => run('schedule.resume')}>{t('rp.act.resume')}</button>}
         <button type="button" className="mt-btn small ghost" data-action="rp-go" onClick={() => goSession(v.target)}>{t('rp.act.go')}</button>
         <button type="button" className="mt-btn small ghost" data-action="rp-detail-delete" onClick={() => schedDelete(v, t, call)}>{open ? t('rp.act.del') : t('rp.act.dismiss')}</button>

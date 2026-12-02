@@ -3766,6 +3766,30 @@ export default {
   p427: {
     draftInexact: 'unsent text in the input box cannot be read exactly, waiting (goes in once it is sent or cleared)',
   },
+  // P433: condition schedules (atrium schedule --when). The board runs a check command without a turn and sends the text once when it exits 0
+  p433: {
+    kind: 'Condition · checks every {d}',
+    dSec: '{n} s',
+    checking: 'Checking…',
+    last: 'Last check {at}: {r}',
+    never: 'Not checked yet',
+    matched: 'Condition met, sent',
+    ended: 'Ended without a match',
+    r: { ok: 'met', exit: 'exit code {code}', timeout: 'timed out', error: 'could not run' },
+    repeat: 'Sends once when the command succeeds (checks every {d})',
+    d: { cmd: 'Command', shell: 'Runs in', shellVal: '{shell} · up to {s}s each', last: 'Last check', checks: '{n} checks', until: 'Ends', out: 'End of output' },
+    act: { check: 'Check now', pause: 'Pause checks' },
+    checkedNow: 'Checking now',
+    hist: { ok: 'Check: met', exit: 'Check: exit code {code}', timeout: 'Check: timed out', error: 'Check: could not run', watch_end: 'Ended without a match ({n} checks)' },
+    badgeTitle: '{n} scheduled · next check {at} ({in}), sends when the command succeeds. Click to open the list.',
+  },
+  // P432: why Claude Code /stats differs from the token page (one line under the Claude Code table while stats-cache.json exists)
+  p432: {
+    statsRatio: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once ({board} all time). /stats is about {ratio}× larger.',
+    statsBoth: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once ({board} all time, still reading).',
+    statsOnly: 'Claude Code /stats shows {stats}. /stats counts each response once per transcript line (a response takes 2–3 lines); this page counts each response once.',
+    statsTitle: '/stats {stats} · this page, all time {board}',
+  },
   // P435: token usage, more complete sources (archived Codex conversations, deleted Codex conversations from Codex's own total, OmO sub-task logs) and the ChatGPT account line
   p435: {
     deletedRow: "Deleted conversations (Codex's own total)",
