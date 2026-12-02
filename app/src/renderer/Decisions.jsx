@@ -21,7 +21,7 @@ import { ago } from './lib/labels.js';
 import { usePlanCards, PlanCardRow, PlanMoreLine } from './Plan.jsx'; // P306: 목표 레인의 가상 "실행" 카드
 import { planCountFor, planCards } from './lib/plans.js';
 import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누르면 맵을 닫고 한 번에
-import { answerReady, firstCardIds, allAuto, activeCards, laterCards, actionOf, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldOnly, heldTotal, kindWord, withGone, canUndo, goneSessions } from './lib/decisions.js';
+import { answerReady, firstCardIds, allAuto, activeCards, laterCards, actionOf, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldOnly, heldTotal, kindWord, withGone, goneSessions, stubState, heldStubSessions } from './lib/decisions.js';
 import { useGone } from './lib/use-gone.js'; // P429: 끝낸 카드의 자리표
 
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
@@ -29,8 +29,8 @@ const nameOf = (d) => { if (isLaneCard(d)) { const v = laneCardView(d); return `
 const stop = (e) => e.stopPropagation();
 // P292: 알림. PC는 판의 알림 줄(긴 글), 휴대폰 시트는 시트 머리 아래 한 줄(짧은 글, 새 것이 옛 것을 바꾼다. 누르는 카드를 가리지 않게)
 const SayCtx = createContext((long, short, level) => toast(long, level));
-// P429: 끝낸 카드를 자리표로 남기는 목록(DecisionList)이 주는 { end(g) }. 세션 맵 미니 창(MapTodo)은 없다(카드가 빠지면 창이 닫힌다)
-const GoneCtx = createContext(null);
+// P429: 끝낸 카드를 자리표로 남기는 목록(DecisionList)이 주는 { end(g) }. P438: 세션 맵 미니 창(MapTodo)도 준다(붙잡힌 답의 자리표가 있는 동안 창을 연 채로)
+export const GoneCtx = createContext(null);
 const useSay = () => useContext(SayCtx);
 function useSheetNote() {
   const [note, setNote] = useState(null);
@@ -264,7 +264,7 @@ export function DecisionRow({ d, onGo, now, t }) { // P331: 세션 맵 미니 �
   const gone = useContext(GoneCtx);
   const box = useRef(null);
   const tall = useRef(0);
-  const note = () => { const el = box.current; if (!el) return; const it = el.closest('.mt-dc-item') || el; tall.current = it.getBoundingClientRect().height; };
+  const note = () => { if (gone && gone.touch) gone.touch(d.id); const el = box.current; if (!el) return; const it = el.closest('.mt-dc-item') || el; tall.current = it.getBoundingClientRect().height; }; // P438: touch = 미니 창이 판 답을 기다리는 동안 닫지 않게
   const onEnd = gone ? (info) => gone.end({ d, h: tall.current, ...info }) : null;
   return (
     <div ref={box} onPointerDownCapture={note} onKeyDownCapture={note} className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined}>
@@ -355,17 +355,13 @@ export function DecisionList({ onGo }) {
   const pc = usePlanCards(now); // P306: 레인마다 focus 사용자 항목 2장 + n개 더
   const say = useSay();
   // P429: 끝낸 카드는 같은 자리·같은 높이의 자리표로 남는다(아래 카드가 올라오지 않게). 자리표가 있는 세션의 모은 답 줄은 위로 따로 띄우지 않고(목록이 밀린다) 자리표가 보인다
-  const g = useGone();
+  const g = useGone(held);
   const merged = withGone(cards, g.gone);
+  const hs = heldStubSessions(merged.filter((x) => x.gone).map((x) => x.gone), held); // P438: 단추가 있는 자리표의 세션은 카드 위 모은 답 줄을 띄우지 않는다(자리표에 지금 보내기가 있다)
   const gs = goneSessions(merged.filter((x) => x.gone).map((x) => x.gone));
   const only = heldOnly(held, cards).filter((sid) => !gs.has(sid)); // P295: 카드는 없고 붙잡은 답만 있는 세션
   const ctx = { end: (x) => g.add(x) };
-  const undo = async (x) => {
-    const name = nameOf(x.d);
-    g.patch(x.d.id, { undone: true }); // 카드가 판에서 돌아올 때까지 자리표를 그대로 둔다(withGone이 돌아온 카드의 자리표를 뺀다)
-    try { await undoDecision(x.d.id); say(t('p429.undone', { name }), t('p429.undoneShort')); }
-    catch (e) { g.patch(x.d.id, { undone: false, undo: false }); say(t('p429.undoFail', { error: errText(e) }), t('p429.undoFail', { error: errText(e) }), 'error'); }
-  };
+  const { undo, sendNow } = useStubActs(g, held, t, say);
   if (!merged.length && !later.length && !only.length && !pc.cards.length && !(recent && recent.length)) return <div className="mt-dropdown-empty"><span ref={g.anchor} hidden />{t('userTasks.empty')}</div>;
   const firsts = firstCardIds(merged.map((x) => x.d));
   return (
@@ -374,8 +370,8 @@ export function DecisionList({ onGo }) {
       {only.map((sid) => <div key={`held-${sid}`} className="mt-dc-item"><HeldLine sessionId={sid} n={held[sid]} t={t} riding={!!(riding && riding[sid])} /></div>)}
       {!merged.length && !pc.cards.length && <div className="mt-dropdown-empty">{t('userTasks.emptyNow')}</div>}
       {merged.map(({ d, gone }) => (gone
-        ? <div key={d.id} className="mt-dc-item mt-dc-gone-item" style={gone.h ? { height: `${gone.h}px` } : undefined}><GoneRow g={gone} t={t} held={held} onUndo={undo} /></div>
-        : <div key={d.id} className="mt-dc-item">{firsts.has(d.id) && held && held[d.sessionId] ? <HeldLine sessionId={d.sessionId} n={held[d.sessionId]} t={t} riding={!!(riding && riding[d.sessionId])} /> : null}<DecisionRow d={d} onGo={onGo} now={now} t={t} /></div>))}
+        ? <div key={d.id} className="mt-dc-item mt-dc-gone-item" style={gone.h ? { height: `${gone.h}px` } : undefined}><GoneRow g={gone} t={t} held={held} onUndo={undo} onSend={sendNow} /></div>
+        : <div key={d.id} className="mt-dc-item">{firsts.has(d.id) && held && held[d.sessionId] && !hs.has(d.sessionId) ? <HeldLine sessionId={d.sessionId} n={held[d.sessionId]} t={t} riding={!!(riding && riding[d.sessionId])} /> : null}<DecisionRow d={d} onGo={onGo} now={now} t={t} /></div>))}
       {pc.cards.map((c, i) => <div key={c.key} className="mt-dc-item"><PlanCardRow c={c} onGo={onGo} t={t} say={say} />{pc.more.filter((m) => m.planId === c.planId && (i === pc.cards.length - 1 || pc.cards[i + 1].planId !== c.planId)).map((m) => <PlanMoreLine key={`more-${m.planId}`} m={m} t={t} />)}</div>)}
       <LaterSection cards={later} onGo={onGo} now={now} t={t} />
       <TerminalSection cards={recent} onGo={onGo} now={now} t={t} />
@@ -383,18 +379,38 @@ export function DecisionList({ onGo }) {
   );
 }
 
+// P438: 자리표의 되돌리기·지금 보내기(할 일 목록·세션 맵 미니 창이 같이 쓴다). g = useGone(), held = 판의 세션별 붙잡힌 답 수
+export function useStubActs(g, held, t, say) {
+  const undo = async (x) => {
+    const name = nameOf(x.d);
+    g.patch(x.d.id, { undone: true }); // 카드가 판에서 돌아올 때까지 자리표를 그대로 둔다(withGone이 돌아온 카드의 자리표를 뺀다)
+    try { await undoDecision(x.d.id); say(t('p429.undone', { name }), t('p429.undoneShort')); }
+    catch (e) { g.patch(x.d.id, { undone: false, undo: false }); say(t('p429.undoFail', { error: errText(e) }), t('p429.undoFail', { error: errText(e) }), 'error'); }
+  };
+  // 지금 보내기: 모은 답 줄과 같은 길(decision.flush, 그 세션의 붙잡힌 답 전부를 글 하나로). 보내는 동안 두 단추를 잠가 한 번만 넣는다
+  const sendNow = async (x) => {
+    const sid = x.d.sessionId; const name = nameOf(x.d); const n = (held && held[sid]) || 1;
+    g.patchSession(sid, { sending: true });
+    try { await flushDecisions(sid); g.patchSession(sid, { sending: false, undo: false }); say(t('autoDecisions.flushed', { name, n }), t('userTasks.s.flushed', { n })); }
+    catch (e) { g.patchSession(sid, { sending: false }); say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); }
+  };
+  return { undo, sendNow };
+}
+
 // P429: 끝낸 카드의 자리표(한 줄 이름·한 일, 질문 한 줄, 아직 세션에 가지 않은 답이면 되돌리기)
-function GoneRow({ g, t, held, onUndo }) {
+// P438: 붙잡힌 답이면 [되돌리기][지금 보내기](지금 보내기가 오른쪽). 보내는 동안 두 단추를 잠그고, 보내면 "세션에 보냄"
+export function GoneRow({ g, t, held, onUndo, onSend }) {
   const name = nameOf(g.d);
-  const undo = canUndo(g, held);
+  const st = stubState(g, held);
+  const undo = st === 'held';
   const what = t(`p429.act.${g.act}`, { answer: g.answer || '' }) + (g.answer && (g.act === 'ok' || g.act === 'fail') ? `: ${g.answer}` : '');
   return (
-    <div className={`mt-dc-row mt-dc-gone k-${g.d.kind}`} data-role="decision-gone" data-id={g.d.id} data-act={g.act} data-undo={undo ? '1' : undefined}>
+    <div className={`mt-dc-row mt-dc-gone k-${g.d.kind}`} data-role="decision-gone" data-id={g.d.id} data-act={g.act} data-undo={undo ? '1' : undefined} data-state={st || undefined}>
       <div className="mt-dc-line"><b className="mt-dc-gone-name">@{name}</b><span className="mt-dc-gone-what" data-role="decision-gone-what">{what}</span></div>
       <div className="mt-dc-gone-q" title={g.d.question}>{g.d.question}</div>
-      {g.undone ? <div className="mt-ut-acts"><span className="mt-dc-gone-state" data-role="decision-gone-state">{t('p429.undoing')}</span></div>
-        : undo ? <div className="mt-ut-acts"><span className="mt-dc-gone-state" data-role="decision-gone-state">{t('p429.waiting')}</span><button type="button" className="mt-btn small" data-action="decision-undo" title={t('p429.undoTitle')} onClick={() => onUndo(g)}>{t('p429.undo')}</button></div>
-        : g.sends ? <div className="mt-ut-acts"><span className="mt-dc-gone-state" data-role="decision-gone-state">{t('p429.sent')}</span></div> : null}
+      {st === 'undoing' ? <div className="mt-ut-acts"><span className="mt-dc-gone-state" data-role="decision-gone-state">{t('p429.undoing')}</span></div>
+        : st === 'held' || st === 'sending' ? <div className="mt-ut-acts" data-state={st}><span className="mt-dc-gone-state" data-role="decision-gone-state">{t(st === 'sending' ? 'p438.sending' : 'p429.waiting')}</span><button type="button" className="mt-btn small" data-action="decision-undo" title={t('p429.undoTitle')} disabled={st === 'sending'} onClick={() => onUndo(g)}>{t('p429.undo')}</button>{onSend ? <button type="button" className="mt-btn small primary" data-action="decision-gone-send" title={t('p438.sendTitle')} disabled={st === 'sending'} onClick={() => onSend(g)}>{t('autoDecisions.sendNow')}</button> : null}</div>
+        : st === 'sent' ? <div className="mt-ut-acts"><span className="mt-dc-gone-state" data-role="decision-gone-state">{t('p429.sent')}</span></div> : null}
     </div>
   );
 }

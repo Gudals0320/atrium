@@ -115,6 +115,19 @@ export function canUndo(g, held = null) {
 }
 // 자리표가 있는 세션(그 세션의 모은 답 줄을 목록 위에 따로 띄우지 않는다: 띄우면 목록이 아래로 밀린다)
 export const goneSessions = (gone) => new Set((gone || []).map((g) => g.d.sessionId));
+// P438: 자리표의 상태 → 'undoing'(카드를 다시 여는 중) | 'sending'(지금 보내는 중) | 'held'(아직 세션에 가지 않음: [되돌리기][지금 보내기]) | 'sent'(세션에 보냄) | null(보내지 않는 끝냄)
+//   두 단추는 붙잡힌 답에만(canUndo). 보낸 뒤(판의 held 수가 0이거나 지금 보내기가 끝남)에는 단추가 없다
+export function stubState(g, held = null) {
+  if (!g || !g.d) return null;
+  if (g.undone) return 'undoing';
+  if (g.sending) return 'sending';
+  if (canUndo(g, held)) return 'held';
+  return g.sends ? 'sent' : null;
+}
+// P438: 접힘(포인터가 목록 밖에 GONE_MS)에도 남길 자리표: 단추가 있는 동안(붙잡힘·보내는 중). 보내거나 되돌리면 그때부터 접힌다
+export const keepsStub = (g, held = null) => { const s = stubState(g, held); return s === 'held' || s === 'sending'; };
+// P438: 단추가 있는 자리표의 세션(그 세션의 모은 답 줄을 카드 위에 따로 띄우지 않는다: 자리표에 지금 보내기가 있고, 띄우면 목록이 밀린다)
+export const heldStubSessions = (gone, held = null) => new Set((gone || []).filter((g) => keepsStub(g, held)).map((g) => g.d.sessionId));
 // 판 API의 메서드·인자 → 자리표의 act(미루기·꺼내기는 자리표가 없다)
 export function actOf(method, params = {}) {
   if (method === 'decision.answer') return 'answer';

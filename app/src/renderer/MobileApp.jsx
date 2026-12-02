@@ -17,7 +17,7 @@ import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
 import { SessionScreen } from './MobileSession.jsx'; // P355: 세션 화면
 import { noteLayout } from './lib/phone-telemetry.js'; // P355: 배치 값 한 번(아래 잘림을 숫자로)
-import { activeCards, laterCards, snoozeTimes, kindWord, cardPlace, whenText, withGone, canUndo, actOf } from './lib/decisions.js';
+import { activeCards, laterCards, snoozeTimes, kindWord, cardPlace, whenText, withGone, stubState, actOf } from './lib/decisions.js';
 import { useGone } from './lib/use-gone.js'; // P429: 끝낸 카드의 자리표
 import { clampPhoneScale, PHONE_SCALE_DEFAULT } from './lib/scale.js';
 import { isStandalone } from './lib/pwa.js';
@@ -241,11 +241,20 @@ function Home({ home, onOpen, onTab, focus = null }) {
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   const todo = useMemo(() => todoCounts(cards), [cards]);
   // P429: 끝낸 카드는 같은 자리·같은 높이의 자리표로 남는다(PC 할 일 목록과 같다). 붙잡힌 답이면 되돌리기
-  const g = useGone();
+  const held = useMobile((m) => m.held); // P438: 판의 세션별 붙잡힌 답 수(옛 판이면 null → 판이 붙잡았다고 답한 것만 본다)
+  const g = useGone(held);
   const merged = withGone(active, g.gone);
   const undo = (x) => {
     g.patch(x.d.id, { undone: true });
     call('decision.undo', { id: x.d.id }, { kind: 'todo' }).catch((e) => { g.patch(x.d.id, { undone: false, undo: false }); toast(t('p429.undoFail', { error: errText(e) }), 'error'); });
+  };
+  // P438: 지금 보내기(PC 모은 답 줄과 같은 길 decision.flush: 그 세션의 붙잡힌 답 전부를 글 하나로). 보내는 동안 두 단추를 잠근다
+  const sendNow = (x) => {
+    const sid = x.d.sessionId; const n = (held && held[sid]) || 1;
+    g.patchSession(sid, { sending: true });
+    call('decision.flush', { sessionId: sid }, { kind: 'todo' })
+      .then(() => { g.patchSession(sid, { sending: false, undo: false }); toast(t('autoDecisions.flushed', { name: x.d.name || '?', n })); })
+      .catch((e) => { g.patchSession(sid, { sending: false }); toast(t('decisions.fail', { error: errText(e) }), 'error'); });
   };
   return (
     <div data-role="mp-home">
@@ -260,7 +269,7 @@ function Home({ home, onOpen, onTab, focus = null }) {
       <div className="mt-mp-sec"><h2>{t('mobile.todo')}</h2><b>{active.length}</b></div>
       {gone && <div className="mt-mp-gone" data-role="mp-card-gone" role="status">{t('mobile.cardGone')}</div>}
       {!merged.length && <div className="mt-mp-empty small">{t('mobile.noTodo')}</div>}
-      {merged.map(({ d, gone: x }) => (x ? <MpGone key={d.id} g={x} t={t} onUndo={undo} /> : <TodoCard key={d.id} d={d} now={now} cards={cards} hot={hot === d.id} onEnd={g.add} />))}
+      {merged.map(({ d, gone: x }) => (x ? <MpGone key={d.id} g={x} t={t} held={held} onUndo={undo} onSend={sendNow} /> : <TodoCard key={d.id} d={d} now={now} cards={cards} hot={hot === d.id} onEnd={g.add} />))}
       {later.length > 0 && (
         <div className={'mt-mp-later' + (laterOpen ? ' open' : '')} data-role="mp-later" data-count={later.length}>
           <button type="button" className="mt-mp-later-head" data-action="mp-later-toggle" aria-expanded={laterOpen} onClick={() => setLaterOpen((v) => !v)}><span>{laterOpen ? '▾' : '▸'}</span>{t('mobile.later', { n: later.length })}</button>
@@ -308,17 +317,18 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
 // 할 일 카드: 결정(보기·답 쓰기), 실행(했음), 확인(됐다·안 됐다), 미루기(한 시간, 내일 아침)
 // P357: 종류 꼬리표는 PC와 같은 말(userTasks.kind), 자동 카드는 작은 "자동". hot = 알림을 눌러 온 카드(잠깐 강조). later = 나중 묶음(꺼내기만)
 // P429: 끝낸 카드의 자리표(휴대폰). 이름·한 일, 질문 한 줄, 아직 세션에 가지 않은 답이면 되돌리기
-function MpGone({ g, t, onUndo }) {
-  const undo = canUndo(g);
+function MpGone({ g, t, held = null, onUndo, onSend }) { // P438: 붙잡힌 답이면 [되돌리기][지금 보내기](PC 자리표와 같다)
+  const st = stubState(g, held);
+  const undo = st === 'held';
   const what = t(`p429.act.${g.act}`, { answer: g.answer || '' });
   return (
-    <div className={`mt-mp-card mt-mp-todo mt-mp-gone-card k-${g.d.kind}`} data-role="mp-todo-gone" data-id={g.d.id} data-act={g.act} data-undo={undo ? '1' : undefined} style={g.h ? { height: `${g.h}px` } : undefined}>
+    <div className={`mt-mp-card mt-mp-todo mt-mp-gone-card k-${g.d.kind}`} data-role="mp-todo-gone" data-id={g.d.id} data-act={g.act} data-undo={undo ? '1' : undefined} data-state={st || undefined} style={g.h ? { height: `${g.h}px` } : undefined}>
       <div className="mt-mp-todo-line"><span className="nm">@{g.d.name}</span><span className="gone-what" data-role="mp-gone-what">{what}</span></div>
       <div className="mt-mp-why gone-q">{g.d.question}</div>
       <div className="mt-mp-acts">
-        {g.undone ? <span className="gone-state">{t('p429.undoing')}</span>
-          : undo ? <><span className="gone-state">{t('p429.waiting')}</span><span className="mt-mp-sp" /><button type="button" className="mt-mp-btn" data-action="mp-todo-undo" onClick={() => onUndo(g)}>{t('p429.undo')}</button></>
-          : g.sends ? <span className="gone-state">{t('p429.sent')}</span> : null}
+        {st === 'undoing' ? <span className="gone-state">{t('p429.undoing')}</span>
+          : st === 'held' || st === 'sending' ? <><span className="gone-state">{t(st === 'sending' ? 'p438.sending' : 'p429.waiting')}</span><span className="gone-btns" data-state={st}><button type="button" className="mt-mp-btn" data-action="mp-todo-undo" disabled={st === 'sending'} onClick={() => onUndo(g)}>{t('p429.undo')}</button><button type="button" className="mt-mp-btn attn" data-action="mp-todo-send" disabled={st === 'sending'} onClick={() => onSend(g)}>{t('autoDecisions.sendNow')}</button></span></>
+          : st === 'sent' ? <span className="gone-state">{t('p429.sent')}</span> : null}
       </div>
     </div>
   );
