@@ -38,7 +38,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, sendLine } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -217,12 +217,18 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     // P165: 녹음 중이면 끝내고 남은 확정 글을 잠깐 받은 뒤 그 글로 보낸다
     let cur = text;
     if (voice.active) { await voice.finish(1000); cur = voice.current(); }
-    const line = cur.trim();
-    if (!line) return;
-    if (!/^@\S/.test(line)) { toast(t('cmd.needTarget'), 'error'); return; }
+    // P436: 앞머리 @태그가 없으면 거절하지 않고 지금 판에서 고른 세션(누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션)에 보낸다
+    const pickNow = () => { const ask = {}; commandDraft.dispatchEvent(new CustomEvent('sendpick', { detail: ask })); return ask.pick || null; };
+    const sl = sendLine(cur, { missionOpen: getState().missionOpen, pick: pickNow });
+    if (sl.error === 'empty') return;
+    if (sl.error) { toast(t(sl.error === 'map' ? 'cmd.needTarget' : 'cmdPick.noneInView'), 'error'); return; }
+    const line = sl.line, picked = sl.picked;
     const out = expandImages(line, images); // P162: 그림 칩 → 파일 경로
+    // P248: 스티어링 받는 세션. 고른 세션을 붙였으면 그 글로 다시 센다(입력칸의 글에는 태그가 없었다)
+    const to = picked ? steerTargets(recipients(line, sessList), sessList) : steerRef.current.to;
     try {
-      const r = await api.call('session.send', { text: out, ...steerParam(steerRef.current.on || !!opts.steer, steerRef.current.to) }); // P248: steer
+      const r = await api.call('session.send', { text: out, ...steerParam(steerRef.current.on || !!opts.steer, to) }); // P248: steer
+      if (picked) toast(t(picked.by === 'click' ? 'cmdPick.sentClicked' : 'cmdPick.sentCentre', { name: picked.name })); // P436: 어디로 갔는지 이름을 밝힌다(판이 움직였으면 틀린 곳을 알아채게)
       const fell = steerFellBack(r.deliveries); // P248: 스티어링할 수 없는 세션은 대기열로 갔다
       if (fell.length) toast(t('cmdSteer.fell', { names: fell.map((x) => '@' + x.name).join(' '), why: t(`cmdSteer.why_${fell[0].why}`) }));
       const add = {};

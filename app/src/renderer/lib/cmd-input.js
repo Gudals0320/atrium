@@ -186,3 +186,16 @@ export function autoTag({ text, auto }, name) {
   if (mine) return { text: '', auto: null };
   return { text: s, auto: null };
 }
+
+// P436: 보낼 글과 받는 이. 앞머리 @태그(@이름·@all)가 있으면 그대로, 없으면 pick()이 고른 세션(lib/gaze-pick.js sendPick)의 태그를 붙인다.
+//   세션 맵이 열린 동안은 판 화면이 없어 고르지 않는다(지금처럼 @이름을 달라고 알린다). 고를 세션이 없으면 보내지 않는다.
+//   → { line, picked: { name, by } | null } 또는 { error: 'empty' | 'map' | 'none' }
+export function sendLine(text, { missionOpen = false, pick = () => null } = {}) {
+  const s = String(text || '').trim();
+  if (!s) return { error: 'empty' };
+  if (/^@\S/.test(s)) return { line: s, picked: null };
+  if (missionOpen) return { error: 'map' };
+  const p = pick();
+  if (!p || !p.name) return { error: 'none' };
+  return { line: autoTagText(p.name) + s, picked: { name: p.name, by: p.by || 'centre' } };
+}

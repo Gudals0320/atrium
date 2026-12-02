@@ -3813,4 +3813,10 @@ export default {
       note: 'from Codex. Includes other devices and other tools on the same login (OmO, Hermes), so it is not added to the totals above',
     },
   },
+  // P436: 받는 이 없이 보낸 글(판 가운데 세션으로)
+  cmdPick: {
+    sentCentre: 'Sent to @{name}, the session in the middle of the board.',
+    sentClicked: 'Sent to @{name}, the session you clicked.',
+    noneInView: 'No session in view to send to. Move one to the middle of the board or start with @name.',
+  },
 };
