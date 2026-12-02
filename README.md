@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <img src=".github/images/demo.webp" alt="Demo: four agents start on the board, their borders turn orange while they work and yellow when one needs you, a message goes to @ui from the command bar, a to-do card appears, and Tab opens the Session Map" width="960">
+</p>
+
+<p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white">
   <img alt="Node.js 22.15+ or 24.14+" src="https://img.shields.io/badge/Node.js-22.15%2B%20%7C%2024.14%2B-5FA04E?logo=nodedotjs&logoColor=white">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1CB66D">

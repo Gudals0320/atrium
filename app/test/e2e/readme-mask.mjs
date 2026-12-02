@@ -34,10 +34,14 @@ export function demoUserSettings(node, script) {
 }
 
 // 터미널에 보이면 안 되는 계정 글
-const PLAN = /\bClaude (?:Pro|Max|Ultra|Team|Enterprise)\b(?:\s*\([^)]*\))?|\bAPI Usage Billing\b/g;
-const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const RATE = /\b(?:Usage\s+)?(?:5h|1W|7d|Week(?:ly)?)\s*[:=]?\s*\d+(?:\.\d+)?\s*%/gi; // 실제 사용률(판의 위 알약은 지어낸 값이라 DOM이고 여기 없다)
-const WELCOME = /Welcome back[ ,]+([^!\n]+)!/g; // 배너의 사람 이름
+export const PLAN = /\bClaude (?:Pro|Max|Ultra|Team|Enterprise)\b(?:\s*\([^)]*\))?|\bAPI Usage Billing\b/g;
+export const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+export const RATE = /\b(?:Usage\s+)?(?:5h|1W|7d|Week(?:ly)?)\s*[:=]?\s*\d+(?:\.\d+)?\s*%/gi; // 실제 사용률(판의 위 알약은 지어낸 값이라 DOM이고 여기 없다)
+export const WELCOME = /Welcome back[ ,]+([^!\n]+)!/g; // 배너의 사람 이름
+// P437: Claude Code가 터미널에 찍는 계정 한도 안내("You've used 49% of your weekly limit · resets Wed 12am (Asia/Seoul) …")는 줄 끝까지,
+//   줄이 접혀 다음 줄로 넘어간 시간대 "(Area/City)"도 지운다
+export const LIMIT = /You[\u2019']ve used \d+(?:\.\d+)?% of your[^\n]*|\b\d+(?:\.\d+)?% of your (?:weekly|daily|session|5-hour|monthly|Opus|Sonnet|usage)[^\n]*|\bresets? [^\n]*\([A-Z][A-Za-z_]+\/[A-Z][A-Za-z_\/+-]+\)[^\n]*/g;
+export const TZ = /\([A-Z][a-z]+\/[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_]+)?\)/g;
 
 // 보이는 줄들(한 글자 = 한 칸) → 지울 자리 [{ row, start, end, why }] (end는 칸 끝, 안 포함)
 export function accountSpans(lines) {
@@ -54,7 +58,7 @@ export function accountSpans(lines) {
         if (at >= 0 && !/[\\/]/.test(lines[k].slice(at))) { add(k, at, lines[k].length, 'banner-plan'); break; }
       }
     }
-    for (const [re, why] of [[PLAN, 'plan'], [MAIL, 'mail'], [RATE, 'rate']]) {
+    for (const [re, why] of [[PLAN, 'plan'], [MAIL, 'mail'], [RATE, 'rate'], [LIMIT, 'limit'], [TZ, 'tz']]) {
       re.lastIndex = 0;
       for (let m; (m = re.exec(ln)); ) add(row, m.index, m.index + m[0].length, why);
     }

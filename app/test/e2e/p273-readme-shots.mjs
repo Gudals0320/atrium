@@ -6,9 +6,13 @@
 //   node app/test/e2e/p273-readme-shots.mjs clean      세션·터미널 서버(이 판만)·백엔드·데모 폴더·데이터 폴더를 정리한다
 // P431: 실제 계정 정보가 그림에 남지 않게 한다. 데모 Claude 세션의 사용자 상태 줄은 모델 이름·비용만 찍는 데모 명령(ATRIUM_CLAUDE_USER_SETTINGS)이고,
 //   Claude Code 시작 배너의 요금제 이름 같은 계정 글은 찍기 직전 창 안 xterm 칸을 지운다(readme-mask.mjs). 지운 자리는 출력 폴더 mask.json에 남는다
+// P437 README 영상(readme-video.mjs, ffmpeg 필요):
+//   node app/test/e2e/p273-readme-shots.mjs video          clean 뒤 영상용 판(셸만)을 꾸미고 에이전트를 띄우며 20~30초를 찍어 experiments/<단위>/demo.webp와 video.json을 만든다
+//   node app/test/e2e/p273-readme-shots.mjs video-publish  점검을 지난 1MiB 아래 영상을 .github/images/demo.webp로 옮긴다
+//   초당 프레임·폭·화질은 MT_E2E_VIDEO_FPS·MT_E2E_VIDEO_W·MT_E2E_VIDEO_Q로 바꾼다. 프레임마다 계정 글을 덮고 확인하며, 완성 영상도 골고루 뽑아 글자 인식으로 다시 본다
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -909,6 +913,203 @@ async function framePhone(browser, innerPng, out) {
   log('스크린숏', path.relative(REPO, out), `${(fs.statSync(out).size / 1024).toFixed(0)} KiB`);
 }
 
+// ---------- video (P437) ----------
+// README 맨 위 데모 영상. 빈 web-app 영역에 에이전트 넷이 뜨고 → 일하는 동안 주황, 마치면 노랑(내 차례) → 명령 바에서 @ui로 말 걸기 →
+// 할 일 카드 → Tab 세션 맵 → 처음 그림으로 겹쳐 사라지며 되돌아간다(반복 재생이 이어지게).
+// 창 1440×810을 배율 4/3(1920×1080)으로 찍어 1280 폭으로 줄인다. 기다리는 구간(세션 시작, 에이전트 작업)은 빨리 감는다(ctl.rate)
+const VW = 1440, VH = 810, VDPR = 4 / 3;
+const VIDEO_W = Number(process.env.MT_E2E_VIDEO_W || 1280);
+const VIDEO_FPS = Number(process.env.MT_E2E_VIDEO_FPS || 12);
+const VIDEO_Q = Number(process.env.MT_E2E_VIDEO_Q || 70);
+const FRAMES = path.join(OUT, 'frames');
+const VIDEO_FILE = path.join(OUT, 'demo.webp');
+const AGENTS = ['lead', 'ui', 'tests', 'auth'];
+const apiAsync = (m, p = {}) => new Promise((res, rej) => execFile(process.execPath, [path.join(REPO, 'backend', 'bin', 'atrium.mjs'), '--dev', '--json', 'call', m, JSON.stringify(p)], { encoding: 'utf8', env: process.env, timeout: 180000 }, (e, so) => (e ? rej(e) : res(JSON.parse(so)))));
+
+// 영상용 판: 데모 폴더와 셸만 두고 에이전트는 녹화 중에 띄운다
+async function videoSeed() {
+  writeDemoSettings();
+  makeDemoDirs();
+  log('데모 폴더 생성', DEMO);
+  log('백엔드 시작', atrium('backend', 'start').trim().slice(0, 200));
+  api('settings.set', { key: 'language', value: 'en' });
+  api('settings.set', { key: 'tray', value: false });
+  api('settings.set', { key: 'workLight', value: 'on' });
+  for (const s of sessionList()) { try { atrium('kill', s.sessionId, '--yes'); } catch {} }
+  api('workspace.open', { path: WEB, select: true });
+  api('workspace.open', { path: API, select: false });
+  api('workspace.open', { path: DOCS, select: false });
+  api('session.spawn', { cwd: API, name: 'api-server', kind: 'shell' });
+  api('session.spawn', { cwd: API, name: 'api-tests', kind: 'shell' });
+  api('session.spawn', { cwd: DOCS, name: 'docs-dev', kind: 'shell' });
+  for (const n of ['api-server', 'api-tests', 'docs-dev']) await waitSess(n, ['shell_idle', 'shell_running']);
+  await sleep(2500);
+  atrium('input', 'api-server', 'node server.js\\r');
+  atrium('input', 'api-tests', 'npm test\\r');
+  atrium('input', 'docs-dev', 'npm run build\\r');
+  await sleep(1500);
+  log('영상 seed 완료');
+}
+
+async function video() {
+  writeDemoSettings();
+  const { guardSource, captureLoop, concatList, encodeArgs, ffmpegPath } = await import('./readme-video.mjs');
+  if (!ffmpegPath()) throw new Error('ffmpeg가 없다(PATH)');
+  log('백엔드 확인', atrium('backend', 'start').trim().slice(0, 200));
+  await sleep(1000);
+  api('settings.set', { key: 'language', value: 'en' });
+  api('settings.set', { key: 'workLight', value: 'on' });
+  api('settings.set', { key: 'remotePasskey', value: false });
+  api('settings.set', { key: 'remoteAccess', value: true });
+  for (const d of (api('device.list').devices || [])) api('device.revoke', { id: d.id });
+  const { startTsSim } = await import(pathToFileURL(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')).href);
+  const sim = startTsSim({ listen: SIM, target: PORT, name: PC, login: 'me@example.com', keepOrigin: true });
+  sim.cfg.ip = '100.64.0.2';
+  await sim.ready;
+  const base = 'http://' + PC + ':' + SIM;
+  const browser = await chromium.launch({ headless: true, ...(chromeExe ? { executablePath: chromeExe } : {}), args: ['--host-resolver-rules=MAP ' + PC + ' 127.0.0.1', '--unsafely-treat-insecure-origin-as-secure=' + base] });
+  fs.rmSync(FRAMES, { recursive: true, force: true });
+  const ctl = { stop: false, rate: 1, scene: '' };
+  let loop = null;
+  try {
+    const { ctx, pg: page } = await openPairedDesktop(browser, base, { width: VW, height: VH, dpr: VDPR, hideRtt: true, name: 'PC window' });
+    await page.evaluate(guardSource());
+    // 백엔드가 보내는 진짜 사용량 대신 늘 지어낸 사용량(요금제 이름 없음)
+    const usage = makeFakeUsage();
+    for (const p of Object.values(usage.providers)) p.plan = null;
+    await page.evaluate((u) => { const a = window.__mt.api; const orig = a.emit.bind(a); a.emit = (ev, d) => orig(ev, ev === 'usage.updated' ? u : d); a.emit('usage.updated', u); }, usage);
+    await page.evaluate(() => window.__mt.pinBottom && window.__mt.pinBottom(true));
+    // 에이전트 넷은 web-app의 2×2 자리에, 셸은 오른쪽 열에 둔다. 카메라는 처음부터 2×2 자리를 본다
+    const NW = 640, NH = 300, GAP = 24;
+    const cell = (i) => ({ x: (i % 2) * (NW + GAP), y: Math.floor(i / 2) * (NH + GAP), w: NW, h: NH });
+    const right = 2 * NW + GAP + 160;
+    api('board.setNode', { session: byName('api-server').sessionId, x: right, y: 0, w: 560, h: NH });
+    api('board.setNode', { session: byName('api-tests').sessionId, x: right, y: NH + GAP, w: 560, h: NH });
+    api('board.setNode', { session: byName('docs-dev').sessionId, x: right, y: 2 * (NH + GAP) + 120, w: 560, h: 240 });
+    const grid = { x: -40, y: -100, w: 2 * NW + GAP + 56, h: 2 * NH + GAP + 116 };
+    const camera = () => page.evaluate((r) => window.__mt.getState().navigateToRect(r, 0), grid);
+    await sleep(800);
+    await camera();
+    await page.mouse.move(VW / 2, 60);
+    await sleep(1500);
+    const scene = (name, rate = 1) => { ctl.scene = name; ctl.rate = rate; log('장면', name, rate); };
+    const states = () => Object.fromEntries(sessionList().filter((s) => AGENTS.includes(s.name)).map((s) => [s.name, s.state]));
+
+    loop = captureLoop(page, FRAMES, ctl, { log });
+    scene('empty');
+    await sleep(1300);
+
+    // 띄울 때 첫 요청을 함께 준다(시작되면 판이 넣는다). tests는 Bash를 써서 권한을 묻고 기다린다(내 차례, 노랑)
+    const tasks = {
+      lead: 'Read README.md and src/App.jsx. Reply with a 3-bullet plan for v0.3 that assigns @ui, @tests and @auth. Use only Read.',
+      ui: 'Read src/App.jsx and add a small ThemeToggle button that switches data-theme between light and dark. Use only Read and Edit.',
+      tests: 'Use Write to create test/theme.test.js with 2 node:test cases for the theme toggle, then run it with the Bash tool: node --test test',
+      auth: 'Read src/auth.js and add verifyState(expected, got) for the PKCE state check. Use only Read and Edit.',
+    };
+    scene('spawn');
+    for (const [i, n] of AGENTS.entries()) {
+      ctl.pause = true; // 띄운 뒤 자리를 옮기는 사이는 찍지 않는다
+      const r = await apiAsync('session.spawn', { cwd: WEB, name: n, model: 'haiku', permissionMode: 'acceptEdits', prompt: tasks[n] + ' ' + EN });
+      const id = (r && (r.sessionId || (r.session && r.session.sessionId))) || (byName(n) || {}).sessionId;
+      await apiAsync('board.setNode', { session: id, ...cell(i) });
+      await page.waitForFunction((sid) => { const s = window.__mt.getState(); const nd = s.nodes.get(sid); return nd && Math.abs(nd.x - 0) >= 0 && document.querySelector('.react-flow__node[data-id="' + sid + '"]'); }, id, { timeout: 10000 }).catch(() => {});
+      await sleep(150);
+      ctl.pause = false;
+      await sleep(550);
+    }
+    scene('boot', 0.3);
+    await until(() => Object.values(states()).filter((s) => s === 'working').length >= 3, 180000, 400);
+    scene('working');
+    await sleep(1500);
+    scene('working-fast', 0.35);
+    await until(() => { const s = states(); return s.tests === 'waiting' && ['lead', 'ui', 'auth'].filter((n) => s[n] === 'ready').length >= 2; }, 240000, 400).catch(() => log('기다림 끝(상태)', JSON.stringify(states())));
+    scene('your-turn');
+    await sleep(2000);
+
+    scene('command');
+    // 고른 세션이 있으면 명령 바가 그 이름표를 미리 넣는다. 고름을 비우고 빈 칸에서 @ui만 쓴다
+    ctl.pause = true;
+    await page.evaluate(() => { const s = window.__mt.getState(); s.clearSelection && s.clearSelection(); });
+    await page.fill('[data-role="command"]', '').catch(() => {});
+    await sleep(200);
+    ctl.pause = false;
+    await page.click('[data-role="command"]');
+    await sleep(250);
+    await page.evaluate(() => { const s = window.__mt.getState(); s.clearSelection && s.clearSelection(); });
+    const pre = await page.inputValue('[data-role="command"]').catch(() => '');
+    if (pre.trim()) { await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace'); }
+    await page.keyboard.type('@ui', { delay: 80 });
+    await sleep(400);
+    await page.keyboard.type(' Remember the chosen theme in localStorage.', { delay: 32 });
+    await sleep(500);
+    await page.keyboard.press('Enter');
+    await sleep(1800);
+
+    scene('todo');
+    await page.evaluate(() => {
+      const st = window.__mt.getState();
+      const sid = (n) => ([...st.sessions.values()].find((x) => x.name === n) || {}).sessionId;
+      const now = Date.now();
+      const cards = [{ id: 9001, sessionId: sid('lead'), name: 'lead', kind: 'decide', question: 'Ship v0.3 with the dark theme behind a flag, or turn it on for everyone?', options: ['Behind a flag', 'Everyone'], createdAt: now, state: 'open', auto: false, cmds: [] }];
+      window.__mt.api.emit('decision.changed', { cards, held: {}, riding: {}, recent: [] });
+      if (document.activeElement) document.activeElement.blur();
+    });
+    await sleep(900);
+    await page.click('[data-role="decisions"]');
+    await sleep(2400);
+    await page.keyboard.press('Escape').catch(() => {});
+    await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
+    await sleep(400);
+
+    // 세션 맵: 스틸 그림과 같은 지어낸 여러 저장소 맵(HOOK_MAP)을 Tab으로 연다
+    scene('map');
+    ctl.pause = true;
+    await page.evaluate(HOOK_MAP, [makeSessionMapShape()]);
+    ctl.pause = false;
+    await page.keyboard.press('Tab');
+    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 15000 }).catch(() => {});
+    await sleep(700);
+    await page.evaluate(() => window.__mtTa && window.__mtTa.fit());
+    await sleep(2800);
+
+    // 처음 프레임으로 겹쳐 사라진다(반복 재생의 이음매)
+    scene('fade');
+    const first = fs.readFileSync(path.join(FRAMES, 'f00000.jpg')).toString('base64');
+    await page.evaluate((b64) => new Promise((done) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;opacity:0;pointer-events:none;background:#000 center/100% 100% no-repeat url(data:image/jpeg;base64,' + b64 + ')';
+      document.body.appendChild(d);
+      const t0 = performance.now();
+      const step = (t) => { const k = Math.min(1, (t - t0) / 900); d.style.opacity = String(k); if (k < 1) requestAnimationFrame(step); else done(); };
+      requestAnimationFrame(step);
+    }), first);
+    await sleep(200);
+    ctl.stop = true;
+    const { frames, stat } = await loop;
+    loop = null;
+    await ctx.close();
+
+    // 마지막(겹친 처음 그림) 프레임은 빼고 이어 붙인다: 그 다음 프레임이 곧 처음 프레임이다
+    const used = frames.slice(0, -1);
+    const list = path.join(FRAMES, 'list.ffconcat');
+    fs.writeFileSync(list, concatList(used, 1 / VIDEO_FPS));
+    execFileSync('ffmpeg', encodeArgs({ list, out: VIDEO_FILE, width: VIDEO_W, fps: VIDEO_FPS, quality: VIDEO_Q }), { stdio: 'inherit' });
+    const duration = (used[used.length - 1].o - used[0].o) / 1000 + 1 / VIDEO_FPS;
+    const scenes = {};
+    for (const f of used) scenes[f.scene] = scenes[f.scene] || +(f.o / 1000).toFixed(2);
+    const info = { file: path.relative(REPO, VIDEO_FILE), bytes: fs.statSync(VIDEO_FILE).size, duration: +duration.toFixed(2), width: VIDEO_W, fps: VIDEO_FPS, quality: VIDEO_Q, frames: used.length, scenes, guard: stat };
+    log('영상', info.file, (info.bytes / 1048576).toFixed(2) + ' MiB', info.duration + 's');
+    info.ok = false;
+    fs.writeFileSync(path.join(OUT, 'video.json'), JSON.stringify(info, null, 2) + '\n');
+    await videoCheck();
+  } finally {
+    ctl.stop = true;
+    if (loop) await loop.catch(() => {});
+    await browser.close().catch(() => {});
+    sim.close && sim.close();
+  }
+}
+
 // ---------- publish ----------
 export const README_IMAGES = ['board', 'session-map', 'dock', 'sidebar', 'remote', 'phone'];
 export const README_EXTRA = ['todo', 'lane']; // 찍혔을 때만 옮긴다
@@ -921,6 +1122,29 @@ function publish() {
     fs.copyFileSync(src, path.join(IMAGES, `${n}.png`));
     log('옮김', `.github/images/${n}.png`, `${(size / 1024).toFixed(0)} KiB`);
   }
+}
+
+// 완성 영상에서 골고루 뽑아 다시 본다. 계정 글로 읽히는 것이 있으면 실패(영상은 남기되 video-publish가 받지 않는다)
+async function videoCheck() {
+  const { checkSamples } = await import('./readme-video.mjs');
+  const file = path.join(OUT, 'video.json');
+  const info = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (info.bytes !== fs.statSync(VIDEO_FILE).size) throw new Error('video.json과 demo.webp가 다르다(다시 video)');
+  info.check = checkSamples(VIDEO_FILE, info.duration, path.join(OUT, 'check'), { log });
+  info.ok = !info.check.leaks.length;
+  fs.writeFileSync(file, JSON.stringify(info, null, 2) + '\n');
+  if (!info.ok) throw new Error('완성 영상 점검에서 계정 글로 읽힌 프레임: ' + JSON.stringify(info.check.leaks));
+}
+
+// README 영상: 점검을 지난(video.json ok) 영상만, 공개 검사 상한(1MiB) 아래일 때 .github/images/demo.webp로 옮긴다
+export const README_VIDEO = 'demo.webp';
+function publishVideo() {
+  const info = JSON.parse(fs.readFileSync(path.join(OUT, 'video.json'), 'utf8'));
+  if (!info.ok) throw new Error('점검을 지나지 않은 영상이다(video.json ok 아님)');
+  const size = fs.statSync(VIDEO_FILE).size;
+  if (size >= 1024 * 1024) throw new Error('demo.webp가 1MiB를 넘는다(' + size + ')');
+  fs.copyFileSync(VIDEO_FILE, path.join(IMAGES, README_VIDEO));
+  log('옮김', '.github/images/' + README_VIDEO, (size / 1024).toFixed(0) + ' KiB');
 }
 
 // ---------- clean ----------
@@ -969,7 +1193,12 @@ try {
   else if (cmd === 'layout') layout();
   else if (cmd === 'publish') publish();
   else if (cmd === 'clean') await clean();
-  else throw new Error('사용: p273-readme-shots.mjs run|seed|shoot|layout|publish|clean');
+  else if (cmd === 'video') { await clean(); await videoSeed(); await video(); }
+  else if (cmd === 'video-seed') await videoSeed();
+  else if (cmd === 'video-shoot') await video();
+  else if (cmd === 'video-check') await videoCheck();
+  else if (cmd === 'video-publish') publishVideo();
+  else throw new Error('사용: p273-readme-shots.mjs run|seed|shoot|layout|publish|clean|video|video-seed|video-shoot|video-check|video-publish');
   code = 0;
 } catch (e) {
   log('오류', e.stack || e.message);
