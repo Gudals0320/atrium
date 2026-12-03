@@ -414,6 +414,11 @@ export const TEXTS = {
     inboxItem: ({ id, from, origin, mins }) => `--- ${id} · ${from ? '@' + from : origin === 'human' ? 'a person' : 'board'} · ${mins} min ago`,
     meInbox: ({ n, mins }) => `Waiting for you in the board queue: ${n} message(s) (oldest ${mins} min). Take them now without waiting for your turn to end: atrium inbox`,
     earlierHow: ({ name }) => `They stay as they are. To change one: atrium prompt ${name} "<new text>" --replace <ID>; to take one back: atrium cancel <ID>.`,
+    // P441: 기다림의 답에 실린 글(wait_reply)과 병합 대기열에 든 보고
+    waitReplyIn: ({ name, id }) => `Sent to @${name} (${id}): @${name} was waiting on you with --wait, so your message went back as the answer to that wait (not queued for a new turn).`,
+    alsoHead: ({ from, id }) => `--- Message to you from @${from} (${id}), taken as the answer to this wait ---`,
+    tMessage: ({ n, wait }) => `@${n} sent you the message above while its turn goes on. Its turn has not finished; to wait for the end of its turn too: ${wait}`,
+    turnMerge: ({ n, merge, merger }) => `@${n} reported ok and the board queued its branch for merge (merge task ${merge}${merger ? `, merger @${merger}` : ''}). It is not merged yet: with review on, the merger may still send it back as a fix task.`,
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',
@@ -826,5 +831,10 @@ export const TEXTS = {
     inboxItem: ({ id, from, origin, mins }) => `--- ${id} · ${from ? '@' + from : origin === 'human' ? '사람' : '보드'} · ${mins}분 전`,
     meInbox: ({ n, mins }) => `판 대기열에서 너를 기다리는 글: ${n}개(가장 오래 ${mins}분). 턴 끝을 기다리지 않고 지금 받기: atrium inbox`,
     earlierHow: ({ name }) => `그대로 둔다. 바꾸려면 atrium prompt ${name} "<새 글>" --replace <ID>, 거두려면 atrium cancel <ID>.`,
+    // P441: 기다림의 답에 실린 글(wait_reply)과 병합 대기열에 든 보고
+    waitReplyIn: ({ name, id }) => `@${name}에게 보냈다(${id}): @${name}가 --wait로 너를 기다리던 중이라 그 기다림의 답으로 들어갔다(대기열에서 새 턴을 기다리지 않는다).`,
+    alsoHead: ({ from, id }) => `--- @${from}가 너에게 보낸 글(${id}), 이 기다림의 답으로 받음 ---`,
+    tMessage: ({ n, wait }) => `@${n}가 턴을 이어 가며 위 글을 보냈다. 턴은 아직 끝나지 않았다. 턴 끝까지 더 기다리려면: ${wait}`,
+    turnMerge: ({ n, merge, merger }) => `@${n}가 ok로 보고했고 판이 그 브랜치를 병합 대기열에 넣었다(병합 일 ${merge}${merger ? `, merger @${merger}` : ''}). 아직 합친 것이 아니다: 검토가 켜져 있으면 merger가 고칠 것으로 돌려보낼 수 있다.`,
   },
 };

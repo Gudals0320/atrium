@@ -43,6 +43,8 @@ export const SETTINGS = {
   updateChannel: { type: 'choice', default: 'stable', options: ['stable', 'dev'], label: L('updateChannel') },
   // P384: 하위의 질문 창은 부모가 받는다(child-asks.mjs). 부모가 이 시간(분) 안에 답하지 않으면 사람에게 올린다(응답 필요·알림). 0이면 올리지 않는다
   childAskEscalateMin: { type: 'number', default: 10, min: 0, max: 1440, label: L('childAskEscalateMin') },
+  // P441: 화면에서만 읽은 막힘(hook·기록의 질문이 아님)의 멈춤 알림은 이 시간(초) 이어질 때만(unit-stops.mjs). 0이면 바로. 창의 설정 화면에는 줄이 없다
+  screenAskNoticeSec: { type: 'number', default: 30, min: 0, max: 3600, label: L('screenAskNoticeSec') },
   sleepAfterMin: { type: 'number', default: 30, min: 0, max: 1440, label: L('sleepAfterMin') },
   // P111: 세션 하나가 이 시간(분) 동안 쉬면 그 리포가 바빠도 그 세션만 잠재운다(sleep.mjs sessionSleepPlan). 리포 규칙(sleepAfterMin)이 먼저다
   sessionSleepAfterMin: { type: 'number', default: 30, min: 0, max: 1440, label: L('sessionSleepAfterMin') },

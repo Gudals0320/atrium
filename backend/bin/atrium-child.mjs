@@ -681,6 +681,7 @@ function printDelivery(x) {
   const id = T('deliveryId', { id: x.deliveryId });
   if (x.woke) say(T('wokeSleep', { name: x.name }));
   if (d.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(d.status)) say(T('typed', { name: x.name, into: typedInto(x.kind), conf: d.status === 'confirmed', id, note: draftNote(d.reason) })); // P143: --now. P417: 받는 쪽 종류로 적는다
+  else if (d.status === 'confirmed' && d.reason === 'wait_reply') say(T('waitReplyIn', { name: x.name, id })); // P441: 받는 쪽의 --wait 답으로 들어갔다
   else if (d.status === 'confirmed') say(T('confirmed', { name: x.name, id, note: draftNote(d.reason) }));
   else if (d.status === 'sent' || d.status === 'sending') say(T('sending', { name: x.name, id }));
   else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', flag: flags.steer ? 'steer' : 'now' }));
@@ -696,10 +697,13 @@ function printAnswer(x, a, label = T('lastAnswer')) {
 }
 function printTurn(x, t) {
   const n = x.name;
+  // P441: 기다리는 동안 기다린 세션이 너에게 보낸 글(대기열 대신 이 기다림의 답으로 받았다)
+  for (const m of t.also || []) { say(T('alsoHead', { from: m.from || n, id: m.deliveryId })); say(String(m.text || '').replace(/\s+$/, '')); say('---'); }
+  if (t.status === 'message') return say(T('tMessage', { n, wait: t.next.wait }));
   // P180: done 값. 기다림이 받았으면 그것이 보고다. 이미 전한 값이면 그렇다고 적는다
   if (t.unit && t.unit.result) {
     if (t.unit.alreadyDelivered) say(T('turnAlready', { n, id: t.unit.id, result: t.unit.result }));
-    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of t.unit.records || []) say(l); say('---'); } // P334: 기록 줄
+    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of t.unit.records || []) say(l); say('---'); if (t.unit.merge) say(T('turnMerge', { n, merge: t.unit.merge.unit || '?', merger: t.unit.merge.merger || null })); } // P334: 기록 줄. P441: ok + 병합 대기열(합친 것이 아니다)
     if (t.status === 'done' && !t.unit.alreadyDelivered) return;
   }
   switch (t.status) {
