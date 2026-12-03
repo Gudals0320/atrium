@@ -27,7 +27,7 @@ import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언�
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince } from './transcript.mjs';
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -380,6 +380,7 @@ export class Backend {
         if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo' && k !== 'agy')) return null; // P398: agy(작업만 도는 AGY에 넣은 글은 화면으로 확인한다. 다시 보내지 않는다) // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
+        if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
         if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
         return k === 'codex' || k === 'hermes' || k === 'omo' || k === 'agy' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
       },
@@ -388,6 +389,8 @@ export class Backend {
       recordSeen: (sid, text, since) => this.omoPromptSeen(sid, text, since), // P383: OmO 스티어링 제출 확인(세션 기록의 user 메시지)
       pullHeld: (sid, text) => this.omoPullSteer(sid, text), // P417: 턴이 끝난 OmO 대기열에 갇힌 스티어링 꺼내기
       recordOnly: (sid) => this.omoRecordConfirms(sid), // P434: 기록을 읽는 OmO는 user 메시지로만 확인한다(자체 턴의 working은 확인이 아니다)
+      // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지 이름 | null). SDK·다른 종류는 보지 않는다
+      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; return claudeDialog(await this.adapter.readScreen(s.paneId, { source: 'visible' })); },
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
@@ -403,7 +406,8 @@ export class Backend {
       if (r.phase === 'back' && r.result !== 'held') s.draft = true; // 쓰다 만 글이 입력 칸에 돌아왔거나 Claude Code가 쥐고 있다(잠재우지 않는다, P21)
     });
     this.queue.on('screen_check', (r) => { this.store.addEvent(r.sessionId, 'delivery_screen_check', r); this.log(`delivery screen check ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.why} (${r.box})${r.working ? ' after working' : ''}`); }); // P184: Codex 제출 확인을 못 한 까닭
-    this.queue.on('recover', (r) => { this.store.addEvent(r.sessionId, 'delivery_recover', r); this.log(`delivery recover ${this.nameOf(r.sessionId)} ${r.action} (${r.box}) #${r.n}`); });
+    this.queue.on('recover', (r) => { this.store.addEvent(r.sessionId, 'delivery_recover', r); this.log(`delivery recover ${this.nameOf(r.sessionId)} ${r.action} (${r.box}) #${r.n}${r.slash ? ' slash' : ''}${r.dialog ? ` dialog ${r.dialog}` : ''}`); });
+    this.queue.on('dialog', (r) => { this.store.addEvent(r.sessionId, 'delivery_dialog', r); this.log(`delivery dialog ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.phase}${r.mark ? ` (${r.mark})` : ''}${r.waitedMs != null ? ` after ${Math.round(r.waitedMs / 1000)}s` : ''}`); }); // P442: 고르기·설정 창 때문에 기다림·풀림
     // P106: 터미널이 받지 않은 전달(처음 한 번과 까닭이 바뀔 때만 온다), 오래 막힌 전달(한 번), 취소한 뒤에 들어간 시도
     this.queue.on('refused', (r) => this.log(`delivery refused ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.code} → ${r.reason}, retry in ${r.waitMs}ms (#${r.n})`));
     this.queue.on('stuck', (r) => { this.store.addEvent(r.sessionId, 'delivery_stuck', r); this.log(`delivery stuck ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.code} (${r.attempts} tries)`); const s = this.sessions.get(r.sessionId); if (s) this.broadcastSession(s, { cause: 'delivery stuck' }); });

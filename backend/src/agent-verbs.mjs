@@ -31,7 +31,7 @@ const ANSWER_GRACE_MS = 5000; // 턴이 끝난 뒤 답(Stop hook, 화면 답)이
 // P441: 기다리는 쪽에게 기다린 세션이 보낸 글이 걸린 뒤 그 턴 끝을 더 기다리는 시간(그 안에 턴이 끝나면 턴의 답과 함께, 아니면 글만 들고 돌아간다)
 export const WAIT_REPLY_GRACE_MS = 5000;
 // 오래 걸릴 수 있는 대기 이유(--wait 없는 prompt는 이 이유면 바로 돌려준다): 받는 쪽이 일하는 중, 사람의 답을 기다림, 사람이 치는 중
-const LONG_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft']);
+const LONG_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft', 'dialog_open']); // P442: dialog_open(사람이 창을 닫을 때까지)
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // P440: atrium prompt --ttl <기간>(1분~7일). 이 때까지 판 대기열에서 못 들어가면 cancelled 'ttl', 보낸 세션에 판 알림(senderLost)

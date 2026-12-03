@@ -21,7 +21,7 @@ const t = makeT(TEXTS, 'notices');
 export const STALL_NOTICE_MS = 15 * 60000;
 export const STALL_CHECK_MS = 30000;
 // 판 대기열에서 이 까닭으로 기다리면 받는 쪽 때문에 묶인 것이다(잠듦·시작 중은 판이 곧 풀고, 닫힘·터미널 없음은 상한이 끝낸다)
-export const STALL_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft']);
+export const STALL_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft', 'dialog_open']); // P442: dialog_open(터미널에 고르기·설정 창)
 const pad = (n) => String(n).padStart(2, '0');
 const firstLine = (s) => { const l = String(s || '').split('\n').find((x) => x.trim() && !x.startsWith(BOARD_PREFIX)) || ''; return l.length > 60 ? l.slice(0, 59) + '…' : l; };
 export const hmOf = (at) => { const d = new Date(at); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };

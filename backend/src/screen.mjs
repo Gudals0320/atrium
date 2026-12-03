@@ -272,6 +272,19 @@ export function claudeInputBox(text) {
   }
   return { found: false, text: '', above: lines };
 }
+// P442: Claude Code 화면에 고르기·설정 창이 떠 있는가 → 표지 이름 | null. 순수 함수. 입력 칸이 보이면 창이 아니다(null).
+//   잰 표지(2.1.335)만 본다: 창 맨 아래 줄의 "Enter to save"·"Esc to cancel"(인자 없는 /model 고르기: "s to use this session only · Enter to save · Esc to cancel"),
+//   "Esc to close"(/cost·/usage: "←/→ to switch · … · Esc to close"), 설정 창 탭 줄("Settings  Status   Config   Usage   Stats").
+//   표지 없이 입력 칸만 못 읽은 화면은 창으로 보지 않는다(화면 읽기를 한 번 놓쳐 모든 전달이 묶이지 않게)
+const DIALOG_FOOT = [['enter_to_save', /\bEnter to save\b/i], ['esc_to_cancel', /\bEsc to cancel\b/i], ['esc_to_close', /\bEsc to close\b/i]];
+const SETTINGS_TABS = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
+export function claudeDialog(text) {
+  if (claudeInputBox(text).found) return null;
+  const lines = tailLines(text, 60);
+  const foot = lines.slice(-4);
+  for (const [name, re] of DIALOG_FOOT) if (foot.some((l) => re.test(l))) return name;
+  return lines.some((l) => SETTINGS_TABS.test(l)) ? 'settings_tabs' : null;
+}
 // P106: Codex 입력 칸 읽기. 화면 아래쪽의 마지막 "› " 줄이 입력 칸이고, 꺾인 글은 그 아래 들여 쓴 줄로 이어지며 빈 줄에서 끝난다(그 아래는 모델·폴더 줄).
 // 빈 입력 칸은 흐린 안내 글(예: "Ask Codex to do anything")을 보인다. 글자로는 구별되지 않아 알려진 안내 글은 빈 칸으로 본다(Codex에는 다시 보내지 않으므로 틀려도 손대지 않을 뿐이다)
 const CODEX_HINTS = [/^Ask Codex to do anything$/i, /^Find and fix a bug in @filename$/i, /^Explain this codebase$/i, /^Summarize recent commits$/i, /^Implement \{feature\}$/i, /^Write tests for @filename$/i, /^Improve documentation in @filename$/i, /^Run \/review on my current changes$/i, /^Use \/skills to list available skills$/i];
