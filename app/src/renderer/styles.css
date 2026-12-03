@@ -3625,3 +3625,30 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-dc-held-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 .mt-dc-held-btns { display: flex; gap: 6px; flex: none; }
 .mt-sm-todopop-body { gap: 6px; }
+/* P444: 설정 › 키(판 키 보관함 목록·넣기 칸)와 런처의 넣을 키 줄. 움직임 없음 */
+.mt-keys { display: flex; flex-direction: column; gap: 12px; }
+.mt-keys-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mt-keys-table th { text-align: left; font-weight: 600; color: var(--dim); padding: 4px 8px 6px 0; border-bottom: 1px solid var(--panel-line-2); }
+.mt-keys-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid color-mix(in srgb, var(--white) 8%, transparent); vertical-align: middle; }
+.mt-keys-table td.mono { font-size: 12px; }
+.mt-keys-state { font-size: 12px; }
+.mt-keys-state.saved { color: var(--ok); font-weight: 600; }
+.mt-keys-state.env { color: var(--warn); }
+.mt-keys-state.none { color: var(--dim-2); }
+.mt-keys-uses { color: var(--text); }
+.mt-keys-act { white-space: nowrap; text-align: right; }
+.mt-keys-act .mt-btn + .mt-btn { margin-left: 6px; }
+.mt-keys-add { display: flex; flex-direction: column; gap: 6px; }
+.mt-keys-add-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mt-keys-add-row .mt-set-text { height: 28px; padding: 0 8px; }
+.mt-keys-add-row .mt-set-text.mono { flex: 0 1 220px; min-width: 160px; }
+.mt-keys-add-row input[type="password"] { flex: 1 1 220px; min-width: 160px; }
+.mt-keys-note { font-size: 11.5px; line-height: 1.45; }
+.mt-ln-keys { align-items: start; }
+.mt-ln-keys > span:first-child { padding-top: 4px; }
+.mt-ln-keys-body { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-weight: 400; }
+.mt-ln-keys-list { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.mt-ln-keys-list .mt-ln-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--text); cursor: pointer; } /* .mt-modal label(grid)을 이긴다 */
+.mt-ln-key input { width: 14px; height: 14px; margin: 0; }
+.mt-ln-key.hint .mono { color: var(--warn); } /* #1070: 고르면 안내가 붙는 이름 */
+.mt-ln-key.missing .mono { text-decoration: line-through; }

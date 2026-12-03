@@ -57,7 +57,7 @@ async function setupBoard() {
     await ag.ask('lead', 'P356 휴대폰 맵을 이대로 dev에 합칠까요?', { options: ['합치기', '보류'] });
     await ag.todo('lead', '휴대폰에서 첫 화면이 뜨는지 확인', { check: true });
     await ag.todo('lead', 'dev 빌드가 나오면 iPhone으로 열어 보기', { later: 'dev 빌드가 나오면' });
-    await ag.todo('ops', '키 다시 만들기', { cmds: ['secret-run set DEMO_KEY'] });
+    await ag.todo('ops', '키 다시 만들기', { cmds: ['keytool set DEMO_KEY'] });
   }
   const cards = await ag.expectCards(4);
   check('판: 진짜 카드 넷(lead 셋, ops 하나)', cards.filter((c) => c.name === 'lead').length === 3 && cards.filter((c) => c.name === 'ops').length === 1, cards.map((c) => [c.id, c.name, c.kind]));

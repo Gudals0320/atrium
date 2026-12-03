@@ -26,6 +26,7 @@ import { navOf, pagesOf, pageOf, pageLabel, groupLabel, pageDesc, PAGE_ICON, sea
 import { Icon } from './lib/icons.jsx'; // P338: 왼쪽 목록·찾기·딸린 칸
 import { ResourcesTab } from './Guard.jsx'; // P341: 세션 › 자원
 import { TokensTab } from './Tokens.jsx'; // P415: 기본 › 토큰 사용량
+import { KeysTab } from './Keys.jsx'; // P444: 연결 › 키
 
 // 한 줄: 이름, 값, 풀이(짧은 글). 이름을 누르면 값 칸의 입력에 초점이 간다(label)
 // P338: id(찾기가 데려가는 자리), info(ⓘ를 누르면 아래에 펼치는 긴 글), child·dim(딸린 칸의 들여쓰기·흐려짐). as='div'는 단추 묶음 줄(label이면 첫 단추가 눌린다)
@@ -326,7 +327,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
   const [tab, setTab] = useState(pageOf(settingsTabOf(tab0)) || 'general'); // P97: 연 곳이 정한 쪽(레일 + → 런처)
   const [q, setQ] = useState('');
   const [hit, setHit] = useState(null); // 찾기에서 고른 칸 { id, at }
-  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens, keys: !!r.keys }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useDialog(onClose); // P52: Esc 닫기는 공용(dialog.js). 열면 상자에 초점, Tab은 안에서 돈다
   const body = useRef(null);
   const nav = navOf(settings, launchers, botsOf(agents, settings).length > 0, extra);
@@ -387,6 +388,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
             {settings && cur === 'recall' && <RecallSettings settings={settings} schema={schema} />}
             {settings && cur === 'alerts' && <AlertsTab settings={settings} schema={schema} />}
             {settings && cur === 'bots' && <BotsTab settings={settings} table={agents} onClose={onClose} />}
+            {cur === 'keys' && <KeysTab />}
             {cur === 'devices' && <DevicesTab />}
             {cur === 'terminal' && <TerminalTab />}
             {settings && cur === 'dev' && <DevTab settings={settings} />}

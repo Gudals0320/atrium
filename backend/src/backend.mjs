@@ -53,7 +53,9 @@ import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
+import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, BALANCE_KEYS } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제. P444: 잔액 키는 보관함에서
+import { KeyVault } from './key-vault.mjs'; // P444: 판의 키 보관함(설정 › 키)
+import { keysHandlers, boardKeyValue } from './keys-api.mjs'; // P444
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
 import { workspaceNames, workspaceCounts, elsewhereOf, pathKey } from './workspaces.mjs';
 import { migrateWorkspaces } from './migrate.mjs';
@@ -66,7 +68,7 @@ import { PERMISSION_MODES as MODES, touchesRemoteRules, resolveBotSettings, EFFO
 import { attachRecall } from './recall.mjs'; // P7: 되살리기, 닫힌 세션 다시 열기, 판 밖 대화(ARCH 4절 J)
 import { ensureShimExe } from './shim-exe.mjs'; // P208: atrium.exe 꾸러미
 import { attachBranch, childShims, childBundle, approvalArgsOf } from './branch.mjs'; // P8: 가지 펼치기(하위 세션 명령, 상한, 나무 자리, ARCH 4절 K)
-import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, startOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
+import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, startOpt, keysOpt, paneKeysOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
 import { takesModel, modelIgnoredLine } from './harness-contract.mjs'; // P330 // P33: 호출자. P97: 실행 명령
 import { humanPrompt } from './decisions.mjs'; // P284: 터미널에 직접 친 글
 import { orchOf, orchPromptLines } from './orchestration.mjs'; // P296: 자체 오케스트레이션
@@ -226,10 +228,13 @@ export class Backend {
     this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m), lang: () => boardLangOfBackend(this) }); // P422: lang
     this.web.api = this.api;
     this.api.phoneRoute = (e, d) => phoneRoute(this.phoneFeed, this, e, d); // P353: 휴대폰 연결이 받을 이벤트
-    // P165: 음성 입력 중계(Soniox). 키는 SONIOX_API_KEY에서 백엔드만 읽는다. ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
+    // P444: 키 보관함. 값은 이 백엔드 메모리에만 풀고 창·휴대폰·API 응답·로그에 내보내지 않는다(keys-api.mjs). 옛 SDK 키(auth-relay/key.bin)를 한 번 옮긴다(옛 파일은 남긴다)
+    this.keys = new KeyVault({ dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (c) => this.keysChanged(c) });
+    try { const m = this.keys.migrateRelayKey(); if (m.migrated) this.store.addEvent(null, 'keys_migrated', { name: 'ANTHROPIC_API_KEY' }); } catch (e) { this.log(`key vault: migrate failed (${e.code || 'error'})`); }
+    // P165: 음성 입력 중계(Soniox). 키 SONIOX_API_KEY는 보관함 먼저, 없으면 백엔드 환경(P444). ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
     // P176: ATRIUM_VOICE_IDLE_MS(개발용 판만)는 말 없음 자동 멈춤 시간을 줄이는 시험용
     const voiceIdle = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_IDLE_MS) : NaN;
-    this.voice = new VoiceRelay({ log: (m) => this.log(m), ...(cfg.profile === 'dev' && process.env.ATRIUM_SONIOX_URL ? { url: process.env.ATRIUM_SONIOX_URL } : {}), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
+    this.voice = new VoiceRelay({ getKey: () => boardKeyValue(this.keys, 'SONIOX_API_KEY'), log: (m) => this.log(m), ...(cfg.profile === 'dev' && process.env.ATRIUM_SONIOX_URL ? { url: process.env.ATRIUM_SONIOX_URL } : {}), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·루프·뒤 일)
     this.tailscale.start();
@@ -247,7 +252,9 @@ export class Backend {
     if (cfg.legacy && fs.existsSync(path.join(cfg.legacy.dataDir, MARKER))) writeTombstone(cfg.legacy.dataDir, { pid: process.pid, port: cfg.port, token: this.apiToken, terminalSession: cfg.terminalSession, movedTo: cfg.dataDir });
 
     // P129: 터미널 백엔드는 hc 하나다(terminal-backend.mjs). 옛 판이면 옮기기 모듈이 hc(주)와 옛 백엔드를 함께 쥐는 라우터를 준다(뜬 뒤 저절로 옮긴다)
-    this.adapter = await openTerminal(this, createTerminalAdapter(cfg));
+    const term = createTerminalAdapter(cfg);
+    term.onKeys = (i) => this.keysAtLaunch(i); // P444: 키를 넣어 띄운 때(보관함에 없는 이름 알림)
+    this.adapter = await openTerminal(this, term);
     this.adapter.resolveTarget = (t) => { const s = this.sessions.get(t) || [...this.sessions.values()].find((x) => x.agentName === t || x.paneId === t); return s ? s.paneId : null; };
     this.log(`terminal backend: hc${this.adapter.mixed && this.adapter.mixed() ? ` (moving from ${this.adapter.backends().filter((n) => n !== 'hc').join(',')})` : ''}`);
     this.adapter.on('log', (m) => this.log(`[${this.adapter.backend}]`, m));
@@ -300,7 +307,7 @@ export class Backend {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
         claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects, claudeJson: cfg.usageClaudeJson }), // P414. P432: 요금제 이름은 전역 설정 파일의 planDisplayName 먼저
-        balance: () => { const sr = findSecretRun(); return sr ? probeBalance({ secretRun: sr, grant: cfg.usageGrant || 'atrium-usage' }) : Promise.resolve(null); },
+        balance: async () => { const keys = {}; for (const n of BALANCE_KEYS) { const v = await boardKeyValue(this.keys, n); if (v) keys[n] = v; } return probeBalance({ keys, testUrls: cfg.profile === 'dev' ? { ATRIUM_BALANCE_DEEPSEEK_URL: process.env.ATRIUM_BALANCE_DEEPSEEK_URL, ATRIUM_BALANCE_OPENROUTER_URL: process.env.ATRIUM_BALANCE_OPENROUTER_URL } : null }); }, // P444: 보관함 → 환경 변수, 키는 읽개 자식 env에만
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
       extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드·맵 카드의 금액 칩
@@ -314,12 +321,13 @@ export class Backend {
     this.api.handlers['tokens.close'] = () => this.tokens.close();
     // P359: 판 중계기. 키는 OS 보호 저장소로 암호화한 암호문만 데이터 폴더에 두고, 푸는 것은 중계기 자식 프로세스뿐이다.
     //   키 넣기·지우기는 이 PC의 창에서만(휴대폰 등 기기 연결은 거부). 답과 로그에는 키 값이 없다(있음/없음만)
-    this.authRelay = new AuthRelay({ dataDir: cfg.dataDir, upstream: cfg.authRelayUpstream || (cfg.profile === 'dev' ? process.env.ATRIUM_AUTH_RELAY_UPSTREAM || null : null), log: (m) => this.log(m), onChange: (st) => { this.api.broadcast('relay.status', st); this.sdkCostsChanged(); }, onNotice: (n) => this.relayNotice(n), onMoved: (urlOf) => this.relayMoved(urlOf) });
+    this.authRelay = new AuthRelay({ dataDir: cfg.dataDir, vault: this.keys, upstream: cfg.authRelayUpstream || (cfg.profile === 'dev' ? process.env.ATRIUM_AUTH_RELAY_UPSTREAM || null : null), log: (m) => this.log(m), onChange: (st) => { this.api.broadcast('relay.status', st); this.sdkCostsChanged(); }, onNotice: (n) => this.relayNotice(n), onMoved: (urlOf) => this.relayMoved(urlOf) });
     const pcOnly = (fn) => (p, c) => { if (c && c.auth && c.auth.kind !== 'local') throw apiError('forbidden', 'only the board on this PC can do this'); return fn(p || {}, c); };
     this.api.handlers['relay.status'] = (p = {}) => ({ ...this.authRelay.status(), recent: this.authRelay.recent(Math.min(Math.max(Number(p && p.limit) || 10, 1), 100)) });
     this.api.handlers['relay.setKey'] = pcOnly((p) => this.authRelay.setKey(p.key));
     this.api.handlers['relay.removeKey'] = pcOnly(() => this.authRelay.removeKey());
     this.api.handlers['relay.stop'] = pcOnly(async () => { await this.authRelay.stop(); return this.authRelay.status(); }); // 다음 SDK 세션 프로세스를 띄울 때 다시 켠다
+    Object.assign(this.api.handlers, keysHandlers(this, pcOnly)); // P444: keys.list(이름·있음·바꾼 날·쓰는 곳만), keys.set·keys.remove(이 PC만)
     dropCreditLedger(this); // P366: 걷은 API 크레딧 장부(P361)가 남긴 것을 한 번 지운다
     // P363: SDK 세션 프로세스(claude -p). 쉬면 idleMs 뒤 끝내고 다음 글에서 --resume
     this.sdk = new SdkHost(this, { idleMs: cfg.sdkIdleMs ?? SDK_IDLE_MS, command: cfg.sdkCommandArgv || null });
@@ -546,7 +554,7 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
-    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -616,6 +624,33 @@ export class Backend {
     if (this.sdkCostTimer) return;
     this.sdkCostTimer = setTimeout(() => { this.sdkCostTimer = null; if (this.usage) this.usage.sendNow(); }, 3000);
     if (this.sdkCostTimer.unref) this.sdkCostTimer.unref();
+  }
+  // P444: 보관함 키가 바뀌었다(값 없이 이름·있음만 알린다). SDK 키면 중계기를 새 키로
+  // P444: 런처가 고른 키를 넣어 띄웠다. 보관함에 없는 이름은 세션이 그 변수 없이 뜨고, 판이 그 이름을 세션마다 한 번 알린다(값은 다루지 않는다).
+  //   띄우기 중에는 세션이 아직 판에 없을 수 있어 조금 뒤에 찾는다
+  keysAtLaunch({ keys, name = null, paneId = null } = {}) {
+    if (!this.keys || !Array.isArray(keys) || !keys.length) return;
+    const t = setTimeout(() => {
+      try {
+        const missing = keys.filter((n) => !this.keys.has(n));
+        const all = [...this.sessions.values()];
+        const s = (paneId && all.find((x) => x.paneId === paneId)) || (name && all.find((x) => x.agentName === name || x.name === name)) || null;
+        const sid = s ? s.sessionId : null;
+        this.store.addEvent(sid, 'keys_injected', { names: keys.filter((n) => !missing.includes(n)), ...(missing.length ? { missing } : {}) });
+        if (!missing.length) return;
+        const seen = this._keysNoted || (this._keysNoted = new Set());
+        const mark = `${sid || name || paneId}|${missing.join(',')}`;
+        if (seen.has(mark)) return;
+        seen.add(mark);
+        this.log(`keys missing at launch ${s ? s.name : name || paneId}: ${missing.join(', ')}`);
+        this.api.broadcast('keys.missing', { sessionId: sid, name: s ? s.name : name, names: missing });
+      } catch (e) { this.log(`keys at launch failed (${e.code || 'error'})`); }
+    }, 300);
+    if (t.unref) t.unref();
+  }
+  keysChanged(c) {
+    try { this.api.broadcast('keys.changed', { name: c.name, present: !!c.present }); } catch {}
+    if (c.name === 'ANTHROPIC_API_KEY' && this.authRelay) this.authRelay.keyChanged().catch((e) => this.log(`auth relay: key change failed (${e.code || 'error'})`));
   }
   relayNotice(n) {
     this.store.addEvent(null, `auth_relay_${n.kind}`, { code: n.code ?? null });
@@ -1418,7 +1453,7 @@ export class Backend {
     writeLaunchFiles(hl.files);
     await this.adapter.waitShellReady(s.paneId, 8000);
     s.rt.agentStartedAt = Date.now(); s.rt.launchArgv = [...hl.command, ...hl.args]; s.rt.launchSuspect = null; // P238: 곧바로 끝나면(종료 코드 2) 띄우기 인자 오류로 의심하고 이 명령 줄을 알린다
-    const st = await this.adapter.startAgent({ name, paneId: s.paneId, args: hl.args, kind: s.kind, command: hl.command, env: hl.env, pathFirst: hl.pathFirst });
+    const st = await this.adapter.startAgent({ name, paneId: s.paneId, args: hl.args, kind: s.kind, command: hl.command, env: hl.env, pathFirst: hl.pathFirst, ...keysOpt(s) }); // P444: 넣을 키
     s.harnessPlan = { ...(s.harnessPlan || {}), harnessSessionId: hl.harnessSessionId || (s.harnessPlan || {}).harnessSessionId || null, launchedAt: Date.now(), firstLaunchedAt: (s.harnessPlan || {}).firstLaunchedAt || Date.now() }; // P133: firstLaunchedAt(처음 띄운 때, 대화 ID 배우기)
     this.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan });
     if (hl.args && this.briefNotices) try { this.briefNotices.stamp(s, why); } catch (e) { this.log(`brief stamp failed ${s.name}: ${e.message}`); } // P317: 띄우기·이어 가기는 지금 안내문을 넣는다(mustRePass)
@@ -1900,7 +1935,7 @@ export class Backend {
     const rc = resumeCwdOf(s);
     if (rc.gone) return this.recoverGone(s, plan, rc);
     if (plan === 'recreate_resume' || plan === 'recreate_fresh') {
-      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: rc.cwd, label: s.name }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
+      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: rc.cwd, label: s.name, ...paneKeysOpt(s) }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
       steps.push(`workspace ${ws.workspaceId} recreated`);
     }
     if (plan === 'restart_with_settings') {
@@ -2092,8 +2127,9 @@ export class Backend {
       if (shell) rt.phase = 'running';
       if (claude && p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 갈라 온 대화(계보 선, 대화 기록이 생기기 전 다시 띄울 때)
       let s;
-      const hw = await this.withNewPane(() => this.adapter.createWorkspace({ cwd, label: name }), (r) => {
-        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang() }; // P296: orch. P416: 띄울 때의 판 언어
+      const injectKeys = plan.keys && plan.keys.length ? [...plan.keys] : null; // P444: 런처가 고른 넣을 키 이름(셸·명령 세션은 패널이, 에이전트는 startAgent가 넣는다)
+      const hw = await this.withNewPane(() => this.adapter.createWorkspace({ cwd, label: name, ...((shell || command) && injectKeys ? { keys: injectKeys } : {}) }), (r) => {
+        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang(), injectKeys }; // P444: injectKeys. P296: orch. P416: 띄울 때의 판 언어
         this.store.insertSession({ ...s, runtime: rt });
         this.sessions.set(sessionId, s);
         if (p.branch) this.branch.noteChild(sessionId, p.branch); // P8: atrium child로 만든 하위 세션
@@ -2107,7 +2143,7 @@ export class Backend {
       // P78: claude -w가 워크트리를 만드는 대로 상자를 세운다(10초 주기를 기다리지 않는다)
       if (p.branch && p.branch.worktree && this.worktrees) for (const ms of [3000, 8000]) { const t = setTimeout(() => this.worktrees.kick('worktree spawn'), ms); if (t.unref) t.unref(); }
       settleRegions(this, 'spawn');
-      this.store.addEvent(sessionId, 'spawn', { name, kind, cwd: slash(cwd), workspace: ws.key, trust, args, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(env ? { env } : {}), ...(extraArgs.length ? { extraArgs } : {}), ...(startCommand ? { startCommand } : {}), ...(harnessPlan ? { harness: harnessPlan } : {}), ...(orch ? { orch } : {}), ...(flavor || command ? { flavor, command: command || null } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}) });
+      this.store.addEvent(sessionId, 'spawn', { name, kind, cwd: slash(cwd), workspace: ws.key, trust, args, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(env ? { env } : {}), ...(extraArgs.length ? { extraArgs } : {}), ...(startCommand ? { startCommand } : {}), ...(harnessPlan ? { harness: harnessPlan } : {}), ...(orch ? { orch } : {}), ...(flavor || command ? { flavor, command: command || null } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), ...(injectKeys ? { keys: injectKeys } : {}) }); // P444: 키는 이름만
       await this.adapter.refreshSubscription();
       this.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
       this.broadcastSession(s, { cause: 'spawn' });
@@ -2125,7 +2161,7 @@ export class Backend {
 
       const shellReady = await this.adapter.waitShellReady(hw.paneId);
       let st = { agent: null, argv: [kind, ...args] };
-      try { st = harness ? await this.startHarness(s, { name }) : await this.adapter.startAgent({ name, paneId: hw.paneId, args, kind, ...(startCommand ? { command: startWords(startCommand) } : {}) }); }
+      try { st = harness ? await this.startHarness(s, { name }) : await this.adapter.startAgent({ name, paneId: hw.paneId, args, kind, ...(startCommand ? { command: startWords(startCommand) } : {}), ...keysOpt(s) }); }
       catch (e) {
         if (e.code === 'agent_not_detected') { this.store.addEvent(sessionId, 'start_command_failed', { startCommand, argv: e.argv || null }); throw keyed(apiError('start_command_failed', `실행 명령(${startCommand || kind})으로 ${kind}가 뜨지 않았습니다. 세션 창의 터미널에서 오류를 확인하세요.`), 'launcherStart.failed', { cmd: startCommand || kind, kind }); } // P97
         if (e.code !== 'agent_not_ready') throw e; this.store.addEvent(sessionId, 'agent_not_ready', { kind });
@@ -2163,7 +2199,7 @@ export class Backend {
       const rt = newRuntime({ kind: 'claude', hooked: true });
       rt.phase = 'running'; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false;
       if (p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 첫 프로세스가 원래 대화를 갈라 연다(SdkHost.planOf)
-      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang() }; // P416: 띄울 때의 판 언어
+      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang(), injectKeys: plan.keys && plan.keys.length ? [...plan.keys] : null }; // P444: 넣을 키 이름. P416: 띄울 때의 판 언어
       this.store.insertSession({ ...s, runtime: rt });
       this.sessions.set(sessionId, s);
       if (p.branch) this.branch.noteChild(sessionId, p.branch);
@@ -2171,7 +2207,7 @@ export class Backend {
       const area = this.worktrees ? this.worktrees.areaOf(ws.key, cwd) : '';
       const place = placeSpawn(this, s, { branch: p.branch || null, worktree: p.worktree || null, area });
       settleRegions(this, 'spawn');
-      this.store.addEvent(sessionId, 'spawn', { name, kind: 'claude', sdk: true, cwd: slash(cwd), workspace: ws.key, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), model, effort, ...(extraArgs.length ? { extraArgs } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}) });
+      this.store.addEvent(sessionId, 'spawn', { name, kind: 'claude', sdk: true, cwd: slash(cwd), workspace: ws.key, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), model, effort, ...(extraArgs.length ? { extraArgs } : {}), ...(s.injectKeys ? { keys: s.injectKeys } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}) });
       this.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
       this.broadcastSession(s, { cause: 'spawn' });
       this.probeGit(s, cwd);

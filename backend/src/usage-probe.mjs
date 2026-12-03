@@ -4,7 +4,8 @@
 // - Claude 요금제(P414): claude auth status --json에서 요금제 칸만(계정 정보는 버린다). P432: 이름은 Claude Code 전역 설정 파일의 planDisplayName 한 칸을 먼저 쓴다
 // - Claude: claude -p "/usage" --output-format json(모델 턴 없음, 비용 0). 사용자 훅·플러그인·MCP를 끈 판 설정으로 띄우고
 //   대화를 남기지 않는다(--no-session-persistence). 판 데이터 아래 고정 폴더를 작업 폴더로 쓰고, Claude Code가 만든 빈 프로젝트 폴더는 치운다
-// - 키로만 읽히는 잔액(DeepSeek, OpenRouter): secret-run <grant> -- node bin/atrium-balance.mjs. 그 grant의 키만 읽개 프로세스가 받고 판은 잔액 숫자만 읽는다
+// - 키로만 읽히는 잔액(DeepSeek, OpenRouter): P444 판이 키 보관함(없으면 판의 환경 변수)의 DEEPSEEK_API_KEY·OPENROUTER_API_KEY를
+//   node bin/atrium-balance.mjs 자식 env에만 넣는다. 판은 잔액 숫자만 읽는다
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -255,40 +256,20 @@ export async function probeClaudePlan({ command = 'claude', dir = null, projects
   if (!r || r.code !== 0) return null;
   return claudePlanOf(r.out, readClaudeDisplayName(claudeJson));
 }
-// secret-run으로 잔액 읽개를 띄운다 → [구독 값] | null(grant가 없거나 실패). secretRun = { ps1 } 또는 { argv: [실행 파일, ...앞 인자] }(시험용 가짜)
-//   Windows: powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File <secret-run.ps1> <grant> -- <node> <읽개>, 자식 env에서 PSModulePath를 뺀다
-export function balanceArgv({ secretRun, grant, node = process.execPath, reader }) {
-  if (!secretRun || !grant || !reader) return null;
-  const tail = [grant, '--', node, reader];
-  if (Array.isArray(secretRun.argv) && secretRun.argv.length) return [secretRun.argv[0], [...secretRun.argv.slice(1), ...tail]];
-  if (secretRun.ps1) return ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', secretRun.ps1, ...tail]];
-  return null;
-}
-export async function probeBalance({ secretRun, grant, node = process.execPath, reader = defaultBalanceReader(), env = probeEnv(), timeoutMs = 30000, now = () => Date.now(), run = runOnce } = {}) {
-  const a = balanceArgv({ secretRun, grant, node, reader });
-  if (!a) return null;
-  const e = { ...env }; for (const k of Object.keys(e)) if (k.toUpperCase() === 'PSMODULEPATH') delete e[k];
-  const r = await run(a[0], a[1], { env: e, timeoutMs, shell: false });
+// P444: 잔액 읽개가 받을 키 이름. 판 기능이 보관함 → 환경 변수 순으로 꺼낸다(backend.mjs boardKeyValues)
+export const BALANCE_KEYS = Object.freeze(['DEEPSEEK_API_KEY', 'OPENROUTER_API_KEY']);
+// 잔액 읽개를 띄운다 → [구독 값] | null(키가 하나도 없거나 실패). keys = { 이름: 값 }은 이 자식 env에만 들어간다(argv·로그에는 없다)
+//   testUrls = 개발용 판의 가짜 잔액 서버(ATRIUM_BALANCE_*_URL, probeEnv가 ATRIUM_*을 빼므로 따로 넘긴다)
+export async function probeBalance({ keys = {}, node = process.execPath, reader = defaultBalanceReader(), env = probeEnv(), testUrls = null, timeoutMs = 30000, now = () => Date.now(), run = runOnce } = {}) {
+  const names = BALANCE_KEYS.filter((n) => typeof keys[n] === 'string' && keys[n]);
+  if (!names.length || !reader) return null;
+  const e = { ...env };
+  for (const k of Object.keys(e)) if (BALANCE_KEYS.includes(k.toUpperCase())) delete e[k];
+  for (const n of names) e[n] = keys[n];
+  if (testUrls) for (const [k, v] of Object.entries(testUrls)) if (/^ATRIUM_BALANCE_[A-Z]+_URL$/.test(k) && v) e[k] = String(v);
+  const r = await run(node, [reader], { env: e, timeoutMs, shell: false });
   if (!r || r.code !== 0) return null;
   return balanceEntriesOf(r.out, now());
 }
 export const defaultBalanceReader = () => fileURLToPath(new URL('../bin/atrium-balance.mjs', import.meta.url));
 
-// secret-run 찾기: ATRIUM_SECRET_RUN(ps1 경로, none이면 끔) → PATH의 secret-run.ps1(또는 secret-run.cmd 옆 ps1) → null
-export function findSecretRun(env = process.env) {
-  const v = env.ATRIUM_SECRET_RUN;
-  if (v === 'none') return null;
-  if (v) return fs.existsSync(v) ? { ps1: path.resolve(v) } : null;
-  if (process.platform !== 'win32') return null;
-  const dirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
-  for (const d of dirs) {
-    const ps1 = path.join(d, 'secret-run.ps1');
-    if (fs.existsSync(ps1)) return { ps1 };
-    const cmd = path.join(d, 'secret-run.cmd');
-    if (fs.existsSync(cmd)) {
-      // PATH 꾸러미가 다른 곳의 secret-run.cmd·ps1을 부르면 그 폴더의 secret-run.ps1
-      try { const m = /([A-Za-z]:[^"\r\n]*?)[\\/]secret-run\.(?:cmd|ps1)/i.exec(fs.readFileSync(cmd, 'utf8')); const p = m && path.join(m[1], 'secret-run.ps1'); if (p && fs.existsSync(p)) return { ps1: p }; } catch {}
-    }
-  }
-  return null;
-}

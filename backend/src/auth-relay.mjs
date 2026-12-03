@@ -1,6 +1,6 @@
 // P359: 판 중계기(auth relay) 관리. 구독 한도가 바닥날 때 새 워커만 API 키 과금으로 띄우는 런처 "Claude Code (API)"를 받친다.
-// - 키: 설정에서 받은 API 키를 OS 보호 저장소(DPAPI, dpapi.mjs)로 암호화해 <데이터 폴더>/auth-relay/key.bin에 암호문만 둔다.
-//   판은 키를 돌려주지 않는다(있음/없음만). 푸는 것은 중계기 자식 프로세스뿐이다(auth-relay-child.mjs).
+// - 키: P444부터 판 키 보관함(key-vault.mjs)의 ANTHROPIC_API_KEY(<데이터 폴더>/keys/ANTHROPIC_API_KEY.bin, DPAPI 암호문)다. 보관함이 없을 때(시험)만 옛 자리 auth-relay/key.bin.
+//   판은 키를 돌려주지 않는다(있음/없음만). 푸는 것은 중계기 자식 프로세스뿐이다(auth-relay-child.mjs). 중계기는 판 환경 변수의 키를 읽지 않는다(보관함만).
 // - 중계기: 판이 node로 띄우는 자식. 127.0.0.1의 포트 하나, 경로 앞머리 비밀(같은 PC의 다른 프로그램이 마음대로 쓰지 못하게).
 //   처음 API 런처를 띄울 때 뜨고, 판이 꺼지면 함께 끈다. 갑자기 죽으면 다시 띄우고 알린다(1분에 3번까지).
 //   포트·비밀은 relay.json에 두어 판을 다시 켜도 세션 설정 파일의 주소가 그대로 맞는다. 포트가 막히면 새 포트로 띄우고 onMoved로 알린다.
@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { RELAY_PLACEHOLDER, relayUrl, newSecret, SECRET_RE, keyOk } from './auth-relay-core.mjs';
 import { protect as dpapiProtect } from './dpapi.mjs';
+import { keyFileOf, RELAY_KEY } from './key-vault.mjs';
 export { RELAY_PLACEHOLDER };
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'auth-relay-child.mjs');
@@ -23,10 +24,14 @@ export const usesRelay = (env) => !!env && Object.values(env).some((v) => String
 // 자식에게 줄 env: 판·Claude Code·Anthropic 값을 뺀다
 const childEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k]) => !/^(ATRIUM_|MTASK_|HC_|HERDR_|ANTHROPIC_|CLAUDE|ELECTRON_RUN_AS_NODE$)/i.test(k)));
 
+const protectErr = (e) => err('protect_failed', `키를 OS 보호 저장소로 암호화하지 못했습니다 (${e.code || 'error'})`, 'authRelay.err.protect');
+
 export class AuthRelay {
-  constructor({ dataDir, log = () => {}, onChange = () => {}, onNotice = () => {}, onMoved = () => {}, upstream = null, node = process.execPath, protect = dpapiProtect, now = () => Date.now() }) {
+  // P444: vault(KeyVault)를 주면 키는 판의 키 보관함 ANTHROPIC_API_KEY(<data>/keys/ANTHROPIC_API_KEY.bin)다. 옛 key.bin은 옮긴 뒤에도 남긴다(key-vault.mjs migrateRelayKey)
+  constructor({ dataDir, log = () => {}, onChange = () => {}, onNotice = () => {}, onMoved = () => {}, upstream = null, node = process.execPath, protect = dpapiProtect, now = () => Date.now(), vault = null }) {
     this.dir = path.join(dataDir, 'auth-relay');
-    this.keyFile = path.join(this.dir, 'key.bin');
+    this.vault = vault;
+    this.keyFile = vault ? keyFileOf(vault.dir, RELAY_KEY) : path.join(this.dir, 'key.bin');
     this.stateFile = path.join(this.dir, 'relay.json');
     this.logFile = path.join(this.dir, 'requests.jsonl');
     Object.assign(this, { log, onChange, onNotice, onMoved, upstream, node, protect, now });
@@ -50,16 +55,25 @@ export class AuthRelay {
   async setKey(key) {
     const k = typeof key === 'string' ? key.trim() : '';
     if (!keyOk(k)) throw err('bad_request', 'API 키 모양이 아닙니다(보이는 글자 20~400자)', 'authRelay.err.keyShape');
+    if (this.vault) { // P444: 보관함에 넣는다(보관함 onChange → keyChanged가 중계기를 다시 띄운다)
+      try { await this.vault.set(RELAY_KEY, k); } catch (e) { throw e.code === 'bad_key_value' ? e : protectErr(e); }
+      return { keyPresent: true };
+    }
     let ct;
-    try { ct = await this.protect(k); } catch (e) { throw err('protect_failed', `키를 OS 보호 저장소로 암호화하지 못했습니다 (${e.code || 'error'})`, 'authRelay.err.protect'); }
+    try { ct = await this.protect(k); } catch (e) { throw protectErr(e); }
     fs.mkdirSync(this.dir, { recursive: true });
     const tmp = this.keyFile + '.tmp';
     fs.writeFileSync(tmp, ct); fs.renameSync(tmp, this.keyFile);
     this.log('auth relay: key saved (encrypted)');
+    await this.keyChanged();
+    return { keyPresent: true };
+  }
+  // P444: 키가 바뀌었다(설정 › 키, SDK 키 칸). 떠 있으면 새 키로 다시 띄운다. 지웠으면 멈춘다
+  async keyChanged() {
+    if (!this.keyPresent()) { await this.stop(); this.changed(); return; }
     if (this.child) { await this.stop(); await this.ensure().catch(() => {}); }
     this.lastError = null;
     this.changed();
-    return { keyPresent: true };
   }
   // P366: API 크레딧 장부(P361)가 두던 Admin 키 암호문을 지운다(옛 판에 있으면 한 번). 지웠으면 true
   dropAdminKey() {
@@ -67,6 +81,7 @@ export class AuthRelay {
     try { if (!fs.existsSync(f)) return false; fs.rmSync(f, { force: true }); fs.rmSync(f + '.tmp', { force: true }); this.log('auth relay: old admin key removed (credit ledger gone)'); return true; } catch { return false; }
   }
   async removeKey() {
+    if (this.vault) { this.vault.remove(RELAY_KEY); await this.stop(); this.changed(); return { keyPresent: false }; } // P444
     try { fs.rmSync(this.keyFile, { force: true }); } catch {}
     await this.stop();
     this.log('auth relay: key removed');
@@ -99,7 +114,7 @@ export class AuthRelay {
 
   async ensure() {
     if (this.child && this.port) return this.status();
-    if (!this.keyPresent()) { this.fail('no_key'); throw err('auth_relay_no_key', 'API 키가 없습니다. 설정 › 런처의 API 키 칸에 넣으세요.', 'authRelay.err.noKey'); }
+    if (!this.keyPresent()) { this.fail('no_key'); throw err('auth_relay_no_key', 'API 키가 없습니다. 설정 › 키에 ANTHROPIC_API_KEY를 넣으세요.', 'authRelay.err.noKey'); }
     if (!this.starting) this.starting = this.start().finally(() => { this.starting = null; this.changed(); });
     await this.starting;
     return this.status();

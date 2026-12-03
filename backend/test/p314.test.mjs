@@ -1,6 +1,6 @@
 // P314 단위 시험: 사용량 탐침. 원천 순서·낡음(주기 탐침은 Codex(P347: Hermes 사용량은 걷었다), Claude·잔액은 펼칠 때만, 일하는 세션이면 묻지 않음, 실패 뒤 쉼),
 // 출력 읽기(codex app-server, claude /usage 글과 리셋 시각), 옛 Hermes 값·설정은 읽어도 무시,
-// 잔액 읽개(출력 꼴, 키 미노출, grant 없음 → 없음, PSModulePath 빼기), Claude 탐침 인자·빈 프로젝트 폴더 치우기, atrium usage 글
+// 잔액 읽개(출력 꼴, 키 미노출, 키 없음 → 없음, PSModulePath 빼기), Claude 탐침 인자·빈 프로젝트 폴더 치우기, atrium usage 글
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { UsageBook, shouldProbe, staleOf, usageLines, PROVIDERS, EXTRAS } from '../src/usage.mjs';
 import * as probeMod from '../src/usage-probe.mjs';
-import { codexProbeUsageOf, claudeProbeUsageOf, parseResetText, balanceEntriesOf, probeCodex, probeClaude, probeBalance, balanceArgv, probeEnv, claudeProbeArgs, claudeProjectDirName, removeIfEmptyTree, CLAUDE_PROBE_SETTINGS } from '../src/usage-probe.mjs';
+import { codexProbeUsageOf, claudeProbeUsageOf, parseResetText, balanceEntriesOf, probeCodex, probeClaude, probeBalance, probeEnv, claudeProbeArgs, claudeProjectDirName, removeIfEmptyTree, CLAUDE_PROBE_SETTINGS } from '../src/usage-probe.mjs';
 import { SETTINGS, DEFAULTS, Settings } from '../src/settings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -196,23 +196,27 @@ function balanceServer() {
   });
 }
 
-test('P314 잔액 읽개(bin/atrium-balance.mjs): 키는 자기 환경에서만 읽고 출력에 내지 않는다. 가짜 secret-run 거쳐 판이 숫자만 받는다', async () => {
+test('P314·P444 잔액 읽개(bin/atrium-balance.mjs): 판이 준 키만 읽개 자식 env로 넘기고 출력에 내지 않는다. 판은 숫자만 받는다', async () => {
   const { srv, seen, base } = await balanceServer();
   try {
-    const env = { ...process.env, P314_FAKE_KEY: 'secret-p314-key', ATRIUM_BALANCE_DEEPSEEK_URL: base + '/user/balance', PSModulePath: 'C:/should-be-removed' };
-    delete env.DEEPSEEK_API_KEY; delete env.OPENROUTER_API_KEY;
-    const sr = { argv: [process.execPath, path.join(FIX, 'p314-fake-secret-run.mjs')] };
-    let raw = null;
-    const run = async (file, args, o) => { const { runOnce } = await import('../src/usage-probe.mjs'); raw = await runOnce(file, args, o); return raw; };
-    const got = await probeBalance({ secretRun: sr, grant: 'atrium-usage', reader: READER, env, run, now: () => NOW });
+    const env = { ...process.env, DEEPSEEK_API_KEY: 'stale-env-key', PSModulePath: 'C:/should-be-removed' };
+    delete env.OPENROUTER_API_KEY;
+    let raw = null, seenEnv = null;
+    const run = async (file, args, o) => { const { runOnce } = await import('../src/usage-probe.mjs'); seenEnv = o.env; raw = await runOnce(file, args, o); return raw; };
+    const got = await probeBalance({ keys: { DEEPSEEK_API_KEY: 'secret-p314-key' }, reader: READER, env, testUrls: { ATRIUM_BALANCE_DEEPSEEK_URL: base + '/user/balance', ATRIUM_OTHER: 'x' }, run, now: () => NOW });
     assert.deepEqual(got.map((e) => [e.provider, e.balance.total, e.balance.currency]), [['deepseek', 7.25, 'USD']]);
     assert.ok(!raw.out.includes('secret-p314-key') && !raw.err.includes('secret-p314-key'), '키 값이 출력에 없다');
     assert.ok(!JSON.stringify(got).includes('secret-p314-key'));
     assert.equal(seen.length, 1); assert.equal(seen[0].auth, 'Bearer secret-p314-key');
-    // grant가 없으면(가짜 secret-run이 1로 끝남) 조용히 없음
-    assert.equal(await probeBalance({ secretRun: sr, grant: 'no-such-grant', reader: READER, env }), null);
-    // secret-run을 못 찾으면 없음
-    assert.equal(await probeBalance({ secretRun: null, grant: 'atrium-usage', reader: READER, env }), null);
+    // 판이 준 키가 판 환경의 같은 이름을 이긴다. 시험 주소는 ATRIUM_BALANCE_*_URL만 넘긴다
+    assert.equal(seenEnv.DEEPSEEK_API_KEY, 'secret-p314-key');
+    assert.equal(seenEnv.ATRIUM_OTHER, undefined);
+    assert.equal(seenEnv.OPENROUTER_API_KEY, undefined);
+    // 키가 하나도 없으면 읽개를 띄우지 않고 없음
+    let called = 0;
+    assert.equal(await probeBalance({ keys: {}, reader: READER, env, run: async () => { called++; return null; } }), null);
+    assert.equal(await probeBalance({ keys: { DEEPSEEK_API_KEY: '' }, reader: READER, env, run: async () => { called++; return null; } }), null);
+    assert.equal(called, 0);
   } finally { srv.close(); }
 });
 
@@ -231,10 +235,11 @@ test('P314 잔액 읽개: 키가 없는 프로바이더는 건너뛰고, 거절(
   } finally { srv.close(); }
 });
 
-test('P314 secret-run 부르기 꼴: powershell -File <ps1> <grant> -- <node> <읽개>', () => {
-  const a = balanceArgv({ secretRun: { ps1: 'X:/sr/secret-run.ps1' }, grant: 'atrium-usage', node: 'N:/node.exe', reader: 'R:/atrium-balance.mjs' });
-  assert.deepEqual(a, ['powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'X:/sr/secret-run.ps1', 'atrium-usage', '--', 'N:/node.exe', 'R:/atrium-balance.mjs']]);
-  assert.equal(balanceArgv({ secretRun: null, grant: 'g', reader: 'r' }), null);
+test('P444 잔액 읽개 부르기: 판의 node로 읽개를 곧바로, 셸 없이', async () => {
+  let call = null;
+  await probeBalance({ keys: { OPENROUTER_API_KEY: 'k-p444' }, node: 'N:/node.exe', reader: 'R:/atrium-balance.mjs', env: { PATH: 'p' }, run: async (file, args, o) => { call = { file, args, shell: o.shell }; return { code: 0, out: '', err: '' }; } });
+  assert.deepEqual(call, { file: 'N:/node.exe', args: ['R:/atrium-balance.mjs'], shell: false });
+  assert.equal(typeof probeMod.balanceArgv, 'undefined');
 });
 
 test('P314 탐침 자식 env: 판·세션 변수와 API 키는 넘기지 않는다', () => {

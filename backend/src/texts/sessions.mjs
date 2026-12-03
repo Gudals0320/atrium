@@ -27,7 +27,7 @@ export const TEXTS = {
     'revive.noConvId': ({ name }) => `The conversation ID of @${name} is unknown.`,
     'revive.noTranscript': ({ name }) => `@${name} has no transcript (its first turn has not run yet, or it was deleted). There is no conversation to fork.`,
     'revive.launcher': ({ launcher }) => `Forking only works with a Claude Code launcher (interactive or SDK): ${launcher}`,
-    'revive.noKey': 'There is no API key, so it cannot fork with the SDK (API credits). A human has to enter it in the API key field under Settings › Launchers.',
+    'revive.noKey': 'There is no API key, so it cannot fork with the SDK (API credits). A human has to add ANTHROPIC_API_KEY in Settings › Keys.',
     // revive.mjs: atrium revive 응답(reviveLines)
     'revive.how.sleeping': 'woke the sleeping session',
     'revive.how.exited': 'reopened the ended session in place',
@@ -115,7 +115,7 @@ export const TEXTS = {
     'revive.noConvId': ({ name }) => `@${name}의 대화 ID를 모른다.`,
     'revive.noTranscript': ({ name }) => `@${name}의 대화 기록이 없다(아직 첫 턴 전이거나 지워졌다). 갈라 열 대화가 없다.`,
     'revive.launcher': ({ launcher }) => `갈라 열기는 Claude Code 런처(대화형 또는 SDK)로만 된다: ${launcher}`,
-    'revive.noKey': 'API 키가 없어 SDK(API 크레딧)로 갈라 열 수 없다. 사람이 설정 › 런처의 API 키 칸에 넣어야 한다.',
+    'revive.noKey': 'API 키가 없어 SDK(API 크레딧)로 갈라 열 수 없다. 사람이 설정 › 키에 ANTHROPIC_API_KEY를 넣어야 한다.',
     'revive.how.sleeping': '잠든 세션을 깨웠다',
     'revive.how.exited': '끝난 세션을 같은 자리에서 다시 열었다',
     'revive.how.closed': '닫힌 세션을 판으로 다시 열었다',

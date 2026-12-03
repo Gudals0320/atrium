@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import { keyed } from './msg.mjs';
 import { deriveState } from './state.mjs';
 import { convoOf, wakeArgs } from './sleep.mjs';
-import { startOpt } from './launchers.mjs';
+import { startOpt, paneKeysOpt } from './launchers.mjs'; // P444: 셸 세션의 넣을 키
 import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
 
 const SHELL = 'shell';
@@ -56,7 +56,7 @@ async function reopenInPlace(b, s, p) {
   if (pane && pane.agent) throw keyed(apiError('busy', `@${s.name} 패널에서 다른 에이전트가 실행 중입니다.`), 'userClose.err.busy', { name: s.name });
   let created = false;
   if (!pane) {
-    await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name }), (r) => {
+    await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) }), (r) => {
       s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
       b.store.updateSession(s.sessionId, { paneId: r.paneId, termWorkspaceId: r.workspaceId });
     });

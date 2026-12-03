@@ -40,7 +40,7 @@ Press `Tab` for the Session Map, one sheet with every session grouped by folder 
 
 ![Docked terminals with layout presets on top and the command bar showing a per-session delivery queue and Steer toggle](.github/images/dock.png)
 
-Type `@name` in the command bar (`Ctrl+K`) to send a message, or `@all` to reach every agent. The message waits until the agent finishes its turn, and you can edit, reorder or cancel it while it waits. To change course in the middle of a turn, send it with Steer (`Ctrl+Enter`). Claude Code, Codex and OmO take it right away; other agents get it when the turn ends. With a Soniox key you can also dictate instead of typing.
+Type `@name` in the command bar (`Ctrl+K`) to send a message, or `@all` to reach every agent. The message waits until the agent finishes its turn, and you can edit, reorder or cancel it while it waits. To change course in the middle of a turn, send it with Steer (`Ctrl+Enter`). Claude Code, Codex and OmO take it right away; other agents get it when the turn ends. With a Soniox key in Settings › Keys you can also dictate instead of typing.
 
 When a session asks you something, press `N` to jump to it and answer in its own terminal.
 
@@ -123,6 +123,12 @@ Testing and review stay with each agent's own harness. Atrium is made for trying
 - The top bar shows how much of your Claude, Codex and Antigravity subscriptions you have used. When limits run tight, you can start workers with the Claude Code SDK launcher, billed to API credits.
 - When a session's memory runs away, or the whole PC sits at 100% CPU for over a minute, a card tells you and you decide what to do.
 - The interface, and the text agents get from the board, come in English or Korean.
+
+### API keys
+
+Put the API keys the board and your agents need in **Settings › Keys**: a Soniox key for voice input, DeepSeek and OpenRouter keys for the balance in the top bar, an Anthropic key for the Claude Code SDK launcher, or any other key named like an environment variable. Each launcher can pick keys to pass to the sessions it starts; other sessions never see them. Board features read a key from Settings › Keys first and fall back to the environment Atrium was started with.
+
+Values are encrypted with Windows DPAPI for your Windows user and stored in the board's data folder. Atrium never shows a value again, not in the window, on the phone, in logs or in the command line of a session. Adding and removing keys works only in the window on the PC. DPAPI ties the files to your Windows account, so another account or another PC cannot decrypt them, but any program running as your Windows user can. If you pick `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` for a Claude Code launcher, the launcher form reminds you that Claude Code on a subscription switches to API key billing when it sees that variable.
 
 ### Phone and laptop over Tailscale
 
