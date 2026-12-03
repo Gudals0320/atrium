@@ -63,6 +63,7 @@ const LABEL_EN = {
   guardMemGB: 'Runaway detection memory threshold (GB): watch a session whose memory is at or above this.',
   guardGrowMin: 'Runaway detection memory growth time (minutes): watch when memory grows for this whole time (0: off).',
   guardInstantX: 'Immediate badge factor: when a session\'s memory passes this many times the memory threshold, badge it at the next measurement instead of waiting for two in a row (cards still follow the sustained rule). 0: off.',
+  screenAskNoticeSec: 'When a sub-session only looks blocked on screen (not a question or permission prompt), tell the session that gave the work only after it stays that way this many seconds (0: right away).',
 };
 const LABEL_KO = {
   language: '보드 언어 (en: 영어, ko: 한국어). 앱 창, 트레이 메뉴, atrium 명령과 바꾼 뒤 띄우는 세션의 에이전트 글에 적용합니다(이미 뜬 세션은 띄울 때의 언어를 유지합니다).',
@@ -109,6 +110,7 @@ const LABEL_KO = {
   guardMemGB: '폭주 감지 메모리 기준(GB): 세션 하나의 메모리가 이 값 이상이면 봅니다.',
   guardGrowMin: '폭주 감지 메모리 증가 시간(분): 이 시간 내내 메모리가 늘면 봅니다 (0: 사용 안 함).',
   guardInstantX: '곧바로 표시 배수: 세션의 메모리가 메모리 기준의 이 배를 넘으면 두 번 이어진 측정을 기다리지 않고 다음 측정에서 배지를 답니다(카드는 지속 기준대로). 0: 사용 안 함.',
+  screenAskNoticeSec: '하위 세션 화면이 사람의 답을 기다리는 모양으로만 보일 때(질문 창·권한 창이 아님), 그 상태가 지정한 시간(초) 이어져야 맡긴 세션에 멈춤을 알립니다 (0: 바로).',
 };
 const flat = (pre, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${pre}.${k}`, v]));
 export const TEXTS = {
