@@ -20,8 +20,8 @@ export const DELIVERY_LABEL = labelMap('delivery', ['queued', 'sending', 'sent',
 export const WAIT_REASON_LABEL = labelMap('waitReason', ['waiting', 'starting', 'trust_wait', 'working', 'user_typing', 'no_agent', 'terminal_down', 'sleeping', 'editing']); // P158: editing(판 칩에서 고치는 중)
 
 // P289: 스티어링을 지금 턴에 넣지 못한 까닭(백엔드 delivery.mjs STEER_WHYS)
-export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box'];
-export const steerWhyText = (why) => (STEER_WHYS.includes(why) ? t(`steerWhy.${why}`) : why);
+export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box', 'shell_command'];
+export const steerWhyText = (why) => (STEER_WHYS.includes(why) ? t(`steerWhy.${why}`) : why); // P445: shell_command("!" 셸 명령은 턴이 끝난 뒤 보낸다)
 // P417: 턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링을 꺼내지 못한 까닭(백엔드 delivery.mjs HELD_WHYS, 전달은 unconfirmed 'steer_held')
 export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing'];
 export const heldWhyText = (why) => (HELD_WHYS.includes(why) ? t(`p417.why.${why}`) : null);
@@ -40,6 +40,7 @@ export function deliveryText(d) {
   if (d.reason === 'ttl') return t('delivery.withReason', { base, reason: t('p440.ttl') }); // P440: 보낸 세션이 건 --ttl이 지나 판이 거둠(보낸 세션에 알림)
   if (d.reason === 'loop_dropped') return t('delivery.withReason', { base, reason: t('cmdHead.oldHoldDropped') }); // P249: 옛 흐름에 붙잡혔던 전달(다시 뜰 때 취소). P274: 글을 보통 말로
   if (d.reason === 'dialog_open') return t('delivery.withReason', { base, reason: t('p442.dialogOpen') }); // P442: 터미널에 고르기·설정 창이 떠 있어 기다림(Esc로 닫으면 보낸다)
+  if (d.reason === 'shell') return t('delivery.withReason', { base, reason: t('p445.shell') }); // P445: "!" 셸 명령을 세션 기록으로 확인
   if (d.reason === 'command' || d.reason === 'command_dialog' || d.reason === 'command_unseen') return t('delivery.withReason', { base, reason: t(`p442.${d.reason === 'command' ? 'command' : d.reason === 'command_dialog' ? 'commandDialog' : 'commandUnseen'}`) }); // P442: 슬래시 명령을 화면으로 확인
   if (d.status === 'queued') return t('delivery.withReason', { base, reason: WAIT_REASON_LABEL[d.reason] || d.reason });
   if (d.status === 'cancelled' && d.reason === 'user') return base;

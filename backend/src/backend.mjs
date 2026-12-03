@@ -15,7 +15,7 @@ import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
 import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
-import { DeliveryQueue, bgOnlyOf, steerBlock } from './delivery.mjs';
+import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
 import { mergerHandlers } from './merger.mjs'; // P267: merger.status | asks | answer
@@ -26,8 +26,8 @@ import { PerfTrace } from './perf-trace.mjs'; // P146: 성능 기록
 import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언트와 알림 받을 클라이언트
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
-import { readMessages, lastExchange, userPromptsSince } from './transcript.mjs';
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -389,6 +389,7 @@ export class Backend {
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
         if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
+        if (k === 'claude' && r.box === 'unknown') { const bb = claudeBashBox(scr); if (bb.found) r.bash = bb.text; } // P445: 셸 모드 입력 칸("!" 뒤 글)
         if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
         return k === 'codex' || k === 'hermes' || k === 'omo' || k === 'agy' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
       },
@@ -398,6 +399,8 @@ export class Backend {
       pullHeld: (sid, text) => this.omoPullSteer(sid, text), // P417: 턴이 끝난 OmO 대기열에 갇힌 스티어링 꺼내기
       recordOnly: (sid) => this.omoRecordConfirms(sid), // P434: 기록을 읽는 OmO는 user 메시지로만 확인한다(자체 턴의 working은 확인이 아니다)
       // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지 이름 | null). SDK·다른 종류는 보지 않는다
+      // P445: Claude Code "!" 셸 명령의 기록 확인(세션 기록의 <bash-input> 줄, since 뒤에 쓰인 것만). SDK·다른 종류는 false
+      bashSeen: (sid, text, since) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || (s.kind || 'claude') !== 'claude') return false; return bashInputSeen(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), bangBody(text), since); },
       dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; return claudeDialog(await this.adapter.readScreen(s.paneId, { source: 'visible' })); },
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다

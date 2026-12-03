@@ -306,7 +306,7 @@ export const TEXTS = {
     typed: ({ name, into, conf, id, note }) => `@${name} is working, so the board ${into}, ${conf ? 'went in' : 'checking that it went in'}, ${id}).${note ? ` ${note}` : ''}`,
     confirmed: ({ name, id, note }) => `Sent to @${name} (went in, ${id}).${note ? ` ${note}` : ''}`,
     sending: ({ name, id }) => `Put it in for @${name} (checking that it went in, ${id}).`,
-    queued: ({ reason, id, nowFail, flag }) => `${reason} (${id}).${nowFail ? ` Could not put it in right away with --${flag} (not a Claude Code the board launched, or the input box could not be read). Left it in the board queue.` : ''}`,
+    queued: ({ reason, id, nowFail, flag, shell }) => `${reason} (${id}).${shell ? ` A shell command (!) is not put into a running turn even with --${flag} (it could run twice). It waits in the board queue and goes when the turn ends.` : nowFail ? ` Could not put it in right away with --${flag} (not a Claude Code the board launched, or the input box could not be read). Left it in the board queue.` : ''}`, // P445: shell
     unconfirmedD: ({ name, id, read }) => `Put it in for @${name} but could not confirm it went in (${id}). Look at the screen: ${read}`,
     failedD: ({ name, st, id }) => `The message to @${name} did not go in (${st}, ${id}).`,
     lastAnswer: 'last answer',
@@ -727,7 +727,7 @@ export const TEXTS = {
     typed: ({ name, into, conf, id, note }) => `@${name}는 일하는 중이라 ${into}, ${conf ? '들어감' : '들어갔는지 확인하는 중'}, ${id}).${note ? ` ${note}` : ''}`,
     confirmed: ({ name, id, note }) => `@${name}에게 보냈다(들어감, ${id}).${note ? ` ${note}` : ''}`,
     sending: ({ name, id }) => `@${name}에게 넣었다(들어갔는지 확인하는 중, ${id}).`,
-    queued: ({ reason, id, nowFail, flag }) => `${reason} (${id}).${nowFail ? ` --${flag}로 바로 넣지 못했다(판이 띄운 Claude Code가 아니거나 입력 칸을 읽지 못했다). 판 대기열에 두었다.` : ''}`,
+    queued: ({ reason, id, nowFail, flag, shell }) => `${reason} (${id}).${shell ? ` 셸 명령(!)은 --${flag}여도 도는 턴에 끼워 넣지 않는다(두 번 돌 수 있다). 판 대기열에서 기다렸다가 턴이 끝나면 보낸다.` : nowFail ? ` --${flag}로 바로 넣지 못했다(판이 띄운 Claude Code가 아니거나 입력 칸을 읽지 못했다). 판 대기열에 두었다.` : ''}`, // P445: shell
     unconfirmedD: ({ name, id, read }) => `@${name}에게 넣었지만 들어갔는지 확인하지 못했다(${id}). 화면 보기: ${read}`,
     failedD: ({ name, st, id }) => `@${name}에게 보낸 글이 들어가지 않았다(${st}, ${id}).`,
     lastAnswer: '마지막 답',

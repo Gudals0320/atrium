@@ -75,3 +75,33 @@ export function userPromptsSince(file, sinceMs) {
   const { messages } = readMessages(file, { limit: Infinity });
   return messages.filter((m) => m.role === 'user' && m.at && m.at >= sinceMs - 2000).map((m) => m.text);
 }
+
+// P445: Claude Code 셸 명령("!")의 기록 줄. 셸 모드로 돈 명령은 user 줄 "<bash-input>명령</bash-input>"으로 남고(출력은 뒤 줄 <bash-stdout>·<bash-stderr>),
+//   UserPromptSubmit hook은 오지 않는다(개발용 판 실측 2026-12-03, 보낸 뒤 0.2~0.5초). 그 줄의 명령(LF, 앞뒤 빈칸 뗌) | null. 순수 함수
+export const bashInputOf = (t) => { const m = /^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/.exec(String(t ?? '')); return m ? m[1].replace(/\r\n?/g, '\n').trim() : null; };
+// P445: 기록 파일 끝(tailBytes)에서 sinceMs 뒤에 쓰인 user 줄 가운데 같은 셸 명령(cmd)의 <bash-input>이 있는가. 앞서 같은 명령을 돌린 줄(sinceMs 앞)은 치지 않는다
+export function bashInputSeen(file, cmd, sinceMs, { tailBytes = 262144 } = {}) {
+  if (!file || cmd == null) return false;
+  const want = String(cmd).replace(/\r\n?/g, '\n').trim();
+  let text = '';
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    const n = Math.min(size, tailBytes);
+    const buf = Buffer.alloc(n);
+    fs.readSync(fd, buf, 0, n, size - n);
+    text = buf.toString('utf8');
+  } catch { return false; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} }
+  for (const line of text.split('\n').reverse()) {
+    if (!line.includes('<bash-input>')) continue;
+    let j; try { j = JSON.parse(line); } catch { continue; }
+    if (!j || j.type !== 'user' || !j.message) continue;
+    const at = Date.parse(j.timestamp || '');
+    if (!(at >= sinceMs)) continue;
+    const c = j.message.content;
+    const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' ? x.text : '')).join('') : '';
+    if (bashInputOf(t) === want) return true;
+  }
+  return false;
+}

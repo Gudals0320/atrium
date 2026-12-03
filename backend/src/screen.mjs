@@ -272,6 +272,19 @@ export function claudeInputBox(text) {
   }
   return { found: false, text: '', above: lines };
 }
+// P445: Claude Code 셸 모드 입력 칸("!" 뒤 글). 셸 모드에서는 입력 칸 첫 줄이 "❯" 대신 "!"로 시작해 claudeInputBox가 찾지 못한다(실측: "! sleep 15 && echo done").
+//   → { found, text("!" 뒤 글, 꺾인 줄은 빈칸으로 이음) }. 순수 함수. 보낸 "!" 명령이 Enter 없이 입력 칸에 남았는지 볼 때만 쓴다(P445 Enter 한 번)
+export function claudeBashBox(text) {
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const rules = [];
+  for (let i = 0; i < lines.length; i++) if (RULE.test(lines[i])) rules.push(i);
+  for (let k = rules.length - 1; k > 0; k--) {
+    const body = lines.slice(rules[k - 1] + 1, rules[k]);
+    if (!body.length || !/^\s*!(\s|$)/.test(body[0])) continue;
+    return { found: true, text: body.map((l, i) => (i === 0 ? l.replace(/^\s*!\s?/, '') : l.trim())).join(' ').replace(/\s+/g, ' ').trim() };
+  }
+  return { found: false, text: '' };
+}
 // P442: Claude Code 화면에 고르기·설정 창이 떠 있는가 → 표지 이름 | null. 순수 함수. 입력 칸이 보이면 창이 아니다(null).
 //   잰 표지(2.1.335)만 본다: 창 맨 아래 줄의 "Enter to save"·"Esc to cancel"(인자 없는 /model 고르기: "s to use this session only · Enter to save · Esc to cancel"),
 //   "Esc to close"(/cost·/usage: "←/→ to switch · … · Esc to close"), 설정 창 탭 줄("Settings  Status   Config   Usage   Stats").
