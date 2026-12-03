@@ -6,10 +6,11 @@ import { useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { setLanguage } from './lib/i18n.js';
 import { applySync, applyRow, applyGone } from './lib/mobile.js';
+import { heldCardsOf } from './lib/decisions.js'; // P439
 import { perfLog } from './perf.js';
 import { teleSendFail } from './lib/phone-telemetry.js'; // P352: 보내기·키 보내기 실패는 상황과 함께(API 실패와 화면 오류는 api.js tap과 window가 저절로 남긴다)
 
-const state = { loaded: false, rows: new Map(), rev: null, boot: null, cards: [], held: null, workspaces: [], current: null, me: null, usage: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
+const state = { loaded: false, rows: new Map(), rev: null, boot: null, cards: [], held: null, heldCards: {}, workspaces: [], current: null, me: null, usage: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
 const subs = new Set();
 const changed = () => { state.v++; for (const fn of [...subs]) fn(); };
 export const getMobile = () => state;
@@ -39,6 +40,7 @@ function putSync(r) {
   state.rows = n.rows; state.rev = n.rev; state.boot = n.boot;
   if (r.cards) state.cards = r.cards;
   if (r.held !== undefined) state.held = r.held || {}; // P438: 세션별 붙잡힌 답 수
+  if (r.held !== undefined || r.heldCards !== undefined) state.heldCards = heldCardsOf(r.heldCards); // P439: 붙잡힌 답 하나하나(홈 위 붙잡힌 답 줄의 되돌리기)
   if (r.workspaces) state.workspaces = r.workspaces;
   if (r.current !== undefined) state.current = r.current;
   if (r.me) state.me = r.me;
@@ -54,7 +56,7 @@ export function startMobileStore() {
   api.on('$open', (r) => { if (r && r.phone) putSync(r); });
   api.on('phone.row', (ev) => { const n = applyRow(state, ev); if (n !== state) { state.rows = n.rows; state.rev = n.rev; changed(); } });
   api.on('phone.gone', (ev) => { const n = applyGone(state, ev); state.rows = n.rows; state.rev = n.rev; changed(); });
-  api.on('phone.cards', (v) => { state.cards = (v && v.cards) || []; if (v && v.held !== undefined) state.held = v.held || {}; changed(); }); // P438: held
+  api.on('phone.cards', (v) => { state.cards = (v && v.cards) || []; if (v && v.held !== undefined) state.held = v.held || {}; if (v && (v.held !== undefined || v.heldCards !== undefined)) state.heldCards = heldCardsOf(v.heldCards); changed(); }); // P438: held. P439: heldCards
   api.on('phone.settings', (v) => { if (v && v.language) setLanguage(v.language); });
   api.on('delivery', (d) => { if (!d || !d.deliveryId) return; const m = new Map(state.deliveries); m.set(d.deliveryId, { ...(m.get(d.deliveryId) || {}), ...d }); state.deliveries = m; changed(); });
   api.on('$status', () => changed());

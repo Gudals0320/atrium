@@ -91,48 +91,40 @@ export function heldOnly(held, cards) {
 }
 export const heldTotal = (held) => Object.values(held || {}).reduce((a, n) => a + (Number(n) || 0), 0);
 
-// ---------- P429: 끝낸 카드의 자리표 ----------
-// 끝낸 카드(답·했음·확인·무시)를 목록에서 바로 빼면 아래 카드가 그 자리로 올라와, 연달아 누르면 다음 카드의 같은 자리 단추가 눌린다
-// (#964: #959를 답하고 4초 뒤 둘째 자리를 누른 것이 올라온 #964의 첫 보기였다). 자리표는 끝낸 카드와 같은 자리(오래 기다린 것 먼저)·같은 높이로 남고,
-// 목록 밖에 GONE_MS 머물면 함께 접는다(lib/use-gone.js). 다시 열린 카드가 목록에 돌아오면 그 자리표는 빠진다.
-export const GONE_MS = 2000;
-export const GONE_ACTS = ['answer', 'did', 'ok', 'fail', 'ignore'];
-// 지금 목록(cards)과 자리표(gone: [{ d, act, answer, undo, sends, h, undone? }]) → [{ d, gone? }] (오래 기다린 것 먼저)
-export function withGone(cards, gone) {
-  const list = cards || [];
-  const live = new Set(list.map((d) => d.id));
-  const stubs = (gone || []).filter((g) => g && g.d && !live.has(g.d.id));
-  return [...list.map((d) => ({ d })), ...stubs.map((g) => ({ d: g.d, gone: g }))].sort((a, b) => (a.d.createdAt || 0) - (b.d.createdAt || 0) || a.d.id - b.d.id);
+// ---------- P439: 답한 카드는 칸째 사라지고 붙잡힌 답은 목록 위 붙잡힌 답 줄로 ----------
+// P429·P438의 같은 높이 자리표(끝낸 카드 자리에 남아 2초 뒤 접힘)를 걷었다(사용자 2026-12-03: "할일카드 해당 영역이 그대로 남아있을 필요 없어").
+// 끝낸 카드(답·했음·확인·무시)는 그 자리에서 바로 빠지고, 아직 세션에 가지 않은 답은 목록 맨 위 세션별 붙잡힌 답 줄에 [되돌리기][지금 보내기]로 보인다.
+// 자리표가 막던 #964 잘못 눌림(답한 카드가 빠지며 아래 카드가 올라와 다음 누름이 다른 카드에 감)은 누름 보호로 막는다:
+// 목록 모양(보이는 줄의 차례)이 바뀐 뒤 GUARD_MS 안의 포인터 누름은 카드 단추에 닿지 않는다(lib/use-shape-guard.js).
+export const GUARD_MS = 500;
+const HELD_ACTS = ['answer', 'did', 'ok', 'fail'];
+// 판의 heldCards { sessionId: [{ id, kind, act, question, answer, note }] } → 틀린 줄은 버린다(옛 판이면 {})
+export function heldCardsOf(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [sid, xs] of Object.entries(raw)) {
+    if (!sid || !Array.isArray(xs)) continue;
+    const ok = xs.filter((x) => x && Number.isInteger(Number(x.id)) && typeof x.question === 'string')
+      .map((x) => ({ id: Number(x.id), name: x.name ? String(x.name) : null, kind: KINDS.includes(x.kind) ? x.kind : 'decide', act: HELD_ACTS.includes(x.act) ? x.act : 'answer', question: x.question, answer: x.answer == null ? null : String(x.answer), note: x.note == null ? null : String(x.note) }));
+    if (ok.length) out[sid] = ok;
+  }
+  return out;
 }
-// 자리표 하나 더하기(같은 카드면 바꾼다)
-export const addGone = (gone, g) => [...(gone || []).filter((x) => x.d.id !== g.d.id), g];
-// 되돌리기를 보일까: 판이 아직 붙잡았다고 답했고(undo) 되돌리는 중이 아니고, 세션마다 붙잡힌 답 수(held)를 알면 그 세션에 아직 남아 있다.
-// 판이 실어 보낸 뒤에는 수가 0이 되어 단추가 사라진다(그래도 눌리면 판이 not_held로 거절한다)
-export function canUndo(g, held = null) {
-  if (!g || !g.undo || g.undone || !g.d) return false;
-  if (held && typeof held === 'object') return (Number(held[g.d.sessionId]) || 0) > 0;
-  return true;
+// 목록 위 붙잡힌 답 줄: 판의 붙잡힌 수(held)가 있는 세션마다 { sessionId, n, riding, cards }. 카드(heldCards)를 모르면(옛 판) cards는 [] — 지금 보내기만.
+// 차례: 먼저 답한 세션 먼저(가장 작은 카드 번호), 카드를 모르는 세션은 끝
+export function heldGroups(held, heldCards = {}, riding = {}) {
+  const hc = heldCards || {};
+  const sids = new Set([...Object.keys(held || {}).filter((s) => Number(held[s]) > 0), ...Object.keys(hc)]);
+  const first = (s) => (hc[s] && hc[s].length ? Math.min(...hc[s].map((x) => x.id)) : Infinity);
+  return [...sids].map((s) => ({ sessionId: s, n: Math.max(Number((held || {})[s]) || 0, (hc[s] || []).length), riding: !!(riding && riding[s]), cards: hc[s] || [] }))
+    .filter((g) => g.n > 0).sort((a, b) => first(a.sessionId) - first(b.sessionId) || (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0));
 }
-// 자리표가 있는 세션(그 세션의 모은 답 줄을 목록 위에 따로 띄우지 않는다: 띄우면 목록이 아래로 밀린다)
-export const goneSessions = (gone) => new Set((gone || []).map((g) => g.d.sessionId));
-// P438: 자리표의 상태 → 'undoing'(카드를 다시 여는 중) | 'sending'(지금 보내는 중) | 'held'(아직 세션에 가지 않음: [되돌리기][지금 보내기]) | 'sent'(세션에 보냄) | null(보내지 않는 끝냄)
-//   두 단추는 붙잡힌 답에만(canUndo). 보낸 뒤(판의 held 수가 0이거나 지금 보내기가 끝남)에는 단추가 없다
-export function stubState(g, held = null) {
-  if (!g || !g.d) return null;
-  if (g.undone) return 'undoing';
-  if (g.sending) return 'sending';
-  if (canUndo(g, held)) return 'held';
-  return g.sends ? 'sent' : null;
+// 붙잡힌 답 하나의 한 일 글의 사전 열쇠와 값(p429.act.*: 답함: X | 했음 | 됐다 | 안 됐다, 확인 메모는 ": 메모")
+export function heldWhat(x, t) {
+  const base = t(`p429.act.${x.act}`, { answer: x.answer || '' });
+  return x.note && (x.act === 'ok' || x.act === 'fail') ? `${base}: ${x.note}` : base;
 }
-// P438: 접힘(포인터가 목록 밖에 GONE_MS)에도 남길 자리표: 단추가 있는 동안(붙잡힘·보내는 중). 보내거나 되돌리면 그때부터 접힌다
-export const keepsStub = (g, held = null) => { const s = stubState(g, held); return s === 'held' || s === 'sending'; };
-// P438: 단추가 있는 자리표의 세션(그 세션의 모은 답 줄을 카드 위에 따로 띄우지 않는다: 자리표에 지금 보내기가 있고, 띄우면 목록이 밀린다)
-export const heldStubSessions = (gone, held = null) => new Set((gone || []).filter((g) => keepsStub(g, held)).map((g) => g.d.sessionId));
-// 판 API의 메서드·인자 → 자리표의 act(미루기·꺼내기는 자리표가 없다)
-export function actOf(method, params = {}) {
-  if (method === 'decision.answer') return 'answer';
-  if (method === 'decision.done') return 'did';
-  if (method === 'decision.check') return params.ok ? 'ok' : 'fail';
-  if (method === 'decision.ignore') return 'ignore';
-  return null;
-}
+// 목록 모양 열쇠: 보이는 줄(붙잡힌 답 줄·카드)의 열쇠 차례. 바뀌면 누름 보호를 건다
+export const shapeKey = (keys) => (keys || []).join('|');
+// 이 포인터 누름을 막을까: 누른 때(downAt)가 모양이 바뀐 때(changedAt)부터 ms 안
+export const guardBlocks = (downAt, changedAt, ms = GUARD_MS) => changedAt != null && downAt >= changedAt && downAt - changedAt < ms;
