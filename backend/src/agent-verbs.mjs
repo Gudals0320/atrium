@@ -28,6 +28,8 @@ const TEXT_MAX = 100000; // 보낼 글의 길이(판 대기열과 터미널에 �
 const ANSWER_MAX = 16000; // 돌려주는 마지막 답의 길이
 const TURN_GRACE_MS = 10000; // 글이 들어간 뒤 그 턴의 시작(UserPromptSubmit·working)이 보이기까지 기다리는 시간
 const ANSWER_GRACE_MS = 5000; // 턴이 끝난 뒤 답(Stop hook, 화면 답)이 오기까지 기다리는 시간
+// P441: 기다리는 쪽에게 기다린 세션이 보낸 글이 걸린 뒤 그 턴 끝을 더 기다리는 시간(그 안에 턴이 끝나면 턴의 답과 함께, 아니면 글만 들고 돌아간다)
+export const WAIT_REPLY_GRACE_MS = 5000;
 // 오래 걸릴 수 있는 대기 이유(--wait 없는 prompt는 이 이유면 바로 돌려준다): 받는 쪽이 일하는 중, 사람의 답을 기다림, 사람이 치는 중
 const LONG_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft']);
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
@@ -101,6 +103,7 @@ export class AgentVerbs {
   constructor(b, branch, { pollMs = 200, settleMs = PROMPT_SETTLE_MS, turnGraceMs = TURN_GRACE_MS, answerGraceMs = ANSWER_GRACE_MS } = {}) {
     this.b = b; this.branch = branch; this.pollMs = pollMs; this.settleMs = settleMs; this.turnGraceMs = turnGraceMs; this.answerGraceMs = answerGraceMs;
     this.sent = new Map(); // `${보낸 세션}>${받는 세션}` → 마지막으로 보낸 전달 ID(atrium wait가 그 글의 턴을 기다린다)
+    this.waitReplyMs = WAIT_REPLY_GRACE_MS; // P441
     this.pendingLinks = new Map(); // 전달 ID → { linkId, to, text }(들어가면 받는 쪽 openPromptFrom으로)
     // P180: 판이 붙잡아 둔 일을 나중에 넣을 때도 atrium prompt처럼 연결과 기다림을 잇는다
     if (branch && branch.units) branch.units.onDispatch = (unit, d) => {
@@ -229,6 +232,7 @@ export class AgentVerbs {
     // 받는 쪽 상태(일하는 중, 끝남)는 이 글이 실제로 들어갈 때 이 지시의 기록에 붙인다(onDeliveryEnd). 대기열에 여럿이 쌓여도 들어간 순서대로 붙는다
     this.pendingLinks.set(d.deliveryId, { linkId: l.linkId, to: t.sessionId, text });
     this.noteSent(caller, t, d.deliveryId);
+    const wr = !o.now ? this.attachWaitReply(caller, t, d) : null; // P441: 받는 쪽이 지금 나를 --wait로 기다리면 대기열 대신 그 기다림의 답으로
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(o.raw ? { raw: true } : {}), woke });
     if (woke && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(t, `atrium:${caller.name}`).catch(() => {}); // 대기열도 깨우지만 여기서 먼저 부른다(같은 깨우기로 묶인다)
     b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
@@ -238,7 +242,7 @@ export class AgentVerbs {
       const row = b.store.getDelivery(d.deliveryId) || {};
       return { ...out, state: turn.state, delivery: { status: row.status || d.status, reason: row.reason ?? null }, turn };
     }
-    const row = await this.settle(d.deliveryId, res);
+    const row = await this.settle(d.deliveryId, res, { waitReply: !!wr });
     // P143: how — typed(일하는 중이라 Claude Code 대기 메시지로 넣음) | queue(판 대기열: 바로 들어갔거나 차례를 기다림). --now일 때만
     const how = o.now ? (d.typed && row.status !== 'queued' ? 'typed' : 'queue') : undefined;
     const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
@@ -267,14 +271,14 @@ export class AgentVerbs {
     return { ...out, deliveryId: tr.deliveryId, state: turn.state, delivery: { status: row.status || 'queued', reason: row.reason ?? null }, turn };
   }
   // 글이 들어가기(confirmed)나 끝내 못 들어가기를 잠깐 기다린다. 받는 쪽이 일하는 중이거나 사람의 답을 기다리면 바로 돌려준다(대기열이 나중에 넣는다)
-  async settle(deliveryId, res) {
+  async settle(deliveryId, res, { waitReply = false } = {}) { // P441: waitReply면 기다림이 가져가기(confirmed wait_reply)를 기다린다
     const b = this.b; const t0 = Date.now();
     const gone = watchGone(res);
     let row = b.store.getDelivery(deliveryId) || { status: 'queued', reason: null };
     while (Date.now() - t0 < this.settleMs && !gone()) {
       row = b.store.getDelivery(deliveryId) || row;
       if (FINAL.has(row.status)) break;
-      if (row.status === 'queued' && LONG_REASONS.has(row.reason) && Date.now() - t0 > 600) break;
+      if (!waitReply && row.status === 'queued' && LONG_REASONS.has(row.reason) && Date.now() - t0 > 600) break;
       await sleep(this.pollMs);
     }
     return row;
@@ -309,6 +313,7 @@ export class AgentVerbs {
     finally {
       if (waiter) U.removeWaiter(caller.sessionId, t.sessionId, waiter);
       if (waiter && waiter.got && gone()) U.requeue(waiter.got.tryId); // 받은 기다림의 명령이 끊겼다(셸 시간 제한 등) → 대기열로 한 번
+      if (waiter && waiter.claimed && waiter.claimed.length && gone()) this.requeueWaitReply(caller, waiter); // P441: 가져간 글도 대기열로 한 번
     }
   }
   async waitLoop(caller, t, { deliveryId, limit, gone, t0, waiter, prior }) {
@@ -330,6 +335,7 @@ export class AgentVerbs {
       const pend = b.queue.list(t.sessionId).filter((x) => !FINAL.has(x.status));
       if (st === 'waiting' || st === 'trust_wait' || pend.some((x) => x.status === 'queued' && (x.reason === 'waiting' || x.reason === 'trust_wait'))) { status = 'waiting'; break; }
       if (Date.now() - t0 >= limit) { status = 'timeout'; break; }
+      if (waiter && waiter.also && waiter.also.length && Date.now() - waiter.also[0].at >= this.waitReplyMs) { status = 'message'; break; } // P441: 기다린 세션이 글을 보냈다
       if (d && d.status === 'confirmed' && !want) want = (d.confirmedAt || d.updatedAt || Date.now()) - 3000;
       if (st === 'working' || st === 'starting') { want ||= (turnOf().startedAt || Date.now()) - 1; readySince = null; await sleep(this.pollMs); continue; }
       if (pend.length) { readySince = null; await sleep(this.pollMs); continue; } // 대기열에 든 글(잠든 세션이면 판이 깨운 뒤 넣는다)
@@ -354,11 +360,12 @@ export class AgentVerbs {
     const st = s ? s.state : 'closed';
     // P180: 기다리는 동안 받은 done 값(이 기다림이 가져갔다), 없으면 앞서 가져온 값
     const got = waiter && waiter.got ? waiter.got : null;
-    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
+    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false, ...(got.merge ? { merge: got.merge } : {}) } : prior || null; // P441: merge = 보고는 merger가 받아 합치기 대기열(합친 것이 아니다)
+    const also = status !== 'aborted' ? this.takeWaitReply(caller, waiter) : []; // P441
     const answer = got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
     const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: tb(this.langOf(caller), 'avAnswerCmd', { name: t.name }) } : {}) } : null, // P384: 질문 창은 부모가 답한다
       error: status === 'error' && s && s.error ? { type: s.error.type || null, message: clip(s.error.message, 300) } : null,
-      delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name, this.langOf(caller)) };
+      delivery: row ? { deliveryId, status: row.status, reason: row.reason ?? null } : null, next: verbLines(t.name, this.langOf(caller)), ...(also.length ? { also } : {}) };
     if (status !== 'aborted' && b.sessions.has(caller.sessionId)) {
       const l = this.openLink(caller, t);
       if (l) {
@@ -390,5 +397,45 @@ export class AgentVerbs {
     if (l) b.linkEvent(l, 'reply', text != null ? screenAnswerText(text, 40, { kind: t.kind }) : answer ? answer.text : null, { via: 'atrium', verb: 'read', source: out.source, ...(text != null ? { screenTail: tailText(text, 60) } : {}) });
     b.store.addEvent(caller.sessionId, 'atrium_read', { target: t.name, sessionId: t.sessionId, lines, source: out.source, why });
     return out;
+  }
+
+  // ---------- P441: 기다리는 세션에게 간 글을 그 기다림의 답에 싣는다(wait_reply) ----------
+  // caller가 t에게 보낸 글 d. t가 지금 caller를 atrium wait·prompt --wait로 기다리면(work-units waiters, 읽기만) 그 기다림 하나에 건다.
+  //   글은 대기열에 그대로 두고, 기다림이 돌아갈 때 아직 대기 중이면 꺼내 그 답에 싣는다(takeWaitReply). 기다림이 먼저 끊기면 대기열 길 그대로
+  attachWaitReply(caller, t, d) {
+    const U = this.units(); const b = this.b;
+    const ws = U && U.waiters ? U.waiters.get(`${t.sessionId}>${caller.sessionId}`) : null;
+    if (!ws || !ws.size || !d || typeof b.queue.takeQueued !== 'function') return null;
+    const row = b.store.getDelivery(d.deliveryId);
+    if (!row || row.status !== 'queued') return null;
+    const w = [...ws][ws.size - 1]; // 가장 늦게 건 기다림 하나에만(한 글은 한 번만 들어간다)
+    (w.also ||= []).push({ deliveryId: d.deliveryId, fromId: caller.sessionId, at: Date.now() });
+    b.store.addEvent(t.sessionId, 'wait_reply_attached', { deliveryId: d.deliveryId, from: caller.name });
+    return w;
+  }
+  // 기다림이 돌아갈 때: 건 글 가운데 아직 대기 중인 것을 들어간 것(confirmed, 까닭 wait_reply)으로 꺼낸다 → [{ deliveryId, from, text, at }]
+  takeWaitReply(caller, waiter) {
+    if (!waiter || !waiter.also || !waiter.also.length) return [];
+    const b = this.b; const out = [];
+    for (const x of waiter.also.splice(0)) {
+      const d = b.queue.takeQueued(x.deliveryId, 'wait_reply');
+      if (!d) continue; // 그새 들어갔거나 취소·고치는 중이다(대기열 길 그대로)
+      const s = b.sessions.get(x.fromId);
+      const from = s ? shownName(s) || s.name : null;
+      out.push({ deliveryId: x.deliveryId, from, fromId: x.fromId, text: d.text, at: x.at });
+      b.store.addEvent(caller.sessionId, 'wait_reply', { deliveryId: x.deliveryId, from, chars: d.text.length });
+      b.log(`atrium wait reply ${from} → ${caller.name} (${x.deliveryId})`);
+    }
+    waiter.claimed = out;
+    return out.map(({ fromId, ...x }) => x);
+  }
+  // 가져간 글을 받은 명령이 답을 받기 전에 끊겼다: 같은 글을 대기열로 한 번 다시(잃지 않게)
+  requeueWaitReply(caller, waiter) {
+    const b = this.b;
+    for (const x of waiter.claimed || []) {
+      const d = b.queue.enqueue(caller.sessionId, x.text, { origin: { kind: 'agent', ...(x.fromId ? { session: x.fromId } : {}) } });
+      b.store.addEvent(caller.sessionId, 'wait_reply_requeued', { deliveryId: x.deliveryId, again: d.deliveryId });
+    }
+    waiter.claimed = [];
   }
 }

@@ -14,6 +14,8 @@ import { TEXTS } from './texts/notices.mjs';
 import { RECOMMENDED_RE } from './omo-record.mjs';
 
 export const ESCALATE_DEFAULT_MIN = 10;
+// P441: 질문 창 알림·no_question 오류에 "이 하위가 너에게 따로 보낸 글"을 적는 범위(그 글이 이만큼 안이거나 지금 --wait로 기다릴 때)
+export const PAIR_MS = 30 * 60000;
 export const ANSWER_SETTLE_MS = 8000; // 답을 친 뒤 질문이 닫히기를 기다리는 시간
 export const ANSWER_STEP_MS = 400; // 키 묶음 사이(질문 창이 다음 입력을 받기까지)
 export const ANSWER_SUBMIT_MS = 1500; // OmO: 친 뒤 이만큼 안 닫히면 검토 화면(Submit)이라 enter를 한 번 더
@@ -42,10 +44,12 @@ function questionLines(q, i, n, lang = 'ko') {
   return L;
 }
 // 부모가 받는 글(판 알림 꼴). minutes: 올리기까지 분(0이면 올리지 않음). P420 lang: 받는 부모의 언어
-export function askNoticeText({ child, unitId = null, spec = null, ask, minutes = ESCALATE_DEFAULT_MIN, lang = 'ko' }) {
+// P441: pair = { waiting, min } | null(그 하위가 너에게 따로 보낸 글·--wait. 같은 물음이 두 길로 오면 한 길로만 답하라는 한 줄)
+export function askNoticeText({ child, unitId = null, spec = null, ask, minutes = ESCALATE_DEFAULT_MIN, lang = 'ko', pair = null }) {
   const qs = (ask.questions || []).slice(0, QS_MAX);
   const head = t(lang, 'ask.intro', { head: noticeHead(lang), child, unitId, spec: spec ? one(spec, 50) : null });
   const lines = [head, ...qs.flatMap((q, i) => questionLines(q, i, qs.length, lang))];
+  if (pair) lines.push(t(lang, 'ask.pair', { child, min: pair.min, waiting: pair.waiting })); // P441
   lines.push(t(lang, 'ask.how', { child, n: qs.length }));
   lines.push(t(lang, 'ask.rule', { minutes }));
   return lines.join('\n');
@@ -120,7 +124,8 @@ export class ChildAsks {
     if (cur && cur.key === key && cur.parentId === parent.sessionId) { this.arm(s); return this.view(s); }
     if (cur) this.end(s, cur, 'replaced');
     const ms = this.escalateMs(); const at = this.now();
-    rt.askRoute = { key, parentId: parent.sessionId, since: at, escalateAt: ms > 0 ? at + ms : null, escalated: null, viaCard: null, notified: null, minutes: Math.round(ms / 60000) };
+    const dl = d.ask && d.ask.deadline ? Number(new Date(d.ask.deadline)) || null : null; // P441: 기한(닫힌 까닭을 말할 때)
+    rt.askRoute = { key, parentId: parent.sessionId, since: at, escalateAt: ms > 0 ? at + ms : null, escalated: null, viaCard: null, notified: null, minutes: Math.round(ms / 60000), deadline: dl };
     try { this.b.store.addEvent(s.sessionId, 'child_ask_routed', { key, parent: parent.name, parentId: parent.sessionId, escalateAt: rt.askRoute.escalateAt }); } catch {}
     this.b.log && this.b.log(`child ask → ${parent.name}: ${s.name} ${key}`);
     setImmediate(() => { try { this.notify(s.sessionId, key, d.ask); } catch (e) { this.b.log && this.b.log('child ask notify error', e.stack); } });
@@ -140,6 +145,10 @@ export class ChildAsks {
   end(s, r, how) {
     this.disarm(s.sessionId);
     s.rt.askRoute = null;
+    // P441: 마지막 질문 창이 언제·어떻게 닫혔나(no_question 오류가 말한다). answered: atrium answer, deadline: 기한이 지나 닫힘, gone: 그 밖(하위가 스스로·사람이 터미널에서)
+    const now = this.now();
+    const kind = r.answeredBy ? 'answered' : how === 'gone' && r.deadline && now >= r.deadline ? 'deadline' : how;
+    s.rt.askLast = { key: r.key, how: kind, at: now, by: r.answeredBy || null, escalated: r.escalated || null, parentId: r.parentId };
     try { this.b.store.addEvent(s.sessionId, 'child_ask_end', { key: r.key, how: r.answeredBy ? 'parent' : how, escalated: r.escalated || null, ms: this.now() - r.since }); } catch {}
   }
   // 부모에게 알림 한 번(부모가 그 하위를 atrium wait로 기다리면 기다림이 질문을 돌려주므로 보내지 않는다)
@@ -153,10 +162,11 @@ export class ChildAsks {
     if (ws && ws.size) { r.notified = { at: this.now(), via: 'wait' }; this.b.store.addEvent(sid, 'child_ask_notice', { parent: p.name, via: 'wait' }); return null; }
     const tr = this.b.store.openTryOf ? this.b.store.openTryOf(sid) : null;
     const unit = tr ? this.b.store.getUnit(tr.unitId) : null;
-    const text = askNoticeText({ child: s.name, unitId: unit && unit.from === r.parentId ? unit.id : null, spec: unit ? unit.spec : null, ask, minutes: r.minutes, lang: langFor(this.b, r.parentId) });
+    const pair = this.pairOf(sid, r.parentId); // P441
+    const text = askNoticeText({ child: s.name, unitId: unit && unit.from === r.parentId ? unit.id : null, spec: unit ? unit.spec : null, ask, minutes: r.minutes, lang: langFor(this.b, r.parentId), pair });
     const d = this.b.queue.enqueue(r.parentId, text);
     r.notified = { at: this.now(), deliveryId: d.deliveryId };
-    this.b.store.addEvent(sid, 'child_ask_notice', { parent: p.name, deliveryId: d.deliveryId });
+    this.b.store.addEvent(sid, 'child_ask_notice', { parent: p.name, deliveryId: d.deliveryId, ...(pair ? { pair } : {}) });
     this.b.store.addEvent(r.parentId, 'child_ask_notice_in', { child: s.name, deliveryId: d.deliveryId });
     this.b.store.saveRuntime(sid, s.rt);
     return d;
@@ -200,7 +210,15 @@ export class ChildAsks {
     const pid = b.workParentOf(T.sessionId);
     if (pid !== caller.sessionId) throw apiError('not_parent', tx('ask.err.notParent', { name: T.name, parent: pid && b.sessions.get(pid) ? '@' + b.sessions.get(pid).name : null }));
     const d = deriveState(T.rt);
-    if (!routableAsk(d)) throw apiError('no_question', tx('ask.err.noQuestion', { name: T.name, state: d.state, kind: d.ask ? d.ask.kind : null }));
+    if (!routableAsk(d)) { // P441: 마지막 질문 창이 언제·어떻게 닫혔는지, 이 하위가 너에게 따로 보낸 글이 있는지 함께
+      const last = T.rt.askLast && T.rt.askLast.parentId === caller.sessionId ? T.rt.askLast : null;
+      const min = (at) => Math.max(0, Math.round((this.now() - at) / 60000));
+      const pair = this.pairOf(T.sessionId, caller.sessionId);
+      const msg = [tx('ask.err.noQuestion', { name: T.name, state: d.state, kind: d.ask ? d.ask.kind : null }),
+        ...(last ? [tx('ask.err.closed', { how: last.how, min: min(last.at), you: last.by === caller.sessionId, escalated: !!last.escalated })] : []),
+        ...(pair ? [tx('ask.err.pair', { name: T.name, min: pair.min, waiting: pair.waiting })] : [])].join(' ');
+      throw apiError('no_question', msg, { ...(last ? { closed: { how: last.how, at: last.at, byYou: last.by === caller.sessionId } } : {}), ...(pair ? { pair } : {}) });
+    }
     const ask = d.ask; const key = needKey(d);
     const parsed = parseAnswers(ask, o.answers, lang);
     const label = parsed.map((p) => p.label).join(' / ');
@@ -237,6 +255,16 @@ export class ChildAsks {
     b.store.addEvent(caller.sessionId, 'atrium_answer', { target: T.name, sessionId: T.sessionId, label, closed });
     b.log && b.log(`atrium answer ${caller.name} → ${T.name}: ${label} (${closed ? 'closed' : 'still open'})`);
     return { name: T.name, answered: closed, label, state: deriveState(T.rt).state, next: { read: `atrium read ${T.name}` } };
+  }
+  // P441: 그 하위가 부모에게 따로 보낸 글(PAIR_MS 안)·지금 거는 --wait(work-units waiters, 읽기만) → { waiting, min } | null
+  pairOf(childId, parentId) {
+    const U = this.b.branch && this.b.branch.units;
+    const ws = U && U.waiters ? U.waiters.get(`${childId}>${parentId}`) : null;
+    const waiting = !!(ws && ws.size);
+    const at = this.b.store.lastDeliveryFrom ? this.b.store.lastDeliveryFrom(parentId, childId) : null;
+    const recent = at != null && this.now() - at <= PAIR_MS;
+    if (!waiting && !recent) return null;
+    return { waiting, min: recent ? Math.max(0, Math.round((this.now() - at) / 60000)) : null };
   }
   stop() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); }
 }

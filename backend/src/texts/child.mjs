@@ -398,6 +398,11 @@ export const TEXTS = {
     todoListName: 'To do',
     // 역할 값은 아직 한국어 낱말로 저장된다(워커·헤드·동료, 역할 코드는 사람 쪽 단위). 영어 출력에서만 보이는 말로 바꾼다
     roleName: ({ role }) => ({ '워커': 'worker', '헤드': 'head', '동료': 'peer' })[role] || role,
+    // P441: 기다림의 답에 실린 글(wait_reply)과 병합 대기열에 든 보고
+    waitReplyIn: ({ name, id }) => `Sent to @${name} (${id}): @${name} was waiting on you with --wait, so your message went back as the answer to that wait (not queued for a new turn).`,
+    alsoHead: ({ from, id }) => `--- Message to you from @${from} (${id}), taken as the answer to this wait ---`,
+    tMessage: ({ n, wait }) => `@${n} sent you the message above while its turn goes on. Its turn has not finished; to wait for the end of its turn too: ${wait}`,
+    turnMerge: ({ n, merge, merger }) => `@${n} reported ok and the board queued its branch for merge (merge task ${merge}${merger ? `, merger @${merger}` : ''}). It is not merged yet: with review on, the merger may still send it back as a fix task.`,
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',
@@ -794,5 +799,10 @@ export const TEXTS = {
     'tag.do': '[실행]',
     todoListName: '할 일 목록',
     roleName: ({ role }) => role,
+    // P441: 기다림의 답에 실린 글(wait_reply)과 병합 대기열에 든 보고
+    waitReplyIn: ({ name, id }) => `@${name}에게 보냈다(${id}): @${name}가 --wait로 너를 기다리던 중이라 그 기다림의 답으로 들어갔다(대기열에서 새 턴을 기다리지 않는다).`,
+    alsoHead: ({ from, id }) => `--- @${from}가 너에게 보낸 글(${id}), 이 기다림의 답으로 받음 ---`,
+    tMessage: ({ n, wait }) => `@${n}가 턴을 이어 가며 위 글을 보냈다. 턴은 아직 끝나지 않았다. 턴 끝까지 더 기다리려면: ${wait}`,
+    turnMerge: ({ n, merge, merger }) => `@${n}가 ok로 보고했고 판이 그 브랜치를 병합 대기열에 넣었다(병합 일 ${merge}${merger ? `, merger @${merger}` : ''}). 아직 합친 것이 아니다: 검토가 켜져 있으면 merger가 고칠 것으로 돌려보낼 수 있다.`,
   },
 };

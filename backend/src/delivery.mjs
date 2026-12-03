@@ -254,6 +254,14 @@ export class DeliveryQueue extends EventEmitter {
   cancelSession(sessionId, reason) { for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); }
   pending(sessionId) { let n = 0; for (const d of this.items.values()) if (d.sessionId === sessionId) n++; return n; }
   list(sessionId) { return [...this.items.values()].filter((d) => !sessionId || d.sessionId === sessionId).sort((a, b) => order(a) - order(b)); }
+  // P441: 받는 세션이 그 글을 보낸 세션을 atrium wait·prompt --wait로 기다리는 중이라 기다림의 답으로 가져간다(agent-verbs takeWaitReply).
+  //   대기 중(queued)이고 고치는 중이 아닐 때만 들어간 것(confirmed, 까닭 wait_reply)으로 끝낸다. 보내기 시작했거나 끝났으면 null(대기열 길 그대로, 한 번만 들어간다)
+  takeQueued(id, reason = 'wait_reply') {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued' || d.editing) return null;
+    this._set(d, 'confirmed', reason, { confirmedAt: Date.now() });
+    return d;
+  }
 
   // B1 규칙 6: hook UserPromptSubmit이 오면 맞춰 보고 "제출 확인"
   // P258: 맨 앞 전달(보내는 중·보냄)과 맞지 않으면 미확인으로 끝난 전달(늦은 확인, LATE_CONFIRM_MS 안)과 맞춰 본다. 맞는 글이 우선이고,
