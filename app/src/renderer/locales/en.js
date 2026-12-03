@@ -2744,6 +2744,7 @@ export default {
     box_unknown: 'could not read the screen, goes in at turn end',
     no_box: 'input box not found, goes in at turn end',
     draft_in_box: 'unsent text in the input box, waiting',
+    shell_command: 'shell command (!), goes in at turn end', // P445
     toast: 'Could not put it into the current turn: {why}',
   },
   // P286: auto decision cards (the board makes one when an agent ends a turn asking you in text without a card) and batched answers
@@ -3885,5 +3886,9 @@ export default {
       keysMany: 'Up to {max} keys to inject',
       badValue: 'The key value is empty, too long, or has line breaks',
     },
+  },
+  // P445: "!" shell command delivery confirmed from the session record (the wait reason is steerWhy.shell_command)
+  p445: {
+    shell: 'Shell command ran',
   },
 };

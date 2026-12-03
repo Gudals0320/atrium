@@ -686,7 +686,7 @@ function printDelivery(x) {
   else if (d.status === 'confirmed' && d.reason === 'wait_reply') say(T('waitReplyIn', { name: x.name, id })); // P441: 받는 쪽의 --wait 답으로 들어갔다
   else if (d.status === 'confirmed') say(T('confirmed', { name: x.name, id, note: draftNote(d.reason) }));
   else if (d.status === 'sent' || d.status === 'sending') say(T('sending', { name: x.name, id }));
-  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', flag: flags.steer ? 'steer' : 'now' }));
+  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', shell: d.steerWhy === 'shell_command', flag: flags.steer ? 'steer' : 'now' })); // P445: shell
   else if (d.status === 'unconfirmed' && d.reason === 'input_box_other') fail(boxOther(x.name, x.next, id));
   else if (d.status === 'unconfirmed') say(T('unconfirmedD', { name: x.name, id, read: x.next.read }));
   else if (d.status === 'failed' || d.status === 'cancelled') fail(T('failedD', { name: x.name, st: `${d.status}${d.reason ? `: ${d.reason}` : ''}`, id }));

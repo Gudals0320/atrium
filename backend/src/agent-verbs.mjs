@@ -266,7 +266,7 @@ export class AgentVerbs {
     const how = o.now ? (d.typed && row.status !== 'queued' ? 'typed' : 'queue') : undefined;
     const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
     const busy = o.now && (t.kind || 'claude') === 'omo' && t.rt && t.rt.turn && t.rt.turn.startedAt && !(t.rt.turn.endedAt >= t.rt.turn.startedAt) ? { busyMs: Date.now() - t.rt.turn.startedAt } : {}; // P440: OmO 스티어링은 도는 도구 호출 뒤에 읽는다. 받는 쪽이 몇 분째 일하는지
-    return { ...out, ...busy, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
+    return { ...out, ...busy, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw, ...(o.now && row.status === 'queued' && d.steerWhy === 'shell_command' ? { steerWhy: d.steerWhy } : {}) }, turn: null }; // P445: "!" 셸 명령은 도는 턴에 끼워 넣지 않고 판 대기열에서 기다린다
   }
   // ---------- P440: 보낸 글 거두기·바꾸기(사람 제안 1, 카드 #1040 뒤 리드 go) ----------
   // 같은 받는 쪽에 앞서 보내 아직 판 대기열인 내 에이전트 글 → [{ deliveryId, ageMs, reason, head, text }]. 저절로 대체하지 않고 보낸 쪽에 알린다(리드 결정)
