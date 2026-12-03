@@ -289,3 +289,111 @@ test('P440 CLI: prompt --file -는 stdin 글을 그대로(백틱·$() 그대로)
     assert.equal((await runCli(fb.port, ['cancel'])).code, 2);
   } finally { await fb.close(); }
 });
+
+// ---------- B: 오래 묶인 글 알림(15분, 사람 결정 카드 #1040), atrium inbox ----------
+test('P440 오래 묶인 글: 받는 쪽 턴 때문에 기다린 에이전트 글은 보낸 세션에 글마다 한 번 알림(까닭·--steer --replace·cancel·inbox), 보낸 쪽이 기다리면·판 글이면 알리지 않는다', async () => {
+  const k = await board({ stallNoticeMs: 100 });
+  try {
+    const lead = k.add('lead'); const lead2 = k.add('lead2'); const w = k.add('w', { kind: 'omo', state: 'working' });
+    const v = k.b.branch.verbs;
+    const a = await v.prompt(lead, { name: 'w', text: 'head 승인: 실행 2 시작' });
+    const b2 = await v.prompt(lead, { name: 'w', text: 'head 덧붙임: 메모리 확인' });
+    k.b.queue.enqueue(w.sessionId, '[Atrium] 판 알림');
+    const c = await v.prompt(lead2, { name: 'w', text: '기다리는 쪽의 글' });
+    const U = k.b.branch.units; const waiter = U.addWaiter(lead2.sessionId, w.sessionId); // lead2는 w를 기다린다
+    await tick(150);
+    const sent1 = k.b.queueNotice.check();
+    assert.equal(sent1.length, 1, '보낸 세션마다 한 알림(lead만)');
+    const n = k.store.getDelivery(sent1[0].deliveryId).text;
+    assert.match(n, /^\[Atrium\] 보낸 글 2개가 오래 묶여 있다:/);
+    assert.ok(n.includes(a.deliveryId) && n.includes(b2.deliveryId));
+    assert.match(n, /까닭 working/);
+    assert.match(n, new RegExp('atrium prompt w --steer --replace ' + a.deliveryId));
+    assert.match(n, new RegExp('atrium cancel ' + a.deliveryId));
+    assert.match(n, /OmO는 도는 도구 호출 뒤에 읽는다/);
+    assert.match(n, /atrium inbox/);
+    assert.equal(k.b.queueNotice.check().length, 0, '글마다 한 번');
+    U.removeWaiter(lead2.sessionId, w.sessionId, waiter);
+    assert.equal(k.b.queueNotice.check().length, 1, '기다림이 끝나면 그 글도 알린다');
+    void c;
+  } finally { await k.stop(); }
+});
+
+test('P440 오래 묶인 글: OmO가 받아 쥔 글(sent)·받은 스티어링(기록에 아직 없음)도 알리되 거둘 수 없다고 말한다. 쥔 글 뒤에 줄 선 글도(12-03 d6891c7e059 꼴)', async () => {
+  const k = await board({ stallNoticeMs: 100, submitConfirmMs: 60000 });
+  try {
+    const lead = k.add('lead'); const w = k.add('w', { kind: 'omo', state: 'working' });
+    const v = k.b.branch.verbs;
+    const a = await v.prompt(lead, { name: 'w', text: '쥘 글' });
+    const d = k.b.queue.items.get(a.deliveryId);
+    d.status = 'sent'; d.sentAt = Date.now() - 200; d.acceptedAt = Date.now() - 150; // OmO가 받아 쥠(P434)
+    const s2 = await v.prompt(lead, { name: 'w', text: '스티어링 글' });
+    const d2 = k.b.queue.items.get(s2.deliveryId) || k.store.getDelivery(s2.deliveryId);
+    k.b.queue.held.set(s2.deliveryId, { d: { ...d2, origin: 'agent', fromSession: lead.sessionId }, at: Date.now() - 200, idleAt: 0 });
+    await tick(120);
+    const sent = k.b.queueNotice.check();
+    assert.equal(sent.length, 1);
+    const n = k.store.getDelivery(sent[0].deliveryId).text;
+    assert.match(n, /받아 쥐었지만 \d+분째 대화에 넣지 않았다/);
+    assert.match(n, /스티어링 .*를 받았지만/);
+    assert.match(n, /바꾸거나 거둘 수 없/);
+    // 쥔 글 뒤에 줄 선 글
+    const c = await v.prompt(lead, { name: 'w', text: '뒤 승인' });
+    await tick(120);
+    const sent2 = k.b.queueNotice.check();
+    assert.equal(sent2.length, 1);
+    const n2 = k.store.getDelivery(sent2[0].deliveryId).text;
+    assert.ok(n2.includes(c.deliveryId)); assert.match(n2, new RegExp('앞 글 ' + a.deliveryId + ' 뒤, 까닭 omo_held'));
+  } finally { await k.stop(); }
+});
+
+test('P440 atrium inbox: 받는 쪽이 대기 글을 전문으로 꺼내 받고(confirmed inbox) 다시 넣지 않는다. --raw·일 머리·고치는 중·넣은 글은 빼고, --peek은 세기만', async () => {
+  const k = await board();
+  try {
+    const lead = k.add('lead'); const w = k.add('w', { kind: 'omo', state: 'working' });
+    const v = k.b.branch.verbs;
+    const a = await v.prompt(lead, { name: 'w', text: '승인: 실행 2를 시작한다' });
+    const r = await v.prompt(lead, { name: 'w', text: '/ulw-plan go', raw: true });
+    const h = k.b.queue.enqueue(w.sessionId, '사람이 고치는 글', { origin: { kind: 'human' } }); k.b.queue.hold(h.deliveryId);
+    const n = k.b.queue.enqueue(w.sessionId, '[Atrium] 판 알림: 하위가 질문했다');
+    const peek = v.inbox(w, { peek: true });
+    assert.equal(peek.n, 2); assert.equal(peek.items.length, 0);
+    assert.equal(k.store.getDelivery(a.deliveryId).status, 'queued', 'peek은 꺼내지 않는다');
+    const got = v.inbox(w, {});
+    assert.deepEqual(got.items.map((x) => x.deliveryId).sort(), [a.deliveryId, n.deliveryId].sort());
+    const it = got.items.find((x) => x.deliveryId === a.deliveryId);
+    assert.equal(it.text, '승인: 실행 2를 시작한다'); assert.equal(it.from, 'lead'); assert.equal(it.origin, 'agent');
+    assert.equal(k.store.getDelivery(a.deliveryId).status, 'confirmed'); assert.equal(k.store.getDelivery(a.deliveryId).reason, 'inbox');
+    assert.equal(k.store.getDelivery(r.deliveryId).status, 'queued', '--raw는 남는다');
+    assert.equal(k.store.getDelivery(h.deliveryId).status, 'queued', '고치는 중은 남는다');
+    assert.equal(v.inbox(w, {}).n, 0, '두 번 꺼내지 않는다');
+    k.b.queue.release(h.deliveryId);
+    applyTermStatus(w.rt, 'idle'); k.b.queue.poke(w.sessionId);
+    await until(() => k.sent.length >= 1, 3000);
+    await tick(100);
+    assert.ok(!k.sent.some((x) => x.text.includes('실행 2를 시작한다')), '꺼낸 글은 입력 칸에 다시 넣지 않는다');
+    // 일 머리는 꺼내지 않는다
+    const sub = k.add('sub', { parent: lead.sessionId, state: 'working' });
+    const x = await v.prompt(lead, { name: 'sub', text: '새 일: 시험' });
+    assert.equal(v.inbox(sub, { peek: true }).n, 0);
+    assert.equal(k.store.getDelivery(x.deliveryId).status, 'queued');
+  } finally { await k.stop(); }
+});
+
+test('P440 계약: inbox 동사(계약 17)·자체 오케스트레이션 하위 허용 동사', () => {
+  assert.ok(VERB_NAMES.includes('inbox'));
+  assert.equal(VERB_OP.inbox, 'inbox');
+  assert.ok(ORCH_SUB_VERBS.includes('inbox'));
+});
+
+test('P440 CLI: atrium inbox는 꺼낸 글을 전문으로, --peek은 수만', async () => {
+  const fb = await fakeBoard((op, body) => op === 'inbox' ? (body.peek ? { n: 2, oldestMs: 3 * 3600000, items: [] } : { n: 1, items: [{ deliveryId: 'dq1', origin: 'agent', from: 'head', ageMs: 600000, text: 'head 승인: \`7dad846\`\n둘째 줄' }] }) : {});
+  try {
+    const a = await runCli(fb.port, ['inbox']);
+    assert.equal(a.code, 0, a.out);
+    assert.match(a.out, /글 1개를 꺼냈다/); assert.match(a.out, /dq1 · @head · 10분 전/); assert.match(a.out, /head 승인: `7dad846`\n둘째 줄/);
+    const p = await runCli(fb.port, ['inbox', '--peek']);
+    assert.match(p.out, /너에게 온 글 2개가 있다\(가장 오래 180분\)/);
+    assert.equal(fb.got.filter((g) => g.op === 'inbox')[1].body.peek, true);
+  } finally { await fb.close(); }
+});

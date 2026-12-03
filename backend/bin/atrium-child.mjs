@@ -44,7 +44,7 @@ const handOff = () => T('handOff');
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item']); // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -149,6 +149,7 @@ async function main() {
   if (cmd === 'know') return knowVerb(); // P364
   if (cmd === 'answer') return answerVerb(); // P384
   if (cmd === 'cancel') return cancelVerb(); // P440
+  if (cmd === 'inbox') return inboxVerb(); // P440
   if (cmd === 'schedule') return scheduleVerb(); // P396
   if (cmd === 'merge') return mergeVerb(); // P510
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
@@ -213,7 +214,7 @@ async function main() {
     return;
   }
   if (cmd === 'models') return printModels(x);
-  if (cmd === 'me') return printMe(x);
+  if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
     if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
@@ -496,6 +497,22 @@ async function cancelVerb() {
   const x = r.result;
   say(T('cancelledD', { id: x.deliveryId, name: x.name || '?' }));
 }
+// ---------- P440: atrium inbox [--peek] ----------
+async function inboxVerb() {
+  if (rest.length) fail(T('inboxUsage'), 2);
+  const r = await call('inbox', { peek: !!flags.peek }, 30000);
+  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
+  if (r.error) failWith('no.read', r.error);
+  const x = r.result;
+  if (flags.peek) return say(x.n ? T('inboxPeek', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) }) : T('inboxNone'));
+  if (!x.n) return say(T('inboxNone'));
+  say(T('inboxHead', { n: x.n }));
+  for (const it of x.items) { say(T('inboxItem', { id: it.deliveryId, from: it.from, origin: it.origin, mins: Math.round((it.ageMs || 0) / 60000) })); say(String(it.text || '').replace(/\s+$/, '')); say('---'); }
+}
+// P440: atrium me 끝에 나에게 온 대기 글 수(있을 때만). 판이 inbox를 모르면(옛 판) 조용히 넘어간다
+async function printInboxPeek() {
+  try { const r = await call('inbox', { peek: true }, 5000); const x = r && r.result; if (x && x.n) say(T('meInbox', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) })); } catch {}
+}
 // ---------- P384: atrium answer <이름> <번호|"글">… ----------
 async function answerVerb() {
   const [name, ...answers] = rest;
@@ -654,6 +671,7 @@ const boxOther = (n, next, id) => T('boxOther', { n, id, read: next.read });
 // P440: --replace로 바꿨다, --ttl, 같은 받는 쪽에 앞서 보내 아직 대기열인 내 글(저절로 바꾸지 않는다: --replace·atrium cancel)
 function printPromptExtra(x) {
   if (x.replaced) say(T('replacedD', { id: x.deliveryId, name: x.name }));
+  if (x.busyMs >= 60000) say(T('steerBusy', { name: x.name, mins: Math.round(x.busyMs / 60000) })); // P440: OmO 스티어링
   if (x.expiresAt) say(T('ttlSet', { at: new Date(x.expiresAt).toTimeString().slice(0, 5) }));
   const e = (x.earlier || []).filter((y) => y.deliveryId !== x.deliveryId);
   if (e.length) { say(T('earlierHead', { n: e.length, name: x.name })); for (const y of e.slice(0, 5)) say(T('earlierLine', { id: y.deliveryId, mins: Math.max(0, Math.round((y.ageMs || 0) / 60000)), reason: y.reason || '-', text: y.text || '', head: !!y.head })); say(T('earlierHow', { name: x.name })); }

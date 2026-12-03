@@ -74,6 +74,7 @@ const en = {
   "verb.know": "search this repo's past records, docs, comments and board work",
   "verb.merge": "let a merge held in report merging go through without review (only the session that handed it out or the lane manager)",
   "verb.cancel": "take back a message you sent that is still in the board queue (prompt --replace changes it)",
+  "verb.inbox": "take messages waiting for you in the board queue now, without waiting for your turn to end",
 };
 
 const ko = {
@@ -142,6 +143,7 @@ const ko = {
   "verb.schedule": "정한 때에 나(또는 일 하위)에게 글을 넣는 판 예약(잠들어도 깨워 넣는다)",
   "verb.know": "이 리포의 예전 기록·문서·주석·판 일에서 찾기",
   "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
+  "verb.inbox": "판 대기열에서 나에게 온 글을 턴 끝을 기다리지 않고 지금 꺼내 받기",
 };
 
 // 조립한 안내문(언어마다 같은 꼴, P418 전 launch.mjs·harness.mjs가 잇던 순서 그대로)

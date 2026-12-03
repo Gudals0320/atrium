@@ -124,7 +124,7 @@ export const VERB_SINCE = {
   schedule: Date.parse('2026-11-29T12:00:00+09:00'), // P396(일을 시작한 때)
   answer: Date.parse('2026-11-27T09:00:00+09:00'), // P384(일을 시작한 때. 판 기록이 있는 세션은 이 값을 쓰지 않는다)
   know: Date.parse('2026-11-26T00:00:00+09:00'), // P364(일을 시작한 때. 띄울 때 판 기록이 있는 세션은 이 값을 쓰지 않는다)
-  cancel: Date.parse('2026-12-03T11:00:00+09:00'), // P440(일을 시작한 때)
+  cancel: Date.parse('2026-12-03T11:00:00+09:00'), inbox: Date.parse('2026-12-03T11:00:00+09:00'), // P440(일을 시작한 때)
 };
 
 // 그 세션 종류가 띄울 때 받는 판 안내문(backend.mjs pluginFor·harnessLaunchOf·orchPrompt와 같은 글). scope: 오케스트레이션 세션의 권한 범위(sub | free)

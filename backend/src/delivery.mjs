@@ -245,6 +245,14 @@ export class DeliveryQueue extends EventEmitter {
     if (d.status === 'queued' && d.reason === 'editing') this._set(d, 'queued', back);
     setImmediate(() => this.pump());
   }
+  // P440: atrium inbox. 받는 세션이 판 대기열의 자기 글을 스스로 꺼내 받았다 → confirmed 'inbox'(넣지 않는다). 대기 중이고 고치는 중이 아닐 때만
+  takeInbox(id) {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued' || d.editing) return null;
+    this._set(d, 'confirmed', 'inbox', { confirmedAt: Date.now() });
+    setImmediate(() => this.pump());
+    return d;
+  }
   // P440: 만든 뒤에 거는 --ttl(일 머리 전달은 work-units가 넣으므로 agent-verbs가 뒤에 건다). 대기 중인 것만
   setExpiry(id, at) {
     const d = this.items.get(id);

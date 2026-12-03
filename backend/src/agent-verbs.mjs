@@ -261,7 +261,8 @@ export class AgentVerbs {
     // P143: how — typed(일하는 중이라 Claude Code 대기 메시지로 넣음) | queue(판 대기열: 바로 들어갔거나 차례를 기다림). --now일 때만
     const how = o.now ? (d.typed && row.status !== 'queued' ? 'typed' : 'queue') : undefined;
     const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
-    return { ...out, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
+    const busy = o.now && (t.kind || 'claude') === 'omo' && t.rt && t.rt.turn && t.rt.turn.startedAt && !(t.rt.turn.endedAt >= t.rt.turn.startedAt) ? { busyMs: Date.now() - t.rt.turn.startedAt } : {}; // P440: OmO 스티어링은 도는 도구 호출 뒤에 읽는다. 받는 쪽이 몇 분째 일하는지
+    return { ...out, ...busy, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
   }
   // ---------- P440: 보낸 글 거두기·바꾸기(사람 제안 1, 카드 #1040 뒤 리드 go) ----------
   // 같은 받는 쪽에 앞서 보내 아직 판 대기열인 내 에이전트 글 → [{ deliveryId, ageMs, reason, head, text }]. 저절로 대체하지 않고 보낸 쪽에 알린다(리드 결정)
@@ -330,6 +331,33 @@ export class AgentVerbs {
     b.store.addEvent(caller.sessionId, 'atrium_cancel', { deliveryId: id, sessionId: row.sessionId, target: name });
     b.log(`atrium cancel ${caller.name} → ${name || row.sessionId} (${id})`);
     return { deliveryId: id, name, status: d.status, reason: d.reason ?? null };
+  }
+
+  // ---------- P440: atrium inbox [--peek](사람 결정 2026-12-03 카드 #1040 "턴 끝 유지 + 15분 알림 + inbox") ----------
+  // 받는 세션이 판 대기열의 자기 글을 스스로 꺼내 받는다(confirmed 'inbox', 입력 칸에 넣지 않는다). 받는 쪽이 부른 것이라 "대기열은 턴이 끝난 뒤"(P248)와 부딪치지 않는다.
+  //   빼는 글: 고치는 중(사람), --raw(슬래시 명령은 입력 맨 앞이어야 한다), 지금 턴에만 넣는 글(rideOnly), 일의 첫 지시(일 머리: 판이 그 일의 시도를 연다, peer 결정),
+  //   이미 넣은 글(sent: OmO가 쥔 글을 꺼내면 두 번 들어간다). peek이면 수와 가장 오래 기다린 나이만(꺼내지 않는다, atrium me가 쓴다)
+  inboxItems(caller) {
+    const b = this.b;
+    if (!b.queue || typeof b.queue.list !== 'function') return [];
+    return b.queue.list(caller.sessionId).filter((d) => d.status === 'queued' && !d.editing && !d.raw && !d.rideOnly && !this.headTry(d.deliveryId));
+  }
+  inbox(caller, o = {}) {
+    const b = this.b; const now = Date.now();
+    const list = this.inboxItems(caller);
+    if (o.peek) return { n: list.length, oldestMs: list.length ? Math.max(...list.map((d) => now - d.createdAt)) : null, items: [] };
+    const nameOf = (sid) => { const s = sid ? b.sessions.get(sid) || (b.store.getSession ? b.store.getSession(sid) : null) : null; return s ? shownName(s) || s.name : null; };
+    const items = [];
+    for (const d of list) {
+      const got = b.queue.takeInbox(d.deliveryId);
+      if (!got) continue;
+      items.push({ deliveryId: d.deliveryId, origin: d.origin || 'board', from: d.origin === 'agent' ? nameOf(d.fromSession) : null, at: d.createdAt, ageMs: now - d.createdAt, text: got.text });
+    }
+    if (items.length) {
+      b.store.addEvent(caller.sessionId, 'atrium_inbox', { n: items.length, deliveryIds: items.map((x) => x.deliveryId) });
+      b.log(`atrium inbox ${caller.name}: took ${items.length} (${items.map((x) => x.deliveryId).join(', ')})`);
+    }
+    return { n: items.length, items };
   }
 
   // P180: 판이 붙잡아 둔 일(받는 세션에 다른 위 세션의 열린 시도가 있다). 앞 시도가 끝나면 판이 머리를 붙여 넣는다.

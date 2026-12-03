@@ -61,7 +61,7 @@
 //   done 응답의 review 칸, item·items의 brief 칸, items 병합 칸의 state fixing·held와 check·held·skip 칸을 더했다(더하기만이라 그대로)
 // 16(P509·P510): P509가 plan의 bound·stop·propose 낱말, status --why, plan 응답의 weakened·staleAgree 칸을 걷었다(레인 계약 덩이). P510의 검증 봇 걷기와 한 번에 올린다(둘 다 dev에만 있던 것)
 import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규칙 한 줄(KNOW_RULE 등)은 언어별 사전에. 아래 상수 이름은 한국어 판
-// 17(P440): cancel 동사(내가 보낸 대기 글 거두기), prompt --replace <ID>·--ttl <기간>·--file -(stdin), prompt 응답의 earlier·replaced·expiresAt 칸.
+// 17(P440): cancel 동사(내가 보낸 대기 글 거두기), inbox 동사(나에게 온 대기 글 꺼내 받기), prompt --replace <ID>·--ttl <기간>·--file -(stdin), prompt 응답의 earlier·replaced·expiresAt 칸.
 //   거둔 글은 사람의 창 취소와 같은 cancelled(user), --ttl이 지나면 cancelled(ttl)과 보낸 쪽 알림, 10분 넘게 묵은 에이전트 글은 넣을 때 "늦게 들어간 글" 머리 한 줄
 export const CONTRACT_VERSION = 17;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
@@ -136,6 +136,8 @@ const VERB_SHAPE = [
   { name: 'merge', out: ['unit', 'src', 'path', 'merge'] },
   // P440: 내가 보낸 아직 들어가지 않은 글 거두기
   { name: 'cancel', out: ['deliveryId', 'name', 'status', 'reason'] },
+  // P440: 나에게 온 대기 글을 스스로 꺼내 받기(받는 쪽이 고른다)
+  { name: 'inbox', out: ['n', 'items', 'oldestMs'] },
 ];
 // 사전의 설명에 끼우는 상한 수
 const LIMITS = { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX };
