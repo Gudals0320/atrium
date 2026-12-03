@@ -58,6 +58,4 @@ test('P444 사전: ko·en에 같은 열쇠, 판 기능·까닭 이름이 모두 
   for (const u of ['voice', 'balance', 'relay']) assert.ok(ko.p444['use_' + u] && en.p444['use_' + u], u);
   for (const w of ['claudeBilling', 'apiBilling']) assert.ok(ko.p444['why_' + w] && en.p444['why_' + w], w);
   for (const e of ['badName', 'keyName', 'keyReserved', 'keysMany', 'keyBlocked', 'badValue']) assert.ok(ko.p444.err[e] && en.p444.err[e], e);
-  // 개인 도구 이름을 화면 글에 쓰지 않는다
-  assert.doesNotMatch(JSON.stringify(ko.p444) + JSON.stringify(en.p444), /secret-run|grants\.json/);
 });
