@@ -187,6 +187,19 @@ export class Decisions {
   // P292: 끝나면 세션에 보낼 것이 있는 카드(결정·확인·--tell 할 일). 기록만 하는 할 일은 며칠씩 남을 수 있어 모은 답을 막지 않는다
   sends(d) { return d.kind === 'decide' || d.kind === 'check' || !!d.tell; }
   heldCounts() { const m = {}; for (const d of this.store().heldAnswers()) if (this.b.sessions.has(d.sessionId)) m[d.sessionId] = (m[d.sessionId] || 0) + 1; return m; }
+  // P439: 붙잡힌 답 하나하나(할 일 목록 위 붙잡힌 답 줄의 되돌리기: 목록을 다시 열거나 휴대폰에서도 카드 번호를 안다) → { sessionId: [{ id, name, kind, act, question, answer, note }] } (답한 차례대로)
+  //   act: answer(결정) | did(할 일) | ok | fail(확인, note = 메모). answer는 저장 값 그대로(했음·됐다 낱말은 창이 자기 말로 보인다)
+  heldCards() {
+    const m = {};
+    for (const d of this.store().heldAnswers()) {
+      if (!this.b.sessions.has(d.sessionId)) continue;
+      const a = String(d.answer ?? '');
+      const ck = d.kind === 'check' ? (a.startsWith(CHECK_FAIL) ? 'fail' : 'ok') : null;
+      const note = ck ? a.slice((ck === 'ok' ? CHECK_OK : CHECK_FAIL).length).replace(/^:\s*/, '') || null : null;
+      (m[d.sessionId] ||= []).push({ id: d.id, name: this.nameOf(d.sessionId, d.name), kind: d.kind, act: ck || (d.kind === 'decide' ? 'answer' : 'did'), question: d.question, answer: d.kind === 'decide' ? a : null, note });
+    }
+    return m;
+  }
   // P295: 다음 글에 실려 갈 답 수(모은 답 가운데 보낼 것이 남은 열린 카드가 없는 세션 = 모두 next라 붙잡아 둔 세션)
   ridingCounts() { const m = {}; for (const [sid, n] of Object.entries(this.heldCounts())) if (!this.activeOpen(sid).some((d) => this.sends(d))) m[sid] = n; return m; }
   // P295: 판의 기본 보내는 때. 확인·할 일은 next. 결정은 그 카드가 그 세션의 마지막 턴에서 만들어졌으면(그 뒤 새 턴이 없다) now, 그 사이 새 턴이 있었으면 next
@@ -207,7 +220,7 @@ export class Decisions {
   openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d) || isLaneCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다. P501: 레인 카드도
   // P357: 최근 하루 사이 터미널 글로 닫은 손 카드(할 일 목록의 "터미널에서 답함" 줄, 다시 열기)
   recentTerminal() { return this.store().endedVia('terminal', this.now() - TERMINAL_RECENT_MS, 10).filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }
-  changed() { try { this.b.api.broadcast('decision.changed', { cards: this.openAll(), held: this.heldCounts(), riding: this.ridingCounts(), recent: this.recentTerminal() }); } catch (e) { this.b.log('decision broadcast error', e && e.stack); } }
+  changed() { try { this.b.api.broadcast('decision.changed', { cards: this.openAll(), held: this.heldCounts(), heldCards: this.heldCards(), riding: this.ridingCounts(), recent: this.recentTerminal() }); } catch (e) { this.b.log('decision broadcast error', e && e.stack); } }
 
   // ---------- atrium ask ----------
   // o: { question, options: [], why, done: <번호>, list: true }
@@ -560,7 +573,7 @@ export class Decisions {
   }
   handlers() {
     return {
-      'decision.list': () => ({ cards: this.openAll(), held: this.heldCounts(), riding: this.ridingCounts(), recent: this.recentTerminal() }), // P295: riding. P357: recent
+      'decision.list': () => ({ cards: this.openAll(), held: this.heldCounts(), heldCards: this.heldCards(), riding: this.ridingCounts(), recent: this.recentTerminal() }), // P295: riding. P357: recent. P439: heldCards
       'decision.reopen': (p, c) => this.reopenHuman(p, c), // P357: 터미널에서 답함 → 다시 열기
       'decision.undo': (p, c) => this.undo(p, c), // P429: 붙잡힌 답 되돌리기(자리표의 되돌리기)
       'decision.flush': (p) => this.flushNow(p), // P286

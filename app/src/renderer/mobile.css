@@ -428,11 +428,13 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp .mt-usage-foot { padding: 2px 4px; font-size: 0.75rem; }
 .mt-mp .mt-usage-list .dim { color: var(--dim); }
 
-/* P429: 휴대폰 끝낸 할 일 카드의 자리표(같은 높이, 점선, 되돌리기) */
-.mt-mp-card.mt-mp-todo.mt-mp-gone-card { box-sizing: border-box; overflow: hidden; background: transparent; border-style: dashed; }
-.mt-mp-gone-card .gone-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
-.mt-mp-gone-card .gone-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-mp-gone-card .gone-state { color: var(--dim); font-size: 0.8125rem; }
-
-/* P438: 자리표의 [되돌리기][지금 보내기]는 한 묶음으로 오른쪽에(좁으면 묶음째 다음 줄, 순서 그대로) */
-.mt-mp-gone-card .gone-btns { display: flex; gap: 8px; margin-left: auto; flex: none; }
+/* P439: 휴대폰 홈 할 일 맨 위 붙잡힌 답 줄(PC와 같다). 누름 보호 동안 카드를 살짝 흐리게(움직임 없음). .mt-mp-todo-flow는 상자를 만들지 않는다 */
+.mt-mp-todo-flow { display: contents; }
+.mt-mp-todo-flow[data-settling] > .mt-mp-card { opacity: .55; }
+.mt-mp-card.mt-mp-held-card { border-radius: 10px; border: 1px solid var(--teal); background: var(--teal-bg); }
+.mt-mp-held-card .held-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); }
+.mt-mp-held-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.mt-mp-held-row .held-text { flex: 1 1 160px; min-width: 0; display: grid; }
+.mt-mp-held-row .held-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
+.mt-mp-held-row .held-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 0.8125rem; }
+.mt-mp-held-card .held-btns { display: flex; gap: 8px; margin-left: auto; flex: none; }
