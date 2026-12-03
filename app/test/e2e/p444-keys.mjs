@@ -142,6 +142,100 @@ async function live() {
   } finally { await fh.close(); }
 }
 
+// 감싸개 아래 Claude Code(haiku, 가짜 DEMO_ 키): 그려짐·크기 바꾸기·Esc·Ctrl+C·/exit·되살리기, claude 자식 env는 이름·참거짓·해시만. 그리고 음성 입력(가짜 Soniox, 가짜 마이크)
+async function tui() {
+  const run = Date.now().toString(36).slice(-5);
+  const NAME = 'p444-tui-' + run;
+  const snap = (n = NAME) => { try { return call('terminal.snapshot', { session: n, format: 'text' }).text || ''; } catch (e) { return 'ERR ' + e.message.slice(0, 80); } };
+  const tail = (t, k = 8) => t.split('\n').map((l) => l.trimEnd()).filter(Boolean).slice(-k).join(' | ');
+  const ls = call('launcher.list'); const items = ls.items || ls.launchers || ls;
+  const kl = items.find((l) => l.name === 'p444-keyed');
+  call('launcher.update', { id: kl.id, patch: { keys: ['DEMO_SEARCH_KEY', 'GONE_KEY'] } });
+  for (const f of ['probe-claude.json']) fs.rmSync(path.join(A, f), { force: true });
+  for (const s of call('session.list').filter((x) => /^p444-tui-/.test(x.name))) { try { call('session.kill', { session: s.name }); } catch {} }
+  const t0 = Date.now();
+  call('session.spawn', { cwd: A, launcher: kl.id, name: NAME });
+  const ready = await until(() => { const s = byName(NAME); return s && s.state === 'ready' ? s : null; }, 120000, 1000);
+  const scr0 = snap();
+  if (/trust|신뢰/i.test(scr0) && !ready) { check('신뢰 대화상자가 떠서 멈춘다(대신 수락하지 않는다)', false, tail(scr0)); return; }
+  check('감싸개 아래 claude가 뜨고 판이 claude로 읽는다(ready, kind claude)', ready && ready.kind === 'claude', ready && { state: ready.state, kind: ready.kind, ms: Date.now() - t0 });
+  const term = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'herdr-core', BOARD, 'terminals.json'), 'utf8')); return Object.values(j.terminals || {}).filter((t) => JSON.stringify(t.argv || []).includes('atrium-keys-run') && JSON.stringify(t.argv).includes('claude')).map((t) => ({ addr: t.address, state: t.state, argv0: path.basename(t.argv[0]), inner: t.argv.slice(t.argv.indexOf('--') + 1, t.argv.indexOf('--') + 2) })); } catch (e) { return String(e).slice(0, 100); } })();
+  check('hc 터미널 argv = node 감싸개 -- claude …(값 없음)', Array.isArray(term) && term.length >= 1 && !hasValue(JSON.stringify(term)), term);
+  const { launch, closeApp } = await import('./harness.mjs');
+  const fs2 = await fakeSoniox();
+  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const shotTo = (name) => page.screenshot({ path: path.join(OUT, name + '.png') });
+  try {
+    await page.setViewportSize({ width: 1584, height: 921 }).catch(() => {});
+    await sleep(2500);
+    // 1 그려짐: 판 화면에서 그 세션 터미널을 연다
+    try { call('terminal.focus', { session: NAME }); } catch {}
+    await page.evaluate((n) => { const el = [...document.querySelectorAll('[data-session-name], [data-name]')].find((e) => (e.dataset.sessionName || e.dataset.name) === n); if (el) el.scrollIntoView(); }, NAME).catch(() => {});
+    await sleep(1500);
+    const s1 = snap();
+    check('TUI가 그려진다(입력 칸)', /[│╭╰>❯]/.test(s1) && !/ERR/.test(s1), tail(s1, 6));
+    await shotTo('tui-1-ready');
+    // 2 크기 바꾸기
+    try { call('terminal.resize', { session: NAME, cols: 90, rows: 28 }); } catch (e) { log('resize', e.message.slice(0, 120)); }
+    await page.setViewportSize({ width: 1200, height: 800 }).catch(() => {}); await sleep(1500);
+    const s2 = snap();
+    check('크기를 바꿔도 TUI가 다시 그려진다', /[│╭╰>❯]/.test(s2), tail(s2, 4));
+    await shotTo('tui-2-resized');
+    await page.setViewportSize({ width: 1584, height: 921 }).catch(() => {});
+    // 3 claude 자식 env: ! 셸 모드로 probe.mjs(이름·참거짓·해시만)
+    call('session.send', { target: NAME, text: '!node probe.mjs claude' });
+    const pc = await until(() => { try { return JSON.parse(fs.readFileSync(path.join(A, 'probe-claude.json'), 'utf8')); } catch { return null; } }, 45000, 1000);
+    check('claude 자식 env: 고른 DEMO_SEARCH_KEY만 있다(해시 일치), ANTHROPIC_* 없음, 보관함에 없는 GONE_KEY 없음', pc && pc.sha === sha(FAKE.DEMO_SEARCH_KEY) && pc.anthropic.length === 0 && !pc.gone && !pc.openai, pc);
+    await until(() => { const s = byName(NAME); return s && s.state === 'ready'; }, 30000, 1000);
+    // 4 Esc로 턴 끊기
+    call('session.send', { target: NAME, text: 'Count from 1 to 300, one number per line, no tools.' });
+    await until(() => { const s = byName(NAME); return s && s.state === 'working'; }, 30000, 300);
+    await sleep(1500);
+    call('session.keys', { session: NAME, keys: ['esc'] });
+    const esc = await until(() => /Interrupted/i.test(snap()), 15000, 500);
+    check('Esc가 claude 턴을 끊는다(Interrupted)', !!esc, tail(snap(), 5));
+    await shotTo('tui-3-esc');
+    // 5 Ctrl+C: 감싸개는 무시하고 claude가 받는다(한 번이면 다시 누르라는 안내, 세션은 산다)
+    await sleep(1500);
+    call('session.keys', { session: NAME, keys: ['ctrl+c'] });
+    let cc = '';
+    for (let i = 0; i < 30 && !/again/i.test(cc); i++) { await sleep(100); cc = snap(); }
+    await sleep(2500);
+    const alive = byName(NAME);
+    check('Ctrl+C 한 번: claude가 받고(다시 누르면 끝난다는 안내) 감싸개·claude는 산다', /again/i.test(cc) && alive && alive.kind === 'claude' && !/closed|exited/.test(alive.state), { line: tail(cc, 3), state: alive && alive.state });
+    // 6 Ctrl+C 두 번: claude가 끝나면 감싸개도 같은 종료 코드로 끝난다
+    call('session.keys', { session: NAME, keys: ['ctrl+c', 'ctrl+c'] });
+    const ended = await until(() => { const s = byName(NAME); return s && !['ready', 'working'].includes(s.state) ? s : null; }, 30000, 1000);
+    const fin = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'herdr-core', BOARD, 'terminals.json'), 'utf8')); return Object.values(j.terminals || {}).filter((t) => JSON.stringify(t.argv || []).includes('atrium-keys-run') && JSON.stringify(t.argv).includes('claude') && t.state === 'finished').map((t) => ({ addr: t.address, exit: t.exit_code, reason: t.reason })); } catch (e) { return String(e).slice(0, 100); } })();
+    check('Ctrl+C 두 번으로 claude가 끝나면 세션이 끝난 상태, 감싸개는 claude의 종료 코드로', !!ended, { state: ended && ended.state, fin, screen: tail(snap(), 3) });
+    await shotTo('tui-4-exited');
+    // 7 되살리기: 같은 대화, 다시 감싸개로(argv에 값 없음)
+    try { call('session.revive', { session: NAME }); } catch (e) { log('revive', e.message.slice(0, 200)); }
+    const back = await until(() => { const s = byName(NAME); return s && s.state === 'ready' ? s : null; }, 120000, 1000);
+    const term2 = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'herdr-core', BOARD, 'terminals.json'), 'utf8')); return Object.values(j.terminals || {}).filter((t) => t.state !== 'finished' && JSON.stringify(t.argv || []).includes('atrium-keys-run') && JSON.stringify(t.argv).includes('claude')).map((t) => ({ addr: t.address, resume: t.argv.includes('--resume') })); } catch (e) { return String(e).slice(0, 100); } })();
+    check('되살리기: 다시 ready, 감싸개로 떠 있고 --resume', back && Array.isArray(term2) && term2.some((t) => t.resume), { state: back && back.state, term2 });
+    await shotTo('tui-5-revived');
+    // 8 음성: 보관함 SONIOX_API_KEY가 가짜 Soniox 연결 머리로
+    const btn = '.mt-cmd [data-action="voice"]';
+    await page.mouse.move(792, 900); await sleep(600);
+    await page.click(btn);
+    const conn = await until(() => fs2.st.conns.length ? fs2.st.conns[0] : null, 10000, 200);
+    check('음성: 가짜 Soniox가 받은 키 = 보관함 SONIOX_API_KEY(해시)', conn && conn.auth === sha('Bearer ' + FAKE.SONIOX_API_KEY), conn);
+    await sleep(1200);
+    await shotTo('voice-1-listening');
+    await page.click(btn).catch(() => {}); await sleep(1000);
+    // 보관함에서 지우면(판 환경에도 없음) 설정 › 키를 가리키는 알림
+    call('keys.remove', { name: 'SONIOX_API_KEY' });
+    await page.mouse.move(792, 900); await sleep(600);
+    await page.click(btn); await sleep(1500);
+    const toasts = await page.$$eval('.mt-toast', (els) => els.map((e) => e.textContent));
+    check('음성: 키가 없으면 설정 › 키에 SONIOX_API_KEY를 넣으라는 알림', toasts.some((x) => /SONIOX_API_KEY/.test(x) && /(설정|Settings)/.test(x)), toasts);
+    await shotTo('voice-2-no-key');
+    call('keys.set', { name: 'SONIOX_API_KEY', value: FAKE.SONIOX_API_KEY });
+  } finally { await closeApp(app).catch(() => {}); await fs2.close(); }
+  check('세션 목록·판 로그에 값이 없다', !hasValue(JSON.stringify(call('session.list'))) && !hasValue(backendLog()) && !hasValue(hcState()));
+}
+
 async function shot() {
   const { launch, closeApp } = await import('./harness.mjs');
   const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG] });
@@ -185,6 +279,7 @@ async function shot() {
 if (WHAT === 'setup') await setup();
 else if (WHAT === 'shot') await shot();
 else if (WHAT === 'live') await live();
+else if (WHAT === 'tui') await tui();
 else if (WHAT === 'stop') log(atrium('backend', 'stop').trim().slice(0, 200));
 const fails = results.filter((r) => !r.ok);
 log('RESULT', results.length - fails.length + '/' + results.length);
