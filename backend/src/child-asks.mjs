@@ -216,7 +216,7 @@ export class ChildAsks {
       const pair = this.pairOf(T.sessionId, caller.sessionId);
       const msg = [tx('ask.err.noQuestion', { name: T.name, state: d.state, kind: d.ask ? d.ask.kind : null }),
         ...(last ? [tx('ask.err.closed', { how: last.how, min: min(last.at), you: last.by === caller.sessionId, escalated: !!last.escalated })] : []),
-        ...(pair ? [tx('ask.err.pair', { name: T.name, min: pair.min, waiting: pair.waiting })] : [])].join(' ');
+        ...(pair ? [tx('ask.err.pair', { name: T.name, min: pair.min, waiting: pair.waiting, answered: !!(last && last.how === 'answered') })] : [])].join(' ');
       throw apiError('no_question', msg, { ...(last ? { closed: { how: last.how, at: last.at, byYou: last.by === caller.sessionId } } : {}), ...(pair ? { pair } : {}) });
     }
     const ask = d.ask; const key = needKey(d);

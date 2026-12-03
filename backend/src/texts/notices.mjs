@@ -107,7 +107,7 @@ export const TEXTS = {
     // P441: 질문 창과 글 두 길(같은 물음이 prompt·--wait와 질문 창으로 온다). min: 분(0이면 방금)
     'ask.pair': ({ child, min, waiting }) => `@${child} ${waiting ? 'is also waiting on you now with atrium prompt --wait' : `also sent you a message ${min ? `${min} min ago` : 'just now'}`}. If it asks the same thing, answer one way only (here with atrium answer, or by replying to the message), not both.`,
     'ask.err.closed': ({ how, min, you, escalated }) => { const ago = min ? `${min} min ago` : 'just now'; return how === 'answered' ? `Its last question prompt was answered ${ago} with atrium answer${you ? ' by you' : ''}.` : how === 'deadline' ? `Its last question prompt closed ${ago} when its deadline passed.` : `Its last question prompt closed ${ago} without atrium answer (the sub-session closed it itself, or a person answered in its terminal${escalated ? ' after it went to a person' : ''}).`; },
-    'ask.err.pair': ({ name, min, waiting }) => (waiting ? `@${name} is waiting on you now with atrium prompt --wait: atrium prompt ${name} "<answer>" goes back as the answer to that wait.` : `@${name} sent you a message ${min ? `${min} min ago` : 'just now'}: if it is the same question, reply to it with atrium prompt.`),
+    'ask.err.pair': ({ name, min, waiting, answered }) => (waiting ? `@${name} is waiting on you now with atrium prompt --wait: atrium prompt ${name} "<answer>" goes back as the answer to that wait.` : `@${name} sent you a message ${min ? `${min} min ago` : 'just now'}: ${answered ? 'if it is the same question, you already answered it; do not send the answer again.' : 'if it is the same question, reply to it with atrium prompt.'}`),
   },
   ko: {
     'link.me': '지금 연결은 `atrium me`.',
@@ -204,6 +204,6 @@ export const TEXTS = {
     // P441: 질문 창과 글 두 길. min: 분(0이면 방금)
     'ask.pair': ({ child, min, waiting }) => `@${child}는 ${waiting ? '지금 atrium prompt --wait로도 너를 기다린다' : `${min ? `${min}분 전` : '방금'} 너에게 글도 보냈다`}. 같은 물음이면 한 길로만 답한다(여기 atrium answer 또는 그 글에 답하기, 둘 다 하지 않는다).`,
     'ask.err.closed': ({ how, min, you, escalated }) => { const ago = min ? `${min}분 전` : '방금'; return how === 'answered' ? `마지막 질문 창은 ${ago} ${you ? '네가 ' : ''}atrium answer로 답해 닫혔다.` : how === 'deadline' ? `마지막 질문 창은 ${ago} 기한이 지나 닫혔다.` : `마지막 질문 창은 ${ago} atrium answer 없이 닫혔다(하위가 스스로 닫았거나 ${escalated ? '사람에게 올라간 뒤 ' : ''}사람이 그 터미널에서 답했다).`; },
-    'ask.err.pair': ({ name, min, waiting }) => (waiting ? `@${name}는 지금 atrium prompt --wait로 너를 기다린다: atrium prompt ${name} "<답>"은 그 기다림의 답으로 들어간다.` : `@${name}는 ${min ? `${min}분 전` : '방금'} 너에게 글을 보냈다: 같은 물음이면 그 글에 atrium prompt로 답한다.`),
+    'ask.err.pair': ({ name, min, waiting, answered }) => (waiting ? `@${name}는 지금 atrium prompt --wait로 너를 기다린다: atrium prompt ${name} "<답>"은 그 기다림의 답으로 들어간다.` : `@${name}는 ${min ? `${min}분 전` : '방금'} 너에게 글을 보냈다: ${answered ? '같은 물음이면 이미 답했다. 다시 보내지 않는다.' : '같은 물음이면 그 글에 atrium prompt로 답한다.'}`),
   },
 };

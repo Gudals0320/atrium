@@ -361,6 +361,11 @@ test('P441 C no_question: 마지막 질문 창이 언제·어떻게 닫혔는지
   r.waiters.set('kid>lead', new Set([{ got: null }]));
   e = await noQ(r);
   assert.match(e.message, /지금 atrium prompt --wait로 너를 기다린다: atrium prompt kid "<답>"은 그 기다림의 답으로 들어간다/); assert.equal(e.pair.waiting, true);
+  // 네가 이미 답해 닫힌 질문이면 그 글에 다시 답하라고 하지 않는다(같은 답이 두 번 들어가지 않게)
+  r.waiters.clear();
+  r.ca.end(r.T, { key: 'ask:q4', parentId: 'lead', since: r.clock.t - 60000, answeredBy: 'lead' }, 'gone');
+  e = await noQ(r);
+  assert.match(e.message, /같은 물음이면 이미 답했다\. 다시 보내지 않는다/); assert.doesNotMatch(e.message, /그 글에 atrium prompt로 답한다/);
   // 오래된 글(PAIR_MS 밖)은 말하지 않는다
   r.waiters.clear(); r.setLast(r.clock.t - PAIR_MS - 1000);
   e = await noQ(r);
