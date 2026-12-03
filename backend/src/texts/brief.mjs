@@ -151,8 +151,8 @@ const ko = {
   "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
   "verb.inbox": "판 대기열에서 나에게 온 글을 턴 끝을 기다리지 않고 지금 꺼내 받기",
   // P443: 하위 워커의 이어 가기 약속(en의 같은 열쇠 주석)
-  resumeRule: "하위 워커로 맡은 일은 시험이 통과한 단계마다 브랜치에 커밋하고 진행 메모(일이 정한 기록 파일, 없으면 `atrium item`이 보이는 자리)에 한 것·커밋, 정한 것·까닭, 다음 할 일, 겪은 함정을 덧붙인다. 압축·다시 시작 뒤에는 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
-  compactNotice: "[Atrium] 대화가 압축됐다. 하위 워커로 맡은 일이 있으면 `atrium item`으로 일과 진행 메모 자리를 보고, 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
+  resumeRule: "하위 워커로 맡은 일은 시험이 통과한 단계마다 브랜치에 커밋하고 진행 메모(일이 정한 기록 파일, 없으면 `atrium item`이 알려 주는 자리)에 한 것·커밋, 정한 것·까닭, 다음 할 일, 겪은 함정을 덧붙인다. 압축·다시 시작 뒤에는 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
+  compactNotice: "[Atrium] 대화가 압축됐다. 하위 워커로 맡은 일이 있으면 `atrium item`이 알려 주는 일과 진행 메모 자리를 보고, 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
   "news.resume": "하위 워커는 단계마다 커밋하고 진행 메모(`atrium item`)에 덧붙이며, 압축·다시 시작 뒤에는 진행 메모, git log, git diff부터 읽는다",
 };
 

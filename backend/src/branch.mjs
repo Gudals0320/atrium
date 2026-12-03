@@ -383,8 +383,8 @@ export class Branch {
   settingsExtra(sessionId) {
     const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null;
     const env = this.envFor(sessionId);
-    const cn = this.b.plugins && this.b.plugins[env.ATRIUM_LANG] && this.b.plugins[env.ATRIUM_LANG].compactNoticeFile;
-    return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, file: cn } } : {}) };
+    const cn = this.b.plugins && this.b.plugins[env.ATRIUM_LANG] && this.b.plugins[env.ATRIUM_LANG].compactNoticeScript;
+    return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, script: cn } } : {}) };
   }
   // writeBoardPlugin에 더할 것: 일 맡기기 스킬, atrium 명령(별칭 mtask)
   // P36: atrium 스킬과 옛 이름 delegate(같은 글)

@@ -1,7 +1,7 @@
 // P443 압축·다시 시작 뒤 이어 가기(사람 결정 카드 #1067 "둘 다 추천안으로 go"): 판 안내문(모든 하네스) + Claude Code 압축 뒤 hook.
 // 불변식: ① 이어 가기 규칙(resumeRule)은 판·하네스 안내문과 자체 오케스트레이션 하위 안내문에 있고 독립(free)에는 없다.
 //   ② 그 규칙은 하네스마다 안내문이 들어가는 길(Claude Code 판 플러그인 안내문 파일, 그 밖은 하네스 안내문, OmO 하위는 orch 줄)에 실린다.
-//   ③ 세션 설정 파일의 SessionStart hook은 matcher compact인 command 하나이고, 판의 node로 알림 파일을 그대로 찍는다(http hook은 그대로).
+//   ③ 세션 설정 파일의 SessionStart hook은 matcher compact인 command 하나이고, 판의 node로 판 플러그인 폴더의 compact-notice.mjs를 불러 알림 파일을 바이트 그대로 찍는다(http hook은 그대로).
 //   ④ 그 hook은 판이 세션마다 만드는 설정 파일에만 쓰인다(사용자 ~/.claude/settings.json은 건드리지 않는다).
 //   ⑤ 진행 메모 자리는 작업 폴더의 git 뿌리/.atrium/progress/<워커>-<일>.md이고 .atrium/은 git 밖이다.
 import test from 'node:test';
@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { boardSystemPrompt, writeBoardPlugin, writeSessionSettings, compactHook, HOOK_EVENTS } from '../src/launch.mjs';
+import { boardSystemPrompt, writeBoardPlugin, writeSessionSettings, compactHook, HOOK_EVENTS, COMPACT_NOTICE_SCRIPT } from '../src/launch.mjs';
 import { harnessPrompt } from '../src/harness.mjs';
 import { orchPromptLines } from '../src/orchestration.mjs';
 import { Branch } from '../src/branch.mjs';
@@ -23,6 +23,8 @@ import { TEXTS as CHILD } from '../src/texts/child.mjs';
 const HANGUL = /[\uAC00-\uD7A3\u3131-\u318E]/;
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), 'p443-' + p + '-'));
 const LANGS = ['ko', 'en'];
+// Claude Code가 Windows에서 hook 명령을 돌리는 sh(Git Bash). 없으면(그 밖 OS는 /bin/sh) 그 셸 확인은 건너뛴다
+const shOf = () => ['C:/Program Files/Git/bin/bash.exe', '/bin/sh'].find((p) => fs.existsSync(p)) || null;
 
 test('P443 ① 이어 가기 규칙은 판·하네스·OmO 하위 안내문에만(독립에는 없다)', () => {
   for (const lang of LANGS) {
@@ -54,6 +56,8 @@ test('P443 ② 하네스마다 안내문이 들어가는 길에 실린다', () =
       assert.ok(fs.readFileSync(r.systemPromptFile, 'utf8').includes(briefText(lang, 'resumeRule')));
       assert.equal(fs.readFileSync(r.compactNoticeFile, 'utf8'), briefText(lang, 'compactNotice') + '\n');
       assert.ok(r.compactNoticeFile.endsWith('/compact-notice.md'));
+      assert.ok(r.compactNoticeScript.endsWith('/compact-notice.mjs'));
+      assert.equal(fs.readFileSync(r.compactNoticeScript, 'utf8'), COMPACT_NOTICE_SCRIPT);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -61,12 +65,10 @@ test('P443 ② 하네스마다 안내문이 들어가는 길에 실린다', () =
 test('P443 ③ 세션 설정 파일의 압축 뒤 hook 꼴, 명령이 알림 글을 그대로 찍는다', () => {
   const dir = tmp('settings');
   try {
-    const notice = path.join(dir, 'notice dir', 'compact-notice.md'); // 빈칸이 든 자리
-    fs.mkdirSync(path.dirname(notice), { recursive: true });
-    fs.writeFileSync(notice, briefText('ko', 'compactNotice') + '\n');
+    const plug = writeBoardPlugin({ dir: path.join(dir, '판 데이터 dir', 'plugin'), lang: 'ko' }); // 빈칸과 한글이 든 자리
     const base = { hookUrl: 'http://127.0.0.1:1/hook', token: 't0k', sessionId: 's1' };
     const f1 = path.join(dir, 's1.json');
-    writeSessionSettings({ ...base, file: f1, compactNotice: { node: process.execPath, file: notice } });
+    writeSessionSettings({ ...base, file: f1, compactNotice: { node: process.execPath, script: plug.compactNoticeScript } });
     const s1 = JSON.parse(fs.readFileSync(f1, 'utf8'));
     assert.equal(s1.hooks.SessionStart.length, 1);
     const ss = s1.hooks.SessionStart[0];
@@ -75,10 +77,13 @@ test('P443 ③ 세션 설정 파일의 압축 뒤 hook 꼴, 명령이 알림 글
     assert.equal(ss.hooks[0].type, 'command');
     assert.equal(ss.hooks[0].timeout, 5);
     assert.ok(!ss.hooks[0].command.includes('\\'), '경로는 / 꼴');
+    assert.equal(ss.hooks[0].command, `"${process.execPath.replace(/\\/g, '/')}" "${plug.compactNoticeScript}"`, 'node와 스크립트, 늘 큰따옴표');
     for (const e of HOOK_EVENTS) if (e !== 'SessionStart') assert.equal(s1.hooks[e][0].hooks[0].type, 'http', e + ' http hook 그대로');
-    // 명령을 셸로 돌리면 알림 글이 그대로(창 없이, stdout으로)
-    const out = execSync(ss.hooks[0].command, { encoding: 'utf8', windowsHide: true });
-    assert.equal(out, briefText('ko', 'compactNotice') + '\n');
+    // 명령을 셸로 돌리면 알림 글이 바이트 그대로(창 없이, stdout으로). 기본 셸(Windows cmd)과 sh(Git Bash 등, 있으면) 둘 다
+    const want = briefText('ko', 'compactNotice') + '\n';
+    assert.equal(execSync(ss.hooks[0].command, { windowsHide: true }).toString('utf8'), want);
+    const sh = shOf();
+    if (sh) assert.equal(execFileSync(sh, ['-c', ss.hooks[0].command], { windowsHide: true }).toString('utf8'), want);
     // 알림이 없으면 SessionStart hook도 없다(옛 꼴 그대로)
     const f2 = path.join(dir, 's2.json');
     writeSessionSettings({ ...base, file: f2 });
@@ -86,7 +91,7 @@ test('P443 ③ 세션 설정 파일의 압축 뒤 hook 꼴, 명령이 알림 글
     assert.ok(!HOOK_EVENTS.includes('SessionStart') ? !('SessionStart' in s2.hooks) : s2.hooks.SessionStart[0].hooks[0].type === 'http');
     assert.equal(compactHook(null), null);
     assert.equal(compactHook({ node: process.execPath }), null);
-    assert.equal(compactHook({ file: notice }), null);
+    assert.equal(compactHook({ script: plug.compactNoticeScript }), null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -101,7 +106,7 @@ test('P443 ④ 사용자 설정은 건드리지 않는다: hook은 판이 세션
     fs.writeFileSync(user, before);
     process.env.HOME = home; process.env.USERPROFILE = home;
     const f = path.join(dir, 's.json');
-    writeSessionSettings({ file: f, hookUrl: 'http://127.0.0.1:1/hook', token: 't', sessionId: 's', compactNotice: { node: process.execPath, file: path.join(dir, 'n.md') } });
+    writeSessionSettings({ file: f, hookUrl: 'http://127.0.0.1:1/hook', token: 't', sessionId: 's', compactNotice: { node: process.execPath, script: path.join(dir, 'n.mjs') } });
     assert.equal(fs.readFileSync(user, 'utf8'), before);
     assert.deepEqual(fs.readdirSync(dir), ['s.json']);
     assert.deepEqual(fs.readdirSync(path.join(home, '.claude')), ['settings.json']);
@@ -112,12 +117,12 @@ test('P443 ④ 사용자 설정은 건드리지 않는다: hook은 판이 세션
 });
 
 test('P443 settingsExtra: 세션 언어의 알림 파일과 판의 node를 넘긴다(플러그인이 없으면 넘기지 않는다)', () => {
-  const b = { store: { branchRows: () => [] }, bus: new EventEmitter(), plugins: { ko: { compactNoticeFile: 'D:/x/plugin/compact-notice.md' }, en: { compactNoticeFile: 'D:/x/plugin/en/compact-notice.md' } } };
+  const b = { store: { branchRows: () => [] }, bus: new EventEmitter(), plugins: { ko: { compactNoticeScript: 'D:/x/plugin/compact-notice.mjs' }, en: { compactNoticeScript: 'D:/x/plugin/en/compact-notice.mjs' } } };
   const br = new Branch(b);
   br.allowRules = () => [];
   for (const lang of LANGS) {
     br.envFor = () => ({ ATRIUM_LANG: lang });
-    assert.deepEqual(br.settingsExtra('s').compactNotice, { node: process.execPath, file: b.plugins[lang].compactNoticeFile });
+    assert.deepEqual(br.settingsExtra('s').compactNotice, { node: process.execPath, script: b.plugins[lang].compactNoticeScript });
   }
   b.plugins = null;
   assert.ok(!('compactNotice' in br.settingsExtra('s')));

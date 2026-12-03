@@ -36,10 +36,11 @@ export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutS
 
 // P443: 압축 뒤 알림 hook(SessionStart, matcher compact). http hook은 SessionStart에서 부르지 않으므로 command다(E2 2.5).
 //   PostCompact command hook의 stdout은 대화 문맥에 들어가지 않고 SessionStart의 stdout은 들어간다(p443 측정, Claude Code 2.1.335).
-//   명령은 판의 node로 알림 파일을 읽어 그대로 찍는다(셸 따옴표만 쓴다. statusLine과 같은 꼴). node나 file이 없으면 null
+//   명령은 판의 node(백엔드를 돌리는 그 Node, process.execPath)로 판 플러그인 폴더의 compact-notice.mjs를 부른다. 그 스크립트가 옆 compact-notice.md를
+//   바이트 그대로 찍는다(node -e의 셸별 따옴표 차이를 피한다). 두 경로는 늘 큰따옴표로 감싼다(공백·한글 경로). node나 script가 없으면 null
 export function compactHook(o) {
-  if (!o || !o.node || !o.file) return null;
-  const command = `"${slash(o.node)}" -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8'))" "${slash(o.file)}"`;
+  if (!o || !o.node || !o.script) return null;
+  const command = `"${slash(o.node)}" "${slash(o.script)}"`;
   return { matcher: 'compact', hooks: [{ type: 'command', command, timeout: 5 }] };
 }
 
@@ -130,8 +131,12 @@ export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   fs.writeFileSync(promptFile, boardSystemPrompt(lang) + '\n');
   const compactNoticeFile = path.join(dir, 'compact-notice.md'); // P443: 압축 뒤 알림(compactHook이 읽는다)
   fs.writeFileSync(compactNoticeFile, briefText(lang, 'compactNotice') + '\n');
-  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile) };
+  const compactNoticeScript = path.join(dir, 'compact-notice.mjs'); // P443: compactHook이 부르는 스크립트(옆 알림 파일을 바이트 그대로 찍는다)
+  fs.writeFileSync(compactNoticeScript, COMPACT_NOTICE_SCRIPT);
+  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile), compactNoticeScript: slash(compactNoticeScript) };
 }
+// P443: 압축 뒤 알림 스크립트 글. 자기 자리(import.meta.url)의 옆 파일을 읽어 문자 변환 없이 stdout에 쓴다(UTF-8 그대로)
+export const COMPACT_NOTICE_SCRIPT = "import fs from 'node:fs';\nprocess.stdout.write(fs.readFileSync(new URL('./compact-notice.md', import.meta.url)));\n";
 // P115: Claude Code 밖 하네스에 주는 파일. binDir에 플러그인 bin/과 같은 명령(atrium, mtask)을 두고(그 세션의 PATH 앞에 둔다),
 // dir에 하네스와 상관없는 안내문 파일(harness-system-prompt.md)을 쓴다 → { binDir, promptFile }
 // P184: lib = { '<상대 경로>': 글 }이면 binDir/lib/ 아래에 쓴다(atrium 명령의 코드. 샌드박스 Codex가 판 코드 폴더를 읽지 못해도 되게)

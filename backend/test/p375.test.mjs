@@ -161,7 +161,7 @@ test('P375 장부 지킴: 안내문 해시가 바뀌었는데 장부에 줄이 �
   const changed = { ...cur, board: 'changed00000' };
   const p1 = ledgerProblems(changed);
   assert.equal(p1.length, 1);
-  assert.match(p1[0], /board cd7b[0-9a-f]+→changed00000/);
+  assert.match(p1[0], /board ec49[0-9a-f]+→changed00000/);
   assert.match(p1[0], /BRIEF_NEWS에 \{ id/);
   assert.match(p1[0], /BRIEF_LEDGER 끝에/);
   assert.match(p1[0], /quiet: '<알릴 것 없음 까닭 한 줄>'/);
