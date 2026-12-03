@@ -3824,4 +3824,8 @@ export default {
     sentClicked: 'Sent to @{name}, the session you clicked.',
     noneInView: 'No session in view to send to. Move one to the middle of the board or start with @name.',
   },
+  // P439: held answers line at the top of the to-do list (an answered card disappears; answers not yet sent gather here)
+  p439: {
+    waitingN: '{n} answers not sent to the session yet',
+  },
 };

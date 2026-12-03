@@ -1,7 +1,7 @@
 // P331: 세션 맵(I6, MissionLineage.jsx)의 할 일 배지와 그 자리 답하기 미니 창의 셈(순수 함수, 단위 시험 app/test/p331-lib.test.mjs).
 // - 배지: 세션 카드 왼쪽 위(오른쪽 위는 작업 완료 꼬리표). 수는 할 일 알약이 세는 것과 같은 기준(미룬 카드 뺌, 목표 레인 사용자 항목 더함).
 // - 미니 창: 카드를 한 번 누르면 명령줄 태그(지금 그대로)와 함께, 그 세션에 열린 할 일이 있으면 카드 옆에 뜬다. 할 일 목록 카드(Decisions.jsx)를 그대로 쓴다.
-import { activeCards, keepsStub, stubState } from './decisions.js';
+import { activeCards } from './decisions.js';
 
 // 세션의 열린 할 일 수: 결정·실행·확인 카드 중 미루지 않은 것 + 그 세션이 관리하는 목표 레인의 사용자 항목(planN, lib/plans.js planCountFor)
 export function todoCount(decisions, sessionId, planN = 0) {
@@ -19,15 +19,11 @@ export function todoItems(decisions, planList, sessionId) {
   return [...ds, ...ps];
 }
 
-// P438: 창에 붙잡힌 답의 자리표를 끼운다(그 세션, 목록에 없는 카드, 단추가 있거나 되돌리는 중인 것만). 결정 카드 사이에 오래 기다린 것 먼저, 레인 카드는 뒤.
-//   key는 카드와 같다(d:<id>) → 답한 카드 자리에 자리표가 남아 창이 닫히지 않고, 되돌려 카드가 돌아오면 같은 key로 카드가 보인다. { key, d, gone }
-export function withHeldStubs(items, gone, held, sessionId) {
-  const xs = items || [];
-  const live = new Set(xs.filter((x) => x.d).map((x) => x.d.id));
-  const stubs = (gone || []).filter((g) => g && g.d && g.d.sessionId === sessionId && !live.has(g.d.id) && (keepsStub(g, held) || stubState(g, held) === 'undoing')).map((g) => ({ key: `d:${g.d.id}`, d: g.d, gone: g }));
-  if (!stubs.length) return xs;
-  const ds = [...xs.filter((x) => x.d), ...stubs].sort((a, b) => (a.d.createdAt || 0) - (b.d.createdAt || 0) || a.d.id - b.d.id);
-  return [...ds, ...xs.filter((x) => !x.d)];
+// P439: 창이 보일 카드 key. 보던 카드(key)가 남아 있으면 그것, 빠졌어도 그 세션에 붙잡힌 답 줄이 있으면(hasHeld) 남은 첫 카드, 아니면 null(카드 없음)
+export function popKey(items, key, hasHeld = false) {
+  const k = todoAfter(items, key);
+  if (k != null || !hasHeld) return k;
+  return items && items.length ? items[0].key : null;
 }
 
 // 한 번 누르기가 창을 여는가: 열린 할 일이 있고, 끌기 뒤 누르기·더블클릭의 둘째 누르기·태그를 빼는 누르기가 아닐 때
