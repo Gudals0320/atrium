@@ -414,7 +414,7 @@ test('P116·P129·P132 플러그인: 이름 atrium(스킬 atrium:atrium). 남은
   // 옛 이름 폴더가 없던 판에는 만들지 않는다
   const d2 = tmp();
   writeBoardPlugin({ dir: d2, skills: { atrium: boardSkill() } });
-  assert.deepEqual(fs.readdirSync(d2).filter((x) => !x.endsWith('.md')), ['atrium']);
+  assert.deepEqual(fs.readdirSync(d2).filter((x) => !/\.(md|mjs)$/.test(x)), ['atrium']); // 판 파일(안내문·P443 압축 알림 스크립트)은 빼고 폴더만
 });
 
 // ---------- 연결 기록: hook 없는 세션의 target_done은 판이 화면에서 고른 답이 온 뒤 ----------

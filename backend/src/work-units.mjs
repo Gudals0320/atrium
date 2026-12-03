@@ -19,6 +19,8 @@ import path from 'node:path';
 import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
 import { LaneWork } from './lane-work.mjs'; // P500: 레인 항목 ↔ 일 단위
 import { fixTail } from './merger.mjs'; // P510: 고칠 것 일 머리 한 마디
+import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs'; // P443: 진행 메모 폴더(git 밖)
+import { gitTop, slash } from './launch.mjs'; // P443: 진행 메모 자리 = 작업 폴더의 git 뿌리
 
 // P216: 에이전트만 끝나고 셸 패널이 남은 것을 멈춤(exited)으로 보는가. 판이 끄라고 한 것(잠재우기·끄기·child-kill·옮기기·다시 띄우기: normal),
 //   사람이 끝낸 것(/exit·Ctrl+C·종료 코드 0·130: user), 신뢰 거부(trust_declined), 터미널 서버가 꺼짐(terminal_stopped, 판이 되살린다)은 아니다.
@@ -445,7 +447,23 @@ export class WorkUnits {
     const u = st.getUnit(tr.unitId);
     const lane = this.laneTry('item', () => this.lanes.itemView(u.id), null); // P500: 맡은 레인 항목
     const brief = this.briefView(u.origin === 'merge_fix' && u.meta && u.meta.mergeFix ? st.getUnit(u.meta.mergeFix.first) || u : u); // P510: 지시서 기록(고칠 것 일이면 처음 일의 것)
-    return { item: { id: u.id, from: this.nameOf(u.from), origin: u.origin, spec: u.spec, createdAt: u.createdAt, startedAt: tr.startedAt, tries: st.triesOfUnit(u.id).length, stopReason: tr.stopReason, ...(lane ? { lane } : {}), ...(brief ? { brief } : {}) }, queued };
+    const progress = this.progressOf(caller, u); // P443: 진행 메모 자리
+    return { item: { id: u.id, from: this.nameOf(u.from), origin: u.origin, spec: u.spec, createdAt: u.createdAt, startedAt: tr.startedAt, tries: st.triesOfUnit(u.id).length, stopReason: tr.stopReason, ...(lane ? { lane } : {}), ...(brief ? { brief } : {}), ...(progress ? { progress } : {}) }, queued };
+  }
+  // P443: 하위 워커의 진행 메모 자리 = 그 세션 작업 폴더의 git 뿌리(없으면 작업 폴더)/.atrium/progress/<워커>-<일>.md.
+  //   워커의 트리 안(워크트리 세션은 주 체크아웃에 쓰지 못할 수 있다)이고 .atrium/은 git 밖(ensureAtriumDir). 판은 폴더만 만들고 파일은 워커가 쓴다.
+  //   일이 기록 파일을 정했으면 그것이 먼저다(안내문 resumeRule). 고칠 것 일(merge_fix)은 처음 일의 메모를 잇는다
+  //   make false(atrium items: 맡긴 쪽이 보기만)면 폴더를 만들지 않는다
+  progressOf(s, u, { make = true } = {}) {
+    const cwd = (s && s.rt && s.rt.cwd) || (s && s.cwd) || null;
+    if (!cwd || !u) return null;
+    const first = u.origin === 'merge_fix' && u.meta && u.meta.mergeFix && u.meta.mergeFix.first ? u.meta.mergeFix.first : u.id;
+    const top = gitTop(cwd);
+    const root = top || cwd;
+    const dir = path.join(root, ATRIUM_DIR, 'progress');
+    if (make) try { if (top) ensureAtriumDir(root); fs.mkdirSync(dir, { recursive: true }); } catch (e) { this.b.log && this.b.log('progress dir error', e.message); }
+    const file = path.join(dir, recordFolder(this.nameOf(s.sessionId), first) + '.md');
+    return { path: slash(file), exists: fs.existsSync(file) };
   }
   items(caller, o = {}) {
     const st = this.store();
@@ -457,6 +475,7 @@ export class WorkUnits {
         queued: !tr && u.status === 'open', result: tr ? tr.result : null, text: tr && tr.doneText ? clip(tr.doneText, 1500) : null, stopReason: tr ? tr.stopReason : null, claimedBy: tr ? tr.claimedBy : null,
         ...(u.records ? { records: { dir: u.records.dir, files: u.records.files.map((f) => f.name) } } : {}), // P334
         ...((x) => (x ? { brief: x } : {}))(this.briefView(u)), // P510: 지시서 기록
+        ...(u.status === 'open' && u.to ? ((x) => (x ? { progress: x.path } : {}))(this.progressOf(this.b.sessions && this.b.sessions.get(u.to), u, { make: false })) : {}), // P443: 하위의 진행 메모 자리(열린 일만)
         ...(this.b.merger ? { merge: this.b.merger.itemMerge(u) } : {}) }; // P267: 합치기 상태(queued·merging·merged·failed·cancelled). P510: fixing·held
     });
     return { items: rows, open: rows.filter((r) => r.status === 'open').length };

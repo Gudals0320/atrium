@@ -147,7 +147,7 @@ test('P334 merger 정리 줄에 기록', () => { // P421: 옛 한국어 글은 l
 test('P334 안내문 한 줄: 판 안내·하네스 안내·일 머리·스킬·계약', () => {
   assert.ok(RECORD_RULE.length < limitOf('p334-record'), RECORD_RULE.length);
   assert.ok(BOARD_SYSTEM_PROMPT.includes(RECORD_RULE));
-  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9, '줄 수 그대로');
+  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 10, '줄 수 그대로(P443: 이어 가기 한 줄)');
   assert.ok(HARNESS_PROMPT.includes('--record <파일>') && !HARNESS_PROMPT.includes('\n') && !HARNESS_PROMPT.includes('"'));
   const h = unitHeader({ parent: 'lead', unitId: 'u1' });
   assert.ok(h.split('\n')[1].endsWith(RECORD_TAIL)); assert.equal(h.split('\n').length, 3);

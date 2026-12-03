@@ -26,7 +26,7 @@ test('P368 know 안내: 시작할 때 한 번, 막히면 다시(두 꼴 모두).
 test('P368 맡기는 쪽: 판 안내문은 맡기기 줄 안에, 하네스 안내문·짧은 help·스킬에 있고 자체 오케스트레이션에는 없다', () => {
   assert.match(KNOW_HINT_RULE, /하위에게 맡기기 전에 그 일이 건드릴 부분을 `atrium know`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트로 적는다/);
   const lines = BOARD_SYSTEM_PROMPT.split('\n');
-  assert.equal(lines.length, 9, '판 안내문 줄 수는 그대로');
+  assert.equal(lines.length, 10, '판 안내문 줄 수는 그대로(P443: 이어 가기 한 줄)');
   assert.ok(lines[0].includes(KNOW_RULE));
   assert.ok(lines[1].startsWith('다른 에이전트에게 일을 맡길 때는') && lines[1].includes(KNOW_HINT_RULE), '맡기기 안내 줄 안');
   assert.ok(HARNESS_PROMPT.includes(KNOW_RULE_PLAIN) && HARNESS_PROMPT.includes(KNOW_HINT_RULE));

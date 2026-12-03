@@ -379,7 +379,13 @@ export class Branch {
   allowRules() { return [...branchAllow(), uploadsReadRule(this.b.cfg.dataDir)]; } // P162: 업로드 자리(붙여 넣은 그림) 읽기
   // writeSessionSettings에 더할 값
   // P211: statusLine(판의 상태 줄 명령, 구독 사용량)
-  settingsExtra(sessionId) { const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null; return { env: this.envFor(sessionId), allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}) }; }
+  // P443: compactNotice(압축 뒤 알림 hook): 세션 언어의 판 플러그인 알림 파일과 판의 node
+  settingsExtra(sessionId) {
+    const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null;
+    const env = this.envFor(sessionId);
+    const cn = this.b.plugins && this.b.plugins[env.ATRIUM_LANG] && this.b.plugins[env.ATRIUM_LANG].compactNoticeScript;
+    return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, script: cn } } : {}) };
+  }
   // writeBoardPlugin에 더할 것: 일 맡기기 스킬, atrium 명령(별칭 mtask)
   // P36: atrium 스킬과 옛 이름 delegate(같은 글)
   // P418: lang은 그 플러그인의 언어(판은 en·ko 두 벌을 쓴다)

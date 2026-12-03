@@ -459,6 +459,7 @@ async function unitVerb(cmd) {
     say(T('itemHead', { id: it.id, from: it.from, origin: it.origin, ago: ago(it.startedAt, Date.now()), q: x.queued }));
     for (const l of it.lane || []) say(T('itemLane', { no: l.no ?? '?', name: l.name ?? T('laneGone'), items: l.items.map((i) => `${i.id}${i.gone ? T('itemGone') : ` "${i.text}"${i.done ? T('itemChecked') : ''}`}`).join(' · ') })); // P500
     if (it.brief) say(T('itemBrief', { path: it.brief.path, n: it.brief.followups, dir: it.brief.dir })); // P510
+    if (it.progress) say(T('itemProgress', { path: it.progress.path, exists: it.progress.exists })); // P443: 진행 메모 자리
     say(T('itemTask')); say(it.spec.replace(/\s+$/, '')); say('---');
     say(T('itemEnd'));
     return;
@@ -469,6 +470,7 @@ async function unitVerb(cmd) {
     say(`  ${it.id} → @${it.to || '?'} · ${it.queued ? T('itemsQueued') : it.status}${it.result ? ` · ${it.result}` : ''}${it.stopReason && it.status === 'open' ? T('itemsStop', { r: it.stopReason }) : ''} · ${ago(it.createdAt, Date.now())} · "${it.spec}"`);
     if (it.text) say(T('itemsReport', { text: it.text.replace(/\s+/g, ' ').slice(0, 400) }));
     if (it.brief) say(T('itemsBrief', { path: it.brief.path, n: it.brief.followups })); // P510
+    if (it.progress) say(T('itemsProgress', { path: it.progress })); // P443
     if (it.merge) { // P267. P510: fixing·held
       const st = ['queued', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held'].includes(it.merge.state) ? T('ms.' + it.merge.state, { unit: it.merge.unit }) : it.merge.state;
       say(T('itemsMerge', { state: st, rest: `${it.merge.check ? T('itemsCheck', { round: it.merge.check.round, rounds: it.merge.check.rounds }) : ''}${it.merge.merger ? ` · @${it.merge.merger}` : ''}${it.merge.hash ? ` · ${String(it.merge.hash).slice(0, 9)}` : ''}` }));
