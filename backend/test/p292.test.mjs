@@ -375,7 +375,7 @@ test('P292 안내: 계약 8과 todo 동사, 허용 규칙, 판·하네스 안내
   assert.ok(ATRIUM_ALLOW.includes('Bash(atrium todo *)')); assert.ok(ATRIUM_ALLOW.includes('PowerShell(atrium todo *)'));
   const lines = BOARD_SYSTEM_PROMPT.split('\n').filter((l) => l.includes('atrium todo'));
   assert.equal(lines.length, 1); assert.match(lines[0], /atrium ask/, '결정 카드 줄에 더했다');
-  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9);
+  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 10); // P443: 이어 가기 한 줄
   assert.match(HARNESS_PROMPT, /atrium todo/); assert.doesNotMatch(HARNESS_PROMPT, /["\n]/);
   assert.match(boardSkill(), /## 사람에게 넘기기\(할 일 목록\)/); assert.match(boardSkill(), /--later/);
   assert.match(shortHelp(), /atrium todo/);

@@ -34,6 +34,8 @@ export const BRIEF_NEWS = [
   { id: 'schedule', orch: false, needs: ['schedule'], since: Date.parse('2026-11-29T12:00:00+09:00') /* P396을 시작한 때 */, line: briefText('ko', 'news.schedule') },
   // P416(사용자 결정 2026-12-01): 판 알림 머리는 언어와 상관없이 [Atrium]. 그 전에 띄운 세션의 안내문은 [Atrium 보드]만 말하므로 한 번 알린다(모든 안내문 꼴에 있다)
   { id: 'atrium-prefix', since: Date.parse('2026-12-01T12:00:00+09:00') /* P416을 시작한 때 */, line: briefText('ko', 'news.atrium-prefix') },
+  // P443(사용자 결정 2026-12-03, 결정 카드 #1067): 하위 워커는 단계마다 커밋하고 진행 메모에 덧붙이며 압축·다시 시작 뒤 메모·git log·git diff부터. 모든 안내문 꼴(판·하네스·자체 오케스트레이션 하위)에 있다. 진행 메모 자리를 `atrium item`이 말하므로 item을 쓸 수 있는 세션에만, 자체 오케스트레이션은 하위(scope sub)에만(독립 안내문에는 없다)
+  { id: 'resume', needs: ['item'], scope: 'sub', since: Date.parse('2026-12-03T12:00:00+09:00') /* P443을 시작한 때 */, line: briefText('ko', 'news.resume') },
 ];
 export const NEWS_IDS = BRIEF_NEWS.map((n) => n.id);
 // 그 판이 모르는 새 안내(id 목록)
@@ -45,6 +47,7 @@ export function newsFits(id, s, perm = null) {
   const n = BRIEF_NEWS.find((x) => x.id === id);
   if (!n) return false;
   if (n.orch === false && s && s.orch && (s.orch.on ?? true)) return false;
+  if (n.scope && s && s.orch && (s.orch.on ?? true) && perm && perm.scope && perm.scope !== n.scope) return false; // P443: 자체 오케스트레이션은 그 관계의 안내문에 있는 안내만
   const allowed = perm && perm.allowed;
   return !(n.needs && allowed && !n.needs.every((v) => allowed.includes(v)));
 }
@@ -68,6 +71,7 @@ export const BRIEF_LEDGER = [
   { by: 'P416', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '47463a94cd88', 'orch-sub-plain': 'eb2de36858dc', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417' }, news: ['atrium-prefix'] }, // 판 알림 머리 [Atrium](옛 머리도 같다)
   { by: 'P418', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '47463a94cd88', 'orch-sub-plain': 'eb2de36858dc', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '602e6cabebd6', 'harness-en': 'e3f23a0cf7c9', 'orch-sub-en': '991ef4afa9e0', 'orch-sub-plain-en': '06666ea6bd42', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, quiet: 'en 안내문 꼴을 더했다(ko 글은 그대로, en 세션은 띄울 때 그 판의 안내를 다 안다)' }, // 판 언어 en 세션의 안내문·스킬
   { by: 'P441', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '489cb6844f9e', 'orch-sub-plain': '0daabcbf4a3f', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '602e6cabebd6', 'harness-en': 'e3f23a0cf7c9', 'orch-sub-en': '3e9d2909db33', 'orch-sub-plain-en': '7045029bf900', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, quiet: 'P441: one sentence in the OmO sub prompt to ask the parent one way only (the ask-parent news already tells running sessions to ask the parent)' }, // 질문 창과 atrium prompt 두 길로 같은 물음을 보내지 않기
+  { by: 'P443', hashes: { board: 'cd7b311fa28c', harness: '8777fd655e16', 'orch-sub': '047a1a8befdf', 'orch-sub-plain': '87dd9bc30c77', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '6a642d515bd4', 'harness-en': '0b1d6b0e5370', 'orch-sub-en': 'cb3d1257a910', 'orch-sub-plain-en': '447094764400', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, news: ['resume'] }, // 하위 워커 이어 가기 한 줄(resumeRule: 판·하네스·자체 오케스트레이션 하위)
 ];
 // P375: 장부 지킴(p375 시험). 지금 안내문 해시가 끝 줄과 다르거나 줄이 어긋나면 고칠 것을 말하는 글 목록([]면 됨)
 export function ledgerProblems(current = briefHashes(), ledger = BRIEF_LEDGER, { news = BRIEF_NEWS, verbs = VERB_NAMES } = {}) {

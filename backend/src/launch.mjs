@@ -17,7 +17,8 @@ export const slash = (p) => path.resolve(p).split(path.sep).join('/');
 // P189·P241: amp는 세션 설정에 더할 칸: { deny: [규칙], hooks: { <이벤트>: { timeout, onFailure? } }, permissions }(옛 rig 역할이 썼다. P269에 rig를 걷어 판은 넘기지 않는다).
 //   deny는 permissions.deny로, hooks는 그 이벤트의 hook 시간 제한으로 들어간다. 없으면 지금과 같다
 // P211: statusLine은 판의 상태 줄 명령(usage.mjs claudeStatusLine: 사용량을 판에 알리고 사용자 상태 줄을 이어 부른다). 없으면 넣지 않는다
-export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutSec = 2, env = null, allow = [], settings: more = null, amp = null, statusLine = null }) {
+// P443: compactNotice { node, file }면 압축 뒤 SessionStart(matcher compact) command hook이 그 파일 글을 한 번 대화에 넣는다(compactHook). 없으면 넣지 않는다
+export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutSec = 2, env = null, allow = [], settings: more = null, amp = null, statusLine = null, compactNotice = null }) {
   const hook = { type: 'http', url: hookUrl, timeout: timeoutSec, headers: { Authorization: `Bearer ${token}`, 'X-MT-Session': sessionId } };
   const hookOf = (e) => { const a = amp && amp.hooks && amp.hooks[e]; return a ? { ...hook, timeout: a.timeout, ...(a.onFailure ? { onFailure: a.onFailure } : {}) } : hook; };
   const settings = { ...(more || {}), hooks: Object.fromEntries(HOOK_EVENTS.map((e) => [e, [{ hooks: [hookOf(e)] }]])) };
@@ -26,9 +27,20 @@ export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutS
   if (amp && amp.deny && amp.deny.length) settings.permissions = { ...(settings.permissions || {}), deny: [...amp.deny] };
   if (amp && amp.permissions && Object.keys(amp.permissions).length) settings.permissions = { ...(settings.permissions || {}), ...amp.permissions };  if (env && Object.keys(env).length) settings.env = env;
   if (statusLine) settings.statusLine = statusLine;
+  const ch = compactHook(compactNotice);
+  if (ch) settings.hooks.SessionStart = [ch];
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
   return slash(file);
+}
+
+// P443: 압축 뒤 알림 hook(SessionStart, matcher compact). http hook은 SessionStart에서 부르지 않으므로 command다(E2 2.5).
+//   PostCompact command hook의 stdout은 대화 문맥에 들어가지 않고 SessionStart의 stdout은 들어간다(p443 측정, Claude Code 2.1.335).
+//   명령은 판의 node로 알림 파일을 읽어 그대로 찍는다(셸 따옴표만 쓴다. statusLine과 같은 꼴). node나 file이 없으면 null
+export function compactHook(o) {
+  if (!o || !o.node || !o.file) return null;
+  const command = `"${slash(o.node)}" -e "process.stdout.write(require('fs').readFileSync(process.argv[1],'utf8'))" "${slash(o.file)}"`;
+  return { matcher: 'compact', hooks: [{ type: 'command', command, timeout: 5 }] };
 }
 
 // P258: 옛 세션 설정 파일(HOOK_EVENTS가 늘기 전에 쓴 것, 예: P173 전에 띄운 세션에는 PreCompact·PostCompact가 없다)에 빠진 판 hook을 채운다.
@@ -116,7 +128,9 @@ export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   for (const old of OLD_PLUGIN_NAMES) { const r = path.join(dir, old); if (fs.existsSync(r)) writePluginAt(r, old, { skills, bin, lang }); }
   const promptFile = path.join(dir, 'board-system-prompt.md');
   fs.writeFileSync(promptFile, boardSystemPrompt(lang) + '\n');
-  return { pluginDir: slash(root), systemPromptFile: slash(promptFile) };
+  const compactNoticeFile = path.join(dir, 'compact-notice.md'); // P443: 압축 뒤 알림(compactHook이 읽는다)
+  fs.writeFileSync(compactNoticeFile, briefText(lang, 'compactNotice') + '\n');
+  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile) };
 }
 // P115: Claude Code 밖 하네스에 주는 파일. binDir에 플러그인 bin/과 같은 명령(atrium, mtask)을 두고(그 세션의 PATH 앞에 둔다),
 // dir에 하네스와 상관없는 안내문 파일(harness-system-prompt.md)을 쓴다 → { binDir, promptFile }
