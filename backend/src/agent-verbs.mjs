@@ -32,6 +32,15 @@ const ANSWER_GRACE_MS = 5000; // 턴이 끝난 뒤 답(Stop hook, 화면 답)이
 const LONG_REASONS = new Set(['working', 'waiting', 'trust_wait', 'user_typing', 'draft']);
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// P440: atrium prompt --ttl <기간>(1분~7일). 이 때까지 판 대기열에서 못 들어가면 cancelled 'ttl', 보낸 세션에 판 알림(senderLost)
+export const TTL_MIN_MS = 60000;
+export const TTL_MAX_MS = 7 * 86400000;
+export function parseTtl(v) {
+  const m = /^\s*(\d+)\s*(s|m|h|d)\s*$/i.exec(String(v ?? ''));
+  if (!m) return null;
+  const ms = Number(m[1]) * { s: 1000, m: 60000, h: 3600000, d: 86400000 }[m[2].toLowerCase()];
+  return ms >= TTL_MIN_MS && ms <= TTL_MAX_MS ? ms : null;
+}
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
 const clamp = (n, lo, hi, dflt) => { const v = Number(n); return Number.isFinite(v) && v > 0 ? Math.min(Math.max(Math.round(v), lo), hi) : dflt; };
 // 부른 명령이 답을 받기 전에 끊겼는가(셸 도구의 시간 제한 등). 끊겼으면 기다리기를 그만둔다
@@ -191,6 +200,14 @@ export class AgentVerbs {
     if (o.steer) o = { ...o, now: true };
     const lang = this.langOf(caller); // P419
     if (o.now && o.wait) throw apiError('bad_request', tb(lang, 'avNowWait'));
+    if (o.replace != null) return this.replacePrompt(caller, o, res, lang); // P440: 대기 중인 내 글 바꾸기(·--steer로 지금 턴에)
+    // P440: --ttl. 새 일의 첫 지시(일 머리)·스티어링에는 걸지 않는다(일 머리를 거두면 일이 열린 채 남는다, peer 결정 2026-12-03)
+    let ttlMs = null;
+    if (o.ttl != null) {
+      ttlMs = parseTtl(o.ttl);
+      if (ttlMs == null) throw apiError('bad_request', tb(lang, 'avTtlBad', { v: o.ttl }));
+      if (o.now || o.wait) throw apiError('bad_request', tb(lang, 'avTtlMode'));
+    }
     const t = this.target(caller, o.name);
     const text = o.text == null ? '' : String(o.text);
     if (!text.trim()) throw apiError('bad_request', tb(lang, 'avNoText'));
@@ -199,6 +216,7 @@ export class AgentVerbs {
     // P180: 일 하위에게 가는 글은 일 단위(머리를 붙인다). 자기에게서 열린 시도를 가진 하위에게는 이어지는 지시(보통 글). --now·동료·독립은 옛 그대로
     const U = this.units();
     const plan = U ? U.plan(caller, t, { now: !!o.now }) : { kind: 'plain' };
+    if (ttlMs != null && plan.kind === 'unit') throw apiError('bad_request', tb(lang, 'avTtlUnit', { name: shownName(t) || t.name })); // P440
     let made = null;
     // P500: --item(레인 항목으로 맡김). 일이 만들어지거나 열린 일에 붙는 글에만. 못 고르면 보내지 않고 거절한다
     let lane = null;
@@ -217,7 +235,8 @@ export class AgentVerbs {
     if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
     if (made && made.held) return this.heldPrompt(caller, t, made, o, res, woke);
     const held = !made && plan.kind === 'followup' && o.now && !o.raw ? U.steerHeld(plan.tryRow, text) : null; // P380: --raw는 머리 전달 뒤에 붙이지 않는다(맨 앞이어야 한다) // P369: 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다(일은 한 번만 들어간다)
-    const d = made ? made.d : held || b.queue.enqueue(t.sessionId, text, { ...(o.now ? { typeNow: true, aside: true } : {}), ...(o.raw ? { raw: true } : {}), origin: { kind: 'agent', session: caller.sessionId } }); // B1 규칙(대기열이 줄바꿈을 LF로 맞춘다). 잠든 세션이면 대기열이 판의 깨우기를 부른다
+    const earlier = this.earlierOf(caller, t); // P440: 같은 받는 쪽에 앞서 보내 아직 대기열인 내 글(넣기 전에 센다)
+    const d = made ? made.d : held || b.queue.enqueue(t.sessionId, text, { ...(o.now ? { typeNow: true, aside: true } : {}), ...(o.raw ? { raw: true } : {}), ...(ttlMs != null ? { expiresAt: Date.now() + ttlMs } : {}), origin: { kind: 'agent', session: caller.sessionId } }); // B1 규칙(대기열이 줄바꿈을 LF로 맞춘다). 잠든 세션이면 대기열이 판의 깨우기를 부른다
     if (plan.kind === 'followup') U.noteFollowup(plan.tryRow, caller, d.deliveryId, { now: !!o.now, text }); // P510: 지시서 폴더가 있으면 followups.md에
     if (U && U.stops) U.stops.notePrompt(caller.sessionId, t.sessionId); // P281: 받는 쪽 대기열에 들어간 글(부모에게 묻고 쉬면 멈춤을 알리지 않는다)
     const unitOut = made ? { id: made.unit.id, kind: 'new', held: false, ...(lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) } : plan.kind === 'followup' ? { id: plan.unit.id, kind: 'followup', ...(held ? { joined: true } : {}), ...(lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) } : null; // P500: lane // P369: joined = 대기열의 머리 전달에 붙였다
@@ -232,7 +251,7 @@ export class AgentVerbs {
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(o.raw ? { raw: true } : {}), woke });
     if (woke && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(t, `atrium:${caller.name}`).catch(() => {}); // 대기열도 깨우지만 여기서 먼저 부른다(같은 깨우기로 묶인다)
     b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
-    const out = { ...this.head(t), deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)) };
+    const out = { ...this.head(t), deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}) }; // P440: earlier, expiresAt
     if (o.wait) {
       const turn = await this.waitTurn(caller, t, { deliveryId: d.deliveryId, timeoutMs: o.timeoutMs, res });
       const row = b.store.getDelivery(d.deliveryId) || {};
@@ -242,8 +261,105 @@ export class AgentVerbs {
     // P143: how — typed(일하는 중이라 Claude Code 대기 메시지로 넣음) | queue(판 대기열: 바로 들어갔거나 차례를 기다림). --now일 때만
     const how = o.now ? (d.typed && row.status !== 'queued' ? 'typed' : 'queue') : undefined;
     const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
-    return { ...out, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
+    const busy = o.now && (t.kind || 'claude') === 'omo' && t.rt && t.rt.turn && t.rt.turn.startedAt && !(t.rt.turn.endedAt >= t.rt.turn.startedAt) ? { busyMs: Date.now() - t.rt.turn.startedAt } : {}; // P440: OmO 스티어링은 도는 도구 호출 뒤에 읽는다. 받는 쪽이 몇 분째 일하는지
+    return { ...out, ...busy, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw }, turn: null };
   }
+  // ---------- P440: 보낸 글 거두기·바꾸기(사람 제안 1, 카드 #1040 뒤 리드 go) ----------
+  // 같은 받는 쪽에 앞서 보내 아직 판 대기열인 내 에이전트 글 → [{ deliveryId, ageMs, reason, head, text }]. 저절로 대체하지 않고 보낸 쪽에 알린다(리드 결정)
+  earlierOf(caller, t, now = Date.now()) {
+    const b = this.b;
+    if (!b.queue || typeof b.queue.list !== 'function') return [];
+    return b.queue.list(t.sessionId).filter((x) => x.status === 'queued' && x.origin === 'agent' && x.fromSession === caller.sessionId)
+      .map((x) => ({ deliveryId: x.deliveryId, ageMs: now - x.createdAt, reason: x.reason ?? null, ...(this.headTry(x.deliveryId) ? { head: true } : {}), text: clip(String(x.text || '').split('\n').find((l) => l.trim() && !l.startsWith('[Atrium')) || '', 60) }));
+  }
+  // 이 전달이 일의 첫 지시(일 머리)인가: work-units dispatch가 시도를 열며 넣은 전달(unit_tries.delivery_id)
+  headTry(id) { try { return this.b.store.tryByDelivery ? this.b.store.tryByDelivery(id) : null; } catch { return null; } }
+  // 거두거나 바꿀 수 있는 내 글인가. 판이 만든 글(병합 일·고칠 것·레인 깨우기·done 알림·판 알림, origin board)·사람 글·남의 글·일 머리는 거절한다(peer 결정 2026-12-03)
+  ownedDelivery(caller, id, lang, t = null) {
+    const b = this.b;
+    const key = String(id ?? '').trim();
+    if (!key) throw apiError('bad_request', tb(lang, 'avIdNeed'));
+    const row = (b.queue.items && b.queue.items.get(key)) || b.store.getDelivery(key);
+    if (!row) throw apiError('not_found', tb(lang, 'avIdNone', { id: key }));
+    if (row.origin !== 'agent' || row.fromSession !== caller.sessionId) throw apiError('not_yours', tb(lang, 'avIdNotYours', { id: key }));
+    if (t && row.sessionId !== t.sessionId) { const o = b.sessions.get(row.sessionId); throw apiError('bad_request', tb(lang, 'avIdOther', { id: key, name: o ? shownName(o) || o.name : String(row.sessionId).slice(0, 8) })); }
+    const tr = this.headTry(key);
+    if (tr) throw apiError('unit_head', tb(lang, 'avIdHead', { id: key, unit: tr.unitId }));
+    return row;
+  }
+  // atrium prompt <이름> ["<새 글>"] --replace <ID> [--steer]: 대기 중이면 글만 바꾸고 차례는 그대로(queue.update), --steer면 그 글을 지금 턴에(queue.sendNow).
+  //   이미 들어간 글은 already_sent와 그 상태. 사람이 창에서 고치는 중이면 editing. --wait·--raw·--item·--brief·--ttl과 함께 쓰지 않는다
+  async replacePrompt(caller, o, res, lang) {
+    const b = this.b;
+    if (o.wait || o.raw || o.items != null || o.brief != null || o.ttl != null) throw apiError('bad_request', tb(lang, 'avReplaceOnly'));
+    const t = this.target(caller, o.name);
+    const id = String(o.replace ?? '').trim();
+    const row = this.ownedDelivery(caller, id, lang, t);
+    const text = o.text == null ? '' : String(o.text);
+    if (!text.trim() && !o.now) throw apiError('bad_request', tb(lang, 'avReplaceWhat'));
+    const live = b.queue.items && b.queue.items.get(id);
+    if (!live || live.status !== 'queued') throw apiError('already_sent', tb(lang, 'avIdSent', { id, st: `${row.status}${row.reason ? ': ' + row.reason : ''}` }), { status: row.status });
+    if (live.editing) throw apiError('editing', tb(lang, 'avIdEditing', { id }));
+    if (text.trim()) {
+      if (text.length > TEXT_MAX) throw apiError('bad_request', tb(lang, 'avTooLong', { n: text.length, max: TEXT_MAX }));
+      checkAgentText(text, 'message', lang);
+      try { b.queue.update(id, text, { by: caller.name }); } catch (e) { throw apiError(e.code === 'already_sent' ? 'already_sent' : 'bad_request', tb(lang, 'avIdSent', { id, st: e.message })); }
+    }
+    if (o.now) { try { b.queue.sendNow(id); } catch (e) { throw apiError(e.code || 'bad_request', e.code === 'cannot_steer' ? tb(lang, 'avIdNoSteer', { name: shownName(t) || t.name }) : e.message); } }
+    const p = this.pendingLinks.get(id); if (p && text.trim()) p.text = text;
+    const l = this.link(caller, t);
+    b.linkEvent(l, 'prompt', text.trim() ? text : live.text, { via: 'atrium', deliveryId: id, replace: true, ...(o.now ? { now: true } : {}) });
+    this.noteSent(caller, t, id);
+    b.store.addEvent(caller.sessionId, 'atrium_replace', { target: t.name, sessionId: t.sessionId, deliveryId: id, chars: text.length, ...(o.now ? { now: true } : {}) });
+    b.log(`atrium prompt --replace ${caller.name} → ${t.name} (${id}${text.trim() ? ', text' : ''}${o.now ? ', steer' : ''})`);
+    const row2 = await this.settle(id, res);
+    return { ...this.head(t), deliveryId: id, replaced: true, woke: false, tag: null, unit: null, next: verbLines(t.name, lang), state: this.state(t), delivery: { status: row2.status, reason: row2.reason ?? null, ...(o.now ? { how: live.typed && row2.status !== 'queued' ? 'typed' : 'queue' } : {}) }, turn: null };
+  }
+  // atrium cancel <ID>: 내가 보낸, 아직 들어가지 않은 에이전트 글을 거둔다(창의 취소와 같은 길: 대기 중이거나 터미널이 받지 않아 물러난 것만).
+  //   까닭은 사람의 창 취소와 같은 'user'(보낸 쪽 잃음 알림이 가지 않는다). 덧붙인 지시였으면 followups.md에 한 줄(queue-notice.mjs)
+  async cancel(caller, o = {}) {
+    const b = this.b;
+    const lang = this.langOf(caller);
+    const id = String(o.id ?? '').trim();
+    const row = this.ownedDelivery(caller, id, lang);
+    const live = b.queue.items && b.queue.items.get(id);
+    if (live && live.editing) throw apiError('editing', tb(lang, 'avIdEditing', { id }));
+    let d;
+    try { d = await b.queue.cancelWait(id); } catch (e) { const r2 = b.store.getDelivery(id) || row; throw apiError('already_sent', tb(lang, 'avIdSent', { id, st: `${r2.status}${r2.reason ? ': ' + r2.reason : ''}` }), { status: r2.status }); }
+    const t = b.sessions.get(row.sessionId) || b.store.getSession(row.sessionId) || null;
+    const name = t ? shownName(t) || t.name : null;
+    b.store.addEvent(caller.sessionId, 'atrium_cancel', { deliveryId: id, sessionId: row.sessionId, target: name });
+    b.log(`atrium cancel ${caller.name} → ${name || row.sessionId} (${id})`);
+    return { deliveryId: id, name, status: d.status, reason: d.reason ?? null };
+  }
+
+  // ---------- P440: atrium inbox [--peek](사람 결정 2026-12-03 카드 #1040 "턴 끝 유지 + 15분 알림 + inbox") ----------
+  // 받는 세션이 판 대기열의 자기 글을 스스로 꺼내 받는다(confirmed 'inbox', 입력 칸에 넣지 않는다). 받는 쪽이 부른 것이라 "대기열은 턴이 끝난 뒤"(P248)와 부딪치지 않는다.
+  //   빼는 글: 고치는 중(사람), --raw(슬래시 명령은 입력 맨 앞이어야 한다), 지금 턴에만 넣는 글(rideOnly), 일의 첫 지시(일 머리: 판이 그 일의 시도를 연다, peer 결정),
+  //   이미 넣은 글(sent: OmO가 쥔 글을 꺼내면 두 번 들어간다). peek이면 수와 가장 오래 기다린 나이만(꺼내지 않는다, atrium me가 쓴다)
+  inboxItems(caller) {
+    const b = this.b;
+    if (!b.queue || typeof b.queue.list !== 'function') return [];
+    return b.queue.list(caller.sessionId).filter((d) => d.status === 'queued' && !d.editing && !d.raw && !d.rideOnly && !this.headTry(d.deliveryId));
+  }
+  inbox(caller, o = {}) {
+    const b = this.b; const now = Date.now();
+    const list = this.inboxItems(caller);
+    if (o.peek) return { n: list.length, oldestMs: list.length ? Math.max(...list.map((d) => now - d.createdAt)) : null, items: [] };
+    const nameOf = (sid) => { const s = sid ? b.sessions.get(sid) || (b.store.getSession ? b.store.getSession(sid) : null) : null; return s ? shownName(s) || s.name : null; };
+    const items = [];
+    for (const d of list) {
+      const got = b.queue.takeInbox(d.deliveryId);
+      if (!got) continue;
+      items.push({ deliveryId: d.deliveryId, origin: d.origin || 'board', from: d.origin === 'agent' ? nameOf(d.fromSession) : null, at: d.createdAt, ageMs: now - d.createdAt, text: got.text });
+    }
+    if (items.length) {
+      b.store.addEvent(caller.sessionId, 'atrium_inbox', { n: items.length, deliveryIds: items.map((x) => x.deliveryId) });
+      b.log(`atrium inbox ${caller.name}: took ${items.length} (${items.map((x) => x.deliveryId).join(', ')})`);
+    }
+    return { n: items.length, items };
+  }
+
   // P180: 판이 붙잡아 둔 일(받는 세션에 다른 위 세션의 열린 시도가 있다). 앞 시도가 끝나면 판이 머리를 붙여 넣는다.
   //   --wait면 넣을 때까지 기다린 뒤 그 턴(또는 done)을 기다린다
   async heldPrompt(caller, t, made, o, res, woke) {

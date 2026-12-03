@@ -3828,4 +3828,8 @@ export default {
   p439: {
     waitingN: '{n} answers not sent to the session yet',
   },
+  // P440: a message the sender gave a deadline (atrium prompt --ttl) that passed, so the board dropped it
+  p440: {
+    ttl: 'dropped: its --ttl passed',
+  },
 };

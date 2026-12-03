@@ -3832,4 +3832,8 @@ export default {
   p439: {
     waitingN: '아직 세션에 가지 않은 답 {n}개',
   },
+  // P440: 보낸 세션이 건 기한(atrium prompt --ttl)이 지나 판이 거둔 글
+  p440: {
+    ttl: '기한(--ttl)이 지나 거둠',
+  },
 };

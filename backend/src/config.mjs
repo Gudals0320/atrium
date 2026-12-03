@@ -115,6 +115,11 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     deliveryLongWaitMs: (profile === 'dev' && Number(E('DELIVERY_LONG_WAIT_MS'))) || 12 * 60 * 60 * 1000, // P215: 일하는 중이라도 넣은 지 12시간이면 실패(보낸 세션에 알린다). 두 상한은 개발용 판에서만 ATRIUM_DELIVERY_*_MS로 줄인다(시험)
     inputQuietMs: 3000, // B1 규칙 4: 사용자가 터미널에 입력한 뒤 이만큼 기다린다
     submitConfirmMs: 30000, // 보낸 뒤 UserPromptSubmit을 기다리는 시간
+    // P440(사람 결정 2026-12-03 카드 #1040): 판 대기열에서 10분 넘게 기다린 에이전트 글은 넣을 때 "늦게 들어간 글" 머리, 15분 넘게 묶인 글은 보낸 세션에 한 번 알림.
+    //   개발용 판만 env(ATRIUM_STALE_HEADER_MS·ATRIUM_STALL_NOTICE_MS·ATRIUM_STALL_CHECK_MS)로 줄여 실시험한다
+    staleHeaderMs: (profile === 'dev' && Number(E('STALE_HEADER_MS'))) || 10 * 60 * 1000,
+    stallNoticeMs: (profile === 'dev' && Number(E('STALL_NOTICE_MS'))) || 15 * 60 * 1000,
+    stallCheckMs: (profile === 'dev' && Number(E('STALL_CHECK_MS'))) || 30000,
     submitRetryMs: 6000, // P79: 보낸 뒤 이만큼 확인이 없으면 입력 칸을 보고 Enter나 다시 보내기
     submitRetries: 2, // P79: 그 손쓰기의 최대 횟수(다시 보내기는 그 가운데 한 번뿐)
     quietMs: Number(E('QUIET_MS') || 10 * 60 * 1000), // 3절 조용함, 후보 10분

@@ -44,7 +44,7 @@ const handOff = () => T('handOff');
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item']); // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -78,6 +78,8 @@ const T = (key, vars) => tt(LANG, key, vars);
 const noteCaller = (j) => { if (j && j.caller && (riskyKind(j.caller.kind) || riskyKind(j.caller.flavor))) RISKY = true; if (j && j.lang) LANG = langOf(j.lang); };
 for (const st of [process.stdout, process.stderr]) { const w = st.write.bind(st); st.write = (c, ...a) => w(RISKY && !flags.json && typeof c === 'string' ? dropRiskyWords(c) : c, ...a); }
 const say = (s) => process.stdout.write(s + '\n');
+// P440: --file <경로> | -(stdin). bash에서 백틱·$()가 든 글은 <<'EOF' heredoc을 --file -로 넘기면 셸이 바꾸지 않는다
+function readTextArg(f) { if (f === true || f == null) throw new Error(T('needValue', { k: 'file' })); return String(f) === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(String(f)), 'utf8'); }
 const fail = (msg, code = 1) => { process.stderr.write(`atrium: ${msg}\n`); process.exit(code); };
 // P419: 판을 잘못 찾아가지 않았는지(설정 파일의 env와 응답한 판이 같은 터미널 세션인가). 동사마다 같던 검사를 하나로
 const checkBoard = (r) => { const want = terminalSessionVar(); if (r && r.board && want && r.board.terminalSession !== want) fail(T('wrongBoard', { got: r.board.terminalSession, want })); };
@@ -146,6 +148,8 @@ async function main() {
   if (cmd === 'revive' || cmd === 'fork') return reviveVerb(cmd); // P360
   if (cmd === 'know') return knowVerb(); // P364
   if (cmd === 'answer') return answerVerb(); // P384
+  if (cmd === 'cancel') return cancelVerb(); // P440
+  if (cmd === 'inbox') return inboxVerb(); // P440
   if (cmd === 'schedule') return scheduleVerb(); // P396
   if (cmd === 'merge') return mergeVerb(); // P510
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
@@ -210,7 +214,7 @@ async function main() {
     return;
   }
   if (cmd === 'models') return printModels(x);
-  if (cmd === 'me') return printMe(x);
+  if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
     if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
@@ -424,7 +428,7 @@ async function unitVerb(cmd) {
     const result = rest[0];
     if (!result || !/^[a-z][a-z0-9_]{0,23}$/.test(result)) fail(T('doneUsage'), 2);
     let text = rest.slice(1).join(' ');
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (!text.trim()) fail(T('noReport'), 2);
     // P334: --record 파일(여럿)은 절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/records/로 복사한다
     const records = (flags.record || []).filter((x) => x != null && x !== true && String(x).trim()).map((x) => path.resolve(String(x)));
@@ -483,6 +487,32 @@ async function mergeVerb() {
   say(T('mergeGo', { unit: x.unit, src: x.src || '?', path: ['merge', 'parent', 'record'].includes(x.path) ? T('mp.' + x.path, { unit: x.merge ? x.merge.unit : '?' }) : x.path }));
 }
 // ---------- P182: atrium guide ----------
+// ---------- P440: atrium cancel <전달 ID> ----------
+async function cancelVerb() {
+  const [id] = rest;
+  if (!id || rest.length > 1) fail(T('cancelUsage'), 2);
+  const r = await call('cancel', { id }, 30000);
+  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
+  if (r.error) failWith('no.cancel', r.error, r.error.code === 'bad_request' ? 2 : 1);
+  const x = r.result;
+  say(T('cancelledD', { id: x.deliveryId, name: x.name || '?' }));
+}
+// ---------- P440: atrium inbox [--peek] ----------
+async function inboxVerb() {
+  if (rest.length) fail(T('inboxUsage'), 2);
+  const r = await call('inbox', { peek: !!flags.peek }, 30000);
+  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
+  if (r.error) failWith('no.read', r.error);
+  const x = r.result;
+  if (flags.peek) return say(x.n ? T('inboxPeek', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) }) : T('inboxNone'));
+  if (!x.n) return say(T('inboxNone'));
+  say(T('inboxHead', { n: x.n }));
+  for (const it of x.items) { say(T('inboxItem', { id: it.deliveryId, from: it.from, origin: it.origin, mins: Math.round((it.ageMs || 0) / 60000) })); say(String(it.text || '').replace(/\s+$/, '')); say('---'); }
+}
+// P440: atrium me 끝에 나에게 온 대기 글 수(있을 때만). 판이 inbox를 모르면(옛 판) 조용히 넘어간다
+async function printInboxPeek() {
+  try { const r = await call('inbox', { peek: true }, 5000); const x = r && r.result; if (x && x.n) say(T('meInbox', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) })); } catch {}
+}
 // ---------- P384: atrium answer <이름> <번호|"글">… ----------
 async function answerVerb() {
   const [name, ...answers] = rest;
@@ -513,7 +543,7 @@ async function scheduleVerb() {
   else if (flags.cancel != null) { if (flags.cancel === true || rest.length) fail(T('schedCancelUsage'), 2); body = { cancel: String(flags.cancel) }; }
   else {
     let text = rest.join(' '); // atrium prompt와 같다: 큰따옴표가 빠지는 하네스 셸(Codex의 PowerShell 5.1 등)에서도 낱말이 이어진 글로 온다
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (!text.trim()) fail(T('schedUsage'), 2);
     for (const k of SCHED_KEYS) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2);
     if (flags.in == null && flags.at == null && flags.every == null && flags.when == null) fail(T('schedWhen'), 2);
@@ -597,11 +627,12 @@ async function verb(cmd) {
   let r;
   if (cmd === 'prompt') {
     let text = rest.slice(1).join(' ');
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
-    if (!text.trim()) fail(T('noText'), 2);
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (flags.steer) flags.now = true; // P248: --steer는 --now의 뜻이 보이는 이름이다
+    for (const k of ['replace', 'ttl']) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2); // P440
+    if (!text.trim() && !(flags.replace != null && flags.now)) fail(T('noText'), 2); // P440: --replace <ID> --steer는 글 없이(대기 글을 지금 턴에)
     if (flags.now && flags.wait) fail(T('steerWait'), 2); // P143
-    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
+    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...(flags.replace != null ? { replace: String(flags.replace) } : {}), ...(flags.ttl != null ? { ttl: String(flags.ttl) } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
   } else if (cmd === 'wait') r = await call('turn', { name, timeoutMs }, (timeoutMs || 100000) + WAIT_HTTP_EXTRA);
   else {
     const lines = flags.lines != null ? Number(flags.lines) : null;
@@ -617,6 +648,7 @@ async function verb(cmd) {
   if (r.error) failWith(cmd === 'prompt' ? 'no.send' : cmd === 'wait' ? 'no.wait' : 'no.read', r.error);
   if (cmd === 'read') return printRead(x);
   if (cmd === 'prompt') printDelivery(x);
+  if (cmd === 'prompt') printPromptExtra(x); // P440: 바꿈·ttl·앞서 보낸 대기 글
   if (cmd === 'prompt' && x.unit && x.unit.lane) say(laneSaid(x.unit.lane)); // P500
   if (cmd === 'prompt' && x.unit) say(x.unit.kind === 'followup' ? T('followup', { name: x.name, id: x.unit.id }) : T('unitGiven', { id: x.unit.id, name: x.name })); // P180
   if (turn) printTurn(x, turn);
@@ -636,6 +668,14 @@ const draftNote = (reason) => (DRAFTS.includes(reason) ? T('draft.' + reason) : 
 const typedInto = (kind) => T('typed.' + (['claude', 'codex', 'omo'].includes(kind) ? kind : 'claude'));
 // P126: 받는 쪽 입력 칸에 다른 글이 남아 보낸 글이 제출되지 않았다(판은 사람의 글일 수 있어 지우지 않는다)
 const boxOther = (n, next, id) => T('boxOther', { n, id, read: next.read });
+// P440: --replace로 바꿨다, --ttl, 같은 받는 쪽에 앞서 보내 아직 대기열인 내 글(저절로 바꾸지 않는다: --replace·atrium cancel)
+function printPromptExtra(x) {
+  if (x.replaced) say(T('replacedD', { id: x.deliveryId, name: x.name }));
+  if (x.busyMs >= 60000) say(T('steerBusy', { name: x.name, mins: Math.round(x.busyMs / 60000) })); // P440: OmO 스티어링
+  if (x.expiresAt) say(T('ttlSet', { at: new Date(x.expiresAt).toTimeString().slice(0, 5) }));
+  const e = (x.earlier || []).filter((y) => y.deliveryId !== x.deliveryId);
+  if (e.length) { say(T('earlierHead', { n: e.length, name: x.name })); for (const y of e.slice(0, 5)) say(T('earlierLine', { id: y.deliveryId, mins: Math.max(0, Math.round((y.ageMs || 0) / 60000)), reason: y.reason || '-', text: y.text || '', head: !!y.head })); say(T('earlierHow', { name: x.name })); }
+}
 function printDelivery(x) {
   const d = x.delivery || {};
   const id = T('deliveryId', { id: x.deliveryId });

@@ -16,6 +16,10 @@ export const LONG_WAIT = new Set(['working', 'waiting']);
 // P258: 미확인(unconfirmed)으로 끝난 전달을 늦은 확인을 위해 기억해 두는 시간(cfg.lateConfirmMs). 압축 중 넣은 글은 Claude Code가 쥐고 있다가
 //   압축이 끝난 뒤 제출한다(1~2분). 그 안에 그 세션의 UserPromptSubmit이 그 글과 맞으면 confirmed(이유 late)로 바꾼다. 메모리에만 둔다(판이 다시 뜨면 잊는다)
 export const LATE_CONFIRM_MS = 10 * 60000;
+// P440: 판 대기열에서 이만큼(cfg.staleHeaderMs) 넘게 기다린 에이전트 글은 넣을 때 "N분 전에 보낸 글" 한 줄을 앞에 붙인다(staleFront, 사람 결정 2026-12-03 카드 #1040).
+//   실제 판 12-03: OmO goal 워커에게 간 head 승인이 몇 시간 대기열에 있었고, 그사이 같은 내용이 --wait 답으로 먼저 갔다. 늦게 들어간 글이 새 지시처럼 읽히지 않게 한다.
+//   잰 때는 글을 넣은(또는 --replace로 고친) 때부터. --raw 글(슬래시 명령은 맨 앞이어야 한다)과 판·사람 글에는 붙이지 않는다
+export const STALE_HEADER_MS = 10 * 60000;
 // P106: n번째 거부 뒤 다시 보내기까지 기다릴 시간(0.5초에서 두 배씩, 30초까지)
 export function retryDelay(n, cfg = {}) {
   const base = cfg.deliveryBackoffMs ?? 500, max = cfg.deliveryBackoffMaxMs ?? 30000;
@@ -166,6 +170,7 @@ export class DeliveryQueue extends EventEmitter {
     if (opts.typeNow) d.typeNow = true;
     if (this._ofSession(sessionId).length) d.acctFree = true; // P215: 앞 전달 뒤에서 기다리는 시간은 짧은 상한에 넣지 않는다(맨 앞이 된 뒤 그 까닭으로 센다)
     if (opts.raw) { d.raw = true; d.frontDone = true; } // P380: atrium prompt --raw. 판의 손이 앞에 붙이는 글(attachFront)도 붙이지 않는다(글이 맨 앞)
+    if (opts.expiresAt) d.expiresAt = Number(opts.expiresAt); // P440: atrium prompt --ttl(이 때까지 못 들어가면 cancelled 'ttl', 보낸 세션에 알림)
     if (opts.rideOnly) d.rideOnly = true; // P295: 지금 턴에만 넣는 글(사람이 터미널에 친 글로 시작한 턴에 실어 보내는 답). 못 넣고 턴이 끝나면 보내지 않고 취소한다(턴을 새로 만들지 않는다)
     if (opts.typeNow && opts.aside) d.typeAside = true; // P143(atrium prompt --now): 입력 칸에 쓰다 만 글이 있으면 비키고(P128·P139) 바로 넣는다. 휴대폰 입력 줄(P90)은 그대로 기다린다
     // P248: 스티어링(typeNow + aside: atrium prompt --steer·--now, 보내기 칸·휴대폰의 스티어링)은 그 세션의 대기 중 글 맨 앞에 선다(바로 보내기 P172와 같다).
@@ -207,13 +212,14 @@ export class DeliveryQueue extends EventEmitter {
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, text: d.text };
   }
   // 고친 글로 바꾸고 놓는다. 차례(createdAt)는 그대로다. 붙잡지 않은 대기 중 전달도 바꿀 수 있다
-  update(id, text) {
+  update(id, text, { by = null } = {}) {
     const d = this._editable(id);
     const t = d.typeNow ? typedText(String(text ?? '')) : toLF(String(text ?? ''));
     if (!t.trim()) throw Object.assign(new Error('empty text'), { code: 'empty' });
-    d.text = t;
+    d.text = t; d.textAt = Date.now(); // P440: 묵은 글 머리는 고친 때부터 잰다
     if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t);
     d.mismatchSeen = false; d.checkedAt = 0;
+    this.emit('text_changed', { deliveryId: d.deliveryId, sessionId: d.sessionId, chars: t.length, by }); // P440: 덧붙인 지시면 followups.md에 "바뀜"(queue-notice.mjs)
     this._release(d);
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, text: d.text };
   }
@@ -238,6 +244,26 @@ export class DeliveryQueue extends EventEmitter {
     const back = d.reasonBeforeEdit ?? null; d.reasonBeforeEdit = undefined;
     if (d.status === 'queued' && d.reason === 'editing') this._set(d, 'queued', back);
     setImmediate(() => this.pump());
+  }
+  // P440: atrium inbox. 받는 세션이 판 대기열의 자기 글을 스스로 꺼내 받았다 → confirmed 'inbox'(넣지 않는다). 대기 중이고 고치는 중이 아닐 때만
+  takeInbox(id) {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued' || d.editing) return null;
+    this._set(d, 'confirmed', 'inbox', { confirmedAt: Date.now() });
+    setImmediate(() => this.pump());
+    return d;
+  }
+  // P440: 만든 뒤에 거는 --ttl(일 머리 전달은 work-units가 넣으므로 agent-verbs가 뒤에 건다). 대기 중인 것만
+  setExpiry(id, at) {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued') return false;
+    d.expiresAt = at ? Number(at) : null;
+    if (this.store.updateDeliveryExpires) this.store.updateDeliveryExpires(d.deliveryId, d.expiresAt);
+    return true;
+  }
+  // P440: --ttl이 지난 대기 글을 끝낸다(맨 앞이 아니어도. 고치는 중인 글은 사람이 놓을 때까지 둔다). 보낸 세션 알림은 senderLost(cancelled ttl)
+  _expire(now) {
+    for (const d of [...this.items.values()]) if (d.status === 'queued' && !d.editing && d.expiresAt && now >= d.expiresAt) this._set(d, 'cancelled', 'ttl');
   }
   // P106: 에이전트 상태가 바뀌었다(터미널 이벤트) → 물러나 있던 전달을 바로 다시 본다
   poke(sessionId) {
@@ -428,6 +454,7 @@ export class DeliveryQueue extends EventEmitter {
   pump() {
     const now = Date.now();
     this._account(now);
+    this._expire(now); // P440
     if (this.recordSeen) this._recordTick(now); // P417
     const sessions = new Set([...this.items.values()].map((d) => d.sessionId));
     for (const sid of sessions) {
@@ -524,6 +551,16 @@ export class DeliveryQueue extends EventEmitter {
       let pre = null;
       try { pre = this.attachFront(d); } catch { pre = null; }
       if (pre) { const t = d.typeNow ? typedText(`${pre}\n\n${d.text}`) : toLF(`${pre}\n\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); }
+    }
+    // P440: 판 대기열에서 오래(cfg.staleHeaderMs) 기다린 에이전트 글은 "N분 전에 보낸 글" 한 줄을 앞에(처음 보낼 때 한 번, --raw 제외)
+    if (this.staleFront && !d.staleDone && !d.raw && d.origin === 'agent') {
+      d.staleDone = true;
+      const waited = Date.now() - (d.textAt || d.createdAt);
+      if (waited >= (this.cfg.staleHeaderMs ?? STALE_HEADER_MS)) {
+        let pre = null;
+        try { pre = this.staleFront(d, waited); } catch { pre = null; }
+        if (pre) { const t = d.typeNow ? typedText(`${pre}\n${d.text}`) : toLF(`${pre}\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); this.emit('stale_front', { deliveryId: d.deliveryId, sessionId: d.sessionId, waitedMs: waited }); }
+      }
     }
     // P380: OmO(omo) 세션에 판·에이전트가 넣는 글은 위험 낱말을 뺀다(risky-words.mjs). 사람이 친 글(origin human)은 그대로. 바꾼 글을 기록에도 남긴다(화면 확인이 그 글을 본다)
     if (!d.riskyDone) {

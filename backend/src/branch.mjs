@@ -633,6 +633,8 @@ export class Branch {
     if (op === 'models') return this.listModels(s, body); // P41
     if (op === 'me') return this.me(s); // P81
     if (op === 'prompt') return this.verbs.prompt(s, body, res); // P116: atrium prompt
+    if (op === 'cancel') return this.verbs.cancel(s, body); // P440: atrium cancel(내가 보낸 대기 글 거두기)
+    if (op === 'inbox') return this.verbs.inbox(s, body); // P440: atrium inbox(나에게 온 대기 글을 스스로 꺼내 받기)
     if (op === 'turn') return this.verbs.wait(s, body, res); // P116: atrium wait(옛 /branch/wait는 child-wait)
     if (op === 'read') return this.verbs.read(s, body); // P116: atrium read
     if (op === 'relate') return this.relateVerb(s, body); // P156: atrium relate

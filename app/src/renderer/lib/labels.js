@@ -37,6 +37,7 @@ export function deliveryText(d) {
   if (d.reason === 'record_missing' || d.reason === 'omo_held') return t('delivery.withReason', { base, reason: t('p434.' + d.reason) }); // P434: OmO 기록에 끝내 들어가지 않은 글(보낸 세션에 알림)
   if (d.reason === 'steer_held') { const w = heldWhyText(d.steerWhy); return t('delivery.withReason', { base, reason: w ? t('p417.held', { why: w }) : t('p417.heldPlain') }); } // P417
   if (d.reason === 'draft') return t('delivery.withReason', { base, reason: t(d.draftWhy === 'inexact' ? 'p427.draftInexact' : 'typeNow.draft') }); // P427: 판이 정확히 모르는 글이라 비키지 않고 기다림 // P141(#17): 보내는 중(sending)에도 원문 까닭 대신 사전 글
+  if (d.reason === 'ttl') return t('delivery.withReason', { base, reason: t('p440.ttl') }); // P440: 보낸 세션이 건 --ttl이 지나 판이 거둠(보낸 세션에 알림)
   if (d.reason === 'loop_dropped') return t('delivery.withReason', { base, reason: t('cmdHead.oldHoldDropped') }); // P249: 옛 흐름에 붙잡혔던 전달(다시 뜰 때 취소). P274: 글을 보통 말로
   if (d.status === 'queued') return t('delivery.withReason', { base, reason: WAIT_REASON_LABEL[d.reason] || d.reason });
   if (d.status === 'cancelled' && d.reason === 'user') return base;
