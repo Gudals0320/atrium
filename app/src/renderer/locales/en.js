@@ -3832,4 +3832,11 @@ export default {
   p440: {
     ttl: 'dropped: its --ttl passed',
   },
+  // P442: a local slash command (/autocompact 400k, /effort, /model) confirmed by the screen, and a message waiting while a picker or settings dialog is open in the terminal
+  p442: {
+    command: 'command ran',
+    commandDialog: 'command opened a dialog in the terminal',
+    commandUnseen: 'command not seen on screen',
+    dialogOpen: 'a dialog is open in the terminal: close it with Esc (terminal or the phone key row)',
+  },
 };

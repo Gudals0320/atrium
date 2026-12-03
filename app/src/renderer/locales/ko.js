@@ -3836,4 +3836,11 @@ export default {
   p440: {
     ttl: '기한(--ttl)이 지나 거둠',
   },
+  // P442: 화면으로 확인한 로컬 슬래시 명령(/autocompact 400k, /effort, /model)과 터미널에 고르기·설정 창이 떠 있어 기다리는 글
+  p442: {
+    command: '명령이 실행됨',
+    commandDialog: '명령이 터미널에 창을 열었음',
+    commandUnseen: '명령 실행을 화면에서 확인하지 못함',
+    dialogOpen: '터미널에 창이 열려 있음: Esc로 닫으세요(터미널이나 휴대폰 키 줄)',
+  },
 };

@@ -20,6 +20,14 @@ export const LATE_CONFIRM_MS = 10 * 60000;
 //   실제 판 12-03: OmO goal 워커에게 간 head 승인이 몇 시간 대기열에 있었고, 그사이 같은 내용이 --wait 답으로 먼저 갔다. 늦게 들어간 글이 새 지시처럼 읽히지 않게 한다.
 //   잰 때는 글을 넣은(또는 --replace로 고친) 때부터. --raw 글(슬래시 명령은 맨 앞이어야 한다)과 판·사람 글에는 붙이지 않는다
 export const STALE_HEADER_MS = 10 * 60000;
+// P442: Claude Code의 로컬 슬래시 명령인가(/autocompact 400k, /effort xhigh, /model, /cost, /compact 같은 한 줄). 순수 함수.
+//   이 명령은 대화 턴을 열지 않아 UserPromptSubmit hook이 오지 않는다(실측 2.1.335: 명령은 1초 안에 돌고 입력 칸이 빈다).
+//   그래서 제출 확인을 기다리던 전달이 30초 넘게 sent로 남아 그 세션의 뒤 글을 판 대기열에 묶었다(사람 보고 2026-12-03, 휴대폰 명령 바).
+//   한 줄이고 "/" 뒤가 영문자로 시작하는 이름(플러그인 이름:명령 포함)이며, 이름 뒤에는 빈칸과 인자만 온다. 경로(/c/Users…)는 아니다
+export function isSlashCommand(text) {
+  const s = String(text || '').trim();
+  return !/\n/.test(s) && /^\/[A-Za-z][\w:.-]*(?:[ \t][^\n]*)?$/.test(s);
+}
 // P106: n번째 거부 뒤 다시 보내기까지 기다릴 시간(0.5초에서 두 배씩, 30초까지)
 export function retryDelay(n, cfg = {}) {
   const base = cfg.deliveryBackoffMs ?? 500, max = cfg.deliveryBackoffMaxMs ?? 30000;
@@ -136,8 +144,12 @@ export class DeliveryQueue extends EventEmitter {
   //   손쓰기로 세지 않고 다시 본다(submitLooks번까지). 입력 칸에 보낸 글이 남았으면 submitEnterMs 뒤에 Enter, 다시 보내기는 submitRetryMs 뒤에만
   // P128: drafts = { aside(sid, d) → { state: 'clear'|'moved'|'keep', held?, why? }, back(sid, held, d) → { result, why? } }(draft-aside.mjs draftMover).
   //   보내기 직전에 입력 칸에 쓰다 만 글이 있으면 비키고(moved), 지시가 끝나면(확인·확인 못 함·실패·취소) 되돌린다. 비우지 못하면(keep, P139) 'draft'로 기다리며 draftLookMs마다 다시 본다
-  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null }) {
+  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null, dialogOpen = null }) {
     super();
+    // P442: (sessionId) → Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지가 있을 때만 참. screen.mjs claudeDialog). 떠 있으면 보통 보내기를 'dialog_open'으로 기다린다.
+    //   창에 글을 넣으면 글이 사라지거나(/cost 실측: 뒤 글을 잃음) 고르기 창의 Enter가 설정을 저장할 수 있다. 없으면 null(지금 길)
+    this.dialogOpen = dialogOpen;
+    this.cmdSeen = new Map(); // P442: sessionId → { d, until } 화면으로 확인한 슬래시 명령(같은 글의 UserPromptSubmit이 늦게 오면 hook 확인으로 올린다)
     this.store = store; this.cfg = cfg; this.view = view; this.send = send; this.inspect = inspect; this.pressEnter = pressEnter; this.drafts = drafts;
     this.recordSeen = recordSeen; // P383: (sessionId, 글, 보낸 시각) → 하네스 기록에 그 글이 user 메시지로 들어갔나(OmO). 없으면 null. P417: true(user 메시지) | 'accepted'(OmO가 입력을 받음) | false | null(OmO 아님)
     this.items = new Map();
@@ -303,6 +315,13 @@ export class DeliveryQueue extends EventEmitter {
       this._set(late, 'confirmed', 'late', { confirmedAt: now });
       this.emit('late_confirm', { deliveryId: late.deliveryId, sessionId, afterMs: now - from, why: late.unconfirmedWhy || null });
       return late;
+    }
+    // P442: 화면으로 확인한('command') 슬래시 명령이 스킬·프롬프트로 펼쳐져 hook이 늦게 왔다. hook 확인으로 올리고, 뒤 전달의 "다른 글이 들어감"으로 치지 않는다
+    const cmd = this.cmdSeen.get(sessionId);
+    if (cmd && cmd.until > Date.now() && promptMatches(cmd.d.text, prompt)) {
+      this.cmdSeen.delete(sessionId);
+      this._set(cmd.d, 'confirmed', null, { confirmedAt: cmd.d.confirmedAt || Date.now() });
+      return cmd.d;
     }
     if (open) d.mismatchSeen = true;
     return null;
@@ -483,6 +502,7 @@ export class DeliveryQueue extends EventEmitter {
         if (this._isRecordOnly(d)) { this._recordWait(d, sid, now); continue; } // P434: 기록으로만 확인한다. 그동안 이 세션의 뒤 글은 판 대기열에서 기다린다
         // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
         if (this._screenConfirms(d) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
+        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(P79 손쓰기를 타지 않는다)
         const last = d.triedAt || d.sentAt;
         // P79: 제출 확인이 늦으면 화면을 보고 Enter나 다시 보내기(최대 submitRetries번). P106: 첫 번 보기는 submitEnterMs 뒤(입력 칸에 남은 글에 Enter)
         if (this.inspect && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs())) {
@@ -518,6 +538,7 @@ export class DeliveryQueue extends EventEmitter {
       if (d.typeAside && reason && reason !== 'user_typing' && reason !== 'sleeping' && reason !== 'starting') { const w = steerWhy({ view, quietMs: this.cfg.inputQuietMs }); if (w && w !== 'not_working') this._steerBlocked(d, w); }
       if (reason) { if (d.reason !== reason) this._set(d, 'queued', reason); continue; }
       if (d.retryAt && now < d.retryAt) { this._noteStuck(d, now); continue; } // P106: 터미널이 앞 시도를 받지 않았다. 물러난 시간이 지날 때까지(또는 poke) 기다린다
+      if (d.dialogLookAt && now < d.dialogLookAt) continue; // P442: 고르기·설정 창이 떠 있었다. 잠시 뒤 다시 본다
       if (d.draftLookAt && now < d.draftLookAt) continue; // P128: 쓰다 만 글을 비키지 못했다. 잠시 뒤 다시 본다(사람이 보내거나 지우면 그때 보낸다)
       d.bgOnly = !!(view && view.bgOnly && view.state === 'working'); // P240: 뒤 일만 도는 세션에 보통 보내기로 넣는다(다시 보내기는 하지 않는다)
       if (d.bgOnly) this.emit('bg_only', { deliveryId: d.deliveryId, sessionId: sid });
@@ -581,13 +602,15 @@ export class DeliveryQueue extends EventEmitter {
     d.typed = typed; // P90: Claude Code 대기 메시지로 넣었다(전달 기록의 이유 'typed')
     if (typed) d.steerWhy = null; // P289: 지금 턴에 넣었다. 못 넣던 까닭은 지운다(턴 끝에 보통 보내기로 들어가면 남겨 둔다: 기록에서 왜 늦었는지 보인다)
     // P106: 앞 시도를 터미널이 받지 않았으면(물러남 중) 다시 보내기는 조용히 한다. 시도 수만 세고 이벤트는 쓰지 않는다(처음 한 번과 까닭이 바뀔 때만)
-    const quiet = !!d.refusals || d.reason === 'draft'; // P128: 쓰다 만 글 때문에 기다리며 다시 보는 시도도 조용히 한다
+    const quiet = !!d.refusals || d.reason === 'draft' || d.reason === 'dialog_open'; // P128: 쓰다 만 글 때문에 기다리며 다시 보는 시도도 조용히 한다. P442: 창 때문에 기다리는 시도도
     if (quiet) { d.status = 'sending'; d.attempts = (d.attempts || 0) + 1; d.updatedAt = Date.now(); this.store.updateDelivery(d.deliveryId, { status: 'sending', reason: d.reason, attempt: true }); }
     else this._set(d, 'sending', typed ? 'typed' : null, { attempt: true });
     let done;
     d.inflight = new Promise((r) => { done = r; });
     try {
+      if (!typed && this.dialogOpen && (await this._dialogHold(d))) return; // P442: 고르기·설정 창이 떠 있다(대기열로 돌아갔다)
       if (this.drafts && aside && !(await this._aside(d))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
+      if (!typed && !d.slashKnown) { d.slashKnown = true; const v = isSlashCommand(d.text) ? this.view(d.sessionId, d) : null; d.slash = !!v && (v.kind || 'claude') === 'claude'; } // P442
       await this.send(d.sessionId, d.text);
       if (d.status === 'sending') { this._clearRefusal(d); this._set(d, 'sent', typed ? 'typed' : null, { sentAt: Date.now() }); }
       else if (d.status === 'cancelled') this.emit('late', { deliveryId: d.deliveryId, sessionId: d.sessionId }); // P106: 취소한 뒤에 이 시도가 들어갔다(cancelWaitMs보다 오래 걸린 시도)
@@ -627,6 +650,67 @@ export class DeliveryQueue extends EventEmitter {
   _retries(d) {
     const n = this.cfg.submitRetries ?? 2;
     return d && d.lastBox === 'ours' && this._screenConfirms(d) ? Math.max(n, this.cfg.codexEnterRetries ?? 8) : n;
+  }
+  // P442: 보낸 슬래시 명령의 확인. slashLookMs(1초) 뒤 처음 보고 그 뒤 slashEveryMs(1초)마다 본다. 입력 칸이 비었으면 명령이 돌았다('command'),
+  //   입력 칸 대신 잰 창 표지가 보이면 명령이 창을 열었다('command_dialog'), 입력 칸에 명령이 남았으면 Enter 한 번. 다시 보내지는 않는다(설정 명령이 두 번 돈다).
+  //   slashConfirmMs(8초) 안에 못 보면 'command_unseen'(입력 칸에 다른 글이면 'input_box_other')으로 끝내 뒤 글을 묶지 않는다.
+  //   UserPromptSubmit(스킬·프롬프트로 펼쳐지는 명령)은 지금 길로 먼저 확인하고, 화면 확인 뒤 늦게 와도 onUserPromptSubmit이 hook 확인으로 올린다
+  _slashTick(d, sid, now) {
+    if (now - d.sentAt > (this.cfg.slashConfirmMs ?? 8000)) {
+      const other = d.lastBox === 'other';
+      d.recoverNote = `command · ${d.lastBox || 'unseen'}`;
+      this._set(d, 'unconfirmed', other ? 'input_box_other' : 'command_unseen');
+      if (other) this.emit('not_submitted', { deliveryId: d.deliveryId, sessionId: sid, box: 'other', ...(d.lastPeek ? { peek: d.lastPeek } : {}) });
+      return;
+    }
+    if (!this.inspect || now - (d.triedAt || d.sentAt) < (d.slashLooks ? (this.cfg.slashEveryMs ?? 1000) : (this.cfg.slashLookMs ?? 1000))) return;
+    const v = this.view(sid, d) || {};
+    if (v.closed) { this._set(d, 'failed', 'session closed'); return; }
+    if (v.state === 'waiting') return; // 질문 중: 손대지 않는다(기한이 끝낸다)
+    if (v.lastUserInputAt && now - v.lastUserInputAt < this.cfg.inputQuietMs) return; // 사람이 치는 중(규칙 4)
+    this._slashLook(d);
+  }
+  async _slashLook(d) {
+    d.recovering = true;
+    let action = 'wait', box = null, dialog = null;
+    try {
+      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      if (d.status !== 'sent') { action = 'gone'; return; } // 그새 hook이 확인했다
+      box = look ? look.box : 'unknown'; dialog = look && look.dialog ? look.dialog : null;
+      d.slashLooks = (d.slashLooks || 0) + 1; d.lastBox = box; d.lastPeek = look && look.peek != null ? look.peek : null;
+      if (box === 'empty' || (box === 'unknown' && dialog)) {
+        action = 'confirm';
+        const at = Date.now();
+        this._set(d, 'confirmed', box === 'empty' ? 'command' : 'command_dialog', { confirmedAt: at });
+        this.cmdSeen.set(d.sessionId, { d, until: at + (this.cfg.slashHookMs ?? 10000) });
+        setImmediate(() => this.pump());
+        return;
+      }
+      if (box === 'ours' && !d.slashEnter && this.pressEnter) { d.slashEnter = true; await this.pressEnter(d.sessionId); action = 'enter'; }
+    } catch (e) {
+      action = 'error';
+    } finally {
+      d.triedAt = Date.now();
+      d.recovering = false;
+      if (action !== 'gone' && (action !== 'wait' || d.slashLooks === 1)) this.emit('recover', { deliveryId: d.deliveryId, sessionId: d.sessionId, action, box, n: d.slashLooks || 0, slash: true, ...(dialog ? { dialog } : {}) });
+    }
+  }
+  // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창(잰 표지)이 떠 있으면 보내지 않고 'dialog_open'으로 대기열에 돌린다 → true(돌려놓음) | false(보낸다).
+  //   표지 없이 입력 칸만 못 읽은 화면은 지금처럼 보낸다(화면 읽기를 한 번 놓쳐 모든 전달이 묶이지 않게). 사람이 Esc로 닫으면 dialogLookMs(1초) 안에 보낸다. 상한은 deliveryMaxWaitMs
+  async _dialogHold(d) {
+    let mark = null;
+    try { mark = await this.dialogOpen(d.sessionId); } catch { mark = null; }
+    const now = Date.now();
+    if (!mark) {
+      if (d.dialogSince) { this.emit('dialog', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'closed', waitedMs: now - d.dialogSince }); d.dialogSince = null; }
+      d.dialogLookAt = 0;
+      return false;
+    }
+    if (d.status !== 'sending') return true; // 그새 취소됐다
+    if (!d.dialogSince) { d.dialogSince = now; this.emit('dialog', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'open', mark: String(mark) }); }
+    d.dialogLookAt = now + (this.cfg.dialogLookMs ?? 1000);
+    this._backToQueue(d, 'dialog_open');
+    return true;
   }
   _retryMs() { return this.cfg.submitRetryMs ?? 6000; }
   _enterMs() { return Math.min(this.cfg.submitEnterMs ?? 3000, this._retryMs()); }
