@@ -163,7 +163,7 @@ test('P438 되돌린 답은 지금 보내기로도 넣지 않는다', async () =
 test('P438 휴대폰: 할 일 이벤트와 처음 보기에 세션별 붙잡힌 답 수(held)를 싣는다', async () => {
   const f = new PhoneFeed({ boot: 'b' });
   const c = phoneRoute(f, { sessions: new Map() }, 'decision.changed', { cards: [], held: { S1: 2 } })();
-  assert.deepEqual(c, ['phone.cards', { cards: [], held: { S1: 2 } }]);
+  assert.deepEqual(c, ['phone.cards', { cards: [], held: { S1: 2 }, heldCards: {} }]); // P439: heldCards도 싣는다
   assert.deepEqual(phoneRoute(f, { sessions: new Map() }, 'decision.changed', { cards: [] })()[1].held, {}, '옛 이벤트(held 없음)는 빈 수');
   const { b, add, stop } = await board();
   try {

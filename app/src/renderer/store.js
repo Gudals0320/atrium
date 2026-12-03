@@ -10,7 +10,7 @@ import { setLanguage, t, errText } from './lib/i18n.js';
 import { readScale, saveScale, SCALE_KEYS } from './lib/scale.js'; // P45
 import { loadSpot, saveSpot, applySpot } from './lib/overview.js'; // P85
 import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
-import { decisionsOf, withoutCard, heldOf, withDeferred } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
+import { decisionsOf, withoutCard, heldOf, withDeferred, heldCardsOf } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
 import { laneOf, reconnectLanes, logSeqOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인, P502: 다시 붙을 때
 import { mergerViewOf, withAsk, withoutAsk, rememberParents } from './lib/merger.js'; // P268. P276: rememberParents
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
@@ -501,13 +501,14 @@ for (const ev of ['merger.updated', 'session.created', 'session.removed']) api.o
 state.decisions = [];
 state.decisionHeld = {}; // P286: 세션마다 모아 둔 답 수(그 세션의 열린 카드가 모두 끝나면 판이 한 글로 보낸다)
 state.decisionRiding = {}; // P295: 세션마다 다음 글에 실려 갈 답 수(모두 next라 붙잡아 둔 답)
+state.decisionHeldCards = {}; // P439: 세션마다 붙잡힌 답 하나하나(목록 위 붙잡힌 답 줄의 되돌리기, 옛 판이면 {})
 state.decisionRecent = []; // P357: 최근 하루 사이 터미널 글로 닫은 손 카드("터미널에서 답함", 다시 열기)
-export function putDecisions(cards, held, riding, recent) { state.decisions = decisionsOf(cards); if (recent !== undefined) state.decisionRecent = Array.isArray(recent) ? recent.filter((d) => d && Number.isInteger(Number(d.id))) : []; if (held !== undefined) state.decisionHeld = heldOf(held); if (riding !== undefined || held !== undefined) state.decisionRiding = heldOf(riding); changed(); }
-export const loadDecisions = () => api.call('decision.list').then((r) => putDecisions(r && r.cards, (r && r.held) || {}, (r && r.riding) || {}, (r && r.recent) || [])).catch(() => {});
+export function putDecisions(cards, held, riding, recent, heldCards) { state.decisions = decisionsOf(cards); if (recent !== undefined) state.decisionRecent = Array.isArray(recent) ? recent.filter((d) => d && Number.isInteger(Number(d.id))) : []; if (held !== undefined) state.decisionHeld = heldOf(held); if (riding !== undefined || held !== undefined) state.decisionRiding = heldOf(riding); if (held !== undefined || heldCards !== undefined) state.decisionHeldCards = heldCardsOf(heldCards); changed(); } // P439: heldCards
+export const loadDecisions = () => api.call('decision.list').then((r) => putDecisions(r && r.cards, (r && r.held) || {}, (r && r.riding) || {}, (r && r.recent) || [], (r && r.heldCards) || {})).catch(() => {});
 // P293: 결정 카드도 loadAux가 받는다(가볍게 열림이면 "전부 보기" 뒤에)
-api.on('decision.changed', (d) => putDecisions(d && d.cards, d && d.held, d && d.riding, d && d.recent));
+api.on('decision.changed', (d) => putDecisions(d && d.cards, d && d.held, d && d.riding, d && d.recent, d && d.heldCards));
 export async function reopenDecision(id) { const r = await api.call('decision.reopen', { id }); state.decisionRecent = state.decisionRecent.filter((d) => d.id !== id); changed(); return r; } // P357
-export async function flushDecisions(sessionId) { const r = await api.call('decision.flush', { sessionId }); const h = { ...state.decisionHeld }; delete h[sessionId]; state.decisionHeld = h; const g = { ...state.decisionRiding }; delete g[sessionId]; state.decisionRiding = g; changed(); return r; } // P286: 모은 답 지금 보내기
+export async function flushDecisions(sessionId) { const r = await api.call('decision.flush', { sessionId }); const h = { ...state.decisionHeld }; delete h[sessionId]; state.decisionHeld = h; const g = { ...state.decisionRiding }; delete g[sessionId]; state.decisionRiding = g; const c = { ...state.decisionHeldCards }; delete c[sessionId]; state.decisionHeldCards = c; changed(); return r; } // P286: 모은 답 지금 보내기. P439: 붙잡힌 답 줄도
 const timingOpt = (timing) => (timing ? { timing } : {}); // P295: 사람이 바꾼 보내는 때(now | next)
 export async function answerDecision(id, answer, timing = null) { const r = await api.call('decision.answer', { id, answer, ...timingOpt(timing) }); state.decisions = withoutCard(state.decisions, id); changed(); return r; }
 export async function undoDecision(id) { return api.call('decision.undo', { id }); } // P429: 붙잡힌 답 되돌리기(카드는 판의 decision.changed로 돌아온다)
