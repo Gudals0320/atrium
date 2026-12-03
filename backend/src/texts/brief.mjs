@@ -73,6 +73,7 @@ const en = {
   "verb.schedule": "a board schedule that delivers text to you (or a sub-session) at a set time (wakes it if asleep)",
   "verb.know": "search this repo's past records, docs, comments and board work",
   "verb.merge": "let a merge held in report merging go through without review (only the session that handed it out or the lane manager)",
+  "verb.cancel": "take back a message you sent that is still in the board queue (prompt --replace changes it)",
 };
 
 const ko = {
@@ -140,6 +141,7 @@ const ko = {
   "verb.answer": "하위의 질문 창에 답하기(일상 구현·설계는 직접, 기능 없앰·입력/기본값·범위/비용·되돌리기 어려움·BRIEF와 다름은 atrium ask로 사람에게)",
   "verb.schedule": "정한 때에 나(또는 일 하위)에게 글을 넣는 판 예약(잠들어도 깨워 넣는다)",
   "verb.know": "이 리포의 예전 기록·문서·주석·판 일에서 찾기",
+  "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
 };
 
 // 조립한 안내문(언어마다 같은 꼴, P418 전 launch.mjs·harness.mjs가 잇던 순서 그대로)

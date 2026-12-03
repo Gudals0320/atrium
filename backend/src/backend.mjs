@@ -116,6 +116,7 @@ import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 
 import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
 import { KnowService, knowHandlers } from './know.mjs'; // P364: 작업 지식 찾기(atrium know)
 import { ChildAsks } from './child-asks.mjs'; // P384: 하위의 질문 창을 부모에게(atrium answer, 올리기)
+import { QueueNotice } from './queue-notice.mjs'; // P440: 묵은 글 머리, 덧붙인 지시의 끝(followups.md), 오래 묶인 글 알림
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 // HTTP 서버 닫기(2026-11-07): http.close는 열린 연결이 모두 끝나야 끝나므로, 쉬는 연결은 바로, 나머지는 forceMs 뒤 끊는다
 export async function closeHttp(server, forceMs = 1000) {
@@ -392,6 +393,7 @@ export class Backend {
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
     this.queue.stale = (d) => (this.branch && this.branch.units ? this.branch.units.staleDelivery(d) : null); // P369: 끝난 일의 머리 전달은 보내지 않는다
     if (this.decisions) this.decisions.wireQueue(this.queue); // P295: 붙잡은 사용자 몫 답을 다음 전달 앞에 싣는다(Branch가 대기열보다 먼저 만들어진다)
+    this.queueNotice = new QueueNotice(this).wire(this.queue); // P440
     this.queue.on('draft', (r) => {
       this.store.addEvent(r.sessionId, 'delivery_draft', r);
       this.log(`delivery draft ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.phase}${r.how ? ` ${r.how}` : ''}${r.result ? ` → ${r.result}${r.by ? ` (${r.by})` : ''}` : ''}${r.why ? ` [${r.why}]` : ''} ${r.chars ?? ''} chars`);
@@ -566,6 +568,7 @@ export class Backend {
     if (this.sdk) await this.sdk.stopAll().catch(() => {}); // P363: SDK 세션 프로세스도 판과 함께 끝난다(다음 글에서 --resume)
     if (this.authRelay) await this.authRelay.stop().catch(() => {}); // P359: 판과 함께 끈다
     this.queue.stop();
+    if (this.queueNotice) this.queueNotice.stop(); // P440
     if (this.features) this.features.stop();
     if (this.perfTrace) this.perfTrace.stop();
     if (this.recall) this.recall.stop();

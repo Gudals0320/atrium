@@ -398,6 +398,15 @@ export const TEXTS = {
     todoListName: 'To do',
     // 역할 값은 아직 한국어 낱말로 저장된다(워커·헤드·동료, 역할 코드는 사람 쪽 단위). 영어 출력에서만 보이는 말로 바꾼다
     roleName: ({ role }) => ({ '워커': 'worker', '헤드': 'head', '동료': 'peer' })[role] || role,
+    // P440: atrium cancel, prompt --replace·--ttl, 앞서 보낸 대기 글
+    'no.cancel': 'Did not take it back',
+    cancelUsage: 'atrium cancel <delivery ID> (the ID is in the atrium prompt response or atrium me --json)',
+    cancelledD: ({ id, name }) => `Took back ${id} to @${name} (it had not gone in).`,
+    replacedD: ({ id, name }) => `Changed ${id} to @${name} (same place in its queue).`,
+    ttlSet: ({ at }) => `If it has not gone in by ${at}, the board drops it and tells you (--ttl).`,
+    earlierHead: ({ n, name }) => `You have ${n} earlier message(s) to @${name} still in the board queue:`,
+    earlierLine: ({ id, mins, reason, text, head }) => `  ${id} · ${mins} min · ${reason}${head ? ' · first prompt of a task' : ''}: ${text}`,
+    earlierHow: ({ name }) => `They stay as they are. To change one: atrium prompt ${name} "<new text>" --replace <ID>; to take one back: atrium cancel <ID>.`,
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',
@@ -794,5 +803,14 @@ export const TEXTS = {
     'tag.do': '[실행]',
     todoListName: '할 일 목록',
     roleName: ({ role }) => role,
+    // P440: atrium cancel, prompt --replace·--ttl, 앞서 보낸 대기 글
+    'no.cancel': '거두지 않았다',
+    cancelUsage: 'atrium cancel <전달 ID>(ID는 atrium prompt 응답이나 atrium me --json에 있다)',
+    cancelledD: ({ id, name }) => `@${name}에게 보낸 ${id}를 거뒀다(들어가기 전이었다).`,
+    replacedD: ({ id, name }) => `@${name}에게 보낸 ${id}를 바꿨다(대기열 차례는 그대로).`,
+    ttlSet: ({ at }) => `${at}까지 못 들어가면 보드가 거두고 너에게 알린다(--ttl).`,
+    earlierHead: ({ n, name }) => `@${name}에게 앞서 보낸 글 ${n}개가 아직 판 대기열에 있다:`,
+    earlierLine: ({ id, mins, reason, text, head }) => `  ${id} · ${mins}분 · ${reason}${head ? ' · 일의 첫 지시' : ''}: ${text}`,
+    earlierHow: ({ name }) => `그대로 둔다. 바꾸려면 atrium prompt ${name} "<새 글>" --replace <ID>, 거두려면 atrium cancel <ID>.`,
   },
 };

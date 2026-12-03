@@ -33,11 +33,12 @@ export const ORCH_NO_SPAWN = Object.freeze(['child', 'child-kill', 'relate', 'ch
 //   보통 세션의 워커는 doc-watch.mjs mayWrite가 not_lead로 거절한다)
 // P364: know(작업 지식 찾기)는 읽기만이라 하위 오케스트레이션 세션도 쓴다
 // P396: schedule(판 예약)은 자기 자신에게만(--to는 schedule-board.mjs가 거절한다)
-export const ORCH_SUB_VERBS = Object.freeze(['help', 'prompt', 'done', 'item', 'me', 'usage', 'know', 'schedule']);
+// P440: cancel(자기가 보낸 대기 글만 거둔다)
+export const ORCH_SUB_VERBS = Object.freeze(['help', 'prompt', 'done', 'item', 'me', 'usage', 'know', 'schedule', 'cancel']);
 // P346: 지휘 세션만 쓰는 낱말(동사 → 낱말). 판이 막고(doc-watch.mjs mayWrite) help가 보인다
 export const LEAD_ONLY_SUBS = Object.freeze({ docs: Object.freeze(['init', 'on', 'off']) });
 // atrium 동사 → /branch 요청 이름(cli-contract의 동사와 atrium-child.mjs의 길)
-export const VERB_OP = Object.freeze({ child: 'child', children: 'children', 'child-kill': 'kill', 'child-wait': 'wait', wake: 'wake', models: 'models', me: 'me', prompt: 'prompt', wait: 'turn', read: 'read', relate: 'relate', done: 'done', guide: 'guide', item: 'item', items: 'items', log: 'log', news: 'news', ask: 'ask', todo: 'todo', docs: 'docs', usage: 'usage', plan: 'plan', revive: 'revive', fork: 'fork', know: 'know', answer: 'answer', schedule: 'schedule', merge: 'merge' }); // P510: merge // P396: schedule // P384: answer // P364: know // P360: revive·fork // P304: plan(하위 오케스트레이션 세션의 허용 동사에는 없다)
+export const VERB_OP = Object.freeze({ child: 'child', children: 'children', 'child-kill': 'kill', 'child-wait': 'wait', wake: 'wake', models: 'models', me: 'me', prompt: 'prompt', wait: 'turn', read: 'read', relate: 'relate', done: 'done', guide: 'guide', item: 'item', items: 'items', log: 'log', news: 'news', ask: 'ask', todo: 'todo', docs: 'docs', usage: 'usage', plan: 'plan', revive: 'revive', fork: 'fork', know: 'know', answer: 'answer', schedule: 'schedule', merge: 'merge', cancel: 'cancel' }); // P440: cancel // P510: merge // P396: schedule // P384: answer // P364: know // P360: revive·fork // P304: plan(하위 오케스트레이션 세션의 허용 동사에는 없다)
 export const OP_VERB = Object.freeze(Object.fromEntries(Object.entries(VERB_OP).map(([v, o]) => [o, v])));
 // 권한과 상관없이 늘 받는 요청: perm(CLI의 help가 허용 동사를 묻는다), usage-report(판의 상태 줄 명령)
 export const ALWAYS_OPS = Object.freeze(['perm', 'usage-report']);

@@ -114,10 +114,18 @@ export function installUnits(Store) {
       for (const r of this.st("SELECT t, data FROM events WHERE session_id = ? AND kind = 'unit_followup' ORDER BY id").all(sessionId)) {
         let d = null; try { d = JSON.parse(r.data); } catch {}
         if (!d || d.unitId !== unitId) continue;
-        const dl = d.deliveryId ? this.st('SELECT text FROM deliveries WHERE delivery_id = ?').get(d.deliveryId) : null;
+        const dl = d.deliveryId ? this.st('SELECT text, status FROM deliveries WHERE delivery_id = ?').get(d.deliveryId) : null;
+        if (dl && (dl.status === 'cancelled' || dl.status === 'failed')) continue; // P440: 들어가지 않은 덧붙임(거둠·만료·실패)은 워커가 받지 않았다
         out.push({ at: r.t, from: d.from || '?', text: dl ? dl.text : '' });
       }
       return out;
+    },
+    // P440: 이 전달이 덧붙인 지시였으면 그 일 → { unitId, tryId } | null(받는 세션의 unit_followup 이벤트에서)
+    followupOfDelivery(sessionId, deliveryId) {
+      if (!sessionId || !deliveryId) return null;
+      const r = this.st("SELECT data FROM events WHERE session_id = ? AND kind = 'unit_followup' AND data LIKE ? ORDER BY id DESC LIMIT 1").get(sessionId, `%"deliveryId":"${String(deliveryId).replace(/[%_"\\]/g, '')}"%`);
+      let d = null; try { d = r ? JSON.parse(r.data) : null; } catch { d = null; }
+      return d && d.deliveryId === deliveryId ? { unitId: d.unitId, tryId: d.tryId || null } : null;
     },
     lastTryOfUnit(unitId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at DESC LIMIT 1').get(unitId)); },
   });

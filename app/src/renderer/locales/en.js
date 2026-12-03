@@ -3824,4 +3824,8 @@ export default {
     sentClicked: 'Sent to @{name}, the session you clicked.',
     noneInView: 'No session in view to send to. Move one to the middle of the board or start with @name.',
   },
+  // P440: a message the sender gave a deadline (atrium prompt --ttl) that passed, so the board dropped it
+  p440: {
+    ttl: 'dropped: its --ttl passed',
+  },
 };

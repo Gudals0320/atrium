@@ -3828,4 +3828,8 @@ export default {
     sentClicked: '누른 세션 @{name}에게 보냈습니다.',
     noneInView: '화면에 보낼 세션이 없습니다. 세션을 판 가운데에 두거나 @이름으로 시작하세요.',
   },
+  // P440: 보낸 세션이 건 기한(atrium prompt --ttl)이 지나 판이 거둔 글
+  p440: {
+    ttl: '기한(--ttl)이 지나 거둠',
+  },
 };

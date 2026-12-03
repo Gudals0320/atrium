@@ -104,6 +104,11 @@ export const TEXTS = {
     'lost.many': ({ name, n, why, body, again }) => `${n} messages to @${name} were not delivered (${why}). First: "${body}". ${again}`,
     'lost.first': ({ name, status, reason, read }) => `The first request to @${name} was not delivered (${status}${reason ? `: ${reason}` : ''}). Check its screen (${read}) and send it again if needed: atrium prompt ${name} "<task>"`,
     'lost.late': ({ name }) => `The first request to @${name} was delivered late (the earlier "not delivered" notice was wrong). Do not send it again.`,
+    // ---------- P440 queue-notice ----------
+    'queue.staleMark': 'Delayed message:',
+    'queue.stale': ({ hm, mins, from }) => `Delayed message: @${from} sent this at ${hm} (${mins} min ago) and it waited in the board queue. Anything exchanged since then takes precedence.`,
+    'queue.fu.cancelled': 'cancelled', 'queue.fu.ttl': 'expired', 'queue.fu.failed': 'not delivered', 'queue.fu.replaced': 'changed',
+    'queue.fu.delivery': ({ id }) => `delivery ${id}`,
   },
   ko: {
     'link.me': '지금 연결은 `atrium me`.',
@@ -197,5 +202,10 @@ export const TEXTS = {
     'lost.many': ({ name, n, why, body, again }) => `@${name}에게 보낸 글 ${n}개가 들어가지 않았다(${why}). 첫 글: "${body}". ${again}`,
     'lost.first': ({ name, status, reason, read }) => `@${name}에게 보낸 첫 요청이 들어가지 않았다(${status}${reason ? `: ${reason}` : ''}). 화면을 보고(${read}) 필요하면 다시 보낸다: atrium prompt ${name} "<할 일>"`,
     'lost.late': ({ name }) => `@${name}에게 보낸 첫 요청은 늦게 들어갔다(앞 알림의 "들어가지 않았다"는 틀렸다). 다시 보내지 않는다.`,
+    // ---------- P440 queue-notice ----------
+    'queue.staleMark': '늦게 들어간 글:',
+    'queue.stale': ({ hm, mins, from }) => `늦게 들어간 글: @${from}의 ${hm}(${mins}분 전) 글이고 판 대기열에서 기다렸다. 그 뒤 오간 글이 있으면 그것이 앞선다.`,
+    'queue.fu.cancelled': '취소됨', 'queue.fu.ttl': '만료', 'queue.fu.failed': '못 들어감', 'queue.fu.replaced': '바뀜',
+    'queue.fu.delivery': ({ id }) => `전달 ${id}`,
   },
 };

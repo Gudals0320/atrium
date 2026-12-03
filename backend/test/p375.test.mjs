@@ -282,7 +282,7 @@ test('P375 판 기록이 없는 옛 세션: 새 동사 한 줄과 새 안내 한
     await until(() => s.texts.length === 1);
     const lines = s.texts[0].split('\n');
     assert.equal(lines.length, 4, s.texts[0]); // 동사 한 줄, 안내 한 줄, 빈 줄, 글
-    assert.equal(lines[0], noticeLine(['revive', 'fork', 'know', 'answer', 'schedule'])); // P396. P384
+    assert.equal(lines[0], noticeLine(['revive', 'fork', 'know', 'answer', 'schedule', 'cancel'])); // P440. P396. P384
     assert.equal(lines[1], newsLine(['records', 'know-start', 'know-hint', 'ask-parent', 'schedule', 'atrium-prefix'])); // P416. P396
     assert.equal(lines[3], '오랜만');
     assert.ok(!lines[0].includes('막혔을 때'), '언제 찾는지는 새 안내 줄이 말한다');

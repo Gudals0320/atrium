@@ -61,7 +61,9 @@
 //   done 응답의 review 칸, item·items의 brief 칸, items 병합 칸의 state fixing·held와 check·held·skip 칸을 더했다(더하기만이라 그대로)
 // 16(P509·P510): P509가 plan의 bound·stop·propose 낱말, status --why, plan 응답의 weakened·staleAgree 칸을 걷었다(레인 계약 덩이). P510의 검증 봇 걷기와 한 번에 올린다(둘 다 dev에만 있던 것)
 import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규칙 한 줄(KNOW_RULE 등)은 언어별 사전에. 아래 상수 이름은 한국어 판
-export const CONTRACT_VERSION = 16;
+// 17(P440): cancel 동사(내가 보낸 대기 글 거두기), prompt --replace <ID>·--ttl <기간>·--file -(stdin), prompt 응답의 earlier·replaced·expiresAt 칸.
+//   거둔 글은 사람의 창 취소와 같은 cancelled(user), --ttl이 지나면 cancelled(ttl)과 보낸 쪽 알림, 10분 넘게 묵은 에이전트 글은 넣을 때 "늦게 들어간 글" 머리 한 줄
+export const CONTRACT_VERSION = 17;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -90,7 +92,7 @@ export const PEER_RULE_SHORT = briefText('ko', 'peerRuleShort');
 // P419: 동사의 인자 꼴(args)과 설명(does)은 글 사전(texts/contract.mjs)에 언어별로 둔다. 여기는 동사 이름과 --json 출력 칸만
 const VERB_SHAPE = [
   { name: 'help', out: ['contract', 'verbs', 'exit'] },
-  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit'] },
+  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt'] }, // P440: earlier·replaced·expiresAt
   { name: 'wait', out: ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit'] },
   { name: 'read', out: ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next'] },
   { name: 'me', out: ['me', 'parent', 'peers', 'children', 'independent', 'lineage', 'roles', 'news', 'plans'] },
@@ -132,6 +134,8 @@ const VERB_SHAPE = [
   { name: 'schedule', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
   // P510: merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다
   { name: 'merge', out: ['unit', 'src', 'path', 'merge'] },
+  // P440: 내가 보낸 아직 들어가지 않은 글 거두기
+  { name: 'cancel', out: ['deliveryId', 'name', 'status', 'reason'] },
 ];
 // 사전의 설명에 끼우는 상한 수
 const LIMITS = { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX };
