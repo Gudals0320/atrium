@@ -554,7 +554,7 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
-    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211

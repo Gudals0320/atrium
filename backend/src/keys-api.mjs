@@ -30,8 +30,8 @@ export function keysView(vault, launchers = [], env = process.env) {
 export function keysHandlers(b, pcOnly) {
   const launchers = () => { try { return b.features && b.features.launchers ? b.features.launchers.data().items : []; } catch { return []; } };
   const checkName = (name) => {
-    if (!validKeyName(name)) throw Object.assign(apiError('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)'), { key: 'keys.err.badName' });
-    if (reservedKeyName(name)) throw Object.assign(apiError('bad_key_name', 'the board or the OS sets this variable'), { key: 'keys.err.reserved', vars: { name } });
+    if (!validKeyName(name)) throw Object.assign(apiError('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)'), { key: 'p444.err.badName' });
+    if (reservedKeyName(name)) throw Object.assign(apiError('bad_key_name', 'the board or the OS sets this variable'), { key: 'p444.err.keyReserved', vars: { name } });
   };
   return {
     'keys.list': () => keysView(b.keys, launchers()),
@@ -44,7 +44,7 @@ export function keysHandlers(b, pcOnly) {
     }),
     'keys.remove': pcOnly((p) => {
       const name = String(p.name || '').trim();
-      if (!validKeyName(name)) throw Object.assign(apiError('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)'), { key: 'keys.err.badName' });
+      if (!validKeyName(name)) throw Object.assign(apiError('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)'), { key: 'p444.err.badName' });
       const r = b.keys.remove(name);
       if (r.removed) b.store.addEvent(null, 'key_removed', { name });
       return { name, present: false };

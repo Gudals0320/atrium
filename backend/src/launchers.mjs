@@ -711,7 +711,7 @@ export class Launchers {
   preview(p) {
     const d = this.data();
     const l = normalizeLauncher((p && p.launcher) || p, { others: d.items });
-    return { launcher: l, preview: this.previewOf(l, this.harnesses()) };
+    return { launcher: l, preview: this.previewOf(l, this.harnesses()), keyHarness: keyHarnessOf(l) }; // P444: 넣을 키 표를 볼 하네스(실행 명령 런처는 계열로)
   }
   // P330: 칸으로 옮기기(action fields)·하네스 런처로 바꾸기(action harness). 저장하지 않고 바뀐 값과 그 미리보기를 돌려준다
   fix(p) {

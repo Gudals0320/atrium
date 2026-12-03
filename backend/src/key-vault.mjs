@@ -58,10 +58,10 @@ export class KeyVault {
     return [...names].sort().map((name) => ({ name, present: this.has(name), changedAt: (ix.names[name] && ix.names[name].changedAt) || null }));
   }
   async set(name, value) {
-    if (!validKeyName(name)) throw err('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)', { key: 'keys.err.badName' });
-    if (reservedKeyName(name)) throw err('bad_key_name', 'the board or the OS sets this variable', { key: 'keys.err.reserved', vars: { name } }); // P444: PATH·ATRIUM_* 따위
+    if (!validKeyName(name)) throw err('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)', { key: 'p444.err.badName' });
+    if (reservedKeyName(name)) throw err('bad_key_name', 'the board or the OS sets this variable', { key: 'p444.err.keyReserved', vars: { name } }); // P444: PATH·ATRIUM_* 따위
     const v = cleanValue(value);
-    if (!v) throw err('bad_key_value', 'key value is empty, too long or has line breaks', { key: 'keys.err.badValue' });
+    if (!v) throw err('bad_key_value', 'key value is empty, too long or has line breaks', { key: 'p444.err.badValue' });
     const b64 = await this.protect(v);
     fs.mkdirSync(this.dir, { recursive: true });
     writeAtomic(keyFileOf(this.dir, name), b64);
@@ -74,7 +74,7 @@ export class KeyVault {
     return { name, present: true, changedAt: ix.names[name].changedAt };
   }
   remove(name) {
-    if (!validKeyName(name)) throw err('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)', { key: 'keys.err.badName' });
+    if (!validKeyName(name)) throw err('bad_key_name', 'key name must look like an environment variable (A-Z, 0-9, _)', { key: 'p444.err.badName' });
     let had = false;
     try { fs.unlinkSync(keyFileOf(this.dir, name)); had = true; } catch (e) { if (e.code !== 'ENOENT') throw e; }
     const ix = this.readIndex();
