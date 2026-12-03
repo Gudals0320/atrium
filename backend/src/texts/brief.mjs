@@ -75,6 +75,12 @@ const en = {
   "verb.merge": "let a merge held in report merging go through without review (only the session that handed it out or the lane manager)",
   "verb.cancel": "take back a message you sent that is still in the board queue (prompt --replace changes it)",
   "verb.inbox": "take messages waiting for you in the board queue now, without waiting for your turn to end",
+  // P443: 하위 워커의 이어 가기 약속(압축·끊김·다시 시작 뒤 싸게 정확히). 판·하네스 안내문과 자체 오케스트레이션 하위 안내문에 같은 한 문장(따옴표 없음).
+  //   관계마다 안내문 파일을 나누지 않으려고 조건(하위 워커로 맡은 일이 있으면)을 문장에 둔다. 시스템 지시는 압축을 견딘다(p443 측정·조사)
+  resumeRule: "As a sub-worker, commit to your branch after each step whose tests pass and append to the progress memo (the record file the task names, else the path `atrium item` shows): what you did and its commit, decisions and why, the next step, traps hit. After compaction or a restart, read the memo, `git log` and `git diff` first.",
+  // P443: Claude Code 압축 뒤 SessionStart(compact) hook이 대화에 넣는 한 번의 알림(판 플러그인 폴더의 compact-notice.md)
+  compactNotice: "[Atrium] The conversation was compacted. If you hold a task as a sub-worker, see the task and the progress memo path with `atrium item`, then read the progress memo, `git log` and `git diff` first, and continue.",
+  "news.resume": "Sub-workers commit each step and append to the progress memo (`atrium item`); after compaction or a restart, read the memo, git log and git diff first",
 };
 
 const ko = {
@@ -144,6 +150,10 @@ const ko = {
   "verb.know": "이 리포의 예전 기록·문서·주석·판 일에서 찾기",
   "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
   "verb.inbox": "판 대기열에서 나에게 온 글을 턴 끝을 기다리지 않고 지금 꺼내 받기",
+  // P443: 하위 워커의 이어 가기 약속(en의 같은 열쇠 주석)
+  resumeRule: "하위 워커로 맡은 일은 시험이 통과한 단계마다 브랜치에 커밋하고 진행 메모(일이 정한 기록 파일, 없으면 `atrium item`이 알려 주는 자리)에 한 것·커밋, 정한 것·까닭, 다음 할 일, 겪은 함정을 덧붙인다. 압축·다시 시작 뒤에는 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
+  compactNotice: "[Atrium] 대화가 압축됐다. 하위 워커로 맡은 일이 있으면 `atrium item`이 알려 주는 일과 진행 메모 자리를 보고, 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
+  "news.resume": "하위 워커는 단계마다 커밋하고 진행 메모(`atrium item`)에 덧붙이며, 압축·다시 시작 뒤에는 진행 메모, git log, git diff부터 읽는다",
 };
 
 // 조립한 안내문(언어마다 같은 꼴, P418 전 launch.mjs·harness.mjs가 잇던 순서 그대로)
@@ -156,10 +166,11 @@ for (const d of [en, ko]) {
     d.boardWorkers,
     d.boardSleep + d.reviveRuleShort + ' ' + d.scheduleRule,
     d.boardRelation + d.recordRule + '. ' + d.peerRuleShort + d.boardRelationTail,
+    d.resumeRule, // P443
     d.boardMe,
     d.boardAsk,
   ].join('\n');
-  d.harnessPrompt = [d.harnessHead, d.knowRulePlain, d.knowHintRule, d.reviveRuleShort, d.scheduleRulePlain, d.harnessAsk].join(' ');
+  d.harnessPrompt = [d.harnessHead, d.knowRulePlain, d.knowHintRule, d.reviveRuleShort, d.scheduleRulePlain, d.resumeRule, d.harnessAsk].join(' '); // P443: resumeRule
 }
 
 // 동사 한 줄 뜻: ko에 없는 동사(merge 등)는 ko 알림이 계약의 does 첫 마디를 쓴다(P418 전과 같은 글). en은 모든 동사를 둔다(p418 시험)

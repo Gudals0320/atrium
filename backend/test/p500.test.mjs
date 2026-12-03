@@ -132,7 +132,9 @@ async function c6Scenario() {
     const w1 = b.sessions.get(r.sessionId);
     await until(() => w1.texts.length >= 1);
     out.childText = norm(w1.texts[0]);
-    out.item = norm(JSON.stringify({ ...U(b).item(w1).item, createdAt: 0, startedAt: 0 }));
+    const { progress, ...itemRest } = U(b).item(w1).item; // P443: 진행 메모 자리(progress)는 새 칸이라 빼고 견준다(그 칸은 p443 시험이 지킨다)
+    assert.ok(progress && progress.path.endsWith('/.atrium/progress/w1-' + U(b).item(w1).item.id + '.md'));
+    out.item = norm(JSON.stringify({ ...itemRest, createdAt: 0, startedAt: 0 }));
     await until(() => w1.rt.state !== 'working' && b.summary(w1).state === 'ready');
     const d1 = await U(b).doneVerb(w1, { result: 'ok', text: '고쳤다. 시험 통과' });
     out.doneOk = norm(JSON.stringify(d1));

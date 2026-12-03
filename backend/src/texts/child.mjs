@@ -419,6 +419,9 @@ export const TEXTS = {
     alsoHead: ({ from, id }) => `--- Message to you from @${from} (${id}), taken as the answer to this wait ---`,
     tMessage: ({ n, wait }) => `@${n} sent you the message above while its turn goes on. Its turn has not finished; to wait for the end of its turn too: ${wait}`,
     turnMerge: ({ n, merge, merger }) => `@${n} reported ok and the board queued its branch for merge (merge task ${merge}${merger ? `, merger @${merger}` : ''}). It is not merged yet: with review on, the merger may still send it back as a fix task.`,
+    // P443: 진행 메모 자리(atrium item·items)
+    itemProgress: ({ path, exists }) => `Progress memo ${path}${exists ? '' : ' (not written yet)'}: after each step append what you did and its commit, decisions and why, the next step and traps hit (the record file the task names comes first). After compaction or a restart, read it, then git log and git diff.`,
+    itemsProgress: ({ path }) => `      progress memo ${path}`,
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',
@@ -836,5 +839,8 @@ export const TEXTS = {
     alsoHead: ({ from, id }) => `--- @${from}가 너에게 보낸 글(${id}), 이 기다림의 답으로 받음 ---`,
     tMessage: ({ n, wait }) => `@${n}가 턴을 이어 가며 위 글을 보냈다. 턴은 아직 끝나지 않았다. 턴 끝까지 더 기다리려면: ${wait}`,
     turnMerge: ({ n, merge, merger }) => `@${n}가 ok로 보고했고 판이 그 브랜치를 병합 대기열에 넣었다(병합 일 ${merge}${merger ? `, merger @${merger}` : ''}). 아직 합친 것이 아니다: 검토가 켜져 있으면 merger가 고칠 것으로 돌려보낼 수 있다.`,
+    // P443: 진행 메모 자리(atrium item·items)
+    itemProgress: ({ path, exists }) => `진행 메모 ${path}${exists ? '' : '(아직 없음)'}: 단계마다 한 것과 커밋, 정한 것과 까닭, 다음 할 일, 겪은 함정을 덧붙인다(일이 정한 기록 파일이 있으면 그것이 먼저). 압축됐거나 다시 시작했으면 이것, git log, git diff부터 읽는다.`,
+    itemsProgress: ({ path }) => `      진행 메모 ${path}`,
   },
 };
