@@ -44,7 +44,6 @@ export const TEXTS = {
     keysBad: ({ name }) => `A key name to inject looks like an environment variable (A-Z, 0-9, _): ${name}`,
     keysMany: ({ max }) => `Up to ${max} keys to inject`,
     keyReserved: ({ name }) => `The board or the OS sets this variable, so it cannot be injected: ${name}`,
-    keyBlocked: ({ name }) => `This launcher cannot inject ${name}: Claude Code on a subscription switches to API key billing when it sees this variable`,
   },
   ko: {
     envLine: ({ line }) => `환경 변수는 이름=값: ${line}`,
@@ -89,6 +88,5 @@ export const TEXTS = {
     keysBad: ({ name }) => `넣을 키 이름은 환경 변수 꼴(A-Z, 0-9, _)이어야 합니다: ${name}`,
     keysMany: ({ max }) => `넣을 키는 ${max}개까지`,
     keyReserved: ({ name }) => `판·OS가 정하는 변수라 넣을 수 없습니다: ${name}`,
-    keyBlocked: ({ name }) => `이 런처에는 ${name}를 넣을 수 없습니다: 구독으로 도는 Claude Code가 이 변수를 보면 API 키 과금으로 바뀝니다`,
   },
 };

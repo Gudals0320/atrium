@@ -2,7 +2,7 @@
 //   keys.list는 휴대폰도 읽을 수 있다(값이 없다). keys.set·keys.remove는 이 PC의 창만(pcOnly).
 //   판 기능(음성·잔액·중계기)은 boardKeyValue로 보관함 먼저, 없으면 판 백엔드의 환경 변수를 읽는다.
 import { BOARD_KEYS, validKeyName } from './key-vault.mjs';
-import { KEY_POLICY, reservedKeyName } from './key-policy.mjs';
+import { KEY_HINTS, reservedKeyName } from './key-policy.mjs';
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 
 // 판 기능이 쓸 값: 보관함 → 이 프로세스의 환경. 값은 돌려주기만 하고 적지 않는다
@@ -24,7 +24,7 @@ export function keysView(vault, launchers = [], env = process.env) {
   }));
   const order = (r) => { const i = BOARD_KEYS.findIndex((b) => b.name === r.name); return i < 0 ? BOARD_KEYS.length : i; };
   out.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
-  return { keys: out, policy: KEY_POLICY.map((p) => ({ ...p, harness: [...p.harness] })) };
+  return { keys: out, hints: KEY_HINTS.map((p) => ({ ...p, harness: [...p.harness] })) }; // P444: 고르면 한 줄 안내할 이름(막지 않는다)
 }
 
 export function keysHandlers(b, pcOnly) {

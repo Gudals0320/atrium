@@ -3650,6 +3650,5 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ln-keys-list { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .mt-ln-keys-list .mt-ln-key { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--text); cursor: pointer; } /* .mt-modal label(grid)을 이긴다 */
 .mt-ln-key input { width: 14px; height: 14px; margin: 0; }
-.mt-ln-keys-list .mt-ln-key.block { color: var(--dim-2); cursor: default; }
-.mt-ln-key.warn .mono { color: var(--warn); }
+.mt-ln-key.hint .mono { color: var(--warn); } /* #1070: 고르면 안내가 붙는 이름 */
 .mt-ln-key.missing .mono { text-decoration: line-through; }

@@ -36,8 +36,14 @@ export function unwrapProc(p) {
 }
 
 // ---------- Windows 명령 풀기(감싸개 안에서) ----------
+// 파일이 있나. Microsoft Store 앱 실행 별칭(%LOCALAPPDATA%\Microsoft\WindowsApps\pwsh.exe 따위)은 재분석 지점이라 stat이 EACCES로 실패한다
+//   → lstat으로 있음만 본다(폴더가 아니면 실행할 수 있는 자리로 친다. CreateProcess는 별칭을 연다)
+export function fileExists(f) {
+  try { return fs.statSync(f).isFile(); } catch {}
+  try { return !fs.lstatSync(f).isDirectory(); } catch { return false; }
+}
 // hc(terminal.run)처럼 첫 낱말을 PATH·PATHEXT로 찾는다. 경로가 있으면 그대로(확장자가 없으면 PATHEXT를 붙여 본다)
-export function resolveCommand(cmd, env = process.env, exists = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) {
+export function resolveCommand(cmd, env = process.env, exists = fileExists) {
   const get = (k) => env[Object.keys(env).find((x) => x.toUpperCase() === k)] || '';
   const exts = (get('PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
   const hasExt = !!path.extname(cmd);

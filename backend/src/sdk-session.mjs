@@ -41,6 +41,7 @@ export function buildSdkArgs({ sessionId, resume = false, forkFrom = null, workt
 
 // 자식 env: 부모 Claude Code·판 변수·비밀(proc-env cleanEnv)과 인증 변수를 빼고 ANTHROPIC_BASE_URL만 중계기 주소로. 키는 넣지 않는다.
 //   판 변수(ATRIUM_* 등)는 세션 설정 파일의 env로 간다(--settings, 판이 띄운 claude와 같다)
+const BOARD_SDK_ENV = /^(ANTHROPIC_BASE_URL|HC_.*)$/i; // P444: 고른 키가 덮지 못하는 판의 값(중계기 주소, 판 터미널 서버 변수)
 const AUTH_ENV = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_CUSTOM_HEADERS|HC_.*)$/i; // HC_*: 판 터미널 서버 변수(실제 판 값이 새지 않게)
 export function sdkEnv(base, { relayUrl }) {
   const env = Object.fromEntries(Object.entries(cleanEnv(base)).filter(([k]) => !AUTH_ENV.test(k)));
@@ -153,7 +154,7 @@ export class SdkHost {
     return cands.some((f) => { try { return fs.existsSync(f); } catch { return false; } });
   }
   // 띄울 계획(명령·인자·폴더) → 시험이 본다
-  planOf(s, { relayUrl, keyEnv = null }) { // P444: keyEnv(런처가 고른 키의 값, 메모리에서만. 인증 변수는 넣지 않는다)
+  planOf(s, { relayUrl, keyEnv = null }) { // P444: keyEnv(런처가 고른 키의 값, 메모리에서만). 사람이 고른 이름은 그대로 넣고 판의 중계기 주소(ANTHROPIC_BASE_URL)만 판 값이 이긴다. 인증 머리는 중계기가 보관함 키로 바꾼다
     const resume = !!s.sdkStarted || this.hasTranscript(s);
     const rc = resumeCwdOf(s); // P412: 제 워크트리가 있으면 그 폴더에서 잇는다(rt.cwd가 다른 폴더로 바뀌었어도)
     const cwd = resume && rc.home && !rc.gone ? rc.cwd : resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
@@ -161,7 +162,7 @@ export class SdkHost {
     const forkFrom = !resume && s.rt && s.rt.forkFrom ? s.rt.forkFrom.convId || null : null; // P360: 갈라 연 세션의 첫 프로세스
     const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: s.extraArgs || [] });
     const head = this.command || [this.b.cfg.sdkCommand || this.b.cfg.claudeCommand || 'claude'];
-    return { file: head[0], args: [...head.slice(1), ...args], cwd, resume, env: { ...sdkEnv(process.env, { relayUrl }), ...Object.fromEntries(Object.entries(keyEnv || {}).filter(([k]) => !AUTH_ENV.test(k))) } };
+    return { file: head[0], args: [...head.slice(1), ...args], cwd, resume, env: { ...sdkEnv(process.env, { relayUrl }), ...Object.fromEntries(Object.entries(keyEnv || {}).filter(([k]) => !BOARD_SDK_ENV.test(k))) } };
   }
   async start(s) {
     const relayUrl = await this.b.authRelay.ensure().then(() => this.b.authRelay.url(s.sessionId)); // 키가 없거나 못 띄우면 던진다(글은 대기열이 다시 본다)

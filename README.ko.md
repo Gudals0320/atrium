@@ -128,7 +128,7 @@ atrium done ok "ThemeToggle과 단위 시험 추가(모두 통과)"
 
 보드와 에이전트에 필요한 API 키는 **설정 › 키**에 넣습니다. 음성 입력용 Soniox 키, 위 막대 잔액용 DeepSeek·OpenRouter 키, Claude Code SDK 런처용 Anthropic 키, 그 밖에 환경 변수 이름을 가진 어떤 키든 됩니다. 런처마다 넣을 키를 고르면 그 런처로 띄운 세션에만 들어가고, 다른 세션에는 보이지 않습니다. 보드 기능은 설정 › 키를 먼저 읽고, 없으면 Atrium을 띄운 환경 변수에서 읽습니다.
 
-값은 Windows DPAPI로 지금 Windows 사용자에 묶어 암호화해 보드 데이터 폴더에 둡니다. Atrium은 넣은 값을 창, 휴대폰, 로그, 세션의 명령줄 어디에도 다시 보이지 않습니다. 키를 넣고 지우는 것은 PC의 창에서만 됩니다. DPAPI 파일은 다른 Windows 계정이나 다른 PC에서는 풀리지 않지만, 같은 Windows 사용자로 도는 프로그램은 풀 수 있습니다. Claude Code 세션에는 `ANTHROPIC_API_KEY`와 `ANTHROPIC_AUTH_TOKEN`을 넣지 않습니다. Claude Code가 이 변수를 보면 구독 대신 API 키 과금으로 바뀌기 때문입니다.
+값은 Windows DPAPI로 지금 Windows 사용자에 묶어 암호화해 보드 데이터 폴더에 둡니다. Atrium은 넣은 값을 창, 휴대폰, 로그, 세션의 명령줄 어디에도 다시 보이지 않습니다. 키를 넣고 지우는 것은 PC의 창에서만 됩니다. DPAPI 파일은 다른 Windows 계정이나 다른 PC에서는 풀리지 않지만, 같은 Windows 사용자로 도는 프로그램은 풀 수 있습니다. Claude Code 런처에 `ANTHROPIC_API_KEY`나 `ANTHROPIC_AUTH_TOKEN`을 고르면, 구독으로 도는 Claude Code가 이 변수를 보면 API 키 과금으로 바뀐다는 안내가 런처 설정에 한 줄 보입니다.
 
 ### Tailscale로 휴대폰과 노트북에서
 

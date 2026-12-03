@@ -1,5 +1,5 @@
 // P444: 판 키 보관함·판 기능 키 읽기·런처 넣을 키의 불변식
-//   값은 API 답·방송·판 기록·argv·터미널 env 어디에도 없다, 넣기·지우기는 이 PC만, 막힌 이름(이름 × 하네스 표), 옛 SDK 키 옮기기(옛 파일을 남기고 두 번 해도 같다),
+//   값은 API 답·방송·판 기록·argv·터미널 env 어디에도 없다, 넣기·지우기는 이 PC만, 하네스로 막는 이름은 없다(#1070, 안내 표만), 옛 SDK 키 옮기기(옛 파일을 남기고 두 번 해도 같다),
 //   보관함에 없으면 판 환경 변수, 키를 안 고른 세션은 argv·env가 그대로, 키를 넣은 claude도 claude로 읽힌다, 없는 키 알림은 한 번
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,8 +9,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { KeyVault, BOARD_KEYS, keyFileOf } from '../src/key-vault.mjs';
 import { keysHandlers, keysView, boardKeyValue } from '../src/keys-api.mjs';
-import { KEY_POLICY, keyPolicyFor, blockedKeyOf, reservedKeyName } from '../src/key-policy.mjs';
-import { wrapKeyedArgv, unwrapKeyedArgv, unwrapProc, isKeyedArgv, KEYS_RUN_PATH } from '../src/key-run.mjs';
+import { KEY_HINTS, keyHintFor, reservedKeyName } from '../src/key-policy.mjs';
+import { wrapKeyedArgv, unwrapKeyedArgv, unwrapProc, isKeyedArgv, KEYS_RUN_PATH, fileExists, resolveCommand } from '../src/key-run.mjs';
 import { normalizeLauncher, resolveLauncher, keysOpt, paneKeysOpt } from '../src/launchers.mjs';
 import { HcAdapter } from '../src/hc/adapter.mjs';
 import { Backend } from '../src/backend.mjs';
@@ -140,23 +140,23 @@ test('P444 keys API: 넣기·지우기는 이 PC만, 답·판 기록에는 이�
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('P444 막을 이름 표: 이름 × 하네스 → block|warn + 까닭. 런처 저장과 띄우기 모두 표를 본다', () => {
-  assert.deepEqual(keyPolicyFor('claude', 'ANTHROPIC_API_KEY'), { level: 'block', why: 'claudeBilling' });
-  assert.deepEqual(keyPolicyFor('claude-sdk', 'ANTHROPIC_AUTH_TOKEN'), { level: 'block', why: 'claudeBilling' });
-  assert.equal(keyPolicyFor('pi', 'ANTHROPIC_API_KEY').level, 'warn');
-  assert.equal(keyPolicyFor('codex', 'OPENAI_API_KEY').level, 'warn');
-  assert.equal(keyPolicyFor('shell', 'ANTHROPIC_API_KEY'), null);
-  assert.equal(blockedKeyOf('claude', ['DEMO_A', 'ANTHROPIC_API_KEY']).name, 'ANTHROPIC_API_KEY');
-  for (const r of KEY_POLICY) assert.ok(['block', 'warn'].includes(r.level) && ['claudeBilling', 'apiBilling'].includes(r.why), r.name);
-  assert.throws(() => normalizeLauncher({ name: 'k1', harness: 'claude', keys: ['ANTHROPIC_API_KEY'] }), (e) => e.key === 'p444.err.keyBlocked');
+test('P444 #1070 막는 이름 없음: 어떤 하네스에서도 고른 이름은 저장·띄우기에서 거절되지 않고, Claude Code의 두 이름에만 안내 표가 있다', () => {
+  assert.deepEqual(keyHintFor('claude', 'ANTHROPIC_API_KEY'), { why: 'claudeBilling' });
+  assert.deepEqual(keyHintFor('claude', 'ANTHROPIC_AUTH_TOKEN'), { why: 'claudeBilling' });
+  assert.equal(keyHintFor('claude-sdk', 'ANTHROPIC_API_KEY'), null);
+  assert.equal(keyHintFor('shell', 'ANTHROPIC_API_KEY'), null);
+  for (const r of KEY_HINTS) assert.deepEqual(Object.keys(r).sort(), ['harness', 'name', 'why'], '표에 막음 수준이 없다');
+  for (const harness of ['claude', 'claude-sdk', 'codex', 'pi', 'agy', 'opencode']) {
+    const l = normalizeLauncher({ name: 'k-' + harness, harness, keys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'DEMO_A', 'DEMO_A'] });
+    assert.deepEqual(l.keys, ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'DEMO_A'], harness);
+  }
+  assert.deepEqual(resolveLauncher({ id: 'l9', name: 'c', harness: 'claude', keys: ['ANTHROPIC_API_KEY'] }).keys, ['ANTHROPIC_API_KEY']);
+  assert.deepEqual(resolveLauncher({ id: 'l8', name: 's', harness: 'claude-sdk', model: 'haiku', keys: ['ANTHROPIC_AUTH_TOKEN'] }).keys, ['ANTHROPIC_AUTH_TOKEN']);
+  // 이름 꼴과 판·OS가 정하는 이름만 거절한다
   assert.throws(() => normalizeLauncher({ name: 'k1', harness: 'claude', keys: ['bad-name'] }), (e) => e.key === 'p444.err.keyName');
-  const ok = normalizeLauncher({ name: 'k2', harness: 'codex', keys: ['OPENAI_API_KEY', 'DEMO_A', 'DEMO_A'] });
-  assert.deepEqual([...ok.keys].sort(), ['DEMO_A', 'OPENAI_API_KEY'], '같은 이름은 한 번, warn 이름은 고를 수 있다');
+  assert.throws(() => normalizeLauncher({ name: 'k1', harness: 'claude', keys: ['PATH'] }), (e) => e.key === 'p444.err.keyReserved');
   // 키를 안 고른 런처는 칸이 없다(옛 모양 그대로)
   assert.equal('keys' in normalizeLauncher({ name: 'k3', harness: 'claude' }), false);
-  // 표가 바뀌어 저장된 런처가 막힌 이름을 들고 있으면 띄우기에서 거절한다
-  assert.throws(() => resolveLauncher({ id: 'l9', name: 'old', harness: 'claude', keys: ['ANTHROPIC_API_KEY'] }), (e) => e.key === 'p444.err.keyBlocked');
-  assert.deepEqual(resolveLauncher({ id: 'l8', name: 'ok', harness: 'claude', keys: ['DEMO_A'] }).keys, ['DEMO_A']);
   assert.deepEqual(keysOpt({ injectKeys: ['DEMO_A'] }), { keys: ['DEMO_A'] });
   assert.deepEqual(keysOpt({}), {});
   assert.deepEqual(paneKeysOpt({ kind: 'claude', injectKeys: ['DEMO_A'] }), {});
@@ -174,6 +174,19 @@ test('P444 감싸개 argv: 키가 없으면 원래 argv 그대로(같은 배열)
   assert.deepEqual(unwrapKeyedArgv(w), { argv, keys: ['DEMO_A', 'DEMO_B'], keysDir: kr.keysDir });
   assert.deepEqual(unwrapProc({ pid: 5, name: 'node.exe', argv: w }), { pid: 5, name: 'claude', argv });
   assert.deepEqual(unwrapProc({ pid: 5, name: 'pwsh.exe', argv: ['pwsh.exe'] }), { pid: 5, name: 'pwsh.exe', argv: ['pwsh.exe'] });
+});
+
+test('P444 감싸개 명령 찾기: 파일은 있음, 폴더·없는 것은 없음. Store 앱 실행 별칭(stat이 EACCES)도 찾는다', () => {
+  const dir = tmp();
+  try {
+    fs.writeFileSync(path.join(dir, 'tool.exe'), 'x');
+    assert.equal(fileExists(path.join(dir, 'tool.exe')), true);
+    assert.equal(fileExists(dir), false);
+    assert.equal(fileExists(path.join(dir, 'none.exe')), false);
+    assert.equal(resolveCommand('tool', { PATH: dir, PATHEXT: '.EXE' }), path.join(dir, 'tool.EXE'));
+    const alias = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe') : '';
+    if (alias && (() => { try { fs.lstatSync(alias); return true; } catch { return false; } })()) assert.equal(resolveCommand('pwsh.exe', { PATH: path.dirname(alias), PATHEXT: '.EXE' }), alias);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('P444 어댑터(가짜 hc): 키를 안 고른 세션은 argv·env가 그대로, 고른 세션은 감싼 argv이고 env는 같다. 값은 어디에도 없고 processInfo는 claude', async () => {
@@ -232,15 +245,16 @@ test('P444 띄울 때 보관함에 없는 키: 세션은 그 키 없이 뜨고, 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('P444 SDK 세션: 고른 키는 자식 env에만, 인증 변수(ANTHROPIC_API_KEY 따위)는 넣지 않는다', () => {
+test('P444 SDK 세션: 고른 키는 자식 env에만(ANTHROPIC_API_KEY·ANTHROPIC_AUTH_TOKEN도 #1070), 판의 중계기 주소는 덮지 못한다, argv에 값이 없다', () => {
   const dir = tmp();
   try {
     const host = new SdkHost({ cfg: { claudeProjects: dir }, plugin: {} }, { idleMs: 1000 });
     const s = { sessionId: 's1', name: 'w1', cwd: dir, rt: {}, settingsPath: path.join(dir, 's.json'), model: 'haiku', extraArgs: [] };
-    const plan = host.planOf(s, { relayUrl: 'http://127.0.0.1:1/x', keyEnv: { DEMO_A: VAL, ANTHROPIC_API_KEY: 'DEMO_auth', ANTHROPIC_AUTH_TOKEN: 'DEMO_tok' } });
+    const plan = host.planOf(s, { relayUrl: 'http://127.0.0.1:1/x', keyEnv: { DEMO_A: VAL, ANTHROPIC_API_KEY: 'DEMO_auth', ANTHROPIC_AUTH_TOKEN: 'DEMO_tok', ANTHROPIC_BASE_URL: 'http://elsewhere' } });
     assert.equal(plan.env.DEMO_A, VAL);
-    assert.notEqual(plan.env.ANTHROPIC_API_KEY, 'DEMO_auth');
-    assert.notEqual(plan.env.ANTHROPIC_AUTH_TOKEN, 'DEMO_tok');
+    assert.equal(plan.env.ANTHROPIC_API_KEY, 'DEMO_auth');
+    assert.equal(plan.env.ANTHROPIC_AUTH_TOKEN, 'DEMO_tok');
+    assert.equal(plan.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1/x');
     assert.ok(!plan.args.join(' ').includes(VAL), 'argv에 값이 없다');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

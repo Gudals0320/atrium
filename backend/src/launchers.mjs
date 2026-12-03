@@ -12,7 +12,7 @@
 import { textError } from './text-error.mjs'; // P422: 오류 글 사전
 import { makeT } from './texts/index.mjs';
 import { TEXTS as LAUNCHER_TEXTS } from './texts/launchers.mjs';
-import { blockedKeyOf, reservedKeyName } from './key-policy.mjs'; // P444: 런처에 넣을 키(넣는 이름 × 하네스 표)
+import { reservedKeyName } from './key-policy.mjs'; // P444: 런처에 넣을 키(보관함에 못 넣는 이름은 고를 수도 없다)
 const tL = makeT(LAUNCHER_TEXTS, 'launchers');
 import crypto from 'node:crypto';
 import { normalizeOrchFields, ORCH_DEFAULTS } from './orchestration.mjs'; // P296
@@ -261,7 +261,7 @@ export function normalizeLauncher(input, { others = [] } = {}) {
     }
   }
   const startCommand = has('startCommand') ? normalizeStartCommand(input.startCommand, h.id) : ''; // P97. P115: 모든 에이전트 하네스
-  const keys = normalizeInjectKeys(input.keys, keyHarnessOf({ harness: h.id, command, family })); // P444: 넣을 키(이름만)
+  const keys = normalizeInjectKeys(input.keys); // P444: 넣을 키(이름만)
   // P296: 자체 오케스트레이션(에이전트 하네스만). 칸이 없으면 종류의 기본(orchestration.mjs ORCH_DEFAULTS)
   let orch = {};
   if (h.kind !== 'shell' || (h.id === 'command' && familyOf({ harness: 'command', command, family }) !== 'shell')) { try { orch = normalizeOrchFields(input); } catch (e) { throw err('bad_request', e.message, 'orchestrates', { key: e.key || 'orchestrates' }); } } // P309: 하네스 계열 명령 런처도
@@ -321,7 +321,7 @@ export function commandAgent(command, family) {
 }
 
 // 호출자 → session.spawn 값. over는 함께 준 값(모델, 노력 수준, 권한 모드, 추가 인자, 명령)이고 호출자 값을 덮는다
-// P444: 넣을 키가 따르는 하네스(key-policy.mjs 표의 harness). SDK는 claude-sdk, 명령 한 줄 런처는 그 계열의 에이전트 종류(셸 명령이면 shell)
+// P444: 넣을 키 안내가 따르는 하네스(key-policy.mjs 표의 harness). SDK는 claude-sdk, 명령 한 줄 런처는 그 계열의 에이전트 종류(셸 명령이면 shell)
 export function keyHarnessOf(l) {
   const h = harnessOf(l && l.harness);
   if (!h) return '';
@@ -329,8 +329,8 @@ export function keyHarnessOf(l) {
   if (h.id === 'command') { const fam = familyOf(l); if (fam === 'shell') return 'shell'; try { return commandAgent(l.command, fam).kind; } catch { return ''; } }
   return h.kind;
 }
-// P444: 넣을 키 이름 목록 검사 → 정리한 배열(값은 받지 않는다). 막힌 이름(key-policy.mjs block)·판이 정하는 이름은 거절한다
-export function normalizeInjectKeys(v, harness) {
+// P444: 넣을 키 이름 목록 검사 → 정리한 배열(값은 받지 않는다). 하네스로 막는 이름은 없다(#1070). 판·OS가 정하는 이름만 거절한다
+export function normalizeInjectKeys(v) {
   if (v == null || v === '') return [];
   if (!Array.isArray(v)) throw textError('bad_request', 'launchers.keysBad', { name: String(v).slice(0, 40) }, 'p444.err.keyName', { name: String(v).slice(0, 40) });
   const out = [];
@@ -341,15 +341,13 @@ export function normalizeInjectKeys(v, harness) {
     if (!out.includes(n)) out.push(n);
   }
   if (out.length > KEYS_MAX) throw textError('bad_request', 'launchers.keysMany', { max: KEYS_MAX }, 'p444.err.keysMany', { max: KEYS_MAX });
-  const b = blockedKeyOf(harness, out);
-  if (b) throw textError('bad_request', 'launchers.keyBlocked', { name: b.name, why: b.why }, 'p444.err.keyBlocked', { name: b.name, why: b.why });
   return out;
 }
 
 export function resolveLauncher(l, over = {}) {
   const h = harnessOf(l.harness);
   const pick = (k) => (over[k] !== undefined && over[k] !== null && over[k] !== '' ? over[k] : l[k]);
-  const keys = l.keys && l.keys.length ? normalizeInjectKeys(l.keys, keyHarnessOf(l)) : []; // P444: 띄울 때도 표로 다시 본다(표가 바뀌었으면 거절)
+  const keys = l.keys && l.keys.length ? normalizeInjectKeys(l.keys) : []; // P444: 띄울 때도 이름 꼴을 다시 본다
   const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l), ...(keys.length ? { keys } : {}) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다). P444: 넣을 키 이름
   // P363: 옛 대화형 API 런처({{authRelay}})는 띄우지 않고 까닭을 보인다(조용히 구독으로 돌리지 않는다)
   if (l.unusable === 'authRelay' || relayLauncher(l)) throw textError('launcher_unusable', 'launchers.relayGone', { name: l.name }, 'sdkSession.err.relayGone');
@@ -711,7 +709,7 @@ export class Launchers {
   preview(p) {
     const d = this.data();
     const l = normalizeLauncher((p && p.launcher) || p, { others: d.items });
-    return { launcher: l, preview: this.previewOf(l, this.harnesses()), keyHarness: keyHarnessOf(l) }; // P444: 넣을 키 표를 볼 하네스(실행 명령 런처는 계열로)
+    return { launcher: l, preview: this.previewOf(l, this.harnesses()), keyHarness: keyHarnessOf(l) }; // P444: 넣을 키 안내 표를 볼 하네스(실행 명령 런처는 계열로)
   }
   // P330: 칸으로 옮기기(action fields)·하네스 런처로 바꾸기(action harness). 저장하지 않고 바뀐 값과 그 미리보기를 돌려준다
   fix(p) {

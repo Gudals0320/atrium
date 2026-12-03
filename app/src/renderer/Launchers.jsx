@@ -292,17 +292,17 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
 // P444: 넣을 키(보관함에 있는 이름만 고른다). 막힌 이름은 고를 수 없고(이미 골랐으면 풀 수만 있다), 경고 이름은 고를 수 있고 까닭을 한 줄로 보인다
 function InjectKeys({ view, chosen, harness, onChange }) {
   const t = useT();
-  const rows = keyChoices(view.keys, chosen, view.policy, harness);
-  const notes = rows.filter((r) => r.level && (r.chosen || r.level === 'block'));
+  const rows = keyChoices(view.keys, chosen, view.hints, harness);
+  const notes = rows.filter((r) => r.why && r.chosen); // #1070: 막지 않고, 고른 이름에만 한 줄 안내
   return (
     <div className="mt-ln-f wide mt-ln-keys" data-role="launcher-keys"><span>{t('p444.launcherKeys')}</span>
       <div className="mt-ln-keys-body">
         {rows.length ? <div className="mt-ln-keys-list">{rows.map((r) => (
-          <label key={r.name} className={`mt-ln-key${r.level ? ' ' + r.level : ''}${r.present ? '' : ' missing'}`} data-key={r.name} data-level={r.level || ''} title={r.why ? t(`p444.why_${r.why}`) : r.present ? '' : t('p444.missingKey')}>
-            <input type="checkbox" data-field="launcher-key" checked={r.chosen} disabled={r.level === 'block' && !r.chosen} onChange={(e) => onChange(toggleKey(chosen, r.name, e.target.checked, view.policy, harness))} />
+          <label key={r.name} className={`mt-ln-key${r.why ? ' hint' : ''}${r.present ? '' : ' missing'}`} data-key={r.name} data-hint={r.why || ''} title={r.why ? t(`p444.why_${r.why}`) : r.present ? '' : t('p444.missingKey')}>
+            <input type="checkbox" data-field="launcher-key" checked={r.chosen} onChange={(e) => onChange(toggleKey(chosen, r.name, e.target.checked))} />
             <span className="mono">{r.name}</span>{!r.present && <span className="dim"> · {t('p444.missingKey')}</span>}
           </label>))}</div> : <span className="mt-ln-orch-note" data-role="launcher-keys-none">{t('p444.launcherKeysNone')}</span>}
-        {notes.map((r) => <div key={r.name} className={`mt-ln-secret${r.level === 'warn' || r.chosen ? ' warn' : ''}`} data-role={r.level === 'block' ? 'launcher-key-blocked' : 'launcher-key-warn'} data-key={r.name}>{t(r.level === 'block' ? 'p444.blocked' : 'p444.warn', { name: r.name, why: t(`p444.why_${r.why}`) })}</div>)}
+        {notes.map((r) => <div key={r.name} className="mt-ln-secret warn" data-role="launcher-key-hint" data-key={r.name}>{t('p444.warn', { name: r.name, why: t(`p444.why_${r.why}`) })}</div>)}
         <span className="mt-ln-orch-note">{t('p444.launcherKeysNote')}</span>
       </div>
     </div>
