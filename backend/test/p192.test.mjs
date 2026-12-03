@@ -228,10 +228,10 @@ test('P192 pi 회귀: --session-id·--model·--append-system-prompt, 이어 가�
   assert.equal(again.resumed, true);
   const plain = harnessLaunch({ kind: 'pi', sessionId: SID, model: 'openai/gpt-x', instructions: INSTR });
   assert.deepEqual(plain.args, ['--session-id', SID, '--model', 'openai/gpt-x', '--append-system-prompt', INSTR.file]);
-  // 실행 명령으로 secret-run 감싸기(키는 grant가 넣는다): 첫 낱말은 secret-run, 판의 인자는 그 뒤
-  assert.equal(normalizeStartCommand('secret-run mygrant -- pi', 'pi'), 'secret-run mygrant -- pi');
-  const w = harnessLaunch({ kind: 'pi', startWords: ['secret-run', 'mygrant', '--', 'pi'], sessionId: SID, instructions: INSTR });
-  assert.deepEqual(w.command, ['secret-run', 'mygrant', '--', 'pi']);
+  // 실행 명령으로 감싸개 명령 감싸기(키는 감싸개가 넣는다): 첫 낱말은 감싸개, 판의 인자는 그 뒤
+  assert.equal(normalizeStartCommand('envwrap prof -- pi', 'pi'), 'envwrap prof -- pi');
+  const w = harnessLaunch({ kind: 'pi', startWords: ['envwrap', 'prof', '--', 'pi'], sessionId: SID, instructions: INSTR });
+  assert.deepEqual(w.command, ['envwrap', 'prof', '--', 'pi']);
   assert.deepEqual(w.args.slice(0, 2), ['--session-id', SID]);
   assert.equal(reservedArg('pi', ['--session-id', 'x']), '--session-id');
   assert.equal(adapterOf('pi').command, 'pi');

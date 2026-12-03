@@ -153,7 +153,7 @@ export class SdkHost {
     return cands.some((f) => { try { return fs.existsSync(f); } catch { return false; } });
   }
   // 띄울 계획(명령·인자·폴더) → 시험이 본다
-  planOf(s, { relayUrl }) {
+  planOf(s, { relayUrl, keyEnv = null }) { // P444: keyEnv(런처가 고른 키의 값, 메모리에서만. 인증 변수는 넣지 않는다)
     const resume = !!s.sdkStarted || this.hasTranscript(s);
     const rc = resumeCwdOf(s); // P412: 제 워크트리가 있으면 그 폴더에서 잇는다(rt.cwd가 다른 폴더로 바뀌었어도)
     const cwd = resume && rc.home && !rc.gone ? rc.cwd : resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
@@ -161,11 +161,14 @@ export class SdkHost {
     const forkFrom = !resume && s.rt && s.rt.forkFrom ? s.rt.forkFrom.convId || null : null; // P360: 갈라 연 세션의 첫 프로세스
     const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: s.extraArgs || [] });
     const head = this.command || [this.b.cfg.sdkCommand || this.b.cfg.claudeCommand || 'claude'];
-    return { file: head[0], args: [...head.slice(1), ...args], cwd, resume, env: sdkEnv(process.env, { relayUrl }) };
+    return { file: head[0], args: [...head.slice(1), ...args], cwd, resume, env: { ...sdkEnv(process.env, { relayUrl }), ...Object.fromEntries(Object.entries(keyEnv || {}).filter(([k]) => !AUTH_ENV.test(k))) } };
   }
   async start(s) {
     const relayUrl = await this.b.authRelay.ensure().then(() => this.b.authRelay.url(s.sessionId)); // 키가 없거나 못 띄우면 던진다(글은 대기열이 다시 본다)
-    const plan = this.planOf(s, { relayUrl });
+    const names = Array.isArray(s.injectKeys) ? s.injectKeys : [];
+    const keyEnv = names.length && this.b.keys ? await this.b.keys.values(names).catch(() => ({})) : null; // P444: 넣을 키(보관함에 없으면 빼고 띄운다)
+    if (names.length && this.b.keysAtLaunch) this.b.keysAtLaunch({ keys: names, name: s.name });
+    const plan = this.planOf(s, { relayUrl, keyEnv });
     const child = this.spawnFn(plan.file, plan.args, { cwd: plan.cwd, env: plan.env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const p = { child, buf: '', err: '', startedAt: Date.now(), resume: plan.resume, idle: null, stopping: false };
     this.procs.set(s.sessionId, p);

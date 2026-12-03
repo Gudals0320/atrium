@@ -34,7 +34,7 @@ import { boardLang } from './notice-lang.mjs'; // P420: 창·CLI 글(닫힌 까�
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/sessions.mjs';
 import { takenNames, keepLabel, findSession } from './session-label.mjs'; // P66
-import { startOpt } from './launchers.mjs'; // P97: 실행 명령
+import { startOpt, keysOpt, paneKeysOpt } from './launchers.mjs'; // P97: 실행 명령. P444: 넣을 키
 import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
 import { adapterOf, harnessResumable, codexSessionOf } from './harness.mjs'; // P115: Claude Code 밖 하네스의 이어 가기
 import { SDK_BILLING } from './sdk-session.mjs'; // P360: SDK 세션 다시 열기
@@ -891,9 +891,10 @@ export class Recall {
     if (shell) rt.phase = 'running';
     if (spec.modelNow) rt.modelNow = spec.modelNow; // P227: 다시 연 세션도 지금 모델을 보인다(대화 기록을 다시 읽기 전에)
     let s;
-    const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: name }), (r) => {
+    const injectKeys = (spec.reuseRow && spec.reuseRow.injectKeys) || null; // P444: 되살린 세션도 띄울 때 고른 키를 넣는다
+    const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: name, ...paneKeysOpt({ kind, injectKeys }) }), (r) => {
       const now = Date.now();
-      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang }; // P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
+      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang, injectKeys }; // P444: injectKeys. P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
       if (spec.reuseRow) {
         this.store.reopenRow(id, { name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: s.agentName, settingsPath, hookToken, resumeArgv, resumeVerified: false, runtime: rt, kind, origin: 'board', workspaceKey: ws.key, permissionMode, model: s.model, effort: s.effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: s.startCommand || null, harnessPlan }); // P360: 계보 부모는 사실이라 남긴다(spec.parentSessionId)
         if (spec.reuseRow.name !== name) this.store.addEvent(id, 'renamed', { from: spec.reuseRow.name, to: name, why: 'name taken on reopen' });
@@ -949,7 +950,7 @@ export class Recall {
     const prev = this.store.nodeOf(id);
     const at = this.placeFor(id, ws.key, prev && (prev.area || '') === area ? prev : null, null, area);
     const now = Date.now();
-    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null, lang: recallLang(b, row) }; // P418: 그 세션 언어
+    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null, lang: recallLang(b, row), injectKeys: row.injectKeys || null }; // P444: 넣을 키 이름 // P418: 그 세션 언어
     this.store.reopenRow(id, { name, cwd, paneId: null, termWorkspaceId: null, agentName: name, settingsPath, hookToken, resumeArgv: null, resumeVerified: false, runtime: rt, kind: 'claude', origin: 'board', workspaceKey: ws.key, permissionMode: 'bypassPermissions', model, effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: null, harnessPlan: null });
     if (row.name !== name) this.store.addEvent(id, 'renamed', { from: row.name, to: name, why: 'name taken on reopen' });
     s.label = keepLabel(row.label, b.sessions.values(), s);
@@ -1147,7 +1148,7 @@ export class Recall {
   }
   async restoreInNewPane(s) {
     const b = this.b;
-    const r = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd, label: s.name }), (x) => b.setPane(s, x.paneId, x.workspaceId, 'restored after terminal restart'));
+    const r = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd, label: s.name, ...paneKeysOpt(s) }), (x) => b.setPane(s, x.paneId, x.workspaceId, 'restored after terminal restart'));
     if (s.kind === SHELL) {
       const rt = newRuntime({ kind: SHELL, hooked: false });
       rt.phase = 'running'; rt.cwd = s.rt.cwd; rt.interruptedTurn = s.rt.interruptedTurn || null;
@@ -1167,7 +1168,7 @@ export class Recall {
     const conv = convOf(s);
     await b.adapter.waitShellReady(s.paneId, 8000);
     const name = NAME_RE.test(s.agentName || '') && !String(s.agentName).includes(':') ? s.agentName : undefined;
-    const st = await b.adapter.startAgent({ name, paneId: s.paneId, args: ['--resume', conv], kind: 'claude' });
+    const st = await b.adapter.startAgent({ name, paneId: s.paneId, args: ['--resume', conv], kind: 'claude', ...keysOpt(s) });
     if (st.agent && st.agent.name && st.agent.name !== s.agentName) { s.agentName = st.agent.name; this.store.updateSession(s.sessionId, { agentName: s.agentName }); }
     s.rt.exit = null; s.rt.phase = 'starting'; s.rt.launchedAt = Date.now();
     s.recovered = { plan, at: Date.now() };

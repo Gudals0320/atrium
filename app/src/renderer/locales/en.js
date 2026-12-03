@@ -2493,7 +2493,7 @@ export default {
     connecting: 'Opening the microphone…',
     listening: 'Listening…',
     stopping: 'Getting the last words…',
-    noKey: 'Voice input needs SONIOX_API_KEY in the environment Atrium starts with. Set it and restart Atrium.',
+    noKey: 'Voice input needs SONIOX_API_KEY. Add SONIOX_API_KEY in Settings › Keys.',
     denied: 'Microphone access was denied.',
     noMic: 'No microphone found.',
     insecure: 'Voice input works only on an HTTPS address.',
@@ -2981,7 +2981,7 @@ export default {
     source: {
       'probe:codex': 'Source: asked codex app-server',
       'probe:claude': 'Source: asked claude /usage',
-      'probe:balance': 'Source: balance API (secret-run)',
+      'probe:balance': 'Source: balance API (Settings › Keys)',
     },
     name: 'Ask for usage directly',
     hint: 'Ask each tool\'s usage command directly: Codex periodically when values are stale (not while a Codex session is working), Claude after it was used or every 6 hours and when you open the usage pill (per-model weekly limits), key-only balances when you open the pill. The Claude plan is read at start and every 6 hours.',
@@ -3351,7 +3351,7 @@ export default {
     noticeRestarted: 'The API relay stopped and was restarted.',
     noticeDown: 'The API relay stopped. SDK sessions will get no replies. See Settings › Launchers.',
     err: {
-      noKey: 'No SDK key, so the session was not started. Add it in the SDK key field in Settings › Launchers.',
+      noKey: 'No SDK key, so the session was not started. Add ANTHROPIC_API_KEY in Settings › Keys.',
       keyShape: 'That does not look like an API key (20 to 400 characters, no spaces).',
       protect: 'Could not encrypt the key with this PC\'s protected store.',
       start: 'Could not start the API relay ({why}). The session was not started.',
@@ -3396,8 +3396,8 @@ export default {
     forking: 'Forking…',
     forked: 'Forked @{from} to @{name} (SDK, API credits). Conversation about {tokens} tokens; the first turn writes it to the cache again.',
     forkFail: 'Could not fork: {error}',
-    noKey: 'No SDK key: add it in Settings › Launchers',
-    noKeyTitle: 'No SDK key, so an SDK session cannot start. Add the key in Settings › Launchers first.',
+    noKey: 'No SDK key: add it in Settings › Keys',
+    noKeyTitle: 'No SDK key, so an SDK session cannot start. Add ANTHROPIC_API_KEY in Settings › Keys first.',
     forkLine: 'forked',
     err: {
       alive: '@{name} is running; there is nothing to revive.',

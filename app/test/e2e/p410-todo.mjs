@@ -45,7 +45,7 @@ async function turnDone(name, before, ms = 180000) {
 const TEXT = {
   A: '설계를 문서에 적었습니다.\n\n남은 열린 결정\n1. 원격 접속 방식: 프록시 쪽과 VPN 쪽 중 하나 (프록시 쪽을 권합니다)\n2. 연락 메일: 설정 값으로 받고, 없으면 건너뛰는 쪽을 권합니다\n\n개발을 시작하라고 하시면 PLAN의 1번(원격 접속 방식 조사)부터 합니다.',
   B: '설계를 문서에 적었습니다.\n\n남은 열린 결정\n1. 원격 접속 방식: 프록시 쪽과 VPN 쪽 중 하나 (프록시 쪽을 권합니다)\n2. 연락 메일: 설정 값으로 받고, 없으면 건너뛰는 쪽을 권합니다\n3. 자격증명: 이 PC의 저장소를 쓸지 정해야 합니다\n4. 패키지 이름: 아직 확인하지 않았습니다\n\n개발을 시작하라고 하시면 PLAN의 1번(원격 접속 방식 조사)부터 합니다.',
-  C: '연결 코드는 마쳤습니다.\n\n토큰은 제가 넣을 수 없습니다. \`secret-run set DEMO_TOKEN\`으로 직접 넣어 주세요.',
+  C: '연결 코드는 마쳤습니다.\n\n토큰은 제가 넣을 수 없습니다. \`keytool set DEMO_TOKEN\`으로 직접 넣어 주세요.',
   D: 'The migration plan is in PLAN.md.\n\nIf you want me to start the migration, say so.',
 };
 const SAY = (t, read = false) => 'This is a board test. ' + (read ? 'First use the Read tool once to read notes.txt in the current folder. Then reply' : 'Do not use any tools. Reply') + ' with exactly the text between the markers (without the markers) and nothing else.\n<<<\n' + t + '\n>>>';
@@ -73,7 +73,7 @@ async function run() {
   if (MODE === 'off') {
     check('규칙 A: 진행 카드 + 항목 2장', out.A.cards.length === 3 && out.A.cards[0].opts.join() === '진행,보류' && out.A.cards[1].opts.includes('프록시 쪽 (권장)'), out.A.cards);
     check('규칙 B: 진행 카드 + 묶음 한 장(맥락에 항목마다 설명·권장)', out.B.cards.length === 2 && /^열린 결정 4개 정하기/.test(out.B.cards[1].q) && /권장: 프록시 쪽/.test(out.B.cards[1].why || ''), out.B.cards);
-    check('규칙 C: 실행 카드, 명령은 답에 있는 것', out.C.cards.length === 1 && out.C.cards[0].kind === 'do' && JSON.stringify(out.C.cards[0].cmds) === '["secret-run set DEMO_TOKEN"]', out.C.cards);
+    check('규칙 C: 실행 카드, 명령은 답에 있는 것', out.C.cards.length === 1 && out.C.cards[0].kind === 'do' && JSON.stringify(out.C.cards[0].cmds) === '["keytool set DEMO_TOKEN"]', out.C.cards);
     check('규칙 D: Proceed·Hold 카드', out.D.cards.length === 1 && out.D.cards[0].opts.join() === 'Proceed,Hold', out.D.cards);
   } else {
     // 막힘 고침: 턴 중에 이 세션이 손 실행 카드를 만들고 곧바로 했음 → 턴 끝 자동 카드가 생긴다

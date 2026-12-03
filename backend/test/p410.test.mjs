@@ -19,7 +19,7 @@ import { ASK_WHY_MAX } from '../src/cli-contract.mjs';
 // 지어 쓴 답(예시 A~D)
 export const A = '설계를 문서에 적었습니다.\n\n남은 열린 결정\n1. 원격 접속 방식: 프록시 쪽과 VPN 쪽 중 하나 (프록시 쪽을 권합니다)\n2. 연락 메일: 설정 값으로 받고, 없으면 건너뛰는 쪽을 권합니다\n\n개발을 시작하라고 하시면 PLAN의 1번(원격 접속 방식 조사)부터 합니다.';
 export const B = '설계를 문서에 적었습니다.\n\n남은 열린 결정\n1. 원격 접속 방식: 프록시 쪽과 VPN 쪽 중 하나 (프록시 쪽을 권합니다)\n2. 연락 메일: 설정 값으로 받고, 없으면 건너뛰는 쪽을 권합니다\n3. 자격증명: 이 PC의 저장소를 쓸지 정해야 합니다\n4. 패키지 이름: 아직 확인하지 않았습니다\n\n개발을 시작하라고 하시면 PLAN의 1번(원격 접속 방식 조사)부터 합니다.';
-export const C = '연결 코드는 마쳤습니다.\n\n토큰은 제가 넣을 수 없습니다. `secret-run set DEMO_TOKEN`으로 직접 넣어 주세요.';
+export const C = '연결 코드는 마쳤습니다.\n\n토큰은 제가 넣을 수 없습니다. `keytool set DEMO_TOKEN`으로 직접 넣어 주세요.';
 export const D = 'The migration plan is in PLAN.md.\n\nIf you want me to start the migration, say so.';
 const qs = (cs) => cs.map((c) => c.question);
 
@@ -75,7 +75,7 @@ test('P410 넘치면 한 장으로 묶고 맥락에 항목마다 설명·권장'
 test('P410 사람 손 일 → 실행 카드(명령은 답에 있는 것만)', () => {
   const c = findAsks(C);
   assert.equal(c.length, 1); assert.equal(c[0].kind, 'do');
-  assert.deepEqual(c[0].cmds, ['secret-run set DEMO_TOKEN']);
+  assert.deepEqual(c[0].cmds, ['keytool set DEMO_TOKEN']);
   assert.match(c[0].question, /직접 넣어 주세요$/);
   assert.equal(c[0].context, '토큰은 제가 넣을 수 없습니다.', '맥락은 같은 줄의 앞 문장');
   const en = findHands('Wired up.\n\nYou will need to log in to the dashboard once with `npx demo login`.');
@@ -173,7 +173,7 @@ test('P410 할 일 정리가 꺼지거나 실패해도 규칙이 예시 A~D를 �
         assert.equal(t.open(s).length, want[k], k);
       }
       const c = t.open([...t.b.sessions.values()].find((x) => x.name === 'sC'));
-      assert.equal(c[0].kind, 'do'); assert.deepEqual(c[0].cmds, ['secret-run set DEMO_TOKEN']);
+      assert.equal(c[0].kind, 'do'); assert.deepEqual(c[0].cmds, ['keytool set DEMO_TOKEN']);
       const bb = t.open([...t.b.sessions.values()].find((x) => x.name === 'sB'));
       assert.match(bb[1].why, /권장: 프록시 쪽/);
       assert.match(bb[1].why, /패키지 이름/);

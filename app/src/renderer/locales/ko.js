@@ -2495,7 +2495,7 @@ export default {
     connecting: '마이크를 여는 중…',
     listening: '듣는 중…',
     stopping: '남은 글을 받는 중…',
-    noKey: '음성 입력에는 SONIOX_API_KEY가 필요합니다. Atrium을 띄우는 환경에 이 변수를 넣고 Atrium을 다시 띄우세요.',
+    noKey: '음성 입력에는 SONIOX_API_KEY가 필요합니다. 설정 › 키에 SONIOX_API_KEY를 넣으세요.',
     denied: '마이크를 쓸 권한이 없습니다.',
     noMic: '마이크를 찾지 못했습니다.',
     insecure: '음성 입력은 HTTPS 주소에서만 됩니다.',
@@ -2985,7 +2985,7 @@ export default {
     source: {
       'probe:codex': '출처: codex app-server에 직접 물음',
       'probe:claude': '출처: claude /usage에 직접 물음',
-      'probe:balance': '출처: 잔액 API(secret-run)',
+      'probe:balance': '출처: 잔액 API(설정 › 키)',
     },
     name: '사용량 직접 묻기',
     hint: '각 도구의 사용량 명령으로 직접 묻습니다. Codex는 값이 낡으면 주기적으로(Codex 세션이 일하는 중이면 묻지 않음), Claude는 쓴 뒤나 6시간마다 한 번과 사용량 알약을 펼칠 때(모델별 주간 한도), 키로 읽는 잔액은 펼칠 때 묻습니다. Claude 요금제는 뜰 때와 6시간마다 읽습니다.',
@@ -3355,7 +3355,7 @@ export default {
     noticeRestarted: 'API 중계기가 멈춰 다시 켰습니다.',
     noticeDown: 'API 중계기가 멈췄습니다. SDK 세션은 응답을 받지 못합니다. 설정 › 런처에서 상태를 보세요.',
     err: {
-      noKey: 'SDK 키가 없어 띄우지 않았습니다. 설정 › 런처의 SDK 키 칸에 키를 넣으세요.',
+      noKey: 'SDK 키가 없어 띄우지 않았습니다. 설정 › 키에 ANTHROPIC_API_KEY를 넣으세요.',
       keyShape: 'API 키 모양이 아닙니다(공백 없는 글자 20~400자).',
       protect: '키를 이 PC의 보호 저장소로 암호화하지 못했습니다.',
       start: 'API 중계기를 켜지 못했습니다({why}). 세션을 띄우지 않았습니다.',
@@ -3400,8 +3400,8 @@ export default {
     forking: '여는 중…',
     forked: '@{from} 세션을 @{name}(SDK, API 크레딧)으로 갈라 열었습니다. 대화 크기는 약 {tokens} 토큰이고 첫 턴에 캐시에 새로 씁니다.',
     forkFail: '갈라 열지 못했습니다: {error}',
-    noKey: 'SDK 키 없음: 설정 › 런처에서 넣으세요',
-    noKeyTitle: 'SDK 키가 없어 SDK 세션을 열 수 없습니다. 먼저 설정 › 런처에서 키를 넣으세요.',
+    noKey: 'SDK 키 없음: 설정 › 키에서 넣으세요',
+    noKeyTitle: 'SDK 키가 없어 SDK 세션을 열 수 없습니다. 먼저 설정 › 키에 ANTHROPIC_API_KEY를 넣으세요.',
     forkLine: '갈라 옴',
     err: {
       alive: '@{name} 세션은 실행 중이라 되살릴 것이 없습니다.',

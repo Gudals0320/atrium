@@ -22,7 +22,7 @@ import { buildStartArgs, buildResumeArgs, transcriptPathFor } from './launch.mjs
 import { resumeModel } from './model-now.mjs'; // P227: 이어 갈 모델·노력 수준
 import { deriveState } from './state.mjs';
 import { waitClaudeExitOr } from './worktree-exit.mjs'; // P71, P105
-import { startOpt } from './launchers.mjs'; // P97: 실행 명령
+import { startOpt, paneKeysOpt } from './launchers.mjs'; // P97: 실행 명령. P444: 셸 세션의 넣을 키
 import { readProcessTable, descendants, mb, childCommands, isToolCommand, suspectTree, logOnce } from './resources.mjs';
 import { workspaceNames } from './workspaces.mjs';
 import { m, keyed } from './msg.mjs';
@@ -1043,7 +1043,7 @@ export class Sleeper {
       const conv = this.convFor(s);
       // P170: 하네스는 되살리기·다시 열기와 같은 하네스 이어 가기 값(연결·안내문·PATH의 atrium·토큰 파일, backend.startHarness)으로 같은 대화를 잇는다
       const { plan, args, model: rm } = claude ? wakeArgs(b.launchOf(s), conv, b.modelNowFor ? b.modelNowFor(s) : s.rt.modelNow) : { plan: conv.convId ? 'resume' : 'fresh', args: null };
-      created = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name }), (r) => {
+      created = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) }), (r) => {
         s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
         const rt = s.rt;
         rt.sleep = null; rt.exit = null; rt.phase = 'starting'; rt.launchedAt = Date.now(); rt.hooksSinceLaunch = 0; rt.sessionEnd = null; rt.pendingAsk = null; rt.lastError = null; rt.turnError = null; // P383

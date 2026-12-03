@@ -12,6 +12,7 @@
 import { textError } from './text-error.mjs'; // P422: 오류 글 사전
 import { makeT } from './texts/index.mjs';
 import { TEXTS as LAUNCHER_TEXTS } from './texts/launchers.mjs';
+import { blockedKeyOf, reservedKeyName } from './key-policy.mjs'; // P444: 런처에 넣을 키(넣는 이름 × 하네스 표)
 const tL = makeT(LAUNCHER_TEXTS, 'launchers');
 import crypto from 'node:crypto';
 import { normalizeOrchFields, ORCH_DEFAULTS } from './orchestration.mjs'; // P296
@@ -51,6 +52,7 @@ export const NAME_MAX = 40;
 export const ARGS_MAX = 300;
 export const ENV_MAX = 20; // 이름 수
 export const ENV_VALUE_MAX = 500;
+export const KEYS_MAX = 16; // P444: 런처 하나에 넣을 키 이름 수
 export { MODEL_RE } from './model-name.mjs'; // P96: 모델 이름 검사는 model-name.mjs 한 곳
 import { MODEL_RE } from './model-name.mjs';
 const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -179,7 +181,10 @@ export const claudeStartOf = (s) => (s && s.kind === 'claude' ? startWords(s.sta
 // P115: 그 하네스의 기본 명령 이름(실행 명령이 이것 하나면 비운다)
 const defaultCommandOf = (harness) => { const h = harnessOf(harness); if (!h || h.id === 'claude') return 'claude'; const a = adapterOf(h.kind); return a ? a.command : h.kind; };
 // 어댑터 startAgent에 넘길 값: 실행 명령이 있을 때만 { command }
-export const startOpt = (s) => { const w = claudeStartOf(s); return w.length ? { command: w } : {}; };
+export const startOpt = (s) => { const w = claudeStartOf(s); return { ...(w.length ? { command: w } : {}), ...keysOpt(s) }; };
+// P444: 세션이 띄울 때 고른 넣을 키 이름(없으면 빈 객체라 argv·env가 그대로다). paneKeysOpt는 패널 자체가 세션인 셸 세션만(에이전트는 startAgent가 넣는다)
+export const keysOpt = (s) => (s && Array.isArray(s.injectKeys) && s.injectKeys.length ? { keys: [...s.injectKeys] } : {});
+export const paneKeysOpt = (s) => (s && s.kind === 'shell' ? keysOpt(s) : {});
 // 실행 명령을 확인하고 정리한다. 빈칸이나 `claude` 하나면 ''(판의 기본)
 // P115: 하네스마다 기본 명령(claude, codex …)과 판이 정하는 인자가 다르다
 export function normalizeStartCommand(v, harness = 'claude') {
@@ -256,10 +261,11 @@ export function normalizeLauncher(input, { others = [] } = {}) {
     }
   }
   const startCommand = has('startCommand') ? normalizeStartCommand(input.startCommand, h.id) : ''; // P97. P115: 모든 에이전트 하네스
+  const keys = normalizeInjectKeys(input.keys, keyHarnessOf({ harness: h.id, command, family })); // P444: 넣을 키(이름만)
   // P296: 자체 오케스트레이션(에이전트 하네스만). 칸이 없으면 종류의 기본(orchestration.mjs ORCH_DEFAULTS)
   let orch = {};
   if (h.kind !== 'shell' || (h.id === 'command' && familyOf({ harness: 'command', command, family }) !== 'shell')) { try { orch = normalizeOrchFields(input); } catch (e) { throw err('bad_request', e.message, 'orchestrates', { key: e.key || 'orchestrates' }); } } // P309: 하네스 계열 명령 런처도
-  return { id: input.id || null, name, harness: h.id, icon, model, effort, permissionMode, args, env, command, ...(startCommand ? { startCommand } : {}), ...(family ? { family } : {}), ...orch }; // 빈 실행 명령은 두지 않는다
+  return { id: input.id || null, name, harness: h.id, icon, model, effort, permissionMode, args, env, command, ...(startCommand ? { startCommand } : {}), ...(family ? { family } : {}), ...(keys.length ? { keys } : {}), ...orch }; // 빈 실행 명령은 두지 않는다. P444: 키를 안 고른 런처는 칸이 없다(옛 모양 그대로)
 }
 
 // 직접 명령에 환경 변수를 붙인다(PowerShell: $env:이름='값'; 작은따옴표는 두 번). P115: launch.mjs로 옮겼다
@@ -315,10 +321,36 @@ export function commandAgent(command, family) {
 }
 
 // 호출자 → session.spawn 값. over는 함께 준 값(모델, 노력 수준, 권한 모드, 추가 인자, 명령)이고 호출자 값을 덮는다
+// P444: 넣을 키가 따르는 하네스(key-policy.mjs 표의 harness). SDK는 claude-sdk, 명령 한 줄 런처는 그 계열의 에이전트 종류(셸 명령이면 shell)
+export function keyHarnessOf(l) {
+  const h = harnessOf(l && l.harness);
+  if (!h) return '';
+  if (h.sdk) return 'claude-sdk';
+  if (h.id === 'command') { const fam = familyOf(l); if (fam === 'shell') return 'shell'; try { return commandAgent(l.command, fam).kind; } catch { return ''; } }
+  return h.kind;
+}
+// P444: 넣을 키 이름 목록 검사 → 정리한 배열(값은 받지 않는다). 막힌 이름(key-policy.mjs block)·판이 정하는 이름은 거절한다
+export function normalizeInjectKeys(v, harness) {
+  if (v == null || v === '') return [];
+  if (!Array.isArray(v)) throw textError('bad_request', 'launchers.keysBad', { name: String(v).slice(0, 40) }, 'p444.err.keyName', { name: String(v).slice(0, 40) });
+  const out = [];
+  for (const raw of v) {
+    const n = String(raw ?? '').trim();
+    if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(n)) throw textError('bad_request', 'launchers.keysBad', { name: n.slice(0, 40) }, 'p444.err.keyName', { name: n.slice(0, 40) });
+    if (reservedKeyName(n)) throw textError('bad_request', 'launchers.keyReserved', { name: n }, 'p444.err.keyReserved', { name: n });
+    if (!out.includes(n)) out.push(n);
+  }
+  if (out.length > KEYS_MAX) throw textError('bad_request', 'launchers.keysMany', { max: KEYS_MAX }, 'p444.err.keysMany', { max: KEYS_MAX });
+  const b = blockedKeyOf(harness, out);
+  if (b) throw textError('bad_request', 'launchers.keyBlocked', { name: b.name, why: b.why }, 'p444.err.keyBlocked', { name: b.name, why: b.why });
+  return out;
+}
+
 export function resolveLauncher(l, over = {}) {
   const h = harnessOf(l.harness);
   const pick = (k) => (over[k] !== undefined && over[k] !== null && over[k] !== '' ? over[k] : l[k]);
-  const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다)
+  const keys = l.keys && l.keys.length ? normalizeInjectKeys(l.keys, keyHarnessOf(l)) : []; // P444: 띄울 때도 표로 다시 본다(표가 바뀌었으면 거절)
+  const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l), ...(keys.length ? { keys } : {}) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다). P444: 넣을 키 이름
   // P363: 옛 대화형 API 런처({{authRelay}})는 띄우지 않고 까닭을 보인다(조용히 구독으로 돌리지 않는다)
   if (l.unusable === 'authRelay' || relayLauncher(l)) throw textError('launcher_unusable', 'launchers.relayGone', { name: l.name }, 'sdkSession.err.relayGone');
   if (h.sdk) {
