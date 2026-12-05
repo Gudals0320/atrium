@@ -5,7 +5,7 @@
 //       atrium wait <이름> [--timeout ms] [--json]   (P116: 그 세션의 지금 턴이 끝날 때까지, 마지막 답)
 //       atrium read <이름> [--lines n] [--json]   (P116: 그 세션 화면의 최근 줄)
 //       atrium relate <이름> sub|peer|none|auto [--json]   (P156: 나와 그 세션의 일 관계)
-//       atrium child [이름] [--peer] [--prompt 글] [--item ID… [--plan 레인]] [--role 역할] [--cwd 폴더] [--worktree 이름] [--model 모델] [--launcher 호출자] [--effort 노력] [--kind 종류] [--head] [--no-wait] [--json]
+//       atrium child [이름] [--peer] [--prompt 글] [--item ID… [--plan 레인]] [--role 역할] [--cwd 폴더] [--machine 기계] [--worktree 이름] [--model 모델] [--launcher 호출자] [--effort 노력] [--kind 종류] [--head] [--no-wait] [--json]
 //       atrium me [--json]   (P81: 너의 지금 연결 — 부모, 하위 세션, 역할 연결, 마지막 지시)
 //       atrium models [--json]   (P41: 띄울 수 있는 호출자와 모델, 그 명령)
 //       atrium child-wait <이름> [--json]   (P36: 신뢰 관문을 지나 지시를 받을 수 있게 될 때까지)
@@ -174,7 +174,7 @@ async function main() {
   if (cmd === 'child') {
     // P41: 따옴표 없이 친 여러 낱말 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
-    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? path.resolve(flags.cwd) : null, worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...laneFlags() };
+    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
   } else if (cmd === 'me') r = await call('me', {}, 20000);
   else if (cmd === 'models') r = await call('models', {}, 20000); else if (cmd === 'children') r = await call('children', { all: !!flags.all }, 20000);

@@ -29,6 +29,7 @@ export function liveFromRow(row) {
   if (row.ask) live.ask = { kind: row.ask.kind, summary: (l.kind === 'ask' && l.text) || row.ask.question || null };
   if (l.kind === 'error' && l.text) live.error = { message: l.text };
   if (row.branch) live.git = { isWorktree: true, branch: row.branch };
+  if (row.machine) live.machine = row.machine; // P447: 원격 기계(카드 칩)
   return live;
 }
 

@@ -3652,3 +3652,23 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ln-key input { width: 14px; height: 14px; margin: 0; }
 .mt-ln-key.hint .mono { color: var(--warn); } /* #1070: 고르면 안내가 붙는 이름 */
 .mt-ln-key.missing .mono { text-decoration: line-through; }
+
+/* P447: 원격 기계 칩(노드 머리·세션 맵 카드·휴대폰)과 설정 › 원격 기계 */
+.mt-machine-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-family: var(--font-mono); font-size: 11px; line-height: 18px; color: var(--text); border: 1px solid var(--con-line); white-space: nowrap; }
+.mt-machine-chip::before { content: ''; width: 0; height: 0; border: 3px solid var(--ok); border-radius: 50%; }
+.mt-machine-chip.down { color: var(--warn); border-color: var(--warn); }
+.mt-machine-chip.down::before { border-color: var(--warn); }
+.mt-machine-chip em { font-style: normal; font-family: var(--font-ui, inherit); }
+.mt-machine-chip.map { margin-left: 4px; line-height: 16px; font-size: 10.5px; }
+.mt-machines { display: flex; flex-direction: column; gap: 12px; }
+.mt-machine { border: 1px solid var(--con-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.mt-machine-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mt-machine-state { font-size: 12px; font-weight: 600; color: var(--dim-2); }
+.mt-machine-state.connected { color: var(--ok); }
+.mt-machine-state.reconnecting, .mt-machine-state.connecting, .mt-machine-state.installing, .mt-machine-state.upgrading { color: var(--warn); }
+.mt-machine-state.error { color: var(--danger, var(--warn)); }
+.mt-machine-info { font-size: 12px; }
+.mt-machine-cmd { margin-top: 4px; }
+.mt-machine-act, .mt-machine-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mt-machine-confirm label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.mt-machine-add { display: flex; flex-direction: column; gap: 6px; }

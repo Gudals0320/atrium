@@ -28,6 +28,7 @@ import { byKey } from './lib/schedules.js'; // P397: 판 예약 목록
 import { schedItem, panelKeep, byWhen, whenOf, statusParts } from './lib/repeat-panel.js'; // P407: PC 패널과 같은 규칙
 import { schedDelete } from './Schedules.jsx'; // P407: 지우기 + 되돌리기
 import { IconMark } from './SchedMark.jsx'; // P407
+import { MachineChip } from './MachineChip.jsx'; // P447
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const DONE = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
@@ -163,7 +164,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
     <div className="mt-mp-session" data-role="mp-session" data-session={id} data-state={s.state}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" onClick={onBack}><Ic d={I.back} /><span>{t('phone.list')}</span></button>
-        <div className="mt-mp-title"><b><span className="mt-mp-dot" data-tone={toneOf(s)} />{s.name}</b><span>{sub}</span></div>
+        <div className="mt-mp-title"><b><span className="mt-mp-dot" data-tone={toneOf(s)} />{s.name}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
         {next && <button type="button" className="mt-mp-next" data-action="mp-next" onClick={() => onGo(next)}>{t('phone.nextShort', { n: needIds.filter((x) => x !== id).length })}<Ic d={I.right} s={16} /></button>}
         {live && <button type="button" className={'mt-mp-ib mt-ms-kbbtn' + (direct ? ' on' : '')} data-action="mp-type-direct" aria-pressed={direct} aria-label={t(direct ? 'mobile.typeDirectOff' : 'mobile.typeDirect')} title={t('mobile.typeDirectTitle')} onPointerDown={noFocus} onClick={typeDirect}><Ic d={I.kb} /></button>}
         {s.kind !== 'shell' && <SessionMuteButton sessionId={id} />}

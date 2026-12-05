@@ -52,6 +52,7 @@ import { addressOf, renamed } from './lib/session-name.js';
 import { killWorktreeParam } from './lib/worktree-exit.js'; // P71: 닫기 확인의 워크트리 선택
 import { tierOf, runsRing, ringDiag } from './lib/overview.js'; // P85: 멀리 보기 강조 등급과 도는 둘레
 import { useInvRef, useSettledFlow } from './zoom-var.js'; // P112: --inv를 렌더 없이. P324: 배율 구독은 멈춘 화면 값으로
+import { MachineChip } from './MachineChip.jsx'; // P447
 
 // P324: 요약·잠든 얼굴의 글자 크기는 판 단위 고정(px)이고 노드 높이·너비에 맞춰 줄인다. 배율과 함께 커지고 작아지며(그림처럼), 화면에서 읽히지 않을 만큼
 //   작아지면 틀(로고) 얼굴로 가린다(lib/faces.js TIER_TEXT_ZOOM). 예전(P121)에는 화면 기준(--inv 계단)이라 배율 1.1배마다 노드 전체의 스타일·글자 배치를 다시 셌다
@@ -143,11 +144,12 @@ function Header({ s, onKill, onMenu, onLoops, onScheds }) {
         ? <RenameInput s={s} where="node" className="mt-node-rename" />
         : <span className="mt-node-name" data-role="node-name" title={`@${s.name}${renamed(s) ? `
 ${t('rename.address', { address: addressOf(s) })}` : ''}
-${s.cwd}
+${(s.machine && s.machine.cwd) || s.cwd}
 ${s.sessionId}
 ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(s.sessionId, 'node'); }}>{s.name}</span>}
       {!editing && renamed(s) && <span className="mt-node-addr" data-role="node-address" title={t('rename.address', { address: addressOf(s) })}>{addressOf(s)}</span>}
       {dockBranch && <span className={`mt-dock-branch${dbKind === 'wt' ? ' wt' : ''}`} data-role="dock-branch" data-branch={dbName} title={t(dbKind === 'wt' ? 'dockWorkers.branchWt' : 'dockWorkers.branchMain', { branch: dbName })}>⎇ {dbName}</span>}
+      <MachineChip s={s} t={t} />
       <MergerTag s={s} />
       <OrchTag s={s} />
       <ProgressChip s={s} />

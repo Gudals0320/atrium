@@ -31,6 +31,7 @@ import { nodeTier } from './lib/mission-model.js';
 import { liveFromRow, todoCounts } from './lib/mobile-map.js';
 import './phone.css';
 import './mobile.css';
+import { MachineChip } from './MachineChip.jsx'; // P447
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const SCALE_KEY = 'mt.phoneTermScale'; // 옛 휴대폰 화면과 같은 값
@@ -73,9 +74,10 @@ function faceOf(t, s, now) {
 const TodoIcon = () => <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h.6M4.4 3H10M2 6h.6M4.4 6H10M2 9h.6M4.4 9H10" /></svg>;
 // 첫 줄: 이름 · 상태(점과 글, 상태 색) · 지난 시간(판 세션 맵 카드 c1과 같다)
 function FaceTop({ s, face, extra = null }) {
+  const t = useT(); // P447: 기계 칩 글
   const { f, tier } = face;
   const done = tier === 'review';
-  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
+  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
 }
 // 둘째 줄: 하네스 표 · 하네스 · 모델(판 세션 맵 카드 c2와 같다)
 const FaceMeta = ({ face, children = null }) => <span className="c2" data-role="mp-meta"><span className="hb">{face.f.k.mark}</span><span>{face.f.harness}</span>{face.f.api ? <span className="mt-api-tag" data-role="mp-api">API</span> : null}{face.f.sdk ? <span className="mt-api-tag mt-sdk-tag" data-role="mp-sdk">SDK</span> : null}{face.f.model ? <><span className="dotsep">/</span><span>{face.f.model}</span></> : null}{face.f.schedAt ? <span className="mt-mp-sched" data-role="mp-sched"><IconMark icon={face.f.schedRep ? 'repeat' : 'clock'} text={face.f.schedAt} /></span> : null}{children}</span>; // P397: 판 예약 다음 때. P407: ⏰ 대신 선 아이콘

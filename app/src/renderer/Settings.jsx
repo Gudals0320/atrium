@@ -27,6 +27,7 @@ import { Icon } from './lib/icons.jsx'; // P338: 왼쪽 목록·찾기·딸린 �
 import { ResourcesTab } from './Guard.jsx'; // P341: 세션 › 자원
 import { TokensTab } from './Tokens.jsx'; // P415: 기본 › 토큰 사용량
 import { KeysTab } from './Keys.jsx'; // P444: 연결 › 키
+import { MachinesTab } from './Machines.jsx'; // P447: 연결 › 원격 기계(개발자 스위치)
 
 // 한 줄: 이름, 값, 풀이(짧은 글). 이름을 누르면 값 칸의 입력에 초점이 간다(label)
 // P338: id(찾기가 데려가는 자리), info(ⓘ를 누르면 아래에 펼치는 긴 글), child·dim(딸린 칸의 들여쓰기·흐려짐). as='div'는 단추 묶음 줄(label이면 첫 단추가 눌린다)
@@ -128,6 +129,14 @@ function WorkLightSetting({ settings }) {
   );
 }
 
+// P447: 원격 기계 스위치(개발자 기능, 기본 끔). 끄면 판이 원격 통로만 닫고 원격의 세션은 끄지 않는다(그 노드는 끊김으로 보인다). 다시 켜면 다시 받는다
+function RemoteMachinesSetting({ settings }) {
+  const t = useT();
+  const set = async (value) => {
+    try { await api.call('settings.set', { key: 'remoteMachines', value }); toast(value ? t('p447.switchOn') : t('p447.switchOff')); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
+  };
+  return <SetRow id="remoteMachines" name={t('p447.switchName')} hint={t('p447.switchHint')} info={t('p447.switchNote')} role="remote-machines-setting"><Toggle checked={!!settings.remoteMachines} onChange={set} field="setting-remoteMachines" /></SetRow>;
+}
 // P146: 성능 기록(진단 스위치). 판 설정이라 이 판에 붙은 창·웹이 모두 모은다. 10분 뒤 백엔드가 저절로 끈다(backend perf-trace.mjs)
 function PerfTraceSetting({ settings }) {
   const t = useT();
@@ -255,7 +264,7 @@ function AlertsTab({ settings, schema }) {
 
 // P338: 개발(진단): 성능 기록(P146)
 function DevTab({ settings }) {
-  return <div className="mt-set-grid" data-role="dev-settings">{'perfTrace' in settings && <PerfTraceSetting settings={settings} />}</div>;
+  return <div className="mt-set-grid" data-role="dev-settings">{'perfTrace' in settings && <PerfTraceSetting settings={settings} />}{'remoteMachines' in settings && <RemoteMachinesSetting settings={settings} />}</div>;
 }
 
 // P10: 보관 기간(0이면 저절로 보관 끔)과 리포 스스로 찾기
@@ -327,7 +336,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
   const [tab, setTab] = useState(pageOf(settingsTabOf(tab0)) || 'general'); // P97: 연 곳이 정한 쪽(레일 + → 런처)
   const [q, setQ] = useState('');
   const [hit, setHit] = useState(null); // 찾기에서 고른 칸 { id, at }
-  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens, keys: !!r.keys }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens, keys: !!r.keys, machines: !!r.machines }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useDialog(onClose); // P52: Esc 닫기는 공용(dialog.js). 열면 상자에 초점, Tab은 안에서 돈다
   const body = useRef(null);
   const nav = navOf(settings, launchers, botsOf(agents, settings).length > 0, extra);
@@ -389,6 +398,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
             {settings && cur === 'alerts' && <AlertsTab settings={settings} schema={schema} />}
             {settings && cur === 'bots' && <BotsTab settings={settings} table={agents} onClose={onClose} />}
             {cur === 'keys' && <KeysTab />}
+            {cur === 'machines' && <MachinesTab />}
             {cur === 'devices' && <DevicesTab />}
             {cur === 'terminal' && <TerminalTab />}
             {settings && cur === 'dev' && <DevTab settings={settings} />}

@@ -6,13 +6,13 @@ export const NAV = [
   { group: 'basics', pages: ['general', 'alerts', 'tokens'] }, // P415: 토큰 사용량(쓴 양)
   { group: 'session', pages: ['launchers', 'sleep', 'resources', 'recall'] }, // P341: 자원(우선순위 낮추기·폭주 감지)
   { group: 'automation', pages: ['bots'] },
-  { group: 'connect', pages: ['keys', 'devices', 'terminal'] }, // P444: 키(판 키 보관함)가 연결 묶음 첫째
+  { group: 'connect', pages: ['keys', 'devices', 'terminal', 'machines'] }, // P447: 원격 기계(개발자 스위치를 켰을 때만) // P444: 키(판 키 보관함)가 연결 묶음 첫째
   { group: 'advanced', pages: ['dev'] },
 ];
-export const PAGE_ICON = { tokens: 'barChart', general: 'gear', alerts: 'bell', launchers: 'play', sleep: 'moon', resources: 'gauge', recall: 'archive', bots: 'bot', devices: 'device', terminal: 'terminal', dev: 'code', keys: 'key' };
+export const PAGE_ICON = { tokens: 'barChart', general: 'gear', alerts: 'bell', launchers: 'play', sleep: 'moon', resources: 'gauge', recall: 'archive', bots: 'bot', devices: 'device', terminal: 'terminal', dev: 'code', keys: 'key', machines: 'link' };
 // P415: 토큰 사용량 쪽의 글은 사전 끝(p415)에 있다
 // P444: 키 쪽의 글은 사전 끝(p444)에 있다
-export const pageDesc = (p) => (p === 'tokens' ? 'p415.desc' : p === 'keys' ? 'p444.desc' : 'setNav.desc.' + p);
+export const pageDesc = (p) => (p === 'tokens' ? 'p415.desc' : p === 'keys' ? 'p444.desc' : p === 'machines' ? 'p447.desc' : 'setNav.desc.' + p);
 // 쪽이 보일 때(옛 판이면 그 키가 없어 빠진다). s = 설정 값, l = 런처 자료, bots = 보일 봇이 있나, x = settings.get의 더한 칸(P415 tokens: 판이 토큰 사용량을 안다)
 const PAGE_HAS = {
   general: () => true,
@@ -27,6 +27,7 @@ const PAGE_HAS = {
   dev: (s) => !!s && 'perfTrace' in s,
   tokens: (s, l, b, x) => !!s && !!(x && x.tokens), // P415
   keys: (s, l, b, x) => !!(x && x.keys), // P444: 판이 키 보관함을 안다(settings.get keys)
+  machines: (s, l, b, x) => !!s && !!s.remoteMachines && !!(x && x.machines), // P447: 개발 › 원격 기계 스위치를 켰을 때만
 };
 // 보일 목록: [{ group, pages }]. 빈 묶음은 뺀다
 export function navOf(settings, launchers, bots, extra = null) {
@@ -36,7 +37,7 @@ export const pagesOf = (nav) => nav.flatMap((g) => g.pages);
 // 옛 이름으로 연 곳(P268 merger 탭, P313 에이전트 탭)도 봇 쪽으로
 export const pageOf = (tab) => (tab === 'merger' || tab === 'agents' ? 'bots' : tab || null);
 // 쪽 이름표·묶음 이름표 사전 열쇠
-export const pageLabel = (p) => (p === 'tokens' ? 'p415.page' : p === 'keys' ? 'p444.page' : 'setNav.page.' + p);
+export const pageLabel = (p) => (p === 'tokens' ? 'p415.page' : p === 'keys' ? 'p444.page' : p === 'machines' ? 'p447.page' : 'setNav.page.' + p);
 export const groupLabel = (g) => 'setNav.group.' + g;
 
 // 찾을 수 있는 칸. name·hint·note는 사전 열쇠(note는 ⓘ 안 긴 글). parent가 있으면 딸린 칸(들여쓰고, 부모가 꺼지면 흐리다)
@@ -76,6 +77,8 @@ export const ITEMS = [
   { id: 'terminal', page: 'terminal', name: 'terminalMove.tab', hint: 'setNav.hint.terminal' },
   { id: 'tokens', page: 'tokens', name: 'p415.page', hint: 'p415.searchHint' }, // P415
   { id: 'perfTrace', page: 'dev', name: 'perfTrace.name', hint: 'perfTrace.hint', note: 'perfTrace.note' },
+  { id: 'remoteMachines', page: 'dev', name: 'p447.switchName', hint: 'p447.switchHint', note: 'p447.switchNote' }, // P447
+  { id: 'machines', page: 'machines', name: 'p447.page', hint: 'p447.searchHint' }, // P447
 ];
 export const itemOf = (id) => ITEMS.find((x) => x.id === id) || null;
 
