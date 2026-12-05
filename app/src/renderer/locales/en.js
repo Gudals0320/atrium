@@ -3945,7 +3945,7 @@ export default {
     hcNone: 'not installed yet',
     testing: 'Testing ssh…',
     note: 'The board uses your ssh and its keys as they are (BatchMode: no password or host key prompts). It installs its own terminal server in ~/.atrium-remote/<board>/ on the machine and forwards it to 127.0.0.1 on this PC only. Any program on this PC can reach that local port while it is open.',
-    noteAgy: 'Only Antigravity sessions run on remote machines. They use the remote login environment; this PC\'s keys, PATH and guidance folder are not sent.',
+    noteAgy: 'Only Antigravity sessions run on remote machines. They use the remote login environment; this PC\'s keys and PATH are not sent. The board command (atrium) and guidance are uploaded to the board folder on the machine, and a remote session talks to the board only with its own session token through a return tunnel on the machine\'s 127.0.0.1 (it cannot start or wake sessions).',
     spawnMachine: 'Machine',
     thisPc: 'This PC',
     spawnNote: 'Antigravity on {name}. Folder is a path on that machine (~/… or /…).',

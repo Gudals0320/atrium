@@ -1,7 +1,7 @@
 // P449: 원격 기계의 판 명령(atrium) 자리. 모두 원격 판 폴더 ~/.atrium-remote/<판 터미널 세션>/ 안에만 둔다(hc와 같은 폴더):
 //   node/bin/node              고정 버전 node linux-x64 공식 빌드(SHASUMS256.txt의 SHA-256을 코드에 고정, 이 PC와 원격에서 두 번 맞춘다)
 //   lib/                       atrium 명령의 코드(bin/atrium-child.mjs와 그것이 부르는 src 파일, branch.mjs childBundle)와 상태 줄 명령(bin/atrium-statusline.mjs)
-//   bin/atrium, bin/mtask      sh 감싸개(그 node로 lib/bin/atrium-child.mjs). 원격 세션 env의 PATH 앞에만 둔다
+//   atrium-bin/atrium, mtask   sh 감싸개(그 node로 lib/bin/atrium-child.mjs). 원격 세션 env의 PATH 앞에만 둔다(hc가 든 bin/과 따로: 세션 PATH에 herdr-core를 올리지 않는다)
 //   harness/agy/<en|ko>/AGENTS.md  판 AGY 안내문 + 원격 안내 줄(--add-dir로 준다)
 //   sessions/<세션 ID>.token   원격 세션 토큰(700 폴더, 600 파일). env에는 토큰을 넣지 않는다
 //   port                       원격 → 이 PC 통로의 원격 포트(원격 atrium이 ATRIUM_PORT_FILE로 먼저 읽는다)
@@ -29,7 +29,7 @@ export const GUIDE_LANGS = Object.freeze(['en', 'ko']);
 // 원격 판 폴더 안 자리(모두 posix 절대 경로)
 export function cliLayout(home, session) {
   const { dir } = remoteLayout(home, session);
-  return { dir, node: `${dir}/node/bin/node`, bin: `${dir}/bin`, lib: `${dir}/lib`, child: `${dir}/lib/bin/atrium-child.mjs`, statusline: `${dir}/lib/bin/atrium-statusline.mjs`,
+  return { dir, node: `${dir}/node/bin/node`, bin: `${dir}/atrium-bin`, lib: `${dir}/lib`, child: `${dir}/lib/bin/atrium-child.mjs`, statusline: `${dir}/lib/bin/atrium-statusline.mjs`,
     portFile: `${dir}/port`, sessions: `${dir}/sessions`, guideDir: (lang) => `${dir}/harness/agy/${GUIDE_LANGS.includes(lang) ? lang : 'en'}` };
 }
 // 원격 sh 감싸개: 자기 폴더의 node와 lib를 부른다(원격 PATH의 node를 쓰지 않는다)
@@ -39,8 +39,8 @@ export function cliFiles({ bundle, guides }) {
   const out = {};
   for (const [rel, text] of Object.entries(bundle || {})) out[`lib/${rel}`] = text;
   out['lib/package.json'] = '{"type":"module"}\n'; // .mjs라 없어도 되지만 lib 아래 다른 파일이 생겨도 ESM으로
-  out['bin/atrium'] = cliShim('atrium');
-  out['bin/mtask'] = cliShim('mtask');
+  out['atrium-bin/atrium'] = cliShim('atrium');
+  out['atrium-bin/mtask'] = cliShim('mtask');
   for (const l of GUIDE_LANGS) if (guides && guides[l]) out[`harness/agy/${l}/AGENTS.md`] = `${guides[l]}\n`;
   return out;
 }
@@ -79,12 +79,12 @@ export async function installRemoteNode({ target, home, session, tarball, pin = 
   if (r.code !== 0) throw Object.assign(new Error(`remote node install failed: ${(r.err || r.out).trim().slice(-300)}`), { code: r.failure === 'failed' ? 'node_install_failed' : r.failure || 'node_install_failed' });
   return { version: pin.version, out: r.out.trim() };
 }
-// 원격 node가 파일을 쓴다(표준 입력의 JSON { files, stamp }). 경로는 판 폴더 안만, bin/은 755
+// 원격 node가 파일을 쓴다(표준 입력의 JSON { files, stamp }). 경로는 판 폴더 안만, atrium-bin/은 755
 export const WRITE_JS = [
   "const fs=require('fs'),path=require('path');const D=process.argv[1];let s='';process.stdin.setEncoding('utf8');",
   "process.stdin.on('data',d=>s+=d).on('end',()=>{const j=JSON.parse(s);for(const[rel,text]of Object.entries(j.files)){",
   "if(!/^[A-Za-z0-9._\\/-]+$/.test(rel)||rel.startsWith('/')||rel.split('/').some(p=>p==='..'||p===''))throw new Error('bad path '+rel);",
-  "const f=path.join(D,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f+'.part',text);fs.renameSync(f+'.part',f);if(rel.startsWith('bin/'))fs.chmodSync(f,0o755);}",
+  "const f=path.join(D,rel);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f+'.part',text);fs.renameSync(f+'.part',f);if(rel.startsWith('atrium-bin/'))fs.chmodSync(f,0o755);}",
   "fs.writeFileSync(path.join(D,'cli.stamp'),j.stamp+'\\n');console.log('wrote '+Object.keys(j.files).length);});",
 ].join('');
 export async function writeRemoteFiles({ target, home, session, files, stamp, run = sshRun }) {

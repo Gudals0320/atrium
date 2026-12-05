@@ -3949,7 +3949,7 @@ export default {
     hcNone: '아직 설치 안 됨',
     testing: 'ssh 시험 중…',
     note: '보드는 이 PC의 ssh와 키를 그대로 씁니다(BatchMode: 비밀번호·호스트 키 질문을 받지 않음). 기계의 ~/.atrium-remote/<보드>/에 전용 터미널 서버를 설치하고 이 PC의 127.0.0.1로만 포워딩합니다. 통로가 열린 동안에는 이 PC의 어떤 프로그램이든 그 로컬 포트에 닿을 수 있습니다.',
-    noteAgy: '원격 기계에서는 Antigravity 세션만 띄웁니다. 원격 로그인 환경을 쓰고, 이 PC의 키·PATH·안내 폴더는 보내지 않습니다.',
+    noteAgy: '원격 기계에서는 Antigravity 세션만 띄웁니다. 원격 로그인 환경을 쓰고, 이 PC의 키·PATH는 보내지 않습니다. 판 명령(atrium)과 안내문은 기계의 판 폴더에 따로 올리고, 원격 세션은 기계의 127.0.0.1로 돌아오는 통로로 자기 세션 토큰을 내야 판과 말합니다(세션 띄우기·깨우기는 못 함).',
     spawnMachine: '기계',
     thisPc: '이 PC',
     spawnNote: '{name}에서 Antigravity를 띄웁니다. 폴더는 그 기계의 경로입니다(~/… 또는 /…).',

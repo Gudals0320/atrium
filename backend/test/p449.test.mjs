@@ -23,6 +23,7 @@ import { HC_LINUX_PIN } from '../src/remote/hc-remote.mjs';
 import { VERB_OP } from '../src/orchestration.mjs';
 import { harnessPrompt } from '../src/harness.mjs';
 import { startFakeHc } from './fake-hc.mjs';
+import { WorkUnits } from '../src/work-units.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND = path.join(HERE, '..');
@@ -239,7 +240,7 @@ test('P449 원격 env: 원격 판 명령 값만(판 API 토큰·세션 토큰·�
   assert.equal(hl.env.ATRIUM_PORT, '41234');
   assert.equal(hl.env.ATRIUM_PORT_FILE, `${layout.dir}/port`);
   assert.equal(hl.env.ATRIUM_LANG, 'ko');
-  assert.deepEqual(hl.pathFirst, [`${layout.dir}/bin`]);
+  assert.deepEqual(hl.pathFirst, [`${layout.dir}/atrium-bin`]);
   assert.deepEqual(hl.files, [], '이 PC에 파일을 쓰지 않는다');
   const i = hl.args.indexOf('--add-dir');
   assert.equal(hl.args[i + 1], `${layout.dir}/harness/agy/ko`, '세션 언어의 원격 안내 폴더');
@@ -255,7 +256,7 @@ test('P449 원격 env: 원격 판 명령 값만(판 API 토큰·세션 토큰·�
     const r = await a.runAgent({ name: 'ra', argv: [`${HOME}/.local/bin/agy`], cwd: '/home/u/x', env: { ...hl.env, ATRIUM_SESSION_TOKEN: 'leak', USERPROFILE: 'C:\\Users\\x' }, pathFirst: [...hl.pathFirst, 'C:\\board\\bin'], kind: 'agy' });
     const t = fake.terms.get(r.address);
     assert.equal(t.env.ATRIUM_SESSION_ID, SID.remote);
-    assert.equal(t.env.PATH, `${layout.dir}/bin:/usr/bin`);
+    assert.equal(t.env.PATH, `${layout.dir}/atrium-bin:/usr/bin`);
     assert.ok(!('ATRIUM_SESSION_TOKEN' in t.env) && !('USERPROFILE' in t.env));
     const local = await a.runAgent({ name: 'rb', argv: ['x'], cwd: '/home/u/x', env: { ATRIUM_DATA_DIR: 'C:\\Users\\x\\atrium', ATRIUM_PORT: '47800', ATRIUM_SESSION_ID: 'y' }, pathFirst: [], kind: 'agy' });
     const t2 = fake.terms.get(local.address);
@@ -297,7 +298,8 @@ test('P449 올리는 묶음: atrium 감싸개·코드·상태 줄 명령·안내
   assert.ok(Object.keys(bundle).some((k) => k.startsWith('src/')));
   const files = cliFiles({ bundle, guides: { en: remoteGuideText('en', 'box-1'), ko: remoteGuideText('ko', 'box-1') } });
   for (const rel of Object.keys(files)) assert.ok(safeRel(rel), rel);
-  assert.match(files['bin/atrium'], /node\/bin\/node" "\$D\/lib\/bin\/atrium-child\.mjs/);
+  assert.match(files['atrium-bin/atrium'], /node\/bin\/node" "\$D\/lib\/bin\/atrium-child\.mjs/);
+  assert.ok(!Object.keys(files).some((k) => k.startsWith('bin/')), 'hc가 든 bin/에 두지 않는다(세션 PATH에 herdr-core가 오르지 않게)');
   assert.ok(files['harness/agy/ko/AGENTS.md'] && files['harness/agy/en/AGENTS.md']);
   assert.equal(filesStamp(files), filesStamp({ ...files }));
   for (const bad of ['../x', '/etc/passwd', 'a//b', 'a/../b', 'a b']) assert.equal(safeRel(bad), false, bad);
@@ -360,4 +362,30 @@ test('P449 원격 포트가 묶이지 않으면 두 번째에 새 포트를 고�
   assert.equal(t.remotePort, 42000);
   t.stop();
   assert.equal(t.state, 'stopped');
+});
+
+// 옛 버그(P449 실측): 원격 세션의 atrium item이 진행 메모 자리를 이 PC에서 path.resolve·mkdir해 E:\home\…을 만들었다.
+//   원격 세션은 이 PC에 폴더를 만들지 않고 원격 posix 경로를 그대로 돌려준다(폴더는 원격 워커가 만든다)
+test('P449 원격 세션은 이 PC에 폴더를 만들지 않는다(진행 메모 자리는 원격 posix 경로 그대로)', () => {
+  const root = '/p449-nolocal-' + process.pid + '-' + Date.now();
+  const local = path.resolve(root); // Windows면 지금 드라이브의 \p449-nolocal-…
+  const ctx = { nameOf: () => 'ra', b: { log() {} } };
+  const u = { id: 'u1234567', origin: 'prompt' };
+  for (const s of [
+    { sessionId: 's1', workspaceKey: 'ghub:' + root + '/a', paneId: 'ghub/t2', cwd: root + '/a' },
+    { sessionId: 's2', workspaceKey: 'ghub:' + root + '/b', paneId: 'ghub/t3', rt: { cwd: root + '/b/' } },
+  ]) {
+    const p = WorkUnits.prototype.progressOf.call(ctx, s, u);
+    assert.ok(p && p.path.startsWith(root + '/'), p && p.path);
+    assert.match(p.path, /\/\.atrium\/progress\/ra-u1234567\.md$/);
+    assert.ok(!p.path.includes('\\') && !/^[A-Za-z]:/.test(p.path), '원격 posix 경로 그대로');
+    assert.equal(p.exists, null, '이 PC에서 원격 파일을 찾지 않는다');
+  }
+  assert.equal(fs.existsSync(local), false, '이 PC에 원격 경로의 폴더가 생기지 않았다');
+  // 이 PC 세션은 전처럼 폴더를 만든다(P443)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'p449-progress-'));
+  try {
+    const p = WorkUnits.prototype.progressOf.call(ctx, { sessionId: 's3', workspaceKey: dir.toLowerCase(), paneId: 't1', cwd: dir }, u);
+    assert.equal(fs.existsSync(path.join(dir, '.atrium', 'progress')), true, p.path);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
