@@ -234,7 +234,7 @@ export class HcAdapter extends EventEmitter {
       let down = !!this._coreDown;
       if (!down && gone.length) down = (await this._list(true).catch(() => [])).some((t) => gone.includes(t.address) && CORE_DOWN.has(t.reason));
       if (down) { this._coreDown = false; this.connected = false; this.log('core ended terminals while away; reporting a restart'); this.emit('disconnected'); this.model.load(terms); this._gcFinished().catch(() => {}); }
-      else this._emitAll(this.model.diff(terms));
+      else this._emitAll(this.model.diff(terms.map((t) => this._unstale(t)))); // P448: 낡은 상태는 없는 것으로
     } else { this._coreDown = false; this.model.load(terms); this._gcFinished().catch(() => {}); await this._scanTrust(); }
     this._sub = sub;
     this.subscribedPanes = this.model.live().map((t) => t.address);
@@ -245,8 +245,9 @@ export class HcAdapter extends EventEmitter {
   }
   _message(m) {
     this._lastBeat = Date.now();
+    if (m.method === 'event' && this._stale && m.params && this._stale.has(m.params.terminal) && ['status', 'finished', 'removed', 'restarted'].includes(m.params.type)) this._stale.delete(m.params.terminal); // P448: 다시 말했다
     if (m.method === 'event') this._emitAll(this.model.apply(m.params));
-    else if (m.method === 'missed') { this.log('events missed; applying fresh snapshot'); this._emitAll(this.model.diff((m.params && m.params.terminals) || [])); }
+    else if (m.method === 'missed') { this.log('events missed; applying fresh snapshot'); this._emitAll(this.model.diff(((m.params && m.params.terminals) || []).map((t) => this._unstale(t)))); }
   }
   _emitAll(events) {
     for (const e of events) {
@@ -310,7 +311,19 @@ export class HcAdapter extends EventEmitter {
     const list = (await this.call('terminal.list', all ? { all: true } : {})).terminals || [];
     return list.map((t) => this._overlay(t));
   }
-  _overlay(t) { const m = t && !t.status && isLive(t) && this.model.terms.get(t.address); return m && isSynthetic(m.status) ? { ...t, status: m.status } : t; }
+  _overlay(t) { t = this._unstale(t); const m = t && !t.status && isLive(t) && this.model.terms.get(t.address); return m && isSynthetic(m.status) ? { ...t, status: m.status } : t; }
+  // P448: 셸에서 띄운 에이전트가 상태를 지우지 않고 끝났다(판이 셸 프롬프트·자식 프로세스 없음으로 확인, shell-return.mjs). hc는 셸이 끝날 때까지 그 상태를 들고 있다.
+  //   남은 상태를 낡은 것으로 적고 모델에서 지운다: 상태 지움과 같은 놓임(300ms 들고 있음, P378) → 판은 같은 노드를 셸로 되돌린다.
+  //   목록·다시 붙음(diff)은 같은 낡은 상태를 없는 것으로 본다. 그 터미널이 다시 말하면(hc는 같은 낱말이어도 말할 때마다 알린다) 잊는다. 주소는 그대로 쓴다
+  releaseStaleStatus(address) {
+    const m = this.model.terms.get(address);
+    if (!m || !isLive(m) || !m.status || !m.status.app || isSynthetic(m.status)) return false;
+    (this._stale ||= new Map()).set(address, JSON.stringify(m.status));
+    this.log(`${address}: ${m.status.app} left without clearing its status; releasing it`);
+    this._emitAll(this.model.apply({ seq: null, type: 'status', terminal: address, data: { status: null, reported: m.reported } }));
+    return true;
+  }
+  _unstale(t) { return t && t.status && this._stale && this._stale.get(t.address) === JSON.stringify(t.status) ? { ...t, status: null } : t; }
   _byAddress(list) { return new Map(list.map((t) => [t.address, t])); }
   async snapshot() {
     const list = await this._list();
