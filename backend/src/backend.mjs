@@ -43,6 +43,7 @@ import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentR
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
 import { summarizeChanges, CHANGE_KINDS } from './changes.mjs';
 import { ResourceMonitor, childProcesses, tableReader } from './resources.mjs';
+import { checkShellReturns } from './shell-return.mjs'; // P448
 import { ResourceGuard, transitOf, testPcRule } from './resource-guard.mjs'; // P341: 폭주 감시·우선순위 낮추기. P392: 시험 판의 PC 100% 기준 낮추기
 import { ResourceTrend } from './resource-trend.mjs'; // P370: 메모리 알약 펼침의 추이(메모리에만)
 import { ProcControl } from './proc-control.mjs'; // P341: 일시정지·끄기 도우미
@@ -1342,6 +1343,7 @@ export class Backend {
       }
       const fresh = busy.some((s) => !s.rt.shell.procsAt);
       if (busy.length && (fresh || Date.now() - (this._shellProcsAt || 0) > SHELL_PROCS_MS)) { this._shellProcsAt = Date.now(); await this.readShellProcs(busy); }
+      await checkShellReturns(this).catch((e) => this.log('shell return error', e.stack)); // P448: 셸에서 띄운 에이전트가 상태를 남기고 끝났으면 셸로
     } finally { this._shellPolling = false; }
   }
   async readShellProcs(list) {
