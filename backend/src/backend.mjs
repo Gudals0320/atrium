@@ -120,6 +120,7 @@ import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
 import { KnowService, knowHandlers } from './know.mjs'; // P364: 작업 지식 찾기(atrium know)
 import { ChildAsks } from './child-asks.mjs'; // P384: 하위의 질문 창을 부모에게(atrium answer, 올리기)
 import { QueueNotice } from './queue-notice.mjs'; // P440: 묵은 글 머리, 덧붙인 지시의 끝(followups.md), 오래 묶인 글 알림
+import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch } from './remote/board.mjs'; // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 // HTTP 서버 닫기(2026-11-07): http.close는 열린 연결이 모두 끝나야 끝나므로, 쉬는 연결은 바로, 나머지는 forceMs 뒤 끊는다
 export async function closeHttp(server, forceMs = 1000) {
@@ -255,7 +256,7 @@ export class Backend {
     // P129: 터미널 백엔드는 hc 하나다(terminal-backend.mjs). 옛 판이면 옮기기 모듈이 hc(주)와 옛 백엔드를 함께 쥐는 라우터를 준다(뜬 뒤 저절로 옮긴다)
     const term = createTerminalAdapter(cfg);
     term.onKeys = (i) => this.keysAtLaunch(i); // P444: 키를 넣어 띄운 때(보관함에 없는 이름 알림)
-    this.adapter = await openTerminal(this, term);
+    this.adapter = attachMachines(this, await openTerminal(this, term)); // P447: 기계 라우터(원격 기계가 없으면 이 PC 어댑터 그대로 지나간다)
     this.adapter.resolveTarget = (t) => { const s = this.sessions.get(t) || [...this.sessions.values()].find((x) => x.agentName === t || x.paneId === t); return s ? s.paneId : null; };
     this.log(`terminal backend: hc${this.adapter.mixed && this.adapter.mixed() ? ` (moving from ${this.adapter.backends().filter((n) => n !== 'hc').join(',')})` : ''}`);
     this.adapter.on('log', (m) => this.log(`[${this.adapter.backend}]`, m));
@@ -499,6 +500,7 @@ export class Backend {
     this.adapter.on('connected', () => this.onTermConnected().catch((err) => this.log('resync error', err.stack)));
     this.adapter.on('disconnected', (which) => this.onTermDisconnected(which));
     if (this.termCompat && this.termCompat.ok) this.adapter.startEvents(() => [...this.sessions.values()].map((s) => s.paneId).filter(Boolean));
+    startMachines(this); // P447: 등록된 원격 기계를 잇는다(기다리지 않는다)
     const setSettings = this.api.handlers['settings.set'];
     this.api.handlers['settings.set'] = async (p, c) => {
       // P49: 원격 접속 규칙(remote*)은 이 PC의 창·CLI만 바꾼다
@@ -508,6 +510,7 @@ export class Backend {
       const wasChannel = this.updater ? this.updater.channel() : null;
       const r = await setSettings(p, c);
       if (this.perfTrace) this.perfTrace.changed(); // P146: 성능 기록을 켜고 끈 때
+      if (this.machines) this.machines.setEnabled(!!(this.features && this.features.settings.get().remoteMachines)); // P447: 원격 기계 스위치(끄면 통로만 닫는다)
       if (this.updater && this.updater.channel() !== wasChannel) this.updater.channelChanged(); // P70: 업데이트 채널을 바꾸면 곧바로 다시 확인한다(기다리지 않는다)
       const nowAccepting = this.web.accepting();
       if (nowAccepting !== wasAccepting) r.remote = this.web.accessChanged(nowAccepting); // P58: 원격 받기 끄기·켜기(끄면 붙은 원격 연결을 닫는다)
@@ -558,7 +561,7 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
-    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -596,6 +599,7 @@ export class Backend {
     if (this.voice) this.voice.closeAll(); // P165
     this.peers.stop();
     this.adapter.stopEvents();
+    if (this.machines) this.machines.stop(); // P447: 통로와 판이 띄운 ssh(원격 hc와 그 안의 agy는 산다)
     this.hooksClosed = true; // P400: 이 뒤에 온 hook은 처리하지 않는다(앞문은 끝까지 답한다)
     for (const s of this.sessions.values()) this.store.saveRuntime(s.sessionId, s.rt);
     this.store.setMeta('heartbeat', Date.now());
@@ -820,6 +824,7 @@ export class Backend {
       fromShell: !!rt.shellBase,
       ...(this.features ? this.features.summaryExtra(s) : {}), // P6b: output(긴 답인지), loops(켜진 루프 수)
       ...(this.branch ? this.branch.summaryExtra(s) : {}), // P8: branch(깊이, 부모 이름, 하위 세션이면 역할)
+      ...machineSummary(this, s), // P447: 원격 기계 { name, state(connected|reconnecting|offline…), cwd(box:~/…) } | null
       ...(this.sleeper ? this.sleeper.summaryExtra(s) : {}), // P21: sleep(잠든 때, 아낀 메모리, 깨우기 실패), waking
       ...(this.desktopImport ? this.desktopImport.summaryExtra(s) : {}), // P34: imported(데스크톱 앱에서 가져온 세션의 앱 제목)
       subs: !s.orch && this.progress ? this.progress.view(s) : null, // P322: 보통 세션의 이번 턴 서브에이전트 진행(오케스트레이션 세션은 orch.progress)
@@ -1419,6 +1424,7 @@ export class Backend {
     }
     // P192: AGY는 대화 기록 폴더에서 그 폴더·띄운 뒤에 생긴 대화를 찾는다. 판의 다른 AGY 세션이 가진 대화는 뺀다
     if (s.kind === 'agy') {
+      if (machineOf(s)) return null; // P447: 원격 AGY의 대화 기록은 읽지 않는다(이어 가기는 다음 단위)
       const taken = [...this.sessions.values()].filter((x) => x !== s && x.kind === 'agy' && !x.closedAt).map((x) => (x.harnessPlan || {}).harnessSessionId).filter(Boolean);
       return agySessionOf({ cwd: s.cwd, since: plan.firstLaunchedAt || plan.launchedAt || s.createdAt || 0, exclude: taken, ...(this.cfg.agyHome ? { home: this.cfg.agyHome } : {}) });
     }
@@ -1441,6 +1447,7 @@ export class Backend {
   }
   // 띄울 값. 판의 env(토큰은 빼고 파일로), PATH 앞의 bin/, 안내문, 호출자 값(모델·추가 인자), 이어 가기
   harnessLaunchOf(s, { resume = false } = {}) {
+    if (machineOf(s)) return remoteHarnessLaunch(s); // P447: 원격은 판 env·안내 폴더·상태 줄 없이
     const plan = s.harnessPlan || {};
     // P255: 옛 세션 기록의 연결(plan.connectionId)은 읽지 않는다(하네스 기본 로그인으로 띄운다)
     const br = this.branch && typeof this.branch.token === 'function' ? this.branch : null; // 하위 세션 명령이 없는 판(시험의 가짜 판)은 env와 토큰 없이
@@ -1799,6 +1806,7 @@ export class Backend {
       // 판이 이어 가는 것은 판이 띄운 Claude Code 세션이다(판에 올린 셸·claude·하네스는 아래 restoring·hookless·harnessed)
       const stoppedByServer = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped') && this.hooked(s);
       if (stoppedByServer && why === 'terminal connected') recovering.push(s);
+      if (!panes.has(s.paneId) && this.adapter.paneOffline && this.adapter.paneOffline(s.paneId)) { report.push({ name: s.name, result: 'machine offline' }); continue; } // P447: 닿지 않는 원격 기계의 세션은 닫지 않는다(다시 붙으면 다시 맞춘다)
       if (!panes.has(s.paneId)) {
         // 서버가 꺼지면 패널째로 잃는다(hc: 터미널이 코어와 함께 끝난다). 판이 띄운 세션이면 되살린다.
         if (stoppedByServer) { report.push({ name: s.name, result: 'pane gone, recreating' }); continue; }
@@ -2038,6 +2046,7 @@ export class Backend {
   async spawn(p) {
     const sdkPlan = p.launcher || p.launcherDef ? spawnPlanOf(this, p) : null;
     if (sdkPlan && sdkPlan.sdk) return this.spawnSdk(p, sdkPlan); // P363: SDK 세션은 터미널 없이
+    if (p.machine) return this.spawnOnMachine(p); // P447: 원격 기계(AGY만, cwd는 posix 그대로)
     this.requireTerminal();
     const cwd = path.resolve(String(p.cwd || ''));
     if (!p.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p.cwd}`), 'noFolder', { path: p.cwd });
@@ -2175,6 +2184,22 @@ export class Backend {
       if (firstPrompt) this.queue.enqueue(sessionId, firstPrompt, { origin: { kind: 'human' } }); // P182: 출처(사람이 띄우며 준 첫 요청)
       this.log(`spawned ${name} ${kind} ${sessionId} pane=${hw.paneId} ws=${ws.key} shellReady=${shellReady} trust=${JSON.stringify(trust)}`);
       return { ...out, argv: st.argv };
+    } finally { pending.delete(name); }
+  }
+  // P447: 원격 기계에 띄우기(remote/board.mjs spawnRemote). 이름 고르기·예약은 이 PC 세션과 같다
+  async spawnOnMachine(p) {
+    this.requireTerminal();
+    const plan = spawnPlanOf(this, p);
+    const pending = this.spawningNames || (this.spawningNames = new Set());
+    const taken = takenNames(this.sessions.values(), pending);
+    let name = p.name;
+    if (!name) { let i = 1; while (taken.has(`s${i}`)) i++; name = `s${i}`; }
+    if (!NAME_RE.test(name) || name === 'all') throw textError('bad_request', 'board.nameBad', { name });
+    if (taken.has(name)) throw keyed(apiError('name_taken', `name already taken: ${name}`), 'nameTaken', { name });
+    pending.add(name);
+    try {
+      if (p.permissionMode && !PERMISSION_MODES.has(p.permissionMode)) throw apiError('bad_request', `permission mode: ${p.permissionMode}`);
+      return await spawnRemote(this, p, { plan, name, kind: plan.kind, placeSpawn, settleRegions, newRuntime });
     } finally { pending.delete(name); }
   }
   // P363: SDK 세션 띄우기. 터미널 패널 없이 세션을 판에 올리고, 프로세스(claude -p)는 첫 글을 보낼 때 뜬다(SdkHost.send).
@@ -2759,7 +2784,7 @@ export class Backend {
 
   // ---------- F4: 세션 폴더의 git(워크트리) ----------
   probeGit(s, cwd) {
-    if (!cwd) return;
+    if (!cwd || machineOf(s)) return; // P447: 원격 폴더는 이 PC에서 git으로 보지 않는다
     const seq = (s._gitSeq = (s._gitSeq || 0) + 1);
     gitProbe(cwd).then((g) => {
       if (seq !== s._gitSeq || !this.sessions.has(s.sessionId)) return;
@@ -2817,9 +2842,9 @@ export class Backend {
 
   async get(p) {
     const s = this.resolve(p.session);
-    const out = { ...this.summary(s), ask: s.rt.pendingAsk ? this.askView(s, { ...s.rt.pendingAsk }) : null, lastPrompt: promptTask(s.rt.lastPrompt), lastAnswer: s.rt.lastAnswer, lastAskResolved: s.rt.lastAskResolved, settingsPath: s.settingsPath, resumeArgv: s.resumeArgv, transcriptPath: s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), git: s.git || null };
+    const out = { ...this.summary(s), ask: s.rt.pendingAsk ? this.askView(s, { ...s.rt.pendingAsk }) : null, lastPrompt: promptTask(s.rt.lastPrompt), lastAnswer: s.rt.lastAnswer, lastAskResolved: s.rt.lastAskResolved, settingsPath: s.settingsPath, resumeArgv: s.resumeArgv, transcriptPath: machineOf(s) ? null : s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), git: s.git || null }; // P447: 원격은 이 PC 대화 기록이 없다
     if (p.screen !== false && s.rt.term.present !== undefined) { try { out.screenTail = tailLines(await this.adapter.readScreen(s.paneId, { source: 'visible' }), p.lines || 12); } catch { out.screenTail = null; } }
-    if (!out.git) out.git = s.git = await gitProbe(s.rt.cwd || s.cwd);
+    if (!out.git && !machineOf(s)) out.git = s.git = await gitProbe(s.rt.cwd || s.cwd); // P447: 원격 폴더는 이 PC git으로 보지 않는다
     out.deliveries = this.store.deliveries({ sessionId: s.sessionId, limit: 10 }).map((d) => ({ ...d, text: clip(d.text, 80) }));
     out.lastActivityAt = s.rt.lastActivityAt;
     return out;
@@ -2834,6 +2859,7 @@ export class Backend {
       'terminal.start': () => this.terminalControl('start', true),
       'terminal.restart': (p) => this.terminalControl('restart', p.confirm),
       'session.spawn': (p) => this.spawn(p),
+      ...machineHandlers(this), // P447: machines.list·test·add·remove·upgrade·reconnect
       'session.list': () => [...this.sessions.values()].map((s) => this.summary(s)),
       'session.get': (p) => this.get(p),
       'session.send': (p) => this.send(p),

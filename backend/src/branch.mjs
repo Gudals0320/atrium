@@ -64,6 +64,7 @@ import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
 import { permOf, permKey, opRefusal, refusalText } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
 import { VERB_NAMES } from './cli-contract.mjs';
+import { remotePath, remoteWorkspace } from './remote/machines.mjs'; // P447: atrium child --machine
 
 // P36·P321: 신뢰 관문을 지난 claude를 같은 패널·같은 세션 ID로 claude -w <이름>으로 다시 띄운다(하위의 --worktree와 빠른 워크트리 세션이 함께 쓴다).
 //   since: 관문을 연 때(그 뒤 터미널로 직접 들어간 지시는 slipped로 돌려준다). → { trusted, slipped, args } | null(그 사이 세션이 닫힘)
@@ -713,14 +714,21 @@ export class Branch {
     if (!ROLE_RE.test(role)) throw apiError('bad_request', tb(lang, 'roleBad'));
     if (o.kind != null && o.kind !== '') o = { ...o, kind: String(o.kind).toLowerCase() }; // P380: 종류 이름은 소문자로 맞춘다(OmO 세션은 출력에서 대문자 표기를 본다)
     if (o.kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
+    // P447: --machine(원격 기계). 원격은 AGY만, 폴더는 원격 posix 경로(빼면 원격 홈), 워크트리·헤드는 받지 않는다
+    const machine = o.machine ? String(o.machine) : null;
+    if (machine && (o.worktree || head)) throw apiError('bad_request', `--machine: ${o.worktree ? '--worktree' : '--head'} is not supported on a remote machine`);
+    if (machine && !o.kind && !o.launcher) o = { ...o, kind: 'agy' };
     // P41: 무엇으로 띄우는가(호출자, 말로 한 모델 이름 풀기, 부모의 게이트웨이 물려받기)
     const route = await this.routeOf(parent, o);
     const kind = route.kind;
     const claude = kind === 'claude';
     if (kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
     const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
-    const cwd = o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
-    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw apiError('bad_request', tb(lang, 'noFolder', { cwd: o.cwd }));
+    const home = machine && b.machines ? b.machines.homeOf(machine) : null;
+    if (machine && !(b.machines && b.machines.on_)) throw apiError('unavailable', 'remote machines are off: turn them on in Settings > Developer (atrium child --machine)');
+    const cwd = machine ? remotePath(o.cwd || '~', home) : o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
+    if (machine && !cwd) throw apiError('bad_request', `--machine ${machine}: --cwd must be a path on that machine (~/… or /…; quote ~ so this PC's shell does not expand it): ${o.cwd}`);
+    if (!machine && (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw apiError('bad_request', tb(lang, 'noFolder', { cwd: o.cwd }));
     const worktree = o.worktree ? String(o.worktree) : null;
     if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', tb(lang, 'wtName', { wt: worktree }));
     // P382: Claude Code가 아닌 하네스는 판이 git worktree add로 만든 폴더에서 띄운다(child-worktree.mjs). omo는 주 체크아웃이면 경고 한 줄
@@ -761,7 +769,7 @@ export class Branch {
 
     // K3: P36에서 상한을 없앴다
     const parentDepth = this.depth(parent.sessionId);
-    const ws = await workspaceOf(cwd);
+    const ws = machine ? remoteWorkspace(machine, cwd) : await workspaceOf(cwd);
     const depth = parentDepth + 1;
     const viaLauncher = route.type === 'launcher';
     const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!parent.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}) };
@@ -772,7 +780,7 @@ export class Branch {
       if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b) }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
       // 신뢰 관문이면 처음에는 -w 없이 띄운다(그 저장소의 신뢰 질문이 뜬다)
       // P41: 호출자면 그 호출자의 하네스·모델·옵션·env를 그대로 쓴다(준 --effort만 덮는다). 게이트웨이 모델과 게이트웨이 물려받기는 그 게이트웨이 호출자의 env로, 권한 모드는 부모의 것
-      const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw ? null : worktree, parentSessionId: parent.sessionId, branch: info };
+      const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw ? null : worktree, parentSessionId: parent.sessionId, branch: info, ...(machine ? { machine } : {}) }; // P447
       // P96: 다른 종류는 그 호출자 값(모델·추가 인자에 옮긴 승인 인자를 더한 것)으로, 호출자가 없으면 맨 명령에 같은 인자로. 권한 모드는 판 기록용으로 부모의 것
       const oe = effortPlan && effortPlan.applied ? { effort: otherEffort } : {}; // P208
       const sp = other ? (other.launcher ? { ...base, launcherDef: { ...other.launcher, model: other.model || '', args: joinArgs(other.args) }, permissionMode: parent.permissionMode, ...oe } : { ...base, kind, model: other.model, args: other.args, permissionMode: parent.permissionMode, ...oe }) // P115: 모델과 추가 인자를 따로(어댑터가 모양을 정한다)

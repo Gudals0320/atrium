@@ -67,6 +67,7 @@ export function rowOf(s) {
   if (s.lastAnswerAt) r.lastAnswerAt = s.lastAnswerAt;
   if (s.cwdNow && s.git && s.git.isWorktree && s.git.branch) r.branch = String(s.git.branch).slice(0, 60);
   if (s.state === 'working' && s.turn && s.turn.startedAt) r.turnAt = s.turn.startedAt; // P356: 맵 카드의 "일한 시간"
+  if (s.machine && s.machine.name) r.machine = { name: s.machine.name, state: s.machine.state || null, cwd: s.machine.cwd || null }; // P447: 원격 기계 세션(칩·끊김 표시)
   if (s.sched && s.sched.n) r.sched = { n: s.sched.n, nextAt: s.sched.nextAt ?? null, repeat: !!s.sched.repeat }; // P397: 판 예약(줄 메타 시각). P407: repeat = 아이콘 순환 화살표
   return r;
 }

@@ -16,6 +16,7 @@ import { slotInRegion } from './canvas.mjs';
 import { boxFrame } from './tree-line.mjs'; // P75
 import { pathKey, goneWorkspaces, workspaceNames, GONE_GRACE_MS } from './workspaces.mjs';
 import { findClaudeWt, isClaudeWt } from './worktree-names.mjs'; // P337: 자리가 아니라 브랜치 worktree-<이름>으로 알아본다
+import { isRemoteKey } from './remote/machines.mjs'; // P447
 
 const TICK_MS = 10000;
 
@@ -82,7 +83,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
   const missingSince = new Map(); // 워크스페이스 키 → 처음 폴더가 없다고 본 시각
   const goneFor = (key) => (missingSince.has(key) ? now() - missingSince.get(key) : -1);
   function pruneGone() {
-    const wss = b.store.workspaces();
+    const wss = b.store.workspaces().filter((w) => !isRemoteKey(w.key)); // P447: 원격 기계 워크스페이스(box:/…)는 이 PC 폴더로 재지 않는다
     if (!b.removeWorkspace || !wss.some((w) => w.root && !exists(w.root)) && !missingSince.size) return [];
     const busy = new Set([...b.sessions.values()].map((s) => s.workspaceKey).filter(Boolean));
     if (b.store.closedWorkspaceKeys) for (const k of b.store.closedWorkspaceKeys()) busy.add(k);

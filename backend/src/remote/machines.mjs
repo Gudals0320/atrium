@@ -1,0 +1,106 @@
+// P447: 원격 기계(Tailscale 등으로 ssh가 닿는 리눅스 PC) 모델. 순수 함수만 둔다(창도 일부를 그대로 묶어 쓸 수 있게 node 모듈을 부르지 않는다).
+// - 기계 = { name, target }. name은 판 안의 이름이고 패널 ID·작업 공간 ID·워크스페이스 키에 들어가므로 짧은 [a-z0-9-]만 받는다(2~24자, 드라이브 문자와 겹치지 않게 2자 이상).
+//   target은 ssh가 받는 대상(사용자 ~/.ssh/config의 Host 별칭 등)이다. 판은 ssh 키를 만들거나 옮기지 않는다
+// - 패널 ID: 원격 hc의 터미널 주소 앞에 기계 이름과 /를 붙인다(`box/t7`). 작업 공간도 같다(`box/hw-…`). 이 PC의 패널(`t7`)과 옛 herdr 패널(`1:2`)은 /가 없다
+// - 워크스페이스 키·뿌리: `<기계>:<posix 경로>`(`box:/home/u/x`). Windows 경로로 풀지 않는다(path.resolve는 /home/…을 E:/home/…으로 바꾼다)
+// - 원격은 AGY만 띄운다(사람 결정: claude code 원격은 아직 지원하지 않는다)
+export const MACHINE_NAME_RE = /^[a-z0-9][a-z0-9-]{1,23}$/;
+export const RESERVED_NAMES = new Set(['local', 'this', 'pc', 'all', 'none']);
+export const REMOTE_KINDS = new Set(['agy']);
+// ssh 대상: 공백·따옴표·셸 글자 없이(ssh 인자 하나로 넘긴다). user@host, host:port 꼴과 Host 별칭
+export const SSH_TARGET_RE = /^[A-Za-z0-9._@:[\]%+-]{1,200}$/;
+
+export function machineNameError(name, taken = []) {
+  const n = String(name || '');
+  if (!MACHINE_NAME_RE.test(n)) return 'machineNameBad';
+  if (RESERVED_NAMES.has(n)) return 'machineNameReserved';
+  if (taken.some((t) => String(t).toLowerCase() === n)) return 'machineNameTaken';
+  return null;
+}
+export function sshTargetError(target) {
+  const t = String(target || '');
+  if (!SSH_TARGET_RE.test(t) || t.startsWith('-')) return 'machineTargetBad'; // -로 시작하면 ssh가 옵션으로 읽는다
+  return null;
+}
+
+// 패널 ID ↔ (기계, 원격 주소)
+export const remotePaneId = (machine, address) => `${machine}/${address}`;
+export function splitRemote(id) {
+  const s = String(id || '');
+  const i = s.indexOf('/');
+  if (i <= 0) return null;
+  const machine = s.slice(0, i);
+  if (!MACHINE_NAME_RE.test(machine)) return null;
+  return { machine, id: s.slice(i + 1) };
+}
+export const machineOfPane = (paneId) => { const r = splitRemote(paneId); return r ? r.machine : null; };
+
+// 원격 경로: posix 절대 경로만(~는 원격 홈으로 푼다). 겹친·끝 /를 뺀다. 상대 경로·..·NUL은 받지 않는다
+export function remotePath(p, home = null) {
+  let s = String(p || '').trim();
+  if (!s) return null;
+  if (s === '~' || s.startsWith('~/')) { if (!home) return null; s = home.replace(/\/+$/, '') + s.slice(1); }
+  if (!s.startsWith('/') || /\0|\\/.test(s)) return null;
+  s = s.replace(/\/{2,}/g, '/');
+  if (s.length > 1) s = s.replace(/\/+$/, '');
+  if (s.split('/').includes('..')) return null;
+  return s;
+}
+// 보이는 경로: 홈 아래면 ~로(`box:~/x`)
+export function remoteDisplay(machine, p, home = null) {
+  const s = String(p || '');
+  const h = home ? home.replace(/\/+$/, '') : null;
+  const short = h && (s === h || s.startsWith(h + '/')) ? '~' + s.slice(h.length) : s;
+  return `${machine}:${short}`;
+}
+// 워크스페이스(판의 리포지토리 묶음): 원격은 폴더 하나 = 워크스페이스 하나. 키는 소문자로 맞추지 않는다(리눅스 경로는 대소문자를 가린다)
+export const remoteWorkspaceKey = (machine, p) => `${machine}:${p}`;
+export function remoteWorkspace(machine, p) { return { key: remoteWorkspaceKey(machine, p), kind: 'folder', root: remoteWorkspaceKey(machine, p), machine }; }
+// 키·뿌리가 원격인가: `<기계 이름>:/`(드라이브 문자는 한 글자라 기계 이름 규칙(2자 이상)과 겹치지 않는다)
+export function machineOfKey(key) {
+  const m = /^([a-z0-9][a-z0-9-]{1,23}):\//.exec(String(key || ''));
+  return m ? m[1] : null;
+}
+export const isRemoteKey = (key) => !!machineOfKey(key);
+
+// 원격에 띄울 수 있는 종류인가 → null | 까닭 열쇠
+export function remoteKindError(kind, { command = null, shell = false } = {}) {
+  if (shell) return 'machineShellOnly';
+  if (command) return 'machineNoCommand';
+  if (!REMOTE_KINDS.has(String(kind || ''))) return 'machineAgyOnly';
+  return null;
+}
+
+// 원격 hc 폴더(판마다 따로): ~/.atrium-remote/<판 터미널 세션 이름>. 세션 이름은 판이 정한 [A-Za-z0-9._-]
+export const REMOTE_ROOT = '.atrium-remote';
+export function remoteDirOf(session) {
+  if (!/^[A-Za-z0-9._-]{1,64}$/.test(String(session || ''))) throw new Error(`bad terminal session name: ${session}`);
+  return `${REMOTE_ROOT}/${session}`; // 홈 기준 상대(원격 셸이 홈에서 시작한다)
+}
+
+// 원격 터미널 env: 원격 로그인 셸의 env(판이 연결 시험 때 읽은 것)에서 판·hc가 쓰는 것만 뺀다. 판(Windows)의 env·PATH는 넣지 않는다.
+// TERM은 판 화면에 맞게 둔다
+const DROP_REMOTE = /^(HC_|ATRIUM_|HERDR_|MTASK_|SSH_|XDG_SESSION_ID$|_$|SHLVL$|OLDPWD$|PWD$)/;
+export function remoteTermEnv(loginEnv = {}) {
+  const out = {};
+  for (const [k, v] of Object.entries(loginEnv || {})) if (!DROP_REMOTE.test(k) && typeof v === 'string') out[k] = v;
+  out.TERM = 'xterm-256color';
+  if (!out.LANG) out.LANG = 'C.UTF-8';
+  return out;
+}
+// `env -0` 출력 → 객체
+export function parseEnv0(text) {
+  const out = {};
+  for (const part of String(text || '').split('\0')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i)] = part.slice(i + 1); }
+  return out;
+}
+
+// 판 설정에 저장하는 꼴로 다듬는다(모르는 칸은 버린다)
+export function normMachines(list) {
+  const out = [];
+  for (const m of Array.isArray(list) ? list : []) {
+    if (!m || machineNameError(m.name, out.map((x) => x.name)) || sshTargetError(m.target)) continue;
+    out.push({ name: m.name, target: m.target, addedAt: Number(m.addedAt) || 0 });
+  }
+  return out;
+}

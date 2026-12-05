@@ -408,7 +408,7 @@ export class Sleeper {
   // P170: 판이 띄우고 하네스 이어 가기가 되는 세션(codex, opencode, pi)
   harnessOk(s) { return typeof this.b.harnessResumable === 'function' ? !!this.b.harnessResumable(s) : harnessResumable(s); }
   // 잠재울 수 있는 종류인가(깨어 있는 패널의 판정과 상관없이): 판이 띄운 Claude Code, 이어 가기가 되는 하네스
-  sleepKind(s) { if (s && s.billing === 'sdk') return false; // P363: SDK 세션은 판이 잠재우지 않는다(쉬면 프로세스가 스스로 끝나고 다음 글에서 --resume)
+  sleepKind(s) { if (s && s.billing === 'sdk') return false; if (s && (/^[a-z0-9][a-z0-9-]{1,23}\//.test(String(s.paneId || '')) || s.machine)) return false; // P447: 원격 기계 세션은 이 PC 메모리를 쓰지 않아 잠재우지 않는다 // P363: SDK 세션은 판이 잠재우지 않는다(쉬면 프로세스가 스스로 끝나고 다음 글에서 --resume)
     return this._sleepKind(s); }
   _sleepKind(s) { return (s.kind || 'claude') === 'claude' ? this.b.hooked(s) : this.harnessOk(s); }
   // 이어 갈 대화. Claude Code는 대화 기록, 하네스는 하네스 세션 ID

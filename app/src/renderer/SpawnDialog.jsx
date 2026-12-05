@@ -64,7 +64,13 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
   const [prompt, setPrompt] = useState('');
   const [trust, setTrust] = useState(null);
   const [busy, setBusy] = useState(false);
-  const harness = L ? L.harness : kind;
+  // P447: 원격 기계(개발자 스위치를 켜고 기계를 등록했을 때만 칸이 보인다). ''이면 이 PC. 원격은 AGY만, 폴더는 그 기계의 posix 경로 그대로
+  const [machines, setMachines] = useState([]);
+  const [machine, setMachine] = useState('');
+  const [rcwd, setRcwd] = useState('~/');
+  const [rmodel, setRmodel] = useState('');
+  const remoteOn = !!(getState().settings && getState().settings.remoteMachines);
+  const harness = machine ? 'agy' : L ? L.harness : kind;
   const claude = harness === 'claude';
   const shell = harness === 'shell';
   const typed = harness === 'command'; // 직접 명령: 셸 패널에 그 줄을 친다(hook 없음, 첫 지시 없음)
@@ -72,6 +78,7 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
   const pickLauncher = (id) => { setLid(id); const l = findLauncher(id); setLmodel(l ? l.model || devModel(l) : ''); };
 
   useEffect(() => { api.call('agent.kinds', { fresh: true }).then((ks) => setKinds([...ks].sort((a, b) => (b.installed - a.installed) || (a.kind === 'claude' ? -1 : b.kind === 'claude' ? 1 : 0)))).catch(() => {}); }, []);
+  useEffect(() => { if (remoteOn) api.call('machines.list', {}).then((v) => setMachines(Array.isArray(v) ? v : [])).catch(() => {}); }, [remoteOn]);
   useEffect(() => {
     if (!cwd || !claude) return setTrust(null);
     const tm = setTimeout(() => api.call('trust.predict', { cwd }).then(setTrust).catch(() => setTrust(null)), 250);
@@ -83,7 +90,8 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
     setBusy(true);
     try {
       const p = { cwd, name: name.trim() || undefined, prompt: shell || typed ? undefined : prompt.trim() || undefined };
-      if (L) {
+      if (machine) Object.assign(p, { machine, kind: 'agy', cwd: rcwd.trim() || '~', model: rmodel.trim() || undefined }); // P447
+      else if (L) {
         p.launcher = L.id;
         if (MODEL_HARNESS.has(L.harness) && lmodel.trim() !== (L.model || '')) p.model = lmodel.trim() || undefined; // 바꾼 모델만 덮는다
       } else {
@@ -102,6 +110,21 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
     <div className="mt-modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form ref={box} className="mt-modal" onSubmit={submit} data-role="spawn" data-launcher={lid || ''}>
         <h3>{t('spawn.title')}</h3>
+        {remoteOn && machines.length > 0 && <label>{t('p447.spawnMachine')}
+          <select value={machine} onChange={(e) => setMachine(e.target.value)} data-field="machine">
+            <option value="">{t('p447.thisPc')}</option>
+            {machines.map((m) => <option key={m.name} value={m.name} disabled={!m.connected}>{m.name}{m.connected ? '' : ` (${t(`p447.st.${m.state === 'error' ? 'error' : 'offline'}`)})`}</option>)}
+          </select>
+        </label>}
+        {machine ? <>
+          <div className="mt-card-sub" data-role="spawn-machine-note">{t('p447.spawnNote', { name: machine })}</div>
+          <label>{t('spawn.folder')}<input value={rcwd} onChange={(e) => setRcwd(e.target.value)} placeholder="~/project" data-field="rcwd" className="mono" spellCheck={false} /></label>
+          <div className="mt-row">
+            <label>{t('spawn.name')}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('spawn.namePh')} data-field="name" /></label>
+            <label>{t('spawn.model')}<input value={rmodel} onChange={(e) => setRmodel(e.target.value)} placeholder={t('p447.modelPh')} data-field="model" /></label>
+          </div>
+          <label>{t('spawn.prompt')}<textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} data-field="prompt" /></label>
+        </> : <>
         {data && <>
           <label>{t('launchers.pick')}
             <select value={lid} onChange={(e) => pickLauncher(e.target.value)} data-field="launcher">
@@ -142,8 +165,9 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
             <div className="mt-card-sub">{t('spawn.otherNote', { kind: kindOf(kind).label })}</div>
           </>}
         {!shell && !typed && <label>{t('spawn.prompt')}<textarea rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} data-field="prompt" /></label>}
+        </>}
         <div className="mt-card-actions">
-          <button className="mt-btn primary" disabled={busy || !cwd} data-action="spawn-submit">{busy ? t('spawn.starting') : t('spawn.start')}</button>
+          <button className="mt-btn primary" disabled={busy || (machine ? !rcwd.trim() : !cwd)} data-action="spawn-submit">{busy ? t('spawn.starting') : t('spawn.start')}</button>
           <button type="button" className="mt-btn ghost" onClick={onClose}>{t('common.cancel')}</button>
         </div>
       </form>

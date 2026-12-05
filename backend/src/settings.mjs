@@ -53,6 +53,8 @@ export const SETTINGS = {
   workLight: { type: 'choice', default: 'on', options: WORK_LIGHT, label: L('workLight') },
   // P146: 성능 기록(진단). 켜면 창(데스크톱·웹)이 30초마다 판 움직임 요약(프레임 간격, 긴 작업, 휠 지연, 노드·터미널 수)을 백엔드 로그에 남긴다. 10분 뒤 저절로 꺼진다(perf-trace.mjs)
   perfTrace: { type: 'boolean', default: false, label: L('perfTrace') },
+  // P447: 원격 기계(개발자 기능, 사람 결정 기본 끔). 켜면 설정 › 원격 기계와 새 세션 창의 기계 칸이 보이고 판이 등록된 기계에 ssh 통로를 연다(remote/manager.mjs)
+  remoteMachines: { type: 'boolean', default: false, label: L('remoteMachines') },
   // P152: 미션 맵 모양(숨은 설정, 창의 설정 화면에 줄이 없다). territories = 영토 지도(기본, 무한 캔버스), classic = P149까지의 열 지도(되돌릴 길)
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
   usageAlerts: { type: 'boolean', default: true, label: L('usageAlerts') },

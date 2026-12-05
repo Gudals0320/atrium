@@ -138,7 +138,7 @@ export class FramedConn extends EventEmitter {
       this.sock.once('error', (e) => { clearTimeout(t); rej(new HcError('unreachable', e.code || e.message, 'hello')); });
     });
     this.sock.on('data', (d) => this._data(d));
-    this.sock.on('error', (e) => this.emit('error', e));
+    this.sock.on('error', (e) => { if (this.listenerCount('error')) this.emit('error', e); }); // P447: 듣는 쪽이 없으면 삼킨다(close가 뒤따라 _closed가 정리한다). 원격 통로(TCP)가 끊기면 ECONNRESET이 온다
     this.sock.on('close', () => this._closed());
     // hello는 한 줄로 보내고 한 줄로 받는다. 그 뒤부터 프레임이다
     this.hello = await new Promise((resolve, reject) => {
