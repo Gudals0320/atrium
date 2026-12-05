@@ -2,14 +2,33 @@
 //   attachMachines(b)        판이 뜰 때 어댑터를 기계 라우터로 감싸고 원격 기계 관리를 만든다(기계가 없으면 이 PC 동작은 그대로)
 //   startMachines(b)         이벤트 구독을 연 뒤 등록된 기계를 잇는다
 //   machineHandlers(b)       설정 › 원격 기계의 API(machines.*). 바꾸기는 이 PC 창에서만
-//   spawnRemote(b, p, ctx)   새 세션 창·atrium child의 --machine. 원격은 AGY만, cwd는 posix 그대로, env는 원격 로그인 env(판 env·키·안내 폴더를 넘기지 않는다)
+//   spawnRemote(b, p, ctx)   새 세션 창·atrium child의 --machine. 원격은 AGY만, cwd는 posix 그대로, env는 원격 로그인 env(판 env·키를 넘기지 않는다)
+// P449: 원격 atrium이 준비된 기계면 원격 세션에 원격 판 명령 env(포트·원격 판 폴더·세션 ID·언어, 토큰 없음), PATH 앞 원격 bin, 안내 폴더(--add-dir),
+//   상태 줄 명령(원격 node)을 준다. 원격 세션 토큰은 띄우기 전에 ssh로 원격 판 폴더 sessions/에 쓴다. 판 요청은 기계마다의 앞문(front.mjs)으로만 온다
 // 원격 세션은 패널 ID(`<기계>/t…`)나 워크스페이스 키(`<기계>:/…`)로 알아본다(판 기록에 칸을 더하지 않는다)
 import crypto from 'node:crypto';
 import { MachineRouter } from './router.mjs';
 import { RemoteMachines } from './manager.mjs';
 import { machineOfPane, machineOfKey, remotePath, remoteWorkspace, remoteKindError, remoteDisplay } from './machines.mjs';
 import { keyed } from '../msg.mjs';
-import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS } from '../harness.mjs';
+import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
+import { RemoteFront } from './front.mjs'; // P449
+import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
+import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium 코드
+import { BACKEND_ROOT } from '../config.mjs';
+import { langOf } from '../lang.mjs';
+import { makeT } from '../texts/index.mjs';
+import { TEXTS as REMOTE_TEXTS } from '../texts/remote-machine.mjs'; // P449: 원격 안내 줄
+import fs from 'node:fs';
+import path from 'node:path';
+
+const tr = makeT(REMOTE_TEXTS, 'remote');
+// P449: 원격 AGENTS.md = 판 AGY 안내문(그 언어) + 원격 안내 줄(한국어 판이면 한국어로 답하라는 문장 포함)
+export const remoteGuideText = (lang, machine) => `${harnessPrompt(lang)}\n\n${tr(lang, 'remoteGuide', { machine })}`;
+// P449: 원격에 올릴 코드 묶음(atrium 명령과 그것이 부르는 src, 상태 줄 명령)
+export function remoteCliBundle(root = BACKEND_ROOT) {
+  return { ...childBundle(root), 'bin/atrium-statusline.mjs': fs.readFileSync(path.join(root, 'bin', 'atrium-statusline.mjs'), 'utf8') };
+}
 
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 // 세션이 원격 기계의 것인가 → 기계 이름 | null
@@ -22,6 +41,12 @@ export function attachMachines(b, adapter) {
     sessionsOn: (name) => [...b.sessions.values()].filter((s) => !s.closedAt && machineOf(s) === name),
     enabled: () => !!(b.features && b.features.settings && b.features.settings.get().remoteMachines), // P447: 개발자 스위치(기본 끔)
     log: (m) => b.log('[machines]', m),
+    // P449: 원격 atrium·앞문. 앞문은 주 포트의 onHttp를 거치지 않고 Branch.handleHttp(…, { machine })로만 간다
+    cli: {
+      bundle: () => remoteCliBundle(),
+      guides: (machine) => ({ en: remoteGuideText('en', machine), ko: remoteGuideText('ko', machine) }),
+      makeFront: (machine) => new RemoteFront({ machine, log: (m) => b.log('[machines]', m), handle: (req, res) => (b.branch ? b.branch.handleHttp(req, res, { machine }) : false) }),
+    },
   });
   return router;
 }
@@ -101,6 +126,10 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
   b.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
   b.broadcastSession(s, { cause: 'spawn' });
   const shellReady = await b.adapter.waitShellReady(hw.paneId);
+  // P449: 원격 atrium이 준비됐으면 원격 세션 토큰을 원격 판 폴더에 쓴다(env에는 넣지 않는다). 못 쓰면 판 명령 없이 띄운다(로그)
+  if (mg.launchCtx(machine) && b.branch && b.branch.remoteToken) {
+    try { await mg.writeToken(machine, sessionId, b.branch.remoteToken(sessionId)); s.remoteCli = true; } catch (e) { b.log(`remote token for ${name} on ${machine} failed: ${e.message}`); }
+  }
   const st = await b.startHarness(s, { name });
   rt.term.launchPending = st.agent ? st.agent.launchPending : true;
   if (firstPrompt) b.queue.enqueue(sessionId, firstPrompt, { origin: { kind: 'human' } });
@@ -108,9 +137,18 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
   return { sessionId, name, kind, flavor: plan.flavor || null, machine, paneId: hw.paneId, termWorkspaceId: hw.workspaceId, workspaceKey: ws.key, workspaceRoot: ws.root, settingsPath: '', trust: { needsTrust: null, reason: 'remote' }, resumeArgv: null, argv: st.argv };
 }
 
-// 원격 세션의 띄울 값: 판의 env·PATH 앞 bin·안내 폴더(--add-dir 판 데이터 폴더)·상태 줄 명령·키를 넣지 않는다. 대체 화면 --settings와 모델·승인 인자는 그대로.
+// 원격 세션의 띄울 값: 이 PC 판의 env·PATH 앞 bin·안내 폴더(판 데이터 폴더)·키를 넣지 않는다. 대체 화면 --settings와 모델·승인 인자는 그대로.
+// P449: b를 주고 그 기계의 원격 atrium이 준비됐으면 원격 판 명령 env(토큰 없음), PATH 앞 원격 bin, 원격 안내 폴더(--add-dir), 원격 node 상태 줄 명령을 더한다
 // 이어 가기(--conversation)는 다음 단위(원격 대화 기록을 읽지 않는다)
-export function remoteHarnessLaunch(s) {
+export function remoteHarnessLaunch(s, b = null) {
   const plan = s.harnessPlan || {};
-  return harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: false, harnessSessionId: null, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: null });
+  const machine = machineOf(s);
+  const ctx = b && b.machines && machine && b.machines.launchCtx ? b.machines.launchCtx(machine) : null;
+  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: false, harnessSessionId: null, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? () => remoteStatusLine(ctx.layout) : null });
+  if (!ctx) return hl;
+  const lang = langOf(s.lang || (b.boardLang ? b.boardLang() : 'en'));
+  const args = [...hl.args];
+  const at = args.indexOf('--settings');
+  args.splice(at < 0 ? args.length : at, 0, '--add-dir', ctx.layout.guideDir(lang));
+  return { ...hl, args, env: remoteBoardEnv({ layout: ctx.layout, port: ctx.port, sessionId: s.sessionId, lang, terminalSession: b.cfg.terminalSession }), pathFirst: [ctx.layout.bin], files: [] };
 }

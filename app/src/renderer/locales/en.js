@@ -3972,4 +3972,11 @@ export default {
       machineNoFolder: 'There is no folder {path} on {name}',
     },
   },
+  // P449: 원격 기계 세션의 판 명령(원격 atrium·앞문·원격 → 이 PC 통로)
+  p449: {
+    cli: 'Board commands: {state} · node {node} · back tunnel {link} (remote 127.0.0.1:{remote} → this PC 127.0.0.1:{local})',
+    cliError: 'Board commands are not ready ({error}). Sessions on this machine start without the atrium command.',
+    st: { ready: 'ready', installing: 'installing' },
+    link: { up: 'up', down: 'reconnecting', off: 'closed' },
+  },
 };

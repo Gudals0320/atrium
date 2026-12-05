@@ -422,6 +422,7 @@ export const TEXTS = {
     // P443: 진행 메모 자리(atrium item·items)
     itemProgress: ({ path, exists }) => `Progress memo ${path}${exists ? '' : ' (not written yet)'}: after each step append what you did and its commit, decisions and why, the next step and traps hit (the record file the task names comes first). After compaction or a restart, read it, then git log and git diff.`,
     itemsProgress: ({ path }) => `      progress memo ${path}`,
+    mePermRemote: ({ machine, allowed }) => `Permissions: a session on remote machine ${machine} (no child, wake, revive or fork; prompt and read only to your parent, peers and role links). Commands you can use: ${allowed}`, // P449
   },
   ko: {
     handOff: '기다리지 않고 턴을 끝낸다. 끝나면 보드가 done 보고를 가져다주고, 보고 없이 멈추면 한 번 알린다.',
@@ -842,5 +843,6 @@ export const TEXTS = {
     // P443: 진행 메모 자리(atrium item·items)
     itemProgress: ({ path, exists }) => `진행 메모 ${path}${exists ? '' : '(아직 없음)'}: 단계마다 한 것과 커밋, 정한 것과 까닭, 다음 할 일, 겪은 함정을 덧붙인다(일이 정한 기록 파일이 있으면 그것이 먼저). 압축됐거나 다시 시작했으면 이것, git log, git diff부터 읽는다.`,
     itemsProgress: ({ path }) => `      진행 메모 ${path}`,
+    mePermRemote: ({ machine, allowed }) => `권한: 원격 기계 ${machine}의 세션(child·wake·revive·fork 없음, prompt·read는 부모·동료·역할 연결에만). 쓸 수 있는 명령: ${allowed}`, // P449
   },
 };

@@ -62,9 +62,12 @@ import { LaneDrive } from './lane-drive.mjs'; // P501: 판이 레인 관리자�
 import { readLaneGuide } from './lane-guide.mjs'; // P504: atrium guide lane
 import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표·마일스톤(atrium plan, 판 API plan.*)
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
-import { permOf, permKey, opRefusal, refusalText } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
+import { permOf, permKey, opRefusal, refusalText, OP_VERB as OP_VERB_NAME } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
 import { VERB_NAMES } from './cli-contract.mjs';
-import { remotePath, remoteWorkspace } from './remote/machines.mjs'; // P447: atrium child --machine
+import { remotePath, remoteWorkspace, machineOfPane, machineOfKey } from './remote/machines.mjs'; // P447: atrium child --machine
+import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
+// P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
+const remoteMachineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
 
 // P36·P321: 신뢰 관문을 지난 claude를 같은 패널·같은 세션 ID로 claude -w <이름>으로 다시 띄운다(하위의 --worktree와 빠른 워크트리 세션이 함께 쓴다).
 //   since: 관문을 연 때(그 뒤 터미널로 직접 들어간 지시는 slipped로 돌려준다). → { trusted, slipped, args } | null(그 사이 세션이 닫힘)
@@ -372,6 +375,8 @@ export class Branch {
 
   // ---------- 판을 찾아가기, 승인 규칙 ----------
   token(sessionId) { return crypto.createHmac('sha256', this.b.apiToken).update(`branch:${sessionId}`).digest('hex'); }
+  // P449: 원격 기계 세션의 토큰(앞문에서만 맞는다. 주 포트의 token과 다른 HMAC)
+  remoteToken(sessionId) { return remoteTokenOf(this.b.apiToken, sessionId); }
   // P115: token false면 토큰을 빼고 준다(패널에 치는 줄과 셸 기록에 남지 않게. atrium은 데이터 폴더 sessions/<ID>.token을 읽는다)
   envFor(sessionId, { token = true } = {}) {
     const c = this.b.cfg;
@@ -467,6 +472,8 @@ export class Branch {
   // 관계가 바뀌었다: 오케스트레이션 세션의 권한을 다시 센다
   recomputePerms() { const idx = this.relIndex(); for (const s of this.b.sessions.values()) if (s.orch) this.permFor(s, idx); }
   permView(s) {
+    const rm = remoteMachineOf(s); // P449: 원격 기계 세션의 허용 동사(atrium help·me가 보인다)
+    if (rm) { const wp = this.relIndex().workParentOf(s.sessionId); return { orchestrates: false, scope: 'remote', allowed: [...REMOTE_VERBS], parent: wp ? shownName(this.b.sessions.get(wp) || this.rowOf(wp)) : null, machine: rm, reportFallback: null }; }
     const p = this.permFor(s);
     const pn = p.parentOnly ? shownName(this.b.sessions.get(p.parentOnly) || this.rowOf(p.parentOnly)) : null;
     return { orchestrates: p.orchestrates, scope: p.scope, allowed: p.allowed, parent: pn, reportFallback: s.orch ? s.orch.reportFallback || null : null };
@@ -572,7 +579,8 @@ export class Branch {
 
   // ---------- HTTP: 하위 세션 명령 ----------
   // POST /branch/child | /branch/children | /branch/kill. 머리글 X-MT-Session(부르는 세션 ID), Authorization: Bearer <세션 토큰>
-  handleHttp(req, res) {
+  // P449: remote = { machine }이면 원격 앞문(remote/front.mjs)에서 온 요청이다. 원격 세션 토큰·그 기계의 세션·허용 동사만 받는다
+  handleHttp(req, res, remote = null) {
     const url = req.url.split('?')[0];
     if (req.method !== 'POST' || !url.startsWith('/branch/')) return false;
     const op = url.slice('/branch/'.length);
@@ -588,11 +596,11 @@ export class Branch {
       if (tooBig) return send(413, { lang: boardLang, error: { code: 'too_big', message: tb(boardLang, 'tooBig') } });
       let body = {};
       try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { return send(400, { lang: boardLang, error: { code: 'bad_json', message: tb(boardLang, 'badJson') } }); }
-      const caller = this.auth(req.headers, op);
+      const caller = remote ? this.remoteAuth(req.headers, op, remote.machine) : this.auth(req.headers, op);
       if (caller.error) return send(caller.status, { lang: caller.lang || boardLang, error: caller.error });
       const lang = this.callerLang(caller.s); // P419: 응답 봉투에 부른 세션의 언어(atrium 명령이 판에 묻기 전 글과 판이 지은 글을 맞춘다)
       // P296: 오케스트레이션 세션은 허용 동사만(보드가 막는다. 안내 글만으로는 부족하다)
-      const refused = this.refusalOf(caller.s, op, body);
+      const refused = remote ? this.remoteRefusalOf(caller.s, op, body, remote.machine) : this.refusalOf(caller.s, op, body);
       if (refused) return send(403, { caller: callerKind(caller.s), lang, error: refused });
       try {
         const result = await this.dispatch(op, caller.s, body, res);
@@ -626,7 +634,49 @@ export class Branch {
     if (!ok) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'bad token' }); return { status: 401, lang: this.callerLang(s), error: { code: 'bad_token', message: tb(this.callerLang(s), 'badToken') } }; }
     // P115: hook 유무가 아니라 세션 토큰으로 본다(판이 띄운 에이전트 세션이면 종류와 상관없이). 셸은 에이전트가 아니다
     if ((s.kind || 'claude') === 'shell') return { status: 403, lang: this.callerLang(s), error: { code: 'not_board_session', message: tb(this.callerLang(s), 'shellSession') } };
+    // P449: 원격 기계의 세션은 주 포트로 부르지 않는다(그 기계의 앞문으로만)
+    if (remoteMachineOf(s)) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'remote session on main port' }); return { status: 403, lang: this.callerLang(s), error: { code: 'remote_session', message: tb(this.callerLang(s), 'remoteSession') } }; }
     return { s };
+  }
+  // P449: 원격 앞문의 인증. 그 기계의 판 세션이고 원격 세션 토큰이 맞아야 한다(주 포트 토큰은 여기서 맞지 않는다)
+  remoteAuth(headers, op, machine) {
+    const sid = String(headers['x-mt-session'] || '');
+    const s = this.b.sessions.get(sid);
+    if (!s) return { status: 404, error: { code: 'not_on_board', message: tb(boardLangOfBackend(this.b), 'notOnBoard', { board: this.b.cfg.terminalSession }) } };
+    if (s.closedAt) return { status: 404, error: { code: 'not_on_board', message: tb(this.callerLang(s), 'notOnBoard', { board: this.b.cfg.terminalSession }) } };
+    if (remoteMachineOf(s) !== machine) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'wrong machine', machine }); return { status: 403, lang: this.callerLang(s), error: { code: 'wrong_machine', message: tb(this.callerLang(s), 'remoteWrongMachine', { machine }) } }; }
+    const given = String(headers.authorization || '').replace(/^Bearer /, '');
+    if (!tokenMatches(given, this.remoteToken(sid))) { this.b.store.addEvent(sid, 'branch_rejected', { op, why: 'bad remote token', machine }); return { status: 401, lang: this.callerLang(s), error: { code: 'bad_token', message: tb(this.callerLang(s), 'badToken') } }; }
+    if ((s.kind || 'claude') === 'shell') return { status: 403, lang: this.callerLang(s), error: { code: 'not_board_session', message: tb(this.callerLang(s), 'shellSession') } };
+    return { s };
+  }
+  // P449: 원격 세션이 말할 수 있는 세션(일 부모·동료·역할 연결)
+  linkedIds(s) {
+    const idx = this.relIndex();
+    const ids = new Set();
+    const wp = idx.workParentOf(s.sessionId);
+    if (wp) ids.add(wp);
+    for (const p of idx.peersOf(s.sessionId)) ids.add(p.id);
+    for (const l of this.b.store.links()) if (!l.removedAt && l.role && (l.from === s.sessionId || l.to === s.sessionId)) ids.add(l.from === s.sessionId ? l.to : l.from);
+    ids.delete(s.sessionId);
+    return ids;
+  }
+  // P449: 원격 앞문의 거절 | null. 허용 동사(REMOTE_OPS)만, prompt·read는 이어진 세션에만
+  remoteRefusalOf(s, op, body = {}, machine) {
+    const lang = this.callerLang(s);
+    const allowed = REMOTE_VERBS.filter((v) => v !== 'help').map((v) => `atrium ${v}`).join(', ');
+    const verb = OP_VERB_NAME[op] || op;
+    const reject = (reason, message) => {
+      try { this.b.store.addEvent(s.sessionId, 'branch_rejected', { op, why: 'not_permitted', reason, machine }); } catch {}
+      this.b.log(`branch ${op} refused for remote ${s.name} on ${machine} (${reason})`);
+      return { code: 'not_permitted', message, reason, verb, allowed: [...REMOTE_VERBS], scope: 'remote', machine };
+    };
+    if (!REMOTE_OPS.includes(op)) return reject('remote', tb(lang, 'remoteRefused', { verb, machine, allowed }));
+    if (LINKED_OPS.includes(op)) {
+      let t = null; try { t = this.verbs.target(s, body.name); } catch { t = null; } // 없는 이름은 그 동사가 알맞은 오류로 답한다
+      if (t && t.sessionId && !this.linkedIds(s).has(t.sessionId)) return reject('target', tb(lang, 'remoteTarget', { verb, machine, name: t.name || String(body.name || '') }));
+    }
+    return null;
   }
   // P419: atrium 명령에 돌려주는 글의 언어(부른 세션의 언어. 세션이 없으면 판 언어)
   callerLang(s) { return sessionLangOf(s, boardLangOfBackend(this.b)); }
@@ -1369,7 +1419,7 @@ export class Branch {
     const news = this.news.meLine(s); // P204: 읽지 않은 동료 소식(없으면 칸이 없다)
     let plans = []; try { plans = this.plans.meLines(s); } catch {} // P304: 내가 관리하는 레인(없으면 칸이 없다)
     const pv = this.permView(s); // P296: 오케스트레이션 세션이면 허용 동사(하위면 줄어든다)
-    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(pv.orchestrates ? { permissions: pv } : {}),
+    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(pv.orchestrates || pv.scope === 'remote' ? { permissions: pv } : {}), // P449: 원격 기계 세션도
       commands: { prompt: tb(this.callerLang(s), 'cmdPrompt'), wait: tb(this.callerLang(s), 'cmdWait'), read: tb(this.callerLang(s), 'cmdRead') } }; // P116. P419: 자리표시는 부른 세션의 언어
   }
 }

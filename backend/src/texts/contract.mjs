@@ -74,6 +74,7 @@ export const TEXTS = {
     namesOrch: "Names are the board's session names (with or without @). Use atrium only to talk to the board. Sub-agents, delegation and teams inside the harness work the harness's own way (not through the board).",
     names: "Names are the board's session names (with or without @). Send to other agents only with atrium prompt (if you send with terminal commands directly, the board can't keep the link).",
     exits: 'Exit codes: 0 success, 1 the board refused or it failed, 2 wrong usage, 3 the wait time ran out (atrium wait again). Machine contract: atrium help --json. Details: atrium help --long',
+    permRemote: "This session runs on a remote machine and reaches the board only through the board's tunnel: it can't launch, wake, revive or stop sessions, and atrium prompt and read reach only your parent, peers and role-linked sessions. Only the verbs below exist; the board refuses others (not_permitted).", // P449
   },
   ko: {
     reviveRule: '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만).', // P423: cli-contract REVIVE_RULE의 원본
@@ -146,5 +147,6 @@ export const TEXTS = {
     namesOrch: '이름은 보드의 세션 이름이다(@ 없이도 된다). atrium은 보드와 말할 때만 쓴다. 하네스 안의 하위 에이전트·위임·팀은 하네스의 방식대로 쓴다(보드를 거치지 않는다).',
     names: '이름은 보드의 세션 이름이다(@ 없이도 된다). 다른 에이전트에게는 atrium prompt로만 보낸다(터미널 명령으로 직접 보내면 보드가 연결을 남기지 못한다).',
     exits: '종료 코드: 0 성공, 1 보드가 거절·실패, 2 명령을 잘못 씀, 3 기다리는 시간이 끝남(다시 atrium wait). 기계용 계약: atrium help --json. 자세한 설명: atrium help --long',
+    permRemote: '이 세션은 원격 기계에서 돌아 판이 연 통로로만 판과 말한다: 세션을 띄우거나 깨우거나 되살리거나 끄지 못하고, atrium prompt·read는 부모·동료·역할로 이어진 세션에만 간다. 아래 동사만 있고 그 밖은 보드가 거절한다(not_permitted).', // P449
   },
 };

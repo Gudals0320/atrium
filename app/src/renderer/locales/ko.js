@@ -3976,4 +3976,11 @@ export default {
       machineNoFolder: '{name}에 {path} 폴더가 없습니다',
     },
   },
+  // P449: 원격 기계 세션의 판 명령(원격 atrium·앞문·원격 → 이 PC 통로)
+  p449: {
+    cli: '판 명령: {state} · node {node} · 돌아오는 통로 {link}(원격 127.0.0.1:{remote} → 이 PC 127.0.0.1:{local})',
+    cliError: '판 명령이 준비되지 않았습니다({error}). 이 기계의 세션은 atrium 명령 없이 뜹니다.',
+    st: { ready: '준비됨', installing: '올리는 중' },
+    link: { up: '연결됨', down: '다시 잇는 중', off: '닫힘' },
+  },
 };
