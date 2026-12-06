@@ -104,3 +104,30 @@ export function normMachines(list) {
   }
   return out;
 }
+
+// P453: ssh 대상과 ~/.ssh/config의 Host 별칭이 대소문자만 다른가(Windows OpenSSH는 Host를 대소문자 구분으로 맞춘다).
+//   실제 판 12-06: 대상 'BOX', 설정 'Host box' → 설정을 못 써 Windows 사용자·기본 키로 붙다가 비밀번호 없이 로그인 실패.
+//   판은 대상을 바꾸지 않고(소문자로 고치지 않는다) 안내 한 줄만 낸다. 와일드카드(*, ?)·부정(!) 패턴은 보지 않는다
+export function sshHostAliases(configText) {
+  const out = [];
+  for (const line of String(configText || '').split(/\r?\n/)) {
+    const m = /^\s*host(?:\s*=\s*|\s+)(.+)$/i.exec(line);
+    if (!m) continue;
+    for (const w of m[1].replace(/#.*$/, '').trim().split(/\s+/)) {
+      const a = w.replace(/^"(.*)"$/, '$1');
+      if (a && !/[*?!]/.test(a)) out.push(a);
+    }
+  }
+  return out;
+}
+// → { alias, target(별칭으로 바꾼 대상) } | null. 대상 꼴: [user@]host[:port]
+export function sshCaseHint(target, configText) {
+  const t = /^(?:([^@]+)@)?([^:@]+)(?::(\d+))?$/.exec(String(target || ''));
+  if (!t) return null;
+  const host = t[2];
+  const aliases = sshHostAliases(configText);
+  if (aliases.includes(host)) return null;
+  const alias = aliases.find((a) => a.toLowerCase() === host.toLowerCase());
+  if (!alias) return null;
+  return { alias, target: `${t[1] ? t[1] + '@' : ''}${alias}${t[3] ? ':' + t[3] : ''}` };
+}

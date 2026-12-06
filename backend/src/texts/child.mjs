@@ -368,6 +368,12 @@ export const TEXTS = {
     meRoleIn: ({ role, name }) => `you are @${name}'s ${role}`,
     meNewsItem: ({ name, n }) => `@${name} ${n}`,
     meNews: ({ list }) => `Peer news: ${list} new → atrium news`,
+    // P453: 원격 기계(스위치가 켜져 있을 때만 판이 machines 칸을 준다)
+    meMachines: ({ list }) => `Remote machines: ${list} · launch: atrium child <name> --machine <machine> --prompt "<task>" (AGY only, --cwd '~/folder')`,
+    meMachinesNone: 'Remote machines: none registered (add one in Settings › Remote machines)',
+    'machineState.connected': 'connected',
+    'machineState.connecting': 'connecting',
+    'machineState.offline': 'offline',
     meHand: ({ read }) => `Hand off work: atrium prompt <name> "<task>" (hand off and end your turn; the board brings you the done report) · read the screen: ${read}`,
     meTrust: "This is the board's current record. If it differs from earlier notices, trust this.",
     relSubDown: ({ b }) => `@${b} is your sub-worker`,
@@ -391,6 +397,7 @@ export const TEXTS = {
     mFree: ({ label, efforts }) => `  ${label}: the board does not know its model list. Give the model name as it is (-m)${efforts ? `. Effort ${efforts} (the board sends it with /reasoning once it is ready)` : ''}`,
     mContracts: 'How --model and --effort reach each agent (atrium child --kind <kind> --model <name> --effort <value>):',
     mTail: 'When the user names a model in words (e.g. "glm flash"), you can pass those words to --model as they are and the board resolves them from this list. If several match, the board returns the candidates.',
+    mMachines: ({ list }) => `Remote machines (AGY only): ${list} — atrium child <name> --machine <machine> --prompt "<task>" (details: atrium help)`, // P453
 
     'tag.decide': '[Decision]',
     'tag.check': '[Check]',
@@ -790,6 +797,12 @@ export const TEXTS = {
     meRoleIn: ({ role, name }) => `너는 @${name}의 ${role}`,
     meNewsItem: ({ name, n }) => `@${name} ${n}개`,
     meNews: ({ list }) => `동료 소식: ${list} 새로 → atrium news`,
+    // P453: 원격 기계(스위치가 켜져 있을 때만 판이 machines 칸을 준다)
+    meMachines: ({ list }) => `원격 기계: ${list} · 띄우기: atrium child <이름> --machine <기계> --prompt "<할 일>" (AGY만, --cwd '~/폴더')`,
+    meMachinesNone: '원격 기계: 등록된 것 없음(설정 › 원격에서 더한다)',
+    'machineState.connected': '연결됨',
+    'machineState.connecting': '잇는 중',
+    'machineState.offline': '끊김',
     meHand: ({ read }) => `일 맡기기: atrium prompt <이름> "<할 일>"(맡기고 턴을 끝내면 보드가 done 보고를 가져다준다) · 화면 읽기: ${read}`,
     meTrust: '이것이 보드의 지금 기록이다. 예전 알림과 다르면 이것을 믿는다.',
     relSubDown: ({ b }) => `@${b}는 너의 하위 워커다`,
@@ -813,6 +826,7 @@ export const TEXTS = {
     mFree: ({ label, efforts }) => `  ${label}: 모델 목록은 보드가 모른다. 모델 이름을 그대로 준다(-m)${efforts ? `. 노력 ${efforts}(준비되면 보드가 /reasoning으로 넣는다)` : ''}`,
     mContracts: '에이전트별로 --model·--effort가 넘어가는 길(atrium child --kind <종류> --model <이름> --effort <값>):',
     mTail: '사용자가 모델을 말로 하면(예: "glm flash") --model에 그 말을 그대로 줘도 보드가 이 목록에서 푼다. 여럿이 맞으면 보드가 후보를 돌려준다.',
+    mMachines: ({ list }) => `원격 기계(AGY만): ${list} — atrium child <이름> --machine <기계> --prompt "<할 일>"(자세히: atrium help)`, // P453
 
     'tag.decide': '[결정]',
     'tag.check': '[확인]',

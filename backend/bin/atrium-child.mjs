@@ -777,6 +777,7 @@ function ago(at, now) {
   const s = Math.max(0, Math.round((now - at) / 1000));
   return s < 60 ? T('ago.s', { n: s }) : s < 3600 ? T('ago.m', { n: Math.round(s / 60) }) : s < 86400 ? T('ago.h', { n: Math.round(s / 3600) }) : T('ago.d', { n: Math.round(s / 86400) });
 }
+const machineList = (list) => list.map((m) => `${m.name}(${T('machineState.' + m.state)})`).join(', '); // P453: 원격 기계와 상태 낱말
 const kindOf = (c) => (c && c.kind ? `${c.kind}, ` : ''); // P263: 상대의 종류(옛 연결 알림이 주던 것)
 function printMe(x) {
   // P434: 마지막 지시의 상태(대기열·넣음·확인 못 함 등)와 앞부분만 보이는지를 붙인다. 전문은 --json의 full
@@ -816,6 +817,7 @@ function printMe(x) {
   }
   for (const l of planMeLines(x.plans, LANG)) say(l); // P304: 내가 관리하는 레인
   if (x.news) say(T('meNews', { list: x.news.by.map((c) => T('meNewsItem', { name: c.name, n: c.n })).join(', ') })); // P204: 읽지 않은 것이 있을 때만
+  if (x.machines) say(x.machines.length ? T('meMachines', { list: machineList(x.machines) }) : T('meMachinesNone')); // P453: 원격 기계(스위치가 켜졌을 때만)
   say(T('meHand', { read: x.commands.read })); // P181
   say(T('meTrust'));
 }
@@ -854,6 +856,7 @@ function printModels(x) {
     say(T('mContracts'));
     for (const c of x.contracts) say(`  ${c.text}`);
   }
+  if (x.machines && x.machines.length) { say(''); say(T('mMachines', { list: machineList(x.machines) })); } // P453
   say('');
   say(T('mTail'));
 }

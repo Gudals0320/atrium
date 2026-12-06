@@ -4,11 +4,16 @@
 // - 원격 hc는 판보다 오래 산다. 기계를 지울 때 끌지 묻고(세션이 없을 때만), 원격 폴더는 지우지 않는다
 // - 판이 띄운 ssh(통로·명령)는 PID로 쥐고 판이 꺼질 때 끈다
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { sshRun, probeLine, parseProbe, stopAllSsh } from './ssh.mjs';
 import { Tunnel } from './tunnel.mjs';
 import { RemoteHcAdapter } from './adapter.mjs';
 import { fetchLinuxHc, installRemoteHc, startRemoteHc, stopRemoteHc, remoteLayout, remoteHcPin, HC_LINUX_PIN } from './hc-remote.mjs';
-import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay } from './machines.mjs';
+import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay, sshCaseHint } from './machines.mjs';
+// P453: 사용자 ssh 설정(읽기만). 없거나 못 읽으면 빈 글
+export const readUserSshConfig = () => { try { return fs.readFileSync(path.join(os.homedir(), '.ssh', 'config'), 'utf8'); } catch { return ''; } };
 import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
@@ -21,8 +26,9 @@ const WATCH_MS = 15000;
 
 export class RemoteMachines extends EventEmitter {
   // P449: cli = { bundle() → 올릴 코드 묶음, guides(기계) → { en, ko } 안내문, makeFront(기계) → RemoteFront }. 없으면 원격 atrium·앞문·-R 없이(P447 그대로)
-  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o), cli = null, makeBackTunnel = (o) => new RevTunnel(o), nodePin = NODE_LINUX_PIN }) {
+  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o), cli = null, makeBackTunnel = (o) => new RevTunnel(o), nodePin = NODE_LINUX_PIN, readSshConfig = readUserSshConfig }) {
     super();
+    this.readSshConfig = readSshConfig; // P453
     this.isOn = enabled; this.on_ = false; // P447: 개발자 스위치(설정 remoteMachines, 기본 끔). 꺼져 있으면 ssh를 하나도 띄우지 않는다
     this.store = store; this.router = router; this.session = session; this.dataDir = dataDir; this.logDir = logDir;
     this.sessionsOn = sessionsOn; this.log = log; this.run = run; this.fetchImpl = fetchImpl; this.makeTunnel = makeTunnel; this.makeAdapter = makeAdapter;
@@ -51,7 +57,7 @@ export class RemoteMachines extends EventEmitter {
       const x = this.live.get(m.name) || {};
       const info = x.info || null;
       return {
-        name: m.name, target: m.target, addedAt: m.addedAt, state: x.state || 'idle', error: x.error || null,
+        name: m.name, target: m.target, addedAt: m.addedAt, state: x.state || 'idle', error: x.error || null, hint: x.error ? x.hint || null : null, // P453: ssh 설정 Host 대소문자 안내
         info: info ? { os: info.os, arch: info.arch, cpus: info.cpus, cpu: info.cpu, agy: info.agy, home: info.home } : null,
         hcVersion: x.hcVersion || null, pinVersion: HC_PIN.version, versionMismatch: !!(x.hcVersion && x.hcVersion !== HC_PIN.version),
         tunnel: x.tunnel ? x.tunnel.view() : null, connected: this.router.machineConnected(m.name), sessions: this.sessionsOn(m.name).length,
@@ -74,7 +80,12 @@ export class RemoteMachines extends EventEmitter {
     const te = sshTargetError(target);
     if (te) return { ok: false, failure: te };
     const r = await this.run(target, probeLine(remoteDirOf(this.session)), { timeoutMs: 20000 });
-    if (r.code !== 0) return { ok: false, failure: r.failure || 'failed', detail: (r.err || '').trim().split('\n').slice(-2).join(' ').slice(0, 300) };
+    if (r.code !== 0) {
+      const failure = r.failure || 'failed';
+      // P453: 로그인 실패·이름 못 찾음이면 ssh 설정의 Host가 대소문자만 다른지 본다(안내 한 줄, 대상은 바꾸지 않는다)
+      const hint = failure === 'auth' || failure === 'resolve' ? sshCaseHint(target, this.readSshConfig()) : null;
+      return { ok: false, failure, detail: (r.err || '').trim().split('\n').slice(-2).join(' ').slice(0, 300), ...(hint ? { hint } : {}) };
+    }
     const p = parseProbe(r.out);
     const linux = p.os === 'Linux';
     return { ok: linux && !!remoteHcPin(p.arch), failure: !linux ? 'notLinux' : !remoteHcPin(p.arch) ? 'archUnsupported' : null, info: p };
@@ -144,9 +155,9 @@ export class RemoteMachines extends EventEmitter {
     const cur = this.live.get(name);
     if (cur && cur.busy) return cur.busy;
     const job = (async () => {
-      this._set(name, { state: 'connecting', error: null });
+      this._set(name, { state: 'connecting', error: null, hint: null });
       const t = await this._probe(m.target);
-      if (!t.info || t.failure) { this._set(name, { state: 'error', error: t.failure || 'failed', detail: t.detail || null, info: t.info || null }); return null; }
+      if (!t.info || t.failure) { this._set(name, { state: 'error', error: t.failure || 'failed', detail: t.detail || null, info: t.info || null, hint: t.hint || null }); return null; } // P453: hint
       const info = t.info;
       this._set(name, { info });
       try {
