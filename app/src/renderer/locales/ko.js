@@ -2601,8 +2601,8 @@ export default {
     creditUnlimited: '크레딧 무제한',
     creditNone: '크레딧 없음',
     source: { statusline: '출처: 보드가 띄운 세션의 상태 줄', rollout: '출처: Codex 세션 기록' },
-    alertsOn: '한 창이 90%를 넘으면 리셋될 때까지 한 번 알립니다(설정 › 일반에서 끔).',
-    alertsOff: '90% 알림이 꺼져 있습니다(설정 › 일반).',
+    alertsOn: '한 창이 90%를 넘으면 리셋될 때까지 한 번 알립니다(설정 › 알림·사용량에서 끔).',
+    alertsOff: '90% 알림이 꺼져 있습니다(설정 › 알림·사용량).',
     left: '{pct}% 남음',
     leftTitle: '구독 남은 양 {pct}% ({win} 기준)',
     alertTitle: '{name} 사용량 {pct}%',
@@ -3961,9 +3961,9 @@ export default {
       machinesOff: '원격이 꺼져 있습니다. 설정 › 개발자에서 켜세요.',
       machineUnknown: '모르는 기계입니다: {name}',
       machineOffline: '{name}이(가) 연결되어 있지 않습니다',
-      machineAgyOnly: '원격 기계에서는 Antigravity 세션만 띄웁니다',
-      machineShellOnly: '원격 기계에서는 셸 패널을 띄우지 않습니다',
-      machineNoCommand: '원격 기계에서는 명령 세션을 띄우지 않습니다',
+      machineAgyOnly: '원격에서는 Antigravity 세션만 띄웁니다',
+      machineShellOnly: '원격에서는 셸 패널을 띄우지 않습니다',
+      machineNoCommand: '원격에서는 명령 세션을 띄우지 않습니다',
       machineCwdBad: '그 기계의 경로가 아닙니다(~/… 또는 /…): {path}',
       machineHasSessions: '이 기계의 보드 세션을 먼저 닫으세요',
       machineBusy: '그 기계에서 터미널이 아직 돌고 있습니다',
@@ -4012,6 +4012,10 @@ export default {
   p451: {
     remoteHead: '원격',
     noValue: '아직 값 없음',
+  },
+  p452: { // 원격 기계 90% 알림
+    alertTitleRemote: '원격 {machine} · {name} 사용량 {pct}%',
+    alertsOnRemote: '한 창이 90%를 넘으면(원격 포함) 리셋될 때까지 한 번 알립니다(설정 › 알림·사용량에서 끔).',
   },
   // P453: 원격 기계 연결 실패 때 ssh 설정의 Host가 대소문자만 다르면 한 줄(대상은 바꾸지 않는다)
   p453: {

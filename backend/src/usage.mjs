@@ -5,6 +5,7 @@
 //   오늘·어제 폴더의 파일 가운데 바뀐 파일만 끝(늘어난 만큼, 처음은 끝 256KB)을 읽는다
 // - AGY: 판이 띄운 AGY의 상태 줄 명령이 받은 JSON의 quota({ "gemini-5h"·"gemini-weekly"·"3p-5h"…: { remaining_fraction, reset_time, reset_in_seconds } })와 plan_tier
 // 값이 바뀌면 창에 usage.updated를 보내고, 한 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 usage.alert를 보낸다(설정 usageAlerts).
+// P452: 원격 기계 AGY 값(P451 기계별 칸)도 같은 길로 알린다(Gemini 5시간·주간만, 기계 이름을 싣는다, 개발자 스위치 remoteMachines가 꺼지면 없음)
 // 판 기록 meta usage(마지막 값), usageAlerted(알린 열쇠)에 남는다(판이 다시 떠도 마지막 값과 "n분 전"이 보인다)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -233,6 +234,18 @@ export function accountKeyOf(a, main = accountOf(process.env)) {
 // ---------- 90% 알림 ----------
 // 창이 리셋되기 전까지 한 번: 열쇠 = 구독|창|리셋 시각(10분 단위로 묶는다. AGY 리셋은 받은 때부터 센 초라 조금씩 흔들린다)
 export const alertKeyOf = (provider, w) => `${provider}|${w.id}|${w.resetsAt ? Math.round(w.resetsAt / 600000) : 'none'}`;
+// P452: 원격 기계 알림. 펼침에 보이는 창만(AGY는 Gemini 5시간·주간, 창 lib/usage.js AGY_SHOWN과 같다).
+//   열쇠 = remote|기계|구독|창|리셋(이 PC 열쇠와 겹치지 않는다. 같은 Google 계정이어도 기계마다 따로 울린다)
+export const REMOTE_ALERT_WINDOWS = { agy: ['gemini-5h', 'gemini-weekly'] };
+export const remoteAlertKeyOf = (machine, provider, w) => `remote|${machine}|${alertKeyOf(provider, w)}`;
+export function remoteAlertsOf(machine, entry, done, now = Date.now(), threshold = ALERT_PCT) {
+  if (!machine || !entry || !Array.isArray(entry.windows)) return [];
+  const keep = REMOTE_ALERT_WINDOWS[entry.provider];
+  const windows = entry.windows.filter((w) => isObj(w) && (!keep || keep.includes(w.id)));
+  const pre = `remote|${machine}|`;
+  const mine = new Set([...done].filter((k) => k.startsWith(pre)).map((k) => k.slice(pre.length)));
+  return alertsOf({ ...entry, windows }, mine, now, threshold).map((a) => ({ ...a, key: pre + a.key, machine }));
+}
 export function alertsOf(entry, done, now = Date.now(), threshold = ALERT_PCT) {
   if (!entry || !Array.isArray(entry.windows)) return [];
   const out = [];
@@ -404,7 +417,7 @@ export class UsageBook {
     if (!e) return { ok: false, changed: false };
     return { ok: true, changed: this.set(e) };
   }
-  // P451: 원격 기계의 값. 90% 알림은 보내지 않는다(이 PC 값만 알린다)
+  // P451: 원격 기계의 값. P452: 값이 바뀌면 그 기계의 90% 알림을 본다(checkAlerts machine)
   reportRemote(machine, e) {
     if (!e || !PROVIDERS.includes(e.provider)) return { ok: false, changed: false, remote: true };
     const prev = isObj(this.remote[machine]) ? this.remote[machine][e.provider] : null;
@@ -415,6 +428,7 @@ export class UsageBook {
     if (this.o.store) this.o.store.setMeta('usageRemote', this.remote);
     this.lastSent = now;
     if (this.o.broadcast) this.o.broadcast('usage.updated', this.get());
+    if (!same) this.checkAlerts(e, machine);
     return { ok: true, changed: !same, remote: true };
   }
   // P451: usage.get의 remote 칸. o.machines() → 등록 기계 [{ name, state, connected }] | null(개발자 스위치 꺼짐: 칸 없음)
@@ -466,16 +480,25 @@ export class UsageBook {
     if (e && e.plan !== plan) { this.set({ ...e, plan }, { force: true }); return true; }
     return false;
   }
-  checkAlerts(e) {
+  // P452: 원격 알림은 개발자 스위치가 켜졌고(machines()가 목록) 그 기계가 등록돼 있을 때만
+  remoteAlertsOn(machine) {
+    if (typeof this.o.machines !== 'function') return false;
+    let list = null;
+    try { list = this.o.machines(); } catch { list = null; }
+    return Array.isArray(list) && list.some((m) => isObj(m) && m.name === machine);
+  }
+  // machine: P452 원격 기계 값이면 그 이름(알림 사건에 machine 칸)
+  checkAlerts(e, machine = null) {
     if (!this.alertsOn()) return [];
+    if (machine != null && !this.remoteAlertsOn(machine)) return [];
     const now = this.now();
     const done = new Set(Object.keys(this.alerted));
-    const list = alertsOf(e, done, now);
+    const list = machine != null ? remoteAlertsOf(machine, e, done, now) : alertsOf(e, done, now);
     if (!list.length) return [];
     for (const a of list) {
       this.alerted[a.key] = a.resetsAt ? a.resetsAt + 3600000 : now + 8 * 86400000;
       if (this.o.broadcast) this.o.broadcast('usage.alert', a);
-      if (this.o.log) this.o.log(`usage alert ${a.provider} ${a.window} ${a.usedPct}%`);
+      if (this.o.log) this.o.log(`usage alert ${a.machine ? `remote ${a.machine} ` : ''}${a.provider} ${a.window} ${a.usedPct}%`);
     }
     this.alerted = pruneAlerted(this.alerted, now);
     if (this.o.store) this.o.store.setMeta('usageAlerted', this.alerted);

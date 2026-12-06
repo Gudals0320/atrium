@@ -45,13 +45,13 @@ test('P451: 새 세션 창의 남은 양은 기계를 고르면 그 기계 값, 
   assert.equal(remainingOn(v, 'agy', 'nope', NOW), null);
 });
 
-test('P451: 설정 창 한국어는 "원격"(영어 그대로), 새 세션 창 오류 글은 그대로, 두 사전에 p451 열쇠', () => {
+test('P451: 설정 창 한국어는 "원격"(영어 그대로), 새 세션 창 오류 글도 "원격"(P452), 두 사전에 p451 열쇠', () => {
   assert.equal(ko.p447.page, '원격'); assert.equal(ko.p447.switchName, '원격');
   for (const k of ['switchHint', 'switchNote', 'switchOn', 'switchOff', 'failed', 'noteAgy']) assert.ok(!ko.p447[k].includes('원격 기계'), k);
   assert.ok(!ko.p447.fail.notLinux.includes('원격 기계'));
   assert.ok(!ko.p447.err.machinesOff.includes('원격 기계'));
   assert.ok(ko.p447.switchHint.includes('설정 › 원격)'));
-  assert.ok(ko.p447.err.machineAgyOnly.startsWith('원격 기계에서는')); // 설정 창 밖은 그대로(리드 답 (a))
+  assert.ok(ko.p447.err.machineAgyOnly.startsWith('원격에서는')); // P452: 새 세션 창 오류 글도 "원격"(2026-12-06 사람)
   assert.equal(en.p447.page, 'Remote machines'); assert.equal(en.p447.switchName, 'Remote machines');
   for (const L of [en, ko]) { assert.equal(typeof L.p451.remoteHead, 'string'); assert.equal(typeof L.p451.noValue, 'string'); }
   assert.equal(ko.p451.remoteHead, '원격'); assert.equal(ko.p451.noValue, '아직 값 없음');
