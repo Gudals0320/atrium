@@ -234,11 +234,12 @@ test('P455 끊김·스위치 꺼짐에서 깨우기는 실패하고 글은 남�
   await sl.tick(); // 까닭이 남은 동안 다시 깨우지 않는다
   await assert.rejects(sl.wakeFor(ra, 'schedule'), (e) => e.code === 'machine_offline');
   assert.equal(queue.items.filter((d) => d.sessionId === lead.sessionId).length, 1, '부모 알림은 잠든 동안 한 번');
+  assert.equal(machineBack(b, 'box'), 0, '아직 닿지 않으면 까닭을 둔다');
   // 다시 연결
   remote.link = true;
-  assert.equal(machineBack(b, 'box'), 1);
-  assert.equal(ra.rt.sleep.error, undefined);
-  await sl.tick();
+  await sl.tick(); // 연결 이벤트를 놓쳐도 tick이 닿는 기계의 까닭을 지우고 깨운다
+  assert.equal(machineBack(b, 'box'), 0, 'tick이 이미 지웠다');
+  assert.ok(!(ra.rt.sleep && ra.rt.sleep.error));
   await sl.wakes.get(ra.sessionId);
   assert.equal(st(ra), 'ready', '보낼 글이 남은 세션을 tick이 깨운다');
   // 스위치 꺼짐: 까닭 글이 다르고 글은 남는다

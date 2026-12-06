@@ -37,7 +37,7 @@ import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mj
 import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
 import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
 import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션도 같은 규칙으로 잠재우고 깨운다
-import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline } from './remote/remote-wake.mjs'; // P455
+import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
@@ -766,6 +766,8 @@ export class Sleeper {
     if (!b.adapter || !b.adapter.connected || this._ticking) return;
     this._ticking = true;
     try {
+      // P455: 닿지 않아 깨우지 못한 원격 세션의 기계가 지금 닿으면 까닭을 지운다(연결 이벤트를 놓쳐도 다음 tick이 다시 깨운다)
+      for (const s of [...b.sessions.values()]) { const z = s.rt.sleep; if (z && z.error && z.error.code === 'machine_offline' && this.reachable(this.machineOf(s))) machineBack(b, this.machineOf(s)); }
       // 잠든 세션에 보낼 글이 남았는데 깨우는 중이 아니면 그 리포를 깨운다(백엔드가 다시 떠 대기열이 되살아난 경우)
       for (const s of [...b.sessions.values()]) if (s.rt.sleep && !this.wakes.has(s.sessionId) && b.queue.pending(s.sessionId) > 0 && !s.rt.sleep.error) this.wakeFor(s, 'delivery').catch(() => {});
       await this.scanInner().catch((e) => b.log(`inner scan failed: ${e.message}`)); // P296: 자체 오케스트레이션 세션의 바쁨 신호(CPU는 tick 사이 차이)
