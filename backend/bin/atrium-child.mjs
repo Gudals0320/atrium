@@ -802,6 +802,7 @@ function printMe(x) {
   if (!p) say(T('meNoParent'));
   else if (p.closed) say(T('meParentClosed', { name: p.name, kind: p.kind, rolePart: rolePart(p) }));
   else say(T('meParent', { name: p.name, kind: kindOf(p), state: p.state, rolePart: rolePart(p), src: src(p.source), head: !!p.head, last: last(p.last) }));
+  if (m.parentFolder && m.parentFolder.text) say(m.parentFolder.text); // P454: 원격 세션의 부모 폴더(판이 부른 세션의 언어로 만든 줄)
   const peers = x.peers || [], indep = x.independent || [];
   if (peers.length) { say(T('mePeers', { n: peers.length, rule: peerRule() })); for (const c of peers.slice(0, 10)) say(`  @${c.name} · ${kindOf(c)}${c.state}${c.spawnedBy ? T('spawnedBy') : c.spawned ? T('spawned') : ''}${src(c.source)}${last(c.last)}`); }
   if (!x.children.length) say(T('meNoKids'));

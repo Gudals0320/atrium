@@ -152,11 +152,11 @@ test('P453 불변식: child --machine 오류는 부른 세션 언어로 고칠 �
 test('P453: 연결된 등록 기계면 그대로 원격에 띄운다(종류 agy, 폴더는 원격 홈)', async () => {
   const { b, add } = await board();
   const lead = add('lead', { lang: 'ko' });
-  await b.branch.spawnChild(lead, { name: 'rw', machine: 'box', wait: false }).catch(() => {});
+  await b.branch.spawnChild(lead, { name: 'rw', machine: 'box', cwd: '~', wait: false }).catch(() => {});
   const p = b.spawned.find((x) => x.machine === 'box');
   assert.ok(p, '원격으로 띄웠다');
   assert.equal(p.kind, 'agy');
-  assert.equal(p.cwd, '/home/u', '--cwd를 빼면 원격 홈');
+  assert.equal(p.cwd, '/home/u', '--cwd ~면 원격 홈(P454: --cwd를 빼면 부모 폴더에 따라 대응 폴더·원격 워크트리·원격 홈 차례로 정한다, p454.test.mjs)');
 });
 
 test('P453 불변식: 스킬·하네스 안내문의 원격 한 줄(두 언어, 켜져 있을 때만이라고 적는다). 판 안내문(Claude Code)은 그대로', () => {
