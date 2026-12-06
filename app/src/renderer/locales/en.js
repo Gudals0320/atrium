@@ -2598,8 +2598,8 @@ export default {
     creditUnlimited: 'Unlimited credits',
     creditNone: 'No credits',
     source: { statusline: 'Source: status line of board-started sessions', rollout: 'Source: Codex session logs' },
-    alertsOn: 'Alerts once when a window passes 90%, until it resets (turn off in Settings › General).',
-    alertsOff: '90% alerts are off (Settings › General).',
+    alertsOn: 'Alerts once when a window passes 90%, until it resets (turn off in Settings › Alerts & usage).',
+    alertsOff: '90% alerts are off (Settings › Alerts & usage).',
     left: '{pct}% left',
     leftTitle: '{pct}% of the subscription left ({win} window)',
     alertTitle: '{name} usage {pct}%',
@@ -4008,5 +4008,9 @@ export default {
   p451: {
     remoteHead: 'Remote',
     noValue: 'No value yet',
+  },
+  p452: { // remote machine 90% alerts
+    alertTitleRemote: 'Remote {machine} · {name} usage {pct}%',
+    alertsOnRemote: 'Alerts once when a window passes 90% (remote included), until it resets (turn off in Settings › Alerts & usage).',
   },
 };

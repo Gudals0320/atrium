@@ -40,7 +40,7 @@ export function usageLines(view, now = Date.now(), lang = 'ko') {
     const wins = (e.windows || []).map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt && w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : ''}`).join(' · ');
     out.push(t(lang, 'extra', { name, wins, ago: span(now - e.at) }));
   }
-  // P451: 원격 기계의 AGY(스위치를 켰을 때만 view.remote가 있다). 이 PC 값과 따로, 90% 알림 없음
+  // P451: 원격 기계의 AGY(스위치를 켰을 때만 view.remote가 있다). 이 PC 값과 따로. 90% 알림은 P452부터 원격도 울린다(기계·창·리셋마다 한 번)
   for (const m of Array.isArray(view && view.remote) ? view.remote : []) {
     const e = m && m.providers ? m.providers.agy : null;
     const down = m && !m.connected ? t(lang, 'remoteDown') : '';
