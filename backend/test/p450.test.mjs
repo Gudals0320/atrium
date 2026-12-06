@@ -18,6 +18,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { mergeVerdict, mergeJobText } from '../src/merger.mjs';
 import { RemoteWorktrees } from '../src/remote/remote-wt-board.mjs';
+import { WorkUnits } from '../src/work-units.mjs';
 import * as rw from '../src/remote/remote-wt.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -143,6 +144,8 @@ test('P450 신원은 원격 클론 로컬 설정에만(표준 입력), 이 PC �
 test('P450 데이터 링크는 git 밖에만: 추적하는 자리·.gitignore에 안 걸리는 자리·무엇이 있는 자리는 만들지 않는다', () => {
   const line = rw.wtAddLine({ clone: '/c', wt: '/w', branch: 'b', baseRef: 'r', links: [{ path: 'data', target: '/mnt/desk/r/data' }] });
   assert.match(line, /git ls-files -- "\$P"/); assert.match(line, /check-ignore -q --no-index -- "\$P"/); assert.match(line, /\[ -e "\$P" \] \|\| \[ -L "\$P" \]/);
+  // 링크(symlink)는 data/ 꼴 규칙에 걸리지 않는다(e2e에서 커밋 안 한 변경으로 잡혔다): 링크 뒤 그 자리가 무시되지 않으면 판 클론의 info/exclude에 더한다
+  assert.match(line, /ln -s "\$T" "\$P"; git check-ignore -q -- "\$P" \|\| \{ X=\$\(git rev-parse --path-format=absolute --git-common-dir\)\/info\/exclude;.*grep -qxF "\/\$P" "\$X"/);
   assert.deepEqual(rw.parseWtAdd('wt add new\nlink ok data\nlink skip tracked src\nlink skip notignored x\nlink ok-dangling d2\ntip=' + 'a'.repeat(40)).links.map((l) => [l.path, l.ok, l.why, l.dangling]),
     [['data', true, null, false], ['src', false, 'tracked', false], ['x', false, 'notignored', false], ['d2', true, null, true]]);
 });
@@ -287,4 +290,26 @@ test('P450 merger가 합친 것을 판이 확인한 뒤에만 원격을 치운�
   assert.match(fin, /m\.remote && this\.b\.remoteWt\) await this\.b\.remoteWt\.cleanup\(m\.remote\)/);
   const done = src.slice(src.indexOf('  onMergeDone('), src.indexOf('  async finishOk('));
   assert.ok(!/remoteWt/.test(done.replace(/this\.finishOk[^\n]*/, '')), 'ok 확인 밖에서는 원격을 건드리지 않는다');
+});
+
+// e2e에서 찾은 것: 원격에 커밋 안 한 변경이 있으면 merger 판정을 건너뛰어 부모에게만 갔다. 커밋 안 한 변경은 합치기를 막지 않고 한 줄만 더한다
+test('P450 done ok: 원격에 커밋 안 한 변경이 있어도 merger 판정을 하고 부모 알림 한 줄을 단다, 착지 실패면 판정하지 않는다', async () => {
+  const run = async (land) => {
+    const calls = { plan: 0 }; let got = null;
+    const unit = { id: 'u1', from: 'p', to: 'c', origin: null };
+    const fake = {
+      doneCheck: () => ({ result: 'ok', tr: { unitId: 'u1' } }), saveRecords: () => null, store: () => ({ getUnit: () => unit }), langOfId: () => 'en',
+      b: { log() {}, merger: { planFor: async () => { calls.plan++; return { route: true, why: 'ok', unitId: 'u1' }; } },
+        remoteWt: { isRemoteWt: () => true, land: async () => land, landingOf: () => ({ remote: { dirty: land.dirty, childName: 'c', machine: 'box', path: 'box:~/w' } }), dirtyNote: (m) => (m.dirty > 0 ? 'NOTE ' + m.dirty : null) } },
+      done: (caller, o, x) => { got = x; return x; },
+    };
+    await WorkUnits.prototype.doneVerb.call(fake, { sessionId: 'c' }, {});
+    return { calls, got };
+  };
+  const dirty = await run({ ok: true, dirty: 2 });
+  assert.equal(dirty.calls.plan, 1); assert.equal(dirty.got.merge.route, true); assert.equal(dirty.got.remoteNote, 'NOTE 2');
+  const clean = await run({ ok: true, dirty: 0 });
+  assert.equal(clean.calls.plan, 1); assert.equal(clean.got.remoteNote, null);
+  const failed = await run({ ok: false, why: 'landing_dirty', note: 'could not bring' });
+  assert.equal(failed.calls.plan, 0); assert.equal(failed.got.merge.route, false); assert.equal(failed.got.merge.why, 'remote_land'); assert.equal(failed.got.merge.note, 'could not bring');
 });

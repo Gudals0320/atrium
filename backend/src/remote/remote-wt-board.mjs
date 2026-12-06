@@ -52,12 +52,17 @@ export class RemoteWorktrees {
     const map = repoMapOf(this.mg.reposOf ? this.mg.reposOf(machine) : [], root);
     const r = await prepareRemoteWt({ target: m.target, machine, home, session: this.mg.session, map, name, root, cwd, run: this.mg.run, git: this.git, ssh: this.ssh });
     const ws = await workspaceOf(root);
+    this.ensureWs(ws, name);
     const rec = { machine, name, root: slash(root), ws: ws.key, places: r.places, base: r.base.sha, baseBranch: r.base.branch, links: r.add.links, at: Date.now() };
     const lines = [tr(lang, 'pushed', { machine, base: r.base.sha.slice(0, 8), branch: r.base.branch, clone: remoteDisplay(machine, r.places.clone, home).replace(/^[^:]+:/, ''), secs: (r.pushMs / 1000).toFixed(1) })];
     const tg = Object.fromEntries(r.places.links.map((l) => [l.path, l.target]));
     for (const l of r.add.links) lines.push(l.ok ? tr(lang, l.dangling ? 'linkDangling' : 'linkOk', { path: l.path, target: tg[l.path] || '?' }) : tr(lang, 'linkSkip', { path: l.path, why: l.why }));
     this.b.log(`remote worktree ${machine}:${r.places.wt} for ${name} base ${r.base.sha.slice(0, 8)} push ${r.pushMs}ms links ${r.add.links.map((l) => l.path + (l.ok ? '' : ':' + l.why)).join(',') || '-'}`);
     return { cwd: r.places.wt, rec, lines, display: remoteDisplay(machine, r.places.wt, home) };
+  }
+  // merger 판정(merger.planFor wsRoot)과 착지 상자는 이 PC 저장소가 판의 워크스페이스여야 한다. 없으면 연다(부모가 다른 폴더에서 맡긴 때)
+  ensureWs(ws, name) {
+    try { if (this.b.store.getWorkspace && !this.b.store.getWorkspace(ws.key) && this.b.ensureWorkspace) this.b.ensureWorkspace(ws, `remote worktree ${name}`); } catch (e) { this.b.log(`remote worktree ${name}: workspace ${ws.key} not opened: ${e.message}`); }
   }
   // 띄우기가 실패했으면 판 것만 지운다(원격 워크트리·브랜치·기준 ref)
   async undo(rec) { try { const m = this.mg && this.mg.get(rec.machine); if (m) await removeRemoteWt({ target: m.target, places: rec.places, run: this.mg.run }); } catch (e) { this.b.log(`remote worktree undo ${rec.name}: ${e.message}`); } }
@@ -79,6 +84,7 @@ export class RemoteWorktrees {
       const { m } = this._machine(rec.machine);
       const st = await remoteWtStatus({ target: m.target, wt: rec.places.wt, run: this.mg.run });
       const dir = childWtDir(rec.root, rec.name, boardWtRoot(this.b));
+      this.ensureWs(await workspaceOf(rec.root), rec.name);
       const landing = await landRemoteWt({ target: m.target, machine: rec.machine, name: rec.name, root: rec.root, places: rec.places, dir, last: rec.landing || null, git: this.git, ssh: this.ssh });
       const next = { ...rec, landing: { dir: landing.dir, tip: landing.tip, dirty: st.dirty || 0, remoteTip: st.tip, at: Date.now() } };
       this.saveRec(child, next);

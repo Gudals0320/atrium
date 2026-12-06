@@ -92,8 +92,9 @@ export function wtAddLine({ clone, wt, branch, baseRef, links = [] }) {
     'cd "$W"',
   ];
   for (const l of links) {
-    // 링크 자리: git이 추적하지 않고(ls-files) .gitignore에 걸리고(check-ignore, 폴더 꼴 data/도) 아무것도 없을 때만
-    L.push(`P=${q(l.path)}; T=${q(l.target)}; if [ -n "$(git ls-files -- "$P")" ]; then echo "link skip tracked $P"; elif ! git check-ignore -q --no-index -- "$P" && ! git check-ignore -q --no-index -- "$P/"; then echo "link skip notignored $P"; elif [ -e "$P" ] || [ -L "$P" ]; then echo "link skip exists $P"; else mkdir -p "$(dirname "$P")"; ln -s "$T" "$P"; if [ -e "$P" ]; then echo "link ok $P"; else echo "link ok-dangling $P"; fi; fi`);
+    // 링크 자리: git이 추적하지 않고(ls-files) .gitignore에 걸리고(check-ignore, 폴더 꼴 data/도) 아무것도 없을 때만.
+    // 링크(symlink)는 git에게 폴더가 아니라 data/ 꼴 규칙에 걸리지 않는다(커밋 안 한 변경으로 잡히고 git add .에 들어간다). 그러면 판의 클론 info/exclude에 /<경로>를 더한다
+    L.push(`P=${q(l.path)}; T=${q(l.target)}; if [ -n "$(git ls-files -- "$P")" ]; then echo "link skip tracked $P"; elif ! git check-ignore -q --no-index -- "$P" && ! git check-ignore -q --no-index -- "$P/"; then echo "link skip notignored $P"; elif [ -e "$P" ] || [ -L "$P" ]; then echo "link skip exists $P"; else mkdir -p "$(dirname "$P")"; ln -s "$T" "$P"; git check-ignore -q -- "$P" || { X=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; mkdir -p "$(dirname "$X")"; grep -qxF "/$P" "$X" 2>/dev/null || printf '/%s\n' "$P" >> "$X"; }; if [ -e "$P" ]; then echo "link ok $P"; else echo "link ok-dangling $P"; fi; fi`);
   }
   L.push('printf "tip=%s\\n" "$(git rev-parse HEAD)"');
   return L.join('\n');

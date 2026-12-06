@@ -342,7 +342,7 @@ export class WorkUnits {
   }
   // 명령(/branch/done)의 길. P267: ok면 먼저 git을 읽어 합치기 갈래(merger.mjs planFor)를 본다
   async doneVerb(caller, o = {}) {
-    let merge = null, mergeCheck = null, records = null;
+    let merge = null, mergeCheck = null, records = null, remoteNote = null;
     { // P334: --record 파일을 검사해 주 체크아웃의 .atrium/records/로 복사한다(일을 닫기 전에. 거절이면 닫지 않는다)
       const { tr } = this.doneCheck(caller, o);
       const paths = Array.isArray(o.records) ? o.records : o.records != null ? [o.records] : [];
@@ -358,10 +358,13 @@ export class WorkUnits {
         // P450: 원격 워크트리 하위면 먼저 브랜치를 이 PC로 가져온다(착지 워크트리). 못 가져오면 merger에게 넘기지 않고 까닭을 부모에게
         const land = unit && this.b.remoteWt && this.b.remoteWt.isRemoteWt(caller) ? await this.b.remoteWt.land(caller, this.langOfId(unit.from)).catch((e) => ({ ok: false, why: 'failed', note: String(e.message) })) : null;
         if (land && !land.ok) merge = { route: false, why: 'remote_land', ask: false, unitId: unit.id, note: land.note };
-        else { try { merge = await this.b.merger.planFor(caller, unit); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; } }
+        else {
+          if (land && land.dirty > 0) { const lw = this.b.remoteWt.landingOf(caller); remoteNote = lw ? this.b.remoteWt.dirtyNote(lw.remote, this.langOfId(unit.from)) : null; } // P450: 원격에 커밋 안 한 변경(합치기는 그대로, 부모도 안다)
+          try { merge = await this.b.merger.planFor(caller, unit); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; }
+        }
       }
     }
-    return this.done(caller, o, { merge, mergeCheck, records });
+    return this.done(caller, o, { merge, mergeCheck, records, remoteNote });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
   recordPlaces(s) {
@@ -396,7 +399,7 @@ export class WorkUnits {
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
-  done(caller, o = {}, { merge = null, mergeCheck = null, records = null } = {}) {
+  done(caller, o = {}, { merge = null, mergeCheck = null, records = null, remoteNote = null } = {}) {
     const b = this.b; const st = this.store();
     const { result: said, text, tr } = this.doneCheck(caller, o);
     const unit = st.getUnit(tr.unitId);
@@ -421,15 +424,14 @@ export class WorkUnits {
     if (mergeDone && mergeDone.review) { claimedBy = mergeDone.claimedBy; noticeDeliveryId = mergeDone.noticeDeliveryId || null; } // P510: 고칠 것(워커에게 일로)·붙잡힘(맡긴 세션에게 글)
     else if (taken) {
       claimedBy = 'merger'; if (ws && ws.size) for (const w of ws) w.got = { ...val, tryId: tr.id, merge: taken };
-      const dn = merge.remote && b.remoteWt && parent ? b.remoteWt.dirtyNote(merge.remote, this.langOf(parent)) : null; // P450: 원격에 커밋 안 한 변경을 남기고 닫았으면 부모도 안다
-      if (dn) b.queue.enqueue(parent.sessionId, dn);
+      if (remoteNote && parent) b.queue.enqueue(parent.sessionId, remoteNote); // P450: 원격에 커밋 안 한 변경을 남기고 닫았으면 부모도 안다
     }
     else if (human && unit.origin === 'merge' && result === 'failed') { claimedBy = 'record'; if (b.wtSessions) b.wtSessions.onMergeFailed(unit, text, mergeDone ? mergeDone.extra : []); }
     else if (human && unit.origin === 'merge_request') { claimedBy = 'record'; if (b.wtSessions) b.wtSessions.onUnrouted(caller, unit, result, text, merge); }
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
-      const extra = [...recLines, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
+      const extra = [...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
       const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra, lang: this.langOf(parent) })); // P513: 맡긴 세션의 언어
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }

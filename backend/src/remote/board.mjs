@@ -59,6 +59,7 @@ export function startMachines(b) {
   r.on('machine', (e) => {
     b.log(`machine ${e.name} ${e.connected ? 'connected' : 'disconnected'}`);
     b.store.addEvent(null, e.connected ? 'machine_connected' : 'machine_disconnected', { machine: e.name });
+    try { b.api.broadcast('machines.status', b.machines.view()); } catch {} // P450: 행의 연결 상태가 다음 바뀜까지 "다시 연결 중"으로 남았다(라우터 연결은 change를 내지 않는다)
     for (const s of b.sessions.values()) if (machineOf(s) === e.name) b.broadcastSession(s, { cause: `machine:${e.connected ? 'up' : 'down'}` });
     if (e.connected && b.adapter.connected) b.resync(`machine ${e.name} connected`).catch((err) => b.log('machine resync error', err.stack));
   });

@@ -3681,3 +3681,4 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-machine-repo-edit { display: flex; flex-direction: column; gap: 4px; }
 .mt-machine-repo-edit textarea { resize: vertical; min-height: 48px; }
 .mt-machine-branch { font-style: normal; margin-left: 4px; }
+.mt-machine-repos > [data-action=machine-repo-add] { align-self: flex-start; }
