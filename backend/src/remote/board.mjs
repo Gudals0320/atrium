@@ -9,10 +9,11 @@
 import crypto from 'node:crypto';
 import { MachineRouter } from './router.mjs';
 import { RemoteMachines } from './manager.mjs';
-import { machineOfPane, machineOfKey, remotePath, remoteWorkspace, remoteKindError, remoteDisplay } from './machines.mjs';
+import { remotePath, remoteWorkspace, remoteKindError, remoteDisplay, sessionMachine } from './machines.mjs';
 import { keyed } from '../msg.mjs';
 import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
 import { RemoteFront } from './front.mjs'; // P449
+import { machineBack, createRemotePane } from './remote-wake.mjs'; // P455
 import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크트리 하위
 import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
 import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium 코드
@@ -33,7 +34,7 @@ export function remoteCliBundle(root = BACKEND_ROOT) {
 
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 // 세션이 원격 기계의 것인가 → 기계 이름 | null
-export const machineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
+export const machineOf = sessionMachine; // P455: remote/machines.mjs 한 곳(판 기록의 기계까지 본다)
 
 export function attachMachines(b, adapter) {
   const router = new MachineRouter(adapter);
@@ -61,10 +62,32 @@ export function startMachines(b) {
     b.store.addEvent(null, e.connected ? 'machine_connected' : 'machine_disconnected', { machine: e.name });
     try { b.api.broadcast('machines.status', b.machines.view()); } catch {} // P450: 행의 연결 상태가 다음 바뀜까지 "다시 연결 중"으로 남았다(라우터 연결은 change를 내지 않는다)
     for (const s of b.sessions.values()) if (machineOf(s) === e.name) b.broadcastSession(s, { cause: `machine:${e.connected ? 'up' : 'down'}` });
+    if (e.connected) { const n = machineBack(b, e.name); if (n) b.log(`machine ${e.name} back: ${n} sleeping session(s) can be woken again`); } // P455: 닿지 않아 깨우지 못한 세션(보낼 글이 남았으면 다음 tick이 깨운다)
     if (e.connected && b.adapter.connected) b.resync(`machine ${e.name} connected`).catch((err) => b.log('machine resync error', err.stack));
   });
   b.machines.on('change', (v) => { try { b.api.broadcast('machines.status', v); } catch {} for (const s of b.sessions.values()) if (machineOf(s)) b.broadcastSession(s, { cause: 'machine:state' }); });
   b.machines.start();
+}
+// P455: 원격 hc가 다시 떠 패널을 잃은 판 하네스 세션(기계는 닿음). 이 PC 세션이 터미널 서버를 잃었을 때(recall.restoreInNewPane)와 같은 규칙:
+//   같은 기계·같은 원격 폴더에 새 작업 공간을 만들고 같은 대화(--conversation <ID>, 모르면 ssh로 한 번 찾는다)로 잇는다. 못 하면 recover_failed와 함께 닫는다(기계가 끊겼으면 닫지 않고 다음 연결을 기다린다)
+export async function restoreRemote(b, list) {
+  for (const s of list) {
+    if (!b.sessions.has(s.sessionId) || s._remoteRestoring) continue;
+    s._remoteRestoring = true;
+    const mach = machineOf(s);
+    try {
+      if (b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true });
+      if (s.harnessPlan && s.harnessPlan.machine !== mach) { s.harnessPlan = { ...s.harnessPlan, machine: mach }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); }
+      await b.withNewPane(() => createRemotePane(b, mach, s.cwd, s.name), (x) => b.setPane(s, x.paneId, x.workspaceId, 'reopened after remote terminal restart'));
+      const st = await b.startHarness(s, { resume: true, why: 'resume_new_pane' });
+      s.recovered = { plan: 'resume_new_pane', at: Date.now() };
+      b.log(`recovered ${s.name} on ${mach}: resume_new_pane (${st.resumed ? 'same conversation' : 'fresh'})`);
+      b.broadcastSession(s, { cause: 'recover:resume_new_pane' });
+    } catch (e) {
+      b.store.addEvent(s.sessionId, 'recover_failed', { plan: 'remote_new_pane', machine: mach, error: e.code || e.message });
+      if (e.code !== 'machine_offline' && b.sessions.has(s.sessionId)) b.closeSession(s, 'pane gone');
+    } finally { s._remoteRestoring = false; }
+  }
 }
 // 세션 요약에 붙이는 원격 칸(이 PC 세션은 null)
 export function machineSummary(b, s) {
@@ -111,7 +134,7 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
   // 승인: 런처 칸(추가 인자)에 승인 인자가 없으면 판 AGY 기본(권한 생략, launchers.mjs defaultPermission)이나 준 승인 방식
   const args = (plan.args || []).map(String);
   if (!args.some((a) => AGY_APPROVAL_FLAGS.has(a.split('=')[0]))) args.push(...(AGY_APPROVAL[permissionMode] || []));
-  const harnessPlan = { model: plan.model || null, args, launcher: plan.launcher || null, launcherId: plan.launcherId || null, harnessSessionId: null };
+  const harnessPlan = { model: plan.model || null, args, launcher: plan.launcher || null, launcherId: plan.launcherId || null, harnessSessionId: null, machine }; // P455: 기계를 판 기록에(잠들어 패널이 없어도 같은 기계에서 깨운다)
   b.ensureWorkspace(ws, `spawn ${name}`);
   const rt = newRuntime({ trustPredicted: false, kind, hooked: false });
   let s;
@@ -144,12 +167,13 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
 
 // 원격 세션의 띄울 값: 이 PC 판의 env·PATH 앞 bin·안내 폴더(판 데이터 폴더)·키를 넣지 않는다. 대체 화면 --settings와 모델·승인 인자는 그대로.
 // P449: b를 주고 그 기계의 원격 atrium이 준비됐으면 원격 판 명령 env(토큰 없음), PATH 앞 원격 bin, 원격 안내 폴더(--add-dir), 원격 node 상태 줄 명령을 더한다
-// 이어 가기(--conversation)는 다음 단위(원격 대화 기록을 읽지 않는다)
-export function remoteHarnessLaunch(s, b = null) {
+// P455: resume이면 판 기록의 대화 ID(원격에서 ssh로 찾은 것, sleep.mjs learnRemote)로 --conversation <ID>를 준다
+export function remoteHarnessLaunch(s, b = null, { resume = false } = {}) {
   const plan = s.harnessPlan || {};
   const machine = machineOf(s);
   const ctx = b && b.machines && machine && b.machines.launchCtx ? b.machines.launchCtx(machine) : null;
-  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: false, harnessSessionId: null, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? () => remoteStatusLine(ctx.layout) : null });
+  const hsid = resume ? plan.harnessSessionId || null : null;
+  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: !!hsid, harnessSessionId: hsid, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? () => remoteStatusLine(ctx.layout) : null });
   if (!ctx) return hl;
   const lang = langOf(s.lang || (b.boardLang ? b.boardLang() : 'en'));
   const args = [...hl.args];

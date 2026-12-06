@@ -64,10 +64,10 @@ import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
 import { permOf, permKey, opRefusal, refusalText, OP_VERB as OP_VERB_NAME } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
 import { VERB_NAMES } from './cli-contract.mjs';
-import { remotePath, remoteWorkspace, machineOfPane, machineOfKey } from './remote/machines.mjs'; // P447: atrium child --machine
+import { remotePath, remoteWorkspace, sessionMachine } from './remote/machines.mjs'; // P447: atrium child --machine
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
-const remoteMachineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
+const remoteMachineOf = sessionMachine; // P455: remote/machines.mjs 한 곳
 
 // P36·P321: 신뢰 관문을 지난 claude를 같은 패널·같은 세션 ID로 claude -w <이름>으로 다시 띄운다(하위의 --worktree와 빠른 워크트리 세션이 함께 쓴다).
 //   since: 관문을 연 때(그 뒤 터미널로 직접 들어간 지시는 slipped로 돌려준다). → { trusted, slipped, args } | null(그 사이 세션이 닫힘)

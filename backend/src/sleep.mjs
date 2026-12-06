@@ -36,6 +36,8 @@ import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.
 import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mjs'; // P398: 옮겨 싣기
 import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
 import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
+import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션도 같은 규칙으로 잠재우고 깨운다
+import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
@@ -51,6 +53,8 @@ export const WAKE_READY_MS = 90000; // 깨운 claude가 준비될 때까지 기�
 export const WAKE_SETTLE_MS = 2500; // 준비된 뒤 입력 칸이 Enter를 받을 때까지 더 기다리는 시간(그동안 전달은 기다린다)
 export const WAKE_STAGGER_MS = 1500;
 const LEARN_MS = 30000; // P170: 하네스 대화 ID 찾기 간격(세션마다) // 리포를 깨울 때 세션 사이 간격
+export const REMOTE_LEARN_MS = 60000; // P455: 원격 AGY 대화 ID 찾기(ssh) 세션마다 최소 간격. 뜬 뒤 한 번, 그 뒤로는 턴이 끝날 때만
+export const REMOTE_FIRST_MS = 15000; // P455: 뜬 뒤 이만큼 지나 처음 찾는다
 const BUSY = new Set(['working', 'waiting', 'trust_wait', 'starting']); // 하위·부모 세션이 "일하는 중"
 // P105: 잠재우기가 실패한 세션(/exit 뒤에도 claude가 남음, 뒤 일 확인 창)은 다음 활동까지, 또는 이 간격(실패할 때마다 두 배, 상한 MAX)이 지나야 다시 해 본다
 export const SLEEP_RETRY_MS = 30 * 60000;
@@ -60,7 +64,8 @@ export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // 리포를 잠재우지 않는 까닭: 대상 없음(asleep, nothing), 일(sessionActivity), 시간(off, idle_short), terminal_down, 잠재우기 실패 뒤 기다림(sleep_failed, P105)
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
 // P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled'];
+// P455: remote_unknown — 원격 세션의 뒤 일을 잴 수 없다(ssh ps 실패), machine_offline — 원격 기계에 닿지 않는다(끊김·스위치 꺼짐). 둘 다 일이 아니라 대상에서만 빠진다(이 PC 세션의 잠재우기를 막지 않는다)
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
 const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
@@ -211,6 +216,8 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
   const claude = x.kind === 'claude';
   if (!claude && !resumable(x.kind)) return 'not_claude'; // 셸, 표에 없는 종류
   if (claude ? !x.hooked : !x.harness) return 'not_board'; // 판에 올린 claude, 판이 띄우지 않았거나 이어 갈 값이 없는 하네스
+  if (x.offline) return 'machine_offline'; // P455: 닿지 않는 원격 기계의 세션(끄는 키를 보낼 수 없다)
+  if (x.remoteUnknown) return 'remote_unknown'; // P455: 원격 뒤 일을 잴 수 없으면 잠재우지 않는다(안전)
   if (!x.convKnown) return 'no_convo';
   if (x.waking) return 'waking';
   if (x.closing) return 'closing';
@@ -224,6 +231,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
 // x: { kind, state, waking, draft, delivering, loops, bg, sched, childBusy, parentBusy, viewed }
 // mode: auto(저절로), bulk(쉬는 리포 모두), hand(사람이 이 리포를 잠재움. 메뉴를 누르면 늘 보고 있으므로 보는 노드는 보지 않는다)
 export function sessionActivity(x, { mode = 'auto' } = {}) {
+  if (x.offline) return null; // P455: 닿지 않는 원격 기계의 세션(낡은 상태)은 리포를 깨워 두지 않는다(스위치를 꺼도 이 PC 잠재우기는 그대로)
   if (x.waking) return 'waking';
   if (x.state === 'working' || x.state === 'starting') return 'working';
   if (x.state === 'waiting' || x.state === 'trust_wait') return 'needs_you';
@@ -333,6 +341,8 @@ export class Sleeper {
     this.agyLook = new Map(); // P398: 세션 ID → { at, n, sched, idle, box } 일하는 AGY의 화면(바로 넣기, agyIdleOf)
     this.agyLooking = new Set();
     this.dshRec = new Map(); // P398: 세션 ID → { file, size, mtimeMs, n } dsh 기록 읽기(바뀌지 않았으면 다시 풀지 않는다)
+    this.remoteScan = new Map(); // P455: 원격 세션 ID → { at, ok } 원격 프로세스 표(ssh ps)를 읽은 때와 됐는가(안 되면 remote_unknown)
+    this.remoteLearn = new Map(); // P455: 원격 세션 ID → { at, turn } 대화 ID를 마지막으로 찾은 때와 그때의 턴 끝
     // 백엔드가 잠재우던 중에 꺼졌다: 패널이 남았으면 깨어 있는 것으로 돌리고(resync가 상태를 맞춘다), 없으면 잠든 것으로 둔다
     for (const s of b.sessions.values()) {
       if (!s.rt.sleep || !s.rt.sleep.going) continue;
@@ -408,8 +418,11 @@ export class Sleeper {
   // P170: 판이 띄우고 하네스 이어 가기가 되는 세션(codex, opencode, pi)
   harnessOk(s) { return typeof this.b.harnessResumable === 'function' ? !!this.b.harnessResumable(s) : harnessResumable(s); }
   // 잠재울 수 있는 종류인가(깨어 있는 패널의 판정과 상관없이): 판이 띄운 Claude Code, 이어 가기가 되는 하네스
-  sleepKind(s) { if (s && s.billing === 'sdk') return false; if (s && (/^[a-z0-9][a-z0-9-]{1,23}\//.test(String(s.paneId || '')) || s.machine)) return false; // P447: 원격 기계 세션은 이 PC 메모리를 쓰지 않아 잠재우지 않는다 // P363: SDK 세션은 판이 잠재우지 않는다(쉬면 프로세스가 스스로 끝나고 다음 글에서 --resume)
+  sleepKind(s) { if (s && s.billing === 'sdk') return false; // P363: SDK 세션은 판이 잠재우지 않는다(쉬면 프로세스가 스스로 끝나고 다음 글에서 --resume). P455: 원격 기계 세션도 이 PC 세션과 같다(P447의 뺌을 걷음)
     return this._sleepKind(s); }
+  // P455: 원격 기계 세션이면 그 기계 이름
+  machineOf(s) { return sessionMachine(s); }
+  reachable(name) { const mg = this.b.machines; return !!(mg && typeof mg.reachable === 'function' && mg.reachable(name)); }
   _sleepKind(s) { return (s.kind || 'claude') === 'claude' ? this.b.hooked(s) : this.harnessOk(s); }
   // 이어 갈 대화. Claude Code는 대화 기록, 하네스는 하네스 세션 ID
   convFor(s) {
@@ -431,7 +444,10 @@ export class Sleeper {
     const blk = this.blockOf(s);
     const kind = s.kind || 'claude', harness = kind !== 'claude' && this.harnessOk(s);
     const viewAt = this.viewAt(s.sessionId);
+    const mach = this.machineOf(s), offline = !!mach && !s.rt.sleep && !this.reachable(mach); // P455
+    const rs = mach ? this.remoteScan.get(s.sessionId) : null;
     return {
+      machine: mach || null, offline, remoteUnknown: !!mach && !offline && !s.rt.sleep && !!rs && !rs.ok, // P455
       name: s.name, kind, hooked: b.hooked(s), harness, convKnown: kind === 'claude' ? b.hooked(s) && convoOf(s, b.cfg.claudeProjects).exists : harness && !!harnessConvId(s),
       state: deriveState(s.rt).state, sleeping: !!s.rt.sleep, waking: this.wakes.has(s.sessionId), closing: b.killing.has(s.sessionId) || this.going.has(s.sessionId),
       draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
@@ -451,7 +467,7 @@ export class Sleeper {
     this.learnAt ||= new Map();
     let n = 0;
     for (const s of b.sessions.values()) {
-      if ((s.kind || 'claude') === 'claude' || !s.paneId || s.rt.sleep || !s.harnessPlan || s.harnessPlan.harnessSessionId || !this.harnessOk(s)) continue;
+      if ((s.kind || 'claude') === 'claude' || !s.paneId || s.rt.sleep || !s.harnessPlan || s.harnessPlan.harnessSessionId || !this.harnessOk(s) || this.machineOf(s)) continue; // P455: 원격은 learnRemoteIds(ssh)
       if (now - (this.learnAt.get(s.sessionId) || 0) < LEARN_MS) continue;
       this.learnAt.set(s.sessionId, now);
       let id = null; try { id = b.harnessSessionIdOf(s); } catch {}
@@ -465,6 +481,44 @@ export class Sleeper {
     }
     return n;
   }
+
+  // P455: 원격 AGY 세션의 대화 ID를 ssh로 찾아 판 기록에 남긴다(P192 규칙, 원격 ~/.gemini는 읽기만). ssh를 자주 부르지 않게
+  //   뜬 뒤 REMOTE_FIRST_MS 지나 한 번, 그 뒤로는 턴이 끝났을 때만(세션마다 REMOTE_LEARN_MS 간격), 찾으면 그만. force(잠재우기 직전·다시 열기 전)는 간격을 보지 않는다
+  remoteLearnDue(s, now = Date.now()) {
+    if ((s.kind || 'claude') !== 'agy' || !s.harnessPlan || s.harnessPlan.harnessSessionId || !this.harnessOk(s)) return false;
+    const mach = this.machineOf(s);
+    if (!mach || !this.reachable(mach)) return false;
+    const l = this.remoteLearn.get(s.sessionId);
+    const turn = (s.rt.turn && s.rt.turn.endedAt) || 0;
+    if (!l) return now - (s.rt.launchedAt || 0) >= REMOTE_FIRST_MS;
+    return now - l.at >= REMOTE_LEARN_MS && turn > l.turn;
+  }
+  async learnRemote(s, { force = false, now = Date.now() } = {}) {
+    const b = this.b, mach = this.machineOf(s);
+    if (!mach || !b.machines || typeof b.machines.agyConversation !== 'function') return null;
+    if ((s.harnessPlan || {}).harnessSessionId) return s.harnessPlan.harnessSessionId;
+    if (!force && !this.remoteLearnDue(s, now)) return null;
+    if ((s.kind || 'claude') !== 'agy' || !this.reachable(mach)) return null;
+    this.remoteLearn.set(s.sessionId, { at: now, turn: (s.rt.turn && s.rt.turn.endedAt) || 0 });
+    const plan = s.harnessPlan || {};
+    const taken = [...b.sessions.values()].filter((x) => x !== s && x.kind === 'agy' && !x.closedAt).map((x) => (x.harnessPlan || {}).harnessSessionId).filter(Boolean);
+    let id = null;
+    try { id = await b.machines.agyConversation(mach, { cwd: s.cwd, since: plan.firstLaunchedAt || plan.launchedAt || s.createdAt || 0, exclude: taken }); }
+    catch (e) { b.log(`remote conversation lookup ${s.name} on ${mach} failed: ${e.code || e.message}`); return null; }
+    if (!id || !b.sessions.has(s.sessionId) || (s.harnessPlan || {}).harnessSessionId) return (s.harnessPlan || {}).harnessSessionId || null;
+    s.harnessPlan = { ...(s.harnessPlan || {}), harnessSessionId: id, machine: mach };
+    b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan });
+    b.store.addEvent(s.sessionId, 'harness_session_learned', { harnessSessionId: id, by: 'remote', machine: mach });
+    b.log(`learned remote conversation ${s.name} on ${mach}: ${id}`);
+    return id;
+  }
+  async learnRemoteIds(now = Date.now()) {
+    const due = [...this.b.sessions.values()].filter((s) => s.paneId && !s.rt.sleep && this.machineOf(s) && this.remoteLearnDue(s, now));
+    for (const s of due) await this.learnRemote(s, { now });
+    return due.length;
+  }
+  // P455: 원격 세션을 다시 잴 때가 됐나(잴 수 없던 세션은 tick마다 다시 해 본다. 잴 수 없으면 대상이 아니라 리포 판정만으로는 다시 재지 않는다)
+  remoteRetry(s) { const r = this.remoteScan.get(s.sessionId); return !!(r && !r.ok && s.paneId && !s.rt.sleep && this.machineOf(s)); }
 
   // ---------- P105: 뒤 일과 실패한 잠재우기 ----------
   bgOf(s, now = Date.now()) {
@@ -571,7 +625,7 @@ export class Sleeper {
   async scanInner(list = [...this.b.sessions.values()]) {
     const b = this.b, now = Date.now();
     const fresh = (s) => { const x = this.inner.get(s.sessionId); return x && now - x.at < INNER_RESCAN_MS; };
-    const mine = list.filter((s) => s.orch && s.orch.on && s.paneId && !s.rt.sleep && (s.kind || 'claude') !== 'shell' && !fresh(s)); // 방금 잰 세션은 다시 재지 않는다(CPU 차이 창이 너무 짧아진다)
+    const mine = list.filter((s) => s.orch && s.orch.on && s.paneId && !s.rt.sleep && (s.kind || 'claude') !== 'shell' && !fresh(s) && !this.machineOf(s)); // P455: 원격 세션은 이 PC 표로 재지 않는다 // 방금 잰 세션은 다시 재지 않는다(CPU 차이 창이 너무 짧아진다)
     for (const id of [...this.inner.keys()]) { const s = b.sessions.get(id); if (!s || s.rt.sleep || !s.paneId) this.inner.delete(id); }
     if (!mine.length || !b.adapter) return;
     const sig = (s) => (Array.isArray(s.orch.busy) && s.orch.busy.length ? s.orch.busy : ['proctree', 'cpu']);
@@ -603,11 +657,15 @@ export class Sleeper {
   async scanBackground(list) {
     await this.scanInner(list).catch((e) => this.b.log(`inner scan failed: ${e.message}`)); // P296
     const b = this.b, now = Date.now(), pids = new Map(), roots = new Map();
+    const remote = new Map(); // P455: 기계 → [세션 ID] 원격 세션은 그 기계의 프로세스 표(ssh ps)로 센다
     for (const s of list) {
       const kind = s.kind || 'claude';
       if (kind === 'shell' || !s.paneId || s.rt.sleep || !b.adapter) continue;
+      const mach = this.machineOf(s);
+      if (mach && !this.reachable(mach)) continue; // P455: 닿지 않는 기계(machine_offline이 다룬다)
       const info = await b.adapter.processInfo(s.paneId).catch(() => null);
-      if (!info) continue;
+      if (!info) { if (mach) this.remoteScan.set(s.sessionId, { at: now, ok: false }); continue; }
+      if (mach) (remote.get(mach) || remote.set(mach, []).get(mach)).push(s.sessionId);
       if (kind !== 'claude') {
         const fg = (info.foreground_processes || []).find((p) => p.pid && Number(p.pid) !== Number(info.shell_pid));
         roots.set(s.sessionId, { pid: Number(fg ? fg.pid : info.shell_pid) || null, harness: !!fg, launchedAt: s.rt.launchedAt || 0 });
@@ -627,9 +685,20 @@ export class Sleeper {
       const kids = want.length ? await this.readChildren(want).catch(() => null) : [];
       if (kids) for (const [sid, pid] of pids) this.bgScan.set(sid, { at: now, n: pid ? kids.filter((k) => Number(k.ppid) === pid && isToolCommand(k)).length : 0 });
     }
-    if (roots.size) {
+    const onMachine = new Set([...remote.values()].flat());
+    if ([...roots.keys()].some((sid) => !onMachine.has(sid))) {
       const table = await Promise.resolve(this.readTable()).catch(() => null);
-      if (table && table.procs) for (const [sid, r] of roots) this.bgScan.set(sid, { at: now, n: r.pid ? harnessWork(table.procs, r.pid, { harness: r.harness, launchedAt: r.launchedAt }) : 0 });
+      if (table && table.procs) for (const [sid, r] of roots) if (!onMachine.has(sid)) this.bgScan.set(sid, { at: now, n: r.pid ? harnessWork(table.procs, r.pid, { harness: r.harness, launchedAt: r.launchedAt }) : 0 });
+    }
+    // P455: 원격 세션은 그 기계의 표로 같은 셈(harnessWork). 읽지 못하면 remote_unknown(잠재우지 않는다)
+    for (const [mach, sids] of remote) {
+      const table = b.machines && typeof b.machines.processTable === 'function' ? await b.machines.processTable(mach).catch(() => null) : null;
+      for (const sid of sids) {
+        const r = roots.get(sid);
+        if (!table || !table.procs || !r) { this.remoteScan.set(sid, { at: now, ok: false }); continue; }
+        this.bgScan.set(sid, { at: now, n: r.pid ? harnessWork(table.procs, r.pid, { harness: r.harness, launchedAt: r.launchedAt }) : 0 });
+        this.remoteScan.set(sid, { at: now, ok: true, table });
+      }
     }
   }
   // 실패한 잠재우기를 미룬다. 같은 쉼(쉬기 시작한 때가 그대로)에서 또 실패하면 간격을 두 배로 늘린다
@@ -702,8 +771,9 @@ export class Sleeper {
       await this.scanInner().catch((e) => b.log(`inner scan failed: ${e.message}`)); // P296: 자체 오케스트레이션 세션의 바쁨 신호(CPU는 tick 사이 차이)
       await this.refreshBackground().catch((e) => b.log(`background refresh failed: ${e.message}`)); // P164: 세션 맵의 뒤 일 표시
       this.learnHarnessIds(); // P170: 대화 ID를 아직 모르는 하네스 세션
+      await this.learnRemoteIds().catch((e) => b.log(`remote id learn failed: ${e.message}`)); // P455: 원격 AGY(ssh, 드물게)
       // P105: 곧 잠들 리포와 뒤 일이 보이는 리포만 프로세스를 다시 본다(뒤 셸이 끝났는지, 쉬는 claude 아래 도구 명령이 도는지)
-      const scan = this.repoKeys().filter((key) => { const w = this.plan(key, 'auto').why; return !w || w === 'background' || w === 'scheduled'; }); // P395: AGY 화면의 예약 줄도 다시 본다 // P296: inner_work는 위 scanInner가 tick마다 잰다
+      const scan = this.repoKeys().filter((key) => { const w = this.plan(key, 'auto').why; return !w || w === 'background' || w === 'scheduled' || this.members(key).some((s) => this.remoteRetry(s)); }); // P455: 잴 수 없던 원격 세션은 다시 잰다 // P395: AGY 화면의 예약 줄도 다시 본다 // P296: inner_work는 위 scanInner가 tick마다 잰다
       if (scan.length) await this.scanBackground(scan.flatMap((key) => this.members(key)));
       const busyRepos = [];
       for (const key of this.repoKeys()) {
@@ -840,6 +910,13 @@ export class Sleeper {
 
   // 패널 프로세스와 메모리(D1과 같은 셈: 셸과 그 아래 모든 프로세스)
   async measure(s) {
+    // P455: 원격 세션은 이 PC 메모리가 아니다. memMB는 비우고(메모리 알약·아낀 양에 넣지 않는다) 원격 표로 잰 값은 remoteMB로만 남긴다. 원격 PID로 이 PC 프로세스를 보지 않는다
+    if (this.machineOf(s)) {
+      const info = await this.b.adapter.processInfo(s.paneId).catch(() => null);
+      const r = this.remoteScan.get(s.sessionId);
+      const tree = info && info.shell_pid && r && r.table ? descendants(r.table.procs, Number(info.shell_pid)) : [];
+      return { shellPid: null, memMB: null, procs: [], remoteMB: tree.length ? mb(tree.reduce((a, x) => a + (x.ws || 0), 0)) : null, remoteProcs: tree.map((x) => x.name) };
+    }
     const info = await this.b.adapter.processInfo(s.paneId).catch(() => null);
     const shell = info && info.shell_pid;
     const table = shell ? await this.readTable() : null;
@@ -885,8 +962,10 @@ export class Sleeper {
     if (b.guard) await b.guard.beforeSleep(s); // P341: 멈춘(일시정지) 세션은 먼저 다시 돌린다(멈춘 에이전트는 /exit를 받지 못한다)
     b.killing.add(s.sessionId); // 판이 닫는 패널: pane_closed·workspace_closed를 "판 밖에서 닫음"으로 보지 않는다
     try {
+      const mach = this.machineOf(s); // P455: 원격 기계 세션
+      if (mach) await this.scanBackground([s]); // P455: 원격은 표(ssh ps)를 먼저 읽고 그 표로 잰다
       const mem = await this.measure(s);
-      await this.scanBackground([s]); // P105: /exit 바로 앞에서 뒤 셸이 도는지 다시 본다
+      if (!mach) await this.scanBackground([s]); // P105: /exit 바로 앞에서 뒤 셸이 도는지 다시 본다
       // 재는 동안 이 세션에 일이 들어왔으면 그만둔다(리포의 다른 세션은 sleepRepo가 세션마다 다시 본다)
       const x = { ...this.info(s), closing: false };
       // P111: 혼자 잠재울 때는 세션 규칙의 일(일하는 자손을 보고, 일하는 부모는 보지 않는다)
@@ -899,7 +978,9 @@ export class Sleeper {
         const box = scr != null ? readDraftBox(scr, s.kind) : null;
         if (box && box.found && box.text) { this.block(s, 'draft'); throw keyed(apiError('sleep_draft', BT(b, 'sleep.refused', { name: s.name, why: 'draft' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_draft') }); }
       }
+      if (mach && !harnessConvId(s)) await this.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 잠재우기 직전에 한 번 더 찾는다
       const conv = this.convFor(s);
+      if (mach && s.harnessPlan && s.harnessPlan.machine !== mach) { s.harnessPlan = { ...s.harnessPlan, machine: mach }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); } // P455: 잠들면 패널이 없다. 같은 기계에서 깨우도록 판 기록에
       if (!claude) {
         if (!conv.convId) throw keyed(apiError('sleep_no_convo', BT(b, 'sleep.refused', { name: s.name, why: 'no_convo' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_no_convo') });
         // 잠들면 터미널이 아는 ID(rt.term.agentSessionId)가 지워진다. 깨울 때 같은 대화로 이어 가도록 판 기록에 남긴다
@@ -989,13 +1070,14 @@ export class Sleeper {
       s.paneId = null; s.termWorkspaceId = null; s.resumeVerified = false;
       rt.exit = null; rt.exitRequested = false; rt.sessionEnd = null; rt.pendingAsk = null; rt.interruptedTurn = null;
       rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
-      rt.sleep = { at: rt.sleep.at, by, scope: rt.sleep.scope || scope, convId: conv.convId, memMB: mem.memMB, procs: mem.procs.length, prevState: prev.state, pane, ...(carriedIds ? { carried: carriedIds } : {}) }; // P398: carried
+      rt.sleep = { at: rt.sleep.at, by, scope: rt.sleep.scope || scope, convId: conv.convId, memMB: mem.memMB, procs: mem.procs.length, prevState: prev.state, pane, ...(carriedIds ? { carried: carriedIds } : {}), ...(mach ? { machine: mach, remoteMB: mem.remoteMB ?? null } : {}) }; // P398: carried. P455: 원격은 기계와 원격 메모리(이 PC 메모리에 세지 않는다)
       b.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, resumeVerified: false, runtime: rt });
       await b.adapter.refreshSubscription();
       // 패널의 프로세스(claude, 셸, MCP 서버)가 끝났는지 본다
       let left = mem.procs;
       for (const tw = Date.now(); left.length && Date.now() - tw < 5000; ) { await sleep(250); left = left.filter((x) => pidAlive(x.pid)); }
-      const out = { slept: true, name: s.name, by, scope: rt.sleep.scope, ...(carriedIds ? { carried: carriedIds } : {}), memMB: mem.memMB, procs: mem.procs.map((x) => x.name), left: left.map((x) => `${x.name}:${x.pid}`), convId: conv.convId, steps, ms: Date.now() - t0 };
+      this.remoteScan.delete(s.sessionId); this.remoteLearn.delete(s.sessionId); // P455
+      const out = { slept: true, name: s.name, by, scope: rt.sleep.scope, ...(carriedIds ? { carried: carriedIds } : {}), ...(mach ? { machine: mach, remoteMB: mem.remoteMB ?? null, remoteProcs: mem.remoteProcs || [] } : {}), memMB: mem.memMB, procs: mem.procs.map((x) => x.name), left: left.map((x) => `${x.name}:${x.pid}`), convId: conv.convId, steps, ms: Date.now() - t0 };
       this.blocked.delete(s.sessionId); // P105
       b.store.addEvent(s.sessionId, 'slept', out);
       b.log(`slept ${s.name} by=${by} scope=${rt.sleep.scope} mem=${mem.memMB}MB procs=${mem.procs.length} left=${left.length} in ${out.ms}ms`);
@@ -1032,18 +1114,20 @@ export class Sleeper {
       b.requireTerminal();
       // P412: 워크트리에서 일하던 세션은 그 워크트리에서 잇는다(home-wt.mjs). 지워졌으면 저절로 깨울 때는 잇지 않고(아래 실패 길: 보낼 글 취소) 부모에게 알리고,
       //   사람이 깨우면 주 체크아웃에서 잇되 세션의 첫 글로 알린다
-      const rc = resumeCwdOf(s);
+      const mach = this.machineOf(s); // P455: 원격 기계 세션은 같은 기계·같은 원격 폴더·같은 대화 ID로. 닿지 않으면 실패(보낼 글은 남긴다)
+      if (mach && !machineReachable(b, mach)) throw machineOfflineError(b, mach);
+      const rc = mach ? { cwd: s.cwd, home: null, gone: false } : resumeCwdOf(s);
       if (rc.gone && !humanWake(why)) {
         tellParent(b, s, (lang) => goneParentText({ name: s.name, home: rc.home, main: s.cwd, why, lang }));
         throw keyed(apiError('worktree_gone', BT(b, 'wake.worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' })), 'worktreeGone', { path: rc.home.path, branch: rc.home.branch || '?' });
       }
       const runCwd = rc.cwd;
-      if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', BT(b, 'noFolder', { path: runCwd })), 'noFolder', { path: runCwd });
+      if (!runCwd || (!mach && !fs.existsSync(runCwd))) throw keyed(apiError('no_folder', BT(b, 'noFolder', { path: runCwd })), 'noFolder', { path: runCwd }); // P455: 원격 폴더는 원격 hc가 본다(createRemotePane)
       const claude = (s.kind || 'claude') === 'claude';
       const conv = this.convFor(s);
       // P170: 하네스는 되살리기·다시 열기와 같은 하네스 이어 가기 값(연결·안내문·PATH의 atrium·토큰 파일, backend.startHarness)으로 같은 대화를 잇는다
       const { plan, args, model: rm } = claude ? wakeArgs(b.launchOf(s), conv, b.modelNowFor ? b.modelNowFor(s) : s.rt.modelNow) : { plan: conv.convId ? 'resume' : 'fresh', args: null };
-      created = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) }), (r) => {
+      created = await b.withNewPane(() => (mach ? createRemotePane(b, mach, runCwd, s.name) : b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) })), (r) => {
         s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
         const rt = s.rt;
         rt.sleep = null; rt.exit = null; rt.phase = 'starting'; rt.launchedAt = Date.now(); rt.hooksSinceLaunch = 0; rt.sessionEnd = null; rt.pendingAsk = null; rt.lastError = null; rt.turnError = null; // P383
@@ -1073,7 +1157,8 @@ export class Sleeper {
       if (s.rt.exit) throw apiError('resume_failed', BT(b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: s.rt.exit.kind }));
       state = deriveState(s.rt).state;
       s.wokeAt = Date.now(); s.waking = null; s.draft = false;
-      const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, cwd: runCwd, ...(rm ? { model: rm } : {}), ...(rc.gone ? { worktreeGone: rc.home.path } : {}) }; // P227: 이어 간 모델·노력 수준과 출처. P412: 이어 간 폴더
+      this.remoteScan.delete(s.sessionId); this.remoteLearn.delete(s.sessionId); // P455
+      const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, cwd: runCwd, ...(mach ? { machine: mach } : {}), ...(rm ? { model: rm } : {}), ...(rc.gone ? { worktreeGone: rc.home.path } : {}) }; // P227: 이어 간 모델·노력 수준과 출처. P412: 이어 간 폴더
       if (rc.gone) tellSession(b, s, rc.home, runCwd, why); // P412: 사람이 깨운 세션, 워크트리가 없어 주 체크아웃
       b.store.addEvent(s.sessionId, 'woke', out);
       b.log(`woke ${s.name} why=${why} plan=${plan} in ${out.ms}ms`);
@@ -1082,6 +1167,7 @@ export class Sleeper {
     } catch (e) {
       s.waking = null;
       const error = { code: e.code || 'error', message: e.message, at: Date.now() };
+      const offline = error.code === 'machine_offline'; // P455: 원격 기계에 닿지 않음 → 보낼 글을 남기고, 저절로 깨우기면 부모에게 한 번 알린다. 다시 연결되면 machineBack이 까닭을 지운다
       if (created && b.sessions.has(s.sessionId)) {
         // 만든 패널을 닫고 잠듦으로 되돌린다
         b.killing.add(s.sessionId);
@@ -1097,12 +1183,14 @@ export class Sleeper {
         rt.exit = null; rt.sessionEnd = null; rt.pendingAsk = null; rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
         rt.sleep = { ...z, error };
         b.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, runtime: rt });
-        b.queue.cancelSession(s.sessionId, `wake failed: ${error.code}`); // 깨지 못한 세션에 보낼 글은 취소한다(Thread에 남는다)
+        if (!offline) b.queue.cancelSession(s.sessionId, `wake failed: ${error.code}`); // 깨지 못한 세션에 보낼 글은 취소한다(Thread에 남는다). P455: 기계에 닿지 않을 때는 남긴다
+        else if (!humanWake(why)) { rt.sleep.offlineTold = z.offlineTold; tellParentOffline(b, s, this.machineOf(s)); }
         b.adapter.refreshSubscription().catch(() => {});
         b.broadcastSession(s, { cause: 'wake:failed' });
       }
       b.store.addEvent(s.sessionId, 'wake_failed', { why, error, ms: Date.now() - t0 });
       b.log(`wake ${s.name} failed: ${error.code} ${error.message}`);
+      if (offline) throw keyed(apiError('machine_offline', BT(b, 'wake.failed', { name: s.name, error: error.message })), 'wakeFailed', { name: s.name, error: error.message }); // P455
       throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', BT(b, 'wake.failed', { name: s.name, error: error.message })), 'wakeFailed', { name: s.name, error: e.key === 'worktreeGone' ? m(e.key, e.vars) : error.message }); // P412: 워크트리 없음은 사전 글
     }
   }

@@ -10,6 +10,8 @@ import { deriveState } from './state.mjs';
 import { convoOf, wakeArgs } from './sleep.mjs';
 import { startOpt, paneKeysOpt } from './launchers.mjs'; // P444: 셸 세션의 넣을 키
 import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
+import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션은 같은 기계·원격 폴더에서
+import { machineReachable, machineOfflineError, createRemotePane } from './remote/remote-wake.mjs'; // P455
 
 const SHELL = 'shell';
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -46,9 +48,11 @@ export async function reopenSession(b, p = {}) {
 async function reopenInPlace(b, s, p) {
   b.requireTerminal();
   // P412: 워크트리에서 일하던 세션은 그 워크트리에서 다시 연다. 지워졌으면(사람이 누름) 주 체크아웃에서 열고 첫 글로 알린다
-  const rc = resumeCwdOf(s);
+  const mach = sessionMachine(s); // P455: 끝난 원격 세션도 같은 자리에서 같은 대화로(깨우기와 같은 길). 기계에 닿지 않으면 까닭과 함께 거절
+  if (mach && !machineReachable(b, mach)) throw machineOfflineError(b, mach);
+  const rc = mach ? { cwd: s.cwd, home: null, gone: false } : resumeCwdOf(s);
   const runCwd = rc.cwd;
-  if (!runCwd || !fs.existsSync(runCwd)) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${runCwd}`), 'noFolder', { path: runCwd });
+  if (!runCwd || (!mach && !fs.existsSync(runCwd))) throw keyed(apiError('no_folder', `폴더를 찾을 수 없습니다: ${runCwd}`), 'noFolder', { path: runCwd });
   const claude = (s.kind || 'claude') === 'claude' && b.hooked(s);
   const before = s.rt.exit;
   // 남은 셸 패널(hc는 같은 자리에 셸을 띄웠다). 없으면 같은 폴더에 새 패널
@@ -56,7 +60,7 @@ async function reopenInPlace(b, s, p) {
   if (pane && pane.agent) throw keyed(apiError('busy', `@${s.name} 패널에서 다른 에이전트가 실행 중입니다.`), 'userClose.err.busy', { name: s.name });
   let created = false;
   if (!pane) {
-    await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) }), (r) => {
+    await b.withNewPane(() => (mach ? createRemotePane(b, mach, runCwd, s.name) : b.adapter.createWorkspace({ cwd: runCwd, label: s.name, ...paneKeysOpt(s) })), (r) => {
       s.paneId = r.paneId; s.termWorkspaceId = r.workspaceId;
       b.store.updateSession(s.sessionId, { paneId: r.paneId, termWorkspaceId: r.workspaceId });
     });
@@ -77,6 +81,7 @@ async function reopenInPlace(b, s, p) {
       if (st.agent && st.agent.launchPending !== undefined) s.rt.term.launchPending = st.agent.launchPending;
       argv = st.argv || null;
     } else {
+      if (mach && b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 한 번 찾는다
       const st = await b.startHarness(s, { resume: true, why: 'reopen', name: s.agentName }); // P115: 하네스는 같은 세션 ID로 이어 간다
       plan = st.resumed ? 'resume' : 'fresh'; argv = st.argv || null;
     }

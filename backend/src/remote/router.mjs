@@ -71,7 +71,7 @@ export class MachineRouter extends EventEmitter {
     return true;
   }
   // 패널이 원격 기계의 것인데 그 기계에 지금 닿지 않는다(판이 다시 맞출 때 "패널 없음"으로 닫지 않는다)
-  paneOffline(paneId) { const r = splitRemote(paneId); if (!r) return false; return !this.machineConnected(r.machine); }
+  paneOffline(paneId) { const r = splitRemote(paneId); if (!r) return false; return !this.machineConnected(r.machine) || !!(this._snapFail && this._snapFail.has(r.machine)); } // P455: 마지막 snapshot을 읽지 못한 기계의 패널도(없는 패널로 보고 다시 열지 않게)
   // 통로가 바뀐 때 매니저가 알린다(끊김: 그 기계 세션을 끊김으로, 다시 섬: 판을 다시 맞춘다)
   linkChanged(name, up) { if (this.remotes.has(name)) this.emit('machine', { name, connected: !!up && this.machineConnected(name) }); }
   machineOfPane(paneId) { const r = splitRemote(paneId); return r ? r.machine : null; }
@@ -90,8 +90,9 @@ export class MachineRouter extends EventEmitter {
   async refreshSubscription() { await this.local.refreshSubscription(); }
   async snapshot() {
     const mine = await this.local.snapshot();
-    const parts = [];
-    for (const [name, r] of this.remotes) if (this.machineConnected(name)) parts.push(tagIds(name, await r.adapter.snapshot().catch(() => ({ workspaces: [], panes: [] }))));
+    const parts = [], failed = new Set();
+    for (const [name, r] of this.remotes) if (this.machineConnected(name)) parts.push(tagIds(name, await r.adapter.snapshot().catch(() => { failed.add(name); return { workspaces: [], panes: [] }; })));
+    this._snapFail = failed;
     if (!parts.length) return mine; // 이은 기계가 없으면 이 PC 답 그대로(모양까지)
     const out = { ...mine };
     for (const k of ['workspaces', 'panes']) if (mine[k] || parts.some((p) => p[k] && p[k].length)) out[k] = [...(mine[k] || []), ...parts.flatMap((p) => p[k] || [])];

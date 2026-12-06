@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { prepareRemoteWt, landRemoteWt, removeRemoteWt, remoteWtStatus, readRemoteFile, dropFetchedRef, repoMapOf, slash, gitLocal } from './remote-wt.mjs';
-import { remoteDisplay, machineOfPane, machineOfKey } from './machines.mjs';
+import { remoteDisplay, sessionMachine } from './machines.mjs';
 import { gitProbe, workspaceOf } from '../git.mjs';
 import { childWtDir, boardWtRoot } from '../child-worktree.mjs';
 import { mainCheckoutOf, secretName, RECORD_FILE_MAX } from '../records.mjs';
@@ -19,7 +19,7 @@ import { TEXTS } from '../texts/remote-wt.mjs';
 
 const tr = makeT(TEXTS, 'remote-wt');
 const apiError = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
-const machineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
+const machineOf = sessionMachine; // P455
 export const STAGE_DIR = 'remote-in';
 
 export class RemoteWorktrees {
