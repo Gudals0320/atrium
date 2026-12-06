@@ -3945,7 +3945,7 @@ export default {
     hcNone: 'not installed yet',
     testing: 'Testing ssh…',
     note: 'The board uses your ssh and its keys as they are (BatchMode: no password or host key prompts). It installs its own terminal server in ~/.atrium-remote/<board>/ on the machine and forwards it to 127.0.0.1 on this PC only. Any program on this PC can reach that local port while it is open.',
-    noteAgy: 'Only Antigravity sessions run on remote machines. They use the remote login environment; this PC\'s keys, PATH and guidance folder are not sent.',
+    noteAgy: 'Only Antigravity sessions run on remote machines. They use the remote login environment; this PC\'s keys and PATH are not sent. The board command (atrium) and guidance are uploaded to the board folder on the machine, and a remote session talks to the board only with its own session token through a return tunnel on the machine\'s 127.0.0.1 (it cannot start or wake sessions).',
     spawnMachine: 'Machine',
     thisPc: 'This PC',
     spawnNote: 'Antigravity on {name}. Folder is a path on that machine (~/… or /…).',
@@ -3971,5 +3971,12 @@ export default {
       archUnsupported: 'The machine is not x86_64',
       machineNoFolder: 'There is no folder {path} on {name}',
     },
+  },
+  // P449: 원격 기계 세션의 판 명령(원격 atrium·앞문·원격 → 이 PC 통로)
+  p449: {
+    cli: 'Board commands: {state} · node {node} · back tunnel {link} (remote 127.0.0.1:{remote} → this PC 127.0.0.1:{local})',
+    cliError: 'Board commands are not ready ({error}). Sessions on this machine start without the atrium command.',
+    st: { ready: 'ready', installing: 'installing' },
+    link: { up: 'up', down: 'reconnecting', off: 'closed' },
   },
 };

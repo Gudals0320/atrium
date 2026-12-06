@@ -117,6 +117,11 @@ export const TEXTS = {
     avIdSent: ({ id, st }) => `${id} is already past the queue (${st}); it can't be taken back or changed. Send a follow-up if needed.`,
     avIdEditing: ({ id }) => `A person is editing ${id} on the board right now. Try again after they finish.`,
     avIdNoSteer: ({ name }) => `@${name} can't take input while it works, so it stays in the queue.`,
+    // P449: 원격 기계 세션의 앞문(remote/front.mjs)
+    remoteRefused: ({ verb, machine, allowed }) => `atrium ${verb} is not available to a session on remote machine ${machine}. Commands you can use: ${allowed}.`,
+    remoteTarget: ({ verb, machine, name }) => `From remote machine ${machine}, atrium ${verb} reaches only your parent, peers and role-linked sessions; @${name} is none of these.`,
+    remoteSession: 'A session on a remote machine talks to the board only through the atrium command on that machine.',
+    remoteWrongMachine: ({ machine }) => `This session does not run on remote machine ${machine}.`,
   },
   ko: {
     'hc.modelIgnored': ({ kind, model }) => '--model ' + model + '는 무시했다: ' + kind + '는 모델을 인자로 받지 않는다(' + kind + ' 안 /model 또는 ' + kind + ' 설정을 따른다).',
@@ -228,5 +233,10 @@ export const TEXTS = {
     avIdSent: ({ id, st }) => `${id}는 이미 대기열을 지났다(${st}). 거두거나 바꿀 수 없으니 필요하면 덧붙인 글을 보낸다.`,
     avIdEditing: ({ id }) => `사람이 판에서 ${id}를 고치는 중이다. 다 고친 뒤에 다시 한다.`,
     avIdNoSteer: ({ name }) => `@${name}는 일하는 중 입력을 받지 않아 대기열에 그대로 둔다.`,
+    // P449: 원격 기계 세션의 앞문(remote/front.mjs)
+    remoteRefused: ({ verb, machine, allowed }) => `원격 기계 ${machine}의 세션에서는 atrium ${verb}를 쓸 수 없다. 쓸 수 있는 명령: ${allowed}.`,
+    remoteTarget: ({ verb, machine, name }) => `원격 기계 ${machine}에서는 atrium ${verb}가 부모·동료·역할로 이어진 세션에만 간다. @${name}는 그 가운데 없다.`,
+    remoteSession: '원격 기계의 세션은 그 기계의 atrium 명령으로만 판과 말한다.',
+    remoteWrongMachine: ({ machine }) => `이 세션은 원격 기계 ${machine}에서 돌지 않는다.`,
   },
 };

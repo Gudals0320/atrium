@@ -43,7 +43,7 @@ export function hcEnvScript(session) {
 // 이 PC에 고정 빌드를 받아 둔다(있고 SHA-256이 맞으면 그대로) → 파일 경로
 export async function fetchLinuxHc({ dataDir, pin = HC_LINUX_PIN, fetchImpl = globalThis.fetch, log = () => {} }) {
   const dir = path.join(dataDir, 'hc', 'remote');
-  const file = path.join(dir, `herdr-core-${pin.version}-${pin.target}.tar.gz`);
+  const file = path.join(dir, pin.file || `herdr-core-${pin.version}-${pin.target}.tar.gz`); // P449: 원격 node도 같은 길로 받는다(pin.file)
   if (fs.existsSync(file) && (await sha256File(file)) === pin.sha256) return file;
   fs.mkdirSync(dir, { recursive: true });
   log(`remote hc ${pin.version}: downloading ${pin.url}`);

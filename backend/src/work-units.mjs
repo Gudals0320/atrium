@@ -9,6 +9,7 @@
 //   대기열 것이 아직 들어가지 않았을 때 위 세션이 atrium wait를 치면 기다림이 가져가고 대기열 것은 취소한다. 들어간 뒤의 wait는 "이미 전함"을 붙여 돌려준다.
 // - 머리 없이 도는 세션(옛 세션)의 동작은 그대로다. 멈춤 알림(보고 없이 쉼, L4)은 P181 unit-stops.mjs가 이 표의 stop_reason·notified_at으로 한다.
 import crypto from 'node:crypto';
+import { machineOfKey, machineOfPane } from './remote/machines.mjs'; // P449: 원격 기계 세션의 진행 메모 자리
 import { shownName } from './session-label.mjs';
 import { clip, startsAsBoardNotice, BOARD_PREFIX } from './text.mjs';
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P513: 글은 받는(부른) 세션의 언어
@@ -458,6 +459,8 @@ export class WorkUnits {
     const cwd = (s && s.rt && s.rt.cwd) || (s && s.cwd) || null;
     if (!cwd || !u) return null;
     const first = u.origin === 'merge_fix' && u.meta && u.meta.mergeFix && u.meta.mergeFix.first ? u.meta.mergeFix.first : u.id;
+    // P449: 원격 기계 세션은 원격 posix 경로 그대로(이 PC에서 path.resolve·git·mkdir하지 않는다: 전에는 E:\home\…을 이 PC에 만들었다). 폴더는 워커가 만든다
+    if (machineOfKey(s.workspaceKey) || machineOfPane(s.paneId)) return { path: `${String(cwd).replace(/\/+$/, '')}/${ATRIUM_DIR}/progress/${recordFolder(this.nameOf(s.sessionId), first)}.md`, exists: null };
     const top = gitTop(cwd);
     const root = top || cwd;
     const dir = path.join(root, ATRIUM_DIR, 'progress');

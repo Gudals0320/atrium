@@ -19,6 +19,8 @@ const kind = argv[0] === 'agy' ? 'agy' : 'claude';
 const flags = {};
 for (let i = 1; i < argv.length; i++) if (argv[i].startsWith('--')) { flags[argv[i].slice(2)] = argv[i + 1] ?? ''; i++; }
 const env = process.env;
+// P449: 원격 기계에서는 판이 쓴 포트 파일(ATRIUM_PORT_FILE)이 먼저다(atrium-child.mjs와 같다)
+if (env.ATRIUM_PORT_FILE) { try { const p = fs.readFileSync(env.ATRIUM_PORT_FILE, 'utf8').trim(); if (/^\d{2,5}$/.test(p)) env.ATRIUM_PORT = p; } catch {} }
 const USER_MS = Math.max(100, Number(env.ATRIUM_STATUSLINE_TIMEOUT_MS) || 2500);
 const POST_MS = 700;
 const RESET_TOL_S = 5 * 60; // 한 창으로 볼 리셋 차이(usage.mjs RESET_TOL_MS와 같다)

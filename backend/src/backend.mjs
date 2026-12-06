@@ -1447,7 +1447,7 @@ export class Backend {
   }
   // 띄울 값. 판의 env(토큰은 빼고 파일로), PATH 앞의 bin/, 안내문, 호출자 값(모델·추가 인자), 이어 가기
   harnessLaunchOf(s, { resume = false } = {}) {
-    if (machineOf(s)) return remoteHarnessLaunch(s); // P447: 원격은 판 env·안내 폴더·상태 줄 없이
+    if (machineOf(s)) return remoteHarnessLaunch(s, this); // P447: 원격은 이 PC 판 env 없이. P449: 원격 atrium·안내 폴더·상태 줄은 원격 판 폴더의 것
     const plan = s.harnessPlan || {};
     // P255: 옛 세션 기록의 연결(plan.connectionId)은 읽지 않는다(하네스 기본 로그인으로 띄운다)
     const br = this.branch && typeof this.branch.token === 'function' ? this.branch : null; // 하위 세션 명령이 없는 판(시험의 가짜 판)은 env와 토큰 없이

@@ -10,17 +10,22 @@ import { RemoteHcAdapter } from './adapter.mjs';
 import { fetchLinuxHc, installRemoteHc, startRemoteHc, stopRemoteHc, remoteLayout, remoteHcPin, HC_LINUX_PIN } from './hc-remote.mjs';
 import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay } from './machines.mjs';
 import { HC_PIN } from '../hc/pin.mjs';
+import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
+import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken } from './cli-remote.mjs'; // P449: 원격 node·atrium
 
 const META = 'remoteMachines';
+const PORTS_META = 'remoteMachinePorts'; // P449: 기계마다 원격 → 이 PC 통로의 원격 포트(돌던 원격 세션이 아는 포트를 판이 다시 켜도 같게)
 const WATCH_MS = 15000;
 
 export class RemoteMachines extends EventEmitter {
-  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o) }) {
+  // P449: cli = { bundle() → 올릴 코드 묶음, guides(기계) → { en, ko } 안내문, makeFront(기계) → RemoteFront }. 없으면 원격 atrium·앞문·-R 없이(P447 그대로)
+  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o), cli = null, makeBackTunnel = (o) => new RevTunnel(o), nodePin = NODE_LINUX_PIN }) {
     super();
     this.isOn = enabled; this.on_ = false; // P447: 개발자 스위치(설정 remoteMachines, 기본 끔). 꺼져 있으면 ssh를 하나도 띄우지 않는다
     this.store = store; this.router = router; this.session = session; this.dataDir = dataDir; this.logDir = logDir;
     this.sessionsOn = sessionsOn; this.log = log; this.run = run; this.fetchImpl = fetchImpl; this.makeTunnel = makeTunnel; this.makeAdapter = makeAdapter;
-    this.live = new Map(); // 이름 → { state, error, info, hcVersion, tunnel, adapter, busy }
+    this.cli = cli; this.makeBackTunnel = makeBackTunnel; this.nodePin = nodePin;
+    this.live = new Map(); // 이름 → { state, error, info, hcVersion, tunnel, adapter, busy, cli, front, back }
     this._watch = null;
   }
   list() { return normMachines(this.store.getMeta(META) || []); }
@@ -38,6 +43,9 @@ export class RemoteMachines extends EventEmitter {
         hcVersion: x.hcVersion || null, pinVersion: HC_PIN.version, versionMismatch: !!(x.hcVersion && x.hcVersion !== HC_PIN.version),
         tunnel: x.tunnel ? x.tunnel.view() : null, connected: this.router.machineConnected(m.name), sessions: this.sessionsOn(m.name).length,
         remoteDir: info && info.home ? remoteDisplay(m.name, remoteLayout(info.home, this.session).dir, info.home) : `${m.name}:~/${remoteDirOf(this.session)}`,
+        // P449: 원격 atrium(node 버전·원격 포트), 앞문(이 PC 리스너), 원격 → 이 PC 통로(-R)
+        cli: x.cli ? { state: x.cli.state, node: x.cli.node || null, port: x.cli.port || null, error: x.cli.error || null } : null,
+        front: x.front ? x.front.view() : null, back: x.back ? x.back.view() : null,
       };
     });
   }
@@ -131,6 +139,7 @@ export class RemoteMachines extends EventEmitter {
         this._set(name, { hcVersion: version });
         if (version !== HC_PIN.version) this.log(`machine ${name}: remote hc ${version} differs from pinned ${HC_PIN.version}; keeping it (upgrade from Settings)`);
         const st = await startRemoteHc({ target: m.target, home: info.home, session: this.session, run: this.run });
+        if (this.cli && this.on_) await this._ensureCli(m, info).catch((e) => { this._set(name, { cli: { state: 'error', error: e.key || e.code || 'failed', detail: String(e.message).slice(0, 300) } }); this.log(`machine ${name}: remote atrium not ready: ${e.message}`); }); // P449: 실패해도 hc 연결은 그대로
         this._attach(m, info, st.socket);
         if (!this.on_) return null;
         this._set(name, { state: 'connected', error: null });
@@ -143,7 +152,7 @@ export class RemoteMachines extends EventEmitter {
   _attach(m, info, socket) {
     if (!this.on_) return; // 잇는 사이에 스위치를 껐다
     const x = this.live.get(m.name) || {};
-    if (x.tunnel && x.adapter && x.tunnel.socket === socket) { x.tunnel.start(); return; }
+    if (x.tunnel && x.adapter && x.tunnel.socket === socket) { x.tunnel.start(); this._openBack(m).catch((e) => this.log(`machine ${m.name}: front failed: ${e.message}`)); return; }
     this._detach(m.name);
     const endpoint = { host: '127.0.0.1', port: 0 };
     const tunnel = this.makeTunnel({ target: m.target, socket, endpoint, log: (s) => this.log(s) });
@@ -157,13 +166,16 @@ export class RemoteMachines extends EventEmitter {
     this._set(m.name, { tunnel, adapter });
     this.router.addMachine(m.name, adapter, { link: () => tunnel.state === 'up' });
     tunnel.start();
+    this._openBack(m).catch((e) => this.log(`machine ${m.name}: front failed: ${e.message}`)); // P449
   }
   _detach(name) {
     const x = this.live.get(name);
     if (!x) return;
     if (x.tunnel) x.tunnel.stop();
+    if (x.back) x.back.stop(); // P449: 원격 → 이 PC 통로와 앞문도 닫는다
+    if (x.front) x.front.close();
     this.router.removeMachine(name);
-    this._set(name, { tunnel: null, adapter: null });
+    this._set(name, { tunnel: null, adapter: null, front: null, back: null });
   }
   reconnect(name) { this._needOn(); const x = this.live.get(name); if (x && x.tunnel && x.tunnel.state !== 'stopped') { x.tunnel.kick(); return { kicked: true }; } this.connect(name); return { connecting: true }; }
   // 판이 뜰 때: 등록된 기계를 모두 잇는다(기다리지 않는다). 통로는 섰는데 원격 hc에 닿지 않으면(원격 재부팅 등) 코어를 다시 띄운다
@@ -194,8 +206,81 @@ export class RemoteMachines extends EventEmitter {
   // 판이 꺼질 때: 통로와 판이 띄운 ssh만 끈다(원격 hc와 그 안의 agy는 산다)
   stop() {
     clearInterval(this._watch); this._watch = null;
-    for (const [, x] of this.live) if (x.tunnel) x.tunnel.stop();
+    for (const [, x] of this.live) { if (x.tunnel) x.tunnel.stop(); if (x.back) x.back.stop(); if (x.front) x.front.close(); } // P449: 앞문·-R도
     return stopAllSsh();
+  }
+
+  // ---------- P449: 원격 atrium(node·코드·안내문·포트 파일), 앞문, 원격 → 이 PC 통로 ----------
+  // 기계의 원격 포트(판 기록에 남겨 다시 켜도 같다). 없으면 고른다
+  _remotePort(name) {
+    const all = this.store.getMeta(PORTS_META) || {};
+    const p = Number(all[name]);
+    if (Number.isInteger(p) && p > 0) return p;
+    const np = pickRemotePort();
+    this.store.setMeta(PORTS_META, { ...all, [name]: np });
+    return np;
+  }
+  // 원격 포트를 두 번 넘게 묶지 못했다: 새 포트를 정해 판 기록과 원격 port 파일을 고친다(돌던 원격 세션은 port 파일을 먼저 읽는다)
+  async _newRemotePort(name, old) {
+    const m = this.get(name); const x = this.live.get(name);
+    if (!m || !x || !x.info) return null;
+    let np = pickRemotePort(); while (np === old) np = pickRemotePort();
+    await writeRemotePort({ target: m.target, home: x.info.home, session: this.session, port: np, run: this.run });
+    this.store.setMeta(PORTS_META, { ...(this.store.getMeta(PORTS_META) || {}), [name]: np });
+    this._set(name, { cli: { ...(x.cli || {}), port: np } });
+    this.log(`machine ${name}: remote port ${old} busy, now ${np}`);
+    return np;
+  }
+  // 원격에 node(고정 버전)·atrium 코드·안내문·포트 파일을 둔다. 같으면 다시 올리지 않는다
+  async _ensureCli(m, info) {
+    const pin = remoteNodePin(info.arch) ? this.nodePin : null;
+    if (!pin) throw Object.assign(new Error('archUnsupported'), { code: 'bad_request', key: 'archUnsupported' });
+    const base = { target: m.target, home: info.home, session: this.session, run: this.run };
+    this._set(m.name, { cli: { state: 'installing', node: null, port: null, error: null } });
+    const st = await remoteCliState(base);
+    if (st.node !== pin.version) {
+      const tarball = await fetchLinuxHc({ dataDir: this.dataDir, pin, fetchImpl: this.fetchImpl, log: this.log });
+      await installRemoteNode({ ...base, tarball, pin });
+    }
+    const files = cliFiles({ bundle: this.cli.bundle(), guides: this.cli.guides(m.name) });
+    const stamp = filesStamp(files);
+    if (st.stamp !== stamp) await writeRemoteFiles({ ...base, files, stamp });
+    const port = this._remotePort(m.name);
+    await writeRemotePort({ ...base, port });
+    this._set(m.name, { cli: { state: 'ready', node: pin.version, stamp, port, error: null } });
+    return port;
+  }
+  // 앞문(이 PC 리스너)과 원격 → 이 PC 통로(-R)를 연다. 원격 atrium이 준비됐고 스위치가 켜져 있을 때만
+  async _openBack(m) {
+    const x = this.live.get(m.name);
+    if (!this.cli || !this.on_ || !x || !x.cli || x.cli.state !== 'ready') return;
+    if (x.front && x.back) { x.back.start(); return; }
+    if (x.back) x.back.stop();
+    if (x.front) x.front.close();
+    const front = this.cli.makeFront(m.name);
+    const port = await front.listen();
+    const now = this.live.get(m.name);
+    if (!this.on_ || !now || !now.tunnel) { front.close(); return; } // 여는 사이에 스위치를 껐거나 기계를 뗐다
+    const back = this.makeBackTunnel({ target: m.target, remotePort: now.cli.port, localPort: port, pickPort: (old) => this._newRemotePort(m.name, old), log: (s) => this.log(s) });
+    back.on('state', () => this.emit('change', this.view()));
+    this._set(m.name, { front, back });
+    back.start();
+  }
+  // 원격 세션을 띄울 때 쓸 자리 | null(원격 atrium이 준비되지 않았다: 그 세션은 P447처럼 판 명령 없이 뜬다)
+  launchCtx(name) {
+    const x = this.live.get(name);
+    if (!this.on_ || !this.cli || !x || !x.info || !x.cli || x.cli.state !== 'ready') return null;
+    return { layout: cliLayout(x.info.home, this.session), port: x.cli.port };
+  }
+  async writeToken(name, sessionId, token) {
+    const m = this.get(name); const x = this.live.get(name);
+    if (!m || !x || !x.info) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
+    return writeRemoteToken({ target: m.target, home: x.info.home, session: this.session, sessionId, token, run: this.run });
+  }
+  async removeToken(name, sessionId) {
+    const m = this.get(name); const x = this.live.get(name);
+    if (!this.on_ || !m || !x || !x.info) return false;
+    return removeRemoteToken({ target: m.target, home: x.info.home, session: this.session, sessionId, run: this.run }).catch(() => false);
   }
 }
 export { HC_LINUX_PIN };

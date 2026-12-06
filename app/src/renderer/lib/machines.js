@@ -13,6 +13,18 @@ export function machineStateWord(m) {
 // ssh가 실패한 까닭 가운데 사람이 터미널에서 한 번 붙어 풀 것(호스트 키·로그인)과 이름·연결 문제
 const HELP = new Set(['hostKey', 'auth', 'resolve', 'unreachable', 'noSsh', 'notLinux', 'archUnsupported']);
 export const sshHelpOf = (failure) => (failure && HELP.has(failure) ? failure : null);
+// P449: 기계 행의 판 명령 줄(원격 atrium·앞문·원격 → 이 PC 통로) → null | { state: ready|installing|error, node, error, remotePort, localPort, link: up|down|off }
+export function remoteCliView(m) {
+  const c = m && m.cli;
+  if (!c) return null;
+  const back = m.back || null;
+  return {
+    state: c.state === 'ready' ? 'ready' : c.state === 'installing' ? 'installing' : 'error',
+    node: c.node || null, error: c.error || null,
+    remotePort: (back && back.remotePort) || c.port || null, localPort: (m.front && m.front.port) || null,
+    link: back ? (back.state === 'up' ? 'up' : back.state === 'stopped' ? 'off' : 'down') : 'off',
+  };
+}
 // 세션의 원격 기계 표시(노드·세션 맵·휴대폰): s.machine = { name, state, cwd } | null → { name, cwd, down }
 export function machineBadge(s) {
   const m = s && s.machine;

@@ -53,6 +53,8 @@ function argvOf() {
   try { const a = JSON.parse(j != null ? j : fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); return Array.isArray(a) ? a.map(String) : [String(a)]; } catch { return process.argv.slice(2); }
 }
 const argv = argvOf();
+// P449: 원격 기계에서는 판이 쓴 포트 파일(ATRIUM_PORT_FILE, 원격 판 폴더의 port)이 env의 포트보다 먼저다(원격 → 이 PC 통로의 원격 포트가 바뀌어도 따라간다)
+if (process.env.ATRIUM_PORT_FILE) { try { const p = fs.readFileSync(process.env.ATRIUM_PORT_FILE, 'utf8').trim(); if (/^\d{2,5}$/.test(p)) process.env.ATRIUM_PORT = p; } catch {} }
 const flags = {}; const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -789,7 +791,8 @@ function printMe(x) {
   say(T('meMe', { name: m.name, kind: m.kind, me2: me2(m), ws: m.workspace || '-', wt: m.worktree, branch: m.branch }));
   if (x.permissions && x.permissions.allowed) { // P296: 자체 오케스트레이션 세션(하위면 허용 동사가 줄어든다)
     const pv = x.permissions;
-    say(T('mePerm', { sub: pv.scope === 'sub', parent: pv.parent || '?', allowed: pv.allowed.map((v) => `atrium ${v}`).join(', '), fallback: pv.reportFallback === 'last_answer' }));
+    if (pv.scope === 'remote') say(T('mePermRemote', { machine: pv.machine || '?', allowed: pv.allowed.filter((v) => v !== 'help').map((v) => `atrium ${v}`).join(', ') })); // P449: 원격 기계 세션
+    else say(T('mePerm', { sub: pv.scope === 'sub', parent: pv.parent || '?', allowed: pv.allowed.map((v) => `atrium ${v}`).join(', '), fallback: pv.reportFallback === 'last_answer' }));
   }
   const p = x.parent;
   const src = (s) => (s === 'user' || s === 'agent' ? T('src.' + s) : '');

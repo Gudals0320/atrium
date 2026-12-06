@@ -176,7 +176,7 @@ const ruleOf = (lang, ko, key) => (key === 'reviveRule' ? tc(lang, key) : langOf
 export const verbsFor = (allowed = null, lang = 'ko') => { const all = langOf(lang) === 'ko' ? VERBS : verbsOf(lang); return allowed ? all.filter((v) => allowed.includes(v.name)) : all; };
 export function permHelpLine(perm, lang = 'ko') {
   if (!perm || !perm.allowed) return null;
-  return tc(lang, perm.scope === 'sub' ? 'permSub' : 'permFree');
+  return tc(lang, perm.scope === 'sub' ? 'permSub' : perm.scope === 'remote' ? 'permRemote' : 'permFree'); // P449: 원격 기계 세션
 }
 // 모델이 읽는 짧은 사용법(동사마다 한 줄). P296: perm을 주면 그 세션의 허용 동사만. P419: lang(부른 세션의 언어)
 export function shortHelp(perm = null, lang = 'ko') {
