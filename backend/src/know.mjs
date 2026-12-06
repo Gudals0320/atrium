@@ -34,9 +34,9 @@ export function hintsOfTask(spec, root) {
   const ref = taskFileOf(spec);
   let body = ''; let file = null;
   if (ref) {
-    const cands = path.isAbsolute(ref) ? [ref, ...(root ? [path.join(root, ref.replace(/^.*?[\\/](docs[\\/]log[\\/])/i, '$1'))] : [])] : root ? [path.join(root, ref)] : [];
+    const cands = path.isAbsolute(ref) ? [ref, ...(root ? [path.join(root, ref.replace(/^.*?[\\/]((?:docs|\.atrium)[\\/]log[\\/])/i, '$1'))] : [])] : root ? [path.join(root, ref)] : [];
     for (const c of cands) {
-      try { const st = fs.statSync(c); if (st.isFile() && st.size <= TASK_FILE_MAX) { body = fs.readFileSync(c, 'utf8'); file = ref.replace(/\\/g, '/').replace(/^.*?\/(docs\/log\/)/i, '$1'); break; } } catch {}
+      try { const st = fs.statSync(c); if (st.isFile() && st.size <= TASK_FILE_MAX) { body = fs.readFileSync(c, 'utf8'); file = ref.replace(/\\/g, '/').replace(/^.*?\/((?:docs|\.atrium)\/log\/)/i, '$1'); break; } } catch {}
     }
   }
   return { file, hints: hintPathsOf(`${spec}\n${body}`) };
@@ -163,12 +163,12 @@ export class KnowService {
     const t0 = Date.now();
     const lang = who.lang || 'ko'; // P419
     if (action === 'usage') return this.usageVerb(body, lang);
-    if (!['search', 'open', 'unit', 'build'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
+    if (!['search', 'open', 'unit', 'build', 'route'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
     if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', TK(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
     const ws = who.workspace;
-    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full };
+    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full, targets: body.targets }; // k2: targets(route, --for)
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
-      q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
+      q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'route' ? redact((Array.isArray(body.targets) ? body.targets : [body.targets]).join(' ')).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
       opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
       ...(who.task && who.task.file ? { hintFile: who.task.file } : {}) };
     const task = who.task || null;
@@ -255,6 +255,7 @@ export function knowHandlers(b) {
     'know.open': (p) => call('open', p),
     'know.unit': (p) => call('unit', p),
     'know.build': (p) => call('build', p),
+    'know.route': (p) => call('route', p), // k2: --for
     'know.usage': (p = {}) => b.know.usageVerb(p),
   };
 }

@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { branchProbe, worktreeList, revOf, branchOf, isAncestor, worktreeRootOf, mergeBaseOf } from './git.mjs';
+import { branchProbe, worktreeList, revOf, branchOf, isAncestor, worktreeRootOf, mergeBaseOf, changedFiles } from './git.mjs';
 import { shownName } from './session-label.mjs';
 import { inside as insidePath } from './home-wt.mjs'; // P510: 제 워크트리 안인가
 import { ensureAtriumDir, excludeFileOf } from './doc-check.mjs';
@@ -130,7 +130,7 @@ export function mergerNameOf({ wsName, target, taken = new Set() }) {
   for (let i = 2; i < 100; i++) { const n = base.slice(0, NAME_MAX - String(i).length - 1) + '-' + i; if (!has(n)) return n; }
   return 'merger-' + Date.now().toString(36);
 }
-// merger의 워크트리 폴더(합칠 브랜치마다 하나, 세대가 바뀌어도 남는다). .atrium/은 git 밖(판이 .git/info/exclude에 둔다)
+// merger의 워크트리 폴더(합칠 브랜치마다 하나, 세대가 바뀌어도 남는다). .atrium/의 런타임 폴더(merge/ 등)는 git 밖(.atrium/.gitignore, K1)
 export const mergerWorktreeOf = (root, target) => slash(path.join(root, '.atrium', 'merge', slug(target) || 'target'));
 
 // 판정(순수). → { route, why, ask }
@@ -363,10 +363,36 @@ export function summaryLine(u, lang = DEFAULT_LANG) {
   if (rec && rec.files && rec.files.length) parts.push(t(lang, 'sum.record', { dir: rec.dir, name: rec.files[0].name, n: rec.files.length }));
   return '- ' + child + ': ok, ' + parts.join(' · ');
 }
+// k8(검수 위험 2): 정본 신선도 고리. 하위 브랜치가 바꾼 파일(합칠 브랜치와의 merge-base..끝 커밋)을 know-core route(atrium know --for와
+//   같은 판정)에 태워, 합친 뒤 지휘 세션이 손볼 주제 정본을 정리 알림에 한 줄로 싣는다. LLM의 기억 대신 판이 고리를 닫는다.
+//   root: 워크스페이스 뿌리(.atrium/topics가 있는 곳), cwd: 하위의 작업 트리. 주제 정본이 없는 저장소·git을 못 읽으면 null(조용)
+export const CANON_TOPICS_MAX = 20; // 일 하나에 남기는 주제 수
+export const CANON_NONE_MAX = 200; // 일 하나에 남기는 관할 밖 파일 수(여러 일의 합집합을 세는 데만 쓴다)
+export const CANON_SHOWN = 6; // 정리 알림 한 줄에 보이는 주제 수(나머지는 수)
+export async function canonOfChange(root, cwd, target, tip) {
+  if (!root || !cwd || !target || !tip) return null;
+  const base = await mergeBaseOf(cwd, target, tip).catch(() => null);
+  const files = base ? await changedFiles(cwd, base, tip).catch(() => null) : null;
+  if (!files || !files.length) return null;
+  const { route } = await import('./know-core.mjs'); // 색인(sqlite)까지 싣는 모듈이라 이때만 읽는다
+  const r = route({ root }, { targets: files });
+  if (!r.topics) return null;
+  return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX) };
+}
+// 정리 알림의 정본 한 줄(순수): 합친 일들의 meta.canon 합집합 → 글 | null(실어 둔 것이 없다)
+export function canonLine(units, lang = DEFAULT_LANG) {
+  const cs = units.filter((u) => u.status !== 'failed' && u.meta && u.meta.canon).map((u) => u.meta.canon);
+  if (!cs.length) return null;
+  const topics = [...new Set(cs.flatMap((c) => c.topics || []))];
+  const none = new Set(cs.flatMap((c) => c.none || [])).size;
+  if (!topics.length && !none) return null;
+  return t(lang, 'sum.canon', { topics: topics.slice(0, CANON_SHOWN), more: Math.max(0, topics.length - CANON_SHOWN), none });
+}
 // 부모 하나에게 가는 정리 알림(순수). extra: 문서 규칙 꼬리 줄
 export function mergeSummaryText({ merger, units, extra = [], lang = DEFAULT_LANG }) {
   const ok = units.filter((u) => u.status !== 'failed').length; const bad = units.length - ok;
-  return [t(lang, 'sum.head', { merger, ok, bad }), ...units.map((u) => summaryLine(u, lang)), ...(extra.length ? ['', ...extra] : [])].join('\n');
+  const canon = canonLine(units, lang); // k8
+  return [t(lang, 'sum.head', { merger, ok, bad }), ...units.map((u) => summaryLine(u, lang)), ...(canon ? [canon] : []), ...(extra.length ? ['', ...extra] : [])].join('\n');
 }
 
 export class Merger {
@@ -477,6 +503,7 @@ export class Merger {
     const fix = this.openFixOf(child, probe, unit);
     if (fix) return { ...res, route: false, why: 'fix_open', note: fixOpenLine({ fix: fix.id, child: childName, lang: this.langOf(unit.from) }) };
     if (cfg.config.review) res.review = await this.reviewPlan(child, unit, probe, target, mergeKey(ws, target)); // P510: 보고 합치기(켠 저장소만 git을 한 번 더 읽는다)
+    res.canon = await canonOfChange(root, probe.root, target, probe.tip).catch((e) => { this.log('merge canon ' + e.message); return null; }); // k8: 정리 알림의 정본 한 줄
     return res;
   }
   // P510: 그 하위의 같은 브랜치에 열린 고칠 것 일(그 일 자신은 빼고)
@@ -540,7 +567,7 @@ export class Merger {
     const brief = firstUnit.meta && firstUnit.meta.brief && firstUnit.meta.brief.files && firstUnit.meta.brief.files.length ? firstUnit.meta.brief : null;
     const lane = review ? this.laneOfUnit(firstUnit.id) : null;
     const meta = { key, ws: plan.ws, root: slash(plan.root), target: plan.target, child: childName, childId: child.sessionId, childKind: child.kind || 'claude', parentId: unit.from,
-      worktree: slash(plan.probe.root), branch: plan.probe.branch, tip: plan.probe.tip, dirty: plan.probe.dirty, ahead: plan.probe.ahead, holder: plan.holder ? slash(plan.holder) : null,
+      worktree: slash(plan.probe.root), branch: plan.probe.branch, tip: plan.probe.tip, dirty: plan.probe.dirty, ahead: plan.probe.ahead, holder: plan.holder ? slash(plan.holder) : null, ...(plan.canon ? { canon: plan.canon } : {}), // k8
       where: c.where, push: c.push, guide: c.guide, mergerWorktree: mergerWorktreeOf(plan.root, plan.target), ...(plan.remote ? { remote: plan.remote } : {}), /* P450 */ ...(unit.meta && unit.meta.human ? { human: true } : {}), // P321: 사람이 맡긴 병합
       ...(review ? { review: { round: review.round, rounds: review.rounds, first: review.first, prev: review.prev || null, base: review.base || null, lane, verdict: null } } : {}), ...(rv && rv.skip ? { reviewSkip: rv.skip } : {}) };
     const { review: _r, reviewSkip: _s, ...shown } = meta;

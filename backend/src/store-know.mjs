@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const KNOW_SCHEMA_VERSION = 'know-2'; // P371: 덩어리에 절 범위(sa·sb), body가 원문 줄 자리를 지킨다(바뀌면 처음부터 다시 짓는다)
+export const KNOW_SCHEMA_VERSION = 'know-3'; // P371: 덩어리에 절 범위(sa·sb), body가 원문 줄 자리를 지킨다. k2: topiclink 표, canon 종류(바뀌면 처음부터 다시 짓는다)
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS source (path TEXT PRIMARY KEY, origin TEXT NOT NULL, kind TEXT NOT NULL, token TEXT, hash TEXT NOT NULL, born REAL NOT NULL, changed REAL NOT NULL, unit TEXT, size INTEGER NOT NULL);
@@ -16,7 +16,12 @@ CREATE TABLE IF NOT EXISTS unitlink (unit TEXT NOT NULL, path TEXT NOT NULL, a I
 CREATE TABLE IF NOT EXISTS gitfile (path TEXT PRIMARY KEY, born REAL NOT NULL, changed REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS commits (sha TEXT PRIMARY KEY, t REAL NOT NULL, subject TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS commitunit (unit TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY (unit, sha)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS topiclink (target TEXT NOT NULL, a INTEGER, b INTEGER, topic TEXT NOT NULL, line INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS topiclink_target ON topiclink(target);
+CREATE INDEX IF NOT EXISTS topiclink_topic ON topiclink(topic);
 `;
+// k2: topiclink = 주제 정본(.atrium/topics/*.md)이 인용한 근거 포인터 → 그 topic 파일의 줄. target은 저장소 상대 경로 | db:<표>/<행> | unit:P123.
+// 원천(기록·코드·db)이 찾기에 걸리면 "→ 정본 반영: <topic>:L<줄>"을 붙인다(know-core.mjs topicRefs)
 
 export class KnowIndex {
   constructor(file) {
@@ -35,7 +40,7 @@ export class KnowIndex {
   setMeta(key, value) { this.st('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value == null ? null : String(value)); }
   // 처음부터 다시 짓기(know build --full, 표 모양이 바뀜)
   reset() {
-    for (const t of ['fts', 'chunk', 'source', 'unitlink', 'gitfile', 'commits', 'commitunit', 'meta']) this.db.exec(`DROP TABLE IF EXISTS ${t}`);
+    for (const t of ['fts', 'chunk', 'source', 'unitlink', 'gitfile', 'commits', 'commitunit', 'topiclink', 'meta']) this.db.exec(`DROP TABLE IF EXISTS ${t}`);
     this.cache = new Map();
     this.db.exec(SCHEMA);
     this.setMeta('schema', KNOW_SCHEMA_VERSION);
@@ -51,10 +56,12 @@ export class KnowIndex {
     for (const c of this.st('SELECT id, path, heading, body FROM chunk WHERE path = ?').all(p)) this.st("INSERT INTO fts (fts, rowid, path, heading, body) VALUES ('delete', ?, ?, ?, ?)").run(c.id, c.path, c.heading, c.body);
     this.st('DELETE FROM chunk WHERE path = ?').run(p);
     this.st('DELETE FROM unitlink WHERE path = ?').run(p);
+    this.st('DELETE FROM topiclink WHERE topic = ?').run(p);
     this.st('DELETE FROM source WHERE path = ?').run(p);
   }
   // src: { path, origin, kind, token, hash, born, changed, unit, size }, chunks: [{ heading, a, b, sa, sb, body, unit }], links: [[unit, a, b]]
-  putSource(src, chunks, links) {
+  // k2: tlinks = topic 파일이면 그 글의 포인터 [{ target, a, b, line }]
+  putSource(src, chunks, links, tlinks = []) {
     this.removeSource(src.path);
     this.st('INSERT INTO source (path, origin, kind, token, hash, born, changed, unit, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(src.path, src.origin, src.kind, src.token ?? null, src.hash, src.born, src.changed, src.unit ?? null, src.size | 0);
     for (const c of chunks) {
@@ -62,7 +69,15 @@ export class KnowIndex {
       this.st('INSERT INTO fts (rowid, path, heading, body) VALUES (?, ?, ?, ?)').run(Number(r.lastInsertRowid), src.path, c.heading || '', c.body);
     }
     for (const [u, a, b] of links) this.st('INSERT OR IGNORE INTO unitlink (unit, path, a, b) VALUES (?, ?, ?, ?)').run(u, src.path, a, b);
+    for (const t of tlinks) this.st('INSERT INTO topiclink (target, a, b, topic, line) VALUES (?, ?, ?, ?, ?)').run(t.target, t.a ?? null, t.b ?? null, src.path, t.line);
   }
+  // k7: topic 파일 하나의 인용만 다시 잇는다(글은 그대로, 파일 목록이 바뀌어 축약 포인터의 풀이가 달라졌을 때)
+  setTopicLinks(topic, tlinks) {
+    this.st('DELETE FROM topiclink WHERE topic = ?').run(topic);
+    for (const t of tlinks) this.st('INSERT INTO topiclink (target, a, b, topic, line) VALUES (?, ?, ?, ?, ?)').run(t.target, t.a ?? null, t.b ?? null, topic, t.line);
+  }
+  // k2: 한 원천(경로·db 포인터·unit:PNNN)을 가리키는 topic 포인터들
+  topicLinks(target) { return this.st('SELECT target, a, b, topic, line FROM topiclink WHERE target = ? ORDER BY topic, line').all(target); }
 
   // ---------- git 이력(파일이 처음 생긴 때·마지막 바뀐 때, 커밋 제목의 단위 번호) ----------
   gitFiles() { const m = new Map(); for (const r of this.st('SELECT * FROM gitfile').all()) m.set(r.path, r); return m; }

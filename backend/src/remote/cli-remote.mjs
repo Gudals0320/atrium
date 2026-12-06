@@ -139,8 +139,35 @@ export function remoteBoardEnvOnly(env = {}) {
   return out;
 }
 export const posixDirs = (list = []) => (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string' && p.startsWith('/') && !/[\\:\r\n\0]/.test(p));
-// 원격 AGY 상태 줄 명령(--settings statusLine). 원격 node로 판의 상태 줄 명령을 돌리고, 사용자 명령이 없으면 AGY 기본 줄 위에 쌓는다(판 줄은 쓰지 않는다)
-export function remoteStatusLine(layout) {
-  const bare = (p) => (/^[A-Za-z0-9._\/-]+$/.test(p) ? p : `"${p.replace(/"/g, '')}"`);
-  return { type: 'command', enabled: true, command: `${bare(layout.node)} ${bare(layout.statusline)} agy --default none`, stack_with_default: true };
+// 원격 AGY 사용자 설정 파일(원격 홈 기준, 이 PC의 agyHomeOf와 같은 자리)
+export const remoteAgySettings = (home) => (typeof home === 'string' && home.startsWith('/') ? `${home.replace(/\/+$/, '')}/.gemini/antigravity-cli/settings.json` : null);
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// 원격 AGY 상태 줄 명령(--settings statusLine). 원격 node로 판의 상태 줄 명령을 돌린다. 이 PC의 usage.mjs agyStatusLine과 같은 규칙:
+//   userLine = 호출자 --settings의 statusLine(있으면, 명령은 --user-cmd-b64로), 없으면 원격 사용자 설정(settingsLine = 연결 때 읽은 그 파일의 statusLine)
+//   k11: 원격 사용자 설정 파일을 --user-settings로 늘 넘긴다(상태 줄 명령이 부를 때마다 읽는다. 파일이 없거나 명령이 없으면 전처럼 아무것도 쓰지 않는다)
+//   사용자 명령이 있으면 그 줄만, 없으면(또는 모르면) AGY 기본 줄 위에 쌓는다(stack_with_default). 경로는 원격 sh가 읽으므로 작은따옴표로
+export function remoteStatusLine(layout, { home = null, userLine = null, settingsLine = null } = {}) {
+  const sh = (p) => (/^[A-Za-z0-9._\/-]+$/.test(p) ? p : q(p));
+  let line = isObj(userLine) ? userLine : null;
+  if (line && line.enabled === false) return null; // 사용자가 상태 줄을 껐다
+  let cmd = line && typeof line.command === 'string' && line.command.trim() ? line.command.trim() : null;
+  if (cmd && cmd.includes('atrium-statusline')) cmd = null;
+  let fromFile = false;
+  if (!cmd && !line && isObj(settingsLine)) {
+    if (settingsLine.enabled === false) return null;
+    const c = typeof settingsLine.command === 'string' ? settingsLine.command.trim() : '';
+    if (c && !c.includes('atrium-statusline')) { fromFile = true; line = settingsLine; }
+  }
+  const file = remoteAgySettings(home);
+  const words = [sh(layout.node), sh(layout.statusline), 'agy'];
+  if (cmd) words.push('--user-cmd-b64', Buffer.from(cmd, 'utf8').toString('base64'));
+  else if (file) words.push('--user-settings', sh(file));
+  if (!cmd && !fromFile) words.push('--default', 'none');
+  const base = { ...(line || {}), type: 'command', enabled: true, command: words.join(' ') };
+  return cmd || fromFile ? base : { ...base, stack_with_default: true };
+}
+// 연결 시험(ssh.mjs probeLine)이 읽은 원격 AGY 사용자 설정(base64) → 그 statusLine | null(파일 없음·읽지 못함)
+export function agyStatusLineOf(b64) {
+  if (!b64) return null;
+  try { const j = JSON.parse(Buffer.from(String(b64), 'base64').toString('utf8')); return isObj(j) && isObj(j.statusLine) ? j.statusLine : null; } catch { return null; }
 }

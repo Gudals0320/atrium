@@ -21,7 +21,11 @@ import { pathToFileURL } from 'node:url';
 export const MAX_BYTES = 1024 * 1024;
 export const BLOCKED_PATHS = [
   [/^experiments\//, '화면 시험 결과 폴더(git 밖)'],
-  [/^docs\//, '개발 문서(비공개 저장소 atrium-docs, git 밖)'],
+  // 사용자 docs/는 판이 간섭하지 않지만, 이 저장소에서는 관리자의 옛 비공개 문서(atrium-docs)가 docs/에 받아져 있어 실수로 들어가지 않게 계속 막는다
+  [/^docs\//, '옛 개발 문서(비공개 저장소 atrium-docs, git 밖)'],
+  // .atrium/의 정본 문서·설정(BRIEF·ARCH·PLAN·testing·topics/·log/·*.json)은 공개한다. 판이 실행 중에 쓰는 런타임 폴더와
+  // 공개하지 못하는 옛 기록의 로컬 보관(private/)만 막는다(.atrium/.gitignore와 같다)
+  [/^\.atrium\/(records|briefs|progress|merge|private)\//, '판 런타임·로컬 전용 폴더(.atrium/.gitignore, git 밖)'],
   [/^app\/design\//, '디자인 작업 폴더(git 밖)'],
   [/^\.claude\/launch\.json$/, '사용자 로컬 설정'],
   [/^backend\/\.dev\//, '개발용 판 데이터'],
@@ -87,14 +91,35 @@ export function personalEmails() {
   return [...out];
 }
 
-// 글 하나를 본다 → [{ line, kind, text }]. text는 찾은 값을 가린 줄
-export function scanText(text, secrets) {
+// k8(검수 위험 6): 실제 사람 발화를 옮긴 인용 꼴. 사람이 한 말은 공개 저장소에 넣지 않는다(정본에는 사람이 정한 것만 지금 상태로).
+//   사용자: "…", 사용자(12-06): "…", 사용자의 말: "…", 사람 원문: …, User: "…" 등(backend/src/know-text.mjs isSpeech와 같은 갈래).
+// - 보는 곳은 .atrium/ 아래 추적 파일(정본 문서·기록)뿐이다(speechPath). 코드·시험 고정 자료는 이 꼴을 문자열로 다루므로(발화 가림 규칙,
+//   지휘 세션 지시 글) 넓게 보면 오탐이 난다. 백틱 안(인라인 코드)과 코드 펜스 안은 꼴을 설명하는 글이라 보지 않는다
+const SPEECH = [
+  /(?:사용자|사람|요청자)(?:의\s*(?:말|발언|원문))?\s*(?:\([^)]{0,40}\))?\s*[:：]\s*["“「]/,
+  /사람\s*원문\s*(?:\([^)]{0,40}\))?\s*[:：]/,
+  /\b(?:user|human)(?:\s+said)?\s*(?:\([^)]{0,40}\))?\s*[:：]\s*["“]/i,
+];
+export const SPEECH_KIND = '사람 발화 인용';
+export const speechPath = (p) => /^\.atrium\//.test(String(p).replace(/\\/g, '/'));
+
+// 글 하나를 본다 → [{ line, kind, text }]. text는 찾은 값을 가린 줄. speech: 사람 발화 인용 꼴도 본다(.atrium/ 아래 파일)
+export function scanText(text, secrets, { speech = false } = {}) {
   const out = [];
   const rules = [...secrets, ...TOKENS, [HOME_PATH, '사용자 홈 경로']];
+  let fence = false;
   String(text).split(/\r?\n/).forEach((l, i) => {
     for (const [re, kind] of rules) {
       const m = l.match(re);
-      if (m) { out.push({ line: i + 1, kind, text: mask(l, m) }); break; }
+      if (m) { out.push({ line: i + 1, kind, text: mask(l, m) }); return; }
+    }
+    if (!speech) return;
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
+    if (fence) return;
+    const bare = l.replace(/`[^`]*`/g, (s) => ' '.repeat(s.length)); // 인라인 코드는 지운다(자리는 그대로)
+    for (const re of SPEECH) {
+      const m = bare.match(re);
+      if (m) { out.push({ line: i + 1, kind: SPEECH_KIND, text: mask(l, m) }); return; }
     }
   });
   return out;
@@ -122,7 +147,7 @@ function checkBlob(where, spec, path, secrets, problems) {
   if (size > 8 * MAX_BYTES) return;
   const buf = git(['cat-file', 'blob', spec], { buffer: true });
   if (isBinary(buf)) return;
-  for (const f of scanText(buf.toString('utf8'), secrets)) problems.push(`${where}${path}:${f.line}: ${f.kind}: ${f.text}`);
+  for (const f of scanText(buf.toString('utf8'), secrets, { speech: speechPath(path) })) problems.push(`${where}${path}:${f.line}: ${f.kind}: ${f.text}`);
 }
 
 function checkStaged(secrets) {

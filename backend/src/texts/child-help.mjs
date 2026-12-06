@@ -94,20 +94,22 @@ export const TEXTS = {
   atrium plan list · atrium plan new "<name>" · atrium plan [show] [--plan <name|number>]
       This repo's goal and milestone lanes (several per repo, each with a manager session). Without an instruction to change them, only read other people's lanes.
       Human items are item <code> "<text>" --who user (they show on the human's to-do list). Subwords and examples: atrium help plan
-  atrium know "<query>" [-k N] [--kind doc|log|record|review|code|db] [--before <time|commit>] [--self]
-      Work knowledge search (P364). Full-text search (trigram BM25; words of two letters or fewer as substrings) over this workspace's (repo's) undeleted sources (docs, docs/log, experiments and .atrium/records records, code comments, the board's task specs, done reports, decisions and to-do cards)
+  atrium know "<query>" [-k N] [--kind canon|doc|log|record|review|code|db] [--before <time|commit>] [--self]
+      Work knowledge search (P364). Full-text search (trigram BM25; words of two letters or fewer as substrings) over this workspace's (repo's) undeleted sources (canon in .atrium/ (BRIEF, ARCH, testing, topics), docs, .atrium/log, experiments and .atrium/records records, code comments, the board's task specs, done reports, decisions and to-do cards)
       returns the top N (default 5) locations (path:line-line or db:<table>/<row>), dates, unit numbers, kinds and short excerpts. The first line is the number of characters returned.
       Search once at the start for the parts you will touch, and again when stuck. Once you find the location, open only the files you need. Before handing work to a sub, search 1 to 3 times for the parts that work touches and write them in the instruction as hints. The first query builds the index; after that only changes are updated.
       --before leaves out sources created after that time (or commit) (sources changed after it are current text, marked "changed later"). Things from removed features are marked "retired", and superseded decisions "superseded → now: …" (declared in the repo's .atrium/know.json)
       One result is the section (heading boundaries) of one file where matching words cluster most, and L<line> before the excerpt is the matching line. Other matching sections of the same file are attached as "other sections", and other places with the same text (record copies and so on) as "same text".
       Your own unit's (session name, PNNN of the current task) work files, records, board tasks and done reports are text you already have, so they are left out. --self puts them in
+      Canon files are kept from being pushed out by records. A source cited by a topic file is tagged "→ in canon: <topic>:L<line>"; superseded or retired results are folded per replacement and moved back. The root .ignore and know.json "ignore" keep paths out
+  atrium know --for <path|word> [...]   Canon routing before searching: the .atrium/topics files whose scope line or the ARCH.md routing table covers those paths (globs) or words (partial match), with the first line of their current-standard section
   atrium know open <pointer> [--context n]   The source text (only indexed sources; quotes from human conversations are masked)
   atrium know unit <PNNN>       That unit's work files, records, reviews, board tasks (spec, done report), code comments and commits, regardless of rank
   atrium know build [--full]    Rebuild the index (--full from scratch) · atrium know --usage [--since <date|7d>]  usage summary (calls and characters per session and day)
   atrium guide                  This usage guide
   atrium guide merger           The merge merger's guide (P267: the session the board hands branch workers' merges to)
   atrium guide lane             How a lane manager runs a lane (write the contract, hand off, verify and pass, change, close, when the board wakes you)
-  atrium docs [init [--dir folder] [--only brief,arch,plan] | on [--dir folder] | off]
+  atrium docs [init [--only brief,arch,plan] | on | off]
       Doc check results (P257). init creates BRIEF, ARCH and PLAN templates in a repo with no living docs (existing files are not overwritten), writes budgets to .atrium/docs.json and turns the check on.
       on and off turn the check on and off. init, on and off are for the lead session only (P346)
   A PowerShell shell (Codex and others) may turn every non-zero exit code into 1. Judge the result by the first line of the output rather than the exit code
@@ -208,20 +210,22 @@ This command works only in sessions the board launched. There are no other board
   atrium plan list · atrium plan new "<이름>" · atrium plan [show] [--plan <이름|번호>]
       이 리포의 목표·마일스톤 레인(한 리포에 여럿, 레인마다 관리자 세션). 고치라는 지시가 없으면 남의 레인은 읽기만 한다.
       사람 몫 항목은 item <코드> "<글>" --who user(사람의 할 일 목록에 뜬다). 하위 낱말과 예: atrium help plan
-  atrium know "<물음>" [-k N] [--kind doc|log|record|review|code|db] [--before <시각|커밋>] [--self]
-      작업 지식 찾기(P364). 이 워크스페이스(리포)의 지우지 않은 원문(문서, docs/log·experiments·.atrium/records 기록, 코드 주석, 판의 일 spec·done 보고·결정·할 일 카드)을
+  atrium know "<물음>" [-k N] [--kind canon|doc|log|record|review|code|db] [--before <시각|커밋>] [--self]
+      작업 지식 찾기(P364). 이 워크스페이스(리포)의 지우지 않은 원문(.atrium/ 정본(BRIEF·ARCH·testing·topics), 문서, .atrium/log·experiments·.atrium/records 기록, 코드 주석, 판의 일 spec·done 보고·결정·할 일 카드)을
       전문 검색(trigram BM25, 두 글자 이하 낱말은 부분 문자열)해 상위 N개(기본 5)의 위치(경로:줄-줄 또는 db:<표>/<행>)·날짜·단위 번호·종류와 짧은 발췌를 돌려준다. 첫 줄은 돌려준 글자 수.
       시작할 때 건드릴 부분을 한 번 찾고 막히면 다시 찾는다. 위치를 찾으면 필요한 파일만 연다. 하위에게 맡기기 전에는 그 일이 건드릴 부분을 1~3번 찾아 지시의 힌트로 적는다. 처음 물을 때 색인을 짓고 그 뒤에는 바뀐 것만 고친다.
       --before는 그 시각(또는 커밋) 뒤에 생긴 원천을 뺀다(그 뒤에 고친 원천은 지금 글이라 "뒤에 바뀜" 표시). 걷어낸 기능의 것이면 "걷어냄", 대체된 결정이면 "대체됨 → 지금: …"(저장소의 .atrium/know.json 선언)
       결과 하나는 한 파일에서 맞은 낱말이 가장 몰린 절(제목 경계)이고, 발췌 앞 L<줄>은 맞은 줄이다. 같은 파일의 다른 맞은 절은 "다른 절", 같은 글의 다른 자리(기록 사본 등)는 "같은 글"로 붙는다.
       네 단위(세션 이름·지금 일의 PNNN)의 작업 파일·기록·판 일·done은 이미 가진 글이라 뺀다. --self면 넣는다
+      정본은 기록에 밀려 사라지지 않게 우대한다. topic 파일이 인용한 원천에는 "→ 정본 반영: <topic>:L<줄>"이 붙고, 대체·걷어냄 결과는 같은 대체끼리 접어 뒤로 미룬다. 루트 .ignore와 know.json "ignore"의 경로는 넣지 않는다
+  atrium know --for <경로|주제어> [...]   찾기 전 정본 라우팅: 그 경로(글로브)·주제어(부분 일치)를 관할하는 .atrium/topics 파일(관할 줄·ARCH.md 라우팅 표)과 "지금 기준" 첫 줄
   atrium know open <포인터> [--context n]   원문(색인에 든 원천만, 사람 대화 인용은 가림)
   atrium know unit <PNNN>       그 단위의 작업 파일·기록·검토·판 일(spec·done 보고)·코드 주석·커밋을 순위와 상관없이
   atrium know build [--full]    색인 다시 짓기(--full은 처음부터) · atrium know --usage [--since <날짜|7d>]  사용 집계(세션·날짜별 호출 수와 글자 수)
   atrium guide                  이 사용법
   atrium guide merger           병합 merger의 안내(P267: 보드가 브랜치 워커의 병합을 맡기는 세션)
   atrium guide lane             레인 관리자가 레인을 굴리는 법(계약 쓰기·맡기기·확인하고 통과·바꾸기·닫기·보드가 깨울 때)
-  atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]
+  atrium docs [init [--only brief,arch,plan] | on | off]
       문서 점검 결과(P257). init은 살아 있는 문서가 없는 저장소에 BRIEF·ARCH·PLAN 틀을 만들고(있는 파일은 덮지 않는다) .atrium/docs.json에 예산을 적어 점검을 켠다.
       on·off는 점검을 켜고 끈다. init·on·off는 지휘 세션만(P346)
   PowerShell 셸(Codex 등)은 0이 아닌 종료 코드를 모두 1로 바꿀 수 있다. 결과는 종료 코드보다 출력의 첫 줄 글로 판단한다

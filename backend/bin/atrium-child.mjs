@@ -17,19 +17,20 @@
 //       atrium item [--json] · atrium items [--json]   (P180: 지금 일, 네가 맡긴 일들)
 //       atrium log "<한 줄>" [--json] · atrium news [<이름>] [--all] [--json]   (P204: 동료 소식)
 //       atrium guide [merger | lane] [--json]   (P182: 자세한 사용법. P267: merger 안내. P504: 레인 관리자 안내)
-//       atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만)
+//       atrium docs [init [--only brief,arch,plan] | on | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만. K1: 문서 자리는 .atrium/ 하나, --dir은 따르지 않고 안내만)
 //       atrium ask "<질문>" [--option "<보기>"]… [--why "<맥락>"] [--no-wait | --wait] | --done <번호> | --list [--json]   (P284: 결정 카드. P295: 보내는 때)
 //       atrium todo "<할 일>" [--cmd "<명령>"]… [--check] [--later "<날짜 또는 조건>"] [--why "<맥락>"] [--tell] [--no-wait | --wait] | --done <번호> | --list [--json]   (P292: 사용자 몫. P295: 보내는 때)
 //       atrium revive <이름|ID> [--json] · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer] [--json]   (P360: 되살리기·갈라 열기, 사람이 시킬 때만)
 //       atrium plan [show|list|new|goal|metric|ms|focus|item|check|owner|status|import|export|log] … [--plan <이름|번호>] [--json]   (P304: 리포별 목표·마일스톤 레인. 사용법 atrium help plan)
 //       atrium answer <이름> <번호|"글"> [<번호|"글">]… [--json]   (P384: 하위의 질문 창에 답하기, 일 부모만)
 //       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--when "<명령>" [--shell bash|powershell|cmd] [--timeout 30s]] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약, P433: 조건 예약 --when)
-//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
+//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know --for <경로|주제어> [...] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { envVar, terminalSessionVar } from '../src/config.mjs';
 import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
+import { forTargets } from '../src/for-targets.mjs'; // k7: know --for 인자(git 뿌리 기준 상대 경로)
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
 import { PLAN_HELPS, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
@@ -43,7 +44,7 @@ const handOff = () => T('handOff');
 // 긴 사용법(atrium guide, help --long). P419: 언어별 두 벌(texts/child-help.mjs)
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
-const MULTI = new Set(['option', 'cmd', 'record', 'item']); // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
+const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for']); // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
 const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
@@ -220,6 +221,7 @@ async function main() {
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
     if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
+    if (x.resolved && x.resolved.unlisted) say(T('unlistedPassed', { model: x.resolved.model })); // K10
     else if (x.launcher) say(T('launcherRan', { launcher: x.launcher, gateway: x.gateway }));
     else if (x.inheritedGateway) say(T('inheritedGw', { gw: x.inheritedGateway }));
     if (x.head) say(T('head', { name: x.name, kind: x.kind, detached: !!x.head.detached }));
@@ -577,6 +579,11 @@ async function knowVerb() {
   const filtered = words.filter((w) => !/^-k\d+$/.test(w));
   let body;
   if (flags.usage) body = { action: 'usage', ...(flags.since ? { since: flags.since } : {}) };
+  else if (flags.for) { // k2: atrium know --for <경로|주제어> [...]: 정본 라우터. k7: 있는 경로는 이 기계의 git 뿌리 기준 상대 경로로 넘긴다(원격 리눅스 워커도 판이 그대로 쓴다)
+    const targets = forTargets([flags.for, filtered]);
+    if (!targets.length) fail(T('knowNoQ'), 2);
+    body = { action: 'route', targets };
+  }
   else if (filtered[0] === 'open' && filtered.length >= 2) body = { action: 'open', pointer: filtered.slice(1).join(' '), ...(flags.context != null ? { context: Number(flags.context) } : {}) };
   else if (filtered[0] === 'unit' && filtered.length === 2) body = { action: 'unit', unit: filtered[1] };
   else if (filtered[0] === 'build' && filtered.length === 1) body = { action: 'build', full: !!flags.full };

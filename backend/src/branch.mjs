@@ -921,7 +921,9 @@ export class Branch {
     const L = this.b.features && this.b.features.launchers;
     const lists = L && L.freshModelLists ? await L.freshModelLists() : L && L.modelLists ? L.modelLists() : {}; // P72: Codex 모델 목록(Codex 캐시). P192: AGY 목록은 잠깐 기다린다
     const harnessModels = Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.models]));
-    return { ...buildCatalog({ launchers, gateways: probed, harnessModels, lang }), hosts: probed };
+    // K10: 판의 Claude Code 세션이 지금 쓰는 모델 ID도 목록에 더한다(고정 목록이 낡아도 쓰는 모델은 보인다)
+    const claudeSeen = [...(this.b.sessions ? this.b.sessions.values() : [])].filter((s) => (s.kind || 'claude') === 'claude' && s.model).map((s) => s.model);
+    return { ...buildCatalog({ launchers, gateways: probed, harnessModels, claudeSeen, lang }), hosts: probed };
   }
   // atrium models: 띄울 수 있는 것과 그 명령
   async listModels(parent) {
@@ -957,13 +959,13 @@ export class Branch {
     }
     if (o.model) {
       const cat = await this.catalog(lang);
-      const r = resolveModel(String(o.model), cat, { kind: o.kind || null });
+      const r = resolveModel(String(o.model), cat, { kind: o.kind || null, lang });
       // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 --kind와 함께 준 이름을 그대로 넘긴다(-m)
       const fh = o.kind ? harnessOf(String(o.kind)) : null;
       if (!r.ok && fh && fh.freeModel && isModelName(String(o.model))) { const m = String(o.model); return { type: 'model', kind: fh.kind, model: m, args: ['-m', m], gateway: null, resolved: { from: m, how: 'as-is', source: 'harness', to: tb(lang, 'asIs', { label: fh.label, model: m, flag: fh.kind === 'omo' ? '--model' : '-m' }), launcher: null, model: m, gateway: null, command: `atrium child ${tb(lang, 'nameSlot')} --kind ${fh.kind} --model ${m}` } }; }
       if (!r.ok) throw this.modelError(String(o.model), r, cat, lang);
       const e = r.entry;
-      const resolved = { from: String(o.model), how: r.how, source: e.source, to: describeEntry(e, lang), launcher: e.launcher || null, model: e.model || null, gateway: e.gateway || null, command: e.command };
+      const resolved = { from: String(o.model), how: r.how, source: e.source, to: describeEntry(e, lang), launcher: e.launcher || null, model: e.model || null, gateway: e.gateway || null, command: e.command, ...(r.unlisted ? { unlisted: true } : {}) }; // K10: 목록 밖 Claude Code ID를 그대로 넘겼다
       if (e.source === 'launcher') {
         const l = this.findLauncher(e.launcherId);
         return { type: 'launcher', launcher: l, kind: e.kind, gateway: e.gateway, resolved };
@@ -1429,6 +1431,12 @@ export class Branch {
     }
     const st = this.machineStateWord(machine);
     if (st !== 'connected') throw apiError('unreachable', tb(lang, 'machineOffline', { name: machine, state: tb(lang, 'machineState.' + st) }));
+  }
+  // k11: 사람 명령 atrium spawn --machine(부모 없는 독립 세션). child --machine과 같은 검사와 글(꺼짐·모르는 기계·끊김·원격 경로)
+  humanMachineGate(machine, cwd, lang) {
+    this.machineGate(machine, lang);
+    const mg = this.b.machines;
+    if (!remotePath(cwd || '~', mg && mg.homeOf ? mg.homeOf(machine) : null)) throw apiError('bad_request', tb(lang, 'machineCwd', { name: machine, cwd: cwd || '~' }));
   }
   me(s) {
     const b = this.b;

@@ -3206,7 +3206,7 @@ export default {
     col: { project: '프로젝트', target: '병합할 브랜치', where: '병합하는 곳', push: '원격에 올리기', guide: '안내 파일', answer: '이 프로젝트' },
     where: { worktree: 'merger 워크트리', main: '주 체크아웃' },
     targetAuto: '맡긴 세션의 브랜치',
-    guidePh: '예: docs/merge.md',
+    guidePh: '예: CONTRIBUTING.md',
     answer: { on: '켬', off: '끔', ask: '물어봄', allOn: '켬(전체)', allOff: '끔(전체)' },
     problems: '{file}에 문제가 있어 기본값을 썼습니다: {list}',
     saved: '저장했습니다',

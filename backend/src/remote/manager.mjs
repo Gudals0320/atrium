@@ -19,7 +19,7 @@ import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
 import { agyLookupLine, parseAgyLookup, pickAgyConversation, PS_LINE, parsePs } from './remote-agy.mjs'; // P455: 원격 AGY 대화 ID·프로세스 표(읽기만)
-import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken } from './cli-remote.mjs'; // P449: 원격 node·atrium
+import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken, agyStatusLineOf } from './cli-remote.mjs'; // P449: 원격 node·atrium
 
 const META = 'remoteMachines';
 const REPOS_META = 'remoteMachineRepos'; // P450: 기계마다 저장소 대응 { 기계: [{ local, clone, links }] }
@@ -328,7 +328,7 @@ export class RemoteMachines extends EventEmitter {
   launchCtx(name) {
     const x = this.live.get(name);
     if (!this.on_ || !this.cli || !x || !x.info || !x.cli || x.cli.state !== 'ready') return null;
-    return { layout: cliLayout(x.info.home, this.session), port: x.cli.port };
+    return { layout: cliLayout(x.info.home, this.session), port: x.cli.port, home: x.info.home, agyStatusLine: agyStatusLineOf(x.info.agySettings) }; // k11: 원격 사용자 상태 줄(연결 때 읽은 것)
   }
   async writeToken(name, sessionId, token) {
     const m = this.get(name); const x = this.live.get(name);

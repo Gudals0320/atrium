@@ -29,6 +29,7 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     kind, // 에이전트 종류(claude, codex, …)
     hooked, // 판의 --settings hook이 붙은 세션인가(판이 띄운 Claude Code만)
     screenAsk: null, // hook이 없는 세션이 막혔을 때 화면 끝 { tail, at }
+    agyRest: null, // K12: blocked인 AGY 화면에 창이 없다(끝남으로 본다) { at }. blocked에서 벗어나면 지운다
     answerSource: null, // 'hook' | 'screen'(hook이 없는 세션은 턴이 끝날 때 화면 끝을 마지막 답으로 둔다)
     phase: 'starting', // starting → running. 터미널 서버가 다시 뜨거나 claude가 이어 갈 때 다시 starting
     launchedAt: now,
@@ -210,7 +211,7 @@ export function applyTermStatus(rt, status, now = Date.now(), extra = {}) {
   // P232(H18): 턴이 끝나면(쉼) 줄을 비우고, 다시 막히면 줄의 다음 질문이 기다리는 ask다
   if (status === 'idle' || status === 'done') rt.askQueue = null;
   if (status === 'blocked') nextAsk(rt);
-  if (status !== 'blocked') { rt.trustScreen = null; rt.screenAsk = null; rt.worktreeExit = null; }
+  if (status !== 'blocked') { rt.trustScreen = null; rt.screenAsk = null; rt.worktreeExit = null; rt.agyRest = null; }
   // hook이 없는 세션의 턴은 터미널 상태로 센다(검토 대기 표시에 쓴다)
   if (rt.hooked === false && status === 'working' && prev !== 'working') rt.turn = { startedAt: now, endedAt: null };
   if (status === 'working') rt.turnError = null; // P383: 새 턴이 돈다(실패한 턴 표시를 내린다)
@@ -227,6 +228,18 @@ export function applyTermStatus(rt, status, now = Date.now(), extra = {}) {
   } else if (status !== 'working' && status !== 'blocked') rt.workSince = null;
   if (!turnless && (prev === 'working' || (rt.hooked === false && prev === 'blocked')) && (status === 'idle' || status === 'done') && !rt.turn.endedAt && rt.turn.startedAt) rt.turn.endedAt = now;
   return prev;
+}
+
+// K12: AGY가 blocked를 냈는데 화면에 사람이 답할 창이 없다(screen.mjs agyRestingBlocked를 두 번 읽어 확인) → 끝남으로 본다.
+//   Claude Code가 글로 묻고 턴을 끝낼 때와 같은 취급이다: 턴 끝(검토 대기)과 일 구간 끝을 적고, 기다리던 화면 질문은 지운다.
+//   신뢰 질문(trustScreen)이 보인 세션은 그대로 둔다. 바뀌면 true
+export function applyAgyRest(rt, now = Date.now()) {
+  if (!rt || rt.kind !== 'agy' || rt.hooked !== false || rt.term.status !== 'blocked' || rt.trustScreen || rt.agyRest) return false;
+  rt.agyRest = { at: now };
+  rt.screenAsk = null;
+  if (rt.turn.startedAt && !rt.turn.endedAt) rt.turn.endedAt = now;
+  if (rt.workSince != null) { rt.lastWork = { since: rt.workSince, endedAt: now, turnless: false }; rt.workSince = null; }
+  return true;
 }
 
 // 터미널이 패널에서 에이전트를 다시 찾음(처음 띄울 때, 서버 재시작 뒤 이어 갈 때)
@@ -361,6 +374,7 @@ export function deriveState(rt) {
     if (s === 'blocked') {
       if ((rt.kind === 'claude' || rt.kind === 'agy' || rt.kind === 'codex') && rt.trustScreen) return { state: 'trust_wait', confirmedByScreen: true }; // P192: AGY 신뢰 질문. P208: Codex
       if (boardClosing(rt)) return closingState(rt);
+      if (rt.kind === 'agy' && rt.agyRest) return { state: 'ready', estimate: 'term blocked, no dialog on screen' }; // K12: 질문 없이 blocked로 끝난 AGY(화면에 창 없음, 두 번 읽어 확인)
       if (rt.kind === 'claude' && rt.worktreeExit) return { state: 'waiting', ask: worktreeExitAsk(rt.worktreeExit) };
       if (rt.recordAsk) return { state: 'waiting', ask: rt.recordAsk }; // P381: 기록에서 읽은 질문(본문·선택지). 못 읽으면 아래 화면 끝
       return { state: 'waiting', ask: { kind: 'screen', tail: rt.screenAsk ? rt.screenAsk.tail : null, since: rt.screenAsk ? rt.screenAsk.at : h.at } };

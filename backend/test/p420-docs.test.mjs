@@ -1,5 +1,6 @@
 // P420 시험(영어 전환 U4, 문서 점검·일 기록·동료 소식): 글은 받는 쪽 언어로.
 // - 한국어(세션 lang ko, 판 언어 ko, 기본값)는 전환 전 글과 한 글자도 같다(fixtures/p420-before의 옛 모듈과 견준다).
+//   K1(문서 자리 .atrium/, 뿌리·CLAUDE.md 불간섭, topics/ 점검)로 일부러 바뀐 글(규칙 묶음·문서 시작 알림·init 줄)은 옛 모듈과 견주지 않고 새 글을 직접 본다.
 // - 영어(세션 lang en, 판 언어 en)는 한글이 없고 명령·플래그·자리표는 그대로다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,15 +26,15 @@ const g = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', '
 const put = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
 const PLAN_BAD = { ko: '# 계획\n\n## 지금: 일 하나\n- a 끝남 (P12)\n\n## 메모\n- x\n\n## 잡담\n', en: '# Plan\n\n## Now: one\n- a (P12) (P13)\n\n## Notes\n- x\n\n## Chat\n' };
 const BRIEF_LONG = { ko: '# 개요\n\n| 정한 것 | 까닭 |\n|---|---|\n| ' + '긴 행 '.repeat(200) + ' |\n', en: '# Brief\n\n| Decision | Reason |\n|---|---|\n| ' + 'long row '.repeat(100) + ' |\n' };
-// 모든 문제(예산·합계·꼴 셋·PLAN 셋·BRIEF 행·커짐)가 나는 저장소. lang: 문서 내용의 말(en이면 문제 글에 실리는 인용도 영어)
+// 모든 문제(예산·합계·꼴 둘·PLAN 셋·BRIEF 행·커짐)가 나는 저장소. lang: 문서 내용의 말(en이면 문제 글에 실리는 인용도 영어)
 function badRepo(lang = 'ko') {
   const root = tmp();
   g(root, 'init', '-q');
-  put(root, 'README.md', '# Read me\n'); put(root, 'CLAUDE.md', '# Rules\n');
-  put(root, 'docs/BRIEF.md', BRIEF_LONG[lang]); put(root, 'docs/ARCH.md', '# Arch\n'); put(root, 'docs/PLAN.md', PLAN_BAD[lang]);
+  put(root, 'README.md', '# Read me\n');
+  put(root, '.atrium/BRIEF.md', BRIEF_LONG[lang]); put(root, '.atrium/ARCH.md', '# Arch\n'); put(root, '.atrium/PLAN.md', PLAN_BAD[lang]);
   g(root, 'add', '-A'); g(root, 'commit', '-q', '-m', 'x');
-  put(root, 'docs/ARCH.md', '# Arch\n' + (lang === 'ko' ? '덧붙인 문단. ' : 'Appended text. ').repeat(300));
-  put(root, 'NOTES.md', '꼴 밖'); put(root, 'docs/extra.md', '꼴 밖'); put(root, 'docs/drafts/y.md', '꼴 밖');
+  put(root, '.atrium/ARCH.md', '# Arch\n' + (lang === 'ko' ? '덧붙인 문단. ' : 'Appended text. ').repeat(300));
+  put(root, 'NOTES.md', '사용자 영역(K1: 보지 않는다)'); put(root, '.atrium/extra.md', '꼴 밖'); put(root, '.atrium/drafts/y.md', '꼴 밖');
   put(root, '.atrium/docs.json', JSON.stringify({ budgets: { 'ARCH.md': 1000 }, total: 2000 }));
   return root;
 }
@@ -42,41 +43,37 @@ test('P420 사전: en에 한글 없음, ko 열쇠는 en에도(docs·records)', (
   assert.deepEqual([...textProblems(DOCS_TEXTS, 'docs'), ...textProblems(REC_TEXTS, 'records')], []);
 });
 
-test('P420 문서 점검 ko 불변식: 문제 글·한 줄 경고·결과 줄·규칙·알림 줄이 전환 전과 같다', async () => {
+test('P420 문서 점검 ko 불변식: 문제 글·한 줄 경고·설정 오류·상수가 전환 전과 같다(K1로 바뀐 것은 새 글을 직접 본다)', async () => {
   const root = badRepo();
-  const [n, o] = [await NEW.checkDocs(root), await OLD.checkDocs(root)];
-  assert.deepEqual(n.problems.map((p) => p.code).sort(), ['brief_row', 'budget', 'growth', 'plan_done', 'plan_missing', 'plan_sections', 'shape', 'shape', 'shape', 'total']);
-  assert.deepEqual(n.problems.map((p) => [p.code, p.file, p.text, p.short]), o.problems.map((p) => [p.code, p.file, p.text, p.short]));
-  assert.equal(NEW.warnLine(n), OLD.warnLine(o));
-  assert.equal(NEW.warnLine(n, 'ko'), OLD.warnLine(o));
-  assert.deepEqual(NEW.reportLines(n), OLD.reportLines(o));
-  assert.deepEqual(NEW.reportLines(NEW.localizeDocs(n, 'ko'), 'ko'), OLD.reportLines(o));
+  const n = await NEW.checkDocs(root);
+  assert.deepEqual(n.problems.map((p) => p.code).sort(), ['brief_row', 'budget', 'growth', 'plan_done', 'plan_missing', 'plan_sections', 'shape', 'shape', 'total']);
+  // 옛 모듈을 같은 자리(.atrium)·같은 폴더 목록으로 돌리면, 뿌리 꼴(K1에서 걷음)만 빼고 글이 같다
+  const oc = { ...OLD.loadDocConfig(root).config, dir: '.atrium', docsDirs: [...NEW.DOC_DEFAULTS.docsDirs] };
+  const o = await OLD.checkDocs(root, { config: oc });
+  const oldP = o.problems.filter((p) => p.file !== 'NOTES.md');
+  assert.equal(o.problems.length - oldP.length, 1, '옛 점검은 뿌리 NOTES.md를 꼴 밖으로 봤다');
+  assert.deepEqual(n.problems.map((p) => [p.code, p.file, p.text, p.short]), oldP.map((p) => [p.code, p.file, p.text, p.short]));
+  assert.equal(NEW.warnLine(n), OLD.warnLine({ problems: oldP }));
+  assert.equal(NEW.warnLine(n, 'ko'), OLD.warnLine({ problems: oldP }));
+  assert.deepEqual(NEW.reportLines(NEW.localizeDocs(n, 'ko'), 'ko'), NEW.reportLines(n));
   // 꺼짐·설정 못 읽음
-  const off = tmp();
-  assert.deepEqual(NEW.reportLines(await NEW.checkDocs(off)), OLD.reportLines(await OLD.checkDocs(off)));
+  assert.deepEqual(NEW.reportLines(await NEW.checkDocs(tmp())), ['문서 점검: 꺼짐(.atrium/에 BRIEF·ARCH·PLAN이 없거나 .atrium/docs.json의 off)']);
   const broken = badRepo(); put(broken, '.atrium/docs.json', '{ 깨짐');
   const [bn, bo] = [await NEW.checkDocs(broken), await OLD.checkDocs(broken)];
-  assert.equal(bn.note, bo.note); assert.deepEqual(NEW.reportLines(bn), OLD.reportLines(bo));
+  assert.equal(bn.note, bo.note);
   assert.equal(NEW.loadDocConfig(broken).note, OLD.loadDocConfig(broken).note);
-  // 상수와 규칙
-  for (const k of ['DOC_DONE_LINE', 'DOC_START_LINE', 'SHAPE_TAIL', 'DOC_FIX_WHEN']) assert.equal(NEW[k], OLD[k], k);
-  assert.deepEqual(NEW.INIT_NEXT, OLD.INIT_NEXT);
-  for (const d of ['docs', '.', 'notes']) {
-    assert.equal(NEW.docRules(d), OLD.docRules(d)); assert.equal(NEW.docRules(d, 'ko'), OLD.docRules(d));
-    assert.equal(NEW.workerTail(d, 'ko'), OLD.workerTail(d));
-  }
-  assert.equal(NEW.docStartLine('ko'), OLD.DOC_START_LINE); assert.equal(NEW.docDoneLine('ko'), OLD.DOC_DONE_LINE);
-  // init 줄과 오류
-  const [a, b] = [tmp(), tmp()];
-  for (const d of [a, b]) g(d, 'init', '-q');
-  const ni = NEW.initDocs(a, { lang: 'ko' }); const oi = OLD.initDocs(b, { lang: 'ko' });
-  assert.deepEqual(ni.lines, oi.lines); assert.deepEqual(ni.next, oi.next);
-  const ni2 = NEW.initDocs(a, { lang: 'ko' }); const oi2 = OLD.initDocs(b, { lang: 'ko' });
-  assert.deepEqual(ni2.lines, oi2.lines, '건너뛴 파일');
+  // 상수와 규칙(K1로 바뀌지 않은 것)
+  for (const k of ['SHAPE_TAIL', 'DOC_FIX_WHEN']) assert.equal(NEW[k], OLD[k], k);
+  // K3: 일 머리 한 마디(관할 정본부터·워크트리 자리·대조표)와 done 한 줄(주제 정본)은 바뀌었다(p257이 내용을 본다)
+  for (const d of ['docs', '.', 'notes', '.atrium']) assert.ok(NEW.workerTail(d, 'ko').includes('는 고치지 않고 바꿀 사실과 근거를 done 보고'), d);
+  assert.equal(NEW.docDoneLine('ko'), NEW.DOC_DONE_LINE);
+  assert.equal(NEW.docRules(), NEW.docRules('.atrium', 'ko'));
+  assert.ok(NEW.docRules().startsWith('[Atrium] 문서 규칙(.atrium/): '));
+  // init 오류
+  const a = tmp(); const b = tmp();
   const msg = (fn) => { try { fn(); } catch (e) { return [e.code, e.message]; } return null; };
   assert.deepEqual(msg(() => NEW.parseOnly('readme')), msg(() => OLD.parseOnly('readme')));
   assert.deepEqual(msg(() => NEW.parseOnly(',')), msg(() => OLD.parseOnly(',')));
-  assert.deepEqual(msg(() => NEW.normDocDir('../x')), msg(() => OLD.normDocDir('../x')));
   assert.deepEqual(msg(() => NEW.initDocs(path.join(a, 'none'), { msgLang: 'ko' })), msg(() => OLD.initDocs(path.join(b, 'none'))));
   const bc = tmp(); put(bc, '.atrium/docs.json', '{ x');
   assert.deepEqual(msg(() => NEW.initDocs(bc, { lang: 'ko' })), msg(() => OLD.initDocs(bc, { lang: 'ko' })));
@@ -87,7 +84,7 @@ test('P420 문서 점검 en: 문제·경고·결과 줄·규칙·알림이 영�
   const en = await NEW.checkDocs(root, { lang: 'en' });
   for (const p of en.problems) { noKo(p.text, p.code); noKo(p.short, p.code); }
   assert.match(en.problems.find((p) => p.code === 'plan_missing').text, /missing section\(s\): Next, Open decisions/);
-  assert.match(en.problems.find((p) => p.code === 'growth').text, /docs\/ARCH\.md grew by [\d,]+ chars since HEAD/);
+  assert.match(en.problems.find((p) => p.code === 'growth').text, /\.atrium\/ARCH\.md grew by [\d,]+ chars since HEAD/);
   // 한 번 돈 한국어 결과를 영어로 다시 짓기(판은 워크스페이스마다 한 번 점검하고 받는 세션마다 언어를 고른다)
   const ko = await NEW.checkDocs(root);
   assert.deepEqual(NEW.localizeDocs(ko, 'en').problems.map((p) => [p.text, p.short]), en.problems.map((p) => [p.text, p.short]));
@@ -99,32 +96,33 @@ test('P420 문서 점검 en: 문제·경고·결과 줄·규칙·알림이 영�
   assert.match(two, / and 1 more\. Details: atrium docs$/);
   const lines = NEW.reportLines(ko, 'en');
   noKo(lines.join('\n'), 'reportLines');
-  assert.match(lines[0], /^Docs check: docs\/, config \.atrium\/docs\.json$/);
+  assert.match(lines[0], /^Docs check: \.atrium\/, config \.atrium\/docs\.json$/);
   assert.ok(lines.some((l) => /^  Total +[\d,]+ \/ +[\d,]+  over$/.test(l)));
-  assert.match(NEW.reportLines(await NEW.checkDocs(tmp()), 'en')[0], /^Docs check: off \(no BRIEF, ARCH or PLAN in docs\/, or off in \.atrium\/docs\.json\)$/);
+  assert.match(NEW.reportLines(await NEW.checkDocs(tmp()), 'en')[0], /^Docs check: off \(no BRIEF, ARCH or PLAN in \.atrium\/, or off in \.atrium\/docs\.json\)$/);
   const broken = badRepo('en'); put(broken, '.atrium/docs.json', '{ x');
   assert.match(NEW.reportLines(await NEW.checkDocs(broken), 'en').join('\n'), /config: Could not read \.atrium\/docs\.json: /);
   // 규칙·한 줄·일 머리 한 마디·문서 시작 알림
-  for (const [k, s] of [['rules', NEW.docRules('docs', 'en')], ['rulesRoot', NEW.docRules('.', 'en')], ['done', NEW.docDoneLine('en')], ['tail', NEW.workerTail('docs', 'en')], ['tailRoot', NEW.workerTail('.', 'en')], ['start', NEW.docStartLine('en')]]) noKo(s, k);
-  const rules = NEW.docRules('docs', 'en');
-  assert.ok(rules.startsWith('[Atrium] Doc rules (docs/): ') && !rules.includes('\n') && rules.length <= 2000);
-  for (const w of ['docs/BRIEF.md', 'docs/ARCH.md', 'docs/PLAN.md', 'Now / Next / Open decisions', 'merged', 'ARCH or PLAN']) assert.ok(rules.includes(w), w);
+  for (const [k, s] of [['rules', NEW.docRules('.atrium', 'en')], ['rulesRoot', NEW.docRules('.', 'en')], ['done', NEW.docDoneLine('en')], ['tail', NEW.workerTail('.atrium', 'en')], ['tailRoot', NEW.workerTail('.', 'en')], ['start', NEW.docStartLine('en')]]) noKo(s, k);
+  const rules = NEW.docRules('.atrium', 'en');
+  assert.ok(rules.startsWith('[Atrium] Doc rules (.atrium/): ') && !rules.includes('\n') && rules.length <= 2000);
+  for (const w of ['.atrium/BRIEF.md', '.atrium/ARCH.md', '.atrium/PLAN.md', '.atrium/topics/<topic>.md', 'topic routing table', '8,000 chars', 'Now / Next / Open decisions', 'merged', 'ARCH, PLAN or a topic doc', 'sentence by sentence', 'superseded', 'retired', 'two sub-topic files', "Person's words", "Lead's reading"]) assert.ok(rules.includes(w), w); // K3
   assert.ok(NEW.docDoneLine('en').startsWith('[Atrium] ') && NEW.docDoneLine('en').length < 200);
   const st = NEW.docStartLine('en');
   assert.ok(st.startsWith('[Atrium] ') && st.length < 250, String(st.length)); // ko 상한은 220(p346), 영어는 더 길다(242자)
-  for (const w of ['atrium docs init', 'BRIEF', 'ARCH', 'PLAN', 'CLAUDE.md', 'atrium docs off']) assert.ok(st.includes(w), w);
+  for (const w of ['atrium docs init', '.atrium/', 'BRIEF', 'ARCH', 'PLAN', 'atrium docs off']) assert.ok(st.includes(w), w);
 });
 
 test('P420 docs init: 틀은 lang(판 언어), 줄·다음 할 일·오류는 msgLang(읽는 쪽)', () => {
   const a = tmp(); g(a, 'init', '-q');
   const r = NEW.initDocs(a, { lang: 'ko', msgLang: 'en' });
-  assert.equal(r.lang, 'ko'); assert.ok(fs.readFileSync(path.join(a, 'docs', 'PLAN.md'), 'utf8').includes('## 열린 결정'));
+  assert.equal(r.lang, 'ko'); assert.ok(fs.readFileSync(path.join(a, '.atrium', 'PLAN.md'), 'utf8').includes('## 열린 결정'));
   noKo(r.lines.join('\n'), 'init lines'); noKo(r.next.join('\n'), 'next');
-  assert.match(r.lines[0], /^Docs started \(docs\/, ko templates\): created docs\/BRIEF\.md, docs\/ARCH\.md, docs\/PLAN\.md; skipped \(already there, not overwritten\) none\.$/);
+  assert.match(r.lines[0], /^Docs started \(\.atrium\/, ko templates\): created \.atrium\/BRIEF\.md, \.atrium\/ARCH\.md, \.atrium\/PLAN\.md; skipped \(already there, not overwritten\) none\.$/);
   assert.ok(r.lines.join('\n').includes('--record') && r.lines.join('\n').includes('atrium plan'));
   const k = NEW.initDocs(tmp(), { lang: 'en', msgLang: 'ko' });
-  assert.ok(k.lines[0].startsWith('문서 시작(docs/, en 틀)'));
-  assert.throws(() => NEW.initDocs(tmp(), { dir: '../out' }), (e) => e.code === 'bad_request' && /relative path/.test(e.message) && !HANGUL.test(e.message));
+  assert.ok(k.lines[0].startsWith('문서 시작(.atrium/, en 틀)'));
+  const d = NEW.initDocs(tmp(), { dir: 'docs', msgLang: 'en' });
+  assert.equal(d.lines[0], 'Docs live in .atrium/; "docs" is not followed.'); assert.deepEqual(d.created, ['.atrium/BRIEF.md', '.atrium/ARCH.md', '.atrium/PLAN.md']);
   assert.throws(() => NEW.parseOnly('readme', 'en'), (e) => e.message === '--only takes brief, arch or plan (comma-separated): readme');
   assert.throws(() => NEW.initDocs(path.join(tmp(), 'none'), { msgLang: 'en' }), (e) => e.code === 'not_found' && !HANGUL.test(e.message));
 });
@@ -145,24 +143,24 @@ test('P420 DocWatch: 경고·규칙·한 줄·일 머리 한 마디·atrium docs
   const w = new DocWatch(b, { relIndex: () => ({ workParentOf: () => null }) });
   const en = sess('lead-en', 'en'); const ko = sess('lead-ko', 'ko'); const old = sess('lead-old');
   // done 알림 꼬리: 처음은 규칙 묶음, 그 뒤 한 줄
-  assert.deepEqual(w.doneLines(en), [NEW.docRules('docs', 'en')]);
+  assert.deepEqual(w.doneLines(en), [NEW.docRules('.atrium', 'en')]);
   assert.deepEqual(w.doneLines(en), [NEW.docDoneLine('en')]);
-  assert.deepEqual(w.doneLines(ko), [OLD.docRules('docs')]);
-  assert.deepEqual(w.doneLines(old), [OLD.docRules('docs')], '값 없는 판 세션(P416 전)은 ko');
+  assert.deepEqual(w.doneLines(ko), [NEW.docRules('.atrium', 'ko')]);
+  assert.deepEqual(w.doneLines(old), [NEW.docRules('.atrium', 'ko')], '값 없는 판 세션(P416 전)은 ko');
   // 전달 끝 경고(점검 뒤)
   await w.runFor(en, root, { force: true }); await w.runFor(ko, root, { force: true });
   const enLine = w.pending.get(en.sessionId); const koLine = w.pending.get(ko.sessionId);
   assert.ok(enLine.startsWith('[Atrium] Docs check (not blocking): ')); noKo(enLine, 'warn en');
-  assert.equal(koLine, OLD.warnLine(await OLD.checkDocs(root)));
+  assert.equal(koLine, NEW.warnLine(await NEW.checkDocs(root), 'ko')); assert.ok(koLine.startsWith('[Atrium] 문서 점검(막지 않는다): '));
   // 일 머리 셋째 줄 끝
-  assert.equal(w.headerTail(sess('w1', 'en')), NEW.workerTail('docs', 'en'));
-  assert.equal(w.headerTail(sess('w1', 'ko')), OLD.workerTail('docs'));
+  assert.equal(w.headerTail(sess('w1', 'en')), NEW.workerTail('.atrium', 'en'));
+  assert.equal(w.headerTail(sess('w1', 'ko')), NEW.workerTail('.atrium', 'ko')); // K3: 글은 바뀌었다(p257)
   // atrium docs(부른 세션의 언어): 결과 줄, 지휘 세션 줄, 문제 글
   const ve = await w.verb(en, {});
   noKo(ve.lines.join('\n'), 'verb en'); ve.problems.forEach((p) => noKo(p.text, 'problem'));
   assert.equal(ve.lines.at(-1), 'You are the lead session of this workspace: fix the wrong sentences (after that code is merged).');
   const vk = await w.verb(ko, {});
-  assert.deepEqual(vk.lines.slice(0, -1), OLD.reportLines(await OLD.checkDocs(root)));
+  assert.deepEqual(vk.lines.slice(0, -1), NEW.reportLines(await NEW.checkDocs(root)));
   assert.equal(vk.lines.at(-1), '너는 이 워크스페이스의 지휘 세션이다: 틀린 문장을 고친다(그 코드가 합쳐진 뒤).');
   const worker = sess('w9', 'en');
   assert.match((await w.verb(worker, {})).lines.at(-1), /^You are not the lead session: /);
@@ -171,15 +169,15 @@ test('P420 DocWatch: 경고·규칙·한 줄·일 머리 한 마디·atrium docs
   await assert.rejects(w.verb(sess('w9', 'ko'), { action: 'init' }), (e) => e.code === 'not_lead' && e.message.startsWith('문서 시작·켜기·끄기는 지휘 세션만 한다.'));
   await assert.rejects(w.verb(en, { action: 'zap' }), (e) => e.message === 'Unknown docs word: zap. atrium docs [init|on|off]');
   assert.deepEqual((await w.verb(en, { action: 'off' })).lines, ['Docs check turned off (.atrium/docs.json off). To turn it back on: atrium docs on']);
-  assert.deepEqual((await w.verb(ko, { action: 'on' })).lines, ['문서 점검을 켰다(.atrium/docs.json, 문서 자리 docs/).']);
-  assert.deepEqual((await w.verb(en, { action: 'on' })).lines, ['Docs check turned on (.atrium/docs.json, docs folder docs/).']);
+  assert.deepEqual((await w.verb(ko, { action: 'on' })).lines, ['문서 점검을 켰다(.atrium/docs.json, 문서 자리 .atrium/).']);
+  assert.deepEqual((await w.verb(en, { action: 'on' })).lines, ['Docs check turned on (.atrium/docs.json, docs folder .atrium/).']);
   const nows = new DocWatch({ ...b, store: { ...b.store, getWorkspace: () => null } }, null);
   await assert.rejects(nows.verb(en, {}), (e) => e.code === 'no_workspace' && e.message === "The board does not know this session's workspace.");
   await assert.rejects(nows.verb(ko, {}), (e) => e.message === '이 세션의 워크스페이스를 모른다.');
 });
 
 test('P420 DocWatch: 문서 시작 알림은 맡긴 지휘 세션의 언어, init 틀은 판 언어·줄은 부른 세션의 언어', async () => {
-  for (const [lang, want] of [['en', NEW.docStartLine('en')], ['ko', OLD.DOC_START_LINE], [null, OLD.DOC_START_LINE]]) {
+  for (const [lang, want] of [['en', NEW.docStartLine('en')], ['ko', NEW.docStartLine('ko')], [null, NEW.DOC_START_LINE]]) {
     const root = tmp(); g(root, 'init', '-q');
     const b = fakeBoard(root, 'en');
     const w = new DocWatch(b, { relIndex: () => ({ workParentOf: () => null }), workChildren: () => [1] });
@@ -192,7 +190,7 @@ test('P420 DocWatch: 문서 시작 알림은 맡긴 지휘 세션의 언어, ini
   const w = new DocWatch(b, { relIndex: () => ({ workParentOf: () => null }) });
   const r = await w.verb(sess('lead', 'en'), { action: 'init' });
   assert.equal(r.lang, 'ko', '틀은 판 언어'); noKo(r.lines.join('\n'), 'init lines en');
-  assert.ok(fs.readFileSync(path.join(root, 'docs', 'PLAN.md'), 'utf8').includes('## 지금'));
+  assert.ok(fs.readFileSync(path.join(root, '.atrium', 'PLAN.md'), 'utf8').includes('## 지금'));
 });
 
 test('P420 판 API docs.*: 창·사람에게 가는 오류와 결과 줄은 판 언어', async () => {
@@ -205,7 +203,7 @@ test('P420 판 API docs.*: 창·사람에게 가는 오류와 결과 줄은 판 
     await assert.rejects(h2['docs.status']({}), (e) => e.code === 'not_found' && e.message === unknown);
     const st = await h['docs.status']({});
     if (lang === 'en') { noKo(st.lines.join('\n'), 'status'); st.problems.forEach((p) => noKo(p.text)); }
-    else assert.deepEqual(st.lines, OLD.reportLines(await OLD.checkDocs(root)));
+    else assert.deepEqual(st.lines, NEW.reportLines(await NEW.checkDocs(root)));
   }
 });
 

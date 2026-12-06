@@ -7,6 +7,11 @@ const list = (v) => [].concat(v ?? []);
 // PLAN 세 절 이름(절 코드 → 이름)
 const PLAN_KO = { now: '지금', next: '다음', open: '열린 결정' };
 const PLAN_EN = { now: 'Now', next: 'Next', open: 'Open decisions' };
+// K1 주제 문서 꼴에서 빠진 것, 깨진 포인터의 까닭
+const TOPIC_MISS_KO = { title: '첫 줄 # 제목 없음', scope: '관할: 줄 없음' };
+const TOPIC_MISS_EN = { title: 'no "# title" first line', scope: 'no Scope: line' };
+const STALE_KO = { missing: '없는 파일', range: '줄 범위 밖', superseded: 'know.json이 대체됨으로 선언', retired: 'know.json이 걷은 기능' };
+const STALE_EN = { missing: 'no such file', range: 'line range past the end', superseded: 'declared superseded in know.json', retired: 'a retired feature in know.json' };
 
 export const TEXTS = {
   en: {
@@ -15,8 +20,6 @@ export const TEXTS = {
     'p.budget.short': ({ name, chars, budget }) => `${name} ${fmt(chars)} > ${fmt(budget)} chars`,
     'p.total': ({ chars, budget }) => `Living docs total ${fmt(chars)} chars, budget ${fmt(budget)}. Shorten them; do not move the text elsewhere`,
     'p.total.short': ({ chars, budget }) => `total ${fmt(chars)} > ${fmt(budget)} chars`,
-    'p.shapeRoot': ({ rel }) => `Markdown not allowed at the root: ${rel}. If it is a work result (research, audit, proposal, handover), keep it outside git in .atrium/records/ (atrium done --record)`,
-    'p.shapeRoot.short': ({ rel }) => `${rel} not allowed`,
     'p.shapeTop': ({ place, rel, allow }) => `Doc not allowed directly under ${place}: ${rel}. The only docs are ${allow} (work results go outside git in .atrium/records/, atrium done --record)`,
     'p.shapeTop.short': ({ rel }) => `${rel} not allowed`,
     'p.shapeDir': ({ place, folder, rel, dirs }) => `Folder not allowed under ${place}: ${folder}/ (${rel}). The only folders are ${dirs} (work results go in .atrium/records/)`,
@@ -32,22 +35,45 @@ export const TEXTS = {
     'p.growth': ({ shown, g, slack }) => `${shown} grew by ${fmt(g)} chars since HEAD (allowed +${fmt(slack)}). Rewrite the wrong sentences instead of appending`,
     'p.growth.short': ({ name, g }) => `${name} +${fmt(g)} since HEAD`,
     'note.badConfig': ({ file, error }) => `Could not read ${file}: ${error}`,
+    'note.dirMoved': ({ file, dir }) => `Docs live in .atrium/: the dir "${dir}" in ${file} is no longer followed (remove it; move the docs into .atrium/)`,
+    // ---- K1: topics/ 주제 정본 ----
+    'p.topicBudget': ({ shown, chars, budget }) => `${shown}: ${fmt(chars)} chars, topic doc limit ${fmt(budget)}. Do not delete facts: split it into two sub-topic files and add both to the ARCH.md topic routing table`,
+    'p.topicBudget.short': ({ name, chars, budget }) => `topic ${name} ${fmt(chars)} > ${fmt(budget)} chars`,
+    'p.topicShape': ({ shown, miss, heads }) => `${shown} is not in topic form (${[...list(miss).map((m) => TOPIC_MISS_EN[m] || m), ...(heads ? ['sections: ' + (list(heads).length ? list(heads).join(' · ') : 'none')] : [])].join('; ')}). Line 1 "# <title>", next line "Scope: <paths, words>", then exactly ## Current baseline · ## Invariants and pitfalls · ## Source entry points (or the Korean forms)`,
+    'p.topicShape.short': ({ name }) => `topic ${name} not in form`,
+    'p.orphanTopic': ({ shown }) => `${shown} is not linked from ARCH.md (topic routing table). Add a row with a link, or delete it if it is not needed`,
+    'p.orphanTopic.short': ({ name }) => `topic ${name} not routed`,
+    'p.stalePointer': ({ shown, n, sample, why, line }) => `${shown}: ${n} broken evidence pointer(s) (e.g. line ${line} \`${sample}\`: ${STALE_EN[why] || why}). Point to where it is now, or follow the know.json declaration`,
+    'p.stalePointer.short': ({ name, n }) => `topic ${name}: ${n} stale pointer(s)`,
+    'p.lostEvidence': ({ shown, n, sample }) => `${shown}: ${n} evidence pointer(s) in HEAD are gone without a superseded/retired declaration in .atrium/know.json (e.g. \`${sample}\`). Put them back or declare them`,
+    'p.lostEvidence.short': ({ name, n }) => `topic ${name}: ${n} pointer(s) lost`,
+    'p.uncoveredPaths': ({ n, total, sample }) => `${n} of ${total} source files fall under no topic's scope (e.g. ${[].concat(sample || []).join(', ')}). Add them to a topic's Scope: line or the ARCH routing table (.atrium/docs.json coverage.dirs narrows the folders checked)`,
+    'p.uncoveredPaths.short': ({ n }) => `${n} source file(s) under no topic`,
     // ---- 한 줄 경고(전달 끝) ----
     'warn.line': ({ head, more }) => `${BOARD_PREFIX} Docs check (not blocking): ${head}${more}. Details: atrium docs`,
     'warn.more': ({ n }) => ` and ${n} more`,
     'warn.shapeTail': '. Work results go in `.atrium/records/` (atrium done --record)',
     // ---- 짧은 규칙(done 알림 끝, 일 머리) ----
     'rule.fixWhen': 'The lead session edits the docs after the code that changed them is merged',
-    'rule.doneLine': `${BOARD_PREFIX} Docs: if this report differs from ARCH or PLAN, fix the wrong sentences (rewrite, do not append; after the code is merged).`,
+    'rule.doneLine': `${BOARD_PREFIX} Docs: if this report differs from ARCH, PLAN or a topic doc, fix the wrong sentences (rewrite, do not append; after the code is merged).`,
     'rule.all': ({ d, fixWhen }) => `${BOARD_PREFIX} Doc rules (${d || 'root'}): docs hold only the current state of their content; rewrite, do not append. `
       + `${d}BRIEF.md = why, what and what was decided (decision table rows up to 500 chars; when a decision changes, rewrite its row), `
-      + `${d}ARCH.md = only the current structure (no tuning values), `
+      + `${d}ARCH.md = only the current structure and the topic routing table (no tuning values), `
+      + `${d}topics/<topic>.md = the living doc of one topic (scope line; current baseline, invariants and pitfalls, source entry points; up to 8,000 chars each), `
       + `${d}PLAN.md = only Now / Next / Open decisions (settled decisions become BRIEF rows; delete finished work). `
-      + 'Work records live on the board (units, done reports), not in docs. The lead session (you) edits the docs; workers only report the sentences to change. '
-      + `${fixWhen}. If this report differs from ARCH or PLAN, fix the wrong sentences.`,
-    'rule.workerTail': ({ dir }) => `Do not edit the docs (${dir === '.' ? 'BRIEF, ARCH, PLAN' : dir + '/'}); write the sentences to change in your done report.`,
+      + 'Work records live on the board (units, done reports), not in docs. The lead session (you) edits the docs; workers only report the facts to change and their evidence. '
+      + `${fixWhen}, sentence by sentence. A measurement, pitfall or reason you remove must stay in a source (record, code comment, done report); if none has it, record it first. `
+      + `When a decision changes, declare superseded in ${d}know.json along with the BRIEF row; when a feature is removed, declare retired. `
+      + 'When a topic doc nears 8,000 chars, do not delete facts: split it into two sub-topic files and add both to the ARCH routing table. '
+      + 'When you pass a person\'s words to a worker, paste them as "Person\'s words" and write your reading separately as "Lead\'s reading". '
+      + 'If a row of a worker\'s changed-behavior table is not based on the person\'s words and removes a feature, changes an input or default, or differs from the BRIEF, ask a person with `atrium ask` before going ahead. '
+      + 'If this report differs from ARCH, PLAN or a topic doc, fix the wrong sentences.',
+    'rule.workerTail': ({ dir }) => { const d = dir === '.' ? '' : dir + '/'; return `At the start, read the related ${d}topics/*.md first (the ${d}ARCH.md topic routing table or \`atrium know --for <path|word>\`) and look up only details they lack with \`atrium know\`. `
+      + `In a worktree the canon (${d || 'root '}*.md, topics/) is in this checkout and the runtime folders (records, briefs, progress, merge, private) are in .atrium/ of the main checkout. `
+      + `Do not edit the docs (${dir === '.' ? 'BRIEF, ARCH, PLAN' : d}); write the facts to change and their evidence in your done report (long ones with --record). `
+      + 'If the task touches the screen, controls or removes a feature, send your understanding and the behavior that will change to your parent before building, attach a changed-behavior table (behavior, before, after, basis) to your done report, and pin old bugs of that area (find them with `atrium know`) with invariant tests.'; },
     // ---- 문서 시작 알림 ----
-    'start.line': `${BOARD_PREFIX} This repo has no living docs. \`atrium docs init\` creates BRIEF (why, what, decisions), ARCH (current structure) and PLAN (now, next, open decisions) templates; keep CLAUDE.md to short rules and pointers. Not needed? \`atrium docs off\``,
+    'start.line': `${BOARD_PREFIX} This repo has no living docs in .atrium/. \`atrium docs init\` creates .atrium/BRIEF (why, what, decisions), ARCH (structure, topic routing table) and PLAN (now, next, open decisions) templates. Not needed? \`atrium docs off\``,
     // ---- atrium docs 결과(reportLines) ----
     'r.off': ({ why }) => `Docs check: off (${why})`,
     'r.offWhy': ({ dir, file }) => `no BRIEF, ARCH or PLAN in ${dir}/, or off in ${file}`,
@@ -59,13 +85,13 @@ export const TEXTS = {
     'r.some': ({ n }) => `${n} violation(s) (not blocking; the lead session fixes them):`,
     // ---- atrium docs init ----
     'init.badOnly': ({ bad }) => `--only takes brief, arch or plan (comma-separated): ${bad || 'empty'}`,
-    'init.badDir': ({ dir }) => `--dir must be a relative path inside the repository: ${dir}`,
+    'init.dirIgnored': ({ dir }) => `Docs live in .atrium/; "${dir}" is not followed.`,
     'init.noRoot': 'The workspace folder does not exist.',
     'init.badConfig': ({ file, error }) => `Could not read ${file}, so it was left unchanged: ${error}`,
     'init.done': ({ dir, tpl, created, skipped }) => `Docs started (${dir === '.' ? 'root' : dir + '/'}, ${tpl} templates): created ${created || 'none'}; skipped (already there, not overwritten) ${skipped || 'none'}.`,
     'init.config': ({ file }) => `Wrote budgets to ${file} and turned the check on (details: atrium docs; turn off: atrium docs off).`,
     'init.nextHead': 'Next steps:',
-    'init.next1': 'Move the purpose, principles and confirmed facts from CLAUDE.md (AGENTS.md) into BRIEF; keep only short rules and pointers to the docs in CLAUDE.md',
+    'init.next1': 'Write the purpose, principles and confirmed facts in .atrium/BRIEF.md and the structure in .atrium/ARCH.md; per-topic details go in .atrium/topics/<topic>.md, listed in the ARCH routing table (CLAUDE.md stays yours)',
     'init.next2': 'Milestones and next tasks go into PLAN under Now / Next / Open decisions (or into an atrium plan lane)',
     'init.next3': 'Work results (research, audits, measurements, handovers) are not committed as docs; attach them with atrium done ok "<report>" --record <file>',
     // ---- doc-watch(atrium docs 동사, 판 API) ----
@@ -76,6 +102,7 @@ export const TEXTS = {
     'w.leadOnly': 'Only the lead session can init, turn on or turn off the docs. Workers do not edit the docs; they write the sentences to change in their done report.',
     'w.off': ({ file }) => `Docs check turned off (${file} off). To turn it back on: atrium docs on`,
     'w.on': ({ file, dir, present }) => `Docs check turned on (${file}, docs folder ${dir}/).${present ? '' : ' There is no BRIEF, ARCH or PLAN yet: create the templates with atrium docs init.'}`,
+    'w.dirIgnored': ({ dir }) => `Docs live in .atrium/; --dir ${dir} is not followed.`,
     'w.localOnly': 'Turning the docs check on or off is done from the board on this PC (board API token).',
     'w.unknownWorkspace': 'Unknown workspace.',
   },
@@ -84,8 +111,6 @@ export const TEXTS = {
     'p.budget.short': ({ name, chars, budget }) => `${name} ${fmt(chars)}자 > ${fmt(budget)}`,
     'p.total': ({ chars, budget }) => `살아 있는 문서 합계 ${fmt(chars)}자, 예산 ${fmt(budget)}자. 옮기지 말고 줄인다`,
     'p.total.short': ({ chars, budget }) => `합계 ${fmt(chars)}자 > ${fmt(budget)}`,
-    'p.shapeRoot': ({ rel }) => `뿌리에 허락하지 않은 마크다운: ${rel}. 일 결과(조사·감사·제안·인계)면 git 밖 .atrium/records/에 둔다(atrium done --record)`,
-    'p.shapeRoot.short': ({ rel }) => `${rel} 꼴 밖`,
     'p.shapeTop': ({ place, rel, allow }) => `${place} 바로 아래에 허락하지 않은 문서: ${rel}. 문서는 ${allow}뿐이다(일 결과면 git 밖 .atrium/records/로, atrium done --record)`,
     'p.shapeTop.short': ({ rel }) => `${rel} 꼴 밖`,
     'p.shapeDir': ({ place, folder, rel, dirs }) => `${place} 아래에 허락하지 않은 폴더: ${folder}/ (${rel}). 폴더는 ${dirs}뿐이다(일 결과면 .atrium/records/로)`,
@@ -101,19 +126,41 @@ export const TEXTS = {
     'p.growth': ({ shown, g, slack }) => `${shown}가 HEAD보다 ${fmt(g)}자 커졌다(허용 +${fmt(slack)}). 덧붙이지 않고 틀린 문장을 고쳐 쓴다`,
     'p.growth.short': ({ name, g }) => `${name} HEAD보다 +${fmt(g)}`,
     'note.badConfig': ({ file, error }) => `${file}을 읽지 못했다: ${error}`,
+    'note.dirMoved': ({ file, dir }) => `문서 자리는 .atrium/이다: ${file}의 dir "${dir}"는 따르지 않는다(그 키를 지우고 문서를 .atrium/으로 옮긴다)`,
+    'p.topicBudget': ({ shown, chars, budget }) => `${shown}: ${fmt(chars)}자, 주제 문서 상한 ${fmt(budget)}자. 사실을 지우지 말고 하위 주제 두 파일로 나눠 ARCH.md 주제 라우팅 표에 올린다`,
+    'p.topicBudget.short': ({ name, chars, budget }) => `주제 ${name} ${fmt(chars)}자 > ${fmt(budget)}`,
+    'p.topicShape': ({ shown, miss, heads }) => `${shown}: 주제 문서 꼴이 아니다(${[...list(miss).map((m) => TOPIC_MISS_KO[m] || m), ...(heads ? ['절: ' + (list(heads).length ? list(heads).join(' · ') : '없음')] : [])].join('; ')}). 1행 "# <제목>", 다음 줄 "관할: <항목>", 절은 ## 지금 기준 · ## 불변식과 함정 · ## 원문 입구 셋(영어 판은 Scope:와 영어 세 절)`,
+    'p.topicShape.short': ({ name }) => `주제 ${name} 꼴 밖`,
+    'p.orphanTopic': ({ shown }) => `${shown}가 ARCH.md(주제 라우팅 표)에 링크되어 있지 않다. 표에 행(링크)을 더하거나 필요 없으면 지운다`,
+    'p.orphanTopic.short': ({ name }) => `주제 ${name} 라우팅 표 밖`,
+    'p.stalePointer': ({ shown, n, sample, why, line }) => `${shown}: 깨진 근거 포인터 ${n}개(예: ${line}행 \`${sample}\`: ${STALE_KO[why] || why}). 지금 자리를 가리키거나 know.json 선언을 따른다`,
+    'p.stalePointer.short': ({ name, n }) => `주제 ${name} 깨진 포인터 ${n}개`,
+    'p.lostEvidence': ({ shown, n, sample }) => `${shown}: HEAD에 있던 근거 포인터 ${n}개가 .atrium/know.json 선언(superseded·retired) 없이 사라졌다(예: \`${sample}\`). 되살리거나 선언한다`,
+    'p.lostEvidence.short': ({ name, n }) => `주제 ${name} 포인터 ${n}개 사라짐`,
+    'p.uncoveredPaths': ({ n, total, sample }) => `소스 파일 ${total}개 중 ${n}개가 어느 주제 정본의 관할에도 없다(예: ${[].concat(sample || []).join(', ')}). 주제의 관할: 줄이나 ARCH 주제 라우팅 표에 더한다(.atrium/docs.json coverage.dirs로 볼 폴더를 좁힌다)`,
+    'p.uncoveredPaths.short': ({ n }) => `관할 밖 소스 ${n}개`,
     'warn.line': ({ head, more }) => `${BOARD_PREFIX} 문서 점검(막지 않는다): ${head}${more}. 자세히: atrium docs`,
     'warn.more': ({ n }) => ` 외 ${n}개`,
     'warn.shapeTail': '. 일 결과면 `.atrium/records/`로(atrium done --record)',
     'rule.fixWhen': '문서는 그것을 바꾼 코드가 합쳐진 뒤 지휘 세션이 고친다',
-    'rule.doneLine': `${BOARD_PREFIX} 문서: 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다(덧붙이지 않고 다시 쓴다, 코드가 합쳐진 뒤).`,
+    'rule.doneLine': `${BOARD_PREFIX} 문서: 이 보고가 ARCH·PLAN·주제 정본과 다르면 틀린 문장을 고친다(덧붙이지 않고 다시 쓴다, 코드가 합쳐진 뒤).`,
     'rule.all': ({ d, fixWhen }) => `${BOARD_PREFIX} 문서 규칙(${d || '뿌리'}): 문서는 내용의 지금 상태만 담고, 다시 쓰고 덧붙이지 않는다. `
       + `${d}BRIEF.md = 왜·무엇·정한 것(정한 것 표 행 500자 이하, 바뀌면 그 행을 다시 쓴다), `
-      + `${d}ARCH.md = 지금의 구조만(조율 값 없음), `
+      + `${d}ARCH.md = 지금의 구조와 주제 라우팅 표만(조율 값 없음), `
+      + `${d}topics/<주제>.md = 주제 하나의 정본(관할 줄, 지금 기준·불변식과 함정·원문 입구, 파일당 8,000자), `
       + `${d}PLAN.md = 지금 / 다음 / 열린 결정만(정해지면 BRIEF 행, 끝난 일은 지운다). `
-      + '작업 기록은 보드(일, done 보고)에 있고 문서가 아니다. 고치는 것은 지휘 세션(너)이고 워커는 바꿀 문장을 보고만 한다. '
-      + `${fixWhen}. 이 보고가 ARCH·PLAN과 다르면 틀린 문장을 고친다.`,
-    'rule.workerTail': ({ dir }) => `문서(${dir === '.' ? 'BRIEF·ARCH·PLAN' : dir + '/'})는 고치지 않고 바꿀 문장을 done 보고에 적는다.`,
-    'start.line': `${BOARD_PREFIX} 이 저장소에는 살아 있는 문서가 없다. \`atrium docs init\`으로 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조)·PLAN(지금·다음·열린 결정) 틀을 만들고, CLAUDE.md는 짧은 규칙과 가리킴만 둔다(필요 없으면 \`atrium docs off\`).`,
+      + '작업 기록은 보드(일, done 보고)에 있고 문서가 아니다. 고치는 것은 지휘 세션(너)이고 워커는 바꿀 사실과 근거만 보고한다. '
+      + `${fixWhen}: 문장 단위로 고치고, 빼는 측정값·함정·까닭은 원문(기록·코드 주석·done 보고)에 있어야 한다(없으면 먼저 기록으로 남긴다). `
+      + `결정이 바뀌면 BRIEF 행과 함께 ${d}know.json에 superseded를, 기능을 걷으면 retired를 선언한다. `
+      + '주제 정본이 8,000자에 가까우면 사실을 지우지 않고 하위 주제 둘로 나눠 ARCH 라우팅 표에 올린다. '
+      + '사람 말을 워커에게 옮길 때는 원문을 "사람 원문"으로 그대로 붙이고 네 해석은 "리드 해석"으로 따로 적는다. '
+      + '워커의 바뀐 동작 대조표에서 근거가 사람 원문이 아닌 줄이 기능을 없애거나 입력·기본값을 바꾸거나 BRIEF와 다르면 진행 전에 `atrium ask`로 사람에게 묻는다. '
+      + '이 보고가 ARCH·PLAN·주제 정본과 다르면 틀린 문장을 고친다.',
+    'rule.workerTail': ({ dir }) => { const d = dir === '.' ? '' : dir + '/'; return `시작할 때 ${d}ARCH.md 주제 라우팅 표나 \`atrium know --for <경로|주제어>\`로 관련 ${d}topics/*.md를 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `
+      + `워크트리면 정본(${d || '뿌리 '}*.md·topics/)은 이 체크아웃에, 런타임 폴더(records·briefs·progress·merge·private)는 주 체크아웃의 .atrium/에 있다. `
+      + `문서(${dir === '.' ? 'BRIEF·ARCH·PLAN' : d})는 고치지 않고 바꿀 사실과 근거를 done 보고(긴 것은 --record)에 적는다. `
+      + '화면·조작·기능 제거가 걸린 일이면 만들기 전에 이해한 것과 바뀔 동작을 부모에게 보내고, done 보고에 바뀐 동작 대조표(동작·전·후·근거)를 붙이고, 그 영역의 옛 버그를 `atrium know`로 찾아 불변식 시험으로 고정한다.'; },
+    'start.line': `${BOARD_PREFIX} 이 저장소의 .atrium/에는 살아 있는 문서가 없다. \`atrium docs init\`으로 .atrium/ 아래 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조와 주제 라우팅 표)·PLAN(지금·다음·열린 결정) 틀을 만든다(필요 없으면 \`atrium docs off\`).`,
     'r.off': ({ why }) => `문서 점검: 꺼짐(${why})`,
     'r.offWhy': ({ dir, file }) => `${dir}/에 BRIEF·ARCH·PLAN이 없거나 ${file}의 off`,
     'r.head': ({ dir, priv, source }) => `문서 점검: ${dir}/${priv ? '(따로 받은 저장소)' : ''}${source ? ', 설정 ' + source : ', 기본 설정'}`,
@@ -123,13 +170,13 @@ export const TEXTS = {
     'r.none': '어긴 것 없음.',
     'r.some': ({ n }) => `어긴 것 ${n}개(막지 않는다. 지휘 세션이 고친다):`,
     'init.badOnly': ({ bad }) => `--only는 brief, arch, plan 가운데서 고른다(쉼표로): ${bad || '빈 값'}`,
-    'init.badDir': ({ dir }) => `--dir은 저장소 안의 상대 경로다: ${dir}`,
+    'init.dirIgnored': ({ dir }) => `문서 자리는 .atrium/이다: "${dir}"는 따르지 않는다.`,
     'init.noRoot': '워크스페이스 폴더가 없다.',
     'init.badConfig': ({ file, error }) => `${file}을 읽지 못해 고치지 않는다: ${error}`,
     'init.done': ({ dir, tpl, created, skipped }) => `문서 시작(${dir === '.' ? '뿌리' : dir + '/'}, ${tpl} 틀): 만든 파일 ${created || '없음'}, 건너뛴 파일(이미 있음, 덮지 않음) ${skipped || '없음'}.`,
     'init.config': ({ file }) => `${file}에 예산을 적고 점검을 켰다(자세히: atrium docs, 끄기: atrium docs off).`,
     'init.nextHead': '다음 할 일:',
-    'init.next1': 'CLAUDE.md(AGENTS.md)의 목적·원칙·확인된 사실은 BRIEF로 옮기고, CLAUDE.md에는 짧은 규칙과 문서 가리킴만 둔다',
+    'init.next1': '목적·원칙·확인된 사실은 .atrium/BRIEF.md에, 구조는 .atrium/ARCH.md에 적고, 주제별 세부는 .atrium/topics/<주제>.md에 두어 ARCH 라우팅 표에 올린다(CLAUDE.md는 사용자 것)',
     'init.next2': '마일스톤과 다음 할 일은 PLAN의 지금 / 다음 / 열린 결정으로(또는 atrium plan 레인으로)',
     'init.next3': '일의 결과(조사·감사·측정·인계)는 문서로 커밋하지 않고 atrium done ok "<보고>" --record <파일>로 붙인다',
     'w.lead': '너는 이 워크스페이스의 지휘 세션이다: 틀린 문장을 고친다(그 코드가 합쳐진 뒤).',
@@ -139,6 +186,7 @@ export const TEXTS = {
     'w.leadOnly': '문서 시작·켜기·끄기는 지휘 세션만 한다. 워커는 문서를 고치지 않고 바꿀 문장을 done 보고에 적는다.',
     'w.off': ({ file }) => `문서 점검을 껐다(${file} off). 다시 켜기: atrium docs on`,
     'w.on': ({ file, dir, present }) => `문서 점검을 켰다(${file}, 문서 자리 ${dir}/).${present ? '' : ' 아직 BRIEF·ARCH·PLAN이 없다: atrium docs init으로 틀을 만든다.'}`,
+    'w.dirIgnored': ({ dir }) => `문서 자리는 .atrium/이다: --dir ${dir}는 따르지 않는다.`,
     'w.localOnly': '문서 점검 켜기·끄기는 이 PC의 보드에서 한다(판 API 토큰).',
     'w.unknownWorkspace': '워크스페이스를 모른다.',
   },

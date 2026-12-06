@@ -86,6 +86,11 @@ export async function branchProbe(cwd, target = null) {
 }
 // P506: 두 커밋의 merge-base(검증 봇이 볼 비교 기준) → 해시 | null(모름)
 export async function mergeBaseOf(cwd, a, b) { const out = await git(cwd, ['merge-base', String(a), String(b)]); return out ? out.trim() || null : null; }
+// k8: 두 커밋 사이에 바뀐 파일(저장소 상대 경로, 이름 바꾸기는 새 이름) → [경로] | null(모름)
+export async function changedFiles(cwd, base, tip) {
+  const out = await git(cwd, ['diff', '--name-only', '-z', String(base), String(tip)]);
+  return out == null ? null : out.split('\0').filter(Boolean);
+}
 // a가 b의 조상인가(합친 뒤 하위의 끝 커밋이 합칠 브랜치에 들어갔나) → true | false | null(모름)
 export function isAncestor(cwd, a, b) {
   return new Promise((res) => execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', String(a), String(b)], { windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err) => res(!err ? true : err.code === 1 ? false : null)));

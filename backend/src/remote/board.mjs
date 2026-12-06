@@ -208,7 +208,7 @@ export function remoteHarnessLaunch(s, b = null, { resume = false } = {}) {
   const machine = machineOf(s);
   const ctx = b && b.machines && machine && b.machines.launchCtx ? b.machines.launchCtx(machine) : null;
   const hsid = resume ? plan.harnessSessionId || null : null;
-  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: !!hsid, harnessSessionId: hsid, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? () => remoteStatusLine(ctx.layout) : null });
+  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: !!hsid, harnessSessionId: hsid, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? (u) => remoteStatusLine(ctx.layout, { home: ctx.home || null, userLine: u, settingsLine: ctx.agyStatusLine || null }) : null }); // k11: 원격 사용자 설정(--user-settings)
   if (!ctx) return hl;
   const lang = langOf(s.lang || (b.boardLang ? b.boardLang() : 'en'));
   const args = [...hl.args];

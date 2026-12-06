@@ -46,6 +46,7 @@
 // 12(P364): know 동사(작업 지식 찾기: 이 리포의 지우지 않은 원문을 전문 검색해 위치와 짧은 발췌, open·unit·build, --usage)를 더했다.
 //   막혔을 때 판이 아니라 에이전트가 스스로 묻는 새 약속(안내문 한 줄)이라 올렸다. 자체 오케스트레이션 하위 세션도 쓴다(읽기만)
 // P371: know의 --self(부른 세션 자기 단위의 것도 넣기)와 결과의 line·copies·also 칸, 응답의 self 칸을 더했다. 순위·포인터·발췌가 절 단위다(더하기만이라 12 그대로)
+// k2: know --for(route: targets·results[topic·matched·now]·unmatched), 결과의 topics(정본 반영)·folded(같은 대체로 접음) 칸, --kind canon을 더했다(더하기만이라 12 그대로)
 // P388: know 결과의 caution 칸(맞은 줄 가까이의 제약 줄 { text, line })을 더했다(더하기만이라 12 그대로)
 // 13(P380): prompt --raw(보드 머리 줄과 앞에 붙는 사람의 답 없이 글을 그대로 맨 앞에. 하위에게 새 일이면 일은 만들고 머리는 판 기록에만)를 더했다.
 //   부른 세션이 OmO(omo)면 사람 글 출력에서 홀로 선 위험 낱말(risky-words.mjs)을 다른 표기로 바꾸고(--json·경로·플래그 값은 그대로), child --kind는 대소문자를 가리지 않는다. 보내는 글의 모양을 바꾸는 새 약속이라 올렸다
@@ -127,7 +128,7 @@ const VERB_SHAPE = [
   { name: 'revive', out: ['name', 'sessionId', 'from', 'state', 'billing', 'relations', 'lines'] },
   { name: 'fork', out: ['name', 'sessionId', 'from', 'billing', 'sdk', 'model', 'effort', 'relation', 'size', 'lines'] },
   // P364: 작업 지식 찾기(읽기만)
-  { name: 'know', out: ['total_chars', 'mode', 'results', 'pointer', 'kind', 'date', 'unit', 'flags', 'status', 'excerpt', 'line', 'caution', 'copies', 'also', 'self', 'text', 'usage'] },
+  { name: 'know', out: ['total_chars', 'mode', 'results', 'pointer', 'kind', 'date', 'unit', 'flags', 'status', 'excerpt', 'line', 'caution', 'copies', 'also', 'topics', 'folded', 'self', 'text', 'usage', 'targets', 'topic', 'matched', 'now', 'unmatched'] },
   // P384: 하위의 질문 창에 답하기(일 부모만)
   { name: 'answer', out: ['name', 'answered', 'label', 'state', 'next'] },
   // P396: 판 예약(자기 자신·일 하위, 판이 그때 깨워 넣는다)

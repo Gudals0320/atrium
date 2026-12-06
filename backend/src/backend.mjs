@@ -27,7 +27,7 @@ import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언�
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -39,7 +39,7 @@ import { reopenSession } from './user-close.mjs'; // P125
 import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin } from './launch.mjs';
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
-import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk } from './state.mjs';
+import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest } from './state.mjs';
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
 import { summarizeChanges, CHANGE_KINDS } from './changes.mjs';
 import { ResourceMonitor, childProcesses, tableReader } from './resources.mjs';
@@ -1533,7 +1533,31 @@ export class Backend {
       if (TRUST_SCREEN_KINDS.has(s.kind || 'claude') && trustDialogOf(s.kind || 'claude', text)) { s.rt.trustScreen = { at: Date.now() }; this.store.addEvent(s.sessionId, 'trust_dialog', { tail: tailLines(text, 6) }); }
       else if ((s.kind || 'claude') === 'claude' && !this.noteWorktreeExit(s, text)) this.noteScreenPermission(s, text);
       if (!this.hooked(s)) s.rt.screenAsk = { tail: tailText(text, 14), at: Date.now() };
+      if (s.kind === 'agy' && !this.hooked(s)) this.noteAgyRest(s, text); // K12
     } catch {}
+  }
+  // K12: AGY는 질문 없이 턴을 끝내도 blocked를 낸다("1 artifact · /artifact to review" 줄이 있는 끝 등). 화면에 사람이 답할 창(권한·질문·신뢰)이 없고
+  //   입력 칸이 보이면 AGY_REST_CONFIRM_MS 뒤 한 번 더 읽어(그리는 중인 화면에 속지 않게) 같으면 끝남으로 둔다(state.mjs applyAgyRest).
+  //   창이 보이면 끝남 표시를 거둔다(응답 필요). 글로 묻고 멈춘 AGY도 끝남이 된다: Claude Code가 글로 묻고 턴을 끝낼 때와 같다
+  noteAgyRest(s, text) {
+    if (s.rt.trustScreen || !agyRestingBlocked(text)) {
+      if (s.rt.agyRest) { s.rt.agyRest = null; this.store.addEvent(s.sessionId, 'agy_rest_off', { why: 'dialog' }); }
+      return;
+    }
+    if (s.rt.agyRest || s._agyRestCheck) return;
+    s._agyRestCheck = true;
+    return (async () => {
+      try {
+        await sleep(this.cfg.agyRestConfirmMs ?? AGY_REST_CONFIRM_MS);
+        if (!this.sessions.has(s.sessionId) || s.rt.term.status !== 'blocked') return;
+        const again = await this.adapter.readScreen(s.paneId, { source: 'visible' });
+        if (!agyRestingBlocked(again) || !applyAgyRest(s.rt)) return;
+        this.store.addEvent(s.sessionId, 'agy_rest', { tail: tailLines(again, 3) });
+        if (!this.queue || !this.queue.unsubmitted(s.sessionId)) await this.readScreenAnswer(s); // 끝난 턴의 답(화면)
+        if (this.queue) this.queue.poke(s.sessionId); // 기다리던 글을 보낸다
+        this.broadcastSession(s, { cause: 'screen:agy_rest' });
+      } catch {} finally { s._agyRestCheck = false; }
+    })();
   }
   // P232(H18): hook이 붙은 Claude Code가 막혔는데 기다리는 ask가 없을 때, 화면의 권한 질문("n of m"의 둘째 질문 등)을 ask로 둔다 → 두었으면 true
   noteScreenPermission(s, text) {
@@ -1918,7 +1942,19 @@ export class Backend {
     // P298: Hermes TUI도 판이 붙여 넣고 입력 칸에 다 보인 뒤 Enter를 친다(Hermes는 7501이 없어 hc terminal.send의 턴 시작 기다림이 맞지 않다)
     const hermes = s.kind === 'hermes' && typeof this.adapter.pastePrompt === 'function' && String(text || '').length > 0;
     const paste = hermes || (s.kind === 'codex' && typeof this.adapter.pastePrompt === 'function' && codexPasteWanted(text) && !(s.rt && this.hooked(s)));
-    const send = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : this.adapter.prompt(target, text));
+    // K12: 창 없이 blocked로 끝난 AGY. hc는 막힌 프로그램에 force 없이는 글을 넣지 않으므로, 보내기 직전 화면을 다시 보고 창이 없을 때만 force로 넣는다
+    let force = false;
+    if (s.kind === 'agy' && s.rt.agyRest && s.rt.term.status === 'blocked') {
+      const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null);
+      if (scr == null || !agyRestingBlocked(scr)) {
+        s.rt.agyRest = null;
+        this.store.addEvent(s.sessionId, 'agy_rest_off', { why: scr == null ? 'unread' : 'dialog' });
+        this.broadcastSession(s, { cause: 'screen:agy_dialog' });
+        throw Object.assign(new Error(`${s.agentName} shows a dialog (answer it in the terminal)`), { code: 'agent_blocked' });
+      }
+      force = true;
+    }
+    const send = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : force ? this.adapter.prompt(target, text, { force: true }) : this.adapter.prompt(target, text));
     try { return await send(s.agentName); }
     catch (e) {
       if (e.code !== 'agent_not_found' || !s.paneId || s.agentName === s.paneId) throw e;
@@ -2195,6 +2231,9 @@ export class Backend {
   // P447: 원격 기계에 띄우기(remote/board.mjs spawnRemote). 이름 고르기·예약은 이 PC 세션과 같다
   async spawnOnMachine(p) {
     this.requireTerminal();
+    // k11: 종류·런처를 주지 않으면 AGY(atrium child --machine과 같다). 사람 명령(atrium spawn --machine, via 'cli')은 child --machine과 같은 검사·판 언어 오류(P453)
+    if (!p.kind && !p.launcher && !p.launcherDef) p = { ...p, kind: 'agy' };
+    if (p.via === 'cli' && this.branch) this.branch.humanMachineGate(String(p.machine), p.cwd, boardLangOfBackend(this));
     const plan = spawnPlanOf(this, p);
     const pending = this.spawningNames || (this.spawningNames = new Set());
     const taken = takenNames(this.sessions.values(), pending);
@@ -2871,7 +2910,7 @@ export class Backend {
       'session.send': (p) => this.send(p),
       ...phoneHandlers(this), // P353: phone.subscribe·phone.session·phone.history·phone.close·phone.spawnInfo
       ...docHandlers(this), // P257: docs.status·docs.enable·docs.disable
-      ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage
+      ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage. k2: know.route(--for)
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
       ...mergerHandlers(this), // P267: 합치기 merger(창 쪽 계약: merger.status, merger.asks, merger.answer)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)

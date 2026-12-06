@@ -318,6 +318,33 @@ export function agyInputBox(text) {
   const b = claudeInputBox(text);
   return b.found && AGY_HINT.test(b.text) ? { ...b, text: '' } : b;
 }
+// K12: AGY가 터미널 상태 blocked를 냈을 때 화면에 사람이 답할 창이 떠 있는가 → 표지 이름 | null. 순수 함수.
+//   AGY(1.5.x)는 질문 없이 턴을 끝내도 blocked를 낸다(예: 아래 줄 "1 artifact · /artifact to review"가 있는 끝). 판은 화면에 창이 없으면 끝남으로 본다.
+//   표지는 AGY 1.5.25 실행 파일의 화면 글과 실측 화면(신뢰 질문)에서 골랐다: 창 아래 안내 줄("↑/↓ Navigate · enter Confirm",
+//   "↑/↓ navigate · 1-3 select · enter confirm · esc dismiss", "y/enter confirm · n/esc cancel"), 권한 창 머리("Requesting permission for:"),
+//   질문 줄("Run this command?", "Allow access to this file?", "Do you want to proceed?", "Do you trust the contents of this project?"),
+//   선택지("> Yes, allow tool call", "No, deny access", "Approve plan" …), "[y/N]". 대화 글이 이 꼴을 인용하면 창으로 본다(응답 필요가 남는 쪽으로 틀린다)
+const AGY_DIALOG = [
+  ['confirm_hint', /\benter\s+confirm\b/i],
+  ['dismiss_hint', /\besc\s+dismiss\b/i],
+  ['select_hint', /↑\/↓\s*navigate/i],
+  ['permission', /^\s*Requesting permission for\b/im],
+  ['question', /^\s*(?:Run this command|Allow access to this file|Do you want to proceed|Do you trust the contents of this project)\?/im],
+  ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:Yes|No),\s+\S/m],
+  ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:No, deny|No, exit|Approve plan)\b/m],
+  ['yes_no', /\[y\/N\]/i],
+];
+export function agyDialogOf(text) {
+  const tail = tailLines(text, 40).join('\n');
+  for (const [name, re] of AGY_DIALOG) if (re.test(tail)) return name;
+  return null;
+}
+// K12: 쉬는 꼴을 처음 본 뒤 다시 읽기까지(그리는 중인 화면을 쉼으로 잘못 보지 않게. AGY 창은 blocked 알림과 거의 함께 그려진다)
+export const AGY_REST_CONFIRM_MS = 800;
+// K12: blocked인 AGY 화면이 쉬는 꼴인가: 창 표지가 없고 입력 칸이 보인다. 입력 칸을 못 읽은 화면(그리는 중, 대체 화면 전환)은 쉼으로 보지 않는다
+export function agyRestingBlocked(text) {
+  return !agyDialogOf(text) && agyInputBox(text).found;
+}
 // P270: dsh-TUI 입력 칸 읽기(0.20.2). 화면 아래쪽 둥근 상자(╭…╮ 줄과 ╰…╯ 줄) 안이고 첫 줄은 "⌸ ❯ "로 시작해 오른쪽 끝에 "⛶"(전체 화면 편집 단추)가 있다.
 // 여러 줄 글은 상자 안 다음 줄들로 이어진다. 빈 칸은 "⌸ ❯" 뒤가 비어 있다. 상자 위가 대화(사용자 글은 "❯ 글", 답은 "● 글")
 export function dshInputBox(text) {

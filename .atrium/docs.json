@@ -1,0 +1,11 @@
+{
+  "dir": ".atrium",
+  "budgets": {
+    "BRIEF.md": 30000,
+    "ARCH.md": 15000,
+    "PLAN.md": 22500,
+    "testing.md": 18000,
+    "README.md": 18000
+  },
+  "total": 103500
+}

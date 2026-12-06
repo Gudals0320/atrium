@@ -20,7 +20,7 @@ import path from 'node:path';
 import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
 import { LaneWork } from './lane-work.mjs'; // P500: 레인 항목 ↔ 일 단위
 import { fixTail } from './merger.mjs'; // P510: 고칠 것 일 머리 한 마디
-import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs'; // P443: 진행 메모 폴더(git 밖)
+import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs'; // P443: 진행 메모 폴더(progress/, .atrium/.gitignore로 git 밖)
 import { gitTop, slash } from './launch.mjs'; // P443: 진행 메모 자리 = 작업 폴더의 git 뿌리
 
 // P216: 에이전트만 끝나고 셸 패널이 남은 것을 멈춤(exited)으로 보는가. 판이 끄라고 한 것(잠재우기·끄기·child-kill·옮기기·다시 띄우기: normal),
@@ -46,7 +46,7 @@ export const isFallbackText = (s) => Object.values(FALLBACK_MARKS).some((m) => S
 // P513: 언어별(psDoneTail). PS_DONE_TAIL은 ko 글(worktree-session.mjs가 쓴다)
 export const psDoneTail = (lang) => tw(lang, 'psDoneTail');
 export const PS_DONE_TAIL = psDoneTail('ko');
-// P257: docs = 문서가 있는 워크스페이스면 셋째 줄 끝에 "문서는 고치지 않고 보고만"(doc-check.mjs workerTail)
+// P257: docs = 문서가 있는 워크스페이스면 셋째 줄 끝에 문서 규칙 한 마디(doc-check.mjs workerTail, K3: 관할 정본부터·문서는 사실과 근거만 보고)
 // P267: merge = 브랜치에서 일하는 하위면 셋째 줄 끝에 합치기 한 마디(merger.mjs MERGE_CHILD_TAIL)
 // P334: 둘째 줄 끝 한 마디(일 결과 파일은 커밋하지 않고 --record)
 export const recordTail = (lang) => tw(lang, 'recordTail');
@@ -129,7 +129,7 @@ export class WorkUnits {
     else st.insertUnit(unit);
     if (linked && linked.length) this.laneTouch(unit.id, { linker: caller, only: linked });
     if (brief) this.saveBrief(unit, brief); // P510
-    if (this.b.docs && !quietDocs) this.b.docs.onDelegate(caller); // P257: 첫 위임 때 .atrium/(git 밖)
+    if (this.b.docs && !quietDocs) this.b.docs.onDelegate(caller); // P257: 첫 위임 때 .atrium/(K1: 런타임 폴더만 git 밖)
     st.addEvent(t.sessionId, 'unit_open', { unitId: unit.id, from: caller.name, origin, held: hold, chars: unit.spec.length });
     this.b.log(`unit ${unit.id} ${caller.name} → ${t.name} (${origin}${hold ? ', held' : ''})`);
     if (hold) { this.queued.add(t.sessionId); return { unit, held: true, ahead: st.queuedUnitsOf(t.sessionId).length - 1 + (st.openTryOf(t.sessionId) ? 1 : 0) }; }
@@ -462,7 +462,7 @@ export class WorkUnits {
     return { item: { id: u.id, from: this.nameOf(u.from), origin: u.origin, spec: u.spec, createdAt: u.createdAt, startedAt: tr.startedAt, tries: st.triesOfUnit(u.id).length, stopReason: tr.stopReason, ...(lane ? { lane } : {}), ...(brief ? { brief } : {}), ...(progress ? { progress } : {}) }, queued };
   }
   // P443: 하위 워커의 진행 메모 자리 = 그 세션 작업 폴더의 git 뿌리(없으면 작업 폴더)/.atrium/progress/<워커>-<일>.md.
-  //   워커의 트리 안(워크트리 세션은 주 체크아웃에 쓰지 못할 수 있다)이고 .atrium/은 git 밖(ensureAtriumDir). 판은 폴더만 만들고 파일은 워커가 쓴다.
+  //   워커의 트리 안(워크트리 세션은 주 체크아웃에 쓰지 못할 수 있다)이고 progress/는 git 밖(ensureAtriumDir가 .atrium/.gitignore에 둔다). 판은 폴더만 만들고 파일은 워커가 쓴다.
   //   일이 기록 파일을 정했으면 그것이 먼저다(안내문 resumeRule). 고칠 것 일(merge_fix)은 처음 일의 메모를 잇는다
   //   make false(atrium items: 맡긴 쪽이 보기만)면 폴더를 만들지 않는다
   progressOf(s, u, { make = true } = {}) {

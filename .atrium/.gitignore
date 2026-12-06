@@ -1,0 +1,6 @@
+# 런타임·비공개 폴더는 git 밖에 둔다
+/records/
+/briefs/
+/progress/
+/merge/
+/private/

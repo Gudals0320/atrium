@@ -57,6 +57,8 @@ export function probeLine(dir) {
     'printf "cpu=%s\\n" "$(sed -n \"s/^model name[[:space:]]*: //p\" /proc/cpuinfo 2>/dev/null | head -1)"',
     'printf "home=%s\\n" "$HOME"', 'a=$(command -v agy 2>/dev/null); printf "agy=%s\\n" "$a"', 'g=$(command -v git 2>/dev/null); printf "git=%s\\n" "$g"', // P450: 원격 워크트리는 원격 git이 있어야 한다
     `[ -x "$HOME/${dir}/bin/herdr-core" ] && printf "hc=%s\\n" "$("$HOME/${dir}/bin/herdr-core" --version 2>/dev/null)"`,
+    // k11: 원격 AGY 사용자 설정(상태 줄을 쌓을지 정한다, 64KB까지 base64 한 줄). 없으면 줄이 없다
+    'f="$HOME/.gemini/antigravity-cli/settings.json"; [ -f "$f" ] && printf "agyset=%s\\n" "$(head -c 65536 "$f" | base64 | tr -d "\\n")"',
     `printf "%s\\n" "${PROBE_MARK}"`, 'env -0',
   ].join('; ');
   return `exec "${'$'}{SHELL:-/bin/sh}" -lc '${inner.replace(/'/g, "'\\''")}'`;
@@ -70,5 +72,5 @@ export function parseProbe(text) {
   const env = {};
   if (i >= 0) for (const part of s.slice(i + PROBE_MARK.length).replace(/^\r?\n/, '').split('\0')) { const k = part.indexOf('='); if (k > 0) env[part.slice(0, k)] = part.slice(k + 1); }
   const hcv = /(\d+\.\d+\.\d+[0-9A-Za-z.+-]*)/.exec(info.hc || '');
-  return { os: info.os || null, arch: info.arch || null, cpus: Number(info.cpus) || null, cpu: info.cpu || null, home: info.home || null, agy: info.agy || null, git: info.git || null, hcVersion: hcv ? hcv[1] : null, env };
+  return { os: info.os || null, arch: info.arch || null, cpus: Number(info.cpus) || null, cpu: info.cpu || null, home: info.home || null, agy: info.agy || null, git: info.git || null, hcVersion: hcv ? hcv[1] : null, agySettings: info.agyset || null, env };
 }

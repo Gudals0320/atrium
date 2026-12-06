@@ -3202,7 +3202,7 @@ export default {
     col: { project: 'Project', target: 'Merge into', where: 'Merge in', push: 'Push', guide: 'Guide file', answer: 'This project' },
     where: { worktree: 'merger worktree', main: 'main checkout' },
     targetAuto: "requester's branch",
-    guidePh: 'e.g. docs/merge.md',
+    guidePh: 'e.g. CONTRIBUTING.md',
     answer: { on: 'On', off: 'Off', ask: 'Ask', allOn: 'On (all)', allOff: 'Off (all)' },
     problems: '{file} has problems, defaults used: {list}',
     saved: 'Saved',

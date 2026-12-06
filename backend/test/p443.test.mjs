@@ -145,10 +145,12 @@ test('P443 ⑤ 진행 메모 자리: git 뿌리/.atrium/progress/<워커>-<일>.
     assert.ok(!fs.existsSync(path.join(repo, '.atrium')), '보기만(items)이면 만들지 않는다');
     const p = wu.progressOf(s, { id: 'u00001' });
     assert.ok(fs.existsSync(path.join(repo, '.atrium', 'progress')));
-    assert.match(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /^\/\.atrium\/$/m);
+    // K1: 진행 메모(progress/)만 git 밖(.atrium/.gitignore). .atrium/ 통째로는 빼지 않는다
+    assert.match(fs.readFileSync(path.join(repo, '.atrium', '.gitignore'), 'utf8'), /^\/progress\/$/m);
+    assert.doesNotMatch(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /^\/\.atrium\/$/m);
     fs.writeFileSync(p.path, 'x');
     assert.equal(wu.progressOf(s, { id: 'u00001' }).exists, true);
-    assert.equal(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8', windowsHide: true }).trim(), '', '메모는 git 밖');
+    assert.equal(execFileSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8', windowsHide: true }).trim(), '?? .atrium/.gitignore', '메모는 git 밖(추적할 것은 .gitignore뿐)');
     // 고칠 것 일은 처음 일의 메모를 잇는다
     assert.equal(wu.progressOf(s, { id: 'u00009', origin: 'merge_fix', meta: { mergeFix: { first: 'u00001' } } }).path, p.path);
     // git 밖 폴더는 작업 폴더 아래
@@ -161,7 +163,7 @@ test('P443 ⑤ 진행 메모 자리: git 뿌리/.atrium/progress/<워커>-<일>.
 
 test('P443 새 안내 한 줄(resume)과 atrium item 글', () => {
   const n = BRIEF_NEWS.find((x) => x.id === 'resume');
-  assert.ok(n && NEWS_IDS.at(-1) === 'resume');
+  assert.ok(n && NEWS_IDS.includes('resume')); // K3: 뒤에 canon-first가 붙었다
   const orch = { kind: 'opencode', orch: { on: true } };
   assert.equal(newsFits('resume', { kind: 'claude' }, null), true);
   assert.equal(newsFits('resume', orch, { scope: 'sub', allowed: ['help', 'prompt', 'done', 'item'] }), true);

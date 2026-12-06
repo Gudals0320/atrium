@@ -65,9 +65,9 @@ export const RESERVED_CLAUDE_ARGS = new Set(['--settings', '--session-id', '--re
 
 // 하네스 정의. fields는 설정 탭이 보일 칸, models는 알려진 모델(직접 입력도 받는다), kind는 판이 기록하는 에이전트 종류
 export const HARNESSES = {
-  claude: { id: 'claude', kind: 'claude', label: 'Claude Code', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args', 'env'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'] },
+  claude: { id: 'claude', kind: 'claude', label: 'Claude Code', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args', 'env'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1'] }, // K10: 고정 목록은 출발점이다. 런처·판 세션에서 본 ID를 더하고(models.mjs), 목록 밖 온전한 ID도 그대로 넘긴다
   // P363: SDK 세션(claude -p stream-json, 판 중계기를 거쳐 API 키 과금). 권한은 늘 bypassPermissions, env·실행 명령 칸 없음. 모델 이름 풀기에는 넣지 않는다(sdk)
-  [SDK_HARNESS]: { id: SDK_HARNESS, kind: 'claude', label: 'Claude Code SDK', fields: ['model', 'effort', 'args'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], sdk: true },
+  [SDK_HARNESS]: { id: SDK_HARNESS, kind: 'claude', label: 'Claude Code SDK', fields: ['model', 'effort', 'args'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], sdk: true },
   // P330: 노력 수준(-c model_reasoning_effort="<값>")·승인 방식(harness-contract.mjs CODEX_APPROVAL) 칸
   codex: { id: 'codex', kind: 'codex', label: 'Codex', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args'], models: ['gpt-6-astra'], efforts: ['', ...CODEX_EFFORTS], warnUnlisted: true }, // P72: models는 Codex 캐시를 읽지 못할 때의 목록. 목록에 없는 이름은 경고만 한다
   // P115: opencode·pi는 하네스 어댑터(harness.mjs)가 env·안내문·이어 가기를 맞춘다. 모델은 opencode가 "<제공자>/<모델>", pi가 --model 값

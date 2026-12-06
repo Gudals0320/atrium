@@ -5,15 +5,17 @@
 // - 지휘 세션: .atrium/docs.json의 leads(사람이 정한 이름)가 있으면 그 세션만. 없으면 일을 맡긴 세션(맡긴 일이 있거나 일 하위가 있다) 가운데
 //   자기는 일 상위가 없는 세션(하위의 하위를 둔 중간 세션은 위로 보고만 한다).
 // - 짧은 규칙: 지휘 세션이 받는 done 알림 끝에 붙는다(백엔드가 뜬 뒤 처음 받는 done에는 규칙 묶음 docRules, 그 뒤는 한 줄 DOC_DONE_LINE).
-//   일을 받는 쪽은 일 머리 셋째 줄 끝에 "문서는 고치지 않고 보고만" 한 마디(workerTail). 문서가 없는 워크스페이스에는 아무것도 싣지 않는다.
-// - .atrium/: 첫 위임 때(git 워크스페이스) 또는 사람이 켤 때(docs.enable) 만들고 .git/info/exclude로 git 밖에 둔다.
+//   일을 받는 쪽은 일 머리 셋째 줄 끝에 workerTail(K3: 관할 정본부터 읽기, 워크트리의 정본·런타임 자리, 문서는 고치지 않고 바꿀 사실과 근거만 보고,
+//   화면·기능 제거 일의 대조표·불변식 시험). 문서가 없는 워크스페이스에는 아무것도 싣지 않는다.
+// - .atrium/: 첫 위임 때(git 워크스페이스) 또는 사람이 켤 때(docs.enable) 만든다. 정본 문서·설정은 git으로 추적하고 런타임 폴더만
+//   .atrium/.gitignore로 뺀다(K1, 판이 예전에 .git/info/exclude에 넣은 /.atrium/ 줄은 이때 걷는다).
 // - P346 문서 시작 알림: git 워크스페이스에서 지휘 세션이 처음 일을 맡길 때 살아 있는 문서가 없으면(BRIEF·ARCH·PLAN, docs.json 모두 없음)
 //   그 세션의 다음 전달 앞에 한 줄(DOC_START_LINE)을 한 번 붙인다(decisions.mjs attachFront, 판 명령 알림 다음). 워크스페이스마다 한 번(판 기록 meta docsStart:<키>).
 //   실은 전달이 실패·취소되면 다음 전달에 다시 싣는다. 그새 문서가 생겼으면 싣지 않는다.
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
 import { shownName } from './session-label.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
-import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine } from './doc-check.mjs';
+import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
@@ -141,7 +143,7 @@ export class DocWatch {
     if (!excludeFileOf(root)) return null;
     try {
       const r = ensureAtriumDir(root);
-      if (r.created || r.excluded) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, excluded: r.excluded, by: 'delegate' }); } catch {}
+      if (r.created || r.ignoreAdded.length || r.unexcluded) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, by: 'delegate' }); } catch {}
       return r;
     } catch (e) { if (this.b.log) this.b.log('atrium dir error', e && e.stack); return null; }
   }
@@ -205,11 +207,12 @@ export class DocWatch {
     }
     const off = action === 'off';
     const r = ensureAtriumDir(root);
-    setDocsOff(root, off, off ? null : dir);
+    setDocsOff(root, off);
     try { this.store().addEvent(s.sessionId, off ? 'docs_off' : 'docs_on', { workspace: s.workspaceKey, ...by }); } catch {}
     const { config } = loadDocConfig(root);
     const present = docPlace(root, config).present;
     const lines = off ? [t(L, 'w.off', { file: DOCS_CONFIG })] : [t(L, 'w.on', { file: DOCS_CONFIG, dir: config.dir, present })];
+    if (otherDocDir(dir)) lines.push(t(L, 'w.dirIgnored', { dir: otherDocDir(dir) })); // K1: 문서 자리는 .atrium/ 하나
     return { action, off, dir: config.dir, present, ...r, lines };
   }
 }
@@ -219,16 +222,16 @@ export function docHandlers(b) {
   const langOf = () => boardLang(b); // P420: 창·사람에게 가는 글은 판 언어
   const local = (c) => { if (!c || !c.auth || c.auth.kind !== 'local') throw apiError('forbidden', t(langOf(), 'w.localOnly')); };
   const rootOf = async (p) => { const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace')); return { key: ws.key, root: w.root }; };
-  const setOff = (root, off, dir) => setDocsOff(root, off, dir); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다)
+  const setOff = (root, off) => setDocsOff(root, off); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다). K1: dir은 받지 않는다
   return {
     'docs.status': async (p) => { const { root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: reportLines(res, L) }; },
-    // 켜기: .atrium/을 만들고 git 밖에 둔 뒤 docs.json(off 지움, dir을 주면 그 자리). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
+    // 켜기: .atrium/(런타임 폴더만 git 밖)을 만든 뒤 docs.json(off 지움). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
     'docs.enable': async (p, c) => {
       local(c);
       const { key, root } = await rootOf(p);
       const r = ensureAtriumDir(root);
-      setOff(root, false, p && typeof p.dir === 'string' && p.dir.trim() ? p.dir.trim() : null);
-      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, excluded: r.excluded, by: 'human' });
+      setOff(root, false);
+      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, by: 'human' });
       const { config } = loadDocConfig(root);
       return { workspace: key, ...r, dir: config.dir, present: docPlace(root, config).present };
     },
@@ -245,7 +248,7 @@ export function docHandlers(b) {
       local(c);
       const { key, root } = await rootOf(p);
       ensureAtriumDir(root);
-      setOff(root, true, null);
+      setOff(root, true);
       return { workspace: key, off: true };
     },
   };

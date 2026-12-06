@@ -681,7 +681,8 @@ export class HcAdapter extends EventEmitter {
   // 판의 전달(B1)이 보낼 때를 정한 뒤 부른다. 판의 규칙을 바꾸지 않는다(2b):
   // - 막힘: 판은 waiting이면 보내지 않는다. 그새 막혔으면 hc가 force 없이 거부하고(agent_blocked) 판은 waiting으로 물러나 풀리면 다시 보낸다
   // - 쓰다 만 글: 판의 hc 설정 draft_wait = 0이라 hc는 조용한 틈(약 3초)만 기다린다. 판의 "3초 안 입력이면 기다린다"와 같다(core.mjs)
-  async prompt(target, text) {
+  // K12: force — 판이 화면으로 창이 없음을 확인한 막힘(질문 없이 blocked로 끝난 AGY)에만 쓴다. hc는 force가 있으면 막힌 프로그램에도 넣는다
+  async prompt(target, text, { force = false } = {}) {
     const t = await this._target(target);
     if (!(t.status && t.status.app)) throw new HcError('agent_not_found', `${target} runs no agent (no status report)`, 'terminal.send');
     // P117: 신뢰 대화상자(흉내 낸 막힘). 코어는 모르므로 판이 거부한다(글이 신뢰 질문에 들어가지 않게. 같은 코드 agent_blocked)
@@ -689,7 +690,7 @@ export class HcAdapter extends EventEmitter {
     if (isScreenStatus(t.status) && t.status.state === 'blocked') throw new HcError('agent_blocked', `${t.address} shows a dialog (answer it in the terminal)`, 'terminal.send'); // P298
     await this._dshGuard(t); // P270
     this.trace.note(t.address, 'send', { chars: String(text).length }); // P136 진단 기록(길이만)
-    return this.call('terminal.send', { terminal: t.address, text: String(text).replace(/\r\n?/g, '\n') }, 120000);
+    return this.call('terminal.send', { terminal: t.address, text: String(text).replace(/\r\n?/g, '\n'), ...(force ? { force: true } : {}) }, 120000);
   }
   // P264: Codex 긴 글. 판이 붙여 넣고(bracketed paste) 화면에서 다 들어간 것을 본 뒤 Enter를 친다. hc terminal.send는 붙여 넣은 직후 Enter를 쳐서
   //   Windows Codex가 그 Enter를 붙여 넣은 글의 줄바꿈으로 받았다(여러 줄 글은 늘 판의 Enter 손쓰기를 거쳤고, hc가 턴 시작을 약 5초 기다렸다).

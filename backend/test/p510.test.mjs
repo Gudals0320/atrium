@@ -692,7 +692,7 @@ test('P510 C8 맡기기·done 길: 새 조회는 모두 색인을 탄다, 꺼진
     const inRepo = (p) => slashP(p).toLowerCase().startsWith(slashP(x.dir).toLowerCase());
     const names = reads.filter(inRepo).map((p) => path.basename(p));
     assert.equal(names.filter((n) => n === 'merge.json').length, 1, 'merge.json은 판정 때 한 번(merger 띄우기는 그 값을 쓴다): ' + names.join(', '));
-    assert.deepEqual([...new Set(names)].filter((n) => !['merge.json', 'docs.json', 'exclude'].includes(n)), [], '그 밖의 저장소 파일을 읽지 않는다(docs.json·.git/info/exclude는 고치기 전부터: 문서 점검, merger 띄울 때 .atrium을 git 밖에)');
+    assert.deepEqual([...new Set(names)].filter((n) => !['merge.json', 'docs.json', 'exclude', '.gitignore'].includes(n)), [], '그 밖의 저장소 파일을 읽지 않는다(docs.json·.git/info/exclude는 고치기 전부터: 문서 점검, merger 띄울 때 .atrium을 git 밖에. K1: .atrium/.gitignore는 런타임 폴더를 git 밖에 둘 때)');
     const plan = (q) => x.store.db.prepare('EXPLAIN QUERY PLAN ' + q).all(...Array((q.match(/\?/g) || []).length).fill('x')).map((r) => r.detail).join(' | ');
     for (const q of [...new Set(sqls)].filter((q) => /work_units/.test(q) && /merge_fix|origin = \?/.test(q))) assert.match(plan(q), /USING (COVERING )?INDEX/, q);
     assert.match(plan("SELECT * FROM work_units WHERE origin = 'merge_fix' AND status = 'open' ORDER BY created_at"), /work_units_origin/);

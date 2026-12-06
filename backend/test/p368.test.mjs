@@ -10,8 +10,8 @@ import { orchPromptLines } from '../src/orchestration.mjs';
 
 test('P368 know 안내: 시작할 때 한 번, 막히면 다시(두 꼴 모두). 옛 "막히거나 … 먼저" 문구는 없다', () => {
   for (const r of [KNOW_RULE, KNOW_RULE_PLAIN]) {
-    assert.match(r, /시작할 때 네가 건드릴 부분을/);
-    assert.match(r, /한 번 찾고, 막히면 다시 찾는다/);
+    assert.match(r, /시작할 때 건드릴 부분의 정본\(`atrium know --for <경로\|주제어>`가 가리키는 \.atrium\/topics\/\*\.md\)부터 읽고, 없는 세부만/); // K3: 관할 정본부터(K7: "이 있으면 먼저"를 "부터"로 줄였다)
+    assert.match(r, /로 한 번, 막히면 다시 찾는다/);
     assert.ok(!r.includes('막히거나'));
   }
   assert.match(KNOW_RULE, /atrium know "<물음>"/);
@@ -24,7 +24,7 @@ test('P368 know 안내: 시작할 때 한 번, 막히면 다시(두 꼴 모두).
 });
 
 test('P368 맡기는 쪽: 판 안내문은 맡기기 줄 안에, 하네스 안내문·짧은 help·스킬에 있고 자체 오케스트레이션에는 없다', () => {
-  assert.match(KNOW_HINT_RULE, /하위에게 맡기기 전에 그 일이 건드릴 부분을 `atrium know`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트로 적는다/);
+  assert.match(KNOW_HINT_RULE, /하위에게 맡기기 전에 그 일의 정본\(`atrium know --for`\)과 세부를 1~3번 찾아 지시의 힌트로 적는다/); // K7: 관할 정본 확인
   const lines = BOARD_SYSTEM_PROMPT.split('\n');
   assert.equal(lines.length, 10, '판 안내문 줄 수는 그대로(P443: 이어 가기 한 줄)');
   assert.ok(lines[0].includes(KNOW_RULE));
@@ -38,5 +38,5 @@ test('P368 맡기는 쪽: 판 안내문은 맡기기 줄 안에, 하네스 안�
     assert.ok(t.includes(KNOW_RULE_PLAIN) && !t.includes(KNOW_HINT_RULE), `자체 오케스트레이션 안내문(${scope})은 시작할 때 찾기만`);
   }
   const skill = boardSkill();
-  assert.match(skill, /맡기기 전에 그 일이 건드릴 부분\(.*\)을 기억 대신 `atrium know "<물음>"`\(위치와 짧은 발췌\)로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트\(포인터\)로 적는다/);
+  assert.match(skill, /맡기기 전에 그 일이 건드릴 부분\(.*\)을 기억 대신 관할 정본\(`atrium know --for <경로>`\)과 `atrium know "<물음>"`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트\(포인터\)로 적는다/);
 });
