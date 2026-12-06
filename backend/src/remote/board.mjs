@@ -13,6 +13,7 @@ import { machineOfPane, machineOfKey, remotePath, remoteWorkspace, remoteKindErr
 import { keyed } from '../msg.mjs';
 import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
 import { RemoteFront } from './front.mjs'; // P449
+import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크트리 하위
 import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
 import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium 코드
 import { BACKEND_ROOT } from '../config.mjs';
@@ -48,6 +49,7 @@ export function attachMachines(b, adapter) {
       makeFront: (machine) => new RemoteFront({ machine, log: (m) => b.log('[machines]', m), handle: (req, res) => (b.branch ? b.branch.handleHttp(req, res, { machine }) : false) }),
     },
   });
+  b.remoteWt = new RemoteWorktrees(b); // P450
   return router;
 }
 export function startMachines(b) {
@@ -57,6 +59,7 @@ export function startMachines(b) {
   r.on('machine', (e) => {
     b.log(`machine ${e.name} ${e.connected ? 'connected' : 'disconnected'}`);
     b.store.addEvent(null, e.connected ? 'machine_connected' : 'machine_disconnected', { machine: e.name });
+    try { b.api.broadcast('machines.status', b.machines.view()); } catch {} // P450: 행의 연결 상태가 다음 바뀜까지 "다시 연결 중"으로 남았다(라우터 연결은 change를 내지 않는다)
     for (const s of b.sessions.values()) if (machineOf(s) === e.name) b.broadcastSession(s, { cause: `machine:${e.connected ? 'up' : 'down'}` });
     if (e.connected && b.adapter.connected) b.resync(`machine ${e.name} connected`).catch((err) => b.log('machine resync error', err.stack));
   });
@@ -68,7 +71,8 @@ export function machineSummary(b, s) {
   const name = machineOf(s);
   if (!name || !b.machines) return { machine: null };
   const home = b.machines.homeOf(name);
-  return { machine: { name, state: b.machines.stateOf(name), cwd: remoteDisplay(name, s.cwd, home) } };
+  const rw = b.remoteWt ? b.remoteWt.recOf(s) : null; // P450: 원격 워크트리 하위면 브랜치와 착지
+  return { machine: { name, state: b.machines.stateOf(name), cwd: remoteDisplay(name, s.cwd, home), ...(rw ? { branch: rw.places.branch, base: rw.base ? rw.base.slice(0, 8) : null, landed: rw.landing ? rw.landing.tip.slice(0, 8) : null } : {}) } };
 }
 
 export function machineHandlers(b) {
@@ -82,6 +86,7 @@ export function machineHandlers(b) {
     'machines.remove': pcOnly(wrap((p) => mg().remove(String(p.name || ''), { stopHc: !!p.stopHc }))),
     'machines.upgrade': pcOnly(wrap((p) => mg().upgrade(String(p.name || ''), { confirm: !!p.confirm }))),
     'machines.reconnect': pcOnly(wrap((p) => mg().reconnect(String(p.name || '')))),
+    'machines.repos': pcOnly(wrap((p) => { mg()._needOn(); return mg().setRepos(String(p.name || ''), Array.isArray(p.repos) ? p.repos : []); })), // P450: 저장소 대응
   };
 }
 

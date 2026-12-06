@@ -3672,6 +3672,16 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-machine-act, .mt-machine-confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mt-machine-confirm label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .mt-machine-add { display: flex; flex-direction: column; gap: 6px; }
+
+/* P450: 원격 기계 행의 저장소 대응, 노드 칩의 원격 워크트리 브랜치 */
+.mt-machine-repos { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line, rgba(127,127,127,.25)); display: flex; flex-direction: column; gap: 4px; }
+.mt-machine-repos-head { display: flex; gap: 8px; align-items: baseline; }
+.mt-machine-repo { display: flex; flex-direction: column; gap: 2px; }
+.mt-machine-link { padding-left: 12px; }
+.mt-machine-repo-edit { display: flex; flex-direction: column; gap: 4px; }
+.mt-machine-repo-edit textarea { resize: vertical; min-height: 48px; }
+.mt-machine-branch { font-style: normal; margin-left: 4px; }
+.mt-machine-repos > [data-action=machine-repo-add] { align-self: flex-start; }
 /* P451: 사용량 펼침의 원격 묶음(기계마다 한 칸) */
 .mt-usage-remote-row .mt-usage-head { align-items: center; }
 .mt-usage-remote-row .mt-machine-chip.usage { margin-left: 0; }

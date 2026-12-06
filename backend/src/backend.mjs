@@ -2014,6 +2014,8 @@ export class Backend {
     if (s.settingsPath) try { fs.rmSync(s.settingsPath, { force: true }); } catch {} // 판이 세션을 닫을 때 설정 파일을 지운다(B3)
     try { fs.rmSync(tokenFileOf(this.cfg.sessionsDir, s.sessionId), { force: true }); } catch {} // P115: 세션 토큰 파일
     try { removeWrapperDir(path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), s.kind, s.sessionId); } catch {} // P298: 세션별 atrium 감싸개 폴더
+    { const mn = machineOf(s); if (mn && this.machines && this.machines.removeToken) this.machines.removeToken(mn, s.sessionId).then((ok) => this.log(`remote token for ${s.name} on ${mn} ${ok ? 'removed' : 'not removed'}`)).catch(() => {}); } // P450: 원격 세션 토큰 파일(원격 판 폴더 sessions/<ID>.token)
+    if (this.remoteWt) try { fs.rmSync(this.remoteWt.stageDir(s), { recursive: true, force: true }); } catch {} // P450: 원격 기록 사본(기록은 이미 .atrium/records로 옮겼다)
     // 이 세션이 낀 연결은 판에서 뺀다(기록은 남는다)
     for (const l of this.store.links()) if (l.from === s.sessionId || l.to === s.sessionId) { this.store.updateLink(l.linkId, { removedAt: Date.now() }); this.api.broadcast('link.removed', { linkId: l.linkId, reason: 'session closed' }); }
     const closedAt = Date.now();
