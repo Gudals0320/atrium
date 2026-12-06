@@ -4013,4 +4013,8 @@ export default {
     alertTitleRemote: 'Remote {machine} · {name} usage {pct}%',
     alertsOnRemote: 'Alerts once when a window passes 90% (remote included), until it resets (turn off in Settings › Alerts & usage).',
   },
+  // P453: 원격 기계 연결 실패 때 ssh 설정의 Host가 대소문자만 다르면 한 줄(대상은 바꾸지 않는다)
+  p453: {
+    caseHint: 'Your ssh config has Host {alias}. ssh matches host names case-sensitively, so use {target} as the ssh target.',
+  },
 };
