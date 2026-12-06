@@ -3513,6 +3513,7 @@ export default {
     hint: 'Ctrl+click to open, middle-click to show in File Explorer',
     blocked: 'Not opened because it can run as a program. Shown in File Explorer instead ({name}).',
     failed: 'Could not open it ({name}).',
+    remote: 'This file is on the remote machine and can\'t be opened on this PC.', // k13
   },
   // P397: board schedules (Schedules.jsx, phone session screen) and start at sign-in (Settings › General)
   sched: {

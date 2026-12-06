@@ -148,7 +148,8 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
     fixMouseScale(term, sessionId);
     // P283. P393: 글 속 상대 경로는 세션의 지금 폴더 → 작업 폴더 → git 뿌리 차례로 푼다
     const pathBases = () => { const s = infoRef.current ? null : getState().sessions.get(sessionId); return s ? [s.cwdNow, s.git && s.git.cwd, s.cwd, s.git && s.git.root] : []; };
-    const offLinks = attachTermLinks(term, host, { log: (name, d) => perfLog(name, { sessionId, ...d }), pathBases }); // P283
+    const isRemote = () => { const s = getState().sessions.get(sessionId); return !!(s && s.machine); }; // k13: 원격 기계 세션의 file: 링크는 이 PC에서 열지 않는다
+    const offLinks = attachTermLinks(term, host, { log: (name, d) => perfLog(name, { sessionId, ...d }), pathBases, isRemote }); // P283
 
     let renderer = webgl === false ? 'dom' : budget.acquire(sessionId);
     st.renderer = renderer;

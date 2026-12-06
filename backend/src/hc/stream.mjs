@@ -9,6 +9,7 @@
 import { EventEmitter } from 'node:events';
 import { FramedConn, FRAME, u32, sizePayload } from './rpc.mjs';
 import { modeChanges } from '../input-trace.mjs';
+import { repairOsc8 } from './osc8-repair.mjs'; // k13: AGY의 끊긴 OSC 8 주소 되잇기
 
 const DECPRIV = Buffer.from('\x1b[?');
 
@@ -126,7 +127,7 @@ export class HcController extends EventEmitter {
   }
   _emitFrame(parts, full) {
     this.lastEmit = this.clock.now();
-    this.emit('frame', { seq: ++this.seq, full, width: this.size.cols, height: this.size.rows, bytes: (parts.length === 1 ? parts[0] : Buffer.concat(parts)).toString('base64') });
+    this.emit('frame', { seq: ++this.seq, full, width: this.size.cols, height: this.size.rows, bytes: repairOsc8(parts.length === 1 ? parts[0] : Buffer.concat(parts)).toString('base64') }); // k13
   }
   _flush() {
     this.clock.clearTimeout(this.pendTimer); this.pendTimer = null;

@@ -14,7 +14,9 @@
 // - P424: 빈칸 든 경로(따옴표 없이)와 진짜 줄바꿈으로 나뉜 경로도 후보로 보고(lib/paths.js), 세션 폴더로 못 찾은 상대 경로는
 //   같은 답의 위쪽 줄(과 같은 줄)에서 폴더로 확인된 경로들(맥락 폴더, 가까운 것부터)로 한 번 더 푼다. 세션 폴더가 먼저 이긴다.
 //   겹치는 링크는 긴 경로가 이긴다. 없는 경로에는 밑줄을 치지 않는 규칙은 그대로다.
-import { cellLinks, opensOnClick } from './lib/links.js';
+// - k13: OSC 8 file: 링크(하네스가 낸 파일 링크)는 PC 창에서 글 속 경로와 같은 규칙으로 연다(Ctrl+누르기 = 열기, 가운데 = 탐색기에서 보이기, main path-open).
+//   원격 기계 세션(isRemote)의 파일은 이 PC에 없으니 열지 않고 그 뜻의 알림을 낸다. 휴대폰·웹(경로 열기 없음)은 예전대로 file: 알림.
+import { cellLinks, opensOnClick, fileUrlPath } from './lib/links.js';
 import { openLink } from './open-link.js';
 import { pathOpensOnClick, linePathHits, rangesOverlap } from './lib/paths.js'; // P393
 import { toast } from './store.js';
@@ -65,9 +67,10 @@ function logicalLine(term, y) {
 }
 
 
+const isFileUrl = (u) => /^file:/i.test(String(u || '')); // k13
 const sameLink = (a, b) => !!(a && b && a.text === b.text && a.range.start.x === b.range.start.x && a.range.start.y === b.range.start.y && a.range.end.x === b.range.end.x && a.range.end.y === b.range.end.y);
 
-export function attachTermLinks(term, host, { log, pathBases } = {}) {
+export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
   let pointerType = 'mouse', openedAt = 0, openedUrl = null, hintEl = null, pending = null;
   const paths = canPaths() && typeof pathBases === 'function'; // P393
   if (paths && !homeAsked && typeof window.mt.pathHome === 'function') { homeAsked = true; window.mt.pathHome().then((h) => { homeDir = h || null; }).catch(() => {}); }
@@ -81,7 +84,8 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
     if (e.button !== 0 && e.button !== 1) return;
     const cur = linkifier() && linkifier().currentLink;
     if (!cur) return;
-    const opens = cur.link && cur.link.mtPath ? !!pathOpensOnClick(e, pointerType) : e.button === 0 && opensOnClick(e, pointerType);
+    const pathRule = cur.link && (cur.link.mtPath || (canPaths() && isFileUrl(cur.link.text))); // k13: file: OSC 8도 경로 규칙
+    const opens = pathRule ? !!pathOpensOnClick(e, pointerType) : e.button === 0 && opensOnClick(e, pointerType);
     if (!opens) return;
     e.stopImmediatePropagation(); e.preventDefault();
     pending = cur.link;
@@ -136,6 +140,15 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
       if (log) log('term_path_open', { how, kind, ok: !!(r && r.ok), did: r && r.did, blocked: !!(r && r.blocked) });
     }).catch(() => toast(t('pathLink.failed', { name: baseName(abs) })));
   };
+  // k13: OSC 8 file: 링크(PC 창). 원격 기계 세션이면 알림만, 이 PC 경로로 못 풀면 예전 file: 알림
+  const remote = () => { try { return !!(isRemote && isRemote()); } catch { return false; } };
+  const activateFileUrl = (e, url) => {
+    if (!pathOpensOnClick(e, pointerType)) return;
+    if (remote()) { hideHint(); toast(t('pathLink.remote')); if (log) log('term_path_open', { how: 'osc8', remote: true }); return; }
+    const abs = fileUrlPath(url);
+    if (!abs) { activate(e, url, 'osc8'); return; }
+    activatePath(e, abs, 'osc8');
+  };
   // 줄 y의 경로 링크(있는 것만). 계산은 lib/paths.js linePathHits(P424: 빈칸·줄바꿈·맥락 폴더)
   const pathLinks = async (L, y) => {
     let bases = [];
@@ -151,8 +164,8 @@ export function attachTermLinks(term, host, { log, pathBases } = {}) {
 
   term.options.linkHandler = {
     allowNonHttpProtocols: true, // http(s)가 아닌 것도 받아 open-link.js가 알림을 낸다
-    activate: (e, text) => activate(e, text, 'osc8'),
-    hover: (e, text) => showHint(e, text),
+    activate: (e, text) => (canPaths() && isFileUrl(text) ? activateFileUrl(e, text) : activate(e, text, 'osc8')), // k13
+    hover: (e, text) => showHint(e, text, canPaths() && isFileUrl(text) ? t(remote() ? 'pathLink.remote' : 'pathLink.hint') : undefined),
     leave: hideHint,
   };
   const provider = term.registerLinkProvider({
