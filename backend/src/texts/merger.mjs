@@ -119,6 +119,8 @@ export const TEXTS = {
     'dc.err.failed': 'the merger could not clean up',
     'api.answer': ({ answer }) => 'answer must be one of on, off, ask: ' + answer,
     'api.off': 'the merger feature is not available',
+    // P450: 원격 기계 워크트리 하위(판이 fetch해 위 워크트리에 받아 둔 것)
+    'job.remote': ({ path, dirty }) => '- Remote worktree: ' + path + ' (the board fetched its branch into the worktree above; uncommitted changes left on the remote: ' + (dirty ?? '?') + '. The board removes the remote worktree after a verified merge; do not touch the remote)',
   },
   ko: {
     'home.gone': ({ name, path, branch, now }) => P + ' @' + name + '의 워크트리 ' + path + '(브랜치 ' + (branch || '?') + ')가 없어 merger에 맡기지 못했다. done 때 @' + name + '은 ' + now + '에서 돌았다(그 폴더는 ' + (branch || '그 브랜치') + '가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 병합을 맡긴다.',
@@ -232,5 +234,7 @@ export const TEXTS = {
     'dc.err.failed': 'merger가 치우지 못했다',
     'api.answer': ({ answer }) => 'answer는 on, off, ask 가운데 하나다: ' + answer,
     'api.off': 'merger 기능이 없다',
+    // P450: 원격 기계 워크트리 하위(판이 fetch해 위 워크트리에 받아 둔 것)
+    'job.remote': ({ path, dirty }) => '- 원격 워크트리: ' + path + '(판이 그 브랜치를 위 워크트리로 가져왔다. 원격에 남은 커밋 안 한 변경 ' + (dirty ?? '?') + '개. 합친 것을 판이 확인하면 판이 원격 워크트리를 지운다. 원격은 건드리지 않는다)',
   },
 };
