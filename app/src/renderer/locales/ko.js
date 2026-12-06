@@ -4019,4 +4019,8 @@ export default {
     alertTitleRemote: '원격 {machine} · {name} 사용량 {pct}%',
     alertsOnRemote: '한 창이 90%를 넘으면(원격 포함) 리셋될 때까지 한 번 알립니다(설정 › 알림·사용량에서 끔).',
   },
+  // P453: 원격 기계 연결 실패 때 ssh 설정의 Host가 대소문자만 다르면 한 줄(대상은 바꾸지 않는다)
+  p453: {
+    caseHint: 'ssh 설정에는 Host {alias}가 있습니다. ssh는 대소문자를 구분하니 ssh 대상을 {target}로 쓰세요.',
+  },
 };

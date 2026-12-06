@@ -23,7 +23,7 @@ export const TEXTS = {
       Waits until that session ends its current turn (or the turn of your message if it is queued) and returns the last answer (Claude Code: the hook's answer; other kinds: the answer the board picked from the screen).
       If it is waiting for the human's answer, it returns right away (waiting). When time runs out the exit code is 3 and the work goes on. The board brings the reports of tasks you handed off, so don't run it again and again
   atrium read <name> [--lines n]   The last lines of that session's screen (default 80 lines). For a sleeping session, the last answer
-  atrium child [name] [--peer] [--prompt "first prompt"] [--item <ID>… [--plan <name|number>]] [--role role] [--cwd folder] [--worktree name] [--model model] [--launcher launcher] [--effort effort] [--kind kind] [--no-wait]
+  atrium child [name] [--peer] [--prompt "first prompt"] [--item <ID>… [--plan <name|number>]] [--role role] [--cwd folder] [--machine machine] [--worktree name] [--model model] [--launcher launcher] [--effort effort] [--kind kind] [--no-wait]
       Launches a session. --item hands off the first prompt's task as lane items (same as atrium prompt --item; if they can't be picked, nothing is launched). It inherits your folder, model, reasoning level, approval mode and group (values you give override), and is linked to you with a role line (default "worker", "peer" with --peer).
       Relationship: the default is a sub-worker (when it finishes the --prompt task it reports to you with atrium done; it shows in atrium children and shuts down along with child-kill).
       --peer makes a peer (a collaborator at the same level. You message each other only for questions, handovers and changes that affect the other's work, and what it did goes into the board's peer news (atrium news). It may answer the human directly. It is left out of the child-kill cascade).
@@ -37,6 +37,7 @@ export const TEXTS = {
       at <repo>/.claude/worktrees/<name>, launched in that folder (an existing worktree of that branch is reused). In a repo or folder without trust it stops at the trust question (needs_trust) and returns one sentence to say to the human.
       omo (OMO) merges its wave worktrees straight into the checked-out branch. Launch code-changing work with --worktree (the board warns if it is launched in the main checkout).
       --head launches it not as your worker but as a session that leads its own work (a head). After the first prompt the board removes the parent link. After that, don't give it work or wait for it (not with --worktree).
+      --machine <machine> (P453) launches an AGY worker on a remote Linux machine. Only when Settings › Developer › Remote machines is on and the machine is registered in Settings › Remote machines (atrium me lists them; no line means this board has none). Kind is agy only; --cwd is a path on that machine (quote '~/folder' so this PC's shell does not expand it; default: its home). With --worktree <name> it works on a branch of this PC's repo in a worktree the board makes on that machine; after done ok the board fetches the branch back and hands it to the merger.
   atrium relate <name> sub|peer|none|auto
       Changes the relationship between you and that session: it becomes your sub, peer, none (independent: no reporting or handing off either way), or auto (automatic: launched or role line = sub).
       Only sessions linked to you (launched, role line, instruction, set relationship). A relationship the human set on the board is not changed (ask the human). The board tells the other side briefly.
@@ -136,7 +137,7 @@ This command works only in sessions the board launched. There are no other board
       그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(Claude Code는 hook의 답, 다른 종류는 보드가 화면에서 고른 답).
       사람의 답을 기다리면 바로 돌아온다(waiting). 시간이 끝나면 종료 코드 3이고 일은 계속된다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다
   atrium read <이름> [--lines n]   그 세션 화면의 최근 줄(기본 80줄). 잠든 세션은 마지막 답
-  atrium child [이름] [--peer] [--prompt "첫 요청"] [--item <ID>… [--plan <이름|번호>]] [--role 역할] [--cwd 폴더] [--worktree 이름] [--model 모델] [--launcher 런처] [--effort 노력] [--kind 종류] [--no-wait]
+  atrium child [이름] [--peer] [--prompt "첫 요청"] [--item <ID>… [--plan <이름|번호>]] [--role 역할] [--cwd 폴더] [--machine 기계] [--worktree 이름] [--model 모델] [--launcher 런처] [--effort 노력] [--kind 종류] [--no-wait]
       세션을 띄운다. --item은 첫 요청의 일을 레인 항목으로 맡긴다(atrium prompt --item과 같다. 못 고르면 띄우지 않는다). 너의 폴더·모델·추론 수준·승인 방식·그룹을 물려받고(준 값이 덮는다), 너와 역할 선(기본 "워커", --peer면 "동료")으로 이어진다.
       관계: 기본은 하위 워커다(--prompt의 일을 끝내면 atrium done으로 너에게 보고한다. atrium children에 보이고 child-kill로 함께 꺼진다).
       --peer는 동료다(같은 위계의 협력자. 질문·넘기기·상대 일을 바꾸는 변경 때만 서로 보내고, 한 일은 보드의 동료 소식에 남는다(atrium news). 사람에게 직접 답해도 된다. child-kill 연쇄에서 빠진다).
@@ -150,6 +151,7 @@ This command works only in sessions the board launched. There are no other board
       <리포>/.claude/worktrees/<이름>에 만든 뒤 그 폴더에서 띄운다(그 브랜치의 워크트리가 이미 있으면 다시 쓴다). 신뢰를 받지 않은 저장소·폴더면 신뢰 질문에서 멈추고(needs_trust) 사람에게 할 한 문장을 돌려준다.
       omo(OMO)는 체크아웃된 브랜치에 파동 워크트리를 직접 합친다. 코드를 고치는 일은 --worktree로 띄운다(주 체크아웃에서 띄우면 보드가 경고한다).
       --head는 너의 워커가 아니라 따로 일을 이끄는 세션(헤드)으로 띄운다. 첫 요청 뒤 보드가 부모 관계를 뗀다. 그 뒤로 일을 시키거나 기다리지 않는다(--worktree와 함께 쓰지 않는다).
+      --machine <기계>(P453)는 원격 리눅스 기계에 AGY 워커를 띄운다. 설정 › 개발자 › 원격이 켜져 있고 설정 › 원격에 등록된 기계만 된다(atrium me가 기계를 보인다. 그 줄이 없으면 이 판에는 없다). 종류는 agy만이고 --cwd는 그 기계의 경로다(이 PC 셸이 풀지 않게 '~/폴더'처럼 따옴표로 묶는다, 빼면 원격 홈). --worktree <이름>과 함께 주면 이 PC 저장소의 브랜치를 판이 그 기계에 만든 워크트리에서 고치고, done ok 뒤 판이 브랜치를 가져와 merger에게 넘긴다.
   atrium relate <이름> sub|peer|none|auto
       나와 그 세션의 관계를 바꾼다: 그 세션이 나의 sub(하위), peer(동료), none(독립: 서로 보고하거나 맡기지 않음), auto(자동: 띄움·역할 선 = 하위).
       너와 이어진 세션(띄움, 역할 선, 지시, 정한 관계)만 바꾼다. 사람이 판에서 정한 관계는 바꾸지 않는다(사람에게 묻는다). 상대에게 보드가 짧게 알린다.

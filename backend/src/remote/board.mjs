@@ -104,7 +104,7 @@ export function machineHandlers(b) {
   const wrap = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { if (e.key) throw keyed(apiError(e.code || 'bad_request', e.message), `p447.err.${e.key}`, { live: e.live ?? null }); throw e; } };
   return {
     'machines.list': () => mg().view(),
-    'machines.test': pcOnly(wrap(async (p) => { const r = await mg().test(String(p.target || '')); return { ok: r.ok, failure: r.failure || null, detail: r.detail || null, info: r.info ? { os: r.info.os, arch: r.info.arch, cpus: r.info.cpus, cpu: r.info.cpu, agy: r.info.agy, home: r.info.home, hcVersion: r.info.hcVersion } : null }; })),
+    'machines.test': pcOnly(wrap(async (p) => { const r = await mg().test(String(p.target || '')); return { ok: r.ok, failure: r.failure || null, detail: r.detail || null, ...(r.hint ? { hint: r.hint } : {}) /* P453: ssh 설정 Host 대소문자 안내 */, info: r.info ? { os: r.info.os, arch: r.info.arch, cpus: r.info.cpus, cpu: r.info.cpu, agy: r.info.agy, home: r.info.home, hcVersion: r.info.hcVersion } : null }; })),
     'machines.add': pcOnly(wrap((p) => mg().add({ name: String(p.name || ''), target: String(p.target || '') }))),
     'machines.remove': pcOnly(wrap((p) => mg().remove(String(p.name || ''), { stopHc: !!p.stopHc }))),
     'machines.upgrade': pcOnly(wrap((p) => mg().upgrade(String(p.name || ''), { confirm: !!p.confirm }))),
