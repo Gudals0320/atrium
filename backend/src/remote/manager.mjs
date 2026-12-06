@@ -17,12 +17,14 @@ export const readUserSshConfig = () => { try { return fs.readFileSync(path.join(
 import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
+import { agyLookupLine, parseAgyLookup, pickAgyConversation, PS_LINE, parsePs } from './remote-agy.mjs'; // P455: 원격 AGY 대화 ID·프로세스 표(읽기만)
 import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken } from './cli-remote.mjs'; // P449: 원격 node·atrium
 
 const META = 'remoteMachines';
 const REPOS_META = 'remoteMachineRepos'; // P450: 기계마다 저장소 대응 { 기계: [{ local, clone, links }] }
 const PORTS_META = 'remoteMachinePorts'; // P449: 기계마다 원격 → 이 PC 통로의 원격 포트(돌던 원격 세션이 아는 포트를 판이 다시 켜도 같게)
 const WATCH_MS = 15000;
+const shq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`; // P455: sh 작은따옴표
 
 export class RemoteMachines extends EventEmitter {
   // P449: cli = { bundle() → 올릴 코드 묶음, guides(기계) → { en, ko } 안내문, makeFront(기계) → RemoteFront }. 없으면 원격 atrium·앞문·-R 없이(P447 그대로)
@@ -302,6 +304,26 @@ export class RemoteMachines extends EventEmitter {
     const m = this.get(name); const x = this.live.get(name);
     if (!m || !x || !x.info) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
     return writeRemoteToken({ target: m.target, home: x.info.home, session: this.session, sessionId, token, run: this.run });
+  }
+  // ---------- P455: 원격 세션 잠재우기·깨우기 ----------
+  // 그 기계에 지금 닿는가(스위치 켜짐 + 통로·원격 hc). 끊김·꺼짐이면 원격 세션은 잠재우지도 깨우지도 않는다
+  reachable(name) { return !!(this.on_ && this.get(name) && this.router.machineConnected(name)); }
+  // 원격 AGY 대화 ID(P192 규칙, ssh 한 번). 못 찾으면 null, 닿지 않거나 실패하면 throw
+  async agyConversation(name, { cwd, since = 0, exclude = [] } = {}) {
+    const m = this.get(name);
+    if (!this.on_ || !m) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
+    const r = await this.run(m.target, `sh -c ${shq(agyLookupLine({ cwd, since }))}`, { timeoutMs: 20000 });
+    if (r.code !== 0) throw Object.assign(new Error(`agy lookup failed: ${(r.err || '').trim().slice(-200)}`), { code: r.failure || 'failed' });
+    return pickAgyConversation(parseAgyLookup(r.out), { cwd, since, exclude });
+  }
+  // 원격 프로세스 표(ssh 한 번) → { procs: Map } | null(읽지 못함)
+  async processTable(name) {
+    const m = this.get(name);
+    if (!this.on_ || !m) return null;
+    const r = await this.run(m.target, PS_LINE, { timeoutMs: 15000 });
+    if (r.code !== 0) return null;
+    const procs = parsePs(r.out);
+    return procs ? { procs } : null;
   }
   async removeToken(name, sessionId) {
     const m = this.get(name); const x = this.live.get(name);

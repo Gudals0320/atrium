@@ -120,7 +120,7 @@ import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
 import { KnowService, knowHandlers } from './know.mjs'; // P364: 작업 지식 찾기(atrium know)
 import { ChildAsks } from './child-asks.mjs'; // P384: 하위의 질문 창을 부모에게(atrium answer, 올리기)
 import { QueueNotice } from './queue-notice.mjs'; // P440: 묵은 글 머리, 덧붙인 지시의 끝(followups.md), 오래 묶인 글 알림
-import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch } from './remote/board.mjs'; // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
+import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch, restoreRemote } from './remote/board.mjs'; // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 // HTTP 서버 닫기(2026-11-07): http.close는 열린 연결이 모두 끝나야 끝나므로, 쉬는 연결은 바로, 나머지는 forceMs 뒤 끊는다
 export async function closeHttp(server, forceMs = 1000) {
@@ -1449,7 +1449,7 @@ export class Backend {
   }
   // 띄울 값. 판의 env(토큰은 빼고 파일로), PATH 앞의 bin/, 안내문, 호출자 값(모델·추가 인자), 이어 가기
   harnessLaunchOf(s, { resume = false } = {}) {
-    if (machineOf(s)) return remoteHarnessLaunch(s, this); // P447: 원격은 이 PC 판 env 없이. P449: 원격 atrium·안내 폴더·상태 줄은 원격 판 폴더의 것
+    if (machineOf(s)) return remoteHarnessLaunch(s, this, { resume }); // P455: resume이면 원격 대화 ID로 --conversation. P447: 원격은 이 PC 판 env 없이. P449: 원격 atrium·안내 폴더·상태 줄은 원격 판 폴더의 것
     const plan = s.harnessPlan || {};
     // P255: 옛 세션 기록의 연결(plan.connectionId)은 읽지 않는다(하네스 기본 로그인으로 띄운다)
     const br = this.branch && typeof this.branch.token === 'function' ? this.branch : null; // 하위 세션 명령이 없는 판(시험의 가짜 판)은 env와 토큰 없이
@@ -1801,7 +1801,7 @@ export class Backend {
     const panes = new Set(snap.panes.map((p) => p.paneId));
     const report = [];
     const recovering = [];
-    const restoring = [], hookless = [], harnessed = []; // P7(J1): 터미널 서버가 잃은 셸·판에 올린 claude, 돌아오지 않은 hook 없는 에이전트. P115: 판이 이어 갈 하네스 세션
+    const restoring = [], hookless = [], harnessed = [], remoteGone = []; // P455: 원격 hc가 다시 떠 잃은 패널 // P7(J1): 터미널 서버가 잃은 셸·판에 올린 claude, 돌아오지 않은 hook 없는 에이전트. P115: 판이 이어 갈 하네스 세션
     for (const s of [...this.sessions.values()]) {
       if (!s.paneId) continue;
       const wasStopped = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped'); // P115: 아래 applyAgentDetected가 지우기 전에
@@ -1809,6 +1809,7 @@ export class Backend {
       const stoppedByServer = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped') && this.hooked(s);
       if (stoppedByServer && why === 'terminal connected') recovering.push(s);
       if (!panes.has(s.paneId) && this.adapter.paneOffline && this.adapter.paneOffline(s.paneId)) { report.push({ name: s.name, result: 'machine offline' }); continue; } // P447: 닿지 않는 원격 기계의 세션은 닫지 않는다(다시 붙으면 다시 맞춘다)
+      if (!panes.has(s.paneId) && machineOf(s) && this.harnessResumable(s) && !this.killing.has(s.sessionId)) { report.push({ name: s.name, result: 'pane gone on machine, reopening' }); remoteGone.push(s); continue; } // P455: 기계는 닿는데 원격 hc가 패널을 잃었다(다시 뜸) → 같은 대화로 다시 연다
       if (!panes.has(s.paneId)) {
         // 서버가 꺼지면 패널째로 잃는다(hc: 터미널이 코어와 함께 끝난다). 판이 띄운 세션이면 되살린다.
         if (stoppedByServer) { report.push({ name: s.name, result: 'pane gone, recreating' }); continue; }
@@ -1867,6 +1868,7 @@ export class Backend {
     if (restoring.length) jobs.push(this.recall.restoreGone(restoring).catch((e) => this.log('restore error', e.stack)));
     if (hookless.length) jobs.push(this.recall.recoverHookless(hookless).catch((e) => this.log('recover hookless error', e.stack)));
     if (harnessed.length) jobs.push(this.recall.recoverHarness(harnessed).catch((e) => this.log('recover harness error', e.stack))); // P115
+    if (remoteGone.length) jobs.push(restoreRemote(this, remoteGone).catch((e) => this.log('restore remote error', e.stack))); // P455
     this.recoveryDone = Promise.all(jobs); // P129: 옛 판 옮기기가 되살리기를 다 기다린 뒤 시작한다
     return report;
   }

@@ -34,6 +34,9 @@ export function splitRemote(id) {
   return { machine, id: s.slice(i + 1) };
 }
 export const machineOfPane = (paneId) => { const r = splitRemote(paneId); return r ? r.machine : null; };
+// 세션이 원격 기계의 것인가 → 기계 이름 | null. 패널 ID(깨어 있을 때) → 워크스페이스 키 → 띄울 때 값 → P455: 판 기록에 남긴 기계(harnessPlan.machine).
+// 잠든 원격 세션은 패널이 없고 워크스페이스 키가 이 PC 것일 수 있어(원격 하위를 부모 상자에 넣을 때) 판 기록의 기계로 알아본다
+export const sessionMachine = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || (s.harnessPlan && MACHINE_NAME_RE.test(String(s.harnessPlan.machine || '')) ? s.harnessPlan.machine : null) || null : null);
 
 // 원격 경로: posix 절대 경로만(~는 원격 홈으로 푼다). 겹친·끝 /를 뺀다. 상대 경로·..·NUL은 받지 않는다
 export function remotePath(p, home = null) {

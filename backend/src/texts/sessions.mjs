@@ -92,6 +92,11 @@ export const TEXTS = {
     'recall.forkOnlyDesktop': 'Fork is only for Codex app conversations.',
     'recall.bound': ({ label }) => `The conversation is in use elsewhere: ${label}`,
     'recall.notWorkspace': 'Not a conversation of an open project.',
+    // P455: 원격 기계 세션 깨우기
+    'wake.machineOffline': ({ machine }) => `Remote machine ${machine} is not connected. The message is kept; the board wakes the session when ${machine} reconnects.`,
+    'wake.machinesOff': ({ machine }) => `Remote machines are off (Settings > Developer), so the session on ${machine} cannot be resumed. The message is kept; the board wakes the session when they are on and ${machine} is connected.`,
+    'wake.machineNoFolder': ({ machine, path }) => `There is no folder ${path} on ${machine}.`,
+    'wake.offlineParent': ({ name, machine }) => `@${name} is asleep on remote machine ${machine}, which is not reachable now, so the board did not wake it. Your message to it is kept and goes in when ${machine} reconnects.`,
   },
   ko: {
     'sleep.moreBackground': ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)',
@@ -175,5 +180,9 @@ export const TEXTS = {
     'recall.forkOnlyDesktop': '갈라 열기는 Codex 앱 대화에만 쓸 수 있습니다.',
     'recall.bound': ({ label }) => `다른 곳에서 이 대화를 사용 중입니다: ${label}`,
     'recall.notWorkspace': '열린 프로젝트의 대화가 아닙니다.',
+    'wake.machineOffline': ({ machine }) => `원격 ${machine}에 연결되어 있지 않습니다. 보낼 메시지는 남겨 두었고, ${machine}이(가) 다시 연결되면 보드가 세션을 재개합니다.`,
+    'wake.machinesOff': ({ machine }) => `원격 기능이 꺼져 있어(설정 › 개발자) ${machine}의 세션을 재개할 수 없습니다. 보낼 메시지는 남겨 두었고, 기능을 켜고 ${machine}이(가) 연결되면 보드가 세션을 재개합니다.`,
+    'wake.machineNoFolder': ({ machine, path }) => `${machine}에 ${path} 폴더가 없습니다.`,
+    'wake.offlineParent': ({ name, machine }) => `@${name} 세션은 원격 ${machine}에서 잠들어 있는데 지금 ${machine}에 닿지 않아 판이 깨우지 않았다. 보낸 글은 남아 있고 ${machine} 연결이 돌아오면 들어간다.`,
   },
 };
