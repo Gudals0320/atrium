@@ -68,7 +68,7 @@ import { remotePath, remoteWorkspace, sessionMachine, mapToRemote } from './remo
 import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격 하위의 자리 글
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
-const remoteMachineOf = sessionMachine; // P454: machines.mjs 한 곳
+const remoteMachineOf = sessionMachine; // P455: remote/machines.mjs 한 곳
 const tplace = makeT(PLACE_TEXTS, 'remote-place'); // P454
 
 // P36·P321: 신뢰 관문을 지난 claude를 같은 패널·같은 세션 ID로 claude -w <이름>으로 다시 띄운다(하위의 --worktree와 빠른 워크트리 세션이 함께 쓴다).
@@ -771,7 +771,8 @@ export class Branch {
     // P450: --machine과 --worktree를 함께 주면 원격 워크트리 하위다. 그때 --cwd는 이 PC의 저장소 폴더(빼면 부모 폴더)고, 판이 원격에 클론·워크트리를 판다(remote/remote-wt-board.mjs)
     const machine = o.machine ? String(o.machine) : null;
     let remoteWt = !!(machine && o.worktree);
-    if (machine && head) throw apiError('bad_request', '--machine: --head is not supported on a remote machine');
+    if (machine && head) throw apiError('bad_request', tb(lang, 'machineHead'));
+    if (machine) this.machineGate(machine, lang); // P453: 꺼짐·모르는 기계·끊김을 판 언어로(고칠 곳과 등록된 기계 이름)
     if (machine && !o.kind && !o.launcher) o = { ...o, kind: 'agy' };
     // P41: 무엇으로 띄우는가(호출자, 말로 한 모델 이름 풀기, 부모의 게이트웨이 물려받기)
     const route = await this.routeOf(parent, o);
@@ -780,12 +781,11 @@ export class Branch {
     if (kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
     const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const home = machine && b.machines ? b.machines.homeOf(machine) : null;
-    if (machine && !(b.machines && b.machines.on_)) throw apiError('unavailable', 'remote machines are off: turn them on in Settings > Developer (atrium child --machine)');
     // P454: --cwd·--worktree 없는 원격 하위(이 PC 부모)의 기본 자리: 부모 폴더가 경로 대응에 걸리면 그 원격 폴더 → 커밋 있는 저장소면 원격 워크트리(이름은 하위 이름) → 원격 홈(경고 줄)
     const remotePlace = machine && !o.cwd && !o.worktree && !remoteMachineOf(parent) ? await this.remotePlaceOf(machine, pcwd) : null;
     if (remotePlace && remotePlace.via === 'worktree') remoteWt = true;
     let cwd = machine && !remoteWt ? (remotePlace && remotePlace.via === 'map' ? remotePlace.remote : remotePath(o.cwd || '~', home)) : o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
-    if (machine && !remoteWt && !cwd) throw apiError('bad_request', `--machine ${machine}: --cwd must be a path on that machine (~/… or /…; quote ~ so this PC's shell does not expand it): ${o.cwd}`);
+    if (machine && !remoteWt && !cwd) throw apiError('bad_request', tb(lang, 'machineCwd', { name: machine, cwd: o.cwd || '~' })); // P453: 판 언어
     if ((!machine || remoteWt) && (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw apiError('bad_request', tb(lang, 'noFolder', { cwd: o.cwd }));
     let worktree = o.worktree ? String(o.worktree) : null; // P454: 저절로 원격 워크트리면 아래에서 하위 이름
     if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', tb(lang, 'wtName', { wt: worktree }));
@@ -931,7 +931,8 @@ export class Branch {
     const inherit = await this.routeOf(parent, {}).catch(() => null);
     // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 안내 한 줄(이름을 그대로 -m으로, 노력 수준 값)
     const freeModels = Object.values(HARNESSES).filter((h) => h.freeModel).map((h) => ({ harness: h.id, kind: h.kind, label: h.label, efforts: (h.efforts || []).filter(Boolean), command: tb(lang, 'freeCmd', { kind: h.kind, efforts: !!h.efforts }) }));
-    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, model: parent.model || null, effort: parent.effort || null, gateway: inherit && inherit.gateway ? inherit.gateway : null } };
+    const machines = this.remoteMachinesView(); // P453: 원격 기계(스위치가 켜졌을 때만 칸이 있다)
+    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, ...(machines ? { machines } : {}), contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, model: parent.model || null, effort: parent.effort || null, gateway: inherit && inherit.gateway ? inherit.gateway : null } };
   }
   // 풀지 못한 이름의 오류(후보와 고르는 명령을 글에 넣는다)
   modelError(query, r, cat, lang = 'ko') {
@@ -1404,6 +1405,31 @@ export class Branch {
     return hit ? { machine, local, remote: hit.remote, readOnly: hit.ro, worktree: null, dirty: 0, text: tplace(lang, 'meMap', { local, machine, remote: hit.remote, ro: hit.ro }) }
       : { machine, local, remote: null, readOnly: null, worktree: null, dirty: 0, text: tplace(lang, 'meNone', { local, machine }) };
   }
+  // P453: 원격 기계(설정 remoteMachines 스위치가 켜져 판이 통로를 연 때만) → [{ name, state }] | null(꺼짐). state: connected | connecting | offline
+  //   연결 여부는 spawnRemote(remote/board.mjs)와 같은 어댑터 machineConnected로 본다
+  remoteMachinesView() {
+    const mg = this.b.machines;
+    if (!mg || !mg.on_) return null;
+    const list = typeof mg.list === 'function' ? mg.list() : [];
+    return list.map((m) => ({ name: m.name, state: this.machineStateWord(m.name) }));
+  }
+  machineStateWord(name) {
+    const b = this.b;
+    if (b.adapter && b.adapter.machineConnected && b.adapter.machineConnected(name)) return 'connected';
+    const st = b.machines && typeof b.machines.stateOf === 'function' ? b.machines.stateOf(name) : 'offline';
+    return ['connecting', 'reconnecting', 'installing', 'upgrading'].includes(st) ? 'connecting' : 'offline';
+  }
+  // P453: atrium child --machine을 띄우기 전에 꺼짐·모르는 기계·끊김을 판 언어 오류로(고칠 곳, 모르는 기계면 등록된 이름)
+  machineGate(machine, lang) {
+    const mg = this.b.machines;
+    if (!mg || !mg.on_) throw apiError('unavailable', tb(lang, 'machineOff'));
+    if (!mg.get(machine)) {
+      const names = (this.remoteMachinesView() || []).map((x) => x.name);
+      throw apiError('bad_request', names.length ? tb(lang, 'machineUnknown', { name: machine, list: names.join(', ') }) : tb(lang, 'machineNone', { name: machine }));
+    }
+    const st = this.machineStateWord(machine);
+    if (st !== 'connected') throw apiError('unreachable', tb(lang, 'machineOffline', { name: machine, state: tb(lang, 'machineState.' + st) }));
+  }
   me(s) {
     const b = this.b;
     const mlang = noticeLang(b, s); // P420: 역할 낱말은 부르는 세션의 언어
@@ -1468,7 +1494,10 @@ export class Branch {
     const news = this.news.meLine(s); // P204: 읽지 않은 동료 소식(없으면 칸이 없다)
     let plans = []; try { plans = this.plans.meLines(s); } catch {} // P304: 내가 관리하는 레인(없으면 칸이 없다)
     const pv = this.permView(s); // P296: 오케스트레이션 세션이면 허용 동사(하위면 줄어든다)
-    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(pv.orchestrates || pv.scope === 'remote' ? { permissions: pv } : {}), // P449: 원격 기계 세션도
+    // P453: 원격 기계(스위치가 켜져 있고 이 세션이 atrium child를 쓸 때만. 원격 기계 세션·child 없는 오케스트레이션 세션은 없다)
+    const canChild = pv.scope !== 'remote' && (!pv.orchestrates || (Array.isArray(pv.allowed) && pv.allowed.includes('child')));
+    const machines = canChild ? this.remoteMachinesView() : null;
+    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(machines ? { machines } : {}), ...(pv.orchestrates || pv.scope === 'remote' ? { permissions: pv } : {}), // P449: 원격 기계 세션도
       commands: { prompt: tb(this.callerLang(s), 'cmdPrompt'), wait: tb(this.callerLang(s), 'cmdWait'), read: tb(this.callerLang(s), 'cmdRead') } }; // P116. P419: 자리표시는 부른 세션의 언어
   }
 }

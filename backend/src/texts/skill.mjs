@@ -46,6 +46,7 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 - Links: \`atrium me\` is the current record of your parent, peers, subs, independents and role links. Role links made or cut on the board are not announced, so run it when you hear a name or role you don't know.
 - Head: to launch a session that leads on its own in another folder, \`atrium child <name> --head --cwd <folder> --prompt "<instructions>"\`. The board detaches it after the first request, so don't give it more work or wait on it.
 - Other kinds (Codex etc.): \`atrium child <name> --kind codex --model "<model>" --prompt "<instructions>"\`. It follows the rail's Codex settings and your approval mode. Handing off and waiting work the same way.
+- Remote Linux (only on a board with remote machines on): find the machine name in the remote machines line of \`atrium me\` and run \`atrium child <name> --machine <machine> --prompt "<instructions>"\` (AGY only; \`--cwd '~/folder'\` is a path on that machine). No such line means this board can't.
 - Slash commands (\`/ulw-plan\` etc.) must be at the very start of the input for the harness to take them: \`atrium prompt <name> --raw "<command>"\` (no header; a new sub-worker learns its task from \`atrium item\`).
 - The OmO plan reviewer opens only when there is both a ulw-plan request and a record of touching \`.omo/plans/*.md\` with the read, write or edit tools. Plan files made by shell scripts don't show up in the tool record.
 
@@ -130,6 +131,7 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 - 연결: \`atrium me\`가 상위·동료·하위·독립과 역할 연결의 지금 기록이다. 판에서 잇거나 끊은 역할 연결은 알리지 않으니 모르는 이름·역할을 들으면 친다.
 - 헤드: 다른 폴더에 따로 이끌 세션을 띄우라면 \`atrium child <이름> --head --cwd <폴더> --prompt "<지시>"\`. 첫 요청 뒤 보드가 떼므로 그 뒤로 시키거나 기다리지 않는다.
 - 다른 종류(Codex 등): \`atrium child <이름> --kind codex --model "<모델>" --prompt "<지시>"\`. 레일의 Codex 설정과 너의 승인 방식을 따른다. 시키기·기다리기는 같다.
+- 원격 리눅스(원격이 켜진 판에서만): \`atrium me\`의 원격 기계 줄에서 이름을 보고 \`atrium child <이름> --machine <기계> --prompt "<지시>"\`(AGY만, \`--cwd '~/폴더'\`는 그 기계 경로). 그 줄이 없으면 이 판에서는 못 한다.
 - 슬래시 명령(\`/ulw-plan\` 등)은 입력 맨 앞이어야 하네스가 받는다: \`atrium prompt <이름> --raw "<명령>"\`(머리 없음. 새 하위는 자기 일을 \`atrium item\`으로 안다).
 - OmO 계획 검토자는 ulw-plan 요청과 \`.omo/plans/*.md\`를 read·write·edit 도구로 건드린 기록이 다 있어야 열린다. 셸 스크립트로 만든 계획 파일은 도구 기록에 잡히지 않는다.
 

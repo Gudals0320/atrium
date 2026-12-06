@@ -34,6 +34,9 @@ export function splitRemote(id) {
   return { machine, id: s.slice(i + 1) };
 }
 export const machineOfPane = (paneId) => { const r = splitRemote(paneId); return r ? r.machine : null; };
+// 세션이 원격 기계의 것인가 → 기계 이름 | null. 패널 ID(깨어 있을 때) → 워크스페이스 키 → 띄울 때 값 → P455: 판 기록에 남긴 기계(harnessPlan.machine).
+// 잠든 원격 세션은 패널이 없고 워크스페이스 키가 이 PC 것일 수 있어(원격 하위를 부모 상자에 넣을 때) 판 기록의 기계로 알아본다
+export const sessionMachine = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || (s.harnessPlan && MACHINE_NAME_RE.test(String(s.harnessPlan.machine || '')) ? s.harnessPlan.machine : null) || null : null);
 
 // 원격 경로: posix 절대 경로만(~는 원격 홈으로 푼다). 겹친·끝 /를 뺀다. 상대 경로·..·NUL은 받지 않는다
 export function remotePath(p, home = null) {
@@ -105,10 +108,35 @@ export function normMachines(list) {
   return out;
 }
 
+// P453: ssh 대상과 ~/.ssh/config의 Host 별칭이 대소문자만 다른가(Windows OpenSSH는 Host를 대소문자 구분으로 맞춘다).
+//   실제 판 12-06: 대상 'BOX', 설정 'Host box' → 설정을 못 써 Windows 사용자·기본 키로 붙다가 비밀번호 없이 로그인 실패.
+//   판은 대상을 바꾸지 않고(소문자로 고치지 않는다) 안내 한 줄만 낸다. 와일드카드(*, ?)·부정(!) 패턴은 보지 않는다
+export function sshHostAliases(configText) {
+  const out = [];
+  for (const line of String(configText || '').split(/\r?\n/)) {
+    const m = /^\s*host(?:\s*=\s*|\s+)(.+)$/i.exec(line);
+    if (!m) continue;
+    for (const w of m[1].replace(/#.*$/, '').trim().split(/\s+/)) {
+      const a = w.replace(/^"(.*)"$/, '$1');
+      if (a && !/[*?!]/.test(a)) out.push(a);
+    }
+  }
+  return out;
+}
+// → { alias, target(별칭으로 바꾼 대상) } | null. 대상 꼴: [user@]host[:port]
+export function sshCaseHint(target, configText) {
+  const t = /^(?:([^@]+)@)?([^:@]+)(?::(\d+))?$/.exec(String(target || ''));
+  if (!t) return null;
+  const host = t[2];
+  const aliases = sshHostAliases(configText);
+  if (aliases.includes(host)) return null;
+  const alias = aliases.find((a) => a.toLowerCase() === host.toLowerCase());
+  if (!alias) return null;
+  return { alias, target: `${t[1] ? t[1] + '@' : ''}${alias}${t[3] ? ':' + t[3] : ''}` };
+}
+
 // ---------- P454: 세션의 기계, 경로 대응(이 PC 폴더 ↔ 원격 폴더), 찾은 대응 ----------
-// 세션이 원격 기계의 것인가 → 기계 이름 | null. 패널 ID(`<기계>/t…`, 판 기록에 남는다)가 먼저다: 이 PC 부모의 원격 하위는 워크스페이스 키가 이 PC 것이라(P454)
-//   키만으로는 원격임을 알 수 없다. 키(`<기계>:/…`, 부모 없이 띄운 원격 세션)와 띄울 때의 s.machine이 그다음
-export const sessionMachine = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || (typeof s.machine === 'string' ? s.machine : null) || null : null);
+// 세션의 기계는 위 sessionMachine(P455가 판 기록의 기계까지 보게 넓혔다)을 쓴다
 
 const winSlash = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
 const winKey = (p) => winSlash(p).replace(/\/+$/, '').toLowerCase();

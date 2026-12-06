@@ -118,11 +118,10 @@ test('P454 원격 세션 알아보기: 패널 ID가 먼저(이 PC 키여도 원�
   assert.ok(!/machineOfKey\(s\.workspaceKey\) \|\| machineOfPane/.test(SRC('work-units.mjs')), '키를 먼저 보는 옛 판정이 남지 않았다');
 });
 
-test('P454 잠재우기 제외: 원격 세션은 키가 이 PC 것이어도 잠재우지 않는다, 이 PC 세션은 그대로', () => {
-  const me = { _sleepKind: () => true };
-  assert.equal(Sleeper.prototype.sleepKind.call(me, REMOTE), false);
-  assert.equal(Sleeper.prototype.sleepKind.call(me, { ...REMOTE, machine: undefined }), false, 'machine 칸이 없어도(판을 다시 띄운 뒤) 패널로');
-  assert.equal(Sleeper.prototype.sleepKind.call(me, LOCAL), true);
+test('P454 잠재우기: 원격 세션은 키가 이 PC 것이어도 원격으로 알아본다(P455가 원격 잠재우기를 그 기계로 한다), 이 PC 세션은 그대로', () => {
+  assert.equal(Sleeper.prototype.machineOf.call({}, REMOTE), 'box-1');
+  assert.equal(Sleeper.prototype.machineOf.call({}, { ...REMOTE, machine: undefined }), 'box-1', 'machine 칸이 없어도(판을 다시 띄운 뒤) 패널로');
+  assert.equal(Sleeper.prototype.machineOf.call({}, LOCAL), null);
 });
 
 test('P454 세션 git·대화 기록·진행 메모: 원격 세션은 키가 이 PC 것이어도 이 PC에서 재지 않는다(소스 불변식)', () => {

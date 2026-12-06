@@ -19,7 +19,7 @@ import { TEXTS } from '../texts/remote-wt.mjs';
 
 const tr = makeT(TEXTS, 'remote-wt');
 const apiError = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
-const machineOf = sessionMachine; // P454
+const machineOf = sessionMachine; // P455
 export const STAGE_DIR = 'remote-in';
 
 export class RemoteWorktrees {

@@ -110,6 +110,8 @@ export default {
     sleepWhy_inner_work: '자체 오케스트레이션 세션이 안에서 일하고 있습니다(화면은 조용해도 안의 에이전트가 돕니다). 일이 끝나면 절전 모드로 전환합니다.', // P296
     sleepWhy_sleep_failed: '조금 전 절전 모드 전환에 실패해 나중에 다시 시도합니다.',
     sleepWhy_scheduled: '세션에 예약된 작업(에이전트가 세션 안에서 건 깨우기나 반복 예약)이 있습니다. 절전하면 예약이 사라지므로 예약이 실행될 때까지 깨어 있습니다.', // P395
+    sleepWhy_remote_unknown: '원격의 프로세스를 읽지 못해 백그라운드 작업이 실행 중인지 알 수 없습니다.', // P455
+    sleepWhy_machine_offline: '원격에 연결되어 있지 않습니다.', // P455
     wsClose: '빈 프로젝트를 닫습니다: {name} ({root}). 폴더와 Git 저장소는 그대로 유지합니다.',
     wsCloseMany: '프로젝트 {n}개를 보드에서 제거합니다. 폴더와 대화 기록 파일은 그대로 유지합니다.',
     wsCloseSessions: '프로젝트 {n}개를 보드에서 제거합니다(세션 {sessions}개, 실행 중인 CLI {running}개). 세션을 보관할지 삭제할지 선택하세요. 폴더와 대화 기록 파일은 그대로 유지합니다.',
@@ -4044,5 +4046,9 @@ export default {
     foundFrom: '{server}의 공유 {share}',
     foundAdd: '더하기',
     foundAdded: '더함',
+  },
+  // P453: 원격 기계 연결 실패 때 ssh 설정의 Host가 대소문자만 다르면 한 줄(대상은 바꾸지 않는다)
+  p453: {
+    caseHint: 'ssh 설정에는 Host {alias}가 있습니다. ssh는 대소문자를 구분하니 ssh 대상을 {target}로 쓰세요.',
   },
 };
