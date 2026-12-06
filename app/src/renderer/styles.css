@@ -3682,3 +3682,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-machine-repo-edit textarea { resize: vertical; min-height: 48px; }
 .mt-machine-branch { font-style: normal; margin-left: 4px; }
 .mt-machine-repos > [data-action=machine-repo-add] { align-self: flex-start; }
+/* P451: 사용량 펼침의 원격 묶음(기계마다 한 칸) */
+.mt-usage-remote-row .mt-usage-head { align-items: center; }
+.mt-usage-remote-row .mt-machine-chip.usage { margin-left: 0; }
+.mt-usage-remote-row.unknown .mt-usage-head .dim { margin-left: auto; }

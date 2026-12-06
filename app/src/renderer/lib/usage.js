@@ -52,6 +52,20 @@ export function remainingOf(view, provider, now = Date.now()) {
   const top = topOf(view && view.providers && view.providers[provider], now, provider);
   return top ? { pct: Math.max(0, Math.round(100 - top.pct)), level: levelOf(top.pct), window: top.w.id } : null;
 }
+// P451: 원격 기계의 값(usage.get remote, 스위치를 켰을 때만). → [{ name, state, down, entry, wins(보이는 창: AGY는 Gemini 5시간·주간만) }]
+export function remoteRows(view) {
+  const list = view && Array.isArray(view.remote) ? view.remote : [];
+  return list.filter((m) => m && m.name).map((m) => {
+    const e = (m.providers && m.providers.agy) || null;
+    return { name: m.name, state: m.state || 'offline', down: !m.connected, entry: e, wins: e ? shownWindows('agy', e) : [] };
+  });
+}
+// P451: 남은 양을 볼 자리. machine이 없으면 이 PC 값, 있으면 그 기계 값(없으면 null)
+export function remainingOn(view, provider, machine = null, now = Date.now()) {
+  if (!machine) return remainingOf(view, provider, now);
+  const m = view && Array.isArray(view.remote) ? view.remote.find((x) => x && x.name === machine) : null;
+  return m ? remainingOf({ providers: m.providers || {} }, provider, now) : null;
+}
 // 호출자 → 그 호출자가 쓰는 구독 | null. API 주소·키 환경 변수를 주는 호출자는 구독이 아니다. P255: 옛 연결 참조(connection)는 보지 않는다
 const API_ENV = /^(ANTHROPIC_(BASE_URL|API_KEY|AUTH_TOKEN)|OPENAI_(BASE_URL|API_KEY)|CODEX_HOME)$/;
 export function providerOfLauncher(l) {

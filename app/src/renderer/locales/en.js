@@ -4004,4 +4004,9 @@ export default {
     dropped: 'Removed {local}',
     chipBranch: 'branch {branch}',
   },
+  // P451: 사용량 펼침의 원격 묶음(원격 기계 세션이 알린 AGY, 이 PC 값과 따로)
+  p451: {
+    remoteHead: 'Remote',
+    noValue: 'No value yet',
+  },
 };

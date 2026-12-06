@@ -30,6 +30,10 @@ export const TEXTS = {
     extra: ({ name, wins, ago }) => `  ${name}: ${wins} · received ${ago} ago`,
     alertsOff: '  90% alert: off',
     alertsOn: '  90% alert: on (once when a window passes 90%, until that window resets)',
+    // P451: 원격 기계의 AGY(이 PC 값과 따로)
+    remote: ({ machine, plan, wins, ago, down }) => `  Remote ${machine} AGY${plan ? ` (${plan})` : ''}: ${wins} · received ${ago} ago${down}`,
+    remoteNone: ({ machine, down }) => `  Remote ${machine} AGY: no value yet${down}`,
+    remoteDown: ' · disconnected',
   },
   ko: {
     'win:5h': '5시간',
@@ -61,5 +65,9 @@ export const TEXTS = {
     extra: ({ name, wins, ago }) => `  ${name}: ${wins} · 받은 때 ${ago} 전`,
     alertsOff: '  90% 알림: 꺼짐',
     alertsOn: '  90% 알림: 켜짐(한 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번)',
+    // P451: 원격 기계의 AGY(이 PC 값과 따로)
+    remote: ({ machine, plan, wins, ago, down }) => `  원격 ${machine} AGY${plan ? `(${plan})` : ''}: ${wins} · 받은 때 ${ago} 전${down}`,
+    remoteNone: ({ machine, down }) => `  원격 ${machine} AGY: 아직 값 없음${down}`,
+    remoteDown: ' · 연결 끊김',
   },
 };

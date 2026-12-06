@@ -438,3 +438,11 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-held-row .held-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
 .mt-mp-held-row .held-q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 0.8125rem; }
 .mt-mp-held-card .held-btns { display: flex; gap: 8px; margin-left: auto; flex: none; }
+/* P451: 휴대폰 사용량 펼침의 원격 묶음. 기계 칩은 판 창(styles.css .mt-machine-chip)과 같은 꼴 */
+.mt-mp .mt-usage-remote-row .mt-usage-head { align-items: center; }
+.mt-mp .mt-usage-remote-row .mt-machine-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 6px; font-family: var(--font-mono); font-size: 0.6875rem; line-height: 18px; color: var(--text); border: 1px solid var(--chrome-line); white-space: nowrap; }
+.mt-mp .mt-usage-remote-row .mt-machine-chip::before { content: ''; width: 0; height: 0; border: 3px solid var(--ok); border-radius: 50%; }
+.mt-mp .mt-usage-remote-row .mt-machine-chip.down { color: var(--warn); border-color: var(--warn); }
+.mt-mp .mt-usage-remote-row .mt-machine-chip.down::before { border-color: var(--warn); }
+.mt-mp .mt-usage-remote-row .mt-machine-chip em { font-style: normal; }
+.mt-mp .mt-usage-remote-row.unknown .mt-usage-head .dim { margin-left: auto; }
