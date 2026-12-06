@@ -144,7 +144,8 @@ async function pc() {
       await page.mouse.move(f.x, f.y + 30); await sleep(150); await page.mouse.move(f.x, f.y); await sleep(500);
       await page.keyboard.down('Control'); await page.mouse.click(f.x, f.y); await page.keyboard.up('Control'); await sleep(700);
       const toasts = await page.evaluate(() => window.__mt.getState().toasts.map((t) => t.text));
-      check('[' + lang + '] file: 링크는 열지 않고 알림', (await opened()).length === 3 && toasts.some((t) => t.includes('file:')), { opened: await opened(), toasts });
+      // k13: PC 창의 file: 링크는 경로 규칙으로 연다(없는 파일이라 '열지 못했습니다' 알림, 바깥 브라우저로는 안 감)
+      check('[' + lang + '] file: 링크는 바깥 브라우저로 안 가고 경로 열기(없는 파일 알림)', (await opened()).length === 3 && toasts.some((t) => t.includes('p283-not-opened.txt')), { opened: await opened(), toasts });
       await shot(page, 'pc-file-toast-' + lang);
       check('[' + lang + '] 확인 창(confirm) 없이 끝남', true);
       // 메모(마크다운) 링크: 그냥 누르기로 연다
