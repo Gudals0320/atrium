@@ -104,3 +104,84 @@ export function normMachines(list) {
   }
   return out;
 }
+
+// ---------- P454: 세션의 기계, 경로 대응(이 PC 폴더 ↔ 원격 폴더), 찾은 대응 ----------
+// 세션이 원격 기계의 것인가 → 기계 이름 | null. 패널 ID(`<기계>/t…`, 판 기록에 남는다)가 먼저다: 이 PC 부모의 원격 하위는 워크스페이스 키가 이 PC 것이라(P454)
+//   키만으로는 원격임을 알 수 없다. 키(`<기계>:/…`, 부모 없이 띄운 원격 세션)와 띄울 때의 s.machine이 그다음
+export const sessionMachine = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || (typeof s.machine === 'string' ? s.machine : null) || null : null);
+
+const winSlash = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+const winKey = (p) => winSlash(p).replace(/\/+$/, '').toLowerCase();
+// 이 PC 폴더: 드라이브 절대 경로(`X:/…`)만, ..·줄바꿈 없음 → '/'로 맞춘 꼴 | null
+export function localPathOf(p) {
+  let s = winSlash(p);
+  if (!/^[A-Za-z]:\//.test(s) || /[\0\r\n]/.test(s) || s.split('/').includes('..')) return null;
+  if (s.length > 3) s = s.replace(/\/+$/, '');
+  return s[0].toUpperCase() + s.slice(1);
+}
+export const PATHS_MAX = 50;
+// 판 기록(meta remoteMachinePaths)에 두는 꼴: [{ local: 'X:/…', remote: '/…', ro }]. 원격은 절대 posix 경로만(~는 기계마다 다르므로 받지 않는다). 같은 이 PC 폴더는 뒤의 것이 이긴다
+export function normPaths(list) {
+  const out = new Map();
+  for (const r of Array.isArray(list) ? list : []) {
+    const local = r ? localPathOf(r.local) : null;
+    const remote = r && String(r.remote || '').startsWith('/') ? remotePath(r.remote) : null;
+    if (!local || !remote) continue;
+    out.set(local.toLowerCase(), { local, remote, ro: !!r.ro });
+  }
+  return [...out.values()].slice(0, PATHS_MAX);
+}
+const under = (key, rootKey) => key === rootKey || key.startsWith(rootKey.endsWith('/') ? rootKey : rootKey + '/');
+// 이 PC 폴더 → { row, remote(그 안의 같은 아래 경로) } | null. 가장 긴 뿌리가 이긴다(이 PC 쪽은 대소문자를 가리지 않는다)
+export function mapToRemote(paths, local) {
+  const s = localPathOf(local);
+  if (!s) return null;
+  const k = s.toLowerCase();
+  let best = null;
+  for (const r of normPaths(paths)) { const rk = r.local.toLowerCase(); if (under(k, rk) && (!best || rk.length > best.row.local.length)) best = { row: r }; }
+  if (!best) return null;
+  const sub = s.slice(best.row.local.replace(/\/+$/, '').length).replace(/^\/+/, '');
+  return { row: best.row, remote: sub ? `${best.row.remote.replace(/\/+$/, '')}/${sub}` : best.row.remote, ro: best.row.ro };
+}
+// 원격 폴더 → { row, local } | null(리눅스 쪽은 대소문자를 가린다)
+export function mapToLocal(paths, remote) {
+  const s = remotePath(remote);
+  if (!s) return null;
+  let best = null;
+  for (const r of normPaths(paths)) if (under(s, r.remote) && (!best || r.remote.length > best.row.remote.length)) best = { row: r };
+  if (!best) return null;
+  const sub = s.slice(best.row.remote.replace(/\/+$/, '').length).replace(/^\/+/, '');
+  return { row: best.row, local: sub ? `${best.row.local.replace(/\/+$/, '')}/${sub}` : best.row.local, ro: best.row.ro };
+}
+// 원격 /proc/mounts → SMB 마운트 [{ server, addr, share, sub, mount, ro }]. 마운트 자리의 \040 꼴(공백 등)은 푼다
+const unOctal = (s) => String(s).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
+export function parseMounts(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 4 || !/^(cifs|smb3)$/.test(f[2])) continue;
+    const m = /^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(unOctal(f[0]));
+    if (!m) continue;
+    const opts = f[3].split(',');
+    const addr = (opts.find((o) => o.startsWith('addr=')) || '').slice(5) || null;
+    out.push({ server: m[1], addr, share: m[2], sub: (m[3] || '').replace(/\/+$/, ''), mount: unOctal(f[1]), ro: opts.includes('ro') });
+  }
+  return out;
+}
+// 찾은 대응: 원격 SMB 마운트 가운데 서버가 이 PC(주소·이름)이고 공유 이름이 이 PC 공유와 같은 것 → [{ local, remote, ro, share, server }]
+//   shares: [{ name, path }](이 PC 공유, $로 끝나는 관리 공유는 뺀다), hosts: 이 PC 주소·이름(소문자로 비교)
+export function matchShares({ mounts = [], shares = [], hosts = [] } = {}) {
+  const hs = new Set(hosts.map((h) => String(h).toLowerCase()).filter(Boolean));
+  const mine = (m) => hs.has(String(m.server).toLowerCase()) || hs.has(String(m.server).toLowerCase().split('.')[0]) || (m.addr && hs.has(String(m.addr).toLowerCase()));
+  const out = [];
+  for (const m of mounts) {
+    if (!mine(m)) continue;
+    const sh = shares.find((x) => x && x.name && !String(x.name).endsWith('$') && String(x.name).toLowerCase() === String(m.share).toLowerCase());
+    const base = sh ? localPathOf(sh.path) : null;
+    const remote = remotePath(m.mount);
+    if (!base || !remote) continue;
+    const local = m.sub ? localPathOf(`${base.replace(/\/+$/, '')}/${m.sub}`) : base;
+    if (local) out.push({ local, remote, ro: !!m.ro, share: sh.name, server: m.server });
+  }
+  return out;
+}

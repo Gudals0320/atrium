@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import { MachineRouter } from './router.mjs';
 import { RemoteMachines } from './manager.mjs';
-import { machineOfPane, machineOfKey, remotePath, remoteWorkspace, remoteKindError, remoteDisplay } from './machines.mjs';
+import { remotePath, remoteWorkspace, remoteKindError, remoteDisplay, sessionMachine, mapToLocal } from './machines.mjs';
 import { keyed } from '../msg.mjs';
 import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '../harness.mjs';
 import { RemoteFront } from './front.mjs'; // P449
@@ -17,15 +17,18 @@ import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크�
 import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
 import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium 코드
 import { BACKEND_ROOT } from '../config.mjs';
+import { workspaceOf } from '../git.mjs'; // P454: 경로 대응 안 원격 폴더의 이 PC 워크스페이스
 import { langOf } from '../lang.mjs';
 import { makeT } from '../texts/index.mjs';
 import { TEXTS as REMOTE_TEXTS } from '../texts/remote-machine.mjs'; // P449: 원격 안내 줄
+import { TEXTS as PLACE_TEXTS } from '../texts/remote-place.mjs'; // P454: 부모 폴더 안내 한 줄
 import fs from 'node:fs';
 import path from 'node:path';
 
 const tr = makeT(REMOTE_TEXTS, 'remote');
+const tplace = makeT(PLACE_TEXTS, 'remote-place');
 // P449: 원격 AGENTS.md = 판 AGY 안내문(그 언어) + 원격 안내 줄(한국어 판이면 한국어로 답하라는 문장 포함)
-export const remoteGuideText = (lang, machine) => `${harnessPrompt(lang)}\n\n${tr(lang, 'remoteGuide', { machine })}`;
+export const remoteGuideText = (lang, machine) => `${harnessPrompt(lang)}\n\n${tr(lang, 'remoteGuide', { machine })} ${tplace(lang, 'guideParent')}`; // P454: 부모 폴더는 atrium me로
 // P449: 원격에 올릴 코드 묶음(atrium 명령과 그것이 부르는 src, 상태 줄 명령)
 export function remoteCliBundle(root = BACKEND_ROOT) {
   return { ...childBundle(root), 'bin/atrium-statusline.mjs': fs.readFileSync(path.join(root, 'bin', 'atrium-statusline.mjs'), 'utf8') };
@@ -33,7 +36,7 @@ export function remoteCliBundle(root = BACKEND_ROOT) {
 
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 // 세션이 원격 기계의 것인가 → 기계 이름 | null
-export const machineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
+export const machineOf = sessionMachine; // P454: machines.mjs 한 곳(패널 ID가 먼저. 이 PC 부모의 원격 하위는 키가 이 PC 것)
 
 export function attachMachines(b, adapter) {
   const router = new MachineRouter(adapter);
@@ -87,7 +90,25 @@ export function machineHandlers(b) {
     'machines.upgrade': pcOnly(wrap((p) => mg().upgrade(String(p.name || ''), { confirm: !!p.confirm }))),
     'machines.reconnect': pcOnly(wrap((p) => mg().reconnect(String(p.name || '')))),
     'machines.repos': pcOnly(wrap((p) => { mg()._needOn(); return mg().setRepos(String(p.name || ''), Array.isArray(p.repos) ? p.repos : []); })), // P450: 저장소 대응
+    'machines.paths': pcOnly(wrap((p) => { mg()._needOn(); return mg().setPaths(String(p.name || ''), Array.isArray(p.paths) ? p.paths : []); })), // P454: 경로 대응
+    'machines.findPaths': pcOnly(wrap((p) => mg().findPaths(String(p.name || '')))), // P454: 찾은 대응(더하지 않는다)
   };
+}
+
+// P454: 원격 세션의 상자(워크스페이스). 이 PC 부모가 띄운 하위면 부모의 워크스페이스(--cwd·--worktree를 줘도),
+//   부모 없이 띄운 세션은 원격 폴더가 경로 대응에 걸리고 그 이 PC 폴더가 있으면 그 폴더의 워크스페이스, 아니면 지금처럼 원격 상자(`<기계>:/…`).
+//   키가 이 PC 것이어도 원격 세션은 패널 ID(`<기계>/t…`)로 알아본다(machines.mjs sessionMachine)
+export async function remoteBoxOf(b, p, { machine, cwd }) {
+  const parent = p.parentSessionId && p.branch ? b.sessions.get(p.parentSessionId) || null : null;
+  if (parent && !machineOf(parent) && parent.workspaceKey && b.store.getWorkspace) {
+    const w = b.store.getWorkspace(parent.workspaceKey);
+    if (w) return { key: w.key, kind: w.kind, root: w.root };
+  }
+  if (!parent) {
+    const hit = mapToLocal(b.machines && b.machines.pathsOf ? b.machines.pathsOf(machine) : [], cwd);
+    if (hit && fs.existsSync(hit.local)) { const w = await workspaceOf(hit.local); return { key: w.key, kind: w.kind, root: w.root }; }
+  }
+  return remoteWorkspace(machine, cwd);
 }
 
 // 원격 세션 띄우기. plan: spawnPlanOf 결과, name: 정한 이름(판이 예약해 두었다)
@@ -105,7 +126,7 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
   const cwd = remotePath(p.cwd || '~', home);
   if (!cwd) throw keyed(apiError('bad_request', `not an absolute posix path: ${p.cwd}`), 'p447.err.machineCwdBad', { path: String(p.cwd || '') });
   if (p.prompt && plan.command) throw apiError('not_agent', 'command sessions take no first prompt');
-  const ws = remoteWorkspace(machine, cwd);
+  const ws = await remoteBoxOf(b, p, { machine, cwd }); // P454: 이 PC 부모의 하위면 부모 상자, 경로 대응 안이면 그 이 PC 폴더의 상자
   const firstPrompt = p.prompt ? await b.humanFirstPrompt(p, { ws, name, kind, model: plan.model || null, cwd }) : null;
   const sessionId = crypto.randomUUID();
   // 승인: 런처 칸(추가 인자)에 승인 인자가 없으면 판 AGY 기본(권한 생략, launchers.mjs defaultPermission)이나 준 승인 방식
@@ -125,7 +146,7 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
     b.sessions.set(sessionId, s);
     if (p.branch) b.branch.noteChild(sessionId, p.branch);
   });
-  const place = placeSpawn(b, s, { branch: p.branch || null, worktree: null, area: '' });
+  const place = placeSpawn(b, s, { branch: p.branch ? { ...p.branch, worktree: null } : null, worktree: null, area: '' }); // P454: 원격 워크트리 하위도 이 PC에 기다릴 상자가 없어 워크트리 없는 하위처럼(부모 상자 안 줄)
   settleRegions(b, 'spawn');
   b.store.addEvent(sessionId, 'spawn', { name, kind, cwd, machine, workspace: ws.key, harness: harnessPlan, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(p.branch ? { parent: p.parentSessionId, place: place ? 'tree' : 'slot' } : {}) });
   b.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });

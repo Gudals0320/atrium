@@ -8,7 +8,8 @@ import { sshRun, probeLine, parseProbe, stopAllSsh } from './ssh.mjs';
 import { Tunnel } from './tunnel.mjs';
 import { RemoteHcAdapter } from './adapter.mjs';
 import { fetchLinuxHc, installRemoteHc, startRemoteHc, stopRemoteHc, remoteLayout, remoteHcPin, HC_LINUX_PIN } from './hc-remote.mjs';
-import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay } from './machines.mjs';
+import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay, normPaths, parseMounts, matchShares } from './machines.mjs';
+import { listShares, localHosts } from './shares.mjs'; // P454: 찾은 대응
 import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
@@ -16,17 +17,19 @@ import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteC
 
 const META = 'remoteMachines';
 const REPOS_META = 'remoteMachineRepos'; // P450: 기계마다 저장소 대응 { 기계: [{ local, clone, links }] }
+const PATHS_META = 'remoteMachinePaths'; // P454: 기계마다 경로 대응 { 기계: [{ local, remote, ro }] }
 const PORTS_META = 'remoteMachinePorts'; // P449: 기계마다 원격 → 이 PC 통로의 원격 포트(돌던 원격 세션이 아는 포트를 판이 다시 켜도 같게)
 const WATCH_MS = 15000;
 
 export class RemoteMachines extends EventEmitter {
   // P449: cli = { bundle() → 올릴 코드 묶음, guides(기계) → { en, ko } 안내문, makeFront(기계) → RemoteFront }. 없으면 원격 atrium·앞문·-R 없이(P447 그대로)
-  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o), cli = null, makeBackTunnel = (o) => new RevTunnel(o), nodePin = NODE_LINUX_PIN }) {
+  constructor({ store, router, session, dataDir, logDir = null, sessionsOn = () => [], enabled = () => true, log = () => {}, run = sshRun, fetchImpl, makeTunnel = (o) => new Tunnel(o), makeAdapter = (o) => new RemoteHcAdapter(o), cli = null, makeBackTunnel = (o) => new RevTunnel(o), nodePin = NODE_LINUX_PIN, shares = listShares, hosts = localHosts }) {
     super();
     this.isOn = enabled; this.on_ = false; // P447: 개발자 스위치(설정 remoteMachines, 기본 끔). 꺼져 있으면 ssh를 하나도 띄우지 않는다
     this.store = store; this.router = router; this.session = session; this.dataDir = dataDir; this.logDir = logDir;
     this.sessionsOn = sessionsOn; this.log = log; this.run = run; this.fetchImpl = fetchImpl; this.makeTunnel = makeTunnel; this.makeAdapter = makeAdapter;
     this.cli = cli; this.makeBackTunnel = makeBackTunnel; this.nodePin = nodePin;
+    this.shares = shares; this.hosts = hosts; // P454
     this.live = new Map(); // 이름 → { state, error, info, hcVersion, tunnel, adapter, busy, cli, front, back }
     this._watch = null;
   }
@@ -44,6 +47,31 @@ export class RemoteMachines extends EventEmitter {
     this.emit('change', this.view());
     return next;
   }
+  // P454: 경로 대응(이 PC 폴더 ↔ 원격 폴더, 읽기 전용 여부). 원격 하위의 기본 자리·새 세션 창 원격 세션의 상자·원격 atrium me의 부모 폴더가 본다
+  pathsOf(name) { return normPaths((this.store.getMeta(PATHS_META) || {})[name] || []); }
+  setPaths(name, paths) {
+    if (!this.get(name)) throw Object.assign(new Error('machineUnknown'), { code: 'not_found', key: 'machineUnknown' });
+    const all = { ...(this.store.getMeta(PATHS_META) || {}) };
+    const next = normPaths(paths);
+    if (next.length) all[name] = next; else delete all[name];
+    this.store.setMeta(PATHS_META, all);
+    this.emit('change', this.view());
+    return next;
+  }
+  // 찾은 대응: 원격 /proc/mounts의 SMB 마운트(서버가 이 PC)와 이 PC 공유를 맞춘다. 더하지는 않는다(사람이 행마다 더한다)
+  async findPaths(name) {
+    this._needOn();
+    const m = this.get(name);
+    if (!m) throw Object.assign(new Error('machineUnknown'), { code: 'not_found', key: 'machineUnknown' });
+    if (!this.router.machineConnected(name)) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
+    const [r, shares] = await Promise.all([this.run(m.target, 'cat /proc/mounts', { timeoutMs: 15000 }), this.shares()]);
+    if (r.code !== 0) throw Object.assign(new Error(`read mounts failed: ${String(r.err || '').trim().slice(0, 200)}`), { code: 'unreachable', key: 'machineOffline' });
+    const mounts = parseMounts(r.out);
+    const have = this.pathsOf(name);
+    const found = matchShares({ mounts, shares, hosts: this.hosts() }).map((f) => ({ ...f, added: have.some((p) => p.local.toLowerCase() === f.local.toLowerCase() && p.remote === f.remote) }));
+    this.log(`machine ${name}: path find mounts=${mounts.length} shares=${shares.length} found=${found.length}`);
+    return { found, mounts: mounts.length, shares: shares.length };
+  }
   // 창·휴대폰이 보는 행. 대상(ssh 별칭)은 보이되 원격 env는 내보내지 않는다
   view() {
     if (!this.on_) return [];
@@ -60,6 +88,7 @@ export class RemoteMachines extends EventEmitter {
         cli: x.cli ? { state: x.cli.state, node: x.cli.node || null, port: x.cli.port || null, error: x.cli.error || null } : null,
         front: x.front ? x.front.view() : null, back: x.back ? x.back.view() : null,
         git: info ? !!info.git : null, repos: this.reposOf(m.name), // P450: 원격 git 있음, 저장소 대응
+        paths: this.pathsOf(m.name), // P454: 경로 대응
       };
     });
   }
@@ -104,6 +133,7 @@ export class RemoteMachines extends EventEmitter {
     this._detach(name);
     this._save(this.list().filter((m) => m.name !== name));
     { const all = { ...(this.store.getMeta(REPOS_META) || {}) }; if (all[name]) { delete all[name]; this.store.setMeta(REPOS_META, all); } } // P450
+    { const all = { ...(this.store.getMeta(PATHS_META) || {}) }; if (all[name]) { delete all[name]; this.store.setMeta(PATHS_META, all); } } // P454
     this.live.delete(name);
     this.emit('change', this.view());
     return { removed: true, stopped, keptDir: true };

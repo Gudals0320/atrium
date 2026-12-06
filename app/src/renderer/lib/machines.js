@@ -50,6 +50,15 @@ export function parseLinks(text) {
 }
 export const linksText = (links) => (links || []).map((l) => `${l.path} -> ${l.target}`).join('\n');
 export const localRootOk = (p) => /^[A-Za-z]:[\\/]/.test(String(p || '').trim()) && !String(p).split(/[\\/]/).includes('..');
+// ---------- P454: 경로 대응(이 PC 폴더 ↔ 원격 폴더) ----------
+// 원격 폴더는 절대 posix만(~는 기계마다 달라 받지 않는다). 백엔드(machines.mjs normPaths)가 다시 거른다
+export const remoteAbsOk = (p) => { const s = String(p || '').trim(); return s.startsWith('/') && !/[\0\r\n\\]/.test(s) && !s.split('/').includes('..'); };
+export const samePath = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+// 저장해 보낼 목록: 같은 이 PC 폴더면 바꾼다(없으면 더한다), drop이면 뺀다
+export function nextPaths(list, row, { drop = false } = {}) {
+  const rest = (list || []).filter((r) => !samePath(r.local, row.local)).map((r) => ({ local: r.local, remote: r.remote, ro: !!r.ro }));
+  return drop ? rest : [...rest, { local: String(row.local).trim().replace(/\\/g, '/'), remote: String(row.remote || '').trim(), ro: !!row.ro }];
+}
 export const sameRoot = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 // 저장해 보낼 목록: 같은 이 PC 저장소면 바꾼다(없으면 더한다), drop이면 뺀다
 export function nextRepos(list, row, { drop = false } = {}) {

@@ -9,6 +9,7 @@ import { useT, errText } from './lib/i18n.js';
 import { isWeb } from './web.js';
 import { machineNameOk, machineStateWord, sshHelpOf, remoteCliView } from './lib/machines.js'; // P449: 판 명령 줄
 import { MachineRepos } from './MachineRepos.jsx'; // P450: 저장소 대응
+import { MachinePaths } from './MachinePaths.jsx'; // P454: 경로 대응
 
 export function MachinesTab() {
   const t = useT();
@@ -59,6 +60,7 @@ export function MachinesTab() {
             {cli && <div className={`mt-machine-info ${cli.state === 'error' ? 'mt-warn' : 'dim'}`} data-role="machine-cli" data-cli={cli.state} data-link={cli.link}>{cli.state === 'error' ? t('p449.cliError', { error: cli.error || '?' }) : t('p449.cli', { state: t(`p449.st.${cli.state}`), node: cli.node || '—', link: t(`p449.link.${cli.link}`), remote: cli.remotePort || '—', local: cli.localPort || '—' })}</div>}
             {m.versionMismatch && <div className="mt-warn" data-role="machine-mismatch">{t('p447.mismatch', { v: m.hcVersion, pin: m.pinVersion })}</div>}
             {m.error && <div className="mt-warn" data-role="machine-error">{t(`p447.fail.${help ? m.error : 'other'}`, { target: m.target, error: m.error })}{help && <div className="mono mt-machine-cmd">ssh {m.target}</div>}</div>}
+            <MachinePaths m={m} t={t} busy={busy} run={run} />
             <MachineRepos m={m} t={t} busy={busy} run={run} />
             {upSure && upSure.name === m.name && <div className="mt-warn" data-role="machine-upgrade-confirm">{t('p447.upgradeBusy', { n: upSure.live || '?' })} <button type="button" className="mt-btn small danger" data-action="machine-upgrade-force" disabled={busy} onClick={() => upgrade(m, true)}>{t('p447.upgradeAnyway')}</button> <button type="button" className="mt-btn small ghost" onClick={() => setUpSure(null)}>{t('common.cancel')}</button></div>}
             {sure && sure.name === m.name && (

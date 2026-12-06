@@ -64,10 +64,12 @@ import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
 import { permOf, permKey, opRefusal, refusalText, OP_VERB as OP_VERB_NAME } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
 import { VERB_NAMES } from './cli-contract.mjs';
-import { remotePath, remoteWorkspace, machineOfPane, machineOfKey } from './remote/machines.mjs'; // P447: atrium child --machine
+import { remotePath, remoteWorkspace, sessionMachine, mapToRemote } from './remote/machines.mjs'; // P447: atrium child --machine. P454: 경로 대응
+import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격 하위의 자리 글
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
-const remoteMachineOf = (s) => (s ? machineOfPane(s.paneId) || machineOfKey(s.workspaceKey) || s.machine || null : null);
+const remoteMachineOf = sessionMachine; // P454: machines.mjs 한 곳
+const tplace = makeT(PLACE_TEXTS, 'remote-place'); // P454
 
 // P36·P321: 신뢰 관문을 지난 claude를 같은 패널·같은 세션 ID로 claude -w <이름>으로 다시 띄운다(하위의 --worktree와 빠른 워크트리 세션이 함께 쓴다).
 //   since: 관문을 연 때(그 뒤 터미널로 직접 들어간 지시는 slipped로 돌려준다). → { trusted, slipped, args } | null(그 사이 세션이 닫힘)
@@ -768,7 +770,7 @@ export class Branch {
     // P447: --machine(원격 기계). 원격은 AGY만, 폴더는 원격 posix 경로(빼면 원격 홈), 헤드는 받지 않는다
     // P450: --machine과 --worktree를 함께 주면 원격 워크트리 하위다. 그때 --cwd는 이 PC의 저장소 폴더(빼면 부모 폴더)고, 판이 원격에 클론·워크트리를 판다(remote/remote-wt-board.mjs)
     const machine = o.machine ? String(o.machine) : null;
-    const remoteWt = !!(machine && o.worktree);
+    let remoteWt = !!(machine && o.worktree);
     if (machine && head) throw apiError('bad_request', '--machine: --head is not supported on a remote machine');
     if (machine && !o.kind && !o.launcher) o = { ...o, kind: 'agy' };
     // P41: 무엇으로 띄우는가(호출자, 말로 한 모델 이름 풀기, 부모의 게이트웨이 물려받기)
@@ -779,14 +781,17 @@ export class Branch {
     const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const home = machine && b.machines ? b.machines.homeOf(machine) : null;
     if (machine && !(b.machines && b.machines.on_)) throw apiError('unavailable', 'remote machines are off: turn them on in Settings > Developer (atrium child --machine)');
-    let cwd = machine && !remoteWt ? remotePath(o.cwd || '~', home) : o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
+    // P454: --cwd·--worktree 없는 원격 하위(이 PC 부모)의 기본 자리: 부모 폴더가 경로 대응에 걸리면 그 원격 폴더 → 커밋 있는 저장소면 원격 워크트리(이름은 하위 이름) → 원격 홈(경고 줄)
+    const remotePlace = machine && !o.cwd && !o.worktree && !remoteMachineOf(parent) ? await this.remotePlaceOf(machine, pcwd) : null;
+    if (remotePlace && remotePlace.via === 'worktree') remoteWt = true;
+    let cwd = machine && !remoteWt ? (remotePlace && remotePlace.via === 'map' ? remotePlace.remote : remotePath(o.cwd || '~', home)) : o.cwd ? path.resolve(pcwd, String(o.cwd)) : pcwd;
     if (machine && !remoteWt && !cwd) throw apiError('bad_request', `--machine ${machine}: --cwd must be a path on that machine (~/… or /…; quote ~ so this PC's shell does not expand it): ${o.cwd}`);
     if ((!machine || remoteWt) && (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory())) throw apiError('bad_request', tb(lang, 'noFolder', { cwd: o.cwd }));
-    const worktree = o.worktree ? String(o.worktree) : null;
+    let worktree = o.worktree ? String(o.worktree) : null; // P454: 저절로 원격 워크트리면 아래에서 하위 이름
     if (worktree && !WORKTREE_RE.test(worktree)) throw apiError('bad_request', tb(lang, 'wtName', { wt: worktree }));
     // P382: Claude Code가 아닌 하네스는 판이 git worktree add로 만든 폴더에서 띄운다(child-worktree.mjs). omo는 주 체크아웃이면 경고 한 줄
     const probe = (worktree && !remoteWt) || kind === 'omo' ? await gitProbe(cwd) : null;
-    const warning = omoMainWarning({ kind, worktree, probe, lang }); // P423: 부른 부모의 언어
+    let warning = omoMainWarning({ kind, worktree, probe, lang }); // P423: 부른 부모의 언어. P454: 원격 홈 경고 줄을 더한다
     if (worktree && !remoteWt && !probe.isRepo) throw apiError('bad_request', tb(lang, 'wtRepo', { cwd }));
     // P36: 커밋이 없는 저장소는 워크트리를 만들 곳이 없다. 판과 명령은 빈 커밋을 대신 만들지 않는다
     if (worktree && !repoHasCommit(cwd)) throw apiError('needs_commit', tb(lang, 'needsCommit', { repo: cwd.split(path.sep).join('/') }));
@@ -811,6 +816,7 @@ export class Branch {
     const taken = takenNames(b.sessions.values(), [...this.pendingNames]); // P66: 판의 이름(label)도 피한다
     const name = childName({ want: o.name ? String(o.name) : null, parentName: parent.name, taken, lang });
     const promptText = prompt;
+    if (remotePlace && remotePlace.via === 'worktree') worktree = name; // P454: 저절로 원격 워크트리(이름 = 하위 이름, 브랜치 worktree-<이름>)
     // P500: --item(레인 항목으로 맡김). 띄우기 전에 고르고, 못 고르면 띄우지 않고 거절한다
     let lane = null;
     if (o.items != null) {
@@ -825,7 +831,7 @@ export class Branch {
     let ws = machine && !remoteWt ? remoteWorkspace(machine, cwd) : remoteWt ? null : await workspaceOf(cwd); // P450: 원격 워크트리는 판 뒤에 정한다
     const depth = parentDepth + 1;
     const viaLauncher = route.type === 'launcher';
-    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!parent.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}) };
+    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!parent.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
 
     this.pending.push(parent.sessionId); this.pendingNames.add(name);
     let out, gw = null, rw = null;
@@ -845,13 +851,16 @@ export class Branch {
     } finally { this.pending.splice(this.pending.indexOf(parent.sessionId), 1); this.pendingNames.delete(name); }
     const child = b.sessions.get(out.sessionId);
     if (!child) throw apiError('spawn_failed', tb(lang, 'spawnFailed'));
+    if (machine && out.workspaceKey) ws = { key: out.workspaceKey, root: out.workspaceRoot }; // P454: 원격 하위의 상자(이 PC 부모면 부모의 워크스페이스, remote/board.mjs remoteBoxOf)
 
     // 부모와 역할 선(F2처럼), 띄움 기록
     const l = b.ensureLink(parent.sessionId, child.sessionId, { role, spawned: true });
     b.linkEvent(l, 'spawn', `atrium child ${name}${peer ? ' --peer' : ''}`, { by: 'atrium child', paneId: child.paneId, kind, depth, relation }, { quiet: true });
     // P156: 동료면 일 관계를 저장한다(출처 agent, 알림 없음: 띄운 쪽은 이 응답, 띄운 세션은 첫 요청 앞 줄로 안다)
     if (peer) this.setRelation(parent, child, 'peer', { source: 'agent', by: parent.name, quiet: true });
-    const branchNote = gw ? omoBranchNote({ kind, branch: gw.branch, name, lang }) : rw ? rw.lines.join('\n  ') : null; // P382. P423: 부모의 언어. P450: 원격 워크트리 줄(기준 push·데이터 링크)
+    const pl = remotePlace ? this.remotePlaceLines(remotePlace, { name, lang }) : { note: [], warn: null }; // P454
+    if (pl.warn) warning = [warning, pl.warn].filter(Boolean).join('\n');
+    const branchNote = gw ? omoBranchNote({ kind, branch: gw.branch, name, lang }) : (rw || pl.note.length) ? [...pl.note, ...(rw ? rw.lines : [])].join('\n  ') : null; // P382. P423: 부모의 언어. P450: 원격 워크트리 줄(기준 push·데이터 링크). P454: 원격 자리 줄
     const plang = noticeLang(b, parent); // P420: 부모의 언어
     const notice = [head ? headNotice({ name: child.name, kind, lang: plang }) : peer ? peerNotice({ role, name: child.name, kind, lang: plang }) : childNotice({ role, name: child.name, kind, depth, lang: plang }), warning, branchNote].filter(Boolean).join('\n'); // P116: 판의 이름과 atrium 명령. P382: OMO 경고·브랜치 표시
     b.linkEvent(l, 'role', role, { notice, via: 'command' });
@@ -887,7 +896,7 @@ export class Branch {
     const needsTrust = state === 'trust_wait' || (wait && wait.state === 'trust_wait') || (!!gate && !['exited', 'closed', 'error'].includes(state) && this.gated(child.sessionId));
     return {
       name, sessionId: child.sessionId, agentName: child.agentName, paneId: child.paneId, kind, role: roleWord(role, plang), depth, // P420: 역할은 부모 언어의 낱말
-      relation: head ? null : relation, relationText: head ? null : tb(lang, peer ? 'relPeerText' : 'relSubText', { name }), /* P156 */ cwd: rw ? rw.display : (gw ? gw.dir : cwd).split(path.sep).join('/'), workspaceKey: ws.key, worktree, worktreeVia: worktree ? (rw ? 'remote' : gw ? 'git' : 'claude-w') : null, worktreePath: gw || rw ? info.wtPath : null, worktreeBranch: worktree ? (gw ? gw.branch : 'worktree-' + worktree) : null, worktreeReused: gw ? gw.reused : null, ...(rw ? { remoteWorktree: { machine, path: rw.display, base: rw.rec.base, baseBranch: rw.rec.baseBranch, links: rw.rec.links, lines: rw.lines } } : {}), /* P450 */ warning, branchNote, model: child.model || model, effort: child.effort || effort || (effortPlan && effortPlan.applied ? otherEffort : null),
+      relation: head ? null : relation, relationText: head ? null : tb(lang, peer ? 'relPeerText' : 'relSubText', { name }), /* P156 */ cwd: rw ? rw.display : (gw ? gw.dir : cwd).split(path.sep).join('/'), workspaceKey: ws.key, worktree, worktreeVia: worktree ? (rw ? 'remote' : gw ? 'git' : 'claude-w') : null, worktreePath: gw || rw ? info.wtPath : null, worktreeBranch: worktree ? (gw ? gw.branch : 'worktree-' + worktree) : null, worktreeReused: gw ? gw.reused : null, ...(rw ? { remoteWorktree: { machine, path: rw.display, base: rw.rec.base, baseBranch: rw.rec.baseBranch, links: rw.rec.links, lines: rw.lines } } : {}), /* P450 */ ...(remotePlace ? { remotePlace } : {}), /* P454 */ warning, branchNote, model: child.model || model, effort: child.effort || effort || (effortPlan && effortPlan.applied ? otherEffort : null),
       effortNote: effortPlan && effortPlan.ignored ? effortIgnoredLine(kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : otherEffort, effortPlan.why || null, lang) : null, // P419: 부른 세션의 언어. P299: Hermes 까닭 // P208: 노력 수준을 받지 않는 종류
       launcher: viaLauncher ? route.launcher.name : other && other.launcher ? other.launcher.name : null, resolved: route.resolved || null,
       gateway: route.gateway || null, inheritedGateway: route.type === 'inherit-gateway' ? route.gateway : null, // P41
@@ -1360,6 +1369,41 @@ export class Branch {
   // ---------- P81: atrium me ----------
   // 부르는 세션의 지금 연결: 나, 부모, 열린 하위 세션, 역할 연결 양쪽, 연결마다 마지막 지시. 닫힌 하위 세션과 끊긴 연결은 뺀다
   // P263: 판의 잇기·끊기 알림이 없어졌으므로 그 알림이 주던 것(상대의 종류·패널)을 상대마다 싣는다
+  // P454: --cwd·--worktree 없는 원격 하위의 기본 자리 → { via: 'map'|'worktree'|'home', machine, local, remote?, readOnly?, dirty? }
+  async remotePlaceOf(machine, pcwd) {
+    const local = String(pcwd).split(path.sep).join('/');
+    const mg = this.b.machines;
+    const hit = mapToRemote(mg && mg.pathsOf ? mg.pathsOf(machine) : [], local);
+    if (hit) return { via: 'map', machine, local, remote: hit.remote, readOnly: hit.ro };
+    const pr = await gitProbe(pcwd);
+    if (pr.isRepo && repoHasCommit(pcwd)) return { via: 'worktree', machine, local, dirty: pr.changedFiles || 0 };
+    return { via: 'home', machine, local };
+  }
+  // 띄우기 응답 줄: note(브랜치 줄 앞), warn(경고 줄)
+  remotePlaceLines(rp, { name, lang }) {
+    if (rp.via === 'map') return { note: [tplace(lang, 'placeMap', { machine: rp.machine, remote: rp.remote, ro: rp.readOnly, local: rp.local })], warn: null };
+    if (rp.via === 'worktree') return { note: [tplace(lang, 'placeWt', { machine: rp.machine, local: rp.local, branch: 'worktree-' + name }), ...(rp.dirty > 0 ? [tplace(lang, 'dirty', { n: rp.dirty })] : [])], warn: null };
+    return { note: [], warn: tplace(lang, 'placeHome', { machine: rp.machine, local: rp.local }) };
+  }
+  // 원격 세션 atrium me의 부모 폴더: 부모(이 PC 세션)의 지금 폴더와 그 원격 대응(지금의 경로 대응 표로). 원격 워크트리 하위면 부모 저장소와 브랜치
+  parentFolderOf(s, info, lang) {
+    const machine = remoteMachineOf(s);
+    if (!machine) return null;
+    const rp = (info && info.remotePlace) || null;
+    const rec = (info && info.remoteWt) || null;
+    const dirty = rp && rp.via === 'worktree' ? rp.dirty || 0 : 0;
+    const tail = dirty > 0 ? ' ' + tplace(lang, 'dirty', { n: dirty }) : '';
+    if (rec) { const branch = (rec.places && rec.places.branch) || 'worktree-' + rec.name; return { machine, local: rec.root, remote: null, readOnly: null, worktree: { root: rec.root, branch }, dirty, text: tplace(lang, 'meWt', { root: rec.root, branch }) + tail }; }
+    const p = s.parentSessionId ? this.b.sessions.get(s.parentSessionId) || null : null;
+    if (p && remoteMachineOf(p)) return null;
+    const raw = p ? (p.rt && p.rt.cwd) || p.cwd : rp ? rp.local : null;
+    if (!raw) return null;
+    const local = String(raw).split(path.sep).join('/');
+    const mg = this.b.machines;
+    const hit = mapToRemote(mg && mg.pathsOf ? mg.pathsOf(machine) : [], local);
+    return hit ? { machine, local, remote: hit.remote, readOnly: hit.ro, worktree: null, dirty: 0, text: tplace(lang, 'meMap', { local, machine, remote: hit.remote, ro: hit.ro }) }
+      : { machine, local, remote: null, readOnly: null, worktree: null, dirty: 0, text: tplace(lang, 'meNone', { local, machine }) };
+  }
   me(s) {
     const b = this.b;
     const mlang = noticeLang(b, s); // P420: 역할 낱말은 부르는 세션의 언어
@@ -1384,6 +1428,7 @@ export class Branch {
     const g = s.git || null;
     const me = { name: shownName(s), agentName: s.agentName, paneId: s.paneId || null, kind: s.kind || 'claude', workspace: wsName(s.workspaceKey), cwd: String((s.rt && s.rt.cwd) || s.cwd || '').split(path.sep).join('/'),
       worktree: (info && info.worktree) || (g && g.isWorktree && g.root ? path.basename(g.root) : null), branch: g && g.branch ? g.branch : null, state: stateOf(s), ...modelEffortOf(s) }; // P299: 모델·노력 수준
+    { const pf = this.parentFolderOf(s, info, this.callerLang(s)); if (pf) me.parentFolder = pf; } // P454: 원격 세션의 부모 폴더(이 PC)와 그 원격 대응
     // P156: 상위(일 부모)·동료·하위(일 자식)·독립으로 나눈다. 계보(누가 띄웠나)는 lineage에 남긴다
     const idx = this.relIndex();
     const pairLink = (x, y) => links.find((l) => l.from === x && l.to === y) || links.find((l) => l.from === y && l.to === x) || null;

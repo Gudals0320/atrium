@@ -22,6 +22,7 @@ import { ensureAtriumDir, excludeFileOf } from './doc-check.mjs';
 import { DEFAULTS, PERMISSION_MODES, EFFORTS, SETTINGS, resolveBotSettings } from './settings.mjs';
 import { APPROVAL_ARGS } from './branch.mjs'; // P287: 종류마다 받는 승인 방식
 import { workspaceNames } from './workspaces.mjs';
+import { sessionMachine } from './remote/machines.mjs'; // P454: 원격 세션
 import { clip, dropBoardHead } from './text.mjs';
 import { findItem } from './plan.mjs'; // P510: 보고 합치기 일 글의 마일스톤 기준 줄
 import { recordLines } from './records.mjs';
@@ -445,6 +446,7 @@ export class Merger {
     if (!child || !unit || unit.origin === 'merge') return null;
     const isMerger = this.isMerger(child);
     const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null; // P450: 원격 워크트리 하위는 판이 이 PC로 받아 둔 착지 워크트리로 판정한다
+    if (!rw && sessionMachine(child)) return null; // P454: 착지한 원격 워크트리가 아닌 원격 하위(원격 폴더·홈)는 이 기능과 상관없다(부모에게). 키가 부모 것이어도 원격 posix 폴더로 이 PC git을 재지 않는다
     const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     if (!root) return null;
     const { mode, answer } = this.modeFor(ws);
