@@ -21,6 +21,7 @@ import { harnessPrompt } from '../src/harness.mjs';
 import { boardSystemPrompt } from '../src/launch.mjs';
 import { sshHostAliases, sshCaseHint } from '../src/remote/machines.mjs';
 import { RemoteMachines } from '../src/remote/manager.mjs';
+import { machineHandlers } from '../src/remote/board.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -215,4 +216,13 @@ test('P453: 설정 창 글(두 언어)과 행·시험 결과의 안내 줄 자�
   assert.equal((jsx.match(/data-role="machine-case-hint"/g) || []).length, 2, '등록 행과 시험 결과 두 곳');
   const mgr = fs.readFileSync(path.join(HERE, '..', 'src', 'remote', 'manager.mjs'), 'utf8');
   assert.doesNotMatch(mgr, /writeFileSync\([^)]*\.ssh/, 'ssh 설정은 읽기만');
+});
+
+test('P453: 창의 기계 시험(machines.test 핸들러)이 hint를 창까지 넘긴다(실측에서 찾음: 칸을 골라 넘기며 빠졌다)', async () => {
+  const m = machinesWith({ failure: 'auth', err: 'Permission denied (publickey).' });
+  m.on_ = true;
+  const h = machineHandlers({ machines: m });
+  const r = await h['machines.test']({ target: 'BOX' }, { auth: { kind: 'local' } });
+  assert.equal(r.failure, 'auth');
+  assert.deepEqual(r.hint, { alias: 'box', target: 'box' });
 });
