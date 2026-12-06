@@ -165,7 +165,7 @@ export class PhoneFeed {
 // P414: 휴대폰 페이지가 받는 구독 사용량(usage.get 값에서 알약·펼침이 쓰는 칸만. SDK 세션 금액 sdkCosts는 빼서 작게)
 export function phoneUsageOf(v) {
   if (!v || typeof v !== 'object' || !v.providers) return null;
-  return { providers: v.providers, alertsOn: v.alertsOn, probeOn: v.probeOn, probing: Array.isArray(v.probing) ? v.probing : [], at: v.at };
+  return { providers: v.providers, alertsOn: v.alertsOn, probeOn: v.probeOn, probing: Array.isArray(v.probing) ? v.probing : [], at: v.at, ...(Array.isArray(v.remote) ? { remote: v.remote } : {}) }; // P451: 펼침의 원격 묶음
 }
 // 판 이벤트 → 휴대폰 연결이 받을 것. 한 번 셈해 둔 뒤 연결마다 고른다(c.phoneOpen: 연 세션)
 export function phoneRoute(feed, b, event, data) {

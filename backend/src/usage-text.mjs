@@ -40,6 +40,14 @@ export function usageLines(view, now = Date.now(), lang = 'ko') {
     const wins = (e.windows || []).map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt && w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : ''}`).join(' · ');
     out.push(t(lang, 'extra', { name, wins, ago: span(now - e.at) }));
   }
+  // P451: 원격 기계의 AGY(스위치를 켰을 때만 view.remote가 있다). 이 PC 값과 따로, 90% 알림 없음
+  for (const m of Array.isArray(view && view.remote) ? view.remote : []) {
+    const e = m && m.providers ? m.providers.agy : null;
+    const down = m && !m.connected ? t(lang, 'remoteDown') : '';
+    if (!e || !Array.isArray(e.windows)) { out.push(t(lang, 'remoteNone', { machine: m.name, down })); continue; }
+    const wins = e.windows.map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt ? (w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : t(lang, 'resetPassed')) : ''}`).join(' · ');
+    out.push(t(lang, 'remote', { machine: m.name, plan: e.plan, wins, ago: span(now - e.at), down }));
+  }
   out.push(view && view.alertsOn === false ? t(lang, 'alertsOff') : t(lang, 'alertsOn'));
   return out;
 }

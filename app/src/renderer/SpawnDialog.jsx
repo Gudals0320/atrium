@@ -117,7 +117,7 @@ export function SpawnDialog({ onClose, cwd: cwd0 = null, agentKind = null, launc
           </select>
         </label>}
         {machine ? <>
-          <div className="mt-card-sub" data-role="spawn-machine-note">{t('p447.spawnNote', { name: machine })}</div>
+          <div className="mt-card-sub" data-role="spawn-machine-note">{t('p447.spawnNote', { name: machine })}<UsageLeft l={{ harness: 'agy' }} machine={machine} /></div>
           <label>{t('spawn.folder')}<input value={rcwd} onChange={(e) => setRcwd(e.target.value)} placeholder="~/project" data-field="rcwd" className="mono" spellCheck={false} /></label>
           <div className="mt-row">
             <label>{t('spawn.name')}<input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('spawn.namePh')} data-field="name" /></label>

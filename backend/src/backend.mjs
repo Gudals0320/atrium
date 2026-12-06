@@ -313,7 +313,9 @@ export class Backend {
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
       extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드·맵 카드의 금액 칩
+      machines: () => (this.machines && this.features && this.features.settings && this.features.settings.get().remoteMachines ? this.machines.view() : null), // P451: 펼침의 원격 묶음(스위치 꺼짐이면 없음)
     });
+    if (this.machines) this.machines.on('change', () => { try { this.usage.sendNow(); } catch {} }); // P451: 기계가 붙거나 끊기면 원격 묶음의 끊김 표시를 고친다
     this.api.handlers['usage.get'] = () => this.usage.get();
     // P415: 토큰 사용량(쓴 양). 창이 쪽을 열 때와 열려 있는 동안만 worker thread로 고친다
     const pace = cfg.profile === 'dev' && process.env.ATRIUM_TOKENS_PACE ? process.env.ATRIUM_TOKENS_PACE.split(',').map(Number) : null; // 시험: 읽기 빠르기(일 ms, 쉼 ms)

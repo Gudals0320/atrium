@@ -717,7 +717,7 @@ export class Branch {
       const sid = body.input && typeof body.input === 'object' ? body.input.session_id : null;
       const ss = (s && s.billing ? s : null) || (sid ? this.b.sessions.get(String(sid)) : null);
       if (ss && (ss.billing === 'api' || ss.billing === 'sdk')) return { ok: false, skipped: ss.billing }; // P363: SDK 세션도
-      return this.b.usage ? this.b.usage.report(String(body.kind || ''), body.input, body.account || null) : { ok: false }; // P428: 상태 줄 명령이 본 계정, 답에 그 계정의 합친 값(line)
+      return this.b.usage ? this.b.usage.report(String(body.kind || ''), body.input, body.account || null, { machine: remoteMachineOf(s) }) : { ok: false }; // P428: 상태 줄 명령이 본 계정, 답에 그 계정의 합친 값(line). P451: 원격 기계 세션의 값은 그 기계 칸에만
     }
     throw apiError('unknown_op', tb(this.callerLang(s), 'unknownOp', { op }));
   }
