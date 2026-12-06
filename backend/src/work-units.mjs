@@ -355,13 +355,17 @@ export class WorkUnits {
         // P275: merger의 ok는 판이 git으로 합칠 브랜치에 하위 끝 커밋이 들어갔는지 본 뒤에만 합침으로 친다
         try { mergeCheck = { unitId: unit.id, ...(await this.b.merger.verifyMerge(unit)) }; } catch (e) { this.b.log('merge verify error', e.stack); mergeCheck = { unitId: unit.id, hash: null, contains: null }; }
       } else if (result === 'ok') {
-        try { merge = await this.b.merger.planFor(caller, unit); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; }
+        // P450: 원격 워크트리 하위면 먼저 브랜치를 이 PC로 가져온다(착지 워크트리). 못 가져오면 merger에게 넘기지 않고 까닭을 부모에게
+        const land = unit && this.b.remoteWt && this.b.remoteWt.isRemoteWt(caller) ? await this.b.remoteWt.land(caller, this.langOfId(unit.from)).catch((e) => ({ ok: false, why: 'failed', note: String(e.message) })) : null;
+        if (land && !land.ok) merge = { route: false, why: 'remote_land', ask: false, unitId: unit.id, note: land.note };
+        else { try { merge = await this.b.merger.planFor(caller, unit); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; } }
       }
     }
     return this.done(caller, o, { merge, mergeCheck, records });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
   recordPlaces(s) {
+    if (this.b.remoteWt && (machineOfKey(s.workspaceKey) || machineOfPane(s.paneId))) return this.b.remoteWt.recordPlaces(s, (p) => this.recordPlaces(p)); // P450: 원격 세션은 판이 ssh로 받아 둔 사본만(remote-wt-board stageBody), 주 체크아웃은 그 워크트리의 이 PC 저장소나 부모의 것
     const st = this.store();
     const w = s.workspaceKey && st.getWorkspace ? st.getWorkspace(s.workspaceKey) : null;
     const cwd = (s.rt && s.rt.cwd) || s.cwd || null;
@@ -415,7 +419,11 @@ export class WorkUnits {
     const taken = merge && merge.route && b.merger && unit.origin !== 'merge' ? b.merger.take(merge, caller, unit, recLines.length ? `${text}\n\n${recLines.join('\n')}` : text) : null; // P334: merger도 기록 줄을 본다
     const human = !!(unit.meta && unit.meta.human); // P321: 사람이 맡긴 병합(worktree-session.mjs). 부모 대신 사람에게 결정 카드로
     if (mergeDone && mergeDone.review) { claimedBy = mergeDone.claimedBy; noticeDeliveryId = mergeDone.noticeDeliveryId || null; } // P510: 고칠 것(워커에게 일로)·붙잡힘(맡긴 세션에게 글)
-    else if (taken) { claimedBy = 'merger'; if (ws && ws.size) for (const w of ws) w.got = { ...val, tryId: tr.id, merge: taken }; }
+    else if (taken) {
+      claimedBy = 'merger'; if (ws && ws.size) for (const w of ws) w.got = { ...val, tryId: tr.id, merge: taken };
+      const dn = merge.remote && b.remoteWt && parent ? b.remoteWt.dirtyNote(merge.remote, this.langOf(parent)) : null; // P450: 원격에 커밋 안 한 변경을 남기고 닫았으면 부모도 안다
+      if (dn) b.queue.enqueue(parent.sessionId, dn);
+    }
     else if (human && unit.origin === 'merge' && result === 'failed') { claimedBy = 'record'; if (b.wtSessions) b.wtSessions.onMergeFailed(unit, text, mergeDone ? mergeDone.extra : []); }
     else if (human && unit.origin === 'merge_request') { claimedBy = 'record'; if (b.wtSessions) b.wtSessions.onUnrouted(caller, unit, result, text, merge); }
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';

@@ -29,5 +29,30 @@ export function remoteCliView(m) {
 export function machineBadge(s) {
   const m = s && s.machine;
   if (!m || !m.name) return null;
-  return { name: m.name, cwd: m.cwd || null, down: m.state !== 'connected', state: m.state || 'offline' };
+  return { name: m.name, cwd: m.cwd || null, down: m.state !== 'connected', state: m.state || 'offline', ...(m.branch ? { branch: m.branch } : {}) }; // P450: 원격 워크트리 하위의 브랜치
+}
+
+// ---------- P450: 저장소 대응(이 PC 저장소 ↔ 원격 클론 ↔ git 밖 데이터 링크) ----------
+// 링크 칸의 글(한 줄에 하나, `상대 경로 -> 원격 경로`) → { links, bad: [줄] }. 백엔드(remote-wt.mjs normRepos)가 다시 거른다
+const LINK_PATH_RE = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$/;
+export const linkPathOk = (p) => LINK_PATH_RE.test(String(p || '')) && !String(p).endsWith('/') && !String(p).split('/').some((x) => x === '' || x === '.' || x === '..' || x === '.git');
+export const remotePathOk = (p) => { const s = String(p || ''); return !!s && !/[\0\r\n\\'"`$]/.test(s) && (s.startsWith('/') || s === '~' || s.startsWith('~/')) && !s.split('/').includes('..'); };
+export function parseLinks(text) {
+  const links = [], bad = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    const m = /^(.+?)\s*(?:->|→)\s*(.+)$/.exec(l);
+    if (!m || !linkPathOk(m[1].trim()) || !remotePathOk(m[2].trim()) || links.some((x) => x.path === m[1].trim())) { bad.push(l); continue; }
+    links.push({ path: m[1].trim(), target: m[2].trim() });
+  }
+  return { links, bad };
+}
+export const linksText = (links) => (links || []).map((l) => `${l.path} -> ${l.target}`).join('\n');
+export const localRootOk = (p) => /^[A-Za-z]:[\\/]/.test(String(p || '').trim()) && !String(p).split(/[\\/]/).includes('..');
+export const sameRoot = (a, b) => String(a || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === String(b || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+// 저장해 보낼 목록: 같은 이 PC 저장소면 바꾼다(없으면 더한다), drop이면 뺀다
+export function nextRepos(list, row, { drop = false } = {}) {
+  const rest = (list || []).filter((r) => !sameRoot(r.local, row.local));
+  return drop ? rest : [...rest, { local: String(row.local).trim(), clone: String(row.clone || '').trim(), links: row.links || [] }];
 }

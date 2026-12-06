@@ -9,11 +9,13 @@ import { Tunnel } from './tunnel.mjs';
 import { RemoteHcAdapter } from './adapter.mjs';
 import { fetchLinuxHc, installRemoteHc, startRemoteHc, stopRemoteHc, remoteLayout, remoteHcPin, HC_LINUX_PIN } from './hc-remote.mjs';
 import { machineNameError, sshTargetError, normMachines, remoteDirOf, remoteDisplay } from './machines.mjs';
+import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
 import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken } from './cli-remote.mjs'; // P449: 원격 node·atrium
 
 const META = 'remoteMachines';
+const REPOS_META = 'remoteMachineRepos'; // P450: 기계마다 저장소 대응 { 기계: [{ local, clone, links }] }
 const PORTS_META = 'remoteMachinePorts'; // P449: 기계마다 원격 → 이 PC 통로의 원격 포트(돌던 원격 세션이 아는 포트를 판이 다시 켜도 같게)
 const WATCH_MS = 15000;
 
@@ -31,6 +33,17 @@ export class RemoteMachines extends EventEmitter {
   list() { return normMachines(this.store.getMeta(META) || []); }
   _save(list) { this.store.setMeta(META, normMachines(list)); }
   get(name) { return this.list().find((m) => m.name === name) || null; }
+  // P450: 저장소 대응(이 PC 저장소 ↔ 원격 클론 ↔ git 밖 데이터 링크). 판 기록 meta에 기계마다
+  reposOf(name) { return normRepos((this.store.getMeta(REPOS_META) || {})[name] || []); }
+  setRepos(name, repos) {
+    if (!this.get(name)) throw Object.assign(new Error('machineUnknown'), { code: 'not_found', key: 'machineUnknown' });
+    const all = { ...(this.store.getMeta(REPOS_META) || {}) };
+    const next = normRepos(repos);
+    if (next.length) all[name] = next; else delete all[name];
+    this.store.setMeta(REPOS_META, all);
+    this.emit('change', this.view());
+    return next;
+  }
   // 창·휴대폰이 보는 행. 대상(ssh 별칭)은 보이되 원격 env는 내보내지 않는다
   view() {
     if (!this.on_) return [];
@@ -46,6 +59,7 @@ export class RemoteMachines extends EventEmitter {
         // P449: 원격 atrium(node 버전·원격 포트), 앞문(이 PC 리스너), 원격 → 이 PC 통로(-R)
         cli: x.cli ? { state: x.cli.state, node: x.cli.node || null, port: x.cli.port || null, error: x.cli.error || null } : null,
         front: x.front ? x.front.view() : null, back: x.back ? x.back.view() : null,
+        git: info ? !!info.git : null, repos: this.reposOf(m.name), // P450: 원격 git 있음, 저장소 대응
       };
     });
   }
@@ -89,6 +103,7 @@ export class RemoteMachines extends EventEmitter {
     }
     this._detach(name);
     this._save(this.list().filter((m) => m.name !== name));
+    { const all = { ...(this.store.getMeta(REPOS_META) || {}) }; if (all[name]) { delete all[name]; this.store.setMeta(REPOS_META, all); } } // P450
     this.live.delete(name);
     this.emit('change', this.view());
     return { removed: true, stopped, keptDir: true };

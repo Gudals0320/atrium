@@ -5,6 +5,6 @@ import { machineBadge } from './lib/machines.js';
 export function MachineChip({ s, m = null, t, where = 'node' }) {
   const b = m || machineBadge(s);
   if (!b) return null;
-  const tip = [t(b.down ? 'p447.chipDownTip' : 'p447.chipTip', { name: b.name }), b.cwd].filter(Boolean).join('\n');
-  return <span className={`mt-machine-chip ${where}${b.down ? ' down' : ''}`} data-role="machine-chip" data-machine={b.name} data-state={b.state} title={tip} aria-label={tip}>{b.name}{b.down ? <em>{t('p447.chipDown')}</em> : null}</span>;
+  const tip = [t(b.down ? 'p447.chipDownTip' : 'p447.chipTip', { name: b.name }), b.cwd, b.branch ? t('p450.chipBranch', { branch: b.branch }) : null].filter(Boolean).join('\n'); // P450: 원격 워크트리 하위의 브랜치
+  return <span className={`mt-machine-chip ${where}${b.down ? ' down' : ''}`} data-role="machine-chip" data-machine={b.name} data-state={b.state} title={tip} aria-label={tip}>{b.name}{b.branch ? <i className="mt-machine-branch mono" data-role="machine-branch">{b.branch}</i> : null}{b.down ? <em>{t('p447.chipDown')}</em> : null}</span>;
 }

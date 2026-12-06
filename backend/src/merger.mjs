@@ -164,6 +164,7 @@ export function mergeJobText(x) {
     t(lang, 'job.parent', { parent: x.parent }),
     t(lang, 'job.child', { child: x.child, kind: x.childKind && x.childKind !== 'claude' ? x.childKind : null }),
     t(lang, 'job.worktree', { path: slash(x.worktree) }),
+    ...(x.remote ? [t(lang, 'job.remote', { path: x.remote.path, dirty: x.remote.dirty })] : []), // P450
     t(lang, 'job.branch', { branch: x.branch, tip: x.tip || '?', ahead: x.ahead ?? '?', dirty: x.dirty ?? '?' }),
     t(lang, 'job.target', { target: x.target, holder: x.holder ? slash(x.holder) : null }),
     t(lang, 'job.mine', { path: slash(x.mergerWorktree) }),
@@ -443,16 +444,17 @@ export class Merger {
   async planFor(child, unit) {
     if (!child || !unit || unit.origin === 'merge') return null;
     const isMerger = this.isMerger(child);
-    const ws = child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null; // P450: 원격 워크트리 하위는 판이 이 PC로 받아 둔 착지 워크트리로 판정한다
+    const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     if (!root) return null;
     const { mode, answer } = this.modeFor(ws);
     if (mode === 'off' || isMerger) return mergeVerdict({ mode, isMerger });
     const cfg = readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다)
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
-    const cwd = workCwd(child); // claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
+    const cwd = rw ? rw.dir : workCwd(child); // P450: 착지 워크트리. claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
     // P412: 지금 폴더가 워크트리가 아니라 판이 아는 제 워크트리로 판정한다. 그 폴더가 지워졌으면 조용히 부모에게 보내지 않고 까닭(worktree_gone)과 한 줄을 붙인다
-    const home = child.rt && child.rt.home && awayFromHome(child) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 제 워크트리에 있으면 예전 판정 그대로(P510: 남의 워크트리에 있어도 제 워크트리로)
+    const home = !rw && child.rt && child.rt.home && awayFromHome(child) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 제 워크트리에 있으면 예전 판정 그대로(P510: 남의 워크트리에 있어도 제 워크트리로)
     const childName = shownName(child) || child.name;
     if (home) {
       const gone = !dirExists(home.path);
@@ -463,7 +465,7 @@ export class Merger {
     const pcwd = workCwd(parent); // P320: 부모의 작업 트리 뿌리(같으면 같은 워크트리 보조 하위)
     const [probe, repoCommonDir, parentRoot] = await Promise.all([cwd ? branchProbe(cwd, target).catch(() => null) : null, this.repoCommonDir(root), pcwd ? worktreeRootOf(pcwd).catch(() => null) : null]);
     const v = mergeVerdict({ mode, answer, probe, repoCommonDir, target, parentRoot });
-    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
+    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(rw ? { remote: rw.remote } : {}), ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
     if (v.ask) this.ask(ws, { child: shownName(child) || child.name, branch: probe.branch, target, root });
     if (!v.route) return out;
     const list = await worktreeList(root).catch(() => null);
@@ -537,7 +539,7 @@ export class Merger {
     const lane = review ? this.laneOfUnit(firstUnit.id) : null;
     const meta = { key, ws: plan.ws, root: slash(plan.root), target: plan.target, child: childName, childId: child.sessionId, childKind: child.kind || 'claude', parentId: unit.from,
       worktree: slash(plan.probe.root), branch: plan.probe.branch, tip: plan.probe.tip, dirty: plan.probe.dirty, ahead: plan.probe.ahead, holder: plan.holder ? slash(plan.holder) : null,
-      where: c.where, push: c.push, guide: c.guide, mergerWorktree: mergerWorktreeOf(plan.root, plan.target), ...(unit.meta && unit.meta.human ? { human: true } : {}), // P321: 사람이 맡긴 병합
+      where: c.where, push: c.push, guide: c.guide, mergerWorktree: mergerWorktreeOf(plan.root, plan.target), ...(plan.remote ? { remote: plan.remote } : {}), /* P450 */ ...(unit.meta && unit.meta.human ? { human: true } : {}), // P321: 사람이 맡긴 병합
       ...(review ? { review: { round: review.round, rounds: review.rounds, first: review.first, prev: review.prev || null, base: review.base || null, lane, verdict: null } } : {}), ...(rv && rv.skip ? { reviewSkip: rv.skip } : {}) };
     const { review: _r, reviewSkip: _s, ...shown } = meta;
     const lang = this.mergerLang(key); // P421: merger 세션 언어(지금 merger가 없으면 새로 띄울 판 언어)
@@ -1021,6 +1023,7 @@ export class Merger {
     const lang = this.langOf(unit.from); // P421: 소식은 부모가 본다
     try { st.addNews({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, at: Date.now(), kind: 'merge', task: t(lang, 'news.task', { child: m.child || '?' }), text: t(lang, 'news.merged', { child: m.child || '?', hash: short(hash), target: m.target || null }), result: 'ok' }); } catch (e) { this.log('merge news ' + e.message); }
     this.changed(m.ws);
+    if (m.remote && this.b.remoteWt) await this.b.remoteWt.cleanup(m.remote).catch((e) => this.log('remote cleanup ' + e.message)); // P450: 합친 것을 확인한 뒤에만 원격 워크트리·브랜치·임시 ref를 지운다
     if (m.childId) await this.closeChild(m.childId);
   }
   async closeChild(sid) {
