@@ -42,13 +42,14 @@ test('P451 불변식: 같은 계정(판 계정과 같은 account)이어도 원�
   assert.equal(box.providers.agy.windows.find((w) => w.id === 'gemini-weekly').usedPct, 60);
 });
 
-test('P451 불변식: 원격 값이 90%를 넘어도 usage.alert를 보내지 않는다(알림은 이 PC 값만)', () => {
+test('P451 불변식: 원격 값이 90%를 넘어도 이 PC 알림은 울리지 않는다(P452부터 원격 알림은 machine을 실어 따로 울린다)', () => {
   const { book, sent } = bookWith();
   book.report('agy', agyInput(95, 97), null, { machine: 'box-a' });
-  assert.equal(sent.filter(([e]) => e === 'usage.alert').length, 0);
+  const al = () => sent.filter(([e]) => e === 'usage.alert').map(([, a]) => a);
+  assert.ok(al().length >= 1 && al().every((a) => a.machine === 'box-a'));
   assert.ok(sent.some(([e]) => e === 'usage.updated'));
   book.report('agy', agyInput(95, 97));
-  assert.ok(sent.filter(([e]) => e === 'usage.alert').length >= 1); // 이 PC 값은 지금처럼 알린다
+  assert.ok(al().filter((a) => !a.machine).length >= 1); // 이 PC 값은 지금처럼 알린다
 });
 
 test('P451: usage.get remote는 등록 기계 순, 값 없는 기계와 끊김을 싣는다. 판 기록(meta usageRemote)에 남는다', () => {
