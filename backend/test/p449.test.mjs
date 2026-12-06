@@ -223,7 +223,7 @@ test('P449 스위치 꺼짐: ssh·앞문·-R이 없고 원격 띄울 값은 P447
   const off = remoteHarnessLaunch(s, { machines: mg, cfg: { terminalSession: SESSION }, boardLang: () => 'ko' });
   const p447 = remoteHarnessLaunch(s);
   assert.deepEqual(off, p447);
-  assert.deepEqual(off.env, {});
+  assert.deepEqual(off.env, (process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' })); // k13: AGY 하네스 env만
   assert.deepEqual(off.pathFirst, []);
   assert.ok(!off.args.includes('--add-dir'));
   assert.ok(!off.args.join(' ').includes('statusLine'));
@@ -234,7 +234,7 @@ test('P449 원격 env: 원격 판 명령 값만(판 API 토큰·세션 토큰·�
   const b = { machines: { launchCtx: () => ({ layout, port: 41234 }) }, cfg: { terminalSession: SESSION }, boardLang: () => 'en' };
   const s = { sessionId: SID.remote, kind: 'agy', lang: 'ko', paneId: 'box-1/t3', workspaceKey: 'box-1:/home/u/x', harnessPlan: { model: null, args: [] } };
   const hl = remoteHarnessLaunch(s, b);
-  assert.deepEqual(Object.keys(hl.env).sort(), [...REMOTE_BOARD_ENV_KEYS].sort());
+  assert.deepEqual(Object.keys(hl.env).sort(), [...REMOTE_BOARD_ENV_KEYS, ...Object.keys((process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' }))].sort()); // k13: AGY 하네스 env(FORCE_HYPERLINK)도 원격으로
   for (const [k, v] of Object.entries(hl.env)) { assert.ok(!/TOKEN|KEY|SECRET/i.test(k), k); assert.ok(!/\\|^[A-Za-z]:/.test(v), `${k}=${v}`); assert.ok(!v.includes(API)); }
   assert.equal(hl.env.ATRIUM_DATA_DIR, layout.dir);
   assert.equal(hl.env.ATRIUM_PORT, '41234');

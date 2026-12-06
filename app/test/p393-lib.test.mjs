@@ -154,7 +154,7 @@ test('연결: 창 main IPC 두 개, preload, 터미널 링크 제공자, 휴대�
   const tl = read('src/renderer/term-links.js');
   assert.match(tl, /pathOpensOnClick\(/);
   assert.match(tl, /canPaths/);
-  assert.match(read('src/renderer/TerminalView.jsx'), /attachTermLinks\(term, host, \{ log: .*pathBases \}\)/);
+  assert.match(read('src/renderer/TerminalView.jsx'), /attachTermLinks\(term, host, \{ log: .*pathBases(, isRemote)? \}\)/);
   // 휴대폰·원격 웹 어댑터(web.js)는 경로 열기를 주지 않는다
   assert.doesNotMatch(read('src/renderer/web.js'), /pathOpen|pathStat/);
   // setWindowOpenHandler(P283)는 그대로

@@ -214,5 +214,5 @@ export function remoteHarnessLaunch(s, b = null, { resume = false } = {}) {
   const args = [...hl.args];
   const at = args.indexOf('--settings');
   args.splice(at < 0 ? args.length : at, 0, '--add-dir', ctx.layout.guideDir(lang));
-  return { ...hl, args, env: remoteBoardEnv({ layout: ctx.layout, port: ctx.port, sessionId: s.sessionId, lang, terminalSession: b.cfg.terminalSession }), pathFirst: [ctx.layout.bin], files: [] };
+  return { ...hl, args, env: { ...hl.env, ...remoteBoardEnv({ layout: ctx.layout, port: ctx.port, sessionId: s.sessionId, lang, terminalSession: b.cfg.terminalSession }) }, pathFirst: [ctx.layout.bin], files: [] }; // k13: 하네스 env(AGY FORCE_HYPERLINK)도 넘긴다
 }

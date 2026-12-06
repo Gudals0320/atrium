@@ -178,7 +178,7 @@ export const ADAPTERS = {
         rules = ['--add-dir', dir];
       }
       const args = [...(resumed ? ['--conversation', ctx.harnessSessionId] : []), ...(ctx.model ? ['--model', agyModelArg(ctx.model, ctx.launcherArgs || [])] : []), ...rules, ...agySettingsArgs(ctx.launcherArgs || [], AGY_BOARD_SETTINGS, undefined, ctx.statusLine || null)]; // P203: 판 설정(대체 화면)과 사용자 --settings를 합친다. P211: 판의 상태 줄 명령
-      return { args, env: {}, files, harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed };
+      return { args, env: agyEnv(), files, harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed }; // k13: OSC 8 링크 끄기
     },
     isBoardLine: (argv) => argv.some((a) => /[\\/]agy$/.test(String(a))),
   },
@@ -249,6 +249,12 @@ function omhBuild(ctx) {
   const env = { ...OMH_BOARD_ENV, ...(ctx.instructions ? { HERMES_EPHEMERAL_SYSTEM_PROMPT: ctx.instructions.text } : {}), ...(ctx.model ? { HERMES_MODEL: ctx.model } : {}) };
   return { ...(reasoning ? { readyInput: hermesReasoningInput(reasoning), reasoning } : {}), args, env, files: [], harnessSessionId: resumed ? ctx.harnessSessionId : null, resumed };
 }
+// k13: 판이 띄우는 AGY의 env. AGY 1.5.25 렌더러(render.NormalizeHyperlinks)가 OSC 8 주소를 바이트 0x9C에서 끊어(한글 "로" = EB A1 9C)
+//   경로가 두 번 보이고 링크가 열리지 않았다(hc/osc8-repair.mjs). FORCE_HYPERLINK=0이면 AGY가 OSC 8을 내지 않는다: 파일 링크는 경로 글 한 번,
+//   이름표가 다른 http 링크는 "이름표 주소"로 주소가 보인다. 경로 글은 판의 경로 링크(lib/paths.js, Ctrl+누르기)가 연다.
+//   사용자가 판 환경에 FORCE_HYPERLINK를 두었으면 그 값이 이긴다(여기서 넣지 않아 물려받는다)
+export const agyEnv = (base = process.env) => (base.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' });
+
 // P330: AGY 모델 ID(agy models)는 끝에 추론 단계가 붙어 있다(gemini-3.8-flash-medium). 단계 붙은 ID와 --effort를 함께 주면 AGY 1.5.14는 모델을 버리고
 //   기본 모델로 뜬다(개발용 판 시험: 상태 줄 "Gemini 4 Argon · medium"). 단계 없는 이름 + --effort(gemini-3.8-flash --effort low)나 단계 붙은 ID만은 먹는다.
 //   그래서 인자에 --effort가 있으면 단계를 떼고 넘긴다(노력 칸·--effort가 단계를 정한다)
