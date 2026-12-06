@@ -44,7 +44,7 @@ test('P192 harnessLaunch: agy는 판 env·PATH의 bin·실행 명령(래퍼) 그
   const r = harnessLaunch({ kind: 'agy', startWords: ['mywrap', 'agy'], sessionId: SID, model: 'gemini-3.8-flash-medium', launcherArgs: ['--dangerously-skip-permissions'], instructions: INSTR, boardEnv: { ATRIUM_SESSION_ID: SID }, binDir: 'C:/d/bin', filesDir: 'C:/d/harness' });
   assert.deepEqual(r.command, ['mywrap', 'agy']);
   assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', 'C:/d/harness/agy', '--dangerously-skip-permissions', '--settings', '{"altScreenMode":"always"}']); // P203
-  assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID });
+  assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID, ...(process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' }) }); // k13: 판이 띄우는 AGY는 OSC 8 링크를 끈다
   assert.deepEqual(r.pathFirst, ['C:/d/bin']);
   assert.equal(r.files.length, 1);
   assert.equal(KIND_COMMAND.agy, 'agy');
