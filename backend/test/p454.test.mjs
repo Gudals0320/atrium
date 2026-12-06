@@ -186,6 +186,7 @@ test('P454 원격 하위의 상자: 이 PC 부모면 부모의 워크스페이�
   b.paths = [{ local: slash(local), remote: '/mnt/desk/m', ro: true }];
   const ws = await workspaceOf(local);
   assert.equal((await remoteBoxOf(b, {}, { machine: 'box-1', cwd: '/mnt/desk/m' })).key, ws.key, '새 세션 창: 대응 안 폴더');
+  assert.equal((await remoteBoxOf(b, {}, { machine: 'box-1', cwd: '/mnt/desk/m/only/remote' })).key, ws.key, '원격에만 있는 하위 폴더도 대응 행의 이 PC 폴더 상자로(실시험에서 찾음)');
   assert.equal((await remoteBoxOf(b, {}, { machine: 'box-1', cwd: '/home/u/p' })).key, 'box-1:/home/u/p', '대응 밖은 원격 상자 그대로');
   b.paths = [{ local: 'Q:/no/such/folder', remote: '/mnt/desk/m', ro: true }];
   assert.equal((await remoteBoxOf(b, {}, { machine: 'box-1', cwd: '/mnt/desk/m' })).key, 'box-1:/mnt/desk/m', '이 PC에 없는 폴더면 원격 상자');
@@ -338,7 +339,7 @@ test('P454 기본 자리 2: 대응이 없고 부모 폴더가 커밋 있는 저�
   assert.match(r.branchNote, /2 uncommitted change\(s\) in the parent folder are not in the remote worktree/);
   const pf = b.branch.me(b.sessions.get(r.sessionId)).me.parentFolder;
   assert.deepEqual(pf.worktree, { root: slash(dir), branch: 'worktree-rw2' });
-  assert.match(pf.text, /remote worktree of the parent repo .*branch worktree-rw2 2 uncommitted/);
+  assert.match(pf.text, /remote worktree of the parent repo .*branch worktree-rw2 · 2 uncommitted/, '브랜치 이름과 커밋 안 한 변경 줄 사이에 구분(실시험)');
 });
 
 test('P454 기본 자리 3: 대응도 저장소(커밋 있는)도 아니면 원격 홈 + 경고 줄, --cwd를 주면 지금과 같다', async () => {

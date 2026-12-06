@@ -96,7 +96,7 @@ export function machineHandlers(b) {
 }
 
 // P454: 원격 세션의 상자(워크스페이스). 이 PC 부모가 띄운 하위면 부모의 워크스페이스(--cwd·--worktree를 줘도),
-//   부모 없이 띄운 세션은 원격 폴더가 경로 대응에 걸리고 그 이 PC 폴더가 있으면 그 폴더의 워크스페이스, 아니면 지금처럼 원격 상자(`<기계>:/…`).
+//   부모 없이 띄운 세션은 원격 폴더가 경로 대응에 걸리고 그 이 PC 폴더(없으면 대응 행 안에서 있는 가장 가까운 위 폴더)가 있으면 그 폴더의 워크스페이스, 아니면 지금처럼 원격 상자(`<기계>:/…`).
 //   키가 이 PC 것이어도 원격 세션은 패널 ID(`<기계>/t…`)로 알아본다(machines.mjs sessionMachine)
 export async function remoteBoxOf(b, p, { machine, cwd }) {
   const parent = p.parentSessionId && p.branch ? b.sessions.get(p.parentSessionId) || null : null;
@@ -106,9 +106,23 @@ export async function remoteBoxOf(b, p, { machine, cwd }) {
   }
   if (!parent) {
     const hit = mapToLocal(b.machines && b.machines.pathsOf ? b.machines.pathsOf(machine) : [], cwd);
-    if (hit && fs.existsSync(hit.local)) { const w = await workspaceOf(hit.local); return { key: w.key, kind: w.kind, root: w.root }; }
+    const at = hit ? nearestLocal(hit.local, hit.row.local) : null;
+    if (at) { const w = await workspaceOf(at); return { key: w.key, kind: w.kind, root: w.root }; }
   }
   return remoteWorkspace(machine, cwd);
+}
+
+// 대응된 이 PC 자리가 없으면(원격에만 만든 하위 폴더 등) 대응 행의 이 PC 폴더까지 올라가며 있는 폴더를 찾는다. 행의 폴더도 없으면 null
+function nearestLocal(local, top) {
+  const lim = String(top).replace(/\/+$/, '').toLowerCase();
+  let at = String(local).replace(/\/+$/, '');
+  for (;;) {
+    if (fs.existsSync(at)) return at;
+    if (at.toLowerCase() === lim) return null;
+    const up = at.replace(/\/[^/]*$/, '');
+    if (!up || up === at || up.length < lim.length) return null;
+    at = up;
+  }
 }
 
 // 원격 세션 띄우기. plan: spawnPlanOf 결과, name: 정한 이름(판이 예약해 두었다)

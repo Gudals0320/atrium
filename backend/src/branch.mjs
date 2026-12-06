@@ -1392,7 +1392,7 @@ export class Branch {
     const rp = (info && info.remotePlace) || null;
     const rec = (info && info.remoteWt) || null;
     const dirty = rp && rp.via === 'worktree' ? rp.dirty || 0 : 0;
-    const tail = dirty > 0 ? ' ' + tplace(lang, 'dirty', { n: dirty }) : '';
+    const tail = dirty > 0 ? ' · ' + tplace(lang, 'dirty', { n: dirty }) : ''; // 실시험: 공백만이면 브랜치 이름과 붙어 읽혔다
     if (rec) { const branch = (rec.places && rec.places.branch) || 'worktree-' + rec.name; return { machine, local: rec.root, remote: null, readOnly: null, worktree: { root: rec.root, branch }, dirty, text: tplace(lang, 'meWt', { root: rec.root, branch }) + tail }; }
     const p = s.parentSessionId ? this.b.sessions.get(s.parentSessionId) || null : null;
     if (p && remoteMachineOf(p)) return null;
