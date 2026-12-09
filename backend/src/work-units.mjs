@@ -160,7 +160,7 @@ export class WorkUnits {
     if (unit.origin === 'merge' && b.merger) return b.merger.headerFor(unit); // P267: 합치기 일 머리
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 병합(worktree-session.mjs)
     const fx = unit.origin === 'merge_fix' && unit.meta && unit.meta.mergeFix ? fixTail(unit.meta.mergeFix) : null; // P510: merger가 돌려보낸 고칠 것
-    return unitHeader({ merge: b.merger ? b.merger.childTail(t) : null, /* P267 */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    return unitHeader({ merge: b.merger ? b.merger.childTail(t, unit) : null, /* P267. k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
   }
   // P380: --raw 일이 넣지 않은 머리(판 연결 기록에만 남긴다)
   recordHeaderOf(unit) { return this.headerOf({ ...unit, origin: 'prompt' }); }

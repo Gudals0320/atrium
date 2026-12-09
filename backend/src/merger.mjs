@@ -250,6 +250,7 @@ export function mergeHeader({ unitId, parent, child, review = false, lang = DEFA
   return [t(lang, 'mh.1', { parent, child, unitId }), t(lang, 'mh.2', { child, review }), t(lang, 'mh.3')].join('\n');
 }
 // 하위 일 머리 셋째 줄 끝(브랜치에서 일하는 하위, 기능이 꺼지지 않은 워크스페이스). P421: 하위 세션 언어로 고른다
+const landTailOf = (lang, v) => t(lang, 'child.landTail', v); // k16: childTail 안에서는 t가 세션 이름이라 밖에 둔다
 export const MERGE_CHILD_TAIL = { en: t('en', 'child.tail'), ko: t('ko', 'child.tail') };
 // P510: 고칠 것 일(merge_fix) 머리 셋째 줄 끝. P421: lang = 워커 세션 언어(일 meta.mergeFix.lang). P421 전에 만든 고칠 것 일(lang 없음)은 한국어 머리를 받던 워커라 ko
 export const fixTail = ({ round, rounds, lang = 'ko' }) => t(lang, 'fix.tail', { round, rounds });
@@ -442,11 +443,18 @@ export class Merger {
   enabledFor(ws) { const { mode, answer } = this.modeFor(ws); return mode === 'on' || (mode === 'ask' && answer === 'on'); }
 
   // ---------- 하위 일 머리 한 줄 ----------
-  childTail(t) {
+  // k16: unit = 그 일(--review면 meta.landReview). 워커 착지 저장소면 착지 순서 꼬리, merger 저장소면 옛 꼬리
+  childTail(t, unit = null) {
     if (!t || this.isMerger(t)) return null;
     const info = this.units.branch && this.units.branch.info ? this.units.branch.info.get(t.sessionId) : null;
-    const wt = (t.git && t.git.isWorktree) || (info && info.worktree);
+    const remote = !!(this.b.remoteWt && this.b.remoteWt.isRemoteWt && this.b.remoteWt.isRemoteWt(t));
+    const wt = (t.git && t.git.isWorktree) || (info && info.worktree) || remote;
     if (!wt) return null;
+    const rec = remote && this.b.remoteWt.recOf ? this.b.remoteWt.recOf(t) : null;
+    const ws = rec && rec.ws ? rec.ws : t.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    const r = root ? readMergeConfig(root) : null;
+    const land = r && r.landSet ? r.config.land : this.landDefault;
+    if (land === 'self') { const lang = this.langOf(t); return landTailOf(lang, { target: (r && r.config.target) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote }); }
     const { mode, answer } = this.modeFor(t.workspaceKey);
     return mode === 'off' || (mode === 'ask' && answer === 'off') ? null : MERGE_CHILD_TAIL[this.langOf(t)];
   }

@@ -186,6 +186,8 @@ test('k16 done ok before land is refused and the task stays open; after atrium l
   try {
     await assign(x, lead, w);
     await until(() => w.texts.length === 1 && x.store.openTryOf(w.sessionId));
+    assert.match(w.texts[0], /스스로 착지한다: 커밋, `git merge <대상>`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
+    assert.doesNotMatch(w.texts[0], /병합을 merger에게/);
     const e = await x.U().doneVerb(w, { result: 'ok', text: 'w1 끝냄' }).catch((e) => e);
     assert.equal(e.code, 'not_landed', String(e && e.message));
     assert.match(e.message, /아직 착지하지 않았다: 브랜치 worktree-w1가 dev보다 커밋 1개 앞서/);
@@ -255,6 +257,8 @@ test('k16 --review task: the worker may not land, done ok goes to the parent as 
     await assign(x, lead, w, { landReview: true });
     await until(() => x.store.openTryOf(w.sessionId));
     assert.equal(openUnit(x, w).meta.landReview, true);
+    await until(() => w.texts.length === 1);
+    assert.match(w.texts[0], /--review로 맡은 일이라 착지하지 않는다/, '--review 일 머리 꼬리');
     const e = await x.b.lander.verb(w, { action: 'plan' }).catch((e) => e);
     assert.equal(e.code, 'review'); assert.match(e.message, /--review로 맡았다/);
     const out = await x.U().doneVerb(w, { result: 'ok', text: 'w1 검토 바람' });

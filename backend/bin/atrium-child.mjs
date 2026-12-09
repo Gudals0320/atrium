@@ -484,6 +484,7 @@ async function unitVerb(cmd) {
       : x.claimedBy;
     const rv = x.review ? (x.review.verdict === 'fix' ? T('rvFix', { child: x.review.child || '?', fixUnit: x.review.fixUnit || '?', round: x.review.round, rounds: x.review.rounds }) : T('rvHold', { child: x.review.child || '?', p: x.parent, merger: x.claimedBy === 'merger' })) : null; // P510
     say(T('doneMain', { unit: x.unit, result: x.result, how: rv || how }));
+    if (x.land) say(T(x.land === 'landed' ? 'doneLanded' : 'doneLandWait', { p: x.parent })); // k16
     if (x.records) say(T('doneRecords', { n: x.records.files.length, dir: x.records.dir })); // P334
     if (x.next) say(T('doneNext', { unit: x.next.unit })); else if (x.retire) say(T('doneRetire')); else say(T('doneRest'));
     return;
