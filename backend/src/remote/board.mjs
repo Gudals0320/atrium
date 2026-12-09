@@ -20,6 +20,7 @@ import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium �
 import { BACKEND_ROOT } from '../config.mjs';
 import { workspaceOf } from '../git.mjs'; // P454: 경로 대응 안 원격 폴더의 이 PC 워크스페이스
 import { langOf } from '../lang.mjs';
+import { agyResumeLaunch } from '../agy-model.mjs'; // k14
 import { makeT } from '../texts/index.mjs';
 import { TEXTS as REMOTE_TEXTS } from '../texts/remote-machine.mjs'; // P449: 원격 안내 줄
 import { TEXTS as PLACE_TEXTS } from '../texts/remote-place.mjs'; // P454: 부모 폴더 안내 한 줄
@@ -80,6 +81,7 @@ export async function restoreRemote(b, list) {
     const mach = machineOf(s);
     try {
       if (b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true });
+      if (typeof b.refreshRemoteModel === 'function') await b.refreshRemoteModel(s).catch(() => false); // k14: 같은 대화의 마지막 모델로 잇는다
       if (s.harnessPlan && s.harnessPlan.machine !== mach) { s.harnessPlan = { ...s.harnessPlan, machine: mach }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); }
       await b.withNewPane(() => createRemotePane(b, mach, s.cwd, s.name), (x) => b.setPane(s, x.paneId, x.workspaceId, 'reopened after remote terminal restart'));
       const st = await b.startHarness(s, { resume: true, why: 'resume_new_pane' });
@@ -208,7 +210,9 @@ export function remoteHarnessLaunch(s, b = null, { resume = false } = {}) {
   const machine = machineOf(s);
   const ctx = b && b.machines && machine && b.machines.launchCtx ? b.machines.launchCtx(machine) : null;
   const hsid = resume ? plan.harnessSessionId || null : null;
-  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: !!hsid, harnessSessionId: hsid, model: plan.model || null, launcherArgs: plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? (u) => remoteStatusLine(ctx.layout, { home: ctx.home || null, userLine: u, settingsLine: ctx.agyStatusLine || null }) : null }); // k11: 원격 사용자 설정(--user-settings)
+  // k14: 이어 갈 때는 그 대화의 마지막 모델·단계(원격 대화 기록을 ssh로 읽어 둔 s.rt.modelNow, refreshRemoteModel). 처음 띄울 때는 띄운 값
+  const ar = hsid && s.kind === 'agy' ? agyResumeLaunch({ model: plan.model || null, args: plan.args || [] }, (s.rt && s.rt.modelNow) || null) : null;
+  const hl = harnessLaunch({ kind: s.kind, startWords: [], sessionId: s.sessionId, resume: !!hsid, harnessSessionId: hsid, model: ar ? ar.model : plan.model || null, launcherArgs: ar ? ar.args : plan.args || [], instructions: null, boardEnv: {}, binDir: null, filesDir: null, wrapper: null, forkFrom: null, statusLine: ctx ? (u) => remoteStatusLine(ctx.layout, { home: ctx.home || null, userLine: u, settingsLine: ctx.agyStatusLine || null }) : null }); // k11: 원격 사용자 설정(--user-settings)
   if (!ctx) return hl;
   const lang = langOf(s.lang || (b.boardLang ? b.boardLang() : 'en'));
   const args = [...hl.args];
