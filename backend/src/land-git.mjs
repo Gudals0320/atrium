@@ -23,6 +23,10 @@ export function landErrorCode(err, fallback) {
   if (/would be overwritten by merge|untracked working tree files would be overwritten|Please commit your changes or stash them/i.test(s)) return 'holder_dirty';
   return fallback;
 }
+// 판이 워크트리에 쓰는 런타임(.atrium/.gitignore, 진행 메모 .atrium/progress/)은 추적하지 않은 채 남는다: 깨끗한지 볼 때 빼고 본다(k16 실시험).
+//   .atrium/ 밖의 추적 안 한 파일은 그대로 막는다(git add를 잊은 새 파일이 착지에서 빠지지 않게).
+export const BOARD_RUNTIME = /^\?\? "?\.atrium\//;
+export const dirtyLines = (out) => String(out || '').split(/\r?\n/).filter((l) => l.trim() && !BOARD_RUNTIME.test(l));
 // 실패 글에서 겹치는 파일 이름(탭으로 들여 쓴 줄)
 export const overlapFiles = (err) => String(err || '').split(/\r?\n/).filter((l) => /^\t/.test(l)).map((l) => l.trim()).slice(0, 20);
 
@@ -31,7 +35,7 @@ export function landGit({ cwd, branch, target, holder = null, push = false, git 
   const fail = (code, extra = {}) => ({ ok: false, code, branch, target, holder, ...extra });
   const st = git(cwd, ['status', '--porcelain']);
   if (!st.ok) return fail('no_branch', { err: st.err });
-  const dirty = st.out.split(/\r?\n/).filter((l) => l.trim());
+  const dirty = dirtyLines(st.out);
   if (dirty.length) return fail('dirty', { files: dirty.slice(0, 20).map((l) => l.slice(3)) });
   const tipR = git(cwd, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch + '^{commit}']);
   if (!tipR.ok || !tipR.out) return fail('no_branch', { err: tipR.err });

@@ -124,3 +124,37 @@ test('land: already on the target is ok without moving', () => {
   const r = landGit({ cwd: w.wt, branch: w.branch, target: 'dev', holder: main });
   assert.equal(r.ok, true); assert.equal(r.moved, false);
 });
+
+test('land: 판 런타임(.atrium/ 아래 추적 안 한 것)은 깨끗함에서 빼고, 그 밖의 추적 안 한 파일은 막는다(k16 실시험)', () => {
+  const main = repo(); const w = worker(main, 'rt');
+  const tip = commit(w.wt, 'n.txt', 'n\n');
+  fs.mkdirSync(path.join(w.wt, '.atrium', 'progress'), { recursive: true });
+  fs.writeFileSync(path.join(w.wt, '.atrium', '.gitignore'), '/progress/\n');
+  fs.writeFileSync(path.join(w.wt, '.atrium', 'progress', 'rt-u1.md'), 'memo\n');
+  fs.writeFileSync(path.join(w.wt, 'forgot.txt'), 'x\n');
+  const r = landGit({ cwd: w.wt, branch: w.branch, target: 'dev', holder: main });
+  assert.equal(r.ok, false); assert.equal(r.code, 'dirty'); assert.deepEqual(r.files, ['forgot.txt']);
+  fs.rmSync(path.join(w.wt, 'forgot.txt'));
+  const r2 = landGit({ cwd: w.wt, branch: w.branch, target: 'dev', holder: main });
+  assert.equal(r2.ok, true, JSON.stringify(r2)); assert.equal(G(main, 'rev-parse', 'dev'), tip);
+});
+
+test('치우기: 판 런타임만 남은 워크트리는 진행 메모를 주 체크아웃으로 옮기고 지운다. 다른 파일이 있으면 남긴다', async () => {
+  const { Lander } = await import('../src/land.mjs');
+  const L = new Lander({}, {}, { cleanDelayMs: 50 });
+  const main = repo(); const w = worker(main, 'cl');
+  commit(w.wt, 'c.txt', 'c\n');
+  assert.equal(landGit({ cwd: w.wt, branch: w.branch, target: 'dev', holder: main }).ok, true);
+  fs.mkdirSync(path.join(w.wt, '.atrium', 'progress'), { recursive: true });
+  fs.writeFileSync(path.join(w.wt, '.atrium', '.gitignore'), '/progress/\n');
+  fs.writeFileSync(path.join(w.wt, '.atrium', 'progress', 'cl-u1.md'), 'memo\n');
+  fs.writeFileSync(path.join(w.wt, 'left.txt'), 'x\n');
+  const job = { root: main, worktree: w.wt, branch: w.branch, target: 'dev', holder: main };
+  assert.equal((await L.clean(job)).why, 'dirty'); assert.ok(fs.existsSync(w.wt));
+  fs.rmSync(path.join(w.wt, 'left.txt'));
+  const r = await L.clean(job);
+  assert.deepEqual(r, { ok: true, worktree: true, branch: true });
+  assert.ok(!fs.existsSync(w.wt));
+  assert.equal(fs.readFileSync(path.join(main, '.atrium', 'progress', 'cl-u1.md'), 'utf8'), 'memo\n');
+  assert.equal(G(main, 'branch', '--list', w.branch), '');
+});

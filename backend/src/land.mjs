@@ -7,7 +7,10 @@
 //     아니면 거절(not_landed, 종료 코드 1). --review로 맡은 일과 원격 워커는 착지하지 않고 부모에게 "착지 대기" 줄(meta.landWait): 부모가 atrium land <워커>.
 //   - 닫은 뒤 치우기: 워커 프로세스가 닫히고, 작업 트리가 깨끗하고, 브랜치가 대상에 들어갔을 때만 git worktree remove와 branch -d(판의 git 쓰기 예외 셋째, BRIEF).
 import { execFile } from 'node:child_process';
-import { isAncestor, revOf, worktreeList, branchProbe } from './git.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isAncestor, revOf, worktreeList } from './git.mjs';
+import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
 import { readMergeConfig, MERGE_CONFIG, canonOfChange, canonLine, short } from './merger.mjs';
 import { sessionMachine } from './remote/machines.mjs';
 import { shownName, findSession } from './session-label.mjs';
@@ -21,6 +24,15 @@ const slash = (p) => (p ? String(p).split('\\').join('/') : p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function gitRun(cwd, args, timeout = 60_000) {
   return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: String(out || '').trim(), err: String(errOut || (err && err.message) || '').trim() })));
+}
+// 워크트리의 진행 메모(.atrium/progress/*.md, git 밖)를 지우기 전에 주 체크아웃 .atrium/progress/로 옮겨 둔다(같은 이름이 있으면 두지 않는다)
+export function keepMemos(worktree, root) {
+  try {
+    const from = path.join(worktree, '.atrium', 'progress'); if (!fs.existsSync(from)) return 0;
+    const to = path.join(root, '.atrium', 'progress'); let n = 0;
+    for (const f of fs.readdirSync(from)) { if (!f.endsWith('.md')) continue; const d = path.join(to, f); if (fs.existsSync(d)) continue; fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(path.join(from, f), d); n++; }
+    return n;
+  } catch { return 0; }
 }
 export const CLEAN_TRIES = 5; // 워크트리 지우기를 해 보는 수(Windows에서 닫힌 프로세스의 잠금이 풀리기를 기다린다)
 
@@ -195,14 +207,17 @@ export class Lander {
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
     let removed = !row;
     if (row) {
-      const p = await branchProbe(worktree).catch(() => null);
-      if (p && p.dirty > 0) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
+      const st = await gitRun(worktree, ['status', '--porcelain']);
+      if (!st.ok || dirtyLines(st.out).length) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      const runtime = st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
+      keepMemos(worktree, root);
       const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
       if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
       let last = null;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
         if (i) await sleep(this.cleanDelayMs);
-        const r = await gitRun(root, ['worktree', 'remove', worktree]);
+        const r = await gitRun(root, ['worktree', 'remove', ...(runtime ? ['--force'] : []), worktree]);
         removed = r.ok; last = r.err;
       }
       if (!removed) return { ok: false, why: 'remove_failed', error: String(last || '').slice(0, 300), worktree: false, branch: false };
