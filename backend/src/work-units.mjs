@@ -423,7 +423,7 @@ export class WorkUnits {
     const result = mergeDone && mergeDone.result ? mergeDone.result : said;
     const now = Date.now();
     st.updateTry(tr.id, { result, doneText: text, endedAt: now });
-    const canon = result === 'ok' && merge && merge.canon ? merge.canon : null; // k17(M3e): 이번 변경의 관할 정본을 단위 meta에(기다림·다시 대기열·측정이 읽는다)
+    const canon = result === 'ok' ? (merge && merge.canon) || (selfLand && selfLand.canon) || null : null; // k17(M3e): 이번 변경의 관할 정본을 단위 meta에(기다림·다시 대기열·측정이 읽는다). 워커 착지는 lander가 센 값
     st.updateUnit(unit.id, { status: result === 'failed' ? 'failed' : 'done', closedAt: now, ...(records ? { records } : {}), ...(canon ? { meta: { ...(unit.meta || {}), canon } } : {}) });
     const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
     if (records) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, records)); }
@@ -447,7 +447,7 @@ export class WorkUnits {
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
-      const extra = [...landLines, ...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...canonL, ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
+      const extra = [...landLines, ...(selfLand ? canonL : []) /* k17: 착지 줄 바로 뒤(k16 자리) */, ...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...(selfLand ? [] : canonL), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
       const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra, lang: this.langOf(parent) })); // P513: 맡긴 세션의 언어
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }

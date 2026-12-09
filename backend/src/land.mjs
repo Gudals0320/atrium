@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isAncestor, revOf, worktreeList } from './git.mjs';
 import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
-import { readMergeConfig, MERGE_CONFIG, canonOfChange, canonLine, short } from './merger.mjs';
+import { readMergeConfig, MERGE_CONFIG, canonOfChange, short } from './merger.mjs';
 import { sessionMachine } from './remote/machines.mjs';
 import { shownName, findSession } from './session-label.mjs';
 import { DEFAULT_LANG, boardLangOf, sessionLangOf } from './lang.mjs';
@@ -51,7 +51,8 @@ export class Lander {
   merger() { return this.b.merger; }
 
   // ---------- done ok(work-units doneVerb) ----------
-  // → null(상관없음: 부모에게 그대로) | { state: 'landed' | 'wait', lines, ... }. 거절이면 던진다(not_landed)
+  // → null(상관없음: 부모에게 그대로) | { state: 'landed' | 'wait', lines, canon, ... }. 거절이면 던진다(not_landed)
+  //   k17(M3): canon = 이번 변경의 관할 정본(canonOfChange 값 | null). done이 다른 길의 merge.canon처럼 알림·기다림 값·단위 meta에 싣는다
   async doneCheck(child, unit, li = null) {
     const mg = this.merger(); if (!mg) return null;
     const plan = await mg.planFor(child, unit, { land: 'self', ...(li ? { cfg: li.cfg, root: li.root } : {}) });
@@ -63,7 +64,8 @@ export class Lander {
       const wait = plan.remote ? 'remote' : meta.landReview ? 'review' : null;
       if (!wait) throw apiError('not_landed', t(this.langOf(child), 'notLanded', { branch: p.branch, ahead: p.ahead, target: plan.target }), { branch: p.branch, target: plan.target, ahead: p.ahead });
       const landWait = { why: wait, at: Date.now(), ws: plan.ws, root: slash(plan.root), target: plan.target, worktree: slash(p.root), branch: p.branch, tip: p.tip, ahead: p.ahead, ...(plan.remote ? { remote: plan.remote } : {}) };
-      return { state: 'wait', landWait, lines: [t(plang, wait === 'remote' ? 'waitRemote' : 'waitReview', { child: name, branch: p.branch, target: plan.target, ahead: p.ahead })] };
+      const canon = await canonOfChange(plan.root, p.root, plan.target, p.tip).catch((e) => { this.log('land wait canon ' + e.message); return null; }); // k17: 아직 착지하지 않은 가지(대상과의 병합 기준부터). 주제 정본이 없으면 git을 부르지 않는다
+      return { state: 'wait', landWait, lines: [t(plang, wait === 'remote' ? 'waitRemote' : 'waitReview', { child: name, branch: p.branch, target: plan.target, ahead: p.ahead })], canon };
     }
     if (plan.why !== 'no_commits') return null; // 워크트리 아님·부모 워크트리 등: 보통 done
     const landed = meta.landed;
@@ -71,12 +73,11 @@ export class Lander {
     const contains = await isAncestor(plan.root, p.tip, 'refs/heads/' + plan.target);
     if (contains !== true) return null;
     const job = { root: slash(plan.root), worktree: slash(p.root), branch: p.branch, target: plan.target, holder: plan.holder ? slash(plan.holder) : null };
-    return { state: 'landed', job, lines: this.landedLines(landed, plang) };
+    return { state: 'landed', job, lines: this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
   }
   landedLines(landed, lang) {
     const push = landed.pushError ? String(landed.pushError).split('\n').pop().slice(0, 160) : landed.pushed ? 'ok' : 'off';
-    const canon = landed.canon ? canonLine([{ status: 'done', meta: { canon: landed.canon } }], lang) : null;
-    return [t(lang, 'landedLine', { hash: short(landed.tip), branch: landed.branch, target: landed.target, push }), ...(canon ? [canon] : [])];
+    return [t(lang, 'landedLine', { hash: short(landed.tip), branch: landed.branch, target: landed.target, push })]; // k17: 정본 줄은 done이 canon으로 싣는다(정본을 고친 줄과 함께, 이 줄 바로 뒤)
   }
   // done()이 일을 닫은 뒤: 착지했으면 턴 끝에 닫고 치운다, 착지 대기면 meta에 남긴다
   afterDone(child, unit, sl) {

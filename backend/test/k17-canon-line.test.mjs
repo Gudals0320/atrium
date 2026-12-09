@@ -15,6 +15,7 @@ import * as git from '../src/git.mjs';
 import { WorkUnits } from '../src/work-units.mjs';
 import { Merger, canonOfChange, canonDoneLines, canonEditedLine, mergeSummaryText } from '../src/merger.mjs';
 import { TEXTS } from '../src/texts/merger.mjs';
+import { Lander } from '../src/land.mjs';
 
 const tmp = (p = 'mtask-k17-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const AT = '2026-01-01T00:00:00Z';
@@ -44,7 +45,7 @@ function worktree(dir, name, files = { 'backend/src/a.mjs': 'export const a = 2;
   return wt;
 }
 
-async function board(dir, { mergerMode = 'off' } = {}) {
+async function board(dir, { mergerMode = 'off', lander = false } = {}) {
   const store = new Store(path.join(tmp('mtask-k17db-'), 'board.db'));
   const ws = await git.workspaceOf(dir);
   store.insertWorkspace({ ...ws, createdAt: 1 });
@@ -57,6 +58,7 @@ async function board(dir, { mergerMode = 'off' } = {}) {
   const U = new WorkUnits(b, null);
   const M = new Merger(b, U, { settings });
   b.merger = M;
+  if (lander) b.lander = new Lander(b, U); // k17: 워커 착지(merge.json land self, 기본) 길
   let n = 0;
   const add = (name, cwd, extra = {}) => { const s = { sessionId: 's' + ++n + '-' + name, name, cwd, kind: 'claude', origin: 'board', workspaceKey: ws.key, rt: newRuntime({ kind: 'claude' }), createdAt: n, ...extra }; b.sessions.set(s.sessionId, s); return s; };
   const child = (name, wt, lead) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt } });
@@ -232,6 +234,103 @@ test('k17 가지에서만 생긴 topic과 M3d: 하위가 정본 파일을 고치
     assert.ok(sum.includes(want[1]));
     assert.ok(!sum.includes('.atrium/ARCH.md'));
   } finally { stop(); }
+});
+
+// k17(M3 뒤따름): 워커 착지 저장소(land self, 기본)의 done ok. 착지 범위(착지 전 대상..착지한 끝)로 land 때 센 값을 done이 그대로 쓴다
+// 착지: 주 체크아웃의 dev를 가지로 ff-only로 올리고 atrium land done(from = 착지 전 dev)을 판에 알린다(CLI land-git.mjs가 하는 일과 같은 결과)
+async function landSelf(x, c, wt, branch) {
+  const from = G(x.dir, 'rev-parse', 'dev'); const tip = G(wt, 'rev-parse', 'HEAD');
+  G(x.dir, 'merge', '-q', '--ff-only', branch);
+  return x.b.lander.verb(c, { action: 'done', tip, from });
+}
+// 착지한 워커의 done 횟수만큼 git 수(정본 판정이 git을 더 부르는지 비교한다)
+async function selfLandRuns(topics) {
+  const dir = repo({ topics });
+  const o = await board(dir, { lander: true });
+  try {
+    const lead = o.add('lead', dir);
+    const wt = worktree(dir, 'c1');
+    const c1 = o.child('c1', wt, lead);
+    const uid = o.give(lead, c1);
+    await landSelf({ ...o, dir }, c1, wt, 'worktree-c1');
+    const n0 = git.gitRuns;
+    await o.U.doneVerb(c1, { result: 'ok', text: '끝' });
+    return { runs: git.gitRuns - n0, canon: (o.store.getUnit(uid).meta || {}).canon || null };
+  } finally { o.stop(); }
+}
+
+test('k17 워커 착지: 착지한 워커의 done ok도 관할 정본 줄·정본을 고친 줄·기다림 값·단위 meta canon을 갖는다', async () => {
+  const dir = repo();
+  const x = await board(dir, { lander: true });
+  try {
+    const lead = x.add('lead', dir);
+    const lang = x.U.langOf(lead);
+    // 기다림으로 받는 done(M3e): 코드와 정본 파일을 고친 워커
+    const wt1 = worktree(dir, 'c1', { 'backend/src/a.mjs': 'export const a = 3;\n', '.atrium/PLAN.md': '# 계획\n' });
+    const c1 = x.child('c1', wt1, lead);
+    const u1 = x.give(lead, c1);
+    await assert.rejects(x.U.doneVerb(c1, { result: 'ok', text: '끝' }), (e) => e.code === 'not_landed', '착지 전 done ok는 거절(k16 그대로)');
+    await landSelf({ ...x, dir }, c1, wt1, 'worktree-c1');
+    const w = x.U.addWaiter(lead.sessionId, c1.sessionId);
+    const r = await x.U.doneVerb(c1, { result: 'ok', text: '끝' });
+    assert.equal(r.claimedBy, 'wait');
+    const meta = x.store.getUnit(u1).meta;
+    assert.deepEqual(meta.canon, meta.landed.canon, '단위 meta canon = 착지 때 센 값');
+    assert.deepEqual(meta.canon.topics, [BE]);
+    assert.deepEqual(meta.canon.edited, ['.atrium/PLAN.md']);
+    const want = canonDoneLines(meta.canon, lang);
+    assert.equal(want.length, 2);
+    assert.ok(want[1].startsWith(editedHead(lang)));
+    assert.deepEqual(w.got.canon, want, '기다림이 받은 done 값');
+    assert.deepEqual(x.U.view(x.store.getTry(w.got.tryId)).canon, want, 'atrium wait·prompt --wait가 돌려주는 일 값');
+    assert.equal(w.got.extra.length, 1, '착지 줄만(정본 줄은 canon 칸에 한 번)');
+    x.U.removeWaiter(lead.sessionId, c1.sessionId, w);
+    // 대기열로 가는 done 알림: 착지 줄 바로 뒤에 정본 줄들, 한 번씩. 코드만 고친 워커는 edited가 없다
+    const wt2 = worktree(dir, 'c2', { 'backend/src/b.mjs': 'export const b = 1;\n' });
+    const c2 = x.child('c2', wt2, lead);
+    const u2 = x.give(lead, c2);
+    await landSelf({ ...x, dir }, c2, wt2, 'worktree-c2');
+    assert.equal((await x.U.doneVerb(c2, { result: 'ok', text: '끝' })).claimedBy, 'queue');
+    const c2canon = x.store.getUnit(u2).meta.canon;
+    assert.deepEqual(c2canon.topics, [BE]);
+    assert.ok(!('edited' in c2canon));
+    const want2 = canonDoneLines(c2canon, lang);
+    assert.equal(want2.length, 1);
+    const lines = x.to(lead)[0].split('\n');
+    const at = lines.indexOf(want2[0]);
+    assert.ok(at > 0, '정본 줄이 있다');
+    assert.equal(lines.filter((l) => l === want2[0]).length, 1, '한 번만');
+    assert.ok(lines[at - 1].includes('worktree-c2'), '착지 줄 바로 뒤(k16 자리)');
+    assert.ok(!x.to(lead)[0].includes(editedHead(lang)));
+  } finally { x.stop(); }
+});
+
+test('k17 워커 착지: --review로 착지 대기인 done ok도 관할 정본 줄과 단위 meta canon(가지 대 병합 기준)', async () => {
+  const dir = repo();
+  const x = await board(dir, { lander: true });
+  try {
+    const lead = x.add('lead', dir);
+    const wt = worktree(dir, 'c1', { 'backend/src/a.mjs': 'export const a = 4;\n', [TOOLS]: topic('도구', 'tools/**'), 'tools/x.py': 'x = 1\n' });
+    const c1 = x.child('c1', wt, lead);
+    const uid = x.give(lead, c1);
+    x.store.updateUnit(uid, { meta: { landReview: true } });
+    const r = await x.U.doneVerb(c1, { result: 'ok', text: '끝' });
+    assert.equal(r.claimedBy, 'queue');
+    const meta = x.store.getUnit(uid).meta;
+    assert.equal(meta.landWait.why, 'review', 'k16 착지 대기 그대로');
+    assert.deepEqual([...meta.canon.topics].sort(), [BE, TOOLS].sort(), '가지에서만 생긴 topic도');
+    assert.deepEqual(meta.canon.edited, [TOOLS]);
+    assert.ok(has(x.to(lead)[0], canonDoneLines(meta.canon, x.U.langOf(lead))));
+  } finally { x.stop(); }
+});
+
+test('k17 워커 착지: 착지한 done은 정본을 세려고 git을 더 부르지 않는다(주제 정본 있음 = 없음), topics가 없으면 canon도 없다', async () => {
+  const withTopics = await selfLandRuns(true);
+  const bare = await selfLandRuns(false);
+  assert.deepEqual(withTopics.canon.topics, [BE]);
+  assert.equal(bare.canon, null);
+  assert.ok(withTopics.runs > 0);
+  assert.equal(withTopics.runs, bare.runs, 'done은 착지 때 센 값을 다시 쓴다');
 });
 
 test('k17 M3d 글: sum.canonEdited는 en·ko 둘 다 있고 en에는 한글이 없다', () => {
