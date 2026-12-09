@@ -13,7 +13,7 @@ import { redact, parseWhen, dayOf, KNOW_KINDS, selfUnitOf, taskFileOf, hintPaths
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P419
 import { makeT } from './texts/index.mjs';
 import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P419: atrium know 오류·사용 집계 글(en·ko)
-import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
+import { localRootOf, sessionTreeOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
 const TK = makeT(KNOW_TEXTS, 'know');
 
 const kerr = (code, message) => Object.assign(new Error(message), { code });
@@ -168,7 +168,8 @@ export class KnowService {
   prebuildSoon(key, why) { return this.prebuild(key, why, { delayMs: PREBUILD_DELAY_MS }); }
 
   // ---------- 동사 ----------
-  // body: { action: search|open|unit|build|usage, q, k, kind, before, self, pointer, context, unit, full, json, since }. who: { session?, unit?, selfUnit?, workspace, task? }(task: hintsOfTask)
+  // body: { action: search|open|unit|build|usage, q, k, kind, before, self, pointer, context, unit, full, json, since }. who: { session?, unit?, selfUnit?, workspace, task?, tree?, note? }(task: hintsOfTask)
+  //   k18(#22 M2a·M2b): tree('worktree'|'main')는 route 기록에 남고, note는 route 출력 끝 한 줄이다
   async handle(body = {}, who = {}) {
     const action = body.action || 'search';
     const t0 = Date.now();
@@ -177,11 +178,11 @@ export class KnowService {
     if (!['search', 'open', 'unit', 'build', 'route'].includes(action)) throw kerr('bad_request', TK(lang, 'errWord', { action }));
     if (body.kind != null && body.kind !== '' && !KNOW_KINDS.includes(String(body.kind))) throw kerr('bad_request', TK(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
     const ws = who.workspace;
-    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full, targets: body.targets }; // k2: targets(route, --for)
+    const args = { lang: who.lang || 'ko', ctx: this.ctxOf(ws), deadlineAt: t0 + (this.firstWaitMs ?? FIRST_WAIT_MS), json: !!body.json, q: body.q, k: body.k, kind: body.kind || null, before: body.before || null, self: !!body.self, selfUnit: who.selfUnit || null, pointer: body.pointer, context: body.context, unit: body.unit, full: !!body.full, targets: body.targets, ...(action === 'route' && who.note ? { note: who.note } : {}) }; // k2: targets(route, --for). k18: note(주 체크아웃이 답함)
     const rec = { t: new Date(t0).toISOString(), session: who.session ? { name: who.session.name, id: who.session.sessionId } : null, unit: who.unit || null, workspace: ws.key, cmd: action,
       q: body.q ? redact(String(body.q)).slice(0, QUESTION_LOG_MAX) : action === 'route' ? redact((Array.isArray(body.targets) ? body.targets : [body.targets]).join(' ')).slice(0, QUESTION_LOG_MAX) : action === 'open' ? String(body.pointer || '') : action === 'unit' ? String(body.unit || '') : null,
       opts: Object.fromEntries(Object.entries({ k: body.k, kind: body.kind, before: body.before, self: body.self, context: body.context, full: body.full, json: body.json }).filter(([, v]) => v != null && v !== '' && v !== false)),
-      ...(who.task && who.task.file ? { hintFile: who.task.file } : {}) };
+      ...(who.task && who.task.file ? { hintFile: who.task.file } : {}), ...(action === 'route' ? { tree: who.tree || 'main' } : {}) }; // k18 M2a: 어느 트리가 답했나(M8 routesMain이 읽는다)
     const task = who.task || null;
     try {
       const r = await this.run(action, args);
@@ -200,10 +201,22 @@ export class KnowService {
     } catch {}
     if (body.action === 'usage') return this.usageVerb(body, sessionLangOf(s, boardLangOfBackend(this.b)));
     let workspace = this.wsOfSession(s);
+    const lang = sessionLangOf(s, boardLangOfBackend(this.b)); // P419: 결과 글은 부른 세션의 언어
     // k15: 색인이 필요 없는 --for는 부른 세션의 작업 트리에 .atrium/이 있으면 그 체크아웃을 읽는다(워크트리 워커가 나누거나 고친 topics). 색인은 주 체크아웃 그대로
-    if (body.action === 'route') { const own = sessionCheckoutOf(s, workspace.root); if (own) workspace = { ...workspace, root: own }; }
+    // k18(#22 M2b·M2c): 같은 저장소(공통 폴더 = 워크스페이스 키)의 트리만 쓴다. 가지가 다를 수 있는데 주 체크아웃이 답하면 출력 끝에 한 줄(지휘 세션은 받지 않는다)
+    let tree = 'main'; let note = null;
+    if (body.action === 'route') {
+      const st = sessionTreeOf(s, workspace.root, workspace.key);
+      if (st.root) { workspace = { ...workspace, root: st.root }; tree = 'worktree'; }
+      else if (st.mayDiffer && !this.isLead(s, workspace.root)) note = TK(lang, 'routeMainTree', { root: workspace.root });
+    }
     try { task = unit ? hintsOfTask(spec, workspace.root) : null; } catch {}
-    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task, lang: sessionLangOf(s, boardLangOfBackend(this.b)) }); // P419: 결과 글은 부른 세션의 언어
+    return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task, tree, note, lang });
+  }
+  // 지휘 세션인가(doc-watch.mjs isLead: .atrium 설정의 leads, 일을 맡긴 적이 있거나 하위가 있다)
+  isLead(s, root) {
+    const d = this.b && this.b.docs;
+    try { return !!(d && d.isLead && d.isLead(s, root)); } catch { return false; }
   }
   log(rec) {
     try { fs.mkdirSync(this.dir, { recursive: true }); fs.appendFileSync(this.usageFile, JSON.stringify(rec) + '\n'); } catch (e) { if (this.b && this.b.log) this.b.log(`know usage log failed: ${e.message}`); }

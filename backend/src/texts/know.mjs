@@ -72,6 +72,8 @@ export const TEXTS = {
     routeUnmatched: ({ list, topics }) => `No canon covers: ${list} (${topics} topics in .atrium/topics and the ARCH.md topic routing table)`,
     routeTail: 'Read these canon files first; search atrium know "<query>" only for details they lack',
     routeTailNone: 'No canon file to read. Search atrium know "<query>"',
+    // k18(#22 M2b): 가지가 다를 수 있는 세션에 주 체크아웃이 답했을 때 route 출력 끝 한 줄(know.mjs verb)
+    routeMainTree: ({ root }) => `Answered from the main checkout (${root}), not your own tree. If your branch changed .atrium/topics or ARCH.md, read them in your checkout`,
   },
   ko: {
     errWorkerEnded: ({ msg }) => `색인 작업이 끝났다: ${msg}`,
@@ -143,5 +145,6 @@ export const TEXTS = {
     routeUnmatched: ({ list, topics }) => `관할하는 정본이 없다: ${list}(주제 ${topics}개: .atrium/topics와 ARCH.md "주제 라우팅" 표)`,
     routeTail: '이 정본을 먼저 읽고, 없는 세부 경위만 atrium know "<물음>"으로 찾는다',
     routeTailNone: '읽을 정본이 없다. atrium know "<물음>"으로 찾는다',
+    routeMainTree: ({ root }) => `주 체크아웃(${root})이 답했다. 내 가지에서 .atrium/topics나 ARCH.md를 고쳤다면 내 체크아웃에서 직접 읽는다`,
   },
 };
