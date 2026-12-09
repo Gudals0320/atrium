@@ -41,7 +41,7 @@ function FullView({ s, from }) {
   const closedTerm = useRef(null);
   const [ready, setReady] = useState(false);
   const [text, setText] = useState('');
-  const voice = useVoice({ text, setText, taRef, inline: false }); // P165: 확정 글만 입력 줄에, 미확정 글은 위에 흐리게
+  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) }); // P165: 확정 글만 입력 줄에, 미확정 글은 위에 흐리게
   const [scale, setScale] = useState(readPhoneScale);
   const live = s.state !== 'sleeping' && s.state !== 'exited';
   const [shift, setShift] = useState(0); // 키보드가 열렸을 때 터미널을 위로 올린 양(px)

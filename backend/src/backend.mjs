@@ -237,7 +237,8 @@ export class Backend {
     // P444: 키 보관함. 값은 이 백엔드 메모리에만 풀고 창·휴대폰·API 응답·로그에 내보내지 않는다(keys-api.mjs). 옛 SDK 키(auth-relay/key.bin)를 한 번 옮긴다(옛 파일은 남긴다)
     this.keys = new KeyVault({ dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (c) => this.keysChanged(c) });
     try { const m = this.keys.migrateRelayKey(); if (m.migrated) this.store.addEvent(null, 'keys_migrated', { name: 'ANTHROPIC_API_KEY' }); } catch (e) { this.log(`key vault: migrate failed (${e.code || 'error'})`); }
-    // P165: 음성 입력 중계 → 이 PC의 로컬 엔진(voice-install.mjs가 설치한 Cohere Transcribe 2, voice-engine.mjs가 띄우는 sidecar). 키·바깥 서비스 없음
+    // P165: 음성 입력 중계 → 이 PC의 로컬 엔진(voice-install.mjs가 설치한 Cohere Transcribe 2, voice-engine.mjs가 띄우는 sidecar). 전사에는 키·바깥 서비스 없음
+    //   (설정 voiceFix를 켰을 때만 확정 글을 Claude Haiku가 다듬는다: voice-fix.mjs)
     // 엔진은 판 데이터 폴더의 voice/에 있고 판이 뜰 때는 띄우지 않는다(첫 녹음이나 voice.warm). 개발용 판만 ATRIUM_VOICE_ENGINE(가짜 엔진)
     // P176: ATRIUM_VOICE_IDLE_MS(개발용 판만)는 말 없음 자동 멈춤 시간을 줄이는 시험용
     const voiceIdle = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_IDLE_MS) : NaN;
@@ -682,6 +683,7 @@ export class Backend {
   }
   keysChanged(c) {
     try { this.api.broadcast('keys.changed', { name: c.name, present: !!c.present }); } catch {}
+    if (c.name === 'ANTHROPIC_API_KEY') this.voiceStatusChanged(); // 설정 › 음성의 다듬기 칸(키 있음)이 따라간다
     if (c.name === 'ANTHROPIC_API_KEY' && this.authRelay) this.authRelay.keyChanged().catch((e) => this.log(`auth relay: key change failed (${e.code || 'error'})`));
   }
   relayNotice(n) {

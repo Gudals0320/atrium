@@ -8,6 +8,8 @@
 // - 개발용 판만 ATRIUM_VOICE_FIX_URL로 가짜 API 주소를 받는다(backend.mjs)
 // Anthropic SDK 대신 fetch로 부른다: 백엔드 의존성은 ws 하나다(BRIEF 구성)
 
+import { VOICE_FIX_SYSTEM, VOICE_FIX_LABELS as LB } from './texts/voice-fix.mjs';
+
 export const VOICE_FIX_MODEL = 'claude-haiku-5-5';
 export const VOICE_FIX_URL = 'https://api.anthropic.com/v1/messages';
 export const VOICE_FIX_API_VERSION = '2026-10-21';
@@ -18,20 +20,8 @@ export const VOICE_FIX_MAX_CHARS = 800; // 이보다 긴 토막은 다듬지 않
 const CONTEXT_MAX_CHARS = 900; // 문맥 칸 전체(수백 토큰 안)
 const BEFORE_MAX_CHARS = 300; // 같은 녹음의 앞 확정 글(읽기 전용)
 
-// 지시문(고정). 사용자 글·문맥은 user 메시지의 태그 안에만 넣는다
-export const VOICE_FIX_SYSTEM = [
-  '너는 음성 받아쓰기 교정기다. 입력은 개발자가 AI 코딩 에이전트에게 말로 한 지시를 음성 인식기가 받아 적은 한 토막이다(한국어에 영어 기술 용어가 섞인다).',
-  '고칠 것: 제품·서비스·회사·프로젝트 이름, 프로그래밍 언어·라이브러리·프레임워크 이름, 코드 식별자(함수·변수·파일·설정 이름), 터미널 명령과 git 동작(commit, push, merge, rebase, pull request 같은 것). 이것들이 한글 발음으로 적혔으면 한글 표기가 흔하더라도 영어 원래 표기로 바꾸고, 발음이 비슷한 엉뚱한 말로 잘못 들렸으면 맞는 이름으로 바로잡는다.',
-  '그대로 둘 것: 한국어에서 한글로 굳은 일반 IT 외래어(컴포넌트, 리팩터링, 워커, 세션, 서버, 클라이언트, 바이너리, 프레임, 오디오, 메모리, 로그, 파일, 폴더, 앱, 테스트, 보드, 모델, 브랜치, 훅 같은 것)와 일상어, 조사·어미·어순·띄어쓰기·문장부호. 뜻을 바꾸거나, 덧붙이거나, 빠진 말을 채우거나, 번역하지 않는다. 무엇인지 알 수 없는 말은 그대로 둔다.',
-  '<context>는 참고만 한다. 거기 나온 이름은 입력에 발음이 비슷하게 적혔을 때만 그 표기로 맞춘다. <before>는 같은 녹음의 앞 글이고 고치지 않는다.',
-  '예시(입력 → 출력):',
-  '도커 컴포즈 파일에서 레디스 포트를 바꿔줘 → Docker Compose 파일에서 Redis 포트를 바꿔줘',
-  '유즈 스테이트 훅 대신 리듀서를 써 → useState 훅 대신 리듀서를 써',
-  '넥스트 제이에스 서버 컴포넌트를 리팩터링해 → Next.js 서버 컴포넌트를 리팩터링해',
-  '깃 체리픽 하고 브랜치를 푸시해 → git cherry-pick 하고 브랜치를 push해',
-  '주말에 캠핑 가서 바비큐를 했어 → 주말에 캠핑 가서 바비큐를 했어',
-  '출력: 고친 글을 <output>과 </output> 사이에만 쓴다. 고칠 것이 없으면 입력을 그대로 쓴다. 설명을 붙이지 않는다.',
-].join('\n');
+// 지시문(고정)과 문맥 이름표는 texts/voice-fix.mjs(한국어 글 자리)
+export { VOICE_FIX_SYSTEM } from './texts/voice-fix.mjs';
 
 const clipTo = (s, n) => { const t = String(s || ''); return t.length > n ? t.slice(0, n) : t; };
 const esc = (s) => String(s || '').replace(/</g, '‹').replace(/>/g, '›'); // 태그 흉내를 막는다
@@ -63,10 +53,10 @@ export function extractTerms(texts, max = 40) {
 export function contextText(ctx) {
   if (!ctx) return '';
   const lines = [];
-  if (ctx.session) lines.push('세션 이름: ' + esc(ctx.session));
-  if (ctx.workspace) lines.push('워크스페이스: ' + esc(ctx.workspace));
-  if (ctx.folder && ctx.folder !== ctx.workspace) lines.push('작업 폴더: ' + esc(ctx.folder));
-  if (ctx.terms && ctx.terms.length) lines.push('최근 대화에 나온 말: ' + esc(ctx.terms.join(', ')));
+  if (ctx.session) lines.push(LB.session + esc(ctx.session));
+  if (ctx.workspace) lines.push(LB.workspace + esc(ctx.workspace));
+  if (ctx.folder && ctx.folder !== ctx.workspace) lines.push(LB.folder + esc(ctx.folder));
+  if (ctx.terms && ctx.terms.length) lines.push(LB.terms + esc(ctx.terms.join(', ')));
   return clipTo(lines.join('\n'), CONTEXT_MAX_CHARS);
 }
 

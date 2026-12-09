@@ -304,7 +304,7 @@ function InputRow({ s }) {
   const deliveries = useMobile((m) => m.deliveries);
   const textRef = useRef(text); textRef.current = text;
   useEffect(() => setDraftSource(() => ({ sessionId: id, text: textRef.current })), [id]);
-  const voice = useVoice({ text, setText, taRef, inline: false });
+  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) });
   const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; };
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]);
   useTaRoom(taRef);

@@ -378,7 +378,7 @@ function PhoneSession({ s, onBack, onGo }) {
     api.call('terminal.input', { session: id, data }).catch((e) => { teleSendFail('terminal.input', e); if (e.code !== 'disconnected') toast(errText(e), 'error'); }); // P82: 끊긴 동안은 띠가 알린다
   };
   const bump = (d) => setScale((v) => { const n = clampPhoneScale(Math.round((v + d) * 100) / 100); try { store().setItem(PHONE_SCALE_KEY, String(n)); } catch {} return n; });
-  const voice = useVoice({ text, setText, taRef, inline: false }); // P165: 확정 글만 입력칸에, 미확정 글은 위 한 줄에 흐리게
+  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) }); // P165: 확정 글만 입력칸에, 미확정 글은 위 한 줄에 흐리게
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   async function send() {
     let cur = text;

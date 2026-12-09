@@ -96,7 +96,10 @@ export function toast(text, kind = 'info', opts = {}) {
   state.toasts = [...state.toasts, t].slice(-4);
   changed();
   setTimeout(() => { state.toasts = state.toasts.filter((x) => x !== t); changed(); }, opts.action ? ACTION_TOAST_MS : kind === 'error' ? 8000 : 4000);
+  return t.id;
 }
+// 알림 하나를 닫는다(음성 다듬기가 같은 녹음의 알림을 새 것으로 바꿔 낄 때)
+export function dismissToast(id) { if (!state.toasts.some((x) => x.id === id)) return; state.toasts = state.toasts.filter((x) => x.id !== id); changed(); }
 export function toastAction(id) {
   const t = state.toasts.find((x) => x.id === id);
   state.toasts = state.toasts.filter((x) => x.id !== id); changed();

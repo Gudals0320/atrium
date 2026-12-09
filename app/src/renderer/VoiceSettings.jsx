@@ -1,12 +1,13 @@
 // 설정 › 음성: 음성 입력의 로컬 전사 엔진(Cohere Transcribe 2)을 설치·지우고 모델·언어를 고른다.
 //   설치는 이 PC의 창에서 누를 때만(휴대폰·웹은 상태만 본다). 받을 크기를 먼저 보이고, 진행·취소·실패를 보인다(backend voice-install.mjs).
 //   엔진 상태(쉼·불러오는 중·준비됨)는 voice.engine 방송으로 따라간다
+//   다듬기(voiceFix, Claude Haiku): 켜고 끄기는 이 PC의 창만(휴대폰·웹은 상태만), 키(ANTHROPIC_API_KEY)가 없으면 켤 수 없다(이미 켜져 있으면 끄기는 된다)
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { isWeb } from './web.js';
-import { SetRow, SetNote } from './Settings.jsx';
+import { SetRow, SetNote, Toggle } from './Settings.jsx';
 import { fmtGB, voiceStateKey } from './lib/voice-engine-view.js';
 
 const MODELS = ['auto', '2b', 'nano'];
@@ -83,6 +84,16 @@ export function VoiceTab({ settings }) {
           )}
         </>
       )}
+      {(() => { // 다듬기
+        const fx = st.fix || {};
+        const on = !!settings.voiceFix;
+        const cant = isWeb || (!on && !fx.key);
+        return <>
+          <SetRow id="voiceFix" role="voice-fix" name={t('voiceSet.fixName')} hint={isWeb ? t('voiceSet.fixPcOnly') : !fx.key ? t('voiceSet.fixNoKey') : t('voiceSet.fixHint')} info={t('voiceSet.fixNote')}>
+            <span data-role="voice-fix-state" data-on={on ? '1' : '0'} data-key={fx.key ? '1' : '0'}><Toggle checked={on} disabled={cant} field="setting-voiceFix" onChange={(v) => set('voiceFix', v)} /></span>
+          </SetRow>
+        </>;
+      })()}
       <SetNote>{t('voiceSet.privacy')}</SetNote>
     </div>
   );

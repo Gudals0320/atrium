@@ -116,7 +116,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const hist = useRef({ list: [], i: -1 });
   const [images, setImages] = useState({}); // P162: 그림 칩 번호 → { path, thumb }
   const [preview, setPreview] = useState(null); // P162: 마우스를 올린 그림 칩 { n, x, y }
-  const voice = useVoice({ text, setText, taRef, inline: true }); // P165
+  const voiceCtx = useRef(null); // 다듬기 문맥: 지금 글의 @받는 이(자동 태그 포함). sessList가 정해진 뒤 채운다
+  const voice = useVoice({ text, setText, taRef, inline: true, context: () => (voiceCtx.current ? voiceCtx.current() : null) }); // P165
   const textRef = useRef(text); // P176: 저절로 넣는 태그가 지금 글을 본다
   textRef.current = text;
   const autoRef = useRef(null); // P176: 저절로 넣은 태그의 세션 이름(사람이 고치면 null)
@@ -388,6 +389,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const tagTokens = useMemo(() => mentionTokens(text, sessList), [text, sessList]);
   const tokens = useMemo(() => mergeTokens(tagTokens, imageTokens(text, images)), [tagTokens, text, images]); // P162: 그림 칩도 겹에 그리고 통째로 지운다
   const toList = useMemo(() => recipients(text, sessList), [text, sessList]);
+  voiceCtx.current = () => { const names = recipients(textRef.current, sessList).filter((x) => x.state !== 'all' && x.state !== 'unknown').map((x) => x.name); return names.length ? { names } : null; };
   const steerTo = useMemo(() => steerTargets(toList, sessList), [toList, sessList]); // P248
   steerRef.current = { on: steer, to: steerTo };
   const steerShown = steerTo.can.length + steerTo.cannot.length > 0, steerOff = steerShown && !steerTo.can.length;
