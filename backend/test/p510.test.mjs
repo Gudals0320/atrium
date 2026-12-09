@@ -99,7 +99,7 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', langu
     });
     b.queue.start();
   };
-  const opts = { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { settings: () => settings, sleepDelayMs: 10 } };
+  const opts = { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10 } };
   if (realOrder) { b.branch = new m.Branch(b, opts); mkQueue(); } // 판(backend.mjs)의 차례: Branch(곧 Checker) → 대기열
   else { mkQueue(); b.branch = new m.Branch(b, opts); }
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });

@@ -36,6 +36,7 @@ export function unitLaneState(u, mu) {
   if (u.status === 'open') return u.origin === 'merge_fix' ? 'fixing' : 'assigned';
   if (u.status === 'failed') return 'failed';
   if (u.status === 'cancelled') return 'cancelled';
+  if (u.meta && u.meta.landed && u.status === 'done') return 'merged'; // k16: 워커 착지(판이 git으로 확인한 착지)
   if (!mu) return 'reported';
   if (mu.status === 'open') return 'merging';
   const rv = mu.status === 'failed' && mu.meta && mu.meta.review; // P510: 보고 합치기

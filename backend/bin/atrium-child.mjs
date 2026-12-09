@@ -38,6 +38,8 @@ import { langOf, envLang } from '../src/lang.mjs'; // P419: 글의 언어(세션
 import { makeT } from '../src/texts/index.mjs';
 import { TEXTS as CHILD_TEXTS } from '../src/texts/child.mjs'; // P419: 이 명령의 글 사전(en·ko)
 import { TEXTS as HELP_TEXTS } from '../src/texts/child-help.mjs'; // P419: 긴 사용법 두 벌
+import { TEXTS as LAND_TEXTS } from '../src/texts/land.mjs'; // k16: atrium land 글
+import { landGit } from '../src/land-git.mjs'; // k16: 착지의 git 일(이 셸에서)
 
 // P181: 하위에게 일을 맡긴 뒤의 안내(폴링하지 않고 턴을 끝낸다)
 const handOff = () => T('handOff');
@@ -45,7 +47,7 @@ const handOff = () => T('handOff');
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for']); // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review']); // k16: child·prompt --review // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -93,7 +95,8 @@ const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => S
 // P510: child·prompt의 --no-review와 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
 const reviewFlags = () => {
   if (flags.brief === true || (flags.brief != null && !String(flags.brief).trim())) fail(T('briefMissing'), 2);
-  return { ...(flags['no-review'] ? { noReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
+  if (flags.review && flags['no-review']) fail(T('reviewBoth'), 2); // k16
+  return { ...(flags['no-review'] ? { noReview: true } : {}), ...(flags.review ? { landReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
 };
 const laneSaid = (l) => T('laneSaid', { no: l.no, name: l.name, items: l.items.join(', '), itemsSp: l.items.join(' ') });
 
@@ -155,6 +158,7 @@ async function main() {
   if (cmd === 'inbox') return inboxVerb(); // P440
   if (cmd === 'schedule') return scheduleVerb(); // P396
   if (cmd === 'merge') return mergeVerb(); // P510
+  if (cmd === 'land') return landVerb(); // k16
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
     if (!['status', 'init', 'on', 'off'].includes(action)) fail(T('docsWord', { action }), 2);
@@ -423,6 +427,33 @@ async function newsVerb(cmd) {
   else say(T('newsHead', { all: !!flags.all, n: x.rows.length }));
   for (const row of x.rows) say(newsLine(row, now));
   if (!x.name && !flags.all && x.more > 0) say(T('newsMore', { n: x.more }));
+}
+
+// ---------- k16: atrium land [<워커>] ----------
+// 판에 착지 계획(브랜치·대상·대상을 쥔 체크아웃·push)을 묻고, git 일(land-git.mjs)은 이 셸에서 하고, 된 것을 판에 알린다(판이 git으로 확인해 기록)
+const tl = makeT(LAND_TEXTS, 'land');
+const TL = (key, vars) => tl(LANG, key, vars);
+function landFailText(r) {
+  const files = (r.files || []).slice(0, 8).join(', ');
+  if (['dirty', 'behind', 'holder_dirty', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
+  return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
+}
+async function landVerb() {
+  if (rest.length > 1) fail(T('landUsage'), 2);
+  const name = rest[0] ? String(rest[0]).replace(/^@/, '') : null;
+  const p = await call('land', { action: 'plan', ...(name ? { name } : {}) }, 60000);
+  checkBoard(p);
+  if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
+  const x = p.result;
+  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push });
+  if (!r.ok) { if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: landFailText(r) }, ...r }, null, 2)); process.exit(1); } fail(landFailText(r), 1); }
+  const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
+  if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
+  say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));
+  if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));
+  if (r.pushError) say(TL('pushFailCli', { err: r.pushError }));
+  if (d.error) failWith('no.land', d.error);
+  say(name ? TL('nextParent', { name }) : TL('nextSelf'));
 }
 
 // ---------- P180: atrium done | item | items ----------

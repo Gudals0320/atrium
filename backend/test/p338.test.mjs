@@ -35,7 +35,7 @@ test('할 일 정리 오늘: 부른 수, 카드, 버린 수, 규칙으로 물러
 
 test('merge.json 칸 고치기: 확인 규칙과 기본값 빼기', () => {
   const base = { target: null, where: 'worktree', push: false, guide: null };
-  assert.deepEqual(patchMergeConfig(base, { target: 'dev', push: true }), { target: 'dev', where: 'worktree', push: true, guide: null, review: false, model: null, effort: null }); // P510
+  assert.deepEqual(patchMergeConfig(base, { target: 'dev', push: true }), { target: 'dev', where: 'worktree', push: true, guide: null, review: false, model: null, effort: null, land: 'self' }); // P510
   assert.deepEqual(patchMergeConfig({ ...base, target: 'dev' }, { target: '' }).target, null);
   assert.equal(patchMergeConfig(base, { guide: 'docs\\merge.md' }).guide, 'docs/merge.md');
   assert.throws(() => patchMergeConfig(base, { target: '../x' }), /브랜치/);
@@ -50,7 +50,7 @@ test('merge.json 칸 고치기: 확인 규칙과 기본값 빼기', () => {
 test('merge.json 쓰기: 파일을 만들고 모르는 칸은 남기며 readMergeConfig가 같은 값을 읽는다', () => {
   const root = tmp();
   let r = writeMergeConfig(root, { target: 'dev', where: 'main' });
-  assert.deepEqual(r.config, { target: 'dev', where: 'main', push: false, guide: null, review: false, model: null, effort: null }); // P510
+  assert.deepEqual(r.config, { target: 'dev', where: 'main', push: false, guide: null, review: false, model: null, effort: null, land: 'self' }); // P510
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.atrium', 'merge.json'), 'utf8')), { target: 'dev', where: 'main' });
   fs.writeFileSync(path.join(root, '.atrium', 'merge.json'), JSON.stringify({ target: 'dev', note: 'keep' }));
   r = writeMergeConfig(root, { push: true });

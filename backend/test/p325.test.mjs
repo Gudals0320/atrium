@@ -84,7 +84,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on', language: 'k
   b.resolve = (ref) => { const s = [...b.sessions.values()].find((x) => x.sessionId === ref || x.name === ref); if (!s) throw Object.assign(new Error('없음'), { code: 'not_found' }); return s; };
   b.cfg.claudeJson = path.join(tmp('mtask-p325cj-'), 'claude.json');
   fs.writeFileSync(b.cfg.claudeJson, JSON.stringify({ projects: trustDirs.reduce((o, d) => ({ ...o, [path.resolve(d).split(path.sep).join('/')]: { hasTrustDialogAccepted: true } }), {}) }));
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
   b.wtSessions = new WorktreeSessions(b, { trustWaitMs: 50 });
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 40, onText = null, cwd = dir, ...extra } = {}) => {

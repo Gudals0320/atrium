@@ -21,6 +21,9 @@ export const TEXTS = {
     failWith: ({ what, code, message }) => `${what} (${code}): ${message}`,
     'no.read': 'Did not read',
     'no.close': 'Did not close',
+    'no.land': 'Did not land', // k16
+    landUsage: 'usage: atrium land [<worker>] [--json]',
+    reviewBoth: '--review and --no-review do not go together (--review: the worker does not land, you review and land; --no-review: merger merges without review)',
     'no.send': 'Did not send',
     'no.keep': 'Did not record',
     'no.delete': 'Did not delete',
@@ -451,6 +454,9 @@ export const TEXTS = {
     failWith: ({ what, code, message }) => `${what}(${code}): ${message}`,
     'no.read': '읽지 않았다',
     'no.close': '닫지 않았다',
+    'no.land': '착지하지 않았다', // k16
+    landUsage: '사용법: atrium land [<워커>] [--json]',
+    reviewBoth: '--review와 --no-review는 함께 쓰지 않는다(--review: 워커가 착지하지 않고 네가 검토해 착지, --no-review: merger가 보지 않고 합침)',
     'no.send': '보내지 않았다',
     'no.keep': '남기지 않았다',
     'no.delete': '지우지 않았다',

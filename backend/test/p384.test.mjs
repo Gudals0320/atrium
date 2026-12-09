@@ -227,7 +227,7 @@ test('P384 휴대폰 푸시: 부모 처리 중인 하위 질문은 보내지 않
 });
 
 test('P384 계약·안내: answer 동사(계약 14), 하위 오케스트레이션에는 없음, 안내문·스킬에 부모가 답하는 길과 기준', () => {
-  assert.equal(CONTRACT_VERSION, 17); // P440: cancel로 17.
+  assert.equal(CONTRACT_VERSION, 18); // P440: cancel로 17.
   assert.ok(VERB_NAMES.includes('answer'));
   assert.deepEqual(VERBS.find((v) => v.name === 'answer').out, ['name', 'answered', 'label', 'state', 'next']);
   const sub = permOf({ orch: { on: true }, relation: 'sub', parentId: 'p' });

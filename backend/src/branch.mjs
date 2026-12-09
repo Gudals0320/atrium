@@ -48,6 +48,7 @@ import { langFor as noticeLang, boardLang as noticeBoardLang } from './notice-la
 import { makeT as makeNoticeT } from './texts/index.mjs';
 import { TEXTS as NOTICE_TEXTS } from './texts/notices.mjs';
 import { WorkUnits, checkAgentText } from './work-units.mjs'; // P180: 일 단위와 시도
+import { Lander } from './land.mjs'; // k16: 워커 착지
 import { Merger, readMergerGuide, readReviewGuide, readMergeConfig } from './merger.mjs'; // P267: 합치기 merger. P510: 보고 합치기 안내
 import { PEER_ROLE, workDescendantsOf, lineageKept } from './relations.mjs';
 import { reviveSession, forkSession, reviveLines, forkLines } from './revive.mjs'; // P360
@@ -345,6 +346,7 @@ export class Branch {
     this.units = new WorkUnits(b, this, { noticeBatchMs }); // P180: 일 단위와 시도(bus 처리보다 먼저 만든다). P181: 멈춤 알림도 같은 묶음 시간
     if (b.queue && !b.queue.stale) b.queue.stale = (d) => this.units.staleDelivery(d); // P369: 대기열이 먼저 있는 판(시험). 판은 backend.mjs가 잇는다
     this.merger = new Merger(b, this.units, mergerOpts); b.merger = this.merger;
+    this.lander = new Lander(b, this.units, (mergerOpts && mergerOpts.land) || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정)
     this.laneDrive = new LaneDrive(b, laneDriveOpts || {}); b.laneDrive = this.laneDrive; // P501: 켠 레인의 진행 깨우기·멈춤 재촉·멈춤·관리자 없음 카드 // P267: 브랜치 하위의 done ok를 merger에게
     b.bus.on('closed', (s, reason) => {
       this.closed.set(s.sessionId, { parentSessionId: s.parentSessionId || null, name: s.name });
@@ -355,7 +357,7 @@ export class Branch {
       try { this.planNotes.onClosed(s); } catch {} // P306: 닫힌 관리자에게 모인 목표 알림은 버린다
       try { this.laneDrive.onClosed(s); } catch {} // P501: 관리자 없음 카드(판정은 미룬다)
     });
-    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.merger.onSession(s, sum); } catch (e) { b.log('merger session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
+    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.merger.onSession(s, sum); } catch (e) { b.log('merger session error', e.stack); } try { this.lander.onSession(s, sum); } catch (e) { b.log('lander session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
     this.verbs = new AgentVerbs(b, this, verbOpts); // P116: atrium prompt | wait | read
     this.handlers = {
       'branch.tree': () => this.tree(),
@@ -700,6 +702,7 @@ export class Branch {
     if (op === 'relate') return this.relateVerb(s, body); // P156: atrium relate
     if (op === 'done') { const r = this.units.doneVerb(s, body); try { if (this.b.know) this.b.know.touch(s.workspaceKey); } catch {} return r; } // P180: atrium done ok|failed "<글>". P364: 색인이 있으면 뒤에서 고쳐 둔다
     if (op === 'guide') return this.guideVerb(s, body); // P182: atrium guide [주제]
+    if (op === 'land') return this.lander.verb(s, body); // k16: atrium land [<워커>]
     if (op === 'merge') return this.merger.verb(s, body); // P510: atrium merge go <일 ID> --why "<까닭>"
     if (op === 'item') return this.units.item(s, body); // P180: atrium item
     if (op === 'items') return this.units.items(s, body); // P180: atrium items

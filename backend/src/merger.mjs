@@ -49,7 +49,10 @@ export const selfReviewOf = (s) => { if (!s) return null; const k = s.kind || 'c
 const INLINE_MAX = 4000; // 지시서 없는 일의 맡긴 글(병합 일 글에 싣는 몫)
 const FOLLOWUP_MAX = 2000; // 덧붙인 지시 하나
 const FOLLOWUPS_SHOWN = 6;
-const MERGE_KEYS = ['target', 'where', 'push', 'guide', 'review', 'model', 'effort'];
+const MERGE_KEYS = ['target', 'where', 'push', 'guide', 'review', 'model', 'effort', 'land'];
+// k16: 착지 방식(merge.json land). self = 워커가 atrium land로 스스로 착지(기본, 2026-12-09 사용자 결정), merger = 옛 병합 봇이 합친다(고르면 쓰는 방식)
+export const MERGE_LANDS = ['self', 'merger'];
+export const DEFAULT_LAND = 'self';
 export const SLEEP_TRIES = 3; // 하위 재우기를 몇 번 해 보나(턴이 끝날 때마다 한 번)
 const META_RECS = 'mergers';
 const META_ANSWERS = 'mergerAnswers';
@@ -89,11 +92,11 @@ const readGuide = (files, lang, file) => { const l = langOf(lang); const f = fil
 export function readMergerGuide(lang = DEFAULT_LANG, file = null) { return readGuide(MERGER_GUIDE_FILE, lang, file); }
 export function readReviewGuide(lang = DEFAULT_LANG, file = null) { return readGuide(MERGER_REVIEW_FILE, lang, file); }
 
-// .atrium/merge.json → { config: { target, where, push, guide, review, model, effort }, source, problems }. 잘못된 칸은 기본값으로 두고 problems에 적는다
+// .atrium/merge.json → { config: { target, where, push, guide, review, model, effort, land }, source, problems }. 잘못된 칸은 기본값으로 두고 problems에 적는다
 //   P510: review(보고 합치기, 기본 false), model·effort(그 저장소 merger의 모델·노력 덮어쓰기, null = 판 설정. 값은 판 설정 mergerModel·mergerEffort와 같은 범위)
 // P421: lang = problems 글의 언어(받는 쪽: 창은 판 언어, 병합 일 글은 merger 언어)
 export function readMergeConfig(root, { lang = DEFAULT_LANG } = {}) {
-  const config = { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null };
+  const config = { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null, land: DEFAULT_LAND };
   const problems = [];
   const file = root ? path.join(root, MERGE_CONFIG) : null;
   let raw = null;
@@ -110,9 +113,11 @@ export function readMergeConfig(root, { lang = DEFAULT_LANG } = {}) {
     if (g && !path.isAbsolute(g) && !g.split(/[\\/]/).includes('..')) config.guide = g.split('\\').join('/'); else problems.push(t(lang, 'cfg.guide', { v: JSON.stringify(j.guide) }));
   }
   if (j.review != null) { if (typeof j.review === 'boolean') config.review = j.review; else problems.push(t(lang, 'cfg.review', { v: JSON.stringify(j.review) })); }
+  let landSet = false;
+  if (j.land != null) { if (MERGE_LANDS.includes(j.land)) { config.land = j.land; landSet = true; } else problems.push(t(lang, 'cfg.land', { v: JSON.stringify(j.land) })); } // k16
   if (j.model != null) { if (validModel(j.model)) config.model = j.model; else problems.push(t(lang, 'cfg.model', { v: JSON.stringify(j.model) })); }
   if (j.effort != null) { if (validEffort(j.effort)) config.effort = j.effort; else problems.push(t(lang, 'cfg.effort', { list: EFFORTS.filter(Boolean).join('·'), v: JSON.stringify(j.effort) })); }
-  return { config, source: MERGE_CONFIG, problems };
+  return { config, source: MERGE_CONFIG, problems, ...(landSet ? { landSet } : {}) };
 }
 
 // P510: merge.json model·effort 칸 검사(판 설정의 병합 봇 모델·노력과 같은 범위. 빈 글은 받지 않는다: 지우려면 null)
@@ -397,8 +402,9 @@ export function mergeSummaryText({ merger, units, extra = [], lang = DEFAULT_LAN
 
 export class Merger {
   // b: 백엔드(sessions, store, spawn, kill, sleeper, queue, adapter, api, log). units: WorkUnits. opts.settings: () => 설정(시험)
-  constructor(b, units, { settings = null, jobs = MERGER_JOBS, sleepDelayMs = 300, termWaitMs = TERM_WAIT_MS, kindsWaitMs = KINDS_WAIT_MS, recoverDelayMs = RECOVER_DELAY_MS } = {}) {
-    this.b = b; this.units = units; this.jobs = jobs; this.sleepDelayMs = sleepDelayMs; this._settings = settings;
+  // k16: landDefault = merge.json에 land가 없을 때의 착지 방식(판은 늘 self. 옛 merger 흐름 시험이 merger로 띄운다)
+  constructor(b, units, { landDefault = DEFAULT_LAND, settings = null, jobs = MERGER_JOBS, sleepDelayMs = 300, termWaitMs = TERM_WAIT_MS, kindsWaitMs = KINDS_WAIT_MS, recoverDelayMs = RECOVER_DELAY_MS } = {}) {
+    this.b = b; this.units = units; this.jobs = jobs; this.sleepDelayMs = sleepDelayMs; this._settings = settings; this.landDefault = MERGE_LANDS.includes(landDefault) ? landDefault : DEFAULT_LAND;
     this.termWaitMs = termWaitMs; this.kindsWaitMs = kindsWaitMs; this.recoverDelayMs = recoverDelayMs;
     this.termWaiting = new Set(); // P285: 터미널 서버를 기다리는 키(연결되면 다시 띄운다)
     // P285: 터미널 서버에 (다시) 연결되면 남은 합치기 일을 본다(판이 다시 떴을 때, 기다리던 일)
@@ -468,16 +474,18 @@ export class Merger {
     return c;
   }
   // → null(이 기능과 상관없음) | { route: false, why, ask } | { route: true, ... }
-  async planFor(child, unit) {
+  // k16: opts.land === 'self'면 워커 착지 판정(land.mjs): 판 설정 mergerMode·묻기를 보지 않고, 고칠 것·보고 합치기·정본 줄을 셈하지 않는다
+  async planFor(child, unit, opts = {}) {
     if (!child || !unit || unit.origin === 'merge') return null;
+    const self = opts.land === 'self';
     const isMerger = this.isMerger(child);
     const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null; // P450: 원격 워크트리 하위는 판이 이 PC로 받아 둔 착지 워크트리로 판정한다
     if (!rw && sessionMachine(child)) return null; // P454: 착지한 원격 워크트리가 아닌 원격 하위(원격 폴더·홈)는 이 기능과 상관없다(부모에게). 키가 부모 것이어도 원격 posix 폴더로 이 PC git을 재지 않는다
     const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     if (!root) return null;
-    const { mode, answer } = this.modeFor(ws);
+    const { mode, answer } = self ? { mode: 'on', answer: null } : this.modeFor(ws);
     if (mode === 'off' || isMerger) return mergeVerdict({ mode, isMerger });
-    const cfg = readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다)
+    const cfg = opts.cfg && opts.root === root ? opts.cfg : readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다). k16: done이 착지 방식을 보며 읽은 것을 다시 쓴다
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
     const cwd = rw ? rw.dir : workCwd(child); // P450: 착지 워크트리. claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
@@ -499,12 +507,25 @@ export class Merger {
     const list = await worktreeList(root).catch(() => null);
     const h = list ? list.find((w) => w.branch === target) : null;
     const res = { ...out, holder: h ? h.path : null };
+    if (self) return res; // k16
     // P510: 한 고리에 열린 것 하나. 이 브랜치에 고칠 것 일이 열려 있으면(그 일 말고 다른 일이 닫혔다) 병합을 따로 맡기지 않고 부모에게 한 줄과 함께
     const fix = this.openFixOf(child, probe, unit);
     if (fix) return { ...res, route: false, why: 'fix_open', note: fixOpenLine({ fix: fix.id, child: childName, lang: this.langOf(unit.from) }) };
     if (cfg.config.review) res.review = await this.reviewPlan(child, unit, probe, target, mergeKey(ws, target)); // P510: 보고 합치기(켠 저장소만 git을 한 번 더 읽는다)
     res.canon = await canonOfChange(root, probe.root, target, probe.tip).catch((e) => { this.log('merge canon ' + e.message); return null; }); // k8: 정리 알림의 정본 한 줄
     return res;
+  }
+  // k16: 그 세션의 저장소 착지 방식(merge.json land: self | merger) | null(판정할 저장소가 없다). 원격 워크트리 하위는 판이 받아 둔 착지 워크트리의 저장소
+  landOf(child) { const r = this.landInfo(child); return r ? r.mode : null; }
+  // → { mode, cfg(readMergeConfig 결과: planFor가 다시 읽지 않게) } | null
+  landInfo(child) {
+    if (!child) return null;
+    const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null;
+    if (!rw && sessionMachine(child)) return null;
+    const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    if (!root) return null;
+    const r = readMergeConfig(root, { lang: this.boardLang() });
+    return { mode: r.landSet ? r.config.land : this.landDefault, cfg: r, root };
   }
   // P510: 그 하위의 같은 브랜치에 열린 고칠 것 일(그 일 자신은 빼고)
   openFixOf(child, probe, unit) {

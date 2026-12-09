@@ -19,6 +19,7 @@ export const TEXTS = {
     'cfg.push': ({ v }) => 'push must be true or false: ' + v,
     'cfg.guide': ({ v }) => 'guide must be a relative path inside the repository: ' + v,
     'cfg.review': ({ v }) => 'review must be true or false: ' + v,
+    'cfg.land': ({ v }) => 'land must be self or merger: ' + v, // k16
     'cfg.model': ({ v }) => 'model must be a model name: ' + v,
     'cfg.effort': ({ list, v }) => 'effort must be one of ' + list + ': ' + v,
     'on': 'on', 'off': 'off',
@@ -135,6 +136,7 @@ export const TEXTS = {
     'cfg.push': ({ v }) => 'push는 true 또는 false다: ' + v,
     'cfg.guide': ({ v }) => 'guide는 저장소 안 상대 경로다: ' + v,
     'cfg.review': ({ v }) => 'review는 true 또는 false다: ' + v,
+    'cfg.land': ({ v }) => 'land는 self 또는 merger다: ' + v, // k16
     'cfg.model': ({ v }) => 'model은 모델 이름이다: ' + v,
     'cfg.effort': ({ list, v }) => 'effort는 ' + list + ' 가운데 하나다: ' + v,
     'on': '켜짐', 'off': '꺼짐',

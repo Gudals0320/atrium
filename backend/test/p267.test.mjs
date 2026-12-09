@@ -87,7 +87,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on', language: 'k
     send: async (sid, text) => { if (b.stopped) return; const s = b.sessions.get(sid); if (s && s.rt.sleep) { s.rt.sleep = null; } if (s && s.agent) setTimeout(() => s.agent(text), 5); },
   });
   b.queue.start();
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 40, onText = null, cwd = dir, ...extra } = {}) => {
     const s = { sessionId: crypto.randomUUID(), name, cwd, paneId: name + ':p1', agentName: name, permissionMode: 'manual', kind, origin: 'board', parentSessionId: null, workspaceKey: ws.key, rt: newRuntime({ kind, hooked }), createdAt: Date.now(), ...extra };
@@ -128,13 +128,13 @@ const assign = async (b, lead, name) => { await b.branch.verbs.prompt(lead, { na
 
 test('P267 merge.json: 넷 칸, 기본값, 잘못된 칸은 기본값과 문제 줄', () => {
   const d = tmp();
-  assert.deepEqual(readMergeConfig(d), { config: { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null }, source: null, problems: [] });
+  assert.deepEqual(readMergeConfig(d), { config: { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null, land: 'self' }, source: null, problems: [] });
   fs.mkdirSync(path.join(d, '.atrium'));
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), JSON.stringify({ target: 'dev', where: 'main', push: true, guide: 'docs/merge.md' }));
-  assert.deepEqual(readMergeConfig(d).config, { target: 'dev', where: 'main', push: true, guide: 'docs/merge.md', review: false, model: null, effort: null });
+  assert.deepEqual(readMergeConfig(d).config, { target: 'dev', where: 'main', push: true, guide: 'docs/merge.md', review: false, model: null, effort: null, land: 'self' });
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), JSON.stringify({ target: '-x', where: 'there', push: 'yes', guide: '../x', extra: 1 }));
   const r = readMergeConfig(d);
-  assert.deepEqual(r.config, { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null }); // P510: review·model·effort 칸
+  assert.deepEqual(r.config, { target: null, where: 'worktree', push: false, guide: null, review: false, model: null, effort: null, land: 'self' }); // P510: review·model·effort 칸
   assert.equal(r.problems.length, 5);
   fs.writeFileSync(path.join(d, '.atrium', 'merge.json'), '{ no');
   assert.match(readMergeConfig(d).problems[0], /JSON/);
