@@ -10,6 +10,7 @@ import { VoiceRelay, joinFinal, NO_ENGINE_MESSAGE } from '../src/voice.mjs';
 import * as voiceMod from '../src/voice.mjs';
 import { VoiceEngine, frame } from '../src/voice-engine.mjs';
 import { ApiServer } from '../src/api.mjs';
+import fs from 'node:fs';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms = 4000) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await wait(10); } throw new Error('timeout: ' + fn); }
@@ -246,4 +247,17 @@ test('판 API 웹소켓: 인증된 연결만, 바이너리 프레임은 그 연�
   api.close();
   await new Promise((r) => server.close(r));
   await stopEngine(e);
+});
+
+test('불변식: 엔진은 stdin을 읽기 전에 메인 스레드에서 모델을 불러오고, 끌 때는 프로세스 트리째 끈다', () => {
+  // Windows: 한 스레드가 파이프 stdin을 읽으며 막혀 있는 동안 다른 스레드가 torch·numpy를 import하면 멈춘다(옛 버그: 소리가 안 들어오면 불러오기가 끝나지 않음, 판에서 냉시작 30초+)
+  const py = fs.readFileSync(new URL('../src/voice-engine.py', import.meta.url), 'utf8');
+  const main = py.slice(py.indexOf('def main():'));
+  assert.ok(main.indexOf('engine.load()') > 0 && main.indexOf('engine.load()') < main.indexOf('engine.run('), 'main: load() 다음 run()');
+  assert.match(py, /self\.transcribe\(b"\\0\\0" \* \(RATE \/\/ 2\)\)/, '불러올 때 한 번 돌려 늦게 부르는 라이브러리를 미리 불러 둔다');
+  // venv의 python.exe는 실행기라 진짜 python을 자식으로 띄운다: 실행기만 끄면 자식이 GPU 메모리를 쥔 채 남는다
+  const mjs = fs.readFileSync(new URL('../src/voice-engine.mjs', import.meta.url), 'utf8');
+  assert.match(mjs, /execFile\('taskkill', \['\/T', '\/F', '\/PID'/);
+  assert.match(mjs, /setTimeout\(\(\) => killTree\(p\), 3000\)/);
+  assert.equal(/p\.kill\(\)/.test(mjs), false, '실행기만 끄는 kill()이 없다');
 });

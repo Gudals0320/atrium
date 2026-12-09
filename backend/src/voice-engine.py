@@ -21,7 +21,9 @@ FRAME_BYTES = RATE * FRAME_MS // 1000 * 2
 LEAD_FRAMES = 8          # 말 앞 여유(0.24초)
 START_FRAMES = 3         # 말로 볼 연속 프레임
 PREVIEW_FRAMES = 40      # 약 1.2초마다 진행 중 구간을 다시 전사
-PAUSE_FRAMES = 23        # 약 0.69초 무음이면 확정
+PAUSE_FRAMES = 23        # 약 0.69초 무음이면 확정(구간에 말이 MIN_FINAL_FRAMES 넘게 있을 때)
+LONG_PAUSE_FRAMES = 50   # 1.5초 무음이면 짧은 구간도 확정
+MIN_FINAL_FRAMES = 67    # 말 2초 미만 구간은 짧은 쉼에 확정하지 않고 다음 말과 잇는다(짧은 토막은 언어 판별이 흔들리고 토막마다 마침표가 붙는다)
 MAX_FRAMES = 450         # 한 구간 상한(13.5초)
 TAIL_KEEP = 6            # 확정 때 남기는 무음 꼬리
 SPEECH_EVERY = 1.0       # 말이 들린다는 알림 간격(초)
@@ -71,6 +73,7 @@ class Segmenter:
         self.silence = 0
         self.next_preview = PREVIEW_FRAMES
         self.seg_no = 0
+        self.speech_frames = 0
         self.last_speech_note = 0.0
 
     def feed(self, data):
@@ -94,10 +97,14 @@ class Segmenter:
                 return
             self.segment.extend(self.lead)
             self.lead.clear()
+            self.speech_frames = START_FRAMES - 1  # 아래에서 이 프레임을 더한다
         else:
             self.segment.append(frame)
         self.silence = 0 if speech else self.silence + 1
-        if self.silence >= PAUSE_FRAMES or len(self.segment) >= MAX_FRAMES:
+        if speech:
+            self.speech_frames += 1
+        pause = self.silence >= LONG_PAUSE_FRAMES or (self.silence >= PAUSE_FRAMES and self.speech_frames >= MIN_FINAL_FRAMES)
+        if pause or len(self.segment) >= MAX_FRAMES:
             trim = max(0, self.silence - TAIL_KEEP)
             self.finalize(self.segment[:len(self.segment) - trim])
         elif speech and len(self.segment) >= self.next_preview:
@@ -109,7 +116,7 @@ class Segmenter:
             self.on_job("final", self.seg_no, b"".join(frames))
         self.seg_no += 1
         self.segment = []
-        self.speech_run = self.silence = 0
+        self.speech_run = self.silence = self.speech_frames = 0
         self.next_preview = PREVIEW_FRAMES
 
     def flush(self):
@@ -152,6 +159,10 @@ class Transcriber:
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(model_id, **kw)
         if not cuda:
             torch.set_num_threads(max(1, (os.cpu_count() or 2) - 1))
+        try:  # 한 번 돌려 첫 추론이 늦게 부르는 라이브러리(CUDA 커널 등)를 지금 불러 둔다
+            self.transcribe(b"\0\0" * (RATE // 2))
+        except Exception:
+            pass
 
     def transcribe(self, pcm, language=None):
         import numpy as np
@@ -341,7 +352,14 @@ class Engine:
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     emit(ev="hello", version=1)
-    Engine().run(sys.stdin.buffer)
+    engine = Engine()
+    # 모델은 stdin을 읽기 전에 이 스레드에서 불러온다. Windows에서는 한 스레드가 파이프 stdin을 읽으며 막혀 있는 동안
+    # 다른 스레드가 torch·numpy를 import(DLL 불러오기)하면 멈춘다(들어오는 틀이 있을 때만 조금씩 나아간다).
+    # 엔진은 쓸 때만 띄우므로 뜨자마자 불러와도 된다. 그동안 들어온 틀은 파이프·Node가 쌓아 둔다
+    with engine.cv:
+        engine.loading = True
+    engine.load()
+    engine.run(sys.stdin.buffer)
 
 
 if __name__ == "__main__":

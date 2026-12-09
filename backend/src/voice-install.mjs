@@ -1,11 +1,11 @@
 // 음성 입력 로컬 엔진 설치와 자리(voice-engine.mjs의 resolve). 모든 것이 판 데이터 폴더 <data>/voice/ 안에 있다(git 밖, 지우면 다 사라진다).
 // - 설치는 사람이 설정 › 음성에서 누를 때만(이 PC의 창만). 크기를 먼저 보인다. 고정한 판(버전·리비전·해시)만 받는다
 //   1 uv(PATH에 있으면 그것, 없으면 고정 릴리즈 zip을 받아 SHA-256 확인) 2 venv(Python 3.12, uv가 받아 dir 안에 둠)
-//   3 torch(NVIDIA GPU가 있으면 CUDA 12.8 휠, 없으면 CPU 휠) 4 transformers(모델이 아직 릴리즈에 없어 검증한 커밋의 묶음) 등
+//   3 torch(NVIDIA GPU가 있으면 CUDA 12.8 휠, 없으면 CPU 휠) 4 transformers 5.27.0(Cohere Transcribe 2가 들어간 첫 릴리즈, 휠) 등
 //   5 가중치(Hugging Face 공개 저장소, 고정 리비전, 토큰 없음) 6 확인. 끝나면 install.json
 // - 뒤로는 오프라인으로 불러온다(HF_HUB_OFFLINE). API 키가 없다
 // - ATRIUM_VOICE_PYTHON(+ATRIUM_VOICE_HF_HOME): 이미 있는 파이썬 환경·가중치 캐시를 쓴다(개발·고급). 개발용 판만 ATRIUM_VOICE_ENGINE=<가짜 엔진 .mjs>
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn, execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -20,9 +20,9 @@ export const VOICE_PINS = {
   python: '3.12',
   torch: ['torch==2.11.0', 'torchaudio==2.11.0'],
   torchIndex: { cuda: 'https://download.pytorch.org/whl/cu128', cpu: 'https://download.pytorch.org/whl/cpu' },
-  // Cohere Transcribe 2는 transformers 다음 릴리즈에 들어간다(모델 카드). 그때까지 검증한 main 커밋을 고정한다
+  // Cohere Transcribe 2(cohere_asr_v2)는 transformers 5.27.0부터 들어 있다. 휠로 받는다: 커밋 zip을 빌드하면 Windows 경로 260자 제한에 걸린다
   packages: [
-    'transformers @ https://github.com/huggingface/transformers/archive/06fbbf58cd927bbd996ac0f6e2752de5e222d842.zip',
+    'transformers==5.27.0',
     'accelerate==1.16.0', 'numpy==2.5.5', 'soundfile==0.14.0', 'soxr==1.2.0', 'webrtcvad-wheels==2.0.14.post1',
     'huggingface-hub==2.6.0', 'safetensors==0.8.0', 'tokenizers==0.23.3',
   ],
@@ -154,7 +154,9 @@ export class VoiceInstall extends EventEmitter {
     fs.mkdirSync(path.dirname(own), { recursive: true });
     const zip = path.join(path.dirname(own), 'uv.zip');
     fs.writeFileSync(zip, buf);
-    await this.run('tar', ['-xf', zip, '-C', path.dirname(own)], { label: 'unzip uv' });
+    // Windows 기본 tar(bsdtar, System32)로 푼다. PATH 앞에 Git의 GNU tar가 있으면 'E:\…'를 원격 호스트로 읽어 실패한다
+    const sysTar = path.join(this.env.SystemRoot || this.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'tar.exe');
+    await this.run(fs.existsSync(sysTar) ? sysTar : 'tar', ['-xf', zip, '-C', path.dirname(own)], { label: 'unzip uv' });
     fs.rmSync(zip, { force: true });
     if (!fs.existsSync(own)) throw Object.assign(new Error('uv.exe missing after unzip'), { code: 'voice_install_failed' });
     return own;
@@ -208,7 +210,15 @@ export class VoiceInstall extends EventEmitter {
       throw Object.assign(new Error(String(e.message || e)), { code: e.code || 'voice_install_failed' });
     }
   }
-  cancel() { if (this.job.state !== 'running') return false; this.cancelled = true; try { this.child && this.child.kill(); } catch {} return true; }
+  cancel() {
+    if (this.job.state !== 'running') return false;
+    this.cancelled = true;
+    const c = this.child;
+    // uv·python은 자식을 또 띄운다: Windows에서는 트리째 끈다
+    if (c && c.pid && this.platform === 'win32') { try { execFile('taskkill', ['/T', '/F', '/PID', String(c.pid)], { windowsHide: true }, () => {}); } catch {} }
+    else { try { c && c.kill(); } catch {} }
+    return true;
+  }
   // 지우기: 엔진을 먼저 끄고(부르는 쪽) 폴더째 지운다
   remove() {
     if (this.job.state === 'running') throw Object.assign(new Error('installing'), { code: 'voice_installing' });

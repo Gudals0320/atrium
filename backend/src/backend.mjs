@@ -243,7 +243,8 @@ export class Backend {
     const voiceSettings = () => (this.features && this.features.settings ? this.features.settings.get() : {});
     this.voiceInstall = new VoiceInstall({ dataDir: cfg.dataDir, profile: cfg.profile, settings: voiceSettings, log: (m) => this.log(m) });
     this.voiceEngine = new VoiceEngine({ resolve: () => this.voiceInstall.resolve(), log: (m) => this.log(m) });
-    this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
+    const voiceFinish = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FINISH_MS) : NaN; // 개발용 판만: 마지막 확정 기다림을 줄이는 시험용
+    this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
     this.voiceEngine.on('phase', () => this.voiceStatusChanged());

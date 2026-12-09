@@ -3,10 +3,15 @@
 // - 녹음이 없고 idleUnloadMs(15분) 동안 쓰지 않으면 끈다(GPU 메모리를 돌려준다). 죽으면 그 녹음들은 오류로 끝나고 다음 시작이 다시 띄운다
 // - 틀(stdin): 종류 1바이트 + 녹음 번호 uint32LE + 길이 uint32LE + 몸. 답(stdout): JSON 한 줄씩(voice-engine.py 머리)
 // - 엔진 자리는 resolve()가 정한다(voice-install.mjs: 설치한 venv, 또는 ATRIUM_VOICE_PYTHON). 없으면 null = 설치 안 됨
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn, execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 
 export const ENGINE_IDLE_UNLOAD_MS = 15 * 60 * 1000;
+// 엔진 트리를 끈다. venv의 python.exe는 실행기라 진짜 python을 자식으로 띄운다: 실행기만 끄면 자식이 GPU 메모리를 쥔 채 남는다
+function killTree(p) {
+  if (process.platform === 'win32' && p.pid) { try { execFile('taskkill', ['/T', '/F', '/PID', String(p.pid)], { windowsHide: true }, () => {}); } catch {} return; }
+  try { p.kill('SIGKILL'); } catch {}
+}
 const KIND = { open: 1, audio: 2, close: 3, abort: 4, load: 5, quit: 6 };
 
 export function frame(kind, n, body) {
@@ -122,7 +127,7 @@ export class VoiceEngine extends EventEmitter {
     this.log('voice engine stop ' + why);
     this.write('quit', 0);
     try { p.stdin.end(); } catch {}
-    const t = setTimeout(() => { try { p.kill(); } catch {} }, 3000);
+    const t = setTimeout(() => killTree(p), 3000);
     if (t.unref) t.unref();
     return exited;
   }

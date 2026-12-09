@@ -21,9 +21,10 @@ function fakeSpawn(handler, calls) {
   };
 }
 
-test('고정 판: uv 해시, transformers 커밋, 가중치 리비전(공개 저장소), 설정 선택지', () => {
+test('고정 판: uv 해시, transformers 릴리즈(휠), 가중치 리비전(공개 저장소), 설정 선택지', () => {
   assert.match(VOICE_PINS.uv.sha256, /^[0-9a-f]{64}$/);
-  assert.match(VOICE_PINS.packages[0], /transformers @ https:\/\/github\.com\/huggingface\/transformers\/archive\/[0-9a-f]{40}\.zip$/);
+  assert.equal(VOICE_PINS.packages[0], 'transformers==5.27.0'); // 빌드 없는 휠(커밋 zip 빌드는 Windows 경로 260자 제한에 걸린다)
+  for (const p of VOICE_PINS.packages) assert.match(p, /^[a-z0-9-]+==\d/); // 모두 고정 버전
   for (const m of Object.values(VOICE_PINS.models)) assert.match(m.revision, /^[0-9a-f]{40}$/);
   assert.ok(VOICE_PINS.packages.some((p) => p.startsWith('webrtcvad-wheels==')));
   assert.deepEqual(VOICE_MODELS, ['auto', '2b', 'nano']);
@@ -84,12 +85,14 @@ test('설치: uv가 없으면 고정 zip을 받아 해시를 확인하고, venv�
     const calls = [];
     let fetched = 0;
     const events = [];
-    const vi = new VoiceInstall({ dataDir: dir, env: { PATH: 'p', SONIOX_API_KEY: 's' }, platform: 'win32',
+    const sysTar = path.join(dir, 'win', 'System32', 'tar.exe'); // Windows 기본 tar(bsdtar)를 쓴다: PATH의 GNU tar는 'E:\…'를 원격 호스트로 읽는다
+    fs.mkdirSync(path.dirname(sysTar), { recursive: true }); fs.writeFileSync(sysTar, '');
+    const vi = new VoiceInstall({ dataDir: dir, env: { PATH: 'p', SONIOX_API_KEY: 's', SystemRoot: path.join(dir, 'win') }, platform: 'win32',
       fetchFn: async (url) => { fetched++; assert.equal(url, VOICE_PINS.uv.url); return { ok: true, status: 200, arrayBuffer: async () => zip }; },
       spawn: fakeSpawn((cmd, args) => {
         if (cmd === 'nvidia-smi') return { out: 'NVIDIA GeForce RTX 4060, 8188\n' };
         if (cmd === 'uv') return { error: 'ENOENT' };
-        if (cmd === 'tar') { fs.writeFileSync(path.join(args[3], 'uv.exe'), ''); return {}; }
+        if (cmd === sysTar) { fs.writeFileSync(path.join(args[3], 'uv.exe'), ''); return {}; }
         if (/uv\.exe$/.test(cmd) && args[0] === 'venv') { fs.mkdirSync(path.join(args.at(-1), 'Scripts'), { recursive: true }); fs.writeFileSync(path.join(args.at(-1), 'Scripts', 'python.exe'), ''); return {}; }
         if (/python\.exe$/.test(cmd) && args.includes(VOICE_PINS.models['2b'].repo)) { snap(path.join(dir, 'voice', 'hf'), '2b'); return {}; }
         if (/python\.exe$/.test(cmd)) return { out: 'cuda\n' };
