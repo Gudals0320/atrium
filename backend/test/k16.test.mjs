@@ -164,7 +164,7 @@ async function land(x, s, name = null) {
 }
 async function setup(o = {}) {
   const x = await board({ dir: repo(o.repo || {}) });
-  const lead = x.add('lead');
+  const lead = x.add('lead'); lead.git = { branch: 'dev' }; // 일 머리의 대상 브랜치(맡긴 세션의 브랜치)
   const planId = await x.lane(lead);
   const ws = {};
   for (const n of o.workers || ['w1']) {
@@ -186,7 +186,7 @@ test('k16 done ok before land is refused and the task stays open; after atrium l
   try {
     await assign(x, lead, w);
     await until(() => w.texts.length === 1 && x.store.openTryOf(w.sessionId));
-    assert.match(w.texts[0], /스스로 착지한다: 커밋, `git merge <대상>`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
+    assert.match(w.texts[0], /스스로 착지한다: 커밋, `git merge dev`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
     assert.doesNotMatch(w.texts[0], /병합을 merger에게/);
     const e = await x.U().doneVerb(w, { result: 'ok', text: 'w1 끝냄' }).catch((e) => e);
     assert.equal(e.code, 'not_landed', String(e && e.message));

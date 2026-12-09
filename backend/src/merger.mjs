@@ -454,7 +454,8 @@ export class Merger {
     const ws = rec && rec.ws ? rec.ws : t.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     const r = root ? readMergeConfig(root) : null;
     const land = r && r.landSet ? r.config.land : this.landDefault;
-    if (land === 'self') { const lang = this.langOf(t); return landTailOf(lang, { target: (r && r.config.target) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote }); }
+    if (land === 'self') { const lang = this.langOf(t); const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
+      return landTailOf(lang, { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote }); }
     const { mode, answer } = this.modeFor(t.workspaceKey);
     return mode === 'off' || (mode === 'ask' && answer === 'off') ? null : MERGE_CHILD_TAIL[this.langOf(t)];
   }
