@@ -138,7 +138,7 @@ test('P375 순수 함수: 빠진 안내 두 줄, 장부로 아는 안내, 받는
   assert.ok(v.board.includes(KNOW_HINT_RULE) && HARNESS_PROMPT.includes(KNOW_HINT_RULE));
   assert.ok(!v['orch-free'].includes('1~3번') && !v['orch-sub'].includes('1~3번'), '자체 오케스트레이션 안내문에는 맡기기 전 찾기가 없다');
   assert.ok(v['orch-sub-plain'].includes('시작할 때') && BOARD_SYSTEM_PROMPT.includes(KNOW_RULE));
-  assert.ok(!v['orch-free'].includes('--record'), '자체 오케스트레이션 안내문에는 records 약속이 없다');
+  assert.ok(!v['orch-free'].includes('--record <파일>'), '자체 오케스트레이션 안내문에는 records 약속이 없다'); // K20: 메모리 경계 한 문장이 맨 `--record`를 말한다(조사·감사 결과의 records 약속과 다른 말)
   // 여러 항목: 한 줄, 짧게, atrium help를 가리킨다, 안내문 전체를 다시 넣지 않는다
   const all = newsLine(NEWS_IDS);
   assert.ok(all.startsWith(NEWS_HEAD + ' ') && all.endsWith('(자세히는 atrium help)'), all);
@@ -162,7 +162,7 @@ test('P375 장부 지킴: 안내문 해시가 바뀌었는데 장부에 줄이 �
   const changed = { ...cur, board: 'changed00000' };
   const p1 = ledgerProblems(changed);
   assert.equal(p1.length, 1);
-  assert.match(p1[0], /board babe[0-9a-f]+→changed00000/);
+  assert.ok(p1[0].includes(`board ${BRIEF_LEDGER.at(-1).hashes.board}→changed00000`), p1[0]); // K20: 장부 끝 줄의 해시(단위마다 고치지 않게)
   assert.match(p1[0], /BRIEF_NEWS에 \{ id/);
   assert.match(p1[0], /BRIEF_LEDGER 끝에/);
   assert.match(p1[0], /quiet: '<알릴 것 없음 까닭 한 줄>'/);

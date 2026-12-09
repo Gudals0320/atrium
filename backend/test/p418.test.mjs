@@ -33,9 +33,11 @@ test('P418 한국어 판: 안내문·스킬·알림은 P418 전과 같은 글', 
   for (const k of Object.keys(p443.hashes)) if (k !== 'harness' && k !== 'harness-en') assert.equal(p453.hashes[k], p443.hashes[k], k + ': P453은 하네스 안내문만');
   void p441;
   const k7 = BRIEF_LEDGER.find((e) => e.by === 'K7'); // K7: 맡기기 전 찾기에 관할 정본(--for). K3: know 안내를 관할 정본부터로 바꾸고 겹친 말을 덜었다(모든 꼴)
-  assert.equal(BRIEF_LEDGER.at(-1), k7);
+  const k20 = BRIEF_LEDGER.find((e) => e.by === 'K20'); // K20: 메모리 경계 한 문장(모든 꼴), 겹친 말을 덜어 상한 안에
+  assert.ok(k7);
+  assert.equal(BRIEF_LEDGER.at(-1), k20);
   const now = briefHashes();
-  for (const k of Object.keys(p416.hashes)) assert.equal(now[k], k7.hashes[k], k + ': ko 안내문 해시가 장부 끝 줄과 같다(글이 그대로)');
+  for (const k of Object.keys(p416.hashes)) assert.equal(now[k], k20.hashes[k], k + ': ko 안내문 해시가 장부 끝 줄과 같다(글이 그대로)');
   assert.equal(BOARD_SYSTEM_PROMPT, boardSystemPrompt('ko'));
   assert.equal(HARNESS_PROMPT, harnessPrompt('ko'));
   // 스킬과 새 안내 한 줄(P418 전 boardSkill()·boardSkill('delegate')·newsLine(NEWS_IDS)의 sha256 앞 12자)

@@ -191,6 +191,7 @@ export function shortHelp(perm = null, lang = 'ko') {
     ...(orch ? [] : relationHelpOf(lang)),
     ...(orch ? [] : [ruleOf(lang, REVIVE_RULE, 'reviveRule')]), // P360
     ruleOf(lang, KNOW_RULE, 'knowRule'), // P364
+    briefText(langOf(lang), 'memoryRule'), // K20: memory boundary (orchestrating sessions too)
     ...(orch ? [] : [ruleOf(lang, KNOW_HINT_RULE, 'knowHintRule')]), // P368: 맡기는 쪽(자체 오케스트레이션 하네스는 빼기)
     tc(lang, 'exits'),
   ].join('\n');
