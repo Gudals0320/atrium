@@ -906,6 +906,17 @@
       "since": "2026-12-09",
       "scope": "음성 입력",
       "from": "voice-local"
+    },
+    {
+      "id": "음성 입력/AI 후처리 없음",
+      "old": [
+        ".atrium/private/decisions.md:1104"
+      ],
+      "now": "설정 › 음성의 다듬기를 켜면(기본 끔) Claude Haiku가 확정 글의 이름·명령 표기만 고친다.",
+      "nowPointer": ".atrium/BRIEF.md:67",
+      "since": "2026-12-09",
+      "scope": "음성 입력",
+      "from": "voice-fix"
     }
   ]
 }
