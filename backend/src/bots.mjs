@@ -2,13 +2,16 @@
 // - bots.status: 봇마다 지금 상태와 오늘 한 것. 병합 봇은 merger 기록(merger.status)과 오늘 닫힌 합치기 일(work_units origin merge),
 //   할 일 정리 봇은 TodoTidy의 지난 한 시간 부른 수·상한과 오늘의 decision_tidy 이벤트(카드 수, 버린 수, 규칙으로 물러섬)를 센다.
 //   판에 새로 쌓는 것은 없다(있는 표와 이벤트만 읽는다).
-// - merger.configs: 워크스페이스마다(뿌리 폴더가 있는 것) .atrium/merge.json 칸(target, where, push, guide, P510: review, model, effort)과 그 프로젝트에서 기억한 답.
+// - merger.configs: 워크스페이스마다(뿌리 폴더가 있는 것) .atrium/merge.json 칸(target, where, push, guide, P510: review, model, effort, k16: land)과 그 프로젝트에서 기억한 답.
 // - merger.config.set: 한 워크스페이스의 칸을 고쳐 그 파일에 쓴다. 칸 확인은 readMergeConfig와 같은 규칙이고, 기본값인 칸은 파일에서 뺀다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES, validModel, validEffort } from './merger.mjs';
+import { readMergeConfig, MERGE_CONFIG, MERGE_WHERE, MERGER_MODES, MERGE_LANDS, DEFAULT_LAND, validModel, validEffort } from './merger.mjs'; // k16: land
 import { ensureAtriumDir } from './doc-check.mjs';
 import { boardLangOf } from './lang.mjs'; // P421: merge.json 문제 글은 판 언어(창이 그대로 보인다)
+import { makeT } from './texts/index.mjs';
+import { TEXTS as MERGER_TEXTS } from './texts/merger.mjs';
+const tMerger = makeT(MERGER_TEXTS, 'merger'); // k16: land 칸 거절 글(이웃 칸의 거절 글처럼 한국어)
 
 const BRANCH_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._\/-]{1,200}(?<![/.])$/; // merger.mjs와 같다
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
@@ -49,7 +52,7 @@ export function tidyToday(events = []) {
 
 // 칸 고치기(순수): 지금 값 + 고칠 칸 → 새 값 또는 throw. 빈 target·guide는 지움(기본)
 export function patchMergeConfig(cur, patch = {}) {
-  const next = { target: cur.target ?? null, where: cur.where || 'worktree', push: !!cur.push, guide: cur.guide ?? null, review: !!cur.review, model: cur.model ?? null, effort: cur.effort ?? null };
+  const next = { target: cur.target ?? null, where: cur.where || 'worktree', push: !!cur.push, guide: cur.guide ?? null, review: !!cur.review, model: cur.model ?? null, effort: cur.effort ?? null, land: MERGE_LANDS.includes(cur.land) ? cur.land : DEFAULT_LAND };
   for (const [k, v] of Object.entries(patch || {})) {
     if (k === 'target') {
       const t = String(v ?? '').trim();
@@ -68,6 +71,9 @@ export function patchMergeConfig(cur, patch = {}) {
     } else if (k === 'review') { // P510: 보고 합치기
       if (typeof v !== 'boolean') throw apiError('bad_request', 'review는 true 또는 false다');
       next.review = v;
+    } else if (k === 'land') { // k16: 착지 방식(self 워커 착지 | merger 병합 봇)
+      if (!MERGE_LANDS.includes(v)) throw apiError('bad_request', tMerger('ko', 'cfg.land', { v: JSON.stringify(v) }));
+      next.land = v;
     } else if (k === 'model') { // P510: null·빈 글 = 판 설정 따름
       if (v == null || v === '') next.model = null; else if (validModel(v)) next.model = v; else throw apiError('bad_request', 'model은 모델 이름이다: ' + v);
     } else if (k === 'effort') {
@@ -86,6 +92,7 @@ export function mergeConfigJson(c) {
   if (c.review) j.review = true; // P510: 기본값(false·null)인 칸은 뺀다
   if (c.model) j.model = c.model;
   if (c.effort) j.effort = c.effort;
+  if (c.land && c.land !== DEFAULT_LAND) j.land = c.land; // k16: 기본값(self)은 뺀다
   return j;
 }
 // 저장소 뿌리에 쓴다. 파일에 다른 칸(모르는 칸)이 있으면 그대로 둔다. → readMergeConfig 결과
@@ -94,7 +101,7 @@ export function writeMergeConfig(root, patch, lang = undefined) {
   const cur = readMergeConfig(root);
   const file = path.join(root, MERGE_CONFIG);
   let extra = {};
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); if (j && typeof j === 'object' && !Array.isArray(j)) extra = Object.fromEntries(Object.entries(j).filter(([k]) => !['target', 'where', 'push', 'guide', 'review', 'model', 'effort'].includes(k))); } catch {}
+  try { const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); if (j && typeof j === 'object' && !Array.isArray(j)) extra = Object.fromEntries(Object.entries(j).filter(([k]) => !['target', 'where', 'push', 'guide', 'review', 'model', 'effort', 'land'].includes(k))); } catch {}
   const next = patchMergeConfig(cur.config, patch);
   ensureAtriumDir(root);
   fs.writeFileSync(file, JSON.stringify({ ...extra, ...mergeConfigJson(next) }, null, 2) + '\n');

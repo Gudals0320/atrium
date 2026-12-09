@@ -160,7 +160,7 @@ export class WorkUnits {
     if (unit.origin === 'merge' && b.merger) return b.merger.headerFor(unit); // P267: 합치기 일 머리
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 병합(worktree-session.mjs)
     const fx = unit.origin === 'merge_fix' && unit.meta && unit.meta.mergeFix ? fixTail(unit.meta.mergeFix) : null; // P510: merger가 돌려보낸 고칠 것
-    return unitHeader({ merge: b.merger ? b.merger.childTail(t) : null, /* P267 */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    return unitHeader({ merge: b.merger ? b.merger.childTail(t, unit) : null, /* P267. k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
   }
   // P380: --raw 일이 넣지 않은 머리(판 연결 기록에만 남긴다)
   recordHeaderOf(unit) { return this.headerOf({ ...unit, origin: 'prompt' }); }
@@ -205,8 +205,9 @@ export class WorkUnits {
   }
 
   // ---------- P510: --no-review(이 일은 merger가 보지 않고 합친다)와 맡기기의 지시서 ----------
-  reviewMeta(o = {}) { return o.noReview ? { noReview: true } : null; }
-  markNoReview(unit, o = {}) { if (unit && o.noReview) { const u = this.store().getUnit(unit.id) || unit; this.store().updateUnit(u.id, { meta: { ...(u.meta || {}), noReview: true } }); } }
+  // k16: --review(워커 착지 저장소에서 이 일은 워커가 착지하지 않고 맡긴 세션이 검토한 뒤 atrium land <워커>)
+  reviewMeta(o = {}) { const m = { ...(o.noReview ? { noReview: true } : {}), ...(o.landReview ? { landReview: true } : {}) }; return Object.keys(m).length ? m : null; }
+  markNoReview(unit, o = {}) { const add = this.reviewMeta(o); if (unit && add) { const u = this.store().getUnit(unit.id) || unit; this.store().updateUnit(u.id, { meta: { ...(u.meta || {}), ...add } }); } }
   // --brief를 맡기기 전에 검사한다(거절이면 던진다: 세션을 띄우거나 글을 넣기 전) → brief | null
   briefOpt(caller, o = {}) { return o.brief != null && String(o.brief).trim() ? this.briefFiles(caller, String(o.brief)) : null; }
   // 새 일의 지시서: --brief가 있으면 그것, 없으면 짧은 지시가 가리키는 .md 하나(자동)
@@ -348,7 +349,7 @@ export class WorkUnits {
   }
   // 명령(/branch/done)의 길. P267: ok면 먼저 git을 읽어 합치기 갈래(merger.mjs planFor)를 본다
   async doneVerb(caller, o = {}) {
-    let merge = null, mergeCheck = null, records = null, remoteNote = null;
+    let merge = null, mergeCheck = null, records = null, remoteNote = null, selfLand = null;
     { // P334: --record 파일을 검사해 주 체크아웃의 .atrium/records/로 복사한다(일을 닫기 전에. 거절이면 닫지 않는다)
       const { tr } = this.doneCheck(caller, o);
       const paths = Array.isArray(o.records) ? o.records : o.records != null ? [o.records] : [];
@@ -366,11 +367,14 @@ export class WorkUnits {
         if (land && !land.ok) merge = { route: false, why: 'remote_land', ask: false, unitId: unit.id, note: land.note };
         else {
           if (land && land.dirty > 0) { const lw = this.b.remoteWt.landingOf(caller); remoteNote = lw ? this.b.remoteWt.dirtyNote(lw.remote, this.langOfId(unit.from)) : null; } // P450: 원격에 커밋 안 한 변경(합치기는 그대로, 부모도 안다)
-          try { merge = await this.b.merger.planFor(caller, unit); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; }
+          // k16: 워커 착지 저장소(merge.json land self, 기본)면 merger 대신 착지를 확인한다. 아직 착지하지 않았으면 닫지 않고 거절(not_landed)
+          const li = this.b.lander && this.b.merger.landInfo ? this.b.merger.landInfo(caller) : null;
+          if (li && li.mode === 'self') selfLand = await this.b.lander.doneCheck(caller, unit, li);
+          else try { merge = await this.b.merger.planFor(caller, unit, li ? { cfg: li.cfg, root: li.root } : {}); } catch (e) { this.b.log('merge plan error', e.stack); merge = null; }
         }
       }
     }
-    return this.done(caller, o, { merge, mergeCheck, records, remoteNote });
+    return this.done(caller, o, { merge, mergeCheck, records, remoteNote, selfLand });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
   recordPlaces(s) {
@@ -405,7 +409,7 @@ export class WorkUnits {
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
-  done(caller, o = {}, { merge = null, mergeCheck = null, records = null, remoteNote = null } = {}) {
+  done(caller, o = {}, { merge = null, mergeCheck = null, records = null, remoteNote = null, selfLand = null } = {}) {
     const b = this.b; const st = this.store();
     const { result: said, text, tr } = this.doneCheck(caller, o);
     const unit = st.getUnit(tr.unitId);
@@ -421,7 +425,9 @@ export class WorkUnits {
     const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
     if (records) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, records)); }
     const parent = b.sessions.get(unit.from) || null;
-    const val = { result, text, ...(mergeDone && mergeDone.unverified ? { extra: mergeDone.extra } : {}), ...(recLines.length ? { records: recLines } : {}) };
+    if (selfLand && result !== 'ok') selfLand = null;
+    const landLines = selfLand ? selfLand.lines || [] : []; // k16: 착지함·착지 대기 줄(받는 부모의 언어)
+    const val = { result, text, ...(mergeDone && mergeDone.unverified ? { extra: mergeDone.extra } : landLines.length ? { extra: landLines } : {}), ...(recLines.length ? { records: recLines } : {}) };
     let claimedBy, noticeDeliveryId = null;
     const ws = this.waiters.get(`${unit.from}>${unit.to}`);
     // P267: 브랜치에서 일한 하위의 done ok → 부모 대신 merger에게 합치기 일로
@@ -437,11 +443,12 @@ export class WorkUnits {
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
-      const extra = [...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...this.canonLines(merge, result, parent), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
+      const extra = [...landLines, ...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...this.canonLines(merge, result, parent), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
       const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra, lang: this.langOf(parent) })); // P513: 맡긴 세션의 언어
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }
     st.updateTry(tr.id, { claimedBy, noticeDeliveryId });
+    if (selfLand) try { this.b.lander.afterDone(caller, unit, selfLand); } catch (e) { b.log('land after done error', e.stack); } // k16: 착지함 → 턴 끝에 닫고 치우기, 착지 대기 → meta.landWait
     // 연결 기록: 위 → 하위 선에 보고(답)로
     const l = parent && unit.from !== unit.to ? (st.linkByPair(unit.from, unit.to) || null) : null;
     if (l && !l.removedAt) b.linkEvent(l, 'reply', text, { via: 'atrium', verb: 'done', result, unitId: unit.id, claimedBy, ...(noticeDeliveryId ? { deliveryId: noticeDeliveryId } : {}) });
@@ -452,7 +459,7 @@ export class WorkUnits {
     this.laneTouch(unit.id); if (unit.origin === 'merge' && unit.source && !(mergeDone && mergeDone.review === 'fix')) this.laneTouch(unit.source); // P500: 보고됨·병합 중·실패, 합치기 일이면 원래 일(합침·실패). P510: 고칠 것은 고칠 것 일의 이음이 적는다
     if (unit.origin === 'merge_fix' && result === 'failed' && b.merger) try { b.merger.onFixEnd(unit); } catch (e) { b.log('merge fix end error', e.stack); } // P510: 다시 볼 것이 없다
     const next = mergeDone && mergeDone.retire ? null : this.pump(caller.sessionId); // P267: 다섯 번을 채운 merger에게는 더 넣지 않는다(새 merger가 받는다)
-    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, queued: st.queuedUnitsOf(caller.sessionId).length, ...(taken ? { merge: taken } : {}), ...(merge && merge.ask ? { mergeAsk: true } : {}), ...(mergeDone ? { retire: !!mergeDone.retire } : {}), ...(mergeDone && mergeDone.review ? { review: { verdict: mergeDone.review, round: mergeDone.round, rounds: mergeDone.rounds, ...(mergeDone.held ? { held: mergeDone.held } : {}), ...(mergeDone.fixUnit ? { fixUnit: mergeDone.fixUnit } : {}), child: (unit.meta && unit.meta.child) || null } } : {}), ...(records ? { records: { dir: records.dir, files: records.files } } : {}) };
+    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, queued: st.queuedUnitsOf(caller.sessionId).length, ...(taken ? { merge: taken } : {}), ...(merge && merge.ask ? { mergeAsk: true } : {}), ...(mergeDone ? { retire: !!mergeDone.retire } : {}), ...(mergeDone && mergeDone.review ? { review: { verdict: mergeDone.review, round: mergeDone.round, rounds: mergeDone.rounds, ...(mergeDone.held ? { held: mergeDone.held } : {}), ...(mergeDone.fixUnit ? { fixUnit: mergeDone.fixUnit } : {}), child: (unit.meta && unit.meta.child) || null } } : {}), ...(records ? { records: { dir: records.dir, files: records.files } } : {}), ...(selfLand ? { land: selfLand.state } : {}) };
   }
 
   // ---------- atrium item | items ----------

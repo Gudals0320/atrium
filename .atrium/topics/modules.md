@@ -17,7 +17,7 @@
 | 화면 요약 | `pane.read`에서 마지막 줄·권한 선택지·신뢰 대화상자·셸 프롬프트(`screen.mjs`) |
 | 대화 기록 읽기 | hook `transcript_path` 이어 읽기(복구 무제한), 마지막 지시·대화 보기용 메시지 목록(`transcript.mjs`) |
 | 전달 대기열 | B1, 제출 확인(`<pasted_content>` 지우고 비교), 취소(`delivery.mjs`, `text.mjs`), 초안 비키기(`draft-aside.mjs`, omo는 정확히 아는 글만) |
-| 합치기 | `merger.mjs`, `merger-guide.md`·`.ko.md`, `git.mjs`(읽기만), 창 `Merger.jsx`(K6) |
+| 합치기 | 워커 착지 `land.mjs`·`land-git.mjs`(git은 워커 셸), 선택 방식 `merger.mjs`, `merger-guide.md`·`.ko.md`, `git.mjs`(읽기만), 창 `Merger.jsx`(K6) |
 | 문서 점검 | `doc-check.mjs`(점검 본체, `.atrium/` 안만), `doc-watch.mjs`(지휘 세션 턴 끝·done 알림의 막지 않는 경고 한 줄, `beforeDeliver`, API `docs.status|enable|disable|init`, `atrium docs init|on|off`). 자리·git 경계·topics 점검은 [knowledge.md](knowledge.md) |
 | 작업 지식 찾기 | K12. 서비스·API `know.mjs`, worker `know-worker.mjs`, 짓기·찾기 `know-core.mjs`, 원천 `know-sources.mjs`, 순수 함수 `know-text.mjs`, 색인 SQL·판 DB 읽기 `store-know.mjs` |
 | 답하기 | A1(`answer.mjs`, 휴대폰 키 `keys.mjs`, 하위 질문 창을 부모에게 `child-asks.mjs`) |

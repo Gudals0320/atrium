@@ -74,6 +74,7 @@ const en = {
   "verb.schedule": "a board schedule that delivers text to you (or a sub-session) at a set time (wakes it if asleep)",
   "verb.know": "search this repo's past records, docs, comments and board work",
   "verb.merge": "let a merge held in report merging go through without review (only the session that handed it out or the lane manager)",
+  "verb.land": "land your branch on the target branch (ff-only) before done ok; atrium land <worker> lands a --review or remote sub",
   "verb.cancel": "take back a message you sent that is still in the board queue (prompt --replace changes it)",
   "verb.inbox": "take messages waiting for you in the board queue now, without waiting for your turn to end",
   // P443: 하위 워커의 이어 가기 약속(압축·끊김·다시 시작 뒤 싸게 정확히). 판·하네스 안내문과 자체 오케스트레이션 하위 안내문에 같은 한 문장(따옴표 없음).
@@ -151,6 +152,7 @@ const ko = {
   "verb.answer": "하위의 질문 창에 답하기(일상 구현·설계는 직접, 기능 없앰·입력/기본값·범위/비용·되돌리기 어려움·BRIEF와 다름은 atrium ask로 사람에게)",
   "verb.schedule": "정한 때에 나(또는 일 하위)에게 글을 넣는 판 예약(잠들어도 깨워 넣는다)",
   "verb.know": "이 리포의 예전 기록·문서·주석·판 일에서 찾기",
+  "verb.land": "done ok 전에 네 브랜치를 대상 브랜치에 착지(ff-only). atrium land <워커>는 --review·원격 하위를 착지",
   "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
   "verb.inbox": "판 대기열에서 나에게 온 글을 턴 끝을 기다리지 않고 지금 꺼내 받기",
   // P443: 하위 워커의 이어 가기 약속(en의 같은 열쇠 주석)

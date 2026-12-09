@@ -71,6 +71,8 @@ export function installUnits(Store) {
     lastDoneTry(fromId, toId) {
       return tryRow(this.st('SELECT t.* FROM unit_tries t JOIN work_units u ON u.id = t.unit_id WHERE u.from_session = ? AND t.session_id = ? AND t.result IS NOT NULL ORDER BY t.ended_at DESC LIMIT 1').get(fromId, toId));
     },
+    // k16: 그 세션이 맡은 일(최근 것부터). 착지 대기(meta.landWait) 찾기
+    unitsTo(sessionId, limit = 20) { return this.st('SELECT * FROM work_units WHERE to_session = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, limit).map(unitRow); },
     // P267: 원래 일에서 나온 마지막 합치기 일
     mergeUnitOf(sourceId) { return unitRow(this.st("SELECT * FROM work_units WHERE source_unit = ? AND origin = 'merge' ORDER BY created_at DESC LIMIT 1").get(sourceId)); },
     // P267: 열린 합치기 일 가운데 맡은 merger가 없는 것(띄우는 중, 교대 중), 먼저 온 것부터

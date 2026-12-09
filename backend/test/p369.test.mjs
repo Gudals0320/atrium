@@ -96,7 +96,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   });
   b.queue.start();
   b.sdk = new SdkHost(b, { idleMs: 60000, command: [process.execPath, FAKE] });
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, lostBatchMs: 150, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, lostBatchMs: 150, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
   // 진짜 백엔드처럼(backend.mjs queue 'delivery'): 끝난 전달은 Branch에, 그리고 받는 세션을 다시 방송한다(이 방송이 그 자리에서 onSession → pump를 부른다)
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); const s = b.sessions.get(d.sessionId); if (s && d.status === 'queued' && d.reason === 'sleeping') b.sleeper.wakeFor(s, 'delivery').catch(() => {}); if (s) b.broadcastSession(s); });
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 40, onText = null, cwd = dir, ...extra } = {}) => {

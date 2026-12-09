@@ -64,7 +64,9 @@
 import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규칙 한 줄(KNOW_RULE 등)은 언어별 사전에. 아래 상수 이름은 한국어 판
 // 17(P440): cancel 동사(내가 보낸 대기 글 거두기), inbox 동사(나에게 온 대기 글 꺼내 받기), prompt --replace <ID>·--ttl <기간>·--file -(stdin), prompt 응답의 earlier·replaced·expiresAt 칸.
 //   거둔 글은 사람의 창 취소와 같은 cancelled(user), --ttl이 지나면 cancelled(ttl)과 보낸 쪽 알림, 10분 넘게 묵은 에이전트 글은 넣을 때 "늦게 들어간 글" 머리 한 줄
-export const CONTRACT_VERSION = 17;
+// 18(k16): land 동사(워커 착지: 브랜치를 대상 브랜치에 ff-only로 올리고 판에 남긴다, 부모는 land <워커>), child·prompt --review(착지 전 맡긴 세션 검토),
+//   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
+export const CONTRACT_VERSION = 18;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -108,7 +110,7 @@ const VERB_SHAPE = [
   { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
   { name: 'models', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
-  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'review'] },
+  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'review', 'land'] }, // k16: land
   { name: 'item', out: ['item', 'queued'] },
   { name: 'items', out: ['items', 'open'] },
   // P182: 자세한 사용법. P267: merger 안내
@@ -135,6 +137,8 @@ const VERB_SHAPE = [
   { name: 'schedule', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
   // P510: merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다
   { name: 'merge', out: ['unit', 'src', 'path', 'merge'] },
+  // k16: 워커 착지(브랜치를 대상 브랜치에 ff-only로 올린다. git은 명령을 친 셸에서 돈다)
+  { name: 'land', out: ['landed', 'unit', 'tip', 'from', 'target', 'branch', 'moved', 'pushed', 'pushError', 'name'] },
   // P440: 내가 보낸 아직 들어가지 않은 글 거두기
   { name: 'cancel', out: ['deliveryId', 'name', 'status', 'reason'] },
   // P440: 나에게 온 대기 글을 스스로 꺼내 받기(받는 쪽이 고른다)

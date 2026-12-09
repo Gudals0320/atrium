@@ -410,7 +410,7 @@ test('P396 불변식 (4): 예약은 잠재우기를 막지 않는다(sessionActi
   assert.equal(sessionActivity({ state: 'ready', loops: 0, delivering: 0 }), null);
   const src = fs.readFileSync(path.join(HERE, '..', 'src', 'sleep.mjs'), 'utf8');
   assert.ok(!/schedul/i.test(src.match(/  info\(s\) \{[\s\S]*?\n  \}/)[0]), 'Sleeper.info가 예약을 읽지 않는다');
-  assert.equal(CONTRACT_VERSION, 17); // P440: cancel로 17.
+  assert.equal(CONTRACT_VERSION, 18); // P440: cancel로 17.
   assert.ok(VERB_NAMES.includes('schedule')); assert.equal(VERB_OP.schedule, 'schedule'); assert.ok(ORCH_SUB_VERBS.includes('schedule'));
   const v = VERBS.find((x) => x.name === 'schedule');
   assert.ok(v.args.includes('[--to <이름>]') && v.args.includes('| --cancel <번호>'));

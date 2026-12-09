@@ -18,7 +18,8 @@ export const TEXTS = {
       --item <ID>… hands it off as lane items (P500. Repeat it or separate with commas; --plan picks the lane, and without it the lane you manage). It attaches only to a new task for a sub or that sub's open task (refused for peers, independents and --steer),
       and the board records that task's progress (handed off, reported, merging, merged, failed, cut off) next to the lane item and in the change log (atrium plan). You do the checking after you verify. If an item does not exist, nothing is sent and the existing items are shown.
       --brief <file> (P510) copies the brief to .atrium/briefs/<worker>-<task>/ in the main checkout (outside git; the path goes in the merge task text and atrium items. Only files in your folder or workspace). If a short instruction points to one absolute .md path, it is copied by itself.
-      --no-review (P510) makes merger merge this task without review in a repo with review merge on (child too).
+      --review (k16) in a repo where workers land themselves (the default): this worker does not land; after its done ok you review it and run atrium land <worker> (child too).
+      --no-review (P510) makes merger merge this task without review in a repo that lands through merger with review merge on (child too).
   atrium wait <name> [--timeout ms]
       Waits until that session ends its current turn (or the turn of your message if it is queued) and returns the last answer (Claude Code: the hook's answer; other kinds: the answer the board picked from the screen).
       If it is waiting for the human's answer, it returns right away (waiting). When time runs out the exit code is 3 and the work goes on. The board brings the reports of tasks you handed off, so don't run it again and again
@@ -66,6 +67,9 @@ export const TEXTS = {
       Put everything the task asks you to report in this text and don't send it separately some other way. Rest after closing. Exit code 1 if there is no open task
       --record: result files of research, audit, proposal, measurement or handover work (repeat for several) are attached instead of committed. The board copies them to .atrium/records/<name>-<task>/ in the main checkout (outside git) and attaches the paths to the report (only files in the repo, up to 2MB per file and 20 files; secret-looking names are refused)
       --to worker (P510): in a review-merge task of a repo with review merge on, when merger closes with failed --to worker "<fixes>", the board sends that text to the worker as a fix task
+      Branch workers (k16, .atrium/merge.json land self, the default): commit, git merge <target>, the repo tests, atrium land, then done ok. An unlanded done ok is refused (exit code 1, the task stays open); after a landed one the board closes you and removes your worktree. A --review task or a remote worker closes without landing and the parent lands it
+  atrium land [<worker>]   Lands your branch on the target branch (k16): checks the worktree is clean, refuses if the target moved ahead (merge it again and test), git merge --ff-only in the checkout that holds the target (only the ref moves if none does), pushes if merge.json push is on (a push failure keeps the local landing). The git steps run in your shell; the board records the landing.
+      atrium land <worker> lands a sub of yours that waits to land after its done ok (--review task or remote worker); the board then closes it and removes its worktree. Refused in a repo that lands through merger (land merger)
   atrium merge go <task ID> --why "<reason>"   Lets a merge that merger held (fix limit reached, no worker to take fixes) go through without review (only the session that gave the task, or the lane manager)
   atrium item                   Your current task (who gave it, the task, start time, number of tasks queued behind it)
   atrium log "<one line>"          Records one line of yours in peer news (up to ${NEWS_LOG_MAX} chars). It is sent to no one and wakes no one. Use it for decisions, changes or status your peers should know
@@ -134,7 +138,8 @@ This command works only in sessions the board launched. There are no other board
       --item <ID>…는 레인 항목으로 맡긴다(P500. 되풀이하거나 쉼표로 여럿, --plan으로 레인을 고르고 빼면 네가 관리하는 레인). 하위에게 새 일이나 그 하위의 열린 일에만 붙고(동료·독립·--steer는 거절),
       보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 레인 항목 옆과 바뀜 기록에 남긴다(atrium plan). 체크는 네가 확인하고 한다. 없는 항목이면 보내지 않고 있는 항목을 보인다.
       --brief <파일>(P510)은 지시서를 판이 주 체크아웃의 .atrium/briefs/<워커>-<일>/(git 밖)로 복사해 둔다(병합 일 글·atrium items에 경로. 네 폴더·워크스페이스 안 파일만). 짧은 지시가 .md 절대 경로 하나를 가리키면 저절로 복사한다.
-      --no-review(P510)는 보고 합치기를 켠 저장소에서 이 일을 merger가 보지 않고 합치게 한다(child도 같다).
+      --review(k16)는 워커가 스스로 착지하는 저장소(기본)에서 이 워커가 착지하지 않게 한다: 그 done ok 뒤 네가 검토하고 atrium land <워커>(child도 같다).
+      --no-review(P510)는 merger로 합치고 보고 합치기를 켠 저장소에서 이 일을 merger가 보지 않고 합치게 한다(child도 같다).
   atrium wait <이름> [--timeout ms]
       그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(Claude Code는 hook의 답, 다른 종류는 보드가 화면에서 고른 답).
       사람의 답을 기다리면 바로 돌아온다(waiting). 시간이 끝나면 종료 코드 3이고 일은 계속된다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다
@@ -182,6 +187,9 @@ This command works only in sessions the board launched. There are no other board
       일이 보고하라는 것은 이 글에 넣고 다른 길로 따로 보내지 않는다. 닫은 뒤 쉰다. 열린 일이 없으면 종료 코드 1
       --record: 조사·감사·제안·측정·인계 같은 일의 결과 파일(여럿이면 되풀이)은 커밋하지 않고 붙인다. 보드가 주 체크아웃의 .atrium/records/<이름>-<일>/(git 밖)로 복사하고 보고에 경로를 붙인다(저장소 안 파일만, 파일 2MB·20개까지, 비밀 같은 이름은 거절)
       --to worker(P510): 보고 합치기를 켠 저장소의 병합 일에서 merger가 failed --to worker "<고칠 것>"으로 닫으면 보드가 그 글을 워커에게 고칠 것 일로 보낸다
+      브랜치 워커(k16, .atrium/merge.json land self, 기본): 커밋, git merge <대상>, 저장소 시험, atrium land, 그다음 done ok. 착지 전 done ok는 거절된다(종료 코드 1, 일은 열린 채). 착지한 done ok 뒤 판이 너를 닫고 워크트리를 지운다. --review 일과 원격 워커는 착지하지 않고 닫고 부모가 착지한다
+  atrium land [<워커>]   네 브랜치를 대상 브랜치에 착지한다(k16): 작업 트리가 깨끗한지 보고, 대상이 앞서 갔으면 거절하고(다시 합치고 시험), 대상을 쥔 체크아웃에서 git merge --ff-only(쥔 체크아웃이 없으면 ref만 옮긴다), merge.json push가 켜져 있으면 올린다(올리기가 실패해도 로컬 착지는 남는다). git 일은 네 셸에서 돌고 판이 착지를 기록한다.
+      atrium land <워커>는 done ok 뒤 착지 대기인 네 하위(--review 일, 원격 워커)를 착지한다. 판이 그 하위를 닫고 워크트리를 지운다. merger로 합치는 저장소(land merger)에서는 거절한다
   atrium merge go <일 ID> --why "<까닭>"   merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다(그 일을 맡긴 세션이나 레인 관리자만)
   atrium item                   너의 지금 일(맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수)
   atrium log "<한 줄>"          동료 소식에 너의 한 줄을 남긴다(${NEWS_LOG_MAX}자까지). 누구에게도 보내지 않고 누구도 깨우지 않는다. 동료가 알아 둘 결정·변경·상태를 남길 때

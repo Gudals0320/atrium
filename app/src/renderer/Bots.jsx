@@ -11,7 +11,7 @@ import { toast, useStore, getState } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { agentValueOf } from './lib/agents.js';
 import { harnessName } from './lib/launchers.js';
-import { botsOf, allowedKinds, launcherPicks, harnessPicks, effectiveOf, patchFromLauncher, patchFromHarness, modelChoices, effortChoices, permissionShown, statusOf, mergeRows, mergeFieldOf, MERGE_WHERE, mergeHasReview, reviewFieldOf } from './lib/bots.js';
+import { botsOf, allowedKinds, launcherPicks, harnessPicks, effectiveOf, patchFromLauncher, patchFromHarness, modelChoices, effortChoices, permissionShown, statusOf, mergeRows, mergeFieldOf, MERGE_WHERE, mergeHasReview, reviewFieldOf, MERGE_LANDS, mergeHasLand } from './lib/bots.js';
 import { Icon } from './lib/icons.jsx';
 import { SetRow, Toggle } from './Settings.jsx';
 
@@ -64,6 +64,7 @@ function MergeRepos({ configs, reload, mode, t, harnesses = null, kind = null })
   const workspaces = useStore((st) => st.workspaces);
   const rows = mergeRows(configs, workspaces);
   const review = mergeHasReview(configs);
+  const land = mergeHasLand(configs); // k16: 착지 방식 칸(옛 판은 없다)
   const mc = review && kind ? modelChoices(harnesses, kind, '') : { show: true, list: [], free: true };
   const ec = review && kind ? effortChoices(harnesses, kind) : { show: true, list: ['', 'low', 'medium', 'high', 'xhigh', 'max'] };
   const efforts = ec.list.filter(Boolean);
@@ -101,12 +102,14 @@ function MergeRepos({ configs, reload, mode, t, harnesses = null, kind = null })
   return (
     <div className="mt-bot-repos" data-role="merge-repos">
       <div className="mt-set-hint">{t('bots.reposNote', { file: MERGE_FILE })}</div>
+      {land ? <div className="mt-set-hint" data-role="merge-land-note">{t('bots.landHint')}</div> : null}
       {review ? <div className="mt-set-hint" data-role="merge-review-note">{t('mergeReview.note')}</div> : null}
       {rows.length ? <table className={`mt-bot-table${review ? ' review' : ''}`}>
-        <thead><tr>{['project', 'target', 'where', 'push', 'guide', 'answer'].map((c) => <th key={c}>{t('bots.col.' + c)}</th>)}</tr></thead>
+        <thead><tr>{['project', ...(land ? ['land'] : []), 'target', 'where', 'push', 'guide', 'answer'].map((c) => <th key={c}>{t('bots.col.' + c)}</th>)}</tr></thead>
         <tbody>{rows.map((r) => (<Fragment key={r.workspace}>
           <tr data-ws={r.workspace} data-source={r.source || ''}>
             <td className="mt-bot-proj"><b title={r.root}>{r.name}</b>{r.problems && r.problems.length > 0 && <span className="mt-bot-warn" title={t('bots.problems', { file: MERGE_FILE, list: r.problems.join('; ') })}>!</span>}</td>
+            {land ? <td><select className="mt-set-select" data-field="merge-land" value={r.land || 'self'} onChange={(e) => set(r, 'land', e.target.value)}>{MERGE_LANDS.map((w) => <option key={w} value={w}>{t('bots.land.' + w)}</option>)}</select></td> : null}
             <td><TextCell value={r.target} placeholder={t('bots.targetAuto')} field="merge-target" onSave={(v) => set(r, 'target', v)} /></td>
             <td><select className="mt-set-select" data-field="merge-where" value={r.where} onChange={(e) => set(r, 'where', e.target.value)}>{MERGE_WHERE.map((w) => <option key={w} value={w}>{t('bots.where.' + w)}</option>)}</select></td>
             <td><label className="mt-set-toggle"><input type="checkbox" data-field="merge-push" checked={!!r.push} onChange={(e) => set(r, 'push', e.target.checked)} /><span>{r.push ? t('settings.on') : t('settings.off')}</span></label></td>
@@ -115,7 +118,7 @@ function MergeRepos({ configs, reload, mode, t, harnesses = null, kind = null })
           </tr>
           {review ? <tr className="mt-bot-review" data-role="merge-review-row" data-ws={r.workspace} data-review={r.review ? '1' : '0'}>
             <td />
-            <td colSpan={5}><span className="mt-bot-review-cells">
+            <td colSpan={land ? 6 : 5}><span className="mt-bot-review-cells">
               <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.review')}</span><span className="mt-set-toggle"><input type="checkbox" data-field="merge-review" checked={!!r.review} onChange={(e) => setReview(r, 'review', e.target.checked)} /><span>{r.review ? t('settings.on') : t('settings.off')}</span></span></label>
               <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.model')}</span>{modelCell(r)}</label>
               <label className="mt-bot-review-cell"><span className="dim">{t('mergeReview.col.effort')}</span>{effortCell(r)}</label>

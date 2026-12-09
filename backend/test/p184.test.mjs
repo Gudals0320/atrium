@@ -166,7 +166,7 @@ test('P184 화면 읽기가 없는 판(inspect 없음)의 Codex는 예전처럼 
 
 test('P184 하네스 bin에 atrium 명령 코드를 함께 두고(lib/), 판 코드 폴더 없이 그것만으로 돈다', async () => {
   const lib = childBundle();
-  const core = ['bin/atrium-child.mjs', 'src/cli-contract.mjs', 'src/codex-models.mjs', 'src/config.mjs', 'src/model-name.mjs', 'src/plan-cli.mjs', 'src/risky-words.mjs', 'src/usage-text.mjs', 'src/for-targets.mjs']; // k7: know --for 인자. P380: OmO 출력 거르기. P211: atrium usage 글. P304: atrium plan 인자·출력
+  const core = ['bin/atrium-child.mjs', 'src/cli-contract.mjs', 'src/codex-models.mjs', 'src/config.mjs', 'src/model-name.mjs', 'src/plan-cli.mjs', 'src/risky-words.mjs', 'src/usage-text.mjs', 'src/for-targets.mjs', 'src/land-git.mjs']; // k16: atrium land의 git 일 // k7: know --for 인자. P380: OmO 출력 거르기. P211: atrium usage 글. P304: atrium plan 인자·출력
   // P418: 그 밖에는 언어 길(lang.mjs)과 글 사전(src/texts/*)만 따라온다(영어 전환 단위마다 사전 파일이 는다)
   assert.deepEqual(Object.keys(lib).filter((f) => !core.includes(f) && f !== 'src/lang.mjs' && !f.startsWith('src/texts/')), []);
   for (const f of [...core, 'src/texts/index.mjs', 'src/lang.mjs', 'src/texts/plan-cli.mjs']) assert.ok(lib[f] != null, f); // P513: atrium plan 사전

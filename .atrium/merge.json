@@ -1,1 +1,1 @@
-{"target":"dev","where":"worktree","push":true,"guide":".atrium/log/merger.md","review":true,"model":"claude-sonnet-5-5","effort":"xhigh"}
+{"target":"dev","where":"worktree","push":true,"guide":".atrium/log/merger.md","review":true,"model":"claude-sonnet-5-5","effort":"xhigh","land":"self"}
