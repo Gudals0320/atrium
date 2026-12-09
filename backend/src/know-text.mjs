@@ -10,7 +10,6 @@ export const KNOW_KINDS = Object.freeze(['canon', 'doc', 'log', 'record', 'revie
 export const KNOW_K_DEFAULT = 5;
 export const KNOW_K_MAX = 30;
 export const EXCERPT_MAX = 160; // 결과 하나의 발췌 글자 수 상한(결과 본문이 길어지지 않게)
-export const PER_FILE_MAX = 1; // P371: 한 파일에서 돌려줄 결과 수. 그 파일의 대표 절 하나이고 다른 맞은 절은 "다른 절" 꼬리표로 붙인다
 export const SECTION_LINES_MAX = 80; // P371: 이보다 긴 절(빈 줄 빼고 센 줄 수)은 절 대신 덩어리를 순위·포인터의 단위로 쓴다(포인터가 너무 넓지 않게)
 export const ALSO_MAX = 2; // P371: 결과 하나에 붙이는 "다른 절" 수
 export const OPEN_LINES_MAX = 400; // know open 한 번에 보이는 줄 수
