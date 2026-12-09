@@ -347,7 +347,7 @@
         ".atrium/private/decisions.md:874-878"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -358,7 +358,7 @@
         ".atrium/private/decisions.md:895-899"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -369,7 +369,7 @@
         ".atrium/private/decisions.md:900-904"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -380,7 +380,7 @@
         ".atrium/private/decisions.md:905-909"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -488,7 +488,7 @@
         ".atrium/private/decisions.md:1032-1034"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -499,7 +499,7 @@
         ".atrium/private/decisions.md:1035-1041"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -510,7 +510,7 @@
         ".atrium/private/decisions.md:1051-1057"
       ],
       "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-15",
       "scope": "PC 지도 배치",
       "from": "lab X2"
@@ -644,7 +644,7 @@
         ".atrium/private/log/p178-map-labels-tab.md"
       ],
       "now": "세션 맵 이름표 자리는 배율과 상관없이 고정하고 글만 매 프레임 연속으로 맞춘다. 멈춘 뒤 계단을 바꾸거나 배치를 다시 세지 않는다.",
-      "nowPointer": ".atrium/topics/feature-canvas.md:22",
+      "nowPointer": ".atrium/topics/feature-canvas.md:23",
       "since": "2026-11-26",
       "scope": "세션 맵 이름표 계단",
       "from": "P377"
