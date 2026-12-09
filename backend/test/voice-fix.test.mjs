@@ -188,12 +188,12 @@ test('중계: 확정 글을 먼저 보내고(seq) 다듬은 글은 voice.fix로.
   assert.ok(!logs.join('\n').match(/쿠더|CUDA|파이토워치|PyTorch/), '로그에 글이 없다');
 });
 
-test('중계: 마지막 확정 뒤 진행 중 다듬기를 기다렸다 끝낸다(상한 안이면 voice.fix가 voice.end보다 먼저)', async () => {
+test('중계: 보내기로 멈추면 마지막 확정 뒤 진행 중 다듬기를 기다렸다 끝낸다(상한 안이면 voice.fix가 voice.end보다 먼저)', async () => {
   const e = new FakeEngine();
   const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 150, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 1000 });
   const c = client();
   await v.start({}, c);
-  v.stop({}, c);
+  v.stop({ reason: 'send' }, c);
   e.say(1, 'final', '쿠더'); e.say(1, 'done');
   await until(() => c.events.find((x) => x.e === 'voice.end'));
   const order = c.events.map((x) => x.e).filter((x) => x === 'voice.fix' || x === 'voice.end');
@@ -201,21 +201,43 @@ test('중계: 마지막 확정 뒤 진행 중 다듬기를 기다렸다 끝낸�
   assert.equal(c.events.find((x) => x.e === 'voice.end').d.reason, 'done');
 });
 
-test('중계: 기다림 상한을 넘긴 다듬기는 버리고 원문으로 끝낸다(실패 아님)', async () => {
+test('중계: 보내기 기다림 상한을 넘긴 다듬기는 버리고 원문으로 끝낸다(실패 아님)', async () => {
   const e = new FakeEngine();
   const logs = [];
   const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 600, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 100, log: (m) => logs.push(m) });
   const c = client();
   await v.start({}, c);
-  v.stop({}, c);
+  v.stop({ reason: 'send' }, c);
   e.say(1, 'final', '쿠더'); e.say(1, 'done');
   const t0 = Date.now();
   await until(() => c.events.find((x) => x.e === 'voice.end'));
   assert.ok(Date.now() - t0 < 500, '상한에서 끝낸다');
   assert.equal(c.events.find((x) => x.e === 'voice.end').d.reason, 'done');
   await wait(700);
-  assert.equal(c.events.filter((x) => x.e === 'voice.fix').length, 0, '늦은 결과는 보내지 않는다');
-  assert.match(logs.find((l) => / end /.test(l)), /late 1/);
+  assert.equal(c.events.filter((x) => x.e === 'voice.fix').length, 0, '보낸 뒤 늦은 결과는 보내지 않는다');
+  await until(() => logs.some((l) => /late 1/.test(l)));
+});
+
+test('중계: 마이크 단추로 멈추면 곧바로 끝내고(기다리지 않음), 끝난 뒤 온 다듬기도 그 녹음 id로 보낸다. 끊긴 클라이언트에는 안 보낸다', async () => {
+  const e = new FakeEngine();
+  const logs = [];
+  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 200, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 2000, log: (m) => logs.push(m) });
+  const c = client();
+  const r = await v.start({}, c);
+  v.stop({ reason: 'user' }, c);
+  e.say(1, 'final', '쿠더'); e.say(1, 'done');
+  assert.ok(c.events.find((x) => x.e === 'voice.end'), '곧바로 끝');
+  await until(() => c.events.find((x) => x.e === 'voice.fix'));
+  assert.deepEqual(c.events.map((x) => x.e).filter((x) => x === 'voice.fix' || x === 'voice.end'), ['voice.end', 'voice.fix']);
+  assert.equal(c.events.find((x) => x.e === 'voice.fix').d.id, r.id);
+  await until(() => logs.some((l) => /fix 1 \(changed 1\).*after-end 1/.test(l)));
+  // 끊긴 클라이언트
+  const c2 = client();
+  await v.start({}, c2);
+  e.say(2, 'final', '쿠더');
+  v.dropClient(c2);
+  await wait(400);
+  assert.equal(c2.events.filter((x) => x.e === 'voice.fix').length, 0);
 });
 
 test('문맥 힌트: 모양이 맞는 것만 받는다', () => {

@@ -11,8 +11,9 @@
 // - 멈추면 엔진이 남은 소리를 확정해 done을 줄 때까지 기다린다(finishWaitMs, 모델을 불러오는 중이면 준비된 뒤부터 잰다). 못 받으면 error(timeout)로 끝나고
 //   창은 그 초안을 보내지 않는다
 // - 다듬기(voice-fix.mjs, 설정 voiceFix·키가 있을 때만): 확정 글을 먼저 voice.text로 보내고 Haiku 다듬기를 비동기로 부른다. 바뀌면 그 클라이언트에 voice.fix {id, seq, from, to}.
-//   창은 그 토막이 손대지 않은 그대로일 때만 바꾼다. 엔진의 마지막 확정(done)을 받은 뒤 진행 중 다듬기를 fixWaitMs까지 기다렸다 voice.end를 보낸다
-//   (녹음 중 보내기가 그때의 글로 보낸다. 못 받으면 원문 그대로 끝, 실패가 아니다). 늦은 결과는 버린다.
+//   창은 그 토막이 손대지 않은 그대로일 때만 바꾼다. 보내기로 멈췄으면(reason send) 엔진의 마지막 확정(done) 뒤 진행 중 다듬기를 fixWaitMs까지 기다렸다
+//   voice.end를 보낸다(녹음 중 보내기가 그때의 글로 보낸다. 못 받으면 원문 그대로, 실패가 아니다). 마이크 단추·숨김 등으로 멈추면 지금처럼 곧바로 끝내고,
+//   끝난 뒤 FIX_LATE_MS 안에 온 다듬기도 그 녹음 id로 보낸다(창이 그 녹음의 토막을 그만큼 기억한다). 연결이 끊겼으면 보내지 않는다.
 //   문맥: voice.start의 context {sessionId | names}로 받는 세션을 알면 contextOf가 그 세션 이름·워크스페이스·최근 대화의 용어를 준다. 같은 녹음의 앞 확정 글도 준다
 //   로그 끝 줄에는 다듬기 횟수·결과별 수·걸린 시간만 남기고 글은 남기지 않는다
 export const VOICE_SAMPLE_RATE = 16000;
@@ -27,6 +28,7 @@ export function voiceEndReason(cause) {
   if (VOICE_STOP_REASONS.includes(cause) || cause === 'replaced') return 'done';
   return cause;
 }
+export const FIX_LATE_MS = 10 * 1000; // 녹음이 끝난 뒤에도 다듬기를 보내는 시간(창도 그 녹음의 토막을 이만큼 기억한다)
 export const VOICE_FIX_WAIT_MS = 2500; // 마지막 확정 뒤 진행 중 다듬기를 기다리는 상한(voice-fix.mjs와 같은 값)
 export const NO_ENGINE_MESSAGE = 'Voice input needs the local speech engine. Install it in Settings › Voice.';
 
@@ -164,31 +166,38 @@ export class VoiceRelay {
     const fx = s.fix;
     const job = (async () => {
       const context = await fx.ctx;
-      if (s.ended) return;
+      if (!this.fixLive(s)) return;
       const r = await this.fixer.fix(text, { before, context });
       fx.n++; fx.ms += r.ms || 0;
       const k = r.status === 'changed' && r.partial ? 'partial' : r.status;
       fx.counts[k] = (fx.counts[k] || 0) + 1;
-      if (s.ended || r.status !== 'changed' || !r.text || r.text === text) return;
+      if (!this.fixLive(s) || r.status !== 'changed' || !r.text || r.text === text) { if (!this.fixLive(s) && r.status === 'changed') fx.late = (fx.late || 0) + 1; return; }
+      if (s.ended) fx.after = (fx.after || 0) + 1;
       s.client.sendEvent('voice.fix', { id: s.id, seq, from: text, to: r.text });
     })().catch(() => { fx.counts.error = (fx.counts.error || 0) + 1; });
     fx.pending.add(job);
     job.finally(() => fx.pending.delete(job));
   }
-  // 엔진의 마지막 확정 뒤: 진행 중 다듬기를 fixWaitMs까지 기다렸다 끝낸다(그 사이 시간 상한은 끈다)
+  // 다듬기 결과를 아직 보낼 수 있는가: 녹음 중이거나, 끝난 지 FIX_LATE_MS 안이고 연결이 살아 있다(보내기 기다림을 넘긴 것은 버린다)
+  fixLive(s) {
+    if (!s.ended) return true;
+    if (s.endReason === 'client_closed' || s.endReason === 'error' || s.fixCut) return false;
+    return Date.now() - s.endAt < FIX_LATE_MS;
+  }
+  // 엔진의 마지막 확정 뒤: 보내기로 멈췄으면 진행 중 다듬기를 fixWaitMs까지 기다렸다 끝낸다(그 사이 시간 상한은 끈다). 다른 멈춤은 곧바로
   afterFixes(s, then) {
-    if (!s.fix || !s.fix.pending.size) { then(); return; }
+    if (!s.fix || !s.fix.pending.size || s.reason !== 'send') { then(); return; }
     if (s.finishTimer) clearTimeout(s.finishTimer);
     let fired = false;
     const go = () => { if (fired) return; fired = true; clearTimeout(t); then(); };
-    const t = setTimeout(() => { if (s.fix) s.fix.late = s.fix.pending.size; go(); }, this.fixWaitMs);
+    const t = setTimeout(() => { s.fixCut = true; go(); }, this.fixWaitMs); // 보낸 글은 이미 원문: 늦은 결과는 버린다
     s.timers.push(t);
     Promise.allSettled([...s.fix.pending]).then(go);
   }
   // 끝: 클라이언트에 알리고(끊긴 클라이언트는 빼고) 엔진의 녹음을 정리한다
   end(s, reason, { notify = true } = {}) {
     if (s.ended) return;
-    s.ended = true;
+    s.ended = true; s.endAt = Date.now(); s.endReason = reason;
     for (const t of s.timers) { clearTimeout(t); clearInterval(t); }
     if (this.streams.get(s.client) === s) this.streams.delete(s.client);
     this.byN.delete(s.n);
@@ -196,7 +205,9 @@ export class VoiceRelay {
     const error = reason === 'error' ? (s.upError || 'error') : null;
     if (notify) s.client.sendEvent('voice.end', { id: s.id, reason: voiceEndReason(reason), ...(error ? { error } : {}) });
     const sec = ((Date.now() - s.at) / 1000).toFixed(1);
-    this.log('voice ' + s.id + ' end ' + reason + (error ? ' (' + error + ')' : '') + ' ' + sec + 's ' + Math.round(s.bytes / 1024) + 'KB' + fixLogPart(s.fix));
+    const fxPending = !!(s.fix && s.fix.pending.size); // 아직 도는 다듬기가 있으면 그 결과까지 센 줄을 뒤에 따로 남긴다
+    this.log('voice ' + s.id + ' end ' + reason + (error ? ' (' + error + ')' : '') + ' ' + sec + 's ' + Math.round(s.bytes / 1024) + 'KB' + (fxPending ? '' : fixLogPart(s.fix)));
+    if (fxPending) Promise.allSettled([...s.fix.pending]).then(() => this.log('voice ' + s.id + fixLogPart(s.fix))); // 끝난 뒤 온 다듬기까지 센 줄
   }
   close(s, reason) { this.end(s, reason, { notify: reason !== 'client_closed' && reason !== 'unmount' }); }
   dropClient(client) { const s = this.streams.get(client); if (s) this.close(s, 'client_closed'); }
@@ -214,5 +225,5 @@ export function fixContextHint(c) {
 export function fixLogPart(fx) {
   if (!fx) return '';
   const parts = Object.entries(fx.counts).map(([k, n]) => k + ' ' + n).join(', ');
-  return ' fix ' + fx.n + (parts ? ' (' + parts + ')' : '') + (fx.n ? ' avg ' + Math.round(fx.ms / fx.n) + 'ms' : '') + (fx.late ? ' late ' + fx.late : '');
+  return ' fix ' + fx.n + (parts ? ' (' + parts + ')' : '') + (fx.n ? ' avg ' + Math.round(fx.ms / fx.n) + 'ms' : '') + (fx.after ? ' after-end ' + fx.after : '') + (fx.late ? ' late ' + fx.late : '');
 }
