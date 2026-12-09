@@ -105,3 +105,19 @@ export function fixSummary(pairs, max = 80) {
   const s = (pairs || []).map((p) => p.from + ' → ' + p.to).join(', ');
   return s.length > max ? s.slice(0, max - 1) + '…' : s;
 }
+
+// 설정 › 음성의 맞는 이름 칸과 이번 달 비용 표시(VoiceSettings.jsx)
+export const NAMES_MAX = 600; // 백엔드 settings.mjs voiceTerms max와 같다
+// 칸 글 → 이름 수(백엔드 voice-fix.mjs parseNames처럼 줄·쉼표·쌍반점으로 나누고 같은 이름은 한 번)
+export function namesCount(s) {
+  const seen = new Set();
+  for (const raw of String(s || '').split(/[\n,;]+/)) { const n = raw.replace(/\s+/g, ' ').trim().toLowerCase(); if (n && n.length <= 60) seen.add(n); }
+  return seen.size;
+}
+// 추정 금액(달러): 1센트 아래는 네 자리까지, 그 위는 두 자리. 모르면 ?
+export function fmtUsd(v) {
+  if (v == null || !Number.isFinite(v)) return '$?';
+  if (v === 0) return '$0';
+  if (v < 0.01) return '$' + (v < 0.0001 ? '<0.0001' : v.toFixed(4));
+  return '$' + v.toFixed(2);
+}

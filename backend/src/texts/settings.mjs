@@ -1,6 +1,7 @@
 // P422 판 설정의 이름표·도움말(settings.get schema: atrium settings가 보인다, 창은 자기 사전을 쓴다)과 설정 바꾸기 오류.
 // ko 값은 옮기기 전 글 그대로. label.<설정 키>, hint.<설정 키>는 settings.mjs가 SETTINGS에 싣고 describe(lang)가 판 언어로 고른다.
 const HINT_EN = {
+  voiceTerms: 'correct spellings only, one per line or separated by commas (no < or >)',
   worktreeRoot: 'an absolute path starting with a drive (for example E:/worktrees)',
   remoteAllowedLogins: 'separate login names with commas',
   todoTidyModel: 'a model name (for example haiku)',
@@ -10,6 +11,7 @@ const HINT_EN = {
   mergerModel: 'a model name (for example claude-sonnet-5-5)',
 };
 const HINT_KO = {
+  voiceTerms: '맞는 표기만 한 줄에 하나 또는 쉼표로(꺾쇠 < > 없이)',
   worktreeRoot: '드라이브로 시작하는 절대 경로(예: E:/worktrees)',
   remoteAllowedLogins: '로그인 이름을 쉼표로 구분하세요',
   todoTidyModel: '모델 이름(예: haiku)',
@@ -43,6 +45,7 @@ const LABEL_EN = {
   usageProbeMin: 'Usage check interval (minutes): ask again when the last value is older than this.',
   voiceModel: 'Voice input model (local engine): auto picks 2B on a GPU with enough memory, otherwise Nano.',
   voiceLanguage: 'Voice input language: auto detects it (Korean–English mixing works); pick one if short phrases come out in the wrong language.',
+  voiceTerms: 'Correct names for voice polishing: spellings the polish should use (one per line or comma-separated). They go first in the context sent with each piece of text.',
   voiceFix: 'Polish voice text with Claude Haiku: sends each finished piece of text (not the audio) to the Anthropic API to fix the spelling of names, products, code identifiers and commands. Needs ANTHROPIC_API_KEY. Change it in the app on this PC.',
   autoDecisions: 'Automatic decision cards: when an agent ends its turn asking you something without a decision card, the board makes a decision card from that question.',
   planNotify: 'When you change a goal lane, notify its manager session (next: with the next message, now: right away, off: never).',
@@ -94,6 +97,7 @@ const LABEL_KO = {
   usageProbeMin: '사용량 직접 묻기 간격(분): 마지막 값이 이보다 오래되면 다시 묻습니다.',
   voiceModel: '음성 입력 모델(로컬 엔진): auto는 메모리가 넉넉한 GPU면 2B, 아니면 Nano를 씁니다.',
   voiceLanguage: '음성 입력 언어: auto는 알아서 찾습니다(한국어·영어 섞어 말하기 포함). 짧은 말이 다른 언어로 나오면 하나를 고르세요.',
+  voiceTerms: '음성 다듬기의 맞는 이름: 다듬기가 써야 할 맞는 표기(한 줄에 하나 또는 쉼표로). 글 토막과 함께 보내는 문맥 맨 앞에 듭니다.',
   voiceFix: '음성 글 다듬기(Claude Haiku): 확정된 글(소리는 아님)을 Anthropic API로 보내 이름·제품·코드 식별자·명령의 표기를 바로잡습니다. ANTHROPIC_API_KEY가 필요합니다. 이 PC의 창에서만 바꿉니다.',
   autoDecisions: '자동 결정 카드: 에이전트가 결정 카드 없이 사람에게 묻는 글로 턴을 끝내면 보드가 그 질문으로 결정 카드를 만듭니다.',
   planNotify: '목표 레인을 사람이 바꾸면 그 레인의 관리자 세션에 알립니다 (next: 다음 메시지와 함께, now: 곧바로, off: 알리지 않음).',

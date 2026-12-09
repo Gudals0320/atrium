@@ -4,7 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { VoiceFixer, fixGuard, changedWords, extractTerms, contextText, buildRequest, cleanOutput, VOICE_FIX_MODEL, VOICE_FIX_SYSTEM } from '../src/voice-fix.mjs';
+import { VoiceFixer, fixGuard, changedWords, extractTerms, contextText, buildRequest, cleanOutput, VOICE_FIX_MODEL, VOICE_FIX_SYSTEM, CONTEXT_MAX_CHARS, parseNames, claudeModelName, boardVocab, FixUsage, monthOf, VOICE_FIX_PRICE_CHECKED } from '../src/voice-fix.mjs';
+import { HARNESSES } from '../src/launchers.mjs';
+import { normalizePatch } from '../src/settings.mjs';
+import { priceOf } from '../src/sdk-cost.mjs';
 import { VoiceRelay, fixContextHint, fixLogPart } from '../src/voice.mjs';
 import { SETTINGS, touchesVoiceFix } from '../src/settings.mjs';
 import { until } from './wait.mjs';
@@ -68,7 +71,84 @@ test('용어 뽑기: 대문자·숫자·기호가 든 낱말을 앞에, 흔한 �
   for (const w of ['PyTorch', 'CUDA', 'check-public', 'renderer.tsx']) assert.ok(t.includes(w), w);
   for (const w of ['the', 'and', 'run', 'Use']) assert.ok(!t.includes(w), w);
   assert.equal(contextText(null), '');
-  assert.ok(contextText({ terms: Array.from({ length: 400 }, (_, i) => 'Term' + i) }).length <= 900, '문맥은 짧게');
+  assert.ok(contextText({ terms: Array.from({ length: 400 }, (_, i) => 'Term' + i) }).length <= CONTEXT_MAX_CHARS, '문맥은 짧게');
+});
+
+test('맞는 이름 칸: 줄·쉼표로 나누고 같은 이름은 한 번, 너무 긴 이름은 버린다. 설정은 꺾쇠·제어 글자를 받지 않는다', () => {
+  assert.deepEqual(parseNames('Soniox\n Oh My OpenAgent , soniox,,\nFable'), ['Soniox', 'Oh My OpenAgent', 'Fable']);
+  assert.deepEqual(parseNames('x'.repeat(61) + ',ok'), ['ok']);
+  assert.deepEqual(parseNames(''), []);
+  assert.equal(SETTINGS.voiceTerms.default, '');
+  assert.equal(normalizePatch({ voiceTerms: 'Soniox\nTailscale' }).voiceTerms, 'Soniox\nTailscale');
+  assert.throws(() => normalizePatch({ voiceTerms: '<context>' }));
+  assert.throws(() => normalizePatch({ voiceTerms: 'a\u0007b' }));
+  assert.throws(() => normalizePatch({ voiceTerms: 'x'.repeat(601) }));
+  assert.equal(touchesVoiceFix({ key: 'voiceTerms', value: 'x' }), false, '맞는 이름은 휴대폰도 바꾼다(글을 밖으로 내보내는 스위치가 아님)');
+});
+
+test('판 어휘: 하네스 종류·긴 이름·런처·모델 이름(Claude ID는 말하는 이름), 셸·명령·경로는 빼고 같은 이름은 한 번', () => {
+  assert.equal(claudeModelName('claude-fable-5-2'), 'Claude Fable 5.2');
+  assert.equal(claudeModelName('claude-opus-5-5[1m]'), 'Claude Opus 5.5');
+  assert.equal(claudeModelName('gpt-6-astra'), null);
+  const v = boardVocab({ harnesses: HARNESSES, launchers: [
+    { name: 'My Shell', harness: 'shell' }, { name: 'Opus worker', harness: 'claude', model: 'claude-opus-5-5' },
+    { name: 'Codex', harness: 'codex', model: 'gpt-6-astra' }, { name: 'gw', harness: 'claude', model: 'C:/secret/path' },
+  ] });
+  for (const n of ['Atrium', 'Claude Code', 'Codex', 'Oh My OpenAgent', 'OmO', 'Antigravity', 'DeepSeek', 'Claude Fable 5.2', 'Claude Haiku 5.5', 'Opus worker', 'gpt-6-astra']) assert.ok(v.includes(n), n + ' in ' + v.join(','));
+  for (const n of ['Shell', 'Command', 'My Shell', 'C:/secret/path', 'sonnet']) assert.ok(!v.includes(n), n);
+  assert.equal(new Set(v.map((x) => x.toLowerCase())).size, v.length);
+});
+
+test('문맥 우선순위: 맞는 이름 > 판 어휘 > 받는 세션 > 다른 세션, 넘치면 뒤에서 낱개로 버린다(이름을 자르지 않는다)', () => {
+  const ctx = { names: ['Soniox'], board: ['Claude Fable 5.2', 'soniox'], session: 'voice-terms', workspace: 'atrium', terms: ['useEffect'], others: Array.from({ length: 300 }, (_, i) => 'other-session-' + i) };
+  const t = contextText(ctx);
+  const lines = t.split('\n');
+  assert.match(lines[0], /^맞는 표기: Soniox$/);
+  assert.match(lines[1], /^판이 아는 이름[^:]*: Claude Fable 5\.2$/, '같은 이름은 앞 줄에만');
+  assert.ok(lines.indexOf('세션 이름: voice-terms') > 1);
+  assert.ok(t.length <= CONTEXT_MAX_CHARS);
+  const last = lines[lines.length - 1];
+  assert.ok(last.startsWith('다른 세션·워크스페이스: '));
+  for (const n of last.split(': ')[1].split(', ')) assert.match(n, /^other-session-\d+$/, '잘린 이름 없음');
+  // 맞는 이름이 넘치도록 길어도 판 어휘보다 앞
+  const many = contextText({ names: Array.from({ length: 40 }, (_, i) => 'Name' + i), board: ['Codex'] });
+  assert.ok(many.startsWith('맞는 표기: Name0'));
+  const en = contextText({ names: ['Soniox'], board: ['Codex'], others: ['s2'] }, 'en');
+  assert.match(en, /^Correct spellings: Soniox\nNames the board knows[^:]*: Codex\nOther sessions and workspaces: s2$/);
+});
+
+test('이번 달 사용량: 토큰만 달마다 모으고 최근 3달만 둔다. 금액은 Haiku 5.5 가격표 추정', () => {
+  let meta = null;
+  let now = new Date(2026, 10, 30, 12).getTime(); // 2026-11
+  const u = new FixUsage({ get: () => meta, set: (d) => { meta = d; }, now: () => now });
+  u.add({ in: 1000, out: 30 }); u.add({ in: 0, out: 0 }); u.add(null);
+  now = new Date(2026, 11, 2, 9).getTime(); // 2026-12
+  u.add({ in: 1_000_000, out: 100_000 }); u.add({ in: 1065, out: 31 });
+  const v = u.view();
+  assert.equal(v.month, '2026-12'); assert.equal(v.n, 2); assert.equal(v.in, 1_001_065); assert.equal(v.out, 100_031);
+  assert.ok(Math.abs(v.usd - (1_001_065 * 0.1 + 100_031 * 0.5) / 1e6) < 1e-6, String(v.usd));
+  assert.deepEqual({ month: v.prev.month, n: v.prev.n, in: v.prev.in, out: v.prev.out }, { month: '2026-11', n: 1, in: 1000, out: 30 });
+  assert.equal(v.estimate, true); assert.equal(v.priceChecked, VOICE_FIX_PRICE_CHECKED);
+  assert.deepEqual(priceOf('claude-haiku-5-5').slice(0, 1).concat(priceOf('claude-haiku-5-5')[4]), [0.1, 0.5], '확인한 Haiku 5.5 가격(입력·출력)');
+  for (const m of ['2026-08', '2026-09', '2026-10']) meta[m] = { n: 1, in: 1, out: 1 };
+  u.add({ in: 1, out: 1 });
+  assert.deepEqual(Object.keys(meta).sort(), ['2026-10', '2026-11', '2026-12']);
+  assert.equal(monthOf(new Date(2027, 0, 1).getTime()), '2027-01');
+  meta = null; now = new Date(2027, 0, 5).getTime();
+  assert.deepEqual({ n: u.view().n, prev: u.view().prev }, { n: 0, prev: null });
+});
+
+test('사용량 알림: 과금된 호출(같음·거부 포함)만 onUsage로 센다. 실패한 http는 세지 않는다', async () => {
+  const seen = [];
+  let mode = 'same';
+  const api = await fakeApi(async (body) => mode === 'http' ? { status: 500, json: {} } : say(inputOf(body)));
+  try {
+    const f = new VoiceFixer({ enabled: () => true, key: async () => KEY, url: api.url, onUsage: (t) => seen.push(t) });
+    assert.equal((await f.fix('그대로 두는 글')).status, 'same');
+    mode = 'http';
+    assert.equal((await f.fix('실패')).status, 'failed');
+    assert.deepEqual(seen, [{ in: 900, out: 20 }]);
+  } finally { await api.close(); }
 });
 
 test('막이: 용어 고침은 받고, 한글 문장 고침·지움·덧붙임은 그 덩어리만 원문으로, 다 버려지면 rejected', () => {

@@ -67,6 +67,9 @@ export const SETTINGS = {
   voiceLanguage: { type: 'choice', default: 'auto', options: VOICE_LANGUAGES, label: L('voiceLanguage') },
   // 음성 받아쓰기 다듬기(voice-fix.mjs): 켜면 확정 글을 Claude Haiku(Anthropic API 키)가 다듬는다. 글이 PC 밖으로 나가므로 기본 끔, 이 PC의 창만 바꾼다(backend.mjs settings.set)
   voiceFix: { type: 'boolean', default: false, label: L('voiceFix') },
+  // 다듬기의 맞는 이름(voice-fix.mjs parseNames): 맞는 표기만 한 줄에 하나 또는 쉼표로. 틀린 표기 목록이 아니다. 다듬기 문맥 맨 앞에 든다.
+  //   나가는 글의 내용만 바꾸고 글을 밖으로 내보내는 스위치(voiceFix)는 아니라 휴대폰·웹도 바꿀 수 있다. 줄바꿈 말고는 제어 글자와 꺾쇠를 받지 않는다
+  voiceTerms: { type: 'string', default: '', max: 600, pattern: /^[^\x00-\x09\x0b-\x1f\x7f<>]*$/, hint: H('voiceTerms'), label: L('voiceTerms') },
   // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)
   autoDecisions: { type: 'boolean', default: true, label: L('autoDecisions') },

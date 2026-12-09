@@ -77,6 +77,8 @@ export const ITEMS = [
   { id: 'voiceModel', page: 'voice', name: 'voiceSet.modelName', hint: 'voiceSet.modelHint' },
   { id: 'voiceLanguage', page: 'voice', name: 'voiceSet.langName', hint: 'voiceSet.langHint' },
   { id: 'voiceFix', page: 'voice', name: 'voiceSet.fixName', hint: 'voiceSet.fixHint' },
+  { id: 'voiceTerms', page: 'voice', name: 'voiceSet.namesName', hint: 'voiceSet.namesNote' },
+  { id: 'voiceFixUsage', page: 'voice', name: 'voiceSet.usageName', hint: 'voiceSet.usageHint' },
   { id: 'keys', page: 'keys', name: 'p444.page', hint: 'p444.searchHint' }, // P444
   { id: 'devices', page: 'devices', name: 'webDevices.tab', hint: 'setNav.hint.devices' },
   { id: 'terminal', page: 'terminal', name: 'terminalMove.tab', hint: 'setNav.hint.terminal' },

@@ -12,7 +12,8 @@ import { ApiServer } from './api.mjs';
 import { VoiceRelay } from './voice.mjs'; // P165
 import { VoiceEngine } from './voice-engine.mjs'; // 음성 입력 로컬 엔진(Cohere Transcribe 2)
 import { VoiceInstall } from './voice-install.mjs';
-import { VoiceFixer, VOICE_FIX_KEY, extractTerms } from './voice-fix.mjs'; // 음성 받아쓰기 다듬기(Claude Haiku, 설정 voiceFix)
+import { VoiceFixer, VOICE_FIX_KEY, extractTerms, parseNames, boardVocab, FixUsage, VOICE_FIX_USAGE_META } from './voice-fix.mjs';
+import { HARNESSES } from './launchers.mjs'; // 다듬기 문맥의 판 어휘(하네스 종류 이름·모델) // 음성 받아쓰기 다듬기(Claude Haiku, 설정 voiceFix)
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
 import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
@@ -160,6 +161,8 @@ export function spawnPlanOf(b, p) {
   return { kind, flavor: null, launcher: null, command: '', model: p.model || null, effort: p.effort || null, permissionMode: p.permissionMode || 'manual', extraArgs: [], env: null, gateway: null, args: Array.isArray(p.args) ? p.args.map(String) : splitArgs(p.args), startCommand: null };
 }
 
+const VOICE_VOCAB_TTL_MS = 30 * 1000; // 다듬기 문맥의 판 어휘·다른 세션 이름 캐시(녹음마다 다시 모으지 않는다)
+
 export class Backend {
   constructor(cfg) {
     this.cfg = cfg;
@@ -249,7 +252,10 @@ export class Backend {
     // 다듬기: 설정 voiceFix를 켜고 ANTHROPIC_API_KEY(보관함 → 판 환경)가 있을 때만. 개발용 판만 ATRIUM_VOICE_FIX_URL(가짜 API)
     const fixUrl = cfg.profile === 'dev' && process.env.ATRIUM_VOICE_FIX_URL ? process.env.ATRIUM_VOICE_FIX_URL : undefined;
     const fixWait = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FIX_WAIT_MS) : NaN; // 개발용 판만: 시험용 기다림 상한
-    this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage });
+    // 이번 달 다듬기 사용량(토큰만, 글은 없음): 판 기록 meta, 설정 › 음성이 보인다
+    this.voiceFixUsage = new FixUsage({ get: () => this.store.getMeta(VOICE_FIX_USAGE_META), set: (d) => this.store.setMeta(VOICE_FIX_USAGE_META, d) });
+    this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage,
+      onUsage: (t) => { try { this.voiceFixUsage.add(t); } catch (e) { this.log('voice fix: usage not saved (' + (e.code || 'error') + ')'); } this.voiceStatusChanged(); } });
     this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
@@ -1837,17 +1843,34 @@ export class Backend {
   // 음성 엔진: 설치 상태 + 엔진 상태(설정 › 음성, 휴대폰 마이크 안내)
   async voiceStatus() { return { ...(await this.voiceInstall.status()), engine: this.voiceEngine.status(), fix: await this.voiceFixStatus() }; }
   // 다듬기 상태(창·휴대폰): 켬, 키가 있는지(값은 없다), 모델
-  async voiceFixStatus() { const f = this.voiceFixer; return f ? { enabled: f.on(), key: await f.hasKey(), model: f.model } : null; }
-  // 다듬기 문맥: 받는 세션(창이 voice.start에 실은 sessionId·이름)의 이름·워크스페이스·폴더와 최근 지시·답에서 뽑은 용어. 없으면 null
+  async voiceFixStatus() { const f = this.voiceFixer; if (!f) return null; let usage = null; try { usage = this.voiceFixUsage.view(); } catch {} return { enabled: f.on(), key: await f.hasKey(), model: f.model, usage }; }
+  // 다듬기 문맥(voice-fix.mjs contextText가 우선순위대로 자른다):
+  //   names: 설정 › 음성의 맞는 이름(voiceTerms), board: 판 고정 어휘(하네스 종류·런처·모델 이름), 받는 세션(창이 voice.start에 실은 sessionId·이름)의
+  //   이름·워크스페이스·폴더와 최근 지시·답에서 뽑은 용어, others: 판의 다른 세션·워크스페이스 이름. 이름만 넣고 비밀·경로·대화 전문은 넣지 않는다.
+  //   판 어휘와 다른 세션 이름은 짧게(VOICE_VOCAB_TTL_MS) 캐시한다. 받는 세션을 모르면 그 칸만 빈다
   voiceFixContext(hint) {
-    if (!hint) return null;
-    let s = hint.sessionId ? this.sessions.get(hint.sessionId) : null;
-    if (!s) for (const n of hint.names || []) { for (const x of this.sessions.values()) if (x.name === n) { s = x; break; } if (s) break; }
-    if (!s) return null;
+    const set = this.features && this.features.settings ? this.features.settings.get() : {};
+    const names = parseNames(set.voiceTerms);
+    const vocab = this.voiceVocab();
+    let s = hint && hint.sessionId ? this.sessions.get(hint.sessionId) : null;
+    if (!s && hint) for (const n of hint.names || []) { for (const x of this.sessions.values()) if (x.name === n) { s = x; break; } if (s) break; }
+    const base = { names, board: vocab.board, others: vocab.others };
+    if (!s) return base;
     let ws = null; try { ws = s.workspaceKey ? this.store.getWorkspace(s.workspaceKey) : null; } catch {}
     const rt = s.rt || {};
     const folder = s.cwd ? path.basename(String(s.cwd)) : null;
-    return { session: s.name || null, workspace: (ws && ws.name) || null, folder, terms: extractTerms([s.name, ws && ws.name, folder, rt.lastPrompt, rt.lastAnswer], 40) };
+    return { ...base, session: s.name || null, workspace: (ws && ws.name) || null, folder, terms: extractTerms([s.name, ws && ws.name, folder, rt.lastPrompt, rt.lastAnswer], 40) };
+  }
+  // 판 어휘 캐시: { at, board, others }. 세션 이름은 최근 손댄 순
+  voiceVocab() {
+    const c = this._voiceVocab;
+    if (c && Date.now() - c.at < VOICE_VOCAB_TTL_MS) return c;
+    let launchers = []; try { launchers = this.features && this.features.launchers ? this.features.launchers.data().items : []; } catch {}
+    const board = boardVocab({ harnesses: HARNESSES, launchers });
+    const ss = [...this.sessions.values()].sort((a, b) => (b.touchedAt || b.createdAt || 0) - (a.touchedAt || a.createdAt || 0));
+    let wss = []; try { wss = this.store.workspaces(); } catch {}
+    const others = [...wss.map((w) => w.name), ...ss.map((x) => x.name)].filter((n) => n && String(n).length <= 60);
+    return (this._voiceVocab = { at: Date.now(), board, others });
   }
   voiceStatusChanged() {
     clearTimeout(this.voiceStatusTimer);

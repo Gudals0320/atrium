@@ -1,7 +1,7 @@
 // 음성 다듬기 반영(lib/voice-fix.js). 불변식: 사람이 고친 토막은 덮지 않는다, 되돌리기는 그대로인 낱말만, 들은 글 자리(reg)는 다듬기 뒤에도 맞다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shiftSpans, editSpans, addSeg, applyFix, undoFixes, pruneSpans, regAfterFix, fixPairs, fixSummary, SEG_KEEP_MS } from '../src/renderer/lib/voice-fix.js';
+import { shiftSpans, editSpans, addSeg, applyFix, undoFixes, pruneSpans, regAfterFix, fixPairs, fixSummary, SEG_KEEP_MS, namesCount, fmtUsd, NAMES_MAX } from '../src/renderer/lib/voice-fix.js';
 import { voiceStart, voiceApply, voiceEdit } from '../src/renderer/lib/voice-text.js';
 
 test('들은 토막을 넣고 다듬기를 그대로인 토막에만 반영한다', () => {
@@ -82,4 +82,19 @@ test('알림 글: 바뀐 낱말 짝', () => {
   assert.equal(fixSummary(fixPairs('클라우드 코드에서', 'Claude Code에서')), '클라우드 → Claude, 코드에서 → Code에서');
   assert.ok(fixSummary([{ from: 'x'.repeat(200), to: 'y' }]).length <= 80);
   assert.ok(voiceEdit);
+});
+
+test('맞는 이름 칸: 이름 수는 줄·쉼표로 나눠 같은 이름을 한 번 센다. 상한은 백엔드와 같다', () => {
+  assert.equal(namesCount('Soniox\n tailscale , Soniox,,\n'), 2);
+  assert.equal(namesCount(''), 0);
+  assert.equal(NAMES_MAX, 600);
+});
+
+test('추정 금액 글: 0, 1센트 아래 네 자리, 그 위 두 자리, 모르면 ?', () => {
+  assert.equal(fmtUsd(0), '$0');
+  assert.equal(fmtUsd(0.00012), '$0.0001');
+  assert.equal(fmtUsd(0.00001), '$<0.0001');
+  assert.equal(fmtUsd(0.0345), '$0.03');
+  assert.equal(fmtUsd(1.5), '$1.50');
+  assert.equal(fmtUsd(null), '$?');
 });

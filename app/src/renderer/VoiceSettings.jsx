@@ -2,6 +2,8 @@
 //   설치는 이 PC의 창에서 누를 때만(휴대폰·웹은 상태만 본다). 받을 크기를 먼저 보이고, 진행·취소·실패를 보인다(backend voice-install.mjs).
 //   엔진 상태(쉼·불러오는 중·준비됨)는 voice.engine 방송으로 따라간다
 //   다듬기(voiceFix, Claude Haiku): 켜고 끄기는 이 PC의 창만(휴대폰·웹은 상태만), 키(ANTHROPIC_API_KEY)가 없으면 켤 수 없다(이미 켜져 있으면 끄기는 된다)
+//   맞는 이름(voiceTerms): 다듬기가 쓸 맞는 표기(한 줄에 하나 또는 쉼표). 나가는 글의 내용만 바꾸므로 휴대폰·웹도 고친다. 저장 단추로 판 설정에 둔다
+//   이번 달: 다듬기 횟수·입력/출력 토큰·추정 금액(voice.status fix.usage, 백엔드 voice-fix.mjs FixUsage). 지난달 값이 있으면 함께
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
@@ -9,6 +11,7 @@ import { useT, errText } from './lib/i18n.js';
 import { isWeb } from './web.js';
 import { SetRow, SetNote, Toggle } from './Settings.jsx';
 import { fmtGB, voiceStateKey } from './lib/voice-engine-view.js';
+import { fmtUsd, namesCount, NAMES_MAX } from './lib/voice-fix.js';
 
 const MODELS = ['auto', '2b', 'nano'];
 const LANGS = ['auto', 'ko', 'en', 'ja', 'zh', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'vi', 'ar', 'el'];
@@ -18,6 +21,7 @@ export function VoiceTab({ settings }) {
   const [st, setSt] = useState(null);
   const [pick, setPick] = useState(null); // 설치할 모델(처음은 판이 권하는 것)
   const [sure, setSure] = useState(false);
+  const [names, setNames] = useState(null); // 맞는 이름 칸의 고치는 중 값(null = 저장된 값)
   const load = () => api.call('voice.status', {}).then(setSt).catch((e) => toast(t('voiceSet.failed', { error: errText(e) }), 'error'));
   useEffect(() => {
     load();
@@ -92,6 +96,18 @@ export function VoiceTab({ settings }) {
           <SetRow id="voiceFix" role="voice-fix" name={t('voiceSet.fixName')} hint={isWeb ? t('voiceSet.fixPcOnly') : !fx.key ? t('voiceSet.fixNoKey') : t('voiceSet.fixHint')} info={t('voiceSet.fixNote')}>
             <span data-role="voice-fix-state" data-on={on ? '1' : '0'} data-key={fx.key ? '1' : '0'}><Toggle checked={on} disabled={cant} field="setting-voiceFix" onChange={(v) => set('voiceFix', v)} /></span>
           </SetRow>
+          <SetRow as="div" id="voiceTerms" role="voice-terms" name={t('voiceSet.namesName')} hint={t('voiceSet.namesHint', { n: namesCount(names ?? settings.voiceTerms) })} info={t('voiceSet.namesNote')}>
+            <textarea className="mt-set-text mono" rows={3} data-field="setting-voiceTerms" maxLength={NAMES_MAX} spellCheck={false} placeholder={t('voiceSet.namesPh')}
+              value={names ?? (settings.voiceTerms || '')} onChange={(e) => setNames(e.target.value)} />
+            <button type="button" className="mt-btn small" data-action="voice-terms-save" disabled={names == null || names === (settings.voiceTerms || '')}
+              onClick={async () => { try { await api.call('settings.set', { key: 'voiceTerms', value: names }); setNames(null); toast(t('voiceSet.namesSaved')); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); } }}>{t('voiceSet.namesSave')}</button>
+          </SetRow>
+          {fx.usage && (
+            <SetRow as="div" id="voiceFixUsage" role="voice-fix-usage" name={t('voiceSet.usageName')} hint={t('voiceSet.usageHint', { date: fx.usage.priceChecked || '' })}>
+              <span data-role="voice-fix-usage-now" data-n={fx.usage.n}>{t('voiceSet.usageLine', { n: fx.usage.n, in: (fx.usage.in || 0).toLocaleString(), out: (fx.usage.out || 0).toLocaleString(), usd: fmtUsd(fx.usage.usd) })}</span>
+              {fx.usage.prev && <span className="dim" data-role="voice-fix-usage-prev">{' · ' + t('voiceSet.usagePrev', { n: fx.usage.prev.n, usd: fmtUsd(fx.usage.prev.usd) })}</span>}
+            </SetRow>
+          )}
         </>;
       })()}
       <SetNote>{t('voiceSet.privacy')}</SetNote>
