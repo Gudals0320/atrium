@@ -4,7 +4,8 @@
 // - 보는 것: 파일별·합계 크기 예산, .atrium/ 안의 허락한 꼴(git 안의 마크다운만: .atrium/.gitignore로 뺀 런타임 폴더는 보지 않는다),
 //   PLAN의 세 절(지금 / 다음 / 열린 결정), PLAN에 남은 끝남 표시, BRIEF 정한 것 표 행 길이, HEAD보다 커졌는지(git diff만 읽어서),
 //   topics/ 주제 정본: 파일당 상한(합계 밖), 공통 꼴(# 제목, 관할: 줄, 세 절), ARCH.md 링크가 없는 주제(orphan_topic),
-//   깨졌거나 know.json이 걷은·대체한 것을 가리키는 근거 포인터(stale_pointer), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence).
+//   깨졌거나 know.json이 걷은·대체한 것을 가리키는 근거 포인터(stale_pointer), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence),
+//   k19: .atrium/know.json 선언 자체(bad_know_json, know_entry_dropped, now_pointer_private, now_pointer_stale).
 // - 어겨도 막지 않는다. 판이 지휘 세션의 다음 지시나 done 알림에 한 줄 경고를 붙인다(doc-watch.mjs).
 // - 문서 자리가 따로 받은 git 저장소(.atrium/.git)면 그 안의 파일 목록과 HEAD는 그 저장소에서 읽는다.
 // - .atrium/은 늦게 만든다(첫 위임 때, 사람이 켤 때). 정본 문서·설정은 git으로 추적하고, 판이 실행 중에 쓰는 런타임 폴더
@@ -15,6 +16,7 @@ import { execFile } from 'node:child_process';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
 import { parsePointer, pointerTokens, isPointerShape, normalizeRetired, normalizeSuperseded } from './know-text.mjs';
+import { knowJsonOf } from './know-sources.mjs'; // k19: know-core와 같은 읽기(없음과 깨짐을 가른다)
 
 // P420: 글은 받는 쪽 언어로(texts/docs.mjs). 내보내는 함수의 lang 기본값 'ko'는 이 파일 밖 부르는 곳(scripts/check-docs.mjs, 옛 시험)이 그대로 한국어를 받게 한다
 const t = makeT(TEXTS, 'docs');
@@ -206,7 +208,10 @@ export async function checkDocs(root, { config: given = null, lang = 'ko' } = {}
   }
 
   // 7. topics/ 주제 정본(K1)
-  await checkTopics(root, config, place, res, P);
+  const decl = knowDecl(root);
+  await checkTopics(root, config, place, res, P, decl);
+  // 8. know.json 선언(k19)
+  await checkKnowDecl(root, config, place, decl, P);
   return res;
 }
 
@@ -264,11 +269,14 @@ function pointerOf(s0) {
   return looks ? { path: rel, a: p.a, b: p.b } : null;
 }
 const overlaps = (p, q) => !!p && p.type === 'file' && p.path === q.path && (p.a == null || q.a == null || (p.a <= q.b && q.a <= p.b));
-// know.json의 선언 → { retired, superseded }(know-text.mjs와 같은 꼴로 읽는다)
+// know.json의 선언 → { retired, superseded }(know-text.mjs와 같은 꼴로 읽는다).
+// k19(#22 M4): bad(깨졌으면 오류 위치)와 dropped(꼴이 틀려 버린 항목 [{ list, index, id, why }])도 돌려준다(checkKnowDecl)
 function knowDecl(root) {
-  const j = readJson(path.join(root, ATRIUM_DIR, 'know.json'));
-  const ok = j && !j.__bad ? j : {};
-  return { retired: normalizeRetired(ok.retired), superseded: normalizeSuperseded(ok.superseded) };
+  const { json: j, bad } = knowJsonOf(root);
+  const ok = j && typeof j === 'object' ? j : {};
+  const dropped = [];
+  const drop = (list) => (d) => dropped.push({ list, ...d });
+  return { retired: normalizeRetired(ok.retired, drop('retired')), superseded: normalizeSuperseded(ok.superseded, drop('superseded')), bad, dropped };
 }
 // 이 포인터를 know.json이 걷었거나(경로 조각이 retired 이름) 대체했다고(superseded old) 선언했는가 → 'retired' | 'superseded' | null
 function declaredOf(decl, ptr) {
@@ -301,11 +309,10 @@ function gitIn(cwd, args, input, timeout = 8000) {
 }
 const lineCount = (text) => { const ls = norm(text).split('\n'); return ls.length && ls[ls.length - 1] === '' ? ls.length - 1 : ls.length; };
 
-async function checkTopics(root, config, place, res, P) {
+async function checkTopics(root, config, place, res, P, decl) {
   const topics = topicFiles(place.docsAbs);
   const shown = (f) => config.dir + '/' + f;
   const name = (f) => f.slice(TOPICS_DIR.length + 1);
-  const decl = knowDecl(root);
   // ARCH.md의 링크(라우팅 표 또는 어디든) → .atrium/ 기준 상대 경로
   const arch = readText(path.join(place.docsAbs, 'ARCH.md')) || '';
   const linked = new Set();
@@ -392,6 +399,32 @@ export async function uncoveredPaths(root, cov = {}) {
   const files = listFiles(root).files.filter((f) => f.kind === 'code' && f.tracked && !f.rel.startsWith(ATRIUM_DIR + '/') && inScope(f.rel)).map((f) => f.rel);
   if (!files.length) return { total: 0, uncovered: [] };
   return { total: files.length, uncovered: route({ root }, { targets: files }).unmatched };
+}
+
+// ---------- k19(#22 M4): know.json 선언 점검 ----------
+// 깨진 파일은 선언을 통째로 끄고(know-core configOf가 빈 목록), 꼴이 틀린 항목은 말없이 버려진다. nowPointer("대체됨, 지금은 여기")는
+// 모든 클론에서 열려야 하는 자리라 git이 무시하는 경로(.atrium/private 등)를 가리키면 알린다(D8). 문서 자리가 따로 받은 비공개 저장소면 알리지 않는다.
+// 막지 않는다. 코드마다 건수와 첫 표본 하나로 한 줄
+async function checkKnowDecl(root, config, place, decl, P) {
+  const file = config.dir + '/know.json';
+  if (decl.bad) { P('bad_know_json', file, 'badKnowJson', { file, err: decl.bad }); return; }
+  const d0 = decl.dropped[0];
+  if (d0) P('know_entry_dropped', file, 'knowEntryDropped', { file, n: decl.dropped.length, sample: d0.id || (d0.index == null ? d0.list : `${d0.list}[${d0.index}]`), why: d0.why });
+  const ptrs = [];
+  for (const [i, e] of decl.superseded.entries()) {
+    const p = e.nowPointer && isPointerShape(e.nowPointer) ? parsePointer(e.nowPointer) : null;
+    if (p && p.type === 'file') ptrs.push({ id: e.id || `superseded#${i + 1}`, raw: e.nowPointer, p: { ...p, path: p.path.replace(/^\.\//, '') } });
+  }
+  if (!ptrs.length) return;
+  const ignored = await ignoredSet(root, [...new Set(ptrs.map((x) => x.p.path.replace(/\/$/, '')))]);
+  const priv = []; const stale = [];
+  for (const x of ptrs) {
+    if (ignored.has(x.p.path.replace(/\/$/, ''))) { if (!place.privateRepo) priv.push(x); continue; }
+    const why = pointerProblem(root, x.p);
+    if (why) stale.push({ ...x, why });
+  }
+  if (priv.length) P('now_pointer_private', file, 'nowPointerPrivate', { file, n: priv.length, sample: priv[0].id, ptr: priv[0].raw });
+  if (stale.length) P('now_pointer_stale', file, 'nowPointerStale', { file, n: stale.length, sample: stale[0].id, ptr: stale[0].raw, why: stale[0].why });
 }
 
 // 포인터 하나 → 'missing' | 'range' | null

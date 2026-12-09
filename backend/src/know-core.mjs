@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KnowIndex, boardRowsOf, boardRowText } from './store-know.mjs';
-import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, dbLabels, gitOut, readKnowJson } from './know-sources.mjs';
+import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, dbLabels, gitOut, knowJsonOf } from './know-sources.mjs';
 import { mdChunks, commentChunks, unitsIn, lex, ftsExpr, shortTerms, sectionExcerpt, maskLine, parsePointer, parseWhen, normalizeRetired, retiredFlags, normalizeSuperseded, supersededOf, supersededLine, redact,
   normLines, copyReason, NO_CUT, OPEN_LINES_MAX, KNOW_K_DEFAULT, KNOW_K_MAX, KNOW_KINDS, ALSO_MAX, dayOf, minuteOf, parseUnit,
   TOPIC_PATH, topicPointers, pointerResolver, parseTopic, parseRouteTable, globMatch, EXCERPT_MAX } from './know-text.mjs';
@@ -171,10 +171,11 @@ export function cutoffOf(before, root, lang = 'ko') {
   }
   throw kerr('bad_request', T(lang, 'errBefore', { before }));
 }
-// 저장소의 선언(.atrium/know.json, git 밖): retired(걷어낸 기능), superseded(대체된 결정). 없거나 깨졌으면 둘 다 빈 목록
+// 저장소의 선언(.atrium/know.json, git으로 추적하는 정본): retired(걷어낸 기능), superseded(대체된 결정). 없거나 깨졌으면 둘 다 빈 목록.
+// k19(#22 M4): 깨졌으면 bad에 오류 위치(runOp가 출력 끝에 경고 한 줄, atrium docs는 bad_know_json)
 export function configOf(root) {
-  const j = readKnowJson(root);
-  return { retired: normalizeRetired(j && j.retired), superseded: normalizeSuperseded(j && j.superseded) };
+  const { json: j, bad } = knowJsonOf(root);
+  return { retired: normalizeRetired(j && j.retired), superseded: normalizeSuperseded(j && j.superseded), bad };
 }
 // 결과의 상태 칸: 대체 선언에 맞으면 { state: 'superseded', now, pointer, id, since, scope, more }, 아니면 null
 const statusOf = (list) => (list.length ? { state: 'superseded', ...list[0], ...(list.length > 1 ? { more: list.slice(1) } : {}) } : null);
@@ -571,5 +572,8 @@ export function runOp(op, args = {}) {
   if (op === 'refresh') return refresh(o);
   const res = op === 'search' ? search(o, args) : op === 'open' ? open(o, args) : op === 'unit' ? unit(o, args) : op === 'route' ? route(o, args) : null; // k2: route
   if (!res) throw kerr('bad_request', T(lang, 'errOp', { op }));
+  // k19(#22 M4): know.json이 깨지면 대체·걷어냄 선언이 모두 꺼진다. 조용히 넘어가지 않게 출력 끝에 한 줄
+  const bad = configOf(o.root).bad;
+  if (bad) res.lines = [...(res.lines || []), T(lang, 'knowJsonBad', { err: bad })];
   return { ...format(res, !!args.json, lang), result: res };
 }

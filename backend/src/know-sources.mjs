@@ -66,8 +66,12 @@ const docRank = (rel) => (/^(?:readme|claude|agents)[^/]*$/i.test(rel) ? 0 : /^(
 // P408: 새 리포는 판이 만든 빈 첫 커밋 뒤 한동안 거의 모든 파일이 추적되지 않는다(첫 물음이 빈 색인을 찾았다). 그래서 git이 무시하지 않는 파일은
 // 추적 여부와 상관없이 같은 규칙(글·코드 주석)으로 넣는다. tracked는 git 이력 날짜를 쓸지만 가른다
 // k2: 저장소의 know 선언(.atrium/know.json). 없거나 깨졌으면 null
-export function readKnowJson(root) {
-  try { return JSON.parse(fs.readFileSync(path.join(root, '.atrium', 'know.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { return null; }
+export const readKnowJson = (root) => knowJsonOf(root).json;
+// k19(#22 M4): 없음과 깨짐을 가른다 → { json, bad }(bad: 깨졌으면 오류 위치 'line 3 column 5'·'position 40'·'unreadable', 아니면 null).
+//   파싱 오류 글 전체는 파일 내용 조각(한국어 포함)을 싣기도 해서 위치만 남긴다
+export function knowJsonOf(root) {
+  let text; try { text = fs.readFileSync(path.join(root, '.atrium', 'know.json'), 'utf8'); } catch { return { json: null, bad: null }; }
+  try { return { json: JSON.parse(text.replace(/^\uFEFF/, '')), bad: null }; } catch (e) { return { json: null, bad: (/line \d+ column \d+|position \d+/.exec(e.message) || ['unreadable'])[0] }; }
 }
 // k2: 색인에서 뺄 경로 판정(루트 .ignore + know.json "ignore") → (rel, isDir) → boolean
 export function ignoreOf(root, j = readKnowJson(root)) {

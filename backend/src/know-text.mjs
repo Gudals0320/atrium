@@ -368,12 +368,14 @@ export const minuteOf = (ms) => { const d = new Date(ms); return `${dayOf(ms)} $
 
 // ---------- 걷어낸 기능(.atrium/know.json의 retired) ----------
 // 항목: { name, aliases?: [], exclude?: [], date: 'YYYY-MM-DD…', pointer?: '…' } → { name, terms, exclude, at, pointer }
-export function normalizeRetired(list) {
+// k19(#22 M4): onDrop({ index, id, why })는 버린 항목마다 불린다(doc-check know_entry_dropped). 목록이 아니면 index null, why 'not_list'
+export function normalizeRetired(list, onDrop = null) {
   const out = [];
-  for (const r of Array.isArray(list) ? list : []) {
-    if (!r || typeof r.name !== 'string' || !r.name.trim()) continue;
+  if (list != null && !Array.isArray(list) && onDrop) onDrop({ index: null, id: null, why: 'not_list' });
+  for (const [i, r] of (Array.isArray(list) ? list : []).entries()) {
+    if (!r || typeof r.name !== 'string' || !r.name.trim()) { if (onDrop) onDrop({ index: i, id: null, why: 'no_name' }); continue; }
     const at = parseWhen(r.date);
-    if (at == null) continue;
+    if (at == null) { if (onDrop) onDrop({ index: i, id: r.name.trim(), why: 'bad_date' }); continue; }
     const terms = [r.name, ...(Array.isArray(r.aliases) ? r.aliases : [])].map((x) => String(x).trim()).filter(Boolean);
     out.push({ name: r.name.trim(), terms, exclude: (Array.isArray(r.exclude) ? r.exclude : []).map((x) => String(x).toLowerCase()).filter(Boolean), at, date: String(r.date).slice(0, 10), pointer: typeof r.pointer === 'string' ? r.pointer : null });
   }
@@ -440,14 +442,17 @@ export function isPointerShape(s0) {
   if (/^[^:]+\.[A-Za-z0-9]+:[Ll]?\d+(?:-[Ll]?\d+)?$/.test(s)) return true;
   return /^[^:]*\/[^:/]*\.[A-Za-z0-9]+$/.test(s) && !/^[a-z][a-z0-9+.-]*:/i.test(s);
 }
-export function normalizeSuperseded(list) {
+// k19(#22 M4): onDrop은 normalizeRetired와 같다(why: 'no_now' | 'no_old' | 'not_list')
+export function normalizeSuperseded(list, onDrop = null) {
   const out = [];
-  for (const e of Array.isArray(list) ? list : []) {
-    if (!e || typeof e.now !== 'string' || !e.now.trim()) continue;
+  if (list != null && !Array.isArray(list) && onDrop) onDrop({ index: null, id: null, why: 'not_list' });
+  for (const [i, e] of (Array.isArray(list) ? list : []).entries()) {
+    const id = e && e.id != null ? String(e.id) : null;
+    if (!e || typeof e.now !== 'string' || !e.now.trim()) { if (onDrop) onDrop({ index: i, id, why: 'no_now' }); continue; }
     const old = (Array.isArray(e.old) ? e.old : [e.old]).map(oldItem).filter((o) => o && (o.type !== 'pointer' || o.p));
-    if (!old.length) continue;
+    if (!old.length) { if (onDrop) onDrop({ index: i, id, why: 'no_old' }); continue; }
     const since = e.since ? parseWhen(e.since) : null;
-    out.push({ id: e.id != null ? String(e.id) : null, old, now: e.now.trim(), nowPointer: typeof e.nowPointer === 'string' ? e.nowPointer.trim() : null, since, sinceDay: since != null ? String(e.since).slice(0, 10) : null, scope: typeof e.scope === 'string' ? e.scope : null });
+    out.push({ id, old, now: e.now.trim(), nowPointer: typeof e.nowPointer === 'string' ? e.nowPointer.trim() : null, since, sinceDay: since != null ? String(e.since).slice(0, 10) : null, scope: typeof e.scope === 'string' ? e.scope : null });
   }
   return out;
 }

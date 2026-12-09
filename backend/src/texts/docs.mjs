@@ -12,6 +12,9 @@ const TOPIC_MISS_KO = { title: '첫 줄 # 제목 없음', scope: '관할: 줄 �
 const TOPIC_MISS_EN = { title: 'no "# title" first line', scope: 'no Scope: line' };
 const STALE_KO = { missing: '없는 파일', range: '줄 범위 밖', superseded: 'know.json이 대체됨으로 선언', retired: 'know.json이 걷은 기능' };
 const STALE_EN = { missing: 'no such file', range: 'line range past the end', superseded: 'declared superseded in know.json', retired: 'a retired feature in know.json' };
+// k19(#22 M4): know.json 선언을 버린 까닭(know-text normalizeRetired·normalizeSuperseded onDrop)
+const DROP_KO = { not_list: '목록이 아님', no_now: 'now 문장 없음', no_old: '맞출 old 없음', no_name: 'name 없음', bad_date: 'date가 날짜가 아님' };
+const DROP_EN = { not_list: 'not a list', no_now: 'no now sentence', no_old: 'no usable old', no_name: 'no name', bad_date: 'date is not a date' };
 
 export const TEXTS = {
   en: {
@@ -49,6 +52,15 @@ export const TEXTS = {
     'p.lostEvidence.short': ({ name, n }) => `topic ${name}: ${n} pointer(s) lost`,
     'p.uncoveredPaths': ({ n, total, sample }) => `${n} of ${total} source files fall under no topic's scope (e.g. ${[].concat(sample || []).join(', ')}). Add them to a topic's Scope: line or the ARCH routing table (.atrium/docs.json coverage.dirs narrows the folders checked)`,
     'p.uncoveredPaths.short': ({ n }) => `${n} source file(s) under no topic`,
+    // k19(#22 M4): know.json 선언 점검(checkKnowDecl)
+    'p.badKnowJson': ({ file, err }) => `${file} is not valid JSON (${err}): every retired and superseded declaration is off until it is fixed`,
+    'p.badKnowJson.short': ({ file }) => `${file} broken`,
+    'p.knowEntryDropped': ({ file, n, sample, why }) => `${file}: ${n} declaration(s) skipped for their shape (e.g. ${sample}: ${DROP_EN[why] || why}). Fix or remove them`,
+    'p.knowEntryDropped.short': ({ n }) => `know.json: ${n} declaration(s) skipped`,
+    'p.nowPointerPrivate': ({ file, n, sample, ptr }) => `${file}: ${n} nowPointer(s) point to a path git ignores, so other clones cannot open them (e.g. ${sample}: \`${ptr}\`). Point to a public canon sentence or a BRIEF row title`,
+    'p.nowPointerPrivate.short': ({ n }) => `know.json: ${n} private nowPointer(s)`,
+    'p.nowPointerStale': ({ file, n, sample, ptr, why }) => `${file}: ${n} broken nowPointer(s) (e.g. ${sample}: \`${ptr}\`: ${STALE_EN[why] || why}). Point to where the current sentence is now`,
+    'p.nowPointerStale.short': ({ n }) => `know.json: ${n} stale nowPointer(s)`,
     // ---- 한 줄 경고(전달 끝) ----
     'warn.line': ({ head, more }) => `${BOARD_PREFIX} Docs check (not blocking): ${head}${more}. Details: atrium docs`,
     'warn.more': ({ n }) => ` and ${n} more`,
@@ -140,6 +152,14 @@ export const TEXTS = {
     'p.lostEvidence.short': ({ name, n }) => `주제 ${name} 포인터 ${n}개 사라짐`,
     'p.uncoveredPaths': ({ n, total, sample }) => `소스 파일 ${total}개 중 ${n}개가 어느 주제 정본의 관할에도 없다(예: ${[].concat(sample || []).join(', ')}). 주제의 관할: 줄이나 ARCH 주제 라우팅 표에 더한다(.atrium/docs.json coverage.dirs로 볼 폴더를 좁힌다)`,
     'p.uncoveredPaths.short': ({ n }) => `관할 밖 소스 ${n}개`,
+    'p.badKnowJson': ({ file, err }) => `${file}이 JSON으로 읽히지 않는다(${err}). 고칠 때까지 걷어냄·대체됨 선언이 모두 꺼진다`,
+    'p.badKnowJson.short': ({ file }) => `${file} 깨짐`,
+    'p.knowEntryDropped': ({ file, n, sample, why }) => `${file}: 꼴이 틀려 버려진 선언 ${n}개(예: ${sample}: ${DROP_KO[why] || why}). 고치거나 지운다`,
+    'p.knowEntryDropped.short': ({ n }) => `know.json 버려진 선언 ${n}개`,
+    'p.nowPointerPrivate': ({ file, n, sample, ptr }) => `${file}: git이 무시하는 경로를 가리키는 nowPointer ${n}개. 다른 클론에서는 열리지 않는다(예: ${sample}: \`${ptr}\`). 공개 정본 문장이나 BRIEF 행 제목을 가리킨다`,
+    'p.nowPointerPrivate.short': ({ n }) => `know.json 비공개 nowPointer ${n}개`,
+    'p.nowPointerStale': ({ file, n, sample, ptr, why }) => `${file}: 깨진 nowPointer ${n}개(예: ${sample}: \`${ptr}\`: ${STALE_KO[why] || why}). 지금 문장이 있는 자리를 가리킨다`,
+    'p.nowPointerStale.short': ({ n }) => `know.json 깨진 nowPointer ${n}개`,
     'warn.line': ({ head, more }) => `${BOARD_PREFIX} 문서 점검(막지 않는다): ${head}${more}. 자세히: atrium docs`,
     'warn.more': ({ n }) => ` 외 ${n}개`,
     'warn.shapeTail': '. 일 결과면 `.atrium/records/`로(atrium done --record)',

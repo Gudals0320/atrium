@@ -1,6 +1,6 @@
 // P82: 원격 소켓(tailscale serve를 거친 브라우저)의 끊김을 재는 것과 WebKit 판별. 모두 순수하거나 작은 셈이다(단위 시험 p82.test.mjs).
 // - WebKit 브라우저(Safari, iOS·iPadOS의 모든 브라우저, 데스크톱 모드 iPad)는 압축(permessage-deflate) 없는 원격 소켓으로 받는다.
-//   Safari는 압축을 켠 연결을 이유 없이 끊는다는 보고가 있다(docs/log/p82-phone-disconnects.md). Chrome·Edge·Firefox와 Electron 창은 그대로다.
+//   Safari는 압축을 켠 연결을 이유 없이 끊는다는 보고가 있다(P82 작업 기록). Chrome·Edge·Firefox와 Electron 창은 그대로다.
 // - 소켓 통계: 주고받은 메시지 수와 바이트, 마지막으로 보낸 메시지 몇 개의 종류(t 글, b 바이너리)와 크기. 내용은 남기지 않는다.
 // - 직전 닫힘: 창이 다시 붙을 때 연결 주소의 pc 값(<코드>.<깨끗이 닫혔나 0|1>.<붙어 있던 ms>)으로 알린다. 서버는 connect 기록에 남긴다.
 
