@@ -9,7 +9,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { agyIdFromLabel, agyTierOf, agyModelOfData, readAgyModel, refreshAgyModel, agyEffortIn, withAgyEffort, agyResumeLaunch, remoteAgyModelScript, parseRemoteAgyModel } from '../src/agy-model.mjs';
+import { agyIdFromLabel, agyTierOf, agyModelOfData, readAgyModel, refreshAgyModel, agyEffortIn, withAgyEffort, agyResumeLaunch, remoteAgyModelScript, parseRemoteAgyModel, agyStatusModelId, agyRecordNews } from '../src/agy-model.mjs';
+import { reportOf } from '../bin/atrium-statusline.mjs';
 import { agyModelLine } from '../src/remote/remote-agy.mjs';
 import { remoteHarnessLaunch } from '../src/remote/board.mjs';
 import { Backend } from '../src/backend.mjs';
@@ -170,10 +171,41 @@ test('k14 원격 지금 모델: refreshRemoteModel이 ssh로 읽어 modelNow·�
   b.store.close();
 });
 
+test('k14 상태 줄: /model로 바꾼 값은 응답 전에 상태 줄로 온다(AGY 1.5.27 입력 꼴). 옛 기록 값이 덮지 않는다', () => {
+  const input = { model: { id: 'Gemini 4 Neon (High)', display_name: 'Gemini 4 Neon (High)', effort: 'high' }, quota: { 'gemini-5h': { used: 1 } }, email: 'x@y' };
+  const rep = reportOf('agy', input);
+  assert.deepEqual(rep.model, { id: 'Gemini 4 Neon (High)', display_name: 'Gemini 4 Neon (High)', effort: 'high' });
+  assert.ok(!('email' in rep));
+  assert.equal(agyStatusModelId(rep.model), 'gemini-4-neon-high');
+  assert.equal(agyStatusModelId({ id: 'gemini-4-neon', effort: 'medium' }), 'gemini-4-neon-medium');
+  assert.equal(agyStatusModelId(null), null);
+  // 겹치기 규칙
+  const now = { model: 'gemini-4-neon-high', effort: 'high', at: 2000, via: 'status' };
+  assert.equal(agyRecordNews({ model: 'gemini-4-hydrogen-high', effort: 'high' }, { model: 'gemini-4-hydrogen-high', effort: 'high', at: 3000 }, now), false, '기록 값이 그대로');
+  assert.equal(agyRecordNews({ model: 'gemini-4-hydrogen-high', effort: 'high' }, { model: 'gemini-4-neon-high', effort: 'high' }, now), true, '새 요청이 기록됐다');
+  assert.equal(agyRecordNews(null, { model: 'gemini-4-hydrogen-high', effort: 'high', at: 1000 }, now), false, '판이 다시 떴고 기록이 더 옛것');
+  assert.equal(agyRecordNews(null, { model: 'gemini-4-hydrogen-high', effort: 'high', at: 3000 }, now), true, '기록이 더 새것');
+  assert.equal(agyRecordNews(null, { model: 'gemini-4-hydrogen-high', effort: 'high' }, { ...now, via: 'record' }), true);
+  // 판: 기록(hydrogen) → 상태 줄(neon) → 기록 다시 읽기(그대로 hydrogen)
+  const { b, s, agyHome } = board();
+  const file = agyDb(agyHome, CID, [reply('gemini-4-hydrogen', 'Gemini 4 Hydrogen (High)')]);
+  assert.equal(b.refreshModelNow(s), true);
+  assert.equal(s.rt.modelNow.model, 'gemini-4-hydrogen-high');
+  assert.equal(b.noteAgyStatusModel(s, rep.model), true);
+  assert.deepEqual([s.rt.modelNow.model, s.rt.modelNow.via], ['gemini-4-neon-high', 'status']);
+  const t = new Date(Date.now() + 5000); fs.utimesSync(file, t, t); // 기록 파일이 (모델 아닌 까닭으로) 바뀌었다
+  assert.equal(b.refreshModelNow(s), false);
+  assert.equal(s.rt.modelNow.model, 'gemini-4-neon-high', '옛 기록 값이 덮지 않는다');
+  assert.equal(flag(b.harnessLaunchOf(s, { resume: true }).args, '--model'), 'gemini-4-neon', '잠들었다 깨도 neon(high)');
+  assert.equal(flag(b.harnessLaunchOf(s, { resume: true }).args, '--effort'), 'high');
+  b.store.close();
+});
+
 test('k14 소스 불변식: 잠재우기 직전·원격 다시 열기·되살리기·되살리기(닫힌 행)에서 원격 모델을 읽는다', () => {
   assert.match(read('sleep.mjs'), /if \(mach && typeof b\.refreshRemoteModel === 'function'\) await b\.refreshRemoteModel\(s\)/);
   assert.match(read('remote/board.mjs'), /await b\.refreshRemoteModel\(s\)/);
   assert.match(read('user-close.mjs'), /await b\.refreshRemoteModel\(s\)/);
   assert.match(read('recall.mjs'), /await b\.refreshRemoteModel\(s\)/);
   assert.match(read('backend.mjs'), /resume && s\.kind === 'agy' && hsid \? agyResumeLaunch/);
+  assert.match(read('branch.mjs'), /s\.kind === 'agy' && body\.input[^\n]*noteAgyStatusModel\(s, body\.input\.model\)/, '상태 줄 알림(원격은 앞문을 거쳐 같은 길)');
 });

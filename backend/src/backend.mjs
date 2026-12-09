@@ -109,7 +109,7 @@ import { m, confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이스 지우기 판단
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
-import { refreshAgyModel, agyResumeLaunch } from './agy-model.mjs'; // k14: AGY 대화 기록(SQLite)의 마지막 모델
+import { refreshAgyModel, agyResumeLaunch, agyRecordNews, agyStatusModelId, agyTierOf } from './agy-model.mjs'; // k14: AGY 대화 기록(SQLite)의 마지막 모델
 import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
@@ -1023,16 +1023,27 @@ export class Backend {
     let st;
     try { if (kind === 'hermes') { const id = this.harnessSessionIdOf(s); const u = id ? hermesUsageOf({ id, home: this.hermesHome() }) : null; if (!u || !u.model) return false; st = { model: u.model, effort: null }; } else { const file = this.modelFileOf(s); if (!file) return false; st = kind === 'dsh' ? refreshDshModel(file, s._modelSt || null) : kind === 'agy' ? refreshAgyModel(file, s._modelSt || null) : refreshModel(kind, file, s._modelSt || null); } } catch (e) { this.log('model read error', e.message); return false; }
     if (!st) return false;
+    const prevSt = s._modelSt || null;
     s._modelSt = st;
+    if (kind === 'agy' && !agyRecordNews(prevSt, st, s.rt.modelNow)) return false; // k14: 기록 값이 그대로면 상태 줄이 알린 새 값을 덮지 않는다
     return this.applyModelNow(s, st);
   }
+  // k14: AGY 상태 줄이 알린 지금 모델(/branch/usage-report의 input.model). 이 PC·원격 세션 같음. 바뀌었으면 true
+  noteAgyStatusModel(s, m) {
+    if (!s || s.kind !== 'agy' || !this.sessions.has(s.sessionId)) return false;
+    const id = agyStatusModelId(m);
+    if (!id) return false;
+    const changed = this.applyModelNow(s, { model: id, effort: agyTierOf(id) || (m && m.effort ? String(m.effort) : null) }, 'status');
+    if (changed) this.broadcastSession(s, { cause: 'model' });
+    return changed;
+  }
   // 읽은 지금 값(st: { model, effort })을 세션에 둔다. 바뀌었으면 true(판 이벤트 model_changed, 판 DB runtime)
-  applyModelNow(s, st) {
+  applyModelNow(s, st, via = 'record') {
     const prev = s.rt.modelNow || null;
     if (!st.model && !st.effort) return false;
     if (prev && prev.model === st.model && (prev.effort || null) === (st.effort || null)) return false;
     const before = shownModel({ model: s.model, effort: s.effort }, prev);
-    s.rt.modelNow = { model: st.model || null, effort: st.effort || null, at: Date.now() };
+    s.rt.modelNow = { model: st.model || null, effort: st.effort || null, at: Date.now(), via }; // k14: via record(기록) | status(AGY 상태 줄)
     const after = shownModel({ model: s.model, effort: s.effort }, s.rt.modelNow);
     // 같은 모델의 다른 이름(haiku → claude-haiku-5-5)이나 처음 알게 된 노력 수준(없음 → xhigh)은 바뀐 것으로 치지 않는다
     if (!sameModel(before.model, after.model) || (before.effort && before.effort !== after.effort)) this.store.addEvent(s.sessionId, 'model_changed', { from: before, to: after, launched: { model: s.model || null, effort: s.effort || null } });
@@ -1047,6 +1058,9 @@ export class Backend {
     let st;
     try { st = await this.machines.agyModel(mach, id); } catch (e) { this.log(`remote model read ${s.name} on ${mach} failed: ${e.code || e.message}`); return false; }
     if (!st || !this.sessions.has(s.sessionId)) return false;
+    const prevSt = s._remoteModelSt || null;
+    s._remoteModelSt = st;
+    if (!agyRecordNews(prevSt, { ...st, at: null }, s.rt.modelNow)) return false; // 원격 시계는 견주지 않는다
     const changed = this.applyModelNow(s, st);
     if (changed) this.broadcastSession(s, { cause: 'model' });
     return changed;

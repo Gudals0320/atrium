@@ -83,6 +83,26 @@ export function refreshAgyModel(file, st = null, read = readAgyModel) {
   return { file, stamp, model: (r && r.model) || null, effort: (r && r.effort) || null, at };
 }
 
+// ---------- 두 출처(대화 기록·상태 줄) 겹치기 ----------
+// 상태 줄 입력의 model(AGY 1.5.27: { id: "Gemini 4 Neon (High)", display_name: 같은 글, effort: "high" }) → agy models ID | null.
+//   /model로 바꾸면 응답 전에도 상태 줄이 바로 다시 불린다(대화 기록은 다음 요청부터 남는다)
+export function agyStatusModelId(m) {
+  if (!m || typeof m !== 'object') return null;
+  const raw = String(m.id || m.display_name || '').trim();
+  if (!raw) return null;
+  let id = /[\s()]/.test(raw) ? agyIdFromLabel(raw) : raw.toLowerCase();
+  if (id && !agyTierOf(id) && m.effort && /^[a-z]+$/i.test(String(m.effort))) id = `${id}-${String(m.effort).toLowerCase()}`;
+  return id || null;
+}
+// 대화 기록에서 다시 읽은 값(st)을 지금 값으로 둘까. 기록 값이 앞 읽기와 같으면 두지 않는다(상태 줄이 알린 더 새 값을 옛 기록이 덮지 않게).
+//   처음 읽기(prev 없음, 판이 다시 떴다)에서 지금 값이 상태 줄 것이고 기록이 그보다 옛것이면(같은 시계일 때만 견준다, at 없음 = 모름 → 상태 줄 값을 둔다) 두지 않는다
+export function agyRecordNews(prev, st, now) {
+  if (!st || (!st.model && !st.effort)) return false;
+  if (prev && prev.model === st.model && (prev.effort || null) === (st.effort || null)) return false;
+  if (!prev && now && now.via === 'status' && !(st.at && now.at && st.at > now.at)) return false;
+  return true;
+}
+
 // ---------- 이어 갈 때(깨우기·되살리기·다시 열기, 이 PC·원격 같음) ----------
 // 호출자 추가 인자의 --effort 값(--effort X | --effort=X) | null
 export function agyEffortIn(args = []) {

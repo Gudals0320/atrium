@@ -46,7 +46,7 @@ export function userCommandOf(f = flags, read = (p) => fs.readFileSync(p, 'utf8'
 // 판에 알릴 것(값 일부만): Claude는 rate_limits와 모델 이름, AGY는 quota·credit·plan 칸과 모델 이름
 export function reportOf(k, j) {
   if (!isObj(j)) return null;
-  const model = isObj(j.model) ? { id: j.model.id ?? null, display_name: j.model.display_name ?? null } : typeof j.model === 'string' ? { id: j.model, display_name: null } : null;
+  const model = isObj(j.model) ? { id: j.model.id ?? null, display_name: j.model.display_name ?? null, ...(typeof j.model.effort === 'string' ? { effort: j.model.effort } : {}) } : typeof j.model === 'string' ? { id: j.model, display_name: null } : null; // k14: AGY effort(판의 지금 모델)
   if (k === 'claude') return isObj(j.rate_limits) ? { rate_limits: j.rate_limits, model } : null;
   const pick = Object.fromEntries(Object.entries(j).filter(([key]) => /quota|credit|plan|tier|limit/i.test(key) && !/mail|token|key/i.test(key))); // 계정 메일 등은 보내지 않는다
   return Object.keys(pick).length ? { ...pick, model } : null;
