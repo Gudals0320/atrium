@@ -253,9 +253,9 @@ export class KnowService {
       TK(lang, 'usageByCmd', { list: u.byCmd.map((x) => TK(lang, 'usageCmdItem', { key: x.key, calls: x.calls })).join(' · ') }),
       // P388: 지휘 세션이 넘긴 위치와 워커가 새로 찾은 위치
       TK(lang, 'usagePlaces', { pointers: u.places.pointers, hint: u.places.hint, task: u.places.task, fresh: u.places.fresh, none: u.places.none }),
-      // k22(#22 M8): route 뒤 열람·찾기와 단위별 know 사용(하한값: 에이전트가 스스로 연 파일은 기록에 없다). flow 없는 usage 꼴(k22 전, 시험의 가짜)은 줄을 내지 않는다
-      ...(u.flow ? [TK(lang, 'usageFlow', { routes: u.flow.routes, empty: u.flow.routesEmpty, main: u.flow.routesMain, open: u.flow.routeThenOpen, search: u.flow.routeThenSearch, mins: FLOW_FOLLOW_MS / 60000 }),
-        ...(u.flow.byUnit.length ? [TK(lang, 'usageByUnit'), ...u.flow.byUnit.map((x) => TK(lang, 'usageUnitRow', x))] : [])] : []),
+      // k22(#22 M8): route 뒤 열람·찾기와 단위별 know 사용(하한값: 에이전트가 스스로 연 파일은 기록에 없다)
+      TK(lang, 'usageFlow', { routes: u.flow.routes, empty: u.flow.routesEmpty, main: u.flow.routesMain, open: u.flow.routeThenOpen, search: u.flow.routeThenSearch, mins: FLOW_FOLLOW_MS / 60000 }),
+      ...(u.flow.byUnit.length ? [TK(lang, 'usageByUnit'), ...u.flow.byUnit.map((x) => TK(lang, 'usageUnitRow', x))] : []),
       TK(lang, 'usageBySession'), ...u.bySession.map((x) => TK(lang, 'usageSessionRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US'), split: !!(x.hint + x.task + x.fresh), hint: x.hint, task: x.task, fresh: x.fresh })),
       TK(lang, 'usageByDay'), ...u.byDay.map((x) => TK(lang, 'usageDayRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US') }))];
     const out = body.json ? JSON.stringify(u) + '\n' : lines.join('\n') + '\n';

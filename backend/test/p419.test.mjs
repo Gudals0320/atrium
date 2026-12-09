@@ -212,7 +212,7 @@ test('P419 판이 짓는 글: 언어를 주면 그 언어, 주지 않으면 P419
   assert.deepEqual(en.map((v) => [v.name, v.out, v.args.length]), VERBS.map((v) => [v.name, v.out, v.args.length]));
   assert.deepEqual(RELATION_HELP, relationHelpOf('ko'));
   // atrium know --usage(에이전트가 부른다)와 child 응답의 노력 무시 줄
-  const u = { since: '2026-11-20T00:00:00.000Z', total: { calls: 3, chars: 1200, errors: 1 }, places: { pointers: 4, hint: 1, task: 1, fresh: 2, none: 1 }, bySession: [{ key: 'w1', calls: 3, chars: 1200, hint: 1, task: 1, fresh: 2 }], byDay: [{ key: '2026-11-20', calls: 3, chars: 1200 }], byCmd: [{ key: 'search', calls: 3 }] };
+  const u = { since: '2026-11-20T00:00:00.000Z', total: { calls: 3, chars: 1200, errors: 1 }, places: { pointers: 4, hint: 1, task: 1, fresh: 2, none: 1 }, bySession: [{ key: 'w1', calls: 3, chars: 1200, hint: 1, task: 1, fresh: 2 }], byDay: [{ key: '2026-11-20', calls: 3, chars: 1200 }], byCmd: [{ key: 'search', calls: 3 }], flow: { routes: 0, routesEmpty: 0, routesMain: 0, routeThenOpen: 0, routeThenSearch: 0, byUnit: [] } };
   const fakeKnow = { usage: () => u };
   assert.deepEqual(hangulLines(KnowService.prototype.usageVerb.call(fakeKnow, {}, 'en').out), []);
   assert.match(KnowService.prototype.usageVerb.call(fakeKnow, {}).out, /^know 사용\(2026-11-20 00:00 뒤\): 호출 3번, 돌려준 글 1,200자, 실패 1번/);
