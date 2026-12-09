@@ -227,21 +227,17 @@ export class KnowService {
   usage({ since = null, lang = 'ko' } = {}) {
     const from = since ? sinceOf(since, lang) : 0;
     let text = ''; try { text = fs.readFileSync(this.usageFile, 'utf8'); } catch {}
+    const recs = usageRecordsOf(text).filter((r) => Date.parse(r.t) >= from);
     const bySession = new Map(); const byDay = new Map(); const byCmd = new Map();
     const total = { calls: 0, chars: 0, errors: 0 };
-    // P388: 돌려준 위치의 출처 — hint(지시의 힌트 줄), task(지시의 다른 곳), fresh(새로 찾음), none(지금 일 없음·P388 전 기록)
     const places = { pointers: 0, hint: 0, task: 0, fresh: 0, none: 0 };
-    const placeOf = (p) => (p.hinted === 'hint' || p.hinted === true ? 'hint' : p.hinted === 'task' ? 'task' : p.hinted === false ? 'fresh' : 'none');
     const add = (m, k, r) => {
       const v = m.get(k) || { calls: 0, chars: 0, hint: 0, task: 0, fresh: 0 }; v.calls++; v.chars += r.total || 0;
       for (const p of r.pointers || []) { const w = placeOf(p); if (w !== 'none') v[w]++; }
       m.set(k, v);
     };
-    for (const line of text.split('\n')) {
-      if (!line.trim()) continue;
-      let r; try { r = JSON.parse(line); } catch { continue; }
+    for (const r of recs) {
       const t = Date.parse(r.t);
-      if (!(t >= from)) continue;
       total.calls++; total.chars += r.total || 0; if (r.error) total.errors++;
       for (const p of r.pointers || []) { places.pointers++; places[placeOf(p)]++; }
       add(bySession, r.session ? r.session.name : TK(lang, 'usageHuman'), r);
@@ -249,7 +245,7 @@ export class KnowService {
       add(byCmd, r.cmd || 'search', r);
     }
     const list = (m) => [...m.entries()].map(([k, v]) => ({ key: k, ...v }));
-    return { since: from ? new Date(from).toISOString() : null, total, places, bySession: list(bySession).sort((a, b) => b.calls - a.calls), byDay: list(byDay).sort((a, b) => (a.key < b.key ? -1 : 1)), byCmd: list(byCmd) };
+    return { since: from ? new Date(from).toISOString() : null, total, places, bySession: list(bySession).sort((a, b) => b.calls - a.calls), byDay: list(byDay).sort((a, b) => (a.key < b.key ? -1 : 1)), byCmd: list(byCmd), flow: usageFlow(recs) };
   }
   usageVerb(body = {}, lang = 'ko') { // P419: lang(부른 세션의 언어, 사람 API는 한국어 그대로)
     const u = this.usage({ since: body.since || null, lang });
@@ -257,11 +253,69 @@ export class KnowService {
       TK(lang, 'usageByCmd', { list: u.byCmd.map((x) => TK(lang, 'usageCmdItem', { key: x.key, calls: x.calls })).join(' · ') }),
       // P388: 지휘 세션이 넘긴 위치와 워커가 새로 찾은 위치
       TK(lang, 'usagePlaces', { pointers: u.places.pointers, hint: u.places.hint, task: u.places.task, fresh: u.places.fresh, none: u.places.none }),
+      // k22(#22 M8): route 뒤 열람·찾기와 단위별 know 사용(하한값: 에이전트가 스스로 연 파일은 기록에 없다). flow 없는 usage 꼴(k22 전, 시험의 가짜)은 줄을 내지 않는다
+      ...(u.flow ? [TK(lang, 'usageFlow', { routes: u.flow.routes, empty: u.flow.routesEmpty, main: u.flow.routesMain, open: u.flow.routeThenOpen, search: u.flow.routeThenSearch, mins: FLOW_FOLLOW_MS / 60000 }),
+        ...(u.flow.byUnit.length ? [TK(lang, 'usageByUnit'), ...u.flow.byUnit.map((x) => TK(lang, 'usageUnitRow', x))] : [])] : []),
       TK(lang, 'usageBySession'), ...u.bySession.map((x) => TK(lang, 'usageSessionRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US'), split: !!(x.hint + x.task + x.fresh), hint: x.hint, task: x.task, fresh: x.fresh })),
       TK(lang, 'usageByDay'), ...u.byDay.map((x) => TK(lang, 'usageDayRow', { key: x.key, calls: x.calls, chars: x.chars.toLocaleString('en-US') }))];
     const out = body.json ? JSON.stringify(u) + '\n' : lines.join('\n') + '\n';
     return { out, total: out.length, usage: u };
   }
+}
+// usage.jsonl 글 → 기록 배열. 빈 줄·깨진 JSON 줄은 건너뛴다
+export function usageRecordsOf(text) {
+  const out = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line.trim()) continue;
+    let r; try { r = JSON.parse(line); } catch { continue; }
+    if (r && typeof r === 'object') out.push(r);
+  }
+  return out;
+}
+// P388: 돌려준 위치의 출처 — hint(지시의 힌트 줄), task(지시의 다른 곳), fresh(새로 찾음), none(지금 일 없음·P388 전 기록)
+const placeOf = (p) => (p.hinted === 'hint' || p.hinted === true ? 'hint' : p.hinted === 'task' ? 'task' : p.hinted === false ? 'fresh' : 'none');
+// 포인터('경로', '경로:줄-줄') → 비교용 경로(빗금 '/', 앞의 './'와 줄 범위를 뗀다)
+const pathOfPointer = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/:\d+(?:-\d+)?$/, '');
+// k22(#22 M8): route 기록이 돌려준 topic 경로들(빈 route·실패·옛 기록이면 [])
+export function routeTopicsOf(rec) {
+  if (!rec || rec.cmd !== 'route' || !Array.isArray(rec.pointers)) return [];
+  return [...new Set(rec.pointers.map((x) => pathOfPointer(x && x.p)).filter(Boolean))];
+}
+// k22(#22 M8): route 뒤를 따라가 볼 시간(같은 세션에서 이 안에 연 open·search만 센다)
+export const FLOW_FOLLOW_MS = 30 * 60 * 1000;
+// k22(#22 M8): 사용 기록 → { routes, routesEmpty, routesMain, routeThenOpen, routeThenSearch, byUnit }. 순수 함수
+//   routeThenOpen: 같은 세션에서 route 뒤 followMs 안에 그 route가 돌려준 topic을 연 open 기록 수(실패한 open은 빼고, 한 기록은 한 번만)
+//   routeThenSearch: 같은 조건에서 그 topic을 돌려준 search 기록 수. 둘 다 하한값이다(에이전트가 하네스 파일 도구로 읽은 것은 기록에 없다)
+//   byUnit: 기록의 unit으로 묶은 [{ unit, calls, hint, task, fresh }](unit 이름순). unit 없는 기록(사람·지휘·옛 기록)은 뺀다
+export function usageFlow(records, { followMs = FLOW_FOLLOW_MS } = {}) {
+  const flow = { routes: 0, routesEmpty: 0, routesMain: 0, routeThenOpen: 0, routeThenSearch: 0, byUnit: [] };
+  const recs = (Array.isArray(records) ? records : []).filter((r) => r && typeof r === 'object')
+    .map((r, i) => ({ r, i, t: Date.parse(r.t), who: r.session && (r.session.id || r.session.name) }))
+    .sort((a, b) => (a.t - b.t) || (a.i - b.i)); // 시각순(같은 시각이면 기록순). 시각 없는 기록은 따라가기에 쓰지 않는다
+  const lastRoutes = new Map(); // 세션 → 아직 followMs 안일 수 있는 route들 [{ t, topics }]
+  const units = new Map();
+  for (const { r, t, who } of recs) {
+    if (r.cmd === 'route') {
+      flow.routes++;
+      const topics = routeTopicsOf(r);
+      if (!topics.length) flow.routesEmpty++;
+      if (r.tree === 'main') flow.routesMain++;
+      if (who && topics.length && Number.isFinite(t)) lastRoutes.set(who, [...(lastRoutes.get(who) || []), { t, topics }]);
+    } else if ((r.cmd === 'open' || r.cmd === 'search') && who && !r.error && Number.isFinite(t)) {
+      const live = (lastRoutes.get(who) || []).filter((x) => t - x.t <= followMs);
+      lastRoutes.set(who, live);
+      const got = r.cmd === 'open' ? [pathOfPointer((r.pointers && r.pointers[0] && r.pointers[0].p) || r.q)] : (Array.isArray(r.pointers) ? r.pointers : []).map((x) => pathOfPointer(x && x.p));
+      if (live.some((x) => x.topics.some((p) => got.includes(p)))) flow[r.cmd === 'open' ? 'routeThenOpen' : 'routeThenSearch']++;
+    }
+    if (r.unit) {
+      const v = units.get(r.unit) || { unit: String(r.unit), calls: 0, hint: 0, task: 0, fresh: 0 };
+      v.calls++;
+      for (const p of Array.isArray(r.pointers) ? r.pointers : []) { const w = p ? placeOf(p) : 'none'; if (w !== 'none') v[w]++; }
+      units.set(r.unit, v);
+    }
+  }
+  flow.byUnit = [...units.values()].sort((a, b) => (a.unit < b.unit ? -1 : a.unit > b.unit ? 1 : 0));
+  return flow;
 }
 // '2026-11-20' | ISO | '7d' | '12h' → 밀리초
 export function sinceOf(s, lang = 'ko') {
