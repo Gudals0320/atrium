@@ -620,3 +620,27 @@ test('P320 흐름: 워크트리 리드가 --worktree 없이 띄운 보조 하위
     await until(() => b.spawned.length === 1);
   } finally { await stop(); }
 });
+
+// k15(이슈 #20 2번): merger가 꺼진 리포에서 부모에게 바로 가는 done 글 끝에도 "이번 변경의 관할 정본" 줄(merger 정리 알림과 같은 글)
+test('k15 merger 꺼짐: 하위 브랜치가 바꾼 파일의 관할 정본 줄이 부모의 done 글 끝에 붙는다(바꾼 것 없으면 없다)', async () => {
+  const settings = { mergerMode: 'off', language: 'ko' };
+  const { b, dir, add, worker, stop } = await board({ settings });
+  try {
+    // 주제 정본(이 시험 저장소는 .atrium/을 git 밖에 둔다: 뿌리 체크아웃의 topics로 판정)
+    fs.mkdirSync(path.join(dir, '.atrium', 'topics'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.atrium', 'topics', 'mods.md'), '# 모듈\n관할: `*.mjs`\n\n## 지금 기준\n- x\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n');
+    const lead = add('lead');
+    const w1 = worker('c1', worktree(dir, 'c1', { file: 'c1.mjs' }), { parent: lead });
+    w1.git = { isWorktree: true };
+    await assign(b, lead, 'c1'); await until(() => w1.doneOut);
+    assert.equal(w1.doneOut.claimedBy, 'queue'); assert.equal(b.spawned.length, 0);
+    await until(() => lead.texts.some((x) => x.includes('c1: 브랜치')));
+    const got = lead.texts.find((x) => x.includes('c1: 브랜치'));
+    assert.match(got, /이번 변경의 관할 정본: \.atrium\/topics\/mods\.md/);
+    // 바꾼 것이 없는 하위(같은 브랜치에서 커밋 없이)는 줄이 없다
+    const w2 = worker('c2', dir, { parent: lead });
+    await assign(b, lead, 'c2'); await until(() => w2.doneOut);
+    await until(() => lead.texts.some((x) => x.includes('c2: 브랜치')));
+    assert.doesNotMatch(lead.texts.find((x) => x.includes('c2: 브랜치')), /관할 정본/);
+  } finally { await stop(); }
+});

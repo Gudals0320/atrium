@@ -189,7 +189,8 @@ export function cliModelName(name) {
 // - 모델: 지금 값이 띄운 값과 같은 모델이면 띄운 값(별명·[1m]을 지킨다), 다르면 지금 값(명령줄 이름으로 바꿀 수 없으면 띄운 값)
 // - 노력 수준: 지금 값을 알면 그것. 모르는데 모델이 바뀌었으면 넘기지 않는다(옛 노력 수준을 새 모델에 억지로 붙이지 않는다.
 //   Claude Code는 /model 고르기 창의 노력 수준을 기본값으로 저장하므로 넘기지 않으면 그 값을 쓴다). 모델이 그대로면 띄운 값
-// - pi: 노력 수준(생각 수준)은 넘기지 않는다(띄울 때도 넘기지 않는다. 세션 파일이 갖고 있다). AGY·opencode는 부르지 않는다
+// - pi: 노력 수준(생각 수준)은 넘기지 않는다(띄울 때도 넘기지 않는다. 세션 파일이 갖고 있다). opencode는 부르지 않는다
+// - agy: agy-model.mjs agyResumeLaunch가 부른다(지금 값은 단계 붙은 agy models ID, 노력 수준은 그 단계)
 export function resumeModel(kind, launched = {}, now = null) {
   const lm = (launched && launched.model) || null, le = (launched && launched.effort) || null;
   const nm = now && now.model ? (kind === 'claude' ? cliModelName(now.model) : String(now.model).trim() || null) : null;

@@ -82,6 +82,7 @@ async function reopenInPlace(b, s, p) {
       argv = st.argv || null;
     } else {
       if (mach && b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 한 번 찾는다
+      if (mach && typeof b.refreshRemoteModel === 'function') await b.refreshRemoteModel(s).catch(() => false); // k14: 원격 대화의 마지막 모델로 잇는다
       const st = await b.startHarness(s, { resume: true, why: 'reopen', name: s.agentName }); // P115: 하네스는 같은 세션 ID로 이어 간다
       plan = st.resumed ? 'resume' : 'fresh'; argv = st.argv || null;
     }

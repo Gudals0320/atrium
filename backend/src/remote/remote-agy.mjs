@@ -5,6 +5,12 @@
 const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`; // sh 작은따옴표
 export const AGY_REMOTE_HOME = '.gemini/antigravity-cli'; // 홈 기준
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const AGY_ID_RE = ID_RE;
+// k14: 원격 대화 기록의 마지막 모델을 읽을 줄. 스크립트(agy-model.mjs remoteAgyModelScript)는 stdin으로 넣는다. node: 원격 판 폴더의 node(절대 경로)
+export function agyModelLine(node, id) {
+  if (!ID_RE.test(String(id || ''))) throw new Error('bad conversation id');
+  return `${q(node)} --no-warnings - "$HOME/${AGY_REMOTE_HOME}/conversations/${String(id).toLowerCase()}.db"`;
+}
 // grep -E 글자 하나하나를 글자로
 export const ereEscape = (s) => String(s).replace(/[.[\]{}()*+?^$|\\]/g, '\\$&');
 // 원격 폴더 → AGY가 대화 기록에 적는 작업 공간 주소(file:///home/u/x). 퍼센트 꼴(빈칸 등)도 함께 찾는다

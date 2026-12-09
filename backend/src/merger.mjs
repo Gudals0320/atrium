@@ -381,7 +381,9 @@ export async function canonOfChange(root, cwd, target, tip) {
   const files = base ? await changedFiles(cwd, base, tip).catch(() => null) : null;
   if (!files || !files.length) return null;
   const { route } = await import('./know-core.mjs'); // 색인(sqlite)까지 싣는 모듈이라 이때만 읽는다
-  const r = route({ root }, { targets: files });
+  const has = (d) => fs.existsSync(path.join(d, '.atrium', 'topics'));
+  const own = cwd && has(root) && has(cwd) ? cwd : root; // k15: 하위 브랜치가 나누거나 고친 topics로 판정한다(없으면 워크스페이스 뿌리)
+  const r = route({ root: own }, { targets: files });
   if (!r.topics) return null;
   return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX) };
 }
@@ -493,7 +495,11 @@ export class Merger {
     const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     if (!root) return null;
     const { mode, answer } = self ? { mode: 'on', answer: null } : this.modeFor(ws);
-    if (mode === 'off' || isMerger) return mergeVerdict({ mode, isMerger });
+    if (mode === 'off' || isMerger) {
+      const v = mergeVerdict({ mode, isMerger });
+      if (isMerger) return v;
+      return { ...v, unitId: unit.id, canon: await this.directCanon(child, unit, root, rw).catch((e) => { this.log('done canon ' + e.message); return null; }) }; // k15: merger 없이 부모에게 바로 가는 done에도 관할 정본 줄
+    }
     const cfg = opts.cfg && opts.root === root ? opts.cfg : readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다). k16: done이 착지 방식을 보며 읽은 것을 다시 쓴다
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
     const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
@@ -512,7 +518,10 @@ export class Merger {
     const v = mergeVerdict({ mode, answer, probe, repoCommonDir, target, parentRoot });
     const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(rw ? { remote: rw.remote } : {}), ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
     if (v.ask) this.ask(ws, { child: shownName(child) || child.name, branch: probe.branch, target, root });
-    if (!v.route) return out;
+    if (!v.route) { // k15: 물어보는 중·사람이 끈 리포도 done은 부모에게 바로 간다. 하위 브랜치 변경의 관할 정본 줄을 싣는다
+      if ((v.why === 'ask' || v.why === 'answered_off') && probe) out.canon = await canonOfChange(root, probe.root, target, probe.tip).catch(() => null);
+      return out;
+    }
     const list = await worktreeList(root).catch(() => null);
     const h = list ? list.find((w) => w.branch === target) : null;
     const res = { ...out, holder: h ? h.path : null };
@@ -535,6 +544,17 @@ export class Merger {
     if (!root) return null;
     const r = readMergeConfig(root, { lang: this.boardLang() });
     return { mode: r.landSet ? r.config.land : this.landDefault, cfg: r, root };
+  }
+  // k15: merger가 꺼진 리포의 done ok → 하위 작업 트리가 합칠 브랜치에서 갈라져 바꾼 파일의 관할 정본 | null(같은 브랜치·바꾼 것 없음·주제 정본 없음)
+  async directCanon(child, unit, root, rw = null) {
+    const cwd = rw ? rw.dir : workCwd(child);
+    if (!cwd) return null;
+    const cfg = readMergeConfig(root, { lang: this.boardLang() });
+    const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null;
+    const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
+    if (!target) return null;
+    const top = (await worktreeRootOf(cwd).catch(() => null)) || cwd;
+    return canonOfChange(root, top, target, 'HEAD');
   }
   // P510: 그 하위의 같은 브랜치에 열린 고칠 것 일(그 일 자신은 빼고)
   openFixOf(child, probe, unit) {

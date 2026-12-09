@@ -1043,6 +1043,7 @@ export class Recall {
   async remoteReady(s, machine) {
     const b = this.b;
     if (b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true }).catch(() => null);
+    if (typeof b.refreshRemoteModel === 'function') await b.refreshRemoteModel(s).catch(() => false); // k14: 원격 대화의 마지막 모델로 잇는다
     if (b.machines && b.machines.launchCtx && b.machines.launchCtx(machine) && b.branch && b.branch.remoteToken) {
       try { await b.machines.writeToken(machine, s.sessionId, b.branch.remoteToken(s.sessionId)); s.remoteCli = true; } catch (e) { b.log(`remote token for ${s.name} on ${machine} failed: ${e.message}`); }
     }

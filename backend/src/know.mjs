@@ -13,6 +13,7 @@ import { redact, parseWhen, dayOf, KNOW_KINDS, selfUnitOf, taskFileOf, hintPaths
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P419
 import { makeT } from './texts/index.mjs';
 import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P419: atrium know 오류·사용 집계 글(en·ko)
+import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
 const TK = makeT(KNOW_TEXTS, 'know');
 
 const kerr = (code, message) => Object.assign(new Error(message), { code });
@@ -106,15 +107,24 @@ export class KnowService {
     const key = s && s.workspaceKey;
     const w = key && this.b.store.getWorkspace ? this.b.store.getWorkspace(key) : null;
     if (!w || !w.root) throw kerr('no_workspace', TK(sessionLangOf(s, boardLangOfBackend(this.b)), 'errNoWorkspace'));
-    return { key, root: w.root };
+    return { key, root: this.localRoot(w.root, sessionLangOf(s, boardLangOfBackend(this.b))) };
+  }
+  rootOrNull(root) { try { return this.localRoot(root); } catch { return null; } }
+  // k15: 원격 기계 뿌리(`<기계>:/경로`)는 경로 대응으로 찾은 이 PC 폴더, 없으면 remote_unmapped(조용한 빈 색인·topics 0 대신)
+  localRoot(root, lang = 'ko') {
+    const m = this.b && this.b.machines;
+    const r = localRootOf(root, m && m.pathsOf ? (name) => m.pathsOf(name) : null);
+    if (!r.root) throw kerr('remote_unmapped', TK(lang, 'errRemoteUnmapped', { ws: root, local: r.remote && r.remote.local }));
+    return r.root;
   }
   // done 뒤 등: 이미 색인이 있으면 뒤에서 고쳐 둔다(묻기 전 고침이 짧아지게). 없으면 짓지 않는다(처음 물을 때 짓는다)
   touch(key) {
     if (!key || !this.b || !this.b.store || !this.b.store.getWorkspace) return;
     const w = this.b.store.getWorkspace(key);
-    if (!w || !w.root || !fs.existsSync(this.indexFile(key))) return;
+    const root = w && w.root ? this.rootOrNull(w.root) : null; // k15: 경로 대응 없는 원격 뿌리는 짓지 않는다
+    if (!root || !fs.existsSync(this.indexFile(key))) return;
     clearTimeout(this.touches.get(key));
-    const t = setTimeout(() => { this.touches.delete(key); this.run('refresh', { ctx: this.ctxOf({ key, root: w.root }) }).catch(() => {}); }, TOUCH_DELAY_MS);
+    const t = setTimeout(() => { this.touches.delete(key); this.run('refresh', { ctx: this.ctxOf({ key, root }) }).catch(() => {}); }, TOUCH_DELAY_MS);
     if (t.unref) t.unref();
     this.touches.set(key, t);
   }
@@ -133,8 +143,9 @@ export class KnowService {
       return null;
     }
     const w = this.b.store.getWorkspace(key);
-    if (!w || !w.root) return null;
-    const ctx = this.ctxOf({ key, root: w.root });
+    const root = w && w.root ? this.rootOrNull(w.root) : null; // k15
+    if (!root) return null;
+    const ctx = this.ctxOf({ key, root });
     const p = (async () => {
       const t0 = Date.now(); let slices = 0; let built = false;
       try {
@@ -188,7 +199,9 @@ export class KnowService {
       const u = unit && this.b.store.getUnit ? this.b.store.getUnit(unit) : null; spec = u ? u.spec : null;
     } catch {}
     if (body.action === 'usage') return this.usageVerb(body, sessionLangOf(s, boardLangOfBackend(this.b)));
-    const workspace = this.wsOfSession(s);
+    let workspace = this.wsOfSession(s);
+    // k15: 색인이 필요 없는 --for는 부른 세션의 작업 트리에 .atrium/이 있으면 그 체크아웃을 읽는다(워크트리 워커가 나누거나 고친 topics). 색인은 주 체크아웃 그대로
+    if (body.action === 'route') { const own = sessionCheckoutOf(s, workspace.root); if (own) workspace = { ...workspace, root: own }; }
     try { task = unit ? hintsOfTask(spec, workspace.root) : null; } catch {}
     return this.handle(body, { session: s, unit, selfUnit: selfUnitOf(s && s.name, spec), workspace, task, lang: sessionLangOf(s, boardLangOfBackend(this.b)) }); // P419: 결과 글은 부른 세션의 언어
   }
@@ -248,7 +261,7 @@ export function sinceOf(s, lang = 'ko') {
 
 // 판 API(사람·창): know.query·know.open·know.unit·know.build·know.usage
 export function knowHandlers(b) {
-  const ws = async (p) => { const w = await b.resolveWorkspace(p && p.workspace); const row = w && b.store.getWorkspace(w.key); if (!row || !row.root) throw kerr('not_found', TK(boardLangOfBackend(b), 'errUnknownWs')); /* P423: 사람 API는 판 언어 */ return { key: w.key, root: row.root }; };
+  const ws = async (p) => { const w = await b.resolveWorkspace(p && p.workspace); const row = w && b.store.getWorkspace(w.key); if (!row || !row.root) throw kerr('not_found', TK(boardLangOfBackend(b), 'errUnknownWs')); /* P423: 사람 API는 판 언어 */ return { key: w.key, root: b.know.localRoot(row.root, boardLangOfBackend(b)) }; }; // k15
   const call = async (action, p = {}) => b.know.handle({ ...p, action }, { workspace: await ws(p) });
   return {
     'know.query': (p) => call('search', p),

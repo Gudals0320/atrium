@@ -18,7 +18,8 @@ export const readUserSshConfig = () => { try { return fs.readFileSync(path.join(
 import { normRepos } from './remote-wt.mjs'; // P450: 저장소 대응
 import { HC_PIN } from '../hc/pin.mjs';
 import { RevTunnel, pickRemotePort } from './front.mjs'; // P449: 원격 세션의 앞문과 원격 → 이 PC 통로
-import { agyLookupLine, parseAgyLookup, pickAgyConversation, PS_LINE, parsePs } from './remote-agy.mjs'; // P455: 원격 AGY 대화 ID·프로세스 표(읽기만)
+import { agyLookupLine, parseAgyLookup, pickAgyConversation, PS_LINE, parsePs, agyModelLine, AGY_ID_RE } from './remote-agy.mjs'; // P455: 원격 AGY 대화 ID·프로세스 표(읽기만). k14: 원격 대화 기록의 모델
+import { remoteAgyModelScript, parseRemoteAgyModel } from '../agy-model.mjs'; // k14
 import { NODE_LINUX_PIN, remoteNodePin, cliLayout, cliFiles, filesStamp, remoteCliState, installRemoteNode, writeRemoteFiles, writeRemotePort, writeRemoteToken, removeRemoteToken, agyStatusLineOf } from './cli-remote.mjs'; // P449: 원격 node·atrium
 
 const META = 'remoteMachines';
@@ -345,6 +346,17 @@ export class RemoteMachines extends EventEmitter {
     const r = await this.run(m.target, `sh -c ${shq(agyLookupLine({ cwd, since }))}`, { timeoutMs: 20000 });
     if (r.code !== 0) throw Object.assign(new Error(`agy lookup failed: ${(r.err || '').trim().slice(-200)}`), { code: r.failure || 'failed' });
     return pickAgyConversation(parseAgyLookup(r.out), { cwd, since, exclude });
+  }
+  // k14: 원격 AGY 대화 기록(conversations/<ID>.db)의 마지막 모델. 원격 판 폴더의 node(24, node:sqlite)로 읽기 전용 스크립트를 stdin에서 돌린다(ssh 한 번)
+  //   → { model, effort, at } | null(모델 없음). 닿지 않거나 원격 node가 없거나 실패하면 throw
+  async agyModel(name, id) {
+    const m = this.get(name); const ctx = this.launchCtx(name);
+    if (!this.on_ || !m) throw Object.assign(new Error('machineOffline'), { code: 'unreachable', key: 'machineOffline' });
+    if (!ctx) throw Object.assign(new Error('remote atrium not ready'), { code: 'not_ready' });
+    if (!AGY_ID_RE.test(String(id || ''))) throw Object.assign(new Error('bad conversation id'), { code: 'bad_id' });
+    const r = await this.run(m.target, agyModelLine(ctx.layout.node, id), { timeoutMs: 20000, input: remoteAgyModelScript() });
+    if (r.code !== 0) throw Object.assign(new Error(`agy model read failed: ${(r.err || '').trim().slice(-200)}`), { code: r.failure || 'failed' });
+    return parseRemoteAgyModel(r.out);
   }
   // 원격 프로세스 표(ssh 한 번) → { procs: Map } | null(읽지 못함)
   async processTable(name) {
