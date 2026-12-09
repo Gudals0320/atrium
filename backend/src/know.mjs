@@ -4,7 +4,8 @@
 // - 사용 기록: <데이터 폴더>/know/usage.jsonl 한 줄씩(시각, 세션, 지금 일, 명령, 물음, 옵션, 돌려준 포인터와 글자 수, 전체 글자 수). 결과 본문은 남기지 않는다.
 //   P388: 지금 일이 있는 세션이면 포인터마다 hinted('hint' 지시의 힌트 줄에 적힌 파일 | 'task' 지시의 다른 곳 | false 새로 찾음)와 hintFile(작업 파일).
 //   지휘 세션·사람(지금 일 없음)은 hinted 칸이 없다
-// - 판이 배정할 때 지식을 골라 붙이지 않는다(에이전트가 막혔을 때 스스로 묻는다). 결정 상태는 .atrium/know.json superseded 선언으로만 붙인다(know-text.mjs supersededOf).
+// - 판이 배정할 때 지식 본문이나 검색 발췌를 골라 붙이지 않는다(에이전트가 막혔을 때 스스로 묻는다). k21(#22 M22): 지시에 적힌 경로를 관할 표(route)에 태워 나온
+//   관할 정본 경로만 일 머리에 둔다(doc-watch.mjs headerTail). 결정 상태는 .atrium/know.json superseded 선언으로만 붙인다(know-text.mjs supersededOf).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
