@@ -343,6 +343,7 @@ export class Sleeper {
     this.dshRec = new Map(); // P398: 세션 ID → { file, size, mtimeMs, n } dsh 기록 읽기(바뀌지 않았으면 다시 풀지 않는다)
     this.remoteScan = new Map(); // P455: 원격 세션 ID → { at, ok } 원격 프로세스 표(ssh ps)를 읽은 때와 됐는가(안 되면 remote_unknown)
     this.remoteLearn = new Map(); // P455: 원격 세션 ID → { at, turn } 대화 ID를 마지막으로 찾은 때와 그때의 턴 끝
+    this.remoteModelAt = new Map(); // k14: 원격 세션 ID → { at, turn } 지금 모델을 마지막으로 읽은 때
     // 백엔드가 잠재우던 중에 꺼졌다: 패널이 남았으면 깨어 있는 것으로 돌리고(resync가 상태를 맞춘다), 없으면 잠든 것으로 둔다
     for (const s of b.sessions.values()) {
       if (!s.rt.sleep || !s.rt.sleep.going) continue;
@@ -511,6 +512,23 @@ export class Sleeper {
     b.store.addEvent(s.sessionId, 'harness_session_learned', { harnessSessionId: id, by: 'remote', machine: mach });
     b.log(`learned remote conversation ${s.name} on ${mach}: ${id}`);
     return id;
+  }
+  // k14: 원격 AGY의 지금 모델(원격 대화 기록, ssh). 대화 ID를 안 뒤 턴이 끝났을 때만(세션마다 REMOTE_LEARN_MS 간격) 읽는다
+  remoteModelDue(s, now = Date.now()) {
+    if ((s.kind || 'claude') !== 'agy' || !s.paneId || s.rt.sleep || !(s.harnessPlan || {}).harnessSessionId) return false;
+    const mach = this.machineOf(s);
+    if (!mach || !this.reachable(mach)) return false;
+    const l = this.remoteModelAt.get(s.sessionId);
+    const turn = (s.rt.turn && s.rt.turn.endedAt) || 0;
+    if (!l) return true;
+    return now - l.at >= REMOTE_LEARN_MS && turn > l.turn;
+  }
+  async refreshRemoteModels(now = Date.now()) {
+    const b = this.b;
+    if (typeof b.refreshRemoteModel !== 'function') return 0;
+    const due = [...b.sessions.values()].filter((s) => this.remoteModelDue(s, now));
+    for (const s of due) { this.remoteModelAt.set(s.sessionId, { at: now, turn: (s.rt.turn && s.rt.turn.endedAt) || 0 }); await b.refreshRemoteModel(s).catch(() => false); }
+    return due.length;
   }
   async learnRemoteIds(now = Date.now()) {
     const due = [...this.b.sessions.values()].filter((s) => s.paneId && !s.rt.sleep && this.machineOf(s) && this.remoteLearnDue(s, now));
@@ -774,6 +792,7 @@ export class Sleeper {
       await this.refreshBackground().catch((e) => b.log(`background refresh failed: ${e.message}`)); // P164: 세션 맵의 뒤 일 표시
       this.learnHarnessIds(); // P170: 대화 ID를 아직 모르는 하네스 세션
       await this.learnRemoteIds().catch((e) => b.log(`remote id learn failed: ${e.message}`)); // P455: 원격 AGY(ssh, 드물게)
+      await this.refreshRemoteModels().catch((e) => b.log(`remote model read failed: ${e.message}`)); // k14: 원격 AGY의 지금 모델(턴이 끝났을 때만)
       // P105: 곧 잠들 리포와 뒤 일이 보이는 리포만 프로세스를 다시 본다(뒤 셸이 끝났는지, 쉬는 claude 아래 도구 명령이 도는지)
       const scan = this.repoKeys().filter((key) => { const w = this.plan(key, 'auto').why; return !w || w === 'background' || w === 'scheduled' || this.members(key).some((s) => this.remoteRetry(s)); }); // P455: 잴 수 없던 원격 세션은 다시 잰다 // P395: AGY 화면의 예약 줄도 다시 본다 // P296: inner_work는 위 scanInner가 tick마다 잰다
       if (scan.length) await this.scanBackground(scan.flatMap((key) => this.members(key)));
@@ -988,6 +1007,7 @@ export class Sleeper {
         // 잠들면 터미널이 아는 ID(rt.term.agentSessionId)가 지워진다. 깨울 때 같은 대화로 이어 가도록 판 기록에 남긴다
         if (!(s.harnessPlan || {}).harnessSessionId && s.harnessPlan) { s.harnessPlan = { ...s.harnessPlan, harnessSessionId: conv.convId }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); }
       }
+      if (mach && typeof b.refreshRemoteModel === 'function') await b.refreshRemoteModel(s).catch(() => false); // k14: 깨울 때 쓸 원격 대화의 마지막 모델(판 DB runtime에 남긴다)
       const prev = { state: deriveState(rt).state, lastPrompt: rt.lastPrompt, lastAnswer: rt.lastAnswer };
       // 지금부터 sleeping으로 보인다(전달은 기다리고 깨우기를 부른다. claude가 끝나는 동안 exited로 깜빡이지 않는다)
       rt.sleep = { at: Date.now(), by, scope, going: true, convId: conv.convId };

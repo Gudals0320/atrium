@@ -109,6 +109,7 @@ import { m, confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이스 지우기 판단
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
+import { refreshAgyModel, agyResumeLaunch } from './agy-model.mjs'; // k14: AGY 대화 기록(SQLite)의 마지막 모델
 import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
@@ -1008,6 +1009,7 @@ export class Backend {
       else if (kind === 'pi') { const id = (s.harnessPlan || {}).harnessSessionId; file = id ? findPiSession(this.cfg.piSessionsDir || path.join(os.homedir(), '.pi', 'agent', 'sessions'), id) : null; }
       else if (kind === 'omo') { const id = (s.harnessPlan || {}).harnessSessionId; file = id ? findPiSession(this.cfg.omoSessionsDir || path.join(os.homedir(), '.omo', 'agent', 'sessions'), id) : null; } // P329: pi와 같은 꼴, 폴더만 다르다
       else if (kind === 'dsh') { const id = this.harnessSessionIdOf(s); file = id ? findDshSession(this.cfg.dshHome || dshHomeOf(), id) : null; } // P270
+      else if (kind === 'agy' && !machineOf(s)) { const id = this.harnessSessionIdOf(s); file = id ? path.join(this.cfg.agyHome || agyHomeOf(), 'conversations', `${id}.db`) : null; if (file && !fs.existsSync(file)) file = null; } // k14: 이 PC AGY 대화 기록. 원격은 refreshRemoteModel(ssh)
     } catch { file = null; }
     s._modelFind = { file, at: Date.now() };
     return file;
@@ -1016,11 +1018,16 @@ export class Backend {
   // P227: asleep이면 패널이 없어도(잠든 세션, 다시 열 닫힌 세션) 읽는다. 바뀐 값은 판 DB(runtime)에 바로 남긴다(판이 다시 떠도 이어 갈 때 쓴다)
   refreshModelNow(s, { asleep = false } = {}) {
     const kind = s.kind || 'claude';
-    if (!['claude', 'codex', 'pi', 'omo', 'dsh', 'hermes'].includes(kind) || (!s.paneId && !asleep)) return false; // P329: omo // P270: dsh는 기록(zstd 프레임)의 request/header
+    if (!['claude', 'codex', 'pi', 'omo', 'dsh', 'hermes', 'agy'].includes(kind) || (!s.paneId && !asleep)) return false; // P329: omo // P270: dsh는 기록(zstd 프레임)의 request/header. k14: agy(원격은 따로)
+    if (kind === 'agy' && machineOf(s)) return false;
     let st;
-    try { if (kind === 'hermes') { const id = this.harnessSessionIdOf(s); const u = id ? hermesUsageOf({ id, home: this.hermesHome() }) : null; if (!u || !u.model) return false; st = { model: u.model, effort: null }; } else { const file = this.modelFileOf(s); if (!file) return false; st = kind === 'dsh' ? refreshDshModel(file, s._modelSt || null) : refreshModel(kind, file, s._modelSt || null); } } catch (e) { this.log('model read error', e.message); return false; }
+    try { if (kind === 'hermes') { const id = this.harnessSessionIdOf(s); const u = id ? hermesUsageOf({ id, home: this.hermesHome() }) : null; if (!u || !u.model) return false; st = { model: u.model, effort: null }; } else { const file = this.modelFileOf(s); if (!file) return false; st = kind === 'dsh' ? refreshDshModel(file, s._modelSt || null) : kind === 'agy' ? refreshAgyModel(file, s._modelSt || null) : refreshModel(kind, file, s._modelSt || null); } } catch (e) { this.log('model read error', e.message); return false; }
     if (!st) return false;
     s._modelSt = st;
+    return this.applyModelNow(s, st);
+  }
+  // 읽은 지금 값(st: { model, effort })을 세션에 둔다. 바뀌었으면 true(판 이벤트 model_changed, 판 DB runtime)
+  applyModelNow(s, st) {
     const prev = s.rt.modelNow || null;
     if (!st.model && !st.effort) return false;
     if (prev && prev.model === st.model && (prev.effort || null) === (st.effort || null)) return false;
@@ -1031,6 +1038,18 @@ export class Backend {
     if (!sameModel(before.model, after.model) || (before.effort && before.effort !== after.effort)) this.store.addEvent(s.sessionId, 'model_changed', { from: before, to: after, launched: { model: s.model || null, effort: s.effort || null } });
     if (this.sessions.has(s.sessionId)) this.store.saveRuntime(s.sessionId, s.rt);
     return true;
+  }
+  // k14: 원격 AGY의 지금 값. 원격 대화 기록을 ssh로 읽어(machines.agyModel) s.rt.modelNow에 둔다. 이어 갈 때(remoteHarnessLaunch)는 이 값을 쓴다.
+  //   대화 ID를 모르거나 닿지 않으면 그대로(판 DB에 남은 값). 바뀌었으면 true
+  async refreshRemoteModel(s) {
+    const mach = machineOf(s), id = (s.harnessPlan || {}).harnessSessionId;
+    if (!mach || s.kind !== 'agy' || !id || !this.machines || typeof this.machines.agyModel !== 'function') return false;
+    let st;
+    try { st = await this.machines.agyModel(mach, id); } catch (e) { this.log(`remote model read ${s.name} on ${mach} failed: ${e.code || e.message}`); return false; }
+    if (!st || !this.sessions.has(s.sessionId)) return false;
+    const changed = this.applyModelNow(s, st);
+    if (changed) this.broadcastSession(s, { cause: 'model' });
+    return changed;
   }
   // P227: 이어 가기 직전의 지금 값. 대화 기록을 한 번 더 읽고(잠든 동안이나 판이 다시 뜬 뒤에도), 못 읽으면 판 DB에 남은 값
   modelNowFor(s) {
@@ -1458,8 +1477,9 @@ export class Backend {
     // P227: 같은 대화를 이어 갈 때(Codex는 대화 ID를 알 때) 모델·노력 수준은 그 대화가 마지막으로 쓰던 값. 처음 띄울 때는 띄운 값(plan.model)
     const hsid = resume ? this.harnessSessionIdOf(s) : null;
     const rm = resume && (piLike(s.kind) || (s.kind === 'codex' && hsid)) ? resumeModel(s.kind, { model: plan.model || null }, this.modelNowFor(s)) : null;
+    const ar = resume && s.kind === 'agy' && hsid ? agyResumeLaunch({ model: plan.model || null, args: plan.args || [] }, this.modelNowFor(s)) : null; // k14: AGY도 그 대화의 마지막 모델·단계
     const orchP = s.orch ? this.orchPrompt(s) : null; // P296: 오케스트레이션 세션은 그 세션의 안내문(허용 동사만)
-    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: (hf.promptFiles && hf.promptFiles[this.sessionLang(s)]) || hf.promptFile, text: harnessPrompt(this.sessionLang(s)) } : null, /* P418: 세션 언어의 안내문 */ boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
+    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: ar ? ar.model : rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: ar ? ar.args : plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: (hf.promptFiles && hf.promptFiles[this.sessionLang(s)]) || hf.promptFile, text: harnessPrompt(this.sessionLang(s)) } : null, /* P418: 세션 언어의 안내문 */ boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
   }
   // 그 패널에 판의 줄로 하네스를 띄운다(hc: terminal.run의 env). 이어 가기·되살리기·다시 열기가 함께 쓴다
   async startHarness(s, { resume = false, why = 'start', name = s.agentName } = {}) {
