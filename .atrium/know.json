@@ -92,7 +92,7 @@
         ".atrium/private/decisions.md:40-46"
       ],
       "now": "트레이 아이콘을 상주시켜 메뉴로 백엔드를 제어한다.",
-      "nowPointer": ".atrium/private/decisions.md:647",
+      "nowPointer": ".atrium/BRIEF.md:72",
       "since": "2026-11-01",
       "scope": "트레이",
       "from": "lab X2"
@@ -123,7 +123,7 @@
         ".atrium/private/decisions.md:104-558"
       ],
       "now": "PC의 승인 카드를 빼고 휴대폰에는 공통 방향키를 둔다.",
-      "nowPointer": ".atrium/private/decisions.md:915",
+      "nowPointer": ".atrium/BRIEF.md:38",
       "since": "2026-11-09",
       "scope": "답하기 화면",
       "from": "lab X2"
@@ -134,7 +134,7 @@
         ".atrium/private/decisions.md:560-565"
       ],
       "now": "하위 수·깊이 상한을 없애고 신뢰 질문은 사람이 처리한다.",
-      "nowPointer": ".atrium/private/decisions.md:721",
+      "nowPointer": ".atrium/BRIEF.md:43",
       "since": "2026-11-04",
       "scope": "하위 상한",
       "from": "lab X2"
@@ -145,7 +145,7 @@
         ".atrium/private/decisions.md:560-565"
       ],
       "now": "그룹·한 줄 메모를 빼고 리포 단위 절전을 선택했다.",
-      "nowPointer": ".atrium/private/decisions.md:675",
+      "nowPointer": ".atrium/BRIEF.md:53",
       "since": "2026-11-02",
       "scope": "그룹",
       "from": "lab X2"
@@ -174,7 +174,7 @@
         ".atrium/private/decisions.md:587-607"
       ],
       "now": "세션을 누르면 바로 터미널을 연다.",
-      "nowPointer": ".atrium/private/decisions.md:743",
+      "nowPointer": ".atrium/BRIEF.md:87",
       "since": "2026-11-05",
       "scope": "브리핑",
       "from": "lab X2"
@@ -185,7 +185,7 @@
         ".atrium/private/decisions.md:669-673"
       ],
       "now": "일하는 상태는 주황, 내 차례는 노랑으로 표시한다.",
-      "nowPointer": ".atrium/private/decisions.md:868",
+      "nowPointer": ".atrium/BRIEF.md:64",
       "since": "2026-11-08",
       "scope": "강조색",
       "from": "lab X2"
@@ -196,7 +196,7 @@
         ".atrium/private/decisions.md:675-699"
       ],
       "now": "다른 하네스도 절전을 지원하고 보고 있는 상태에는 시간 한도를 둔다.",
-      "nowPointer": ".atrium/private/decisions.md:1113",
+      "nowPointer": ".atrium/BRIEF.md:53",
       "since": "2026-11-17",
       "scope": "휴식 범위",
       "from": "lab X2"
@@ -207,7 +207,7 @@
         ".atrium/private/decisions.md:675-699"
       ],
       "now": "호출자를 범용화하고 덩어리 안 다리와 미션 맵 나무를 도입했다.",
-      "nowPointer": ".atrium/private/decisions.md:707",
+      "nowPointer": ".atrium/BRIEF.md:66",
       "since": "2026-11-02",
       "scope": "그룹 안 연결 표현",
       "from": "lab X2"
@@ -218,7 +218,7 @@
         ".atrium/private/decisions.md:701-705"
       ],
       "now": "앱 대화를 새 ID로 복사하고 워크트리는 리포 안 상자로 둔다.",
-      "nowPointer": ".atrium/private/decisions.md:713",
+      "nowPointer": ".atrium/BRIEF.md:55",
       "since": "2026-11-02",
       "scope": "워크트리 표시",
       "from": "lab X2"
@@ -229,7 +229,7 @@
         ".atrium/private/decisions.md:707-711"
       ],
       "now": "선택한 워크스페이스만 터미널을 붙이고 기본 런처는 둘로 줄였다.",
-      "nowPointer": ".atrium/private/decisions.md:963",
+      "nowPointer": ".atrium/BRIEF.md:36",
       "since": "2026-11-12",
       "scope": "기본 호출자",
       "from": "lab X2"
@@ -251,7 +251,7 @@
         ".atrium/private/decisions.md:755-759"
       ],
       "now": "패스키는 선택 사항이며 기본으로 끈다.",
-      "nowPointer": ".atrium/private/decisions.md:761",
+      "nowPointer": ".atrium/BRIEF.md:73",
       "since": "2026-11-05",
       "scope": "기기 인증",
       "from": "lab X2"
@@ -262,7 +262,7 @@
         ".atrium/private/decisions.md:787-791"
       ],
       "now": "선택한 워크스페이스만 터미널을 붙이고 기본 런처는 둘로 줄였다.",
-      "nowPointer": ".atrium/private/decisions.md:963",
+      "nowPointer": ".atrium/BRIEF.md:36",
       "since": "2026-11-12",
       "scope": "기본 호출자",
       "from": "lab X2"
@@ -273,7 +273,7 @@
         ".atrium/private/decisions.md:793-797"
       ],
       "now": "분할 비율을 지키고 넓이를 단독 세션의 √n배 기준으로 정한다.",
-      "nowPointer": "backend/src/dock-tree.mjs:545",
+      "nowPointer": "backend/src/dock-tree.mjs",
       "since": "2026-11-07",
       "scope": "덩어리 크기",
       "from": "lab X2"
@@ -304,7 +304,7 @@
         ".atrium/private/decisions.md:811-815"
       ],
       "now": "분할 비율을 지키고 넓이를 단독 세션의 √n배 기준으로 정한다.",
-      "nowPointer": "backend/src/dock-tree.mjs:545",
+      "nowPointer": "backend/src/dock-tree.mjs",
       "since": "2026-11-07",
       "scope": "덩어리 크기",
       "from": "lab X2"
@@ -315,7 +315,7 @@
         ".atrium/private/decisions.md:829-831"
       ],
       "now": "좌우 방향키의 워크스페이스 이동을 제거했다.",
-      "nowPointer": "app/src/renderer/lib/keys.js:67",
+      "nowPointer": "app/src/renderer/lib/keys.js",
       "scope": "워크스페이스 좌우 키",
       "from": "lab X2"
     },
@@ -325,7 +325,7 @@
         ".atrium/private/decisions.md:833-835"
       ],
       "now": "dev 정리는 정식 버전 사이 구간을 기준으로 좁혔다.",
-      "nowPointer": ".atrium/private/decisions.md:842",
+      "nowPointer": ".atrium/BRIEF.md:76",
       "since": "2026-11-07",
       "scope": "릴리즈 정리",
       "from": "lab X2"
@@ -391,7 +391,7 @@
         ".atrium/private/decisions.md:905-909"
       ],
       "now": "진행 중 표시는 앱 설정에 따라 테두리를 도는 빛으로 한다.",
-      "nowPointer": ".atrium/private/decisions.md:920",
+      "nowPointer": ".atrium/BRIEF.md:65",
       "since": "2026-11-09",
       "scope": "동작 표시",
       "from": "lab X2"
@@ -402,7 +402,7 @@
         ".atrium/private/decisions.md:910-914"
       ],
       "now": "진행 중 표시는 앱 설정에 따라 테두리를 도는 빛으로 한다.",
-      "nowPointer": ".atrium/private/decisions.md:920",
+      "nowPointer": ".atrium/BRIEF.md:65",
       "since": "2026-11-09",
       "scope": "동작 표시",
       "from": "lab X2"
@@ -413,7 +413,7 @@
         ".atrium/private/decisions.md:925-929"
       ],
       "now": "다른 하네스도 절전을 지원하고 보고 있는 상태에는 시간 한도를 둔다.",
-      "nowPointer": ".atrium/private/decisions.md:1113",
+      "nowPointer": ".atrium/BRIEF.md:53",
       "since": "2026-11-17",
       "scope": "휴식 범위",
       "from": "lab X2"
@@ -435,7 +435,7 @@
         ".atrium/private/decisions.md:953-957"
       ],
       "now": "herdr 런타임을 제거하고 옛 설치는 마이그레이션한다.",
-      "nowPointer": ".atrium/private/decisions.md:975",
+      "nowPointer": ".atrium/BRIEF.md:33",
       "since": "2026-11-12",
       "scope": "옛 엔진 안내",
       "from": "lab X2"
@@ -446,7 +446,7 @@
         ".atrium/private/decisions.md:975-981"
       ],
       "now": "판의 지시를 보내고 원래 입력 초안을 복원한다.",
-      "nowPointer": ".atrium/private/decisions.md:1015",
+      "nowPointer": ".atrium/topics/modules.md:19",
       "since": "2026-11-13",
       "scope": "사용자 입력 보존",
       "from": "lab X2"
@@ -466,7 +466,7 @@
         ".atrium/private/decisions.md:998-1000"
       ],
       "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/private/decisions.md:1059",
+      "nowPointer": ".atrium/BRIEF.md:63",
       "since": "2026-11-15",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
@@ -477,7 +477,7 @@
         ".atrium/private/decisions.md:1007-1009"
       ],
       "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/private/decisions.md:1059",
+      "nowPointer": ".atrium/BRIEF.md:63",
       "since": "2026-11-15",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
@@ -532,7 +532,7 @@
         ".atrium/private/decisions.md:1063-1073"
       ],
       "now": "전용 음성 봇 대신 명령 입력줄의 받아쓰기를 채택했다.",
-      "nowPointer": ".atrium/private/decisions.md:1100",
+      "nowPointer": ".atrium/BRIEF.md:67",
       "since": "2026-11-15",
       "scope": "음성 입력",
       "from": "lab X2"
@@ -543,7 +543,7 @@
         ".atrium/private/decisions.md:1118-1131"
       ],
       "now": "옛 rig를 철거한다.",
-      "nowPointer": ".atrium/private/decisions.md:1170",
+      "nowPointer": ".atrium/topics/feature-branch.md:21",
       "since": "2026-11-19",
       "scope": "rig 구현 범위",
       "from": "lab X2"
@@ -872,6 +872,17 @@
       "since": "2026-12-06",
       "scope": "작업 지식 찾기",
       "from": "k2·k3"
+    },
+    {
+      "id": "작업 지식 찾기(배정 때 관할 정본 경로)",
+      "old": [
+        { "text": "판은 배정할 때 지식을 골라 붙이지 않는다" }
+      ],
+      "now": "판은 배정할 때 지식 본문이나 검색 발췌를 붙이지 않고, 지시의 경로를 관할 표(route)에 태운 관할 정본 경로 한 줄만 일 머리에 둔다.",
+      "nowPointer": ".atrium/BRIEF.md:48",
+      "since": "2026-12-09",
+      "scope": "작업 지식 찾기",
+      "from": "#22 M22"
     }
   ]
 }
