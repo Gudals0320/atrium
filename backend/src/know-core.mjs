@@ -267,7 +267,7 @@ export function search(o, a = {}) {
   }
   // k2: 대체·걷어냄 묶음은 신선한 결과 뒤로(STALE_SLOTS 자리까지는 상위 k에 남겨 "지금" 자리를 보인다)
   const groups = [...stale.values()].map((g) => g.res);
-  const freshTake = Math.min(fresh.length, groups.length ? Math.max(k - Math.min(groups.length, STALE_SLOTS), 0) : k);
+  const freshTake = Math.min(fresh.length, groups.length ? Math.max(k - Math.min(groups.length, a.staleSlots ?? STALE_SLOTS), 0) : k);
   let results = [...fresh.slice(0, freshTake), ...groups].slice(0, k);
   if (results.length < k) results = [...results, ...fresh.slice(freshTake, freshTake + k - results.length)];
   // k2: 상위 k에 정본이 없고 쓸 만한 정본 후보가 있으면 CANON_SLOT_AT 자리에 끼운다(마지막 결과가 밀려난다)
