@@ -28,7 +28,7 @@ export function nodeVisible(nodeRect, canvasRect) {
   return nodeRect.width >= NOTIFY_MIN_VISIBLE_PX && shownArea >= 0.5; // 노드의 절반 이상이 보여야 한다
 }
 
-// 작업자가 정한 규칙(docs/log/p3-v02.md 보고 6절): 창에 초점이 있고(그리고 창이 가려지지 않았고) 그 노드가 보이면 띄우지 않는다. 나머지는 띄운다.
+// 작업자가 정한 규칙(P3 작업 기록 보고 6절): 창에 초점이 있고(그리고 창이 가려지지 않았고) 그 노드가 보이면 띄우지 않는다. 나머지는 띄운다.
 // 띄우지 않은 대기도 "알렸음"으로 친다. 사람이 이미 보고 있었으므로 나중에 창을 떠나도 다시 띄우지 않는다.
 export function shouldNotify({ focused, pageVisible = true, nodeRect, canvasRect }) {
   if (focused && pageVisible && nodeVisible(nodeRect, canvasRect)) return { notify: false, why: 'visible' };

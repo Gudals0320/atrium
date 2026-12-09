@@ -100,7 +100,7 @@ export function setsMouseMode(params) {
 }
 
 // 키 처리(xterm attachCustomKeyEventHandler에서 부른다). 돌려준 action:
-//   'block-ctrl-g'  막는다. Claude Code가 외부 편집기(메모장)를 띄운다(E9 2.4, P2에서 막기로 정함. docs/decisions.md)
+//   'block-ctrl-g'  막는다. Claude Code가 외부 편집기(메모장)를 띄운다(E9 2.4, P2에서 막기로 정함)
 //   'paste'         xterm이 ^V를 보내지 않게 하고 브라우저 붙여넣기 이벤트로 넘긴다(그 이벤트에서 감싼다)
 //   'copy'          고른 글이 있으면 복사하고 ^C를 보내지 않는다
 //   'clear-selection' P42: 고른 글이 있을 때 Esc는 선택만 끝낸다(웹처럼). 앱에 보내지 않는다(Claude Code에서 Esc는 턴 끊기)
