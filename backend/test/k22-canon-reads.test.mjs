@@ -71,8 +71,9 @@ test('k22 M8b: 단위 기간 밖 줄과 메시지뿐인 Codex 기록은 0이고,
 
 test('k22 M8b: know 왕복 몫 = know 결과를 받은 바로 다음 응답들의 (입력+캐시 쓰기+출력) / 단위 전체의 같은 합, 캐시 읽기는 따로', () => {
   const p = byId(run());
-  // 응답 b1(100+200+50) → know 결과 → b2(10+300+40, know 왕복) → b3(5+0+100). 손으로: 350 / 805
-  assert.deepEqual(p['u-k22-02'].cost, { responses: 3, knowTrips: 1, input: 115, cacheRead: 6000, cacheWrite: 500, output: 190, paid: 805, knowPaid: 350, knowShare: 350 / 805 });
+  // 응답 b1(know를 부른 응답: 100+200+150 = 450) → know 결과 → b2(know 왕복: 10+300+40 = 350) → b3(5+0+100 = 105).
+  //   합 450+350+105 = 905, 몫 350 / 905. b1과 b2의 합이 달라, 부른 응답을 왕복으로 세면(450 / 905) 떨어진다
+  assert.deepEqual(p['u-k22-02'].cost, { responses: 3, knowTrips: 1, input: 115, cacheRead: 6000, cacheWrite: 500, output: 290, paid: 905, knowPaid: 350, knowShare: 350 / 905 });
   assert.equal(p['u-k22-05'].cost.knowTrips, 1);
 });
 
