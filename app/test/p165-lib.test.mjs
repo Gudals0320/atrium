@@ -33,7 +33,7 @@ test('커서 자리: 녹음을 시작한 자리에 들어가고 뒤 글은 그�
   assert.equal(run('@a ', 3, [{ final: ' hello', interim: ' wor' }]).text, '@a hello wor');
   // 끝(앞이 글자): 한 칸 띄운다
   assert.equal(run('@a 보고', 5, [{ interim: '해 줘' }]).text, '@a 보고 해 줘');
-  // 확정 뒤 다음 토막은 Soniox 토큰의 빈칸을 그대로 쓴다
+  // 확정 뒤 다음 토막은 백엔드가 붙인 빈칸을 그대로 쓴다(voice.mjs joinFinal)
   assert.equal(run('', 0, [{ final: 'one' }, { final: ' two' }]).text, 'one two');
   // 시작 자리는 글 길이 안으로
   assert.deepEqual(voiceStart('abc', 99), { start: 3, fin: 0, live: 0 });
@@ -129,18 +129,24 @@ test('toPcm16: 48kHz Float32 → 16kHz Int16(구간 평균), 범위 밖 값은 �
 });
 
 test('voiceErrorKey: 까닭 → 화면 글 열쇠, 영어·한국어 사전에 다 있다', async () => {
-  assert.equal(voiceErrorKey('voice_no_key'), 'voice.noKey');
+  assert.equal(voiceErrorKey('voice_no_engine'), 'voice.noEngine');
+  assert.equal(voiceErrorKey('engine_load'), 'voice.engineLoad');
+  assert.equal(voiceErrorKey('engine_exit'), 'voice.engineFailed');
+  assert.equal(voiceErrorKey('timeout'), 'voice.timeout');
+  assert.equal(voiceErrorKey('voice_no_key'), 'voice.failed', '옛 키 오류는 더 없다');
   assert.equal(voiceErrorKey('NotAllowedError'), 'voice.denied');
   assert.equal(voiceErrorKey('NotFoundError'), 'voice.noMic');
   assert.equal(voiceErrorKey('dropped'), 'voice.dropped');
   assert.equal(voiceErrorKey('whatever'), 'voice.failed');
   const en = (await import('../src/renderer/locales/en.js')).default;
   const ko = (await import('../src/renderer/locales/ko.js')).default;
-  for (const k of ['start', 'stop', 'connecting', 'listening', 'stopping', 'noKey', 'denied', 'noMic', 'insecure', 'busy', 'limit', 'dropped', 'failed']) {
+  for (const k of ['start', 'stop', 'connecting', 'listening', 'stopping', 'stoppingLoading', 'stoppingCancel', 'loading', 'cancelWait', 'cancelWaitShort', 'notSent', 'waitCancelled', 'noEngine', 'engineLoad', 'engineFailed', 'timeout', 'denied', 'noMic', 'insecure', 'busy', 'limit', 'dropped', 'failed']) {
     assert.ok(en.voice[k], `en voice.${k}`); assert.ok(ko.voice[k], `ko voice.${k}`);
   }
-  assert.match(ko.voice.noKey, /SONIOX_API_KEY/);
-  assert.match(en.voice.noKey, /SONIOX_API_KEY/);
+  assert.match(ko.voice.noEngine, /설정 › 음성/);
+  assert.match(en.voice.noEngine, /Settings › Voice/);
+  assert.match(en.voice.notSent, /\{why\}/); assert.match(ko.voice.notSent, /\{why\}/);
+  for (const l of [en, ko]) assert.equal(/soniox/i.test(JSON.stringify(l)), false, '사전에 옛 바깥 서비스 이름이 없다');
 });
 
 test('창 마이크 권한: 판 창 첫 쪽의 소리만 허락, 카메라·화면·다른 쪽은 막고 다른 권한은 그대로', async () => {
@@ -156,4 +162,39 @@ test('창 마이크 권한: 판 창 첫 쪽의 소리만 허락, 카메라·화�
   assert.equal(permissionAllowed({ permission: 'media', mediaTypes: ['audio'], url: 'https://example.com/', boardFile, fromBoard: true }), false);
   assert.equal(permissionAllowed({ permission: 'media', mediaTypes: ['audio'], url, boardFile, fromBoard: false }), false);
   assert.equal(permissionAllowed({ permission: 'notifications', url: 'x', boardFile, fromBoard: false }), true);
+});
+
+
+test('음성 설정 상태 글: 설치 안 됨·설치 중·실패·쉼·불러오는 중·준비됨, 크기 글, 두 사전에 다 있다', async () => {
+  const { voiceStateKey, fmtGB } = await import('../src/renderer/lib/voice-engine-view.js');
+  assert.equal(voiceStateKey(null), 'voiceSet.st_loading');
+  assert.equal(voiceStateKey({ installed: false, job: { state: 'idle' } }), 'voiceSet.st_none');
+  assert.equal(voiceStateKey({ installed: false, job: { state: 'running' } }), 'voiceSet.st_installing');
+  assert.equal(voiceStateKey({ installed: false, job: { state: 'failed' } }), 'voiceSet.st_failed');
+  assert.equal(voiceStateKey({ installed: true, engine: { phase: 'off' } }), 'voiceSet.st_idle');
+  assert.equal(voiceStateKey({ installed: true, engine: { phase: 'loading' } }), 'voiceSet.st_warming');
+  assert.equal(voiceStateKey({ installed: true, engine: { phase: 'ready' } }), 'voiceSet.st_ready');
+  assert.equal(voiceStateKey({ installed: true, engine: { phase: 'error' } }), 'voiceSet.st_error');
+  assert.equal(fmtGB(4.1 * 1024 ** 3), '4.1 GB');
+  assert.equal(fmtGB(2 * 1024 ** 3), '2 GB');
+  const en = (await import('../src/renderer/locales/en.js')).default;
+  const ko = (await import('../src/renderer/locales/ko.js')).default;
+  for (const k of Object.keys(en.voiceSet)) assert.ok(ko.voiceSet[k], 'ko voiceSet.' + k);
+  for (const k of ['st_loading', 'st_none', 'st_installing', 'st_failed', 'st_idle', 'st_warming', 'st_ready', 'st_error', 'model_auto', 'model_2b', 'model_nano', 'step_uv', 'step_venv', 'step_torch', 'step_packages', 'step_weights', 'step_check']) assert.ok(en.voiceSet[k], k);
+});
+
+test('불변식: 녹음 중 보내기는 마지막 확정 글을 받은(ok) 뒤에만 보낸다. 못 받으면 보내지 않고 초안을 둔다(네 입력칸 모두)', async () => {
+  const fs = await import('node:fs');
+  for (const f of ['CommandBar.jsx', 'MobileSession.jsx', 'Phone.jsx', 'PhoneFull.jsx']) {
+    const src = fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
+    assert.match(src, /if \(voice\.active\) \{ const fin = await voice\.finish\(\); if \(!fin\.ok\) return; cur = voice\.current\(\); \}/, f);
+    assert.equal(/voice\.finish\(\d+\)/.test(src), false, f + ': 짧은 기다림 뒤 미확정 글을 보내던 옛 길이 없다');
+  }
+  const v = fs.readFileSync(new URL('../src/renderer/Voice.jsx', import.meta.url), 'utf8');
+  assert.match(v, /const OK_ENDS = new Set\(\['done', 'limit', 'silence'\]\)/, '확정까지 받은 끝만 ok');
+  assert.match(v, /finalize\('error', 'timeout'\)/, '안전 상한이 지나면 실패(시간 넘김)');
+  assert.match(v, /api\.call\('voice\.warm'/, '단추가 보이면 미리 불러오기');
+  // 창이 판에 붙기 전에 부른 미리 불러오기는 실패한다: 1분 막지 말고 연결이 열리면 다시(옛 버그: 첫 녹음이 늘 냉시작)
+  assert.match(v, /\.catch\(\(\) => \{ lastWarm = 0; \}\)/, '실패하면 다음 기회에 다시');
+  assert.match(v, /api\.on\('\$conn', \(c\) => \{ if \(c && c\.phase === 'open'\) warmVoice\(\); \}\)/, '연결이 열리면 미리 불러오기');
 });

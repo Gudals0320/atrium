@@ -19,8 +19,8 @@ const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p444-none-', ATRIUM_USAGE_PROBE: 'off',
-  // 가짜 바깥 서버(이 스크립트가 live·tui에서 띄운다): Soniox(ws), 잔액 두 곳과 Anthropic API(http)
-  ATRIUM_SONIOX_URL: 'ws://127.0.0.1:48141', ATRIUM_BALANCE_DEEPSEEK_URL: 'http://127.0.0.1:48142/user/balance', ATRIUM_BALANCE_OPENROUTER_URL: 'http://127.0.0.1:48142/api/v1/credits', ATRIUM_AUTH_RELAY_UPSTREAM: 'http://127.0.0.1:48142',
+  // 가짜 바깥 서버(이 스크립트가 live·tui에서 띄운다): 잔액 두 곳과 Anthropic API(http)
+  ATRIUM_BALANCE_DEEPSEEK_URL: 'http://127.0.0.1:48142/user/balance', ATRIUM_BALANCE_OPENROUTER_URL: 'http://127.0.0.1:48142/api/v1/credits', ATRIUM_AUTH_RELAY_UPSTREAM: 'http://127.0.0.1:48142',
 };
 Object.assign(process.env, ENV);
 process.env.MT_E2E_OUT = path.join('p444', TAG);
@@ -61,22 +61,6 @@ async function fakeHttp() {
   await new Promise((r) => srv.listen(48142, '127.0.0.1', r));
   return { seen, close: () => new Promise((r) => { srv.closeAllConnections?.(); srv.close(r); }) };
 }
-// 가짜 Soniox: 연결 머리의 키를 해시로 남기고, 시작 글 뒤 미확정 글을 보낸다
-async function fakeSoniox() {
-  const { WebSocketServer } = await import('file:///' + path.join(REPO, 'backend', 'node_modules', 'ws', 'wrapper.mjs').replace(/\\/g, '/'));
-  const st = { conns: [], talking: true };
-  const wss = new WebSocketServer({ port: 48141, host: '127.0.0.1' });
-  wss.on('connection', (ws, req) => {
-    st.conns.push({ auth: req.headers.authorization ? sha(req.headers.authorization) : null });
-    let n = 0;
-    const tick = setInterval(() => { if (st.talking && ws.readyState === 1) ws.send(JSON.stringify({ tokens: [{ text: 'p444 말 ' + ++n, is_final: false }] })); }, 300);
-    ws.on('message', (d, bin) => { if (!bin && String(d) === '') { clearInterval(tick); ws.send(JSON.stringify({ tokens: [], finished: true })); setTimeout(() => ws.close(), 5); } });
-    ws.on('close', () => clearInterval(tick));
-  });
-  await new Promise((r) => wss.on('listening', r));
-  return { st, close: () => new Promise((r) => { for (const c of wss.clients) c.terminate(); wss.close(r); }) };
-}
-
 async function setup() {
   log(atrium('backend', 'start').trim().slice(0, 300));
   await sleep(1500);
@@ -142,7 +126,7 @@ async function live() {
   } finally { await fh.close(); }
 }
 
-// 감싸개 아래 Claude Code(haiku, 가짜 DEMO_ 키): 그려짐·크기 바꾸기·Esc·Ctrl+C·/exit·되살리기, claude 자식 env는 이름·참거짓·해시만. 그리고 음성 입력(가짜 Soniox, 가짜 마이크)
+// 감싸개 아래 Claude Code(haiku, 가짜 DEMO_ 키): 그려짐·크기 바꾸기·Esc·Ctrl+C·/exit·되살리기, claude 자식 env는 이름·참거짓·해시만. 
 async function tui() {
   const run = Date.now().toString(36).slice(-5);
   const NAME = 'p444-tui-' + run;
@@ -162,8 +146,7 @@ async function tui() {
   const term = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'herdr-core', BOARD, 'terminals.json'), 'utf8')); return Object.values(j.terminals || {}).filter((t) => JSON.stringify(t.argv || []).includes('atrium-keys-run') && JSON.stringify(t.argv).includes('claude')).map((t) => ({ addr: t.address, state: t.state, argv0: path.basename(t.argv[0]), inner: t.argv.slice(t.argv.indexOf('--') + 1, t.argv.indexOf('--') + 2) })); } catch (e) { return String(e).slice(0, 100); } })();
   check('hc 터미널 argv = node 감싸개 -- claude …(값 없음)', Array.isArray(term) && term.length >= 1 && !hasValue(JSON.stringify(term)), term);
   const { launch, closeApp } = await import('./harness.mjs');
-  const fs2 = await fakeSoniox();
-  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG] });
   const shotTo = (name) => page.screenshot({ path: path.join(OUT, name + '.png') });
   try {
     await page.setViewportSize({ width: 1584, height: 921 }).catch(() => {});
@@ -215,24 +198,8 @@ async function tui() {
     const term2 = (() => { try { const j = JSON.parse(fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'herdr-core', BOARD, 'terminals.json'), 'utf8')); return Object.values(j.terminals || {}).filter((t) => t.state !== 'finished' && JSON.stringify(t.argv || []).includes('atrium-keys-run') && JSON.stringify(t.argv).includes('claude')).map((t) => ({ addr: t.address, resume: t.argv.includes('--resume') })); } catch (e) { return String(e).slice(0, 100); } })();
     check('되살리기: 다시 ready, 감싸개로 떠 있고 --resume', back && Array.isArray(term2) && term2.some((t) => t.resume), { state: back && back.state, term2 });
     await shotTo('tui-5-revived');
-    // 8 음성: 보관함 SONIOX_API_KEY가 가짜 Soniox 연결 머리로
-    const btn = '.mt-cmd [data-action="voice"]';
-    await page.mouse.move(792, 900); await sleep(600);
-    await page.click(btn);
-    const conn = await until(() => fs2.st.conns.length ? fs2.st.conns[0] : null, 10000, 200);
-    check('음성: 가짜 Soniox가 받은 키 = 보관함 SONIOX_API_KEY(해시)', conn && conn.auth === sha('Bearer ' + FAKE.SONIOX_API_KEY), conn);
-    await sleep(1200);
-    await shotTo('voice-1-listening');
-    await page.click(btn).catch(() => {}); await sleep(1000);
-    // 보관함에서 지우면(판 환경에도 없음) 설정 › 키를 가리키는 알림
-    call('keys.remove', { name: 'SONIOX_API_KEY' });
-    await page.mouse.move(792, 900); await sleep(600);
-    await page.click(btn); await sleep(1500);
-    const toasts = await page.$$eval('.mt-toast', (els) => els.map((e) => e.textContent));
-    check('음성: 키가 없으면 설정 › 키에 SONIOX_API_KEY를 넣으라는 알림', toasts.some((x) => /SONIOX_API_KEY/.test(x) && /(설정|Settings)/.test(x)), toasts);
-    await shotTo('voice-2-no-key');
-    call('keys.set', { name: 'SONIOX_API_KEY', value: FAKE.SONIOX_API_KEY });
-  } finally { await closeApp(app).catch(() => {}); await fs2.close(); }
+    // (음성 입력은 이 PC의 로컬 엔진이라 키를 쓰지 않는다: 옛 8 음성 키 시험은 없앴다. SONIOX_API_KEY는 옛 이름이라 판이 터미널에서 계속 비운다)
+  } finally { await closeApp(app).catch(() => {}); }
   check('세션 목록·판 로그에 값이 없다', !hasValue(JSON.stringify(call('session.list'))) && !hasValue(backendLog()) && !hasValue(hcState()));
 }
 

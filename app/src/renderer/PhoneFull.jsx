@@ -162,7 +162,7 @@ function FullView({ s, from }) {
   async function sendLine() {
     if (api.status !== 'open') return; // P82: 끊긴 동안은 보내지 않고 글을 둔다(다시 붙으면 다시 누른다. 오래 끊기면 띠가 알린다)
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); } // P165: 녹음 중이면 끝내고 남은 글을 받은 뒤
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤(못 받으면 보내지 않고 초안을 둔다)
     const plan = linePlan(cur);
     setText('');
     if (taRef.current) taRef.current.style.height = '';

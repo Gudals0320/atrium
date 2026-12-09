@@ -382,7 +382,7 @@ function PhoneSession({ s, onBack, onGo }) {
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   async function send() {
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); } // P165: 녹음 중이면 끝내고 남은 글을 받은 뒤
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤(못 받으면 보내지 않고 초안을 둔다)
     const plan = sendPlan(s, cur, { steer });
     if (!plan || busy) return;
     setBusy(true);

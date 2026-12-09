@@ -214,9 +214,9 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
 
   // P248: opts.steer = 이번 한 번 스티어링(Ctrl+Enter). 단추로 켠 스티어링도 같다
   async function send(opts = {}) {
-    // P165: 녹음 중이면 끝내고 남은 확정 글을 잠깐 받은 뒤 그 글로 보낸다
+    // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤 그 글로 보낸다. 못 받으면(엔진 오류·끊김·기다림 취소) 보내지 않고 초안을 둔다
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); }
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
     // P436: 앞머리 @태그가 없으면 거절하지 않고 지금 판에서 고른 세션(누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션)에 보낸다
     const pickNow = () => { const ask = {}; commandDraft.dispatchEvent(new CustomEvent('sendpick', { detail: ask })); return ask.pick || null; };
     const sl = sendLine(cur, { missionOpen: getState().missionOpen, pick: pickNow });

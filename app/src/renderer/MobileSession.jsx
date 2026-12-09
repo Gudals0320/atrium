@@ -311,7 +311,7 @@ function InputRow({ s }) {
   const why = steerBlock(s);
   async function send() {
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); }
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // 마지막 확정을 못 받으면 보내지 않고 초안을 둔다
     const plan = sendPlan(s, cur, { steer });
     if (!plan || busy) return;
     setBusy(true); markInteracted(id);

@@ -27,6 +27,7 @@ import { Icon } from './lib/icons.jsx'; // P338: 왼쪽 목록·찾기·딸린 �
 import { ResourcesTab } from './Guard.jsx'; // P341: 세션 › 자원
 import { TokensTab } from './Tokens.jsx'; // P415: 기본 › 토큰 사용량
 import { KeysTab } from './Keys.jsx'; // P444: 연결 › 키
+import { VoiceTab } from './VoiceSettings.jsx'; // 기본 › 음성(로컬 전사 엔진)
 import { MachinesTab } from './Machines.jsx'; // P447: 연결 › 원격 기계(개발자 스위치)
 
 // 한 줄: 이름, 값, 풀이(짧은 글). 이름을 누르면 값 칸의 입력에 초점이 간다(label)
@@ -397,6 +398,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
             {settings && cur === 'recall' && <RecallSettings settings={settings} schema={schema} />}
             {settings && cur === 'alerts' && <AlertsTab settings={settings} schema={schema} />}
             {settings && cur === 'bots' && <BotsTab settings={settings} table={agents} onClose={onClose} />}
+            {settings && cur === 'voice' && <VoiceTab settings={settings} />}
             {cur === 'keys' && <KeysTab />}
             {cur === 'machines' && <MachinesTab />}
             {cur === 'devices' && <DevicesTab />}

@@ -124,7 +124,10 @@ export function toPcm16(input, inRate, outRate = VOICE_SAMPLE_RATE) {
 // 오류 까닭 → 화면 글 열쇠
 export function voiceErrorKey(code) {
   switch (code) {
-    case 'voice_no_key': return 'voice.noKey';
+    case 'voice_no_engine': return 'voice.noEngine';
+    case 'engine_load': return 'voice.engineLoad';
+    case 'engine_exit': case 'engine_infer': return 'voice.engineFailed';
+    case 'timeout': return 'voice.timeout';
     case 'voice_busy': return 'voice.busy';
     case 'denied': case 'NotAllowedError': case 'SecurityError': return 'voice.denied';
     case 'NotFoundError': case 'nomic': return 'voice.noMic';

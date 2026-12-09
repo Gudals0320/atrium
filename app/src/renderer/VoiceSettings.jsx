@@ -1,0 +1,89 @@
+// 설정 › 음성: 음성 입력의 로컬 전사 엔진(Cohere Transcribe 2)을 설치·지우고 모델·언어를 고른다.
+//   설치는 이 PC의 창에서 누를 때만(휴대폰·웹은 상태만 본다). 받을 크기를 먼저 보이고, 진행·취소·실패를 보인다(backend voice-install.mjs).
+//   엔진 상태(쉼·불러오는 중·준비됨)는 voice.engine 방송으로 따라간다
+import { useEffect, useState } from 'react';
+import { api } from './api.js';
+import { toast } from './store.js';
+import { useT, errText } from './lib/i18n.js';
+import { isWeb } from './web.js';
+import { SetRow, SetNote } from './Settings.jsx';
+import { fmtGB, voiceStateKey } from './lib/voice-engine-view.js';
+
+const MODELS = ['auto', '2b', 'nano'];
+const LANGS = ['auto', 'ko', 'en', 'ja', 'zh', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'vi', 'ar', 'el'];
+
+export function VoiceTab({ settings }) {
+  const t = useT();
+  const [st, setSt] = useState(null);
+  const [pick, setPick] = useState(null); // 설치할 모델(처음은 판이 권하는 것)
+  const [sure, setSure] = useState(false);
+  const load = () => api.call('voice.status', {}).then(setSt).catch((e) => toast(t('voiceSet.failed', { error: errText(e) }), 'error'));
+  useEffect(() => {
+    load();
+    const off = api.on('voice.engine', (s) => setSt(s));
+    return () => { if (typeof off === 'function') off(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!st) return <div className="dim">{t('settings.loading')}</div>;
+  const job = st.job || {};
+  const running = job.state === 'running';
+  const want = pick || st.recommended || 'nano';
+  const plan = st.plan && st.plan[want];
+  const set = async (key, value) => { try { await api.call('settings.set', { key, value }); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); } };
+  const install = async (model) => { setSure(false); try { setSt(await api.call('voice.install', { model })); } catch (e) { toast(t('voiceSet.failed', { error: errText(e) }), 'error'); } };
+  const cancel = () => api.call('voice.installCancel', {}).catch(() => {});
+  const remove = async () => {
+    if (!sure) { setSure(true); return; }
+    setSure(false);
+    try { setSt(await api.call('voice.remove', {})); toast(t('voiceSet.removed')); } catch (e) { toast(t('voiceSet.failed', { error: errText(e) }), 'error'); }
+  };
+  const other = st.models && st.models.length === 1 ? (st.models[0] === '2b' ? 'nano' : st.models[0] === 'nano' ? '2b' : null) : null;
+  const eng = st.engine || {};
+  const where = st.gpu ? t('voiceSet.onGpu', { name: st.gpu }) : t('voiceSet.onCpu');
+  return (
+    <div className="mt-set-grid mt-voice-set" data-role="voice-settings" data-installed={st.installed ? '1' : '0'} data-job={job.state || 'idle'} data-phase={eng.phase || 'off'}>
+      <SetRow as="div" id="voiceEngine" role="voice-engine-state" name={t('voiceSet.engine')} hint={where}>
+        <span className="mt-voice-set-state" data-role="voice-state">{t(voiceStateKey(st))}{st.installed && st.models && st.models.length ? ' · ' + st.models.map((m) => t(`voiceSet.model_${m}`)).join(', ') : ''}{eng.phase === 'ready' && eng.model ? ' · ' + t('voiceSet.loaded', { model: t(`voiceSet.model_${eng.model}`), device: eng.device === 'cuda' ? 'GPU' : 'CPU' }) : ''}</span>
+      </SetRow>
+      {st.source === 'env' && <SetNote>{t('voiceSet.fromEnv')}</SetNote>}
+      {!st.platformOk && !st.installed && <SetNote>{t('voiceSet.platform')}</SetNote>}
+      {running && (
+        <SetRow as="div" id="voiceInstall" role="voice-install-progress" name={t('voiceSet.installing')} hint={t(`voiceSet.step_${job.step || 'uv'}`) + (job.step === 'weights' && job.weightsPct != null ? ' ' + job.weightsPct + '%' : '')}>
+          <span className="mt-voice-set-progress" data-step={job.step}>{t('voiceSet.stepN', { n: job.stepN || 1, of: job.steps || 6 })}</span>
+          {!isWeb && <button type="button" className="mt-btn small" data-action="voice-install-cancel" onClick={cancel}>{t('voiceSet.cancel')}</button>}
+        </SetRow>
+      )}
+      {job.state === 'failed' && job.error && <p className="mt-set-note open" data-role="voice-install-error">{t('voiceSet.errorWas', { error: job.error })}</p>}
+      {!st.installed && !running && st.source !== 'fake' && (
+        isWeb ? <SetNote>{t('voiceSet.installOnPc')}</SetNote> : <>
+          <SetRow as="div" id="voiceInstallModel" role="voice-install-model" name={t('voiceSet.pickModel')} hint={plan ? t('voiceSet.size', { total: fmtGB(plan.total), torch: fmtGB(plan.torch), weights: fmtGB(plan.weights) }) : ''} info={t('voiceSet.sizeNote')}>
+            <span className="mt-seg-lang" role="radiogroup" data-field="voice-install-model" data-value={want}>
+              {['2b', 'nano'].map((m) => <button key={m} type="button" role="radio" aria-checked={want === m} className={'mt-btn small' + (want === m ? ' primary' : ' ghost')} data-model={m} onClick={() => setPick(m)}>{t(`voiceSet.model_${m}`)}{st.recommended === m ? ' ' + t('voiceSet.recommended') : ''}</button>)}
+            </span>
+          </SetRow>
+          <div className="mt-card-actions left"><button type="button" className="mt-btn primary" data-action="voice-install" disabled={!st.platformOk} onClick={() => install(want)}>{t('voiceSet.install', { size: plan ? fmtGB(plan.total) : '' })}</button></div>
+        </>
+      )}
+      {st.installed && (
+        <>
+          <SetRow as="div" id="voiceModel" role="voice-model" name={t('voiceSet.modelName')} hint={t('voiceSet.modelHint')}>
+            <span className="mt-seg-lang" role="radiogroup" data-field="setting-voiceModel" data-value={settings.voiceModel || 'auto'}>
+              {MODELS.map((m) => <button key={m} type="button" role="radio" aria-checked={(settings.voiceModel || 'auto') === m} className={'mt-btn small' + ((settings.voiceModel || 'auto') === m ? ' primary' : ' ghost')} data-model={m} disabled={m !== 'auto' && st.models && !st.models.includes(m) && st.source !== 'fake'} onClick={() => set('voiceModel', m)}>{t(`voiceSet.model_${m}`)}</button>)}
+            </span>
+          </SetRow>
+          <SetRow id="voiceLanguage" role="voice-language" name={t('voiceSet.langName')} hint={t('voiceSet.langHint')}>
+            <select className="mt-set-text" data-field="setting-voiceLanguage" value={settings.voiceLanguage || 'auto'} onChange={(e) => set('voiceLanguage', e.target.value)}>
+              {LANGS.map((l) => <option key={l} value={l}>{l === 'auto' ? t('voiceSet.langAuto') : l}</option>)}
+            </select>
+          </SetRow>
+          {!isWeb && st.source === 'install' && !running && (
+            <div className="mt-card-actions left">
+              {other && <button type="button" className="mt-btn small" data-action="voice-install-other" onClick={() => install(other)}>{t('voiceSet.addModel', { model: t(`voiceSet.model_${other}`), size: st.plan && st.plan[other] ? fmtGB(st.plan[other].weights) : '' })}</button>}
+              <button type="button" className={'mt-btn small danger' + (sure ? ' armed' : '')} data-action="voice-remove" onClick={remove}>{sure ? t('voiceSet.removeSure') : t('voiceSet.remove')}</button>
+            </div>
+          )}
+        </>
+      )}
+      <SetNote>{t('voiceSet.privacy')}</SetNote>
+    </div>
+  );
+}
