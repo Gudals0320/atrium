@@ -140,7 +140,8 @@ export class WorkUnits {
   //   같은 일이 아직 줄 선 일로 보여 다시 넣었다(스택이 넘칠 때까지 시도·전달 수백 개). 시도가 있으면 열린 시도가 있어 pump가 넣지 않는다
   dispatch(unit, { later = false } = {}) {
     const b = this.b; const st = this.store();
-    const header = this.headerOf(unit);
+    const info = {}; // k21: 일 머리의 관할 정본 줄을 만든 시간(canonMs)
+    const header = this.headerOf(unit, info);
     const tail = unit.origin === 'merge' && b.merger ? b.merger.tailFor(unit) : ''; // P267: 그 merger의 처음 일이면 merger 안내를 붙인다
     const tr = { id: newId('t', 4), unitId: unit.id, sessionId: unit.to, header: true, deliveryId: null, startedAt: Date.now() };
     st.insertTry(tr);
@@ -148,19 +149,19 @@ export class WorkUnits {
     const raw = unit.origin === 'raw'; // P380: atrium prompt --raw의 일(머리 없이 글이 맨 앞, 머리는 판 기록에만)
     const d = b.queue.enqueue(unit.to, header ? `${header}\n\n${unit.spec}${tail}` : `${unit.spec}${tail}`, { origin: { kind: 'agent', session: unit.from }, ...(raw ? { raw: true } : {}) }); // P182: 출처(맡긴 세션)
     st.updateTry(tr.id, { deliveryId: d.deliveryId });
-    st.addEvent(unit.to, 'unit_try', { unitId: unit.id, tryId: tr.id, deliveryId: d.deliveryId, later });
+    st.addEvent(unit.to, 'unit_try', { unitId: unit.id, tryId: tr.id, deliveryId: d.deliveryId, later, ...(info.canonMs != null ? { canonMs: info.canonMs } : {}) });
     if (later && this.onDispatch) try { this.onDispatch(unit, d, header); } catch (e) { b.log('unit dispatch hook error', e.stack); }
     return { d, tryRow: st.getTry(tr.id), header };
   }
-  // 일 머리
-  headerOf(unit) {
+  // 일 머리. k21(#22 M22): 단위의 지시를 문서 한 마디(doc-watch.mjs headerTail)에 넘겨 관할 정본 경로를 대게 한다. info: { canonMs }를 돌려받는다
+  headerOf(unit, info = null) {
     const b = this.b;
     const t = b.sessions.get(unit.to);
     if (unit.origin === 'raw') return ''; // P380: --raw 일은 머리를 넣지 않는다(판 기록의 머리는 recordHeaderOf)
     if (unit.origin === 'merge' && b.merger) return b.merger.headerFor(unit); // P267: 합치기 일 머리
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 병합(worktree-session.mjs)
     const fx = unit.origin === 'merge_fix' && unit.meta && unit.meta.mergeFix ? fixTail(unit.meta.mergeFix) : null; // P510: merger가 돌려보낸 고칠 것
-    return unitHeader({ merge: b.merger ? b.merger.childTail(t, unit) : null, /* P267. k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    return unitHeader({ merge: b.merger ? b.merger.childTail(t, unit) : null, /* P267. k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t, unit.spec, info) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), ...(fx ? { fix: fx } : {}), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
   }
   // P380: --raw 일이 넣지 않은 머리(판 연결 기록에만 남긴다)
   recordHeaderOf(unit) { return this.headerOf({ ...unit, origin: 'prompt' }); }

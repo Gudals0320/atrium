@@ -80,7 +80,8 @@ export const TEXTS = {
       + 'When you pass a person\'s words to a worker, paste them as "Person\'s words" and write your reading separately as "Lead\'s reading". '
       + 'If a row of a worker\'s changed-behavior table is not based on the person\'s words and removes a feature, changes an input or default, or differs from the BRIEF, ask a person with `atrium ask` before going ahead. '
       + 'If this report differs from ARCH, PLAN or a topic doc, fix the wrong sentences.',
-    'rule.workerTail': ({ dir }) => { const d = dir === '.' ? '' : dir + '/'; return `At the start, read the related ${d}topics/*.md first (the ${d}ARCH.md topic routing table or \`atrium know --for <path|word>\`) and look up only details they lack with \`atrium know\`. `
+    'rule.workerCanon': ({ topics }) => `The canon docs that govern this task's paths are ${[].concat(topics).map((x) => `\`${x}\``).join(', ')}: read them first without \`atrium know --for\`, and look up only details they lack with \`atrium know\`. `,
+    'rule.workerTail': ({ dir, canon }) => { const d = dir === '.' ? '' : dir + '/'; return (canon || `At the start, read the related ${d}topics/*.md first (the ${d}ARCH.md topic routing table or \`atrium know --for <path|word>\`) and look up only details they lack with \`atrium know\`. `)
       + `In a worktree the canon (${d || 'root '}*.md, topics/) is in this checkout and the runtime folders (records, briefs, progress, merge, private) are in .atrium/ of the main checkout. `
       + `Do not edit the docs (${dir === '.' ? 'BRIEF, ARCH, PLAN' : d}); write the facts to change and their evidence in your done report (long ones with --record). `
       + 'If the task touches the screen, controls or removes a feature, send your understanding and the behavior that will change to your parent before building, attach a changed-behavior table (behavior, before, after, basis) to your done report, and pin old bugs of that area (find them with `atrium know`) with invariant tests.'; },
@@ -177,7 +178,8 @@ export const TEXTS = {
       + '사람 말을 워커에게 옮길 때는 원문을 "사람 원문"으로 그대로 붙이고 네 해석은 "리드 해석"으로 따로 적는다. '
       + '워커의 바뀐 동작 대조표에서 근거가 사람 원문이 아닌 줄이 기능을 없애거나 입력·기본값을 바꾸거나 BRIEF와 다르면 진행 전에 `atrium ask`로 사람에게 묻는다. '
       + '이 보고가 ARCH·PLAN·주제 정본과 다르면 틀린 문장을 고친다.',
-    'rule.workerTail': ({ dir }) => { const d = dir === '.' ? '' : dir + '/'; return `시작할 때 ${d}ARCH.md 주제 라우팅 표나 \`atrium know --for <경로|주제어>\`로 관련 ${d}topics/*.md를 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `
+    'rule.workerCanon': ({ topics }) => `이 일의 경로를 관할하는 정본은 ${[].concat(topics).map((x) => `\`${x}\``).join(', ')}이다. \`atrium know --for\` 없이 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `,
+    'rule.workerTail': ({ dir, canon }) => { const d = dir === '.' ? '' : dir + '/'; return (canon || `시작할 때 ${d}ARCH.md 주제 라우팅 표나 \`atrium know --for <경로|주제어>\`로 관련 ${d}topics/*.md를 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `)
       + `워크트리면 정본(${d || '뿌리 '}*.md·topics/)은 이 체크아웃에, 런타임 폴더(records·briefs·progress·merge·private)는 주 체크아웃의 .atrium/에 있다. `
       + `문서(${dir === '.' ? 'BRIEF·ARCH·PLAN' : d})는 고치지 않고 바꿀 사실과 근거를 done 보고(긴 것은 --record)에 적는다. `
       + '화면·조작·기능 제거가 걸린 일이면 만들기 전에 이해한 것과 바뀔 동작을 부모에게 보내고, done 보고에 바뀐 동작 대조표(동작·전·후·근거)를 붙이고, 그 영역의 옛 버그를 `atrium know`로 찾아 불변식 시험으로 고정한다.'; },
