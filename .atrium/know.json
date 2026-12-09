@@ -894,6 +894,18 @@
       "since": "2026-12-09",
       "scope": "합치기(워커 착지)",
       "from": "k16"
+    },
+    {
+      "id": "음성 입력/Soniox 전사",
+      "old": [
+        ".atrium/private/log/p165-voice-input-soniox.md:18",
+        ".atrium/private/decisions.md:1104"
+      ],
+      "now": "음성 입력은 판 PC의 로컬 전사 엔진(Cohere Transcribe 2)이 받아 적는다. 바깥 전사 서비스와 키는 없다.",
+      "nowPointer": ".atrium/BRIEF.md:67",
+      "since": "2026-12-09",
+      "scope": "음성 입력",
+      "from": "voice-local"
     }
   ]
 }
