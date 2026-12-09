@@ -13,6 +13,8 @@
 //   그 세션의 다음 전달 앞에 한 줄(DOC_START_LINE)을 한 번 붙인다(decisions.mjs attachFront, 판 명령 알림 다음). 워크스페이스마다 한 번(판 기록 meta docsStart:<키>).
 //   실은 전달이 실패·취소되면 다음 전달에 다시 싣는다. 그새 문서가 생겼으면 싣지 않는다.
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
+import fs from 'node:fs';
+import path from 'node:path';
 import { shownName } from './session-label.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
 import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
@@ -20,11 +22,15 @@ import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
 import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
+import { route } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
+import { hintsOfTask } from './know.mjs';
+import { CANON_SHOWN } from './merger.mjs';
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');
 
 export const DOC_WAIT_MS = 3000;
+export const CANON_HEAD_TARGETS = 12; // k21: 일 머리의 관할 정본을 고를 때 route에 태우는 지시 경로 수(힌트 줄 먼저)
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
 
 export class DocWatch {
@@ -140,8 +146,27 @@ export class DocWatch {
     const L = this.langOf(parent);
     return [first ? docRules(loadDocConfig(root).config.dir, L) : docDoneLine(L)];
   }
-  // 일 머리 셋째 줄 끝(일을 받는 세션)
-  headerTail(to) { const root = to ? this.onRoot(to) : null; return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to)) : null; }
+  // 일 머리 셋째 줄 끝(일을 받는 세션). k21(#22 M22): spec = 단위의 지시. 관할 정본이 있으면 라우팅 문장 자리에 그 경로를 댄다
+  //   info: 줄을 만든 시간(canonMs)을 돌려받는 그릇(work-units dispatch의 unit_try 이벤트)
+  headerTail(to, spec = null, info = null) {
+    const root = to ? this.onRoot(to) : null;
+    return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to), spec ? this.canonOf(to, root, spec, info) : null) : null;
+  }
+  // k21(#22 M22, 좁힌 I2): 지시와 작업 파일에 적힌 경로(hintsOfTask, 힌트 줄 먼저)를 관할 표(route, 글로브만)에 태워 나온 topic 경로 → [경로] | null.
+  //   본문·발췌는 붙이지 않는다. 읽는 트리는 받는 세션의 체크아웃(없으면 워크스페이스 뿌리), .atrium/topics가 없으면 route를 부르지 않는다.
+  //   갓 띄운 -w 워커(rt.home이 아직 없다)와 부모 워크스페이스에 선 원격 하위는 주 체크아웃으로 판정한다. 절대 경로 꼴(/로 시작)은 태우지 않는다(git을 부르지 않게)
+  canonOf(to, root, spec, info) {
+    const tree = sessionCheckoutOf(to, root) || root;
+    if (!fs.existsSync(path.join(tree, '.atrium', 'topics'))) return null;
+    const t0 = performance.now();
+    try {
+      const h = hintsOfTask(spec, root);
+      const targets = h ? [...h.hints.hint, ...h.hints.task].filter((p) => !p.startsWith('/')).slice(0, CANON_HEAD_TARGETS) : [];
+      if (!targets.length) return null;
+      const r = route({ root: tree }, { targets, globOnly: true });
+      return r.results.filter((x) => !x.missing).map((x) => x.pointer).slice(0, CANON_SHOWN);
+    } catch (e) { if (this.b.log) this.b.log('canon head error', e && e.stack); return null; } finally { if (info) info.canonMs = Math.round((performance.now() - t0) * 10) / 10; }
+  }
   // 첫 위임: 맡긴 세션의 워크스페이스에 .atrium/(git 워크스페이스만)
   onDelegate(caller) {
     const root = this.rootOf(caller);

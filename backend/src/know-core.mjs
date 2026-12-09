@@ -401,6 +401,8 @@ export function route(o, a = {}) {
   const pass = (list, how) => { for (const g of list) for (const t of table) byTopic.get(t).push(...matchOne(t, g, how)); };
   const hit = (g) => [...byTopic.values()].some((ms) => ms.some((m) => m.target === g.raw));
   pass(targets.filter((g) => g.isPath), 'glob');
+  // k21(#22 M22): a.globOnly = 관할 글로브에 바로 맞는 경로만 본다(배정 때 일 머리: 주 스레드라 git·파일 목록을 읽는 끝 이름 대조와 주제어 부분 일치는 하지 않는다)
+  if (a.globOnly) targets.length = 0;
   pass(targets.filter((g) => !g.isPath), 'word');
   // k7: 경로 꼴(점 뒤 1~8자, *, /)이라도 글로브에 하나도 안 맞으면 경로가 아닐 수 있다(`know.query`, `session.*`, `v2.4`, `Eq.7`, `13.56MHz`)
   //   → 끝 파일 이름 대조(`merger.mjs`·`hc/core.mjs` → 그 꼬리로 끝나는 실제 파일들을 관할하는 topic)와 주제어·제목 부분 일치로 넘어간다
