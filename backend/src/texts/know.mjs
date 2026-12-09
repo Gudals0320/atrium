@@ -6,6 +6,8 @@ export const TEXTS = {
     errWorkerExit: ({ code }) => `worker exited ${code}`,
     errSlow: 'The index job is taking long. Ask again in a moment',
     errNoWorkspace: "Don't know this session's workspace (repo)",
+    // k15: 경로 대응 없는 원격 워크스페이스(know-root.mjs localRootOf)
+    errRemoteUnmapped: ({ ws, local }) => `The workspace ${ws} is a folder on a remote machine and the board cannot read its .atrium/ from this PC (${local ? `the mapped folder ${local} is not there` : 'no path mapping'}). Map the folder in Settings › Remote machines › Path mappings, or read the remote checkout's .atrium/ARCH.md topic routing table and .atrium/topics/*.md directly.`,
     errWord: ({ action }) => `Unknown know word: ${action}`,
     errSince: ({ v }) => `--since takes a date (2026-11-20) or 7d, 12h: ${v}`,
     usageHuman: '(human)',
@@ -76,6 +78,7 @@ export const TEXTS = {
     errWorkerExit: ({ code }) => `worker 종료 ${code}`,
     errSlow: '색인 작업이 오래 걸린다. 잠시 뒤 다시 묻는다',
     errNoWorkspace: '이 세션의 워크스페이스(리포)를 모른다',
+    errRemoteUnmapped: ({ ws, local }) => `워크스페이스 ${ws}는 원격 기계 폴더라 판이 이 PC에서 그 .atrium/을 읽지 못한다(${local ? `대응한 폴더 ${local}이 없다` : '경로 대응 없음'}). 설정 › 원격 기계 › 경로 대응에서 폴더를 잇거나, 원격 체크아웃의 .atrium/ARCH.md 주제 라우팅 표와 .atrium/topics/*.md를 직접 읽는다.`,
     errWord: ({ action }) => `알 수 없는 know 낱말: ${action}`,
     errSince: ({ v }) => `--since에는 날짜(2026-11-20)나 7d·12h를 준다: ${v}`,
     usageHuman: '(사람)',
