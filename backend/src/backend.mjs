@@ -10,6 +10,8 @@ import { openTerminal, startMigration, stopMigration, migrationView } from './he
 import { Store } from './store.mjs';
 import { ApiServer } from './api.mjs';
 import { VoiceRelay } from './voice.mjs'; // P165
+import { VoiceEngine } from './voice-engine.mjs'; // 음성 입력 로컬 엔진(Cohere Transcribe 2)
+import { VoiceInstall } from './voice-install.mjs';
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
 import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
@@ -234,11 +236,17 @@ export class Backend {
     // P444: 키 보관함. 값은 이 백엔드 메모리에만 풀고 창·휴대폰·API 응답·로그에 내보내지 않는다(keys-api.mjs). 옛 SDK 키(auth-relay/key.bin)를 한 번 옮긴다(옛 파일은 남긴다)
     this.keys = new KeyVault({ dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (c) => this.keysChanged(c) });
     try { const m = this.keys.migrateRelayKey(); if (m.migrated) this.store.addEvent(null, 'keys_migrated', { name: 'ANTHROPIC_API_KEY' }); } catch (e) { this.log(`key vault: migrate failed (${e.code || 'error'})`); }
-    // P165: 음성 입력 중계(Soniox). 키 SONIOX_API_KEY는 보관함 먼저, 없으면 백엔드 환경(P444). ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
+    // P165: 음성 입력 중계 → 이 PC의 로컬 엔진(voice-install.mjs가 설치한 Cohere Transcribe 2, voice-engine.mjs가 띄우는 sidecar). 키·바깥 서비스 없음
+    // 엔진은 판 데이터 폴더의 voice/에 있고 판이 뜰 때는 띄우지 않는다(첫 녹음이나 voice.warm). 개발용 판만 ATRIUM_VOICE_ENGINE(가짜 엔진)
     // P176: ATRIUM_VOICE_IDLE_MS(개발용 판만)는 말 없음 자동 멈춤 시간을 줄이는 시험용
     const voiceIdle = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_IDLE_MS) : NaN;
-    this.voice = new VoiceRelay({ getKey: () => boardKeyValue(this.keys, 'SONIOX_API_KEY'), log: (m) => this.log(m), ...(cfg.profile === 'dev' && process.env.ATRIUM_SONIOX_URL ? { url: process.env.ATRIUM_SONIOX_URL } : {}), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
+    const voiceSettings = () => (this.features && this.features.settings ? this.features.settings.get() : {});
+    this.voiceInstall = new VoiceInstall({ dataDir: cfg.dataDir, profile: cfg.profile, settings: voiceSettings, log: (m) => this.log(m) });
+    this.voiceEngine = new VoiceEngine({ resolve: () => this.voiceInstall.resolve(), log: (m) => this.log(m) });
+    this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
+    this.voiceInstall.on('change', () => this.voiceStatusChanged());
+    this.voiceEngine.on('phase', () => this.voiceStatusChanged());
     this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·루프·뒤 일)
     this.tailscale.start();
     this.peers = new Peers({ api: this.api, log: (m) => this.log(m) });
@@ -332,6 +340,11 @@ export class Backend {
     this.api.handlers['relay.setKey'] = pcOnly((p) => this.authRelay.setKey(p.key));
     this.api.handlers['relay.removeKey'] = pcOnly(() => this.authRelay.removeKey());
     this.api.handlers['relay.stop'] = pcOnly(async () => { await this.authRelay.stop(); return this.authRelay.status(); }); // 다음 SDK 세션 프로세스를 띄울 때 다시 켠다
+    // 음성 엔진 상태(누구나 읽는다), 설치·취소·지우기(이 PC의 창만)
+    this.api.handlers['voice.status'] = () => this.voiceStatus();
+    this.api.handlers['voice.install'] = pcOnly((p) => { this.voiceInstall.install({ model: p.model }).catch(() => {}); return this.voiceStatus(); }); // 오래 걸린다: 진행은 voice.engine 방송
+    this.api.handlers['voice.installCancel'] = pcOnly(() => ({ ok: this.voiceInstall.cancel() }));
+    this.api.handlers['voice.remove'] = pcOnly(async () => { this.voice.closeAll(); await this.voiceEngine.stop('remove'); this.voiceInstall.remove(); return this.voiceStatus(); });
     Object.assign(this.api.handlers, keysHandlers(this, pcOnly)); // P444: keys.list(이름·있음·바꾼 날·쓰는 곳만), keys.set·keys.remove(이 PC만)
     dropCreditLedger(this); // P366: 걷은 API 크레딧 장부(P361)가 남긴 것을 한 번 지운다
     // P363: SDK 세션 프로세스(claude -p). 쉬면 idleMs 뒤 끝내고 다음 글에서 --resume
@@ -565,6 +578,7 @@ export class Backend {
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
     { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
+    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngine.stop('settings'); return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -1811,6 +1825,12 @@ export class Backend {
     return false;
   }
   hermesHome() { return this.cfg.hermesHome || hermesHomeOf(); } // P298
+  // 음성 엔진: 설치 상태 + 엔진 상태(설정 › 음성, 휴대폰 마이크 안내)
+  async voiceStatus() { return { ...(await this.voiceInstall.status()), engine: this.voiceEngine.status() }; }
+  voiceStatusChanged() {
+    clearTimeout(this.voiceStatusTimer);
+    this.voiceStatusTimer = setTimeout(async () => { try { this.api.broadcast('voice.engine', await this.voiceStatus()); } catch {} }, 100);
+  }
   harnessDir() { return path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'); } // P115·P298: 하네스 파일 폴더(감싸개 포함)
 
   onTermDisconnected(which = null) {

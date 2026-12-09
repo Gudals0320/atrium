@@ -104,7 +104,9 @@ test('P444 판 기능 키: 보관함 먼저, 없으면 판 백엔드 환경 변�
     const view = keysView(v, [{ id: 'l1', name: 'L1', keys: ['DEMO_BROKEN'] }], env);
     assert.deepEqual(view.keys.slice(0, BOARD_KEYS.length).map((k) => k.name), BOARD_KEYS.map((b) => b.name));
     assert.equal(view.keys.find((k) => k.name === 'SONIOX_API_KEY').env, false);
-    assert.deepEqual(view.keys.find((k) => k.name === 'SONIOX_API_KEY').uses, ['voice']);
+    // 옛 음성 입력 키는 판 기능이 아니다(음성은 로컬 엔진): 보관함에 남은 값은 그대로 한 줄로 보이고 쓰는 곳이 없다
+    assert.deepEqual(view.keys.find((k) => k.name === 'SONIOX_API_KEY').uses, []);
+    assert.equal(BOARD_KEYS.some((b) => b.name === 'SONIOX_API_KEY' || b.use === 'voice'), false);
     assert.deepEqual(view.keys.find((k) => k.name === 'DEMO_BROKEN').launchers, [{ id: 'l1', name: 'L1' }]);
     assert.ok(!JSON.stringify(view).includes('DEMO_from'), '목록에 값이 없다(보관함·환경 변수 모두)');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

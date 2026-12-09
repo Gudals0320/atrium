@@ -7,6 +7,7 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/settings.mjs'; // P422: 이름표·도움말·오류 글(en·ko)
 import { textError } from './text-error.mjs';
 import { langOf } from './lang.mjs';
+import { VOICE_MODELS, VOICE_LANGUAGES } from './voice-install.mjs';
 const tS = makeT(TEXTS, 'settings');
 // SETTINGS의 label·hint는 한국어(옮기기 전 글 그대로, 시험이 본다). describe(lang)가 판 언어 글을 고른다
 const L = (k) => tS('ko', 'label.' + k);
@@ -61,6 +62,9 @@ export const SETTINGS = {
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)
   usageProbe: { type: 'boolean', default: true, label: L('usageProbe') },
   usageProbeMin: { type: 'number', default: 10, min: 2, max: 240, label: L('usageProbeMin') },
+  // 음성 입력 로컬 엔진(voice-install.mjs). 모델은 받아 둔 것 안에서 고른다(pickModel), 언어 auto는 엔진이 찾는다. 바꾸면 쉬는 엔진을 내린다(backend.mjs)
+  voiceModel: { type: 'choice', default: 'auto', options: VOICE_MODELS, label: L('voiceModel') },
+  voiceLanguage: { type: 'choice', default: 'auto', options: VOICE_LANGUAGES, label: L('voiceLanguage') },
   // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)
   autoDecisions: { type: 'boolean', default: true, label: L('autoDecisions') },

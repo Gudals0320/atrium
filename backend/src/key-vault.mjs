@@ -12,7 +12,6 @@ export const KEY_NAME_RE = /^[A-Z_][A-Z0-9_]{0,63}$/;
 export const KEY_VALUE_MAX = 8192;
 // 판 기능이 쓰는 이름(설정 › 키에 비어 있어도 줄로 보인다)
 export const BOARD_KEYS = [
-  { name: 'SONIOX_API_KEY', use: 'voice' },
   { name: 'DEEPSEEK_API_KEY', use: 'balance' },
   { name: 'OPENROUTER_API_KEY', use: 'balance' },
   { name: 'ANTHROPIC_API_KEY', use: 'relay' },
