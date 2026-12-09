@@ -96,6 +96,7 @@ export const TEXTS = {
     'sum.record': ({ dir, name, n }) => 'record ' + dir + '/' + (n === 1 ? name : ' (' + n + ' files)'),
     'sum.head': ({ merger, ok, bad }) => P + ' Merge summary: before closing, @' + merger + ' merged ' + ok + (bad ? ', failed ' + bad : ''),
     'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? 'Topic docs for this change: ' + [].concat(topics).join(', ') + (more ? ' and ' + more + ' more' : '') : '', none ? 'no topic: ' + none + ' file(s)' : ''].filter(Boolean).join(' · '),
+    'sum.canonEdited': ({ files, more }) => 'The child edited canon files (the conductor owns canon): ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : ''), // k17(M3d)
     'terminal_down': ({ s }) => 'not connected to the terminal server (waited ' + s + 's)',
     'spawn_failed': 'the merger session was not registered on the board',
     'checker.release': P + ' The verification bot was retired, so this report it was holding is sent as is.',
@@ -212,6 +213,7 @@ export const TEXTS = {
     'sum.record': ({ dir, name, n }) => '기록 ' + dir + '/' + (n === 1 ? name : ' (' + n + '개)'),
     'sum.head': ({ merger, ok, bad }) => P + ' 병합 정리: @' + merger + '가 닫히기 전에 합친 것 ' + ok + '개' + (bad ? ', 실패 ' + bad + '개' : ''),
     'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? '이번 변경의 관할 정본: ' + [].concat(topics).join(', ') + (more ? ' 외 ' + more + '개' : '') : '', none ? '관할 없음: ' + none + '개 파일' : ''].filter(Boolean).join(' · '),
+    'sum.canonEdited': ({ files, more }) => '하위가 정본 파일을 고쳤다(정본은 지휘 세션이 고친다): ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : ''), // k17(M3d)
     'terminal_down': ({ s }) => '터미널 서버에 연결되지 않았다(' + s + '초 기다림)',
     'spawn_failed': 'merger 세션이 판에 등록되지 않았다',
     'checker.release': P + ' 검증 봇을 걷어 붙잡혀 있던 이 보고를 그대로 보낸다.',

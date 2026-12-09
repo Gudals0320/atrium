@@ -11,7 +11,10 @@ import { workspaceFromProbe } from './workspaces.mjs';
 // 상한은 git이 정말 멈췄을 때만 닿으므로 넉넉히 잡는다. 부르는 곳은 모두 비동기라 기다리는 동안 판은 멈추지 않는다.
 export const GIT_TIMEOUT_MS = 30_000;
 
+// k17: 이 프로세스가 띄운 git 수(시험이 "추가 git 호출 0번"을 잰다. 읽기 전용 live binding)
+export let gitRuns = 0;
 function git(cwd, args) {
+  gitRuns++;
   return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err, out) => res(err ? null : String(out))));
 }
 
