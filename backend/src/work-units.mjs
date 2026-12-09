@@ -19,7 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
 import { LaneWork } from './lane-work.mjs'; // P500: 레인 항목 ↔ 일 단위
-import { fixTail } from './merger.mjs'; // P510: 고칠 것 일 머리 한 마디
+import { fixTail, canonLine } from './merger.mjs'; // P510: 고칠 것 일 머리 한 마디. k15: merger 없는 done의 관할 정본 줄
 import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs'; // P443: 진행 메모 폴더(progress/, .atrium/.gitignore로 git 밖)
 import { gitTop, slash } from './launch.mjs'; // P443: 진행 메모 자리 = 작업 폴더의 git 뿌리
 
@@ -334,6 +334,12 @@ export class WorkUnits {
     if (d && ['sending', 'sent', 'confirmed', 'unconfirmed'].includes(d.status)) return;
     throw apiError('not_delivered', tw(lang, 'notDelivered', { id: u.id, status: d ? d.status : null }));
   }
+  // k15: merger 없이 부모에게 바로 가는 done ok 글 끝의 "이번 변경의 관할 정본" 줄(merger.mjs planFor가 실은 canon, 정리 알림과 같은 글)
+  canonLines(merge, result, parent) {
+    if (result !== 'ok' || !merge || merge.route || !merge.canon) return [];
+    const line = canonLine([{ status: 'done', meta: { canon: merge.canon } }], this.langOf(parent));
+    return line ? [line] : [];
+  }
   // 위 세션이 받는 done 글(합치기 갈래가 부모에게 돌려보낼 때도 쓴다)
   noticeOf({ unit, result, text, extra = [] }) {
     const parent = this.b.sessions.get(unit.from);
@@ -431,7 +437,7 @@ export class WorkUnits {
     else if (!parent || unit.from === unit.to || (mergeDone && result === 'ok')) claimedBy = 'record';
     else if (ws && ws.size) { claimedBy = 'wait'; for (const w of ws) w.got = { ...val, tryId: tr.id }; }
     else {
-      const extra = [...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
+      const extra = [...recLines, ...(remoteNote ? [remoteNote.replace(/^\[Atrium\] /, '')] : []) /* P450 */, ...(merge && merge.homeNote ? [merge.homeNote] : []) /* P412: 제 워크트리로 판정했거나 그 워크트리가 없다 */, ...(merge && merge.note ? [merge.note] : []) /* P510: 고칠 것 일이 열린 브랜치 */, ...(mergeDone ? mergeDone.extra : []), ...this.canonLines(merge, result, parent), ...(b.docs ? b.docs.doneLines(parent) : []), ...this.laneLines(unit, result, parent)]; // P500: 레인 한 줄(글 끝) // P334: 기록 줄이 먼저 // P257: 지휘 세션이면 문서 규칙 한 줄(점검 경고는 전달 직전에 붙는다)
       const d = b.queue.enqueue(parent.sessionId, doneNotice({ child: this.nameOf(caller.sessionId), unitId: unit.id, result, text, spec: unitTitle(unit), extra, lang: this.langOf(parent) })); // P513: 맡긴 세션의 언어
       claimedBy = 'queue'; noticeDeliveryId = d.deliveryId;
     }

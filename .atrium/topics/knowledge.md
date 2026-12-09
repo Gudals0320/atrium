@@ -11,6 +11,8 @@
 - know 원천은 `.atrium/` md 전부(progress·merge·json 제외). BRIEF·ARCH·testing·topics는 canon, log·private는 log 등급이다. 뿌리 `.ignore`와 know.json `"ignore"`(gitignore 문법)를 따른다 [`backend/src/know-sources.mjs`].
 - canon은 점수를 1.5배로 우대하고, 상위 결과에 없으면 3위 한 자리를 보장한다. 같은 지금 자리로 대체된 결과는 하나로 접어 뒤로 민다 [`backend/src/know-core.mjs:32-37`].
 - `atrium know --for <경로|주제어>`는 색인 없이 topics의 관할 줄과 ARCH 주제 라우팅 표를 읽는 결정적 라우터다. topic이 인용한 원천이 검색에 걸리면 "정본 반영" 줄이 붙는다 [`backend/src/know-core.mjs:360`].
+- 원격 기계 워크스페이스(`<기계>:/경로`)는 경로 대응으로 찾은 이 PC 폴더를 읽고, 대응이 없으면 know·docs가 `remote_unmapped`(경로 대응·원격 체크아웃 `.atrium/` 직접 읽기 안내)로 거절한다(예전에는 빈 색인·topics 0을 조용히 냈다). 색인이 필요 없는 `know --for`와 docs 점검은 부른 세션의 작업 트리(워크트리 워커)에 `.atrium/`이 있으면 그 체크아웃을 읽고, 찾기 색인과 docs init|on|off는 워크스페이스 뿌리 그대로다 [`backend/src/know-root.mjs`].
+- 하위 브랜치가 바꾼 파일의 관할 정본 줄("이번 변경의 관할 정본")은 merger 정리 알림과, merger가 꺼졌거나(off·사람이 끔·묻는 중) 부모에게 바로 가는 done ok 글 끝에 붙는다. 하위 체크아웃에도 topics가 있으면 그 topics로 판정한다 [`backend/src/merger.mjs`, `backend/src/work-units.mjs`].
 - 판이 주입하는 안내문은 "건드릴 부분의 정본(`atrium know --for`)을 먼저 읽고, 없는 세부만 `atrium know`"로 시작하고, 워커 일 머리는 정본은 체크아웃에, 런타임은 주 체크아웃 `.atrium/`에 있다고 알린다 [`backend/src/texts/brief.mjs:90`, `backend/src/doc-check.mjs:430`].
 
 ## 불변식과 함정

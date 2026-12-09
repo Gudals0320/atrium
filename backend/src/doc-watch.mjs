@@ -19,6 +19,7 @@ import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDo
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
+import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');
@@ -56,7 +57,14 @@ export class DocWatch {
     return !(idx && idx.workParentOf(s.sessionId));
   }
   store() { return this.b.store; }
-  rootOf(s) { const w = s && s.workspaceKey && this.store().getWorkspace ? this.store().getWorkspace(s.workspaceKey) : null; return w && w.root ? w.root : null; }
+  rootOf(s) { const r = this.rootInfo(s); return r ? r.root : null; }
+  // k15: 원격 기계 뿌리(`<기계>:/경로`)는 경로 대응으로 찾은 이 PC 폴더(없으면 root null, remote에 까닭). 이 PC 폴더로 풀지 못한 원격 뿌리를 로컬 경로로 넘기지 않는다
+  rootInfo(s) {
+    const w = s && s.workspaceKey && this.store().getWorkspace ? this.store().getWorkspace(s.workspaceKey) : null;
+    if (!w || !w.root) return null;
+    const m = this.b.machines;
+    return { ws: w.root, ...localRootOf(w.root, m && m.pathsOf ? (name) => m.pathsOf(name) : null) };
+  }
   // 점검하는 워크스페이스면 뿌리, 아니면 null
   onRoot(s) { const r = this.rootOf(s); try { return r && docsOn(r) ? r : null; } catch { return null; } }
   isLead(s, root) {
@@ -182,11 +190,14 @@ export class DocWatch {
   // atrium docs(에이전트): 부르는 세션 워크스페이스의 점검 결과. P346: init | on | off(지휘 세션만)
   async verb(s, body = {}) {
     const L = this.langOf(s); // P420: 부른 세션의 언어
-    const root = this.rootOf(s);
-    if (!root) throw apiError('no_workspace', t(L, 'w.noWorkspace'));
+    const info = this.rootInfo(s);
+    if (!info) throw apiError('no_workspace', t(L, 'w.noWorkspace'));
+    if (!info.root) throw apiError('remote_unmapped', t(L, 'w.remoteUnmapped', { ws: info.ws, local: info.remote && info.remote.local })); // k15
+    const root = info.root;
     const action = body && body.action ? String(body.action) : 'status';
     if (action !== 'status') return this.write(s, root, action, body);
-    const res = localizeDocs(await this.checker(root), L);
+    // k15: 점검(읽기)은 부른 세션의 작업 트리에 .atrium/이 있으면 그 체크아웃을 본다(워크트리 워커). 쓰기(init|on|off)와 지휘 판정은 워크스페이스 뿌리
+    const res = localizeDocs(await this.checker(sessionCheckoutOf(s, root) || root), L);
     const lead = res.on ? this.isLead(s, root) : false;
     const lines = reportLines(res, L);
     if (res.on && res.problems.length) lines.push(t(L, lead ? 'w.lead' : 'w.notLead'));
@@ -221,7 +232,12 @@ export class DocWatch {
 export function docHandlers(b) {
   const langOf = () => boardLang(b); // P420: 창·사람에게 가는 글은 판 언어
   const local = (c) => { if (!c || !c.auth || c.auth.kind !== 'local') throw apiError('forbidden', t(langOf(), 'w.localOnly')); };
-  const rootOf = async (p) => { const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace')); return { key: ws.key, root: w.root }; };
+  const rootOf = async (p) => {
+    const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace'));
+    const r = localRootOf(w.root, b.machines && b.machines.pathsOf ? (name) => b.machines.pathsOf(name) : null); // k15
+    if (!r.root) throw apiError('remote_unmapped', t(langOf(), 'w.remoteUnmapped', { ws: w.root, local: r.remote && r.remote.local }));
+    return { key: ws.key, root: r.root };
+  };
   const setOff = (root, off) => setDocsOff(root, off); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다). K1: dir은 받지 않는다
   return {
     'docs.status': async (p) => { const { root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: reportLines(res, L) }; },

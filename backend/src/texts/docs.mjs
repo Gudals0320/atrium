@@ -98,6 +98,7 @@ export const TEXTS = {
     'w.lead': 'You are the lead session of this workspace: fix the wrong sentences (after that code is merged).',
     'w.notLead': 'You are not the lead session: do not edit the docs; write the sentences to change in your done report.',
     'w.noWorkspace': "The board does not know this session's workspace.",
+    'w.remoteUnmapped': ({ ws, local }) => `The workspace ${ws} is a folder on a remote machine and the board cannot read its .atrium/ from this PC (${local ? `the mapped folder ${local} is not there` : 'no path mapping'}). Map the folder in Settings › Remote machines › Path mappings, or check .atrium/ in the remote checkout directly.`, // k15
     'w.badWord': ({ action }) => `Unknown docs word: ${action}. atrium docs [init|on|off]`,
     'w.leadOnly': 'Only the lead session can init, turn on or turn off the docs. Workers do not edit the docs; they write the sentences to change in their done report.',
     'w.off': ({ file }) => `Docs check turned off (${file} off). To turn it back on: atrium docs on`,
@@ -182,6 +183,7 @@ export const TEXTS = {
     'w.lead': '너는 이 워크스페이스의 지휘 세션이다: 틀린 문장을 고친다(그 코드가 합쳐진 뒤).',
     'w.notLead': '너는 지휘 세션이 아니다: 문서는 고치지 않고 바꿀 문장을 done 보고에 적는다.',
     'w.noWorkspace': '이 세션의 워크스페이스를 모른다.',
+    'w.remoteUnmapped': ({ ws, local }) => `워크스페이스 ${ws}는 원격 기계 폴더라 판이 이 PC에서 그 .atrium/을 읽지 못한다(${local ? `대응한 폴더 ${local}이 없다` : '경로 대응 없음'}). 설정 › 원격 기계 › 경로 대응에서 폴더를 잇거나, 원격 체크아웃의 .atrium/을 직접 본다.`, // k15
     'w.badWord': ({ action }) => `알 수 없는 docs 낱말: ${action}. atrium docs [init|on|off]`,
     'w.leadOnly': '문서 시작·켜기·끄기는 지휘 세션만 한다. 워커는 문서를 고치지 않고 바꿀 문장을 done 보고에 적는다.',
     'w.off': ({ file }) => `문서 점검을 껐다(${file} off). 다시 켜기: atrium docs on`,

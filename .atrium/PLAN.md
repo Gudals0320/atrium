@@ -2,7 +2,7 @@
 
 ## 지금: 실제 판에서 봇·자원 감시와 v0.2.x 피드백
 
-- `.atrium/` 일원화 마무리: 이관한 정본의 공개 검토 뒤 origin에 올린다(그때까지 `.atrium/merge.json` push 꺼짐). 코드 주석에 남은 옛 `docs/log`·`docs/decisions.md` 포인터를 새 자리(`.atrium/log`·`.atrium/private/`)로 바꾼다(목록 `.atrium/records/k3-harness-u83c427/report.md` 4절). merger 없이 done이 지휘 세션에게 바로 가는 흐름에는 "이번 변경의 관할 정본" 줄이 아직 붙지 않는다(k8 기록). 옛 비공개 docs 체크아웃은 이 dev를 받기 전에 git 밖에 두던 `.atrium/know.json`·`merge.json`·`docs.json`을 치운다.
+- `.atrium/` 일원화 마무리: 이관한 정본의 공개 검토 뒤 origin에 올린다(그때까지 `.atrium/merge.json` push 꺼짐). 코드 주석에 남은 옛 `docs/log`·`docs/decisions.md` 포인터를 새 자리(`.atrium/log`·`.atrium/private/`)로 바꾼다(목록 `.atrium/records/k3-harness-u83c427/report.md` 4절). 옛 비공개 docs 체크아웃은 이 dev를 받기 전에 git 밖에 두던 `.atrium/know.json`·`merge.json`·`docs.json`을 치운다.
 - merger 봇(설정 › 봇)과 자원 감시(폭주 카드, 보통 이하 우선순위)를 이 저장소에서 쓰며 고칠 것을 모은다. 폭주 기준(메모리 증가 10분)과 PC 전체 CPU 100% 기준(1분)은 한 주 기록(`atrium resources`)을 보고 다듬는다.
 - 판 주 스레드가 몇 초씩 막힌다(dev.11 뒤 `event loop blocked` 최대 5.9초, 시작은 6초로 줄었다). SQLite 쓰기(자동 체크포인트)를 worker 연결로 옮기는 안이 `experiments/p400/`에 있다.
 - 휴대폰 가로 + 화면 키보드(보이는 높이 약 200)에서는 녹음 중 입력 줄이 잘린다. 고치려면 낮은 가로에서 머리줄·키 줄을 줄이거나 터미널 최소를 내려야 해 화면이 바뀐다(사람 결정, `experiments/p402/`).
