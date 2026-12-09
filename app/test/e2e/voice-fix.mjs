@@ -3,7 +3,8 @@
 // 마이크는 Chromium 가짜 장치(조용한 wav, 가짜 엔진은 소리 양으로 2초마다 확정 "seg<n>"을 낸다). 가짜 API는 이 스크립트가 띄운다(seg → Seg).
 // 판: 따로 띄운 개발용 판(atrium-dev-vf, 47971, backend/.dev/vf)만. 창 원격 디버깅 9471, 가짜 API 47973.
 // 실행(워크트리 뿌리): sh scripts/clean-env.sh node app/test/e2e/voice-fix.mjs <setup|pc|phone|stop>
-//   phone: 휴대폰 폭 웹(짝 맺은 기기, 흉내 tailscale serve 47972)에서 셸 세션 화면의 입력칸으로 녹음 → 다듬기·알림·되돌리기, 받는 세션 문맥이 지시에 실린다
+//   phone: 휴대폰 폭 웹(짝 맺은 기기, 흉내 tailscale serve 47972)에서 셸 세션 화면의 입력칸으로 녹음 → 다듬기·알림·되돌리기, 받는 세션 문맥이 지시에 실린다, 맞는 이름은 휴대폰도 바꾼다
+//   pc에서 맞는 이름 칸(저장 → 문맥 맨 앞 "맞는 표기"), 판 어휘("참고 이름"), 이번 달 다듬기 줄(호출 수·토큰·추정 금액)도 본다
 // 결과는 experiments/voice-fix/(저장소 밖)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +104,19 @@ async function pc() {
     await sleep(300);
     await page.screenshot({ path: path.join(OUT, 'pc-0-settings.png') });
     const note = await page.$eval('[data-role="settings"]', (el) => el.textContent).catch(() => '');
-    check('안내: 글과 짧은 문맥(세션 이름·워크스페이스·용어)이 간다, 소리는 안 간다, 키', /Anthropic/.test(note) && /(session name|세션 이름)/.test(note) && /(Audio is not sent|소리는 보내지)/.test(note) && /ANTHROPIC_API_KEY/.test(note));
+    check('안내: 글과 짧은 문맥(맞는 이름·판이 아는 이름·세션·용어)이 간다, 소리는 안 간다, 키', /Anthropic/.test(note) && /(sessions|세션)/.test(note) && /(Audio is not sent|소리는 보내지)/.test(note) && /ANTHROPIC_API_KEY/.test(note));
+    // 맞는 이름 칸: 고치면 저장 단추가 살고, 누르면 판 설정 voiceTerms에 든다
+    call('settings.set', { key: 'voiceTerms', value: '' });
+    await until(() => page.$('[data-field="setting-voiceTerms"]'), 5000);
+    const saveOff = await page.$eval('[data-action="voice-terms-save"]', (b) => b.disabled);
+    await page.fill('[data-field="setting-voiceTerms"]', 'Tailscale\nOh My OpenAgent, Tailscale');
+    const hintN = await page.$eval('[data-role="voice-terms"]', (el) => el.textContent);
+    await page.click('[data-action="voice-terms-save"]');
+    const savedTerms = await until(() => call('settings.get').settings.voiceTerms === 'Tailscale\nOh My OpenAgent, Tailscale', 5000, 200);
+    check('맞는 이름 칸: 고치면 저장 단추가 살고 저장하면 voiceTerms(이름 수 2)', saveOff && savedTerms && /(2개|2 now)/.test(hintN), { saveOff, hintN: hintN.slice(0, 160) });
+    const usage0 = call('voice.status').fix.usage;
+    check('이번 달 줄: voice.status fix.usage(이번 달, 추정·확인 날짜. 앞 실행 값이 남아 있을 수 있다)', usage0 && Number.isInteger(usage0.n) && usage0.estimate === true && /^\d{4}-\d{2}-\d{2}$/.test(usage0.priceChecked), usage0);
+    await page.screenshot({ path: path.join(OUT, 'pc-0b-names.png') });
     for (let i = 0; i < 5 && (await page.$('.mt-modal-bg')); i++) { // 설정 창 닫기(초점 자리에 따라 Escape가 한 번에 안 닫힐 수 있다)
       await page.keyboard.press('Escape'); await sleep(300);
       if (await page.$('.mt-modal-bg')) await page.mouse.click(5, 5).catch(() => {});
@@ -172,6 +185,24 @@ async function pc() {
     check('녹음 중 보내기: 다듬기를 기다렸다 끝낸다(로그에 횟수·시간만)', /fix \d+ \(.*changed/.test(endLine) && !/seg|Seg/.test(endLine), endLine.slice(-200));
     check('키는 가짜 API 머리로만 갔다(로그에 키 없음)', api.keys.has(ENV.ANTHROPIC_API_KEY) && !backendLog().includes(ENV.ANTHROPIC_API_KEY));
     await shotTo(page, 'pc-3-after-send');
+
+    // (6) 문맥: 맞는 이름이 맨 앞, 판 어휘(런처·하네스·모델)는 "참고 이름" 줄. 비밀·경로는 없다
+    const ctx6 = (api.bodies.map((b) => b.messages[0].content).find((c) => /<context>/.test(c)) || '').replace(/[\s\S]*<context>\n/, '').replace(/\n<\/context>[\s\S]*/, '');
+    const lines6 = ctx6.split('\n');
+    check('문맥 맨 앞에 맞는 이름(같은 이름은 한 번)', /^(맞는 표기|Correct spellings): Tailscale, Oh My OpenAgent$/.test(lines6[0]), ctx6.slice(0, 400));
+    const ref6 = lines6.find((l) => /^(참고 이름|Reference names): /.test(l)) || '';
+    check('판 어휘: Atrium·런처(Claude Code)·Claude 모델 이름이 참고 이름 줄에, 경로·키 없음', /Atrium/.test(ref6) && /Claude Code/.test(ref6) && /Claude (Fable|Opus|Sonnet|Haiku) \d/.test(ref6) && !/[A-Za-z]:[\\/]/.test(ctx6) && !ctx6.includes(ENV.ANTHROPIC_API_KEY), ref6.slice(0, 300));
+    // (7) 이번 달 다듬기 줄: 가짜 API가 준 토큰만큼 늘고 설정 › 음성에 보인다
+    const usage1 = call('voice.status').fix.usage;
+    check('이번 달 사용량이 호출 수·토큰만큼 늘었다', usage1 && usage1.n - usage0.n === api.calls && usage1.in - usage0.in === 900 * api.calls && usage1.out - usage0.out === 12 * api.calls && usage1.usd > usage0.usd, { usage0, usage1, calls: api.calls });
+    await page.click('[data-action="settings-open"]');
+    await page.click('[data-tab="voice"]');
+    const uRow = await until(() => page.$('[data-role="voice-fix-usage-now"]'), 8000);
+    const uText = uRow ? await uRow.textContent() : '';
+    check('설정 › 음성에 이번 달 줄(횟수·토큰·추정 금액)', uRow && uText.includes(String(usage1.n)) && uText.includes(usage1.in.toLocaleString('en-US')) && /\$0\.\d+/.test(uText), uText);
+    await page.$eval('[data-role="voice-fix-usage"]', (el) => el.scrollIntoView()).catch(() => {});
+    await shotTo(page, 'pc-4-usage');
+    call('settings.set', { key: 'voiceTerms', value: '' });
   } finally {
     await closeApp(app);
     srv.close();
@@ -212,6 +243,8 @@ async function phone() {
     try { await pg.evaluate(() => window.__mt.api.call('settings.set', { key: 'voiceFix', value: false })); } catch (e) { denied = String(e && (e.code || e.message)); }
     if (!denied) denied = await pg.evaluate(() => window.__mt.api.call('settings.set', { key: 'voiceFix', value: false }).then(() => null, (e) => String(e.code || e.message)));
     check('[phone] 휴대폰은 다듬기 켜고 끄기를 못 한다', denied && /forbidden|only the board on this PC/.test(denied) && call('settings.get').settings.voiceFix === true, denied);
+    const namesOk = await pg.evaluate(() => window.__mt.api.call('settings.set', { key: 'voiceTerms', value: 'Tailscale' }).then(() => 'ok', (e) => String(e.code || e.message)));
+    check('[phone] 맞는 이름은 휴대폰도 바꾼다', namesOk === 'ok' && call('settings.get').settings.voiceTerms === 'Tailscale', namesOk);
     await pg.tap('[data-role=mp-input] [data-action=voice]');
     const raw = await until(async () => { const s = await st(); return /seg0/.test(s.value) ? s : null; }, 20000);
     check('[phone] 원문 확정 글이 입력칸에', !!raw, raw);
@@ -225,7 +258,8 @@ async function phone() {
     check('[phone] 되돌리기 한 번으로 원문', !!undone, undone);
     await pg.screenshot({ path: path.join(OUT, 'phone-2-undone.png') });
     const ctxBody = api.bodies.map((b) => b.messages[0].content).find((c) => /<context>/.test(c)) || '';
-    check('[phone] 받는 세션 문맥(세션 이름)이 지시에 실린다', ctxBody.includes(SH), ctxBody.slice(0, 300));
+    check('[phone] 받는 세션 문맥(세션 이름)이 지시에 실린다, 휴대폰에서 적은 맞는 이름도', ctxBody.includes(SH) && /(맞는 표기|Correct spellings): Tailscale/.test(ctxBody), ctxBody.slice(0, 300));
+    call('settings.set', { key: 'voiceTerms', value: '' });
     await ctx.close();
   } finally { await browser.close().catch(() => {}); await sim.close?.(); srv.close(); }
 }

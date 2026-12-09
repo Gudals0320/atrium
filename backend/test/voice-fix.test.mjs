@@ -97,24 +97,30 @@ test('판 어휘: 하네스 종류·긴 이름·런처·모델 이름(Claude ID�
   for (const n of ['Atrium', 'Claude Code', 'Codex', 'Oh My OpenAgent', 'OmO', 'Antigravity', 'DeepSeek', 'Claude Fable 5.2', 'Claude Haiku 5.5', 'Opus worker', 'gpt-6-astra']) assert.ok(v.includes(n), n + ' in ' + v.join(','));
   for (const n of ['Shell', 'Command', 'My Shell', 'C:/secret/path', 'sonnet']) assert.ok(!v.includes(n), n);
   assert.equal(new Set(v.map((x) => x.toLowerCase())).size, v.length);
+  // 판이 쓰는 종류만(kinds), Claude 모델은 계열 이름과 계열마다 가장 새 이름 하나, 하네스 고정 목록의 다른 모델은 넣지 않는다
+  const k = boardVocab({ harnesses: HARNESSES, launchers: [{ name: 'Claude Code', harness: 'claude', model: 'claude-fable-5-1' }], kinds: ['claude', 'omo'] });
+  for (const n of ['Claude Code', 'OmO', 'Oh My OpenAgent', 'Fable', 'Claude Fable 5.2', 'Opus', 'Claude Opus 5.5']) assert.ok(k.includes(n), n + ' in ' + k.join(','));
+  for (const n of ['Codex', 'Antigravity', 'Claude Fable 5.1', 'gemini-3.8-flash-medium', 'gpt-6-astra']) assert.ok(!k.includes(n), n);
 });
 
-test('문맥 우선순위: 맞는 이름 > 판 어휘 > 받는 세션 > 다른 세션, 넘치면 뒤에서 낱개로 버린다(이름을 자르지 않는다)', () => {
-  const ctx = { names: ['Soniox'], board: ['Claude Fable 5.2', 'soniox'], session: 'voice-terms', workspace: 'atrium', terms: ['useEffect'], others: Array.from({ length: 300 }, (_, i) => 'other-session-' + i) };
+test('문맥: 자리는 맞는 이름 > 판 어휘 > 받는 세션 > 다른 세션 차례로 잡고, 넘치면 낱개로 버린다(이름을 자르지 않는다). 판 어휘는 용어 뒤 한 줄에 둔다', () => {
+  const ctx = { names: ['Soniox'], board: ['Claude Fable 5.2', 'soniox'], session: 'voice-terms', workspace: 'atrium', terms: ['useEffect', 'claude fable 5.2'], others: Array.from({ length: 300 }, (_, i) => 'other-session-' + i) };
   const t = contextText(ctx);
   const lines = t.split('\n');
-  assert.match(lines[0], /^맞는 표기: Soniox$/);
-  assert.match(lines[1], /^판이 아는 이름[^:]*: Claude Fable 5\.2$/, '같은 이름은 앞 줄에만');
-  assert.ok(lines.indexOf('세션 이름: voice-terms') > 1);
-  assert.ok(t.length <= CONTEXT_MAX_CHARS);
-  const last = lines[lines.length - 1];
-  assert.ok(last.startsWith('다른 세션·워크스페이스: '));
-  for (const n of last.split(': ')[1].split(', ')) assert.match(n, /^other-session-\d+$/, '잘린 이름 없음');
-  // 맞는 이름이 넘치도록 길어도 판 어휘보다 앞
-  const many = contextText({ names: Array.from({ length: 40 }, (_, i) => 'Name' + i), board: ['Codex'] });
-  assert.ok(many.startsWith('맞는 표기: Name0'));
+  assert.deepEqual(lines.slice(0, 4), ['맞는 표기: Soniox', '세션 이름: voice-terms', '워크스페이스: atrium', '최근 대화에 나온 말: useEffect'], '같은 이름은 우선순위가 높은 칸에만');
+  assert.equal(lines.length, 5);
+  assert.ok(t.length <= CONTEXT_MAX_CHARS, String(t.length));
+  assert.ok(lines[4].startsWith('참고 이름: Claude Fable 5.2, other-session-0, '), '판 어휘가 다른 세션보다 앞');
+  for (const n of lines[4].split(': ')[1].split(', ').slice(1)) assert.match(n, /^other-session-\d+$/, '잘린 이름 없음');
+  // 맞는 이름·판 어휘가 자리를 먼저 잡는다: 다른 세션 이름이 넘쳐도 판 어휘는 남고, 맞는 이름이 넘치면 판 어휘가 빠진다
+  const full = contextText({ board: ['Codex'], others: Array.from({ length: 300 }, (_, i) => 'x' + i) });
+  assert.ok(full.includes(': Codex, x0'));
+  const many = contextText({ names: Array.from({ length: 200 }, (_, i) => ('LongCorrectName' + i).padEnd(59, 'n')), board: ['B'.repeat(59)] });
+  assert.ok(many.startsWith('맞는 표기: LongCorrectName0') && !many.includes('BBBB') && many.length <= CONTEXT_MAX_CHARS);
   const en = contextText({ names: ['Soniox'], board: ['Codex'], others: ['s2'] }, 'en');
-  assert.match(en, /^Correct spellings: Soniox\nNames the board knows[^:]*: Codex\nOther sessions and workspaces: s2$/);
+  assert.match(en, /^Correct spellings: Soniox\nReference names: Codex, s2$/);
+  assert.equal(contextText({ session: 's' }), '세션 이름: s');
+  assert.match(contextText({ board: ['Atrium'], workspace: 'atrium' }), /^워크스페이스: atrium\n참고 이름: Atrium$/, '받는 세션 줄은 목록과 겹쳐도 둔다');
 });
 
 test('이번 달 사용량: 토큰만 달마다 모으고 최근 3달만 둔다. 금액은 Haiku 5.5 가격표 추정', () => {

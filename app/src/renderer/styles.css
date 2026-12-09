@@ -1574,6 +1574,8 @@ html.mt-lite .mt-node-run, html.mt-lite .mt-splash-lit { display: none !importan
 /* P97: 런처 틀 맨 위의 명령줄 붙여 넣기 칸과 알아본 결과 칩 */
 .mt-ln-paste { grid-column: 1 / -1; display: grid; gap: 5px; }
 .mt-ln-paste-row { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+/* 설정 › 음성의 맞는 이름 칸: 여러 줄이 보이게(기본 칸 높이 30px를 넘는다) */
+.mt-set-value textarea.mt-set-text[data-field="setting-voiceTerms"] { height: auto; min-height: 64px; max-height: 160px; resize: vertical; line-height: 18px; font-size: 12px; }
 .mt-ln-f .mt-ln-paste-row textarea.mt-set-text { flex: 1 1 auto; height: auto; min-height: 30px; max-height: 92px; resize: none; padding: 5px 9px; font-size: 12px; line-height: 18px; white-space: pre; overflow: auto; }
 .mt-ln-paste-row .mt-btn { flex: none; height: 30px; }
 .mt-ln-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; min-height: 20px; margin-left: 112px; align-items: center; }

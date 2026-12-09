@@ -77,50 +77,52 @@ export function claudeModelName(id) {
 // harnesses: launchers.mjs HARNESSES 꼴 { id: { label, models } }, launchers: 런처 목록(이름·하네스·모델만 읽는다)
 export const KIND_LONG_NAMES = { omo: 'Oh My OpenAgent', hermes: 'Hermes Agent', agy: 'Antigravity', dsh: 'DeepSeek' };
 const NOT_AGENT = new Set(['shell', 'command']);
-export function boardVocab({ harnesses = {}, launchers = [] } = {}) {
+//   목록이 길면 Haiku가 목록 밖의 흔한 용어(TypeScript 등)를 덜 고친다(실평가: 이름 약 40개에서 용어 줄 바뀜 22→18/28). 그래서 판이 쓰는 것만 넣는다:
+//   하네스 종류는 런처나 판 세션이 쓰는 종류(kinds, 주지 않으면 모두), Claude 모델은 계열 이름(Fable 등)과 계열마다 가장 새 이름 하나,
+//   다른 하네스 모델은 런처에 적힌 것만(하네스 고정 목록은 넣지 않는다)
+export function boardVocab({ harnesses = {}, launchers = [], kinds = null } = {}) {
   const out = ['Atrium'];
-  const model = (m) => {
+  const used = kinds ? new Set(kinds) : null;
+  const claude = new Map(); // 계열 → { name, v }
+  const model = (m, other) => {
     const s = String(m || '').trim();
     if (!s || s.length > NAME_MAX_CHARS) return;
-    const n = claudeModelName(s);
-    if (n) out.push(n);
-    else if (!/^(haiku|sonnet|opus|fable)$/i.test(s) && /[a-z]/i.test(s) && !/[\\/\s]/.test(s)) out.push(s); // 짧은 별칭은 Claude 모델 이름에 든다
+    const c = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/i.exec(s.replace(/\[1m\]$/i, ''));
+    if (c) { const fam = c[1].toLowerCase(); const v = Number(c[2]) * 100 + Number(c[3] || 0); const cur = claude.get(fam); if (!cur || v > cur.v) claude.set(fam, { name: claudeModelName(s), v }); return; }
+    if (/^(haiku|sonnet|opus|fable)$/i.test(s)) { if (!claude.has(s.toLowerCase())) claude.set(s.toLowerCase(), { name: null, v: -1 }); return; }
+    if (other && /[a-z]/i.test(s) && !/[\\/\s]/.test(s)) out.push(s);
   };
   for (const h of Object.values(harnesses)) {
-    if (!h || NOT_AGENT.has(h.id)) continue;
+    if (!h || NOT_AGENT.has(h.id) || (used && !used.has(h.id) && !used.has(h.kind))) continue;
     if (h.label) out.push(String(h.label).replace(/\s*\(.*\)$/, '')); // "DeepSeek (dsh)" → DeepSeek
     if (KIND_LONG_NAMES[h.id]) out.push(KIND_LONG_NAMES[h.id]);
-    for (const m of h.models || []) model(m);
+    if (h.kind === 'claude') for (const m of h.models || []) model(m, false);
   }
   for (const l of launchers) {
     if (!l || NOT_AGENT.has(l.harness) || l.unusable) continue;
     if (l.name && String(l.name).length <= NAME_MAX_CHARS) out.push(String(l.name));
-    model(l.model);
+    model(l.model, true);
   }
+  for (const [fam, c] of claude) { out.push(fam[0].toUpperCase() + fam.slice(1)); if (c.name) out.push(c.name); }
   const seen = new Set();
   return out.filter((n) => { const k = n.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // 문맥 묶음 → 글. ctx = { names: [], board: [], session, workspace, folder, terms: [], others: [] }
-//   우선순위(앞이 먼저 자리를 차지한다): 사람이 적은 맞는 이름(names) > 판 고정 어휘(board: 모델·런처·하네스) > 받는 세션·워크스페이스·폴더와
-//   그 세션 최근 대화의 용어(terms) > 다른 세션·워크스페이스 이름(others). 같은 이름(대소문자 무시)은 앞 줄에만 둔다.
-//   상한(CONTEXT_MAX_CHARS)을 넘는 이름은 낱개로 버린다(이름 가운데를 자르지 않는다)
+//   자리 우선순위(상한 CONTEXT_MAX_CHARS를 앞이 먼저 차지한다): 사람이 적은 맞는 이름(names) > 판 고정 어휘(board: 모델·런처·하네스) >
+//   받는 세션·워크스페이스·폴더와 그 세션 최근 대화의 용어(terms) > 다른 세션·워크스페이스 이름(others). 넘치는 이름은 낱개로 버린다(가운데를 자르지 않는다).
+//   같은 이름(대소문자 무시)은 우선순위가 높은 칸에만 둔다.
+//   보이는 순서는 맞는 이름, 받는 세션 줄들, 용어, 그다음 판 어휘와 다른 세션을 "참고 이름" 한 줄로 둔다. 판 어휘를 따로 앞줄에 두면
+//   Haiku가 목록 밖의 한글 발음 용어(코이어 트랜스크라이브 투, 타입스크립트)를 덜 고쳤다(2026-12-10 실평가 39줄, 3회씩: 용어 줄 바뀜 옛 21~24/28,
+//   앞줄 17~19, 뒤 한 줄 "판의 다른 이름(모델·런처·…)" 이름표 20~21, "참고 이름" 이름표 23)
 export function contextText(ctx, lang = 'ko') {
   if (!ctx) return '';
   const LB = textsOf(lang);
   const seen = new Set();
   let left = CONTEXT_MAX_CHARS;
-  const lines = [];
-  const one = (label, v) => {
-    const t = esc(v);
-    if (!t || seen.has(String(v).toLowerCase())) return;
-    const line = label + t;
-    if (line.length + 1 > left) return;
-    seen.add(String(v).toLowerCase()); lines.push(line); left -= line.length + 1;
-  };
-  const list = (label, arr) => {
+  const take = (arr, labelLen) => { // 우선순위대로 자리를 잡는다 → 담긴 이름들(esc 뒤)
     const items = [];
-    let used = label.length + 1;
+    let used = labelLen + 1;
     for (const v of arr || []) {
       const k = String(v || '').toLowerCase();
       if (!k || seen.has(k)) continue;
@@ -128,15 +130,23 @@ export function contextText(ctx, lang = 'ko') {
       if (used + add > left) continue;
       seen.add(k); items.push(esc(v)); used += add;
     }
-    if (items.length) { lines.push(label + items.join(', ')); left -= used; }
+    if (items.length) left -= used;
+    return items;
   };
-  list(LB.names, ctx.names);
-  list(LB.board, ctx.board);
-  if (ctx.session) one(LB.session, ctx.session);
-  if (ctx.workspace) one(LB.workspace, ctx.workspace);
-  if (ctx.folder && ctx.folder !== ctx.workspace) one(LB.folder, ctx.folder);
-  list(LB.terms, ctx.terms);
-  list(LB.others, ctx.others);
+  const names = take(ctx.names, LB.names.length);
+  const board = take(ctx.board, LB.others.length);
+  // 받는 세션·워크스페이스·폴더 줄은 목록에 같은 이름이 있어도 둔다(워크스페이스 atrium과 판 어휘 Atrium)
+  const one = (label, v) => { if (!v) return null; seen.delete(String(v).toLowerCase()); return take([v], label.length).map((x) => label + x)[0] || null; };
+  const session = one(LB.session, ctx.session);
+  const workspace = one(LB.workspace, ctx.workspace);
+  const folder = ctx.folder && ctx.folder !== ctx.workspace ? one(LB.folder, ctx.folder) : null;
+  const terms = take(ctx.terms, LB.terms.length);
+  const others = take(ctx.others, board.length ? 0 : LB.others.length); // 판 어휘와 한 줄이라 이름표는 한 번만 센다
+  const lines = [];
+  if (names.length) lines.push(LB.names + names.join(', '));
+  for (const l of [session, workspace, folder]) if (l) lines.push(l);
+  if (terms.length) lines.push(LB.terms + terms.join(', '));
+  if (board.length || others.length) lines.push(LB.others + [...board, ...others].join(', '));
   return lines.join('\n');
 }
 

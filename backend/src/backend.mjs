@@ -161,6 +161,7 @@ export function spawnPlanOf(b, p) {
   return { kind, flavor: null, launcher: null, command: '', model: p.model || null, effort: p.effort || null, permissionMode: p.permissionMode || 'manual', extraArgs: [], env: null, gateway: null, args: Array.isArray(p.args) ? p.args.map(String) : splitArgs(p.args), startCommand: null };
 }
 
+const VOICE_OTHERS_MAX = 8; // 다듬기 문맥의 다른 세션·워크스페이스 이름 수
 const VOICE_VOCAB_TTL_MS = 30 * 1000; // 다듬기 문맥의 판 어휘·다른 세션 이름 캐시(녹음마다 다시 모으지 않는다)
 
 export class Backend {
@@ -1866,10 +1867,12 @@ export class Backend {
     const c = this._voiceVocab;
     if (c && Date.now() - c.at < VOICE_VOCAB_TTL_MS) return c;
     let launchers = []; try { launchers = this.features && this.features.launchers ? this.features.launchers.data().items : []; } catch {}
-    const board = boardVocab({ harnesses: HARNESSES, launchers });
     const ss = [...this.sessions.values()].sort((a, b) => (b.touchedAt || b.createdAt || 0) - (a.touchedAt || a.createdAt || 0));
+    const kinds = [...launchers.map((l) => l.harness), ...ss.map((x) => x.kind)].filter(Boolean);
+    const board = boardVocab({ harnesses: HARNESSES, launchers, kinds });
     let wss = []; try { wss = this.store.workspaces(); } catch {}
-    const others = [...wss.map((w) => w.name), ...ss.map((x) => x.name)].filter((n) => n && String(n).length <= 60);
+    // 다른 세션·워크스페이스는 최근 것 몇 개만(목록이 길면 흔한 용어 고침이 준다: voice-fix.mjs boardVocab 주석)
+    const others = [...wss.map((w) => w.name), ...ss.map((x) => x.name)].filter((n) => n && String(n).length <= 60).slice(0, VOICE_OTHERS_MAX);
     return (this._voiceVocab = { at: Date.now(), board, others });
   }
   voiceStatusChanged() {
