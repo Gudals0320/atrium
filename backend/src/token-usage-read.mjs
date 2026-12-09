@@ -59,6 +59,17 @@ function claim(ctx, kind, f, key) {
   s.add(h); (f.h ||= []).push(h);
   return true;
 }
+// k22(#22 M8b): 응답 하나의 겹침 열쇠(claim이 해시하는 글). Claude message.id+requestId, Codex 시각+누적 합, omo·pi 줄 id+시각+responseId.
+//   backend/tools/canon-reads.mjs도 이 규칙으로 같은 응답을 한 번만 센다. Codex 줄에 누적 합이 없으면 null
+export function responseKeyOf(kind, o) {
+  const m = (o && o.message) || {};
+  if (kind === 'claude') return (m.id || '') + ':' + (o.requestId || '') + (m.id || o.requestId ? '' : ':' + (o.uuid || o.timestamp || ''));
+  if (kind === 'codex') {
+    const t = o && o.payload && o.payload.info && o.payload.info.total_token_usage;
+    return t ? (o.timestamp || '') + '|' + [num(t.input_tokens), num(t.cached_input_tokens), num(t.output_tokens), num(t.cache_write_input_tokens)].join(',') : null;
+  }
+  return (o.id || '') + '|' + (o.timestamp || '') + '|' + (m.responseId || '');
+}
 // 파일 몫을 비운다(다시 읽기 전). 그 파일이 센 해시도 놓는다
 function resetFile(ctx, f) {
   const s = ctx.seen[f.k];
@@ -154,8 +165,7 @@ export function foldClaude(ctx, f, o) {
   if (!o || o.type !== 'assistant') return;
   const m = o.message;
   if (!m || !m.usage || m.model === '<synthetic>') return;
-  const key = (m.id || '') + ':' + (o.requestId || '') + (m.id || o.requestId ? '' : ':' + (o.uuid || o.timestamp || ''));
-  if (!claim(ctx, 'claude', f, key)) return;
+  if (!claim(ctx, 'claude', f, responseKeyOf('claude', o))) return;
   const u = m.usage;
   add(f, Date.parse(o.timestamp), m.model, 1, num(u.input_tokens), num(u.output_tokens), num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens));
 }
@@ -169,7 +179,7 @@ export function foldCodex(ctx, f, o) {
   const tot = [num(t.input_tokens), num(t.cached_input_tokens), num(t.output_tokens), num(t.cache_write_input_tokens)];
   const prev = f.st.prev;
   f.st.prev = tot;
-  if (!claim(ctx, 'codex', f, (o.timestamp || '') + '|' + tot.join(','))) return;
+  if (!claim(ctx, 'codex', f, responseKeyOf('codex', o))) return;
   let d;
   if (prev && tot.every((x, i) => x >= prev[i])) d = tot.map((x, i) => x - prev[i]);
   else { const l = p.info.last_token_usage || t; d = [num(l.input_tokens), num(l.cached_input_tokens), num(l.output_tokens), num(l.cache_write_input_tokens)]; }
@@ -180,7 +190,7 @@ export function foldCodex(ctx, f, o) {
 export function foldPi(ctx, kind, f, o) {
   if (!o || o.type !== 'message' || !o.message || o.message.role !== 'assistant' || !o.message.usage) return;
   const m = o.message; const u = m.usage;
-  if (!claim(ctx, kind, f, (o.id || '') + '|' + (o.timestamp || '') + '|' + (m.responseId || ''))) return;
+  if (!claim(ctx, kind, f, responseKeyOf(kind, o))) return;
   const ms = typeof m.timestamp === 'number' ? m.timestamp : Date.parse(o.timestamp);
   add(f, ms, m.model, 1, num(u.input), num(u.output), num(u.cacheRead), num(u.cacheWrite));
 }

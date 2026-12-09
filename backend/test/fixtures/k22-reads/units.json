@@ -1,0 +1,182 @@
+[
+  {
+    "id": "u-k22-01",
+    "createdAt": 1767229200000,
+    "closedAt": 1767232500000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0a0-0000-4000-8000-0000000000aa",
+        "startedAt": 1767229260000,
+        "endedAt": 1767232200000,
+        "canonMs": 3.5
+      }
+    ]
+  },
+  {
+    "id": "u-k22-02",
+    "createdAt": 1767232800000,
+    "closedAt": 1767236100000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/beta.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0b0-0000-4000-8000-0000000000bb",
+        "startedAt": 1767232860000,
+        "endedAt": 1767235800000,
+        "header": "[synthetic header] start with .atrium/topics/beta.md then work"
+      }
+    ]
+  },
+  {
+    "id": "u-k22-03",
+    "createdAt": 1767236400000,
+    "closedAt": 1767239700000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0c0-0000-4000-8000-0000000000cc",
+        "startedAt": 1767236460000,
+        "endedAt": 1767239400000
+      }
+    ]
+  },
+  {
+    "id": "u-k22-04",
+    "createdAt": 1767240000000,
+    "closedAt": 1767243300000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0d0-0000-4000-8000-0000000000dd",
+        "startedAt": 1767240060000,
+        "endedAt": 1767243000000
+      }
+    ]
+  },
+  {
+    "id": "u-k22-05",
+    "createdAt": 1767243600000,
+    "closedAt": 1767246900000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0e0-0000-4000-8000-0000000000ee",
+        "startedAt": 1767243660000,
+        "endedAt": 1767246600000,
+        "canonMs": 2.1
+      }
+    ]
+  },
+  {
+    "id": "u-k22-06",
+    "createdAt": 1767247200000,
+    "closedAt": 1767250500000,
+    "meta": {
+      "brief": {
+        "followups": 0
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a0f0-0000-4000-8000-0000000000ff",
+        "startedAt": 1767247260000,
+        "endedAt": 1767250200000
+      }
+    ]
+  },
+  {
+    "id": "u-k22-07",
+    "createdAt": 1767250800000,
+    "closedAt": 1767254100000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a090-0000-4000-8000-000000000099",
+        "startedAt": 1767250860000,
+        "endedAt": 1767253800000
+      }
+    ]
+  },
+  {
+    "id": "u-k22-08",
+    "createdAt": 1767254400000,
+    "closedAt": 1767257700000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/beta.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a080-0000-4000-8000-000000000088",
+        "startedAt": 1767254460000,
+        "endedAt": 1767257400000
+      }
+    ]
+  },
+  {
+    "id": "u-k22-09",
+    "createdAt": 1767258000000,
+    "closedAt": 1767261300000,
+    "meta": {
+      "canon": {
+        "topics": [
+          ".atrium/topics/alpha.md"
+        ],
+        "none": []
+      }
+    },
+    "tries": [
+      {
+        "sessionId": "5e55a070-0000-4000-8000-000000000077",
+        "startedAt": 1767258060000,
+        "endedAt": 1767261000000
+      }
+    ]
+  }
+]
