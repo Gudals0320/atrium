@@ -344,3 +344,9 @@ test('k16 an older board (v0.3.0) reads the new land field as one problem line a
   assert.deepEqual(r.problems, ['unknown field: land']);
   assert.equal(r.config.target, 'dev'); assert.equal(r.config.push, true); assert.equal(r.config.review, true);
 });
+
+test('k16 atrium land는 판이 띄운 세션의 허용 동사다(승인 질문 없이)', async () => {
+  const { ALLOW_VERBS } = await import('../src/atrium-allow.mjs');
+  const { ORCH_SUB_VERBS, VERB_OP } = await import('../src/orchestration.mjs');
+  assert.ok(ALLOW_VERBS.has('land')); assert.ok(ORCH_SUB_VERBS.includes('land')); assert.equal(VERB_OP.land, 'land');
+});
