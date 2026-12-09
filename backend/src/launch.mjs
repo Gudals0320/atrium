@@ -197,11 +197,11 @@ export function recoveryPlan({ paneExists, agentPresent, argv = null, settingsPa
 
 // 3절 trust_wait 예상: ~/.claude.json의 projects에서 폴더와 모든 상위 폴더의 hasTrustDialogAccepted(E10). 읽기만 한다.
 // P1에서 더한 규칙: 폴더가 git 저장소 안이면 그 저장소 루트까지만 올라간다. 루트보다 위의 신뢰는 물려받지 않았다
-// (저장소 폴더 C:/Workspace/multitask를 신뢰했는데 그 아래 따로 git init한 폴더에서 대화상자가 떴다. docs/log/p1-backend.md).
+// (저장소 폴더를 신뢰했는데 그 아래 따로 git init한 폴더에서 대화상자가 떴다. P1 작업 기록).
 // P36(Claude Code 2.1.318 실험): 커밋이 하나도 없는 저장소는 git이 아닌 폴더처럼 상위 폴더의 신뢰를 물려받아 대화상자가 뜨지 않았다. 첫 커밋 뒤에는 떴다.
 //   그래서 루트에서 멈추는 것은 커밋이 있는 저장소만이다. claude -w는 둘 다 "Workspace trust not yet accepted"로 거부했다(대화상자를 띄우지 않고 바로 끝난다)
 // P413(Claude Code 2.1.333 실측, experiments/p413): 링크 워크트리(와 그 하위 폴더)는 주 저장소가 신뢰돼 있으면 묻지 않았다(신뢰 기록은 주 저장소에만 있고
-//   워크트리 경로의 기록은 생기지 않는다). 주 저장소가 신뢰되지 않았으면 워크트리가 신뢰된 폴더(C:/Workspace) 아래에 있어도 물었다.
+//   워크트리 경로의 기록은 생기지 않는다). 주 저장소가 신뢰되지 않았으면 워크트리가 신뢰된 상위 폴더 아래에 있어도 물었다.
 //   그래서 워크트리 자신의 기록으로 신뢰를 못 찾으면 주 저장소(공통 git 폴더 <주>/.git의 부모)의 기록을 그 루트에서만 본다(P1 규칙: 루트 위는 물려받지 않음).
 //   주 저장소를 모르면(맨 저장소 등) 지금처럼 needsTrust. 예측이 틀려 신뢰 질문이 떠도 판은 그 화면에 글·키를 넣지 않는다(trust_wait, hc 어댑터 _watchTrust)
 export function predictTrust(cwd, claudeJsonPath) {

@@ -1,4 +1,4 @@
-// E5: 가까이 보이는 노드 8개에 제어기를 붙였을 때 메모리, CPU, 프레임 지연(BRIEF 위험 2, docs/log/p2-window.md).
+// E5: 가까이 보이는 노드 8개에 제어기를 붙였을 때 메모리, CPU, 프레임 지연(BRIEF 위험 2, P2 작업 기록).
 // 사용: node test/e2e/e5.mjs webgl8   (WebGL 예산 8: 8개 모두 WebGL)
 //       node test/e2e/e5.mjs dom4     (WebGL 예산 4: 4개 WebGL, 4개 DOM)
 // 측정: (1) 쉬는 상태 10초 (2) 입력 → 다음 프레임(입력칸에 x를 넣고 지운다) (3) 8개가 동시에 150줄을 출력하는 실제 턴
@@ -121,7 +121,7 @@ if (!skipTurns) {
   await shot(page, `e5-${mode}-after-turns`, log);
 }
 
-// (4) 합성 부하: 실제 턴의 프레임은 화면 차이분이라 작다. docs/log/p2-window.md의 기준(턴 하나 100~135KB)을 창 쪽에서 재현한다.
+// (4) 합성 부하: 실제 턴의 프레임은 화면 차이분이라 작다. P2 작업 기록의 기준(턴 하나 100~135KB)을 창 쪽에서 재현한다.
 const rec = JSON.parse(fs.readFileSync(path.join(OUT, '..', 'e4-frames-fullscreen.json'), 'utf8'));
 const targets = (await status()).relay.map((x) => ({ sessionId: x.sessionId, controllerPid: x.controllerPid }));
 async function replay(label, paced) {

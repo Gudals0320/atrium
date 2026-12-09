@@ -57,6 +57,8 @@ export const TEXTS = {
     maskQuote: '[quote hidden]',
     flagRetired: ({ date, pointer }) => `retired (${date}${pointer ? `, ${pointer}` : ''})`,
     supersededNow: ({ now, pointer, scope }) => `superseded → now: ${now}${pointer ? ` (${pointer})` : ''}${scope ? ` [${scope}]` : ''}`,
+    // k19(#22 M4): know.json이 깨졌을 때 출력 끝 한 줄(know-core runOp)
+    knowJsonBad: ({ err }) => `Warning: .atrium/know.json is not valid JSON (${err}), so no retired or superseded declaration was applied. Details: atrium docs`,
     dbOptions: 'Options', dbContext: 'Context', dbCommand: 'Command', dbUser: 'User',
     errUnknownWs: "Don't know the workspace (give workspace)",
     errNoFor: 'Give paths or topic words: atrium know --for <path|word> [...]',
@@ -130,6 +132,7 @@ export const TEXTS = {
     maskQuote: '[인용 생략]',
     flagRetired: ({ date, pointer }) => `걷어냄(${date}${pointer ? `, ${pointer}` : ''})`,
     supersededNow: ({ now, pointer, scope }) => `대체됨 → 지금: ${now}${pointer ? ` (${pointer})` : ''}${scope ? ` [${scope}]` : ''}`,
+    knowJsonBad: ({ err }) => `경고: .atrium/know.json이 JSON으로 읽히지 않아(${err}) 걷어냄·대체됨 선언을 하나도 붙이지 않았다. 자세히: atrium docs`,
     dbOptions: '보기', dbContext: '맥락', dbCommand: '명령', dbUser: '사용자',
     errUnknownWs: '워크스페이스를 모른다(workspace를 준다)',
     errNoFor: '경로나 주제어를 준다: atrium know --for <경로|주제어> [...]',

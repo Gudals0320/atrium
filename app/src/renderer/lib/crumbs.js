@@ -206,7 +206,7 @@ export const chooseBoard = (s, now = Date.now()) => ({ ...s, light: false, crash
 // 휴대폰 웹의 터미널 예산(P84). 손가락 포인터의 웹 화면(휴대폰, 태블릿)은 WebGL을 쓰지 않고(DOM으로 그린다) 동시에 붙는 터미널을 줄인다.
 // PC 창(Electron)과 마우스 브라우저는 그대로다. 가벼운 화면은 터미널 하나
 // 마우스 웹 화면(노트북 브라우저)은 WebGL을 쓰되 터미널 캔버스 한 장의 장치 픽셀 상한(maxPx)을 낮춘다(넘으면 늘여 보인다, lib/term-sharp.js).
-// 휴대폰 보드 화면(화면 배율 3, PC 크기 175칸 패널)은 배율 1에서 캔버스 한 장이 9.4M px, 배율 2에서 상한 12M px까지 갔다(docs/log/p84-phone-crash.md)
+// 휴대폰 보드 화면(화면 배율 3, PC 크기 175칸 패널)은 배율 1에서 캔버스 한 장이 9.4M px, 배율 2에서 상한 12M px까지 갔다(P84 작업 기록)
 export const PHONE_MAX_TERMS = 3;
 export const WEB_SHARP_MAX_PX = 4e6;
 export function termBudget({ web, coarse, light = false, maxControllers, webglBudget }) {

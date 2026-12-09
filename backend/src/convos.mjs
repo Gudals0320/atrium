@@ -2,7 +2,7 @@
 // 대화마다 다른 곳(데스크톱 앱, 다른 터미널의 claude)에 묶여 있는지 정한다. 대화 기록과 데스크톱 앱 파일은 읽기만 한다.
 // - 파일마다 머리와 꼬리만 읽는다(이 PC는 대화 기록 391개, 4.8GB. 2026-10-31). 경로·크기·수정 시각이 같으면 저장소의 색인(convo_index)을 그대로 쓴다.
 // - 리포에 속하는지는 대화 기록 안의 cwd를 워크스페이스 키 규칙(git 공통 폴더, git이 아니면 그 폴더)으로 풀어 맞춘다. 폴더 이름(경로를 바꾼 이름)은 되돌릴 수 없어 쓰지 않는다.
-// - 묶여 있는지는 docs/log/p7-recall-sidebar.md 보고 5절에서 고른 방법이다. 확실하지 않으면 묶여 있다고 보고 열지 않는다.
+// - 묶여 있는지는 P7 작업 기록 보고 5절에서 고른 방법이다. 확실하지 않으면 묶여 있다고 보고 열지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -261,7 +261,7 @@ export function claudeProcesses() {
   });
 }
 
-// 대화 하나가 다른 곳에 묶여 있는가. 순서대로 본다(docs/log/p7-recall-sidebar.md 보고 5절).
+// 대화 하나가 다른 곳에 묶여 있는가. 순서대로 본다(P7 작업 기록 보고 5절).
 // live: 세션 파일(살아 있는 pid), procs: 명령줄, desktop: 데스크톱 앱 목록, entrypoints: 대화 기록 안의 출처, mtime: 대화 기록 수정 시각
 // → { bound: false } 또는 { bound: true, where: desktop | terminal | unknown, sure, label, pid? }
 export function bindingOf({ convId, entrypoints = [], mtime = 0, now = Date.now(), live = new Map(), procs = new Map(), desktop = new Map(), recentMs = RECENT_WRITE_MS }) {
