@@ -16,6 +16,7 @@
 - 판이 주입하는 안내문은 "건드릴 부분의 정본(`atrium know --for`)을 먼저 읽고, 없는 세부만 `atrium know`"로 시작하고(`knowRule`), 워커 일 머리는 정본은 체크아웃에, 런타임은 주 체크아웃 `.atrium/`에 있다고 알린다(`workerTail`) [`backend/src/texts/brief.mjs`, `backend/src/doc-check.mjs`].
 - 배정 때 판은 지시와 작업 파일에서 뽑은 경로(`hintsOfTask`)를 받는 세션의 체크아웃에서 `route()`에 태워(관할 줄의 글로브에만 맞추고 이름·낱말로 짐작하지 않는다), 나온 관할 정본 파일 경로만 일 머리 셋째 줄에 둔다(`rule.workerCanon`). 지식 본문이나 검색 발췌는 붙이지 않고, 그 줄이 있으면 워커 규칙의 라우팅 문장 자리에 들어간다. `.atrium/topics`가 없으면 `route()`를 부르지 않는다 [`backend/src/doc-watch.mjs`, `backend/src/know-core.mjs`, `backend/src/doc-check.mjs`, `.atrium/BRIEF.md:48`].
 - 메모리 경계: 다른 세션·하네스·워크트리가 뒤에 필요로 하는 프로젝트 사실(지금 기준, 불변식, 결정과 까닭, 근거 원문)은 Atrium 쪽에 남는다. 원문은 `atrium done` 보고와 `--record`, 사람의 결정은 결정 카드로 판에 들어오고, 정본 문장은 코드가 dev에 들어간 뒤 지휘 세션이 고친다. 에이전트 개인 기억(페르소나, 취향, 일하는 방식)은 하네스 메모리에 두고, 판은 하네스 메모리를 읽지도 쓰지도 복제하지도 않는다. 하네스 안내문은 다른 세션이 뒤에 필요로 할 프로젝트 사실을 하네스 메모리에만 두지 말고 done 보고나 `--record`에 적으라고 한 문장으로 알린다 [`.atrium/BRIEF.md:79`, `backend/src/texts/brief.mjs`].
+- 측정 도구 자리: 사용 흐름 지표는 `usageFlow`(`atrium know --usage`로 보임) [`backend/src/know.mjs`], 관할 정본 읽기 비율과 왕복 비용은 읽기 전용 lab 도구 [`backend/tools/canon-reads.mjs`], 정본 문장 표본은 [`backend/tools/claim-sample.mjs`], 찾기 회귀 코퍼스는 [`backend/test/k22-corpus.test.mjs`]에 있다.
 
 ## 불변식과 함정
 - 판은 뿌리 CLAUDE.md를 만들거나 고치지 않는다(사용자 소유). 판 운영 규칙은 주입 글로만 간다.
