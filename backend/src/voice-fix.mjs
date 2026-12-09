@@ -8,7 +8,7 @@
 // - 개발용 판만 ATRIUM_VOICE_FIX_URL로 가짜 API 주소를 받는다(backend.mjs)
 // Anthropic SDK 대신 fetch로 부른다: 백엔드 의존성은 ws 하나다(BRIEF 구성)
 
-import { VOICE_FIX_SYSTEM, VOICE_FIX_LABELS as LB } from './texts/voice-fix.mjs';
+import { TEXTS } from './texts/voice-fix.mjs';
 
 export const VOICE_FIX_MODEL = 'claude-haiku-5-5';
 export const VOICE_FIX_URL = 'https://api.anthropic.com/v1/messages';
@@ -21,7 +21,9 @@ const CONTEXT_MAX_CHARS = 900; // 문맥 칸 전체(수백 토큰 안)
 const BEFORE_MAX_CHARS = 300; // 같은 녹음의 앞 확정 글(읽기 전용)
 
 // 지시문(고정)과 문맥 이름표는 texts/voice-fix.mjs(한국어 글 자리)
-export { VOICE_FIX_SYSTEM } from './texts/voice-fix.mjs';
+// 음성 언어가 English면 en, 그 밖(자동·한국어 등)은 한국어·영어 섞인 받아쓰기용 ko
+const textsOf = (lang) => TEXTS[lang === 'en' ? 'en' : 'ko'];
+export const VOICE_FIX_SYSTEM = TEXTS.ko.system;
 
 const clipTo = (s, n) => { const t = String(s || ''); return t.length > n ? t.slice(0, n) : t; };
 const esc = (s) => String(s || '').replace(/</g, '‹').replace(/>/g, '›'); // 태그 흉내를 막는다
@@ -50,8 +52,9 @@ export function extractTerms(texts, max = 40) {
 }
 
 // 문맥 묶음 → 글. ctx = { session, workspace, folder, terms: [] }
-export function contextText(ctx) {
+export function contextText(ctx, lang = 'ko') {
   if (!ctx) return '';
+  const LB = textsOf(lang);
   const lines = [];
   if (ctx.session) lines.push(LB.session + esc(ctx.session));
   if (ctx.workspace) lines.push(LB.workspace + esc(ctx.workspace));
@@ -60,8 +63,8 @@ export function contextText(ctx) {
   return clipTo(lines.join('\n'), CONTEXT_MAX_CHARS);
 }
 
-export function buildRequest(text, { before = '', context = null, model = VOICE_FIX_MODEL } = {}) {
-  const ctx = contextText(context);
+export function buildRequest(text, { before = '', context = null, model = VOICE_FIX_MODEL, lang = 'ko' } = {}) {
+  const ctx = contextText(context, lang);
   const b = clipTo(String(before || '').trim().slice(-BEFORE_MAX_CHARS), BEFORE_MAX_CHARS);
   const parts = [];
   if (ctx) parts.push('<context>\n' + ctx + '\n</context>');
@@ -71,7 +74,7 @@ export function buildRequest(text, { before = '', context = null, model = VOICE_
     model,
     max_tokens: Math.min(1024, 96 + String(text).length * 3),
     thinking: { type: 'disabled' },
-    system: VOICE_FIX_SYSTEM,
+    system: textsOf(lang).system,
     messages: [{ role: 'user', content: parts.join('\n') }],
   };
 }
@@ -174,8 +177,8 @@ export function changedWords(from, to) {
 
 export class VoiceFixer {
   // enabled: () => bool(설정), key: async () => 값|null, url: 끝점(개발용 판은 가짜), fetchImpl: 시험용
-  constructor({ enabled = () => false, key = async () => null, url = VOICE_FIX_URL, model = VOICE_FIX_MODEL, timeoutMs = VOICE_FIX_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a), log = () => {} } = {}) {
-    Object.assign(this, { enabled, key, url, model, timeoutMs, fetchImpl, log });
+  constructor({ enabled = () => false, key = async () => null, url = VOICE_FIX_URL, model = VOICE_FIX_MODEL, timeoutMs = VOICE_FIX_TIMEOUT_MS, fetchImpl = (...a) => fetch(...a), log = () => {}, lang = () => 'ko' } = {}) {
+    Object.assign(this, { enabled, key, url, model, timeoutMs, fetchImpl, log, lang });
   }
   on() { try { return !!this.enabled(); } catch { return false; } }
   async hasKey() { try { return !!(await this.key()); } catch { return false; } }
@@ -188,7 +191,8 @@ export class VoiceFixer {
     let key = null;
     try { key = await this.key(); } catch { key = null; }
     if (!key) return done({ status: 'no_key' });
-    const body = buildRequest(src, { before, context, model: this.model });
+    let lang = 'ko'; try { lang = this.lang(); } catch {}
+    const body = buildRequest(src, { before, context, model: this.model, lang });
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), this.timeoutMs);
     let res, data;

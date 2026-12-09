@@ -48,6 +48,11 @@ test('요청: Haiku, 생각 없음, 짧은 출력, 고정 지시문, 글은 태�
   assert.deepEqual(r.thinking, { type: 'disabled' });
   assert.ok(r.max_tokens <= 200, 'max_tokens 작게: ' + r.max_tokens);
   assert.equal(r.system, VOICE_FIX_SYSTEM);
+  // 음성 언어가 English일 때만 영어 지시문·이름표, 그 밖은 한국어(자동 포함)
+  const en = buildRequest('use state', { context: { session: 's1' }, lang: 'en' });
+  assert.ok(!/[가-힣]/.test(en.system + en.messages[0].content), '영어 지시문에 한글 없음');
+  assert.match(en.messages[0].content, /Session name: s1/);
+  assert.equal(buildRequest('x', { lang: 'auto' }).system, VOICE_FIX_SYSTEM);
   const u = r.messages[0].content;
   assert.match(u, /<context>[\s\S]*gpu-work[\s\S]*PyTorch, CUDA[\s\S]*<\/context>/);
   assert.match(u, /<before>앞 글<\/before>/);

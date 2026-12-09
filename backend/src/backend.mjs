@@ -249,7 +249,7 @@ export class Backend {
     // 다듬기: 설정 voiceFix를 켜고 ANTHROPIC_API_KEY(보관함 → 판 환경)가 있을 때만. 개발용 판만 ATRIUM_VOICE_FIX_URL(가짜 API)
     const fixUrl = cfg.profile === 'dev' && process.env.ATRIUM_VOICE_FIX_URL ? process.env.ATRIUM_VOICE_FIX_URL : undefined;
     const fixWait = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FIX_WAIT_MS) : NaN; // 개발용 판만: 시험용 기다림 상한
-    this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m) });
+    this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage });
     this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
