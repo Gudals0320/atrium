@@ -12,6 +12,7 @@ import { DocWatch, docHandlers } from '../src/doc-watch.mjs';
 import { checkDocs } from '../src/doc-check.mjs';
 import { localRootOf, sessionCheckoutOf, checkoutTopOf } from '../src/know-root.mjs';
 import { closeAll } from '../src/know-core.mjs';
+import { pathKey } from '../src/workspaces.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-k15-'));
 const put = (root, rel, text) => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
@@ -96,11 +97,12 @@ test('k15 1a: 경로 대응 없는 원격 워크스페이스의 atrium docs는 �
 
 test('k15 1b: 워크트리 워커의 know --for와 docs 점검은 그 작업 트리의 .atrium/을 읽는다(찾기 색인·주 체크아웃 세션은 그대로)', async () => {
   const { root, wt } = repo();
-  const b = fakeBoard({ [root]: { root } });
+  const key = pathKey(path.join(root, '.git')); // k18(M2c): 워크스페이스 키는 git 공통 폴더(workspaces.mjs)
+  const b = fakeBoard({ [key]: { root } });
   const k = new KnowService(b, { worker: false });
   try {
-    const worker = sess({ workspaceKey: root, cwd: path.join(wt, 'backend'), git: { isWorktree: true, cwd: path.join(wt, 'backend'), root: wt } });
-    const lead = sess({ workspaceKey: root, cwd: root, git: { isWorktree: false, cwd: root, root } });
+    const worker = sess({ workspaceKey: key, cwd: path.join(wt, 'backend'), git: { isWorktree: true, cwd: path.join(wt, 'backend'), root: wt } });
+    const lead = sess({ workspaceKey: key, cwd: root, git: { isWorktree: false, cwd: root, root } });
     assert.equal(path.resolve(sessionCheckoutOf(worker, root)), path.resolve(wt));
     assert.equal(sessionCheckoutOf(lead, root), null, '주 체크아웃 세션은 워크스페이스 뿌리 그대로');
     assert.equal(sessionCheckoutOf({ ...worker, paneId: 'box/t1' }, root), null, '원격 기계 세션은 보지 않는다');

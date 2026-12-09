@@ -428,7 +428,8 @@ export function route(o, a = {}) {
       ...(now ? { now, line: t.nowLine } : {}), ...(t.exists ? {} : { missing: true }), ...(t.routed ? {} : { unrouted: true }) });
   }
   results.sort((x, y) => y.nTargets - x.nTargets || y.matched.length - x.matched.length || (x.pointer < y.pointer ? -1 : 1));
-  return { command: 'route', targets: raw, results: results.map(({ nTargets, ...x }) => x), unmatched: raw.filter((t) => !hitTargets.has(t)), topics: table.length };
+  // k18(#22 M2b): a.note(주 체크아웃이 답했다는 한 줄)는 출력 끝 줄(format의 lines)
+  return { command: 'route', targets: raw, results: results.map(({ nTargets, ...x }) => x), unmatched: raw.filter((t) => !hitTargets.has(t)), topics: table.length, ...(a.note ? { lines: [String(a.note)] } : {}) };
 }
 const brief = (b) => ({ seconds: b.seconds, indexed: b.indexed, removed: b.removed, sources: b.sources, ...(b.partial ? { partial: true } : {}) });
 // P408: 덜 지은 색인을 마저 짓는 데 걸릴 초(이번에 지은 빠르기로, 5초 아래는 5초)
