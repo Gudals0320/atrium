@@ -37,7 +37,7 @@
 ## 에이전트로 하는 실시험
 
 - 상위·하위를 진짜 에이전트(Claude Code haiku, Codex는 `--effort low`로 할당량을 아낌)로 띄우고 상위에게는 사람 말투 요청만 보낸다. 잠든 세션은 한 번 답한 haiku를 `atrium sleep`으로 만든다.
-- merger 흐름: 리드 토큰으로 `backend/bin/atrium-child.mjs child … --worktree`를 직접 부를 수 있다. merger는 haiku·low로 둔다.
+- 착지·merger 흐름: 리드 토큰으로 `backend/bin/atrium-child.mjs child … --worktree`를 직접 부를 수 있다. 워커 착지는 새 시험 저장소의 기본이고(`atrium land`는 워커 셸에서 git을 돌린다), merger 흐름은 `.atrium/merge.json`에 `"land":"merger"`를 두고 merger를 haiku·low로 둔다.
 - 권한 질문 시험은 `echo`가 아니라 `mkdir`로 한다(읽기 명령은 묻지 않는다). 권한 질문에 세운 세션을 `atrium kill`하면 Esc가 질문을 닫아 전달 실패 재현에 쓰지 못한다.
 - `atrium --dev send @a '…'`의 글에 `@이름` 낱말이나 `--…`가 있으면 CLI가 대상·플래그로 읽는다. Git Bash에서 `/`로 시작하는 글·인자(`claude -p /usage`는 아니면 모델 턴이 돈다)는 `MSYS_NO_PATHCONV=1`로 부른다(clean-env.sh를 거치는 `atrium --dev input`은 그 변수가 경로를 깨므로 `/`를 `\x2f`로 보낸다). git 낱말이 섞인 긴 글은 워크트리 격리 검사에 걸리니 `atrium prompt --file`로 보낸다. 창 터미널은 WebGL이라 DOM에서 글을 못 읽으니 `atrium --dev --json get <이름>`의 screenTail·deliveries로 본다.
 - 잠재우기는 `sleepAfterMin`·`sessionSleepAfterMin` 1과 `ATRIUM_SLEEP_TICK_MS`로 줄인다. Notification hook(쉰 지 1분)이 잠재우기를 1분쯤 늦춘다. 웹 푸시는 흉내 푸시 서비스(`ATRIUM_PUSH_TEST_ORIGINS`·`_CA`)와 `ATRIUM_PUSH_SETTLE_MS`로 본다.

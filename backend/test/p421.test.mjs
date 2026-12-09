@@ -105,7 +105,7 @@ function board(lang = 'en', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p
   b.sessions.set('w-en', { sessionId: 'w-en', name: 'w1', lang: 'en', git: { isWorktree: true }, workspaceKey: 'ws1' });
   b.sessions.set('w-old', { sessionId: 'w-old', name: 'w0', git: { isWorktree: true }, workspaceKey: 'ws1' }); // P416 전에 띄운 판 세션(lang 없음 = ko)
   const units = { queued: new Set(), nameOf: (id) => (b.sessions.get(id) || {}).name || id, dispatch: () => ({}), pump: () => null };
-  const m = new Merger(b, units, { settings: () => SET, kindsWaitMs: 100, recoverDelayMs: 10 });
+  const m = new Merger(b, units, { settings: () => SET, kindsWaitMs: 100, recoverDelayMs: 10, landDefault: 'merger' }); // k16: 옛 merger 흐름
   const key = 'ws1|dev';
   const job = (from, child, doneText) => {
     const meta = { key, ws: 'ws1', root: dir.split(path.sep).join('/'), target: 'dev', child, childId: child + '-id', tip: 'abc' };

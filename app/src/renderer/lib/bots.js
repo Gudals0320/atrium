@@ -112,6 +112,9 @@ export function statusOf(id, st, settings = {}) {
 // ---- 병합 봇의 저장소별 표(.atrium/merge.json) ----
 const BRANCH_RE = /^(?![-/.])(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._\/-]{1,200}(?<![/.])$/; // 판 merger.mjs와 같다
 export const MERGE_WHERE = ['worktree', 'main'];
+export const MERGE_LANDS = ['self', 'merger']; // k16: 착지 방식(판 merger.mjs MERGE_LANDS, 기본 self)
+// 판이 land 칸을 주나(옛 판은 없다: 칸을 그리지 않는다)
+export const mergeHasLand = (configs) => !!(configs && Array.isArray(configs.workspaces) && configs.workspaces.some((c) => c && 'land' in c));
 // 판 merger.configs + 워크스페이스 이름 → 표 줄(이름 차례)
 export function mergeRows(configs, workspaces = []) {
   const list = (configs && Array.isArray(configs.workspaces)) ? configs.workspaces : [];
@@ -123,6 +126,7 @@ export function mergeFieldOf(field, raw) {
   if (field === 'target') { const v = norm(raw); return !v || BRANCH_RE.test(v) ? { value: v } : { error: 'target' }; }
   if (field === 'where') return MERGE_WHERE.includes(raw) ? { value: raw } : { error: 'where' };
   if (field === 'push') return typeof raw === 'boolean' ? { value: raw } : { error: 'push' };
+  if (field === 'land') return MERGE_LANDS.includes(raw) ? { value: raw } : { error: 'where' }; // k16
   if (field === 'guide') { const v = norm(raw).split('\\').join('/'); return !v || (!/^([A-Za-z]:|\/)/.test(v) && !v.split('/').includes('..')) ? { value: v } : { error: 'guide' }; }
   return { error: 'key' };
 }
