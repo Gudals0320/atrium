@@ -65,6 +65,8 @@ export const SETTINGS = {
   // 음성 입력 로컬 엔진(voice-install.mjs). 모델은 받아 둔 것 안에서 고른다(pickModel), 언어 auto는 엔진이 찾는다. 바꾸면 쉬는 엔진을 내린다(backend.mjs)
   voiceModel: { type: 'choice', default: 'auto', options: VOICE_MODELS, label: L('voiceModel') },
   voiceLanguage: { type: 'choice', default: 'auto', options: VOICE_LANGUAGES, label: L('voiceLanguage') },
+  // 음성 받아쓰기 다듬기(voice-fix.mjs): 켜면 확정 글을 Claude Haiku(Anthropic API 키)가 다듬는다. 글이 PC 밖으로 나가므로 기본 끔, 이 PC의 창만 바꾼다(backend.mjs settings.set)
+  voiceFix: { type: 'boolean', default: false, label: L('voiceFix') },
   // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)
   autoDecisions: { type: 'boolean', default: true, label: L('autoDecisions') },
@@ -145,6 +147,7 @@ export function resolveBotSettings(set, find) {
 export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default]));
 
 // P49: 원격 접속 규칙(remote*: 원격 받기, 사용자 규칙, 세션 수명, P62 패스키로 확인)을 바꾸는 요청인가. 이 PC의 창·CLI만 바꾼다(backend.mjs settings.set)
+export const touchesVoiceFix = (p) => !!p && typeof p === 'object' && (Object.prototype.hasOwnProperty.call(p, 'voiceFix') || p.key === 'voiceFix');
 export const touchesRemoteRules = (p) => !!p && typeof p === 'object' && (Object.keys(p).some((k) => k.startsWith('remote')) || String(p.key || '').startsWith('remote'));
 
 const BOOL = { true: true, false: false, on: true, off: false, '1': true, '0': false, yes: true, no: false };

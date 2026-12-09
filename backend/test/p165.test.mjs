@@ -78,7 +78,7 @@ test('녹음 한 번: 불러오는 동안 소리를 받아 두고, 미리보기�
   assert.equal(v.onBinary(c, Buffer.alloc(10)), false, '멈추는 중에는 소리를 받지 않는다');
   await until(() => endOf(c));
   const last = texts(c).pop();
-  assert.deepEqual(last, { id: r.id, final: ' seg1end', interim: '' }, '멈출 때 남은 소리도 확정해 잇는다');
+  assert.deepEqual(last, { id: r.id, final: ' seg1end', interim: '', seq: 2 }, '멈출 때 남은 소리도 확정해 잇는다(seq: 확정 토막 번호, 다듬기 voice.fix가 가리킨다)');
   assert.deepEqual(endOf(c).d, { id: r.id, reason: 'done' });
   assert.equal(v.streams.size, 0);
   assert.equal(logs.join('\n').includes('seg0'), false, '로그에 전사 글이 없다');
