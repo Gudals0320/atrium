@@ -746,7 +746,7 @@ function printTurn(x, t) {
   // P180: done 값. 기다림이 받았으면 그것이 보고다. 이미 전한 값이면 그렇다고 적는다
   if (t.unit && t.unit.result) {
     if (t.unit.alreadyDelivered) say(T('turnAlready', { n, id: t.unit.id, result: t.unit.result }));
-    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of t.unit.records || []) say(l); say('---'); if (t.unit.merge) say(T('turnMerge', { n, merge: t.unit.merge.unit || '?', merger: t.unit.merge.merger || null })); } // P334: 기록 줄. P441: ok + 병합 대기열(합친 것이 아니다)
+    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of [...(t.unit.records || []), ...(t.unit.canon || [])]) say(l); say('---'); if (t.unit.merge) say(T('turnMerge', { n, merge: t.unit.merge.unit || '?', merger: t.unit.merge.merger || null })); } // P334: 기록 줄. P441: ok + 병합 대기열(합친 것이 아니다)
     if (t.status === 'done' && !t.unit.alreadyDelivered) return;
   }
   switch (t.status) {

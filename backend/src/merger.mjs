@@ -375,17 +375,21 @@ export function summaryLine(u, lang = DEFAULT_LANG) {
 export const CANON_TOPICS_MAX = 20; // 일 하나에 남기는 주제 수
 export const CANON_NONE_MAX = 200; // 일 하나에 남기는 관할 밖 파일 수(여러 일의 합집합을 세는 데만 쓴다)
 export const CANON_SHOWN = 6; // 정리 알림 한 줄에 보이는 주제 수(나머지는 수)
+// k17(M3d): 워커가 고친 정본 파일(I1: 지휘 세션만 고치는 BRIEF·ARCH·PLAN·testing·topics·know.json). 검색 등급의 isCanonPath(know-text.mjs)보다 넓다
+const CANON_EDIT = /^\.atrium\/(?:(?:BRIEF|ARCH|PLAN|testing)\.md|know\.json|topics\/.+\.(?:md|markdown))$/i;
+const hasTopics = (d) => !!d && fs.existsSync(path.join(d, '.atrium', 'topics'));
 export async function canonOfChange(root, cwd, target, tip) {
   if (!root || !cwd || !target || !tip) return null;
+  if (!hasTopics(root)) return null; // k17(M3c): 주제 정본이 없는 저장소는 git을 부르지 않는다(뿌리에 topics가 없으면 아래 판정도 늘 null이었다)
   const base = await mergeBaseOf(cwd, target, tip).catch(() => null);
   const files = base ? await changedFiles(cwd, base, tip).catch(() => null) : null;
   if (!files || !files.length) return null;
   const { route } = await import('./know-core.mjs'); // 색인(sqlite)까지 싣는 모듈이라 이때만 읽는다
-  const has = (d) => fs.existsSync(path.join(d, '.atrium', 'topics'));
-  const own = cwd && has(root) && has(cwd) ? cwd : root; // k15: 하위 브랜치가 나누거나 고친 topics로 판정한다(없으면 워크스페이스 뿌리)
+  const own = hasTopics(cwd) ? cwd : root; // k15: 하위 브랜치가 나누거나 고친 topics로 판정한다(없으면 워크스페이스 뿌리)
   const r = route({ root: own }, { targets: files });
   if (!r.topics) return null;
-  return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX) };
+  const edited = files.filter((f) => CANON_EDIT.test(f)).slice(0, CANON_TOPICS_MAX); // k17(M3d): 있을 때만 싣는다(코드만 고친 일은 그대로)
+  return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX), ...(edited.length ? { edited } : {}) };
 }
 // 정리 알림의 정본 한 줄(순수): 합친 일들의 meta.canon 합집합 → 글 | null(실어 둔 것이 없다)
 export function canonLine(units, lang = DEFAULT_LANG) {
@@ -396,11 +400,23 @@ export function canonLine(units, lang = DEFAULT_LANG) {
   if (!topics.length && !none) return null;
   return t(lang, 'sum.canon', { topics: topics.slice(0, CANON_SHOWN), more: Math.max(0, topics.length - CANON_SHOWN), none });
 }
+// k17(M3d): 하위 브랜치가 정본 파일을 고쳤다는 한 줄(순수): 합친 일들의 meta.canon.edited 합집합 → 글 | null
+export function canonEditedLine(units, lang = DEFAULT_LANG) {
+  const files = [...new Set(units.filter((u) => u.status !== 'failed' && u.meta && u.meta.canon).flatMap((u) => u.meta.canon.edited || []))];
+  if (!files.length) return null;
+  return t(lang, 'sum.canonEdited', { files: files.slice(0, CANON_SHOWN), more: Math.max(0, files.length - CANON_SHOWN) });
+}
+// k17: 부모에게 바로 가는 done 알림의 정본 줄들(순수). canon = planFor가 실은 값(단위 meta.canon, 병합 일 meta.canon)
+export function canonDoneLines(canon, lang = DEFAULT_LANG) {
+  if (!canon) return [];
+  const us = [{ status: 'done', meta: { canon } }];
+  return [canonLine(us, lang), canonEditedLine(us, lang)].filter(Boolean);
+}
 // 부모 하나에게 가는 정리 알림(순수). extra: 문서 규칙 꼬리 줄
 export function mergeSummaryText({ merger, units, extra = [], lang = DEFAULT_LANG }) {
   const ok = units.filter((u) => u.status !== 'failed').length; const bad = units.length - ok;
-  const canon = canonLine(units, lang); // k8
-  return [t(lang, 'sum.head', { merger, ok, bad }), ...units.map((u) => summaryLine(u, lang)), ...(canon ? [canon] : []), ...(extra.length ? ['', ...extra] : [])].join('\n');
+  const canon = [canonLine(units, lang), canonEditedLine(units, lang)].filter(Boolean); // k8. k17(M3d): 정본을 고친 하위
+  return [t(lang, 'sum.head', { merger, ok, bad }), ...units.map((u) => summaryLine(u, lang)), ...canon, ...(extra.length ? ['', ...extra] : [])].join('\n');
 }
 
 export class Merger {
@@ -502,7 +518,7 @@ export class Merger {
     }
     const cfg = opts.cfg && opts.root === root ? opts.cfg : readMergeConfig(root, { lang: this.boardLang() }); // P421: 문제 글은 병합 일 글(take가 merger 언어로 다시 맞춘다). k16: done이 착지 방식을 보며 읽은 것을 다시 쓴다
     const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null; // P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치
-    const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
+    const target = await this.mergeTargetOf(root, unit, cfg); // k17(M3c): planFor·directCanon이 같이 쓰는 대상 브랜치 계산
     const cwd = rw ? rw.dir : workCwd(child); // P450: 착지 워크트리. claude -w 하위는 띄운 폴더(s.cwd)가 아니라 판이 읽은 지금 폴더(s.git.cwd)에서 일한다
     // P412: 지금 폴더가 워크트리가 아니라 판이 아는 제 워크트리로 판정한다. 그 폴더가 지워졌으면 조용히 부모에게 보내지 않고 까닭(worktree_gone)과 한 줄을 붙인다
     const home = !rw && child.rt && child.rt.home && awayFromHome(child) && cwd === child.rt.home.path ? child.rt.home : null; // 지금 제 워크트리에 있으면 예전 판정 그대로(P510: 남의 워크트리에 있어도 제 워크트리로)
@@ -528,9 +544,9 @@ export class Merger {
     if (self) return res; // k16
     // P510: 한 고리에 열린 것 하나. 이 브랜치에 고칠 것 일이 열려 있으면(그 일 말고 다른 일이 닫혔다) 병합을 따로 맡기지 않고 부모에게 한 줄과 함께
     const fix = this.openFixOf(child, probe, unit);
+    res.canon = await canonOfChange(root, probe.root, target, probe.tip).catch((e) => { this.log('merge canon ' + e.message); return null; }); // k8: 정리 알림의 정본 한 줄. k17(M3a): fix_open도 부모에게 바로 가므로 그 앞에서
     if (fix) return { ...res, route: false, why: 'fix_open', note: fixOpenLine({ fix: fix.id, child: childName, lang: this.langOf(unit.from) }) };
     if (cfg.config.review) res.review = await this.reviewPlan(child, unit, probe, target, mergeKey(ws, target)); // P510: 보고 합치기(켠 저장소만 git을 한 번 더 읽는다)
-    res.canon = await canonOfChange(root, probe.root, target, probe.tip).catch((e) => { this.log('merge canon ' + e.message); return null; }); // k8: 정리 알림의 정본 한 줄
     return res;
   }
   // k16: 그 세션의 저장소 착지 방식(merge.json land: self | merger) | null(판정할 저장소가 없다). 원격 워크트리 하위는 판이 받아 둔 착지 워크트리의 저장소
@@ -545,13 +561,17 @@ export class Merger {
     const r = readMergeConfig(root, { lang: this.boardLang() });
     return { mode: r.landSet ? r.config.land : this.landDefault, cfg: r, root };
   }
+  // 합칠 브랜치: merge.json target, 부모 작업 트리의 브랜치, 워크스페이스 뿌리의 브랜치 순(planFor·directCanon이 같이 쓴다)
+  //   P321: 사람이 맡긴 병합(from = 그 세션 자신)은 리포의 브랜치. #private가 아닌 까닭: 시험이 Object.create(Merger.prototype)로 판정을 부른다(p412)
+  async mergeTargetOf(root, unit, cfg) {
+    const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null;
+    return cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
+  }
   // k15: merger가 꺼진 리포의 done ok → 하위 작업 트리가 합칠 브랜치에서 갈라져 바꾼 파일의 관할 정본 | null(같은 브랜치·바꾼 것 없음·주제 정본 없음)
   async directCanon(child, unit, root, rw = null) {
     const cwd = rw ? rw.dir : workCwd(child);
-    if (!cwd) return null;
-    const cfg = readMergeConfig(root, { lang: this.boardLang() });
-    const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null;
-    const target = cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
+    if (!cwd || !hasTopics(root)) return null; // k17(M3c): 주제 정본이 없는 저장소는 브랜치·작업 트리 뿌리도 읽지 않는다
+    const target = await this.mergeTargetOf(root, unit, readMergeConfig(root, { lang: this.boardLang() }));
     if (!target) return null;
     const top = (await worktreeRootOf(cwd).catch(() => null)) || cwd;
     return canonOfChange(root, top, target, 'HEAD');
@@ -881,7 +901,9 @@ export class Merger {
     const tr = src ? st.lastTryOfUnit(src.id) : null;
     const parent = b.sessions.get(mu.from);
     if (!src || !tr || !parent) return;
-    const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result, text: tr.doneText, extra: [mergeFallbackLine(why, this.langOf(parent))] }));
+    const lang = this.langOf(parent);
+    const canon = tr.result === 'ok' ? canonDoneLines(m.canon, lang) : []; // k17(M3b): take가 실어 둔 관할 정본(git을 다시 읽지 않는다)
+    const d = b.queue.enqueue(parent.sessionId, this.units.noticeOf({ unit: src, result: tr.result, text: tr.doneText, extra: [mergeFallbackLine(why, lang), ...canon] }));
     st.updateTry(tr.id, { claimedBy: 'queue', noticeDeliveryId: d.deliveryId });
     st.addEvent(parent.sessionId, 'merge_fallback', { unitId: mu.id, source: src.id, why });
   }
