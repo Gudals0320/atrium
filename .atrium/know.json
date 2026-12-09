@@ -9,7 +9,7 @@
         "arrangeWithRig"
       ],
       "date": "2026-11-20",
-      "pointer": ".atrium/topics/feature-branch.md:21",
+      "pointer": ".atrium/topics/feature-branch.md:18",
       "note": "P269 a79454aa → dev a8a404a1(K7 옛 rig)"
     },
     {
@@ -563,7 +563,7 @@
         ".atrium/private/decisions.md:1142-1145"
       ],
       "now": "옛 rig를 철거했다.",
-      "nowPointer": ".atrium/topics/feature-branch.md:21",
+      "nowPointer": ".atrium/topics/feature-branch.md:18",
       "since": "2026-11-19",
       "scope": "rig 설계",
       "from": "lab X2"
@@ -574,7 +574,7 @@
         ".atrium/private/decisions.md:1152-1156"
       ],
       "now": "옛 rig를 철거했다.",
-      "nowPointer": ".atrium/topics/feature-branch.md:21",
+      "nowPointer": ".atrium/topics/feature-branch.md:18",
       "since": "2026-11-19",
       "scope": "rig 설계",
       "from": "lab X2"
@@ -585,7 +585,7 @@
         ".atrium/private/decisions.md:1157-1161"
       ],
       "now": "옛 rig를 철거했다.",
-      "nowPointer": ".atrium/topics/feature-branch.md:21",
+      "nowPointer": ".atrium/topics/feature-branch.md:18",
       "since": "2026-11-19",
       "scope": "rig 설계",
       "from": "lab X2"
@@ -596,7 +596,7 @@
         ".atrium/private/decisions.md:1162-1166"
       ],
       "now": "옛 rig를 철거했다.",
-      "nowPointer": ".atrium/topics/feature-branch.md:21",
+      "nowPointer": ".atrium/topics/feature-branch.md:18",
       "since": "2026-11-19",
       "scope": "rig 설계",
       "from": "lab X2"
@@ -764,11 +764,11 @@
       "old": [
         "experiments/p506/p506-record.md:1"
       ],
-      "now": "검증은 merger 문턱 하나로 한다: 저장소마다 .atrium/merge.json review(기본 끔)를 켜면 merger가 합치기 전에 지시서·변경·기준을 견주고, 고칠 것은 판이 워커에게 merge_fix로, 두 번째면 맡긴 세션에게(atrium merge go).",
+      "now": "검증 문턱은 착지 하나다: 워커 착지(기본)에서는 위험한 일을 --review로 맡겨 부모가 지시와 견주고 atrium land <워커>로 착지한다. merger 방식 저장소는 merge.json review(기본 끔)로 merger가 합치기 전에 견준다.",
       "nowPointer": ".atrium/BRIEF.md:51",
-      "since": "2026-12-01",
-      "scope": "검증(merger 문턱)",
-      "from": "P510"
+      "since": "2026-12-09",
+      "scope": "검증(착지 문턱)",
+      "from": "k16"
     },
     {
       "id": "P314/Claude 탐침은 펼칠 때만",
@@ -872,6 +872,17 @@
       "since": "2026-12-06",
       "scope": "작업 지식 찾기",
       "from": "k2·k3"
+    },
+    {
+      "id": "합치기/merger가 기본",
+      "old": [
+        ".atrium/private/log/p267-merger-feature-board.md:12"
+      ],
+      "now": "브랜치 하위가 스스로 착지한다(커밋, git merge <대상>, 시험, atrium land, atrium done ok). merger는 merge.json land: merger로 고르는 선택 방식이다.",
+      "nowPointer": ".atrium/BRIEF.md:46",
+      "since": "2026-12-09",
+      "scope": "합치기(워커 착지)",
+      "from": "k16"
     }
   ]
 }
