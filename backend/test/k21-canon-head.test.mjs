@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store.mjs';
 import { WorkUnits, unitHeader } from '../src/work-units.mjs';
-import { DocWatch } from '../src/doc-watch.mjs';
+import { DocWatch, headTargetsOf, CANON_HEAD_TARGETS } from '../src/doc-watch.mjs';
 import { workerTail, setDocsOff } from '../src/doc-check.mjs';
 import { route } from '../src/know-core.mjs';
 import { pathKey } from '../src/workspaces.mjs';
@@ -182,4 +182,51 @@ test('k21 route globOnly: 글로브에 안 맞는 경로는 끝 이름·주제�
   assert.ok(loose.results.length >= 1, '주제어 부분 일치는 기본 길에서 산다');
   assert.equal(strict.results.length, 0);
   assert.deepEqual(strict.unmatched, ['backend']);
+});
+
+// route-hints(know 코호트 routing_error 4건): 지시가 "먼저 읽어라"로 적은 .atrium/topics 경로가 knowledge 정본의 관할 `.atrium/**`에 걸려
+// 일 머리가 고칠 코드와 상관없이 knowledge 하나만 댔다. 지시가 짚은 topic은 그대로, 그 밖의 .atrium/ 경로는 route에 태우지 않는다
+const KNOW = '.atrium/topics/knowledge.md';
+const SEND = '.atrium/topics/send.md';
+function repoK() {
+  const r = repo();
+  put(r.root, KNOW, TOPIC('Knowledge', '정본, `.atrium/**`, `scripts/check-docs.mjs`'));
+  put(r.root, SEND, TOPIC('Send', '`app/src/renderer/Sidebar.jsx`'));
+  return r;
+}
+
+test('route-hints: 지시가 짚은 topic 경로는 그 topic이고 knowledge(.atrium/**)로 가지 않는다(코호트 4건의 지시 꼴)', () => {
+  const r = repoK(); const B = board(r);
+  const w = B.sess({});
+  const cases = [
+    ['지시서 C:/work/repo/experiments/knowledge/brief-x.md 대로 고쳐라. 정본 .atrium/topics/be.md 와 canvas.md K5 문단을 읽어라.', [BE]],
+    ['지시서 C:/work/repo/experiments/knowledge/brief-y.md 대로 고쳐라. 정본 .atrium/topics/send.md 와 feature-recall.md J를 먼저 읽어라.', [SEND]],
+    ['정본 .atrium/topics/send.md, .atrium/topics/be.md, recovery.md D2를 먼저 읽어라.', [SEND, BE]],
+  ];
+  for (const [spec, want] of cases) {
+    const u = B.unit(w, spec);
+    assert.equal(B.U.headerOf(u), B.expect(u, w, want), spec);
+    assert.ok(!B.U.headerOf(u).includes(KNOW), spec);
+  }
+});
+
+test('route-hints: 지시가 짚은 topic과 고칠 코드의 관할 topic이 함께 나오고(짚은 것 먼저, 겹치면 한 번), 없는 topic·다른 .atrium/ 경로는 줄을 만들지 않는다', () => {
+  const r = repoK(); const B = board(r);
+  const w = B.sess({});
+  const u1 = B.unit(w, '정본 .atrium/topics/send.md 를 읽고 app/src/renderer/Sidebar.jsx 와 backend/src/a.mjs 를 고친다');
+  assert.equal(B.U.headerOf(u1), B.expect(u1, w, [SEND, BE]));
+  const u2 = B.unit(w, 'scripts/check-docs.mjs 를 고친다. .atrium/ARCH.md 라우팅 표를 읽어라');
+  assert.equal(B.U.headerOf(u2), B.expect(u2, w, [KNOW]), '코드 경로가 knowledge 관할이면 knowledge는 그대로 나온다');
+  for (const spec of ['.atrium/ARCH.md 와 .atrium/BRIEF.md 를 먼저 읽어라', '정본 .atrium/topics/nope.md 를 읽어라']) {
+    const u = B.unit(w, spec);
+    assert.equal(B.U.headerOf(u), B.expect(u, w), spec);
+  }
+});
+
+test('route-hints headTargetsOf: .atrium/ 경로는 route에서 빠지고 topic 경로만 named, 절대 경로 꼴은 빠진다, routed는 CANON_HEAD_TARGETS까지', () => {
+  assert.deepEqual(headTargetsOf(['.atrium/topics/a.md', '.atrium/arch.md', '/x/b.mjs', 'backend/src/c.mjs', '.atrium/topics/a.md', '.atrium/topics/sub/d.md']),
+    { named: ['.atrium/topics/a.md', '.atrium/topics/sub/d.md'], routed: ['backend/src/c.mjs'] });
+  assert.deepEqual(headTargetsOf([]), { named: [], routed: [] });
+  const many = Array.from({ length: CANON_HEAD_TARGETS + 3 }, (_, i) => `src/f${i}.mjs`);
+  assert.equal(headTargetsOf(many).routed.length, CANON_HEAD_TARGETS);
 });
