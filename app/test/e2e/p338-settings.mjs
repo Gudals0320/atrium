@@ -1,4 +1,4 @@
-// P338 창 시험: 설정 창 v2(왼쪽 목록·설정 찾기·딸린 칸 흐려짐·ⓘ)와 봇 탭(런처 고르기, 상태 줄, 고급, 저장소별 merge.json 표).
+// P338 창 시험: 설정 창 v2(왼쪽 목록·설정 찾기·딸린 칸 흐려짐·ⓘ)와 봇 탭(런처 고르기, 상태 줄, 고급). 병합 봇과 저장소별 merge.json 표는 걷었다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p338, 48088, backend/.dev)만 쓴다. 셸 세션 둘(p338-a, p338-b, 시험 폴더 C:\Workspace\mtask-p338-a·b)만 띄운다.
 // 실행: node app/test/e2e/p338-settings.mjs <setup|shot|stop> [before|after]
 //   shot before: 고치기 전 커밋으로 빌드한 dist를 끼워 찍는다(그림만). shot after: 지금 빌드로 찍고 검사한다.
@@ -45,7 +45,6 @@ async function openSettings(pg, tab) {
   await sleep(600);
 }
 const closeSettings = async (pg) => { if (await pg.$('[data-role="settings"]')) { await pg.click('[data-action="settings-close"]').catch(() => {}); await sleep(300); } };
-const wsOf = (dir) => { const c = call('merger.configs'); const w = c.workspaces.find((x) => path.resolve(x.root).toLowerCase() === path.resolve(dir).toLowerCase()); return w ? w.workspace : null; };
 
 async function setup() {
   for (const d of Object.values(DIRS)) fs.mkdirSync(d, { recursive: true });
@@ -60,15 +59,11 @@ async function setup() {
   mk('Opus high', 'claude', 'claude-opus-5-5', 'high', 'manual');
   mk('Codex', 'codex', '', 'medium', 'auto');
   const ids = Object.fromEntries((call('launcher.list').launchers || []).map((l) => [l.name, l.id]));
-  for (const [key, value] of [['mergerMode', 'ask'], ['mergerLauncher', ids['Sonnet medium']], ['mergerKind', 'claude'], ['mergerModel', ''], ['mergerEffort', ''], ['todoTidyMode', 'on'], ['todoTidyLauncher', ids['Haiku low']], ['todoTidyKind', 'claude'], ['todoTidyModel', ''], ['todoTidyEffort', ''], ['usageProbe', true], ['language', 'en']]) call('settings.set', { key, value });
-  const wa = wsOf(DIRS.a);
-  if (wa) { call('merger.config.set', { workspace: wa, patch: { target: 'dev', push: true } }); call('merger.answer', { workspace: wa, answer: 'on' }); }
-  fs.mkdirSync(path.join(DIRS.b, '.atrium'), { recursive: true });
-  fs.writeFileSync(path.join(DIRS.b, '.atrium', 'merge.json'), JSON.stringify({ where: 'elsewhere' }));
-  log('setup done ws a=' + wa);
+  for (const [key, value] of [['todoTidyMode', 'on'], ['todoTidyLauncher', ids['Haiku low']], ['todoTidyKind', 'claude'], ['todoTidyModel', ''], ['todoTidyEffort', ''], ['usageProbe', true], ['language', 'en']]) call('settings.set', { key, value });
+  log('setup done');
 }
 
-const STATUS_MOCK = { at: 0, since: 0, merge: { mode: 'ask', state: 'working', mergers: [{ name: 'merger-mtask-p338-a-dev', sessionId: 'none', workspace: 'x', target: 'dev', jobs: 2, jobsMax: 5 }], open: { merging: 1, queued: 1 }, today: { merged: 4, failed: 1, discarded: 0 }, problem: null }, todoTidy: { mode: 'on', state: 'idle', hour: 6, perHour: 30, today: { calls: 11, cards: 7, dropped: 2, fallback: 1 }, autoDecisions: true } };
+const STATUS_MOCK = { at: 0, since: 0, todoTidy: { mode: 'on', state: 'idle', hour: 6, perHour: 30, today: { calls: 11, cards: 7, dropped: 2, fallback: 1 }, autoDecisions: true } };
 
 async function shotBefore(page) {
   for (const lang of ['en', 'ko']) {
@@ -88,52 +83,38 @@ async function shotAfter(page) {
     check(`[${lang}] 왼쪽 목록: 묶음 5(모두 머리 아래), 쪽 9, 찾기 칸`, nav.groups.length === 5 && nav.tabs.length === 9 && nav.search && nav.heads === 5 && nav.icons === 9, nav);
     await shotTo(page, `sidebar-${lang}`, await page.$eval('.mt-set-nav', (e) => { const b = e.getBoundingClientRect(); return { x: b.x - 6, y: b.y - 6, width: b.width + 12, height: b.height + 12 }; }));
     for (const t of nav.tabs) { await openSettings(page, t); await shotModal(page, `page-${t}-${lang}`); }
-    // 봇: 카드 둘, 런처 고르기(지금 값과 맞는 런처), 묶음 두 개
+    // 봇: 카드 하나(할 일 정리), 런처 고르기(지금 값과 맞는 런처), 묶음 두 개. 병합 봇 카드는 없다
     await openSettings(page, 'bots');
     const bots = await page.evaluate(() => [...document.querySelectorAll('[data-bot]')].map((c) => { const sel = c.querySelector('[data-field^="bot-launcher-"]'); return { id: c.dataset.bot, value: sel && sel.value, label: sel && sel.selectedOptions[0] && sel.selectedOptions[0].textContent, groups: sel ? sel.querySelectorAll('optgroup').length : 0, status: c.querySelector('[data-role="bot-status"]') && c.querySelector('[data-role="bot-status"]').dataset.state, model: !!c.querySelector('[data-role$="-model-setting"]'), hint: c.querySelector('[data-role$="-launcher-setting"] .mt-set-hint-text').textContent }; }));
-    check(`[${lang}] 봇 카드 둘(간단한 꼴: 런처 한 줄), 고른 런처와 런처가 주는 값`, bots.length === 2 && bots[0].label === 'Sonnet medium' && bots[1].label === 'Haiku low' && bots.every((b) => b.groups === 2 && !b.model && b.status) && /claude-sonnet-5-5/.test(bots[0].hint), bots);
+    check(`[${lang}] 봇 카드 하나(할 일 정리, 런처 한 줄), 고른 런처와 런처가 주는 값, 병합 봇 없음`, bots.length === 1 && bots[0].id === 'todoTidy' && bots[0].label === 'Haiku low' && bots.every((b) => b.groups === 2 && !b.model && b.status) && /haiku/.test(bots[0].hint), bots);
     await shotModal(page, `bots-compact-${lang}`);
     if (lang === 'en') {
       // 런처를 고르면 판 설정에 런처 ID가 들고 덮어쓰기는 빈다. 고급에서 노력을 덮어쓰면 런처 줄이 알린다
       const opus = (call('launcher.list').launchers || []).find((l) => l.name === 'Opus high');
-      await page.selectOption('[data-field="bot-launcher-merge"]', 'l:' + opus.id); await sleep(900);
+      await page.selectOption('[data-field="bot-launcher-todoTidy"]', 'l:' + opus.id); await sleep(900);
       let s = call('settings.get').settings;
-      check('런처를 고르면 mergerLauncher = 그 ID, 모델·노력 덮어쓰기는 빈 값', s.mergerLauncher === opus.id && s.mergerModel === '' && s.mergerEffort === '' && s.mergerKind === 'claude', { l: s.mergerLauncher, m: s.mergerModel, e: s.mergerEffort });
-      await page.click('[data-bot="merge"] [data-action="bot-advanced"]'); await sleep(300);
-      await page.selectOption('[data-field="setting-mergerEffort"]', 'low'); await sleep(900);
-      const hint = await page.$eval('[data-bot="merge"] [data-role$="-launcher-setting"] .mt-set-hint-text', (e) => e.textContent);
+      check('런처를 고르면 todoTidyLauncher = 그 ID, 모델·노력 덮어쓰기는 빈 값', s.todoTidyLauncher === opus.id && s.todoTidyModel === '' && s.todoTidyEffort === '' && s.todoTidyKind === 'claude', { l: s.todoTidyLauncher, m: s.todoTidyModel, e: s.todoTidyEffort });
+      await page.click('[data-bot="todoTidy"] [data-action="bot-advanced"]'); await sleep(300);
+      await page.selectOption('[data-field="setting-todoTidyEffort"]', 'low'); await sleep(900);
+      const hint = await page.$eval('[data-bot="todoTidy"] [data-role$="-launcher-setting"] .mt-set-hint-text', (e) => e.textContent);
       check('고급에서 덮어쓴 노력이 런처 줄 풀이에 보인다', /claude-opus-5-5/.test(hint) && /low/.test(hint) && /overridden/.test(hint), hint);
-      await page.click('[data-bot="merge"] [data-action="bot-advanced"]');
-      const son = (call('launcher.list').launchers || []).find((l) => l.name === 'Sonnet medium');
-      for (const [key, value] of [['mergerLauncher', son.id], ['mergerModel', ''], ['mergerEffort', '']]) call('settings.set', { key, value });
+      await page.click('[data-bot="todoTidy"] [data-action="bot-advanced"]');
+      const haiku = (call('launcher.list').launchers || []).find((l) => l.name === 'Haiku low');
+      for (const [key, value] of [['todoTidyLauncher', haiku.id], ['todoTidyModel', ''], ['todoTidyEffort', '']]) call('settings.set', { key, value });
       await sleep(600);
     }
     for (const b of await page.$$('[data-action="bot-advanced"]')) await b.click();
     await sleep(300);
     await shotModal(page, `bots-advanced-${lang}`);
-    const adv = await page.evaluate(() => ({ perm: !!document.querySelector('[data-role="merger-permission-setting"]'), perHour: !!document.querySelector('[data-role="todoTidy-perHour-setting"]'), model: document.querySelectorAll('[data-role="bot-advanced"] [data-role$="-model-setting"]').length, auto: !!document.querySelector('[data-role="bot-advanced"] [data-role="auto-decision-setting"]') }));
-    check(`[${lang}] 고급: 모델·노력 덮어쓰기, 병합 봇 승인 방식, 할 일 정리 봇 시간당 상한·자동 카드`, adv.perm && adv.perHour && adv.model === 2 && adv.auto, adv);
+    const adv = await page.evaluate(() => ({ merge: !!document.querySelector('[data-bot="merge"], [data-role="merge-repos"], [data-action="bot-repos"]'), perHour: !!document.querySelector('[data-role="todoTidy-perHour-setting"]'), model: document.querySelectorAll('[data-role="bot-advanced"] [data-role$="-model-setting"]').length, auto: !!document.querySelector('[data-role="bot-advanced"] [data-role="auto-decision-setting"]') }));
+    check(`[${lang}] 고급: 모델·노력 덮어쓰기, 할 일 정리 봇 시간당 상한·자동 카드(병합 봇·저장소별 표 없음)`, !adv.merge && adv.perHour && adv.model === 1 && adv.auto, adv);
     for (const b of await page.$$('[data-action="bot-advanced"]')) await b.click();
-    await page.click('[data-action="bot-repos"]'); await sleep(800);
-    await page.$eval('[data-role="merge-repos"]', (e) => e.scrollIntoView({ block: 'end' }));
-    await sleep(200);
-    await shotModal(page, `bots-repos-${lang}`);
-    const rows = await page.evaluate(() => [...document.querySelectorAll('[data-role="merge-repos"] tbody tr')].map((r) => ({ name: r.querySelector('b').textContent, target: r.querySelector('[data-field="merge-target"]').value, where: r.querySelector('[data-field="merge-where"]').value, push: r.querySelector('[data-field="merge-push"]').checked, warn: !!r.querySelector('.mt-bot-warn') })));
-    check(`[${lang}] 저장소별 표: 프로젝트 둘, a는 dev·올리기 켬, b는 문제 표시`, rows.length === 2 && rows.some((r) => r.target === 'dev' && r.push) && rows.some((r) => r.warn), rows);
-    if (lang === 'en') {
-      // 표에서 고치면 그 프로젝트의 .atrium/merge.json에 쓴다
-      const inp = await page.$('[data-role="merge-repos"] tbody tr:has(.mt-bot-warn) [data-field="merge-target"]');
-      await inp.fill('main'); await inp.press('Enter'); await sleep(1200);
-      const j = JSON.parse(fs.readFileSync(path.join(DIRS.b, '.atrium', 'merge.json'), 'utf8'));
-      check('표에서 고친 브랜치가 b의 merge.json에 쓰이고 잘못된 where는 기본값으로 빠진다', j.target === 'main' && !('where' in j), j);
-      fs.writeFileSync(path.join(DIRS.b, '.atrium', 'merge.json'), JSON.stringify({ where: 'elsewhere' }));
-    }
     // 상태 줄(흉내 낸 판 요약)
     await closeSettings(page);
     await page.evaluate((mock) => { const a = window.__mt.api; if (!a.__p338) { a.__p338 = a.call.bind(a); a.call = (m, p) => (m === 'bots.status' && window.__p338Mock ? Promise.resolve(window.__p338Mock) : a.__p338(m, p)); } window.__p338Mock = mock; }, STATUS_MOCK);
     await openSettings(page, 'bots'); await sleep(500);
     const st = await page.$$eval('[data-role="bot-status"]', (els) => els.map((e) => ({ state: e.dataset.state, text: e.textContent })));
-    check(`[${lang}] 상태 줄: 일하는 중·오늘 병합, 이번 시간 n/상한`, st[0].state === 'working' && /4/.test(st[0].text) && /6\/30/.test(st[1].text), st);
+    check(`[${lang}] 상태 줄: 할 일 정리 이번 시간 n/상한`, st.length === 1 && /6\/30/.test(st[0].text), st);
     await shotModal(page, `bots-status-mock-${lang}`);
     await page.evaluate(() => { window.__p338Mock = null; });
     await closeSettings(page);

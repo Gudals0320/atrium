@@ -115,9 +115,12 @@ test('P422 설정: 이름표는 판 언어(describe), SETTINGS label은 옛 한�
   try { normalizePatch({ worktreeRoot: 'rel/path' }); } catch (x) { e = x; }
   assert.equal(e.message, 'worktreeRoot: 유효하지 않은 값입니다 (200자까지, 드라이브로 시작하는 절대 경로(예: E:/worktrees))');
   assert.equal(localizeError(errorPayload(e), 'en', e).message, 'worktreeRoot: not a valid value (up to 200 characters, an absolute path starting with a drive (for example E:/worktrees))');
-  try { normalizePatch({ mergerPermission: 'zz' }); } catch (x) { e = x; }
-  assert.match(e.message, /^mergerPermission: \(빈 값\), inherit/);
-  assert.match(localizeError(errorPayload(e), 'en', e).message, /^mergerPermission: give one of \(empty\), inherit/);
+  // 병합 봇을 걷어 mergerPermission이 없다: 고르기 오류는 todoTidyEffort로 본다
+  try { normalizePatch({ todoTidyEffort: 'zz' }); } catch (x) { e = x; }
+  assert.match(e.message, /^todoTidyEffort: \(빈 값\), low/);
+  assert.match(localizeError(errorPayload(e), 'en', e).message, /^todoTidyEffort: give one of \(empty\), low/);
+  try { normalizePatch({ mergerPermission: 'inherit' }); } catch (x) { e = x; }
+  assert.equal(e.message, '알 수 없는 설정입니다: mergerPermission');
 });
 
 test('P422 --effort 무시 알림: lang을 주면 그 언어, 안 주면 옛 한국어', () => {

@@ -1,5 +1,5 @@
 // k22(#22 M8b): 관할 정본 열람률과 know 왕복 비용을 하네스 대화 기록에서 읽기 전용으로 잰다(게이트 2·4가 읽을 수). 제품에 기록기를 넣지 않는다(7절 19).
-// - 단위 U의 canon(U) = done이 단위 meta에 남긴 canon.topics(k17, merger.mjs canonOfChange). 배정(unit_try)부터 끝까지 워커와 그 하위 에이전트 기록을 본다.
+// - 단위 U의 canon(U) = done이 단위 meta에 남긴 canon.topics(k17, land-plan.mjs canonOfChange). 배정(unit_try)부터 끝까지 워커와 그 하위 에이전트 기록을 본다.
 // - 넷으로 가른다: read(canon(U) 파일을 내용을 내는 길로 열었다: Read 도구, cat·type·Get-Content·sed -n·head·tail·less의 인자, atrium know open),
 //   route_only(read가 아니고 그 단위의 --for가 canon(U) 파일을 돌려줬다: usage 기록), unread(둘 다 아님),
 //   unmeasurable(canon(U)가 비었거나, 워커가 Claude Code·Codex가 아니거나, 기록이 이 PC에 없다). 분모는 앞의 셋이다.

@@ -1,7 +1,7 @@
 // P313: 설정 › 에이전트 탭의 자료(React 없는 순수 함수, 단위 시험 app/test/p313-lib.test.mjs).
 // 판(settings.mjs HELPER_AGENTS → settings.get의 agents)이 보조 에이전트 표를 준다: 에이전트마다 id, 사전 묶음(dict), ready, 칸 [{ field, key, default, options }].
 // 창은 그 표를 보고 에이전트마다 같은 꼴의 칸(켬/물어봄/끔·하네스 종류·모델·노력·승인 방식 + 그만의 칸)을 그린다(Agents.jsx).
-// 표를 주지 않는 옛 판이면 아래 FALLBACK_AGENTS(지금의 병합 하나)로 그린다. 설정 키(merger*)와 .atrium/merge.json은 그대로다(호환).
+// 표를 주지 않는 옛 판이면 아래 FALLBACK_AGENTS로 그린다. 병합 봇(merge)은 걷었다: 옛 판이 그 줄을 주어도 그리지 않는다(RETIRED_AGENTS).
 import { PERMISSION_MODES } from './permission-modes.js';
 
 export const AGENT_FIELDS = ['mode', 'launcher', 'kind', 'model', 'effort', 'permission']; // 칸 차례(판 settings.mjs AGENT_FIELDS와 같다). P338: launcher(봇이 쓰는 런처 ID)
@@ -13,16 +13,10 @@ const KIND_RE = /^[a-z][a-z0-9_-]{0,39}$/;
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79}$/;
 const LAUNCHER_RE = /^[A-Za-z0-9_-]{0,40}$/; // P338: 봇의 런처 ID(빈 값 = 런처 없이)
 
-// 표를 주지 않는 옛 판(P312 이전)에서 쓰는 표. 판 HELPER_AGENTS의 병합 줄과 같다
+// 걷은 봇(판이 표에 주어도 그리지 않는다). 병합은 워커가 atrium land로 스스로 착지한다
+export const RETIRED_AGENTS = ['merge'];
+// 표를 주지 않는 옛 판(P312 이전)에서 쓰는 표. 판 HELPER_AGENTS와 같다
 export const FALLBACK_AGENTS = [
-  { id: 'merge', dict: 'merger', ready: true, fields: [
-    { field: 'mode', key: 'mergerMode', default: 'ask', options: AGENT_MODES },
-    { field: 'launcher', key: 'mergerLauncher', default: '' }, // P338: 옛 판에는 키가 없어 칸이 빠진다
-    { field: 'kind', key: 'mergerKind', default: 'claude' },
-    { field: 'model', key: 'mergerModel', default: 'claude-sonnet-5-5' },
-    { field: 'effort', key: 'mergerEffort', default: 'medium', options: AGENT_EFFORTS },
-    { field: 'permission', key: 'mergerPermission', default: '', options: ['', 'inherit', ...PERMISSION_MODES] },
-  ] },
   { id: 'todoTidy', dict: 'todoTidy', ready: true, fields: [ // P316: 할 일 정리(판 todoTidy*). 옛 판에는 그 키가 없어 칸이 그려지지 않는다
     { field: 'mode', key: 'todoTidyMode', default: 'on', options: ['on', 'off'] },
     { field: 'launcher', key: 'todoTidyLauncher', default: '' },
@@ -47,7 +41,7 @@ export function agentsOf(table, settings) {
   if (!settings) return [];
   const out = [];
   for (const a of list) {
-    if (!a || !a.id || !a.ready) continue;
+    if (!a || !a.id || !a.ready || RETIRED_AGENTS.includes(a.id)) continue;
     const fields = (a.fields || []).filter((f) => f && AGENT_FIELDS.includes(f.field) && f.key in settings)
       .sort((x, y) => AGENT_FIELDS.indexOf(x.field) - AGENT_FIELDS.indexOf(y.field))
       .map((f) => {
@@ -74,5 +68,5 @@ export function agentValueOf(f, raw) {
   return { error: 'key' };
 }
 
-// 옛 탭 이름(P268 "merger" 탭)으로 연 곳도 에이전트 탭으로
+// 옛 탭 이름(P268 "merger" 탭)으로 연 곳도 에이전트(봇) 탭으로(그 탭에 병합 봇은 없다)
 export const settingsTabOf = (tab) => (tab === 'merger' ? 'agents' : tab);

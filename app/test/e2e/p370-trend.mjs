@@ -44,7 +44,7 @@ async function setup() {
   fs.mkdirSync(DIRS.b, { recursive: true });
   fs.writeFileSync(path.join(DIRS.b, 'busy.js'), BUSY);
   log(atrium('backend', 'start').trim().slice(0, 300));
-  for (const [key, value] of [['language', 'ko'], ['guardDetect', true], ['guardLowerPriority', true], ['mergerMode', 'off'], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
+  for (const [key, value] of [['language', 'ko'], ['guardDetect', true], ['guardLowerPriority', true], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
   for (const n of AGENTS) if (!sess(n)) log(atrium('--json', 'spawn', DIRS.b, '--kind', 'claude', '--model', 'haiku', '--name', n).slice(0, 300));
   if (!sess('p370-sh')) log(atrium('--json', 'spawn', DIRS.b, '--kind', 'shell', '--name', 'p370-sh').slice(0, 200));
   for (const n of AGENTS) { await until(() => ['ready', 'trust_wait'].includes((sess(n) || {}).state), 120000, 2000); log(`${n} ${(sess(n) || {}).state}`); }

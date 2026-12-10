@@ -16,7 +16,7 @@ import { deriveState } from '../src/state.mjs';
 import { workspaceOf, branchProbe } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
-import { mergeVerdict, mergeJobText } from '../src/merger.mjs';
+import { landVerdict as mergeVerdict } from '../src/land-plan.mjs'; // 2026-12-10: 병합 봇을 걷어 착지 판정은 land-plan.mjs
 import { RemoteWorktrees } from '../src/remote/remote-wt-board.mjs';
 import { WorkUnits } from '../src/work-units.mjs';
 import * as rw from '../src/remote/remote-wt.mjs';
@@ -160,16 +160,6 @@ test('P450 원격 기록 읽기: 실제 경로(readlink -f)가 세션 폴더 안
   assert.deepEqual(rw.READ_REFUSE, { 3: 'outside', 4: 'notFile', 5: 'tooBig', 6: 'missing' });
 });
 
-test('P450 merger 일 글: 원격 워크트리 줄(원격 자리·커밋 안 한 변경 수)이 워크트리 줄 아래에', () => {
-  const base = { child: 'rw', branch: 'worktree-rw', target: 'main', parent: 'lead', worktree: 'C:/r/.claude/worktrees/rw', tip: 'abc', ahead: 1, dirty: 0, mergerWorktree: 'C:/r/.atrium/merge/main', where: 'worktree', push: false, doneText: 'ok' };
-  assert.ok(!/Remote worktree|원격 워크트리/.test(mergeJobText(base)));
-  const en = mergeJobText({ ...base, remote: { path: 'box:~/r-wt/rw', dirty: 2 } }).split('\n');
-  const i = en.findIndex((l) => l.startsWith("- Child's worktree"));
-  assert.match(en[i + 1], /^- Remote worktree: box:~\/r-wt\/rw .*uncommitted changes left on the remote: 2/);
-  assert.match(mergeJobText({ ...base, lang: 'ko', remote: { path: 'box:~/r-wt/rw', dirty: 0 } }), /- 원격 워크트리: box:~\/r-wt\/rw\(.*커밋 안 한 변경 0개/);
-});
-
-// ---------- 판(흉내 ssh·진짜 git) ----------
 test('P450 스위치 꺼짐·기계 끊김: --machine --worktree는 거절하고 원격에도 이 PC에도 아무것도 만들지 않는다', async () => {
   for (const o of [{ on: false }, { connected: false }]) {
     const { b, dir, ssh, fg, add } = await board(o);
@@ -188,12 +178,12 @@ test('P450 이 PC 세션(원격이 아님)은 그대로: 착지·기록 자리�
   assert.equal(b.remoteWt.landingOf(lead), null);
   assert.equal(await b.remoteWt.land(lead), null);
   assert.deepEqual(await b.remoteWt.stageBody(lead, { result: 'ok', text: 'x' }), { result: 'ok', text: 'x' }, '기록·지시서가 없으면 그대로');
-  const src = SRC('merger.mjs');
+  const src = SRC('land.mjs');
   assert.match(src, /const rw = this\.b\.remoteWt \? this\.b\.remoteWt\.landingOf\(child\) : null;/);
   assert.match(src, /const cwd = rw \? rw\.dir : workCwd\(child\);/);
 });
 
-test('P450 원격 워크트리 하위: 기준 push → 원격 워크트리·신원·링크 → 원격 커밋 → done 착지 → merger 판정 → 다시 착지 → 치우기', { skip: !BASH && 'Git Bash가 없다' }, async () => {
+test('P450 원격 워크트리 하위: 기준 push → 원격 워크트리·신원·링크 → 원격 커밋 → done 착지 → 착지 판정 → 다시 착지 → 치우기', { skip: !BASH && 'Git Bash가 없다' }, async () => {
   const { b, dir, home, ssh, fg, add } = await board({ repos: [] });
   const desk = posix(tmp('mtask-p450desk-')); fs.mkdirSync(winOf(desk) + '/data', { recursive: true }); fs.writeFileSync(winOf(desk) + '/data/d.txt', 'DATA\n');
   b.machines.reposOf = () => rw.normRepos([{ local: slash(dir), clone: '', links: [{ path: 'data', target: desk + '/data' }, { path: 'src', target: '/tmp' }, { path: 'a.txt', target: '/tmp' }, { path: 'nope', target: '/tmp' }] }]);
@@ -228,7 +218,7 @@ test('P450 원격 워크트리 하위: 기준 push → 원격 워크트리·신�
   assert.equal(lw.remote.dirty, 1);
   assert.match(b.remoteWt.dirtyNote(lw.remote, 'en'), /1 uncommitted change/);
   const probe = await branchProbe(lw.dir, 'main');
-  assert.equal(mergeVerdict({ mode: 'on', probe, repoCommonDir: (await branchProbe(dir)).commonDir, target: 'main', parentRoot: dir }).route, true, 'merger가 지금 길로 받는다');
+  assert.equal(mergeVerdict({ mode: 'on', probe, repoCommonDir: (await branchProbe(dir)).commonDir, target: 'main', parentRoot: dir }).route, true, '착지 판정이 지금 길로 받는다');
   // 고칠 것 뒤 다시 done: 착지가 깨끗하고 지난 끝 커밋이면 맞춘다
   fs.writeFileSync(path.join(W, 'c.txt'), 'c\n'); G(W, 'add', 'c.txt'); G(W, 'commit', '-q', '-m', 'fix');
   assert.equal((await b.remoteWt.land(child)).ok, true);
@@ -284,22 +274,23 @@ test('P450 원격 세션이 닫히면 원격 토큰 파일을 지운다(소스 �
   assert.match(close, /const mn = machineOf\(s\); if \(mn &&/, '원격 세션일 때만');
 });
 
-test('P450 merger가 합친 것을 판이 확인한 뒤에만 원격을 치운다(finishOk), 실패면 남긴다', () => {
-  const src = SRC('merger.mjs');
-  const fin = src.slice(src.indexOf('  async finishOk('), src.indexOf('  async closeChild('));
-  assert.match(fin, /m\.remote && this\.b\.remoteWt\) await this\.b\.remoteWt\.cleanup\(m\.remote\)/);
-  const done = src.slice(src.indexOf('  onMergeDone('), src.indexOf('  async finishOk('));
-  assert.ok(!/remoteWt/.test(done.replace(/this\.finishOk[^\n]*/, '')), 'ok 확인 밖에서는 원격을 건드리지 않는다');
+test('P450 착지를 판이 확인하고 워커를 닫은 뒤에만 원격을 치운다(land.mjs), 닫지 못하면 남긴다', () => {
+  const src = SRC('land.mjs');
+  const i = src.indexOf('await this.b.remoteWt.cleanup(job.remote)');
+  assert.ok(i > 0, '착지 치우기 길에서 원격을 치운다');
+  const before = src.slice(src.lastIndexOf('\n', src.lastIndexOf("if (!closed)", i)), i);
+  assert.match(before, /if \(!closed\) \{[^\n]*return; \}/, '닫지 못했으면 원격을 건드리지 않고 돌아간다');
+  assert.equal((src.match(/remoteWt\.cleanup\(/g) || []).length, 1, '다른 곳에서는 원격을 치우지 않는다');
 });
 
-// e2e에서 찾은 것: 원격에 커밋 안 한 변경이 있으면 merger 판정을 건너뛰어 부모에게만 갔다. 커밋 안 한 변경은 합치기를 막지 않고 한 줄만 더한다
-test('P450 done ok: 원격에 커밋 안 한 변경이 있어도 merger 판정을 하고 부모 알림 한 줄을 단다, 착지 실패면 판정하지 않는다', async () => {
+// e2e에서 찾은 것: 원격에 커밋 안 한 변경이 있으면 판정을 건너뛰어 부모에게만 갔다. 커밋 안 한 변경은 착지 판정을 막지 않고 한 줄만 더한다
+test('P450 done ok: 원격에 커밋 안 한 변경이 있어도 착지 판정을 하고 부모 알림 한 줄을 단다, 착지 실패면 판정하지 않는다', async () => {
   const run = async (land) => {
     const calls = { plan: 0 }; let got = null;
     const unit = { id: 'u1', from: 'p', to: 'c', origin: null };
     const fake = {
       doneCheck: () => ({ result: 'ok', tr: { unitId: 'u1' } }), saveRecords: () => null, store: () => ({ getUnit: () => unit }), langOfId: () => 'en',
-      b: { log() {}, merger: { planFor: async () => { calls.plan++; return { route: true, why: 'ok', unitId: 'u1' }; } },
+      b: { log() {}, lander: { doneCheck: async () => { calls.plan++; return { state: 'wait', landWait: { why: 'remote' }, lines: [], canon: null }; } },
         remoteWt: { isRemoteWt: () => true, land: async () => land, landingOf: () => ({ remote: { dirty: land.dirty, childName: 'c', machine: 'box', path: 'box:~/w' } }), dirtyNote: (m) => (m.dirty > 0 ? 'NOTE ' + m.dirty : null) } },
       done: (caller, o, x) => { got = x; return x; },
     };
@@ -307,9 +298,9 @@ test('P450 done ok: 원격에 커밋 안 한 변경이 있어도 merger 판정�
     return { calls, got };
   };
   const dirty = await run({ ok: true, dirty: 2 });
-  assert.equal(dirty.calls.plan, 1); assert.equal(dirty.got.merge.route, true); assert.equal(dirty.got.remoteNote, 'NOTE 2');
+  assert.equal(dirty.calls.plan, 1); assert.equal(dirty.got.selfLand.state, 'wait'); assert.equal(dirty.got.remoteNote, 'NOTE 2');
   const clean = await run({ ok: true, dirty: 0 });
   assert.equal(clean.calls.plan, 1); assert.equal(clean.got.remoteNote, null);
   const failed = await run({ ok: false, why: 'landing_dirty', note: 'could not bring' });
-  assert.equal(failed.calls.plan, 0); assert.equal(failed.got.merge.route, false); assert.equal(failed.got.merge.why, 'remote_land'); assert.equal(failed.got.merge.note, 'could not bring');
+  assert.equal(failed.calls.plan, 0); assert.equal(failed.got.selfLand, null); assert.equal(failed.got.note, 'could not bring');
 });

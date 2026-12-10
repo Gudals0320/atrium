@@ -213,7 +213,7 @@ test('P286 자동 카드: 묻는 글로 끝난 턴 → 자동 카드(보기·맥
   } finally { await stop(); }
 });
 
-test('P286 자동 카드를 만들지 않음: 손 카드가 열려 있음, 이 턴에 손 카드를 만듦, 오류·응답 필요 턴, 하위 세션, merger, 끔', async () => {
+test('P286 자동 카드를 만들지 않음: 손 카드가 열려 있음, 이 턴에 손 카드를 만듦, 오류·응답 필요 턴, 하위 세션, 끔(2026-12-10: 병합 봇을 걷어 merger 갈래는 없다)', async () => {
   const { b, add, stop } = await board();
   try {
     const lead = add('lead');
@@ -241,9 +241,6 @@ test('P286 자동 카드를 만들지 않음: 손 카드가 열려 있음, 이 �
     const w1 = b.sessions.get(r2.sessionId) || [...b.sessions.values()].find((x) => x.name === 'w1');
     await tick(300);
     turn(b, w1, '부모님, 이대로 할까요?');
-    // merger
-    const mg = add('merger-1', { mergerKey: 'ws|dev' });
-    turn(b, mg, '합칠까요?');
     // 끔
     const l3 = add('lead3');
     b.decisions.autoSetting = () => false;

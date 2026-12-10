@@ -24,7 +24,7 @@ import { TEXTS } from './texts/docs.mjs';
 import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
 import { route } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
 import { hintsOfTask } from './know.mjs';
-import { CANON_SHOWN } from './merger.mjs';
+import { CANON_SHOWN } from './land-plan.mjs';
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');

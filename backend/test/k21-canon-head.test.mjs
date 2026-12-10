@@ -132,18 +132,16 @@ test('k21 (다): 워크트리 워커는 가지에만 있는 topic을 받고, 작
   assert.equal(B.U.headerOf(u2), B.expect(u2, fresh, [BE]));
 });
 
-test('k21 (라): 문서 점검이 꺼진 곳, 경로 대응 없는 원격 키, raw·merge·merge_request 일은 지금과 같다(줄 없음)', () => {
+test('k21 (라): 문서 점검이 꺼진 곳, 경로 대응 없는 원격 키, raw·merge_request 일은 지금과 같다(줄 없음)', () => {
   const r = repo(); const B = board(r);
   const remote = B.sess({ workspaceKey: 'm1:/srv/repo', cwd: '/srv/repo', machine: 'm1' });
   const ur = B.unit(remote, 'backend/src/a.mjs 고치기');
   assert.equal(B.U.headerOf(ur), unitHeader({ parent: B.U.nameOf(ur.from), unitId: ur.id, kind: 'claude', docs: null, lang: 'ko' }));
   const w = B.sess({});
   assert.equal(B.U.headerOf(B.unit(w, 'backend/src/a.mjs', 'raw')), '');
-  B.b.merger = { headerFor: () => 'MERGE-HEAD', childTail: () => null };
   B.b.wtSessions = { headerFor: () => 'REQ-HEAD' };
-  assert.equal(B.U.headerOf(B.unit(w, 'backend/src/a.mjs', 'merge')), 'MERGE-HEAD');
   assert.equal(B.U.headerOf(B.unit(w, 'backend/src/a.mjs', 'merge_request')), 'REQ-HEAD');
-  delete B.b.merger; delete B.b.wtSessions;
+  delete B.b.wtSessions;
   setDocsOff(r.root, true);
   const uo = B.unit(w, 'backend/src/a.mjs 고치기');
   assert.equal(B.U.headerOf(uo), unitHeader({ parent: B.U.nameOf(uo.from), unitId: uo.id, kind: 'claude', docs: null, lang: 'ko' }));

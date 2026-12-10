@@ -66,7 +66,9 @@ import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규�
 //   거둔 글은 사람의 창 취소와 같은 cancelled(user), --ttl이 지나면 cancelled(ttl)과 보낸 쪽 알림, 10분 넘게 묵은 에이전트 글은 넣을 때 "늦게 들어간 글" 머리 한 줄
 // 18(k16): land 동사(워커 착지: 브랜치를 대상 브랜치에 ff-only로 올리고 판에 남긴다, 부모는 land <워커>), child·prompt --review(착지 전 맡긴 세션 검토),
 //   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
-export const CONTRACT_VERSION = 18;
+// 19(2026-12-10): 병합 봇(merger)을 걷었다. merge 동사, guide merger, child·prompt --no-review, done --to worker, done 응답의 merge·mergeAsk·retire·review 칸과
+//   claimedBy merger, items의 merge 칸을 걷었다(옛 CLI가 치면 merger_removed). 착지는 land 하나다(빼기라 올렸다)
+export const CONTRACT_VERSION = 19;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -110,11 +112,11 @@ const VERB_SHAPE = [
   { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
   { name: 'models', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
-  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'review', 'land'] }, // k16: land
+  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land'] }, // k16: land
   { name: 'item', out: ['item', 'queued'] },
   { name: 'items', out: ['items', 'open'] },
-  // P182: 자세한 사용법. P267: merger 안내
-  { name: 'guide', out: ['merger', 'lane'] }, // P504: lane(더하기만)
+  // P182: 자세한 사용법. P504: lane(레인 관리자 안내)
+  { name: 'guide', out: ['lane'] },
   // P257: 문서 점검(보드가 지휘 세션의 턴 끝과 done 알림에 한 줄로 알리는 것의 자세한 결과)
   // P346: init·on·off(지휘 세션만)
   { name: 'docs', out: ['on', 'dir', 'rows', 'total', 'problems', 'lead', 'action', 'created', 'skipped', 'next', 'off'] },
@@ -135,8 +137,6 @@ const VERB_SHAPE = [
   { name: 'answer', out: ['name', 'answered', 'label', 'state', 'next'] },
   // P396: 판 예약(자기 자신·일 하위, 판이 그때 깨워 넣는다)
   { name: 'schedule', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
-  // P510: merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다
-  { name: 'merge', out: ['unit', 'src', 'path', 'merge'] },
   // k16: 워커 착지(브랜치를 대상 브랜치에 ff-only로 올린다. git은 명령을 친 셸에서 돈다)
   { name: 'land', out: ['landed', 'unit', 'tip', 'from', 'target', 'branch', 'moved', 'pushed', 'pushError', 'name'] },
   // P440: 내가 보낸 아직 들어가지 않은 글 거두기

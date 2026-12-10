@@ -17,7 +17,7 @@
 | 화면 요약 | `pane.read`에서 마지막 줄·권한 선택지·신뢰 대화상자·셸 프롬프트(`screen.mjs`) |
 | 대화 기록 읽기 | hook `transcript_path` 이어 읽기(복구 무제한), 마지막 지시·대화 보기용 메시지 목록(`transcript.mjs`) |
 | 전달 대기열 | B1, 제출 확인(`<pasted_content>` 지우고 비교), 취소(`delivery.mjs`, `text.mjs`), 초안 비키기(`draft-aside.mjs`, omo는 정확히 아는 글만) |
-| 합치기 | 워커 착지 `land.mjs`·`land-git.mjs`(git은 워커 셸), 선택 방식 `merger.mjs`, `merger-guide.md`·`.ko.md`, `git.mjs`(읽기만), 창 `Merger.jsx`(K6) |
+| 합치기 | 워커 착지 `land.mjs`·`land-plan.mjs`(판정·merge.json)·`land-git.mjs`(git은 워커 셸), `git.mjs`(읽기만)(K6) |
 | 문서 점검 | `doc-check.mjs`(점검 본체, `.atrium/` 안만), `doc-watch.mjs`(지휘 세션 턴 끝·done 알림의 막지 않는 경고 한 줄, `beforeDeliver`, API `docs.status|enable|disable|init`, `atrium docs init|on|off`). 자리·git 경계·topics 점검은 [knowledge.md](knowledge.md) |
 | 작업 지식 찾기 | K12. 서비스·API `know.mjs`, worker `know-worker.mjs`, 짓기·찾기 `know-core.mjs`, 원천 `know-sources.mjs`, 순수 함수 `know-text.mjs`, 색인 SQL·판 DB 읽기 `store-know.mjs` |
 | 답하기 | A1(`answer.mjs`, 휴대폰 키 `keys.mjs`, 하위 질문 창을 부모에게 `child-asks.mjs`) |
@@ -40,7 +40,7 @@
 | 예약 | I8(`schedules.mjs`, `schedule-board.mjs`, `store-schedules.mjs`) |
 | 미션 맵 | 세션 맵(I6). `mission.mjs`, 창 `lib/mission-lineage.js`, `lib/mission-layout.js`, PC·휴대폰 공용 모델 `lib/mission-model.js`, 선 길 `lib/mission-wire.js`, 테두리 빛 `lib/work-light.js` |
 | 설정·붙이기 | I7. 설정(`settings.mjs`), 호출자(`launchers.mjs`), I 기능 연결(`features.mjs`), 트레이(`app/src/main/tray.mjs`) |
-| 화면 언어 | 영어(기본)·한국어(`lib/i18n.js`, `locales/en.js`·`ko.js`, 설정 `language`). 백엔드 문구는 `message`와 번역 키(`msg`, 오류 `key`·`vars`, `backend/src/msg.mjs`)를 함께 두고 판 API·`/branch` 응답은 글 열쇠(`text-error.mjs`)가 있는 message를 받는 쪽 언어로 다시 짓는다(`board-msg.mjs`). 세션은 띄울 때의 판 언어(`sessions.lang`, env `ATRIUM_LANG`, `lang.mjs`)로 안내문·스킬·플러그인·판 알림·`atrium` 출력(판 응답 봉투 `lang`)·merger 글을 받고, 결정·할 일 카드와 사람 CLI(데이터 폴더 `board-lang`)는 판 언어, 판 밖(런처·Node 확인)은 OS 지역 설정이다. 글은 `backend/src/texts/<영역>.mjs`(없는 열쇠는 en), 한국어 판은 옛 글 그대로이고 알림 머리만 언제나 `[Atrium]`이다. 레인 바뀜 기록은 쓸 때의 판 언어로 남는다(P513). 한국어 고정 글은 `check:hangul` 장부가 막는다(P416~P423). 역할은 코드(worker·head·peer)로 저장하고 옛 값도 읽는다 |
+| 화면 언어 | 영어(기본)·한국어(`lib/i18n.js`, `locales/en.js`·`ko.js`, 설정 `language`). 백엔드 문구는 `message`와 번역 키(`msg`, 오류 `key`·`vars`, `backend/src/msg.mjs`)를 함께 두고 판 API·`/branch` 응답은 글 열쇠(`text-error.mjs`)가 있는 message를 받는 쪽 언어로 다시 짓는다(`board-msg.mjs`). 세션은 띄울 때의 판 언어(`sessions.lang`, env `ATRIUM_LANG`, `lang.mjs`)로 안내문·스킬·플러그인·판 알림·`atrium` 출력(판 응답 봉투 `lang`)을 받고, 결정·할 일 카드와 사람 CLI(데이터 폴더 `board-lang`)는 판 언어, 판 밖(런처·Node 확인)은 OS 지역 설정이다. 글은 `backend/src/texts/<영역>.mjs`(없는 열쇠는 en), 한국어 판은 옛 글 그대로이고 알림 머리만 언제나 `[Atrium]`이다. 레인 바뀜 기록은 쓸 때의 판 언어로 남는다(P513). 한국어 고정 글은 `check:hangul` 장부가 막는다(P416~P423). 역할은 코드(worker·head·peer)로 저장하고 옛 값도 읽는다 |
 | 대화 목록·되찾기 | 4절 J. 색인·묶임(`convos.mjs`), `revive.mjs`, 되살리기·다시 열기·판 밖 대화 이어 가기, 보관, 리포 스스로 찾기(`recall.mjs`, `archive.mjs`, 표 `archive` `store-recall.mjs`), 창 `Sidebar.jsx` |
 | 판 밖 대화 노드·missed | J6. 띄움 관계(`spawns.mjs`), 분류·삭제(`missed.mjs`), 자리(`convo-canvas.mjs`, 창 공유), API `recall.mjs`, 창 `ConvoNode.jsx` |
 | 노드 얼굴과 들어가기 | 7.2. 얼굴(`lib/faces.js`), 종류 아이콘(`lib/kinds.js` `shownKind`: 로고 `assets/kinds/`), 덩어리 진입(`lib/nav.js`) |

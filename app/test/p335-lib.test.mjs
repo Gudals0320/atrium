@@ -47,7 +47,7 @@ test('배치: 꼬리표가 있는 카드 위를 tagRoom만큼 비우고 그 아�
 });
 
 test('창: 맵이 카드마다 꼬리표 수를 배치에 주고, 무리 배수 --tk는 P377부터 매 프레임 무리 요소에 바로(labelFit.tag)', () => {
-  assert.match(jsx, /mergers, tags: tagRows \}\), \[[^\]]*tagRows\]\)/);
+  assert.match(jsx, /aspect, tags: tagRows \}\), \[[^\]]*tagRows\]\)/);
   assert.match(jsx, /el\.style\.setProperty\('--tk', String\(f\.tag\)\)/);
   assert.match(jsx, /querySelectorAll\('\[data-lq\], \.mt-sm-tags'\)/);
 });

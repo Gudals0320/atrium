@@ -82,7 +82,7 @@ test('P440 parseTtl: 1분~7일(s·m·h·d), 밖이나 꼴이 틀리면 null', ()
 });
 
 test('P440 계약: cancel 동사가 계약 17·VERB_OP·자체 오케스트레이션 하위 허용 동사에 있다', () => {
-  assert.equal(CONTRACT_VERSION, 18);
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19.
   assert.ok(VERB_NAMES.includes('cancel'));
   assert.equal(VERB_OP.cancel, 'cancel');
   assert.ok(ORCH_SUB_VERBS.includes('cancel'));

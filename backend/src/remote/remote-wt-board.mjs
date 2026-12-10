@@ -1,8 +1,8 @@
-// P450: 판(backend·branch·work-units·merger)과 원격 워크트리(remote-wt.mjs)를 잇는 곳. b.remoteWt로 단다.
+// P450: 판(backend·branch·work-units·land)과 원격 워크트리(remote-wt.mjs)를 잇는 곳. b.remoteWt로 단다.
 //   prepare(parent, …)  atrium child --machine <기계> --worktree <이름>: 원격 클론·기준 push·워크트리·신원·데이터 링크 → 원격 폴더와 판 기록(branch info.remoteWt)
-//   land(child)         원격 워커의 done ok: 원격 상태를 읽고 브랜치를 fetch해 이 PC 착지 워크트리를 맞춘다(merger.planFor 전에)
-//   landingOf(child)    merger.planFor가 보는 착지 { dir, ws, remote } | null(원격 워크트리 하위가 아니거나 아직 착지 전)
-//   cleanup(meta)       merger가 합친 것을 판이 확인한 뒤: 원격 워크트리·브랜치·기준 ref와 이 PC 임시 ref를 지운다
+//   land(child)         원격 워커의 done ok: 원격 상태를 읽고 브랜치를 fetch해 이 PC 착지 워크트리를 맞춘다(Lander.planFor 전에)
+//   landingOf(child)    Lander.planFor가 보는 착지 { dir, ws, remote } | null(원격 워크트리 하위가 아니거나 아직 착지 전)
+//   cleanup(meta)       착지를 판이 확인하고 워커를 닫은 뒤(land.mjs): 원격 워크트리·브랜치·기준 ref와 이 PC 임시 ref를 지운다
 //   stageBody(s, body)  원격 세션의 done --record·prompt/child --brief 경로를 ssh로 읽어 판 데이터 폴더에 두고 이 PC 경로로 바꾼다
 //   recordPlaces(s)     원격 세션의 기록 받는 곳(주 체크아웃은 그 워크트리의 이 PC 저장소, 아니면 부모의 것)
 // 개발자 스위치(remoteMachines)가 꺼져 있으면 prepare·land·stageBody는 거절하고, 원격 세션이 아닌 세션에는 아무것도 하지 않는다
@@ -60,7 +60,7 @@ export class RemoteWorktrees {
     this.b.log(`remote worktree ${machine}:${r.places.wt} for ${name} base ${r.base.sha.slice(0, 8)} push ${r.pushMs}ms links ${r.add.links.map((l) => l.path + (l.ok ? '' : ':' + l.why)).join(',') || '-'}`);
     return { cwd: r.places.wt, rec, lines, display: remoteDisplay(machine, r.places.wt, home) };
   }
-  // merger 판정(merger.planFor wsRoot)과 착지 상자는 이 PC 저장소가 판의 워크스페이스여야 한다. 없으면 연다(부모가 다른 폴더에서 맡긴 때)
+  // 착지 판정(Lander.planFor wsRoot)과 착지 상자는 이 PC 저장소가 판의 워크스페이스여야 한다. 없으면 연다(부모가 다른 폴더에서 맡긴 때)
   ensureWs(ws, name) {
     try { if (this.b.store.getWorkspace && !this.b.store.getWorkspace(ws.key) && this.b.ensureWorkspace) this.b.ensureWorkspace(ws, `remote worktree ${name}`); } catch (e) { this.b.log(`remote worktree ${name}: workspace ${ws.key} not opened: ${e.message}`); }
   }
@@ -100,7 +100,7 @@ export class RemoteWorktrees {
     }
   }
   dirtyNote(meta, lang = 'en') { return meta && meta.dirty > 0 ? tr(lang, 'dirtyNote', { child: meta.childName || meta.name, n: meta.dirty, machine: meta.machine, path: meta.path.replace(/^[^:]+:/, '') }) : null; }
-  // merger가 합친 것을 판이 확인한 뒤(merger.finishOk). 원격이 닿지 않으면 로그만(사람이 설정에서 다시 이을 때 남는다)
+  // 착지를 판이 확인하고 워커를 닫은 뒤(land.mjs). 원격이 닿지 않으면 로그만(사람이 설정에서 다시 이을 때 남는다)
   async cleanup(meta) {
     if (!meta || !meta.places) return null;
     const out = { remote: null, ref: null };

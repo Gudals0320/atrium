@@ -7,7 +7,7 @@ import { workspaceFromProbe } from './workspaces.mjs';
 
 // P405: git 읽기 하나의 시간 상한. 시간을 넘기면 null(git이 아님·모름)로 읽힌다.
 // 5초였을 때, 다른 워커의 시험·빌드로 PC가 바쁘면 git 한 번이 5초를 넘겨(부하 시험에서 1초 넘는 호출 206번, 가장 긴 것 4.7초,
-// 더 바쁜 회차는 5초 넘김) merger 판정이 워크트리 하위를 '워크트리 아님'으로 읽고 done을 부모에게 그대로 보냈다(합칠 일이 merger에게 가지 않음).
+// 더 바쁜 회차는 5초 넘김) 착지 판정(옛 merger 판정)이 워크트리 하위를 '워크트리 아님'으로 읽고 done을 부모에게 그대로 보냈다.
 // 상한은 git이 정말 멈췄을 때만 닿으므로 넉넉히 잡는다. 부르는 곳은 모두 비동기라 기다리는 동안 판은 멈추지 않는다.
 export const GIT_TIMEOUT_MS = 30_000;
 
@@ -56,7 +56,7 @@ export async function gitProbe(cwd) {
   };
 }
 
-// ---------- P267: 합치기(merger.mjs)가 쓰는 git 읽기. 판은 읽기만 한다(합치기·지우기는 merger 에이전트) ----------
+// ---------- P267: 착지 판정(land-plan.mjs·land.mjs)이 쓰는 git 읽기. 판은 읽기만 한다(착지 git은 워커 셸의 land-git.mjs) ----------
 // `git worktree list --porcelain` 출력 → [{ path, head, branch(짧은 이름 | null), detached, bare }]
 export function parseWorktreeList(out) {
   const rows = []; let cur = null;

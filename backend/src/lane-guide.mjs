@@ -1,4 +1,4 @@
-// P504: 레인 관리자 안내(atrium guide lane). 글은 lane-guide.md(merger-guide.md와 같은 길). 스킬 글에는 두 줄만 두고 자세한 것은 여기에 둔다.
+// P504: 레인 관리자 안내(atrium guide lane). 글은 lane-guide.md(스킬 글과 같은 두 벌 길). 스킬 글에는 두 줄만 두고 자세한 것은 여기에 둔다.
 //   레인을 만들 때(plan new)·넘겨받을 때(plan owner)·관리자가 볼 때(plan show)의 응답과 판이 깨우는 글이 이 안내를 가리킨다.
 // P513: 언어별 두 벌(lane-guide.md = en, lane-guide.ko.md = ko). atrium guide lane은 부른 세션의 언어로 고른다
 import fs from 'node:fs';

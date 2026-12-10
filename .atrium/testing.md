@@ -1,6 +1,6 @@
 # 시험 요령
 
-개발과 시험에 쓰는 판, 환경 변수, 정리 순서, 시험 도구의 함정을 적는다. 저장소 원칙은 `CLAUDE.md`에, 판 운영 규칙은 판이 주입하는 글에 있고, 이 문서는 그 원칙을 지키는 방법이다. merger 검토는 `experiments/<작업>/review.md`에 있고, 지휘 세션은 다른 일로 깨어났을 때 검토 파일을 모아 읽고 문서를 한 번에 고친다. dev 빌드 절차는 `.atrium/log/merger.md`의 "요청 받은 dev 빌드"다. 작업마다의 시험 요령은 그 작업의 기록(`experiments/p<번호>/`, `.atrium/records/`)에 있다.
+개발과 시험에 쓰는 판, 환경 변수, 정리 순서, 시험 도구의 함정을 적는다. 저장소 원칙은 `CLAUDE.md`에, 판 운영 규칙은 판이 주입하는 글에 있고, 이 문서는 그 원칙을 지키는 방법이다. dev 빌드 절차는 `.atrium/log/merger.md`의 "요청 받은 dev 빌드"다. 작업마다의 시험 요령은 그 작업의 기록(`experiments/p<번호>/`, `.atrium/records/`)에 있다.
 
 ## 개발용 판
 
@@ -30,14 +30,14 @@
 - 판은 사용자의 실제 대화 기록(`~/.claude/projects`)을 읽는다. 시험 판에는 새로 만든 폴더만 워크스페이스로 연다. 그래야 실제 대화가 스크린숏과 로그에 남지 않는다.
 - 판 밖 대화 시험은 `ATRIUM_CLAUDE_PROJECTS`(`;`로 여럿)로 고정 자료를 더하고, 판으로 열기는 새로 만든 대화로만 한다. missed 지우기는 고정 자료 복사본으로만 하고 `ATRIUM_TEST_PREFIX`(기본 `mtask-`)·`ATRIUM_CLAUDE_SESSIONS`·`ATRIUM_CODE_ROOT`로 맞춘다(`experiments/p13/tools/`).
 - 격리 값을 빠뜨려 실제 대화를 색인했으면 데이터 폴더째 지운다. 구독 한도가 바닥나면 대화형 턴은 billing_error라 대화 기억 확인은 SDK 짧은 턴으로 한다.
-- 신뢰: 시험 폴더는 신뢰된 폴더(`<신뢰된 시험 루트>`) 아래에 새로 만들고 따로 `git init`하거나 `.claude/settings.json`을 두지 않으면 질문이 없다. git 저장소가 필요한 시험(merger 등)은 신뢰 기록이 있는 빈 경로(`<신뢰된 시험 루트>\mtask-p<번호>-a` 꼴)를 다시 쓰거나, 사람에게 개발용 판에서 한 번 답받는다. 신뢰 단계 차례는 사람 답 없이 가짜 claude(`experiments/p378/p378-exp/fake-claude.cjs`를 claude 런처의 startCommand로)로 낸다.
+- 신뢰: 시험 폴더는 신뢰된 폴더(`<신뢰된 시험 루트>`) 아래에 새로 만들고 따로 `git init`하거나 `.claude/settings.json`을 두지 않으면 질문이 없다. git 저장소가 필요한 시험(착지 등)은 신뢰 기록이 있는 빈 경로(`<신뢰된 시험 루트>\mtask-p<번호>-a` 꼴)를 다시 쓰거나, 사람에게 개발용 판에서 한 번 답받는다. 신뢰 단계 차례는 사람 답 없이 가짜 claude(`experiments/p378/p378-exp/fake-claude.cjs`를 claude 런처의 startCommand로)로 낸다.
 - 승인 없이 돌리기: 시험 폴더의 `.claude/settings.json`(커밋)이나 `settings.local.json`으로 필요한 명령(git·atrium·node·`ping`)만 허용한다. 판이 띄운 세션에 새 `atrium` 동사를 쓰게 하려면 `ATRIUM_ALLOW`에도 넣는다.
 - 대화형 `/model`·`/effort`는 사용자 `~/.claude/settings.json`에 기본값을 저장한다. 시험에서는 사용자 기본값과 같은 값으로 바꾸고 앞뒤로 그 파일을 견준다.
 
 ## 에이전트로 하는 실시험
 
 - 상위·하위를 진짜 에이전트(Claude Code haiku, Codex는 `--effort low`로 할당량을 아낌)로 띄우고 상위에게는 사람 말투 요청만 보낸다. 잠든 세션은 한 번 답한 haiku를 `atrium sleep`으로 만든다.
-- 착지·merger 흐름: 리드 토큰으로 `backend/bin/atrium-child.mjs child … --worktree`를 직접 부를 수 있다. 워커 착지는 새 시험 저장소의 기본이고(`atrium land`는 워커 셸에서 git을 돌린다), merger 흐름은 `.atrium/merge.json`에 `"land":"merger"`를 두고 merger를 haiku·low로 둔다.
+- 착지 흐름: 리드 토큰으로 `backend/bin/atrium-child.mjs child … --worktree`를 직접 부를 수 있다. 워커 착지는 새 시험 저장소의 기본이고(`atrium land`는 워커 셸에서 git을 돌린다), 워커가 시험 명령(`sh test.sh` 등)을 돌릴 권한을 열어 둔다(막히면 haiku 워커가 착지하지 않고 failed로 닫는다).
 - 권한 질문 시험은 `echo`가 아니라 `mkdir`로 한다(읽기 명령은 묻지 않는다). 권한 질문에 세운 세션을 `atrium kill`하면 Esc가 질문을 닫아 전달 실패 재현에 쓰지 못한다.
 - `atrium --dev send @a '…'`의 글에 `@이름` 낱말이나 `--…`가 있으면 CLI가 대상·플래그로 읽는다. Git Bash에서 `/`로 시작하는 글·인자(`claude -p /usage`는 아니면 모델 턴이 돈다)는 `MSYS_NO_PATHCONV=1`로 부른다(clean-env.sh를 거치는 `atrium --dev input`은 그 변수가 경로를 깨므로 `/`를 `\x2f`로 보낸다). git 낱말이 섞인 긴 글은 워크트리 격리 검사에 걸리니 `atrium prompt --file`로 보낸다. 창 터미널은 WebGL이라 DOM에서 글을 못 읽으니 `atrium --dev --json get <이름>`의 screenTail·deliveries로 본다.
 - 잠재우기는 `sleepAfterMin`·`sessionSleepAfterMin` 1과 `ATRIUM_SLEEP_TICK_MS`로 줄인다. Notification hook(쉰 지 1분)이 잠재우기를 1분쯤 늦춘다. 웹 푸시는 흉내 푸시 서비스(`ATRIUM_PUSH_TEST_ORIGINS`·`_CA`)와 `ATRIUM_PUSH_SETTLE_MS`로 본다.

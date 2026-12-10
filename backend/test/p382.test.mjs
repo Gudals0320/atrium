@@ -14,7 +14,7 @@ import { newRuntime, deriveState, applyTermStatus } from '../src/state.mjs';
 import { workspaceOf, branchProbe, worktreeList } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch, boardSkill } from '../src/branch.mjs';
-import { mergeVerdict, workCwd } from '../src/merger.mjs';
+import { landVerdict as mergeVerdict, workCwd } from '../src/land-plan.mjs'; // 2026-12-10: 병합 봇을 걷어 착지 판정은 land-plan.mjs
 import { childWtPlan, childWtDir, omoMainWarning, omoBranchNote, boardMakesWorktree } from '../src/child-worktree.mjs';
 import { VERBS } from '../src/cli-contract.mjs';
 
@@ -177,7 +177,7 @@ test('P382 omo를 --worktree 없이 주 체크아웃에서 띄우면 띄우되 �
   } finally { await stop(); }
 });
 
-test('P382 omo --worktree 하위가 커밋한 뒤 done ok: merger 판정의 작업 폴더가 그 워크트리이고 브랜치 worktree-<이름>이 합칠 대상이다', async () => {
+test('P382 omo --worktree 하위가 커밋한 뒤 done ok: 착지 판정의 작업 폴더가 그 워크트리이고 브랜치 worktree-<이름>이 합칠 대상이다', async () => {
   const { b, dir, add, stop } = await board();
   try {
     const lead = add('lead');
@@ -190,7 +190,7 @@ test('P382 omo --worktree 하위가 커밋한 뒤 done ok: merger 판정의 작�
     assert.equal(probe.branch, 'worktree-om'); assert.equal(probe.isWorktree, true); assert.equal(probe.ahead, 1);
     const commonDir = G(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
     const v = mergeVerdict({ mode: 'on', probe, repoCommonDir: commonDir, target: 'main', parentRoot: slash(dir) });
-    assert.deepEqual(v, { route: true, why: 'ok', ask: false });
+    assert.deepEqual(v, { route: true, why: 'ok' });
   } finally { await stop(); }
 });
 

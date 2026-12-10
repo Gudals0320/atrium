@@ -1,10 +1,10 @@
 // P382: 다른 하네스(omo, codex 등)의 atrium child --worktree. Claude Code는 claude -w가 워크트리를 만들지만(사용자 WorktreeCreate hook도 거기에만 걸린다),
 //   다른 하네스는 판이 git worktree add -b worktree-<이름> <리포>/.claude/worktrees/<이름> <부모 폴더의 HEAD>로 만들고 그 폴더(--cwd)에서 띄운다.
-//   브랜치 이름과 자리가 빠른 워크트리 세션(P321 worktree-session.mjs launchPlan)과 같아 워크트리 상자·merger(mergeVerdict, workCwd)·치우기가 같은 길을 쓴다.
+//   브랜치 이름과 자리가 빠른 워크트리 세션(P321 worktree-session.mjs launchPlan)과 같아 워크트리 상자·착지 판정(land-plan.mjs landVerdict, workCwd)·치우기가 같은 길을 쓴다.
 //   같은 이름의 워크트리(브랜치 worktree-<이름>)가 살아 있으면 다시 쓰고(claude -w와 hook이 같은 이름을 다시 여는 것과 같다), 브랜치만 남았으면 그 브랜치로 만든다.
 //   띄우기가 실패하면 판이 만든 것(폴더, 새로 만든 브랜치)만 지운다.
 // - P386: 판 설정 워크트리 위치(worktreeRoot)가 있으면 자리는 <위치>/<리포 ID>/<이름>(리포 ID는 사용자 hook과 같은 꼴이라 claude -w와 한 자리에 모인다).
-//   판은 워크트리를 브랜치로 찾으므로(findClaudeWt) 상자·merger·치우기는 자리와 상관없이 같다.
+//   판은 워크트리를 브랜치로 찾으므로(findClaudeWt) 상자·착지·치우기는 자리와 상관없이 같다.
 // - OMO(/ulw-execute)는 체크아웃된 브랜치를 통합 브랜치로 보고 파동 워크트리를 그 브랜치에 직접 합친다. 그래서
 //   · omo 하위를 주 체크아웃(연결 워크트리가 아닌 폴더)에서 띄우면 띄우기 응답과 판 알림에 경고 한 줄(막지는 않는다, omoMainWarning)
 //   · omo 하위를 --worktree로 띄우면 그 브랜치를 OMO가 쓰는 동안 부모가 커밋·병합하지 말라는 한 줄(omoBranchNote. 새 잠금은 없다)

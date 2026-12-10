@@ -15,7 +15,7 @@
 // - 웹 푸시: 응답 필요 알림 설정(need)을 따라 카드마다 한 번(web-push.mjs decision).
 //   P357: 지금 사람이 볼 카드만 알린다. 나중·조건 카드와 나중에 종류는 만들 때 알리지 않고 깨어날 때(wakeDue) 한 번, 자동 카드가 같은 뜻으로 바뀌어
 //   다시 만들어지면(바뀐 옛 카드나 그 세션에 최근 알린 카드와 같은 질문, sameQuestion) 알리지 않는다(decision_quiet). 같은 세션은 cooldown 안에 한 번(web-push.mjs).
-// P286: 판 자동 카드. 일 상위가 없는 세션(merger 제외)이 턴을 끝내고 쉴 때(working → ready. 오류·응답 필요로 끝난 턴은 아니다), 그 턴에 손 카드(atrium ask)를
+// P286: 판 자동 카드. 일 상위가 없는 세션이 턴을 끝내고 쉴 때(working → ready. 오류·응답 필요로 끝난 턴은 아니다), 그 턴에 손 카드(atrium ask)를
 //   만들지 않았고 열린 손 카드도 없으며 마지막 답(rt.lastAnswer, 종류 무관)이 사람에게 묻는 글로 끝나면(auto-ask.mjs findQuestion) 그 질문으로 auto 카드를 만든다.
 //   한 세션에 열린 자동 카드는 하나: 다음 턴이 또 질문으로 끝나면 옛 자동 카드는 closed(via replaced)로 닫고 새로 만든다(같은 질문·보기면 그대로 둔다).
 //   판 알림이 연 턴도 같다(마지막 답 기준). 설정 autoDecisions(기본 켬). 웹 푸시는 손 카드와 같다. 이벤트 decision_auto { id, replaced, … }와
@@ -684,11 +684,10 @@ export class Decisions {
     try { const f = this.b.features; if (f && f.settings) return f.settings.get().autoDecisions !== false; } catch {}
     return true;
   }
-  // 자동 카드를 만들 수 있는 세션인가: 셸이 아니고, 일 상위가 없고, merger가 아니다
+  // 자동 카드를 만들 수 있는 세션인가: 셸이 아니고, 일 상위가 없다
   autoEligible(s) {
     if (!s || (s.kind || 'claude') === 'shell') return false;
     if (this.workParent(s)) return false;
-    try { if (this.b.merger && this.b.merger.isMerger(s)) return false; } catch {}
     return true;
   }
   // 상태가 바뀔 때(bus 'session'). working → ready만 턴 끝으로 본다(오류·응답 필요·압축만 한 턴은 아니다)
@@ -802,7 +801,7 @@ export class Decisions {
   // 카드 후보들 → 만든 카드들 | null. cards: [{ kind, question, options, cmds, context, timing?, when? }]
   autoCards(s, cards, { since = 0, tidy = false, fallback = null, turn = false } = {}) {
     const sid = s.sessionId;
-    if (!this.autoEligible(s)) return null; // P385: 하위 세션(일 상위가 있음)·merger·셸은 어느 길로도 자동 카드를 만들지 않는다(turnEnded가 먼저 거르지만 여기서도 지킨다)
+    if (!this.autoEligible(s)) return null; // P385: 하위 세션(일 상위가 있음)·셸은 어느 길로도 자동 카드를 만들지 않는다(turnEnded가 먼저 거르지만 여기서도 지킨다)
     const sk = { turn, tidy, fallback }; // P410: 만들지 않은 까닭(decision_skip)
     const blocked = this.autoBlockedWhy(sid, since);
     if (blocked) return this.skipped(sid, blocked, sk);

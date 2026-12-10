@@ -2,7 +2,7 @@
 //   판이 워크스페이스 주 체크아웃의 .atrium/records/<세션 이름>-<일 ID>/로 복사해 둔다(워크트리를 치워도 남게. records/는 .atrium/.gitignore로 git 밖, K1).
 // - 받는 파일: 그 세션의 작업 폴더·워크스페이스 뿌리·주 체크아웃 안의 보통 파일만(진짜 경로로 본다: 정션·심볼릭 링크로 밖을 가리키면 거절).
 //   .git 안, 비밀 같은 이름(.env, 키·인증서, id_rsa, secret·token·password·credential이 든 이름)은 거절한다. 파일 하나 RECORD_FILE_MAX, 한 일에 RECORD_FILES_MAX개까지.
-// - 일(work_units.records)에 { dir, files: [{ name, bytes }], at }를 남기고, 위 세션이 받는 done 글·merger 정리 알림 줄에 "기록 <경로>"가 붙고,
+// - 일(work_units.records)에 { dir, files: [{ name, bytes }], at }를 남기고, 위 세션이 받는 done 글에 "기록 <경로>"가 붙고,
 //   창(PC 카드·세션 맵·휴대폰)이 그 세션의 마지막 기록을 눌러 연다(records.read).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/records.mjs';
 
-// P420: 글은 받는 쪽 언어로(texts/records.mjs). lang 기본값 'ko'는 이 파일 밖 부르는 곳(work-units.mjs·merger.mjs·lane-contract.mjs)이 lang을 넘기기 전까지 지금 글 그대로이게 한다
+// P420: 글은 받는 쪽 언어로(texts/records.mjs). lang 기본값 'ko'는 이 파일 밖 부르는 곳(work-units.mjs·lane-contract.mjs)이 lang을 넘기기 전까지 지금 글 그대로이게 한다
 const t = makeT(TEXTS, 'records');
 
 export const RECORDS_DIR = ATRIUM_DIR + '/records';

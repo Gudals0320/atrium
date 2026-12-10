@@ -1,7 +1,7 @@
-// P321 창 시험: 빠른 워크트리 세션(판 빈 곳 우클릭 메뉴, 빠른 창, 단축키 W, 영역 이름표 메뉴)과 병합 맡기기(카드 ⋯ 메뉴).
+// P321 창 시험: 빠른 워크트리 세션(판 빈 곳 우클릭 메뉴, 빠른 창, 단축키 W, 영역 이름표 메뉴)과 착지 맡기기(카드 ⋯ 메뉴, 판 API land.request).
 // 판: 따로 띄운 개발용 판(atrium-dev-p321, 48071, 창 디버깅 9552)만. 판 변수를 지운 셸에서 그 판의 환경으로 부른다.
 // 미리: 시험 저장소(이미 신뢰된 빈 폴더에 git init, 커밋한 .claude/settings.json으로 git·atrium 허용)를 워크스페이스로 열고 haiku 리드(lead)를 띄워 둔다.
-// 단계: shots(ko·en 그림만), run(Claude Code 워크트리 세션을 띄워 커밋 → 병합 맡기기 → merger 병합 확인), codex(빠른 창에서 Codex로 띄우기).
+// 단계: shots(ko·en 그림만), run(Claude Code 워크트리 세션을 띄워 커밋 → 착지 맡기기 → 그 세션이 atrium land로 dev에 착지했는지 확인), codex(빠른 창에서 Codex로 띄우기).
 // 결과는 experiments/p321/<단계>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -134,7 +134,7 @@ try {
     await until(async () => (await sess(page)).find((y) => y.name === name && y.state === 'ready'), 120000, '커밋 턴 끝').catch(() => {});
     await cardMenu(page, s.id);
     const hint = await page.$eval('[data-role=merge-hint]', (x) => x.textContent);
-    check('카드 메뉴: 병합 맡기기 + 브랜치 → 합칠 브랜치 (보고는 @lead)', /worktree-/.test(hint) && /→ dev/.test(hint) && /@lead/.test(hint), hint);
+    check('카드 메뉴: 착지 맡기기 + 브랜치 → 대상 브랜치', /worktree-/.test(hint) && /→ dev/.test(hint), hint);
     check('카드 메뉴: 관계 동료 @lead 줄', !!(await page.$('[data-role=node-menu] [data-role=peer-row]')));
     await page.screenshot({ path: path.join(OUT, '04-card-menu-ko.png') });
     await page.click('[data-role=node-menu] [data-action=menu-close]'); await sleep(300);
@@ -145,11 +145,11 @@ try {
     await lang(page, 'ko');
     await cardMenu(page, s.id);
     await page.click('[data-role=node-menu] [data-action=merge-ask]').catch(async () => { await cardMenu(page, s.id); await page.click('[data-role=node-menu] [data-action=merge-ask]'); });
-    log('병합 맡기기 누름');
+    log('착지 맡기기 누름');
     const merged = await until(() => { const d = git('rev-parse', 'dev'); return tip && d && git('merge-base', '--is-ancestor', tip, 'dev') !== null ? d : null; }, 600000, 'dev에 병합').catch(() => null);
-    check('merger가 dev에 병합했다(세션의 끝 커밋이 dev에)', !!merged, { tip, dev: merged });
+    check('그 세션이 스스로 착지했다(세션의 끝 커밋이 dev에)', !!merged, { tip, dev: merged });
     const closed = await until(async () => !(await sess(page)).some((y) => y.name === name), 180000, '세션 닫힘·보관').catch(() => false);
-    check('병합 뒤 그 세션은 닫히고 보관된다', closed);
+    check('착지 뒤 그 세션은 닫히고 보관된다', closed);
     await fit(page, key); await sleep(1000);
     await page.screenshot({ path: path.join(OUT, '05-after-merge-ko.png') });
   }

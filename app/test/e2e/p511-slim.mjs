@@ -1,7 +1,7 @@
-// P511 창 시험: 목표 판 줄이기(기준 한 줄과 펼침, 항목 메모 한 줄), 걷은 것(계약 덩이·합의·약해진 계약 카드·검증 봇)이 그려지지 않음, 병합 봇 저장소별 표의 보고 병합·모델·노력.
+// P511 창 시험: 목표 판 줄이기(기준 한 줄과 펼침, 항목 메모 한 줄), 걷은 것(계약 덩이·합의·약해진 계약 카드·검증 봇·병합 봇)이 그려지지 않음.
 // 판: 따로 띄운 개발용 판(atrium-dev-p511, 48158, backend/.dev)만. 창의 원격 디버깅 포트 9658. 한 번에 한 창.
 // P509·P510(백엔드)이 아직 dev에 없어 새 칸은 페이지 안 흉내로 넣는다(P508 방식): plan.* 답에 기준·일 칸(옛 판처럼 계약 칸도)을 덧붙이고,
-//   merger.configs 줄에 review·model·effort를 더하고 merger.config.set은 적기만 한다.
+//   병합 봇과 그 저장소별 표(merger.configs·merger.config.set)는 걷었다: 설정 › 봇에는 할 일 정리 봇만 남는다.
 // 실행(워크트리 뿌리): node app/test/e2e/p511-slim.mjs <setup|shots|check|sheet|phone|plain|cmp|real|stop> [round]   결과는 experiments/p511/<round>/(저장소 밖).
 //   P511_DIST=before P511_OLD_DIST=<옛 빌드 app/dist>면 고치기 전 빌드로 같은 그림을 찍는다(이름 끝 -before).
 import fs from 'node:fs';
@@ -127,8 +127,6 @@ async function installFakes(page, fakes) {
       if (/^checker\./.test(m)) return m === 'checker.status' ? { bots: [] } : []; // 옛 판(dev.4)처럼 답한다: 새 창은 부르지 않아야 한다
       if (m === 'records.read') { P.recs = P.recs || []; P.recs.push(p); return { unitId: p.unit, session: 'w1', spec: 'p511 흉내 기록', files: [{ name: p.file || 'report.md' }], doc: { name: p.file || 'report.md', path: 'C:/fake/' + (p.file || 'report.md'), text: '# 흉내 기록' } }; }
       if ((m === 'decision.answer' || m === 'decision.ignore') && p && p.id >= 95000) { P.answers.push({ m, p }); return { ok: true }; }
-      if (m === 'merger.configs' && P.configs) return JSON.parse(JSON.stringify(P.configs));
-      if (m === 'merger.config.set' && P.configs) { P.cfgSets.push(JSON.parse(JSON.stringify(p))); const c = P.configs.workspaces.find((x) => x.workspace === p.workspace); if (c) Object.assign(c, p.patch); return { ok: true }; }
       if (m === 'plan.op' && p && P.fakes[p.planId]) {
         const f = P.fakes[p.planId];
         const ops = p.ops || [];
@@ -220,10 +218,6 @@ async function panelShots(page, name) {
   const more = await page.evaluate(() => { const p = document.querySelector('[data-role=plan-panel]'); if (p.scrollHeight <= p.clientHeight + 2) return false; p.scrollTop = p.scrollHeight; return true; });
   if (more) { await sleep(250); await shot(page, name + '-end' + SUF, { clip: await panelBox(page) }); await page.evaluate(() => { document.querySelector('[data-role=plan-panel]').scrollTop = 0; }); }
 }
-const repoRows = (ka, kb) => ({ workspaces: [
-  { workspace: ka, root: FOLDERS[0], target: '', where: 'worktree', push: false, guide: '', answer: 'on', source: 'file', problems: [], review: true, model: 'claude-sonnet-5-5', effort: 'xhigh' },
-  { workspace: kb, root: FOLDERS[1], target: '', where: 'worktree', push: false, guide: '', answer: 'ask', source: 'default', problems: [], review: false, model: null, effort: null }] });
-
 async function shots() {
   const appDist = path.join(REPO, 'app', 'dist'), kept = appDist + '-p511after';
   if (DIST === 'before') {
@@ -273,15 +267,13 @@ async function shots() {
       await page.evaluate(() => document.querySelectorAll('[data-role=plan-item-done]').forEach((e) => { e.style.visibility = 'hidden'; }));
       await shot(page, 'plain-' + lang + SUF, { clip: await panelBox(page) });
       await page.evaluate(() => { const b = document.querySelector('[data-action=plan-close]'); if (b) b.click(); });
-      // 설정 › 봇 › 병합 봇 › 저장소별
-      await page.evaluate((cfg) => { window.__p511.configs = cfg; }, repoRows(ka, kb));
+      // 설정 › 봇: 할 일 정리 봇만(병합 봇·저장소별 표는 걷었다)
       await openSettings(page, 'bots');
-      await page.click('[data-bot=merge] [data-action=bot-repos]').catch(() => {}); await sleep(500);
-      await page.evaluate(() => { const e = document.querySelector('[data-role=merge-repos]'); if (e) e.scrollIntoView({ block: 'center' }); document.querySelectorAll('[data-role=bot-status]').forEach((x) => { x.style.visibility = 'hidden'; }); }); await sleep(300);
+      await page.evaluate(() => { document.querySelectorAll('[data-role=bot-status]').forEach((x) => { x.style.visibility = 'hidden'; }); }); await sleep(300);
       await page.screenshot({ path: path.join(OUT, 'bots-' + lang + SUF + '.png'), clip: await modalClip(page) }); log('그림 bots-' + lang + SUF + '.png');
       if (DIST === 'after') {
-        const tb = await page.evaluate(() => { const e = document.querySelector('[data-role=merge-repos]'); return e ? { cols: [...e.querySelectorAll('thead th')].map((x) => x.textContent), note: (e.querySelector('[data-role=merge-review-note]') || {}).textContent || null, rows: [...e.querySelectorAll('[data-role=merge-review-row]')].map((r) => ({ ws: r.dataset.ws, fields: [...r.querySelectorAll('[data-field]')].map((x) => x.dataset.field + '=' + (x.type === 'checkbox' ? x.checked : x.value)) })), wide: e.scrollWidth > e.clientWidth + 1 } : null; });
-        check('[' + lang + '] 저장소별 표: 저장소 줄마다 아래 한 줄에 보고 병합·모델·노력, 표 위 한 줄, 옛 여섯 칸 그대로', tb && tb.cols.length === 6 && !!tb.note && tb.rows.length === 2 && tb.rows[0].fields.join() === 'merge-review=true,merge-model=claude-sonnet-5-5,merge-effort=xhigh' && tb.rows[1].fields.join() === 'merge-review=false,merge-model=,merge-effort=' && !tb.wide, tb);
+        const tb = await page.evaluate(() => ({ bots: [...document.querySelectorAll('[data-bot]')].map((b) => b.dataset.bot), repos: !!document.querySelector('[data-role=merge-repos], [data-action=bot-repos]') }));
+        check('[' + lang + '] 설정 › 봇: 할 일 정리 봇만, 저장소별 표 없음', tb.bots.join() === 'todoTidy' && !tb.repos, tb);
       }
       await closeSettings(page);
     }
@@ -414,29 +406,10 @@ async function checks() {
       check('[' + lang + '] 사람 기준 카드 그대로: 글 전부·요청 글·근거', td.crit && /merge\.json/.test(td.crit.q) && td.crit.ready && td.crit.ev === 1, td.crit);
       await page.keyboard.press('Escape'); await sleep(300);
       await emitCards(page, []);
-      // 설정 › 봇: 병합 봇 저장소별 표
-      await page.evaluate((cfg) => { window.__p511.configs = cfg; }, repoRows(ka, kb));
+      // 설정 › 봇: 검증 봇·병합 봇 카드 없음
       await openSettings(page, 'bots');
-      await page.click('[data-bot=merge] [data-action=bot-repos]').catch(() => {}); await sleep(500);
       const bots = await page.evaluate(() => [...document.querySelectorAll('[data-bot]')].map((b) => b.dataset.bot));
-      check('[' + lang + '] C1 설정 › 봇: 검증 봇 카드 없음(판 P510 꼴)', bots.join() === 'merge,todoTidy', bots);
-      if (lang === 'ko') {
-        const s0 = (await p8(page)).cfgSets.length;
-        await page.click('[data-role=merge-review-row][data-ws="' + kb + '"] [data-field=merge-review]'); await sleep(500);
-        await page.selectOption('[data-role=merge-review-row][data-ws="' + ka + '"] [data-field=merge-model]', ''); await sleep(500);
-        await page.selectOption('[data-role=merge-review-row][data-ws="' + kb + '"] [data-field=merge-effort]', 'high'); await sleep(500);
-        const cs = (await p8(page)).cfgSets.slice(s0);
-        check('C5 세 칸 → merger.config.set { workspace, patch }: 켬 true, 빈 모델 null, 노력 high', JSON.stringify(cs) === JSON.stringify([{ workspace: kb, patch: { review: true } }, { workspace: ka, patch: { model: null } }, { workspace: kb, patch: { effort: 'high' } }]), cs);
-        const on = await page.evaluate((k) => document.querySelector('[data-role=merge-review-row][data-ws="' + k + '"]').dataset.review, kb);
-        check('C5 고친 값은 표에 다시 그려진다(merger.configs 다시 읽음)', on === '1', on);
-        await closeSettings(page);
-        // 옛 판: review 칸 없는 줄 → 세 칸·안내 줄 없음
-        await page.evaluate(() => { for (const w of window.__p511.configs.workspaces) { delete w.review; delete w.model; delete w.effort; } });
-        await openSettings(page, 'bots');
-        await page.click('[data-bot=merge] [data-action=bot-repos]').catch(() => {}); await sleep(500);
-        const old = await page.evaluate(() => ({ rows: document.querySelectorAll('[data-role=merge-review-row]').length, note: !!document.querySelector('[data-role=merge-review-note]'), cols: document.querySelectorAll('[data-role=merge-repos] thead th').length, trs: document.querySelectorAll('[data-role=merge-repos] tbody tr').length }));
-        check('C5 옛 판(줄에 review 칸 없음): 세 칸·안내 줄 없음, 표는 여섯 칸·저장소당 한 줄', old.rows === 0 && !old.note && old.cols === 6 && old.trs === 2, old);
-      }
+      check('[' + lang + '] C1 설정 › 봇: 검증 봇·병합 봇 카드 없음', bots.join() === 'todoTidy', bots);
       await closeSettings(page);
     }
     // C1 검증 봇: 꼬리표 없음, 판 API checker.* 를 부르지 않음(옛 판이 답해도)
@@ -564,14 +537,6 @@ async function plain() {
     const dd = await page.evaluate(() => { const e = document.querySelector('.mt-dc-list'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
     await shot(page, 'c6-todo-' + DIST, dd ? { clip: dd } : {});
     await page.keyboard.press('Escape'); await sleep(300);
-    // 옛 판 꼴의 병합 표(review 칸 없음): 흉내 configs만
-    await page.evaluate((cfg) => { const api = window.__mt.api; const o = api.call.bind(api); api.call = async (m, p) => (m === 'merger.configs' ? JSON.parse(JSON.stringify(cfg)) : o(m, p)); }, { workspaces: repoRows(ka, kb).workspaces.map(({ review, model, effort, ...r }) => r) });
-    await openSettings(page, 'bots');
-    await page.click('[data-bot=merge] [data-action=bot-repos]').catch(() => {}); await sleep(500);
-    await page.evaluate(() => { document.querySelectorAll('[data-role=bot-status]').forEach((e) => { e.style.visibility = 'hidden'; }); const e = document.querySelector('[data-role=merge-repos]'); e.scrollIntoView({ block: 'start' }); }); await sleep(300);
-    const box = await page.evaluate(() => { const r = document.querySelector('[data-role=merge-repos]').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
-    await page.screenshot({ path: path.join(OUT, 'c6-repos-' + DIST + '.png'), clip: box }); log('그림 c6-repos-' + DIST + '.png');
-    await closeSettings(page);
   } finally { await closeApp(app); if (DIST === 'before') { await sleep(1500); fs.rmSync(appDist, { recursive: true, force: true }); fs.renameSync(kept, appDist); } }
 }
 async function cmp() {
@@ -579,7 +544,7 @@ async function cmp() {
   try {
     const page = await browser.newPage();
     const out = {};
-    for (const n of ['c6-chips', 'c6-nolane', 'c6-panel', 'c6-todo', 'c6-repos']) {
+    for (const n of ['c6-chips', 'c6-nolane', 'c6-panel', 'c6-todo']) {
       const a = path.join(OUT, n + '-before.png'), b = path.join(OUT, n + '-after.png');
       if (!fs.existsSync(a) || !fs.existsSync(b)) { out[n] = 'missing'; check('C6 ' + n + ' 전·후 그림이 있다', false, n); continue; }
       const r = await page.evaluate(async ([da, db]) => {
@@ -597,31 +562,15 @@ async function cmp() {
     fs.writeFileSync(path.join(OUT, 'c6-compare.json'), JSON.stringify(out, null, 1));
   } finally { await browser.close(); }
 }
-// 실시험(P509·P510이 dev에 들어간 뒤): 흉내 없이 판의 merger.configs·merger.config.set·설정 표로
+// 실시험: 흉내 없이 판의 설정 표로. 병합 봇은 걷었다(설정 › 봇에는 할 일 정리 봇만)
 async function real() {
-  const ka = wsKey(FOLDERS[0]);
-  const rows = call('merger.configs').workspaces;
-  const was = !!(rows.find((r) => r.workspace === ka) || {}).review; // 앞 돌림이 남긴 값에서 뒤집는다
-  check('실시험 merger.configs 줄에 review·model·effort(P510 약속)', rows.length && rows.every((r) => 'review' in r && 'model' in r && 'effort' in r), rows.map((r) => ({ ws: r.workspace, review: r.review, model: r.model, effort: r.effort })));
   const { app, page } = await openWin();
   try {
     call('settings.set', { key: 'language', value: 'ko' }); await sleep(900);
     await openSettings(page, 'bots');
     const bots = await page.evaluate(() => [...document.querySelectorAll('[data-bot]')].map((b) => b.dataset.bot));
-    check('실시험 설정 › 봇: 병합 봇·할 일 정리 봇만(판 표에 검증 봇 줄 없음)', bots.join() === 'merge,todoTidy', bots);
-    await page.click('[data-bot=merge] [data-action=bot-repos]'); await sleep(600);
-    const sel = '[data-role=merge-review-row][data-ws="' + ka + '"]';
-    check('실시험 저장소 줄 아래 병합 전 확인·모델·노력과 안내 줄', !!(await page.$(sel + ' [data-field=merge-review]')) && !!(await page.$('[data-role=merge-review-note]')));
-    await page.click(sel + ' [data-field=merge-review]'); await sleep(900);
-    const opts = await page.$$eval(sel + ' [data-field=merge-effort] option', (o) => o.map((x) => x.value));
-    await page.selectOption(sel + ' [data-field=merge-effort]', opts.includes('xhigh') ? 'xhigh' : opts[1]); await sleep(900);
-    const mj = JSON.parse(fs.readFileSync(path.join(FOLDERS[0], '.atrium', 'merge.json'), 'utf8'));
-    check('실시험 병합 전 확인 뒤집기·노력 → 그 저장소의 .atrium/merge.json(빈 칸·기본값은 쓰지 않는다)', !!mj.review === !was && mj.effort === (opts.includes('xhigh') ? 'xhigh' : opts[1]), mj);
+    check('실시험 설정 › 봇: 할 일 정리 봇만(판 표에 검증 봇·병합 봇 줄 없음)', bots.join() === 'todoTidy', bots);
     await page.screenshot({ path: path.join(OUT, 'real-bots.png'), clip: await modalClip(page) }); log('그림 real-bots.png');
-    await page.click(sel + ' [data-field=merge-review]'); await sleep(600);
-    await page.selectOption(sel + ' [data-field=merge-effort]', ''); await sleep(600);
-    const mj2 = JSON.parse(fs.readFileSync(path.join(FOLDERS[0], '.atrium', 'merge.json'), 'utf8'));
-    check('실시험 다시 뒤집기·빈 노력 → 처음 값·effort 없음(병합 봇 설정 따름)', !!mj2.review === was && (mj2.effort == null), { was, mj2 });
     await closeSettings(page);
   } finally { await closeApp(app); }
 }

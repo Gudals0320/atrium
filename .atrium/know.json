@@ -82,7 +82,29 @@
       ],
       "date": "2026-12-01",
       "pointer": ".atrium/BRIEF.md:51",
-      "note": "P510 2d6e44e8·P511: P506의 따로 둔 검증 봇과 설정 카드·꼬리표·checking 칩을 걷음. 검증은 merger의 merge.json review(P510)"
+      "note": "P510 2d6e44e8·P511: P506의 따로 둔 검증 봇과 설정 카드·꼬리표·checking 칩을 걷음. 검증은 merger의 merge.json review(P510)였고, 병합 봇을 걷은 뒤(2026-12-10) --review 착지"
+    },
+    {
+      "name": "merger",
+      "aliases": [
+        "병합 봇",
+        "mergerMode",
+        "merge go",
+        "guide merger",
+        "--no-review",
+        "merger-guide",
+        "land: merger",
+        "Merger.jsx",
+        "merge_fix"
+      ],
+      "exclude": [
+        "merge.json",
+        "merge_request",
+        "mergeRequestHeader"
+      ],
+      "date": "2026-12-10",
+      "pointer": ".atrium/topics/feature-branch-land.md:6",
+      "note": "land-only d4a2c21d: 병합 봇(merger)과 설정·묻기 카드·보라 점선·합치기/고칠 것 일·보고 합치기(review, merge go, done --to worker)를 걷음. 합치기 길은 워커 착지(atrium land) 하나"
     }
   ],
   "superseded": [
@@ -764,7 +786,7 @@
       "old": [
         "experiments/p506/p506-record.md:1"
       ],
-      "now": "검증 문턱은 착지 하나다: 워커 착지(기본)에서는 위험한 일을 --review로 맡겨 부모가 지시와 견주고 atrium land <워커>로 착지한다. merger 방식 저장소는 merge.json review(기본 끔)로 merger가 합치기 전에 견준다.",
+      "now": "검증 문턱은 착지 하나다: 위험한 일을 --review로 맡겨 부모가 지시와 견주고 atrium land <워커>로 착지한다.",
       "nowPointer": ".atrium/BRIEF.md:51",
       "since": "2026-12-09",
       "scope": "검증(착지 문턱)",
@@ -865,7 +887,9 @@
     {
       "id": "작업 지식 찾기(정본 먼저)",
       "old": [
-        { "text": "원문은 지우지 않고 남기고, 에이전트가 막혔을 때" }
+        {
+          "text": "원문은 지우지 않고 남기고, 에이전트가 막혔을 때"
+        }
       ],
       "now": "에이전트는 먼저 관할 주제 정본(.atrium/topics/, atrium know --for)을 읽고 없는 세부만 atrium know로 전문 검색한다. 찾기에서 정본이 기록 파편보다 앞선다.",
       "nowPointer": ".atrium/BRIEF.md:48",
@@ -876,7 +900,9 @@
     {
       "id": "작업 지식 찾기(배정 때 관할 정본 경로)",
       "old": [
-        { "text": "판은 배정할 때 지식을 골라 붙이지 않는다" }
+        {
+          "text": "판은 배정할 때 지식을 골라 붙이지 않는다"
+        }
       ],
       "now": "판은 배정할 때 지식 본문이나 검색 발췌를 붙이지 않고, 지시의 경로를 관할 표(route)에 태운 관할 정본 경로 한 줄만 일 머리에 둔다.",
       "nowPointer": ".atrium/BRIEF.md:48",
@@ -889,7 +915,7 @@
       "old": [
         ".atrium/private/log/p267-merger-feature-board.md:12"
       ],
-      "now": "브랜치 하위가 스스로 착지한다(커밋, git merge <대상>, 시험, atrium land, atrium done ok). merger는 merge.json land: merger로 고르는 선택 방식이다.",
+      "now": "브랜치 하위가 스스로 착지한다(커밋, git merge <대상>, 시험, atrium land, atrium done ok). 병합 봇(merger)은 2026-12-10에 걷었다.",
       "nowPointer": ".atrium/BRIEF.md:46",
       "since": "2026-12-09",
       "scope": "합치기(워커 착지)",
@@ -917,6 +943,17 @@
       "since": "2026-12-09",
       "scope": "음성 입력",
       "from": "voice-fix"
+    },
+    {
+      "id": "합치기/merger를 선택 방식으로 남김",
+      "old": [
+        ".atrium/records/k16-self-land-u934a2b/k16-report.md:31"
+      ],
+      "now": "병합 봇(merger)은 걷었다. 합치기 길은 워커 착지(atrium land) 하나다.",
+      "nowPointer": ".atrium/BRIEF.md:46",
+      "since": "2026-12-10",
+      "scope": "합치기(워커 착지)",
+      "from": "land-only"
     }
   ]
 }

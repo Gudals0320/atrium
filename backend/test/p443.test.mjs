@@ -151,8 +151,8 @@ test('P443 ⑤ 진행 메모 자리: git 뿌리/.atrium/progress/<워커>-<일>.
     fs.writeFileSync(p.path, 'x');
     assert.equal(wu.progressOf(s, { id: 'u00001' }).exists, true);
     assert.equal(execFileSync('git', ['-C', repo, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8', windowsHide: true }).trim(), '?? .atrium/.gitignore', '메모는 git 밖(추적할 것은 .gitignore뿐)');
-    // 고칠 것 일은 처음 일의 메모를 잇는다
-    assert.equal(wu.progressOf(s, { id: 'u00009', origin: 'merge_fix', meta: { mergeFix: { first: 'u00001' } } }).path, p.path);
+    // 병합 봇을 걷어 고칠 것(merge_fix) 일이 없다: 일마다 제 메모 자리
+    assert.ok(wu.progressOf(s, { id: 'u00009' }).path.endsWith('/.atrium/progress/w1-u00009.md'));
     // git 밖 폴더는 작업 폴더 아래
     const t = { sessionId: 's2', name: 'w2', cwd: plain };
     wu.b.sessions.set('s2', t);

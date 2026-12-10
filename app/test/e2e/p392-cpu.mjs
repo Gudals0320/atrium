@@ -42,7 +42,7 @@ async function setup() {
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(path.join(DIR, 'burn.js'), BURN);
   log(atrium('backend', 'start').trim().slice(0, 300));
-  for (const [key, value] of [['language', 'en'], ['guardDetect', true], ['guardLowerPriority', true], ['mergerMode', 'off'], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
+  for (const [key, value] of [['language', 'en'], ['guardDetect', true], ['guardLowerPriority', true], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
   if (!sess('p392-sh')) log(atrium('--json', 'spawn', DIR, '--kind', 'shell', '--name', 'p392-sh').slice(0, 200));
   await sleep(3000);
   log('session ' + JSON.stringify(sess('p392-sh') && sess('p392-sh').state));

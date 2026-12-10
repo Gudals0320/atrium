@@ -300,27 +300,6 @@ test('P441 C 불변식: 기다리지 않는 하위, 다른 세션을 기다리�
 });
 const U = (b) => b.branch.units;
 
-test('P441 C 기다림이 받은 done ok가 merger에게 간 것(merge)은 unit.merge로 돌아오고 "병합 대기열·아직 합치지 않음"으로 읽힌다', async () => {
-  const { b, add, stop } = await board();
-  try {
-    const lead = add('lead');
-    const w = add('w', { parentSessionId: lead.sessionId, workMs: 2000 });
-    const r = await b.branch.verbs.prompt(lead, { name: 'w', text: '브랜치 일' });
-    await until(() => deriveState(w.rt).state === 'working');
-    const waiting = b.branch.verbs.wait(lead, { name: 'w', timeoutMs: 4000 });
-    await until(() => U(b).waiters.has(`${lead.sessionId}>${w.sessionId}`));
-    const tr = b.store.lastTryOfUnit(r.unit.id);
-    for (const x of U(b).waiters.get(`${lead.sessionId}>${w.sessionId}`)) x.got = { result: 'ok', text: '고쳤다', tryId: tr.id, merge: { unit: 'u9merge', merger: 'merger-x' } };
-    const out = await waiting;
-    assert.equal(out.status, 'done');
-    assert.deepEqual(out.unit.merge, { unit: 'u9merge', merger: 'merger-x' });
-    const en = CHILD_TEXTS.en.turnMerge({ n: 'w', merge: 'u9merge', merger: 'merger-x' });
-    const ko = CHILD_TEXTS.ko.turnMerge({ n: 'w', merge: 'u9merge', merger: 'merger-x' });
-    assert.match(en, /queued its branch for merge/); assert.match(en, /not merged yet/); assert.doesNotMatch(en, /\bmerged\b(?! yet)/);
-    assert.match(ko, /병합 대기열/); assert.match(ko, /아직 합친 것이 아니다/);
-  } finally { await stop(); }
-});
-
 // ---------- C: 질문 창 두 길 ----------
 function askRig({ now = 1_000_000_000_000 } = {}) {
   const clock = { t: now };

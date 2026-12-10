@@ -13,10 +13,9 @@
 //       atrium child-kill <이름> [--only] [--json]
 //       atrium wake <이름> [--json]   (P21: 잠든 세션 깨우기, P24: 그 리포째, P111: 혼자 잠든 세션은 그 세션만)
 //       atrium done ok|failed "<보고>" [--file 경로] [--record 파일]… [--to worker] [--json]   (P180: 보드가 맡긴 지금 일을 닫는다. P334: 기록 파일. P510: --to worker는 보고 합치기 병합 일)
-//       atrium merge go <일 ID> --why "<까닭>" [--json]   (P510: merger가 붙잡은 병합을 그대로 합치게 한다)
 //       atrium item [--json] · atrium items [--json]   (P180: 지금 일, 네가 맡긴 일들)
 //       atrium log "<한 줄>" [--json] · atrium news [<이름>] [--all] [--json]   (P204: 동료 소식)
-//       atrium guide [merger | lane] [--json]   (P182: 자세한 사용법. P267: merger 안내. P504: 레인 관리자 안내)
+//       atrium guide [lane] [--json]   (P182: 자세한 사용법. P504: 레인 관리자 안내. 2026-12-10: guide merger는 걷었다)
 //       atrium docs [init [--only brief,arch,plan] | on | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만. K1: 문서 자리는 .atrium/ 하나, --dir은 따르지 않고 안내만)
 //       atrium ask "<질문>" [--option "<보기>"]… [--why "<맥락>"] [--no-wait | --wait] | --done <번호> | --list [--json]   (P284: 결정 카드. P295: 보내는 때)
 //       atrium todo "<할 일>" [--cmd "<명령>"]… [--check] [--later "<날짜 또는 조건>"] [--why "<맥락>"] [--tell] [--no-wait | --wait] | --done <번호> | --list [--json]   (P292: 사용자 몫. P295: 보내는 때)
@@ -47,7 +46,7 @@ const handOff = () => T('handOff');
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for']); // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review']); // k16: child·prompt --review // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review']); // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -92,11 +91,11 @@ const checkBoard = (r) => { const want = terminalSessionVar(); if (r && r.board 
 const failWith = (what, e, code = 1) => fail(T('failWith', { what: T(what), code: e.code, message: e.message }), code);
 // P500: child·prompt의 --item <ID>…(되풀이·쉼표)과 --plan <이름|번호>
 const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => String(v ?? '').split(/[\s,]+/)).filter(Boolean), ...(flags.plan != null ? { plan: String(flags.plan) } : {}) } : {}), ...reviewFlags() });
-// P510: child·prompt의 --no-review와 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
+// P510: child·prompt의 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
 const reviewFlags = () => {
   if (flags.brief === true || (flags.brief != null && !String(flags.brief).trim())) fail(T('briefMissing'), 2);
-  if (flags.review && flags['no-review']) fail(T('reviewBoth'), 2); // k16
-  return { ...(flags['no-review'] ? { noReview: true } : {}), ...(flags.review ? { landReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
+  if (flags['no-review']) fail(T('mergerRemoved', { what: '--no-review' }), 2); // 2026-12-10: 걷은 병합 봇의 깃발
+  return { ...(flags.review ? { landReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
 };
 const laneSaid = (l) => T('laneSaid', { no: l.no, name: l.name, items: l.items.join(', '), itemsSp: l.items.join(' ') });
 
@@ -139,6 +138,7 @@ async function main() {
     const orch = !!(perm && perm.allowed);
     return flags.json ? say(JSON.stringify(contractJson(orch ? perm : null, LANG), null, 2)) : say(flags.long && !orch ? helpText() : shortHelp(orch ? perm : null, LANG));
   }
+  if (cmd === 'merge') fail(T('mergerRemoved', { what: 'atrium merge go' }), 2); // 2026-12-10: 걷은 병합 봇의 동사
   if (!VERB_NAMES.includes(cmd)) fail(T('unknownVerb', { cmd, verbs: VERB_NAMES.join(', ') }), 2);
   TOKEN = sessionToken();
   if (!E('PORT') || !E('SESSION_ID') || !TOKEN) fail(T('notBoard'));
@@ -157,7 +157,6 @@ async function main() {
   if (cmd === 'cancel') return cancelVerb(); // P440
   if (cmd === 'inbox') return inboxVerb(); // P440
   if (cmd === 'schedule') return scheduleVerb(); // P396
-  if (cmd === 'merge') return mergeVerb(); // P510
   if (cmd === 'land') return landVerb(); // k16
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
@@ -382,7 +381,7 @@ async function todoVerb() {
 }
 
 // ---------- P204: atrium log | news ----------
-// P267: merger의 합침 한 줄
+// P267: 합침·착지 한 줄(news kind merge: 착지 소식과 걷은 병합 봇의 옛 소식)
 const newsKind = (k) => (k === 'turn' || k === 'merge' ? T('news.' + k) : k);
 function newsLine(r, now) {
   const head = `  @${r.name} · ${ago(r.at, now)} · ${newsKind(r.kind)}`;
@@ -468,25 +467,21 @@ async function unitVerb(cmd) {
     // P334: --record 파일(여럿)은 절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/records/로 복사한다
     const records = (flags.record || []).filter((x) => x != null && x !== true && String(x).trim()).map((x) => path.resolve(String(x)));
     if (flags.record && flags.record.some((x) => x == null)) fail(T('recordPath'), 2);
-    if (flags.to === true || (flags.to != null && String(flags.to) !== 'worker')) fail(T('toWorker'), 2); // P510
-    r = await call('done', { result, text, ...(records.length ? { records } : {}), ...(flags.to != null ? { to: String(flags.to) } : {}) }, 30000);
+    if (flags.to != null) fail(T('mergerRemoved', { what: 'done --to worker' }), 2); // 2026-12-10: 걷은 병합 봇의 깃발
+    r = await call('done', { result, text, ...(records.length ? { records } : {}) }, 30000);
   } else r = await call(cmd, {}, 20000);
   checkBoard(r);
   if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
   if (r.error) failWith(cmd === 'done' ? 'no.close' : 'no.read', r.error, cmd === 'done' && r.error.code === 'bad_request' ? 2 : 1); // 값을 잘못 씀은 2
   const x = r.result;
   if (cmd === 'done') {
-    // P267: merger = 브랜치에서 일한 결과라 보드가 합치기를 merger에게 맡겼다. 합치기 일의 ok(retire 칸이 있음)는 부모를 깨우지 않는다
-    const who = x.merge && x.merge.merger ? '@' + x.merge.merger : 'merger';
     const how = x.claimedBy === 'wait' ? T('how.wait', { p: x.parent }) : x.claimedBy === 'queue' ? T('how.queue', { p: x.parent })
-      : x.claimedBy === 'merger' ? (x.merge && x.merge.dup ? T('how.mergerDup', { who, unit: x.merge.unit }) /* P369 */ : T('how.merger', { who, unit: x.merge ? x.merge.unit : '?' }))
-      : x.claimedBy === 'record' ? (x.retire != null && x.result === 'ok' ? T('how.recordRetire', { p: x.parent }) : x.parentOpen ? T('how.recordSelf') : T('how.recordClosed', { p: x.parent }))
+      : x.claimedBy === 'record' ? (x.parentOpen ? T('how.recordSelf') : T('how.recordClosed', { p: x.parent }))
       : x.claimedBy;
-    const rv = x.review ? (x.review.verdict === 'fix' ? T('rvFix', { child: x.review.child || '?', fixUnit: x.review.fixUnit || '?', round: x.review.round, rounds: x.review.rounds }) : T('rvHold', { child: x.review.child || '?', p: x.parent, merger: x.claimedBy === 'merger' })) : null; // P510
-    say(T('doneMain', { unit: x.unit, result: x.result, how: rv || how }));
+    say(T('doneMain', { unit: x.unit, result: x.result, how }));
     if (x.land) say(T(x.land === 'landed' ? 'doneLanded' : 'doneLandWait', { p: x.parent })); // k16
     if (x.records) say(T('doneRecords', { n: x.records.files.length, dir: x.records.dir })); // P334
-    if (x.next) say(T('doneNext', { unit: x.next.unit })); else if (x.retire) say(T('doneRetire')); else say(T('doneRest'));
+    if (x.next) say(T('doneNext', { unit: x.next.unit })); else say(T('doneRest'));
     return;
   }
   if (cmd === 'item') {
@@ -507,24 +502,8 @@ async function unitVerb(cmd) {
     if (it.text) say(T('itemsReport', { text: it.text.replace(/\s+/g, ' ').slice(0, 400) }));
     if (it.brief) say(T('itemsBrief', { path: it.brief.path, n: it.brief.followups })); // P510
     if (it.progress) say(T('itemsProgress', { path: it.progress })); // P443
-    if (it.merge) { // P267. P510: fixing·held
-      const st = ['queued', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held'].includes(it.merge.state) ? T('ms.' + it.merge.state, { unit: it.merge.unit }) : it.merge.state;
-      say(T('itemsMerge', { state: st, rest: `${it.merge.check ? T('itemsCheck', { round: it.merge.check.round, rounds: it.merge.check.rounds }) : ''}${it.merge.merger ? ` · @${it.merge.merger}` : ''}${it.merge.hash ? ` · ${String(it.merge.hash).slice(0, 9)}` : ''}` }));
-    }
   }
 }
-// ---------- P510: atrium merge go <일 ID> --why "<까닭>" ----------
-async function mergeVerb() {
-  const [action, id] = rest;
-  if (action !== 'go' || !id || rest.length > 2) fail(T('mergeUsage'), 2);
-  if (flags.why == null || flags.why === true || !String(flags.why).trim()) fail(T('mergeWhy'), 2);
-  const r = await call('merge', { action, id, why: String(flags.why) }, 60000);
-  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
-  if (r.error) failWith('no.send', r.error, r.error.code === 'bad_request' ? 2 : 1);
-  const x = r.result;
-  say(T('mergeGo', { unit: x.unit, src: x.src || '?', path: ['merge', 'parent', 'record'].includes(x.path) ? T('mp.' + x.path, { unit: x.merge ? x.merge.unit : '?' }) : x.path }));
-}
-// ---------- P182: atrium guide ----------
 // ---------- P440: atrium cancel <전달 ID> ----------
 async function cancelVerb() {
   const [id] = rest;
@@ -635,16 +614,7 @@ async function knowVerb() {
   process.stdout.write(r.result.out);
 }
 async function guideVerb() {
-  // P267: atrium guide merger(merger 안내)
-  if (rest[0] === 'merger') {
-    const m = await call('guide', { topic: 'merger' }, 20000);
-    checkBoard(m);
-    if (flags.json) { say(JSON.stringify(m.result ?? { error: m.error }, null, 2)); if (m.error) process.exit(1); return; }
-    if (m.error) failWith('no.read', m.error);
-    const g = (m.result && m.result.merger) || {};
-    say(String(g.text || '').replace(/\s+$/, ''));
-    return say(T('mergerStatus', { on: !!g.enabled, mode: g.mode || '?', review: !!g.review })); // P510
-  }
+  if (rest[0] === 'merger') fail(T('mergerRemoved', { what: 'atrium guide merger' }), 2); // 2026-12-10: 걷은 병합 봇의 안내
   // P504: atrium guide lane(레인 관리자 안내)
   if (rest[0] === 'lane') {
     const m = await call('guide', { topic: 'lane' }, 20000);
@@ -746,7 +716,7 @@ function printTurn(x, t) {
   // P180: done 값. 기다림이 받았으면 그것이 보고다. 이미 전한 값이면 그렇다고 적는다
   if (t.unit && t.unit.result) {
     if (t.unit.alreadyDelivered) say(T('turnAlready', { n, id: t.unit.id, result: t.unit.result }));
-    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of [...(t.unit.records || []), ...(t.unit.canon || [])]) say(l); say('---'); if (t.unit.merge) say(T('turnMerge', { n, merge: t.unit.merge.unit || '?', merger: t.unit.merge.merger || null })); } // P334: 기록 줄. P441: ok + 병합 대기열(합친 것이 아니다)
+    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of [...(t.unit.records || []), ...(t.unit.canon || [])]) say(l); say('---'); } // P334: 기록 줄
     if (t.status === 'done' && !t.unit.alreadyDelivered) return;
   }
   switch (t.status) {

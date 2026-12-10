@@ -49,7 +49,7 @@ import { makeT as makeNoticeT } from './texts/index.mjs';
 import { TEXTS as NOTICE_TEXTS } from './texts/notices.mjs';
 import { WorkUnits, checkAgentText } from './work-units.mjs'; // P180: 일 단위와 시도
 import { Lander } from './land.mjs'; // k16: 워커 착지
-import { Merger, readMergerGuide, readReviewGuide, readMergeConfig } from './merger.mjs'; // P267: 합치기 merger. P510: 보고 합치기 안내
+import { t as twork } from './texts/work.mjs'; // 2026-12-10: 걷은 병합 봇 동사의 거절 글
 import { PEER_ROLE, workDescendantsOf, lineageKept } from './relations.mjs';
 import { reviveSession, forkSession, reviveLines, forkLines } from './revive.mjs'; // P360
 import { PEER_RULE } from './cli-contract.mjs'; // P204: 동료에게 보낼 때와 동료 소식
@@ -121,9 +121,9 @@ const errText = (e, lang) => { if (e && e.textKey) { try { return textOf(lang, e
 // 범위는 같은 판의 모든 세션이다(atrium prompt는 판의 어느 에이전트에게나 간다. 같은 사용자 계정이라 격리는 아니다)
 export const ATRIUM_ALLOW = [
   ...['atrium', 'mtask'].flatMap((c) => [`Bash(${c} child:*)`, `Bash(${c} child *)`, `Bash(${c} children:*)`, `Bash(${c} children)`, `Bash(${c} child-kill:*)`, `Bash(${c} child-kill *)`, `Bash(${c} wake:*)`, `Bash(${c} wake *)`, `Bash(${c} child-wait:*)`, `Bash(${c} child-wait *)`, `Bash(${c} models)`, `Bash(${c} models:*)`, `Bash(${c} models *)`, `Bash(${c} me)`, `Bash(${c} me:*)`, `Bash(${c} me *)`, `Bash(${c} help)`, `Bash(${c} help:*)`, `Bash(${c} help *)`, `Bash(${c} revive:*)`, `Bash(${c} revive *)`, `Bash(${c} fork:*)`, `Bash(${c} fork *)`, // P360 // P21: wake, P36: child-wait, P41: models, P81: me, P115: help
-    `Bash(${c} prompt:*)`, `Bash(${c} prompt *)`, `Bash(${c} wait:*)`, `Bash(${c} wait *)`, `Bash(${c} read:*)`, `Bash(${c} read *)`, `Bash(${c} relate:*)`, `Bash(${c} relate *)`, `Bash(${c} done:*)`, `Bash(${c} done *)`, `Bash(${c} item)`, `Bash(${c} item:*)`, `Bash(${c} item *)`, `Bash(${c} items)`, `Bash(${c} items:*)`, `Bash(${c} items *)`, `Bash(${c} guide)`, `Bash(${c} guide:*)`, `Bash(${c} guide *)`, `Bash(${c} log:*)`, `Bash(${c} log *)`, `Bash(${c} news)`, `Bash(${c} news:*)`, `Bash(${c} news *)`, `Bash(${c} docs)`, `Bash(${c} docs:*)`, `Bash(${c} docs *)`, `Bash(${c} ask:*)`, `Bash(${c} ask *)`, `Bash(${c} todo:*)`, `Bash(${c} todo *)`, `Bash(${c} plan)`, `Bash(${c} plan:*)`, `Bash(${c} plan *)`, `Bash(${c} know:*)`, `Bash(${c} know *)`, `Bash(${c} answer:*)`, `Bash(${c} answer *)`, `Bash(${c} schedule:*)`, `Bash(${c} schedule *)`, `Bash(${c} merge:*)`, `Bash(${c} merge *)`, `Bash(${c} land)`, `Bash(${c} land:*)`, `Bash(${c} land *)`]), // k16: land. P510: merge. P396: schedule // P384: answer // P364: know // P304: plan // P292: todo. P284: ask. P257: docs. P116. P156: relate. P180: done·item·items. P182: guide. P183: tool. P204: log·news. P269: rig 걷음
+    `Bash(${c} prompt:*)`, `Bash(${c} prompt *)`, `Bash(${c} wait:*)`, `Bash(${c} wait *)`, `Bash(${c} read:*)`, `Bash(${c} read *)`, `Bash(${c} relate:*)`, `Bash(${c} relate *)`, `Bash(${c} done:*)`, `Bash(${c} done *)`, `Bash(${c} item)`, `Bash(${c} item:*)`, `Bash(${c} item *)`, `Bash(${c} items)`, `Bash(${c} items:*)`, `Bash(${c} items *)`, `Bash(${c} guide)`, `Bash(${c} guide:*)`, `Bash(${c} guide *)`, `Bash(${c} log:*)`, `Bash(${c} log *)`, `Bash(${c} news)`, `Bash(${c} news:*)`, `Bash(${c} news *)`, `Bash(${c} docs)`, `Bash(${c} docs:*)`, `Bash(${c} docs *)`, `Bash(${c} ask:*)`, `Bash(${c} ask *)`, `Bash(${c} todo:*)`, `Bash(${c} todo *)`, `Bash(${c} plan)`, `Bash(${c} plan:*)`, `Bash(${c} plan *)`, `Bash(${c} know:*)`, `Bash(${c} know *)`, `Bash(${c} answer:*)`, `Bash(${c} answer *)`, `Bash(${c} schedule:*)`, `Bash(${c} schedule *)`, `Bash(${c} land)`, `Bash(${c} land:*)`, `Bash(${c} land *)`]), // k16: land. P510: merge(2026-12-10 병합 봇과 함께 걷음). P396: schedule // P384: answer // P364: know // P304: plan // P292: todo. P284: ask. P257: docs. P116. P156: relate. P180: done·item·items. P182: guide. P183: tool. P204: log·news. P269: rig 걷음
   ...['atrium', 'mtask'].flatMap((c) => [`PowerShell(${c} child *)`, `PowerShell(${c} children)`, `PowerShell(${c} children *)`, `PowerShell(${c} child-kill *)`, `PowerShell(${c} wake *)`, `PowerShell(${c} child-wait *)`, `PowerShell(${c} models)`, `PowerShell(${c} models *)`, `PowerShell(${c} me)`, `PowerShell(${c} me *)`, `PowerShell(${c} help)`, `PowerShell(${c} help *)`,
-    `PowerShell(${c} prompt *)`, `PowerShell(${c} wait *)`, `PowerShell(${c} read *)`, `PowerShell(${c} relate *)`, `PowerShell(${c} done *)`, `PowerShell(${c} item)`, `PowerShell(${c} item *)`, `PowerShell(${c} items)`, `PowerShell(${c} items *)`, `PowerShell(${c} guide)`, `PowerShell(${c} guide *)`, `PowerShell(${c} log *)`, `PowerShell(${c} news)`, `PowerShell(${c} news *)`, `PowerShell(${c} docs)`, `PowerShell(${c} docs *)`, `PowerShell(${c} ask *)`, `PowerShell(${c} todo *)`, `PowerShell(${c} plan)`, `PowerShell(${c} plan *)`, `PowerShell(${c} know *)`, `PowerShell(${c} answer *)`, `PowerShell(${c} schedule *)`, `PowerShell(${c} merge *)`, `PowerShell(${c} land)`, `PowerShell(${c} land *)`]), // k16: land. P510: merge. P396: schedule // P384: answer // P364: know // P304: plan // P292: todo. P284: ask. P257: docs. P116. P156: relate. P180: done·item·items. P182: guide. P183: tool. P204: log·news. P269: rig 걷음
+    `PowerShell(${c} prompt *)`, `PowerShell(${c} wait *)`, `PowerShell(${c} read *)`, `PowerShell(${c} relate *)`, `PowerShell(${c} done *)`, `PowerShell(${c} item)`, `PowerShell(${c} item *)`, `PowerShell(${c} items)`, `PowerShell(${c} items *)`, `PowerShell(${c} guide)`, `PowerShell(${c} guide *)`, `PowerShell(${c} log *)`, `PowerShell(${c} news)`, `PowerShell(${c} news *)`, `PowerShell(${c} docs)`, `PowerShell(${c} docs *)`, `PowerShell(${c} ask *)`, `PowerShell(${c} todo *)`, `PowerShell(${c} plan)`, `PowerShell(${c} plan *)`, `PowerShell(${c} know *)`, `PowerShell(${c} answer *)`, `PowerShell(${c} schedule *)`, `PowerShell(${c} land)`, `PowerShell(${c} land *)`]), // k16: land. P510: merge(2026-12-10 병합 봇과 함께 걷음). P396: schedule // P384: answer // P364: know // P304: plan // P292: todo. P284: ask. P257: docs. P116. P156: relate. P180: done·item·items. P182: guide. P183: tool. P204: log·news. P269: rig 걷음
 ];
 // P129: 옛 터미널 명령 규칙(P4~P115의 일 시키기·답 읽기, P4의 자동 승인). 도는 세션의 설정 파일에서 뺀다(refreshSettings)
 const OLD_TERMINAL_RULE = /^(Bash|PowerShell)\(herdr[ :]/;
@@ -312,7 +312,7 @@ export function childShims({ node = process.execPath, script = path.join(BACKEND
 export function attachBranch(b, opts) { return new Branch(b, opts); }
 
 export class Branch {
-  constructor(b, { readyWaitMs = READY_WAIT_MS, submitWaitMs = SUBMIT_WAIT_MS, childWaitMs = CHILD_WAIT_MS, gateTrustWaitMs = GATE_TRUST_WAIT_MS, noticeBatchMs = NOTICE_BATCH_MS, lostBatchMs = LOST_BATCH_MS, verbs: verbOpts = {}, news: newsOpts = {}, merger: mergerOpts = {}, decisions: decisionsOpts = {}, laneDrive: laneDriveOpts = {} } = {}) {
+  constructor(b, { readyWaitMs = READY_WAIT_MS, submitWaitMs = SUBMIT_WAIT_MS, childWaitMs = CHILD_WAIT_MS, gateTrustWaitMs = GATE_TRUST_WAIT_MS, noticeBatchMs = NOTICE_BATCH_MS, lostBatchMs = LOST_BATCH_MS, verbs: verbOpts = {}, news: newsOpts = {}, land: landOpts = null, decisions: decisionsOpts = {}, laneDrive: laneDriveOpts = {} } = {}) {
     this.b = b; this.readyWaitMs = readyWaitMs; this.submitWaitMs = submitWaitMs; this.childWaitMs = childWaitMs; this.gateTrustWaitMs = gateTrustWaitMs;
     this.modelErrors = new Map(); // P41: 세션 ID → 마지막으로 알린 모델 오류(rt.lastError 객체. P55: 시각으로 가리면 같은 밀리초의 다음 오류를 놓친다)
     this.passing = new Set(); // P36: 신뢰 관문을 지나는 중인 세션 ID(claude -w로 다시 띄우는 중)
@@ -345,9 +345,9 @@ export class Branch {
     this.docs = new DocWatch(b, this); b.docs = this.docs; // P257: 문서 점검(일 단위가 done·머리에서 부른다)
     this.units = new WorkUnits(b, this, { noticeBatchMs }); // P180: 일 단위와 시도(bus 처리보다 먼저 만든다). P181: 멈춤 알림도 같은 묶음 시간
     if (b.queue && !b.queue.stale) b.queue.stale = (d) => this.units.staleDelivery(d); // P369: 대기열이 먼저 있는 판(시험). 판은 backend.mjs가 잇는다
-    this.merger = new Merger(b, this.units, mergerOpts); b.merger = this.merger;
-    this.lander = new Lander(b, this.units, (mergerOpts && mergerOpts.land) || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정)
-    this.laneDrive = new LaneDrive(b, laneDriveOpts || {}); b.laneDrive = this.laneDrive; // P501: 켠 레인의 진행 깨우기·멈춤 재촉·멈춤·관리자 없음 카드 // P267: 브랜치 하위의 done ok를 merger에게
+    this.lander = new Lander(b, this.units, landOpts || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정). 2026-12-10: 병합 봇(merger)을 걷어 합치기 길은 이것 하나다
+    try { this.lander.retireOldMerges(); } catch (e) { b.log('retire old merges error', e.stack); } // 열린 채 남은 옛 합치기 일을 조용히 닫는다
+    this.laneDrive = new LaneDrive(b, laneDriveOpts || {}); b.laneDrive = this.laneDrive; // P501: 켠 레인의 진행 깨우기·멈춤 재촉·멈춤·관리자 없음 카드
     b.bus.on('closed', (s, reason) => {
       this.closed.set(s.sessionId, { parentSessionId: s.parentSessionId || null, name: s.name });
       const told = this.units.onClosed(s, { reason, byParent: this.byParentKill.has(s.sessionId) }); // P181: 열린 일이 있으면 그 상위에게 멈춤(closed) 알림
@@ -357,7 +357,7 @@ export class Branch {
       try { this.planNotes.onClosed(s); } catch {} // P306: 닫힌 관리자에게 모인 목표 알림은 버린다
       try { this.laneDrive.onClosed(s); } catch {} // P501: 관리자 없음 카드(판정은 미룬다)
     });
-    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.merger.onSession(s, sum); } catch (e) { b.log('merger session error', e.stack); } try { this.lander.onSession(s, sum); } catch (e) { b.log('lander session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
+    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.lander.onSession(s, sum); } catch (e) { b.log('lander session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
     this.verbs = new AgentVerbs(b, this, verbOpts); // P116: atrium prompt | wait | read
     this.handlers = {
       'branch.tree': () => this.tree(),
@@ -703,7 +703,7 @@ export class Branch {
     if (op === 'done') { const r = this.units.doneVerb(s, body); try { if (this.b.know) this.b.know.touch(s.workspaceKey); } catch {} return r; } // P180: atrium done ok|failed "<글>". P364: 색인이 있으면 뒤에서 고쳐 둔다
     if (op === 'guide') return this.guideVerb(s, body); // P182: atrium guide [주제]
     if (op === 'land') return this.lander.verb(s, body); // k16: atrium land [<워커>]
-    if (op === 'merge') return this.merger.verb(s, body); // P510: atrium merge go <일 ID> --why "<까닭>"
+    if (op === 'merge') throw Object.assign(new Error(twork(this.callerLang(s), 'mergerRemoved', { what: 'atrium merge go' })), { code: 'merger_removed' }); // 2026-12-10: 걷은 병합 봇의 동사(옛 CLI)
     if (op === 'item') return this.units.item(s, body); // P180: atrium item
     if (op === 'items') return this.units.items(s, body); // P180: atrium items
     if (op === 'log') return this.news.logVerb(s, body); // P204: atrium log "<한 줄>"
@@ -739,18 +739,11 @@ export class Branch {
     return { ...x, lines: forkLines(x, this.callerLang(s)) };
   }
   // P182: atrium guide [주제]. 판의 일반 안내(help --long)는 CLI가 붙인다. P269: rig 안내는 걷어 냈다
-  // P267: atrium guide merger는 merger 안내(merger-guide.md). P504: atrium guide lane은 레인 관리자 안내(lane-guide.md)
+  // P504: atrium guide lane은 레인 관리자 안내(lane-guide.md). 2026-12-10: guide merger는 걷었다(병합 봇이 없다)
   guideVerb(s, o = {}) {
-    if (o.topic === 'merger') { const g = this.mergerGuide(s); return { merger: { text: g.text, enabled: this.merger.enabledFor(s.workspaceKey), mode: this.merger.modeFor(s.workspaceKey).mode, ...(g.review ? { review: true } : {}) } }; } // P510: review
+    if (o.topic === 'merger') throw Object.assign(new Error(twork(this.callerLang(s), 'mergerRemoved', { what: 'atrium guide merger' })), { code: 'merger_removed' });
     if (o.topic === 'lane') return { lane: { text: readLaneGuide(this.units ? this.units.langOf(s) : 'en') } }; // P504: 레인 관리자 안내(lane-guide.md). P513: 부른 세션의 언어(lane-guide.ko.md)
     return {};
-  }
-  // P510: merger 안내에 이 저장소가 보고 합치기를 켰으면 그 절을 붙인다
-  mergerGuide(s) {
-    const root = s.workspaceKey && this.b.store.getWorkspace ? (this.b.store.getWorkspace(s.workspaceKey) || {}).root : null;
-    const review = !!(root && readMergeConfig(root).config.review);
-    const lang = sessionLangOf(s, boardLangOfBackend(this.b)); // P421: 안내를 읽는 세션의 언어
-    return { text: readMergerGuide(lang) + (review ? '\n\n' + readReviewGuide(lang).trim() + '\n' : ''), review };
   }
   // K1: 하위 세션 만들기. o: { name, prompt, role, cwd(절대 경로), worktree, model, kind, wait }
   async spawnChild(parent, o = {}, res = null) {

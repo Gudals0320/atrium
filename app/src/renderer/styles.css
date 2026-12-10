@@ -2332,25 +2332,6 @@ html[data-work-light="off"] .mt-sm .blink, html[data-work-light="off"] .mt-sm .b
 .mt-sm .mt-ta-world.lv-far .mt-sm-thin i { width: 12px; height: 12px; border-width: 2.5px; }
 .mt-sm .mt-ta-world.lv-far .mt-sm-thin .cago { font-size: 18px; }
 
-/* P276: 세션 맵의 merger. head → 하위 갈림 줄기 위에 얹은 merger 카드와 그 연결 선(캔버스 merger 선과 같은 보라 점선, 합치는 중이면 흐름, 실패면 빨강, 열린 일이 없으면 흐리게).
-   합치는 하위로 가는 나무 선은 밝게, 실패한 하위로 가는 것은 빨강 */
-.mt-ta-edge.k-merge, .mt-sm-tip.k-merge { --ec: var(--wire-observed); }
-.mt-ta-edge.k-merge { stroke-width: 2; stroke-dasharray: 6 5; opacity: 1; }
-.mt-ta-edge.k-merge.st-failed, .mt-sm-tip.k-merge.st-failed { --ec: var(--bad); }
-.mt-ta-edge.k-merge.active { animation: mt-merge-dash 0.8s linear infinite; }
-@keyframes mt-merge-dash { to { stroke-dashoffset: -11; } }
-.mt-ta-edge.k-merge.idle { opacity: 0.45; }
-.mt-sm-tip.k-merge circle { fill: var(--ec); }
-.lv-far .mt-ta-edge.k-merge { stroke-width: 4; stroke-dasharray: 12 10; }
-.lv-far .mt-ta-edge.k-merge.active { animation-name: mt-merge-dash-far; }
-@keyframes mt-merge-dash-far { to { stroke-dashoffset: -22; } }
-.mt-ta-edge.merging { stroke: color-mix(in srgb, var(--ec) 45%, #fff); stroke-width: 2.6; opacity: 1; }
-.lv-far .mt-ta-edge.merging { stroke-width: 6; }
-.mt-ta-edge.merge-failed { stroke: var(--bad); opacity: 1; }
-.mt-sm-lead.mt-sm-merger { border-color: color-mix(in srgb, var(--wire-observed) 55%, transparent); color: var(--wire-observed); }
-.mt-ta-slot.merger-idle { opacity: 0.6; }
-.mt-sm-merger-tile { flex: none; color: var(--wire-observed); font-weight: 600; margin-right: 0.5em; }
-
 /* P377 glide: 세션 맵 이름표·꼬리표 무리의 배수가 미끄러지기(.glide) 동안 세계와 같은 곡선으로 따라간다(MissionLineage.jsx fitLabels) */
 .mt-ta-world.glide [data-lq], .mt-ta-world.glide .mt-sm-tags { transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
 /* P164: 쉬는 세션 카드의 뒤 일 표시(뒤 셸·뒤 하위 에이전트). 작업 중 빛과 달리 조용한 무채색 알약, 움직이지 않는다. 끝나면 사라진다 */
@@ -2553,27 +2534,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-dropdown-head .mt-read-all { margin-left: auto; }
 .mt-usage-credit-v { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* P268: 합치기 merger. 하위 → merger 선(보라 점선, 합치는 중이면 보통 연결의 .active 흐름), 꼬리표, 묻는 카드(허락 요청 카드와 같은 자리·생김새) */
-.mt-edge.merge { stroke: var(--wire-observed); stroke-width: 2; stroke-dasharray: 6 5; }
-.mt-edge.merge.st-failed { stroke: var(--bad); }
-.mt-edge-end.merge { fill: var(--wire-observed); }
-.mt-edge-label.merge { border-color: color-mix(in srgb, var(--wire-observed) 55%, transparent); cursor: pointer; }
-.mt-edge-label.merge.st-failed { border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
-.mt-edge-tag.merge { background: color-mix(in srgb, var(--wire-observed) 18%, transparent); color: var(--wire-observed); }
-.mt-merger-tag { display: inline-flex; align-items: center; height: 1.5em; font-size: .8em; font-weight: 600; padding: 0 .55em; border-radius: .75em; border: 1px solid color-mix(in srgb, var(--wire-observed) 55%, transparent); color: var(--wire-observed); white-space: nowrap; flex: none; }
-.mt-sb2-role.mt-merger-tag { height: auto; font-size: 11px; padding: 0 .45em; }
-.mt-merger-asks { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); z-index: 81; display: grid; gap: 8px; width: min(520px, calc(100vw - 32px)); }
-.mt-merger-ask { background: var(--panel); border: 1px solid var(--accent-line); border-radius: var(--panel-radius); padding: 12px 14px; box-shadow: var(--panel-shadow); display: grid; gap: 6px; font-size: 13px; }
-.mt-merger-ask-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.mt-merger-ask-head b { font-size: 13.5px; }
-.mt-merger-ask-ws { font-size: 11.5px; color: var(--wire-observed); border: 1px solid color-mix(in srgb, var(--wire-observed) 50%, transparent); border-radius: 8px; padding: 0 6px; }
-.mt-merger-ask-body, .mt-merger-ask-note { margin: 0; line-height: 1.5; }
-.mt-merger-ask-note { font-size: 12px; }
-.mt-merger-ask-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-.mt-merger-answer-list { display: grid; gap: 6px; }
-.mt-merger-answer { display: flex; align-items: center; gap: 8px; }
-.mt-merger-answer-v { font-size: 12px; color: var(--dim); }
-.mt-merger-answer-v.on { color: var(--wire-observed); }
 /* ---------- P274: 명령 바 글 칸 폭과 긴 입력 ----------
    P248 스티어링 글자 단추와 받는 세션 칩(최대 38%)이 글 칸 옆에 서서 글 칸이 좁았다(좁은 창에서 바 560px 가운데 200px).
    받는 세션 칩과 스티어링 상태·Ctrl+Enter 안내는 바 위 테두리에 걸친 띠(.mt-cmd-head)로 옮기고, 스티어링은 30px 둥근 아이콘 토글로 줄였다.
@@ -3122,17 +3082,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-bot-fold { padding: 2px 0; border: 0; background: none; color: var(--dim); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .mt-bot-fold:hover, .mt-bot-fold[aria-expanded="true"] { color: var(--text); }
 .mt-bot-adv { margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--panel-line); }
-.mt-bot-repos { margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--panel-line); display: flex; flex-direction: column; gap: 8px; }
-.mt-bot-table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
-.mt-bot-table th { padding: 4px 6px; border-bottom: 1px solid var(--panel-line); color: var(--dim); font-size: 11.5px; font-weight: 600; text-align: left; }
-.mt-bot-table th:nth-child(1) { width: 17%; } .mt-bot-table th:nth-child(3) { width: 17%; } .mt-bot-table th:nth-child(4) { width: 13%; } .mt-bot-table th:nth-child(6) { width: 17%; }
-.mt-bot-table .mt-set-toggle { white-space: nowrap; }
-.mt-bot-table td { padding: 5px 6px; border-bottom: 1px solid var(--panel-line); vertical-align: middle; }
-.mt-bot-table td .mt-set-text, .mt-bot-table td select { width: 100%; height: 28px; padding: 3px 8px; font-size: 12.5px; }
-.mt-bot-proj b { font-weight: 600; }
-.mt-bot-warn { display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; background: var(--warn-bg); color: var(--warn); font-size: 11px; font-weight: 700; }
-.mt-bot-ans { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.mt-bot-ans.on { color: var(--ok); } .mt-bot-ans.off { color: var(--dim); } .mt-bot-ans.ask { color: var(--text-2); }
 @media (max-width: 760px) { .mt-set-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } .mt-set-nav { border-right: 0; border-bottom: 1px solid var(--panel-line); max-height: 160px; } .mt-settings.v2 .mt-set-body { padding-left: 4px; } }
 /* ---------- P339: 축소할수록 다시 키우는 이름표 셋. 폴더 묶음(.mt-wsgroup-head)·워크스페이스와 워크트리 영역(.mt-region-head, 인라인 style, Regions.jsx)·
    워크트리 대화 상자(.mt-wtbox-head, ConvoNode.jsx) 이름표와 세션 노드 머리줄만 판 하나의 되키움 배수(--lbl, Canvas.jsx가 멈춘 뒤 띠 값으로 한 번 쓴다,
@@ -3605,12 +3554,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-plan-cmore { display: grid; gap: 2px; }
 .mt-plan-imemo { cursor: pointer; }
 .mt-plan-imemo:not(.open) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* P511: 병합 봇 저장소별 표의 병합 전 확인·모델·노력(판이 칸을 줄 때만). 저장소 줄 바로 아래 한 줄에 둔다(옛 여섯 칸의 폭은 그대로) */
-.mt-bot-table.review tr:not(.mt-bot-review) td { border-bottom: 0; padding-bottom: 2px; }
-.mt-bot-table tr.mt-bot-review td { padding-top: 0; }
-.mt-bot-review-cells { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
-.mt-bot-review-cell { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.mt-bot-table td .mt-bot-review-cell select, .mt-bot-table td .mt-bot-review-cell .mt-set-text { width: auto; min-width: 120px; }
 
 /* P433 조건 예약: 반복·예약 패널 상세의 확인 명령과 출력 끝 */
 .mt-rp-cmd { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; word-break: break-all; }
