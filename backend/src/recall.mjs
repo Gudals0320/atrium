@@ -42,6 +42,7 @@ import { restoreRelations } from './revive.mjs'; // P360: 다시 연 세션의 �
 import { sessionLangOf } from './lang.mjs'; // P418: 다시 여는 세션의 언어
 import { sessionMachine, remoteWorkspace } from './remote/machines.mjs'; // P455: 닫힌 원격 세션 되살리기
 import { machineReachable, machineOfflineError, createRemotePane } from './remote/remote-wake.mjs'; // P455
+import { inGoneWorktree } from './wt-leftovers.mjs'; // 판이 지운 워크트리 자리는 스스로 열지 않는다
 // P418: 되살리기(옛 행)는 그 세션이 띄울 때 받은 언어(값 없는 판 세션은 ko), 새로 여는 대화는 판 언어
 const recallLang = (b, row) => { const board = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; return row ? sessionLangOf(row, board) : board; };
 
@@ -364,6 +365,7 @@ export class Recall {
     const opened = [];
     for (const c of rows) {
       if (this.skipDir(c.cwd)) continue;
+      if (inGoneWorktree(this.store, c.cwd)) continue; // 판이 지운 워크트리 자리(남은 폴더가 있어도, wt-leftovers.mjs)
       const ws = await this.resolveWs(c.cwd);
       if (!ws || ws.gone || !ws.key || this.skipDir(ws.root)) continue;
       if (declined.has(ws.key) || this.matchWorkspace(c.cwd, ws, open)) continue;

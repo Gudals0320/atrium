@@ -12,6 +12,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { dropLinks, removeLeftover, markGoneWorktree } from './wt-leftovers.mjs';
 import { isAncestor, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
 import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
 import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
@@ -312,7 +313,7 @@ export class Lander {
     const list = await worktreeList(root).catch(() => null);
     const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
-    let removed = !row;
+    let removed = !row, leftover = null;
     if (row) {
       // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
       const st = await gitRun(worktree, ['status', '--porcelain']);
@@ -321,6 +322,7 @@ export class Lander {
       keepMemos(worktree, root);
       const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
       if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+      dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
       let last = null;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
         if (i) await sleep(this.cleanDelayMs);
@@ -328,14 +330,18 @@ export class Lander {
         removed = r.ok; last = r.err;
       }
       if (!removed) return { ok: false, why: 'remove_failed', error: String(last || '').slice(0, 300), worktree: false, branch: false };
+      const lo = removeLeftover(worktree);
+      markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
+      if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
     }
     const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
-    if (!tip) return { ok: true, worktree: removed, branch: 'gone' };
+    const lo = leftover ? { leftover } : {};
+    if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
     if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
     // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
     // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
     const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
-    return { ok: b.ok, worktree: removed, branch: b.ok, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
+    return { ok: b.ok, worktree: removed, branch: b.ok, ...lo, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
   }
 }
 

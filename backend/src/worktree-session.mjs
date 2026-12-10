@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { dropLinks, removeLeftover, markGoneWorktree } from './wt-leftovers.mjs';
 import { branchProbe, branchOf, revOf } from './git.mjs';
 import { predictTrust, repoHasCommit } from './launch.mjs';
 import { shownName } from './session-label.mjs';
@@ -366,6 +367,7 @@ export class WorktreeSessions {
   //   → { removed, branchDeleted, error }
   async removeDirect(job, { tries = 5, waitMs = 1000 } = {}) {
     const args = discardGitArgs(job);
+    if (job.path) dropLinks(job.path); // 링크(junction)는 링크만 먼저 지운다(wt-leftovers.mjs)
     let r = null;
     for (let i = 0; i < tries; i++) {
       r = await gitRun(args.remove);
@@ -373,6 +375,7 @@ export class WorktreeSessions {
       if (i < tries - 1) await new Promise((res) => setTimeout(res, waitMs));
     }
     if (!r.ok) return { removed: false, branchDeleted: false, error: clip('git worktree remove: ' + r.err.trim(), 300) };
+    if (job.path) { const lo = removeLeftover(job.path); markGoneWorktree(this.store(), job.path); if (!lo.gone) this.b.log('worktree discard leftover ' + job.path + ' ' + JSON.stringify(lo.left)); }
     if (this.b.worktrees) this.b.worktrees.kick('worktree discard');
     if (!args.branch) return { removed: true, branchDeleted: false, error: null };
     const d = await gitRun(args.branch);
