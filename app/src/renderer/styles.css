@@ -343,6 +343,10 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .mt-check { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--panel-line-2); border-radius: 8px; }
 .mt-close-names { color: var(--dim); font-size: 12.5px; max-height: 120px; overflow: auto; word-break: break-word; }
+.mt-close-names .mt-close-name { margin-right: 10px; white-space: nowrap; }
+.mt-close-names .mt-close-name.busy { color: var(--text); }
+.mt-close-names .mt-close-name em { font-style: normal; color: var(--warn, #d9a400); }
+.mt-close-busy { margin-top: 4px; }
 .mt-kill { position: absolute; inset: auto 10px 10px 10px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--bad) 70%, transparent); border-radius: 10px; padding: 12px 14px; z-index: 6; display: grid; gap: 10px; box-shadow: var(--panel-shadow); }
 
 /* 노드 덧붙임: 끊긴 턴, 브리핑, 메모 */

@@ -445,6 +445,28 @@ async function closeOne(s, after, { quiet = false, extra = {} } = {}) {
   } catch (e) { toast(t('node.closeFail', { error: errText(e) }), 'error'); return false; }
 }
 
+// 여러 세션을 한 번에 닫을 때(CloseDialog 여럿) 하나씩 알리지 않고 결과만 돌려준다 → { ok: true } | { ok: false, why }.
+// 보관은 닫히면 성공, 삭제는 닫혔어도 지우지 못했으면 실패(까닭과 함께)다. `claude -w` 워크트리는 백엔드 기본(남기기)대로 둔다
+async function closeQuiet(s, after) {
+  try {
+    const r = await api.call('session.kill', { session: s.sessionId, confirm: true, after });
+    const a = r.after || {};
+    if (after === 'delete' && !a.deleted) return { ok: false, why: a.reason ? tOr(`refuse.${a.reason}`, a.label || a.reason) : a.label || '?' };
+    return { ok: true };
+  } catch (e) { return { ok: false, why: errText(e) }; }
+}
+// 일괄 닫기: 동시에 LIMIT개까지만 부른다(판 API에 일괄 메서드가 없다). 끝날 때마다 onDone
+export const CLOSE_LIMIT = 3;
+async function closeAll(list, after, onDone) {
+  const fails = [];
+  let i = 0, ok = 0;
+  const lane = async () => { while (i < list.length) { const s = list[i++]; const r = await closeQuiet(s, after); if (r.ok) ok++; else fails.push({ name: s.name, why: r.why }); onDone(); } };
+  await Promise.all(Array.from({ length: Math.min(CLOSE_LIMIT, list.length) }, lane));
+  return { ok, fails };
+}
+// 일하는 중이거나 사람 답을 기다리는 세션은 이름 곁에 표시한다(닫으면 그 턴이 끊긴다)
+const busyMark = (s) => (s.state === 'working' ? 'working' : s.state === 'waiting' || s.state === 'trust_wait' ? 'waiting' : null);
+
 // P71: `claude -w` 세션의 닫기 확인에 보이는 워크트리 선택. 기본은 남기기이고, 지우기는 사람이 고를 때만이다
 function WorktreeChoice({ wt, value, onChange, disabled }) {
   const t = useT();
@@ -459,7 +481,9 @@ function WorktreeChoice({ wt, value, onChange, disabled }) {
 }
 
 // P22: Delete 키로 연 닫기 확인(창 가운데). 고른 노드가 여럿이거나, 하나라도 멀리 보아 머리줄의 X가 숨었을 때. X의 확인과 같이 보관·삭제·취소를 묻고 고른 세션 모두에 한다
-export function CloseDialog({ ids, onClose }) {
+// after: 위쪽 고른 노드 막대(Search.jsx SelectionBar)에서 보관·삭제를 눌러 열었으면 그 일 하나만 묻는다. 여럿이면 일하는·기다리는 세션을 표시하고,
+// 동시에 CLOSE_LIMIT개씩 닫고, 실패한 이름과 까닭은 알림 한 줄로 모은다
+export function CloseDialog({ ids, after: only = null, onClose }) {
   const t = useT();
   const sessions = useStore((st) => st.sessions);
   const list = ids.map((id) => sessions.get(id)).filter(Boolean);
@@ -475,24 +499,33 @@ export function CloseDialog({ ids, onClose }) {
   const run = async (after) => {
     setBusy(after);
     let ok = 0;
-    for (const s of list) { if (await closeOne(s, after, { quiet: !one, extra: one ? killWorktreeParam(msg && msg.worktree, wtChoice) : {} })) ok++; setDone((n) => n + 1); }
-    if (!one && ok) toast(t(after === 'archive' ? 'close.manyArchived' : 'close.manyDeleted', { n: ok }));
+    if (one) { if (await closeOne(one, after, { extra: killWorktreeParam(msg && msg.worktree, wtChoice) })) ok++; setDone(1); }
+    else {
+      const r = await closeAll(list, after, () => setDone((n) => n + 1));
+      ok = r.ok;
+      if (ok) toast(t(after === 'archive' ? 'close.manyArchived' : 'close.manyDeleted', { n: ok }));
+      if (r.fails.length) toast(t('close.manyFailed', { n: r.fails.length, list: r.fails.map((f) => `@${f.name}(${f.why})`).join(', ') }), 'error');
+      if (getState().clearSelection) getState().clearSelection();
+    }
     onClose();
   };
   return (
     <div className="mt-modal-bg" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="mt-modal" data-role="close-dialog" data-count={list.length}>
-        <h3>{one ? t('close.titleOne', { name: one.name }) : t('close.titleMany', { n: list.length })}</h3>
+        <h3>{one ? t('close.titleOne', { name: one.name }) : t(only === 'archive' ? 'close.titleArchiveMany' : only === 'delete' ? 'close.titleDeleteMany' : 'close.titleMany', { n: list.length })}</h3>
         {one ? <div>{!msg ? t('node.confirmLoading') : msg.error ? errText(msg.error) : tMsg(msg)}</div>
-          : <><div>{t('close.many', { n: list.length })}</div><div className="mt-close-names mono" data-role="close-names">{list.map((s) => `@${s.name}`).join('  ')}</div></>}
+          : <><div>{t(only === 'archive' ? 'close.manyArchive' : only === 'delete' ? 'close.manyDelete' : 'close.many', { n: list.length })}</div>
+            <div className="mt-close-names mono" data-role="close-names">{list.map((s) => { const b = busyMark(s); return <span key={s.sessionId} className={`mt-close-name${b ? ' busy' : ''}`} data-name={s.name} data-busy={b || undefined}>@{s.name}{b ? <em> ({t(`close.busy.${b}`)})</em> : null}</span>; })}</div>
+            {list.some(busyMark) && <div className="mt-card-sub mt-close-busy" data-role="close-busy">{t('close.busyNote')}</div>}
+            <div className="dim" data-role="close-wt-keep">{t('close.keepWorktrees')}</div></>}
         {one && msg && <WorktreeChoice wt={msg.worktree} value={wtChoice} onChange={setWtChoice} disabled={!!busy} />}
         {busy && !one && <div className="dim" data-role="close-progress">{t('close.progress', { done, n: list.length })}</div>}
         <div className="mt-card-actions">
-          <button className="mt-btn" disabled={!!busy} data-action="close-archive" onClick={() => run('archive')}>{busy === 'archive' ? t('node.closing') : t('common.archive')}</button>
-          <button ref={del.btn} className={`mt-btn danger${del.armed ? ' armed' : ''}`} disabled={!!busy} data-action="close-delete" onClick={() => run('delete')}>{busy === 'delete' ? t('node.deleting') : t('common.delete')}</button>
+          {only !== 'delete' && <button className="mt-btn" disabled={!!busy} autoFocus={only === 'archive'} data-action="close-archive" onClick={() => run('archive')}>{busy === 'archive' ? t('node.closing') : t('common.archive')}</button>}
+          {only !== 'archive' && <button ref={del.btn} className={`mt-btn danger${del.armed ? ' armed' : ''}`} disabled={!!busy} data-action="close-delete" onClick={() => run('delete')}>{busy === 'delete' ? t('node.deleting') : t('common.delete')}</button>}
           <button className="mt-btn ghost" disabled={!!busy} data-action="close-cancel" onClick={onClose}>{t('common.cancel')}</button>
         </div>
-        <div className={`mt-close-keys dim${del.armed ? ' armed' : ''}`} data-role="close-keys">{del.armed ? t('close.keysArmed') : t('close.keys')}</div>
+        {only !== 'archive' && <div className={`mt-close-keys dim${del.armed ? ' armed' : ''}`} data-role="close-keys">{del.armed ? t('close.keysArmed') : t('close.keys')}</div>}
       </div>
     </div>
   );

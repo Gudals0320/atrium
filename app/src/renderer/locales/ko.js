@@ -615,6 +615,14 @@ export default {
     manyDeleted: '세션 {n}개를 닫고 삭제했습니다.',
     keys: 'Delete를 한 번 더 누르면 삭제 버튼을 선택합니다. Esc를 누르면 취소합니다.',
     keysArmed: 'Enter를 누르면 삭제합니다. Esc를 누르면 취소합니다.',
+    titleArchiveMany: '세션 {n}개 보관',
+    titleDeleteMany: '세션 {n}개 삭제',
+    manyArchive: '선택한 세션 {n}개를 종료하고 보관합니다. 보관함에서 다시 열 수 있습니다.',
+    manyDelete: '선택한 세션 {n}개를 종료하고 보드에서 제거합니다. Claude Code 대화 기록은 휴지통으로 옮깁니다.',
+    busy: { working: '작업 중', waiting: '응답 대기' },
+    busyNote: '표시한 세션은 작업 중이거나 응답을 기다리고 있습니다. 닫으면 그 작업이 끊깁니다.',
+    keepWorktrees: 'claude -w 세션의 워크트리는 남깁니다.',
+    manyFailed: '세션 {n}개를 닫지 못했습니다: {list}',
   },
   node: {
     imported: '앱에서 가져옴',
@@ -1023,6 +1031,8 @@ export default {
     },
   },
   selection: {
+    archiveTitle: '선택한 세션 {n}개를 닫고 보관',
+    deleteTitle: '선택한 세션 {n}개를 닫고 삭제',
     count: '{n}개 선택',
     groupTitle: '선택한 카드로 그룹을 만듭니다. 그룹 뒤에 공통 배경을 표시합니다.',
     ungrouped: '@{name} 그룹을 해제했습니다. 카드는 그대로 유지합니다.',

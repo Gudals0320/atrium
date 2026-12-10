@@ -38,7 +38,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -148,8 +148,16 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     // P176: 판에서 세션을 한 번 누름(이름) · 빈 판을 누름(null). 명령줄이 비었거나 저절로 넣은 태그만 있을 때만 바꾼다. 데스크톱만
     const onAutoTag = (e) => {
       if (isCoarse()) return;
+      if (!e.detail && autoByRef.current === 'select') return; // 여럿 고른 태그는 고름이 풀릴 때 selecttag가 뺀다(본문이 있어도 앞머리만)
       const r = autoTag({ text: textRef.current, auto: autoRef.current }, e.detail || null);
       setAutoRef.current(r.auto, 'click');
+      if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
+    };
+    // 여러 개 고르기(Canvas.jsx onSelectionChange): 앞머리 태그 묶음을 고른 세션 전부로(본문은 그대로, lib/cmd-input.js selectTag). 데스크톱만
+    const onSelectTag = (e) => {
+      if (isCoarse()) return;
+      const r = selectTag({ text: textRef.current, auto: autoRef.current }, Array.isArray(e.detail) ? e.detail : []);
+      setAutoRef.current(r.auto, r.auto ? 'select' : null);
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
     };
     // P354: 시선 태그(GazeTag.jsx). 누른 세션의 태그는 고름이 풀릴 때(release)만 바꾼다. 세션 맵이 열린 동안·설정을 끈 동안은 넣지 않는다
@@ -176,9 +184,10 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     commandDraft.addEventListener('tag', onTag);
     commandDraft.addEventListener('focus', onFocusBar);
     commandDraft.addEventListener('autotag', onAutoTag);
+    commandDraft.addEventListener('selecttag', onSelectTag);
     commandDraft.addEventListener('gaze', onGaze);
     commandDraft.addEventListener('sidetag', onSideTag);
-    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
+    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
   }, []);
   // P153: 세션 맵이 지금 글(태그된 카드 표시)을 듣는다
   useEffect(() => { commandDraft.dispatchEvent(new CustomEvent('text', { detail: text })); }, [text]);

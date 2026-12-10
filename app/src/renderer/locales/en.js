@@ -615,6 +615,14 @@ export default {
     manyDeleted: { one: 'Closed and deleted {n} session', other: 'Closed and deleted {n} sessions' },
     keys: 'Delete again picks Delete · Esc cancels',
     keysArmed: 'Enter deletes · Esc cancels',
+    titleArchiveMany: { one: 'Archive {n} session', other: 'Archive {n} sessions' },
+    titleDeleteMany: { one: 'Delete {n} session', other: 'Delete {n} sessions' },
+    manyArchive: { one: 'Close the selected session and keep it in the sidebar archive.', other: 'Close all {n} selected sessions and keep them in the sidebar archive.' },
+    manyDelete: { one: 'Close the selected session, remove it from the board and send its transcript to the recycle bin.', other: 'Close all {n} selected sessions, remove them from the board and send their transcripts to the recycle bin.' },
+    busy: { working: 'working', waiting: 'waiting for you' },
+    busyNote: 'Marked sessions are working or waiting for an answer. Closing them ends that turn.',
+    keepWorktrees: 'Worktrees of claude -w sessions are kept.',
+    manyFailed: { one: 'Could not close {n} session: {list}', other: 'Could not close {n} sessions: {list}' },
   },
   node: {
     imported: 'From app',
@@ -1023,6 +1031,8 @@ export default {
     },
   },
   selection: {
+    archiveTitle: { one: 'Close the selected session and archive it', other: 'Close the {n} selected sessions and archive them' },
+    deleteTitle: { one: 'Close the selected session and delete it', other: 'Close the {n} selected sessions and delete them' },
     count: '{n} selected',
     groupTitle: 'Make a group of the selected nodes (a background goes behind)',
     ungrouped: 'Ungrouped @{name} (nodes stay)',

@@ -175,7 +175,19 @@ export function tagDeleteRange(text, start, end, key, tokens) {
 // P176: 판(캔버스)에서 세션을 한 번 누르면 빈 명령줄에 그 세션 태그를 저절로 넣는다(단위 시험 test/p176-lib.test.mjs).
 // text: 지금 명령줄 글, auto: 저절로 넣은 태그의 세션 이름(사람이 고치면 null), name: 누른 세션 이름(빈 판을 누르면 null)
 // → { text, auto }. 명령줄이 완전히 비었거나 저절로 넣은 태그 하나만 있을 때만 바꾼다. 그 밖에는 손대지 않는다
-export const autoTagText = (name) => `@${name} `;
+export const autoTagText = (name) => (Array.isArray(name) ? name.map((n) => `@${n} `).join('') : `@${name} `); // 여러 개 고르기(selectTag)는 이름 목록
+
+// 여러 개 고르기(Ctrl·Shift 누르기, 빈 판 끌기 상자): 명령줄 앞머리 @태그 묶음을 고른 세션 전부로 바꾼다. 뒤 본문(사람이 친 글)은 그대로다.
+// names: 고른 세션 이름 목록(빈 목록 = 고름이 풀림). 풀릴 때는 앞머리가 저절로 넣은 묶음(auto) 그대로일 때만 뺀다 → { text, auto }
+const headOf = (s) => { const m = s.match(/^(?:@\S+[ \t]+)*/); return m ? m[0] : ''; };
+export function selectTag({ text, auto }, names) {
+  const s = String(text ?? '');
+  const head = headOf(s), body = s.slice(head.length);
+  const list = (names || []).filter(Boolean);
+  if (list.length) return { text: autoTagText(list) + body, auto: list };
+  if (auto && head === autoTagText(auto)) return { text: body, auto: null };
+  return { text: s, auto: null };
+}
 export function autoTag({ text, auto }, name) {
   const s = String(text ?? '');
   const mine = !!auto && s === autoTagText(auto); // 사람이 아직 고치지 않은 저절로 넣은 태그
