@@ -176,7 +176,7 @@ export class DocWatch {
     if (!excludeFileOf(root)) return null;
     try {
       const r = ensureAtriumDir(root);
-      if (r.created || r.ignoreAdded.length || r.unexcluded) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, by: 'delegate' }); } catch {}
+      if (r.created || r.ignoreAdded.length || r.unexcluded || r.excludeAdded.length || r.healed) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, excludeAdded: r.excludeAdded, healed: r.healed, by: 'delegate' }); } catch {}
       return r;
     } catch (e) { if (this.b.log) this.b.log('atrium dir error', e && e.stack); return null; }
   }
@@ -272,7 +272,7 @@ export function docHandlers(b) {
       const { key, root } = await rootOf(p);
       const r = ensureAtriumDir(root);
       setOff(root, false);
-      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, by: 'human' });
+      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, excludeAdded: r.excludeAdded, healed: r.healed, by: 'human' });
       const { config } = loadDocConfig(root);
       return { workspace: key, ...r, dir: config.dir, present: docPlace(root, config).present };
     },

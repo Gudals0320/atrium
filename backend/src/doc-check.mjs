@@ -11,9 +11,10 @@
 // - 문서 자리가 따로 받은 git 저장소(.atrium/.git)면 그 안의 파일 목록과 HEAD는 그 저장소에서 읽는다.
 // - .atrium/은 늦게 만든다(첫 위임 때, 사람이 켤 때). 정본 문서·설정은 git으로 추적하고, 판이 실행 중에 쓰는 런타임 폴더
 //   (records/ briefs/ progress/ merge/ private/)만 .atrium/.gitignore로 뺀다. 판이 예전에 .git/info/exclude에 넣은 /.atrium/ 줄은 걷는다.
+//   그 .gitignore를 아직 추적하지 않는 옛 기준 워크트리에서는 파일 대신 info/exclude에 런타임 줄을 둔다(첫 ff 병합을 막지 않게, ensureAtriumDir).
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
 import { parsePointer, pointerTokens, isPointerShape, normalizeRetired, normalizeSuperseded } from './know-text.mjs';
@@ -492,21 +493,55 @@ export const workerTail = (dir = ATRIUM_DIR, lang = 'ko', topics = null) => t(la
 // K1: .atrium/을 만들고, 런타임 폴더만 git 밖에 둔다(.atrium/.gitignore). 정본 문서·설정(BRIEF·ARCH·PLAN·testing·topics/·log/·*.json)은 추적한다.
 // - .gitignore가 없으면 만들고, 있으면 빠진 줄만 더한다(사람이 적은 줄은 그대로). 줄은 /records/ 꼴로 묶는다(topics/ 아래 같은 이름 폴더를 빼지 않게).
 // - 판이 예전에 .git/info/exclude에 넣은 /.atrium/ 줄(과 그 앞 머리 주석)은 걷는다. 사람이 직접 쓴 다른 줄은 건드리지 않는다.
-// → { created, ignore, ignoreAdded: [줄], unexcluded, exclude }
+// - 워크 트리에 .atrium/.gitignore가 없고 HEAD·인덱스는 추적하지 않는데 다른 브랜치·원격 브랜치가 추적하면(옛 기준에서 연 워커 워크트리,
+//   예: origin/main에서 열고 origin/dev로 ff할 워크트리) 그 파일을 쓰지 않는다. 쓰면 추적 안 된 파일이 되어 첫 git merge --ff-only를
+//   "untracked working tree files would be overwritten"으로 막고, 그러면 .atrium/topics가 안 와 정본이 보이지 않았다(know 코호트의 가장 흔한 함정).
+//   그때 런타임 폴더는 공통 git 폴더의 info/exclude에 /.atrium/<폴더>/ 줄로 뺀다(모든 워크트리가 함께 읽는다. 추적하는 .gitignore와 같은 자리라 겹쳐도 해가 없다).
+//   판이 이미 써 둔 같은 꼴의 파일(판이 쓴 줄만 있는 것)은 걷는다. 사람이 줄을 더한 파일은 그대로 둔다.
+// → { created, ignore, ignoreAdded: [줄], unexcluded, exclude, excludeAdded: [줄], healed }
 export const ATRIUM_IGNORE = ATRIUM_DIR + '/.gitignore';
 const IGNORE_HEAD = '# Atrium: runtime folders the board writes (kept out of git). Docs and settings in .atrium/ are tracked.';
 const OLD_EXCLUDE_HEAD = '# Atrium: board folder (outside git)';
+const EXCLUDE_HEAD = '# Atrium: runtime folders (a checkout whose base does not track .atrium/.gitignore yet)';
+// 판이 쓴 꼴의 .gitignore인가: 빈 줄이 아닌 줄이 모두 IGNORE_HEAD나 /<런타임 폴더>/
+const boardWritten = (text) => norm(text).split('\n').filter((l) => l.trim()).every((l) => l.trim() === IGNORE_HEAD || RUNTIME_DIRS.some((d) => l.trim() === '/' + d + '/'));
+// .atrium/.gitignore를 어디서 추적하는가(cat-file 한 번): { here: 인덱스나 HEAD, other: 다른 브랜치·원격 브랜치 }. git이 아니거나 실패하면 null
+//   HEAD·인덱스가 추적한다는 답은 뿌리별로 기억한다(주 체크아웃은 records·진행 메모마다 부르므로 git을 한 번만 띄운다). 안 한다는 답은 기억하지 않는다
+const trackedHere = new Set();
+function ignoreTracking(root) {
+  const key = path.resolve(root).toLowerCase();
+  if (trackedHere.has(key)) return { here: true, other: false };
+  const run = (args, input) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', input, timeout: 5000, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+  try {
+    const refs = run(['for-each-ref', '--format=%(objectname)', 'refs/heads', 'refs/remotes']).split(/\r?\n/).filter(Boolean);
+    const specs = [':' + ATRIUM_IGNORE, 'HEAD:' + ATRIUM_IGNORE, ...[...new Set(refs)].map((s) => s + ':' + ATRIUM_IGNORE)];
+    const found = run(['cat-file', '--batch-check'], specs.join('\n') + '\n').split(/\r?\n/).slice(0, specs.length).map((l) => !/ missing$/.test(l) && /^[0-9a-f]+ blob /.test(l));
+    const here = found[0] || found[1];
+    if (here) trackedHere.add(key);
+    return { here, other: found.slice(2).some(Boolean) };
+  } catch { return null; }
+}
 export function ensureAtriumDir(root) {
-  const r = { created: false, ignore: null, ignoreAdded: [], unexcluded: false, exclude: null };
+  const r = { created: false, ignore: null, ignoreAdded: [], unexcluded: false, exclude: null, excludeAdded: [], healed: false };
   if (!root || !exists(root)) return r;
   const dir = path.join(root, ATRIUM_DIR);
   if (!exists(dir)) { fs.mkdirSync(dir, { recursive: true }); r.created = true; }
   // .atrium/.gitignore
   const ig = path.join(root, ATRIUM_IGNORE);
   r.ignore = ig;
-  const cur = readText(ig);
+  let cur = readText(ig);
+  const ex0 = excludeFileOf(root);
+  // 옛 기준 워크트리: 다른 브랜치가 추적하는 파일을 추적 안 된 채 두지 않는다(첫 ff를 막는다)
+  let viaExclude = false;
+  if (ex0 && (cur == null || boardWritten(cur))) {
+    const tr = ignoreTracking(root);
+    if (tr && !tr.here && tr.other) {
+      viaExclude = true;
+      if (cur != null) { try { fs.unlinkSync(ig); r.healed = true; } catch {} cur = null; }
+    }
+  }
   const have = new Set(norm(cur || '').split('\n').map((l) => l.trim().replace(/^\//, '').replace(/\/?$/, '/')).filter((l) => l !== '/'));
-  const want = RUNTIME_DIRS.filter((d) => !have.has(d + '/'));
+  const want = viaExclude ? [] : RUNTIME_DIRS.filter((d) => !have.has(d + '/'));
   if (want.length) {
     const lines = want.map((d) => '/' + d + '/');
     const head = cur == null || !cur.trim() ? IGNORE_HEAD + '\n' : (cur.endsWith('\n') ? '' : '\n');
@@ -525,6 +560,17 @@ export function ensureAtriumDir(root) {
         const keep = ls.filter((l, i) => !isAtrium(l) && !(l.trim() === OLD_EXCLUDE_HEAD && i + 1 < ls.length && isAtrium(ls[i + 1])));
         fs.writeFileSync(ex, keep.join(old.includes('\r\n') ? '\r\n' : '\n'));
         r.unexcluded = true;
+      }
+    }
+    if (viaExclude) {
+      const now = norm(readText(ex) || '');
+      const haveEx = new Set(now.split('\n').map((l) => l.trim()));
+      const add = RUNTIME_DIRS.map((d) => '/' + ATRIUM_DIR + '/' + d + '/').filter((l) => !haveEx.has(l));
+      if (add.length) {
+        const block = (haveEx.has(EXCLUDE_HEAD) ? [] : [EXCLUDE_HEAD]).concat(add).join('\n') + '\n';
+        fs.mkdirSync(path.dirname(ex), { recursive: true });
+        fs.appendFileSync(ex, (now && !now.endsWith('\n') ? '\n' : '') + block);
+        r.excludeAdded = add;
       }
     }
   }
