@@ -102,7 +102,10 @@ const laneSaid = (l) => T('laneSaid', { no: l.no, name: l.name, items: l.items.j
 function call(op, body, timeoutMs) {
   return new Promise((resolve, reject) => {
     const data = Buffer.from(JSON.stringify(body));
-    const req = http.request({ host: '127.0.0.1', port: Number(E('PORT')), path: `/branch/${op}`, method: 'POST', timeout: timeoutMs,
+    // agent: false — 요청마다 새 연결. 기본 globalAgent는 keep-alive라 쉬던 소켓을 다시 쓰는데, atrium land는 plan과 done 사이에 git(push의 pre-push hook)을
+    // 동기로 돌려 이벤트 루프가 막힌다. 그 사이 판이 쉬는 연결을 닫으면(keepAliveTimeout 5초+1초) 닫힌 소켓에 done을 실어 "socket hang up"으로 끝나고
+    // done은 판에 닿지 않았다(git 착지·push는 된 채, 2026-12-10 실제 판). CLI는 한 번 돌고 끝나므로 연결을 다시 쓸 까닭이 없다
+    const req = http.request({ host: '127.0.0.1', port: Number(E('PORT')), path: `/branch/${op}`, method: 'POST', timeout: timeoutMs, agent: false,
       headers: { 'content-type': 'application/json', 'content-length': data.length, authorization: `Bearer ${TOKEN}`, 'x-mt-session': E('SESSION_ID') } }, (res) => {
       let b = ''; res.setEncoding('utf8'); res.on('data', (d) => (b += d));
       res.on('end', () => { try { const j = JSON.parse(b); noteCaller(j); resolve(j); } catch { reject(new Error(T('httpParse', { status: res.statusCode }))); } });

@@ -8,7 +8,7 @@
 //   - landed: CLI가 착지한 뒤 판이 git으로 대상이 끝 커밋을 품는지 보고 일 meta.landed에 남긴다(정본 줄도 그때 센다).
 //   - doneCheck: 워커 착지 저장소의 브랜치 워커가 done ok를 치면 품었는지 본다. 품었으면 닫고(턴 끝) 보관하고 워크트리를 지우며 부모에게 "착지함" 줄,
 //     아니면 거절(not_landed, 종료 코드 1). --review로 맡은 일과 원격 워커는 착지하지 않고 부모에게 "착지 대기" 줄(meta.landWait): 부모가 atrium land <워커>.
-//   - 닫은 뒤 치우기: 워커 프로세스가 닫히고, 작업 트리가 깨끗하고, 브랜치가 대상에 들어갔을 때만 git worktree remove와 branch -d(판의 git 쓰기 예외 셋째, BRIEF).
+//   - 닫은 뒤 치우기: 워커 프로세스가 닫히고, 작업 트리가 깨끗하고, 브랜치가 대상에 들어갔을 때만 git worktree remove와 branch -D(끝 커밋이 대상의 조상임을 판이 확인한 뒤. -d는 upstream을 보아 거절한다. 판의 git 쓰기 예외 셋째, BRIEF).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -305,7 +305,7 @@ export class Lander {
     } catch (e) { this.log('land close error ' + (e.stack || e.message)); }
     finally { this.closing.delete(sid); }
   }
-  // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(--force·-D 없음) → { ok, worktree, branch, why? }
+  // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(판이 대상의 조상임을 확인한 뒤 branch -D. 런타임만 남은 워크트리 말고는 --force 없음) → { ok, worktree, branch, why? }
   async clean(job) {
     const { root, worktree, branch, target } = job;
     if (!root || !worktree || !branch || !target) return { ok: false, why: 'no_job' };
@@ -332,7 +332,9 @@ export class Lander {
     const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
     if (!tip) return { ok: true, worktree: removed, branch: 'gone' };
     if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
-    const b = await gitRun(job.holder || root, ['branch', '-d', branch]);
+    // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
+    // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
+    const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
     return { ok: b.ok, worktree: removed, branch: b.ok, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
   }
 }
