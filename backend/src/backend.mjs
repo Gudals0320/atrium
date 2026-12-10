@@ -9,6 +9,11 @@ import { createTerminalAdapter } from './terminal-backend.mjs'; // P129: 터미�
 import { openTerminal, startMigration, stopMigration, migrationView } from './herdr-migrate/index.mjs'; // P129·P132: 옛 판 옮기기(herdr → herdr-core, 계속 지원)
 import { Store } from './store.mjs';
 import { ApiServer } from './api.mjs';
+import { Entries, entryView, writeEntryFile } from './entries.mjs'; // 바깥 입구(/entry): 입구 기록·토큰 해시·보내기 상한
+import { EntryServer, isEntryPath } from './entry-server.mjs';
+import { entryHost } from './entry-host.mjs';
+import { ENTRY_VERSION } from './entry-contract.mjs';
+import { textOf } from './text-error.mjs'; // 바깥 입구 지우기 확인 글(사전)
 import { VoiceRelay } from './voice.mjs'; // P165
 import { VoiceEngine } from './voice-engine.mjs'; // 음성 입력 로컬 엔진(Cohere Transcribe 2)
 import { VoiceInstall } from './voice-install.mjs';
@@ -236,6 +241,10 @@ export class Backend {
     this.phoneFeed = new PhoneFeed(); // P353
     this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m), lang: () => boardLangOfBackend(this) }); // P422: lang
     this.web.api = this.api;
+    // 바깥 입구(/entry). 입구 기록은 판 DB meta, 연결·동사·이벤트는 entry-server.mjs. 판 세션을 쓰는 일은 entry-host.mjs가 판 길 그대로 맡는다
+    this.entries = new Entries({ store: this.store, dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (k, e) => this.entriesChanged(k, e) });
+    this.entryServer = new EntryServer({ entries: this.entries, host: entryHost(this, { entries: this.entries }), port: cfg.port, ready: this.ready, log: (m) => this.log(m) });
+    this.bus.on('session', (s, sum) => { try { this.entryServer.onSession(s, sum); } catch (e) { this.log('entry session error', e.stack); } });
     this.api.phoneRoute = (e, d) => phoneRoute(this.phoneFeed, this, e, d); // P353: 휴대폰 연결이 받을 이벤트
     // P444: 키 보관함. 값은 이 백엔드 메모리에만 풀고 창·휴대폰·API 응답·로그에 내보내지 않는다(keys-api.mjs). 옛 SDK 키(auth-relay/key.bin)를 한 번 옮긴다(옛 파일은 남긴다)
     this.keys = new KeyVault({ dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (c) => this.keysChanged(c) });
@@ -264,7 +273,7 @@ export class Backend {
     this.tailscale.start();
     this.peers = new Peers({ api: this.api, log: (m) => this.log(m) });
     this.http = http.createServer((req, res) => this.onHttp(req, res));
-    this.http.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
+    this.http.on('upgrade', (req, sock, head) => this.onUpgrade(req, sock, head));
     // 포트는 고정이다. 이미 띄운 세션의 hook 주소가 설정 파일 안에 있기 때문이다(ARCH 1절).
     if (this.front) { // P400: 안쪽 서버(임의 포트). 앞문이 판 포트의 다른 연결을 바이트 그대로 잇는다(Host 머리글·루프백 주소 그대로)
       await new Promise((res, rej) => { this.http.once('error', rej); this.http.listen(0, '127.0.0.1', res); });
@@ -359,6 +368,7 @@ export class Backend {
     this.api.handlers['voice.installCancel'] = pcOnly(() => ({ ok: this.voiceInstall.cancel() }));
     this.api.handlers['voice.remove'] = pcOnly(async () => { this.voice.closeAll(); await this.voiceEngine.stop('remove'); this.voiceInstall.remove(); return this.voiceStatus(); });
     Object.assign(this.api.handlers, keysHandlers(this, pcOnly)); // P444: keys.list(이름·있음·바꾼 날·쓰는 곳만), keys.set·keys.remove(이 PC만)
+    Object.assign(this.api.handlers, this.entryHandlers(pcOnly)); // 바깥 입구 만들기·끄기·지우기·새 토큰(이 PC만)
     dropCreditLedger(this); // P366: 걷은 API 크레딧 장부(P361)가 남긴 것을 한 번 지운다
     // P363: SDK 세션 프로세스(claude -p). 쉬면 idleMs 뒤 끝내고 다음 글에서 --resume
     this.sdk = new SdkHost(this, { idleMs: cfg.sdkIdleMs ?? SDK_IDLE_MS, command: cfg.sdkCommandArgv || null });
@@ -469,6 +479,7 @@ export class Backend {
     this.queue.on('late', (r) => { this.store.addEvent(r.sessionId, 'delivery_late', r); this.log(`delivery late ${this.nameOf(r.sessionId)} ${r.deliveryId}: went in after cancel`); });
     this.queue.on('delivery', (d) => {
       this.store.addEvent(d.sessionId, 'delivery', d);
+      if (this.entryServer) try { this.entryServer.onDelivery(d); } catch (e) { this.log('entry delivery error', e.stack); } // 바깥 입구가 보낸 전달이면 entry.delivery
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
       this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
       const s = this.sessions.get(d.sessionId);
@@ -591,7 +602,7 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
-    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true, entries: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
     { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngine.stop('settings'); return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
@@ -599,6 +610,7 @@ export class Backend {
     clock.mark('rest');
     this.openHooks(); // P400: 뜨는 동안 앞문이 받아 둔 hook을 차례대로
     this.store.addEvent(null, 'backend_started', { pid: process.pid, previousRun: this.previousRun });
+    writeEntryFile(cfg.dataDir, { port: cfg.port, ready: true, version: ENTRY_VERSION, pid: process.pid }); // 바깥 입구 떠 있음 파일(토큰 없음)
     this.log(`backend up pid=${process.pid} port=${cfg.port} profile=${cfg.profile} terminal=${cfg.terminalSession} previousRun=${JSON.stringify(this.previousRun)}`);
     this.log(clock.line());
   }
@@ -637,6 +649,8 @@ export class Backend {
     this.store.setMeta('cleanShutdown', true);
     this.store.addEvent(null, 'backend_stopped', { reason });
     this.api.close();
+    if (this.entryServer) this.entryServer.close();
+    if (this.entries) { this.entries.stop(); writeEntryFile(this.cfg.dataDir, { port: this.cfg.port, ready: false, version: ENTRY_VERSION, pid: process.pid }); }
     if (this.web) this.web.stop();
     if (this.tailscale) this.tailscale.stop();
     // 2026-11-07: 열린 연결이 남아 있으면 http.close가 끝나지 않는다(하위 세션을 띄우며 기다리던 atrium child 요청이 업데이트를 1분 넘게 붙잡았다).
@@ -860,6 +874,7 @@ export class Backend {
       ...(this.sleeper ? this.sleeper.summaryExtra(s) : {}), // P21: sleep(잠든 때, 아낀 메모리, 깨우기 실패), waking
       ...(this.desktopImport ? this.desktopImport.summaryExtra(s) : {}), // P34: imported(데스크톱 앱에서 가져온 세션의 앱 제목)
       subs: !s.orch && this.progress ? this.progress.view(s) : null, // P322: 보통 세션의 이번 턴 서브에이전트 진행(오케스트레이션 세션은 orch.progress)
+      entryVia: this.entryServer ? this.entryServer.viaOf(s.sessionId) : null, // 바깥 입구가 마지막으로 글을 넣은 입구 { name, at }(카드 표식, 이 백엔드가 뜬 뒤만)
     };
   }
 
@@ -1160,10 +1175,32 @@ export class Backend {
     if (this.hooksClosed) return;
     this.front = null;
     const srv = http.createServer((req, res) => this.onHttp(req, res));
-    srv.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
+    srv.on('upgrade', (req, sock, head) => this.onUpgrade(req, sock, head));
     srv.once('error', (e) => this.log(`board port reopen failed: ${e.message}`));
     srv.listen(this.cfg.port, '127.0.0.1', () => this.log('board port reopened without the hook front'));
     this.directHttp = srv;
+  }
+  // WebSocket 길 나누기: /entry는 바깥 입구(입구 토큰만), 나머지는 판 API(판 API 토큰·원격 세션 쿠키). 서로의 자격으로 열리지 않는다
+  onUpgrade(req, sock, head) {
+    if (isEntryPath(req.url)) { if (this.entryServer) return this.entryServer.handleUpgrade(req, sock, head); sock.destroy(); return; }
+    return this.api.handleUpgrade(req, sock, head);
+  }
+  entryViews() { return this.entries ? this.entries.views((e) => ({ connected: this.entryServer ? this.entryServer.connected(e.id) : 0, lastUsedAt: e.lastUsedAt || null })) : []; }
+  entriesChanged(kind, e) {
+    const closed = this.entryServer ? this.entryServer.onEntryChange(kind, e) : 0;
+    if (closed) this.log(`entry ${e.name}: ${kind}, closed ${closed} connection(s)`);
+    try { this.api.broadcast('entries.updated', { entries: this.entryViews() }); } catch {}
+  }
+  // 설정 › 연결 › 바깥 입구(이 PC의 창만: pcOnly). 토큰은 만들 때·새로 받을 때 응답에만 한 번 있다
+  entryHandlers(pcOnly) {
+    const known = (k) => !!this.store.getWorkspace(k);
+    return {
+      'entry.list': pcOnly(() => ({ entries: this.entryViews(), version: ENTRY_VERSION, port: this.cfg.port })),
+      'entry.create': pcOnly((p) => this.entries.create({ name: p.name, scope: p.scope, header: p.header, tokenFile: p.tokenFile }, { known })),
+      'entry.update': pcOnly((p) => this.entries.update(p.entry, { enabled: p.enabled, scope: p.scope, header: p.header, tokenFile: p.tokenFile }, { known })),
+      'entry.rotate': pcOnly((p) => this.entries.rotate(p.entry)),
+      'entry.delete': pcOnly((p) => { const e = this.entries.need(p.entry); if (!p.confirm) return confirmResult(textOf('ko', 'settings.entryDelete', { name: e.name }), m('entryDelete', { name: e.name })); return this.entries.remove(e.id); }),
+    };
   }
   onHttp(req, res) {
     const u = req.url.split('?')[0];
@@ -2573,8 +2610,8 @@ export class Backend {
         else await this.adapter.sendText(s.paneId, st.text);
       }
       // 판에서 답한 기록은 판이 보낸 키로 남긴다(A1 거부 기록)
-      this.touch(s);
-      const rec = { by: 'board', kind: ask.kind, tool: ask.tool, toolUseId: ask.toolUseId, choice: p.choice ?? null, picks: p.picks ?? null, label: plan.label, steps: plan.steps.map((x) => (x.keys ? x.keys.join('+') : `text(${x.text.length})`)) };
+      if (p.by !== 'entry') this.touch(s); // 바깥 입구의 답은 사람 손댐이 아니다
+      const rec = { by: p.by === 'entry' ? 'entry' : 'board', ...(p.by === 'entry' && p.via ? { via: String(p.via) } : {}), kind: ask.kind, tool: ask.tool, toolUseId: ask.toolUseId, choice: p.choice ?? null, picks: p.picks ?? null, label: plan.label, steps: plan.steps.map((x) => (x.keys ? x.keys.join('+') : `text(${x.text.length})`)) }; // 바깥 입구가 답했으면 by entry + 입구 이름
       this.store.addEvent(s.sessionId, 'answer', rec);
       this.api.broadcast('session.answer', { sessionId: s.sessionId, name: s.name, ...rec });
       return { sent: true, label: plan.label, steps: rec.steps };
@@ -3025,13 +3062,13 @@ export class Backend {
       'delivery.reorder': (p) => this.queue.reorder(p.ids),
       // P106: active면 아직 끝나지 않은 전달 모두(창이 다시 열려도 막힌 전달을 보이고 취소할 수 있게)
       'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })),
-      'session.kill': (p) => this.kill(p),
+      'session.kill': (p) => this.kill({ ...p, session: p.session ?? p.sessionId }), // 정본 6절의 sessionId도 받는다(코드는 session만 받았다)
       'session.sdkStop': (p) => this.stopSdkTurn(p), // P363: SDK 세션 멈추기(프로세스 끊기)
-      'session.answer': (p) => this.answer(p),
+      'session.answer': (p) => this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }), // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
       'session.keys': (p, c) => this.sendKeysTo(p, c), // P104: 휴대폰 키 줄(원격 기기도 부른다)
       'session.markSeen': (p) => { const s = this.resolve(p.session); s.seenAt = Date.now(); this.store.updateSession(s.sessionId, { seenAt: s.seenAt }); this.touch(s); this.broadcastSession(s); return { seenAt: s.seenAt }; },
       'inbox.list': () => this.inbox(),
-      'session.messages': (p) => { const s = this.resolve(p.session); return readMessages(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), { afterSeq: p.afterSeq ?? -1, limit: p.limit || 200 }); },
+      'session.messages': (p) => { const s = this.resolve(p.session ?? p.sessionId); /* 정본의 sessionId도 받는다 */ return readMessages(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), { afterSeq: p.afterSeq ?? -1, limit: p.limit || 200 }); },
       'session.events': (p) => this.store.events({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, since: p.since || 0, limit: p.limit || 200 }),
       'terminal.snapshot': async (p) => { const s = this.resolve(p.session); return { sessionId: s.sessionId, format: p.format || 'ansi', text: await this.adapter.readScreen(s.paneId, { source: 'visible', format: p.format || 'ansi' }) }; },
       // P42: 셸 노드의 지난 출력(터미널 기록, 화면 너비로 감긴 줄, ANSI). 창이 xterm scrollback에 넣어 판 안에서 올려 보고 고른다

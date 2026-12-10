@@ -27,6 +27,7 @@ import { Icon } from './lib/icons.jsx'; // P338: 왼쪽 목록·찾기·딸린 �
 import { ResourcesTab } from './Guard.jsx'; // P341: 세션 › 자원
 import { TokensTab } from './Tokens.jsx'; // P415: 기본 › 토큰 사용량
 import { KeysTab } from './Keys.jsx'; // P444: 연결 › 키
+import { EntriesTab } from './Entries.jsx'; // 연결 › 바깥 입구
 import { VoiceTab } from './VoiceSettings.jsx'; // 기본 › 음성(로컬 전사 엔진)
 import { MachinesTab } from './Machines.jsx'; // P447: 연결 › 원격 기계(개발자 스위치)
 
@@ -337,7 +338,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
   const [tab, setTab] = useState(pageOf(settingsTabOf(tab0)) || 'general'); // P97: 연 곳이 정한 쪽(레일 + → 런처)
   const [q, setQ] = useState('');
   const [hit, setHit] = useState(null); // 찾기에서 고른 칸 { id, at }
-  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens, keys: !!r.keys, machines: !!r.machines }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.call('settings.get').then((r) => { setSchema(r.schema); setAgents(r.agents || null); setExtra({ tokens: !!r.tokens, keys: !!r.keys, machines: !!r.machines, entries: !!r.entries }); }).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const box = useDialog(onClose); // P52: Esc 닫기는 공용(dialog.js). 열면 상자에 초점, Tab은 안에서 돈다
   const body = useRef(null);
   const nav = navOf(settings, launchers, botsOf(agents, settings).length > 0, extra);
@@ -400,6 +401,7 @@ export function SettingsDialog({ onClose, tab: tab0 = null, newLauncher = false 
             {settings && cur === 'bots' && <BotsTab settings={settings} table={agents} onClose={onClose} />}
             {settings && cur === 'voice' && <VoiceTab settings={settings} />}
             {cur === 'keys' && <KeysTab />}
+            {cur === 'entries' && <EntriesTab />}
             {cur === 'machines' && <MachinesTab />}
             {cur === 'devices' && <DevicesTab />}
             {cur === 'terminal' && <TerminalTab />}

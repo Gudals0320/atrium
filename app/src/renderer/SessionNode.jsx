@@ -101,6 +101,7 @@ function Origin({ s }) {
     {s.billing === 'sdk' && <SdkCost sessionId={s.sessionId} className="mt-badge node" />}{/* P361: 그 세션이 쓴 금액(추정) */}
     {s.kind && s.kind !== 'claude' && s.kind !== 'shell' && <span className="mt-badge kind" data-kind={s.kind} title={t('node.kindTitle')}>{s.kind}</span>}
     {s.fromShell && <span className="mt-badge kind" data-role="from-shell" title={t('node.fromShellTitle')}>{t('node.fromShell')}</span>}
+    {s.entryVia && <span className="mt-badge kind entry" data-role="entry-badge" data-entry={s.entryVia.name} title={t('node.entryTitle', { name: s.entryVia.name, at: fmtTime(s.entryVia.at, { timeStyle: 'short' }) })}>⇄ {s.entryVia.name}</span>}
     {s.imported && <span className="mt-badge adopted" data-role="imported-badge" title={t('node.importedTitle', { title: s.imported.title || '', gen: s.imported.gen })}>{t('node.imported')}</span>}
     {s.origin === 'adopted' && <span className="mt-badge adopted" data-role="adopted" title={s.kind === 'shell' ? t('node.adoptedShellTitle', { pane: s.paneId }) : t('node.adoptedAgentTitle', { name: s.agentName })}>{parent ? t('node.spawnedBy', { name: parent.name }) : t('node.adopted')}</span>}
     {s.elsewhere && <span className="mt-badge warn" data-role="elsewhere" title={t('node.elsewhereTitle', { cwd: s.cwdNow })}>{t(s.elsewhere.repo ? 'node.elsewhereRepo' : 'node.elsewhereFolder', { name: s.elsewhere.name })}</span>}

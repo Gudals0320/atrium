@@ -117,6 +117,7 @@ export const TEXTS = {
     number: ({ k, min, max }) => `${k}: give a whole number from ${min} to ${max}.`,
     choice: ({ k, options }) => `${k}: give one of ${[].concat(options).map((o) => o || '(empty)').join(', ')}.`,
     string: ({ k, max, pattern }) => `${k}: not a valid value (up to ${max} characters${pattern ? `, ${HINT_EN[k] || 'letters, digits and . _ : / [ ] - only'}` : ''})`,
+    entryDelete: ({ name }) => `Deletes external entry ${name}. Connections with its token close at once and it cannot open again.`, // 바깥 입구 지우기 확인
   },
   ko: {
     ...flat('label', LABEL_KO),
@@ -127,5 +128,6 @@ export const TEXTS = {
     number: ({ k, min, max }) => `${k}: ${min}~${max} 범위의 정수를 입력하세요.`,
     choice: ({ k, options }) => `${k}: ${[].concat(options).map((o) => o || '(빈 값)').join(', ')} 중 하나를 지정하세요.`,
     string: ({ k, max, pattern }) => `${k}: 유효하지 않은 값입니다 (${max}자까지${pattern ? `, ${HINT_KO[k] || '영문·숫자·._:/[]-만'}` : ''})`,
+    entryDelete: ({ name }) => `바깥 입구 ${name}을(를) 지웁니다. 그 토큰으로 붙은 연결은 곧바로 끊기고 다시 열 수 없습니다.`,
   },
 };

@@ -57,7 +57,7 @@ export function missionGraph({ sessions = [], links = [], thread = [], loops = [
   // 명령 바 전달(Thread): 사람 → 세션. 같은 대상은 한 선으로 모아 횟수와 마지막 글을 붙인다
   const bar = new Map();
   for (const it of thread) {
-    if (it.source === 'loop') continue;
+    if (it.source === 'loop' || it.source === 'entry') continue; // 바깥 입구 글은 사람이 보낸 선이 아니다
     for (const r of it.results || []) {
       const to = sid(r.sessionId);
       if (!byId.has(r.sessionId)) continue;

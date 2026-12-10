@@ -130,6 +130,10 @@ Put the API keys the board and your agents need in **Settings › Keys**: DeepSe
 
 Values are encrypted with Windows DPAPI for your Windows user and stored in the board's data folder. Atrium never shows a value again, not in the window, on the phone, in logs or in the command line of a session. Adding and removing keys works only in the window on the PC. DPAPI ties the files to your Windows account, so another account or another PC cannot decrypt them, but any program running as your Windows user can. If you pick `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` for a Claude Code launcher, the launcher form reminds you that Claude Code on a subscription switches to API key billing when it sees that variable.
 
+### Outside programs (external entry)
+
+A program running on the same PC (a chat bridge, a bot, a read-only side panel) can talk to board sessions through **Settings › External entry**: create an entry, pick the workspaces and what it may do (read, send, answer question prompts, wake), and give the program its token. It connects to `ws://127.0.0.1:<port>/entry` with `Authorization: Bearer <token>`, lists sessions with their state, queues messages on the board (a sleeping session is woken first), gets each turn's full answer as an event and answers question prompts. It cannot stop sessions, change settings or type into terminals, and it does not open from the phone or the web. Turning an entry off, deleting it or issuing a new token closes its open connections at once. The versioned contract is in [backend/ENTRY.md](backend/ENTRY.md) (Korean).
+
 ### Phone and laptop over Tailscale
 
 <p align="center">

@@ -63,7 +63,7 @@ function Item({ it }) {
         <span className="mt-tv-time" title={fullTime(it.t)}>{timeOf(it.t)}</span>
         <span className="mt-tv-arrow">→</span>
         <span className="mt-tv-targets">{all ? <><b>@all</b> <span className="dim">({names.length})</span></> : names.map((n) => <b key={n}>@{n}</b>)}</span>
-        {it.source !== 'bar' && <span className={`mt-badge src-${it.source}`}>{SOURCE_LABEL[it.source] || it.source}</span>}
+        {it.source !== 'bar' && <span className={`mt-badge src-${it.source}`} data-via={it.via || undefined}>{SOURCE_LABEL[it.source] || it.source}{it.source === 'entry' && it.via ? ` · ${it.via}` : ''}</span>}
         {it.results.length > 1 && <span className={`mt-tv-iph ip-${it.phase}`}>{ITEM_PHASE[it.phase] || it.phase}</span>}
         <span className="mt-tv-sp" />
         <span className="mt-tv-acts">
