@@ -28,7 +28,7 @@ export function EntriesTab() {
   useEffect(() => {
     if (isWeb) return undefined;
     load();
-    api.call('workspace.list', {}).then((r) => setWss(Array.isArray(r) ? r : [])).catch(() => {});
+    api.call('workspace.list', {}).then((r) => setWss(Array.isArray(r) ? r : (r && r.workspaces) || [])).catch(() => {}); // { workspaces, current }
     const off = api.on('entries.updated', (d) => setView((v) => (v ? { ...v, entries: d.entries } : v)));
     return () => { if (typeof off === 'function') off(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps

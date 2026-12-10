@@ -11,7 +11,10 @@ import { steerBlock } from './delivery.mjs';
 import { deriveState } from './state.mjs';
 import { entryError } from './entry-contract.mjs';
 
-export function entryHost(b, { entries }) {
+const ANSWER_RETRIES = 12; // not_blocked일 때 다시 해 보는 수(250ms마다, 3초)
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function entryHost(b, { entries, answerRetryMs = 250 }) {
   const transcriptOf = (s) => s.rt.transcriptPath || transcriptPathFor(b.cfg.claudeProjects, s.cwd, s.sessionId); // 판 API session.messages와 같은 파일
   const relIdx = () => (b.branch && b.branch.relIndex ? b.branch.relIndex() : null);
   const host = {
@@ -82,7 +85,10 @@ export function entryHost(b, { entries }) {
       if (!ask) return { sent: false, reason: 'no_pending_ask' };
       if (ask.kind !== 'question') throw entryError('not_question', `the session waits on a ${ask.kind === 'plan' ? 'plan approval' : 'permission'} prompt; entries answer only question prompts`);
       if (p.toolUseId && ask.toolUseId && p.toolUseId !== ask.toolUseId) return { sent: false, reason: 'stale' };
-      const r = await b.answer({ session: s.sessionId, toolUseId: ask.toolUseId || null, since: ask.toolUseId ? null : ask.since, choice: p.choice, picks: p.picks, text: p.text, by: 'entry', via: entry.name });
+      const call = () => b.answer({ session: s.sessionId, toolUseId: ask.toolUseId || null, since: ask.toolUseId ? null : ask.since, choice: p.choice, picks: p.picks, text: p.text, by: 'entry', via: entry.name });
+      // 질문 hook(PreToolUse)이 터미널의 막힘(blocked)보다 몇 ms 먼저 온다. waitingFor를 받자마자 답하면 not_blocked이니 잠깐 다시 해 본다(실측 10ms)
+      let r = await call();
+      for (let i = 0; r && r.sent === false && r.reason === 'not_blocked' && i < ANSWER_RETRIES && s.rt.pendingAsk === ask; i++) { await sleep(answerRetryMs); r = await call(); }
       return r && r.sent ? { sent: true, label: r.label } : { sent: false, reason: (r && r.reason) || 'not_sent' };
     },
     wake: async (s) => {

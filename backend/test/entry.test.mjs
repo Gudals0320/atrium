@@ -404,6 +404,15 @@ test('입구 답하기: 질문 창(AskUserQuestion)만. 권한·계획·신뢰·
   const ok = await run({ pendingAsk: { kind: 'question', toolUseId: 'q' } }, { choice: 2 });
   assert.deepEqual(ok.r, { sent: true, label: '1. red' });
   assert.deepEqual([ok.calls.answer[0].toolUseId, ok.calls.answer[0].by, ok.calls.answer[0].via, ok.calls.answer[0].choice], ['q', 'entry', 'bot', 2]);
+  // 실측: 질문 hook이 터미널 막힘보다 10ms 먼저 온다. not_blocked면 잠깐 다시 해 보고, 끝내 안 막히면 not_blocked 그대로
+  { let n = 0; const { b, s, calls } = fakeBackend({ answer: async (p) => { calls.answer.push(p); return ++n < 3 ? { sent: false, reason: 'not_blocked' } : { sent: true, label: '2. Blue' }; } });
+    s.rt.pendingAsk = { kind: 'question', toolUseId: 'q' };
+    assert.deepEqual(await entryHost(b, { entries: en, answerRetryMs: 1 }).answer(s, { choice: 2 }, ent), { sent: true, label: '2. Blue' });
+    assert.equal(calls.answer.length, 3); }
+  { const { b, s, calls } = fakeBackend({ answer: async (p) => { calls.answer.push(p); return { sent: false, reason: 'not_blocked' }; } });
+    s.rt.pendingAsk = { kind: 'question', toolUseId: 'q' };
+    assert.deepEqual(await entryHost(b, { entries: en, answerRetryMs: 1 }).answer(s, { choice: 2 }, ent), { sent: false, reason: 'not_blocked' });
+    assert.equal(calls.answer.length, 13, '처음 한 번 + 12번'); }
 });
 
 test('판 기록: 입구 전달은 origin entry·via(입구 ID)·via_ref로, Thread 줄은 via(입구 이름)로 남는다', async () => {

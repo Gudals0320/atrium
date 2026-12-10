@@ -3601,6 +3601,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-entry-token code { font-size: 12px; word-break: break-all; user-select: all; }
 .mt-entry-opts { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 12.5px; }
 .mt-entry-wss { display: flex; gap: 10px; flex-wrap: wrap; width: 100%; padding-left: 18px; }
+.mt-entry-opts label { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 12.5px; font-weight: 400; } /* 설정 창(.mt-modal) label의 세로 쌓기를 덮는다: 체크 칸과 이름을 한 줄로 */
 .mt-entry-log { margin: 0; padding: 0 0 0 4px; list-style: none; font-size: 12px; max-height: 180px; overflow: auto; }
 .mt-entry-log li.err .mono { color: var(--warn); }
 .mt-ln-keys { align-items: start; }

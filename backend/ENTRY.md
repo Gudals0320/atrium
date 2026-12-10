@@ -59,9 +59,9 @@ Authorization: Bearer <입구 토큰>
 - `state`: `starting`·`ready`·`working`·`waiting`·`error`·`exited`·`sleeping`
 - `waitingFor`: `null` 또는 `{ kind: question·permission·plan·trust, toolUseId, since, question?, choices?: [{ n, label }], typeChoice?, multiSelect?, questions?, summary? }`
 
-보내기는 판 전달 대기열을 그대로 탄다: 일하는 세션에는 턴이 끝난 뒤 차례로 들어가고, 잠든 세션은 판이 깨워 넣는다. `steer`는 일하는 세션의 지금 턴에 넣고, 못 넣는 세션이면 대기열로 가며 `steer: { ok: false, why }`를 준다. 셸 세션은 `not_agent`다. 입구 글은 사람 글이 아니다: 판 기록에 출처 `entry`(입구 이름)로 남고, 사람이 보낸 글처럼 결정 카드를 닫거나 손댐으로 세지 않는다.
+보내기는 판 전달 대기열을 그대로 탄다: 일하는 세션에는 턴이 끝난 뒤 차례로 들어가고(그동안 쌓인 글 여럿은 한 턴에 함께 들어갈 수 있어 그 `entry.turn`의 `refs`에 여럿이 온다), 잠든 세션은 판이 깨워 넣는다. `steer`는 일하는 세션의 지금 턴에 넣고, 못 넣는 세션이면 대기열로 가며 `steer: { ok: false, why }`를 준다. 셸 세션은 `not_agent`다. 입구 글은 사람 글이 아니다: 판 기록에 출처 `entry`(입구 이름)로 남고, 사람이 보낸 글처럼 결정 카드를 닫거나 손댐으로 세지 않는다.
 
-답하기는 질문 창(Claude Code의 AskUserQuestion)에만 한다. `choice`는 선택지 번호(`typeChoice` 번호와 `text`면 글로 답함), 여러 개 고르기·여러 질문은 `picks`. 권한·계획 승인·폴더 신뢰·워크트리 나가기는 사람 몫이라 `not_question`, 판 hook이 없는 세션은 `answer_in_terminal`이다.
+답하기는 질문 창(Claude Code의 AskUserQuestion)에만 한다. `choice`는 선택지 번호(`typeChoice` 번호와 `text`면 글로 답함), 여러 개 고르기·여러 질문은 `picks`. 권한·계획 승인·폴더 신뢰·워크트리 나가기는 사람 몫이라 `not_question`, 판 hook이 없는 세션은 `answer_in_terminal`이다. 질문 알림(`waitingFor`)은 터미널이 질문 창을 그리기 조금 전에 오므로, 판은 `not_blocked`면 3초까지 다시 해 본다.
 
 ### 이벤트
 
