@@ -96,6 +96,8 @@ export const TEXTS = {
     'r.total': 'Total',
     'r.none': 'No violations.',
     'r.some': ({ n }) => `${n} violation(s) (not blocking; the lead session fixes them):`,
+    'r.topicNear': ({ file, chars, budget }) => `Near limit (not a violation): ${file} ${fmt(chars)} / ${fmt(budget)} chars (${Math.floor((chars * 100) / budget)}%). A candidate to split into sub-topics before it passes the limit`,
+    'r.localOnly': ({ n }) => `Local-only evidence (not a violation): ${n} pointer(s) in topic docs point to git-ignored paths that a public clone cannot open`,
     // ---- atrium docs init ----
     'init.badOnly': ({ bad }) => `--only takes brief, arch or plan (comma-separated): ${bad || 'empty'}`,
     'init.dirIgnored': ({ dir }) => `Docs live in .atrium/; "${dir}" is not followed.`,
@@ -192,6 +194,8 @@ export const TEXTS = {
     'r.total': '합계',
     'r.none': '어긴 것 없음.',
     'r.some': ({ n }) => `어긴 것 ${n}개(막지 않는다. 지휘 세션이 고친다):`,
+    'r.topicNear': ({ file, chars, budget }) => `상한 가까움(어긴 것 아님): ${file} ${fmt(chars)} / ${fmt(budget)}자(${Math.floor((chars * 100) / budget)}%). 상한을 넘기 전에 하위 주제로 나눌 후보`,
+    'r.localOnly': ({ n }) => `로컬 전용 근거(어긴 것 아님): 주제 문서의 근거 포인터 ${n}개가 git이 무시하는 경로를 가리켜 공개 클론에서는 열리지 않는다`,
     'init.badOnly': ({ bad }) => `--only는 brief, arch, plan 가운데서 고른다(쉼표로): ${bad || '빈 값'}`,
     'init.dirIgnored': ({ dir }) => `문서 자리는 .atrium/이다: "${dir}"는 따르지 않는다.`,
     'init.noRoot': '워크스페이스 폴더가 없다.',

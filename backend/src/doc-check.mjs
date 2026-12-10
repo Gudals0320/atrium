@@ -6,6 +6,7 @@
 //   topics/ 주제 정본: 파일당 상한(합계 밖), 공통 꼴(# 제목, 관할: 줄, 세 절), ARCH.md 링크가 없는 주제(orphan_topic),
 //   깨졌거나 know.json이 걷은·대체한 것을 가리키는 근거 포인터(stale_pointer), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence),
 //   k19: .atrium/know.json 선언 자체(bad_know_json, know_entry_dropped, now_pointer_private, now_pointer_stale).
+//   k27(#22 M21): 상한의 90%를 넘은 topic(topic_near)과 공개 클론에서 열리지 않는 근거 포인터 수(localOnly)는 문제가 아니라 알림이다(notices·localOnly, 결과 줄에만).
 // - 어겨도 막지 않는다. 판이 지휘 세션의 다음 지시나 done 알림에 한 줄 경고를 붙인다(doc-watch.mjs).
 // - 문서 자리가 따로 받은 git 저장소(.atrium/.git)면 그 안의 파일 목록과 HEAD는 그 저장소에서 읽는다.
 // - .atrium/은 늦게 만든다(첫 위임 때, 사람이 켤 때). 정본 문서·설정은 git으로 추적하고, 판이 실행 중에 쓰는 런타임 폴더
@@ -151,7 +152,7 @@ export async function checkDocs(root, { config: given = null, lang = 'ko' } = {}
   const { config } = loaded;
   const place = docPlace(root, config);
   const noteKey = loaded.noteKey || 'note.badConfig';
-  const res = { root, on: activeOf(config, place), dir: config.dir, privateRepo: place.privateRepo, source: loaded.source, note: loaded.noteVars ? t(lang, noteKey, loaded.noteVars) : loaded.note, noteVars: loaded.noteVars || null, noteKey: loaded.noteVars ? noteKey : null, rows: [], topics: [], total: { chars: 0, budget: config.total, over: false }, problems: [] };
+  const res = { root, on: activeOf(config, place), dir: config.dir, privateRepo: place.privateRepo, source: loaded.source, note: loaded.noteVars ? t(lang, noteKey, loaded.noteVars) : loaded.note, noteVars: loaded.noteVars || null, noteKey: loaded.noteVars ? noteKey : null, rows: [], topics: [], total: { chars: 0, budget: config.total, over: false }, problems: [], notices: [], localOnly: 0 };
   if (!res.on) return res;
   const P = (code, file, key, vars) => res.problems.push(makeProblem(code, file, key, vars, lang));
   const dirRel = (f) => config.dir + '/' + f;
@@ -309,6 +310,9 @@ function gitIn(cwd, args, input, timeout = 8000) {
 }
 const lineCount = (text) => { const ls = norm(text).split('\n'); return ls.length && ls[ls.length - 1] === '' ? ls.length - 1 : ls.length; };
 
+// k27(#22 M21): 주제 문서가 상한의 이 비율 이상이면 나눌 후보로 알린다(topic_near). 문제(problems)가 아니라 알림(notices)이라
+//   한 줄 경고·서명(problemSig)·check-docs 종료 코드를 움직이지 않는다. 상한을 넘으면 topic_budget만 낸다
+const TOPIC_NEAR = 0.9;
 async function checkTopics(root, config, place, res, P, decl) {
   const topics = topicFiles(place.docsAbs);
   const shown = (f) => config.dir + '/' + f;
@@ -331,6 +335,7 @@ async function checkTopics(root, config, place, res, P, decl) {
     const over = chars > budget;
     res.topics.push({ file: shown(f), chars, budget, over });
     if (over) P('topic_budget', shown(f), 'topicBudget', { shown: shown(f), name: name(f), chars, budget });
+    else if (chars >= budget * TOPIC_NEAR) res.notices.push({ code: 'topic_near', file: shown(f), chars, budget });
     const sh = topicShape(text);
     if (sh.miss.length || sh.heads) P('topic_shape', shown(f), 'topicShape', { shown: shown(f), name: name(f), miss: sh.miss, heads: sh.heads });
     if (!linked.has(f)) P('orphan_topic', shown(f), 'orphanTopic', { shown: shown(f), name: name(f) });
@@ -339,10 +344,13 @@ async function checkTopics(root, config, place, res, P, decl) {
   // 저장소 상대 경로로 쓴 포인터만 본다: 첫 조각이 워크스페이스 뿌리에 있는 것(또는 .atrium/). lib/x.js·hc/core.mjs 같은
   // 줄임 표기(어느 폴더 기준인지 글이 말하는 언급)는 포인터가 아니다. 그래서 뿌리 폴더째 사라진 경로는 놓친다(받아들인 빈틈)
   const anchored = (p) => { const top = p.path.split('/')[0]; return top === ATRIUM_DIR || exists(path.join(root, top)); };
+  const raw = [...current.values()].flat(); // k27: 로컬 전용 수는 거르기 전 포인터로 센다(git 밖 폴더가 이 PC에 없어도 같은 수)
   for (const [f, ptrs] of current) current.set(f, ptrs.filter(anchored));
   // stale_pointer: 없는 파일, 줄 범위 밖, know.json이 걷은·대체한 것. git이 무시하는 경로는 따지지 않는다
   const all = [...current.values()].flat();
-  const ignored = await ignoredSet(root, [...new Set(all.map((p) => p.path.replace(/\/$/, '')))]);
+  const ignored = await ignoredSet(root, [...new Set(raw.map((p) => p.path.replace(/\/$/, '')))]);
+  // k27(#22 M21): 공개 클론에서 열리지 않는 근거 포인터(git이 무시하는 경로·런타임 폴더) 수. 문제가 아니다(결과 줄 하나)
+  res.localOnly = raw.filter((p) => ignored.has(p.path.replace(/\/$/, ''))).length;
   for (const [f, ptrs] of current) {
     const bad = [];
     for (const p of ptrs) {
@@ -545,6 +553,9 @@ export function reportLines(res, lang = 'ko') {
   lines.push('  ' + t(lang, 'r.total').padEnd(18) + ' ' + fmt(res.total.chars).padStart(8) + ' / ' + fmt(res.total.budget).padStart(8) + (res.total.over ? over : ''));
   if (!res.problems.length) lines.push(t(lang, 'r.none'));
   else { lines.push(t(lang, 'r.some', { n: res.problems.length })); for (const p of res.problems) lines.push('- ' + problemText(p, lang)); }
+  // k27(#22 M21): 알림(문제 아님). 있을 때만 줄을 더한다
+  for (const n of res.notices) lines.push(t(lang, 'r.topicNear', n));
+  if (res.localOnly) lines.push(t(lang, 'r.localOnly', { n: res.localOnly }));
   return lines;
 }
 
