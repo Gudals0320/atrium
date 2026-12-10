@@ -57,6 +57,8 @@ import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
 import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
 import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자 없음 판 카드(판 세션이 아니다)
+import { convoSourceOf } from './convo-jump.mjs'; // u480f98: 대화에서 보기
+import { CONVO_KINDS } from './convo-read.mjs';
 // P420: 글은 texts/decisions.mjs. 답 줄(머리·낱말)은 받는 세션의 언어, atrium ask·todo 오류는 부른 세션의 언어, 카드 답하기 API 오류는 판 언어
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/decisions.mjs';
@@ -223,8 +225,15 @@ export class Decisions {
     return this.timingOf(d, s);
   }
   // u480f98: 카드가 나온 대화 자리(convo-jump.mjs). 판이 그 기록을 못 찾는 세션(셸·원격·다른 종류)은 null
+  // u480f98: 카드의 "대화에서 보기" → 'ok' | 까닭(shell·remote·kind·no_record·gone) | null(판 카드: 폭주·PC·레인, 단추 없음)
+  jumpOf(d, s) {
+    if (d.kind === 'guard' || isPcCard(d) || isLaneCard(d)) return null;
+    if (d.anchor && d.anchor.f && CONVO_KINDS.includes(d.anchor.k)) return 'ok';
+    const r = convoSourceOf(this.b, s || null);
+    return r.src ? 'ok' : r.why;
+  }
   anchorOf(s, at) { try { return typeof this.b.convoAnchor === 'function' ? this.b.convoAnchor(s, at) : null; } catch { return null; } }
-  view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, anchor: d.anchor ? { k: d.anchor.k } : null, /* u480f98: 창에는 종류만(기록 경로는 보내지 않는다) */ name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
+  view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, anchor: d.anchor ? { k: d.anchor.k } : null, /* u480f98: 창에는 종류만(기록 경로는 보내지 않는다) */ jump: this.jumpOf(d, s), name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
   openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d) || isLaneCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다. P501: 레인 카드도
   // P357: 최근 하루 사이 터미널 글로 닫은 손 카드(할 일 목록의 "터미널에서 답함" 줄, 다시 열기)
   recentTerminal() { return this.store().endedVia('terminal', this.now() - TERMINAL_RECENT_MS, 10).filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }

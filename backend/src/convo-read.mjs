@@ -117,6 +117,9 @@ export function agyStepMessages(idx, payload) {
 
 // ---------- 읽기(출처마다 담아 둠) ----------
 const statOf = (f) => { try { return fs.statSync(f); } catch { return null; } };
+// 파일 머리(앞 HEAD_BYTES 바이트, 같은 파일인지 보는 표식) | ''
+const HEAD_BYTES = 256;
+function headOf(f) { let fd = null; try { fd = fs.openSync(f, 'r'); const b = Buffer.alloc(HEAD_BYTES); const n = fs.readSync(fd, b, 0, HEAD_BYTES, 0); return b.subarray(0, n).toString('latin1'); } catch { return ''; } finally { if (fd != null) try { fs.closeSync(fd); } catch {} } }
 const parseLine = (buf) => { try { return JSON.parse(buf.toString('utf8')); } catch { return undefined; } };
 
 export class ConvoReader {
@@ -138,12 +141,15 @@ export class ConvoReader {
     if (!st) return { exists: false };
     if (e.k === 'agy') return this.syncAgy(e, st);
     if (/\.zst$/i.test(e.f)) return this.syncZst(e, st);
-    if (e.fresh || st.size < e.end) { // 처음이거나 줄었다(다른 파일): 꼬리 덩어리부터
-      Object.assign(e, { msgs: [], from: st.size, end: st.size, complete: st.size === 0, fresh: false });
+    // 처음이거나, 줄었거나, 머리가 바뀌었다(같은 이름으로 새로 쓴 파일): 꼬리 덩어리부터 다시. 기록은 늘 뒤에만 붙으니 머리는 그대로여야 한다
+    const head = headOf(e.f);
+    if (e.fresh || st.size < e.end || (e.head != null && head.slice(0, Math.min(head.length, e.head.length)) !== e.head.slice(0, Math.min(head.length, e.head.length)))) {
+      Object.assign(e, { msgs: [], from: st.size, end: st.size, complete: st.size === 0, fresh: false, head });
       e.end = e.from = this.lastLineEnd(e.f, st.size);
       this.back(e);
     }
     if (st.size > e.end) this.forward(e, st.size);
+    if (e.head == null || e.head.length < HEAD_BYTES) e.head = head;
     return { exists: true };
   }
   // 파일 끝에서 마지막 줄바꿈 바로 뒤 자리(그 뒤는 쓰는 중인 줄)

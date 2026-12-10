@@ -655,8 +655,8 @@ export function LineageMap() {
   const todoOn = !!todo;
   useEffect(() => {
     if (!todoOn) return undefined;
-    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog) return; e.preventDefault(); e.stopImmediatePropagation(); setTodo(null); };
-    const onClick = (e) => { const p = popRef.current; if (p && e.target && p.contains(e.target)) return; if (justDragged.current) return; setTodo(null); };
+    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog || document.querySelector('.mt-cj-panel')) return; e.preventDefault(); e.stopImmediatePropagation(); setTodo(null); }; // u480f98: 대화에서 보기 패널이 먼저 닫힌다
+    const onClick = (e) => { const p = popRef.current; if (p && e.target && p.contains(e.target)) return; if (e.target instanceof Element && e.target.closest('.mt-cj-panel')) return; if (justDragged.current) return; setTodo(null); };
     window.addEventListener('keydown', onKey, true); window.addEventListener('click', onClick, true);
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('click', onClick, true); };
   }, [todoOn]);

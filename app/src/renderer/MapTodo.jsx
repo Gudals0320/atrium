@@ -74,7 +74,7 @@ export function TodoPop({ sessionId, name, onClose, popRef, onPlace }) {
   const pi = cur ? i : waiting ? last.current.i : 0, pn = cur ? items.length : waiting ? last.current.n : 0; // 기다리는 동안은 누르기 전 쪽수
   const go = (id) => { onClose('go'); goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); };
   return (
-    <div className="mt-sm-todopop" data-role="map-todo-pop" data-session={sessionId} data-count={pn} data-key={cur || (it ? it.key : undefined)} data-wait={waiting ? '1' : undefined} data-held={grp ? '1' : undefined} ref={popRef} role="dialog" aria-label={t('mapTodo.popTitle', { name })}
+    <div className="mt-sm-todopop" data-cj-host="map" data-role="map-todo-pop" data-session={sessionId} data-count={pn} data-key={cur || (it ? it.key : undefined)} data-wait={waiting ? '1' : undefined} data-held={grp ? '1' : undefined} ref={popRef} role="dialog" aria-label={t('mapTodo.popTitle', { name })}
       onMouseDown={(e) => { if (keepsFocus(e.target && e.target.tagName)) e.preventDefault(); }}>
       <div className="mt-sm-todopop-head">
         <span className="ttl"><TodoIcon />{t('mapTodo.head')}</span>

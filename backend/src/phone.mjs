@@ -117,6 +117,7 @@ const LANE_GUARD_KEYS = ['scope', 'planId', 'no', 'name', 'why', 'open', 'at'];
 const laneGuardOf = (g) => Object.fromEntries(LANE_GUARD_KEYS.filter((k) => g && g[k] !== undefined).map((k) => [k, g[k]]));
 export function cardOf(d) {
   return { id: d.id, kind: d.kind, sessionId: d.sessionId, name: d.name, question: d.question, options: d.options || [], why: d.why ? clip(String(d.why), 300) : null, createdAt: d.createdAt, deferred: !!d.deferred, wakeAt: d.wakeAt || null, ...(d.auto ? { auto: true } : {}), ...(d.cond ? { cond: clip(String(d.cond), 120) } : {}), // P357: auto(자동 표시), cond(나중 묶음의 조건)
+    ...(d.jump ? { jump: d.jump } : {}), // u480f98: 대화에서 보기('ok' | 까닭). 판 카드(폭주·PC·레인)는 없음(꼴 그대로)
     ...(isLaneCard(d) && d.guard ? { guard: laneGuardOf(d.guard) } : {}) }; // P504
 }
 export const cardsOf = (list) => (list || []).map(cardOf);

@@ -22,7 +22,8 @@ import { toggleSidebar, openArchiveBox, useSide } from './Sidebar.jsx';
 import { RepeatPanel } from './Schedules.jsx'; // P397·P407: 루프 + 예약 한 목록
 import { useDialog } from './dialog.js'; // P52
 import { useInbox } from './InboxBar.jsx';
-import { DecisionPill } from './Decisions.jsx'; // P284: 결정 카드
+import { DecisionPill, usePcCard, JumpCardPc } from './Decisions.jsx'; // P284: 결정 카드
+import { ConvoJumpHost } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기
 import { PlanPanelHost } from './Plan.jsx'; // P306: 목표 판(화면 기준, 하나)
 import { seenTargets, cpuLine, fmtPct } from './lib/p255.js'; // P255: 작업 완료 모두 읽기, 메모리 칩의 CPU
 import { KindIcon } from './SessionNode.jsx';
@@ -80,6 +81,7 @@ export function TopLeft() {
       {review.length > 0 && <ListPill list={review} label={t('top.review')} cls="review" role="review" line={(s) => (s.lastAnswer || '').replace(/\s+/g, ' ').slice(0, 120)} empty={t('top.reviewEmpty')} readAll />}
       <DecisionPill />{/* P284: 할 일 n(P305, 응답 필요와 따로 센다) */}
       <PlanPanelHost />
+      <ConvoJumpHost useCard={usePcCard} Card={JumpCardPc} />
       <TurnPill needsYou={needsYou} held={held || []} />
       {problems.length > 0 && <ListPill list={problems} label={t('top.issues')} cls="problem" role="problems" line={(s) => (s.state === 'exited' ? [EXIT_LABEL[s.exit && s.exit.kind], s.exit && s.exit.error].filter(Boolean).join(': ') /* P337: 끝 화면의 오류 문장 */ : STATE_LABEL[s.state]) || ''} empty={t('top.issuesEmpty')} />}
     </div>

@@ -75,6 +75,10 @@ test('ConvoReader: 꼬리부터 작은 덩어리로 넓혀도 통째로 읽은 �
     fs.appendFileSync(f, part.slice(20) + '\n');
     await small.sync(es);
     assert.equal(es.msgs[es.msgs.length - 1].text, '네번째 답');
+    // 같은 이름으로 더 길게 새로 쓴 파일: 이어 읽지 않고 처음부터(옛 자리에서 이어 읽으면 줄 가운데부터 읽는다)
+    fs.writeFileSync(f, jsonl([cl.user(1, '새 파일 지시'), cl.text(2, '새 파일 답 '.repeat(200))]));
+    await small.sync(es); small.until(es, () => false);
+    assert.deepEqual(es.msgs.map((m) => m.text.slice(0, 7)), ['새 파일 지시', '새 파일 답 ']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -199,6 +203,7 @@ test('session.convo: 손 카드의 닻(만든 때·기록)을 남기고 창에�
     assert.equal(d.anchor.f, t.files.get(s.sessionId));
     const v = t.decisions.openAll().find((x) => x.id === r.id);
     assert.deepEqual(v.anchor, { k: 'claude' }, '창에 가는 카드에는 기록 경로가 없다');
+    assert.equal(v.jump, 'ok');
     const w = await t.jump.window({ card: r.id, beforeTurns: 1 });
     assert.equal(w.ok, true); assert.equal(w.kind, 'claude');
     const a = w.messages.find((m) => m.seq === w.anchor.seq);
@@ -241,6 +246,8 @@ test('session.convo: 자동 카드(턴 끝) 닻, 셸·다른 종류·기록 없�
     assert.ok(ow.messages.find((m) => m.seq === ow.anchor.seq).text.includes(Q));
     assert.equal(t.store.getDecision(old.id).anchor, undefined, '닻 없는 옛 카드에 새로 만들지 않는다');
     const none = t.store.addDecision({ sessionId: sh.sessionId, name: 'sh', question: 'q', createdAt: T0 });
+    assert.equal(t.decisions.view(t.store.getDecision(none.id)).jump, 'shell', '셸 카드는 단추 없음(창이 숨김)');
+    assert.equal(t.decisions.view({ ...t.store.getDecision(none.id), kind: 'guard' }).jump, null, '판 카드(폭주)는 단추 없음');
     assert.deepEqual(await t.jump.window({ card: none.id }).then((x) => [x.ok, x.why]), [false, 'shell']);
     await assert.rejects(() => t.jump.window({ card: 99999 }), /no card/);
   } finally { t.done(); }

@@ -32,6 +32,7 @@ import { liveFromRow, todoCounts } from './lib/mobile-map.js';
 import './phone.css';
 import './mobile.css';
 import { MachineChip } from './MachineChip.jsx'; // P447
+import { JumpBtn, ConvoJumpSheet } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기(화면 가득 시트)
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const SCALE_KEY = 'mt.phoneTermScale'; // 옛 휴대폰 화면과 같은 값
@@ -184,6 +185,7 @@ export function MobileApp() {
   const toastsView = <div className="mt-mp-toasts">{toasts.map((x) => <ToastBox key={x.id} t={x} cls="mt-mp-toast" />)}</div>; // P407: 되돌리기 버튼
   return (
     <div className="mt-mp" ref={rootRef} data-role="mp" data-tab={tab} data-view={s ? 'session' : tab}>
+      <ConvoJumpSheet useCard={useMpCard} Card={MpJumpCard} useSess={useMpRow} onOpenSession={(id) => go(id)} />
       {s ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
         : (
           <>
@@ -341,6 +343,10 @@ function MpHeld({ g, t }) {
   );
 }
 
+// u480f98: 대화에서 보기 시트 아래의 카드 몸통(같은 TodoCard)
+const useMpCard = (id) => useMobile((m) => m.cards.find((d) => Number(d.id) === Number(id)) || null);
+const useMpRow = (id) => useMobile((m) => m.rows.get(id));
+function MpJumpCard({ d }) { const cards = useMobile((m) => m.cards); return <TodoCard d={d} now={Date.now()} cards={cards} />; }
 const MP_ACT = { answer: 'mp-todo-answer', did: 'mp-todo-done', ok: 'mp-todo-ok', fail: 'mp-todo-fail' };
 const MP_LABEL = { did: 'mobile.did', ok: 'mobile.checkOk', fail: 'mobile.checkFail' };
 export function TodoCard({ d, now, cards, hot = false, later = false, compact = false }) { // P357: 세션 화면(MobileSession.jsx)도 쓴다. P358: compact = 세션 화면의 겹친 카드(보기 글을 짧게, 전체 글은 title)
@@ -356,7 +362,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
   const st = snoozeTimes(now);
   // 할 일 카드 합치기(2026-12-10): 결정·실행·확인은 한 몸통(PC Decisions.jsx AnswerBody와 같다). 보기 단추(앞세우지 않음, 추천은 작은 표식) + 늘 보이는 자유 답 칸. 판 카드(폭주·PC·레인)는 답하지 않는다
   const answerable = d.kind !== 'guard';
-  const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${kindClass(d.kind)}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
+  const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${kindClass(d.kind)}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span><JumpBtn d={d} /></div>; // u480f98: 대화에서 보기
   const q = isLaneCard(d) ? (d.question && String(d.question).trim() ? d.question : t(laneCardView(d).why ? `planWork.laneQ.${laneCardView(d).why}` : 'planWork.laneName', laneCardView(d))) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
   if (later) return (
     <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-later="1" data-hot={hot ? '1' : undefined}>

@@ -24,6 +24,7 @@ import { planCountFor, planCards } from './lib/plans.js';
 import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누르면 맵을 닫고 한 번에
 import { answerReady, allAuto, activeCards, laterCards, choicesOf, kindClass, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldTotal, kindWord, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
 import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
+import { JumpBtn, ConvoJumpSheet, usePcSession, TODO_CLOSE } from './ConvoJump.jsx'; // u480f98: 대화에서 보기
 
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const nameOf = (d) => { if (isLaneCard(d)) { const v = laneCardView(d); return `#${v.no} ${v.name}`; } const s = getState().sessions.get(d.sessionId); return (s && s.name) || d.name || '?'; }; // P502: 레인 카드는 세션 '@lane'이 아니라 레인 이름
@@ -106,8 +107,16 @@ function CardHead({ d, onGo, now, t, timing = null, onTiming = null }) {
       {d.tell ? <span className="mt-ut-tell" data-role="decision-tell" title={t('userTasks.tellTitle')}>{t('userTasks.tell')}</span> : null}
       {onTiming && sendsAnswer(d) ? <TimingTag d={d} timing={timing} onTiming={onTiming} t={t} /> : null}
       <span className="mt-dc-time" title={t('decisions.waited')}>{ago(d.createdAt, now)}</span>
+      <JumpBtn d={d} />
     </div>
   );
+}
+// u480f98: 대화에서 보기 패널 아래의 카드 몸통(같은 DecisionRow). 열린 카드 | null
+export const usePcCard = (id) => useStore((st) => st.decisions.find((d) => Number(d.id) === Number(id)) || null);
+export function JumpCardPc({ d }) {
+  const t = useT();
+  const go = (id) => { document.dispatchEvent(new CustomEvent(TODO_CLOSE)); goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); };
+  return <DecisionRow d={d} onGo={go} now={Date.now()} t={t} />;
 }
 
 // P295: 보내는 때 표시(누르면 바로 감 ↔ 다음 메시지와). 판이 정한 값은 카드의 timing, 사람이 바꾼 값은 답할 때 넘긴다
@@ -376,10 +385,11 @@ export function DecisionPill() {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
-    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target) && !(e.target instanceof Element && e.target.closest('.mt-cj-panel'))) setOpen(false); }; // u480f98: 대화에서 보기 패널 안 누르기는 목록을 닫지 않는다
     const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-    window.addEventListener('mousedown', onDown, true); window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey); };
+    const onClose = () => setOpen(false);
+    window.addEventListener('mousedown', onDown, true); window.addEventListener('keydown', onKey); document.addEventListener(TODO_CLOSE, onClose);
+    return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey); document.removeEventListener(TODO_CLOSE, onClose); };
   }, [open]);
   useEffect(() => { if (!total) setOpen(false); }, [total]);
   if (!total) return null;
@@ -390,7 +400,7 @@ export function DecisionPill() {
         <span className="mt-dc-dot" /><span className="mt-cp-label">{t('userTasks.pill')}</span> <b className="mono">{n}</b>
       </button>
       {open && (
-        <div className="mt-dropdown mt-dc-list" data-role="decisions-list">
+        <div className="mt-dropdown mt-dc-list" data-role="decisions-list" data-cj-host="list">
           <div className="mt-dropdown-head"><span>{t('userTasks.head')}</span></div>
           <DecisionList onGo={go} />
         </div>
@@ -411,7 +421,7 @@ export function DecisionMark({ sessionId, className = 'mt-dc-mark', rideOnly = f
   return <span className={`${className}${auto ? ' auto' : ''}`} data-role="decision-mark" data-count={n} data-auto={auto ? '1' : undefined} title={auto ? t('autoDecisions.markTitle', { n }) : t('userTasks.markTitle', { n })}>{n > 1 ? t('userTasks.markN', { n }) : t('userTasks.mark')}</span>;
 }
 
-// 휴대폰: 세션 맵 위 알약과 아래 시트
+// 휴대폰: 세션 맵 위 알약과 아래 시트. u480f98: 시트 카드의 "대화에서 보기"는 화면 가득 시트(ConvoJumpSheet)로 연다
 export function PhoneDecisionPill({ onOpen }) {
   const t = useT();
   const pn = useStore((st) => planCards([...st.plans.values()]).total); // P306: 목표 레인의 사용자 항목도 센다
@@ -433,6 +443,7 @@ export function PhoneDecisionPill({ onOpen }) {
           </div>
         </div>
       )}
+      <ConvoJumpSheet useCard={usePcCard} Card={JumpCardPc} useSess={usePcSession} onOpenSession={(id) => { setOpen(false); if (onOpen) onOpen(id); }} />
     </SayCtx.Provider>
   );
 }
