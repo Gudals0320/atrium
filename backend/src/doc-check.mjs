@@ -6,7 +6,7 @@
 //   topics/ 주제 정본: 파일당 상한(합계 밖), 공통 꼴(# 제목, 관할: 줄, 세 절), ARCH.md 링크가 없는 주제(orphan_topic),
 //   깨졌거나 know.json이 걷은·대체한 것을 가리키는 근거 포인터(stale_pointer), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence),
 //   k19: .atrium/know.json 선언 자체(bad_know_json, know_entry_dropped, now_pointer_private, now_pointer_stale).
-//   k27(#22 M21): 상한의 90%를 넘은 topic(topic_near)과 공개 클론에서 열리지 않는 근거 포인터 수(localOnly)는 문제가 아니라 알림이다(notices·localOnly, 결과 줄에만).
+//   k27(#22 M21): 상한의 TOPIC_NEAR 이상이고 상한을 넘지 않은 topic(topic_near)과 공개 클론에서 열리지 않는 근거 포인터 수(localOnly)는 문제가 아니라 알림이다(notices·localOnly, 결과 줄에만).
 // - 어겨도 막지 않는다. 판이 지휘 세션의 다음 지시나 done 알림에 한 줄 경고를 붙인다(doc-watch.mjs).
 // - 문서 자리가 따로 받은 git 저장소(.atrium/.git)면 그 안의 파일 목록과 HEAD는 그 저장소에서 읽는다.
 // - .atrium/은 늦게 만든다(첫 위임 때, 사람이 켤 때). 정본 문서·설정은 git으로 추적하고, 판이 실행 중에 쓰는 런타임 폴더
