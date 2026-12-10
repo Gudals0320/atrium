@@ -17,12 +17,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { shownName } from './session-label.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
-import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
+import { ATRIUM_DIR, checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
 import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
-import { route } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
+import { route, topicTable } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
+import { TOPIC_PATH } from './know-text.mjs';
 import { hintsOfTask } from './know.mjs';
 import { CANON_SHOWN } from './land-plan.mjs';
 
@@ -31,6 +32,20 @@ const t = makeT(TEXTS, 'docs');
 
 export const DOC_WAIT_MS = 3000;
 export const CANON_HEAD_TARGETS = 12; // k21: 일 머리의 관할 정본을 고를 때 route에 태우는 지시 경로 수(힌트 줄 먼저)
+// 일 머리 관할 정본 줄에 쓸 지시 경로 나누기 → { named, routed }. 순수 함수(소문자·/ 구분 경로, hintPathsOf 꼴)
+//   지시가 "먼저 읽어라"로 적은 .atrium/ 경로는 고칠 곳이 아니라 읽을 곳이다(워커는 정본을 고치지 않는다). 그대로 route에 태우면
+//   knowledge.md의 관할 `.atrium/**`에 걸려 고칠 코드와 상관없이 knowledge.md 하나만 나왔다(know 코호트 routing_error 4건:
+//   land-only·land-fixes·sidebar-tag·multi-select). 그래서 .atrium/ 경로는 route에서 빼고, topic 파일 경로(TOPIC_PATH)는 지시가 이름으로
+//   짚은 정본이라 그대로 named에 둔다(있는 topic만 쓴다, canonOf). 끝 이름만 적은 topic(feature-recall.md)은 짐작하지 않는다
+export function headTargetsOf(paths) {
+  const named = []; const routed = [];
+  for (const p of paths || []) {
+    if (p.startsWith('/')) continue; // 절대 경로 꼴은 태우지 않는다(git을 부르지 않게)
+    if (p.startsWith(ATRIUM_DIR + '/')) { if (TOPIC_PATH.test(p) && !named.includes(p)) named.push(p); continue; }
+    routed.push(p);
+  }
+  return { named, routed: routed.slice(0, CANON_HEAD_TARGETS) };
+}
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
 
 export class DocWatch {
@@ -161,10 +176,16 @@ export class DocWatch {
     const t0 = performance.now();
     try {
       const h = hintsOfTask(spec, root);
-      const targets = h ? [...h.hints.hint, ...h.hints.task].filter((p) => !p.startsWith('/')).slice(0, CANON_HEAD_TARGETS) : [];
-      if (!targets.length) return null;
-      const r = route({ root: tree }, { targets, globOnly: true });
-      return r.results.filter((x) => !x.missing).map((x) => x.pointer).slice(0, CANON_SHOWN);
+      const { named, routed } = headTargetsOf(h ? [...h.hints.hint, ...h.hints.task] : []);
+      if (!named.length && !routed.length) return null;
+      const out = [];
+      // 지시가 이름으로 짚은 topic이 먼저(그 체크아웃에 있는 것만, 실제 파일 이름 그대로)
+      if (named.length) {
+        const have = new Map(topicTable(tree).filter((t) => t.exists).map((t) => [t.file.toLowerCase(), t.file]));
+        for (const p of named) { const f = have.get(p.toLowerCase()); if (f && !out.includes(f)) out.push(f); }
+      }
+      if (routed.length) for (const x of route({ root: tree }, { targets: routed, globOnly: true }).results) if (!x.missing && !out.includes(x.pointer)) out.push(x.pointer);
+      return out.slice(0, CANON_SHOWN);
     } catch (e) { if (this.b.log) this.b.log('canon head error', e && e.stack); return null; } finally { if (info) info.canonMs = Math.round((performance.now() - t0) * 10) / 10; }
   }
   // 첫 위임: 맡긴 세션의 워크스페이스에 .atrium/(git 워크스페이스만)
