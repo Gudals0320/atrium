@@ -21,6 +21,16 @@ export function keyChoices(keys, chosen, hints, harness) {
   return names.map((name) => ({ name, present: have.has(name), chosen: pick.has(name), why: hintFor(hints, harness, name) }));
 }
 
+// 설정 › 키가 빈 보관함인가: 보관함에도 판 환경에도 값이 있는 줄이 없다(판 기능 이름 줄만 비어 있다) → 표 대신 안내와 넣는 칸만
+export const vaultEmpty = (keys) => !(keys || []).some((k) => k && (k.present || k.env));
+
+// 런처 틀의 넣을 키 칸 모양: hidden(고를 키도 고른 키도 없다) | open(이미 고른 키가 있다) | closed(고급 접힘 아래 닫힌 채)
+export function injectFold(keys, chosen) {
+  const rows = keyChoices(keys, chosen, [], '');
+  if (!rows.length) return 'hidden';
+  return rows.some((r) => r.chosen) ? 'open' : 'closed';
+}
+
 // 체크 하나를 바꾼 뒤의 고른 이름(이름 차례)
 export function toggleKey(chosen, name, on) {
   const cur = (chosen || []).filter((n) => n !== name);

@@ -17,6 +17,8 @@ export const BOARD_KEYS = [
   { name: 'ANTHROPIC_API_KEY', use: 'relay' },
 ];
 export const RELAY_KEY = 'ANTHROPIC_API_KEY';
+// 쓰는 곳 칸: 판 기능 이름 줄(BOARD_KEYS)에 더해 같은 키를 쓰는 다른 판 기능(음성 다듬기는 voice-fix.mjs VOICE_FIX_KEY)
+export const BOARD_KEY_USES = [...BOARD_KEYS, { name: 'ANTHROPIC_API_KEY', use: 'voiceFix' }];
 export const keysDirOf = (dataDir) => path.join(String(dataDir), 'keys');
 export const keyFileOf = (dir, name) => path.join(dir, `${name}.bin`);
 export const validKeyName = (n) => typeof n === 'string' && KEY_NAME_RE.test(n);

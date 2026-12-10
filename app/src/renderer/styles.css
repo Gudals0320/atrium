@@ -3600,6 +3600,16 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-keys-add-row .mt-set-text.mono { flex: 0 1 220px; min-width: 160px; }
 .mt-keys-add-row input[type="password"] { flex: 1 1 220px; min-width: 160px; }
 .mt-keys-note { font-size: 11.5px; line-height: 1.45; }
+/* keys-ux: 빈 보관함 안내, 줄 안에서 여는 새 값 칸, 런처 편집의 넣을 키 접힘 */
+.mt-keys-empty { font-size: 12.5px; line-height: 1.5; color: var(--text); padding: 10px 12px; border: 1px dashed var(--panel-line-2); border-radius: 8px; }
+.mt-keys-table tr.editing td { border-bottom: 0; }
+.mt-keys-table tr.mt-keys-edit td { padding: 2px 8px 10px 0; }
+.mt-keys-edit .mt-keys-add-row input[type="password"] { flex: 1 1 260px; }
+.mt-keys-edit .mt-keys-note { margin-top: 4px; }
+.mt-keys-act .mt-btn.on { border-color: var(--accent, currentColor); }
+.mt-ln-keys-fold { display: flex; flex-direction: column; gap: 6px; }
+.mt-ln-keys-fold > summary { cursor: pointer; user-select: none; font-size: 13px; font-weight: 600; color: var(--text); }
+.mt-ln-keys-fold > summary .dim { font-weight: 400; }
 /* 설정 › 바깥 입구: 한 번 보이는 토큰, 범위 고르기, 최근 기록 */
 .mt-entry-token { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--panel-line-2); border-radius: 6px; }
 .mt-entry-token code { font-size: 12px; word-break: break-all; user-select: all; }

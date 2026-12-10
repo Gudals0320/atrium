@@ -1,7 +1,7 @@
 // P444: 판의 키 보관함 API(설정 › 키). 값은 받기만 하고 돌려주지 않는다(답·방송·판 기록에는 이름·있음·바꾼 날·쓰는 곳만).
 //   keys.list는 휴대폰도 읽을 수 있다(값이 없다). keys.set·keys.remove는 이 PC의 창만(pcOnly).
 //   판 기능(음성·잔액·중계기)은 boardKeyValue로 보관함 먼저, 없으면 판 백엔드의 환경 변수를 읽는다.
-import { BOARD_KEYS, validKeyName } from './key-vault.mjs';
+import { BOARD_KEYS, BOARD_KEY_USES, validKeyName } from './key-vault.mjs';
 import { KEY_HINTS, reservedKeyName } from './key-policy.mjs';
 const apiError = (code, message) => Object.assign(new Error(message), { code });
 
@@ -18,7 +18,7 @@ export function keysView(vault, launchers = [], env = process.env) {
   for (const b of BOARD_KEYS) if (!rows.has(b.name)) rows.set(b.name, { name: b.name, present: false, changedAt: null });
   const out = [...rows.values()].map((r) => ({
     ...r,
-    uses: BOARD_KEYS.filter((b) => b.name === r.name).map((b) => b.use),
+    uses: BOARD_KEY_USES.filter((b) => b.name === r.name).map((b) => b.use),
     launchers: launchers.filter((l) => Array.isArray(l.keys) && l.keys.includes(r.name)).map((l) => ({ id: l.id, name: l.name })),
     env: !r.present && !!(env[r.name] && String(env[r.name]).trim()),
   }));
