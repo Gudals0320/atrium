@@ -94,5 +94,6 @@ test('휴대폰 내 몫 시트: 글·여백을 줄이되 누를 것은 36px, 입
   assert.ok(tail.includes('.mt-dc-sheet .mt-ut-last > .mt-dc-answer, .mt-dc-sheet .mt-ut-last > .mt-ut-acts { display: contents; }'), '확인·결정: 미루기·무시를 마지막 동작 줄에');
   const dec = read('Decisions.jsx');
   assert.equal((dec.match(/mt-ut-last/g) || []).length >= 2, true, '확인·결정 두 곳');
-  assert.ok(dec.includes('function useMemoRow(') && tail.includes('.mt-ut-last.memo-row .mt-ut-ok'), '확인 카드가 한 줄에 안 들면 미루기·무시를 메모 줄에');
+  // 할 일 카드 합치기(2026-12-10): 확인 카드의 메모 칸·메모 줄은 걷었다(됐다·안 됐다는 보기 단추, 메모는 자유 답 칸)
+  assert.ok(!dec.includes('function useMemoRow(') && !tail.includes('memo-row'), '확인 메모 줄은 걷음');
 });

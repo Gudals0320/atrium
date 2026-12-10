@@ -13,7 +13,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const get = (o, k) => k.split('.').reduce((a, x) => (a == null ? a : a[x]), o);
 
 test('P357 종류 꼬리표: 모든 종류가 한 사전 열쇠(userTasks.kind)이고 두 사전에 있다. 휴대폰의 옛 말(kind_do 할 일)은 없다', () => {
-  for (const k of KINDS) { assert.equal(kindWord(k), `userTasks.kind.${k}`); assert.ok(get(ko, kindWord(k)), k); assert.ok(get(en, kindWord(k)), k); }
+  for (const k of KINDS) { assert.equal(kindWord(k), `userTasks.kind.${['do', 'check'].includes(k) ? 'decide' : k}`); assert.ok(get(ko, kindWord(k)), k); assert.ok(get(en, kindWord(k)), k); } // 할 일 카드 합치기(2026-12-10): 실행·확인은 결정 꼬리표
   assert.equal(kindWord('weird'), 'userTasks.kind.decide');
   assert.deepEqual([ko.userTasks.kind.decide, ko.userTasks.kind.do, ko.userTasks.kind.check, ko.userTasks.kind.later, ko.userTasks.kind.guard], ['결정', '실행', '확인', '나중에', '폭주']);
   assert.equal(ko.mobile.kind_do, undefined); assert.equal(en.mobile.kind_do, undefined);

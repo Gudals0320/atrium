@@ -67,12 +67,14 @@ import { ASK_QUESTION_MAX, ASK_OPTION_MAX, ASK_OPTIONS_MAX, ASK_WHY_MAX, ASK_OPE
 
 export const KINDS = ['decide', 'do', 'check', 'later']; // P292
 // P292: 답 모으기 줄 머리. P305: 할 일 → 실행(목록 이름 "할 일"과 겹쳐서). P420: 언어마다(ko [결정]·[실행]·[확인], en [Decision]·[Do]·[Check])
-const headsOf = (lang) => ({ decide: tx(lang, 'head.decide'), do: tx(lang, 'head.do'), check: tx(lang, 'head.check'), later: tx(lang, 'head.do') });
+// 할 일 카드 합치기(2026-12-10 사람: 결정·확인·실행을 하나로): 세션에 가는 답 줄 머리는 종류와 상관없이 [결정](en [Decision]) 하나다.
+//   [실행]·[확인] 머리(head.do·head.check)는 옛 줄을 알아보려고만 남긴다(REPLY_HEADS)
+const headsOf = (lang) => { const h = tx(lang, 'head.decide'); return { decide: h, do: h, check: h, later: h }; };
 export const HEADS = headsOf('ko');
 export const ANSWER_HEAD = HEADS.decide;
 const OLD_HEADS = ['[할 일]']; // P305 전의 머리(그 뒤에도 사람 글이 아니다)
 // P420: 사람 글이 아닌 답 줄 머리(두 말과 옛 머리). 세션 언어와 상관없이 모두 알아본다
-const REPLY_HEADS = [...new Set([...Object.values(headsOf('ko')), ...Object.values(headsOf('en')), ...OLD_HEADS])];
+const REPLY_HEADS = [...new Set(['ko', 'en'].flatMap((l) => ['head.decide', 'head.do', 'head.check'].map((k) => tx(l, k))).concat(OLD_HEADS))];
 // 저장 값(answered 카드의 answer): 판 언어와 상관없이 ko 낱말로 둔다(옛 줄과 같다). 세션에 보낼 때 answerText가 그 세션의 말로 바꾼다
 export const DID = tx('ko', 'word.did');
 export const CHECK_OK = tx('ko', 'word.ok');
@@ -194,9 +196,13 @@ export class Decisions {
     for (const d of this.store().heldAnswers()) {
       if (!this.b.sessions.has(d.sessionId)) continue;
       const a = String(d.answer ?? '');
-      const ck = d.kind === 'check' ? (a.startsWith(CHECK_FAIL) ? 'fail' : 'ok') : null;
+      // 할 일 카드 합치기: 확인·실행 카드에도 자유 답(decision.answer)이 온다. 됐다·안 됐다·했음 낱말이 아니면 답(answer)이다
+      const isW = (w) => a === w || a.startsWith(w + ': ');
+      const ck = d.kind === 'check' ? (isW(CHECK_FAIL) ? 'fail' : isW(CHECK_OK) ? 'ok' : null) : null;
+      const did = (d.kind === 'do' || d.kind === 'later') && a === DID;
+      const act = ck || (did ? 'did' : 'answer');
       const note = ck ? a.slice((ck === 'ok' ? CHECK_OK : CHECK_FAIL).length).replace(/^:\s*/, '') || null : null;
-      (m[d.sessionId] ||= []).push({ id: d.id, name: this.nameOf(d.sessionId, d.name), kind: d.kind, act: ck || (d.kind === 'decide' ? 'answer' : 'did'), question: d.question, answer: d.kind === 'decide' ? a : null, note });
+      (m[d.sessionId] ||= []).push({ id: d.id, name: this.nameOf(d.sessionId, d.name), kind: d.kind, act, question: d.question, answer: act === 'answer' ? a : null, note });
     }
     return m;
   }
@@ -381,9 +387,10 @@ export class Decisions {
   }
   viaOf(c) { return c && (c.remote || (c.auth && c.auth.device)) ? 'remote' : 'pc'; }
   // 답하기: 보기(option) 또는 한 줄 답(text). 세션에 보통 메시지(대기열)로 넣고 answered
+  // 할 일 카드 합치기(2026-12-10): 결정·실행·확인(띄워진 나중에 포함) 카드 모두 자유 답을 받는다. 판의 폭주·PC·레인 카드(guard)만 아니다
   answer(p = {}, c = null) {
     const d = this.card(p.id);
-    if (d.kind !== 'decide') throw apiError('wrong_kind', this.winT('win.notDecide'), { kind: d.kind });
+    if (!KINDS.includes(d.kind)) throw apiError('wrong_kind', this.winT('win.notDecide'), { kind: d.kind });
     if (this.claims && this.claims.has(d.id)) return this.claimedAnswer(d, String(p.answer ?? '').trim(), this.viaOf(c)); // P396: 판이 만든 예약 카드는 판이 받는다(세션에 [결정] 글을 넣지 않는다)
     const s = this.b.sessions.get(d.sessionId);
     if (!s) throw apiError('closed', this.winT('win.sessionClosed'));
@@ -398,7 +405,7 @@ export class Decisions {
     this.laneHuman(s.sessionId); // P504
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
     try { if (this.b.touch) this.b.touch(s); } catch {}
-    this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: d.options.includes(text), auto: d.auto, timing: tm.timing, timingBy: tm.by });
+    this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, option: d.options.includes(text), auto: d.auto, timing: tm.timing, timingBy: tm.by, ...(d.kind !== 'decide' ? { kind: d.kind } : {}) });
     const f = this.settle(s.sessionId);
     this.changed();
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;

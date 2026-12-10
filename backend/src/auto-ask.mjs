@@ -251,6 +251,7 @@ function findIn(text) {
     if (isChoice(q)) { // P312: 고르라는 질문에만 보기
       options = items.map(optionOf).filter(Boolean);
       if (options.length !== items.length || options.length < 2 || options.length > AUTO_OPTIONS_MAX || !sameShort(items)) options = [];
+      else options = markRec(options, items, q); // 할 일 카드 합치기(2026-12-10): 추천·권장이라 적힌 목록 줄 하나에 추천 꼬리
       if (!options.length) options = namedHeads(paras.flat(), plain(q)); // 굵은 보기 머리가 앞쪽에 있고 그 이름이 질문에 나온다
       if (!options.length) options = alternatives([...ctxLines, q].join(' ')); // 앞 문단의 두세 안 이름
       options = [...new Set(options)];
@@ -660,6 +661,15 @@ export function isOpenHead(line) {
   const p = noCode(plain(line)).replace(/[:：]\s*$/, '').trim();
   if (!p || p.length > 60) return false;
   return OPEN_HEAD_KO.test(p) || OPEN_HEAD_EN.test(p);
+}
+// 할 일 카드 합치기(2026-12-10 사람: 추천안이 보이면 단추로): 보기 목록 줄 가운데 추천·권장이라 적힌 것이 꼭 하나면 그 보기에 추천 꼬리(open.rec, 창은 작은 "추천" 표식)
+const REC_TAG = /[(（]\s*(?:\uAD8C\uC7A5|\uCD94\uCC9C|recommended|suggested)\s*[)）]/i; // 권장·추천(\u로 적음)
+const REC_TAIL = /\s*[(（]\s*(?:\uAD8C\uC7A5|\uCD94\uCC9C|recommended|suggested)\s*[)）]\s*$/i;
+function markRec(options, items, q) {
+  const hits = items.map((it, i) => (REC_TAG.test(it) || REC.test(plain(it)) ? i : -1)).filter((i) => i >= 0);
+  if (hits.length !== 1) return options.map((o) => o.replace(REC_TAIL, '').trim() || o);
+  const mark = cardT(HANGUL.test(plain(q)) ? 'ko' : 'en', 'open.rec');
+  return options.map((o, i) => { const s = o.replace(REC_TAIL, '').trim() || o; return i === hits[0] ? clipTo(s, AUTO_OPTION_MAX - mark.length) + mark : s; });
 }
 // 권장 글: 괄호 안이면 그것, 아니면 그 문장 → { text, core } | null
 function recOf(rest) {

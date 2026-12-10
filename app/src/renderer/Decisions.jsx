@@ -7,12 +7,13 @@
 // - 휴대폰: 세션 맵 위 알약 줄(PhoneDecisionPill). 누르면 같은 목록을 아래 시트로. 세션 이름을 누르면 그 세션 화면.
 // - P292: 사용자 몫. 카드마다 작은 종류 표를 단다. P305: 알약 이름은 "할 일 n"(en "To do n"), 종류는 결정·실행·확인·나중에(en Decide·Action·Check·Later).
 //   할 일: 명령(고정폭, 명령마다 복사 단추) + 했음·미루기·무시. 확인: 됐다/안 됐다 + 한 줄 메모·미루기·무시. 결정: 지금 그대로 + 미루기.
+//   할 일 카드 합치기(2026-12-10): 결정·실행·확인은 꼬리표 "결정" 하나와 한 몸통(AnswerBody: 보기 단추 + 늘 자유 답 칸, 확인 메모 칸은 걷음)이다.
 //   미루기는 1시간·내일 아침·날짜 고르기. 미룬 카드와 나중에 카드는 목록 끝 "나중 n"(접힘, 때·조건 보임)에 있고 꺼내기·무시.
 //   알약·표식의 수는 지금 목록(나중 줄 뺌)만 센다(종류 구별 없이).
 // - P295: 보내는 때. 답하면 세션에 무언가 가는 카드(결정·확인·--tell 할 일)의 머리에 작은 표시 "바로 감" | "다음 메시지와"(누르면 바뀜, 답할 때 판에 넘김).
 //   다음 글에 실려 갈 답(riding)은 "@이름: 다음 메시지와 함께 갈 답 n · 지금 보내기" 줄로, 그 세션의 카드가 없어도 목록 맨 위에 보인다.
 //   세션 카드·맵 카드 표식 옆에 "실어 보낼 답 n"(RideMark).
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { GuardBody } from './Guard.jsx'; // P341: 폭주 카드
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드
 import { useStore, getState, setMissionOpen, toast, openPlanBoard, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, undoDecision, wsName } from './store.js';
@@ -21,7 +22,7 @@ import { ago } from './lib/labels.js';
 import { usePlanCards, PlanCardRow, PlanMoreLine } from './Plan.jsx'; // P306: 목표 레인의 가상 "실행" 카드
 import { planCountFor, planCards } from './lib/plans.js';
 import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누르면 맵을 닫고 한 번에
-import { answerReady, allAuto, activeCards, laterCards, actionOf, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldTotal, kindWord, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
+import { answerReady, allAuto, activeCards, laterCards, choicesOf, kindClass, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldTotal, kindWord, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
 import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
 
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
@@ -100,7 +101,7 @@ function CardHead({ d, onGo, now, t, timing = null, onTiming = null }) {
         : isPcCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-pc" title={t('p392.pcTitle')}>{t('p392.pc')}</span> /* P392: 판 세션이 아니라 가기 단추가 없다 */
         : <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>}
       {d.workspaceKey ? <span className="mt-chip-ws">{wsName(d.workspaceKey)}</span> : null}
-      <span className={`mt-ut-kind k-${d.kind}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision-kind" data-kind={d.kind}>{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다. P502: 레인 카드도 */}
+      <span className={`mt-ut-kind k-${kindClass(d.kind)}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision-kind" data-kind={d.kind}>{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다. P502: 레인 카드도 */}
       {d.auto ? <span className="mt-dc-auto" data-role="decision-auto" title={t('autoDecisions.tagTitle')}>{t('autoDecisions.tag')}</span> : null}
       {d.tell ? <span className="mt-ut-tell" data-role="decision-tell" title={t('userTasks.tellTitle')}>{t('userTasks.tell')}</span> : null}
       {onTiming && sendsAnswer(d) ? <TimingTag d={d} timing={timing} onTiming={onTiming} t={t} /> : null}
@@ -179,88 +180,60 @@ function IgnoreBtn({ d, t, busy, setBusy, onEnd = null }) {
   return <button type="button" className="mt-btn small ghost" data-action="decision-ignore" title={t('decisions.ignoreTitle')} disabled={busy} onClick={ignore}>{t('decisions.ignore')}</button>;
 }
 
-function DecideBody({ d, t, busy, setBusy, timing = null, onEnd = null }) {
+// 할 일 카드 합치기(2026-12-10 사람: "결정·확인·실행 세 종류를 그냥 하나로", "추천안·결정 등 제안처럼 보이는 것은 단추로, 기본으로 사람의 자율 응답을 늘"):
+//   결정·실행·확인 카드는 한 몸통이다. 보기 단추들(lib/decisions.js choicesOf: 결정은 카드 보기, 확인은 됐다·안 됐다, 실행은 했음) + 늘 보이는 자유 답 칸 + 미루기·무시.
+//   어느 보기도 primary로 앞세우지 않는다(추천 보기는 작은 "추천" 표식만). 자유 답은 종류와 상관없이 decision.answer로 세션에 "[결정] <질문> → <답>"이 된다.
+//   보기 단추와 글이 아무리 길어도 목록 폭을 넘지 않는다(줄바꿈, styles.css .mt-dc-opt).
+function AnswerBody({ d, t, busy, setBusy, timing = null, onEnd = null }) {
   const say = useSay();
   const [text, setText] = useState('');
   const name = nameOf(d);
-  const send = async (answer) => {
-    if (busy || !answerReady(answer)) return;
+  const fail = (e) => { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); };
+  const sentSay = (r, long, short) => say(r && r.riding ? t('riding.toast', { name, n: r.waiting || 1 }) : r && r.held ? t('autoDecisions.heldToast', { name, n: r.waiting || 1 }) : long, r && r.held ? t('userTasks.s.held', { n: r.waiting || 1 }) : short);
+  const answer = async (value) => {
+    if (busy || !answerReady(value)) return;
     setBusy(true);
-    try { const r = await answerDecision(d.id, answer.trim(), timing); if (onEnd) onEnd({ act: 'answer', answer: answer.trim(), undo: !!(r && r.undo), sends: true }); say(r && r.riding ? t('riding.toast', { name, n: r.waiting || 1 }) : r && r.held ? t('autoDecisions.heldToast', { name, n: r.waiting || 1 }) : t('decisions.sent', { name }), r && r.held ? t('userTasks.s.held', { n: r.waiting || 1 }) : t('userTasks.s.sent')); }
-    catch (e) { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); }
+    try { const r = await answerDecision(d.id, value.trim(), timing); if (onEnd) onEnd({ act: 'answer', answer: value.trim(), undo: !!(r && r.undo), sends: true }); sentSay(r, t('decisions.sent', { name }), t('userTasks.s.sent')); }
+    catch (e) { fail(e); }
   };
+  const check = async (ok) => {
+    if (busy) return;
+    setBusy(true);
+    try { const r = await checkDecision(d.id, ok, '', timing); if (onEnd) onEnd({ act: ok ? 'ok' : 'fail', answer: null, undo: !!(r && r.undo), sends: true }); sentSay(r, t('userTasks.checkSent', { name }), t('userTasks.s.checkSent')); }
+    catch (e) { fail(e); }
+  };
+  const did = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { const r = await doneDecision(d.id, d.tell ? timing : null); if (onEnd) onEnd({ act: 'did', undo: !!(r && r.undo), sends: !!(r && r.sent) }); if (r && r.sent) sentSay(r, t('userTasks.didSent', { name }), t('userTasks.s.didSent')); else say(t('userTasks.didToast', { name }), t('userTasks.s.did')); }
+    catch (e) { fail(e); }
+  };
+  const ACT = { answer: 'decision-option', did: 'todo-done', ok: 'check-ok', fail: 'check-fail' };
+  const LABEL = { did: 'userTasks.did', ok: 'userTasks.ok', fail: 'userTasks.fail' };
+  const press = (c) => (c.act === 'answer' ? answer(c.value) : c.act === 'did' ? did() : check(c.act === 'ok'));
+  const choices = choicesOf(d);
   return (
     <>
-      {d.options.length > 0 && (
-        <div className="mt-dc-opts">
-          {d.options.map((o) => <button key={o} type="button" className="mt-btn small mt-dc-opt" data-action="decision-option" data-option={o} disabled={busy} onClick={() => send(o)}>{o}</button>)}
+      {choices.length > 0 && (
+        <div className="mt-dc-opts" data-role="decision-options">
+          {choices.map((c) => (
+            <button key={c.key} type="button" className={`mt-btn small mt-dc-opt${c.act === 'fail' ? ' mt-ut-fail' : ''}${c.rec ? ' rec' : ''}`} data-action={ACT[c.act]} data-option={c.act === 'answer' ? c.value : undefined} data-rec={c.rec ? '1' : undefined}
+              title={c.act === 'did' ? t('userTasks.didTitle') : c.text || undefined} disabled={busy} onClick={() => press(c)}>
+              <span className="mt-dc-opt-text">{c.text != null ? c.text : t(LABEL[c.act])}</span>
+              {c.rec ? <span className="mt-dc-rec" data-role="decision-rec" title={t('userTasks.recTitle')}>{t('userTasks.rec')}</span> : null}
+            </button>
+          ))}
         </div>
       )}
       {/* P294: 마지막 동작 줄. PC는 두 줄 그대로, 휴대폰 시트는 답 칸 줄에 미루기·무시를 붙인다(styles.css .mt-ut-last) */}
       <div className="mt-ut-last">
-      <form className="mt-dc-answer" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+      <form className="mt-dc-answer" onSubmit={(e) => { e.preventDefault(); answer(text); }}>
         <input type="text" className="mt-dc-input" data-field="decision-text" value={text} maxLength={2000} placeholder={t('decisions.placeholder')} disabled={busy} onChange={(e) => setText(e.target.value)} onKeyDown={stop} />
         <button type="submit" className="mt-btn small primary" data-action="decision-send" disabled={busy || !answerReady(text)}>{t('decisions.send')}</button>
       </form>
       <div className="mt-ut-acts"><Snooze d={d} t={t} busy={busy} setBusy={setBusy} /><IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} onEnd={onEnd} /></div>
       </div>
     </>
-  );
-}
-
-function DoBody({ d, t, busy, setBusy, timing = null, onEnd = null }) {
-  const say = useSay();
-  const name = nameOf(d);
-  const did = async () => {
-    setBusy(true);
-    try { const r = await doneDecision(d.id, d.tell ? timing : null); if (onEnd) onEnd({ act: 'did', undo: !!(r && r.undo), sends: !!(r && r.sent) }); say(r && r.sent ? (r.riding ? t('riding.toast', { name, n: r.waiting || 1 }) : r.held ? t('autoDecisions.heldToast', { name, n: r.waiting || 1 }) : t('userTasks.didSent', { name })) : t('userTasks.didToast', { name }), r && r.sent ? (r.held ? t('userTasks.s.held', { n: r.waiting || 1 }) : t('userTasks.s.didSent')) : t('userTasks.s.did')); }
-    catch (e) { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); }
-  };
-  return (
-    <div className="mt-ut-acts">
-      <button type="button" className="mt-btn small primary" data-action="todo-done" title={t('userTasks.didTitle')} disabled={busy} onClick={did}>{t('userTasks.did')}</button>
-      <Snooze d={d} t={t} busy={busy} setBusy={setBusy} />
-      <IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} onEnd={onEnd} />
-    </div>
-  );
-}
-
-// P294: 휴대폰 시트의 확인 카드. 메모 칸(110px 이상)·됐다·안 됐다·미루기·무시가 한 줄에 들면 그대로, 안 들면 미루기·무시를 메모 줄에 두고
-// 됐다·안 됐다를 다음 줄로 내린다(단추 폭은 순서와 상관없으니 그대로 더해 잰다). PC 목록에서는 재지 않는다
-function useMemoRow(ref) {
-  const [memoRow, setMemoRow] = useState(false);
-  useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box || !box.closest('.mt-dc-sheet') || typeof ResizeObserver === 'undefined') return undefined;
-    const fit = () => { const btns = [...box.querySelectorAll('.mt-btn')]; const need = 110 + btns.reduce((s, b) => s + b.getBoundingClientRect().width + 4, 0); setMemoRow(need > box.clientWidth); };
-    fit();
-    const ro = new ResizeObserver(fit); ro.observe(box);
-    return () => ro.disconnect();
-  }, [ref]);
-  return memoRow;
-}
-
-function CheckBody({ d, t, busy, setBusy, timing = null, onEnd = null }) {
-  const say = useSay();
-  const last = useRef(null);
-  const memoRow = useMemoRow(last);
-  const [note, setNote] = useState('');
-  const name = nameOf(d);
-  const send = async (ok) => {
-    if (busy) return;
-    setBusy(true);
-    try { const r = await checkDecision(d.id, ok, note.trim(), timing); if (onEnd) onEnd({ act: ok ? 'ok' : 'fail', answer: note.trim() || null, undo: !!(r && r.undo), sends: true }); say(r && r.riding ? t('riding.toast', { name, n: r.waiting || 1 }) : r && r.held ? t('autoDecisions.heldToast', { name, n: r.waiting || 1 }) : t('userTasks.checkSent', { name }), r && r.held ? t('userTasks.s.held', { n: r.waiting || 1 }) : t('userTasks.s.checkSent')); }
-    catch (e) { say(t('decisions.fail', { error: errText(e) }), t('decisions.fail', { error: errText(e) }), 'error'); setBusy(false); }
-  };
-  return (
-    <div ref={last} className={`mt-ut-last${memoRow ? ' memo-row' : ''}`} data-memo-row={memoRow ? '1' : undefined}>{/* P294: 휴대폰 시트는 됐다·안 됐다 뒤에 미루기·무시(들면 한 줄, 안 들면 메모 줄에) */}
-      <div className="mt-dc-answer mt-ut-check">
-        <input type="text" className="mt-dc-input" data-field="check-note" value={note} maxLength={300} placeholder={t('userTasks.notePh')} disabled={busy} onChange={(e) => setNote(e.target.value)} onKeyDown={stop} />
-        <button type="button" className="mt-btn small primary mt-ut-ok" data-action="check-ok" disabled={busy} onClick={() => send(true)}>{t('userTasks.ok')}</button>
-        <button type="button" className="mt-btn small mt-ut-fail" data-action="check-fail" disabled={busy} onClick={() => send(false)}>{t('userTasks.fail')}</button>
-      </div>
-      <div className="mt-ut-acts"><Snooze d={d} t={t} busy={busy} setBusy={setBusy} /><IgnoreBtn d={d} t={t} busy={busy} setBusy={setBusy} onEnd={onEnd} /></div>
-    </div>
   );
 }
 
@@ -282,20 +255,19 @@ function LaneBody({ d, t, busy, setBusy, onEnd = null }) {
 export function DecisionRow({ d, onGo, now, t }) { // P331: 세션 맵 미니 창(MapTodo.jsx)도 같은 카드를 쓴다
   const [busy, setBusy] = useState(false);
   const [timing, setTiming] = useState(null); // P295: 사람이 바꾼 보내는 때(답할 때 넘긴다)
-  const act = actionOf(d);
   // P438: 세션 맵 미니 창은 카드를 누르면(touch) 판의 답이 올 때까지 창을 닫지 않고, 끝나면(end) 곧바로 판단한다. P439: 자리표(높이 재기)는 걷었다
   const gone = useContext(GoneCtx);
   const box = useRef(null);
   const note = () => { if (gone && gone.touch) gone.touch(d.id); };
   const onEnd = gone && gone.end ? (info) => gone.end({ d, ...info }) : null;
   return (
-    <div ref={box} onPointerDownCapture={note} onKeyDownCapture={note} className={`mt-dc-row k-${d.kind}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined}>
+    <div ref={box} onPointerDownCapture={note} onKeyDownCapture={note} className={`mt-dc-row k-${kindClass(d.kind)}${d.auto ? ' auto' : ''}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision" data-id={d.id} data-session={d.sessionId} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-auto={d.auto ? '1' : undefined}>
       <CardHead d={d} onGo={onGo} now={now} t={t} timing={timing} onTiming={setTiming} />
       <div className="mt-dc-q" data-role="decision-question">{isLaneCard(d) ? laneQ(d, t) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question}</div>{/* P341: 폭주 카드는 창 언어의 머리 + 몸통(지금 값) */}
       {d.why ? <div className="mt-dc-why" data-role="decision-why">{d.why}</div> : null}
       {d.kind === 'later' && d.later ? <div className="mt-ut-when-line" data-role="decision-later">{t('userTasks.laterWas', { text: d.later })}</div> : null}
       <Cmds d={d} t={t} />
-      {isLaneCard(d) ? <LaneBody d={d} t={t} busy={busy} setBusy={setBusy} onEnd={onEnd} /> : d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : act === 'decide' ? <DecideBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} onEnd={onEnd} /> : act === 'check' ? <CheckBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} onEnd={onEnd} /> : <DoBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} onEnd={onEnd} />}
+      {isLaneCard(d) ? <LaneBody d={d} t={t} busy={busy} setBusy={setBusy} onEnd={onEnd} /> : d.kind === 'guard' ? <GuardBody d={d} t={t} onGo={onGo} /> : <AnswerBody d={d} t={t} busy={busy} setBusy={setBusy} timing={timing} onEnd={onEnd} />}
     </div>
   );
 }

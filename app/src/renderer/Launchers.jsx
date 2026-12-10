@@ -17,7 +17,7 @@ import { orchApplies, launcherOrchestrates, orchBody, launcherFallback, fallback
 import { UsageLeft } from './Usage.jsx'; // P211: 하네스 이름 옆 그 구독의 남은 양
 import { ApiKeyPanel, SdkTag } from './AuthRelay.jsx'; // P359: 키 칸(P366: SDK 키, SDK 런처 바로 아래). P363: SDK 표시
 import { isSdkLauncher, isUnusableLauncher, splitLaunchers } from './lib/auth-relay.js'; // P373: 부가 연결 절
-import { keyChoices, toggleKey } from './lib/vault-keys.js'; // P444: 넣을 키
+import { keyChoices, toggleKey, injectFold } from './lib/vault-keys.js'; // P444: 넣을 키. keys-ux: 고급 아래 접힘
 
 const MODES = PERMISSION_MODES;
 
@@ -246,7 +246,6 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
         {/* P296: 자체 오케스트레이션(켜면 하위 세션 만들기·관계 바꾸기가 없고, 하위면 부모하고만 말한다) */}
         {orchApplies(d.harness, d) && <label className="mt-ln-f wide mt-ln-orch" data-role="launcher-orch"><span>{t('orch.field')}</span><span className="mt-ln-orch-row"><input type="checkbox" data-field="launcher-orchestrates" checked={launcherOrchestrates(harnesses, d)} onChange={(e) => set('orchestrates', e.target.checked)} /><span className="mt-ln-orch-note">{t('orch.fieldNote')}</span></span></label>}
         {orchApplies(d.harness, d) && launcherOrchestrates(harnesses, d) && <label className="mt-ln-f wide mt-ln-orch" data-role="launcher-orch-fallback"><span /><span className="mt-ln-orch-row"><input type="checkbox" data-field="launcher-reportFallback" checked={launcherFallback(harnesses, d)} onChange={(e) => set('reportFallback', fallbackValue(harnesses, orchHarness(d), e.target.checked))} /><span className="mt-ln-orch-note">{t('orch.fallback')}</span></span></label>}
-        {kv && <InjectKeys view={kv} chosen={d.keys || []} harness={kh ?? d.harness} onChange={(v) => set('keys', v)} />}
         <div className="mt-set-sub wide">{t('launchers.advanced')}</div>
         <label className="mt-ln-f"><span>{t('launchers.icon')}</span>
           <select data-field="launcher-icon" value={d.icon} onChange={(e) => set('icon', e.target.value)}>
@@ -256,6 +255,7 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
         </label>
         <span />
         {has('env') && <label className="mt-ln-f wide"><span>{t('launchers.env')}</span><textarea className="mono" rows={2} data-field="launcher-env" value={d.envText} onChange={(e) => set('envText', e.target.value)} placeholder="NAME=value" /></label>}
+        {kv && <InjectKeys view={kv} chosen={d.keys || []} harness={kh ?? d.harness} onChange={(v) => set('keys', v)} />}
       </div>
       {has('env') && <div className={`mt-ln-secret${secrets.length ? ' warn' : ''}`} data-role="launcher-secret">{secrets.length ? t('launchers.secretWarn', { names: secrets.join(', ') }) : t('launchers.secretNote')}</div>}
       <div className={`mt-ln-preview mono${pv && pv.error ? ' bad' : ''}`} data-role="launcher-form-preview">
@@ -290,22 +290,31 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
 }
 
 // P444: 넣을 키(보관함에 있는 이름만 고른다). 막힌 이름은 고를 수 없고(이미 골랐으면 풀 수만 있다), 경고 이름은 고를 수 있고 까닭을 한 줄로 보인다
+// keys-ux: 보관함에 키가 없고 고른 키도 없으면 칸을 숨긴다. 있으면 고급 아래 접힘(이미 고른 키가 있으면 펼친 채)
 function InjectKeys({ view, chosen, harness, onChange }) {
   const t = useT();
+  const fold = injectFold(view.keys, chosen);
+  const [open, setOpen] = useState(fold === 'open');
+  if (fold === 'hidden') return null;
   const rows = keyChoices(view.keys, chosen, view.hints, harness);
   const notes = rows.filter((r) => r.why && r.chosen); // #1070: 막지 않고, 고른 이름에만 한 줄 안내
+  const picked = rows.filter((r) => r.chosen).length;
   return (
-    <div className="mt-ln-f wide mt-ln-keys" data-role="launcher-keys"><span>{t('p444.launcherKeys')}</span>
-      <div className="mt-ln-keys-body">
-        {rows.length ? <div className="mt-ln-keys-list">{rows.map((r) => (
-          <label key={r.name} className={`mt-ln-key${r.why ? ' hint' : ''}${r.present ? '' : ' missing'}`} data-key={r.name} data-hint={r.why || ''} title={r.why ? t(`p444.why_${r.why}`) : r.present ? '' : t('p444.missingKey')}>
-            <input type="checkbox" data-field="launcher-key" checked={r.chosen} onChange={(e) => onChange(toggleKey(chosen, r.name, e.target.checked))} />
-            <span className="mono">{r.name}</span>{!r.present && <span className="dim"> · {t('p444.missingKey')}</span>}
-          </label>))}</div> : <span className="mt-ln-orch-note" data-role="launcher-keys-none">{t('p444.launcherKeysNone')}</span>}
-        {notes.map((r) => <div key={r.name} className="mt-ln-secret warn" data-role="launcher-key-hint" data-key={r.name}>{t('p444.warn', { name: r.name, why: t(`p444.why_${r.why}`) })}</div>)}
-        <span className="mt-ln-orch-note">{t('p444.launcherKeysNote')}</span>
+    <details className="mt-ln-keys-fold wide" data-role="launcher-keys-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary data-action="launcher-keys-toggle">{t('p444.launcherKeys')}<span className="dim">{picked ? t('p444.launcherKeysPicked', { n: picked }) : t('p444.launcherKeysNoPick')}</span></summary>
+      <div className="mt-ln-f wide mt-ln-keys" data-role="launcher-keys"><span />
+        <div className="mt-ln-keys-body">
+          <span className="mt-ln-orch-note" data-role="launcher-keys-note">{t('p444.launcherKeysNote')}</span>
+          <div className="mt-ln-keys-list">{rows.map((r) => (
+            <label key={r.name} className={`mt-ln-key${r.why ? ' hint' : ''}${r.present ? '' : ' missing'}`} data-key={r.name} data-hint={r.why || ''} title={r.why ? t(`p444.why_${r.why}`) : r.present ? '' : t('p444.missingKey')}>
+              <input type="checkbox" data-field="launcher-key" checked={r.chosen} onChange={(e) => onChange(toggleKey(chosen, r.name, e.target.checked))} />
+              <span className="mono">{r.name}</span>{!r.present && <span className="dim"> · {t('p444.missingKey')}</span>}
+            </label>))}</div>
+          {notes.map((r) => <div key={r.name} className="mt-ln-secret warn" data-role="launcher-key-hint" data-key={r.name}>{t('p444.warn', { name: r.name, why: t(`p444.why_${r.why}`) })}</div>)}
+          <span className="mt-ln-orch-note">{t('p444.launcherKeysSafe')}</span>
+        </div>
       </div>
-    </div>
+    </details>
   );
 }
 

@@ -7,7 +7,7 @@
 export const TEXTS = {
   en: {
     'head.decide': '[Decision]',
-    'head.do': '[Do]',
+    'head.do': '[Do]', // 할 일 카드 합치기(2026-12-10): 보내는 머리는 head.decide 하나. head.do·head.check는 옛 답 줄을 알아보는 데만 쓴다
     'head.check': '[Check]',
     'word.did': 'done',
     'word.ok': 'works',
@@ -42,7 +42,7 @@ export const TEXTS = {
     'win.notFound': ({ id }) => `Decision card not found: ${id}`,
     'win.alreadyClosed': 'This decision card is already closed.',
     'win.cardClosed': 'This card is already closed.',
-    'win.notDecide': "Not a decision card (a do card is answered with Done, a check card with Works / Doesn't work).",
+    'win.notDecide': 'This card cannot be answered (a board card is cleared with Ignore).',
     'win.notDo': 'Not a do card.',
     'win.notCheck': 'Not a check card.',
     'win.sessionClosed': 'That session is closed.',
@@ -63,7 +63,7 @@ export const TEXTS = {
   },
   ko: {
     'head.decide': '[결정]',
-    'head.do': '[실행]',
+    'head.do': '[실행]', // 옛 답 줄 알아보기 전용(위 en 줄 참고)
     'head.check': '[확인]',
     'word.did': '했음',
     'word.ok': '됐다',
@@ -98,7 +98,7 @@ export const TEXTS = {
     'win.notFound': ({ id }) => `결정 카드를 찾을 수 없습니다: ${id}`,
     'win.alreadyClosed': '이미 끝난 결정 카드입니다.',
     'win.cardClosed': '이미 끝난 카드입니다.',
-    'win.notDecide': '결정 카드가 아닙니다(실행은 했음, 확인은 됐다·안 됐다).',
+    'win.notDecide': '답할 수 없는 카드입니다(판 카드는 무시로 치웁니다).',
     'win.notDo': '실행 카드가 아닙니다.',
     'win.notCheck': '확인 카드가 아닙니다.',
     'win.sessionClosed': '그 세션은 닫혔습니다.',

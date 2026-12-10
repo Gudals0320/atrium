@@ -60,7 +60,7 @@ test('겹친 카드 크기 상한: 터미널 칸의 절반, 넘으면 카드 안
   assert.match(css, /\.mt-ms-over \.mt-mp-btn \{[^}]*min-height: 32px;[^}]*font-size: 0\.8125rem;/, '단추 13px');
   assert.match(css, /html\.mt-mp-on \{ font-size: calc\(16px \* var\(--mp-fs, 1\)\); \}/, 'rem은 글자 크기 설정(A−/A+)을 따른다');
   assert.ok(shortChoice('범위를 고친 뒤 진행하고 결과를 보고', OVERLAY_CHOICE_CHARS).length <= OVERLAY_CHOICE_CHARS);
-  assert.match(src('MobileApp.jsx'), /compact \? shortChoice\(o, OVERLAY_CHOICE_CHARS\) : o/);
+  assert.match(src('MobileApp.jsx'), /compact \? shortChoice\(c\.text, OVERLAY_CHOICE_CHARS\) : c\.text/);
 });
 
 test('홈 화면 앱 아래 잘림: 키보드가 닫혀 있으면 창·보이는 높이·위치가 어떻게 오든 화면 높이', () => {
