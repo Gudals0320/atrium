@@ -219,6 +219,7 @@ test('보내기: 셸은 not_agent, 머리 [입구 이름], 분당 상한 rate_li
     const r = (await c.call('session.send', { session: 'a2', text: 'hello', ref: 'r-1' })).result;
     assert.deepEqual([r.sessionId, r.name, r.ref, r.mode, r.status], ['a2', 'a2', 'r-1', 'queue', 'queued']);
     assert.equal(sends[0].body, '[e1] hello');
+    assert.deepEqual([sv.es.viaOf('a2').name, sv.es.viaOf('a2').id], ['e1', en.get('e1').id], '카드 표식·자동 카드 빼기가 쓰는 입구 기록(판 DB)');
     assert.deepEqual([sends[0].o.via, sends[0].o.entryId, sends[0].o.ref, sends[0].o.shown, sends[0].o.steer], ['e1', en.get('e1').id, 'r-1', 'hello', false]);
     await c2.call('session.send', { session: 'a1', text: 'plain', mode: 'steer' });
     assert.equal(sends[1].body, 'plain', '머리 끔이면 글 그대로');

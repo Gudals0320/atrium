@@ -684,12 +684,17 @@ export class Decisions {
     try { const f = this.b.features; if (f && f.settings) return f.settings.get().autoDecisions !== false; } catch {}
     return true;
   }
-  // 자동 카드를 만들 수 있는 세션인가: 셸이 아니고, 일 상위가 없다
-  autoEligible(s) {
-    if (!s || (s.kind || 'claude') === 'shell') return false;
-    if (this.workParent(s)) return false;
-    return true;
+  // 자동 카드를 만들 수 없는 까닭 → null | shell | sub(일 상위가 있음) | entry(바깥 입구가 글을 넣은 세션: 그 바깥 프로그램이 일 상위 노릇을 한다)
+  autoSkipWhy(s) {
+    if (!s || (s.kind || 'claude') === 'shell') return 'shell';
+    if (this.workParent(s)) return 'sub';
+    if (this.entryVia(s)) return 'entry';
+    return null;
   }
+  // 자동 카드를 만들 수 있는 세션인가: 셸이 아니고, 일 상위가 없고, 바깥 입구가 다루지 않는다
+  autoEligible(s) { return !this.autoSkipWhy(s); }
+  // 이 세션에 글을 넣은, 아직 있는 바깥 입구(끈 입구 포함, 지운 입구는 아님) | null
+  entryVia(s) { try { const en = this.b.entries; return en && typeof en.viaOf === 'function' ? en.viaOf(s.sessionId) : null; } catch { return null; } }
   // 상태가 바뀔 때(bus 'session'). working → ready만 턴 끝으로 본다(오류·응답 필요·압축만 한 턴은 아니다)
   onSession(s, sum) {
     if ((s.kind || 'claude') === 'shell') return;
@@ -703,13 +708,16 @@ export class Decisions {
     this.turnEnded(s);
   }
   turnEnded(s) {
-    if (!this.autoOn() || !this.autoEligible(s)) return;
+    if (!this.autoOn()) return;
+    const skip = this.autoSkipWhy(s);
+    if (skip && skip !== 'entry') return; // 셸·하위 세션은 턴 끝을 보지 않는다. 바깥 입구 세션은 답이 있는 턴 끝에 decision_skip entry만 남긴다
     const rt = s.rt; const sid = s.sessionId;
     const since = (rt.turn && rt.turn.startedAt) || (rt.lastWork && rt.lastWork.since) || 0;
     const run = () => {
       this.clearPending(sid);
       if (!this.b.sessions.has(sid)) return;
       if (!since || (rt.lastAnswerAt || 0) < since) return; // 이 턴의 답이 없다
+      if (this.autoSkipWhy(s) === 'entry') { this.skipped(sid, 'entry', { turn: true }); return; } // 바깥 입구 세션: 할 일 정리 봇에 묻지 않고 규칙 카드도 만들지 않는다(스스로 남긴 카드·응답 필요·폭주 카드는 그대로)
       try { this.autoTurn(s, rt.lastAnswer, since); } catch (e) { this.b.log('decision auto error', e && e.stack); } // P316: 할 일 정리 → 규칙
     };
     if (!this.b.hooked(s) && (rt.lastAnswerAt || 0) < since) {

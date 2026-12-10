@@ -8,6 +8,8 @@ import { GROUPS, LIMITS, entryError } from './entry-contract.mjs';
 
 export const ENTRIES_META = 'entries';
 export const ENTRY_LOG_META = 'entryLog';
+export const ENTRY_VIA_META = 'entryVia'; // sessionId → { id: 입구 ID, at }: 바깥 입구가 마지막으로 글을 넣은 세션(카드 표식, 자동 카드 빼기)
+export const VIA_KEEP = 2000;
 export const LOG_KEEP = 50;
 export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 export const TOKEN_PREFIX = 'ate_';
@@ -41,6 +43,8 @@ export class Entries {
     const saved = store.getMeta(ENTRY_LOG_META) || {};
     this.logs = new Map(this.list.map((e) => [e.id, Array.isArray(saved[e.id]) ? saved[e.id].slice(-LOG_KEEP) : []]));
     this.sends = new Map(); // id → [보낸 시각…] 지난 1분
+    const via = store.getMeta(ENTRY_VIA_META);
+    this.via = new Map(via && typeof via === 'object' ? Object.entries(via).filter(([, v]) => v && v.id) : []); // 판 DB meta에 남겨 백엔드를 다시 켜도 잇는다
     this.logTimer = null;
   }
   save() { this.store.setMeta(ENTRIES_META, this.list); }
@@ -101,7 +105,8 @@ export class Entries {
     const e = this.need(ref);
     this.list = this.list.filter((x) => x !== e);
     this.logs.delete(e.id); this.sends.delete(e.id);
-    this.save(); this.saveLogs();
+    let dropped = false; for (const [sid, v] of this.via) if (v.id === e.id) { this.via.delete(sid); dropped = true; } // 입구를 지우면 그 세션들은 다시 자동 카드 대상이다
+    this.save(); this.saveLogs(); if (dropped) this.saveVia();
     this.removeTokenFile(e);
     this.onChange('deleted', e);
     return { deleted: e.name };
@@ -129,6 +134,21 @@ export class Entries {
     e.lastUsedAt = what === 'admin' ? e.lastUsedAt : this.now();
     if (!this.logTimer) { this.logTimer = setTimeout(() => { this.logTimer = null; this.saveLogs(); }, 2000); if (this.logTimer.unref) this.logTimer.unref(); }
   }
+  // 입구가 이 세션에 글을 넣었다(session.send). 끄기만 한 입구는 그대로 남긴다
+  markVia(sessionId, e) {
+    if (!sessionId || !e) return;
+    this.via.delete(sessionId); this.via.set(sessionId, { id: e.id, at: this.now() }); // 넣은 순서 = 오래된 순
+    if (this.via.size > VIA_KEEP) for (const k of this.via.keys()) { if (this.via.size <= VIA_KEEP) break; this.via.delete(k); }
+    this.saveVia();
+  }
+  // 이 세션에 마지막으로 글을 넣은, 아직 있는 입구 → { id, name, at } | null(입구를 지웠으면 null)
+  viaOf(sessionId) {
+    const v = this.via.get(sessionId);
+    if (!v) return null;
+    const e = this.list.find((x) => x.id === v.id);
+    return e ? { id: e.id, name: e.name, at: v.at } : null;
+  }
+  saveVia() { try { this.store.setMeta(ENTRY_VIA_META, Object.fromEntries(this.via)); } catch {} }
   saveLogs() { try { this.store.setMeta(ENTRY_LOG_META, Object.fromEntries([...this.logs].map(([k, v]) => [k, v.slice(-LOG_KEEP)]))); } catch {} }
   stop() { if (this.logTimer) { clearTimeout(this.logTimer); this.logTimer = null; this.saveLogs(); } }
 }

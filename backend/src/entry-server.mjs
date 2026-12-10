@@ -66,7 +66,6 @@ export class EntryServer {
     this.track = new Map(); // sessionId → { state, wait, turnKey, msgSize }
     this.sent = new Map(); // deliveryId → { entryId, ref, sessionId, status, sentAt, confirmedAt, rode }
     this.msgTimers = new Map();
-    this.via = new Map(); // sessionId → { name, at }: 마지막으로 글을 넣은 입구(판 카드 표식)
     this.wss.on('connection', (ws, req, entry) => this.open(ws, entry));
   }
 
@@ -95,7 +94,7 @@ export class EntryServer {
   }
   send(c, o) { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(o)); }
   entryOf(c) { const e = this.entries.get(c.entryId); return e && e.enabled ? e : null; }
-  viaOf(sessionId) { return this.via.get(sessionId) || null; }
+  viaOf(sessionId) { return this.entries.viaOf(sessionId); } // 마지막으로 글을 넣은 입구(판 DB에 남음, entries.mjs)
   connected(entryId) { let n = 0; for (const c of this.conns) if (c.entryId === entryId) n++; return n; }
   // 입구를 끄거나 지우거나 새 토큰을 받으면 그 입구의 열린 연결을 곧바로 닫는다
   onEntryChange(kind, e) {
@@ -193,7 +192,7 @@ export class EntryServer {
         const body = e.header ? `[${e.name}] ${text}` : text;
         const d = H.send(s, body, { steer: mode === 'steer', via: e.name, entryId: e.id, ref, shown: text });
         this.sent.set(d.deliveryId, { entryId: e.id, ref, sessionId: s.sessionId, status: d.status, sentAt: null, confirmedAt: null, rode: false });
-        this.via.set(s.sessionId, { name: e.name, at: this.now() });
+        this.entries.markVia(s.sessionId, e);
         return { deliveryId: d.deliveryId, ref, sessionId: s.sessionId, name: H.nameOf(s), status: d.status, mode, ...(d.steer ? { steer: d.steer } : {}) };
       }
       case 'delivery.get': {

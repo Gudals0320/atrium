@@ -874,7 +874,7 @@ export class Backend {
       ...(this.sleeper ? this.sleeper.summaryExtra(s) : {}), // P21: sleep(잠든 때, 아낀 메모리, 깨우기 실패), waking
       ...(this.desktopImport ? this.desktopImport.summaryExtra(s) : {}), // P34: imported(데스크톱 앱에서 가져온 세션의 앱 제목)
       subs: !s.orch && this.progress ? this.progress.view(s) : null, // P322: 보통 세션의 이번 턴 서브에이전트 진행(오케스트레이션 세션은 orch.progress)
-      entryVia: this.entryServer ? this.entryServer.viaOf(s.sessionId) : null, // 바깥 입구가 마지막으로 글을 넣은 입구 { name, at }(카드 표식, 이 백엔드가 뜬 뒤만)
+      entryVia: this.entryServer ? this.entryServer.viaOf(s.sessionId) : null, // 바깥 입구가 마지막으로 글을 넣은 입구 { id, name, at }(카드 표식, 판 DB meta entryVia, 입구를 지우면 없음)
     };
   }
 
