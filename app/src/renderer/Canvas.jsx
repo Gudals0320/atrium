@@ -36,6 +36,11 @@ import { api } from './api.js';
 import { SessionNode } from './SessionNode.jsx';
 import { terms } from './TerminalView.jsx'; // P38
 import { termClickNavigates, TERM_CLICK_WAIT } from './lib/term-input.js'; // P38
+import { GroupActions } from './GroupActions.jsx'; // 여러 개 고른 세션 일괄 보관·삭제
+import { ctrlNoBox } from './lib/multi-select.js';
+
+// 고르기 상자 키: Shift+끌기, Ctrl+빈 판 끌기(노드 머리 Ctrl+끌기는 붙여 묶기 H5 그대로). 배열은 그릴 때마다 새로 만들지 않는다
+const SELECT_KEYS = ['Shift', 'Control'];
 
 let termClickTimer = null; // P38: 터미널 안 한 번 누르기의 화면 옮기기. 기다리는 동안 다시 누르면(두 번 누르기, 끌기 시작) 취소한다
 if (typeof window !== 'undefined') window.addEventListener('mousedown', () => clearTimeout(termClickTimer), true);
@@ -1003,23 +1008,46 @@ export function Canvas() {
     };
     return () => { if (getState().quickWorktreeHere) getState().quickWorktreeHere = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onSelectionChange = useCallback(({ nodes: sel }) => setSelected(sel.filter((n) => n.type === 'session').map((n) => n.id)), []);
+  // 여러 개 고르기: 고르기가 바뀌면 명령줄 앞머리 태그를 고른 세션 전부로(CommandBar.jsx selectTag). 조합 키(Ctrl·Shift)로 고르거나 상자로 둘 이상 고를 때,
+  // 그리고 여럿 고른 뒤 줄거나 풀릴 때만 보낸다. 조합 키 없이 하나 누르기는 P176 autoTag 그대로다. 셸은 받는 이가 아니라 태그에서 뺀다(고르기에는 남는다)
+  const modDown = useRef(false), multiTag = useRef(false);
+  // 판 위 누르기(React Flow 고르기 상자보다 먼저, 조상의 캡처 단계): 조합 키를 적어 두고, Ctrl+노드 누르기면 상자를 막는다(lib/multi-select.js ctrlNoBox)
+  const onCanvasPointerDown = useCallback((e) => {
+    modDown.current = !!(e.ctrlKey || e.shiftKey || e.metaKey);
+    const el = e.target && e.target.closest ? e.target.closest('.react-flow__node') : null;
+    const type = el ? ([...el.classList].find((c) => c.startsWith('react-flow__node-')) || '').slice('react-flow__node-'.length) : null;
+    if (!el || !ctrlNoBox({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, nodeType: type })) return;
+    el.classList.add('nokey');
+    const off = () => { el.classList.remove('nokey'); window.removeEventListener('pointerup', off, true); window.removeEventListener('pointercancel', off, true); };
+    window.addEventListener('pointerup', off, true); window.addEventListener('pointercancel', off, true);
+  }, []);
+  const onSelectionChange = useCallback(({ nodes: sel }) => {
+    const ids = sel.filter((n) => n.type === 'session').map((n) => n.id);
+    setSelected(ids);
+    const multi = ids.length >= 2 || (modDown.current && ids.length >= 1);
+    if (!multi && !multiTag.current) return;
+    multiTag.current = multi;
+    const ss = getState().sessions;
+    const names = ids.map((id) => ss.get(id)).filter((s) => s && s.kind !== 'shell').map((s) => s.name);
+    commandDraft.dispatchEvent(new CustomEvent('selecttag', { detail: names }));
+  }, []);
 
   const defaultViewport = useMemo(() => initialViewport || { x: 40, y: 80, zoom: 0.75 }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="mt-canvas" ref={wrapRef} onMouseMove={(e) => { mouseAt.current = { x: e.clientX, y: e.clientY }; }} onMouseLeave={() => { mouseAt.current = null; }}>
+    <div className="mt-canvas" ref={wrapRef} onPointerDownCapture={onCanvasPointerDown} onMouseMove={(e) => { mouseAt.current = { x: e.clientX, y: e.clientY }; }} onMouseLeave={() => { mouseAt.current = null; }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onConnect={onConnect} connectionRadius={40} connectionMode="loose"
         onNodesChange={onNodesChange} onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop} onNodeClick={onNodeClick} onPaneClick={onPaneClick} onSelectionChange={onSelectionChange} onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
         onMove={onMove} onMoveEnd={onMoveEnd}
         defaultViewport={defaultViewport} minZoom={0.05} maxZoom={2}
-        deleteKeyCode={null} selectionKeyCode="Shift" multiSelectionKeyCode="Control"
+        deleteKeyCode={null} selectionKeyCode={SELECT_KEYS} multiSelectionKeyCode="Control"
         zoomOnDoubleClick={false} nodesConnectable elevateNodesOnSelect edgesFocusable={false} edgesReconnectable={false}
         proOptions={{ hideAttribution: true }}
       >
         {/* P11: 점 격자는 월드 92px 간격, 점은 줌과 함께 커지고 작아진다(목업 --dot-gap). 줌 조절은 오른쪽 아래 줌 알약(Chrome.jsx ZoomPill) */}
         <Background variant={BackgroundVariant.Dots} gap={DOT_GAP} size={3.6} className="mt-dots" />
+        <GroupActions />
       </ReactFlow>
       <EmptyHint />
       <QuickLayer />

@@ -615,6 +615,18 @@ export default {
     manyDeleted: { one: 'Closed and deleted {n} session', other: 'Closed and deleted {n} sessions' },
     keys: 'Delete again picks Delete · Esc cancels',
     keysArmed: 'Enter deletes · Esc cancels',
+    titleArchiveMany: { one: 'Archive {n} session', other: 'Archive {n} sessions' },
+    titleDeleteMany: { one: 'Delete {n} session', other: 'Delete {n} sessions' },
+    manyArchive: { one: 'Close the selected session and keep it in the sidebar archive.', other: 'Close all {n} selected sessions and keep them in the sidebar archive.' },
+    manyDelete: { one: 'Close the selected session, remove it from the board and send its transcript to the recycle bin.', other: 'Close all {n} selected sessions, remove them from the board and send their transcripts to the recycle bin.' },
+    busy: { working: 'working', waiting: 'waiting for you' },
+    busyNote: 'Marked sessions are working or waiting for an answer. Closing them ends that turn.',
+    keepWorktrees: 'Worktrees of claude -w sessions are kept.',
+    manyFailed: { one: 'Could not close {n} session: {list}', other: 'Could not close {n} sessions: {list}' },
+  },
+  groupBar: {
+    count: { one: '{n} selected', other: '{n} selected' },
+    clear: 'Clear',
   },
   node: {
     imported: 'From app',

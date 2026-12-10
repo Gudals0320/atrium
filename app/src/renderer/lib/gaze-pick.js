@@ -94,6 +94,7 @@ export function sendPick({ nodes, view, screen, clicked = null }) {
 //   release: 누른 세션이 화면 밖으로 나가 고름이 풀렸다. 누른 세션의 태그는 풀리기 전에는 시선이 바꾸지 않는다.
 //   글이 비었거나 저절로 넣은 태그 하나만 있을 때만 바꾼다(lib/cmd-input.js autoTag, 사람이 한 글자라도 고치면 사람 것) → { text, auto, by }
 export function gazeTag(st, name, { release = false } = {}, autoTag) {
+  if (st.by === 'select') return st; // 여러 개 고른 태그(lib/cmd-input.js selectTag)는 고름이 바뀌거나 풀릴 때만 바뀐다
   if (st.by === 'click' && !release) return st;
   const r = autoTag({ text: st.text, auto: st.auto }, name || null);
   return { text: r.text, auto: r.auto, by: r.auto ? 'gaze' : null };

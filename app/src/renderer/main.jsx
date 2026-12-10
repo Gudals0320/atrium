@@ -71,7 +71,7 @@ function Dialogs() {
   if (!d) return null;
   const close = () => openDialog(null);
   if (d.kind === 'spawn') return <SpawnDialog cwd={d.cwd} agentKind={d.agentKind} launcher={d.launcher} onClose={close} />;
-  if (d.kind === 'close') return <CloseDialog ids={d.ids || []} onClose={close} />;
+  if (d.kind === 'close') return <CloseDialog ids={d.ids || []} after={d.after || null} onClose={close} />;
   if (d.kind === 'role') return <RoleDialog from={d.from} to={d.to} onClose={close} />;
   if (d.kind === 'link') return <LinkPanel linkId={d.linkId} onClose={close} />;
   if (d.kind === 'wsopen') return <OpenRepoDialog onClose={close} />;
