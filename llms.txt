@@ -24,7 +24,7 @@ AI agents now do most of the first 90% of a task, so many tasks can run side by 
 
 ## Non-goals
 
-- Not a CI or QA system; it does not enforce a fixed workflow. For heavy verification, use a harness built for it or the merge bot's optional review step.
+- Not a CI or QA system; it does not enforce a fixed workflow. For heavy verification, use a harness built for it or `--review` tasks that the parent lands after a look.
 - Does not answer terminal prompts (permission, question, trust) or kill processes on its own.
 - Does not edit the user's harness settings; each board session gets its own settings file.
 - Windows only for now.
@@ -36,10 +36,10 @@ AI agents now do most of the first 90% of a task, so many tasks can run side by 
 - Session Map (Tab): every session by folder, repository and depth, with parent-worker trees and peer chains; nothing folds or hides; long-idle workers shrink to thin rows; click to tag, double-click to jump, Alt+drag to move.
 - Command bar with @name / @all, per-session delivery queue (edit, reorder, send now, cancel), steering (Claude Code, Codex, OmO; others fall back to the queue), recipient prefill, voice input (local Cohere Transcribe 2 engine, installed from Settings › Voice), thread and answer viewer with Markdown export.
 - Top bar counters across all repositories: needs you (N jumps to the oldest wait), done (finished top-level turns not yet viewed), to-do, problems.
-- To-do cards from `atrium ask` / `atrium todo` (decision, action with commands to copy, check, later); auto cards from a small tidy bot when a turn ends with a question but no card; worker questions go to the parent first (`atrium answer`) and reach the human after a set time (default 10 minutes); Windows notifications and tray.
+- To-do cards from `atrium ask` / `atrium todo` (decide, do and check share one card with unemphasized option buttons and an always-visible free answer; later; "View in conversation" reopens the Claude Code, Codex or Antigravity conversation at the reply that raised the card); auto cards from a small tidy bot when a turn ends with a question but no card; worker questions go to the parent first (`atrium answer`) and reach the human after a set time (default 10 minutes); Windows notifications and tray.
 - Agent coordination: `atrium child` (workers, peers, worktrees; inherits model, effort and permissions), work units reported once with `atrium done`, `--record` result files in `.atrium/records/` (outside git), `atrium know` search over docs, records, review notes, code comments and past board tasks, `atrium schedule` (wall-clock, survives restarts, wakes sleeping sessions), `atrium me` / `relate` / `news` / `log`.
 - Quick worktree sessions for people: right-click empty canvas or press W over a repo.
-- Merge bot (Settings › Bots, `.atrium/merge.json`): when a worktree worker finishes with `atrium done ok`, the board puts it to sleep and a small merger session merges its branch into the target branch (fast-forward only on the target checkout, push off by default); failures and decisions go to the parent, successful merges arrive as one summary; optional review step compares the work with its brief.
+- Worker landing (`atrium land`): a worktree worker merges the target branch, tests, and fast-forwards the target itself (push per `.atrium/merge.json`); `atrium done ok` is refused until the branch has landed, then the board closes the worker and removes its clean worktree and branch; `--review` tasks and remote workers wait for the parent's `atrium land <worker>`. The old merge bot is removed.
 - Goal lanes (`atrium plan`): goals, milestones with criteria lines (what is true / how checked / evidence), items handed to workers or the human, a manager session; the board refuses passes without evidence or from the session that did the work, and can wake the manager when linked work lands.
 - Doc checks (`atrium docs`): non-blocking size and structure budgets for project docs.
 - Sleep and wake: idle repos, and long-idle sessions in busy repos, sleep after 30 minutes and wake into the same conversation, model and effort.
@@ -104,7 +104,7 @@ Inside a board session, agents run `atrium <verb>`. `atrium help --json` prints 
 
 ## FAQ
 
-- Is it a CI, QA or orchestration framework? No. The board stays thin and leaves splitting, testing and reviewing to each agent's harness, which keeps it fast for experiments and lets you mix harnesses. For stricter verification, combine it with a harness built for that and the merge bot's optional review step.
+- Is it a CI, QA or orchestration framework? No. The board stays thin and leaves splitting, testing and reviewing to each agent's harness, which keeps it fast for experiments and lets you mix harnesses. For stricter verification, combine it with a harness built for that and `--review` landing.
 - Does it answer prompts or approve actions for the user? No. It points to where a session is waiting; the user answers in the real terminal or with the phone keypad. Trust prompts are never accepted on the user's behalf.
 - Does it change Claude Code or Codex settings? No. Each board session gets its own settings file passed with `--settings`; user settings and skill folders are not edited.
 - What happens on app close or update? Sessions keep running in herdr-core and reattach when the window comes back. Updates swap only the backend and window and roll back automatically if the new version fails to start.

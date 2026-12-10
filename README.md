@@ -48,7 +48,7 @@ When a session asks you something, press `N` to jump to it and answer in its own
 
 ![To-do list opened from the top bar with a decision card with answer options, an action card with a command to copy, a check card, and an automatic card](.github/images/todo.png)
 
-The top bar counts, across all repositories, the sessions waiting for you, the finished turns you have not looked at, and your open to-do cards. Agents add to-do cards with `atrium ask` and `atrium todo` when they need a decision, a command run on your machine, a check, or a reminder for later. You answer a card in one line and the answer goes back to the agent. If an agent ends its turn with a question but makes no card, a small bot writes the card for it.
+The top bar counts, across all repositories, the sessions waiting for you, the finished turns you have not looked at, and your open to-do cards. Agents add to-do cards with `atrium ask` and `atrium todo` when they need a decision, a command run on your machine, a check, or a reminder for later. You answer with one of the card's options or in your own words, and the answer goes back to the agent. **View in conversation** on a card opens the agent's conversation at the reply that raised it. If an agent ends its turn with a question but makes no card, a small bot writes the card for it.
 
 You get one Windows notification per wait, none for the session you are already looking at, and the tray keeps them coming with the window closed.
 
@@ -109,9 +109,9 @@ atrium done ok "Added ThemeToggle and unit tests (all passing)"
 
 A worker can get its own git worktree, and `--peer` starts a colleague instead of a worker. When a worker finishes, `atrium done` delivers its report to the session that started it, so nobody has to poll. The board keeps track of who asked whom for what and draws it as a tree on the Session Map. A worker's questions go to its parent first and reach you only if the parent does not answer in time (10 minutes by default).
 
-When a worker in a worktree finishes, the merge bot can merge its branch into your target branch. You hear from it only when a merge fails or needs a decision; successful merges arrive as one summary. Turn it on under **Settings › Bots** or in `.atrium/merge.json`. For longer efforts, `atrium plan` keeps a goal with milestones in the repository and hands its items to agents. Agents can also search past work with `atrium know` and set reminders with `atrium schedule`; `atrium help` inside a session lists the rest.
+A worker in a worktree lands its own work: it merges your target branch, runs the tests and calls `atrium land`, which fast-forwards the target (and pushes if `.atrium/merge.json` says so). The board then closes the worker and removes its worktree. Hand a task out with `--review` when you want to look first; you land it yourself with `atrium land <worker>`. For longer efforts, `atrium plan` keeps a goal with milestones in the repository and hands its items to agents. Agents can also search past work with `atrium know` and set reminders with `atrium schedule`; `atrium help` inside a session lists the rest.
 
-Testing and review stay with each agent's own harness. Atrium is made for trying things quickly and watching them run; when a change needs strict checks, use a harness built for that or turn on the merge bot's review step.
+Testing and review stay with each agent's own harness. Atrium is made for trying things quickly and watching them run; when a change needs strict checks, use a harness built for that or hand the work out with `--review` and land it after your own look.
 
 ## More
 
