@@ -17,7 +17,7 @@
 | `session.spawn { cwd, launcher?, name?, prompt?, model?, effort?, permissionMode?, kind?, args?, command? }` → `{ sessionId, name, workspaceKey, termWorkspaceId }` | `workspace.create` + `agent.start`, 첫 지시는 ready 뒤 `agent.prompt`. `kind: "shell"`은 `workspace.create`만, `launcher` F6 |
 | `session.send { target, text, workspace?, source?, whileWorking? }` → `{ deliveries: [{ deliveryId, sessionId }], threadItemId }` | 대상별 `agent.prompt`(B1). 셸은 `not_agent` |
 | `delivery.cancel { deliveryId }` | 판 대기열 |
-| `session.answer { sessionId, toolUseId?, since?, choice \| picks, text? }` → `{ sent, label, steps }` \| `{ sent: false, reason }` | `agent.get` 확인 뒤 `agent.send_keys`·`pane.send_text`(A1). hook 없으면 `answer_in_terminal` |
+| `session.answer { sessionId, toolUseId?, since?, choice \| picks, text? }` → `{ sent, label, steps }` \| `{ sent: false, reason }` | `agent.get` 확인 뒤 `agent.send_keys`·`pane.send_text`(A1). hook 없으면 `answer_in_terminal`. 바깥 프로그램의 답은 `/entry`로만 한다(api-entry) |
 | `session.keys { session, keys }` → `{ sent, keys }` | 허용 키만 패널에 보낸다. 세션마다 차례, 이벤트 `keys` |
 | `session.kill { sessionId, confirm, after?, worktree? }` | `/exit`(다른 종류 `ctrl+c` 두 번), `pane.close`·`workspace.close`. `after` `archive`·`delete`, `worktree` `keep`·`remove`(D2) |
 | `session.markSeen`, `session.touch`, `session.briefing`, `session.clearInterrupted`, `board.markSeen { at }` | 판 기록, 대화 기록(`session.briefing` = CLI `atrium brief`) |

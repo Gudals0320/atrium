@@ -3,7 +3,7 @@
 
 ## 지금 기준
 
-**원격:** 백엔드가 같은 포트로 웹 화면을 내주며 창과 브라우저가 모두 클라이언트다. API 토큰·hook·`/branch/*`는 로컬 전용이다.
+**원격:** 백엔드가 같은 포트로 웹 화면을 내주며 창과 브라우저가 모두 클라이언트다. API 토큰·hook·`/branch/*`는 로컬 전용이다. 바깥 입구 `/entry`도 로컬 전용이고 입구 토큰은 원격 웹을 열지 못한다(api-entry).
 
 - 외부 노출은 `tailscale serve`(HTTPS, tailnet 안, funnel 미사용)만 쓴다. 짝 맺기(PC 코드·허락)는 세션 쿠키(HttpOnly, 짝을 풀 때까지)를 주고, `remotePasskey`(기본 끔)를 켜면 패스키와 짧은 만료가 붙는다. 끊기와 원격 받기 끄기도 세션을 끝낸다.
 - 연결 검사는 원격 받기 → Host·Origin → Tailscale 로그인 → 세션 → 기기(`tsNode`) 순이다. 원격 로그와 끊김 코드는 `remote-log.jsonl`에 남기고 PC 창에 알린다(`web*.mjs`, `remote-ws.mjs`, `tailscale.mjs`, `atrium remote`).

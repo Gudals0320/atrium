@@ -49,5 +49,6 @@
 | 기능 K: 자체 오케스트레이션·레인·명령 허용·know·나무 모양(K8~K12·K3·K4) | [topics/feature-branch-lanes.md](topics/feature-branch-lanes.md) | 자체 오케스트레이션, 목표 레인, atrium 명령 허용, 새 명령 알림, 작업 지식 찾기, know, 끄기, 나무 모양, `backend/src/plan*.mjs`, `backend/src/lane-guide*`, `backend/src/texts/plan*.mjs` |
 | 백엔드 모듈 | [topics/modules.md](topics/modules.md) | 백엔드 모듈, 모듈 표, `scripts/**`, `backend/src/store-*.mjs` |
 | API: 세션과 전달, 캔버스와 워크스페이스 | [topics/api-sessions.md](topics/api-sessions.md) | 판 API, session.*, board.*, workspace.*, launcher.*, dock.* |
+| API: 바깥 입구 | [topics/api-entry.md](topics/api-entry.md) | 바깥 입구, /entry, 입구 토큰, 바깥 프로그램 |
 | API: 그 밖의 기능, 조회, 구독과 스트림 | [topics/api-other.md](topics/api-other.md) | 판 API, memo.*, schedule.*, know.query, convo.*, branch, 조회, events.subscribe, 구독 |
 | 화면 구조 | [topics/ui.md](topics/ui.md) | 화면 구조, 캔버스 요소, 세션 노드 얼굴, 터미널, 요약, 틀, `app/src/main/**`, `app/src/renderer/*.css`, `app/src/renderer/term-*.js`, `app/src/renderer/locales/**`, `app/src/renderer/lib/term-*.js` |
