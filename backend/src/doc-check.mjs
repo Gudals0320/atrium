@@ -312,7 +312,7 @@ const lineCount = (text) => { const ls = norm(text).split('\n'); return ls.lengt
 
 // k27(#22 M21): 주제 문서가 상한의 이 비율 이상이면 나눌 후보로 알린다(topic_near). 문제(problems)가 아니라 알림(notices)이라
 //   한 줄 경고·서명(problemSig)·check-docs 종료 코드를 움직이지 않는다. 상한을 넘으면 topic_budget만 낸다
-export const TOPIC_NEAR = 0.9;
+const TOPIC_NEAR = 0.9;
 async function checkTopics(root, config, place, res, P, decl) {
   const topics = topicFiles(place.docsAbs);
   const shown = (f) => config.dir + '/' + f;
@@ -554,7 +554,7 @@ export function reportLines(res, lang = 'ko') {
   if (!res.problems.length) lines.push(t(lang, 'r.none'));
   else { lines.push(t(lang, 'r.some', { n: res.problems.length })); for (const p of res.problems) lines.push('- ' + problemText(p, lang)); }
   // k27(#22 M21): 알림(문제 아님). 있을 때만 줄을 더한다
-  for (const n of res.notices || []) lines.push(t(lang, 'r.topicNear', n));
+  for (const n of res.notices) lines.push(t(lang, 'r.topicNear', n));
   if (res.localOnly) lines.push(t(lang, 'r.localOnly', { n: res.localOnly }));
   return lines;
 }

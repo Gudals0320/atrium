@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { checkDocs, topicPointers, topicShape, localizeDocs, warnLine, reportLines, ensureAtriumDir, problemSig, countChars, TOPIC_NEAR } from '../src/doc-check.mjs';
+import { checkDocs, topicPointers, topicShape, localizeDocs, warnLine, reportLines, ensureAtriumDir, problemSig, countChars } from '../src/doc-check.mjs';
 
 const HANGUL = /[\uAC00-\uD7A3]/;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-k1-'));
@@ -179,7 +179,6 @@ const sized = (name, n) => { const base = topic(name, 'x', { now: '- ' }); const
 const near = (res) => res.notices.filter((x) => x.code === 'topic_near');
 
 test('k27 topic_near: 상한의 90% 이상이면 알림 하나(7,300자), 7,100자는 없다. 문제·경고·서명은 그대로', async () => {
-  assert.equal(TOPIC_NEAR, 0.9);
   const root = repo({ topics: { 'topics/near.md': sized('near', 7300), 'topics/far.md': sized('far', 7100) } });
   let res = await checkDocs(root);
   assert.deepEqual(near(res), [{ code: 'topic_near', file: '.atrium/topics/near.md', chars: 7300, budget: 8000 }]);
