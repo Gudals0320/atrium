@@ -20,7 +20,7 @@ test('P387 상한 값은 옮기기 전 시험의 식 그대로', () => {
     p8: 2 * 3107 + 80 + 230 + 690 + 700 + 300 + 450 + 1000 + 1000 + 300 + 700 + 250 + 450 + 300 + 400 + 150 + 400 + 400, // P396: + 400(옮긴 뒤 더한 단계)
     p41: 10700 + 900 + 300 + 450 + 300 + 400 + 150 + 400 + 400,
     p46: 11000 + 900 + 450 + 300 + 400 + 150 + 400 + 400,
-    'p143-board': 2088 + 100, 'p204-board': 2070 + 100, 'p181-board': 2070 + 100, 'p181-harness': 1217 + 100 + 20 /* P416: 옮긴 뒤 더한 단계([Atrium] 머리와 옛 머리) */, 'p334-record': 160, 'p375-news-all': 400 + 100, 'p375-news-line': 110,
+    'p143-board': 2088 + 100 + 160, 'p204-board': 2070 + 100 + 175, 'p181-board': 2070 + 100 + 175, 'p181-harness': 1217 + 100 + 20 /* P416: 옮긴 뒤 더한 단계([Atrium] 머리와 옛 머리) */ + 170 + 80 /* P453: 원격 리눅스 워커 한 줄 */, 'p334-record': 160, 'p375-news-all': 400 + 100 + 100 /* P443: 옮긴 뒤 더한 단계(이어 가기 한 줄) */, 'p375-news-line': 110,
   };
   assert.deepEqual(Object.fromEntries(LIMITS.map((l) => [l.id, limitOf(l.id)])), before);
   assert.deepEqual(Object.fromEntries(LIMITS.map((l) => [l.id, l.op])), { p8: '<=', p41: '<', p46: '<', 'p143-board': '<', 'p204-board': '<=', 'p181-board': '<=', 'p181-harness': '<=', 'p334-record': '<', 'p375-news-all': '<=', 'p375-news-line': '<=' });
@@ -85,9 +85,9 @@ test('P387 넘으면: 넘은 크기, 떨어지는 시험과 줄, 고칠 줄(step
 test('P387 비교 꼴 경계: <=는 상한과 같으면 통과, <는 같으면 1 넘음. 자 단위는 글자 수, B는 바이트', () => {
   const t = measureAll();
   const at = (id, size) => skillRows({ ...t, board: 'a'.repeat(size), skill: '가'.repeat(Math.floor(size / 3)) + 'a'.repeat(size % 3) }, files()).find((r) => r.id === id);
-  assert.equal(at('p204-board', 2170).over, 0); assert.equal(at('p204-board', 2170).left, 0); // P396: 상한 +100
-  assert.equal(at('p204-board', 2171).over, 1);
-  assert.equal(at('p143-board', 2187).over, 0); assert.equal(at('p143-board', 2188).over, 1);
+  assert.equal(at('p204-board', 2345).over, 0); assert.equal(at('p204-board', 2345).left, 0); // P443: 상한 +175. P396: 상한 +100
+  assert.equal(at('p204-board', 2346).over, 1);
+  assert.equal(at('p143-board', 2347).over, 0); assert.equal(at('p143-board', 2348).over, 1); // P443: 상한 +160
   assert.equal(at('p41', 13999).over, 0); assert.equal(at('p41', 14000).over, 1);
   assert.equal(sizeOf('skill', '가'), 3); assert.equal(sizeOf('board', '가'), 1);
 });

@@ -34,12 +34,15 @@ import { boardLang } from './notice-lang.mjs'; // P420: 창·CLI 글(닫힌 까�
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/sessions.mjs';
 import { takenNames, keepLabel, findSession } from './session-label.mjs'; // P66
-import { startOpt } from './launchers.mjs'; // P97: 실행 명령
+import { startOpt, keysOpt, paneKeysOpt } from './launchers.mjs'; // P97: 실행 명령. P444: 넣을 키
 import { resumeCwdOf, tellSession } from './home-wt.mjs'; // P412: 제 워크트리에서 다시 열기
 import { adapterOf, harnessResumable, codexSessionOf } from './harness.mjs'; // P115: Claude Code 밖 하네스의 이어 가기
 import { SDK_BILLING } from './sdk-session.mjs'; // P360: SDK 세션 다시 열기
 import { restoreRelations } from './revive.mjs'; // P360: 다시 연 세션의 계보 부모·선 되찾기
 import { sessionLangOf } from './lang.mjs'; // P418: 다시 여는 세션의 언어
+import { sessionMachine, remoteWorkspace } from './remote/machines.mjs'; // P455: 닫힌 원격 세션 되살리기
+import { machineReachable, machineOfflineError, createRemotePane } from './remote/remote-wake.mjs'; // P455
+import { inGoneWorktree } from './wt-leftovers.mjs'; // 판이 지운 워크트리 자리는 스스로 열지 않는다
 // P418: 되살리기(옛 행)는 그 세션이 띄울 때 받은 언어(값 없는 판 세션은 ko), 새로 여는 대화는 판 언어
 const recallLang = (b, row) => { const board = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; return row ? sessionLangOf(row, board) : board; };
 
@@ -96,6 +99,12 @@ export function skipDiscoverDir(dir, { home = os.homedir(), tmp = os.tmpdir(), e
   if (!k || /^[a-z]:\/?$/.test(k) || k === '/') return true;
   if (k === pathKey(home)) return true;
   return [tmp, ...extra].filter(Boolean).some((d) => k === pathKey(d) || k.startsWith(pathKey(d) + '/'));
+}
+
+// P455: 되살리는 원격 세션의 워크스페이스. 닫힐 때의 키가 판에 있으면 그 상자(원격 하위를 부모 상자에 둔 경우 이 PC 키일 수 있다), 없으면 원격 폴더 키
+function remoteWsOf(b, machine, cwd, key) {
+  if (key) { try { const w = b.store.getWorkspace(key); if (w) return { key: w.key, kind: w.kind || 'folder', root: w.root || w.key }; } catch {} }
+  return remoteWorkspace(machine, cwd);
 }
 
 export class Recall {
@@ -356,6 +365,7 @@ export class Recall {
     const opened = [];
     for (const c of rows) {
       if (this.skipDir(c.cwd)) continue;
+      if (inGoneWorktree(this.store, c.cwd)) continue; // 판이 지운 워크트리 자리(남은 폴더가 있어도, wt-leftovers.mjs)
       const ws = await this.resolveWs(c.cwd);
       if (!ws || ws.gone || !ws.key || this.skipDir(ws.root)) continue;
       if (declined.has(ws.key) || this.matchWorkspace(c.cwd, ws, open)) continue;
@@ -853,15 +863,17 @@ export class Recall {
     // P360: SDK 세션(claude -p)은 터미널 없이 같은 세션 ID로 다시 연다(다음 글에서 --resume). 터미널 claude로 조용히 바꾸지 않는다
     if (spec.reuseRow && spec.reuseRow.billing === SDK_BILLING) return this.bringSdk(spec);
     b.requireTerminal();
-    const cwd = path.resolve(String(spec.cwd || ''));
-    if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', BT(this.b, 'noFolder', { path: spec.cwd })), 'noFolder', { path: spec.cwd });
-    const runCwd = spec.runCwd ? path.resolve(String(spec.runCwd)) : cwd; // P412: 패널을 열 폴더(제 워크트리)
+    const machine = spec.machine || null; // P455: 닫힌 원격 세션은 같은 기계·같은 원격 폴더(posix 그대로, 폴더는 원격 hc가 본다)
+    const cwd = machine ? String(spec.cwd || '') : path.resolve(String(spec.cwd || ''));
+    if (machine) { if (!spec.cwd) throw keyed(apiError('bad_request', BT(this.b, 'noFolder', { path: spec.cwd })), 'noFolder', { path: spec.cwd }); if (!machineReachable(b, machine)) throw machineOfflineError(b, machine); }
+    else if (!spec.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', BT(this.b, 'noFolder', { path: spec.cwd })), 'noFolder', { path: spec.cwd });
+    const runCwd = !machine && spec.runCwd ? path.resolve(String(spec.runCwd)) : cwd; // P412: 패널을 열 폴더(제 워크트리)
     const id = spec.id;
     if (b.sessions.has(id)) throw apiError('already_open', BT(this.b, 'recall.alreadyOpen'));
     const kind = spec.kind || 'claude';
     const shell = kind === SHELL, claude = kind === 'claude';
     const name = this.freeName(spec.name, shell ? 'sh' : 's');
-    const ws = await workspaceOf(cwd);
+    const ws = machine ? remoteWsOf(b, machine, cwd, spec.workspaceKey) : await workspaceOf(cwd); // P455
     const permissionMode = spec.permissionMode || 'manual';
     const lang = recallLang(b, spec.reuseRow); // P418: 되살리기는 그 세션이 띄울 때 받은 언어, 새로 여는 대화는 판 언어
     let hookToken = '', settingsPath = '', resumeArgv = null, args = [], trust = { needsTrust: null, reason: `${kind}: not expected` };
@@ -881,7 +893,7 @@ export class Recall {
     } else if (!shell) args = (spec.args || []).map(String);
     const harness = !claude && !shell && !!adapterOf(kind); // P115
     // P115 전에 띄운 행(harness 없음)은 띄운 인자(-m 모델이 든)를 호출자 추가 인자로 본다. Codex는 그때 터미널이 안 세션 ID가 runtime에 남아 있으면 이어 간다
-    const harnessPlan = harness ? { model: null, args, launcher: null, launcherId: null, ...(spec.harnessPlan || {}), harnessSessionId: (spec.harnessPlan && spec.harnessPlan.harnessSessionId) || spec.harnessSessionId || null } : null;
+    const harnessPlan = harness ? { model: null, args, launcher: null, launcherId: null, ...(spec.harnessPlan || {}), harnessSessionId: (spec.harnessPlan && spec.harnessPlan.harnessSessionId) || spec.harnessSessionId || null, ...(machine ? { machine } : {}) } : null; // P455: 기계
     b.ensureWorkspace(ws, `reopen ${name}`);
     const prev = this.store.nodeOf(spec.nodeFrom || id);
     const area = b.worktrees ? b.worktrees.areaOf(ws.key, runCwd) : ''; // P27: 워크트리 폴더의 세션은 그 워크트리 영역
@@ -891,9 +903,10 @@ export class Recall {
     if (shell) rt.phase = 'running';
     if (spec.modelNow) rt.modelNow = spec.modelNow; // P227: 다시 연 세션도 지금 모델을 보인다(대화 기록을 다시 읽기 전에)
     let s;
-    const hw = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: runCwd, label: name }), (r) => {
+    const injectKeys = (spec.reuseRow && spec.reuseRow.injectKeys) || null; // P444: 되살린 세션도 띄울 때 고른 키를 넣는다
+    const hw = await b.withNewPane(() => (machine ? createRemotePane(b, machine, runCwd, name) : b.adapter.createWorkspace({ cwd: runCwd, label: name, ...paneKeysOpt({ kind, injectKeys }) })), (r) => {
       const now = Date.now();
-      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang }; // P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
+      s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang, injectKeys }; // P444: injectKeys. P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
       if (spec.reuseRow) {
         this.store.reopenRow(id, { name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: s.agentName, settingsPath, hookToken, resumeArgv, resumeVerified: false, runtime: rt, kind, origin: 'board', workspaceKey: ws.key, permissionMode, model: s.model, effort: s.effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: s.startCommand || null, harnessPlan }); // P360: 계보 부모는 사실이라 남긴다(spec.parentSessionId)
         if (spec.reuseRow.name !== name) this.store.addEvent(id, 'renamed', { from: spec.reuseRow.name, to: name, why: 'name taken on reopen' });
@@ -907,7 +920,7 @@ export class Recall {
     this.store.setNode({ session_id: id, x: at.x, y: at.y, w: at.w, h: at.h, z: 0, size: at.size || null, aspect: at.aspect || null, area });
     if (spec.near) { this.store.setConvoNodesShown([id], false); this.layoutCanvas().catch(() => {}); } // P13: 대화 노드는 세션 노드가 됐다
     settleRegions(b, 'reopen');
-    this.store.addEvent(id, 'reopened', { from: spec.from, kind, cwd: slash(cwd), ...(runCwd !== cwd ? { runCwd: slash(runCwd), worktreeGone: !!spec.homeGone } : {}), workspace: ws.key, resume: !!spec.resume, args, place: at.kept ? 'last' : 'slot', name });
+    this.store.addEvent(id, 'reopened', { from: spec.from, kind, cwd: machine ? cwd : slash(cwd), ...(machine ? { machine } : {}), ...(runCwd !== cwd ? { runCwd: slash(runCwd), worktreeGone: !!spec.homeGone } : {}), workspace: ws.key, resume: !!spec.resume, args, place: at.kept ? 'last' : 'slot', name });
     await b.adapter.refreshSubscription();
     b.api.broadcast('session.created', { sessionId: id, name, workspaceKey: ws.key, reopened: true });
     b.broadcastSession(s, { cause: `reopen:${spec.from}` });
@@ -917,6 +930,7 @@ export class Recall {
     const out = { sessionId: id, name, kind, paneId: hw.paneId, workspaceKey: ws.key, resume: !!spec.resume, trust, place: at.kept ? 'last' : 'slot' };
     if (shell) return out;
     await b.adapter.waitShellReady(hw.paneId);
+    if (machine) await this.remoteReady(s, machine); // P455: 원격 대화 ID(모르면 ssh로 한 번)·원격 세션 토큰
     try { const st = harness ? await b.startHarness(s, { resume: true, why: 'start', name }) : await b.adapter.startAgent({ name, paneId: hw.paneId, args, kind, cwd: runCwd, ...startOpt(s) }); out.argv = st.argv; if (harness) out.resumed = !!st.resumed; rt.term.launchPending = st.agent ? st.agent.launchPending : true; } // P115: 하네스는 같은 세션 ID로 이어 간다
     catch (e) { if (e.code !== 'agent_not_ready') throw e; this.store.addEvent(id, 'agent_not_ready', { kind }); }
     b.log(`reopened ${name} ${kind} ${id} from=${spec.from} resume=${!!spec.resume} pane=${hw.paneId}`);
@@ -949,7 +963,7 @@ export class Recall {
     const prev = this.store.nodeOf(id);
     const at = this.placeFor(id, ws.key, prev && (prev.area || '') === area ? prev : null, null, area);
     const now = Date.now();
-    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null, lang: recallLang(b, row) }; // P418: 그 세션 언어
+    const s = { sessionId: id, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: row.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: row.flavor || null, extraArgs: row.extraArgs || [], startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: null, lang: recallLang(b, row), injectKeys: row.injectKeys || null }; // P444: 넣을 키 이름 // P418: 그 세션 언어
     this.store.reopenRow(id, { name, cwd, paneId: null, termWorkspaceId: null, agentName: name, settingsPath, hookToken, resumeArgv: null, resumeVerified: false, runtime: rt, kind: 'claude', origin: 'board', workspaceKey: ws.key, permissionMode: 'bypassPermissions', model, effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: null, harnessPlan: null });
     if (row.name !== name) this.store.addEvent(id, 'renamed', { from: row.name, to: name, why: 'name taken on reopen' });
     s.label = keepLabel(row.label, b.sessions.values(), s);
@@ -1024,7 +1038,17 @@ export class Recall {
     const args = kind === SHELL ? [] : Array.isArray(info.args) ? info.args : [];
     // P115: 하네스 세션은 띄울 때의 값(모델·추가 인자·호출자)과 하네스 세션 ID로 같은 대화를 이어 간다
     const harnessSessionId = (row.runtime && row.runtime.term && row.runtime.term.agentSessionId) || null; // Codex: 터미널이 알았던 세션 ID(기록이 없을 때)
-    return this.withRelations(await this.bring({ ...base, id: row.sessionId, reuseRow: row, from: 'closed', args, harnessPlan: row.harnessPlan || null, harnessSessionId }), row);
+    const machine = sessionMachine(row); // P455: 닫힌 원격 세션은 같은 기계·같은 원격 폴더·같은 대화로
+    return this.withRelations(await this.bring({ ...base, id: row.sessionId, reuseRow: row, from: 'closed', args, harnessPlan: row.harnessPlan || null, harnessSessionId, ...(machine ? { machine, workspaceKey: row.workspaceKey || null } : {}) }), row);
+  }
+  // P455: 되살린 원격 세션을 띄우기 전에. 대화 ID를 모르면 ssh로 한 번 찾고, 원격 atrium이 준비된 기계면 원격 세션 토큰을 다시 쓴다(닫을 때 지웠다)
+  async remoteReady(s, machine) {
+    const b = this.b;
+    if (b.sleeper && typeof b.sleeper.learnRemote === 'function' && !(s.harnessPlan || {}).harnessSessionId) await b.sleeper.learnRemote(s, { force: true }).catch(() => null);
+    if (typeof b.refreshRemoteModel === 'function') await b.refreshRemoteModel(s).catch(() => false); // k14: 원격 대화의 마지막 모델로 잇는다
+    if (b.machines && b.machines.launchCtx && b.machines.launchCtx(machine) && b.branch && b.branch.remoteToken) {
+      try { await b.machines.writeToken(machine, s.sessionId, b.branch.remoteToken(s.sessionId)); s.remoteCli = true; } catch (e) { b.log(`remote token for ${s.name} on ${machine} failed: ${e.message}`); }
+    }
   }
   // P360: 다시 연 세션의 계보 부모와 닫힐 때 뗀 선(역할 그대로)을 되찾고, 지금 관계와 되찾지 못한 것을 응답에 붙인다(덩어리는 되찾지 않는다)
   withRelations(out, row) {
@@ -1147,7 +1171,7 @@ export class Recall {
   }
   async restoreInNewPane(s) {
     const b = this.b;
-    const r = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd, label: s.name }), (x) => b.setPane(s, x.paneId, x.workspaceId, 'restored after terminal restart'));
+    const r = await b.withNewPane(() => b.adapter.createWorkspace({ cwd: s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd, label: s.name, ...paneKeysOpt(s) }), (x) => b.setPane(s, x.paneId, x.workspaceId, 'restored after terminal restart'));
     if (s.kind === SHELL) {
       const rt = newRuntime({ kind: SHELL, hooked: false });
       rt.phase = 'running'; rt.cwd = s.rt.cwd; rt.interruptedTurn = s.rt.interruptedTurn || null;
@@ -1167,7 +1191,7 @@ export class Recall {
     const conv = convOf(s);
     await b.adapter.waitShellReady(s.paneId, 8000);
     const name = NAME_RE.test(s.agentName || '') && !String(s.agentName).includes(':') ? s.agentName : undefined;
-    const st = await b.adapter.startAgent({ name, paneId: s.paneId, args: ['--resume', conv], kind: 'claude' });
+    const st = await b.adapter.startAgent({ name, paneId: s.paneId, args: ['--resume', conv], kind: 'claude', ...keysOpt(s) });
     if (st.agent && st.agent.name && st.agent.name !== s.agentName) { s.agentName = st.agent.name; this.store.updateSession(s.sessionId, { agentName: s.agentName }); }
     s.rt.exit = null; s.rt.phase = 'starting'; s.rt.launchedAt = Date.now();
     s.recovered = { plan, at: Date.now() };

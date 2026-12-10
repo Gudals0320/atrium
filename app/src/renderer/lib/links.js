@@ -51,6 +51,22 @@ export function openWith(raw, { open, notify }) {
   return href;
 }
 
+// k13: OSC 8 file: 주소 → 이 PC의 절대 경로(C:\\…). 드라이브 경로가 아니거나(유닉스 경로·UNC 호스트) 깨진 주소면 null.
+// 주소 속 한글·빈칸은 그대로(AGY) 또는 퍼센트 인코딩으로 온다. 둘 다 푼다
+export function fileUrlPath(raw) {
+  const s = String(raw || '').trim();
+  if (!/^file:/i.test(s)) return null;
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  if (u.hostname && u.hostname.toLowerCase() !== 'localhost') return null;
+  let p;
+  try { p = decodeURIComponent(u.pathname); } catch { return null; }
+  if (p.includes('\uFFFD')) return null; // 깨진 글자(끊긴 주소)
+  const m = /^\/([A-Za-z]:)(\/.*)?$/.exec(p);
+  if (!m) return null;
+  return (m[1].toUpperCase() + (m[2] || '\\')).split('/').join('\\');
+}
+
 // 터미널 링크를 누른 것으로 열지: PC(마우스)는 Ctrl(맥 Cmd)+누르기만, 손가락·펜 탭은 그냥 누르기로 연다.
 // 그냥 누르기는 판에서 글 고르기·노드 들어가기라 PC에서는 열지 않는다(터미널 앱들의 Ctrl+누르기 습관)
 export function opensOnClick(ev, pointerType) {

@@ -43,7 +43,6 @@ import { reopenBoard, boardLevel, boardHeavier, boardReset, bootState } from './
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx'; // P165: 음성 입력
 import './phone.css';
 import { UsagePill } from './Usage.jsx'; // P211: 위쪽 줄의 구독 사용량 알약
-import { MergerAskCards } from './Merger.jsx'; // P268: 합치기 merger를 켤지 묻는 카드(휴대폰에도)
 import { PhonePlanSheet } from './PhonePlan.jsx'; // P307: 목표 레인 시트
 
 // ---------- 화면 고르기(main.jsx) ----------
@@ -203,7 +202,6 @@ export function PhoneApp() {
       <div className="mt-ph-topfill" aria-hidden="true" />{/* P282: 상태 줄 자리를 머리줄과 같은 불투명 색으로(phone.css) */}
       {s ? <PhoneSession key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} />
         : <PhoneMission key={mapKey} onOpen={(id) => go(id)} head={<PhoneHead onNew={() => setSpawn(true)} />} tip={<InstallTip />} />}
-      {!s && <MergerAskCards phone />}
       {!s && <PhonePlanSheet />}{/* P307: 목표 레인 시트(폴더 머리 칩, 할 일 시트의 목표 판) */}
       {spawn && <SpawnSheet onClose={() => setSpawn(false)} onStarted={(id) => { setSpawn(false); go(id); }} />}
     </div>
@@ -378,11 +376,11 @@ function PhoneSession({ s, onBack, onGo }) {
     api.call('terminal.input', { session: id, data }).catch((e) => { teleSendFail('terminal.input', e); if (e.code !== 'disconnected') toast(errText(e), 'error'); }); // P82: 끊긴 동안은 띠가 알린다
   };
   const bump = (d) => setScale((v) => { const n = clampPhoneScale(Math.round((v + d) * 100) / 100); try { store().setItem(PHONE_SCALE_KEY, String(n)); } catch {} return n; });
-  const voice = useVoice({ text, setText, taRef, inline: false }); // P165: 확정 글만 입력칸에, 미확정 글은 위 한 줄에 흐리게
+  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) }); // P165: 확정 글만 입력칸에, 미확정 글은 위 한 줄에 흐리게
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
   async function send() {
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); } // P165: 녹음 중이면 끝내고 남은 글을 받은 뒤
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤(못 받으면 보내지 않고 초안을 둔다)
     const plan = sendPlan(s, cur, { steer });
     if (!plan || busy) return;
     setBusy(true);

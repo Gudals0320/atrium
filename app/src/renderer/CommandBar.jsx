@@ -38,7 +38,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -101,6 +101,9 @@ function useAutoHide(rootRef, { draft, popup, voice }) {
   return shown;
 }
 
+// 사이드바 이동으로 받는 이 태그를 바꾼 뒤 그 칩을 강조하는 시간(styles.css .mt-cmd-tag.flash와 맞춘다)
+const TAG_FLASH_MS = 900;
+
 export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const t = useT();
   const sessions = useStore((st) => st.sessions);
@@ -116,7 +119,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const hist = useRef({ list: [], i: -1 });
   const [images, setImages] = useState({}); // P162: 그림 칩 번호 → { path, thumb }
   const [preview, setPreview] = useState(null); // P162: 마우스를 올린 그림 칩 { n, x, y }
-  const voice = useVoice({ text, setText, taRef, inline: true }); // P165
+  const voiceCtx = useRef(null); // 다듬기 문맥: 지금 글의 @받는 이(자동 태그 포함). sessList가 정해진 뒤 채운다
+  const voice = useVoice({ text, setText, taRef, inline: true, context: () => (voiceCtx.current ? voiceCtx.current() : null) }); // P165
   const textRef = useRef(text); // P176: 저절로 넣는 태그가 지금 글을 본다
   textRef.current = text;
   const autoRef = useRef(null); // P176: 저절로 넣은 태그의 세션 이름(사람이 고치면 null)
@@ -130,6 +134,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     commandDraft.dispatchEvent(new CustomEvent('auto', { detail: { name, by: b } }));
   };
   const setAutoRef = useRef(setAuto); setAutoRef.current = setAuto;
+  const [flash, setFlash] = useState(0); // 사이드바 이동으로 태그를 바꾼 횟수(바뀔 때마다 태그 칩을 잠깐 강조)
+  useEffect(() => { if (!flash) return undefined; const id = setTimeout(() => setFlash(0), TAG_FLASH_MS); return () => clearTimeout(id); }, [flash]);
   useImperativeHandle(ref, () => ({ focus: () => taRef.current && taRef.current.focus() }));
   useEffect(() => {
     const onDraft = (e) => {
@@ -142,8 +148,16 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     // P176: 판에서 세션을 한 번 누름(이름) · 빈 판을 누름(null). 명령줄이 비었거나 저절로 넣은 태그만 있을 때만 바꾼다. 데스크톱만
     const onAutoTag = (e) => {
       if (isCoarse()) return;
+      if (!e.detail && autoByRef.current === 'select') return; // 여럿 고른 태그는 고름이 풀릴 때 selecttag가 뺀다(본문이 있어도 앞머리만)
       const r = autoTag({ text: textRef.current, auto: autoRef.current }, e.detail || null);
       setAutoRef.current(r.auto, 'click');
+      if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
+    };
+    // 여러 개 고르기(Canvas.jsx onSelectionChange): 앞머리 태그 묶음을 고른 세션 전부로(본문은 그대로, lib/cmd-input.js selectTag). 데스크톱만
+    const onSelectTag = (e) => {
+      if (isCoarse()) return;
+      const r = selectTag({ text: textRef.current, auto: autoRef.current }, Array.isArray(e.detail) ? e.detail : []);
+      setAutoRef.current(r.auto, r.auto ? 'select' : null);
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
     };
     // P354: 시선 태그(GazeTag.jsx). 누른 세션의 태그는 고름이 풀릴 때(release)만 바꾼다. 세션 맵이 열린 동안·설정을 끈 동안은 넣지 않는다
@@ -156,13 +170,24 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       setAutoRef.current(r.auto, r.by);
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
     };
+    // 사이드바로 세션을 옮김: 확정된 태그여도 앞머리 받는 이를 그 세션 하나로 바꾸고(본문은 그대로) 잠깐 강조한다. 데스크톱만
+    const onSideTag = (e) => {
+      if (isCoarse()) return;
+      const r = sideTag(textRef.current, e.detail || null);
+      if (!r.auto) return;
+      setAutoRef.current(r.auto, 'click');
+      if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
+      setFlash((n) => n + 1);
+    };
     const onFocusBar = () => { const el = taRef.current; if (el && document.activeElement !== el) { el.focus(); const n = el.value.length; el.setSelectionRange(n, n); } };
     commandDraft.addEventListener('draft', onDraft);
     commandDraft.addEventListener('tag', onTag);
     commandDraft.addEventListener('focus', onFocusBar);
     commandDraft.addEventListener('autotag', onAutoTag);
+    commandDraft.addEventListener('selecttag', onSelectTag);
     commandDraft.addEventListener('gaze', onGaze);
-    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('gaze', onGaze); };
+    commandDraft.addEventListener('sidetag', onSideTag);
+    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
   }, []);
   // P153: 세션 맵이 지금 글(태그된 카드 표시)을 듣는다
   useEffect(() => { commandDraft.dispatchEvent(new CustomEvent('text', { detail: text })); }, [text]);
@@ -214,15 +239,21 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
 
   // P248: opts.steer = 이번 한 번 스티어링(Ctrl+Enter). 단추로 켠 스티어링도 같다
   async function send(opts = {}) {
-    // P165: 녹음 중이면 끝내고 남은 확정 글을 잠깐 받은 뒤 그 글로 보낸다
+    // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤 그 글로 보낸다. 못 받으면(엔진 오류·끊김·기다림 취소) 보내지 않고 초안을 둔다
     let cur = text;
-    if (voice.active) { await voice.finish(1000); cur = voice.current(); }
-    const line = cur.trim();
-    if (!line) return;
-    if (!/^@\S/.test(line)) { toast(t('cmd.needTarget'), 'error'); return; }
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
+    // P436: 앞머리 @태그가 없으면 거절하지 않고 지금 판에서 고른 세션(누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션)에 보낸다
+    const pickNow = () => { const ask = {}; commandDraft.dispatchEvent(new CustomEvent('sendpick', { detail: ask })); return ask.pick || null; };
+    const sl = sendLine(cur, { missionOpen: getState().missionOpen, pick: pickNow });
+    if (sl.error === 'empty') return;
+    if (sl.error) { toast(t(sl.error === 'map' ? 'cmd.needTarget' : 'cmdPick.noneInView'), 'error'); return; }
+    const line = sl.line, picked = sl.picked;
     const out = expandImages(line, images); // P162: 그림 칩 → 파일 경로
+    // P248: 스티어링 받는 세션. 고른 세션을 붙였으면 그 글로 다시 센다(입력칸의 글에는 태그가 없었다)
+    const to = picked ? steerTargets(recipients(line, sessList), sessList) : steerRef.current.to;
     try {
-      const r = await api.call('session.send', { text: out, ...steerParam(steerRef.current.on || !!opts.steer, steerRef.current.to) }); // P248: steer
+      const r = await api.call('session.send', { text: out, ...steerParam(steerRef.current.on || !!opts.steer, to) }); // P248: steer
+      if (picked) toast(t(picked.by === 'click' ? 'cmdPick.sentClicked' : 'cmdPick.sentCentre', { name: picked.name })); // P436: 어디로 갔는지 이름을 밝힌다(판이 움직였으면 틀린 곳을 알아채게)
       const fell = steerFellBack(r.deliveries); // P248: 스티어링할 수 없는 세션은 대기열로 갔다
       if (fell.length) toast(t('cmdSteer.fell', { names: fell.map((x) => '@' + x.name).join(' '), why: t(`cmdSteer.why_${fell[0].why}`) }));
       const add = {};
@@ -382,6 +413,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const tagTokens = useMemo(() => mentionTokens(text, sessList), [text, sessList]);
   const tokens = useMemo(() => mergeTokens(tagTokens, imageTokens(text, images)), [tagTokens, text, images]); // P162: 그림 칩도 겹에 그리고 통째로 지운다
   const toList = useMemo(() => recipients(text, sessList), [text, sessList]);
+  voiceCtx.current = () => { const names = recipients(textRef.current, sessList).filter((x) => x.state !== 'all' && x.state !== 'unknown').map((x) => x.name); return names.length ? { names } : null; };
   const steerTo = useMemo(() => steerTargets(toList, sessList), [toList, sessList]); // P248
   steerRef.current = { on: steer, to: steerTo };
   const steerShown = steerTo.can.length + steerTo.cannot.length > 0, steerOff = steerShown && !steerTo.can.length;
@@ -455,7 +487,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
         {/* P142: 글칸. 위아래 여백은 이 틀이 쥐고, 상한에 닿으면 textarea 안쪽만 스크롤된다. 여백을 눌러도 입력칸에 초점 */}
         <div className="mt-cmd-field" ref={fieldRef} data-scroll={fh.scroll ? '1' : undefined} data-voice={voice.active ? '1' : undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); taRef.current && taRef.current.focus(); } }}>
           <div className="mt-cmd-mirror" ref={mirRef} aria-hidden="true">
-            <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span key={i} className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}`} data-tag={p.tag.ref}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
+            <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
           <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
             onChange={(e) => { setAuto(null); setText(e.target.value); setPick(0); }}

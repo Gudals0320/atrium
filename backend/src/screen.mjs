@@ -272,6 +272,32 @@ export function claudeInputBox(text) {
   }
   return { found: false, text: '', above: lines };
 }
+// P445: Claude Code 셸 모드 입력 칸("!" 뒤 글). 셸 모드에서는 입력 칸 첫 줄이 "❯" 대신 "!"로 시작해 claudeInputBox가 찾지 못한다(실측: "! sleep 15 && echo done").
+//   → { found, text("!" 뒤 글, 꺾인 줄은 빈칸으로 이음) }. 순수 함수. 보낸 "!" 명령이 Enter 없이 입력 칸에 남았는지 볼 때만 쓴다(P445 Enter 한 번)
+export function claudeBashBox(text) {
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const rules = [];
+  for (let i = 0; i < lines.length; i++) if (RULE.test(lines[i])) rules.push(i);
+  for (let k = rules.length - 1; k > 0; k--) {
+    const body = lines.slice(rules[k - 1] + 1, rules[k]);
+    if (!body.length || !/^\s*!(\s|$)/.test(body[0])) continue;
+    return { found: true, text: body.map((l, i) => (i === 0 ? l.replace(/^\s*!\s?/, '') : l.trim())).join(' ').replace(/\s+/g, ' ').trim() };
+  }
+  return { found: false, text: '' };
+}
+// P442: Claude Code 화면에 고르기·설정 창이 떠 있는가 → 표지 이름 | null. 순수 함수. 입력 칸이 보이면 창이 아니다(null).
+//   잰 표지(2.1.335)만 본다: 창 맨 아래 줄의 "Enter to save"·"Esc to cancel"(인자 없는 /model 고르기: "s to use this session only · Enter to save · Esc to cancel"),
+//   "Esc to close"(/cost·/usage: "←/→ to switch · … · Esc to close"), 설정 창 탭 줄("Settings  Status   Config   Usage   Stats").
+//   표지 없이 입력 칸만 못 읽은 화면은 창으로 보지 않는다(화면 읽기를 한 번 놓쳐 모든 전달이 묶이지 않게)
+const DIALOG_FOOT = [['enter_to_save', /\bEnter to save\b/i], ['esc_to_cancel', /\bEsc to cancel\b/i], ['esc_to_close', /\bEsc to close\b/i]];
+const SETTINGS_TABS = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
+export function claudeDialog(text) {
+  if (claudeInputBox(text).found) return null;
+  const lines = tailLines(text, 60);
+  const foot = lines.slice(-4);
+  for (const [name, re] of DIALOG_FOOT) if (foot.some((l) => re.test(l))) return name;
+  return lines.some((l) => SETTINGS_TABS.test(l)) ? 'settings_tabs' : null;
+}
 // P106: Codex 입력 칸 읽기. 화면 아래쪽의 마지막 "› " 줄이 입력 칸이고, 꺾인 글은 그 아래 들여 쓴 줄로 이어지며 빈 줄에서 끝난다(그 아래는 모델·폴더 줄).
 // 빈 입력 칸은 흐린 안내 글(예: "Ask Codex to do anything")을 보인다. 글자로는 구별되지 않아 알려진 안내 글은 빈 칸으로 본다(Codex에는 다시 보내지 않으므로 틀려도 손대지 않을 뿐이다)
 const CODEX_HINTS = [/^Ask Codex to do anything$/i, /^Find and fix a bug in @filename$/i, /^Explain this codebase$/i, /^Summarize recent commits$/i, /^Implement \{feature\}$/i, /^Write tests for @filename$/i, /^Improve documentation in @filename$/i, /^Run \/review on my current changes$/i, /^Use \/skills to list available skills$/i];
@@ -291,6 +317,33 @@ const AGY_HINT = /\(shift\+tab to cycle\)$/i;
 export function agyInputBox(text) {
   const b = claudeInputBox(text);
   return b.found && AGY_HINT.test(b.text) ? { ...b, text: '' } : b;
+}
+// K12: AGY가 터미널 상태 blocked를 냈을 때 화면에 사람이 답할 창이 떠 있는가 → 표지 이름 | null. 순수 함수.
+//   AGY(1.5.x)는 질문 없이 턴을 끝내도 blocked를 낸다(예: 아래 줄 "1 artifact · /artifact to review"가 있는 끝). 판은 화면에 창이 없으면 끝남으로 본다.
+//   표지는 AGY 1.5.25 실행 파일의 화면 글과 실측 화면(신뢰 질문)에서 골랐다: 창 아래 안내 줄("↑/↓ Navigate · enter Confirm",
+//   "↑/↓ navigate · 1-3 select · enter confirm · esc dismiss", "y/enter confirm · n/esc cancel"), 권한 창 머리("Requesting permission for:"),
+//   질문 줄("Run this command?", "Allow access to this file?", "Do you want to proceed?", "Do you trust the contents of this project?"),
+//   선택지("> Yes, allow tool call", "No, deny access", "Approve plan" …), "[y/N]". 대화 글이 이 꼴을 인용하면 창으로 본다(응답 필요가 남는 쪽으로 틀린다)
+const AGY_DIALOG = [
+  ['confirm_hint', /\benter\s+confirm\b/i],
+  ['dismiss_hint', /\besc\s+dismiss\b/i],
+  ['select_hint', /↑\/↓\s*navigate/i],
+  ['permission', /^\s*Requesting permission for\b/im],
+  ['question', /^\s*(?:Run this command|Allow access to this file|Do you want to proceed|Do you trust the contents of this project)\?/im],
+  ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:Yes|No),\s+\S/m],
+  ['choice', /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?(?:No, deny|No, exit|Approve plan)\b/m],
+  ['yes_no', /\[y\/N\]/i],
+];
+export function agyDialogOf(text) {
+  const tail = tailLines(text, 40).join('\n');
+  for (const [name, re] of AGY_DIALOG) if (re.test(tail)) return name;
+  return null;
+}
+// K12: 쉬는 꼴을 처음 본 뒤 다시 읽기까지(그리는 중인 화면을 쉼으로 잘못 보지 않게. AGY 창은 blocked 알림과 거의 함께 그려진다)
+export const AGY_REST_CONFIRM_MS = 800;
+// K12: blocked인 AGY 화면이 쉬는 꼴인가: 창 표지가 없고 입력 칸이 보인다. 입력 칸을 못 읽은 화면(그리는 중, 대체 화면 전환)은 쉼으로 보지 않는다
+export function agyRestingBlocked(text) {
+  return !agyDialogOf(text) && agyInputBox(text).found;
 }
 // P270: dsh-TUI 입력 칸 읽기(0.20.2). 화면 아래쪽 둥근 상자(╭…╮ 줄과 ╰…╯ 줄) 안이고 첫 줄은 "⌸ ❯ "로 시작해 오른쪽 끝에 "⛶"(전체 화면 편집 단추)가 있다.
 // 여러 줄 글은 상자 안 다음 줄들로 이어진다. 빈 칸은 "⌸ ❯" 뒤가 비어 있다. 상자 위가 대화(사용자 글은 "❯ 글", 답은 "● 글")

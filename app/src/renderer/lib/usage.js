@@ -52,6 +52,20 @@ export function remainingOf(view, provider, now = Date.now()) {
   const top = topOf(view && view.providers && view.providers[provider], now, provider);
   return top ? { pct: Math.max(0, Math.round(100 - top.pct)), level: levelOf(top.pct), window: top.w.id } : null;
 }
+// P451: 원격 기계의 값(usage.get remote, 스위치를 켰을 때만). → [{ name, state, down, entry, wins(보이는 창: AGY는 Gemini 5시간·주간만) }]
+export function remoteRows(view) {
+  const list = view && Array.isArray(view.remote) ? view.remote : [];
+  return list.filter((m) => m && m.name).map((m) => {
+    const e = (m.providers && m.providers.agy) || null;
+    return { name: m.name, state: m.state || 'offline', down: !m.connected, entry: e, wins: e ? shownWindows('agy', e) : [] };
+  });
+}
+// P451: 남은 양을 볼 자리. machine이 없으면 이 PC 값, 있으면 그 기계 값(없으면 null)
+export function remainingOn(view, provider, machine = null, now = Date.now()) {
+  if (!machine) return remainingOf(view, provider, now);
+  const m = view && Array.isArray(view.remote) ? view.remote.find((x) => x && x.name === machine) : null;
+  return m ? remainingOf({ providers: m.providers || {} }, provider, now) : null;
+}
 // 호출자 → 그 호출자가 쓰는 구독 | null. API 주소·키 환경 변수를 주는 호출자는 구독이 아니다. P255: 옛 연결 참조(connection)는 보지 않는다
 const API_ENV = /^(ANTHROPIC_(BASE_URL|API_KEY|AUTH_TOKEN)|OPENAI_(BASE_URL|API_KEY)|CODEX_HOME)$/;
 export function providerOfLauncher(l) {
@@ -91,9 +105,11 @@ export function creditOf(c) {
   const n = Number(c.balance);
   return { key: 'usage.credit', vars: { n: Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 0 : 2 }) : String(c.balance ?? '') } };
 }
-// 알림 글 열쇠와 값(usage.alert 사건)
+// 알림 글 열쇠와 값(usage.alert 사건). P452: 원격 기계 알림(a.machine)은 제목에 기계 이름("원격 <기계> · AGY 사용량 92%")
 export function alertText(a, now = Date.now()) {
-  return { title: { key: 'usage.alertTitle', vars: { name: PROVIDER_NAME[a.provider] || a.provider, pct: Math.round(a.usedPct) } }, window: a.window, reset: a.resetsAt && a.resetsAt > now ? spanOf(a.resetsAt - now) : null };
+  const vars = { name: PROVIDER_NAME[a.provider] || a.provider, pct: Math.round(a.usedPct) };
+  const title = a.machine ? { key: 'p452.alertTitleRemote', vars: { ...vars, machine: String(a.machine) } } : { key: 'usage.alertTitle', vars };
+  return { title, window: a.window, reset: a.resetsAt && a.resetsAt > now ? spanOf(a.resetsAt - now) : null };
 }
 
 // P214: 위 막대 알약 한 줄 꼴. 구독마다 로고 하나 + 그 구독에 보이는 창만(예 [로고] 5h 42 · 주 88), 값마다 색, 알약 테두리는 가장 높은 값의 색

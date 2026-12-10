@@ -170,7 +170,7 @@ test('P292 만들기: 종류 넷(할 일·확인·날짜 나중·조건 나중),
   } finally { await stop(); }
 });
 
-test('P292 했음: 기본은 기록만(세션에 보내지 않음), --tell이면 [실행] 줄을 보냄. 확인은 늘 [확인] 줄로. 결정과 한 글로 모음', async () => {
+test('P292 했음: 기본은 기록만(세션에 보내지 않음), --tell이면 [결정] … → 했음 줄을 보냄(할 일 카드 합치기: 머리는 [결정] 하나). 확인은 늘 보냄. 결정과 한 글로 모음', async () => {
   const { b, add, stop } = await board();
   const h = b.branch.handlers;
   try {
@@ -183,11 +183,11 @@ test('P292 했음: 기본은 기록만(세션에 보내지 않음), --tell이면
     // --tell
     const t = todo(b, lead, { text: '키를 등록', tell: true, wait: true }); // P295: 기본은 next(다음 글에 실림). 이 시험은 곧바로(--wait)
     const rt = h['decision.done']({ id: t.id });
-    assert.ok(rt.deliveryId); assert.equal(dl(b, lead).at(-1).text, '[실행] 키를 등록 → 했음');
+    assert.ok(rt.deliveryId); assert.equal(dl(b, lead).at(-1).text, '[결정] 키를 등록 → 했음');
     // 종류가 틀리면 거절
     const c = todo(b, lead, { text: '로그인 화면 확인', check: true });
     assert.equal(err(() => h['decision.done']({ id: c.id })).code, 'wrong_kind');
-    assert.equal(err(() => h['decision.answer']({ id: c.id, answer: 'x' })).code, 'wrong_kind');
+    // 할 일 카드 합치기(2026-12-10): 확인·실행 카드도 자유 답(decision.answer)을 받는다(아래 "할 일 카드 합치기" 시험)
     assert.equal(err(() => h['decision.check']({ id: c.id })).code, 'bad_request');
     // 확인 + 결정: 확인에 먼저 답하면 모으고, 결정에 답하면 한 글(답한 차례)
     const q = ask(b, lead, { question: '배포할까요?', options: ['예', '아니오'] });
@@ -196,16 +196,16 @@ test('P292 했음: 기본은 기록만(세션에 보내지 않음), --tell이면
     const n1 = dl(b, lead).length;
     h['decision.answer']({ id: q.id, answer: '아니오' });
     assert.equal(dl(b, lead).length, n1 + 1);
-    assert.equal(dl(b, lead).at(-1).text, '[확인] 로그인 화면 확인 → 안 됐다: 단추가 안 보임\n[결정] 배포할까요? → 아니오');
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 로그인 화면 확인 → 안 됐다: 단추가 안 보임\n[결정] 배포할까요? → 아니오');
     // 됐다(메모 없음)
     const c2 = todo(b, lead, { text: 'Check the page', check: true, wait: true }); // P295
     h['decision.check']({ id: c2.id, ok: true });
-    assert.equal(dl(b, lead).at(-1).text, '[확인] Check the page → 됐다');
+    assert.equal(dl(b, lead).at(-1).text, '[결정] Check the page → 됐다');
     // 기록만 하는 할 일은 모은 답을 막지 않는다(열려 있어도 확인 결과는 곧바로 간다). --tell 할 일은 막는다
     const d1 = todo(b, lead, { text: '파일 옮기기' }); const c3 = todo(b, lead, { text: '빌드 확인', check: true, wait: true }); // P295
     const n2 = dl(b, lead).length;
     h['decision.check']({ id: c3.id, ok: true, note: '좋음' });
-    assert.equal(dl(b, lead).length, n2 + 1); assert.equal(dl(b, lead).at(-1).text, '[확인] 빌드 확인 → 됐다: 좋음');
+    assert.equal(dl(b, lead).length, n2 + 1); assert.equal(dl(b, lead).at(-1).text, '[결정] 빌드 확인 → 됐다: 좋음');
     h['decision.done']({ id: d1.id });
     assert.equal(dl(b, lead).length, n2 + 1, '기록만');
     const d2 = todo(b, lead, { text: '키 넣기', tell: true }); const q2 = ask(b, lead, { question: '이름은?' });
@@ -214,8 +214,8 @@ test('P292 했음: 기본은 기록만(세션에 보내지 않음), --tell이면
     b.clock += 1000;
     h['decision.done']({ id: d2.id });
     b.clock = null;
-    assert.equal(dl(b, lead).at(-1).text, '[결정] 이름은? → A\n[실행] 키 넣기 → 했음');
-    assert.equal(answerText('q', '했음', 'later'), '[실행] q → 했음');
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 이름은? → A\n[결정] 키 넣기 → 했음');
+    assert.equal(answerText('q', '했음', 'later'), '[결정] q → 했음');
   } finally { await stop(); }
 });
 
@@ -291,7 +291,7 @@ test('P292 직접 글: 손 카드(결정·할 일·확인)는 그대로(P303). �
     b.branch.handlers['decision.check']({ id: c.id, ok: true });
     const r = b.branch.handlers['decision.answer']({ id: old.id, answer: '예' });
     assert.ok(r.deliveryId);
-    await until(() => lead.texts.some((t) => t === '[확인] 보기 → 됐다\n[결정] 옛 질문? → 예'));
+    await until(() => lead.texts.some((t) => t === '[결정] 보기 → 됐다\n[결정] 옛 질문? → 예'));
   } finally { await stop(); }
 });
 
@@ -371,12 +371,49 @@ test('P292 CLI: atrium todo(--cmd 둘·--check·--later·--tell), --list(열린 
 });
 
 test('P292 안내: 계약 8과 todo 동사, 허용 규칙, 판·하네스 안내문 한 줄(줄 수 그대로), 스킬 절', () => {
-  assert.equal(CONTRACT_VERSION, 16); // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. assert.ok(VERB_NAMES.includes('todo'));
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. assert.ok(VERB_NAMES.includes('todo'));
   assert.ok(ATRIUM_ALLOW.includes('Bash(atrium todo *)')); assert.ok(ATRIUM_ALLOW.includes('PowerShell(atrium todo *)'));
   const lines = BOARD_SYSTEM_PROMPT.split('\n').filter((l) => l.includes('atrium todo'));
   assert.equal(lines.length, 1); assert.match(lines[0], /atrium ask/, '결정 카드 줄에 더했다');
-  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9);
+  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 10); // P443: 이어 가기 한 줄
   assert.match(HARNESS_PROMPT, /atrium todo/); assert.doesNotMatch(HARNESS_PROMPT, /["\n]/);
   assert.match(boardSkill(), /## 사람에게 넘기기\(할 일 목록\)/); assert.match(boardSkill(), /--later/);
   assert.match(shortHelp(), /atrium todo/);
+});
+
+test('할 일 카드 합치기(2026-12-10): 실행·확인 카드도 자유 답을 받아 [결정] 줄로 보낸다, 붙잡힌 답 줄은 답함으로, 판 카드(guard)는 거절', async () => {
+  const { b, add, stop } = await board();
+  const h = b.branch.handlers;
+  try {
+    const lead = add('lead');
+    // 실행 카드(기록만 하는 것)에 자유 답 → 세션에 [결정] 줄(했음 기록과 달리 보낸다)
+    const d = todo(b, lead, { text: '키를 넣어 주세요', cmds: ['setx KEY 1'], wait: true });
+    const n0 = dl(b, lead).length;
+    const r = h['decision.answer']({ id: d.id, answer: '키는 내일 받습니다', timing: 'now' });
+    assert.equal(r.state, 'answered'); assert.equal(dl(b, lead).length, n0 + 1);
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 키를 넣어 주세요 → 키는 내일 받습니다');
+    assert.equal(b.store.getDecision(d.id).answer, '키는 내일 받습니다');
+    // 확인 카드에 자유 답 → [결정] 줄, 됐다·안 됐다로 바꾸지 않는다
+    const c = todo(b, lead, { text: '화면 확인', check: true, wait: true });
+    h['decision.answer']({ id: c.id, answer: '반쯤 된다: 단추만 안 보임', timing: 'now' });
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 화면 확인 → 반쯤 된다: 단추만 안 보임');
+    // 붙잡힌 답 줄(heldCards): 자유 답은 act answer, 했음·됐다는 그대로
+    const q = ask(b, lead, { question: '막는 카드?' }); // 열린 결정 카드가 있으면 답이 붙잡힌다
+    const c2 = todo(b, lead, { text: '빌드 확인', check: true });
+    const d2 = todo(b, lead, { text: '로그인', tell: true });
+    const d3 = todo(b, lead, { text: '옮기기', tell: true });
+    h['decision.answer']({ id: c2.id, answer: '모르겠다' });
+    h['decision.done']({ id: d2.id });
+    h['decision.answer']({ id: d3.id, answer: '이미 했다' });
+    const by = Object.fromEntries((b.branch.decisions.heldCards()[lead.sessionId] || []).map((x) => [x.id, x]));
+    assert.deepEqual([by[c2.id].act, by[c2.id].answer], ['answer', '모르겠다']);
+    assert.deepEqual([by[d2.id].act, by[d2.id].answer], ['did', null]);
+    assert.deepEqual([by[d3.id].act, by[d3.id].answer], ['answer', '이미 했다']);
+    h['decision.answer']({ id: q.id, answer: '예', timing: 'now' });
+    // 한 글로 모여 간다(같은 ms에 답한 줄의 차례는 정하지 않는다)
+    assert.deepEqual(dl(b, lead).at(-1).text.split('\n').sort(), ['[결정] 막는 카드? → 예', '[결정] 빌드 확인 → 모르겠다', '[결정] 로그인 → 했음', '[결정] 옮기기 → 이미 했다'].sort());
+    // 판이 만든 폭주 카드(guard)에는 답하지 않는다
+    const g = b.store.addDecision({ sessionId: lead.sessionId, name: 'lead', question: '폭주', createdAt: Date.now(), kind: 'guard' });
+    assert.equal(err(() => h['decision.answer']({ id: g.id, answer: 'x' })).code, 'wrong_kind');
+  } finally { await stop(); }
 });

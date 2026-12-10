@@ -7,13 +7,16 @@
 //   P388: 그 절에서 맞은 줄 가까이 제약을 적은 줄(know-text.mjs CAUTION_WORDS)이 있으면 결과의 caution { text, line }과 "제약 L<줄>" 한 줄로 함께 보인다
 // - open: 포인터의 원문(색인에 든 원천만), unit: 그 단위의 파일·기록·판 일·커밋을 순위와 상관없이
 // - format: 사람·에이전트가 읽는 글(첫 줄에 돌려준 글자 수) 또는 JSON(total_chars)
+// - k2: canon(.atrium 정본)은 따로 찾은 후보를 섞고 우대한다(CANON_*), 대체·걷어냄 결과는 같은 지금 자리끼리 접어 뒤로 미룬다(STALE_SLOTS),
+//   topic이 인용한 원천에는 "→ 정본 반영" 꼬리표(topiclink), route(--for)는 BM25 없이 관할 줄·ARCH 라우팅 표로 읽을 정본을 고른다
 // 결정 상태: 쓰는 쪽이 .atrium/know.json superseded에 선언한 것만 "대체됨 → 지금: …"으로 붙인다(LLM 판정 없음). 결과의 status 칸
 import fs from 'node:fs';
 import path from 'node:path';
 import { KnowIndex, boardRowsOf, boardRowText } from './store-know.mjs';
-import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, dbLabels, gitOut } from './know-sources.mjs';
+import { listFiles, scanGitLog, readText, tokenOf, bornOf, ownerOf, sha1, boardSources, decisionText, dbLabels, gitOut, knowJsonOf } from './know-sources.mjs';
 import { mdChunks, commentChunks, unitsIn, lex, ftsExpr, shortTerms, sectionExcerpt, maskLine, parsePointer, parseWhen, normalizeRetired, retiredFlags, normalizeSuperseded, supersededOf, supersededLine, redact,
-  normLines, copyReason, NO_CUT, OPEN_LINES_MAX, KNOW_K_DEFAULT, KNOW_K_MAX, KNOW_KINDS, ALSO_MAX, dayOf, minuteOf, parseUnit } from './know-text.mjs';
+  normLines, copyReason, NO_CUT, OPEN_LINES_MAX, KNOW_K_DEFAULT, KNOW_K_MAX, KNOW_KINDS, ALSO_MAX, dayOf, minuteOf, parseUnit,
+  TOPIC_PATH, topicPointers, pointerResolver, parseTopic, parseRouteTable, globMatch, EXCERPT_MAX } from './know-text.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/know.mjs'; // P419: 오류·꼬리표·출력 글(en·ko)
 
@@ -25,6 +28,16 @@ const indexes = new Map(); // 색인 파일 → KnowIndex(worker 안에서 열�
 const lastRefresh = new Map(); // 색인 파일 → 마지막 고침 시각
 export const FRESH_MS = 3000; // 이보다 가까이 고쳤으면 묻기 전 고침을 건너뛴다
 export const COMMIT_EVERY_MS = 1000; // P408: 짓기·고치기의 커밋 묶음(시간)
+// k2: 정본 우대. 정책 'weight'(점수 곱), 'slot'(상위 k에 정본이 없으면 한 자리 보장), 'both', 'none'. 값과 고른 까닭은 측정(done 보고)에 있다
+export const CANON_POLICY = 'both';
+export const CANON_BOOST = 1.5; // BM25 점수(음수, 작을수록 좋음)에 곱한다
+export const CANON_SUB_BONUS = 500; // 부분 문자열 순위(맞은 낱말 하나 = 1000)에서 빼는 값
+export const CANON_SLOT_AT = 2; // 보장 자리(0부터). 앞 두 자리는 순위 그대로 둔다
+export const CANON_SLOT_COV = 0.5; // 보장할 정본은 맞은 낱말 수가 가장 많이 맞은 결과의 이 비율 이상일 때만(엉뚱한 정본을 끼우지 않게)
+export const CANON_EXTRA = 40; // 정본만 따로 찾는 덩어리 수
+export const STALE_SLOTS = 1; // 대체·걷어냄 결과 묶음이 상위 k에서 차지할 수 있는 자리(신선한 결과가 모자라면 더)
+export const TOPIC_REFS_MAX = 2; // 결과 하나에 붙이는 "→ 정본 반영" 수
+export const CODE_LINK_NEAR = 15; // 코드 원천은 주석 덩어리라 topic이 가리킨 코드 줄이 그 덩어리 끝에서 이 줄 수 안이면 맞는다
 
 export function indexOf(file) {
   let idx = indexes.get(file);
@@ -73,6 +86,9 @@ export function refresh(o) {
     const seen = new Set();
     const { files } = fs.existsSync(o.root) ? listFiles(o.root) : { files: [] };
     total = files.length;
+    // k7: topic 인용의 축약 포인터를 이 파일 목록으로 푼다(topiclink 적중). 목록이 바뀌면 풀이도 바뀌므로 아래에서 topic 인용을 다시 잇는다
+    const resolvePtr = pointerResolver(files.map((f) => f.rel));
+    const tlinkSig = sha1(`k7\n${files.map((f) => f.rel).sort().join('\n')}`);
     for (const f of files) {
       // 한 번 부를 때마다 새 파일 하나는 짓는다(상한이 짧거나 git 이력 읽기가 길어도 이어 짓기가 앞으로 간다)
       if (o.deadlineAt && stats.indexed + stats.skipped > 0 && Date.now() >= o.deadlineAt) { partial = true; break; }
@@ -94,7 +110,8 @@ export function refresh(o) {
       if (old && old.hash === hash && old.kind === f.kind) { idx.setToken(f.rel, token); if (old.born !== born || old.changed !== changed) idx.setDates(f.rel, born, changed); stats.unchanged++; continue; }
       const { chunks, links } = chunksOf(f.rel, f.kind, r.text);
       const unit = ownerOf(f.rel);
-      idx.putSource({ path: f.rel, origin: 'file', kind: f.kind, token, hash, born, changed, unit, size: r.text.length }, chunks, links);
+      const tlinks = TOPIC_PATH.test(f.rel) ? topicPointers(r.text, resolvePtr) : []; // k2: topic이 인용한 근거(k7: 실제 경로로 푼 것)
+      idx.putSource({ path: f.rel, origin: 'file', kind: f.kind, token, hash, born, changed, unit, size: r.text.length }, chunks, links, tlinks);
       stats.indexed++;
     }
     // 판 DB(그 워크스페이스 세션들의 일·done 보고·카드)
@@ -113,6 +130,15 @@ export function refresh(o) {
     }
     if (!partial) {
       for (const s of idx.sources()) if (!seen.has(s.path)) { idx.removeSource(s.path); stats.removed++; }
+      // k7: 파일 목록이 바뀌었거나(축약 포인터의 풀이가 달라질 수 있다) 풀기 전에 지은 색인이면, 바뀌지 않은 topic 파일의 인용도 다시 잇는다
+      if (idx.meta('tlinkSig') !== tlinkSig) {
+        for (const s of idx.sources('file')) {
+          if (!TOPIC_PATH.test(s.path)) continue;
+          const r = readText(path.join(o.root, s.path));
+          if (r && !r.skip) idx.setTopicLinks(s.path, topicPointers(r.text, resolvePtr));
+        }
+        idx.setMeta('tlinkSig', tlinkSig);
+      }
       idx.setMeta('builtAt', Date.now());
     }
     commit();
@@ -145,11 +171,11 @@ export function cutoffOf(before, root, lang = 'ko') {
   }
   throw kerr('bad_request', T(lang, 'errBefore', { before }));
 }
-// 저장소의 선언(.atrium/know.json, git 밖): retired(걷어낸 기능), superseded(대체된 결정). 없거나 깨졌으면 둘 다 빈 목록
+// 저장소의 선언(.atrium/know.json, git으로 추적하는 정본): retired(걷어낸 기능), superseded(대체된 결정). 없거나 깨졌으면 둘 다 빈 목록.
+// k19(#22 M4): 깨졌으면 bad에 오류 위치(runOp가 출력 끝에 경고 한 줄, atrium docs는 bad_know_json)
 export function configOf(root) {
-  let j = null;
-  try { j = JSON.parse(fs.readFileSync(path.join(root, '.atrium', 'know.json'), 'utf8').replace(/^\uFEFF/, '')); } catch {}
-  return { retired: normalizeRetired(j && j.retired), superseded: normalizeSuperseded(j && j.superseded) };
+  const { json: j, bad } = knowJsonOf(root);
+  return { retired: normalizeRetired(j && j.retired), superseded: normalizeSuperseded(j && j.superseded), bad };
 }
 // 결과의 상태 칸: 대체 선언에 맞으면 { state: 'superseded', now, pointer, id, since, scope, more }, 아니면 null
 const statusOf = (list) => (list.length ? { state: 'superseded', ...list[0], ...(list.length > 1 ? { more: list.slice(1) } : {}) } : null);
@@ -163,50 +189,93 @@ export function search(o, a = {}) {
   const kind = a.kind ? String(a.kind) : null;
   if (kind && !KNOW_KINDS.includes(kind)) throw kerr('bad_request', T(lang, 'errKind', { kinds: KNOW_KINDS.join('|') }));
   const cut = cutoffOf(a.before, o.root, lang);
+  const policy = a.canonPolicy || CANON_POLICY; // k2: 측정용으로만 바꾼다(CLI·API는 넘기지 않는다)
+  const boost = Number(a.canonBoost) || CANON_BOOST;
   const built = ensureFresh(o);
   const idx = indexOf(o.indexFile);
   const terms = lex(q); const expr = ftsExpr(terms);
   // 두 글자 이하 낱말은 부분 문자열로(한 글자뿐인 물음도)
   const shorts = terms.length ? shortTerms(terms) : [...new Set(q.toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8);
   let rows; let mode;
+  // k2: 정본 후보는 따로 찾아 섞는다(상위 240 덩어리가 기록·db로 차도 정본 후보가 남게)
+  const merge = (main, extra) => { const ids = new Set(main.map((r) => r.id)); return [...main, ...extra.filter((r) => !ids.has(r.id))]; };
+  const withCanon = !kind && policy !== 'none';
   if (expr) {
     rows = idx.match(expr, { kind, cut, limit: 240 });
+    if (withCanon) rows = merge(rows, idx.match(expr, { kind: 'canon', cut, limit: CANON_EXTRA })).sort((x, y) => x.score - y.score);
     mode = 'fts5';
     if (shorts.length && rows.length) {
       mode = 'fts5+substring';
       const hits = (r) => { const t = `${r.path} ${r.heading} ${r.body}`.toLowerCase(); return shorts.filter((s) => t.includes(s)).length; };
       rows = rows.map((r) => ({ ...r, score: r.score * (1 + 0.5 * hits(r)) })).sort((x, y) => x.score - y.score);
     }
-  } else if (shorts.length) { rows = idx.substring(shorts, { kind, cut, limit: 240 }); mode = 'substring'; }
+  } else if (shorts.length) {
+    rows = idx.substring(shorts, { kind, cut, limit: 240 }); mode = 'substring';
+    if (withCanon) rows = merge(rows, idx.substring(shorts, { kind: 'canon', cut, limit: CANON_EXTRA })).sort((x, y) => y.n - x.n || y.changed - x.changed || x.id - y.id);
+  }
   else throw kerr('bad_request', T(lang, 'errNoWords'));
   const conf = configOf(o.root);
   const searchTerms = terms.length ? [...terms] : shorts;
   const files = rankSections(rows, searchTerms, mode);
+  if (policy === 'weight' || policy === 'both') { // k2: 정본 점수 우대
+    for (const f of files) if (f.rep.row.kind === 'canon') f.rep.score = mode === 'substring' ? f.rep.score - CANON_SUB_BONUS : f.rep.score * boost;
+    files.sort((x, y) => x.rep.score - y.rep.score);
+  }
   const selfUnit = a.self ? null : parseUnit(a.selfUnit);
-  const results = []; const kept = []; let hidden = 0;
-  for (const f of files) {
+  const fresh = []; const kept = []; const stale = new Map(); let hidden = 0;
+  const build = (f) => {
     const r = f.rep.row;
-    // 자기 단위의 것(코드 주석은 남긴다): 부른 세션이 이미 가진 글이라 자리만 차지한다
-    if (selfUnit && r.kind !== 'code' && (r.sunit === selfUnit || (r.origin === 'db' && r.unit === selfUnit))) { hidden++; continue; }
     const ex = sectionExcerpt(f.rep.parts, searchTerms, undefined, idx.sectionChunks(r.path, f.rep.sa)); // P388: 제약 줄은 절 전체에서
-    if (!ex.text) continue;
+    if (!ex.text) return null;
     const pointer = r.origin === 'db' ? r.path : `${r.path}:${f.rep.sa}-${f.rep.sb}`;
     const me = { path: r.path, origin: r.origin, hash: r.hash, unit: r.sunit || null, lines: normLines(f.rep.parts.map((p) => p.body).join('\n')) };
-    const twin = kept.find((x) => copyReason(x.me, me));
-    if (twin) { (twin.res.copies ||= []).push(pointer); continue; }
     const body = f.rep.parts.map((p) => p.body).join('\n');
     const hit = { path: r.path, a: f.rep.sa, b: f.rep.sb, unit: r.unit, heading: f.rep.heading, body };
     const src = { path: r.path, changed: r.changed };
     const flags = retiredFlags(conf.retired, src, hit, cut, lang);
+    const retiredKey = flags.length ? `ret:${flags[0]}` : null;
     const sup = supersededOf(conf.superseded, hit, cut);
     if (sup.length) flags.unshift(T(lang, 'flagSuperseded'));
     if (cut < NO_CUT && r.changed >= cut) flags.push(T(lang, 'flagChangedAfter', { day: dayOf(r.changed) }));
     const also = r.origin === 'db' ? [] : f.others.slice(0, ALSO_MAX).map((s) => `${s.sa}-${s.sb}`);
+    const topics = r.kind === 'canon' ? [] : topicRefs(idx, r, f.rep.sa, f.rep.sb);
     const res = { pointer, kind: r.kind, date: dayOf(r.changed), at: Math.round(r.changed), unit: r.unit || r.sunit || null,
       ...(f.rep.heading && r.origin !== 'db' ? { heading: f.rep.heading.slice(0, 80) } : {}), flags, status: statusOf(sup), excerpt: r.origin === 'db' ? dbLabels(ex.text, lang) : ex.text, // P423: 카드 글 칸 이름
-      ...(ex.line != null && r.origin !== 'db' ? { line: ex.line } : {}), ...(ex.caution ? { caution: r.origin === 'db' ? { text: dbLabels(ex.caution.text, lang) } : ex.caution } : {}), ...(also.length ? { also } : {}), ...(sup.length ? { notes: sup.map((s) => supersededLine(s, lang)) } : {}) };
-    results.push(res); kept.push({ me, res });
-    if (results.length >= k) break;
+      ...(ex.line != null && r.origin !== 'db' ? { line: ex.line } : {}), ...(ex.caution ? { caution: r.origin === 'db' ? { text: dbLabels(ex.caution.text, lang) } : ex.caution } : {}), ...(also.length ? { also } : {}),
+      ...(topics.length ? { topics } : {}), ...(sup.length ? { notes: sup.map((s) => supersededLine(s, lang)) } : {}) };
+    // k2: 대체(같은 지금 자리)·걷어냄(같은 선언)끼리 한 묶음
+    const staleKey = sup.length ? `sup:${sup[0].pointer || sup[0].now}` : retiredKey;
+    return { res, me, staleKey };
+  };
+  const used = new Set();
+  for (const f of files) {
+    const r = f.rep.row;
+    // 자기 단위의 것(코드 주석은 남긴다): 부른 세션이 이미 가진 글이라 자리만 차지한다
+    if (selfUnit && r.kind !== 'code' && (r.sunit === selfUnit || (r.origin === 'db' && r.unit === selfUnit))) { hidden++; continue; }
+    const b = build(f);
+    if (!b) continue;
+    used.add(f);
+    const twin = kept.find((x) => copyReason(x.me, b.me));
+    if (twin) { (twin.res.copies ||= []).push(b.res.pointer); continue; }
+    if (b.staleKey) {
+      const g = stale.get(b.staleKey);
+      if (g) { (g.res.folded ||= []).push(b.res.pointer); continue; }
+      stale.set(b.staleKey, b);
+    } else fresh.push(b.res);
+    kept.push(b);
+    if (fresh.length >= k) break;
+  }
+  // k2: 대체·걷어냄 묶음은 신선한 결과 뒤로(STALE_SLOTS 자리까지는 상위 k에 남겨 "지금" 자리를 보인다)
+  const groups = [...stale.values()].map((g) => g.res);
+  const freshTake = Math.min(fresh.length, groups.length ? Math.max(k - Math.min(groups.length, a.staleSlots ?? STALE_SLOTS), 0) : k);
+  let results = [...fresh.slice(0, freshTake), ...groups].slice(0, k);
+  if (results.length < k) results = [...results, ...fresh.slice(freshTake, freshTake + k - results.length)];
+  // k2: 상위 k에 정본이 없고 쓸 만한 정본 후보가 있으면 CANON_SLOT_AT 자리에 끼운다(마지막 결과가 밀려난다)
+  if ((policy === 'slot' || policy === 'both') && !kind && !results.some((x) => x.kind === 'canon')) {
+    const top = Math.max(0, ...files.map((f) => f.rep.cov || 0));
+    const cand = files.find((f) => f.rep.row.kind === 'canon' && !used.has(f) && (f.rep.cov || 0) >= Math.max(1, Math.ceil(top * CANON_SLOT_COV)));
+    const b = cand ? build(cand) : null;
+    if (b) { results.splice(Math.min(CANON_SLOT_AT, results.length), 0, b.res); if (results.length > k) results.pop(); }
   }
   // P408: 덜 지은 색인(처음 짓기가 상한에 닿음)이면 building { done, total, eta }, 결과가 없으면 색인에 든 원천 수(sources)
   const building = built && built.partial ? { ...built.progress, eta: etaOf(built) } : null;
@@ -244,6 +313,126 @@ export function rankSections(rows, terms, mode = 'fts5') {
     files.push({ rep, others: rest.filter((s) => s.cov > 0).sort((x, y) => x.score - y.score) }); // 경로만 맞은 절은 꼬리표에 넣지 않는다
   }
   return files.sort((x, y) => x.rep.score - y.rep.score);
+}
+// k2: 원천 하나를 인용한 topic 자리들 → ['.atrium/topics/x.md:L12', …](TOPIC_REFS_MAX까지). 경로·db 포인터는 줄 범위가 겹칠 때(줄 없는 포인터는 파일 전체), 단위는 같은 단위
+function topicRefs(idx, r, sa, sb) {
+  const out = [];
+  const add = (l) => { const s = `${l.topic}:L${l.line}`; if (!out.includes(s)) out.push(s); };
+  const end = r.kind === 'code' ? sb + CODE_LINK_NEAR : sb;
+  for (const l of idx.topicLinks(r.path)) if (l.a == null || r.origin === 'db' || (l.a <= end && sa <= (l.b ?? l.a))) add(l);
+  const u = r.unit || r.sunit;
+  if (u) for (const l of idx.topicLinks(`unit:${u}`)) add(l);
+  return out.slice(0, TOPIC_REFS_MAX);
+}
+
+// ---------- 정본 라우터(k2: atrium know --for) ----------
+// 대상(경로 | 주제어) 여럿 → 읽을 정본 파일 목록. 색인을 쓰지 않고 .atrium/topics/**의 관할 줄과 .atrium/ARCH.md "## 주제 라우팅" 표를 그대로 읽는다(결정적).
+// 경로 대상은 관할의 백틱 글로브에 맞추고(폴더면 그 아래를 가리키는 글로브도), 주제어 대상은 관할 주제어·주제 이름과 대소문자 무시 부분 일치(양쪽 방향).
+// 절대 경로는 워크스페이스 뿌리 아래면 상대로, 아니면(워크트리) 그 경로가 든 git 체크아웃 뿌리 기준 상대로 바꾼다
+const isPathTarget = (t) => /[\\/]/.test(t) || /\.[A-Za-z0-9]{1,8}$/.test(t) || /[*?]/.test(t);
+function relTarget(root, t) {
+  let s = String(t).trim().replace(/^["']|["']$/g, '');
+  if (path.isAbsolute(s)) {
+    const r = path.relative(root, s);
+    if (r && !r.startsWith('..') && !path.isAbsolute(r)) s = r;
+    else {
+      let dir = s; try { if (!fs.statSync(s).isDirectory()) dir = path.dirname(s); } catch { dir = path.dirname(s); }
+      const top = (gitOut(dir, ['rev-parse', '--show-toplevel']) || '').trim();
+      if (top) { const r2 = path.relative(top, s); if (!r2.startsWith('..')) s = r2; }
+    }
+  }
+  return s.replace(/\\/g, '/').replace(/^\.\//, '');
+}
+export function topicTable(root) {
+  const dir = path.join(root, '.atrium');
+  const map = new Map();
+  const get = (rel) => { let t = map.get(rel.toLowerCase()); if (!t) { t = { file: rel, title: '', topic: '', jurisdiction: [], now: '', nowLine: null, exists: false, routed: false }; map.set(rel.toLowerCase(), t); } return t; };
+  const walk = (abs, rel) => {
+    let ents; try { ents = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) walk(path.join(abs, e.name), r);
+      else if (e.isFile() && TOPIC_PATH.test(r)) {
+        const x = readText(path.join(abs, e.name));
+        if (!x || x.skip) continue;
+        const p = parseTopic(x.text); const t = get(r);
+        Object.assign(t, { exists: true, title: p.title, now: p.now, nowLine: p.nowLine }); t.jurisdiction.push(...p.jurisdiction);
+      }
+    }
+  };
+  walk(path.join(dir, 'topics'), '.atrium/topics');
+  const arch = readText(path.join(dir, 'ARCH.md'));
+  for (const row of arch && !arch.skip ? parseRouteTable(arch.text) : []) {
+    const rel = path.posix.normalize(`.atrium/${row.file}`);
+    const t = get(rel);
+    t.routed = true; t.topic = t.topic || row.topic;
+    for (const j of row.jurisdiction) if (!t.jurisdiction.some((x) => x.type === j.type && x.value.toLowerCase() === j.value.toLowerCase())) t.jurisdiction.push(j);
+  }
+  return [...map.values()];
+}
+export function route(o, a = {}) {
+  const lang = langArg(a.lang);
+  const raw = (Array.isArray(a.targets) ? a.targets : [a.targets]).map((x) => String(x ?? '').trim()).filter(Boolean);
+  if (!raw.length) throw kerr('bad_request', T(lang, 'errNoFor'));
+  const targets = raw.map((t) => {
+    const rel = relTarget(o.root, t);
+    const isPath = isPathTarget(t);
+    let isDir = /[\\/]$/.test(t);
+    if (isPath && !isDir) { try { isDir = fs.statSync(path.join(o.root, rel)).isDirectory(); } catch {} }
+    return { raw: t, rel, isPath, isDir };
+  });
+  const table = topicTable(o.root);
+  // 한 대상을 한 topic에 맞춘다(how: 'glob' 관할 글로브 | 'word' 주제어·제목 부분 일치 | 'tail' 끝 파일 이름으로 찾은 실제 파일의 글로브)
+  const matchOne = (t, g, how) => {
+    const out = [];
+    if (how === 'glob' || how === 'tail') {
+      const rels = how === 'glob' ? [g.rel] : g.files;
+      for (const j of t.jurisdiction) if (j.type === 'glob' && rels.some((r) => globMatch(j.value, r, how === 'glob' && g.isDir))) out.push({ target: g.raw, item: `\`${j.value}\`` });
+      return out;
+    }
+    const w = g.rel.toLowerCase();
+    // k7: 주제어 안의 *는 아무 글자(관할 `session.*`이 `session.spawn`에 맞는다)
+    const star = (v) => v.includes('*') && new RegExp(`^${v.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i').test(w);
+    for (const j of t.jurisdiction) if (j.type === 'word' && (j.value.toLowerCase().includes(w) || w.includes(j.value.toLowerCase()) || star(j.value))) out.push({ target: g.raw, item: j.value });
+    if (!out.length && w.length >= 2 && `${t.title} ${t.topic}`.toLowerCase().includes(w)) out.push({ target: g.raw, item: T(lang, 'routeByName') });
+    return out;
+  };
+  const byTopic = new Map(table.map((t) => [t, []]));
+  const pass = (list, how) => { for (const g of list) for (const t of table) byTopic.get(t).push(...matchOne(t, g, how)); };
+  const hit = (g) => [...byTopic.values()].some((ms) => ms.some((m) => m.target === g.raw));
+  pass(targets.filter((g) => g.isPath), 'glob');
+  // k21(#22 M22): a.globOnly = 관할 글로브에 바로 맞는 경로만 본다(배정 때 일 머리: 주 스레드라 git·파일 목록을 읽는 끝 이름 대조와 주제어 부분 일치는 하지 않는다)
+  if (a.globOnly) targets.length = 0;
+  pass(targets.filter((g) => !g.isPath), 'word');
+  // k7: 경로 꼴(점 뒤 1~8자, *, /)이라도 글로브에 하나도 안 맞으면 경로가 아닐 수 있다(`know.query`, `session.*`, `v2.4`, `Eq.7`, `13.56MHz`)
+  //   → 끝 파일 이름 대조(`merger.mjs`·`hc/core.mjs` → 그 꼬리로 끝나는 실제 파일들을 관할하는 topic)와 주제어·제목 부분 일치로 넘어간다
+  const missed = targets.filter((g) => g.isPath && !hit(g));
+  if (missed.length && table.length) { // merge(k7+k8): 주제 정본이 없으면 파일 목록을 읽지 않는다(done 길의 꺼진 저장소는 파일을 더 읽지 않는다, p510 C8)
+    let rels = null;
+    for (const g of missed) {
+      const w = g.rel.toLowerCase();
+      if (!/[*?]/.test(w) && !g.isDir) {
+        if (!rels) rels = fs.existsSync(o.root) ? listFiles(o.root).files.map((f) => f.rel) : [];
+        g.files = rels.filter((r) => r.toLowerCase().endsWith('/' + w));
+        if (g.files.length) pass([g], 'tail');
+      }
+      // merge(k7+k8): 이 저장소에 실제로 있는 파일(그대로 또는 끝 파일 이름으로 찾은 것)은 관할 밖이어도 주제어 부분 일치로 가지 않는다(짧은 주제어 `pi`가 `pick.cjs`를 잡는다.
+      //   doc-check uncovered_paths가 이 unmatched를 관할 빈틈으로 쓴다)
+      if (!hit(g) && !(rels && rels.includes(g.rel)) && !(g.files && g.files.length)) pass([g], 'word');
+    }
+  }
+  const results = []; const hitTargets = new Set();
+  for (const t of table) {
+    const matched = byTopic.get(t);
+    if (!matched.length) continue;
+    for (const m of matched) hitTargets.add(m.target);
+    const now = t.now ? (t.now.length > EXCERPT_MAX ? t.now.slice(0, EXCERPT_MAX - 1) + '…' : t.now) : '';
+    results.push({ pointer: t.file, topic: t.title || t.topic || path.posix.basename(t.file, '.md'), matched, nTargets: new Set(matched.map((m) => m.target)).size,
+      ...(now ? { now, line: t.nowLine } : {}), ...(t.exists ? {} : { missing: true }), ...(t.routed ? {} : { unrouted: true }) });
+  }
+  results.sort((x, y) => y.nTargets - x.nTargets || y.matched.length - x.matched.length || (x.pointer < y.pointer ? -1 : 1));
+  // k18(#22 M2b): a.note(주 체크아웃이 답했다는 한 줄)는 출력 끝 줄(format의 lines)
+  return { command: 'route', targets: raw, results: results.map(({ nTargets, ...x }) => x), unmatched: raw.filter((t) => !hitTargets.has(t)), topics: table.length, ...(a.note ? { lines: [String(a.note)] } : {}) };
 }
 const brief = (b) => ({ seconds: b.seconds, indexed: b.indexed, removed: b.removed, sources: b.sources, ...(b.partial ? { partial: true } : {}) });
 // P408: 덜 지은 색인을 마저 짓는 데 걸릴 초(이번에 지은 빠르기로, 5초 아래는 5초)
@@ -293,7 +482,7 @@ export function open(o, a = {}) {
 
 // 단위 나열. a: { unit, before, lang }
 // P419: 차례는 own(단위의 것인가) 칸으로 정하고 how는 보일 글만 담는다(how 값은 lang 말, ko면 P419 전과 같다). own은 결과에서 뗀다
-const KIND_ORDER = ['doc', 'log', 'record', 'review', 'db', 'code', 'commit'];
+const KIND_ORDER = ['canon', 'doc', 'log', 'record', 'review', 'db', 'code', 'commit']; // k7: 정본(canon)을 맨 앞에 적는다(빠지면 indexOf -1로 우연히 앞이었다)
 export function unit(o, a = {}) {
   const lang = langArg(a.lang);
   const u = parseUnit(a.unit);
@@ -328,13 +517,20 @@ export function unit(o, a = {}) {
 function block(cmd, x, lang = 'ko') {
   if (cmd === 'open') return x.text;
   if (cmd === 'unit') return `${x.pointer}  [${x.kind} · ${x.date}] ${x.how}`;
+  if (cmd === 'route') { // k2
+    const flags = [...(x.missing ? [T(lang, 'routeMissing')] : []), ...(x.unrouted ? [T(lang, 'routeUnrouted')] : [])];
+    const items = x.matched.map((m) => T(lang, 'routeItem', { item: m.item, target: m.target })).join(', ');
+    return `${x.pointer}  § ${x.topic}${flags.length ? ` [${flags.join(' · ')}]` : ''}\n  ${T(lang, 'routeMatched', { items })}${x.now ? `\n  ${T(lang, 'routeNow', { line: x.line, text: x.now })}` : ''}`;
+  }
   const meta = [x.kind, x.date, x.unit || T(lang, 'noUnit'), ...(x.flags || [])].join(' · ');
   // P371: 발췌 앞의 L<줄>은 맞은 줄의 원문 줄 번호. 같은 글(접은 복사본 자리)과 같은 파일의 다른 맞은 절은 꼬리표 한 줄씩
   const copies = x.copies && x.copies.length ? T(lang, 'copies', { list: x.copies.slice(0, 3).map((p) => p.replace(/:\d+-\d+$/, '')).join(', '), more: x.copies.length > 3 ? x.copies.length - 3 : 0 }) : '';
   const also = x.also && x.also.length ? T(lang, 'also', { list: x.also.join(', ') }) : '';
   // P388: 맞은 줄 가까이의 제약 줄(주의·상한·하지 않는다 …)은 발췌 바로 아래 "제약 L<줄>" 한 줄
   const caution = x.caution ? T(lang, 'caution', { line: x.caution.line, text: x.caution.text }) : '';
-  return `${x.pointer}  [${meta}]${x.heading ? ` § ${x.heading}` : ''}\n  ${x.line ? `L${x.line} ` : ''}${x.excerpt}${caution}${copies}${also}${(x.notes || []).map((n) => `\n  ${n}`).join('')}`;
+  const topics = x.topics && x.topics.length ? T(lang, 'topicRef', { list: x.topics.join(', ') }) : ''; // k2
+  const folded = x.folded && x.folded.length ? T(lang, 'folded', { n: x.folded.length, list: x.folded.slice(0, 2).map((p) => p.replace(/:\d+-\d+$/, '')).join(', ') }) : ''; // k2
+  return `${x.pointer}  [${meta}]${x.heading ? ` § ${x.heading}` : ''}\n  ${x.line ? `L${x.line} ` : ''}${x.excerpt}${caution}${copies}${also}${topics}${(x.notes || []).map((n) => `\n  ${n}`).join('')}${folded}`;
 }
 // 결과 → { out(그대로 찍을 글), pointers: [{ pointer, chars }], total }. 첫 줄의 글자 수는 마지막 줄바꿈까지 센 out 전체의 글자 수다
 // P419: lang(en|ko, 주지 않으면 ko)은 글의 말. JSON은 결과 값 그대로(how·flags는 결과를 만들 때의 lang 말)
@@ -350,10 +546,12 @@ export function format(res, json = false, lang = 'ko') {
       const head = cmd === 'search' ? T(lang, 'headSearch', { n, mode: res.mode, count: items.length, before: res.before, built: !!res.built, secs: res.built && res.built.seconds })
         : cmd === 'unit' ? T(lang, 'headUnit', { n, unit: res.unit, count: items.length, more: !!(res.more && (res.more.links || res.more.commits)), links: res.more && res.more.links, commits: res.more && res.more.commits })
         : cmd === 'open' ? T(lang, 'headOpen', { n, pointer: res.pointer, kind: res.kind, date: res.date })
+        : cmd === 'route' ? T(lang, 'headRoute', { n, count: items.length, targets: res.targets.length }) // k2
         : T(lang, 'headOther', { n, cmd });
       // P408: 결과가 없으면 색인에 든 원천 수를 함께 보인다(0곳이면 무엇을 넣는지)
       const none = res.sources === 0 ? T(lang, 'noneEmpty') : T(lang, 'none', { sources: res.sources ?? '?' });
-      const tail = cmd === 'search' && items.length ? T(lang, 'tail') : cmd === 'search' ? none : null;
+      const tail = cmd === 'search' && items.length ? T(lang, 'tail') : cmd === 'search' ? none
+        : cmd === 'route' ? [...(res.unmatched.length ? [T(lang, 'routeUnmatched', { list: res.unmatched.join(', '), topics: res.topics })] : []), T(lang, items.length ? 'routeTail' : 'routeTailNone')].join('\n') : null; // k2
       // P408: 처음 짓기가 상한에 닿았으면 둘째 줄에 진행과 다시 물을 때
       const building = cmd === 'search' && res.building ? T(lang, 'building', { done: res.building.done, total: res.building.total, eta: res.building.eta }) : null;
       const self = cmd === 'search' && res.self && res.self.hidden ? T(lang, 'self', { unit: res.self.unit, hidden: res.self.hidden }) : null; // P371
@@ -374,7 +572,10 @@ export function runOp(op, args = {}) {
   if (op === 'prebuild') return isBuilt(o) ? { built: true } : refresh({ ...o, deadlineAt: Date.now() + (Number(args.sliceMs) || 2000) });
   if (op === 'build') { const r = refresh({ ...o, full: !!args.full, deadlineAt: null }); return { command: 'build', stats: r, ...format({ command: 'build', lines: [JSON.stringify(r)] }, false, lang), ...(args.json ? { out: JSON.stringify({ command: 'build', stats: r }) + '\n' } : {}) }; }
   if (op === 'refresh') return refresh(o);
-  const res = op === 'search' ? search(o, args) : op === 'open' ? open(o, args) : op === 'unit' ? unit(o, args) : null;
+  const res = op === 'search' ? search(o, args) : op === 'open' ? open(o, args) : op === 'unit' ? unit(o, args) : op === 'route' ? route(o, args) : null; // k2: route
   if (!res) throw kerr('bad_request', T(lang, 'errOp', { op }));
+  // k19(#22 M4): know.json이 깨지면 대체·걷어냄 선언이 모두 꺼진다. 조용히 넘어가지 않게 출력 끝에 한 줄
+  const bad = configOf(o.root).bad;
+  if (bad) res.lines = [...(res.lines || []), T(lang, 'knowJsonBad', { err: bad })];
   return { ...format(res, !!args.json, lang), result: res };
 }

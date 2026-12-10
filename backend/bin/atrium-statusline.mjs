@@ -19,6 +19,8 @@ const kind = argv[0] === 'agy' ? 'agy' : 'claude';
 const flags = {};
 for (let i = 1; i < argv.length; i++) if (argv[i].startsWith('--')) { flags[argv[i].slice(2)] = argv[i + 1] ?? ''; i++; }
 const env = process.env;
+// P449: 원격 기계에서는 판이 쓴 포트 파일(ATRIUM_PORT_FILE)이 먼저다(atrium-child.mjs와 같다)
+if (env.ATRIUM_PORT_FILE) { try { const p = fs.readFileSync(env.ATRIUM_PORT_FILE, 'utf8').trim(); if (/^\d{2,5}$/.test(p)) env.ATRIUM_PORT = p; } catch {} }
 const USER_MS = Math.max(100, Number(env.ATRIUM_STATUSLINE_TIMEOUT_MS) || 2500);
 const POST_MS = 700;
 const RESET_TOL_S = 5 * 60; // 한 창으로 볼 리셋 차이(usage.mjs RESET_TOL_MS와 같다)
@@ -44,7 +46,7 @@ export function userCommandOf(f = flags, read = (p) => fs.readFileSync(p, 'utf8'
 // 판에 알릴 것(값 일부만): Claude는 rate_limits와 모델 이름, AGY는 quota·credit·plan 칸과 모델 이름
 export function reportOf(k, j) {
   if (!isObj(j)) return null;
-  const model = isObj(j.model) ? { id: j.model.id ?? null, display_name: j.model.display_name ?? null } : typeof j.model === 'string' ? { id: j.model, display_name: null } : null;
+  const model = isObj(j.model) ? { id: j.model.id ?? null, display_name: j.model.display_name ?? null, ...(typeof j.model.effort === 'string' ? { effort: j.model.effort } : {}) } : typeof j.model === 'string' ? { id: j.model, display_name: null } : null; // k14: AGY effort(판의 지금 모델)
   if (k === 'claude') return isObj(j.rate_limits) ? { rate_limits: j.rate_limits, model } : null;
   const pick = Object.fromEntries(Object.entries(j).filter(([key]) => /quota|credit|plan|tier|limit/i.test(key) && !/mail|token|key/i.test(key))); // 계정 메일 등은 보내지 않는다
   return Object.keys(pick).length ? { ...pick, model } : null;

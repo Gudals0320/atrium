@@ -1,24 +1,42 @@
 // P165: 음성 입력(마이크 단추와 녹음 훅). 명령줄(CommandBar.jsx)과 휴대폰 입력칸(Phone.jsx, PhoneFull.jsx)이 같이 쓴다.
 // - 누르면 녹음 시작, 다시 누르면 끝. 마이크 소리를 16kHz 16비트 PCM으로 바꿔 판 API 웹소켓의 바이너리 프레임으로 보내고(api.sendBinary),
-//   백엔드(backend/src/voice.mjs)가 Soniox 실시간 전사로 넘겨 받은 글 토막(voice.text)을 녹음을 시작한 커서 자리에 넣는다(lib/voice-text.js)
+//   백엔드(backend/src/voice.mjs)가 이 PC의 로컬 전사 엔진(Cohere Transcribe 2)에 넘겨 받은 글 토막(voice.text)을 녹음을 시작한 커서 자리에 넣는다(lib/voice-text.js)
+// - 엔진은 처음 쓸 때 모델을 불러온다(냉시작). 단추가 보이면 voice.warm으로 미리 불러오게 하고, 불러오는 동안에도 녹음은 바로 시작한다(소리는 백엔드가 받아 둔다)
+// - 멈추면 마지막 확정 글이 올 때까지 기다린다(stopping, 단추·알약을 다시 누르면 기다림을 그만둔다). 녹음 중 보내기는 그 확정을 받은 뒤 보내고,
+//   엔진 오류·시간 넘김·연결 끊김·기다림 취소면 보내지 않고 초안을 입력칸에 둔다(finish → { ok })
 // - 미확정 글은 inline이면 입력칸 안에 흐리게(명령줄의 겹), 아니면 입력칸 위 한 줄에 흐리게(휴대폰) 보이고 확정 글만 입력칸에 들어간다
-// - 창이 숨거나 판 연결이 끊기면 멈춘다. 키는 창에 오지 않는다(없으면 백엔드가 voice_no_key로 거절한다)
+// - 창이 숨거나 판 연결이 끊기면 멈춘다. 엔진이 설치되지 않았으면 백엔드가 voice_no_engine으로 거절한다(설정 › 음성)
 // - 움직임은 넣지 않는다(듣는 중은 빨간 점 고정 표시, reduced motion에서도 같다)
 // - P176: 녹음이 사람 모르게 이어지지 않게. 마이크 단추가 안 보이면(바가 숨음, 덮개에 가림, 화면 밖) 화면 위에 녹음 알약(VoicePill:
 //   빨간 점·지난 시간·누르면 멈춤)을 띄운다. 창이 숨으면(최소화·트레이) 멈추고 알린다. 말 없음 자동 멈춤은 백엔드가 한다(voice.mjs idleMs).
 //   멈출 때 까닭(user·send·hidden·unmount)을 voice.stop에 실어 보내 판 기록의 끝 줄에 남긴다
+// - 다듬기(설정 voiceFix, backend voice-fix.mjs): 확정 토막(voice.text의 seq)마다 입력칸 속 자리를 따라가다가(lib/voice-fix.js) voice.fix가 오면
+//   그 토막이 넣은 그대로일 때만 다듬은 글로 바꾸고, 바뀐 낱말을 알림으로 보이며 되돌리기 단추 하나로 그 녹음의 다듬기를 되돌린다. 사람이 고친 토막은 덮지 않는다.
+//   마이크 단추로 멈춘 뒤 늦게 온 다듬기도 그 녹음 id로 받는다(SEG_KEEP_MS). 받는 세션(context())을 voice.start에 실어 문맥으로 쓰게 한다
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.js';
-import { toast } from './store.js';
+import { toast, dismissToast } from './store.js';
 import { useT, t as tNow } from './lib/i18n.js';
 import { Icon } from './lib/icons.jsx';
 import { voiceStart, voiceApply, voiceEdit, liveRange, shiftPos, toPcm16, voiceErrorKey, pillWanted, voiceElapsed, stopOnHide } from './lib/voice-text.js';
+import { shiftSpans, editSpans, addSeg, applyFix, undoFixes, pruneSpans, regAfterFix, fixPairs, fixSummary, SEG_KEEP_MS } from './lib/voice-fix.js';
 
 const ERROR_SHOW_MS = 4000;
 const PRE_BUFFER_MAX = 40; // 시작 응답 전 소리 토막(약 3초)
 const PILL_CHECK_MS = 500; // P176: 마이크 단추가 보이는지 다시 보는 간격(알약의 지난 시간도 이때 바뀐다)
 const INFO_ENDS = new Set(['limit', 'silence']); // P176: 저절로 멈춘 것은 오류가 아니라 알림
+const OK_ENDS = new Set(['done', 'limit', 'silence']); // 마지막 확정 글까지 받은 끝
+export const VOICE_FINISH_MS = 90 * 1000; // 멈춘 뒤 마지막 확정을 기다리는 안전 상한(백엔드가 먼저 끝낸다: 준비된 엔진 30초, 불러오는 중 5분)
+const WARM_EVERY_MS = 60 * 1000;
+let lastWarm = 0;
+// 단추가 보이면 엔진 모델을 미리 불러오게 한다(설치 안 됐으면 백엔드가 아무것도 안 한다). 1분에 한 번까지
+export function warmVoice(now = Date.now()) {
+  if (now - lastWarm < WARM_EVERY_MS) return false;
+  lastWarm = now;
+  api.call('voice.warm', {}).catch(() => { lastWarm = 0; }); // 연결 전이면 다음 기회(연결됨·다시 보임)에 다시
+  return true;
+}
 
 // 마이크 열기 → { close(), rate }. onPcm(Int16Array)
 async function openMic(onPcm) {
@@ -51,13 +69,17 @@ async function openMic(onPcm) {
 
 // 녹음 훅. text·setText: 입력칸 글 상태, taRef: 입력칸. inline: 미확정 글을 입력칸 안에 넣는가
 // → { state, live(흐린 범위, inline), interim(흐린 글, inline 아님), active, since(녹음 시작 때), toggle, stop(ms, 까닭), finish(ms), current()(들은 글을 넣은 지금 글) }
-export function useVoice({ text, setText, taRef, inline = true }) {
+// context: () => { sessionId } | { names } | null(받는 세션: 다듬기 문맥)
+export function useVoice({ text, setText, taRef, inline = true, context = null }) {
   const [state, setState] = useState('idle'); // idle | connecting | listening | stopping | error
   const [errKey, setErrKey] = useState(null);
   const [live, setLive] = useState(null);
   const [interim, setInterim] = useState('');
   const [since, setSince] = useState(0); // P176
-  const r = useRef({ reg: null, known: text, id: null, mic: null, pre: [], waiters: [], caret: null, gen: 0, endTimer: null, interim: '' });
+  const [loading, setLoading] = useState(false); // 엔진이 모델을 불러오는 중(녹음은 이미 받는다)
+  const r = useRef({ reg: null, known: text, id: null, mic: null, pre: [], waiters: [], caret: null, gen: 0, endTimer: null, interim: '', sending: false, spans: [], spanKnown: text, endedAt: {}, pairs: {}, toastId: null });
+  const ctxRef = useRef(context);
+  ctxRef.current = context;
   const textRef = useRef(text);
   textRef.current = text;
   const stateRef = useRef(state);
@@ -66,6 +88,7 @@ export function useVoice({ text, setText, taRef, inline = true }) {
   // 손으로 고친 글: 자리를 옮긴다. 들은 글을 넣은 뒤에는 커서를 되돌린다
   useLayoutEffect(() => {
     const v = r.current;
+    if (v.spanKnown !== text) { v.spans = editSpans(v.spans, v.spanKnown, text); v.spanKnown = text; } // 다듬기 자리도 따라간다
     if (v.reg && v.known !== text) {
       v.reg = voiceEdit(v.known, text, v.reg);
       if (inline) setLive(liveRange(v.reg));
@@ -86,9 +109,14 @@ export function useVoice({ text, setText, taRef, inline = true }) {
     const m = inline ? msg : { final: msg.final, interim: '' };
     if (!inline) { v.interim = msg.interim || ''; setInterim(v.interim); }
     if (!m.final && !inline) return;
+    if (v.spanKnown !== base) { v.spans = editSpans(v.spans, v.spanKnown, base); v.spanKnown = base; }
+    const prevFin = v.reg.fin;
     const out = voiceApply(base, v.reg, m);
     v.reg = out.reg;
     if (out.text === base) { if (inline) setLive(liveRange(v.reg)); return; }
+    v.spans = shiftSpans(v.spans, out.at, out.removed, out.added, out.text.slice(out.at, out.at + out.added));
+    if (m.final && msg.seq && v.id) v.spans = addSeg(v.spans, { id: v.id, seq: msg.seq, a: out.at, text: out.text.slice(out.at, out.at + out.reg.fin - prevFin) });
+    v.spanKnown = out.text;
     const el = taRef.current;
     if (el && document.activeElement === el) v.caret = [shiftPos(el.selectionStart, out.at, out.removed, out.added), shiftPos(el.selectionEnd, out.at, out.removed, out.added)];
     v.known = out.text; textRef.current = out.text;
@@ -106,21 +134,29 @@ export function useVoice({ text, setText, taRef, inline = true }) {
       const base = textRef.current;
       const reg = v.known !== base ? voiceEdit(v.known, base, v.reg) : v.reg;
       const out = voiceApply(base, reg, { final: v.interim });
-      if (out.text !== base) { textRef.current = out.text; v.known = out.text; setText(out.text); }
+      if (out.text !== base) { v.spans = editSpans(v.spans, base, out.text); v.spanKnown = out.text; textRef.current = out.text; v.known = out.text; setText(out.text); }
     }
     v.interim = ''; setInterim('');
     v.reg = null; // 명령줄은 미확정 글이 이미 입력칸에 있다(voiceDone: 보통 글로 남는다)
+    if (v.id) v.endedAt[v.id] = Date.now(); // 늦게 오는 다듬기를 이 녹음 id로 받는다(SEG_KEEP_MS)
     v.id = null; v.pre = []; v.gen++;
     setLive(null);
+    setLoading(false);
+    const ok = OK_ENDS.has(reason);
+    const sending = v.sending; v.sending = false;
     const waiters = v.waiters; v.waiters = [];
-    for (const w of waiters) w();
+    for (const w of waiters) w({ ok, reason, ...(error ? { error } : {}), ...(reason === 'cancel' ? { cancelled: true } : {}) });
     const bad = reason && !['done', 'cancel'].includes(reason);
     if (bad) {
       const key = voiceErrorKey(reason === 'error' ? error || 'error' : reason);
       setErrKey(key); setState('error');
-      toast(tNow(key), INFO_ENDS.has(reason) ? 'info' : 'error');
+      // 보내려던 글: 마지막 글을 못 받았으면 보내지 않고 입력칸에 둔다고 알린다
+      toast(sending && !ok ? tNow('voice.notSent', { why: tNow(key) }) : tNow(key), INFO_ENDS.has(reason) ? 'info' : 'error');
       setTimeout(() => setState((s) => (s === 'error' ? 'idle' : s)), ERROR_SHOW_MS);
-    } else setState('idle');
+    } else {
+      if (sending && reason === 'cancel') toast(tNow('voice.waitCancelled'), 'info');
+      setState('idle');
+    }
   }, [inline, setText]);
 
   const start = useCallback(async () => {
@@ -140,7 +176,9 @@ export function useVoice({ text, setText, taRef, inline = true }) {
     try {
       v.mic = await openMic(onPcm);
       if (gen !== v.gen) { if (v.mic) v.mic.close(); v.mic = null; return; }
-      const res = await api.call('voice.start', {});
+      let ctx = null; try { ctx = ctxRef.current ? ctxRef.current() : null; } catch {}
+      const res = await api.call('voice.start', ctx ? { context: ctx } : {});
+      setLoading(res && res.phase === 'loading');
       if (gen !== v.gen) { api.call('voice.stop', { id: res.id }).catch(() => {}); return; }
       v.reg = voiceEdit(base, textRef.current, voiceStart(base, caret)); // 기다리는 사이 친 글이 있으면 자리를 맞춘다
       v.known = textRef.current;
@@ -154,12 +192,14 @@ export function useVoice({ text, setText, taRef, inline = true }) {
     }
   }, [taRef, finalize]);
 
-  // 멈춤: 소리를 끊고 남은 확정 글을 기다린다(voice.end). 오래 안 오면 그대로 끝. why: 멈춘 까닭(P176, 판 기록에 남는다)
-  const stop = useCallback((waitMs = 1500, why = 'user') => {
+  // 멈춤: 소리를 끊고 남은 확정 글을 기다린다(voice.end) → { ok, reason, cancelled? }. 안전 상한(waitMs)이 지나면 timeout(실패)으로 끝.
+  // why: 멈춘 까닭(P176, 판 기록에 남는다)
+  const stop = useCallback((waitMs = VOICE_FINISH_MS, why = 'user') => {
     const v = r.current;
     const st = stateRef.current;
-    if (st === 'connecting') { v.gen++; finalize('cancel'); return Promise.resolve(); }
-    if (st !== 'listening' && st !== 'stopping') return Promise.resolve();
+    if (why === 'send') v.sending = true;
+    if (st === 'connecting') { v.gen++; finalize('cancel'); return Promise.resolve({ ok: false, reason: 'cancel', cancelled: true }); }
+    if (st !== 'listening' && st !== 'stopping') return Promise.resolve({ ok: true, reason: 'idle' });
     const done = new Promise((res) => v.waiters.push(res));
     if (st === 'listening') {
       setState('stopping');
@@ -168,34 +208,90 @@ export function useVoice({ text, setText, taRef, inline = true }) {
       api.call('voice.stop', { id, reason: why }).catch(() => {});
     }
     clearTimeout(v.endTimer);
-    v.endTimer = setTimeout(() => finalize('done'), waitMs);
+    v.endTimer = setTimeout(() => { r.current.gen++; finalize('error', 'timeout'); }, waitMs);
     return done;
   }, [finalize]);
 
-  // Enter로 보내기 전: 녹음을 끝내고 남은 확정 글을 잠깐(ms) 받는다
-  const finish = useCallback((ms = 1000) => stop(ms, 'send'), [stop]);
+  // 마지막 확정 기다림을 그만둔다(받은 글은 입력칸에 그대로, 보내려던 것은 보내지 않는다)
+  const cancelWait = useCallback(() => {
+    if (stateRef.current !== 'stopping') return;
+    r.current.gen++;
+    finalize('cancel');
+  }, [finalize]);
+
+  // 보내기 전: 녹음을 끝내고 마지막 확정 글을 받는다 → { ok }. ok가 아니면 부르는 쪽은 보내지 않는다(초안은 입력칸에 남는다)
+  const finish = useCallback((ms = VOICE_FINISH_MS) => stop(ms, 'send'), [stop]);
 
   const toggle = useCallback(() => {
     const st = stateRef.current;
-    if (st === 'listening' || st === 'connecting') stop(1500, 'user');
-    else if (st !== 'stopping') start();
-  }, [start, stop]);
+    if (st === 'listening' || st === 'connecting') stop(VOICE_FINISH_MS, 'user');
+    else if (st === 'stopping') cancelWait();
+    else start();
+  }, [start, stop, cancelWait]);
+
+  // 되돌리기: 그 녹음의 다듬은 낱말 중 아직 그대로인 것을 원문으로
+  const undoFix = useCallback((id) => {
+    const v = r.current;
+    const base = textRef.current;
+    if (v.spanKnown !== base) { v.spans = editSpans(v.spans, v.spanKnown, base); v.spanKnown = base; }
+    const u = undoFixes(base, v.spans, (x) => x.id === id);
+    v.spans = u.spans;
+    if (!u.undone) { toast(tNow('voice.fixUndoGone'), 'info'); return; }
+    if (v.id === id && v.reg) for (const e of u.edits) v.reg = regAfterFix(v.reg, e.at, e.removed, e.added);
+    delete v.pairs[id];
+    v.spanKnown = u.text; v.known = u.text; textRef.current = u.text;
+    setText(u.text);
+    if (inline) setLive(liveRange(v.reg));
+  }, [inline, setText]);
+
+  // 다듬기 받기: 이 녹음(또는 막 끝난 녹음)의 그대로인 토막만 바꾼다
+  const onFix = useCallback((d) => {
+    const v = r.current;
+    if (!d || !d.id) return;
+    const now = Date.now();
+    const live = d.id === v.id;
+    if (!live && !(v.endedAt[d.id] && now - v.endedAt[d.id] < SEG_KEEP_MS)) return;
+    v.spans = pruneSpans(v.spans, { now, liveId: v.id, endedAt: v.endedAt });
+    const base = textRef.current;
+    if (v.spanKnown !== base) { v.spans = editSpans(v.spans, v.spanKnown, base); v.spanKnown = base; }
+    if (live && v.reg && v.known !== base) { v.reg = voiceEdit(v.known, base, v.reg); v.known = base; }
+    const out = applyFix(base, v.spans, d, now);
+    if (!out) return; // 사람이 고친 토막·모르는 토막
+    v.spans = out.spans;
+    if (live && v.reg) v.reg = regAfterFix(v.reg, out.at, out.removed, out.added);
+    const el = taRef.current;
+    if (el && document.activeElement === el) v.caret = [shiftPos(el.selectionStart, out.at, out.removed, out.added), shiftPos(el.selectionEnd, out.at, out.removed, out.added)];
+    v.spanKnown = out.text; v.known = out.text; textRef.current = out.text;
+    setText(out.text);
+    if (inline && live) setLive(liveRange(v.reg));
+    // 알림: 이 녹음에서 바뀐 낱말을 모아 한 줄, 되돌리기 하나(앞 알림은 바꿔 낀다)
+    v.pairs[d.id] = [...(v.pairs[d.id] || []), ...fixPairs(d.from, d.to)];
+    if (v.toastId) dismissToast(v.toastId);
+    const id = d.id;
+    v.toastId = toast(tNow('voice.fixed', { list: fixSummary(v.pairs[id]) }), 'info', { action: { label: tNow('voice.fixUndo'), run: () => undoFix(id) } });
+  }, [inline, setText, taRef, undoFix]);
+
+  useEffect(() => {
+    const offFix = api.on('voice.fix', onFix);
+    return () => { offFix(); };
+  }, [onFix]);
 
   useEffect(() => {
     const offText = api.on('voice.text', (d) => { if (d && d.id && d.id === r.current.id) apply(d); });
     const offEnd = api.on('voice.end', (d) => { if (d && d.id && d.id === r.current.id) finalize(d.reason, d.error); });
+    const offState = api.on('voice.state', (d) => { if (d && d.id && d.id === r.current.id) setLoading(d.phase === 'loading'); });
     const offClose = api.on('$close', () => { const st = stateRef.current; if (st === 'listening' || st === 'stopping' || st === 'connecting') { r.current.gen++; finalize('disconnected'); } });
     // 창이 숨으면(최소화·트레이·다른 화면) 멈추고 알린다(P176: 알림은 돌아왔을 때도 잠시 남는다)
     const onHide = (vis) => {
       if (!stopOnHide(vis, stateRef.current)) return;
-      stop(500, 'hidden');
+      stop(VOICE_FINISH_MS, 'hidden');
       toast(tNow('voice.hidden'), 'info');
     };
     const onVis = () => onHide(document.visibilityState);
     document.addEventListener('visibilitychange', onVis);
     const offWin = typeof window !== 'undefined' && window.mt && window.mt.onWindowHidden ? window.mt.onWindowHidden(() => onHide('hidden')) : () => {}; // 창(Electron) 최소화·트레이
     return () => {
-      offText(); offEnd(); offClose(); offWin();
+      offText(); offEnd(); offState(); offClose(); offWin();
       document.removeEventListener('visibilitychange', onVis);
       const v = r.current;
       if (v.id) api.call('voice.stop', { id: v.id, reason: 'unmount' }).catch(() => {}); // 입력칸이 화면에서 사라짐(휴대폰 화면 바꿈 등)
@@ -206,7 +302,7 @@ export function useVoice({ text, setText, taRef, inline = true }) {
   }, [apply, finalize, stop]);
 
   const active = state === 'connecting' || state === 'listening' || state === 'stopping';
-  return { state, errKey, live, interim, active, since, toggle, stop, finish, current: () => textRef.current };
+  return { state, errKey, live, interim, active, since, loading, toggle, stop, finish, cancelWait, current: () => textRef.current };
 }
 
 // P176: 마이크 단추가 지금 사람에게 보이는가(숨은 바·가린 덮개·화면 밖이면 아니다)
@@ -238,15 +334,15 @@ function useAway(ref, active) {
 export function VoicePill({ voice, now }) {
   const t = useT();
   const st = voice.state;
-  const label = st === 'connecting' ? t('voice.connecting') : st === 'stopping' ? t('voice.stopping') : t('voice.listening');
+  const label = voiceLabel(t, voice);
   const time = voiceElapsed((now || Date.now()) - (voice.since || Date.now()));
   return createPortal(
-    <button type="button" className="mt-voice-pill" data-role="voice-pill" data-state={st} title={t('voice.pillStop')} aria-label={`${label} ${time}. ${t('voice.pillStop')}`}
-      onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (st !== 'stopping') voice.stop(1500, 'user'); }}>
+    <button type="button" className="mt-voice-pill" data-role="voice-pill" data-state={st} title={st === 'stopping' ? t('voice.cancelWait') : t('voice.pillStop')} aria-label={`${label} ${time}. ${st === 'stopping' ? t('voice.cancelWait') : t('voice.pillStop')}`}
+      onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (st === 'stopping') voice.cancelWait(); else voice.stop(VOICE_FINISH_MS, 'user'); }}>
       <span className="mt-voice-pill-dot" aria-hidden="true" />
       <span className="mt-voice-pill-label">{label}</span>
       <span className="mt-voice-pill-time">{time}</span>
-      <span className="mt-voice-pill-stop">{t('voice.pillStopShort')}</span>
+      <span className="mt-voice-pill-stop">{st === 'stopping' ? t('voice.cancelWaitShort') : t('voice.pillStopShort')}</span>
     </button>,
     document.body,
   );
@@ -258,10 +354,17 @@ export function VoiceButton({ voice, className = '' }) {
   const st = voice.state;
   const btnRef = useRef(null);
   const away = useAway(btnRef, voice.active);
-  const title = st === 'listening' ? t('voice.stop') : st === 'connecting' ? t('voice.connecting') : st === 'stopping' ? t('voice.stopping') : st === 'error' && voice.errKey ? t(voice.errKey) : t('voice.start');
+  useEffect(() => { // 단추가 보이면 엔진을 미리 불러오게 한다(냉시작 줄이기). 창이 다시 보일 때도
+    warmVoice();
+    const onVis = () => { if (document.visibilityState === 'visible') warmVoice(); };
+    document.addEventListener('visibilitychange', onVis);
+    const offConn = api.on('$conn', (c) => { if (c && c.phase === 'open') warmVoice(); }); // 연결이 열리거나 다시 붙으면
+    return () => { document.removeEventListener('visibilitychange', onVis); if (typeof offConn === 'function') offConn(); };
+  }, []);
+  const title = st === 'listening' ? (voice.loading ? t('voice.loading') : t('voice.stop')) : st === 'connecting' ? t('voice.connecting') : st === 'stopping' ? t('voice.stoppingCancel') : st === 'error' && voice.errKey ? t(voice.errKey) : t('voice.start');
   return (
     <>
-    <button ref={btnRef} type="button" className={`mt-voice-btn ${className}`} data-action="voice" data-state={st} aria-pressed={voice.active} aria-label={title} title={title}
+    <button ref={btnRef} type="button" className={`mt-voice-btn ${className}`} data-action="voice" data-state={st} data-loading={voice.loading ? '1' : undefined} aria-pressed={voice.active} aria-label={title} title={title}
       onPointerDown={(e) => e.preventDefault() /* 입력칸 초점과 커서를 그대로 둔다 */} onMouseDown={(e) => e.preventDefault()} onClick={voice.toggle}>
       <Icon name="mic" />
       {(st === 'listening' || st === 'stopping') && <span className="mt-voice-dot" aria-hidden="true" />}
@@ -275,5 +378,13 @@ export function VoiceButton({ voice, className = '' }) {
 export function VoiceInterim({ voice }) {
   const t = useT();
   if (!voice.active) return null;
-  return <div className="mt-voice-live" data-role="voice-live" data-state={voice.state}>{voice.interim || (voice.state === 'connecting' ? t('voice.connecting') : t('voice.listening'))}</div>;
+  return <div className="mt-voice-live" data-role="voice-live" data-state={voice.state} data-loading={voice.loading ? '1' : undefined}>{voice.interim || voiceLabel(t, voice)}</div>;
+}
+
+// 지금 상태 글: 마이크 여는 중 / 모델 준비 중(녹음은 받는 중) / 듣는 중 / 마지막 글 받는 중
+export function voiceLabel(t, voice) {
+  const st = voice.state;
+  if (st === 'connecting') return t('voice.connecting');
+  if (st === 'stopping') return voice.loading ? t('voice.stoppingLoading') : t('voice.stopping');
+  return voice.loading ? t('voice.loading') : t('voice.listening');
 }

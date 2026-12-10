@@ -17,13 +17,13 @@ export const TEXTS = {
       For a new task to a sub, the task is still created (atrium item, done link) and the header stays only in the board record. Without the header, that sub learns its task from atrium item. --raw is for slash commands (normal instructions go without --raw).
       --item <ID>… hands it off as lane items (P500. Repeat it or separate with commas; --plan picks the lane, and without it the lane you manage). It attaches only to a new task for a sub or that sub's open task (refused for peers, independents and --steer),
       and the board records that task's progress (handed off, reported, merging, merged, failed, cut off) next to the lane item and in the change log (atrium plan). You do the checking after you verify. If an item does not exist, nothing is sent and the existing items are shown.
-      --brief <file> (P510) copies the brief to .atrium/briefs/<worker>-<task>/ in the main checkout (outside git; the path goes in the merge task text and atrium items. Only files in your folder or workspace). If a short instruction points to one absolute .md path, it is copied by itself.
-      --no-review (P510) makes merger merge this task without review in a repo with review merge on (child too).
+      --brief <file> (P510) copies the brief to .atrium/briefs/<worker>-<task>/ in the main checkout (outside git; the path goes in atrium item and atrium items. Only files in your folder or workspace). If a short instruction points to one absolute .md path, it is copied by itself.
+      --review (k16): this worker does not land; after its done ok you review it and run atrium land <worker> (child too).
   atrium wait <name> [--timeout ms]
       Waits until that session ends its current turn (or the turn of your message if it is queued) and returns the last answer (Claude Code: the hook's answer; other kinds: the answer the board picked from the screen).
       If it is waiting for the human's answer, it returns right away (waiting). When time runs out the exit code is 3 and the work goes on. The board brings the reports of tasks you handed off, so don't run it again and again
   atrium read <name> [--lines n]   The last lines of that session's screen (default 80 lines). For a sleeping session, the last answer
-  atrium child [name] [--peer] [--prompt "first prompt"] [--item <ID>… [--plan <name|number>]] [--role role] [--cwd folder] [--worktree name] [--model model] [--launcher launcher] [--effort effort] [--kind kind] [--no-wait]
+  atrium child [name] [--peer] [--prompt "first prompt"] [--item <ID>… [--plan <name|number>]] [--role role] [--cwd folder] [--machine machine] [--worktree name] [--model model] [--launcher launcher] [--effort effort] [--kind kind] [--no-wait]
       Launches a session. --item hands off the first prompt's task as lane items (same as atrium prompt --item; if they can't be picked, nothing is launched). It inherits your folder, model, reasoning level, approval mode and group (values you give override), and is linked to you with a role line (default "worker", "peer" with --peer).
       Relationship: the default is a sub-worker (when it finishes the --prompt task it reports to you with atrium done; it shows in atrium children and shuts down along with child-kill).
       --peer makes a peer (a collaborator at the same level. You message each other only for questions, handovers and changes that affect the other's work, and what it did goes into the board's peer news (atrium news). It may answer the human directly. It is left out of the child-kill cascade).
@@ -37,6 +37,7 @@ export const TEXTS = {
       at <repo>/.claude/worktrees/<name>, launched in that folder (an existing worktree of that branch is reused). In a repo or folder without trust it stops at the trust question (needs_trust) and returns one sentence to say to the human.
       omo (OMO) merges its wave worktrees straight into the checked-out branch. Launch code-changing work with --worktree (the board warns if it is launched in the main checkout).
       --head launches it not as your worker but as a session that leads its own work (a head). After the first prompt the board removes the parent link. After that, don't give it work or wait for it (not with --worktree).
+      --machine <machine> (P453) launches an AGY worker on a remote Linux machine. Only when Settings › Developer › Remote machines is on and the machine is registered in Settings › Remote machines (atrium me lists them; no line means this board has none). Kind is agy only; --cwd is a path on that machine (quote '~/folder' so this PC's shell does not expand it; default: its home). With --worktree <name> it works on a branch of this PC's repo in a worktree the board makes on that machine; after done ok the board fetches the branch back and you land it with atrium land <worker>.
   atrium relate <name> sub|peer|none|auto
       Changes the relationship between you and that session: it becomes your sub, peer, none (independent: no reporting or handing off either way), or auto (automatic: launched or role line = sub).
       Only sessions linked to you (launched, role line, instruction, set relationship). A relationship the human set on the board is not changed (ask the human). The board tells the other side briefly.
@@ -64,8 +65,9 @@ export const TEXTS = {
       The result and report go once to the session that gave the task (if that session is waiting with atrium wait, that wait receives it; otherwise the board puts it in on that session's turn).
       Put everything the task asks you to report in this text and don't send it separately some other way. Rest after closing. Exit code 1 if there is no open task
       --record: result files of research, audit, proposal, measurement or handover work (repeat for several) are attached instead of committed. The board copies them to .atrium/records/<name>-<task>/ in the main checkout (outside git) and attaches the paths to the report (only files in the repo, up to 2MB per file and 20 files; secret-looking names are refused)
-      --to worker (P510): in a review-merge task of a repo with review merge on, when merger closes with failed --to worker "<fixes>", the board sends that text to the worker as a fix task
-  atrium merge go <task ID> --why "<reason>"   Lets a merge that merger held (fix limit reached, no worker to take fixes) go through without review (only the session that gave the task, or the lane manager)
+      Branch workers (k16): commit, git merge <target>, the repo tests, atrium land, then done ok. An unlanded done ok is refused (exit code 1, the task stays open); after a landed one the board closes you and removes your worktree. A --review task or a remote worker closes without landing and the parent lands it
+  atrium land [<worker>]   Lands your branch on the target branch (k16): checks the worktree is clean, refuses if the target moved ahead (merge it again and test), git merge --ff-only in the checkout that holds the target (only the ref moves if none does), pushes if merge.json push is on (a push failure keeps the local landing). The git steps run in your shell; the board records the landing.
+      atrium land <worker> lands a sub of yours that waits to land after its done ok (--review task or remote worker); the board then closes it and removes its worktree
   atrium item                   Your current task (who gave it, the task, start time, number of tasks queued behind it)
   atrium log "<one line>"          Records one line of yours in peer news (up to ${NEWS_LOG_MAX} chars). It is sent to no one and wakes no one. Use it for decisions, changes or status your peers should know
   atrium news [<name>] [--all]  Peer news: the one-line turn endings the board recorded for your peers (task received + first line of the answer), done, atrium log.
@@ -93,20 +95,21 @@ export const TEXTS = {
   atrium plan list · atrium plan new "<name>" · atrium plan [show] [--plan <name|number>]
       This repo's goal and milestone lanes (several per repo, each with a manager session). Without an instruction to change them, only read other people's lanes.
       Human items are item <code> "<text>" --who user (they show on the human's to-do list). Subwords and examples: atrium help plan
-  atrium know "<query>" [-k N] [--kind doc|log|record|review|code|db] [--before <time|commit>] [--self]
-      Work knowledge search (P364). Full-text search (trigram BM25; words of two letters or fewer as substrings) over this workspace's (repo's) undeleted sources (docs, docs/log, experiments and .atrium/records records, code comments, the board's task specs, done reports, decisions and to-do cards)
+  atrium know "<query>" [-k N] [--kind canon|doc|log|record|review|code|db] [--before <time|commit>] [--self]
+      Work knowledge search (P364). Full-text search (trigram BM25; words of two letters or fewer as substrings) over this workspace's (repo's) undeleted sources (canon in .atrium/ (BRIEF, ARCH, testing, topics), docs, .atrium/log, experiments and .atrium/records records, code comments, the board's task specs, done reports, decisions and to-do cards)
       returns the top N (default 5) locations (path:line-line or db:<table>/<row>), dates, unit numbers, kinds and short excerpts. The first line is the number of characters returned.
       Search once at the start for the parts you will touch, and again when stuck. Once you find the location, open only the files you need. Before handing work to a sub, search 1 to 3 times for the parts that work touches and write them in the instruction as hints. The first query builds the index; after that only changes are updated.
       --before leaves out sources created after that time (or commit) (sources changed after it are current text, marked "changed later"). Things from removed features are marked "retired", and superseded decisions "superseded → now: …" (declared in the repo's .atrium/know.json)
       One result is the section (heading boundaries) of one file where matching words cluster most, and L<line> before the excerpt is the matching line. Other matching sections of the same file are attached as "other sections", and other places with the same text (record copies and so on) as "same text".
       Your own unit's (session name, PNNN of the current task) work files, records, board tasks and done reports are text you already have, so they are left out. --self puts them in
+      Canon files are kept from being pushed out by records. A source cited by a topic file is tagged "→ in canon: <topic>:L<line>"; superseded or retired results are folded per replacement and moved back. The root .ignore and know.json "ignore" keep paths out
+  atrium know --for <path|word> [...]   Canon routing before searching: the .atrium/topics files whose scope line or the ARCH.md routing table covers those paths (globs) or words (partial match), with the first line of their current-standard section
   atrium know open <pointer> [--context n]   The source text (only indexed sources; quotes from human conversations are masked)
   atrium know unit <PNNN>       That unit's work files, records, reviews, board tasks (spec, done report), code comments and commits, regardless of rank
   atrium know build [--full]    Rebuild the index (--full from scratch) · atrium know --usage [--since <date|7d>]  usage summary (calls and characters per session and day)
   atrium guide                  This usage guide
-  atrium guide merger           The merge merger's guide (P267: the session the board hands branch workers' merges to)
   atrium guide lane             How a lane manager runs a lane (write the contract, hand off, verify and pass, change, close, when the board wakes you)
-  atrium docs [init [--dir folder] [--only brief,arch,plan] | on [--dir folder] | off]
+  atrium docs [init [--only brief,arch,plan] | on | off]
       Doc check results (P257). init creates BRIEF, ARCH and PLAN templates in a repo with no living docs (existing files are not overwritten), writes budgets to .atrium/docs.json and turns the check on.
       on and off turn the check on and off. init, on and off are for the lead session only (P346)
   A PowerShell shell (Codex and others) may turn every non-zero exit code into 1. Judge the result by the first line of the output rather than the exit code
@@ -130,13 +133,13 @@ This command works only in sessions the board launched. There are no other board
       하위에게 새 일이면 일은 그대로 만들어지고(atrium item, done 연결) 머리는 판 기록에만 남는다. 머리가 빠지므로 그 하위는 자기 일을 atrium item으로 안다. --raw는 슬래시 명령용이다(보통 지시는 --raw 없이).
       --item <ID>…는 레인 항목으로 맡긴다(P500. 되풀이하거나 쉼표로 여럿, --plan으로 레인을 고르고 빼면 네가 관리하는 레인). 하위에게 새 일이나 그 하위의 열린 일에만 붙고(동료·독립·--steer는 거절),
       보드가 그 일의 진행(맡김·보고됨·병합 중·병합됨·실패·끊김)을 레인 항목 옆과 바뀜 기록에 남긴다(atrium plan). 체크는 네가 확인하고 한다. 없는 항목이면 보내지 않고 있는 항목을 보인다.
-      --brief <파일>(P510)은 지시서를 판이 주 체크아웃의 .atrium/briefs/<워커>-<일>/(git 밖)로 복사해 둔다(병합 일 글·atrium items에 경로. 네 폴더·워크스페이스 안 파일만). 짧은 지시가 .md 절대 경로 하나를 가리키면 저절로 복사한다.
-      --no-review(P510)는 보고 합치기를 켠 저장소에서 이 일을 merger가 보지 않고 합치게 한다(child도 같다).
+      --brief <파일>(P510)은 지시서를 판이 주 체크아웃의 .atrium/briefs/<워커>-<일>/(git 밖)로 복사해 둔다(atrium item·items에 경로. 네 폴더·워크스페이스 안 파일만). 짧은 지시가 .md 절대 경로 하나를 가리키면 저절로 복사한다.
+      --review(k16)는 이 워커가 착지하지 않게 한다: 그 done ok 뒤 네가 검토하고 atrium land <워커>(child도 같다).
   atrium wait <이름> [--timeout ms]
       그 세션이 지금 턴(너의 글이 대기열에 있으면 그 글의 턴)을 끝낼 때까지 기다려 마지막 답을 돌려준다(Claude Code는 hook의 답, 다른 종류는 보드가 화면에서 고른 답).
       사람의 답을 기다리면 바로 돌아온다(waiting). 시간이 끝나면 종료 코드 3이고 일은 계속된다. 맡긴 일의 보고는 보드가 가져다주므로 되풀이해 치지 않는다
   atrium read <이름> [--lines n]   그 세션 화면의 최근 줄(기본 80줄). 잠든 세션은 마지막 답
-  atrium child [이름] [--peer] [--prompt "첫 요청"] [--item <ID>… [--plan <이름|번호>]] [--role 역할] [--cwd 폴더] [--worktree 이름] [--model 모델] [--launcher 런처] [--effort 노력] [--kind 종류] [--no-wait]
+  atrium child [이름] [--peer] [--prompt "첫 요청"] [--item <ID>… [--plan <이름|번호>]] [--role 역할] [--cwd 폴더] [--machine 기계] [--worktree 이름] [--model 모델] [--launcher 런처] [--effort 노력] [--kind 종류] [--no-wait]
       세션을 띄운다. --item은 첫 요청의 일을 레인 항목으로 맡긴다(atrium prompt --item과 같다. 못 고르면 띄우지 않는다). 너의 폴더·모델·추론 수준·승인 방식·그룹을 물려받고(준 값이 덮는다), 너와 역할 선(기본 "워커", --peer면 "동료")으로 이어진다.
       관계: 기본은 하위 워커다(--prompt의 일을 끝내면 atrium done으로 너에게 보고한다. atrium children에 보이고 child-kill로 함께 꺼진다).
       --peer는 동료다(같은 위계의 협력자. 질문·넘기기·상대 일을 바꾸는 변경 때만 서로 보내고, 한 일은 보드의 동료 소식에 남는다(atrium news). 사람에게 직접 답해도 된다. child-kill 연쇄에서 빠진다).
@@ -150,6 +153,7 @@ This command works only in sessions the board launched. There are no other board
       <리포>/.claude/worktrees/<이름>에 만든 뒤 그 폴더에서 띄운다(그 브랜치의 워크트리가 이미 있으면 다시 쓴다). 신뢰를 받지 않은 저장소·폴더면 신뢰 질문에서 멈추고(needs_trust) 사람에게 할 한 문장을 돌려준다.
       omo(OMO)는 체크아웃된 브랜치에 파동 워크트리를 직접 합친다. 코드를 고치는 일은 --worktree로 띄운다(주 체크아웃에서 띄우면 보드가 경고한다).
       --head는 너의 워커가 아니라 따로 일을 이끄는 세션(헤드)으로 띄운다. 첫 요청 뒤 보드가 부모 관계를 뗀다. 그 뒤로 일을 시키거나 기다리지 않는다(--worktree와 함께 쓰지 않는다).
+      --machine <기계>(P453)는 원격 리눅스 기계에 AGY 워커를 띄운다. 설정 › 개발자 › 원격이 켜져 있고 설정 › 원격에 등록된 기계만 된다(atrium me가 기계를 보인다. 그 줄이 없으면 이 판에는 없다). 종류는 agy만이고 --cwd는 그 기계의 경로다(이 PC 셸이 풀지 않게 '~/폴더'처럼 따옴표로 묶는다, 빼면 원격 홈). --worktree <이름>과 함께 주면 이 PC 저장소의 브랜치를 판이 그 기계에 만든 워크트리에서 고치고, done ok 뒤 판이 브랜치를 가져오고 네가 atrium land <워커>로 착지한다.
   atrium relate <이름> sub|peer|none|auto
       나와 그 세션의 관계를 바꾼다: 그 세션이 나의 sub(하위), peer(동료), none(독립: 서로 보고하거나 맡기지 않음), auto(자동: 띄움·역할 선 = 하위).
       너와 이어진 세션(띄움, 역할 선, 지시, 정한 관계)만 바꾼다. 사람이 판에서 정한 관계는 바꾸지 않는다(사람에게 묻는다). 상대에게 보드가 짧게 알린다.
@@ -177,8 +181,9 @@ This command works only in sessions the board launched. There are no other board
       값과 보고는 맡긴 세션에게 한 번 간다(그 세션이 atrium wait로 기다리는 중이면 그 기다림이 받고, 아니면 보드가 그 세션 차례에 넣는다).
       일이 보고하라는 것은 이 글에 넣고 다른 길로 따로 보내지 않는다. 닫은 뒤 쉰다. 열린 일이 없으면 종료 코드 1
       --record: 조사·감사·제안·측정·인계 같은 일의 결과 파일(여럿이면 되풀이)은 커밋하지 않고 붙인다. 보드가 주 체크아웃의 .atrium/records/<이름>-<일>/(git 밖)로 복사하고 보고에 경로를 붙인다(저장소 안 파일만, 파일 2MB·20개까지, 비밀 같은 이름은 거절)
-      --to worker(P510): 보고 합치기를 켠 저장소의 병합 일에서 merger가 failed --to worker "<고칠 것>"으로 닫으면 보드가 그 글을 워커에게 고칠 것 일로 보낸다
-  atrium merge go <일 ID> --why "<까닭>"   merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다(그 일을 맡긴 세션이나 레인 관리자만)
+      브랜치 워커(k16): 커밋, git merge <대상>, 저장소 시험, atrium land, 그다음 done ok. 착지 전 done ok는 거절된다(종료 코드 1, 일은 열린 채). 착지한 done ok 뒤 판이 너를 닫고 워크트리를 지운다. --review 일과 원격 워커는 착지하지 않고 닫고 부모가 착지한다
+  atrium land [<워커>]   네 브랜치를 대상 브랜치에 착지한다(k16): 작업 트리가 깨끗한지 보고, 대상이 앞서 갔으면 거절하고(다시 합치고 시험), 대상을 쥔 체크아웃에서 git merge --ff-only(쥔 체크아웃이 없으면 ref만 옮긴다), merge.json push가 켜져 있으면 올린다(올리기가 실패해도 로컬 착지는 남는다). git 일은 네 셸에서 돌고 판이 착지를 기록한다.
+      atrium land <워커>는 done ok 뒤 착지 대기인 네 하위(--review 일, 원격 워커)를 착지한다. 판이 그 하위를 닫고 워크트리를 지운다
   atrium item                   너의 지금 일(맡긴 세션, 할 일, 시작, 뒤에 줄 선 일 수)
   atrium log "<한 줄>"          동료 소식에 너의 한 줄을 남긴다(${NEWS_LOG_MAX}자까지). 누구에게도 보내지 않고 누구도 깨우지 않는다. 동료가 알아 둘 결정·변경·상태를 남길 때
   atrium news [<이름>] [--all]  동료 소식: 보드가 남긴 동료의 턴 끝 한 줄(받은 일 + 답 첫 줄), done, atrium log.
@@ -206,20 +211,21 @@ This command works only in sessions the board launched. There are no other board
   atrium plan list · atrium plan new "<이름>" · atrium plan [show] [--plan <이름|번호>]
       이 리포의 목표·마일스톤 레인(한 리포에 여럿, 레인마다 관리자 세션). 고치라는 지시가 없으면 남의 레인은 읽기만 한다.
       사람 몫 항목은 item <코드> "<글>" --who user(사람의 할 일 목록에 뜬다). 하위 낱말과 예: atrium help plan
-  atrium know "<물음>" [-k N] [--kind doc|log|record|review|code|db] [--before <시각|커밋>] [--self]
-      작업 지식 찾기(P364). 이 워크스페이스(리포)의 지우지 않은 원문(문서, docs/log·experiments·.atrium/records 기록, 코드 주석, 판의 일 spec·done 보고·결정·할 일 카드)을
+  atrium know "<물음>" [-k N] [--kind canon|doc|log|record|review|code|db] [--before <시각|커밋>] [--self]
+      작업 지식 찾기(P364). 이 워크스페이스(리포)의 지우지 않은 원문(.atrium/ 정본(BRIEF·ARCH·testing·topics), 문서, .atrium/log·experiments·.atrium/records 기록, 코드 주석, 판의 일 spec·done 보고·결정·할 일 카드)을
       전문 검색(trigram BM25, 두 글자 이하 낱말은 부분 문자열)해 상위 N개(기본 5)의 위치(경로:줄-줄 또는 db:<표>/<행>)·날짜·단위 번호·종류와 짧은 발췌를 돌려준다. 첫 줄은 돌려준 글자 수.
       시작할 때 건드릴 부분을 한 번 찾고 막히면 다시 찾는다. 위치를 찾으면 필요한 파일만 연다. 하위에게 맡기기 전에는 그 일이 건드릴 부분을 1~3번 찾아 지시의 힌트로 적는다. 처음 물을 때 색인을 짓고 그 뒤에는 바뀐 것만 고친다.
       --before는 그 시각(또는 커밋) 뒤에 생긴 원천을 뺀다(그 뒤에 고친 원천은 지금 글이라 "뒤에 바뀜" 표시). 걷어낸 기능의 것이면 "걷어냄", 대체된 결정이면 "대체됨 → 지금: …"(저장소의 .atrium/know.json 선언)
       결과 하나는 한 파일에서 맞은 낱말이 가장 몰린 절(제목 경계)이고, 발췌 앞 L<줄>은 맞은 줄이다. 같은 파일의 다른 맞은 절은 "다른 절", 같은 글의 다른 자리(기록 사본 등)는 "같은 글"로 붙는다.
       네 단위(세션 이름·지금 일의 PNNN)의 작업 파일·기록·판 일·done은 이미 가진 글이라 뺀다. --self면 넣는다
+      정본은 기록에 밀려 사라지지 않게 우대한다. topic 파일이 인용한 원천에는 "→ 정본 반영: <topic>:L<줄>"이 붙고, 대체·걷어냄 결과는 같은 대체끼리 접어 뒤로 미룬다. 루트 .ignore와 know.json "ignore"의 경로는 넣지 않는다
+  atrium know --for <경로|주제어> [...]   찾기 전 정본 라우팅: 그 경로(글로브)·주제어(부분 일치)를 관할하는 .atrium/topics 파일(관할 줄·ARCH.md 라우팅 표)과 "지금 기준" 첫 줄
   atrium know open <포인터> [--context n]   원문(색인에 든 원천만, 사람 대화 인용은 가림)
   atrium know unit <PNNN>       그 단위의 작업 파일·기록·검토·판 일(spec·done 보고)·코드 주석·커밋을 순위와 상관없이
   atrium know build [--full]    색인 다시 짓기(--full은 처음부터) · atrium know --usage [--since <날짜|7d>]  사용 집계(세션·날짜별 호출 수와 글자 수)
   atrium guide                  이 사용법
-  atrium guide merger           병합 merger의 안내(P267: 보드가 브랜치 워커의 병합을 맡기는 세션)
   atrium guide lane             레인 관리자가 레인을 굴리는 법(계약 쓰기·맡기기·확인하고 통과·바꾸기·닫기·보드가 깨울 때)
-  atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off]
+  atrium docs [init [--only brief,arch,plan] | on | off]
       문서 점검 결과(P257). init은 살아 있는 문서가 없는 저장소에 BRIEF·ARCH·PLAN 틀을 만들고(있는 파일은 덮지 않는다) .atrium/docs.json에 예산을 적어 점검을 켠다.
       on·off는 점검을 켜고 끈다. init·on·off는 지휘 세션만(P346)
   PowerShell 셸(Codex 등)은 0이 아닌 종료 코드를 모두 1로 바꿀 수 있다. 결과는 종료 코드보다 출력의 첫 줄 글로 판단한다

@@ -5,6 +5,12 @@
 //   그 파일 몫을 지우고 다시 읽는다. 없어진 파일의 몫은 뺀다(리드 결정 2026-12-01: 하네스가 지운 대화 기록은 합에서도 빠진다).
 // - 겹침: 이어 가기·갈라 열기·하위 스레드는 앞 기록을 새 파일에 복사한다. 응답마다 열쇠(Claude message.id+requestId, Codex 시각+누적 합,
 //   omo·pi 줄 id+시각)를 53비트 해시로 바꿔 종류마다 한 번만 센다. 해시는 처음 센 파일의 h에 둔다(그 파일을 다시 읽을 때 함께 지운다).
+// - OmO의 Claude 구독(u50e611): OmO의 anthropic-subscription 제공자는 Claude Agent SDK로 Claude Code를 돌리고, 그 설정 폴더의 projects가
+//   ~/.claude/projects로 이어져 OmO 턴마다 Claude 기록(entrypoint sdk-ts)이 생긴다. 이 응답은 OmO로만 센다.
+//   · Anthropic 메시지 id(msg_…)는 Claude(message.id)와 OmO(message.responseId)가 한 이름공간(anth|)을 함께 써서 한 번만 센다.
+//     같은 응답을 Claude 기록이 먼저 셌으면 OmO 기록이 가져가고 그 Claude 파일은 다시 읽는다(redo) → 읽는 차례가 달라도 값(모델 이름·토큰)이 같다.
+//   · Claude 기록 파일이 OmO의 것이면(isOmoClaude: 응답 id가 OmO 기록과 맞음, 또는 sdk-ts이면서 첫 user 글이 OmO 전송 꼴이거나 cwd가 OmO 홈 아래)
+//     그 세션(같은 sid의 파일 모두)의 응답을 omo로 센다(모델 이름은 그대로). 판단 재료는 파일 st(ep·first·home·hit)에 둔다.
 // - 입력 = 캐시가 아닌 입력, 캐시 읽기·캐시 쓰기는 따로(하네스마다 이름이 다르다), 출력 = 생성 토큰(추론 포함).
 // - P435: Codex는 보관한 대화(archived_sessions)도 같은 열쇠로 함께 읽고, rollout이 지워진 스레드는 Codex 자체 합계(state_5.sqlite
 //   threads.tokens_used)로 채운다. 그 몫은 나눔이 없어 모델 DELETED_MODEL 줄의 여섯째 칸(합계만)에 두고, 입력·출력·캐시 칸과 히트율에는 넣지 않는다.
@@ -18,7 +24,7 @@ let DatabaseSync = null;
 try { ({ DatabaseSync } = await import('node:sqlite')); } catch { DatabaseSync = null; }
 
 export const TOKEN_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi', 'opencode', 'hermes', 'dsh'];
-export const CACHE_VERSION = 1;
+export const CACHE_VERSION = 2; // u50e611: 겹침 이름공간·Claude 파일 판단(st)이 바뀌어 옛 캐시는 처음부터 다시 읽는다
 const CHUNK = 4 * 1024 * 1024;
 const UNKNOWN = 'unknown';
 
@@ -51,25 +57,83 @@ function add(f, ms, model, n, inp, out, cr, cw, only = 0) {
 export const DELETED_MODEL = ':deleted';
 // P435: 일별 막대에서 그 몫을 따로 쌓는 이름(종류 codex 아래)
 export const DELETED_SERIES = 'codex:deleted';
-// 읽기 문맥: seen(종류 → Set), 파일 하나의 h에 새 해시를 적는다
-function claim(ctx, kind, f, key) {
+// 읽기 문맥: seen(해시 → 그 응답을 센 파일), 파일 하나의 h에 새 해시를 적는다.
+// u50e611: OmO 파일이 Claude 파일이 먼저 센 응답을 만나면 OmO가 가져가고 그 Claude 파일을 OmO 몫으로 표시(hit)·다시 읽기(redo)로 둔다.
+//   Claude 파일이 OmO가 센 응답을 만나면 건너뛰고 OmO 몫으로 표시한다
+function claim(ctx, f, key) {
   const h = hash53(key);
-  const s = (ctx.seen[kind] ||= new Set());
-  if (s.has(h)) return false;
-  s.add(h); (f.h ||= []).push(h);
+  const g = ctx.seen.get(h);
+  if (g === f) return false;
+  if (g) {
+    if (!(f.k === 'omo' && g.k === 'claude')) { if (f.k === 'claude' && g.k === 'omo') f.st.hit = 1; return false; }
+    g.st ||= {}; g.st.hit = 1; g.st.redo = 1;
+  }
+  ctx.seen.set(h, f); (f.h ||= []).push(h);
   return true;
 }
-// 파일 몫을 비운다(다시 읽기 전). 그 파일이 센 해시도 놓는다
+// u50e611: claim이 해시하는 글. Anthropic 메시지 id는 Claude·OmO가 함께 쓰는 이름공간(anth|), 나머지는 종류마다(종류|responseKeyOf)
+export function claimKeyOf(kind, o) {
+  const m = (o && o.message) || {};
+  if (kind === 'claude' && /^msg_/.test(m.id || '')) return 'anth|' + m.id;
+  if (kind === 'omo' && /^msg_/.test(m.responseId || '')) return 'anth|' + m.responseId;
+  const k = responseKeyOf(kind, o);
+  return k == null ? null : kind + '|' + k;
+}
+// k22(#22 M8b): 응답 하나의 겹침 열쇠(claim이 해시하는 글). Claude message.id+requestId, Codex 시각+누적 합, omo·pi 줄 id+시각+responseId.
+//   backend/tools/canon-reads.mjs도 이 규칙으로 같은 응답을 한 번만 센다. Codex 줄에 누적 합이 없으면 null
+export function responseKeyOf(kind, o) {
+  const m = (o && o.message) || {};
+  if (kind === 'claude') return (m.id || '') + ':' + (o.requestId || '') + (m.id || o.requestId ? '' : ':' + (o.uuid || o.timestamp || ''));
+  if (kind === 'codex') {
+    const t = o && o.payload && o.payload.info && o.payload.info.total_token_usage;
+    return t ? (o.timestamp || '') + '|' + [num(t.input_tokens), num(t.cached_input_tokens), num(t.output_tokens), num(t.cache_write_input_tokens)].join(',') : null;
+  }
+  return (o.id || '') + '|' + (o.timestamp || '') + '|' + (m.responseId || '');
+}
+// 파일 몫을 비운다(다시 읽기 전). 그 파일이 지금 쥔 해시도 놓는다(다른 파일이 가져간 것은 그대로)
 function resetFile(ctx, f) {
-  const s = ctx.seen[f.k];
-  if (s && f.h) for (const h of f.h) s.delete(h);
+  if (f.h) for (const h of f.h) if (ctx.seen.get(h) === f) ctx.seen.delete(h);
   f.d = {}; f.h = []; f.pos = 0; f.st = {};
 }
-// 캐시를 읽은 뒤 해시 집합을 짓는다
+// 캐시를 읽은 뒤 해시 → 파일을 짓는다. 둘이 같은 해시를 가졌으면(가져간 뒤 redo 전에 멈춘 캐시) OmO 쪽
 export function seenOf(cache) {
-  const seen = {};
-  for (const f of Object.values(cache.files || {})) { if (!f.h || !f.h.length) continue; const s = (seen[f.k] ||= new Set()); for (const h of f.h) s.add(h); }
+  const seen = new Map();
+  for (const f of Object.values(cache.files || {})) {
+    if (!f.h || !f.h.length) continue;
+    for (const h of f.h) { const g = seen.get(h); if (!g || (f.k === 'omo' && g.k === 'claude')) seen.set(h, f); }
+  }
   return seen;
+}
+// u50e611: OmO 홈(세션 폴더 ~/.omo/agent/sessions → ~/.omo)
+export function omoRootOf(sessions) {
+  if (!sessions) return null;
+  const a = path.dirname(path.resolve(sessions));
+  return path.basename(a).toLowerCase() === 'agent' ? path.dirname(a) : a;
+}
+const underDir = (p, root) => {
+  const a = path.resolve(String(p)).toLowerCase(); const r = path.resolve(root).toLowerCase();
+  return a === r || a.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
+};
+// u50e611: OmO가 Claude Code에 보내는 첫 글의 꼴(지난 대화를 맥락으로 붙인 한 턴). JSON 글 그대로("content": 뒤)에 맞춘다
+export const OMO_PROMPT_RE = /^(?:\[\{"type":"text","text":)?"(?:\\[nrt]|\s)*(?:<conversation_history>|The above is the conversation history so far)/;
+const USER_AT = Buffer.from('"role":"user","content":');
+const HEAD = 256 * 1024;
+// Claude 기록의 첫 user 글이 OmO 전송 꼴인가: 'omo' | 'other' | null(아직 첫 user 글이 없음). 머리 HEAD바이트만 본다
+export function claudeFirstOf(file, size) {
+  const n = Math.min(size, HEAD);
+  if (!n) return null;
+  let fd; try { fd = fs.openSync(file, 'r'); } catch { return null; }
+  const b = Buffer.allocUnsafe(n); let got = 0;
+  try { got = fs.readSync(fd, b, 0, n, 0); } catch { got = 0; } finally { try { fs.closeSync(fd); } catch {} }
+  const i = b.subarray(0, got).indexOf(USER_AT);
+  if (i < 0) return size > HEAD ? 'other' : null;
+  const at = i + USER_AT.length;
+  return OMO_PROMPT_RE.test(b.toString('utf8', at, Math.min(got, at + 240))) ? 'omo' : 'other';
+}
+// u50e611: Claude 기록 파일 하나가 OmO의 것인가(st: hit 응답 id가 OmO와 맞음, ep 진입점, first 첫 user 글, home cwd가 OmO 홈 아래)
+export function isOmoClaude(f) {
+  const s = (f && f.st) || {};
+  return !!(s.hit || (s.ep === 'sdk-ts' && (s.first === 'omo' || s.home === 1)));
 }
 
 // 버퍼 buf[0, end)에서 완성된 줄(마지막 줄바꿈까지)을 훑는다. → 쓴 바이트 수(마지막 줄바꿈 뒤), 줄바꿈이 없으면 0.
@@ -154,8 +218,9 @@ export function foldClaude(ctx, f, o) {
   if (!o || o.type !== 'assistant') return;
   const m = o.message;
   if (!m || !m.usage || m.model === '<synthetic>') return;
-  const key = (m.id || '') + ':' + (o.requestId || '') + (m.id || o.requestId ? '' : ':' + (o.uuid || o.timestamp || ''));
-  if (!claim(ctx, 'claude', f, key)) return;
+  if (f.st.ep == null && o.entrypoint) f.st.ep = String(o.entrypoint).slice(0, 40);
+  if (f.st.home == null && o.cwd && ctx.omoRoot) f.st.home = underDir(o.cwd, ctx.omoRoot) ? 1 : 0;
+  if (!claim(ctx, f, claimKeyOf('claude', o))) return;
   const u = m.usage;
   add(f, Date.parse(o.timestamp), m.model, 1, num(u.input_tokens), num(u.output_tokens), num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens));
 }
@@ -169,7 +234,7 @@ export function foldCodex(ctx, f, o) {
   const tot = [num(t.input_tokens), num(t.cached_input_tokens), num(t.output_tokens), num(t.cache_write_input_tokens)];
   const prev = f.st.prev;
   f.st.prev = tot;
-  if (!claim(ctx, 'codex', f, (o.timestamp || '') + '|' + tot.join(','))) return;
+  if (!claim(ctx, f, claimKeyOf('codex', o))) return;
   let d;
   if (prev && tot.every((x, i) => x >= prev[i])) d = tot.map((x, i) => x - prev[i]);
   else { const l = p.info.last_token_usage || t; d = [num(l.input_tokens), num(l.cached_input_tokens), num(l.output_tokens), num(l.cache_write_input_tokens)]; }
@@ -180,7 +245,7 @@ export function foldCodex(ctx, f, o) {
 export function foldPi(ctx, kind, f, o) {
   if (!o || o.type !== 'message' || !o.message || o.message.role !== 'assistant' || !o.message.usage) return;
   const m = o.message; const u = m.usage;
-  if (!claim(ctx, kind, f, (o.id || '') + '|' + (o.timestamp || '') + '|' + (m.responseId || ''))) return;
+  if (!claim(ctx, f, claimKeyOf(kind, o))) return;
   const ms = typeof m.timestamp === 'number' ? m.timestamp : Date.parse(o.timestamp);
   add(f, ms, m.model, 1, num(u.input), num(u.output), num(u.cacheRead), num(u.cacheWrite));
 }
@@ -420,7 +485,7 @@ export async function scanAll(cache, homes, o = {}) {
   const { onProgress = null, onPartial = null, onSave = null, shouldStop = () => false, now = Date.now(), sliceMs = 200, pauseMs = 40, partialEveryMs = 2000, saveEveryMs = 15000 } = o;
   const t0 = Date.now();
   const c = validCache(cache);
-  const ctx = { seen: seenOf(c) };
+  const ctx = { seen: seenOf(c), omoRoot: omoRootOf(homes.omo) };
   const lists = listSources(homes);
   const all = [];
   let changed = false;
@@ -455,6 +520,14 @@ export async function scanAll(cache, homes, o = {}) {
     if (onSave && changed && t - saveAt > saveEveryMs) { saveAt = t; onSave(c); }
     if (t - sliceAt > sliceMs) { if (pauseMs > 0) await pause(pauseMs); else await pause(0); sliceAt = Date.now(); }
   }
+  // u50e611: OmO가 응답을 가져간 Claude 파일은 다시 읽는다(가져간 응답은 건너뛴다). 멈췄으면 redo 표시가 남아 다음에 한다
+  if (!stopped) {
+    const byKey = new Map(all.map((s) => [s.key, s]));
+    for (const [key, f] of Object.entries(c.files)) {
+      if (!f.st || !f.st.redo || !byKey.has(key)) continue;
+      try { if (await scanOne(c, ctx, byKey.get(key))) changed = true; } catch {}
+    }
+  }
   c.at = now;
   return { cache: c, changed, files: all.length, done, ms: Date.now() - t0, stopped };
 }
@@ -465,10 +538,12 @@ async function scanOne(c, ctx, s) {
   const sig = also.reduce((a, x) => a + ':' + x.size + '/' + x.mtime, '') + (s.extraSig ? '|' + s.extraSig : '');
   let f = c.files[s.key];
   if (!f) f = c.files[s.key] = { k: s.k, sid: s.sid, size: 0, mtime: 0, pos: 0, sig: '', st: {}, d: {}, h: [] };
-  if (f.size === st.size && f.mtime === st.mtime && (f.sig || '') === sig) return false;
+  const redo = !!(f.st && f.st.redo);
+  if (f.size === st.size && f.mtime === st.mtime && (f.sig || '') === sig && !redo) return false;
   if (s.mode === 'jsonl') {
-    // 줄었거나 옛 시각으로 바뀐 파일(다른 파일로 바뀜)은 그 몫을 지우고 처음부터
-    if (st.size < f.pos || (f.mtime && st.mtime < f.mtime)) resetFile(ctx, f);
+    // 줄었거나 옛 시각으로 바뀐 파일(다른 파일로 바뀜)과 OmO가 응답을 가져간 Claude 파일(redo)은 그 몫을 지우고 처음부터
+    if (st.size < f.pos || (f.mtime && st.mtime < f.mtime) || redo) resetFile(ctx, f);
+    if (s.k === 'claude' && f.st.first == null) { const v = claudeFirstOf(s.file, st.size); if (v) f.st.first = v; }
     const fold = s.k === 'claude' ? (o) => foldClaude(ctx, f, o) : s.k === 'codex' ? (o) => foldCodex(ctx, f, o) : (o) => foldPi(ctx, s.k, f, o);
     const needles = s.k === 'claude' ? ['"usage"'] : s.k === 'codex' ? ['"token_count"', '"turn_context"'] : ['"usage"'];
     f.pos = readLines(s.file, f.pos, st.size, (l) => fold(parse(l)), needles);
@@ -523,6 +598,10 @@ export function viewOf(cache, now = Date.now(), dailyDays = 30) {
   for (const p of PERIODS) sets[p] = new Set(PERIOD_DAYS[p] === Infinity ? [] : lastDays(now, PERIOD_DAYS[p]));
   const acc = {}; const sess = {};
   for (const p of PERIODS) { acc[p] = {}; sess[p] = { all: new Set(), kind: {}, model: {} }; }
+  // u50e611: OmO의 Claude 세션(그 sid의 파일 하나라도 isOmoClaude)은 종류 omo로 센다
+  const omoSids = new Set();
+  for (const f of Object.values(cache.files || {})) if (f.k === 'claude' && isOmoClaude(f)) omoSids.add(f.sid);
+  const kindOf = (f) => (f.k === 'claude' && omoSids.has(f.sid) ? 'omo' : f.k);
   let first = null;
   for (const f of Object.values(cache.files || {})) if (f.d) for (const day of Object.keys(f.d)) if (/^\d{4}-\d{2}-\d{2}$/.test(day) && (first == null || day < first)) first = day;
   const today = dayOf(now);
@@ -532,17 +611,18 @@ export function viewOf(cache, now = Date.now(), dailyDays = 30) {
   const daily = {};
   for (const f of Object.values(cache.files || {})) {
     if (!f.d) continue;
+    const fk = kindOf(f);
     for (const [day, models] of Object.entries(f.d)) {
       for (const p of PERIODS) {
         if (PERIOD_DAYS[p] !== Infinity && !sets[p].has(day)) continue;
-        const ka = (acc[p][f.k] ||= {});
+        const ka = (acc[p][fk] ||= {});
         const sid = f.k + ':' + (f.sid || '');
-        sess[p].all.add(sid); (sess[p].kind[f.k] ||= new Set()).add(sid);
-        for (const [m, v] of Object.entries(models)) { addTo((ka[m] ||= zero()), v); (sess[p].model[f.k + '\n' + m] ||= new Set()).add(sid); }
+        sess[p].all.add(sid); (sess[p].kind[fk] ||= new Set()).add(sid);
+        for (const [m, v] of Object.entries(models)) { addTo((ka[m] ||= zero()), v); (sess[p].model[fk + '\n' + m] ||= new Set()).add(sid); }
       }
       if (dayIx.has(day)) {
         // P435: 지워진 Codex 대화의 합계만 몫은 일별 막대에서 따로 쌓는다(DELETED_SERIES)
-        for (const [m, v] of Object.entries(models)) { const key = m === DELETED_MODEL ? DELETED_SERIES : f.k; const arr = (daily[key] ||= new Array(days.length).fill(0)); arr[dayIx.get(day)] += totOf(v); }
+        for (const [m, v] of Object.entries(models)) { const key = m === DELETED_MODEL ? DELETED_SERIES : fk; const arr = (daily[key] ||= new Array(days.length).fill(0)); arr[dayIx.get(day)] += totOf(v); }
       }
     }
   }

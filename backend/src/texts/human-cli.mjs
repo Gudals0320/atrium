@@ -17,6 +17,7 @@ export const TEXTS = {
   terminal start|stop|restart [--yes]     Start, stop or restart the board's own terminal server
   terminal status                         Terminal server check (executable, version, old board migration progress)
   spawn <folder> [--launcher launcher] [--name n] [--prompt text] [--model m] [--effort e] [--mode permission-mode] [--kind kind|shell] [--args "args"]   With --launcher, starts from that launcher and the values you give override it (P33)
+  spawn --machine <machine> [--cwd '<remote folder>'] [--launcher l] [--name n] [--prompt text] [--model m] [--mode permission-mode]   AGY session on a remote machine (Settings › Developer › Remote machines; the machine is registered and connected). --cwd is a path there (quote ~; default: its home)
   launchers                               Launchers (favorite order, agent kind, command preview)
   ls [--ws project]                       Sessions and their state, by project
   resources [--days 7]                    Runaway watch log (alert counts and kinds, heaviest processes, what you chose, P341)
@@ -44,8 +45,8 @@ export const TEXTS = {
   brief <name>                            Summary for picking work back up (last prompt and answer, state, question)
   res                                     Resource use (memory per session, terminal controller processes, how many run at once)
   usage [--json]                          Subscription usage (Claude, Codex and AGY limit windows, time to reset, credits)
-  know "<question>" --ws repo [-k N] [--kind kind] [--before time|commit] · know open <pointer> --ws repo · know unit <PNNN> --ws repo · know build --ws repo [--full] · know --usage [--since date|7d]   Search work knowledge and see how it is used (P364)
-  docs [init|on|off] [--ws repo] [--dir folder] [--only brief,arch,plan]   Docs check results (P257). on turns on .atrium/ (outside git) and the check, off turns them off. init writes BRIEF, ARCH and PLAN templates (missing files only) and docs.json (P346)
+  know "<question>" --ws repo [-k N] [--kind kind] [--before time|commit] · know --for <path|word> [...] --ws repo · know open <pointer> --ws repo · know unit <PNNN> --ws repo · know build --ws repo [--full] · know --usage [--since date|7d]   Search work knowledge and see how it is used (P364)
+  docs [init|on|off] [--ws repo] [--only brief,arch,plan]   Docs check results (P257). on makes .atrium/ (runtime folders outside git) and turns the check on, off turns it off. init writes .atrium/BRIEF, ARCH and PLAN templates (missing files only) and docs.json (P346)
   sleep [<repo>]                          Put a project's agent sessions (Claude Code, Codex, opencode, pi, AGY) to sleep. Without a repo, every idle project
   wake <repo|name>                        Resume the existing conversation. A repo wakes all its sleeping sessions; a name wakes that session (or its project, if the whole project is asleep)
   sleep-status                            Why each project and session is kept from auto-sleep, idle time, sleeping sessions and sleep scope (repo, session)
@@ -138,7 +139,8 @@ ${features}
     stRelay: ({ json }) => `  Attached controllers: ${json}`,
     // spawn
     errSpawnFolder: 'Give a folder: atrium spawn <folder>',
-    spawned: ({ name, kind, flavor, sessionId, paneId, command, needsTrust, trustedBy, argv, resume }) => `Started: ${name} (${kind}${flavor ? `/${flavor}` : ''}, ${sessionId}) pane ${paneId}${command ? `\n  typed command: ${command}` : ''}\n  trust dialog expected: ${needsTrust == null ? 'not predicted' : needsTrust ? 'yes' : `no (trusted folder ${trustedBy})`}\n  run: ${argv}${resume != null ? `\n  resume registered: ${resume}` : ''}`,
+    errSpawnMachine: "Give a machine name: atrium spawn --machine <machine> [--cwd '<remote folder>']",
+    spawned: ({ name, kind, flavor, sessionId, paneId, command, needsTrust, trustedBy, argv, resume, machine }) => `Started: ${name} (${kind}${flavor ? `/${flavor}` : ''}, ${sessionId})${machine ? ` on ${machine}` : ''} pane ${paneId}${command ? `\n  typed command: ${command}` : ''}\n  trust dialog expected: ${needsTrust == null ? 'not predicted' : needsTrust ? 'yes' : `no (trusted folder ${trustedBy})`}\n  run: ${argv}${resume != null ? `\n  resume registered: ${resume}` : ''}`,
     // resources
     resHead: ({ days, alerts, byKind, byType, ends, medianSec }) => `Last ${days} days: ${alerts} alerts (${byKind}), by rule ${byType}, ${ends} ended (median length ${medianSec != null ? medianSec + 's' : '-'})`,
     resRule: ({ memGB, growMin, pc, pcPct, pcSec, detect }) => `  Rules: memory ${memGB}GB, growth ${growMin} min${pc ? `, whole-PC CPU at ${pcPct}% or more for ${pcSec}s` : ''}${detect ? '' : ' (detection off)'}`,
@@ -273,6 +275,7 @@ ${features}
   terminal start|stop|restart [--yes]     보드 전용 터미널 서버 시작·중지·재시작
   terminal status                         터미널 서버 진단(실행 파일·버전·옛 판 옮기기 진행)
   spawn <폴더> [--launcher 런처] [--name n] [--prompt 글] [--model m] [--effort e] [--mode 권한모드] [--kind 종류|shell] [--args "인자"]   --launcher면 그 런처로 띄우고 준 값이 덮는다(P33)
+  spawn --machine <기계> [--cwd '<원격 폴더>'] [--launcher 런처] [--name n] [--prompt 글] [--model m] [--mode 권한모드]   원격 기계에 AGY 세션(설정 › 개발자 › 원격, 등록·연결된 기계). --cwd는 그 기계 경로(~는 따옴표로, 빼면 원격 홈)
   launchers                               런처 목록 (즐겨찾기 순서, 에이전트 종류, 실행 명령 미리보기)
   ls [--ws 프로젝트]                          프로젝트별 세션 목록과 상태
   resources [--days 7]                     폭주 감시 기록 모음(경보 수·종류·가장 무거운 프로세스·사람의 선택, P341)
@@ -300,8 +303,8 @@ ${features}
   brief <이름>                              작업 재개를 위한 요약 (마지막 요청·응답, 상태, 질문)
   res                                     리소스 사용량 (세션별 메모리, 터미널 제어 프로세스, 동시 실행 수)
   usage [--json]                          구독 사용량 (Claude·Codex·AGY의 한도 창 사용률, 리셋까지 남은 시간, 크레딧)
-  know "<물음>" --ws 리포 [-k N] [--kind 종류] [--before 시각|커밋] · know open <포인터> --ws 리포 · know unit <PNNN> --ws 리포 · know build --ws 리포 [--full] · know --usage [--since 날짜|7d]   작업 지식 찾기와 사용 집계 (P364)
-  docs [init|on|off] [--ws 리포] [--dir 폴더] [--only brief,arch,plan]   문서 점검 결과 (P257). on은 .atrium/(git 밖)과 점검을 켜고, off는 끈다. init은 BRIEF·ARCH·PLAN 틀(없는 파일만)과 docs.json (P346)
+  know "<물음>" --ws 리포 [-k N] [--kind 종류] [--before 시각|커밋] · know --for <경로|주제어> [...] --ws 리포 · know open <포인터> --ws 리포 · know unit <PNNN> --ws 리포 · know build --ws 리포 [--full] · know --usage [--since 날짜|7d]   작업 지식 찾기와 사용 집계 (P364)
+  docs [init|on|off] [--ws 리포] [--only brief,arch,plan]   문서 점검 결과 (P257). on은 .atrium/(런타임 폴더만 git 밖)을 만들고 점검을 켜고, off는 끈다. init은 .atrium/ 아래 BRIEF·ARCH·PLAN 틀(없는 파일만)과 docs.json (P346)
   sleep [<리포>]                            프로젝트의 에이전트 세션(Claude Code, Codex, opencode, pi, AGY)을 절전 모드로 전환. 생략하면 대기 중인 프로젝트 전체에 적용
   wake <리포|이름>                            기존 대화로 재개. 리포면 절전 중인 모든 세션, 이름이면 그 세션(프로젝트 전체가 절전되었으면 그 프로젝트)
   sleep-status                            프로젝트별·세션별 자동 절전 제외 사유, 비활동 시간, 절전 중인 세션과 절전 범위(repo, session)
@@ -389,7 +392,8 @@ ${features}
     stMigration: ({ state, moved, total, waiting, failed }) => `  옛 판 옮기기: ${state} 옮김 ${moved}/${total}${waiting ? ` 기다림 ${waiting}` : ''}${failed ? ` 실패 ${failed}` : ''}`,
     stRelay: ({ json }) => `  붙은 제어기: ${json}`,
     errSpawnFolder: '폴더를 준다',
-    spawned: ({ name, kind, flavor, sessionId, paneId, command, needsTrust, trustedBy, argv, resume }) => `시작: ${name} (${kind}${flavor ? `/${flavor}` : ''}, ${sessionId}) 패널 ${paneId}${command ? `\n  친 명령: ${command}` : ''}\n  신뢰 대화상자 예상: ${needsTrust == null ? '예상하지 않음' : needsTrust ? '뜬다' : `안 뜬다(신뢰한 폴더 ${trustedBy})`}\n  실행: ${argv}${resume != null ? `\n  이어 가기 등록: ${resume}` : ''}`,
+    errSpawnMachine: "기계 이름을 준다: atrium spawn --machine <기계> [--cwd '<원격 폴더>']",
+    spawned: ({ name, kind, flavor, sessionId, paneId, command, needsTrust, trustedBy, argv, resume, machine }) => `시작: ${name} (${kind}${flavor ? `/${flavor}` : ''}, ${sessionId})${machine ? ` 원격 ${machine}` : ''} 패널 ${paneId}${command ? `\n  친 명령: ${command}` : ''}\n  신뢰 대화상자 예상: ${needsTrust == null ? '예상하지 않음' : needsTrust ? '뜬다' : `안 뜬다(신뢰한 폴더 ${trustedBy})`}\n  실행: ${argv}${resume != null ? `\n  이어 가기 등록: ${resume}` : ''}`,
     resHead: ({ days, alerts, byKind, byType, ends, medianSec }) => `최근 ${days}일: 경보 ${alerts}번(${byKind}), 기준별 ${byType}, 끝난 경보 ${ends}번(가운데 길이 ${medianSec != null ? medianSec + '초' : '-'})`,
     resRule: ({ memGB, growMin, pc, pcPct, pcSec, detect }) => `  기준: 메모리 ${memGB}GB, 증가 ${growMin}분${pc ? `, PC 전체 CPU ${pcPct}% 이상 ${pcSec}초` : ''}${detect ? '' : ' (감지 꺼짐)'}`,
     resTop: ({ list }) => `  가장 무거운 프로세스: ${list}`,

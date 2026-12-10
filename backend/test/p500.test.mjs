@@ -132,7 +132,9 @@ async function c6Scenario() {
     const w1 = b.sessions.get(r.sessionId);
     await until(() => w1.texts.length >= 1);
     out.childText = norm(w1.texts[0]);
-    out.item = norm(JSON.stringify({ ...U(b).item(w1).item, createdAt: 0, startedAt: 0 }));
+    const { progress, ...itemRest } = U(b).item(w1).item; // P443: 진행 메모 자리(progress)는 새 칸이라 빼고 견준다(그 칸은 p443 시험이 지킨다)
+    assert.ok(progress && progress.path.endsWith('/.atrium/progress/w1-' + U(b).item(w1).item.id + '.md'));
+    out.item = norm(JSON.stringify({ ...itemRest, createdAt: 0, startedAt: 0 }));
     await until(() => w1.rt.state !== 'working' && b.summary(w1).state === 'ready');
     const d1 = await U(b).doneVerb(w1, { result: 'ok', text: '고쳤다. 시험 통과' });
     out.doneOk = norm(JSON.stringify(d1));
@@ -371,48 +373,9 @@ test('P500 C5 done failed는 실패, 세션이 닫히면 끊김(줄 선 일도),
   } finally { await stop(); }
 });
 
-// 합치기 일을 merger 세션에 맡긴 꼴(판의 merger.take가 만드는 것): 원래 일 u는 done, 합치기 일 mu는 열림
-function mergeJob(b, add, lead, u) {
-  const m = add('merger-1');
-  const mu = { id: 'u' + crypto.randomBytes(3).toString('hex'), from: lead.sessionId, to: m.sessionId, origin: 'merge', spec: '합치기: @w1 (worktree-w1 → dev)', status: 'open', createdAt: Date.now(), source: u.id, meta: { ws: null, target: 'dev', branch: 'worktree-w1', tip: 'abc1234', child: 'w1', childId: null, parentId: lead.sessionId } };
-  b.store.insertUnit(mu);
-  b.store.insertTry({ id: 't' + crypto.randomBytes(4).toString('hex'), unitId: mu.id, sessionId: m.sessionId, header: true, deliveryId: null, startedAt: Date.now() });
-  return { m, mu };
-}
-for (const [name, said, check, want] of [
-  ['확인된 ok → 합침', 'ok', { hash: 'def5678', contains: true }, 'merged'],
-  ['확인 안 된 ok(커밋 없음) → 실패', 'ok', { hash: 'def5678', contains: false }, 'failed'],
-  ['확인 못 한 ok → 실패', 'ok', null, 'failed'],
-  ['merger failed → 실패', 'failed', null, 'failed'],
-]) {
-  test('P500 C2 병합 중 → ' + name, async () => {
-    const { b, add, stop } = await board();
-    try {
-      const lead = add('lead');
-      const pid = await laneSetup(b, lead);
-      const r = await b.branch.spawnChild(lead, { name: 'w1', prompt: '브랜치 일', items: ['M1.1'], wait: false });
-      const w1 = b.sessions.get(r.sessionId);
-      const uid = U(b).item(w1).item.id;
-      // 워크트리 하위의 done ok: 판이 merger에게 맡긴다(take를 대신해 합치기 일을 만든다) → 보고됨 없이 곧바로 병합 중
-      let job = null;
-      b.merger.planFor = async () => ({ route: true, unitId: uid });
-      b.merger.take = (plan, child, unit) => { job = mergeJob(b, add, lead, unit); return { unit: job.mu.id, merger: 'merger-1' }; };
-      const d = await U(b).doneVerb(w1, { result: 'ok', text: '커밋 abc1234' });
-      assert.equal(d.claimedBy, 'merger');
-      assert.equal(view(b, pid).work['M1.1'].state, 'merging');
-      assert.deepEqual(workLog(b, pid).map((l) => l.summary), ['M1.1 @w1 맡김(@lead)', 'M1.1 @w1 병합 중'], '보고됨 단계 없이');
-      assert.equal(lastTo(b, lead), null, '부모에게 가지 않는다(merger로)');
-      // merger가 닫는다
-      U(b).done(job.m, { result: said, text: said === 'ok' ? '합쳤다' : '충돌' }, { mergeCheck: said === 'ok' && check ? { unitId: job.mu.id, ...check } : null });
-      const v = view(b, pid);
-      assert.equal(v.work['M1.1'].state, want);
-      assert.equal(workLog(b, pid).slice(-1)[0].summary, 'M1.1 @w1 ' + (want === 'merged' ? '병합됨' : '실패'));
-      if (want !== 'merged') assert.ok(!workLog(b, pid).some((l) => /병합됨/.test(l.summary)), '합치지 않고 ok면 병합됨이 붙지 않는다'); // P501: merged 말은 창 사전과 같은 "병합됨"
-    } finally { await stop(); }
-  });
-}
-
-test('P500 C2 merger를 띄우지 못해 부모에게 그대로 보냄(합치기 일 취소) → 보고됨, 알림 끝에 레인 줄', async () => {
+// 2026-12-10: 병합 봇을 걷었다. 옛 판이 남긴 열린 합치기 일(merger.take가 만든 꼴: 원래 일 u는 done, 합치기 일 mu는 열림)은
+//   판이 뜰 때 조용히 닫는다(land.mjs retireOldMerges). 레인 보기·일 목록은 그 기록을 깨지지 않고 읽는다
+test('P500 옛 판의 열린 합치기 일: 판이 뜰 때 닫고(까닭 한 줄) 레인 보기·일 목록은 깨지지 않는다', async () => {
   const { b, add, stop } = await board();
   try {
     const lead = add('lead');
@@ -420,14 +383,20 @@ test('P500 C2 merger를 띄우지 못해 부모에게 그대로 보냄(합치기
     const r = await b.branch.spawnChild(lead, { name: 'w1', prompt: '브랜치 일', items: ['M1.1'], wait: false });
     const w1 = b.sessions.get(r.sessionId);
     const uid = U(b).item(w1).item.id;
-    let job = null;
-    b.merger.planFor = async () => ({ route: true, unitId: uid });
-    b.merger.take = (plan, child, unit) => { job = mergeJob(b, add, lead, unit); return { unit: job.mu.id, merger: 'merger-1' }; };
-    await U(b).doneVerb(w1, { result: 'ok', text: '커밋' });
-    b.merger.fallback(b.store.getUnit(job.mu.id), '시험');
-    assert.equal(view(b, pid).work['M1.1'].state, 'reported');
-    await until(() => !!lastTo(b, lead));
-    assert.ok(lastTo(b, lead).endsWith('레인 #1 개편 M1.1 보고됨. 확인하면 atrium plan check M1.1'), lastTo(b, lead));
+    await U(b).doneVerb(w1, { result: 'ok', text: '커밋 abc1234' });
+    const m = add('merger-1', { mergerKey: 'ws|dev' });
+    const mu = { id: 'u' + crypto.randomBytes(3).toString('hex'), from: lead.sessionId, to: m.sessionId, origin: 'merge', spec: '합치기: @w1 (worktree-w1 → dev)', status: 'open', createdAt: Date.now(), source: uid, meta: { ws: null, target: 'dev', branch: 'worktree-w1', tip: 'abc1234', child: 'w1', childId: w1.sessionId, parentId: lead.sessionId } };
+    b.store.insertUnit(mu);
+    b.store.insertTry({ id: 't' + crypto.randomBytes(4).toString('hex'), unitId: mu.id, sessionId: m.sessionId, header: true, deliveryId: null, startedAt: Date.now() });
+    assert.equal(b.lander.retireOldMerges(), 1);
+    const got = b.store.getUnit(mu.id);
+    assert.equal(got.status, 'cancelled'); assert.match(got.meta.retired, /merge bot removed/);
+    assert.equal(b.store.openTryOf(m.sessionId), null, '열린 시도도 닫는다');
+    assert.equal(b.lander.retireOldMerges(), 0, '두 번째는 할 일 없음');
+    const v = view(b, pid);
+    assert.ok(v.work['M1.1'], '레인 보기가 옛 기록을 읽는다');
+    assert.ok(U(b).items(lead).items.length >= 1, '일 목록도 읽는다');
+    assert.ok(!U(b).items(lead).items.some((x) => 'merge' in x), 'items에 merge 칸이 없다');
   } finally { await stop(); }
 });
 

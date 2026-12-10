@@ -4,7 +4,7 @@
 //   항목이 없거나, 레인을 못 고르거나, 보관 레인이거나, 일이 만들어지지 않는 글(동료·독립·--steer)이면 일을 만들지 않고 거절한다(resolve).
 // - 이음은 일 단위 쪽에만 둔다. 레인 문서(JSON)와 그 검증은 바꾸지 않는다. 항목을 지우면 이음은 남지만 보기는 그것을 건너뛰고 기록 줄도 쓰지 않는다.
 // - 항목의 일 상태는 늘 일 단위(와 그 합치기 일)에서 센다(저장하지 않는다): 맡김 assigned(열린 일, 줄 선 일 포함) / 보고됨 reported(done ok) /
-//   병합 중 merging(합치기 일이 열림) / 병합됨 merged(합치기 일이 판이 git으로 확인한 ok: merger.mjs onMergeDone의 contains === true 갈래만 meta.merged를 쓴다) /
+//   병합됨 merged(워커가 atrium land로 착지하고 판이 git으로 확인함: 일 meta.landed) /
 //   실패 failed(done failed, 병합 실패·확인 실패) / 끊김 cancelled(세션이 닫힘·끝남). 일이 여럿이면 가장 나중 일이 항목의 상태다.
 // - 바뀔 때마다(touch) 그 레인의 바뀜 기록에 한 줄("M2.3 @p1 보고됨"), 판 이벤트 lane_work { planId, item, unitId, state }, 창에 plan.changed.
 //   레인 문서가 바뀌지 않으므로 rev는 그대로다(import --if-rev가 워커의 진행으로 깨지지 않게). 사람의 바뀜이 아니라 관리자 알림(plan-notify)을 부르지 않는다.
@@ -17,9 +17,9 @@ import { clip } from './text.mjs';
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
 import { t as tl } from './texts/lane.mjs'; // P513: 오류는 부른 세션, 머리 꼬리는 받는 워커, done 끝 줄은 맡긴 세션, 바뀜 기록 줄은 판 언어
 
-// P510: 보고 합치기(merger.mjs) 상태 둘: fixing 고치는 중(merger가 돌려보낸 고칠 것 일이 열림, 또는 고칠 것으로 닫힌 병합 일) / held 결정 기다림(병합이 붙잡힘)
+// 2026-12-10: 병합 봇(merger)을 걷었다. merging·fixing·held와 합치기 일(mu)은 걷은 병합 봇의 옛 기록을 읽을 때만 나온다(P267·P510)
 export const LANE_STATES = ['assigned', 'reported', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held'];
-// P501: merged는 창 사전(P313)과 같은 "병합됨"(merger의 첫 줄 "합침 <해시>"와는 따로다). P513: 언어별은 laneStateText(lang, state), 이 표는 ko(옛 이름)
+// P501: merged는 창 사전(P313)과 같은 "병합됨". P513: 언어별은 laneStateText(lang, state), 이 표는 ko(옛 이름)
 export const laneStateText = (lang, state) => tl(lang, 'state.' + state);
 export const LANE_STATE_TEXT = Object.fromEntries(LANE_STATES.map((s) => [s, laneStateText('ko', s)]));
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
@@ -36,6 +36,7 @@ export function unitLaneState(u, mu) {
   if (u.status === 'open') return u.origin === 'merge_fix' ? 'fixing' : 'assigned';
   if (u.status === 'failed') return 'failed';
   if (u.status === 'cancelled') return 'cancelled';
+  if (u.meta && u.meta.landed && u.status === 'done') return 'merged'; // k16: 워커 착지(판이 git으로 확인한 착지)
   if (!mu) return 'reported';
   if (mu.status === 'open') return 'merging';
   const rv = mu.status === 'failed' && mu.meta && mu.meta.review; // P510: 보고 합치기
@@ -43,7 +44,7 @@ export function unitLaneState(u, mu) {
   if (rv && rv.verdict === 'held' && !rv.go && !rv.superseded) return 'held';
   if (mu.status === 'done') return mu.meta && mu.meta.merged && mu.meta.merged.contains === true ? 'merged' : 'reported';
   if (mu.status === 'failed') return 'failed';
-  return 'reported'; // 합치기 일 취소(merger를 띄우지 못해 부모에게 그대로 보냄)
+  return 'reported'; // 옛 합치기 일 취소
 }
 
 export class LaneWork {
@@ -131,8 +132,7 @@ export class LaneWork {
       const manager = assigned ? r.owner === linker.sessionId : null;
       const changes = [];
       for (const l of rows) {
-        const note = (state === 'fixing' || state === 'held') && this.b.merger ? this.b.merger.laneNote(u, state, to) : null; // P510: 고칠 것 → @w(1/2), @w 결정 기다림(병합 상한)
-        const summary = l.item + ' ' + (note || '@' + to + ' ' + laneStateText(bl, state) + (assigned ? '(@' + lname + ')' : ''));
+        const summary = l.item + ' @' + to + ' ' + laneStateText(bl, state) + (assigned ? '(@' + lname + ')' : '');
         st.addPlanWorkLog(r.planId, r.wsKey, at, r.rev, { op: 'work', ref: l.item, summary, by, via: 'agent', manager });
         try { st.addEvent(u.to || null, 'lane_work', { planId: r.planId, item: l.item, unitId, state }); } catch {}
         changes.push({ op: 'work', ref: l.item, summary });
@@ -164,16 +164,14 @@ export class LaneWork {
       if (!u) continue;
       const mu = u.status === 'done' ? merges.get(u.id) || null : null;
       const state = unitLaneState(u, mu);
-      const ck = this.b.merger ? this.b.merger.laneCheck(u, mu) : null; // P510: 보고 합치기가 걸린 일이면 { round, rounds }
       const w = work[f.item.id] || (work[f.item.id] = { state: null, unitId: null, to: null, sessionId: null, at: 0, units: [], reopened: 0 });
-      w.units.push({ unitId: u.id, to: nameOf(u.to), sessionId: u.to || null, state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}), ...(ck ? { check: ck } : {}) }); // P501: sessionId = 맡은 세션 ID(창의 칩이 이름보다 먼저 쓴다, app lib/plans.js)
+      w.units.push({ unitId: u.id, to: nameOf(u.to), sessionId: u.to || null, state, at: u.createdAt, closedAt: u.closedAt, ...(l.reopen ? { reopen: true } : {}) }); // P501: sessionId = 맡은 세션 ID(창의 칩이 이름보다 먼저 쓴다, app lib/plans.js)
       if (l.reopen) { w.reopened++; reopened++; }
     }
     for (const w of Object.values(work)) {
       w.units.sort((a, b) => a.at - b.at);
       const last = w.units[w.units.length - 1];
       Object.assign(w, { state: last.state, unitId: last.unitId, to: last.to, sessionId: last.sessionId, at: last.at });
-      if (last.check) w.check = last.check; // P510
     }
     return { work, reopened };
   }

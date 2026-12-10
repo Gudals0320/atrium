@@ -1,7 +1,7 @@
 // P402 창 시험: 휴대폰 세션 화면의 입력 줄 전체(마이크·입력칸·스티어링·보내기)가 어떤 조합에서도 보이는 화면 안이고 단추가 눌린다(불변식).
 // 고치기 전: 가로(852x393) + 키 줄 펼침 + 입력칸 네 줄이면 쉬는 때에도 입력 줄 아래가 7px 잘렸다(터미널 칸 최소 높이 80px 때문).
 // 조합: 세로(홈 화면 앱), 가로, 가로 홈 화면 앱(좌우 safe area), 세로 + 화면 키보드(보이는 높이 500), 가로 + 화면 키보드(보이는 높이 200)
-//   × 키 줄 펼침·접힘 × 입력 0·4·8줄 × 쉼·녹음 중(긴 미확정 글). 음성은 P391처럼 페이지 안에서 흉내 낸다(실제 마이크·Soniox 없음).
+//   × 키 줄 펼침·접힘 × 입력 0·4·8줄 × 쉼·녹음 중(긴 미확정 글). 음성은 P391처럼 페이지 안에서 흉내 낸다(실제 마이크·전사 엔진 없음).
 // 따로 띄운 개발용 판(atrium-dev-p402, 48105)만 쓴다. 휴대폰 흉내 프록시 48205. 실제 대화는 쓰지 않는다.
 // 실행: node app/test/e2e/p402-phone.mjs <setup|shots|stop> [round]   (P402_COMBOS=land,kb 로 조합을 고른다)
 import fs from 'node:fs';
@@ -102,7 +102,7 @@ const FAKE = (sa) => {
   const md = navigator.mediaDevices || (navigator.mediaDevices = {});
   md.getUserMedia = async () => { const ac = new (window.AudioContext || window.webkitAudioContext)(); const d = ac.createMediaStreamDestination(); return d.stream; };
 };
-// 판 API의 음성 호출을 흉내 낸다(실제 Soniox에 닿지 않는다). voice.start는 __p402Voice.open()까지 기다린다
+// 판 API의 음성 호출을 흉내 낸다(전사 엔진에 닿지 않는다). voice.start는 __p402Voice.open()까지 기다린다
 const FAKE_VOICE = () => {
   const api = window.__mt.api;
   if (api.__p402) return;

@@ -1,4 +1,4 @@
-// P334 단위 시험: 일 기록(atrium done --record), 알림 줄(done 글·merger 정리), 안내문 한 줄과 새 안내 알림, 문서 점검(허락 밖 꼬리, 손으로 둔 docs.json이면 켜짐).
+// P334 단위 시험: 일 기록(atrium done --record), 알림 줄(done 글. 2026-12-10: merger 정리 알림은 병합 봇과 함께 걷었다), 안내문 한 줄과 새 안내 알림, 문서 점검(허락 밖 꼬리, 손으로 둔 docs.json이면 켜짐).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ import { newRuntime } from '../src/state.mjs';
 import { workspaceOf } from '../src/git.mjs';
 import { WorkUnits, unitHeader, RECORD_TAIL } from '../src/work-units.mjs';
 import { secretName, recordFolder, mainCheckoutOf, checkRecordFiles, copyRecords, recordLines, readRecord, RECORD_LINES_MAX, RECORD_FILES_MAX } from '../src/records.mjs';
-import { summaryLine, mergeSummaryText } from '../src/merger.mjs';
 import { BOARD_SYSTEM_PROMPT, RECORD_RULE } from '../src/launch.mjs';
 import { limitOf } from './text-limits.mjs'; // P387: 글 크기 상한의 한 원본(npm run check:skill도 같은 값)
 import { HARNESS_PROMPT } from '../src/harness.mjs';
@@ -72,9 +71,10 @@ test('P334 검사: 저장소 밖·없는 파일·폴더·.git 안·비밀 이름
   assert.deepEqual(rec.files.map((x) => x.name), ['audit.md', 'audit-2.md']);
   assert.ok(rec.dir.endsWith('/.atrium/records/w1-u1'), rec.dir);
   assert.equal(fs.readFileSync(path.join(root, '.atrium/records/w1-u1/audit.md'), 'utf8'), '# 감사\n');
-  // .atrium/은 git 밖(.git/info/exclude)
-  assert.equal(git(root, 'status', '--porcelain', '--untracked-files=all').split('\n').filter((l) => l.includes('.atrium')).length, 0);
-  assert.ok(fs.readFileSync(path.join(root, '.git/info/exclude'), 'utf8').includes('/.atrium/'));
+  // K1: records/는 git 밖(.atrium/.gitignore), .atrium/ 정본 자리는 추적할 수 있다
+  assert.deepEqual(git(root, 'status', '--porcelain', '--untracked-files=all').split('\n').filter((l) => l.includes('.atrium')).map((l) => l.slice(3)), ['.atrium/.gitignore']);
+  assert.ok(fs.readFileSync(path.join(root, '.atrium/.gitignore'), 'utf8').includes('/records/'));
+  assert.ok(!fs.readFileSync(path.join(root, '.git/info/exclude'), 'utf8').includes('/.atrium/'));
   const doc = readRecord(rec, 'audit.md');
   assert.equal(doc.text, '# 감사\n'); assert.ok(doc.markdown);
   assert.throws(() => readRecord(rec, '../x'), /없는 파일/);
@@ -130,24 +130,14 @@ test('P334 done --record: 거절이면 닫지 않음, 받으면 복사·일 기�
   // items 칸
   const items = units.items({ sessionId: unit.from });
   assert.deepEqual(items.items[0].records.files, ['audit-report.md']);
-  // git status에 안 보인다
-  assert.ok(!git(root, 'status', '--porcelain', '--untracked-files=all').includes('.atrium'));
-});
-
-test('P334 merger 정리 줄에 기록', () => { // P421: 옛 한국어 글은 lang ko(영어는 p421)
-  const u = { status: 'done', spec: '', meta: { child: 'w1', merged: { hash: 'abcdef1234', text: 'merged' }, target: 'dev' }, records: { dir: 'C:/r/.atrium/records/w1-u1', files: [{ name: 'a.md' }] } };
-  assert.ok(summaryLine(u, 'ko').includes('기록 C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u, 'ko'));
-  const two = { ...u, records: { ...u.records, files: [{ name: 'a.md' }, { name: 'b.md' }] } };
-  assert.ok(summaryLine(two, 'ko').includes('(2개)'));
-  assert.ok(!summaryLine({ ...u, records: null }, 'ko').includes('기록'));
-  assert.ok(mergeSummaryText({ merger: 'm', units: [u], lang: 'ko' }).includes('기록 '));
-  assert.ok(summaryLine(u).includes('record C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u));
+  // git status에 안 보인다(K1: records/는 .atrium/.gitignore로 git 밖. 보이는 것은 추적할 .gitignore뿐)
+  assert.ok(!git(root, 'status', '--porcelain', '--untracked-files=all').includes('.atrium/records'));
 });
 
 test('P334 안내문 한 줄: 판 안내·하네스 안내·일 머리·스킬·계약', () => {
   assert.ok(RECORD_RULE.length < limitOf('p334-record'), RECORD_RULE.length);
   assert.ok(BOARD_SYSTEM_PROMPT.includes(RECORD_RULE));
-  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9, '줄 수 그대로');
+  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 10, '줄 수 그대로(P443: 이어 가기 한 줄)');
   assert.ok(HARNESS_PROMPT.includes('--record <파일>') && !HARNESS_PROMPT.includes('\n') && !HARNESS_PROMPT.includes('"'));
   const h = unitHeader({ parent: 'lead', unitId: 'u1' });
   assert.ok(h.split('\n')[1].endsWith(RECORD_TAIL)); assert.equal(h.split('\n').length, 3);
@@ -177,25 +167,24 @@ test('P334 문서 점검: 허락 밖 파일 경고에 .atrium/records 꼬리, �
 
 test('P334 문서 점검: 손으로 둔 .atrium/docs.json(off 아님)은 BRIEF·ARCH·PLAN 없이도 켜진다', async () => {
   const root = repo();
-  fs.mkdirSync(path.join(root, 'docs'));
-  fs.writeFileSync(path.join(root, 'docs/reading-contract.md'), '# 계약\n' + '가'.repeat(30));
-  fs.writeFileSync(path.join(root, 'docs/slice-findings.md'), '# 조사\n');
+  fs.mkdirSync(path.join(root, '.atrium'));
+  fs.writeFileSync(path.join(root, '.atrium/reading-contract.md'), '# 계약\n' + '가'.repeat(30));
+  fs.writeFileSync(path.join(root, '.atrium/slice-findings.md'), '# 조사\n');
   git(root, 'add', '.'); git(root, 'commit', '-q', '-m', 'docs');
   assert.equal(docsOn(root), false, '설정도 살아 있는 문서도 없으면 꺼짐');
-  fs.mkdirSync(path.join(root, '.atrium'));
-  fs.writeFileSync(path.join(root, '.atrium/docs.json'), JSON.stringify({ dir: 'docs', budgets: { 'reading-contract.md': 20 }, total: 1000 }));
+  fs.writeFileSync(path.join(root, '.atrium/docs.json'), JSON.stringify({ budgets: { 'reading-contract.md': 20 }, total: 1000 }));
   assert.equal(loadDocConfig(root).source, '.atrium/docs.json');
   assert.equal(docsOn(root), true);
   const res = await checkDocs(root);
   assert.equal(res.on, true);
-  assert.ok(res.rows.some((r) => r.file === 'docs/reading-contract.md' && r.over), JSON.stringify(res.rows));
+  assert.ok(res.rows.some((r) => r.file === '.atrium/reading-contract.md' && r.over), JSON.stringify(res.rows));
   assert.ok(res.total.chars > 0, '예산에 적은 파일은 합계에');
   const codes = res.problems.map((p) => p.code + ':' + (p.file || ''));
-  assert.ok(codes.includes('shape:docs/slice-findings.md'), codes.join(' '));
-  assert.ok(!codes.includes('shape:docs/reading-contract.md'), '예산에 적은 파일은 허락');
+  assert.ok(codes.includes('shape:.atrium/slice-findings.md'), codes.join(' '));
+  assert.ok(!codes.includes('shape:.atrium/reading-contract.md'), '예산에 적은 파일은 허락');
   assert.ok(!codes.some((c) => c.startsWith('plan_') || c.startsWith('brief_')), 'PLAN·BRIEF가 없으면 그 점검은 없다');
   assert.ok(res.problems.find((p) => p.code === 'shape').text.includes('.atrium/records/'));
   // off면 꺼짐
-  fs.writeFileSync(path.join(root, '.atrium/docs.json'), JSON.stringify({ dir: 'docs', off: true }));
+  fs.writeFileSync(path.join(root, '.atrium/docs.json'), JSON.stringify({ off: true }));
   assert.equal(docsOn(root), false);
 });

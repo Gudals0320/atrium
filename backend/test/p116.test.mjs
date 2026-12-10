@@ -102,11 +102,11 @@ const events = (b, kind) => b.store.db.prepare('SELECT * FROM link_events').all(
 
 // ---------- 계약과 사용법 ----------
 test('P116 계약: 계약 2, 동사 prompt·wait·read(인자·출력 모양), 종료 코드 3(기다리는 시간이 끝남), 사용법에 다른 에이전트에게는 atrium prompt로만', () => {
-  assert.equal(CONTRACT_VERSION, 16); // P509·P510: 레인 계약·검증 봇을 걷어 16. // P396: schedule로 15. // P384: answer로 14. // P380: prompt --raw로 13. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. // P292: todo로 8. P284: 7. P269: 6. P249: 5. P185: rig 자리로 4 // P156
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17. // P509·P510: 레인 계약·검증 봇을 걷어 16. // P396: schedule로 15. // P384: answer로 14. // P380: prompt --raw로 13. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296: 오케스트레이션 허용 동사로 9. // P292: todo로 8. P284: 7. P269: 6. P249: 5. P185: rig 자리로 4 // P156
   for (const v of ['prompt', 'wait', 'read']) assert.ok(VERB_NAMES.includes(v), v);
   const by = Object.fromEntries(VERBS.map((v) => [v.name, v]));
-  assert.deepEqual(by.prompt.args, ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--brief <파일>]', '[--no-review]', '[--timeout ms]', '[--json]']); // P510: --brief·--no-review. P500: --item·--plan(더하기만). P380: --raw. P248: --steer(= --now). P143: --now, P194: --case, P237: --talk(더하기만 해 계약은 그대로)
-  assert.deepEqual(by.prompt.out, ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit']); // P180: unit, P237: talk(더하기만)
+  assert.deepEqual(by.prompt.args, ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--brief <파일>]', '[--review]', '[--replace <ID>]', '[--ttl <기간>]', '[--file <경로>|-]', '[--timeout ms]', '[--json]']); // 병합 봇을 걷어 --no-review 없음. P440: --replace·--ttl·--file. P510: --brief·--no-review. P500: --item·--plan(더하기만). P380: --raw. P248: --steer(= --now). P143: --now, P194: --case, P237: --talk(더하기만 해 계약은 그대로)
+  assert.deepEqual(by.prompt.out, ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt']); // P440: earlier·replaced·expiresAt. P180: unit, P237: talk(더하기만)
   assert.deepEqual(by.wait.out, ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit']); // P180
   assert.deepEqual(by.read.out, ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next']); // P381: omo 기록 요약
   assert.equal(EXIT.timeout, 3);
@@ -370,7 +370,7 @@ test('P116 CLI: atrium prompt|wait|read의 --json 모양과 글, 종료 코드(�
     assert.equal((await runCli(['wait'], env)).code, 2, '이름이 없다');
     assert.equal((await runCli(['read', 'w1', '--lines', 'x'], env)).code, 2);
     const help = JSON.parse((await runCli(['help', '--json'], {})).stdout);
-    assert.equal(help.contract, 16); // P396: schedule로 15. // P384 // P380. // P364. // P360. // P346. // P296. P292. P284. P269 assert.ok(help.verbs.some((v) => v.name === 'prompt'));
+    assert.equal(help.contract, 19); // P396: schedule로 15. // P384 // P380. // P364. // P360. // P346. // P296. P292. P284. P269 assert.ok(help.verbs.some((v) => v.name === 'prompt'));
     // 세션 토큰이 틀리면 거부(판에 없는 세션도)
     const bad = await runCli(['prompt', 'w1', 'x'], { ...env, ATRIUM_SESSION_TOKEN: 'nope' });
     assert.equal(bad.code, 1); assert.match(bad.stderr, /bad_token/);
@@ -414,7 +414,7 @@ test('P116·P129·P132 플러그인: 이름 atrium(스킬 atrium:atrium). 남은
   // 옛 이름 폴더가 없던 판에는 만들지 않는다
   const d2 = tmp();
   writeBoardPlugin({ dir: d2, skills: { atrium: boardSkill() } });
-  assert.deepEqual(fs.readdirSync(d2).filter((x) => !x.endsWith('.md')), ['atrium']);
+  assert.deepEqual(fs.readdirSync(d2).filter((x) => !/\.(md|mjs)$/.test(x)), ['atrium']); // 판 파일(안내문·P443 압축 알림 스크립트)은 빼고 폴더만
 });
 
 // ---------- 연결 기록: hook 없는 세션의 target_done은 판이 화면에서 고른 답이 온 뒤 ----------

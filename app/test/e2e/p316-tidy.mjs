@@ -43,7 +43,7 @@ try {
     const fields = await page.$$eval('[data-role=todoTidy-settings] [data-field]', (xs) => xs.map((x) => x.dataset.field));
     const body = await page.$eval('[data-role=todoTidy-settings]', (x) => x.innerText);
     const kinds = await page.$eval('[data-field=bot-launcher-todoTidy] optgroup:last-of-type option', (xs) => xs.map((x) => x.textContent)); // P338: 런처 줄의 하네스 묶음
-    check(l + ' 에이전트 칸: 병합·할 일 정리', JSON.stringify(agents) === JSON.stringify(['merge', 'todoTidy']), agents);
+    check(l + ' 봇 칸: 할 일 정리만(병합 봇은 걷었다)', JSON.stringify(agents) === JSON.stringify(['todoTidy']), agents);
     check(l + ' 할 일 정리 칸 차례', JSON.stringify(fields) === JSON.stringify(['setting-todoTidyMode', 'bot-launcher-todoTidy', 'setting-todoTidyModel', 'setting-todoTidyEffort', 'setting-todoTidyPerHour', 'setting-autoDecisions']), fields);
     check(l + ' 하네스 고르기(Claude Code·Codex)', JSON.stringify(kinds) === JSON.stringify(['Claude Code', 'Codex']), kinds);
     check(l + ' 이름·상한 글', l === 'ko' ? /할 일 정리/.test(body) && /시간당 상한/.test(body) : /To-do tidy/.test(body) && /Hourly cap/.test(body), body.slice(0, 400));

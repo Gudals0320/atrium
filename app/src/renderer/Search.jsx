@@ -8,7 +8,7 @@
 //   P26: 고른 세션 수에 맞는 틀만), 고름 풀기. P26: 위 알약 묶음과 같은 맨 위 줄 가운데에 두고, 자리가 모자라면 그 아래 줄로 접는다.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { useStore, getState, setSearchOpen, selectWorkspace, toast, setFlashCard } from './store.js';
+import { useStore, getState, setSearchOpen, selectWorkspace, toast, setFlashCard, openDialog } from './store.js';
 import { STATE_LABEL } from './lib/labels.js';
 import { dt, presetText } from './lib/dock-text.js'; // P17
 import { presetTree, presetsFor, layout as layoutTree } from '../../../backend/src/dock-tree.mjs'; // P23: 배치 틀 그림. P26: 세션 수마다 틀
@@ -269,6 +269,10 @@ export function SelectionBar() {
           })}
         </div>
       )}
+      {/* 고른 세션 일괄 보관·삭제: Delete 키와 같은 닫기 확인(SessionNode.jsx CloseDialog)을 그 일 하나로 한 번 띄운다(작업 중·대기 표시, 워크트리 남김, 3개씩, 실패 한 줄) */}
+      <span className="mt-sel-sep" />
+      <button className="mt-btn small ghost mt-sel-close" data-action="selection-archive" title={t('selection.archiveTitle', { n: list.length })} onClick={() => openDialog({ kind: 'close', ids: list.map((s) => s.sessionId), after: 'archive' })}>{t('common.archive')}</button>
+      <button className="mt-btn small danger mt-sel-close" data-action="selection-delete" title={t('selection.deleteTitle', { n: list.length })} onClick={() => openDialog({ kind: 'close', ids: list.map((s) => s.sessionId), after: 'delete' })}>{t('common.delete')}</button>
       <span className="mt-sel-sep" />
       <button className="mt-btn small ghost mt-sel-clear" data-action="selection-clear" title={t('selection.clear')} aria-label={t('selection.clear')} onClick={clear}><span className="full">{t('selection.clear')}</span><span className="short">×</span></button>
     </div>

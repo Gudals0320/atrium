@@ -91,14 +91,13 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     usageCodexHome: E('USAGE_CODEX_HOME') === 'none' ? null : E('USAGE_CODEX_HOME') ? path.resolve(E('USAGE_CODEX_HOME')) : env.NODE_TEST_CONTEXT ? null : codexHomeOf(env),
     usagePollMs: Number(E('USAGE_POLL_MS') || 30000),
     // P314: 사용량 탐침(usage-probe.mjs). ATRIUM_USAGE_PROBE=off면 끈다. 단위 시험(NODE_TEST_CONTEXT)은 on을 주지 않으면 끈다(실제 하네스를 띄우지 않게).
-    //   하네스 명령(ATRIUM_USAGE_CODEX_CMD·CLAUDE_CMD, 시험용 가짜), Claude 빈 프로젝트 폴더를 치울 곳, 잔액 읽개 grant(ATRIUM_USAGE_GRANT, 기본 atrium-usage)
+    //   하네스 명령(ATRIUM_USAGE_CODEX_CMD·CLAUDE_CMD, 시험용 가짜), Claude 빈 프로젝트 폴더를 치울 곳. P444: 잔액 읽개 키는 판 키 보관함(설정 › 키)에서 온다
     usageProbe: E('USAGE_PROBE') === 'off' ? false : E('USAGE_PROBE') === 'on' ? true : !env.NODE_TEST_CONTEXT,
     usageCodexCommand: E('USAGE_CODEX_CMD') || null,
     usageClaudeCommand: E('USAGE_CLAUDE_CMD') || null,
     usageClaudeProjects: path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
     // P432: 요금제 이름(planDisplayName 한 칸만)을 읽을 Claude Code 전역 설정 파일. Claude Code와 같은 자리(CLAUDE_CONFIG_DIR/.claude.json, 없으면 ~/.claude.json), 시험은 ATRIUM_USAGE_CLAUDE_JSON
     usageClaudeJson: E('USAGE_CLAUDE_JSON') ? path.resolve(E('USAGE_CLAUDE_JSON')) : path.join((env.CLAUDE_CONFIG_DIR && env.CLAUDE_CONFIG_DIR.trim()) || os.homedir(), '.claude.json'),
-    usageGrant: E('USAGE_GRANT') || 'atrium-usage',
     // P13(BRIEF "판 밖 대화"): missed로 보는 이 앱의 시험 폴더. 판 코드 저장소(이 코드가 있는 저장소와 그 본 저장소)의 backend/.dev·experiments, OS 임시 폴더, 이름 접두어.
     // 시험 판은 고정 자료 폴더 이름(mtask-p13-*)이 접두어에 걸리지 않게 ATRIUM_TEST_PREFIX로 바꾼다(빈 글이면 접두어 규칙을 끈다).
     // 시험 폴더 접두어는 P18 뒤에도 mtask-다(옛 시험 폴더 이름과 같게 둔다)
@@ -115,6 +114,11 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     deliveryLongWaitMs: (profile === 'dev' && Number(E('DELIVERY_LONG_WAIT_MS'))) || 12 * 60 * 60 * 1000, // P215: 일하는 중이라도 넣은 지 12시간이면 실패(보낸 세션에 알린다). 두 상한은 개발용 판에서만 ATRIUM_DELIVERY_*_MS로 줄인다(시험)
     inputQuietMs: 3000, // B1 규칙 4: 사용자가 터미널에 입력한 뒤 이만큼 기다린다
     submitConfirmMs: 30000, // 보낸 뒤 UserPromptSubmit을 기다리는 시간
+    // P440(사람 결정 2026-12-03 카드 #1040): 판 대기열에서 10분 넘게 기다린 에이전트 글은 넣을 때 "늦게 들어간 글" 머리, 15분 넘게 묶인 글은 보낸 세션에 한 번 알림.
+    //   개발용 판만 env(ATRIUM_STALE_HEADER_MS·ATRIUM_STALL_NOTICE_MS·ATRIUM_STALL_CHECK_MS)로 줄여 실시험한다
+    staleHeaderMs: (profile === 'dev' && Number(E('STALE_HEADER_MS'))) || 10 * 60 * 1000,
+    stallNoticeMs: (profile === 'dev' && Number(E('STALL_NOTICE_MS'))) || 15 * 60 * 1000,
+    stallCheckMs: (profile === 'dev' && Number(E('STALL_CHECK_MS'))) || 30000,
     submitRetryMs: 6000, // P79: 보낸 뒤 이만큼 확인이 없으면 입력 칸을 보고 Enter나 다시 보내기
     submitRetries: 2, // P79: 그 손쓰기의 최대 횟수(다시 보내기는 그 가운데 한 번뿐)
     quietMs: Number(E('QUIET_MS') || 10 * 60 * 1000), // 3절 조용함, 후보 10분

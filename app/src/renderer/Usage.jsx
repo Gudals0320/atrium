@@ -6,6 +6,8 @@ import { api } from './api.js';
 import { useT, t as tt } from './lib/i18n.js';
 import { notifyAllowed } from './lib/multiclient.js';
 import { extraRows, balanceOf, sourceKey, probingOf } from './lib/usage.js'; // P314: 펼침 아래쪽 줄, 묻는 중
+import { remoteRows, remainingOn } from './lib/usage.js'; // P451: 원격 기계 묶음, 기계별 남은 양
+import { MachineChip } from './MachineChip.jsx'; // P451
 import { PROVIDERS, PROVIDER_NAME, pillOf, pillLine, repPart, loadRep, saveRep, shortKey, shownWindows, livePct, levelOf, spanOf, windowKey, creditOf, windowLabel, remainingOf, providerOfLauncher, alertText } from './lib/usage.js';
 import { KINDS } from './lib/kinds.js';
 import { creditMode, creditPillText } from './lib/p255.js'; // P255: Codex 한도를 다 써서 크레딧을 쓰는 중이면 퍼센트 대신 남은 크레딧
@@ -95,6 +97,42 @@ function ExtraBlock({ row, now, probing = false }) {
   );
 }
 
+// P451: 펼침의 원격 묶음. 기계마다 한 칸(기계 칩, AGY 로고, 이 PC AGY와 같은 창, 받은 때). 값이 없으면 흐린 한 줄, 끊겼으면 칩에 끊김 표시와 마지막 값
+function RemoteBlock({ rows, now }) {
+  const t = useT();
+  const logo = KINDS.agy && KINDS.agy.logo;
+  return (
+    <div className="mt-usage-extras mt-usage-remote" data-role="usage-remote">
+      <div className="mt-usage-extras-head dim">{t('p451.remoteHead')}</div>
+      {rows.map((r) => {
+        const e = r.entry;
+        const has = !!(e && r.wins.length);
+        return (
+          <div key={r.name} className={`mt-usage-prov mt-usage-remote-row${has ? '' : ' unknown'}`} data-role="usage-remote-machine" data-machine={r.name} data-down={r.down ? '1' : '0'} data-empty={has ? '0' : '1'}>
+            <div className="mt-usage-head">
+              <MachineChip m={{ name: r.name, down: r.down, state: r.state, cwd: null }} t={t} where="usage" />
+              {logo ? <img className="mt-usage-logo" src={logo} alt="AGY" draggable={false} /> : null}<b>{PROVIDER_NAME.agy}</b>
+              {has && e.plan && <span className="mt-usage-plan">{e.plan}</span>}
+              {has ? <span className="dim mt-usage-ago" title={new Date(e.at).toLocaleString()}>{t('usage.ago', { span: span(t, now - e.at) })}</span> : <span className="dim" data-role="usage-remote-none">{t('p451.noValue')}</span>}
+            </div>
+            {has && r.wins.map((w) => {
+              const p = livePct(w, now);
+              return (
+                <div key={w.id} className={`mt-usage-win lv-${levelOf(p)}`} data-role="usage-window" data-window={w.id} data-pct={Math.round(p)}>
+                  <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
+                  <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, p))}%` }} /></span>
+                  <span className="mt-usage-pct mono">{Math.round(p)}%</span>
+                  <span className="mt-usage-reset dim">{w.resetsAt ? (w.resetsAt > now ? t('usage.resetIn', { span: span(t, w.resetsAt - now) }) : t('usage.resetPassed')) : ''}</span>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // 위 막대 알약(P214 한 줄 꼴): 구독마다 로고 하나 + 보이는 창만(예 [로고] 5h 42 · 주 88), 값마다 색, 테두리는 가장 높은 값의 색. 누르면 펼침
 // compact(휴대폰 위쪽 줄): 점과 대표 구독의 값 하나만(81%). 구독별 값은 누르면 펼침에.
 // P256: 대표는 기본 Claude, 펼침에서 구독을 누르면 바뀌고 기기에 기억한다(lib/usage.js repPart). 대표 자료가 없으면 다음 구독. 점·테두리 색은 전처럼 모든 구독 가운데 가장 높은 값
@@ -139,8 +177,9 @@ export function UsagePill({ compact = false, view = undefined }) {
           <div className="mt-dropdown-head"><span>{t('usage.head')}</span></div>
           {compact && <div className="mt-usage-pickhint dim" data-role="usage-pick-hint">{t('phoneHead.repHint')}</div>}
           {PROVIDERS.map((k) => <ProviderBlock key={k} k={k} e={v.providers ? v.providers[k] : null} now={now} pick={compact ? pickRep : null} rep={compact ? rep : null} probing={probingOf(v, k)} />)}
+          {(() => { const rows = remoteRows(v); return rows.length ? <RemoteBlock rows={rows} now={now} /> : null; })()}
           {(() => { const rows = extraRows(v); return rows.length ? <div className="mt-usage-extras" data-role="usage-extras"><div className="mt-usage-extras-head dim">{t('usageProbe.extrasHead')}</div>{rows.map((r) => <ExtraBlock key={r.provider} row={r} now={now} probing={probingOf(v, r.provider)} />)}</div> : null; })()}
-          <div className="mt-usage-foot dim" data-role="usage-alerts">{v.alertsOn === false ? t('usage.alertsOff') : t('usage.alertsOn')}</div>
+          <div className="mt-usage-foot dim" data-role="usage-alerts">{v.alertsOn === false ? t('usage.alertsOff') : remoteRows(v).length ? t('p452.alertsOnRemote') : t('usage.alertsOn')}</div>
         </div>
       )}
     </div>
@@ -148,14 +187,15 @@ export function UsagePill({ compact = false, view = undefined }) {
 }
 
 // 호출자 옆 남은 양(작게). 그 호출자가 구독을 쓰지 않거나 모르면 아무것도 그리지 않는다
-export function useUsageLeft(l) {
+// P451: machine이면 그 원격 기계의 값(새 세션 창의 기계 칸)
+export function useUsageLeft(l, machine = null) {
   const v = useStore((st) => st.usage);
   const p = providerOfLauncher(l);
-  return p ? remainingOf(v, p) : null;
+  return p ? remainingOn(v, p, machine) : null;
 }
-export function UsageLeft({ l, compact = false }) {
+export function UsageLeft({ l, compact = false, machine = null }) {
   const t = useT();
-  const r = useUsageLeft(l);
+  const r = useUsageLeft(l, machine);
   if (!r) return null;
   return <span className={`mt-usage-left lv-${r.level}${compact ? ' compact' : ''}`} data-role="usage-left" data-pct={r.pct} title={t('usage.leftTitle', { pct: r.pct, win: winName(t, r.window) })}>{compact ? r.pct : t('usage.left', { pct: r.pct })}</span>;
 }

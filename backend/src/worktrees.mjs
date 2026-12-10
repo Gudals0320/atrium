@@ -16,6 +16,7 @@ import { slotInRegion } from './canvas.mjs';
 import { boxFrame } from './tree-line.mjs'; // P75
 import { pathKey, goneWorkspaces, workspaceNames, GONE_GRACE_MS } from './workspaces.mjs';
 import { findClaudeWt, isClaudeWt } from './worktree-names.mjs'; // P337: 자리가 아니라 브랜치 worktree-<이름>으로 알아본다
+import { isRemoteKey, sessionMachine } from './remote/machines.mjs'; // P447. P454: 원격 세션
 
 const TICK_MS = 10000;
 
@@ -71,7 +72,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
   // 워크트리 wt에서 도는 세션 노드 가운데 상자가 감쌀 것: 덩어리 밖, 먼저 띄운 것(빈 상자를 그 노드 자리로 놓는다)
   function homeNode(wsKey, wt) {
     const list = b.store.nodes().filter((n) => n.workspace_key === wsKey && !(n.area || '')).map((n) => ({ n, s: b.sessions.get(n.session_id) }))
-      .filter(({ n, s }) => s && !dockOf(b, n.session_id) && placeOf(wsKey, s) === wt && fitsWt(s, wt)) // P350: 워크트리 폴더에서 띄운 다른 세션(셸 등)도. 전에는 --worktree 워커만 감싸고 나머지는 리포 맨 오른쪽 새 상자로 옮겼다
+      .filter(({ n, s }) => s && !sessionMachine(s) && !dockOf(b, n.session_id) && placeOf(wsKey, s) === wt && fitsWt(s, wt)) // P454: 원격 세션은 이 PC 워크트리에 들지 않는다 // P350: 워크트리 폴더에서 띄운 다른 세션(셸 등)도. 전에는 --worktree 워커만 감싸고 나머지는 리포 맨 오른쪽 새 상자로 옮겼다
       .sort((p, q) => (p.s.createdAt || 0) - (q.s.createdAt || 0));
     return list.length ? list[0].n : null;
   }
@@ -82,7 +83,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
   const missingSince = new Map(); // 워크스페이스 키 → 처음 폴더가 없다고 본 시각
   const goneFor = (key) => (missingSince.has(key) ? now() - missingSince.get(key) : -1);
   function pruneGone() {
-    const wss = b.store.workspaces();
+    const wss = b.store.workspaces().filter((w) => !isRemoteKey(w.key)); // P447: 원격 기계 워크스페이스(box:/…)는 이 PC 폴더로 재지 않는다
     if (!b.removeWorkspace || !wss.some((w) => w.root && !exists(w.root)) && !missingSince.size) return [];
     const busy = new Set([...b.sessions.values()].map((s) => s.workspaceKey).filter(Boolean));
     if (b.store.closedWorkspaceKeys) for (const k of b.store.closedWorkspaceKeys()) busy.add(k);
@@ -148,6 +149,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
     for (const n of b.store.nodes()) {
       const s = b.sessions.get(n.session_id);
       if (!s || !n.workspace_key) continue;
+      if (sessionMachine(s)) continue; // P454: 원격 세션(이 PC 부모 상자에 든 원격 하위)의 폴더는 원격 경로라 이 PC 워크트리로 재지 않는다(띄울 때 놓인 자리 그대로)
       const w = b.store.getWorkspace(n.workspace_key);
       if (!w || w.kind !== 'repo' || !listOf.has(w.key)) continue;
       const want = placeOf(w.key, s); // P78: --worktree 워커는 자기 워크트리가 생기면 hook 전에도 거기

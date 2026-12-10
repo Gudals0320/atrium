@@ -7,9 +7,8 @@
 // work_units.status: open | done | failed | cancelled. origin: child | prompt | wake
 // unit_tries.result: ok | failed | null. claimed_by: wait | queue | record(상위가 닫혀 기록만) | null
 // unit_tries.delivery_id: 앞머리를 붙인 첫 요청의 전달. notice_delivery_id: done 값을 상위에게 보낸 전달(대기열 길)
-// P267: 합치기 일(origin merge). 브랜치에서 일한 하위의 done ok를 판이 merger 세션에게 맡긴 일이다(merger.mjs).
-//   from = 원래 일의 부모, to = merger(아직 띄우는 중이면 빈 값), source_unit = 그 하위의 원래 일, meta = 판이 읽은 git 값과 합친 결과(JSON).
-//   claimed_by merger: 하위의 done 값을 부모에게 보내지 않고 합치기 일로 넘겼다
+// P267: 합치기 일(origin merge)과 P510 고칠 것 일(origin merge_fix)은 걷은 병합 봇(2026-12-10)의 옛 기록이다. 새로 만들지 않고,
+//   판이 뜰 때 열린 채 남은 것을 닫는다(land.mjs retireOldMerges). 닫힌 줄은 일 목록·레인 보기가 옛 상태로 읽는다(source_unit = 원래 일, claimed_by merger)
 export const UNITS_SCHEMA = `
 CREATE TABLE IF NOT EXISTS work_units (id TEXT PRIMARY KEY, from_session TEXT NOT NULL, to_session TEXT NOT NULL, origin TEXT NOT NULL, spec TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, closed_at INTEGER) STRICT;
 CREATE INDEX IF NOT EXISTS work_units_to ON work_units(to_session, status);
@@ -38,7 +37,7 @@ const unitRow = (r) => (r ? { id: r.id, from: r.from_session, to: r.to_session, 
 const tryRow = (r) => (r ? { id: r.id, unitId: r.unit_id, sessionId: r.session_id, header: !!r.header, deliveryId: r.delivery_id ?? null, startedAt: r.started_at, endedAt: r.ended_at ?? null, result: r.result ?? null, doneText: r.done_text ?? null, stopReason: r.stop_reason ?? null, notifiedAt: r.notified_at ?? null, claimedBy: r.claimed_by ?? null, noticeDeliveryId: r.notice_delivery_id ?? null, quietAt: r.quiet_at ?? null } : null);
 const laneRow = (r) => (r ? { unitId: r.unit_id, planId: Number(r.plan_id), item: r.item, state: r.state ?? null, reopen: !!r.reopen, by: r.by ?? null, at: r.at } : null); // P500
 const TRY_COLS = { endedAt: 'ended_at', result: 'result', doneText: 'done_text', stopReason: 'stop_reason', notifiedAt: 'notified_at', claimedBy: 'claimed_by', noticeDeliveryId: 'notice_delivery_id', deliveryId: 'delivery_id', startedAt: 'started_at', quietAt: 'quiet_at' };
-const UNIT_COLS = { status: 'status', closedAt: 'closed_at', to: 'to_session', meta: 'meta', records: 'records' }; // P334: records // P267: to(합치기 일을 다른 merger로), meta
+const UNIT_COLS = { status: 'status', closedAt: 'closed_at', to: 'to_session', meta: 'meta', records: 'records' }; // P334: records // P267: to, meta
 
 function setter(table, cols, store, id, fields) {
   const sets = []; const vals = [];
@@ -71,21 +70,16 @@ export function installUnits(Store) {
     lastDoneTry(fromId, toId) {
       return tryRow(this.st('SELECT t.* FROM unit_tries t JOIN work_units u ON u.id = t.unit_id WHERE u.from_session = ? AND t.session_id = ? AND t.result IS NOT NULL ORDER BY t.ended_at DESC LIMIT 1').get(fromId, toId));
     },
+    // k16: 그 세션이 맡은 일(최근 것부터). 착지 대기(meta.landWait) 찾기
+    unitsTo(sessionId, limit = 20) { return this.st('SELECT * FROM work_units WHERE to_session = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, limit).map(unitRow); },
     // P267: 원래 일에서 나온 마지막 합치기 일
     mergeUnitOf(sourceId) { return unitRow(this.st("SELECT * FROM work_units WHERE source_unit = ? AND origin = 'merge' ORDER BY created_at DESC LIMIT 1").get(sourceId)); },
-    // P267: 열린 합치기 일 가운데 맡은 merger가 없는 것(띄우는 중, 교대 중), 먼저 온 것부터
-    // P267: 열린 합치기 일(창의 하위 → merger 선)
-    mergeUnitsClosedSince(t) { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND status IN ('done', 'failed') AND closed_at >= ? ORDER BY closed_at").all(t).map(unitRow); }, // P338: 봇 탭의 오늘 병합 수
+    // 열린 옛 합치기 일(판이 뜰 때 닫는다)
     openMergeUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND status = 'open' ORDER BY created_at").all().map(unitRow); },
-    unassignedMergeUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND status = 'open' AND to_session = '' ORDER BY created_at").all().map(unitRow); },
-    // P290: 끝난 합치기 일 가운데 정리 알림을 아직 보내지 않은 것(meta.summary pending), 먼저 닫힌 것부터
-    pendingMergeSummaries() { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND status IN ('done', 'failed') ORDER BY closed_at").all().map(unitRow).filter((u) => u.meta && u.meta.summary === 'pending'); },
     // P334: 그 세션이 맡아 기록을 남긴 마지막 일
     lastRecordUnitTo(sessionId) { return unitRow(this.st('SELECT * FROM work_units WHERE to_session = ? AND records IS NOT NULL ORDER BY closed_at DESC LIMIT 1').get(sessionId)); },
     // P369: 그 전달로 머리를 넣은 시도(끝난 일의 머리 전달을 거른다)
     tryByDelivery(deliveryId) { return deliveryId ? tryRow(this.st('SELECT * FROM unit_tries WHERE delivery_id = ? LIMIT 1').get(deliveryId)) : null; },
-    // P369: 그 하위의 합치기 일(최근 것부터). meta.childId로 찾는다
-    mergeUnitsOfChild(childId) { return this.st("SELECT * FROM work_units WHERE origin = 'merge' AND meta LIKE ? ORDER BY created_at DESC LIMIT 50").all(`%"childId":${JSON.stringify(String(childId))}%`).map(unitRow).filter((u) => u.meta && u.meta.childId === childId); },
     // P500: 일 단위 ↔ 레인 항목 이음(lane-work.mjs)
     addUnitLane({ unitId, planId, item, reopen = false, by = null, at = Date.now() }) { return Number(this.st('INSERT OR IGNORE INTO unit_lanes (unit_id, plan_id, item, reopen, by, at) VALUES (?, ?, ?, ?, ?, ?)').run(unitId, Number(planId), String(item), reopen ? 1 : 0, by, at).changes); },
     unitLanes(unitId) { return this.st('SELECT * FROM unit_lanes WHERE unit_id = ? ORDER BY plan_id, at, item').all(unitId).map(laneRow); },
@@ -105,7 +99,7 @@ export function installUnits(Store) {
       }
       return n;
     },
-    // P510: 보고 합치기. 열린 고칠 것 일(origin merge_fix, meta.mergeFix), 한 종류의 일(걷은 검증 봇의 확인 일 치우기), 그 일에 덧붙인 지시(unit_followup 이벤트 → 전달 글)
+    // 열린 옛 고칠 것 일(origin merge_fix, 판이 뜰 때 닫는다), 한 종류의 일(걷은 검증 봇의 확인 일 치우기), 그 일에 덧붙인 지시(unit_followup 이벤트 → 전달 글)
     openMergeFixUnits() { return this.st("SELECT * FROM work_units WHERE origin = 'merge_fix' AND status = 'open' ORDER BY created_at").all().map(unitRow); },
     unitsOfOrigin(origin) { return this.st('SELECT * FROM work_units WHERE origin = ? ORDER BY created_at').all(String(origin)).map(unitRow); },
     unitFollowups(sessionId, unitId) {
@@ -114,10 +108,18 @@ export function installUnits(Store) {
       for (const r of this.st("SELECT t, data FROM events WHERE session_id = ? AND kind = 'unit_followup' ORDER BY id").all(sessionId)) {
         let d = null; try { d = JSON.parse(r.data); } catch {}
         if (!d || d.unitId !== unitId) continue;
-        const dl = d.deliveryId ? this.st('SELECT text FROM deliveries WHERE delivery_id = ?').get(d.deliveryId) : null;
+        const dl = d.deliveryId ? this.st('SELECT text, status FROM deliveries WHERE delivery_id = ?').get(d.deliveryId) : null;
+        if (dl && (dl.status === 'cancelled' || dl.status === 'failed')) continue; // P440: 들어가지 않은 덧붙임(거둠·만료·실패)은 워커가 받지 않았다
         out.push({ at: r.t, from: d.from || '?', text: dl ? dl.text : '' });
       }
       return out;
+    },
+    // P440: 이 전달이 덧붙인 지시였으면 그 일 → { unitId, tryId } | null(받는 세션의 unit_followup 이벤트에서)
+    followupOfDelivery(sessionId, deliveryId) {
+      if (!sessionId || !deliveryId) return null;
+      const r = this.st("SELECT data FROM events WHERE session_id = ? AND kind = 'unit_followup' AND data LIKE ? ORDER BY id DESC LIMIT 1").get(sessionId, `%"deliveryId":"${String(deliveryId).replace(/[%_"\\]/g, '')}"%`);
+      let d = null; try { d = r ? JSON.parse(r.data) : null; } catch { d = null; }
+      return d && d.deliveryId === deliveryId ? { unitId: d.unitId, tryId: d.tryId || null } : null;
     },
     lastTryOfUnit(unitId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at DESC LIMIT 1').get(unitId)); },
   });

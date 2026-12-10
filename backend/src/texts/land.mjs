@@ -1,0 +1,94 @@
+// k16 워커 착지 글 사전(land.mjs·land-plan.mjs, atrium land). 받는 쪽: 거절·안내 = 명령을 친 세션의 언어, done 글 꼬리 = 받는 부모의 언어.
+const P = '[Atrium]'; // 판 알림 머리(text.mjs BOARD_PREFIX와 같다. 이 사전은 하네스 bin에도 실려 text.mjs를 끌어오지 않는다)
+
+const BT = '\x60';
+const c = (s) => BT + s + BT;
+
+export const TEXTS = {
+  en: {
+    // done ok 거절(아직 착지하지 않았다)
+    notLanded: ({ branch, ahead, target }) => 'not landed yet: branch ' + branch + ' is ' + ahead + ' commit(s) ahead of ' + target + '. Commit, ' + c('git merge ' + target) + ', run the repo tests, then ' + c('atrium land') + ' and ' + c('atrium done ok') + ' again (atrium done failed if you could not finish).',
+    // 부모가 받는 done 글 꼬리
+    landedLine: ({ hash, branch, target, push }) => 'Landed ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? ' (pushed)' : ' (push failed: ' + push + ')') + '. The board closes the worker and removes its worktree.',
+    waitReview: ({ child, branch, target, ahead }) => 'Waiting to land (review): @' + child + ' did not land ' + branch + ' (' + ahead + ' commit(s) ahead of ' + target + ') because the task was handed off with --review. Review it, then ' + c('atrium land ' + child) + ' (or send fixes with atrium prompt ' + child + ').',
+    waitRemote: ({ child, branch, target, ahead }) => 'Waiting to land (remote): the board fetched @' + child + "'s branch to this PC as " + branch + ' (' + ahead + ' commit(s) ahead of ' + target + '). A remote worker cannot land on this PC: test it here if needed, then ' + c('atrium land ' + child) + '.',
+    // atrium land 거절
+    'no.repo': 'atrium land: this folder is not a worktree of the workspace repository',
+    'no.review': ({ parent }) => 'this task was handed off with --review: do not land it yourself. Commit, close with atrium done ok; @' + parent + ' reviews and lands it',
+    'no.remote': 'a remote worker does not land: close with atrium done ok; the board fetches your branch and the parent lands it',
+    'no.parentWt': "you work in your parent's worktree: close with atrium done ok; the parent lands its branch",
+    'no.why': ({ why }) => 'nothing to land here (' + why + ')',
+    'no.waiting': ({ name }) => '@' + name + ' has no task of yours waiting to land (atrium land <name> is for a --review or remote worker after its done ok)',
+    'no.verified': ({ tip, target }) => 'the board does not see ' + tip + ' on ' + target + ' (not recorded as landed)',
+    // CLI 실패 글
+    'fail.dirty': ({ files }) => 'not landed: uncommitted changes in the worktree (' + files + '). Commit or remove them, test, then atrium land.',
+    'fail.behind': ({ target }) => 'not landed: ' + target + ' moved ahead. Run ' + c('git merge ' + target) + ', test again, then atrium land.',
+    'fail.holder_dirty': ({ holder, files }) => 'not landed: the checkout that holds the target (' + holder + ') has uncommitted changes in files this landing changes' + (files ? ' (' + files + ')' : '') + '. Leave that checkout alone; ask whoever works there (or the person) to commit or move them, then atrium land again.',
+    'fail.locked': ({ holder }) => 'not landed: git is busy in ' + (holder || 'the repository') + ' (index.lock: another landing or git command is running). Wait a little and run atrium land again. Do not delete the lock file while a git command runs.',
+    'fail.no_target': ({ target }) => 'not landed: there is no branch ' + target + ' in this repository',
+    'fail.no_branch': ({ branch }) => 'not landed: could not read branch ' + branch,
+    'fail.other': ({ code, err }) => 'not landed (' + code + '): ' + err,
+    landedCli: ({ hash, branch, target, moved }) => (moved ? 'Landed ' : 'Already on ') + target + ': ' + hash + ' (' + branch + ').',
+    pushedCli: ({ remote, target }) => 'Pushed ' + target + ' to ' + remote + '.',
+    pushFailCli: ({ err }) => 'Landed locally, but the push failed (the commit is on the local target; fix it and push yourself, or tell your parent):\n' + err,
+    nextSelf: 'Next: atrium done ok "<report>" (the board checks the landing, closes you and removes the worktree).',
+    nextParent: ({ name }) => 'The board closes @' + name + ' and removes its worktree.',
+    // 소식
+    newsTask: ({ child }) => 'land @' + child,
+    newsLanded: ({ child, hash, target }) => '@' + child + ' landed ' + hash + ' on ' + target,
+    // land-plan.mjs: merge.json 문제 글(받는 쪽 언어), 제 워크트리 한 줄(P412), 관할 정본 줄(k8·k17), 브랜치 워커 일 머리 꼬리(k16)
+    'cfg.json': ({ file, error }) => 'could not read ' + file + ' (JSON): ' + error,
+    'cfg.object': ({ file }) => file + ' must be an object',
+    'cfg.unknown': ({ key }) => 'unknown field: ' + key,
+    'cfg.target': ({ v }) => 'target must be a branch name: ' + v,
+    'cfg.push': ({ v }) => 'push must be true or false: ' + v,
+    'cfg.land': ({ v }) => 'land must be self: ' + v,
+    'home.gone': ({ name, path, branch, now }) => P + ' @' + name + "'s worktree " + path + ' (branch ' + (branch || '?') + ') is gone, so the board could not check a landing. At done, @' + name + ' was running in ' + now + ' (that folder is not on ' + (branch || 'that branch') + '). Check that the commits are still on the branch and land it yourself.',
+    'home.moved': ({ name, path, branch, now }) => P + ' At done, @' + name + ' was running in ' + now + ' (not a worktree). The board judged the landing by @' + name + "'s worktree " + path + ' (branch ' + (branch || '?') + ').',
+    'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? 'Topic docs for this change: ' + [].concat(topics).join(', ') + (more ? ' and ' + more + ' more' : '') : '', none ? 'no topic: ' + none + ' file(s)' : ''].filter(Boolean).join(' · '),
+    'sum.canonEdited': ({ files, more }) => 'The child edited canon files (the conductor owns canon): ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : ''),
+    'child.landTail': ({ target: tg, review, remote }) => { const target = tg || '<target>'; return remote ? 'You work on a branch of this PC\'s repository on a remote machine: commit your work and close with atrium done ok; the board fetches the branch and your parent lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
+      : review ? 'This task was handed off with --review: do not land it. Commit, ' + c('git merge ' + target) + ', run the repo tests, then atrium done ok; your parent reviews and lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
+      : 'If you work on a branch, you land it yourself: commit, ' + c('git merge ' + target) + ', run the repo tests, ' + c('atrium land') + ', then atrium done ok (the board refuses done ok before the landing, then closes you and removes the worktree). In the done report, give the branch, the landed commit, the tests you ran with results, and one line "User gets: …".'; },
+  },
+  ko: {
+    notLanded: ({ branch, ahead, target }) => '아직 착지하지 않았다: 브랜치 ' + branch + '가 ' + target + '보다 커밋 ' + ahead + '개 앞서 있다. 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 ' + c('atrium land') + '를 치고 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
+    landedLine: ({ hash, branch, target, push }) => '착지함 ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? '(올림)' : '(올리기 실패: ' + push + ')') + '. 판이 워커를 닫고 워크트리를 지운다.',
+    waitReview: ({ child, branch, target, ahead }) => '착지 대기(검토): @' + child + '은 --review로 맡은 일이라 ' + branch + '(' + target + '보다 커밋 ' + ahead + '개 앞섬)를 착지하지 않았다. 검토한 뒤 ' + c('atrium land ' + child) + '(고칠 것은 atrium prompt ' + child + ').',
+    waitRemote: ({ child, branch, target, ahead }) => '착지 대기(원격): 판이 @' + child + '의 브랜치를 이 PC의 ' + branch + '로 가져왔다(' + target + '보다 커밋 ' + ahead + '개 앞섬). 원격 워커는 이 PC에 착지하지 못한다: 필요하면 여기서 시험한 뒤 ' + c('atrium land ' + child) + '.',
+    'no.repo': 'atrium land: 이 폴더는 워크스페이스 저장소의 워크트리가 아니다',
+    'no.review': ({ parent }) => '이 일은 --review로 맡았다: 스스로 착지하지 않는다. 커밋하고 atrium done ok로 닫으면 @' + parent + '가 검토하고 착지한다',
+    'no.remote': '원격 워커는 착지하지 않는다: atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다',
+    'no.parentWt': '부모의 워크트리에서 일한다: atrium done ok로 닫으면 부모가 그 브랜치를 착지한다',
+    'no.why': ({ why }) => '여기서 착지할 것이 없다(' + why + ')',
+    'no.waiting': ({ name }) => '@' + name + '에게 네가 맡긴 일 가운데 착지 대기인 것이 없다(atrium land <이름>은 --review·원격 워커의 done ok 뒤에 쓴다)',
+    'no.verified': ({ tip, target }) => '판이 ' + target + '에서 ' + tip + '를 보지 못했다(착지로 기록하지 않음)',
+    'fail.dirty': ({ files }) => '착지하지 않았다: 워크트리에 커밋 안 한 변경이 있다(' + files + '). 커밋하거나 치우고 시험한 뒤 atrium land.',
+    'fail.behind': ({ target }) => '착지하지 않았다: ' + target + '가 앞서 갔다. ' + c('git merge ' + target) + ' 뒤 다시 시험하고 atrium land.',
+    'fail.holder_dirty': ({ holder, files }) => '착지하지 않았다: 대상 브랜치를 쥔 체크아웃(' + holder + ')에 이 착지가 바꾸는 파일의 커밋 안 한 변경이 있다' + (files ? '(' + files + ')' : '') + '. 그 체크아웃은 건드리지 않는다: 거기서 일하는 쪽(또는 사람)에게 커밋하거나 옮기게 한 뒤 다시 atrium land.',
+    'fail.locked': ({ holder }) => '착지하지 않았다: ' + (holder || '저장소') + '에서 git이 바쁘다(index.lock: 다른 착지나 git 명령이 도는 중). 조금 뒤 atrium land를 다시 친다. git 명령이 도는 동안 잠금 파일을 지우지 않는다.',
+    'fail.no_target': ({ target }) => '착지하지 않았다: 이 저장소에 ' + target + ' 브랜치가 없다',
+    'fail.no_branch': ({ branch }) => '착지하지 않았다: 브랜치 ' + branch + '를 읽지 못했다',
+    'fail.other': ({ code, err }) => '착지하지 않았다(' + code + '): ' + err,
+    landedCli: ({ hash, branch, target, moved }) => (moved ? '착지함 ' : '이미 올라 있음 ') + target + ': ' + hash + '(' + branch + ').',
+    pushedCli: ({ remote, target }) => target + '를 ' + remote + '에 올렸다.',
+    pushFailCli: ({ err }) => '로컬에는 착지했지만 올리기가 실패했다(커밋은 로컬 대상 브랜치에 있다. 고쳐서 직접 올리거나 부모에게 알린다):\n' + err,
+    nextSelf: '다음: atrium done ok "<보고>"(판이 착지를 확인하고 너를 닫고 워크트리를 지운다).',
+    nextParent: ({ name }) => '판이 @' + name + '을 닫고 워크트리를 지운다.',
+    newsTask: ({ child }) => '착지 @' + child,
+    newsLanded: ({ child, hash, target }) => '@' + child + '이 ' + target + '에 ' + hash + ' 착지',
+    'cfg.json': ({ file, error }) => file + '을 읽지 못했다(JSON): ' + error,
+    'cfg.object': ({ file }) => file + '은 객체여야 한다',
+    'cfg.unknown': ({ key }) => '모르는 칸: ' + key,
+    'cfg.target': ({ v }) => 'target은 브랜치 이름이다: ' + v,
+    'cfg.push': ({ v }) => 'push는 true 또는 false다: ' + v,
+    'cfg.land': ({ v }) => 'land는 self다: ' + v,
+    'home.gone': ({ name, path, branch, now }) => P + ' @' + name + '의 워크트리 ' + path + '(브랜치 ' + (branch || '?') + ')가 없어 판이 착지를 확인하지 못했다. done 때 @' + name + '은 ' + now + '에서 돌았다(그 폴더는 ' + (branch || '그 브랜치') + '가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 착지한다.',
+    'home.moved': ({ name, path, branch, now }) => P + ' done 때 @' + name + '은 ' + now + '(워크트리 아님)에서 돌았다. 판은 @' + name + '의 워크트리 ' + path + '(브랜치 ' + (branch || '?') + ')로 착지를 판정했다.',
+    'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? '이번 변경의 관할 정본: ' + [].concat(topics).join(', ') + (more ? ' 외 ' + more + '개' : '') : '', none ? '관할 없음: ' + none + '개 파일' : ''].filter(Boolean).join(' · '),
+    'sum.canonEdited': ({ files, more }) => '하위가 정본 파일을 고쳤다(정본은 지휘 세션이 고친다): ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : ''),
+    'child.landTail': ({ target: tg, review, remote }) => { const target = tg || '<대상>'; return remote ? '원격 기계에서 이 PC 저장소의 브랜치를 고친다: 커밋하고 atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
+      : review ? '--review로 맡은 일이라 착지하지 않는다: 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 atrium done ok. 부모가 검토하고 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
+      : '브랜치에서 일하면 스스로 착지한다: 커밋, ' + c('git merge ' + target) + ', 저장소 시험, ' + c('atrium land') + ', 그다음 atrium done ok(착지 전 done ok는 판이 거절하고, 착지 뒤 너를 닫고 워크트리를 지운다). done 글에 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'; },
+  },
+};

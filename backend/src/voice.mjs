@@ -1,179 +1,229 @@
-// P165: 음성 입력 중계. 창·휴대폰 브라우저가 마이크 소리(16kHz 16비트 PCM 한 채널)를 판 API 웹소켓의 바이너리 프레임으로 보내면
-// 백엔드가 Soniox 실시간 전사(WebSocket)로 넘기고, 돌아온 글 토막을 그 클라이언트에게 voice.text 이벤트로 돌려준다.
-// - 키는 이 프로세스의 환경 변수 SONIOX_API_KEY에서만 읽는다(레지스트리는 읽지 않는다. 판을 띄우는 쪽이 환경으로 키를 넘긴다).
-//   키 값은 창·로그·응답에 내보내지 않고, 판이 띄우는 세션·터미널에도 넘기지 않는다(proc-env.mjs의 envDenyList)
-//   Soniox에는 연결 머리(Authorization: Bearer)로 보낸다(시작 글의 api_key는 옛 방식)
-// - 인증은 판 API 웹소켓 그대로다(이 PC의 판 API 토큰, 원격은 짝 맺은 기기의 세션 쿠키). 따로 끝점을 열지 않는다
-// - 한 클라이언트에 녹음 하나, 판 전체 동시 상한(maxStreams), 한 번 길이 상한(maxMs). 연결이 끊기면 그 녹음을 닫는다
+// P165 음성 입력 중계 → 로컬 엔진(Cohere Transcribe 2). 창·휴대폰 브라우저가 마이크 소리(16kHz 16비트 PCM 한 채널)를 판 API 웹소켓의 바이너리 프레임으로 보내면
+// 백엔드가 이 PC의 로컬 전사 엔진(voice-engine.mjs가 띄운 sidecar)에 넘기고, 돌아온 글을 그 클라이언트에게 voice.text 이벤트로 돌려준다.
+// - 바깥 전사 서비스·키가 없다. 엔진이 설치되지 않았으면 voice_no_engine으로 거절한다(설정 › 음성에서 설치). 유료 클라우드로 넘기지 않는다
+// - 인증은 판 API 웹소켓 그대로다(이 PC의 판 API 토큰, 원격은 짝 맺은 기기의 세션 쿠키). 따로 끝점·포트를 열지 않는다
+// - 한 클라이언트에 녹음 하나, 판 전체 동시 상한(maxStreams), 한 번 길이 상한(maxMs). 연결이 끊기면 그 녹음을 버린다
 // - 소리와 전사 글은 판에 저장하지 않는다. 로그에는 시작·끝·까닭·길이만 남긴다
-// - P176: 들은 글이 말 없음 상한(idleMs) 동안 새로 오지 않으면 저절로 멈춘다(사람이 모르는 녹음으로 비용이 나가지 않게).
+// - 엔진은 스트리밍이 없어 말 구간을 나눠 전사한다: 진행 중 구간 미리보기(partial)는 interim, 확정 구간(final)은 final로 넘긴다(voice.text 계약 그대로)
+// - 모델을 불러오는 동안에도 소리는 받는다(엔진이 구간을 나눠 두고 준비되면 전사한다). voice.state {id, phase}로 준비 중·준비됨을 알린다
+// - P176: 말(엔진의 speech·글)이 말 없음 상한(idleMs) 동안 없으면 저절로 멈춘다. 모델을 불러오는 동안은 재지 않는다.
 //   창이 멈출 때는 까닭(user·send·hidden·unmount)을 voice.stop에 실어 보내고, 끝 줄(voice vN end <까닭>)에 남는다
-import { WebSocket } from 'ws';
-
-export const SONIOX_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
-export const SONIOX_MODEL = 'stt-rt-v6';
+// - 멈추면 엔진이 남은 소리를 확정해 done을 줄 때까지 기다린다(finishWaitMs, 모델을 불러오는 중이면 준비된 뒤부터 잰다). 못 받으면 error(timeout)로 끝나고
+//   창은 그 초안을 보내지 않는다
+// - 다듬기(voice-fix.mjs, 설정 voiceFix·키가 있을 때만): 확정 글을 먼저 voice.text로 보내고 Haiku 다듬기를 비동기로 부른다. 바뀌면 그 클라이언트에 voice.fix {id, seq, from, to}.
+//   창은 그 토막이 손대지 않은 그대로일 때만 바꾼다. 보내기로 멈췄으면(reason send) 엔진의 마지막 확정(done) 뒤 진행 중 다듬기를 fixWaitMs까지 기다렸다
+//   voice.end를 보낸다(녹음 중 보내기가 그때의 글로 보낸다. 못 받으면 원문 그대로, 실패가 아니다). 마이크 단추·숨김 등으로 멈추면 지금처럼 곧바로 끝내고,
+//   끝난 뒤 FIX_LATE_MS 안에 온 다듬기도 그 녹음 id로 보낸다(창이 그 녹음의 토막을 그만큼 기억한다). 연결이 끊겼으면 보내지 않는다.
+//   문맥: voice.start의 context {sessionId | names}로 받는 세션을 알면 contextOf가 그 세션 이름·워크스페이스·최근 대화의 용어를 준다. 같은 녹음의 앞 확정 글도 준다
+//   로그 끝 줄에는 다듬기 횟수·결과별 수·걸린 시간만 남기고 글은 남기지 않는다
 export const VOICE_SAMPLE_RATE = 16000;
 export const VOICE_MAX_MS = 10 * 60 * 1000;
 export const VOICE_MAX_STREAMS = 3;
 export const VOICE_MAX_FRAME = 64 * 1024; // 16kHz 16비트 한 채널 2초 = 64KB. 창은 0.1~0.3초씩 보낸다
-const OPEN_TIMEOUT_MS = 8000;
-const FINISH_WAIT_MS = 3000; // 멈춘 뒤 Soniox의 finished를 기다리는 시간
-const KEEPALIVE_MS = 10000; // 소리가 이만큼 끊기면 keepalive(Soniox는 20초 동안 아무것도 없으면 끊는다)
-export const VOICE_IDLE_MS = 30 * 1000; // P176: 들은 글이 이만큼 새로 오지 않으면 저절로 멈춘다
-// P176: 창이 voice.stop에 실어 보내는 멈춘 까닭(그 밖의 값은 user로 본다)
+const FINISH_WAIT_MS = 30 * 1000; // 멈춘 뒤 엔진의 마지막 확정을 기다리는 시간(준비된 뒤부터)
+const FINISH_LOAD_CAP_MS = 5 * 60 * 1000; // 불러오는 중에 멈췄을 때 전체 상한
+export const VOICE_IDLE_MS = 30 * 1000; // P176
 export const VOICE_STOP_REASONS = ['user', 'send', 'hidden', 'unmount'];
-// P176: 창에 알리는 끝 까닭. 사람이 멈춘 것(user·send·hidden·unmount)은 done, 저절로 멈춘 것은 그 까닭 그대로
 export function voiceEndReason(cause) {
   if (VOICE_STOP_REASONS.includes(cause) || cause === 'replaced') return 'done';
   return cause;
 }
+export const FIX_LATE_MS = 10 * 1000; // 녹음이 끝난 뒤에도 다듬기를 보내는 시간(창도 그 녹음의 토막을 이만큼 기억한다)
+export const VOICE_FIX_WAIT_MS = 2500; // 마지막 확정 뒤 진행 중 다듬기를 기다리는 상한(voice-fix.mjs와 같은 값)
+export const NO_ENGINE_MESSAGE = 'Voice input needs the local speech engine. Install it in Settings › Voice.';
 
-// Soniox 시작 글. 지연이 짧은 쪽: 소리 형식은 그대로 넘기는 PCM(컨테이너 묶음 기다림 없음), 끝점 감지로 말이 끊기면 곧 확정
-export function sonioxConfig({ model = SONIOX_MODEL, sampleRate = VOICE_SAMPLE_RATE } = {}) {
-  return {
-    model,
-    audio_format: 'pcm_s16le',
-    sample_rate: sampleRate,
-    num_channels: 1,
-    language_hints: ['ko', 'en'],
-    enable_endpoint_detection: true,
-  };
+// 확정 글 잇기: 앞 확정 글이 있으면 빈칸 하나로 띄운다
+export function joinFinal(prevFinal, text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  return prevFinal ? ' ' + t : t;
 }
-
-// Soniox 답 한 개 → { final, interim, finished, error }. final은 이번에 새로 확정된 글, interim은 아직 확정 안 된 글 전체.
-// <end>(끝점)·<fin>(손으로 확정) 같은 표시 토큰은 뺀다
-export function sonioxTokens(msg) {
-  const out = { final: '', interim: '', finished: !!(msg && msg.finished), error: null };
-  if (!msg || typeof msg !== 'object') return out;
-  if (msg.error_code != null || msg.error_type) out.error = { code: msg.error_code ?? null, type: String(msg.error_type || 'error') };
-  for (const tk of Array.isArray(msg.tokens) ? msg.tokens : []) {
-    const s = tk && typeof tk.text === 'string' ? tk.text : '';
-    if (!s || /^<[a-z_]+>$/i.test(s)) continue;
-    if (tk.is_final) out.final += s; else out.interim += s;
-  }
-  return out;
-}
-
-// 키 읽기: 이 프로세스의 환경만 본다. 값은 돌려주기만 하고 적지 않는다
-export function makeKeyReader({ env = process.env } = {}) {
-  return async () => {
-    const v = env.SONIOX_API_KEY;
-    return v && String(v).trim() ? String(v).trim() : null;
-  };
-}
-export const NO_KEY_MESSAGE = 'SONIOX_API_KEY is not set in the Atrium backend environment. Start Atrium with the key in its environment.';
 
 const err = (code, message) => Object.assign(new Error(message), { code });
 
 export class VoiceRelay {
-  // getKey: () => 키 | null. connect(url, opts): 바깥 웹소켓(시험은 가짜 서버로 바꾼다)
-  constructor({ getKey = makeKeyReader(), connect = (url, opts) => new WebSocket(url, opts), url = SONIOX_URL, model = SONIOX_MODEL, log = () => {}, maxMs = VOICE_MAX_MS, maxStreams = VOICE_MAX_STREAMS, maxFrame = VOICE_MAX_FRAME, finishWaitMs = FINISH_WAIT_MS, openTimeoutMs = OPEN_TIMEOUT_MS, keepaliveMs = KEEPALIVE_MS, idleMs = VOICE_IDLE_MS } = {}) {
-    Object.assign(this, { getKey, connect, url, model, log, maxMs, maxStreams, maxFrame, finishWaitMs, openTimeoutMs, keepaliveMs, idleMs });
+  // engine: VoiceEngine(시험은 가짜 sidecar로). language: () => 'auto'|'ko'|… (설정)
+  // fixer: VoiceFixer(없으면 다듬기 없음). contextOf: async (context) => 다듬기 문맥 | null
+  constructor({ engine, language = () => null, log = () => {}, maxMs = VOICE_MAX_MS, maxStreams = VOICE_MAX_STREAMS, maxFrame = VOICE_MAX_FRAME, finishWaitMs = FINISH_WAIT_MS, finishLoadCapMs = FINISH_LOAD_CAP_MS, idleMs = VOICE_IDLE_MS, fixer = null, contextOf = async () => null, fixWaitMs = VOICE_FIX_WAIT_MS } = {}) {
+    Object.assign(this, { engine, language, log, maxMs, maxStreams, maxFrame, finishWaitMs, finishLoadCapMs, idleMs, fixer, contextOf, fixWaitMs });
     this.streams = new Map(); // client → stream
+    this.byN = new Map(); // 엔진 녹음 번호 → stream
     this.n = 0;
+    engine.on('msg', (m) => this.onEngine(m));
+    engine.on('phase', (ph) => this.onPhase(ph));
+    engine.on('exit', () => { for (const s of [...this.byN.values()]) { s.upError = 'engine_exit'; this.end(s, 'error'); } });
   }
   get handlers() {
     return {
       'voice.start': (p, c) => this.start(p, c),
       'voice.stop': (p, c) => this.stop(p, c),
+      'voice.warm': () => this.warm(),
     };
   }
-  status() { return { streams: this.streams.size, max: this.maxStreams }; }
+  status() { return { streams: this.streams.size, max: this.maxStreams, engine: this.engine.status() }; }
+  // 입력칸이 보이면 창이 부른다: 설치돼 있으면 모델을 미리 불러온다(없으면 아무것도 안 함)
+  async warm() { const ok = await this.engine.warm(); return { ok, phase: this.engine.phase }; }
 
-  async start(_p, client) {
+  async start(p, client) {
     if (!client) throw err('bad_request', 'no client');
     const old = this.streams.get(client);
     if (old) this.close(old, 'replaced');
-    const key = await this.getKey();
-    if (!key) throw err('voice_no_key', NO_KEY_MESSAGE);
-    if (this.streams.size >= this.maxStreams) throw err('voice_busy', `too many voice streams (max ${this.maxStreams})`);
-    const id = `v${++this.n}`;
-    const s = { id, client, ws: null, at: Date.now(), lastAudio: Date.now(), frames: 0, bytes: 0, finishing: false, ended: false, timers: [] };
-    this.streams.set(client, s);
-    let ws;
-    try { ws = this.connect(this.url, { headers: { Authorization: `Bearer ${key}` }, handshakeTimeout: this.openTimeoutMs }); }
-    catch (e) { this.streams.delete(client); throw err('voice_failed', 'could not reach the speech service'); }
-    s.ws = ws;
-    ws.on('message', (raw) => this.onUpstream(s, raw));
-    ws.on('close', () => { if (s.opened && !s.ended) this.end(s, s.finishing ? (s.reason || 'user') : 'dropped'); });
-    ws.on('error', (e) => { s.wsError = e && e.code ? String(e.code) : 'error'; });
-    try {
-      await new Promise((res, rej) => {
-        const t = setTimeout(() => rej(err('voice_failed', 'speech service timed out')), this.openTimeoutMs);
-        ws.once('open', () => { clearTimeout(t); res(); });
-        ws.once('close', () => { clearTimeout(t); rej(err('voice_failed', 'speech service closed the connection')); });
-      });
-    } catch (e) {
-      s.ended = true; this.streams.delete(client);
-      try { ws.terminate ? ws.terminate() : ws.close(); } catch {}
-      this.log(`voice ${id} open failed${s.wsError ? ` (${s.wsError})` : ''}`);
-      throw e;
+    if (!(await this.engine.available())) throw err('voice_no_engine', NO_ENGINE_MESSAGE);
+    if (this.streams.size >= this.maxStreams) throw err('voice_busy', 'too many voice streams (max ' + this.maxStreams + ')');
+    const n = ++this.n;
+    const id = 'v' + n;
+    const s = { id, n, client, at: Date.now(), bytes: 0, finishing: false, ended: false, timers: [], finalSoFar: '', lastInterim: '', lastText: Date.now(), seq: 0, fix: null };
+    if (this.fixer && this.fixer.on() && (await this.fixer.hasKey())) {
+      // 다듬기 켬: 문맥은 기다리지 않고 따로 모은다(첫 다듬기가 기다린다)
+      const hint = fixContextHint(p && p.context);
+      s.fix = { pending: new Set(), ctx: Promise.resolve().then(() => this.contextOf(hint)).catch(() => null), n: 0, counts: {}, ms: 0 };
     }
-    s.opened = true;
-    if (s.ended) throw err('voice_failed', 'voice stream ended');
-    ws.send(JSON.stringify(sonioxConfig({ model: this.model })));
+    this.streams.set(client, s); this.byN.set(n, s);
+    let lang = null; try { lang = this.language(); } catch {}
+    const ok = await this.engine.openStream(n, lang && lang !== 'auto' ? { language: lang } : {});
+    if (!ok || s.ended) {
+      this.streams.delete(client); this.byN.delete(n); s.ended = true;
+      throw err(ok ? 'voice_failed' : 'voice_no_engine', ok ? 'voice stream ended' : NO_ENGINE_MESSAGE);
+    }
     s.timers.push(setTimeout(() => this.finish(s, 'limit'), this.maxMs));
-    s.timers.push(setInterval(() => { if (!s.finishing && Date.now() - s.lastAudio >= this.keepaliveMs && ws.readyState === 1) ws.send(JSON.stringify({ type: 'keepalive' })); }, Math.max(1000, Math.floor(this.keepaliveMs / 2))));
-    // P176: 말 없음. 열린 때부터, 그 뒤로는 들은 글(확정·미확정)이 마지막으로 바뀐 때부터 잰다
-    s.lastText = Date.now();
-    if (this.idleMs > 0) s.timers.push(setInterval(() => { if (!s.finishing && !s.ended && Date.now() - s.lastText >= this.idleMs) this.finish(s, 'silence'); }, Math.max(50, Math.min(1000, Math.floor(this.idleMs / 10)))));
-    this.log(`voice ${id} start (${client.kind || 'client'}${client.remote ? ', remote' : ''}, ${this.streams.size}/${this.maxStreams})`);
-    return { id, sampleRate: VOICE_SAMPLE_RATE, maxMs: this.maxMs };
+    if (this.idleMs > 0) s.timers.push(setInterval(() => {
+      if (s.finishing || s.ended) return;
+      if (this.engine.phase !== 'ready') { s.lastText = Date.now(); return; } // 불러오는 동안은 재지 않는다
+      if (Date.now() - s.lastText >= this.idleMs) this.finish(s, 'silence');
+    }, Math.max(50, Math.min(1000, Math.floor(this.idleMs / 10)))));
+    const phase = this.engine.phase === 'ready' ? 'ready' : 'loading';
+    this.log('voice ' + id + ' start (' + (client.kind || 'client') + (client.remote ? ', remote' : '') + ', ' + this.streams.size + '/' + this.maxStreams + ', engine ' + this.engine.phase + ')');
+    return { id, sampleRate: VOICE_SAMPLE_RATE, maxMs: this.maxMs, phase, fix: !!s.fix };
   }
 
-  // 멈춤: 빈 글 프레임으로 소리 끝을 알리고 finished(남은 확정 글)를 기다린다. p.reason: 창이 멈춘 까닭(P176)
   stop(p, client) {
     const s = this.streams.get(client);
     if (!s || (p && p.id && p.id !== s.id)) return { ok: false };
     const why = p && VOICE_STOP_REASONS.includes(p.reason) ? p.reason : 'user';
+    if (why === 'unmount') { this.close(s, 'unmount'); return { ok: true }; } // 입력칸이 없어졌다: 마저 전사할 곳이 없다
     this.finish(s, why);
     return { ok: true };
   }
+  // 멈춤: 엔진에 소리 끝을 알리고 done(남은 확정 글)을 기다린다
   finish(s, reason) {
     if (s.ended || s.finishing) return;
-    s.finishing = true; s.reason = reason;
-    try { if (s.ws && s.ws.readyState === 1) s.ws.send(''); } catch {}
-    s.timers.push(setTimeout(() => this.end(s, reason), this.finishWaitMs));
+    s.finishing = true; s.reason = reason; s.finishAt = Date.now();
+    this.engine.close(s.n);
+    this.armFinishTimer(s);
+  }
+  armFinishTimer(s) {
+    if (s.finishTimer) clearTimeout(s.finishTimer);
+    const ready = this.engine.phase === 'ready';
+    const left = ready ? this.finishWaitMs : Math.max(0, this.finishLoadCapMs - (Date.now() - s.finishAt));
+    s.finishTimer = setTimeout(() => { s.upError = 'timeout'; this.end(s, 'error'); }, left);
+    s.timers.push(s.finishTimer);
+  }
+  onPhase(ph) {
+    for (const s of this.byN.values()) {
+      if (s.ended) continue;
+      if (ph === 'ready' || ph === 'loading') s.client.sendEvent('voice.state', { id: s.id, phase: ph });
+      if (ph === 'ready' && s.finishing) this.armFinishTimer(s); // 준비된 뒤부터 다시 잰다
+      if (ph === 'ready') s.lastText = Date.now();
+    }
   }
 
-  // 바이너리 프레임(소리). 녹음이 없거나 멈추는 중이면 버린다
   onBinary(client, data) {
     const s = this.streams.get(client);
-    if (!s || s.finishing || s.ended || !s.ws || s.ws.readyState !== 1) return false;
+    if (!s || s.finishing || s.ended) return false;
     const len = data ? (data.byteLength ?? data.length ?? 0) : 0;
     if (!len || len > this.maxFrame) return false;
-    s.frames++; s.bytes += len; s.lastAudio = Date.now();
-    s.ws.send(data, { binary: true });
-    return true;
+    s.bytes += len;
+    return this.engine.audio(s.n, data) !== false;
   }
 
-  onUpstream(s, raw) {
-    if (s.ended) return;
-    let msg; try { msg = JSON.parse(String(raw)); } catch { return; }
-    const r = sonioxTokens(msg);
-    if (r.error) { s.upError = r.error; this.end(s, 'error'); return; }
-    if (r.final || r.interim !== (s.lastInterim || '')) {
-      s.lastInterim = r.interim;
-      s.lastText = Date.now(); // P176: 말이 들린다
-      s.client.sendEvent('voice.text', { id: s.id, final: r.final, interim: r.interim });
+  onEngine(m) {
+    const s = this.byN.get(m.s);
+    if (!s || s.ended) return;
+    if (m.ev === 'speech') { s.lastText = Date.now(); return; }
+    if (m.ev === 'partial') {
+      const t = String(m.text || '').trim();
+      const interim = t ? joinFinal(s.finalSoFar, t) : '';
+      s.lastText = Date.now();
+      if (interim !== s.lastInterim) { s.lastInterim = interim; s.client.sendEvent('voice.text', { id: s.id, final: '', interim }); }
+      return;
     }
-    if (r.finished) this.end(s, s.reason || 'user');
+    if (m.ev === 'final') {
+      const before = s.finalSoFar;
+      const f = joinFinal(s.finalSoFar, m.text);
+      s.lastText = Date.now();
+      s.finalSoFar += f;
+      const seq = f ? ++s.seq : 0;
+      if (f || s.lastInterim) { s.lastInterim = ''; s.client.sendEvent('voice.text', { id: s.id, final: f, interim: '', ...(seq ? { seq } : {}) }); }
+      if (seq && s.fix) this.fixFinal(s, seq, f.trim(), before);
+      return;
+    }
+    if (m.ev === 'done') { this.afterFixes(s, () => this.end(s, s.reason || 'user')); return; }
+    if (m.ev === 'error') { s.upError = String(m.type || 'error'); this.end(s, 'error'); }
   }
 
-  // 끝: 클라이언트에 알리고(끊긴 클라이언트는 빼고) 바깥 연결을 닫는다. reason은 멈춘 까닭(P176: 로그에는 그대로, 창에는 voiceEndReason)
+  // 확정 토막 하나를 다듬는다(비동기). 바뀌면 voice.fix. 녹음이 끝났으면 버린다
+  fixFinal(s, seq, text, before) {
+    const fx = s.fix;
+    const job = (async () => {
+      const context = await fx.ctx;
+      if (!this.fixLive(s)) return;
+      const r = await this.fixer.fix(text, { before, context });
+      fx.n++; fx.ms += r.ms || 0;
+      const k = r.status === 'changed' && r.partial ? 'partial' : r.status;
+      fx.counts[k] = (fx.counts[k] || 0) + 1;
+      if (!this.fixLive(s) || r.status !== 'changed' || !r.text || r.text === text) { if (!this.fixLive(s) && r.status === 'changed') fx.late = (fx.late || 0) + 1; return; }
+      if (s.ended) fx.after = (fx.after || 0) + 1;
+      s.client.sendEvent('voice.fix', { id: s.id, seq, from: text, to: r.text });
+    })().catch(() => { fx.counts.error = (fx.counts.error || 0) + 1; });
+    fx.pending.add(job);
+    job.finally(() => fx.pending.delete(job));
+  }
+  // 다듬기 결과를 아직 보낼 수 있는가: 녹음 중이거나, 끝난 지 FIX_LATE_MS 안이고 연결이 살아 있다(보내기 기다림을 넘긴 것은 버린다)
+  fixLive(s) {
+    if (!s.ended) return true;
+    if (s.endReason === 'client_closed' || s.endReason === 'error' || s.fixCut) return false;
+    return Date.now() - s.endAt < FIX_LATE_MS;
+  }
+  // 엔진의 마지막 확정 뒤: 보내기로 멈췄으면 진행 중 다듬기를 fixWaitMs까지 기다렸다 끝낸다(그 사이 시간 상한은 끈다). 다른 멈춤은 곧바로
+  afterFixes(s, then) {
+    if (!s.fix || !s.fix.pending.size || s.reason !== 'send') { then(); return; }
+    if (s.finishTimer) clearTimeout(s.finishTimer);
+    let fired = false;
+    const go = () => { if (fired) return; fired = true; clearTimeout(t); then(); };
+    const t = setTimeout(() => { s.fixCut = true; go(); }, this.fixWaitMs); // 보낸 글은 이미 원문: 늦은 결과는 버린다
+    s.timers.push(t);
+    Promise.allSettled([...s.fix.pending]).then(go);
+  }
+  // 끝: 클라이언트에 알리고(끊긴 클라이언트는 빼고) 엔진의 녹음을 정리한다
   end(s, reason, { notify = true } = {}) {
     if (s.ended) return;
-    s.ended = true;
+    s.ended = true; s.endAt = Date.now(); s.endReason = reason;
     for (const t of s.timers) { clearTimeout(t); clearInterval(t); }
     if (this.streams.get(s.client) === s) this.streams.delete(s.client);
-    try { if (s.ws && s.ws.readyState <= 1) s.ws.close(); } catch {}
-    const error = reason === 'error' ? (s.upError ? s.upError.type : 'error') : null;
+    this.byN.delete(s.n);
+    this.engine.abort(s.n); // done 뒤면 이미 빠져 있어 아무것도 안 한다
+    const error = reason === 'error' ? (s.upError || 'error') : null;
     if (notify) s.client.sendEvent('voice.end', { id: s.id, reason: voiceEndReason(reason), ...(error ? { error } : {}) });
     const sec = ((Date.now() - s.at) / 1000).toFixed(1);
-    this.log(`voice ${s.id} end ${reason}${error ? ` (${s.upError && s.upError.code != null ? s.upError.code + ' ' : ''}${error})` : ''} ${sec}s ${Math.round(s.bytes / 1024)}KB`);
+    const fxPending = !!(s.fix && s.fix.pending.size); // 아직 도는 다듬기가 있으면 그 결과까지 센 줄을 뒤에 따로 남긴다
+    this.log('voice ' + s.id + ' end ' + reason + (error ? ' (' + error + ')' : '') + ' ' + sec + 's ' + Math.round(s.bytes / 1024) + 'KB' + (fxPending ? '' : fixLogPart(s.fix)));
+    if (fxPending) Promise.allSettled([...s.fix.pending]).then(() => this.log('voice ' + s.id + fixLogPart(s.fix))); // 끝난 뒤 온 다듬기까지 센 줄
   }
-  close(s, reason) { this.end(s, reason, { notify: reason !== 'client_closed' }); }
-  // 클라이언트 연결이 끊김
+  close(s, reason) { this.end(s, reason, { notify: reason !== 'client_closed' && reason !== 'unmount' }); }
   dropClient(client) { const s = this.streams.get(client); if (s) this.close(s, 'client_closed'); }
-  closeAll() { for (const s of [...this.streams.values()]) this.close(s, 'client_closed'); }
+  closeAll() { for (const s of [...this.streams.values()]) this.close(s, 'client_closed'); this.engine.stop('board'); }
+}
+
+// voice.start의 context → { sessionId?, names[] } (창이 아는 받는 세션: 휴대폰 세션 화면, 명령줄의 @태그·자동 태그)
+export function fixContextHint(c) {
+  if (!c || typeof c !== 'object') return null;
+  const sessionId = typeof c.sessionId === 'string' && /^[A-Za-z0-9._:-]{1,80}$/.test(c.sessionId) ? c.sessionId : null;
+  const names = Array.isArray(c.names) ? c.names.filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 80).slice(0, 4) : [];
+  return sessionId || names.length ? { sessionId, names } : null;
+}
+// 로그 끝 줄의 다듬기 몫: 횟수, 결과별 수, 평균 시간(글은 없다)
+export function fixLogPart(fx) {
+  if (!fx) return '';
+  const parts = Object.entries(fx.counts).map(([k, n]) => k + ' ' + n).join(', ');
+  return ' fix ' + fx.n + (parts ? ' (' + parts + ')' : '') + (fx.n ? ' avg ' + Math.round(fx.ms / fx.n) + 'ms' : '') + (fx.after ? ' after-end ' + fx.after : '') + (fx.late ? ' late ' + fx.late : '');
 }

@@ -40,73 +40,82 @@ test('P346 알림 조건: git이고 BRIEF·ARCH·PLAN도 docs.json도 없을 때
   assert.equal(needsDocStart(bare), true);
   assert.equal(needsDocStart(tmp()), false, 'git이 아니면 없다');
   assert.equal(needsDocStart(null), false);
-  assert.equal(needsDocStart(repo({ files: { 'docs/BRIEF.md': '# b\n' } })), false, 'BRIEF가 있으면 없다');
-  assert.equal(needsDocStart(repo({ files: { 'docs/PLAN.md': '# p\n' } })), false);
+  assert.equal(needsDocStart(repo({ files: { '.atrium/BRIEF.md': '# b\n' } })), false, 'BRIEF가 있으면 없다');
+  assert.equal(needsDocStart(repo({ files: { '.atrium/PLAN.md': '# p\n' } })), false);
+  assert.equal(needsDocStart(repo({ files: { 'docs/BRIEF.md': '# b\n' } })), true, 'K1: 사용자 docs/의 BRIEF는 판의 문서가 아니다');
   const withCfg = repo(); put(withCfg, DOCS_CONFIG, '{}');
   assert.equal(needsDocStart(withCfg), false, 'docs.json이 있으면 없다');
   const offed = repo(); put(offed, DOCS_CONFIG, '{ "off": true }');
   assert.equal(needsDocStart(offed), false, 'off면 없다');
   const legacy = repo({ files: { '.docs-budget.json': '{}' } });
-  assert.equal(needsDocStart(legacy), false, '옛 예산 파일도 설정으로 본다');
-  assert.ok(DOC_START_LINE.startsWith('[Atrium] ') && DOC_START_LINE.length < 220);
-  for (const w of ['atrium docs init', 'BRIEF', 'ARCH', 'PLAN', 'CLAUDE.md', 'atrium docs off']) assert.ok(DOC_START_LINE.includes(w), w);
+  assert.equal(needsDocStart(legacy), true, 'K1: 옛 예산 파일(.docs-budget.json)은 읽지 않는다');
+  assert.ok(DOC_START_LINE.startsWith('[Atrium] ') && DOC_START_LINE.length < 220, String(DOC_START_LINE.length));
+  for (const w of ['atrium docs init', '.atrium/', 'BRIEF', 'ARCH', 'PLAN', 'atrium docs off']) assert.ok(DOC_START_LINE.includes(w), w);
 });
 
 // ---------- 2. init ----------
 test('P346 init: 없는 것만 만들고 있는 것은 그대로, docs.json 예산(기존 문서는 넉넉히), 만든 뒤 점검이 켜지고 어긴 것이 없다', async () => {
   const claude = '# 규칙\n' + '사실 한 줄.\n'.repeat(900); // 4,000자를 넘는 CLAUDE.md
   const brief = '# 우리 BRIEF\n\n손으로 쓴 것.\n';
-  const root = repo({ files: { 'CLAUDE.md': claude, 'docs/BRIEF.md': brief, 'docs/notes.md': '메모 '.repeat(300) } });
+  const root = repo({ files: { 'CLAUDE.md': claude, '.atrium/BRIEF.md': brief, '.atrium/notes.md': '메모 '.repeat(300), 'docs/BRIEF.md': '# 사용자 docs\n' } });
   const r = initDocs(root, { lang: 'ko' });
-  assert.deepEqual(r.created.sort(), ['docs/ARCH.md', 'docs/PLAN.md']);
-  assert.deepEqual(r.skipped, ['docs/BRIEF.md']);
-  assert.equal(read(root, 'docs/BRIEF.md'), brief, '있는 파일은 덮지 않는다');
-  assert.equal(read(root, 'docs/PLAN.md'), DOC_TEMPLATES.ko['PLAN.md']);
-  assert.equal(read(root, 'docs/ARCH.md'), DOC_TEMPLATES.ko['ARCH.md']);
-  assert.ok(read(root, 'docs/ARCH.md').includes('코드·데이터·흐름'), 'ARCH 풀이는 넓게');
+  assert.deepEqual(r.created.sort(), ['.atrium/ARCH.md', '.atrium/PLAN.md']);
+  assert.deepEqual(r.skipped, ['.atrium/BRIEF.md']);
+  assert.equal(read(root, '.atrium/BRIEF.md'), brief, '있는 파일은 덮지 않는다');
+  assert.equal(read(root, '.atrium/PLAN.md'), DOC_TEMPLATES.ko['PLAN.md']);
+  assert.equal(read(root, '.atrium/ARCH.md'), DOC_TEMPLATES.ko['ARCH.md']);
+  assert.ok(read(root, '.atrium/ARCH.md').includes('코드·데이터·흐름'), 'ARCH 풀이는 넓게');
+  assert.ok(read(root, '.atrium/ARCH.md').includes('## 주제 라우팅\n') && read(root, '.atrium/ARCH.md').includes('| 주제 | 파일 | 관할 |\n|---|---|---|\n'), 'K1: ARCH 틀에 라우팅 표 절');
+  assert.equal(read(root, 'docs/BRIEF.md'), '# 사용자 docs\n', '사용자 docs/는 건드리지 않는다');
   const cfg = JSON.parse(read(root, DOCS_CONFIG));
-  assert.equal(cfg.dir, 'docs'); assert.equal(cfg.off, undefined);
-  const claudeChars = [...claude].length;
-  assert.ok(cfg.budgets['CLAUDE.md'] > claudeChars && cfg.budgets['CLAUDE.md'] === roomyBudget(claudeChars, 4000), 'CLAUDE.md는 지금 크기보다 넉넉히');
-  assert.equal(cfg.budgets['AGENTS.md'], undefined, '없는 AGENTS.md는 적지 않는다');
-  assert.ok(cfg.budgets['notes.md'] > 900, '기존 docs/*.md도 예산과 함께');
-  assert.equal(cfg.budgets['PLAN.md'], 15000); assert.equal(cfg.budgets['ARCH.md'], 40000);
+  assert.equal(cfg.dir, undefined); assert.equal(cfg.off, undefined);
+  assert.equal(cfg.budgets['CLAUDE.md'], undefined, 'K1: CLAUDE.md는 사용자 것이라 예산에 적지 않는다');
+  assert.equal(cfg.budgets['AGENTS.md'], undefined);
+  assert.ok(cfg.budgets['notes.md'] > 900, '기존 .atrium/*.md도 예산과 함께');
+  assert.equal(cfg.budgets['PLAN.md'], 15000); assert.equal(cfg.budgets['ARCH.md'], 15000);
   assert.ok(cfg.total >= 70000);
-  assert.ok(fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').includes('/.atrium/'), '.atrium/은 git 밖');
+  assert.ok(!fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8').includes('/.atrium/'), 'K1: .atrium/ 통째로는 git 밖이 아니다');
+  assert.ok(read(root, '.atrium/.gitignore').includes('/records/'), '런타임 폴더만 git 밖');
   assert.equal(docsOn(root), true);
   const res = await checkDocs(root);
   assert.deepEqual(res.problems.map((p) => p.code), [], '틀과 기존 문서로 어긴 것이 없다(notes.md도 허락)');
   assert.equal(r.next.length, 3); assert.deepEqual(r.next, INIT_NEXT);
   assert.ok(r.lines.join('\n').includes('--record') && r.lines.join('\n').includes('atrium plan'));
   // 다시 부르면 아무것도 만들지 않고 사람이 적은 값은 그대로
-  cfg.budgets['CLAUDE.md'] = 9999; cfg.leads = ['boss']; cfg.off = true;
+  cfg.budgets['notes.md'] = 9999; cfg.leads = ['boss']; cfg.off = true;
   put(root, DOCS_CONFIG, JSON.stringify(cfg));
   const again = initDocs(root, { lang: 'en' });
   assert.deepEqual(again.created, []); assert.equal(again.skipped.length, 3);
   const cfg2 = JSON.parse(read(root, DOCS_CONFIG));
-  assert.equal(cfg2.budgets['CLAUDE.md'], 9999); assert.deepEqual(cfg2.leads, ['boss']); assert.equal(cfg2.off, undefined, 'init은 켜기다');
+  assert.equal(cfg2.budgets['notes.md'], 9999); assert.deepEqual(cfg2.leads, ['boss']); assert.equal(cfg2.off, undefined, 'init은 켜기다');
 });
 
-test('P346 init: 영어 틀도 점검에 맞고(Now / Next / Open decisions), --only·--dir, 잘못된 값과 설정은 거절', async () => {
+test('P346 init: 영어 틀도 점검에 맞고(Now / Next / Open decisions), --only, K1: --dir·옛 dir은 따르지 않고 안내, 잘못된 값과 설정은 거절', async () => {
   const root = repo();
   const r = initDocs(root, { lang: 'en' });
   assert.equal(r.lang, 'en');
-  assert.ok(read(root, 'docs/PLAN.md').includes('## Open decisions'));
-  assert.ok(read(root, 'docs/BRIEF.md').includes('| Topic | Decision | Reason |'));
+  assert.ok(read(root, '.atrium/PLAN.md').includes('## Open decisions'));
+  assert.ok(read(root, '.atrium/BRIEF.md').includes('| Topic | Decision | Reason |'));
+  assert.ok(read(root, '.atrium/ARCH.md').includes('## Topic routing\n') && read(root, '.atrium/ARCH.md').includes('| Topic | File | Scope |'));
   const res = await checkDocs(root);
   assert.deepEqual(res.problems, [], '영어 PLAN 절도 세 절로 본다');
   const one = repo();
-  const r1 = initDocs(one, { only: 'plan', dir: 'notes' });
-  assert.deepEqual(r1.created, ['notes/PLAN.md']);
-  assert.equal(fs.existsSync(path.join(one, 'notes', 'BRIEF.md')), false);
-  assert.equal(loadDocConfig(one).config.dir, 'notes');
+  put(one, DOCS_CONFIG, JSON.stringify({ dir: 'docs', leads: ['boss'] }));
+  const r1 = initDocs(one, { only: 'plan', dir: 'notes', msgLang: 'ko' });
+  assert.deepEqual(r1.created, ['.atrium/PLAN.md']);
+  assert.equal(fs.existsSync(path.join(one, 'notes')), false);
+  assert.equal(fs.existsSync(path.join(one, '.atrium', 'BRIEF.md')), false);
+  assert.equal(r1.lines[0], '문서 자리는 .atrium/이다: "notes"는 따르지 않는다.');
+  assert.equal(loadDocConfig(one).config.dir, '.atrium');
+  const cfg1 = JSON.parse(read(one, DOCS_CONFIG));
+  assert.equal(cfg1.dir, undefined, 'init은 옛 dir 키를 지운다'); assert.deepEqual(cfg1.leads, ['boss']);
+  assert.equal(initDocs(repo(), { dir: '.atrium/', msgLang: 'ko' }).lines[0].startsWith('문서 시작(.atrium/'), true, '.atrium을 주면 안내 없음');
   assert.deepEqual(parseOnly('brief, arch'), ['BRIEF.md', 'ARCH.md']);
   assert.deepEqual(parseOnly(undefined), ['BRIEF.md', 'ARCH.md', 'PLAN.md']);
   assert.throws(() => parseOnly('readme'), /--only/);
-  assert.throws(() => initDocs(repo(), { dir: '../out', msgLang: 'ko' }), /상대 경로/); // P420: 오류 글은 msgLang(없으면 틀 언어 lang, 기본 en)
   const bad = repo(); put(bad, DOCS_CONFIG, '{ nope');
   assert.throws(() => initDocs(bad, {}), (e) => e.code === 'bad_config');
-  assert.equal(fs.existsSync(path.join(bad, 'docs', 'BRIEF.md')), false, '설정을 못 읽으면 아무것도 만들지 않는다');
+  assert.equal(fs.existsSync(path.join(bad, '.atrium', 'BRIEF.md')), false, '설정을 못 읽으면 아무것도 만들지 않는다');
 });
 
 // ---------- 3. 판: 알림 한 번, init, 규칙 ----------
@@ -190,7 +199,7 @@ test('P346 판: 지휘 세션의 첫 위임 → 다음 전달 앞에 알림 한 
     assert.ok(!w1.texts[0].includes(DOC_START_LINE), '워커의 일 머리에는 없다');
     await until(() => lead.texts.length === 1);
     assert.ok(lead.texts[0].startsWith(DOC_START_LINE + '\n'), '리드의 다음 전달 앞에');
-    assert.ok(!lead.texts[0].includes(docRules('docs')), '문서가 없으면 규칙은 없다');
+    assert.ok(!lead.texts[0].includes(docRules()), '문서가 없으면 규칙은 없다');
     assert.equal(evs(b, 'doc_start').length, 1);
     assert.ok(b.store.getMeta('docsStart:' + lead.workspaceKey));
     // 워커는 문서를 시작하지 못한다
@@ -207,8 +216,8 @@ test('P346 판: 지휘 세션의 첫 위임 → 다음 전달 앞에 알림 한 
     // 지휘 세션이 문서를 시작한다(화면 언어 ko)
     const r = await b.branch.dispatch('docs', lead, { action: 'init' });
     assert.equal(r.action, 'init'); assert.equal(r.lang, 'ko');
-    assert.deepEqual(r.created.sort(), ['docs/ARCH.md', 'docs/BRIEF.md', 'docs/PLAN.md']);
-    assert.equal(read(root, 'docs/PLAN.md'), DOC_TEMPLATES.ko['PLAN.md']);
+    assert.deepEqual(r.created.sort(), ['.atrium/ARCH.md', '.atrium/BRIEF.md', '.atrium/PLAN.md']);
+    assert.equal(read(root, '.atrium/PLAN.md'), DOC_TEMPLATES.ko['PLAN.md']);
     const st = await b.branch.dispatch('docs', lead, {});
     assert.equal(st.on, true); assert.equal(st.lead, true);
     // 이제 done 알림에 문서 규칙이 실린다(첫 번째는 묶음)
@@ -217,7 +226,7 @@ test('P346 판: 지휘 세션의 첫 위임 → 다음 전달 앞에 알림 한 
     w1.onText = async (text, s) => { if (text.includes('셋째 일')) await b.branch.units.done(s, { result: 'ok', text: '셋째 보고' }); };
     await until(() => lead.texts.some((t) => t.includes('셋째 보고')));
     const n3 = lead.texts.find((t) => t.includes('셋째 보고'));
-    assert.ok(n3.includes(docRules('docs')), 'init 뒤 done에는 규칙 묶음');
+    assert.ok(n3.includes(docRules()), 'init 뒤 done에는 규칙 묶음');
     assert.ok(!n3.includes(DOC_START_LINE));
     // 끄고 켜기
     const off = await b.branch.dispatch('docs', lead, { action: 'off' });
@@ -230,7 +239,7 @@ test('P346 판: 지휘 세션의 첫 위임 → 다음 전달 앞에 알림 한 
 
 test('P346 판: BRIEF가 있는 저장소·꺼 둔 저장소에는 알림이 없고 init은 덮지 않는다', async () => {
   const brief = '# 있는 BRIEF\n';
-  for (const files of [{ 'docs/BRIEF.md': brief }, { '.atrium/docs.json': '{ "off": true }' }]) {
+  for (const files of [{ '.atrium/BRIEF.md': brief }, { '.atrium/docs.json': '{ "off": true }' }]) {
     const root = repo({ files });
     const { b, add, stop } = await board(root);
     try {
@@ -241,9 +250,9 @@ test('P346 판: BRIEF가 있는 저장소·꺼 둔 저장소에는 알림이 없
       await until(() => lead.texts.length === 1);
       assert.ok(!lead.texts[0].includes(DOC_START_LINE));
       assert.equal(evs(b, 'doc_start').length, 0);
-      if (files['docs/BRIEF.md']) {
+      if (files['.atrium/BRIEF.md']) {
         const r = await b.branch.dispatch('docs', lead, { action: 'init' });
-        assert.deepEqual(r.skipped, ['docs/BRIEF.md']); assert.equal(read(root, 'docs/BRIEF.md'), brief);
+        assert.deepEqual(r.skipped, ['.atrium/BRIEF.md']); assert.equal(read(root, '.atrium/BRIEF.md'), brief);
       }
     } finally { await stop(); }
   }
@@ -263,7 +272,7 @@ test('P346 알림: 실은 전달이 실패하면 다음 전달에 다시, 그새
   q.emit('delivery', { deliveryId: 'd1', status: 'failed' });
   assert.equal(w.attachFront('s1', 'd3'), DOC_START_LINE, '실패하면 다시');
   q.emit('delivery', { deliveryId: 'd3', status: 'cancelled' });
-  put(root, 'docs/ARCH.md', '# a\n');
+  put(root, '.atrium/ARCH.md', '# a\n');
   assert.equal(w.attachFront('s1', 'd4'), null, '그새 문서가 생겼다');
   // 하위가 있는 세션(일 상위가 있음)은 지휘 세션이 아니다
   const root2 = repo();
@@ -272,7 +281,7 @@ test('P346 알림: 실은 전달이 실패하면 다음 전달에 다시, 그새
 });
 
 test('P346 판 API: docs.init(이 PC의 판 토큰만, 덮지 않음)', async () => {
-  const root = repo({ files: { 'docs/ARCH.md': '# 있는 ARCH\n' } });
+  const root = repo({ files: { '.atrium/ARCH.md': '# 있는 ARCH\n' } });
   const ws = await workspaceOf(root);
   const store = new Store(path.join(tmp(), 'board.db'));
   store.insertWorkspace({ ...ws, createdAt: 1 });
@@ -280,20 +289,20 @@ test('P346 판 API: docs.init(이 PC의 판 토큰만, 덮지 않음)', async ()
     const h = docHandlers({ store, resolveWorkspace: async () => ({ key: ws.key }), features: { settings: { get: () => ({ language: 'en' }) } } });
     await assert.rejects(h['docs.init']({}, { auth: { kind: 'device' } }), (e) => e.code === 'forbidden');
     const r = await h['docs.init']({ only: 'arch,plan' }, { auth: { kind: 'local' } });
-    assert.deepEqual(r.created, ['docs/PLAN.md']); assert.deepEqual(r.skipped, ['docs/ARCH.md']);
-    assert.equal(read(root, 'docs/ARCH.md'), '# 있는 ARCH\n');
-    assert.equal(r.lang, 'en'); assert.ok(read(root, 'docs/PLAN.md').includes('## Now'));
+    assert.deepEqual(r.created, ['.atrium/PLAN.md']); assert.deepEqual(r.skipped, ['.atrium/ARCH.md']);
+    assert.equal(read(root, '.atrium/ARCH.md'), '# 있는 ARCH\n');
+    assert.equal(r.lang, 'en'); assert.ok(read(root, '.atrium/PLAN.md').includes('## Now'));
   } finally { store.close(); }
 });
 
 // ---------- 4. 계약·허용 동사·규칙 글 ----------
 test('P346 계약 10: docs init·on·off, 지휘 세션만, 하위 오케스트레이션에는 docs가 없다', () => {
-  assert.equal(CONTRACT_VERSION, 16); // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11
   const d = VERBS.find((v) => v.name === 'docs');
   assert.ok(d.args.join(' ').includes('init') && d.args.join(' ').includes('off'));
   for (const k of ['action', 'created', 'skipped', 'next']) assert.ok(d.out.includes(k), k);
   assert.match(d.does, /지휘 세션만/);
-  assert.equal(contractJson().contract, 16); // P384 // P364. P360
+  assert.equal(contractJson().contract, 19); // P384 // P364. P360
   assert.deepEqual([...LEAD_ONLY_SUBS.docs], ['init', 'on', 'off']);
   assert.ok(!ORCH_SUB_VERBS.includes('docs'));
   const sub = permOf({ orch: { on: true }, relation: 'sub', parentId: 'p' });
@@ -304,7 +313,7 @@ test('P346 계약 10: docs init·on·off, 지휘 세션만, 하위 오케스트�
 });
 
 test('P346 문서 규칙: 고침은 코드가 합쳐진 뒤(같은 커밋을 요구하지 않는다)', () => {
-  const rules = docRules('docs');
+  const rules = docRules();
   assert.ok(rules.includes('합쳐진 뒤') && !rules.includes('같은 커밋'));
   assert.ok(DOC_DONE_LINE.includes('합쳐진 뒤') && !DOC_DONE_LINE.includes('같은 커밋'));
   assert.ok(DOC_DONE_LINE.length < 200);

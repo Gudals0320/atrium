@@ -103,7 +103,7 @@ function ToolCall({ c }) {
 }
 
 // 연속 도구 호출 묶음(하나면 그 호출 줄 그대로)
-function ToolGroup({ g }) {
+export function ToolGroup({ g }) { // u480f98: 대화에서 보기(ConvoJump.jsx)도 같은 도구 묶음을 쓴다
   const t = useT();
   const [open, setOpen] = useState(false);
   if (g.calls.length === 1) return <div className="mt-sdk-tools single" data-role="sdk-tools"><ToolCall c={g.calls[0]} /></div>;

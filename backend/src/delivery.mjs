@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { toLF, promptMatches } from './text.mjs';
+import { bashInputOf } from './transcript.mjs'; // P445
 import { riskyKind, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 세션에 넣는 글에서 위험 낱말을 뺀다
 
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
@@ -16,6 +17,35 @@ export const LONG_WAIT = new Set(['working', 'waiting']);
 // P258: 미확인(unconfirmed)으로 끝난 전달을 늦은 확인을 위해 기억해 두는 시간(cfg.lateConfirmMs). 압축 중 넣은 글은 Claude Code가 쥐고 있다가
 //   압축이 끝난 뒤 제출한다(1~2분). 그 안에 그 세션의 UserPromptSubmit이 그 글과 맞으면 confirmed(이유 late)로 바꾼다. 메모리에만 둔다(판이 다시 뜨면 잊는다)
 export const LATE_CONFIRM_MS = 10 * 60000;
+// P440: 판 대기열에서 이만큼(cfg.staleHeaderMs) 넘게 기다린 에이전트 글은 넣을 때 "N분 전에 보낸 글" 한 줄을 앞에 붙인다(staleFront, 사람 결정 2026-12-03 카드 #1040).
+//   실제 판 12-03: OmO goal 워커에게 간 head 승인이 몇 시간 대기열에 있었고, 그사이 같은 내용이 --wait 답으로 먼저 갔다. 늦게 들어간 글이 새 지시처럼 읽히지 않게 한다.
+//   잰 때는 글을 넣은(또는 --replace로 고친) 때부터. --raw 글(슬래시 명령은 맨 앞이어야 한다)과 판·사람 글에는 붙이지 않는다
+export const STALE_HEADER_MS = 10 * 60000;
+// P442: Claude Code의 로컬 슬래시 명령인가(/autocompact 400k, /effort xhigh, /model, /cost, /compact 같은 한 줄). 순수 함수.
+//   이 명령은 대화 턴을 열지 않아 UserPromptSubmit hook이 오지 않는다(실측 2.1.335: 명령은 1초 안에 돌고 입력 칸이 빈다).
+//   그래서 제출 확인을 기다리던 전달이 30초 넘게 sent로 남아 그 세션의 뒤 글을 판 대기열에 묶었다(사람 보고 2026-12-03, 휴대폰 명령 바).
+//   한 줄이고 "/" 뒤가 영문자로 시작하는 이름(플러그인 이름:명령 포함)이며, 이름 뒤에는 빈칸과 인자만 온다. 경로(/c/Users…)는 아니다
+export function isSlashCommand(text) {
+  const s = String(text || '').trim();
+  return !/\n/.test(s) && /^\/[A-Za-z][\w:.-]*(?:[ \t][^\n]*)?$/.test(s);
+}
+// P445: Claude Code 셸 명령("!" 맨 앞)인가. 순수 함수. 붙여 넣은 글의 첫 글자가 "!"면 Claude Code는 셸 모드로 그 글 전체(여러 줄도)를 셸에서 돌린다
+//   (개발용 판 실측 2026-12-03: 기록에 user 줄 <bash-input>…</bash-input>이 보낸 뒤 0.2~0.5초에 생기고 UserPromptSubmit hook은 오지 않는다).
+//   고치기 전에는 P79 손쓰기가 빈 입력 칸을 보고 다시 보내 모든 "!" 명령이 두 번 돌았고, 뒤 글이 13~44초 묶였다. 앞에 빈칸이 있으면 셸 모드가 아니다
+export function isBangCommand(text) {
+  const s = String(text || '');
+  return s[0] === '!' && s.slice(1).trim().length > 0;
+}
+// P445: "!" 글의 셸 명령 부분(기록의 <bash-input> 안과 견준다). 줄바꿈은 LF, 앞뒤 빈칸은 뗀다
+export const bangBody = (text) => toLF(String(text || '').slice(1)).trim();
+// P445: 셸 모드 입력 칸의 글(screen.mjs claudeBashBox, "!" 뒤)이 보낸 "!" 명령인가. 화면 폭에서 꺾인 줄을 이을 때 생기는 빈칸은 보지 않는다. 순수 함수
+export function bashBoxIsOurs(boxText, text) {
+  if (boxText == null) return false;
+  const bare = (s) => String(s || '').replace(/\s+/g, '');
+  const got = bare(boxText), want = bare(bangBody(text));
+  if (!got || !want) return false;
+  return got.startsWith(want.slice(0, 30)) || (got.length >= 8 && want.startsWith(got));
+}
 // P106: n번째 거부 뒤 다시 보내기까지 기다릴 시간(0.5초에서 두 배씩, 30초까지)
 export function retryDelay(n, cfg = {}) {
   const base = cfg.deliveryBackoffMs ?? 500, max = cfg.deliveryBackoffMaxMs ?? 30000;
@@ -93,7 +123,8 @@ export function steerBlock(s, hooked = s ? s.hooked !== false : false) {
 //   못 넣으면 대기열은 지금처럼 기다렸다가 턴이 끝나면 보통 보내기로 넣는다(글이 사라지거나 두 번 들어가지 않는다)
 //   P417(턴이 끝난 뒤 OmO 대기열에 갇힌 스티어링을 꺼내지 못한 까닭, 전달은 unconfirmed 'steer_held'): held_box(꺼내기 전 입력 칸이 비지 않았거나 못 읽음),
 //   held_mismatch(꺼낸 뒤 입력 칸이 보낸 글과 꼭 같지 않아 Enter를 치지 않음), pull_unseen(Enter를 쳤지만 기록에 들어가지 않음), pull_error, user_typing(턴이 끝난 뒤 사람이 그 터미널에 쳤음) = HELD_WHYS
-export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box'];
+//   P445 shell_command: Claude Code에 보내는 "!" 셸 명령은 도는 턴에 끼워 넣지 않는다(Claude Code 대기 메시지가 되면 hook이 없어 두 번 돌 수 있다). 턴이 끝나면 판 대기열에서 보낸다
+export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box', 'shell_command'];
 export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing']; // P417(창 lib/labels.js HELD_WHYS와 같다)
 // P434: 기록으로만 확인하는 OmO(recordOnly)에 넣은 글이 기록에 끝내 들어가지 않아 확인 못 함으로 끝난 까닭. 보낸 세션에 알린다(branch.mjs senderLost, 창 lib/labels.js)
 //   record_missing: OmO가 받았다는 기록(입력 번호)도 user 메시지도 없이 확인 기한(submitConfirmMs)이 지났다(실제 판 12-02: OmO 자체 턴 시작과 겹친 Enter의 글이 사라졌다)
@@ -117,8 +148,8 @@ export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs 
 // 바로 넣을 글: 줄바꿈은 LF(B1 5), 끝 줄바꿈은 뗀다(입력 칸에 빈 줄이 남지 않게). Enter는 agent.prompt가 마지막에 한 번 누른다
 export const typedText = (text) => toLF(text).replace(/\n+$/, '');
 // P182: 전달의 출처 → 행의 칸
-const ORIGINS = new Set(['human', 'agent', 'board']);
-function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board'; return { origin: kind, fromSession: (kind === 'agent' || kind === 'board') && o && o.session ? String(o.session) : null }; } // P396: 판 예약은 board + 건 세션
+const ORIGINS = new Set(['human', 'agent', 'board', 'entry']); // entry: 바깥 입구(entry-server.mjs). 사람 글이 아니다
+function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board'; return { origin: kind, fromSession: (kind === 'agent' || kind === 'board') && o && o.session ? String(o.session) : null, ...(kind === 'entry' && o.via ? { via: String(o.via), viaRef: o.ref == null ? null : String(o.ref) } : {}) }; } // P396: 판 예약은 board + 건 세션
 // P172: 세션 안 차례(작을수록 먼저). 차례 값이 없으면 넣은 시각
 const order = (d) => d.seq ?? d.createdAt;
 
@@ -132,8 +163,14 @@ export class DeliveryQueue extends EventEmitter {
   //   손쓰기로 세지 않고 다시 본다(submitLooks번까지). 입력 칸에 보낸 글이 남았으면 submitEnterMs 뒤에 Enter, 다시 보내기는 submitRetryMs 뒤에만
   // P128: drafts = { aside(sid, d) → { state: 'clear'|'moved'|'keep', held?, why? }, back(sid, held, d) → { result, why? } }(draft-aside.mjs draftMover).
   //   보내기 직전에 입력 칸에 쓰다 만 글이 있으면 비키고(moved), 지시가 끝나면(확인·확인 못 함·실패·취소) 되돌린다. 비우지 못하면(keep, P139) 'draft'로 기다리며 draftLookMs마다 다시 본다
-  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null }) {
+  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null, dialogOpen = null, bashSeen = null }) {
     super();
+    // P445: (sessionId, 글, 이 시각 뒤) → Claude Code 세션 기록에 그 "!" 명령의 <bash-input> 줄이 이 시각 뒤에 쓰였나(transcript.mjs bashInputSeen). 없으면 null(화면으로만 본다)
+    this.bashSeen = bashSeen;
+    // P442: (sessionId) → Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지가 있을 때만 참. screen.mjs claudeDialog). 떠 있으면 보통 보내기를 'dialog_open'으로 기다린다.
+    //   창에 글을 넣으면 글이 사라지거나(/cost 실측: 뒤 글을 잃음) 고르기 창의 Enter가 설정을 저장할 수 있다. 없으면 null(지금 길)
+    this.dialogOpen = dialogOpen;
+    this.cmdSeen = new Map(); // P442: sessionId → { d, until } 화면으로 확인한 슬래시 명령(같은 글의 UserPromptSubmit이 늦게 오면 hook 확인으로 올린다)
     this.store = store; this.cfg = cfg; this.view = view; this.send = send; this.inspect = inspect; this.pressEnter = pressEnter; this.drafts = drafts;
     this.recordSeen = recordSeen; // P383: (sessionId, 글, 보낸 시각) → 하네스 기록에 그 글이 user 메시지로 들어갔나(OmO). 없으면 null. P417: true(user 메시지) | 'accepted'(OmO가 입력을 받음) | false | null(OmO 아님)
     this.items = new Map();
@@ -166,6 +203,7 @@ export class DeliveryQueue extends EventEmitter {
     if (opts.typeNow) d.typeNow = true;
     if (this._ofSession(sessionId).length) d.acctFree = true; // P215: 앞 전달 뒤에서 기다리는 시간은 짧은 상한에 넣지 않는다(맨 앞이 된 뒤 그 까닭으로 센다)
     if (opts.raw) { d.raw = true; d.frontDone = true; } // P380: atrium prompt --raw. 판의 손이 앞에 붙이는 글(attachFront)도 붙이지 않는다(글이 맨 앞)
+    if (opts.expiresAt) d.expiresAt = Number(opts.expiresAt); // P440: atrium prompt --ttl(이 때까지 못 들어가면 cancelled 'ttl', 보낸 세션에 알림)
     if (opts.rideOnly) d.rideOnly = true; // P295: 지금 턴에만 넣는 글(사람이 터미널에 친 글로 시작한 턴에 실어 보내는 답). 못 넣고 턴이 끝나면 보내지 않고 취소한다(턴을 새로 만들지 않는다)
     if (opts.typeNow && opts.aside) d.typeAside = true; // P143(atrium prompt --now): 입력 칸에 쓰다 만 글이 있으면 비키고(P128·P139) 바로 넣는다. 휴대폰 입력 줄(P90)은 그대로 기다린다
     // P248: 스티어링(typeNow + aside: atrium prompt --steer·--now, 보내기 칸·휴대폰의 스티어링)은 그 세션의 대기 중 글 맨 앞에 선다(바로 보내기 P172와 같다).
@@ -207,13 +245,14 @@ export class DeliveryQueue extends EventEmitter {
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, text: d.text };
   }
   // 고친 글로 바꾸고 놓는다. 차례(createdAt)는 그대로다. 붙잡지 않은 대기 중 전달도 바꿀 수 있다
-  update(id, text) {
+  update(id, text, { by = null } = {}) {
     const d = this._editable(id);
     const t = d.typeNow ? typedText(String(text ?? '')) : toLF(String(text ?? ''));
     if (!t.trim()) throw Object.assign(new Error('empty text'), { code: 'empty' });
-    d.text = t;
+    d.text = t; d.textAt = Date.now(); // P440: 묵은 글 머리는 고친 때부터 잰다
     if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t);
     d.mismatchSeen = false; d.checkedAt = 0;
+    this.emit('text_changed', { deliveryId: d.deliveryId, sessionId: d.sessionId, chars: t.length, by }); // P440: 덧붙인 지시면 followups.md에 "바뀜"(queue-notice.mjs)
     this._release(d);
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, text: d.text };
   }
@@ -239,6 +278,26 @@ export class DeliveryQueue extends EventEmitter {
     if (d.status === 'queued' && d.reason === 'editing') this._set(d, 'queued', back);
     setImmediate(() => this.pump());
   }
+  // P440: atrium inbox. 받는 세션이 판 대기열의 자기 글을 스스로 꺼내 받았다 → confirmed 'inbox'(넣지 않는다). 대기 중이고 고치는 중이 아닐 때만
+  takeInbox(id) {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued' || d.editing) return null;
+    this._set(d, 'confirmed', 'inbox', { confirmedAt: Date.now() });
+    setImmediate(() => this.pump());
+    return d;
+  }
+  // P440: 만든 뒤에 거는 --ttl(일 머리 전달은 work-units가 넣으므로 agent-verbs가 뒤에 건다). 대기 중인 것만
+  setExpiry(id, at) {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued') return false;
+    d.expiresAt = at ? Number(at) : null;
+    if (this.store.updateDeliveryExpires) this.store.updateDeliveryExpires(d.deliveryId, d.expiresAt);
+    return true;
+  }
+  // P440: --ttl이 지난 대기 글을 끝낸다(맨 앞이 아니어도. 고치는 중인 글은 사람이 놓을 때까지 둔다). 보낸 세션 알림은 senderLost(cancelled ttl)
+  _expire(now) {
+    for (const d of [...this.items.values()]) if (d.status === 'queued' && !d.editing && d.expiresAt && now >= d.expiresAt) this._set(d, 'cancelled', 'ttl');
+  }
   // P106: 에이전트 상태가 바뀌었다(터미널 이벤트) → 물러나 있던 전달을 바로 다시 본다
   poke(sessionId) {
     const d = this._head(sessionId);
@@ -254,6 +313,14 @@ export class DeliveryQueue extends EventEmitter {
   cancelSession(sessionId, reason) { for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); }
   pending(sessionId) { let n = 0; for (const d of this.items.values()) if (d.sessionId === sessionId) n++; return n; }
   list(sessionId) { return [...this.items.values()].filter((d) => !sessionId || d.sessionId === sessionId).sort((a, b) => order(a) - order(b)); }
+  // P441: 받는 세션이 그 글을 보낸 세션을 atrium wait·prompt --wait로 기다리는 중이라 기다림의 답으로 가져간다(agent-verbs takeWaitReply).
+  //   대기 중(queued)이고 고치는 중이 아닐 때만 들어간 것(confirmed, 까닭 wait_reply)으로 끝낸다. 보내기 시작했거나 끝났으면 null(대기열 길 그대로, 한 번만 들어간다)
+  takeQueued(id, reason = 'wait_reply') {
+    const d = this.items.get(id);
+    if (!d || d.status !== 'queued' || d.editing) return null;
+    this._set(d, 'confirmed', reason, { confirmedAt: Date.now() });
+    return d;
+  }
 
   // B1 규칙 6: hook UserPromptSubmit이 오면 맞춰 보고 "제출 확인"
   // P258: 맨 앞 전달(보내는 중·보냄)과 맞지 않으면 미확인으로 끝난 전달(늦은 확인, LATE_CONFIRM_MS 안)과 맞춰 본다. 맞는 글이 우선이고,
@@ -269,6 +336,13 @@ export class DeliveryQueue extends EventEmitter {
       this._set(late, 'confirmed', 'late', { confirmedAt: now });
       this.emit('late_confirm', { deliveryId: late.deliveryId, sessionId, afterMs: now - from, why: late.unconfirmedWhy || null });
       return late;
+    }
+    // P442: 화면으로 확인한('command') 슬래시 명령이 스킬·프롬프트로 펼쳐져 hook이 늦게 왔다. hook 확인으로 올리고, 뒤 전달의 "다른 글이 들어감"으로 치지 않는다
+    const cmd = this.cmdSeen.get(sessionId);
+    if (cmd && cmd.until > Date.now() && promptMatches(cmd.d.text, prompt)) {
+      this.cmdSeen.delete(sessionId);
+      this._set(cmd.d, 'confirmed', null, { confirmedAt: cmd.d.confirmedAt || Date.now() });
+      return cmd.d;
     }
     if (open) d.mismatchSeen = true;
     return null;
@@ -332,7 +406,9 @@ export class DeliveryQueue extends EventEmitter {
   reconcile(sessionId, submittedPrompts) {
     const d = this._head(sessionId);
     if (!d || d.status !== 'sent') return;
-    if (submittedPrompts.some((p) => promptMatches(d.text, p))) this._set(d, 'confirmed', 'transcript', { confirmedAt: Date.now() });
+    // P445: "!" 셸 명령은 기록에 <bash-input>명령</bash-input>으로 남는다(백엔드가 꺼진 동안 들어갔으면 이것으로 맞춘다. 다시 보내지 않는다)
+    const bang = isBangCommand(d.text) ? bangBody(d.text) : null;
+    if (submittedPrompts.some((p) => promptMatches(d.text, p) || (bang != null && bashInputOf(p) === bang))) this._set(d, 'confirmed', 'transcript', { confirmedAt: Date.now() });
   }
 
   _head(sessionId) {
@@ -385,6 +461,7 @@ export class DeliveryQueue extends EventEmitter {
     this._editable(id);
     const v = this.view(d.sessionId, d);
     if (v && v.state === 'working' && !canTypeNow(v)) throw Object.assign(new Error('this session cannot take input while working'), { code: 'cannot_steer' });
+    const bangHold = this._bangHold(d, v); // P445: "!" 셸 명령은 도는 턴에 끼워 넣지 않는다(턴이 끝나면 맨 앞에서 보낸다)
     const seq = this._frontSeq(d);
     if (seq !== d.seq) { d.seq = seq; if (this.store.updateDeliverySeq) this.store.updateDeliverySeq(d.deliveryId, seq); }
     if (!d.typeNow) {
@@ -397,7 +474,7 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('now', { deliveryId: d.deliveryId, sessionId: d.sessionId, state: v ? v.state : null, why: d.steerWhy || null, n: d.nowPresses });
     this._emit(d);
     setImmediate(() => this.pump());
-    return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, seq: d.seq, how: v && v.state === 'working' && !v.bgOnly ? 'type' : 'send', steerWhy: d.steerWhy || null }; // P240: 뒤 일만 돌면 보통 보내기. P289: 앞서 못 넣은 까닭
+    return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, seq: d.seq, how: v && v.state === 'working' && !v.bgOnly && !bangHold ? 'type' : 'send', steerWhy: d.steerWhy || null }; // P240: 뒤 일만 돌면 보통 보내기. P289: 앞서 못 넣은 까닭
   }
 
   // P172: 그 세션의 대기 중 맨 앞 차례(보내는 중·보낸 전달 뒤). P248: 스티어링으로 넣은 새 전달도 이 차례로 선다
@@ -428,6 +505,7 @@ export class DeliveryQueue extends EventEmitter {
   pump() {
     const now = Date.now();
     this._account(now);
+    this._expire(now); // P440
     if (this.recordSeen) this._recordTick(now); // P417
     const sessions = new Set([...this.items.values()].map((d) => d.sessionId));
     for (const sid of sessions) {
@@ -448,6 +526,8 @@ export class DeliveryQueue extends EventEmitter {
         if (this._isRecordOnly(d)) { this._recordWait(d, sid, now); continue; } // P434: 기록으로만 확인한다. 그동안 이 세션의 뒤 글은 판 대기열에서 기다린다
         // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
         if (this._screenConfirms(d) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
+        if (!d.slashKnown && !d.typed) this._markSlash(d); // P445: 백엔드가 다시 떠 되살린 보낸 전달(메모리의 표시가 없다)도 슬래시·셸 명령이면 그 길로(다시 보내지 않는다)
+        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(P79 손쓰기를 타지 않는다)
         const last = d.triedAt || d.sentAt;
         // P79: 제출 확인이 늦으면 화면을 보고 Enter나 다시 보내기(최대 submitRetries번). P106: 첫 번 보기는 submitEnterMs 뒤(입력 칸에 남은 글에 Enter)
         if (this.inspect && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs())) {
@@ -478,11 +558,15 @@ export class DeliveryQueue extends EventEmitter {
         if (live) d.rideLive = true;
         else { if (d.rideLive || now - d.createdAt > (this.cfg.rideGraceMs ?? 5000)) this._set(d, 'cancelled', 'ride_missed'); continue; }
       }
-      if (reason === 'working' && d.typeNow && this.inspect) { const v = this.view(sid, d); if (canTypeNow(v)) { this._typeNow(d, v, now); continue; } }
+      // P445: Claude Code에 보내는 "!" 셸 명령은 일하는 중에 입력 칸에 넣지 않는다(바로 넣기·스티어링이어도). 까닭(shell_command)을 남기고 턴이 끝나면 보통 보내기로 보낸다
+      const bangHold = reason === 'working' && d.typeNow && this._bangHold(d, view);
+      if (bangHold) this._steerBlocked(d, 'shell_command');
+      else if (reason === 'working' && d.typeNow && this.inspect) { const v = this.view(sid, d); if (canTypeNow(v)) { this._typeNow(d, v, now); continue; } }
       // P289: 스티어링으로 넣은 글(typeAside)이 지금 턴에 들어갈 수 없는 상태(질문 중, 받지 않는 종류, 터미널 없음). 까닭만 남기고 지금처럼 기다린다
-      if (d.typeAside && reason && reason !== 'user_typing' && reason !== 'sleeping' && reason !== 'starting') { const w = steerWhy({ view, quietMs: this.cfg.inputQuietMs }); if (w && w !== 'not_working') this._steerBlocked(d, w); }
+      if (d.typeAside && !bangHold && reason && reason !== 'user_typing' && reason !== 'sleeping' && reason !== 'starting') { const w = steerWhy({ view, quietMs: this.cfg.inputQuietMs }); if (w && w !== 'not_working') this._steerBlocked(d, w); }
       if (reason) { if (d.reason !== reason) this._set(d, 'queued', reason); continue; }
       if (d.retryAt && now < d.retryAt) { this._noteStuck(d, now); continue; } // P106: 터미널이 앞 시도를 받지 않았다. 물러난 시간이 지날 때까지(또는 poke) 기다린다
+      if (d.dialogLookAt && now < d.dialogLookAt) continue; // P442: 고르기·설정 창이 떠 있었다. 잠시 뒤 다시 본다
       if (d.draftLookAt && now < d.draftLookAt) continue; // P128: 쓰다 만 글을 비키지 못했다. 잠시 뒤 다시 본다(사람이 보내거나 지우면 그때 보낸다)
       d.bgOnly = !!(view && view.bgOnly && view.state === 'working'); // P240: 뒤 일만 도는 세션에 보통 보내기로 넣는다(다시 보내기는 하지 않는다)
       if (d.bgOnly) this.emit('bg_only', { deliveryId: d.deliveryId, sessionId: sid });
@@ -525,6 +609,16 @@ export class DeliveryQueue extends EventEmitter {
       try { pre = this.attachFront(d); } catch { pre = null; }
       if (pre) { const t = d.typeNow ? typedText(`${pre}\n\n${d.text}`) : toLF(`${pre}\n\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); }
     }
+    // P440: 판 대기열에서 오래(cfg.staleHeaderMs) 기다린 에이전트 글은 "N분 전에 보낸 글" 한 줄을 앞에(처음 보낼 때 한 번, --raw 제외)
+    if (this.staleFront && !d.staleDone && !d.raw && d.origin === 'agent') {
+      d.staleDone = true;
+      const waited = Date.now() - (d.textAt || d.createdAt);
+      if (waited >= (this.cfg.staleHeaderMs ?? STALE_HEADER_MS)) {
+        let pre = null;
+        try { pre = this.staleFront(d, waited); } catch { pre = null; }
+        if (pre) { const t = d.typeNow ? typedText(`${pre}\n${d.text}`) : toLF(`${pre}\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); this.emit('stale_front', { deliveryId: d.deliveryId, sessionId: d.sessionId, waitedMs: waited }); }
+      }
+    }
     // P380: OmO(omo) 세션에 판·에이전트가 넣는 글은 위험 낱말을 뺀다(risky-words.mjs). 사람이 친 글(origin human)은 그대로. 바꾼 글을 기록에도 남긴다(화면 확인이 그 글을 본다)
     if (!d.riskyDone) {
       d.riskyDone = true;
@@ -536,13 +630,16 @@ export class DeliveryQueue extends EventEmitter {
     d.typed = typed; // P90: Claude Code 대기 메시지로 넣었다(전달 기록의 이유 'typed')
     if (typed) d.steerWhy = null; // P289: 지금 턴에 넣었다. 못 넣던 까닭은 지운다(턴 끝에 보통 보내기로 들어가면 남겨 둔다: 기록에서 왜 늦었는지 보인다)
     // P106: 앞 시도를 터미널이 받지 않았으면(물러남 중) 다시 보내기는 조용히 한다. 시도 수만 세고 이벤트는 쓰지 않는다(처음 한 번과 까닭이 바뀔 때만)
-    const quiet = !!d.refusals || d.reason === 'draft'; // P128: 쓰다 만 글 때문에 기다리며 다시 보는 시도도 조용히 한다
+    const quiet = !!d.refusals || d.reason === 'draft' || d.reason === 'dialog_open'; // P128: 쓰다 만 글 때문에 기다리며 다시 보는 시도도 조용히 한다. P442: 창 때문에 기다리는 시도도
     if (quiet) { d.status = 'sending'; d.attempts = (d.attempts || 0) + 1; d.updatedAt = Date.now(); this.store.updateDelivery(d.deliveryId, { status: 'sending', reason: d.reason, attempt: true }); }
     else this._set(d, 'sending', typed ? 'typed' : null, { attempt: true });
     let done;
     d.inflight = new Promise((r) => { done = r; });
     try {
+      if (!typed && this.dialogOpen && (await this._dialogHold(d))) return; // P442: 고르기·설정 창이 떠 있다(대기열로 돌아갔다)
       if (this.drafts && aside && !(await this._aside(d))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
+      if (!typed && !d.slashKnown) this._markSlash(d); // P442. P445: "!" 셸 명령도
+      d.pasteAt = Date.now(); // P445: 이 시도를 넣기 시작한 때. 기록의 <bash-input> 줄은 send가 끝나기 전에 쓰일 수 있다(실측 약 80ms 앞)
       await this.send(d.sessionId, d.text);
       if (d.status === 'sending') { this._clearRefusal(d); this._set(d, 'sent', typed ? 'typed' : null, { sentAt: Date.now() }); }
       else if (d.status === 'cancelled') this.emit('late', { deliveryId: d.deliveryId, sessionId: d.sessionId }); // P106: 취소한 뒤에 이 시도가 들어갔다(cancelWaitMs보다 오래 걸린 시도)
@@ -583,6 +680,86 @@ export class DeliveryQueue extends EventEmitter {
     const n = this.cfg.submitRetries ?? 2;
     return d && d.lastBox === 'ours' && this._screenConfirms(d) ? Math.max(n, this.cfg.codexEnterRetries ?? 8) : n;
   }
+  // P442: 보낸 슬래시 명령의 확인. slashLookMs(1초) 뒤 처음 보고 그 뒤 slashEveryMs(1초)마다 본다. 입력 칸이 비었으면 명령이 돌았다('command'),
+  //   입력 칸 대신 잰 창 표지가 보이면 명령이 창을 열었다('command_dialog'), 입력 칸에 명령이 남았으면 Enter 한 번. 다시 보내지는 않는다(설정 명령이 두 번 돈다).
+  //   slashConfirmMs(8초) 안에 못 보면 'command_unseen'(입력 칸에 다른 글이면 'input_box_other')으로 끝내 뒤 글을 묶지 않는다.
+  //   UserPromptSubmit(스킬·프롬프트로 펼쳐지는 명령)은 지금 길로 먼저 확인하고, 화면 확인 뒤 늦게 와도 onUserPromptSubmit이 hook 확인으로 올린다
+  _slashTick(d, sid, now) {
+    // P445: "!" 셸 명령은 세션 기록의 <bash-input> 줄로 먼저 확인한다(보낸 뒤 0.2~0.5초). 이 전달을 넣기 시작한 뒤에 쓰인 같은 명령만 친다(앞서 같은 명령을 돌린 줄은 아니다).
+    //   되살린 전달(pasteAt 없음)은 보낸 시각 1초 앞부터 본다. 확인 기한이 지나기 직전에도 한 번 더 본다
+    if (d.bang && this.bashSeen && now - (d.bashAt || 0) >= (this.cfg.bashCheckMs ?? 500)) {
+      d.bashAt = now;
+      let seen = false; try { seen = !!this.bashSeen(sid, d.text, d.pasteAt || (d.sentAt - 1000)); } catch { seen = false; }
+      if (seen) { this._set(d, 'confirmed', 'shell', { confirmedAt: now }); this.emit('recover', { deliveryId: d.deliveryId, sessionId: sid, action: 'confirm', box: 'record', n: d.slashLooks || 0, slash: true, bang: true }); setImmediate(() => this.pump()); return; }
+    }
+    if (now - d.sentAt > (this.cfg.slashConfirmMs ?? 8000)) {
+      const other = d.lastBox === 'other';
+      d.recoverNote = `command · ${d.lastBox || 'unseen'}`;
+      this._set(d, 'unconfirmed', other ? 'input_box_other' : 'command_unseen');
+      if (other) this.emit('not_submitted', { deliveryId: d.deliveryId, sessionId: sid, box: 'other', ...(d.lastPeek ? { peek: d.lastPeek } : {}) });
+      return;
+    }
+    if (!this.inspect || now - (d.triedAt || d.sentAt) < (d.slashLooks ? (this.cfg.slashEveryMs ?? 1000) : (this.cfg.slashLookMs ?? 1000))) return;
+    const v = this.view(sid, d) || {};
+    if (v.closed) { this._set(d, 'failed', 'session closed'); return; }
+    if (v.state === 'waiting') return; // 질문 중: 손대지 않는다(기한이 끝낸다)
+    if (v.lastUserInputAt && now - v.lastUserInputAt < this.cfg.inputQuietMs) return; // 사람이 치는 중(규칙 4)
+    this._slashLook(d);
+  }
+  async _slashLook(d) {
+    d.recovering = true;
+    let action = 'wait', box = null, dialog = null;
+    try {
+      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      if (d.status !== 'sent') { action = 'gone'; return; } // 그새 hook이 확인했다
+      box = look ? look.box : 'unknown'; dialog = look && look.dialog ? look.dialog : null;
+      d.slashLooks = (d.slashLooks || 0) + 1; d.lastBox = box; d.lastPeek = look && look.peek != null ? look.peek : null;
+      if (box === 'empty' || (box === 'unknown' && dialog)) {
+        action = 'confirm';
+        const at = Date.now();
+        this._set(d, 'confirmed', box === 'empty' ? 'command' : 'command_dialog', { confirmedAt: at });
+        if (!d.bang) this.cmdSeen.set(d.sessionId, { d, until: at + (this.cfg.slashHookMs ?? 10000) }); // P445: 셸 명령에는 hook이 오지 않는다
+        setImmediate(() => this.pump());
+        return;
+      }
+      // P445: 셸 모드 입력 칸("! 명령", screen.mjs claudeBashBox)에 우리 명령이 남았으면 그것도 Enter 한 번(다시 넣지 않는다)
+      const bashOurs = d.bang && box === 'unknown' && !!look && bashBoxIsOurs(look.bash, d.text);
+      if ((box === 'ours' || bashOurs) && !d.slashEnter && this.pressEnter) { d.slashEnter = true; await this.pressEnter(d.sessionId); action = 'enter'; }
+    } catch (e) {
+      action = 'error';
+    } finally {
+      d.triedAt = Date.now();
+      d.recovering = false;
+      if (action !== 'gone' && (action !== 'wait' || d.slashLooks === 1)) this.emit('recover', { deliveryId: d.deliveryId, sessionId: d.sessionId, action, box, n: d.slashLooks || 0, slash: true, ...(dialog ? { dialog } : {}) });
+    }
+  }
+  // P442: 슬래시 명령이면 화면 확인 길(d.slash)로 보낸다. P445: Claude Code의 "!" 셸 명령도(d.bang: 기록 확인을 먼저 한다). Claude Code가 아닌 종류는 이 길 밖
+  _markSlash(d) {
+    d.slashKnown = true;
+    const bang = isBangCommand(d.text);
+    const v = isSlashCommand(d.text) || bang ? this.view(d.sessionId, d) : null;
+    d.slash = !!v && (v.kind || 'claude') === 'claude';
+    d.bang = d.slash && bang;
+  }
+  // P445: 일하는 중인 Claude Code에 바로 넣지 않고 판 대기열에서 기다릴 "!" 셸 명령인가(Codex·OmO의 "!"는 이번 범위 밖: 지금 길)
+  _bangHold(d, view) { return isBangCommand(d.text) && (!view || (view.kind || 'claude') === 'claude'); }
+  // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창(잰 표지)이 떠 있으면 보내지 않고 'dialog_open'으로 대기열에 돌린다 → true(돌려놓음) | false(보낸다).
+  //   표지 없이 입력 칸만 못 읽은 화면은 지금처럼 보낸다(화면 읽기를 한 번 놓쳐 모든 전달이 묶이지 않게). 사람이 Esc로 닫으면 dialogLookMs(1초) 안에 보낸다. 상한은 deliveryMaxWaitMs
+  async _dialogHold(d) {
+    let mark = null;
+    try { mark = await this.dialogOpen(d.sessionId); } catch { mark = null; }
+    const now = Date.now();
+    if (!mark) {
+      if (d.dialogSince) { this.emit('dialog', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'closed', waitedMs: now - d.dialogSince }); d.dialogSince = null; }
+      d.dialogLookAt = 0;
+      return false;
+    }
+    if (d.status !== 'sending') return true; // 그새 취소됐다
+    if (!d.dialogSince) { d.dialogSince = now; this.emit('dialog', { deliveryId: d.deliveryId, sessionId: d.sessionId, phase: 'open', mark: String(mark) }); }
+    d.dialogLookAt = now + (this.cfg.dialogLookMs ?? 1000);
+    this._backToQueue(d, 'dialog_open');
+    return true;
+  }
   _retryMs() { return this.cfg.submitRetryMs ?? 6000; }
   _enterMs() { return Math.min(this.cfg.submitEnterMs ?? 3000, this._retryMs()); }
   _looks() { return this.cfg.submitLooks ?? 8; }
@@ -604,7 +781,8 @@ export class DeliveryQueue extends EventEmitter {
       d.lastPeek = box === 'other' ? peek : null;
       const settled = box === 'other' && d.sameOther >= 2;
       if ((box === 'unknown' || box === 'other') && look && (d.looks || 0) < this._looks() && !settled) { d.looks = (d.looks || 0) + 1; d.lastBox = box; action = 'wait'; return; }
-      const canResend = !!look && !look.noResend && !look.seen && !d.resent && !d.mismatchSeen && !d.workingSeen && !d.bgOnly; // P240: 뒤 일만 돌 때 넣은 글은 Claude Code 대기 메시지가 됐을 수 있어 다시 보내지 않는다(Enter만)
+      // P445: "!"로 시작하는 글은 어느 길로 왔든 다시 넣지 않는다(셸 명령이 두 번 돈다. 고치기 전 실측: 모든 "!" 명령이 이 다시 보내기로 두 번 돌았다). Enter만
+      const canResend = !!look && !look.noResend && !look.seen && !d.resent && !d.mismatchSeen && !d.workingSeen && !d.bgOnly && !isBangCommand(d.text); // P240: 뒤 일만 돌 때 넣은 글은 Claude Code 대기 메시지가 됐을 수 있어 다시 보내지 않는다(Enter만)
       // Enter만 이르게(submitEnterMs). 비었으면 다시 보내기는 submitRetryMs가 지난 뒤, 그리고 앞 번에도 비어 있었을 때만(hook이나 그리기가 늦을 수 있다)
       if (box === 'empty' && canResend && (Date.now() - d.sentAt < this._retryMs() || d.lastBox !== 'empty') && (d.looks || 0) < this._looks()) { d.looks = (d.looks || 0) + 1; d.lastBox = box; action = 'wait'; return; }
       d.lastBox = box;

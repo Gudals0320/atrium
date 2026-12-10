@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <img src=".github/images/demo.webp" alt="Demo: four agents start on the board, their borders turn orange while they work and yellow when one needs you, a message goes to @ui from the command bar, a to-do card appears, and Tab opens the Session Map" width="960">
+</p>
+
+<p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white">
   <img alt="Node.js 22.15+ or 24.14+" src="https://img.shields.io/badge/Node.js-22.15%2B%20%7C%2024.14%2B-5FA04E?logo=nodedotjs&logoColor=white">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1CB66D">
@@ -36,7 +40,7 @@ Press `Tab` for the Session Map, one sheet with every session grouped by folder 
 
 ![Docked terminals with layout presets on top and the command bar showing a per-session delivery queue and Steer toggle](.github/images/dock.png)
 
-Type `@name` in the command bar (`Ctrl+K`) to send a message, or `@all` to reach every agent. The message waits until the agent finishes its turn, and you can edit, reorder or cancel it while it waits. To change course in the middle of a turn, send it with Steer (`Ctrl+Enter`). Claude Code, Codex and OmO take it right away; other agents get it when the turn ends. With a Soniox key you can also dictate instead of typing.
+Type `@name` in the command bar (`Ctrl+K`) to send a message, or `@all` to reach every agent. The message waits until the agent finishes its turn, and you can edit, reorder or cancel it while it waits. To change course in the middle of a turn, send it with Steer (`Ctrl+Enter`). Claude Code, Codex and OmO take it right away; other agents get it when the turn ends. You can also dictate instead of typing: install the local speech engine once in Settings › Voice (Cohere Transcribe 2, runs on this PC, no account or key) and press the mic button in the command bar or on your phone.
 
 When a session asks you something, press `N` to jump to it and answer in its own terminal.
 
@@ -119,6 +123,16 @@ Testing and review stay with each agent's own harness. Atrium is made for trying
 - The top bar shows how much of your Claude, Codex and Antigravity subscriptions you have used. When limits run tight, you can start workers with the Claude Code SDK launcher, billed to API credits.
 - When a session's memory runs away, or the whole PC sits at 100% CPU for over a minute, a card tells you and you decide what to do.
 - The interface, and the text agents get from the board, come in English or Korean.
+
+### API keys
+
+Put the API keys the board and your agents need in **Settings › Keys**: DeepSeek and OpenRouter keys for the balance in the top bar, an Anthropic key for the Claude Code SDK launcher, or any other key named like an environment variable. Each launcher can pick keys to pass to the sessions it starts; other sessions never see them. Board features read a key from Settings › Keys first and fall back to the environment Atrium was started with.
+
+Values are encrypted with Windows DPAPI for your Windows user and stored in the board's data folder. Atrium never shows a value again, not in the window, on the phone, in logs or in the command line of a session. Adding and removing keys works only in the window on the PC. DPAPI ties the files to your Windows account, so another account or another PC cannot decrypt them, but any program running as your Windows user can. If you pick `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` for a Claude Code launcher, the launcher form reminds you that Claude Code on a subscription switches to API key billing when it sees that variable.
+
+### Outside programs (external entry)
+
+A program running on the same PC (a chat bridge, a bot, a read-only side panel) can talk to board sessions through **Settings › External entry**: create an entry, pick the workspaces and what it may do (read, send, answer question prompts, wake), and give the program its token. It connects to `ws://127.0.0.1:<port>/entry` with `Authorization: Bearer <token>`, lists sessions with their state, queues messages on the board (a sleeping session is woken first), gets each turn's full answer as an event and answers question prompts. It cannot stop sessions, change settings or type into terminals, and it does not open from the phone or the web. Turning an entry off, deleting it or issuing a new token closes its open connections at once. The versioned contract is in [backend/ENTRY.md](backend/ENTRY.md) (Korean).
 
 ### Phone and laptop over Tailscale
 

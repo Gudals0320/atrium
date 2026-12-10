@@ -29,6 +29,7 @@ export function liveFromRow(row) {
   if (row.ask) live.ask = { kind: row.ask.kind, summary: (l.kind === 'ask' && l.text) || row.ask.question || null };
   if (l.kind === 'error' && l.text) live.error = { message: l.text };
   if (row.branch) live.git = { isWorktree: true, branch: row.branch };
+  if (row.machine) live.machine = row.machine; // P447: 원격 기계(카드 칩)
   return live;
 }
 
@@ -96,7 +97,7 @@ export function visibleIds(cards, ids, v, size, margin = 240) {
   const r = worldRect(v, size, margin);
   return (ids || [...cards.keys()]).filter((id) => { const b = cards.get(id); return b && hit(b, r); });
 }
-// 그릴 선: 두 끝 카드 상자를 감싼 사각형이 화면(여유 포함)에 닿는 것만. 끝을 모르는 선(merger 등)은 그린다
+// 그릴 선: 두 끝 카드 상자를 감싼 사각형이 화면(여유 포함)에 닿는 것만. 끝을 모르는 선은 그린다
 export function visibleEdges(edges, cards, v, size, margin = 240) {
   if (!edges || !v || !size) return edges || [];
   const r = worldRect(v, size, margin);

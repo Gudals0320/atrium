@@ -322,5 +322,5 @@ test('P509 C6 안내·도움말·계약: 계약 쓰기 절과 낱말이 없고 �
   assert.match(PLAN_HELP, /ms <코드> --done --why/);
   const args = VERBS.find((v) => v.name === 'plan').args[0];
   assert.doesNotMatch(args, /bound|stop|propose/); assert.match(args, /crit \| pass/);
-  assert.equal(CONTRACT_VERSION, 16);
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17.
 });

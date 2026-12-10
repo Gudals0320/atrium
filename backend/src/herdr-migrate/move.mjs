@@ -17,7 +17,7 @@ import { deriveState, newRuntime } from '../state.mjs';
 import { paneBackend } from './router.mjs';
 import { convoOf, wakeArgs, sessionActivity, parseExitBackground } from '../sleep.mjs';
 import { waitClaudeExitOr } from '../worktree-exit.mjs';
-import { startOpt } from '../launchers.mjs';
+import { startOpt, paneKeysOpt } from '../launchers.mjs'; // P444: 셸 세션의 넣을 키
 import { harnessResumable } from '../harness.mjs';
 import { convOf } from '../recall.mjs';
 
@@ -176,7 +176,7 @@ export class Migrator {
       if (plan === 'claude' || plan === 'adopted_claude') { stopped = await this.exitClaude(s, steps); }
       else if (plan === 'harness') { stopped = await b.stopHarnessAgent(s, steps); if (!stopped) throw apiError('still_running', `${s.kind} did not stop`); }
       // 2. 새 백엔드에 작업 공간(판이 만드는 패널이라 판에 올리지 않는다)
-      created = await b.withNewPane(() => b.adapter.createWorkspace({ backend: to, cwd: plan === 'shell' && s.rt.cwd ? s.rt.cwd : s.cwd, label: s.name }), (x) => b.setPane(s, x.paneId, x.workspaceId, `moved to ${to}`, { quiet: true }));
+      created = await b.withNewPane(() => b.adapter.createWorkspace({ backend: to, cwd: plan === 'shell' && s.rt.cwd ? s.rt.cwd : s.cwd, label: s.name, ...paneKeysOpt(s) }), (x) => b.setPane(s, x.paneId, x.workspaceId, `moved to ${to}`, { quiet: true }));
       try { b.relay.detach(s.sessionId); } catch {}
       steps.push(`${to} workspace ${created.workspaceId}`);
       const shellReady = await b.adapter.waitShellReady(s.paneId, 15000);

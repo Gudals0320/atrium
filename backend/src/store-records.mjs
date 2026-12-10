@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS loops (
 const J = (v) => (v == null ? null : JSON.stringify(v));
 const P = (s, d = null) => { if (s == null) return d; try { return JSON.parse(s); } catch { return d; } };
 
-function threadItemRow(r) { return r ? { seq: r.seq, itemId: r.item_id, t: r.t, source: r.source, text: r.text, targets: P(r.targets, []), loopId: r.loop_id ?? null, updatedAt: r.updated_at } : null; }
+function threadItemRow(r) { return r ? { seq: r.seq, itemId: r.item_id, t: r.t, source: r.source, text: r.text, targets: P(r.targets, []), loopId: r.loop_id ?? null, ...(r.via ? { via: r.via } : {}), updatedAt: r.updated_at } : null; } // via: 바깥 입구 이름(source entry)
 function threadResultRow(r) {
   if (!r) return null;
   return {
@@ -55,7 +55,7 @@ function loopRow(r) {
 export const recordMethods = {
   // ---------- Thread(I2) ----------
   insertThreadItem(it) {
-    const r = this.st('INSERT INTO thread_items (item_id, t, source, text, targets, loop_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(it.itemId, it.t, it.source, it.text, J(it.targets || []), it.loopId ?? null, it.t);
+    const r = this.st('INSERT INTO thread_items (item_id, t, source, text, targets, loop_id, updated_at, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(it.itemId, it.t, it.source, it.text, J(it.targets || []), it.loopId ?? null, it.t, it.via ?? null);
     return Number(r.lastInsertRowid);
   },
   touchThreadItem(itemId, t = Date.now()) { this.st('UPDATE thread_items SET updated_at = ? WHERE item_id = ?').run(t, itemId); },

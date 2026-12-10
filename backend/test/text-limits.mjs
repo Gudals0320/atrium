@@ -66,29 +66,35 @@ export const LIMITS = [
     [400, 'P384: 질문 창은 부모가 atrium answer로'],
     [400, 'P396: 판 예약 한 문장'],
   ] },
-  { id: 'p143-board', test: 'p143.test.mjs', name: 'P143 안내 글', subject: 'board', op: '<', stepsEn: [[4422, 'P418: 영어 글 4403자에 한국어와 같은 여유 18']], steps: [
+  { id: 'p143-board', test: 'p143.test.mjs', name: 'P143 안내 글', subject: 'board', op: '<', stepsEn: [[4422, 'P418: 영어 글 4403자에 한국어와 같은 여유 18'], [310, 'P443: 하위 워커 이어 가기 한 줄(4728자)']], steps: [
     [2088, 'P143 뒤 누적(P334 일 기록, P360 되살리기·갈라 열기, P364 막히면 atrium know, P368 맡기기 전 know 힌트, P384 하위 질문 창은 부모가 atrium answer로)'],
     [100, 'P396: 판 예약 한 줄(SCHEDULE_RULE, 2162자)'],
+    [160, 'P443: 하위 워커 이어 가기 한 줄(resumeRule: 단계마다 커밋·진행 메모, 압축 뒤 메모·git log·git diff부터, 2342자)'],
   ] },
-  { id: 'p204-board', test: 'p204.test.mjs', name: 'P204 안내 글', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1']], steps: [
+  { id: 'p204-board', test: 'p204.test.mjs', name: 'P204 안내 글', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1'], [325, 'P443: 하위 워커 이어 가기 한 줄 4728']], steps: [
     [2070, 'P180 1323자에 P248 1419, P284 1533, P286 1559, P292 1598, P295 1626, P334 1704, P360 1772, P364 1857, P368 1925, P384 2070'],
     [100, 'P396: 판 예약 한 줄 2162'],
+    [175, 'P443: 하위 워커 이어 가기 한 줄 2342'],
   ] },
-  { id: 'p181-board', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1']], steps: [
+  { id: 'p181-board', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'board', op: '<=', stepsEn: [[4404, 'P418: 영어 글 4403자에 한국어와 같은 여유 1'], [325, 'P443: 하위 워커 이어 가기 한 줄']], steps: [
     [2070, 'P180 1323자(P169: 판 안내문은 매 요청에 든다)에 P248·P284·P286·P292·P295·P334·P360·P364·P368·P384'],
     [100, 'P396: 판 예약 한 줄'],
+    [175, 'P443: 하위 워커 이어 가기 한 줄(시스템 지시라 압축을 견딘다)'],
   ] },
-  { id: 'p181-harness', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'harness', op: '<=', stepsEn: [[2602, 'P418: 영어 글 2596자에 한국어와 같은 여유 6']], steps: [
+  { id: 'p181-harness', test: 'p181.test.mjs', name: 'P181 안내문 길이', subject: 'harness', op: '<=', stepsEn: [[2602, 'P418: 영어 글 2596자에 한국어와 같은 여유 6'], [320, 'P443: 하위 워커 이어 가기 한 줄(2921자)'], [120, 'P453: 원격 리눅스 워커 한 줄(3037자)']], steps: [
     [1217, 'P180 뒤 누적(P284 566, P286 674, P292 700, P295 739, P334 767, P360 845, P364 913, P368 1004, P384 1072→1217)'],
     [100, 'P396: 판 예약 한 줄(SCHEDULE_RULE_PLAIN, 1315자)'],
     [20, 'P416: 판 알림 머리 [Atrium]과 옛 머리 [Atrium 보드](1331자)'],
+    [170, 'P443: 하위 워커 이어 가기 한 줄(1504자)'],
+    [80, 'P453: 원격 리눅스 워커 한 줄(1581자)'],
   ] },
   { id: 'p334-record', test: 'p334.test.mjs', name: 'P334 안내문 한 줄', subject: 'record', op: '<', stepsEn: [[251, 'P418: 영어 글 167자에 한국어와 같은 여유 83']], steps: [
     [160, 'P334: 일 기록 한 줄은 짧게'],
   ] },
-  { id: 'p375-news-all', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-all', op: '<=', stepsEn: [[860, 'P418: 영어 글 821자에 한국어와 같은 여유 39']], steps: [
+  { id: 'p375-news-all', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-all', op: '<=', stepsEn: [[860, 'P418: 영어 글 821자에 한국어와 같은 여유 39'], [150, 'P443: 일곱 줄(resume)']], steps: [
     [400, 'P375: 여러 항목 한 줄은 짧게(P384: 네 줄)'],
     [100, 'P396: 다섯 줄(schedule)'],
+    [100, 'P443: 일곱 줄(resume, 552자)'],
   ] },
   { id: 'p375-news-line', test: 'p375.test.mjs', name: 'P375 순수 함수', subject: 'news-line', op: '<=', stepsEn: [[189, 'P418: 영어 글 174자에 한국어와 같은 여유 15']], steps: [
     [110, 'P375: 새 안내 한 줄마다'],

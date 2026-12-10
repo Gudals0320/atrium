@@ -76,6 +76,6 @@ export function loopsOfSession(loops, sessionId) {
 // Thread 결과 단계 글(thread.mjs resultPhase)
 export const RESULT_PHASE = labelMap('items.resultPhase', ['delivering', 'running', 'done', 'failed', 'abandoned', 'cancelled']);
 export const ITEM_PHASE = labelMap('items.itemPhase', ['active', 'done', 'partial', 'failed']);
-export const SOURCE_LABEL = labelMap('items.source', ['bar', 'output', 'loop', 'atrium', 'mtask']);
+export const SOURCE_LABEL = labelMap('items.source', ['bar', 'output', 'loop', 'atrium', 'mtask', 'entry']); // entry: 바깥 입구가 보낸 글(줄의 via = 입구 이름)
 
 // 미션 맵 배치는 lib/mission-layout.js(P32)

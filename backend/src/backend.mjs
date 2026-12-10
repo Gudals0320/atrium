@@ -9,25 +9,34 @@ import { createTerminalAdapter } from './terminal-backend.mjs'; // P129: 터미�
 import { openTerminal, startMigration, stopMigration, migrationView } from './herdr-migrate/index.mjs'; // P129·P132: 옛 판 옮기기(herdr → herdr-core, 계속 지원)
 import { Store } from './store.mjs';
 import { ApiServer } from './api.mjs';
+import { Entries, entryView, writeEntryFile } from './entries.mjs'; // 바깥 입구(/entry): 입구 기록·토큰 해시·보내기 상한
+import { EntryServer, isEntryPath } from './entry-server.mjs';
+import { entryHost } from './entry-host.mjs';
+import { ENTRY_VERSION } from './entry-contract.mjs';
+import { textOf } from './text-error.mjs'; // 바깥 입구 지우기 확인 글(사전)
 import { VoiceRelay } from './voice.mjs'; // P165
+import { VoiceEngine } from './voice-engine.mjs'; // 음성 입력 로컬 엔진(Cohere Transcribe 2)
+import { VoiceInstall } from './voice-install.mjs';
+import { VoiceFixer, VOICE_FIX_KEY, extractTerms, parseNames, boardVocab, FixUsage, VOICE_FIX_USAGE_META } from './voice-fix.mjs';
+import { HARNESSES } from './launchers.mjs'; // 다듬기 문맥의 판 어휘(하네스 종류 이름·모델) // 음성 받아쓰기 다듬기(Claude Haiku, 설정 voiceFix)
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
 import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
 import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
-import { DeliveryQueue, bgOnlyOf, steerBlock } from './delivery.mjs';
+import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
-import { mergerHandlers } from './merger.mjs'; // P267: merger.status | asks | answer
-import { botsHandlers } from './bots.mjs'; // P338: bots.status, merger.configs, merger.config.set
+import { botsHandlers } from './bots.mjs'; // P338: bots.status
 import { retireRigRoles } from './old-roles.mjs'; // P269: 옛 rig 역할 세션을 보통 세션으로(한 번)
 import { TerminalRelay } from './relay.mjs';
 import { PerfTrace } from './perf-trace.mjs'; // P146: 성능 기록
 import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언트와 알림 받을 클라이언트
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
-import { readMessages, lastExchange, userPromptsSince } from './transcript.mjs';
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
+import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -39,10 +48,11 @@ import { reopenSession } from './user-close.mjs'; // P125
 import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin } from './launch.mjs';
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
-import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk } from './state.mjs';
+import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest } from './state.mjs';
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
 import { summarizeChanges, CHANGE_KINDS } from './changes.mjs';
 import { ResourceMonitor, childProcesses, tableReader } from './resources.mjs';
+import { checkShellReturns } from './shell-return.mjs'; // P448
 import { ResourceGuard, transitOf, testPcRule } from './resource-guard.mjs'; // P341: 폭주 감시·우선순위 낮추기. P392: 시험 판의 PC 100% 기준 낮추기
 import { ResourceTrend } from './resource-trend.mjs'; // P370: 메모리 알약 펼침의 추이(메모리에만)
 import { ProcControl } from './proc-control.mjs'; // P341: 일시정지·끄기 도우미
@@ -53,7 +63,9 @@ import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, findSecretRun } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제
+import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, BALANCE_KEYS } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제. P444: 잔액 키는 보관함에서
+import { KeyVault } from './key-vault.mjs'; // P444: 판의 키 보관함(설정 › 키)
+import { keysHandlers, boardKeyValue } from './keys-api.mjs'; // P444
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
 import { workspaceNames, workspaceCounts, elsewhereOf, pathKey } from './workspaces.mjs';
 import { migrateWorkspaces } from './migrate.mjs';
@@ -62,11 +74,11 @@ import { migrateSingleCanvas } from './migrate-canvas.mjs';
 import { NEW_NODE, NEW_NODE_STEP, DEFAULT_ASPECT } from './canvas.mjs'; // P73: 새 세션 크기
 import { canvasHandlers, slotFor, placeSpawn, markPinned, anchorWorkspace, onSessionClosed, autoDockSplit, noteNodeMove, settleRegions, migrateDocks, migrateBoxesInside, reflowLines, markHandSize, handSizes, shiftKidsRight, settleOverlaps, overlapKeys } from './canvas-ops.mjs';
 import { attachFeatures } from './features.mjs'; // P6b: 출력 보기, Thread, 메모, 칸반, 루프, 미션 맵, 설정(ARCH 4절 I)
-import { PERMISSION_MODES as MODES, touchesRemoteRules, resolveBotSettings, EFFORTS } from './settings.mjs';
+import { PERMISSION_MODES as MODES, touchesRemoteRules, touchesVoiceFix, resolveBotSettings, EFFORTS } from './settings.mjs';
 import { attachRecall } from './recall.mjs'; // P7: 되살리기, 닫힌 세션 다시 열기, 판 밖 대화(ARCH 4절 J)
 import { ensureShimExe } from './shim-exe.mjs'; // P208: atrium.exe 꾸러미
 import { attachBranch, childShims, childBundle, approvalArgsOf } from './branch.mjs'; // P8: 가지 펼치기(하위 세션 명령, 상한, 나무 자리, ARCH 4절 K)
-import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, startOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
+import { resolveLauncher, checkGateway, checkCommand, splitArgs, startWords, startOpt, keysOpt, paneKeysOpt, effortArgsOf, effortIgnoredLine } from './launchers.mjs'; // P330: effortIgnoredLine
 import { takesModel, modelIgnoredLine } from './harness-contract.mjs'; // P330 // P33: 호출자. P97: 실행 명령
 import { humanPrompt } from './decisions.mjs'; // P284: 터미널에 직접 친 글
 import { orchOf, orchPromptLines } from './orchestration.mjs'; // P296: 자체 오케스트레이션
@@ -106,6 +118,7 @@ import { m, confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
 import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이스 지우기 판단
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
+import { refreshAgyModel, agyResumeLaunch, agyRecordNews, agyStatusModelId, agyTierOf } from './agy-model.mjs'; // k14: AGY 대화 기록(SQLite)의 마지막 모델
 import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
@@ -116,6 +129,8 @@ import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 
 import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
 import { KnowService, knowHandlers } from './know.mjs'; // P364: 작업 지식 찾기(atrium know)
 import { ChildAsks } from './child-asks.mjs'; // P384: 하위의 질문 창을 부모에게(atrium answer, 올리기)
+import { QueueNotice } from './queue-notice.mjs'; // P440: 묵은 글 머리, 덧붙인 지시의 끝(followups.md), 오래 묶인 글 알림
+import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch, restoreRemote } from './remote/board.mjs'; // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 // HTTP 서버 닫기(2026-11-07): http.close는 열린 연결이 모두 끝나야 끝나므로, 쉬는 연결은 바로, 나머지는 forceMs 뒤 끊는다
 export async function closeHttp(server, forceMs = 1000) {
@@ -150,6 +165,9 @@ export function spawnPlanOf(b, p) {
   const kind = p.kind || 'claude';
   return { kind, flavor: null, launcher: null, command: '', model: p.model || null, effort: p.effort || null, permissionMode: p.permissionMode || 'manual', extraArgs: [], env: null, gateway: null, args: Array.isArray(p.args) ? p.args.map(String) : splitArgs(p.args), startCommand: null };
 }
+
+const VOICE_OTHERS_MAX = 8; // 다듬기 문맥의 다른 세션·워크스페이스 이름 수
+const VOICE_VOCAB_TTL_MS = 30 * 1000; // 다듬기 문맥의 판 어휘·다른 세션 이름 캐시(녹음마다 다시 모으지 않는다)
 
 export class Backend {
   constructor(cfg) {
@@ -224,17 +242,39 @@ export class Backend {
     this.phoneFeed = new PhoneFeed(); // P353
     this.api = new ApiServer({ token: this.apiToken, ready: this.ready, handlers: { ...this.handlers(), ...this.web.handlers() }, authorize: (req) => this.web.authorize(req, this.apiToken), onOpen: (c) => { this.web.clientOpened(c); if (this.peers) this.peers.opened(); }, onClose: (c) => { this.web.clientClosed(c); if (this.relay) this.relay.detachClient(c); if (this.sleeper) this.sleeper.dropClient(c); if (this.voice) this.voice.dropClient(c); if (this.peers) this.peers.closed(); }, onBinary: (c, d) => this.voice.onBinary(c, d), log: (m) => this.log(m), lang: () => boardLangOfBackend(this) }); // P422: lang
     this.web.api = this.api;
+    // 바깥 입구(/entry). 입구 기록은 판 DB meta, 연결·동사·이벤트는 entry-server.mjs. 판 세션을 쓰는 일은 entry-host.mjs가 판 길 그대로 맡는다
+    this.entries = new Entries({ store: this.store, dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (k, e) => this.entriesChanged(k, e) });
+    this.entryServer = new EntryServer({ entries: this.entries, host: entryHost(this, { entries: this.entries }), port: cfg.port, ready: this.ready, log: (m) => this.log(m) });
+    this.bus.on('session', (s, sum) => { try { this.entryServer.onSession(s, sum); } catch (e) { this.log('entry session error', e.stack); } });
     this.api.phoneRoute = (e, d) => phoneRoute(this.phoneFeed, this, e, d); // P353: 휴대폰 연결이 받을 이벤트
-    // P165: 음성 입력 중계(Soniox). 키는 SONIOX_API_KEY에서 백엔드만 읽는다. ATRIUM_SONIOX_URL은 개발용 판의 가짜 서버 시험용
+    // P444: 키 보관함. 값은 이 백엔드 메모리에만 풀고 창·휴대폰·API 응답·로그에 내보내지 않는다(keys-api.mjs). 옛 SDK 키(auth-relay/key.bin)를 한 번 옮긴다(옛 파일은 남긴다)
+    this.keys = new KeyVault({ dataDir: cfg.dataDir, log: (m) => this.log(m), onChange: (c) => this.keysChanged(c) });
+    try { const m = this.keys.migrateRelayKey(); if (m.migrated) this.store.addEvent(null, 'keys_migrated', { name: 'ANTHROPIC_API_KEY' }); } catch (e) { this.log(`key vault: migrate failed (${e.code || 'error'})`); }
+    // P165: 음성 입력 중계 → 이 PC의 로컬 엔진(voice-install.mjs가 설치한 Cohere Transcribe 2, voice-engine.mjs가 띄우는 sidecar). 전사에는 키·바깥 서비스 없음
+    //   (설정 voiceFix를 켰을 때만 확정 글을 Claude Haiku가 다듬는다: voice-fix.mjs)
+    // 엔진은 판 데이터 폴더의 voice/에 있고 판이 뜰 때는 띄우지 않는다(첫 녹음이나 voice.warm). 개발용 판만 ATRIUM_VOICE_ENGINE(가짜 엔진)
     // P176: ATRIUM_VOICE_IDLE_MS(개발용 판만)는 말 없음 자동 멈춤 시간을 줄이는 시험용
     const voiceIdle = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_IDLE_MS) : NaN;
-    this.voice = new VoiceRelay({ log: (m) => this.log(m), ...(cfg.profile === 'dev' && process.env.ATRIUM_SONIOX_URL ? { url: process.env.ATRIUM_SONIOX_URL } : {}), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}) });
+    const voiceSettings = () => (this.features && this.features.settings ? this.features.settings.get() : {});
+    this.voiceInstall = new VoiceInstall({ dataDir: cfg.dataDir, profile: cfg.profile, settings: voiceSettings, log: (m) => this.log(m) });
+    this.voiceEngine = new VoiceEngine({ resolve: () => this.voiceInstall.resolve(), log: (m) => this.log(m) });
+    const voiceFinish = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FINISH_MS) : NaN; // 개발용 판만: 마지막 확정 기다림을 줄이는 시험용
+    // 다듬기: 설정 voiceFix를 켜고 ANTHROPIC_API_KEY(보관함 → 판 환경)가 있을 때만. 개발용 판만 ATRIUM_VOICE_FIX_URL(가짜 API)
+    const fixUrl = cfg.profile === 'dev' && process.env.ATRIUM_VOICE_FIX_URL ? process.env.ATRIUM_VOICE_FIX_URL : undefined;
+    const fixWait = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FIX_WAIT_MS) : NaN; // 개발용 판만: 시험용 기다림 상한
+    // 이번 달 다듬기 사용량(토큰만, 글은 없음): 판 기록 meta, 설정 › 음성이 보인다
+    this.voiceFixUsage = new FixUsage({ get: () => this.store.getMeta(VOICE_FIX_USAGE_META), set: (d) => this.store.setMeta(VOICE_FIX_USAGE_META, d) });
+    this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage,
+      onUsage: (t) => { try { this.voiceFixUsage.add(t); } catch (e) { this.log('voice fix: usage not saved (' + (e.code || 'error') + ')'); } this.voiceStatusChanged(); } });
+    this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
+    this.voiceInstall.on('change', () => this.voiceStatusChanged());
+    this.voiceEngine.on('phase', () => this.voiceStatusChanged());
     this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·루프·뒤 일)
     this.tailscale.start();
     this.peers = new Peers({ api: this.api, log: (m) => this.log(m) });
     this.http = http.createServer((req, res) => this.onHttp(req, res));
-    this.http.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
+    this.http.on('upgrade', (req, sock, head) => this.onUpgrade(req, sock, head));
     // 포트는 고정이다. 이미 띄운 세션의 hook 주소가 설정 파일 안에 있기 때문이다(ARCH 1절).
     if (this.front) { // P400: 안쪽 서버(임의 포트). 앞문이 판 포트의 다른 연결을 바이트 그대로 잇는다(Host 머리글·루프백 주소 그대로)
       await new Promise((res, rej) => { this.http.once('error', rej); this.http.listen(0, '127.0.0.1', res); });
@@ -246,7 +286,9 @@ export class Backend {
     if (cfg.legacy && fs.existsSync(path.join(cfg.legacy.dataDir, MARKER))) writeTombstone(cfg.legacy.dataDir, { pid: process.pid, port: cfg.port, token: this.apiToken, terminalSession: cfg.terminalSession, movedTo: cfg.dataDir });
 
     // P129: 터미널 백엔드는 hc 하나다(terminal-backend.mjs). 옛 판이면 옮기기 모듈이 hc(주)와 옛 백엔드를 함께 쥐는 라우터를 준다(뜬 뒤 저절로 옮긴다)
-    this.adapter = await openTerminal(this, createTerminalAdapter(cfg));
+    const term = createTerminalAdapter(cfg);
+    term.onKeys = (i) => this.keysAtLaunch(i); // P444: 키를 넣어 띄운 때(보관함에 없는 이름 알림)
+    this.adapter = attachMachines(this, await openTerminal(this, term)); // P447: 기계 라우터(원격 기계가 없으면 이 PC 어댑터 그대로 지나간다)
     this.adapter.resolveTarget = (t) => { const s = this.sessions.get(t) || [...this.sessions.values()].find((x) => x.agentName === t || x.paneId === t); return s ? s.paneId : null; };
     this.log(`terminal backend: hc${this.adapter.mixed && this.adapter.mixed() ? ` (moving from ${this.adapter.backends().filter((n) => n !== 'hc').join(',')})` : ''}`);
     this.adapter.on('log', (m) => this.log(`[${this.adapter.backend}]`, m));
@@ -299,11 +341,13 @@ export class Backend {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
         claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects, claudeJson: cfg.usageClaudeJson }), // P414. P432: 요금제 이름은 전역 설정 파일의 planDisplayName 먼저
-        balance: () => { const sr = findSecretRun(); return sr ? probeBalance({ secretRun: sr, grant: cfg.usageGrant || 'atrium-usage' }) : Promise.resolve(null); },
+        balance: async () => { const keys = {}; for (const n of BALANCE_KEYS) { const v = await boardKeyValue(this.keys, n); if (v) keys[n] = v; } return probeBalance({ keys, testUrls: cfg.profile === 'dev' ? { ATRIUM_BALANCE_DEEPSEEK_URL: process.env.ATRIUM_BALANCE_DEEPSEEK_URL, ATRIUM_BALANCE_OPENROUTER_URL: process.env.ATRIUM_BALANCE_OPENROUTER_URL } : null }); }, // P444: 보관함 → 환경 변수, 키는 읽개 자식 env에만
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
       extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드·맵 카드의 금액 칩
+      machines: () => (this.machines && this.features && this.features.settings && this.features.settings.get().remoteMachines ? this.machines.view() : null), // P451: 펼침의 원격 묶음(스위치 꺼짐이면 없음)
     });
+    if (this.machines) this.machines.on('change', () => { try { this.usage.sendNow(); } catch {} }); // P451: 기계가 붙거나 끊기면 원격 묶음의 끊김 표시를 고친다
     this.api.handlers['usage.get'] = () => this.usage.get();
     // P415: 토큰 사용량(쓴 양). 창이 쪽을 열 때와 열려 있는 동안만 worker thread로 고친다
     const pace = cfg.profile === 'dev' && process.env.ATRIUM_TOKENS_PACE ? process.env.ATRIUM_TOKENS_PACE.split(',').map(Number) : null; // 시험: 읽기 빠르기(일 ms, 쉼 ms)
@@ -313,12 +357,19 @@ export class Backend {
     this.api.handlers['tokens.close'] = () => this.tokens.close();
     // P359: 판 중계기. 키는 OS 보호 저장소로 암호화한 암호문만 데이터 폴더에 두고, 푸는 것은 중계기 자식 프로세스뿐이다.
     //   키 넣기·지우기는 이 PC의 창에서만(휴대폰 등 기기 연결은 거부). 답과 로그에는 키 값이 없다(있음/없음만)
-    this.authRelay = new AuthRelay({ dataDir: cfg.dataDir, upstream: cfg.authRelayUpstream || (cfg.profile === 'dev' ? process.env.ATRIUM_AUTH_RELAY_UPSTREAM || null : null), log: (m) => this.log(m), onChange: (st) => { this.api.broadcast('relay.status', st); this.sdkCostsChanged(); }, onNotice: (n) => this.relayNotice(n), onMoved: (urlOf) => this.relayMoved(urlOf) });
+    this.authRelay = new AuthRelay({ dataDir: cfg.dataDir, vault: this.keys, upstream: cfg.authRelayUpstream || (cfg.profile === 'dev' ? process.env.ATRIUM_AUTH_RELAY_UPSTREAM || null : null), log: (m) => this.log(m), onChange: (st) => { this.api.broadcast('relay.status', st); this.sdkCostsChanged(); }, onNotice: (n) => this.relayNotice(n), onMoved: (urlOf) => this.relayMoved(urlOf) });
     const pcOnly = (fn) => (p, c) => { if (c && c.auth && c.auth.kind !== 'local') throw apiError('forbidden', 'only the board on this PC can do this'); return fn(p || {}, c); };
     this.api.handlers['relay.status'] = (p = {}) => ({ ...this.authRelay.status(), recent: this.authRelay.recent(Math.min(Math.max(Number(p && p.limit) || 10, 1), 100)) });
     this.api.handlers['relay.setKey'] = pcOnly((p) => this.authRelay.setKey(p.key));
     this.api.handlers['relay.removeKey'] = pcOnly(() => this.authRelay.removeKey());
     this.api.handlers['relay.stop'] = pcOnly(async () => { await this.authRelay.stop(); return this.authRelay.status(); }); // 다음 SDK 세션 프로세스를 띄울 때 다시 켠다
+    // 음성 엔진 상태(누구나 읽는다), 설치·취소·지우기(이 PC의 창만)
+    this.api.handlers['voice.status'] = () => this.voiceStatus();
+    this.api.handlers['voice.install'] = pcOnly((p) => { this.voiceInstall.install({ model: p.model }).catch(() => {}); return this.voiceStatus(); }); // 오래 걸린다: 진행은 voice.engine 방송
+    this.api.handlers['voice.installCancel'] = pcOnly(() => ({ ok: this.voiceInstall.cancel() }));
+    this.api.handlers['voice.remove'] = pcOnly(async () => { this.voice.closeAll(); await this.voiceEngine.stop('remove'); this.voiceInstall.remove(); return this.voiceStatus(); });
+    Object.assign(this.api.handlers, keysHandlers(this, pcOnly)); // P444: keys.list(이름·있음·바꾼 날·쓰는 곳만), keys.set·keys.remove(이 PC만)
+    Object.assign(this.api.handlers, this.entryHandlers(pcOnly)); // 바깥 입구 만들기·끄기·지우기·새 토큰(이 PC만)
     dropCreditLedger(this); // P366: 걷은 API 크레딧 장부(P361)가 남긴 것을 한 번 지운다
     // P363: SDK 세션 프로세스(claude -p). 쉬면 idleMs 뒤 끝내고 다음 글에서 --resume
     this.sdk = new SdkHost(this, { idleMs: cfg.sdkIdleMs ?? SDK_IDLE_MS, command: cfg.sdkCommandArgv || null });
@@ -379,6 +430,8 @@ export class Backend {
         if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo' && k !== 'agy')) return null; // P398: agy(작업만 도는 AGY에 넣은 글은 화면으로 확인한다. 다시 보내지 않는다) // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
+        if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
+        if (k === 'claude' && r.box === 'unknown') { const bb = claudeBashBox(scr); if (bb.found) r.bash = bb.text; } // P445: 셸 모드 입력 칸("!" 뒤 글)
         if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
         return k === 'codex' || k === 'hermes' || k === 'omo' || k === 'agy' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
       },
@@ -387,11 +440,16 @@ export class Backend {
       recordSeen: (sid, text, since) => this.omoPromptSeen(sid, text, since), // P383: OmO 스티어링 제출 확인(세션 기록의 user 메시지)
       pullHeld: (sid, text) => this.omoPullSteer(sid, text), // P417: 턴이 끝난 OmO 대기열에 갇힌 스티어링 꺼내기
       recordOnly: (sid) => this.omoRecordConfirms(sid), // P434: 기록을 읽는 OmO는 user 메시지로만 확인한다(자체 턴의 working은 확인이 아니다)
+      // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지 이름 | null). SDK·다른 종류는 보지 않는다
+      // P445: Claude Code "!" 셸 명령의 기록 확인(세션 기록의 <bash-input> 줄, since 뒤에 쓰인 것만). SDK·다른 종류는 false
+      bashSeen: (sid, text, since) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || (s.kind || 'claude') !== 'claude') return false; return bashInputSeen(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), bangBody(text), since); },
+      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; return claudeDialog(await this.adapter.readScreen(s.paneId, { source: 'visible' })); },
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
     this.queue.stale = (d) => (this.branch && this.branch.units ? this.branch.units.staleDelivery(d) : null); // P369: 끝난 일의 머리 전달은 보내지 않는다
     if (this.decisions) this.decisions.wireQueue(this.queue); // P295: 붙잡은 사용자 몫 답을 다음 전달 앞에 싣는다(Branch가 대기열보다 먼저 만들어진다)
+    this.queueNotice = new QueueNotice(this).wire(this.queue); // P440
     this.queue.on('draft', (r) => {
       this.store.addEvent(r.sessionId, 'delivery_draft', r);
       this.log(`delivery draft ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.phase}${r.how ? ` ${r.how}` : ''}${r.result ? ` → ${r.result}${r.by ? ` (${r.by})` : ''}` : ''}${r.why ? ` [${r.why}]` : ''} ${r.chars ?? ''} chars`);
@@ -401,7 +459,8 @@ export class Backend {
       if (r.phase === 'back' && r.result !== 'held') s.draft = true; // 쓰다 만 글이 입력 칸에 돌아왔거나 Claude Code가 쥐고 있다(잠재우지 않는다, P21)
     });
     this.queue.on('screen_check', (r) => { this.store.addEvent(r.sessionId, 'delivery_screen_check', r); this.log(`delivery screen check ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.why} (${r.box})${r.working ? ' after working' : ''}`); }); // P184: Codex 제출 확인을 못 한 까닭
-    this.queue.on('recover', (r) => { this.store.addEvent(r.sessionId, 'delivery_recover', r); this.log(`delivery recover ${this.nameOf(r.sessionId)} ${r.action} (${r.box}) #${r.n}`); });
+    this.queue.on('recover', (r) => { this.store.addEvent(r.sessionId, 'delivery_recover', r); this.log(`delivery recover ${this.nameOf(r.sessionId)} ${r.action} (${r.box}) #${r.n}${r.slash ? ' slash' : ''}${r.dialog ? ` dialog ${r.dialog}` : ''}`); });
+    this.queue.on('dialog', (r) => { this.store.addEvent(r.sessionId, 'delivery_dialog', r); this.log(`delivery dialog ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.phase}${r.mark ? ` (${r.mark})` : ''}${r.waitedMs != null ? ` after ${Math.round(r.waitedMs / 1000)}s` : ''}`); }); // P442: 고르기·설정 창 때문에 기다림·풀림
     // P106: 터미널이 받지 않은 전달(처음 한 번과 까닭이 바뀔 때만 온다), 오래 막힌 전달(한 번), 취소한 뒤에 들어간 시도
     this.queue.on('refused', (r) => this.log(`delivery refused ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.code} → ${r.reason}, retry in ${r.waitMs}ms (#${r.n})`));
     this.queue.on('stuck', (r) => { this.store.addEvent(r.sessionId, 'delivery_stuck', r); this.log(`delivery stuck ${this.nameOf(r.sessionId)} ${r.deliveryId} ${r.code} (${r.attempts} tries)`); const s = this.sessions.get(r.sessionId); if (s) this.broadcastSession(s, { cause: 'delivery stuck' }); });
@@ -421,6 +480,7 @@ export class Backend {
     this.queue.on('late', (r) => { this.store.addEvent(r.sessionId, 'delivery_late', r); this.log(`delivery late ${this.nameOf(r.sessionId)} ${r.deliveryId}: went in after cancel`); });
     this.queue.on('delivery', (d) => {
       this.store.addEvent(d.sessionId, 'delivery', d);
+      if (this.entryServer) try { this.entryServer.onDelivery(d); } catch (e) { this.log('entry delivery error', e.stack); } // 바깥 입구가 보낸 전달이면 entry.delivery
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
       this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
       const s = this.sessions.get(d.sessionId);
@@ -445,6 +505,8 @@ export class Backend {
     Object.assign(this.api.handlers, this.features.handlers);
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
+    this.convoJump = new ConvoJump(this); // u480f98: 할 일 카드 → 대화에서 보기(session.convo, 카드의 닻)
+    Object.assign(this.api.handlers, this.convoJump.handlers());
     // P269: rig를 걷어 냈다. 옛 판 DB에 남은 역할 세션을 보통 띄우기 값으로 한 번 바꾼다(호출자 'claude'의 승인 방식이 필요해 features 뒤)
     try { retireRigRoles(this); } catch (e) { this.log('old rig roles error', e.stack); }
     // P146: 성능 기록(진단 스위치). 켜면 창이 보낸 요약을 백엔드 로그에 남기고 10분 뒤 저절로 끈다
@@ -481,15 +543,18 @@ export class Backend {
     this.adapter.on('connected', () => this.onTermConnected().catch((err) => this.log('resync error', err.stack)));
     this.adapter.on('disconnected', (which) => this.onTermDisconnected(which));
     if (this.termCompat && this.termCompat.ok) this.adapter.startEvents(() => [...this.sessions.values()].map((s) => s.paneId).filter(Boolean));
+    startMachines(this); // P447: 등록된 원격 기계를 잇는다(기다리지 않는다)
     const setSettings = this.api.handlers['settings.set'];
     this.api.handlers['settings.set'] = async (p, c) => {
       // P49: 원격 접속 규칙(remote*)은 이 PC의 창·CLI만 바꾼다
       if (c && c.auth && c.auth.kind !== 'local' && touchesRemoteRules(p)) throw Object.assign(new Error('only the board on this PC can change remote access rules'), { code: 'forbidden' });
+      if (c && c.auth && c.auth.kind !== 'local' && touchesVoiceFix(p)) throw Object.assign(new Error('only the board on this PC can turn voice text polishing on or off'), { code: 'forbidden' }); // 글이 PC 밖으로 나가는 스위치: 휴대폰은 상태만
       const wasAccepting = this.web.accepting();
       const wasPasskey = this.web.passkeyOn();
       const wasChannel = this.updater ? this.updater.channel() : null;
       const r = await setSettings(p, c);
       if (this.perfTrace) this.perfTrace.changed(); // P146: 성능 기록을 켜고 끈 때
+      if (this.machines) this.machines.setEnabled(!!(this.features && this.features.settings.get().remoteMachines)); // P447: 원격 기계 스위치(끄면 통로만 닫는다)
       if (this.updater && this.updater.channel() !== wasChannel) this.updater.channelChanged(); // P70: 업데이트 채널을 바꾸면 곧바로 다시 확인한다(기다리지 않는다)
       const nowAccepting = this.web.accepting();
       if (nowAccepting !== wasAccepting) r.remote = this.web.accessChanged(nowAccepting); // P58: 원격 받기 끄기·켜기(끄면 붙은 원격 연결을 닫는다)
@@ -540,13 +605,15 @@ export class Backend {
     this.resources.after.push((snap) => this.trend.add(snap));
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
-    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽
+    { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true, entries: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
+    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngine.stop('settings'); return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로)
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
     clock.mark('rest');
     this.openHooks(); // P400: 뜨는 동안 앞문이 받아 둔 hook을 차례대로
     this.store.addEvent(null, 'backend_started', { pid: process.pid, previousRun: this.previousRun });
+    writeEntryFile(cfg.dataDir, { port: cfg.port, ready: true, version: ENTRY_VERSION, pid: process.pid }); // 바깥 입구 떠 있음 파일(토큰 없음)
     this.log(`backend up pid=${process.pid} port=${cfg.port} profile=${cfg.profile} terminal=${cfg.terminalSession} previousRun=${JSON.stringify(this.previousRun)}`);
     this.log(clock.line());
   }
@@ -566,6 +633,7 @@ export class Backend {
     if (this.sdk) await this.sdk.stopAll().catch(() => {}); // P363: SDK 세션 프로세스도 판과 함께 끝난다(다음 글에서 --resume)
     if (this.authRelay) await this.authRelay.stop().catch(() => {}); // P359: 판과 함께 끈다
     this.queue.stop();
+    if (this.queueNotice) this.queueNotice.stop(); // P440
     if (this.features) this.features.stop();
     if (this.perfTrace) this.perfTrace.stop();
     if (this.recall) this.recall.stop();
@@ -577,12 +645,15 @@ export class Backend {
     if (this.voice) this.voice.closeAll(); // P165
     this.peers.stop();
     this.adapter.stopEvents();
+    if (this.machines) this.machines.stop(); // P447: 통로와 판이 띄운 ssh(원격 hc와 그 안의 agy는 산다)
     this.hooksClosed = true; // P400: 이 뒤에 온 hook은 처리하지 않는다(앞문은 끝까지 답한다)
     for (const s of this.sessions.values()) this.store.saveRuntime(s.sessionId, s.rt);
     this.store.setMeta('heartbeat', Date.now());
     this.store.setMeta('cleanShutdown', true);
     this.store.addEvent(null, 'backend_stopped', { reason });
     this.api.close();
+    if (this.entryServer) this.entryServer.close();
+    if (this.entries) { this.entries.stop(); writeEntryFile(this.cfg.dataDir, { port: this.cfg.port, ready: false, version: ENTRY_VERSION, pid: process.pid }); }
     if (this.web) this.web.stop();
     if (this.tailscale) this.tailscale.stop();
     // 2026-11-07: 열린 연결이 남아 있으면 http.close가 끝나지 않는다(하위 세션을 띄우며 기다리던 atrium child 요청이 업데이트를 1분 넘게 붙잡았다).
@@ -609,6 +680,34 @@ export class Backend {
     if (this.sdkCostTimer) return;
     this.sdkCostTimer = setTimeout(() => { this.sdkCostTimer = null; if (this.usage) this.usage.sendNow(); }, 3000);
     if (this.sdkCostTimer.unref) this.sdkCostTimer.unref();
+  }
+  // P444: 보관함 키가 바뀌었다(값 없이 이름·있음만 알린다). SDK 키면 중계기를 새 키로
+  // P444: 런처가 고른 키를 넣어 띄웠다. 보관함에 없는 이름은 세션이 그 변수 없이 뜨고, 판이 그 이름을 세션마다 한 번 알린다(값은 다루지 않는다).
+  //   띄우기 중에는 세션이 아직 판에 없을 수 있어 조금 뒤에 찾는다
+  keysAtLaunch({ keys, name = null, paneId = null } = {}) {
+    if (!this.keys || !Array.isArray(keys) || !keys.length) return;
+    const t = setTimeout(() => {
+      try {
+        const missing = keys.filter((n) => !this.keys.has(n));
+        const all = [...this.sessions.values()];
+        const s = (paneId && all.find((x) => x.paneId === paneId)) || (name && all.find((x) => x.agentName === name || x.name === name)) || null;
+        const sid = s ? s.sessionId : null;
+        this.store.addEvent(sid, 'keys_injected', { names: keys.filter((n) => !missing.includes(n)), ...(missing.length ? { missing } : {}) });
+        if (!missing.length) return;
+        const seen = this._keysNoted || (this._keysNoted = new Set());
+        const mark = `${sid || name || paneId}|${missing.join(',')}`;
+        if (seen.has(mark)) return;
+        seen.add(mark);
+        this.log(`keys missing at launch ${s ? s.name : name || paneId}: ${missing.join(', ')}`);
+        this.api.broadcast('keys.missing', { sessionId: sid, name: s ? s.name : name, names: missing });
+      } catch (e) { this.log(`keys at launch failed (${e.code || 'error'})`); }
+    }, 300);
+    if (t.unref) t.unref();
+  }
+  keysChanged(c) {
+    try { this.api.broadcast('keys.changed', { name: c.name, present: !!c.present }); } catch {}
+    if (c.name === 'ANTHROPIC_API_KEY') this.voiceStatusChanged(); // 설정 › 음성의 다듬기 칸(키 있음)이 따라간다
+    if (c.name === 'ANTHROPIC_API_KEY' && this.authRelay) this.authRelay.keyChanged().catch((e) => this.log(`auth relay: key change failed (${e.code || 'error'})`));
   }
   relayNotice(n) {
     this.store.addEvent(null, `auth_relay_${n.kind}`, { code: n.code ?? null });
@@ -774,9 +873,11 @@ export class Backend {
       fromShell: !!rt.shellBase,
       ...(this.features ? this.features.summaryExtra(s) : {}), // P6b: output(긴 답인지), loops(켜진 루프 수)
       ...(this.branch ? this.branch.summaryExtra(s) : {}), // P8: branch(깊이, 부모 이름, 하위 세션이면 역할)
+      ...machineSummary(this, s), // P447: 원격 기계 { name, state(connected|reconnecting|offline…), cwd(box:~/…) } | null
       ...(this.sleeper ? this.sleeper.summaryExtra(s) : {}), // P21: sleep(잠든 때, 아낀 메모리, 깨우기 실패), waking
       ...(this.desktopImport ? this.desktopImport.summaryExtra(s) : {}), // P34: imported(데스크톱 앱에서 가져온 세션의 앱 제목)
       subs: !s.orch && this.progress ? this.progress.view(s) : null, // P322: 보통 세션의 이번 턴 서브에이전트 진행(오케스트레이션 세션은 orch.progress)
+      entryVia: this.entryServer ? this.entryServer.viaOf(s.sessionId) : null, // 바깥 입구가 마지막으로 글을 넣은 입구 { id, name, at }(카드 표식, 판 DB meta entryVia, 입구를 지우면 없음)
     };
   }
 
@@ -941,6 +1042,9 @@ export class Backend {
     if (now - prev > TOUCH_WRITE_MS) this.store.updateSession(s.sessionId, { touchedAt: now });
   }
 
+  // u480f98: 카드에 남길 대화 자리(Decisions.anchorOf가 부른다)
+  convoAnchor(s, at) { return convoAnchorOf(this, s, at); }
+
   // ---------- P137: 하네스가 지금 쓰는 모델 ----------
   // 기록 파일(Claude Code 대화 기록, Codex rollout, pi 세션 파일). 못 찾으면 null(찾기는 30초에 한 번만 다시)
   modelFileOf(s) {
@@ -955,6 +1059,7 @@ export class Backend {
       else if (kind === 'pi') { const id = (s.harnessPlan || {}).harnessSessionId; file = id ? findPiSession(this.cfg.piSessionsDir || path.join(os.homedir(), '.pi', 'agent', 'sessions'), id) : null; }
       else if (kind === 'omo') { const id = (s.harnessPlan || {}).harnessSessionId; file = id ? findPiSession(this.cfg.omoSessionsDir || path.join(os.homedir(), '.omo', 'agent', 'sessions'), id) : null; } // P329: pi와 같은 꼴, 폴더만 다르다
       else if (kind === 'dsh') { const id = this.harnessSessionIdOf(s); file = id ? findDshSession(this.cfg.dshHome || dshHomeOf(), id) : null; } // P270
+      else if (kind === 'agy' && !machineOf(s)) { const id = this.harnessSessionIdOf(s); file = id ? path.join(this.cfg.agyHome || agyHomeOf(), 'conversations', `${id}.db`) : null; if (file && !fs.existsSync(file)) file = null; } // k14: 이 PC AGY 대화 기록. 원격은 refreshRemoteModel(ssh)
     } catch { file = null; }
     s._modelFind = { file, at: Date.now() };
     return file;
@@ -963,21 +1068,52 @@ export class Backend {
   // P227: asleep이면 패널이 없어도(잠든 세션, 다시 열 닫힌 세션) 읽는다. 바뀐 값은 판 DB(runtime)에 바로 남긴다(판이 다시 떠도 이어 갈 때 쓴다)
   refreshModelNow(s, { asleep = false } = {}) {
     const kind = s.kind || 'claude';
-    if (!['claude', 'codex', 'pi', 'omo', 'dsh', 'hermes'].includes(kind) || (!s.paneId && !asleep)) return false; // P329: omo // P270: dsh는 기록(zstd 프레임)의 request/header
+    if (!['claude', 'codex', 'pi', 'omo', 'dsh', 'hermes', 'agy'].includes(kind) || (!s.paneId && !asleep)) return false; // P329: omo // P270: dsh는 기록(zstd 프레임)의 request/header. k14: agy(원격은 따로)
+    if (kind === 'agy' && machineOf(s)) return false;
     let st;
-    try { if (kind === 'hermes') { const id = this.harnessSessionIdOf(s); const u = id ? hermesUsageOf({ id, home: this.hermesHome() }) : null; if (!u || !u.model) return false; st = { model: u.model, effort: null }; } else { const file = this.modelFileOf(s); if (!file) return false; st = kind === 'dsh' ? refreshDshModel(file, s._modelSt || null) : refreshModel(kind, file, s._modelSt || null); } } catch (e) { this.log('model read error', e.message); return false; }
+    try { if (kind === 'hermes') { const id = this.harnessSessionIdOf(s); const u = id ? hermesUsageOf({ id, home: this.hermesHome() }) : null; if (!u || !u.model) return false; st = { model: u.model, effort: null }; } else { const file = this.modelFileOf(s); if (!file) return false; st = kind === 'dsh' ? refreshDshModel(file, s._modelSt || null) : kind === 'agy' ? refreshAgyModel(file, s._modelSt || null) : refreshModel(kind, file, s._modelSt || null); } } catch (e) { this.log('model read error', e.message); return false; }
     if (!st) return false;
+    const prevSt = s._modelSt || null;
     s._modelSt = st;
+    if (kind === 'agy' && !agyRecordNews(prevSt, st, s.rt.modelNow)) return false; // k14: 기록 값이 그대로면 상태 줄이 알린 새 값을 덮지 않는다
+    return this.applyModelNow(s, st);
+  }
+  // k14: AGY 상태 줄이 알린 지금 모델(/branch/usage-report의 input.model). 이 PC·원격 세션 같음. 바뀌었으면 true
+  noteAgyStatusModel(s, m) {
+    if (!s || s.kind !== 'agy' || !this.sessions.has(s.sessionId)) return false;
+    const id = agyStatusModelId(m);
+    if (!id) return false;
+    const changed = this.applyModelNow(s, { model: id, effort: agyTierOf(id) || (m && m.effort ? String(m.effort) : null) }, 'status');
+    if (changed) this.broadcastSession(s, { cause: 'model' });
+    return changed;
+  }
+  // 읽은 지금 값(st: { model, effort })을 세션에 둔다. 바뀌었으면 true(판 이벤트 model_changed, 판 DB runtime)
+  applyModelNow(s, st, via = 'record') {
     const prev = s.rt.modelNow || null;
     if (!st.model && !st.effort) return false;
     if (prev && prev.model === st.model && (prev.effort || null) === (st.effort || null)) return false;
     const before = shownModel({ model: s.model, effort: s.effort }, prev);
-    s.rt.modelNow = { model: st.model || null, effort: st.effort || null, at: Date.now() };
+    s.rt.modelNow = { model: st.model || null, effort: st.effort || null, at: Date.now(), via }; // k14: via record(기록) | status(AGY 상태 줄)
     const after = shownModel({ model: s.model, effort: s.effort }, s.rt.modelNow);
     // 같은 모델의 다른 이름(haiku → claude-haiku-5-5)이나 처음 알게 된 노력 수준(없음 → xhigh)은 바뀐 것으로 치지 않는다
     if (!sameModel(before.model, after.model) || (before.effort && before.effort !== after.effort)) this.store.addEvent(s.sessionId, 'model_changed', { from: before, to: after, launched: { model: s.model || null, effort: s.effort || null } });
     if (this.sessions.has(s.sessionId)) this.store.saveRuntime(s.sessionId, s.rt);
     return true;
+  }
+  // k14: 원격 AGY의 지금 값. 원격 대화 기록을 ssh로 읽어(machines.agyModel) s.rt.modelNow에 둔다. 이어 갈 때(remoteHarnessLaunch)는 이 값을 쓴다.
+  //   대화 ID를 모르거나 닿지 않으면 그대로(판 DB에 남은 값). 바뀌었으면 true
+  async refreshRemoteModel(s) {
+    const mach = machineOf(s), id = (s.harnessPlan || {}).harnessSessionId;
+    if (!mach || s.kind !== 'agy' || !id || !this.machines || typeof this.machines.agyModel !== 'function') return false;
+    let st;
+    try { st = await this.machines.agyModel(mach, id); } catch (e) { this.log(`remote model read ${s.name} on ${mach} failed: ${e.code || e.message}`); return false; }
+    if (!st || !this.sessions.has(s.sessionId)) return false;
+    const prevSt = s._remoteModelSt || null;
+    s._remoteModelSt = st;
+    if (!agyRecordNews(prevSt, { ...st, at: null }, s.rt.modelNow)) return false; // 원격 시계는 견주지 않는다
+    const changed = this.applyModelNow(s, st);
+    if (changed) this.broadcastSession(s, { cause: 'model' });
+    return changed;
   }
   // P227: 이어 가기 직전의 지금 값. 대화 기록을 한 번 더 읽고(잠든 동안이나 판이 다시 뜬 뒤에도), 못 읽으면 판 DB에 남은 값
   modelNowFor(s) {
@@ -1045,10 +1181,32 @@ export class Backend {
     if (this.hooksClosed) return;
     this.front = null;
     const srv = http.createServer((req, res) => this.onHttp(req, res));
-    srv.on('upgrade', (req, sock, head) => this.api.handleUpgrade(req, sock, head));
+    srv.on('upgrade', (req, sock, head) => this.onUpgrade(req, sock, head));
     srv.once('error', (e) => this.log(`board port reopen failed: ${e.message}`));
     srv.listen(this.cfg.port, '127.0.0.1', () => this.log('board port reopened without the hook front'));
     this.directHttp = srv;
+  }
+  // WebSocket 길 나누기: /entry는 바깥 입구(입구 토큰만), 나머지는 판 API(판 API 토큰·원격 세션 쿠키). 서로의 자격으로 열리지 않는다
+  onUpgrade(req, sock, head) {
+    if (isEntryPath(req.url)) { if (this.entryServer) return this.entryServer.handleUpgrade(req, sock, head); sock.destroy(); return; }
+    return this.api.handleUpgrade(req, sock, head);
+  }
+  entryViews() { return this.entries ? this.entries.views((e) => ({ connected: this.entryServer ? this.entryServer.connected(e.id) : 0, lastUsedAt: e.lastUsedAt || null })) : []; }
+  entriesChanged(kind, e) {
+    const closed = this.entryServer ? this.entryServer.onEntryChange(kind, e) : 0;
+    if (closed) this.log(`entry ${e.name}: ${kind}, closed ${closed} connection(s)`);
+    try { this.api.broadcast('entries.updated', { entries: this.entryViews() }); } catch {}
+  }
+  // 설정 › 연결 › 바깥 입구(이 PC의 창만: pcOnly). 토큰은 만들 때·새로 받을 때 응답에만 한 번 있다
+  entryHandlers(pcOnly) {
+    const known = (k) => !!this.store.getWorkspace(k);
+    return {
+      'entry.list': pcOnly(() => ({ entries: this.entryViews(), version: ENTRY_VERSION, port: this.cfg.port })),
+      'entry.create': pcOnly((p) => this.entries.create({ name: p.name, scope: p.scope, header: p.header, tokenFile: p.tokenFile }, { known })),
+      'entry.update': pcOnly((p) => this.entries.update(p.entry, { enabled: p.enabled, scope: p.scope, header: p.header, tokenFile: p.tokenFile }, { known })),
+      'entry.rotate': pcOnly((p) => this.entries.rotate(p.entry)),
+      'entry.delete': pcOnly((p) => { const e = this.entries.need(p.entry); if (!p.confirm) return confirmResult(textOf('ko', 'settings.entryDelete', { name: e.name }), m('entryDelete', { name: e.name })); return this.entries.remove(e.id); }),
+    };
   }
   onHttp(req, res) {
     const u = req.url.split('?')[0];
@@ -1292,6 +1450,7 @@ export class Backend {
       }
       const fresh = busy.some((s) => !s.rt.shell.procsAt);
       if (busy.length && (fresh || Date.now() - (this._shellProcsAt || 0) > SHELL_PROCS_MS)) { this._shellProcsAt = Date.now(); await this.readShellProcs(busy); }
+      await checkShellReturns(this).catch((e) => this.log('shell return error', e.stack)); // P448: 셸에서 띄운 에이전트가 상태를 남기고 끝났으면 셸로
     } finally { this._shellPolling = false; }
   }
   async readShellProcs(list) {
@@ -1372,6 +1531,7 @@ export class Backend {
     }
     // P192: AGY는 대화 기록 폴더에서 그 폴더·띄운 뒤에 생긴 대화를 찾는다. 판의 다른 AGY 세션이 가진 대화는 뺀다
     if (s.kind === 'agy') {
+      if (machineOf(s)) return null; // P447: 원격 AGY의 대화 기록은 읽지 않는다(이어 가기는 다음 단위)
       const taken = [...this.sessions.values()].filter((x) => x !== s && x.kind === 'agy' && !x.closedAt).map((x) => (x.harnessPlan || {}).harnessSessionId).filter(Boolean);
       return agySessionOf({ cwd: s.cwd, since: plan.firstLaunchedAt || plan.launchedAt || s.createdAt || 0, exclude: taken, ...(this.cfg.agyHome ? { home: this.cfg.agyHome } : {}) });
     }
@@ -1394,6 +1554,7 @@ export class Backend {
   }
   // 띄울 값. 판의 env(토큰은 빼고 파일로), PATH 앞의 bin/, 안내문, 호출자 값(모델·추가 인자), 이어 가기
   harnessLaunchOf(s, { resume = false } = {}) {
+    if (machineOf(s)) return remoteHarnessLaunch(s, this, { resume }); // P455: resume이면 원격 대화 ID로 --conversation. P447: 원격은 이 PC 판 env 없이. P449: 원격 atrium·안내 폴더·상태 줄은 원격 판 폴더의 것
     const plan = s.harnessPlan || {};
     // P255: 옛 세션 기록의 연결(plan.connectionId)은 읽지 않는다(하네스 기본 로그인으로 띄운다)
     const br = this.branch && typeof this.branch.token === 'function' ? this.branch : null; // 하위 세션 명령이 없는 판(시험의 가짜 판)은 env와 토큰 없이
@@ -1402,8 +1563,9 @@ export class Backend {
     // P227: 같은 대화를 이어 갈 때(Codex는 대화 ID를 알 때) 모델·노력 수준은 그 대화가 마지막으로 쓰던 값. 처음 띄울 때는 띄운 값(plan.model)
     const hsid = resume ? this.harnessSessionIdOf(s) : null;
     const rm = resume && (piLike(s.kind) || (s.kind === 'codex' && hsid)) ? resumeModel(s.kind, { model: plan.model || null }, this.modelNowFor(s)) : null;
+    const ar = resume && s.kind === 'agy' && hsid ? agyResumeLaunch({ model: plan.model || null, args: plan.args || [] }, this.modelNowFor(s)) : null; // k14: AGY도 그 대화의 마지막 모델·단계
     const orchP = s.orch ? this.orchPrompt(s) : null; // P296: 오케스트레이션 세션은 그 세션의 안내문(허용 동사만)
-    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: (hf.promptFiles && hf.promptFiles[this.sessionLang(s)]) || hf.promptFile, text: harnessPrompt(this.sessionLang(s)) } : null, /* P418: 세션 언어의 안내문 */ boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
+    return harnessLaunch({ kind: s.kind, startWords: startWords(s.startCommand), sessionId: s.sessionId, resume, harnessSessionId: hsid, model: ar ? ar.model : rm ? rm.model : plan.model || null, ...(rm && rm.effort ? { effort: rm.effort } : plan.effort ? { effort: plan.effort } : {}), /* P299: Hermes 띄운 노력 수준 */ launcherArgs: ar ? ar.args : plan.args || [], instructions: orchP ? { file: orchP.file, text: orchP.text } : hf.promptFile ? { file: (hf.promptFiles && hf.promptFiles[this.sessionLang(s)]) || hf.promptFile, text: harnessPrompt(this.sessionLang(s)) } : null, /* P418: 세션 언어의 안내문 */ boardEnv: br ? br.envFor(s.sessionId, { token: false }) : {}, binDir: hf.binDir || null, filesDir: path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), wrapper: hf.binDir ? { node: process.execPath, script: path.join(hf.binDir, 'lib', 'bin', 'atrium-child.mjs') } : null, forkFrom: plan.forkFrom && !plan.launchedAt ? plan.forkFrom : null, statusLine: this.usage ? (u) => this.usage.agyStatusLine(u) : null }); // P133: 갈라 열기는 처음 한 번만. P211: AGY 상태 줄 명령
   }
   // 그 패널에 판의 줄로 하네스를 띄운다(hc: terminal.run의 env). 이어 가기·되살리기·다시 열기가 함께 쓴다
   async startHarness(s, { resume = false, why = 'start', name = s.agentName } = {}) {
@@ -1411,7 +1573,7 @@ export class Backend {
     writeLaunchFiles(hl.files);
     await this.adapter.waitShellReady(s.paneId, 8000);
     s.rt.agentStartedAt = Date.now(); s.rt.launchArgv = [...hl.command, ...hl.args]; s.rt.launchSuspect = null; // P238: 곧바로 끝나면(종료 코드 2) 띄우기 인자 오류로 의심하고 이 명령 줄을 알린다
-    const st = await this.adapter.startAgent({ name, paneId: s.paneId, args: hl.args, kind: s.kind, command: hl.command, env: hl.env, pathFirst: hl.pathFirst });
+    const st = await this.adapter.startAgent({ name, paneId: s.paneId, args: hl.args, kind: s.kind, command: hl.command, env: hl.env, pathFirst: hl.pathFirst, ...keysOpt(s) }); // P444: 넣을 키
     s.harnessPlan = { ...(s.harnessPlan || {}), harnessSessionId: hl.harnessSessionId || (s.harnessPlan || {}).harnessSessionId || null, launchedAt: Date.now(), firstLaunchedAt: (s.harnessPlan || {}).firstLaunchedAt || Date.now() }; // P133: firstLaunchedAt(처음 띄운 때, 대화 ID 배우기)
     this.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan });
     if (hl.args && this.briefNotices) try { this.briefNotices.stamp(s, why); } catch (e) { this.log(`brief stamp failed ${s.name}: ${e.message}`); } // P317: 띄우기·이어 가기는 지금 안내문을 넣는다(mustRePass)
@@ -1477,7 +1639,31 @@ export class Backend {
       if (TRUST_SCREEN_KINDS.has(s.kind || 'claude') && trustDialogOf(s.kind || 'claude', text)) { s.rt.trustScreen = { at: Date.now() }; this.store.addEvent(s.sessionId, 'trust_dialog', { tail: tailLines(text, 6) }); }
       else if ((s.kind || 'claude') === 'claude' && !this.noteWorktreeExit(s, text)) this.noteScreenPermission(s, text);
       if (!this.hooked(s)) s.rt.screenAsk = { tail: tailText(text, 14), at: Date.now() };
+      if (s.kind === 'agy' && !this.hooked(s)) this.noteAgyRest(s, text); // K12
     } catch {}
+  }
+  // K12: AGY는 질문 없이 턴을 끝내도 blocked를 낸다("1 artifact · /artifact to review" 줄이 있는 끝 등). 화면에 사람이 답할 창(권한·질문·신뢰)이 없고
+  //   입력 칸이 보이면 AGY_REST_CONFIRM_MS 뒤 한 번 더 읽어(그리는 중인 화면에 속지 않게) 같으면 끝남으로 둔다(state.mjs applyAgyRest).
+  //   창이 보이면 끝남 표시를 거둔다(응답 필요). 글로 묻고 멈춘 AGY도 끝남이 된다: Claude Code가 글로 묻고 턴을 끝낼 때와 같다
+  noteAgyRest(s, text) {
+    if (s.rt.trustScreen || !agyRestingBlocked(text)) {
+      if (s.rt.agyRest) { s.rt.agyRest = null; this.store.addEvent(s.sessionId, 'agy_rest_off', { why: 'dialog' }); }
+      return;
+    }
+    if (s.rt.agyRest || s._agyRestCheck) return;
+    s._agyRestCheck = true;
+    return (async () => {
+      try {
+        await sleep(this.cfg.agyRestConfirmMs ?? AGY_REST_CONFIRM_MS);
+        if (!this.sessions.has(s.sessionId) || s.rt.term.status !== 'blocked') return;
+        const again = await this.adapter.readScreen(s.paneId, { source: 'visible' });
+        if (!agyRestingBlocked(again) || !applyAgyRest(s.rt)) return;
+        this.store.addEvent(s.sessionId, 'agy_rest', { tail: tailLines(again, 3) });
+        if (!this.queue || !this.queue.unsubmitted(s.sessionId)) await this.readScreenAnswer(s); // 끝난 턴의 답(화면)
+        if (this.queue) this.queue.poke(s.sessionId); // 기다리던 글을 보낸다
+        this.broadcastSession(s, { cause: 'screen:agy_rest' });
+      } catch {} finally { s._agyRestCheck = false; }
+    })();
   }
   // P232(H18): hook이 붙은 Claude Code가 막혔는데 기다리는 ask가 없을 때, 화면의 권한 질문("n of m"의 둘째 질문 등)을 ask로 둔다 → 두었으면 true
   noteScreenPermission(s, text) {
@@ -1697,6 +1883,44 @@ export class Backend {
     return false;
   }
   hermesHome() { return this.cfg.hermesHome || hermesHomeOf(); } // P298
+  // 음성 엔진: 설치 상태 + 엔진 상태(설정 › 음성, 휴대폰 마이크 안내)
+  async voiceStatus() { return { ...(await this.voiceInstall.status()), engine: this.voiceEngine.status(), fix: await this.voiceFixStatus() }; }
+  // 다듬기 상태(창·휴대폰): 켬, 키가 있는지(값은 없다), 모델
+  async voiceFixStatus() { const f = this.voiceFixer; if (!f) return null; let usage = null; try { usage = this.voiceFixUsage.view(); } catch {} return { enabled: f.on(), key: await f.hasKey(), model: f.model, usage }; }
+  // 다듬기 문맥(voice-fix.mjs contextText가 우선순위대로 자른다):
+  //   names: 설정 › 음성의 맞는 이름(voiceTerms), board: 판 고정 어휘(하네스 종류·런처·모델 이름), 받는 세션(창이 voice.start에 실은 sessionId·이름)의
+  //   이름·워크스페이스·폴더와 최근 지시·답에서 뽑은 용어, others: 판의 다른 세션·워크스페이스 이름. 이름만 넣고 비밀·경로·대화 전문은 넣지 않는다.
+  //   판 어휘와 다른 세션 이름은 짧게(VOICE_VOCAB_TTL_MS) 캐시한다. 받는 세션을 모르면 그 칸만 빈다
+  voiceFixContext(hint) {
+    const set = this.features && this.features.settings ? this.features.settings.get() : {};
+    const names = parseNames(set.voiceTerms);
+    const vocab = this.voiceVocab();
+    let s = hint && hint.sessionId ? this.sessions.get(hint.sessionId) : null;
+    if (!s && hint) for (const n of hint.names || []) { for (const x of this.sessions.values()) if (x.name === n) { s = x; break; } if (s) break; }
+    const base = { names, board: vocab.board, others: vocab.others };
+    if (!s) return base;
+    let ws = null; try { ws = s.workspaceKey ? this.store.getWorkspace(s.workspaceKey) : null; } catch {}
+    const rt = s.rt || {};
+    const folder = s.cwd ? path.basename(String(s.cwd)) : null;
+    return { ...base, session: s.name || null, workspace: (ws && ws.name) || null, folder, terms: extractTerms([s.name, ws && ws.name, folder, rt.lastPrompt, rt.lastAnswer], 40) };
+  }
+  // 판 어휘 캐시: { at, board, others }. 세션 이름은 최근 손댄 순
+  voiceVocab() {
+    const c = this._voiceVocab;
+    if (c && Date.now() - c.at < VOICE_VOCAB_TTL_MS) return c;
+    let launchers = []; try { launchers = this.features && this.features.launchers ? this.features.launchers.data().items : []; } catch {}
+    const ss = [...this.sessions.values()].sort((a, b) => (b.touchedAt || b.createdAt || 0) - (a.touchedAt || a.createdAt || 0));
+    const kinds = [...launchers.map((l) => l.harness), ...ss.map((x) => x.kind)].filter(Boolean);
+    const board = boardVocab({ harnesses: HARNESSES, launchers, kinds });
+    let wss = []; try { wss = this.store.workspaces(); } catch {}
+    // 다른 세션·워크스페이스는 최근 것 몇 개만(목록이 길면 흔한 용어 고침이 준다: voice-fix.mjs boardVocab 주석)
+    const others = [...wss.map((w) => w.name), ...ss.map((x) => x.name)].filter((n) => n && String(n).length <= 60).slice(0, VOICE_OTHERS_MAX);
+    return (this._voiceVocab = { at: Date.now(), board, others });
+  }
+  voiceStatusChanged() {
+    clearTimeout(this.voiceStatusTimer);
+    this.voiceStatusTimer = setTimeout(async () => { try { this.api.broadcast('voice.engine', await this.voiceStatus()); } catch {} }, 100);
+  }
   harnessDir() { return path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'); } // P115·P298: 하네스 파일 폴더(감싸개 포함)
 
   onTermDisconnected(which = null) {
@@ -1745,13 +1969,15 @@ export class Backend {
     const panes = new Set(snap.panes.map((p) => p.paneId));
     const report = [];
     const recovering = [];
-    const restoring = [], hookless = [], harnessed = []; // P7(J1): 터미널 서버가 잃은 셸·판에 올린 claude, 돌아오지 않은 hook 없는 에이전트. P115: 판이 이어 갈 하네스 세션
+    const restoring = [], hookless = [], harnessed = [], remoteGone = []; // P455: 원격 hc가 다시 떠 잃은 패널 // P7(J1): 터미널 서버가 잃은 셸·판에 올린 claude, 돌아오지 않은 hook 없는 에이전트. P115: 판이 이어 갈 하네스 세션
     for (const s of [...this.sessions.values()]) {
       if (!s.paneId) continue;
       const wasStopped = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped'); // P115: 아래 applyAgentDetected가 지우기 전에
       // 판이 이어 가는 것은 판이 띄운 Claude Code 세션이다(판에 올린 셸·claude·하네스는 아래 restoring·hookless·harnessed)
       const stoppedByServer = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped') && this.hooked(s);
       if (stoppedByServer && why === 'terminal connected') recovering.push(s);
+      if (!panes.has(s.paneId) && this.adapter.paneOffline && this.adapter.paneOffline(s.paneId)) { report.push({ name: s.name, result: 'machine offline' }); continue; } // P447: 닿지 않는 원격 기계의 세션은 닫지 않는다(다시 붙으면 다시 맞춘다)
+      if (!panes.has(s.paneId) && machineOf(s) && this.harnessResumable(s) && !this.killing.has(s.sessionId)) { report.push({ name: s.name, result: 'pane gone on machine, reopening' }); remoteGone.push(s); continue; } // P455: 기계는 닿는데 원격 hc가 패널을 잃었다(다시 뜸) → 같은 대화로 다시 연다
       if (!panes.has(s.paneId)) {
         // 서버가 꺼지면 패널째로 잃는다(hc: 터미널이 코어와 함께 끝난다). 판이 띄운 세션이면 되살린다.
         if (stoppedByServer) { report.push({ name: s.name, result: 'pane gone, recreating' }); continue; }
@@ -1810,6 +2036,7 @@ export class Backend {
     if (restoring.length) jobs.push(this.recall.restoreGone(restoring).catch((e) => this.log('restore error', e.stack)));
     if (hookless.length) jobs.push(this.recall.recoverHookless(hookless).catch((e) => this.log('recover hookless error', e.stack)));
     if (harnessed.length) jobs.push(this.recall.recoverHarness(harnessed).catch((e) => this.log('recover harness error', e.stack))); // P115
+    if (remoteGone.length) jobs.push(restoreRemote(this, remoteGone).catch((e) => this.log('restore remote error', e.stack))); // P455
     this.recoveryDone = Promise.all(jobs); // P129: 옛 판 옮기기가 되살리기를 다 기다린 뒤 시작한다
     return report;
   }
@@ -1859,7 +2086,19 @@ export class Backend {
     // P298: Hermes TUI도 판이 붙여 넣고 입력 칸에 다 보인 뒤 Enter를 친다(Hermes는 7501이 없어 hc terminal.send의 턴 시작 기다림이 맞지 않다)
     const hermes = s.kind === 'hermes' && typeof this.adapter.pastePrompt === 'function' && String(text || '').length > 0;
     const paste = hermes || (s.kind === 'codex' && typeof this.adapter.pastePrompt === 'function' && codexPasteWanted(text) && !(s.rt && this.hooked(s)));
-    const send = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : this.adapter.prompt(target, text));
+    // K12: 창 없이 blocked로 끝난 AGY. hc는 막힌 프로그램에 force 없이는 글을 넣지 않으므로, 보내기 직전 화면을 다시 보고 창이 없을 때만 force로 넣는다
+    let force = false;
+    if (s.kind === 'agy' && s.rt.agyRest && s.rt.term.status === 'blocked') {
+      const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null);
+      if (scr == null || !agyRestingBlocked(scr)) {
+        s.rt.agyRest = null;
+        this.store.addEvent(s.sessionId, 'agy_rest_off', { why: scr == null ? 'unread' : 'dialog' });
+        this.broadcastSession(s, { cause: 'screen:agy_dialog' });
+        throw Object.assign(new Error(`${s.agentName} shows a dialog (answer it in the terminal)`), { code: 'agent_blocked' });
+      }
+      force = true;
+    }
+    const send = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : force ? this.adapter.prompt(target, text, { force: true }) : this.adapter.prompt(target, text));
     try { return await send(s.agentName); }
     catch (e) {
       if (e.code !== 'agent_not_found' || !s.paneId || s.agentName === s.paneId) throw e;
@@ -1893,7 +2132,7 @@ export class Backend {
     const rc = resumeCwdOf(s);
     if (rc.gone) return this.recoverGone(s, plan, rc);
     if (plan === 'recreate_resume' || plan === 'recreate_fresh') {
-      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: rc.cwd, label: s.name }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
+      const ws = await this.withNewPane(() => this.adapter.createWorkspace({ cwd: rc.cwd, label: s.name, ...paneKeysOpt(s) }), (r) => this.setPane(s, r.paneId, r.workspaceId, 'workspace recreated'));
       steps.push(`workspace ${ws.workspaceId} recreated`);
     }
     if (plan === 'restart_with_settings') {
@@ -1957,6 +2196,8 @@ export class Backend {
     if (s.settingsPath) try { fs.rmSync(s.settingsPath, { force: true }); } catch {} // 판이 세션을 닫을 때 설정 파일을 지운다(B3)
     try { fs.rmSync(tokenFileOf(this.cfg.sessionsDir, s.sessionId), { force: true }); } catch {} // P115: 세션 토큰 파일
     try { removeWrapperDir(path.join(this.cfg.dataDir || this.cfg.sessionsDir || '.', 'harness'), s.kind, s.sessionId); } catch {} // P298: 세션별 atrium 감싸개 폴더
+    { const mn = machineOf(s); if (mn && this.machines && this.machines.removeToken) this.machines.removeToken(mn, s.sessionId).then((ok) => this.log(`remote token for ${s.name} on ${mn} ${ok ? 'removed' : 'not removed'}`)).catch(() => {}); } // P450: 원격 세션 토큰 파일(원격 판 폴더 sessions/<ID>.token)
+    if (this.remoteWt) try { fs.rmSync(this.remoteWt.stageDir(s), { recursive: true, force: true }); } catch {} // P450: 원격 기록 사본(기록은 이미 .atrium/records로 옮겼다)
     // 이 세션이 낀 연결은 판에서 뺀다(기록은 남는다)
     for (const l of this.store.links()) if (l.from === s.sessionId || l.to === s.sessionId) { this.store.updateLink(l.linkId, { removedAt: Date.now() }); this.api.broadcast('link.removed', { linkId: l.linkId, reason: 'session closed' }); }
     const closedAt = Date.now();
@@ -1991,6 +2232,7 @@ export class Backend {
   async spawn(p) {
     const sdkPlan = p.launcher || p.launcherDef ? spawnPlanOf(this, p) : null;
     if (sdkPlan && sdkPlan.sdk) return this.spawnSdk(p, sdkPlan); // P363: SDK 세션은 터미널 없이
+    if (p.machine) return this.spawnOnMachine(p); // P447: 원격 기계(AGY만, cwd는 posix 그대로)
     this.requireTerminal();
     const cwd = path.resolve(String(p.cwd || ''));
     if (!p.cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw keyed(apiError('bad_request', `폴더를 찾을 수 없습니다: ${p.cwd}`), 'noFolder', { path: p.cwd });
@@ -2085,8 +2327,9 @@ export class Backend {
       if (shell) rt.phase = 'running';
       if (claude && p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 갈라 온 대화(계보 선, 대화 기록이 생기기 전 다시 띄울 때)
       let s;
-      const hw = await this.withNewPane(() => this.adapter.createWorkspace({ cwd, label: name }), (r) => {
-        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang() }; // P296: orch. P416: 띄울 때의 판 언어
+      const injectKeys = plan.keys && plan.keys.length ? [...plan.keys] : null; // P444: 런처가 고른 넣을 키 이름(셸·명령 세션은 패널이, 에이전트는 startAgent가 넣는다)
+      const hw = await this.withNewPane(() => this.adapter.createWorkspace({ cwd, label: name, ...((shell || command) && injectKeys ? { keys: injectKeys } : {}) }), (r) => {
+        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang(), injectKeys }; // P444: injectKeys. P296: orch. P416: 띄울 때의 판 언어
         this.store.insertSession({ ...s, runtime: rt });
         this.sessions.set(sessionId, s);
         if (p.branch) this.branch.noteChild(sessionId, p.branch); // P8: atrium child로 만든 하위 세션
@@ -2100,7 +2343,7 @@ export class Backend {
       // P78: claude -w가 워크트리를 만드는 대로 상자를 세운다(10초 주기를 기다리지 않는다)
       if (p.branch && p.branch.worktree && this.worktrees) for (const ms of [3000, 8000]) { const t = setTimeout(() => this.worktrees.kick('worktree spawn'), ms); if (t.unref) t.unref(); }
       settleRegions(this, 'spawn');
-      this.store.addEvent(sessionId, 'spawn', { name, kind, cwd: slash(cwd), workspace: ws.key, trust, args, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(env ? { env } : {}), ...(extraArgs.length ? { extraArgs } : {}), ...(startCommand ? { startCommand } : {}), ...(harnessPlan ? { harness: harnessPlan } : {}), ...(orch ? { orch } : {}), ...(flavor || command ? { flavor, command: command || null } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}) });
+      this.store.addEvent(sessionId, 'spawn', { name, kind, cwd: slash(cwd), workspace: ws.key, trust, args, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(env ? { env } : {}), ...(extraArgs.length ? { extraArgs } : {}), ...(startCommand ? { startCommand } : {}), ...(harnessPlan ? { harness: harnessPlan } : {}), ...(orch ? { orch } : {}), ...(flavor || command ? { flavor, command: command || null } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), ...(injectKeys ? { keys: injectKeys } : {}) }); // P444: 키는 이름만
       await this.adapter.refreshSubscription();
       this.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
       this.broadcastSession(s, { cause: 'spawn' });
@@ -2118,7 +2361,7 @@ export class Backend {
 
       const shellReady = await this.adapter.waitShellReady(hw.paneId);
       let st = { agent: null, argv: [kind, ...args] };
-      try { st = harness ? await this.startHarness(s, { name }) : await this.adapter.startAgent({ name, paneId: hw.paneId, args, kind, ...(startCommand ? { command: startWords(startCommand) } : {}) }); }
+      try { st = harness ? await this.startHarness(s, { name }) : await this.adapter.startAgent({ name, paneId: hw.paneId, args, kind, ...(startCommand ? { command: startWords(startCommand) } : {}), ...keysOpt(s) }); }
       catch (e) {
         if (e.code === 'agent_not_detected') { this.store.addEvent(sessionId, 'start_command_failed', { startCommand, argv: e.argv || null }); throw keyed(apiError('start_command_failed', `실행 명령(${startCommand || kind})으로 ${kind}가 뜨지 않았습니다. 세션 창의 터미널에서 오류를 확인하세요.`), 'launcherStart.failed', { cmd: startCommand || kind, kind }); } // P97
         if (e.code !== 'agent_not_ready') throw e; this.store.addEvent(sessionId, 'agent_not_ready', { kind });
@@ -2127,6 +2370,25 @@ export class Backend {
       if (firstPrompt) this.queue.enqueue(sessionId, firstPrompt, { origin: { kind: 'human' } }); // P182: 출처(사람이 띄우며 준 첫 요청)
       this.log(`spawned ${name} ${kind} ${sessionId} pane=${hw.paneId} ws=${ws.key} shellReady=${shellReady} trust=${JSON.stringify(trust)}`);
       return { ...out, argv: st.argv };
+    } finally { pending.delete(name); }
+  }
+  // P447: 원격 기계에 띄우기(remote/board.mjs spawnRemote). 이름 고르기·예약은 이 PC 세션과 같다
+  async spawnOnMachine(p) {
+    this.requireTerminal();
+    // k11: 종류·런처를 주지 않으면 AGY(atrium child --machine과 같다). 사람 명령(atrium spawn --machine, via 'cli')은 child --machine과 같은 검사·판 언어 오류(P453)
+    if (!p.kind && !p.launcher && !p.launcherDef) p = { ...p, kind: 'agy' };
+    if (p.via === 'cli' && this.branch) this.branch.humanMachineGate(String(p.machine), p.cwd, boardLangOfBackend(this));
+    const plan = spawnPlanOf(this, p);
+    const pending = this.spawningNames || (this.spawningNames = new Set());
+    const taken = takenNames(this.sessions.values(), pending);
+    let name = p.name;
+    if (!name) { let i = 1; while (taken.has(`s${i}`)) i++; name = `s${i}`; }
+    if (!NAME_RE.test(name) || name === 'all') throw textError('bad_request', 'board.nameBad', { name });
+    if (taken.has(name)) throw keyed(apiError('name_taken', `name already taken: ${name}`), 'nameTaken', { name });
+    pending.add(name);
+    try {
+      if (p.permissionMode && !PERMISSION_MODES.has(p.permissionMode)) throw apiError('bad_request', `permission mode: ${p.permissionMode}`);
+      return await spawnRemote(this, p, { plan, name, kind: plan.kind, placeSpawn, settleRegions, newRuntime });
     } finally { pending.delete(name); }
   }
   // P363: SDK 세션 띄우기. 터미널 패널 없이 세션을 판에 올리고, 프로세스(claude -p)는 첫 글을 보낼 때 뜬다(SdkHost.send).
@@ -2156,7 +2418,7 @@ export class Backend {
       const rt = newRuntime({ kind: 'claude', hooked: true });
       rt.phase = 'running'; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false;
       if (p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 첫 프로세스가 원래 대화를 갈라 연다(SdkHost.planOf)
-      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang() }; // P416: 띄울 때의 판 언어
+      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang(), injectKeys: plan.keys && plan.keys.length ? [...plan.keys] : null }; // P444: 넣을 키 이름. P416: 띄울 때의 판 언어
       this.store.insertSession({ ...s, runtime: rt });
       this.sessions.set(sessionId, s);
       if (p.branch) this.branch.noteChild(sessionId, p.branch);
@@ -2164,7 +2426,7 @@ export class Backend {
       const area = this.worktrees ? this.worktrees.areaOf(ws.key, cwd) : '';
       const place = placeSpawn(this, s, { branch: p.branch || null, worktree: p.worktree || null, area });
       settleRegions(this, 'spawn');
-      this.store.addEvent(sessionId, 'spawn', { name, kind: 'claude', sdk: true, cwd: slash(cwd), workspace: ws.key, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), model, effort, ...(extraArgs.length ? { extraArgs } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}) });
+      this.store.addEvent(sessionId, 'spawn', { name, kind: 'claude', sdk: true, cwd: slash(cwd), workspace: ws.key, ...(plan.launcher ? { launcher: plan.launcher } : {}), ...(rt.forkFrom ? { forkFrom: rt.forkFrom } : {}), model, effort, ...(extraArgs.length ? { extraArgs } : {}), ...(s.injectKeys ? { keys: s.injectKeys } : {}), ...(p.branch ? { parent: p.parentSessionId, worktree: p.worktree || null, place: place ? 'tree' : 'slot' } : {}) });
       this.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
       this.broadcastSession(s, { cause: 'spawn' });
       this.probeGit(s, cwd);
@@ -2354,8 +2616,8 @@ export class Backend {
         else await this.adapter.sendText(s.paneId, st.text);
       }
       // 판에서 답한 기록은 판이 보낸 키로 남긴다(A1 거부 기록)
-      this.touch(s);
-      const rec = { by: 'board', kind: ask.kind, tool: ask.tool, toolUseId: ask.toolUseId, choice: p.choice ?? null, picks: p.picks ?? null, label: plan.label, steps: plan.steps.map((x) => (x.keys ? x.keys.join('+') : `text(${x.text.length})`)) };
+      if (p.by !== 'entry') this.touch(s); // 바깥 입구의 답은 사람 손댐이 아니다
+      const rec = { by: p.by === 'entry' ? 'entry' : 'board', ...(p.by === 'entry' && p.via ? { via: String(p.via) } : {}), kind: ask.kind, tool: ask.tool, toolUseId: ask.toolUseId, choice: p.choice ?? null, picks: p.picks ?? null, label: plan.label, steps: plan.steps.map((x) => (x.keys ? x.keys.join('+') : `text(${x.text.length})`)) }; // 바깥 입구가 답했으면 by entry + 입구 이름
       this.store.addEvent(s.sessionId, 'answer', rec);
       this.api.broadcast('session.answer', { sessionId: s.sessionId, name: s.name, ...rec });
       return { sent: true, label: plan.label, steps: rec.steps };
@@ -2711,7 +2973,7 @@ export class Backend {
 
   // ---------- F4: 세션 폴더의 git(워크트리) ----------
   probeGit(s, cwd) {
-    if (!cwd) return;
+    if (!cwd || machineOf(s)) return; // P447: 원격 폴더는 이 PC에서 git으로 보지 않는다
     const seq = (s._gitSeq = (s._gitSeq || 0) + 1);
     gitProbe(cwd).then((g) => {
       if (seq !== s._gitSeq || !this.sessions.has(s.sessionId)) return;
@@ -2724,7 +2986,7 @@ export class Backend {
       if (changed && this.worktrees) this.worktrees.kick('git'); // P27: 워크트리로 들어갔거나 새 워크트리가 생겼을 수 있다
     }).catch(() => {});
   }
-  // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·merger 판정이 쓴다)
+  // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·착지 판정이 쓴다)
   noteHome(s, cwd) {
     return gitProbe(cwd).then((g) => {
       if (!this.sessions.has(s.sessionId)) return;
@@ -2769,9 +3031,9 @@ export class Backend {
 
   async get(p) {
     const s = this.resolve(p.session);
-    const out = { ...this.summary(s), ask: s.rt.pendingAsk ? this.askView(s, { ...s.rt.pendingAsk }) : null, lastPrompt: promptTask(s.rt.lastPrompt), lastAnswer: s.rt.lastAnswer, lastAskResolved: s.rt.lastAskResolved, settingsPath: s.settingsPath, resumeArgv: s.resumeArgv, transcriptPath: s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), git: s.git || null };
+    const out = { ...this.summary(s), ask: s.rt.pendingAsk ? this.askView(s, { ...s.rt.pendingAsk }) : null, lastPrompt: promptTask(s.rt.lastPrompt), lastAnswer: s.rt.lastAnswer, lastAskResolved: s.rt.lastAskResolved, settingsPath: s.settingsPath, resumeArgv: s.resumeArgv, transcriptPath: machineOf(s) ? null : s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), git: s.git || null }; // P447: 원격은 이 PC 대화 기록이 없다
     if (p.screen !== false && s.rt.term.present !== undefined) { try { out.screenTail = tailLines(await this.adapter.readScreen(s.paneId, { source: 'visible' }), p.lines || 12); } catch { out.screenTail = null; } }
-    if (!out.git) out.git = s.git = await gitProbe(s.rt.cwd || s.cwd);
+    if (!out.git && !machineOf(s)) out.git = s.git = await gitProbe(s.rt.cwd || s.cwd); // P447: 원격 폴더는 이 PC git으로 보지 않는다
     out.deliveries = this.store.deliveries({ sessionId: s.sessionId, limit: 10 }).map((d) => ({ ...d, text: clip(d.text, 80) }));
     out.lastActivityAt = s.rt.lastActivityAt;
     return out;
@@ -2786,14 +3048,14 @@ export class Backend {
       'terminal.start': () => this.terminalControl('start', true),
       'terminal.restart': (p) => this.terminalControl('restart', p.confirm),
       'session.spawn': (p) => this.spawn(p),
+      ...machineHandlers(this), // P447: machines.list·test·add·remove·upgrade·reconnect
       'session.list': () => [...this.sessions.values()].map((s) => this.summary(s)),
       'session.get': (p) => this.get(p),
       'session.send': (p) => this.send(p),
       ...phoneHandlers(this), // P353: phone.subscribe·phone.session·phone.history·phone.close·phone.spawnInfo
       ...docHandlers(this), // P257: docs.status·docs.enable·docs.disable
-      ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage
+      ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage. k2: know.route(--for)
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
-      ...mergerHandlers(this), // P267: 합치기 merger(창 쪽 계약: merger.status, merger.asks, merger.answer)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)
       'session.rename': (p) => renameSession(this, p), // P66: 판의 이름 바꾸기(name, clear, by: human|cli)
       'delivery.cancel': (p) => this.queue.cancelWait(p.deliveryId), // P106: 막혀 다시 보내는 중(sending)인 전달도 취소한다
@@ -2806,13 +3068,13 @@ export class Backend {
       'delivery.reorder': (p) => this.queue.reorder(p.ids),
       // P106: active면 아직 끝나지 않은 전달 모두(창이 다시 열려도 막힌 전달을 보이고 취소할 수 있게)
       'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })),
-      'session.kill': (p) => this.kill(p),
+      'session.kill': (p) => this.kill({ ...p, session: p.session ?? p.sessionId }), // 정본 6절의 sessionId도 받는다(코드는 session만 받았다)
       'session.sdkStop': (p) => this.stopSdkTurn(p), // P363: SDK 세션 멈추기(프로세스 끊기)
-      'session.answer': (p) => this.answer(p),
+      'session.answer': (p) => this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }), // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
       'session.keys': (p, c) => this.sendKeysTo(p, c), // P104: 휴대폰 키 줄(원격 기기도 부른다)
       'session.markSeen': (p) => { const s = this.resolve(p.session); s.seenAt = Date.now(); this.store.updateSession(s.sessionId, { seenAt: s.seenAt }); this.touch(s); this.broadcastSession(s); return { seenAt: s.seenAt }; },
       'inbox.list': () => this.inbox(),
-      'session.messages': (p) => { const s = this.resolve(p.session); return readMessages(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), { afterSeq: p.afterSeq ?? -1, limit: p.limit || 200 }); },
+      'session.messages': (p) => { const s = this.resolve(p.session ?? p.sessionId); /* 정본의 sessionId도 받는다 */ return readMessages(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), { afterSeq: p.afterSeq ?? -1, limit: p.limit || 200 }); },
       'session.events': (p) => this.store.events({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, since: p.since || 0, limit: p.limit || 200 }),
       'terminal.snapshot': async (p) => { const s = this.resolve(p.session); return { sessionId: s.sessionId, format: p.format || 'ansi', text: await this.adapter.readScreen(s.paneId, { source: 'visible', format: p.format || 'ansi' }) }; },
       // P42: 셸 노드의 지난 출력(터미널 기록, 화면 너비로 감긴 줄, ANSI). 창이 xterm scrollback에 넣어 판 안에서 올려 보고 고른다

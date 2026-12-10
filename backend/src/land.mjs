@@ -1,0 +1,347 @@
+// k16: 워커 착지(2026-12-09 사용자 결정). 브랜치를 만든 워커가 스스로 합친다:
+//   최신 대상 브랜치를 자기 브랜치에 합치고(git merge), 시험하고, atrium land로 대상 브랜치에 ff-only로 올리고, atrium done ok로 닫는다.
+// 2026-12-10: 병합 봇(merger.mjs)을 걷어 합치기 길은 이것 하나다. 판정(planFor)과 하위 닫기(closeChild)는 merger.mjs에서 여기로 옮겼다(공용 판정은 land-plan.mjs).
+// 판 쪽 일(이 파일):
+//   - planFor: 그 세션의 워크트리·브랜치·대상·대상을 쥔 체크아웃을 git으로 읽어 착지할 것이 있는지 본다(land-plan.mjs landVerdict).
+//   - plan: atrium land가 물으면 착지할 브랜치·대상·대상을 쥔 체크아웃·push를 알려 준다. git 일은 CLI(land-git.mjs)가 그 셸에서 한다.
+//     일 단위가 없는 세션(사람이 띄운 워크트리 세션 등)도 착지할 수 있다(착지는 이벤트로만 남는다).
+//   - landed: CLI가 착지한 뒤 판이 git으로 대상이 끝 커밋을 품는지 보고 일 meta.landed에 남긴다(정본 줄도 그때 센다).
+//   - doneCheck: 워커 착지 저장소의 브랜치 워커가 done ok를 치면 품었는지 본다. 품었으면 닫고(턴 끝) 보관하고 워크트리를 지우며 부모에게 "착지함" 줄,
+//     아니면 거절(not_landed, 종료 코드 1). --review로 맡은 일과 원격 워커는 착지하지 않고 부모에게 "착지 대기" 줄(meta.landWait): 부모가 atrium land <워커>.
+//   - 닫은 뒤 치우기: 워커 프로세스가 닫히고, 작업 트리가 깨끗하고, 브랜치가 대상에 들어갔을 때만 git worktree remove와 branch -D(끝 커밋이 대상의 조상임을 판이 확인한 뒤. -d는 upstream을 보아 거절한다. 판의 git 쓰기 예외 셋째, BRIEF).
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dropLinks, removeLeftover, markGoneWorktree } from './wt-leftovers.mjs';
+import { isAncestor, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
+import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
+import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
+import { sessionMachine } from './remote/machines.mjs';
+import { shownName, findSession } from './session-label.mjs';
+import { DEFAULT_LANG, boardLangOf, sessionLangOf } from './lang.mjs';
+import { makeT } from './texts/index.mjs';
+import { TEXTS } from './texts/land.mjs';
+const t = makeT(TEXTS, 'land');
+
+function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
+const slash = (p) => (p ? String(p).split('\\').join('/') : p);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dirExists = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+function gitRun(cwd, args, timeout = 60_000) {
+  return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: String(out || '').trim(), err: String(errOut || (err && err.message) || '').trim() })));
+}
+// 워크트리의 진행 메모(.atrium/progress/*.md, git 밖)를 지우기 전에 주 체크아웃 .atrium/progress/로 옮겨 둔다(같은 이름이 있으면 두지 않는다)
+export function keepMemos(worktree, root) {
+  try {
+    const from = path.join(worktree, '.atrium', 'progress'); if (!fs.existsSync(from)) return 0;
+    const to = path.join(root, '.atrium', 'progress'); let n = 0;
+    for (const f of fs.readdirSync(from)) { if (!f.endsWith('.md')) continue; const d = path.join(to, f); if (fs.existsSync(d)) continue; fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(path.join(from, f), d); n++; }
+    return n;
+  } catch { return 0; }
+}
+export const CLEAN_TRIES = 5; // 워크트리 지우기를 해 보는 수(Windows에서 닫힌 프로세스의 잠금이 풀리기를 기다린다)
+
+export class Lander {
+  // b: 백엔드(sessions, store, remoteWt, queue, kill, sleeper, api, log). units: WorkUnits
+  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300 } = {}) {
+    this.b = b; this.units = units; this.cleanDelayMs = cleanDelayMs; this.closeDelayMs = closeDelayMs;
+    this.pendingClose = new Map(); // 세션 ID → 치우기 일({ root, worktree, branch, target, holder, remote }). 턴이 끝나면 닫고 치운다
+    this.closing = new Set();
+    this.commonDirs = new Map(); // 워크스페이스 뿌리 → git 공통 폴더
+  }
+  store() { return this.b.store; }
+  log(m) { if (this.b.log) this.b.log(m); }
+  boardLang() { try { return boardLangOf(this.b.features && this.b.features.settings ? this.b.features.settings.get() : {}); } catch { return DEFAULT_LANG; } }
+  langOf(x) { const s = typeof x === 'string' ? this.b.sessions.get(x) : x; return sessionLangOf(s || null, this.boardLang()); }
+  nameOf(id) { return this.units.nameOf(id); }
+  wsRoot(ws) { const w = this.store().getWorkspace ? this.store().getWorkspace(ws) : null; return w && w.root ? w.root : null; }
+  // merge.json 읽기(걷은 병합 봇 칸은 판 로그에 한 줄)
+  config(root) { const r = readMergeConfig(root, { lang: this.boardLang() }); logIgnored(root, r, (m) => this.log(m)); return r; }
+
+  // ---------- 판정 ----------
+  async repoCommonDir(root) {
+    if (this.commonDirs.has(root)) return this.commonDirs.get(root);
+    const p = await branchProbe(root).catch(() => null);
+    const c = p ? p.commonDir : null;
+    if (c) this.commonDirs.set(root, c);
+    return c;
+  }
+  // 그 세션의 저장소 → { cfg(readMergeConfig 결과), root } | null(판정할 저장소가 없다). 원격 워크트리 하위는 판이 받아 둔 착지 워크트리의 저장소
+  landInfo(child) {
+    if (!child) return null;
+    const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null;
+    if (!rw && sessionMachine(child)) return null;
+    const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    if (!root) return null;
+    return { cfg: this.config(root), root };
+  }
+  // 대상 브랜치: merge.json target, 맡긴 세션 작업 트리의 브랜치, 워크스페이스 뿌리의 브랜치 순
+  //   P321: 사람이 맡긴 일(from = 그 세션 자신)은 리포의 브랜치
+  async targetOf(root, unit, cfg) {
+    const parent = unit && unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null;
+    return cfg.config.target || (parent && parent.cwd ? await branchOf(parent.cwd).catch(() => null) : null) || (await branchOf(root).catch(() => null));
+  }
+  // → null(판정할 저장소 없음) | { route, why, unitId, ws, root, target, probe, cfg, holder?, remote?, homeNote? }
+  async planFor(child, unit, opts = {}) {
+    if (!child || !unit) return null;
+    const rw = this.b.remoteWt ? this.b.remoteWt.landingOf(child) : null; // P450: 원격 워크트리 하위는 판이 이 PC로 받아 둔 착지 워크트리로 판정한다
+    if (!rw && sessionMachine(child)) return null; // P454: 착지한 원격 워크트리가 아닌 원격 하위는 상관없다(원격 posix 폴더로 이 PC git을 재지 않는다)
+    const ws = rw ? rw.ws : child.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    if (!root) return null;
+    const cfg = opts.cfg && opts.root === root ? opts.cfg : this.config(root);
+    const target = await this.targetOf(root, unit, cfg);
+    const cwd = rw ? rw.dir : workCwd(child);
+    // P412: 지금 폴더가 워크트리가 아니라 판이 아는 제 워크트리로 판정한다. 그 폴더가 지워졌으면 까닭(worktree_gone)과 한 줄을 붙인다
+    const home = !rw && child.rt && child.rt.home && awayFromHome(child) && cwd === child.rt.home.path ? child.rt.home : null;
+    const childName = shownName(child) || child.name;
+    if (home) {
+      const gone = !dirExists(home.path);
+      this.store().addEvent(child.sessionId, 'land_home', { unitId: unit.id, path: home.path, branch: home.branch || null, gone, now: (child.git && child.git.cwd) || (child.rt && child.rt.cwd) || null });
+      this.log('land plan @' + childName + ' by home worktree ' + home.path + (gone ? ' (gone)' : ''));
+      if (gone) return { route: false, why: 'worktree_gone', unitId: unit.id, ws, root, target, probe: null, cfg, homeNote: homeNoteOf(child, childName, { gone: true, lang: this.langOf(unit.from) }) };
+    }
+    const parent = unit.from !== unit.to ? this.b.sessions.get(unit.from) || null : null;
+    const pcwd = workCwd(parent); // P320: 부모의 작업 트리 뿌리(같으면 같은 워크트리 보조 하위)
+    const [probe, repoCommonDir, parentRoot] = await Promise.all([cwd ? branchProbe(cwd, target).catch(() => null) : null, this.repoCommonDir(root), pcwd ? worktreeRootOf(pcwd).catch(() => null) : null]);
+    const v = landVerdict({ probe, repoCommonDir, target, parentRoot });
+    const out = { ...v, unitId: unit.id, ws, root, target, probe, cfg, ...(rw ? { remote: rw.remote } : {}), ...(home ? { homeNote: homeNoteOf(child, childName, { lang: this.langOf(unit.from) }) } : {}) };
+    if (!v.route) return out;
+    const list = await worktreeList(root).catch(() => null);
+    const h = list ? list.find((w) => w.branch === target) : null;
+    return { ...out, holder: h ? h.path : null };
+  }
+  // 하위 일 머리 셋째 줄 끝 한 마디: 브랜치(워크트리)에서 일하는 하위면 착지 순서. unit = 그 일(--review면 meta.landReview)
+  childTail(t0, unit = null) {
+    if (!t0) return null;
+    const info = this.units.branch && this.units.branch.info ? this.units.branch.info.get(t0.sessionId) : null;
+    const remote = !!(this.b.remoteWt && this.b.remoteWt.isRemoteWt && this.b.remoteWt.isRemoteWt(t0));
+    const wt = (t0.git && t0.git.isWorktree) || (info && info.worktree) || remote;
+    if (!wt) return null;
+    const rec = remote && this.b.remoteWt.recOf ? this.b.remoteWt.recOf(t0) : null;
+    const ws = rec && rec.ws ? rec.ws : t0.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
+    const r = root ? this.config(root) : null;
+    const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
+    return t(this.langOf(t0), 'child.landTail', { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote });
+  }
+  // 하위를 닫고 보관한다(부모에게 닫힘 알림을 보내지 않는다) → kill 결과 | null
+  async closeChild(sid) {
+    const b = this.b; const br = this.units.branch;
+    if (b.sleeper && b.sleeper.going && b.sleeper.going.has(sid)) await b.sleeper.going.get(sid).catch(() => {});
+    const s = b.sessions.get(sid);
+    if (!s) return null;
+    if (br && br.byParentKill) br.byParentKill.add(sid);
+    try {
+      const r = await b.kill({ session: sid, confirm: true, after: 'archive' });
+      this.store().addEvent(sid, 'land_closed', { archived: !!(r && r.after && r.after.archived) });
+      this.log('land closed child ' + s.name);
+      return r;
+    } catch (e) { if (br && br.byParentKill) br.byParentKill.delete(sid); this.log('land close child ' + s.name + ' failed: ' + (e.code || e.message)); return null; }
+  }
+
+  // ---------- 걷은 병합 봇의 옛 기록(판이 뜰 때 한 번) ----------
+  // 열린 채 남은 옛 합치기·고칠 것·치우기 일(origin merge, merge_fix)을 조용히 닫고(취소, 까닭 meta.retired) 병합 봇 판 기록(meta)을 지운다.
+  //   닫힌 일 줄과 merger 세션 줄은 기록으로 둔다(일 목록·레인 보기는 옛 상태를 그대로 읽는다)
+  retireOldMerges() {
+    const st = this.store(); const now = Date.now(); let n = 0;
+    const open = [...(st.openMergeUnits ? st.openMergeUnits() : []), ...(st.openMergeFixUnits ? st.openMergeFixUnits() : [])];
+    for (const u of open) {
+      try {
+        for (const tr of st.triesOfUnit(u.id)) if (!tr.endedAt) st.updateTry(tr.id, { endedAt: now, stopReason: 'retired' });
+        st.updateUnit(u.id, { status: 'cancelled', closedAt: now, meta: { ...(u.meta || {}), retired: 'merge bot removed: landing is atrium land' } });
+        st.addEvent(u.to || null, 'merge_retired', { unitId: u.id, origin: u.origin });
+        n++;
+      } catch (e) { this.log('retire merge unit ' + u.id + ' ' + e.message); }
+    }
+    for (const k of ['mergers', 'mergerAnswers', 'mergerAsks', 'mergerProblem']) try { if (st.getMeta(k) != null) st.deleteMeta(k); } catch {}
+    if (n) this.log('merge bot removed: closed ' + n + ' open merge task(s) left from the old board (landing is atrium land)');
+    return n;
+  }
+
+  // ---------- done ok(work-units doneVerb) ----------
+  // → null(상관없음: 부모에게 그대로) | { state: 'landed' | 'wait', lines, canon, ... }. 거절이면 던진다(not_landed)
+  //   k17(M3): canon = 이번 변경의 관할 정본(canonOfChange 값 | null). done이 다른 길의 merge.canon처럼 알림·기다림 값·단위 meta에 싣는다
+  //   착지와 상관없는 done(워크트리 아님 등)은 { state: 'none', why, note } (note: P412 제 워크트리 한 줄)
+  async doneCheck(child, unit) {
+    const plan = await this.planFor(child, unit);
+    if (!plan) return null;
+    if (!plan.probe) return { state: 'none', why: plan.why, note: plan.homeNote || null };
+    const p = plan.probe; const plang = this.langOf(unit.from);
+    const name = shownName(child) || child.name;
+    const meta = unit.meta || {};
+    if (plan.route) {
+      const wait = plan.remote ? 'remote' : meta.landReview ? 'review' : null;
+      if (!wait) throw apiError('not_landed', t(this.langOf(child), 'notLanded', { branch: p.branch, ahead: p.ahead, target: plan.target }), { branch: p.branch, target: plan.target, ahead: p.ahead });
+      const landWait = { why: wait, at: Date.now(), ws: plan.ws, root: slash(plan.root), target: plan.target, worktree: slash(p.root), branch: p.branch, tip: p.tip, ahead: p.ahead, ...(plan.remote ? { remote: plan.remote } : {}) };
+      const canon = await canonOfChange(plan.root, p.root, plan.target, p.tip).catch((e) => { this.log('land wait canon ' + e.message); return null; }); // k17: 아직 착지하지 않은 가지(대상과의 병합 기준부터). 주제 정본이 없으면 git을 부르지 않는다
+      return { state: 'wait', landWait, lines: [t(plang, wait === 'remote' ? 'waitRemote' : 'waitReview', { child: name, branch: p.branch, target: plan.target, ahead: p.ahead })], canon };
+    }
+    const none = { state: 'none', why: plan.why, note: plan.homeNote || null };
+    if (plan.why !== 'no_commits') return none; // 워크트리 아님·부모 워크트리 등: 보통 done
+    const landed = meta.landed;
+    if (!landed || landed.tip !== p.tip || landed.target !== plan.target) return none; // 커밋이 없던 일(착지 기록 없음)
+    const contains = await isAncestor(plan.root, p.tip, 'refs/heads/' + plan.target);
+    if (contains !== true) return none;
+    const job = { root: slash(plan.root), worktree: slash(p.root), branch: p.branch, target: plan.target, holder: plan.holder ? slash(plan.holder) : null };
+    return { state: 'landed', job, lines: this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
+  }
+  landedLines(landed, lang) {
+    const push = landed.pushError ? String(landed.pushError).split('\n').pop().slice(0, 160) : landed.pushed ? 'ok' : 'off';
+    return [t(lang, 'landedLine', { hash: short(landed.tip), branch: landed.branch, target: landed.target, push })]; // k17: 정본 줄은 done이 canon으로 싣는다(정본을 고친 줄과 함께, 이 줄 바로 뒤)
+  }
+  // done()이 일을 닫은 뒤: 착지했으면 턴 끝에 닫고 치운다, 착지 대기면 meta에 남긴다
+  afterDone(child, unit, sl) {
+    if (!sl) return;
+    const st = this.store();
+    const u = st.getUnit(unit.id) || unit;
+    if (sl.state === 'wait') {
+      st.updateUnit(u.id, { meta: { ...(u.meta || {}), landWait: sl.landWait } });
+      st.addEvent(child.sessionId, 'land_wait', { unitId: u.id, why: sl.landWait.why, branch: sl.landWait.branch, tip: sl.landWait.tip, target: sl.landWait.target });
+      this.log('land wait ' + u.id + ' @' + child.name + ' (' + sl.landWait.why + ') ' + sl.landWait.branch + ' -> ' + sl.landWait.target);
+      return;
+    }
+    if (sl.state === 'landed') this.closeSoon(child, sl.job);
+  }
+
+  // ---------- atrium land (/branch/land) ----------
+  // o = { action: 'plan' | 'done', name?, cwd?, tip?, from?, branch?, target?, pushed?, pushError? }
+  async verb(caller, o = {}) {
+    const action = String(o.action || 'plan');
+    if (action === 'plan') return this.plan(caller, o);
+    if (action === 'done') return this.landed(caller, o);
+    throw apiError('bad_request', 'action must be plan or done');
+  }
+  // 이름으로 찾은 하위(부른 세션이 맡긴 일이 착지 대기인 것) → { t, unit }
+  waitingOf(caller, name) {
+    const lang = this.langOf(caller);
+    const r = String(name || '').trim().replace(/^@/, '');
+    const t0 = findSession([...this.b.sessions.values()], r);
+    const units = t0 && this.store().unitsTo ? this.store().unitsTo(t0.sessionId) : [];
+    const unit = units.find((u) => u.from === caller.sessionId && u.status === 'done' && u.meta && u.meta.landWait && !u.meta.landed) || null;
+    if (!t0 || !unit) throw apiError('not_waiting', t(lang, 'no.waiting', { name: r }));
+    return { t: t0, unit };
+  }
+  async plan(caller, o) {
+    const lang = this.langOf(caller);
+    if (o.name) {
+      const { t: w, unit } = this.waitingOf(caller, o.name);
+      const m = unit.meta.landWait;
+      const root = this.wsRoot(m.ws) || m.root;
+      const cfg = this.config(root).config;
+      const list = await worktreeList(root).catch(() => null);
+      const h = list ? list.find((x) => x.branch === m.target) : null;
+      return { mode: 'self', name: shownName(w) || w.name, unit: unit.id, worktree: m.worktree, branch: m.branch, tip: m.tip, target: m.target, holder: h ? h.path : null, push: !!cfg.push, root };
+    }
+    if (sessionMachine(caller)) throw apiError('remote', t(lang, 'no.remote'));
+    const tr = this.store().openTryOf(caller.sessionId);
+    const unit = tr ? this.store().getUnit(tr.unitId) : null;
+    if (unit && unit.meta && unit.meta.landReview) throw apiError('review', t(lang, 'no.review', { parent: this.nameOf(unit.from) }));
+    const plan = await this.planFor(caller, unit || { id: null, origin: 'land', from: caller.sessionId, to: caller.sessionId }); // 일 단위 없이도 된다
+    if (!plan || !plan.probe) throw apiError('not_worktree', t(lang, 'no.repo'));
+    if (plan.why === 'parent_worktree') throw apiError('parent_worktree', t(lang, 'no.parentWt'));
+    if (!plan.route && plan.why !== 'no_commits') throw apiError(plan.why || 'no_land', t(lang, 'no.why', { why: plan.why }));
+    let holder = plan.holder;
+    if (!plan.route) { const list = await worktreeList(plan.root).catch(() => null); const h = list ? list.find((x) => x.branch === plan.target) : null; holder = h ? h.path : null; }
+    return { mode: 'self', unit: unit ? unit.id : null, worktree: plan.probe.root, branch: plan.probe.branch, tip: plan.probe.tip, target: plan.target, holder: holder || null, push: !!plan.cfg.config.push, root: plan.root, ahead: plan.probe.ahead };
+  }
+  // CLI가 착지한 뒤. 판이 git으로 대상이 끝 커밋을 품는지 보고 남긴다
+  async landed(caller, o) {
+    const lang = this.langOf(caller);
+    const p = await this.plan(caller, { name: o.name || null });
+    const childId = o.name ? this.waitingOf(caller, o.name).t.sessionId : caller.sessionId; // meta.landed를 쓰기 전에(쓴 뒤에는 착지 대기가 아니다)
+    const tip = String(o.tip || '');
+    if (!/^[0-9a-f]{7,64}$/i.test(tip)) throw apiError('bad_request', 'tip must be a commit hash');
+    const contains = await isAncestor(p.root, tip, 'refs/heads/' + p.target);
+    if (contains !== true) throw apiError('not_verified', t(lang, 'no.verified', { tip: short(tip), target: p.target }));
+    const from = o.from && /^[0-9a-f]{7,64}$/i.test(String(o.from)) ? String(o.from) : null;
+    const canon = from ? await canonOfChange(p.root, p.worktree, from, tip).catch(() => null) : null;
+    const landed = { at: Date.now(), tip, from, target: p.target, branch: p.branch, by: shownName(caller) || caller.name, pushed: o.pushed ? String(o.pushed) : null, pushError: o.pushError ? String(o.pushError).slice(0, 600) : null, ...(canon ? { canon } : {}) };
+    const st = this.store();
+    const u = p.unit ? st.getUnit(p.unit) : null;
+    if (u) st.updateUnit(u.id, { meta: { ...(u.meta || {}), landed } });
+    st.addEvent(childId, 'unit_landed', { unitId: u ? u.id : null, tip, from, target: p.target, branch: p.branch, by: landed.by, pushed: landed.pushed, pushError: !!landed.pushError });
+    this.log('landed ' + p.branch + ' ' + short(tip) + ' -> ' + p.target + ' by ' + caller.name + (u ? ' (' + u.id + ')' : ''));
+    if (o.name && u) {
+      // 부모가 착지 대기 워커를 착지했다: 소식 한 줄, 레인 병합됨, 워커를 닫고 치운다(원격은 원격 워크트리도)
+      const child = this.b.sessions.get(childId);
+      const cname = child ? shownName(child) || child.name : this.nameOf(childId);
+      try { st.addNews({ sessionId: childId, name: cname, at: Date.now(), kind: 'merge', task: t(lang, 'newsTask', { child: cname }), text: t(lang, 'newsLanded', { child: cname, hash: short(tip), target: p.target }), result: 'ok' }); } catch (e) { this.log('land news ' + e.message); }
+      try { this.units.laneTouch(u.id); } catch {}
+      const m = u.meta.landWait || {};
+      this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, ...(m.remote ? { remote: m.remote } : {}) });
+      this.changed(m.ws);
+    }
+    return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(o.name ? { name: o.name } : {}) };
+  }
+  // 창에 착지가 바뀌었다고 알린다(워크트리 상자·카드가 다시 읽는다)
+  changed(ws) { try { if (this.b.api && this.b.api.broadcast) this.b.api.broadcast('land.updated', { workspace: ws || null }); } catch {} }
+
+  // ---------- 닫고 치우기 ----------
+  closeSoon(child, job) {
+    const sid = child.sessionId;
+    this.pendingClose.set(sid, job);
+    const s = this.b.sessions.get(sid);
+    if (!s) { this.run(sid); return; }
+    const state = this.b.summary ? this.b.summary(s).state : null;
+    if (state === 'ready' || state === 'error' || state === 'sleeping' || (s.rt && s.rt.sleep)) this.later(sid);
+  }
+  later(sid) { const tm = setTimeout(() => this.run(sid), this.closeDelayMs); if (tm.unref) tm.unref(); }
+  onSession(s, sum) {
+    if (this.pendingClose.has(s.sessionId) && (sum.state === 'ready' || sum.state === 'error' || sum.state === 'exited')) this.later(s.sessionId);
+  }
+  async run(sid) {
+    if (this.closing.has(sid) || !this.pendingClose.has(sid)) return;
+    const s = this.b.sessions.get(sid);
+    if (s && !(s.rt && s.rt.sleep)) { const state = this.b.summary ? this.b.summary(s).state : null; if (state && !['ready', 'error', 'exited', 'sleeping'].includes(state)) return; }
+    if (s && this.store().openTryOf(sid)) { this.pendingClose.delete(sid); this.log('land close skipped @' + s.name + ': a new task is open'); return; } // 그새 새 일을 받았다
+    const job = this.pendingClose.get(sid); this.pendingClose.delete(sid); this.closing.add(sid);
+    try {
+      let closed = !s;
+      if (s) { const r = await this.closeChild(sid); closed = !!r || !this.b.sessions.get(sid) || !!(this.b.sessions.get(sid) || {}).closedAt; }
+      if (!closed) { this.log('land close failed @' + (s ? s.name : sid) + ': worktree left'); this.store().addEvent(sid, 'land_cleanup', { ok: false, why: 'not_closed' }); return; }
+      if (job.remote && this.b.remoteWt) await this.b.remoteWt.cleanup(job.remote).catch((e) => this.log('remote cleanup ' + e.message));
+      const r = await this.clean(job);
+      this.store().addEvent(sid, 'land_cleanup', r);
+      this.log('land cleanup ' + job.worktree + ' ' + JSON.stringify(r));
+      this.changed(null);
+    } catch (e) { this.log('land close error ' + (e.stack || e.message)); }
+    finally { this.closing.delete(sid); }
+  }
+  // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(판이 대상의 조상임을 확인한 뒤 branch -D. 런타임만 남은 워크트리 말고는 --force 없음) → { ok, worktree, branch, why? }
+  async clean(job) {
+    const { root, worktree, branch, target } = job;
+    if (!root || !worktree || !branch || !target) return { ok: false, why: 'no_job' };
+    const list = await worktreeList(root).catch(() => null);
+    const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
+    if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
+    let removed = !row, leftover = null;
+    if (row) {
+      // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
+      const st = await gitRun(worktree, ['status', '--porcelain']);
+      if (!st.ok || dirtyLines(st.out).length) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      const runtime = st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
+      keepMemos(worktree, root);
+      const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
+      if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+      dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
+      let last = null;
+      for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
+        if (i) await sleep(this.cleanDelayMs);
+        const r = await gitRun(root, ['worktree', 'remove', ...(runtime ? ['--force'] : []), worktree]);
+        removed = r.ok; last = r.err;
+      }
+      if (!removed) return { ok: false, why: 'remove_failed', error: String(last || '').slice(0, 300), worktree: false, branch: false };
+      const lo = removeLeftover(worktree);
+      markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
+      if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
+    }
+    const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
+    const lo = leftover ? { leftover } : {};
+    if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
+    if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
+    // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
+    // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
+    const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
+    return { ok: b.ok, worktree: removed, branch: b.ok, ...lo, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
+  }
+}
+

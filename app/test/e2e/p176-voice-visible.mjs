@@ -1,8 +1,8 @@
-// P176 창 시험: 음성 입력 중임이 늘 보이고, 사람이 모르는 녹음이 이어지지 않는다. 바깥 Soniox 대신 이 프로세스의 가짜 서버(ATRIUM_SONIOX_URL)에 붙는다.
+// P176 창 시험: 음성 입력 중임이 늘 보이고, 사람이 모르는 녹음이 이어지지 않는다. 로컬 전사 엔진 대신 가짜 엔진(backend/test/fixtures/fake-voice-engine.mjs, ATRIUM_VOICE_ENGINE)을 쓴다.
 // 마이크는 Chromium 가짜 장치(--use-fake-device-for-media-stream, 삑 소리)다. 가짜 서버는 talking이 켜진 동안 미확정 글을 보낸다.
-// 판: 따로 띄운 개발용 판(atrium-dev-p176, 47945, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9425, 가짜 Soniox 47986, 휴대폰 흉내 프록시 47987. 한 번에 한 창만(메모리).
+// 판: 따로 띄운 개발용 판(atrium-dev-p176, 47945, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9425, 휴대폰 흉내 프록시 47987. 한 번에 한 창만(메모리).
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p176-voice-visible.mjs <setup|pc|phone|stop>
-//   setup: 백엔드를 가짜 Soniox 주소·말 없음 5초로 띄우고 셸 세션 하나(휴대폰 입력칸용)
+//   setup: 백엔드를 가짜 엔진·말 없음 5초로 띄우고 셸 세션 하나(휴대폰 입력칸용)
 //   pc: 녹음 중 마우스를 치워도 명령줄이 보임, 세션 맵·검색을 연 채 녹음 표시, 말 없음 자동 멈춤과 알림, 창 숨김 멈춤, 판 기록의 까닭
 //   phone: 휴대폰 폭 웹에서 녹음, 녹음 중 다른 화면(목록)으로 가면 멈춤
 //   autotag(추가): 빈 명령줄에서 판의 세션 A를 누르면 @A, B를 누르면 @B, 글을 친 뒤 C를 누르면 그대로, 비우고 빈 판을 누르면 빈 채
@@ -19,7 +19,7 @@ const CONVOS = path.join(OUT, 'convos');
 const DIR = 'C:\\Workspace\\mtask-p176-a';
 const NAME = 'p176-sh';
 const TAGS = ['p176-ta', 'p176-tb']; // 자동 태그 시험의 세션(셋째는 NAME)
-const PORT = '47945', FAKE = 47986, SIM = 47987, IDLE_MS = 5000;
+const PORT = '47945', SIM = 47987, IDLE_MS = 5000;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L = await import('./p59-lib.mjs');
@@ -29,8 +29,8 @@ const ENV = {
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p176-none-',
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
   ATRIUM_WEB_HOSTS: `${L.NAME}:${SIM},localhost:${SIM}`,
-  // 가짜 Soniox(실제 키를 보내지 않는다), 말 없음 5초
-  ATRIUM_SONIOX_URL: `ws://127.0.0.1:${FAKE}`, SONIOX_API_KEY: 'fake-p176', ATRIUM_VOICE_IDLE_MS: String(IDLE_MS),
+  // 가짜 엔진(말 스위치는 파일), 말 없음 5초
+  ATRIUM_VOICE_ENGINE: path.join(REPO, 'backend', 'test', 'fixtures', 'fake-voice-engine.mjs'), FAKE_TALK_FILE: path.join(REPO, 'experiments', 'p176', 'p176-talk.flag'), ATRIUM_VOICE_IDLE_MS: String(IDLE_MS),
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CONVOS, { recursive: true });
@@ -57,23 +57,12 @@ async function until(fn, ms, step = 1000) { const end = Date.now() + ms; for (;;
 const backendLog = () => { try { return fs.readFileSync(path.join(DEV, 'data', 'logs', 'backend.log'), 'utf8'); } catch { return ''; } };
 const voiceLines = () => backendLog().split('\n').filter((l) => /voice v\d+ (start|end)/.test(l));
 
-// 가짜 Soniox: talking이 켜진 동안 0.3초마다 미확정 글을 보낸다. 빈 글(소리 끝)이면 남은 글을 확정하고 끝낸다
-async function fakeSoniox() {
-  const { WebSocketServer } = await import('file:///' + path.join(REPO, 'backend', 'node_modules', 'ws', 'wrapper.mjs').replace(/\\/g, '/'));
-  const st = { talking: false, conns: 0, n: 0 };
-  const wss = new WebSocketServer({ port: FAKE, host: '127.0.0.1' });
-  wss.on('connection', (ws) => {
-    st.conns++;
-    let n = 0;
-    const tick = setInterval(() => { if (st.talking && ws.readyState === 1) ws.send(JSON.stringify({ tokens: [{ text: `시험 말 ${++n}`, is_final: false }] })); }, 300);
-    ws.on('message', (d, bin) => {
-      if (bin) return;
-      if (String(d) === '') { clearInterval(tick); ws.send(JSON.stringify({ tokens: n ? [{ text: `시험 말 ${n}`, is_final: true }] : [], finished: true })); setTimeout(() => ws.close(), 5); }
-    });
-    ws.on('close', () => clearInterval(tick));
-  });
-  await new Promise((r) => wss.on('listening', r));
-  return { st, close: () => new Promise((r) => { for (const c of wss.clients) c.terminate(); wss.close(r); }) };
+// 가짜 엔진의 말 스위치: talking이 켜진 동안(FAKE_TALK_FILE이 있는 동안) 소리를 말로 보고 미확정 글("seg<n>…")을 보낸다
+const TALK = path.join(OUT, 'p176-talk.flag');
+async function fakeTalk() {
+  const st = { get talking() { return fs.existsSync(TALK); }, set talking(v) { if (v) fs.writeFileSync(TALK, '1'); else fs.rmSync(TALK, { force: true }); } };
+  st.talking = false;
+  return { st, close: async () => { st.talking = false; } };
 }
 
 async function setupBoard() {
@@ -96,7 +85,7 @@ const ui = (pg) => pg.evaluate(() => {
 });
 
 async function pc() {
-  const fake = await fakeSoniox();
+  const fake = await fakeTalk();
   const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=9425', ...AWAKE, ...MIC] });
   try {
     await awayWin(app);
@@ -179,12 +168,12 @@ async function pc() {
     await sleep(3500);
     const lines = voiceLines();
     check('판 기록의 끝 줄에 까닭(user·silence·hidden)', /end user /.test(lines.join('\n')) && /end silence /.test(lines.join('\n')) && /end hidden /.test(lines.join('\n')), lines.slice(-8));
-    check('판 기록에 키·전사 글이 없다', !/fake-p176|Bearer|시험 말/.test(backendLog()), '');
+    check('판 기록에 전사 글이 없다', !/seg\d/.test(backendLog()), '');
   } finally { await closeApp(app); await fake.close(); }
 }
 
 async function phone() {
-  const fake = await fakeSoniox();
+  const fake = await fakeTalk();
   const pw = await import('playwright');
   const toUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
   const { startTsSim } = await import(toUrl(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')));
@@ -203,14 +192,14 @@ async function phone() {
     await pg.waitForSelector('[data-role=pair]', { timeout: 30000 });
     await pg.fill('[data-field=pair-code]', call('device.code').code);
     await pg.click('[data-action=pair-submit]');
-    await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
+    await pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 });
     await sleep(1500);
     const id = sess().sessionId;
-    await pg.evaluate((x) => window.__mtPhone.open(x), id);
-    const vb = '[data-role=phone-input] [data-action=voice]';
+    await pg.evaluate((x) => window.__mtMobile.open(x), id);
+    const vb = '[data-role=mp-input] [data-action=voice]';
     await pg.waitForSelector(vb, { timeout: 15000 });
     await sleep(800);
-    const ph = () => pg.evaluate(() => { const b = document.querySelector('[data-role=phone-input] [data-action=voice]'); const p = document.querySelector('[data-role="voice-pill"]'); return { state: b ? b.dataset.state : null, pill: p ? p.textContent : null, toasts: [...document.querySelectorAll('.mt-toast')].map((x) => x.textContent) }; });
+    const ph = () => pg.evaluate(() => { const b = document.querySelector('[data-role=mp-input] [data-action=voice]'); const p = document.querySelector('[data-role="voice-pill"]'); return { state: b ? b.dataset.state : null, pill: p ? p.textContent : null, toasts: [...document.querySelectorAll('.mt-toast, .mt-mp-toast')].map((x) => x.textContent) }; });
     await pg.tap(vb);
     fake.st.talking = true;
     const lis = await until(async () => { const s = await ph(); return s.state === 'listening' ? s : null; }, 15000, 100);
@@ -219,14 +208,14 @@ async function phone() {
     await pg.screenshot({ path: path.join(OUT, 'phone-1-listening.png') });
     // 녹음 중 다른 화면(목록)으로 간다: 입력칸이 사라지면 녹음을 끝낸다
     const before = voiceLines().length;
-    await pg.evaluate(() => window.__mtPhone.list());
+    await pg.evaluate(() => window.__mtMobile.open(null)); // 세션 화면을 떠나 목록으로
     await sleep(2500);
     const gone = await ph();
     const lines = voiceLines().slice(before);
     check('[휴대폰] 녹음 중 다른 화면으로 가면 녹음을 끝낸다(판 기록 end unmount)', !gone.pill && lines.some((l) => /end unmount /.test(l)), { gone, lines });
     await pg.screenshot({ path: path.join(OUT, 'phone-2-left-input.png') });
     // 말 없음은 휴대폰도 같다
-    await pg.evaluate((x) => window.__mtPhone.open(x), id);
+    await pg.evaluate((x) => window.__mtMobile.open(x), id);
     await pg.waitForSelector(vb, { timeout: 15000 });
     fake.st.talking = false;
     await pg.tap(vb);

@@ -7,6 +7,7 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/settings.mjs'; // P422: 이름표·도움말·오류 글(en·ko)
 import { textError } from './text-error.mjs';
 import { langOf } from './lang.mjs';
+import { VOICE_MODELS, VOICE_LANGUAGES } from './voice-install.mjs';
 const tS = makeT(TEXTS, 'settings');
 // SETTINGS의 label·hint는 한국어(옮기기 전 글 그대로, 시험이 본다). describe(lang)가 판 언어 글을 고른다
 const L = (k) => tS('ko', 'label.' + k);
@@ -43,6 +44,8 @@ export const SETTINGS = {
   updateChannel: { type: 'choice', default: 'stable', options: ['stable', 'dev'], label: L('updateChannel') },
   // P384: 하위의 질문 창은 부모가 받는다(child-asks.mjs). 부모가 이 시간(분) 안에 답하지 않으면 사람에게 올린다(응답 필요·알림). 0이면 올리지 않는다
   childAskEscalateMin: { type: 'number', default: 10, min: 0, max: 1440, label: L('childAskEscalateMin') },
+  // P441: 화면에서만 읽은 막힘(hook·기록의 질문이 아님)의 멈춤 알림은 이 시간(초) 이어질 때만(unit-stops.mjs). 0이면 바로. 창의 설정 화면에는 줄이 없다
+  screenAskNoticeSec: { type: 'number', default: 30, min: 0, max: 3600, label: L('screenAskNoticeSec') },
   sleepAfterMin: { type: 'number', default: 30, min: 0, max: 1440, label: L('sleepAfterMin') },
   // P111: 세션 하나가 이 시간(분) 동안 쉬면 그 리포가 바빠도 그 세션만 잠재운다(sleep.mjs sessionSleepPlan). 리포 규칙(sleepAfterMin)이 먼저다
   sessionSleepAfterMin: { type: 'number', default: 30, min: 0, max: 1440, label: L('sessionSleepAfterMin') },
@@ -51,12 +54,22 @@ export const SETTINGS = {
   workLight: { type: 'choice', default: 'on', options: WORK_LIGHT, label: L('workLight') },
   // P146: 성능 기록(진단). 켜면 창(데스크톱·웹)이 30초마다 판 움직임 요약(프레임 간격, 긴 작업, 휠 지연, 노드·터미널 수)을 백엔드 로그에 남긴다. 10분 뒤 저절로 꺼진다(perf-trace.mjs)
   perfTrace: { type: 'boolean', default: false, label: L('perfTrace') },
+  // P447: 원격 기계(개발자 기능, 사람 결정 기본 끔). 켜면 설정 › 원격 기계와 새 세션 창의 기계 칸이 보이고 판이 등록된 기계에 ssh 통로를 연다(remote/manager.mjs)
+  remoteMachines: { type: 'boolean', default: false, label: L('remoteMachines') },
   // P152: 미션 맵 모양(숨은 설정, 창의 설정 화면에 줄이 없다). territories = 영토 지도(기본, 무한 캔버스), classic = P149까지의 열 지도(되돌릴 길)
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
   usageAlerts: { type: 'boolean', default: true, label: L('usageAlerts') },
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)
   usageProbe: { type: 'boolean', default: true, label: L('usageProbe') },
   usageProbeMin: { type: 'number', default: 10, min: 2, max: 240, label: L('usageProbeMin') },
+  // 음성 입력 로컬 엔진(voice-install.mjs). 모델은 받아 둔 것 안에서 고른다(pickModel), 언어 auto는 엔진이 찾는다. 바꾸면 쉬는 엔진을 내린다(backend.mjs)
+  voiceModel: { type: 'choice', default: 'auto', options: VOICE_MODELS, label: L('voiceModel') },
+  voiceLanguage: { type: 'choice', default: 'auto', options: VOICE_LANGUAGES, label: L('voiceLanguage') },
+  // 음성 받아쓰기 다듬기(voice-fix.mjs): 켜면 확정 글을 Claude Haiku(Anthropic API 키)가 다듬는다. 글이 PC 밖으로 나가므로 기본 끔, 이 PC의 창만 바꾼다(backend.mjs settings.set)
+  voiceFix: { type: 'boolean', default: false, label: L('voiceFix') },
+  // 다듬기의 맞는 이름(voice-fix.mjs parseNames): 맞는 표기만 한 줄에 하나 또는 쉼표로. 틀린 표기 목록이 아니다. 다듬기 문맥 맨 앞에 든다.
+  //   나가는 글의 내용만 바꾸고 글을 밖으로 내보내는 스위치(voiceFix)는 아니라 휴대폰·웹도 바꿀 수 있다. 줄바꿈 말고는 제어 글자와 꺾쇠를 받지 않는다
+  voiceTerms: { type: 'string', default: '', max: 600, pattern: /^[^\x00-\x09\x0b-\x1f\x7f<>]*$/, hint: H('voiceTerms'), label: L('voiceTerms') },
   // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)
   autoDecisions: { type: 'boolean', default: true, label: L('autoDecisions') },
@@ -73,19 +86,9 @@ export const SETTINGS = {
   todoTidyEffort: { type: 'choice', default: 'low', options: EFFORTS, label: L('todoTidyEffort') },
   todoTidyPerHour: { type: 'number', default: 30, min: 0, max: 600, label: L('todoTidyPerHour') },
   // P338: 봇이 쓰는 런처(설정 › 런처의 ID). 비면 옛 키(종류·모델·노력)를 그대로 쓴다. 고르면 하네스·모델·노력이 런처를 따르고, 봇의 모델·노력 키가 비어 있지 않으면 그 값이 덮어쓴다(resolveBotSettings)
-  mergerLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: H('mergerLauncher'), label: L('mergerLauncher') },
   todoTidyLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: H('todoTidyLauncher'), label: L('todoTidyLauncher') },
   missionStyle: { type: 'choice', default: 'territories', options: ['territories', 'classic'], label: L('missionStyle') },
-  // P267: 합치기 merger(merger.mjs). 브랜치(워크트리)에서 일한 하위가 atrium done ok로 닫으면 판이 그 합치기를 부모 대신 merger 세션에게 맡긴다.
-  //   on: 맡긴다, ask(기본): 워크스페이스마다 처음 한 번 사람에게 판 카드로 묻고 답을 기억한다(답이 올 때까지 지금처럼 부모에게), off: 지금처럼 부모에게
-  mergerMode: { type: 'choice', default: 'ask', options: ['on', 'ask', 'off'], label: L('mergerMode') },
-  // merger의 종류·모델·노력. P275: 그 종류가 설치돼 있지 않으면 설치된 Claude Code(claude-sonnet-5-5, medium), 없으면 Codex(기본 모델, medium). 둘 다 없으면 띄우지 않는다(merger.mjs pickMergerSpawn)
-  mergerKind: { type: 'string', default: 'claude', max: 40, pattern: /^[a-z][a-z0-9_-]{0,39}$/, hint: H('mergerKind'), label: L('mergerKind') },
-  mergerModel: { type: 'string', default: 'claude-sonnet-5-5', max: 80, pattern: /^([A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79})?$/, hint: H('mergerModel'), label: L('mergerModel') },
-  mergerEffort: { type: 'choice', default: 'medium', options: EFFORTS, label: L('mergerEffort') },
-  // P287: merger의 승인 방식. 빈 값·inherit는 그 합치기를 맡긴 부모의 방식(전과 같음). 목록은 세션 띄우기 창의 승인 방식(PERMISSION_MODES).
-  //   고른 종류가 받지 않는 값이면 부모 따름으로 되돌린다(merger.mjs mergerPermissionOf)
-  mergerPermission: { type: 'choice', default: '', options: ['', 'inherit', ...PERMISSION_MODES], label: L('mergerPermission') },
+  // 2026-12-10: 병합 봇(merger) 칸(mergerMode·mergerKind·mergerModel·mergerEffort·mergerLauncher·mergerPermission)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   // P341: 자원 감시(resource-guard.mjs). 판이 띄운 세션의 우선순위 낮추기(자동, 되돌릴 수 있음)와 폭주 감지(배지·할 일 카드)와 그 기준값.
   //   P392: CPU 기준 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   guardLowerPriority: { type: 'boolean', default: true, label: L('guardLowerPriority') },
@@ -101,7 +104,6 @@ export const SETTINGS = {
 //   새 보조 에이전트: SETTINGS에 키 묶음 + 여기 한 줄 + 창 사전 묶음(name·desc·…Hint) + (있으면) 창의 그만의 칸(Agents.jsx AGENT_EXTRAS).
 export const AGENT_FIELDS = ['mode', 'launcher', 'kind', 'model', 'effort', 'permission']; // P338: launcher(봇이 쓰는 런처 ID)
 export const HELPER_AGENTS = [
-  { id: 'merge', dict: 'merger', keys: { mode: 'mergerMode', launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', permission: 'mergerPermission' }, ready: true },
   { id: 'todoTidy', dict: 'todoTidy', keys: { mode: 'todoTidyMode', launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort' }, ready: true }, // P316: 할 일 정리(자동 할 일 카드 후보를 작은 모델로 걸러 냄). 시간당 상한은 창의 그만의 칸
 ];
 export function agentsTable() {
@@ -114,10 +116,9 @@ export function agentsTable() {
   }));
 }
 
-// P338: 봇 설정 풀기(판이 merger·할 일 정리를 띄울 때). 봇의 런처 ID가 있고 그 런처가 있으며 봇이 받는 하네스면 종류 = 런처의 하네스,
+// P338: 봇 설정 풀기(판이 할 일 정리를 띄울 때). 봇의 런처 ID가 있고 그 런처가 있으며 봇이 받는 하네스면 종류 = 런처의 하네스,
 //   모델·노력 = 봇 키 값(덮어쓰기)이 있으면 그것, 없으면 런처의 값. 런처가 없어졌거나 ID가 비면 옛 키 그대로(옮기기 걱정 없음). find(id) → 런처 | null
 export const BOT_LAUNCHER_KEYS = [
-  { launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', allowed: null },
   { launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort', allowed: ['claude', 'codex'] },
 ];
 export function resolveBotSettings(set, find) {
@@ -137,6 +138,7 @@ export function resolveBotSettings(set, find) {
 export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default]));
 
 // P49: 원격 접속 규칙(remote*: 원격 받기, 사용자 규칙, 세션 수명, P62 패스키로 확인)을 바꾸는 요청인가. 이 PC의 창·CLI만 바꾼다(backend.mjs settings.set)
+export const touchesVoiceFix = (p) => !!p && typeof p === 'object' && (Object.prototype.hasOwnProperty.call(p, 'voiceFix') || p.key === 'voiceFix');
 export const touchesRemoteRules = (p) => !!p && typeof p === 'object' && (Object.keys(p).some((k) => k.startsWith('remote')) || String(p.key || '').startsWith('remote'));
 
 const BOOL = { true: true, false: false, on: true, off: false, '1': true, '0': false, yes: true, no: false };

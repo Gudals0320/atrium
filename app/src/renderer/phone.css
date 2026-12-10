@@ -649,10 +649,6 @@ button.mt-pm-chip:disabled { opacity: .5; }
 .mt-usage-prov.pickable:active { background: rgba(255, 252, 240, 0.06); }
 .mt-usage-prov.rep { border-color: var(--accent-line, rgba(255, 252, 240, 0.22)); background: rgba(255, 252, 240, 0.04); }
 .mt-usage-rep { margin-left: 6px; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--accent-text, inherit); background: color-mix(in srgb, var(--accent, #888) 16%, transparent); }
-/* P268: 합치기 merger를 켤지 묻는 카드(세션 맵 머리 아래, 위쪽에 겹친다) */
-.mt-merger-asks.phone { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 56px); left: 12px; right: 12px; width: auto; transform: none; z-index: 30; }
-.mt-merger-ask.phone { font-size: 14px; padding: 12px; border-radius: 12px; }
-.mt-merger-ask.phone .mt-btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
 /* P274: 휴대폰 스티어링은 둥근 아이콘 토글(글자 단추가 글 칸을 좁혔다). 켜면 채운 단추와 입력칸 안내 글. 긴 줄은 칸 안에서 꺾는다 */
 .mt-ph-input .mt-ph-steer { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center; align-self: flex-end; border: 1px dashed var(--panel-line-2); color: var(--chrome-text-2); }
 .mt-ph-input .mt-ph-steer svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
@@ -792,3 +788,6 @@ button.mt-pm-chip:disabled { opacity: .5; }
 .mt-app.phone .mt-rec-chip.map { height: 20px; padding: 0 7px; font-size: 11.5px; }
 /* P347: 휴대폰 판 화면의 위 오른쪽은 좁아 세션 맵 단추를 점만 둔다(데스크톱 창은 점 + "세션 맵" 글) */
 .mt-app.phone-board .mt-cp.conn .mt-conn-label { display: none; }
+
+/* P447: 휴대폰의 원격 기계 칩 */
+.mt-app.phone .mt-machine-chip { font-size: 11px; line-height: 17px; padding: 0 5px; margin-left: 5px; }

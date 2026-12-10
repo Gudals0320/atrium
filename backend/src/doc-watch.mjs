@@ -5,23 +5,32 @@
 // - 지휘 세션: .atrium/docs.json의 leads(사람이 정한 이름)가 있으면 그 세션만. 없으면 일을 맡긴 세션(맡긴 일이 있거나 일 하위가 있다) 가운데
 //   자기는 일 상위가 없는 세션(하위의 하위를 둔 중간 세션은 위로 보고만 한다).
 // - 짧은 규칙: 지휘 세션이 받는 done 알림 끝에 붙는다(백엔드가 뜬 뒤 처음 받는 done에는 규칙 묶음 docRules, 그 뒤는 한 줄 DOC_DONE_LINE).
-//   일을 받는 쪽은 일 머리 셋째 줄 끝에 "문서는 고치지 않고 보고만" 한 마디(workerTail). 문서가 없는 워크스페이스에는 아무것도 싣지 않는다.
-// - .atrium/: 첫 위임 때(git 워크스페이스) 또는 사람이 켤 때(docs.enable) 만들고 .git/info/exclude로 git 밖에 둔다.
+//   일을 받는 쪽은 일 머리 셋째 줄 끝에 workerTail(K3: 관할 정본부터 읽기, 워크트리의 정본·런타임 자리, 문서는 고치지 않고 바꿀 사실과 근거만 보고,
+//   화면·기능 제거 일의 대조표·불변식 시험). 문서가 없는 워크스페이스에는 아무것도 싣지 않는다.
+// - .atrium/: 첫 위임 때(git 워크스페이스) 또는 사람이 켤 때(docs.enable) 만든다. 정본 문서·설정은 git으로 추적하고 런타임 폴더만
+//   .atrium/.gitignore로 뺀다(K1, 판이 예전에 .git/info/exclude에 넣은 /.atrium/ 줄은 이때 걷는다).
 // - P346 문서 시작 알림: git 워크스페이스에서 지휘 세션이 처음 일을 맡길 때 살아 있는 문서가 없으면(BRIEF·ARCH·PLAN, docs.json 모두 없음)
 //   그 세션의 다음 전달 앞에 한 줄(DOC_START_LINE)을 한 번 붙인다(decisions.mjs attachFront, 판 명령 알림 다음). 워크스페이스마다 한 번(판 기록 meta docsStart:<키>).
 //   실은 전달이 실패·취소되면 다음 전달에 다시 싣는다. 그새 문서가 생겼으면 싣지 않는다.
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
+import fs from 'node:fs';
+import path from 'node:path';
 import { shownName } from './session-label.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
-import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine } from './doc-check.mjs';
+import { checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
+import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
+import { route } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
+import { hintsOfTask } from './know.mjs';
+import { CANON_SHOWN } from './land-plan.mjs';
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');
 
 export const DOC_WAIT_MS = 3000;
+export const CANON_HEAD_TARGETS = 12; // k21: 일 머리의 관할 정본을 고를 때 route에 태우는 지시 경로 수(힌트 줄 먼저)
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
 
 export class DocWatch {
@@ -54,7 +63,14 @@ export class DocWatch {
     return !(idx && idx.workParentOf(s.sessionId));
   }
   store() { return this.b.store; }
-  rootOf(s) { const w = s && s.workspaceKey && this.store().getWorkspace ? this.store().getWorkspace(s.workspaceKey) : null; return w && w.root ? w.root : null; }
+  rootOf(s) { const r = this.rootInfo(s); return r ? r.root : null; }
+  // k15: 원격 기계 뿌리(`<기계>:/경로`)는 경로 대응으로 찾은 이 PC 폴더(없으면 root null, remote에 까닭). 이 PC 폴더로 풀지 못한 원격 뿌리를 로컬 경로로 넘기지 않는다
+  rootInfo(s) {
+    const w = s && s.workspaceKey && this.store().getWorkspace ? this.store().getWorkspace(s.workspaceKey) : null;
+    if (!w || !w.root) return null;
+    const m = this.b.machines;
+    return { ws: w.root, ...localRootOf(w.root, m && m.pathsOf ? (name) => m.pathsOf(name) : null) };
+  }
   // 점검하는 워크스페이스면 뿌리, 아니면 null
   onRoot(s) { const r = this.rootOf(s); try { return r && docsOn(r) ? r : null; } catch { return null; } }
   isLead(s, root) {
@@ -130,8 +146,27 @@ export class DocWatch {
     const L = this.langOf(parent);
     return [first ? docRules(loadDocConfig(root).config.dir, L) : docDoneLine(L)];
   }
-  // 일 머리 셋째 줄 끝(일을 받는 세션)
-  headerTail(to) { const root = to ? this.onRoot(to) : null; return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to)) : null; }
+  // 일 머리 셋째 줄 끝(일을 받는 세션). k21(#22 M22): spec = 단위의 지시. 관할 정본이 있으면 라우팅 문장 자리에 그 경로를 댄다
+  //   info: 줄을 만든 시간(canonMs)을 돌려받는 그릇(work-units dispatch의 unit_try 이벤트)
+  headerTail(to, spec = null, info = null) {
+    const root = to ? this.onRoot(to) : null;
+    return root ? workerTail(loadDocConfig(root).config.dir, this.langOf(to), spec ? this.canonOf(to, root, spec, info) : null) : null;
+  }
+  // k21(#22 M22, 좁힌 I2): 지시와 작업 파일에 적힌 경로(hintsOfTask, 힌트 줄 먼저)를 관할 표(route, 글로브만)에 태워 나온 topic 경로 → [경로] | null.
+  //   본문·발췌는 붙이지 않는다. 읽는 트리는 받는 세션의 체크아웃(없으면 워크스페이스 뿌리), .atrium/topics가 없으면 route를 부르지 않는다.
+  //   갓 띄운 -w 워커(rt.home이 아직 없다)와 부모 워크스페이스에 선 원격 하위는 주 체크아웃으로 판정한다. 절대 경로 꼴(/로 시작)은 태우지 않는다(git을 부르지 않게)
+  canonOf(to, root, spec, info) {
+    const tree = sessionCheckoutOf(to, root) || root;
+    if (!fs.existsSync(path.join(tree, '.atrium', 'topics'))) return null;
+    const t0 = performance.now();
+    try {
+      const h = hintsOfTask(spec, root);
+      const targets = h ? [...h.hints.hint, ...h.hints.task].filter((p) => !p.startsWith('/')).slice(0, CANON_HEAD_TARGETS) : [];
+      if (!targets.length) return null;
+      const r = route({ root: tree }, { targets, globOnly: true });
+      return r.results.filter((x) => !x.missing).map((x) => x.pointer).slice(0, CANON_SHOWN);
+    } catch (e) { if (this.b.log) this.b.log('canon head error', e && e.stack); return null; } finally { if (info) info.canonMs = Math.round((performance.now() - t0) * 10) / 10; }
+  }
   // 첫 위임: 맡긴 세션의 워크스페이스에 .atrium/(git 워크스페이스만)
   onDelegate(caller) {
     const root = this.rootOf(caller);
@@ -141,7 +176,7 @@ export class DocWatch {
     if (!excludeFileOf(root)) return null;
     try {
       const r = ensureAtriumDir(root);
-      if (r.created || r.excluded) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, excluded: r.excluded, by: 'delegate' }); } catch {}
+      if (r.created || r.ignoreAdded.length || r.unexcluded || r.excludeAdded.length || r.healed) try { this.store().addEvent(null, 'atrium_dir', { workspace: caller.workspaceKey, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, excludeAdded: r.excludeAdded, healed: r.healed, by: 'delegate' }); } catch {}
       return r;
     } catch (e) { if (this.b.log) this.b.log('atrium dir error', e && e.stack); return null; }
   }
@@ -180,11 +215,14 @@ export class DocWatch {
   // atrium docs(에이전트): 부르는 세션 워크스페이스의 점검 결과. P346: init | on | off(지휘 세션만)
   async verb(s, body = {}) {
     const L = this.langOf(s); // P420: 부른 세션의 언어
-    const root = this.rootOf(s);
-    if (!root) throw apiError('no_workspace', t(L, 'w.noWorkspace'));
+    const info = this.rootInfo(s);
+    if (!info) throw apiError('no_workspace', t(L, 'w.noWorkspace'));
+    if (!info.root) throw apiError('remote_unmapped', t(L, 'w.remoteUnmapped', { ws: info.ws, local: info.remote && info.remote.local })); // k15
+    const root = info.root;
     const action = body && body.action ? String(body.action) : 'status';
     if (action !== 'status') return this.write(s, root, action, body);
-    const res = localizeDocs(await this.checker(root), L);
+    // k15: 점검(읽기)은 부른 세션의 작업 트리에 .atrium/이 있으면 그 체크아웃을 본다(워크트리 워커). 쓰기(init|on|off)와 지휘 판정은 워크스페이스 뿌리
+    const res = localizeDocs(await this.checker(sessionCheckoutOf(s, root) || root), L);
     const lead = res.on ? this.isLead(s, root) : false;
     const lines = reportLines(res, L);
     if (res.on && res.problems.length) lines.push(t(L, lead ? 'w.lead' : 'w.notLead'));
@@ -205,11 +243,12 @@ export class DocWatch {
     }
     const off = action === 'off';
     const r = ensureAtriumDir(root);
-    setDocsOff(root, off, off ? null : dir);
+    setDocsOff(root, off);
     try { this.store().addEvent(s.sessionId, off ? 'docs_off' : 'docs_on', { workspace: s.workspaceKey, ...by }); } catch {}
     const { config } = loadDocConfig(root);
     const present = docPlace(root, config).present;
     const lines = off ? [t(L, 'w.off', { file: DOCS_CONFIG })] : [t(L, 'w.on', { file: DOCS_CONFIG, dir: config.dir, present })];
+    if (otherDocDir(dir)) lines.push(t(L, 'w.dirIgnored', { dir: otherDocDir(dir) })); // K1: 문서 자리는 .atrium/ 하나
     return { action, off, dir: config.dir, present, ...r, lines };
   }
 }
@@ -218,17 +257,22 @@ export class DocWatch {
 export function docHandlers(b) {
   const langOf = () => boardLang(b); // P420: 창·사람에게 가는 글은 판 언어
   const local = (c) => { if (!c || !c.auth || c.auth.kind !== 'local') throw apiError('forbidden', t(langOf(), 'w.localOnly')); };
-  const rootOf = async (p) => { const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace')); return { key: ws.key, root: w.root }; };
-  const setOff = (root, off, dir) => setDocsOff(root, off, dir); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다)
+  const rootOf = async (p) => {
+    const ws = await b.resolveWorkspace(p && p.workspace); const w = ws && b.store.getWorkspace(ws.key); if (!w || !w.root) throw apiError('not_found', t(langOf(), 'w.unknownWorkspace'));
+    const r = localRootOf(w.root, b.machines && b.machines.pathsOf ? (name) => b.machines.pathsOf(name) : null); // k15
+    if (!r.root) throw apiError('remote_unmapped', t(langOf(), 'w.remoteUnmapped', { ws: w.root, local: r.remote && r.remote.local }));
+    return { key: ws.key, root: r.root };
+  };
+  const setOff = (root, off) => setDocsOff(root, off); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다). K1: dir은 받지 않는다
   return {
     'docs.status': async (p) => { const { root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: reportLines(res, L) }; },
-    // 켜기: .atrium/을 만들고 git 밖에 둔 뒤 docs.json(off 지움, dir을 주면 그 자리). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
+    // 켜기: .atrium/(런타임 폴더만 git 밖)을 만든 뒤 docs.json(off 지움). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
     'docs.enable': async (p, c) => {
       local(c);
       const { key, root } = await rootOf(p);
       const r = ensureAtriumDir(root);
-      setOff(root, false, p && typeof p.dir === 'string' && p.dir.trim() ? p.dir.trim() : null);
-      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, excluded: r.excluded, by: 'human' });
+      setOff(root, false);
+      b.store.addEvent(null, 'atrium_dir', { workspace: key, created: r.created, ignoreAdded: r.ignoreAdded, unexcluded: r.unexcluded, excludeAdded: r.excludeAdded, healed: r.healed, by: 'human' });
       const { config } = loadDocConfig(root);
       return { workspace: key, ...r, dir: config.dir, present: docPlace(root, config).present };
     },
@@ -245,7 +289,7 @@ export function docHandlers(b) {
       local(c);
       const { key, root } = await rootOf(p);
       ensureAtriumDir(root);
-      setOff(root, true, null);
+      setOff(root, true);
       return { workspace: key, off: true };
     },
   };

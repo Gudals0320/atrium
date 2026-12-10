@@ -12,6 +12,7 @@
 import { textError } from './text-error.mjs'; // P422: 오류 글 사전
 import { makeT } from './texts/index.mjs';
 import { TEXTS as LAUNCHER_TEXTS } from './texts/launchers.mjs';
+import { reservedKeyName } from './key-policy.mjs'; // P444: 런처에 넣을 키(보관함에 못 넣는 이름은 고를 수도 없다)
 const tL = makeT(LAUNCHER_TEXTS, 'launchers');
 import crypto from 'node:crypto';
 import { normalizeOrchFields, ORCH_DEFAULTS } from './orchestration.mjs'; // P296
@@ -51,6 +52,7 @@ export const NAME_MAX = 40;
 export const ARGS_MAX = 300;
 export const ENV_MAX = 20; // 이름 수
 export const ENV_VALUE_MAX = 500;
+export const KEYS_MAX = 16; // P444: 런처 하나에 넣을 키 이름 수
 export { MODEL_RE } from './model-name.mjs'; // P96: 모델 이름 검사는 model-name.mjs 한 곳
 import { MODEL_RE } from './model-name.mjs';
 const KIND_RE = /^[a-z][a-z0-9_-]{0,31}$/;
@@ -63,9 +65,9 @@ export const RESERVED_CLAUDE_ARGS = new Set(['--settings', '--session-id', '--re
 
 // 하네스 정의. fields는 설정 탭이 보일 칸, models는 알려진 모델(직접 입력도 받는다), kind는 판이 기록하는 에이전트 종류
 export const HARNESSES = {
-  claude: { id: 'claude', kind: 'claude', label: 'Claude Code', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args', 'env'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'] },
+  claude: { id: 'claude', kind: 'claude', label: 'Claude Code', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args', 'env'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-fable-5-1'] }, // K10: 고정 목록은 출발점이다. 런처·판 세션에서 본 ID를 더하고(models.mjs), 목록 밖 온전한 ID도 그대로 넘긴다
   // P363: SDK 세션(claude -p stream-json, 판 중계기를 거쳐 API 키 과금). 권한은 늘 bypassPermissions, env·실행 명령 칸 없음. 모델 이름 풀기에는 넣지 않는다(sdk)
-  [SDK_HARNESS]: { id: SDK_HARNESS, kind: 'claude', label: 'Claude Code SDK', fields: ['model', 'effort', 'args'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'], sdk: true },
+  [SDK_HARNESS]: { id: SDK_HARNESS, kind: 'claude', label: 'Claude Code SDK', fields: ['model', 'effort', 'args'], models: ['haiku', 'sonnet', 'opus', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-2'], sdk: true },
   // P330: 노력 수준(-c model_reasoning_effort="<값>")·승인 방식(harness-contract.mjs CODEX_APPROVAL) 칸
   codex: { id: 'codex', kind: 'codex', label: 'Codex', fields: ['startCommand', 'model', 'effort', 'permissionMode', 'args'], models: ['gpt-6-astra'], efforts: ['', ...CODEX_EFFORTS], warnUnlisted: true }, // P72: models는 Codex 캐시를 읽지 못할 때의 목록. 목록에 없는 이름은 경고만 한다
   // P115: opencode·pi는 하네스 어댑터(harness.mjs)가 env·안내문·이어 가기를 맞춘다. 모델은 opencode가 "<제공자>/<모델>", pi가 --model 값
@@ -179,7 +181,10 @@ export const claudeStartOf = (s) => (s && s.kind === 'claude' ? startWords(s.sta
 // P115: 그 하네스의 기본 명령 이름(실행 명령이 이것 하나면 비운다)
 const defaultCommandOf = (harness) => { const h = harnessOf(harness); if (!h || h.id === 'claude') return 'claude'; const a = adapterOf(h.kind); return a ? a.command : h.kind; };
 // 어댑터 startAgent에 넘길 값: 실행 명령이 있을 때만 { command }
-export const startOpt = (s) => { const w = claudeStartOf(s); return w.length ? { command: w } : {}; };
+export const startOpt = (s) => { const w = claudeStartOf(s); return { ...(w.length ? { command: w } : {}), ...keysOpt(s) }; };
+// P444: 세션이 띄울 때 고른 넣을 키 이름(없으면 빈 객체라 argv·env가 그대로다). paneKeysOpt는 패널 자체가 세션인 셸 세션만(에이전트는 startAgent가 넣는다)
+export const keysOpt = (s) => (s && Array.isArray(s.injectKeys) && s.injectKeys.length ? { keys: [...s.injectKeys] } : {});
+export const paneKeysOpt = (s) => (s && s.kind === 'shell' ? keysOpt(s) : {});
 // 실행 명령을 확인하고 정리한다. 빈칸이나 `claude` 하나면 ''(판의 기본)
 // P115: 하네스마다 기본 명령(claude, codex …)과 판이 정하는 인자가 다르다
 export function normalizeStartCommand(v, harness = 'claude') {
@@ -256,10 +261,11 @@ export function normalizeLauncher(input, { others = [] } = {}) {
     }
   }
   const startCommand = has('startCommand') ? normalizeStartCommand(input.startCommand, h.id) : ''; // P97. P115: 모든 에이전트 하네스
+  const keys = normalizeInjectKeys(input.keys); // P444: 넣을 키(이름만)
   // P296: 자체 오케스트레이션(에이전트 하네스만). 칸이 없으면 종류의 기본(orchestration.mjs ORCH_DEFAULTS)
   let orch = {};
   if (h.kind !== 'shell' || (h.id === 'command' && familyOf({ harness: 'command', command, family }) !== 'shell')) { try { orch = normalizeOrchFields(input); } catch (e) { throw err('bad_request', e.message, 'orchestrates', { key: e.key || 'orchestrates' }); } } // P309: 하네스 계열 명령 런처도
-  return { id: input.id || null, name, harness: h.id, icon, model, effort, permissionMode, args, env, command, ...(startCommand ? { startCommand } : {}), ...(family ? { family } : {}), ...orch }; // 빈 실행 명령은 두지 않는다
+  return { id: input.id || null, name, harness: h.id, icon, model, effort, permissionMode, args, env, command, ...(startCommand ? { startCommand } : {}), ...(family ? { family } : {}), ...(keys.length ? { keys } : {}), ...orch }; // 빈 실행 명령은 두지 않는다. P444: 키를 안 고른 런처는 칸이 없다(옛 모양 그대로)
 }
 
 // 직접 명령에 환경 변수를 붙인다(PowerShell: $env:이름='값'; 작은따옴표는 두 번). P115: launch.mjs로 옮겼다
@@ -315,10 +321,34 @@ export function commandAgent(command, family) {
 }
 
 // 호출자 → session.spawn 값. over는 함께 준 값(모델, 노력 수준, 권한 모드, 추가 인자, 명령)이고 호출자 값을 덮는다
+// P444: 넣을 키 안내가 따르는 하네스(key-policy.mjs 표의 harness). SDK는 claude-sdk, 명령 한 줄 런처는 그 계열의 에이전트 종류(셸 명령이면 shell)
+export function keyHarnessOf(l) {
+  const h = harnessOf(l && l.harness);
+  if (!h) return '';
+  if (h.sdk) return 'claude-sdk';
+  if (h.id === 'command') { const fam = familyOf(l); if (fam === 'shell') return 'shell'; try { return commandAgent(l.command, fam).kind; } catch { return ''; } }
+  return h.kind;
+}
+// P444: 넣을 키 이름 목록 검사 → 정리한 배열(값은 받지 않는다). 하네스로 막는 이름은 없다(#1070). 판·OS가 정하는 이름만 거절한다
+export function normalizeInjectKeys(v) {
+  if (v == null || v === '') return [];
+  if (!Array.isArray(v)) throw textError('bad_request', 'launchers.keysBad', { name: String(v).slice(0, 40) }, 'p444.err.keyName', { name: String(v).slice(0, 40) });
+  const out = [];
+  for (const raw of v) {
+    const n = String(raw ?? '').trim();
+    if (!/^[A-Z_][A-Z0-9_]{0,63}$/.test(n)) throw textError('bad_request', 'launchers.keysBad', { name: n.slice(0, 40) }, 'p444.err.keyName', { name: n.slice(0, 40) });
+    if (reservedKeyName(n)) throw textError('bad_request', 'launchers.keyReserved', { name: n }, 'p444.err.keyReserved', { name: n });
+    if (!out.includes(n)) out.push(n);
+  }
+  if (out.length > KEYS_MAX) throw textError('bad_request', 'launchers.keysMany', { max: KEYS_MAX }, 'p444.err.keysMany', { max: KEYS_MAX });
+  return out;
+}
+
 export function resolveLauncher(l, over = {}) {
   const h = harnessOf(l.harness);
   const pick = (k) => (over[k] !== undefined && over[k] !== null && over[k] !== '' ? over[k] : l[k]);
-  const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다)
+  const keys = l.keys && l.keys.length ? normalizeInjectKeys(l.keys) : []; // P444: 띄울 때도 이름 꼴을 다시 본다
+  const base = { kind: h.kind, flavor: flavorOf(l), launcher: l.name, launcherId: l.id || null, ...orchFieldsOf(l), ...(keys.length ? { keys } : {}) }; // P296: 자체 오케스트레이션 칸(spawn이 세션에 남긴다). P444: 넣을 키 이름
   // P363: 옛 대화형 API 런처({{authRelay}})는 띄우지 않고 까닭을 보인다(조용히 구독으로 돌리지 않는다)
   if (l.unusable === 'authRelay' || relayLauncher(l)) throw textError('launcher_unusable', 'launchers.relayGone', { name: l.name }, 'sdkSession.err.relayGone');
   if (h.sdk) {
@@ -679,7 +709,7 @@ export class Launchers {
   preview(p) {
     const d = this.data();
     const l = normalizeLauncher((p && p.launcher) || p, { others: d.items });
-    return { launcher: l, preview: this.previewOf(l, this.harnesses()) };
+    return { launcher: l, preview: this.previewOf(l, this.harnesses()), keyHarness: keyHarnessOf(l) }; // P444: 넣을 키 안내 표를 볼 하네스(실행 명령 런처는 계열로)
   }
   // P330: 칸으로 옮기기(action fields)·하네스 런처로 바꾸기(action harness). 저장하지 않고 바뀐 값과 그 미리보기를 돌려준다
   fix(p) {

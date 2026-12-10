@@ -67,7 +67,7 @@ test('P41 이름 풀기: 정확한 ID와 호출자 이름', () => {
 test('P41 이름 풀기: 별칭(fable, 게이트웨이 모델 이름)', () => {
   const cat = catalogOf();
   const r = (q) => resolveModel(q, cat);
-  assert.deepEqual([r('fable').how, r('fable').entry.model], ['alias', 'claude-fable-5-1']);
+  assert.deepEqual([r('fable').how, r('fable').entry.model], ['alias', 'claude-fable-5-2']);
   assert.deepEqual([r('gpt-6.1-sol').how, r('gpt-6.1-sol').entry.model], ['alias', 'claude-fable-5-p08e'], '변형 없는 줄');
   assert.equal(r('native/gpt-6.1-sol').entry.model, 'claude-fable-5-p08e', 'P115: <제공자>/<모델> 별칭');
   // P115: 옛 모델 이름 모양(별칭)은 없앴다. 연결이 알려 준 모델 이름으로 풀고, 그 연결을 쓰는 런처로 띄운다
@@ -243,7 +243,7 @@ test('P41 atrium models: 호출자, 하네스 모델·별칭과 각 줄의 정�
     assert.equal(find((e) => e.launcher === 'DeepSeek').command, 'atrium child <이름> --launcher DeepSeek');
     assert.equal(find((e) => e.launcher === 'Claude Code').command, 'atrium child <이름> --launcher claude', '빈칸 든 이름은 ID');
     assert.equal(find((e) => e.launcher === 'DeepSeek').gateway, gw.url);
-    assert.equal(find((e) => e.source === 'harness' && e.model === 'claude-fable-5-1').aliases[0], 'fable');
+    assert.equal(find((e) => e.source === 'harness' && e.model === 'claude-fable-5-2').aliases[0], 'fable');
     assert.equal(find((e) => e.source === 'harness' && e.harness === 'codex').command, 'atrium child <이름> --kind codex --model gpt-6-astra');
     assert.ok(!m.entries.some((e) => e.source === 'gateway'), '게이트웨이(연결) 모델 줄은 없다');
     assert.ok(!m.entries.some((e) => e.launcher === 'Shell'), '셸은 하위 세션이 아니다');

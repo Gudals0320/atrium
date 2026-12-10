@@ -2,6 +2,7 @@
 // atrium(옛 이름 mtask): 판 API를 그대로 부르는 얇은 시험용 CLI(ARCH 5절). 터미널 서버를 직접 부르지 않는다.
 // 사용: node bin/atrium.mjs [--dev] [--json] <명령> ...   (도움말: atrium help)
 import path from 'node:path';
+import fs from 'node:fs';
 // 이슈 #18: 지원하지 않는 Node면 다른 모듈(ws 등)을 불러오기 전에 알리고 끝난다(설치 명령 atrium install도 여기를 지난다)
 import { nodeProblem } from '../src/node-check.mjs';
 const badNode = nodeProblem();
@@ -13,6 +14,7 @@ const { remoteCommand } = await import('./atrium-remote.mjs'); // P49(R3): 원�
 const { updateCommand } = await import('./atrium-update.mjs'); // P69: 설치와 업데이트
 const { featuresHelp, FEATURE_BOOL_FLAGS, featureCommand, featureEvent } = await import('./atrium-features.mjs'); // P6b
 const { usageLines } = await import('../src/usage-text.mjs'); // P211
+const { forTargets } = await import('../src/for-targets.mjs'); // k7: know --for 인자(git 뿌리 기준 상대 경로)
 const { cliLang } = await import('../src/cli-lang.mjs'); // P422: 글 언어(env ATRIUM_LANG → 판 언어 파일 → en)
 const { makeT } = await import('../src/texts/index.mjs');
 const { TEXTS } = await import('../src/texts/human-cli.mjs');
@@ -129,10 +131,14 @@ async function main() {
         return out(r);
       }
       case 'spawn': {
-        if (!rest[0]) throw new Error(T('errSpawnFolder'));
-        const r = await c.call('session.spawn', { cwd: path.resolve(rest[0]), launcher: flags.launcher, name: flags.name, prompt: flags.prompt, model: flags.model, effort: flags.effort, permissionMode: flags.mode, kind: flags.kind, args: flags.args });
+        // k11: --machine이면 원격 기계(AGY만). 폴더는 원격 posix 경로 그대로(--cwd, 없으면 위치 인자, 없으면 원격 홈 ~). 판이 child --machine과 같은 검사를 한다(via 'cli')
+        if (flags.machine === true || flags.machine === '') throw new Error(T('errSpawnMachine'));
+        const machine = flags.machine ? String(flags.machine) : null;
+        if (!machine && !rest[0]) throw new Error(T('errSpawnFolder'));
+        const cwd = machine ? (typeof flags.cwd === 'string' ? flags.cwd : rest[0] || '~') : path.resolve(rest[0]);
+        const r = await c.call('session.spawn', { cwd, ...(machine ? { machine, via: 'cli' } : {}), launcher: flags.launcher, name: flags.name, prompt: flags.prompt, model: flags.model, effort: flags.effort, permissionMode: flags.mode, kind: flags.kind, args: flags.args });
         if (JSONOUT) return out(r);
-        console.log(T('spawned', { name: r.name, kind: r.kind, flavor: r.flavor, sessionId: r.sessionId, paneId: r.paneId, command: r.command, needsTrust: r.trust.needsTrust, trustedBy: r.trust.trustedBy, argv: (r.argv || []).join(' '), resume: r.resumeArgv ? r.resumeArgv.join(' ') : null }));
+        console.log(T('spawned', { name: r.name, kind: r.kind, flavor: r.flavor, sessionId: r.sessionId, paneId: r.paneId, command: r.command, needsTrust: r.trust.needsTrust, trustedBy: r.trust.trustedBy, argv: (r.argv || []).join(' '), resume: r.resumeArgv ? r.resumeArgv.join(' ') : null, machine: r.machine || null }));
         return;
       }
       case 'resources': { // P341: 폭주 감시 기록 모음(기준 다듬기용)
@@ -249,6 +255,11 @@ async function main() {
         if (words[0] === 'open' && words[1]) r = await c.call('know.open', { ...base, pointer: words.slice(1).join(' '), ...(flags.context ? { context: Number(flags.context) } : {}) });
         else if (words[0] === 'unit' && words[1]) r = await c.call('know.unit', { ...base, unit: words[1] });
         else if (words[0] === 'build' && words.length === 1) r = await c.call('know.build', { ...base, full: !!flags.full });
+        else if (flags.for) { // k6: 정본 라우터(사람 CLI도 에이전트 CLI처럼). k7: --for 여럿을 모두 받고(flags는 마지막 값만 쥔다), 있는 경로는 git 뿌리 기준 상대 경로로 넘긴다
+          const fors = argv.flatMap((x, i) => (x === '--for' && argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? [argv[i + 1]] : []));
+          const targets = forTargets([fors.length ? fors : flags.for, words]);
+          r = await c.call('know.route', { ...base, targets });
+        }
         else r = await c.call('know.query', { ...base, q: words.join(' '), ...(k ? { k } : {}), ...(typeof flags.kind === 'string' ? { kind: flags.kind } : {}) });
         return void process.stdout.write(r.out);
       }

@@ -36,6 +36,10 @@ import { api } from './api.js';
 import { SessionNode } from './SessionNode.jsx';
 import { terms } from './TerminalView.jsx'; // P38
 import { termClickNavigates, TERM_CLICK_WAIT } from './lib/term-input.js'; // P38
+import { ctrlNoBox } from './lib/multi-select.js';
+
+// 고르기 상자 키: Shift+끌기, Ctrl+빈 판 끌기(노드 머리 Ctrl+끌기는 붙여 묶기 H5 그대로). 배열은 그릴 때마다 새로 만들지 않는다
+const SELECT_KEYS = ['Shift', 'Control'];
 
 let termClickTimer = null; // P38: 터미널 안 한 번 누르기의 화면 옮기기. 기다리는 동안 다시 누르면(두 번 누르기, 끌기 시작) 취소한다
 if (typeof window !== 'undefined') window.addEventListener('mousedown', () => clearTimeout(termClickTimer), true);
@@ -68,12 +72,10 @@ import { invBand, labelScale } from './lib/view-settle.js'; // P324: 판 테두�
 import { openFull, fullId, onFull } from './full-view.js'; // P76
 import { termBudgetNow, boardPlan, step } from './crash-watch.js'; // P84: 휴대폰 웹은 터미널을 적게. P86: 보드 단계(levelPlan)와 단계 기록
 import { tierOf } from './lib/overview.js'; // P85: 워크트리 상자 강조
-import { MergerEdge } from './Merger.jsx'; // P268: 하위 → merger 선
-import { mergerLines } from './lib/merger.js'; // P268
 import { ForkEdge, forkLines } from './Revive.jsx'; // P360: 갈라 온 계보 선
 
 const nodeTypes = { session: withBoundary(SessionNode, 'session'), region: withBoundary(RegionNode, 'region'), wtarea: withBoundary(WorktreeAreaNode, 'wtarea'), wsgroup: withBoundary(GroupFrameNode, 'wsgroup'),memo: withBoundary(MemoNode, 'memo'), kanban: withBoundary(KanbanNode, 'kanban'), convo: withBoundary(ConvoNode, 'convo'), wtbox: WorktreeBox, divider: DividerNode, ghost: GhostNode, dockgrip: DockGrip, dockedge: DockEdge, docklinks: DockLinks };
-const edgeTypes = { link: LinkEdge, repo: RepoEdge, spawnc: SpawnEdge, merge: MergerEdge, fork: ForkEdge }; // P268: merge. P360: fork
+const edgeTypes = { link: LinkEdge, repo: RepoEdge, spawnc: SpawnEdge, fork: ForkEdge }; // P360: fork
 const HOLD_MS = 1500; // 화면 밖으로 나간 노드의 제어기를 놓기 전 기다리는 시간(끌 때 붙였다 뗐다 하지 않게)
 const DRAG_MIN_PX = 3; // 이보다 덜 끌었으면 자리를 바꾸지 않는다(누르기)
 const SNAP_PX = 48; // 가장자리끼리 화면에서 이만큼 가까우면 붙을 자리를 보인다
@@ -350,7 +352,6 @@ export function Canvas() {
     });
   }, [storeNodes, sessions, docks, links, workspaces, wsGroups, memos, kanbans, convoNodes, rev, currentWs]); // P23: links(덩어리 안 연결선). P91: wsGroups(묶음 테두리)
 
-  const mergerView = useStore((st) => st.merger); // P268: 하위 → merger 선 자료(merger.status jobs)
   const edgesRef = useRef(null); // P146: 지난번 선(값이 같으면 다시 쓴다)
   // 연결선. 같은 덩어리 안 두 노드 사이의 연결은 노드 위에 겹친 선으로 보인다(H5, P23 DockLinks). 같은 저장소 선은 워크트리 세션이 있을 때만(F4)
   const edges = useMemo(() => {
@@ -384,13 +385,11 @@ export function Canvas() {
     const made = !PLAN.fancyEdges ? out.filter((e) => e.type === 'link').map((e) => ({ id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle, targetHandle: e.targetHandle, type: 'straight', selectable: false }))
       : decorateEdges(out, { rectOf: rectId, links, sessions, now: Date.now() }); // P67: 한 쌍에 이름표 하나, 물러나기, 비켜 놓기
     // P146: 값이 같은 선은 옛 객체를 다시 쓴다(세션 갱신마다 선 전부를 다시 그리지 않게)
-    // P268: 하위 → merger 선(열린 합치기 일). 보통 연결과 같은 곡선·글 자리 규칙, 한 쌍에 선 하나
-    for (const e of mergerLines(mergerView, here)) if (!adjacent(e.source, e.target)) made.push({ id: e.id, source: e.source, target: e.target, ...sides(e.source, e.target), type: 'merge', data: { ...e, ...gapOf(e.source, e.target) }, selectable: false });
     for (const e of forkLines(sessions, here)) if (!adjacent(e.source, e.target)) made.push({ id: e.id, source: e.source, target: e.target, ...sides(e.source, e.target), type: 'fork', data: { ...e, ...gapOf(e.source, e.target) }, selectable: false }); // P360: 갈라 온 계보 선(옅은 점선)
     const prevById = new Map((edgesRef.current || []).map((e) => [e.id, e]));
     const next = made.map((e) => { const o = prevById.get(e.id); return o && Object.keys(o).length === Object.keys(e).length && sameFields(o, e) ? o : e; });
     return sameList(edgesRef.current, next) ? edgesRef.current : next;
-  }, [links, sessions, storeNodes, docks, convoNodes, convoEdges, workspaces, labelTick, currentWs, mergerView]);
+  }, [links, sessions, storeNodes, docks, convoNodes, convoEdges, workspaces, labelTick, currentWs]);
   edgesRef.current = edges;
 
   // 노드 손잡이를 끌어 이으면 역할을 묻는다(F2). 같은 쌍에 이미 역할이 있으면 고칠 수 있게 같은 대화상자를 연다
@@ -1008,18 +1007,40 @@ export function Canvas() {
     };
     return () => { if (getState().quickWorktreeHere) getState().quickWorktreeHere = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onSelectionChange = useCallback(({ nodes: sel }) => setSelected(sel.filter((n) => n.type === 'session').map((n) => n.id)), []);
+  // 여러 개 고르기: 고르기가 바뀌면 명령줄 앞머리 태그를 고른 세션 전부로(CommandBar.jsx selectTag). 조합 키(Ctrl·Shift)로 고르거나 상자로 둘 이상 고를 때,
+  // 그리고 여럿 고른 뒤 줄거나 풀릴 때만 보낸다. 조합 키 없이 하나 누르기는 P176 autoTag 그대로다. 셸은 받는 이가 아니라 태그에서 뺀다(고르기에는 남는다)
+  const modDown = useRef(false), multiTag = useRef(false);
+  // 판 위 누르기(React Flow 고르기 상자보다 먼저, 조상의 캡처 단계): 조합 키를 적어 두고, Ctrl+노드 누르기면 상자를 막는다(lib/multi-select.js ctrlNoBox)
+  const onCanvasPointerDown = useCallback((e) => {
+    modDown.current = !!(e.ctrlKey || e.shiftKey || e.metaKey);
+    const el = e.target && e.target.closest ? e.target.closest('.react-flow__node') : null;
+    const type = el ? ([...el.classList].find((c) => c.startsWith('react-flow__node-')) || '').slice('react-flow__node-'.length) : null;
+    if (!el || !ctrlNoBox({ ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, nodeType: type })) return;
+    el.classList.add('nokey');
+    const off = () => { el.classList.remove('nokey'); window.removeEventListener('pointerup', off, true); window.removeEventListener('pointercancel', off, true); };
+    window.addEventListener('pointerup', off, true); window.addEventListener('pointercancel', off, true);
+  }, []);
+  const onSelectionChange = useCallback(({ nodes: sel }) => {
+    const ids = sel.filter((n) => n.type === 'session').map((n) => n.id);
+    setSelected(ids);
+    const multi = ids.length >= 2 || (modDown.current && ids.length >= 1);
+    if (!multi && !multiTag.current) return;
+    multiTag.current = multi;
+    const ss = getState().sessions;
+    const names = ids.map((id) => ss.get(id)).filter((s) => s && s.kind !== 'shell').map((s) => s.name);
+    commandDraft.dispatchEvent(new CustomEvent('selecttag', { detail: names }));
+  }, []);
 
   const defaultViewport = useMemo(() => initialViewport || { x: 40, y: 80, zoom: 0.75 }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="mt-canvas" ref={wrapRef} onMouseMove={(e) => { mouseAt.current = { x: e.clientX, y: e.clientY }; }} onMouseLeave={() => { mouseAt.current = null; }}>
+    <div className="mt-canvas" ref={wrapRef} onPointerDownCapture={onCanvasPointerDown} onMouseMove={(e) => { mouseAt.current = { x: e.clientX, y: e.clientY }; }} onMouseLeave={() => { mouseAt.current = null; }}>
       <ReactFlow
         nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} onConnect={onConnect} connectionRadius={40} connectionMode="loose"
         onNodesChange={onNodesChange} onNodeDragStart={onNodeDragStart} onNodeDragStop={onNodeDragStop} onNodeClick={onNodeClick} onPaneClick={onPaneClick} onSelectionChange={onSelectionChange} onPaneContextMenu={onPaneContextMenu} onNodeContextMenu={onNodeContextMenu}
         onMove={onMove} onMoveEnd={onMoveEnd}
         defaultViewport={defaultViewport} minZoom={0.05} maxZoom={2}
-        deleteKeyCode={null} selectionKeyCode="Shift" multiSelectionKeyCode="Control"
+        deleteKeyCode={null} selectionKeyCode={SELECT_KEYS} multiSelectionKeyCode="Control"
         zoomOnDoubleClick={false} nodesConnectable elevateNodesOnSelect edgesFocusable={false} edgesReconnectable={false}
         proOptions={{ hideAttribution: true }}
       >

@@ -150,7 +150,7 @@ test('K2(P36): 플러그인에 atrium 스킬과 옛 이름 delegate(같은 글),
   }
   assert.match(BOARD_SYSTEM_PROMPT, /atrium:atrium/); assert.doesNotMatch(BOARD_SYSTEM_PROMPT, /herdr/); assert.match(BOARD_SYSTEM_PROMPT, /서브에이전트/); assert.doesNotMatch(BOARD_SYSTEM_PROMPT, /상한은 없다/); // P320(P318 Q1): 상한 문장은 스킬 머리에만
   assert.ok(ATRIUM_ALLOW.includes('Bash(atrium child-wait *)') && ATRIUM_ALLOW.includes('PowerShell(atrium child-wait *)'));
-  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 9); // P284: 결정 카드 한 줄. P21: 잠든 세션 깨우기 한 줄, P81: atrium me 한 줄, P156: 관계 고르기 한 줄
+  assert.equal(BOARD_SYSTEM_PROMPT.split('\n').length, 10); // P443: 하위 워커 이어 가기 한 줄. P284: 결정 카드 한 줄. P21: 잠든 세션 깨우기 한 줄, P81: atrium me 한 줄, P156: 관계 고르기 한 줄
   assert.ok(pl.pluginDir.endsWith('/atrium'));
   assert.match(childNotice({ role: '워커', agentName: 'w1', paneId: 'w2:p1', depth: 2 }), /atrium prompt w1 "<할 일>" --wait/); // P116
   assert.doesNotMatch(childNotice({ role: '워커', name: 'w1', depth: 2 }), /herdr/);
@@ -463,10 +463,10 @@ test('K1: 하위 세션 명령은 env의 판으로 세션 토큰을 들고 간�
     const noenv = await runChild(['child'], {});
     assert.match(noenv.stderr, /보드에서 시작한 세션이 아닙니다/);
     const nope = await runChild(['kill', 'w1'], env);
-    assert.equal(nope.code, 2); assert.match(nope.stderr, /child, relate, log, news, children, child-kill, child-wait, wake, models, done, item, items, guide, docs, usage, ask, todo, plan, revive, fork, know, answer, schedule, merge만/); // P510: merge. P396: schedule. P384: answer. P364: know. P360: revive, fork. P304: plan. P292: todo. P269: rig 없음. P180. P249: tool 없음. P188: rig. P204: log, news. P211: usage
+    assert.equal(nope.code, 2); assert.match(nope.stderr, /child, relate, log, news, children, child-kill, child-wait, wake, models, done, item, items, guide, docs, usage, ask, todo, plan, revive, fork, know, answer, schedule, land, cancel, inbox만/); // 병합 봇을 걷어 merge 없음. P510: merge. P396: schedule. P384: answer. P364: know. P360: revive, fork. P304: plan. P292: todo. P269: rig 없음. P180. P249: tool 없음. P188: rig. P204: log, news. P211: usage
     // P269: rig를 걷어 냈다. atrium rig는 모르는 동사(종료 코드 2), 판의 /branch rig도 모르는 명령, guide에 rig 칸이 없다
     const rigv = await runChild(['rig', 'put', 'snapshot', 'a.md'], env);
-    assert.equal(rigv.code, 2); assert.match(rigv.stderr, /docs, usage, ask, todo, plan, revive, fork, know, answer, schedule, merge만/); // P396. P384. P364. P360 // P304. P292. P284
+    assert.equal(rigv.code, 2); assert.match(rigv.stderr, /docs, usage, ask, todo, plan, revive, fork, know, answer, schedule, land, cancel, inbox만/); // P440. P396. P384. P364. P360 // P304. P292. P284
     assert.throws(() => b.branch.dispatch('rig', lead, { op: 'put' }), (e) => e.code === 'unknown_op');
     assert.deepEqual(b.branch.guideVerb(lead, {}), {});
     const five = await runChild(['child-kill', 'lead'], env);

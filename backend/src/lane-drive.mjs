@@ -104,9 +104,9 @@ export function laneCardText(g, lang = 'en') {
   const lane = '#' + g.no + ' ' + g.name;
   const who = g.owner ? '@' + g.owner : '?';
   const idle = Number(g.idleMin) > 0 ? g.idleMin : null;
-  if (lang === 'ko') return tl('ko', 'card.' + (g.why === 'orphan' || g.why === 'cap' ? g.why : 'stall'), { lane, who, open: g.open, held: g.held, cap: g.cap, idle }); // P510: 붙잡힌 병합. P513: ko 글은 사전(en 갈래는 아래 그대로)
+  if (lang === 'ko') return tl('ko', 'card.' + (g.why === 'orphan' || g.why === 'cap' ? g.why : 'stall'), { lane, who, open: g.open, cap: g.cap, idle }); // P513: ko 글은 사전(en 갈래는 아래 그대로)
   const items = g.open + (Number(g.open) === 1 ? ' open item' : ' open items');
-  if (g.why === 'orphan') return 'Lane ' + lane + ': the manager session was closed (' + who + '). ' + items + '.' + (g.held ? ' ' + g.held + ' held ' + (g.held === 1 ? 'merge waits' : 'merges wait') + ' for a decision.' : '') + ' Open the lane to set a manager again or pause the lane.'; // P510
+  if (g.why === 'orphan') return 'Lane ' + lane + ': the manager session was closed (' + who + '). ' + items + '. Open the lane to set a manager again or pause the lane.';
   if (g.why === 'cap') return 'Lane ' + lane + ': wake limit reached. The board woke the manager (' + who + ') ' + g.cap + ' times in a row without your input. ' + items + '.';
   return 'Lane ' + lane + ': no progress' + (idle ? ' for ' + idle + ' min' : '') + '. The board nudged the manager (' + who + ') once and nothing changed. ' + items + '.';
 }
@@ -478,8 +478,7 @@ export class LaneDrive {
     const d = this.b.decisions; if (!d) return null;
     const now = this.now();
     const idleMin = why === 'no_progress' && row && row.quietAt ? Math.max(1, Math.round((now - row.quietAt) / 60_000)) : null;
-    let held = 0; if (why === 'orphan' && this.b.merger) try { held = this.b.merger.heldOfLane(r.planId); } catch {} // P510: merger가 붙잡은 병합(관리자가 없어 넘길 세션이 없다)
-    const g = { scope: 'lane', planId: r.planId, no: r.no, name: r.name, why, open: openWork(r.doc).open, owner: this.nameOf(r.owner), at: now, ...(idleMin ? { idleMin } : {}), ...(why === 'cap' ? { cap: this.cap() } : {}), ...(held ? { held } : {}) };
+    const g = { scope: 'lane', planId: r.planId, no: r.no, name: r.name, why, open: openWork(r.doc).open, owner: this.nameOf(r.owner), at: now, ...(idleMin ? { idleMin } : {}), ...(why === 'cap' ? { cap: this.cap() } : {}) };
     const lang = this.settings().language === 'ko' ? 'ko' : 'en';
     const card = d.store().addDecision({ sessionId: LANE_SID, name: '#' + r.no + ' ' + r.name, question: laneCardText({ ...g, cap: this.cap() }, lang), options: [], createdAt: now, kind: 'guard', guard: g });
     this.event(LANE_SID, 'decision_todo', { id: card.id, kind: 'guard', by: 'board', scope: 'lane', planId: r.planId, why });

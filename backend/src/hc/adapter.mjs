@@ -27,6 +27,8 @@ import { HcController } from './stream.mjs';
 import { InputTrace, inputSummary } from '../input-trace.mjs';
 import { registryPath, envDenyList } from '../proc-env.mjs';
 import { psLine } from '../launch.mjs';
+import { wrapKeyedArgv, unwrapKeyedArgv, unwrapProc, KEYS_RUN_PATH } from '../key-run.mjs'; // P444: 고른 키를 넣는 감싸개
+import { keysDirOf } from '../key-vault.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const GRACE_MS = 8000; // holder가 코어를 다시 띄우는 데 약 4초(P114 1단계)
@@ -50,7 +52,7 @@ export function holderIdentity(status) {
 export const KINDS_TTL_MS = 60_000; // P205: 에이전트 종류(where.exe) 결과를 쓰는 시간
 
 export class HcAdapter extends EventEmitter {
-  constructor({ session, dataDir, logDir, hcPath = null, pipe = null, pin = HC_PIN, env = process.env, fetchImpl, graceMs = GRACE_MS, tested = [HC_PIN.version], moveWaitMs = 3000, trustWatchMs = TRUST_WATCH_MS, trustPollMs = TRUST_POLL_MS, dshGateWatchMs = 60000 }) {
+  constructor({ session, dataDir, logDir, hcPath = null, pipe = null, pin = HC_PIN, env = process.env, fetchImpl, graceMs = GRACE_MS, tested = [HC_PIN.version], moveWaitMs = 3000, trustWatchMs = TRUST_WATCH_MS, trustPollMs = TRUST_POLL_MS, dshGateWatchMs = 60000, keyRun = undefined }) {
     super();
     if (!session || session === 'default') throw new Error('이름이 지정된 터미널 세션만 사용할 수 있습니다.');
     this.backend = 'hc';
@@ -58,6 +60,9 @@ export class HcAdapter extends EventEmitter {
     this.envExe = hcPath; // ATRIUM_HC
     this.exe = hcPath || (dataDir ? hcExeIn(hcBinDir(dataDir)) : null);
     this.exeDir = this.exe ? path.dirname(this.exe) : null;
+    // P444: 런처의 "넣을 키"가 있는 세션은 [판의 node, atrium-keys-run.mjs, --keys-dir, <data>/keys, --keys, 이름들, --, 원래 argv]로 띄운다(값은 argv·env에 없다)
+    this.keyRun = keyRun !== undefined ? keyRun : dataDir ? { node: process.execPath, script: KEYS_RUN_PATH, keysDir: keysDirOf(dataDir) } : null;
+    this._shArgv = null; // hc 기본 셸 argv(키 넣는 명령 런처 셸을 같은 모양으로 감싼다)
     this.configHome = dataDir ? hcConfigHome(dataDir) : null;
     this.pipe = pipe || hcPipe(session, env);
     this.graceMs = graceMs; this.moveWaitMs = moveWaitMs; this.policy = { generations: [pin.generation], tested };
@@ -229,7 +234,7 @@ export class HcAdapter extends EventEmitter {
       let down = !!this._coreDown;
       if (!down && gone.length) down = (await this._list(true).catch(() => [])).some((t) => gone.includes(t.address) && CORE_DOWN.has(t.reason));
       if (down) { this._coreDown = false; this.connected = false; this.log('core ended terminals while away; reporting a restart'); this.emit('disconnected'); this.model.load(terms); this._gcFinished().catch(() => {}); }
-      else this._emitAll(this.model.diff(terms));
+      else this._emitAll(this.model.diff(terms.map((t) => this._unstale(t)))); // P448: 낡은 상태는 없는 것으로
     } else { this._coreDown = false; this.model.load(terms); this._gcFinished().catch(() => {}); await this._scanTrust(); }
     this._sub = sub;
     this.subscribedPanes = this.model.live().map((t) => t.address);
@@ -240,8 +245,9 @@ export class HcAdapter extends EventEmitter {
   }
   _message(m) {
     this._lastBeat = Date.now();
+    if (m.method === 'event' && this._stale && m.params && this._stale.has(m.params.terminal) && ['status', 'finished', 'removed', 'restarted'].includes(m.params.type)) this._stale.delete(m.params.terminal); // P448: 다시 말했다
     if (m.method === 'event') this._emitAll(this.model.apply(m.params));
-    else if (m.method === 'missed') { this.log('events missed; applying fresh snapshot'); this._emitAll(this.model.diff((m.params && m.params.terminals) || [])); }
+    else if (m.method === 'missed') { this.log('events missed; applying fresh snapshot'); this._emitAll(this.model.diff(((m.params && m.params.terminals) || []).map((t) => this._unstale(t)))); }
   }
   _emitAll(events) {
     for (const e of events) {
@@ -305,7 +311,19 @@ export class HcAdapter extends EventEmitter {
     const list = (await this.call('terminal.list', all ? { all: true } : {})).terminals || [];
     return list.map((t) => this._overlay(t));
   }
-  _overlay(t) { const m = t && !t.status && isLive(t) && this.model.terms.get(t.address); return m && isSynthetic(m.status) ? { ...t, status: m.status } : t; }
+  _overlay(t) { t = this._unstale(t); const m = t && !t.status && isLive(t) && this.model.terms.get(t.address); return m && isSynthetic(m.status) ? { ...t, status: m.status } : t; }
+  // P448: 셸에서 띄운 에이전트가 상태를 지우지 않고 끝났다(판이 셸 프롬프트·자식 프로세스 없음으로 확인, shell-return.mjs). hc는 셸이 끝날 때까지 그 상태를 들고 있다.
+  //   남은 상태를 낡은 것으로 적고 모델에서 지운다: 상태 지움과 같은 놓임(300ms 들고 있음, P378) → 판은 같은 노드를 셸로 되돌린다.
+  //   목록·다시 붙음(diff)은 같은 낡은 상태를 없는 것으로 본다. 그 터미널이 다시 말하면(hc는 같은 낱말이어도 말할 때마다 알린다) 잊는다. 주소는 그대로 쓴다
+  releaseStaleStatus(address) {
+    const m = this.model.terms.get(address);
+    if (!m || !isLive(m) || !m.status || !m.status.app || isSynthetic(m.status)) return false;
+    (this._stale ||= new Map()).set(address, JSON.stringify(m.status));
+    this.log(`${address}: ${m.status.app} left without clearing its status; releasing it`);
+    this._emitAll(this.model.apply({ seq: null, type: 'status', terminal: address, data: { status: null, reported: m.reported } }));
+    return true;
+  }
+  _unstale(t) { return t && t.status && this._stale && this._stale.get(t.address) === JSON.stringify(t.status) ? { ...t, status: null } : t; }
   _byAddress(list) { return new Map(list.map((t) => [t.address, t])); }
   async snapshot() {
     const list = await this._list();
@@ -323,17 +341,24 @@ export class HcAdapter extends EventEmitter {
     return terminalEnv({ exeDir: this.exeDir, basePath: base, extra: { ...OMH_BOARD_ENV, ...extra }, pathFirst, deny: envDenyList(this.env) });
   }
   // 셸 터미널 하나 = 판의 작업 공간 하나. 판이 만든 터미널이라 atrium-board 라벨
-  async createWorkspace({ cwd, label, env = {} }) {
+  // P444: keys(이름들)를 주면 셸을 감싸개로 띄운다(명령 한 줄 런처: 그 셸에 친 명령이 키를 본다). 셸 argv는 hc 기본 셸과 같은 모양
+  async createWorkspace({ cwd, label, env = {}, keys = null }) {
     const ws = `hw-${crypto.randomBytes(5).toString('hex')}`;
     const labels = { [LABEL.ws]: ws, [LABEL.board]: '1' };
     if (label) labels[LABEL.wsLabel] = String(label).slice(0, 120);
     const tenv = await this.paneEnv(env);
-    const r = await this.call('terminal.run', { cwd, env: tenv, labels, no_parent: true }, 30000);
+    const params = { cwd, env: tenv, labels, no_parent: true };
+    if (keys && keys.length && this.keyRun) { const sh = await this._shellArgv(cwd, tenv); if (sh) params.argv = wrapKeyedArgv(this.keyRun, keys, sh); }
+    const r = await this.call('terminal.run', params, 30000);
+    if (params.argv && keys) this._keysUsed(keys, { name: label || null, paneId: r.address });
+    if (!params.argv && Array.isArray(r.argv) && r.argv.length && !this._shArgv) this._shArgv = r.argv;
     this._envOf.set(r.address, tenv);
     return { workspaceId: ws, paneId: r.address };
   }
   // hc가 바라는 띄우기: 에이전트를 터미널의 첫 argv로(셸에 치면 foreground가 셸로 남고, 강제로 끝나면 상태가 남는다. P114 1단계 3번)
-  async runAgent({ name = null, argv, cwd, env = {}, pathFirst = [], labels = {}, workspaceId = null, kind = null }) {
+  // P444: keys(런처의 넣을 키 이름)가 있으면 argv를 감싸개로 감싼다. 없으면 argv·env가 지금과 같다
+  async runAgent({ name = null, argv: argv0, cwd, env = {}, pathFirst = [], labels = {}, workspaceId = null, kind = null, keys = null }) {
+    const argv = keys && keys.length && this.keyRun ? wrapKeyedArgv(this.keyRun, keys, argv0) : argv0;
     const lab = { ...labels, [LABEL.board]: '1' };
     if (workspaceId) lab[LABEL.ws] = workspaceId;
     if (name) lab[LABEL.name] = String(name);
@@ -343,6 +368,7 @@ export class HcAdapter extends EventEmitter {
     const n = hcName(name);
     if (n) { params.name = n; await this._gcFinished(n).catch(() => {}); } // 같은 이름의 끝난 기록(되살리기·이어 가기 전의 것)을 지운다
     const r = await this.call('terminal.run', params, 60000);
+    if (argv !== argv0) this._keysUsed(keys, { name, paneId: r.address });
     this._envOf.set(r.address, tenv);
     if (TRUST_WATCH_KINDS.has(kind)) this._watchTrust(r.address, Date.now(), kind); // P208: Codex의 신뢰 질문도
     if (kind === 'dsh') { this._dshLaunch.set(r.address, Date.now()); this._watchDshGate(r.address, Date.now()); } // P270
@@ -543,7 +569,7 @@ export class HcAdapter extends EventEmitter {
   }
   // 에이전트 띄우기(판의 세션 시작, 이어 가기, 되살리기): 그 패널을 에이전트가 첫 argv인 터미널로 바꾼다. env·pathFirst는 하네스(harnessLaunch)가 준 값.
   // 옛 자리가 같은 hc 이름을 쥔 에이전트면 먼저 끈다(hc 이름은 살아 있는 터미널 사이에서 겹치지 않는다. 끝난 기록은 막지 않는다)
-  async startAgent({ name, paneId: asked, args = [], kind = 'claude', command = null, env = null, pathFirst = null, cwd: want = null }) { // P412: want(이어 갈 폴더, 워크트리). 없으면 패널의 폴더
+  async startAgent({ name, paneId: asked, args = [], kind = 'claude', command = null, env = null, pathFirst = null, cwd: want = null, keys = null }) { // P444: keys(넣을 키 이름) // P412: want(이어 갈 폴더, 워크트리). 없으면 패널의 폴더
     const paneId = await this._follow(asked); // P117: 그새 셸 자리로 바뀐 패널(passGate의 /exit 뒤 등)
     let t = null;
     try { t = await this.call('terminal.get', { terminal: paneId }); } catch (e) { if (e.code === 'unreachable') throw e; }
@@ -554,11 +580,12 @@ export class HcAdapter extends EventEmitter {
     const baseLabels = Object.fromEntries(Object.entries((t && t.labels) || {}).filter(([k]) => k !== LABEL.launch && k !== LABEL.name && k !== LABEL.agent));
     if (t && isLive(t) && n && t.name === n) { this._replaced.add(paneId); await this._kill(paneId); }
     const cwd = want || (t && t.cwd) || undefined;
-    const r = await this._replacePane(paneId, (launch) => this.runAgent({ name, argv, cwd, env: env || {}, pathFirst: pathFirst || [], labels: { ...baseLabels, [LABEL.launch]: launch }, workspaceId: ws, kind }), 'startAgent');
+    const r = await this._replacePane(paneId, (launch) => this.runAgent({ name, argv, cwd, env: env || {}, pathFirst: pathFirst || [], labels: { ...baseLabels, [LABEL.launch]: launch }, workspaceId: ws, kind, keys }), 'startAgent');
     await this._kill(paneId).catch(() => {}); await this._rm(paneId);
     this._envOf.delete(paneId);
     const info = { name: name || r.name || r.address, paneId: r.address, workspaceId: ws, agent: kind, status: 'unknown', launchPending: true, agentSessionId: null, title: '', cwd: r.cwd || cwd || null, tabId: null };
-    return { agent: info, argv: r.argv || argv, replacedPane: paneId };
+    const ran = r.argv ? (unwrapKeyedArgv(r.argv) || { argv: r.argv }).argv : argv; // P444: 감싸개 안의 원래 argv
+    return { agent: info, argv: ran, replacedPane: paneId };
   }
   // 판이 띄운 에이전트가 스스로 끝났다: 같은 작업 공간·폴더·라벨로 셸을 띄워 그 자리를 잇는다. 판이 그새 닫으면 새 셸도 닫는다
   _respawnShell(e) {
@@ -619,7 +646,7 @@ export class HcAdapter extends EventEmitter {
   // P205: 찾은 결과는 KINDS_TTL_MS 동안만 쓴다(판이 도는 중에 깐 에이전트도 보이게). fresh면 바로 다시 찾는다(창이 호출자·띄우기 틀을 열 때).
   // 겹친 찾기는 하나로 모은다. _where는 시험이 바꿔 끼운다(경로 문자열 = 있음, null = 없음, undefined = 읽지 못함)
   // P285: where.exe가 "찾지 못함"(종료 코드 1)이 아니게 끝나면(시간 넘김, CPU가 바빠 늦음 등) 그 종류는 installed: null(모름)과 error로 두고,
-  //   모름이 하나라도 있으면 담아 두지 않는다(다음 물음에 다시 찾는다). 모름을 "없음"으로 읽으면 판이 막 떴을 때 merger를 띄우지 않았다
+  //   모름이 하나라도 있으면 담아 두지 않는다(다음 물음에 다시 찾는다). 모름을 "없음"으로 읽으면 판이 막 떴을 때 봇을 띄우지 않았다
   async agentKinds({ fresh = false } = {}) {
     if (!fresh && this._kinds && Date.now() - (this._kindsAt || 0) < KINDS_TTL_MS) return this._kinds;
     if (this._kindsP) return this._kindsP;
@@ -654,7 +681,8 @@ export class HcAdapter extends EventEmitter {
   // 판의 전달(B1)이 보낼 때를 정한 뒤 부른다. 판의 규칙을 바꾸지 않는다(2b):
   // - 막힘: 판은 waiting이면 보내지 않는다. 그새 막혔으면 hc가 force 없이 거부하고(agent_blocked) 판은 waiting으로 물러나 풀리면 다시 보낸다
   // - 쓰다 만 글: 판의 hc 설정 draft_wait = 0이라 hc는 조용한 틈(약 3초)만 기다린다. 판의 "3초 안 입력이면 기다린다"와 같다(core.mjs)
-  async prompt(target, text) {
+  // K12: force — 판이 화면으로 창이 없음을 확인한 막힘(질문 없이 blocked로 끝난 AGY)에만 쓴다. hc는 force가 있으면 막힌 프로그램에도 넣는다
+  async prompt(target, text, { force = false } = {}) {
     const t = await this._target(target);
     if (!(t.status && t.status.app)) throw new HcError('agent_not_found', `${target} runs no agent (no status report)`, 'terminal.send');
     // P117: 신뢰 대화상자(흉내 낸 막힘). 코어는 모르므로 판이 거부한다(글이 신뢰 질문에 들어가지 않게. 같은 코드 agent_blocked)
@@ -662,7 +690,7 @@ export class HcAdapter extends EventEmitter {
     if (isScreenStatus(t.status) && t.status.state === 'blocked') throw new HcError('agent_blocked', `${t.address} shows a dialog (answer it in the terminal)`, 'terminal.send'); // P298
     await this._dshGuard(t); // P270
     this.trace.note(t.address, 'send', { chars: String(text).length }); // P136 진단 기록(길이만)
-    return this.call('terminal.send', { terminal: t.address, text: String(text).replace(/\r\n?/g, '\n') }, 120000);
+    return this.call('terminal.send', { terminal: t.address, text: String(text).replace(/\r\n?/g, '\n'), ...(force ? { force: true } : {}) }, 120000);
   }
   // P264: Codex 긴 글. 판이 붙여 넣고(bracketed paste) 화면에서 다 들어간 것을 본 뒤 Enter를 친다. hc terminal.send는 붙여 넣은 직후 Enter를 쳐서
   //   Windows Codex가 그 Enter를 붙여 넣은 글의 줄바꿈으로 받았다(여러 줄 글은 늘 판의 Enter 손쓰기를 거쳤고, hc가 턴 시작을 약 5초 기다렸다).
@@ -809,14 +837,28 @@ export class HcAdapter extends EventEmitter {
   }
   async _kill(paneId) { try { await this.call('terminal.kill', { terminal: paneId }, 20000); } catch (e) { if (e.code === 'unreachable' || e.code === 'timeout') throw e; } }
   async _rm(paneId) { try { await this.call('terminal.rm', { terminal: paneId }, 10000); } catch {} }
+  // P444: hc 기본 셸 argv. 판이 띄운 셸에서 배운 값, 없으면 판 라벨 없는 셸 하나를 띄워 읽고 곧 지운다
+  // P444: 감싸개로 키를 넣어 띄웠다(이름만). 판이 onKeys로 받아 보관함에 없는 이름을 한 번 알린다
+  _keysUsed(keys, at) { if (typeof this.onKeys === 'function') try { this.onKeys({ keys: [...keys], ...at }); } catch {} }
+  async _shellArgv(cwd, tenv) {
+    if (this._shArgv) return this._shArgv;
+    for (const t of this.model.terms.values()) if (isLive(t) && isBoardTerm(t) && !(t.labels && t.labels[LABEL.agent]) && Array.isArray(t.argv) && /^(pwsh|powershell|cmd)(\.exe)?$/i.test(path.basename(String(t.argv[0] || '')))) { this._shArgv = t.argv; return t.argv; }
+    try {
+      const r = await this.call('terminal.run', { cwd, env: tenv, labels: { 'atrium-probe': '1' }, no_parent: true, rm: true }, 30000);
+      if (Array.isArray(r.argv) && r.argv.length) this._shArgv = r.argv;
+      await this._kill(r.address).catch(() => {}); await this._rm(r.address);
+    } catch (e) { this.log(`shell argv probe failed: ${e.code || e.message}`); }
+    return this._shArgv;
+  }
   // 되살리기가 판의 줄인지 볼 argv(recall.mjs recoverHarness): foreground(셸에 친 경우)와 터미널의 첫 argv(.cmd 감싸개면 foreground가 cmd.exe라 이쪽에 있다)
   async processInfo(paneId) {
     const t = await this.call('terminal.get', { terminal: paneId });
     const f = t.foreground;
     const procs = [];
-    if (f) procs.push({ pid: f.pid, name: f.name, argv: f.argv || [] });
-    if (t.pid && (!f || f.pid !== t.pid)) procs.push({ pid: t.pid, name: path.basename(String((t.argv || [])[0] || '')), argv: t.argv || [] });
-    else if (f && t.argv && t.argv.length) procs[0].argv = [...new Set([...(f.argv || []), ...t.argv])];
+    // P444: 키 감싸개(node atrium-keys-run.mjs … -- claude …)면 이름·argv는 -- 뒤의 프로그램(/claude/ 이름 검사·되살리기 argv가 지금처럼 본다)
+    if (f) procs.push(unwrapProc({ pid: f.pid, name: f.name, argv: f.argv || [] }));
+    if (t.pid && (!f || f.pid !== t.pid)) procs.push(unwrapProc({ pid: t.pid, name: path.basename(String((t.argv || [])[0] || '')), argv: t.argv || [] }));
+    else if (f && t.argv && t.argv.length) procs[0].argv = [...new Set([...(procs[0].argv || []), ...((unwrapKeyedArgv(t.argv) || { argv: t.argv }).argv)])];
     return { shell_pid: t.pid || null, foreground_processes: procs, cwd: (f && f.cwd) || t.cwd };
   }
   // hc에는 붙은 보는 이 목록이 없다(D3). 판 밖 보는 이가 크기를 가져가면 화면 스트림의 size(external)로 안다

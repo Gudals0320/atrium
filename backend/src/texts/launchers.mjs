@@ -41,6 +41,9 @@ export const TEXTS = {
     effortLauncherArgs: ({ effort }) => `Ignored --effort: the launcher's extra arg --reasoning ${effort} applies.`,
     effortSlash: ({ effort, kind, slash }) => `Ignored --effort ${effort}: ${kind} takes no effort argument (set it with ${slash} inside ${kind}).`,
     effortNone: ({ effort, kind }) => `Ignored --effort ${effort}: ${kind} takes no effort level (its caller args or ${kind}'s settings apply).`,
+    keysBad: ({ name }) => `A key name to inject looks like an environment variable (A-Z, 0-9, _): ${name}`,
+    keysMany: ({ max }) => `Up to ${max} keys to inject`,
+    keyReserved: ({ name }) => `The board or the OS sets this variable, so it cannot be injected: ${name}`,
   },
   ko: {
     envLine: ({ line }) => `환경 변수는 이름=값: ${line}`,
@@ -82,5 +85,8 @@ export const TEXTS = {
     effortLauncherArgs: ({ effort }) => `--effort는 무시했다: 런처 추가 인자의 --reasoning ${effort}를 따른다.`,
     effortSlash: ({ effort, kind, slash }) => `--effort ${effort}는 무시했다: ${kind}는 노력 수준을 인자로 받지 않는다(${kind} 안 ${slash}로 정한다).`,
     effortNone: ({ effort, kind }) => `--effort ${effort}는 무시했다: ${kind}는 노력 수준을 받지 않는다(호출자 인자나 ${kind} 설정을 따른다).`,
+    keysBad: ({ name }) => `넣을 키 이름은 환경 변수 꼴(A-Z, 0-9, _)이어야 합니다: ${name}`,
+    keysMany: ({ max }) => `넣을 키는 ${max}개까지`,
+    keyReserved: ({ name }) => `판·OS가 정하는 변수라 넣을 수 없습니다: ${name}`,
   },
 };

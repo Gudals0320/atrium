@@ -33,11 +33,12 @@ export const ORCH_NO_SPAWN = Object.freeze(['child', 'child-kill', 'relate', 'ch
 //   보통 세션의 워커는 doc-watch.mjs mayWrite가 not_lead로 거절한다)
 // P364: know(작업 지식 찾기)는 읽기만이라 하위 오케스트레이션 세션도 쓴다
 // P396: schedule(판 예약)은 자기 자신에게만(--to는 schedule-board.mjs가 거절한다)
-export const ORCH_SUB_VERBS = Object.freeze(['help', 'prompt', 'done', 'item', 'me', 'usage', 'know', 'schedule']);
+// P440: cancel(자기가 보낸 대기 글만 거둔다), inbox(자기에게 온 대기 글을 꺼내 받는다. OmO goal처럼 몇 시간 한 턴인 하위가 부모의 글을 받는 길)
+export const ORCH_SUB_VERBS = Object.freeze(['help', 'prompt', 'done', 'item', 'me', 'usage', 'know', 'schedule', 'cancel', 'inbox', 'land']); // k16: 브랜치에서 일하는 하위는 스스로 착지한다
 // P346: 지휘 세션만 쓰는 낱말(동사 → 낱말). 판이 막고(doc-watch.mjs mayWrite) help가 보인다
 export const LEAD_ONLY_SUBS = Object.freeze({ docs: Object.freeze(['init', 'on', 'off']) });
 // atrium 동사 → /branch 요청 이름(cli-contract의 동사와 atrium-child.mjs의 길)
-export const VERB_OP = Object.freeze({ child: 'child', children: 'children', 'child-kill': 'kill', 'child-wait': 'wait', wake: 'wake', models: 'models', me: 'me', prompt: 'prompt', wait: 'turn', read: 'read', relate: 'relate', done: 'done', guide: 'guide', item: 'item', items: 'items', log: 'log', news: 'news', ask: 'ask', todo: 'todo', docs: 'docs', usage: 'usage', plan: 'plan', revive: 'revive', fork: 'fork', know: 'know', answer: 'answer', schedule: 'schedule', merge: 'merge' }); // P510: merge // P396: schedule // P384: answer // P364: know // P360: revive·fork // P304: plan(하위 오케스트레이션 세션의 허용 동사에는 없다)
+export const VERB_OP = Object.freeze({ child: 'child', children: 'children', 'child-kill': 'kill', 'child-wait': 'wait', wake: 'wake', models: 'models', me: 'me', prompt: 'prompt', wait: 'turn', read: 'read', relate: 'relate', done: 'done', guide: 'guide', item: 'item', items: 'items', log: 'log', news: 'news', ask: 'ask', todo: 'todo', docs: 'docs', usage: 'usage', plan: 'plan', revive: 'revive', fork: 'fork', know: 'know', answer: 'answer', schedule: 'schedule', land: 'land', cancel: 'cancel', inbox: 'inbox' }); // k16: land // P440: cancel·inbox // P510: merge(2026-12-10 병합 봇과 함께 걷음) // P396: schedule // P384: answer // P364: know // P360: revive·fork // P304: plan(하위 오케스트레이션 세션의 허용 동사에는 없다)
 export const OP_VERB = Object.freeze(Object.fromEntries(Object.entries(VERB_OP).map(([v, o]) => [o, v])));
 // 권한과 상관없이 늘 받는 요청: perm(CLI의 help가 허용 동사를 묻는다), usage-report(판의 상태 줄 명령)
 export const ALWAYS_OPS = Object.freeze(['perm', 'usage-report']);
@@ -128,7 +129,7 @@ export function refusalText(r, { parentName = null, allowed = [], lang = 'ko' } 
 export function orchPromptLines(scope, lang = 'ko') {
   const t = (k) => briefText(lang, k);
   // P297 실시험: 보통 안내문의 "다른 에이전트에게는 atrium prompt로만" 줄이 하네스 안 위임(delegate_task)을 막았다. 그래서 하네스 안 오케스트레이션을 분명히 허락한다(orchHead, P309: 사용자 요청 문장)
-  const tail = t('orchTail') + t('knowRulePlain'); // P364: 읽기만이라 어느 범위든
-  if (scope === 'sub') return [t('orchHead'), t('orchSub'), tail];
+  const tail = t('orchTail') + t('knowRulePlain') + ' ' + t('memoryRule'); // P364: 읽기만이라 어느 범위든. K20: 메모리 경계(하네스 메모리에 가장 가까운 세션)도 두 범위 모두
+  if (scope === 'sub') return [t('orchHead'), t('orchSub'), t('resumeRule'), tail]; // P443: 하위의 이어 가기 약속(독립 범위에는 없다)
   return [t('orchHead'), t('orchFree'), t('orchFreeAsk'), tail];
 }

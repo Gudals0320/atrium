@@ -1,0 +1,4 @@
+{"t":"2026-01-01T02:03:00.000Z","session":{"name":"synthetic-worker-b","id":"5e55a0b0-0000-4000-8000-0000000000bb"},"unit":"u-k22-02","workspace":"wskey","cmd":"route","q":"backend/src/x.mjs","pointers":[{"p":".atrium/topics/gamma.md","chars":100}],"total":100,"ms":5,"tree":"worktree"}
+{not json
+{"t":"2026-01-01T05:03:00.000Z","session":{"name":"synthetic-worker-e","id":"5e55a0e0-0000-4000-8000-0000000000ee"},"unit":"u-k22-05","workspace":"wskey","cmd":"route","q":"backend/src/know.mjs","pointers":[{"p":".atrium/topics/alpha.md","chars":120}],"total":120,"ms":5,"tree":"main"}
+{"t":"2026-01-01T04:03:00.000Z","session":{"name":"synthetic-worker-d","id":"5e55a0d0-0000-4000-8000-0000000000dd"},"unit":"u-k22-04","workspace":"wskey","cmd":"search","q":"synthetic","pointers":[{"p":".atrium/topics/alpha.md:1-9","chars":80}],"total":80,"ms":5}

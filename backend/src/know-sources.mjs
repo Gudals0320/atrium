@@ -3,13 +3,16 @@
 // - 추적되는 코드: 주석만(code)
 // - git 밖 기록: docs/(따로 받은 저장소여도), experiments/, .atrium/records/의 글 파일
 // - 판 DB: 그 워크스페이스 세션들의 work_units.spec, unit_tries.done_text, 결정·할 일 카드(db)
+// - k2: .atrium/의 글 전부(추적 여부와 상관없이). 정본(BRIEF·ARCH·testing·topics/**)은 canon, log/·private/(git 밖 옛 기록 보관)는 log,
+//   records/는 record·review, briefs/는 record, 그 밖(PLAN·README 등)은 doc. progress/·merge/와 json은 넣지 않는다
+// - k2: 루트 .ignore(gitignore 문법)와 .atrium/know.json "ignore"(같은 문법의 줄 배열)에 맞는 경로는 넣지 않는다(연구 저장소의 legacy/ 같은 보관 폴더)
 // 빼는 것: 대화 기록(~/.claude/projects), 바이너리, 큰 파일(MAX_BYTES), node_modules·빌드 결과, 비밀 같은 이름의 파일.
 // worker thread(know-worker.mjs) 안에서 돈다: git·파일 읽기가 동기라 판의 이벤트 고리를 막지 않게.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { ownerOfPath, ownerOfName, unitsIn, redact } from './know-text.mjs';
+import { ownerOfPath, ownerOfName, unitsIn, redact, isCanonPath, ignoreRules, ignoreMatcher } from './know-text.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS as KNOW_TEXTS } from './texts/know.mjs'; // P423: 카드 글 칸 이름(en·ko)
 const TK = makeT(KNOW_TEXTS, 'know');
@@ -20,7 +23,7 @@ const TEXT_EXT = new Set(['.md', '.markdown', '.txt']);
 const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.css', '.scss', '.cs', '.py', '.sh', '.ps1', '.psm1', '.rs', '.go', '.c', '.h', '.cc', '.cpp', '.hpp', '.java', '.kt', '.swift', '.rb', '.php', '.lua', '.yml', '.yaml', '.toml']);
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', '.next', '.cache', 'generated', 'target', '__pycache__', '.venv', 'venv', 'bower_components']);
 // git 밖 기록을 찾는 폴더(워크스페이스 뿌리 기준)
-export const LOCAL_ROOTS = ['docs', 'experiments', '.atrium/records'];
+export const LOCAL_ROOTS = ['docs', 'experiments', '.atrium']; // k2: .atrium 전체(records·log·private·topics가 git 밖이어도)
 const SECRET_NAME = /^(?:\.env(?:\..*)?|.*credential.*|.*secrets?(?:\.[a-z]+)?|.*private[-_]?key.*|auth\.json|.*\.pem|.*\.key|.*\.p12|.*\.pfx)$/i;
 
 const ext = (p) => path.posix.extname(p).toLowerCase();
@@ -29,6 +32,13 @@ const skippedPath = (rel) => rel.split('/').some((s, i, a) => (i < a.length - 1 
 export function kindOf(rel, tracked = true) {
   if (skippedPath(rel)) return null;
   const e = ext(rel);
+  if (/^\.atrium\//i.test(rel)) { // k2
+    if (!TEXT_EXT.has(e) || /^\.atrium\/(?:progress|merge)\//i.test(rel)) return null;
+    if (isCanonPath(rel)) return 'canon';
+    if (/^\.atrium\/(?:log|private)\//i.test(rel)) return 'log';
+    if (/^\.atrium\/briefs\//i.test(rel)) return 'record';
+    if (!/^\.atrium\/records\//i.test(rel)) return 'doc';
+  }
   if (TEXT_EXT.has(e)) {
     if (/^docs\/log\//i.test(rel)) return 'log';
     if (/^(?:experiments|\.atrium\/records)\//i.test(rel)) {
@@ -50,14 +60,30 @@ export function gitOut(root, args, { maxBuffer = 256 * 1024 * 1024 } = {}) {
 export const isRepo = (root) => (gitOut(root, ['rev-parse', '--is-inside-work-tree']) || '').trim() === 'true';
 
 // 짓는 차례(P408): 처음 짓기를 상한에서 끊으면 앞의 것만 색인에 든다. 방향 잡기에 쓰는 문서부터, 코드 주석, 기록 순
-const KIND_RANK = { doc: 0, log: 1, code: 2, review: 3, record: 4 };
-const docRank = (rel) => (/^(?:readme|claude|agents)[^/]*$/i.test(rel) ? 0 : /^docs\/[^/]+$/i.test(rel) ? 1 : 2);
+const KIND_RANK = { canon: -1, doc: 0, log: 1, code: 2, review: 3, record: 4 };
+const docRank = (rel) => (/^(?:readme|claude|agents)[^/]*$/i.test(rel) ? 0 : /^(?:docs|\.atrium)\/[^/]+$/i.test(rel) ? 1 : 2); // k6: .atrium/ 뿌리 글(PLAN·README)도
 // 추적되는 파일(git ls-files) + 추적 안 되고 무시되지 않는 파일(P408) + git 밖 기록 폴더의 글 → [{ rel, kind, tracked }](짓는 차례로)
 // P408: 새 리포는 판이 만든 빈 첫 커밋 뒤 한동안 거의 모든 파일이 추적되지 않는다(첫 물음이 빈 색인을 찾았다). 그래서 git이 무시하지 않는 파일은
 // 추적 여부와 상관없이 같은 규칙(글·코드 주석)으로 넣는다. tracked는 git 이력 날짜를 쓸지만 가른다
+// k2: 저장소의 know 선언(.atrium/know.json). 없거나 깨졌으면 null
+export const readKnowJson = (root) => knowJsonOf(root).json;
+// k19(#22 M4): 없음과 깨짐을 가른다 → { json, bad }(bad: 깨졌으면 오류 위치 'line 3 column 5'·'position 40'·'unreadable', 아니면 null).
+//   파싱 오류 글 전체는 파일 내용 조각(한국어 포함)을 싣기도 해서 위치만 남긴다
+export function knowJsonOf(root) {
+  let text; try { text = fs.readFileSync(path.join(root, '.atrium', 'know.json'), 'utf8'); } catch { return { json: null, bad: null }; }
+  try { return { json: JSON.parse(text.replace(/^\uFEFF/, '')), bad: null }; } catch (e) { return { json: null, bad: (/line \d+ column \d+|position \d+/.exec(e.message) || ['unreadable'])[0] }; }
+}
+// k2: 색인에서 뺄 경로 판정(루트 .ignore + know.json "ignore") → (rel, isDir) → boolean
+export function ignoreOf(root, j = readKnowJson(root)) {
+  let lines = [];
+  try { lines = fs.readFileSync(path.join(root, '.ignore'), 'utf8').replace(/^\uFEFF/, '').split('\n'); } catch {}
+  const extra = j && Array.isArray(j.ignore) ? j.ignore.filter((x) => typeof x === 'string') : [];
+  return ignoreMatcher(ignoreRules([...lines, ...extra]));
+}
 export function listFiles(root) {
   const out = []; const seen = new Set();
-  const add = (rel, tracked) => { if (seen.has(rel) || out.length >= MAX_FILES) return; const k = kindOf(rel, tracked); if (!k) return; seen.add(rel); out.push({ rel, kind: k, tracked }); };
+  const ignored = ignoreOf(root);
+  const add = (rel, tracked) => { if (seen.has(rel) || out.length >= MAX_FILES || ignored(rel)) return; const k = kindOf(rel, tracked); if (!k) return; seen.add(rel); out.push({ rel, kind: k, tracked }); };
   const repo = isRepo(root);
   if (repo) for (const rel of (gitOut(root, ['ls-files', '-z']) || '').split('\0')) if (rel) add(rel, true);
   const untracked = [];
@@ -69,7 +95,7 @@ export function listFiles(root) {
       if (out.length >= MAX_FILES) return;
       const rel = relDir ? `${relDir}/${e.name}` : e.name;
       if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(rel, allowCode); }
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !ignored(rel, true) && !/^\.atrium\/(?:progress|merge)$/i.test(rel)) walk(rel, allowCode); }
       else if (e.isFile()) add(rel, allowCode);
     }
   };

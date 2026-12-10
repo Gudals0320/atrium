@@ -17,10 +17,11 @@
 import './sidebar.css';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api.js';
+import { commandDraft } from './Thread.jsx'; // 사이드바 이동 → 명령줄 태그
 import { shownRole } from './lib/roles.js'; // P141(#17)
 import { useStore, getState, selectWorkspace, selectGroup, toast, goWhenOpen, openDialog, setRenaming } from './store.js';
-import { askMerge, openDiscard } from './QuickWorktree.jsx'; // P321: 병합 맡기기, P325: 워크트리 치우기
-import { canAskMerge, mergerIdsOf } from './lib/quick-worktree.js';
+import { askMerge, openDiscard } from './QuickWorktree.jsx'; // P321: 착지 맡기기, P325: 워크트리 치우기
+import { canAskMerge } from './lib/quick-worktree.js';
 import { ago, askLine, STATE_LABEL } from './lib/labels.js';
 import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { archiveRows, SECTION_STEP, bindingText } from './lib/sidebar.js';
@@ -32,7 +33,6 @@ import { RenameInput, useRenaming } from './Rename.jsx'; // P66: 세션 줄 메�
 import { addressOf, renamed } from './lib/session-name.js';
 import { canReopen } from './lib/user-close.js'; // P125: 끝난 세션 다시 열기
 import { reviveOf, ForkSdkButton } from './Revive.jsx'; // P360: 다시 열기(보관함 포함)와 SDK로 갈라 열기
-import { MergerTag } from './Merger.jsx'; // P268: merger 세션 꼬리표
 
 const KEY = 'mt.sidebar';
 function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } }
@@ -235,6 +235,13 @@ const Fold = ({ open, action, onToggle, title }) => (onToggle
 // P153 r9: 사이드바 줄 누르기. 세션 맵이 열려 있으면 세션 맵을 움직이고(getState().mapFocus: 세션 = 지금 배율로 가운데, 줄·띠 = 맞춤, 반짝임), 아니면 판을 움직인다
 // (세션 = 그 노드로 확대해 맞춤, 워크스페이스 = 그 영역에 맞춤, 폴더 = 구성 영역 모두에 맞춤)
 function focusSession(sid) { const st = getState(); if (st.missionOpen && st.mapFocus && st.mapFocus.session(sid)) return; if (st.navigateTo) st.navigateTo(sid, { focusTerminal: true }); }
+// 사이드바로 판의 세션에 옮기면(누르기·Enter) 명령줄 받는 이 태그도 확정 여부와 상관없이 그 세션으로 바꾼다('sidetag', CommandBar.jsx가 lib/cmd-input.js sideTag로).
+// 세션 맵이 열린 동안은 지금처럼 맵 카드에 맞추기만 한다
+function goSession(sid) {
+  focusSession(sid);
+  const st = getState(), s = st.sessions.get(sid);
+  if (s && s.name && !st.missionOpen) commandDraft.dispatchEvent(new CustomEvent('sidetag', { detail: s.name }));
+}
 function focusWs(key) { const st = getState(); if (st.missionOpen && st.mapFocus && st.mapFocus.ws(key)) return; selectWorkspace(key); }
 function focusGroup(r) {
   const st = getState();
@@ -284,12 +291,11 @@ const SessionRow = memo(function SessionRow({ r, now, cur, here, busy: rowBusy }
   );
   return (
     <button className={`mt-sb2-row sess b-${b}${r.attn ? ' attn' : ''}${r.pinned ? ' pinned' : ''}${r.wsName ? ' inws' : ''}${cur ? ' cur' : ''}${s.unseen ? ' unseen' : ''}${here ? ' here' : ''}`} style={pad(r)} data-sb="session" data-row={r.id} data-session={s.sessionId} data-name={s.name} data-state={s.state} data-indent={r.indent || 0} data-pinned={r.pinned ? '1' : undefined} data-pinws={r.wsName || undefined} data-focused={here ? '1' : undefined}
-      title={sessionTitle(s, now, { here, pinned: r.pinned })} onClick={() => { setCursor(r.id); focusSession(s.sessionId); }}
+      title={sessionTitle(s, now, { here, pinned: r.pinned })} onClick={() => { setCursor(r.id); goSession(s.sessionId); }}
       onContextMenu={(e) => { setCursor(r.id); openMenuAt(e, 'session', s.sessionId); }}>
       <span className="mt-sb2-line">
         <span className={`mt-sb2-dot st-${s.state}`} data-state={s.state} />
         <b className="mt-sb2-name">{s.name}</b>
-        <MergerTag s={s} className="mt-sb2-role mt-merger-tag" />
         {r.wsName && <span className="mt-sb2-pinws" title={r.wsName}>{r.wsName}</span>}{/* P265: 접힌 그룹에 워크스페이스가 여럿이면 어느 워크스페이스의 세션인지 */}
         {s.branch && s.branch.role && <span className="mt-sb2-role">{shownRole(s.branch.role)}</span>}
         {k !== 'claude' && <span className="mt-sb2-kind">{kindText(k)}</span>}
@@ -447,7 +453,7 @@ function activate(r) {
   if (!r) return;
   if (r.type === 'group') focusGroup(r); // P153 r9: Enter = 그 영역으로(접기·펴기는 ←·→와 화살표 단추)
   else if (r.type === 'ws') { if (side.selecting) toggleSelected(r.w.key); else focusWs(r.w.key); }
-  else if (r.type === 'session') focusSession(r.s.sessionId);
+  else if (r.type === 'session') goSession(r.s.sessionId);
   else if (r.type === 'extra') toggleExtra(r.key);
   else if (r.type === 'more') { if (r.pinMore) toggleFold(r.key.slice(4), true); else showMore(r.key); }
   else if (r.type === 'closed' && !(r.x.binding && r.x.binding.bound)) reopenClosed(r.x);
@@ -486,8 +492,8 @@ function SideMenu() {
       {item('menu-rename-session', t('rename.menu'), () => setRenaming(s.sessionId, 'sidebar'))}
       {item('menu-go-session', t('rename.goNode'), () => { const st = getState(); if (st.navigateTo) st.navigateTo(s.sessionId, { viewOnly: true }); })}
       {canReopen(s) && item('menu-reopen-session', t('userClose.reopen'), () => reopenSession(s), { disabled: side.busy.has(s.sessionId) })}
-      {canAskMerge(s, mergerIdsOf(getState().merger)) && item('menu-merge-ask', t('quickWt.mergeAsk'), () => askMerge(s))}{/* P321 */}
-      {canAskMerge(s, mergerIdsOf(getState().merger)) && item('menu-wt-discard', t('wtDiscard.menu'), () => openDiscard(s), { danger: true })}{/* P325 */}
+      {canAskMerge(s) && item('menu-merge-ask', t('quickWt.landAsk'), () => askMerge(s))}{/* P321 */}
+      {canAskMerge(s) && item('menu-wt-discard', t('wtDiscard.menu'), () => openDiscard(s), { danger: true })}{/* P325 */}
     </>;
   } else if (menu.type === 'ws') {
     const w = workspaces.find((x) => x.key === menu.key);

@@ -25,7 +25,7 @@ const section = (s, head) => { const i = s.indexOf(head); assert.ok(i >= 0, head
 test('영어·한국어 README는 같은 그림을 같은 차례로, 같은 수의 절로 쓴다', () => {
   assert.deepEqual(images(KO), images(EN));
   assert.equal(heads(KO).length, heads(EN).length);
-  // 사람용 README의 그림 다섯 장(배너 빼고): 보드, 말 걸기, 할 일, 세션 맵, 휴대폰
+  // 사람용 README의 그림 다섯 장(배너 빼고): 보드, 말 걸기, 할 일, 세션 맵, 휴대폰. 맨 위 데모 영상(demo.webp)은 아래 시험이 본다
   assert.deepEqual(images(EN), ['banner', 'board', 'dock', 'todo', 'session-map', 'phone'].map((n) => `.github/images/${n}.png`));
 });
 
@@ -98,4 +98,29 @@ test('걷어낸 기능을 쓰지 않는다(역할 조직 rig·tool 명령, 승�
     assert.ok(!/approval card/i.test(s));
     assert.ok(!/model connections?/i.test(s) && !s.includes('모델 연결'));
   }
+});
+
+test('README 맨 위 데모 영상: 두 README가 한 줄 소개 바로 아래에 같은 움직이는 WebP를 대체 글과 함께 두고, 파일은 1MiB 아래다', () => {
+  const VIDEO = '.github/images/demo.webp';
+  for (const [name, s] of [['README.md', EN], ['README.ko.md', KO]]) {
+    const vids = s.match(/\.github\/images\/[a-z0-9-]+\.(?:webp|gif|mp4)/g) || [];
+    assert.deepEqual(vids, [VIDEO], name);
+    const tag = (s.match(/<img src="\.github\/images\/demo\.webp"[^>]*>/) || [])[0];
+    assert.ok(tag, name);
+    const alt = (tag.match(/alt="([^"]+)"/) || [])[1] || '';
+    assert.ok(alt.length >= 20, name + ' 대체 글');
+    // 한 줄 소개(첫 <b> 문단) 바로 다음 문단이고, 정지 그림(board.png)보다 앞이다
+    const paras = s.split(/\n\s*\n/);
+    const lead = paras.findIndex((p) => /<b>[^<]{20,}<\/b>/.test(p));
+    assert.ok(lead >= 0 && paras[lead + 1].includes(VIDEO), name + ' 자리');
+    assert.ok(s.indexOf(VIDEO) < s.indexOf('.github/images/board.png'), name);
+  }
+  const f = path.join(ROOT, VIDEO);
+  assert.ok(fs.existsSync(f));
+  const size = fs.statSync(f).size;
+  assert.ok(size < 1024 * 1024, '공개 검사 상한');
+  const head = fs.readFileSync(f).subarray(0, 64);
+  assert.equal(head.subarray(0, 4).toString('latin1'), 'RIFF');
+  assert.equal(head.subarray(8, 12).toString('latin1'), 'WEBP');
+  assert.ok(fs.readFileSync(f).includes(Buffer.from('ANIM')), '움직이는 WebP');
 });

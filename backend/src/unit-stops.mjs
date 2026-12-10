@@ -17,6 +17,11 @@
 //   · repeat: 같은 시도에 idle_no_done 알림을 이미 보냈고, 그 뒤로 상위가 하위에게 보낸 새 글(deliveries.from_session = 상위)이 없다.
 //     사람이나 다른 세션이 깨워 다시 멈춘 것이다. 상위가 글을 보냈으면 다시 알린다(상위는 done을 기다린다).
 // - Claude hook에 기대지 않는다: 멈춤은 터미널 상태(broadcastSession → bus 'session'), 끝은 atrium done이라 Claude Code·Codex·opencode·pi가 같다.
+// - P441: 화면에서 읽은 막힘(ask kind screen·unknown_dialog: hook·기록에서 온 질문이 아니다)의 needs_human은 바로 적지도 알리지도 않는다.
+//   설정 screenAskNoticeSec(기본 30초, 0이면 바로) 동안 같은 막힘이 이어질 때만 그때 stop_reason을 적고 묶음에 넣는다. 그 전에 막힘이 풀리면
+//   하위 세션 이벤트 unit_stop_quiet { why: needs_human, because: 'screen_brief', ms }만 남긴다.
+//   까닭: 판·터미널이 다시 떠 OmO를 되살린 직후 시작·고르기 화면이 12~17초 blocked로 읽혀 "사람의 답을 기다린다" 헛 멈춤 알림이 갔다(11-29·12-01 실제 판).
+//   기록·hook의 질문(질문 창·권한 창), 화면에서 읽은 권한 창(fromScreen permission, P232), 신뢰 질문(trust_wait)은 지금 그대로 바로 본다.
 import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy } from './link-notice.mjs';
 import { BOARD_PREFIX } from './text.mjs';
 import { langFor } from './notice-lang.mjs'; // P420: 멈춤 알림은 받는 상위 세션의 언어
@@ -26,8 +31,7 @@ import { treeIndex, cycleCheck } from './push-cycle.mjs';
 import { clip } from './text.mjs';
 import { unitTitle } from './work-units.mjs';
 import { deriveState, needKey } from './state.mjs'; // P381: 보내기 전에 같은 질문을 아직 기다리는지
-import { askDetailText } from './omo-record.mjs'; // P381: 멈춤 알림에 질문 본문·보기·추천·마감 // P267: 합치기 일은 첫 줄만(merger의 멈춤도 그 일의 부모 = work_units.from에게 간다)
-
+import { askDetailText } from './omo-record.mjs'; // P381: 멈춤 알림에 질문 본문·보기·추천·마감
 // P238: 띄운 지 곧바로 종료 코드 2로 끝난 에이전트는 띄우기 인자 오류일 수 있다(CLI 인자 분석기의 오류 종료 코드, Codex의 맞지 않는 인자 등).
 //   QUICK_EXIT_MS: 판이 명령을 넣은 때부터 끝남을 안 때까지(셸이 명령을 받아 CLI가 뜨고 끝나는 시간과 터미널 서버의 알림을 더한 여유)
 export const QUICK_EXIT_MS = 2500;
@@ -57,6 +61,11 @@ export const STOP_REASONS = ['idle_no_done', 'turn_error', 'needs_human', 'close
 const whyText = (why, lang) => (STOP_REASONS.includes(why) ? t(lang, `stops.why.${why}`) : why);
 const STOPPED = new Set(['ready', 'error', 'sleeping']); // 쉼(보내기 전에 다시 일하기 시작했는지 볼 때)
 const HUMAN = new Set(['waiting', 'trust_wait']);
+// P441: 화면에서 읽은 막힘의 needs_human을 알리기 전에 이어져야 하는 시간(판 설정 screenAskNoticeSec)
+export const SCREEN_ASK_HOLD_SEC = 30;
+export const screenHoldMsOf = (settings) => { const v = Number(settings && settings.screenAskNoticeSec); return (Number.isFinite(v) && v >= 0 ? v : SCREEN_ASK_HOLD_SEC) * 1000; };
+// 화면 끝만 보고 막혔다고 읽은 대기인가(hook·기록의 질문이 아니다. needKey가 'screen'으로 묶는 두 종류)
+export const screenOnlyAsk = (state, ask) => state === 'waiting' && !!ask && (ask.kind === 'screen' || ask.kind === 'unknown_dialog');
 
 // 알림 한 줄: @하위의 일 u…("할 일 앞부분"): 까닭
 export function stopLine({ child, unitId, spec, why, detail = null, lang = 'ko' }) {
@@ -78,6 +87,8 @@ export class UnitStops {
     this.timer = null;
     // P281: 턴 시작 시각(세션 → ms), 마지막 판 명령(세션 → { at, op, to }), 시도별 idle_no_done 알림을 보낸 때(시도 → ms). 메모리에만 둔다
     this.turnAt = new Map(); this.lastCmd = new Map(); this.idleSent = new Map();
+    // P441: 화면에서 읽은 막힘을 지켜보는 중(세션 → { tryId, at, timer }). holdMs를 주면(시험) 설정 대신 쓴다
+    this.screenHolds = new Map(); this.holdMs = null;
     this.batch = new NoticeBatcher({
       batchMs,
       canSend: (sid) => b.sessions.has(sid) && !(b.killing && b.killing.has(sid)),
@@ -94,6 +105,38 @@ export class UnitStops {
     });
   }
   store() { return this.b.store; }
+  // P441: 판 설정(screenAskNoticeSec)
+  screenHoldMs() {
+    if (this.holdMs != null) return this.holdMs;
+    let s = {}; try { s = this.b.features && this.b.features.settings ? this.b.features.settings.get() : {}; } catch { s = {}; }
+    return screenHoldMsOf(s);
+  }
+  // P441: 지켜보던 화면 막힘을 그만 본다. why가 있으면(막힘이 그 전에 풀림) 이벤트를 남긴다
+  clearHold(sid, why = null) {
+    const h = this.screenHolds.get(sid);
+    if (!h) return;
+    clearTimeout(h.timer); this.screenHolds.delete(sid);
+    if (why) {
+      const ms = Date.now() - h.at;
+      try { this.store().addEvent(sid, 'unit_stop_quiet', { unitId: h.unitId, tryId: h.tryId, why: 'needs_human', because: why, ms }); } catch {}
+      this.b.log(`unit stop not noticed: ${this.units.nameOf(sid)} ${h.unitId} needs_human (${why}, ${ms}ms)`);
+    }
+  }
+  // P441: 화면 막힘이 holdMs 동안 이어졌다 → 그때의 상태로 needs_human을 적고 알린다(그새 기록의 질문이 됐으면 그 질문으로)
+  holdDone(sid) {
+    const h = this.screenHolds.get(sid);
+    if (!h) return null;
+    this.screenHolds.delete(sid);
+    const st = this.store(); const s = this.b.sessions.get(sid); const tr = st.getTry(h.tryId);
+    if (!s || !tr || tr.result != null || tr.endedAt || !HUMAN.has(this.units.prev.get(sid))) return null;
+    const unit = st.getUnit(tr.unitId);
+    if (!unit || unit.status !== 'open') return null;
+    const sum = s.rt && s.rt.term ? deriveState(s.rt) : { state: this.units.prev.get(sid), ask: h.ask };
+    if (!HUMAN.has(sum.state)) return null;
+    this.units.recordStop(s, tr, 'needs_human');
+    this.humanNotice(s, tr, unit, sum);
+    return 'needs_human';
+  }
   // P281: 하위가 판 명령을 냈다(Branch.dispatch). 상태 줄이 알아서 부르는 usage-report는 에이전트의 명령이 아니다
   noteCommand(sid, op) { if (op !== 'usage-report') this.lastCmd.set(sid, { at: Date.now(), op, to: null }); }
   // P281: atrium prompt가 글을 받는 세션의 대기열에 넣었다(agent-verbs prompt)
@@ -113,7 +156,7 @@ export class UnitStops {
   add(tr, unit, why, detail = null, { askKey = null } = {}) {
     if (!unit || !this.b.sessions.has(unit.from)) return false;
     if (unit.from === tr.sessionId) return false; // 자기에게 맡긴 일(자기에게 멈춤을 알리면 끝없이 돈다)
-    if (unit.meta && unit.meta.human) return false; // P321: 사람이 맡긴 병합의 merger 멈춤은 재운 하위에게 알리지 않는다
+    if (unit.meta && unit.meta.human) return false; // P321: 사람이 맡긴 착지의 멈춤은 그 세션 자신에게 알리지 않는다
     if (why !== 'tree_quiet' && this.waited(unit.from, unit.to)) return false;
     const line = stopLine({ child: this.units.nameOf(tr.sessionId), unitId: unit.id, spec: unitTitle(unit), why, detail, lang: langFor(this.b, unit.from) });
     this.store().addEvent(tr.sessionId, 'unit_stop_seen', { unitId: unit.id, tryId: tr.id, why });
@@ -141,6 +184,7 @@ export class UnitStops {
   onState(s, sum, prev, tr) {
     const state = sum.state;
     if (prev !== state) this.scheduleTree();
+    if (!HUMAN.has(state) && this.screenHolds.has(s.sessionId)) this.clearHold(s.sessionId, 'screen_brief'); // P441: 막힘이 holdMs 전에 풀렸다
     if (state === 'working' && prev !== 'working' && !HUMAN.has(prev)) this.turnAt.set(s.sessionId, Date.now()); // P281: 턴 시작
     if (!tr || !tr.header || prev == null || prev === state) return null;
     const st = this.store();
@@ -163,18 +207,35 @@ export class UnitStops {
     const inner = why === 'idle_no_done' && s.orch && sl ? (sl.innerBusyNow ? sl.innerBusyNow(s) : sl.innerBusy ? sl.innerBusy(s) : false) : false;
     if (why === 'idle_no_done' && !inner && s.orch && s.orch.reportFallback === 'last_answer' && this.units.fallbackDone) { this.units.fallbackDone(s, tr, this.turnAt.get(s.sessionId) || 0); return null; }
     const quiet = why === 'idle_no_done' ? (inner ? 'inner_work' : this.quietWhy(s.sessionId, tr, unit)) : null; // P281
+    if (why === 'needs_human' && screenOnlyAsk(sum.state, sum.ask)) { // P441: 화면에서만 읽은 막힘은 이어질 때만
+      const ms = this.screenHoldMs();
+      if (ms > 0) {
+        this.clearHold(s.sessionId);
+        const timer = setTimeout(() => { try { this.holdDone(s.sessionId); } catch (e) { this.b.log('unit stop hold error', e.stack); } }, ms);
+        if (timer.unref) timer.unref();
+        this.screenHolds.set(s.sessionId, { tryId: tr.id, unitId: tr.unitId, at: Date.now(), ask: sum.ask, timer });
+        return null; // 적기(stop_reason)도 그때 한다
+      }
+    }
     if (quiet) {
       st.addEvent(s.sessionId, 'unit_stop_quiet', { unitId: tr.unitId, tryId: tr.id, why, because: quiet });
       this.b.log(`unit stop not noticed: ${this.units.nameOf(s.sessionId)} ${tr.unitId} ${why} (${quiet})`);
-    } else if (why === 'needs_human' && this.b.childAsks && this.b.childAsks.routedKey(s.sessionId) && this.b.childAsks.routedKey(s.sessionId) === needKey({ state: sum.state, ask: sum.ask })) {
+    } else if (why === 'needs_human') this.humanNotice(s, tr, unit, sum);
+    else this.add(tr, unit, why, why === 'turn_error' && s.rt && s.rt.turnError ? turnErrorDetail(s.rt.turnError) : null); // P383: omo 실패한 턴은 오류 글 한 줄
+    return why;
+  }
+  // needs_human 알림(P381·P384). P441: 화면 막힘을 지켜본 뒤에도 같은 길
+  humanNotice(s, tr, unit, sum) {
+    const st = this.store();
+    const why = 'needs_human';
+    if (this.b.childAsks && this.b.childAsks.routedKey(s.sessionId) && this.b.childAsks.routedKey(s.sessionId) === needKey({ state: sum.state, ask: sum.ask })) {
       // P384: 질문 창은 부모가 받는다(child-asks.mjs가 질문 본문·보기·답하는 법을 담은 알림을 따로 보낸다). 멈춤 알림은 겹쳐 보내지 않는다
       st.addEvent(s.sessionId, 'unit_stop_quiet', { unitId: tr.unitId, tryId: tr.id, why, because: 'child_ask' });
     } else if (why === 'needs_human') {
       // P381: 질문이면 본문·보기·추천·마감을 붙인다. 하네스 기록에서 읽은 질문(omo)은 보낼 때 같은 질문을 아직 기다리는지 다시 본다
       const ask = sum.ask || null;
       this.add(tr, unit, why, askDetailText(ask, { lang: langFor(this.b, unit.from) }), { /* P423: 받는 부모의 언어 */ askKey: ask && ask.source === 'record' ? needKey({ state: 'waiting', ask }) : null });
-    } else this.add(tr, unit, why, why === 'turn_error' && s.rt && s.rt.turnError ? turnErrorDetail(s.rt.turnError) : null); // P383: omo 실패한 턴은 오류 글 한 줄
-    return why;
+    }
   }
   // P296: 오케스트레이션 세션의 안 일이 끝났다(sleep.mjs 바쁨 신호가 바쁨 → 조용). 쉬는데 done 없이 열린 머리 시도가 남았으면 그때 한 번 알린다
   onInnerQuiet(s) {
@@ -193,6 +254,7 @@ export class UnitStops {
   onClosed(s, tr, unit, reason, { byParent = false } = {}) {
     this.scheduleTree();
     this.turnAt.delete(s.sessionId); this.lastCmd.delete(s.sessionId); if (tr) this.idleSent.delete(tr.id);
+    this.clearHold(s.sessionId); // P441
     if (!tr || !tr.header || byParent || !unit) return null;
     return this.add(tr, unit, 'closed', reason ? closeWhy(reason, langFor(this.b, unit.from)) : null) ? unit.from : null;
   }
@@ -234,5 +296,5 @@ export class UnitStops {
       this.add(tr, unit, 'tree_quiet');
     }
   }
-  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; }
+  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; for (const sid of [...this.screenHolds.keys()]) this.clearHold(sid); }
 }

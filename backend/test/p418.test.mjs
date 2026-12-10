@@ -26,14 +26,24 @@ const sha = (t) => crypto.createHash('sha256').update(t).digest('hex').slice(0, 
 
 test('P418 한국어 판: 안내문·스킬·알림은 P418 전과 같은 글', () => {
   const p416 = BRIEF_LEDGER.find((e) => e.by === 'P416');
+  const p441 = BRIEF_LEDGER.find((e) => e.by === 'P441'); // P441: OmO 하위 안내문(orch-sub)에 한 길로 묻기 한 문장을 더했다(그 밖의 꼴은 P416 그대로)
+  const p443 = BRIEF_LEDGER.find((e) => e.by === 'P443'); // P443: 판·하네스·OmO 하위 안내문에 이어 가기 규칙을 더했다(orch-free는 그대로)
+  const p453 = BRIEF_LEDGER.find((e) => e.by === 'P453'); // P453: 하네스 안내문에 원격 리눅스 워커 한 줄(그 밖의 꼴은 P443 그대로)
+  assert.equal(p443.hashes['orch-free'], p416.hashes['orch-free']);
+  for (const k of Object.keys(p443.hashes)) if (k !== 'harness' && k !== 'harness-en') assert.equal(p453.hashes[k], p443.hashes[k], k + ': P453은 하네스 안내문만');
+  void p441;
+  const k7 = BRIEF_LEDGER.find((e) => e.by === 'K7'); // K7: 맡기기 전 찾기에 관할 정본(--for). K3: know 안내를 관할 정본부터로 바꾸고 겹친 말을 덜었다(모든 꼴)
+  const k20 = BRIEF_LEDGER.find((e) => e.by === 'K20'); // K20: 메모리 경계 한 문장(모든 꼴), 겹친 말을 덜어 상한 안에
+  assert.ok(k7);
+  assert.equal(BRIEF_LEDGER.at(-1), k20);
   const now = briefHashes();
-  for (const k of Object.keys(p416.hashes)) assert.equal(now[k], p416.hashes[k], k + ': ko 안내문 해시가 P416 장부와 같다(글이 그대로)');
+  for (const k of Object.keys(p416.hashes)) assert.equal(now[k], k20.hashes[k], k + ': ko 안내문 해시가 장부 끝 줄과 같다(글이 그대로)');
   assert.equal(BOARD_SYSTEM_PROMPT, boardSystemPrompt('ko'));
   assert.equal(HARNESS_PROMPT, harnessPrompt('ko'));
   // 스킬과 새 안내 한 줄(P418 전 boardSkill()·boardSkill('delegate')·newsLine(NEWS_IDS)의 sha256 앞 12자)
-  assert.equal(sha(boardSkill()), '4e00851329b9'); // P433: 스킬의 잠·예약 줄에 조건 예약(--when) 한 마디를 더했다(그 전 c2cca9feb164)
-  assert.equal(sha(boardSkill('delegate')), 'e30c19155565'); // P433: 같은 줄(그 전 6e578ecf4447)
-  assert.equal(sha(newsLine(NEWS_IDS)), 'caba765ae732');
+  assert.equal(sha(boardSkill()), '9f3e8460dcb4'); // 병합 봇을 걷어 merge.json land merger 한 문장을 뺐다(그 전 c1d3e0a66e62). k16: 모아 보고·착지 줄과 브랜치 워커 착지 줄(그 전 5fa1b4c2b6a4). K3: 지시 쓰는 법에 관할 정본(atrium know --for)(그 전 e32d3db49dfe). P453: 원격 리눅스 한 줄(그 전 efcc4faa088c). P441: 질문 창 줄에 한 길로만 답하기·--wait 중 prompt는 기다림의 답(그 전 4e00851329b9). P433: 조건 예약(그 전 c2cca9feb164)
+  assert.equal(sha(boardSkill('delegate')), '95fba9550a39'); // 병합 봇: 같은 문장(그 전 7a60e3212d75). k16: 같은 줄(그 전 30cf194e4081). K3: 같은 줄(그 전 3c026e6b9128). P453: 같은 줄(그 전 7e9251fb1235). P441: 같은 줄(그 전 e30c19155565). P433: 같은 줄(그 전 6e578ecf4447)
+  assert.equal(sha(newsLine(NEWS_IDS)), '0517c341feb7'); // K3: canon-first 한 줄, 다른 줄의 군말을 덜었다(그 전 68175c1839a4). P443: resume 한 줄(그 전 caba765ae732)
   assert.equal(noticeLine(['ask', 'todo']), "[Atrium] 판 명령이 늘었다: atrium ask(사람이 정할 질문을 결정 카드로 남기기), atrium todo(사람에게 넘기는 일·명령·확인·미룬 일을 할 일 카드로 남기기)(자세히는 atrium help)");
   assert.ok(KNOW_RULE.startsWith('시작할 때') && PEER_RULE.startsWith('동료에게'), 'cli-contract 옛 이름은 한국어 판');
   // 세션 값이 없는 판 세션(P416 전)은 한국어 안내문

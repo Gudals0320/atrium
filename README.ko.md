@@ -7,6 +7,10 @@
 </p>
 
 <p align="center">
+  <img src=".github/images/demo.webp" alt="데모 영상: 판에 에이전트 넷이 뜨고, 일하는 동안 테두리가 주황, 나를 기다리면 노랑으로 바뀌고, 명령줄에서 @ui에게 글을 보내고, 할 일 카드가 뜨고, Tab으로 세션 맵이 열린다" width="960">
+</p>
+
+<p align="center">
   <img alt="Windows 10 | 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4?logo=windows&logoColor=white">
   <img alt="Node.js 22.15+ or 24.14+" src="https://img.shields.io/badge/Node.js-22.15%2B%20%7C%2024.14%2B-5FA04E?logo=nodedotjs&logoColor=white">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1CB66D">
@@ -36,7 +40,7 @@ Atrium은 코딩 에이전트 여러 개를 동시에 돌리는 사람을 위한
 
 ![창 그룹과 배치 틀, 아래쪽 명령줄의 세션별 전달 대기열과 스티어링 토글](.github/images/dock.png)
 
-명령줄(`Ctrl+K`)에 `@이름`을 쓰면 그 세션에, `@all`을 쓰면 모든 에이전트에 글을 보냅니다. 글은 에이전트가 지금 턴을 마칠 때까지 기다렸다가 들어가고, 기다리는 동안 고치거나 순서를 바꾸거나 취소할 수 있습니다. 턴 도중에 방향을 바꾸려면 스티어링(`Ctrl+Enter`)으로 보냅니다. Claude Code, Codex, OmO는 바로 받고, 다른 에이전트는 턴이 끝난 뒤 받습니다. Soniox 키가 있으면 말로 입력할 수도 있습니다.
+명령줄(`Ctrl+K`)에 `@이름`을 쓰면 그 세션에, `@all`을 쓰면 모든 에이전트에 글을 보냅니다. 글은 에이전트가 지금 턴을 마칠 때까지 기다렸다가 들어가고, 기다리는 동안 고치거나 순서를 바꾸거나 취소할 수 있습니다. 턴 도중에 방향을 바꾸려면 스티어링(`Ctrl+Enter`)으로 보냅니다. Claude Code, Codex, OmO는 바로 받고, 다른 에이전트는 턴이 끝난 뒤 받습니다. 말로 입력할 수도 있습니다: 설정 › 음성에서 로컬 음성 엔진(Cohere Transcribe 2, 이 PC에서 돌고 계정·키가 필요 없음)을 한 번 설치하고 명령줄이나 휴대폰의 마이크 단추를 누릅니다.
 
 세션이 무언가를 물으면 `N`을 눌러 그 세션으로 가서 그 터미널에서 답합니다.
 
@@ -119,6 +123,16 @@ atrium done ok "ThemeToggle과 단위 시험 추가(모두 통과)"
 - 위 막대에 Claude, Codex, Antigravity 구독을 얼마나 썼는지 보입니다. 한도가 빠듯하면 Claude Code SDK 런처로 워커를 띄워 API 크레딧으로 쓸 수 있습니다.
 - 세션 하나가 메모리를 마구 쓰거나 PC 전체 CPU가 1분 넘게 100%면 카드로 알리고, 어떻게 할지는 사용자가 정합니다.
 - 화면과, 보드가 에이전트에게 보내는 글은 영어나 한국어로 씁니다.
+
+### API 키
+
+보드와 에이전트에 필요한 API 키는 **설정 › 키**에 넣습니다. 위 막대 잔액용 DeepSeek·OpenRouter 키, Claude Code SDK 런처용 Anthropic 키, 그 밖에 환경 변수 이름을 가진 어떤 키든 됩니다. 런처마다 넣을 키를 고르면 그 런처로 띄운 세션에만 들어가고, 다른 세션에는 보이지 않습니다. 보드 기능은 설정 › 키를 먼저 읽고, 없으면 Atrium을 띄운 환경 변수에서 읽습니다.
+
+값은 Windows DPAPI로 지금 Windows 사용자에 묶어 암호화해 보드 데이터 폴더에 둡니다. Atrium은 넣은 값을 창, 휴대폰, 로그, 세션의 명령줄 어디에도 다시 보이지 않습니다. 키를 넣고 지우는 것은 PC의 창에서만 됩니다. DPAPI 파일은 다른 Windows 계정이나 다른 PC에서는 풀리지 않지만, 같은 Windows 사용자로 도는 프로그램은 풀 수 있습니다. Claude Code 런처에 `ANTHROPIC_API_KEY`나 `ANTHROPIC_AUTH_TOKEN`을 고르면, 구독으로 도는 Claude Code가 이 변수를 보면 API 키 과금으로 바뀐다는 안내가 런처 설정에 한 줄 보입니다.
+
+### 바깥 프로그램(바깥 입구)
+
+같은 PC에서 도는 프로그램(채팅 다리, 봇, 읽기 전용 옆 창)은 **설정 › 바깥 입구**로 보드 세션과 말할 수 있습니다. 입구를 만들어 워크스페이스와 할 수 있는 일(읽기, 보내기, 질문 창 답하기, 깨우기)을 고르고 그 토큰을 프로그램에 주면, 프로그램은 `ws://127.0.0.1:<port>/entry`에 `Authorization: Bearer <토큰>`으로 붙어 세션 목록과 상태를 보고, 보드 대기열로 글을 넣고(잠든 세션은 먼저 깨웁니다), 턴마다 답 전문을 이벤트로 받고, 질문 창에 답합니다. 세션 끄기, 설정 바꾸기, 터미널 입력은 할 수 없고 휴대폰·웹에서는 열리지 않습니다. 입구를 끄거나 지우거나 새 토큰을 받으면 열린 연결이 곧바로 끊깁니다. 버전이 있는 계약은 [backend/ENTRY.md](backend/ENTRY.md)에 있습니다.
 
 ### Tailscale로 휴대폰과 노트북에서
 

@@ -175,7 +175,19 @@ export function tagDeleteRange(text, start, end, key, tokens) {
 // P176: 판(캔버스)에서 세션을 한 번 누르면 빈 명령줄에 그 세션 태그를 저절로 넣는다(단위 시험 test/p176-lib.test.mjs).
 // text: 지금 명령줄 글, auto: 저절로 넣은 태그의 세션 이름(사람이 고치면 null), name: 누른 세션 이름(빈 판을 누르면 null)
 // → { text, auto }. 명령줄이 완전히 비었거나 저절로 넣은 태그 하나만 있을 때만 바꾼다. 그 밖에는 손대지 않는다
-export const autoTagText = (name) => `@${name} `;
+export const autoTagText = (name) => (Array.isArray(name) ? name.map((n) => `@${n} `).join('') : `@${name} `); // 여러 개 고르기(selectTag)는 이름 목록
+
+// 여러 개 고르기(Ctrl·Shift 누르기, 빈 판 끌기 상자): 명령줄 앞머리 @태그 묶음을 고른 세션 전부로 바꾼다. 뒤 본문(사람이 친 글)은 그대로다.
+// names: 고른 세션 이름 목록(빈 목록 = 고름이 풀림). 풀릴 때는 앞머리가 저절로 넣은 묶음(auto) 그대로일 때만 뺀다 → { text, auto }
+const headOf = (s) => { const m = s.match(/^(?:@\S+[ \t]+)*/); return m ? m[0] : ''; };
+export function selectTag({ text, auto }, names) {
+  const s = String(text ?? '');
+  const head = headOf(s), body = s.slice(head.length);
+  const list = (names || []).filter(Boolean);
+  if (list.length) return { text: autoTagText(list) + body, auto: list };
+  if (auto && head === autoTagText(auto)) return { text: body, auto: null };
+  return { text: s, auto: null };
+}
 export function autoTag({ text, auto }, name) {
   const s = String(text ?? '');
   const mine = !!auto && s === autoTagText(auto); // 사람이 아직 고치지 않은 저절로 넣은 태그
@@ -185,4 +197,28 @@ export function autoTag({ text, auto }, name) {
   }
   if (mine) return { text: '', auto: null };
   return { text: s, auto: null };
+}
+
+// 사이드바(작업 목록)로 세션을 옮기면 확정 여부와 상관없이 앞머리 받는 이 태그(여럿이어도, @all도)를 그 세션 하나로 바꾼다(단위 시험 test/p456-lib.test.mjs).
+//   사람이 친 본문은 그대로 둔다. 바꾼 태그는 다시 저절로 넣은 것(auto)이라 다음 이동도 따라간다. 판 누르기(autoTag)·세션 맵·검색은 이 규칙이 아니다
+//   → { text, auto }
+export function sideTag(text, name) {
+  const s = String(text ?? '');
+  if (!name) return { text: s, auto: null };
+  const m = s.match(LEAD_RE);
+  const rest = m ? s.slice(m[0].length) : s.replace(/^\s+/, '');
+  return { text: autoTagText(name) + rest, auto: name };
+}
+
+// P436: 보낼 글과 받는 이. 앞머리 @태그(@이름·@all)가 있으면 그대로, 없으면 pick()이 고른 세션(lib/gaze-pick.js sendPick)의 태그를 붙인다.
+//   세션 맵이 열린 동안은 판 화면이 없어 고르지 않는다(지금처럼 @이름을 달라고 알린다). 고를 세션이 없으면 보내지 않는다.
+//   → { line, picked: { name, by } | null } 또는 { error: 'empty' | 'map' | 'none' }
+export function sendLine(text, { missionOpen = false, pick = () => null } = {}) {
+  const s = String(text || '').trim();
+  if (!s) return { error: 'empty' };
+  if (/^@\S/.test(s)) return { line: s, picked: null };
+  if (missionOpen) return { error: 'map' };
+  const p = pick();
+  if (!p || !p.name) return { error: 'none' };
+  return { line: autoTagText(p.name) + s, picked: { name: p.name, by: p.by || 'centre' } };
 }

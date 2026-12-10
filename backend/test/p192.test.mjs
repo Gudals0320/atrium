@@ -44,7 +44,7 @@ test('P192 harnessLaunch: agy는 판 env·PATH의 bin·실행 명령(래퍼) 그
   const r = harnessLaunch({ kind: 'agy', startWords: ['mywrap', 'agy'], sessionId: SID, model: 'gemini-3.8-flash-medium', launcherArgs: ['--dangerously-skip-permissions'], instructions: INSTR, boardEnv: { ATRIUM_SESSION_ID: SID }, binDir: 'C:/d/bin', filesDir: 'C:/d/harness' });
   assert.deepEqual(r.command, ['mywrap', 'agy']);
   assert.deepEqual(r.args, ['--model', 'gemini-3.8-flash-medium', '--add-dir', 'C:/d/harness/agy', '--dangerously-skip-permissions', '--settings', '{"altScreenMode":"always"}']); // P203
-  assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID });
+  assert.deepEqual(r.env, { ATRIUM_SESSION_ID: SID, ...(process.env.FORCE_HYPERLINK != null ? {} : { FORCE_HYPERLINK: '0' }) }); // k13: 판이 띄우는 AGY는 OSC 8 링크를 끈다
   assert.deepEqual(r.pathFirst, ['C:/d/bin']);
   assert.equal(r.files.length, 1);
   assert.equal(KIND_COMMAND.agy, 'agy');
@@ -228,10 +228,10 @@ test('P192 pi 회귀: --session-id·--model·--append-system-prompt, 이어 가�
   assert.equal(again.resumed, true);
   const plain = harnessLaunch({ kind: 'pi', sessionId: SID, model: 'openai/gpt-x', instructions: INSTR });
   assert.deepEqual(plain.args, ['--session-id', SID, '--model', 'openai/gpt-x', '--append-system-prompt', INSTR.file]);
-  // 실행 명령으로 secret-run 감싸기(키는 grant가 넣는다): 첫 낱말은 secret-run, 판의 인자는 그 뒤
-  assert.equal(normalizeStartCommand('secret-run mygrant -- pi', 'pi'), 'secret-run mygrant -- pi');
-  const w = harnessLaunch({ kind: 'pi', startWords: ['secret-run', 'mygrant', '--', 'pi'], sessionId: SID, instructions: INSTR });
-  assert.deepEqual(w.command, ['secret-run', 'mygrant', '--', 'pi']);
+  // 실행 명령으로 감싸개 명령 감싸기(키는 감싸개가 넣는다): 첫 낱말은 감싸개, 판의 인자는 그 뒤
+  assert.equal(normalizeStartCommand('envwrap prof -- pi', 'pi'), 'envwrap prof -- pi');
+  const w = harnessLaunch({ kind: 'pi', startWords: ['envwrap', 'prof', '--', 'pi'], sessionId: SID, instructions: INSTR });
+  assert.deepEqual(w.command, ['envwrap', 'prof', '--', 'pi']);
   assert.deepEqual(w.args.slice(0, 2), ['--session-id', SID]);
   assert.equal(reservedArg('pi', ['--session-id', 'x']), '--session-id');
   assert.equal(adapterOf('pi').command, 'pi');

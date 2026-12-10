@@ -181,7 +181,7 @@ test('P295 보내는 때 기본: 마지막 턴에서 만든 결정(그 뒤 쉼) 
     const x = ask(b, lead, { question: '하나 더?', noWait: true });
     const rx = h['decision.answer']({ id: x.id, answer: '예', timing: 'now' });
     assert.equal(rx.timing, 'now'); assert.ok(rx.deliveryId, 'now 하나면 모은 답 모두 곧바로');
-    assert.equal(dl(b, lead).at(-1).text, '[결정] 나중에 알려 줘도 되는 질문? → 좋아\n[확인] 로그인 확인 → 안 됐다: 안 됨\n[결정] 하나 더? → 예');
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 나중에 알려 줘도 되는 질문? → 좋아\n[결정] 로그인 확인 → 안 됐다: 안 됨\n[결정] 하나 더? → 예');
     const f = events(b, 'decision_flush').at(-1).data;
     assert.equal(f.why, 'all'); assert.equal(f.now, 1); assert.equal(f.next, 2);
     // 틀린 값
@@ -343,7 +343,7 @@ test('P295 안내: 판·하네스 안내문 한 줄에 --no-wait, 스킬 본문,
   }
   const sk = boardSkill();
   assert.match(sk, /--no-wait/); assert.match(sk, /실려 온다/);
-  assert.equal(CONTRACT_VERSION, 16); // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296으로 9
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296으로 9
   assert.ok(VERBS.find((v) => v.name === 'ask').args.includes('[--no-wait | --wait]'));
   assert.ok(VERBS.find((v) => v.name === 'todo').args.includes('[--no-wait | --wait]'));
 });

@@ -67,6 +67,7 @@ export function rowOf(s) {
   if (s.lastAnswerAt) r.lastAnswerAt = s.lastAnswerAt;
   if (s.cwdNow && s.git && s.git.isWorktree && s.git.branch) r.branch = String(s.git.branch).slice(0, 60);
   if (s.state === 'working' && s.turn && s.turn.startedAt) r.turnAt = s.turn.startedAt; // P356: 맵 카드의 "일한 시간"
+  if (s.machine && s.machine.name) r.machine = { name: s.machine.name, state: s.machine.state || null, cwd: s.machine.cwd || null }; // P447: 원격 기계 세션(칩·끊김 표시)
   if (s.sched && s.sched.n) r.sched = { n: s.sched.n, nextAt: s.sched.nextAt ?? null, repeat: !!s.sched.repeat }; // P397: 판 예약(줄 메타 시각). P407: repeat = 아이콘 순환 화살표
   return r;
 }
@@ -116,6 +117,7 @@ const LANE_GUARD_KEYS = ['scope', 'planId', 'no', 'name', 'why', 'open', 'at'];
 const laneGuardOf = (g) => Object.fromEntries(LANE_GUARD_KEYS.filter((k) => g && g[k] !== undefined).map((k) => [k, g[k]]));
 export function cardOf(d) {
   return { id: d.id, kind: d.kind, sessionId: d.sessionId, name: d.name, question: d.question, options: d.options || [], why: d.why ? clip(String(d.why), 300) : null, createdAt: d.createdAt, deferred: !!d.deferred, wakeAt: d.wakeAt || null, ...(d.auto ? { auto: true } : {}), ...(d.cond ? { cond: clip(String(d.cond), 120) } : {}), // P357: auto(자동 표시), cond(나중 묶음의 조건)
+    ...(d.jump ? { jump: d.jump } : {}), // u480f98: 대화에서 보기('ok' | 까닭). 판 카드(폭주·PC·레인)는 없음(꼴 그대로)
     ...(isLaneCard(d) && d.guard ? { guard: laneGuardOf(d.guard) } : {}) }; // P504
 }
 export const cardsOf = (list) => (list || []).map(cardOf);
@@ -164,7 +166,7 @@ export class PhoneFeed {
 // P414: 휴대폰 페이지가 받는 구독 사용량(usage.get 값에서 알약·펼침이 쓰는 칸만. SDK 세션 금액 sdkCosts는 빼서 작게)
 export function phoneUsageOf(v) {
   if (!v || typeof v !== 'object' || !v.providers) return null;
-  return { providers: v.providers, alertsOn: v.alertsOn, probeOn: v.probeOn, probing: Array.isArray(v.probing) ? v.probing : [], at: v.at };
+  return { providers: v.providers, alertsOn: v.alertsOn, probeOn: v.probeOn, probing: Array.isArray(v.probing) ? v.probing : [], at: v.at, ...(Array.isArray(v.remote) ? { remote: v.remote } : {}) }; // P451: 펼침의 원격 묶음
 }
 // 판 이벤트 → 휴대폰 연결이 받을 것. 한 번 셈해 둔 뒤 연결마다 고른다(c.phoneOpen: 연 세션)
 export function phoneRoute(feed, b, event, data) {
@@ -172,7 +174,7 @@ export function phoneRoute(feed, b, event, data) {
     case 'session.updated': { const x = feed.touch(data); return x ? () => ['phone.row', x] : null; }
     case 'session.created': { const s = data && b.sessions && b.sessions.get(data.sessionId); const x = s ? feed.touch(b.summary(s)) : null; return x ? () => ['phone.row', x] : null; }
     case 'session.removed': { const x = feed.remove(data && data.sessionId); return x ? () => ['phone.gone', x] : null; }
-    case 'decision.changed': { const v = { cards: cardsOf(data && data.cards) }; return () => ['phone.cards', v]; }
+    case 'decision.changed': { const v = { cards: cardsOf(data && data.cards), held: (data && data.held) || {}, heldCards: (data && data.heldCards) || {} }; return () => ['phone.cards', v]; } // P438: held(세션별 붙잡힌 답 수). P439: heldCards(목록 위 붙잡힌 답 줄의 되돌리기)
     case 'delivery': { if (!data) return null; // P417: kind·typed도 싣는다
  const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}) }; return (c) => (c.phoneOpen === data.sessionId ? ['delivery', v] : null); }
     case 'schedule.updated': { if (!data) return null; return (c) => (c.phoneOpen === data.target ? ['schedule.updated', data] : null); } // P397: 연 세션의 예약 목록
@@ -191,7 +193,7 @@ async function tailOf(b, s, lines) {
 
 export function phoneHandlers(b) {
   const feed = b.phoneFeed;
-  const view = () => ({ cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], workspaces: b.store.workspaces().map((w) => ({ key: w.key, name: (b.workspaceList().find((x) => x.key === w.key) || {}).name || w.key, root: w.root })) });
+  const view = () => ({ cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], held: b.decisions ? b.decisions.heldCounts() : {}, heldCards: b.decisions ? b.decisions.heldCards() : {}, workspaces: b.store.workspaces().map((w) => ({ key: w.key, name: (b.workspaceList().find((x) => x.key === w.key) || {}).name || w.key, root: w.root })) });
   return {
     // 휴대폰 연결: 판 이벤트 대신 휴대폰 이벤트만 받는다. since·boot를 주면 그 뒤의 차이만
     'phone.subscribe': (p, c) => {

@@ -27,7 +27,7 @@ export const TEXTS = {
     'revive.noConvId': ({ name }) => `The conversation ID of @${name} is unknown.`,
     'revive.noTranscript': ({ name }) => `@${name} has no transcript (its first turn has not run yet, or it was deleted). There is no conversation to fork.`,
     'revive.launcher': ({ launcher }) => `Forking only works with a Claude Code launcher (interactive or SDK): ${launcher}`,
-    'revive.noKey': 'There is no API key, so it cannot fork with the SDK (API credits). A human has to enter it in the API key field under Settings › Launchers.',
+    'revive.noKey': 'There is no API key, so it cannot fork with the SDK (API credits). A human has to add ANTHROPIC_API_KEY in Settings › Keys.',
     // revive.mjs: atrium revive 응답(reviveLines)
     'revive.how.sleeping': 'woke the sleeping session',
     'revive.how.exited': 'reopened the ended session in place',
@@ -92,6 +92,11 @@ export const TEXTS = {
     'recall.forkOnlyDesktop': 'Fork is only for Codex app conversations.',
     'recall.bound': ({ label }) => `The conversation is in use elsewhere: ${label}`,
     'recall.notWorkspace': 'Not a conversation of an open project.',
+    // P455: 원격 기계 세션 깨우기
+    'wake.machineOffline': ({ machine }) => `Remote machine ${machine} is not connected. The message is kept; the board wakes the session when ${machine} reconnects.`,
+    'wake.machinesOff': ({ machine }) => `Remote machines are off (Settings > Developer), so the session on ${machine} cannot be resumed. The message is kept; the board wakes the session when they are on and ${machine} is connected.`,
+    'wake.machineNoFolder': ({ machine, path }) => `There is no folder ${path} on ${machine}.`,
+    'wake.offlineParent': ({ name, machine }) => `@${name} is asleep on remote machine ${machine}, which is not reachable now, so the board did not wake it. Your message to it is kept and goes in when ${machine} reconnects.`,
   },
   ko: {
     'sleep.moreBackground': ' (백그라운드 작업이 실행 중입니다. 작업이 끝난 뒤 다시 시도하거나 세션에서 작업을 먼저 중지하세요.)',
@@ -115,7 +120,7 @@ export const TEXTS = {
     'revive.noConvId': ({ name }) => `@${name}의 대화 ID를 모른다.`,
     'revive.noTranscript': ({ name }) => `@${name}의 대화 기록이 없다(아직 첫 턴 전이거나 지워졌다). 갈라 열 대화가 없다.`,
     'revive.launcher': ({ launcher }) => `갈라 열기는 Claude Code 런처(대화형 또는 SDK)로만 된다: ${launcher}`,
-    'revive.noKey': 'API 키가 없어 SDK(API 크레딧)로 갈라 열 수 없다. 사람이 설정 › 런처의 API 키 칸에 넣어야 한다.',
+    'revive.noKey': 'API 키가 없어 SDK(API 크레딧)로 갈라 열 수 없다. 사람이 설정 › 키에 ANTHROPIC_API_KEY를 넣어야 한다.',
     'revive.how.sleeping': '잠든 세션을 깨웠다',
     'revive.how.exited': '끝난 세션을 같은 자리에서 다시 열었다',
     'revive.how.closed': '닫힌 세션을 판으로 다시 열었다',
@@ -175,5 +180,9 @@ export const TEXTS = {
     'recall.forkOnlyDesktop': '갈라 열기는 Codex 앱 대화에만 쓸 수 있습니다.',
     'recall.bound': ({ label }) => `다른 곳에서 이 대화를 사용 중입니다: ${label}`,
     'recall.notWorkspace': '열린 프로젝트의 대화가 아닙니다.',
+    'wake.machineOffline': ({ machine }) => `원격 ${machine}에 연결되어 있지 않습니다. 보낼 메시지는 남겨 두었고, ${machine}이(가) 다시 연결되면 보드가 세션을 재개합니다.`,
+    'wake.machinesOff': ({ machine }) => `원격 기능이 꺼져 있어(설정 › 개발자) ${machine}의 세션을 재개할 수 없습니다. 보낼 메시지는 남겨 두었고, 기능을 켜고 ${machine}이(가) 연결되면 보드가 세션을 재개합니다.`,
+    'wake.machineNoFolder': ({ machine, path }) => `${machine}에 ${path} 폴더가 없습니다.`,
+    'wake.offlineParent': ({ name, machine }) => `@${name} 세션은 원격 ${machine}에서 잠들어 있는데 지금 ${machine}에 닿지 않아 판이 깨우지 않았다. 보낸 글은 남아 있고 ${machine} 연결이 돌아오면 들어간다.`,
   },
 };

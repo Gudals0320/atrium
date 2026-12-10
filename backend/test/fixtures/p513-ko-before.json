@@ -1,6 +1,6 @@
 {
  "unitHeader.plain": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 u123이다(지금 일 보기: `atrium item`).\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다.",
- "unitHeader.codex.lane": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 u123이다(지금 일 보기: `atrium item`). (레인 항목 M1.2)\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다. 여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다. DOCS MERGE FIX",
+ "unitHeader.codex.lane": "[Atrium 보드] 관계: 너는 @lead의 하위 워커다. 아래 일은 @lead가 맡긴 일 u123이다(지금 일 보기: `atrium item`). (레인 항목 M1.2)\n[Atrium 보드] 끝나면 `atrium done ok \"<보고>\"`(못 했으면 `atrium done failed \"<까닭>\"`)로 닫고 쉰다. 일이 보고하라는 것은 done 글에 넣고 다른 길로 따로 보내지 않는다. 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다. 여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.\n[Atrium 보드] 사람이 직접 다르게 시키면 그것을 따른다. DOCS MERGE",
  "doneNotice": "[Atrium 보드] @w1가 일 u123(\"할 일 둘째 줄\")을 닫았다: ok\n보고 글\n\n끝 줄",
  "checkAgentText.default": "보낼 글은 보드 알림 머리(\"[Atrium 보드]\" 등)로 시작할 수 없다. 그 머리는 보드만 붙인다. 머리를 빼고 다시 보낸다.",
  "checkAgentText.what": "첫 요청은 보드 알림 머리(\"[Atrium 보드]\" 등)로 시작할 수 없다. 그 머리는 보드만 붙인다. 머리를 빼고 다시 보낸다.",
@@ -11,7 +11,7 @@
  "wakeText.progress": "[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다.\n- 레인 #1 수집: M1.1 체크(사용자), M1.2 @w1 병합됨 · 열린 항목 2 · focus M1 1/3 · 사람 몫 기준 2개 요청 전(볼 것이 준비되면 atrium plan ready <ID>)\n사람에게 물은 것 1개는 아직 답이 없다(그 답이 필요한 일은 기다린다).\n할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>`, 확인한 항목 `atrium plan check <ID>`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `atrium guide lane`.",
  "wakeText.both": "[Atrium 보드] 네가 쉬는 동안 레인이 바뀌었다.\n- 레인 #1 수집: x · 열린 항목 2 · focus M1 1/3\n진행 없이 쉬는 레인이 있다(이 재촉은 서명마다 한 번이고, 그대로면 보드가 사람에게 알린다).\n- 레인 #2 결제: 남은 항목 M2.1, M2.2, M2.3, M2.4, M2.5, M2.6 외 1개 · 열린 항목 7\n- 레인 #3 셋: focus M1 항목이 모두 체크됐는데 닫히지 않았다 · 열린 항목 0 · focus M1 1/3\n할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID> --plan <번호>`, 확인한 항목 `atrium plan check <ID> --plan <번호>`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `atrium guide lane`.",
  "wakeText.nudge": "[Atrium 보드] 진행 없이 쉬는 레인이 있다(이 재촉은 서명마다 한 번이고, 그대로면 보드가 사람에게 알린다).\n- 레인 #2 결제: 남은 항목 M2.1 · 열린 항목 1\n할 수 있는 것: 이어 맡기기 `atrium child|prompt … --item <ID>`, 확인한 항목 `atrium plan check <ID>`. 그 밖(기준 통과·바꾸기·닫기·할 것이 없을 때)은 `atrium guide lane`.",
- "laneCardText.ko": "레인 #1 수집: 관리자 세션이 닫혔습니다(@lead). 열린 항목 2개. merger가 붙잡은 병합 1개가 결정을 기다립니다. 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.\n레인 #1 수집: 깨우기 상한에 닿았습니다. 보드가 사람 입력 없이 관리자(@lead)를 8번 연속 깨웠습니다. 열린 항목 2개\n레인 #1 수집: 12분째 진행 없이 멈췄습니다. 관리자(@lead)를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 2개",
+ "laneCardText.ko": "레인 #1 수집: 관리자 세션이 닫혔습니다(@lead). 열린 항목 2개. 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.\n레인 #1 수집: 깨우기 상한에 닿았습니다. 보드가 사람 입력 없이 관리자(@lead)를 8번 연속 깨웠습니다. 열린 항목 2개\n레인 #1 수집: 12분째 진행 없이 멈췄습니다. 관리자(@lead)를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 2개",
  "noteLine": "[목표] 수집 M1.1 체크, M1.2 더함(head)(사용자) · M1 1/3",
  "noteLine.empty": "[목표] 수집 바뀜(사용자)",
  "LANE_GUIDE_HINT": "굴리는 법: atrium guide lane",

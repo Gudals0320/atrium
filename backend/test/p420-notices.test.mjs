@@ -67,15 +67,16 @@ test('P420 ko는 P420 전 글 그대로(하위 질문·관계·띄움 알림·�
   assert.equal(headNotice({ name: 'h1' }), '[Atrium] 헤드: `@h1`(종류 claude)를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.\n그 세션에는 첫 요청 뒤로 일을 시키거나 기다리지 않는다. 지금 연결은 `atrium me`.');
   assert.ok(peerNotice({ name: 'p1' }).startsWith('[Atrium] 동료: `@p1`(종류 claude)를 너의 "동료"(동료)로 띄웠다. 하위 워커가 아니다.\n'));
   assert.ok(peerNotice({ name: 'p1' }).endsWith('\n' + PEER_RULE));
-  assert.equal(quickHeader({ name: 'a1' }), '[Atrium] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다(일 상위 없음). 사람과 직접 일한다.\n[Atrium] 이 세션은 브랜치 worktree-a1의 워크트리에서 일한다. 일은 이 브랜치에 커밋해 둔다. 사람이 판에서 "병합 맡기기"를 누르면 보드가 done 보고를 청하고 병합을 merger에게 맡긴다.');
-  assert.equal(mergeRequestHeader({ unitId: 'u1', head: 'ld', kind: 'codex', merger: false }), [
-    '[Atrium] 관계: 사람이 판에서 이 세션의 병합을 맡겼다(일 u1, 보고는 @ld. 지금 일 보기: `atrium item`).',
-    '[Atrium] 할 일을 모두 이 브랜치에 커밋한 뒤 `atrium done ok "<보고>"`로 닫는다: 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄. 커밋할 것이 없거나 지금 맡길 수 없으면 `atrium done failed "<까닭>"`. ' + PS_DONE_TAIL,
-    '[Atrium] 이 리포는 merger가 꺼져 있어 닫으면 보드가 done 글을 @ld에게 보내고 @ld가 합친다.',
+  assert.equal(quickHeader({ name: 'a1' }), '[Atrium] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다(일 상위 없음). 사람과 직접 일한다.\n[Atrium] 이 세션은 브랜치 worktree-a1의 워크트리에서 일한다. 일은 이 브랜치에 커밋해 둔다. 사람이 판에서 "착지 맡기기"를 누르면 보드가 착지 순서(커밋, 대상 합치기, 시험, atrium land)를 넣는다.'); // 병합 봇을 걷어 병합 맡기기 → 착지 맡기기
+  // 병합 봇을 걷어 착지 맡기기 머리: 그 세션이 스스로 착지한다(merger 줄 대신 착지 뒤 정리 줄)
+  assert.equal(mergeRequestHeader({ unitId: 'u1', head: 'ld', kind: 'codex', target: 'dev' }), [
+    '[Atrium] 관계: 사람이 판에서 이 세션의 착지를 맡겼다(일 u1, 보고는 @ld. 지금 일 보기: `atrium item`).',
+    '[Atrium] 이 브랜치를 스스로 착지한다: 할 일을 모두 커밋하고 `git merge dev`, 저장소 시험, `atrium land`, 그다음 `atrium done ok "<보고>"`로 닫는다: 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄. 지금 착지할 수 없으면 `atrium done failed "<까닭>"`. ' + PS_DONE_TAIL,
+    '[Atrium] 착지하고 done ok로 닫으면 보드가 이 세션을 닫고 보관하며 워크트리를 지운다.',
   ].join('\n'));
-  assert.equal(mergeRequestSpec({ branch: 'worktree-a1', tip: 'abcdef1234', ahead: 2, dirty: 0, target: 'dev' }), '병합 맡기기: worktree-a1 → dev\n\n- 끝 커밋 abcdef123, dev보다 앞선 커밋 2개, 커밋 안 한 변경 0개\n- 커밋 안 한 변경이 있으면 커밋하고, 시험을 돌린 뒤 done 글을 쓴다.');
-  assert.equal(whyText('off'), '이 리포는 merger가 꺼져 있다'); assert.equal(whyText(null), '까닭 모름'); assert.equal(whyText('x'), 'x');
-  assert.equal(humanCardQuestion({ name: 'a1', kind: 'unrouted', line: 'x' }), '@a1 병합을 맡기지 못함: x');
+  assert.equal(mergeRequestSpec({ branch: 'worktree-a1', tip: 'abcdef1234', ahead: 2, dirty: 0, target: 'dev' }), '착지 맡기기: worktree-a1 → dev\n\n- 끝 커밋 abcdef123, dev보다 앞선 커밋 2개, 커밋 안 한 변경 0개\n- 커밋하고 dev를 브랜치에 합친 뒤 시험하고 atrium land, 그다음 done 글을 쓴다.');
+  assert.equal(whyText('off'), 'off', 'merger 꺼짐 까닭은 걷어 모르는 까닭처럼 그대로'); assert.equal(whyText(null), '까닭 모름'); assert.equal(whyText('x'), 'x');
+  assert.equal(humanCardQuestion({ name: 'a1', kind: 'unrouted', line: 'x' }), '@a1 착지하지 않음: x');
   assert.equal(discardResultText({ path: 'p', branch: 'b', keepBranch: false }, { via: 'board', removed: true, branchDeleted: false, error: 'e' }), '워크트리 치움(보드): p, 브랜치 b 못 지움 (e)');
 });
 
@@ -113,7 +114,7 @@ test('P420 영어 관계 줄도 판의 관계 줄로 뗀다(카드에는 사람�
   assert.equal(promptTask(relationHeader({ relation: 'peer', parent: 'ld', lang: 'en' }) + '\n\ncrawl'), 'crawl');
   assert.equal(promptTask(quickHeader({ name: 'a1', lang: 'en' }) + '\n\nfix it'), 'fix it');
   const spec = mergeRequestSpec({ branch: 'worktree-a1', tip: 'abc', ahead: 1, dirty: 0, target: 'dev', lang: 'en' });
-  assert.equal(promptTask(mergeRequestHeader({ unitId: 'u1', lang: 'en' }) + '\n\n' + spec).split('\n')[0], 'Merge handoff: worktree-a1 → dev');
+  assert.equal(promptTask(mergeRequestHeader({ unitId: 'u1', lang: 'en' }) + '\n\n' + spec).split('\n')[0], 'Landing: worktree-a1 → dev'); // 병합 봇을 걷어 Merge handoff → Landing
 });
 
 test('P420 역할: 코드로 저장하고 옛 한국어 값(워커·헤드·동료)도 같은 역할로 읽는다. 글에는 받는 쪽 언어의 낱말', () => {

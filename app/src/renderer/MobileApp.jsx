@@ -17,8 +17,8 @@ import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
 import { SessionScreen } from './MobileSession.jsx'; // P355: 세션 화면
 import { noteLayout } from './lib/phone-telemetry.js'; // P355: 배치 값 한 번(아래 잘림을 숫자로)
-import { activeCards, laterCards, snoozeTimes, kindWord, cardPlace, whenText, withGone, canUndo, actOf } from './lib/decisions.js';
-import { useGone } from './lib/use-gone.js'; // P429: 끝낸 카드의 자리표
+import { activeCards, laterCards, snoozeTimes, kindWord, choicesOf, kindClass, cardPlace, whenText, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
+import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
 import { clampPhoneScale, PHONE_SCALE_DEFAULT } from './lib/scale.js';
 import { isStandalone } from './lib/pwa.js';
 import { useConnSteady } from './steady.js';
@@ -31,6 +31,8 @@ import { nodeTier } from './lib/mission-model.js';
 import { liveFromRow, todoCounts } from './lib/mobile-map.js';
 import './phone.css';
 import './mobile.css';
+import { MachineChip } from './MachineChip.jsx'; // P447
+import { JumpBtn, ConvoJumpSheet } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기(화면 가득 시트)
 
 const store = () => { try { return localStorage; } catch { return null; } };
 const SCALE_KEY = 'mt.phoneTermScale'; // 옛 휴대폰 화면과 같은 값
@@ -73,9 +75,10 @@ function faceOf(t, s, now) {
 const TodoIcon = () => <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h.6M4.4 3H10M2 6h.6M4.4 6H10M2 9h.6M4.4 9H10" /></svg>;
 // 첫 줄: 이름 · 상태(점과 글, 상태 색) · 지난 시간(판 세션 맵 카드 c1과 같다)
 function FaceTop({ s, face, extra = null }) {
+  const t = useT(); // P447: 기계 칩 글
   const { f, tier } = face;
   const done = tier === 'review';
-  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
+  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
 }
 // 둘째 줄: 하네스 표 · 하네스 · 모델(판 세션 맵 카드 c2와 같다)
 const FaceMeta = ({ face, children = null }) => <span className="c2" data-role="mp-meta"><span className="hb">{face.f.k.mark}</span><span>{face.f.harness}</span>{face.f.api ? <span className="mt-api-tag" data-role="mp-api">API</span> : null}{face.f.sdk ? <span className="mt-api-tag mt-sdk-tag" data-role="mp-sdk">SDK</span> : null}{face.f.model ? <><span className="dotsep">/</span><span>{face.f.model}</span></> : null}{face.f.schedAt ? <span className="mt-mp-sched" data-role="mp-sched"><IconMark icon={face.f.schedRep ? 'repeat' : 'clock'} text={face.f.schedAt} /></span> : null}{children}</span>; // P397: 판 예약 다음 때. P407: ⏰ 대신 선 아이콘
@@ -182,6 +185,7 @@ export function MobileApp() {
   const toastsView = <div className="mt-mp-toasts">{toasts.map((x) => <ToastBox key={x.id} t={x} cls="mt-mp-toast" />)}</div>; // P407: 되돌리기 버튼
   return (
     <div className="mt-mp" ref={rootRef} data-role="mp" data-tab={tab} data-view={s ? 'session' : tab}>
+      <ConvoJumpSheet useCard={useMpCard} Card={MpJumpCard} useSess={useMpRow} onOpenSession={(id) => go(id)} />
       {s ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
         : (
           <>
@@ -240,16 +244,13 @@ function Home({ home, onOpen, onTab, focus = null }) {
     return () => { cancelAnimationFrame(raf); clearTimeout(tm); };
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
   const todo = useMemo(() => todoCounts(cards), [cards]);
-  // P429: 끝낸 카드는 같은 자리·같은 높이의 자리표로 남는다(PC 할 일 목록과 같다). 붙잡힌 답이면 되돌리기
-  const g = useGone();
-  const merged = withGone(active, g.gone);
-  const undo = (x) => {
-    g.patch(x.d.id, { undone: true });
-    call('decision.undo', { id: x.d.id }, { kind: 'todo' }).catch((e) => { g.patch(x.d.id, { undone: false, undo: false }); toast(t('p429.undoFail', { error: errText(e) }), 'error'); });
-  };
+  // P439: 끝낸 카드는 칸째 바로 빠지고(P429 자리표 걷음), 아직 세션에 가지 않은 답은 할 일 맨 위 세션별 붙잡힌 답 줄(MpHeld)에. 모양이 바뀐 직후의 누름은 막는다(#964)
+  const held = useMobile((m) => m.held); // P438: 판의 세션별 붙잡힌 답 수
+  const heldCards = useMobile((m) => m.heldCards);
+  const groups = heldGroups(held, heldCards);
+  const guard = useShapeGuard(shapeKey([...groups.map((x) => `h:${x.sessionId}:${x.cards.map((c) => c.id).join(',')}`), ...active.map((d) => `d:${d.id}`)]));
   return (
     <div data-role="mp-home">
-      <span ref={g.anchor} hidden />
       <div className="mt-mp-tiles">
         {[['need', home.counts.need, 'sessions', 'need'], ['work', home.counts.work, 'sessions', 'work'], ['done', home.counts.done, 'sessions', 'done']].map(([k, n, tab, f]) => (
           <button key={k} type="button" className="mt-mp-tile" data-k={k} data-role="mp-tile" onClick={() => onTab(tab, f)}><b>{n}</b><span>{t(`mobile.count_${k}`)}</span></button>
@@ -259,8 +260,11 @@ function Home({ home, onOpen, onTab, focus = null }) {
       {home.needs.map((s) => <NeedCard key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} todo={todo.get(s.sessionId) || 0} />)}
       <div className="mt-mp-sec"><h2>{t('mobile.todo')}</h2><b>{active.length}</b></div>
       {gone && <div className="mt-mp-gone" data-role="mp-card-gone" role="status">{t('mobile.cardGone')}</div>}
-      {!merged.length && <div className="mt-mp-empty small">{t('mobile.noTodo')}</div>}
-      {merged.map(({ d, gone: x }) => (x ? <MpGone key={d.id} g={x} t={t} onUndo={undo} /> : <TodoCard key={d.id} d={d} now={now} cards={cards} hot={hot === d.id} onEnd={g.add} />))}
+      <div className="mt-mp-todo-flow" data-role="mp-todo-flow" data-settling={guard.settling ? '1' : undefined} onPointerDownCapture={guard.onPointerDownCapture} onClickCapture={guard.onClickCapture}>
+        {groups.map((x) => <MpHeld key={x.sessionId} g={x} t={t} />)}
+        {!active.length && !groups.length && <div className="mt-mp-empty small">{t('mobile.noTodo')}</div>}
+        {active.map((d) => <TodoCard key={d.id} d={d} now={now} cards={cards} hot={hot === d.id} />)}
+      </div>
       {later.length > 0 && (
         <div className={'mt-mp-later' + (laterOpen ? ' open' : '')} data-role="mp-later" data-count={later.length}>
           <button type="button" className="mt-mp-later-head" data-action="mp-later-toggle" aria-expanded={laterOpen} onClick={() => setLaterOpen((v) => !v)}><span>{laterOpen ? '▾' : '▸'}</span>{t('mobile.later', { n: later.length })}</button>
@@ -307,41 +311,58 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
 
 // 할 일 카드: 결정(보기·답 쓰기), 실행(했음), 확인(됐다·안 됐다), 미루기(한 시간, 내일 아침)
 // P357: 종류 꼬리표는 PC와 같은 말(userTasks.kind), 자동 카드는 작은 "자동". hot = 알림을 눌러 온 카드(잠깐 강조). later = 나중 묶음(꺼내기만)
-// P429: 끝낸 카드의 자리표(휴대폰). 이름·한 일, 질문 한 줄, 아직 세션에 가지 않은 답이면 되돌리기
-function MpGone({ g, t, onUndo }) {
-  const undo = canUndo(g);
-  const what = t(`p429.act.${g.act}`, { answer: g.answer || '' });
+// P439: 붙잡힌 답 줄(휴대폰 홈 할 일 맨 위, 세션마다 하나). PC Decisions.jsx HeldBlock과 같다: 답 하나면 한 줄에 [되돌리기][지금 보내기], 여럿이면 머리에 지금 보내기·답마다 되돌리기
+function MpHeld({ g, t }) {
+  const [sending, setSending] = useState(false);
+  const [undoing, setUndoing] = useState(() => new Set());
+  const rowName = (g.cards[0] && g.cards[0].name) || '?';
+  const send = () => {
+    if (sending) return; setSending(true);
+    call('decision.flush', { sessionId: g.sessionId }, { kind: 'todo' })
+      .then(() => toast(t('autoDecisions.flushed', { name: rowName, n: g.n })))
+      .catch((e) => { setSending(false); toast(t('decisions.fail', { error: errText(e) }), 'error'); });
+  };
+  const undo = (x) => {
+    if (sending || undoing.has(x.id)) return;
+    setUndoing((s) => new Set([...s, x.id]));
+    call('decision.undo', { id: x.id }, { kind: 'todo' }).catch((e) => { setUndoing((s) => { const n = new Set(s); n.delete(x.id); return n; }); toast(t('p429.undoFail', { error: errText(e) }), 'error'); });
+  };
+  const one = g.cards.length === 1 && g.n === 1;
+  const state = sending ? t('p438.sending') : g.n > 1 ? t('p439.waitingN', { n: g.n }) : t('p429.waiting');
+  const sendBtn = <button type="button" className="mt-mp-btn attn" data-action="mp-todo-send" disabled={sending} onClick={send}>{t('autoDecisions.sendNow')}</button>;
   return (
-    <div className={`mt-mp-card mt-mp-todo mt-mp-gone-card k-${g.d.kind}`} data-role="mp-todo-gone" data-id={g.d.id} data-act={g.act} data-undo={undo ? '1' : undefined} style={g.h ? { height: `${g.h}px` } : undefined}>
-      <div className="mt-mp-todo-line"><span className="nm">@{g.d.name}</span><span className="gone-what" data-role="mp-gone-what">{what}</span></div>
-      <div className="mt-mp-why gone-q">{g.d.question}</div>
-      <div className="mt-mp-acts">
-        {g.undone ? <span className="gone-state">{t('p429.undoing')}</span>
-          : undo ? <><span className="gone-state">{t('p429.waiting')}</span><span className="mt-mp-sp" /><button type="button" className="mt-mp-btn" data-action="mp-todo-undo" onClick={() => onUndo(g)}>{t('p429.undo')}</button></>
-          : g.sends ? <span className="gone-state">{t('p429.sent')}</span> : null}
-      </div>
+    <div className="mt-mp-card mt-mp-held-card" data-role="mp-held-answers" data-session={g.sessionId} data-count={g.n} data-state={sending ? 'sending' : undefined}>
+      <div className="mt-mp-todo-line"><span className="nm">@{rowName}</span><span className="held-state" data-role="mp-held-state">{state}</span>{one ? null : <span className="held-btns">{sendBtn}</span>}</div>
+      {g.cards.map((x) => (
+        <div key={x.id} className="mt-mp-held-row" data-role="mp-held-card" data-id={x.id} data-act={x.act}>
+          <div className="held-text"><span className="held-what">{heldWhat(x, t)}</span><span className="held-q">{x.question}</span></div>
+          <span className="held-btns"><button type="button" className="mt-mp-btn" data-action="mp-todo-undo" disabled={sending || undoing.has(x.id)} onClick={() => undo(x)}>{undoing.has(x.id) ? t('p429.undoing') : t('p429.undo')}</button>{one ? sendBtn : null}</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-export function TodoCard({ d, now, cards, hot = false, later = false, compact = false, onEnd = null }) { // P429: onEnd = 끝낸 뒤 자리표를 남길 목록(홈) // P357: 세션 화면(MobileSession.jsx)도 쓴다. P358: compact = 세션 화면의 겹친 카드(보기 글을 짧게, 전체 글은 title)
+// u480f98: 대화에서 보기 시트 아래의 카드 몸통(같은 TodoCard)
+const useMpCard = (id) => useMobile((m) => m.cards.find((d) => Number(d.id) === Number(id)) || null);
+const useMpRow = (id) => useMobile((m) => m.rows.get(id));
+function MpJumpCard({ d }) { const cards = useMobile((m) => m.cards); return <TodoCard d={d} now={Date.now()} cards={cards} />; }
+const MP_ACT = { answer: 'mp-todo-answer', did: 'mp-todo-done', ok: 'mp-todo-ok', fail: 'mp-todo-fail' };
+const MP_LABEL = { did: 'mobile.did', ok: 'mobile.checkOk', fail: 'mobile.checkFail' };
+export function TodoCard({ d, now, cards, hot = false, later = false, compact = false }) { // P357: 세션 화면(MobileSession.jsx)도 쓴다. P358: compact = 세션 화면의 겹친 카드(보기 글을 짧게, 전체 글은 title)
   const t = useT();
-  const [writing, setWriting] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [snz, setSnz] = useState(false);
-  const box = useRef(null);
   const run = (method, params) => {
     if (busy) return; setBusy(true);
-    const h = box.current ? box.current.getBoundingClientRect().height : 0; // P429: 누를 때 높이(자리표가 같은 높이로 남는다)
-    call(method, { id: d.id, ...params }, { kind: 'todo' }).then((r) => {
+    call(method, { id: d.id, ...params }, { kind: 'todo' }).then(() => {
       setCardsLocal(cards.filter((x) => x.id !== d.id || method === 'decision.snooze' ? x.id !== d.id : false));
-      const act = actOf(method, params);
-      if (onEnd && act) onEnd({ d, h, act, answer: method === 'decision.answer' ? params.answer : null, undo: !!(r && r.undo), sends: act === 'answer' || act === 'ok' || act === 'fail' || (act === 'did' && !!(r && r.sent)) });
     }).catch((e) => toast(t('mobile.todoFailed', { error: errText(e) }), 'error')).finally(() => setBusy(false)); };
   const st = snoozeTimes(now);
-  const kindKey = d.kind === 'decide' ? 'decide' : d.kind === 'check' ? 'check' : 'do';
-  const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${d.kind}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span></div>;
+  // 할 일 카드 합치기(2026-12-10): 결정·실행·확인은 한 몸통(PC Decisions.jsx AnswerBody와 같다). 보기 단추(앞세우지 않음, 추천은 작은 표식) + 늘 보이는 자유 답 칸. 판 카드(폭주·PC·레인)는 답하지 않는다
+  const answerable = d.kind !== 'guard';
+  const top = <div className="mt-mp-todo-line"><span className="nm">{isLaneCard(d) ? t('planWork.laneName', laneCardView(d)) : isPcCard(d) ? t('p392.pc') : `@${d.name}`}</span><span className={`kind k-${kindClass(d.kind)}${isLaneCard(d) ? ' lane' : ''}`} data-k={d.kind} data-role="mp-todo-kind">{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{d.auto && <span className="auto" data-role="mp-todo-auto">{t('autoDecisions.tag')}</span>}<span className="when">{ago(t, d.createdAt, now)}</span><JumpBtn d={d} /></div>; // u480f98: 대화에서 보기
   const q = isLaneCard(d) ? (d.question && String(d.question).trim() ? d.question : t(laneCardView(d).why ? `planWork.laneQ.${laneCardView(d).why}` : 'planWork.laneName', laneCardView(d))) : isPcCard(d) ? t('p392.cardQ') : d.kind === 'guard' ? t('guard.cardQ') : d.question;
   if (later) return (
     <div className={`mt-mp-card mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-later="1" data-hot={hot ? '1' : undefined}>
@@ -352,23 +373,20 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
     </div>
   );
   return (
-    <div ref={box} className={`mt-mp-card mt-mp-todo k-${d.kind}` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-why={isLaneCard(d) ? laneCardView(d).why || undefined : undefined} data-hot={hot ? '1' : undefined}>
+    <div className={`mt-mp-card mt-mp-todo k-${kindClass(d.kind)}` + (isLaneCard(d) ? ' lane' : '') + (hot ? ' hot' : '')} data-role="mp-todo" data-id={d.id} data-kind={d.kind} data-scope={isLaneCard(d) ? 'lane' : undefined} data-why={isLaneCard(d) ? laneCardView(d).why || undefined : undefined} data-hot={hot ? '1' : undefined}>
       {top}
       <div className="mt-mp-q">{q}</div>
       {d.why && <div className="mt-mp-why">{d.why}</div>}
       <div className="mt-mp-acts">
-        {kindKey === 'decide' && (d.options || []).map((o, i) => <button key={o} type="button" className={'mt-mp-btn' + (i === 0 ? ' pri' : '')} disabled={busy} data-action="mp-todo-answer" title={compact ? o : undefined} onClick={() => run('decision.answer', { answer: o })}>{compact ? shortChoice(o, OVERLAY_CHOICE_CHARS) : o}</button>)}
-        {kindKey === 'do' && d.kind !== 'guard' && <button type="button" className="mt-mp-btn pri" disabled={busy} data-action="mp-todo-done" onClick={() => run('decision.done', {})}>{t('mobile.did')}</button>}
-        {kindKey === 'check' && <><button type="button" className="mt-mp-btn pri" disabled={busy} onClick={() => run('decision.check', { ok: true })}>{t('mobile.checkOk')}</button><button type="button" className="mt-mp-btn" disabled={busy} onClick={() => run('decision.check', { ok: false })}>{t('mobile.checkFail')}</button></>}
+        {answerable && choicesOf(d).map((c) => <button key={c.key} type="button" className={'mt-mp-btn mt-mp-opt' + (c.act === 'fail' ? ' fail' : '') + (c.rec ? ' rec' : '')} disabled={busy} data-action={MP_ACT[c.act]} data-rec={c.rec ? '1' : undefined} title={compact ? (c.text || undefined) : undefined} onClick={() => (c.act === 'answer' ? run('decision.answer', { answer: c.value }) : c.act === 'did' ? run('decision.done', {}) : run('decision.check', { ok: c.act === 'ok' }))}>{c.text != null ? (compact ? shortChoice(c.text, OVERLAY_CHOICE_CHARS) : c.text) : t(MP_LABEL[c.act])}{c.rec ? <span className="mt-mp-rec" data-role="mp-todo-rec">{t('userTasks.rec')}</span> : null}</button>)}
         <span className="mt-mp-sp" />
-        {kindKey === 'decide' && <button type="button" className="mt-mp-btn ghost" onClick={() => setWriting((v) => !v)}>{t('mobile.writeAnswer')}</button>}
         <button type="button" className="mt-mp-btn ghost" data-action="mp-todo-snooze" onClick={() => setSnz((v) => !v)}>{t('mobile.snooze')}</button>
         {isLaneCard(d) ? <button type="button" className="mt-mp-btn ghost" data-action="mp-todo-ignore" disabled={busy} onClick={() => run('decision.ignore', {})}>{t('decisions.ignore')}</button> : null}{/* P505: 레인 카드는 묻는 것이 아니라 알림이라 PC처럼 무시로 치운다(같은 decision.ignore) */}
       </div>
       {snz && <div className="mt-mp-acts sub"><button type="button" className="mt-mp-btn" disabled={busy} onClick={() => run('decision.snooze', { until: st.hour })}>{t('mobile.snoozeHour')}</button><button type="button" className="mt-mp-btn" disabled={busy} onClick={() => run('decision.snooze', { until: st.morning })}>{t('mobile.snoozeMorning')}</button></div>}
-      {writing && (
-        <form className="mt-mp-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run('decision.answer', { answer: text.trim() }); }}>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('mobile.answerPh')} enterKeyHint="send" autoCapitalize="off" />
+      {answerable && (
+        <form className="mt-mp-reply" data-role="mp-todo-reply" onSubmit={(e) => { e.preventDefault(); if (text.trim()) run('decision.answer', { answer: text.trim() }); }}>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={t('decisions.placeholder')} enterKeyHint="send" autoCapitalize="off" data-field="mp-todo-text" />
           <button type="submit" className="mt-mp-btn pri" disabled={busy || !text.trim()}>{t('phone.send')}</button>
         </form>
       )}

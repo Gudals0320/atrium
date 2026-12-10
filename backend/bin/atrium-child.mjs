@@ -5,7 +5,7 @@
 //       atrium wait <이름> [--timeout ms] [--json]   (P116: 그 세션의 지금 턴이 끝날 때까지, 마지막 답)
 //       atrium read <이름> [--lines n] [--json]   (P116: 그 세션 화면의 최근 줄)
 //       atrium relate <이름> sub|peer|none|auto [--json]   (P156: 나와 그 세션의 일 관계)
-//       atrium child [이름] [--peer] [--prompt 글] [--item ID… [--plan 레인]] [--role 역할] [--cwd 폴더] [--worktree 이름] [--model 모델] [--launcher 호출자] [--effort 노력] [--kind 종류] [--head] [--no-wait] [--json]
+//       atrium child [이름] [--peer] [--prompt 글] [--item ID… [--plan 레인]] [--role 역할] [--cwd 폴더] [--machine 기계] [--worktree 이름] [--model 모델] [--launcher 호출자] [--effort 노력] [--kind 종류] [--head] [--no-wait] [--json]
 //       atrium me [--json]   (P81: 너의 지금 연결 — 부모, 하위 세션, 역할 연결, 마지막 지시)
 //       atrium models [--json]   (P41: 띄울 수 있는 호출자와 모델, 그 명령)
 //       atrium child-wait <이름> [--json]   (P36: 신뢰 관문을 지나 지시를 받을 수 있게 될 때까지)
@@ -13,23 +13,23 @@
 //       atrium child-kill <이름> [--only] [--json]
 //       atrium wake <이름> [--json]   (P21: 잠든 세션 깨우기, P24: 그 리포째, P111: 혼자 잠든 세션은 그 세션만)
 //       atrium done ok|failed "<보고>" [--file 경로] [--record 파일]… [--to worker] [--json]   (P180: 보드가 맡긴 지금 일을 닫는다. P334: 기록 파일. P510: --to worker는 보고 합치기 병합 일)
-//       atrium merge go <일 ID> --why "<까닭>" [--json]   (P510: merger가 붙잡은 병합을 그대로 합치게 한다)
 //       atrium item [--json] · atrium items [--json]   (P180: 지금 일, 네가 맡긴 일들)
 //       atrium log "<한 줄>" [--json] · atrium news [<이름>] [--all] [--json]   (P204: 동료 소식)
-//       atrium guide [merger | lane] [--json]   (P182: 자세한 사용법. P267: merger 안내. P504: 레인 관리자 안내)
-//       atrium docs [init [--dir 폴더] [--only brief,arch,plan] | on [--dir 폴더] | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만)
+//       atrium guide [lane] [--json]   (P182: 자세한 사용법. P504: 레인 관리자 안내. 2026-12-10: guide merger는 걷었다)
+//       atrium docs [init [--only brief,arch,plan] | on | off] [--json]   (P257: 이 워크스페이스의 문서 점검 결과. P346: 문서 시작·켜기·끄기, 지휘 세션만. K1: 문서 자리는 .atrium/ 하나, --dir은 따르지 않고 안내만)
 //       atrium ask "<질문>" [--option "<보기>"]… [--why "<맥락>"] [--no-wait | --wait] | --done <번호> | --list [--json]   (P284: 결정 카드. P295: 보내는 때)
 //       atrium todo "<할 일>" [--cmd "<명령>"]… [--check] [--later "<날짜 또는 조건>"] [--why "<맥락>"] [--tell] [--no-wait | --wait] | --done <번호> | --list [--json]   (P292: 사용자 몫. P295: 보내는 때)
 //       atrium revive <이름|ID> [--json] · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer] [--json]   (P360: 되살리기·갈라 열기, 사람이 시킬 때만)
 //       atrium plan [show|list|new|goal|metric|ms|focus|item|check|owner|status|import|export|log] … [--plan <이름|번호>] [--json]   (P304: 리포별 목표·마일스톤 레인. 사용법 atrium help plan)
 //       atrium answer <이름> <번호|"글"> [<번호|"글">]… [--json]   (P384: 하위의 질문 창에 답하기, 일 부모만)
 //       atrium schedule "<글>" (--in <기간> | --at "<시각>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask] [--when "<명령>" [--shell bash|powershell|cmd] [--timeout 30s]] [--file 경로] | --list [--all] | --cancel <번호> [--json]   (P396: 판 예약, P433: 조건 예약 --when)
-//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
+//       atrium know "<물음>" [-k N] [--kind 종류] [--before 시각|커밋] [--self] [--json] | know --for <경로|주제어> [...] | know open <포인터> [--context n] | know unit <PNNN> | know build [--full] | know --usage [--since 날짜|7d]   (P364: 작업 지식 찾기)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { envVar, terminalSessionVar } from '../src/config.mjs';
 import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
+import { forTargets } from '../src/for-targets.mjs'; // k7: know --for 인자(git 뿌리 기준 상대 경로)
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
 import { PLAN_HELPS, parsePlanArgs, showLines, listLines, writeLines, importLines, logLines, meLines as planMeLines } from '../src/plan-cli.mjs'; // P304: atrium plan
@@ -37,14 +37,16 @@ import { langOf, envLang } from '../src/lang.mjs'; // P419: 글의 언어(세션
 import { makeT } from '../src/texts/index.mjs';
 import { TEXTS as CHILD_TEXTS } from '../src/texts/child.mjs'; // P419: 이 명령의 글 사전(en·ko)
 import { TEXTS as HELP_TEXTS } from '../src/texts/child-help.mjs'; // P419: 긴 사용법 두 벌
+import { TEXTS as LAND_TEXTS } from '../src/texts/land.mjs'; // k16: atrium land 글
+import { landGit } from '../src/land-git.mjs'; // k16: 착지의 git 일(이 셸에서)
 
 // P181: 하위에게 일을 맡긴 뒤의 안내(폴링하지 않고 턴을 끝낸다)
 const handOff = () => T('handOff');
 // 긴 사용법(atrium guide, help --long). P419: 언어별 두 벌(texts/child-help.mjs)
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
-const MULTI = new Set(['option', 'cmd', 'record', 'item']); // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review']); // P510: child·prompt --no-review // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for']); // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review']); // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -53,6 +55,8 @@ function argvOf() {
   try { const a = JSON.parse(j != null ? j : fs.readFileSync(f, 'utf8').replace(/^﻿/, '')); return Array.isArray(a) ? a.map(String) : [String(a)]; } catch { return process.argv.slice(2); }
 }
 const argv = argvOf();
+// P449: 원격 기계에서는 판이 쓴 포트 파일(ATRIUM_PORT_FILE, 원격 판 폴더의 port)이 env의 포트보다 먼저다(원격 → 이 PC 통로의 원격 포트가 바뀌어도 따라간다)
+if (process.env.ATRIUM_PORT_FILE) { try { const p = fs.readFileSync(process.env.ATRIUM_PORT_FILE, 'utf8').trim(); if (/^\d{2,5}$/.test(p)) process.env.ATRIUM_PORT = p; } catch {} }
 const flags = {}; const pos = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -78,6 +82,8 @@ const T = (key, vars) => tt(LANG, key, vars);
 const noteCaller = (j) => { if (j && j.caller && (riskyKind(j.caller.kind) || riskyKind(j.caller.flavor))) RISKY = true; if (j && j.lang) LANG = langOf(j.lang); };
 for (const st of [process.stdout, process.stderr]) { const w = st.write.bind(st); st.write = (c, ...a) => w(RISKY && !flags.json && typeof c === 'string' ? dropRiskyWords(c) : c, ...a); }
 const say = (s) => process.stdout.write(s + '\n');
+// P440: --file <경로> | -(stdin). bash에서 백틱·$()가 든 글은 <<'EOF' heredoc을 --file -로 넘기면 셸이 바꾸지 않는다
+function readTextArg(f) { if (f === true || f == null) throw new Error(T('needValue', { k: 'file' })); return String(f) === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(path.resolve(String(f)), 'utf8'); }
 const fail = (msg, code = 1) => { process.stderr.write(`atrium: ${msg}\n`); process.exit(code); };
 // P419: 판을 잘못 찾아가지 않았는지(설정 파일의 env와 응답한 판이 같은 터미널 세션인가). 동사마다 같던 검사를 하나로
 const checkBoard = (r) => { const want = terminalSessionVar(); if (r && r.board && want && r.board.terminalSession !== want) fail(T('wrongBoard', { got: r.board.terminalSession, want })); };
@@ -85,17 +91,21 @@ const checkBoard = (r) => { const want = terminalSessionVar(); if (r && r.board 
 const failWith = (what, e, code = 1) => fail(T('failWith', { what: T(what), code: e.code, message: e.message }), code);
 // P500: child·prompt의 --item <ID>…(되풀이·쉼표)과 --plan <이름|번호>
 const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => String(v ?? '').split(/[\s,]+/)).filter(Boolean), ...(flags.plan != null ? { plan: String(flags.plan) } : {}) } : {}), ...reviewFlags() });
-// P510: child·prompt의 --no-review와 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
+// P510: child·prompt의 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
 const reviewFlags = () => {
   if (flags.brief === true || (flags.brief != null && !String(flags.brief).trim())) fail(T('briefMissing'), 2);
-  return { ...(flags['no-review'] ? { noReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
+  if (flags['no-review']) fail(T('mergerRemoved', { what: '--no-review' }), 2); // 2026-12-10: 걷은 병합 봇의 깃발
+  return { ...(flags.review ? { landReview: true } : {}), ...(flags.brief != null ? { brief: path.resolve(String(flags.brief)) } : {}) };
 };
 const laneSaid = (l) => T('laneSaid', { no: l.no, name: l.name, items: l.items.join(', '), itemsSp: l.items.join(' ') });
 
 function call(op, body, timeoutMs) {
   return new Promise((resolve, reject) => {
     const data = Buffer.from(JSON.stringify(body));
-    const req = http.request({ host: '127.0.0.1', port: Number(E('PORT')), path: `/branch/${op}`, method: 'POST', timeout: timeoutMs,
+    // agent: false — 요청마다 새 연결. 기본 globalAgent는 keep-alive라 쉬던 소켓을 다시 쓰는데, atrium land는 plan과 done 사이에 git(push의 pre-push hook)을
+    // 동기로 돌려 이벤트 루프가 막힌다. 그 사이 판이 쉬는 연결을 닫으면(keepAliveTimeout 5초+1초) 닫힌 소켓에 done을 실어 "socket hang up"으로 끝나고
+    // done은 판에 닿지 않았다(git 착지·push는 된 채, 2026-12-10 실제 판). CLI는 한 번 돌고 끝나므로 연결을 다시 쓸 까닭이 없다
+    const req = http.request({ host: '127.0.0.1', port: Number(E('PORT')), path: `/branch/${op}`, method: 'POST', timeout: timeoutMs, agent: false,
       headers: { 'content-type': 'application/json', 'content-length': data.length, authorization: `Bearer ${TOKEN}`, 'x-mt-session': E('SESSION_ID') } }, (res) => {
       let b = ''; res.setEncoding('utf8'); res.on('data', (d) => (b += d));
       res.on('end', () => { try { const j = JSON.parse(b); noteCaller(j); resolve(j); } catch { reject(new Error(T('httpParse', { status: res.statusCode }))); } });
@@ -131,6 +141,7 @@ async function main() {
     const orch = !!(perm && perm.allowed);
     return flags.json ? say(JSON.stringify(contractJson(orch ? perm : null, LANG), null, 2)) : say(flags.long && !orch ? helpText() : shortHelp(orch ? perm : null, LANG));
   }
+  if (cmd === 'merge') fail(T('mergerRemoved', { what: 'atrium merge go' }), 2); // 2026-12-10: 걷은 병합 봇의 동사
   if (!VERB_NAMES.includes(cmd)) fail(T('unknownVerb', { cmd, verbs: VERB_NAMES.join(', ') }), 2);
   TOKEN = sessionToken();
   if (!E('PORT') || !E('SESSION_ID') || !TOKEN) fail(T('notBoard'));
@@ -146,8 +157,10 @@ async function main() {
   if (cmd === 'revive' || cmd === 'fork') return reviveVerb(cmd); // P360
   if (cmd === 'know') return knowVerb(); // P364
   if (cmd === 'answer') return answerVerb(); // P384
+  if (cmd === 'cancel') return cancelVerb(); // P440
+  if (cmd === 'inbox') return inboxVerb(); // P440
   if (cmd === 'schedule') return scheduleVerb(); // P396
-  if (cmd === 'merge') return mergeVerb(); // P510
+  if (cmd === 'land') return landVerb(); // k16
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
     if (!['status', 'init', 'on', 'off'].includes(action)) fail(T('docsWord', { action }), 2);
@@ -170,7 +183,7 @@ async function main() {
   if (cmd === 'child') {
     // P41: 따옴표 없이 친 여러 낱말 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
-    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? path.resolve(flags.cwd) : null, worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...laneFlags() };
+    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
   } else if (cmd === 'me') r = await call('me', {}, 20000);
   else if (cmd === 'models') r = await call('models', {}, 20000); else if (cmd === 'children') r = await call('children', { all: !!flags.all }, 20000);
@@ -210,10 +223,11 @@ async function main() {
     return;
   }
   if (cmd === 'models') return printModels(x);
-  if (cmd === 'me') return printMe(x);
+  if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
     if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
+    if (x.resolved && x.resolved.unlisted) say(T('unlistedPassed', { model: x.resolved.model })); // K10
     else if (x.launcher) say(T('launcherRan', { launcher: x.launcher, gateway: x.gateway }));
     else if (x.inheritedGateway) say(T('inheritedGw', { gw: x.inheritedGateway }));
     if (x.head) say(T('head', { name: x.name, kind: x.kind, detached: !!x.head.detached }));
@@ -370,7 +384,7 @@ async function todoVerb() {
 }
 
 // ---------- P204: atrium log | news ----------
-// P267: merger의 합침 한 줄
+// P267: 합침·착지 한 줄(news kind merge: 착지 소식과 걷은 병합 봇의 옛 소식)
 const newsKind = (k) => (k === 'turn' || k === 'merge' ? T('news.' + k) : k);
 function newsLine(r, now) {
   const head = `  @${r.name} · ${ago(r.at, now)} · ${newsKind(r.kind)}`;
@@ -417,6 +431,33 @@ async function newsVerb(cmd) {
   if (!x.name && !flags.all && x.more > 0) say(T('newsMore', { n: x.more }));
 }
 
+// ---------- k16: atrium land [<워커>] ----------
+// 판에 착지 계획(브랜치·대상·대상을 쥔 체크아웃·push)을 묻고, git 일(land-git.mjs)은 이 셸에서 하고, 된 것을 판에 알린다(판이 git으로 확인해 기록)
+const tl = makeT(LAND_TEXTS, 'land');
+const TL = (key, vars) => tl(LANG, key, vars);
+function landFailText(r) {
+  const files = (r.files || []).slice(0, 8).join(', ');
+  if (['dirty', 'behind', 'holder_dirty', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
+  return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
+}
+async function landVerb() {
+  if (rest.length > 1) fail(T('landUsage'), 2);
+  const name = rest[0] ? String(rest[0]).replace(/^@/, '') : null;
+  const p = await call('land', { action: 'plan', ...(name ? { name } : {}) }, 60000);
+  checkBoard(p);
+  if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
+  const x = p.result;
+  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push });
+  if (!r.ok) { if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: landFailText(r) }, ...r }, null, 2)); process.exit(1); } fail(landFailText(r), 1); }
+  const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
+  if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
+  say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));
+  if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));
+  if (r.pushError) say(TL('pushFailCli', { err: r.pushError }));
+  if (d.error) failWith('no.land', d.error);
+  say(name ? TL('nextParent', { name }) : TL('nextSelf'));
+}
+
 // ---------- P180: atrium done | item | items ----------
 async function unitVerb(cmd) {
   let r;
@@ -424,29 +465,26 @@ async function unitVerb(cmd) {
     const result = rest[0];
     if (!result || !/^[a-z][a-z0-9_]{0,23}$/.test(result)) fail(T('doneUsage'), 2);
     let text = rest.slice(1).join(' ');
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (!text.trim()) fail(T('noReport'), 2);
     // P334: --record 파일(여럿)은 절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/records/로 복사한다
     const records = (flags.record || []).filter((x) => x != null && x !== true && String(x).trim()).map((x) => path.resolve(String(x)));
     if (flags.record && flags.record.some((x) => x == null)) fail(T('recordPath'), 2);
-    if (flags.to === true || (flags.to != null && String(flags.to) !== 'worker')) fail(T('toWorker'), 2); // P510
-    r = await call('done', { result, text, ...(records.length ? { records } : {}), ...(flags.to != null ? { to: String(flags.to) } : {}) }, 30000);
+    if (flags.to != null) fail(T('mergerRemoved', { what: 'done --to worker' }), 2); // 2026-12-10: 걷은 병합 봇의 깃발
+    r = await call('done', { result, text, ...(records.length ? { records } : {}) }, 30000);
   } else r = await call(cmd, {}, 20000);
   checkBoard(r);
   if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
   if (r.error) failWith(cmd === 'done' ? 'no.close' : 'no.read', r.error, cmd === 'done' && r.error.code === 'bad_request' ? 2 : 1); // 값을 잘못 씀은 2
   const x = r.result;
   if (cmd === 'done') {
-    // P267: merger = 브랜치에서 일한 결과라 보드가 합치기를 merger에게 맡겼다. 합치기 일의 ok(retire 칸이 있음)는 부모를 깨우지 않는다
-    const who = x.merge && x.merge.merger ? '@' + x.merge.merger : 'merger';
     const how = x.claimedBy === 'wait' ? T('how.wait', { p: x.parent }) : x.claimedBy === 'queue' ? T('how.queue', { p: x.parent })
-      : x.claimedBy === 'merger' ? (x.merge && x.merge.dup ? T('how.mergerDup', { who, unit: x.merge.unit }) /* P369 */ : T('how.merger', { who, unit: x.merge ? x.merge.unit : '?' }))
-      : x.claimedBy === 'record' ? (x.retire != null && x.result === 'ok' ? T('how.recordRetire', { p: x.parent }) : x.parentOpen ? T('how.recordSelf') : T('how.recordClosed', { p: x.parent }))
+      : x.claimedBy === 'record' ? (x.parentOpen ? T('how.recordSelf') : T('how.recordClosed', { p: x.parent }))
       : x.claimedBy;
-    const rv = x.review ? (x.review.verdict === 'fix' ? T('rvFix', { child: x.review.child || '?', fixUnit: x.review.fixUnit || '?', round: x.review.round, rounds: x.review.rounds }) : T('rvHold', { child: x.review.child || '?', p: x.parent, merger: x.claimedBy === 'merger' })) : null; // P510
-    say(T('doneMain', { unit: x.unit, result: x.result, how: rv || how }));
+    say(T('doneMain', { unit: x.unit, result: x.result, how }));
+    if (x.land) say(T(x.land === 'landed' ? 'doneLanded' : 'doneLandWait', { p: x.parent })); // k16
     if (x.records) say(T('doneRecords', { n: x.records.files.length, dir: x.records.dir })); // P334
-    if (x.next) say(T('doneNext', { unit: x.next.unit })); else if (x.retire) say(T('doneRetire')); else say(T('doneRest'));
+    if (x.next) say(T('doneNext', { unit: x.next.unit })); else say(T('doneRest'));
     return;
   }
   if (cmd === 'item') {
@@ -455,6 +493,7 @@ async function unitVerb(cmd) {
     say(T('itemHead', { id: it.id, from: it.from, origin: it.origin, ago: ago(it.startedAt, Date.now()), q: x.queued }));
     for (const l of it.lane || []) say(T('itemLane', { no: l.no ?? '?', name: l.name ?? T('laneGone'), items: l.items.map((i) => `${i.id}${i.gone ? T('itemGone') : ` "${i.text}"${i.done ? T('itemChecked') : ''}`}`).join(' · ') })); // P500
     if (it.brief) say(T('itemBrief', { path: it.brief.path, n: it.brief.followups, dir: it.brief.dir })); // P510
+    if (it.progress) say(T('itemProgress', { path: it.progress.path, exists: it.progress.exists })); // P443: 진행 메모 자리
     say(T('itemTask')); say(it.spec.replace(/\s+$/, '')); say('---');
     say(T('itemEnd'));
     return;
@@ -465,24 +504,35 @@ async function unitVerb(cmd) {
     say(`  ${it.id} → @${it.to || '?'} · ${it.queued ? T('itemsQueued') : it.status}${it.result ? ` · ${it.result}` : ''}${it.stopReason && it.status === 'open' ? T('itemsStop', { r: it.stopReason }) : ''} · ${ago(it.createdAt, Date.now())} · "${it.spec}"`);
     if (it.text) say(T('itemsReport', { text: it.text.replace(/\s+/g, ' ').slice(0, 400) }));
     if (it.brief) say(T('itemsBrief', { path: it.brief.path, n: it.brief.followups })); // P510
-    if (it.merge) { // P267. P510: fixing·held
-      const st = ['queued', 'merging', 'merged', 'failed', 'cancelled', 'fixing', 'held'].includes(it.merge.state) ? T('ms.' + it.merge.state, { unit: it.merge.unit }) : it.merge.state;
-      say(T('itemsMerge', { state: st, rest: `${it.merge.check ? T('itemsCheck', { round: it.merge.check.round, rounds: it.merge.check.rounds }) : ''}${it.merge.merger ? ` · @${it.merge.merger}` : ''}${it.merge.hash ? ` · ${String(it.merge.hash).slice(0, 9)}` : ''}` }));
-    }
+    if (it.progress) say(T('itemsProgress', { path: it.progress })); // P443
   }
 }
-// ---------- P510: atrium merge go <일 ID> --why "<까닭>" ----------
-async function mergeVerb() {
-  const [action, id] = rest;
-  if (action !== 'go' || !id || rest.length > 2) fail(T('mergeUsage'), 2);
-  if (flags.why == null || flags.why === true || !String(flags.why).trim()) fail(T('mergeWhy'), 2);
-  const r = await call('merge', { action, id, why: String(flags.why) }, 60000);
+// ---------- P440: atrium cancel <전달 ID> ----------
+async function cancelVerb() {
+  const [id] = rest;
+  if (!id || rest.length > 1) fail(T('cancelUsage'), 2);
+  const r = await call('cancel', { id }, 30000);
   if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
-  if (r.error) failWith('no.send', r.error, r.error.code === 'bad_request' ? 2 : 1);
+  if (r.error) failWith('no.cancel', r.error, r.error.code === 'bad_request' ? 2 : 1);
   const x = r.result;
-  say(T('mergeGo', { unit: x.unit, src: x.src || '?', path: ['merge', 'parent', 'record'].includes(x.path) ? T('mp.' + x.path, { unit: x.merge ? x.merge.unit : '?' }) : x.path }));
+  say(T('cancelledD', { id: x.deliveryId, name: x.name || '?' }));
 }
-// ---------- P182: atrium guide ----------
+// ---------- P440: atrium inbox [--peek] ----------
+async function inboxVerb() {
+  if (rest.length) fail(T('inboxUsage'), 2);
+  const r = await call('inbox', { peek: !!flags.peek }, 30000);
+  if (flags.json) { say(JSON.stringify(r.result ?? { error: r.error }, null, 2)); if (r.error) process.exit(1); return; }
+  if (r.error) failWith('no.read', r.error);
+  const x = r.result;
+  if (flags.peek) return say(x.n ? T('inboxPeek', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) }) : T('inboxNone'));
+  if (!x.n) return say(T('inboxNone'));
+  say(T('inboxHead', { n: x.n }));
+  for (const it of x.items) { say(T('inboxItem', { id: it.deliveryId, from: it.from, origin: it.origin, mins: Math.round((it.ageMs || 0) / 60000) })); say(String(it.text || '').replace(/\s+$/, '')); say('---'); }
+}
+// P440: atrium me 끝에 나에게 온 대기 글 수(있을 때만). 판이 inbox를 모르면(옛 판) 조용히 넘어간다
+async function printInboxPeek() {
+  try { const r = await call('inbox', { peek: true }, 5000); const x = r && r.result; if (x && x.n) say(T('meInbox', { n: x.n, mins: Math.round((x.oldestMs || 0) / 60000) })); } catch {}
+}
 // ---------- P384: atrium answer <이름> <번호|"글">… ----------
 async function answerVerb() {
   const [name, ...answers] = rest;
@@ -513,7 +563,7 @@ async function scheduleVerb() {
   else if (flags.cancel != null) { if (flags.cancel === true || rest.length) fail(T('schedCancelUsage'), 2); body = { cancel: String(flags.cancel) }; }
   else {
     let text = rest.join(' '); // atrium prompt와 같다: 큰따옴표가 빠지는 하네스 셸(Codex의 PowerShell 5.1 등)에서도 낱말이 이어진 글로 온다
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (!text.trim()) fail(T('schedUsage'), 2);
     for (const k of SCHED_KEYS) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2);
     if (flags.in == null && flags.at == null && flags.every == null && flags.when == null) fail(T('schedWhen'), 2);
@@ -543,6 +593,11 @@ async function knowVerb() {
   const filtered = words.filter((w) => !/^-k\d+$/.test(w));
   let body;
   if (flags.usage) body = { action: 'usage', ...(flags.since ? { since: flags.since } : {}) };
+  else if (flags.for) { // k2: atrium know --for <경로|주제어> [...]: 정본 라우터. k7: 있는 경로는 이 기계의 git 뿌리 기준 상대 경로로 넘긴다(원격 리눅스 워커도 판이 그대로 쓴다)
+    const targets = forTargets([flags.for, filtered]);
+    if (!targets.length) fail(T('knowNoQ'), 2);
+    body = { action: 'route', targets };
+  }
   else if (filtered[0] === 'open' && filtered.length >= 2) body = { action: 'open', pointer: filtered.slice(1).join(' '), ...(flags.context != null ? { context: Number(flags.context) } : {}) };
   else if (filtered[0] === 'unit' && filtered.length === 2) body = { action: 'unit', unit: filtered[1] };
   else if (filtered[0] === 'build' && filtered.length === 1) body = { action: 'build', full: !!flags.full };
@@ -562,16 +617,7 @@ async function knowVerb() {
   process.stdout.write(r.result.out);
 }
 async function guideVerb() {
-  // P267: atrium guide merger(merger 안내)
-  if (rest[0] === 'merger') {
-    const m = await call('guide', { topic: 'merger' }, 20000);
-    checkBoard(m);
-    if (flags.json) { say(JSON.stringify(m.result ?? { error: m.error }, null, 2)); if (m.error) process.exit(1); return; }
-    if (m.error) failWith('no.read', m.error);
-    const g = (m.result && m.result.merger) || {};
-    say(String(g.text || '').replace(/\s+$/, ''));
-    return say(T('mergerStatus', { on: !!g.enabled, mode: g.mode || '?', review: !!g.review })); // P510
-  }
+  if (rest[0] === 'merger') fail(T('mergerRemoved', { what: 'atrium guide merger' }), 2); // 2026-12-10: 걷은 병합 봇의 안내
   // P504: atrium guide lane(레인 관리자 안내)
   if (rest[0] === 'lane') {
     const m = await call('guide', { topic: 'lane' }, 20000);
@@ -597,11 +643,12 @@ async function verb(cmd) {
   let r;
   if (cmd === 'prompt') {
     let text = rest.slice(1).join(' ');
-    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = fs.readFileSync(path.resolve(String(flags.file)), 'utf8'); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
-    if (!text.trim()) fail(T('noText'), 2);
+    if (flags.file) { if (text) fail(T('argOrFile'), 2); try { text = readTextArg(flags.file); } catch (e) { fail(T('fileRead', { msg: e.message }), 2); } }
     if (flags.steer) flags.now = true; // P248: --steer는 --now의 뜻이 보이는 이름이다
+    for (const k of ['replace', 'ttl']) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2); // P440
+    if (!text.trim() && !(flags.replace != null && flags.now)) fail(T('noText'), 2); // P440: --replace <ID> --steer는 글 없이(대기 글을 지금 턴에)
     if (flags.now && flags.wait) fail(T('steerWait'), 2); // P143
-    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
+    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...(flags.replace != null ? { replace: String(flags.replace) } : {}), ...(flags.ttl != null ? { ttl: String(flags.ttl) } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
   } else if (cmd === 'wait') r = await call('turn', { name, timeoutMs }, (timeoutMs || 100000) + WAIT_HTTP_EXTRA);
   else {
     const lines = flags.lines != null ? Number(flags.lines) : null;
@@ -617,6 +664,7 @@ async function verb(cmd) {
   if (r.error) failWith(cmd === 'prompt' ? 'no.send' : cmd === 'wait' ? 'no.wait' : 'no.read', r.error);
   if (cmd === 'read') return printRead(x);
   if (cmd === 'prompt') printDelivery(x);
+  if (cmd === 'prompt') printPromptExtra(x); // P440: 바꿈·ttl·앞서 보낸 대기 글
   if (cmd === 'prompt' && x.unit && x.unit.lane) say(laneSaid(x.unit.lane)); // P500
   if (cmd === 'prompt' && x.unit) say(x.unit.kind === 'followup' ? T('followup', { name: x.name, id: x.unit.id }) : T('unitGiven', { id: x.unit.id, name: x.name })); // P180
   if (turn) printTurn(x, turn);
@@ -636,14 +684,23 @@ const draftNote = (reason) => (DRAFTS.includes(reason) ? T('draft.' + reason) : 
 const typedInto = (kind) => T('typed.' + (['claude', 'codex', 'omo'].includes(kind) ? kind : 'claude'));
 // P126: 받는 쪽 입력 칸에 다른 글이 남아 보낸 글이 제출되지 않았다(판은 사람의 글일 수 있어 지우지 않는다)
 const boxOther = (n, next, id) => T('boxOther', { n, id, read: next.read });
+// P440: --replace로 바꿨다, --ttl, 같은 받는 쪽에 앞서 보내 아직 대기열인 내 글(저절로 바꾸지 않는다: --replace·atrium cancel)
+function printPromptExtra(x) {
+  if (x.replaced) say(T('replacedD', { id: x.deliveryId, name: x.name }));
+  if (x.busyMs >= 60000) say(T('steerBusy', { name: x.name, mins: Math.round(x.busyMs / 60000) })); // P440: OmO 스티어링
+  if (x.expiresAt) say(T('ttlSet', { at: new Date(x.expiresAt).toTimeString().slice(0, 5) }));
+  const e = (x.earlier || []).filter((y) => y.deliveryId !== x.deliveryId);
+  if (e.length) { say(T('earlierHead', { n: e.length, name: x.name })); for (const y of e.slice(0, 5)) say(T('earlierLine', { id: y.deliveryId, mins: Math.max(0, Math.round((y.ageMs || 0) / 60000)), reason: y.reason || '-', text: y.text || '', head: !!y.head })); say(T('earlierHow', { name: x.name })); }
+}
 function printDelivery(x) {
   const d = x.delivery || {};
   const id = T('deliveryId', { id: x.deliveryId });
   if (x.woke) say(T('wokeSleep', { name: x.name }));
   if (d.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(d.status)) say(T('typed', { name: x.name, into: typedInto(x.kind), conf: d.status === 'confirmed', id, note: draftNote(d.reason) })); // P143: --now. P417: 받는 쪽 종류로 적는다
+  else if (d.status === 'confirmed' && d.reason === 'wait_reply') say(T('waitReplyIn', { name: x.name, id })); // P441: 받는 쪽의 --wait 답으로 들어갔다
   else if (d.status === 'confirmed') say(T('confirmed', { name: x.name, id, note: draftNote(d.reason) }));
   else if (d.status === 'sent' || d.status === 'sending') say(T('sending', { name: x.name, id }));
-  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', flag: flags.steer ? 'steer' : 'now' }));
+  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', shell: d.steerWhy === 'shell_command', flag: flags.steer ? 'steer' : 'now' })); // P445: shell
   else if (d.status === 'unconfirmed' && d.reason === 'input_box_other') fail(boxOther(x.name, x.next, id));
   else if (d.status === 'unconfirmed') say(T('unconfirmedD', { name: x.name, id, read: x.next.read }));
   else if (d.status === 'failed' || d.status === 'cancelled') fail(T('failedD', { name: x.name, st: `${d.status}${d.reason ? `: ${d.reason}` : ''}`, id }));
@@ -656,10 +713,13 @@ function printAnswer(x, a, label = T('lastAnswer')) {
 }
 function printTurn(x, t) {
   const n = x.name;
+  // P441: 기다리는 동안 기다린 세션이 너에게 보낸 글(대기열 대신 이 기다림의 답으로 받았다)
+  for (const m of t.also || []) { say(T('alsoHead', { from: m.from || n, id: m.deliveryId })); say(String(m.text || '').replace(/\s+$/, '')); say('---'); }
+  if (t.status === 'message') return say(T('tMessage', { n, wait: t.next.wait }));
   // P180: done 값. 기다림이 받았으면 그것이 보고다. 이미 전한 값이면 그렇다고 적는다
   if (t.unit && t.unit.result) {
     if (t.unit.alreadyDelivered) say(T('turnAlready', { n, id: t.unit.id, result: t.unit.result }));
-    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of t.unit.records || []) say(l); say('---'); } // P334: 기록 줄
+    else { say(T('turnClosed', { n, id: t.unit.id, result: t.unit.result, s: secs(t.ms) })); say(T('turnReport', { n })); say(String(t.unit.text || '').replace(/\s+$/, '')); for (const l of [...(t.unit.records || []), ...(t.unit.canon || [])]) say(l); say('---'); } // P334: 기록 줄
     if (t.status === 'done' && !t.unit.alreadyDelivered) return;
   }
   switch (t.status) {
@@ -729,6 +789,7 @@ function ago(at, now) {
   const s = Math.max(0, Math.round((now - at) / 1000));
   return s < 60 ? T('ago.s', { n: s }) : s < 3600 ? T('ago.m', { n: Math.round(s / 60) }) : s < 86400 ? T('ago.h', { n: Math.round(s / 3600) }) : T('ago.d', { n: Math.round(s / 86400) });
 }
+const machineList = (list) => list.map((m) => `${m.name}(${T('machineState.' + m.state)})`).join(', '); // P453: 원격 기계와 상태 낱말
 const kindOf = (c) => (c && c.kind ? `${c.kind}, ` : ''); // P263: 상대의 종류(옛 연결 알림이 주던 것)
 function printMe(x) {
   // P434: 마지막 지시의 상태(대기열·넣음·확인 못 함 등)와 앞부분만 보이는지를 붙인다. 전문은 --json의 full
@@ -743,7 +804,8 @@ function printMe(x) {
   say(T('meMe', { name: m.name, kind: m.kind, me2: me2(m), ws: m.workspace || '-', wt: m.worktree, branch: m.branch }));
   if (x.permissions && x.permissions.allowed) { // P296: 자체 오케스트레이션 세션(하위면 허용 동사가 줄어든다)
     const pv = x.permissions;
-    say(T('mePerm', { sub: pv.scope === 'sub', parent: pv.parent || '?', allowed: pv.allowed.map((v) => `atrium ${v}`).join(', '), fallback: pv.reportFallback === 'last_answer' }));
+    if (pv.scope === 'remote') say(T('mePermRemote', { machine: pv.machine || '?', allowed: pv.allowed.filter((v) => v !== 'help').map((v) => `atrium ${v}`).join(', ') })); // P449: 원격 기계 세션
+    else say(T('mePerm', { sub: pv.scope === 'sub', parent: pv.parent || '?', allowed: pv.allowed.map((v) => `atrium ${v}`).join(', '), fallback: pv.reportFallback === 'last_answer' }));
   }
   const p = x.parent;
   const src = (s) => (s === 'user' || s === 'agent' ? T('src.' + s) : '');
@@ -752,6 +814,7 @@ function printMe(x) {
   if (!p) say(T('meNoParent'));
   else if (p.closed) say(T('meParentClosed', { name: p.name, kind: p.kind, rolePart: rolePart(p) }));
   else say(T('meParent', { name: p.name, kind: kindOf(p), state: p.state, rolePart: rolePart(p), src: src(p.source), head: !!p.head, last: last(p.last) }));
+  if (m.parentFolder && m.parentFolder.text) say(m.parentFolder.text); // P454: 원격 세션의 부모 폴더(판이 부른 세션의 언어로 만든 줄)
   const peers = x.peers || [], indep = x.independent || [];
   if (peers.length) { say(T('mePeers', { n: peers.length, rule: peerRule() })); for (const c of peers.slice(0, 10)) say(`  @${c.name} · ${kindOf(c)}${c.state}${c.spawnedBy ? T('spawnedBy') : c.spawned ? T('spawned') : ''}${src(c.source)}${last(c.last)}`); }
   if (!x.children.length) say(T('meNoKids'));
@@ -767,6 +830,7 @@ function printMe(x) {
   }
   for (const l of planMeLines(x.plans, LANG)) say(l); // P304: 내가 관리하는 레인
   if (x.news) say(T('meNews', { list: x.news.by.map((c) => T('meNewsItem', { name: c.name, n: c.n })).join(', ') })); // P204: 읽지 않은 것이 있을 때만
+  if (x.machines) say(x.machines.length ? T('meMachines', { list: machineList(x.machines) }) : T('meMachinesNone')); // P453: 원격 기계(스위치가 켜졌을 때만)
   say(T('meHand', { read: x.commands.read })); // P181
   say(T('meTrust'));
 }
@@ -805,6 +869,7 @@ function printModels(x) {
     say(T('mContracts'));
     for (const c of x.contracts) say(`  ${c.text}`);
   }
+  if (x.machines && x.machines.length) { say(''); say(T('mMachines', { list: machineList(x.machines) })); } // P453
   say('');
   say(T('mTail'));
 }

@@ -1,0 +1,467 @@
+{
+  "_about": "k22 M9: synthetic search regression corpus for an invented photo app. No text from a real repository. Files are built in a temp root with fixed mtimes (staleTime for stalePaths, baseTime + index minutes for the rest).",
+  "baseTime": "2026-03-01T00:00:00Z",
+  "staleTime": "2025-12-01T00:00:00Z",
+  "files": {
+    ".atrium/BRIEF.md": "# BRIEF\n\n이 저장소는 가상의 사진 정리 앱 Lumen이다.\n\n## 정한 것\n\n| 항목 | 지금 |\n|---|---|\n| 동기화 | 클라우드 동기화는 S3 호환 버킷으로 한다 |\n| 얼굴 앨범 | 얼굴 인식 앨범 기능은 걷어냈다 |\n| 배포 | 설치 파일은 서명한 MSI 하나다 |\n",
+    ".atrium/ARCH.md": "# ARCH\n\n## 주제 라우팅\n\n| 주제 | 파일 | 관할 |\n|---|---|---|\n| 썸네일 | [topics/thumbs.md](topics/thumbs.md) | `src/thumbs/**`, 썸네일 |\n| 동기화 | [topics/sync.md](topics/sync.md) | `src/sync/**`, 동기화 |\n| 가져오기 | [topics/import.md](topics/import.md) | `src/import/**`, 가져오기 |\n| 태그 | [topics/tags.md](topics/tags.md) | `src/tags/**`, 태그 |\n| 내보내기 | [topics/export.md](topics/export.md) | `src/export/**`, 내보내기 |\n| 로그인 | [topics/auth.md](topics/auth.md) | `src/auth/**`, 로그인 |\n| 화면 | [topics/ui.md](topics/ui.md) | `src/ui/**`, 화면 |\n| 저장소 | [topics/store.md](topics/store.md) | `src/store/**`, DB |\n| codec | [topics/codec.md](topics/codec.md) | `src/codec/**` |\n",
+    ".atrium/testing.md": "# testing\n\n## 시험\n\n- 시험은 가짜 시계와 임시 폴더로 돈다\n- 동기화 시험은 가짜 버킷 서버로 한다\n",
+    ".atrium/topics/thumbs.md": "# 썸네일\n관할: `src/thumbs/**`, 썸네일, 캐시\n\n## 지금 기준\n- 썸네일은 디스크 캐시에 두고 THUMB_TTL_MS 뒤 다시 만든다 `src/thumbs/cache.mjs`\n- 긴 변 256픽셀로 줄인다\n\n## 불변식과 함정\n- 캐시 폴더가 1GB를 넘으면 오래된 것부터 지운다\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/sync.md": "# 클라우드 동기화\n관할: `src/sync/**`, 동기화, 버킷\n\n## 지금 기준\n- 동기화는 S3 호환 버킷에 올린다 `src/sync/s3-push.mjs`\n- 실패하면 RETRY_MAX=5까지 다시 올린다\n\n## 불변식과 함정\n- 버킷 이름은 사용자마다 다르다\n- 동기화 충돌 창은 걷어냈다. 충돌하면 두 판을 새 이름으로 다 남긴다\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/import.md": "# 가져오기\n관할: `src/import/**`, 가져오기, 카메라\n\n## 지금 기준\n- 카메라 폴더를 훑어 새 사진만 가져온다 `src/import/scan.mjs`\n- 같은 사진은 해시로 거른다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/tags.md": "# 태그\n관할: `src/tags/**`, 태그, 앨범\n\n## 지금 기준\n- 태그는 사진마다 여럿 붙는다 `src/tags/model.mjs`\n- 앨범은 태그 검색식이다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/export.md": "# 내보내기\n관할: `src/export/**`, 내보내기\n\n## 지금 기준\n- 내보내기는 JPEG와 PNG를 낸다 `src/export/write.mjs`\n- 메타데이터의 위치 정보는 지운다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/auth.md": "# 로그인\n관할: `src/auth/**`, 로그인, 토큰\n\n## 지금 기준\n- 로그인 토큰은 OS 열쇠고리에 둔다 `src/auth/keyring.mjs`\n- 토큰은 30일 뒤 다시 받는다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/ui.md": "# 화면\n관할: `src/ui/**`, 화면, UI\n\n## 지금 기준\n- UI는 격자 보기와 한 장 보기 둘이다 `src/ui/grid.jsx`\n- 단축키 표는 설정 화면에 있다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/store.md": "# 저장소\n관할: `src/store/**`, DB, 색인\n\n## 지금 기준\n- 사진 목록은 SQLite DB 한 파일이다 `src/store/db.mjs`\n- DB 잠금은 쓰기 하나만 잡는다\n\n## 불변식과 함정\n- 없음\n\n## 원문 입구\n- 기록은 .atrium/log/에 있다\n",
+    ".atrium/topics/codec.md": "# Codec\nScope: `src/codec/**`\n\n## Current\n- HEIC files decode through decodeHeic() in `src/codec/heic.mjs`\n- RAW previews use the embedded JPEG (extractEmbeddedPreview)\n- COLOR_PROFILE defaults to sRGB; wideGamut is opt-in\n- Animated GIF keeps only frame 0 (firstFrameOnly)\n\n## Invariants\n- decodeTimeoutMs = 4000 per file\n",
+    ".atrium/log/p101-run.md": "# P101 썸네일 캐시 측정\n\n썸네일 캐시 디스크 측정 1회. 썸네일 캐시 썸네일 다시 만들기 시간 측정\n",
+    ".atrium/log/p102-run.md": "# P102 썸네일 크기 실험\n\n썸네일 크기 256 512 비교. 썸네일 캐시 디스크 사용량\n",
+    ".atrium/log/p103-run.md": "# P103 캐시 정리\n\n캐시 폴더 정리 실험. 썸네일 캐시 오래된 것 지우기 1GB\n",
+    ".atrium/log/p104-run.md": "# P104 thumbnail regen\n\nThumbnail cache regeneration benchmark. thumbnail cache disk ttl run 4\n",
+    ".atrium/log/p105-run.md": "# P105 thumbnail sizes\n\nthumbnail cache long edge 256 vs 512 benchmark, cache disk usage\n",
+    ".atrium/log/p111-run.md": "# P111 동기화 재시도\n\n동기화 실패 재시도 측정. 버킷 올리기 재시도 다섯 번\n",
+    ".atrium/log/p112-run.md": "# P112 동기화 속도\n\n동기화 속도 측정. 버킷 올리기 사진 100장\n",
+    ".atrium/log/p113-run.md": "# P113 sync retry\n\nsync upload retry benchmark against fake bucket, RETRY_MAX tuning\n",
+    ".atrium/log/p114-run.md": "# P114 s3 push\n\nsrc/sync/s3-push.mjs 올리기 실험. 버킷 올리기 실패 로그\n",
+    ".atrium/log/p121-run.md": "# P121 가져오기 속도\n\n카메라 폴더 가져오기 속도. 새 사진 가져오기 해시 비교\n",
+    ".atrium/log/p122-run.md": "# P122 중복 사진\n\n같은 사진 중복 거르기 해시 실험. 가져오기 중복\n",
+    ".atrium/log/p123-run.md": "# P123 import scan\n\ncamera folder import scan speed, hash dedupe of new photos\n",
+    ".atrium/log/p131-run.md": "# P131 태그 검색\n\n태그 검색식 앨범 실험. 태그 여럿 붙이기 앨범 검색\n",
+    ".atrium/log/p132-run.md": "# P132 tag model\n\ntag model benchmark, album query by tags, many tags per photo\n",
+    ".atrium/log/p141-run.md": "# P141 내보내기 화질\n\n내보내기 JPEG 화질 비교. 내보내기 PNG 크기\n",
+    ".atrium/log/p142-run.md": "# P142 위치 정보\n\n내보내기 메타데이터 위치 정보 지우기 확인. 메타데이터 위치\n",
+    ".atrium/log/p143-run.md": "# P143 export quality\n\nexport JPEG quality sweep, PNG export size, metadata strip\n",
+    ".atrium/log/p151-run.md": "# P151 토큰 저장\n\n로그인 토큰 저장 실험. OS 열쇠고리 토큰 읽기\n",
+    ".atrium/log/p152-run.md": "# P152 token refresh\n\nlogin token refresh after 30 days, keyring read failure\n",
+    ".atrium/log/p161-run.md": "# P161 격자 보기\n\n격자 보기 스크롤 측정. 한 장 보기 전환 속도 UI\n",
+    ".atrium/log/p162-run.md": "# P162 단축키\n\n단축키 표 설정 화면 UI 실험\n",
+    ".atrium/log/p171-run.md": "# P171 DB 잠금\n\nDB 잠금 경합 측정. 쓰기 잠금 DB 하나\n",
+    ".atrium/log/p172-run.md": "# P172 색인 속도\n\n사진 목록 DB 색인 속도 측정 SQLite\n",
+    ".atrium/log/p173-run.md": "# P173 sqlite lock\n\nSQLite DB lock contention, single writer lock benchmark\n",
+    ".atrium/log/p181-run.md": "# P181 밤샘 측정\n\n썸네일 캐시 디스크 지우기 순서 측정 밤샘 결과 오래된 파일 지우기 순서\n",
+    ".atrium/log/p182-run.md": "# P182 동기화 밤샘\n\n동기화 버킷 이름 사용자 설정 측정 밤샘 결과 버킷 이름 설정\n",
+    ".atrium/log/p183-run.md": "# P183 가져오기 밤샘\n\n카메라 폴더 새 사진 해시 거르기 밤샘 결과 해시 충돌\n",
+    ".atrium/log/p184-run.md": "# P184 토큰 밤샘\n\n로그인 토큰 다시 받기 주기 밤샘 결과 토큰 만료\n",
+    ".atrium/log/p185-run.md": "# P185 DB 밤샘\n\nDB 쓰기 잠금 하나 밤샘 결과 잠금 대기 시간\n",
+    ".atrium/records/p201-u1/report.md": "# 보고 P201\n\n동기화를 WebDAV에서 S3 호환 버킷으로 옮겼다. 버킷 올리기 재시도 시험 통과\n",
+    ".atrium/records/p202-u1/report.md": "# 보고 P202\n\n썸네일 캐시 크기 상한 1GB를 넣었다\n",
+    ".atrium/records/p203-u1/report.md": "# 보고 P203\n\n내보내기에서 위치 정보 지우기를 넣었다\n",
+    ".atrium/records/p204-u1/report.md": "# 보고 P204\n\n얼굴 인식 앨범 기능을 걷어냈다. 관련 코드와 화면을 지웠다\n",
+    ".atrium/records/p205-u1/report.md": "# 보고 P205\n\n로그인 토큰을 OS 열쇠고리로 옮겼다\n",
+    ".atrium/log/p301-run.md": "# P301 WebDAV 동기화 결정\n\n동기화는 WebDAV 서버로 한다. WebDAV 동기화 버킷 대신 서버\n",
+    ".atrium/log/p302-run.md": "# P302 WebDAV 재시도\n\nWebDAV 동기화 재시도 세 번. WebDAV 올리기 실패\n",
+    ".atrium/log/p303-run.md": "# P303 WebDAV 속도\n\nWebDAV 동기화 속도 측정. WebDAV 올리기\n",
+    ".atrium/log/p311-run.md": "# P311 얼굴 인식 앨범\n\n얼굴 인식 앨범 모형 실험. 얼굴 인식 앨범 묶기\n",
+    ".atrium/log/p312-run.md": "# P312 얼굴 인식 앨범 속도\n\n얼굴 인식 앨범 속도 측정. 얼굴 묶기 시간\n",
+    ".atrium/log/p313-run.md": "# P313 face album\n\nface album clustering benchmark, face album accuracy\n",
+    ".atrium/log/p321-run.md": "# P321 썸네일 메모리 캐시 결정\n\n썸네일은 메모리 캐시에만 둔다. 썸네일 메모리 캐시 디스크 대신\n",
+    ".atrium/log/p322-run.md": "# P322 메모리 캐시 크기\n\n썸네일 메모리 캐시 크기 측정. 메모리 캐시 썸네일\n",
+    ".atrium/log/p331-run.md": "# P331 썸네일 크기 결정\n\n썸네일 크기는 긴 변 128픽셀로 정한다. 썸네일 캐시 크기 128\n",
+    ".atrium/log/p332-run.md": "# P332 썸네일 128 측정\n\n썸네일 128픽셀 캐시 크기 측정\n",
+    ".atrium/log/p341-run.md": "# P341 동기화 충돌 창\n\n동기화 충돌 창은 WebDAV 올리기 충돌 때 뜬다. WebDAV 올리기 재시도 WebDAV 올리기 재시도\n",
+    ".atrium/log/p342-run.md": "# P342 동기화 충돌 창 속도\n\n동기화 충돌 창 WebDAV 재시도 속도 측정\n",
+    ".atrium/records/p206-u1/report.md": "# 보고 P206\n\nWebDAV 설정 화면을 지웠다. 재시도 설정은 남겼다\n"
+  },
+  "knowJson": {
+    "superseded": [
+      {
+        "id": "sync-webdav",
+        "old": [
+          ".atrium/log/p301-run.md",
+          ".atrium/log/p302-run.md",
+          ".atrium/log/p303-run.md"
+        ],
+        "now": "sync goes to an S3-compatible bucket",
+        "nowPointer": ".atrium/topics/sync.md",
+        "since": "2026-01-10"
+      },
+      {
+        "id": "thumb-memory",
+        "old": [
+          ".atrium/log/p321-run.md",
+          ".atrium/log/p322-run.md"
+        ],
+        "now": "thumbnails live in a disk cache",
+        "nowPointer": ".atrium/topics/thumbs.md",
+        "since": "2026-01-10"
+      },
+      {
+        "id": "thumb-size",
+        "old": [
+          ".atrium/log/p331-run.md",
+          ".atrium/log/p332-run.md"
+        ],
+        "now": "long edge 256 px",
+        "nowPointer": ".atrium/topics/thumbs.md:6",
+        "since": "2026-01-10"
+      }
+    ],
+    "retired": [
+      {
+        "name": "얼굴 인식 앨범",
+        "aliases": [
+          "face album"
+        ],
+        "date": "2026-02-01",
+        "pointer": ".atrium/records/p204-u1/report.md"
+      },
+      {
+        "name": "동기화 충돌 창",
+        "aliases": [
+          "conflict dialog"
+        ],
+        "date": "2026-02-01",
+        "pointer": ".atrium/topics/sync.md"
+      }
+    ]
+  },
+  "stalePaths": [
+    ".atrium/log/p301-run.md",
+    ".atrium/log/p302-run.md",
+    ".atrium/log/p303-run.md",
+    ".atrium/log/p321-run.md",
+    ".atrium/log/p322-run.md",
+    ".atrium/log/p311-run.md",
+    ".atrium/log/p312-run.md",
+    ".atrium/log/p313-run.md",
+    ".atrium/log/p331-run.md",
+    ".atrium/log/p332-run.md",
+    ".atrium/log/p341-run.md",
+    ".atrium/log/p342-run.md"
+  ],
+  "groups": {
+    "ko": [
+      {
+        "q": "썸네일 캐시 다시 만들기",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "동기화 실패 재시도",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "카메라 폴더 새 사진 가져오기",
+        "expect": [
+          ".atrium/topics/import.md"
+        ]
+      },
+      {
+        "q": "내보내기 위치 정보 지우기",
+        "expect": [
+          ".atrium/topics/export.md"
+        ]
+      },
+      {
+        "q": "로그인 토큰 열쇠고리",
+        "expect": [
+          ".atrium/topics/auth.md"
+        ]
+      }
+    ],
+    "en": [
+      {
+        "q": "thumbnail cache ttl",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "sync retry bucket upload",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "import hash dedupe",
+        "expect": [
+          ".atrium/topics/import.md"
+        ]
+      },
+      {
+        "q": "export metadata strip",
+        "expect": [
+          ".atrium/topics/export.md"
+        ]
+      },
+      {
+        "q": "sqlite single writer lock",
+        "expect": [
+          ".atrium/topics/store.md"
+        ]
+      }
+    ],
+    "mixed": [
+      {
+        "q": "RETRY_MAX 동기화",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "THUMB_TTL_MS 썸네일",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "SQLite DB 잠금",
+        "expect": [
+          ".atrium/topics/store.md"
+        ]
+      },
+      {
+        "q": "JPEG PNG 내보내기",
+        "expect": [
+          ".atrium/topics/export.md"
+        ]
+      },
+      {
+        "q": "MSI 설치 파일 서명",
+        "expect": [
+          ".atrium/BRIEF.md"
+        ]
+      }
+    ],
+    "abbrev2": [
+      {
+        "q": "DB 잠금",
+        "expect": [
+          ".atrium/topics/store.md"
+        ]
+      },
+      {
+        "q": "UI 단축키",
+        "expect": [
+          ".atrium/topics/ui.md"
+        ]
+      },
+      {
+        "q": "OS 열쇠고리",
+        "expect": [
+          ".atrium/topics/auth.md"
+        ]
+      },
+      {
+        "q": "S3 버킷",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "UI 격자",
+        "expect": [
+          ".atrium/topics/ui.md"
+        ]
+      }
+    ],
+    "pathToken": [
+      {
+        "q": "src/sync/s3-push.mjs",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "RETRY_MAX=5",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "src/thumbs/cache.mjs",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "src/auth/keyring.mjs",
+        "expect": [
+          ".atrium/topics/auth.md"
+        ]
+      },
+      {
+        "q": "src/store/db.mjs",
+        "expect": [
+          ".atrium/topics/store.md"
+        ]
+      }
+    ],
+    "superseded": [
+      {
+        "q": "WebDAV 동기화 서버",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "WebDAV 동기화 재시도",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "썸네일 메모리 캐시",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "썸네일 크기 128",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "동기화 WebDAV 올리기",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      }
+    ],
+    "retired": [
+      {
+        "q": "얼굴 인식 앨범",
+        "expect": [
+          ".atrium/BRIEF.md"
+        ]
+      },
+      {
+        "q": "face album clustering",
+        "expect": [
+          ".atrium/records/p204-u1/report.md"
+        ]
+      },
+      {
+        "q": "얼굴 묶기",
+        "expect": [
+          ".atrium/records/p204-u1/report.md"
+        ]
+      },
+      {
+        "q": "동기화 충돌 창",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "충돌 창 속도",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      }
+    ],
+    "lowCanon": [
+      {
+        "q": "캐시 오래된 것 지우기 순서 밤샘",
+        "expect": [
+          ".atrium/topics/thumbs.md"
+        ]
+      },
+      {
+        "q": "버킷 이름 사용자 설정 밤샘",
+        "expect": [
+          ".atrium/topics/sync.md"
+        ]
+      },
+      {
+        "q": "해시 거르기 밤샘 충돌",
+        "expect": [
+          ".atrium/topics/import.md"
+        ]
+      },
+      {
+        "q": "토큰 다시 받기 주기 밤샘",
+        "expect": [
+          ".atrium/topics/auth.md"
+        ]
+      },
+      {
+        "q": "DB 쓰기 잠금 대기 밤샘",
+        "expect": [
+          ".atrium/topics/store.md"
+        ]
+      }
+    ]
+  },
+  "cross": [
+    {
+      "q": "고효율 사진 형식 읽기",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "원본 사진 미리보기",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "색 공간 기본값",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "움직이는 그림 첫 장면",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "디코딩 시간 상한",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "넓은 색역 켜기",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "내장 미리보기 뽑기",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    },
+    {
+      "q": "코덱 폴더",
+      "expect": [
+        ".atrium/topics/codec.md"
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "targets": [
+        "src/sync/s3-push.mjs"
+      ],
+      "expect": ".atrium/topics/sync.md"
+    },
+    {
+      "targets": [
+        "src/codec/heic.mjs"
+      ],
+      "expect": ".atrium/topics/codec.md"
+    },
+    {
+      "targets": [
+        "썸네일"
+      ],
+      "expect": ".atrium/topics/thumbs.md"
+    },
+    {
+      "targets": [
+        "DB"
+      ],
+      "expect": ".atrium/topics/store.md"
+    }
+  ]
+}

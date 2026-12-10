@@ -14,7 +14,7 @@ export const DEFAULT_MAX_CONTROLLERS = 8;
 export const DEFAULT_WEBGL_BUDGET = 8; // OpenCove DEFAULT_WEBGL_RENDERER_BUDGET과 같은 값. 넘으면 DOM으로 그린다
 
 // P3: 경계에서 얼굴이 흔들리지 않게 이력(hysteresis)을 둔다. 이미 가까이 얼굴인 노드는 360 - 16px까지 가까이로 남는다.
-// 기본 노드 720px을 배율 0.5에 맞추면 정확히 경계(360px)라, 배율이 0.4999로만 흔들려도 모든 터미널이 한꺼번에 놓인다(E5 2.5 후보 원인, docs/log/p3-v02.md 보고 3.3).
+// 기본 노드 720px을 배율 0.5에 맞추면 정확히 경계(360px)라, 배율이 0.4999로만 흔들려도 모든 터미널이 한꺼번에 놓인다(E5 2.5 후보 원인, P3 작업 기록 보고 3.3).
 export const FACE_HYSTERESIS_PX = 16;
 
 // P10: 아이콘(icon) 화면 너비 140px 아래: 글을 넣지 않고 에이전트 종류 아이콘과 상태 색만(lib/kinds.js). 140px이면 12px 글자가 한 줄에 열 자 남짓이라,

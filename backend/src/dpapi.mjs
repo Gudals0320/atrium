@@ -7,11 +7,16 @@ const ENTROPY = 'atrium-auth-relay';
 const script = (mode) => [
   "$ErrorActionPreference='Stop'",
   'Add-Type -AssemblyName System.Security',
+  // P444: 표준 입력을 UTF-8로 읽는다(기본은 콘솔 코드 페이지라 ASCII 밖 글자가 깨진다)
+  'try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch {}',
   '$in=[Console]::In.ReadToEnd().Trim()',
   `$ent=[Text.Encoding]::UTF8.GetBytes('${ENTROPY}')`,
   mode === 'protect'
     ? "$b=[Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($in),$ent,'CurrentUser'); [Console]::Out.Write([Convert]::ToBase64String($b))"
-    : "$b=[Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($in),$ent,'CurrentUser'); [Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))",
+    : mode === 'unprotect'
+    ? "$b=[Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($in),$ent,'CurrentUser'); [Console]::Out.Write([Text.Encoding]::UTF8.GetString($b))"
+    // P444: 여러 암호문을 한 번에 푼다(PowerShell 한 번 = 띄우는 지연 한 번). 입력 한 줄 = 암호문 하나, 출력 한 줄 = 푼 값의 UTF-8 base64(못 풀면 빈 줄)
+    : "$o=foreach($l in ($in -split '\\r?\\n')){ try { $b=[Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($l.Trim()),$ent,'CurrentUser'); [Convert]::ToBase64String($b) } catch { '' } }; [Console]::Out.Write((@($o) -join [char]10) + [char]10)",
 ].join('; ');
 
 // PowerShell 자식 env: PSModulePath를 뺀다(PowerShell 7 셸에서 부르면 5.1이 모듈을 잘못 읽는다)
@@ -38,3 +43,11 @@ function run(mode, input, { timeoutMs = 20000, platform = process.platform } = {
 
 export const protect = (plain, o) => run('protect', plain, o);
 export const unprotect = (b64, o) => run('unprotect', b64, o);
+// P444: 암호문 여럿 → 푼 값 배열(같은 차례, 못 푼 것은 null). 한 PowerShell 호출
+export async function unprotectMany(list, o) {
+  const items = (list || []).map((x) => String(x || '').trim());
+  if (!items.length) return [];
+  const text = await run('unprotectMany', items.map((x) => x || 'AA==').join('\n'), o);
+  const lines = text.split(/\r?\n/);
+  return items.map((_, i) => { const l = (lines[i] || '').trim(); return l ? Buffer.from(l, 'base64').toString('utf8') : null; });
+}

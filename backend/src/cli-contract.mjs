@@ -46,6 +46,7 @@
 // 12(P364): know 동사(작업 지식 찾기: 이 리포의 지우지 않은 원문을 전문 검색해 위치와 짧은 발췌, open·unit·build, --usage)를 더했다.
 //   막혔을 때 판이 아니라 에이전트가 스스로 묻는 새 약속(안내문 한 줄)이라 올렸다. 자체 오케스트레이션 하위 세션도 쓴다(읽기만)
 // P371: know의 --self(부른 세션 자기 단위의 것도 넣기)와 결과의 line·copies·also 칸, 응답의 self 칸을 더했다. 순위·포인터·발췌가 절 단위다(더하기만이라 12 그대로)
+// k2: know --for(route: targets·results[topic·matched·now]·unmatched), 결과의 topics(정본 반영)·folded(같은 대체로 접음) 칸, --kind canon을 더했다(더하기만이라 12 그대로)
 // P388: know 결과의 caution 칸(맞은 줄 가까이의 제약 줄 { text, line })을 더했다(더하기만이라 12 그대로)
 // 13(P380): prompt --raw(보드 머리 줄과 앞에 붙는 사람의 답 없이 글을 그대로 맨 앞에. 하위에게 새 일이면 일은 만들고 머리는 판 기록에만)를 더했다.
 //   부른 세션이 OmO(omo)면 사람 글 출력에서 홀로 선 위험 낱말(risky-words.mjs)을 다른 표기로 바꾸고(--json·경로·플래그 값은 그대로), child --kind는 대소문자를 가리지 않는다. 보내는 글의 모양을 바꾸는 새 약속이라 올렸다
@@ -61,7 +62,13 @@
 //   done 응답의 review 칸, item·items의 brief 칸, items 병합 칸의 state fixing·held와 check·held·skip 칸을 더했다(더하기만이라 그대로)
 // 16(P509·P510): P509가 plan의 bound·stop·propose 낱말, status --why, plan 응답의 weakened·staleAgree 칸을 걷었다(레인 계약 덩이). P510의 검증 봇 걷기와 한 번에 올린다(둘 다 dev에만 있던 것)
 import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규칙 한 줄(KNOW_RULE 등)은 언어별 사전에. 아래 상수 이름은 한국어 판
-export const CONTRACT_VERSION = 16;
+// 17(P440): cancel 동사(내가 보낸 대기 글 거두기), inbox 동사(나에게 온 대기 글 꺼내 받기), prompt --replace <ID>·--ttl <기간>·--file -(stdin), prompt 응답의 earlier·replaced·expiresAt 칸.
+//   거둔 글은 사람의 창 취소와 같은 cancelled(user), --ttl이 지나면 cancelled(ttl)과 보낸 쪽 알림, 10분 넘게 묵은 에이전트 글은 넣을 때 "늦게 들어간 글" 머리 한 줄
+// 18(k16): land 동사(워커 착지: 브랜치를 대상 브랜치에 ff-only로 올리고 판에 남긴다, 부모는 land <워커>), child·prompt --review(착지 전 맡긴 세션 검토),
+//   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
+// 19(2026-12-10): 병합 봇(merger)을 걷었다. merge 동사, guide merger, child·prompt --no-review, done --to worker, done 응답의 merge·mergeAsk·retire·review 칸과
+//   claimedBy merger, items의 merge 칸을 걷었다(옛 CLI가 치면 merger_removed). 착지는 land 하나다(빼기라 올렸다)
+export const CONTRACT_VERSION = 19;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -90,7 +97,7 @@ export const PEER_RULE_SHORT = briefText('ko', 'peerRuleShort');
 // P419: 동사의 인자 꼴(args)과 설명(does)은 글 사전(texts/contract.mjs)에 언어별로 둔다. 여기는 동사 이름과 --json 출력 칸만
 const VERB_SHAPE = [
   { name: 'help', out: ['contract', 'verbs', 'exit'] },
-  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit'] },
+  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt'] }, // P440: earlier·replaced·expiresAt
   { name: 'wait', out: ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit'] },
   { name: 'read', out: ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next'] },
   { name: 'me', out: ['me', 'parent', 'peers', 'children', 'independent', 'lineage', 'roles', 'news', 'plans'] },
@@ -105,11 +112,11 @@ const VERB_SHAPE = [
   { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
   { name: 'models', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
-  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'review'] },
+  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land'] }, // k16: land
   { name: 'item', out: ['item', 'queued'] },
   { name: 'items', out: ['items', 'open'] },
-  // P182: 자세한 사용법. P267: merger 안내
-  { name: 'guide', out: ['merger', 'lane'] }, // P504: lane(더하기만)
+  // P182: 자세한 사용법. P504: lane(레인 관리자 안내)
+  { name: 'guide', out: ['lane'] },
   // P257: 문서 점검(보드가 지휘 세션의 턴 끝과 done 알림에 한 줄로 알리는 것의 자세한 결과)
   // P346: init·on·off(지휘 세션만)
   { name: 'docs', out: ['on', 'dir', 'rows', 'total', 'problems', 'lead', 'action', 'created', 'skipped', 'next', 'off'] },
@@ -125,13 +132,17 @@ const VERB_SHAPE = [
   { name: 'revive', out: ['name', 'sessionId', 'from', 'state', 'billing', 'relations', 'lines'] },
   { name: 'fork', out: ['name', 'sessionId', 'from', 'billing', 'sdk', 'model', 'effort', 'relation', 'size', 'lines'] },
   // P364: 작업 지식 찾기(읽기만)
-  { name: 'know', out: ['total_chars', 'mode', 'results', 'pointer', 'kind', 'date', 'unit', 'flags', 'status', 'excerpt', 'line', 'caution', 'copies', 'also', 'self', 'text', 'usage'] },
+  { name: 'know', out: ['total_chars', 'mode', 'results', 'pointer', 'kind', 'date', 'unit', 'flags', 'status', 'excerpt', 'line', 'caution', 'copies', 'also', 'topics', 'folded', 'self', 'text', 'usage', 'targets', 'topic', 'matched', 'now', 'unmatched'] },
   // P384: 하위의 질문 창에 답하기(일 부모만)
   { name: 'answer', out: ['name', 'answered', 'label', 'state', 'next'] },
   // P396: 판 예약(자기 자신·일 하위, 판이 그때 깨워 넣는다)
   { name: 'schedule', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
-  // P510: merger가 붙잡은 병합(고칠 것 상한·받을 워커 없음)을 보지 않고 합치게 한다
-  { name: 'merge', out: ['unit', 'src', 'path', 'merge'] },
+  // k16: 워커 착지(브랜치를 대상 브랜치에 ff-only로 올린다. git은 명령을 친 셸에서 돈다)
+  { name: 'land', out: ['landed', 'unit', 'tip', 'from', 'target', 'branch', 'moved', 'pushed', 'pushError', 'name'] },
+  // P440: 내가 보낸 아직 들어가지 않은 글 거두기
+  { name: 'cancel', out: ['deliveryId', 'name', 'status', 'reason'] },
+  // P440: 나에게 온 대기 글을 스스로 꺼내 받기(받는 쪽이 고른다)
+  { name: 'inbox', out: ['n', 'items', 'oldestMs'] },
 ];
 // 사전의 설명에 끼우는 상한 수
 const LIMITS = { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX };
@@ -170,7 +181,7 @@ const ruleOf = (lang, ko, key) => (key === 'reviveRule' ? tc(lang, key) : langOf
 export const verbsFor = (allowed = null, lang = 'ko') => { const all = langOf(lang) === 'ko' ? VERBS : verbsOf(lang); return allowed ? all.filter((v) => allowed.includes(v.name)) : all; };
 export function permHelpLine(perm, lang = 'ko') {
   if (!perm || !perm.allowed) return null;
-  return tc(lang, perm.scope === 'sub' ? 'permSub' : 'permFree');
+  return tc(lang, perm.scope === 'sub' ? 'permSub' : perm.scope === 'remote' ? 'permRemote' : 'permFree'); // P449: 원격 기계 세션
 }
 // 모델이 읽는 짧은 사용법(동사마다 한 줄). P296: perm을 주면 그 세션의 허용 동사만. P419: lang(부른 세션의 언어)
 export function shortHelp(perm = null, lang = 'ko') {
@@ -184,6 +195,7 @@ export function shortHelp(perm = null, lang = 'ko') {
     ...(orch ? [] : relationHelpOf(lang)),
     ...(orch ? [] : [ruleOf(lang, REVIVE_RULE, 'reviveRule')]), // P360
     ruleOf(lang, KNOW_RULE, 'knowRule'), // P364
+    briefText(langOf(lang), 'memoryRule'), // K20: memory boundary (orchestrating sessions too)
     ...(orch ? [] : [ruleOf(lang, KNOW_HINT_RULE, 'knowHintRule')]), // P368: 맡기는 쪽(자체 오케스트레이션 하네스는 빼기)
     tc(lang, 'exits'),
   ].join('\n');

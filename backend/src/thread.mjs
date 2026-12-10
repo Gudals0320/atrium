@@ -7,7 +7,7 @@
 
 export const THREAD_KEEP = 500;
 export const REPORT_CHARS = 4000;
-export const SOURCES = new Set(['bar', 'output', 'loop', 'atrium', 'mtask', 'schedule']); // P396: schedule // mtask는 옛 CLI 이름(P18 전 기록)
+export const SOURCES = new Set(['bar', 'output', 'loop', 'atrium', 'mtask', 'schedule', 'entry']); // entry: 바깥 입구가 보낸 글(via = 입구 이름). 사람 글(bar)이 아니다 // P396: schedule // mtask는 옛 CLI 이름(P18 전 기록)
 
 // 결과 하나의 단계: delivering(대기열·보내는 중·보냄) → running(제출됨, 턴 도는 중) → done(보고 있음) | failed | abandoned | cancelled
 export function resultPhase(r) {
@@ -54,10 +54,10 @@ export class ThreadLog {
   emit(itemId) { const it = this.ctx.store.getThreadItem(itemId); if (it) this.ctx.broadcast('thread.item', this.view(it)); }
 
   // 보낸 글 하나를 남긴다. deliveries: [{ deliveryId, sessionId, name, status }]
-  add({ source = 'bar', text, targets = [], deliveries = [], loopId = null, t = Date.now() }) {
+  add({ source = 'bar', text, targets = [], deliveries = [], loopId = null, via = null, t = Date.now() }) {
     const itemId = 't' + t.toString(36) + Math.random().toString(36).slice(2, 7);
     const st = this.ctx.store;
-    st.insertThreadItem({ itemId, t, source: SOURCES.has(source) ? source : 'bar', text: String(text), targets, loopId });
+    st.insertThreadItem({ itemId, t, source: SOURCES.has(source) ? source : 'bar', text: String(text), targets, loopId, via: source === 'entry' && via ? String(via) : null });
     for (const d of deliveries) st.insertThreadResult({ deliveryId: d.deliveryId, itemId, sessionId: d.sessionId, name: d.name, status: d.status || 'queued' });
     if (st.threadCount() > this.keep) st.pruneThread(this.keep);
     this.emit(itemId);

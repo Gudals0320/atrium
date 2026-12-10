@@ -156,7 +156,8 @@ test('P181 오류(turn_error)와 사람이 필요함(needs_human): 각각 한 �
     await until(() => stopNotices(b, lead).length === 1);
     assert.match(stopNotices(b, lead)[0].text, /@we의 일 u\w+\("빌드해라"\): 오류로 턴이 끝났다/);
     assert.equal(tries(b).find((t) => t.session_id === wE.sessionId).stop_reason, 'turn_error');
-    // 사람이 필요함: hook 없는 종류(Codex 등)의 화면이 막힘(blocked → waiting)
+    // 사람이 필요함: hook 없는 종류(Codex 등)의 화면이 막힘(blocked → waiting). P441: 화면에서만 읽은 막힘은 이어질 때만(시험은 150ms, 판 기본 30초)
+    b.branch.units.stops.holdMs = 150;
     const wH = add('wh', { kind: 'codex', parentSessionId: lead.sessionId, workMs: 100000 });
     await b.branch.verbs.prompt(lead, { name: 'wh', text: '설치해라' });
     await until(() => working(wH));

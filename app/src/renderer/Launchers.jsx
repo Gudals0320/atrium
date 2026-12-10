@@ -17,6 +17,7 @@ import { orchApplies, launcherOrchestrates, orchBody, launcherFallback, fallback
 import { UsageLeft } from './Usage.jsx'; // P211: 하네스 이름 옆 그 구독의 남은 양
 import { ApiKeyPanel, SdkTag } from './AuthRelay.jsx'; // P359: 키 칸(P366: SDK 키, SDK 런처 바로 아래). P363: SDK 표시
 import { isSdkLauncher, isUnusableLauncher, splitLaunchers } from './lib/auth-relay.js'; // P373: 부가 연결 절
+import { keyChoices, toggleKey, injectFold } from './lib/vault-keys.js'; // P444: 넣을 키. keys-ux: 고급 아래 접힘
 
 const MODES = PERMISSION_MODES;
 
@@ -152,17 +153,19 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
   const [fav, setFav] = useState(!init.id);
   const [ck, setCk] = useState(null); // P330: 점검 결과(launcher.check)
   const [ckBusy, setCkBusy] = useState(false);
+  const [kv, setKv] = useState(null); // P444: keys.list(이름·있음·막을/경고할 이름 표). 값은 오지 않는다
+  const [kh, setKh] = useState(null); // P444: 넣을 키 표를 볼 하네스(launcher.preview keyHarness)
   const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
   const fields = harnessFields(harnesses, d.harness);
   const has = (f) => fields.includes(f);
-  const body = () => ({ id: d.id || undefined, name: d.name || '…', harness: d.harness, icon: d.icon, model: d.model, effort: d.effort, permissionMode: d.permissionMode || defaultPermission(harnesses, d.harness), args: d.args, env: d.envText, command: d.command, startCommand: d.startCommand, ...(d.harness === 'command' ? { family: d.family || '' } : {}), ...orchBody(harnesses, d) }); // P296. P309: family(하네스 계열)
+  const body = () => ({ id: d.id || undefined, name: d.name || '…', harness: d.harness, icon: d.icon, model: d.model, effort: d.effort, permissionMode: d.permissionMode || defaultPermission(harnesses, d.harness), args: d.args, env: d.envText, command: d.command, startCommand: d.startCommand, ...(d.harness === 'command' ? { family: d.family || '' } : {}), keys: d.keys || [], ...orchBody(harnesses, d) }); // P296. P309: family(하네스 계열)
   const opts = harnessOptions(harnesses, kinds, d.harness); // P115: 백엔드 하네스 표. P196: 표가 빠뜨린 기본 종류(agy 등)와 지금 값도 빠짐없이
-  useEffect(() => { api.call('agent.kinds', { fresh: true }).then((ks) => setKinds(ks.map((k) => k.kind))).catch(() => {}); loadLaunchers(); }, []); // P72: 틀을 열 때 하네스 모델 목록(Codex 캐시)을 새로 받는다
+  useEffect(() => { api.call('agent.kinds', { fresh: true }).then((ks) => setKinds(ks.map((k) => k.kind))).catch(() => {}); loadLaunchers(); api.call('keys.list', {}).then(setKv).catch(() => {}); }, []); // P72: 틀을 열 때 하네스 모델 목록(Codex 캐시)을 새로 받는다
   // 고르는 대로 미리보기(백엔드가 확인한다). 이름이 비었으면 이름 검사만 건너뛴다
   useEffect(() => {
     const tm = setTimeout(() => {
       if (d.harness === 'command' && !d.command.trim()) { setPv({ line: '', env: [] }); return; }
-      api.call('launcher.preview', { launcher: body() }).then((r) => setPv(r.preview)).catch((e) => setPv({ error: errText(e) }));
+      api.call('launcher.preview', { launcher: body() }).then((r) => { setPv(r.preview); if (r.keyHarness != null) setKh(r.keyHarness); }).catch((e) => setPv({ error: errText(e) }));
     }, 180);
     return () => clearTimeout(tm);
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -252,6 +255,7 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
         </label>
         <span />
         {has('env') && <label className="mt-ln-f wide"><span>{t('launchers.env')}</span><textarea className="mono" rows={2} data-field="launcher-env" value={d.envText} onChange={(e) => set('envText', e.target.value)} placeholder="NAME=value" /></label>}
+        {kv && <InjectKeys view={kv} chosen={d.keys || []} harness={kh ?? d.harness} onChange={(v) => set('keys', v)} />}
       </div>
       {has('env') && <div className={`mt-ln-secret${secrets.length ? ' warn' : ''}`} data-role="launcher-secret">{secrets.length ? t('launchers.secretWarn', { names: secrets.join(', ') }) : t('launchers.secretNote')}</div>}
       <div className={`mt-ln-preview mono${pv && pv.error ? ' bad' : ''}`} data-role="launcher-form-preview">
@@ -282,6 +286,35 @@ function LauncherForm({ init, harnesses, onDone, focusPaste = false }) {
         <button type="button" className="mt-btn small ghost" data-action="launcher-cancel" onClick={onDone}>{t('common.cancel')}</button>
       </div>
     </div>
+  );
+}
+
+// P444: 넣을 키(보관함에 있는 이름만 고른다). 막힌 이름은 고를 수 없고(이미 골랐으면 풀 수만 있다), 경고 이름은 고를 수 있고 까닭을 한 줄로 보인다
+// keys-ux: 보관함에 키가 없고 고른 키도 없으면 칸을 숨긴다. 있으면 고급 아래 접힘(이미 고른 키가 있으면 펼친 채)
+function InjectKeys({ view, chosen, harness, onChange }) {
+  const t = useT();
+  const fold = injectFold(view.keys, chosen);
+  const [open, setOpen] = useState(fold === 'open');
+  if (fold === 'hidden') return null;
+  const rows = keyChoices(view.keys, chosen, view.hints, harness);
+  const notes = rows.filter((r) => r.why && r.chosen); // #1070: 막지 않고, 고른 이름에만 한 줄 안내
+  const picked = rows.filter((r) => r.chosen).length;
+  return (
+    <details className="mt-ln-keys-fold wide" data-role="launcher-keys-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary data-action="launcher-keys-toggle">{t('p444.launcherKeys')}<span className="dim">{picked ? t('p444.launcherKeysPicked', { n: picked }) : t('p444.launcherKeysNoPick')}</span></summary>
+      <div className="mt-ln-f wide mt-ln-keys" data-role="launcher-keys"><span />
+        <div className="mt-ln-keys-body">
+          <span className="mt-ln-orch-note" data-role="launcher-keys-note">{t('p444.launcherKeysNote')}</span>
+          <div className="mt-ln-keys-list">{rows.map((r) => (
+            <label key={r.name} className={`mt-ln-key${r.why ? ' hint' : ''}${r.present ? '' : ' missing'}`} data-key={r.name} data-hint={r.why || ''} title={r.why ? t(`p444.why_${r.why}`) : r.present ? '' : t('p444.missingKey')}>
+              <input type="checkbox" data-field="launcher-key" checked={r.chosen} onChange={(e) => onChange(toggleKey(chosen, r.name, e.target.checked))} />
+              <span className="mono">{r.name}</span>{!r.present && <span className="dim"> · {t('p444.missingKey')}</span>}
+            </label>))}</div>
+          {notes.map((r) => <div key={r.name} className="mt-ln-secret warn" data-role="launcher-key-hint" data-key={r.name}>{t('p444.warn', { name: r.name, why: t(`p444.why_${r.why}`) })}</div>)}
+          <span className="mt-ln-orch-note">{t('p444.launcherKeysSafe')}</span>
+        </div>
+      </div>
+    </details>
   );
 }
 

@@ -1,6 +1,6 @@
 // P391 창 시험: 휴대폰 세션 화면에서 음성 입력 중(시작 중·듣는 중·멈추는 중)에도 마이크(멈추기)·보내기 단추가 화면 안에 있고 덮이지 않는다.
 // 고치기 전: 입력 줄(.mt-mp-input)이 줄바꿈 없는 flex라 너비 100%인 미확정 글 줄(VoiceInterim)이 단추를 화면 오른쪽 밖으로 밀어냈다.
-// 실제 마이크와 Soniox 키 없이 돈다: getUserMedia는 빈 소리 흐름, 판 API의 voice.start·voice.stop은 페이지 안에서 흉내 낸다
+// 실제 마이크와 전사 엔진 없이 돈다: getUserMedia는 빈 소리 흐름, 판 API의 voice.start·voice.stop은 페이지 안에서 흉내 낸다
 // (voice.start는 시험이 풀 때까지 기다려 "시작 중"을 보이고, 미확정 글은 voice.text 이벤트를 페이지 안에서 낸다).
 // 따로 띄운 개발용 판(atrium-dev-p391, 48106)만 쓴다. 휴대폰 흉내 프록시 48206. 실제 대화는 쓰지 않는다.
 // 판: haiku c1(스티어링 단추가 있는 에이전트 세션), 셸 sh0.
@@ -101,7 +101,7 @@ const FAKE = (sa) => {
   const md = navigator.mediaDevices || (navigator.mediaDevices = {});
   md.getUserMedia = async () => { const ac = new (window.AudioContext || window.webkitAudioContext)(); const d = ac.createMediaStreamDestination(); return d.stream; };
 };
-// 판 API의 음성 호출을 흉내 낸다(실제 Soniox에 닿지 않는다). voice.start는 __p391Voice.open()까지 기다린다
+// 판 API의 음성 호출을 흉내 낸다(전사 엔진에 닿지 않는다). voice.start는 __p391Voice.open()까지 기다린다
 const FAKE_VOICE = () => {
   const api = window.__mt.api;
   if (api.__p391) return;

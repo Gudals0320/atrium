@@ -23,7 +23,6 @@ import { MissionLight, DoneMark } from './Mission.jsx';
 import { SummaryColumn } from './SummaryColumn.jsx';
 import { commandDraft } from './Thread.jsx';
 import { noteMap, timedLayout } from './perf-trace.js'; // P210: 배치 셈·그래프 읽기·카드 그리기 세기(성능 기록 map 묶음)
-import { mapMergers } from './lib/merger.js'; // P276: merger를 head → 하위 줄기 위에
 import { DecisionMark } from './Decisions.jsx'; // P284: 결정 카드 표식
 import { ManagerChip } from './Plan.jsx'; // P306: 관리자 세션의 레인 칩(작게)
 import { useRowFit } from './lib/row-fit.js'; // P307: 휴대폰 맵 카드 첫 줄에서 이름이 밀려나지 않게
@@ -80,12 +79,6 @@ const KINDS = ['spawn', 'role', 'prompt', 'cross'];
 // P374: 깊이 접기는 없앴다(모든 단계를 늘 보인다). 예전에 편 가지 기억(atrium.sessionMap.expanded)은 한 번 지운다
 try { if (typeof localStorage !== 'undefined') localStorage.removeItem('atrium.sessionMap.expanded'); } catch { /* 지우지 못해도 쓰지 않는다 */ }
 // P153 r12: 놓자마자 보이는 관계(판 답을 기다리는 동안, applyRelationStub = P156 그래프 모양)는 두 세션 쌍마다 하나
-// P276: merger 선(merger → head 줄기)과 합치는 하위로 가는 나무 선의 클래스·끝 점(휴대폰 맵도 쓴다)
-export const mergeEdgeCls = (e) => `mt-ta-edge k-merge st-${e.state || 'queued'}${e.state === 'merging' ? ' active' : ''}${e.idle ? ' idle' : ''}`;
-export const mergeTreeCls = (e) => (e.merging ? ' merging' : e.mergeFailed ? ' merge-failed' : '');
-// P276: head 위에 얹은 merger 카드의 역할 자리는 '솔로' 대신 누구의 일을 합치는지(head 이름, 아니면 null)
-export const mergerHead = (b, lay) => { const h = b && b.merger && b.merger.head && lay.tree.byId.get(b.merger.head); return h ? h.name : null; };
-export const mergeTip = (p, e) => `url(#${p}-end-merge${e.state === 'failed' ? '-failed' : ''})`;
 const relKey = (x) => [x.a, x.b].sort().join('|');
 const putRel = (list, x) => [...list.filter((y) => relKey(y) !== relKey(x)), x];
 
@@ -233,11 +226,6 @@ export function LineageMap() {
   const names = useMemo(() => new Map((workspaces || []).map((w) => [w.key, wsName(w.key)])), [workspaces]);
   // 판 그래프 + 답을 기다리는 놓기(pending). 판이 받은 관계는 판 그래프(P156)에 들어 있다
   const g2 = useMemo(() => (graph ? applyRelationStub(graph, pending) : null), [graph, pending]);
-  // P276: merger 자리(열린 합치기 일의 원래 부모 = head 위). 내용이 같으면 같은 배열(배치를 다시 세지 않는다)
-  const mergerView = useStore((st) => st.merger);
-  const mergerLast = useStore((st) => st.mergerLast);
-  const mkey = JSON.stringify(mapMergers(mergerView, mergerLast));
-  const mergers = useMemo(() => JSON.parse(mkey), [mkey]);
   // P335: 카드마다 오른쪽 위 꼬리표 수(할 일 배지 + 작업 완료 꼬리표). 배치가 그 위를 비운다(lib/mission-lineage.js tagPass). 내용이 같으면 같은 Map(배치를 다시 세지 않는다)
   const decisions = useStore((st) => st.decisions);
   const plans = useStore((st) => st.plans);
@@ -247,7 +235,7 @@ export function LineageMap() {
     return graph.nodes.filter((n) => n.kind === 'session').map((n) => { const k = (todoCount(decisions, n.sessionId, n.sessionId && pl ? planCountFor(pl, n.sessionId) : 0) > 0 ? 1 : 0) + (tiers.get(n.id) === 'review' ? 1 : 0); return k ? `${n.id}\t${k}` : null; }).filter(Boolean).join('\n');
   }, [graph, decisions, plans, tiers]);
   const tagRows = useMemo(() => new Map(tagKey ? tagKey.split('\n').map((x) => { const [id, k] = x.split('\t'); return [id, Number(k)]; }) : []), [tagKey]);
-  const baseOpts = useMemo(() => ({ vgroups, tiers, names, noFolder: t('mmTerr.noFolder'), spineText: (w, n) => [t('mmTerr.workspaces', { n: w }), t('mmTerr.sessions', { n })], chipText: (tier, n) => `${n} ${t(`mmTerr.chip.${tier}`)}`, today, view: fitArea, aspect, mergers, tags: tagRows }), [vgroups, tiers, names, t, today, fitKey, aspect, mergers, tagRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const baseOpts = useMemo(() => ({ vgroups, tiers, names, noFolder: t('mmTerr.noFolder'), spineText: (w, n) => [t('mmTerr.workspaces', { n: w }), t('mmTerr.sessions', { n })], chipText: (tier, n) => `${n} ${t(`mmTerr.chip.${tier}`)}`, today, view: fitArea, aspect, tags: tagRows }), [vgroups, tiers, names, t, today, fitKey, aspect, tagRows]); // eslint-disable-line react-hooks/exhaustive-deps
   // P376: 배열 고정. 열 나누기는 기억한 plan 그대로(배율·창 크기·상태·카드 높이로 바뀌지 않는다). 새 워크스페이스·새 띠가 생길 때만 mapPlan이 고친다.
   //   보기 칸 크기를 알기 전에는 정하지 않는다(그동안은 예전 auto). 바뀐 것이 없으면 mapPlan이 같은 객체를 돌려준다(배치를 다시 세지 않는다)
   const planRef = useRef(undefined);
@@ -274,7 +262,7 @@ export function LineageMap() {
     const b = lay.cards.get(id), n = b.node, m = roles.get(id);
     const pid = m && m.parentId, p = pid ? lay.tree.byId.get(pid) : null;
     const pws = p ? p.workspaceKey || '' : null;
-    return keepFacts(id, cardFacts({ ...n, _rel: relOfChild.get(id) }, liveOf(n), m, tiers.get(id), t, now, { parentName: p ? p.name : null, parentWs: p ? (pws ? wsName(pws) : t('mmapGroup.noWorkspace')) : null, cross: !!p && pws !== (n.workspaceKey || ''), kids: (lay.tree.kids.get(id) || []).length, mergerFor: mergerHead(b, lay) }));
+    return keepFacts(id, cardFacts({ ...n, _rel: relOfChild.get(id) }, liveOf(n), m, tiers.get(id), t, now, { parentName: p ? p.name : null, parentWs: p ? (pws ? wsName(pws) : t('mmapGroup.noWorkspace')) : null, cross: !!p && pws !== (n.workspaceKey || ''), kids: (lay.tree.kids.get(id) || []).length }));
   }, [lay, roles, tiers, sessions, t, relOfChild]); // eslint-disable-line react-hooks/exhaustive-deps
   const tagSet = useMemo(() => new Set(tags.map((x) => x.toLowerCase())), [tags]);
   tagSetRef.current = tagSet; // P331: 누르기가 태그를 넣는지 빼는지(빼는 누르기는 미니 창을 열지 않는다)
@@ -667,8 +655,8 @@ export function LineageMap() {
   const todoOn = !!todo;
   useEffect(() => {
     if (!todoOn) return undefined;
-    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog) return; e.preventDefault(); e.stopImmediatePropagation(); setTodo(null); };
-    const onClick = (e) => { const p = popRef.current; if (p && e.target && p.contains(e.target)) return; if (justDragged.current) return; setTodo(null); };
+    const onKey = (e) => { if (e.key !== 'Escape' || getState().dialog || document.querySelector('.mt-cj-panel')) return; e.preventDefault(); e.stopImmediatePropagation(); setTodo(null); }; // u480f98: 대화에서 보기 패널이 먼저 닫힌다
+    const onClick = (e) => { const p = popRef.current; if (p && e.target && p.contains(e.target)) return; if (e.target instanceof Element && e.target.closest('.mt-cj-panel')) return; if (justDragged.current) return; setTodo(null); };
     window.addEventListener('keydown', onKey, true); window.addEventListener('click', onClick, true);
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('click', onClick, true); };
   }, [todoOn]);
@@ -733,15 +721,11 @@ export function LineageMap() {
                 {KINDS.map((k) => <marker key={k} id={`mt-sm-tip-${k}`} className={`mt-sm-tip k-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" /></marker>)}
                 {/* P153 r11: 동료 선은 양 끝에 작은 점(화살촉 없음, 위아래가 없다) */}
                 <marker id="mt-sm-end-peer" className="mt-sm-tip k-peer" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="4" /></marker>
-                {/* P276: merger 선은 캔버스 merger 선처럼 양 끝에 점(실패면 빨강) */}
-                <marker id="mt-sm-end-merge" className="mt-sm-tip k-merge" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="4" /></marker>
-                <marker id="mt-sm-end-merge-failed" className="mt-sm-tip k-merge st-failed" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="4" /></marker>
               </defs>
               {lay.edges.map((e) => {
-                if (e.merger) return <path key={e.id} className={mergeEdgeCls(e)} data-role="ta-edge" data-merger="1" data-state={e.state} data-from={e.from} data-to={e.to} d={e.d} markerStart={mergeTip('mt-sm', e)} markerEnd={mergeTip('mt-sm', e)} />; // P276
                 const k = e.peer ? 'peer' : e.lineage ? 'lineage' : e.cross ? 'cross' : e.rel;
                 const tip = e.peer ? 'url(#mt-sm-end-peer)' : e.lineage ? undefined : `url(#mt-sm-tip-${KINDS.includes(k) ? k : 'spawn'})`;
-                return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}${mergeTreeCls(e)}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
+                return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
               })}
             </svg>
             {lay.edges.filter((e) => e.label).map((e) => <span key={`l:${e.id}`} className={`mt-ta-elab k-${e.cross ? 'cross' : e.rel}`} data-role="ta-edge-label" style={{ left: e.label.x, top: e.label.y }}>{edgeText(e)}</span>)}

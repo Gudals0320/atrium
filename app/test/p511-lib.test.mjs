@@ -1,5 +1,5 @@
 // P511 단위 시험: 목표 판 줄이기(기준 한 줄·실패 메모·묻는 줄), 걷은 것(계약 덩이·합의·약해진 계약 카드·검증 봇)이 창에 남지 않음,
-// 모르는 까닭의 레인 카드, 병합 봇 저장소별 표의 병합 전 확인·모델·노력(판 P510 이름 약속: merger.configs 줄의 review·model·effort).
+// 모르는 까닭의 레인 카드. 병합 봇 저장소별 표(병합 전 확인·모델·노력)는 병합 봇과 함께 걷었다.
 // 거절 시험마다 허용 짝을 둔다. 창 시험은 app/test/e2e/p511-slim.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,6 @@ import path from 'node:path';
 import * as plans from '../src/renderer/lib/plans.js';
 import { critInlineNote, critAsksUser, critAskKey, askedAt, WORK_STATES, workChip } from '../src/renderer/lib/plans.js';
 import { laneCardView, LANE_WHYS } from '../src/renderer/lib/guard.js';
-import { mergeHasReview, reviewFieldOf, mergeRows } from '../src/renderer/lib/bots.js';
 import { FALLBACK_AGENTS } from '../src/renderer/lib/agents.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -82,7 +81,7 @@ test('검증 봇이 창에 남지 않는다: 파일·판 API·사전·봇 표·�
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'locales' ? [] : walk(path.join(dir, e.name))) : /\.(jsx?|css)$/.test(e.name) ? [path.join(dir, e.name)] : []));
   for (const f of walk(SRC)) assert.ok(!/checker|Checker/.test(fs.readFileSync(f, 'utf8')), path.relative(SRC, f));
   for (const d of [ko, en]) { assert.equal('checker' in d, false); assert.equal('checker' in d.bots.name, false); assert.equal('checking' in d.planWork.state, false); }
-  assert.deepEqual(FALLBACK_AGENTS.map((a) => a.id), ['merge', 'todoTidy']);
+  assert.deepEqual(FALLBACK_AGENTS.map((a) => a.id), ['todoTidy']);
   assert.equal(WORK_STATES.includes('checking'), false);
   // 허용 짝: 병합 봇이 돌려보낸 일의 칩은 남는다
   const lane = (state) => ({ work: { 'M1.1': { state, to: 'w1', at: 1, check: { round: 1, rounds: 1 } } } });
@@ -93,32 +92,10 @@ test('검증 봇이 창에 남지 않는다: 파일·판 API·사전·봇 표·�
   assert.match(ko.planWork.fixingTitle, /^병합 봇이/); assert.match(ko.planWork.heldTitle, /^맡긴 세션이/);
 });
 
-test('병합 봇 저장소별 표: 판이 review 칸을 줄 때만 세 칸(옛 판은 그대로), 칸 값 검사', () => {
-  const ws = (o = {}) => ({ workspace: 'w', target: '', where: 'worktree', push: false, guide: '', answer: 'ask', source: 'default', problems: [], ...o });
-  assert.equal(mergeHasReview({ workspaces: [ws()] }), false, '옛 판(review 칸 없음)');
-  assert.equal(mergeHasReview(null), false);
-  assert.equal(mergeHasReview({ workspaces: [] }), false);
-  assert.equal(mergeHasReview({ workspaces: [ws({ review: false, model: null, effort: null })] }), true, '새 판(끔이어도 칸이 있다)');
-  assert.deepEqual(mergeRows({ workspaces: [ws({ review: true, model: 'm', effort: 'xhigh' })] }, [])[0].review, true);
-  assert.deepEqual(reviewFieldOf('review', true), { value: true });
-  assert.deepEqual(reviewFieldOf('review', false), { value: false });
-  assert.ok(reviewFieldOf('review', 'on').error);
-  assert.deepEqual(reviewFieldOf('model', ''), { value: null }, '빈 모델 = 병합 봇 설정 따름(null)');
-  assert.deepEqual(reviewFieldOf('model', ' claude-sonnet-5-5 '), { value: 'claude-sonnet-5-5' });
-  assert.ok(reviewFieldOf('model', 'a b').error);
-  assert.deepEqual(reviewFieldOf('effort', '', ['high', 'xhigh']), { value: null });
-  assert.deepEqual(reviewFieldOf('effort', 'xhigh', ['high', 'xhigh']), { value: 'xhigh' });
-  assert.ok(reviewFieldOf('effort', 'max', ['high', 'xhigh']).error, '그 하네스가 받지 않는 노력');
-  assert.ok(reviewFieldOf('nope', 1).error);
+test('병합 봇과 그 저장소별 표(병합 전 확인·모델·노력)는 걷었다: 사전·봇 표·창에 남지 않는다', () => {
+  for (const d of [ko, en]) assert.equal('mergeReview' in d, false);
   const b = read('Bots.jsx');
-  assert.match(b, /api\.call\('merger\.config\.set', \{ workspace: r\.workspace, patch: \{ \[field\]: v\.value \} \}\)/, '맞는 API, 맞는 인자');
-  assert.match(b, /\{review \? <tr className="mt-bot-review"/, '판이 칸을 줄 때만');
-});
-
-test('사전: mergeReview 두 사전이 같은 열쇠, 낱말(병합 봇, "합치기" 없음)', () => {
-  const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, p + k + '.') : [p + k])).sort();
-  assert.deepEqual(keys(ko.mergeReview), keys(en.mergeReview));
-  assert.equal(ko.mergeReview.col.review, '병합 전 확인'); assert.equal(en.mergeReview.col.review, 'Review before merge');
-  assert.equal(ko.mergeReview.note, '켠 저장소의 병합 봇은 병합하기 전에 지시와 변경을 한 번 견주고, 고칠 것은 워커에게 돌려보냅니다.');
-  for (const s of [ko.mergeReview.note, ko.planWork.fixingTitle, ko.planWork.heldTitle, ko.planWork.roundTitle]) { assert.ok(!/합치|합침|merger/.test(s), s); }
+  assert.ok(!/merger\.config\.set|mt-bot-review|MergeRepos/.test(b));
+  // 허용 짝: 돌려보낸 일의 칩 글은 남는다
+  for (const s of [ko.planWork.fixingTitle, ko.planWork.heldTitle, ko.planWork.roundTitle]) { assert.ok(!/합치|합침|merger/.test(s), s); }
 });

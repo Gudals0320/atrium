@@ -34,6 +34,10 @@ export const BRIEF_NEWS = [
   { id: 'schedule', orch: false, needs: ['schedule'], since: Date.parse('2026-11-29T12:00:00+09:00') /* P396을 시작한 때 */, line: briefText('ko', 'news.schedule') },
   // P416(사용자 결정 2026-12-01): 판 알림 머리는 언어와 상관없이 [Atrium]. 그 전에 띄운 세션의 안내문은 [Atrium 보드]만 말하므로 한 번 알린다(모든 안내문 꼴에 있다)
   { id: 'atrium-prefix', since: Date.parse('2026-12-01T12:00:00+09:00') /* P416을 시작한 때 */, line: briefText('ko', 'news.atrium-prefix') },
+  // P443(사용자 결정 2026-12-03, 결정 카드 #1067): 하위 워커는 단계마다 커밋하고 진행 메모에 덧붙이며 압축·다시 시작 뒤 메모·git log·git diff부터. 모든 안내문 꼴(판·하네스·자체 오케스트레이션 하위)에 있다. 진행 메모 자리를 `atrium item`이 말하므로 item을 쓸 수 있는 세션에만, 자체 오케스트레이션은 하위(scope sub)에만(독립 안내문에는 없다)
+  { id: 'resume', needs: ['item'], scope: 'sub', since: Date.parse('2026-12-03T12:00:00+09:00') /* P443을 시작한 때 */, line: briefText('ko', 'news.resume') },
+  // K3(명세 .atrium/ 일원화 3단계): 시작할 때 관할 정본(.atrium/topics, atrium know --for)부터 읽고 없는 세부만 atrium know. know를 쓰는 안내문 꼴 모두(판·하네스·자체 오케스트레이션)에 있다
+  { id: 'canon-first', needs: ['know'], since: Date.parse('2026-12-06T12:00:00+09:00') /* K3을 시작한 때 */, line: briefText('ko', 'news.canon-first') },
 ];
 export const NEWS_IDS = BRIEF_NEWS.map((n) => n.id);
 // 그 판이 모르는 새 안내(id 목록)
@@ -45,6 +49,7 @@ export function newsFits(id, s, perm = null) {
   const n = BRIEF_NEWS.find((x) => x.id === id);
   if (!n) return false;
   if (n.orch === false && s && s.orch && (s.orch.on ?? true)) return false;
+  if (n.scope && s && s.orch && (s.orch.on ?? true) && perm && perm.scope && perm.scope !== n.scope) return false; // P443: 자체 오케스트레이션은 그 관계의 안내문에 있는 안내만
   const allowed = perm && perm.allowed;
   return !(n.needs && allowed && !n.needs.every((v) => allowed.includes(v)));
 }
@@ -67,6 +72,12 @@ export const BRIEF_LEDGER = [
   { by: 'P396', hashes: { board: 'bd53a77fba44', harness: 'b194884b5540', 'orch-sub': '5d6d6e5927d8', 'orch-sub-plain': 'e4ea0a52d2fa', 'orch-free': '30dc13fa5f8f', 'orch-free-plain': '3dd2642fa9f3' }, news: ['schedule'], verbs: ['schedule'] }, // SCHEDULE_RULE(판·하네스 안내문 한 줄), 스킬의 잠든 워커 줄
   { by: 'P416', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '47463a94cd88', 'orch-sub-plain': 'eb2de36858dc', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417' }, news: ['atrium-prefix'] }, // 판 알림 머리 [Atrium](옛 머리도 같다)
   { by: 'P418', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '47463a94cd88', 'orch-sub-plain': 'eb2de36858dc', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '602e6cabebd6', 'harness-en': 'e3f23a0cf7c9', 'orch-sub-en': '991ef4afa9e0', 'orch-sub-plain-en': '06666ea6bd42', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, quiet: 'en 안내문 꼴을 더했다(ko 글은 그대로, en 세션은 띄울 때 그 판의 안내를 다 안다)' }, // 판 언어 en 세션의 안내문·스킬
+  { by: 'P441', hashes: { board: '4b6719db1dbe', harness: '0bc1f3577150', 'orch-sub': '489cb6844f9e', 'orch-sub-plain': '0daabcbf4a3f', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '602e6cabebd6', 'harness-en': 'e3f23a0cf7c9', 'orch-sub-en': '3e9d2909db33', 'orch-sub-plain-en': '7045029bf900', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, quiet: 'P441: one sentence in the OmO sub prompt to ask the parent one way only (the ask-parent news already tells running sessions to ask the parent)' }, // 질문 창과 atrium prompt 두 길로 같은 물음을 보내지 않기
+  { by: 'P443', hashes: { board: 'ec49f24e87ff', harness: 'b69e94ae011d', 'orch-sub': '19851761dc99', 'orch-sub-plain': 'ab8a42e17990', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '6a642d515bd4', 'harness-en': '0b1d6b0e5370', 'orch-sub-en': 'cb3d1257a910', 'orch-sub-plain-en': '447094764400', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, news: ['resume'] }, // 하위 워커 이어 가기 한 줄(resumeRule: 판·하네스·자체 오케스트레이션 하위)
+  { by: 'P453', hashes: { board: 'ec49f24e87ff', harness: '1ea271095f09', 'orch-sub': '19851761dc99', 'orch-sub-plain': 'ab8a42e17990', 'orch-free': 'cfc20450449c', 'orch-free-plain': '25eb3f96f417', 'board-en': '6a642d515bd4', 'harness-en': '60ac52d8c31f', 'orch-sub-en': 'cb3d1257a910', 'orch-sub-plain-en': '447094764400', 'orch-free-en': '352662543d1a', 'orch-free-plain-en': '0fa8fb1cf7d2' }, quiet: 'P453: remote Linux worker line in the harness prompt; only boards with remote machines on can use it, and atrium me/help/models show it there (no news to every board)' }, // 원격 리눅스 워커 한 줄(atrium child --machine)
+  { by: 'K3', hashes: { board: 'cf7a3c1aadd0', harness: 'caa5df277862', 'orch-sub': '4c8a85d142a3', 'orch-sub-plain': 'af4d7ff7d99a', 'orch-free': '3782c48a59d8', 'orch-free-plain': '634cef39eca5', 'board-en': 'fbf294a07515', 'harness-en': '77db4fa81c5b', 'orch-sub-en': '88ce9053e228', 'orch-sub-plain-en': '5aa1a771a857', 'orch-free-en': 'a8903b77d0ae', 'orch-free-plain-en': 'e0061b053386' }, news: ['canon-first'] }, // 시작할 때 관할 정본(.atrium/topics)부터, 없는 세부만 atrium know. mtask·기계용 계약·(sleeping)·터미널 직접 보내기 등 겹친 말을 덜어 상한 안에
+  { by: 'K7', hashes: {"board":"babe1f4c8512","harness":"1ad0eddb4ac2","orch-sub":"dfce78ede8f6","orch-sub-plain":"7be43d722727","orch-free":"68cbbe16c262","orch-free-plain":"ebb176530838","board-en":"4c21b5deed6c","harness-en":"bf8e834154fc","orch-sub-en":"88ce9053e228","orch-sub-plain-en":"5aa1a771a857","orch-free-en":"a8903b77d0ae","orch-free-plain-en":"e0061b053386"}, quiet: 'K7: the hand-off hint rule also names the canon (atrium know --for); the canon-first news already tells running sessions about --for' }, // 맡기기 전 찾기에 관할 정본 확인, 정본 줄은 "부터 읽고"로 줄여 상한 안에
+  { by: 'K20', hashes: {"board":"d4c484564c97","harness":"0a4a46c1b96e","orch-sub":"b514b50e9496","orch-sub-plain":"e18f3a323fda","orch-free":"df66dc9655fb","orch-free-plain":"f0d9e9437300","board-en":"212666dac4cc","harness-en":"df3e55b58d38","orch-sub-en":"857bc07a125a","orch-sub-plain-en":"2acc7ea28a39","orch-free-en":"b74c1799cf27","orch-free-plain-en":"ae2b79ff794c"}, quiet: 'K20 (#22 M6): memory boundary sentence (project facts other sessions need go in done or --record, not only harness memory); the prompt is re-sent on every resume, so no news line' }, // trimmed repeated words (link records me, wake, question example) to stay within limits
 ];
 // P375: 장부 지킴(p375 시험). 지금 안내문 해시가 끝 줄과 다르거나 줄이 어긋나면 고칠 것을 말하는 글 목록([]면 됨)
 export function ledgerProblems(current = briefHashes(), ledger = BRIEF_LEDGER, { news = BRIEF_NEWS, verbs = VERB_NAMES } = {}) {
@@ -124,6 +135,7 @@ export const VERB_SINCE = {
   schedule: Date.parse('2026-11-29T12:00:00+09:00'), // P396(일을 시작한 때)
   answer: Date.parse('2026-11-27T09:00:00+09:00'), // P384(일을 시작한 때. 판 기록이 있는 세션은 이 값을 쓰지 않는다)
   know: Date.parse('2026-11-26T00:00:00+09:00'), // P364(일을 시작한 때. 띄울 때 판 기록이 있는 세션은 이 값을 쓰지 않는다)
+  cancel: Date.parse('2026-12-03T11:00:00+09:00'), inbox: Date.parse('2026-12-03T11:00:00+09:00'), // P440(일을 시작한 때)
 };
 
 // 그 세션 종류가 띄울 때 받는 판 안내문(backend.mjs pluginFor·harnessLaunchOf·orchPrompt와 같은 글). scope: 오케스트레이션 세션의 권한 범위(sub | free)

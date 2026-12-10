@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// P314: 잔액 읽개. 판이 secret-run <grant> -- node atrium-balance.mjs 로 띄운다. 그 grant가 준 키(자기 프로세스 환경)로
+// P314: 잔액 읽개. 판이 node atrium-balance.mjs 로 띄우고, P444 키 보관함(없으면 판의 환경 변수)에서 꺼낸 키를 이 프로세스 환경에만 넣는다. 그 키로
 // 프로바이더의 잔액 API를 부르고 한 줄에 JSON 하나로 잔액 숫자만 낸다. 키 값은 출력·기록하지 않는다(오류 글도 HTTP 상태 번호만).
 // 키가 없는 프로바이더는 건너뛴다. 출력 꼴: {"provider":"deepseek","balance":"12.34","currency":"USD"} | {"provider":"deepseek","error":"http 401"}
 // 시험은 ATRIUM_BALANCE_DEEPSEEK_URL·ATRIUM_BALANCE_OPENROUTER_URL로 주소를 바꾼다

@@ -66,9 +66,9 @@ test('터미널 붙이고 떼기: xterm·TerminalView는 mterm 묶음에만, 세
   for (const p of ['/mterm.js', '/mterm.css']) assert.equal(swRoute({ url: 'http://x' + p, origin: 'http://x' }), 'shell', p);
 });
 
-test('남은 부하: 휴대폰 페이지가 붙을 때 판 store.js가 merger.status·plan.list를 부르지 않는다', () => {
+test('남은 부하: 휴대폰 페이지가 붙을 때 판 store.js가 plan.list를 부르지 않는다(merger.status는 걷었다)', () => {
   const st = src('store.js');
-  assert.match(st, /api\.on\('\$open', \(r\) => \{ if \(r && r\.phone\) return; loadMerger\(0\); \}\)/);
+  assert.doesNotMatch(st, /merger\.status|loadMerger/);
   assert.match(st, /api\.on\('\$open', \(r\) => \{ if \(r && r\.phone\) return; loadPlans\(\); \}\)/);
 });
 

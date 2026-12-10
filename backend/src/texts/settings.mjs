@@ -1,22 +1,18 @@
 // P422 판 설정의 이름표·도움말(settings.get schema: atrium settings가 보인다, 창은 자기 사전을 쓴다)과 설정 바꾸기 오류.
 // ko 값은 옮기기 전 글 그대로. label.<설정 키>, hint.<설정 키>는 settings.mjs가 SETTINGS에 싣고 describe(lang)가 판 언어로 고른다.
 const HINT_EN = {
+  voiceTerms: 'correct spellings only, one per line or separated by commas (no < or >)',
   worktreeRoot: 'an absolute path starting with a drive (for example E:/worktrees)',
   remoteAllowedLogins: 'separate login names with commas',
   todoTidyModel: 'a model name (for example haiku)',
-  mergerLauncher: 'a launcher ID',
   todoTidyLauncher: 'a launcher ID',
-  mergerKind: 'an agent kind (for example claude)',
-  mergerModel: 'a model name (for example claude-sonnet-5-5)',
 };
 const HINT_KO = {
+  voiceTerms: '맞는 표기만 한 줄에 하나 또는 쉼표로(꺾쇠 < > 없이)',
   worktreeRoot: '드라이브로 시작하는 절대 경로(예: E:/worktrees)',
   remoteAllowedLogins: '로그인 이름을 쉼표로 구분하세요',
   todoTidyModel: '모델 이름(예: haiku)',
-  mergerLauncher: '런처 ID',
   todoTidyLauncher: '런처 ID',
-  mergerKind: '에이전트 종류(예: claude)',
-  mergerModel: '모델 이름(예: claude-sonnet-5-5)',
 };
 const LABEL_EN = {
   language: 'Board language (en: English, ko: Korean). Applies to the app window, the tray menu, the atrium command and the agent text of sessions started after the change (running sessions keep the language they started with).',
@@ -37,9 +33,14 @@ const LABEL_EN = {
   sessionSleepAfterMin: 'Put a single session to sleep after this many minutes with no activity, even while other sessions in the workspace work (0: off).',
   workLight: 'Run a light around the border of working session nodes and session map cards (on: always, system: follow the OS reduced-motion setting, off: still border only).',
   perfTrace: 'Performance trace: on writes a summary of board frame times and delays (numbers only) to the backend log for 10 minutes, then turns itself off.',
+  remoteMachines: 'Remote machines (developer): on lets the board run Antigravity sessions on Linux PCs it reaches over ssh (Settings > Remote machines).',
   usageAlerts: 'Subscription usage alerts: when a limit window (5-hour, weekly and so on) passes 90%, tell you once until that window resets.',
   usageProbe: 'Ask for usage directly: Codex periodically when its value is stale, Claude after use or once every 6 hours and when you open the usage pill, key-based balances when you open it, each with the tool\'s own usage command. The Claude plan is read at start and every 6 hours.',
   usageProbeMin: 'Usage check interval (minutes): ask again when the last value is older than this.',
+  voiceModel: 'Voice input model (local engine): auto picks 2B on a GPU with enough memory, otherwise Nano.',
+  voiceLanguage: 'Voice input language: auto detects it (Korean–English mixing works); pick one if short phrases come out in the wrong language.',
+  voiceTerms: 'Correct names for voice polishing: spellings the polish should use (one per line or comma-separated). They go first in the context sent with each piece of text.',
+  voiceFix: 'Polish voice text with Claude Haiku: sends each finished piece of text (not the audio) to the Anthropic API to fix the spelling of names, products, code identifiers and commands. Needs ANTHROPIC_API_KEY. Change it in the app on this PC.',
   autoDecisions: 'Automatic decision cards: when an agent ends its turn asking you something without a decision card, the board makes a decision card from that question.',
   planNotify: 'When you change a goal lane, notify its manager session (next: with the next message, now: right away, off: never).',
   laneWakeSec: 'Goal lane wake-up: when a lane changes while its manager is idle, wake the manager session once after this many seconds.',
@@ -50,19 +51,14 @@ const LABEL_EN = {
   todoTidyModel: 'Model for to-do tidy. A Claude model name under Codex uses the Codex default model. With a launcher chosen, empty means the launcher\'s model.',
   todoTidyEffort: 'Effort for to-do tidy (empty: not passed).',
   todoTidyPerHour: 'Most to-do tidy calls per hour. Past it, only rules are used.',
-  mergerLauncher: 'Launcher ID the merge bot uses (empty: the kind, model and effort below).',
   todoTidyLauncher: 'Launcher ID the to-do tidy bot uses (empty: the harness, model and effort below). Claude Code and Codex launchers only.',
   missionStyle: 'Session map style (territories: territory map, classic: the earlier column map).',
-  mergerMode: 'Merger (on: when a worker that worked on a branch finishes, the board gives the merge to a merger session, ask: ask once per workspace, off: the session that gave the work merges, as before).',
-  mergerKind: 'Agent kind of the merger session. If it is not installed on this PC, Claude Code is used, and if that is missing too, Codex.',
-  mergerModel: 'Model of the merger session. With a launcher chosen, empty means the launcher\'s model.',
-  mergerEffort: 'Effort of the merger session (empty: not passed).',
-  mergerPermission: 'Permission mode of the merger session (empty: same as the session that gave the merge).',
   guardLowerPriority: 'Lower the process priority of sessions the board started to "below normal" so other programs on the PC run first. Off restores it.',
   guardDetect: 'Runaway detection: badge a session whose memory is large or keeps growing, and add a to-do card if it is idle. When the whole PC\'s CPU stays at 100% for over a minute, add one to-do card.',
   guardMemGB: 'Runaway detection memory threshold (GB): watch a session whose memory is at or above this.',
   guardGrowMin: 'Runaway detection memory growth time (minutes): watch when memory grows for this whole time (0: off).',
   guardInstantX: 'Immediate badge factor: when a session\'s memory passes this many times the memory threshold, badge it at the next measurement instead of waiting for two in a row (cards still follow the sustained rule). 0: off.',
+  screenAskNoticeSec: 'When a sub-session only looks blocked on screen (not a question or permission prompt), tell the session that gave the work only after it stays that way this many seconds (0: right away).',
 };
 const LABEL_KO = {
   language: '보드 언어 (en: 영어, ko: 한국어). 앱 창, 트레이 메뉴, atrium 명령과 바꾼 뒤 띄우는 세션의 에이전트 글에 적용합니다(이미 뜬 세션은 띄울 때의 언어를 유지합니다).',
@@ -83,9 +79,14 @@ const LABEL_KO = {
   sessionSleepAfterMin: '세션 하나에 지정한 시간(분) 동안 활동이 없으면 프로젝트의 다른 세션이 작업 중이어도 그 세션만 절전 모드로 전환합니다 (0: 사용 안 함).',
   workLight: '보드의 작업 중 세션 노드와 세션 맵 카드의 테두리를 따라 빛을 돌립니다 (on: 항상, system: 운영체제의 동작 줄이기 설정을 따름, off: 멈춘 테두리만 표시).',
   perfTrace: '성능 기록: 켜면 10분 동안 보드 움직임의 프레임·지연 요약(값만)을 백엔드 로그에 남깁니다. 시간이 지나면 저절로 꺼집니다.',
+  remoteMachines: '원격(개발자 기능): 켜면 보드가 ssh로 닿는 리눅스 PC에 Antigravity 세션을 띄웁니다(설정 › 원격).',
   usageAlerts: '구독 사용량 알림: 한 한도 창(5시간·주간 등)이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알립니다.',
   usageProbe: '사용량 직접 묻기: Codex는 값이 낡으면 주기적으로, Claude는 쓴 뒤나 6시간마다 한 번과 사용량 알약을 펼칠 때, 키로 읽는 잔액은 펼칠 때 각 도구의 사용량 명령으로 묻습니다. Claude 요금제는 뜰 때와 6시간마다 읽습니다.',
   usageProbeMin: '사용량 직접 묻기 간격(분): 마지막 값이 이보다 오래되면 다시 묻습니다.',
+  voiceModel: '음성 입력 모델(로컬 엔진): auto는 메모리가 넉넉한 GPU면 2B, 아니면 Nano를 씁니다.',
+  voiceLanguage: '음성 입력 언어: auto는 알아서 찾습니다(한국어·영어 섞어 말하기 포함). 짧은 말이 다른 언어로 나오면 하나를 고르세요.',
+  voiceTerms: '음성 다듬기의 맞는 이름: 다듬기가 써야 할 맞는 표기(한 줄에 하나 또는 쉼표로). 글 토막과 함께 보내는 문맥 맨 앞에 듭니다.',
+  voiceFix: '음성 글 다듬기(Claude Haiku): 확정된 글(소리는 아님)을 Anthropic API로 보내 이름·제품·코드 식별자·명령의 표기를 바로잡습니다. ANTHROPIC_API_KEY가 필요합니다. 이 PC의 창에서만 바꿉니다.',
   autoDecisions: '자동 결정 카드: 에이전트가 결정 카드 없이 사람에게 묻는 글로 턴을 끝내면 보드가 그 질문으로 결정 카드를 만듭니다.',
   planNotify: '목표 레인을 사람이 바꾸면 그 레인의 관리자 세션에 알립니다 (next: 다음 메시지와 함께, now: 곧바로, off: 알리지 않음).',
   laneWakeSec: '목표 레인 깨우기: 관리자가 쉬는 동안 레인이 바뀌면 지정한 시간(초) 뒤 관리자 세션을 한 번 깨웁니다.',
@@ -96,19 +97,14 @@ const LABEL_KO = {
   todoTidyModel: '할 일 정리의 모델입니다. Codex에서 Claude 모델 이름이면 Codex 기본 모델을 씁니다. 런처를 골랐으면 비운 값은 런처의 모델입니다.',
   todoTidyEffort: '할 일 정리의 추론 수준입니다 (빈 값: 넘기지 않음).',
   todoTidyPerHour: '할 일 정리를 한 시간에 부르는 상한입니다. 넘으면 규칙만 씁니다.',
-  mergerLauncher: '병합 봇이 쓰는 런처 ID입니다 (빈 값: 아래 종류·모델·노력).',
   todoTidyLauncher: '할 일 정리 봇이 쓰는 런처 ID입니다 (빈 값: 아래 하네스·모델·노력). Claude Code·Codex 런처만 씁니다.',
   missionStyle: '세션 맵 모양 (territories: 영토 지도, classic: 이전 열 지도).',
-  mergerMode: '병합 merger (on: 브랜치에서 일한 워커가 끝나면 보드가 병합을 merger 세션에 맡깁니다, ask: 프로젝트마다 처음 한 번 묻습니다, off: 지금처럼 맡긴 세션이 합칩니다).',
-  mergerKind: 'merger 세션의 에이전트 종류입니다. 이 PC에 설치돼 있지 않으면 Claude Code를, 그것도 없으면 Codex를 씁니다.',
-  mergerModel: 'merger 세션의 모델입니다. 런처를 골랐으면 비운 값은 런처의 모델입니다.',
-  mergerEffort: 'merger 세션의 추론 수준입니다 (빈 값: 넘기지 않음).',
-  mergerPermission: 'merger 세션의 승인 방식입니다 (빈 값: 병합을 맡긴 세션의 방식을 따름).',
   guardLowerPriority: '보드에서 띄운 세션의 프로세스 우선순위를 "보통 이하"로 낮춰 PC의 다른 프로그램이 먼저 돌게 합니다. 끄면 되돌립니다.',
   guardDetect: '폭주 감지: 세션의 메모리가 크거나 계속 늘면 배지를 달고 쉬는 세션이면 할 일 카드로 알립니다. PC 전체 CPU가 1분 넘게 100%이면 할 일 카드 한 장으로 알립니다.',
   guardMemGB: '폭주 감지 메모리 기준(GB): 세션 하나의 메모리가 이 값 이상이면 봅니다.',
   guardGrowMin: '폭주 감지 메모리 증가 시간(분): 이 시간 내내 메모리가 늘면 봅니다 (0: 사용 안 함).',
   guardInstantX: '곧바로 표시 배수: 세션의 메모리가 메모리 기준의 이 배를 넘으면 두 번 이어진 측정을 기다리지 않고 다음 측정에서 배지를 답니다(카드는 지속 기준대로). 0: 사용 안 함.',
+  screenAskNoticeSec: '하위 세션 화면이 사람의 답을 기다리는 모양으로만 보일 때(질문 창·권한 창이 아님), 그 상태가 지정한 시간(초) 이어져야 맡긴 세션에 멈춤을 알립니다 (0: 바로).',
 };
 const flat = (pre, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${pre}.${k}`, v]));
 export const TEXTS = {
@@ -121,6 +117,7 @@ export const TEXTS = {
     number: ({ k, min, max }) => `${k}: give a whole number from ${min} to ${max}.`,
     choice: ({ k, options }) => `${k}: give one of ${[].concat(options).map((o) => o || '(empty)').join(', ')}.`,
     string: ({ k, max, pattern }) => `${k}: not a valid value (up to ${max} characters${pattern ? `, ${HINT_EN[k] || 'letters, digits and . _ : / [ ] - only'}` : ''})`,
+    entryDelete: ({ name }) => `Deletes external entry ${name}. Connections with its token close at once and it cannot open again.`, // 바깥 입구 지우기 확인
   },
   ko: {
     ...flat('label', LABEL_KO),
@@ -131,5 +128,6 @@ export const TEXTS = {
     number: ({ k, min, max }) => `${k}: ${min}~${max} 범위의 정수를 입력하세요.`,
     choice: ({ k, options }) => `${k}: ${[].concat(options).map((o) => o || '(빈 값)').join(', ')} 중 하나를 지정하세요.`,
     string: ({ k, max, pattern }) => `${k}: 유효하지 않은 값입니다 (${max}자까지${pattern ? `, ${HINT_KO[k] || '영문·숫자·._:/[]-만'}` : ''})`,
+    entryDelete: ({ name }) => `바깥 입구 ${name}을(를) 지웁니다. 그 토큰으로 붙은 연결은 곧바로 끊기고 다시 열 수 없습니다.`,
   },
 };

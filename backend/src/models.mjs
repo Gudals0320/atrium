@@ -14,7 +14,18 @@ import { TEXTS } from './texts/models.mjs'; // P419: 한 줄 설명·명령의 �
 const T = makeT(TEXTS, 'models');
 
 // 짧은 별칭. opus·sonnet·haiku는 Claude Code가 아는 별칭이라 그대로 넘기고, fable은 전체 ID로 푼다
-export const CLAUDE_ALIASES = { fable: 'claude-fable-5-1' };
+export const CLAUDE_ALIASES = { fable: 'claude-fable-5-2' };
+// K10: Claude Code의 온전한 모델 ID 꼴(claude-<계열>-<숫자>[-<숫자>][-<날짜>][[1m]]). 이 꼴은 다른 종류(pi의 anthropic/… 등)로 느슨하게 풀지 않고,
+//   Claude Code 목록에 없어도 그대로 넘긴다(Claude Code가 스스로 검사한다). 게이트웨이 꼴(claude-fable-5-p08e)은 숫자가 아니라 들지 않는다
+export const CLAUDE_ID_RE = /^claude-[a-z]+-\d+(?:-\d+)?(?:-\d{8})?(?:\[1m\])?$/i;
+// K10: Claude Code 모델 목록 = 고정 목록 + Claude Code 런처에 등록된 ID + 판 세션에서 본 ID(seen). 같은 이름은 한 번
+function claudeModels(base, launchers, seen) {
+  const out = [...base];
+  const have = new Set(out.map((m) => m.toLowerCase()));
+  const extra = [...launchers.filter((l) => l.harness === 'claude').map((l) => l.model), ...seen].map((m) => String(m || '').replace(/\[1m\]$/i, ''));
+  for (const m of extra) if (CLAUDE_ID_RE.test(m) && !have.has(m.toLowerCase())) { have.add(m.toLowerCase()); out.push(m); }
+  return out;
+}
 const AGENT_HARNESS = (h) => h && h.id !== 'shell' && h.id !== 'command';
 const SAFE_REF = /^[A-Za-z0-9._-]+$/;
 const SOURCE_RANK = { launcher: 0, harness: 1, gateway: 2 };
@@ -57,7 +68,8 @@ function targetOfModel(harness, model) {
 // 목록 만들기. launchers: 호출자들, gateways: [{ url(연결 base URL), connection, name, host(호출자), ok, models: [모델 목록의 data], why }](P115: 연결마다 하나)
 // harnessModels: 하네스별로 읽어 온 모델 목록 { codex: [...] }(P72). 없으면 HARNESSES의 고정 목록
 // P419: lang(en|ko, 주지 않으면 ko)은 명령의 이름 자리 말(<name> | <이름>)
-export function buildCatalog({ launchers = [], gateways = [], harnessModels = {}, lang = 'ko' } = {}) {
+// K10: claudeSeen은 판의 Claude Code 세션이 쓰는 모델 ID(기록에서 읽은 것)
+export function buildCatalog({ launchers = [], gateways = [], harnessModels = {}, claudeSeen = [], lang = 'ko' } = {}) {
   const entries = [];
   const ph = T(lang, 'namePh');
   for (const l of launchers) {
@@ -69,7 +81,8 @@ export function buildCatalog({ launchers = [], gateways = [], harnessModels = {}
   }
   for (const h of Object.values(HARNESSES)) {
     if (h.sdk) continue; // P363: SDK 하네스 모델은 런처로만(모델 이름으로 돈이 드는 길을 고르지 않는다)
-    for (const m of harnessModels[h.id] || h.models || []) {
+    const list = harnessModels[h.id] || h.models || [];
+    for (const m of h.id === 'claude' ? claudeModels(list, launchers, claudeSeen) : list) {
       const aliases = Object.entries(CLAUDE_ALIASES).filter(([, v]) => h.id === 'claude' && v === m).map(([k]) => k);
       entries.push({ source: 'harness', harness: h.id, kind: h.kind, launcher: null, model: m, gateway: null, keys: { exact: [], exactModel: [m], alias: aliases }, target: `${h.id}:${m.toLowerCase()}`, base: m, provider: h.id, variants: [], aliases, words: [m, ...aliases].join(' '), command: h.id === 'claude' ? `atrium child ${ph} --model ${q(m)}` : `atrium child ${ph} --kind ${h.kind} --model ${q(m)}` });
     }
@@ -109,7 +122,7 @@ function pick(matches, qv, how) {
 }
 
 // 말로 한 이름 → { ok, how: exact|alias|loose, entry } | { ok: false, code: model_ambiguous|model_unknown, candidates }
-export function resolveModel(query, catalog, { kind = null } = {}) {
+export function resolveModel(query, catalog, { kind = null, lang = 'ko' } = {}) {
   const raw = String(query || '').trim();
   const entries = ofKind(catalog.entries, kind);
   const lq = raw.toLowerCase();
@@ -118,7 +131,18 @@ export function resolveModel(query, catalog, { kind = null } = {}) {
   const byName = entries.filter((e) => e.keys.exact.some((k) => k && k.toLowerCase() === lq));
   if (byName.length) return { ok: true, how: 'exact', entry: byName[0] };
   // P359: API 키 과금 런처는 런처 이름·ID로만 고른다(모델 이름으로 조용히 돈이 드는 길을 고르지 않는다)
-  return resolveByModel(raw, entries.filter((e) => !e.billing), { lq, qv });
+  const paid = entries.filter((e) => !e.billing);
+  // K10: Claude Code의 온전한 ID는 Claude Code 줄에서만 정확히 찾고, 없으면 이름 그대로 Claude Code로 넘긴다(pi 등으로 옮겨 가지 않는다)
+  if ((!kind || kind === 'claude') && CLAUDE_ID_RE.test(raw)) {
+    const cl = paid.filter((e) => e.kind === 'claude' && e.keys.exactModel.some((k) => k.toLowerCase() === lq));
+    if (cl.length) return resolveByModel(raw, cl, { lq, qv });
+    return { ok: true, how: 'as-is', entry: asIsClaude(raw, lang), unlisted: true };
+  }
+  return resolveByModel(raw, paid, { lq, qv });
+}
+// K10: 목록에 없는 Claude Code 온전한 ID 한 줄(판이 이름 그대로 --model로 넘긴다)
+function asIsClaude(m, lang) {
+  return { source: 'harness', harness: 'claude', kind: 'claude', launcher: null, model: m, gateway: null, keys: { exact: [], exactModel: [m], alias: [] }, target: `claude:${m.toLowerCase()}`, base: m, provider: 'claude', variants: [], aliases: [], words: m, command: `atrium child ${T(lang, 'namePh')} --model ${q(m)}`, unlisted: true };
 }
 function resolveByModel(raw, entries, { lq, qv }) {
   const byModel = entries.filter((e) => e.keys.exactModel.some((k) => k.toLowerCase() === lq));

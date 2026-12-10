@@ -7,11 +7,14 @@ import { workspaceFromProbe } from './workspaces.mjs';
 
 // P405: git 읽기 하나의 시간 상한. 시간을 넘기면 null(git이 아님·모름)로 읽힌다.
 // 5초였을 때, 다른 워커의 시험·빌드로 PC가 바쁘면 git 한 번이 5초를 넘겨(부하 시험에서 1초 넘는 호출 206번, 가장 긴 것 4.7초,
-// 더 바쁜 회차는 5초 넘김) merger 판정이 워크트리 하위를 '워크트리 아님'으로 읽고 done을 부모에게 그대로 보냈다(합칠 일이 merger에게 가지 않음).
+// 더 바쁜 회차는 5초 넘김) 착지 판정(옛 merger 판정)이 워크트리 하위를 '워크트리 아님'으로 읽고 done을 부모에게 그대로 보냈다.
 // 상한은 git이 정말 멈췄을 때만 닿으므로 넉넉히 잡는다. 부르는 곳은 모두 비동기라 기다리는 동안 판은 멈추지 않는다.
 export const GIT_TIMEOUT_MS = 30_000;
 
+// k17: 이 프로세스가 띄운 git 수(시험이 "추가 git 호출 0번"을 잰다. 읽기 전용 live binding)
+export let gitRuns = 0;
 function git(cwd, args) {
+  gitRuns++;
   return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err, out) => res(err ? null : String(out))));
 }
 
@@ -53,7 +56,7 @@ export async function gitProbe(cwd) {
   };
 }
 
-// ---------- P267: 합치기(merger.mjs)가 쓰는 git 읽기. 판은 읽기만 한다(합치기·지우기는 merger 에이전트) ----------
+// ---------- P267: 착지 판정(land-plan.mjs·land.mjs)이 쓰는 git 읽기. 판은 읽기만 한다(착지 git은 워커 셸의 land-git.mjs) ----------
 // `git worktree list --porcelain` 출력 → [{ path, head, branch(짧은 이름 | null), detached, bare }]
 export function parseWorktreeList(out) {
   const rows = []; let cur = null;
@@ -86,6 +89,11 @@ export async function branchProbe(cwd, target = null) {
 }
 // P506: 두 커밋의 merge-base(검증 봇이 볼 비교 기준) → 해시 | null(모름)
 export async function mergeBaseOf(cwd, a, b) { const out = await git(cwd, ['merge-base', String(a), String(b)]); return out ? out.trim() || null : null; }
+// k8: 두 커밋 사이에 바뀐 파일(저장소 상대 경로, 이름 바꾸기는 새 이름) → [경로] | null(모름)
+export async function changedFiles(cwd, base, tip) {
+  const out = await git(cwd, ['diff', '--name-only', '-z', String(base), String(tip)]);
+  return out == null ? null : out.split('\0').filter(Boolean);
+}
 // a가 b의 조상인가(합친 뒤 하위의 끝 커밋이 합칠 브랜치에 들어갔나) → true | false | null(모름)
 export function isAncestor(cwd, a, b) {
   return new Promise((res) => execFile('git', ['-C', cwd, 'merge-base', '--is-ancestor', String(a), String(b)], { windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err) => res(!err ? true : err.code === 1 ? false : null)));

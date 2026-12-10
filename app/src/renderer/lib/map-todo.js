@@ -19,6 +19,13 @@ export function todoItems(decisions, planList, sessionId) {
   return [...ds, ...ps];
 }
 
+// P439: 창이 보일 카드 key. 보던 카드(key)가 남아 있으면 그것, 빠졌어도 그 세션에 붙잡힌 답 줄이 있으면(hasHeld) 남은 첫 카드, 아니면 null(카드 없음)
+export function popKey(items, key, hasHeld = false) {
+  const k = todoAfter(items, key);
+  if (k != null || !hasHeld) return k;
+  return items && items.length ? items[0].key : null;
+}
+
 // 한 번 누르기가 창을 여는가: 열린 할 일이 있고, 끌기 뒤 누르기·더블클릭의 둘째 누르기·태그를 빼는 누르기가 아닐 때
 export function opensTodo({ count = 0, dragged = false, detail = 1, wasTagged = false } = {}) {
   return count > 0 && !dragged && !(detail > 1) && !wasTagged;

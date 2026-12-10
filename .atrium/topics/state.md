@@ -1,0 +1,59 @@
+# 통신 속도와 세션 상태 모델
+관할: 세션 상태, 상태 모델, hook, 통신, unseen, quiet, 추정 표시, `backend/src/state.mjs`, `backend/src/exit-revoke.mjs`, `backend/src/config.mjs`, `backend/src/sleep.mjs`, `backend/src/text.mjs`, `backend/src/hook-front*.mjs`, `app/src/renderer/lib/bg-work.js`
+
+## 지금 기준
+
+### 3. 세션 상태 모델
+
+판이 띄운 세션의 상태는 일곱 가지다. 터미널 상태가 기준이고 hook은 상세·오류를 더한다. hook이 없는 세션(판에 올린 에이전트, Claude Code가 아닌 종류)은 터미널 상태로 정하며(omo는 기록의 열린 질문을 더해 쉬어도 사람을 기다리면 waiting, 실패한 턴 뒤 쉬면 error(`rt.turnError`)이고, 일하는 중에는 보지 않는다), 셸은 `shell_idle`, `shell_running`이다(G2).
+
+| 상태 | 뜻 | 들어오는 신호 |
+|---|---|---|
+| starting | `agent.start` 후 준비 전 | `agent.start` 응답(`launch_pending`). 서버 재시작 직후 `unknown` 포함 |
+| trust_wait | 첫 폴더의 Claude Code 신뢰 대화상자 | 시작 전 `~/.claude.json` `projects`의 `hasTrustDialogAccepted`로 예상(폴더에서 git 루트까지, 링크 워크트리는 주 저장소 루트도: Claude Code는 신뢰된 주 저장소의 워크트리를 묻지 않는다, P413). 시작 뒤 터미널 `blocked`이고 묻는 hook 없이 화면에 "Quick safety check"가 있을 때(`launch_pending: true`와 `agent_session` 없음은 보조 신호) |
+| ready | 입력 대기 | 터미널 `idle` 또는 `done` |
+| working | 턴 진행 중 | 터미널 `working`. hook `UserPromptSubmit`, `PostToolUse`가 앞선다 |
+| waiting | 사용자 답 필요 | 터미널 `blocked` + hook `PermissionRequest` 또는 `PreToolUse`(`AskUserQuestion`, `ExitPlanMode`. 무엇을 묻는지는 이 hook으로 받음). `Notification`(`permission_prompt`)은 보조 신호 |
+| error | 턴 실패(프로세스 생존) | hook `StopFailure`(`rate_limit`, `overloaded`, `authentication_failed` 등) |
+| exited | claude 종료 | hook `SessionEnd`, 뒤이어 `agent_released`·`unknown`. 패널은 셸로 남음. 종료 종류는 `state.mjs` exitKind(normal·user·terminal_stopped·trust_declined·other). 잘못 정한 끝남은 되살린다(`exit-revoke.mjs`, 이벤트 `exit_revoked`) |
+
+
+
+덧붙이는 표시:
+
+- **작업 완료(unseen):** ready 시각이 마지막 본 시각보다 늦다. 판 자체 봤음 기록을 쓰고, 노드 클릭·칩·`N` 이동, 작업 완료 칩 펼침의 "모두 읽기"(목록 전부)가 봤음이다. 판에 열린 일 부모(잠든 부모 포함)가 있는 하위의 끝난 턴은 세지 않고(`unseenSub`, 부모가 닫히거나 떼이면 다시 세고, 하위를 열면 봤음), 동료·독립은 맨 위 세션처럼 센다.
+- **조용함(quiet):** working인데 출력과 hook이 일정 시간(`config.mjs` `quietMs`) 없다.
+- **전달 중(delivering):** 보낼 메시지가 대기열에 있다.
+- **끊긴 턴:** 터미널 서버 재시작 직전 working·waiting이던 세션, 셸에서 돌던 명령(C3, I9).
+
+## 불변식과 함정
+
+### 2. 통신 속도
+
+통신은 병목이 아니다. 설계 규칙은 넷이다.
+
+- 짧은 시간에 터미널 서버를 수천 번 부르는 설계를 피한다.
+- hook은 http 방식으로 받으며 토큰 검증 뒤 먼저 200으로 응답하고 처리한다.
+- 화면은 가까이 보이는 노드에만 보낸다. 노드마다 제어기(hc attach 스트림, `controllerPid`는 스트림 번호)가 하나 붙는다.
+- 화면 글자를 긁어 상태를 정하지 않는다. 상태는 터미널 상태와 hook으로, 내용(마지막 답·지시·도구 사용)은 hook 입력과 대화 기록으로 얻는다. 화면 읽기(`pane.read`)는 요약 얼굴, 시작 대화상자, 권한 선택지, hook 없는 세션 답과 셸 상태에만 쓴다.
+
+### 3. 세션 상태 모델의 규칙
+
+규칙:
+
+- `SessionStart`는 http hook으로 오지 않아 시작 직후 ready는 터미널 `idle`로 잡는다.
+- `SubagentStop`은 상태를 바꾸지 않는다.
+- hook 붙은 Claude Code의 working 구간이 `UserPromptSubmit`·`Stop` 없이 끝나면 턴 없는 일(`/compact` 등)이라 완료·마지막 답·알림을 만들지 않는다. `PreCompact`·`PostCompact` 사이는 `estimate: compacting`이고 그동안 온 글은 대기열에 선다.
+- `Stop`·`SubagentStop`의 `background_tasks`(`running`)를 `rt.bg`에 둔다. 요약·세션 맵의 `background { n, kinds, items, at }`는 `rt.bg`와 claude 아래 도구 명령 프로세스를 합친 값이다(`sleep.mjs` `backgroundList`). 뒤 일 종료의 `<task-notification>` 턴은 마지막 지시가 되지 않는다(`text.mjs` `promptTask`).
+- 터미널 상태와 hook이 어긋나면 추정 표시를 한다. 터미널은 모르는 대화상자를 `idle`로 판정할 수 있다.
+- 터미널 `blocked`는 묻는 hook이 있으면 waiting, 화면에 "Quick safety check"면 trust_wait, 워크트리 나가기 질문이면 worktree_exit, 아니면 "알 수 없는 대화상자"다. 지금 Claude Code는 신뢰 질문 중에도 7501 blocked(`kind: permission`)를 스스로 말하고, 7501을 아직 말하지 않은 판이 띄운 화면에 신뢰 질문이 보이면 어댑터가 blocked(`kind: trust`)를 흉내 내고 글을 거부한다.
+- hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`].
+- waiting은 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
+- 권한 상세에서 `Bash`와 `PowerShell`은 같은 부류다.
+- hook 본문의 `permission_mode`(`default`, `acceptEdits`, `plan`)를 세션 상세에 둔다.
+
+## 원문 입구
+
+- 코드: 관할 줄의 경로와 본문의 백틱 경로.
+- 단위: P413
+- 옛 작업 기록(대표): `.atrium/private/log/p413-worktree-trust-predict.md`, `.atrium/private/log/p159-relations-followup.md`, `.atrium/private/log/p132-hc-only-sidebar-type.md`, `.atrium/private/log/p117-hc-default.md`, `.atrium/private/log/p420-en-notices.md`, `.atrium/private/log/p396-board-schedule.md`, `.atrium/private/log/p395-sleep-scheduled.md`, `.atrium/private/log/p258-unconfirmed-false-alarm.md`
