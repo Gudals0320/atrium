@@ -1,13 +1,14 @@
 // K1 시험: .atrium/topics/ 주제 정본 점검(doc-check.mjs checkTopics). 파일당 상한(합계 밖), 공통 꼴(# 제목, 관할: 줄, 세 절),
 // ARCH.md 링크가 없는 주제(orphan_topic), 깨졌거나 know.json이 걷은·대체한 것을 가리키는 포인터(stale_pointer, git이 무시하는 경로는 따지지 않음),
 // HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence). 글은 받는 쪽 언어(en에 한글 없음).
+// k27(#22 M21): 상한의 90% 이상 topic은 알림 topic_near(notices, 문제 아님), 공개 클론에서 열리지 않는 근거 포인터 수(localOnly)는 결과 줄 하나.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { checkDocs, topicPointers, topicShape, localizeDocs, warnLine, reportLines, ensureAtriumDir } from '../src/doc-check.mjs';
+import { checkDocs, topicPointers, topicShape, localizeDocs, warnLine, reportLines, ensureAtriumDir, problemSig, countChars, TOPIC_NEAR } from '../src/doc-check.mjs';
 
 const HANGUL = /[\uAC00-\uD7A3]/;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-k1-'));
@@ -171,4 +172,56 @@ test('K1 topics: 경고 한 줄·결과 줄(받는 쪽 언어)', async () => {
   const en = warnLine(localizeDocs(res, 'en'), 'en');
   assert.ok(!HANGUL.test(en), en);
   assert.ok(reportLines(res).some((l) => l.includes('topics/z.md')));
+});
+
+// k27: 글자 수를 정확히 맞춘 주제 문서(본문 채움)
+const sized = (name, n) => { const base = topic(name, 'x', { now: '- ' }); const t = topic(name, 'x', { now: '- ' + 'a'.repeat(n - countChars(base)) }); assert.equal(countChars(t), n); return t; };
+const near = (res) => res.notices.filter((x) => x.code === 'topic_near');
+
+test('k27 topic_near: 상한의 90% 이상이면 알림 하나(7,300자), 7,100자는 없다. 문제·경고·서명은 그대로', async () => {
+  assert.equal(TOPIC_NEAR, 0.9);
+  const root = repo({ topics: { 'topics/near.md': sized('near', 7300), 'topics/far.md': sized('far', 7100) } });
+  let res = await checkDocs(root);
+  assert.deepEqual(near(res), [{ code: 'topic_near', file: '.atrium/topics/near.md', chars: 7300, budget: 8000 }]);
+  assert.deepEqual(res.problems, [], '비차단: 문제에 넣지 않는다');
+  assert.equal(warnLine(res), null); assert.equal(problemSig(res), '');
+  const en = reportLines(res, 'en');
+  assert.equal(en.filter((l) => l.includes('.atrium/topics/near.md')).length, 1);
+  assert.ok(!en.some((l) => l.includes('.atrium/topics/far.md')));
+  assert.ok(!HANGUL.test(en.join('\n')), en.join('\n'));
+  // 지난 결과를 다시 쓰지 않는다: 크기를 바꾸면 다음 점검이 따라간다
+  put(root, '.atrium/topics/near.md', sized('near', 7100)); put(root, '.atrium/topics/far.md', sized('far', 7300));
+  res = await checkDocs(root);
+  assert.deepEqual(near(res).map((x) => x.file), ['.atrium/topics/far.md']);
+  // 상한을 넘으면 topic_budget(문제)만, topic_near는 내지 않는다. 문제 결과는 알림과 무관하다
+  put(root, '.atrium/topics/far.md', sized('far', 8100));
+  res = await checkDocs(root);
+  assert.deepEqual(codes(res), ['topic_budget:.atrium/topics/far.md']);
+  assert.deepEqual(near(res), []);
+  // 파일별 상한을 따른다(9,000자 상한이면 8,100자 = 90%)
+  put(root, '.atrium/docs.json', JSON.stringify({ budgets: { 'topics/far.md': 9000 } }));
+  res = await checkDocs(root);
+  assert.deepEqual(res.problems, []);
+  assert.deepEqual(near(res), [{ code: 'topic_near', file: '.atrium/topics/far.md', chars: 8100, budget: 9000 }]);
+});
+
+test('k27 로컬 전용 근거 수: git이 무시하는 경로·런타임 폴더를 가리키는 포인터를 세어 결과 줄 하나(문제 아님)', async () => {
+  const body = { now: '- `backend/src/a.mjs:3`', src: '- `experiments/p1/r.md` `experiments/p2/s.md` `.atrium/records/w1-u1/a.md`' };
+  const root = repo({ topics: { 'topics/a.md': topic('가', 'x', body) } });
+  let res = await checkDocs(root);
+  assert.equal(res.localOnly, 3);
+  assert.deepEqual(res.problems, []);
+  const lines = reportLines(res, 'en');
+  assert.equal(lines.length, reportLines({ ...res, localOnly: 0 }, 'en').length + 1, '줄 하나');
+  assert.equal(lines.filter((l) => /\b3\b/.test(l)).length, 1);
+  assert.ok(!HANGUL.test(lines.join('\n')));
+  assert.equal(reportLines(res, 'ko').length, lines.length);
+  // git 밖 폴더가 이 PC에 없어도(공개 클론처럼) 같은 수
+  fs.rmSync(path.join(root, 'experiments'), { recursive: true, force: true });
+  assert.equal((await checkDocs(root)).localOnly, 3);
+  // 무시된 경로를 가리키지 않으면 0이고 줄도 없다
+  put(root, '.atrium/topics/a.md', topic('가', 'x', { now: '- `backend/src/a.mjs:3`' }));
+  res = await checkDocs(root);
+  assert.equal(res.localOnly, 0);
+  assert.equal(reportLines(res, 'en').length, reportLines({ ...res, localOnly: 2 }, 'en').length - 1);
 });
