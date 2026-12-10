@@ -36,7 +36,6 @@ import { api } from './api.js';
 import { SessionNode } from './SessionNode.jsx';
 import { terms } from './TerminalView.jsx'; // P38
 import { termClickNavigates, TERM_CLICK_WAIT } from './lib/term-input.js'; // P38
-import { GroupActions } from './GroupActions.jsx'; // 여러 개 고른 세션 일괄 보관·삭제
 import { ctrlNoBox } from './lib/multi-select.js';
 
 // 고르기 상자 키: Shift+끌기, Ctrl+빈 판 끌기(노드 머리 Ctrl+끌기는 붙여 묶기 H5 그대로). 배열은 그릴 때마다 새로 만들지 않는다
@@ -1047,7 +1046,6 @@ export function Canvas() {
       >
         {/* P11: 점 격자는 월드 92px 간격, 점은 줌과 함께 커지고 작아진다(목업 --dot-gap). 줌 조절은 오른쪽 아래 줌 알약(Chrome.jsx ZoomPill) */}
         <Background variant={BackgroundVariant.Dots} gap={DOT_GAP} size={3.6} className="mt-dots" />
-        <GroupActions />
       </ReactFlow>
       <EmptyHint />
       <QuickLayer />

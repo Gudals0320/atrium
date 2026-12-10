@@ -1,11 +1,11 @@
 // 여러 개 고르기(Ctrl 누르기·빈 판 끌기)와 일괄 보관·삭제의 순수 함수 시험.
-// selectTag(lib/cmd-input.js): 앞머리 태그 묶음 = 고른 세션 전부, 본문은 그대로. gazeTag: 고른 태그를 시선이 덮지 않는다. groupBarPlace·ctrlNoBox(lib/multi-select.js): 막대 자리, Ctrl 상자는 빈 판·영역에서만.
+// selectTag(lib/cmd-input.js): 앞머리 태그 묶음 = 고른 세션 전부, 본문은 그대로. gazeTag: 고른 태그를 시선이 덮지 않는다. ctrlNoBox(lib/multi-select.js): Ctrl 상자는 빈 판·영역에서만.
 // closeKeyTargets(lib/keys.js, P22): Delete는 여럿이면 many(같은 CloseDialog 일괄 흐름)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { selectTag, autoTag, autoTagText } from '../src/renderer/lib/cmd-input.js';
 import { gazeTag } from '../src/renderer/lib/gaze-pick.js';
-import { groupBarPlace, ctrlNoBox } from '../src/renderer/lib/multi-select.js';
+import { ctrlNoBox } from '../src/renderer/lib/multi-select.js';
 import { closeKeyTargets } from '../src/renderer/lib/keys.js';
 
 test('selectTag: 빈 명령줄에 고른 세션 모두', () => {
@@ -34,17 +34,6 @@ test('gazeTag: 고른 태그(by select)는 시선이 덮지 않는다', () => {
   const st = { text: '@a @b ', auto: ['a', 'b'], by: 'select' };
   assert.equal(gazeTag(st, 'z', {}, autoTag), st);
   assert.equal(gazeTag(st, 'z', { release: true }, autoTag), st);
-});
-test('groupBarPlace: 무리 위, 자리가 없으면 아래, 둘 다 없으면 화면 안', () => {
-  const screen = { width: 1200, height: 800 };
-  const rs = [{ x: 100, y: 300, w: 200, h: 100 }, { x: 400, y: 320, w: 200, h: 100 }];
-  const a = groupBarPlace(rs, { x: 0, y: 0, zoom: 1 }, screen, 34);
-  assert.equal(a.row, 'above'); assert.equal(a.x, 350); assert.equal(a.y, 300 - 8 - 34);
-  const b = groupBarPlace(rs, { x: 0, y: -250, zoom: 1 }, screen, 34);
-  assert.equal(b.row, 'below'); assert.equal(b.y, 420 - 250 + 8);
-  const c = groupBarPlace([{ x: 0, y: 0, w: 1000, h: 1000 }], { x: 0, y: 0, zoom: 1 }, screen, 34);
-  assert.equal(c.row, 'inside');
-  assert.equal(groupBarPlace([], { x: 0, y: 0, zoom: 1 }, screen), null);
 });
 test('closeKeyTargets(P22): 여럿 고른 Delete는 many', () => {
   const sessions = new Map([['1', {}], ['2', {}]]);

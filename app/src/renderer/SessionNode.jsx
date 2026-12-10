@@ -481,7 +481,7 @@ function WorktreeChoice({ wt, value, onChange, disabled }) {
 }
 
 // P22: Delete 키로 연 닫기 확인(창 가운데). 고른 노드가 여럿이거나, 하나라도 멀리 보아 머리줄의 X가 숨었을 때. X의 확인과 같이 보관·삭제·취소를 묻고 고른 세션 모두에 한다
-// after: 일괄 막대(GroupActions.jsx)에서 보관·삭제를 눌러 열었으면 그 일 하나만 묻는다. 여럿이면 일하는·기다리는 세션을 표시하고,
+// after: 위쪽 고른 노드 막대(Search.jsx SelectionBar)에서 보관·삭제를 눌러 열었으면 그 일 하나만 묻는다. 여럿이면 일하는·기다리는 세션을 표시하고,
 // 동시에 CLOSE_LIMIT개씩 닫고, 실패한 이름과 까닭은 알림 한 줄로 모은다
 export function CloseDialog({ ids, after: only = null, onClose }) {
   const t = useT();

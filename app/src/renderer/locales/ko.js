@@ -624,10 +624,6 @@ export default {
     keepWorktrees: 'claude -w 세션의 워크트리는 남깁니다.',
     manyFailed: '세션 {n}개를 닫지 못했습니다: {list}',
   },
-  groupBar: {
-    count: '{n}개 선택',
-    clear: '풀기',
-  },
   node: {
     imported: '앱에서 가져옴',
     importedTitle: '데스크톱 앱에서 가져온 세션입니다(복제 {gen}회차): {title}',
@@ -1035,6 +1031,8 @@ export default {
     },
   },
   selection: {
+    archiveTitle: '선택한 세션 {n}개를 닫고 보관',
+    deleteTitle: '선택한 세션 {n}개를 닫고 삭제',
     count: '{n}개 선택',
     groupTitle: '선택한 카드로 그룹을 만듭니다. 그룹 뒤에 공통 배경을 표시합니다.',
     ungrouped: '@{name} 그룹을 해제했습니다. 카드는 그대로 유지합니다.',

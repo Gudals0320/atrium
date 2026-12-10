@@ -624,10 +624,6 @@ export default {
     keepWorktrees: 'Worktrees of claude -w sessions are kept.',
     manyFailed: { one: 'Could not close {n} session: {list}', other: 'Could not close {n} sessions: {list}' },
   },
-  groupBar: {
-    count: { one: '{n} selected', other: '{n} selected' },
-    clear: 'Clear',
-  },
   node: {
     imported: 'From app',
     importedTitle: 'Imported from the desktop app (fork {gen}): {title}',
@@ -1035,6 +1031,8 @@ export default {
     },
   },
   selection: {
+    archiveTitle: { one: 'Close the selected session and archive it', other: 'Close the {n} selected sessions and archive them' },
+    deleteTitle: { one: 'Close the selected session and delete it', other: 'Close the {n} selected sessions and delete them' },
     count: '{n} selected',
     groupTitle: 'Make a group of the selected nodes (a background goes behind)',
     ungrouped: 'Ungrouped @{name} (nodes stay)',

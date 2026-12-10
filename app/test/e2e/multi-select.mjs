@@ -1,10 +1,11 @@
 // 여러 개 고르기와 일괄 보관·삭제 창 시험. 판: 터미널 세션 atrium-dev-msel, 포트 48231, 이 워크트리의 backend/.dev/msel(데이터·창 프로필).
 // 시험 폴더는 새로 만든 C:\Workspace\mtask-msel-ws\demo 하나, 세션은 셸 넷(m1~m4). m1~m3은 페이지 안 흉내(session.updated)로 claude 종류로 보이게 하고 m2는 작업 중으로 둔다.
 // 사용: MT_E2E_OUT=msel node app/test/e2e/multi-select.mjs   (판 값은 이 파일이 넣는다. 결과는 experiments/msel/)
-// 차례: 1 Ctrl+머리줄 누르기 두 번 = 둘 고르기, 화면 그대로, 명령줄 @m1 @m2, 일괄 막대 → 2 Ctrl+본문(터미널) 누르기도 화면 그대로
+// 차례: 1 Ctrl+머리줄 누르기 두 번 = 둘 고르기, 화면 그대로, 명령줄 @m1 @m2, 위 막대 하나에 보관·삭제 → 2 Ctrl+본문(터미널) 누르기도 화면 그대로
 //   → 3 본문을 친 뒤 Ctrl로 더하기·빼기 = 앞머리만 바뀜 → 4 빈 판 누르기 = 고름·태그 풀림 → 5 Ctrl+빈 판 끌기 상자 = 넷 고르기(셸 m4는 태그에서 빠짐)
 //   → 6 Shift+끌기 상자 그대로 → 7 Delete = 세 단추 닫기 확인(P22), Delete 한 번 더 = 삭제 고름(P28), Esc → 8 막대 보관 = 보관만 묻는 확인, 작업 중 표시
-//   → 9 m3·m4 보관 → 10 m1·m2 삭제 → 11 Ctrl+머리줄 끌기는 고르기 상자가 아니라 노드 끌기(H5)
+//   → 9 m3·m4 보관 → 10 m1·m2 삭제 → 11 Ctrl+머리줄 끌기는 고르기 상자가 아니라 노드 끌기(H5) → 12 일부 실패 알림 한 줄
+//   5b: 여럿 고른 태그 뒤 사이드바로 옮기면 그 세션 하나(P456), 빈 판 누르기로 지움. 보관·삭제는 위쪽 고른 노드 막대(Search.jsx SelectionBar)에 있다
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, closeApp, OUT, REPO, sleep, logger } from './harness.mjs';
@@ -51,8 +52,8 @@ try {
   step('1 Ctrl+머리줄 누르기 = 둘 고르기', JSON.stringify(await selected()) === '["m1","m2"]', await selected());
   step('1 화면(시점) 그대로', sameVp(v0, v1), { v0, v1 });
   step('1 명령줄 = @m1 @m2', (await cmdText()) === '@m1 @m2 ', await cmdText());
-  const bar = page.locator('[data-role="group-actions"]');
-  step('1 일괄 막대 2개 선택', (await bar.count()) === 1 && (await bar.getAttribute('data-count')) === '2', await bar.textContent().catch(() => null));
+  const bar = page.locator('[data-role="selection"]'); // 위쪽 고른 노드 막대(Search.jsx SelectionBar)에 보관·삭제가 있다
+  step('1 위 막대 하나에 2개 선택·보관·삭제', (await bar.count()) === 1 && (await bar.locator('[data-action="selection-archive"]').count()) === 1 && (await bar.locator('[data-action="selection-delete"].danger').count()) === 1 && (await page.locator('[data-role="group-actions"]').count()) === 0 && (await bar.textContent()).includes('2개'), await bar.textContent().catch(() => null));
   await shot('1-two');
 
   // 2 Ctrl+본문(터미널) 누르기
@@ -91,8 +92,20 @@ try {
   await page.mouse.up(); await page.keyboard.up('Control'); await sleep(600);
   step('5 Ctrl+끌기 상자 = 넷 고르기', JSON.stringify(await selected()) === '["m1","m2","m3","m4"]', await selected());
   step('5 명령줄 = 셸 뺀 셋', (await cmdText()) === '@m1 @m2 @m3 ', await cmdText());
-  step('5 일괄 막대 4개', (await bar.getAttribute('data-count')) === '4');
+  step('5 막대 4개 선택', (await bar.textContent()).includes('4개'));
   await shot('5-four');
+  // 5b 여럿 고른 태그 뒤 사이드바로 옮기기 = 앞머리가 그 세션 하나(P456 sideTag)
+  if (!(await page.$('[data-sb=session]'))) { await page.click('[data-action=sidebar]'); await sleep(900); }
+  await page.click('[data-sb=session][data-name="m2"]'); await sleep(700);
+  step('5b 사이드바 m2 = 명령줄 @m2 하나', (await cmdText()) === '@m2 ', await cmdText());
+  await page.click('[data-action=sidebar]').catch(() => {}); await sleep(600);
+  await page.evaluate(() => window.__mtFlow.fitView({ padding: 0.25 })); await sleep(900);
+  await page.mouse.click(empty.x, empty.y); await sleep(400);
+  step('5b 빈 판 누르기 = 저절로 넣은 @m2 지움', (await cmdText()) === '', await cmdText());
+  await page.keyboard.down('Control');
+  await page.mouse.move(x0, y0); await page.mouse.down(); await page.mouse.move(x1, y1, { steps: 10 }); await page.mouse.up();
+  await page.keyboard.up('Control'); await sleep(600);
+  step('5b 다시 Ctrl 상자 = 넷, @m1 @m2 @m3', (await selected()).length === 4 && (await cmdText()) === '@m1 @m2 @m3 ', await cmdText());
 
   // 6 Shift+끌기 그대로
   await page.mouse.click(empty.x, empty.y); await sleep(400);
@@ -112,7 +125,7 @@ try {
   step('7 Esc = 취소', (await dlg.count()) === 0 && (await selected()).length === 4);
 
   // 8 막대 보관 = 보관만 묻는 확인
-  await fakeWorking(); await bar.locator('[data-action="group-archive"]').click(); await sleep(150);
+  await fakeWorking(); await bar.locator('[data-action="selection-archive"]').click(); await sleep(150);
   step('8 보관 확인: 보관·취소만', (await dlg.locator('[data-action="close-archive"]').count()) === 1 && (await dlg.locator('[data-action="close-delete"]').count()) === 0);
   step('8 작업 중 세션 표시', (await dlg.locator('[data-name="m2"][data-busy="working"]').count()) === 1 && (await dlg.locator('[data-role="close-busy"]').count()) === 1);
   await shot('8-archive-confirm');
@@ -121,7 +134,7 @@ try {
   // 9 m3·m4 보관
   await page.mouse.click(empty.x, empty.y); await sleep(300);
   await ctrlHead('m3'); await ctrlHead('m4');
-  await bar.locator('[data-action="group-archive"]').click(); await sleep(300);
+  await bar.locator('[data-action="selection-archive"]').click(); await sleep(300);
   await dlg.locator('[data-action="close-archive"]').click();
   const gone34 = await until(async () => !(await sid('m3')) && !(await sid('m4')), 60000, 500);
   step('9 m3·m4 보관 = 판에서 닫힘', !!gone34);
@@ -141,7 +154,7 @@ try {
   // 10 m1·m2 삭제
   await page.mouse.click(empty.x, empty.y); await sleep(300);
   await ctrlHead('m1'); await ctrlHead('m2');
-  await bar.locator('[data-action="group-delete"]').click(); await sleep(300);
+  await bar.locator('[data-action="selection-delete"]').click(); await sleep(300);
   step('10 삭제 확인: 삭제·취소만', (await dlg.locator('[data-action="close-delete"]').count()) === 1 && (await dlg.locator('[data-action="close-archive"]').count()) === 0);
   await dlg.locator('[data-action="close-delete"]').click();
   const gone12 = await until(async () => !(await sid('m1')) && !(await sid('m2')), 60000, 500);
@@ -159,7 +172,7 @@ try {
   await page.evaluate((id) => { const a = window.__mt.api; const orig = a.call.bind(a); a.call = (m, p) => (m === 'session.kill' && p && p.confirm && p.session === id ? Promise.reject(Object.assign(new Error('시험 실패'), { code: 'test_fail' })) : orig(m, p)); }, xid);
   await page.mouse.click(empty.x, empty.y); await sleep(300);
   await ctrlHead('x1'); await ctrlHead('x2');
-  await bar.locator('[data-action="group-archive"]').click(); await sleep(300);
+  await bar.locator('[data-action="selection-archive"]').click(); await sleep(300);
   await dlg.locator('[data-action="close-archive"]').click();
   const gone2 = await until(async () => !(await sid('x2')), 60000, 500);
   await sleep(500);

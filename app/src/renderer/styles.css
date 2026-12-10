@@ -347,9 +347,6 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-close-names .mt-close-name.busy { color: var(--text); }
 .mt-close-names .mt-close-name em { font-style: normal; color: var(--warn, #d9a400); }
 .mt-close-busy { margin-top: 4px; }
-/* 여러 개 고른 세션 일괄 막대(GroupActions.jsx): 고른 무리 바로 위나 아래, 판과 함께 움직인다 */
-.mt-groupbar { position: absolute; z-index: 40; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; height: 34px; padding: 0 6px 0 11px; background: var(--chrome-bg); border: 1px solid var(--chrome-line); border-radius: var(--chrome-radius); box-shadow: var(--chrome-shadow); font-size: 12.4px; white-space: nowrap; box-sizing: border-box; pointer-events: auto; }
-.mt-groupbar .mt-groupbar-n { margin-right: 2px; }
 .mt-kill { position: absolute; inset: auto 10px 10px 10px; background: var(--panel); border: 1px solid color-mix(in srgb, var(--bad) 70%, transparent); border-radius: 10px; padding: 12px 14px; z-index: 6; display: grid; gap: 10px; box-shadow: var(--panel-shadow); }
 
 /* 노드 덧붙임: 끊긴 턴, 브리핑, 메모 */
@@ -1806,6 +1803,9 @@ html[data-board-moving="1"] .mt-node-run { visibility: hidden; }
 .mt-cmd-tag { border-radius: 4px; background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
 .mt-cmd-tag.to-unknown, .mt-cmd-tag.to-shell { background: color-mix(in srgb, var(--bad) 16%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 65%, transparent); }
 /* 글 중간의 @이름은 받지 않는다: 밑줄 점선만 */
+/* 사이드바로 세션을 옮겨 받는 이 태그가 바뀐 순간 칩을 한 번 밝힌다(CommandBar.jsx TAG_FLASH_MS) */
+@media (prefers-reduced-motion: no-preference) { .mt-cmd-tag.flash { animation: mt-tag-flash 900ms ease-out 1; } }
+@keyframes mt-tag-flash { 0% { background: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 2px var(--accent); } 100% { background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); } }
 .mt-cmd-tag.inline { background: none; box-shadow: none; text-decoration: underline dotted color-mix(in srgb, var(--chrome-text) 45%, transparent); text-underline-offset: 3px; }
 /* 받는 세션 칩: 단추 옆, 아래 줄 */
 .mt-cmd-to { flex: none; display: flex; align-items: center; gap: 4px; max-width: 38%; min-width: 0; margin-bottom: 17px; overflow: hidden; }

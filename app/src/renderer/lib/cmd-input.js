@@ -199,6 +199,17 @@ export function autoTag({ text, auto }, name) {
   return { text: s, auto: null };
 }
 
+// 사이드바(작업 목록)로 세션을 옮기면 확정 여부와 상관없이 앞머리 받는 이 태그(여럿이어도, @all도)를 그 세션 하나로 바꾼다(단위 시험 test/p456-lib.test.mjs).
+//   사람이 친 본문은 그대로 둔다. 바꾼 태그는 다시 저절로 넣은 것(auto)이라 다음 이동도 따라간다. 판 누르기(autoTag)·세션 맵·검색은 이 규칙이 아니다
+//   → { text, auto }
+export function sideTag(text, name) {
+  const s = String(text ?? '');
+  if (!name) return { text: s, auto: null };
+  const m = s.match(LEAD_RE);
+  const rest = m ? s.slice(m[0].length) : s.replace(/^\s+/, '');
+  return { text: autoTagText(name) + rest, auto: name };
+}
+
 // P436: 보낼 글과 받는 이. 앞머리 @태그(@이름·@all)가 있으면 그대로, 없으면 pick()이 고른 세션(lib/gaze-pick.js sendPick)의 태그를 붙인다.
 //   세션 맵이 열린 동안은 판 화면이 없어 고르지 않는다(지금처럼 @이름을 달라고 알린다). 고를 세션이 없으면 보내지 않는다.
 //   → { line, picked: { name, by } | null } 또는 { error: 'empty' | 'map' | 'none' }

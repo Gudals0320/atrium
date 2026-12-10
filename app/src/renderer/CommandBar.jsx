@@ -38,7 +38,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -101,6 +101,9 @@ function useAutoHide(rootRef, { draft, popup, voice }) {
   return shown;
 }
 
+// 사이드바 이동으로 받는 이 태그를 바꾼 뒤 그 칩을 강조하는 시간(styles.css .mt-cmd-tag.flash와 맞춘다)
+const TAG_FLASH_MS = 900;
+
 export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const t = useT();
   const sessions = useStore((st) => st.sessions);
@@ -131,6 +134,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     commandDraft.dispatchEvent(new CustomEvent('auto', { detail: { name, by: b } }));
   };
   const setAutoRef = useRef(setAuto); setAutoRef.current = setAuto;
+  const [flash, setFlash] = useState(0); // 사이드바 이동으로 태그를 바꾼 횟수(바뀔 때마다 태그 칩을 잠깐 강조)
+  useEffect(() => { if (!flash) return undefined; const id = setTimeout(() => setFlash(0), TAG_FLASH_MS); return () => clearTimeout(id); }, [flash]);
   useImperativeHandle(ref, () => ({ focus: () => taRef.current && taRef.current.focus() }));
   useEffect(() => {
     const onDraft = (e) => {
@@ -165,6 +170,15 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       setAutoRef.current(r.auto, r.by);
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
     };
+    // 사이드바로 세션을 옮김: 확정된 태그여도 앞머리 받는 이를 그 세션 하나로 바꾸고(본문은 그대로) 잠깐 강조한다. 데스크톱만
+    const onSideTag = (e) => {
+      if (isCoarse()) return;
+      const r = sideTag(textRef.current, e.detail || null);
+      if (!r.auto) return;
+      setAutoRef.current(r.auto, 'click');
+      if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
+      setFlash((n) => n + 1);
+    };
     const onFocusBar = () => { const el = taRef.current; if (el && document.activeElement !== el) { el.focus(); const n = el.value.length; el.setSelectionRange(n, n); } };
     commandDraft.addEventListener('draft', onDraft);
     commandDraft.addEventListener('tag', onTag);
@@ -172,7 +186,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     commandDraft.addEventListener('autotag', onAutoTag);
     commandDraft.addEventListener('selecttag', onSelectTag);
     commandDraft.addEventListener('gaze', onGaze);
-    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); };
+    commandDraft.addEventListener('sidetag', onSideTag);
+    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
   }, []);
   // P153: 세션 맵이 지금 글(태그된 카드 표시)을 듣는다
   useEffect(() => { commandDraft.dispatchEvent(new CustomEvent('text', { detail: text })); }, [text]);
@@ -472,7 +487,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
         {/* P142: 글칸. 위아래 여백은 이 틀이 쥐고, 상한에 닿으면 textarea 안쪽만 스크롤된다. 여백을 눌러도 입력칸에 초점 */}
         <div className="mt-cmd-field" ref={fieldRef} data-scroll={fh.scroll ? '1' : undefined} data-voice={voice.active ? '1' : undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); taRef.current && taRef.current.focus(); } }}>
           <div className="mt-cmd-mirror" ref={mirRef} aria-hidden="true">
-            <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span key={i} className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}`} data-tag={p.tag.ref}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
+            <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
           <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
             onChange={(e) => { setAuto(null); setText(e.target.value); setPick(0); }}

@@ -76,9 +76,10 @@ export function useGazeTag() {
       setGazeId(s ? s.sessionId : null);
     };
     commandDraft.addEventListener('autotag', onClick);
+    commandDraft.addEventListener('sidetag', onClick); // 사이드바로 옮긴 세션도 누른 세션처럼 먼저다
     commandDraft.addEventListener('gazeask', onAsk);
     commandDraft.addEventListener('auto', onAuto);
     timer = setTimeout(run, GAZE_REST_MS + 300); // 판을 처음 그린 뒤
-    return () => { off(); clearTimeout(timer); commandDraft.removeEventListener('autotag', onClick); commandDraft.removeEventListener('gazeask', onAsk); commandDraft.removeEventListener('auto', onAuto); setGazeId(null); };
+    return () => { off(); clearTimeout(timer); commandDraft.removeEventListener('autotag', onClick); commandDraft.removeEventListener('sidetag', onClick); commandDraft.removeEventListener('gazeask', onAsk); commandDraft.removeEventListener('auto', onAuto); setGazeId(null); };
   }, [flow]);
 }
