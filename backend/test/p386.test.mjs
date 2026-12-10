@@ -15,7 +15,7 @@ import { newRuntime, deriveState, applyTermStatus } from '../src/state.mjs';
 import { workspaceOf, branchProbe, worktreeList } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
-import { mergeVerdict, workCwd } from '../src/merger.mjs';
+import { landVerdict as mergeVerdict, workCwd } from '../src/land-plan.mjs'; // 2026-12-10: 병합 봇을 걷어 착지 판정은 land-plan.mjs
 import { childWtDir, childWtPlan, checkWtRoot, boardWtRoot } from '../src/child-worktree.mjs';
 import { repoIdOf, cleanWtRoot, boardWtBase, boardWtPath, findClaudeWt } from '../src/worktree-names.mjs';
 import { WorktreeSessions, launchPlan } from '../src/worktree-session.mjs';
@@ -123,7 +123,7 @@ test('P386 설정 worktreeRoot: 기본 빈 값, 드라이브로 시작하는 절
 });
 
 // ---------- atrium child --worktree (다른 하네스) ----------
-test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/w1에 만들고(없는 폴더도) 그 폴더에서 띄운다 → 커밋 → merger 판정 ok → 치우기', async () => {
+test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/w1에 만들고(없는 폴더도) 그 폴더에서 띄운다 → 커밋 → 착지 판정 ok → 치우기', async () => {
   const wtRoot = slash(path.join(tmp('mtask-p386root-'), 'wt')); // 아직 없는 폴더(git이 만든다)
   const { b, dir, add, stop } = await board({ worktreeRoot: wtRoot });
   try {
@@ -137,8 +137,8 @@ test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/
     assert.equal(fs.existsSync(path.join(dir, '.claude', 'worktrees', 'w1')), false, '저장소 안에는 만들지 않는다');
     const w = await wtOf(dir, 'worktree-w1');
     assert.ok(w && same(w.path, want), '브랜치 worktree-w1의 워크트리가 위치 아래에');
-    assert.ok(findClaudeWt(await worktreeList(dir), 'w1'), '판은 브랜치로 찾는다(상자·merger·치우기의 길)');
-    // 커밋 → merger 판정
+    assert.ok(findClaudeWt(await worktreeList(dir), 'w1'), '판은 브랜치로 찾는다(상자·착지·치우기의 길)');
+    // 커밋 → 착지 판정
     const child = [...b.sessions.values()].find((s) => s.name === 'w1');
     const cwd = workCwd(child);
     assert.ok(same(cwd, want));
@@ -147,8 +147,8 @@ test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/
     const probe = await branchProbe(cwd, 'main');
     assert.equal(probe.branch, 'worktree-w1'); assert.equal(probe.isWorktree, true); assert.equal(probe.ahead, 1);
     const commonDir = G(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir');
-    assert.deepEqual(mergeVerdict({ mode: 'on', probe, repoCommonDir: commonDir, target: 'main', parentRoot: slash(dir) }), { route: true, why: 'ok', ask: false });
-    // 합친 뒤(merger가 하는 기계적 일) 판의 치우기(removeDirect)가 그 자리를 지운다
+    assert.deepEqual(mergeVerdict({ mode: 'on', probe, repoCommonDir: commonDir, target: 'main', parentRoot: slash(dir) }), { route: true, why: 'ok' });
+    // 합친 뒤 판의 치우기(removeDirect)가 그 자리를 지운다
     G(dir, 'merge', '--no-ff', '-q', '-m', 'merge w1', 'worktree-w1');
     const ws = new WorktreeSessions({ log: () => {} });
     const out = await ws.removeDirect({ root: slash(dir), path: slash(probe.root), branch: 'worktree-w1', keepBranch: false, force: false }, { tries: 3, waitMs: 200 });

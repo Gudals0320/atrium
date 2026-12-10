@@ -22,8 +22,7 @@ import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, �
 import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
-import { mergerHandlers } from './merger.mjs'; // P267: merger.status | asks | answer
-import { botsHandlers } from './bots.mjs'; // P338: bots.status, merger.configs, merger.config.set
+import { botsHandlers } from './bots.mjs'; // P338: bots.status
 import { retireRigRoles } from './old-roles.mjs'; // P269: 옛 rig 역할 세션을 보통 세션으로(한 번)
 import { TerminalRelay } from './relay.mjs';
 import { PerfTrace } from './perf-trace.mjs'; // P146: 성능 기록
@@ -2944,7 +2943,7 @@ export class Backend {
       if (changed && this.worktrees) this.worktrees.kick('git'); // P27: 워크트리로 들어갔거나 새 워크트리가 생겼을 수 있다
     }).catch(() => {});
   }
-  // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·merger 판정이 쓴다)
+  // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·착지 판정이 쓴다)
   noteHome(s, cwd) {
     return gitProbe(cwd).then((g) => {
       if (!this.sessions.has(s.sessionId)) return;
@@ -3014,7 +3013,6 @@ export class Backend {
       ...docHandlers(this), // P257: docs.status·docs.enable·docs.disable
       ...knowHandlers(this), // P364: know.query·know.open·know.unit·know.build·know.usage. k2: know.route(--for)
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
-      ...mergerHandlers(this), // P267: 합치기 merger(창 쪽 계약: merger.status, merger.asks, merger.answer)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)
       'session.rename': (p) => renameSession(this, p), // P66: 판의 이름 바꾸기(name, clear, by: human|cli)
       'delivery.cancel': (p) => this.queue.cancelWait(p.deliveryId), // P106: 막혀 다시 보내는 중(sending)인 전달도 취소한다

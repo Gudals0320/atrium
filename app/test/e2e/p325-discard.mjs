@@ -1,7 +1,7 @@
-// P325 창 시험: 워크트리 치우기(카드 ⋯ 메뉴 "워크트리 치우기…" → 확인 상자 → merger 또는 판이 지움).
+// P325 창 시험: 워크트리 치우기(카드 ⋯ 메뉴 "워크트리 치우기…" → 확인 상자 → 판이 직접 지움. merger 갈래는 걷었다).
 // 판: 따로 띄운 개발용 판(atrium-dev-p325, 48075, 창 디버깅 9556)만. 판 변수를 지운 셸에서 그 판의 환경으로 부른다.
 // 미리: 시험 저장소(이미 신뢰된 빈 폴더에 git init, 커밋한 .claude/settings.json으로 git·atrium 허용)를 워크스페이스로 열어 둔다.
-// 단계: off(merger 끔: 빠른 창 세션 → 커밋 → 치우기, 판이 직접 지움, 브랜치 남김), on(merger 켬: 세션 → 커밋+변경 → 치우기(force, 브랜치 지움), merger가 지움).
+// 단계: off(빠른 창 세션 → 커밋 → 치우기, 브랜치 남김), on(세션 → 커밋+변경 → 치우기(force, 브랜치 지움)). 둘 다 판이 직접 지운다.
 // 결과는 experiments/p325/<단계>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,7 @@ async function openDialog(page, sid) {
 const dialogVals = (page) => page.evaluate(() => {
   const d = document.querySelector('[data-role=wt-discard]'); const f = (k) => (d.querySelector('[data-field=' + k + ']') || {}).textContent || null;
   const cb = (k) => { const e = d.querySelector('[data-field=' + k + ']'); return e ? e.checked : null; };
-  return { via: d.dataset.via, branch: f('branch'), ahead: f('ahead'), dirty: f('dirty'), path: f('path'), warn: !!d.querySelector('[data-role=wtd-warn]'), keep: cb('wtd-keep'), force: cb('wtd-force'), goDisabled: d.querySelector('[data-action=wtd-go]').disabled, how: (d.querySelector('[data-role=wtd-how]') || {}).textContent || null, title: d.querySelector('h3').textContent };
+  return { branch: f('branch'), ahead: f('ahead'), dirty: f('dirty'), path: f('path'), warn: !!d.querySelector('[data-role=wtd-warn]'), keep: cb('wtd-keep'), force: cb('wtd-force'), goDisabled: d.querySelector('[data-action=wtd-go]').disabled, how: (d.querySelector('[data-role=wtd-how]') || {}).textContent || null, title: d.querySelector('h3').textContent };
 });
 async function makeSession(page, key, name, viaUi) {
   if (viaUi) {
@@ -95,7 +95,6 @@ try {
   await fit(page, key);
   await lang(page, 'ko');
   const name = STEP === 'off' ? 'dz-off-' + Date.now().toString(36).slice(-3) : 'dz-on-' + Date.now().toString(36).slice(-3);
-  call('settings.set', { key: 'mergerMode', value: STEP === 'on' ? 'on' : 'off' });
   const s = await makeSession(page, key, name, STEP === 'off');
   const wt = commitIn(name);
   if (STEP === 'on') fs.writeFileSync(path.join(wt, 'wip.txt'), 'not committed\n');
@@ -105,12 +104,12 @@ try {
     await lang(page, l);
     await cardMenu(page, s.id);
     const rows = await page.$$eval('[data-role=node-menu] [data-action]', (xs) => xs.map((x) => x.dataset.action));
-    check(l + ' 카드 메뉴: 병합 맡기기 다음 워크트리 치우기…', rows.indexOf('wt-discard') === rows.indexOf('merge-ask') + 1, rows);
+    check(l + ' 카드 메뉴: 착지 맡기기 다음 워크트리 치우기…', rows.indexOf('wt-discard') === rows.indexOf('merge-ask') + 1, rows);
     await page.screenshot({ path: path.join(OUT, '01-card-menu-' + l + '.png') });
     await page.click('[data-role=node-menu] [data-action=menu-close]').catch(() => page.keyboard.press('Escape')); await sleep(300);
     await openDialog(page, s.id);
     const v = await dialogVals(page);
-    check(l + ' 확인 상자: 브랜치·앞선 커밋 1·변경·경고·브랜치 남기기 켬', v.branch === 'worktree-' + name && v.ahead === '1' && v.warn && v.keep === true && v.via === (STEP === 'on' ? 'merger' : 'board'), v);
+    check(l + ' 확인 상자: 브랜치·앞선 커밋 1·변경·경고·브랜치 남기기 켬', v.branch === 'worktree-' + name && v.ahead === '1' && v.warn && v.keep === true && !!v.how, v);
     if (STEP === 'on') check(l + ' 변경이 있으면 force 칸(끔)과 치우기 막힘', v.dirty === '1' && v.force === false && v.goDisabled, v);
     else check(l + ' 변경 없음: force 칸 없음, 치우기 누를 수 있음', v.dirty === '0' && v.force === null && !v.goDisabled, v);
     await page.screenshot({ path: path.join(OUT, '02-dialog-' + l + '.png'), clip: await boxOf(page, '[data-role=wt-discard]', 12) });
@@ -124,9 +123,9 @@ try {
   log('치우기 누름');
   const closed = await until(async () => !(await sess(page)).some((y) => y.name === name), 120000, '세션 닫힘').catch(() => false);
   check('치우기 → 세션이 닫힌다', closed);
-  const gone = await until(() => !worktrees().some((w) => w.endsWith('/.claude/worktrees/' + name)) && !fs.existsSync(wt), STEP === 'on' ? 600000 : 60000, '워크트리 지워짐').catch(() => false);
-  check((STEP === 'on' ? 'merger가' : '판이') + ' 워크트리를 지웠다', gone, worktrees());
-  await sleep(STEP === 'on' ? 5000 : 1500);
+  const gone = await until(() => !worktrees().some((w) => w.endsWith('/.claude/worktrees/' + name)) && !fs.existsSync(wt), 60000, '워크트리 지워짐').catch(() => false);
+  check('판이 워크트리를 지웠다', gone, worktrees());
+  await sleep(1500);
   if (STEP === 'on') check('브랜치 남기기를 끄면 브랜치도 지운다', !hasBranch('worktree-' + name));
   else check('브랜치 남기기(기본)면 브랜치는 남는다', hasBranch('worktree-' + name));
   const ev = JSON.parse(atrium('--json', 'events', '--limit', '200')); const evs = (ev.events || ev || []).filter((e) => /worktree_discard|discard_/.test(e.kind || e.type || ''));

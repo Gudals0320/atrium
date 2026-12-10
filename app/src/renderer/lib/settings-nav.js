@@ -35,7 +35,7 @@ export function navOf(settings, launchers, bots, extra = null) {
   return NAV.map((g) => ({ group: g.group, pages: g.pages.filter((p) => PAGE_HAS[p](settings, launchers, bots, extra)) })).filter((g) => g.pages.length);
 }
 export const pagesOf = (nav) => nav.flatMap((g) => g.pages);
-// 옛 이름으로 연 곳(P268 merger 탭, P313 에이전트 탭)도 봇 쪽으로
+// 옛 이름으로 연 곳(P268 병합 탭, P313 에이전트 탭)도 봇 쪽으로(병합 봇은 걷었다)
 export const pageOf = (tab) => (tab === 'merger' || tab === 'agents' ? 'bots' : tab || null);
 // 쪽 이름표·묶음 이름표 사전 열쇠
 export const pageLabel = (p) => (p === 'voice' ? 'voiceSet.page' : p === 'tokens' ? 'p415.page' : p === 'keys' ? 'p444.page' : p === 'machines' ? 'p447.page' : 'setNav.page.' + p);
@@ -68,8 +68,6 @@ export const ITEMS = [
   { id: 'usageProbeMin', page: 'alerts', name: 'usageProbe.minName', hint: 'usageProbe.minHint', parent: 'usageProbe' },
   { id: 'planNotify', page: 'alerts', name: 'plan.notifyName', hint: 'plan.notifyHint' },
   { id: 'childAskEscalateMin', page: 'alerts', name: 'p384.escName', hint: 'p384.escHint', note: 'p384.escNote' }, // P384
-  { id: 'bot-merge', page: 'bots', name: 'bots.name.merge', hint: 'merger.desc', note: 'merger.modeNote' },
-  { id: 'bot-merge-repos', page: 'bots', name: 'bots.repos', hint: 'merger.repoNote', parent: 'bot-merge' },
   { id: 'bot-todoTidy', page: 'bots', name: 'bots.name.todoTidy', hint: 'todoTidy.desc', note: 'todoTidy.modeNote' },
   { id: 'autoDecisions', page: 'bots', name: 'bots.autoCards', hint: 'autoDecisions.settingHint' },
   { id: 'todoTidyPerHour', page: 'bots', name: 'todoTidy.perHour', hint: 'todoTidy.perHourHint', parent: 'bot-todoTidy' },
@@ -93,7 +91,6 @@ export const itemOf = (id) => ITEMS.find((x) => x.id === id) || null;
 const PARENT_ON = {
   usageProbe: (s) => s.usageProbe !== false,
   updateCheck: (s) => s.updateCheck !== false,
-  'bot-merge': (s) => s.mergerMode !== 'off',
   'bot-todoTidy': (s) => s.todoTidyMode !== 'off',
   guardDetect: (s) => s.guardDetect !== false, // P341
 };

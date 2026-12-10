@@ -79,7 +79,7 @@ async function setup() {
   log(atrium('backend', 'start').trim().slice(0, 300));
   fs.mkdirSync(FOLDER, { recursive: true }); fs.writeFileSync(path.join(FOLDER, 'README.md'), '# mtask-p439-a\n');
   call('workspace.open', { path: FOLDER, select: true });
-  for (const [key, value] of [['language', 'ko'], ['autoDecisions', false], ['todoTidyMode', 'off'], ['mergerMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log('set ' + key + ': ' + String(e.message).split('\n')[0]); } }
+  for (const [key, value] of [['language', 'ko'], ['autoDecisions', false], ['todoTidyMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log('set ' + key + ': ' + String(e.message).split('\n')[0]); } }
   const ag = boardAgent({ env: ENV });
   for (const n of NAMES) if (!sess(n)) await ag.lead(n, { cwd: FOLDER });
   check('판 세션 셋 ready', NAMES.every((n) => sess(n) && sess(n).state === 'ready'), call('session.list').map((s) => s.name + ':' + s.state));

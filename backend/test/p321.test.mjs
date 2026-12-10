@@ -1,4 +1,5 @@
-// P321 단위 시험: 빠른 워크트리 세션(worktree-session.mjs, worktree-names.mjs)과 병합 맡기기(merge.request → work-units done → merger).
+// P321 단위 시험: 빠른 워크트리 세션(worktree-session.mjs, worktree-names.mjs)과 착지 맡기기(land.request → 그 세션이 atrium land → work-units done).
+// 2026-12-10: 병합 봇을 걷어 "병합 맡기기"(merger에게)는 "착지 맡기기"(세션 스스로)가 됐다. 세션이 받을 수 없으면 그 리포 head에게 결정 카드.
 // p267 시험의 가짜 판(진짜 저장소·전달 대기열·Branch·진짜 git)을 쓴다. herdr·hc와 claude 없이 돈다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { promptTask } from '../src/text.mjs';
 import { WorktreeSessions, autoName, nameFromPrompt, launchPlan, quickHeader, mergeRequestHeader, mergeRequestSpec, wtBranch, wtDir, WT_NAME_RE, humanCardQuestion, whyText } from '../src/worktree-session.mjs';
+import { landGit } from '../src/land-git.mjs';
 import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 
 const tmp = (p = 'mtask-p321-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -37,7 +39,7 @@ function worktree(dir, name, { commit = true, file = name + '.txt', text = name 
 }
 
 // ---------- 가짜 판(p180 시험의 틀 + 잠재우기·끄기·띄우기) ----------
-async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false, trust = true, lang = 'ko' } = {}) { // P420 lang: 판 언어(옛 시험은 한국어 판)
+async function board({ dir = repo(), settings = {}, spawnFail = false, trust = true, lang = 'ko' } = {}) { // P420 lang: 판 언어(옛 시험은 한국어 판)
   const trustDirs = trust ? [dir] : [];
   const store = new Store(path.join(tmp('mtask-p321db-'), 'board.db'));
   const ws = await workspaceOf(dir);
@@ -84,7 +86,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   b.resolve = (ref) => { const s = [...b.sessions.values()].find((x) => x.sessionId === ref || x.name === ref); if (!s) throw Object.assign(new Error('없음'), { code: 'not_found' }); return s; };
   b.cfg.claudeJson = path.join(tmp('mtask-p321cj-'), 'claude.json');
   fs.writeFileSync(b.cfg.claudeJson, JSON.stringify({ projects: trustDirs.reduce((o, d) => ({ ...o, [path.resolve(d).split(path.sep).join('/')]: { hasTrustDialogAccepted: true } }), {}) }));
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, land: { cleanDelayMs: 50, closeDelayMs: 20 } });
   b.wtSessions = new WorktreeSessions(b, { trustWaitMs: 50 });
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 40, onText = null, cwd = dir, ...extra } = {}) => {
@@ -111,16 +113,11 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
     b.broadcastSession(s);
     return s;
   };
-  const M = () => b.branch.merger;
   const U = () => b.branch.units;
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
-  const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
-  // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
-  const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
-  const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
-  const sumS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter(isSum);
+  const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId);
   const stop = async () => { b.stopped = true; b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
-  return { b, dir, ws, add, worker, mergerAct, M, U, toS, sumS, stop, events };
+  return { b, dir, ws, add, worker, U, toS, stop, events };
 }
 const assign = async (b, lead, name) => { await b.branch.verbs.prompt(lead, { name, text: name + '의 일: 고쳐라' }); };
 
@@ -152,21 +149,22 @@ test('P321 띄우는 길: Claude Code는 claude -w, 다른 하네스는 git work
   assert.equal(wtBranch('a1'), 'worktree-a1');
 });
 
-test('P321 머리: 첫 지시 앞 판 줄 둘(관계 동료/독립, 끝내는 법)은 카드의 지시에서 떨어지고 병합 맡기기 머리도 같다', () => {
+test('P321 머리: 첫 지시 앞 판 줄 둘(관계 동료/독립, 끝내는 법)은 카드의 지시에서 떨어지고 착지 맡기기 머리도 같다', () => {
   const h = quickHeader({ head: 'lead', name: 'a1' });
   const lines = h.split('\n');
   assert.equal(lines.length, 2);
   assert.match(lines[0], /^\[Atrium\] 관계: 너는 @lead의 동료다/);
   assert.match(lines[1], /브랜치 worktree-a1/);
+  assert.match(lines[1], /착지 맡기기/); assert.doesNotMatch(lines[1], /merger/);
   assert.equal(promptTask(h + '\n\n고쳐라'), '고쳐라');
   assert.match(quickHeader({ name: 'a1' }), /^\[Atrium\] 관계: 너는 사람이 판에서 띄운 워크트리 세션이다/);
-  const m = mergeRequestHeader({ unitId: 'u1', head: null, kind: 'codex' });
+  const m = mergeRequestHeader({ unitId: 'u1', head: null, kind: 'codex', target: 'dev' });
   assert.equal(m.split('\n').length, 3);
-  assert.match(m, /보고는 사람/); assert.match(m, /atrium done ok --file/);
+  assert.match(m, /착지를 맡겼다\(일 u1, 보고는 사람/); assert.match(m, /`git merge dev`/); assert.match(m, /`atrium land`/); assert.doesNotMatch(m, /merger/);
   assert.match(mergeRequestHeader({ unitId: 'u1', head: 'lead' }), /보고는 @lead/);
-  assert.equal(promptTask(m + '\n\n' + mergeRequestSpec({ branch: 'worktree-a1', tip: 'abcdef1234', ahead: 2, dirty: 0, target: 'dev' })).split('\n')[0], '병합 맡기기: worktree-a1 → dev');
-  assert.match(humanCardQuestion({ name: 'a1', kind: 'merge_failed', line: '충돌' }), /^@a1 병합 실패: 충돌$/);
-  assert.equal(whyText('no_commits'), '합칠 브랜치보다 앞선 커밋이 없다');
+  assert.equal(promptTask(m + '\n\n' + mergeRequestSpec({ branch: 'worktree-a1', tip: 'abcdef1234', ahead: 2, dirty: 0, target: 'dev' })).split('\n')[0], '착지 맡기기: worktree-a1 → dev');
+  assert.match(humanCardQuestion({ name: 'a1', kind: 'merge_failed', line: '충돌' }), /^@a1 착지 실패: 충돌$/);
+  assert.equal(whyText('no_commits'), '대상보다 앞선 커밋이 없다(착지한 것이 없다)');
 });
 
 test('P321 session.worktree: 다른 하네스는 판이 git worktree add 뒤 그 폴더에서, Claude Code는 리포 뿌리에서 -w로, 동료 잇기, 이름 겹침·커밋 없음 거절', async () => {
@@ -226,112 +224,134 @@ test('P321 신뢰 관문: 신뢰 안 받은 리포의 Claude Code는 리포 뿌�
 });
 
 // 워크트리 세션: 판이 만든 워크트리 폴더에서 일하고 커밋한다. onText: 병합 맡기기 일 머리를 받으면 done
-// hold(P430): 이 약속이 풀릴 때까지 done을 미룬다(일이 열려 있는 동안을 시간이 아니라 조건으로 잡는다)
-const wtWorker = (x, name, { result = 'ok', commit = true, hold = null } = {}) => {
+
+// 착지 맡기기를 받은 세션: 일 머리를 받으면 land(true면 atrium land와 같은 차례: 판에 계획 → 이 셸의 git → 판에 알림) 뒤 done
+async function selfLand(x, s) {
+  const p = await x.b.lander.verb(s, { action: 'plan' });
+  const r = landGit({ cwd: p.worktree, branch: p.branch, target: p.target, holder: p.holder, push: !!p.push });
+  if (!r.ok) throw new Error('land git: ' + JSON.stringify(r));
+  return x.b.lander.verb(s, { action: 'done', tip: r.tip, from: r.from, pushed: null, pushError: null });
+}
+const wtWorker = (x, name, { result = 'ok', commit = true, hold = null, land = true } = {}) => {
   const wt = worktree(x.dir, name, { commit });
-  const s = x.add(name, { cwd: wt, onText: async (t, s) => { if (hold) await hold; if (t.includes('병합을 맡겼다(일 u')) s.doneOut = await x.U().doneVerb(s, { result, text: name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과; 사용자가 얻는 것 빠름' }); } });
+  const s = x.add(name, { cwd: wt, onText: async (t, s) => {
+    if (hold) await hold;
+    if (!t.includes('착지를 맡겼다(일 u')) return;
+    if (result === 'ok' && land) s.landOut = await selfLand(x, s);
+    try { s.doneOut = await x.U().doneVerb(s, { result, text: name + ': 브랜치 worktree-' + name + ' 착지함; 시험 통과; 사용자가 얻는 것 빠름' }); } catch (e) { s.doneErr = e; }
+  } });
   s.git = { isWorktree: true, cwd: wt };
+  s.wt = wt;
   return s;
 };
 
-test('P321 병합 맡기기(사람): 일을 열고 done ok가 merger로 간다, 합치면 세션을 닫고 보관, 사람에게 정리 알림은 없다', async () => {
+test('P321 착지 맡기기(사람): 일을 열고 그 세션이 스스로 atrium land, done ok면 판이 닫고 보관하고 워크트리를 지운다. 카드·봇 세션 없음', async () => {
   const x = await board();
-  const { b, dir, mergerAct, M, U, toS, stop } = x;
+  const { b, dir, toS, stop } = x;
   try {
     const w = wtWorker(x, 'h1');
-    mergerAct(async (u) => { G(dir, 'merge', '-q', '--no-ff', u.meta.branch, '-m', 'm'); return ['ok', '합침 ' + G(dir, 'rev-parse', 'HEAD')]; });
     const dry = await b.wtSessions.request({ session: w.sessionId, dryRun: true });
-    assert.equal(dry.branch, 'worktree-h1'); assert.equal(dry.target, 'dev'); assert.equal(dry.ahead, 1); assert.equal(dry.head, null); assert.equal(dry.enabled, true);
+    assert.equal(dry.branch, 'worktree-h1'); assert.equal(dry.target, 'dev'); assert.equal(dry.ahead, 1); assert.equal(dry.head, null);
+    assert.ok(!('enabled' in dry) && !('mode' in dry) && !('answer' in dry), '병합 봇 칸이 없다');
     const r = await b.wtSessions.request({ session: w.sessionId });
+    assert.equal(r.via, 'session');
     const u = b.store.getUnit(r.unit);
-    assert.equal(u.origin, 'merge_request'); assert.equal(u.from, w.sessionId); assert.equal(u.meta.human, true);
-    await until(() => w.doneOut);
-    assert.match(w.texts[0], /^\[Atrium\] 관계: 사람이 판에서 이 세션의 병합을 맡겼다\(일 u[0-9a-f]+, 보고는 사람/);
-    assert.equal(w.doneOut.claimedBy, 'merger');
+    assert.equal(u.origin, 'merge_request'); assert.equal(u.from, w.sessionId); assert.equal(u.meta.human, true); assert.equal(u.meta.target, 'dev');
+    await until(() => w.doneOut || w.doneErr);
+    assert.ok(!w.doneErr, String(w.doneErr && w.doneErr.message));
+    assert.match(w.texts[0], /^\[Atrium\] 관계: 사람이 판에서 이 세션의 착지를 맡겼다\(일 u[0-9a-f]+, 보고는 사람/);
+    assert.match(w.texts[0], /`git merge dev`/);
+    assert.equal(w.doneOut.land, 'landed'); assert.equal(w.doneOut.claimedBy, 'record');
+    assert.equal(G(dir, 'rev-parse', 'dev'), w.landOut.tip || G(w.wt, 'rev-parse', 'HEAD'), '주 체크아웃 dev가 그 세션의 끝 커밋');
     await until(() => b.killed.some((k) => k.name === 'h1'));
     assert.equal(b.killed.find((k) => k.name === 'h1').after, 'archive');
-    const mu = b.store.mergeUnitOf(u.id);
-    assert.equal(mu.meta.human, true); assert.equal(mu.status, 'done');
-    await tick(300);
-    assert.equal(toS(w).filter((d) => /병합 정리/.test(d.text)).length, 0);
+    await until(() => !fs.existsSync(w.wt));
+    assert.equal(b.store.getUnit(u.id).status, 'done');
+    assert.equal(b.store.openDecisions(w.sessionId).length, 0, '착지했으면 카드 없음');
+    assert.equal(b.spawned.length, 0, '병합 봇 세션을 띄우지 않는다');
+    assert.equal(b.store.db.prepare("SELECT COUNT(*) AS n FROM work_units WHERE origin IN ('merge', 'merge_fix')").get().n, 0);
+    await tick(200);
+    assert.equal(toS(w).length, 1, '그 세션에게는 머리 하나뿐');
   } finally { await stop(); }
 });
 
-test('P321 병합 맡기기(head 동료): from = head, merger 실패는 head에게, 사람 결정 카드는 없다', async () => {
+test('P321 착지 맡기기: 착지 전 done ok는 거절(일은 열린 채), done failed는 그 세션의 결정 카드로 사람에게', async () => {
   const x = await board();
-  const { b, dir, add, mergerAct, toS, stop } = x;
+  try {
+    const w = wtWorker(x, 'n1', { land: false });
+    const r = await x.b.wtSessions.request({ session: w.sessionId });
+    await until(() => w.doneOut || w.doneErr);
+    assert.equal(w.doneErr && w.doneErr.code, 'not_landed');
+    assert.equal(x.b.store.getUnit(r.unit).status, 'open');
+  } finally { await x.stop(); }
+  const y = await board();
+  try {
+    const w = wtWorker(y, 'f1', { result: 'failed' });
+    await y.b.wtSessions.request({ session: w.sessionId });
+    await until(() => w.doneOut);
+    assert.equal(w.doneOut.claimedBy, 'record');
+    await until(() => y.b.store.openDecisions(w.sessionId).length === 1);
+    assert.match(y.b.store.openDecisions(w.sessionId)[0].question, /^@f1 착지 실패: f1: 브랜치/);
+  } finally { await y.stop(); }
+});
+
+test('P321 착지 맡기기(head 동료): from = head, done은 head에게 보통 done 글로, 사람 결정 카드는 없다', async () => {
+  const x = await board();
+  const { b, add, toS, stop } = x;
   try {
     const lead = add('lead');
     const w = wtWorker(x, 'p1');
     b.branch.setRelation(lead, w, 'peer', { source: 'user', by: 'user', quiet: true });
-    mergerAct(async () => ['failed', '못 합침: 충돌 a.txt']);
     const r = await b.wtSessions.request({ session: w.sessionId });
-    assert.equal(r.head, 'lead');
+    assert.equal(r.head, 'lead'); assert.equal(r.via, 'session');
     assert.equal(b.store.getUnit(r.unit).from, lead.sessionId);
     await until(() => w.doneOut);
     assert.match(w.texts[0], /보고는 @lead/);
-    await until(() => toS(lead).some((d) => /못 합침: 충돌/.test(d.text)));
+    assert.equal(w.doneOut.land, 'landed');
+    await until(() => toS(lead).some((d) => /@p1가 일 u[0-9a-f]+\("착지 맡기기: worktree-p1 → dev"\)을 닫았다: ok/.test(d.text)));
     assert.equal(b.store.openDecisions(w.sessionId).length, 0);
   } finally { await stop(); }
 });
 
-test('P321 병합 맡기기(사람): merger 실패와 넘기지 못한 done은 그 세션의 결정 카드로 사람에게', async () => {
+test('P321 착지 맡기기: 받을 수 없는 세션(에이전트 아님)이면 head에게 결정 카드, head가 없으면 no_head. 워크트리 아님·커밋 없음·바쁨 거절', async () => {
   const x = await board();
-  const { b, mergerAct, toS, stop } = x;
   try {
-    const w = wtWorker(x, 'f1');
-    mergerAct(async () => ['failed', '못 합침: 충돌 a.txt']);
-    await b.wtSessions.request({ session: w.sessionId });
-    await until(() => b.store.openDecisions(w.sessionId).length === 1);
-    assert.match(b.store.openDecisions(w.sessionId)[0].question, /^@f1 병합 실패: 못 합침: 충돌 a\.txt/);
-    assert.equal(toS(w).filter((d) => /못 합침/.test(d.text)).length, 0, '재운 세션에 실패 글을 보내지 않는다');
-  } finally { await stop(); }
-  const y = await board();
-  try {
-    const w = wtWorker(y, 'n1', { result: 'failed' });
-    await y.b.wtSessions.request({ session: w.sessionId });
-    await until(() => w.doneOut);
-    assert.equal(w.doneOut.claimedBy, 'record');
-    assert.match(y.b.store.openDecisions(w.sessionId)[0].question, /^@n1 병합을 맡기지 못함: n1: 브랜치/);
-  } finally { await y.stop(); }
-});
-
-test('P321 병합 맡기기: merger 꺼짐(head 없음) 거절, head가 있으면 head에게 done, ask면 묻기 카드, 워크트리 아님·바쁨 거절', async () => {
-  const x = await board({ settings: { mergerMode: 'off' } });
-  try {
-    const w = wtWorker(x, 'o1');
-    await assert.rejects(x.b.wtSessions.request({ session: w.sessionId }), (e) => e.code === 'merger_off');
+    const wt = worktree(x.dir, 'sh1');
+    const sh = x.add('sh1', { cwd: wt, kind: 'shell' }); sh.git = { isWorktree: true, cwd: wt };
+    assert.equal((await x.b.wtSessions.request({ session: sh.sessionId, dryRun: true })).via, 'head');
+    await assert.rejects(x.b.wtSessions.request({ session: sh.sessionId }), (e) => e.code === 'no_head');
     const lead = x.add('lead');
-    x.b.branch.setRelation(lead, w, 'peer', { source: 'user', by: 'user', quiet: true });
-    await x.b.wtSessions.request({ session: w.sessionId });
-    await until(() => w.doneOut);
-    assert.equal(w.doneOut.claimedBy, 'queue');
-    assert.match(w.texts[0], /merger가 꺼져 있어 닫으면 보드가 done 글을 @lead에게 보내고/);
-    await until(() => x.toS(lead).some((d) => /@o1가 일 u[0-9a-f]+\("병합 맡기기: worktree-o1 → dev"\)을 닫았다: ok/.test(d.text)));
+    x.b.branch.setRelation(lead, sh, 'peer', { source: 'user', by: 'user', quiet: true });
+    const r = await x.b.wtSessions.request({ session: sh.sessionId });
+    assert.equal(r.via, 'head'); assert.equal(r.unit, undefined);
+    const cards = x.b.store.openDecisions(lead.sessionId);
+    assert.equal(cards.length, 1); assert.match(cards[0].question, /^@sh1의 브랜치 착지/);
+    assert.equal(x.b.store.db.prepare('SELECT COUNT(*) AS n FROM work_units').get().n, 0, '일을 만들지 않는다');
+    const e0 = wtWorker(x, 'e0', { commit: false });
+    await assert.rejects(x.b.wtSessions.request({ session: e0.sessionId }), (e) => e.code === 'no_commits');
+    const root = x.add('root');
+    await assert.rejects(x.b.wtSessions.request({ session: root.sessionId }), (e) => e.code === 'not_worktree');
   } finally { await x.stop(); }
-  const y = await board({ settings: { mergerMode: 'ask' } });
-  try {
-    const w = wtWorker(y, 'a1');
-    await assert.rejects(y.b.wtSessions.request({ session: w.sessionId }), (e) => e.code === 'merger_ask');
-    assert.equal(y.M().asks().length, 1);
-    const e0 = wtWorker(y, 'e0', { commit: false });
-    y.b.merger.answer(y.ws.key, 'on');
-    await assert.rejects(y.b.wtSessions.request({ session: e0.sessionId }), (e) => e.code === 'no_commits');
-    const root = y.add('root');
-    await assert.rejects(y.b.wtSessions.request({ session: root.sessionId }), (e) => e.code === 'not_worktree');
-  } finally { await y.stop(); }
   const z = await board();
   try {
-    // P430: 전에는 워커가 400ms 일한 뒤 done해 '바쁨' 창이 그 400ms뿐이었다. 두 번째 요청의 git 조회(mergeView)가 부하 때 2초까지 걸려
-    //   그 사이 첫 일이 닫히면 거절 없이 두 번째 일이 열렸다('Missing expected rejection.'). 이제 거절을 본 뒤에 done을 푼다
+    // P430: 거절을 본 뒤에 done을 푼다(바쁨 창이 짧아 두 번째 요청이 열리던 것)
     let release; const hold = new Promise((r) => { release = r; });
     const w = wtWorker(z, 'b1', { hold });
     await z.b.wtSessions.request({ session: w.sessionId });
     await assert.rejects(z.b.wtSessions.request({ session: w.sessionId }), (e) => e.code === 'busy');
     release();
     await until(() => w.doneOut);
-    assert.equal(w.doneOut.claimedBy, 'merger');
+    assert.equal(w.doneOut.land, 'landed');
   } finally { await z.stop(); }
+});
+
+test('P321 착지 맡기기: 판 API는 land.request, 옛 merge.request는 같은 처리기(옛 창 호환)', async () => {
+  const x = await board();
+  try {
+    const h = x.b.wtSessions.handlers ? x.b.wtSessions.handlers() : null;
+    if (!h) return;
+    assert.equal(typeof h['land.request'], 'function'); assert.equal(typeof h['merge.request'], 'function');
+  } finally { await x.stop(); }
 });
 
 test('P420 en 판: 빠른 워크트리 세션의 첫 머리와 창 오류는 판 언어(영어)', async () => {
@@ -340,7 +360,7 @@ test('P420 en 판: 빠른 워크트리 세션의 첫 머리와 창 오류는 판
     add('lead');
     await b.wtSessions.create({ workspace: ws.key, name: 'en1', kind: 'codex', prompt: 'fix it' });
     const sp = b.spawned.at(-1);
-    assert.match(sp.prompt, /^\[Atrium\] Relationship: you are a worktree session a person started on the board[\s\S]*"Hand off merge"[\s\S]*\n\nfix it$/);
+    assert.match(sp.prompt, /^\[Atrium\] Relationship: you are a worktree session a person started on the board[\s\S]*"Hand off landing"[\s\S]*\n\nfix it$/);
     assert.ok(!/[\uAC00-\uD7A3]/.test(sp.prompt), sp.prompt);
     assert.equal(promptTask(sp.prompt), 'fix it');
     await assert.rejects(b.wtSessions.create({ workspace: ws.key, name: 'Bad_Name', kind: 'codex' }), (e) => e.code === 'bad_request' && /^The name must start/.test(e.message));

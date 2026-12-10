@@ -2,7 +2,7 @@
 // - lost_evidence는 살아 있는 1·2층(BRIEF·ARCH·PLAN·testing·README + topics/**) 사이의 이동만 인정한다(.atrium/log/ 기록에 남은 것은 사라진 것).
 // - uncovered_paths: 어느 주제 관할에도 들지 않는 추적 소스 파일 수와 견본(know-core route 판정, .ignore 존중, 주제가 없으면 조용).
 // - check-public: .atrium/ 아래 추적 파일의 사람 발화 인용 꼴(사용자: "…", 사람 원문: … 등)을 막는다(--staged·--tree).
-// - merger 정리 알림: 이번 변경 파일을 route에 태운 관할 정본 한 줄.
+// - 관할 정본 한 줄: 이번 변경 파일을 route에 태운 관할 정본(2026-12-10 병합 봇을 걷어 merger 정리 알림 대신 done 글에 붙는다).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkDocs, ensureAtriumDir, uncoveredPaths } from '../src/doc-check.mjs';
 import { scanText, speechPath, SPEECH_KIND } from '../../scripts/check-public.mjs';
-import { canonOfChange, canonLine, mergeSummaryText } from '../src/merger.mjs';
+import { canonOfChange, canonLine } from '../src/land-plan.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../../scripts/check-public.mjs', import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-k8-'));
@@ -144,7 +144,7 @@ test('K8 위험 2: 하위 브랜치가 바꾼 파일 → 관할 정본(route)과
   assert.equal(await canonOfChange(root, root, main, 'nope'), null, 'git을 못 읽으면 조용');
 });
 
-test('K8 위험 2: 정리 알림의 한 줄(합친 일들의 합집합, 실패한 일은 빼고, 받는 쪽 언어)', () => {
+test('K8 위험 2: 관할 정본 한 줄(합친 일들의 합집합, 실패한 일은 빼고, 받는 쪽 언어)', () => {
   const u = (canon, status = 'done') => ({ status, meta: { child: 'w', merged: { hash: 'abcdef1234' }, target: 'dev', canon } });
   const units = [u({ topics: ['.atrium/topics/a.md'], none: ['x.py'] }), u({ topics: ['.atrium/topics/a.md', '.atrium/topics/b.md'], none: ['x.py', 'y.py'] }), u({ topics: ['.atrium/topics/z.md'], none: [] }, 'failed')];
   assert.equal(canonLine(units, 'ko'), '이번 변경의 관할 정본: .atrium/topics/a.md, .atrium/topics/b.md · 관할 없음: 2개 파일');
@@ -153,9 +153,4 @@ test('K8 위험 2: 정리 알림의 한 줄(합친 일들의 합집합, 실패�
   assert.equal(canonLine([u(undefined)], 'ko'), null, '실어 둔 것이 없으면 줄도 없다(옛 일·주제 없는 저장소)');
   const many = Array.from({ length: 9 }, (_, i) => '.atrium/topics/t' + i + '.md');
   assert.match(canonLine([u({ topics: many, none: [] })], 'ko'), /t5\.md 외 3개$/);
-  const text = mergeSummaryText({ merger: 'm', units: units.slice(0, 2), extra: ['꼬리'], lang: 'ko' });
-  const ls = text.split('\n');
-  assert.equal(ls[3], '이번 변경의 관할 정본: .atrium/topics/a.md, .atrium/topics/b.md · 관할 없음: 2개 파일', text);
-  assert.deepEqual(ls.slice(4), ['', '꼬리'], '문서 규칙 꼬리는 그 뒤');
-  assert.ok(!mergeSummaryText({ merger: 'm', units: [u(undefined)], lang: 'ko' }).includes('관할'));
 });

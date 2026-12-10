@@ -74,7 +74,7 @@ async function board({ on = true, list = [{ name: 'box', connected: true }] } = 
 }
 
 test('P453 불변식: help 계약(--json·짧은 help·긴 사용법)의 child 인자에 --machine이 두 언어 모두 있다(계약 버전은 더하기만이라 17)', () => {
-  assert.equal(CONTRACT_VERSION, 18);
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19.
   for (const lang of ['ko', 'en']) {
     const child = contractJson(null, lang).verbs.find((v) => v.name === 'child');
     assert.ok(child.args.some((a) => a.startsWith('[--machine ')), lang + ' args');

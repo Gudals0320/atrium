@@ -216,20 +216,20 @@ async function seed() {
   api('session.send', { target: 'tests', text: `Use Write to create test/theme.test.js with 2 node:test cases for light/dark theme toggle. Do not run Bash. ${EN}` });
   api('session.send', { target: 'auth', text: `Read src/auth.js and add PKCE state verification helper verifyState(expected, got). Use only Read and Edit. ${EN}` });
 
-  // 4. api·docs-site 셸과 merger 자리 셸을 띄운다
+  // 4. api·docs-site 셸과 릴리스 셸을 띄운다
   api('session.spawn', { cwd: API, name: 'api-server', kind: 'shell' });
   api('session.spawn', { cwd: API, name: 'api-tests', kind: 'shell' });
   api('session.spawn', { cwd: DOCS, name: 'docs-dev', kind: 'shell' });
-  api('session.spawn', { cwd: WEB, name: 'merger-main', kind: 'shell' });
-  for (const n of ['api-server', 'api-tests', 'docs-dev', 'merger-main']) {
+  api('session.spawn', { cwd: WEB, name: 'release-main', kind: 'shell' });
+  for (const n of ['api-server', 'api-tests', 'docs-dev', 'release-main']) {
     await waitSess(n, ['shell_idle', 'shell_running']);
   }
   await sleep(2500);
   atrium('input', 'api-server', 'node server.js\\r');
   atrium('input', 'api-tests', 'npm test\\r');
   atrium('input', 'docs-dev', 'npm run build\\r');
-  // merger-main 셸에도 깔끔한 머지 로그를 띄워 빈 프롬프트가 보이지 않게 한다
-  atrium('input', 'merger-main', 'clear; echo "Merging feature/oauth -> main (ff-only)..."; echo " src/auth.js          | 24 ++++++++++++++++++++++++"; echo " test/oauth.test.js   | 38 ++++++++++++++++++++++++++++++++++++++"; echo " 2 files changed, 62 insertions(+)"; echo ""; echo "ok 1 - verifyState accepts matching PKCE state"; echo "ok 2 - verifyState rejects mismatched state"; echo "pass 2 / fail 0 (48ms)"\\r');
+  // release-main 셸에도 깔끔한 로그를 띄워 빈 프롬프트가 보이지 않게 한다
+  atrium('input', 'release-main', 'clear; echo "Merging feature/oauth -> main (ff-only)..."; echo " src/auth.js          | 24 ++++++++++++++++++++++++"; echo " test/oauth.test.js   | 38 ++++++++++++++++++++++++++++++++++++++"; echo " 2 files changed, 62 insertions(+)"; echo ""; echo "ok 1 - verifyState accepts matching PKCE state"; echo "ok 2 - verifyState rejects mismatched state"; echo "pass 2 / fail 0 (48ms)"\\r');
 
   // Claude 세션들이 답을 마치길 기다린다
   for (const n of ['lead', 'ui', 'tests', 'auth']) {
@@ -278,7 +278,7 @@ function layout() {
   // web-app: 1920×1080 화면 비율에 맞춰 넉넉하고 균형 있게 배치
   if (dock) api('dock.update', { dock: dock.dockId, x: 0, y: 0, w: 1460, h: 860 });
   api('board.setNode', { session: id('auth'), x: 1560, y: 30, w: 640, h: 380 });
-  api('board.setNode', { session: id('merger-main'), x: 1560, y: 500, w: 640, h: 360 });
+  api('board.setNode', { session: id('release-main'), x: 1560, y: 500, w: 640, h: 360 });
   const memo = (b.memos || [])[0], kb = (b.kanbans || [])[0];
   if (memo) api('memo.update', { memo: memo.memoId, x: 0, y: 920, w: 420, h: 270 });
   if (kb) api('kanban.update', { kanban: kb.kanbanId, x: 460, y: 920, w: 860, h: 270 });
@@ -290,7 +290,7 @@ function layout() {
   log('배치 완료');
 }
 
-// ---------- 창 안 흉내 자료(상태·사용량·자원·세션 맵·merger) ----------
+// ---------- 창 안 흉내 자료(상태·사용량·자원·세션 맵) ----------
 function makeFakeUsage() {
   const now = Date.now();
   return {
@@ -419,10 +419,10 @@ const UNHOOK_MAP = () => {
   }
 };
 
-// 보드 위 세션 상태·사용량·CPU·merger 선을 깔끔하게 겹쳐 보이게 한다
-async function applyBoardOverlay(page, { withMerger = true } = {}) {
+// 보드 위 세션 상태·사용량·CPU를 깔끔하게 겹쳐 보이게 한다
+async function applyBoardOverlay(page) {
   const usage = makeFakeUsage();
-  await page.evaluate(([u, wm]) => {
+  await page.evaluate(([u]) => {
     const st = window.__mt.getState();
     const now = Date.now();
     const byName = new Map([...st.sessions.values()].map((s) => [s.name, s]));
@@ -440,12 +440,12 @@ async function applyBoardOverlay(page, { withMerger = true } = {}) {
       ask: { kind: 'permission', tool: 'Bash', summary: 'npm test -- --grep theme', since: now - 75000 },
     });
     const auth = patch('auth', { state: 'ready', unseen: true, modelNow: 'claude-sonnet-5-5', effortNow: 'high', branch: 'feature/oauth', lastActivityAt: now - 12000 });
-    const merger = patch('merger-main', { kind: 'claude', state: 'working', unseen: false, modelNow: 'claude-haiku-5-5', effortNow: 'low', lastActivityAt: now - 3000, turnStartedAt: now - 14000 });
+    const release = patch('release-main', { kind: 'claude', state: 'working', unseen: false, modelNow: 'claude-haiku-5-5', effortNow: 'low', lastActivityAt: now - 3000, turnStartedAt: now - 14000 });
     patch('docs-dev', { kind: 'claude', state: 'working', unseen: false, modelNow: 'claude-sonnet-5-5', lastActivityAt: now - 9000, turnStartedAt: now - 68000 });
 
     // 자원(메모리 + CPU): 기존 resources 모양을 유지해 덮어쓴다
-    const memMap = { lead: 412, ui: 468, tests: 345, auth: 388, 'merger-main': 294, 'api-server': 48, 'api-tests': 22, 'docs-dev': 310 };
-    const cpuMap = { lead: 0.4, ui: 6.2, tests: 0.2, auth: 0.3, 'merger-main': 4.1, 'api-server': 1.2, 'api-tests': 0.0, 'docs-dev': 3.5 };
+    const memMap = { lead: 412, ui: 468, tests: 345, auth: 388, 'release-main': 294, 'api-server': 48, 'api-tests': 22, 'docs-dev': 310 };
+    const cpuMap = { lead: 0.4, ui: 6.2, tests: 0.2, auth: 0.3, 'release-main': 4.1, 'api-server': 1.2, 'api-tests': 0.0, 'docs-dev': 3.5 };
     const resSess = [...st.sessions.values()].map((s) => ({
       sessionId: s.sessionId, name: s.name, memMB: memMap[s.name] ?? 64, claudeMB: memMap[s.name] ?? 64, procs: 2, cpuPct: cpuMap[s.name] ?? 0.2,
     }));
@@ -466,36 +466,8 @@ async function applyBoardOverlay(page, { withMerger = true } = {}) {
     });
     window.__mt.api.emit('usage.updated', u);
 
-    // merger 선 & 꼬리표(auth → merger-main)
-    if (wm && auth && merger) {
-      const mView = {
-        mode: 'on',
-        answers: { [auth.workspaceKey]: 'on' },
-        asks: [],
-        mergers: [{ sessionId: merger.sessionId, name: merger.name, open: true, workspace: auth.workspaceKey, target: 'main' }],
-        jobs: [{
-          unit: 'u-demo-oauth',
-          workspace: auth.workspaceKey,
-          childId: auth.sessionId,
-          child: auth.name,
-          mergerId: merger.sessionId,
-          merger: merger.name,
-          branch: 'feature/oauth',
-          target: 'main',
-          state: 'merging',
-          createdAt: now - 14000,
-        }],
-        jobsMax: 5,
-      };
-      if (!window.__mt.api.__p273mOrig) {
-        window.__mt.api.__p273mOrig = window.__mt.api.call.bind(window.__mt.api);
-      }
-      const orig = window.__mt.api.__p273mOrig;
-      window.__mt.api.call = async (m, p) => (m === 'merger.status' ? mView : orig(m, p));
-      window.__mt.api.emit('merger.updated', mView);
-    }
-    return { lead: !!lead, ui: !!ui, tests: !!tests, auth: !!auth, merger: !!merger };
-  }, [usage, withMerger]);
+    return { lead: !!lead, ui: !!ui, tests: !!tests, auth: !!auth, release: !!release };
+  }, [usage]);
   await sleep(600);
 }
 
@@ -621,7 +593,7 @@ async function shoot() {
           await clear();
           await page.evaluate(() => window.__mt.getState().fitAll(0));
           await sleep(1500);
-          await applyBoardOverlay(page, { withMerger: true });
+          await applyBoardOverlay(page);
           await rest();
           await shotCrisp('board');
         }
@@ -631,12 +603,12 @@ async function shoot() {
           await clear();
           await page.evaluate(() => window.__mt.getState().fitAll(0));
           await sleep(1000);
-          await applyBoardOverlay(page, { withMerger: true });
+          await applyBoardOverlay(page);
           await page.evaluate(() => { try { localStorage.removeItem('mt.sidebar'); } catch {} });
           if (!(await page.$('[data-role="sidebar"]'))) await page.keyboard.press('Control+Shift+E');
           await page.waitForSelector('[data-role="sidebar"]', { timeout: 10000 });
           await sleep(800);
-          await applyBoardOverlay(page, { withMerger: true });
+          await applyBoardOverlay(page);
           const platFold = await page.$('[data-sb="group"] [data-action="fold"]');
           if (platFold) await platFold.click();
           await sleep(500);
@@ -658,7 +630,7 @@ async function shoot() {
           await clear();
           const r = await rectOf(['lead', 'ui', 'tests']);
           if (r) await goRect(r, 70);
-          await applyBoardOverlay(page, { withMerger: true });
+          await applyBoardOverlay(page);
           const head = await page.evaluate(() => {
             const s = window.__mt.getState();
             const id = [...s.sessions.values()].find((x) => x.name === 'lead')?.sessionId;
@@ -708,7 +680,7 @@ async function shoot() {
         if (want('session-map')) {
           await clear();
           const shape = makeSessionMapShape();
-          await applyBoardOverlay(page, { withMerger: true }); // 위 알약(응답 필요·작업 중)을 맞춘다. HOOK_MAP보다 먼저(뒤면 api.call을 덮어 지어낸 맵이 빠진다)
+          await applyBoardOverlay(page); // 위 알약(응답 필요·작업 중)을 맞춘다. HOOK_MAP보다 먼저(뒤면 api.call을 덮어 지어낸 맵이 빠진다)
           await page.evaluate(HOOK_MAP, [shape]);
           await page.click('[data-action="mission-rail"]');
           await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 });
@@ -732,7 +704,7 @@ async function shoot() {
           await clear();
           await page.evaluate(() => window.__mt.getState().fitAll(0));
           await sleep(1000);
-          await applyBoardOverlay(page, { withMerger: true });
+          await applyBoardOverlay(page);
           await page.evaluate(() => {
             const st = window.__mt.getState();
             const now = Date.now();
@@ -779,7 +751,7 @@ async function shoot() {
           if (lane) {
             await page.evaluate((k) => window.__mt.getState().fitWorkspace(k), webKey);
             await sleep(1200);
-            await applyBoardOverlay(page, { withMerger: true });
+            await applyBoardOverlay(page);
             const chip = await page.$(`[data-role=plan-chip][data-plan="${lane.planId}"]`);
             if (chip) await chip.click();
             await page.waitForSelector('[data-role=plan-panel]', { timeout: 10000 }).catch(() => {});
@@ -798,7 +770,7 @@ async function shoot() {
       const { ctx: bctx, pg: web } = await openPairedDesktop(browser, base, { width: 1760, height: 960, dpr: 1.5, hideRtt: false, name: 'Chrome on laptop' });
       await web.evaluate(() => { const s = window.__mt.getState(); s.fitAll && s.fitAll(0); });
       await sleep(1600);
-      await applyBoardOverlay(web, { withMerger: true });
+      await applyBoardOverlay(web);
       await web.mouse.move(880, 120);
       await sleep(600);
       const inner = path.join(OUT, 'remote-inner.png');

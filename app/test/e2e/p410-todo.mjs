@@ -54,7 +54,7 @@ const show = (d) => ({ id: d.id, kind: d.kind, q: d.question, opts: d.options, w
 
 async function run() {
   log(atrium('backend', 'start').trim().slice(0, 300));
-  for (const [key, value] of [['language', 'ko'], ['todoTidyMode', MODE], ['mergerMode', 'off'], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
+  for (const [key, value] of [['language', 'ko'], ['todoTidyMode', MODE], ['sleepAfterMin', 0], ['sessionSleepAfterMin', 0]]) { try { call('settings.set', { key, value }); } catch (e) { log(`set ${key}: ${String(e.message).split('\n')[0]}`); } }
   call('workspace.open', { path: A_DIR, select: true });
   const out = {};
   for (const k of ['A', 'B', 'C', 'D']) {

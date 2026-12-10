@@ -182,7 +182,7 @@ test('P316 설정: 할 일 정리 칸이 에이전트 표에 켜지고 값 검�
   assert.equal(SETTINGS.todoTidyModel.default, 'haiku'); assert.equal(SETTINGS.todoTidyMode.default, 'on'); assert.equal(SETTINGS.todoTidyPerHour.default, 30);
   assert.deepEqual(normalizePatch({ todoTidyKind: 'codex', todoTidyPerHour: '12', todoTidyModel: 'sonnet' }), { todoTidyKind: 'codex', todoTidyPerHour: 12, todoTidyModel: 'sonnet' });
   assert.throws(() => normalizePatch({ todoTidyKind: 'pi' })); assert.throws(() => normalizePatch({ todoTidyPerHour: 601 })); assert.throws(() => normalizePatch({ todoTidyMode: 'ask' }));
-  assert.ok(HELPER_AGENTS.find((a) => a.id === 'merge').ready);
+  assert.ok(!HELPER_AGENTS.some((a) => a.id === 'merge'), '병합 봇을 걷어 merge 줄이 없다');
 });
 
 // ---------- 판의 턴 끝 흐름(Decisions.autoTurn): 진짜 저장소, 가짜 할 일 정리 ----------

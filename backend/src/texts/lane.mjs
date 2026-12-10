@@ -76,7 +76,7 @@ export const TEXTS = {
     evBlank: ({ path }) => '근거 파일이 비었다(빈칸뿐): ' + path,
     evCopy: ({ error }) => '근거 파일을 .atrium/records로 복사하지 못해 찍지 않았다: ' + error,
     guideReadFail: ({ error }) => '(레인 안내 파일을 읽지 못했다: ' + error + ')',
-    'card.orphan': ({ lane, who, open, held }) => '레인 ' + lane + ': 관리자 세션이 닫혔습니다(' + who + '). 열린 항목 ' + open + '개.' + (held ? ' merger가 붙잡은 병합 ' + held + '개가 결정을 기다립니다.' : '') + ' 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.',
+    'card.orphan': ({ lane, who, open }) => '레인 ' + lane + ': 관리자 세션이 닫혔습니다(' + who + '). 열린 항목 ' + open + '개. 레인을 열어 관리자를 다시 정하거나 레인을 멈춥니다.',
     'card.cap': ({ lane, who, open, cap }) => '레인 ' + lane + ': 깨우기 상한에 닿았습니다. 보드가 사람 입력 없이 관리자(' + who + ')를 ' + cap + '번 연속 깨웠습니다. 열린 항목 ' + open + '개',
     'card.stall': ({ lane, who, open, idle }) => '레인 ' + lane + ': ' + (idle ? idle + '분째 ' : '') + '진행 없이 멈췄습니다. 관리자(' + who + ')를 한 번 재촉했지만 바뀐 것이 없습니다. 열린 항목 ' + open + '개',
   },

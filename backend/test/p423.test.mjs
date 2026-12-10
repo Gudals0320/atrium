@@ -181,7 +181,7 @@ test('P423 분류에서 찾은 새는 글: OMO 거절·경고·브랜치 줄·�
   const probe = { isRepo: true, isWorktree: false, branch: 'dev' };
   assert.match(omoMainWarning({ kind: 'omo', probe }), /^경고: omo 하위가 주 체크아웃\(dev\)에서 뜬다/);
   noHangul(omoMainWarning({ kind: 'omo', probe: { ...probe, branch: null }, lang: 'en' }), 'omoMainWarning en');
-  assert.equal(omoBranchNote({ kind: 'omo', branch: 'worktree-x' }), '브랜치 worktree-x는 그 하위가 done으로 닫을 때까지 OMO가 쓴다(파동 워크트리를 이 브랜치에 합친다). 그동안 이 브랜치에 커밋하거나 병합하지 않는다. 닫으면 보드가 merger(꺼져 있으면 너)에게 병합을 맡긴다.');
+  assert.equal(omoBranchNote({ kind: 'omo', branch: 'worktree-x' }), '브랜치 worktree-x는 그 하위가 done으로 닫을 때까지 OMO가 쓴다(파동 워크트리를 이 브랜치에 합친다). 그동안 이 브랜치에 커밋하거나 병합하지 않는다. 닫으면 네가 이 브랜치를 착지한다(커밋, git merge <대상>, 시험, atrium land).'); // 병합 봇을 걷어 merger에게 맡김 → 스스로 착지
   noHangul(omoBranchNote({ kind: 'omo', branch: 'worktree-x', name: 'w1', lang: 'en' }), 'omoBranchNote en');
   const ask = { kind: 'question', deadline: Date.UTC(2026, 11, 1), questions: [{ question: 'Pick one', options: ['a (recommended)', 'b', 'c', 'd', 'e', 'f', 'g'] }, { question: 'x' }] };
   assert.match(askDetailText(ask), /^질문: Pick one; 보기: .* 외 1개; 추천: a \(recommended\); 마감: 2026-12-01T00:00:00.000Z; 질문 2개 중 첫째$/);

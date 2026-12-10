@@ -19,8 +19,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from './api.js';
 import { shownRole } from './lib/roles.js'; // P141(#17)
 import { useStore, getState, selectWorkspace, selectGroup, toast, goWhenOpen, openDialog, setRenaming } from './store.js';
-import { askMerge, openDiscard } from './QuickWorktree.jsx'; // P321: 병합 맡기기, P325: 워크트리 치우기
-import { canAskMerge, mergerIdsOf } from './lib/quick-worktree.js';
+import { askMerge, openDiscard } from './QuickWorktree.jsx'; // P321: 착지 맡기기, P325: 워크트리 치우기
+import { canAskMerge } from './lib/quick-worktree.js';
 import { ago, askLine, STATE_LABEL } from './lib/labels.js';
 import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { archiveRows, SECTION_STEP, bindingText } from './lib/sidebar.js';
@@ -32,7 +32,6 @@ import { RenameInput, useRenaming } from './Rename.jsx'; // P66: 세션 줄 메�
 import { addressOf, renamed } from './lib/session-name.js';
 import { canReopen } from './lib/user-close.js'; // P125: 끝난 세션 다시 열기
 import { reviveOf, ForkSdkButton } from './Revive.jsx'; // P360: 다시 열기(보관함 포함)와 SDK로 갈라 열기
-import { MergerTag } from './Merger.jsx'; // P268: merger 세션 꼬리표
 
 const KEY = 'mt.sidebar';
 function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } }
@@ -289,7 +288,6 @@ const SessionRow = memo(function SessionRow({ r, now, cur, here, busy: rowBusy }
       <span className="mt-sb2-line">
         <span className={`mt-sb2-dot st-${s.state}`} data-state={s.state} />
         <b className="mt-sb2-name">{s.name}</b>
-        <MergerTag s={s} className="mt-sb2-role mt-merger-tag" />
         {r.wsName && <span className="mt-sb2-pinws" title={r.wsName}>{r.wsName}</span>}{/* P265: 접힌 그룹에 워크스페이스가 여럿이면 어느 워크스페이스의 세션인지 */}
         {s.branch && s.branch.role && <span className="mt-sb2-role">{shownRole(s.branch.role)}</span>}
         {k !== 'claude' && <span className="mt-sb2-kind">{kindText(k)}</span>}
@@ -486,8 +484,8 @@ function SideMenu() {
       {item('menu-rename-session', t('rename.menu'), () => setRenaming(s.sessionId, 'sidebar'))}
       {item('menu-go-session', t('rename.goNode'), () => { const st = getState(); if (st.navigateTo) st.navigateTo(s.sessionId, { viewOnly: true }); })}
       {canReopen(s) && item('menu-reopen-session', t('userClose.reopen'), () => reopenSession(s), { disabled: side.busy.has(s.sessionId) })}
-      {canAskMerge(s, mergerIdsOf(getState().merger)) && item('menu-merge-ask', t('quickWt.mergeAsk'), () => askMerge(s))}{/* P321 */}
-      {canAskMerge(s, mergerIdsOf(getState().merger)) && item('menu-wt-discard', t('wtDiscard.menu'), () => openDiscard(s), { danger: true })}{/* P325 */}
+      {canAskMerge(s) && item('menu-merge-ask', t('quickWt.landAsk'), () => askMerge(s))}{/* P321 */}
+      {canAskMerge(s) && item('menu-wt-discard', t('wtDiscard.menu'), () => openDiscard(s), { danger: true })}{/* P325 */}
     </>;
   } else if (menu.type === 'ws') {
     const w = workspaces.find((x) => x.key === menu.key);

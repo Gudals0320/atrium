@@ -5,8 +5,8 @@
 // - git 밖 데이터(데이터셋 등)는 원격 워크트리 안에 심볼릭 링크로 건다(예 data → /mnt/desk/<저장소>/data, SMB 읽기 전용 마운트). 링크 자리가 git이 추적하지 않고(.gitignore에 걸리고)
 //   비어 있을 때만 만든다. 그렇지 않으면 만들지 않고 까닭을 띄우기 응답에 적는다
 // - 원격 git 사용자 이름·메일은 이 PC 저장소 설정 값을 그 클론의 로컬 설정에만 쓴다(값은 표준 입력으로 보낸다. 코드·시험·커밋에 실제 값이 없다)
-// - 결과 브랜치는 이 PC 저장소의 착지 워크트리(다른 하네스 --worktree 하위와 같은 자리 childWtDir)로 받아, merger가 지금 길(병합·시험·워크트리 지우기)을 그대로 쓴다.
-//   merger가 합친 것을 판이 확인한 뒤에만 원격 워크트리·브랜치·임시 ref를 지운다
+// - 결과 브랜치는 이 PC 저장소의 착지 워크트리(다른 하네스 --worktree 하위와 같은 자리 childWtDir)로 받아, 부모가 atrium land <워커>로 착지한다(착지 뒤 판이 워크트리를 지운다).
+//   착지를 판이 확인한 뒤에만 원격 워크트리·브랜치·임시 ref를 지운다
 // - 원격 세션의 done --record·--brief 파일은 판이 ssh로 읽어 온다. 원격에서 실제 경로(readlink -f)가 세션 폴더 안의 보통 파일일 때만(링크로 ~/.ssh 등을 끌어오지 못하게)
 import { execFile } from 'node:child_process';
 import path from 'node:path';
@@ -226,7 +226,7 @@ export function parseWt(out) {
   }
   return list;
 }
-// 이 PC 쪽 임시 ref를 지운다(merger가 착지 워크트리와 브랜치를 지운 뒤)
+// 이 PC 쪽 임시 ref를 지운다(판이 착지 워크트리와 브랜치를 지운 뒤)
 export async function dropFetchedRef({ root, machine, name, git = gitLocal }) {
   return (await git(['-C', root, 'update-ref', '-d', fetchedRef(machine, name)])).ok;
 }

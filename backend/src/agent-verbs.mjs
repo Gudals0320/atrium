@@ -476,7 +476,7 @@ export class AgentVerbs {
     const st = s ? s.state : 'closed';
     // P180: 기다리는 동안 받은 done 값(이 기다림이 가져갔다), 없으면 앞서 가져온 값
     const got = waiter && waiter.got ? waiter.got : null;
-    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false, ...(got.merge ? { merge: got.merge } : {}) } : prior || null; // P441: merge = 보고는 merger가 받아 합치기 대기열(합친 것이 아니다)
+    const unit = got ? { ...this.units().view(b.store.getTry(got.tryId)), claimedBy: 'wait', alreadyDelivered: false } : prior || null;
     const also = status !== 'aborted' ? this.takeWaitReply(caller, waiter) : []; // P441
     const answer = got ? { text: clip(got.text, ANSWER_MAX), clipped: got.text.length > ANSWER_MAX, source: 'done', at: Date.now() } : ['done', 'idle', 'error', 'sleeping', 'unconfirmed'].includes(status) ? this.answerOf(t) : null;
     const out = { status, state: st, ms, answer, unit, ask: status === 'waiting' && s && s.ask ? { ...askOut(s.ask), ...(s.askRoute && s.askRoute.parentId === caller.sessionId ? { answer: tb(this.langOf(caller), 'avAnswerCmd', { name: t.name }) } : {}) } : null, // P384: 질문 창은 부모가 답한다

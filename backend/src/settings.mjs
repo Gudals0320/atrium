@@ -86,19 +86,9 @@ export const SETTINGS = {
   todoTidyEffort: { type: 'choice', default: 'low', options: EFFORTS, label: L('todoTidyEffort') },
   todoTidyPerHour: { type: 'number', default: 30, min: 0, max: 600, label: L('todoTidyPerHour') },
   // P338: 봇이 쓰는 런처(설정 › 런처의 ID). 비면 옛 키(종류·모델·노력)를 그대로 쓴다. 고르면 하네스·모델·노력이 런처를 따르고, 봇의 모델·노력 키가 비어 있지 않으면 그 값이 덮어쓴다(resolveBotSettings)
-  mergerLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: H('mergerLauncher'), label: L('mergerLauncher') },
   todoTidyLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: H('todoTidyLauncher'), label: L('todoTidyLauncher') },
   missionStyle: { type: 'choice', default: 'territories', options: ['territories', 'classic'], label: L('missionStyle') },
-  // P267: 합치기 merger(merger.mjs). 브랜치(워크트리)에서 일한 하위가 atrium done ok로 닫으면 판이 그 합치기를 부모 대신 merger 세션에게 맡긴다.
-  //   on: 맡긴다, ask(기본): 워크스페이스마다 처음 한 번 사람에게 판 카드로 묻고 답을 기억한다(답이 올 때까지 지금처럼 부모에게), off: 지금처럼 부모에게
-  mergerMode: { type: 'choice', default: 'ask', options: ['on', 'ask', 'off'], label: L('mergerMode') },
-  // merger의 종류·모델·노력. P275: 그 종류가 설치돼 있지 않으면 설치된 Claude Code(claude-sonnet-5-5, medium), 없으면 Codex(기본 모델, medium). 둘 다 없으면 띄우지 않는다(merger.mjs pickMergerSpawn)
-  mergerKind: { type: 'string', default: 'claude', max: 40, pattern: /^[a-z][a-z0-9_-]{0,39}$/, hint: H('mergerKind'), label: L('mergerKind') },
-  mergerModel: { type: 'string', default: 'claude-sonnet-5-5', max: 80, pattern: /^([A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79})?$/, hint: H('mergerModel'), label: L('mergerModel') },
-  mergerEffort: { type: 'choice', default: 'medium', options: EFFORTS, label: L('mergerEffort') },
-  // P287: merger의 승인 방식. 빈 값·inherit는 그 합치기를 맡긴 부모의 방식(전과 같음). 목록은 세션 띄우기 창의 승인 방식(PERMISSION_MODES).
-  //   고른 종류가 받지 않는 값이면 부모 따름으로 되돌린다(merger.mjs mergerPermissionOf)
-  mergerPermission: { type: 'choice', default: '', options: ['', 'inherit', ...PERMISSION_MODES], label: L('mergerPermission') },
+  // 2026-12-10: 병합 봇(merger) 칸(mergerMode·mergerKind·mergerModel·mergerEffort·mergerLauncher·mergerPermission)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   // P341: 자원 감시(resource-guard.mjs). 판이 띄운 세션의 우선순위 낮추기(자동, 되돌릴 수 있음)와 폭주 감지(배지·할 일 카드)와 그 기준값.
   //   P392: CPU 기준 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   guardLowerPriority: { type: 'boolean', default: true, label: L('guardLowerPriority') },
@@ -114,7 +104,6 @@ export const SETTINGS = {
 //   새 보조 에이전트: SETTINGS에 키 묶음 + 여기 한 줄 + 창 사전 묶음(name·desc·…Hint) + (있으면) 창의 그만의 칸(Agents.jsx AGENT_EXTRAS).
 export const AGENT_FIELDS = ['mode', 'launcher', 'kind', 'model', 'effort', 'permission']; // P338: launcher(봇이 쓰는 런처 ID)
 export const HELPER_AGENTS = [
-  { id: 'merge', dict: 'merger', keys: { mode: 'mergerMode', launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', permission: 'mergerPermission' }, ready: true },
   { id: 'todoTidy', dict: 'todoTidy', keys: { mode: 'todoTidyMode', launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort' }, ready: true }, // P316: 할 일 정리(자동 할 일 카드 후보를 작은 모델로 걸러 냄). 시간당 상한은 창의 그만의 칸
 ];
 export function agentsTable() {
@@ -127,10 +116,9 @@ export function agentsTable() {
   }));
 }
 
-// P338: 봇 설정 풀기(판이 merger·할 일 정리를 띄울 때). 봇의 런처 ID가 있고 그 런처가 있으며 봇이 받는 하네스면 종류 = 런처의 하네스,
+// P338: 봇 설정 풀기(판이 할 일 정리를 띄울 때). 봇의 런처 ID가 있고 그 런처가 있으며 봇이 받는 하네스면 종류 = 런처의 하네스,
 //   모델·노력 = 봇 키 값(덮어쓰기)이 있으면 그것, 없으면 런처의 값. 런처가 없어졌거나 ID가 비면 옛 키 그대로(옮기기 걱정 없음). find(id) → 런처 | null
 export const BOT_LAUNCHER_KEYS = [
-  { launcher: 'mergerLauncher', kind: 'mergerKind', model: 'mergerModel', effort: 'mergerEffort', allowed: null },
   { launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort', allowed: ['claude', 'codex'] },
 ];
 export function resolveBotSettings(set, find) {

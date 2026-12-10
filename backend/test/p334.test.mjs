@@ -1,4 +1,4 @@
-// P334 단위 시험: 일 기록(atrium done --record), 알림 줄(done 글·merger 정리), 안내문 한 줄과 새 안내 알림, 문서 점검(허락 밖 꼬리, 손으로 둔 docs.json이면 켜짐).
+// P334 단위 시험: 일 기록(atrium done --record), 알림 줄(done 글. 2026-12-10: merger 정리 알림은 병합 봇과 함께 걷었다), 안내문 한 줄과 새 안내 알림, 문서 점검(허락 밖 꼬리, 손으로 둔 docs.json이면 켜짐).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ import { newRuntime } from '../src/state.mjs';
 import { workspaceOf } from '../src/git.mjs';
 import { WorkUnits, unitHeader, RECORD_TAIL } from '../src/work-units.mjs';
 import { secretName, recordFolder, mainCheckoutOf, checkRecordFiles, copyRecords, recordLines, readRecord, RECORD_LINES_MAX, RECORD_FILES_MAX } from '../src/records.mjs';
-import { summaryLine, mergeSummaryText } from '../src/merger.mjs';
 import { BOARD_SYSTEM_PROMPT, RECORD_RULE } from '../src/launch.mjs';
 import { limitOf } from './text-limits.mjs'; // P387: 글 크기 상한의 한 원본(npm run check:skill도 같은 값)
 import { HARNESS_PROMPT } from '../src/harness.mjs';
@@ -133,16 +132,6 @@ test('P334 done --record: 거절이면 닫지 않음, 받으면 복사·일 기�
   assert.deepEqual(items.items[0].records.files, ['audit-report.md']);
   // git status에 안 보인다(K1: records/는 .atrium/.gitignore로 git 밖. 보이는 것은 추적할 .gitignore뿐)
   assert.ok(!git(root, 'status', '--porcelain', '--untracked-files=all').includes('.atrium/records'));
-});
-
-test('P334 merger 정리 줄에 기록', () => { // P421: 옛 한국어 글은 lang ko(영어는 p421)
-  const u = { status: 'done', spec: '', meta: { child: 'w1', merged: { hash: 'abcdef1234', text: 'merged' }, target: 'dev' }, records: { dir: 'C:/r/.atrium/records/w1-u1', files: [{ name: 'a.md' }] } };
-  assert.ok(summaryLine(u, 'ko').includes('기록 C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u, 'ko'));
-  const two = { ...u, records: { ...u.records, files: [{ name: 'a.md' }, { name: 'b.md' }] } };
-  assert.ok(summaryLine(two, 'ko').includes('(2개)'));
-  assert.ok(!summaryLine({ ...u, records: null }, 'ko').includes('기록'));
-  assert.ok(mergeSummaryText({ merger: 'm', units: [u], lang: 'ko' }).includes('기록 '));
-  assert.ok(summaryLine(u).includes('record C:/r/.atrium/records/w1-u1/a.md'), summaryLine(u));
 });
 
 test('P334 안내문 한 줄: 판 안내·하네스 안내·일 머리·스킬·계약', () => {

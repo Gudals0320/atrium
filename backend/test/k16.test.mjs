@@ -2,7 +2,7 @@
 // - done ok는 착지 전이면 거절, atrium land 뒤면 닫고 보관하고 워크트리·브랜치를 지운다(부모에게 착지함 줄, 레인 병합됨)
 // - 두 워커가 차례로 착지: 둘째는 대상이 앞서 가 거절, 다시 합쳐 착지
 // - --review 일: done ok가 착지 대기로 부모에게, 부모가 atrium land <워커>
-// - merge.json land merger면 옛 병합 봇 길, 새 칸 읽기와 옛 판 호환
+// - 2026-12-10 병합 봇을 걷음: merge.json land merger·병합 봇 칸은 무시하고(판 로그 한 줄) 착지로, 옛 판 호환
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ const tmp = (p = 'mtask-k16-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const G = (dir, ...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...a], { encoding: 'utf8', windowsHide: true }).trim();
 const m = (f) => import(new URL(f, NEW_SRC).href);
-const [st, sta, gi, dq, br, MG] = await Promise.all([m('store.mjs'), m('state.mjs'), m('git.mjs'), m('delivery.mjs'), m('branch.mjs'), m('merger.mjs')]);
+const [st, sta, gi, dq, br, MG] = await Promise.all([m('store.mjs'), m('state.mjs'), m('git.mjs'), m('delivery.mjs'), m('branch.mjs'), m('land-plan.mjs')]);
 const M = { Store: st.Store, newRuntime: sta.newRuntime, applyHook: sta.applyHook, applyTermStatus: sta.applyTermStatus, deriveState: sta.deriveState, workspaceOf: gi.workspaceOf, DeliveryQueue: dq.DeliveryQueue, Branch: br.Branch };
 
 function repo({ merge = null } = {}) {
@@ -45,18 +45,18 @@ const slashP = (p) => path.resolve(p).split(path.sep).join('/');
 
 // ---------- 가짜 판 ----------
 // bot(cu, s, text) → { result, text, to?, records? } | null(닫지 않음): 검증 봇이 확인 일을 받으면 하는 일. merge: 병합 봇이 합칠 때 진짜 git merge
-async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', language: 'ko' }, // P421: 옛 한국어 글(7f5e33e4 바이트 비교 포함)은 한국어 판
+async function board({ m = M, dir = repo(), settings = { language: 'ko' }, // P421: 옛 한국어 글(7f5e33e4 바이트 비교 포함)은 한국어 판
    spawnFail = null, kinds = null, realOrder = false, store: store0 = null } = {}) {
   const store = store0 || new m.Store(path.join(tmp('mtask-k16db-'), 'board.db'));
   const ws = await m.workspaceOf(dir);
   try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-k16test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
-  const events = [];
+  const events = []; const logs = [];
   const adapter = Object.assign(new EventEmitter(), { backend: 'hc', connected: true, readScreen: async () => '', agentKinds: async () => kinds || [{ kind: 'claude' }, { kind: 'codex' }] });
   const b = {
     features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), spawned: [], killed: [], slept: [], events,
-    api: { broadcast: (e, v) => events.push([e, v]) }, log: () => {}, requireTerminal: () => {}, adapter,
+    api: { broadcast: (e, v) => events.push([e, v]) }, log: (...a) => logs.push(a.join(' ')), requireTerminal: () => {}, adapter,
     hooked: (s) => s.rt.hooked !== false,
     summary: (s) => { const d = m.deriveState(s.rt); return { state: s.rt.sleep ? 'sleeping' : s.rt.exit ? 'exited' : d.state, ask: d.ask || null, error: d.error || null, ...(s.rt.exit ? { exit: s.rt.exit } : {}) }; },
     ensureLink(from, to, patch = {}) {
@@ -93,7 +93,7 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', langu
     });
     b.queue.start();
   };
-  const opts = { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { settings: () => settings, sleepDelayMs: 10, land: { cleanDelayMs: 50, closeDelayMs: 20 } } };
+  const opts = { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, land: { cleanDelayMs: 50, closeDelayMs: 20 } };
   if (realOrder) { b.branch = new m.Branch(b, opts); mkQueue(); } // 판(backend.mjs)의 차례: Branch(곧 Checker) → 대기열
   else { mkQueue(); b.branch = new m.Branch(b, opts); }
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
@@ -122,20 +122,10 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', langu
     return s;
   };
   const U = () => b.branch.units;
-  // merger 행동: 병합 일을 받으면 acts.merger(u, x, t) → [result, text, to?]. 기본은 진짜 git merge
-  const acts = { merger: async (u) => { G(dir, 'merge', '--no-ff', '-q', '-m', 'merge ' + u.meta.branch, u.meta.branch); return ['ok', '합침 ' + G(dir, 'rev-parse', 'HEAD')]; } };
-  b.onSpawn = (s) => {
-    if (s.name.startsWith('merger')) s.onText = async (t, x) => {
-      const mm = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!mm) return;
-      const u = store.getUnit(mm[1]); x.jobs = x.jobs || []; x.jobs.push(t);
-      const r = await acts.merger(u, x, t); if (!r) return;
-      x.mergeOut = x.mergeOut || []; try { x.mergeOut.push(await U().doneVerb(x, { result: r[0], text: r[1], ...(r[2] ? { to: r[2] } : {}) })); } catch (e) { x.err = e; }
-    };
-  };
+  const acts = {};
   // 워커: 일 머리를 받으면 done ok(fix: 고칠 것 일이면 커밋하고 닫는다)
   const worker = (name, wt, { parent, text = null, fix = null, ...extra } = {}) => add(name, { cwd: wt, parentSessionId: parent.sessionId, ...extra, onText: async (t, s) => {
     if (!t.includes('맡긴 일 u')) return;
-    if (t.includes('merger가 고칠 것을 보냈다')) { s.fixes = (s.fixes || 0) + 1; if (fix) await fix(t, s); else commit(wt, name + '-fix' + s.fixes + '.txt', 'fix\n'); }
     if (s.noDone) return;
     s.dones = s.dones || []; s.dones.push(await U().doneVerb(s, { result: 'ok', text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과; 사용자가 얻는 것 한 줄' }));
   } });
@@ -149,9 +139,8 @@ async function board({ m = M, dir = repo(), settings = { mergerMode: 'on', langu
   const units = (origin) => store.db.prepare('SELECT * FROM work_units' + (origin ? ' WHERE origin = ?' : '') + ' ORDER BY created_at').all(...(origin ? [origin] : [])).map((r) => store.getUnit(r.id));
   const workLog = (planId) => store.planLog(planId, { limit: 200 }).filter((l) => l.op === 'work').reverse().map((l) => l.summary);
   const evs = (kind) => store.db.prepare('SELECT * FROM events WHERE kind = ? ORDER BY id').all(kind).map((e) => ({ ...e, data: JSON.parse(e.data || 'null') }));
-  const merger = () => [...b.sessions.values()].find((s) => s.name.startsWith('merger'));
   const stop = async () => { b.stopped = true; b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); if (b.laneDrive) b.laneDrive.stop(); await tick(200); if (!store0) store.close(); };
-  return { b, m, dir, ws, store, add, worker, plan, lane, toS, units, workLog, evs, merger, acts, U, stop, settings, mkQueue };
+  return { b, m, dir, ws, store, add, worker, plan, lane, toS, units, workLog, evs, acts, U, logs, stop, settings, mkQueue };
 }
 
 // 워커 세션의 atrium land(CLI와 같은 차례: 판에 계획을 묻고 → 이 셸의 git → 판에 알림). name이면 부모가 그 하위를 착지
@@ -187,7 +176,7 @@ test('k16 done ok before land is refused and the task stays open; after atrium l
     await assign(x, lead, w);
     await until(() => w.texts.length === 1 && x.store.openTryOf(w.sessionId));
     assert.match(w.texts[0], /스스로 착지한다: 커밋, `git merge dev`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
-    assert.doesNotMatch(w.texts[0], /병합을 merger에게/);
+    assert.doesNotMatch(w.texts[0], /merger/);
     const e = await x.U().doneVerb(w, { result: 'ok', text: 'w1 끝냄' }).catch((e) => e);
     assert.equal(e.code, 'not_landed', String(e && e.message));
     assert.match(e.message, /아직 착지하지 않았다: 브랜치 worktree-w1가 dev보다 커밋 1개 앞서/);
@@ -303,32 +292,40 @@ test('k16 cleanup keeps a dirty worktree and an unmerged branch', async () => {
   } finally { await x.stop(); }
 });
 
-test('k16 land merger repos keep the merge bot path; land is refused there', async () => {
-  const x = await setup({ repo: { merge: { land: 'merger' } } });
-  const { lead } = x; const { w } = x.ws.w1;
+test('k16 2026-12-10 land merger·병합 봇 칸은 막지 않고 무시한다(판 로그 한 줄): 워커는 그대로 스스로 착지한다', async () => {
+  const x = await setup({ repo: { merge: { target: 'dev', land: 'merger', review: true, model: 'claude-sonnet-5-5', guide: '.atrium/log/merger.md' } } });
+  const { lead } = x; const { w, wt } = x.ws.w1;
   try {
     await assign(x, lead, w); await until(() => x.store.openTryOf(w.sessionId));
-    const e = await x.b.lander.verb(w, { action: 'plan' }).catch((e) => e);
-    assert.equal(e.code, 'merger_mode'); assert.match(e.message, /land: merger/);
+    assert.doesNotMatch(w.texts[0], /merger/);
+    const e = await x.U().doneVerb(w, { result: 'ok', text: 'w1' }).catch((e) => e);
+    assert.equal(e.code, 'not_landed', '착지 전 done ok는 land self처럼 거절');
+    const r = await land(x, w);
+    assert.equal(r.git.ok, true, JSON.stringify(r.git));
+    assert.equal(G(x.dir, 'rev-parse', 'dev'), G(wt, 'rev-parse', 'HEAD'));
     const out = await x.U().doneVerb(w, { result: 'ok', text: 'w1' });
-    assert.equal(out.claimedBy, 'merger');
-    assert.equal(x.units('merge').length, 1);
+    assert.equal(out.land, 'landed'); assert.notEqual(out.claimedBy, 'merger');
+    assert.equal(x.units('merge').length, 0, '합치기 일을 만들지 않는다');
+    const lines = x.logs.filter((l) => /ignored removed merge-bot fields/.test(l));
+    assert.equal(lines.length, 1, '판 로그 한 줄(여러 번 읽어도 한 번): ' + JSON.stringify(x.logs));
+    assert.match(lines[0], /land:merger/); assert.match(lines[0], /review/); assert.match(lines[0], /model/);
+    assert.equal(x.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n, 0, '사람 카드는 없다');
   } finally { await x.stop(); }
 });
 
-test('k16 merge.json land: read, default self, bad value is a problem line, writer drops the default', async () => {
-  const d = repo({ merge: { land: 'merger' } });
-  assert.equal(MG.readMergeConfig(d).config.land, 'merger');
-  assert.equal(MG.readMergeConfig(repo()).config.land, 'self');
-  const bad = repo({ merge: { land: 'bot' } });
-  const r = MG.readMergeConfig(bad, { lang: 'en' });
-  assert.equal(r.config.land, 'self'); assert.deepEqual(r.problems, ['land must be self or merger: "bot"']);
-  const bots = await m('bots.mjs');
-  assert.deepEqual(bots.mergeConfigJson({ ...MG.readMergeConfig(d).config, land: 'self' }), {});
-  assert.deepEqual(bots.mergeConfigJson({ ...MG.readMergeConfig(d).config }), { land: 'merger' });
-  assert.equal(bots.writeMergeConfig(d, { land: 'self' }).config.land, 'self');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(d, '.atrium', 'merge.json'), 'utf8')).land, undefined);
-  assert.throws(() => bots.patchMergeConfig({}, { land: 'x' }), /land는/);
+test('k16 merge.json: target·push·land만 읽는다. land merger·병합 봇 칸은 ignored, 모르는 칸·잘못된 land는 문제 줄', () => {
+  const d = repo({ merge: { target: 'dev', push: true, land: 'merger', where: 'worktree', guide: 'g.md', review: true, model: 'm', effort: 'xhigh' } });
+  const r = MG.readMergeConfig(d, { lang: 'en' });
+  assert.deepEqual(r.config, { target: 'dev', push: true });
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.ignored.sort(), ['effort', 'guide', 'land:merger', 'model', 'review', 'where']);
+  assert.deepEqual(MG.readMergeConfig(repo({ merge: { target: 'dev', push: true, land: 'self' } })).ignored, []);
+  assert.deepEqual(MG.readMergeConfig(repo()).config, { target: null, push: false });
+  const bad = MG.readMergeConfig(repo({ merge: { land: 'bot', extra: 1 } }), { lang: 'en' });
+  assert.deepEqual(bad.problems, ['unknown field: extra', 'land must be self: "bot"']);
+  // 이 저장소의 merge.json은 세 칸뿐이다(옛 판이 merger로 가지 않게 land self는 남긴다)
+  const own = JSON.parse(fs.readFileSync(path.resolve(HERE, '..', '..', '.atrium', 'merge.json'), 'utf8'));
+  assert.deepEqual(Object.keys(own).sort(), ['land', 'push', 'target']); assert.equal(own.land, 'self');
 });
 
 test('k16 an older board (v0.3.0) reads the new land field as one problem line and keeps the other fields', async (t) => {

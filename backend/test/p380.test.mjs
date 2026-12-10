@@ -263,8 +263,8 @@ test('P380 prompt --raw: 붙잡아 둔 일(받는 세션에 다른 위 세션의
 });
 
 test('P380 CLI: atrium prompt --raw가 raw를 넘기고, 계약 13·help에 --raw와 슬래시 명령 까닭', async () => {
-  assert.equal(CONTRACT_VERSION, 18); // P440: cancel로 17.
-  assert.equal(contractJson().contract, 18);
+  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17.
+  assert.equal(contractJson().contract, 19);
   const p = VERBS.find((v) => v.name === 'prompt');
   assert.ok(p.args.includes('[--raw]')); assert.match(p.does, /슬래시 명령/); assert.match(p.does, /맨 앞/); assert.match(p.does, /atrium item으로 안다/);
   assert.match(shortHelp(), /--raw/);

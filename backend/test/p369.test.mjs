@@ -1,6 +1,6 @@
 // P369 단위 시험: 같은 일이 받는 세션에 거듭 들어가지 않는다. 붙잡아 둔 일을 넣을 때 그 전달의 방송이 pump를 다시 불러 시도·머리 전달이 수백 개 생기던 것(재현),
 //   스티어링이 대기열의 같은 일 머리 전달을 붙잡기, 끝난 일의 머리 전달 거르기, done 하나 → 합치기 일 하나(같은 하위·같은 끝 커밋), 세션 닫힘 → 보낸 세션마다 잃음 알림 하나.
-// 진짜 저장소·전달 대기열·Branch·merger와 진짜 git(p267의 틀). 대기열의 delivery 이벤트가 받는 세션을 다시 방송하는 것까지 판과 같다. SDK 쪽은 진짜 SdkHost와 가짜 claude -p(p363 fixture)
+// 진짜 저장소·전달 대기열·Branch와 진짜 git(옛 p267의 틀). 대기열의 delivery 이벤트가 받는 세션을 다시 방송하는 것까지 판과 같다. SDK 쪽은 진짜 SdkHost와 가짜 claude -p(p363 fixture)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,7 +45,7 @@ function worktree(dir, name, { commit = true, file = name + '.txt', text = name 
 }
 
 // ---------- 가짜 판(p180 시험의 틀 + 잠재우기·끄기·띄우기) ----------
-async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spawnFail = false } = {}) {
+async function board({ dir = repo(), settings = {}, spawnFail = false } = {}) {
   const store = new Store(path.join(tmp('mtask-p369db-'), 'board.db'));
   const ws = await workspaceOf(dir);
   try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
@@ -96,7 +96,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   });
   b.queue.start();
   b.sdk = new SdkHost(b, { idleMs: 60000, command: [process.execPath, FAKE] });
-  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, lostBatchMs: 150, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, merger: { landDefault: 'merger', settings: () => settings, sleepDelayMs: 10, ...(jobs ? { jobs } : {}) } });
+  b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, noticeBatchMs: 20, lostBatchMs: 150, verbs: { pollMs: 15, settleMs: 800, turnGraceMs: 300, answerGraceMs: 200 }, land: { cleanDelayMs: 50, closeDelayMs: 20 } });
   // 진짜 백엔드처럼(backend.mjs queue 'delivery'): 끝난 전달은 Branch에, 그리고 받는 세션을 다시 방송한다(이 방송이 그 자리에서 onSession → pump를 부른다)
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); const s = b.sessions.get(d.sessionId); if (s && d.status === 'queued' && d.reason === 'sleeping') b.sleeper.wakeFor(s, 'delivery').catch(() => {}); if (s) b.broadcastSession(s); });
   const add = (name, { kind = 'claude', hooked = kind === 'claude', workMs = 40, onText = null, cwd = dir, ...extra } = {}) => {
@@ -123,10 +123,8 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
     b.broadcastSession(s);
     return s;
   };
-  const M = () => b.branch.merger;
   const U = () => b.branch.units;
   const worker = (name, wt, { parent, result = 'ok', text = null, kind = 'claude' } = {}) => add(name, { cwd: wt, kind, parentSessionId: parent.sessionId, onText: async (t, s) => { if (t.includes('맡긴 일 u')) s.doneOut = await U().doneVerb(s, { result, text: text || name + ': 브랜치 worktree-' + name + ' 끝냄; 시험 통과' }); } });
-  const mergerAct = (act) => { b.onSpawn = (s) => { s.onText = async (t, x) => { const m = /합치는 일 (u[0-9a-f]+)/.exec(t); if (!m) return; const u = b.store.getUnit(m[1]); const [r, txt] = await act(u, x); x.mergeOut = x.mergeOut || []; x.mergeOut.push(await U().doneVerb(x, { result: r, text: txt })); }; }; };
   // P290: 병합 정리 알림(merger가 닫힐 때)은 따로 본다(sumS)
   const isSum = (d) => /^\[Atrium\] 병합 정리: /.test(d.text);
   const toS = (s) => store.db.prepare('SELECT * FROM deliveries WHERE session_id = ?').all(s.sessionId).filter((d) => !isSum(d));
@@ -134,7 +132,7 @@ async function board({ dir = repo(), settings = { mergerMode: 'on' }, jobs, spaw
   const stop = async () => { b.stopped = true; await b.sdk.stopAll(); b.queue.stop(); b.branch.notices.stop(); U().stops.stop(); await tick(200); store.close(); };
   const busy = (s) => { applyHook(s.rt, { hook_event_name: 'UserPromptSubmit', prompt: '사람의 일' }); applyTermStatus(s.rt, 'working'); b.broadcastSession(s); };
   const rest = (s) => { applyHook(s.rt, { hook_event_name: 'Stop', last_assistant_message: '끝' }); applyTermStatus(s.rt, 'idle'); b.broadcastSession(s); };
-  return { b, dir, ws, add, worker, mergerAct, M, U, toS, sumS, stop, events, busy, rest };
+  return { b, dir, ws, add, worker, U, toS, sumS, stop, events, busy, rest };
 }
 const assign = async (b, lead, name) => { await b.branch.verbs.prompt(lead, { name, text: name + '의 일: 고쳐라' }); };
 
@@ -268,34 +266,6 @@ test('P369 불변식: 대기열·스티어링·붙잡음을 섞어도 일 하나
       assert.ok(gotUnit(w, u.id) <= 1, u.id + ' 들어간 수 ' + gotUnit(w, u.id));
       assert.ok(triesOf(b, u.id).length <= 1, u.id + ' 시도 수 ' + triesOf(b, u.id).length);
     }
-  } finally { await stop(); }
-});
-
-test('P369 done 하나 → 합치기 일 많아야 하나: 같은 하위·같은 끝 커밋이면 다시 만들지 않고, 새 커밋이면 새로', async () => {
-  const { b, dir, add, worker, U, stop } = await board();
-  try {
-    const lead = add('lead');
-    const wt = worktree(dir, 'd1');
-    const w = worker('d1', wt, { parent: lead });
-    b.onSpawn = () => {}; // merger는 합치지 않고 쉰다(합치기 일이 열린 채)
-    await assign(b, lead, 'd1');
-    await until(() => w.doneOut);
-    assert.equal(w.doneOut.claimedBy, 'merger');
-    assert.equal(mergeUnits(b).length, 1);
-    // 같은 끝 커밋으로 다시 done(옛 판: 같은 일이 다시 들어올 때마다 합치기 일이 하나씩 늘었다)
-    w.doneOut = null;
-    const again = await b.branch.verbs.prompt(lead, { name: 'd1', text: 'd1의 일: 고쳐라' });
-    await until(() => w.doneOut || w.err).catch(() => { throw new Error('again: ' + JSON.stringify({ again: again.unit, delivery: again.delivery, err: w.err && w.err.message, texts: w.texts.map((t) => t.slice(-30)), sleep: w.rt.sleep, state: deriveState(w.rt).state, open: U().store().openTryOf(w.sessionId) })); });
-    assert.equal(w.doneOut.claimedBy, 'merger'); assert.equal(w.doneOut.merge.dup, true);
-    assert.equal(w.doneOut.merge.unit, mergeUnits(b)[0].id, '이미 맡긴 합치기 일');
-    assert.equal(mergeUnits(b).length, 1, '합치기 일은 그대로 하나');
-    // 새 커밋이면 새 합치기 일
-    fs.writeFileSync(path.join(wt, 'more.txt'), 'more'); G(wt, 'add', '.'); G(wt, 'commit', '-q', '-m', 'more');
-    w.doneOut = null;
-    await assign(b, lead, 'd1');
-    await until(() => w.doneOut);
-    assert.ok(!w.doneOut.merge.dup);
-    assert.equal(mergeUnits(b).length, 2);
   } finally { await stop(); }
 });
 

@@ -7,8 +7,7 @@
 //   대기열을 스티어링으로 바꾸지 않는다(P248 "대기열은 턴이 끝난 뒤" 그대로, 사람 결정 카드 #1040). 보낸 세션이 그 받는 쪽을 --wait·atrium wait로 기다리면 알리지 않는다(기다림이 돌려준다).
 //   알린 글은 메모리에만 적는다(판이 다시 뜨면 아직 묶인 글을 한 번 더 알릴 수 있다)
 // - 덧붙인 지시의 끝(peer 결정 2026-12-03): 덧붙인 지시(unit_followup)를 거두거나(cancelled)·만료되거나(ttl)·못 넣었거나(failed)·고쳤으면(text_changed),
-//   그 일의 지시서 폴더 followups.md에 "## <시각> · 취소됨|만료|못 들어감|바뀜: 전달 <ID>" 한 줄(고쳤으면 새 글)을 더한다. merger는 그 파일을 워커가 받은 지시로 읽는다.
-//   지시서 폴더가 없는 일은 병합 일 글이 판 기록(store-units unitFollowups)에서 모으고, 그쪽이 들어가지 않은 전달을 뺀다. work-units.mjs는 고치지 않는다(같은 파일 꼴로 더하기만)
+//   그 일의 지시서 폴더 followups.md에 "## <시각> · 취소됨|만료|못 들어감|바뀜: 전달 <ID>" 한 줄(고쳤으면 새 글)을 더한다.//   지시서 폴더가 없는 일은 병합 일 글이 판 기록(store-units unitFollowups)에서 모으고, 그쪽이 들어가지 않은 전달을 뺀다. work-units.mjs는 고치지 않는다(같은 파일 꼴로 더하기만)
 import fs from 'node:fs';
 import path from 'node:path';
 import { BOARD_PREFIX } from './text.mjs';

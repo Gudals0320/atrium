@@ -2,7 +2,7 @@
 // - 제 워크트리(rt.home) 기록: 띄운 뒤 첫 hook의 cwd가 띄운 폴더 밖의 링크 워크트리일 때만(진짜 git, SessionStart는 http hook이 없다). 옛 세션은 띄운 뒤 2분 안의 첫 워크트리 git 이벤트로 채운다
 // - 워크트리가 지워졌으면: 저절로 깨우기·복구는 잇지 않고(보낼 글 취소) 부모에게 브랜치와 두 경로를 적어 알리고, 사람이 깨우기·다시 열기는 주 체크아웃에서 잇되 첫 글로 알린다
 // - 불변식: 어느 이어 가기 길도 제 워크트리를 아는 세션을 주 체크아웃에서 조용히 띄우지 않는다
-// - merger 판정(workCwd·planFor): 지금 폴더가 워크트리가 아니면 제 워크트리로 판정하고, 없으면 worktree_gone과 부모 글 한 줄
+// - 착지 판정(workCwd·Lander.planFor, 2026-12-10 병합 봇을 걷어 merger에서 옮김): 지금 폴더가 워크트리가 아니면 제 워크트리로 판정하고, 없으면 worktree_gone과 부모 글 한 줄
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +17,8 @@ import { transcriptPathFor } from '../src/launch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { Store } from '../src/store.mjs';
 import { reopenSession } from '../src/user-close.mjs';
-import { workCwd, homeNoteOf, Merger } from '../src/merger.mjs';
+import { workCwd, homeNoteOf } from '../src/land-plan.mjs';
+import { Lander } from '../src/land.mjs';
 import { until } from './wait.mjs';
 import { Recall } from '../src/recall.mjs';
 import { pathKey, normPath } from '../src/workspaces.mjs';
@@ -315,7 +316,7 @@ test('P412 불변식: 이어 가는 모든 길 × 워크트리 있음·없음 �
   }
 });
 
-test('P412 merger 판정: 지금 폴더가 워크트리가 아니면 제 워크트리로, 지워졌으면 worktree_gone과 부모 글 한 줄(진짜 git)', async () => {
+test('P412 착지 판정: 지금 폴더가 워크트리가 아니면 제 워크트리로, 지워졌으면 worktree_gone과 부모 글 한 줄(진짜 git)', async () => {
   const { main, wt } = repoWithWorktree();
   fs.writeFileSync(path.join(wt, 'b.txt'), 'b\n'); git(wt, 'add', '-A'); git(wt, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-qm', 'work');
   const home = { path: wt, branch: 'worktree-w1' };
@@ -326,14 +327,13 @@ test('P412 merger 판정: 지금 폴더가 워크트리가 아니면 제 워크�
   assert.equal(workCwd({ ...child, rt: { cwd: main } }), main, '제 워크트리가 없으면 예전대로');
   const parent = { sessionId: 'p1', name: 'lead', cwd: main, rt: { cwd: main }, git: { isWorktree: false, cwd: main } };
   const evs = [];
-  const fake = Object.create(Merger.prototype);
-  Object.assign(fake, { b: { sessions: new Map([['p1', parent], ['c1', child]]), store: { addEvent: (sid, kind, data) => evs.push({ kind, data }), getWorkspace: () => ({ root: main }) } }, commonDirs: new Map(), log: () => {}, settings: () => ({ mergerMode: 'on' }), meta: () => ({}), isMerger: () => false, ask: () => {} });
+  const fake = new Lander({ sessions: new Map([['p1', parent], ['c1', child]]), store: { addEvent: (sid, kind, data) => evs.push({ kind, data }), getWorkspace: () => ({ root: main }) }, log: () => {} }, { nameOf: () => 'lead' });
   const unit = { id: 'u1', from: 'p1', to: 'c1', origin: null };
   let v = await fake.planFor(child, unit);
   assert.equal(v.route, true, JSON.stringify({ why: v.why }));
   assert.equal(v.probe.branch, 'worktree-w1');
   assert.ok(v.homeNote.includes(wt) && v.homeNote.includes('worktree-w1') && v.homeNote.includes(main));
-  assert.ok(evs.some((e) => e.kind === 'merge_home' && e.data.gone === false));
+  assert.ok(evs.some((e) => e.kind === 'land_home' && e.data.gone === false));
   // 워크트리가 지워짐
   git(main, 'worktree', 'remove', '--force', wt);
   v = await fake.planFor(child, unit);

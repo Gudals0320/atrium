@@ -21,10 +21,9 @@ test('P325 치우기 단추 막기: 읽는 중, 워크트리 아님, 병합 대�
   assert.equal(discardBlock(v), null);
 });
 
-test('P325 메뉴: 워크트리 브랜치에서 일하는 에이전트 세션만(merger·셸 제외)', () => {
+test('P325 메뉴: 워크트리 브랜치에서 일하는 에이전트 세션만(셸 제외)', () => {
   const s = { sessionId: 'a', kind: 'claude', git: { isWorktree: true, branch: 'worktree-a' } };
   assert.equal(canDiscard(s), true);
   assert.equal(canDiscard({ ...s, kind: 'shell' }), false);
   assert.equal(canDiscard({ ...s, git: { isWorktree: false, branch: 'dev' } }), false);
-  assert.equal(canDiscard(s, new Set(['a'])), false);
 });

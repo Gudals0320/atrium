@@ -1,6 +1,6 @@
 // P454: 원격 하위가 부모 폴더와 맞물린다. 불변식:
 //   이 PC 부모가 띄운 원격 하위는 부모의 상자(워크스페이스)에 놓이고, 워크스페이스 키가 이 PC 것이어도 원격 세션은 패널 ID로 알아본다
-//   (잠재우기 제외·세션 git/진행 메모 건너뛰기·앞문 기계 판정·주 포트 거절·사용량 기계 칸·merger 착지 그대로), 워크트리 상자 맞추기가 원격 노드를 옮기지 않는다,
+//   (잠재우기 제외·세션 git/진행 메모 건너뛰기·앞문 기계 판정·주 포트 거절·사용량 기계 칸·착지 판정 그대로), 워크트리 상자 맞추기가 원격 노드를 옮기지 않는다,
 //   --cwd 없는 기본 자리 세 갈래(경로 대응 → 저장소면 원격 워크트리 → 원격 홈 + 경고), 스위치 꺼짐이면 이 PC 동작은 그대로
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ import { deriveState, newRuntime } from '../src/state.mjs';
 import { workspaceOf } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
-import { Merger } from '../src/merger.mjs';
+import { Lander } from '../src/land.mjs';
 import { Sleeper } from '../src/sleep.mjs';
 import { Backend } from '../src/backend.mjs';
 import * as ops from '../src/canvas-ops.mjs';
@@ -114,7 +114,7 @@ test('P454 원격 세션 알아보기: 패널 ID가 먼저(이 PC 키여도 원�
   assert.equal(sessionMachine(LOCAL), null);
   assert.equal(sessionMachine({ paneId: null, workspaceKey: 'box-1:/home/u/x' }), 'box-1', '부모 없이 띄운 원격 세션(원격 상자)');
   assert.equal(sessionMachine({ paneId: '1:2', workspaceKey: 'c:/x' }), null, '옛 herdr 패널');
-  for (const f of ['remote/board.mjs', 'remote/remote-wt-board.mjs', 'branch.mjs', 'work-units.mjs', 'merger.mjs', 'worktrees.mjs']) assert.match(SRC(f), /sessionMachine/, f + ': 한 도우미');
+  for (const f of ['remote/board.mjs', 'remote/remote-wt-board.mjs', 'branch.mjs', 'work-units.mjs', 'land.mjs', 'worktrees.mjs']) assert.match(SRC(f), /sessionMachine/, f + ': 한 도우미');
   assert.ok(!/machineOfKey\(s\.workspaceKey\) \|\| machineOfPane/.test(SRC('work-units.mjs')), '키를 먼저 보는 옛 판정이 남지 않았다');
 });
 
@@ -154,13 +154,11 @@ test('P454 사용량 기계 칸: 원격 세션의 usage-report는 키가 이 PC 
   assert.equal(calls[1][3].machine, null);
 });
 
-test('P454 merger: 착지하지 않은 원격 하위는 키가 부모 것이어도 판정하지 않는다(부모에게), 착지한 원격 워크트리와 이 PC 하위는 그대로 판정한다', async () => {
+test('P454 착지 판정: 착지하지 않은 원격 하위는 키가 부모 것이어도 판정하지 않는다(부모에게), 착지한 원격 워크트리와 이 PC 하위는 그대로 판정한다', async () => {
   const seen = [];
-  const m = Object.create(Merger.prototype);
-  m.b = { remoteWt: { landingOf: (c) => (c.landed ? { dir: 'C:/land', ws: 'c:/repo/.git', root: 'C:/repo', remote: {} } : null) }, sessions: new Map() };
-  m.isMerger = () => false;
+  const m = new Lander({ remoteWt: { landingOf: (c) => (c.landed ? { dir: 'C:/land', ws: 'c:/repo/.git', root: 'C:/repo', remote: {} } : null) }, sessions: new Map(), store: { addEvent: () => {} }, log: () => {} }, { nameOf: () => 'lead' });
   m.wsRoot = (ws) => { seen.push(ws); return 'C:/repo'; };
-  m.modeFor = () => ({ mode: 'off', answer: null });
+  m.config = () => ({ config: { target: 'dev', push: false }, problems: [], ignored: [] });
   const unit = { id: 'u1', origin: 'child', from: 'l1', to: 'r1' };
   assert.equal(await m.planFor(REMOTE, unit), null);
   assert.deepEqual(seen, [], '원격 posix 폴더로 이 PC 저장소를 재지 않는다');

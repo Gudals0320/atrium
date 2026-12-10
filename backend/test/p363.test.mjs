@@ -16,7 +16,7 @@ import { DEFAULTS } from '../src/settings.mjs';
 import { buildCatalog, resolveModel } from '../src/models.mjs';
 import { entrypointOf } from '../src/auth-relay-core.mjs';
 import { execFileSync } from 'node:child_process';
-import { workCwd, mergeVerdict } from '../src/merger.mjs';
+import { landVerdict as mergeVerdict, workCwd } from '../src/land-plan.mjs'; // 2026-12-10: 병합 봇을 걷어 착지 판정은 land-plan.mjs
 import { branchProbe } from '../src/git.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'p363-'));
@@ -199,7 +199,7 @@ test('SDK 세션: 키가 없으면 세션을 만들지 않고 까닭을 준다',
   } finally { b.store.close(); }
 });
 
-test('SDK 워크트리 세션의 done ok도 merger로: 판이 git을 아직 못 읽었어도 rt.cwd(워크트리)로 판정하고, 커밋이 있으면 route', async () => {
+test('SDK 워크트리 세션의 done ok도 착지 판정으로: 판이 git을 아직 못 읽었어도 rt.cwd(워크트리)로 판정하고, 커밋이 있으면 route', async () => {
   const dir = tmp();
   const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { encoding: 'utf8' });
   try {
@@ -214,8 +214,7 @@ test('SDK 워크트리 세션의 done ok도 merger로: 판이 git을 아직 못 
     assert.equal(v.why, 'no_commits', '커밋이 없으면 부모에게(이번 개발용 판의 w1)');
     fs.writeFileSync(path.join(wt, 'b.txt'), 'b\n'); g(wt, 'add', '-A'); g(wt, 'commit', '-q', '-m', 'work');
     v = mergeVerdict({ mode: 'on', probe: await branchProbe(workCwd(s), 'main'), repoCommonDir: common, target: 'main' });
-    assert.deepEqual([v.route, v.why], [true, 'ok'], '커밋이 있으면 merger');
-    assert.equal(mergeVerdict({ mode: 'ask', probe: await branchProbe(workCwd(s), 'main'), repoCommonDir: common, target: 'main' }).why, 'ask', 'ask 판은 묻는 카드');
+    assert.deepEqual([v.route, v.why], [true, 'ok'], '커밋이 있으면 착지할 것');
     // 예전 꼴(s.git 없이 띄운 폴더)이었다면 저장소 뿌리라 not_worktree였다
     assert.equal(mergeVerdict({ mode: 'on', probe: await branchProbe(root, 'main'), repoCommonDir: common, target: 'main' }).why, 'not_worktree');
   } finally { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }

@@ -16,7 +16,7 @@ test('P405 git 읽기 상한: 한 상수(넉넉히), git.mjs에 따로 적은 �
 });
 
 test('P405 부하에 흔들리던 시험 파일은 공통 until을 쓴다(제 상한을 따로 두지 않는다)', () => {
-  for (const f of ['p267', 'p296', 'p298', 'p321', 'p369', 'p383']) {
+  for (const f of ['p296', 'p298', 'p321', 'p369', 'p383']) {
     const s = src('./' + f + '.test.mjs');
     assert.match(s, /import \{ until \} from '\.\/wait\.mjs'/, f);
     assert.doesNotMatch(s, /function until\(|const until =/, f + ': 제 until');

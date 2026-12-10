@@ -36,7 +36,7 @@ export function snapshot(lang = 'ko') {
   const lane1 = en ? 'collect' : '수집';
   // ---------- 일 머리·done ----------
   out['unitHeader.plain'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', lang });
-  out['unitHeader.codex.lane'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', kind: 'codex', lane: en ? '(lane item M1.2)' : '(레인 항목 M1.2)', docs: 'DOCS', merge: 'MERGE', fix: 'FIX', lang });
+  out['unitHeader.codex.lane'] = WU.unitHeader({ parent: 'lead', unitId: 'u123', kind: 'codex', lane: en ? '(lane item M1.2)' : '(레인 항목 M1.2)', docs: 'DOCS', merge: 'MERGE', lang }); // 병합 봇을 걷어 fix(merge_fix) 인자가 없다
   out['doneNotice'] = WU.doneNotice({ child: 'w1', unitId: 'u123', result: 'ok', text: en ? 'report' : '보고 글', spec: en ? 'task\nsecond line' : '할 일\n둘째 줄', extra: [en ? 'last line' : '끝 줄'], lang });
   out['checkAgentText.default'] = tryMsg(() => WU.checkAgentText('[Atrium] x', undefined, lang));
   out['checkAgentText.what'] = tryMsg(() => WU.checkAgentText('[Atrium 보드] x', '첫 요청', lang));
@@ -53,7 +53,8 @@ export function snapshot(lang = 'ko') {
     { no: 3, name: en ? 'three' : '셋', why: 'nudge', items: [], focusDone: true, open: 0, focus, pick: true },
   ], { lang });
   out['wakeText.nudge'] = LD.wakeText([{ no: 2, name: en ? 'pay' : '결제', why: 'nudge', items: ['M2.1'], focusDone: false, open: 1, focus: null, pick: false }], { lang });
-  out['laneCardText.ko'] = ['orphan', 'cap', 'no_progress'].map((why) => LD.laneCardText({ no: 1, name: '수집', why, open: 2, owner: 'lead', cap: 8, idleMin: 12, held: 1 }, 'ko')).join('\n');
+  // 병합 봇을 걷어 held(merger가 붙잡은 병합) 문장이 없다
+  out['laneCardText.ko'] = ['orphan', 'cap', 'no_progress'].map((why) => LD.laneCardText({ no: 1, name: '수집', why, open: 2, owner: 'lead', cap: 8, idleMin: 12 }, 'ko')).join('\n');
   out['noteLine'] = PN.noteLine({ name: '수집', bits: ['M1.1 체크', 'M1.1 체크', 'M1.2 더함(head)'], focus, lang });
   out['noteLine.empty'] = PN.noteLine({ name: lane1, bits: [], focus: null, lang });
   // ---------- 레인 안내 ----------

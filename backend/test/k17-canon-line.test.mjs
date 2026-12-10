@@ -1,7 +1,7 @@
 // k17 시험(이슈 #22 M3a~M3e): 이 PC에서 판정되는 워크트리 하위의 done ok는 받는 길과 상관없이 관할 정본 줄을 갖는다.
-//   fix_open(M3a), fallback(M3b, git을 다시 읽지 않는다), 주제 정본이 없는 저장소의 git 0번(M3c), 정본을 고친 하위의 표시(M3d),
-//   atrium wait로 받는 done 값과 단위 meta(M3e). 시험이 없던 셋: 묻는 중 경로, 실패 done에는 없음, 가지에서만 생긴 topic.
-// 진짜 저장소(Store)·WorkUnits·Merger와 임시 git 저장소(고정 커밋 시각). 전달 대기열은 넣은 글만 모으는 가짜이고 에이전트·터미널은 없다.
+//   착지 대기(--review)·착지함 두 길(2026-12-10 병합 봇을 걷어 fix_open·fallback·묻는 중 길은 없다), 주제 정본이 없는 저장소의 git 0번(M3c),
+//   정본을 고친 하위의 표시(M3d), atrium wait로 받는 done 값과 단위 meta(M3e). 실패 done에는 없음, 가지에서만 생긴 topic.
+// 진짜 저장소(Store)·WorkUnits·Lander와 임시 git 저장소(고정 커밋 시각). 전달 대기열은 넣은 글만 모으는 가짜이고 에이전트·터미널은 없다.
 // 글 문구는 고정하지 않는다: 기대 줄은 판이 쓰는 같은 함수(canonDoneLines)로 만들고, 정본 경로(기계 값)를 단언한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,8 +13,8 @@ import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
 import * as git from '../src/git.mjs';
 import { WorkUnits } from '../src/work-units.mjs';
-import { Merger, canonOfChange, canonDoneLines, canonEditedLine, mergeSummaryText } from '../src/merger.mjs';
-import { TEXTS } from '../src/texts/merger.mjs';
+import { canonOfChange, canonDoneLines, canonEditedLine } from '../src/land-plan.mjs';
+import { TEXTS } from '../src/texts/land.mjs';
 import { Lander } from '../src/land.mjs';
 
 const tmp = (p = 'mtask-k17-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -45,40 +45,38 @@ function worktree(dir, name, files = { 'backend/src/a.mjs': 'export const a = 2;
   return wt;
 }
 
-async function board(dir, { mergerMode = 'off', lander = false } = {}) {
+async function board(dir) {
   const store = new Store(path.join(tmp('mtask-k17db-'), 'board.db'));
   const ws = await git.workspaceOf(dir);
   store.insertWorkspace({ ...ws, createdAt: 1 });
-  const settings = () => ({ mergerMode, language: 'ko' });
+  const settings = () => ({ language: 'ko' });
   const sent = [];
   const b = {
     store, sessions: new Map(), log: () => {}, api: { broadcast: () => {} }, features: { settings: { get: settings } },
     queue: { n: 0, enqueue(sid, text) { const d = { deliveryId: 'd' + ++this.n }; sent.push({ sid, text, ...d }); return d; }, cancel() {} },
   };
   const U = new WorkUnits(b, null);
-  const M = new Merger(b, U, { settings });
-  b.merger = M;
-  if (lander) b.lander = new Lander(b, U); // k17: 워커 착지(merge.json land self, 기본) 길
+  b.lander = new Lander(b, U); // k17: 워커 착지 길(2026-12-10: 병합 봇을 걷어 하나다)
   let n = 0;
   const add = (name, cwd, extra = {}) => { const s = { sessionId: 's' + ++n + '-' + name, name, cwd, kind: 'claude', origin: 'board', workspaceKey: ws.key, rt: newRuntime({ kind: 'claude' }), createdAt: n, ...extra }; b.sessions.set(s.sessionId, s); return s; };
   const child = (name, wt, lead) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt } });
-  // lead가 child에게 맡긴 열린 일(시도 하나)
-  const give = (lead, c) => { const id = 'u' + ++n; store.insertUnit({ id, from: lead.sessionId, to: c.sessionId, origin: 'child', spec: '일', status: 'open', createdAt: n }); store.insertTry({ id: 't' + n, unitId: id, sessionId: c.sessionId, startedAt: n }); return id; };
+  // lead가 child에게 맡긴 열린 일(시도 하나). review면 --review 일(착지하지 않은 done ok가 착지 대기로 부모에게)
+  const give = (lead, c, { review = false } = {}) => { const id = 'u' + ++n; store.insertUnit({ id, from: lead.sessionId, to: c.sessionId, origin: 'child', spec: '일', status: 'open', createdAt: n, ...(review ? { meta: { landReview: true } } : {}) }); store.insertTry({ id: 't' + n, unitId: id, sessionId: c.sessionId, startedAt: n }); return id; };
   const to = (s) => sent.filter((d) => d.sid === s.sessionId).map((d) => d.text);
   const stop = () => { U.stops.stop(); store.close(); };
-  return { b, U, M, store, add, child, give, to, stop };
+  return { b, U, store, add, child, give, to, stop };
 }
 // 정본을 고쳤다는 줄의 머리(판이 쓰는 같은 함수에서 뗀다)
 const editedHead = (lang) => canonEditedLine([{ status: 'done', meta: { canon: { edited: ['@@'] } } }], lang).split('@@')[0];
 const has = (text, lines) => lines.every((l) => text.includes(l));
 
-test('k17 M3e: atrium wait가 받는 done 값·단위 meta·뒤늦은 wait·다시 대기열 모두 관할 정본 줄(코드만 고친 일은 edited 없음)', async () => {
+test('k17 M3e: 착지 대기(--review) done을 atrium wait가 받는 값·단위 meta·뒤늦은 wait·다시 대기열 모두 관할 정본 줄(코드만 고친 일은 edited 없음)', async () => {
   const dir = repo();
   const { U, store, add, child, give, to, stop } = await board(dir);
   try {
     const lead = add('lead', dir);
     const c1 = child('c1', worktree(dir, 'c1'), lead);
-    const uid = give(lead, c1);
+    const uid = give(lead, c1, { review: true });
     const w = U.addWaiter(lead.sessionId, c1.sessionId);
     const r = await U.doneVerb(c1, { result: 'ok', text: '끝' });
     assert.equal(r.claimedBy, 'wait');
@@ -99,96 +97,25 @@ test('k17 M3e: atrium wait가 받는 done 값·단위 meta·뒤늦은 wait·다�
     // 대기열로 간 뒤에 atrium wait가 가져가도(뒤늦은 wait) 일 값에 줄이 있다
     U.removeWaiter(lead.sessionId, c1.sessionId, w);
     const c2 = child('c2', worktree(dir, 'c2'), lead);
-    give(lead, c2);
+    give(lead, c2, { review: true });
     assert.equal((await U.doneVerb(c2, { result: 'ok', text: '끝' })).claimedBy, 'queue');
     assert.ok(has(to(lead)[1], want));
     assert.deepEqual(U.claimForWait(lead, c2).canon, want);
   } finally { stop(); }
 });
 
-test('k17 M3a: 같은 가지에 고칠 것 일이 열려 있어 병합을 맡기지 않는 done(fix_open)에도 관할 정본 줄', async () => {
-  const dir = repo();
-  const { U, store, add, child, give, to, stop } = await board(dir, { mergerMode: 'on' });
-  try {
-    const lead = add('lead', dir);
-    const c1 = child('c1', worktree(dir, 'c1'), lead);
-    store.insertUnit({ id: 'ufix', from: lead.sessionId, to: c1.sessionId, origin: 'merge_fix', spec: '고칠 것', status: 'open', createdAt: 1, meta: { mergeFix: { childId: c1.sessionId, branch: 'worktree-c1' } } });
-    const uid = give(lead, c1);
-    const r = await U.doneVerb(c1, { result: 'ok', text: '끝' });
-    assert.equal(r.claimedBy, 'queue', '병합 일이 아니라 부모에게');
-    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM work_units WHERE origin = 'merge'").get().n, 0);
-    const canon = store.getUnit(uid).meta.canon;
-    assert.deepEqual(canon.topics, [BE]);
-    assert.ok(has(to(lead)[0], canonDoneLines(canon, U.langOf(lead))));
-  } finally { stop(); }
-});
-
-test('k17 M3b: merger를 띄우지 못해 부모에게 그대로 보내는 done(fallback)에 병합 일의 meta.canon 줄, 추가 git 0번', async () => {
-  const dir = repo();
-  const { U, M, store, add, child, give, to, stop } = await board(dir, { mergerMode: 'on' });
-  try {
-    let open; const gate = new Promise((r) => { open = r; });
-    M.spawnFor = async () => { await gate; throw Object.assign(new Error('no terminal'), { code: 'spawn_failed' }); };
-    const lead = add('lead', dir);
-    const c1 = child('c1', worktree(dir, 'c1'), lead);
-    give(lead, c1);
-    assert.equal((await U.doneVerb(c1, { result: 'ok', text: '끝' })).claimedBy, 'merger');
-    const mu = store.mergeUnitsOfChild(c1.sessionId)[0];
-    assert.deepEqual(mu.meta.canon.topics, [BE], 'take가 실어 둔 값');
-    const job = M.spawning.get(mu.meta.key);
-    assert.ok(job);
-    const n0 = git.gitRuns;
-    open(); await job;
-    assert.equal(git.gitRuns - n0, 0, 'fallback은 git을 다시 읽지 않는다');
-    assert.equal(store.getUnit(mu.id).status, 'cancelled');
-    assert.equal(to(lead).length, 1);
-    assert.ok(has(to(lead)[0], canonDoneLines(mu.meta.canon, U.langOf(lead))));
-  } finally { stop(); }
-});
-
-test('k17 M3c: .atrium/topics가 없는 저장소는 done 정본 판정에서 git을 부르지 않는다(봇 꺼짐 길, canonOfChange)', async () => {
+test('k17 M3c: .atrium/topics가 없는 저장소는 정본 판정에서 git을 부르지 않는다(canonOfChange)', async () => {
   const bare = repo({ topics: false });
-  const { M, store, add, child, give, stop } = await board(bare);
-  try {
-    const lead = add('lead', bare);
-    const wt = worktree(bare, 'c1');
-    const c1 = child('c1', wt, lead);
-    const uid = give(lead, c1);
-    const n0 = git.gitRuns;
-    const plan = await M.planFor(c1, store.getUnit(uid));
-    assert.equal(plan.canon, null);
-    assert.equal(await canonOfChange(bare, wt, 'dev', 'HEAD'), null);
-    assert.equal(git.gitRuns - n0, 0);
-  } finally { stop(); }
+  const wt = worktree(bare, 'c1');
+  let n0 = git.gitRuns;
+  assert.equal(await canonOfChange(bare, wt, 'dev', 'HEAD'), null);
+  assert.equal(git.gitRuns - n0, 0);
   // 대조: 주제 정본이 있는 저장소에서는 같은 길이 git을 읽는다(세는 값이 살아 있다)
   const dir = repo();
-  const o = await board(dir);
-  try {
-    const lead = o.add('lead', dir);
-    const c1 = o.child('c1', worktree(dir, 'c1'), lead);
-    const uid = o.give(lead, c1);
-    const n0 = git.gitRuns;
-    const plan = await o.M.planFor(c1, o.store.getUnit(uid));
-    assert.deepEqual(plan.canon.topics, [BE]);
-    assert.ok(git.gitRuns - n0 > 0);
-  } finally { o.stop(); }
-});
-
-test('k17 묻는 중: 병합 봇 모드 ask(답 없음)의 done ok는 부모에게 바로 가며 관할 정본 줄을 싣는다', async () => {
-  const dir = repo();
-  const { U, M, store, add, child, give, to, stop } = await board(dir, { mergerMode: 'ask' });
-  try {
-    const lead = add('lead', dir);
-    const c1 = child('c1', worktree(dir, 'c1'), lead);
-    const uid = give(lead, c1);
-    const r = await U.doneVerb(c1, { result: 'ok', text: '끝' });
-    assert.equal(r.claimedBy, 'queue');
-    assert.equal(r.mergeAsk, true);
-    assert.equal(M.asks().length, 1);
-    const canon = store.getUnit(uid).meta.canon;
-    assert.deepEqual(canon.topics, [BE]);
-    assert.ok(has(to(lead)[0], canonDoneLines(canon, U.langOf(lead))));
-  } finally { stop(); }
+  const wt2 = worktree(dir, 'c1');
+  n0 = git.gitRuns;
+  assert.deepEqual((await canonOfChange(dir, wt2, 'dev', 'HEAD')).topics, [BE]);
+  assert.ok(git.gitRuns - n0 > 0);
 });
 
 test('k17 실패 done: 워크트리 하위의 done failed에는 관할 정본 줄도 단위 meta의 canon도 없다', async () => {
@@ -197,7 +124,7 @@ test('k17 실패 done: 워크트리 하위의 done failed에는 관할 정본 �
   try {
     const lead = add('lead', dir);
     const c1 = child('c1', worktree(dir, 'c1'), lead);
-    const uid = give(lead, c1);
+    const uid = give(lead, c1, { review: true });
     const w = U.addWaiter(lead.sessionId, c1.sessionId);
     await U.doneVerb(c1, { result: 'failed', text: '막힘' });
     const u = store.getUnit(uid);
@@ -208,7 +135,7 @@ test('k17 실패 done: 워크트리 하위의 done failed에는 관할 정본 �
   } finally { stop(); }
 });
 
-test('k17 가지에서만 생긴 topic과 M3d: 하위가 정본 파일을 고치면 edited와 한 줄(부모에게 바로 가는 done, 정리 알림)', async () => {
+test('k17 가지에서만 생긴 topic과 M3d: 하위가 정본 파일을 고치면 edited와 한 줄(착지 대기로 부모에게 가는 done)', async () => {
   const dir = repo();
   const { U, store, add, child, give, to, stop } = await board(dir);
   try {
@@ -218,7 +145,7 @@ test('k17 가지에서만 생긴 topic과 M3d: 하위가 정본 파일을 고치
       '.atrium/PLAN.md': '# 계획\n', '.atrium/know.json': '{}\n', '.atrium/records/r.md': '기록\n',
     });
     const c1 = child('c1', wt, lead);
-    const uid = give(lead, c1);
+    const uid = give(lead, c1, { review: true });
     await U.doneVerb(c1, { result: 'ok', text: '끝' });
     const canon = store.getUnit(uid).meta.canon;
     assert.deepEqual([...canon.topics].sort(), [BE, TOOLS].sort(), '가지에서만 생긴 topic도 관할로 잡는다');
@@ -228,15 +155,10 @@ test('k17 가지에서만 생긴 topic과 M3d: 하위가 정본 파일을 고치
     assert.equal(want.length, 2);
     assert.ok(want[1].startsWith(editedHead(lang)));
     assert.ok(has(to(lead)[0], want));
-    // 병합 정리 알림도 같은 줄(합친 일들의 합집합, 실패한 일은 빼고)
-    const u = (c, status = 'done') => ({ status, meta: { child: 'w', merged: { hash: 'abcdef1234' }, target: 'dev', canon: c } });
-    const sum = mergeSummaryText({ merger: 'm', units: [u(canon), u({ topics: [], none: [], edited: ['.atrium/ARCH.md'] }, 'failed')], lang });
-    assert.ok(sum.includes(want[1]));
-    assert.ok(!sum.includes('.atrium/ARCH.md'));
   } finally { stop(); }
 });
 
-// k17(M3 뒤따름): 워커 착지 저장소(land self, 기본)의 done ok. 착지 범위(착지 전 대상..착지한 끝)로 land 때 센 값을 done이 그대로 쓴다
+// k17(M3 뒤따름): 워커 착지의 done ok. 착지 범위(착지 전 대상..착지한 끝)로 land 때 센 값을 done이 그대로 쓴다
 // 착지: 주 체크아웃의 dev를 가지로 ff-only로 올리고 atrium land done(from = 착지 전 dev)을 판에 알린다(CLI land-git.mjs가 하는 일과 같은 결과)
 async function landSelf(x, c, wt, branch) {
   const from = G(x.dir, 'rev-parse', 'dev'); const tip = G(wt, 'rev-parse', 'HEAD');
@@ -246,7 +168,7 @@ async function landSelf(x, c, wt, branch) {
 // 착지한 워커의 done 횟수만큼 git 수(정본 판정이 git을 더 부르는지 비교한다)
 async function selfLandRuns(topics) {
   const dir = repo({ topics });
-  const o = await board(dir, { lander: true });
+  const o = await board(dir);
   try {
     const lead = o.add('lead', dir);
     const wt = worktree(dir, 'c1');
@@ -261,7 +183,7 @@ async function selfLandRuns(topics) {
 
 test('k17 워커 착지: 착지한 워커의 done ok도 관할 정본 줄·정본을 고친 줄·기다림 값·단위 meta canon을 갖는다', async () => {
   const dir = repo();
-  const x = await board(dir, { lander: true });
+  const x = await board(dir);
   try {
     const lead = x.add('lead', dir);
     const lang = x.U.langOf(lead);
@@ -307,7 +229,7 @@ test('k17 워커 착지: 착지한 워커의 done ok도 관할 정본 줄·정�
 
 test('k17 워커 착지: --review로 착지 대기인 done ok도 관할 정본 줄과 단위 meta canon(가지 대 병합 기준)', async () => {
   const dir = repo();
-  const x = await board(dir, { lander: true });
+  const x = await board(dir);
   try {
     const lead = x.add('lead', dir);
     const wt = worktree(dir, 'c1', { 'backend/src/a.mjs': 'export const a = 4;\n', [TOOLS]: topic('도구', 'tools/**'), 'tools/x.py': 'x = 1\n' });
@@ -333,7 +255,7 @@ test('k17 워커 착지: 착지한 done은 정본을 세려고 git을 더 부르
   assert.equal(withTopics.runs, bare.runs, 'done은 착지 때 센 값을 다시 쓴다');
 });
 
-test('k17 M3d 글: sum.canonEdited는 en·ko 둘 다 있고 en에는 한글이 없다', () => {
+test('k17 M3d 글: sum.canonEdited(texts/land.mjs)는 en·ko 둘 다 있고 en에는 한글이 없다', () => {
   const v = { files: ['.atrium/topics/a.md'], more: 2 };
   assert.equal(typeof TEXTS.en['sum.canonEdited'], 'function');
   assert.equal(typeof TEXTS.ko['sum.canonEdited'], 'function');
