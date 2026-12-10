@@ -35,6 +35,7 @@ import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언�
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
+import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
 import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
@@ -504,6 +505,8 @@ export class Backend {
     Object.assign(this.api.handlers, this.features.handlers);
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
+    this.convoJump = new ConvoJump(this); // u480f98: 할 일 카드 → 대화에서 보기(session.convo, 카드의 닻)
+    Object.assign(this.api.handlers, this.convoJump.handlers());
     // P269: rig를 걷어 냈다. 옛 판 DB에 남은 역할 세션을 보통 띄우기 값으로 한 번 바꾼다(호출자 'claude'의 승인 방식이 필요해 features 뒤)
     try { retireRigRoles(this); } catch (e) { this.log('old rig roles error', e.stack); }
     // P146: 성능 기록(진단 스위치). 켜면 창이 보낸 요약을 백엔드 로그에 남기고 10분 뒤 저절로 끈다
@@ -1038,6 +1041,9 @@ export class Backend {
     s.touchedAt = now;
     if (now - prev > TOUCH_WRITE_MS) this.store.updateSession(s.sessionId, { touchedAt: now });
   }
+
+  // u480f98: 카드에 남길 대화 자리(Decisions.anchorOf가 부른다)
+  convoAnchor(s, at) { return convoAnchorOf(this, s, at); }
 
   // ---------- P137: 하네스가 지금 쓰는 모델 ----------
   // 기록 파일(Claude Code 대화 기록, Codex rollout, pi 세션 파일). 못 찾으면 null(찾기는 30초에 한 번만 다시)

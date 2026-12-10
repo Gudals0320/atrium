@@ -15,6 +15,38 @@ function textOf(content) {
   return content.filter((c) => isObj(c) && c.type === 'text').map((c) => c.text).join('\n');
 }
 
+// Claude Code 대화 기록 한 줄(JSON 객체) → 메시지들. readMessages와 대화에서 보기(convo-read.mjs)가 함께 쓴다.
+// o: { thinking: 생각 블록(role thinking)도, notes: Claude Code가 남긴 표시 줄(거부·중단, 슬래시 명령, 압축 요약)을 user가 아니라 note로 }
+export function claudeLineMessages(o, seq, { thinking = false, notes = false } = {}) {
+  const out = [];
+  if (!isObj(o) || o.isSidechain || o.isMeta) return out; // null이나 객체가 아닌 줄은 건너뛴다(이슈 #1-5)
+  const at = o.timestamp ? Date.parse(o.timestamp) : null;
+  if (o.type === 'user' && isObj(o.message)) {
+    const c = o.message.content;
+    const userText = (t) => {
+      const text = unwrapPasted(t);
+      if (notes && (o.isCompactSummary || isSyntheticUserText(text))) out.push({ seq, at, role: 'note', text: clip(text, 400), ...(o.isCompactSummary ? { compact: true } : {}) });
+      else out.push({ seq, at, role: 'user', text });
+    };
+    if (typeof c === 'string') userText(c);
+    else if (Array.isArray(c)) {
+      for (const part of c) {
+        if (!isObj(part)) continue;
+        if (part.type === 'tool_result') out.push({ seq, at, role: 'tool_result', toolUseId: part.tool_use_id, isError: !!part.is_error, text: clip(typeof part.content === 'string' ? part.content : textOf(part.content), 2000) });
+        else if (part.type === 'text') userText(part.text);
+      }
+    }
+  } else if (o.type === 'assistant' && isObj(o.message) && Array.isArray(o.message.content)) {
+    for (const part of o.message.content) {
+      if (!isObj(part)) continue;
+      if (part.type === 'text' && part.text) out.push({ seq, at, role: 'assistant', text: part.text });
+      else if (part.type === 'tool_use') out.push({ seq, at, role: 'tool_use', tool: part.name, toolUseId: part.id, input: part.input });
+      else if (thinking && part.type === 'thinking' && typeof part.thinking === 'string' && part.thinking.trim()) out.push({ seq, at, role: 'thinking', text: part.thinking });
+    }
+  }
+  return out;
+}
+
 export function readMessages(file, { afterSeq = -1, limit = 500 } = {}) {
   const lines = readLines(file);
   if (!lines) return { exists: false, messages: [], lastSeq: -1 };
@@ -30,25 +62,7 @@ export function readMessages(file, { afterSeq = -1, limit = 500 } = {}) {
       return;
     }
     lastSeq = seq;
-    if (!isObj(o) || o.isSidechain || o.isMeta) return; // null이나 객체가 아닌 줄은 건너뛴다(이슈 #1-5)
-    const at = o.timestamp ? Date.parse(o.timestamp) : null;
-    if (o.type === 'user' && isObj(o.message)) {
-      const c = o.message.content;
-      if (typeof c === 'string') out.push({ seq, at, role: 'user', text: unwrapPasted(c) });
-      else if (Array.isArray(c)) {
-        for (const part of c) {
-          if (!isObj(part)) continue;
-          if (part.type === 'tool_result') out.push({ seq, at, role: 'tool_result', toolUseId: part.tool_use_id, isError: !!part.is_error, text: clip(typeof part.content === 'string' ? part.content : textOf(part.content), 2000) });
-          else if (part.type === 'text') out.push({ seq, at, role: 'user', text: unwrapPasted(part.text) });
-        }
-      }
-    } else if (o.type === 'assistant' && isObj(o.message) && Array.isArray(o.message.content)) {
-      for (const part of o.message.content) {
-        if (!isObj(part)) continue;
-        if (part.type === 'text' && part.text) out.push({ seq, at, role: 'assistant', text: part.text });
-        else if (part.type === 'tool_use') out.push({ seq, at, role: 'tool_use', tool: part.name, toolUseId: part.id, input: part.input });
-      }
-    }
+    for (const m of claudeLineMessages(o, seq)) out.push(m);
   });
   return { exists: true, messages: out.slice(-limit), lastSeq };
 }
