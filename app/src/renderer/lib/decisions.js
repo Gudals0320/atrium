@@ -38,7 +38,11 @@ export const withoutCard = (cards, id) => (cards || []).filter((d) => d.id !== i
 // ---------- P292: 사용자 몫 ----------
 export const KINDS = ['decide', 'do', 'check', 'later', 'guard']; // P341: guard = 판이 만든 폭주 카드(Guard.jsx GuardBody)
 // P357: 종류 꼬리표의 사전 열쇠 하나(PC 할 일 목록·세션 맵 미니 창·휴대폰 카드가 같은 말: 결정·실행·확인·나중에·폭주)
-export const kindWord = (k) => `userTasks.kind.${KINDS.includes(k) ? k : 'decide'}`;
+// 할 일 카드 합치기(2026-12-10 사람: "결정·확인·실행 세 종류를 그냥 하나로"): 결정·실행·확인은 보이는 꼬리표 하나(결정)다. 나중에·폭주는 그대로
+export const MERGED_KINDS = ['decide', 'do', 'check'];
+// 보이는 종류(색·가장자리 클래스 k-*). 저장 kind는 data-kind에 그대로 둔다
+export const kindClass = (k) => (MERGED_KINDS.includes(k) ? 'decide' : k);
+export const kindWord = (k) => `userTasks.kind.${MERGED_KINDS.includes(k) ? 'decide' : KINDS.includes(k) ? k : 'decide'}`;
 // P357: 알림을 눌러 갈 카드가 지금 어디 있나 → 'active'(지금 목록) | 'later'(나중 묶음) | 'gone'(이미 답했거나 닫힘)
 export function cardPlace(cards, id) { const d = (cards || []).find((x) => Number(x.id) === Number(id)); return !d ? 'gone' : d.deferred ? 'later' : 'active'; }
 // 지금 목록(나중 줄이 아닌 카드)과 나중 줄(때가 이른 것 먼저, 조건 글은 끝)
@@ -48,6 +52,19 @@ export function laterCards(cards) {
 }
 // 카드의 단추 모양: decide(보기·답), do(했음: do와 띄워진 later), check(됐다·안 됐다)
 export const actionOf = (d) => (d.kind === 'check' ? 'check' : d.kind === 'decide' ? 'decide' : 'do');
+// 할 일 카드 합치기: 추천 보기 꼬리(" (권장)"·" (recommended)"·"(추천)", 판의 할 일 정리 봇·규칙이 붙인다) → { text, rec }. 창은 꼬리 대신 작은 "추천" 표식을 보인다
+const REC_TAIL = /\s*[(（]\s*(?:\uAD8C\uC7A5|\uCD94\uCC9C|recommended|suggested)\s*[)）]\s*$/i; // 권장·추천(한글 고정 글 장부에 늘지 않게 \u로 적음)
+export function recSplit(o) { const s = String(o ?? ''); const m = s.match(REC_TAIL); return m && m.index > 0 ? { text: s.slice(0, m.index), rec: true } : { text: s, rec: false }; }
+// 할 일 카드 합치기: 한 카드 몸통의 보기 단추들. 어느 것도 앞세우지 않는다(primary 없음). 자유 답 칸은 카드마다 늘 따로 있다(decision.answer)
+//   결정: 카드 보기(답) · 확인: 됐다·안 됐다(decision.check) · 실행과 띄워진 나중에: 했음(decision.done, --tell이 아니면 기록만)
+//   → [{ key, act: 'answer'|'ok'|'fail'|'did', value, text, rec }] (text = 보일 글, 사전 열쇠가 필요한 것은 text가 null이고 부른 쪽이 act로 고른다)
+export function choicesOf(d) {
+  if (!d) return [];
+  const a = actionOf(d);
+  if (a === 'check') return [{ key: 'ok', act: 'ok', value: null, text: null, rec: false }, { key: 'fail', act: 'fail', value: null, text: null, rec: false }];
+  if (a === 'do') return [{ key: 'did', act: 'did', value: null, text: null, rec: false }];
+  return (d.options || []).map((o) => { const r = recSplit(o); return { key: 'o:' + o, act: 'answer', value: o, text: r.text, rec: r.rec }; });
+}
 // 미루기 때: 한 시간 뒤, 내일 아침 9시(이 기기 시간대)
 export function snoozeTimes(now = Date.now()) {
   const m = new Date(now); m.setDate(m.getDate() + 1); m.setHours(9, 0, 0, 0);

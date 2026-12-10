@@ -278,6 +278,13 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-card.mt-mp-todo.k-later { border-left-color: var(--dim); }
 .mt-mp-card.mt-mp-todo.k-guard { border-left-color: var(--bad); }
 .mt-mp-card.mt-mp-todo.later { background: var(--panel); }
+/* 할 일 카드 합치기(2026-12-10): 결정·실행·확인 한 몸통(MobileApp.jsx TodoCard). 보기 단추는 앞세우지 않고 긴 글은 감긴다(넘침 버그), 자유 답 칸은 늘 */
+.mt-mp-card.mt-mp-todo, .mt-mp-todo .mt-mp-acts { min-width: 0; }
+.mt-mp-todo .mt-mp-q, .mt-mp-todo .mt-mp-why { overflow-wrap: anywhere; }
+.mt-mp-todo .mt-mp-acts > .mt-mp-btn { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.mt-mp-todo .mt-mp-btn.mt-mp-opt { padding-top: 6px; padding-bottom: 6px; line-height: 1.3; text-align: left; background: none; border-color: var(--teal); color: var(--text); }
+.mt-mp-todo .mt-mp-btn.mt-mp-opt.fail { border-color: var(--warn); color: var(--warn); }
+.mt-mp-rec { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--teal-bg); color: var(--teal); font-size: 0.6875rem; font-weight: 700; line-height: 16px; white-space: nowrap; vertical-align: 1px; }
 .mt-mp-later { margin: 6px 0 2px; }
 .mt-mp-later-head { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: 0.8438rem; font-weight: 650; }
 .mt-mp-gone { margin: 6px 0; padding: 9px 12px; border-radius: 12px; background: var(--panel-2); color: var(--text-2); font-size: 0.8438rem; }

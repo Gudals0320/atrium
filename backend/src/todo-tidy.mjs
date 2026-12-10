@@ -27,6 +27,9 @@ export const TIDY_HARNESSES = ['claude', 'codex'];
 const QUESTION_MAX = 200, OPTION_MAX = 40, CONTEXT_MAX = 300, CMD_MAX = 500, CMDS_MAX = 6, WHEN_MAX = 120;
 
 const HANGUL = /[\uAC00-\uD7A3]/;
+// 추천 보기 꼬리(모델이 쓰는 말 여럿) → 판 언어의 꼬리(규칙 auto-ask 열린 결정과 같은 꼴, texts/decisions.mjs open.rec). 창은 이 꼬리를 작은 "추천" 표식으로 보인다(lib/decisions.js recSplit)
+export const REC_TAIL = /\s*[(（]\s*(?:\uAD8C\uC7A5|\uCD94\uCC9C|recommended|suggested)\s*[)）]\s*$/i; // 권장·추천(\u로 적음)
+const recMark = (lang) => T(lang, 'rec');
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
@@ -54,7 +57,8 @@ export function tidyPrompt(text, lang = DEFAULT_LANG) {
     'Card fields:',
     '- kind: "decide" (pick or approve), "do" (the human must do or run something), "check" (the human must look or test and report), "later" (something for the human to do at a later time or condition)',
     T(lang, 'question'),
-    '- options: only for decide cards that offer explicit choices (2-4 short labels); otherwise []',
+    // 할 일 카드 합치기(2026-12-10 사람: 추천안·결정 등 제안이 보이면 단추로): 답이 내놓은 선택지·제안·추천을 보기로 뽑는다(추천 표시는 판 언어의 꼬리). 사람은 늘 자유 답도 쓸 수 있다
+    T(lang, 'options'),
     '- context: one or two sentences from the reply that explain the card; "" if none',
     '- cmds: for do cards, commands copied EXACTLY from the reply that the human should run; otherwise []. Never invent commands.',
     '- waiting: true if the agent stops and waits for this answer before continuing, else false',
@@ -103,7 +107,9 @@ export function parseTidy(raw, answerText = '', lang = DEFAULT_LANG) {
     if (!TIDY_KINDS.includes(kind)) return { error: 'bad_kind' };
     const question = clip(one(c.question), QUESTION_MAX);
     if (question.length < 2) return { error: 'bad_question' };
-    let options = Array.isArray(c.options) ? [...new Set(c.options.map((x) => clip(one(x), OPTION_MAX)).filter(Boolean))] : [];
+    // 할 일 카드 합치기(2026-12-10): 추천 보기 꼬리(" (권장)"·" (recommended)"·"(추천)")는 판 언어의 꼬리 하나로 맞추고 줄여도 잘리지 않게 붙인다. 추천은 한 보기만
+    let recSeen = false;
+    let options = Array.isArray(c.options) ? [...new Set(c.options.map((x) => { let s = one(x); const r = REC_TAIL.test(s); if (r) s = s.replace(REC_TAIL, '').trim(); const mark = r && !recSeen && s ? (recSeen = true, recMark(lang)) : ''; return s ? clip(s, OPTION_MAX - mark.length) + mark : ''; }).filter(Boolean))] : [];
     if (kind !== 'decide' || options.length < 2 || options.length > 4) options = [];
     if (ko && options.length === 2 && /^proceed$/i.test(options[0]) && /^(hold|wait|pause|stop)$/i.test(options[1])) options = ['진행', '보류']; // 한국어 판에 영어 보기를 주면 고친다(P421: 판 언어 ko일 때만)
     const context = clip(one(typeof c.context === 'string' ? c.context : ''), CONTEXT_MAX) || null;

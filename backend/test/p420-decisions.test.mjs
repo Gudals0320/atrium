@@ -1,5 +1,5 @@
 // P420 영어 전환 U4 시험: 결정·할 일 카드(decisions.mjs), 승인 카드 답하기(answer.mjs), 열린 결정 카드 이름 꼴(auto-ask.mjs).
-// - 답 줄(머리·낱말)은 받는 세션의 말: ko 세션은 고치기 전 그대로([결정]·[실행]·[확인], 했음·됐다·안 됐다), en 세션은 [Decision]·[Do]·[Check], done·works·doesn't work.
+// - 답 줄(머리·낱말)은 받는 세션의 말: ko 세션은 고치기 전 그대로([결정]·[실행]·[확인], 했음·됐다·안 됐다), en 세션은 [Decision]·[Do]·[Check], done·works·doesn't work. 할 일 카드 합치기(2026-12-10): 보내는 머리는 [결정]·[Decision] 하나, 옛 [실행]·[확인]·[Do]·[Check]는 알아보기만.
 // - 터미널 글 감지(humanPrompt)는 두 말의 머리와 옛 머리([할 일])를 모두 판 글로 본다.
 // - atrium ask·todo 오류는 부른 세션의 말, 카드 답하기 API 오류와 승인 카드 답 이름은 판 언어. code는 그대로.
 // - 저장 값(answered 카드의 answer)은 말과 상관없이 ko 낱말 그대로.
@@ -53,10 +53,10 @@ test('P420 사전: en에 한글 없음, ko에만 있는 열쇠 없음(decisions�
 
 test('P420 불변식: ko 머리·낱말·내보낸 값은 고치기 전 글자 그대로', () => {
   assert.equal(ANSWER_HEAD, '[결정]');
-  assert.deepEqual(HEADS, { decide: '[결정]', do: '[실행]', check: '[확인]', later: '[실행]' });
+  assert.deepEqual(HEADS, { decide: '[결정]', do: '[결정]', check: '[결정]', later: '[결정]' });
   assert.equal(DID, '했음'); assert.equal(CHECK_OK, '됐다'); assert.equal(CHECK_FAIL, '안 됐다');
-  assert.equal(answerText('q', '했음', 'later'), '[실행] q → 했음');
-  assert.equal(answerText('q', '안 됐다: 안 됨', 'check', 'ko'), '[확인] q → 안 됐다: 안 됨');
+  assert.equal(answerText('q', '했음', 'later'), '[결정] q → 했음');
+  assert.equal(answerText('q', '안 됐다: 안 됨', 'check', 'ko'), '[결정] q → 안 됐다: 안 됨');
   assert.equal(answerText('배포할까요?', '아니오'), '[결정] 배포할까요? → 아니오');
   // 열린 결정 카드 이름 꼴(auto-ask.mjs)
   assert.equal(bundleOpen([{ label: 'A' }, { label: 'B' }], 'ko').question, '열린 결정 2개 정하기: A · B');
@@ -77,11 +77,11 @@ test('P420 불변식: ko 머리·낱말·내보낸 값은 고치기 전 글자 �
 
 test('P420 en 답 줄: 머리·저장된 낱말을 영어로, 사람이 쓴 답·메모는 그대로', () => {
   assert.equal(answerText('Ship it?', 'yes', 'decide', 'en'), '[Decision] Ship it? → yes');
-  assert.equal(answerText('Register the key', '했음', 'do', 'en'), '[Do] Register the key → done');
-  assert.equal(answerText('Later key', '했음', 'later', 'en'), '[Do] Later key → done');
-  assert.equal(answerText('Check login', '됐다', 'check', 'en'), '[Check] Check login → works');
-  assert.equal(answerText('Check login', '됐다: 좋음', 'check', 'en'), '[Check] Check login → works: 좋음');
-  assert.equal(answerText('Check login', '안 됐다: no button', 'check', 'en'), "[Check] Check login → doesn't work: no button");
+  assert.equal(answerText('Register the key', '했음', 'do', 'en'), '[Decision] Register the key → done');
+  assert.equal(answerText('Later key', '했음', 'later', 'en'), '[Decision] Later key → done');
+  assert.equal(answerText('Check login', '됐다', 'check', 'en'), '[Decision] Check login → works');
+  assert.equal(answerText('Check login', '됐다: 좋음', 'check', 'en'), '[Decision] Check login → works: 좋음');
+  assert.equal(answerText('Check login', '안 됐다: no button', 'check', 'en'), "[Decision] Check login → doesn't work: no button");
   assert.equal(answerText('Pick', '됐다고 봄', 'decide', 'en'), '[Decision] Pick → 됐다고 봄', '결정 답은 사람이 쓴 글');
 });
 
@@ -93,7 +93,7 @@ test('P420 humanPrompt: 두 말의 답 줄 머리와 옛 머리는 사람 글이
 test('P420 모은 답은 받는 세션의 말로 간다(ko 세션은 그대로, en 세션은 영어). 저장 값은 ko 낱말', () => {
   const t = board();
   try {
-    for (const [lang, want] of [[null, ['[결정] 이름은? → A\n[실행] 키 넣기 → 했음', '[확인] 로그인 → 안 됐다: 단추 없음']], ['en', ['[Decision] 이름은? → A\n[Do] 키 넣기 → done', "[Check] 로그인 → doesn't work: 단추 없음"]]]) {
+    for (const [lang, want] of [[null, ['[결정] 이름은? → A\n[결정] 키 넣기 → 했음', '[결정] 로그인 → 안 됐다: 단추 없음']], ['en', ['[Decision] 이름은? → A\n[Decision] 키 넣기 → done', "[Decision] 로그인 → doesn't work: 단추 없음"]]]) {
       const s = t.add('lead-' + (lang || 'ko'), lang ? { lang } : {});
       const a = t.D.askVerb(s, { question: '이름은?', options: ['A', 'B'] });
       const d = t.D.todoVerb(s, { text: '키 넣기', tell: true });
@@ -158,7 +158,6 @@ test('P420 카드 답하기 API 오류: 판 언어(ko 판은 그대로, en 판�
       const a2 = t.D.askVerb(s, { question: 'q2?' });
       for (const [fn, code, koText] of [
         [() => t.D.answer({ id: a2.id, answer: ' ' }), 'bad_request', '답을 입력하세요.'],
-        [() => t.D.answer({ id: d.id, answer: 'x' }), 'wrong_kind', '결정 카드가 아닙니다(실행은 했음, 확인은 됐다·안 됐다).'],
         [() => t.D.checked({ id: d.id, ok: true }), 'wrong_kind', '확인 카드가 아닙니다.'],
         [() => t.D.did({ id: a2.id }), 'wrong_kind', '실행 카드가 아닙니다.'],
         [() => t.D.answer({ id: a2.id, answer: 'x', timing: 'soon' }), 'bad_request', '보내는 때는 now 또는 next입니다.'],

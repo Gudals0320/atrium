@@ -158,7 +158,7 @@ test('P373 카드에서 고른 답은 그대로 한 번 간다(곧바로·다음
     assert.equal(b.store.getDecision(q2.id).via, 'terminal');
     await until(() => mine().length === 2);
     await tick(200);
-    assert.equal(mine()[1], '[확인] 화면 보기 → 됐다: 잘 뜬다 (카드에서 먼저 고른 답, 방금 친 글이 더 나중)'); // P429: 터미널 글 뒤로 실려 가는 답 표시
+    assert.equal(mine()[1], '[결정] 화면 보기 → 됐다: 잘 뜬다 (카드에서 먼저 고른 답, 방금 친 글이 더 나중)'); // P429: 터미널 글 뒤로 실려 가는 답 표시
     assert.ok(!mine().some((x) => x.includes(H)), '판 한 줄 없음');
     assert.equal(events(b, 'decision_flush').at(-1).data.why, 'ride_steer');
     rest(lead);

@@ -139,13 +139,13 @@ test('레인 카드: 자원·PC 카드가 아니다, 그리는 곳마다 먼저 
   assert.match(later, /isLaneCard\(d\) \? ' lane' : ''/, '미룬 레인 카드도 lane 꼴');
   assert.match(later, /isLaneCard\(d\) \? laneQ\(d, t\) : d\.question/, '미룬 레인 카드도 물음 대신 글');
   assert.match(later, /planWork\.laneRaised/);
-  const ign = D.slice(D.indexOf('function IgnoreBtn'), D.indexOf('function DecideBody'));
+  const ign = D.slice(D.indexOf('function IgnoreBtn'), D.indexOf('function AnswerBody'));
   assert.match(ign, /isLaneCard\(d\) \? t\('planWork\.laneIgnored', laneCardView\(d\)\)/, '레인 카드 무시 알림은 "@" 없이');
   assert.doesNotMatch(translate('ko', 'planWork.laneIgnored', { no: 2, name: '결제' }), /@/);
   assert.doesNotMatch(translate('en', 'planWork.laneIgnored', { no: 2, name: 'pay' }), /@/);
   const card = M.slice(M.indexOf('export function TodoCard'), M.indexOf('function Row('));
   assert.ok(card.includes("mt-mp-todo k-${d.kind} later` + (isLaneCard(d) ? ' lane' : '')"), '휴대폰 미룬 카드도 lane 꼴');
-  assert.ok(card.includes("mt-mp-todo k-${d.kind}` + (isLaneCard(d) ? ' lane' : '')"), '휴대폰 할 일 카드 lane 꼴');
+  assert.ok(card.includes("mt-mp-todo k-${kindClass(d.kind)}` + (isLaneCard(d) ? ' lane' : '')"), '휴대폰 할 일 카드 lane 꼴');
   assert.ok(M.indexOf('isLaneCard(d) ? (d.question') >= 0 && M.indexOf('isLaneCard(d) ? (d.question') < M.indexOf("d.kind === 'guard' ? t('guard.cardQ')"), '휴대폰: 레인 카드는 판 글');
 });
 

@@ -181,7 +181,7 @@ test('P295 보내는 때 기본: 마지막 턴에서 만든 결정(그 뒤 쉼) 
     const x = ask(b, lead, { question: '하나 더?', noWait: true });
     const rx = h['decision.answer']({ id: x.id, answer: '예', timing: 'now' });
     assert.equal(rx.timing, 'now'); assert.ok(rx.deliveryId, 'now 하나면 모은 답 모두 곧바로');
-    assert.equal(dl(b, lead).at(-1).text, '[결정] 나중에 알려 줘도 되는 질문? → 좋아\n[확인] 로그인 확인 → 안 됐다: 안 됨\n[결정] 하나 더? → 예');
+    assert.equal(dl(b, lead).at(-1).text, '[결정] 나중에 알려 줘도 되는 질문? → 좋아\n[결정] 로그인 확인 → 안 됐다: 안 됨\n[결정] 하나 더? → 예');
     const f = events(b, 'decision_flush').at(-1).data;
     assert.equal(f.why, 'all'); assert.equal(f.now, 1); assert.equal(f.next, 2);
     // 틀린 값
