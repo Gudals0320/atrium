@@ -4,7 +4,7 @@
 ## 지금 기준
 - 판이 만들고 점검하는 문서·설정은 워크스페이스 뿌리 `.atrium/` 하나에 있다. 자리는 고정(`ATRIUM_DIR`)이고 docs.json의 `dir`은 따르지 않는다 [`backend/src/doc-check.mjs`].
 - 3층: 1층 BRIEF·ARCH(지형도와 `## 주제 라우팅` 표)·PLAN·testing은 합계 예산 안, 2층 `topics/<주제>.md`는 파일당 상한만(합계 밖), 3층 records·briefs·log·private·판 DB는 상한 없음(기본값 `DOC_DEFAULTS`) [`backend/src/doc-check.mjs`].
-- git 경계: 정본·topics·log·json은 git 추적, 런타임·로컬 전용 폴더(records, briefs, progress, merge, private, `RUNTIME_DIRS`)만 `.atrium/.gitignore`로 뺀다. 판은 예전에 `.git/info/exclude`에 넣은 `/.atrium/` 줄을 걷는다(`ensureAtriumDir`) [`backend/src/doc-check.mjs`].
+- git 경계: 정본·topics·log·json은 git 추적, 런타임·로컬 전용 폴더(records, briefs, progress, merge, private, `RUNTIME_DIRS`)만 `.atrium/.gitignore`로 뺀다. 판은 예전에 `.git/info/exclude`에 넣은 `/.atrium/` 줄을 걷는다(`ensureAtriumDir`). `.atrium/.gitignore`를 HEAD가 추적하지 않고 다른 브랜치가 추적하는 체크아웃(옛 기준에서 연 워커 워크트리)에서는 그 파일을 쓰지 않고 공통 git 폴더의 `info/exclude`에 런타임 줄을 두며, 판이 전에 써 둔 그런 파일은 지운다(사람이 줄을 더한 파일은 둔다) [`backend/src/doc-check.mjs`].
 - 공개 검사는 `.atrium/` 정본을 허용하고 런타임·private 폴더를 막는다. 이 저장소는 옛 비공개 문서 자리 `docs/`도 계속 막는다(`BLOCKED_PATHS`) [`scripts/check-public.mjs`].
 - 문서 점검은 `.atrium/` 안만 본다(뿌리 마크다운·CLAUDE.md·사용자 docs/는 보지 않는다). topics 점검: 파일당 상한, 공통 꼴(관할 줄과 세 절, 영어 꼴 `Scope:`도 받음), ARCH 링크 없는 주제(orphan_topic), 깨졌거나 걷은·대체한 것을 가리키는 포인터(stale_pointer, git이 무시하는 경로는 따지지 않음), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence, 다른 topic으로 옮겨 간 것은 사라진 것이 아님)(`checkTopics`). `know.json`도 점검해 파일이 깨짐(bad_know_json), 꼴이 틀려 버린 항목(know_entry_dropped), git 밖(now_pointer_private)이나 깨진 곳(now_pointer_stale)을 가리키는 `nowPointer`를 코드마다 건수와 첫 표본 한 줄로 알린다 [`backend/src/doc-check.mjs`].
 - `atrium docs`는 상한 대비 비율이 `TOPIC_NEAR` 이상이지만 상한은 넘지 않은 topic을 문제가 아닌 알림(`topic_near`, `notices`)으로 보이고(상한을 넘으면 기존 문제 `topic_budget`), 공개 클론에서 열리지 않는 근거 포인터 수(`localOnly`)를 결과 끝 한 줄로 센다 [`backend/src/doc-check.mjs`].
@@ -26,6 +26,7 @@
 - 옛 비공개 기록을 공개 쪽에 넣을 때 자동 점검은 `사용자: "` 꼴만으로는 발화 인용을 다 잡지 못한다(`사용자(날짜): "`, `사용자의 말: "`). 사람 눈으로 다시 본다.
 - 병합 커밋도 공개 검사의 작성자 메일 점검을 받는다. 저장소 git 메일을 noreply로 둔다.
 - 코드 주석은 git 밖 기록을 경로로 인용하지 않고 작업 단위 번호로 인용한다(`(P7 작업 기록 보고 5절)` 꼴). 번호는 기록이 있는 PC에서 `atrium know unit <PNNN>`으로 풀린다 [`backend/bin/atrium.mjs`].
+- 추적 안 된 `.atrium/.gitignore`는 내용이 dev 것과 같아도 `git merge --ff-only`를 막는다. 막히면 워커 워크트리에 `.atrium/topics`가 없어 `know --for`와 일 머리 정본 줄이 비었다(know 코호트에서 가장 흔한 함정) [`backend/test/gitignore-ff.test.mjs`].
 - 안내문 글자 상한은 `backend/test/text-limits.mjs` 한 곳이고 여유가 거의 없다(하네스 안내문 ko).
 
 ## 원문 입구
