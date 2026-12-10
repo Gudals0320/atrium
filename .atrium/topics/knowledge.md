@@ -7,6 +7,7 @@
 - git 경계: 정본·topics·log·json은 git 추적, 런타임·로컬 전용 폴더(records, briefs, progress, merge, private, `RUNTIME_DIRS`)만 `.atrium/.gitignore`로 뺀다. 판은 예전에 `.git/info/exclude`에 넣은 `/.atrium/` 줄을 걷는다(`ensureAtriumDir`) [`backend/src/doc-check.mjs`].
 - 공개 검사는 `.atrium/` 정본을 허용하고 런타임·private 폴더를 막는다. 이 저장소는 옛 비공개 문서 자리 `docs/`도 계속 막는다(`BLOCKED_PATHS`) [`scripts/check-public.mjs`].
 - 문서 점검은 `.atrium/` 안만 본다(뿌리 마크다운·CLAUDE.md·사용자 docs/는 보지 않는다). topics 점검: 파일당 상한, 공통 꼴(관할 줄과 세 절, 영어 꼴 `Scope:`도 받음), ARCH 링크 없는 주제(orphan_topic), 깨졌거나 걷은·대체한 것을 가리키는 포인터(stale_pointer, git이 무시하는 경로는 따지지 않음), HEAD에 있던 포인터가 선언 없이 사라짐(lost_evidence, 다른 topic으로 옮겨 간 것은 사라진 것이 아님)(`checkTopics`). `know.json`도 점검해 파일이 깨짐(bad_know_json), 꼴이 틀려 버린 항목(know_entry_dropped), git 밖(now_pointer_private)이나 깨진 곳(now_pointer_stale)을 가리키는 `nowPointer`를 코드마다 건수와 첫 표본 한 줄로 알린다 [`backend/src/doc-check.mjs`].
+- `atrium docs`는 상한의 90% 이상인 topic을 문제가 아닌 알림(`topic_near`, `notices`)으로 보이고, 공개 클론에서 열리지 않는 근거 포인터 수(`localOnly`)를 결과 끝 한 줄로 센다 [`backend/src/doc-check.mjs`].
 - 근거 포인터는 뿌리 폴더(또는 `.atrium`)로 시작하는 경로만 따진다. `path:12`, `path:L12`, `[path:L12]`는 같은 값이다(`parsePointer`). 정본은 코드를 줄 번호 없이 파일 포인터로 가리키고 식별자는 문장에 쓴다(줄 번호는 코드가 바뀌면 점검을 통과한 채 밀린다) [`backend/src/know-text.mjs`].
 - know 원천은 `.atrium/` md 전부(progress·merge·json 제외). BRIEF·ARCH·testing·topics는 canon, log·private는 log 등급이다. 뿌리 `.ignore`와 know.json `"ignore"`(gitignore 문법)를 따른다 [`backend/src/know-sources.mjs`].
 - canon은 점수를 1.5배로 우대하고(`CANON_BOOST`), 상위 결과에 없으면 3위 한 자리를 보장한다(`CANON_SLOT_AT`). 같은 지금 자리로 대체된 결과는 하나로 접어 뒤로 민다 [`backend/src/know-core.mjs`].
