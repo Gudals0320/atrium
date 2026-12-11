@@ -39,6 +39,7 @@ import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
 import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
+import { newHistory, historyStep, historyPush, historyCleared } from './lib/cmd-history.js'; // 보낸 글 기록 넘기기(쓰던 글을 지키는 ↑/↓)
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
@@ -116,7 +117,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const [sentTexts, setSentTexts] = useState({}); // deliveryId → 글(이벤트에는 글이 없다)
   const taRef = useRef(null);
   const rootRef = useRef(null);
-  const hist = useRef({ list: [], i: -1 });
+  const hist = useRef(newHistory()); // 보낸 글 기록과 ↑로 들어가기 전 쓰던 글(lib/cmd-history.js)
   const [images, setImages] = useState({}); // P162: 그림 칩 번호 → { path, thumb }
   const [preview, setPreview] = useState(null); // P162: 마우스를 올린 그림 칩 { n, x, y }
   const voiceCtx = useRef(null); // 다듬기 문맥: 지금 글의 @받는 이(자동 태그 포함). sessList가 정해진 뒤 채운다
@@ -260,8 +261,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       const body = out.replace(/^(@\S+\s*)+/, '');
       for (const d of r.deliveries) add[d.deliveryId] = body;
       setSentTexts((x) => ({ ...x, ...add }));
-      hist.current.list = [out, ...hist.current.list.filter((x) => x !== out)].slice(0, 50);
-      hist.current.i = -1;
+      historyPush(hist.current, out);
       setText(''); textRef.current = ''; setAuto(null);
       setTimeout(() => commandDraft.dispatchEvent(new Event('gazeask')), 0); // P354: 보낸 뒤 빈 명령줄에 다시 시선 태그
       setPreview(null);
@@ -307,12 +307,15 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
         return;
       }
     }
-    const h = hist.current;
+    // 보낸 글 기록 넘기기(쉘 기록처럼). 빈 기록과 기록 밖의 ↓는 아무것도 하지 않고(쓰던 글 그대로), ↓로 맨 아래를 지나면 ↑ 전에 쓰던 글과 커서 자리로 돌아간다
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !text.includes('\n')) {
-      if (!h.list.length) return;
+      const el = taRef.current;
+      const r = historyStep(hist.current, e.key === 'ArrowUp' ? 'up' : 'down', text, el ? el.selectionStart : text.length);
+      if (!r) return;
       e.preventDefault();
-      h.i = e.key === 'ArrowUp' ? Math.min(h.list.length - 1, h.i + 1) : Math.max(-1, h.i - 1);
-      setText(h.i < 0 ? '' : h.list[h.i]);
+      setText(r.text);
+      const at = r.caret == null ? r.text.length : r.caret;
+      requestAnimationFrame(() => { if (el) el.setSelectionRange(at, at); });
     }
   }
 
@@ -490,7 +493,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
             <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
           <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
-            onChange={(e) => { setAuto(null); setText(e.target.value); setPick(0); }}
+            onChange={(e) => { setAuto(null); setText(e.target.value); setPick(0); historyCleared(hist.current, e.target.value); }}
             onFocus={() => commandDraft.dispatchEvent(new Event('gazeask'))} onKeyDown={onKeyDown} onScroll={syncScroll} spellCheck={false} data-role="command"
             onPaste={(e) => {
               if (wantsDesktopPaste(e.clipboardData, { desktop: desktopPaste })) { e.preventDefault(); pasteDesktop(); return; } // P162
