@@ -71,7 +71,8 @@ export function blockReason(view, now, cfg) {
   return null;
 }
 
-// P240: 턴은 끝났는데 판(hc)이 working으로 보는 Claude Code 세션인가(뒤 셸·뒤 하위 에이전트·MCP 등). 순수 함수. 전달이 쓰는 view의 bgOnly(backend.deliveryView)가 이것 하나로 정한다.
+// P240: 턴은 끝났는데 판(hc)이 working으로 보는 Claude Code 세션인가(뒤 셸·뒤 하위 에이전트·MCP 등). 순수 함수. 전달이 쓰는 view의 bgOnly(backend.deliveryView)가 Claude Code는 이것 하나로 정한다
+//   (AGY는 화면 sleeper.agyIdleNow, OmO는 기록의 생명 주기 omo-record.mjs omoBgOnlyOf).
 //   판(hc)은 뒤 일이 돌면 턴이 끝나도 working으로 본다(P92·P164). 카드·세션 맵 표시는 그대로 working이고, 전달만 기다리지 않고 보통 보내기로 넣는다.
 //   rt: 세션 runtime, state: deriveState 결과, bg: 도는 뒤 일(backgroundOf·backgroundList, 없으면 null)
 //   - 판이 띄운 Claude Code(hook)만. 다른 종류는 턴 끝 신호가 없다
