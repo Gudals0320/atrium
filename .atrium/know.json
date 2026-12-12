@@ -954,6 +954,17 @@
       "since": "2026-12-10",
       "scope": "합치기(워커 착지)",
       "from": "land-only"
+    },
+    {
+      "id": "P440/긴 턴 대기열",
+      "old": [
+        ".atrium/records/omo-queue-ued057c/omo-queue-record.md:40"
+      ],
+      "now": "OmO가 한 턴(생명 주기 running)을 도느라 15분 넘게 묶인 사람·에이전트 대기열 글은 스티어링 길로 한 번 넣는다. 다른 종류는 15분 알림과 atrium inbox 그대로.",
+      "nowPointer": ".atrium/BRIEF.md:39",
+      "since": "2026-12-12",
+      "scope": "대기열과 스티어링(OmO 긴 턴)",
+      "from": "omo-steer-late"
     }
   ]
 }
