@@ -2571,7 +2571,7 @@ export default {
     show: 'Show the state column',
     itemTip: 'Click: fly to this card',
     // P179: 세션 맵 선 읽는 법(P347: 범례의 풀이 title)
-    hint: 'Green line: sub-session. Blue dashes: role. Orange: request. Purple dots: to another workspace. Dots at both ends: peers. Faint dots: where an independent session came from.',
+    hint: 'Only sub-session lines inside a workspace (green) are always drawn. Peer, role, request, other-workspace and independent links show as the ↔ mark at a card\'s top left; select or hover the card to draw them (blue dashes role, orange request, purple dots other workspace, dots at both ends peers, faint dots independent).',
   },
   // P175: relation picked when linking and in the link history (sub / peer)
   linkRel: {
@@ -3249,11 +3249,19 @@ export default {
   },
   mmLegend: {
     spawn: 'Sub',
+    link: 'On select', // 이 뒤 선 종류는 카드를 고르거나 마우스를 올릴 때만(풀이는 mmSum.hint)
     role: 'Role',
     prompt: 'Request',
     cross: 'Other workspace',
     peer: 'Peer',
     lineage: 'Independent',
+  },
+  // session map link mark (↔ at the card's top left): peer, role, request, other-workspace and independent links
+  mmLink: {
+    kind: { peer: 'Peer', spawnOut: 'Sub', spawnIn: 'Parent', roleOut: 'Role sub', roleIn: 'Role parent', promptOut: 'Request sent', promptIn: 'Request from', lineageOut: 'Spawned (independent)', lineageIn: 'Spawned by (independent)', humanOut: 'Link', humanIn: 'Link' },
+    one: 'Link: @{name} ({kind}). Click to go to that card.',
+    many: '{n} links: {list}. Click to open the list.',
+    peek: 'Links',
   },
   // P348: resource guard 2 (transitions, instant badge, faster sampling)
   p348: {

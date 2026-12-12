@@ -3480,6 +3480,46 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tok-account-v { font-variant-numeric: tabular-nums; }
 .mt-tok-account-note { flex-basis: 100%; font-size: 11.5px; line-height: 1.4; }
 
+/* ---------- 세션 맵 연결 표지(늘 그리는 선은 같은 워크스페이스 안 하위 나무 선뿐).
+   동료·역할·요청·다른 워크스페이스·독립 연결은 카드 왼쪽 위 테두리에 걸친 알약(MapCard.jsx LinkBadge, 카드 밖 형제)이다.
+   카드를 고르거나(@태그, 휴대폰은 표지 누르기) 마우스를 올리면 그 숨은 선(.mt-ta-edge.reveal)과 상대 카드 빛(.link-hot). 멀리 단계는 타일 줄의 ↔ n */
+.mt-sm-lk { position: absolute; left: 16px; bottom: calc(100% - 11px); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; max-width: calc(100% - 140px); }
+.mt-sm-lk .lkb { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 22px; padding: 0 9px 0 7px; border-radius: 11px; border: 1px solid #5d5a53; background: #24221f; color: var(--ln-text); font: 600 13px/20px var(--font-ui); white-space: nowrap; cursor: pointer; box-shadow: 0 0 0 2px #151412; }
+.mt-sm-lk .lkb b { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mt-sm-lk .lkb .lkw { color: var(--ln-dim); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mt-sm-lk .lkb:hover, .mt-sm-lk .lkb:focus-visible { border-color: var(--ln-strong); outline: none; }
+.mt-sm-lk.open .lkb { border-color: var(--accent); }
+.mt-sm .mt-ta-slot.link-open { z-index: 40; } .mt-sm-lk.open { z-index: 40; } /* 펼친 목록이 아래 카드·표지 위에 */
+.mt-sm-lki { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mt-sm-lk .lkl { position: absolute; top: 26px; left: 0; min-width: 230px; max-width: 340px; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 8px; border: 1px solid #4a4741; background: #1d1c1a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 5; }
+.mt-sm-lk .lki { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 7px; padding: 5px 8px; border: none; border-radius: 6px; background: transparent; color: var(--ln-text); font: 500 13px/18px var(--font-ui); text-align: left; cursor: pointer; white-space: nowrap; }
+.mt-sm-lk .lki:hover, .mt-sm-lk .lki:focus-visible { background: #2d2b27; outline: none; }
+.mt-sm-lk .lki b { font-weight: 650; }
+.mt-sm-lk .lki span { color: var(--ln-dim); overflow: hidden; text-overflow: ellipsis; }
+.mt-sm-lk .lki i, .mt-sm-peek .pklk i { width: 12px; height: 3px; border-radius: 2px; background: var(--ec, #b4b0a5); display: block; }
+.mt-sm .k-peer { --ec: #b4b0a5; } .mt-sm .k-spawn { --ec: #5fa98a; } .mt-sm .k-role { --ec: #7d97c6; } .mt-sm .k-prompt { --ec: #c48d70; } .mt-sm .k-lineage { --ec: rgba(255, 252, 240, 0.45); } .mt-sm .k-human { --ec: #a3a097; }
+.mt-sm-lk .lki i.far, .mt-sm-peek .pklk i.far { background: repeating-linear-gradient(90deg, #a28fcc 0 3px, transparent 3px 5px); }
+.mt-sm .mt-ta-slot.thin .mt-sm-lk { left: auto; right: 10px; bottom: auto; top: 50%; transform: translateY(-50%); max-width: 55%; }
+.mt-sm .mt-ta-slot.thin .mt-sm-lk .lkb { height: 20px; font-size: 12px; line-height: 18px; }
+.mt-sm .mt-ta-world.lv-far .mt-sm-lk .lkb { display: none; } /* 멀리 단계는 타일 줄의 ↔ n(누르면 같은 동작), 목록은 배율만큼 키운다 */
+.mt-pmap-lite .mt-ta-world.lv-far .mt-sm-lk .lkb { display: inline-flex; }
+.mt-sm .mt-ta-world.lv-far .mt-sm-lk .lkl { top: 14px; transform: scale(var(--ik, 1)); transform-origin: left top; }
+.mt-sm-lkt { display: inline-flex; align-items: center; gap: 0.2em; margin-left: 0.4em; padding: 0 0.2em; border: none; border-radius: 0.3em; background: transparent; color: #cfcbc1; font-family: inherit; font-size: 0.8em; font-weight: 500; line-height: inherit; cursor: pointer; }
+.mt-sm-lkt:hover { background: rgba(255, 252, 240, 0.08); }
+.mt-sm-lkt .mt-sm-lki { width: 0.9em; height: 0.9em; stroke-width: 2; }
+.mt-sm .mt-ta-slot.link-hot .mt-ta-card { outline: max(2px, calc(2px * var(--ik, 1))) dashed var(--ln-blink); outline-offset: max(4px, calc(4px * var(--ik, 1))); }
+.mt-sm .mt-ta-slot.has-link.tagged .mt-sm-lk .lkb { border-color: var(--accent); }
+.mt-sm .mt-ta-edge.reveal { stroke-width: 2.2; }
+.mt-sm .mt-ta-edge.k-lineage.reveal { --ec: rgba(255, 252, 240, 0.6); stroke-width: 1.6; }
+.mt-sm .lv-far .mt-ta-edge.reveal { stroke-width: 4.5; }
+.mt-sm-peek .pklk { display: flex; flex-direction: column; gap: 2px; color: var(--ln-text); }
+.mt-sm-peek .pklk .it { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
+.mt-sm-peek .pklk .it b { font-weight: 600; flex: none; }
+.mt-sm-peek .pklk .it .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-mm-li.wide { flex-basis: 100%; white-space: normal; }
+.mt-mm-sw-lk { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 16px; border-radius: 8px; border: 1px solid #5d5a53; background: #24221f; color: var(--ln-text, #e6e3da); }
+.mt-mm-sw-lk .mt-sm-lki { width: 12px; height: 12px; }
+
 /* P502: 목표 판 항목의 일 칩(@세션 · 상태), 다시 엶 표, 레인 멈춤·관리자 없음 표, 깨우기 스위치, 목표 레인 카드.
    색은 판의 상태 색을 따른다: 일하는 중 주황(--st-working), 사람이 볼 것 노랑(--attn, 내 차례·응답 필요와 같은 값), 문제(--st-error), 끝남 흐림(글색만 낮춤, opacity 없음).
    바탕은 채우지 않는다(테두리와 글색). 칩은 글 뒤 같은 줄에 두고(flex-wrap) 글이 길면 글이 먼저이고 칩이 다음 줄 오른쪽으로 내려간다 */

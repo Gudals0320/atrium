@@ -19,6 +19,7 @@ import { noteMap, timedLayout } from './perf-trace.js'; // P210: 배치 셈·그
 import { PhoneDecisionPill } from './Decisions.jsx'; // P284: 결정 카드 알약·시트
 import { holdLights } from './lib/work-light.js'; // P210: 움직이는 동안 빛 멈춤
 import { PhoneLaneChip } from './PhonePlan.jsx'; // P307: 폴더 머리 레인 칩(가볍게 열림이면 없음)
+import { useTapLinks } from './lib/map-links.js'; // 연결 표지(표지를 누르면 그 카드를 고른다)
 
 const REFRESH_MS = 600;
 const ST = { turn: 'needs', alert: 'error', work: 'working', review: 'done', rest: 'ready', sleep: 'sleeping', done: 'exited' };
@@ -159,6 +160,8 @@ export function PhoneMap({ onOpen, head, tip }) {
     if (el) { el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink'); setTimeout(() => el.classList.remove('blink'), 2200); }
     return true;
   }, [paint]);
+  const lk = useTapLinks(lay, t, (k) => (k ? wsName(k) : t('mmapGroup.noWorkspace')), goTo);
+  const clearLinks = lk.clear;
   const goNext = (key, want) => {
     const list = allIds.filter((id) => want.includes(tiers.get(id)));
     if (!list.length) return;
@@ -226,10 +229,10 @@ export function PhoneMap({ onOpen, head, tip }) {
     // 카드 누르기(click). 끌기·핀치·길게 누르기 뒤의 click은 무시한다
     const click = (e) => {
       if (Date.now() < quiet.current) { e.stopPropagation(); e.preventDefault(); return; }
-      const fold = e.target.closest('.mt-sm-fold');
-      if (fold) return; // 접기 칩은 Card가 받는다
+      const fold = e.target.closest('.mt-sm-fold, .mt-sm-lk, .mt-sm-lkt');
+      if (fold) return; // 접기 칩·연결 표지는 Card가 받는다
       const card = e.target.closest('.mt-ta-card');
-      if (!card) return;
+      if (!card) { clearLinks(); return; } // 빈 곳을 누르면 연결 표지 고르기를 푼다
       e.stopPropagation();
       const L = layRef.current, b = L && L.cards.get(card.dataset.id);
       if (b && b.node.sessionId) onOpen(b.node.sessionId);
@@ -251,7 +254,7 @@ export function PhoneMap({ onOpen, head, tip }) {
       el.removeEventListener('click', click, true); el.removeEventListener('contextmenu', ctx); el.removeEventListener('wheel', wheel);
       el.removeEventListener('gesturestart', noGesture); el.removeEventListener('gesturechange', noGesture);
     };
-  }, [paint, onOpen]);
+  }, [paint, onOpen, clearLinks]);
   useEffect(() => () => { clearTimeout(saveTimer.current); if (dirty.current && view.current && sizeRef.current) saveView(store(), sizeRef.current, view.current); }, []);
   // P282: 판 업데이트로 다시 불러오기 전(shell-update.js)·페이지를 떠날 때도 옮긴 보기를 곧바로 남긴다(모으는 시간을 기다리지 않는다)
   useEffect(() => {
@@ -328,13 +331,13 @@ export function PhoneMap({ onOpen, head, tip }) {
                   {KINDS.map((k) => <marker key={k} id={`mt-pmap-tip-${k}`} className={`mt-sm-tip k-${k}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L10 5 L0 10 z" /></marker>)}
                   <marker id="mt-pmap-end-peer" className="mt-sm-tip k-peer" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="4" /></marker>
                 </defs>
-                {lay.edges.filter((e) => !hidden.size || (!hidden.has(e.from) && !hidden.has(e.to))).map((e) => {
+                {lay.edges.filter((e) => (!e.hidden || lk.hot.edges.has(e.id)) && (!hidden.size || (!hidden.has(e.from) && !hidden.has(e.to)))).map((e) => { /* 연결 표지: 숨은 선은 고른 카드의 것만 */
                   const k = e.peer ? 'peer' : e.lineage ? 'lineage' : e.cross ? 'cross' : e.rel;
                   const tip = e.peer ? 'url(#mt-pmap-end-peer)' : e.lineage ? undefined : `url(#mt-pmap-tip-${KINDS.includes(k) ? k : 'spawn'})`;
-                  return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
+                  return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}${e.hidden ? ' reveal' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} data-hidden={e.hidden ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
                 })}
               </svg>
-              {ids.filter((id) => !lay.cards.get(id).folded && !hidden.has(id)).map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={false} onTag={noop} onOpen={noop} onHover={noop} t={t} unfold={b.depth >= PHONE.FOLD && expanded.has(id) && (lay.tree.kids.get(id) || []).length > 0} onFold={onFold} lite={!plan.tiles} fit />; })}{/* P293: 이전 칸은 첫 그리기 뒤에(가볍게 열림이면 전부 보기 뒤에) */}
+              {ids.filter((id) => !lay.cards.get(id).folded && !hidden.has(id)).map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={false} onTag={noop} onOpen={noop} onHover={noop} t={t} unfold={b.depth >= PHONE.FOLD && expanded.has(id) && (lay.tree.kids.get(id) || []).length > 0} onFold={onFold} link={lk.badges.get(id) || null} linkOpen={lk.open === id} linkHot={lk.hot.partners.has(id)} onLink={lk.onLink} lite={!plan.tiles} fit />; })}{/* P293: 이전 칸은 첫 그리기 뒤에(가볍게 열림이면 전부 보기 뒤에) */}
             </div>
           )}
         </div>

@@ -89,14 +89,35 @@ export function cardFacts(n, live, m, tier, t, now, { parentName = null, parentW
 // P331: todo = PC 세션 맵(할 일 배지, 이름 옆 할 일 표식 대신). 휴대폰 맵은 그대로
 // P356: parts = 판 store에 기대는 표식들(없으면 그리지 않는다)
 // P333·P335: PC 세션 맵은 할 일 배지와 작업 완료 꼬리표를 오른쪽 위 한 무리(.mt-sm-tags)로 세로로 쌓는다: 작업 완료가 위 테두리 자리, 할 일이 그 바로 위. 하나만 있으면 그것이 테두리 자리
-export const Card = memo(function Card({ id, b, f, tier, lead, tagged, onTag, onOpen, onHover, t, unfold = false, onFold = null, lite = false, fit = false, todo = false, parts = NO_PARTS }) {
+// 연결 표지 아이콘(양쪽 화살표: 동료·역할·요청·다른 워크스페이스·독립 연결)
+export const LinkIcon = () => <svg className="mt-sm-lki" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h11M5 5.5 2.5 8 5 10.5M11 5.5 13.5 8 11 10.5" /></svg>;
+const stopEv = (e) => e.stopPropagation();
+// 연결 표지(사람 결정 2026-12-12): 카드 왼쪽 위 테두리에 걸친 알약. 카드(.mt-ta-card) 밖 형제라 카드 누르기(@태그)·더블클릭·미리 보기·Alt 끌기와 겹치지 않는다.
+// link = { one: { id, name, ws } | null, n, items: [{ id, name, kindText, kind, ws }], label }. onLink(카드 id, 대상 id | null): null = 표지 누르기(하나면 그리로, 여럿이면 목록 펼침)
+function LinkBadge({ id, link, open, onLink }) {
+  return (
+    <span className={`mt-sm-lk${open ? ' open' : ''}`} data-role="map-link" data-id={id}>
+      <button type="button" className="lkb" data-role="map-link-badge" data-n={link.n} aria-expanded={link.one ? undefined : open ? 'true' : 'false'} aria-label={link.label} title={link.label}
+        onClick={(e) => { e.stopPropagation(); onLink(id, null); }} onDoubleClick={stopEv}>
+        <LinkIcon />{link.one ? <><b>@{link.one.name}</b>{link.one.ws ? <span className="lkw"> · {link.one.ws}</span> : null}</> : <b>{link.n}</b>}
+      </button>
+      {open && !link.one ? (
+        <span className="lkl" data-role="map-link-list">
+          {link.items.map((x) => <button key={`${x.kind}:${x.id}`} type="button" className="lki" data-role="map-link-item" data-id={x.id} data-kind={x.kind} onClick={(e) => { e.stopPropagation(); onLink(id, x.id); }} onDoubleClick={stopEv}><i className={`k-${x.kind}${x.ws ? ' far' : ''}`} /><b>@{x.name}</b><span>{x.kindText}{x.ws ? ` · ${x.ws}` : ''}</span></button>)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+export const Card = memo(function Card({ id, b, f, tier, lead, tagged, onTag, onOpen, onHover, t, unfold = false, onFold = null, lite = false, fit = false, todo = false, parts = NO_PARTS, link = null, linkOpen = false, linkHot = false, onLink = null }) {
   if (drawHook) drawHook();
   const { Decision: DecisionMark = NONE, Manager: ManagerChip = NONE, Record: RecordChip = NONE, Guard: GuardBadge = NONE, Todo: TodoBadge = NONE } = parts; // P356
   const rowRef = useRef(null), nameRef = useRef(null);
   useRowFit(rowRef, nameRef, fit && !b.thin); // P307: 휴대폰 맵(fit)에서만
   const n = b.node;
   const st = ST[tier] || 'ready';
-  const cls = `mt-ta-slot st-${st}${f.shell ? ' shell' : ''}${IDLE.has(tier) ? ' idle' : ''}${lead ? ' lead' : ''}${tagged ? ' tagged' : ''}${b.thin ? ' thin' : ''}`;
+  const cls = `mt-ta-slot st-${st}${f.shell ? ' shell' : ''}${IDLE.has(tier) ? ' idle' : ''}${lead ? ' lead' : ''}${tagged ? ' tagged' : ''}${b.thin ? ' thin' : ''}${linkHot ? ' link-hot' : ''}${link ? ' has-link' : ''}${linkOpen ? ' link-open' : ''}`;
   const tip = [`@${n.name}${f.role ? ` · ${f.role}` : ''}`, `${f.stateText}${f.age ? ` · ${f.age}` : ''}`, [f.harness, f.model].filter(Boolean).join(' · '), f.task ? `${t(`mmTerr.kind.${f.taskKind}`)}: ${f.task}` : null, f.bg ? `${f.bgText} (${f.bgKinds})` : null, f.prog ? f.prog.text : null, f.machine ? f.machine.cwd || f.machine.name : null, f.err, f.relAll, t(f.shell ? 'mmTerr.cardTipShell' : 'mmTerr.cardTip'), t('mmLine.cardDragTip')].filter(Boolean).join('\n');
   const done = tier === 'review';
   return (
@@ -109,7 +130,7 @@ export const Card = memo(function Card({ id, b, f, tier, lead, tagged, onTag, on
         {todo ? (
           <span className="mt-sm-tags" data-role="map-tags"><GuardBadge sessionId={n.sessionId} where="map" /><TodoBadge sessionId={n.sessionId} />{done && <span className="mt-mm-donetag" data-role="mm-done"><DoneMark />{t('doneMark.tag')}</span>}</span>
         ) : done && <span className="mt-mm-donetag" data-role="mm-done"><DoneMark />{t('doneMark.tag')}</span>}
-        {!b.thin && !lite && <span className="mt-ta-tile" aria-hidden="true"><span className="tn">{n.name}<DecisionMark sessionId={n.sessionId} className="mt-dc-mark map tile" rideOnly={todo} /></span><span className="ts">{done ? <span className="dim">{f.age || ''}</span> : <><i />{f.stateText}</>}{f.bg ? <span className="mt-bg-tile" data-role="ta-bg-tile"><BgIcon />{f.bg.n}</span> : null}{f.prog ? <span className={`mt-prog-chip tile${f.prog.finished ? ' finished' : ''}${f.prog.failed ? ' failed' : ''}${f.prog.running ? ' running' : ''}`} data-role="ta-progress-tile">{f.prog.short}</span> : null}</span></span>}
+        {!b.thin && !lite && <span className="mt-ta-tile" aria-hidden="true"><span className="tn">{n.name}<DecisionMark sessionId={n.sessionId} className="mt-dc-mark map tile" rideOnly={todo} /></span><span className="ts">{done ? <span className="dim">{f.age || ''}</span> : <><i />{f.stateText}</>}{f.bg ? <span className="mt-bg-tile" data-role="ta-bg-tile"><BgIcon />{f.bg.n}</span> : null}{link ? <button type="button" className="mt-sm-lkt" data-role="map-link-tile" data-id={id} tabIndex={-1} onClick={(e) => { e.stopPropagation(); if (onLink) onLink(id, null); }} onDoubleClick={stopEv}><LinkIcon />{link.n}</button> : null}{f.prog ? <span className={`mt-prog-chip tile${f.prog.finished ? ' finished' : ''}${f.prog.failed ? ' failed' : ''}${f.prog.running ? ' running' : ''}`} data-role="ta-progress-tile">{f.prog.short}</span> : null}</span></span>}
         {!b.thin && <span className="mt-ta-full">
           <span className="c1" ref={rowRef}>{lead ? <span className="mt-sm-lead">{t('mmLine.lead')}</span> : null}<span className="cname" data-role="ta-name" ref={nameRef}>{n.name}</span>{f.machine ? <MachineChip m={f.machine} t={t} where="map" /> : null}{lite ? null : <DecisionMark sessionId={n.sessionId} className="mt-dc-mark map" rideOnly={todo} />}{lite ? null : <ManagerChip sessionId={n.sessionId} map />}<span className="cst" data-role="ta-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span><BgBadge f={f} role="ta-bg" /><RecordChip sessionId={n.sessionId} where="map" />{f.orch ? <span className={`mt-orch-tag map${f.orch.busy ? ' busy' : ''}`} data-role="ta-orch" data-busy={f.orch.busy ? '1' : '0'}>{f.orch.text}</span> : null}</span>
           <span className="c2" data-role="ta-meta">{f.role ? <span className="crole">{f.role}</span> : null}{f.role ? <span className="dotsep">/</span> : null}<span className="hb">{f.k.mark}</span><span>{f.harness}</span>{f.api ? <span className="mt-api-tag map" data-role="ta-api" title={t('authRelay.tagTitle')}>API</span> : null}{f.sdk ? <span className="mt-api-tag mt-sdk-tag map" data-role="ta-sdk" title={t('sdkSession.tagTitle')}>{t('sdkSession.tag')}</span> : null}{f.sdk ? costRender(n.sessionId) : null}{f.model ? <><span className="dotsep">/</span><span className={f.prog ? 'cmodel' : undefined}>{f.model}</span></> : null}{f.prog ? <span className={`mt-prog-chip map${f.prog.finished ? ' finished' : ''}${f.prog.failed ? ' failed' : ''}${f.prog.running ? ' running' : ''}`} data-role="ta-progress" data-done={f.progress.done} data-total={f.progress.total} data-finished={f.prog.finished ? '1' : '0'}>{f.prog.text}</span> : null}</span>
@@ -125,6 +146,7 @@ export const Card = memo(function Card({ id, b, f, tier, lead, tagged, onTag, on
           </button>
         ) : null}
       </div>
+      {link && onLink ? <LinkBadge id={id} link={link} open={linkOpen} onLink={onLink} /> : null}
     </div>
   );
 });

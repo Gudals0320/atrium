@@ -341,6 +341,20 @@ export function lineageLayout(graph, opts = {}) {
       edges.push({ ...c.base, cross: !c.kind, pts, d: poly(pts), label: null });
     });
   }
+  // 연결 표지(사람 결정 2026-12-12, 선이 꼬이지 않게): 늘 그리는 선은 같은 워크스페이스 안 하위(일 부모) 나무 선뿐이다.
+  //   동료·역할·요청·독립(계보)과 다른 워크스페이스로 넘어가는 선(하위도)은 hidden: 카드 표지(links)로만 보이고, 그 카드를 고르거나 마우스를 올리면 그린다(linkHot).
+  //   선 길(routeOrtho)은 전처럼 모두 센다(보일 때 같은 자리, 배치는 그대로)
+  const links = new Map();
+  for (const e of edges) {
+    e.hidden = !(e.tree && !e.cross && e.rel === 'spawn');
+    if (!e.hidden) continue;
+    const far = wsOf(e.from) !== wsOf(e.to), kind = linkKind(e);
+    for (const [me, other, dir] of [[e.from, e.to, 'out'], [e.to, e.from, 'in']]) {
+      if (!links.has(me)) links.set(me, []);
+      links.get(me).push({ id: other, edge: e.id, kind, dir, far, ws: far ? wsOf(other) : null });
+    }
+  }
+  for (const list of links.values()) list.sort((p, q) => LINK_ORDER.indexOf(p.kind) - LINK_ORDER.indexOf(q.kind) || Number(q.far) - Number(p.far) || String((byId.get(p.id) || {}).name || '').localeCompare(String((byId.get(q.id) || {}).name || '')));
 
 
   // 칸 x: 시작(0) · 1단계 · 2단계 · …(보이는 가장 깊은 단계까지). P260: 화면에 칸 머리를 그리지 않는다(놓기 판정 relationDrop·줄 머리 잡이 폭이 읽는다)
@@ -351,7 +365,7 @@ export function lineageLayout(graph, opts = {}) {
   const order = [...cards.entries()].sort((p, q) => rowIdx.get(p[1].ws) - rowIdx.get(q[1].ws) || p[1].x - q[1].x || p[1].y - q[1].y).map(([id]) => id);
   const BW = two ? DX + W : phone ? nPages * W + (nPages - 1) * PHONE.PGAP : ncolPC > 1 ? ncolPC * W + (ncolPC - 1) * COLS2.GAP : W;
   const BH = two || ncolPC > 1 || usePlan ? Math.max(1, ...bands.map((b) => b.y + b.h)) : Math.max(1, y);
-  return { cards, bands, rows, cols, edges, bounds: { x: 0, y: 0, w: BW, h: BH }, sections, ncol: two ? 2 : ncolPC, colDx: ncolPC > 1 ? W + COLS2.GAP : DX, measure, order, tree, cw: L.CW, W, spine: L.SPINE, headx: L.HEADX, seq, vkids, label: phone ? 1 : label, px, sgap, cutBands: new Set(phone ? [] : groups.filter((g) => glyphW(g.name, px.name) * 1.06 + SPINE_PX.PAD > L.SPINE + 0.5).map((g) => g.name)), headW: L.HEADW2 || LINE.HEADW, heads, planned: usePlan, ...(phone ? { phone: true, pages: nPages } : {}) };
+  return { cards, bands, rows, cols, edges, links, bounds: { x: 0, y: 0, w: BW, h: BH }, sections, ncol: two ? 2 : ncolPC, colDx: ncolPC > 1 ? W + COLS2.GAP : DX, measure, order, tree, cw: L.CW, W, spine: L.SPINE, headx: L.HEADX, seq, vkids, label: phone ? 1 : label, px, sgap, cutBands: new Set(phone ? [] : groups.filter((g) => glyphW(g.name, px.name) * 1.06 + SPINE_PX.PAD > L.SPINE + 0.5).map((g) => g.name)), headW: L.HEADW2 || LINE.HEADW, heads, planned: usePlan, ...(phone ? { phone: true, pages: nPages } : {}) };
 
   // ---- P260: 줄 안 쌓기(PC·휴대폰 같은 규칙). 시작 칸 뿌리의 나무 → 다른 워크스페이스에서 온 것(1단계 칸) → 솔로(시작 칸, 차례 = 만든 차례).
   //   나무 사이는 GY*2(동료 뿌리끼리는 PGY), 솔로끼리는 GY. 쌓은 것이 없으면 null, 있으면 마지막 카드 아래 끝 y ----
@@ -680,6 +694,44 @@ export function splitUnits(units, n) {
 
 // P159: 같은 칸에 위아래로 붙은 동료 카드 사이 선. 양끝은 각 카드의 가로 가운데(u 아래 변 → d 위 변, 틈 g).
 // 폭이 같으면 세로 한 줄, 다르면 두 카드 사이 틈의 가운데에서 꺾는다(직각 유지). 옛 선은 카드 왼쪽 + 28에 서서 왼쪽으로 치우쳤다
+// 연결 표지 종류(카드 표지·범례·미리 보기 목록 차례): 동료 · 하위(다른 워크스페이스로 넘어간 것만 숨는다) · 역할 · 요청 · 독립(계보) · 사람
+export const LINK_ORDER = ['peer', 'spawn', 'role', 'prompt', 'lineage', 'human'];
+export const linkKind = (e) => (e.peer ? 'peer' : e.lineage ? 'lineage' : e.rel || 'spawn');
+// 고른(또는 마우스를 올린) 카드들 ids의 숨은 선과 그 상대 카드. → { edges: Set(선 id), partners: Set(카드 id, ids 자신은 빼고) }
+export function linkHot(lay, ids) {
+  const edges = new Set(), partners = new Set();
+  if (!lay || !lay.links) return { edges, partners };
+  for (const id of ids || []) for (const l of lay.links.get(id) || []) { edges.add(l.edge); partners.add(l.id); }
+  for (const id of ids || []) partners.delete(id);
+  return { edges, partners };
+}
+// 카드 표지 글: 하나면 "@상대"(+ 다른 워크스페이스면 그 이름), 여럿이면 수만. → { one: { name, ws } | null, n }
+export function linkBadge(list, nameOf, wsNameOf) {
+  if (!list || !list.length) return null;
+  const ids = [...new Set(list.map((l) => l.id))];
+  if (ids.length > 1) return { one: null, n: ids.length };
+  const l = list[0];
+  return { one: { id: l.id, name: nameOf(l.id), ws: l.far ? wsNameOf(l.ws) : null }, n: 1 };
+}
+
+// 카드마다 연결 표지 값(카드 Card link, 미리 보기 목록). t = 사전, wsNameOf(워크스페이스 키) → 이름. → Map 카드 id → { one, n, items: [{ id, name, kind, kindText, ws }], label }
+export function linkBadges(lay, t, wsNameOf) {
+  const out = new Map();
+  if (!lay || !lay.links) return out;
+  const nameOf = (id) => (lay.tree.byId.get(id) || {}).name || id;
+  const kindText = (l) => t(`mmLink.kind.${l.kind === 'peer' ? 'peer' : `${l.kind}${l.dir === 'out' ? 'Out' : 'In'}`}`);
+  const tail = (x) => [x.kindText, x.ws].filter(Boolean).join(' · ');
+  for (const [id, list] of lay.links) {
+    if (!lay.cards.has(id)) continue;
+    const items = [], seen = new Set();
+    for (const l of list) { const k = `${l.kind}:${l.id}`; if (seen.has(k)) continue; seen.add(k); items.push({ id: l.id, name: nameOf(l.id), kind: l.kind, kindText: kindText(l), ws: l.far ? wsNameOf(l.ws) : null }); }
+    const b = linkBadge(list, nameOf, wsNameOf);
+    const label = b.one ? t('mmLink.one', { name: b.one.name, kind: items.filter((x) => x.id === b.one.id).map(tail).join(', ') }) : t('mmLink.many', { n: b.n, list: items.map((x) => `@${x.name}(${tail(x)})`).join(', ') });
+    out.set(id, { ...b, items, label });
+  }
+  return out;
+}
+
 export function peerPts(u, d, g = 0) {
   const ux = u.x + u.w / 2, dx = d.x + d.w / 2, y1 = u.y + u.h + g, y2 = d.y - g;
   if (Math.abs(ux - dx) < 0.5) return [[ux, y1], [ux, y2]];

@@ -10,7 +10,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, getState, setMissionOpen, toast, wsName } from './store.js';
-import { lineageLayout, headDrag, relationDrop, relationCall, applyRelationStub, LABEL, labelFit, LINE, todayWorkspaces, dayStart, msToMidnight, keepSameMap, graphKey, keepSameGraph, factsKeeper, keepCardBoxes, SHEET, mapPlan } from './lib/mission-lineage.js'; // P210: keepSameMap·graphKey·keepSameGraph·factsKeeper(다시 셀 것만) // P202: 오늘 일한 폴더 먼저 // P377: LABEL·labelFit(이름표 자리 고정, 글은 매 프레임 연속) // P155: headDrag(Alt+끌기만 옮기기)
+import { linkHot, linkBadges, lineageLayout, headDrag, relationDrop, relationCall, applyRelationStub, LABEL, labelFit, LINE, todayWorkspaces, dayStart, msToMidnight, keepSameMap, graphKey, keepSameGraph, factsKeeper, keepCardBoxes, SHEET, mapPlan } from './lib/mission-lineage.js'; // P210: keepSameMap·graphKey·keepSameGraph·factsKeeper(다시 셀 것만) // P202: 오늘 일한 폴더 먼저 // P377: LABEL·labelFit(이름표 자리 고정, 글은 매 프레임 연속) // P155: headDrag(Alt+끌기만 옮기기)
 import { levelOf, zoomAt, wheelK, panBy, fitView, centerOn, pressIntent, viewKey, stepCard, ZOOM } from './lib/mission-terr.js';
 import { roleModel, nodeTier, roleText, modelText, ageText, summaryColumn } from './lib/mission-model.js';
 import { kindOf } from './lib/kinds.js';
@@ -47,7 +47,8 @@ const OPEN_K = 0.85; // P374: 처음 화면 배율 = 카드 글(이름·상태·
 const DOT_GAP = 92, DOT_R = 1.8, DOT_MIN_GAP = 28; // 판 배경 점 격자(Canvas.jsx DOT_GAP, 점 지름 3.6)와 같다. 멀리서는 솎는다
 const ATTN_MAX = 4;
 // P347: 요약 열 바닥 범례(선 종류 → 사전 열쇠). 견본은 맵 선과 같은 모양(.mt-ta-edge.k-*)
-const LEGEND = [['spawn', 'mmLegend.spawn'], ['role', 'mmLegend.role'], ['prompt', 'mmLegend.prompt'], ['cross', 'mmLegend.cross'], ['peer', 'mmLegend.peer'], ['lineage', 'mmLegend.lineage']];
+// 연결 표지(사람 결정 2026-12-12): 늘 보이는 선은 하위 하나. 나머지(동료·역할·요청·다른 워크스페이스·독립)는 카드 표지(↔)이고 고르거나 올리면 그 선이 같은 모양으로 그려진다
+const LEGEND = [['spawn', 'mmLegend.spawn'], ['link', 'mmLegend.link'], ['role', 'mmLegend.role'], ['prompt', 'mmLegend.prompt'], ['cross', 'mmLegend.cross'], ['peer', 'mmLegend.peer'], ['lineage', 'mmLegend.lineage']];
 // P178·P179: 오른쪽 상태 요약 열(옛 열 지도 요약 열, SummaryColumn.jsx). 열려 있으면 맞춤·가운데 맞추기가 그 폭을 비워 둔다. 접힘은 이 기기(창)에 기억한다
 const SUM_W = 288, SUM_GAP = 12; // P179: 옛 요약 열 폭
 const SUM_KEY = 'atrium.sessionMap.summary';
@@ -91,7 +92,7 @@ const putRel = (list, x) => [...list.filter((y) => relKey(y) !== relKey(x)), x];
 const HOVER_MS = 500, PEEK_TTL = 4000, PEEK_LINES = 10;
 const peekCache = new Map(); // sessionId → { at, events, screen }
 const lastLines = (text, n) => String(text || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim()).slice(-n);
-export function Peek({ pv, f, b, live, tier, t, now, folder }) { // P160·P166: 휴대폰 세션 맵의 길게 누르기 미리 보기도 같은 내용(PhoneMap.jsx)
+export function Peek({ pv, f, b, live, tier, t, now, folder, link = null }) { // P160·P166: 휴대폰 세션 맵의 길게 누르기 미리 보기도 같은 내용(PhoneMap.jsx)
   const sid = b.node.sessionId;
   const awake = !!live && !['sleeping', 'exited'].includes(live.state) && !String(sid).startsWith('fk-');
   const [data, setData] = useState(() => peekCache.get(sid) || null);
@@ -118,6 +119,7 @@ export function Peek({ pv, f, b, live, tier, t, now, folder }) { // P160·P166: 
       <div className="pk2">{[f.role, [f.harness, f.model].filter(Boolean).join(' · '), folder].filter(Boolean).join('  ·  ')}</div>
       {task ? <div className="pkt"><span className="lb">{t(`mmTerr.kind.${f.taskKind}`)}</span>{clip(task, 600)}</div> : null}
       {qs.length ? qs.slice(0, 2).map((q, i) => <div key={i} className="pkq"><span className="lb">{t('mmPeek.asks')}</span>{q.question}{(q.options || []).length ? <span className="opts">{q.options.slice(0, 6).map((o, j) => <span key={j}>{o.label || String(o)}</span>)}</span> : null}</div>) : ask && ask.summary ? <div className="pkq"><span className="lb">{t('mmPeek.asks')}</span>{ask.summary}</div> : null}
+      {link ? <div className="pklk" data-role="ln-peek-links"><span className="lb">{t('mmLink.peek')}</span>{link.items.map((x) => <span key={`${x.kind}:${x.id}`} className="it"><i className={`k-${x.kind}`} /><b>@{x.name}</b><span className="dim">{[x.kindText, x.ws].filter(Boolean).join(' · ')}</span></span>)}</div> : null}
       <BgList f={f} t={t} />
       <ProgList f={f} t={t} now={now} />
       {err ? <div className="pke">{clip(err, 400)}</div> : null}
@@ -162,6 +164,9 @@ export function LineageMap() {
   const [vsize, setVsize] = useState(null); // 보기 칸 크기 { w, h }
   const [moveWs, setMoveWs] = useState(null); // 끄는 중인 줄 키
   const [pv, setPv] = useState(null); // 미리 보기 { id, x, y, w }(덮개 기준)
+  // 연결 표지(사람 결정 2026-12-12): 마우스를 올린 카드(hoverId)와 고른 카드(@태그)의 숨은 선만 그리고 상대 카드를 빛낸다. linkOpen = 목록을 펼친 표지의 카드
+  const [hoverId, setHoverId] = useState(null);
+  const [linkOpen, setLinkOpen] = useState(null);
   const pvRef = useRef(null), hoverTimer = useRef(0);
   pvRef.current = pv;
   // P331: 그 자리 답하기 미니 창 { id(맵 카드), sid, name }. 자리는 paint가 DOM에 바로 쓴다(끌기·확대를 따라간다)
@@ -257,6 +262,7 @@ export function LineageMap() {
   sizeRef.current = vsize;
   const now = Date.now();
   const relOfChild = useMemo(() => { const m = new Map(); if (lay) for (const e of lay.edges) if (e.tree) m.set(e.to, e.rel); return m; }, [lay]);
+  const badges = useMemo(() => linkBadges(lay, t, (k) => (k ? wsName(k) : t('mmapGroup.noWorkspace'))), [lay, t, names]); // eslint-disable-line react-hooks/exhaustive-deps
   const keepFacts = useMemo(() => factsKeeper(), []); // P210: 같은 사실이면 앞 객체(카드 memo)
   const factsOf = useCallback((id) => {
     const b = lay.cards.get(id), n = b.node, m = roles.get(id);
@@ -361,6 +367,13 @@ export function LineageMap() {
     setTimeout(() => blink(`.mt-ta-slot[data-id="${CSS.escape(id)}"]`), 460);
     return true;
   }, [paint, blink]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 연결 표지 누르기: 대상(목록 줄)이면 그 카드로, 표지면 연결이 하나일 때 그 카드로·여럿일 때 목록 펼침/접기
+  const onLink = useCallback((id, target) => {
+    if (target) { setLinkOpen(null); focusCard(target); return; }
+    const b = badges.get(id);
+    if (b && b.one) { setLinkOpen(null); focusCard(b.one.id); return; }
+    setLinkOpen((cur) => (cur === id ? null : id));
+  }, [badges, focusCard]);
   const fitBoxTo = useCallback((r) => { const s = sizeRef.current; if (!s || !r) return; const f = fitView(r, s.w - RAIL - sumW(), s.h, { top: TOPH, bottom: BOTTOM, pad: 40, max: OPEN_MAX }); paint({ ...f, x: f.x + RAIL }, { glide: true }); }, [paint]);
   useEffect(() => {
     if (!open) return undefined;
@@ -391,6 +404,7 @@ export function LineageMap() {
   // 미리 보기: 카드 위에 HOVER_MS 머물면(또는 초점) 카드 옆에. 오른쪽에 자리가 없으면 왼쪽
   const onHover = useCallback((id, el) => {
     clearTimeout(hoverTimer.current);
+    setHoverId(id && el ? id : null); // 연결 표지: 올린 동안 그 카드의 숨은 선
     if (!id || !el) { if (pvRef.current) setPv(null); return; }
     if (todoRef.current && todoRef.current.id === id) return; // P331: 미니 창이 떠 있는 카드에는 미리 보기를 띄우지 않는다
     hoverTimer.current = setTimeout(() => {
@@ -516,7 +530,7 @@ export function LineageMap() {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (e.target.closest('.mt-ta-hud')) return;
       justDragged.current = false;
-      if (e.target.closest('.mt-sm-fold')) return; // 접기 칩은 누르기만
+      if (e.target.closest('.mt-sm-fold, .mt-sm-lk, .mt-sm-lkt')) return; // 접기 칩·연결 표지(멀리 단계는 타일 줄의 ↔ n)는 누르기만
       setAlt(e.altKey);
       // P153 r11: Alt+카드 끌기 = 관계 바꾸기(마우스 왼쪽만). Alt 없이 끌면 시점 이동
       const card = e.target.closest('.mt-ta-card');
@@ -651,6 +665,15 @@ export function LineageMap() {
     el.dataset.side = p.side;
   };
   useEffect(() => { if (!open) setTodo(null); }, [open]);
+  // 연결 표지 목록: Esc·표지 밖 누르기로 닫는다(Esc는 세션 맵 닫기보다 먼저)
+  useEffect(() => {
+    if (!linkOpen) return undefined;
+    const onKey = (e) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopImmediatePropagation(); setLinkOpen(null); };
+    const onDown = (e) => { if (e.target instanceof Element && e.target.closest('.mt-sm-lk, .mt-sm-lkt')) return; setLinkOpen(null); };
+    window.addEventListener('keydown', onKey, true); window.addEventListener('pointerdown', onDown, true);
+    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true); };
+  }, [linkOpen]);
+  useEffect(() => { if (!open) { setLinkOpen(null); setHoverId(null); } }, [open]);
   // P331: Esc·다른 곳 누르기로 닫는다(창 안 누르기·끌기 끝의 누르기는 아니다). Esc는 세션 맵 닫기보다 먼저 받는다
   const todoOn = !!todo;
   useEffect(() => {
@@ -669,6 +692,8 @@ export function LineageMap() {
   const attn = ids.filter((id) => tiers.get(id) === 'turn' || tiers.get(id) === 'alert').sort((a, b) => (tiers.get(a) === 'turn' ? 0 : 1) - (tiers.get(b) === 'turn' ? 0 : 1));
   const nWork = ids.filter((id) => tiers.get(id) === 'work').length, nDone = ids.filter((id) => tiers.get(id) === 'review').length;
   const tagOf = (id) => { const b = lay.cards.get(id); return !!b && tagSet.has(String(b.node.name).toLowerCase()); };
+  const activeIds = lay ? [...ids.filter(tagOf), ...(hoverId && lay.cards.has(hoverId) ? [hoverId] : [])] : [];
+  const hot = linkHot(lay, activeIds);
   const sum = summaryColumn(ids, (id) => tiers.get(id));
   // P178: 요약 칸 줄에 마우스를 올리면 그 카드를 강조한다(DOM에 바로, 다시 그리지 않는다)
   const sumHot = (id) => { const root = rootRef.current; if (!root) return; for (const x of root.querySelectorAll('.mt-ta-slot.sum-hot')) if (x.dataset.id !== id) x.classList.remove('sum-hot'); if (id) { const el = root.querySelector(`.mt-ta-slot[data-id="${CSS.escape(id)}"]`); if (el) el.classList.add('sum-hot'); } };
@@ -722,14 +747,15 @@ export function LineageMap() {
                 {/* P153 r11: 동료 선은 양 끝에 작은 점(화살촉 없음, 위아래가 없다) */}
                 <marker id="mt-sm-end-peer" className="mt-sm-tip k-peer" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="4" /></marker>
               </defs>
-              {lay.edges.map((e) => {
+              {/* 연결 표지: 숨은 선(e.hidden)은 고른·올린 카드의 것만(.reveal) */}
+              {lay.edges.filter((e) => !e.hidden || hot.edges.has(e.id)).map((e) => {
                 const k = e.peer ? 'peer' : e.lineage ? 'lineage' : e.cross ? 'cross' : e.rel;
                 const tip = e.peer ? 'url(#mt-sm-end-peer)' : e.lineage ? undefined : `url(#mt-sm-tip-${KINDS.includes(k) ? k : 'spawn'})`;
-                return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
+                return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}${e.hidden ? ' reveal' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} data-hidden={e.hidden ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
               })}
             </svg>
             {lay.edges.filter((e) => e.label).map((e) => <span key={`l:${e.id}`} className={`mt-ta-elab k-${e.cross ? 'cross' : e.rel}`} data-role="ta-edge-label" style={{ left: e.label.x, top: e.label.y }}>{edgeText(e)}</span>)}
-            {shown.map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={tagOf(id)} onTag={tag} onOpen={go} onHover={onHover} t={t} todo />; })}
+            {shown.map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={tagOf(id)} link={badges.get(id) || null} linkOpen={linkOpen === id} linkHot={hot.partners.has(id)} onLink={onLink} onTag={tag} onOpen={go} onHover={onHover} t={t} todo />; })}
             {/* P153 r11: Alt+카드 끌기 때 놓을 자리(하위로·동료로·독립). 끄는 동안 DOM에 바로 쓴다 */}
             <div className="mt-sm-drop" data-role="ln-drop" hidden><span className="lb" /></div>
           </div>
@@ -737,7 +763,7 @@ export function LineageMap() {
         {lay && lay.cards.size === 0 && <div className="mt-ta-loading">{t('mission.empty')}</div>}
       </div>
 
-      {pv && lay && lay.cards.get(pv.id) && (() => { const b = lay.cards.get(pv.id), row = lay.rows.find((r) => r.key === b.ws), band = row && lay.bands.find((x) => (x.id || null) === (row.band || null)); return <Peek pv={pv} b={b} f={factsOf(pv.id)} live={liveOf(b.node)} tier={tiers.get(pv.id)} t={t} now={now} folder={[band && band.name, row && row.name].filter(Boolean).join(' / ')} />; })()}
+      {pv && lay && lay.cards.get(pv.id) && (() => { const b = lay.cards.get(pv.id), row = lay.rows.find((r) => r.key === b.ws), band = row && lay.bands.find((x) => (x.id || null) === (row.band || null)); return <Peek pv={pv} b={b} f={factsOf(pv.id)} live={liveOf(b.node)} tier={tiers.get(pv.id)} t={t} now={now} folder={[band && band.name, row && row.name].filter(Boolean).join(' / ')} link={badges.get(pv.id) || null} />; })()}
       {todo && lay && lay.cards.get(todo.id) ? <TodoPop key={todo.sid} sessionId={todo.sid} name={todo.name} popRef={popRef} onPlace={() => placeRef.current && placeRef.current()} onClose={() => setTodo(null)} /> : null}
       <div className="mt-ta-hud mt-sm-top" data-role="ta-top">
         <span className="mt-ta-title">{t('mission.title')}</span>

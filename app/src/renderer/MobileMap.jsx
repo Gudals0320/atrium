@@ -16,6 +16,7 @@ import { levelOf, zoomAt, ZOOM } from './lib/mission-terr.js';
 import { PM, touchIntent, pinchView, goView, sizeKey } from './lib/phone-map.js';
 import { holdLights } from './lib/work-light.js';
 import { Card, cardFacts } from './MapCard.jsx';
+import { useTapLinks } from './lib/map-links.js'; // 연결 표지(표지를 누르면 그 카드를 고른다)
 import { liveFromRow, graphOf, structKey, tiersOf, visibleIds, visibleEdges, sameList, todoCounts, openMapView, saveMapView, bandFitView } from './lib/mobile-map.js';
 
 const ST = { turn: 'needs', alert: 'error', work: 'working', review: 'done', rest: 'ready', sleep: 'sleeping', done: 'exited' };
@@ -152,6 +153,8 @@ export default function MobileMap({ onOpen }) {
     setTimeout(() => { const el = vpRef.current && vpRef.current.querySelector(`.mt-ta-slot[data-id="${CSS.escape(id)}"]`); if (el) { el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink'); setTimeout(() => el.classList.remove('blink'), 2200); } }, 520);
     return true;
   }, [paint]);
+  const lk = useTapLinks(lay, t, (k) => (k ? names.get(k) || k : t('mmapGroup.noWorkspace')), goTo);
+  const clearLinks = lk.clear;
 
   // ---- 손가락: 끌기·두 손가락·누르기(포인터 이벤트, 마우스도 같다) ----
   useEffect(() => {
@@ -181,9 +184,9 @@ export default function MobileMap({ onOpen }) {
     const up = (e) => { if (!pts.has(e.pointerId)) return; pts.delete(e.pointerId); if (pts.size) { begin(); return; } g = null; el.classList.remove('dragging'); };
     const click = (e) => {
       if (Date.now() < quiet.current) { e.stopPropagation(); e.preventDefault(); return; }
-      if (e.target.closest('.mt-sm-fold')) return;
+      if (e.target.closest('.mt-sm-fold, .mt-sm-lk, .mt-sm-lkt')) return;
       const card = e.target.closest('.mt-ta-card');
-      if (!card) return;
+      if (!card) { if (!e.target.closest('.mt-pmap-dock')) clearLinks(); return; } // 빈 곳을 누르면 연결 표지 고르기를 푼다
       e.stopPropagation();
       const L = layRef.current, b = L && L.cards.get(card.dataset.id);
       if (b && b.node.sessionId) onOpen(b.node.sessionId);
@@ -198,7 +201,7 @@ export default function MobileMap({ onOpen }) {
       el.removeEventListener('click', click, true); el.removeEventListener('wheel', wheel);
       el.removeEventListener('gesturestart', noGesture); el.removeEventListener('gesturechange', noGesture);
     };
-  }, [paint, onOpen]);
+  }, [paint, onOpen, clearLinks]);
   // 떠날 때 옮긴 보기를 바로 남긴다
   useEffect(() => () => { clearTimeout(saveTimer.current); if (dirty.current && view.current && sizeRef.current) saveMapView(store(), sizeRef.current, view.current); }, []);
   window.__mtMap = { lay: () => layRef.current, view: () => (view.current ? { ...view.current } : null), set: (v) => paint(v), fit: () => fit(false), goTo, drawn: () => (vpRef.current ? vpRef.current.querySelectorAll('.mt-ta-slot').length : 0), size: () => sizeRef.current, map: () => cache }; // 시험이 읽는다
@@ -209,7 +212,7 @@ export default function MobileMap({ onOpen }) {
   const goNext = (key, want) => { const list = ids.filter((id) => want.includes(tiers.get(id))); if (!list.length) return; const i = list.indexOf(lastGo.current[key]); const id = list[(i + 1) % list.length]; lastGo.current[key] = id; goTo(id); };
   const leads = useMemo(() => (lay ? new Set([...lay.cards.entries()].filter(([id, b]) => b.depth >= 0 && (lay.tree.kids.get(id) || []).some((c) => (c.workspaceKey || '') === (b.node.workspaceKey || ''))).map(([id]) => id)) : new Set()), [lay]);
   const shown = lay && vis ? vis.filter((id) => lay.cards.has(id)) : [];
-  const edges = lay && view.current && vsize ? visibleEdges(lay.edges, lay.cards, view.current, vsize) : [];
+  const edges = lay && view.current && vsize ? visibleEdges(lay.edges.filter((e) => !e.hidden || lk.hot.edges.has(e.id)), lay.cards, view.current, vsize) : []; // 연결 표지: 숨은 선은 고른 카드의 것만
   return (
     <div className="mt-mp-map mt-pl mt-pmap" data-role="mp-map">
       {lay && ids.length > 0 && (
@@ -263,10 +266,10 @@ export default function MobileMap({ onOpen }) {
                 {edges.map((e) => {
                   const k = e.peer ? 'peer' : e.lineage ? 'lineage' : e.cross ? 'cross' : e.rel;
                   const tip = e.peer ? 'url(#mt-mmap-end-peer)' : e.lineage ? undefined : `url(#mt-mmap-tip-${KINDS.includes(k) ? k : 'spawn'})`;
-                  return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
+                  return <path key={e.id} className={`mt-ta-edge k-${k}${!e.peer && !e.lineage && (e.active || tiers.get(e.to) === 'work') ? ' active' : ''}${e.hidden ? ' reveal' : ''}`} data-role="ta-edge" data-from={e.from} data-to={e.to} data-rel={e.rel} data-cross={e.cross ? '1' : undefined} data-hidden={e.hidden ? '1' : undefined} d={e.d} markerEnd={tip} markerStart={e.peer ? tip : undefined} />;
                 })}
               </svg>
-              {shown.map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={false} onTag={noop} onOpen={noop} onHover={noop} t={t} unfold={b.depth >= PHONE.FOLD && expanded.has(id) && (lay.tree.kids.get(id) || []).length > 0} onFold={onFold} fit todo parts={parts} />; })}
+              {shown.map((id) => { const b = lay.cards.get(id); return <Card key={id} id={id} b={b} f={factsOf(id)} tier={tiers.get(id)} lead={leads.has(id)} tagged={false} onTag={noop} onOpen={noop} onHover={noop} t={t} unfold={b.depth >= PHONE.FOLD && expanded.has(id) && (lay.tree.kids.get(id) || []).length > 0} onFold={onFold} link={lk.badges.get(id) || null} linkOpen={lk.open === id} linkHot={lk.hot.partners.has(id)} onLink={lk.onLink} fit todo parts={parts} />; })}
             </div>
           )}
         </div>

@@ -2,7 +2,9 @@
 // 묶음은 lib/mission-model.js summaryColumn: 응답 필요(노란 머리, 질문·오류 글) · 작업 중(늘 둔다, 비면 "없음") · 작업 완료(보라 머리) ·
 // P347: 쉼 · 끝남 묶음(이름 목록)과 바닥 줄의 수(작업 중·세션·팀, 위 알약에 있다)는 걷었다. 맨 아래는 선 모양 견본 범례(legend) 또는 선 읽는 법 한 줄(hint).
 // 줄의 둘째 글(textOf)과 누르기(onGo)·올리기(onHot)는 쓰는 지도가 정한다. 모양은 styles.css .mt-mm-sum·.mt-mm-sec·.mt-mm-si·.mt-mm-foot·.mt-mm-legend
-// legend: [{ k: 선 종류(spawn·role·prompt·cross·peer·lineage, 세션 맵 선 .mt-ta-edge.k-*와 같은 모양), label }], legendTip: 범례 전체 풀이(title)
+// legend: [{ k: 선 종류(spawn·role·prompt·cross·peer·lineage, 세션 맵 선 .mt-ta-edge.k-*와 같은 모양) 또는 link(연결 표지 견본: 이 뒤 종류는 고를 때만), label }], legendTip: 범례 전체 풀이(title)
+import { LinkIcon } from './MapCard.jsx'; // 연결 표지 견본
+
 export function SummaryColumn({ sum, t, nameOf, tierOf, textOf, noOf = () => null, hot = null, onGo, onHot, hint, legend = null, legendTip, itemTip, role = 'mm-summary', className = '', style, children }) {
   const enter = (id) => () => onHot(id);
   const leave = () => onHot(null);
@@ -25,7 +27,9 @@ export function SummaryColumn({ sum, t, nameOf, tierOf, textOf, noOf = () => nul
       {legend && legend.length ? (
         <div className="mt-mm-foot mt-mm-legend" data-role="mm-sum-foot" title={legendTip}>
           <div className="mt-mm-legend-list" data-role="mm-legend">
-            {legend.map(({ k, label }) => (
+            {legend.map(({ k, label }) => (k === 'link' ? (
+              <span key={k} className="mt-mm-li wide" data-role="mm-legend-item" data-kind={k}><span className="mt-mm-sw-lk" aria-hidden="true"><LinkIcon /></span>{label}</span>
+            ) : (
               <span key={k} className="mt-mm-li" data-role="mm-legend-item" data-kind={k}>
                 <svg className="mt-mm-sw" width="26" height="10" viewBox="0 0 26 10" aria-hidden="true">
                   <path className={`mt-ta-edge k-${k}`} d="M3 5 H23" />
@@ -33,7 +37,7 @@ export function SummaryColumn({ sum, t, nameOf, tierOf, textOf, noOf = () => nul
                 </svg>
                 {label}
               </span>
-            ))}
+            )))}
           </div>
         </div>
       ) : hint ? <div className="mt-mm-foot" data-role="mm-sum-foot"><div className="mt-mm-hint">{hint}</div></div> : null}

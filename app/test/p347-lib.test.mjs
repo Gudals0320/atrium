@@ -58,19 +58,21 @@ test('3) 세션 맵 단추: 점은 두고 옆에 늘 "세션 맵"(en "Session ma
   assert.doesNotMatch(conn, /mt-conn-label dim|className="dim"[^>]*conn-label/);
 });
 
-test('4) 세션 맵 범례: 여섯 선 종류(맵 선과 같은 k-*), 한두 낱말, 수 줄·긴 문단 대신', () => {
+test('4) 세션 맵 범례: 여섯 선 종류(맵 선과 같은 k-*)와 연결 표지 칸, 한두 낱말, 수 줄·긴 문단 대신', () => {
   const ln = read('MissionLineage.jsx');
   const m = ln.match(/const LEGEND = (\[[^\n]*\]);/);
   assert.ok(m, 'LEGEND');
   const legend = JSON.parse(m[1].replace(/'/g, '"'));
-  assert.deepEqual(legend.map(([k]) => k), ['spawn', 'role', 'prompt', 'cross', 'peer', 'lineage']);
-  // 맵이 그리는 선 종류와 같다(.mt-sm .mt-ta-edge.k-*에 색이 있다)
-  for (const [k] of legend) assert.match(css(), new RegExp(`\\.mt-sm \\.mt-ta-edge\\.k-${k}`), k);
+  // 연결 표지 규칙: 하위만 늘 보이고, 연결 표지 칸 뒤 종류는 카드를 고르거나 올릴 때만
+  assert.deepEqual(legend.map(([k]) => k), ['spawn', 'link', 'role', 'prompt', 'cross', 'peer', 'lineage']);
+  // 맵이 그리는 선 종류와 같다(.mt-sm .mt-ta-edge.k-*에 색이 있다). link는 선이 아니라 표지 견본(.mt-mm-sw-lk)
+  for (const [k] of legend) if (k !== 'link') assert.match(css(), new RegExp(`\\.mt-sm \\.mt-ta-edge\\.k-${k}`), k);
+  assert.match(css(), /\.mt-mm-sw-lk/);
   for (const d of [ko, en]) {
     assert.deepEqual(Object.keys(d.mmLegend).sort(), legend.map(([k]) => k).sort());
     for (const v of Object.values(d.mmLegend)) assert.ok(v.length <= 16 && v.split(' ').length <= 2, v);
   }
-  assert.deepEqual(Object.values(ko.mmLegend), ['하위', '역할', '요청', '다른 워크스페이스', '동료', '독립']);
+  assert.deepEqual(legend.map(([, key]) => ko.mmLegend[key.split('.')[1]]), ['하위', '고르면 보임', '역할', '요청', '다른 워크스페이스', '동료', '독립']);
   assert.match(ln, /legend=\{LEGEND\.map/);
   assert.match(ln, /legendTip=\{t\('mmSum\.hint'\)\}/); // 긴 풀이는 마우스를 올리면
   assert.doesNotMatch(ln, /teams=|nTeams/);
