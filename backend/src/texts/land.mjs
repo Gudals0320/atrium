@@ -10,6 +10,8 @@ export const TEXTS = {
     notLanded: ({ branch, ahead, target }) => 'not landed yet: branch ' + branch + ' is ' + ahead + ' commit(s) ahead of ' + target + '. Commit, ' + c('git merge ' + target) + ', run the repo tests, then ' + c('atrium land') + ' and ' + c('atrium done ok') + ' again (atrium done failed if you could not finish).',
     // 부모가 받는 done 글 꼬리
     landedLine: ({ hash, branch, target, push }) => 'Landed ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? ' (pushed)' : ' (push failed: ' + push + ')') + '. The board closes the worker and removes its worktree.',
+    // 착지 뒤 치우기가 잠긴 파일로 워크트리 폴더를 다 지우지 못했다(다시 지워 봐도 남았다). 부모에게 한 번
+    leftover: ({ name, path, files, procs }) => P + ' The worktree folder ' + path + (name ? ' of @' + name : '') + ' was not fully removed after landing: files are locked' + (files ? ' (' + files + ')' : '') + '.' + (procs ? ' Processes running from that folder: ' + procs + '.' : '') + ' The board does not stop processes it did not start. If you or your worker started them, stop them by PID; the board removes the folder at its next start, or delete it yourself. The board does not open that folder as a workspace.',
     waitReview: ({ child, branch, target, ahead }) => 'Waiting to land (review): @' + child + ' did not land ' + branch + ' (' + ahead + ' commit(s) ahead of ' + target + ') because the task was handed off with --review. Review it, then ' + c('atrium land ' + child) + ' (or send fixes with atrium prompt ' + child + ').',
     waitRemote: ({ child, branch, target, ahead }) => 'Waiting to land (remote): the board fetched @' + child + "'s branch to this PC as " + branch + ' (' + ahead + ' commit(s) ahead of ' + target + '). A remote worker cannot land on this PC: test it here if needed, then ' + c('atrium land ' + child) + '.',
     // atrium land 거절
@@ -54,6 +56,7 @@ export const TEXTS = {
   ko: {
     notLanded: ({ branch, ahead, target }) => '아직 착지하지 않았다: 브랜치 ' + branch + '가 ' + target + '보다 커밋 ' + ahead + '개 앞서 있다. 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 ' + c('atrium land') + '를 치고 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
     landedLine: ({ hash, branch, target, push }) => '착지함 ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? '(올림)' : '(올리기 실패: ' + push + ')') + '. 판이 워커를 닫고 워크트리를 지운다.',
+    leftover: ({ name, path, files, procs }) => P + ' 착지 뒤 ' + (name ? '@' + name + '의 ' : '') + '워크트리 폴더 ' + path + '를 다 지우지 못했다: 잠긴 파일' + (files ? '(' + files + ')' : '') + '이 있다.' + (procs ? ' 그 폴더에서 도는 프로세스: ' + procs + '.' : '') + ' 판은 직접 띄우지 않은 프로세스를 끄지 않는다. 너나 워커가 띄운 것이면 PID로 끄면 판이 다음에 뜰 때 지운다(직접 지워도 된다). 그 폴더는 워크스페이스로 열지 않는다.',
     waitReview: ({ child, branch, target, ahead }) => '착지 대기(검토): @' + child + '은 --review로 맡은 일이라 ' + branch + '(' + target + '보다 커밋 ' + ahead + '개 앞섬)를 착지하지 않았다. 검토한 뒤 ' + c('atrium land ' + child) + '(고칠 것은 atrium prompt ' + child + ').',
     waitRemote: ({ child, branch, target, ahead }) => '착지 대기(원격): 판이 @' + child + '의 브랜치를 이 PC의 ' + branch + '로 가져왔다(' + target + '보다 커밋 ' + ahead + '개 앞섬). 원격 워커는 이 PC에 착지하지 못한다: 필요하면 여기서 시험한 뒤 ' + c('atrium land ' + child) + '.',
     'no.repo': 'atrium land: 이 폴더는 워크스페이스 저장소의 워크트리가 아니다',

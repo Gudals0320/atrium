@@ -28,8 +28,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { dropLinks, removeLeftover, markGoneWorktree } from './wt-leftovers.mjs';
-import { branchProbe, branchOf, revOf } from './git.mjs';
+import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, closeGoneWorkspaces } from './wt-leftovers.mjs';
+import { branchProbe, branchOf, revOf, worktreeList } from './git.mjs';
 import { predictTrust, repoHasCommit } from './launch.mjs';
 import { shownName } from './session-label.mjs';
 import { deriveState } from './state.mjs';
@@ -368,14 +368,29 @@ export class WorktreeSessions {
   async removeDirect(job, { tries = 5, waitMs = 1000 } = {}) {
     const args = discardGitArgs(job);
     if (job.path) dropLinks(job.path); // 링크(junction)는 링크만 먼저 지운다(wt-leftovers.mjs)
-    let r = null;
+    let r = null, first = null, half = false, leftover = null;
     for (let i = 0; i < tries; i++) {
       r = await gitRun(args.remove);
       if (r.ok) break;
+      if (first == null) first = r.err;
+      // git은 잠긴 파일에서 멈춰도 관리 폴더는 지운다: 반쯤 지워졌으면 다시 해 봐야 "is not a working tree"뿐이다(wt-leftovers.mjs)
+      if (job.root && job.path) { const list = await worktreeList(job.root).catch(() => null); if (list && halfRemoved(job.path, list.some((w) => same(w.path, job.path)))) { half = true; break; } }
       if (i < tries - 1) await new Promise((res) => setTimeout(res, waitMs));
     }
-    if (!r.ok) return { removed: false, branchDeleted: false, error: clip('git worktree remove: ' + r.err.trim(), 300) };
-    if (job.path) { const lo = removeLeftover(job.path); markGoneWorktree(this.store(), job.path); if (!lo.gone) this.b.log('worktree discard leftover ' + job.path + ' ' + JSON.stringify(lo.left)); }
+    if (!r.ok && !half) return { removed: false, branchDeleted: false, error: clip('git worktree remove: ' + String(first || r.err).trim(), 300) };
+    if (half) {
+      // git이 시작한 지우기를 판이 마친다. 잠긴 것은 남겨 두고 판이 나중에 다시 지운다(프로세스는 끄지 않는다)
+      const fin = finishRemove(job.path);
+      const err = String(first || '').trim().slice(0, 200);
+      if (fin.gone) markGoneWorktree(this.store(), job.path);
+      else {
+        leftover = fin.left.map((x) => x.path);
+        markGoneWorktree(this.store(), job.path, { left: true, root: slash(job.root), parent: null, name: job.name || null, tries: 1, files: fin.left, error: err });
+        if (this.b.lander && this.b.lander.scheduleLeftovers) this.b.lander.scheduleLeftovers();
+      }
+      this.b.log('worktree discard half-removed ' + job.path + ' (' + err + ')' + (leftover ? ' left ' + JSON.stringify(fin.left) : ' finished'));
+      try { closeGoneWorkspaces(this.b); } catch {}
+    } else if (job.path) { const lo = removeLeftover(job.path); markGoneWorktree(this.store(), job.path); if (!lo.gone) this.b.log('worktree discard leftover ' + job.path + ' ' + JSON.stringify(lo.left)); }
     if (this.b.worktrees) this.b.worktrees.kick('worktree discard');
     if (!args.branch) return { removed: true, branchDeleted: false, error: null };
     const d = await gitRun(args.branch);

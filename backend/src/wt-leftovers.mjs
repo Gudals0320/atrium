@@ -4,8 +4,14 @@
 // - 링크는 링크만 지운다(unlink, 안 되면 rmdir). 링크 안으로는 절대 들어가지 않는다(재귀 삭제가 링크를 따라가면 주 체크아웃의 node_modules를 지운다).
 // - 링크가 아닌 파일은 지우지 않는다. 빈 폴더만 rmdir로 지운다.
 // - 판이 지운 워크트리 자리는 meta goneWorktrees에 남긴다: 무엇이 남았든 그 자리는 다시 git 워크트리가 되기 전에는 스스로 열지 않는다.
+// 반쯤 지워진 워크트리(2026-12-12 실제 판 map-links, 2026-12-10 keys-ux): 워커가 띄운 개발용 판의 herdr-core.exe가 워크트리 안 exe로 계속 돌아
+//   git worktree remove가 그 파일에서 멈췄다("failed to delete"). git은 작업 트리를 지우다 멈춰도 관리 폴더(.git/worktrees/<이름>)는 지워
+//   다시 해 보면 "is not a working tree"였고, 판은 remove_failed로 끝내 goneWorktrees에 남기지 않았다. 남은 폴더는 리포 스스로 찾기가 독립 워크스페이스로 열었다.
+// - git 목록에 없고 살아 있는 .git 표시가 없는 폴더는 git이 시작한 지우기가 멈춘 것이다: 판이 그 지우기를 마친다(finishRemove, 링크 안으로는 들어가지 않는다).
+//   잠긴 파일이 남으면 goneWorktrees에 left로 남겨 나중에 다시 지운다(retryLeftovers). 프로세스는 끄지 않는다.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 
 const lstat = (p) => { try { return fs.lstatSync(p); } catch { return null; } };
 function dropLink(p) {
@@ -48,14 +54,117 @@ export function removeLeftover(dir, limit = 5) {
 
 const key = (p) => String(p || '').split('\\').join('/').replace(/\/+$/, '').toLowerCase();
 export const GONE_MAX = 200;
-// 판이 지운 워크트리 자리를 남긴다(meta goneWorktrees, 새것이 앞)
-export function markGoneWorktree(store, dir) {
+// 판이 지운 워크트리 자리를 남긴다(meta goneWorktrees, 새것이 앞). extra: 다 못 지웠을 때 { left: true, root, parent, name }(다시 치우기·알리기에 쓴다)
+export function markGoneWorktree(store, dir, extra = null) {
   if (!store || typeof store.getMeta !== 'function' || !dir) return;
   try {
     const k = key(dir);
     const list = (store.getMeta('goneWorktrees') || []).filter((x) => x && x.path !== k);
-    store.setMeta('goneWorktrees', [{ path: k, at: Date.now() }, ...list].slice(0, GONE_MAX));
+    store.setMeta('goneWorktrees', [{ path: k, at: Date.now(), ...(extra || {}) }, ...list].slice(0, GONE_MAX));
   } catch {}
+}
+// goneWorktrees의 한 자리를 고친다(patch가 null이면 남은 표시 left·tries·files·told를 지운다)
+function patchGone(store, k, patch) {
+  try {
+    const list = store.getMeta('goneWorktrees') || [];
+    store.setMeta('goneWorktrees', list.map((x) => {
+      if (!x || x.path !== k) return x;
+      if (patch) return { ...x, ...patch };
+      const { left, tries, files, told, ...rest } = x; // eslint-disable-line no-unused-vars
+      return rest;
+    }));
+  } catch {}
+}
+
+// 이 폴더에 살아 있는 git 표시가 있는가: .git 폴더, 또는 있는 gitdir을 가리키는 .git 파일.
+//   gitdir이 사라진 .git 파일은 아니다(git이 관리 폴더를 지운 뒤 작업 트리를 지우다 멈춘 자리)
+export function liveGitMark(dir) {
+  const g = path.join(dir, '.git');
+  const s = lstat(g);
+  if (!s) return false;
+  if (s.isDirectory()) return true;
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(g, 'utf8'));
+    if (!m) return true; // 읽을 수 없는 꼴이면 살아 있다고 보고 건드리지 않는다
+    const to = path.isAbsolute(m[1]) ? m[1] : path.resolve(dir, m[1]);
+    return !!lstat(to);
+  } catch { return true; }
+}
+// git worktree remove가 실패한 뒤 반쯤 지워졌는가: 폴더는 있고, git 목록(listed)에 없고, 살아 있는 .git 표시가 없다
+export const halfRemoved = (dir, listed) => !listed && !!dir && !!lstat(dir) && !liveGitMark(dir);
+
+// git이 시작한 지우기를 마친다(반쯤 지워진 워크트리 자리만): 링크는 링크만, 파일은 지우고(읽기 전용이면 풀고), 폴더는 아래부터.
+//   링크 안으로는 들어가지 않는다. 살아 있는 .git 표시가 있으면 손대지 않는다 → { gone, left: [{ path, code }](최대 limit개), refused? }
+export function finishRemove(dir, limit = 5) {
+  if (!dir || !lstat(dir)) return { gone: true, left: [] };
+  if (liveGitMark(dir)) return { gone: false, left: [], refused: 'git' };
+  const left = [];
+  wipe(dir, left, limit);
+  try { fs.rmdirSync(dir); } catch {}
+  return { gone: !lstat(dir), left };
+}
+function wipe(dir, left, limit) {
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (e) { if (left.length < limit) left.push({ path: slashOf(dir), code: e.code || 'read' }); return; }
+  for (const name of names) {
+    const p = path.join(dir, name);
+    const s = lstat(p); if (!s) continue;
+    if (s.isSymbolicLink()) { if (!dropLink(p) && left.length < limit) left.push({ path: slashOf(p), code: 'link' }); continue; }
+    if (s.isDirectory()) { wipe(p, left, limit); try { fs.rmdirSync(p); } catch {} continue; }
+    try { fs.unlinkSync(p); }
+    catch (e) {
+      let gone = false;
+      if (e.code === 'EPERM' || e.code === 'EACCES') { try { fs.chmodSync(p, 0o666); fs.unlinkSync(p); gone = true; } catch {} }
+      if (!gone && left.length < limit) left.push({ path: slashOf(p), code: e.code || 'unlink' });
+    }
+  }
+}
+const slashOf = (p) => String(p).split(path.sep).join('/');
+
+// 다 못 지운 자리(goneWorktrees left)를 다시 지운다 → [{ path, gone, left, entry }]
+//   폴더가 없어졌거나 다시 git 워크트리가 된 자리는 표시만 지운다. 프로세스는 끄지 않는다
+export function retryLeftovers(store) {
+  if (!store || typeof store.getMeta !== 'function') return [];
+  let list = [];
+  try { list = store.getMeta('goneWorktrees') || []; } catch { return []; }
+  const out = [];
+  for (const x of list) {
+    if (!x || !x.left || !x.path) continue;
+    if (!lstat(x.path) || liveGitMark(x.path)) { patchGone(store, x.path, null); out.push({ path: x.path, gone: !lstat(x.path), left: [], entry: x, revived: !!lstat(x.path) }); continue; }
+    const r = finishRemove(x.path);
+    if (r.gone) { patchGone(store, x.path, null); out.push({ path: x.path, gone: true, left: [], entry: x }); continue; }
+    const tries = (x.tries || 0) + 1;
+    patchGone(store, x.path, { tries, files: r.left });
+    out.push({ path: x.path, gone: false, left: r.left, entry: { ...x, tries, files: r.left } });
+  }
+  return out;
+}
+// 남은 자리를 알렸다고 적는다(한 번만 알린다)
+export function markLeftoverTold(store, dir) { patchGone(store, key(dir), { told: Date.now() }); }
+
+// 그 폴더 안의 실행 파일로 도는 프로세스(잠금의 까닭을 알리려고 읽기만 한다. 끄지 않는다) → [{ pid, name }]
+export function procsUnder(dir, { timeout = 15000 } = {}) {
+  if (process.platform !== 'win32' || !dir) return Promise.resolve([]);
+  const root = String(dir).split('/').join('\\').replace(/\\+$/, '') + '\\';
+  const ps = `$ErrorActionPreference = 'SilentlyContinue'; $d = '${root.replace(/'/g, "''")}'; @(Get-CimInstance Win32_Process -Property ProcessId,Name,ExecutablePath | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [pscustomobject]@{ i = $_.ProcessId; n = $_.Name } }) | ConvertTo-Json -Compress`;
+  return new Promise((res) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', windowsHide: true, timeout }, (err, out) => {
+    if (err) return res([]);
+    try { const v = JSON.parse(String(out || '').trim() || '[]'); res((Array.isArray(v) ? v : [v]).filter((p) => p && p.i).map((p) => ({ pid: p.i, name: p.n }))); } catch { res([]); }
+  }));
+}
+
+// 판이 지운 워크트리 자리에 열린 워크스페이스를 닫는다: 리포 스스로 찾기가 연 것(auto)이고 세션(열린 것·닫힌 기록)이 없을 때만 → 닫은 키
+export function closeGoneWorkspaces(b) {
+  const st = b && b.store;
+  if (!st || typeof st.workspaces !== 'function' || typeof b.removeWorkspace !== 'function') return [];
+  const busy = new Set([...(b.sessions ? b.sessions.values() : [])].map((s) => s.workspaceKey).filter(Boolean));
+  try { if (st.closedWorkspaceKeys) for (const k of st.closedWorkspaceKeys()) busy.add(k); } catch {}
+  const out = [];
+  for (const w of st.workspaces()) {
+    if (!w || !w.auto || !w.root || busy.has(w.key) || !inGoneWorktree(st, w.root)) continue;
+    try { b.removeWorkspace(w.key, { why: 'gone' }); out.push(w.key); if (b.log) b.log('closed workspace ' + w.root + ' (worktree removed by the board)'); } catch (e) { if (b.log) b.log('close gone workspace ' + w.root + ' ' + e.message); }
+  }
+  return out;
 }
 // 이 폴더가 판이 지운 워크트리 자리(또는 그 아래)이고 지금 git 워크트리가 아닌가(.git이 없다)
 export function inGoneWorktree(store, dir) {
@@ -64,5 +173,5 @@ export function inGoneWorktree(store, dir) {
   try { list = store.getMeta('goneWorktrees') || []; } catch { return false; }
   const k = key(dir);
   const hit = list.find((x) => x && x.path && (k === x.path || k.startsWith(x.path + '/')));
-  return !!hit && !lstat(path.join(hit.path, '.git'));
+  return !!hit && !liveGitMark(hit.path);
 }

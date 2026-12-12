@@ -150,6 +150,8 @@ test('리포 스스로 찾기 막기: 판이 지운 워크트리 자리는 다�
   assert.equal(inGoneWorktree(store, wt), true);
   assert.equal(inGoneWorktree(store, path.join(wt, 'app')), true);
   assert.equal(inGoneWorktree(store, wt + '-other'), false);
-  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: x\n'); // 같은 이름으로 다시 만든 워크트리
+  fs.writeFileSync(path.join(wt, '.git'), 'gitdir: x\n'); // gitdir이 없는 .git 파일은 반쯤 지워진 자리다(wt-leftover): 여전히 막는다
+  assert.equal(inGoneWorktree(store, wt), true);
+  fs.mkdirSync(path.join(wt, 'x')); // 같은 이름으로 다시 만든 워크트리(gitdir이 있다)
   assert.equal(inGoneWorktree(store, wt), false);
 });

@@ -12,7 +12,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dropLinks, removeLeftover, markGoneWorktree } from './wt-leftovers.mjs';
+import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, retryLeftovers, markLeftoverTold, procsUnder, closeGoneWorkspaces } from './wt-leftovers.mjs';
 import { isAncestor, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
 import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
 import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
@@ -40,11 +40,14 @@ export function keepMemos(worktree, root) {
   } catch { return 0; }
 }
 export const CLEAN_TRIES = 5; // 워크트리 지우기를 해 보는 수(Windows에서 닫힌 프로세스의 잠금이 풀리기를 기다린다)
+// 다 못 지운 워크트리 자리를 다시 지워 보는 때(처음 치우기 뒤). 마지막에도 남으면 부모에게 한 번 알린다. 판이 뜰 때도 한 번 다시 지운다(알림은 다시 하지 않는다)
+export const LEFTOVER_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000];
 
 export class Lander {
   // b: 백엔드(sessions, store, remoteWt, queue, kill, sleeper, api, log). units: WorkUnits
-  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300 } = {}) {
-    this.b = b; this.units = units; this.cleanDelayMs = cleanDelayMs; this.closeDelayMs = closeDelayMs;
+  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300, leftoverDelaysMs = LEFTOVER_DELAYS_MS } = {}) {
+    this.b = b; this.units = units; this.cleanDelayMs = cleanDelayMs; this.closeDelayMs = closeDelayMs; this.leftoverDelaysMs = leftoverDelaysMs;
+    this.leftoverTimers = new Set();
     this.pendingClose = new Map(); // 세션 ID → 치우기 일({ root, worktree, branch, target, holder, remote }). 턴이 끝나면 닫고 치운다
     this.closing = new Set();
     this.commonDirs = new Map(); // 워크스페이스 뿌리 → git 공통 폴더
@@ -181,7 +184,7 @@ export class Lander {
     if (!landed || landed.tip !== p.tip || landed.target !== plan.target) return none; // 커밋이 없던 일(착지 기록 없음)
     const contains = await isAncestor(plan.root, p.tip, 'refs/heads/' + plan.target);
     if (contains !== true) return none;
-    const job = { root: slash(plan.root), worktree: slash(p.root), branch: p.branch, target: plan.target, holder: plan.holder ? slash(plan.holder) : null };
+    const job = { root: slash(plan.root), worktree: slash(p.root), branch: p.branch, target: plan.target, holder: plan.holder ? slash(plan.holder) : null, parent: unit.from !== unit.to ? unit.from : null, name };
     return { state: 'landed', job, lines: this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
   }
   landedLines(landed, lang) {
@@ -267,7 +270,7 @@ export class Lander {
       try { st.addNews({ sessionId: childId, name: cname, at: Date.now(), kind: 'merge', task: t(lang, 'newsTask', { child: cname }), text: t(lang, 'newsLanded', { child: cname, hash: short(tip), target: p.target }), result: 'ok' }); } catch (e) { this.log('land news ' + e.message); }
       try { this.units.laneTouch(u.id); } catch {}
       const m = u.meta.landWait || {};
-      this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, ...(m.remote ? { remote: m.remote } : {}) });
+      this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, parent: caller.sessionId, name: cname, ...(m.remote ? { remote: m.remote } : {}) });
       this.changed(m.ws);
     }
     return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(o.name ? { name: o.name } : {}) };
@@ -300,7 +303,7 @@ export class Lander {
       if (!closed) { this.log('land close failed @' + (s ? s.name : sid) + ': worktree left'); this.store().addEvent(sid, 'land_cleanup', { ok: false, why: 'not_closed' }); return; }
       if (job.remote && this.b.remoteWt) await this.b.remoteWt.cleanup(job.remote).catch((e) => this.log('remote cleanup ' + e.message));
       const r = await this.clean(job);
-      this.store().addEvent(sid, 'land_cleanup', r);
+      this.store().addEvent(sid, 'land_cleanup', { path: job.worktree, ...r });
       this.log('land cleanup ' + job.worktree + ' ' + JSON.stringify(r));
       this.changed(null);
     } catch (e) { this.log('land close error ' + (e.stack || e.message)); }
@@ -323,25 +326,88 @@ export class Lander {
       const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
       if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
       dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
-      let last = null;
+      let first = null, last = null, half = false;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
         if (i) await sleep(this.cleanDelayMs);
         const r = await gitRun(root, ['worktree', 'remove', ...(runtime ? ['--force'] : []), worktree]);
-        removed = r.ok; last = r.err;
+        removed = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
+        // git은 작업 트리를 지우다 잠긴 파일에서 멈춰도 관리 폴더는 지운다: 다시 해 보면 "is not a working tree"뿐이다(2026-12-12 map-links)
+        if (!removed) { const now = await worktreeList(root).catch(() => null); if (now && halfRemoved(worktree, now.some((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()))) { half = true; break; } }
       }
-      if (!removed) return { ok: false, why: 'remove_failed', error: String(last || '').slice(0, 300), worktree: false, branch: false };
-      const lo = removeLeftover(worktree);
-      markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
-      if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
+      if (!removed && !half) return { ok: false, why: 'remove_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false };
+      if (half) {
+        // git이 시작한 지우기를 판이 마친다(링크 안으로는 들어가지 않는다). 잠긴 것은 남겨 두고 나중에 다시 지운다. 프로세스는 끄지 않는다
+        const fin = finishRemove(worktree);
+        const err = String(first || '').slice(0, 200);
+        if (fin.gone) { removed = true; markGoneWorktree(this.store(), worktree); this.log('land cleanup finished a half-removed worktree ' + worktree + ' (' + err + ')'); }
+        else {
+          leftover = fin.left.map((x) => x.path);
+          markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err });
+          this.log('land cleanup leftover (locked) ' + worktree + ' ' + JSON.stringify(fin.left) + ' (' + err + ')');
+          this.scheduleLeftovers();
+        }
+        try { closeGoneWorkspaces(this.b); } catch (e) { this.log('close gone workspaces ' + e.message); }
+      } else {
+        const lo = removeLeftover(worktree);
+        markGoneWorktree(this.store(), worktree); // 남은 것이 있어도 리포 스스로 찾기가 이 자리를 다시 열지 않게
+        if (!lo.gone) { leftover = lo.left; this.log('land cleanup leftover ' + worktree + ' ' + JSON.stringify(lo.left)); }
+      }
+      if (half) leftover = leftover || [];
     }
     const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
-    const lo = leftover ? { leftover } : {};
+    const lo = leftover && leftover.length ? { leftover } : {};
     if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
     if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
     // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다
     // (branch_kept, 2026-12-10 실제 판). 바로 위에서 끝 커밋이 대상의 조상임을 확인했으니 -D로 지운다(다른 체크아웃이 쥔 브랜치는 git이 여전히 거절한다)
     const b = await gitRun(job.holder || root, ['branch', '-D', branch]);
     return { ok: b.ok, worktree: removed, branch: b.ok, ...lo, ...(b.ok ? {} : { why: 'branch_kept', error: b.err.slice(0, 300) }) };
+  }
+
+  // ---------- 다 못 지운 워크트리 자리 다시 치우기 ----------
+  // 치우기가 잠긴 파일(워커가 띄운 개발용 판 등)로 반쯤 멈춘 자리를 LEFTOVER_DELAYS_MS 뒤마다 다시 지운다
+  scheduleLeftovers() {
+    if (this.leftoverTimers.size) return; // 이미 걸려 있다(자리 여럿을 한 번에 본다)
+    for (const ms of this.leftoverDelaysMs) {
+      const tm = setTimeout(() => { this.leftoverTimers.delete(tm); this.sweepLeftovers({ last: !this.leftoverTimers.size }).catch((e) => this.log('leftover sweep ' + (e.stack || e.message))); }, ms);
+      if (tm.unref) tm.unref();
+      this.leftoverTimers.add(tm);
+    }
+  }
+  // 판이 뜬 뒤 한 번: 남은 자리를 다시 지우고(알림은 하지 않는다. 알린 적 없으면 마지막 다시 지우기처럼 알린다), 지운 워크트리 자리에 열린 워크스페이스를 닫는다
+  startSweep(delayMs = 20_000) {
+    const tm = setTimeout(() => {
+      this.sweepLeftovers({ last: true }).then(() => { try { if (closeGoneWorkspaces(this.b).length) this.changed(null); } catch (e) { this.log('close gone workspaces ' + e.message); } })
+        .catch((e) => this.log('leftover start sweep ' + (e.stack || e.message)));
+    }, delayMs);
+    if (tm.unref) tm.unref();
+    return tm;
+  }
+  stopLeftovers() { for (const tm of this.leftoverTimers) clearTimeout(tm); this.leftoverTimers.clear(); }
+  // 남은 자리를 다시 지운다. last: 마지막 다시 지우기였다(그래도 남은 자리는 부모에게 한 번 알린다) → retryLeftovers 결과
+  async sweepLeftovers({ last = false } = {}) {
+    const st = this.store();
+    const out = retryLeftovers(st);
+    for (const r of out) {
+      if (r.revived) { this.log('leftover ' + r.path + ' is a git worktree again: left alone'); continue; }
+      if (r.gone) { st.addEvent(null, 'worktree_leftover', { path: r.path, gone: true, tries: r.entry.tries || 0 }); this.log('leftover worktree folder removed ' + r.path); continue; }
+      if (!last || r.entry.told) continue;
+      await this.tellLeftover(r.entry);
+    }
+    if (out.length) { try { closeGoneWorkspaces(this.b); } catch (e) { this.log('close gone workspaces ' + e.message); } this.changed(null); }
+    return out;
+  }
+  // 다 못 지운 자리를 부모에게(없거나 닫혔으면 이벤트·로그만) 한 번 알린다. 그 폴더에서 도는 프로세스를 읽어 함께 적는다(끄지 않는다)
+  async tellLeftover(entry) {
+    const st = this.store();
+    markLeftoverTold(st, entry.path);
+    const procs = await procsUnder(entry.path).catch(() => []);
+    const p = entry.parent && this.b.sessions ? this.b.sessions.get(entry.parent) : null;
+    const files = (entry.files || []).map((f) => (String(f.path).toLowerCase().startsWith(entry.path + '/') ? f.path.slice(entry.path.length + 1) : f.path) + (f.code ? ' (' + f.code + ')' : ''));
+    const v = { name: entry.name || null, path: entry.path, files: files.join(', '), procs: procs.map((x) => x.name + ' PID ' + x.pid).join(', ') };
+    const d = p && !p.closedAt && this.b.queue && typeof this.b.queue.enqueue === 'function' ? this.b.queue.enqueue(p.sessionId, t(this.langOf(p), 'leftover', v)) : null;
+    st.addEvent(p ? p.sessionId : null, 'worktree_leftover', { path: entry.path, gone: false, tries: entry.tries || 0, files: entry.files || [], procs, parent: p ? p.name : null, deliveryId: d ? d.deliveryId : null });
+    this.log('leftover worktree folder kept ' + entry.path + ' files=' + JSON.stringify(entry.files || []) + ' procs=' + JSON.stringify(procs) + (d ? ' told @' + p.name : ''));
   }
 }
 

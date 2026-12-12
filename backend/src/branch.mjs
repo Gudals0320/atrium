@@ -347,6 +347,7 @@ export class Branch {
     if (b.queue && !b.queue.stale) b.queue.stale = (d) => this.units.staleDelivery(d); // P369: 대기열이 먼저 있는 판(시험). 판은 backend.mjs가 잇는다
     this.lander = new Lander(b, this.units, landOpts || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정). 2026-12-10: 병합 봇(merger)을 걷어 합치기 길은 이것 하나다
     try { this.lander.retireOldMerges(); } catch (e) { b.log('retire old merges error', e.stack); } // 열린 채 남은 옛 합치기 일을 조용히 닫는다
+    if (!(landOpts && landOpts.noStartSweep)) this.lander.startSweep(); // 다 못 지운 워크트리 자리를 다시 지우고, 그 자리에 열린 워크스페이스를 닫는다(wt-leftovers.mjs)
     this.laneDrive = new LaneDrive(b, laneDriveOpts || {}); b.laneDrive = this.laneDrive; // P501: 켠 레인의 진행 깨우기·멈춤 재촉·멈춤·관리자 없음 카드
     b.bus.on('closed', (s, reason) => {
       this.closed.set(s.sessionId, { parentSessionId: s.parentSessionId || null, name: s.name });

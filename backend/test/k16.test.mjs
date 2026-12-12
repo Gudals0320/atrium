@@ -196,7 +196,9 @@ test('k16 done ok before land is refused and the task stays open; after atrium l
     await until(() => x.b.killed.some((k) => k.name === 'w1' && k.after === 'archive'), { timeoutMs: 10000 });
     await until(() => !fs.existsSync(wt), { timeoutMs: 15000 });
     await until(() => x.evs('land_cleanup').length === 1, { timeoutMs: 15000 });
-    assert.deepEqual(x.evs('land_cleanup')[0].data, { ok: true, worktree: true, branch: true });
+    const { path: cleaned, ...cleanup } = x.evs('land_cleanup')[0].data; // 치운 자리도 이벤트에 남긴다(wt-leftover)
+    assert.deepEqual(cleanup, { ok: true, worktree: true, branch: true });
+    assert.equal(cleaned.toLowerCase(), wt.split(path.sep).join('/').toLowerCase());
     assert.equal(G(x.dir, 'branch', '--list', 'worktree-w1'), '', 'branch -d');
     // 레인: 병합됨(판이 git으로 확인한 착지)
     const items = x.store.planUnitLanes(planId);
