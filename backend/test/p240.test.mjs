@@ -56,10 +56,10 @@ test('P240 판정: 턴 끝 + 뒤 셸(Stop의 background_tasks)이면 bgOnly, 판
   assert.equal(g.view().bgOnly, true);
 });
 
-test('P240 판정: Stop에 목록이 없어도 claude 아래 도구 명령(bgScan)만 보이면 bgOnly', () => {
+test('P240 판정: Stop에 목록이 없어도(뒤 일을 몰라도) 턴이 끝났으면 bgOnly(bg-queue: 뒤 일 수는 보지 않는다)', () => {
   const f = fakeBoard();
   f.prompt(); f.stop(null);
-  assert.equal(f.view().bgOnly, false, '뒤 일을 모르면 턴 중처럼 기다린다');
+  assert.equal(f.view().bgOnly, true, '판이 모르는 뒤 일(MCP 등)로 working이어도 턴 끝이면 넣는다');
   f.scan.set(f.s.sessionId, { at: Date.now(), n: 1 });
   assert.equal(f.view().bgOnly, true);
 });
@@ -84,8 +84,8 @@ test('P240 판정: 뒤 일이 끝나 Claude Code가 스스로 새 턴을 열면(
   assert.equal(f.view().bgOnly, true, '뒤 하위 에이전트의 도구 hook');
   applyHook(f.rt, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'x' } }, Date.now() + 5); // Stop 뒤에 온 hook
   assert.equal(f.view().bgOnly, false, '주 에이전트가 도구를 쓴다 = 턴이 돈다');
-  applyHook(f.rt, { hook_event_name: 'Stop', background_tasks: [] }, Date.now() + 10); // 그 턴이 끝나면 다시 판정(뒤 일이 없으면 bgOnly 아님)
-  assert.equal(f.view().bgOnly, false);
+  applyHook(f.rt, { hook_event_name: 'Stop', background_tasks: [] }, Date.now() + 10); // 그 턴이 끝나면 다시 판정(bg-queue: 목록이 비어도 턴 끝이면 bgOnly)
+  assert.equal(f.view().bgOnly, true);
   applyHook(f.rt, { hook_event_name: 'UserPromptSubmit', prompt: '다시' }, Date.now() + 20);
   applyHook(f.rt, { hook_event_name: 'Stop', background_tasks: SHELL_BG }, Date.now() + 30);
   assert.equal(f.view().bgOnly, true);
@@ -97,9 +97,12 @@ test('P240 판정: Codex·hook 없는 세션·압축 중·쉬는 세션은 bgOnl
   c.rt.bg = { tasks: SHELL_BG, at: Date.now() };
   assert.equal(c.view().bgOnly, false); assert.equal(c.view().state, 'working');
   const f = fakeBoard(); f.prompt(); f.stop();
-  assert.equal(bgOnlyOf(f.rt, { state: 'working', estimate: 'compacting' }, { n: 1 }), false, '압축 중');
+  f.rt.compact = { trigger: 'auto', at: f.rt.turn.endedAt + 1, endedAt: null }; // 턴이 끝난 뒤 시작한 압축(쉬는 동안의 압축)
+  assert.equal(bgOnlyOf(f.rt, { state: 'working', estimate: 'compacting' }, { n: 1 }), false, '턴 끝 뒤의 압축 중');
+  f.rt.compact = null;
   assert.equal(bgOnlyOf(f.rt, { state: 'ready' }, { n: 1 }), false, '쉬면 보통 판정');
-  assert.equal(bgOnlyOf(f.rt, { state: 'working' }, null), false, '뒤 일 없음');
+  assert.equal(bgOnlyOf(f.rt, { state: 'working' }, null), true, '뒤 일을 몰라도 턴 끝이면(bg-queue)');
+  assert.equal(bgOnlyOf(f.rt, { state: 'working' }, null, { needBg: true }), false, 'SDK 세션(needBg)은 뒤 일이 보여야 한다');
   assert.equal(bgOnlyOf(f.rt, { state: 'working' }, { n: 1 }, { hooked: false }), false, 'hook 없음');
   applyHook(f.rt, { hook_event_name: 'StopFailure', error: 'x' }); // StopFailure도 턴 끝이다
   assert.equal(bgOnlyOf(f.rt, { state: 'working' }, { n: 1 }), true);

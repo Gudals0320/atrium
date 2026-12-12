@@ -828,8 +828,9 @@ export class Backend {
     const gated = this.branch && this.branch.holds(sid); // P36: 신뢰 관문을 지나 claude -w로 뜰 때까지 보내지 않는다
     const state = sleeping ? 'sleeping' : gated ? 'starting' : s.waking && st !== 'sleeping' ? 'starting' : s._readyInput && st === 'ready' ? 'starting' : st; // P299: 준비된 뒤 넣을 글(Hermes /reasoning)을 넣는 동안은 보내지 않는다
     // P240: 턴은 끝났고 뒤 일만 돈다(bgOnlyOf). 전달은 쉬는 세션처럼 보낸다. 판의 상태(working)와 뒤 일 표시는 그대로
+    // bg-queue: 판이 띄운 Claude Code는 턴 끝만 본다(뒤 일 수는 보지 않는다). SDK 세션(패널 없음)은 지금처럼 뒤 일이 보여야 한다(needBg)
     const bg = state === 'working' ? (isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null) : null;
-    const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔)
+    const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔)
     return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
 

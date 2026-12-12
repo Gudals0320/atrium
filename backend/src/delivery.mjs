@@ -71,20 +71,32 @@ export function blockReason(view, now, cfg) {
   return null;
 }
 
-// P240: 턴은 끝났고 뒤 일(뒤 셸·뒤 하위 에이전트)만 도는 Claude Code 세션인가. 순수 함수. 전달이 쓰는 view의 bgOnly(backend.deliveryView)가 이것 하나로 정한다.
+// P240: 턴은 끝났는데 판(hc)이 working으로 보는 Claude Code 세션인가(뒤 셸·뒤 하위 에이전트·MCP 등). 순수 함수. 전달이 쓰는 view의 bgOnly(backend.deliveryView)가 이것 하나로 정한다.
 //   판(hc)은 뒤 일이 돌면 턴이 끝나도 working으로 본다(P92·P164). 카드·세션 맵 표시는 그대로 working이고, 전달만 기다리지 않고 보통 보내기로 넣는다.
 //   rt: 세션 runtime, state: deriveState 결과, bg: 도는 뒤 일(backgroundOf·backgroundList, 없으면 null)
-//   - 판이 띄운 Claude Code(hook)만. 다른 종류는 뒤 일 정보가 없다
-//   - 마지막 Stop이 마지막 UserPromptSubmit 뒤에 왔다(turn.endedAt ≥ startedAt) + 그 뒤 주 에이전트의 도구 hook이 없다(rt.toolAt). 압축 중은 아니다
+//   - 판이 띄운 Claude Code(hook)만. 다른 종류는 턴 끝 신호가 없다
+//   - 마지막 Stop이 마지막 UserPromptSubmit 뒤에 왔다(turn.endedAt ≥ startedAt) + 그 뒤 주 에이전트의 도구 hook이 없다(rt.toolAt)
+//   - bg-queue(사용자 2026-12-12 "추론을 멈추면 그냥 들어가게"): 뒤 일 수(bg)는 보지 않는다. 판이 모르는 뒤 일(MCP 서버, 목록에 없는 뒤 셸,
+//     압축 하위 에이전트의 SubagentStop이 목록을 비운 경우)로 working이어도 턴 끝이면 넣는다. needBg(SDK 세션)만 전처럼 뒤 일이 보여야 한다
+//   - 압축: 턴 안에서 시작한 압축(PreCompact가 그 턴의 Stop보다 먼저)은 Claude Code가 뒤에서 돌리고 PostCompact는 다음 턴이 열릴 때에야 온다
+//     (실제 판: 뒤 하위 에이전트가 터미널을 working으로 붙든 채 estimate compacting이 3시간 남아 전달이 막혔다). 그래서 막지 않는다.
+//     턴이 끝난 뒤 시작한 압축(쉬는 동안의 압축, 사람의 /compact)은 PostCompact까지 기다린다(compactBlocks)
 //   뒤 일이 끝나 Claude Code가 스스로 새 턴(<task-notification>)을 열면 UserPromptSubmit이 오지 않을 수 있다. 그 턴의 첫 도구 hook 전에 넣은 글은
 //   Claude Code 대기 메시지가 된다(턴 중 입력, canTypeNow·_typeNow 길과 같다). 그 턴이 끝나면 UserPromptSubmit이 와서 확인된다
-export function bgOnlyOf(rt, state, bg, { kind = 'claude', hooked = true } = {}) {
-  if (!rt || !bg || (kind || 'claude') !== 'claude' || !hooked) return false;
-  if (!state || state.state !== 'working' || state.estimate === 'compacting') return false;
+export function bgOnlyOf(rt, state, bg, { kind = 'claude', hooked = true, needBg = false } = {}) {
+  if (!rt || (kind || 'claude') !== 'claude' || !hooked) return false;
+  if (!state || state.state !== 'working') return false;
   const t = rt.turn || {};
   if (!t.startedAt || !t.endedAt || t.endedAt < t.startedAt) return false;
   if (rt.toolAt && rt.toolAt > t.endedAt) return false;
-  return Number(bg.n) > 0;
+  if (state.estimate === 'compacting' && compactBlocks(rt)) return false;
+  return needBg ? !!bg && Number(bg.n) > 0 : true;
+}
+// bg-queue: 지금 도는 압축이 턴 끝(Stop) 뒤에 시작했는가 = 전달을 막는 압축. 턴 안에서 시작한 뒤 압축은 막지 않는다(bgOnlyOf)
+export function compactBlocks(rt) {
+  const c = rt && rt.compact, end = rt && rt.turn && rt.turn.endedAt;
+  if (!c || c.endedAt) return false;
+  return !end || c.at >= end;
 }
 
 // P90: 휴대폰 입력 줄은 "일하는 중이면 바로 넣기"(typeNow)로 보낸다. PC 터미널에서 Enter를 친 것처럼 Claude Code가 자기 대기 메시지로 받아 둔다.
