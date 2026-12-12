@@ -51,6 +51,7 @@
 - waiting은 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
 - 권한 상세에서 `Bash`와 `PowerShell`은 같은 부류다.
 - hook 본문의 `permission_mode`(`default`, `acceptEdits`, `plan`)를 세션 상세에 둔다.
+- Claude Code는 긴 대화를 턴 안에서 뒤로 압축한다: PreCompact는 턴 중에, PostCompact는 다음 턴이 열릴 때 온다. 그 사이 턴은 평소대로 돈다. 뒤 일이 터미널을 working으로 붙들면 압축 중 추정(estimate compacting)이 몇 시간 남고, 전에는 이것이 턴이 끝난 세션의 대기열 글을 몇 시간 막았다(실제 판 114·187분, `bgOnlyOf` `compactBlocks`) [`backend/test/bg-queue.test.mjs`].
 
 ## 원문 입구
 
