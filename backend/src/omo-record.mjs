@@ -243,6 +243,20 @@ export function omoPausedOf(st) {
   return { at: st.lifecycle.at ?? null };
 }
 
+// omo-queue: OmO의 턴이 끝나고 뒤 일만 남았나(전달은 쉬는 세션처럼 넣는다, backend.deliveryView bgOnly). 순수 함수.
+//   생명 주기 waiting_children(하위 작업·DAG)·waiting_background(뒤 터미널·모니터)는 모델이 돌지 않고 뒤 일을 기다리는 동안이다.
+//   OmO는 그동안 터미널 상태(7501)를 working으로 낸다. 실제 판 11-27~12-04: 이 상태에서 받은 입력 19건이 모두 0.4초 안에 user 메시지(새 턴)가 됐다(스티어링 대기열이 아니다).
+//   한 턴 안의 긴 도구 호출(DAG를 기다리는 eval)과 goal·ulw 이어 가기 턴은 생명 주기가 running 그대로라 여기 들지 않는다(지금처럼 턴 끝까지 기다린다).
+//   since: 지금 터미널 턴이 시작된 때(rt.turn.startedAt). 그보다 먼저 적힌 상태는 옛것이다(새 턴은 터미널이 먼저 working을 알리고 기록의 running이 조금 늦게 적힐 수 있다)
+export const OMO_BG_STATES = new Set(['waiting_children', 'waiting_background']);
+export function omoBgOnlyOf(st, since = 0) {
+  if (!st || st.ok !== true || !st.lifecycle) return false;
+  const lc = st.lifecycle;
+  if (!OMO_BG_STATES.has(lc.state) || (Array.isArray(lc.human) && lc.human.length)) return false;
+  if (omoAskOf(st)) return false; // 열린 질문(질문 창)에는 넣지 않는다
+  return lc.at != null && (!since || lc.at >= since);
+}
+
 // P383: 그 턴(since 뒤)이 실패로 끝났나 → { type, message, via } | null. 실패 뒤에 성공한 답이 있으면(다시 시도가 됐다) 실패가 아니다
 export function omoTurnFailure(st, since = 0) {
   if (!st || st.ok === false || !st.failure) return null;
