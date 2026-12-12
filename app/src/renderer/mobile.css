@@ -144,10 +144,11 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-round.send { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
 .mt-mp-round:disabled { filter: grayscale(1) brightness(.6); }
 .mt-mp-note { flex: none; margin: 0 calc(env(safe-area-inset-right) + 8px) 0 calc(env(safe-area-inset-left) + 8px); padding: 5px 10px; border-radius: 9px; background: var(--panel-3); color: var(--text-2); font-size: 0.7813rem; }
-.mt-mp-queue { flex: none; padding: 6px 12px; background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); font-size: 0.8125rem; color: var(--text-2); display: grid; gap: 4px; }
-.mt-mp-queue .q { display: flex; gap: 8px; align-items: center; }
+/* 대기 글 줄: grid 칸이 긴 글(줄바꿈 없음)의 폭만큼 늘지 않게 minmax(0, 1fr). 그래야 글이 줄임표로 줄고 바로 보내기·취소가 늘 화면 안에 있다 */
+.mt-mp-queue { flex: none; padding: 6px 12px; background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); font-size: 0.8125rem; color: var(--text-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.mt-mp-queue .q { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mt-mp-queue .q span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mt-mp-queue .q button { border: 0; background: none; color: var(--dim); font-size: 0.8125rem; height: 32px; }
+.mt-mp-queue .q button { flex: none; white-space: nowrap; border: 0; background: none; color: var(--dim); font-size: 0.8125rem; height: 32px; }
 
 /* 시트(새 세션, 알림) */
 .mt-mp-sheet-bg { position: fixed; inset: 0; z-index: 30; background: var(--scrim); display: flex; align-items: flex-end; }
