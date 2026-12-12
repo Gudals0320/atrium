@@ -291,8 +291,10 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-cmd code { flex: 1; min-width: 0; font-family: var(--mp-mono); font-size: 0.8438rem; line-height: 1.4; color: var(--white); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .mt-mp-cmd .mt-mp-btn { flex: none; min-height: 34px; padding: 0 12px; }
 .mt-mp-cmd .mt-mp-btn.ok { color: var(--teal); border-color: var(--teal); }
-.mt-mp-snooze-pick { display: flex; flex: 1 1 220px; gap: 8px; min-width: 0; max-width: 100%; }
-.mt-mp-snooze-pick input { flex: 1; min-width: 0; height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: 11px; border: 1px solid var(--panel-line-2); background: var(--field-bg); color: var(--text); font: inherit; font-size: 16px; }
+.mt-mp-todo .mt-mp-end { display: flex; gap: 8px; margin-left: auto; min-width: 0; max-width: 100%; }
+/* 날짜 고르기 칸은 메뉴 둘째 줄을 다 쓴다(닫기 ×는 첫 줄에 남는다). 좁은 폭(320px)에서도 날짜·시각 글이 잘리지 않게 */
+.mt-mp-snooze-pick { order: 1; display: flex; flex: 1 1 100%; gap: 8px; min-width: 0; max-width: 100%; }
+.mt-mp-snooze-pick input { flex: 1; min-width: 0; height: 40px; box-sizing: border-box; padding: 0 8px; border-radius: 11px; border: 1px solid var(--panel-line-2); background: var(--field-bg); color: var(--text); font: inherit; font-size: 16px; }
 .mt-mp-snooze-pick .mt-mp-btn { flex: none; }
 .mt-mp-rec { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--teal-bg); color: var(--teal); font-size: 0.6875rem; font-weight: 700; line-height: 16px; white-space: nowrap; vertical-align: 1px; }
 .mt-mp-later { margin: 6px 0 2px; }

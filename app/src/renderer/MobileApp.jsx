@@ -393,7 +393,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
       {top}
       <div className="mt-mp-q">{q}</div>
       <div className="mt-mp-why">{d.cond ? t('userTasks.cond', { text: d.cond }) : d.wakeAt ? t('userTasks.at', { when: whenText(d.wakeAt, now) }) : null}</div>
-      <div className="mt-mp-acts"><button type="button" className="mt-mp-btn" disabled={busy} data-action="mp-later-raise" title={t('userTasks.raiseTitle')} onClick={() => { if (busy) return; setBusy(true); call('decision.raise', { id: d.id }, { kind: 'todo' }).then(() => toast(t('userTasks.s.raised'))).catch((e) => toast(t('mobile.todoFailed', { error: errText(e) }), 'error')).finally(() => setBusy(false)); }}>{t('userTasks.raise')}</button><span className="mt-mp-sp" />{acts.includes('ignore') ? ignoreBtn : null}</div>
+      <div className="mt-mp-acts"><button type="button" className="mt-mp-btn" disabled={busy} data-action="mp-later-raise" title={t('userTasks.raiseTitle')} onClick={() => { if (busy) return; setBusy(true); call('decision.raise', { id: d.id }, { kind: 'todo' }).then(() => toast(t('userTasks.s.raised'))).catch((e) => toast(t('mobile.todoFailed', { error: errText(e) }), 'error')).finally(() => setBusy(false)); }}>{t('userTasks.raise')}</button><span className="mt-mp-end">{acts.includes('ignore') ? ignoreBtn : null}</span></div>
     </div>
   );
   return (
@@ -404,9 +404,10 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
       <MpCmds d={d} t={t} />
       <div className="mt-mp-acts">
         {answerable && choicesOf(d).map((c) => <button key={c.key} type="button" className={'mt-mp-btn mt-mp-opt' + (c.act === 'fail' ? ' fail' : '') + (c.rec ? ' rec' : '')} disabled={busy} data-action={MP_ACT[c.act]} data-rec={c.rec ? '1' : undefined} title={compact ? (c.text || undefined) : undefined} onClick={() => (c.act === 'answer' ? run('decision.answer', { answer: c.value }) : c.act === 'did' ? run('decision.done', {}) : run('decision.check', { ok: c.act === 'ok' }))}>{c.text != null ? (compact ? shortChoice(c.text, OVERLAY_CHOICE_CHARS) : c.text) : t(MP_LABEL[c.act])}{c.rec ? <span className="mt-mp-rec" data-role="mp-todo-rec">{t('userTasks.rec')}</span> : null}</button>)}
-        <span className="mt-mp-sp" />
+        <span className="mt-mp-end">{/* 미루기·무시는 한 묶음: 좁은 폭에서 접혀도 함께 오른쪽에 */}
         <button type="button" className="mt-mp-btn ghost" data-action="mp-todo-snooze" aria-expanded={snz} title={t('userTasks.snoozeTitle')} onClick={() => { setSnz((v) => !v); setPick(null); }}>{t('userTasks.snooze')}</button>
         {acts.includes('ignore') ? ignoreBtn : null}{/* P505: 레인 카드는 묻는 것이 아니라 알림이라 PC처럼 무시로 치운다. 2026-12-13: 모든 카드에 무시(PC IgnoreBtn과 같은 decision.ignore) */}
+        </span>
       </div>
       {snz && (
         <div className="mt-mp-acts sub mt-mp-snooze" data-role="mp-snooze-menu">
