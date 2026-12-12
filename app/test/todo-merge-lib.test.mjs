@@ -57,3 +57,12 @@ test('넘침 불변식: 목록·미니 창 칸은 minmax(0, 1fr), 보기 단추�
   assert.match(m, /\.mt-mp-todo \.mt-mp-acts > \.mt-mp-btn \{ max-width: 100%; min-width: 0; overflow-wrap: anywhere; \}/);
   assert.match(m, /\.mt-mp-todo \.mt-mp-q, \.mt-mp-todo \.mt-mp-why \{ overflow-wrap: anywhere; \}/);
 });
+
+// 휴대폰 세션 화면 아래 대기 글 줄(할 일 답이 대기 글이 된 것 포함): 긴 글이 grid 칸을 늘려 바로 보내기·취소가 화면 오른쪽 밖으로 밀리던 버그(2026-12-12)
+test('넘침 불변식: 휴대폰 대기 글 줄은 minmax(0, 1fr) 칸, 글은 줄임표, 단추는 줄지 않는다', () => {
+  const m = read('mobile.css');
+  assert.match(m, /\.mt-mp-queue \{[^}]*display: grid;[^}]*grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(m, /\.mt-mp-queue \.q \{[^}]*display: flex;[^}]*min-width: 0;/);
+  assert.match(m, /\.mt-mp-queue \.q span \{[^}]*flex: 1;[^}]*min-width: 0;[^}]*overflow: hidden;[^}]*white-space: nowrap;[^}]*text-overflow: ellipsis;/);
+  assert.match(m, /\.mt-mp-queue \.q button \{[^}]*flex: none;[^}]*white-space: nowrap;/);
+});
