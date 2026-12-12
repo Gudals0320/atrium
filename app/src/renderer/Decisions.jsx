@@ -25,6 +25,7 @@ import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누�
 import { answerReady, allAuto, activeCards, laterCards, choicesOf, kindClass, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, timingOf, flipTiming, heldTotal, kindWord, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
 import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
 import { JumpBtn, ConvoJumpSheet, usePcSession, TODO_CLOSE } from './ConvoJump.jsx'; // u480f98: 대화에서 보기
+import { copyText } from './lib/copy-text.js'; // P292: 휴대폰 할 일 카드도 같이 쓴다
 
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const nameOf = (d) => { if (isLaneCard(d)) { const v = laneCardView(d); return `#${v.no} ${v.name}`; } const s = getState().sessions.get(d.sessionId); return (s && s.name) || d.name || '?'; }; // P502: 레인 카드는 세션 '@lane'이 아니라 레인 이름
@@ -42,14 +43,6 @@ function useSheetNote() {
   return [note, say];
 }
 
-// P292: 글을 클립보드에(보안 출처가 아닌 휴대폰 웹 화면은 textarea로)
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); return true; } catch {}
-  try {
-    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px';
-    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
-  } catch { return false; }
-}
 
 // P286: 한 세션의 모은 답 줄. P439: 목록 맨 위에 세션마다 하나(붙잡힌 답 줄). 답한 카드는 칸째 사라지고 아직 세션에 가지 않은 답이 여기 [되돌리기][지금 보내기]로 보인다.
 //   g = lib/decisions.js heldGroups의 한 세션 { sessionId, n, riding, cards }. 답 하나면 한 줄에 두 단추, 여럿이면 머리에 지금 보내기·답마다 되돌리기.

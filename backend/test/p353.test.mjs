@@ -74,7 +74,9 @@ test('휴대폰 이벤트: 줄이 바뀔 때만 phone.row, 할 일은 짧게, �
   assert.equal(phoneRoute(f, b, 'session.updated', sum(1)), null, '그대로면 보내지 않는다');
   assert.equal(phoneRoute(f, b, 'session.removed', { sessionId: sum(1).sessionId })()[0], 'phone.gone');
   const c = phoneRoute(f, b, 'decision.changed', { cards: [{ id: 1, kind: 'decide', sessionId: 'x', name: 'a', question: 'q', options: ['y'], why: long(900), createdAt: 1, cmds: [1, 2], timingBy: 'agent' }] })();
-  assert.equal(c[0], 'phone.cards'); assert.ok(c[1].cards[0].why.length <= 301); assert.ok(!('cmds' in c[1].cards[0]));
+  assert.equal(c[0], 'phone.cards'); assert.ok(c[1].cards[0].why.length <= 301);
+  assert.deepEqual(c[1].cards[0].cmds, ['1', '2'], '2026-12-13: 명령은 싣는다(휴대폰도 PC처럼 명령마다 복사, 판이 받는 상한 그대로)'); assert.ok(!('timingBy' in c[1].cards[0]));
+  assert.ok(!('cmds' in phoneRoute(f, b, 'decision.changed', { cards: [{ id: 2, kind: 'decide', sessionId: 'x', name: 'a', question: 'q', options: [], createdAt: 1, cmds: [] }] })()[1].cards[0]), '명령 없는 카드는 꼴 그대로');
   const dv = phoneRoute(f, b, 'delivery', { deliveryId: 'd1', sessionId: 'S', status: 'queued', text: long(500) });
   assert.equal(dv({ phoneOpen: 'S' })[0], 'delivery'); assert.ok(dv({ phoneOpen: 'S' })[1].text.length <= 121);
   assert.equal(dv({ phoneOpen: 'T' }), null);

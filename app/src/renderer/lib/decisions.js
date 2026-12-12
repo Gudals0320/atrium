@@ -65,6 +65,9 @@ export function choicesOf(d) {
   if (a === 'do') return [{ key: 'did', act: 'did', value: null, text: null, rec: false }];
   return (d.options || []).map((o) => { const r = recSplit(o); return { key: 'o:' + o, act: 'answer', value: o, text: r.text, rec: r.rec }; });
 }
+// 휴대폰 할 일 카드의 끝 동작(PC Decisions.jsx와 같은 짝): 지금 카드는 미루기·무시(AnswerBody·LaneBody), 나중 카드는 꺼내기·무시(LaterRow).
+//   어느 종류(결정·실행·확인·나중에·폭주·PC·레인)든 무시가 있다(2026-12-13 사람: "휴대폰 할 일에 무시가 없다, 컴퓨터랑 통일"). 폭주·PC 카드는 휴대폰에 자원 단추가 없어 미루기·무시로 치운다
+export const cardActs = (d, { later = false } = {}) => (!d ? [] : later ? ['raise', 'ignore'] : ['snooze', 'ignore']);
 // 미루기 때: 한 시간 뒤, 내일 아침 9시(이 기기 시간대)
 export function snoozeTimes(now = Date.now()) {
   const m = new Date(now); m.setDate(m.getDate() + 1); m.setHours(9, 0, 0, 0);

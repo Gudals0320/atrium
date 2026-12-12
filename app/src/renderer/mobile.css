@@ -285,6 +285,15 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-todo .mt-mp-acts > .mt-mp-btn { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .mt-mp-todo .mt-mp-btn.mt-mp-opt { padding-top: 6px; padding-bottom: 6px; line-height: 1.3; text-align: left; background: none; border-color: var(--teal); color: var(--text); }
 .mt-mp-todo .mt-mp-btn.mt-mp-opt.fail { border-color: var(--warn); color: var(--warn); }
+/* 2026-12-13: 실행 카드의 명령(명령마다 복사, PC .mt-ut-cmd와 같은 꼴)과 미루기 메뉴의 날짜 고르기. 좁은 폭에서도 카드 오른쪽을 넘지 않는다 */
+.mt-mp-cmds { display: grid; gap: 6px; margin: 0 0 10px; min-width: 0; }
+.mt-mp-cmd { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--field-bg); border: 1px solid var(--panel-line-2); }
+.mt-mp-cmd code { flex: 1; min-width: 0; font-family: var(--mp-mono); font-size: 0.8438rem; line-height: 1.4; color: var(--white); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.mt-mp-cmd .mt-mp-btn { flex: none; min-height: 34px; padding: 0 12px; }
+.mt-mp-cmd .mt-mp-btn.ok { color: var(--teal); border-color: var(--teal); }
+.mt-mp-snooze-pick { display: flex; flex: 1 1 220px; gap: 8px; min-width: 0; max-width: 100%; }
+.mt-mp-snooze-pick input { flex: 1; min-width: 0; height: 40px; box-sizing: border-box; padding: 0 10px; border-radius: 11px; border: 1px solid var(--panel-line-2); background: var(--field-bg); color: var(--text); font: inherit; font-size: 16px; }
+.mt-mp-snooze-pick .mt-mp-btn { flex: none; }
 .mt-mp-rec { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--teal-bg); color: var(--teal); font-size: 0.6875rem; font-weight: 700; line-height: 16px; white-space: nowrap; vertical-align: 1px; }
 .mt-mp-later { margin: 6px 0 2px; }
 .mt-mp-later-head { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px; border: 0; background: none; color: var(--dim); font-size: 0.8438rem; font-weight: 650; }

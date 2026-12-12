@@ -3278,8 +3278,8 @@ export default {
     count_need: 'Needs you', count_work: 'Working', count_done: 'Done',
     todo: 'To do', later: '{n} later', noTodo: 'Nothing to do.', readAll: 'Mark all read',
     cardGone: 'This card was already answered or closed.', // P357: kind tags use userTasks.kind
-    did: 'Done', checkOk: 'Works', checkFail: 'Doesn’t work', writeAnswer: 'Write answer', answerPh: 'Your answer',
-    snooze: 'Later', snoozeHour: 'In 1 hour', snoozeMorning: 'Tomorrow 9:00', todoFailed: 'Could not update the card: {error}',
+    writeAnswer: 'Write answer', answerPh: 'Your answer',
+    todoFailed: 'Could not update the card: {error}',
     pin: 'Pin to top', unpin: 'Unpin', search: 'Find a session', pinned: 'Pinned', showSleeping: 'Show {n} sleeping sessions', noMatch: 'No session matches.',
     relations: 'Session tree', fullMap: 'Full map', moreRows: 'Show {n} more', fullMapFailed: 'Could not open the full map: {error}',
     lastAnswer: 'Last answer', prompt: 'Prompt', terminal: 'Terminal · last 40 lines', fontDown: 'Smaller text', fontUp: 'Larger text', refresh: 'Refresh',

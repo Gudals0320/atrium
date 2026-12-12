@@ -8,6 +8,7 @@
 // - 원격 권한은 다른 판 API와 같다(api.mjs가 짝 맺은 기기 연결만 받는다)
 import crypto from 'node:crypto';
 import { clip, promptTask } from './text.mjs';
+import { TODO_CMDS_MAX, TODO_CMD_MAX } from './cli-contract.mjs'; // 할 일 명령 상한(판이 받을 때와 같은 값)
 import { tailLines } from './screen.mjs';
 import { readMessages } from './transcript.mjs';
 import { transcriptPathFor } from './launch.mjs';
@@ -117,6 +118,7 @@ const LANE_GUARD_KEYS = ['scope', 'planId', 'no', 'name', 'why', 'open', 'at'];
 const laneGuardOf = (g) => Object.fromEntries(LANE_GUARD_KEYS.filter((k) => g && g[k] !== undefined).map((k) => [k, g[k]]));
 export function cardOf(d) {
   return { id: d.id, kind: d.kind, sessionId: d.sessionId, name: d.name, question: d.question, options: d.options || [], why: d.why ? clip(String(d.why), 300) : null, createdAt: d.createdAt, deferred: !!d.deferred, wakeAt: d.wakeAt || null, ...(d.auto ? { auto: true } : {}), ...(d.cond ? { cond: clip(String(d.cond), 120) } : {}), // P357: auto(자동 표시), cond(나중 묶음의 조건)
+    ...(Array.isArray(d.cmds) && d.cmds.length ? { cmds: d.cmds.slice(0, TODO_CMDS_MAX).map((c) => clip(String(c), TODO_CMD_MAX)) } : {}), // 2026-12-13: 실행 카드의 명령(휴대폰도 PC처럼 명령마다 복사). 명령 없는 카드는 꼴 그대로
     ...(d.jump ? { jump: d.jump } : {}), // u480f98: 대화에서 보기('ok' | 까닭). 판 카드(폭주·PC·레인)는 없음(꼴 그대로)
     ...(isLaneCard(d) && d.guard ? { guard: laneGuardOf(d.guard) } : {}) }; // P504
 }
