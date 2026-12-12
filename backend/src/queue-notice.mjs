@@ -4,7 +4,8 @@
 // - 오래 묶인 글 알림(stall): 보낸 에이전트 글이 판 대기열에서 cfg.stallNoticeMs(기본 15분) 넘게 받는 쪽 턴(working)·질문(waiting)·사람의 입력(user_typing·draft)
 //   때문에 기다리거나, OmO가 받아 쥔 채(sent, P434 acceptedAt)·스티어링을 받은 채(P417 held) 대화에 넣지 않으면 보낸 세션에 글마다 한 번 판 알림을 보낸다
 //   (까닭 코드·시도 수·받는 쪽이 몇 분째 일하는지·할 수 있는 것: --steer --replace, atrium cancel, 받는 쪽의 atrium inbox). 같은 때 걸린 글은 보낸 세션마다 한 알림으로 묶는다.
-//   대기열을 스티어링으로 바꾸지 않는다(P248 "대기열은 턴이 끝난 뒤" 그대로, 사람 결정 카드 #1040). 보낸 세션이 그 받는 쪽을 --wait·atrium wait로 기다리면 알리지 않는다(기다림이 돌려준다).
+//   대기열을 스티어링으로 바꾸지 않는다(P248 "대기열은 턴이 끝난 뒤" 그대로, 사람 결정 카드 #1040). 단 OmO 긴 턴(생명 주기 running)에 묶인 글은
+//   15분에 스티어링으로 한 번 올리고(omo-steer-late, 사람 결정 2026-12-12, delivery.mjs lateSteerDue) 알리지 않는다. 올렸지만 못 넣으면(steerWhy) 알린다. 보낸 세션이 그 받는 쪽을 --wait·atrium wait로 기다리면 알리지 않는다(기다림이 돌려준다).
 //   알린 글은 메모리에만 적는다(판이 다시 뜨면 아직 묶인 글을 한 번 더 알릴 수 있다)
 // - 덧붙인 지시의 끝(peer 결정 2026-12-03): 덧붙인 지시(unit_followup)를 거두거나(cancelled)·만료되거나(ttl)·못 넣었거나(failed)·고쳤으면(text_changed),
 //   그 일의 지시서 폴더 followups.md에 "## <시각> · 취소됨|만료|못 들어감|바뀜: 전달 <ID>" 한 줄(고쳤으면 새 글)을 더한다.//   지시서 폴더가 없는 일은 병합 일 글이 판 기록(store-units unitFollowups)에서 모으고, 그쪽이 들어가지 않은 전달을 뺀다. work-units.mjs는 고치지 않는다(같은 파일 꼴로 더하기만)
@@ -43,6 +44,7 @@ export class QueueNotice {
     q.on('delivery', (d) => { try { this.onDelivery(d); } catch (e) { this.b.log && this.b.log('queue notice error', e.stack); } });
     q.on('text_changed', (r) => { try { this.followupNote(r.sessionId, r.deliveryId, 'replaced'); } catch (e) { this.b.log && this.b.log('queue notice error', e.stack); } });
     q.on('stale_front', (r) => { try { this.b.store.addEvent(r.sessionId, 'delivery_stale_front', r); } catch {} });
+    q.on('late_steer', (r) => { try { this.b.store.addEvent(r.sessionId, 'delivery_late_steer', r); this.b.log && this.b.log(`delivery late steer → ${this.nameOf(r.sessionId)} ${r.deliveryId} after ${Math.round(r.waitedMs / 60000)}m`); } catch {} }); // omo-steer-late
     return this;
   }
   nameOf(sid) { const s = this.b.sessions.get(sid) || (this.b.store.getSession ? this.b.store.getSession(sid) : null); return s ? shownName(s) || s.name : String(sid || '').slice(0, 8); }
@@ -79,6 +81,7 @@ export class QueueNotice {
     for (const d of q.items.values()) {
       if (!ok(d)) continue;
       if (d.status === 'queued' && !d.editing && now - d.createdAt >= ms) {
+        if (q.lateSteerPending && q.lateSteerPending(d, now)) continue; // omo-steer-late: OmO 긴 턴에 묶인 글은 스티어링으로 넣는다(알리지 않는다). 못 넣으면 알린다
         // 맨 앞이 아닌 글은 까닭이 비어 있다(앞 글 뒤에 줄 섬). 실제 판 12-03 d6891c7e059: OmO가 쥔 앞 글(sent) 뒤에서 몇 시간 기다렸다
         const head = q._head ? q._head(d.sessionId) : null;
         const behind = head && head !== d ? head : null;

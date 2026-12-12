@@ -119,7 +119,7 @@ import { closePlan, checkAfter } from './ws-close.mjs'; // P44: 워크스페이�
 import { groupHandlers, readGroups, dropWorkspaces, GROUPS_META, syncWsGroups, wsLabels } from './ws-groups.mjs'; // P44: 가상 그룹. P91: 폴더 위계 묶음(저절로)
 import { refreshModel, findCodexRollout, findPiSession, shownModel, sameModel, readPiLastAnswer, resumeModel } from './model-now.mjs'; // P137: 하네스가 지금 쓰는 모델
 import { refreshAgyModel, agyResumeLaunch, agyRecordNews, agyStatusModelId, agyTierOf } from './agy-model.mjs'; // k14: AGY 대화 기록(SQLite)의 마지막 모델
-import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf, omoBgOnlyOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
+import { readOmoRecord, omoAskOf, omoRecordView, newOmoRecord, promptInRecord, omoTurnFailure, inputAcceptedSince, omoPausedOf, omoBgOnlyOf, omoRunningOf } from './omo-record.mjs'; // P381: omo 기록의 열린 질문·할 일·goal
 import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
@@ -831,7 +831,9 @@ export class Backend {
     // bg-queue: 판이 띄운 Claude Code는 턴 끝만 본다(뒤 일 수는 보지 않는다). SDK 세션(패널 없음)은 지금처럼 뒤 일이 보여야 한다(needBg)
     const bg = state === 'working' ? (isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null) : null;
     const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
-    return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
+    // omo-steer-late: OmO가 한 턴을 도는 중(생명 주기 running, 질문 없음). 15분 넘게 묶인 대기열 글을 스티어링으로 넣을지 본다(delivery.mjs lateSteerDue). 기록은 위 omoBgOnly가 방금 읽었다
+    const omoRunning = s.kind === 'omo' && state === 'working' && !bgOnly && omoRunningOf(s._omoRec || null);
+    return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
 
   summary(s) {

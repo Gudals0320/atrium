@@ -257,6 +257,17 @@ export function omoBgOnlyOf(st, since = 0) {
   return lc.at != null && (!since || lc.at >= since);
 }
 
+// omo-steer-late: OmO가 지금 한 턴을 돌고 있나(생명 주기 running, 사람 기다림·열린 질문 없음). 순수 함수.
+//   한 턴 안의 긴 도구 호출(eval이 DAG를 25~53분씩 기다림)과 goal·ulw 이어 가기 턴(몇 시간 한 턴)이 여기 든다. 이 턴 때문에 대기열 글이
+//   15분(stallNoticeMs) 넘게 묶이면 판은 그 글을 OmO 스티어링(도는 도구 호출 뒤에 읽힘)으로 한 번 넣는다(delivery.mjs lateSteerDue).
+//   waiting_human·waiting_children·waiting_background·paused·done·꼴 모름은 아니다
+export function omoRunningOf(st) {
+  if (!st || st.ok !== true || !st.lifecycle) return false;
+  const lc = st.lifecycle;
+  if (lc.state !== 'running' || (Array.isArray(lc.human) && lc.human.length)) return false;
+  return !omoAskOf(st);
+}
+
 // P383: 그 턴(since 뒤)이 실패로 끝났나 → { type, message, via } | null. 실패 뒤에 성공한 답이 있으면(다시 시도가 됐다) 실패가 아니다
 export function omoTurnFailure(st, since = 0) {
   if (!st || st.ok === false || !st.failure) return null;

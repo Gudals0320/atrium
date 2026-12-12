@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import { toLF, promptMatches } from './text.mjs';
 import { bashInputOf } from './transcript.mjs'; // P445
 import { riskyKind, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 세션에 넣는 글에서 위험 낱말을 뺀다
+import { STALL_NOTICE_MS } from './queue-notice.mjs'; // omo-steer-late: 늦은 글 기준(15분 알림과 같은 값)
 
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 // P249: 옛 rig(1·2) 고리가 붙잡아 둔 전달의 까닭. 고리가 없어졌으므로 다시 뜰 때 보내지 않고 취소로 닫는다
@@ -158,6 +159,12 @@ export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs 
   if (look.box === 'ours' || (look.box === 'other' && !aside)) return 'draft_in_box';
   return null;
 }
+// omo-steer-late(사람 결정 2026-12-12 "1 shell 혹은 1 mcp running 같을 때 무한 대기 … 추론을 멈추면 그냥 들어가게", P440의 "대기열을 스티어링으로 바꾸지 않는다"를 OmO만 바꾼다):
+//   OmO가 한 턴(생명 주기 running: eval이 DAG를 수십 분 기다림, goal·ulw 이어 가기로 몇 시간 한 턴)을 도는 동안 대기열 글은 턴 끝까지(실제 판 2~3.5시간) 들어가지 않았다.
+//   사람·에이전트 글이 그 턴 때문에 늦은 글 기준(cfg.stallNoticeMs, 15분 알림과 같은 값) 넘게 묶이면 그 글을 한 번 스티어링(typeNow + aside, P383·P427)으로 올린다.
+//   OmO는 받은 스티어링을 도는 도구 호출 뒤에 읽는다. 받음은 P417(입력 번호·held·한 번 꺼내기)·P434(기록의 user 메시지)가 확인한다(다시 치지 않는다).
+//   15분 전에는 처음 고른 대기열 의미(턴 끝 뒤) 그대로다. 판 글·바깥 입구 글·--raw·지금 턴에만 넣는 글(rideOnly)은 늘 대기열이다. 다른 종류는 바꾸지 않는다
+export const LATE_STEER_KINDS = new Set(['omo']);
 // 바로 넣을 글: 줄바꿈은 LF(B1 5), 끝 줄바꿈은 뗀다(입력 칸에 빈 줄이 남지 않게). Enter는 agent.prompt가 마지막에 한 번 누른다
 export const typedText = (text) => toLF(text).replace(/\n+$/, '');
 // P182: 전달의 출처 → 행의 칸
@@ -490,6 +497,32 @@ export class DeliveryQueue extends EventEmitter {
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, seq: d.seq, how: v && v.state === 'working' && !v.bgOnly && !bangHold ? 'type' : 'send', steerWhy: d.steerWhy || null }; // P240: 뒤 일만 돌면 보통 보내기. P289: 앞서 못 넣은 까닭
   }
 
+  // omo-steer-late: 이 대기열 글을 지금 스티어링으로 올릴 때인가(맨 앞인지는 보지 않는다: pump가 맨 앞만 올린다). view를 주지 않으면 지금 본다
+  lateSteerDue(d, now = Date.now(), view = undefined) {
+    if (!d || d.status !== 'queued' || d.typeNow || d.editing || d.raw || d.rideOnly) return false;
+    if (d.origin !== 'human' && d.origin !== 'agent') return false;
+    if (now - d.createdAt < (this.cfg.stallNoticeMs ?? STALL_NOTICE_MS)) return false;
+    const v = view === undefined ? this.view(d.sessionId, d) : view;
+    return !!(v && LATE_STEER_KINDS.has(v.kind) && v.omoRunning && !v.bgOnly && canTypeNow(v));
+  }
+  // omo-steer-late: 보낸 쪽 15분 알림을 빼도 되는가 = 이 글이 곧 스티어링으로 들어가거나(앞 글도 그 길) 이미 올라가 막히지 않았다.
+  //   올렸지만 못 넣는 까닭(steerWhy: 쓰던 글·질문 중 등)이 있으면 알린다(queue-notice.mjs stalls)
+  lateSteerPending(d, now = Date.now()) {
+    if (!d || d.status !== 'queued') return false;
+    if (d.lateSteer) return !d.steerWhy;
+    if (!this.lateSteerDue(d, now)) return false;
+    const h = this._head(d.sessionId);
+    if (!h || h === d) return true;
+    if (h.status === 'queued') return h.lateSteer ? !h.steerWhy : this.lateSteerDue(h, now);
+    return !!(h.typed && (h.status === 'sending' || h.status === 'sent')); // 앞 글이 스티어링으로 들어가는 중(받으면 곧 확인된다)
+  }
+  _lateSteer(d, now) {
+    d.typeNow = true; d.typeAside = true; d.lateSteer = now; d.checkedAt = 0; d.draftLookAt = 0;
+    const t = typedText(d.text);
+    if (t !== d.text && t.trim()) { d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); }
+    this.emit('late_steer', { deliveryId: d.deliveryId, sessionId: d.sessionId, origin: d.origin, waitedMs: now - d.createdAt });
+  }
+
   // P172: 그 세션의 대기 중 맨 앞 차례(보내는 중·보낸 전달 뒤). P248: 스티어링으로 넣은 새 전달도 이 차례로 선다
   _frontSeq(d) {
     const all = this._ofSession(d.sessionId).filter((x) => x !== d);
@@ -572,6 +605,7 @@ export class DeliveryQueue extends EventEmitter {
         else { if (d.rideLive || now - d.createdAt > (this.cfg.rideGraceMs ?? 5000)) this._set(d, 'cancelled', 'ride_missed'); continue; }
       }
       // P445: Claude Code에 보내는 "!" 셸 명령은 일하는 중에 입력 칸에 넣지 않는다(바로 넣기·스티어링이어도). 까닭(shell_command)을 남기고 턴이 끝나면 보통 보내기로 보낸다
+      if (reason === 'working' && this.lateSteerDue(d, now, view)) this._lateSteer(d, now); // omo-steer-late: OmO 긴 턴에 15분 넘게 묶인 글은 한 번 스티어링으로
       const bangHold = reason === 'working' && d.typeNow && this._bangHold(d, view);
       if (bangHold) this._steerBlocked(d, 'shell_command');
       else if (reason === 'working' && d.typeNow && this.inspect) { const v = this.view(sid, d); if (canTypeNow(v)) { this._typeNow(d, v, now); continue; } }
