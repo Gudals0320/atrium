@@ -1,5 +1,5 @@
 # API: 세션과 전달, 캔버스와 워크스페이스
-관할: 판 API, session.*, board.*, workspace.*, launcher.*, dock.*, `backend/src/api.mjs`, `app/src/renderer/api.js`
+관할: 판 API, session.*, board.*, workspace.*, launcher.*, dock.*, `backend/src/api.mjs`, `app/src/renderer/api.js`, `backend/src/session-channel.mjs`
 
 ## 지금 기준
 
@@ -21,6 +21,7 @@
 | `session.keys { session, keys }` → `{ sent, keys }` | 허용 키만 패널에 보낸다. 세션마다 차례, 이벤트 `keys` |
 | `session.kill { sessionId, confirm, after?, worktree? }` | `/exit`(다른 종류 `ctrl+c` 두 번), `pane.close`·`workspace.close`. `after` `archive`·`delete`, `worktree` `keep`·`remove`(D2) |
 | `session.markSeen`, `session.touch`, `session.briefing`, `session.clearInterrupted`, `board.markSeen { at }` | 판 기록, 대화 기록(`session.briefing` = CLI `atrium brief`) |
+| `session.channel { session, on? }` → `{ sessionId, channel, changed }`(on 없으면 뒤집기) | 판 기록 `sessions.channel`(다시 켜도 남음), 요약·휴대폰 줄 `channel`, 이벤트 `channel`. "내 채널"은 사람이 화면(노드 ⋯ 메뉴, 사이드바 세션 메뉴)에서만 켜고 판은 저절로 켜지 않으며 CLI 동사는 없다 |
 | `link.create { from, to, role }`, `link.delete { link, confirm, detach? }`, `session.detach { session, confirm }` | 판 기록(F2, K4) |
 | `trust.predict { cwd }` | `~/.claude.json` 읽기 |
 | `backend.status`(이름 옮기기 결과 `migration` 포함), `backend.shutdown` | 없음 |
