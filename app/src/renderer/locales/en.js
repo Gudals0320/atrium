@@ -1775,6 +1775,11 @@ export default {
     moreTitle: '{n} earlier requests. Click to see everything sent on this link.',
   },
   // P66: rename a session (the name shown on the board; the agent address stays)
+  channel: {
+    menu: 'My channel',
+    menuHint: 'Mark this as a session you talk to. A ★ appears by its name on board cards, the session map and the phone.',
+    star: 'My channel',
+  },
   rename: {
     menu: 'Rename',
     menuHint: 'The agent address does not change',

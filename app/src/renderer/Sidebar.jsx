@@ -490,6 +490,7 @@ function SideMenu() {
     body = <>
       <div className="mt-sb2-mh">{s.name}{renamed(s) ? <span className="mt-sb2-maddr"> · {addressOf(s)}</span> : null}</div>
       {item('menu-rename-session', t('rename.menu'), () => setRenaming(s.sessionId, 'sidebar'))}
+      {item('menu-channel', <>{s.channel ? '✓ ' : ''}★ {t('channel.menu')}</>, () => api.call('session.channel', { session: s.sessionId, on: !s.channel }).catch((e) => toast(errText(e), 'error')), { on: !!s.channel })}
       {item('menu-go-session', t('rename.goNode'), () => { const st = getState(); if (st.navigateTo) st.navigateTo(s.sessionId, { viewOnly: true }); })}
       {canReopen(s) && item('menu-reopen-session', t('userClose.reopen'), () => reopenSession(s), { disabled: side.busy.has(s.sessionId) })}
       {canAskMerge(s) && item('menu-merge-ask', t('quickWt.landAsk'), () => askMerge(s))}{/* P321 */}

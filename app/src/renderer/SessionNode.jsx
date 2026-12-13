@@ -52,6 +52,7 @@ import { killWorktreeParam } from './lib/worktree-exit.js'; // P71: 닫기 확�
 import { tierOf, runsRing, ringDiag } from './lib/overview.js'; // P85: 멀리 보기 강조 등급과 도는 둘레
 import { useInvRef, useSettledFlow } from './zoom-var.js'; // P112: --inv를 렌더 없이. P324: 배율 구독은 멈춘 화면 값으로
 import { MachineChip } from './MachineChip.jsx'; // P447
+import { ChannelStar } from './MapCard.jsx'; // 내 채널 ★
 
 // P324: 요약·잠든 얼굴의 글자 크기는 판 단위 고정(px)이고 노드 높이·너비에 맞춰 줄인다. 배율과 함께 커지고 작아지며(그림처럼), 화면에서 읽히지 않을 만큼
 //   작아지면 틀(로고) 얼굴로 가린다(lib/faces.js TIER_TEXT_ZOOM). 예전(P121)에는 화면 기준(--inv 계단)이라 배율 1.1배마다 노드 전체의 스타일·글자 배치를 다시 셌다
@@ -148,6 +149,8 @@ ${(s.machine && s.machine.cwd) || s.cwd}
 ${s.sessionId}
 ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenaming(s.sessionId, 'node'); }}>{s.name}</span>}
       {!editing && renamed(s) && <span className="mt-node-addr" data-role="node-address" title={t('rename.address', { address: addressOf(s) })}>{addressOf(s)}</span>}
+      {/* 내 채널: 이름 바로 옆 작은 ★(테두리·빛 없음) */}
+      {s.channel && <ChannelStar className="mt-node-ch" title={t('channel.star')} />}
       {dockBranch && <span className={`mt-dock-branch${dbKind === 'wt' ? ' wt' : ''}`} data-role="dock-branch" data-branch={dbName} title={t(dbKind === 'wt' ? 'dockWorkers.branchWt' : 'dockWorkers.branchMain', { branch: dbName })}>⎇ {dbName}</span>}
       <MachineChip s={s} t={t} />
       <OrchTag s={s} />
@@ -234,7 +237,7 @@ function FarFace({ s, w, h, open = false }) {
   return (
     <div className="mt-far" style={{ fontSize: px(12, 0.17, 1 / 16) }} data-role="far">
       {/* P141(#15): 상태 알약이 검토 대기(작업 완료)면 같은 칩을 또 두지 않는다. 이름은 칩보다 먼저 자리를 받는다(styles.css 끝) */}
-      <div className="mt-far-name" style={{ fontSize: px(14, 0.2, 1 / 13) }}><span className="mt-far-nm">@{s.name}</span> <StatePill s={s} />{!narrow && <>{s.flavor ? <span className="mt-badge kind">{kindOf(s.flavor).label}</span> : s.kind && s.kind !== 'claude' ?<span className="mt-badge kind">{s.kind === 'shell' ? t('node.shell') : s.kind}</span> : null}{s.unseen && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review">{t('node.review')}</span>}<BranchBadge s={s} /></>}</div>
+      <div className="mt-far-name" style={{ fontSize: px(14, 0.2, 1 / 13) }}>{s.channel && <ChannelStar className="mt-far-ch" />}<span className="mt-far-nm">@{s.name}</span> <StatePill s={s} />{!narrow && <>{s.flavor ? <span className="mt-badge kind">{kindOf(s.flavor).label}</span> : s.kind && s.kind !== 'claude' ?<span className="mt-badge kind">{s.kind === 'shell' ? t('node.shell') : s.kind}</span> : null}{s.unseen && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review">{t('node.review')}</span>}<BranchBadge s={s} /></>}</div>
       {waiting && <div className="mt-far-ask" data-role="far-ask" style={{ fontSize: px(15, 0.21, 1 / 14) }}>{askLine(s) || t('node.waitingForYou')}</div>}
       {s.kind === 'shell' && <div className="mt-far-line" data-role="shell-line">{shellLine(s)}</div>}
       {s.billing === 'sdk' && <SdkNow s={s} className="far" />}{/* P367: 요약 단계에는 지금 하는 일 한 줄만 */}
@@ -292,6 +295,7 @@ function FrameFace({ s, tier, w, h }) {
   return (
     <div className="mt-iconface mt-frameface mt-drag" data-role="frame-face" data-kind={k.id} data-mark={mark || undefined} title={`@${s.name} · ${k.label} · ${STATE_LABEL[s.state] || s.state}`} style={{ fontSize: frameFontPx(w, h) }}>
       <div className="mt-frame-row">
+        {s.channel && <ChannelStar className="mt-frame-ch" />}{/* 내 채널: 멀리 얼굴 줄 왼쪽에 인라인(이름과 같은 em, 떠 있는 이름표 없음) */}
         <KindIcon kind={shownKind(s)} state={s.state} />
         <span className="mt-frame-name" data-role="frame-name">@{s.name}</span>
         {mark && <span className="mt-frame-mark" data-mark={mark} aria-hidden="true">
@@ -332,6 +336,8 @@ function NodeMenu({ s, docked, onClose }) {
       </div>
       {/* P310: 사람이 정한 크기(끌기·크기 단계)는 자동 정렬이 지킨다. 표시는 메뉴 안에만(노드 머리는 조용히), 되돌리기는 기본 크기로 */}
       {hand && <div className="mt-menu-row mt-hand-size" data-role="hand-size"><button className="mt-btn small" data-action="auto-size" onClick={() => call('board.autoSize', { session: s.sessionId })}>{t('handSize.reset')}</button><span className="dim"><span className="mt-hand-dot" aria-hidden="true" />{t('handSize.hint')}</span></div>}
+      {/* 내 채널: 사람이 손으로 고르는 표시(판 카드·멀리 얼굴·세션 맵의 ★). 판 기록이라 휴대폰·다시 켜기에도 남는다 */}
+      <div className="mt-menu-row"><label className="mt-menu-check" data-role="channel-check"><input type="checkbox" data-action="channel-toggle" checked={!!s.channel} onChange={(e) => call('session.channel', { session: s.sessionId, on: e.target.checked })} /><ChannelStar className="mt-menu-ch" />{t('channel.menu')}</label><span className="dim">{t('channel.menuHint')}</span></div>
       {/* P66: 판의 이름 바꾸기(에이전트 주소는 그대로) */}
       <div className="mt-menu-row"><button className="mt-btn small" data-action="rename" onClick={() => { onClose(); setRenaming(s.sessionId, 'node'); }}>{t('rename.menu')}</button><span className="dim">{renamed(s) ? t('rename.address', { address: addressOf(s) }) : t('rename.menuHint')}</span></div>
       <MergeMenuRows s={s} onClose={onClose} />{/* P321: 병합 맡기기, 동료 관계 */}
@@ -363,6 +369,7 @@ function SleepFace({ s, w, h, far, close }) { // 깨우기 단추는 가까이 �
   return (
     <div className={`mt-sleepface${far ? ' far' : ''}${s.waking ? ' waking' : ''}`} data-role="sleep-face" data-sleep-scope={z.scope || 'repo'} style={{ fontSize: px(13, 0.17, 1 / 16) }}>
       <div className="mt-sleep-head" style={{ fontSize: px(14, 0.2, 1 / 13) }}>
+        {s.channel && <ChannelStar className="mt-sleep-ch" />}
         <span className="mt-sleep-moon"><Icon name="moon" /></span>
         <b className="mt-far-nm">@{s.name}</b>
         <span className="mt-sleep-at" data-role="slept-at">{z.at ? t('sleep.sleptAt', { time: fmtTime(z.at) }) : t('sleep.face')}</span>

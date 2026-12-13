@@ -3700,3 +3700,16 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-usage-remote-row .mt-usage-head { align-items: center; }
 .mt-usage-remote-row .mt-machine-chip.usage { margin-left: 0; }
 .mt-usage-remote-row.unknown .mt-usage-head .dim { margin-left: auto; }
+
+/* 내 채널 ★(사람이 손으로 고른 세션, MapCard.jsx ChannelStar). 크기는 둘레 글자를 따르고 테두리·빛은 없다.
+   .mt-sm-ch를 함께 적는 것은 휴대폰 맵 CSS(css-pick MAP_KEEP)가 .mt-sm-*만 골라 가기 때문이다.
+   판 카드 머리줄은 이름 바로 옆, 멀리 얼굴(요약·틀·잠듦)은 줄 왼쪽, 세션 맵 카드는 이름 줄 오른쪽 끝 */
+.mt-ch-star, .mt-sm-ch { display: inline-flex; align-items: center; justify-content: center; flex: none; width: .95em; height: .95em; color: var(--channel-star, #f3d36b); line-height: 1; }
+.mt-ch-star svg, .mt-sm-ch svg { width: 100%; height: 100%; fill: currentColor; display: block; }
+.mt-node-head .mt-node-ch { width: .85em; height: .85em; margin-left: -2px; } /* 머리줄 글자(--lbl로 되키움)를 따른다 */
+.mt-far-name > .mt-ch-star, .mt-sleep-head > .mt-ch-star { flex: none; overflow: visible; }
+.mt-frameface .mt-frame-row .mt-frame-ch { width: 1em; height: 1em; }
+.mt-ta-full .c1 .mt-sm-ch { margin-left: auto; width: 14px; height: 14px; }
+.mt-ta-tile .tn .mt-sm-ch { width: .7em; height: .7em; margin-left: .2em; vertical-align: .05em; display: inline-flex; }
+.mt-menu-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+.mt-menu-check .mt-menu-ch { width: 12px; height: 12px; }
