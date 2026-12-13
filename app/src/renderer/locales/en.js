@@ -999,6 +999,8 @@ export default {
     wakeTitle: 'Wake every sleeping session in this repo in the same conversation',
     wtTitle: 'Worktree {path} (branch {branch})\nDrag the label to move only this area. Dragging the repo area moves it too',
     wtSessions: { one: '{n} session', other: '{n} sessions' },
+    wtOrphan: 'no owner',
+    wtOrphanTitle: 'No session has run in this worktree for a while and the board could not remove it on its own (uncommitted files or commits not in the target). The to-do list asks whether to delete or keep it.',
   },
   workspaces: {
     created: 'Created workspace: {name}',

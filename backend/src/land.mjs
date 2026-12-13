@@ -310,9 +310,12 @@ export class Lander {
     finally { this.closing.delete(sid); }
   }
   // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(판이 대상의 조상임을 확인한 뒤 branch -D. 런타임만 남은 워크트리 말고는 --force 없음) → { ok, worktree, branch, why? }
+  //   주인 없는 워크트리 치우기(wt-orphans.mjs)도 이 길을 쓴다: keepBranch(브랜치는 남긴다. 브랜치가 없는 분리된 HEAD면 그 HEAD로 합쳐졌는지 본다),
+  //   force(사람이 카드에서 "지우기"를 고른 것만: 깨끗함·합쳐짐을 보지 않고 --force로 지운다. 브랜치는 남긴다)
   async clean(job) {
     const { root, worktree, branch, target } = job;
-    if (!root || !worktree || !branch || !target) return { ok: false, why: 'no_job' };
+    const keep = !!(job.keepBranch || job.force);
+    if (!root || !worktree || (!branch && !keep) || (!target && !job.force)) return { ok: false, why: 'no_job' };
     const list = await worktreeList(root).catch(() => null);
     const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
@@ -320,11 +323,13 @@ export class Lander {
     if (row) {
       // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
       const st = await gitRun(worktree, ['status', '--porcelain']);
-      if (!st.ok || dirtyLines(st.out).length) return { ok: false, why: 'dirty', worktree: false, branch: false };
-      const runtime = st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
+      if (!job.force && (!st.ok || dirtyLines(st.out).length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      const runtime = !!job.force || st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
       keepMemos(worktree, root);
-      const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
-      if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+      if (!job.force) {
+        const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : await revOf(worktree, 'HEAD').catch(() => null);
+        if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+      }
       dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
       let first = null, last = null, half = false;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
@@ -354,8 +359,9 @@ export class Lander {
       }
       if (half) leftover = leftover || [];
     }
-    const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
     const lo = leftover && leftover.length ? { leftover } : {};
+    if (keep) return { ok: true, worktree: removed, branch: branch ? 'kept' : null, ...lo }; // 주인 없는 워크트리 치우기: 브랜치는 남긴다
+    const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
     if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
     if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: removed, branch: false };
     // branch -d는 upstream이 있으면 거기에 합쳐졌는지를 본다. claude -w가 만든 브랜치는 upstream이 origin/main이라 대상(dev)에 들어갔어도 거절했다

@@ -495,7 +495,7 @@ export class Backend {
       if (s) this.broadcastSession(s);
     });
     // P27: 리포마다 살아 있는 워크트리의 영역. 대화 노드(recall)보다 먼저 한 번 읽어 처음부터 워크트리 영역에 놓는다
-    this.worktrees = attachWorktrees(this, { tickMs: cfg.worktreePollMs ?? 10000, ...(cfg.wsGoneGraceMs != null ? { goneGraceMs: cfg.wsGoneGraceMs } : {}) });
+    this.worktrees = attachWorktrees(this, { tickMs: cfg.worktreePollMs ?? 10000, ...(cfg.wsGoneGraceMs != null ? { goneGraceMs: cfg.wsGoneGraceMs } : {}), ...(cfg.wtOrphanGraceMs != null ? { orphanGraceMs: cfg.wtOrphanGraceMs } : {}) }); // uc3d492: 주인 없는 워크트리 유예
     Object.assign(this.api.handlers, this.worktrees.handlers);
     clock.mark('queue');
     await this.worktrees.sync('start').catch((e) => this.log('worktree sync error', e.stack));

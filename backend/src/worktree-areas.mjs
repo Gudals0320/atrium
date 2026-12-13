@@ -30,7 +30,7 @@ export function areaAnchorList(workspaces) {
   const out = [];
   for (const w of workspaces || []) {
     out.push(w);
-    for (const a of w.worktrees || []) out.push({ key: areaKey(w.key, a.wt), x: a.x, y: a.y, empty: WT_EMPTY, wsKey: w.key, wt: a.wt, branch: a.branch || null, path: a.path || null });
+    for (const a of w.worktrees || []) out.push({ key: areaKey(w.key, a.wt), x: a.x, y: a.y, empty: WT_EMPTY, wsKey: w.key, wt: a.wt, branch: a.branch || null, path: a.path || null, ...(a.orphan ? { orphan: true } : {}) }); // uc3d492: 주인 없음
   }
   return out;
 }

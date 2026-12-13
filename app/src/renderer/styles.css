@@ -411,6 +411,8 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-wtarea .mt-region-head { background: var(--wt-box-head-bg); }
 .mt-wtarea-name { font-family: var(--font-mono); font-weight: 700; color: var(--wt-box-text); }
 .mt-wtarea-meta { color: var(--wt-box-dim); }
+.mt-wtarea-orphan { flex: 0 0 auto; padding: 0 .4em; border-radius: 3px; border: 1px dashed var(--wt-box-text); color: var(--wt-box-text); font-size: .85em; } /* uc3d492: 주인 없음 */
+.mt-wtarea.orphan .mt-region-box { border-style: dashed; }
 .mt-res-repo { display: flex; align-items: center; gap: 6px; padding: 6px 10px 2px; font-size: 12px; color: var(--dim); }
 .mt-res-repo b { color: var(--chrome-text); }
 .mt-res-repo .mt-res-asleep { margin-left: auto; }

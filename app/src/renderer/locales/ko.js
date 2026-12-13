@@ -999,6 +999,8 @@ export default {
     wakeTitle: '이 프로젝트에서 절전 중인 모든 세션을 기존 대화로 재개합니다.',
     wtTitle: '워크트리 {path} (브랜치 {branch})\n이름표를 드래그하면 이 영역만 이동합니다. Git 저장소 영역을 드래그하면 함께 이동합니다.',
     wtSessions: '세션 {n}개',
+    wtOrphan: '주인 없음',
+    wtOrphanTitle: '한동안 이 워크트리에서 도는 세션이 없었고, 커밋 안 한 파일이나 대상에 없는 커밋이 있어 판이 스스로 지우지 않았습니다. 할 일 목록에서 지울지 둘지 묻습니다.',
   },
   workspaces: {
     created: '프로젝트를 만들었습니다: {name}',

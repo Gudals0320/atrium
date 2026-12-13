@@ -151,17 +151,19 @@ export const RegionNode = memo(RegionNodeInner);
 
 // P27: 워크트리 영역. P35: 리포 영역 안의 노란 상자(테두리, 옅은 바탕, 이름표 글자 모두 노란 계열, tokens.css --wt-box-*).
 //   이름표는 ⎇ 브랜치(폴더 이름이 다르면 함께)와 세는 값. 이름표를 끌면 이 상자와 안의 노드·대화 노드가 함께 움직이고 자리를 저장한다(worktree.move). 누르면 그 리포로 간다.
+//   uc3d492: 세션 없이 남은 워크트리(판이 못 지운 것)는 이름표에 "주인 없음"(data.orphan, backend wt-orphans.mjs)과 점선 테두리.
 //   줌 아웃하면 이름표는 리포 영역 이름표처럼 화면 기준 크기로 커지되, 리포 영역 이름표보다 조금 작게 둔다
 const WT_HEAD_STYLE = headAt(12); // P324: 판 단위 고정
 function WorktreeAreaNodeInner({ data }) {
   const t = useT();
   const { branch, folder } = worktreeLabel({ path: data.path, branch: data.branch });
   return (
-    <div className={`mt-region mt-wtarea${data.warn ? ' warn' : ''}${data.working || data.live ? ' run' : ' rest'}`} data-ws={data.wsKey} data-area={data.area} data-worktree={data.path} data-branch={branch}>
+    <div className={`mt-region mt-wtarea${data.warn ? ' warn' : ''}${data.working || data.live ? ' run' : ' rest'}${data.orphan ? ' orphan' : ''}`} data-ws={data.wsKey} data-area={data.area} data-worktree={data.path} data-branch={branch} data-orphan={data.orphan || undefined}>
       <div className="mt-region-box" style={{ top: BORDER_TOP }} />
       <div className="mt-region-head mt-wadrag" style={WT_HEAD_STYLE} title={t('regions.wtTitle', { path: data.path || '', branch })}>
         <b className="mt-wtarea-name">⎇ {branch}</b>
         {folder && <span className="mt-wtarea-meta" data-role="wt-folder">({folder})</span>}
+        {data.orphan && <span className="mt-wtarea-orphan" data-role="wt-orphan" title={t('regions.wtOrphanTitle')}>{t('regions.wtOrphan')}</span>}
         <span className="mt-wtarea-meta"><span data-count="sessions">{t('regions.wtSessions', { n: data.n || 0 })}</span>{data.working > 0 && <> · <span data-count="working">{t('regions.working', { n: data.working })}</span></>}{data.convos > 0 && <> · <span data-count="convos">{t('regions.convos', { n: data.convos })}</span></>}</span>
       </div>
       <BigLabel fs={WT_BIG} top={BORDER_TOP - WT_BIG * 1.15} kind="wt">⎇ {branch}</BigLabel>
