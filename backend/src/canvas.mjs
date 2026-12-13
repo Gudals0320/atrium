@@ -376,7 +376,12 @@ const WRAP_COST = 0.15;
 //   짝 하나가 누군가의 하위면 그 부모의 줄에서 짝 바로 아래(형제), 짝이 뿌리면 짝의 나무 바로 아래에 뿌리로. 크기는 묶음에서 가장 큰 단계로 맞춘다.
 //   블록의 hand(사람이 손으로 정한 크기)는 그 크기를 지키고, 단계 비교에는 handStep(크기 열쇠)을 쓴다. P310: 동료가 아닌 노드도 지킨다
 const levelRank = (step) => { const p = parseStep(step); return p ? SIZE_LEVELS.length - SIZE_LEVELS.indexOf(p.level) : 0; }; // large 3, normal 2, small 1
-export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200, gapY = GAP * 2, stepOf = null, rank = null, wrapAspect = WRAP_ASPECT, peers = [] } = {}) {
+// 내 채널: column(블록 ID 목록)은 사람이 고른 '내 채널' 블록이다. 이 블록들은 origin(영역 왼쪽 위)부터 가장 왼쪽 한 열에 위에서 아래로 선다
+//   (지금 위 → 아래, 같으면 띄운 순서(rank), 그다음 왼쪽 → 오른쪽. 사이는 gapY). 하위가 있으면 그 나무째 열에 서고(하위는 오른쪽 열), 다음 채널은 그 띠 아래다.
+//   누군가의 하위인 채널도 그 줄에서 빼어 열로 온다. 동료 묶음에는 들지 않는다. 하위가 없는 채널은 크기 그대로(연결 없는 블록과 같다), 손 크기도 지킨다.
+//   나머지는 열 오른쪽(열의 가장 넓은 띠 + gapX)에서 지금 규칙대로 놓는다. column이 비면 지금과 똑같다.
+export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200, gapY = GAP * 2, stepOf = null, rank = null, wrapAspect = WRAP_ASPECT, peers = [], column = null } = {}) {
+  const col = new Set((column || []).filter((id) => blocks.some((b) => b.id === id)));
   const bySession = new Map();
   for (const b of blocks) for (const m of b.members) bySession.set(m, b.id);
   const kids = new Map(blocks.map((b) => [b.id, []]));
@@ -384,7 +389,7 @@ export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200
   const seenPair = new Set();
   for (const [f, t] of edges) {
     const a = bySession.get(f), b = bySession.get(t);
-    if (!a || !b || a === b || seenPair.has(`${a}>${b}`)) continue;
+    if (!a || !b || a === b || col.has(b) || seenPair.has(`${a}>${b}`)) continue; // 내 채널은 누구의 하위 줄에도 들지 않는다
     seenPair.add(`${a}>${b}`);
     kids.get(a).push(b); indeg.set(b, indeg.get(b) + 1);
   }
@@ -394,7 +399,7 @@ export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200
   // P177: 동료 묶음(블록 단위, 이어진 동료 쌍을 하나로)
   const up = new Map(blocks.map((b) => [b.id, b.id]));
   const find = (x) => { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; };
-  for (const [f, t] of peers) { const a = bySession.get(f), c = bySession.get(t); if (a && c && a !== c) up.set(find(a), find(c)); }
+  for (const [f, t] of peers) { const a = bySession.get(f), c = bySession.get(t); if (a && c && a !== c && !col.has(a) && !col.has(c)) up.set(find(a), find(c)); }
   const peerGroups = new Map();
   for (const b of order) { const r = find(b.id); if (!peerGroups.has(r)) peerGroups.set(r, []); peerGroups.get(r).push(b.id); }
   const groups = [...peerGroups.values()].filter((g) => g.length > 1);
@@ -422,6 +427,9 @@ export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200
     return node;
   };
   const root = (id) => { trees.push(walk(id, 0, null)); for (const m of follow.get(id) || []) if (!visited.has(m)) root(m); };
+  // 내 채널 열의 나무가 먼저 하위를 차지한다
+  const rk = (id) => (rank ? rank.get(id) ?? Infinity : 0);
+  const colTrees = order.filter((b) => col.has(b.id)).sort((p, q) => p.y - q.y || rk(p.id) - rk(q.id) || p.x - q.x).map((b) => { const t = walk(b.id, 0, null); if (!t.children.length) t.keep = true; return t; });
   for (const b of order) if (!visited.has(b.id) && indeg.get(b.id) === 0 && (kids.get(b.id).length || inGroup.has(b.id))) root(b.id);
   for (const b of order) if (!visited.has(b.id) && kids.get(b.id).length) root(b.id); // 고리만 있는 경우
   const lone = order.filter((b) => !visited.has(b.id) && !indeg.get(b.id));
@@ -432,12 +440,13 @@ export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200
   const sizeOf = (t) => {
     const b = byId.get(t.id);
     let step = null;
-    if (b.resizable) step = t.depth === 0 ? 'large' : t.children.length ? 'normal' : 'small';
+    if (b.resizable && !t.keep) step = t.depth === 0 ? 'large' : t.children.length ? 'normal' : 'small'; // keep: 하위 없는 내 채널은 크기 그대로
     if (b.resizable && b.hand) size.set(t.id, { w: b.w, h: b.h, step: b.handStep || null }); // P177: 사람이 정한 동료 크기는 그대로. P310: 동료가 아니어도 그대로(자리만 옮긴다)
     else { const s = !step ? { w: b.w, h: b.h } : stepOf ? stepOf(b, step) : { ...SIZE_STEPS[step], step }; size.set(t.id, { w: s.w, h: s.h, step: step ? s.step || step : null }); }
     t.children.forEach(sizeOf);
   };
   trees.forEach(sizeOf);
+  colTrees.forEach(sizeOf);
   // P177: 동료 묶음은 가장 큰 단계로(사람이 정한 크기는 비교에만 들고 바꾸지 않는다)
   for (const g of groups) {
     const top = Math.max(0, ...g.map((id) => levelRank(size.get(id) && size.get(id).step)));
@@ -489,15 +498,25 @@ export function arrangeTree(blocks, edges, { origin = { x: 0, y: 0 }, gapX = 200
     return m.h;
   };
   trees.forEach(measure);
+  colTrees.forEach(measure);
+  // 내 채널 열: 왼쪽 위부터 위 → 아래. 나머지는 그 오른쪽(ox)에서
+  let ox = origin.x;
+  if (colTrees.length) {
+    let ct = origin.y, right = origin.x;
+    for (const t of colTrees) { ct += place(t, ct, origin.x) + gapY; right = Math.max(right, origin.x + meas.get(t.id).w); }
+    ox = right + gapX;
+  }
+  const inCol = new Set(out.keys());
   let top = origin.y;
-  for (const t of trees) top += place(t, top, origin.x) + gapY * 2;
+  for (const t of trees) top += place(t, top, ox) + gapY * 2;
   // 연결 없는 블록: 크기 그대로 한 줄에(너무 길면 줄을 바꾼다)
-  let lx = origin.x, rowH = 0;
-  const maxW = Math.max(out.size ? Math.max(...[...out.values()].map((r) => r.x + r.w)) - origin.x : 0, 2400);
+  let lx = ox, rowH = 0;
+  const rest = [...out].filter(([id]) => !inCol.has(id)).map(([, r]) => r);
+  const maxW = Math.max(rest.length ? Math.max(...rest.map((r) => r.x + r.w)) - ox : 0, 2400);
   for (const b of lone) {
     const pd = b.pad || { l: 0, t: 0, r: 0, b: 0 };
     const ow = b.w + pd.l + pd.r, oh = b.h + pd.t + pd.b;
-    if (lx > origin.x && lx + ow - origin.x > maxW) { lx = origin.x; top += rowH + gapY; rowH = 0; }
+    if (lx > ox && lx + ow - ox > maxW) { lx = ox; top += rowH + gapY; rowH = 0; }
     out.set(b.id, { x: lx + pd.l, y: top + pd.t, w: b.w, h: b.h, size: null });
     lx += ow + GAP; rowH = Math.max(rowH, oh);
   }
