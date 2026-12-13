@@ -5,7 +5,7 @@
 
 **원격:** 백엔드가 같은 포트로 웹 화면을 내주며 창과 브라우저가 모두 클라이언트다. API 토큰·hook·`/branch/*`는 로컬 전용이다. 바깥 입구 `/entry`도 로컬 전용이고 입구 토큰은 원격 웹을 열지 못한다(api-entry).
 
-- 외부 노출은 `tailscale serve`(HTTPS, tailnet 안, funnel 미사용)만 쓴다. 짝 맺기(PC 코드·허락)는 세션 쿠키(HttpOnly, 짝을 풀 때까지)를 주고, `remotePasskey`(기본 끔)를 켜면 패스키와 짧은 만료가 붙는다. 끊기와 원격 받기 끄기도 세션을 끝낸다.
+- 외부 노출은 `tailscale serve`(HTTPS, tailnet 안, funnel 미사용)만 쓴다. 짝 맺기(PC 코드·허락)는 세션 쿠키(HttpOnly, 짝을 풀 때까지)를 주고, `remotePasskey`(기본 끔)를 켜면 패스키와 짧은 만료가 붙는다. 짝 풀기는 세션을 끝낸다. 끊기와 원격 받기 끄기는 패스키를 켰을 때만 세션을 끝내고, 끈 기본값에서는 연결만 닫아(4402·4403) 같은 쿠키로 다시 붙는다(P62). 그 기기를 계속 막으려면 짝을 푼다 [`backend/test/p62.test.mjs`].
 - 연결 검사는 원격 받기 → Host·Origin → Tailscale 로그인 → 세션 → 기기(`tsNode`) 순이다. 원격 로그와 끊김 코드는 `remote-log.jsonl`에 남기고 PC 창에 알린다(`web*.mjs`, `remote-ws.mjs`, `tailscale.mjs`, `atrium remote`).
 - 터미널 화면은 패널당 제어기 하나를 모든 클라이언트에 나눠 주고(원격은 묶어 압축), 크기는 마지막 입력·초점 클라이언트가 정한다(`relay.mjs`, `multiclient.mjs`).
 - 휴대폰은 전용 페이지로 연다. `boot.js`가 휴대폰이면 `mobile.js`(`MobileApp.jsx`, `mobile.css`), 아니면 판 화면 묶음을 읽는다. 아래 탭은 홈, 세션, 맵이다. 홈·세션 목록 카드는 판 세션 맵 카드와 같은 말씨(`cardFacts`)다. 맵 탭은 판 세션 맵과 같은 배치(`lineageLayout`)·카드(`MapCard.jsx`)를 늦은 조각 `MobileMap.jsx`로 그리고 보이는 카드만 그린다. 세션 화면(`MobileSession.jsx`)은 어디서 열든 살아 있는 터미널만 보인다. 머리줄 키보드 단추가 바로 치기, 키 줄은 `session.keys`다. 판 store는 들이지 않는다. 높이는 `lib/mobile.js` pageBox다. 옛 `Phone.jsx`는 좁아진 PC 창용이다. 태블릿부터 판 화면이다. SDK 세션의 세션 화면은 터미널·키 줄 대신 마지막 답과 입력 줄이다. 휴대폰 줄(`rowOf`)의 `orch`로 스티어링 단추도 판 창과 같은 `steerBlock`을 본다. phone.cards의 카드(`backend/src/phone.mjs` cardOf)는 명령이 있으면 `cmds`(판 상한 그대로)를 싣는다. 휴대폰 줄은 내 채널인 세션만 `channel: true`를 싣고 맵 탭 카드가 ★를 그린다(★ 규칙은 `.mt-sm-ch`로도 적어 `mobilemap.css`에 골라 들어간다). 휴대폰에는 켜고 끄는 단추가 없다.
