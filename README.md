@@ -36,6 +36,8 @@ Each repository gets its own region on the canvas, and each session in it is a l
 
 Press `Tab` for the Session Map, one sheet with every session grouped by folder and repository.
 
+Mark the sessions you talk to as **My channel** from the card's ⋯ menu. They get a small star, stay easy to spot when you zoom all the way out, and arrange lines them up at the top left of their repository.
+
 ### Talk to any session from the board
 
 ![Docked terminals with layout presets on top and the command bar showing a per-session delivery queue and Steer toggle](.github/images/dock.png)
