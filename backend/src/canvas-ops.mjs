@@ -961,7 +961,9 @@ function planWorkspace(b, key, { avoid = true } = {}) {
   const stepOf = (x, level) => { const r = resolveSize(x, x.aspect, { level, aspect: aspectOf(x, x.aspect) || DEFAULT_ASPECT }); return { w: r.w, h: r.h, step: r.key }; };
   // P75: 형제는 띄운 순서(블록 안에서 가장 먼저 띄운 세션의 때)로 위에서 아래로
   const rank = new Map(blocks.map((x) => [x.id, x.members.length ? Math.min(...x.members.map(born)) : Infinity]));
-  const plan = arrangeTree(blocks, edges, { origin: { x: start.x, y: start.y }, stepOf, rank, peers });
+  // 내 채널(★, sessions.channel): 노드, 또는 채널 세션이 든 덩어리째 영역 왼쪽 위 첫 열에 위 → 아래(arrangeTree column). 워크트리 상자 안은 정리하지 않으므로 상자째 그대로 둔다
+  const column = blocks.filter((x) => (x.kind === 'node' || x.kind === 'dock') && x.members.some((m) => (b.sessions.get(m) || {}).channel)).map((x) => x.id);
+  const plan = arrangeTree(blocks, edges, { origin: { x: start.x, y: start.y }, stepOf, rank, peers, column });
   let sx = 0, sy = 0;
   if (avoid) {
     // 정리한 영역이 다른 영역과 겹치면(맞닿는 것은 괜찮다) 영역째로 빈자리로 옮긴다
