@@ -2,7 +2,10 @@
 // 휴대폰 맵(줄 → liveFromRow → cardFacts)에도 같은 값이 가며, 휴대폰 맵 CSS(css-pick)가 ★ 모양을 골라 간다.
 // 불변식: 휴대폰 묶음은 styles.css를 읽지 않는다(P391·P356) → ★ 규칙은 .mt-sm-ch로도 적혀 mobilemap.css에 들어간다.
 //         CSS 클래스 이름이 겹치면 휴대폰 목록이 깨졌다(P97·P101) → ★ 클래스는 이 기능 블록에서만 정의한다.
-//         테두리·빛·떠 있는 이름표는 만들지 않는다(사람 결정: 최소 표기, 인라인만).
+//         ★ 자체에는 테두리·빛·떠 있는 이름표가 없다(사람 결정: 인라인).
+//         L5(사람 결정, 목업 5 중): 터미널이 아닌 얼굴(최대 줌아웃 틀·요약·middle·잠듦)에만 박스 왼쪽 금색 띠 + 왼쪽에서 번지는 은은한 금빛.
+//           터미널 얼굴(face-close)에는 없다. 노드의 box-shadow·outline·가상 요소(선택·작업·기다림 둘레)는 건드리지 않고 배경 그림으로만 그린다.
+//           휴대폰 맵 CSS(css-pick MAP_KEEP)에는 들어가지 않는다(세션 맵은 그대로).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -94,4 +97,42 @@ test('CSS: ★는 은은한 노랑 토큰, 휴대폰 맵 CSS가 ★ 모양을 �
     for (const r of rules) assert.ok(!/(border|box-shadow|outline|filter)\s*:/.test(r.split('{')[1] || ''), '★에 테두리·빛 없음: ' + r.trim().slice(0, 60));
   }
   assert.match(css, /\.mt-far-name > \.mt-ch-star, \.mt-sleep-head > \.mt-ch-star \{ flex: none;/, '요약·잠듦 얼굴의 ★는 줄어 잘리지 않는다(이름이 먼저 잘림)');
+});
+
+test('L5 마크업: 내 채널이면 노드 뿌리에 chan, 띠·금빛 칸은 터미널이 아닌 얼굴의 몸통 맨 앞에만', () => {
+  const src = read('SessionNode.jsx');
+  const i = src.indexOf('function SessionNodeInner(');
+  const inner = src.slice(i, src.indexOf('function IconRename(', i));
+  assert.match(inner, /\$\{s\.channel \? ' chan' : ''\}/, '뿌리 클래스 chan');
+  assert.match(inner, /data-channel=\{s\.channel \? '1' : undefined\}/);
+  const fx = inner.match(/\{([^{}]*)&& <span className="mt-chan-fx" data-role="channel-fx" aria-hidden="true" \/>\}/);
+  assert.ok(fx, '전용 칸 하나');
+  assert.equal(fx[1].trim(), "s.channel && face !== 'close'", '켜진 세션의 터미널 아닌 얼굴에만');
+  const body = inner.indexOf('className={`mt-node-body');
+  assert.ok(body > 0 && inner.indexOf('mt-chan-fx') > body && inner.indexOf('mt-chan-fx') < inner.indexOf('<NodeBoundary'), '몸통 안 얼굴 내용보다 앞(내용 아래에 깔린다)');
+  assert.equal((src.match(/mt-chan-fx/g) || []).length, 1, '다른 곳에서는 그리지 않는다');
+});
+
+test('L5 CSS: 띠(--channel-star, 화면 3px 이상)·금빛(.14 → 70%)은 배경 그림으로만, 터미널 얼굴 제외, 휴대폰 맵 CSS 밖', () => {
+  const css = read('styles.css');
+  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map((r) => r.trim()).filter((r) => /mt-chan-fx|\.mt-node\.chan\b|--chan-(band|fx)/.test(r.split('{')[0] || ''));
+  assert.equal(rules.length, 3, rules.join(' | '));
+  const sel = (r) => r.split('{')[0].trim(), body = (r) => r.split('{')[1] || '';
+  const def = rules.find((r) => sel(r) === '.mt-node.chan');
+  assert.ok(def, '변수 정의');
+  assert.match(body(def), /--chan-band: max\(calc\(4\.25px \* var\(--inv, 1\)\), 14px\)/, '화면 3px 아래로 줄지 않는다(--inv 띠 값은 1/배율의 0.71배까지 작다: 4.25 × 0.71 ≥ 3)');
+  assert.match(body(def), /linear-gradient\(90deg, var\(--channel-star, #f3d36b\) 0 var\(--chan-band\), transparent var\(--chan-band\)\)/, '왼쪽 금색 띠');
+  assert.match(body(def), /linear-gradient\(90deg, rgba\(243, 211, 107, \.14\), rgba\(243, 211, 107, 0\) 70%\)/, '왼쪽에서 번지는 금빛(목업 값)');
+  const fx = rules.find((r) => sel(r) === '.mt-chan-fx');
+  assert.ok(fx && /position: absolute; inset: 0; pointer-events: none; background-image: var\(--chan-fx\)/.test(body(fx)), '몸통 칸: 누르기를 가로채지 않는다');
+  const head = rules.find((r) => /mt-node-head/.test(sel(r)));
+  assert.equal(sel(head), '.mt-node.chan:not(.face-close) .mt-node-head', '머리줄 금빛은 터미널 얼굴 제외');
+  assert.match(body(head), /^\s*background-image: var\(--chan-fx\);\s*$/, '머리줄은 background-image만(바탕색·상태색은 그대로)');
+  for (const r of rules) {
+    assert.ok(!/::?(before|after)/.test(sel(r)), '가상 요소를 쓰지 않는다: ' + sel(r));
+    assert.ok(!/(^|;)\s*(border[a-z-]*|box-shadow|outline[a-z-]*|filter|background)\s*:/.test(body(r)), '선택·작업 둘레(box-shadow·outline·테두리)와 바탕색 손대지 않음: ' + sel(r));
+  }
+  const picked = pickCss(css, MAP_KEEP);
+  assert.ok(!/mt-chan-fx|\.chan\b|--chan-/.test(picked), '휴대폰 맵 CSS에는 L5가 없다(세션 맵은 노드 오른쪽 ★ 그대로)');
+  for (const f of ['phone.css', 'mobile.css', 'sidebar.css']) assert.ok(!/mt-chan-fx|\.mt-node\.chan\b/.test(read(f)), f + '에는 L5 규칙이 없다');
 });

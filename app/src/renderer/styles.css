@@ -3713,3 +3713,12 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ta-tile .tn .mt-sm-ch { width: .7em; height: .7em; margin-left: .2em; vertical-align: .05em; display: inline-flex; }
 .mt-menu-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
 .mt-menu-check .mt-menu-ch { width: 12px; height: 12px; }
+
+/* 내 채널 L5(사람 결정: 최대 줌아웃에서도 보이는 표시). 터미널 얼굴(face-close)은 이름 옆 ★만, 그 밖의 얼굴(틀·요약·middle·잠듦)은
+   박스 왼쪽 가장자리 안쪽 금색 띠 + 왼쪽에서 오른쪽으로 번지는 은은한 금빛(목업 linear-gradient(90deg, .14, transparent 70%)).
+   띠 굵기는 화면 3px 아래로 줄지 않고(--inv는 2의 거듭제곱 띠 값이라 실제 1/배율의 0.71~1.41배 → 4.25px를 곱한다) 가까이서는 판 14px(목업 220px 박스에 5px 비율)이다.
+   배경 그림(background-image)으로만 그린다: 노드의 box-shadow(선택·작업·기다림 둘레)·outline·가상 요소와 겹치지 않고, lite 모드(box-shadow 끔)에서도 남는다.
+   몸통은 전용 칸(.mt-chan-fx, 얼굴 내용 아래), 머리줄이 있는 얼굴은 머리줄 바탕에도 같은 띠·금빛을 이어 그린다. 휴대폰 맵 CSS(css-pick)는 .mt-node를 고르지 않는다 */
+.mt-node.chan { --chan-band: max(calc(4.25px * var(--inv, 1)), 14px); --chan-fx: linear-gradient(90deg, var(--channel-star, #f3d36b) 0 var(--chan-band), transparent var(--chan-band)), linear-gradient(90deg, rgba(243, 211, 107, .14), rgba(243, 211, 107, 0) 70%); }
+.mt-chan-fx { position: absolute; inset: 0; pointer-events: none; background-image: var(--chan-fx); }
+.mt-node.chan:not(.face-close) .mt-node-head { background-image: var(--chan-fx); }
