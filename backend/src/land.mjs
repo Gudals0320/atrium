@@ -312,6 +312,8 @@ export class Lander {
   // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(판이 대상의 조상임을 확인한 뒤 branch -D. 런타임만 남은 워크트리 말고는 --force 없음) → { ok, worktree, branch, why? }
   //   주인 없는 워크트리 치우기(wt-orphans.mjs)도 이 길을 쓴다: keepBranch(브랜치는 남긴다. 브랜치가 없는 분리된 HEAD면 그 HEAD로 합쳐졌는지 본다),
   //   force(사람이 카드에서 "지우기"를 고른 것만: 깨끗함·합쳐짐을 보지 않고 --force로 지운다. 브랜치는 남긴다)
+  //   skipUntracked(rel) → bool: 추적 안 한 파일 가운데 더러움에서 뺄 것(wt-orphans: 주인 워커의 일 기록 폴더에 같은 내용으로 이미 복사된 done --record 원본).
+  //     주면 git status -uall(폴더째 묶지 않고 파일마다)로 보고, 뺀 것이 있으면 --force로 지운다(그 파일은 기록 폴더에 남아 있다)
   async clean(job) {
     const { root, worktree, branch, target } = job;
     const keep = !!(job.keepBranch || job.force);
@@ -319,12 +321,14 @@ export class Lander {
     const list = await worktreeList(root).catch(() => null);
     const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
-    let removed = !row, leftover = null;
+    let removed = !row, leftover = null, copies = 0;
     if (row) {
       // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
-      const st = await gitRun(worktree, ['status', '--porcelain']);
-      if (!job.force && (!st.ok || dirtyLines(st.out).length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
-      const runtime = !!job.force || st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
+      const skip = typeof job.skipUntracked === 'function' ? job.skipUntracked : null;
+      const st = await gitRun(worktree, skip ? ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'] : ['status', '--porcelain']);
+      const dirty = dirtyLines(st.out).filter((l) => { if (skip && l.startsWith('?? ') && !l.startsWith('?? "') && skip(l.slice(3))) { copies++; return false; } return true; });
+      if (!job.force && (!st.ok || dirty.length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      const runtime = !!job.force || copies > 0 || st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
       keepMemos(worktree, root);
       if (!job.force) {
         const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : await revOf(worktree, 'HEAD').catch(() => null);
@@ -359,7 +363,7 @@ export class Lander {
       }
       if (half) leftover = leftover || [];
     }
-    const lo = leftover && leftover.length ? { leftover } : {};
+    const lo = { ...(leftover && leftover.length ? { leftover } : {}), ...(copies ? { copies } : {}) };
     if (keep) return { ok: true, worktree: removed, branch: branch ? 'kept' : null, ...lo }; // 주인 없는 워크트리 치우기: 브랜치는 남긴다
     const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
     if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };
