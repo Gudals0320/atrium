@@ -301,15 +301,23 @@ export function applyExitRevoked(rt, now = Date.now()) {
 
 // P337: 띄우자마자(hook 하나 없이) 끝난 에이전트의 마지막 화면에서 오류 문장 한 줄을 찾는다(claude -w의 "Cannot create worktree: … is a symlink" 등).
 //   오류 낱말(error, cannot, failed, fatal, not found, denied, invalid)이 든 줄 가운데 마지막 것. 셸 프롬프트·빈 줄·상자 테두리는 건너뛴다. 없으면 null
-const ERR_WORD = /\b(error|errors|cannot|can't|could not|couldn't|failed|failure|fatal|not found|denied|invalid|unable)\b/i;
+const ERR_WORD = /\b(error|errors|cannot|can't|could not|couldn't|failed|failure|fatal|not found|denied|invalid|unable|timed out|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT)\b/i; // sched-wake: 네트워크 오류 낱말
+const screenLines = (text) => String(text || '').split(/\r?\n/).map((l) => l.replace(/[\u2500-\u257f\u2580-\u259f]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((l) => l && !/^(PS [^>]*>|[$#>%]\s*$)/.test(l));
 export function launchErrorOf(text) {
-  const lines = String(text || '').split(/\r?\n/).map((l) => l.replace(/[\u2500-\u257f\u2580-\u259f]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const lines = screenLines(text);
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
-    if (/^(PS [^>]*>|[$#>%]\s*$)/.test(l)) continue;
     if (ERR_WORD.test(l)) return l.length > 300 ? l.slice(0, 299) + '…' : l;
   }
   return null;
+}
+// sched-wake: 시작 직후 끝난 화면의 오류 줄을 마지막 n줄까지(차례 그대로, 줄마다 200자). 오류 낱말이 든 줄만 골라 대화 글은 남기지 않는다(진단용: 깨우기 실패 사건·판 로그)
+export const SCREEN_ERR_LINES = 3;
+export function launchErrorLines(text, n = SCREEN_ERR_LINES) {
+  const out = [];
+  const lines = screenLines(text);
+  for (let i = lines.length - 1; i >= 0 && out.length < n; i--) if (ERR_WORD.test(lines[i])) out.unshift(lines[i].length > 200 ? lines[i].slice(0, 199) + '…' : lines[i]);
+  return out;
 }
 // 끝난 에이전트의 마지막 화면 글을 끝남에 붙인다. 띄운 뒤 hook이 하나도 오지 않은 끝남(짐작한 신뢰 거부, 까닭 모름)만 본다.
 //   오류 문장이 있으면 exit.error로 두고, 짐작한 신뢰 거부는 그 문장이 신뢰 얘기가 아니면 오류 끝남(other)으로 고친다. 바뀌면 true
@@ -319,6 +327,7 @@ export function applyExitText(rt, text) {
   const err = launchErrorOf(text);
   if (!err) return false;
   x.error = err;
+  x.screen = launchErrorLines(text); // sched-wake: 오류 줄 몇 줄(깨우기 실패 진단)
   if (x.kind === 'trust_declined' && !/trust/i.test(err)) { x.kind = 'other'; delete x.guessed; }
   return true;
 }

@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import { buildStartArgs, buildResumeArgs, transcriptPathFor } from './launch.mjs';
 import { resumeModel } from './model-now.mjs'; // P227: 이어 갈 모델·노력 수준
-import { deriveState } from './state.mjs';
+import { deriveState, userExitCode } from './state.mjs';
 import { waitClaudeExitOr } from './worktree-exit.mjs'; // P71, P105
 import { startOpt, paneKeysOpt } from './launchers.mjs'; // P97: 실행 명령. P444: 셸 세션의 넣을 키
 import { readProcessTable, descendants, mb, childCommands, isToolCommand, suspectTree, logOnce } from './resources.mjs';
@@ -52,6 +52,16 @@ const INNER_RESCAN_MS = 5000; // P296 // 저절로 잠재울 리포를 보는 �
 export const WAKE_READY_MS = 90000; // 깨운 claude가 준비될 때까지 기다리는 상한
 export const WAKE_SETTLE_MS = 2500; // 준비된 뒤 입력 칸이 Enter를 받을 때까지 더 기다리는 시간(그동안 전달은 기다린다)
 export const WAKE_STAGGER_MS = 1500;
+// sched-wake: 예약·대기 글 때문에 깨우다 claude가 시작 직후(hook 하나 없이) 끝나면 글을 바로 취소하지 않고 이 간격 뒤 다시 깨운다(차례로, 모두 실패하면 그때 취소).
+//   판이 막 켜진 뒤 WAKE_BOOT_MS 안의 실패는 간격을 두 배로(로그인·네트워크가 아직 준비되지 않았을 수 있다). 끝 화면(오류 줄)은 WAKE_EXIT_SETTLE_MS까지 기다려 읽는다
+export const WAKE_RETRY_MS = [30000, 120000, 300000];
+export const WAKE_BOOT_MS = 120000;
+export const WAKE_EXIT_SETTLE_MS = 2500;
+// 다시 깨울 만한 깨우기 실패인가: 시작 직후 끝남(resume_failed), hook 0개, 판이 끄라고 하지 않았고 사람이 끝낸 것(user)도, 사람이 신뢰 질문에서 거절한 것(짐작 아닌 trust_declined)도 아니다. 순수 함수
+export function transientWakeExit(x, hooks = 0) {
+  if (!x || x.requested || hooks > 0 || userExitCode(x.code)) return false; // 종료 코드 0·130·콘솔 Ctrl+C는 사람이 끝낸 것으로 본다(hook 없이 곧 끝나 짐작한 신뢰 거부가 되어도)
+  return x.kind === 'other' || (x.kind === 'trust_declined' && !!x.guessed);
+}
 const LEARN_MS = 30000; // P170: 하네스 대화 ID 찾기 간격(세션마다) // 리포를 깨울 때 세션 사이 간격
 export const REMOTE_LEARN_MS = 60000; // P455: 원격 AGY 대화 ID 찾기(ssh) 세션마다 최소 간격. 뜬 뒤 한 번, 그 뒤로는 턴이 끝날 때만
 export const REMOTE_FIRST_MS = 15000; // P455: 뜬 뒤 이만큼 지나 처음 찾는다
@@ -325,8 +335,10 @@ export function attachSleep(b, opts) { return new Sleeper(b, opts); }
 const wsOf = (s) => s.workspaceKey || '';
 
 export class Sleeper {
-  constructor(b, { tickMs = SLEEP_TICK_MS, wakeReadyMs = WAKE_READY_MS, settleMs = WAKE_SETTLE_MS, staggerMs = WAKE_STAGGER_MS, readTable = readProcessTable, readChildren = childCommands, timers = true } = {}) {
+  constructor(b, { tickMs = SLEEP_TICK_MS, wakeReadyMs = WAKE_READY_MS, settleMs = WAKE_SETTLE_MS, staggerMs = WAKE_STAGGER_MS, wakeRetryMs = WAKE_RETRY_MS, bootMs = WAKE_BOOT_MS, exitSettleMs = WAKE_EXIT_SETTLE_MS, readTable = readProcessTable, readChildren = childCommands, timers = true } = {}) {
     this.b = b; this.tickMs = tickMs; this.wakeReadyMs = wakeReadyMs; this.settleMs = settleMs; this.staggerMs = staggerMs; this.readTable = readTable; this.readChildren = readChildren;
+    this.wakeRetryMs = wakeRetryMs; this.bootMs = bootMs; this.exitSettleMs = exitSettleMs; // sched-wake
+    this.retryKick = new Map(); // sched-wake: 세션 ID → 기다리는 다시 깨우기를 바로 하게 하는 함수(사람이 깨울 때)
     this.going = new Map(); // 세션 ID → 잠재우는 중인 Promise
     this.wakes = new Map(); // 세션 ID → 깨우는 중인 Promise
     this.focus = new Map(); // 창 연결 → 보는 노드 ID 목록(board.viewing: 초점 노드와 가까이 얼굴로 보이는 노드)
@@ -758,7 +770,7 @@ export class Sleeper {
     const z = s.rt.sleep;
     return {
       sleep: z ? { at: z.at, by: z.by, scope: z.scope || 'repo', memMB: z.memMB ?? null, error: z.error || null } : null, // P111: scope(repo | session)
-      waking: s.waking ? { at: s.waking.at, why: s.waking.why } : null,
+      waking: s.waking ? { at: s.waking.at, why: s.waking.why, ...(s.waking.retry ? { retry: s.waking.retry } : {}) } : null, // sched-wake: 다시 깨우기를 기다리는 중 { n, of, at }
       sleepable: !z && this.sleepKind(s), // P170: 이어 가기가 되는 하네스도
     };
   }
@@ -1115,15 +1127,30 @@ export class Sleeper {
   }
 
   // 세션 하나를 깨운다. delayMs가 있으면(리포의 나머지) 그동안도 "깨우는 중"으로 보이고 전달은 기다린다
+  // sched-wake: 다시 깨울 만한 실패면 WAKE_RETRY_MS 간격으로 다시 깨운다(_wake가 { retryInMs }를 돌려준다). 기다리는 동안 사람이 깨우면 바로 한다
   wake(s, why, delayMs = 0) {
-    if (this.wakes.has(s.sessionId)) return this.wakes.get(s.sessionId);
+    if (this.wakes.has(s.sessionId)) { if (humanWake(why)) { const kick = this.retryKick.get(s.sessionId); if (kick) kick(); } return this.wakes.get(s.sessionId); }
     if (!s.rt.sleep && !this.going.has(s.sessionId)) return Promise.resolve({ awake: true, name: s.name, state: deriveState(s.rt).state });
     if (delayMs) { s.waking = { at: Date.now(), why, queued: true }; this.b.broadcastSession(s, { cause: `wake:${why}` }); }
-    const job = (async () => { if (delayMs) await sleep(delayMs); return this._wake(s, why); })().finally(() => { this.wakes.delete(s.sessionId); });
+    const job = (async () => {
+      if (delayMs) await sleep(delayMs);
+      for (let n = 0; ; n++) {
+        const r = await this._wake(s, why, n);
+        if (!r || !r.retryInMs) return r;
+        await new Promise((res) => { const t = setTimeout(res, r.retryInMs); this.retryKick.set(s.sessionId, () => { clearTimeout(t); res(); }); });
+        this.retryKick.delete(s.sessionId);
+      }
+    })().finally(() => { this.wakes.delete(s.sessionId); this.retryKick.delete(s.sessionId); });
     this.wakes.set(s.sessionId, job);
     return job;
   }
-  async _wake(s, why) {
+  // claude가 끝났다(이어 가기 실패). 끝 화면의 오류 줄(hc pane_moved, applyExitText)이 조금 늦게 오므로 잠깐 기다렸다 끝남을 담은 오류를 돌려준다
+  async resumeExitError(s) {
+    for (const t = Date.now(); s.rt.exit && !s.rt.exit.error && Date.now() - t < this.exitSettleMs; ) await sleep(50);
+    const x = s.rt.exit ? { ...s.rt.exit } : {};
+    return Object.assign(apiError('resume_failed', BT(this.b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: x.kind, guessed: !!x.guessed, code: x.code ?? null, reason: x.reason, error: x.error || null })), { exit: x, hooks: s.rt.hooksSinceLaunch || 0 });
+  }
+  async _wake(s, why, attempt = 0) {
     const b = this.b;
     if (this.going.has(s.sessionId)) await this.going.get(s.sessionId).catch(() => {});
     if (!s.rt.sleep || !b.sessions.has(s.sessionId)) { if (s.waking) { s.waking = null; if (b.sessions.has(s.sessionId)) b.broadcastSession(s, { cause: `wake:${why}` }); } return { awake: true, name: s.name, state: deriveState(s.rt).state }; }
@@ -1167,7 +1194,7 @@ export class Sleeper {
       let state = deriveState(s.rt).state;
       for (const tw = Date.now(); Date.now() - tw < this.wakeReadyMs; ) {
         state = deriveState(s.rt).state;
-        if (s.rt.exit) throw apiError('resume_failed', BT(b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: s.rt.exit.kind, reason: s.rt.exit.reason }));
+        if (s.rt.exit) throw await this.resumeExitError(s);
         if (['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) break;
         if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
         await sleep(200);
@@ -1176,7 +1203,7 @@ export class Sleeper {
       // 이어 간 직후 터미널이 idle을 알려도 Claude Code 입력 칸이 아직 Enter를 받지 않을 때가 있다(P21 창 시험: 깬 직후 보낸 글이 제출되지 않고 입력 칸에 남음).
       // 깨우는 중(s.waking)인 동안 전달은 starting으로 기다리므로 잠깐 더 둔다
       if (state === 'ready' && this.settleMs) await sleep(this.settleMs);
-      if (s.rt.exit) throw apiError('resume_failed', BT(b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: s.rt.exit.kind }));
+      if (s.rt.exit) throw await this.resumeExitError(s);
       state = deriveState(s.rt).state;
       s.wokeAt = Date.now(); s.waking = null; s.draft = false;
       this.remoteScan.delete(s.sessionId); this.remoteLearn.delete(s.sessionId); // P455
@@ -1188,7 +1215,11 @@ export class Sleeper {
       return out;
     } catch (e) {
       s.waking = null;
-      const error = { code: e.code || 'error', message: e.message, at: Date.now() };
+      const error = { code: e.code || 'error', message: e.message, at: Date.now(), tries: attempt + 1 };
+      if (e.exit) { if (e.exit.code != null) error.exitCode = e.exit.code; if (e.exit.screen && e.exit.screen.length) error.screen = e.exit.screen; } // sched-wake: 끝 화면의 오류 줄(진단)
+      // sched-wake: 보낼 글이 있어 저절로 깨우다 시작 직후 끝났으면 글을 남기고 잠깐 뒤 다시 깨운다(사람이 깨운 것은 바로 실패를 보인다)
+      const left = this.wakeRetryMs.length - attempt;
+      const retry = e.code === 'resume_failed' && transientWakeExit(e.exit, e.hooks) && !humanWake(why) && left > 0 && b.sessions.has(s.sessionId) && b.queue.pending(s.sessionId) > 0;
       const offline = error.code === 'machine_offline'; // P455: 원격 기계에 닿지 않음 → 보낼 글을 남기고, 저절로 깨우기면 부모에게 한 번 알린다. 다시 연결되면 machineBack이 까닭을 지운다
       if (created && b.sessions.has(s.sessionId)) {
         // 만든 패널을 닫고 잠듦으로 되돌린다
@@ -1205,13 +1236,24 @@ export class Sleeper {
         rt.exit = null; rt.sessionEnd = null; rt.pendingAsk = null; rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
         rt.sleep = { ...z, error };
         b.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, runtime: rt });
+        if (retry) {
+          const boot = !!(b.startedAt && Date.now() - b.startedAt < this.bootMs);
+          const inMs = this.wakeRetryMs[attempt] * (boot ? 2 : 1);
+          const info = { n: attempt + 1, of: this.wakeRetryMs.length, at: Date.now() + inMs };
+          s.waking = { at: Date.now(), why, retry: info }; // 깨우는 중으로 보이고(다시 시도 n/of) 전달은 계속 기다린다
+          b.store.addEvent(s.sessionId, 'wake_retry', { why, n: info.n, of: info.of, inMs, boot, error });
+          b.log(`wake ${s.name} failed (${error.message}${error.screen ? ` | screen: ${error.screen.join(' / ')}` : ''}), retry ${info.n}/${info.of} in ${Math.round(inMs / 1000)}s${boot ? ' (board just started)' : ''}`);
+          b.adapter.refreshSubscription().catch(() => {});
+          b.broadcastSession(s, { cause: 'wake:retry' });
+          return { retryInMs: inMs };
+        }
         if (!offline) b.queue.cancelSession(s.sessionId, `wake failed: ${error.code}`); // 깨지 못한 세션에 보낼 글은 취소한다(Thread에 남는다). P455: 기계에 닿지 않을 때는 남긴다
         else if (!humanWake(why)) { rt.sleep.offlineTold = z.offlineTold; tellParentOffline(b, s, this.machineOf(s)); }
         b.adapter.refreshSubscription().catch(() => {});
         b.broadcastSession(s, { cause: 'wake:failed' });
       }
       b.store.addEvent(s.sessionId, 'wake_failed', { why, error, ms: Date.now() - t0 });
-      b.log(`wake ${s.name} failed: ${error.code} ${error.message}`);
+      b.log(`wake ${s.name} failed: ${error.code} ${error.message}${error.tries > 1 ? ` (after ${error.tries} tries)` : ''}${error.screen ? ` | screen: ${error.screen.join(' / ')}` : ''}`);
       if (offline) throw keyed(apiError('machine_offline', BT(b, 'wake.failed', { name: s.name, error: error.message })), 'wakeFailed', { name: s.name, error: error.message }); // P455
       throw keyed(apiError(error.code === 'terminal_down' ? 'terminal_down' : 'wake_failed', BT(b, 'wake.failed', { name: s.name, error: error.message })), 'wakeFailed', { name: s.name, error: e.key === 'worktreeGone' ? m(e.key, e.vars) : error.message }); // P412: 워크트리 없음은 사전 글
     }

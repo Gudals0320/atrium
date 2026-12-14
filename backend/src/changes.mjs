@@ -11,6 +11,9 @@ const ORDER = { needs_you: 0, error: 1, interrupted: 2, exited: 3, turn_done: 4,
 
 const EXIT_TEXT = { normal: '정상 종료', user: '직접 종료', trust_declined: "폴더 신뢰 거부로 종료", other: "종료됨" };
 const EXIT_KEY = { normal: 'chgExitNormal', user: 'chgExitUser', trust_declined: 'chgExitTrust', other: 'chgExited' };
+// sched-wake: 짐작한 신뢰 거부(신뢰 질문을 보지 못하고 hook 없이 곧 끝남)는 "폴더 신뢰 거부"가 아니라 아는 것만(시작 직후 종료, 종료 코드)
+const exitText = (x) => (x.kind === 'trust_declined' && x.guessed ? `시작 직후 종료${x.code != null ? `(코드 ${x.code})` : ''}` : EXIT_TEXT[x.kind] || "종료됨");
+const exitMsg = (x) => (x.kind === 'trust_declined' && x.guessed ? (x.code != null ? m('chgExitEarlyCode', { code: x.code }) : m('chgExitEarly')) : m(EXIT_KEY[x.kind] || 'chgExited'));
 function askMsg(ask) {
   if (!ask) return null;
   if (ask.kind === 'question') return m('chgQuestion', { q: (ask.questions || []).map((q) => q.question).join(' / ') });
@@ -54,7 +57,7 @@ export function summarizeChanges(events, { nameOf = () => null, current = new Ma
     if (e.kind === 'state') {
       if ((d.to === 'waiting' || d.to === 'trust_wait') && d.from !== 'waiting' && d.from !== 'trust_wait') add(`${sid}|needs_you`, { ...base, kind: 'needs_you' }, e.t, d.to === 'trust_wait' ? '처음 쓰는 폴더 신뢰 확인' : askText(d.ask), { msg: d.to === 'trust_wait' ? m('chgTrust') : askMsg(d.ask) });
       else if (d.to === 'error' && d.from !== 'error') add(`${sid}|error`, { ...base, kind: 'error' }, e.t, d.error ? `${d.error.type}` : "요청 처리 실패", { msg: d.error ? null : m('chgTurnFailed') });
-      else if (d.to === 'exited' && d.exit && d.exit.kind !== 'terminal_stopped') add(`${sid}|exited`, { ...base, kind: 'exited' }, e.t, EXIT_TEXT[d.exit.kind] || "종료됨", { msg: m(EXIT_KEY[d.exit.kind] || 'chgExited') });
+      else if (d.to === 'exited' && d.exit && d.exit.kind !== 'terminal_stopped') add(`${sid}|exited`, { ...base, kind: 'exited' }, e.t, exitText(d.exit), { msg: exitMsg(d.exit) });
     } else if (e.kind === 'hook' && d.ev === 'Stop') {
       add(`${sid}|turn_done`, { ...base, kind: 'turn_done' }, e.t, one(d.lastAnswer));
     } else if (e.kind === 'hook' && d.ev === 'StopFailure') {
