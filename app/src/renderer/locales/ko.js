@@ -42,6 +42,8 @@ export default {
     terminal_stopped: '터미널 서버 종료',
     trust_declined: '폴더 신뢰 거부로 종료',
     other: '종료됨',
+    early: '시작 직후 종료', // sched-wake: 짐작한 신뢰 거부(신뢰 질문을 보지 못하고 곧 끝남)
+    earlyCode: '시작 직후 종료(코드 {code})',
   },
   delivery: {
     queued: '전송 대기 중',
@@ -190,7 +192,7 @@ export default {
     parentBoard: '보드의 세션', parentBoardClosed: '보드에서 닫힌 세션', parentOther: '다른 대화', parentDesktop: '데스크톱 앱 대화',
     parentMissed: '정리 대상 대화', parentMissedIn: '정리 대상 대화 · {folder}', parentArchived: '보관된 대화', parentArchivedTitle: '보관된 대화 · {title}', parentConvo: '대화 · {name}',
     chgQuestion: '질문: {q}', chgPlan: '계획 승인 요청', chgUnknownDialog: '유형을 알 수 없는 확인 창', chgWorktreeExit: '워크트리를 남길지 확인 필요', chgPermission: '권한 승인 요청: {what}', chgTrust: '새 폴더를 신뢰할지 확인 필요',
-    chgTurnFailed: '요청 처리 실패', chgExitNormal: '정상 종료', chgExitUser: '직접 종료', chgExitTrust: '폴더 신뢰 거부로 종료', chgExited: '종료됨',
+    chgTurnFailed: '요청 처리 실패', chgExitNormal: '정상 종료', chgExitUser: '직접 종료', chgExitTrust: '폴더 신뢰 거부로 종료', chgExitEarly: '시작 직후 종료', chgExitEarlyCode: '시작 직후 종료(코드 {code})', chgExited: '종료됨',
     chgCommand: '명령: {p}', chgPrompt: '요청: {p}', chgWasState: '중단 전 상태: {state}', chgKilled: '보드에서 종료', chgRemoved: '보드에서 제거됨 ({reason})',
     chgTerminalDown: '터미널 서버가 예기치 않게 {n}회 종료되었습니다.{up}', chgReattached: ' (다시 연결됨)',
     chgBackendRestarts: '앱 연결 서비스가 {n}회 다시 시작되었습니다.{down}', chgDownFor: ' (중단 시간: {s}초)', chgList: '{items}', // P190
@@ -1151,6 +1153,8 @@ export default {
     saved: '메모리 {mb} 절약',
     wake: '작업 재개',
     waking: '작업 재개 중…',
+    wakeRetry: '작업 재개 다시 시도 {n}/{of}…', // sched-wake
+    retryLine: '작업을 재개하지 못해 잠시 뒤 다시 시도합니다({n}/{of}): {error}',
     wakeTitle: '이 프로젝트에서 절전 중인 모든 세션을 새 터미널에서 기존 대화로 재개합니다.',
     failed: '작업을 재개하지 못했습니다: {error}',
     menuWake: '프로젝트 작업 재개',

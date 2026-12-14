@@ -20,7 +20,7 @@ import { shellLine } from './Workspaces.jsx';
 import { api } from './api.js';
 import { tierFor, faceOfTier, termAllowed, veryClose, zoomStep } from './lib/faces.js'; // P124: 거리 단계(터미널·요약·틀)
 import { kindOf, SHAPES, stateColor, logoFor, shownKind } from './lib/kinds.js'; // P10: 아이콘 얼굴. P25: shownKind(flavor가 먼저)
-import { STATE_LABEL, EXIT_LABEL, ago, askLine, shellProgram, shellStateText } from './lib/labels.js'; // P309: shellProgram
+import { STATE_LABEL, EXIT_LABEL, exitLabel, wakingText, ago, askLine, shellProgram, shellStateText } from './lib/labels.js'; // P309: shellProgram
 import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { TerminalView } from './TerminalView.jsx';
 import { boardPlan } from './crash-watch.js'; // P86
@@ -71,7 +71,7 @@ export function StatePill({ s }) {
   const t = useT();
   const review = s.unseen && (s.state === 'ready' || s.state === 'shell_idle');
   // P21: 깨우는 동안. P125: 사람이 스스로 끝낸 세션은 머리 알약도 "직접 종료"
-  const label = s.waking ? t('sleep.waking') : review ? t('node.review') : (s.state === 'exited' && s.exit && s.exit.kind === 'user' ? EXIT_LABEL.user : s.kind === 'shell' && shellProgram(s) ? shellStateText(s) : STATE_LABEL[s.state] || s.state);
+  const label = s.waking ? wakingText(s.waking) : review ? t('node.review') : (s.state === 'exited' && s.exit && s.exit.kind === 'user' ? EXIT_LABEL.user : s.kind === 'shell' && shellProgram(s) ? shellStateText(s) : STATE_LABEL[s.state] || s.state);
   const title = `${s.state}${s.estimate ? t('node.estimate', { v: s.estimate }) : ''} · term ${s.termStatus ?? '-'}`;
   return <span className={`mt-pill st-${s.state}${review ? ' st-review' : ''}${s.estimate ? ' estimate' : ''}${s.waking ? ' st-waking' : ''}`} data-state={s.state} data-waking={s.waking ? '1' : undefined} title={title}>{s.state === 'sleeping' && !s.waking && <Icon name="moon" />}{label}{s.estimate ? '?' : ''}</span>;
 }
@@ -242,7 +242,7 @@ function FarFace({ s, w, h, open = false }) {
       {s.kind === 'shell' && <div className="mt-far-line" data-role="shell-line">{shellLine(s)}</div>}
       {s.billing === 'sdk' && <SdkNow s={s} className="far" />}{/* P367: 요약 단계에는 지금 하는 일 한 줄만 */}
       {s.elsewhere && <div className="mt-far-line warn">↪ {t('node.workingIn', { name: s.elsewhere.name })}</div>}
-      {s.state === 'exited' && <div className="mt-far-line">{EXIT_LABEL[s.exit && s.exit.kind] || t('state.exited')}</div>}
+      {s.state === 'exited' && <div className="mt-far-line">{exitLabel(s.exit) || t('state.exited')}</div>}
       {s.state === 'exited' && s.exit && s.exit.error && <div className="mt-far-line warn" data-role="far-exit-error" title={s.exit.error}>{s.exit.error}</div>/* P337: 끝 화면의 오류 문장 */}
       {s.lastPrompt && <div className="mt-far-line one prompt" data-role="far-prompt"><span className="mt-far-k">{t('node.prompt')}</span> {oneLine(s.lastPrompt)}</div>}
       {s.lastAnswer && <div className="mt-far-line one" data-role="far-answer"><span className="mt-far-k">{t('node.answer')}</span> {oneLine(s.lastAnswer)}</div>}
@@ -365,6 +365,7 @@ function SleepFace({ s, w, h, far, close }) { // 깨우기 단추는 가까이 �
   const t = useT();
   const z = s.sleep || {};
   const px = (n, frac, wfrac) => cssPx(n, frac, wfrac, w, h); // P324: 판 단위 고정 크기(배율을 구독하지 않는다)
+  // sched-wake: 시작 직후 끝나 다시 깨우기를 기다리면(waking.retry) 까닭과 n/of를 보이고, 깨우기 단추는 눌러 바로 깨울 수 있다
   const wake = (e) => { e.stopPropagation(); const st = getState(); if (st.navigateTo) st.navigateTo(s.sessionId, { focusTerminal: true }); else wakeSession(s.sessionId); };
   return (
     <div className={`mt-sleepface${far ? ' far' : ''}${s.waking ? ' waking' : ''}`} data-role="sleep-face" data-sleep-scope={z.scope || 'repo'} style={{ fontSize: px(13, 0.17, 1 / 16) }}>
@@ -379,7 +380,8 @@ function SleepFace({ s, w, h, far, close }) { // 깨우기 단추는 가까이 �
       {s.lastPrompt && <div className="mt-far-line one prompt" data-role="sleep-prompt"><span className="mt-far-k">{t('node.prompt')}</span> {oneLine(s.lastPrompt)}</div>}
       {s.lastAnswer && <div className="mt-far-line" data-role="sleep-answer"><span className="mt-far-k">{t('node.answer')}</span> {oneLine(s.lastAnswer).slice(0, 400)}</div>}
       {z.error && !s.waking && <div className="mt-far-line warn" data-role="wake-error">{t('sleep.failed', { error: z.error.message || z.error.code })}</div>}
-      {close && <div className="mt-sleep-actions"><button className="mt-btn nodrag" data-action="wake-face" disabled={!!s.waking} title={t(sleptAlone(s) ? 'sessionSleep.wakeTitle' : 'sleep.wakeTitle')} onClick={wake}>{s.waking ? t('sleep.waking') : t('sleep.wake')}</button></div>}
+      {z.error && s.waking && s.waking.retry && <div className="mt-far-line warn" data-role="wake-retry">{t('sleep.retryLine', { n: s.waking.retry.n, of: s.waking.retry.of, error: z.error.message || z.error.code })}</div>}
+      {close && <div className="mt-sleep-actions"><button className="mt-btn nodrag" data-action="wake-face" disabled={!!s.waking && !s.waking.retry} title={t(sleptAlone(s) ? 'sessionSleep.wakeTitle' : 'sleep.wakeTitle')} onClick={wake}>{s.waking && !s.waking.retry ? t('sleep.waking') : t('sleep.wake')}</button></div>}
     </div>
   );
 }

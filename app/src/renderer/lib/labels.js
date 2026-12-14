@@ -16,6 +16,10 @@ export const shellProgram = (s) => !!(s && s.shell && s.shell.atPrompt === false
 export const shellRunning = (s) => !!(s && s.shell && s.shell.atPrompt === false && !s.shell.program);
 export const shellStateText = (s) => (shellProgram(s) ? t('shellProgram.label') : shellRunning(s) ? STATE_LABEL.shell_running : STATE_LABEL.shell_idle);
 export const EXIT_LABEL = labelMap('exit', ['normal', 'user', 'terminal_stopped', 'trust_declined', 'other']);
+// sched-wake: 끝남 글. 짐작한 신뢰 거부(신뢰 질문을 보지 못하고 hook 없이 곧 끝남, exit.guessed)는 "폴더 신뢰 거부"가 아니라 시작 직후 종료(종료 코드)
+export const exitLabel = (x) => (!x ? undefined : x.kind === 'trust_declined' && x.guessed ? (x.code != null ? t('exit.earlyCode', { code: x.code }) : t('exit.early')) : EXIT_LABEL[x.kind]);
+// sched-wake: 깨우는 중 글. 시작 직후 끝나 다시 깨우기를 기다리면(waking.retry) "다시 시도 n/of"
+export const wakingText = (w) => (w && w.retry ? t('sleep.wakeRetry', { n: w.retry.n, of: w.retry.of }) : t('sleep.waking'));
 export const DELIVERY_LABEL = labelMap('delivery', ['queued', 'sending', 'sent', 'confirmed', 'unconfirmed', 'failed', 'cancelled']);
 export const WAIT_REASON_LABEL = labelMap('waitReason', ['waiting', 'starting', 'trust_wait', 'working', 'user_typing', 'no_agent', 'terminal_down', 'sleeping', 'editing']); // P158: editing(판 칩에서 고치는 중)
 

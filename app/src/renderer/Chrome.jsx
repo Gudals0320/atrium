@@ -30,7 +30,7 @@ import { KindIcon } from './SessionNode.jsx';
 import { DevicesPill } from './Peers.jsx'; // P47: 다른 기기 n
 import { UsagePill } from './Usage.jsx'; // P211: 구독 사용량. 레일 호출자 단추에는 보이지 않는다(로고만, 2026-11-18 사용자 요청)
 import { Icon } from './lib/icons.jsx';
-import { STATE_LABEL, EXIT_LABEL, ago, askLine } from './lib/labels.js';
+import { STATE_LABEL, exitLabel, ago, askLine } from './lib/labels.js';
 import { useT, errText, fmtTime } from './lib/i18n.js';
 import { goSession } from './lib/go-session.js';
 import { topFit, fitWatch } from './lib/top-pills.js'; // P294: 위 알약 접기 단계
@@ -83,7 +83,7 @@ export function TopLeft() {
       <PlanPanelHost />
       <ConvoJumpHost useCard={usePcCard} Card={JumpCardPc} />
       <TurnPill needsYou={needsYou} held={held || []} />
-      {problems.length > 0 && <ListPill list={problems} label={t('top.issues')} cls="problem" role="problems" line={(s) => (s.state === 'exited' ? [EXIT_LABEL[s.exit && s.exit.kind], s.exit && s.exit.error].filter(Boolean).join(': ') /* P337: 끝 화면의 오류 문장 */ : STATE_LABEL[s.state]) || ''} empty={t('top.issuesEmpty')} />}
+      {problems.length > 0 && <ListPill list={problems} label={t('top.issues')} cls="problem" role="problems" line={(s) => (s.state === 'exited' ? [exitLabel(s.exit), s.exit && s.exit.error].filter(Boolean).join(': ') /* P337: 끝 화면의 오류 문장 */ : STATE_LABEL[s.state]) || ''} empty={t('top.issuesEmpty')} />}
     </div>
   );
 }

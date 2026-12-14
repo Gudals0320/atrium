@@ -42,6 +42,8 @@ export default {
     terminal_stopped: 'terminal stopped',
     trust_declined: 'Exited (not trusted)',
     other: 'Exited',
+    early: 'Exited right after start', // sched-wake
+    earlyCode: 'Exited right after start (code {code})',
   },
   delivery: {
     queued: 'Queued',
@@ -190,7 +192,7 @@ export default {
     parentBoard: 'Board session', parentBoardClosed: 'Closed board session', parentOther: 'Another conversation', parentDesktop: 'Desktop app conversation',
     parentMissed: 'Missed conversation', parentMissedIn: 'Missed conversation · {folder}', parentArchived: 'Archived conversation', parentArchivedTitle: 'Archived conversation · {title}', parentConvo: 'Conversation · {name}',
     chgQuestion: 'Question: {q}', chgPlan: 'Plan approval', chgUnknownDialog: 'Unknown dialog', chgWorktreeExit: 'Keep the worktree?', chgPermission: 'Permission: {what}', chgTrust: 'Trust check for a new folder',
-    chgTurnFailed: 'Turn failed', chgExitNormal: 'Exited normally', chgExitUser: 'Closed by you', chgExitTrust: 'Exited (not trusted)', chgExited: 'Exited',
+    chgTurnFailed: 'Turn failed', chgExitNormal: 'Exited normally', chgExitUser: 'Closed by you', chgExitTrust: 'Exited (not trusted)', chgExitEarly: 'Exited right after start', chgExitEarlyCode: 'Exited right after start (code {code})', chgExited: 'Exited',
     chgCommand: 'Command: {p}', chgPrompt: 'Prompt: {p}', chgWasState: 'Was {state}', chgKilled: 'Stopped on the board', chgRemoved: 'Removed from the board ({reason})',
     chgTerminalDown: { one: 'The terminal server stopped unexpectedly {n} time{up}', other: 'The terminal server stopped unexpectedly {n} times{up}' }, chgReattached: ' (reconnected)',
     chgBackendRestarts: { one: 'Backend restarted {n} time{down}', other: 'Backend restarted {n} times{down}' }, chgDownFor: ' (down for {s}s)', chgList: '{items}', // P190
@@ -1151,6 +1153,8 @@ export default {
     saved: '{mb} saved',
     wake: 'Wake',
     waking: 'Waking…',
+    wakeRetry: 'Retrying wake {n}/{of}…', // sched-wake
+    retryLine: 'Could not wake, retrying shortly ({n}/{of}): {error}',
     wakeTitle: 'Wake every sleeping session in this repo, each in the same conversation',
     failed: 'Could not wake: {error}',
     menuWake: 'Wake this repo',
