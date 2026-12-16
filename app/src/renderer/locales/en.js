@@ -3909,6 +3909,7 @@ export default {
     switchName: 'Remote machines',
     switchHint: 'Run Antigravity sessions on Linux PCs over ssh (Settings > Remote machines)',
     switchNote: 'Developer feature. On: the board opens an ssh tunnel to each registered machine and shows Settings > Remote machines and a machine field in the new session window. Off: the board closes its tunnels only; sessions on the remote machine keep running and their nodes show as disconnected until you turn it on again.',
+    switchPcOnly: "Only the board's window on its PC can turn this on or off. Here you can only see it.", // audit F 17: web
     switchOn: 'Remote machines on',
     switchOff: 'Remote machines off: tunnels closed, remote sessions keep running',
     failed: 'Remote machine action failed: {error}',

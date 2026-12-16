@@ -22,7 +22,8 @@ import { TerminalTab } from './Terminal.jsx'; // P117: 터미널 백엔드와 �
 import { BotsTab } from './Bots.jsx'; // P338: 봇 탭(옛 P313 에이전트 탭)
 import { settingsTabOf } from './lib/agents.js'; // P313
 import { botsOf } from './lib/bots.js'; // P338
-import { navOf, pagesOf, pageOf, pageLabel, groupLabel, pageDesc, PAGE_ICON, searchItems, rowState } from './lib/settings-nav.js';
+import { navOf, pagesOf, pageOf, pageLabel, groupLabel, pageDesc, PAGE_ICON, searchItems, rowState, pcOnlySetting } from './lib/settings-nav.js';
+import { isWeb } from './web.js'; // 감사 F 17: 웹은 이 PC에서만 바꾸는 스위치를 잠근다
 import { Icon } from './lib/icons.jsx'; // P338: 왼쪽 목록·찾기·딸린 칸
 import { ResourcesTab } from './Guard.jsx'; // P341: 세션 › 자원
 import { TokensTab } from './Tokens.jsx'; // P415: 기본 › 토큰 사용량
@@ -137,7 +138,9 @@ function RemoteMachinesSetting({ settings }) {
   const set = async (value) => {
     try { await api.call('settings.set', { key: 'remoteMachines', value }); toast(value ? t('p447.switchOn') : t('p447.switchOff')); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
   };
-  return <SetRow id="remoteMachines" name={t('p447.switchName')} hint={t('p447.switchHint')} info={t('p447.switchNote')} role="remote-machines-setting"><Toggle checked={!!settings.remoteMachines} onChange={set} field="setting-remoteMachines" /></SetRow>;
+  // 감사 F 17: 원격 규칙(remote*)은 이 PC의 창만 바꾼다(서버가 웹 요청을 거절한다). 웹에서는 값만 보이고 스위치를 잠근다
+  const locked = isWeb && pcOnlySetting('remoteMachines');
+  return <SetRow id="remoteMachines" name={t('p447.switchName')} hint={locked ? t('p447.switchPcOnly') : t('p447.switchHint')} info={t('p447.switchNote')} role="remote-machines-setting"><Toggle checked={!!settings.remoteMachines} disabled={locked} onChange={set} field="setting-remoteMachines" /></SetRow>;
 }
 // P146: 성능 기록(진단 스위치). 판 설정이라 이 판에 붙은 창·웹이 모두 모은다. 10분 뒤 백엔드가 저절로 끈다(backend perf-trace.mjs)
 function PerfTraceSetting({ settings }) {

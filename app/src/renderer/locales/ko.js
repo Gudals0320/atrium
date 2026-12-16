@@ -3913,6 +3913,7 @@ export default {
     switchName: '원격',
     switchHint: 'ssh로 닿는 리눅스 PC에서 Antigravity 세션을 띄웁니다(설정 › 원격)',
     switchNote: '개발자 기능입니다. 켜면 보드가 등록한 기계마다 ssh 통로를 열고, 설정 › 원격과 새 세션 창의 기계 칸이 보입니다. 끄면 보드는 통로만 닫습니다. 원격 세션은 계속 돌고, 다시 켤 때까지 그 노드는 연결 끊김으로 보입니다.',
+    switchPcOnly: '보드 PC의 창에서만 켜고 끕니다. 여기서는 지금 값만 봅니다.', // 감사 F 17: 웹
     switchOn: '원격을 켰습니다',
     switchOff: '원격을 껐습니다: 통로를 닫았고 원격 세션은 계속 돕니다',
     failed: '원격 작업을 하지 못했습니다: {error}',

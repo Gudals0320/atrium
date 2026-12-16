@@ -126,3 +126,7 @@ export function searchItems(query, t, pages = null, items = ITEMS, max = 12) {
   out.sort((a, b) => (a.at === b.at ? a.i - b.i : a.at === 'name' ? -1 : 1));
   return out.slice(0, max).map(({ i, ...x }) => x);
 }
+
+// 감사 F 17: 이 PC의 창·CLI만 바꿀 수 있는 판 설정. 서버(backend settings.mjs touchesRemoteRules·touchesVoiceFix)가 비로컬 요청을 forbidden으로 거절하는 키와 같다.
+// 웹 화면은 이 칸의 스위치를 잠그고 PC에서 바꾸라고 풀이한다(누를 수 있는데 서버가 거절하던 것)
+export const pcOnlySetting = (key) => String(key || '').startsWith('remote') || key === 'voiceFix';
