@@ -22,6 +22,7 @@ import { permissionAllowed } from './media-permission.mjs'; // P165: 음성 입�
 import { uriListPaths, splitFolders } from '../renderer/lib/desktop-paste.js'; // P162: 붙여 넣은 파일 목록
 import { processAppId, windowAppDetails } from './app-id.mjs'; // P277: 작업 표시줄 아이콘
 import { makePathOpener } from './path-open.mjs'; // P393: 터미널 글 속 경로 열기
+import { navAllowed, ipcFromBoard } from './nav-guard.mjs'; // 감사 F P1: 판 창 이동과 IPC 호출자 확인
 import { writeGuiLauncher, isDefaultInstallDir } from '../../../backend/src/update.mjs'; // P404: 콘솔 없는 창 실행기
 import { TRAY_START_ARG, installOf, availabilityOf, loginEntry, redirectOf, makeLoginItem, fakeApi } from './login-item.mjs'; // P397: 로그인 때 트레이로 켜기
 import { uploadDirOf, uploadPath, cleanupUploads, UPLOAD_MAX_BYTES } from '../../../backend/src/uploads.mjs'; // P162: 붙여 넣은 그림 자리와 정리(P48 웹 업로드와 같은 곳·규칙) // P113: 창을 닫고 트레이에 남을 때 GPU 프로세스 메모리 돌려주기
@@ -74,6 +75,14 @@ if (TRAY_START && cfg.profile === 'real') {
     } catch (e) { early.push('tray start redirect failed ' + e.message); }
   }
 }
+// 감사 F P1: 판 첫 쪽. 판 창은 이 문서만 열고(will-navigate), IPC는 판 창의 주 프레임이 이 문서일 때만 답한다(nav-guard.mjs).
+// preload는 창이 옮겨 간 어느 문서에나 붙으므로, 다른 문서가 window.mt로 백엔드 토큰·경로 열기 등을 부르지 못하게 한다
+const BOARD_FILE = path.join(APP_ROOT, 'dist', 'index.html');
+const fromBoard = (e) => ipcFromBoard(e, win, BOARD_FILE);
+const refusedIpc = (ch, e) => log(`ipc refused ${ch} from ${String((e && e.senderFrame && e.senderFrame.url) || '?').replace(/^file:.*\//, 'file:…/').slice(0, 120)}`);
+function boardHandle(ch, fn) { ipcMain.handle(ch, (e, ...a) => { if (!fromBoard(e)) { refusedIpc(ch, e); throw new Error('forbidden'); } return fn(e, ...a); }); }
+// refused: 거절할 때 할 일(sendSync는 returnValue를 꼭 채워야 렌더러가 멈추지 않는다)
+function boardOn(ch, fn, refused = () => {}) { ipcMain.on(ch, (e, ...a) => { if (!fromBoard(e)) { refusedIpc(ch, e); refused(e); return; } fn(e, ...a); }); }
 // P397: 로그인 항목(설정 › 일반). 개발용 판·저장소 창은 OS를 부르지 않는다. 시험은 global.__mtLoginItemFake
 const loginItem = () => {
   const fake = global.__mtLoginItemFake || null;
@@ -84,8 +93,8 @@ const loginItem = () => {
     prefsFile: path.join(app.getPath('userData'), fake ? 'login-item.fake.json' : 'login-item.json'),
   });
 };
-ipcMain.handle('mt:loginItem', () => loginItem().state());
-ipcMain.handle('mt:setLoginItem', (_e, on) => { const r = loginItem().set(!!on); log(`login item ${on ? 'on' : 'off'}`); return r; });
+boardHandle('mt:loginItem', () => loginItem().state());
+boardHandle('mt:setLoginItem', (_e, on) => { const r = loginItem().set(!!on); log(`login item ${on ? 'on' : 'off'}`); return r; });
 // P397: 잠금을 못 얻은 실행(두 번째 실행)은 app.quit() 뒤에도 whenReady가 돌아 창·트레이·백엔드를 잠깐 띄웠다. ready에서 바로 돌아간다
 const gotLock = !redirected && app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
@@ -102,7 +111,7 @@ async function ensureBackend() {
   return starting;
 }
 
-ipcMain.handle('mt:backend', async () => {
+boardHandle('mt:backend', async () => {
   const info = await ensureBackend();
   return {
     port: info.port, token: info.token, pid: info.pid, profile: cfg.profile, terminalSession: cfg.terminalSession,
@@ -114,10 +123,10 @@ ipcMain.handle('mt:backend', async () => {
   };
 });
 // E5: Electron 프로세스(main, renderer, GPU 등)의 메모리와 CPU
-ipcMain.handle('mt:metrics', () => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage, memKB: m.memory.workingSetSize, privateKB: m.memory.privateBytes })));
-ipcMain.on('mt:log', (_e, line) => log('[renderer]', String(line).slice(0, 2000)));
+boardHandle('mt:metrics', () => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage, memKB: m.memory.workingSetSize, privateKB: m.memory.privateBytes })));
+boardOn('mt:log', (_e, line) => log('[renderer]', String(line).slice(0, 2000)));
 // P5: "+ 리포 열기"의 폴더 고르기
-ipcMain.handle('mt:pickFolder', async () => {
+boardHandle('mt:pickFolder', async () => {
   const r = await dialog.showOpenDialog(win, { title: tr('main.pickFolder'), properties: ['openDirectory'] });
   return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
 });
@@ -126,7 +135,7 @@ ipcMain.handle('mt:pickFolder', async () => {
 // - 탐색기에서 복사한 파일 → { kind: 'files', paths, folders }. 폴더는 넣지 않고 수만 센다
 // - 캡처한 그림 → 데이터 폴더 uploads/에 PNG로 두고 { kind: 'image', path, thumb }(thumb: 미리보기용 작은 data URL)
 // - 둘 다 아니면 null
-ipcMain.handle('mt:clipPaste', async () => {
+boardHandle('mt:clipPaste', async () => {
   let items;
   try { items = await clipboard.read(); } catch (e) { log('clipPaste read failed', e.message); return null; }
   for (const it of items) {
@@ -155,15 +164,15 @@ ipcMain.handle('mt:clipPaste', async () => {
 
 // P393: 터미널 글 속 경로. 있는지 보기(밑줄)와 열기(폴더 탐색기, 파일 기본 앱, 가운데 누르기는 고른 채 탐색기). 실행 꼴은 보이기만(path-open.mjs)
 const pathOpener = makePathOpener({ shell, log });
-ipcMain.handle('mt:pathStat', (_e, list) => pathOpener.stat(list));
-ipcMain.handle('mt:pathOpen', (_e, req) => pathOpener.open(req));
-ipcMain.handle('mt:pathHome', () => os.homedir()); // ~/… 경로 풀기
+boardHandle('mt:pathStat', (_e, list) => pathOpener.stat(list));
+boardHandle('mt:pathOpen', (_e, req) => pathOpener.open(req));
+boardHandle('mt:pathHome', () => os.homedir()); // ~/… 경로 풀기
 
 // A1 OS 알림(P3). 띄울지는 창(renderer)이 정한다(같은 대기에 한 번, 창에 초점이 있고 그 노드가 보이면 띄우지 않음).
 // 누르면 창을 앞으로 가져오고 그 노드로 화면을 옮긴다. 알림 객체를 들고 있어야 Windows에서 눌림 이벤트가 온다.
 const notifications = [];
 global.__mtNotifications = notifications; // 시험(Playwright)이 눌림을 흉내 낸다
-ipcMain.handle('mt:notify', (_e, n) => {
+boardHandle('mt:notify', (_e, n) => {
   if (!Notification.isSupported()) return { shown: false, reason: 'unsupported' };
   // P58: ifHidden이면 창이 보이고 초점이 있을 때 띄우지 않는다(창의 실제 상태는 main이 안다)
   if (n.ifHidden && win && !win.isDestroyed() && !noticeWay({ visible: win.isVisible() && !win.isMinimized(), focused: win.isFocused() }).os) return { shown: false, reason: 'window-visible' };
@@ -185,7 +194,7 @@ ipcMain.handle('mt:notify', (_e, n) => {
 let win = null;
 let tray = null;
 // I7: 트레이가 창이 없는 동안 띄운 알림의 열쇠. 창이 뜰 때 preload가 창의 "알린 대기" 기록에 합친다
-ipcMain.on('mt:trayNotified', (e) => { e.returnValue = tray ? tray.notifiedKeys() : []; });
+boardOn('mt:trayNotified', (e) => { e.returnValue = tray ? tray.notifiedKeys() : []; }, (e) => { e.returnValue = []; });
 // 창을 앞으로 가져오고(없으면 다시 만든다) 그 노드로 간다. 새 창이면 판을 다 읽은 뒤에 보낸다(I7)
 function showNode(sessionId) {
   if (!win) createWindow();
@@ -211,6 +220,7 @@ function createWindow() {
   for (const ev of ['minimize', 'hide']) win.on(ev, () => { if (!w.isDestroyed()) w.webContents.send('mt:hidden'); });
   win.on('page-title-updated', (e) => e.preventDefault()); // P9: HTML <title>이 개발용 표시("(dev)")를 덮어쓰지 않게
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!navAllowed(url, BOARD_FILE)) { e.preventDefault(); log(`navigation blocked ${String(url).replace(/^file:.*\//, 'file:…/').slice(0, 120)}`); } }); // 감사 F P1: 끌어 놓은 파일 등 다른 문서로 옮겨 가지 않는다
   win.webContents.on('render-process-gone', (_e, d) => log('render-process-gone', JSON.stringify(d)));
   // E5 2.5 조사(P3): 창이 다시 읽히거나 프로세스를 잃었는지 남긴다
   win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame) log(`navigation start ${d.isSameDocument ? 'same-doc ' : ''}${String(d.url).replace(/^file:.*\/dist\//, 'dist/')}`); });

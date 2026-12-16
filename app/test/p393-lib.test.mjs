@@ -146,8 +146,8 @@ test('창 main 여는 곳: 있는지 보기, 절대 경로만, 실행 꼴은 보
 
 test('연결: 창 main IPC 두 개, preload, 터미널 링크 제공자, 휴대폰·원격 창은 경로를 보지 않음', () => {
   const main = read('src/main/main.mjs');
-  assert.match(main, /ipcMain\.handle\('mt:pathStat'/);
-  assert.match(main, /ipcMain\.handle\('mt:pathOpen'/);
+  assert.match(main, /boardHandle\('mt:pathStat'/); // 감사 F P1: 판 창 주 프레임에서 온 것만(nav-guard.mjs)
+  assert.match(main, /boardHandle\('mt:pathOpen'/);
   const pre = read('src/main/preload.cjs');
   assert.match(pre, /pathStat: \(list\) => ipcRenderer\.invoke\('mt:pathStat', list\)/);
   assert.match(pre, /pathOpen: \(req\) => ipcRenderer\.invoke\('mt:pathOpen', req\)/);
