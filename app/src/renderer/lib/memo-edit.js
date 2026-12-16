@@ -16,3 +16,13 @@ export function memoEditView({ memo, viewport, screen }) {
   const zoom = Math.min(zFit, Math.max(viewport.zoom, MEMO_EDIT_PX / memo.w));
   return { cx: memo.x + memo.w / 2, cy: memo.y + memo.h / 2, zoom };
 }
+
+// 감사(창 05): 메모 저장. 비교 기준은 창이 가진 지금 글이고, 실패하면 그 기준을 저장 전 글로 되돌린다.
+// 전에는 저장 전에 창의 글을 초안으로 바꿔 두고(낙관적) 실패해도 그대로 둬서, 같은 글로 다시 완료하면 "바뀐 것 없음"으로 저장을 건너뛰었다
+// current: 창이 가진 메모 글, draft: 저장할 글 → 'skip'(같은 글) | 'save'
+export const memoSavePlan = (current, draft) => (draft === current ? 'skip' : 'save');
+// 저장이 실패했다. before: 저장 전 글, current: 실패를 안 때 창이 가진 글, draft: 저장하려던 글, fromEdit: 편집 칸에서 저장했나
+// → { local: 창에 둘 글(그새 서버가 다른 글을 보냈으면 그것), draft: 편집 칸에 남길 글, edit: 편집 칸을 다시 열지 }
+export function memoSaveFailed({ before, current, draft, fromEdit = true }) {
+  return { local: current === draft ? before : current, draft, edit: !!fromEdit };
+}
