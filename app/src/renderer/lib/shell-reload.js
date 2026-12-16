@@ -36,3 +36,13 @@ export function takeDraft(raw, sessionId, now = Date.now()) {
   if (!(Number(d.at) > 0) || now - Number(d.at) > DRAFT_TTL_MS || Number(d.at) > now + 60000) return null;
   return d.text;
 }
+
+// 감사(창 14·원격 R1): 외부 PC 웹의 명령 바 초안도 다시 불러오기 전후로 지킨다. 전에는 휴대폰 입력 칸 글만 두어
+// 명령 바에 쓰던 `@lead 글`이 새 화면에서 사라지고 시선 태그(`@lead `)만 남았다.
+// 받는 이(앞머리 @태그)와 본문을 한 덩어리로 세션 입력 칸 글과 다른 열쇠에 둔다(두 글이 서로 덮지 않는다)
+export const CMD_DRAFT_KEY = 'mt.reloadCmd';
+const CMD_ID = '@cmd';
+// 명령 바 글 → sessionStorage 값(없으면 null). 저절로 넣은 태그만 있는 글(사람이 쓴 것 아님)은 두지 않는다
+export function packCmdDraft(text, { autoOnly = false } = {}, now = Date.now()) { return autoOnly ? null : packDraft(CMD_ID, text, now); }
+// 저장된 값 → 명령 바 글(오래됐거나 깨졌으면 null)
+export const takeCmdDraft = (raw, now = Date.now()) => takeDraft(raw, CMD_ID, now);

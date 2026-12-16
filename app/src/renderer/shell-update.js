@@ -3,7 +3,7 @@
 // - 다시 부르기 전에: 보내지 않은 입력 글을 sessionStorage에 두고(Phone.jsx가 되살린다), 'mt-before-reload' 사건으로 맵 시점 같은 것을 저장하게 하고,
 //   서비스 워커도 registration.update()로 새 버전을 받게 한다(늦으면 기다리지 않는다). 지금 보던 화면(세션)은 history.state라 다시 불러와도 남는다
 /* global __SHELL_BUILD__ */
-import { shellReloadPlan, reloadReady, packDraft, takeDraft, SHELL_TRY_KEY, DRAFT_KEY, validMark } from './lib/shell-reload.js';
+import { shellReloadPlan, reloadReady, packDraft, takeDraft, SHELL_TRY_KEY, DRAFT_KEY, validMark, CMD_DRAFT_KEY, packCmdDraft, takeCmdDraft } from './lib/shell-reload.js';
 
 export const SHELL_MINE = typeof __SHELL_BUILD__ === 'string' && validMark(__SHELL_BUILD__) ? __SHELL_BUILD__ : null;
 const ss = () => { try { return sessionStorage; } catch { return null; } };
@@ -14,6 +14,10 @@ let draftFn = null; // () => { sessionId, text } | null
 export function setDraftSource(fn) { draftFn = fn; return () => { if (draftFn === fn) draftFn = null; }; }
 // 이 세션의 저장된 글을 꺼낸다(꺼내면 지운다. 다른 세션 것이면 그대로 둔다)
 export function takeSavedDraft(sessionId) { const t = takeDraft(read(DRAFT_KEY), sessionId); if (t) put(DRAFT_KEY, null); return t; }
+// 감사(창 14·원격 R1): 명령 바(CommandBar.jsx)의 보내지 않은 글. 휴대폰 입력 칸 글과 따로 둔다
+let cmdDraftFn = null; // () => { text, autoOnly } | null
+export function setCmdDraftSource(fn) { cmdDraftFn = fn; return () => { if (cmdDraftFn === fn) cmdDraftFn = null; }; }
+export function takeSavedCmdDraft() { const raw = read(CMD_DRAFT_KEY); if (raw) put(CMD_DRAFT_KEY, null); return takeCmdDraft(raw); }
 
 const st = { pending: null, reloading: false, seen: null, log: [] };
 function typingNow() {
@@ -52,6 +56,7 @@ async function go(server) {
   st.reloading = true; st.pending = null;
   put(SHELL_TRY_KEY, server);
   try { const d = draftFn && draftFn(); const v = d && packDraft(d.sessionId, d.text); if (v) put(DRAFT_KEY, v); } catch {}
+  try { const d = cmdDraftFn && cmdDraftFn(); const v = d && packCmdDraft(d.text, { autoOnly: d.autoOnly }); if (v) put(CMD_DRAFT_KEY, v); } catch {}
   try { window.dispatchEvent(new Event('mt-before-reload')); } catch {}
   st.log.push({ at: Date.now(), from: SHELL_MINE, to: server });
   await swUpdate(2500);

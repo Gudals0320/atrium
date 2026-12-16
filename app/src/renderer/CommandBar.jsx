@@ -31,6 +31,7 @@ import { Icon, Mark } from './lib/icons.jsx';
 import { useT, errText } from './lib/i18n.js';
 import { bandZone, bottomNext } from './lib/bottom.js'; // P43. P61: 들어가는·나가는 범위(bandZone)
 import { isWeb, uploadFiles } from './web.js'; // P48: 웹 화면의 파일 붙여넣기·끌어 놓기
+import { setCmdDraftSource, takeSavedCmdDraft } from './shell-update.js'; // 감사 창 14·원격 R1: 판 업데이트로 다시 불러와도 명령 바 글을 지킨다
 import { pathsText, filesOf, hasFiles, insertAt } from './lib/upload.js';
 import { imageTokens, mergeTokens, nextImageNo, expandImages, imageLabel, pastePathsText, wantsDesktopPaste } from './lib/desktop-paste.js'; // P162
 import { kbLift } from './lib/touch-board.js'; // P83
@@ -111,7 +112,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const sessions = useStore((st) => st.sessions);
   const deliveries = useStore((st) => st.deliveries);
   const allCount = [...sessions.values()].filter((s) => s.kind !== 'shell').length;
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => (isWeb ? takeSavedCmdDraft() : null) || ''); // 감사 창 14·원격 R1: 다시 불러오기 전에 둔 글(사람 글이라 시선 태그가 덮지 않는다)
   const [steer, setSteer] = useState(false); // P248: 스티어링(일하는 Claude Code의 지금 턴에 넣기). 기본은 대기열
   const steerRef = useRef({ on: false, to: { can: [], cannot: [] } });
   const [pick, setPick] = useState(0);
@@ -140,6 +141,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const [flash, setFlash] = useState(0); // 사이드바 이동으로 태그를 바꾼 횟수(바뀔 때마다 태그 칩을 잠깐 강조)
   useEffect(() => { if (!flash) return undefined; const id = setTimeout(() => setFlash(0), TAG_FLASH_MS); return () => clearTimeout(id); }, [flash]);
   useImperativeHandle(ref, () => ({ focus: () => taRef.current && taRef.current.focus() }));
+  useEffect(() => setCmdDraftSource(() => ({ text: textRef.current, autoOnly: !!autoRef.current && textRef.current === autoTagText(autoRef.current) })), []); // 감사 창 14·원격 R1
   useEffect(() => {
     const onDraft = (e) => {
       const v = String(e.detail || '');
