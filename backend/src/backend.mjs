@@ -480,7 +480,7 @@ export class Backend {
     this.queue.on('late_confirm', (r) => { this.store.addEvent(r.sessionId, 'delivery_late_confirmed', r); this.log(`delivery late confirm ${this.nameOf(r.sessionId)} ${r.deliveryId} (${Math.round(r.afterMs / 1000)}s after unconfirmed)`); if (this.branch && this.branch.onLateConfirm) this.branch.onLateConfirm(r); });
     this.queue.on('late', (r) => { this.store.addEvent(r.sessionId, 'delivery_late', r); this.log(`delivery late ${this.nameOf(r.sessionId)} ${r.deliveryId}: went in after cancel`); });
     this.queue.on('delivery', (d) => {
-      this.store.addEvent(d.sessionId, 'delivery', d);
+      { const { text: _t, ...ev } = d; this.store.addEvent(d.sessionId, 'delivery', ev); } // 감사 PC 2: 고친 글은 이벤트 기록에 겹쳐 남기지 않는다(전달 줄에 있다)
       if (this.entryServer) try { this.entryServer.onDelivery(d); } catch (e) { this.log('entry delivery error', e.stack); } // 바깥 입구가 보낸 전달이면 entry.delivery
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
       this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
@@ -2644,6 +2644,7 @@ export class Backend {
     this.requireTerminal();
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
     await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, keys));
+    if (c && this.relay) this.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기의 키 줄이면 그 기기가 크기를 가져간다
     s.lastUserInputAt = Date.now();
     if (s.kind === 'omo' && keys.some((k) => /^esc(ape)?$/i.test(k))) this.omoEscLater(s); // P427: 키 줄의 Esc
     this.touch(s);

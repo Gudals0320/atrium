@@ -173,6 +173,8 @@ function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board';
 // P172: 세션 안 차례(작을수록 먼저). 차례 값이 없으면 넣은 시각
 const order = (d) => d.seq ?? d.createdAt;
 
+// 감사 원격 R6: 사람이 취소할 수 있는 전달. 대기 중이거나, 막혀 물러난 뒤 다시 보내는 중(sending + 거부 이력)일 때만(P106). 이벤트·휴대폰 답이 함께 싣는다
+export const cancellable = (d) => !!d && (d.status === 'queued' || (d.status === 'sending' && !!d.refusals));
 export class DeliveryQueue extends EventEmitter {
   // view(sessionId, delivery) → { state, agentPresent, termConnected, lastUserInputAt, closed }
   // send(sessionId, text) → Promise. 터미널 오류는 code를 가진 Error로 던진다.
@@ -240,7 +242,7 @@ export class DeliveryQueue extends EventEmitter {
   cancel(id) {
     const d = this.items.get(id) || this.store.getDelivery(id);
     if (!d) throw Object.assign(new Error('no such delivery'), { code: 'not_found' });
-    if (d.status !== 'queued' && !(d.status === 'sending' && d.refusals)) throw Object.assign(new Error(`cannot cancel: ${d.status}`), { code: 'not_cancellable' });
+    if (!cancellable(d)) throw Object.assign(new Error(`cannot cancel: ${d.status}`), { code: 'not_cancellable' });
     this._set(d, 'cancelled', 'user');
     return d;
   }
@@ -272,8 +274,10 @@ export class DeliveryQueue extends EventEmitter {
     d.text = t; d.textAt = Date.now(); // P440: 묵은 글 머리는 고친 때부터 잰다
     if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t);
     d.mismatchSeen = false; d.checkedAt = 0;
+    d.textOut = true; // 감사 PC 2: 다음 전달 이벤트(놓기, 아니면 아래 한 번)에 고친 글을 실어 모든 클라이언트의 옛 글을 바꾼다
     this.emit('text_changed', { deliveryId: d.deliveryId, sessionId: d.sessionId, chars: t.length, by }); // P440: 덧붙인 지시면 followups.md에 "바뀜"(queue-notice.mjs)
     this._release(d);
+    if (d.textOut) this._emit(d); // 붙잡지 않은 대기 글을 고쳤다(놓기가 이벤트를 내지 않았다)
     return { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, text: d.text };
   }
   // 고치지 않고 놓는다(Esc). 이미 끝났거나 놓였으면 조용히 지금 상태를 돌려준다
@@ -1044,5 +1048,5 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('steer_blocked', { deliveryId: d.deliveryId, sessionId: d.sessionId, why, ...(look && look.box ? { box: look.box } : {}) });
     this._emit(d);
   }
-  _emit(d) { this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
+  _emit(d) { const text = d.textOut ? d.text : undefined; d.textOut = false; this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, cancellable: cancellable(d), ...(text !== undefined ? { text } : {}), /* 감사 원격 R6: 취소 가능 여부. 감사 PC 2: 고친 글 */ createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
 }
