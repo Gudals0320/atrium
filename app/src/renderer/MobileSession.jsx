@@ -23,6 +23,7 @@ import { SessionMuteButton } from './PhonePush.jsx';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
+import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03·16
 import { activeCards } from './lib/decisions.js';
 import { TodoCard } from './MobileApp.jsx'; // P357: 할 일 카드(홈과 같은 카드)
 import { byKey } from './lib/schedules.js'; // P397: 판 예약 목록
@@ -114,6 +115,12 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const [pins, setPins] = useState(() => readList(store(), PINS_KEY));
   const [keysOpen, setKeysOpenRaw] = useState(() => readFlag(store(), KEYS_OPEN_KEY));
   const [direct, setDirect] = useState(false);
+  // 감사(창 04): 보내지 않은 글은 세션 화면이 쥔다. 바로 치기를 켜면 입력 줄이 내려가도(!direct) 글과 보내기 상태가 남고,
+  // 그동안 판이 업데이트돼 다시 불러와도(P282) 이 글을 저장한다
+  const [draft, setDraft] = useState(() => takeSavedDraft(id) || '');
+  const draftRef = useRef(draft); draftRef.current = draft;
+  useEffect(() => setDraftSource(() => ({ sessionId: id, text: draftRef.current })), [id]);
+  const gate = useRef(null); if (!gate.current) gate.current = newDraftGate();
   const [overOpen, setOverOpen] = useState(false); // P358: 겹친 카드는 기본으로 접는다
   const [pageKey, setPageKey] = useState(null);
   const sdk = s.billing === 'sdk'; // P363: SDK 세션은 터미널이 없다(마지막 답과 입력칸)
@@ -209,7 +216,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
         ))}</div>
       )}
       {live && <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} />}
-      {(live || (sdk && alive)) && !direct && <InputRow s={s} />}
+      {(live || (sdk && alive)) && !direct && <InputRow s={s} text={draft} setText={setDraft} gate={gate.current} />}
     </div>
   );
 }
@@ -293,27 +300,35 @@ function useTaRoom(taRef) {
 }
 
 // 입력 줄: 에이전트는 대기열(session.send, 고르면 스티어링), 셸은 한 줄 치기(phone.type)
-function InputRow({ s }) {
+// 글(text)과 보내기 상태(gate)는 세션 화면(SessionScreen)이 쥔다(감사 창 04: 바로 치기를 켰다 끄면 글이 사라졌다)
+function InputRow({ s, text, setText, gate }) {
   const t = useT();
   const id = s.sessionId;
   const taRef = useRef(null);
-  const [text, setText] = useState(() => takeSavedDraft(id) || '');
   const [busy, setBusy] = useState(false);
   const [steer, setSteer] = useState(false);
   const [note, setNote] = useState(null);
   const deliveries = useMobile((m) => m.deliveries);
-  const textRef = useRef(text); textRef.current = text;
-  useEffect(() => setDraftSource(() => ({ sessionId: id, text: textRef.current })), [id]);
   const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) });
   const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; };
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]);
   useTaRoom(taRef);
   const why = steerBlock(s);
+  // 감사(창 03): 보내는 중에는 다시 들어가지 않고(음성 확정 대기 포함), 응답을 기다리는 사이 고친 글은 지우지 않는다(lib/draft-send.js)
   async function send() {
+    if (!enterSend(gate)) return;
+    let ok = false, mark = -1;
+    try { [ok, mark] = await sendOnce(); } finally {
+      setBusy(false);
+      if (leaveSend(gate, mark, ok)) { setText(''); setSteer(false); requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; }); }
+    }
+  }
+  async function sendOnce() {
     let cur = text;
-    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // 마지막 확정을 못 받으면 보내지 않고 초안을 둔다
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return [false, -1]; cur = voice.current(); } // 마지막 확정을 못 받으면 보내지 않고 초안을 둔다
     const plan = sendPlan(s, cur, { steer });
-    if (!plan || busy) return;
+    if (!plan) return [false, -1];
+    const mark = sendMark(gate);
     setBusy(true); markInteracted(id);
     try {
       if (plan.method === 'session.send') {
@@ -321,14 +336,12 @@ function InputRow({ s }) {
         const d = r && r.deliveries && r.deliveries[0];
         if (d) noteSent({ ...d, sessionId: id });
         setNote(d ? { deliveryId: d.deliveryId, at: Date.now() } : { text: t('phone.sent'), at: Date.now() });
-        setSteer(false);
       } else {
         await call('phone.type', { session: id, text: cur }, { kind: 'send' });
         setNote({ text: t('phone.sent'), at: Date.now() });
       }
-      setText(''); requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; });
-    } catch (e) { if (e.code !== 'disconnected') toast(t('phone.sendFailed', { error: errText(e) }), 'error'); }
-    setBusy(false);
+      return [true, mark];
+    } catch (e) { if (e.code !== 'disconnected') toast(t('phone.sendFailed', { error: errText(e) }), 'error'); return [false, mark]; }
   }
   const now = useNow(5000);
   const d = note && note.deliveryId ? deliveries.get(note.deliveryId) : null;
@@ -341,8 +354,8 @@ function InputRow({ s }) {
         <VoiceButton voice={voice} className="mt-mp-round mt-ph-voice" />
         <textarea ref={taRef} rows={1} value={text} data-field="mp-text" enterKeyHint="enter" autoCapitalize="off" autoCorrect="off" spellCheck={false}
           placeholder={s.kind === 'shell' ? t('phone.inputShell') : steer && !why ? t('cmdHead.phoneSteerOn') : t('phone.inputAgent')}
-          onChange={(e) => { setText(e.target.value); grow(e.target); }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+          onChange={(e) => { noteEdit(gate); setText(e.target.value); grow(e.target); }}
+          onKeyDown={(e) => { const k = sendKey(e.nativeEvent, { mode: 'ctrl' }); if (k) { e.preventDefault(); if (k === 'send') send(); } }} /* 감사 창 16: 한글 조합 중 Ctrl+Enter는 보내지 않는다 */ />
         {/* P379: 스티어링을 받지 않는 세션(자체 오케스트레이션 등)이면 단추를 흐리게 두고, 누르면 켜지 않고 "일이 끝난 뒤 들어간다"를 짧게 보인다. 보내기는 대기열 그대로 */}
         {s.kind !== 'shell' && <button type="button" className={'mt-mp-round mt-mp-steer' + (steer && !why ? ' on' : '')} data-action="mp-steer" aria-pressed={steer && !why} aria-disabled={why ? true : undefined} data-off={why || undefined} aria-label={t('cmdSteer.label')} title={why ? steerOffText(t, why) : t('cmdSteer.phoneTitle')} onPointerDown={(e) => e.preventDefault()} onClick={() => { if (why) toast(steerOffText(t, why)); else setSteer((v) => !v); }}><Ic d={I.bolt} /></button>}
         <button type="submit" className="mt-mp-round send" data-action="mp-send" disabled={busy || (!text.trim() && !voice.active)} aria-label={t('phone.send')}><Ic d={I.up} /></button>

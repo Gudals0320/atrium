@@ -222,3 +222,28 @@ export function sendLine(text, { missionOpen = false, pick = () => null } = {}) 
   if (!p || !p.name) return { error: 'none' };
   return { line: autoTagText(p.name) + s, picked: { name: p.name, by: p.by || 'centre' } };
 }
+
+// 감사(PC 1): @태그 후보는 입력값과 함께 기억한 커서로 고르고, 확정 직전의 글과 커서로 한 번 더 확인한다.
+// 전에는 그리는 순간의 selectionStart로 후보를 만들고 커서만 움직이면 다시 고르지 않아, `@auditcc PC-ONE`에서 커서를 옮긴 뒤 Tab을 누르면
+// 예전 `@a`의 첫 후보 `@all`로 바뀌었다. ↑/↓로 긴 기록 글을 불러올 때도 옛 커서 자리로 후보를 만들었다
+// sel: 마지막으로 본 { text, pos }. 글이 그 뒤 바뀌었으면(프로그램이 넣은 글) 커서는 끝이다
+export const caretOf = (sel, text) => { const s = String(text ?? ''); return sel && sel.text === s && Number.isInteger(sel.pos) ? Math.max(0, Math.min(s.length, sel.pos)) : s.length; };
+// 커서 앞 낱말이 @로 시작하면 → { start(@ 자리), q(찾는 말) } | null
+export function caretWordAt(text, pos) {
+  const s = String(text ?? '');
+  const p = Math.max(0, Math.min(s.length, pos ?? s.length));
+  const m = s.slice(0, p).match(/(^|\s)@([^\s@]*)$/);
+  return m ? { start: p - m[2].length - 1, q: m[2] } : null;
+}
+// 후보 확정. start·end: 확정 직전의 선택 범위, addr: 그 세션의 옛 주소(P66). 지금 낱말에 맞지 않는 후보면 null(아무것도 바꾸지 않는다).
+// 고른 글이 있으면 그 글을 바꾸고, 바로 뒤가 빈칸이면 빈칸을 더 넣지 않는다 → { text, caret } | null
+export function completeAt(text, start, name, { end = start, addr = null } = {}) {
+  const s = String(text ?? '');
+  const w = caretWordAt(s, start);
+  if (!w || !name) return null;
+  const q = w.q.toLowerCase();
+  if (!String(name).toLowerCase().startsWith(q) && !(addr && String(addr).toLowerCase().startsWith(q))) return null;
+  const rest = s.slice(Math.max(start, Math.min(s.length, end ?? start)));
+  const next = s.slice(0, w.start) + '@' + name + (/^\s/.test(rest) ? '' : ' ') + rest;
+  return { text: next, caret: w.start + String(name).length + 2 };
+}

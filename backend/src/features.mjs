@@ -97,6 +97,7 @@ export function attachFeatures(b, { timers = true } = {}) {
   let tickQueued = false;
   const scheduleTick = () => { if (tickQueued) return; tickQueued = true; setImmediate(() => { tickQueued = false; try { f.loops.tick(); } catch (e) { b.log('loop tick error', e.stack); } }); };
   b.queue.on('delivery', (d) => { try { f.thread.onDelivery(d); } catch (e) { b.log('thread delivery error', e.stack); } });
+  b.queue.on('text_changed', (d) => { try { const q = b.queue.items && b.queue.items.get(d.deliveryId); if (q) f.thread.onText({ deliveryId: d.deliveryId, text: q.text }); } catch (e) { b.log('thread text error', e.stack); } }); // 감사 PC 3: 대기 중에 고친 글
   b.bus.on('session', (s) => { try { f.thread.check(s.sessionId); } catch (e) { b.log('thread check error', e.stack); } scheduleTick(); });
   b.bus.on('closed', (s) => { f.thread.onClosed(s.sessionId); f.kanbans.onSessionClosed(s.sessionId); scheduleTick(); });
   // hook이 없는 세션의 턴 끝 답을 출력 보기의 지난 턴으로 남긴다(지시는 그 세션에 마지막으로 들어간 전달)

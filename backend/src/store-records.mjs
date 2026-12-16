@@ -37,6 +37,7 @@ function threadResultRow(r) {
   if (!r) return null;
   return {
     deliveryId: r.delivery_id, itemId: r.item_id, sessionId: r.session_id, name: r.name, status: r.status, reason: r.reason ?? null,
+    ...(r.text != null ? { text: r.text } : {}), // 감사 PC 3: 대기 중에 고친 글
     sentAt: r.sent_at ?? null, confirmedAt: r.confirmed_at ?? null, report: r.report == null ? null : { text: r.report, at: r.report_at, state: r.report_state, source: r.report_source, clipped: !!r.report_clipped }, updatedAt: r.updated_at,
   };
 }
@@ -85,6 +86,7 @@ export const recordMethods = {
     this.st('UPDATE thread_results SET status = ?, reason = ?, sent_at = COALESCE(?, sent_at), confirmed_at = COALESCE(?, confirmed_at), updated_at = ? WHERE delivery_id = ?')
       .run(f.status, f.reason ?? null, f.sentAt ?? null, f.confirmedAt ?? null, Date.now(), deliveryId);
   },
+  setThreadResultText(deliveryId, text) { this.st('UPDATE thread_results SET text = ?, updated_at = ? WHERE delivery_id = ?').run(text == null ? null : String(text), Date.now(), deliveryId); }, // 감사 PC 3
   setThreadReport(deliveryId, rep) {
     this.st('UPDATE thread_results SET report = ?, report_at = ?, report_state = ?, report_source = ?, report_clipped = ?, updated_at = ? WHERE delivery_id = ?')
       .run(rep.text ?? '', rep.at, rep.state ?? null, rep.source ?? null, rep.clipped ? 1 : 0, Date.now(), deliveryId);

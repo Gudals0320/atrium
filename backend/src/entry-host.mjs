@@ -47,7 +47,7 @@ export function entryHost(b, { entries, answerRetryMs = 250 }) {
     lastPrompt: (s) => (s.rt.lastPrompt ? promptTask(s.rt.lastPrompt) : null),
     errorOf: (s) => { const e = deriveState(s.rt).error || s.rt.lastError; return e ? { type: e.type || 'unknown', message: e.message ? String(e.message).slice(0, 400) : null } : null; },
     isAgent: (s) => (s.kind || 'claude') !== 'shell',
-    messages: (s) => readMessages(transcriptOf(s), { afterSeq: -1, limit: 1e9 }),
+    messages: (s, { afterSeq = -1 } = {}) => readMessages(transcriptOf(s), { afterSeq, limit: 1e9 }), // 감사 B18: 이어 읽기는 afterSeq 뒤만 읽는다(transcript.mjs 표지)
     messagesSize: (s) => { try { return fs.statSync(transcriptOf(s)).size; } catch { return null; } },
 
     // 판 대기열에 넣는다(판 send와 같은 길: 스티어링이면 typeNow + aside, 못 넣는 세션은 대기열과 steer.ok false)

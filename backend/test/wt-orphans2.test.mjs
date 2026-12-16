@@ -121,7 +121,10 @@ test('기록 파일 하나만 남은 합쳐진 워커 워크트리는 판이 지
     await wt.sync('start');
     clock += 61_000;
     await wt.sync('tick');
-    await until(() => !fs.existsSync(only) && cardsOf(t.st).length === 1, 30000, '기록 파일만 남은 워크트리 지움 + 카드');
+    // 판정은 워커마다 따로 끝난다(wt-orphans.mjs): 카드가 한 장 떠도 두 항목이 다 오를 때까지 기다린다(감사: 첫 카드에 w-side만 있던 흔들림)
+    const both = () => { const c = cardsOf(t.st); return c.length === 1 && c[0].question.includes('worktree-w-side') && c[0].question.includes('worktree-w-mix'); };
+    const toldLead = () => t.sent.some((m) => m.sid === lead.sessionId && m.text.includes('worktree-w-aside')); // 지운 뒤 부모 알림도 따로 끝난다
+    await until(() => !fs.existsSync(only) && both() && toldLead(), 30000, '기록 파일만 남은 워크트리 지움 + 부모 알림 + 두 항목이 다 오른 카드');
     assert.equal(hasRef(r.dir, 'refs/heads/worktree-w-aside'), true, '브랜치는 남긴다');
     assert.ok(fs.existsSync(r.dir + '/.atrium/records'), '기록 폴더는 그대로');
     const told = t.sent.filter((m) => m.sid === lead.sessionId && m.text.includes('worktree-w-aside'));

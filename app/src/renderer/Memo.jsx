@@ -6,7 +6,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { NodeResizer, useStore as useFlowStore } from '@xyflow/react';
 import { api } from './api.js';
 import { useStore, getState, setMemoLocal, toast, wsName, editMemo, takeMemoEdit } from './store.js';
-import { memoFar } from './lib/memo-edit.js'; // P50(#6)
+import { memoFar, memoSavePlan, memoSaveFailed } from './lib/memo-edit.js'; // P50(#6). 감사 창 05: 실패한 저장을 다시 할 수 있게
 import { Markdown } from './Markdown.jsx';
 import { toggleTask } from './lib/markdown.js';
 import { useT, t, errText, tMsg } from './lib/i18n.js';
@@ -57,11 +57,19 @@ function MemoNodeInner({ data, selected }) {
   }, [edit, far]);
   if (!m) return null;
 
-  const save = async (text = draft) => {
+  // 감사(창 05): 실패하면 창의 글을 저장 전 글로 되돌리고 편집 칸에 초안을 남긴다(같은 글로 다시 완료하면 다시 저장한다, lib/memo-edit.js)
+  const save = async (text = draft, { fromEdit = true } = {}) => {
     setEdit(false);
-    if (text === m.text) return;
+    const before = m.text;
+    if (memoSavePlan(before, text) === 'skip') return;
     setMemoLocal(id, { text });
-    try { await api.call('memo.update', { memo: id, text }); } catch (e) { toast(t('memo.saveFail', { error: errText(e) }), 'error'); }
+    try { await api.call('memo.update', { memo: id, text }); } catch (e) {
+      const cur = getState().memos.get(id);
+      const f = memoSaveFailed({ before, current: cur ? cur.text : before, draft: text, fromEdit });
+      if (f.edit) { setDraft(f.draft); setEdit(true); } // 창의 글을 되돌리기 전에 연다(되돌린 글이 초안을 덮지 않게)
+      if (cur && cur.text !== f.local) setMemoLocal(id, { text: f.local });
+      toast(t('memo.saveFail', { error: errText(e) }), 'error');
+    }
   };
   const del = async (yes = false) => {
     try {
@@ -69,7 +77,7 @@ function MemoNodeInner({ data, selected }) {
       if (r.needsConfirm) setConfirm(tMsg(r));
     } catch (e) { toast(t('memo.deleteFail', { error: errText(e) }), 'error'); }
   };
-  const onToggle = (n, checked) => save(toggleTask(m.text, n, checked));
+  const onToggle = (n, checked) => save(toggleTask(m.text, n, checked), { fromEdit: false });
   const title = firstLine(m.text);
 
   return (

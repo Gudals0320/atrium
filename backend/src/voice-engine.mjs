@@ -23,16 +23,19 @@ export function frame(kind, n, body) {
 
 // phase: off(안 뜸) | starting(띄움) | loading(모델 불러옴) | ready | error(불러오기 실패, 다음 시작에 다시)
 export class VoiceEngine extends EventEmitter {
-  constructor({ resolve = async () => null, spawn = nodeSpawn, log = () => {}, idleUnloadMs = ENGINE_IDLE_UNLOAD_MS } = {}) {
+  // killFn·stopKillMs는 시험이 바꿔 끼운다(강제 종료 대신 기록, 기다림 줄이기)
+  constructor({ resolve = async () => null, spawn = nodeSpawn, log = () => {}, idleUnloadMs = ENGINE_IDLE_UNLOAD_MS, killFn = killTree, stopKillMs = 3000 } = {}) {
     super();
-    Object.assign(this, { resolve, spawnFn: spawn, log, idleUnloadMs });
+    Object.assign(this, { resolve, spawnFn: spawn, log, idleUnloadMs, killFn, stopKillMs });
     this.proc = null; this.phase = 'off'; this.info = null; this.open = new Set(); this.idleTimer = null; this.lastError = null;
+    this.goneOf = new WeakMap(); // 자식 → { done, promise }: 끝남(exit·close·띄우기 실패)을 한 번만 처리한다
   }
   // 설치돼 있는가(엔진 자리가 있는가)
   async available() { try { return !!(await this.resolve()); } catch { return false; } }
   status() { return { phase: this.phase, ...(this.info ? { model: this.info.model, device: this.info.device } : {}), ...(this.lastError ? { error: this.lastError } : {}), streams: this.open.size }; }
 
-  // 띄우기(없으면). → true | false(설치 안 됨)
+  // 띄우기(없으면). → true | false(설치 안 됨). 띄우기 자체가 실패하면(실행 파일 없음 등) code engine_exit로 던진다.
+  // 감사 B16: 자식이 실제로 떴는지(spawn 사건) 본 뒤에만 true. 실패한 자식은 정리돼 다음 시도가 새로 띄운다
   async ensure() {
     if (this.proc) return true;
     if (this.starting) return this.starting;
@@ -40,15 +43,21 @@ export class VoiceEngine extends EventEmitter {
       const spec = await this.resolve().catch(() => null);
       if (!spec) return false;
       if (this.proc) return true;
-      this.spawnProc(spec);
+      const ok = await this.spawnProc(spec);
+      if (!ok) throw Object.assign(new Error('voice engine failed to start: ' + (this.lastError || 'spawn')), { code: 'engine_exit', detail: this.lastError || 'spawn' });
       return true;
     })();
     try { return await this.starting; } finally { this.starting = null; }
   }
+  // → Promise<bool>: 자식이 떴다(spawn) | 띄우지 못했다(error가 먼저)
   spawnProc(spec) {
     const p = this.spawnFn(spec.command, spec.args || [], { env: spec.env || process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, cwd: spec.cwd });
     this.proc = p; this.setPhase('starting'); this.info = null; this.lastError = null;
     const t0 = Date.now();
+    let spawned = false, resolveGone;
+    const g = { done: false, promise: new Promise((r) => { resolveGone = r; }) };
+    this.goneOf.set(p, g);
+    const started = new Promise((res) => { p.once('spawn', () => { spawned = true; res(true); }); p.once('error', () => res(spawned)); });
     let buf = '';
     p.stdout.setEncoding('utf8');
     p.stdout.on('data', (d) => {
@@ -65,19 +74,25 @@ export class VoiceEngine extends EventEmitter {
     p.stderr.setEncoding('utf8');
     p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-2000); });
     p.stdin.on('error', () => {});
-    p.on('error', (e) => { this.lastError = e && e.code ? String(e.code) : 'spawn'; });
-    p.on('exit', (code) => {
+    // 띄우기에 실패한 자식은 exit 없이 error·close만 온다(Node). exit·close·띄우기 실패를 한 번만 처리한다
+    const gone = (code, failed = false) => {
+      if (g.done) return;
+      g.done = true; resolveGone(code);
       if (this.proc !== p) return;
       this.proc = null; this.clearIdle();
       const was = this.phase;
-      this.setPhase(was === 'error' ? 'error' : 'off');
+      this.setPhase(failed || was === 'error' ? 'error' : 'off');
       this.log('voice engine exit ' + (code ?? '') + (this.quitting ? ' (unload)' : '') + ' ' + ((Date.now() - t0) / 1000).toFixed(1) + 's');
       if (!this.quitting && errTail.trim()) this.log('voice engine stderr: ' + errTail.trim().split(/\r?\n/).slice(-3).join(' | ').slice(0, 400));
       this.quitting = false;
       const streams = [...this.open]; this.open.clear();
       this.emit('exit', { streams });
-    });
+    };
+    p.on('error', (e) => { this.lastError = e && e.code ? String(e.code) : 'spawn'; if (!spawned) gone(null, true); });
+    p.on('exit', (code) => gone(code));
+    p.on('close', (code) => gone(code));
     this.log('voice engine start pid ' + p.pid);
+    return started;
   }
   onMsg(m) {
     if (m.ev === 'state') {
@@ -89,12 +104,12 @@ export class VoiceEngine extends EventEmitter {
     if (m.ev === 'done' || (m.ev === 'error' && m.s != null)) { this.open.delete(m.s); this.armIdle(); }
     this.emit('msg', m);
   }
-  setPhase(ph) { if (this.phase === ph) return; this.phase = ph; this.emit('phase', ph); }
+  setPhase(ph) { if (this.phase === ph) return; this.phase = ph; if (ph === 'ready' && this.idleTimer) this.armIdle(); this.emit('phase', ph); }
   write(kind, n, body) { const p = this.proc; if (!p || !p.stdin.writable) return false; try { p.stdin.write(frame(kind, n, body)); return true; } catch { return false; } }
 
   // 미리 불러오기(입력칸이 보일 때). 설치 안 됐으면 아무것도 안 한다
   async warm() {
-    if (!(await this.ensure())) return false;
+    if (!(await this.ensure().catch(() => false))) return false;
     if (this.phase === 'ready' || this.phase === 'loading') { this.armIdle(); return true; }
     this.write('load', 0);
     this.armIdle();
@@ -114,21 +129,25 @@ export class VoiceEngine extends EventEmitter {
   armIdle() {
     this.clearIdle();
     if (!this.proc || this.open.size || !(this.idleUnloadMs > 0)) return;
-    this.idleTimer = setTimeout(() => { if (!this.open.size) this.stop('idle'); }, this.idleUnloadMs);
+    // 띄우는 중·모델을 불러오는 중에는 내리지 않는다(준비된 뒤부터 다시 잰다: setPhase ready가 다시 건다)
+    this.idleTimer = setTimeout(() => { if (this.open.size) return; if (this.phase === 'starting' || this.phase === 'loading') this.armIdle(); else this.stop('idle'); }, this.idleUnloadMs);
     if (this.idleTimer.unref) this.idleTimer.unref();
   }
-  // 끄기(쉼·판 끝). 3초 안에 안 끝나면 죽인다
+  // 끄기(쉼·판 끝). stopKillMs(3초) 안에 안 끝나면 죽인다.
+  // 감사 P01: 그 전에 끝나면 타이머를 거둔다. 끝난 자식의 옛 PID로 강제 종료를 보내지 않는다(그새 다른 프로세스가 그 PID를 받을 수 있다)
   stop(why = 'stop') {
     const p = this.proc;
     this.clearIdle();
     if (!p) return Promise.resolve();
-    const exited = new Promise((r) => p.once('exit', r));
+    const g = this.goneOf.get(p);
+    const exited = g ? g.promise : new Promise((r) => p.once('exit', r));
     this.quitting = true;
     this.log('voice engine stop ' + why);
     this.write('quit', 0);
     try { p.stdin.end(); } catch {}
-    const t = setTimeout(() => killTree(p), 3000);
+    const t = setTimeout(() => { if (g && g.done) return; if (p.exitCode != null || p.signalCode != null) return; this.killFn(p); }, this.stopKillMs);
     if (t.unref) t.unref();
+    exited.then(() => clearTimeout(t), () => clearTimeout(t));
     return exited;
   }
 }

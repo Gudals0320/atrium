@@ -49,6 +49,8 @@ export class VoiceRelay {
     this.streams = new Map(); // client → stream
     this.byN = new Map(); // 엔진 녹음 번호 → stream
     this.n = 0;
+    this.starting = new Map(); // 감사 B17: client → 진행 중인 시작(한 클라이언트의 시작은 차례로)
+    this.dropped = new WeakSet(); // 연결이 끊긴 클라이언트(시작이 기다리는 사이 끊겼으면 녹음을 남기지 않는다)
     engine.on('msg', (m) => this.onEngine(m));
     engine.on('phase', (ph) => this.onPhase(ph));
     engine.on('exit', () => { for (const s of [...this.byN.values()]) { s.upError = 'engine_exit'; this.end(s, 'error'); } });
@@ -64,8 +66,19 @@ export class VoiceRelay {
   // 입력칸이 보이면 창이 부른다: 설치돼 있으면 모델을 미리 불러온다(없으면 아무것도 안 함)
   async warm() { const ok = await this.engine.warm(); return { ok, phase: this.engine.phase }; }
 
-  async start(p, client) {
-    if (!client) throw err('bad_request', 'no client');
+  // 감사 B17: 같은 클라이언트의 시작은 차례로 한다. 앞 시작의 await 사이에 뒤 시작이 끼어 둘 다 "녹음 없음"으로 보고 둘 다 등록하던 것을 막는다
+  //   (뒤 시작이 앞 녹음을 replaced로 끝낸다. 끊긴 연결의 녹음은 남지 않는다)
+  start(p, client) {
+    if (!client) return Promise.reject(err('bad_request', 'no client'));
+    const prev = this.starting.get(client) || Promise.resolve();
+    const job = prev.catch(() => {}).then(() => this.startOne(p, client));
+    const mark = job.catch(() => {});
+    this.starting.set(client, mark);
+    mark.then(() => { if (this.starting.get(client) === mark) this.starting.delete(client); });
+    return job;
+  }
+  async startOne(p, client) {
+    if (this.dropped.has(client)) throw err('voice_failed', 'client closed');
     const old = this.streams.get(client);
     if (old) this.close(old, 'replaced');
     if (!(await this.engine.available())) throw err('voice_no_engine', NO_ENGINE_MESSAGE);
@@ -78,11 +91,18 @@ export class VoiceRelay {
       const hint = fixContextHint(p && p.context);
       s.fix = { pending: new Set(), ctx: Promise.resolve().then(() => this.contextOf(hint)).catch(() => null), n: 0, counts: {}, ms: 0 };
     }
+    if (this.dropped.has(client)) throw err('voice_failed', 'client closed'); // 기다리는 사이 연결이 끊겼다
     this.streams.set(client, s); this.byN.set(n, s);
     let lang = null; try { lang = this.language(); } catch {}
-    const ok = await this.engine.openStream(n, lang && lang !== 'auto' ? { language: lang } : {});
-    if (!ok || s.ended) {
+    let ok;
+    try { ok = await this.engine.openStream(n, lang && lang !== 'auto' ? { language: lang } : {}); } catch (e) {
+      // 감사 B16: 엔진을 띄우지 못했다(실행 파일 없음 등). 등록을 거두고 엔진 실패로 알린다
       this.streams.delete(client); this.byN.delete(n); s.ended = true;
+      throw err(e.code || 'voice_failed', e.message);
+    }
+    if (!ok || s.ended || this.dropped.has(client)) {
+      this.streams.delete(client); this.byN.delete(n); s.ended = true;
+      if (ok) this.engine.abort(n); // 엔진에 열린 녹음도 거둔다(열리지 않았으면 아무것도 안 한다)
       throw err(ok ? 'voice_failed' : 'voice_no_engine', ok ? 'voice stream ended' : NO_ENGINE_MESSAGE);
     }
     s.timers.push(setTimeout(() => this.finish(s, 'limit'), this.maxMs));
@@ -210,7 +230,7 @@ export class VoiceRelay {
     if (fxPending) Promise.allSettled([...s.fix.pending]).then(() => this.log('voice ' + s.id + fixLogPart(s.fix))); // 끝난 뒤 온 다듬기까지 센 줄
   }
   close(s, reason) { this.end(s, reason, { notify: reason !== 'client_closed' && reason !== 'unmount' }); }
-  dropClient(client) { const s = this.streams.get(client); if (s) this.close(s, 'client_closed'); }
+  dropClient(client) { if (client && typeof client === 'object') this.dropped.add(client); const s = this.streams.get(client); if (s) this.close(s, 'client_closed'); }
   closeAll() { for (const s of [...this.streams.values()]) this.close(s, 'client_closed'); this.engine.stop('board'); }
 }
 

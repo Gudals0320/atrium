@@ -16,7 +16,7 @@ import { bbox } from '../../../backend/src/canvas.mjs';
 import { SIZE_DIRS, SIZE_LEVELS, ASPECT_KEYS, COMPACT_LEVELS, aspectLabel, blockState, dockState, dockLevelSize, litOf, levelSize, showBar, showLayouts, presetGlyph, sizeTargets, layoutCount, placeBar, headClearance } from './lib/selbar.js'; // P26. P73: 방향 × 비율 × 단계, 혼자인 세션도
 import { useT, errText, tOr } from './lib/i18n.js';
 import { Icon } from './lib/icons.jsx';
-import { SEARCH_LEAVE_MS, kindIcon, markRanges, showField, showSnip, movePick } from './lib/search-ui.js'; // P61: 찾기 창 다시 그리기
+import { SEARCH_LEAVE_MS, kindIcon, markRanges, showField, showSnip, movePick, searchEnter, freshResults } from './lib/search-ui.js'; // P61: 찾기 창 다시 그리기. 감사 PC 4: 지금 검색어의 결과로만 간다
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -25,6 +25,9 @@ export function SearchBox() {
   const open = useStore((st) => st.searchOpen);
   const [q, setQ] = useState('');
   const [res, setRes] = useState([]);
+  const [resQ, setResQ] = useState(''); // 감사 PC 4: 지금 결과가 답한 검색어
+  const want = useRef(null); // 감사 PC 4: 새 결과를 기다리는 중에 Enter를 누른 검색어(결과가 오면 첫 줄로 간다)
+  const goRef = useRef(null);
   const [pick, setPick] = useState(0);
   const [pending, setPending] = useState(false); // 친 말에 대한 결과를 기다리는 중(그동안은 '결과 없음'을 보이지 않는다)
   const [shown, setShown] = useState(open); // P61: 닫힌 뒤에도 올라가는 움직임 동안 남겨 둔다
@@ -51,12 +54,15 @@ export function SearchBox() {
   useEffect(() => {
     if (!open) return;
     const query = q.trim();
-    if (!query) { setRes([]); setPending(false); return; }
+    want.current = null; // 검색어가 바뀌면 기다리던 Enter는 버린다
+    if (!query) { setRes([]); setResQ(''); setPending(false); return; }
     let alive = true;
     setPending(true);
-    const timer = setTimeout(() => api.call('search.query', { q: query, limit: 20 }).then((r) => { if (alive) { setRes(r.results); setPick(0); setPending(false); } }).catch((e) => { if (alive) setPending(false); toast(t('search.fail', { error: errText(e) }), 'error'); }), 120);
+    const timer = setTimeout(() => api.call('search.query', { q: query, limit: 20 }).then((r) => { if (alive) { setRes(r.results); setResQ(query); setPick(0); setPending(false); } }).catch((e) => { if (alive) setPending(false); toast(t('search.fail', { error: errText(e) }), 'error'); }), 120);
     return () => { alive = false; clearTimeout(timer); };
   }, [q, open]);
+  // 감사 PC 4: 기다리던 Enter는 그 검색어의 결과가 오면 첫 줄로 간다
+  useEffect(() => { if (want.current && want.current === resQ) { want.current = null; if (goRef.current) goRef.current(res[0]); } }, [resQ, res]);
   // 위아래 키로 고른 줄이 목록 밖이면 보이게 굴린다
   useEffect(() => { const el = listRef.current && listRef.current.querySelector('.mt-search-item.on'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }, [pick, res]);
   if (!open && !shown) return null;
@@ -69,11 +75,18 @@ export function SearchBox() {
     else if (r.kind === 'kanban') { getState().navigateToItem && getState().navigateToItem(`kanban:${r.kanbanId}`); if (r.cardId) setFlashCard(r.cardId); }
     else getState().navigateTo && getState().navigateTo(r.sessionId);
   };
+  goRef.current = go;
+  const fresh = freshResults(q, resQ);
   const onKey = (e) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === 'Escape') { e.preventDefault(); setSearchOpen(false); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((p) => movePick(p, res.length, e.key === 'ArrowDown' ? 1 : -1)); return; }
-    if (e.key === 'Enter') { e.preventDefault(); go(res[pick]); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const how = searchEnter({ q, resQ, pending });
+      if (how === 'go') go(res[pick]);
+      else if (how === 'wait') want.current = q.trim(); // 새 결과가 오면 그 첫 줄로
+    }
   };
   const query = q.trim();
   const hl = (text) => markRanges(text, query).map((m, i) => (m.hit ? <mark key={i}>{m.text}</mark> : m.text));
@@ -88,12 +101,12 @@ export function SearchBox() {
       </div>
       {!query && <div className="mt-search-scope">{t('searchBox.scope')}</div>}
       {res.length > 0 && (
-        <div className="mt-search-list" role="listbox" ref={listRef}>
+        <div className="mt-search-list" role="listbox" ref={listRef} aria-busy={fresh ? undefined : true} data-stale={fresh ? undefined : '1'}>
           {res.map((r, i) => {
             const kindText = tOr(`searchBox.kind.${r.kind}`, r.kind);
             const fieldText = r.field ? tOr(`search.field.${r.field}`, r.label) : r.label;
             return (
-              <div key={`${r.kind}:${r.sessionId || r.memoId || r.kanbanId || r.workspaceKey}`} role="option" aria-selected={i === pick} className={`mt-search-item${i === pick ? ' on' : ''}`} data-kind={r.kind} data-name={r.name} data-field={r.field} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); go(r); }}>
+              <div key={`${r.kind}:${r.sessionId || r.memoId || r.kanbanId || r.workspaceKey}`} role="option" aria-selected={i === pick} className={`mt-search-item${i === pick ? ' on' : ''}`} data-kind={r.kind} data-name={r.name} data-field={r.field} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); if (fresh) go(r); }}>
                 <span className="mt-search-kind" data-kind={r.kind}><Icon name={kindIcon(r.kind)} /></span>
                 <span className="mt-search-main">
                   <span className="mt-search-top">

@@ -95,7 +95,7 @@ import { writeHarnessFiles, writeTokenFile, tokenFileOf } from './launch.mjs'; /
 import { attachDesktopImport } from './desktop-import.mjs'; // P34: 데스크톱 앱 세션 가져오기
 import { attachUpdater } from './updater.mjs'; // P69: 앱 안 업데이트
 import { rearmAfterLaunch, rearmOnStop } from './cc-carry.mjs'; // P398: 재시작 뒤 ScheduleWakeup 다시 걸기(p389 U4)
-import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
+import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList, closeBoardPane, closeFailedError } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
 import { draftEdit, draftMover, stashKeyChanged, clearKeyChanged } from './draft-aside.mjs'; // P128: 쓰다 만 글을 비키고 지시를 보낸 뒤 되돌린다
 import { migrateLegacyData, fixLegacyRecords, writeTombstone, MARKER } from './rename-migrate.mjs'; // P18: 이름 옮기기(multitask → Atrium)
 
@@ -2513,7 +2513,7 @@ export class Backend {
   async kill(p) {
     const s = this.resolve(p.session);
     if (isSdk(s)) return this.killSdk(s, p); // P363
-    const shared = await this.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => []);
+    const shared = await this.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => []); // 확인 글에만 쓴다(닫을 때는 closeBoardPane이 다시 읽는다)
     const kindName = s.kind || 'claude';
     const closeText = shared.length ? `패널 ${s.paneId}만 닫습니다 (같은 작업 공간의 다른 터미널 창 ${shared.length}개는 유지합니다).` : "터미널 창을 닫습니다.";
     // G2: 셸은 패널만 닫는다. 돌고 있는 명령도 함께 끝난다
@@ -2564,9 +2564,10 @@ export class Backend {
         }
       }
       const exit = s.rt.exit;
-      // 같은 작업 공간에 다른 패널이 있으면 이 패널만 닫는다
-      if (shared.length) await this.adapter.closePane(s.paneId).then(() => steps.push(`pane ${s.paneId} closed`)).catch((e) => steps.push(`pane.close failed ${e.code}`));
-      else await this.adapter.closeWorkspace(s.termWorkspaceId).then(() => steps.push(`workspace ${s.termWorkspaceId} closed`)).catch((e) => steps.push(`workspace.close failed ${e.code}`));
+      // 같은 작업 공간에 다른 패널이 있으면 이 패널만 닫는다. 감사 B05: 목록은 닫기 바로 앞에서 다시 읽고, 읽지 못하면 이 패널만 닫는다(작업 공간째 닫지 않는다)
+      // 감사 B09: 닫지 못했고 패널이 사라졌는지도 모르면 닫았다고 적지 않는다. 세션·패널 연결을 그대로 두고 실패로 돌려준다(다시 닫을 수 있다)
+      const closed = await closeBoardPane(this, s, steps);
+      if (!closed.ok) { this.log(`kill ${s.name}: close failed ${(closed.error && closed.error.code) || ''} (${steps.join(', ')})`); throw closeFailedError(this, s, closed.error); }
       this.closeSession(s, 'killed');
       // P15: 닫는 것은 보관이나 삭제다(노드의 X). 아무것도 하지 않으면 닫힌 세션으로 남고 판 밖 대화처럼 다시 보인다
       let after = null;

@@ -48,3 +48,15 @@ export function movePick(pick, n, dir) {
   if (!n) return 0;
   return ((pick + (dir > 0 ? 1 : -1)) % n + n) % n;
 }
+
+// 감사(PC 4): 검색어를 바꾸고 바로 Enter를 누르면 옛 검색어의 결과(이전 세션)로 갔다. 결과는 그 결과가 답한 검색어(resQ)와 함께 두고
+// Enter·누르기는 지금 검색어의 결과일 때만 간다. 새 결과를 기다리는 중의 Enter는 기억했다가 새 결과가 오면 그 첫 줄로 간다
+// q: 입력칸 글, resQ: 지금 결과가 답한 검색어(다듬은 것), pending: 새 결과를 기다리는 중 → 'go' | 'wait' | 'none'
+export function searchEnter({ q, resQ, pending }) {
+  const query = String(q ?? '').trim();
+  if (!query) return 'none';
+  if (resQ === query) return 'go';
+  return pending ? 'wait' : 'none';
+}
+// 보이는 결과가 지금 검색어의 것인가(아니면 누르기로도 열지 않는다)
+export const freshResults = (q, resQ) => !!String(q ?? '').trim() && String(q).trim() === resQ;
