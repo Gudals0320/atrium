@@ -437,7 +437,7 @@ const tl = makeT(LAND_TEXTS, 'land');
 const TL = (key, vars) => tl(LANG, key, vars);
 function landFailText(r) {
   const files = (r.files || []).slice(0, 8).join(', ');
-  if (['dirty', 'behind', 'holder_dirty', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
+  if (['dirty', 'behind', 'holder_dirty', 'holder_moved', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
   return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
 }
 async function landVerb() {

@@ -6,11 +6,13 @@ import { useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { setLanguage } from './lib/i18n.js';
 import { applySync, applyRow, applyGone } from './lib/mobile.js';
-import { heldCardsOf } from './lib/decisions.js'; // P439
+import { heldCardsOf, withDeferred } from './lib/decisions.js'; // P439. 감사 창 08: withDeferred
 import { perfLog } from './perf.js';
 import { teleSendFail } from './lib/phone-telemetry.js'; // P352: 보내기·키 보내기 실패는 상황과 함께(API 실패와 화면 오류는 api.js tap과 window가 저절로 남긴다)
 
-const state = { loaded: false, rows: new Map(), rev: null, boot: null, cards: [], held: null, heldCards: {}, workspaces: [], current: null, me: null, usage: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
+import { putEvent, putSnapshot, onResync } from './lib/mobile-deliveries.js'; // 감사 창 10·원격 R2: 연 세션의 대기 글은 활성 목록 답과 그 뒤 이벤트로
+
+const state = { phase: null, loaded: false, rows: new Map(), rev: null, boot: null, cards: [], held: null, heldCards: {}, workspaces: [], current: null, me: null, usage: null, deliveries: new Map(), toasts: [], fails: [], v: 0 };
 const subs = new Set();
 const changed = () => { state.v++; for (const fn of [...subs]) fn(); };
 export const getMobile = () => state;
@@ -35,7 +37,9 @@ export function call(method, params = {}, { kind = 'api' } = {}) {
   return api.call(method, params).catch((e) => { noteFail(kind, method, e); if (kind !== 'api' && e && e.code !== 'disconnected') teleSendFail(method, e, { steer: !!params.steer }); throw e; });
 }
 
+let evN = 0; // 대기 글 이벤트의 차례(세션 상세 답보다 늦게 온 이벤트를 가린다)
 function putSync(r) {
+  state.deliveries = onResync(state.deliveries, !state.loaded || r.full === true); // 감사 창 10: 전체 동기화면 비우고, 차이만이면 끝난 글만 버린다
   const n = applySync(state.loaded ? { rows: state.rows } : null, r);
   state.rows = n.rows; state.rev = n.rev; state.boot = n.boot;
   if (r.cards) state.cards = r.cards;
@@ -58,10 +62,18 @@ export function startMobileStore() {
   api.on('phone.gone', (ev) => { const n = applyGone(state, ev); state.rows = n.rows; state.rev = n.rev; changed(); });
   api.on('phone.cards', (v) => { state.cards = (v && v.cards) || []; if (v && v.held !== undefined) state.held = v.held || {}; if (v && (v.held !== undefined || v.heldCards !== undefined)) state.heldCards = heldCardsOf(v.heldCards); changed(); }); // P438: held. P439: heldCards
   api.on('phone.settings', (v) => { if (v && v.language) setLanguage(v.language); });
-  api.on('delivery', (d) => { if (!d || !d.deliveryId) return; const m = new Map(state.deliveries); m.set(d.deliveryId, { ...(m.get(d.deliveryId) || {}), ...d }); state.deliveries = m; changed(); });
+  api.on('delivery', (d) => { if (!d || !d.deliveryId) return; state.deliveries = putEvent(state.deliveries, d, ++evN); changed(); });
   api.on('$status', () => changed());
+  api.on('$conn', (c) => { const p = (c && c.phase) || null; if (p !== state.phase) { state.phase = p; changed(); } }); // 감사 원격 R4: 원격 받기를 끄면(blocked) 어느 화면이든 바로 덮는다
   api.on('usage.updated', (v) => { if (v && v.providers) { state.usage = v; changed(); } }); // P414
 }
-// 연 세션의 대기 글(phone.session 답으로 채우고 delivery 이벤트로 바꾼다)
-export function putDeliveries(list) { const m = new Map(state.deliveries); for (const d of list || []) m.set(d.deliveryId, { ...(m.get(d.deliveryId) || {}), ...d }); state.deliveries = m; changed(); }
-export function setCardsLocal(cards) { state.cards = cards; changed(); }
+// 연 세션의 대기 글: phone.session 답(그 세션의 활성 목록 전부)으로 바꾸고 delivery 이벤트로 고친다. since는 요청을 보낼 때의 deliveryMark()
+export const deliveryMark = () => evN;
+// 보낸 답의 전달(session.send). 이벤트가 먼저 왔으면 그것이 더 새것이라 그대로 둔다
+export function noteSent(d) { if (!d || !d.deliveryId || state.deliveries.has(d.deliveryId)) return; state.deliveries = putEvent(state.deliveries, d, ++evN); changed(); }
+export function putSessionDeliveries(sessionId, list, since) { state.deliveries = putSnapshot(state.deliveries, sessionId, list, since, ++evN); changed(); }
+// 감사 창 08: 할 일 카드 동작이 성공했다. 누른 때의 배열이 아니라 지금 목록에서 그 카드만 바꾼다(미루기는 나중 목록으로, 나머지는 뺀다)
+export function cardActed(id, method, params = {}) {
+  state.cards = method === 'decision.snooze' ? withDeferred(state.cards, id, true, params.until ?? null) : state.cards.filter((x) => x.id !== id);
+  changed();
+}

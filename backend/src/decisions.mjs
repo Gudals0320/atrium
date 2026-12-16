@@ -172,6 +172,8 @@ export class Decisions {
     this.autoSetting = null; // 시험이 바꾼다(없으면 판 설정 autoDecisions)
     this.askSeen = new Map(); // P385: 세션 ID → 마지막으로 본 응답 필요 질문의 열쇠(바뀔 때만 자동 카드와 견준다)
     this.rides = new Map(); // P295: 전달 ID → 그 전달에 실은 카드 ID들(실패·취소되면 다시 붙잡는다)
+    // fix-delivery B13: 이 관계는 판 DB(deliveries.rides)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽어, 그 전달이 취소·실패하면 답을 다시 붙잡는다
+    try { for (const r of b.store && b.store.activeRides ? b.store.activeRides() : []) this.rides.set(r.deliveryId, r.ids); } catch (e) { if (b.log) b.log('decision rides load error', e && e.stack); }
     this.tidying = new Map(); // P501: 세션 ID → 할 일 정리(모델)가 턴 끝 답을 보는 중인 수(자동 카드가 아직 없을 수 있다. 같은 세션의 턴 끝이 겹쳐도 마지막 것까지)
     this.wireQueue(b.queue);
   }
@@ -183,6 +185,11 @@ export class Decisions {
     q.on('delivery', (e) => { try { this.onDelivery(e); } catch (err) { this.b.log('decision ride error', err && err.stack); } });
   }
   store() { return this.b.store; }
+  // P295·fix-delivery B13: 전달에 실은 카드를 적는다(메모리 + 판 DB)
+  ride(deliveryId, ids) {
+    this.rides.set(deliveryId, ids);
+    try { if (this.store() && this.store().setDeliveryRides) this.store().setDeliveryRides(deliveryId, ids); } catch (e) { this.b.log('decision rides save error', e && e.stack); }
+  }
   // 일 상위(하위 관계의 부모)가 있으면 그 세션 ID
   workParent(s) { try { return this.branch && this.branch.relIndex ? this.branch.relIndex().workParentOf(s.sessionId) || null : null; } catch { return null; } }
   nameOf(id, fallback = null) { const s = this.b.sessions.get(id); return s ? shownName(s) || s.name : fallback || '?'; }
@@ -577,7 +584,7 @@ export class Decisions {
     const h = this.takeHeld(sessionId);
     if (!h) return null;
     const q = this.b.queue.enqueue(sessionId, h.text, { origin: { kind: 'human' } }); // B1 대기열 규칙 그대로(스티어링이 아니다)
-    this.rides.set(q.deliveryId, h.ids); // P295: 실패·취소되면 다시 붙잡는다
+    this.ride(q.deliveryId, h.ids); // P295: 실패·취소되면 다시 붙잡는다
     this.b.store.addEvent(sessionId, 'decision_flush', { ids: h.ids, deliveryId: q.deliveryId, why, now: h.now, next: h.next });
     return { deliveryId: q.deliveryId, ids: h.ids };
   }
@@ -647,15 +654,16 @@ export class Decisions {
     if (steerBlock(s, hooked)) return null; // 일하는 중 입력을 받지 않는 세션: 다음 판 전달을 기다린다
     const h = this.takeHeld(sessionId, { earlier: true }); // P429: 사람 글 뒤에 들어가니 먼저 고른 답이라고 적는다(#964: 반려 뒤에 온 "A안 유지"를 새 결정으로 읽음)
     if (!h) return null;
-    const q = this.b.queue.enqueue(sessionId, h.text, { typeNow: true, aside: true, rideOnly: true, origin: { kind: 'human' } });
-    q.frontDone = true; // 이 글이 곧 모은 답이다
-    this.rides.set(q.deliveryId, h.ids);
+    const q = this.b.queue.enqueue(sessionId, h.text, { typeNow: true, aside: true, rideOnly: true, noFront: true, origin: { kind: 'human' } }); // noFront: 이 글이 곧 모은 답이다(판 DB에도 남아 다시 뜬 판이 앞에 붙이지 않는다)
+    this.ride(q.deliveryId, h.ids);
     this.b.store.addEvent(sessionId, 'decision_flush', { ids: h.ids, deliveryId: q.deliveryId, why: 'ride_steer', now: h.now, next: h.next });
     return { deliveryId: q.deliveryId, ids: h.ids };
   }
   // P295: 전달 대기열이 그 세션에 글을 처음 보내기 직전(delivery.mjs _deliver). 붙잡은 답이 있으면 그 글 앞에 붙일 글 | null
   attachFront(d) {
     if (!d || !this.b.sessions.has(d.sessionId)) return null;
+    // fix-delivery B10(api-entry): 바깥 입구 글은 사람 글이 아니다. 모아 둔 결정 답과 레인 알림은 싣지 않고 다음 사람·판 전달을 기다린다(판 명령·문서 시작 알림은 그대로)
+    const entry = d.origin === 'entry';
     // P317: 판 명령이 늘었다는 한 줄(verbs-notice.mjs)은 맨 앞에
     let vn = null; try { vn = this.b.briefNotices ? this.b.briefNotices.attach(d.sessionId, d.deliveryId) : null; } catch (e) { this.b.log('verbs notice error', e && e.stack); }
     // P346: 문서 시작 알림 한 줄(doc-watch.mjs, 워크스페이스마다 한 번)은 판 명령 알림 다음
@@ -663,10 +671,10 @@ export class Decisions {
     if (ds) vn = vn ? vn + '\n' + ds : ds;
     const front = (t) => (vn && t ? vn + '\n' + t : vn || t || null);
     // P306: 사람이 바꾼 목표 레인 알림(plan-notify.mjs)도 같은 자리에 싣는다(결정 답 뒤)
-    let pn = null; try { pn = this.b.planNotes ? this.b.planNotes.attach(d.sessionId, d.deliveryId, 'ride') : null; } catch {}
-    const h = this.takeHeld(d.sessionId);
+    let pn = null; try { pn = !entry && this.b.planNotes ? this.b.planNotes.attach(d.sessionId, d.deliveryId, 'ride') : null; } catch {}
+    const h = entry ? null : this.takeHeld(d.sessionId);
     if (!h) return front(pn);
-    this.rides.set(d.deliveryId, [...(this.rides.get(d.deliveryId) || []), ...h.ids]);
+    this.ride(d.deliveryId, [...(this.rides.get(d.deliveryId) || []), ...h.ids]);
     this.b.store.addEvent(d.sessionId, 'decision_flush', { ids: h.ids, deliveryId: d.deliveryId, why: 'ride', now: h.now, next: h.next, origin: d.origin || null, steer: !!d.typeNow });
     this.b.log(`decision ride ${this.nameOf(d.sessionId)} ${d.deliveryId}: ${h.ids.length} answer(s) in front (${d.origin || 'board'}${d.typeNow ? ', steer' : ''})`);
     this.changed();

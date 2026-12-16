@@ -34,7 +34,7 @@ import { shownName } from './session-label.mjs';
 import { boardLang, langFor } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/wt-orphans.mjs';
-import { BOARD_RUNTIME } from './land-git.mjs';
+import { isBoardRuntime } from './land-git.mjs';
 import { liveGitMark, removeLeftover, finishRemove } from './wt-leftovers.mjs';
 import { mainCheckoutOf, RECORD_FILE_MAX } from './records.mjs';
 import { boardWtBase } from './worktree-names.mjs';
@@ -115,7 +115,7 @@ export function copyCheck(dir, hashes) {
 export async function measureLoss(dir, target, skip = null) {
   const st = await statusEntries(dir);
   let copies = 0;
-  const dirty = st == null ? null : st.filter((e) => !BOARD_RUNTIME.test(e) && !(skip && e.startsWith('?? ') && skip(e.slice(3)) && ++copies)).length;
+  const dirty = st == null ? null : st.filter((e) => !isBoardRuntime({ xy: e.slice(0, 2), path: e.slice(3) }, dir) && !(skip && e.startsWith('?? ') && skip(e.slice(3)) && ++copies)).length;
   const n = target ? await gitOut(dir, ['rev-list', '--count', 'refs/heads/' + target + '..HEAD']) : null;
   const ahead = n == null ? null : Number(n.trim()) || 0;
   return { dirty, ahead, copies };
