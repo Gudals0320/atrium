@@ -29,6 +29,7 @@ import { favoriteLaunchers, orderedLaunchers } from './lib/launchers.js';
 import { checkLabel } from './lib/session-name.js'; // P97: 새 세션 이름 칸
 import { BRAND_WORDMARK } from './lib/icons.jsx';
 import { setDraftSource, takeSavedDraft } from './shell-update.js'; // P282: 판 업데이트로 다시 불러올 때 보내지 않은 글
+import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03·16
 import { phoneList, toneOf, KEY_ROW, keyBytes, touchWheelDelta, screenBox, kbOpenOf, sendPlan, nextNeed, isPhoneDevice, LAYOUT_KEY, needsYou, PAD_KEYS, keyQueue, padKeyOf, padOpen } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js'; // P248: 스티어링 선택. P379: 못 받는 세션의 짧은 까닭
 import { pwaState, onPwa, isStandalone, isIOS, promptInstall } from './lib/pwa.js';
@@ -306,6 +307,7 @@ function PhoneSession({ s, onBack, onGo }) {
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [text, setText] = useState(() => takeSavedDraft(id) || ''); // P282: 판 업데이트로 다시 불러왔으면 보내지 않은 글을 되살린다
   const [busy, setBusy] = useState(false);
+  const gate = useRef(null); if (!gate.current) gate.current = newDraftGate(); // 감사 창 03: 보내는 중 잠금과 편집 번호
   const textRef = useRef(text); textRef.current = text;
   useEffect(() => setDraftSource(() => ({ sessionId: id, text: textRef.current })), [id]);
   const [note, setNote] = useState(null);
@@ -378,27 +380,35 @@ function PhoneSession({ s, onBack, onGo }) {
   const bump = (d) => setScale((v) => { const n = clampPhoneScale(Math.round((v + d) * 100) / 100); try { store().setItem(PHONE_SCALE_KEY, String(n)); } catch {} return n; });
   const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) }); // P165: 확정 글만 입력칸에, 미확정 글은 위 한 줄에 흐리게
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 감사(창 03): 보내는 중에는 다시 들어가지 않고, 응답을 기다리는 사이 고친 글은 지우지 않는다(lib/draft-send.js)
   async function send() {
+    const g = gate.current;
+    if (!enterSend(g)) return;
+    let ok = false, mark = -1;
+    try { [ok, mark] = await sendOnce(); } finally {
+      setBusy(false);
+      if (leaveSend(g, mark, ok)) { setText(''); setSteer(false); requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; }); }
+    }
+  }
+  async function sendOnce() {
     let cur = text;
-    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); } // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤(못 받으면 보내지 않고 초안을 둔다)
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return [false, -1]; cur = voice.current(); } // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤(못 받으면 보내지 않고 초안을 둔다)
     const plan = sendPlan(s, cur, { steer });
-    if (!plan || busy) return;
+    if (!plan) return [false, -1];
+    const mark = sendMark(gate.current);
     setBusy(true);
     markInteracted(id);
     try {
       if (plan.method === 'session.send') {
         const r = await api.call('session.send', { target: [id], text: plan.text, ...(plan.steer ? { steer: true } : {}) }); // P248: 기본 대기열, 고르면 steer
         const d = r && r.deliveries && r.deliveries[0];
-        setNote(d ? { deliveryId: d.deliveryId, at: Date.now() } : { text: t('phone.sent'), at: Date.now() });
-        setSteer(false); // P248: 한 번 보낸 뒤 끈다
+        setNote(d ? { deliveryId: d.deliveryId, at: Date.now() } : { text: t('phone.sent'), at: Date.now() }); // P248: 스티어링은 비울 때 함께 끈다(send)
       } else {
         await api.call('terminal.input', { session: id, data: plan.data });
         setNote({ text: t('phone.sent'), at: Date.now() });
       }
-      setText('');
-      requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; });
-    } catch (e) { teleSendFail(plan.method, e, { steer: !!plan.steer }); if (e.code !== 'disconnected') toast(t('phone.sendFailed', { error: errText(e) }), 'error'); } // P82: 끊긴 동안은 글을 두고 띠가 알린다
-    setBusy(false);
+      return [true, mark];
+    } catch (e) { teleSendFail(plan.method, e, { steer: !!plan.steer }); if (e.code !== 'disconnected') toast(t('phone.sendFailed', { error: errText(e) }), 'error'); return [false, mark]; } // P82: 끊긴 동안은 글을 두고 띠가 알린다
   }
   // 보낸 것의 전달 상태(대기열, 보냄, 확인 …)를 잠깐 보인다
   const d = note && note.deliveryId ? deliveries.get(note.deliveryId) : null;
@@ -449,8 +459,8 @@ function PhoneSession({ s, onBack, onGo }) {
           <VoiceButton voice={voice} className="mt-ph-voice" />
           <textarea ref={taRef} rows={1} value={text} data-field="phone-text" enterKeyHint="enter" autoCapitalize="off" autoCorrect="off" spellCheck={false}
             placeholder={s.kind === 'shell' ? t('phone.inputShell') : steer && !steerBlock(s) ? t('cmdHead.phoneSteerOn') : t('phone.inputAgent')}
-            onChange={(e) => { setText(e.target.value); grow(e.target); }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+            onChange={(e) => { noteEdit(gate.current); setText(e.target.value); grow(e.target); }}
+            onKeyDown={(e) => { const k = sendKey(e.nativeEvent, { mode: 'ctrl' }); if (k) { e.preventDefault(); if (k === 'send') send(); } }} /* 감사 창 16: 한글 조합 중 Ctrl+Enter는 보내지 않는다 */ />
           {/* P274: 스티어링은 글자 단추 대신 둥근 아이콘 토글(글 칸 폭) */}
           {s.kind !== 'shell' && (() => { const why = steerBlock(s); return (
             <button type="button" className={`mt-ph-steer${steer && !why ? ' on' : ''}`} data-action="phone-steer" aria-pressed={steer && !why} aria-disabled={why ? true : undefined} data-off={why ? '1' : undefined}

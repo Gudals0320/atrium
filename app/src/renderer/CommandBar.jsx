@@ -41,6 +41,7 @@ import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받�
 import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { newHistory, historyStep, historyPush, historyCleared } from './lib/cmd-history.js'; // 보낸 글 기록 넘기기(쓰던 글을 지키는 ↑/↓)
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
+import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 02·03: 키 반복·보내는 중 잠금, 늦은 응답이 새 초안을 지우지 않게
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 
@@ -117,6 +118,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const [sentTexts, setSentTexts] = useState({}); // deliveryId → 글(이벤트에는 글이 없다)
   const taRef = useRef(null);
   const rootRef = useRef(null);
+  const gate = useRef(newDraftGate()); // 감사 창 02·03: 보내는 중 잠금과 편집 번호(lib/draft-send.js)
   const hist = useRef(newHistory()); // 보낸 글 기록과 ↑로 들어가기 전 쓰던 글(lib/cmd-history.js)
   const [images, setImages] = useState({}); // P162: 그림 칩 번호 → { path, thumb }
   const [preview, setPreview] = useState(null); // P162: 마우스를 올린 그림 칩 { n, x, y }
@@ -141,11 +143,11 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   useEffect(() => {
     const onDraft = (e) => {
       const v = String(e.detail || '');
-      setText(v); setPick(0);
+      noteEdit(gate.current); setText(v); setPick(0);
       requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } });
     };
     // P153: 세션 맵의 카드 누르기 = 받는 세션 태그 넣기·빼기(초점은 옮기지 않는다), 맵에서 친 글자 = 입력칸에 초점(그 글자는 입력칸이 받는다)
-    const onTag = (e) => setText((cur) => toggleTag(cur, String(e.detail || '')));
+    const onTag = (e) => { noteEdit(gate.current); setText((cur) => toggleTag(cur, String(e.detail || ''))); };
     // P176: 판에서 세션을 한 번 누름(이름) · 빈 판을 누름(null). 명령줄이 비었거나 저절로 넣은 태그만 있을 때만 바꾼다. 데스크톱만
     const onAutoTag = (e) => {
       if (isCoarse()) return;
@@ -239,15 +241,24 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   }
 
   // P248: opts.steer = 이번 한 번 스티어링(Ctrl+Enter). 단추로 켠 스티어링도 같다
+  // 감사(창 02·03): 보내는 중(음성 확정 대기 포함)에는 다시 들어가지 않고, 응답을 기다리는 사이 사람이 고친 글은 성공 처리가 지우지 않는다(lib/draft-send.js)
   async function send(opts = {}) {
+    const g = gate.current;
+    if (!enterSend(g)) return;
+    let done = null;
+    try { done = await sendOnce(opts); } finally { if (leaveSend(g, done ? done.mark : -1, !!done) && done) done.clear(); }
+  }
+  // 한 번 보낸다. 보냈으면 { mark: 보낼 글을 정한 때의 편집 번호, clear: 입력칸 비우기 }, 아니면 null
+  async function sendOnce(opts) {
     // P165: 녹음 중이면 끝내고 마지막 확정 글을 받은 뒤 그 글로 보낸다. 못 받으면(엔진 오류·끊김·기다림 취소) 보내지 않고 초안을 둔다
     let cur = text;
-    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
+    if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return null; cur = voice.current(); }
+    const mark = sendMark(gate.current);
     // P436: 앞머리 @태그가 없으면 거절하지 않고 지금 판에서 고른 세션(누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션)에 보낸다
     const pickNow = () => { const ask = {}; commandDraft.dispatchEvent(new CustomEvent('sendpick', { detail: ask })); return ask.pick || null; };
     const sl = sendLine(cur, { missionOpen: getState().missionOpen, pick: pickNow });
-    if (sl.error === 'empty') return;
-    if (sl.error) { toast(t(sl.error === 'map' ? 'cmd.needTarget' : 'cmdPick.noneInView'), 'error'); return; }
+    if (sl.error === 'empty') return null;
+    if (sl.error) { toast(t(sl.error === 'map' ? 'cmd.needTarget' : 'cmdPick.noneInView'), 'error'); return null; }
     const line = sl.line, picked = sl.picked;
     const out = expandImages(line, images); // P162: 그림 칩 → 파일 경로
     // P248: 스티어링 받는 세션. 고른 세션을 붙였으면 그 글로 다시 센다(입력칸의 글에는 태그가 없었다)
@@ -262,11 +273,16 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       for (const d of r.deliveries) add[d.deliveryId] = body;
       setSentTexts((x) => ({ ...x, ...add }));
       historyPush(hist.current, out);
-      setText(''); textRef.current = ''; setAuto(null);
-      setTimeout(() => commandDraft.dispatchEvent(new Event('gazeask')), 0); // P354: 보낸 뒤 빈 명령줄에 다시 시선 태그
-      setPreview(null);
-      setSteer(false); // P248: 한 번 보낸 뒤 끈다(다음 글은 다시 대기열)
-    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); }
+      return {
+        mark,
+        clear: () => {
+          setText(''); textRef.current = ''; setAuto(null);
+          setTimeout(() => commandDraft.dispatchEvent(new Event('gazeask')), 0); // P354: 보낸 뒤 빈 명령줄에 다시 시선 태그
+          setPreview(null);
+          setSteer(false); // P248: 한 번 보낸 뒤 끈다(다음 글은 다시 대기열)
+        },
+      };
+    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); return null; }
   }
 
   function onKeyDown(e) {
@@ -287,7 +303,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       }
       return;
     }
-    if (e.key === 'Enter') { e.preventDefault(); send({ steer: e.ctrlKey || e.metaKey }); return; } // P248: Ctrl+Enter = 스티어링으로 보내기
+    const sk = sendKey(e.nativeEvent); // 감사 창 02: 누르고 있어 생긴 반복 Enter는 보내지 않는다('hold')
+    if (sk) { e.preventDefault(); if (sk === 'send') send({ steer: e.ctrlKey || e.metaKey }); return; } // P248: Ctrl+Enter = 스티어링으로 보내기
     if (e.key === 'Escape') { taRef.current.blur(); return; }
     // P155: 칩 바로 뒤 Backspace·바로 앞 Delete는 칩을 통째로 지운다(tagDeleteRange). 한글 조합 중(위의 isComposing, keyCode 229)과
     // Ctrl·Alt·Meta 조합은 기본 동작. 되돌리기(Ctrl+Z)에 남도록 그 범위를 골라 execCommand('delete')로 지우고, 안 되면 직접 지운다
@@ -493,7 +510,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
             <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
           <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
-            onChange={(e) => { setAuto(null); setText(e.target.value); setPick(0); historyCleared(hist.current, e.target.value); }}
+            onChange={(e) => { noteEdit(gate.current); setAuto(null); setText(e.target.value); setPick(0); historyCleared(hist.current, e.target.value); }}
             onFocus={() => commandDraft.dispatchEvent(new Event('gazeask'))} onKeyDown={onKeyDown} onScroll={syncScroll} spellCheck={false} data-role="command"
             onPaste={(e) => {
               if (wantsDesktopPaste(e.clipboardData, { desktop: desktopPaste })) { e.preventDefault(); pasteDesktop(); return; } // P162

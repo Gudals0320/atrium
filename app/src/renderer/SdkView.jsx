@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { toast } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { sdkDraft } from './lib/auth-relay.js';
+import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03
 import { Markdown } from './Markdown.jsx';
 import { buildItems, groupLine, inputHead, resultHead, nowOf, bgLine, elapsed, tok, money, usageParts } from './lib/sdk-face.js';
 
@@ -15,20 +16,24 @@ export function SdkInput({ s, compact = false }) {
   const [val, setVal] = useState('');
   const [steer, setSteer] = useState(false);
   const [busy, setBusy] = useState(false);
+  const gate = useRef(null); if (!gate.current) gate.current = newDraftGate();
+  // 감사(창 03): 응답을 기다리는 사이 고친 글은 성공 처리가 지우지 않는다(lib/draft-send.js)
   const send = async () => {
     const text = sdkDraft(val);
-    if (!text || busy) return;
+    if (!text || !enterSend(gate.current)) return;
+    const mark = sendMark(gate.current);
+    let ok = false;
     setBusy(true);
-    try { await api.call('session.send', { target: [s.address || s.name], text, ...(steer && s.state === 'working' ? { steer: true } : {}), source: 'bar' }); setVal(''); }
+    try { await api.call('session.send', { target: [s.address || s.name], text, ...(steer && s.state === 'working' ? { steer: true } : {}), source: 'bar' }); ok = true; }
     catch (e) { toast(t('sdkSession.sendFailed', { error: errText(e) }), 'error'); }
-    finally { setBusy(false); }
+    finally { setBusy(false); if (leaveSend(gate.current, mark, ok)) setVal(''); }
   };
   const stop = async () => { try { await api.call('session.sdkStop', { session: s.sessionId }); } catch (e) { toast(errText(e), 'error'); } };
   const alive = !!(s.sdk && s.sdk.alive);
   return (
     <div className={`mt-sdk-input nodrag${compact ? ' compact' : ''}`} data-role="sdk-input" onMouseDown={(e) => e.stopPropagation()}>
       <textarea className="mt-sdk-text" data-role="sdk-text" rows={compact ? 1 : 2} value={val} placeholder={t('sdkSession.placeholder')} spellCheck={false}
-        onChange={(e) => setVal(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+        onChange={(e) => { noteEdit(gate.current); setVal(e.target.value); }} onKeyDown={(e) => { const k = sendKey(e.nativeEvent); if (k) { e.preventDefault(); if (k === 'send') send(); } }} />
       <div className="mt-sdk-bar">
         <span className={`mt-sdk-proc dim${alive ? ' on' : ''}`} data-role="sdk-proc" data-alive={alive ? '1' : '0'}>{alive ? t('sdkSession.alive') : t('sdkSession.idle')}</span>
         {s.state === 'working' && <label className="mt-check" title={t('sdkSession.steerTitle')}><input type="checkbox" data-role="sdk-steer" checked={steer} onChange={(e) => setSteer(e.target.checked)} />{t('sdkSession.steer')}</label>}
