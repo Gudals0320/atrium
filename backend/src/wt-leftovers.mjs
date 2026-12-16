@@ -70,7 +70,7 @@ function patchGone(store, k, patch) {
     store.setMeta('goneWorktrees', list.map((x) => {
       if (!x || x.path !== k) return x;
       if (patch) return { ...x, ...patch };
-      const { left, tries, files, told, ...rest } = x; // eslint-disable-line no-unused-vars
+      const { left, tries, files, told, inv, ...rest } = x; // eslint-disable-line no-unused-vars
       return rest;
     }));
   } catch {}
@@ -121,8 +121,45 @@ function wipe(dir, left, limit) {
 }
 const slashOf = (p) => String(p).split(path.sep).join('/');
 
-// 다 못 지운 자리(goneWorktrees left)를 다시 지운다 → [{ path, gone, left, entry }]
-//   폴더가 없어졌거나 다시 git 워크트리가 된 자리는 표시만 지운다. 프로세스는 끄지 않는다
+// ---------- 남은 자리의 파일 목록(감사 B03) ----------
+// 다시 치우기는 처음 남았던 것만 지운다: 남길 때 폴더 식별자(ino·만든 때)와 파일마다 크기·고친 때를 적어 두고,
+//   다시 치울 때 새 파일·바뀐 파일·다시 만든 폴더가 보이면 아무것도 지우지 않고 자리째 남긴다(사람·다른 세션이 그 자리에 쓴 일).
+//   진단 표본(files, 최대 5개)은 목록이 아니다. 목록이 없는 옛 자리(이 고침 전에 남긴 것)는 확인할 수 없으니 지우지 않는다.
+export const INV_MAX = 2000; // 넘으면 more: 목록 밖의 파일은 새 파일로 본다(지우지 않는다)
+// → { ino, birth, files: { 상대 경로: [크기, 고친 때] | ['link'] }, more } | null(폴더 없음). 링크는 따라가지 않는다
+export function leftoverInventory(dir, max = INV_MAX) {
+  const st = dir ? lstat(dir) : null;
+  if (!st) return null;
+  const files = {}; let n = 0, more = false;
+  const walk = (d, rel) => {
+    let names = []; try { names = fs.readdirSync(d); } catch { return; }
+    for (const name of names) {
+      if (more) return;
+      const p = path.join(d, name); const s = lstat(p); if (!s) continue;
+      const r = rel ? rel + '/' + name : name;
+      if (s.isDirectory() && !s.isSymbolicLink()) { walk(p, r); continue; }
+      if (n >= max) { more = true; return; }
+      files[r] = s.isSymbolicLink() ? ['link'] : [s.size, s.mtimeMs]; n++;
+    }
+  };
+  walk(dir, '');
+  return { ino: String(st.ino), birth: st.birthtimeMs, files, more };
+}
+// 지금 자리가 남길 때 목록과 같은가 → { same, changed: [상대 경로] }. 없어진 파일은 바뀐 것이 아니다
+export function inventoryChanges(dir, inv) {
+  if (!inv || !inv.files) return { same: false, changed: [] };
+  const now = leftoverInventory(dir, INV_MAX);
+  if (!now) return { same: true, changed: [] };
+  if (now.ino !== String(inv.ino) || now.birth !== inv.birth) return { same: false, changed: ['.'] }; // 폴더를 지우고 다시 만들었다
+  const changed = Object.keys(now.files).filter((k) => { const a = now.files[k], b = inv.files[k]; return !b || a.length !== b.length || a.some((v, i) => v !== b[i]); });
+  if (now.more) changed.push('…');
+  return { same: !changed.length, changed };
+}
+
+// 다 못 지운 자리(goneWorktrees left)를 다시 지운다 → [{ path, gone, left, entry, kept?, changed? }]
+//   폴더가 없어졌거나 다시 git 워크트리가 된 자리는 표시만 지운다. 프로세스는 끄지 않는다.
+//   감사 B03: 남길 때 목록(inv)과 다르거나(kept 'changed') 목록이 없으면(kept 'unverified') 지우지 않고 다시 치우기에서 뺀다.
+//     그 자리는 goneWorktrees에 남아 스스로 열리지 않고, 판 워크트리 자리 아래면 끊긴 폴더 카드(wt-orphans)가 사람에게 묻는다
 export function retryLeftovers(store) {
   if (!store || typeof store.getMeta !== 'function') return [];
   let list = [];
@@ -131,11 +168,19 @@ export function retryLeftovers(store) {
   for (const x of list) {
     if (!x || !x.left || !x.path) continue;
     if (!lstat(x.path) || liveGitMark(x.path)) { patchGone(store, x.path, null); out.push({ path: x.path, gone: !lstat(x.path), left: [], entry: x, revived: !!lstat(x.path) }); continue; }
+    const chk = inventoryChanges(x.path, x.inv);
+    if (!chk.same) {
+      const kept = x.inv ? 'changed' : 'unverified';
+      patchGone(store, x.path, null); patchGone(store, x.path, { kept, keptAt: Date.now(), changed: chk.changed.slice(0, 20) });
+      out.push({ path: x.path, gone: false, left: [], kept, changed: chk.changed.slice(0, 20), entry: x });
+      continue;
+    }
     const r = finishRemove(x.path);
     if (r.gone) { patchGone(store, x.path, null); out.push({ path: x.path, gone: true, left: [], entry: x }); continue; }
     const tries = (x.tries || 0) + 1;
-    patchGone(store, x.path, { tries, files: r.left });
-    out.push({ path: x.path, gone: false, left: r.left, entry: { ...x, tries, files: r.left } });
+    const inv = { ...x.inv, files: Object.fromEntries(Object.entries(x.inv.files).filter(([k]) => !!lstat(path.join(x.path, k)))) }; // 남은 것만(새 파일을 목록에 들이지 않는다)
+    patchGone(store, x.path, { tries, files: r.left, inv });
+    out.push({ path: x.path, gone: false, left: r.left, entry: { ...x, tries, files: r.left, inv } });
   }
   return out;
 }
