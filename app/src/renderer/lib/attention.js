@@ -18,6 +18,16 @@ export function notifyKey(s) {
   return `${s.sessionId}|${s.state}|${(a && (a.toolUseId || a.since)) || 'x'}`;
 }
 
+// 감사 F P2: 알린 대기 열쇠(창 mt.notified, 트레이 st.notified)는 하루가 지나면 지우고, 그 안에서도 최근 것 NOTIFIED_MAX개만 둔다.
+// 같은 대기는 길어야 하루 안에 다시 오므로 오래된 열쇠는 쓸모가 없고, 고유 질문이 쌓이면 Map이 끝없이 자랐다
+export const NOTIFIED_KEEP_MS = 24 * 3600 * 1000;
+export const NOTIFIED_MAX = 500;
+export function pruneNotified(map, now = Date.now(), { maxAge = NOTIFIED_KEEP_MS, max = NOTIFIED_MAX } = {}) {
+  for (const [k, at] of map) if (!(now - at < maxAge)) map.delete(k);
+  if (map.size > max) for (const [k] of [...map].sort((a, b) => a[1] - b[1]).slice(0, map.size - max)) map.delete(k);
+  return map;
+}
+
 // 노드가 화면에 보이는가: 판 영역과 겹치고, 화면 너비가 NOTIFY_MIN_VISIBLE_PX 이상(멀리 얼굴에서는 승인 카드를 그리지 않는다)
 export function nodeVisible(nodeRect, canvasRect) {
   if (!nodeRect || !canvasRect) return false;

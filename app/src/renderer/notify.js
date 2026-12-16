@@ -3,7 +3,7 @@
 // P5: 모든 워크스페이스를 가로지른다. 알림에 워크스페이스 이름을 붙이고, 누르면 그 워크스페이스로 바꾸고 노드로 간다(navigateTo, G4).
 // 알린 대기의 열쇠는 창을 다시 열어도 같은 대기에 다시 띄우지 않도록 localStorage에 하루 동안 둔다.
 import { getState, subscribe, wsName } from './store.js';
-import { notifyKey, shouldNotify, NOTIFY_DELAY_MS } from './lib/attention.js';
+import { notifyKey, shouldNotify, pruneNotified, NOTIFY_DELAY_MS } from './lib/attention.js';
 import { askLine } from './lib/labels.js';
 import { t } from './lib/i18n.js';
 import { perfLog } from './perf.js';
@@ -14,9 +14,10 @@ const DAY = 24 * 3600 * 1000;
 function load() { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(KEY) || '{}'))); } catch { return new Map(); } }
 function save(m) { try { const now = Date.now(); localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...m].filter(([, t]) => now - t < DAY)))); } catch {} }
 
-const done = load();
+const done = pruneNotified(load());
 const pending = new Map();
 export const notifyLog = []; // 시험이 읽는다
+const NOTIFY_LOG_MAX = 500; // 감사 F P2: 오래 켜 둔 창에서 기록이 끝없이 자라지 않게(넘으면 앞의 100개를 버린다)
 
 function decide(id, key) {
   pending.delete(key);
@@ -28,9 +29,10 @@ function decide(id, key) {
   // P47: 창이 여럿 붙었으면 백엔드가 고른 클라이언트(최근에 쓴 쪽, 없으면 PC 창)만 띄운다
   const peer = notifyAllowed(getState().peers);
   if (r.notify && !peer.allowed) r = { ...r, notify: false, why: peer.reason, notifyClient: getState().peers.notify };
-  done.set(key, Date.now()); save(done);
+  done.set(key, Date.now()); pruneNotified(done); save(done); // 감사 F P2: 하루 지난 열쇠는 Map에서도 지운다(전에는 저장할 때만 걸렀다)
   const rec = { at: Date.now(), sessionId: id, name: s.name, key, ...r };
   notifyLog.push(rec);
+  if (notifyLog.length > NOTIFY_LOG_MAX) notifyLog.splice(0, 100);
   perfLog('notify', rec);
   if (!r.notify) return;
   const folder = s.workspaceKey ? wsName(s.workspaceKey) : String(s.cwd || '').split(/[\\/]/).filter(Boolean).pop() || '';

@@ -25,7 +25,7 @@ import { api } from './api.js';
 import { useStore, getState, toast, setBottomShown } from './store.js';
 import { deliveryText } from './lib/labels.js';
 import { DeliveryEdit, QueueGroup, useDeliveryEditing } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음
-import { queueView } from './lib/delivery-queue.js'; // P172
+import { queueView, pruneSentTexts } from './lib/delivery-queue.js'; // P172. 감사 F P2: pruneSentTexts
 import { ThreadPanel, ThreadToggle, commandDraft } from './Thread.jsx';
 import { Icon, Mark } from './lib/icons.jsx';
 import { useT, errText } from './lib/i18n.js';
@@ -115,6 +115,9 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const steerRef = useRef({ on: false, to: { can: [], cannot: [] } });
   const [pick, setPick] = useState(0);
   const [sentTexts, setSentTexts] = useState({}); // deliveryId → 글(이벤트에는 글이 없다)
+  // 감사 F P2: 판 전달 목록에서 빠진 전달의 글은 버린다(오래 켜 둔 창에서 사전이 끝없이 자랐다)
+  const sentSeen = useRef(new Set());
+  useEffect(() => { setSentTexts((x) => { const r = pruneSentTexts(x, new Set(deliveries.keys()), sentSeen.current); sentSeen.current = r.seen; return r.texts; }); }, [deliveries]);
   const taRef = useRef(null);
   const rootRef = useRef(null);
   const hist = useRef(newHistory()); // 보낸 글 기록과 ↑로 들어가기 전 쓰던 글(lib/cmd-history.js)

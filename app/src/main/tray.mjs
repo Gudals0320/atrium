@@ -15,16 +15,11 @@ import { ApiClient, backendInfo, health } from '../../../backend/src/client.mjs'
 import { translate, DEFAULT_LANGUAGE, LANGUAGES } from '../renderer/lib/i18n.js'; // P16: 창과 같은 사전. 언어는 판 설정 language를 따른다
 import { APP_NAME } from '../../../backend/src/config.mjs';
 import { windowTitle } from '../renderer/lib/update-notice.js'; // P71: 풍선 글에 버전
+// 감사 F 06: 내 차례·알림 열쇠는 창(renderer lib/attention.js)의 것을 그대로 쓴다. 트레이만 따로 두었을 때는 부모가 처리 중인 하위 질문(P384 heldByParent)을
+//   먼저 알리고 그 열쇠를 기억해, 정작 사람에게 올라올 때(escalated) 같은 열쇠라 건너뛰었다
+import { needsHuman, notifyKey, pruneNotified, NOTIFY_DELAY_MS, NOTIFIED_KEEP_MS } from '../renderer/lib/attention.js';
 
-export const NOTIFY_DELAY_MS = 1200; // 창의 규칙(renderer lib/attention.js)과 같다
-const NEEDS_YOU = new Set(['waiting', 'trust_wait']);
-const DAY = 24 * 3600 * 1000;
-// 같은 대기에 한 번만 띄우기 위한 열쇠. 창(renderer lib/attention.js notifyKey)과 같은 모양이라 창도 같은 대기로 본다
-export function notifyKey(s) {
-  if (!s || !NEEDS_YOU.has(s.state)) return null;
-  const a = s.ask;
-  return `${s.sessionId}|${s.state}|${(a && (a.toolUseId || a.since)) || 'x'}`;
-}
+export { notifyKey, NOTIFY_DELAY_MS };
 
 // 트레이 아이콘: 16x16 동그라미 PNG를 직접 만든다(에셋 파일 없이). 내 차례가 있으면 노랑(P93), 없으면 청록
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -97,11 +92,15 @@ export async function whenBoardReady(wc, timeoutMs = 30000) {
 // P14: closeWindow() → 창 닫기, startBackend() → 백엔드가 없으면 띄움, stopBackend() → 백엔드 끄기, confirm({ message, detail, ok }) → 참이면 진행(기본은 Electron 확인창)
 const TRAY_ID = 'tray-main'; // P47: 트레이의 클라이언트 ID(앱 하나에 트레이 하나)
 
-export function startTray({ cfg, log, hasWindow, showNode, quit, notifications = [], closeWindow = () => {}, startBackend = async () => {}, stopBackend = async () => {}, confirm = async () => false, onUpdateRestart = () => {}, appVersion = null }) {
-  const st = { lang: DEFAULT_LANGUAGE, enabled: true, connected: false, sessions: new Map(), notified: new Map(), pending: new Map(), tray: null, client: null, menuKey: null, stopped: false, busy: null, lastError: null, migration: null, migrationNoted: false };
+// api: 백엔드 클라이언트 도우미(시험이 대역을 넣는다). retryMs: 다시 붙어 볼 간격. notifyDelayMs: 알림을 정하기까지 기다림
+export function startTray({ cfg, log, hasWindow, showNode, quit, notifications = [], closeWindow = () => {}, startBackend = async () => {}, stopBackend = async () => {}, confirm = async () => false, onUpdateRestart = () => {}, appVersion = null, api = { ApiClient, backendInfo, health }, retryMs = 2000, notifyDelayMs = NOTIFY_DELAY_MS }) {
+  const st = { lang: DEFAULT_LANGUAGE, enabled: true, connected: false, live: null, retry: null, sessions: new Map(), notified: new Map(), pending: new Map(), tray: null, client: null, menuKey: null, stopped: false, busy: null, lastError: null, migration: null, migrationNoted: false };
 
   const tr = (key, vars) => translate(st.lang, key, vars);
-  const needsYou = () => [...st.sessions.values()].filter((s) => NEEDS_YOU.has(s.state)).sort((a, b) => ((a.ask && a.ask.since) || a.createdAt || 0) - ((b.ask && b.ask.since) || b.createdAt || 0));
+  // 알린 대기 열쇠를 남긴다(감사 F P2: 하루·상한 안에서만)
+  const remember = (k) => { const now = Date.now(); st.notified.set(k, now); pruneNotified(st.notified, now); };
+  const rememberWaiting = () => { for (const s of st.sessions.values()) { const k = notifyKey(s); if (k) remember(k); } };
+  const needsYou = () => [...st.sessions.values()].filter(needsHuman).sort((a, b) => ((a.ask && a.ask.since) || a.createdAt || 0) - ((b.ask && b.ask.since) || b.createdAt || 0));
 
   // P14: 메뉴의 동작. 한 번에 하나만 돈다(busy). 시험은 run(id)로 부른다
   const closeFirst = async () => { if (hasWindow()) { closeWindow(); await new Promise((r) => setTimeout(r, 300)); } };
@@ -221,7 +220,7 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     for (const s of st.sessions.values()) {
       const key = notifyKey(s);
       if (!key || st.notified.has(key) || st.pending.has(key)) continue;
-      st.pending.set(key, setTimeout(() => decide(s.sessionId, key), NOTIFY_DELAY_MS));
+      st.pending.set(key, setTimeout(() => decide(s.sessionId, key), notifyDelayMs));
     }
   }
   function decide(sessionId, key) {
@@ -229,8 +228,8 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     const s = st.sessions.get(sessionId);
     if (!s || notifyKey(s) !== key || !st.enabled || hasWindow()) return; // 그새 풀렸거나 창이 열렸다(창이 정한다)
     // P47: 다른 기기(웹 화면 등)가 최근에 쓰는 중이면 그쪽에서 띄운다. 백엔드가 트레이를 고르거나 아무도 고르지 못했을 때만 띄운다
-    if (st.peers && st.peers.notify && st.peers.notify !== TRAY_ID) { st.notified.set(key, Date.now()); log(`tray notification skipped ${sessionId} (client ${st.peers.notify} is active)`); return; }
-    st.notified.set(key, Date.now());
+    if (st.peers && st.peers.notify && st.peers.notify !== TRAY_ID) { remember(key); log(`tray notification skipped ${sessionId} (client ${st.peers.notify} is active)`); return; }
+    remember(key);
     if (!Notification.isSupported()) return log('tray notification unsupported');
     const ask = s.ask ? (s.ask.summary || (s.ask.questions && s.ask.questions[0] && s.ask.questions[0].question) || s.ask.kind) : '';
     const note = new Notification({ title: `@${s.name} ${tr(`state.${s.state === 'trust_wait' ? 'trust_wait' : 'waiting'}`)}`.slice(0, 120), body: String(ask || '').slice(0, 240), icon: NOTIFY_ICON, silent: false });
@@ -286,22 +285,32 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     scan();
   }
 
+  // 감사 F 12: 다시 붙기는 한 갈래다. 재시도 타이머(st.retry)는 하나만 두고, 지금 소켓(st.live)의 close만 상태를 지우고 다시 붙기를 건다.
+  //   전에는 구독 응답 전에 끊기면 close와 catch가 각각 타이머를 걸어 연결이 둘로 늘었다(st.client는 마지막 것만 가리켰다)
+  function retryLater() {
+    if (st.stopped || st.retry) return;
+    st.retry = setTimeout(() => { st.retry = null; connect(); }, retryMs);
+  }
   async function connect() {
-    if (st.stopped) return;
+    if (st.stopped || st.live) return;
+    let c = null;
     try {
-      const info = backendInfo(cfg);
-      if (!info || !(await health(info.port))) throw new Error('backend not running');
-      const c = new ApiClient(info);
+      const info = api.backendInfo(cfg);
+      if (!info || !(await api.health(info.port))) throw new Error('backend not running');
+      if (st.stopped) return;
+      c = new api.ApiClient(info);
+      st.live = c;
       await c.open();
       c.on(onEvent);
-      c.ws.on('close', () => { st.connected = false; st.client = null; refreshTray(); if (!st.stopped) setTimeout(connect, 2000); });
+      c.ws.on('close', () => { if (st.live !== c) return; st.live = null; st.connected = false; st.client = null; refreshTray(); retryLater(); });
       await c.call('client.hello', { client: TRAY_ID, name: 'tray', kind: 'tray' }).catch(() => {}); // P47: 트레이도 클라이언트로 알린다(알림 고르기)
       const sub = await c.call('events.subscribe');
       st.peers = sub.clients || null;
       st.sessions = new Map(sub.sessions.map((s) => [s.sessionId, s]));
       // 붙기 전에 이미 기다리던 대기는 창이 정했다고 본다(같은 대기에 다시 띄우지 않는다)
-      for (const s of st.sessions.values()) { const k = notifyKey(s); if (k) st.notified.set(k, Date.now()); }
+      rememberWaiting();
       const { settings } = await c.call('settings.get');
+      if (st.live !== c) throw new Error('connection replaced');
       st.client = c; st.connected = true;
       st.update = await c.call('update.status').catch(() => null); // P69: 옛 백엔드면 없다
       const bst = await c.call('backend.status').catch(() => null);
@@ -309,8 +318,10 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
       log(`tray connected to backend port=${info.port} tray=${!!settings.tray}`);
       apply(settings);
     } catch (e) {
+      // 실패한 소켓은 닫는다. 이미 close가 왔으면 그쪽이 다시 붙기를 걸었다(retryLater는 하나만 건다)
+      if (c && st.live === c) { st.live = null; st.client = null; try { c.close(); } catch {} }
       st.connected = false;
-      if (!st.stopped) setTimeout(connect, 2000);
+      retryLater();
     }
   }
   refreshTray();
@@ -319,9 +330,9 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
   return {
     keepRunning: () => st.enabled,
     // 창을 닫았다: 지금 기다리는 대기는 창이 이미 정했으므로 알린 것으로 친다
-    onWindowClosed() { for (const s of st.sessions.values()) { const k = notifyKey(s); if (k) st.notified.set(k, Date.now()); } refreshTray(); },
+    onWindowClosed() { rememberWaiting(); refreshTray(); },
     // 창이 새로 뜰 때 창의 "알린 대기" 기록에 합칠 열쇠들(preload가 읽는다)
-    notifiedKeys() { const now = Date.now(); return [...st.notified].filter(([, t]) => now - t < DAY); },
+    notifiedKeys() { const now = Date.now(); return [...st.notified].filter(([, t]) => now - t < NOTIFIED_KEEP_MS); },
     lang: () => st.lang, // P16: main의 대화상자도 같은 언어로
     tr,
     state: () => ({ icon: st.tray ? st.icon : null, lang: st.lang, enabled: st.enabled, connected: st.connected, busy: st.busy, lastError: st.lastError, migration: st.migration, hasTray: !!st.tray, menu: st.tray ? st.menu : null, tooltip: st.tray ? st.tooltip : null, needsYou: needsYou().map((s) => s.name), notified: [...st.notified.keys()], pending: [...st.pending.keys()], lastSleep: st.lastSleep || null, remoteAccess: st.remoteAccess !== false, update: st.update || null }),
@@ -329,6 +340,6 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     iconPng: (kind, scaleFactor = 1) => (st.images ? st.images[kind].toPNG({ scaleFactor }).toString('base64') : null), // 시험이 트레이 그림을 저장한다
     // P18: 창이 백엔드를 띄우지 못한 까닭(옛 판을 옮기지 못함 등)이나 옛 창 프로필 문제를 툴팁에 보인다
     noteError(msg) { st.lastError = String(msg || '').slice(0, 200); refreshTray(); },
-    stop() { st.stopped = true; if (st.client) st.client.close(); if (st.tray) st.tray.destroy(); st.tray = null; },
+    stop() { st.stopped = true; if (st.retry) { clearTimeout(st.retry); st.retry = null; } for (const t of st.pending.values()) clearTimeout(t); st.pending.clear(); const c = st.live; st.live = null; st.client = null; if (c) { try { c.close(); } catch {} } if (st.tray) st.tray.destroy(); st.tray = null; },
   };
 }

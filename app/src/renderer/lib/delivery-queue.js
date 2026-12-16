@@ -57,3 +57,24 @@ export function steerNotice(deliveryId, why) {
   if (toldWhy.size > 50) toldWhy.delete(toldWhy.keys().next().value);
   return true;
 }
+
+// 감사 F P2: 명령 바의 보낸 글 사전(deliveryId → 글)을 판 전달 목록에 맞춘다. 판 목록(store, 끝난 전달은 12개 넘으면 뺀다)에 나타난 적 있는데
+// 지금 없는 전달의 글은 버린다. 보낸 직후 아직 판에 오지 않은 전달의 글은 남기되, 그런 글도 최근 max개만 둔다.
+// texts: 사전, live: 지금 판에 있는 deliveryId(Set), seen: 판에서 본 적 있는 deliveryId(Set). 바뀐 것이 없으면 같은 texts를 돌려준다
+export function pruneSentTexts(texts, live, seen, { max = 200 } = {}) {
+  const nextSeen = new Set();
+  const keep = [];
+  let changed = false;
+  for (const id of Object.keys(texts || {})) {
+    if (live.has(id)) { nextSeen.add(id); keep.push(id); continue; }
+    if (seen.has(id)) { changed = true; continue; }
+    keep.push(id);
+  }
+  const waiting = keep.filter((id) => !live.has(id));
+  const over = new Set(waiting.length > max ? waiting.slice(0, waiting.length - max) : []);
+  if (over.size) changed = true;
+  if (!changed) return { texts, seen: nextSeen };
+  const out = {};
+  for (const id of keep) if (!over.has(id)) out[id] = texts[id];
+  return { texts: out, seen: nextSeen };
+}
