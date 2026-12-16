@@ -31,7 +31,7 @@
 |---|---|
 | `session.list`, `session.get` | 판 저장소 + `agent.list`, `agent.get` + hook 상세 |
 | `inbox.list` | 상태 계산기(전체 워크스페이스 내 차례·작업 완료) |
-| `session.messages { sessionId, afterSeq }` | 대화 기록 |
+| `session.messages { sessionId, afterSeq }` | 대화 기록. afterSeq 읽기는 파일마다 256줄 간격 표지(줄 → 바이트 자리, 64파일)에서 이어 읽고, 머리·크기·줄 경계가 바뀌면 처음부터 읽는다(`transcript.mjs`, 바깥 입구 `session.messages`도 afterSeq만 읽음) |
 | `session.convo { card \| session, beforeTurns?, beforeSeq?, afterSeq? }` | 대화 기록(Claude Code JSONL·Codex rollout·AGY 대화 db, 읽기 전용)을 한 꼴로, 카드 닻 둘레 창. seq는 기록 안 자리라 `session.messages`의 seq와 다르고 afterSeq는 그 자리를 포함한다 |
 | `session.events`, `delivery.list`, `changes.since { since }` | 판 이벤트·전달 기록 |
 | `terminal.snapshot { sessionId }` | `pane.read { source: "visible", format: "ansi" }` |
