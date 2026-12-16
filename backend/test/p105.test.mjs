@@ -81,7 +81,7 @@ test('P105 판정: 뒤 일은 리포를 깨워 두는 일이고(손으로도), �
 
 // ---------- 가짜 판 ----------
 // exitScreen: /exit 뒤 화면. 'bg'면 뒤 일 확인 창을 띄우고 claude가 남는다(Esc면 창이 닫힘), 'stuck'이면 화면은 그대로 claude가 남는다, 없으면 끝난다
-function fakeBoard({ exitScreen = null, kids = [], panes = [], panesFail = false } = {}) {
+function fakeBoard({ exitScreen = null, kids = [], panes = [], panesFail = false, closeFail = null, paneGone = false, refreshFail = false } = {}) {
   const root = tmp(), cwd = tmp();
   const events = [], calls = [];
   const sessions = new Map();
@@ -110,9 +110,10 @@ function fakeBoard({ exitScreen = null, kids = [], panes = [], panesFail = false
         } else if (k[0] === 'esc' && screen === BG_SCREEN) { screen = PROMPT; applyTermStatus(s.rt, 'idle'); }
       },
       workspacePanes: async () => { if (panesFail) throw Object.assign(new Error('x'), { code: 'herdr_error' }); return panes; },
-      closeWorkspace: async (id) => { calls.push(['closeWorkspace', id]); },
-      closePane: async (id) => { calls.push(['closePane', id]); },
-      refreshSubscription: async () => {},
+      closeWorkspace: async (id) => { calls.push(['closeWorkspace', id]); if (closeFail) throw Object.assign(new Error('x'), { code: closeFail }); },
+      closePane: async (id) => { calls.push(['closePane', id]); if (closeFail) throw Object.assign(new Error('x'), { code: closeFail }); },
+      getPane: async (id) => { calls.push(['getPane', id]); if (paneGone) throw Object.assign(new Error('x'), { code: 'pane_not_found' }); return { paneId: id }; },
+      refreshSubscription: async () => { if (refreshFail) throw Object.assign(new Error('x'), { code: 'unreachable' }); },
     },
   };
   const rt = newRuntime({ kind: 'claude', hooked: true });
@@ -247,5 +248,36 @@ test('P105 패널: 같은 작업 공간에 다른 패널이 있거나 패널 목
     const out = await sl.sleep(s, { by: 'auto' });
     assert.ok(calls.some((c) => c[0] === 'closeWorkspace' && c[1] === 'w1'), '혼자면 작업 공간을 닫는다(전과 같다)');
     assert.equal(sl.blocked.has(s.sessionId), false); assert.equal(out.slept, true);
+  }
+});
+
+test('감사 B09 잠재우기: 패널을 닫지 못하고 패널이 남았으면 잠듦으로 적지 않는다(패널 연결을 지키고 실패로 미룬다)', async () => {
+  for (const panes of [[{ paneId: 'w1:p1' }, { paneId: 'w1:p2' }], [{ paneId: 'w1:p1' }]]) { // closePane 길과 closeWorkspace 길
+    const { s, sl, events } = fakeBoard({ panes, closeFail: 'timeout' });
+    await assert.rejects(sl.sleep(s, { by: 'auto' }), (e) => e.code === 'close_failed');
+    assert.equal(s.paneId, 'w1:p1', '패널 연결을 버리지 않는다'); assert.equal(s.termWorkspaceId, 'w1');
+    assert.equal(s.rt.sleep, null);
+    assert.notEqual(deriveState(s.rt).state, 'sleeping');
+    assert.ok(!events.some((e) => e.kind === 'slept'));
+    assert.equal(events.find((e) => e.kind === 'sleep_failed').data.error, 'close_failed');
+    assert.equal(sl.blocked.get(s.sessionId).why, 'sleep_failed', '저절로 곧바로 되풀이하지 않는다');
+  }
+});
+
+test('감사 B09 잠재우기: 닫기가 실패해도 패널이 이미 없으면 잠든다. 구독 새로 고침만 실패하면 잠듦 그대로(실패로 적지 않는다)', async () => {
+  {
+    const { s, sl, events } = fakeBoard({ panes: [{ paneId: 'w1:p1' }], closeFail: 'unreachable', paneGone: true });
+    const out = await sl.sleep(s, { by: 'auto' });
+    assert.equal(out.slept, true); assert.equal(s.paneId, null); assert.equal(deriveState(s.rt).state, 'sleeping');
+    assert.ok(out.steps.includes('pane w1:p1 already gone'), JSON.stringify(out.steps));
+    assert.ok(!events.some((e) => e.kind === 'sleep_failed'));
+  }
+  {
+    const { s, sl, events } = fakeBoard({ panes: [{ paneId: 'w1:p1' }], refreshFail: true });
+    const out = await sl.sleep(s, { by: 'auto' });
+    assert.equal(out.slept, true); assert.equal(deriveState(s.rt).state, 'sleeping');
+    assert.ok(events.some((e) => e.kind === 'slept'));
+    assert.ok(!events.some((e) => e.kind === 'sleep_failed'), '잠든 세션을 실패로 적지 않는다');
+    assert.ok(out.steps.some((x) => /refreshSubscription failed/.test(x)));
   }
 });

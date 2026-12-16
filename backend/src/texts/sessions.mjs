@@ -10,6 +10,8 @@ export const TEXTS = {
     'sleep.refused': ({ name, why }) => `@${name} can't be put to sleep now: ${why}`,
     'sleep.stillRunningKeys': ({ name, kind }) => `The ${kind} process of @${name} did not exit after the exit keys.`,
     'sleep.stillRunningExit': ({ name }) => `The claude process of @${name} did not exit after /exit.`,
+    // 감사 B09: 끄기·잠재우기가 터미널 패널을 닫지 못했다(패널이 남았거나 알 수 없음). 세션과 패널 연결은 판에 남긴다
+    'close.failed': ({ name, code }) => `Could not close the terminal of @${name} (${code}). The session stays on the board with its terminal; try again.`,
     // sleep.mjs: 깨우기
     'wake.worktreeGone': ({ path, branch }) => `Worktree folder is gone: ${path} (branch ${branch})`,
     // sched-wake: 짐작한 신뢰 거부(신뢰 질문을 보지 못함)와 까닭 모를 끝남은 아는 것(시작 직후, 종료 코드, 끝 화면의 오류 줄)만 쓴다
@@ -106,6 +108,7 @@ export const TEXTS = {
     'sleep.refused': ({ name, why }) => `@${name} 세션을 지금 절전 모드로 전환할 수 없습니다: ${why}`,
     'sleep.stillRunningKeys': ({ name, kind }) => `@${name} 세션의 ${kind} 프로세스가 종료 키 입력 후에도 종료되지 않았습니다.`,
     'sleep.stillRunningExit': ({ name }) => `@${name} 세션의 claude 프로세스가 /exit 후에도 종료되지 않았습니다.`,
+    'close.failed': ({ name, code }) => `@${name} 세션의 터미널을 닫지 못했습니다(${code}). 세션과 터미널 연결은 판에 그대로 두었습니다. 다시 시도하세요.`,
     'wake.worktreeGone': ({ path, branch }) => `워크트리 폴더가 없습니다: ${path} (브랜치 ${branch})`,
     'wake.resumeExited': ({ kind, exit, reason, guessed, code, error }) => `대화를 재개한 직후 ${kind} 프로세스가 종료되었습니다 (${exit === 'trust_declined' && !guessed ? '폴더 신뢰 거부' : guessed || (exit === 'other' && code != null) ? `시작 직후 종료${code != null ? `, 코드 ${code}` : ''}` : exit}${reason ? `: ${reason}` : error ? `: ${error}` : ''})`,
     'wake.closed': '작업을 재개하는 동안 세션이 닫혔습니다.',

@@ -334,6 +334,21 @@ export function attachSleep(b, opts) { return new Sleeper(b, opts); }
 
 const wsOf = (s) => s.workspaceKey || '';
 
+// 감사 B05·B09: 판이 닫는 세션 패널 하나를 닫는다(끄기·잠재우기). 같은 작업 공간에 다른 패널이 있거나 목록을 읽지 못하면 이 패널만,
+//   혼자면 작업 공간째 닫는다. 목록은 닫기 바로 앞에서 읽는다(끝나기를 기다리는 사이 새로 열린 패널을 지킨다).
+//   닫기가 실패하면 패널이 이미 없는지(pane_not_found) 본다. 없으면 닫힌 것이고, 남았거나 알 수 없으면 { ok: false }(부른 쪽이 연결을 지킨다)
+export async function closeBoardPane(b, s, steps) {
+  const shared = await b.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => null);
+  let error = null;
+  if (!shared || shared.length) await b.adapter.closePane(s.paneId).then(() => steps.push(`pane ${s.paneId} closed`)).catch((e) => { error = e; steps.push(`pane.close failed ${e.code}`); });
+  else await b.adapter.closeWorkspace(s.termWorkspaceId).then(() => steps.push(`workspace ${s.termWorkspaceId} closed`)).catch((e) => { error = e; steps.push(`workspace.close failed ${e.code}`); });
+  if (!error) return { ok: true, shared: shared ? shared.length : null };
+  const gone = typeof b.adapter.getPane === 'function' ? await b.adapter.getPane(s.paneId).then(() => false, (e) => !!e && e.code === 'pane_not_found') : false;
+  if (gone) { steps.push(`pane ${s.paneId} already gone`); return { ok: true, shared: shared ? shared.length : null }; }
+  return { ok: false, error };
+}
+export const closeFailedError = (b, s, e) => apiError('close_failed', BT(b, 'close.failed', { name: s.name, code: (e && e.code) || 'error' }));
+
 export class Sleeper {
   constructor(b, { tickMs = SLEEP_TICK_MS, wakeReadyMs = WAKE_READY_MS, settleMs = WAKE_SETTLE_MS, staggerMs = WAKE_STAGGER_MS, wakeRetryMs = WAKE_RETRY_MS, bootMs = WAKE_BOOT_MS, exitSettleMs = WAKE_EXIT_SETTLE_MS, readTable = readProcessTable, readChildren = childCommands, timers = true } = {}) {
     this.b = b; this.tickMs = tickMs; this.wakeReadyMs = wakeReadyMs; this.settleMs = settleMs; this.staggerMs = staggerMs; this.readTable = readTable; this.readChildren = readChildren;
@@ -1095,9 +1110,9 @@ export class Sleeper {
         steps.push(`/exit ${Date.now() - t}ms`);
       }
       // P105: 작업 공간의 패널 목록을 읽지 못하면 이 패널만 닫는다(같은 작업 공간에 나눈 패널의 명령이 함께 죽지 않게)
-      const shared = await b.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => null);
-      if (!shared || shared.length) await b.adapter.closePane(s.paneId).then(() => steps.push(`pane ${s.paneId} closed`)).catch((e) => steps.push(`pane.close failed ${e.code}`));
-      else await b.adapter.closeWorkspace(s.termWorkspaceId).then(() => steps.push(`workspace ${s.termWorkspaceId} closed`)).catch((e) => steps.push(`workspace.close failed ${e.code}`));
+      // 감사 B09: 닫지 못했고 패널이 사라졌는지도 모르면 잠듦으로 적지 않는다(패널 연결을 지키고 잠재우기 실패로 미룬다)
+      const closed = await closeBoardPane(b, s, steps);
+      if (!closed.ok) { this.block(s, 'sleep_failed'); throw closeFailedError(b, s, closed.error); }
       try { b.relay.detach(s.sessionId); } catch {}
       const pane = s.paneId;
       // 잠든 세션은 패널이 없다. resync·자원 감시·셸 확인은 paneId가 없는 세션을 건너뛴다
@@ -1106,7 +1121,8 @@ export class Sleeper {
       rt.term = { status: null, launchPending: false, agentSessionId: null, present: false, at: Date.now() };
       rt.sleep = { at: rt.sleep.at, by, scope: rt.sleep.scope || scope, convId: conv.convId, memMB: mem.memMB, procs: mem.procs.length, prevState: prev.state, pane, ...(carriedIds ? { carried: carriedIds } : {}), ...(mach ? { machine: mach, remoteMB: mem.remoteMB ?? null } : {}) }; // P398: carried. P455: 원격은 기계와 원격 메모리(이 PC 메모리에 세지 않는다)
       b.store.updateSession(s.sessionId, { paneId: null, termWorkspaceId: null, resumeVerified: false, runtime: rt });
-      await b.adapter.refreshSubscription();
+      // 감사 B09: 잠듦은 이미 적었다. 구독 새로 고침만 실패하면 잠재우기 실패로 바꾸지 않는다(다음 재연결이 다시 맞춘다)
+      await b.adapter.refreshSubscription().catch((e) => steps.push(`refreshSubscription failed ${(e && e.code) || 'error'}`));
       // 패널의 프로세스(claude, 셸, MCP 서버)가 끝났는지 본다
       let left = mem.procs;
       for (const tw = Date.now(); left.length && Date.now() - tw < 5000; ) { await sleep(250); left = left.filter((x) => pidAlive(x.pid)); }
