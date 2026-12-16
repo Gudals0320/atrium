@@ -187,7 +187,7 @@ test('불변식: 녹음 중 보내기는 마지막 확정 글을 받은(ok) 뒤�
   const fs = await import('node:fs');
   for (const f of ['CommandBar.jsx', 'MobileSession.jsx', 'Phone.jsx', 'PhoneFull.jsx']) {
     const src = fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
-    assert.match(src, /if \(voice\.active\) \{ const fin = await voice\.finish\(\); if \(!fin\.ok\) return; cur = voice\.current\(\); \}/, f);
+    assert.match(src, /if \(voice\.active\) \{ const fin = await voice\.finish\(\); if \(!fin\.ok\) return(?: null| \[false, -1\])?; cur = voice\.current\(\); \}/, f); // 감사 창 02·03: 보내기 한 번(sendOnce)이 '보내지 않음'을 돌려준다
     assert.equal(/voice\.finish\(\d+\)/.test(src), false, f + ': 짧은 기다림 뒤 미확정 글을 보내던 옛 길이 없다');
   }
   const v = fs.readFileSync(new URL('../src/renderer/Voice.jsx', import.meta.url), 'utf8');
