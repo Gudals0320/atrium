@@ -3,9 +3,6 @@
 import fs from 'node:fs';
 import { unwrapPasted, clip } from './text.mjs';
 
-function readLines(file) {
-  try { return fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; }
-}
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -47,24 +44,61 @@ export function claudeLineMessages(o, seq, { thinking = false, notes = false } =
   return out;
 }
 
+// 감사 B18: 이어 읽기(afterSeq)가 파일 전체를 다시 읽지 않게, 파일마다 줄 번호 → 바이트 자리 표지(INDEX_EVERY줄마다, 다 쓰인 줄의 시작)를 기억한다.
+//   afterSeq 앞의 가장 가까운 표지부터 끝까지만 읽는다. 표지는 읽으면서 늘린다(첫 읽기는 전체).
+//   파일 머리(HEAD_BYTES)가 바뀌었거나 파일이 표지보다 짧아졌거나 표지 앞 바이트가 줄바꿈이 아니면(교체·축소) 표지를 버리고 처음부터 읽는다.
+//   표지는 다 쓰인 줄(줄바꿈 뒤)에만 두므로 아직 쓰는 중인 마지막 조각은 다음 읽기가 다시 본다
+const INDEX_EVERY = 256, INDEX_FILES = 64, HEAD_BYTES = 256;
+const indexes = new Map(); // file → { head: Buffer, marks: [{ line, off, lastSeq }] } (marks[0]은 줄 0, 자리 0)
+const readAt = (fd, n, pos) => { const buf = Buffer.alloc(n); let got = 0; while (got < n) { const k = fs.readSync(fd, buf, got, n - got, pos + got); if (!k) break; got += k; } return got < n ? buf.subarray(0, got) : buf; };
+function indexFor(file, fd, size) {
+  let idx = indexes.get(file);
+  if (idx) {
+    indexes.delete(file);
+    const last = idx.marks[idx.marks.length - 1];
+    if (size < idx.head.length || size < last.off || !readAt(fd, idx.head.length, 0).equals(idx.head)) idx = null;
+  }
+  if (!idx) idx = { head: null, marks: [{ line: 0, off: 0, lastSeq: -1 }] };
+  if (!idx.head || (idx.head.length < HEAD_BYTES && size > idx.head.length)) idx.head = readAt(fd, Math.min(HEAD_BYTES, size), 0);
+  indexes.set(file, idx);
+  if (indexes.size > INDEX_FILES) indexes.delete(indexes.keys().next().value);
+  return idx;
+}
+// 시험용: 기억한 표지를 비운다
+export function _resetTranscriptIndex() { indexes.clear(); }
+
 export function readMessages(file, { afterSeq = -1, limit = 500 } = {}) {
-  const lines = readLines(file);
-  if (!lines) return { exists: false, messages: [], lastSeq: -1 };
-  const out = [];
-  let lastSeq = -1;
-  const tail = lines.length - 1; // 줄바꿈으로 끝나지 않은 마지막 조각(파일이 줄바꿈으로 끝나면 빈 문자열)
-  lines.forEach((line, seq) => {
-    if (!line.trim()) return;
-    if (seq <= afterSeq) { lastSeq = seq; return; } // 이미 본 줄은 다시 파싱하지 않는다
-    let o; try { o = JSON.parse(line); } catch {
-      // 아직 쓰는 중인 마지막 조각은 lastSeq에 넣지 않는다. 다 쓰인 뒤 다음 읽기에서 읽는다(이슈 #1-4)
-      if (seq !== tail) lastSeq = seq;
-      return;
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return { exists: false, messages: [], lastSeq: -1 }; }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const idx = indexFor(file, fd, size);
+    let mark = idx.marks[0];
+    if (afterSeq >= 0) for (const mk of idx.marks) { if (mk.line <= afterSeq + 1) mark = mk; else break; }
+    if (mark.off > 0 && readAt(fd, 1, mark.off - 1)[0] !== 10) { idx.marks = [idx.marks[0]]; mark = idx.marks[0]; } // 같은 머리로 바뀐 파일
+    const buf = readAt(fd, size - mark.off, mark.off);
+    const out = [];
+    let lastSeq = mark.lastSeq, seq = mark.line, pos = 0;
+    for (;;) {
+      const nl = buf.indexOf(10, pos);
+      const tail = nl < 0; // 줄바꿈으로 끝나지 않은 마지막 조각(파일이 줄바꿈으로 끝나면 빈 조각)
+      const line = buf.toString('utf8', pos, tail ? buf.length : nl);
+      if (line.trim()) {
+        if (seq <= afterSeq) lastSeq = seq; // 이미 본 줄은 다시 파싱하지 않는다
+        else {
+          let o, ok = true;
+          try { o = JSON.parse(line); } catch { ok = false; }
+          // 아직 쓰는 중인 마지막 조각은 lastSeq에 넣지 않는다. 다 쓰인 뒤 다음 읽기에서 읽는다(이슈 #1-4)
+          if (ok) { lastSeq = seq; for (const m of claudeLineMessages(o, seq)) out.push(m); }
+          else if (!tail) lastSeq = seq;
+        }
+      }
+      if (tail) break;
+      seq++; pos = nl + 1;
+      if (seq % INDEX_EVERY === 0 && seq > idx.marks[idx.marks.length - 1].line) idx.marks.push({ line: seq, off: mark.off + pos, lastSeq });
     }
-    lastSeq = seq;
-    for (const m of claudeLineMessages(o, seq)) out.push(m);
-  });
-  return { exists: true, messages: out.slice(-limit), lastSeq };
+    return { exists: true, messages: out.slice(-limit), lastSeq };
+  } catch { return { exists: false, messages: [], lastSeq: -1 }; } finally { try { fs.closeSync(fd); } catch {} }
 }
 
 // 사람이 쓴 지시가 아니라 Claude Code가 대화 기록에 남기는 표시(거부·중단, 슬래시 명령 출력 등). 마지막 지시로 보지 않는다(P3 브리핑)
