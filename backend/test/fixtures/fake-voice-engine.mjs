@@ -1,6 +1,6 @@
 // 시험용 가짜 음성 엔진: voice-engine.py와 같은 stdio 틀을 말한다(파이썬·모델 없이).
 // 소리 64000바이트(2초)마다 확정 하나("seg<n>"), 그 사이 소리 16000바이트마다 미리보기. close면 남은 것을 확정하고 done
-// 환경: FAKE_TALK_FILE(있으면 그 파일이 있을 때만 말로 본다: 창 시험이 말·말 없음을 바꾼다), FAKE_LOAD_MS(불러오기 시간), FAKE_FAIL_LOAD=1(불러오기 실패), FAKE_FINAL_DELAY_MS(확정 지연), FAKE_CRASH_ON_AUDIO=1(소리 받으면 죽음), FAKE_NO_DONE=1(done 안 줌)
+// 환경: FAKE_TALK_FILE(있으면 그 파일이 있을 때만 말로 본다: 창 시험이 말·말 없음을 바꾼다), FAKE_LOAD_MS(불러오기 시간), FAKE_FAIL_LOAD=1(불러오기 실패), FAKE_FINAL_DELAY_MS(확정 지연), FAKE_CRASH_ON_AUDIO=1(소리 받으면 죽음), FAKE_NO_DONE=1(done 안 줌), FAKE_IGNORE_QUIT=1(quit·stdin 끝을 무시: 강제 종료 시험)
 import fs from 'node:fs';
 const E = process.env;
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\n');
@@ -43,7 +43,8 @@ process.stdin.on('data', (d) => {
     }
     else if (kind === 4) streams.delete(s);
     else if (kind === 5) load();
-    else if (kind === 6) process.exit(0);
+    else if (kind === 6) { if (E.FAKE_IGNORE_QUIT !== '1') process.exit(0); }
   }
 });
-process.stdin.on('end', () => process.exit(0));
+process.stdin.on('end', () => { if (E.FAKE_IGNORE_QUIT !== '1') process.exit(0); });
+if (E.FAKE_IGNORE_QUIT === '1') setInterval(() => {}, 1000);

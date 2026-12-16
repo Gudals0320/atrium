@@ -25,7 +25,7 @@ import { api } from './api.js';
 import { useStore, getState, toast, setBottomShown } from './store.js';
 import { deliveryText } from './lib/labels.js';
 import { DeliveryEdit, QueueGroup, useDeliveryEditing } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음
-import { queueView } from './lib/delivery-queue.js'; // P172
+import { queueView, textOf } from './lib/delivery-queue.js'; // P172. 감사 PC 2: textOf(판이 알린 글을 앞세운다)
 import { ThreadPanel, ThreadToggle, commandDraft } from './Thread.jsx';
 import { Icon, Mark } from './lib/icons.jsx';
 import { useT, errText } from './lib/i18n.js';
@@ -488,7 +488,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
             <div key={d.deliveryId} className={`mt-delivery ds-${d.status}`} data-delivery={d.deliveryId} data-status={d.status}>
               <b>@{d.name || '?'}</b>
               <span className="mt-delivery-st">{deliveryText(d)}</span>
-              <span className="mt-delivery-text">{[...(sentTexts[d.deliveryId] ?? d.text ?? '').replace(/\s+/g, ' ')].slice(0, 60).join('')}</span>
+              <span className="mt-delivery-text">{[...(textOf(d, sentTexts) ?? '').replace(/\s+/g, ' ')].slice(0, 60).join('')}</span>
               {d.status === 'queued' && <button className="mt-btn ghost small" data-action="delivery-edit" onClick={() => startEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
               {d.status === 'queued' && <button className="mt-btn ghost small" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}
               {!FINAL.has(d.status) && <span className="mt-spin" />}

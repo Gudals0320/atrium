@@ -12,7 +12,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
-import { useMobile, call, putDeliveries, noteFail } from './mobile-store.js';
+import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail } from './mobile-store.js';
+import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
 import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, TA_MAX } from './lib/mobile.js';
@@ -128,22 +129,21 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const need = needsYou(s);
   const setKeysOpen = (v) => { setKeysOpenRaw(v); try { store().setItem(KEYS_OPEN_KEY, v ? '1' : '0'); } catch {} };
   const prev = useRef(null);
-  const timer = useRef(0);
-  const lastFetch = useRef(0);
-  // 기다리는 요청·대기 글만 받는다(brief: 마지막 답·끝 줄 없이, 화면을 읽지 않는다)
-  const fetchDetail = () => {
-    clearTimeout(timer.current);
-    const run = () => { lastFetch.current = Date.now(); call('phone.session', { session: id, ...(sdk ? {} : { brief: true }) }) /* P363: SDK 세션은 마지막 답까지 */.then((d) => { setDetail(d); putDeliveries(d.deliveries); }).catch(() => {}); };
-    const wait = 1200 - (Date.now() - lastFetch.current);
-    if (wait > 0) timer.current = setTimeout(run, wait); else run();
-  };
+  // 기다리는 요청·대기 글만 받는다(brief: 마지막 답·끝 줄 없이, 화면을 읽지 않는다).
+  // 감사 창 10·원격 R2: 답의 대기 글은 이 세션의 활성 목록 전부라 그것으로 바꾼다(요청 뒤에 온 이벤트는 남긴다).
+  // 감사 창 09: 지연 조회(키 뒤 700ms 포함)는 한 fetcher가 쥐고, 화면을 떠나면 모두 취소한다(옛 세션이 phone.session으로 구독을 되가져가지 않게)
+  const fetcher = useMemo(() => detailFetcher(() => {
+    const since = deliveryMark();
+    call('phone.session', { session: id, ...(sdk ? {} : { brief: true }) }) /* P363: SDK 세션은 마지막 답까지 */.then((d) => { setDetail(d); putSessionDeliveries(id, d.deliveries, since); }).catch(() => {});
+  }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fetchDetail = () => fetcher.now();
   // 보는 중: 이 세션은 저절로 잠재우지 않는다(판 sleep.mjs board.viewing). 30초마다, 떠나면 비운다
   useEffect(() => { const say = (on) => api.call('board.viewing', on ? { focus: id, close: [id], inputAgoMs: 0 } : { focus: null, close: [] }).catch(() => {}); say(true); const iv = setInterval(() => say(true), 30000); return () => { clearInterval(iv); say(false); }; }, [id]);
   // 열 때, 줄이 바뀔 때(상태·답·활동·요청), 다시 붙을 때. P358: 세션 화면이 열고 닫힐 때 페이지 높이를 다시 잰다
-  useEffect(() => { enterSession(id); if (s.unseen) call('session.markSeen', { session: id }).catch(() => {}); fetchDetail(); const off = api.on('$open', () => fetchDetail()); if (window.__mtMobileFit) window.__mtMobileFit(); return () => { off(); clearTimeout(timer.current); api.call('phone.close').catch(() => {}); if (window.__mtMobileFit) window.__mtMobileFit(); }; }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { enterSession(id); if (s.unseen) call('session.markSeen', { session: id }).catch(() => {}); fetchDetail(); const off = api.on('$open', () => fetchDetail()); if (window.__mtMobileFit) window.__mtMobileFit(); return () => { off(); fetcher.stop(); api.call('phone.close').catch(() => {}); if (window.__mtMobileFit) window.__mtMobileFit(); }; }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prev.current && detailStale(prev.current, s)) fetchDetail(); prev.current = s; if (s.unseen && prev.current) call('session.markSeen', { session: id }).catch(() => {}); }, [s]); // eslint-disable-line react-hooks/exhaustive-deps
   const keys = useMemo(() => keyQueue((list) => call('session.keys', { session: id, keys: list }, { kind: 'keys' }), (e) => { if (e.code !== 'disconnected') toast(t('phoneKeys.failed', { error: errText(e) }), 'error'); }), [id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const press = (k) => { markInteracted(id); keys.push(k); if (needsYou(s)) setTimeout(fetchDetail, 700); };
+  const press = (k) => { markInteracted(id); keys.push(k); if (needsYou(s)) fetcher.after(700); };
   // 바로 치기: 화면 키보드를 터미널(xterm 입력 칸)에 연다. 누르는 동안(사용자 동작 안)에 초점을 줘야 iOS가 키보드를 띄운다
   const typeDirect = () => {
     const ta = document.querySelector('[data-role=mp-termbox] .xterm-helper-textarea');
@@ -212,7 +212,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
         <div className="mt-mp-queue" data-role="mp-queue">{queue.slice(0, 3).map((d) => (
           <div key={d.deliveryId} className="q"><span>{deliveryText(d)}{d.text ? ' · “' + d.text + '”' : ''}</span>
             {d.status === 'queued' && <button type="button" onClick={() => call('delivery.now', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('mobile.sendNow')}</button>}
-            <button type="button" onClick={() => call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button></div>
+            {canCancel(d) && <button type="button" onClick={() => call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}</div>
         ))}</div>
       )}
       {live && <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} />}
@@ -334,7 +334,7 @@ function InputRow({ s, text, setText, gate }) {
       if (plan.method === 'session.send') {
         const r = await call('session.send', { target: [id], text: plan.text, ...(plan.steer ? { steer: true } : {}) }, { kind: 'send' });
         const d = r && r.deliveries && r.deliveries[0];
-        if (d) putDeliveries([{ ...d, sessionId: id }]);
+        if (d) noteSent({ ...d, sessionId: id });
         setNote(d ? { deliveryId: d.deliveryId, at: Date.now() } : { text: t('phone.sent'), at: Date.now() });
       } else {
         await call('phone.type', { session: id, text: cur }, { kind: 'send' });

@@ -224,6 +224,7 @@ export default {
   errors: {
     disconnected: 'Not connected to the backend',
     terminal_down: 'Not connected to the terminal server',
+    not_cancellable: 'Already sent or finished, so it can no longer be cancelled', // audit remote R6: delivery.cancel refused
   },
   canvas: {
     memo: 'Memo',
@@ -3289,6 +3290,7 @@ export default {
     now: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
     done: 'Done',
     tab_home: 'Home', tab_sessions: 'Sessions', tab_map: 'Map',
+    mapFailed: 'Could not load the map', mapRetry: 'Try again', mapHome: 'Go home', // audit 01: map chunk failed to load
     count_need: 'Needs you', count_work: 'Working', count_done: 'Done',
     todo: 'To do', later: '{n} later', noTodo: 'Nothing to do.', readAll: 'Mark all read',
     cardGone: 'This card was already answered or closed.', // P357: kind tags use userTasks.kind

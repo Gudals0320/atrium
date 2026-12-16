@@ -100,6 +100,14 @@ export class TerminalRelay {
     if (client) this._active(sessionId, e, client, { input: true });
     e.ctl.input(data); this.onInput(sessionId, data, client);
   }
+  // 감사 원격 R5: 터미널 밖 입력(휴대폰 키 줄 session.keys, 셸 보내기 phone.type). 그 세션에 터미널을 붙인 클라이언트면 입력처럼 크기를 가져간다(마지막 입력·초점).
+  //   붙이지 않은 화면(홈의 키 등)이면 아무것도 하지 않는다. 가져갔는지 돌려준다
+  noteInput(sessionId, client) {
+    const e = this.attached.get(sessionId), k = client ? this.keys.get(client) : null;
+    if (!e || !k || !e.clients.has(k)) return false;
+    this._active(sessionId, e, client, { input: true });
+    return true;
+  }
   // 초점을 주면 그 클라이언트가 크기를 가져간다(입력과 같다)
   focus(sessionId, client) { const e = this._entry(sessionId, client); this._active(sessionId, e, client, { input: false }); if (e.ctl.focus) e.ctl.focus(true); } // P114(hc): 스트림도 활성으로(크기를 되찾는다)
   _active(sessionId, e, client, { input }) {

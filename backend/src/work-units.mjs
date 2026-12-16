@@ -341,6 +341,7 @@ export class WorkUnits {
     }
     const { result, tr } = this.doneCheck(caller, o);
     const unit = this.store().getUnit(tr.unitId);
+    const tryId = tr.id; // fix-delivery B06: 아래 착지 판정을 기다리는 동안 같은 done이 겹쳐 이 시도를 닫고 다음 일을 열 수 있다. 처음 본 시도만 닫는다(done의 expectTry)
     if (result === 'ok' && unit && this.b.lander) {
       // P450: 원격 워크트리 하위면 먼저 브랜치를 이 PC로 가져온다(착지 워크트리). 못 가져오면 까닭을 부모에게
       const land = this.b.remoteWt && this.b.remoteWt.isRemoteWt(caller) ? await this.b.remoteWt.land(caller, this.langOfId(unit.from)).catch((e) => ({ ok: false, why: 'failed', note: String(e.message) })) : null;
@@ -352,7 +353,7 @@ export class WorkUnits {
         else selfLand = sl;
       }
     }
-    return this.done(caller, o, { records, remoteNote, selfLand, note });
+    return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
   recordPlaces(s) {
@@ -387,9 +388,18 @@ export class WorkUnits {
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
-  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null } = {}) {
+  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null, expectTry = null } = {}) {
     const b = this.b; const st = this.store();
-    const { result, text, tr } = this.doneCheck(caller, o);
+    let { result, text, tr } = this.doneCheck(caller, o);
+    // fix-delivery B06: 처음 검사(doneVerb)에서 본 시도가 착지 판정을 기다리는 동안 바뀌었다. 워커가 답한 적 없는 다음 일을 닫지 않는다:
+    //   - 그 시도가 다른 done으로 닫혔다(겹친 같은 done이 먼저 닫고 붙잡았던 다음 일을 열었다) → 거절(no_unit)
+    //   - 판이 보고 없이 쉼으로 그 시도만 끝내고 다음 일을 넣었다(onSession, 일은 열린 채) → 이 보고는 그 일의 것이다. 그 시도로 닫는다
+    //   검사부터 닫기까지는 await가 없어 한 차례 안이다
+    if (expectTry && tr.id !== expectTry) {
+      const et = st.getTry(expectTry), eu = et ? st.getUnit(et.unitId) : null;
+      if (!et || et.result != null || !eu || eu.status !== 'open') throw apiError('no_unit', tw(this.langOf(caller), 'noUnit'));
+      tr = et;
+    }
     const unit = st.getUnit(tr.unitId);
     const none = selfLand && selfLand.none ? selfLand.none : null; // 착지와 상관없는 done의 까닭(사람이 맡긴 착지면 카드에 싣는다)
     if (none || result !== 'ok') selfLand = null;

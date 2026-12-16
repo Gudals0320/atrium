@@ -175,7 +175,7 @@ export class EntryServer {
         const s = this.session(e, p.session ?? p.sessionId);
         const afterSeq = p.afterSeq == null ? -1 : Number(p.afterSeq);
         if (!Number.isInteger(afterSeq)) throw entryError('bad_request', 'afterSeq must be an integer');
-        return { sessionId: s.sessionId, name: H.nameOf(s), ...pageMessages(H.messages(s), { afterSeq, limit: p.limit == null ? 200 : Number(p.limit) }) };
+        return { sessionId: s.sessionId, name: H.nameOf(s), ...pageMessages(H.messages(s, { afterSeq }), { afterSeq, limit: p.limit == null ? 200 : Number(p.limit) }) };
       }
       case 'events.subscribe': return this.subscribe(c, e, p);
       case 'session.send': {

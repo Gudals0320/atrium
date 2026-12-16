@@ -4,14 +4,15 @@
 // - 자료는 mobile-store.js(phone.subscribe의 작은 줄과 이벤트). 세션 화면은 phone.session을 열 때와 그 줄이 바뀔 때 다시 받는다
 // - 글자 크기는 옛 휴대폰 화면의 값(mt.phoneTermScale)을 페이지 전체에 쓴다. 키보드가 열리면 보이는 높이(visualViewport)에 맞춘다
 // - 알림을 누르면 그 세션 화면을 바로 연다(push.js setOpenHandler, ?open=)
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, toast } from './store.js';
-import { useMobile, getMobile, call, setCardsLocal, noteFail } from './mobile-store.js';
+import { useMobile, getMobile, call, cardActed, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
-import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, shortChoice, uiFactor, pageBox, layScreen, OVERLAY_CHOICE_CHARS } from './lib/mobile.js';
+import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 맵 탭·세션 화면을 저절로 되살리지 않는다
+import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, shortChoice, uiFactor, pageBox, layScreen, OVERLAY_CHOICE_CHARS } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
@@ -109,11 +110,12 @@ export function MobileApp() {
   const rows = useMobile((m) => m.rows);
   const toasts = useStore((st) => st.toasts);
   const usage = useMobile((m) => m.usage); // P414
+  const phase = useMobile((m) => m.phase); // 감사 원격 R4: 연결 단계를 구독해 막힘 덮개를 어느 화면에서든 바로 그린다
   const rootRef = useRef(null);
-  const [tab, setTabRaw] = useState(() => { try { return store().getItem(TAB_KEY) || 'home'; } catch { return 'home'; } });
+  const [tab, setTabRaw] = useState(() => { try { return startTab(store().getItem(TAB_KEY), bootState()); } catch { return 'home'; } });
   const setTab = (v) => { setTabRaw(v); try { store().setItem(TAB_KEY, v); } catch {} };
   const [filter, setFilter] = useState(null);
-  const [open, setOpen] = useState(() => (history.state && history.state.mtMobile) || null);
+  const [open, setOpen] = useState(() => { const id = restoreOpen(history.state, bootState()); if (!id && history.state && history.state.mtMobile) try { history.replaceState(null, ''); } catch {} return id; }); // 되살리지 않은 세션 화면 기록은 지운다(뒤로 가기가 페이지 밖으로 나가지 않게)
   const [spawn, setSpawn] = useState(false);
   const [push, setPush] = useState(false);
   const [focus, setFocus] = useState(null); // P357: 결정 카드 알림을 눌러 갈 카드 { id, n }
@@ -202,7 +204,7 @@ export function MobileApp() {
               {!loaded ? <div className="mt-mp-empty">{t('app.connecting')}</div>
                 : tab === 'home' ? <Home home={home} onOpen={go} onTab={(k, f) => { setFilter(f || null); setTab(k); }} focus={focus} />
                 : tab === 'sessions' ? <Sessions filter={filter} setFilter={setFilter} onOpen={go} />
-                : <MapTab onOpen={go} />}
+                : <MapTab onOpen={go} onHome={() => setTab('home')} />}
               {loaded && <span data-role="mp-ready" hidden />}
             </div>
             <nav className="mt-mp-tabs" role="tablist">
@@ -216,7 +218,7 @@ export function MobileApp() {
         )}
       {spawn && <SpawnSheet onClose={() => setSpawn(false)} onStarted={(id) => { setSpawn(false); go(id); }} />}
       {push && <PushSheet onClose={() => setPush(false)} />}
-      {api.conn && api.conn.phase === 'blocked' && <div className="mt-mp-cover-all" data-role="mp-blocked"><p>{t('phone.connBlocked')}</p></div>}
+      {phase === 'blocked' && <div className="mt-mp-cover-all" data-role="mp-blocked"><p>{t('phone.connBlocked')}</p></div>}
       {toastsView}
     </div>
   );
@@ -377,7 +379,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
   const run = (method, params, okText = null) => {
     if (busy) return; setBusy(true);
     call(method, { id: d.id, ...params }, { kind: 'todo' }).then(() => {
-      setCardsLocal(cards.filter((x) => x.id !== d.id));
+      cardActed(d.id, method, params); // 감사 창 08: 지금 목록에서 그 카드만(미루기는 나중 목록에 남는다)
       if (okText) toast(okText);
     }).catch((e) => toast(t('mobile.todoFailed', { error: errText(e) }), 'error')).finally(() => setBusy(false)); };
   const st = snoozeTimes(now);
@@ -499,10 +501,30 @@ function loadMapCss() {
   return mapCss;
 }
 // 구조 답(phone.map)도 조각을 읽는 동안 함께 묻는다(첫 카드까지 한 번 덜 기다린다)
-const MobileMap = lazy(() => { const first = call('phone.map', {}).catch(() => null); return Promise.all([import('./MobileMap.jsx'), loadMapCss(), first]).then(([m, , r]) => { if (r && !r.same) m.primeMap(r); return m; }).catch((e) => { noteFail('load', 'mobilemap', e); throw e; }); });
-function MapTab({ onOpen }) {
+// 감사 창 01: 조각을 못 받으면(404·끊김) lazy가 오류를 던진다. 오류 경계가 잡아 다시 받기(새 lazy)와 홈으로를 보이고, 다음 열기는 홈에서 시작한다
+const makeMap = () => lazy(() => { const first = call('phone.map', {}).catch(() => null); return Promise.all([import('./MobileMap.jsx'), loadMapCss(), first]).then(([m, , r]) => { if (r && !r.same) m.primeMap(r); return m; }).catch((e) => { noteFail('load', 'mobilemap', e); throw e; }); });
+let MobileMap = makeMap();
+class MapBoundary extends Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch() { try { store().setItem(TAB_KEY, 'home'); } catch {} }
+  render() {
+    if (!this.state.err) return this.props.children;
+    const { t, onHome } = this.props;
+    return (
+      <div className="mt-mp-empty" data-role="mp-map-failed">
+        <p>{t('mobile.mapFailed')}</p>
+        <div className="mt-mp-acts">
+          <button type="button" className="mt-mp-btn pri" data-action="mp-map-retry" onClick={() => { MobileMap = makeMap(); this.setState({ err: null }); }}>{t('mobile.mapRetry')}</button>
+          <button type="button" className="mt-mp-btn ghost" data-action="mp-map-home" onClick={onHome}>{t('mobile.mapHome')}</button>
+        </div>
+      </div>
+    );
+  }
+}
+function MapTab({ onOpen, onHome }) {
   const t = useT();
-  return <Suspense fallback={<div className="mt-mp-empty">{t('common.loading')}</div>}><MobileMap onOpen={onOpen} /></Suspense>;
+  return <MapBoundary t={t} onHome={onHome}><Suspense fallback={<div className="mt-mp-empty">{t('common.loading')}</div>}><MobileMap onOpen={onOpen} /></Suspense></MapBoundary>;
 }
 
 // ---------- 세션 화면: MobileSession.jsx(P355) ----------

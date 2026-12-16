@@ -258,6 +258,7 @@ test('불변식: 엔진은 stdin을 읽기 전에 메인 스레드에서 모델�
   // venv의 python.exe는 실행기라 진짜 python을 자식으로 띄운다: 실행기만 끄면 자식이 GPU 메모리를 쥔 채 남는다
   const mjs = fs.readFileSync(new URL('../src/voice-engine.mjs', import.meta.url), 'utf8');
   assert.match(mjs, /execFile\('taskkill', \['\/T', '\/F', '\/PID'/);
-  assert.match(mjs, /setTimeout\(\(\) => killTree\(p\), 3000\)/);
+  assert.match(mjs, /killFn = killTree, stopKillMs = 3000/, '끄기 3초 뒤 강제 종료는 기본으로 트리째(감사 P01: 시험만 바꿔 끼운다)');
+  assert.match(mjs, /this\.killFn\(p\)/);
   assert.equal(/p\.kill\(\)/.test(mjs), false, '실행기만 끄는 kill()이 없다');
 });

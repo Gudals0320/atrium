@@ -95,7 +95,7 @@ import { writeHarnessFiles, writeTokenFile, tokenFileOf } from './launch.mjs'; /
 import { attachDesktopImport } from './desktop-import.mjs'; // P34: 데스크톱 앱 세션 가져오기
 import { attachUpdater } from './updater.mjs'; // P69: 앱 안 업데이트
 import { rearmAfterLaunch, rearmOnStop } from './cc-carry.mjs'; // P398: 재시작 뒤 ScheduleWakeup 다시 걸기(p389 U4)
-import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
+import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList, closeBoardPane, closeFailedError } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
 import { draftEdit, draftMover, stashKeyChanged, clearKeyChanged } from './draft-aside.mjs'; // P128: 쓰다 만 글을 비키고 지시를 보낸 뒤 되돌린다
 import { migrateLegacyData, fixLegacyRecords, writeTombstone, MARKER } from './rename-migrate.mjs'; // P18: 이름 옮기기(multitask → Atrium)
 
@@ -480,7 +480,7 @@ export class Backend {
     this.queue.on('late_confirm', (r) => { this.store.addEvent(r.sessionId, 'delivery_late_confirmed', r); this.log(`delivery late confirm ${this.nameOf(r.sessionId)} ${r.deliveryId} (${Math.round(r.afterMs / 1000)}s after unconfirmed)`); if (this.branch && this.branch.onLateConfirm) this.branch.onLateConfirm(r); });
     this.queue.on('late', (r) => { this.store.addEvent(r.sessionId, 'delivery_late', r); this.log(`delivery late ${this.nameOf(r.sessionId)} ${r.deliveryId}: went in after cancel`); });
     this.queue.on('delivery', (d) => {
-      this.store.addEvent(d.sessionId, 'delivery', d);
+      { const { text: _t, ...ev } = d; this.store.addEvent(d.sessionId, 'delivery', ev); } // 감사 PC 2: 고친 글은 이벤트 기록에 겹쳐 남기지 않는다(전달 줄에 있다)
       if (this.entryServer) try { this.entryServer.onDelivery(d); } catch (e) { this.log('entry delivery error', e.stack); } // 바깥 입구가 보낸 전달이면 entry.delivery
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
       this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
@@ -2499,7 +2499,7 @@ export class Backend {
       if (pn) body = `${pn.text}\n\n${body}`;
       const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), origin: { kind: 'human' } });
       if (pn) { this.planNotes.rides.set(d.deliveryId, { sessionId: s.sessionId, pend: pn.pend, ...(pn.drive ? { drive: pn.drive } : {}) }); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
-      if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.rides.set(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다
+      if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s);
       try { if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
       return { deliveryId: d.deliveryId, sessionId: s.sessionId, name: shownName(s), status: d.status, ...steerOut(s) };
@@ -2513,7 +2513,7 @@ export class Backend {
   async kill(p) {
     const s = this.resolve(p.session);
     if (isSdk(s)) return this.killSdk(s, p); // P363
-    const shared = await this.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => []);
+    const shared = await this.adapter.workspacePanes(s.termWorkspaceId).then((ps) => ps.filter((x) => x.paneId !== s.paneId)).catch(() => []); // 확인 글에만 쓴다(닫을 때는 closeBoardPane이 다시 읽는다)
     const kindName = s.kind || 'claude';
     const closeText = shared.length ? `패널 ${s.paneId}만 닫습니다 (같은 작업 공간의 다른 터미널 창 ${shared.length}개는 유지합니다).` : "터미널 창을 닫습니다.";
     // G2: 셸은 패널만 닫는다. 돌고 있는 명령도 함께 끝난다
@@ -2564,9 +2564,10 @@ export class Backend {
         }
       }
       const exit = s.rt.exit;
-      // 같은 작업 공간에 다른 패널이 있으면 이 패널만 닫는다
-      if (shared.length) await this.adapter.closePane(s.paneId).then(() => steps.push(`pane ${s.paneId} closed`)).catch((e) => steps.push(`pane.close failed ${e.code}`));
-      else await this.adapter.closeWorkspace(s.termWorkspaceId).then(() => steps.push(`workspace ${s.termWorkspaceId} closed`)).catch((e) => steps.push(`workspace.close failed ${e.code}`));
+      // 같은 작업 공간에 다른 패널이 있으면 이 패널만 닫는다. 감사 B05: 목록은 닫기 바로 앞에서 다시 읽고, 읽지 못하면 이 패널만 닫는다(작업 공간째 닫지 않는다)
+      // 감사 B09: 닫지 못했고 패널이 사라졌는지도 모르면 닫았다고 적지 않는다. 세션·패널 연결을 그대로 두고 실패로 돌려준다(다시 닫을 수 있다)
+      const closed = await closeBoardPane(this, s, steps);
+      if (!closed.ok) { this.log(`kill ${s.name}: close failed ${(closed.error && closed.error.code) || ''} (${steps.join(', ')})`); throw closeFailedError(this, s, closed.error); }
       this.closeSession(s, 'killed');
       // P15: 닫는 것은 보관이나 삭제다(노드의 X). 아무것도 하지 않으면 닫힌 세션으로 남고 판 밖 대화처럼 다시 보인다
       let after = null;
@@ -2644,6 +2645,7 @@ export class Backend {
     this.requireTerminal();
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
     await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, keys));
+    if (c && this.relay) this.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기의 키 줄이면 그 기기가 크기를 가져간다
     s.lastUserInputAt = Date.now();
     if (s.kind === 'omo' && keys.some((k) => /^esc(ape)?$/i.test(k))) this.omoEscLater(s); // P427: 키 줄의 Esc
     this.touch(s);

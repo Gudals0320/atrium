@@ -8,7 +8,7 @@ import { useStore, toast, fillDeliveryTexts } from './store.js';
 import { deliveryText, STATE_LABEL, steerWhyText } from './lib/labels.js';
 import { useT, errText } from './lib/i18n.js';
 import { insertNewline } from './lib/cmd-input.js';
-import { moveOrder, steerOf, steerNotice } from './lib/delivery-queue.js';
+import { moveOrder, steerOf, steerNotice, textOf } from './lib/delivery-queue.js'; // 감사 PC 2: textOf
 
 // P158: 수정 실패 까닭(이미 보냄, 이미 끝남, 빈 글)
 export function editErr(t, e) {
@@ -78,7 +78,7 @@ export function useDeliveryEditing(texts = {}) {
   async function startEdit(d) {
     try {
       const r = await api.call('delivery.hold', { deliveryId: d.deliveryId });
-      setEditing({ id: d.deliveryId, text: r.text ?? texts[d.deliveryId] ?? d.text ?? '' });
+      setEditing({ id: d.deliveryId, text: r.text ?? textOf(d, texts) ?? '' });
     } catch (e) { toast(editErr(t, e), 'error'); }
   }
   return { editing, startEdit, stopEdit: () => setEditing(null) };
@@ -105,7 +105,7 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
   const queuedItems = g.items.filter((d) => d.status === 'queued');
   const many = queuedItems.length > 1;
   const listRef = useRef(null);
-  const missing = g.items.some((d) => d.status === 'queued' && texts[d.deliveryId] == null && d.text == null);
+  const missing = g.items.some((d) => d.status === 'queued' && textOf(d, texts) == null);
   useEffect(() => { if (missing) fillDeliveryTexts(); }, [missing]);
   async function move(d, dir) {
     const ids = moveOrder(g.items, d.deliveryId, dir);
@@ -144,7 +144,7 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
             <li key={d.deliveryId} className={`mt-dq-item ds-${d.status}`} data-delivery={d.deliveryId} data-status={d.status} data-editing={d.editing ? '1' : undefined}
               tabIndex={queued && many ? 0 : undefined} onKeyDown={queued && many ? (e) => onRowKey(e, d) : undefined} title={queued && many ? t('deliveryQueue.keysHint') : undefined}>
               <span className="mt-dq-no" aria-hidden="true">{queued ? qi + 1 : ''}</span>
-              <span className="mt-dq-text">{shortText(texts[d.deliveryId] ?? d.text, phone ? 60 : 90) || <i>{t('deliveryQueue.chars', { n: d.chars || 0 })}</i>}</span>
+              <span className="mt-dq-text">{shortText(textOf(d, texts), phone ? 60 : 90) || <i>{t('deliveryQueue.chars', { n: d.chars || 0 })}</i>}</span>
               <span className="mt-dq-st" data-steer-why={queued && qi === 0 && d.steerWhy ? d.steerWhy : undefined}>{d.editing ? t('deliveryQueue.editingElsewhere') : deliveryText(queued && qi > 0 && d.reason !== 'editing' ? { ...d, reason: null, steerWhy: null } : d)}</span>{/* 기다리는 까닭은 맨 앞 글의 것이다(뒤 글은 차례를 기다린다) */}
               {!queued && <span className="mt-spin" />}
               {queued && (
