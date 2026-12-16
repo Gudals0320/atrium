@@ -43,6 +43,10 @@ export function linkTarget(raw) {
   return { href: u.href, scheme: u.protocol };
 }
 
+// 감사 F 19: 마크다운 링크의 href. 열 수 있는 주소(http·https)만 정리해 두고 나머지는 null(브라우저 기본 링크로 두지 않는다:
+// 가운데 누르기·새 탭이 공통 열기 판단을 건너뛰었다)
+export const markdownHref = (raw) => linkTarget(raw).href;
+
 // 열기 한 번: 열 수 있으면 open(href)(PC 창은 window.open → main이 기본 브라우저로, 웹은 새 탭), 아니면 notify(scheme). 연 주소 또는 null
 export function openWith(raw, { open, notify }) {
   const { href, scheme } = linkTarget(raw);

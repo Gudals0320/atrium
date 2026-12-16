@@ -627,6 +627,7 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-md th { background: var(--panel-2); }
 .mt-md hr { border: none; border-top: 1px solid var(--panel-line-2); }
 .mt-md a { color: var(--info); }
+.mt-md a[role="link"] { cursor: pointer; text-decoration: underline; } /* 감사 F 19: 열 수 없는 대상은 href가 없어 브라우저 링크 모양을 따로 준다 */
 
 /* 메모 노드(I3) */
 .mt-memo-node, .mt-kanban-node { width: 100%; height: 100%; display: flex; flex-direction: column; border-radius: var(--con-radius); box-shadow: var(--con-shadow); position: relative; }

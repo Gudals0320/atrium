@@ -1,9 +1,20 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
-// 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
+// 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
 import { useMemo } from 'react';
 import { parseMarkdown } from './lib/markdown.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
+import { markdownHref } from './lib/links.js'; // 감사 F 19
+
+// 링크 하나. 열 수 있는 주소만 href로 두고(복사·주소 보기), 열 수 없는 대상은 href 없이 role=link로 그린다.
+// 일반 누르기·Enter·가운데 누르기 모두 openLink(공통 판단: 열 수 없으면 알림)로 간다
+function Link({ n, children }) {
+  const t = useT();
+  const href = markdownHref(n.href);
+  const open = (e) => { e.preventDefault(); e.stopPropagation(); openLink(n.href); };
+  return <a href={href || undefined} role={href ? undefined : 'link'} tabIndex={href ? undefined : 0} className="nodrag" data-link="" title={`${n.href}\n${t('markdown.openLink')}`}
+    onClick={open} onAuxClick={(e) => { if (e.button !== 1) return; open(e); }} onKeyDown={(e) => { if (!href && e.key === 'Enter') open(e); }}>{children}</a>;
+}
 
 function Inline({ c }) {
   const t = useT();
@@ -13,7 +24,7 @@ function Inline({ c }) {
     if (n.t === 'b') return <strong key={i}><Inline c={n.c} /></strong>;
     if (n.t === 'i') return <em key={i}><Inline c={n.c} /></em>;
     if (n.t === 's') return <del key={i}><Inline c={n.c} /></del>;
-    if (n.t === 'a') return <a key={i} href={n.href} className="nodrag" data-link="" title={`${n.href}\n${t('markdown.openLink')}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); openLink(n.href); }}><Inline c={n.c} /></a>;
+    if (n.t === 'a') return <Link key={i} n={n}><Inline c={n.c} /></Link>;
     return null;
   });
 }
