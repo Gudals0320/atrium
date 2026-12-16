@@ -8,6 +8,8 @@ export const TEXTS = {
   en: {
     // done ok 거절(아직 착지하지 않았다)
     notLanded: ({ branch, ahead, target }) => 'not landed yet: branch ' + branch + ' is ' + ahead + ' commit(s) ahead of ' + target + '. Commit, ' + c('git merge ' + target) + ', run the repo tests, then ' + c('atrium land') + ' and ' + c('atrium done ok') + ' again (atrium done failed if you could not finish).',
+    // 감사 B07: 대상과 비교하지 못했다(대상 브랜치가 없거나 git이 답하지 않았다). done ok·land 거절
+    notComparable: ({ branch, target }) => 'could not check the landing: branch ' + branch + ' cannot be compared with the target ' + target + ' (no such branch, or git did not answer). Check the target in .atrium/merge.json (or ask your parent), then ' + c('atrium land') + ' and ' + c('atrium done ok') + ' again (atrium done failed if you could not finish).',
     // 부모가 받는 done 글 꼬리
     landedLine: ({ hash, branch, target, push }) => 'Landed ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? ' (pushed)' : ' (push failed: ' + push + ')') + '. The board closes the worker and removes its worktree.',
     // 착지 뒤 치우기가 잠긴 파일로 워크트리 폴더를 다 지우지 못했다(다시 지워 봐도 남았다). 부모에게 한 번
@@ -28,6 +30,7 @@ export const TEXTS = {
     'fail.holder_dirty': ({ holder, files }) => 'not landed: the checkout that holds the target (' + holder + ') has uncommitted changes in files this landing changes' + (files ? ' (' + files + ')' : '') + '. Leave that checkout alone; ask whoever works there (or the person) to commit or move them, then atrium land again.',
     'fail.locked': ({ holder }) => 'not landed: git is busy in ' + (holder || 'the repository') + ' (index.lock: another landing or git command is running). Wait a little and run atrium land again. Do not delete the lock file while a git command runs.',
     'fail.no_target': ({ target }) => 'not landed: there is no branch ' + target + ' in this repository',
+    'fail.holder_moved': ({ holder, target }) => 'not landed: the checkout that holds ' + target + ' (' + holder + ') is no longer on ' + target + ' at the planned commit (someone switched it after the plan). Nothing moved. Run atrium land again for a new plan.',
     'fail.no_branch': ({ branch }) => 'not landed: could not read branch ' + branch,
     'fail.other': ({ code, err }) => 'not landed (' + code + '): ' + err,
     landedCli: ({ hash, branch, target, moved }) => (moved ? 'Landed ' : 'Already on ') + target + ': ' + hash + ' (' + branch + ').',
@@ -55,6 +58,7 @@ export const TEXTS = {
   },
   ko: {
     notLanded: ({ branch, ahead, target }) => '아직 착지하지 않았다: 브랜치 ' + branch + '가 ' + target + '보다 커밋 ' + ahead + '개 앞서 있다. 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 ' + c('atrium land') + '를 치고 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
+    notComparable: ({ branch, target }) => '착지를 확인하지 못했다: 브랜치 ' + branch + '를 대상 ' + target + '와 비교할 수 없다(그런 브랜치가 없거나 git이 답하지 않았다). .atrium/merge.json의 target을 확인하고(또는 부모에게 묻고) ' + c('atrium land') + '와 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
     landedLine: ({ hash, branch, target, push }) => '착지함 ' + hash + ' ' + branch + ' → ' + target + (push === 'off' ? '' : push === 'ok' ? '(올림)' : '(올리기 실패: ' + push + ')') + '. 판이 워커를 닫고 워크트리를 지운다.',
     leftover: ({ name, path, files, procs }) => P + ' 착지 뒤 ' + (name ? '@' + name + '의 ' : '') + '워크트리 폴더 ' + path + '를 다 지우지 못했다: 잠긴 파일' + (files ? '(' + files + ')' : '') + '이 있다.' + (procs ? ' 그 폴더에서 도는 프로세스: ' + procs + '.' : '') + ' 판은 직접 띄우지 않은 프로세스를 끄지 않는다. 너나 워커가 띄운 것이면 PID로 끄면 판이 다음에 뜰 때 지운다(직접 지워도 된다). 그 폴더는 워크스페이스로 열지 않는다.',
     waitReview: ({ child, branch, target, ahead }) => '착지 대기(검토): @' + child + '은 --review로 맡은 일이라 ' + branch + '(' + target + '보다 커밋 ' + ahead + '개 앞섬)를 착지하지 않았다. 검토한 뒤 ' + c('atrium land ' + child) + '(고칠 것은 atrium prompt ' + child + ').',
@@ -71,6 +75,7 @@ export const TEXTS = {
     'fail.holder_dirty': ({ holder, files }) => '착지하지 않았다: 대상 브랜치를 쥔 체크아웃(' + holder + ')에 이 착지가 바꾸는 파일의 커밋 안 한 변경이 있다' + (files ? '(' + files + ')' : '') + '. 그 체크아웃은 건드리지 않는다: 거기서 일하는 쪽(또는 사람)에게 커밋하거나 옮기게 한 뒤 다시 atrium land.',
     'fail.locked': ({ holder }) => '착지하지 않았다: ' + (holder || '저장소') + '에서 git이 바쁘다(index.lock: 다른 착지나 git 명령이 도는 중). 조금 뒤 atrium land를 다시 친다. git 명령이 도는 동안 잠금 파일을 지우지 않는다.',
     'fail.no_target': ({ target }) => '착지하지 않았다: 이 저장소에 ' + target + ' 브랜치가 없다',
+    'fail.holder_moved': ({ holder, target }) => '착지하지 않았다: ' + target + '를 쥔 체크아웃(' + holder + ')이 계획한 ' + target + '·그 커밋에 있지 않다(계획 뒤 누군가 바꿨다). 아무것도 옮기지 않았다. atrium land를 다시 쳐 새 계획을 받는다.',
     'fail.no_branch': ({ branch }) => '착지하지 않았다: 브랜치 ' + branch + '를 읽지 못했다',
     'fail.other': ({ code, err }) => '착지하지 않았다(' + code + '): ' + err,
     landedCli: ({ hash, branch, target, moved }) => (moved ? '착지함 ' : '이미 올라 있음 ') + target + ': ' + hash + '(' + branch + ').',
