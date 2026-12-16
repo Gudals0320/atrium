@@ -13,6 +13,7 @@ import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
 import { decisionsOf, withoutCard, heldOf, withDeferred, heldCardsOf } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
 import { laneOf, reconnectLanes, logSeqOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인, P502: 다시 붙을 때
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
+import { mergeThread } from './lib/thread.js'; // 감사 F 13: Thread 줄 상한과 커서
 import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
 
 const state = {
@@ -299,12 +300,10 @@ export function setRecordView(v) { state.recordView = v; changed(); } // P334
 export function setMissionOpen(v) { state.missionOpen = v; applyMissionOpen(v); changed(); }
 // 검색으로 간 칸반 카드를 2초 동안 빛낸다
 export function setFlashCard(id) { state.flashCard = id; changed(); setTimeout(() => { if (state.flashCard === id) { state.flashCard = null; changed(); } }, 2000); }
-function putThread(items, { front = false } = {}) {
-  const next = new Map(front ? [] : state.thread);
-  for (const it of items) next.set(it.itemId, it);
-  if (front) for (const [k, v] of state.thread) if (!next.has(k)) next.set(k, v);
-  // 시간순(seq). 창에는 최근 300줄까지만 둔다
-  state.thread = new Map([...next.values()].sort((a, b) => a.seq - b.seq).slice(-300).map((x) => [x.itemId, x]));
+// 시간순(seq). 창의 줄 상한과 커서 맞추기는 lib/thread.js mergeThread(감사 F 13)
+function putThread(items, { front = false, more = state.threadMore, before = state.threadBefore } = {}) {
+  const r = mergeThread(state.thread, items, { front, more, before });
+  state.thread = r.thread; state.threadMore = r.more; state.threadBefore = r.before;
   changed();
 }
 // P293: Thread는 판(캔버스)만 그린다. 휴대폰 세션 맵은 쓰지 않으므로 휴대폰으로 연 부팅은 처음에 받지 않고(108KB), 판 화면이 처음 그려질 때 한 번 받는다(ensureThread)
@@ -313,8 +312,7 @@ export function ensureThread() { if (threadLoaded) return; threadLoaded = true; 
 export async function loadThread({ older = false } = {}) {
   if (!older) threadLoaded = true;
   const r = await api.call('thread.list', older && state.threadBefore ? { before: state.threadBefore, limit: 50 } : { limit: 50 });
-  state.threadMore = r.more; state.threadBefore = r.before;
-  putThread(r.items, { front: older });
+  putThread(r.items, { front: older, more: r.more, before: r.before });
 }
 export async function loadLoops() { const ls = await api.call('loop.list'); state.loops = new Map(ls.map((l) => [l.loopId, l])); changed(); }
 export async function loadSchedules() { const r = await api.call('schedule.list', { panel: true }); state.schedules = new Map(((r && r.schedules) || []).map((v) => [v.id, v])); changed(); } // P397

@@ -76,3 +76,19 @@ export function sameDay(a, b) {
   const x = new Date(a), y = new Date(b);
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
 }
+
+// 감사 F 13: 창의 줄 목록에 받은 줄을 합친다(store.js putThread). 처음 창 상한은 THREAD_WINDOW이고, "이전 기록"으로 읽은 만큼은
+// THREAD_WINDOW_MAX(서버 보관량 500보다 넉넉히)까지 키워 남긴다. 전에는 앞쪽을 읽어도 정렬 뒤 slice(-300)이 방금 읽은 줄을 버리고
+// 커서만 앞으로 가서 300줄보다 앞선 글을 볼 수 없었다. 앞을 버렸으면 커서(before)를 남은 가장 앞 줄로 돌리고 more를 켠다(다시 읽을 수 있게).
+// prev: 지금 Map(itemId → 줄), front: 이전 기록 응답이면 참, more·before: 서버 응답(이벤트로 온 줄이면 지금 값)
+export const THREAD_WINDOW = 300;
+export const THREAD_WINDOW_MAX = 600;
+export function mergeThread(prev, items, { front = false, more = false, before = null } = {}) {
+  const next = new Map(front ? [] : prev);
+  for (const it of items) next.set(it.itemId, it);
+  if (front) for (const [k, v] of prev) if (!next.has(k)) next.set(k, v);
+  let list = [...next.values()].sort((a, b) => a.seq - b.seq);
+  const cap = front ? THREAD_WINDOW_MAX : Math.min(THREAD_WINDOW_MAX, Math.max(THREAD_WINDOW, prev.size));
+  if (list.length > cap) { list = list.slice(-cap); more = true; before = list[0].seq; }
+  return { thread: new Map(list.map((x) => [x.itemId, x])), more, before };
+}
