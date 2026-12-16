@@ -55,3 +55,4 @@
 | API: 바깥 입구 | [topics/api-entry.md](topics/api-entry.md) | 바깥 입구, /entry, 입구 토큰, 바깥 프로그램 |
 | API: 그 밖의 기능, 조회, 구독과 스트림 | [topics/api-other.md](topics/api-other.md) | 판 API, memo.*, schedule.*, know.query, convo.*, branch, 조회, events.subscribe, 구독 |
 | 화면 구조 | [topics/ui.md](topics/ui.md) | 화면 구조, 캔버스 요소, 세션 노드 얼굴, 터미널, 요약, 틀, `app/src/main/**`, `app/src/renderer/*.css`, `app/src/renderer/term-*.js`, `app/src/renderer/locales/**`, `app/src/renderer/lib/term-*.js` |
+| 화면 구조: 터미널 얼굴 | [topics/ui-terminal.md](topics/ui-terminal.md) | 터미널, 터미널 링크, 복사, `app/src/renderer/TerminalView.jsx`, `app/src/renderer/term-links.js` |

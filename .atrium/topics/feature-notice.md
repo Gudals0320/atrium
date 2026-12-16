@@ -9,7 +9,7 @@
 
 ### A. 알아차리기
 
-- **A1 내 답이 필요하다.** 터미널 `blocked`와 묻는 hook으로 waiting을 정하고 도구·명령이나 질문·선택지를 붙인다. 질문 선택지는 hook(omo는 세션 기록, F5), 권한 선택지는 화면(`parsePermissionDialog`)에서 읽고 권한 질문은 `rt.askQueue`에 선다. "내 차례 n"이 모든 워크스페이스를 가로질러 오래 기다린 순으로 보이고 `N`으로 옮긴다. 대기 시작 시각(`waitingSince {key, at}`)은 재시작 뒤에도 같은 질문이면 잇는다. OS 알림은 같은 `tool_use_id`에 한 번만, 보고 있으면 띄우지 않는다. 판이 닫는 세션의 나가기 질문은 ready(`board closing`)이고, 모르는 막힘이 거듭되면 사람에게 남긴다. 사람 CLI `atrium answer`(`session.answer`, `answer.mjs`)는 보내기 직전 막힘을 다시 보고 `ctrl+g`를 보내지 않는다. 휴대폰 키 패드는 `session.keys`다.
+- **A1 내 답이 필요하다.** 터미널 `blocked`와 묻는 hook으로 waiting을 정하고 도구·명령이나 질문·선택지를 붙인다. 질문 선택지는 hook(omo는 세션 기록, F5), 권한 선택지는 화면(`parsePermissionDialog`)에서 읽고 권한 질문은 `rt.askQueue`에 선다. "내 차례 n"이 모든 워크스페이스를 가로질러 오래 기다린 순으로 보이고 `N`으로 옮긴다. 대기 시작 시각(`waitingSince {key, at}`)은 재시작 뒤에도 같은 질문이면 잇는다. OS 알림은 같은 `tool_use_id`에 한 번만, 보고 있으면 띄우지 않는다. 트레이도 창의 `lib/attention.js`(needsHuman·notifyKey)를 그대로 써 부모가 먼저 받는 하위 질문(heldByParent)을 내 차례 수·아이콘·OS 알림에서 빼고 올린 뒤에만 알리며, 알린 열쇠는 창·트레이 모두 하루·500개까지 둔다 [`app/test/audit-f-tray-lib.test.mjs`]. 판이 닫는 세션의 나가기 질문은 ready(`board closing`)이고, 모르는 막힘이 거듭되면 사람에게 남긴다. 사람 CLI `atrium answer`(`session.answer`, `answer.mjs`)는 보내기 직전 막힘을 다시 보고 `ctrl+g`를 보내지 않는다. 휴대폰 키 패드는 `session.keys`다.
   - 일 부모(셸이 아닌 판 세션)가 있는 세션의 질문 창(kind question)은 사람보다 부모가 먼저 받는다(`child-asks.mjs`, 부모 쪽은 K5). 그동안 창은 `heldByParent`(`lib/attention.js`)로 응답 필요 수·N·OS 알림에서 빼고 흐리게만 보인다. 설정 `childAskEscalateMin`이 지나면 escalated(`child_ask_escalated`)로 보통 응답 필요가 되고, 그사이 부모가 연 결정 카드가 있으면 viaCard로 미룬다. 부모가 닫혔는데 같은 질문이 남으면 사람에게 간다.
 - **A2 작업 완료.** hook `Stop`의 `last_assistant_message`, 턴 시작·끝 시각, git 저장소면 `git diff --stat`.
 - **A3 변경 요약.** 상태 변화를 이벤트로 남기고 `changes.since`가 그 뒤 변화를 "세션 × 종류" 한 줄로 모은다(시험 CLI `atrium changes`).
