@@ -16,6 +16,7 @@
 //   겹치는 링크는 긴 경로가 이긴다. 없는 경로에는 밑줄을 치지 않는 규칙은 그대로다.
 // - k13: OSC 8 file: 링크(하네스가 낸 파일 링크)는 PC 창에서 글 속 경로와 같은 규칙으로 연다(Ctrl+누르기 = 열기, 가운데 = 탐색기에서 보이기, main path-open).
 //   원격 기계 세션(isRemote)의 파일은 이 PC에 없으니 열지 않고 그 뜻의 알림을 낸다. 휴대폰·웹(경로 열기 없음)은 예전대로 file: 알림.
+//   감사 F 15: 원격 기계 세션은 글 속 경로도 링크로 만들지 않는다(밑줄 친 뒤 원격으로 바뀌면 누를 때 알림만).
 import { cellLinks, opensOnClick, fileUrlPath } from './lib/links.js';
 import { openLink } from './open-link.js';
 import { pathOpensOnClick, linePathHits, rangesOverlap } from './lib/paths.js'; // P393
@@ -126,10 +127,13 @@ export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
     if (log) log('term_link_open', { how, ok, pointer: pointerType });
   };
 
+  // k13: 원격 기계 세션인가. 감사 F 15: 글 속 경로도 이것을 본다(그 파일은 이 PC에 없다)
+  const remote = () => { try { return !!(isRemote && isRemote()); } catch { return false; } };
   // P393: 경로 열기(창 main). how: 'open'(폴더 탐색기·파일 기본 앱) | 'reveal'(고른 채 탐색기)
   const activatePath = (e, abs, kind) => {
     const how = pathOpensOnClick(e, pointerType);
     if (!how) return;
+    if (remote()) { hideHint(); toast(t('pathLink.remote')); if (log) log('term_path_open', { how, kind, remote: true }); return; } // 감사 F 15: 밑줄을 친 뒤 원격으로 바뀐 노드
     const key = `${how}|${abs}`;
     if (key === openedUrl && performance.now() - openedAt < CLICK_SWALLOW_MS) return;
     openedAt = performance.now(); openedUrl = key;
@@ -141,7 +145,6 @@ export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
     }).catch(() => toast(t('pathLink.failed', { name: baseName(abs) })));
   };
   // k13: OSC 8 file: 링크(PC 창). 원격 기계 세션이면 알림만, 이 PC 경로로 못 풀면 예전 file: 알림
-  const remote = () => { try { return !!(isRemote && isRemote()); } catch { return false; } };
   const activateFileUrl = (e, url) => {
     if (!pathOpensOnClick(e, pointerType)) return;
     if (remote()) { hideHint(); toast(t('pathLink.remote')); if (log) log('term_path_open', { how: 'osc8', remote: true }); return; }
@@ -178,7 +181,8 @@ export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
         hover: (e) => showHint(e, l.url),
         leave: hideHint,
       }));
-      if (!paths || !cells.length) { cb(urlLinks.length ? urlLinks : undefined); return; }
+      // 감사 F 15: 원격 기계 세션의 글 속 경로는 이 PC에 묻지도 밑줄을 치지도 않는다(전에는 이 PC의 같은 이름 파일로 이어졌다)
+      if (!paths || remote() || !cells.length) { cb(urlLinks.length ? urlLinks : undefined); return; }
       // P393: 경로는 main에 물어 본 뒤 함께 돌려준다(http 주소와 겹치지 않는다)
       pathLinks(L, y).catch(() => []).then((pl) => { const all = [...urlLinks, ...pl.filter((p) => !urlLinks.some((u) => rangesOverlap(u.range, p.range)))]; cb(all.length ? all : undefined); });
     },
