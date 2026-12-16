@@ -76,6 +76,17 @@ export class ThreadLog {
     if (d.status === 'confirmed' || d.status === 'unconfirmed') this.check(r.sessionId);
   }
 
+  // 감사 PC 3: 대기 중인 전달의 글을 고쳤다(delivery.update, atrium prompt --replace). 그 받는 이의 결과에 고친 글을 남긴다.
+  // 전에는 줄이 처음 글만 쥐어 같은 창에서 고친 뒤에도 '수정 후 보내기'·'다시 보내기'가 고치기 전 글을 불러왔다
+  onText({ deliveryId, text }) {
+    const st = this.ctx.store;
+    const r = st.getThreadResult(deliveryId);
+    if (!r || typeof text !== 'string' || !text.trim()) return;
+    st.setThreadResultText(deliveryId, text);
+    st.touchThreadItem(r.itemId);
+    this.emit(r.itemId);
+  }
+
   // 세션이 바뀔 때마다 부른다. 제출된 결과에 끝난 턴의 답을 보고로 붙인다
   check(sessionId) {
     if (!this.open.has(sessionId)) return;

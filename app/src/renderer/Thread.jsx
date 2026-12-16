@@ -9,7 +9,7 @@ import { api } from './api.js';
 import { useStore, getState, setThreadOpen, loadThread, toast } from './store.js';
 import { deliveryText } from './lib/labels.js';
 import { RESULT_PHASE, ITEM_PHASE, SOURCE_LABEL } from './lib/items.js';
-import { itemNames, threadSessions, filterThread, isLong, oneLine, resendLine, resultTone, threadSummary, sameDay } from './lib/thread.js';
+import { itemNames, threadSessions, filterThread, isLong, oneLine, resendLine, resultTone, threadSummary, sameDay, itemText, itemMixed, resultText, resultLine } from './lib/thread.js'; // 감사 PC 3: 대기 중에 고친 글
 import { Icon } from './lib/icons.jsx';
 import { useT, errText, fmtTime, fmtDateTime } from './lib/i18n.js';
 
@@ -24,12 +24,14 @@ function copy(text, t) {
   navigator.clipboard.writeText(text).then(() => toast(t('threadView.copied')), () => toast(t('termSelect.copyFail'), 'error'));
 }
 
-function Result({ r }) {
+// 감사 PC 3: 일부 받는 이만 고쳤으면(mixed) 고친 받는 이의 줄에 고친 글과 그 세션에만 수정 후 보내기를 둔다
+function Result({ r, it, mixed }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const live = useStore((st) => st.sessions.has(r.sessionId));
   const rep = r.report;
   const tone = resultTone(r);
+  const own = !!mixed && !!it && resultText(it, r) !== it.text; // 이 받는 이만 고친 글
   // 상태 글: 보고가 있으면 단계만, 아직이면 전달 상태(대기 까닭 포함)
   const state = r.phase === 'done' ? (rep && rep.state === 'error' ? t('thread.repError').replace(/ · $/, '') : rep && rep.state === 'exited' ? t('thread.repExited').replace(/ · $/, '') : rep && rep.state === 'closed' ? t('thread.repClosed').replace(/ · $/, '') : RESULT_PHASE.done)
     : r.phase === 'delivering' ? deliveryText(r) : RESULT_PHASE[r.phase] || r.phase;
@@ -44,7 +46,9 @@ function Result({ r }) {
         {rep && rep.text && open && <span className="mt-tv-sp" />}
         {rep && rep.text && open && <button type="button" className="mt-tv-act" data-action="thread-report-copy" onClick={() => copy(rep.text, t)}>{t('threadView.copy')}</button>}
         {rep && rep.text && open && <button type="button" className="mt-tv-act" data-action="thread-report-close" onClick={() => setOpen(false)}>{t('threadView.less')}</button>}
+        {own && <button type="button" className="mt-tv-act" data-action="thread-edit-one" title={t('threadView.editOneTitle', { name: r.name })} onClick={() => putDraft(resultLine(it, r))}>{t('threadView.editOne')}</button>}
       </div>
+      {own && <div className="mt-tv-text" data-role="thread-result-text" title={t('threadView.edited')}>{resultText(it, r)}</div>}
       {rep && open && <pre className="mt-tv-full nowheel" data-role="thread-report-full">{rep.text}{rep.clipped ? t('thread.clipped') : ''}</pre>}
     </div>
   );
@@ -53,7 +57,9 @@ function Result({ r }) {
 function Item({ it }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const long = isLong(it.text);
+  const text = itemText(it); // 감사 PC 3: 모두에게 같은 고친 글이면 그 글
+  const mixed = itemMixed(it);
+  const long = isLong(text);
   const names = itemNames(it);
   const all = (it.targets || []).includes('@all');
   const resend = () => api.call('session.send', { text: resendLine(it) }).then(() => toast(t('threadView.resent', { to: (it.targets || []).join(' ') }))).catch((e) => toast(t('cmd.sendFailed', { error: errText(e) }), 'error'));
@@ -69,13 +75,13 @@ function Item({ it }) {
         <span className="mt-tv-acts">
           <button type="button" className="mt-tv-act" data-action="thread-resend" title={t('threadView.resendTitle')} onClick={resend}>{t('threadView.resend')}</button>
           <button type="button" className="mt-tv-act" data-action="thread-edit" title={t('threadView.editTitle')} onClick={() => putDraft(resendLine(it))}>{t('threadView.edit')}</button>
-          <button type="button" className="mt-tv-act" data-action="thread-copy" title={t('threadView.copyTitle')} onClick={() => copy(it.text, t)}>{t('threadView.copy')}</button>
+          <button type="button" className="mt-tv-act" data-action="thread-copy" title={t('threadView.copyTitle')} onClick={() => copy(text, t)}>{t('threadView.copy')}</button>
         </span>
       </div>
-      <div className={`mt-tv-text${long && !open ? ' clamp' : ''}`} data-role="thread-text">{it.text}</div>
+      <div className={`mt-tv-text${long && !open ? ' clamp' : ''}`} data-role="thread-text">{text}</div>
       {long && <button type="button" className="mt-tv-more" data-action="thread-text-toggle" onClick={() => setOpen((o) => !o)}>{open ? t('threadView.less') : t('threadView.more')}</button>}
       <div className="mt-tv-results">
-        {it.results.map((r) => <Result key={r.deliveryId} r={r} />)}
+        {it.results.map((r) => <Result key={r.deliveryId} r={r} it={it} mixed={mixed} />)}
         {it.hiddenResults > 0 && <div className="mt-tv-hidden dim">{t('threadView.hidden', { n: it.hiddenResults })}</div>}
       </div>
     </div>

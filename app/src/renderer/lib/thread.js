@@ -49,11 +49,24 @@ export function oneLine(text, n = 160) {
   return chars.length > n ? chars.slice(0, n).join('') + '…' : chars.join('');
 }
 
-// 다시 보내기·고쳐 보내기의 명령 바 글: 처음의 대상(@all 그대로) + 글
+// 감사(PC 3): 대기 중에 고친 글. 결과(받는 이)마다 고친 글(r.text)이 있으면 그것이 그 받는 이에게 실제로 가는(간) 글이다
+export const resultText = (it, r) => (r && typeof r.text === 'string' && r.text.trim() ? r.text : (it && it.text) || '');
+// 줄의 글: 받는 이들의 실제 글이 모두 같으면 그 글(한 명에게 보낸 줄을 고쳤으면 고친 글), 일부만 고쳐 서로 다르면 원문
+export function itemText(it) {
+  const rs = (it && it.results) || [];
+  const texts = [...new Set(rs.map((r) => resultText(it, r)))];
+  return texts.length === 1 ? texts[0] : (it && it.text) || '';
+}
+// 일부 받는 이만 고쳐 받는 이마다 글이 다른가(그러면 고친 받는 이의 줄에 따로 고친 글과 고쳐 보내기를 둔다)
+export const itemMixed = (it) => new Set(((it && it.results) || []).map((r) => resultText(it, r))).size > 1;
+
+// 다시 보내기·고쳐 보내기의 명령 바 글: 처음의 대상(@all 그대로) + 글(받는 이 모두에게 같은 고친 글이면 그 글, 감사 PC 3)
 export function resendLine(it) {
   const targets = ((it && it.targets) || []).map((x) => '@' + String(x).replace(/^@/, '')).filter((x) => x.length > 1);
-  return `${targets.join(' ')} ${(it && it.text) || ''}`.trim();
+  return `${targets.join(' ')} ${itemText(it)}`.trim();
 }
+// 받는 이 하나에게 고친 글로 다시 보낼 명령 바 글
+export const resultLine = (it, r) => `@${(r && r.name) || ''} ${resultText(it, r)}`.trim();
 
 // 결과 하나의 색 묶음: ok(보고 받음), run(가는 중·도는 중), bad(실패·시간 초과), dim(취소)
 export function resultTone(r) {

@@ -62,6 +62,7 @@ const ADDED_COLUMNS = {
   workspaces: { x: 'REAL', y: 'REAL' }, // P6a: 영역의 자리(빈 워크스페이스, 영역 옮기기)
   nodes: { size: 'TEXT', aspect: 'TEXT' }, // P6a: 크기 단계(large, normal, small). P73: aspect(고른 종횡비 16:9·4:3, 없으면 자유 비율)
   deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT' }, // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
+  thread_results: { text: 'TEXT' }, // 감사 PC 3: 대기 중에 고친 그 받는 이의 글(delivery.update). 없으면 줄(thread_items)의 원문
   thread_items: { via: 'TEXT' }, // 바깥 입구: 보낸 입구 이름(source entry일 때만) // P440: expires_at(atrium prompt --ttl, 이 때까지 못 들어가면 cancelled ttl) // P172: 세션 안 보낼 차례(순서 바꾸기·바로 보내기). 없으면 created_at. P182: 출처(human | agent | board)와 보낸 세션(agent일 때). 옛 행은 비어 있다(board로 읽는다)
   links: { transient: 'INTEGER', temp_until: 'INTEGER' }, // P171: 일시 연결(관계 없는 쌍의 atrium prompt). temp_until이 지나면 판에서 빠진다(temp-links.mjs)
   docks: { tree: 'TEXT', aspect: 'TEXT' }, // P17: 분할 나무(dock-tree.mjs). 없으면 옛 한 줄 덩어리(dir, members)이고 뜰 때 나무로 바꾼다(canvas-ops migrateDocks). P73: aspect(덩어리 바깥의 종횡비)
