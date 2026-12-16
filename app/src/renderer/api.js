@@ -18,6 +18,7 @@ function loadClientId() {
 function clientName(info) { try { const n = localStorage.getItem('mt.clientName'); if (n) return n; } catch {} return info.deviceName || null; }
 
 export const BIG_MSG = 8000; // P86: 이보다 큰 메시지는 단계 기록에 남긴다
+export const SUB_RETRY_MS = [1000, 2000, 4000, 8000, 15000]; // 감사 창 07: 열린 연결에서 구독이 실패하면 같은 연결에서 이 간격으로 다시 구독한다(마지막 값을 되풀이)
 export const CONNECT_TIMEOUT_MS = 10000; // 소켓이 이 안에 열리지 않으면(CONNECTING에 멈춤) 정리하고 다시 붙는다(이슈 #1-15)
 
 export class Api {
@@ -128,7 +129,25 @@ export class Api {
       setTimeout(() => this.ping(), 1000);
       this.setStatus('open');
       // P353: 휴대폰 전용 페이지는 subscribe를 바꿔 끼운다(phone.subscribe: 작은 줄과 차이만). 없으면 판 이벤트 전부
-      try { const r = await (this.subscribe ? this.subscribe() : this.call('events.subscribe')); this.emit('$open', r); } catch (e) { console.error(e); }
+      // 감사 창 07: 구독이 실패하면(소켓·ping은 살아 있음) 연결됨으로 두지 않고 이 연결 세대에서만 알린 뒤($subfail, 상태 error) 지연 재시도한다
+      const sub = async (n) => {
+        if (!live()) return;
+        try {
+          const r = await (this.subscribe ? this.subscribe() : this.call('events.subscribe'));
+          if (!live()) return;
+          if (n > 0) this.setStatus('open');
+          this.emit('$open', r);
+        } catch (e) {
+          if (!live()) return; // 끊겼으면 onclose가 다시 붙는다
+          console.error(e);
+          perfLog('ws', { status: 'subscribe_failed', code: (e && e.code) || 'error', n });
+          this.setStatus('error', String((e && e.message) || e));
+          this.emit('$subfail', { code: (e && e.code) || 'error', message: String((e && e.message) || e), n });
+          clearTimeout(this.subTimer);
+          this.subTimer = setTimeout(() => sub(n + 1), SUB_RETRY_MS[Math.min(n, SUB_RETRY_MS.length - 1)]);
+        }
+      };
+      await sub(0);
     };
     ws.onmessage = (ev) => {
       if (!live()) return;
@@ -145,7 +164,7 @@ export class Api {
     };
     ws.onclose = (ev) => {
       if (!live()) return;
-      clearTimeout(this.openTimer);
+      clearTimeout(this.openTimer); clearTimeout(this.subTimer);
       clearInterval(this.pingTimer); this.pingSentAt = null;
       this.noteClose({ code: ev && ev.code, wasClean: ev && ev.wasClean }); // P82
       this.tapped('close', { code: ev && ev.code }); // P352

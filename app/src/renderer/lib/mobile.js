@@ -65,6 +65,10 @@ export function pageBox({ vv, innerHeight, innerWidth, screenW, screenH, standal
 }
 export const PINS_KEY = 'mt.mobilePins';
 export const TAB_KEY = 'mt.mobileTab';
+// 감사 창 01·원격 P1: 페이지를 잃은 다음의 가벼운 부팅(crash-watch bootState().lite)에는 무거운 화면(맵 탭 조각, 세션 화면의 터미널)을 저절로 되살리지 않는다.
+//   저장한 맵 탭은 홈으로, history에 남은 세션 화면은 열지 않는다(알림을 눌러 연 ?open=은 사람이 고른 것이라 그대로 연다)
+export const startTab = (saved, boot) => { const t = saved || 'home'; return boot && boot.lite && t === 'map' ? 'home' : t; };
+export const restoreOpen = (hist, boot) => (boot && boot.lite ? null : (hist && hist.mtMobile) || null);
 export const OPEN_GROUPS_KEY = 'mt.mobileGroups';
 export const TREE_LIMIT = 12; // 워크스페이스 나무에서 접기 전에 보이는 줄
 export { needsYou, isBusy, toneOf };

@@ -4,6 +4,19 @@
 export const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 export const ord = (d) => d.seq ?? d.createdAt ?? 0;
 
+// 감사 PC 2: 보일 글. 판이 알린 글(d.text: 목록·고친 뒤 이벤트)을 앞세우고, 아직 모르면 이 창이 보낸 글(texts)
+export const textOf = (d, texts = {}) => (d && d.text != null ? d.text : (d && texts[d.deliveryId]) ?? null);
+
+// 감사 창 11: 다시 붙을 때 두 목록(최근, 활성)을 받는 동안 온 전달 이벤트(events: deliveryId → 이벤트)를 목록 위에 다시 얹는다.
+//   목록 답은 조회 때의 옛 상태라 그사이 받은 완료·취소를 덮으면 끝난 글이 다시 대기로 보인다. keep: 남길 전달(판에 있는 세션)
+export function mergeLoaded(lists, events, keep = () => true) {
+  const m = new Map();
+  for (const list of lists) for (const d of list || []) m.set(d.deliveryId, d);
+  for (const [id, ev] of events || []) m.set(id, { ...(m.get(id) || {}), ...ev });
+  for (const [id, d] of m) if (!keep(d)) m.delete(id);
+  return m;
+}
+
 // 보일 전달. 아직 가는 중인 것은 늘, 끝난 것은 잠깐만(doneMs, 실패는 failedMs).
 // → { groups: [{ sessionId, name, items, queued }], chips: [전달] }. groups는 대기 중(queued) 전달이 있는 세션마다 하나(먼저 넣은 묶음이 위),
 //   items는 그 세션의 끝나지 않은 전달(보내는 중·보낸 것이 앞, 그 뒤 대기 차례), queued는 그중 대기 중 수
