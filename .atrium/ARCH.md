@@ -35,6 +35,7 @@
 | 지식 체계(정본·문서 점검·찾기) | [topics/knowledge.md](topics/knowledge.md) | 정본, 문서 점검, 작업 지식 찾기, `backend/src/doc-check.mjs`, `backend/src/know-*.mjs`, `.atrium/**` |
 | 프로세스 구조: 터미널 서버·원격 기계·설정 값·백엔드 수명 | [topics/process-terminal.md](topics/process-terminal.md) | 터미널 서버, hc, 원격 기계, 설정 값, 데이터 폴더, 포트, 앱 ID, 백엔드 수명, 업데이트, `backend/src/hc/**`, `backend/src/update*.mjs` |
 | 프로세스 구조: 원격 웹과 휴대폰 | [topics/process-remote.md](topics/process-remote.md) | 원격, tailscale, 휴대폰, 웹 푸시, 서비스 워커, 원격 웹, `backend/src/web*.mjs`, `app/src/renderer/mobile*`, `app/src/renderer/mterm.*`, `app/src/renderer/Phone*.jsx`, `app/src/renderer/lib/phone*.js`, `app/src/renderer/assets/pwa/**`, `app/src/renderer/lib/touch-*.js` |
+| 프로세스 구조: 휴대폰 전용 페이지 | [topics/process-phone.md](topics/process-phone.md) | 휴대폰, 휴대폰 페이지, `app/src/renderer/MobileApp.jsx`, `backend/src/phone.mjs` |
 | 통신 속도와 세션 상태 모델 | [topics/state.md](topics/state.md) | 세션 상태, 상태 모델, hook, 통신, unseen, quiet, 추정 표시, `backend/src/hook-front*.mjs` |
 | 기능 A: 알아차리기 | [topics/feature-notice.md](topics/feature-notice.md) | 알아차리기, 결정 카드, 할 일 |
 | 기능 B: 말 걸기와 시작하기 | [topics/feature-send.md](topics/feature-send.md) | 전달, 대기열, 스티어링, 말 걸기, 새 세션 시작 |
