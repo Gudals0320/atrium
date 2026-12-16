@@ -39,7 +39,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag, caretOf, caretWordAt, completeAt } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
 import { newHistory, historyStep, historyPush, historyCleared } from './lib/cmd-history.js'; // 보낸 글 기록 넘기기(쓰던 글을 지키는 ↑/↓)
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 02·03: 키 반복·보내는 중 잠금, 늦은 응답이 새 초안을 지우지 않게
@@ -116,6 +116,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const [steer, setSteer] = useState(false); // P248: 스티어링(일하는 Claude Code의 지금 턴에 넣기). 기본은 대기열
   const steerRef = useRef({ on: false, to: { can: [], cannot: [] } });
   const [pick, setPick] = useState(0);
+  const [sel, setSel] = useState(null); // 감사 PC 1: 마지막으로 본 { text, pos }(커서를 입력값과 함께 기억한다. lib/cmd-input.js caretOf)
   const [sentTexts, setSentTexts] = useState({}); // deliveryId → 글(이벤트에는 글이 없다)
   const taRef = useRef(null);
   const rootRef = useRef(null);
@@ -216,12 +217,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const gazeOnly = autoBy === 'gaze' && !!autoRef.current && text === autoTagText(autoRef.current);
 
   // 커서 앞 낱말이 @로 시작하면 대상 메뉴(전체, 각 세션)
-  const caretWord = (() => {
-    const el = taRef.current;
-    const pos = el ? el.selectionStart : text.length;
-    const m = text.slice(0, pos).match(/(^|\s)@([^\s@]*)$/);
-    return m ? { start: pos - m[2].length - 1, q: m[2] } : null;
-  })();
+  const caretWord = caretWordAt(text, caretOf(sel, text)); // 감사 PC 1: 그리는 순간의 selectionStart가 아니라 입력값과 함께 기억한 커서
   const options = useMemo(() => {
     if (!caretWord) return [];
     const list = [...sessions.values()].filter((s) => s.kind !== 'shell');
@@ -233,13 +229,16 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   }, [caretWord && caretWord.q, sessions]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addrOf = useMemo(() => new Map([...sessions.values()].filter((s) => s.address && s.address !== s.name).map((s) => [s.name, s.address])), [sessions]); // P66: 목록에 옛 주소를 작게
+  // 감사 PC 1: 확정 직전의 글과 선택 범위로 낱말을 다시 찾고, 맞지 않는 낡은 후보면 넣지 않고 후보만 다시 고른다
   function complete(name) {
     const el = taRef.current;
-    const pos = el.selectionStart;
-    const next = text.slice(0, caretWord.start) + '@' + name + ' ' + text.slice(pos);
-    setText(next);
+    if (!el) return;
+    const r = completeAt(el.value, el.selectionStart, name, { end: el.selectionEnd, addr: addrOf.get(name) });
     setPick(0);
-    requestAnimationFrame(() => { const p = caretWord.start + name.length + 2; el.setSelectionRange(p, p); });
+    if (!r) { setSel({ text: el.value, pos: el.selectionStart }); return; }
+    noteEdit(gate.current);
+    setText(r.text); setSel({ text: r.text, pos: r.caret });
+    requestAnimationFrame(() => el.setSelectionRange(r.caret, r.caret));
   }
 
   // P248: opts.steer = 이번 한 번 스티어링(Ctrl+Enter). 단추로 켠 스티어링도 같다
@@ -332,8 +331,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       const r = historyStep(hist.current, e.key === 'ArrowUp' ? 'up' : 'down', text, el ? el.selectionStart : text.length);
       if (!r) return;
       e.preventDefault();
-      setText(r.text);
       const at = r.caret == null ? r.text.length : r.caret;
+      setText(r.text); setSel({ text: r.text, pos: at }); setPick(0); // 감사 PC 1: 불러온 글과 커서를 한 번에 맞춘다(옛 커서로 후보를 만들지 않는다)
       requestAnimationFrame(() => { if (el) el.setSelectionRange(at, at); });
     }
   }
@@ -512,8 +511,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
             <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
           <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
-            onChange={(e) => { noteEdit(gate.current); setAuto(null); setText(e.target.value); setPick(0); historyCleared(hist.current, e.target.value); }}
-            onFocus={() => commandDraft.dispatchEvent(new Event('gazeask'))} onKeyDown={onKeyDown} onScroll={syncScroll} spellCheck={false} data-role="command"
+            onChange={(e) => { noteEdit(gate.current); setAuto(null); setText(e.target.value); setSel({ text: e.target.value, pos: e.target.selectionStart }); setPick(0); historyCleared(hist.current, e.target.value); }}
+            onFocus={() => commandDraft.dispatchEvent(new Event('gazeask'))} onKeyDown={onKeyDown} onScroll={syncScroll} onSelect={(e) => { const v = e.target.value, pos = e.target.selectionStart; setSel((o) => (o && o.text === v && o.pos === pos ? o : { text: v, pos })); }} spellCheck={false} data-role="command"
             onPaste={(e) => {
               if (wantsDesktopPaste(e.clipboardData, { desktop: desktopPaste })) { e.preventDefault(); pasteDesktop(); return; } // P162
               const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); uploadInto(f); }
