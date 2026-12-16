@@ -172,6 +172,11 @@ const ORIGINS = new Set(['human', 'agent', 'board', 'entry']); // entry: 바깥 
 function originOf(o) { const kind = o && ORIGINS.has(o.kind) ? o.kind : 'board'; return { origin: kind, fromSession: (kind === 'agent' || kind === 'board') && o && o.session ? String(o.session) : null, ...(kind === 'entry' && o.via ? { via: String(o.via), viaRef: o.ref == null ? null : String(o.ref) } : {}) }; } // P396: 판 예약은 board + 건 세션
 // P172: 세션 안 차례(작을수록 먼저). 차례 값이 없으면 넣은 시각
 const order = (d) => d.seq ?? d.createdAt;
+// fix-delivery B11·B12: 판을 다시 켠 뒤에도 지켜야 하는 전달 표시(deliveries.flags). 메모리에만 두면 다시 뜬 판이
+//   --raw 슬래시 명령 앞에 모은 답을 붙이고(raw·frontDone), 앞글·늦은 글 머리를 두 번 붙이고(frontDone·staleDone), 지금 턴에만 넣을 답을 새 턴으로 보냈다(rideOnly).
+//   typeNow(바로 넣기)는 일부러 남기지 않는다(다시 뜨면 B1 그대로)
+export const FLAG_KEYS = ['raw', 'frontDone', 'staleDone', 'rideOnly'];
+export function flagsOf(d) { const f = {}; for (const k of FLAG_KEYS) if (d && d[k]) f[k] = true; return Object.keys(f).length ? f : null; }
 
 export class DeliveryQueue extends EventEmitter {
   // view(sessionId, delivery) → { state, agentPresent, termConnected, lastUserInputAt, closed }
@@ -209,6 +214,11 @@ export class DeliveryQueue extends EventEmitter {
       if (d.seq == null) d.seq = d.createdAt; // P172: 옛 판의 전달(차례 열이 없다)은 넣은 순서
       d.acctFree = true; // P215: 꺼진 동안 무엇을 기다렸는지 모른다. 짧은 상한은 다시 뜬 때부터 센다(큰 상한은 넣은 때부터)
       if (d.status === 'queued' && d.reason === OLD_PARKED) { store.updateDelivery(d.deliveryId, { status: 'cancelled', reason: 'loop_dropped' }); continue; }
+      // fix-delivery B12: 지금 턴에만 넣는 글이 아직 대기 중이다. 꺼진 동안 그 턴이 끝났는지 같은 턴인지 모르므로 보내지 않고 첫 pump에서 취소한다
+      //   (취소는 결정 카드가 듣는 delivery 이벤트로 답을 다시 붙잡게 한다. 여기서 바로 취소하면 아직 아무도 듣지 않는다)
+      if (d.rideOnly && d.status === 'queued') d.rideRestored = true;
+      delete d.rides; // 결정 카드 몫(decisions.mjs가 따로 읽는다)
+      { const fl = flagsOf(d); d.flagsSaved = fl ? JSON.stringify(fl) : ''; }
       this.items.set(d.deliveryId, d);
     }
   }
@@ -219,17 +229,21 @@ export class DeliveryQueue extends EventEmitter {
   // P182: opts.origin = { kind: human | agent | board, session?: 보낸 세션 ID }. 주지 않으면 board(판 알림·루프 등). deliveries.origin·from_session에 남는다
   enqueue(sessionId, text, opts = {}) {
     const d = { deliveryId: 'd' + crypto.randomBytes(5).toString('hex'), sessionId, text: opts.typeNow ? typedText(text) : toLF(text), status: 'queued', reason: null, createdAt: Date.now(), attempts: 0, ...originOf(opts.origin) };
-    d.seq = d.createdAt; // P172: 세션 안 차례. 순서 바꾸기·바로 보내기가 고친다(작을수록 먼저)
+    // P172: 세션 안 차례. 순서 바꾸기·바로 보내기가 고친다(작을수록 먼저). fix-delivery B14: 같은 밀리초에 들어온 글도 갈리게 그 세션의 마지막 차례 뒤에 선다
+    const top = this._ofSession(sessionId).reduce((m, x) => Math.max(m, order(x)), -Infinity);
+    d.seq = top >= d.createdAt ? top + 1 : d.createdAt;
     if (opts.typeNow) d.typeNow = true;
     if (this._ofSession(sessionId).length) d.acctFree = true; // P215: 앞 전달 뒤에서 기다리는 시간은 짧은 상한에 넣지 않는다(맨 앞이 된 뒤 그 까닭으로 센다)
     if (opts.raw) { d.raw = true; d.frontDone = true; } // P380: atrium prompt --raw. 판의 손이 앞에 붙이는 글(attachFront)도 붙이지 않는다(글이 맨 앞)
+    if (opts.noFront) d.frontDone = true; // P295: 이 글이 곧 모은 답이다(decisions.mjs rideSteer). 앞에 다시 붙이지 않는다
     if (opts.expiresAt) d.expiresAt = Number(opts.expiresAt); // P440: atrium prompt --ttl(이 때까지 못 들어가면 cancelled 'ttl', 보낸 세션에 알림)
     if (opts.rideOnly) d.rideOnly = true; // P295: 지금 턴에만 넣는 글(사람이 터미널에 친 글로 시작한 턴에 실어 보내는 답). 못 넣고 턴이 끝나면 보내지 않고 취소한다(턴을 새로 만들지 않는다)
     if (opts.typeNow && opts.aside) d.typeAside = true; // P143(atrium prompt --now): 입력 칸에 쓰다 만 글이 있으면 비키고(P128·P139) 바로 넣는다. 휴대폰 입력 줄(P90)은 그대로 기다린다
     // P248: 스티어링(typeNow + aside: atrium prompt --steer·--now, 보내기 칸·휴대폰의 스티어링)은 그 세션의 대기 중 글 맨 앞에 선다(바로 보내기 P172와 같다).
     //   앞에 대기열 글이 있어도 그 뒤에 막히지 않고 지금 턴에 들어간다. 대기열 글의 차례는 그대로
     if (d.typeAside) { d.seq = this._frontSeq(d); d.acctFree = false; }
-    this.store.insertDelivery(d);
+    const fl = flagsOf(d); d.flagsSaved = fl ? JSON.stringify(fl) : '';
+    this.store.insertDelivery({ ...d, flags: fl });
     this.items.set(d.deliveryId, d);
     this._emit(d);
     this.poke(sessionId); // P106: 사람이 다시 보내면 물러나 있던 앞 전달도 바로 다시 본다
@@ -330,7 +344,7 @@ export class DeliveryQueue extends EventEmitter {
     if (now - d.refusedSince < this._stuckMs()) return null;
     return { deliveryId: d.deliveryId, reason: d.reason, code: d.refusedCode || null, attempts: d.attempts || 0, since: d.refusedSince, retryAt: d.retryAt || null };
   }
-  cancelSession(sessionId, reason) { for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); }
+  cancelSession(sessionId, reason) { this.cmdSeen.delete(sessionId); for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); } // fix-delivery B19: 닫힌 세션의 늦은 hook 기다림도 지운다
   pending(sessionId) { let n = 0; for (const d of this.items.values()) if (d.sessionId === sessionId) n++; return n; }
   list(sessionId) { return [...this.items.values()].filter((d) => !sessionId || d.sessionId === sessionId).sort((a, b) => order(a) - order(b)); }
   // P441: 받는 세션이 그 글을 보낸 세션을 atrium wait·prompt --wait로 기다리는 중이라 기다림의 답으로 가져간다(agent-verbs takeWaitReply).
@@ -458,6 +472,8 @@ export class DeliveryQueue extends EventEmitter {
     const wanted = [...new Set(list)].filter((id) => byId.has(id)).map((id) => byId.get(id)); // 그새 보내진 전달은 빼고 남은 것끼리
     const next = [...wanted, ...queued.filter((d) => !wanted.includes(d))];
     const slots = queued.map(order); // 있던 차례 값들을 새 순서로 나눠 준다
+    // fix-delivery B14: 같은 차례 값(옛 판에서 같은 밀리초에 넣은 글, 반으로 나누다 같아진 값)이 있으면 바꿔도 순서가 그대로였다. 겹치는 자리는 바로 앞 값 + 1로 다시 매긴다(대기 중 글 전부가 slots에 있다)
+    for (let i = 1; i < slots.length; i++) if (!(slots[i] > slots[i - 1])) slots[i] = slots[i - 1] + 1;
     next.forEach((d, i) => {
       if (d.seq === slots[i]) return;
       d.seq = slots[i];
@@ -528,7 +544,13 @@ export class DeliveryQueue extends EventEmitter {
     const all = this._ofSession(d.sessionId).filter((x) => x !== d);
     const busy = all.filter((x) => x.status !== 'queued'), queued = all.filter((x) => x.status === 'queued');
     const lo = busy.length ? Math.max(...busy.map(order)) : null, hi = queued.length ? Math.min(...queued.map(order)) : null;
-    return hi == null ? (lo == null ? order(d) : Math.max(order(d), lo + 1)) : lo == null ? Math.min(order(d), hi - 1) : (lo + hi) / 2;
+    if (hi == null) return lo == null ? order(d) : Math.max(order(d), lo + 1);
+    if (lo == null) return Math.min(order(d), hi - 1);
+    const mid = (lo + hi) / 2;
+    if (mid > lo && mid < hi) return mid;
+    // fix-delivery B14: 반으로 나눌 틈이 없다(같은 값이거나 소수 자리가 다했다). 대기 중 글을 lo + 2부터 다시 매기고 이 글은 lo + 1
+    queued.forEach((x, i) => { const s = lo + 2 + i; if (x.seq === s) return; x.seq = s; if (this.store.updateDeliverySeq) this.store.updateDeliverySeq(x.deliveryId, s); this._emit(x); });
+    return lo + 1;
   }
   // P215: 기다린 시간 나누기. 지난 pump부터 지금까지를 지난번에 본 까닭으로 센다: 앞 전달 뒤에 줄 섰거나 LONG_WAIT면 freeMs(짧은 상한에서 뺀다).
   //   고치는 중(붙잡음)은 pausedMs가 따로 센다. sent 뒤(확인 기다림)는 세지 않는다
@@ -553,6 +575,7 @@ export class DeliveryQueue extends EventEmitter {
     this._account(now);
     this._expire(now); // P440
     if (this.recordSeen) this._recordTick(now); // P417
+    for (const [sid, c] of this.cmdSeen) if (!(c.until > now)) this.cmdSeen.delete(sid); // fix-delivery B19: 기한이 지난 늦은 hook 기다림(맞춰 보지도 않는다)을 지운다
     const sessions = new Set([...this.items.values()].map((d) => d.sessionId));
     for (const sid of sessions) {
       const d = this._head(sid);
@@ -600,6 +623,7 @@ export class DeliveryQueue extends EventEmitter {
       if (reason === 'closed') { for (const x of this._ofSession(sid)) if (x.status === 'queued' && !x.editing) this._set(x, 'failed', 'session closed'); continue; } // P369: 닫힌 세션의 대기 중 글을 한 번에 끝낸다(보낸 쪽 잃음 알림이 한 묶음이 된다)
       // P295: 지금 턴에만 넣는 글. 턴이 도는 동안(working·질문 중)만 기다리고, 턴이 끝났거나(쉼·뒤 일만) 턴을 못 본 채 rideGraceMs가 지나면 취소한다(rideMissed: 판이 답을 다시 붙잡는다)
       if (d.rideOnly) {
+        if (d.rideRestored) { this._set(d, 'cancelled', 'ride_missed'); continue; } // fix-delivery B12: 판이 다시 떴다. 같은 턴인지 모른다
         const live = (reason === 'working' && !(view && view.bgOnly)) || reason === 'waiting' || reason === 'trust_wait';
         if (live) d.rideLive = true;
         else { if (d.rideLive || now - d.createdAt > (this.cfg.rideGraceMs ?? 5000)) this._set(d, 'cancelled', 'ride_missed'); continue; }
@@ -666,6 +690,7 @@ export class DeliveryQueue extends EventEmitter {
         if (pre) { const t = d.typeNow ? typedText(`${pre}\n${d.text}`) : toLF(`${pre}\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); this.emit('stale_front', { deliveryId: d.deliveryId, sessionId: d.sessionId, waitedMs: waited }); }
       }
     }
+    this._saveFlags(d); // fix-delivery B11: 앞글·늦은 글 머리를 붙였다(다시 뜬 판이 또 붙이지 않게)
     // P380: OmO(omo) 세션에 판·에이전트가 넣는 글은 위험 낱말을 뺀다(risky-words.mjs). 사람이 친 글(origin human)은 그대로. 바꾼 글을 기록에도 남긴다(화면 확인이 그 글을 본다)
     if (!d.riskyDone) {
       d.riskyDone = true;
@@ -712,6 +737,12 @@ export class DeliveryQueue extends EventEmitter {
     if (!changed) { d.status = 'queued'; d.updatedAt = now; this.store.updateDelivery(d.deliveryId, { status: 'queued', reason: why }); return; }
     this._set(d, 'queued', why);
     this.emit('refused', { deliveryId: d.deliveryId, sessionId: d.sessionId, code, reason: why, n: d.refusals, waitMs: wait });
+  }
+  // fix-delivery B11: 표시(flagsOf)가 바뀌었을 때만 판 DB에 쓴다
+  _saveFlags(d) {
+    const f = flagsOf(d), key = f ? JSON.stringify(f) : '';
+    if ((d.flagsSaved ?? '') === key || !this.store.updateDeliveryFlags) return; // flagsSaved: 넣을 때(또는 다시 뜰 때) 판 DB에 있던 값
+    d.flagsSaved = key; this.store.updateDeliveryFlags(d.deliveryId, f);
   }
   _clearRefusal(d) { d.refusals = 0; d.retryAt = 0; d.refusedSince = null; d.refusedCode = null; d.stuckNoted = false; }
   // P106: 오래 받지 않으면 한 번 알린다(백엔드가 판 이벤트 delivery_stuck을 남기고 세션 노드를 다시 그린다)

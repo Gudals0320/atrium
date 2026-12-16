@@ -2499,7 +2499,7 @@ export class Backend {
       if (pn) body = `${pn.text}\n\n${body}`;
       const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), origin: { kind: 'human' } });
       if (pn) { this.planNotes.rides.set(d.deliveryId, { sessionId: s.sessionId, pend: pn.pend, ...(pn.drive ? { drive: pn.drive } : {}) }); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
-      if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.rides.set(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다
+      if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s);
       try { if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
       return { deliveryId: d.deliveryId, sessionId: s.sessionId, name: shownName(s), status: d.status, ...steerOut(s) };
