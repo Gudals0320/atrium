@@ -12,6 +12,7 @@ import { loadSpot, saveSpot, applySpot } from './lib/overview.js'; // P85
 import { loadGazeOn, saveGazeOn } from './lib/gaze-pick.js'; // P354
 import { decisionsOf, withoutCard, heldOf, withDeferred, heldCardsOf } from './lib/decisions.js'; // P284: 결정 카드. P286: 모은 답. P292: 사용자 몫
 import { laneOf, reconnectLanes, logSeqOf } from './lib/plans.js'; // P306: 목표·마일스톤 레인, P502: 다시 붙을 때
+import { mergeLoaded } from './lib/delivery-queue.js'; // 감사 창 11
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
 import { mergeThread } from './lib/thread.js'; // 감사 F 13: Thread 줄 상한과 커서
 import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
@@ -334,9 +335,14 @@ api.on('$open', async (r) => {
 async function loadAux() {
   state.auxHeld = false;
   {
-    const ds = await api.call('delivery.list', { limit: 10 });
-    const live = await api.call('delivery.list', { active: true }).catch(() => []); // P106: 오래 막힌 전달도(최근 10개 밖) 보이고 취소할 수 있게
-    state.deliveries = new Map([...ds.reverse(), ...live].filter((d) => state.sessions.has(d.sessionId)).map((d) => [d.deliveryId, d])); // 판에 있는 세션 것만
+    // 감사 창 11: 두 목록을 받는 동안 온 전달 이벤트를 모았다가 목록 위에 다시 얹는다(그사이 받은 완료가 대기로 돌아가지 않게)
+    const caught = new Map(); deliveryCatch = caught;
+    let ds, live;
+    try {
+      ds = await api.call('delivery.list', { limit: 10 });
+      live = await api.call('delivery.list', { active: true }).catch(() => []); // P106: 오래 막힌 전달도(최근 10개 밖) 보이고 취소할 수 있게
+    } finally { if (deliveryCatch === caught) deliveryCatch = null; }
+    state.deliveries = mergeLoaded([ds.reverse(), live], caught, (d) => state.sessions.has(d.sessionId)); // 판에 있는 세션 것만
     const st = await api.call('terminal.status');
     state.terminal = terminalStateOf(st);
     if ('migration' in st) state.migration = st.migration || null;
@@ -356,7 +362,9 @@ api.on('session.removed', (d) => {
   state.nodes = new Map(state.nodes); state.nodes.delete(d.sessionId);
   changed();
 });
+let deliveryCatch = null; // 감사 창 11: loadAux가 두 목록을 받는 동안 온 전달 이벤트(deliveryId → 이벤트)
 api.on('delivery', (d) => {
+  if (deliveryCatch) deliveryCatch.set(d.deliveryId, { ...(deliveryCatch.get(d.deliveryId) || {}), ...d, _at: Date.now() });
   const prev = state.deliveries.get(d.deliveryId) || {};
   state.deliveries = new Map(state.deliveries);
   state.deliveries.set(d.deliveryId, { ...prev, ...d, _at: Date.now() }); // _at: 창이 마지막으로 바뀜을 받은 시각(명령 바 아래 칩을 잠깐만 보이는 데 쓴다)

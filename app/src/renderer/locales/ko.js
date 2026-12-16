@@ -224,6 +224,7 @@ export default {
   errors: {
     disconnected: '앱 연결 서비스와 연결이 끊겼습니다.',
     terminal_down: '터미널 서버와 연결이 끊겼습니다.',
+    not_cancellable: '이미 보냈거나 끝난 글이라 취소할 수 없습니다.', // 감사 원격 R6: delivery.cancel 거절
   },
   canvas: {
     memo: '메모',
@@ -3290,6 +3291,7 @@ export default {
     now: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     done: '작업 완료',
     tab_home: '홈', tab_sessions: '세션', tab_map: '맵',
+    mapFailed: '맵을 불러오지 못했습니다.', mapRetry: '다시 받기', mapHome: '홈으로', // 감사 창 01: 맵 조각을 못 받음
     count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료',
     todo: '할 일', later: '나중 {n}', noTodo: '할 일이 없습니다.', readAll: '모두 읽음',
     cardGone: '이미 답했거나 닫힌 카드입니다.', // P357: 종류 꼬리표는 userTasks.kind 하나로

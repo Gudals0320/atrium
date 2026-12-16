@@ -28,7 +28,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, closeGoneWorkspaces } from './wt-leftovers.mjs';
+import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, closeGoneWorkspaces, leftoverInventory } from './wt-leftovers.mjs';
 import { branchProbe, branchOf, revOf, worktreeList } from './git.mjs';
 import { predictTrust, repoHasCommit } from './launch.mjs';
 import { shownName } from './session-label.mjs';
@@ -84,7 +84,7 @@ export function mergeRequestSpec({ branch, tip, ahead, dirty, target, lang = 'ko
   return t(lang, 'mr.spec', { branch, target, tip: short(tip), ahead, dirty });
 }
 // 착지하지 않은 까닭(land-plan.mjs landVerdict why) → 사람이 읽을 말(사전 why.<까닭>). P420 lang: 판 언어
-const WHY_CODES = ['not_git', 'not_worktree', 'other_repo', 'detached', 'no_target', 'same_branch', 'no_commits', 'worktree_gone'];
+const WHY_CODES = ['not_git', 'not_worktree', 'other_repo', 'detached', 'no_target', 'same_branch', 'ahead_unknown', 'no_commits', 'worktree_gone'];
 export const whyText = (why, lang = 'ko') => (WHY_CODES.includes(why) ? t(lang, 'why.' + why) : String(why || t(lang, 'why.unknown')));
 // 사람에게 남길 결정 카드 질문(한 줄, decisions ASK_QUESTION_MAX 안쪽). P420 lang: 판 언어
 export function humanCardQuestion({ name, kind, line, lang = 'ko' }) {
@@ -385,7 +385,7 @@ export class WorktreeSessions {
       if (fin.gone) markGoneWorktree(this.store(), job.path);
       else {
         leftover = fin.left.map((x) => x.path);
-        markGoneWorktree(this.store(), job.path, { left: true, root: slash(job.root), parent: null, name: job.name || null, tries: 1, files: fin.left, error: err });
+        markGoneWorktree(this.store(), job.path, { left: true, root: slash(job.root), parent: null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(job.path) }); // inv: 다시 치우기가 지울 수 있는 것(감사 B03)
         if (this.b.lander && this.b.lander.scheduleLeftovers) this.b.lander.scheduleLeftovers();
       }
       this.b.log('worktree discard half-removed ' + job.path + ' (' + err + ')' + (leftover ? ' left ' + JSON.stringify(fin.left) : ' finished'));

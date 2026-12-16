@@ -12,9 +12,9 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, retryLeftovers, markLeftoverTold, procsUnder, closeGoneWorkspaces } from './wt-leftovers.mjs';
+import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, retryLeftovers, markLeftoverTold, procsUnder, closeGoneWorkspaces, leftoverInventory } from './wt-leftovers.mjs';
 import { isAncestor, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
-import { BOARD_RUNTIME, dirtyLines } from './land-git.mjs';
+import { STATUS_ARGS, parseStatusZ, isBoardRuntime } from './land-git.mjs';
 import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
 import { sessionMachine } from './remote/machines.mjs';
 import { shownName, findSession } from './session-label.mjs';
@@ -27,17 +27,42 @@ function apiError(code, message, extra = {}) { return Object.assign(new Error(me
 const slash = (p) => (p ? String(p).split('\\').join('/') : p);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dirExists = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
-function gitRun(cwd, args, timeout = 60_000) {
-  return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: String(out || '').trim(), err: String(errOut || (err && err.message) || '').trim() })));
+// raw: 출력을 다듬지 않는다(status -z)
+function gitRun(cwd, args, timeout = 60_000, raw = false) {
+  return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout }, (err, out, errOut) => res({ ok: !err, out: raw ? String(out || '') : String(out || '').trim(), err: String(errOut || (err && err.message) || '').trim() })));
 }
-// 워크트리의 진행 메모(.atrium/progress/*.md, git 밖)를 지우기 전에 주 체크아웃 .atrium/progress/로 옮겨 둔다(같은 이름이 있으면 두지 않는다)
+const sameBytes = (p, body) => { try { return fs.readFileSync(p).equals(body); } catch { return false; } };
+// 워크트리의 진행 메모(.atrium/progress/*.md, git 밖)를 지우기 전에 주 체크아웃 .atrium/progress/로 옮겨 둔다 → { ok, copied: [이름], same, failed: [{ file, error }] }
+//   감사 B15: 같은 이름이 있으면 내용이 같을 때만 건너뛰고, 다르면 <이름>.<워크트리 폴더>.md(차면 -2, -3 …)로 따로 남긴다(주 체크아웃의 것은 덮지 않는다).
+//   쓴 뒤 내용을 다시 읽어 맞춰 본다. 하나라도 못 옮기면 ok=false: 부르는 쪽(clean)은 워크트리를 지우지 않는다
 export function keepMemos(worktree, root) {
-  try {
-    const from = path.join(worktree, '.atrium', 'progress'); if (!fs.existsSync(from)) return 0;
-    const to = path.join(root, '.atrium', 'progress'); let n = 0;
-    for (const f of fs.readdirSync(from)) { if (!f.endsWith('.md')) continue; const d = path.join(to, f); if (fs.existsSync(d)) continue; fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(path.join(from, f), d); n++; }
-    return n;
-  } catch { return 0; }
+  const out = { ok: true, copied: [], same: 0, failed: [] };
+  const from = path.join(worktree, '.atrium', 'progress');
+  let names = [];
+  try { if (!fs.existsSync(from)) return out; names = fs.readdirSync(from); } catch (e) { return { ...out, ok: false, failed: [{ file: '.', error: String(e.code || e.message) }] }; }
+  const to = path.join(root, '.atrium', 'progress');
+  const tag = path.basename(worktree).replace(/[^\w.-]+/g, '_') || 'worktree';
+  for (const f of names) {
+    if (!f.endsWith('.md')) continue;
+    try {
+      const src = path.join(from, f);
+      if (!fs.statSync(src).isFile()) continue;
+      const body = fs.readFileSync(src);
+      const stem = f.slice(0, -3);
+      let done = false;
+      for (let i = 1; i <= 50 && !done; i++) {
+        const name = i === 1 ? f : stem + '.' + tag + (i > 2 ? '-' + (i - 1) : '') + '.md';
+        const d = path.join(to, name);
+        if (fs.existsSync(d)) { if (sameBytes(d, body)) { out.same++; done = true; } continue; }
+        fs.mkdirSync(to, { recursive: true });
+        fs.writeFileSync(d, body, { flag: 'wx' });
+        if (!sameBytes(d, body)) throw new Error('copy differs');
+        out.copied.push(name); done = true;
+      }
+      if (!done) throw new Error('no free name');
+    } catch (e) { out.ok = false; out.failed.push({ file: f, error: String(e.code || e.message) }); }
+  }
+  return out;
 }
 export const CLEAN_TRIES = 5; // 워크트리 지우기를 해 보는 수(Windows에서 닫힌 프로세스의 잠금이 풀리기를 기다린다)
 // 다 못 지운 워크트리 자리를 다시 지워 보는 때(처음 치우기 뒤). 마지막에도 남으면 부모에게 한 번 알린다. 판이 뜰 때도 한 번 다시 지운다(알림은 다시 하지 않는다)
@@ -178,6 +203,7 @@ export class Lander {
       const canon = await canonOfChange(plan.root, p.root, plan.target, p.tip).catch((e) => { this.log('land wait canon ' + e.message); return null; }); // k17: 아직 착지하지 않은 가지(대상과의 병합 기준부터). 주제 정본이 없으면 git을 부르지 않는다
       return { state: 'wait', landWait, lines: [t(plang, wait === 'remote' ? 'waitRemote' : 'waitReview', { child: name, branch: p.branch, target: plan.target, ahead: p.ahead })], canon };
     }
+    if (plan.why === 'ahead_unknown') throw apiError('land_unknown', t(this.langOf(child), 'notComparable', { branch: p.branch, target: plan.target }), { branch: p.branch, target: plan.target }); // 감사 B07: 모르면 닫지 않는다
     const none = { state: 'none', why: plan.why, note: plan.homeNote || null };
     if (plan.why !== 'no_commits') return none; // 워크트리 아님·부모 워크트리 등: 보통 done
     const landed = meta.landed;
@@ -241,6 +267,7 @@ export class Lander {
     const plan = await this.planFor(caller, unit || { id: null, origin: 'land', from: caller.sessionId, to: caller.sessionId }); // 일 단위 없이도 된다
     if (!plan || !plan.probe) throw apiError('not_worktree', t(lang, 'no.repo'));
     if (plan.why === 'parent_worktree') throw apiError('parent_worktree', t(lang, 'no.parentWt'));
+    if (plan.why === 'ahead_unknown') throw apiError('land_unknown', t(lang, 'notComparable', { branch: plan.probe.branch, target: plan.target }));
     if (!plan.route && plan.why !== 'no_commits') throw apiError(plan.why || 'no_land', t(lang, 'no.why', { why: plan.why }));
     let holder = plan.holder;
     if (!plan.route) { const list = await worktreeList(plan.root).catch(() => null); const h = list ? list.find((x) => x.branch === plan.target) : null; holder = h ? h.path : null; }
@@ -313,7 +340,9 @@ export class Lander {
   //   주인 없는 워크트리 치우기(wt-orphans.mjs)도 이 길을 쓴다: keepBranch(브랜치는 남긴다. 브랜치가 없는 분리된 HEAD면 그 HEAD로 합쳐졌는지 본다),
   //   force(사람이 카드에서 "지우기"를 고른 것만: 깨끗함·합쳐짐을 보지 않고 --force로 지운다. 브랜치는 남긴다)
   //   skipUntracked(rel) → bool: 추적 안 한 파일 가운데 더러움에서 뺄 것(wt-orphans: 주인 워커의 일 기록 폴더에 같은 내용으로 이미 복사된 done --record 원본).
-  //     주면 git status -uall(폴더째 묶지 않고 파일마다)로 보고, 뺀 것이 있으면 --force로 지운다(그 파일은 기록 폴더에 남아 있다)
+  //     뺀 것이 있으면 --force로 지운다(그 파일은 기록 폴더에 남아 있다)
+  //   깨끗함은 늘 git status -uall -z(파일마다, 사용자 설정과 무관, 감사 B01)로 보고, 판 런타임은 판이 쓴 .atrium/.gitignore와 진행 메모만 뺀다(B02).
+  //   force가 아니면 지금 워크트리가 가리키는 브랜치·HEAD가 계획과 같고 대상에 들었는지 다시 본다(B04, head_moved). 진행 메모를 옮기지 못하면 지우지 않는다(B15, memo_failed)
   async clean(job) {
     const { root, worktree, branch, target } = job;
     const keep = !!(job.keepBranch || job.force);
@@ -325,15 +354,28 @@ export class Lander {
     if (row) {
       // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
       const skip = typeof job.skipUntracked === 'function' ? job.skipUntracked : null;
-      const st = await gitRun(worktree, skip ? ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'] : ['status', '--porcelain']);
-      const dirty = dirtyLines(st.out).filter((l) => { if (skip && l.startsWith('?? ') && !l.startsWith('?? "') && skip(l.slice(3))) { copies++; return false; } return true; });
-      if (!job.force && (!st.ok || dirty.length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
-      const runtime = !!job.force || copies > 0 || st.out.split(/\r?\n/).some((l) => BOARD_RUNTIME.test(l));
-      keepMemos(worktree, root);
+      const st = await gitRun(worktree, STATUS_ARGS, 60_000, true);
+      const entries = st.ok ? parseStatusZ(st.out) : null;
+      let runtime = !!job.force;
+      const dirty = entries ? entries.filter((e) => {
+        if (isBoardRuntime(e, worktree)) { runtime = true; return false; }
+        if (skip && e.xy === '??' && skip(e.path)) { copies++; return false; }
+        return true;
+      }) : null;
+      if (!job.force && (!entries || dirty.length)) return { ok: false, why: 'dirty', worktree: false, branch: false };
+      if (copies > 0) runtime = true;
       if (!job.force) {
-        const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : await revOf(worktree, 'HEAD').catch(() => null);
-        if (!tip || (await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+        // 감사 B04: 목록의 경로만 맞추지 않는다. 지금 그 워크트리의 브랜치가 계획과 같고(브랜치 없는 계획이면 떼어 둔 HEAD) HEAD 커밋이 대상에 들었는가
+        if (branch ? row.branch !== branch : !!row.branch) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: row.branch || row.head || null };
+        const head = row.head || (await revOf(worktree, 'HEAD').catch(() => null));
+        const tip = branch ? await revOf(root, 'refs/heads/' + branch).catch(() => null) : head;
+        if (!head || !tip) return { ok: false, why: 'not_merged', worktree: false, branch: false };
+        if (head !== tip) return { ok: false, why: 'head_moved', worktree: false, branch: false, now: head };
+        if ((await isAncestor(root, tip, 'refs/heads/' + target)) !== true) return { ok: false, why: 'not_merged', worktree: false, branch: false };
       }
+      const memo = keepMemos(worktree, root);
+      if (!memo.ok && !job.force) return { ok: false, why: 'memo_failed', worktree: false, branch: false, failed: memo.failed.slice(0, 5) };
+      if (memo.copied.length) this.log('land cleanup kept progress memos ' + JSON.stringify(memo.copied) + ' from ' + worktree);
       dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
       let first = null, last = null, half = false;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
@@ -351,7 +393,7 @@ export class Lander {
         if (fin.gone) { removed = true; markGoneWorktree(this.store(), worktree); this.log('land cleanup finished a half-removed worktree ' + worktree + ' (' + err + ')'); }
         else {
           leftover = fin.left.map((x) => x.path);
-          markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err });
+          markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(worktree) }); // inv: 다시 치우기가 지울 수 있는 것(B03)
           this.log('land cleanup leftover (locked) ' + worktree + ' ' + JSON.stringify(fin.left) + ' (' + err + ')');
           this.scheduleLeftovers();
         }
@@ -400,6 +442,11 @@ export class Lander {
     const out = retryLeftovers(st);
     for (const r of out) {
       if (r.revived) { this.log('leftover ' + r.path + ' is a git worktree again: left alone'); continue; }
+      if (r.kept) { // 감사 B03: 남긴 뒤 새로 쓰였거나 확인할 수 없다: 지우지 않는다(끊긴 폴더 카드가 묻는다)
+        st.addEvent(null, 'worktree_leftover', { path: r.path, gone: false, kept: r.kept, changed: r.changed || [] });
+        this.log('leftover worktree folder kept ' + r.path + ' (' + r.kept + (r.changed && r.changed.length ? ': ' + r.changed.slice(0, 5).join(', ') : '') + '): not removed by the board');
+        continue;
+      }
       if (r.gone) { st.addEvent(null, 'worktree_leftover', { path: r.path, gone: true, tries: r.entry.tries || 0 }); this.log('leftover worktree folder removed ' + r.path); continue; }
       if (!last || r.entry.told) continue;
       await this.tellLeftover(r.entry);

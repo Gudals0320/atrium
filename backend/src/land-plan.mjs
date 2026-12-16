@@ -75,7 +75,8 @@ export function homeNoteOf(child, name, { gone = false, lang = DEFAULT_LANG } = 
 }
 
 // 착지 판정(순수). → { route, why }. route = 착지할 커밋이 있는 워크트리 브랜치다
-//   why: not_git, not_worktree, other_repo, parent_worktree, detached, no_target, same_branch, no_commits, ok
+//   why: not_git, not_worktree, other_repo, parent_worktree, detached, no_target, same_branch, ahead_unknown, no_commits, ok
+//   감사 B07 ahead_unknown: 대상과 비교하지 못했다(대상 브랜치가 없다, git이 답하지 않았다 → ahead null). 커밋 없음(0)과 다르다: done ok를 받지 않는다
 //   P320 parent_worktree: 하위의 작업 트리 뿌리가 일을 맡긴 부모의 작업 트리 뿌리와 같다(--worktree 없이 부모 워크트리를 물려받은 보조 하위).
 //     그 브랜치는 부모가 아직 일하는 브랜치라 착지하지 않고 보통 done(부모에게 보고)으로 둔다
 export function landVerdict({ probe = null, repoCommonDir = null, target = null, parentRoot = null }) {
@@ -87,7 +88,8 @@ export function landVerdict({ probe = null, repoCommonDir = null, target = null,
   if (!probe.branch) return no('detached');
   if (!target) return no('no_target');
   if (probe.branch === target) return no('same_branch');
-  if (!(probe.ahead > 0)) return no('no_commits');
+  if (typeof probe.ahead !== 'number' || !Number.isFinite(probe.ahead)) return no('ahead_unknown');
+  if (probe.ahead <= 0) return no('no_commits');
   return { route: true, why: 'ok' };
 }
 

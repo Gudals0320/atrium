@@ -61,7 +61,7 @@ const ADDED_COLUMNS = {
   sessions: { touched_at: 'INTEGER', kind: 'TEXT', origin: 'TEXT', parent_session_id: 'TEXT', workspace_key: 'TEXT', flavor: 'TEXT', extra_args: 'TEXT', label: 'TEXT', start_command: 'TEXT', harness: 'TEXT', orch: 'TEXT', brief: 'TEXT', billing: 'TEXT', lang: 'TEXT', inject_keys: 'TEXT', channel: 'INTEGER' }, // channel: 사람이 손으로 고른 '내 채널'(1이면 켬, session-channel.mjs). inject_keys(P444): 런처가 고른 넣을 키 이름(JSON 배열, 값 없음). 다시 띄우기·되살리기도 같은 키를 넣는다. // lang(P416): 띄울 때의 판 언어(en|ko, 없으면 P416 전 세션: lang.mjs sessionLangOf). billing(P359): 'api'면 판 중계기를 거쳐 API 키로 과금. | brief(P317): 띄울 때 받은 판 안내문 판(JSON { contract, verbs, hash, at, why }) | // orch(P296): 자체 오케스트레이션 값(JSON { on, via, reportFallback, busy }) | // harness(P115): Claude Code 밖 하네스를 다시 띄울 값(JSON: 모델, 추가 인자, 호출자, 연결, 하네스 세션 ID) // start_command(호출자의 실행 명령, 예: mywrap claude)는 P97 // label(판의 이름, 사람이 정한 표시 이름)은 P66 // extra_args(호출자의 claude 추가 인자, JSON 배열)는 P33 // kind·origin·parent는 P4, workspace_key는 P5, flavor(띄운 방법: 런처의 아이콘)는 P25
   workspaces: { x: 'REAL', y: 'REAL' }, // P6a: 영역의 자리(빈 워크스페이스, 영역 옮기기)
   nodes: { size: 'TEXT', aspect: 'TEXT' }, // P6a: 크기 단계(large, normal, small). P73: aspect(고른 종횡비 16:9·4:3, 없으면 자유 비율)
-  deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT' }, // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
+  deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT', flags: 'TEXT', rides: 'TEXT' }, // fix-delivery B11·B12: flags(다시 켠 뒤에도 지킬 표시 JSON { raw, frontDone, staleDone, rideOnly }, delivery.mjs FLAG_KEYS). B13: rides(그 전달에 실은 결정 카드 ID JSON 배열, decisions.mjs ride). // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
   thread_items: { via: 'TEXT' }, // 바깥 입구: 보낸 입구 이름(source entry일 때만) // P440: expires_at(atrium prompt --ttl, 이 때까지 못 들어가면 cancelled ttl) // P172: 세션 안 보낼 차례(순서 바꾸기·바로 보내기). 없으면 created_at. P182: 출처(human | agent | board)와 보낸 세션(agent일 때). 옛 행은 비어 있다(board로 읽는다)
   links: { transient: 'INTEGER', temp_until: 'INTEGER' }, // P171: 일시 연결(관계 없는 쌍의 atrium prompt). temp_until이 지나면 판에서 빠진다(temp-links.mjs)
   docks: { tree: 'TEXT', aspect: 'TEXT' }, // P17: 분할 나무(dock-tree.mjs). 없으면 옛 한 줄 덩어리(dir, members)이고 뜰 때 나무로 바꾼다(canvas-ops migrateDocks). P73: aspect(덩어리 바깥의 종횡비)
@@ -92,9 +92,11 @@ function linkRow(r) {
   if (!r) return null;
   return { linkId: r.link_id, from: r.from_session, to: r.to_session, role: r.role ?? null, spawned: !!r.spawned, observed: !!r.observed, count: r.count, lastText: r.last_text ?? null, lastKind: r.last_kind ?? null, lastAt: r.last_at ?? null, notifyDelivery: r.notify_delivery ?? null, createdAt: r.created_at, updatedAt: r.updated_at, removedAt: r.removed_at ?? null, transient: !!r.transient, tempUntil: r.temp_until ?? null };
 }
+const parseJson = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 function deliveryRow(r) {
   if (!r) return null;
-  return { deliveryId: r.delivery_id, sessionId: r.session_id, text: r.text, status: r.status, reason: r.reason, createdAt: r.created_at, updatedAt: r.updated_at, sentAt: r.sent_at, confirmedAt: r.confirmed_at, attempts: r.attempts, seq: r.seq ?? r.created_at, origin: r.origin || 'board', fromSession: r.from_session ?? null, expiresAt: r.expires_at ?? null, ...(r.via ? { via: r.via, viaRef: r.via_ref ?? null } : {}) }; // P182: 출처(옛 행은 board). P440: --ttl
+  const fl = parseJson(r.flags), rides = parseJson(r.rides);
+  return { ...(fl && typeof fl === 'object' && !Array.isArray(fl) ? fl : {}), ...(Array.isArray(rides) && rides.length ? { rides } : {}), deliveryId: r.delivery_id, sessionId: r.session_id, text: r.text, status: r.status, reason: r.reason, createdAt: r.created_at, updatedAt: r.updated_at, sentAt: r.sent_at, confirmedAt: r.confirmed_at, attempts: r.attempts, seq: r.seq ?? r.created_at, origin: r.origin || 'board', fromSession: r.from_session ?? null, expiresAt: r.expires_at ?? null, ...(r.via ? { via: r.via, viaRef: r.via_ref ?? null } : {}) }; // P182: 출처(옛 행은 board). P440: --ttl
 }
 function workspaceRow(r) {
   if (!r) return null;
@@ -203,7 +205,7 @@ export class Store {
   }
 
   insertDelivery(d) {
-    this.st('INSERT INTO deliveries (delivery_id, session_id, text, status, reason, created_at, updated_at, seq, origin, from_session, expires_at, via, via_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(d.deliveryId, d.sessionId, d.text, d.status, d.reason ?? null, d.createdAt, d.createdAt, d.seq ?? d.createdAt, d.origin ?? null, d.fromSession ?? null, d.expiresAt ?? null, d.via ?? null, d.viaRef ?? null); // P182: 출처. P440: --ttl
+    this.st('INSERT INTO deliveries (delivery_id, session_id, text, status, reason, created_at, updated_at, seq, origin, from_session, expires_at, via, via_ref, flags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(d.deliveryId, d.sessionId, d.text, d.status, d.reason ?? null, d.createdAt, d.createdAt, d.seq ?? d.createdAt, d.origin ?? null, d.fromSession ?? null, d.expiresAt ?? null, d.via ?? null, d.viaRef ?? null, d.flags ? JSON.stringify(d.flags) : null); // P182: 출처. P440: --ttl. fix-delivery B11: flags
   }
   updateDelivery(id, f) {
     this.st('UPDATE deliveries SET status = ?, reason = ?, updated_at = ?, sent_at = COALESCE(?, sent_at), confirmed_at = COALESCE(?, confirmed_at), attempts = attempts + ? WHERE delivery_id = ?')
@@ -211,6 +213,10 @@ export class Store {
   }
   updateDeliveryText(id, text) { this.st('UPDATE deliveries SET text = ?, updated_at = ? WHERE delivery_id = ?').run(text, Date.now(), id); } // P158: 대기 중 수정
   updateDeliveryExpires(id, at) { this.st('UPDATE deliveries SET expires_at = ?, updated_at = ? WHERE delivery_id = ?').run(at ?? null, Date.now(), id); } // P440: --ttl(만든 뒤에 거는 일 머리 전달)
+  updateDeliveryFlags(id, flags) { this.st('UPDATE deliveries SET flags = ? WHERE delivery_id = ?').run(flags ? JSON.stringify(flags) : null, id); } // fix-delivery B11·B12
+  setDeliveryRides(id, ids) { this.st('UPDATE deliveries SET rides = ? WHERE delivery_id = ?').run(ids && ids.length ? JSON.stringify(ids) : null, id); } // fix-delivery B13: 실은 결정 카드(취소·실패 때 다시 붙잡는다)
+  // fix-delivery B13: 끝나지 않은 전달에 실린 결정 카드들(다시 뜬 Decisions가 읽는다) → [{ deliveryId, ids }]
+  activeRides() { return this.st("SELECT delivery_id, rides FROM deliveries WHERE status IN ('queued', 'sending', 'sent') AND rides IS NOT NULL").all().map((r) => ({ deliveryId: r.delivery_id, ids: parseJson(r.rides) })).filter((r) => Array.isArray(r.ids) && r.ids.length); }
   updateDeliverySeq(id, seq) { this.st('UPDATE deliveries SET seq = ?, updated_at = ? WHERE delivery_id = ?').run(seq, Date.now(), id); } // P172: 순서 바꾸기·바로 보내기
   // P281: 보낸 세션(from)이 받는 세션에 마지막으로 넣은 글의 시각 | null(unit-stops 되풀이 줄이기)
   lastDeliveryFrom(sessionId, fromSession) { const r = this.st('SELECT MAX(created_at) AS t FROM deliveries WHERE session_id = ? AND from_session = ?').get(sessionId, fromSession); return r && r.t != null ? Number(r.t) : null; }

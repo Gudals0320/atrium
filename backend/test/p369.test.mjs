@@ -291,3 +291,50 @@ test('P369 세션 닫힘 → 보낸 세션마다 잃음 알림 하나("글 n개"
     assert.equal(ev.length, 1); assert.equal(JSON.parse(ev[0].data).n, 5);
   } finally { await stop(); }
 });
+
+// fix-delivery B06: 같은 완료 보고 두 건이 착지 판정(await)을 기다리는 동안 겹쳐도, 둘째가 그새 열린 다음 일(붙잡았던 일)을 닫지 않는다
+test('B06 겹친 done 두 건은 첫 검사에서 본 시도만 닫는다: 붙잡았던 다음 일은 열린 채, 둘째는 거절', async () => {
+  const x = await board();
+  const { b, U } = x;
+  try {
+    const w = x.add('w');
+    const { first, go } = await heldSetup(x, w);
+    const realLander = b.lander;
+    b.lander = Object.assign(Object.create(realLander), { doneCheck: async () => { await tick(30); return { state: 'none', why: 'test' }; } }); // 착지 판정만 늦춘다(그 밖은 진짜)
+    const rs = await Promise.allSettled([U().doneVerb(w, { result: 'ok', text: 'A answer' }), U().doneVerb(w, { result: 'ok', text: 'A answer' })]);
+    b.lander = realLander;
+    assert.deepEqual(rs.map((r) => r.status).sort(), ['fulfilled', 'rejected'], JSON.stringify(rs.map((r) => r.reason && r.reason.code)));
+    assert.equal(rs.find((r) => r.status === 'rejected').reason.code, 'no_unit');
+    const st = U().store();
+    assert.equal(st.getUnit(first.unit.id).status, 'done');
+    assert.equal(st.getUnit(go.unit.id).status, 'open', '다음 일은 열린 채');
+    const goTries = triesOf(b, go.unit.id);
+    assert.ok(goTries.every((t) => t.done_text == null), '워커가 답한 적 없는 일에 A의 답이 들어가지 않는다');
+  } finally { await x.stop(); }
+});
+
+// fix-delivery B06: 착지 판정을 기다리는 동안 판이 보고 없이 쉼으로 그 시도만 끝내고 붙잡았던 일을 넣었다(onSession). 늦게 온 보고는 처음 본 일을 닫고 새 일은 열린 채
+test('B06 기다리는 사이 판이 시도를 끝내고 다음 일을 넣었으면 보고는 처음 본 일에 붙는다', async () => {
+  const x = await board();
+  const { b, U } = x;
+  try {
+    const w = x.add('w');
+    const { first, go } = await heldSetup(x, w);
+    const st = U().store();
+    const realLander = b.lander;
+    b.lander = Object.assign(Object.create(realLander), { doneCheck: async () => {
+      const tr = st.openTryOf(w.sessionId);
+      st.updateTry(tr.id, { stopReason: 'idle_no_done', endedAt: Date.now() }); U().pump(w.sessionId); // onSession의 길(붙잡아 둔 일이 있으면 시도를 끝내고 넣는다)
+      await tick(10);
+      return { state: 'none', why: 'test' };
+    } });
+    const out = await U().doneVerb(w, { result: 'ok', text: 'A answer' });
+    b.lander = realLander;
+    assert.equal(out.unit, first.unit.id);
+    assert.equal(st.getUnit(first.unit.id).status, 'done');
+    assert.equal(st.getUnit(go.unit.id).status, 'open', '새 일은 열린 채');
+    assert.equal(st.openTryOf(w.sessionId).unitId, go.unit.id);
+    assert.ok(triesOf(b, go.unit.id).every((t) => t.done_text == null));
+    assert.equal(triesOf(b, first.unit.id).find((t) => t.done_text).done_text, 'A answer');
+  } finally { await x.stop(); }
+});
