@@ -114,6 +114,7 @@ test('remote-box 끊어도 남는다·같은 위는 한 번만·새 위(다른 �
   await tick();
   const moved = followAll(b, 'again');
   assert.deepEqual(moved, [], '같은 위는 다시 옮기지 않는다');
+  await new Promise((res) => setTimeout(res, 5)); // 관계 줄은 at이 늦은 것이 일 부모다(같은 밀리초면 앞 것)
   b.branch.setRelation(other, r, 'sub', { source: 'user', quiet: true });
   await tick();
   assert.equal(r.workspaceKey, keyB, '새 위');
@@ -188,7 +189,7 @@ test('remote-box 원격 판정 그대로: 옮긴 뒤 패널 없이 잠들어도 
 test('remote-box adopt: 원격 패널은 posix 폴더를 이 PC git으로 풀지 않는다(같은 작업 공간 세션의 위 → 경로 대응 → 원격 상자)', () => {
   const be = SRC('backend.mjs');
   assert.match(be, /const pm = machineOf\(\{ paneId \}\);\r?\n\s+const ws = pm && cwd && this\.machines \? await remoteBoxOf\(this/);
-  assert.match(be, /if \(\(patch\.role \|\| patch\.spawned\) && !patch\.transient\) this\.followRemoteBoxes\('link'\)/);
+  assert.match(be, /if \(\(patch\.role \|\| patch\.spawned\) && !patch\.transient && this\.followRemoteBoxes\) this\.followRemoteBoxes\('link'\)/);
   assert.match(SRC('branch-relations.mjs'), /B\.followRemoteBoxes\('relation'\)/);
   assert.equal(FOLLOW_META, 'remoteBoxFollow');
 });

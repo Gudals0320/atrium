@@ -2786,7 +2786,7 @@ export class Backend {
     else if (Object.keys(op.update).length) this.store.updateLink(l.linkId, op.update);
     l = this.store.getLink(l.linkId);
     this.api.broadcast('link.updated', this.linkView(l));
-    if ((patch.role || patch.spawned) && !patch.transient) this.followRemoteBoxes('link'); // remote-box: 역할 연결이 원격 세션의 위가 될 수 있다(일시 연결은 아니다)
+    if ((patch.role || patch.spawned) && !patch.transient && this.followRemoteBoxes) this.followRemoteBoxes('link'); // remote-box: 역할 연결이 원격 세션의 위가 될 수 있다(일시 연결은 아니다)
     return l;
   }
   // remote-box: 원격 세션의 상자를 위 세션으로(같은 차례의 바꿈을 묶어 한 번, box-follow.mjs)
