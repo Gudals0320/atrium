@@ -15,6 +15,7 @@ import { harnessLaunch, AGY_APPROVAL, AGY_APPROVAL_FLAGS, harnessPrompt } from '
 import { RemoteFront } from './front.mjs'; // P449
 import { machineBack, createRemotePane } from './remote-wake.mjs'; // P455
 import { RemoteWorktrees } from './remote-wt-board.mjs'; // P450: 원격 워크트리 하위
+import { boxUp, noteSpawnFollow, followSummary } from './box-follow.mjs'; // remote-box: 원격 세션의 상자는 위 세션을 따른다
 import { remoteBoardEnv, remoteStatusLine } from './cli-remote.mjs'; // P449
 import { childBundle } from '../branch.mjs'; // P449: 원격에 올릴 atrium 코드
 import { BACKEND_ROOT } from '../config.mjs';
@@ -100,7 +101,8 @@ export function machineSummary(b, s) {
   if (!name || !b.machines) return { machine: null };
   const home = b.machines.homeOf(name);
   const rw = b.remoteWt ? b.remoteWt.recOf(s) : null; // P450: 원격 워크트리 하위면 브랜치와 착지
-  return { machine: { name, state: b.machines.stateOf(name), cwd: remoteDisplay(name, s.cwd, home), ...(rw ? { branch: rw.places.branch, base: rw.base ? rw.base.slice(0, 8) : null, landed: rw.landing ? rw.landing.tip.slice(0, 8) : null } : {}) } };
+  const follow = followSummary(b, s); // remote-box: 위를 따라 옮겨 온 노드의 소속 출처 { up, folder, path }
+  return { machine: { name, state: b.machines.stateOf(name), cwd: remoteDisplay(name, s.cwd, home), ...(follow ? { follow } : {}), ...(rw ? { branch: rw.places.branch, base: rw.base ? rw.base.slice(0, 8) : null, landed: rw.landing ? rw.landing.tip.slice(0, 8) : null } : {}) } };
 }
 
 export function machineHandlers(b) {
@@ -120,20 +122,19 @@ export function machineHandlers(b) {
   };
 }
 
-// P454: 원격 세션의 상자(워크스페이스). 이 PC 부모가 띄운 하위면 부모의 워크스페이스(--cwd·--worktree를 줘도),
+// P454: 원격 세션의 상자(워크스페이스). 이 PC 부모가 띄운 하위면 부모의 워크스페이스(--cwd·--worktree·--peer를 줘도),
+//   remote-box: 부모가 원격이면 위로 올라가며 처음 만나는 이 PC 세션의 워크스페이스(box-follow.mjs boxUp). 위에 이 PC 세션이 없으면 아래처럼
 //   부모 없이 띄운 세션은 원격 폴더가 경로 대응에 걸리고 그 이 PC 폴더(없으면 대응 행 안에서 있는 가장 가까운 위 폴더)가 있으면 그 폴더의 워크스페이스, 아니면 지금처럼 원격 상자(`<기계>:/…`).
 //   키가 이 PC 것이어도 원격 세션은 패널 ID(`<기계>/t…`)로 알아본다(machines.mjs sessionMachine)
 export async function remoteBoxOf(b, p, { machine, cwd }) {
-  const parent = p.parentSessionId && p.branch ? b.sessions.get(p.parentSessionId) || null : null;
-  if (parent && !machineOf(parent) && parent.workspaceKey && b.store.getWorkspace) {
-    const w = b.store.getWorkspace(parent.workspaceKey);
+  const up = p.parentSessionId ? boxUp(b, null, { first: { id: p.parentSessionId, via: 'parent' } }) : null;
+  if (up && b.store.getWorkspace) {
+    const w = b.store.getWorkspace(up.key);
     if (w) return { key: w.key, kind: w.kind, root: w.root };
   }
-  if (!parent) {
-    const hit = mapToLocal(b.machines && b.machines.pathsOf ? b.machines.pathsOf(machine) : [], cwd);
-    const at = hit ? nearestLocal(hit.local, hit.row.local) : null;
-    if (at) { const w = await workspaceOf(at); return { key: w.key, kind: w.kind, root: w.root }; }
-  }
+  const hit = mapToLocal(b.machines && b.machines.pathsOf ? b.machines.pathsOf(machine) : [], cwd);
+  const at = hit ? nearestLocal(hit.local, hit.row.local) : null;
+  if (at) { const w = await workspaceOf(at); return { key: w.key, kind: w.kind, root: w.root }; }
   return remoteWorkspace(machine, cwd);
 }
 
@@ -184,6 +185,7 @@ export async function spawnRemote(b, p, { plan, name, kind, placeSpawn, settleRe
     b.store.insertSession({ ...s, runtime: rt });
     b.sessions.set(sessionId, s);
     if (p.branch) b.branch.noteChild(sessionId, p.branch);
+    noteSpawnFollow(b, s, p, ws); // remote-box: 위 세션에서 얻은 상자면 그 위를 기록(나중 잇기가 다시 옮기지 않고 노드가 출처 한 줄을 보인다)
   });
   const place = placeSpawn(b, s, { branch: p.branch ? { ...p.branch, worktree: null } : null, worktree: null, area: '' }); // P454: 원격 워크트리 하위도 이 PC에 기다릴 상자가 없어 워크트리 없는 하위처럼(부모 상자 안 줄)
   settleRegions(b, 'spawn');

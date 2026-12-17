@@ -4132,6 +4132,14 @@ export default {
     usagePrev: '지난달 {n}번, 추정 {usd}',
   },
   // 바깥 입구(설정 › 연결 › 바깥 입구). 이 PC에서 도는 바깥 프로그램이 판 세션을 읽고 글을 넣는 좁은 길
+  // remote-box: 위 세션을 따라 이 PC 상자로 옮겨 온 원격 세션 노드의 소속 출처 한 줄
+  remoteBox: {
+    follow: '↑ {up} 따라옴 · 폴더 {folder}',
+    followTip: '이 PC 세션 @{up}을(를) 따라 그 상자에 들었습니다. 원격 폴더: {cwd}\n판정: {path}',
+    viaParent: '일 부모',
+    viaRole: '역할 연결',
+    remoteStep: '원격 {machine}',
+  },
   entry: {
     page: '바깥 입구',
     desc: '이 PC에서 도는 바깥 프로그램이 판 세션을 읽고, 글을 넣고, 질문 창에 답하는 입구입니다. 입구가 없으면 꺼져 있습니다. 판 전체 권한(끄기·설정·터미널 입력)은 주지 않습니다.',

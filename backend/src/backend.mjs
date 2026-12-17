@@ -131,7 +131,8 @@ import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
 import { KnowService, knowHandlers } from './know.mjs'; // P364: 작업 지식 찾기(atrium know)
 import { ChildAsks } from './child-asks.mjs'; // P384: 하위의 질문 창을 부모에게(atrium answer, 올리기)
 import { QueueNotice } from './queue-notice.mjs'; // P440: 묵은 글 머리, 덧붙인 지시의 끝(followups.md), 오래 묶인 글 알림
-import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch, restoreRemote } from './remote/board.mjs'; // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
+import { attachMachines, startMachines, machineHandlers, spawnRemote, machineOf, machineSummary, remoteHarnessLaunch, restoreRemote, remoteBoxOf } from './remote/board.mjs';
+import { followSoon } from './remote/box-follow.mjs'; // remote-box: 잇기·관계 바꾸기 뒤 원격 세션의 상자를 위 세션으로 // P447: 원격 기계(ssh로 당긴 원격 hc의 AGY 세션)
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 // HTTP 서버 닫기(2026-11-07): http.close는 열린 연결이 모두 끝나야 끝나므로, 쉬는 연결은 바로, 나머지는 forceMs 뒤 끊는다
 export async function closeHttp(server, forceMs = 1000) {
@@ -2785,8 +2786,11 @@ export class Backend {
     else if (Object.keys(op.update).length) this.store.updateLink(l.linkId, op.update);
     l = this.store.getLink(l.linkId);
     this.api.broadcast('link.updated', this.linkView(l));
+    if ((patch.role || patch.spawned) && !patch.transient) this.followRemoteBoxes('link'); // remote-box: 역할 연결이 원격 세션의 위가 될 수 있다(일시 연결은 아니다)
     return l;
   }
+  // remote-box: 원격 세션의 상자를 위 세션으로(같은 차례의 바꿈을 묶어 한 번, box-follow.mjs)
+  followRemoteBoxes(cause = 'relation') { followSoon(this, cause); }
   // 오간 기록 한 줄. 선 위의 "마지막 지시"는 지시(prompt)와 판의 알림(role)만 바꾼다
   linkEvent(l, kind, text = null, data = null, { quiet = false } = {}) {
     const e = this.store.addLinkEvent(l.linkId, kind, text == null ? null : clip(String(text), 4000), data);
@@ -2832,7 +2836,9 @@ export class Backend {
       } else rt.phase = 'running';
       const cwd = pane.cwd || (a && a.cwd) || hintCwd || (parent && parent.cwd) || '';
       // G1: 판에 올린 에이전트와 셸은 패널 폴더로 워크스페이스를 정한다. 폴더를 모르면 부모의 워크스페이스
-      const ws = cwd ? await workspaceOf(cwd) : null;
+      // remote-box: 원격 패널은 posix 폴더를 이 PC git으로 풀지 않는다(전에는 `c:/home/…` 상자가 생겼다). 같은 작업 공간 판 세션의 위 → 경로 대응 → 원격 상자
+      const pm = machineOf({ paneId });
+      const ws = pm && cwd && this.machines ? await remoteBoxOf(this, { parentSessionId: parent ? parent.sessionId : null }, { machine: pm, cwd }) : cwd ? await workspaceOf(cwd) : null;
       const wsKey = ws ? ws.key : parent ? parent.workspaceKey : this.currentWorkspace();
       if (this.sessionByPane(paneId)) return null;
       if (ws) this.ensureWorkspace(ws, `adopt ${name}`);

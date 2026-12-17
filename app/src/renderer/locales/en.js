@@ -4128,6 +4128,14 @@ export default {
     usagePrev: 'last month {n} calls, est. {usd}',
   },
   // External entry (Settings › Connections › External entry). A narrow way for a program on this PC to read board sessions and send to them
+  // remote-box: where a remote session node that followed its upper session into this PC's box came from
+  remoteBox: {
+    follow: '↑ follows {up} · folder {folder}',
+    followTip: 'Placed in the box of this PC session @{up}. Remote folder: {cwd}\nPath: {path}',
+    viaParent: 'work parent',
+    viaRole: 'role link',
+    remoteStep: 'remote {machine}',
+  },
   entry: {
     page: 'External entry',
     desc: 'Lets a program running on this PC read board sessions, send them messages and answer their question prompts. Off until you create an entry. It never gets full board power (stop, settings, terminal input).',

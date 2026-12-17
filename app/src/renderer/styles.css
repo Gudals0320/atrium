@@ -264,6 +264,7 @@ html:lang(en) .mt-cmd-input::placeholder { font-size: 14px; white-space: nowrap;
 /* 워크트리와 브랜치 줄 */
 .mt-node-git { display: flex; gap: 10px; padding: 2px 10px; font-size: 12px; font-family: var(--font-mono); color: var(--dim-2); background: var(--con-head); border-bottom: 1px solid var(--con-line); white-space: nowrap; overflow: hidden; flex: none; }
 .mt-node-git.wt, .mt-node-wt { color: var(--warn); }
+.mt-node-follow { font-family: inherit; } /* remote-box: 위를 따라 옮겨 온 원격 노드의 출처 한 줄 */
 .mt-node-dim { color: var(--dim-2); }
 
 /* 가까이 얼굴: 터미널(xterm 바탕도 --term-bg) */

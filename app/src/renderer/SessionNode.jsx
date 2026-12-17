@@ -52,6 +52,7 @@ import { killWorktreeParam } from './lib/worktree-exit.js'; // P71: 닫기 확�
 import { tierOf, runsRing, ringDiag } from './lib/overview.js'; // P85: 멀리 보기 강조 등급과 도는 둘레
 import { useInvRef, useSettledFlow } from './zoom-var.js'; // P112: --inv를 렌더 없이. P324: 배율 구독은 멈춘 화면 값으로
 import { MachineChip } from './MachineChip.jsx'; // P447
+import { followLine } from './lib/machines.js'; // remote-box
 import { ChannelStar } from './MapCard.jsx'; // 내 채널 ★
 
 // P324: 요약·잠든 얼굴의 글자 크기는 판 단위 고정(px)이고 노드 높이·너비에 맞춰 줄인다. 배율과 함께 커지고 작아지며(그림처럼), 화면에서 읽히지 않을 만큼
@@ -107,6 +108,15 @@ function Origin({ s }) {
     {s.origin === 'adopted' && <span className="mt-badge adopted" data-role="adopted" title={s.kind === 'shell' ? t('node.adoptedShellTitle', { pane: s.paneId }) : t('node.adoptedAgentTitle', { name: s.agentName })}>{parent ? t('node.spawnedBy', { name: parent.name }) : t('node.adopted')}</span>}
     {s.elsewhere && <span className="mt-badge warn" data-role="elsewhere" title={t('node.elsewhereTitle', { cwd: s.cwdNow })}>{t(s.elsewhere.repo ? 'node.elsewhereRepo' : 'node.elsewhereFolder', { name: s.elsewhere.name })}</span>}
   </>;
+}
+
+// remote-box: 위 세션을 따라 이 PC 상자로 옮겨 온 원격 노드의 소속 출처 한 줄(기계 칩과 원격 폴더는 그대로). 툴팁에 판정 경로
+function FollowLine({ s }) {
+  const t = useT();
+  const f = followLine(s, t);
+  if (!f) return null;
+  const tip = t('remoteBox.followTip', { up: f.up, cwd: (s.machine && s.machine.cwd) || s.cwd, path: f.path });
+  return <div className="mt-node-git mt-node-follow" data-role="box-follow" data-up={f.up} title={tip} aria-label={tip}><span>{t('remoteBox.follow', { up: f.up, folder: f.folder })}</span></div>;
 }
 
 // 워크트리와 브랜치(F4). 판은 워크트리를 만들지 않고 보여주기만 한다
@@ -649,6 +659,7 @@ function SessionNodeInner({ id, selected }) {
       {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onLoops={() => setLoopsOpen((o) => !o)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
       {!far && <GitLine s={s} />}
+      {!far && <FollowLine s={s} />}
       {far && (s.state === 'waiting' || s.state === 'trust_wait') && (face === 'icon' || shortNode) && <AskCallout s={s} />}
       {/* P31: 가까이(터미널)가 아닌 얼굴은 본문 어디를 끌어도 머리줄처럼 노드를 옮긴다(mt-drag, Canvas.jsx onNodeDragStart). 누르기만 하면 들어간다(H4).
           단추·입력·링크는 nodrag. 대화 보기의 스크롤 막대를 누른 것은 끌기로 넘기지 않는다 */}

@@ -32,6 +32,14 @@ export function machineBadge(s) {
   return { name: m.name, cwd: m.cwd || null, down: m.state !== 'connected', state: m.state || 'offline', ...(m.branch ? { branch: m.branch } : {}) }; // P450: 원격 워크트리 하위의 브랜치
 }
 
+// remote-box: 위 세션을 따라 옮겨 온 원격 노드의 소속 출처(s.machine.follow = { up, folder, path: [{ name, via, machine? }] }) → null | { up, folder, path(판정 경로 한 줄) }
+export function followLine(s, t) {
+  const f = s && s.machine && s.machine.follow;
+  if (!f || !f.up) return null;
+  const step = (x) => `@${x.name} (${[x.machine ? t('remoteBox.remoteStep', { machine: x.machine }) : null, t(x.via === 'role' ? 'remoteBox.viaRole' : 'remoteBox.viaParent')].filter(Boolean).join(', ')})`;
+  return { up: f.up, folder: f.folder || '', path: [`@${s.name}`, ...(f.path || []).map(step)].join(' → ') };
+}
+
 // ---------- P450: 저장소 대응(이 PC 저장소 ↔ 원격 클론 ↔ git 밖 데이터 링크) ----------
 // 링크 칸의 글(한 줄에 하나, `상대 경로 -> 원격 경로`) → { links, bad: [줄] }. 백엔드(remote-wt.mjs normRepos)가 다시 거른다
 const LINK_PATH_RE = /^[A-Za-z0-9._][A-Za-z0-9._/-]{0,199}$/;
