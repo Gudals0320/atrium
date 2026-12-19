@@ -88,6 +88,7 @@ export function applyHook(rt, body, now = Date.now()) {
       if (!isBoardNotice(body.prompt)) { rt.lastPrompt = unwrapPasted(body.prompt); rt.lastPromptAt = now; } // P153 r13: 판 알림은 마지막 지시가 아니다. P159: 관계 줄 + 지시는 지시다(원문을 두고 보일 때 promptTask로 줄을 뗀다)
       rt.turn = { startedAt: now, endedAt: null };
       rt.lastError = null;
+      if (rt.sessionEnd && rt.sessionEnd.reason === 'clear') rt.sessionEnd = null; // /clear 뒤 새 대화가 시작됐다(끝남 표시가 아니다)
       break;
     case 'PreToolUse':
       if (!body.agent_id) rt.toolAt = now; // P240: 주 에이전트의 도구 hook(턴이 돈다는 흔적). 하위 에이전트(agent_id)의 것은 뒤 하위 에이전트일 수 있어 세지 않는다

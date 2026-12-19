@@ -45,7 +45,7 @@ import { enText } from './board-msg.mjs'; // P423: atrium changes 줄 글을 영
 import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
-import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin } from './launch.mjs';
+import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin, convIdOf } from './launch.mjs';
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
 import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest } from './state.mjs';
@@ -1130,7 +1130,7 @@ export class Backend {
   resumeLaunchOf(s) {
     const launch = this.launchOf(s);
     const rm = resumeModel('claude', launch, this.modelNowFor(s));
-    return { ...launch, model: rm.model, effort: rm.effort };
+    return { ...launch, sessionId: convIdOf(s), model: rm.model, effort: rm.effort }; // /clear 뒤에는 새 대화 ID(전에는 C3 복구가 옛 대화를 이었다)
   }
   pollModels() {
     for (const s of this.sessions.values()) {
@@ -1239,6 +1239,15 @@ export class Backend {
       });
     });
   }
+  // 같은 세션의 hook이 다른 대화 ID로 왔다(/clear). 잠재우기·깨우기·되살리기·C3 복구는 rt.claudeSessionId(convIdOf)를 따라가고,
+  //   이어 가기 명령(resumeArgv)도 새 대화로 다시 만든다(전에는 옛 대화 ID로 남았다)
+  onConvChanged(s, from, to) {
+    try {
+      if (this.hooked(s) && (s.kind || 'claude') === 'claude' && !isSdk(s) && s.resumeArgv) { s.resumeArgv = buildResumeArgv({ claudeCommand: this.cfg.claudeCommand, ...this.launchOf(s, { launch: false }), sessionId: to }); this.store.updateSession(s.sessionId, { resumeArgv: s.resumeArgv }); }
+      this.store.addEvent(s.sessionId, 'conv_changed', { from, to });
+      this.store.saveRuntime(s.sessionId, s.rt);
+    } catch (e) { this.log(`conv change ${s.name}: ${e.message}`); }
+  }
   // P308: PreToolUse 본문 → 허용 결정(atrium-allow.mjs) 또는 null. 세션과 hook 토큰이 맞을 때만
   preToolAllow(headers, raw) {
     if (!raw.includes('PreToolUse')) return null;
@@ -1260,7 +1269,9 @@ export class Backend {
     if (!authOk) { this.store.addEvent(s.sessionId, 'hook_rejected', { ev }); this.log(`hook rejected ${s.name} ${ev}`); return; }
     s.hookCount = (s.hookCount || 0) + 1;
     if (s.rt.exit && ev !== 'SessionEnd') revokeExit(this, s, `hook:${ev}`).catch((e) => this.log('exit revoke error', e.stack)); // P378: 끝남으로 둔 세션에 같은 세션의 hook이 왔다
+    const convWas = s.rt.claudeSessionId;
     applyHook(s.rt, body);
+    if (convWas && body.session_id && body.session_id !== convWas) this.onConvChanged(s, convWas, body.session_id); // /clear 뒤 새 대화
     if (isSdk(s) && sdkHookGuard(s.rt, ev, body)) this.store.addEvent(s.sessionId, 'sdk_ask_dropped', { ev, tool: body.tool_name || null }); // P367: SDK 세션은 권한·질문 hook으로 응답 필요가 되지 않는다(승인 화면 없음, stream이 상태를 정한다)
     if (ev === 'Stop') s.rt.answerSource = 'hook';
     // F4: Claude Code는 워크트리로 들어가면 hook의 cwd가 바뀐다
