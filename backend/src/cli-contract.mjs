@@ -108,6 +108,8 @@ const VERB_SHAPE = [
   { name: 'news', out: ['rows', 'more', 'unread', 'peers', 'name'] },
   { name: 'children', out: ['children', 'peers'] },
   { name: 'child-kill', out: ['killed', 'kept'] },
+  // lean-workers: 가볍게 띄운 하위에게 플러그인·MCP를 켜고 같은 대화로 다시 연다
+  { name: 'child-tools', out: ['name', 'full', 'lean', 'reopen'] },
   { name: 'child-wait', out: ['name', 'state', 'timeout', 'next'] },
   { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
   { name: 'models', out: ['entries', 'gateways', 'parent'] },

@@ -68,6 +68,8 @@ import { VERB_NAMES } from './cli-contract.mjs';
 import { remotePath, remoteWorkspace, sessionMachine, mapToRemote } from './remote/machines.mjs'; // P447: atrium child --machine. P454: 경로 대응
 import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격 하위의 자리 글
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
+import { nameList, badNames, workerSpec } from './worker-tools.mjs'; // lean-workers
+import { WorkerTools } from './worker-verbs.mjs'; // lean-workers
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
 const remoteMachineOf = sessionMachine; // P455: remote/machines.mjs 한 곳
 const tplace = makeT(PLACE_TEXTS, 'remote-place'); // P454
@@ -345,6 +347,7 @@ export class Branch {
     this.docs = new DocWatch(b, this); b.docs = this.docs; // P257: 문서 점검(일 단위가 done·머리에서 부른다)
     this.units = new WorkUnits(b, this, { noticeBatchMs }); // P180: 일 단위와 시도(bus 처리보다 먼저 만든다). P181: 멈춤 알림도 같은 묶음 시간
     if (b.queue && !b.queue.stale) b.queue.stale = (d) => this.units.staleDelivery(d); // P369: 대기열이 먼저 있는 판(시험). 판은 backend.mjs가 잇는다
+    this.workers = new WorkerTools(this); // lean-workers: atrium child-tools(도구 켜고 같은 대화로 다시 열기)
     this.lander = new Lander(b, this.units, landOpts || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정). 2026-12-10: 병합 봇(merger)을 걷어 합치기 길은 이것 하나다
     try { this.lander.retireOldMerges(); } catch (e) { b.log('retire old merges error', e.stack); } // 열린 채 남은 옛 합치기 일을 조용히 닫는다
     if (!(landOpts && landOpts.noStartSweep)) this.lander.startSweep(); // 다 못 지운 워크트리 자리를 다시 지우고, 그 자리에 열린 워크스페이스를 닫는다(wt-leftovers.mjs)
@@ -358,7 +361,7 @@ export class Branch {
       try { this.planNotes.onClosed(s); } catch {} // P306: 닫힌 관리자에게 모인 목표 알림은 버린다
       try { this.laneDrive.onClosed(s); } catch {} // P501: 관리자 없음 카드(판정은 미룬다)
     });
-    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.lander.onSession(s, sum); } catch (e) { b.log('lander session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
+    b.bus.on('session', (s, sum) => { this.onSession(s, sum); try { this.units.onSession(s, sum); } catch (e) { b.log('units session error', e.stack); } try { this.news.onSession(s, sum); } catch (e) { b.log('news session error', e.stack); } try { this.decisions.onSession(s, sum); } catch (e) { b.log('decisions session error', e.stack); } try { this.docs.onSession(s, sum); } catch (e) { b.log('docs session error', e.stack); } try { this.lander.onSession(s, sum); } catch (e) { b.log('lander session error', e.stack); } try { this.workers.onSession(s, sum); } catch (e) { b.log('workers session error', e.stack); } try { this.laneDrive.onSession(s, sum); } catch (e) { b.log('lane drive session error', e.stack); } }); // P204: 동료 소식의 턴 끝 // P36: 신뢰 관문. P180: 시도의 턴 끝
     this.verbs = new AgentVerbs(b, this, verbOpts); // P116: atrium prompt | wait | read
     this.handlers = {
       'branch.tree': () => this.tree(),
@@ -691,6 +694,7 @@ export class Branch {
     if (op === 'child') return this.spawnChild(s, body, res);
     if (op === 'children') return this.listChildren(s, body);
     if (op === 'kill') return this.killChild(s, body);
+    if (op === 'tools') return this.workers.verb(s, body); // lean-workers: atrium child-tools
     if (op === 'wake') return this.wakeAgent(s, body); // P21(D4)
     if (op === 'wait') return this.waitChild(s, body); // P36
     if (op === 'models') return this.listModels(s, body); // P41
@@ -777,6 +781,10 @@ export class Branch {
     const kind = route.kind;
     const claude = kind === 'claude';
     if (kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
+    // lean-workers: Claude Code 하위(헤드·원격 빼고)는 가볍게 띄운다(사용자 플러그인 끔·MCP 끔·Workflow 뺌, --mcp·--plugin·--full로 켬). --keep은 착지 뒤에도 닫지 않는 오래 쓰는 워커
+    const toolNames = [...nameList(o.mcp), ...nameList(o.plugin)];
+    if (badNames(toolNames).length) throw apiError('bad_request', tb(lang, 'toolNameBad', { names: badNames(toolNames).join(', ') }));
+    const worker = claude && !head && !machine ? workerSpec(o, this.settingsNow()) : o.keep ? { keep: true } : null;
     const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const home = machine && b.machines ? b.machines.homeOf(machine) : null;
     // P454: --cwd·--worktree 없는 원격 하위(이 PC 부모)의 기본 자리: 부모 폴더가 경로 대응에 걸리면 그 원격 폴더 → 커밋 있는 저장소면 원격 워크트리(이름은 하위 이름) → 원격 홈(경고 줄)
@@ -838,7 +846,7 @@ export class Branch {
       else if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b) }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
       // 신뢰 관문이면 처음에는 -w 없이 띄운다(그 저장소의 신뢰 질문이 뜬다)
       // P41: 호출자면 그 호출자의 하네스·모델·옵션·env를 그대로 쓴다(준 --effort만 덮는다). 게이트웨이 모델과 게이트웨이 물려받기는 그 게이트웨이 호출자의 env로, 권한 모드는 부모의 것
-      const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw || rw ? null : worktree, parentSessionId: parent.sessionId, branch: info, ...(machine ? { machine } : {}) }; // P447
+      const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw || rw ? null : worktree, parentSessionId: parent.sessionId, branch: info, ...(machine ? { machine } : {}), ...(worker ? { worker } : {}) }; // P447. lean-workers: worker
       // P96: 다른 종류는 그 호출자 값(모델·추가 인자에 옮긴 승인 인자를 더한 것)으로, 호출자가 없으면 맨 명령에 같은 인자로. 권한 모드는 판 기록용으로 부모의 것
       const oe = effortPlan && effortPlan.applied ? { effort: otherEffort } : {}; // P208
       const sp = other ? (other.launcher ? { ...base, launcherDef: { ...other.launcher, model: other.model || '', args: joinArgs(other.args) }, permissionMode: parent.permissionMode, ...oe } : { ...base, kind, model: other.model, args: other.args, permissionMode: parent.permissionMode, ...oe }) // P115: 모델과 추가 인자를 따로(어댑터가 모양을 정한다)
@@ -898,6 +906,7 @@ export class Branch {
       effortNote: effortPlan && effortPlan.ignored ? effortIgnoredLine(kind, effortPlan.why === 'launcherArgs' ? effortPlan.effort : otherEffort, effortPlan.why || null, lang) : null, // P419: 부른 세션의 언어. P299: Hermes 까닭 // P208: 노력 수준을 받지 않는 종류
       launcher: viaLauncher ? route.launcher.name : other && other.launcher ? other.launcher.name : null, resolved: route.resolved || null,
       gateway: route.gateway || null, inheritedGateway: route.type === 'inherit-gateway' ? route.gateway : null, // P41
+      lean: out.lean || null, keep: !!(worker && worker.keep), // lean-workers
       harness: other ? { ...other.record, argv: effortPlan && effortPlan.applied ? [...modelArgsFor(kind, other.model, other.launcher ? other.launcher.startCommand || '' : '', effortPlan.args), ...effortPlan.args] : other.argv, ...(effortPlan && effortPlan.applied ? { effort: otherEffort } : {}) } : null, // P208: 옮긴 노력 수준 // P96: 다른 종류가 물려받은 것(바탕 호출자, 모델, 옮긴 승인 인자, 띄운 인자)
       permissionMode: child.permissionMode, state, trust: out.trust, waited: wait,
       status: needsTrust ? 'needs_trust' : state, needsTrust, tellHuman: needsTrust ? trustSentence(name, lang) : null, gate: gate ? 'trust' : null,
@@ -910,6 +919,8 @@ export class Branch {
   }
   // ---------- P41: 모델 목록과 말로 한 이름 풀기 ----------
   launchersList() { return this.launchersData().items; }
+  tbOf(lang, k, v) { return tb(lang, k, v); } // lean-workers: worker-verbs.mjs가 같은 사전을 쓴다
+  settingsNow() { const st = this.b.features && this.b.features.settings; try { return st ? st.get() : {}; } catch { return {}; } } // lean-workers: workerLean·workerPlugins·workerMcp
   launchersData() { const L = this.b.features && this.b.features.launchers; return L ? L.data() : { items: [], favorites: [] }; } // P96: 레일 순서(즐겨찾기)도
   findLauncher(ref) { const L = this.b.features && this.b.features.launchers; return L ? L.find(ref) : null; }
   // P255: 모델 연결(P115)을 걷어 내 게이트웨이 모델 목록은 없다(gateways는 빈 목록)

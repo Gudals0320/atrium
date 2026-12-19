@@ -85,12 +85,14 @@ export const convIdOf = (s) => (s && s.rt && s.rt.claudeSessionId) || (s ? s.ses
 // P4: 판 플러그인(스킬과 atrium 명령)을 쥐여 준다. Claude Code는 ~/.agents/skills를 읽지 않으므로 실행마다 --plugin-dir로 넘긴다(사용자 설정은 고치지 않는다).
 //     짧은 안내(--append-system-prompt-file)는 판의 연결 알림을 알아듣게 한다.
 // P33: extraArgs는 호출자의 추가 인자(판이 정하는 인자는 호출자 검사가 막는다). 끝에 붙인다
-function commonArgs({ settingsPath, permissionMode, model, effort, pluginDir, systemPromptFile, extraArgs = [] }) {
+// lean-workers: leanArgs는 가볍게 띄운 하위 워커의 인자(--strict-mcp-config, --mcp-config, --disallowed-tools Workflow, worker-tools.mjs leanArgs). 호출자 인자 앞에 둔다
+function commonArgs({ settingsPath, permissionMode, model, effort, pluginDir, systemPromptFile, leanArgs = [], extraArgs = [] }) {
   const a = ['--no-chrome', '--permission-mode', permissionMode, '--settings', settingsPath];
   if (model) a.push('--model', model);
   if (effort) a.push('--effort', effort);
   if (pluginDir) a.push('--plugin-dir', pluginDir);
   if (systemPromptFile) a.push('--append-system-prompt-file', systemPromptFile);
+  if (leanArgs && leanArgs.length) a.push(...leanArgs);
   if (extraArgs && extraArgs.length) a.push(...extraArgs);
   return a;
 }

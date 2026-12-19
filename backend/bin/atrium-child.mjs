@@ -45,8 +45,8 @@ const handOff = () => T('handOff');
 // 긴 사용법(atrium guide, help --long). P419: 언어별 두 벌(texts/child-help.mjs)
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
-const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for']); // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review']); // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for', 'mcp', 'plugin']); // lean-workers: child·child-tools --mcp·--plugin 여럿(쉼표도 된다) // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review', 'keep', 'continue']); // lean-workers: child --keep, prompt --continue // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -90,6 +90,12 @@ const checkBoard = (r) => { const want = terminalSessionVar(); if (r && r.board 
 // P419: "…지 않았다(code): message" 꼴의 실패
 const failWith = (what, e, code = 1) => fail(T('failWith', { what: T(what), code: e.code, message: e.message }), code);
 // P500: child·prompt의 --item <ID>…(되풀이·쉼표)과 --plan <이름|번호>
+// lean-workers: --mcp·--plugin(여럿·쉼표)·--full
+const toolFlags = () => {
+  for (const k of ['mcp', 'plugin']) if (flags[k] && flags[k].some((v) => v == null || !String(v).trim())) fail(T('needValue', { k }), 2);
+  return { ...(flags.mcp ? { mcp: flags.mcp.map(String) } : {}), ...(flags.plugin ? { plugin: flags.plugin.map(String) } : {}), ...(flags.full ? { full: true } : {}) };
+};
+const leanVars = (name, l) => ({ name, off: l.pluginsOff, on: [...(l.on.plugins || []), ...(l.on.mcp || [])].join(', '), unknown: [...(l.unknown.plugins || []), ...(l.unknown.mcp || [])].join(', ') });
 const laneFlags = () => ({ ...(flags.item ? { items: flags.item.flatMap((v) => String(v ?? '').split(/[\s,]+/)).filter(Boolean), ...(flags.plan != null ? { plan: String(flags.plan) } : {}) } : {}), ...reviewFlags() });
 // P510: child·prompt의 --brief <파일>(절대 경로로 보낸다. 보드가 검사해 주 체크아웃의 .atrium/briefs/로 복사한다)
 const reviewFlags = () => {
@@ -173,6 +179,17 @@ async function main() {
     for (const line of u.result.lines || []) say(line);
     return;
   }
+  if (cmd === 'child-tools') { // lean-workers: 가볍게 띄운 워커에게 도구를 켜고 같은 대화로 다시 연다
+    if (!rest[0]) fail(T('toolsName'), 2);
+    const u = await call('tools', { name: rest[0], ...toolFlags() }, 110000);
+    checkBoard(u);
+    if (flags.json) { say(JSON.stringify(u.result ?? { error: u.error }, null, 2)); if (u.error) process.exit(1); return; }
+    if (u.error) failWith('no.other', u.error);
+    const x = u.result;
+    say(x.full ? T('toolsFull', { name: x.name }) : T('leanLine', leanVars(x.name, x.lean)));
+    if (x.reopen && x.reopen !== 'none') say(T('toolsReopen.' + x.reopen, { name: x.name }));
+    return;
+  }
   if (cmd === 'usage') { // P211: 구독 사용량
     const u = await call('usage', {}, 20000);
     if (flags.json) { say(JSON.stringify(u.result ?? { error: u.error }, null, 2)); if (u.error) process.exit(1); return; }
@@ -183,7 +200,7 @@ async function main() {
   if (cmd === 'child') {
     // P41: 따옴표 없이 친 여러 낱말 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
-    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...laneFlags() };
+    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...toolFlags(), ...(flags.keep ? { keep: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
   } else if (cmd === 'me') r = await call('me', {}, 20000);
   else if (cmd === 'models') r = await call('models', {}, 20000); else if (cmd === 'children') r = await call('children', { all: !!flags.all }, 20000);
@@ -242,6 +259,8 @@ async function main() {
       say(T('hCommand', { command: [H.start || x.kind, ...H.argv].join(' '), appr, effort: H.effort, kind: x.kind })); // P208. P299: Hermes
       say(T('hNoHook', { kind: x.kind }));
     } else say(T('cFolder', { cwd: x.cwd, worktree: x.worktree, gate: !!x.gate, model: x.model, effort: x.effort, pm: x.permissionMode }));
+    if (x.lean) say(T('leanLine', leanVars(x.name, x.lean))); // lean-workers
+    if (x.keep) say(T('keepLine', { name: x.name }));
     if (x.effortNote) say(`  ${x.effortNote}`); // P208: 노력 수준을 받지 않는 종류
     if (x.warning) say(`  ${x.warning}`); // P382: omo가 주 체크아웃에서 뜸
     if (x.branchNote) say(`  ${x.branchNote}`); // P382: OMO가 쓰는 브랜치

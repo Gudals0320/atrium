@@ -91,6 +91,10 @@ export const SETTINGS = {
   // 2026-12-10: 병합 봇(merger) 칸(mergerMode·mergerKind·mergerModel·mergerEffort·mergerLauncher·mergerPermission)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   // P341: 자원 감시(resource-guard.mjs). 판이 띄운 세션의 우선순위 낮추기(자동, 되돌릴 수 있음)와 폭주 감지(배지·할 일 카드)와 그 기준값.
   //   P392: CPU 기준 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
+  // lean-workers: atrium child로 띄우는 Claude Code 하위를 가볍게(worker-tools.mjs). 늘 켤 플러그인·MCP 이름은 쉼표 목록
+  workerLean: { type: 'boolean', default: true, label: L('workerLean') },
+  workerPlugins: { type: 'string', default: '', max: 600, pattern: /^[A-Za-z0-9._@:\/,\s-]*$/, hint: H('workerPlugins'), label: L('workerPlugins') },
+  workerMcp: { type: 'string', default: '', max: 600, pattern: /^[A-Za-z0-9._@:\/,\s-]*$/, hint: H('workerMcp'), label: L('workerMcp') },
   guardLowerPriority: { type: 'boolean', default: true, label: L('guardLowerPriority') },
   guardDetect: { type: 'boolean', default: true, label: L('guardDetect') },
   guardMemGB: { type: 'number', default: 3, min: 1, max: 256, label: L('guardMemGB') },

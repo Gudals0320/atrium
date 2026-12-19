@@ -16,6 +16,7 @@ import { transcriptPathFor } from './launch.mjs';
 import { clip } from './text.mjs';
 import { resumeCwdOf } from './home-wt.mjs'; // P412
 import { readFaceEvent, applyBgEvent, applyNow, sdkBackground, clearBg, toolGist, turnUsage, addTurnUsage } from './sdk-face.mjs'; // P367
+import { leanArgsOf } from './worker-tools.mjs'; // lean-workers
 
 export const SDK_HARNESS = 'claude-sdk'; // 런처 하네스 ID(launchers.mjs HARNESSES)
 export const SDK_BILLING = 'sdk'; // 세션 billing: 판 중계기를 거쳐 API 키(월 API 크레딧)로 도는 claude -p
@@ -160,7 +161,7 @@ export class SdkHost {
     const cwd = resume && rc.home && !rc.gone ? rc.cwd : resume && s.rt.cwd && fs.existsSync(s.rt.cwd) ? s.rt.cwd : s.cwd; // P360: 갈라 열기는 원래 대화 기록이 있는 폴더(띄울 때 s.cwd로 정함)
     const plug = this.b.pluginFor ? this.b.pluginFor(s) : this.b.plugin || {}; // P418: 세션 언어의 플러그인(오케스트레이션이면 그 안내문)
     const forkFrom = !resume && s.rt && s.rt.forkFrom ? s.rt.forkFrom.convId || null : null; // P360: 갈라 연 세션의 첫 프로세스
-    const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: s.extraArgs || [] });
+    const args = buildSdkArgs({ sessionId: s.sessionId, resume, forkFrom, worktree: s.sdkWorktree || null, settingsPath: s.settingsPath, model: s.model, effort: s.effort, pluginDir: plug.pluginDir || null, systemPromptFile: plug.systemPromptFile || null, extraArgs: [...leanArgsOf(s, this.b.cfg.sessionsDir), ...(s.extraArgs || [])] }); // lean-workers: 가볍게 띄운 하위
     const head = this.command || [this.b.cfg.sdkCommand || this.b.cfg.claudeCommand || 'claude'];
     return { file: head[0], args: [...head.slice(1), ...args], cwd, resume, env: { ...sdkEnv(process.env, { relayUrl }), ...Object.fromEntries(Object.entries(keyEnv || {}).filter(([k]) => !BOARD_SDK_ENV.test(k))) } };
   }

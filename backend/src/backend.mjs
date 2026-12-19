@@ -46,6 +46,7 @@ import { planAnswer, checkSteps, sameAsk } from './answer.mjs';
 import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키 줄
 import { reopenSession } from './user-close.mjs'; // P125
 import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin, convIdOf } from './launch.mjs';
+import { applyLean, leanArgs, leanArgsOf, leanView } from './worker-tools.mjs'; // lean-workers: 하위 워커 가볍게 띄우기
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
 import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest } from './state.mjs';
@@ -1239,6 +1240,8 @@ export class Backend {
       });
     });
   }
+  // lean-workers: 세션 설정 파일·MCP 파일을 lean 값대로(사용자 설정은 읽기만) → { plan, mcpFile }
+  leanFor(lean, { settingsPath, sessionId, cwd }) { return applyLean({ lean, settingsPath, sessionsDir: this.cfg.sessionsDir, sessionId, userSettings: this.cfg.claudeUserSettings, claudeJson: this.cfg.claudeJson, cwd }); }
   // 같은 세션의 hook이 다른 대화 ID로 왔다(/clear). 잠재우기·깨우기·되살리기·C3 복구는 rt.claudeSessionId(convIdOf)를 따라가고,
   //   이어 가기 명령(resumeArgv)도 새 대화로 다시 만든다(전에는 옛 대화 ID로 남았다)
   onConvChanged(s, from, to) {
@@ -1511,7 +1514,7 @@ export class Backend {
     }
     const withPlugin = (s.resumeArgv || []).includes('--plugin-dir');
     if (launch && withPlugin && this.briefNotices) try { this.briefNotices.stamp(s, 'relaunch'); } catch (e) { this.log(`brief stamp failed ${s.name}: ${e.message}`); } // P317: 이어 가기·깨우기는 지금 안내문을 다시 넣는다(알리지 않고 판을 올린다)
-    return { sessionId: s.sessionId, settingsPath: s.settingsPath, permissionMode: s.permissionMode, model: s.model, effort: s.effort, extraArgs: s.extraArgs || [], startCommand: s.startCommand || '', ...(s.rt && s.rt.forkFrom && s.rt.forkFrom.convId ? { forkFrom: s.rt.forkFrom.convId } : {}), ...(withPlugin ? this.pluginFor(s) : {}) }; // P360: 갈라 연 세션은 대화 기록이 생기기 전이면 다시 갈라 연다(wakeArgs fresh → buildStartArgs)
+    return { sessionId: s.sessionId, settingsPath: s.settingsPath, permissionMode: s.permissionMode, model: s.model, effort: s.effort, extraArgs: s.extraArgs || [], leanArgs: leanArgsOf(s, this.cfg && this.cfg.sessionsDir), startCommand: s.startCommand || '', ...(s.rt && s.rt.forkFrom && s.rt.forkFrom.convId ? { forkFrom: s.rt.forkFrom.convId } : {}), ...(withPlugin ? this.pluginFor(s) : {}) }; // lean-workers: leanArgs. P360: 갈라 연 세션은 대화 기록이 생기기 전이면 다시 갈라 연다(wakeArgs fresh → buildStartArgs)
   }
   // P296: 자체 오케스트레이션 세션의 판 안내문(그 세션의 지금 권한 범위: sub | free). Claude Code는 줄마다, 하네스는 한 줄. → { file, text } | null
   // P418: 세션 언어(띄울 때 적은 값)의 글
@@ -2329,7 +2332,7 @@ export class Backend {
       const firstPrompt = p.prompt ? await this.humanFirstPrompt(p, { ws, name, kind, model, cwd }) : null;
 
       const sessionId = crypto.randomUUID();
-      let hookToken = '', settingsPath = '', trust = { needsTrust: null, reason: `${kind}: 예상하지 않음` }, args = [], resumeArgv = null;
+      let hookToken = '', settingsPath = '', trust = { needsTrust: null, reason: `${kind}: 예상하지 않음` }, args = [], resumeArgv = null, leanOut = null;
       const envAll = claude ? { ...((plan.env && Object.keys(plan.env).length) ? plan.env : {}) } : {};
       const env = claude && Object.keys(envAll).length ? envAll : null;
       if (claude) {
@@ -2337,8 +2340,9 @@ export class Backend {
         const extra = this.branch.settingsExtra(sessionId);
         if (env) extra.env = { ...env, ...(extra.env || {}) }; // P33: 호출자의 환경 변수. 판의 값이 이긴다
         settingsPath = writeSessionSettings({ file: path.join(this.cfg.sessionsDir, `${sessionId}.json`), hookUrl: this.hookUrl, token: hookToken, sessionId, timeoutSec: this.cfg.hookTimeoutSec, ...extra });
+        leanOut = p.worker && p.worker.lean ? this.leanFor(p.worker.lean, { settingsPath, sessionId, cwd }) : null; // lean-workers: 가볍게 띄우는 하위(사용자 플러그인 끔·MCP 끔·Workflow 뺌)
         trust = predictTrust(cwd, this.cfg.claudeJson);
-        const launch = { sessionId, settingsPath, permissionMode, model, effort, extraArgs, worktree: p.worktree || null, ...(p.forkFrom ? { forkFrom: p.forkFrom.convId } : {}), ...this.pluginFor({ sessionId, name, kind, orch, lang: this.boardLang() }, orchScope) }; // P418: 띄울 때의 판 언어 플러그인. P296. P360: 갈라 열기(--resume <원래> --fork-session --session-id <새 ID>)
+        const launch = { sessionId, settingsPath, permissionMode, model, effort, extraArgs, leanArgs: leanOut ? leanArgs(p.worker.lean, leanOut.mcpFile) : [], worktree: p.worktree || null, ...(p.forkFrom ? { forkFrom: p.forkFrom.convId } : {}), ...this.pluginFor({ sessionId, name, kind, orch, lang: this.boardLang() }, orchScope) }; // P418: 띄울 때의 판 언어 플러그인. P296. P360: 갈라 열기(--resume <원래> --fork-session --session-id <새 ID>)
         args = buildStartArgs(launch);
         resumeArgv = buildResumeArgv({ claudeCommand: this.cfg.claudeCommand, startCommand, ...launch });
       }
@@ -2353,7 +2357,7 @@ export class Backend {
       let s;
       const injectKeys = plan.keys && plan.keys.length ? [...plan.keys] : null; // P444: 런처가 고른 넣을 키 이름(셸·명령 세션은 패널이, 에이전트는 startAgent가 넣는다)
       const hw = await this.withNewPane(() => this.adapter.createWorkspace({ cwd, label: name, ...((shell || command) && injectKeys ? { keys: injectKeys } : {}) }), (r) => {
-        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang(), injectKeys }; // P444: injectKeys. P296: orch. P416: 띄울 때의 판 언어
+        s = { sessionId, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model, effort, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind, origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor, extraArgs, startCommand, harnessPlan, orch, lang: this.boardLang(), injectKeys, worker: p.worker || null }; // lean-workers: worker(lean은 Claude Code 하위만 branch.mjs가 채운다). P444: injectKeys. P296: orch. P416: 띄울 때의 판 언어
         this.store.insertSession({ ...s, runtime: rt });
         this.sessions.set(sessionId, s);
         if (p.branch) this.branch.noteChild(sessionId, p.branch); // P8: atrium child로 만든 하위 세션
@@ -2372,7 +2376,7 @@ export class Backend {
       this.api.broadcast('session.created', { sessionId, name, workspaceKey: ws.key });
       this.broadcastSession(s, { cause: 'spawn' });
       this.probeGit(s, cwd);
-      const out = { sessionId, name, ...(effortPlan ? { effort: { value: effortPlan.effort, applied: effortPlan.applied, ignored: !!effortPlan.ignored, ...(effortNote ? { note: effortNote } : {}) } } : {}), ...(modelNote ? { modelNote } : {}), kind, flavor, paneId: hw.paneId, termWorkspaceId: hw.workspaceId, workspaceKey: ws.key, workspaceRoot: ws.root, settingsPath, trust, resumeArgv };
+      const out = { sessionId, name, ...(effortPlan ? { effort: { value: effortPlan.effort, applied: effortPlan.applied, ignored: !!effortPlan.ignored, ...(effortNote ? { note: effortNote } : {}) } } : {}), ...(modelNote ? { modelNote } : {}), kind, flavor, paneId: hw.paneId, termWorkspaceId: hw.workspaceId, workspaceKey: ws.key, workspaceRoot: ws.root, settingsPath, trust, resumeArgv, ...(leanOut ? { lean: leanView(leanOut.plan) } : {}) }; // lean-workers: 가볍게 띄운 값(끈 플러그인 수, 켠 것, 모르는 이름)
       if (command) {
         // P25 직접 명령: 셸 프롬프트가 뜨면 그 글을 그대로 치고 Enter. 에이전트가 나타나면 promoteShell이 같은 노드의 종류를 바꾼다(hook 없음)
         const ready = await this.adapter.waitShellReady(hw.paneId);
@@ -2435,6 +2439,7 @@ export class Backend {
       const sessionId = crypto.randomUUID();
       const hookToken = crypto.randomBytes(24).toString('hex');
       const settingsPath = writeSessionSettings({ file: path.join(this.cfg.sessionsDir, `${sessionId}.json`), hookUrl: this.hookUrl, token: hookToken, sessionId, timeoutSec: this.cfg.hookTimeoutSec, ...this.branch.settingsExtra(sessionId) });
+      const leanOut = p.worker && p.worker.lean ? this.leanFor(p.worker.lean, { settingsPath, sessionId, cwd }) : null; // lean-workers: SDK 하위도 가볍게(SdkHost.planOf가 leanArgsOf로 인자를 더한다)
       const model = p.model || plan.model || null, effort = p.effort || plan.effort || null;
       const extraArgs = plan.extraArgs || [];
       this.ensureWorkspace(ws, `spawn ${name}`);
@@ -2442,7 +2447,7 @@ export class Backend {
       const rt = newRuntime({ kind: 'claude', hooked: true });
       rt.phase = 'running'; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false;
       if (p.forkFrom) rt.forkFrom = forkMark(p.forkFrom); // P360: 첫 프로세스가 원래 대화를 갈라 연다(SdkHost.planOf)
-      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang(), injectKeys: plan.keys && plan.keys.length ? [...plan.keys] : null }; // P444: 넣을 키 이름. P416: 띄울 때의 판 언어
+      const s = { sessionId, name, cwd, paneId: null, termWorkspaceId: null, agentName: name, model, effort, permissionMode: 'bypassPermissions', settingsPath, hookToken, resumeArgv: null, resumeVerified: false, createdAt: Date.now(), closedAt: null, seenAt: null, touchedAt: Date.now(), rt, lastState: null, kind: 'claude', origin: 'board', parentSessionId: p.parentSessionId || null, workspaceKey: ws.key, flavor: plan.flavor || null, extraArgs, startCommand: '', harnessPlan: null, orch: null, billing: SDK_BILLING, sdkWorktree: p.worktree || null, lang: this.boardLang(), injectKeys: plan.keys && plan.keys.length ? [...plan.keys] : null, worker: p.worker || null }; // lean-workers: worker. P444: 넣을 키 이름. P416: 띄울 때의 판 언어
       this.store.insertSession({ ...s, runtime: rt });
       this.sessions.set(sessionId, s);
       if (p.branch) this.branch.noteChild(sessionId, p.branch);
@@ -2456,7 +2461,7 @@ export class Backend {
       this.probeGit(s, cwd);
       if (firstPrompt) this.queue.enqueue(sessionId, firstPrompt, { origin: { kind: 'human' } });
       this.log(`spawned ${name} sdk ${sessionId} ws=${ws.key} model=${model || '-'}`);
-      return { sessionId, name, kind: 'claude', sdk: true, billing: SDK_BILLING, flavor: plan.flavor || null, paneId: null, termWorkspaceId: null, workspaceKey: ws.key, workspaceRoot: ws.root, settingsPath, trust: { needsTrust: false, reason: 'sdk (claude -p)' }, resumeArgv: null, argv: null };
+      return { sessionId, name, kind: 'claude', sdk: true, billing: SDK_BILLING, flavor: plan.flavor || null, paneId: null, termWorkspaceId: null, workspaceKey: ws.key, workspaceRoot: ws.root, settingsPath, trust: { needsTrust: false, reason: 'sdk (claude -p)' }, resumeArgv: null, argv: null, ...(leanOut ? { lean: leanView(leanOut.plan) } : {}) };
     } finally { pending.delete(name); }
   }
   // 사람이 띄우며 준 첫 요청 → 넣을 글 | null

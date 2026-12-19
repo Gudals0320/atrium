@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS docks (dock_id TEXT PRIMARY KEY, workspace_key TEXT, 
 // P3에서 더한 열. P1·P2에서 만든 board.db에는 ALTER TABLE로 더한다.
 // P22: 그룹·묶음 실행·한 줄 메모를 뺐다. 옛 판의 sessions.group_id, deliveries.group_id, thread_results.group_id 열과 notes 표는 남지만 읽지도 쓰지도 않는다(dropGroups)
 const ADDED_COLUMNS = {
-  sessions: { touched_at: 'INTEGER', kind: 'TEXT', origin: 'TEXT', parent_session_id: 'TEXT', workspace_key: 'TEXT', flavor: 'TEXT', extra_args: 'TEXT', label: 'TEXT', start_command: 'TEXT', harness: 'TEXT', orch: 'TEXT', brief: 'TEXT', billing: 'TEXT', lang: 'TEXT', inject_keys: 'TEXT', channel: 'INTEGER' }, // channel: 사람이 손으로 고른 '내 채널'(1이면 켬, session-channel.mjs). inject_keys(P444): 런처가 고른 넣을 키 이름(JSON 배열, 값 없음). 다시 띄우기·되살리기도 같은 키를 넣는다. // lang(P416): 띄울 때의 판 언어(en|ko, 없으면 P416 전 세션: lang.mjs sessionLangOf). billing(P359): 'api'면 판 중계기를 거쳐 API 키로 과금. | brief(P317): 띄울 때 받은 판 안내문 판(JSON { contract, verbs, hash, at, why }) | // orch(P296): 자체 오케스트레이션 값(JSON { on, via, reportFallback, busy }) | // harness(P115): Claude Code 밖 하네스를 다시 띄울 값(JSON: 모델, 추가 인자, 호출자, 연결, 하네스 세션 ID) // start_command(호출자의 실행 명령, 예: mywrap claude)는 P97 // label(판의 이름, 사람이 정한 표시 이름)은 P66 // extra_args(호출자의 claude 추가 인자, JSON 배열)는 P33 // kind·origin·parent는 P4, workspace_key는 P5, flavor(띄운 방법: 런처의 아이콘)는 P25
+  sessions: { touched_at: 'INTEGER', kind: 'TEXT', origin: 'TEXT', parent_session_id: 'TEXT', workspace_key: 'TEXT', flavor: 'TEXT', extra_args: 'TEXT', label: 'TEXT', start_command: 'TEXT', harness: 'TEXT', orch: 'TEXT', brief: 'TEXT', billing: 'TEXT', lang: 'TEXT', inject_keys: 'TEXT', channel: 'INTEGER', worker: 'TEXT' }, // worker(lean-workers): 하위 워커 값 JSON { keep, lean: { mcp, plugins } | null }(worker-tools.mjs). 없으면 원래대로 띄운 세션 // channel: 사람이 손으로 고른 '내 채널'(1이면 켬, session-channel.mjs). inject_keys(P444): 런처가 고른 넣을 키 이름(JSON 배열, 값 없음). 다시 띄우기·되살리기도 같은 키를 넣는다. // lang(P416): 띄울 때의 판 언어(en|ko, 없으면 P416 전 세션: lang.mjs sessionLangOf). billing(P359): 'api'면 판 중계기를 거쳐 API 키로 과금. | brief(P317): 띄울 때 받은 판 안내문 판(JSON { contract, verbs, hash, at, why }) | // orch(P296): 자체 오케스트레이션 값(JSON { on, via, reportFallback, busy }) | // harness(P115): Claude Code 밖 하네스를 다시 띄울 값(JSON: 모델, 추가 인자, 호출자, 연결, 하네스 세션 ID) // start_command(호출자의 실행 명령, 예: mywrap claude)는 P97 // label(판의 이름, 사람이 정한 표시 이름)은 P66 // extra_args(호출자의 claude 추가 인자, JSON 배열)는 P33 // kind·origin·parent는 P4, workspace_key는 P5, flavor(띄운 방법: 런처의 아이콘)는 P25
   workspaces: { x: 'REAL', y: 'REAL' }, // P6a: 영역의 자리(빈 워크스페이스, 영역 옮기기)
   nodes: { size: 'TEXT', aspect: 'TEXT' }, // P6a: 크기 단계(large, normal, small). P73: aspect(고른 종횡비 16:9·4:3, 없으면 자유 비율)
   deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT', flags: 'TEXT', rides: 'TEXT' }, // fix-delivery B11·B12: flags(다시 켠 뒤에도 지킬 표시 JSON { raw, frontDone, staleDone, rideOnly }, delivery.mjs FLAG_KEYS). B13: rides(그 전달에 실은 결정 카드 ID JSON 배열, decisions.mjs ride). // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
@@ -87,6 +87,7 @@ function sessionRow(r) {
     briefStamp: r.brief ? JSON.parse(r.brief) : null, // P317: 띄울 때 받은 판 안내문 판
     billing: r.billing || null, // P359
     injectKeys: r.inject_keys ? JSON.parse(r.inject_keys) : null, // P444: 넣을 키 이름
+    worker: r.worker ? JSON.parse(r.worker) : null, // lean-workers: 가볍게 띄우기·오래 쓰는 워커
   };
 }
 function linkRow(r) {
@@ -156,19 +157,19 @@ export class Store {
   deleteMeta(key) { this.st('DELETE FROM meta WHERE key = ?').run(key); } // P366
 
   insertSession(s) {
-    this.st(`INSERT INTO sessions (session_id, name, cwd, pane_id, workspace_id, agent_name, model, effort, permission_mode, settings_path, hook_token, resume_argv, created_at, touched_at, runtime, kind, origin, parent_session_id, workspace_key, flavor, extra_args, start_command, harness, orch, billing, lang, inject_keys)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    this.st(`INSERT INTO sessions (session_id, name, cwd, pane_id, workspace_id, agent_name, model, effort, permission_mode, settings_path, hook_token, resume_argv, created_at, touched_at, runtime, kind, origin, parent_session_id, workspace_key, flavor, extra_args, start_command, harness, orch, billing, lang, inject_keys, worker)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       s.sessionId, s.name, s.cwd, s.paneId ?? null, s.termWorkspaceId ?? null, s.agentName ?? null, s.model ?? null, s.effort ?? null,
       s.permissionMode, s.settingsPath ?? '', s.hookToken ?? '', s.resumeArgv ? JSON.stringify(s.resumeArgv) : null, s.createdAt, s.touchedAt ?? null, JSON.stringify(s.runtime || null),
-      s.kind || 'claude', s.origin || 'board', s.parentSessionId ?? null, s.workspaceKey ?? null, s.flavor ?? null, s.extraArgs && s.extraArgs.length ? JSON.stringify(s.extraArgs) : null, s.startCommand || null, s.harnessPlan ? JSON.stringify(s.harnessPlan) : null, s.orch ? JSON.stringify(s.orch) : null, s.billing || null, s.lang || null, s.injectKeys && s.injectKeys.length ? JSON.stringify(s.injectKeys) : null);
+      s.kind || 'claude', s.origin || 'board', s.parentSessionId ?? null, s.workspaceKey ?? null, s.flavor ?? null, s.extraArgs && s.extraArgs.length ? JSON.stringify(s.extraArgs) : null, s.startCommand || null, s.harnessPlan ? JSON.stringify(s.harnessPlan) : null, s.orch ? JSON.stringify(s.orch) : null, s.billing || null, s.lang || null, s.injectKeys && s.injectKeys.length ? JSON.stringify(s.injectKeys) : null, s.worker ? JSON.stringify(s.worker) : null);
   }
   updateSession(sessionId, fields) {
-    const map = { permissionMode: 'permission_mode', paneId: 'pane_id', termWorkspaceId: 'workspace_id', agentName: 'agent_name', resumeVerified: 'resume_verified', closedAt: 'closed_at', seenAt: 'seen_at', touchedAt: 'touched_at', resumeArgv: 'resume_argv', runtime: 'runtime', cwd: 'cwd', parentSessionId: 'parent_session_id', workspaceKey: 'workspace_key', kind: 'kind', origin: 'origin', flavor: 'flavor', startCommand: 'start_command', harnessPlan: 'harness', orch: 'orch', briefStamp: 'brief', billing: 'billing', lang: 'lang', injectKeys: 'inject_keys', channel: 'channel', ...RECALL_SESSION_FIELDS };
+    const map = { permissionMode: 'permission_mode', paneId: 'pane_id', termWorkspaceId: 'workspace_id', agentName: 'agent_name', resumeVerified: 'resume_verified', closedAt: 'closed_at', seenAt: 'seen_at', touchedAt: 'touched_at', resumeArgv: 'resume_argv', runtime: 'runtime', cwd: 'cwd', parentSessionId: 'parent_session_id', workspaceKey: 'workspace_key', kind: 'kind', origin: 'origin', flavor: 'flavor', startCommand: 'start_command', harnessPlan: 'harness', orch: 'orch', briefStamp: 'brief', billing: 'billing', lang: 'lang', injectKeys: 'inject_keys', channel: 'channel', worker: 'worker', ...RECALL_SESSION_FIELDS };
     const sets = []; const vals = [];
     for (const [k, v] of Object.entries(fields)) {
       if (!map[k]) throw new Error('unknown field ' + k);
       sets.push(`${map[k]} = ?`);
-      vals.push(k === 'runtime' || k === 'resumeArgv' || k === 'harnessPlan' || k === 'orch' || k === 'briefStamp' || k === 'injectKeys' ? (v == null ? null : JSON.stringify(v)) : typeof v === 'boolean' ? Number(v) : v ?? null);
+      vals.push(k === 'runtime' || k === 'resumeArgv' || k === 'harnessPlan' || k === 'orch' || k === 'briefStamp' || k === 'injectKeys' || k === 'worker' ? (v == null ? null : JSON.stringify(v)) : typeof v === 'boolean' ? Number(v) : v ?? null);
     }
     this.db.prepare(`UPDATE sessions SET ${sets.join(', ')} WHERE session_id = ?`).run(...vals, sessionId);
   }
