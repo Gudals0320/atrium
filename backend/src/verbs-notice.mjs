@@ -194,11 +194,15 @@ export function noticeLine(list, all = null, lang = 'ko') {
   return `${briefText(lang, 'noticeHead')} ${list.map((v) => { const b = verbBrief(v, all, lang); return b ? `atrium ${v}${open}${b})` : `atrium ${v}`; }).join(', ')}${briefText(lang, 'moreHelp')}`;
 }
 
+const sameValue = (a, b) => a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
+
 export class BriefNotices {
   // b: 백엔드(sessions, store, log, queue?). promptOf(s) → 그 세션 종류의 판 안내문 글. permOf(s) → { allowed } | null
   constructor(b, { promptOf = () => '', permOf = () => null, now = null } = {}) {
     this.b = b; this.promptOf = promptOf; this.permOf = permOf; this.now = now || (() => Date.now());
     this.rides = new Map(); // 전달 ID → { sessionId, prev(올리기 전 판 | null), cur }
+    // delivery-fu 1: 판 DB(deliveries.ride_notes.notice)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽는다
+    try { for (const r of b.store && b.store.activeRideNotes ? b.store.activeRideNotes('notice') : []) this.rides.set(r.deliveryId, r.value); } catch (e) { b.log && b.log('verbs notice rides load error', e && e.stack); }
     this.wireQueue(b.queue); // 대기열이 먼저 있는 판(시험). 판은 Branch를 대기열보다 먼저 만들어 여기서는 b.queue가 없다(P411: 처음 실을 때 잇는다)
   }
   wireQueue(q) {
@@ -242,7 +246,7 @@ export class BriefNotices {
     const prev = s.briefStamp || null;
     this.save(s, list.length || news.length ? cur : { ...cur, why: 'quiet' });
     if (!list.length && !news.length) { try { this.b.store.addEvent(s.sessionId, 'brief_stamp', { why: 'quiet', contract: cur.contract, hash: cur.hash }); } catch {} return null; }
-    if (deliveryId) this.rides.set(deliveryId, { sessionId, prev, cur: s.briefStamp });
+    if (deliveryId) { const r = { sessionId, prev, cur: s.briefStamp }; this.rides.set(deliveryId, r); try { if (this.b.store.setDeliveryRideNote) this.b.store.setDeliveryRideNote(deliveryId, 'notice', r); } catch (e) { this.b.log && this.b.log('verbs notice rides save error', e && e.stack); } }
     try { this.b.store.addEvent(s.sessionId, 'verbs_notice', { deliveryId, verbs: list, ...(news.length ? { news } : {}), contract: cur.contract, from: old.contract ?? null, assumed: old.why === 'assumed' }); } catch {}
     this.b.log && this.b.log(`verbs notice ${s.name} ${deliveryId || ''}: ${[...list, ...news].join(', ')}`);
     const lang = sessionLangOf(s, boardLangOfBackend(this.b)); // P418: 그 세션이 띄울 때 받은 언어
@@ -255,7 +259,7 @@ export class BriefNotices {
     if (e.status !== 'failed' && e.status !== 'cancelled') return;
     const r = this.rides.get(e.deliveryId); this.rides.delete(e.deliveryId);
     const s = this.b.sessions && this.b.sessions.get(r.sessionId);
-    if (!s || s.briefStamp !== r.cur) return;
+    if (!s || !sameValue(s.briefStamp, r.cur)) return; // delivery-fu 1: 다시 뜬 판은 같은 판을 다른 객체로 읽는다(값으로 견준다)
     s.briefStamp = r.prev;
     try { this.b.store.updateSession(s.sessionId, { briefStamp: r.prev }); this.b.store.addEvent(s.sessionId, 'verbs_notice_back', { deliveryId: e.deliveryId, status: e.status }); } catch {}
   }

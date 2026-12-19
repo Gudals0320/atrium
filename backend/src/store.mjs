@@ -61,7 +61,7 @@ const ADDED_COLUMNS = {
   sessions: { touched_at: 'INTEGER', kind: 'TEXT', origin: 'TEXT', parent_session_id: 'TEXT', workspace_key: 'TEXT', flavor: 'TEXT', extra_args: 'TEXT', label: 'TEXT', start_command: 'TEXT', harness: 'TEXT', orch: 'TEXT', brief: 'TEXT', billing: 'TEXT', lang: 'TEXT', inject_keys: 'TEXT', channel: 'INTEGER' }, // channel: 사람이 손으로 고른 '내 채널'(1이면 켬, session-channel.mjs). inject_keys(P444): 런처가 고른 넣을 키 이름(JSON 배열, 값 없음). 다시 띄우기·되살리기도 같은 키를 넣는다. // lang(P416): 띄울 때의 판 언어(en|ko, 없으면 P416 전 세션: lang.mjs sessionLangOf). billing(P359): 'api'면 판 중계기를 거쳐 API 키로 과금. | brief(P317): 띄울 때 받은 판 안내문 판(JSON { contract, verbs, hash, at, why }) | // orch(P296): 자체 오케스트레이션 값(JSON { on, via, reportFallback, busy }) | // harness(P115): Claude Code 밖 하네스를 다시 띄울 값(JSON: 모델, 추가 인자, 호출자, 연결, 하네스 세션 ID) // start_command(호출자의 실행 명령, 예: mywrap claude)는 P97 // label(판의 이름, 사람이 정한 표시 이름)은 P66 // extra_args(호출자의 claude 추가 인자, JSON 배열)는 P33 // kind·origin·parent는 P4, workspace_key는 P5, flavor(띄운 방법: 런처의 아이콘)는 P25
   workspaces: { x: 'REAL', y: 'REAL' }, // P6a: 영역의 자리(빈 워크스페이스, 영역 옮기기)
   nodes: { size: 'TEXT', aspect: 'TEXT' }, // P6a: 크기 단계(large, normal, small). P73: aspect(고른 종횡비 16:9·4:3, 없으면 자유 비율)
-  deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT', flags: 'TEXT', rides: 'TEXT' }, // fix-delivery B11·B12: flags(다시 켠 뒤에도 지킬 표시 JSON { raw, frontDone, staleDone, rideOnly }, delivery.mjs FLAG_KEYS). B13: rides(그 전달에 실은 결정 카드 ID JSON 배열, decisions.mjs ride). // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
+  deliveries: { seq: 'REAL', origin: 'TEXT', from_session: 'TEXT', expires_at: 'INTEGER', via: 'TEXT', via_ref: 'TEXT', flags: 'TEXT', rides: 'TEXT', ride_notes: 'TEXT' }, // delivery-fu 1: ride_notes(레인 알림·동사 알림·레인 깨우기·문서 시작 알림이 그 전달에 실은 몫 JSON { plan, notice, lane, doc }, 취소·실패 때 되돌린다). fix-delivery B11·B12: flags(다시 켠 뒤에도 지킬 표시 JSON { raw, frontDone, staleDone, rideOnly }, delivery.mjs FLAG_KEYS). B13: rides(그 전달에 실은 결정 카드 ID JSON 배열, decisions.mjs ride). // 바깥 입구: via(보낸 입구 ID), via_ref(바깥 프로그램이 붙인 ref). origin entry일 때만
   thread_results: { text: 'TEXT' }, // 감사 PC 3: 대기 중에 고친 그 받는 이의 글(delivery.update). 없으면 줄(thread_items)의 원문
   thread_items: { via: 'TEXT' }, // 바깥 입구: 보낸 입구 이름(source entry일 때만) // P440: expires_at(atrium prompt --ttl, 이 때까지 못 들어가면 cancelled ttl) // P172: 세션 안 보낼 차례(순서 바꾸기·바로 보내기). 없으면 created_at. P182: 출처(human | agent | board)와 보낸 세션(agent일 때). 옛 행은 비어 있다(board로 읽는다)
   links: { transient: 'INTEGER', temp_until: 'INTEGER' }, // P171: 일시 연결(관계 없는 쌍의 atrium prompt). temp_until이 지나면 판에서 빠진다(temp-links.mjs)
@@ -217,6 +217,15 @@ export class Store {
   updateDeliveryFlags(id, flags) { this.st('UPDATE deliveries SET flags = ? WHERE delivery_id = ?').run(flags ? JSON.stringify(flags) : null, id); } // fix-delivery B11·B12
   setDeliveryRides(id, ids) { this.st('UPDATE deliveries SET rides = ? WHERE delivery_id = ?').run(ids && ids.length ? JSON.stringify(ids) : null, id); } // fix-delivery B13: 실은 결정 카드(취소·실패 때 다시 붙잡는다)
   // fix-delivery B13: 끝나지 않은 전달에 실린 결정 카드들(다시 뜬 Decisions가 읽는다) → [{ deliveryId, ids }]
+  // delivery-fu 1: 그 전달에 실은 다른 몫(열쇠 plan | notice | lane | doc → 값, null이면 지운다). 다시 뜬 판이 끝나지 않은 전달의 몫을 읽는다
+  setDeliveryRideNote(id, key, val) {
+    const r = this.st('SELECT ride_notes FROM deliveries WHERE delivery_id = ?').get(id);
+    if (!r) return;
+    const o = parseJson(r.ride_notes); const m = o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    if (val == null) delete m[key]; else m[key] = val;
+    this.st('UPDATE deliveries SET ride_notes = ? WHERE delivery_id = ?').run(Object.keys(m).length ? JSON.stringify(m) : null, id);
+  }
+  activeRideNotes(key) { return this.st("SELECT delivery_id, ride_notes FROM deliveries WHERE status IN ('queued', 'sending', 'sent') AND ride_notes IS NOT NULL").all().map((r) => { const o = parseJson(r.ride_notes); return { deliveryId: r.delivery_id, value: o && typeof o === 'object' ? o[key] ?? null : null }; }).filter((r) => r.value != null); }
   activeRides() { return this.st("SELECT delivery_id, rides FROM deliveries WHERE status IN ('queued', 'sending', 'sent') AND rides IS NOT NULL").all().map((r) => ({ deliveryId: r.delivery_id, ids: parseJson(r.rides) })).filter((r) => Array.isArray(r.ids) && r.ids.length); }
   updateDeliverySeq(id, seq) { this.st('UPDATE deliveries SET seq = ?, updated_at = ? WHERE delivery_id = ?').run(seq, Date.now(), id); } // P172: 순서 바꾸기·바로 보내기
   // P281: 보낸 세션(from)이 받는 세션에 마지막으로 넣은 글의 시각 | null(unit-stops 되풀이 줄이기)
