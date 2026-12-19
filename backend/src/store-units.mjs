@@ -123,6 +123,7 @@ export function installUnits(Store) {
       let d = null; try { d = r ? JSON.parse(r.data) : null; } catch { d = null; }
       return d && d.deliveryId === deliveryId ? { unitId: d.unitId, tryId: d.tryId || null } : null;
     },
+    lastTryOfSession(sessionId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE session_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1').get(sessionId)); }, // lean-workers: --keep 워커의 앞 시도(/clear 판단)
     lastTryOfUnit(unitId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at DESC LIMIT 1').get(unitId)); },
   });
 }

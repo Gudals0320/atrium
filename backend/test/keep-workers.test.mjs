@@ -44,9 +44,11 @@ async function board(dir, { summary = null } = {}) {
   const child = (name, wt, worker) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt }, worker });
   const to = (s) => sent.filter((d) => d.sid === s.sessionId);
   let clock = Date.now(); // 닫힌 시각은 늘 앞으로(같은 밀리초에 닫혀 순서가 흔들리지 않게)
-  const close = (unitId, status) => { const u = store.getUnit(unitId); const at = ++clock; for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: at, stopReason: 'done' }); store.updateUnit(unitId, { status, closedAt: at }); return u; };
+  const close = (unitId, status) => { const u = store.getUnit(unitId); const at = ++clock; const result = status === 'done' ? 'ok' : status === 'failed' ? 'failed' : null; for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: at, ...(result ? { result } : { stopReason: status }) }); store.updateUnit(unitId, { status, closedAt: at }); return u; };
+  // 판이 쉼으로 끝낸 시도(결과 없음, 일은 열린 채: delivery-fu 2)
+  const rest = (unitId) => { for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: ++clock, stopReason: 'idle_no_done' }); };
   const stop = () => { U.stops.stop(); store.close(); };
-  return { b, U, store, lead, child, to, close, sent, stop };
+  return { b, U, store, lead, child, to, close, rest, sent, stop };
 }
 const KEEP = { keep: true, lean: { mcp: [], plugins: [] } };
 
@@ -111,6 +113,22 @@ test('/clear를 넣지 않는 때: --continue, 앞 일 실패·done 없음, 답�
     const w2 = B.U.create(B.lead, w, 'y', 'prompt');
     assert.equal(w2.keep, undefined);
     assert.ok(!B.to(w).some((d) => d.text === '/clear' || /계속 쓰는 워커/.test(d.text)));
+  } finally { B.stop(); }
+});
+
+test('판이 쉼으로 끝낸 앞 시도(일은 열린 채) 뒤의 새 일에는 /clear를 넣지 않는다(늦은 done이 앞 일의 보고가 되게)', async () => {
+  const { dir, wt } = repo();
+  const B = await board(dir);
+  try {
+    const k = B.child('k1', wt, KEEP);
+    const u1 = B.U.create(B.lead, k, 't1', 'child'); B.close(u1.unit.id, 'done');
+    const u2 = B.U.create(B.lead, k, 't2', 'prompt'); assert.equal(u2.keep.clear, true);
+    const held = B.U.create(B.lead, k, 't3', 'prompt'); assert.equal(held.held, true);
+    B.rest(u2.unit.id);
+    assert.equal(B.store.getUnit(u2.unit.id).status, 'open', '일은 열린 채');
+    const p = B.U.pump(k.sessionId);
+    assert.deepEqual(p.keep, { clear: false, skip: 'prev_no_done', prev: u2.unit.id });
+    assert.equal(B.to(k).filter((d) => d.text === '/clear').length, 1, '/clear는 t2 앞의 한 번뿐');
   } finally { B.stop(); }
 });
 

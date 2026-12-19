@@ -20,7 +20,15 @@ export function keepClearPlan(b, st, unit, t) {
   if ((sum && (sum.ask || sum.state === 'waiting')) || (t.rt && t.rt.ask)) return { clear: false, skip: 'ask' };
   const queued = st.queuedUnitsOf ? st.queuedUnitsOf(t.sessionId) : [];
   if (queued.some((u) => u.id !== unit.id && u.meta && u.meta.continue)) return { clear: false, skip: 'continue_queued' };
-  // 앞 일 = 이 일 말고 마지막으로 닫힌 일(같은 밀리초에 만든 일들의 순서에 기대지 않는다)
+  // 앞 시도 = 이 세션의 마지막 시도(이 일의 시도를 열기 전). 판이 쉼으로 끝낸 시도는 일이 열린 채라 일 상태가 아니라 시도의 결과를 본다
+  //   (delivery-fu 2: 그 뒤에 온 done은 앞 일의 늦은 보고가 되므로 대화를 비우면 안 된다)
+  const last = st.lastTryOfSession ? st.lastTryOfSession(t.sessionId) : null;
+  if (last && last.unitId !== unit.id) {
+    if (last.result === 'failed') return { clear: false, skip: 'prev_failed', prev: last.unitId };
+    if (last.result == null) return { clear: false, skip: 'prev_no_done', prev: last.unitId };
+    return { clear: true };
+  }
+  // 시도 기록이 없는 저장소(가짜 판): 마지막으로 닫힌 일
   const prev = (st.unitsTo ? st.unitsTo(t.sessionId, 10) : []).filter((u) => u.id !== unit.id && u.status !== 'open').sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0) || c.createdAt - a.createdAt)[0];
   if (prev && prev.status === 'failed') return { clear: false, skip: 'prev_failed', prev: prev.id };
   if (prev && prev.status !== 'done') return { clear: false, skip: 'prev_no_done', prev: prev.id };
