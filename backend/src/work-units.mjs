@@ -149,7 +149,7 @@ export class WorkUnits {
     st.insertTry(tr);
     if (!st.queuedUnitsOf(unit.to).length) this.queued.delete(unit.to);
     const raw = unit.origin === 'raw'; // P380: atrium prompt --raw의 일(머리 없이 글이 맨 앞, 머리는 판 기록에만)
-    if (keep && keep.clear) { const c = b.queue.enqueue(unit.to, '/clear', { origin: { kind: 'agent', session: unit.from }, raw: true }); st.addEvent(unit.to, 'keep_clear', { unitId: unit.id, deliveryId: c.deliveryId }); } // lean-workers: 새 일은 새 대화로(머리 앞에)
+    if (keep && keep.clear) { const c = b.queue.enqueue(unit.to, '/clear', { origin: { kind: 'board', session: unit.from }, raw: true }); st.addEvent(unit.to, 'keep_clear', { unitId: unit.id, deliveryId: c.deliveryId }); } // lean-workers: 새 일은 새 대화로(머리 앞에). 판이 넣는 글이라 맡긴 세션의 "앞서 보낸 대기 글"·거두기 대상이 아니다
     else if (keep) st.addEvent(unit.to, 'keep_clear_skipped', { unitId: unit.id, why: keep.skip, prev: keep.prev || null });
     const d = b.queue.enqueue(unit.to, header ? `${header}\n\n${unit.spec}` : `${unit.spec}`, { origin: { kind: 'agent', session: unit.from }, ...(raw ? { raw: true } : {}) }); // P182: 출처(맡긴 세션)
     st.updateTry(tr.id, { deliveryId: d.deliveryId });

@@ -33,7 +33,7 @@ async function board(dir, { summary = null } = {}) {
   const sent = [];
   const b = {
     store, sessions: new Map(), log: () => {}, api: { broadcast: () => {} }, features: { settings: { get: () => ({ language: 'ko' }) } },
-    queue: { n: 0, enqueue(sid, text, opts = {}) { const d = { deliveryId: 'd' + ++this.n, status: 'queued' }; sent.push({ sid, text, raw: !!opts.raw, ...d }); return d; }, cancel() {} },
+    queue: { n: 0, enqueue(sid, text, opts = {}) { const d = { deliveryId: 'd' + ++this.n, status: 'queued' }; sent.push({ sid, text, raw: !!opts.raw, origin: opts.origin || null, ...d }); return d; }, cancel() {} },
     ...(summary ? { summary } : {}),
   };
   const U = new WorkUnits(b, null);
@@ -43,7 +43,8 @@ async function board(dir, { summary = null } = {}) {
   const lead = add('lead', dir, { git: { branch: 'dev' } });
   const child = (name, wt, worker) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt }, worker });
   const to = (s) => sent.filter((d) => d.sid === s.sessionId);
-  const close = (unitId, status) => { const u = store.getUnit(unitId); for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: Date.now(), stopReason: 'done' }); store.updateUnit(unitId, { status, closedAt: Date.now() }); return u; };
+  let clock = Date.now(); // 닫힌 시각은 늘 앞으로(같은 밀리초에 닫혀 순서가 흔들리지 않게)
+  const close = (unitId, status) => { const u = store.getUnit(unitId); const at = ++clock; for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: at, stopReason: 'done' }); store.updateUnit(unitId, { status, closedAt: at }); return u; };
   const stop = () => { U.stops.stop(); store.close(); };
   return { b, U, store, lead, child, to, close, sent, stop };
 }
@@ -63,7 +64,7 @@ test('--keep 워커의 다음 일: /clear(raw)를 머리보다 먼저 넣고, �
     assert.deepEqual(next.keep, { clear: true });
     const got = B.to(k).slice(1);
     assert.equal(got.length, 2);
-    assert.equal(got[0].text, '/clear'); assert.equal(got[0].raw, true);
+    assert.equal(got[0].text, '/clear'); assert.equal(got[0].raw, true); assert.equal(got[0].origin.kind, 'board', '판의 글(부모의 대기 글 목록에 나오지 않는다)');
     const head = got[1].text.split('\n');
     assert.match(head[2], /계속 쓰는 워커의 다음 일이다\(판이 \/clear로 대화를 비웠다\): 먼저 맞추고\(`git fetch` 뒤 `git merge --ff-only dev`.*진행 메모와 지시서를 읽고, 메모에 이 일의 새 절을 연다/);
     assert.ok(head.filter((l) => l.startsWith('[Atrium]')).length <= 3, '판 줄은 세 줄 이하');
@@ -87,7 +88,7 @@ test('/clear를 넣지 않는 때: --continue, 앞 일 실패·done 없음, 답�
     B.close(c.unit.id, 'failed');
     const f = B.U.create(B.lead, k, 't3', 'prompt');
     assert.deepEqual(f.keep, { clear: false, skip: 'prev_failed', prev: c.unit.id });
-    B.store.updateUnit(f.unit.id, { status: 'cancelled', closedAt: Date.now() }); for (const tr of B.store.triesOfUnit(f.unit.id)) B.store.updateTry(tr.id, { endedAt: Date.now() });
+    B.close(f.unit.id, 'cancelled');
     const nd = B.U.create(B.lead, k, 't4', 'prompt');
     assert.equal(nd.keep.skip, 'prev_no_done');
     B.close(nd.unit.id, 'done');

@@ -20,7 +20,8 @@ export function keepClearPlan(b, st, unit, t) {
   if ((sum && (sum.ask || sum.state === 'waiting')) || (t.rt && t.rt.ask)) return { clear: false, skip: 'ask' };
   const queued = st.queuedUnitsOf ? st.queuedUnitsOf(t.sessionId) : [];
   if (queued.some((u) => u.id !== unit.id && u.meta && u.meta.continue)) return { clear: false, skip: 'continue_queued' };
-  const prev = (st.unitsTo ? st.unitsTo(t.sessionId, 5) : []).find((u) => u.id !== unit.id && u.createdAt <= unit.createdAt);
+  // 앞 일 = 이 일 말고 마지막으로 닫힌 일(같은 밀리초에 만든 일들의 순서에 기대지 않는다)
+  const prev = (st.unitsTo ? st.unitsTo(t.sessionId, 10) : []).filter((u) => u.id !== unit.id && u.status !== 'open').sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0) || c.createdAt - a.createdAt)[0];
   if (prev && prev.status === 'failed') return { clear: false, skip: 'prev_failed', prev: prev.id };
   if (prev && prev.status !== 'done') return { clear: false, skip: 'prev_no_done', prev: prev.id };
   return { clear: true };

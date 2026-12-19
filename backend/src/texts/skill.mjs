@@ -30,14 +30,15 @@ Choose the relationship when you launch (who launched whom is recorded either wa
    - Choose a name that lets a person looking at the board tell what the worker is doing: the task or role in a few words (e.g. api-tests, reviewer, ko-copy, login-bug). Use numbered names like w1 or ds1 only for truly trivial work. Don't memorize the examples; name it for this task.
    - Rules: starts with a lowercase letter, only lowercase letters, digits, - and _, up to 32 characters, unique across the board. If the answer is \`name_taken\`, choose another name.
    - The command returns when the worker is ready.
-   - For pieces that change code, add \`--worktree <name>\`. It creates a worktree on branch \`worktree-<name>\` (Claude Code uses \`claude -w\`; for other kinds the board creates it). Don't run \`git worktree add\` yourself or create sibling folders outside the board. omo merges straight into the checked-out branch, so always use \`--worktree\` with it.
+   - For pieces that change code, add \`--worktree <name>\`. It creates a worktree on branch \`worktree-<name>\` (Claude Code uses \`claude -w\`; for other kinds the board creates it). Don't run \`git worktree add\` or make sibling folders yourself. omo merges straight into the checked-out branch, so always use \`--worktree\` with it.
    - Another folder: \`--cwd C:/Workspace/x\` (forward slashes). Role name: \`--role reviewer\` (default: worker).
    - Pick the model and reasoning effort to fit the piece: \`--model haiku\` or \`--effort low\` for searching, summaries and simple edits, \`--effort high\` for design and hard debugging. Leave them out to inherit yours.
+   - Claude Code workers start lean (your plugins and MCP off): turn on what the piece needs with \`--mcp\`/\`--plugin\` (all: \`--full\`), later \`atrium child-tools\`. Many same-shape tasks: give them in turn to a few \`--keep\` workers (each starts in a cleared conversation: shared rules go in \`--brief\` and the progress memo).
    - When the user names a model in words ("glm flash", "opus", "gpt-6.1-sol"), look at the list with \`atrium models\` and launch with the command on the best-matching line. You can also pass the words as heard, like \`--model "glm flash"\`; the board resolves them. Don't ask the user for the exact ID; ask only when the board returns several candidates. Don't replace a model or worker the user named with a subagent.
 2. Writing instructions (the text of \`--prompt\` or \`atrium prompt\`): before handing off, look up what the task will touch (modules, test tools, earlier units, measurements, pitfalls) 1-3 times with the canon (\`atrium know --for <path>\`) and \`atrium know "<question>"\` instead of relying on memory, and put the useful locations in the instructions as hints (pointers). Include the goal, what to do, what not to touch, the done criteria, and what the report should contain (changed files and a five-line result; the commit hash for worktrees). The board tells the worker how to report. The worker does not know your conversation: put the file paths and facts it needs in the text.
 3. Hand off and end your turn: hand off with \`--prompt\` or \`atrium prompt <name> "<instructions>"\` and end your turn. When the worker closes with \`atrium done\`, the board delivers its report to you; if it stops without a report (idle, error, a person's answer, closed), the board tells you once. Don't poll.
    - Only when you need the answer right now: \`atrium prompt <name> "<instructions>" --wait\` (100 seconds at a time; if not yet, \`atrium wait <name>\`).
-   - For several workers, make several shell calls in one response. Send to busy or sleeping workers as usual.
+   - For several workers, make several shell calls in one response; busy or sleeping ones too.
    - Text that can wait until the receiver finishes its current work: just send it (queued). Extra information or a correction about the direction of the receiver's current work: \`--steer\` (steering).
    - Work you received as a sub-worker: when finished, close it with \`atrium done ok|failed "<report>"\` and go idle (while waiting on your own sub-workers, go idle without done).
 4. Responses: screen with \`atrium read <name>\`; list, status and last response with \`atrium children\` (\`--all\` for everything below).
@@ -115,14 +116,15 @@ Choose the relationship when you launch (who launched whom is recorded either wa
    - 이름은 사람이 보드에서 보고 무슨 일을 맡은 워커인지 알 수 있게 네가 생각해서 짓는다. 맡긴 일이나 역할을 짧게 말한다(예: api-tests, reviewer, ko-copy, login-bug). w1·ds1 같은 번호 이름은 일이 정말 하찮을 때만 쓴다. 예를 외우지 말고 이번 일에 맞게 짓는다.
    - 규칙: 영문 소문자로 시작, 소문자·숫자·-·_ 만, 32자까지, 판 전체에서 하나. 겹친다는 답(\`name_taken\`)이 오면 다른 이름으로 다시 짓는다.
    - 워커가 준비되면 돌아온다.
-   - 코드를 고치는 조각은 \`--worktree <이름>\`을 붙인다. 브랜치 \`worktree-<이름>\`의 워크트리가 생긴다(Claude Code는 \`claude -w\`, 다른 종류는 보드가 만든다). 직접 \`git worktree add\`를 하거나 보드 외부 형제 폴더를 만들지 않는다. omo는 체크아웃된 브랜치에 직접 합치니 늘 \`--worktree\`로.
+   - 코드를 고치는 조각은 \`--worktree <이름>\`을 붙인다. 브랜치 \`worktree-<이름>\`의 워크트리가 생긴다(Claude Code는 \`claude -w\`, 다른 종류는 보드가 만든다). 직접 \`git worktree add\`나 형제 폴더를 만들지 않는다. omo는 체크아웃된 브랜치에 직접 합치니 늘 \`--worktree\`로.
    - 다른 폴더는 \`--cwd C:/Workspace/x\`(슬래시로). 역할 이름 \`--role 리뷰어\`(기본 워커).
    - 모델과 추론 수준은 조각에 맞게 고른다: 찾기·요약·단순 수정은 \`--model haiku\`나 \`--effort low\`, 설계·어려운 디버깅은 \`--effort high\`. 빼면 너의 것을 물려받는다.
-   - 사용자가 모델을 말로 하면("glm flash", "opus", "gpt-6.1-sol") \`atrium models\`로 목록을 보고 가장 맞는 줄의 명령으로 띄운다. \`--model "glm flash"\`처럼 들은 말을 줘도 보드가 푼다. 정확한 ID를 사용자에게 묻지 않고, 보드가 후보 여럿을 돌려줄 때만 묻는다. 사용자가 말한 모델·워커를 서브에이전트로 갈음하지 않는다.
+   - Claude Code 워커는 네 플러그인·MCP를 끄고 뜬다: 필요한 것만 \`--mcp\`·\`--plugin\`(전부 \`--full\`), 나중엔 \`atrium child-tools\`. 같은 꼴 일이 많으면 \`--keep\` 워커 몇에게 차례로(일마다 대화를 비우니 공통 규칙은 \`--brief\`·진행 메모에).
+   - 사용자가 모델을 말로 하면("glm flash", "opus", "gpt-6.1-sol") \`atrium models\`로 목록을 보고 가장 맞는 줄의 명령으로 띄운다. \`--model "glm flash"\`처럼 줘도 된다. 정확한 ID를 사용자에게 묻지 않고, 보드가 후보 여럿을 돌려줄 때만 묻는다. 사용자가 말한 모델·워커를 서브에이전트로 갈음하지 않는다.
 2. 지시 쓰는 법(\`--prompt\`나 \`atrium prompt\`의 글): 맡기기 전에 그 일이 건드릴 부분(모듈, 시험 도구, 앞 단위, 측정값, 함정)을 기억 대신 관할 정본(\`atrium know --for <경로>\`)과 \`atrium know "<물음>"\`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트(포인터)로 적는다. 목표, 할 것, 손대지 말 것, 완료 기준, 보고에 담을 것(바꾼 파일과 결과 다섯 줄, 워크트리면 커밋 해시). 보고하는 길은 보드가 워커에게 알려 준다. 워커는 너의 대화를 모른다. 필요한 파일 경로와 사실을 글에 넣는다.
 3. 맡기고 턴을 끝낸다: \`--prompt\`나 \`atrium prompt <이름> "<지시>"\`로 맡기고 턴을 끝낸다. 워커가 \`atrium done\`으로 닫으면 보드가 그 보고를 넣어 주고, 보고 없이 멈추면(쉼, 오류, 사람의 답, 닫힘) 한 번 알린다. 폴링하지 않는다.
    - 지금 답이 꼭 필요할 때만 \`atrium prompt <이름> "<지시>" --wait\`(한 번에 100초, 아직이면 \`atrium wait <이름>\`).
-   - 여럿에게는 한 응답에 셸 호출을 여러 개 낸다. 일하는 중이거나 잠든 워커에게도 그냥 보낸다.
+   - 여럿에게는 한 응답에 셸 호출을 여러 개 낸다(일하는 중·잠든 워커에게도).
    - 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다(대기열). 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정이면 \`--steer\`(스티어링).
    - 하위로 받은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫고 쉰다(네 하위를 기다리는 동안은 done 없이 쉰다).
 4. 응답: 화면은 \`atrium read <이름>\`, 목록·상태·마지막 응답은 \`atrium children\`(\`--all\`이면 그 아래까지).
@@ -146,7 +148,7 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 - 명령은 위 모양 그대로 한 줄씩 친다. \`$변수\`, \`$(…)\`, 파이프, \`&&\`, \`;\`를 섞지 않는다(섞으면 사람의 승인을 기다린다).
 - 다른 에이전트에게는 \`atrium prompt\`로만 보낸다(보드가 선과 기록을 남긴다).
 - 문서는 지금 상태만 고친다. 조사·감사·제안·인계 결과는 커밋하지 않고 \`atrium done ok "<보고>" --record <파일>\`로 붙인다(보드가 \`.atrium/records/\`(git 밖)에 두고 보고에 경로를 붙인다). 날짜별 결정 로그는 만들지 않는다.
-- 브랜치에서 일한 워커는 스스로 착지한다: 커밋, \`git merge <대상>\`, 저장소 시험, \`atrium land\`, 그다음 \`atrium done ok\`. 보드가 그 워커를 닫고 워크트리를 지운다. 위험한 일은 \`--review\`로 맡겨 검토한 뒤 네가 \`atrium land <이름>\`(원격 워커도). 그 밖의 끝난 워커는 끄지 않고 둔다(사람이 끄라고 할 때만 \`atrium child-kill <이름>\`. 하위 관계로 그 아래도 함께, 자기 하위만. 동료·독립은 남는다).
+- 브랜치에서 일한 워커는 스스로 착지한다: 커밋, \`git merge <대상>\`, 저장소 시험, \`atrium land\`, 그다음 \`atrium done ok\`. 보드가 닫고 워크트리를 지운다(\`--keep\`이면 둔다). 위험한 일은 \`--review\`로 맡겨 검토한 뒤 네가 \`atrium land <이름>\`. 그 밖의 끝난 워커는 끄지 않고 둔다(사람이 끄라고 할 때만 \`atrium child-kill <이름>\`, 하위 관계로만 아래도 함께).
 - 워커가 질문 창(AskUserQuestion, OmO ask_user_question)을 띄우면 보드가 사람 대신 너에게 질문과 번호 붙인 보기를 알림으로 보낸다. 일상 구현·설계는 네가 정해 \`atrium answer <이름> <번호|"글">\`(질문이 여럿이면 차례로)로 답하고, 기능 없앰·입력·기본값·범위·비용·되돌리기 어려움·BRIEF와 다름이면 \`atrium ask\`로 사람에게 묻고 그 답으로 답한다. 기본 10분 안에 답하지 않으면 보드가 사람에게 올린다. 같은 물음이 워커의 \`atrium prompt\`(--wait)와 질문 창 두 길로 오면 한 길로만 답한다. 워커가 --wait로 너를 기다릴 때 보낸 \`atrium prompt\`는 그 기다림의 답으로 들어간다.
 - 워커가 권한 승인·신뢰 질문으로 멈추면 대신 답하지 않는다. 사용자에게 "보드에서 @이름에 답해 주세요"라고 알린다.
 - 오래 쉰 워커는 혼자 잠든다. 바깥 일을 기다리면 끝을 알릴 뒤 셸을 걸거나, 시각만 알면 \`atrium schedule "<글>" --in 2h\`로 판에 예약하고 쉰다(잠재우기를 막지 않고 그때 깨워 넣는다. 하위에게는 \`--to <이름>\`, 되풀이 \`--every 1d\`, 목록·지우기 \`--list\`·\`--cancel <번호>\`, 조건을 기다리면 \`--when "<명령>"\`: 판이 턴 없이 확인해 종료 코드 0이면 한 번 넣는다). 미리 깨우려면 \`atrium wake <이름>\`.
