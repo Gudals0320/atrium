@@ -14,6 +14,7 @@ import { shownName } from './session-label.mjs';
 import { clip, startsAsBoardNotice, BOARD_PREFIX } from './text.mjs';
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs'; // P513: 글은 받는(부른) 세션의 언어
 import { t as tw, whatKey } from './texts/work.mjs'; // P513: 일 머리·done 알림·오류 사전
+import { keepClearPlan, isKeep } from './keep-worker.mjs'; // lean-workers: --keep 워커의 새 일 앞 /clear
 import { UnitStops, launchArgsSuspect, badArgsText, turnErrorDetail } from './unit-stops.mjs'; // P181: 보고 없이 멈춤 알림
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,11 +59,11 @@ const BRIEF_PATH_RE = /(?<![\w:/\\.])(?:[A-Za-z]:[\\/]|\/)[^\s"'`<>|*?()]+?\.md(
 export const mdPathsOf = (text) => [...new Set(String(text || '').match(BRIEF_PATH_RE) || [])];
 // P500: lane = 레인 항목으로 맡긴 일이면 첫 줄 끝 "(레인 항목 M2.3)"(lane-work.mjs headerTail)
 // P513: lang = 받는 워커의 언어(빼면 ko: 옛 길). 머리는 BOARD_PREFIX
-export function unitHeader({ parent, unitId, kind = null, docs = null, merge = null, lane = '', lang = 'ko' }) {
+export function unitHeader({ parent, unitId, kind = null, docs = null, merge = null, lane = '', lang = 'ko', keep = null }) {
   return [
     `${BOARD_PREFIX} ${tw(lang, 'relation', { parent, unitId })}${lane ? ` ${lane}` : ''}`,
     `${BOARD_PREFIX} ${tw(lang, 'close')} ${recordTail(lang)}${kind === 'codex' ? ` ${psDoneTail(lang)}` : ''}`,
-    `${BOARD_PREFIX} ${tw(lang, 'human')}${docs ? ` ${docs}` : ''}${merge ? ` ${merge}` : ''}`, // 판 줄은 세 줄 이하라 덧붙임은 셋째 줄 끝에
+    `${BOARD_PREFIX} ${tw(lang, 'human')}${docs ? ` ${docs}` : ''}${merge ? ` ${merge}` : ''}${keep ? ` ${tw(lang, 'keepHead', keep)}` : ''}`, // 판 줄은 세 줄 이하라 덧붙임은 셋째 줄 끝에. lean-workers: keep(--keep 워커의 다음 일)
   ].join('\n');
 }
 // 위 세션이 받는 done 글(판 알림 꼴이라 위 세션 카드의 마지막 지시가 되지 않는다)
@@ -140,16 +141,22 @@ export class WorkUnits {
   dispatch(unit, { later = false } = {}) {
     const b = this.b; const st = this.store();
     const info = {}; // k21: 일 머리의 관할 정본 줄을 만든 시간(canonMs)
+    const t0 = b.sessions.get(unit.to);
+    const keep = keepClearPlan(b, st, unit, t0); // lean-workers: 시도를 열기 전에(열린 시도 검사)
+    if (keep) { unit.meta = { ...(unit.meta || {}), keep }; st.updateUnit(unit.id, { meta: unit.meta }); }
     const header = this.headerOf(unit, info);
     const tr = { id: newId('t', 4), unitId: unit.id, sessionId: unit.to, header: true, deliveryId: null, startedAt: Date.now() };
     st.insertTry(tr);
     if (!st.queuedUnitsOf(unit.to).length) this.queued.delete(unit.to);
     const raw = unit.origin === 'raw'; // P380: atrium prompt --raw의 일(머리 없이 글이 맨 앞, 머리는 판 기록에만)
+    if (keep && keep.clear) { const c = b.queue.enqueue(unit.to, '/clear', { origin: { kind: 'agent', session: unit.from }, raw: true }); st.addEvent(unit.to, 'keep_clear', { unitId: unit.id, deliveryId: c.deliveryId }); } // lean-workers: 새 일은 새 대화로(머리 앞에)
+    else if (keep) st.addEvent(unit.to, 'keep_clear_skipped', { unitId: unit.id, why: keep.skip, prev: keep.prev || null });
     const d = b.queue.enqueue(unit.to, header ? `${header}\n\n${unit.spec}` : `${unit.spec}`, { origin: { kind: 'agent', session: unit.from }, ...(raw ? { raw: true } : {}) }); // P182: 출처(맡긴 세션)
     st.updateTry(tr.id, { deliveryId: d.deliveryId });
     st.addEvent(unit.to, 'unit_try', { unitId: unit.id, tryId: tr.id, deliveryId: d.deliveryId, later, ...(info.canonMs != null ? { canonMs: info.canonMs } : {}) });
     if (later && this.onDispatch) try { this.onDispatch(unit, d, header); } catch (e) { b.log('unit dispatch hook error', e.stack); }
-    return { d, tryRow: st.getTry(tr.id), header };
+    if (later && keep && /^prev_/.test(keep.skip || '')) try { const p = b.sessions.get(unit.from); if (p && !p.closedAt) b.queue.enqueue(p.sessionId, `${BOARD_PREFIX} ${tw(this.langOf(p), 'keepSkipNote', { name: this.nameOf(unit.to), unitId: unit.id, prev: keep.prev, failed: keep.skip === 'prev_failed' })}`); } catch (e) { b.log('keep skip note error', e.stack); } // 붙잡아 두었다 넣은 일: 부모에게 한 줄(바로 넣은 일은 prompt 응답에)
+    return { d, tryRow: st.getTry(tr.id), header, ...(keep ? { keep } : {}) };
   }
   // 일 머리. k21(#22 M22): 단위의 지시를 문서 한 마디(doc-watch.mjs headerTail)에 넘겨 관할 정본 경로를 대게 한다. info: { canonMs }를 돌려받는다
   headerOf(unit, info = null) {
@@ -157,7 +164,14 @@ export class WorkUnits {
     const t = b.sessions.get(unit.to);
     if (unit.origin === 'raw') return ''; // P380: --raw 일은 머리를 넣지 않는다(판 기록의 머리는 recordHeaderOf)
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 착지(worktree-session.mjs)
-    return unitHeader({ merge: b.lander ? b.lander.childTail(t, unit) : null, /* k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t, unit.spec, info) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), lang: this.langOf(t) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    return unitHeader({ merge: b.lander ? b.lander.childTail(t, unit) : null, /* k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t, unit.spec, info) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), lang: this.langOf(t), keep: this.keepHeadOf(t, unit) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+  }
+  // lean-workers: --keep 워커의 다음 일 머리 값 → null | { cleared, sync }(sync: 워크트리 워커가 맞출 대상)
+  keepHeadOf(t, unit) {
+    if (!t || !isKeep(t) || unit.origin === 'child') return null;
+    const k = (unit.meta && unit.meta.keep) || {};
+    const sync = this.b.lander && this.b.lander.syncRef ? this.b.lander.syncRef(t, unit) : null;
+    return { cleared: !!k.clear, sync };
   }
   // P380: --raw 일이 넣지 않은 머리(판 연결 기록에만 남긴다)
   recordHeaderOf(unit) { return this.headerOf({ ...unit, origin: 'prompt' }); }

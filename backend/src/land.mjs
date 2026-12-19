@@ -21,6 +21,7 @@ import { shownName, findSession } from './session-label.mjs';
 import { DEFAULT_LANG, boardLangOf, sessionLangOf } from './lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/land.mjs';
+import { isKeep } from './keep-worker.mjs'; // lean-workers: --keep 워커는 착지 뒤에도 닫지 않는다
 const t = makeT(TEXTS, 'land');
 
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
@@ -149,7 +150,20 @@ export class Lander {
     const ws = rec && rec.ws ? rec.ws : t0.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     const r = root ? this.config(root) : null;
     const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
-    return t(this.langOf(t0), 'child.landTail', { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote });
+    return t(this.langOf(t0), 'child.landTail', { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote, keep: isKeep(t0) });
+  }
+  // lean-workers: --keep 워크트리 워커가 새 일 앞에 맞출 대상(올리기를 켰으면 origin/대상) → 이름 | null(워크트리 아님·원격)
+  syncRef(t0, unit = null) {
+    if (!t0) return null;
+    const info = this.units.branch && this.units.branch.info ? this.units.branch.info.get(t0.sessionId) : null;
+    if (!((t0.git && t0.git.isWorktree) || (info && info.worktree))) return null;
+    if (this.b.remoteWt && this.b.remoteWt.isRemoteWt && this.b.remoteWt.isRemoteWt(t0)) return null;
+    const root = t0.workspaceKey ? this.wsRoot(t0.workspaceKey) : null;
+    const r = root ? this.config(root) : null;
+    const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null;
+    const target = (r && r.config.target) || (par && par.git && par.git.branch) || null;
+    if (!target) return null;
+    return r && r.config.push ? 'origin/' + target : target;
   }
   // 하위를 닫고 보관한다(부모에게 닫힘 알림을 보내지 않는다) → kill 결과 | null
   async closeChild(sid) {
@@ -211,10 +225,11 @@ export class Lander {
     const contains = await isAncestor(plan.root, p.tip, 'refs/heads/' + plan.target);
     if (contains !== true) return none;
     const job = { root: slash(plan.root), worktree: slash(p.root), branch: p.branch, target: plan.target, holder: plan.holder ? slash(plan.holder) : null, parent: unit.from !== unit.to ? unit.from : null, name };
-    return { state: 'landed', job, lines: this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
+    return { state: 'landed', job, lines: isKeep(child) ? this.landedLines(landed, plang, name) : this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
   }
-  landedLines(landed, lang) {
+  landedLines(landed, lang, keepName = null) { // lean-workers: keepName(--keep 워커면 닫지 않는다는 줄)
     const push = landed.pushError ? String(landed.pushError).split('\n').pop().slice(0, 160) : landed.pushed ? 'ok' : 'off';
+    if (keepName) return [t(lang, 'landedKeep', { hash: short(landed.tip), branch: landed.branch, target: landed.target, push, child: keepName })];
     return [t(lang, 'landedLine', { hash: short(landed.tip), branch: landed.branch, target: landed.target, push })]; // k17: 정본 줄은 done이 canon으로 싣는다(정본을 고친 줄과 함께, 이 줄 바로 뒤)
   }
   // done()이 일을 닫은 뒤: 착지했으면 턴 끝에 닫고 치운다, 착지 대기면 meta에 남긴다
@@ -300,7 +315,8 @@ export class Lander {
       this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, parent: caller.sessionId, name: cname, ...(m.remote ? { remote: m.remote } : {}) });
       this.changed(m.ws);
     }
-    return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(o.name ? { name: o.name } : {}) };
+    const kc = o.name ? this.b.sessions.get(childId) : null;
+    return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(o.name ? { name: o.name } : {}), ...(kc && isKeep(kc) ? { kept: true } : {}) }; // lean-workers: kept
   }
   // 창에 착지가 바뀌었다고 알린다(워크트리 상자·카드가 다시 읽는다)
   changed(ws) { try { if (this.b.api && this.b.api.broadcast) this.b.api.broadcast('land.updated', { workspace: ws || null }); } catch {} }
@@ -308,11 +324,22 @@ export class Lander {
   // ---------- 닫고 치우기 ----------
   closeSoon(child, job) {
     const sid = child.sessionId;
+    const ks = this.b.sessions.get(sid);
+    if (ks && isKeep(ks)) return this.keepOpen(ks, job); // lean-workers: --keep 워커는 열어 둔다(child-kill이 치운다)
     this.pendingClose.set(sid, job);
     const s = this.b.sessions.get(sid);
     if (!s) { this.run(sid); return; }
     const state = this.b.summary ? this.b.summary(s).state : null;
     if (state === 'ready' || state === 'error' || state === 'sleeping' || (s.rt && s.rt.sleep)) this.later(sid);
+  }
+  // lean-workers: --keep 워커의 착지. 닫지 않고 마지막 치우기 일을 남긴다(child-kill 때 깨끗하고 대상에 들었으면 워크트리를 지운다)
+  keepOpen(s, job) {
+    s.worker = { ...(s.worker || {}), keptJob: job };
+    this.store().updateSession(s.sessionId, { worker: s.worker });
+    this.store().addEvent(s.sessionId, 'land_kept', { path: job.worktree, branch: job.branch, target: job.target });
+    this.log('land kept @' + s.name + ' (--keep): ' + job.worktree);
+    this.changed(null);
+    return 'kept';
   }
   later(sid) { const tm = setTimeout(() => this.run(sid), this.closeDelayMs); if (tm.unref) tm.unref(); }
   onSession(s, sum) {

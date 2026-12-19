@@ -10,6 +10,9 @@ export const TEXTS = {
     recordTail: 'Do not commit result files of research, audits, proposals, measurements or handovers; attach them with `--record <file>`.',
     psDoneTail: 'For a report with several lines or double quotes, write it to a file and give `atrium done ok --file <path>`.',
     human: 'If the person tells you otherwise directly, follow them.',
+    // lean-workers: --keep 워커의 새 일(일 머리 셋째 줄 끝). sync = 맞출 대상(origin/dev 등, 워크트리 워커만)
+    keepSkipNote: ({ name, unitId, prev, failed }) => 'Task ' + unitId + ' went to @' + name + ' without /clear: the previous task ' + prev + (failed ? ' ended failed' : ' ended without done') + ', so it continues in the same conversation.',
+    keepHead: ({ cleared, sync }) => 'Kept worker, next task' + (cleared ? ' in a fresh conversation (the board sent /clear)' : '') + ': ' + (sync ? 'first sync (`git fetch`, then `git merge --ff-only ' + sync + '`, or plain `git merge` if your branch has commits not landed yet), then ' : '') + 'read your progress memo and the brief, and start a new section in the memo for this task.',
     doneHead: ({ child, unitId, spec, result }) => '@' + child + ' closed task ' + unitId + ' ("' + spec + '"): ' + result,
     'what.message': 'The message', 'what.firstRequest': 'The first request', 'what.instruction': 'The instruction', 'what.question': 'The question',
     'what.todo': 'The to-do', 'what.condition': 'The condition', 'what.note': 'The note', 'what.schedule': 'The scheduled text',
@@ -35,6 +38,8 @@ export const TEXTS = {
     recordTail: '조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `--record <파일>`로 붙인다.',
     psDoneTail: '여러 줄이나 큰따옴표가 든 보고는 파일에 쓰고 `atrium done ok --file <경로>`로 준다.',
     human: '사람이 직접 다르게 시키면 그것을 따른다.',
+    keepSkipNote: ({ name, unitId, prev, failed }) => '일 ' + unitId + '을 /clear 없이 @' + name + '에게 넣었다: 앞 일 ' + prev + (failed ? '이 실패로' : '이 done 없이') + ' 끝나 같은 대화로 잇는다.',
+    keepHead: ({ cleared, sync }) => '계속 쓰는 워커의 다음 일이다' + (cleared ? '(판이 /clear로 대화를 비웠다)' : '') + ': ' + (sync ? '먼저 맞추고(`git fetch` 뒤 `git merge --ff-only ' + sync + '`, 브랜치에 착지 안 한 커밋이 있으면 그냥 `git merge`) ' : '') + '진행 메모와 지시서를 읽고, 메모에 이 일의 새 절을 연다.',
     doneHead: ({ child, unitId, spec, result }) => '@' + child + '가 일 ' + unitId + '("' + spec + '")을 닫았다: ' + result,
     ...Object.fromEntries(Object.entries(KO_WHAT).map(([k, v]) => ['what.' + k, v])),
     boardPrefix: ({ what }) => what + '은 보드 알림 머리("[Atrium]" 등)로 시작할 수 없다. 그 머리는 보드만 붙인다. 머리를 빼고 다시 보낸다.',

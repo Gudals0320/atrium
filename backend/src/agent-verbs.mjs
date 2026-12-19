@@ -17,6 +17,7 @@ import { checkAgentText } from './work-units.mjs'; // P180
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium prompt·wait·read 글(en·ko)
+import { isKeep, convTokens, COMPACT_HINT_TOKENS } from './keep-worker.mjs'; // lean-workers: prompt --continue
 const tb = makeT(BOARD_CLI_TEXTS, 'board-cli');
 
 export const WAIT_DEFAULT_MS = 100000; // 한 번에 기다리는 기본(Claude Code Bash 도구의 기본 시간 제한 2분 안쪽). 더 길면 --timeout
@@ -232,7 +233,9 @@ export class AgentVerbs {
     if (o.brief != null && (!U || plan.kind === 'plain')) throw apiError('not_unit', tb(lang, 'avBriefNotSub', { name: shownName(t) || t.name }));
     const brief = U ? U.briefOpt(caller, o) : null;
     const woke = this.asleep(t);
-    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane, meta: U.reviewMeta(o), brief: U.briefFor(caller, brief, text) }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane. P510: --no-review, 지시서
+    if (o.continue && plan.kind !== 'unit') throw apiError('bad_request', tb(lang, 'avContinueNotNew', { name: shownName(t) || t.name })); // lean-workers: --continue는 새 일에만(이어지는 지시는 원래 같은 대화)
+    const cmeta = o.continue ? { ...(U.reviewMeta(o) || {}), continue: true } : U.reviewMeta(o); // lean-workers: --keep 워커에 /clear 없이 같은 대화로
+    if (!made && plan.kind === 'unit') made = U.create(caller, t, text, o.raw ? 'raw' : 'prompt', { lane, meta: cmeta, brief: U.briefFor(caller, brief, text) }); // P380: --raw면 머리 없는 일(일 연결은 그대로). P500: lane. P510: --no-review, 지시서
     if (lane && plan.kind === 'followup') U.lanes.link(plan.unit, lane, caller); // P500: 열린 일에 항목을 더한다
     if (plan.kind === 'followup') { U.markNoReview(plan.unit, o); if (brief) U.saveBrief(plan.unit, brief); } // P510: 같은 일에 다시 준 지시서는 번호를 단 새 사본
     if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
@@ -255,7 +258,9 @@ export class AgentVerbs {
     b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(o.raw ? { raw: true } : {}), woke });
     if (woke && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(t, `atrium:${caller.name}`).catch(() => {}); // 대기열도 깨우지만 여기서 먼저 부른다(같은 깨우기로 묶인다)
     b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
-    const out = { ...this.head(t), deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}) }; // P440: earlier, expiresAt
+    const keepOut = made && made.keep ? { keep: { cleared: !!made.keep.clear, skip: made.keep.skip || null, ...(made.keep.prev ? { prev: made.keep.prev } : {}) } } : {}; // lean-workers: /clear를 넣었나·건너뛴 까닭
+    if (o.continue && made && isKeep(t)) { const tok = convTokens(b, t); if (tok != null && tok > COMPACT_HINT_TOKENS) keepOut.compact = tok; } // 대화가 크면 /compact 한 줄(CLI)
+    const out = { ...this.head(t), ...keepOut, deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}) }; // P440: earlier, expiresAt
     if (o.wait) {
       const turn = await this.waitTurn(caller, t, { deliveryId: d.deliveryId, timeoutMs: o.timeoutMs, res });
       const row = b.store.getDelivery(d.deliveryId) || {};

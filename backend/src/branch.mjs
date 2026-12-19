@@ -1293,7 +1293,13 @@ export class Branch {
       const x = b.sessions.get(id);
       if (!x) continue;
       this.byParentKill.add(id); // P81: 부모가 끈 것이라 닫힘 알림을 보내지 않는다
-      try { const r = await b.kill({ session: id, confirm: true }); killed.push({ name: x.name, closed: !!r.closed }); if (!r.closed) this.byParentKill.delete(id); }
+      const kj = x.worker && x.worker.keep && x.worker.keptJob ? x.worker.keptJob : null; // lean-workers: --keep 워커가 마지막 착지 때 남긴 치우기 일
+      try {
+        const r = await b.kill({ session: id, confirm: true }); if (!r.closed) this.byParentKill.delete(id);
+        const cleaned = kj && r.closed && this.lander ? await this.lander.clean(kj).catch((e) => ({ ok: false, why: e.code || e.message })) : null; // 깨끗하고 대상에 들었을 때만 지운다(clean이 다시 본다)
+        if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: kj.worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
+        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}) });
+      }
       catch (e) { this.byParentKill.delete(id); killed.push({ name: x.name, closed: false, error: e.code || e.message }); }
     }
     b.store.addEvent(parent.sessionId, 'branch_kill', { target: t.name, killed, kept });

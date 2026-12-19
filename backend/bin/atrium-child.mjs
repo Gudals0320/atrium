@@ -667,7 +667,7 @@ async function verb(cmd) {
     for (const k of ['replace', 'ttl']) if (k in flags && (flags[k] == null || flags[k] === true)) fail(T('needValue', { k }), 2); // P440
     if (!text.trim() && !(flags.replace != null && flags.now)) fail(T('noText'), 2); // P440: --replace <ID> --steer는 글 없이(대기 글을 지금 턴에)
     if (flags.now && flags.wait) fail(T('steerWait'), 2); // P143
-    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...(flags.replace != null ? { replace: String(flags.replace) } : {}), ...(flags.ttl != null ? { ttl: String(flags.ttl) } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
+    r = await call('prompt', { name, text, wait: !!flags.wait, ...(flags.now ? { now: true } : {}), ...(flags.raw ? { raw: true } : {}), ...(flags.replace != null ? { replace: String(flags.replace) } : {}), ...(flags.ttl != null ? { ttl: String(flags.ttl) } : {}), ...(flags.continue ? { continue: true } : {}), ...laneFlags(), timeoutMs }, flags.wait ? (timeoutMs || 100000) + WAIT_HTTP_EXTRA : 60000);
   } else if (cmd === 'wait') r = await call('turn', { name, timeoutMs }, (timeoutMs || 100000) + WAIT_HTTP_EXTRA);
   else {
     const lines = flags.lines != null ? Number(flags.lines) : null;
@@ -684,6 +684,8 @@ async function verb(cmd) {
   if (cmd === 'read') return printRead(x);
   if (cmd === 'prompt') printDelivery(x);
   if (cmd === 'prompt') printPromptExtra(x); // P440: 바꿈·ttl·앞서 보낸 대기 글
+  if (cmd === 'prompt' && x.keep) say(x.keep.cleared ? T('keepCleared', { name: x.name }) : T('keepSkip.' + x.keep.skip, { name: x.name, prev: x.keep.prev || '' })); // lean-workers: /clear
+  if (cmd === 'prompt' && x.compact) say(T('keepCompact', { name: x.name, k: Math.round(x.compact / 1000) }));
   if (cmd === 'prompt' && x.unit && x.unit.lane) say(laneSaid(x.unit.lane)); // P500
   if (cmd === 'prompt' && x.unit) say(x.unit.kind === 'followup' ? T('followup', { name: x.name, id: x.unit.id }) : T('unitGiven', { id: x.unit.id, name: x.name })); // P180
   if (turn) printTurn(x, turn);
