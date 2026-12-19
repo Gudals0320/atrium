@@ -57,6 +57,8 @@ export function installUnits(Store) {
     openTryOf(sessionId) { return tryRow(this.st('SELECT * FROM unit_tries WHERE session_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1').get(sessionId)); },
     // 열린 시도가 있는 세션들(백엔드가 다시 뜰 때)
     openTries() { return this.st('SELECT * FROM unit_tries WHERE ended_at IS NULL').all().map(tryRow); },
+    // delivery-fu 2: 같은 세션에서 그 시도 바로 앞 시도(늦은 done 가리기)
+    prevTryOf(sessionId, tryId) { return tryRow(this.st('SELECT p.* FROM unit_tries p, unit_tries t WHERE t.id = ? AND p.session_id = ? AND p.id != t.id AND (p.started_at < t.started_at OR (p.started_at = t.started_at AND p.rowid < t.rowid)) ORDER BY p.started_at DESC, p.rowid DESC LIMIT 1').get(tryId, sessionId)); },
     triesOfUnit(unitId) { return this.st('SELECT * FROM unit_tries WHERE unit_id = ? ORDER BY started_at').all(unitId).map(tryRow); },
     // 그 세션에 줄 선 일(열렸지만 시도가 한 번도 없는 일), 먼저 온 것부터
     queuedUnitsOf(sessionId) { return this.st("SELECT u.* FROM work_units u WHERE u.to_session = ? AND u.status = 'open' AND NOT EXISTS (SELECT 1 FROM unit_tries t WHERE t.unit_id = u.id) ORDER BY u.created_at").all(sessionId).map(unitRow); },

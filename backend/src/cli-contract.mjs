@@ -112,7 +112,7 @@ const VERB_SHAPE = [
   { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
   { name: 'models', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
-  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land'] }, // k16: land
+  { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land', 'late'] }, // k16: land. delivery-fu 2: late(앞 일에 붙은 늦은 보고 { next })
   { name: 'item', out: ['item', 'queued'] },
   { name: 'items', out: ['items', 'open'] },
   // P182: 자세한 사용법. P504: lane(레인 관리자 안내)

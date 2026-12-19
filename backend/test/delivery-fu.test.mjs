@@ -15,6 +15,7 @@ import { BriefNotices } from '../src/verbs-notice.mjs';
 import { LaneDrive } from '../src/lane-drive.mjs';
 import { DocWatch } from '../src/doc-watch.mjs';
 import { newRuntime } from '../src/state.mjs';
+import { headerMaybeSeen, LATE_DONE_SENT_MS } from '../src/work-units.mjs';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const tmpDb = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-delfu-')), 'board.db');
@@ -159,4 +160,18 @@ test('3 늦은 확인 목록은 그 세션을 다시 맞춰 보지 않아도 기
       assert.equal(y.q.late.size, 0, '닫힌 세션 것은 지운다');
     } finally { await y.close(); }
   } finally { await x.close(); }
+});
+
+test('2 늦은 done 가르기: 다음 일 머리가 t0에 들어갔을 수 있는가(상수 LATE_DONE_SENT_MS 양쪽)', () => {
+  const t0 = 1_000_000;
+  assert.equal(LATE_DONE_SENT_MS, 60000);
+  assert.equal(headerMaybeSeen({ status: 'queued' }, t0), false, '대기 중: 못 봤다');
+  assert.equal(headerMaybeSeen({ status: 'sending' }, t0), false);
+  assert.equal(headerMaybeSeen({ status: 'cancelled' }, t0), false);
+  assert.equal(headerMaybeSeen({ status: 'sent', sentAt: t0 - LATE_DONE_SENT_MS }, t0), false, '친 지 60초 안: 못 봤다');
+  assert.equal(headerMaybeSeen({ status: 'sent', sentAt: t0 - LATE_DONE_SENT_MS - 1 }, t0), true, '60초 넘음: 애매');
+  assert.equal(headerMaybeSeen({ status: 'confirmed', confirmedAt: t0 - 1, sentAt: t0 - 5 }, t0), true, 't0 전에 확인: 애매');
+  assert.equal(headerMaybeSeen({ status: 'confirmed', confirmedAt: t0 + 10, sentAt: t0 - 5 }, t0), false, 't0 뒤에 확인(착지 판정을 기다리는 사이): t0에는 친 지 얼마 안 됨');
+  assert.equal(headerMaybeSeen({ status: 'unconfirmed' }, t0), true, '확인 못 함으로 끝남: 애매');
+  assert.equal(headerMaybeSeen(null, t0), true, '전달을 모른다: 애매');
 });

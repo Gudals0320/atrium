@@ -28,6 +28,8 @@ export const TEXTS = {
     noAnswer: '(could not read the last answer)',
     reassign: 'To hand it over again, start a new sub worker (atrium child)',
     screenError: ({ error }) => 'Error on screen: ' + error,
+    lateDone: ({ next }) => 'Late report: it came after the board had ended this task\'s try without a report (the worker rested) and handed over the next task ' + next + ', which stays open.',
+    lateMaybe: ({ prev, from }) => 'The task before this one, ' + prev + ' (from @' + from + '), also ended without a report and is still open. This report may belong to it.',
   },
   ko: {
     relation: ({ parent, unitId }) => '관계: 너는 @' + parent + '의 하위 워커다. 아래 일은 @' + parent + '가 맡긴 일 ' + unitId + '이다(지금 일 보기: `atrium item`).',
@@ -52,6 +54,8 @@ export const TEXTS = {
     noAnswer: '(마지막 답을 읽지 못했다)',
     reassign: '다시 맡기려면 새 하위를 띄운다(atrium child)',
     screenError: ({ error }) => '화면의 오류: ' + error,
+    lateDone: ({ next }) => '늦은 보고: 판이 보고 없이 쉼으로 이 일의 시도를 끝내고 다음 일 ' + next + '을 넣은 뒤 왔다. ' + next + '은 열린 채다.',
+    lateMaybe: ({ prev, from }) => '이 일 앞의 일 ' + prev + '(@' + from + '이 맡김)도 보고 없이 끝나 열려 있다. 이 보고가 그 일의 것일 수 있다.',
   },
 };
 // 부르는 쪽이 넘긴 what(열쇠 또는 지금의 한국어 낱말) → 열쇠 | null

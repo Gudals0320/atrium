@@ -484,7 +484,8 @@ async function unitVerb(cmd) {
     say(T('doneMain', { unit: x.unit, result: x.result, how }));
     if (x.land) say(T(x.land === 'landed' ? 'doneLanded' : 'doneLandWait', { p: x.parent })); // k16
     if (x.records) say(T('doneRecords', { n: x.records.files.length, dir: x.records.dir })); // P334
-    if (x.next) say(T('doneNext', { unit: x.next.unit })); else say(T('doneRest'));
+    if (x.late) say(T('doneLate', { unit: x.late.next, next: x.late.next })); // delivery-fu 2: 앞 일에 붙은 늦은 보고(지금 일은 열린 채)
+    else if (x.next) say(T('doneNext', { unit: x.next.unit })); else say(T('doneRest'));
     return;
   }
   if (cmd === 'item') {
