@@ -53,6 +53,10 @@ export function noteLine({ name, bits, focus, lang = 'ko' }) {
   return tl(lang, 'goalHead') + ' ' + name + ' ' + (uniq.length ? uniq.join(', ') : tl(lang, 'changed')) + tl(lang, 'byUser') + tail;
 }
 
+// delivery-fu 1: 실은 몫을 판 DB에 쓰는 꼴(pend Map → [planId, [[열쇠, 글]…]] 목록)과 되읽기
+const rideOut = (r) => ({ sessionId: r.sessionId, pend: [...r.pend].map(([planId, p]) => [planId, [...p.bits]]), ...(r.drive ? { drive: r.drive } : {}) });
+const rideIn = (v) => ({ sessionId: v.sessionId, pend: new Map((v.pend || []).map(([planId, bits]) => [planId, { bits: new Map(bits || []) }])), ...(v.drive ? { drive: v.drive } : {}) });
+
 export class PlanNotes {
   // b: 백엔드(sessions, store, queue, features?, log). opts: { mode?: () => 'next'|'now'|'off', now? }
   constructor(b, { mode = null, now = null, debounceMs = NOW_DEBOUNCE_MS } = {}) {
@@ -60,6 +64,8 @@ export class PlanNotes {
     this.pending = new Map(); // 관리자 세션 ID → Map(planId → { bits: Map(열쇠 → 글) })
     this.timers = new Map(); // 관리자 세션 ID → 곧바로 보내기 타이머
     this.rides = new Map(); // 전달 ID → { sessionId, pend: Map }(실패·취소되면 되돌린다)
+    // delivery-fu 1: 이 관계는 판 DB(deliveries.ride_notes.plan)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽어, 그 전달이 취소·실패하면 줄을 되돌린다
+    try { for (const r of b.store && b.store.activeRideNotes ? b.store.activeRideNotes('plan') : []) this.rides.set(r.deliveryId, rideIn(r.value)); } catch (e) { b.log && b.log('plan note rides load error', e && e.stack); }
     this.wireQueue(b.queue);
   }
   wireQueue(q) {
@@ -139,11 +145,17 @@ export class PlanNotes {
     if (!lines.length) return null;
     return { text: lines.join('\n'), pend: m, lanes: lines.length, ...(dv ? { drive: dv.back } : {}) };
   }
+  // 실은 몫을 적는다(메모리 + 판 DB). backend.mjs 사람 글 앞(human_front)도 이 길
+  keepRide(deliveryId, h, owner) {
+    const r = { sessionId: owner, pend: h.pend, ...(h.drive ? { drive: h.drive } : {}) };
+    this.rides.set(deliveryId, r);
+    try { if (this.b.store && this.b.store.setDeliveryRideNote) this.b.store.setDeliveryRideNote(deliveryId, 'plan', rideOut(r)); } catch (e) { this.b.log && this.b.log('plan note rides save error', e && e.stack); }
+  }
   // 전달에 실어 보냄(attachFront·명령 바 글 앞) → 글 | null
   attach(owner, deliveryId, why = 'ride') {
     const h = this.take(owner);
     if (!h) return null;
-    if (deliveryId) this.rides.set(deliveryId, { sessionId: owner, pend: h.pend, ...(h.drive ? { drive: h.drive } : {}) });
+    if (deliveryId) this.keepRide(deliveryId, h, owner);
     try { this.b.store.addEvent(owner, 'plan_note', { why, deliveryId: deliveryId || null, lanes: h.lanes }); } catch {}
     return h.text;
   }
@@ -152,7 +164,7 @@ export class PlanNotes {
     const h = this.take(owner);
     if (!h || !this.b.queue) return null;
     const d = this.b.queue.enqueue(owner, h.text, { origin: { kind: 'human' } });
-    this.rides.set(d.deliveryId, { sessionId: owner, pend: h.pend, ...(h.drive ? { drive: h.drive } : {}) });
+    this.keepRide(d.deliveryId, h, owner);
     try { this.b.store.addEvent(owner, 'plan_note', { why, deliveryId: d.deliveryId, lanes: h.lanes }); } catch {}
     return { deliveryId: d.deliveryId };
   }

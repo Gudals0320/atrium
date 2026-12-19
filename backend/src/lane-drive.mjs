@@ -125,6 +125,8 @@ export class LaneDrive {
     this.clearSince = new Map(); // 관리자 ID → 막는 조건이 모두 풀린 때(재촉·멈춤 판정 갈래)
     this.clearWake = new Map(); // P504: 관리자 ID → 모인 것 깨우기 갈래의 막는 조건이 풀린 때(자동·--no-wait 카드는 막지 않는다)
     this.rides = new Map(); // 전달 ID → { owner, back: [{ planId, pending }], nudge: [{ planId, sig, at }] }
+    // delivery-fu 1: 판 DB(deliveries.ride_notes.lane)에도 둔다. 다시 뜬 판이 끝나지 않은 깨움을 읽어, 취소·실패하면 되돌린다
+    try { for (const r of this.store() && this.store().activeRideNotes ? this.store().activeRideNotes('lane') : []) this.rides.set(r.deliveryId, r.value); } catch (e) { this.log('lane drive rides load error', e && e.stack); }
     this.startedAt = this.now();
     this.owners = new Map(); // 관리자 ID → 켠 진행 레인 ID들(전달마다 레인 표를 읽지 않게. 뜰 때·레인이 바뀔 때·판정마다 다시 짓는다)
     try { this.reindex(this.store().plans()); } catch {}
@@ -215,6 +217,12 @@ export class LaneDrive {
     const out = [];
     for (const id of ids) { let r = null; try { r = this.store().getPlan(id); } catch {} if (r && !r.deletedAt && r.drive && r.owner === owner && r.status === 'active') out.push(r); }
     return out;
+  }
+
+  // 깨운 전달의 몫을 적는다(메모리 + 판 DB)
+  keepRide(deliveryId, ride) {
+    this.rides.set(deliveryId, ride);
+    try { if (this.store().setDeliveryRideNote) this.store().setDeliveryRideNote(deliveryId, 'lane', ride); } catch (e) { this.log('lane drive rides save error', e && e.stack); }
   }
 
   // ---------- 이벤트(모두 미뤄서 판정) ----------
@@ -432,7 +440,7 @@ export class LaneDrive {
     const d = b.queue.enqueue(owner, text, { origin: { kind: 'board' } });
     const who = '@' + (this.nameOf(owner) || '?');
     const trace = lanes.map((l, i) => ({ planId: want[i].r.planId, summary: l.why === 'progress' ? tl(bl, 'woke', { who, n: l.bits.length }) : tl(bl, 'nudged', { who }) })); // P513: 저장하는 줄이라 판 언어 // P504: 들어간 뒤 바뀜 기록에
-    this.rides.set(d.deliveryId, { owner, back, nudge, counted: true, trace });
+    this.keepRide(d.deliveryId, { owner, back, nudge, counted: true, trace });
     this.setWakes(owner, n0 + 1);
     for (const w of want) this.event(owner, 'lane_wake', { planId: w.r.planId, why: w.why, wakes: n0 + 1, deliveryId: d.deliveryId });
     this.log('lane wake → ' + this.nameOf(owner) + ': ' + want.map((w) => '#' + w.r.no + ' ' + w.why).join(', ') + ' (' + (n0 + 1) + ')');

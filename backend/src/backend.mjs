@@ -452,6 +452,8 @@ export class Backend {
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
     this.queue.stale = (d) => (this.branch && this.branch.units ? this.branch.units.staleDelivery(d) : null); // P369: 끝난 일의 머리 전달은 보내지 않는다
     if (this.decisions) this.decisions.wireQueue(this.queue); // P295: 붙잡은 사용자 몫 답을 다음 전달 앞에 싣는다(Branch가 대기열보다 먼저 만들어진다)
+    // delivery-fu 1: 레인 알림·동사 알림·레인 깨우기·문서 시작 알림도 대기열을 만들자마자 잇는다. 다시 뜬 판이 판 DB에서 읽은 실은 몫은 처음 실을 때까지 기다리지 않고 취소·실패를 받아야 한다
+    for (const m of [this.planNotes, this.briefNotices, this.laneDrive, this.docs]) if (m && typeof m.wireQueue === 'function') m.wireQueue(this.queue);
     this.queueNotice = new QueueNotice(this).wire(this.queue); // P440
     this.queue.on('draft', (r) => {
       this.store.addEvent(r.sessionId, 'delivery_draft', r);
@@ -2515,7 +2517,7 @@ export class Backend {
       const pn = !p.steer && this.planNotes ? this.planNotes.take(s.sessionId) : null; // P306: 모인 목표 레인 알림도 사람의 글 앞에
       if (pn) body = `${pn.text}\n\n${body}`;
       const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), origin: { kind: 'human' } });
-      if (pn) { this.planNotes.rides.set(d.deliveryId, { sessionId: s.sessionId, pend: pn.pend, ...(pn.drive ? { drive: pn.drive } : {}) }); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
+      if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
       if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s);
       try { if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다

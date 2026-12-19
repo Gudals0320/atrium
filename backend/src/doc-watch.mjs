@@ -61,6 +61,8 @@ export class DocWatch {
     this.ensured = new Set(); // .atrium/을 본 뿌리
     this.startPending = new Map(); // P346: 세션 ID → { root, line } 다음 전달 앞에 붙일 문서 시작 알림
     this.startRides = new Map(); // P346: 전달 ID → { sessionId, root, line }
+    // delivery-fu 1: 판 DB(deliveries.ride_notes.doc)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽는다
+    try { for (const r of b.store && b.store.activeRideNotes ? b.store.activeRideNotes('doc') : []) this.startRides.set(r.deliveryId, r.value); } catch (e) { b.log && b.log('doc start rides load error', e && e.stack); }
     this.wireQueue(b.queue); // 대기열이 먼저 있는 판(시험). 판은 Branch를 대기열보다 먼저 만들어 여기서는 b.queue가 없다(P411: 처음 실을 때 잇는다)
   }
   wireQueue(q) {
@@ -221,7 +223,7 @@ export class DocWatch {
     if (!p) return null;
     this.startPending.delete(sessionId);
     if (!needsDocStart(p.root)) return null; // 그새 문서가 생겼거나 꺼졌다
-    if (deliveryId) this.startRides.set(deliveryId, { sessionId, ...p });
+    if (deliveryId) { const r = { sessionId, ...p }; this.startRides.set(deliveryId, r); try { if (this.store().setDeliveryRideNote) this.store().setDeliveryRideNote(deliveryId, 'doc', r); } catch (e) { this.b.log && this.b.log('doc start rides save error', e && e.stack); } }
     try { this.store().addEvent(sessionId, 'doc_start_sent', { deliveryId }); } catch {}
     return p.line;
   }

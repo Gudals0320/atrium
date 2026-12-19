@@ -289,7 +289,7 @@ test('P450 done ok: 원격에 커밋 안 한 변경이 있어도 착지 판정�
     const calls = { plan: 0 }; let got = null;
     const unit = { id: 'u1', from: 'p', to: 'c', origin: null };
     const fake = {
-      doneCheck: () => ({ result: 'ok', tr: { unitId: 'u1' } }), saveRecords: () => null, store: () => ({ getUnit: () => unit }), langOfId: () => 'en',
+      doneCheck: () => ({ result: 'ok', tr: { unitId: 'u1' } }), lateDoneOf: () => null /* delivery-fu 2: 늦은 done 가리기(여기선 없음) */, saveRecords: () => null, store: () => ({ getUnit: () => unit }), langOfId: () => 'en',
       b: { log() {}, lander: { doneCheck: async () => { calls.plan++; return { state: 'wait', landWait: { why: 'remote' }, lines: [], canon: null }; } },
         remoteWt: { isRemoteWt: () => true, land: async () => land, landingOf: () => ({ remote: { dirty: land.dirty, childName: 'c', machine: 'box', path: 'box:~/w' } }), dirtyNote: (m) => (m.dirty > 0 ? 'NOTE ' + m.dirty : null) } },
       done: (caller, o, x) => { got = x; return x; },

@@ -17,6 +17,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { SdkHost } from '../src/sdk-session.mjs';
 import { isBoardNotice } from '../src/text.mjs';
+import { LATE_DONE_SENT_MS } from '../src/work-units.mjs';
 import { until } from './wait.mjs'; // P405: 공통 상한(부하에 견디는 기다림)
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'p363-fake-claude.mjs');
@@ -336,5 +337,117 @@ test('B06 기다리는 사이 판이 시도를 끝내고 다음 일을 넣었으
     assert.equal(st.openTryOf(w.sessionId).unitId, go.unit.id);
     assert.ok(triesOf(b, go.unit.id).every((t) => t.done_text == null));
     assert.equal(triesOf(b, first.unit.id).find((t) => t.done_text).done_text, 'A answer');
+  } finally { await x.stop(); }
+});
+
+// delivery-fu 2(사람 결정 2026-12-19): 판이 보고 없이 쉼으로 앞 시도를 끝내고 다음 일을 넣은 *뒤에* 온 done(겹침 아님)은
+//   다음 일 머리가 t0에 워커에 들어갔는지로 가른다. 못 봤으면 앞 일에 늦은 보고로 붙고(부모에게 한 줄), 봤으면(애매) 지금처럼 다음 일을 닫고 그 부모에게 한 줄
+const endTry = (x, w) => { const st = x.U().store(); const tr = st.openTryOf(w.sessionId); st.updateTry(tr.id, { stopReason: 'idle_no_done', endedAt: Date.now() }); x.U().pump(w.sessionId); return tr; }; // onSession의 길
+const headOf = (x, uid) => { const st = x.U().store(); const tr = st.triesOfUnit(uid)[0]; return tr && (x.b.queue.items.get(tr.deliveryId) || st.getDelivery(tr.deliveryId)); };
+const noticeTo = (x, s, uid) => x.toS(s).filter((d) => d.text.includes('일 ' + uid + '(') && /을 닫았다: /.test(d.text)).map((d) => d.text); // done 알림만(멈춤 알림 빼고)
+
+test('delivery-fu 2 다음 일 머리가 아직 대기 중일 때 온 done은 앞 일에 늦은 보고로 붙는다: 다음 일은 열린 채 들어간다', async () => {
+  const x = await board();
+  const { b, U, busy, rest } = x;
+  try {
+    const w = x.add('w');
+    const { H, L, first, go } = await heldSetup(x, w);
+    busy(w); endTry(x, w); // 일하는 중이라 다음 일 머리는 대기
+    assert.equal(headOf(x, go.unit.id).status, 'queued');
+    const out = await U().doneVerb(w, { result: 'ok', text: 'A answer' });
+    const st = U().store();
+    assert.equal(out.unit, first.unit.id, '앞 일을 닫는다');
+    assert.deepEqual(out.late, { next: go.unit.id });
+    assert.equal(st.getUnit(first.unit.id).status, 'done');
+    assert.equal(st.getUnit(go.unit.id).status, 'open', '다음 일은 열린 채');
+    assert.equal(st.openTryOf(w.sessionId).unitId, go.unit.id);
+    await until(() => noticeTo(x, H, first.unit.id).length === 1);
+    assert.match(noticeTo(x, H, first.unit.id)[0], /늦은 보고/, '앞 일 부모에게 한 줄');
+    assert.match(noticeTo(x, H, first.unit.id)[0], /A answer/);
+    rest(w);
+    await until(() => gotUnit(w, go.unit.id) === 1); // 다음 일 머리는 취소되지 않고 들어간다
+    assert.equal(noticeTo(x, L, go.unit.id).length, 0, '다음 일 부모는 받지 않는다');
+  } finally { await x.stop(); }
+});
+
+test('delivery-fu 2 다음 일 머리가 들어간 뒤 온 done은 애매: 지금처럼 다음 일을 닫고 그 부모에게 앞 일 한 줄', async () => {
+  const x = await board();
+  const { U, busy, rest } = x;
+  try {
+    const w = x.add('w');
+    const { L, first, go } = await heldSetup(x, w);
+    busy(w); rest(w); // 판이 앞 시도를 끝내고 다음 일을 넣는다(들어가 확인된다)
+    await until(() => gotUnit(w, go.unit.id) === 1 && headOf(x, go.unit.id).status === 'confirmed');
+    const out = await U().doneVerb(w, { result: 'ok', text: 'B answer' });
+    const st = U().store();
+    assert.equal(out.unit, go.unit.id);
+    assert.equal(out.late, undefined);
+    assert.equal(st.getUnit(first.unit.id).status, 'open', '앞 일은 열린 채');
+    await until(() => noticeTo(x, L, go.unit.id).length === 1);
+    assert.match(noticeTo(x, L, go.unit.id)[0], new RegExp('앞의 일 ' + first.unit.id));
+  } finally { await x.stop(); }
+});
+
+test('delivery-fu 2 hook 없는 종류: 쳤지만 확인 전인 머리는 친 지 LATE_DONE_SENT_MS 안이면 늦은 보고, 넘으면 애매', async () => {
+  for (const old of [false, true]) {
+    const x = await board();
+    const { b, U } = x;
+    try {
+      const w = x.add('w', { kind: 'codex', hooked: false });
+      const { H, L, first, go } = await heldSetup(x, w);
+      w.agent = (text) => { w.texts.push(text); }; // 받기만 하고 working을 내지 않는다(확인 전 sent로 남는다)
+      endTry(x, w);
+      await until(() => headOf(x, go.unit.id).status === 'sent');
+      const d = headOf(x, go.unit.id);
+      if (old) d.sentAt = Date.now() - LATE_DONE_SENT_MS - 1000;
+      const out = await U().doneVerb(w, { result: 'ok', text: 'A answer' });
+      const st = U().store();
+      if (!old) {
+        assert.equal(out.unit, first.unit.id, '친 지 얼마 안 됨: 앞 일');
+        assert.equal(st.getUnit(go.unit.id).status, 'open');
+        await until(() => noticeTo(x, H, first.unit.id).length === 1);
+        assert.match(noticeTo(x, H, first.unit.id)[0], /늦은 보고/);
+      } else {
+        assert.equal(out.unit, go.unit.id, '오래전에 침: 애매(지금 일)');
+        assert.equal(st.getUnit(first.unit.id).status, 'open');
+        await until(() => noticeTo(x, L, go.unit.id).length === 1);
+        assert.match(noticeTo(x, L, go.unit.id)[0], new RegExp('앞의 일 ' + first.unit.id));
+      }
+    } finally { await x.stop(); }
+  }
+});
+
+test('delivery-fu 2 --keep 워커가 일을 연달아 받을 때(/clear를 먼저 넣음): /clear가 들어가도 다음 일 머리를 못 봤으면 앞 일, 머리까지 들어갔으면 애매', async () => {
+  for (const seen of [false, true]) {
+    const x = await board();
+    const { b, U, busy, rest } = x;
+    try {
+      const w = x.add('w');
+      const { H, L, first, go } = await heldSetup(x, w);
+      busy(w); endTry(x, w);
+      const clr = b.queue.enqueue(w.sessionId, '/clear', { raw: true, origin: { kind: 'board' } });
+      b.queue.sendNow(clr.deliveryId); // /clear가 다음 일 머리보다 먼저
+      b.queue._set(b.queue.items.get(clr.deliveryId), 'confirmed', null, { confirmedAt: Date.now() }); // 들어갔다
+      if (seen) { rest(w); await until(() => gotUnit(w, go.unit.id) === 1 && headOf(x, go.unit.id).status === 'confirmed'); }
+      else assert.equal(headOf(x, go.unit.id).status, 'queued');
+      const out = await U().doneVerb(w, { result: 'ok', text: 'answer' });
+      assert.equal(out.unit, seen ? go.unit.id : first.unit.id);
+      assert.equal(U().store().getUnit(seen ? first.unit.id : go.unit.id).status, 'open');
+      if (!seen) assert.deepEqual(out.late, { next: go.unit.id });
+    } finally { await x.stop(); }
+  }
+});
+
+test('delivery-fu 2 판이 끝낸 앞 시도가 없으면(보통 done) 지금 시도를 닫고 줄을 붙이지 않는다', async () => {
+  const x = await board();
+  const { U } = x;
+  try {
+    const w = x.add('w');
+    const { H, first } = await heldSetup(x, w);
+    const out = await U().doneVerb(w, { result: 'ok', text: 'plain' });
+    assert.equal(out.unit, first.unit.id);
+    assert.equal(out.late, undefined);
+    await until(() => noticeTo(x, H, first.unit.id).length === 1);
+    assert.doesNotMatch(noticeTo(x, H, first.unit.id)[0], /늦은 보고|앞의 일/);
   } finally { await x.stop(); }
 });

@@ -348,7 +348,7 @@ export class DeliveryQueue extends EventEmitter {
     if (now - d.refusedSince < this._stuckMs()) return null;
     return { deliveryId: d.deliveryId, reason: d.reason, code: d.refusedCode || null, attempts: d.attempts || 0, since: d.refusedSince, retryAt: d.retryAt || null };
   }
-  cancelSession(sessionId, reason) { this.cmdSeen.delete(sessionId); for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); } // fix-delivery B19: 닫힌 세션의 늦은 hook 기다림도 지운다
+  cancelSession(sessionId, reason) { this.cmdSeen.delete(sessionId); this.late.delete(sessionId); for (const d of this.items.values()) if (d.sessionId === sessionId && d.status === 'queued') this._set(d, 'cancelled', reason); } // fix-delivery B19: 닫힌 세션의 늦은 hook 기다림도 지운다. delivery-fu 3: 늦은 확인 목록도
   pending(sessionId) { let n = 0; for (const d of this.items.values()) if (d.sessionId === sessionId) n++; return n; }
   list(sessionId) { return [...this.items.values()].filter((d) => !sessionId || d.sessionId === sessionId).sort((a, b) => order(a) - order(b)); }
   // P441: 받는 세션이 그 글을 보낸 세션을 atrium wait·prompt --wait로 기다리는 중이라 기다림의 답으로 가져간다(agent-verbs takeWaitReply).
@@ -580,6 +580,7 @@ export class DeliveryQueue extends EventEmitter {
     this._expire(now); // P440
     if (this.recordSeen) this._recordTick(now); // P417
     for (const [sid, c] of this.cmdSeen) if (!(c.until > now)) this.cmdSeen.delete(sid); // fix-delivery B19: 기한이 지난 늦은 hook 기다림(맞춰 보지도 않는다)을 지운다
+    for (const [sid, list] of this.late) { const live = list.filter((x) => x.lateUntil > now && x.status === 'unconfirmed'); if (live.length !== list.length) { if (live.length) this.late.set(sid, live); else this.late.delete(sid); } } // delivery-fu 3: 그 세션을 다시 맞춰 보지 않아도 기한 지난 늦은 확인을 지운다
     const sessions = new Set([...this.items.values()].map((d) => d.sessionId));
     for (const sid of sessions) {
       const d = this._head(sid);

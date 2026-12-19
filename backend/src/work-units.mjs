@@ -32,6 +32,20 @@ export const agentExited = (exit) => !!exit && exit.kind === 'other' && !exit.re
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
 const newId = (p, n = 3) => p + crypto.randomBytes(n).toString('hex');
 export const DONE_RESULTS = ['ok', 'failed'];
+// delivery-fu 2(사람 결정 2026-12-19): 늦은 done 가리기. 판이 보고 없이 쉼으로 앞 시도를 끝내고 다음 일을 넣은 뒤 온 done은
+//   그 다음 일의 머리 전달이 done이 온 때(t0) 워커에 들어갔는지로 가른다(일 ID를 못 싣는 하네스도 되게 시각·시도 순서만 본다).
+//   쳤지만 확인 전(sent)이면 친 지 이만큼 안에 온 done만 앞 일의 것으로 본다(워커가 다음 일을 읽고 그 안에 끝낼 수 없다). 넘으면 애매(지금처럼 닫고 알림)
+export const LATE_DONE_SENT_MS = 60000;
+// 그 머리 전달을 워커가 t0에 봤을 수 있는가(true = 애매, false = 못 봤다). 전달이 없으면 모른다(애매)
+export function headerMaybeSeen(d, t0, sentMs = LATE_DONE_SENT_MS) {
+  if (!d) return true;
+  if (d.status === 'unconfirmed') return true;
+  if (d.status === 'confirmed' && !(d.confirmedAt > t0)) return true;
+  if (d.status === 'queued' || d.status === 'sending' || d.status === 'cancelled' || d.status === 'failed') return false;
+  // sent, 또는 t0 뒤에 확인된 것(t0에는 쳤거나 아직 대기): 친 지 sentMs 안이면 못 봤다
+  if (!d.sentAt || d.sentAt > t0) return false;
+  return t0 - d.sentAt > sentMs;
+}
 // 알림에 보이는 일 이름. P267: 옛 합치기 일(걷은 병합 봇의 기록)은 첫 줄("합치기: @하위 (브랜치 → 합칠 브랜치)")만
 export const unitTitle = (u) => (u && (u.origin === 'merge' || u.origin === 'merge_request') ? String(u.spec || '').split('\n')[0] : u ? u.spec : ''); // P321: 병합 맡기기 일도 첫 줄
 const DONE_TEXT_MAX = 100000;
@@ -346,14 +360,30 @@ export class WorkUnits {
     return doneNotice({ child: this.nameOf(unit.to), unitId: unit.id, result, text, spec: unitTitle(unit), extra: [...extra, ...more, ...this.laneLines(unit, result, parent)], lang: this.langOf(parent) }); // P500: 레인 줄. P513: 맡긴 세션의 언어
   }
   // 명령(/branch/done)의 길. k16: ok면 먼저 착지를 본다(land.mjs doneCheck). 브랜치 워커가 착지 전이면 거절(not_landed)
+  // delivery-fu 2: done이 온 때(t0) 열린 시도 tr 앞에, 판이 보고 없이 쉼으로 끝낸 시도(결과 없음, 끝남, 일은 열린 채)가 있는가.
+  //   → null | { kind: 'late'(앞 일의 보고: 다음 일 머리를 워커가 못 봤다) | 'maybe'(애매: 지금 시도를 닫고 알린다), prev, prevUnit, tr }
+  lateDoneOf(caller, tr, t0 = Date.now()) {
+    const st = this.store();
+    const prev = st.prevTryOf ? st.prevTryOf(caller.sessionId, tr.id) : null;
+    if (!prev || prev.result != null || prev.endedAt == null || prev.unitId === tr.unitId) return null;
+    const pu = st.getUnit(prev.unitId);
+    if (!pu || pu.status !== 'open') return null;
+    const q = this.b.queue;
+    const d = tr.deliveryId ? ((q && q.items && q.items.get(tr.deliveryId)) || (st.getDelivery ? st.getDelivery(tr.deliveryId) : null)) : null;
+    return { kind: headerMaybeSeen(d, t0, this.lateDoneSentMs ?? LATE_DONE_SENT_MS) ? 'maybe' : 'late', prev, prevUnit: pu, tr };
+  }
   async doneVerb(caller, o = {}) {
     let records = null, remoteNote = null, selfLand = null, note = null;
+    const t0 = Date.now();
+    const first = this.doneCheck(caller, o);
+    const late = o.fallback ? null : this.lateDoneOf(caller, first.tr, t0); // 판의 마지막 답 닫기는 그 시도의 턴을 닫는다(가리지 않는다)
+    const target = late && late.kind === 'late' ? late.prev : first.tr; // 늦은 보고면 앞 시도를 닫는다(기록·착지도 그 일로)
     { // P334: --record 파일을 검사해 주 체크아웃의 .atrium/records/로 복사한다(일을 닫기 전에. 거절이면 닫지 않는다)
-      const { tr } = this.doneCheck(caller, o);
       const paths = Array.isArray(o.records) ? o.records : o.records != null ? [o.records] : [];
-      if (paths.length) records = this.saveRecords(caller, this.store().getUnit(tr.unitId), paths);
+      if (paths.length) records = this.saveRecords(caller, this.store().getUnit(target.unitId), paths);
     }
-    const { result, tr } = this.doneCheck(caller, o);
+    const { result } = this.doneCheck(caller, o);
+    const tr = target;
     const unit = this.store().getUnit(tr.unitId);
     const tryId = tr.id; // fix-delivery B06: 아래 착지 판정을 기다리는 동안 같은 done이 겹쳐 이 시도를 닫고 다음 일을 열 수 있다. 처음 본 시도만 닫는다(done의 expectTry)
     if (result === 'ok' && unit && this.b.lander) {
@@ -367,7 +397,7 @@ export class WorkUnits {
         else selfLand = sl;
       }
     }
-    return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId });
+    return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId, late });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
   recordPlaces(s) {
@@ -402,7 +432,7 @@ export class WorkUnits {
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
-  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null, expectTry = null } = {}) {
+  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null, expectTry = null, late = null } = {}) {
     const b = this.b; const st = this.store();
     let { result, text, tr } = this.doneCheck(caller, o);
     // fix-delivery B06: 처음 검사(doneVerb)에서 본 시도가 착지 판정을 기다리는 동안 바뀌었다. 워커가 답한 적 없는 다음 일을 닫지 않는다:
@@ -424,7 +454,13 @@ export class WorkUnits {
     const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어
     if (records) { if (!this.recCache) this.recCache = new Map(); this.recCache.set(caller.sessionId, recordBrief(unit.id, records)); }
     const parent = b.sessions.get(unit.from) || null;
-    const landLines = selfLand ? selfLand.lines || [] : []; // k16: 착지함·착지 대기 줄(받는 부모의 언어)
+    // delivery-fu 2: 늦은 보고(앞 일을 닫았다: 다음 일은 열린 채) 또는 애매(지금 일을 닫았다: 앞 일도 열려 있다)를 받는 부모에게 한 줄
+    const isLate = !!late && late.kind === 'late' && tr.id === late.prev.id;
+    const isMaybe = !!late && late.kind === 'maybe' && tr.id === late.tr.id && (st.getUnit(late.prevUnit.id) || {}).status === 'open';
+    const lateOut = isLate ? { next: late.tr.unitId } : null;
+    const lateLines = !parent ? [] : isLate ? [tw(this.langOf(parent), 'lateDone', { next: late.tr.unitId })] : isMaybe ? [tw(this.langOf(parent), 'lateMaybe', { prev: late.prevUnit.id, from: this.nameOf(late.prevUnit.from) })] : [];
+    if (isLate || isMaybe) st.addEvent(caller.sessionId, 'unit_done_late', { kind: late.kind, unitId: unit.id, tryId: tr.id, other: late.kind === 'late' ? late.tr.unitId : late.prevUnit.id });
+    const landLines = [...lateLines, ...(selfLand ? selfLand.lines || [] : [])]; // k16: 착지함·착지 대기 줄(받는 부모의 언어). delivery-fu 2: 늦은 보고 줄이 맨 앞
     const canonL = this.canonLines(canon, result, parent);
     const val = { result, text, ...(landLines.length ? { extra: landLines } : {}), ...(recLines.length ? { records: recLines } : {}), ...(canonL.length ? { canon: canonL } : {}) }; // k17(M3e)
     let claimedBy, noticeDeliveryId = null;
@@ -449,7 +485,7 @@ export class WorkUnits {
     if (this.branch && this.branch.news) this.branch.news.onDone(caller, unit, result, text); // P204: 동료 소식에 done 한 줄
     this.laneTouch(unit.id); // P500: 보고됨·병합됨(착지)·실패
     const next = this.pump(caller.sessionId);
-    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, queued: st.queuedUnitsOf(caller.sessionId).length, ...(records ? { records: { dir: records.dir, files: records.files } } : {}), ...(selfLand ? { land: selfLand.state } : {}) };
+    return { unit: unit.id, result, parent: this.nameOf(unit.from), parentOpen: !!parent, claimedBy, next: next ? { unit: next.tryRow.unitId } : null, ...(lateOut ? { late: lateOut } : {}), queued: st.queuedUnitsOf(caller.sessionId).length, ...(records ? { records: { dir: records.dir, files: records.files } } : {}), ...(selfLand ? { land: selfLand.state } : {}) };
   }
 
   // ---------- atrium item | items ----------
