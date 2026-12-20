@@ -9,7 +9,8 @@ import { TEXTS } from './texts/card.mjs';
 const t = makeT(TEXTS, 'card');
 export const CARD_MAX = 1200;
 export const CARD_LIST = 6;
-const DEFAULT_ROLES = new Set(['워커', 'worker', '동료', 'peer']); // 상위 줄이 이미 말하는 관계(역할 줄에 다시 쓰지 않는다) // 하위·동료·역할·맡긴 일 목록의 처음 길이
+const DEFAULT_ROLES = new Set(['worker', 'peer']); // 상위 줄이 이미 말하는 관계(역할 줄에 다시 쓰지 않는다). 영어 역할 낱말로 견준다(저장된 한국어 낱말은 en roleName이 바꾼다)
+const isDefaultRole = (role) => DEFAULT_ROLES.has(t('en', 'roleName', { role })); // 하위·동료·역할·맡긴 일 목록의 처음 길이
 export const cardFallback = (lang) => t(lang, 'fallback');
 
 const firstLine = (s, n = 80) => { const l = String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || ''; return l.length > n ? l.slice(0, n - 1) + '…' : l; };
@@ -45,7 +46,7 @@ export function renderCard(d, lang, source = 'clear', max = CARD_MAX) {
   const list = (xs, n, f) => xs.slice(0, n).map(f).join(', ') + (xs.length > n ? T('more', { n: xs.length - n }) : '');
   const build = (n) => {
     const L = [T('head', { source }), T('me', d.me)];
-    const asRole = !!(d.parent && d.parent.role && !DEFAULT_ROLES.has(d.parent.role)); // 상위가 워커가 아닌 역할로 잡았다
+    const asRole = !!(d.parent && d.parent.role && !isDefaultRole(d.parent.role)); // 상위가 워커가 아닌 역할로 잡았다
     if (d.parent) L.push(d.parent.closed ? T('parentClosed', d.parent) : T(asRole ? 'parentAs' : 'parent', d.parent));
     else L.push(T('noParent') + (d.lead ? T('lead') : ''));
     // 역할: 상위가 기본 워커가 아닌 역할로 너를 잡았으면(예: moderator) 그 역할도 앞에 둔다(사람이 head·moderator로 꾸린 판)
