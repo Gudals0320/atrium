@@ -180,14 +180,16 @@ function arm(s, sec, prompt = 'reply WOKE-C2') { const now = Date.now(); applyHo
 test('P398 옮겨 싣기: 먼 깨우기(25분) → /exit → 창의 줄과 맞춤 → 판 예약 1개 → 1번으로 끝냄. 빈 입력 칸 Esc 없음(불변식 2)', async () => {
   const x = fakeBoard({ dlg: dialog(['scheduled task · wakes in 25m · reply WOKE-C2']) });
   try {
+    const t0 = Date.now(); // 시각 비교는 tick 앞뒤로 묶는다(부하로 tick이 몇 초 걸려도 흔들리지 않게)
     arm(x.s, 1500);
     await x.sl.tick();
+    const t1 = Date.now();
     assert.equal(deriveState(x.s.rt).state, 'sleeping');
     assert.equal(exits(x.calls), 1); assert.equal(keys(x.calls, 'esc'), 0, 'Esc를 보내지 않는다');
     assert.equal(keys(x.calls, 'enter'), 2, '/exit의 Enter와 1번의 Enter');
     const a = x.active();
     assert.equal(a.length, 1); assert.equal(a[0].source, 'carried'); assert.equal(a[0].origin.tool, 'ScheduleWakeup');
-    assert.ok(Math.abs(a[0].dueAt - (Date.now() + 1500000)) < 5000);
+    assert.ok(a[0].dueAt >= t0 + 1500000 - 5000 && a[0].dueAt <= t1 + 1500000 + 5000, `dueAt ${a[0].dueAt - t0}ms after arm`);
     assert.deepEqual(x.s.rt.sleep.carried, [a[0].id]);
     assert.equal(x.s.rt.schedLast.why, 'carried', '다시 뜰 때 두 번 걸지 않게');
     assert.ok(x.events.some((e) => e.kind === 'sched_carried' && e.data.n === 1));
