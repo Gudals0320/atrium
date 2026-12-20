@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { parseRevParse } from './git.mjs'; // P413: 링크 워크트리의 주 저장소
 import { briefText } from './texts/brief.mjs'; // P418: 판 안내문·일 기록 한 줄·플러그인 설명은 언어별 사전(texts/brief.mjs). 안에 드는 규칙(P204 동료, P360 되살리기, P364·P368 know, P396 예약)도 거기서 잇는다
 import { langOf } from './lang.mjs';
+import { cardFallback } from './session-card.mjs'; // clear-card: 판이 답하지 않을 때 찍을 한 줄
 
 // http hook으로 받을 이벤트. SessionStart는 http hook을 부르지 않으므로 넣지 않는다(E2 2.5).
 export const HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied', 'Notification', 'Stop', 'StopFailure', 'SubagentStop', 'SessionEnd', 'PreCompact', 'PostCompact']; // P173: 압축 시작·끝(턴이 아니다)
@@ -17,8 +18,9 @@ export const slash = (p) => path.resolve(p).split(path.sep).join('/');
 // P189·P241: amp는 세션 설정에 더할 칸: { deny: [규칙], hooks: { <이벤트>: { timeout, onFailure? } }, permissions }(옛 rig 역할이 썼다. P269에 rig를 걷어 판은 넘기지 않는다).
 //   deny는 permissions.deny로, hooks는 그 이벤트의 hook 시간 제한으로 들어간다. 없으면 지금과 같다
 // P211: statusLine은 판의 상태 줄 명령(usage.mjs claudeStatusLine: 사용량을 판에 알리고 사용자 상태 줄을 이어 부른다). 없으면 넣지 않는다
-// P443: compactNotice { node, file }면 압축 뒤 SessionStart(matcher compact) command hook이 그 파일 글을 한 번 대화에 넣는다(compactHook). 없으면 넣지 않는다
-export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutSec = 2, env = null, allow = [], settings: more = null, amp = null, statusLine = null, compactNotice = null }) {
+// P443: compactNotice { node, script }면 압축 뒤 SessionStart(matcher compact) command hook이 그 파일 글을 한 번 대화에 넣는다(compactHook). 없으면 넣지 않는다
+// clear-card: sessionCard { node, script }면 /clear·압축 뒤 SessionStart(matcher clear|compact) hook이 신원 카드를 넣는다(cardHook, compactNotice보다 먼저)
+export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutSec = 2, env = null, allow = [], settings: more = null, amp = null, statusLine = null, compactNotice = null, sessionCard = null }) {
   const hook = { type: 'http', url: hookUrl, timeout: timeoutSec, headers: { Authorization: `Bearer ${token}`, 'X-MT-Session': sessionId } };
   const hookOf = (e) => { const a = amp && amp.hooks && amp.hooks[e]; return a ? { ...hook, timeout: a.timeout, ...(a.onFailure ? { onFailure: a.onFailure } : {}) } : hook; };
   const settings = { ...(more || {}), hooks: Object.fromEntries(HOOK_EVENTS.map((e) => [e, [{ hooks: [hookOf(e)] }]])) };
@@ -27,7 +29,7 @@ export function writeSessionSettings({ file, hookUrl, token, sessionId, timeoutS
   if (amp && amp.deny && amp.deny.length) settings.permissions = { ...(settings.permissions || {}), deny: [...amp.deny] };
   if (amp && amp.permissions && Object.keys(amp.permissions).length) settings.permissions = { ...(settings.permissions || {}), ...amp.permissions };  if (env && Object.keys(env).length) settings.env = env;
   if (statusLine) settings.statusLine = statusLine;
-  const ch = compactHook(compactNotice);
+  const ch = cardHook(sessionCard) || compactHook(compactNotice);
   if (ch) settings.hooks.SessionStart = [ch];
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(settings, null, 2));
@@ -42,6 +44,30 @@ export function compactHook(o) {
   if (!o || !o.node || !o.script) return null;
   const command = `"${slash(o.node)}" "${slash(o.script)}"`;
   return { matcher: 'compact', hooks: [{ type: 'command', command, timeout: 5 }] };
+}
+
+// clear-card: 신원 카드 hook(SessionStart, matcher clear|compact). 판 node로 판 플러그인 폴더의 session-card.mjs를 부른다. 그 스크립트가 판에 카드를 묻고
+//   압축이면 옆 compact-notice.md를 뒤에 붙인다. 판이 답하지 않으면 옆 session-card-fallback.md 한 줄(실패로 막지 않는다). resume·startup은 matcher에 없다
+export const CARD_MATCHER = 'clear|compact';
+export function cardHook(o) {
+  if (!o || !o.node || !o.script) return null;
+  return { matcher: CARD_MATCHER, hooks: [{ type: 'command', command: `"${slash(o.node)}" "${slash(o.script)}"`, timeout: 5 }] };
+}
+// clear-card: 판의 SessionStart hook인가(판 플러그인 폴더의 compact-notice.mjs 또는 session-card.mjs를 부르는 command)
+const BOARD_START_SCRIPT = /[\\/](compact-notice|session-card)\.mjs"?\s*$/;
+const isBoardStart = (m) => !!m && Array.isArray(m.hooks) && m.hooks.some((h) => h && h.type === 'command' && BOARD_START_SCRIPT.test(String(h.command || '')));
+// clear-card: 옛 설정 파일의 판 SessionStart hook(P443 compact만, 또는 다른 node·폴더를 가리키는 카드 hook)을 지금 카드 hook으로 바꾼다. 없으면 더한다.
+//   순수 함수(j를 그대로 고친다) → 바꿨는가. 사용자가 넣은 SessionStart hook은 그대로 둔다. card가 없거나 판 hook 파일이 아니면 손대지 않는다
+export function upgradeCardHook(j, card) {
+  const want = cardHook(card);
+  if (!want || !j || typeof j !== 'object' || !j.hooks || typeof j.hooks !== 'object' || Array.isArray(j.hooks)) return false;
+  const httpBoard = Object.values(j.hooks).some((gs) => Array.isArray(gs) && gs.some((m) => m && Array.isArray(m.hooks) && m.hooks.some((h) => h && h.type === 'http' && h.headers && h.headers['X-MT-Session'])));
+  if (!httpBoard) return false; // 판이 쓴 세션 설정 파일만
+  const groups = Array.isArray(j.hooks.SessionStart) ? j.hooks.SessionStart : [];
+  const board = groups.filter(isBoardStart);
+  if (board.length === 1 && JSON.stringify(board[0]) === JSON.stringify(want)) return false;
+  j.hooks.SessionStart = [...groups.filter((m) => !isBoardStart(m)), want];
+  return true;
 }
 
 // P258: 옛 세션 설정 파일(HOOK_EVENTS가 늘기 전에 쓴 것, 예: P173 전에 띄운 세션에는 PreCompact·PostCompact가 없다)에 빠진 판 hook을 채운다.
@@ -70,10 +96,12 @@ export function fillBoardHooks(j) {
   return added;
 }
 // P258: 세션 설정 파일 하나에 빠진 판 hook을 채운다(바뀐 것이 있을 때만 쓴다) → 더한 이벤트 목록. 파일이 없거나 읽지 못하면 []
-export function fillSessionHooks(file) {
+// clear-card: card { node, script }면 판 SessionStart hook을 지금 카드 hook으로 바꾼다(바꿨으면 목록에 'SessionStart')
+export function fillSessionHooks(file, card = null) {
   if (!file || !fs.existsSync(file)) return [];
   const j = JSON.parse(fs.readFileSync(file, 'utf8'));
   const added = fillBoardHooks(j);
+  if (upgradeCardHook(j, card)) added.push('SessionStart');
   if (added.length) fs.writeFileSync(file, JSON.stringify(j, null, 2));
   return added;
 }
@@ -138,10 +166,16 @@ export function writeBoardPlugin({ dir, skills = {}, bin = {}, lang = 'ko' }) {
   fs.writeFileSync(compactNoticeFile, briefText(lang, 'compactNotice') + '\n');
   const compactNoticeScript = path.join(dir, 'compact-notice.mjs'); // P443: compactHook이 부르는 스크립트(옆 알림 파일을 바이트 그대로 찍는다)
   fs.writeFileSync(compactNoticeScript, COMPACT_NOTICE_SCRIPT);
-  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile), compactNoticeScript: slash(compactNoticeScript) };
+  const sessionCardScript = path.join(dir, 'session-card.mjs'); // clear-card: 신원 카드 hook 스크립트(판에 카드를 묻는다)
+  fs.writeFileSync(sessionCardScript, SESSION_CARD_SCRIPT);
+  fs.writeFileSync(path.join(dir, 'session-card-fallback.md'), cardFallback(lang) + '\n'); // 판이 답하지 않을 때 한 줄(플러그인 언어)
+  return { pluginDir: slash(root), systemPromptFile: slash(promptFile), compactNoticeFile: slash(compactNoticeFile), compactNoticeScript: slash(compactNoticeScript), sessionCardScript: slash(sessionCardScript) };
 }
 // P443: 압축 뒤 알림 스크립트 글. 자기 자리(import.meta.url)의 옆 파일을 읽어 문자 변환 없이 stdout에 쓴다(UTF-8 그대로)
 export const COMPACT_NOTICE_SCRIPT = "import fs from 'node:fs';\nprocess.stdout.write(fs.readFileSync(new URL('./compact-notice.md', import.meta.url)));\n";
+// clear-card: 신원 카드 스크립트 글. stdin(hook 입력)의 source를 읽고 세션 env로 판의 POST /branch/card를 2초 안에 부른다.
+//   받은 카드(없으면 옆 session-card-fallback.md)를 찍고, 압축이면 옆 compact-notice.md를 붙인다. 늘 exit 0(세션 시작을 막지 않는다)
+export const SESSION_CARD_SCRIPT = "import fs from 'node:fs';\nimport http from 'node:http';\nconst here = (f) => new URL('./' + f, import.meta.url);\nconst read = (f) => { try { return fs.readFileSync(here(f), 'utf8'); } catch { return ''; } };\nlet source = '';\ntry { source = String(JSON.parse(fs.readFileSync(0, 'utf8') || '{}').source || ''); } catch {}\nlet done = false;\nconst out = (card) => {\n  if (done) return; done = true;\n  const c = String(card || '').trim() || read('session-card-fallback.md').trim();\n  process.stdout.write(c + '\\n');\n  if (source === 'compact') process.stdout.write(read('compact-notice.md'));\n  process.exitCode = 0;\n};\nconst e = process.env;\nconst port = Number(e.ATRIUM_PORT), sid = e.ATRIUM_SESSION_ID, tok = e.ATRIUM_SESSION_TOKEN;\nif (!port || !sid || !tok) out('');\nelse {\n  setTimeout(() => { out(''); process.exit(0); }, 2500).unref();\n  const data = JSON.stringify({ source });\n  const req = http.request({ host: '127.0.0.1', port, path: '/branch/card', method: 'POST', timeout: 2000, agent: false,\n    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), authorization: 'Bearer ' + tok, 'x-mt-session': sid } }, (res) => {\n    let b = ''; res.setEncoding('utf8'); res.on('data', (d) => (b += d));\n    res.on('end', () => { let t = ''; try { const j = JSON.parse(b); t = j && j.result && j.result.text; } catch {} out(t); });\n  });\n  req.on('timeout', () => req.destroy());\n  req.on('error', () => out(''));\n  req.end(data);\n}\n";
 // P115: Claude Code 밖 하네스에 주는 파일. binDir에 플러그인 bin/과 같은 명령(atrium, mtask)을 두고(그 세션의 PATH 앞에 둔다),
 // dir에 하네스와 상관없는 안내문 파일(harness-system-prompt.md)을 쓴다 → { binDir, promptFile }
 // P184: lib = { '<상대 경로>': 글 }이면 binDir/lib/ 아래에 쓴다(atrium 명령의 코드. 샌드박스 Codex가 판 코드 폴더를 읽지 못해도 되게)

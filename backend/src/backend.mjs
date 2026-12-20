@@ -400,12 +400,12 @@ export class Backend {
     this.branch = attachBranch(this);
     this.childAsks = new ChildAsks(this); // P384: 하위 질문은 부모가 받는다(요약 askRoute, atrium answer)
     Object.assign(this.api.handlers, this.branch.handlers);
-    this.branch.refreshSettings();
     clock.mark('know-usage-branch');
     // P4: 판 플러그인 폴더(판이 띄우는 Claude Code에 --plugin-dir로 넘긴다)
     // P418: 언어마다 한 벌(세션은 띄울 때의 언어 것을 받는다, pluginFor). ko는 옛 자리(<데이터>/plugin/atrium): P418 전에 띄운 세션(모두 한국어)의 이어 가기 명령이 그 경로를 쥐고 있다
     this.plugins = { ko: writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin'), ...this.branch.pluginExtra('ko') }), en: writeBoardPlugin({ dir: path.join(cfg.dataDir, 'plugin', 'en'), ...this.branch.pluginExtra('en') }) };
     this.plugin = this.plugins.ko; // 옛 이름(시험·판 상태 backend.status)
+    this.branch.refreshSettings(); // P8: 이미 띄운 세션의 설정 파일에 env와 승인 규칙을 더한다. clear-card: 플러그인(카드 스크립트 자리)을 쓴 뒤라 옛 압축 hook도 카드 hook으로 바꾼다
     // P115: Claude Code 밖 하네스에 주는 것: 데이터 폴더 bin/의 atrium(그 세션의 PATH 앞)과 하네스와 상관없는 안내문 파일
     // P184: 하네스의 atrium은 데이터 폴더 bin/lib/에 둔 코드를 부른다(샌드박스 Codex가 판 코드 폴더를 읽지 못해도 데이터 폴더만 읽히면 된다)
     const hbin = path.join(cfg.dataDir, 'bin');
@@ -1511,8 +1511,9 @@ export class Backend {
   //   launch(기본 true)는 곧 띄운다는 뜻이다(이어 가기 명령만 다시 만들 때는 false)
   launchOf(s, { launch = true } = {}) {
     // P258: 깨우기·다시 시작·되살리기 전에 옛 설정 파일의 빠진 판 hook(P173 PreCompact·PostCompact 등)을 채운다. 새로 뜬 Claude Code가 읽는다
+    // clear-card: 같은 때 옛 압축 hook(P443)을 신원 카드 hook으로 바꾼다(SDK 세션은 그대로)
     if (launch && this.hooked(s) && (s.kind || 'claude') === 'claude' && s.settingsPath) {
-      try { const added = fillSessionHooks(s.settingsPath); if (added.length) { this.log(`hooks added for ${s.name}: ${added.join(', ')}`); this.store.addEvent(s.sessionId, 'settings_hooks_added', { events: added }); } } catch (e) { this.log(`hooks fill failed ${s.name}: ${e.message}`); }
+      try { const added = fillSessionHooks(s.settingsPath, isSdk(s) ? null : this.branch.cardHookFor(s.sessionId)); if (added.length) { this.log(`hooks added for ${s.name}: ${added.join(', ')}`); this.store.addEvent(s.sessionId, 'settings_hooks_added', { events: added }); } } catch (e) { this.log(`hooks fill failed ${s.name}: ${e.message}`); }
     }
     const withPlugin = (s.resumeArgv || []).includes('--plugin-dir');
     if (launch && withPlugin && this.briefNotices) try { this.briefNotices.stamp(s, 'relaunch'); } catch (e) { this.log(`brief stamp failed ${s.name}: ${e.message}`); } // P317: 이어 가기·깨우기는 지금 안내문을 다시 넣는다(알리지 않고 판을 올린다)
@@ -2440,7 +2441,8 @@ export class Backend {
       const firstPrompt = p.prompt ? await this.humanFirstPrompt(p) : null;
       const sessionId = crypto.randomUUID();
       const hookToken = crypto.randomBytes(24).toString('hex');
-      const settingsPath = writeSessionSettings({ file: path.join(this.cfg.sessionsDir, `${sessionId}.json`), hookUrl: this.hookUrl, token: hookToken, sessionId, timeoutSec: this.cfg.hookTimeoutSec, ...this.branch.settingsExtra(sessionId) });
+      const { sessionCard: _card, ...sdkExtra } = this.branch.settingsExtra(sessionId); // clear-card: SDK 세션은 신원 카드 hook 없이(압축 알림만, 전과 같다)
+      const settingsPath = writeSessionSettings({ file: path.join(this.cfg.sessionsDir, `${sessionId}.json`), hookUrl: this.hookUrl, token: hookToken, sessionId, timeoutSec: this.cfg.hookTimeoutSec, ...sdkExtra });
       const leanOut = p.worker && p.worker.lean ? this.leanFor(p.worker.lean, { settingsPath, sessionId, cwd }) : null; // lean-workers: SDK 하위도 가볍게(SdkHost.planOf가 leanArgsOf로 인자를 더한다)
       const model = p.model || plan.model || null, effort = p.effort || plan.effort || null;
       const extraArgs = plan.extraArgs || [];

@@ -32,7 +32,9 @@ import { textOf } from './text-error.mjs'; // P423: 글 열쇠가 있는 오류�
 import { makeT } from './texts/index.mjs';
 import { TEXTS as BOARD_CLI_TEXTS } from './texts/board-cli.mjs'; // P419: atrium 명령에 돌려주는 글(en·ko)
 import { BACKEND_ROOT, terminalSessionEnv } from './config.mjs';
-import { predictTrust, repoHasCommit, buildStartArgs, fillBoardHooks } from './launch.mjs';
+import { predictTrust, repoHasCommit, buildStartArgs, fillBoardHooks, upgradeCardHook } from './launch.mjs';
+import { cardVerb } from './session-card.mjs'; // clear-card: /branch/card
+import { isSdk as isSdkSession } from './sdk-session.mjs';
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
 import { isModelName } from './model-name.mjs'; // P96
 import { shownModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준
@@ -394,11 +396,19 @@ export class Branch {
   // writeSessionSettings에 더할 값
   // P211: statusLine(판의 상태 줄 명령, 구독 사용량)
   // P443: compactNotice(압축 뒤 알림 hook): 세션 언어의 판 플러그인 알림 파일과 판의 node
+  // clear-card: sessionCard(/clear·압축 뒤 신원 카드 hook): 세션 언어의 판 플러그인 카드 스크립트와 판의 node. 있으면 compactNotice 대신 쓴다
   settingsExtra(sessionId) {
     const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null;
     const env = this.envFor(sessionId);
     const cn = this.b.plugins && this.b.plugins[env.ATRIUM_LANG] && this.b.plugins[env.ATRIUM_LANG].compactNoticeScript;
-    return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, script: cn } } : {}) };
+    const card = this.cardHookFor(sessionId, env.ATRIUM_LANG);
+    return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, script: cn } } : {}), ...(card ? { sessionCard: card } : {}) };
+  }
+  // clear-card: 신원 카드 hook 값 { node, script } | null(판 플러그인을 아직 쓰지 않았다). lang 없으면 그 세션의 언어
+  cardHookFor(sessionId, lang = null) {
+    const l = lang || sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b));
+    const p = this.b.plugins && this.b.plugins[l];
+    return p && p.sessionCardScript ? { node: process.execPath, script: p.sessionCardScript } : null;
   }
   // writeBoardPlugin에 더할 것: 일 맡기기 스킬, atrium 명령(별칭 mtask)
   // P36: atrium 스킬과 옛 이름 delegate(같은 글)
@@ -421,6 +431,7 @@ export class Branch {
         const allow = [...new Set([...before, ...rules])].filter((r) => !OLD_TERMINAL_RULE.test(r));
         const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null; // P211: 판의 상태 줄 명령(이어 갈 때 다시 읽힌다)
         const added = fillBoardHooks(j); // P258: 그 뒤에 생긴 판 hook(P173 PreCompact·PostCompact 등)을 그 파일의 판 hook 값으로 채운다. 있는 hook은 그대로
+        if (!isSdkSession(s) && upgradeCardHook(j, this.cardHookFor(s.sessionId))) added.push('SessionStart'); // clear-card: 옛 압축 hook → 신원 카드 hook
         if (added.length) this.b.log(`branch: hooks added for ${s.name}: ${added.join(', ')}`);
         if (!added.length && JSON.stringify(j.env || {}) === JSON.stringify({ ...kept, ...env }) && allow.length === before.length && allow.every((r, i) => r === before[i]) && (!sl || JSON.stringify(j.statusLine || null) === JSON.stringify(sl))) continue;
         j.env = { ...kept, ...env }; j.permissions = { ...(j.permissions || {}), allow };
@@ -690,6 +701,7 @@ export class Branch {
   // P419: atrium 명령에 돌려주는 글의 언어(부른 세션의 언어. 세션이 없으면 판 언어)
   callerLang(s) { return sessionLangOf(s, boardLangOfBackend(this.b)); }
   dispatch(op, s, body, res) {
+    if (op === 'card') return cardVerb(this, s, body, this.callerLang(s)); // clear-card: SessionStart hook이 부른다(에이전트 명령이 아니라 그 턴의 마지막 판 명령으로 세지 않는다)
     try { this.units.stops.noteCommand(s.sessionId, op); } catch {} // P281: 그 턴의 마지막 판 명령(멈춤 알림 줄이기)
     if (op === 'child') return this.spawnChild(s, body, res);
     if (op === 'children') return this.listChildren(s, body);
