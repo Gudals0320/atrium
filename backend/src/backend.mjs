@@ -1513,7 +1513,7 @@ export class Backend {
     // P258: 깨우기·다시 시작·되살리기 전에 옛 설정 파일의 빠진 판 hook(P173 PreCompact·PostCompact 등)을 채운다. 새로 뜬 Claude Code가 읽는다
     // clear-card: 같은 때 옛 압축 hook(P443)을 신원 카드 hook으로 바꾼다(SDK 세션은 그대로)
     if (launch && this.hooked(s) && (s.kind || 'claude') === 'claude' && s.settingsPath) {
-      try { const added = fillSessionHooks(s.settingsPath, isSdk(s) ? null : this.branch.cardHookFor(s.sessionId)); if (added.length) { this.log(`hooks added for ${s.name}: ${added.join(', ')}`); this.store.addEvent(s.sessionId, 'settings_hooks_added', { events: added }); } } catch (e) { this.log(`hooks fill failed ${s.name}: ${e.message}`); }
+      try { const added = fillSessionHooks(s.settingsPath, isSdk(s) || !this.branch ? null : this.branch.cardHookFor(s.sessionId)); if (added.length) { this.log(`hooks added for ${s.name}: ${added.join(', ')}`); this.store.addEvent(s.sessionId, 'settings_hooks_added', { events: added }); } } catch (e) { this.log(`hooks fill failed ${s.name}: ${e.message}`); }
     }
     const withPlugin = (s.resumeArgv || []).includes('--plugin-dir');
     if (launch && withPlugin && this.briefNotices) try { this.briefNotices.stamp(s, 'relaunch'); } catch (e) { this.log(`brief stamp failed ${s.name}: ${e.message}`); } // P317: 이어 가기·깨우기는 지금 안내문을 다시 넣는다(알리지 않고 판을 올린다)

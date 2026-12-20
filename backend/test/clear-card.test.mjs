@@ -45,6 +45,10 @@ test('clear-card ② 카드 글: 하위 워커·리드, 빈 칸은 뺀다, en에
   for (const s of ['Parent: none', 'lead session', 'Roles: moderator of @mod', '@w0 worker (working)', 'Open task: none', 'Open tasks you delegated: 4', '1 decision', '2 to-dos']) assert.ok(el.includes(s), s);
   assert.ok(!renderCard({ ...lead(), lead: false }, 'ko').includes('지휘 세션'), '판이 모르면 지휘 한 마디 없음');
   assert.ok(renderCard({ ...worker(), roles: [{ dir: 'out', role: 'moderator', name: 'm' }] }, 'en').includes('your moderator is @m'));
+  const modded = renderCard({ ...worker(), parent: { name: 'mod', state: 'idle', closed: false, role: 'moderator' } }, 'ko');
+  assert.ok(modded.includes('역할: @mod의 moderator'), '상위가 잡은 역할(워커 아님)은 역할 줄에');
+  assert.ok(modded.includes('상위: @mod(idle) — 끝나면 @mod에게 보고한다') && !modded.includes('하위 워커'), '그때 상위 줄은 하위 워커라 하지 않는다');
+  assert.ok(!renderCard({ ...worker(), parent: { name: 'p', state: 'idle', closed: false, role: '워커' } }, 'ko').includes('역할:'), '기본 워커 역할은 다시 쓰지 않는다');
   assert.ok(renderCard(worker(), 'ko', 'compact').includes('압축 뒤') && renderCard(worker(), 'en', 'compact').includes('after compaction'));
 });
 

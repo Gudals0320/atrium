@@ -8,7 +8,8 @@ import { TEXTS } from './texts/card.mjs';
 
 const t = makeT(TEXTS, 'card');
 export const CARD_MAX = 1200;
-export const CARD_LIST = 6; // 하위·동료·역할·맡긴 일 목록의 처음 길이
+export const CARD_LIST = 6;
+const DEFAULT_ROLES = new Set(['워커', 'worker', '동료', 'peer']); // 상위 줄이 이미 말하는 관계(역할 줄에 다시 쓰지 않는다) // 하위·동료·역할·맡긴 일 목록의 처음 길이
 export const cardFallback = (lang) => t(lang, 'fallback');
 
 const firstLine = (s, n = 80) => { const l = String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || ''; return l.length > n ? l.slice(0, n - 1) + '…' : l; };
@@ -26,7 +27,7 @@ export function cardData(branch, s) {
   try { const root = !me.parent && branch.docs ? branch.docs.onRoot(s) : null; lead = !!(root && branch.docs.isLead(s, root)); } catch {}
   return {
     me: { name: me.me.name, kind: me.me.kind, model: [me.me.model, me.me.effort].filter(Boolean).join(' '), ws: me.me.workspace, wt: me.me.worktree, branch: me.me.branch },
-    parent: me.parent ? { name: me.parent.name, state: me.parent.state, closed: !!me.parent.closed } : null,
+    parent: me.parent ? { name: me.parent.name, state: me.parent.state, closed: !!me.parent.closed, role: me.parent.role || null } : null,
     lead,
     peers: (me.peers || []).map((x) => ({ name: x.name, state: x.state })),
     children: (me.children || []).map((x) => ({ name: x.name, role: x.role, state: x.state })),
@@ -44,9 +45,12 @@ export function renderCard(d, lang, source = 'clear', max = CARD_MAX) {
   const list = (xs, n, f) => xs.slice(0, n).map(f).join(', ') + (xs.length > n ? T('more', { n: xs.length - n }) : '');
   const build = (n) => {
     const L = [T('head', { source }), T('me', d.me)];
-    if (d.parent) L.push(d.parent.closed ? T('parentClosed', d.parent) : T('parent', d.parent));
+    const asRole = !!(d.parent && d.parent.role && !DEFAULT_ROLES.has(d.parent.role)); // 상위가 워커가 아닌 역할로 잡았다
+    if (d.parent) L.push(d.parent.closed ? T('parentClosed', d.parent) : T(asRole ? 'parentAs' : 'parent', d.parent));
     else L.push(T('noParent') + (d.lead ? T('lead') : ''));
-    if (d.roles.length) L.push(T('roles', { list: list(d.roles, n, (r) => T(r.dir === 'out' ? 'roleOut' : 'roleIn', { role: T('roleName', { role: r.role }), name: r.name })) }));
+    // 역할: 상위가 기본 워커가 아닌 역할로 너를 잡았으면(예: moderator) 그 역할도 앞에 둔다(사람이 head·moderator로 꾸린 판)
+    const roles = [...(asRole ? [{ dir: 'in', role: d.parent.role, name: d.parent.name }] : []), ...d.roles];
+    if (roles.length) L.push(T('roles', { list: list(roles, n, (r) => T(r.dir === 'out' ? 'roleOut' : 'roleIn', { role: T('roleName', { role: r.role }), name: r.name })) }));
     if (d.peers.length) L.push(T('peers', { list: list(d.peers, n, (x) => T('side', x)) }));
     if (d.children.length) L.push(T('children', { list: list(d.children, n, (x) => T('kid', { ...x, role: x.role ? T('roleName', { role: x.role }) : null })) }));
     L.push((d.item ? T('item', d.item) : T('noItem')) + (d.queued ? T('queued', { n: d.queued }) : ''));

@@ -35,6 +35,12 @@ import { BACKEND_ROOT, terminalSessionEnv } from './config.mjs';
 import { predictTrust, repoHasCommit, buildStartArgs, fillBoardHooks, upgradeCardHook } from './launch.mjs';
 import { cardVerb } from './session-card.mjs'; // clear-card: /branch/card
 import { isSdk as isSdkSession } from './sdk-session.mjs';
+// clear-card: 판(b)의 신원 카드 hook 값 { node, script } | null(판 플러그인을 아직 쓰지 않았다). lang 없으면 그 세션의 언어
+function cardHookOfBoard(b, sessionId, lang = null) {
+  const l = lang || sessionLangOf(b.sessions && b.sessions.get(sessionId), boardLangOfBackend(b));
+  const p = b.plugins && b.plugins[l];
+  return p && p.sessionCardScript ? { node: process.execPath, script: p.sessionCardScript } : null;
+}
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
 import { isModelName } from './model-name.mjs'; // P96
 import { shownModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준
@@ -405,11 +411,7 @@ export class Branch {
     return { env, allow: this.allowRules(), ...(sl ? { statusLine: sl } : {}), ...(cn ? { compactNotice: { node: process.execPath, script: cn } } : {}), ...(card ? { sessionCard: card } : {}) };
   }
   // clear-card: 신원 카드 hook 값 { node, script } | null(판 플러그인을 아직 쓰지 않았다). lang 없으면 그 세션의 언어
-  cardHookFor(sessionId, lang = null) {
-    const l = lang || sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b));
-    const p = this.b.plugins && this.b.plugins[l];
-    return p && p.sessionCardScript ? { node: process.execPath, script: p.sessionCardScript } : null;
-  }
+  cardHookFor(sessionId, lang = null) { return cardHookOfBoard(this.b, sessionId, lang); }
   // writeBoardPlugin에 더할 것: 일 맡기기 스킬, atrium 명령(별칭 mtask)
   // P36: atrium 스킬과 옛 이름 delegate(같은 글)
   // P418: lang은 그 플러그인의 언어(판은 en·ko 두 벌을 쓴다)
@@ -431,7 +433,7 @@ export class Branch {
         const allow = [...new Set([...before, ...rules])].filter((r) => !OLD_TERMINAL_RULE.test(r));
         const sl = this.b.usage ? this.b.usage.claudeStatusLine() : null; // P211: 판의 상태 줄 명령(이어 갈 때 다시 읽힌다)
         const added = fillBoardHooks(j); // P258: 그 뒤에 생긴 판 hook(P173 PreCompact·PostCompact 등)을 그 파일의 판 hook 값으로 채운다. 있는 hook은 그대로
-        if (!isSdkSession(s) && upgradeCardHook(j, this.cardHookFor(s.sessionId))) added.push('SessionStart'); // clear-card: 옛 압축 hook → 신원 카드 hook
+        if (!isSdkSession(s) && upgradeCardHook(j, cardHookOfBoard(this.b, s.sessionId))) added.push('SessionStart'); // clear-card: 옛 압축 hook → 신원 카드 hook
         if (added.length) this.b.log(`branch: hooks added for ${s.name}: ${added.join(', ')}`);
         if (!added.length && JSON.stringify(j.env || {}) === JSON.stringify({ ...kept, ...env }) && allow.length === before.length && allow.every((r, i) => r === before[i]) && (!sl || JSON.stringify(j.statusLine || null) === JSON.stringify(sl))) continue;
         j.env = { ...kept, ...env }; j.permissions = { ...(j.permissions || {}), allow };
