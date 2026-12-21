@@ -157,8 +157,11 @@ test('usage-rework AGY 탐침: 격리 HOME, 키 변수 뺌, 공식 명령 인자
     const logs = path.join(home, '.gemini', 'antigravity-cli', 'log'); fs.mkdirSync(logs, { recursive: true });
     fs.writeFileSync(path.join(logs, 'old.log'), 'x'); fs.utimesSync(path.join(logs, 'old.log'), new Date(NOW - 2 * 24 * H), new Date(NOW - 2 * 24 * H));
     fs.writeFileSync(path.join(logs, 'new.log'), 'x');
-    assert.equal(pruneAgyLogs(home, Date.now()), 1);
+    const crashes = path.join(home, '.gemini', 'antigravity-cli', 'crashes'); fs.mkdirSync(crashes, { recursive: true });
+    fs.writeFileSync(path.join(crashes, 'crash_1.log'), ''); fs.utimesSync(path.join(crashes, 'crash_1.log'), new Date(NOW - 2 * 24 * H), new Date(NOW - 2 * 24 * H));
+    assert.equal(pruneAgyLogs(home, Date.now()), 2);
     assert.deepEqual(fs.readdirSync(logs), ['new.log']);
+    assert.deepEqual(fs.readdirSync(crashes), []);
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 

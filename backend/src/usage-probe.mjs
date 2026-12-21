@@ -336,10 +336,12 @@ export function agyProbeUsageOf(stdout, at = Date.now()) {
 }
 // 격리 HOME의 agy 로그 가운데 하루 넘은 것을 지운다(10분마다 하나씩 쌓인다)
 export function pruneAgyLogs(home, now = Date.now(), keepMs = 24 * 3600 * 1000) {
-  const dir = path.join(home, '.gemini', 'antigravity-cli', 'log');
-  let names = []; try { names = fs.readdirSync(dir); } catch { return 0; }
   let n = 0;
-  for (const name of names) { const f = path.join(dir, name); try { if (now - fs.statSync(f).mtimeMs > keepMs) { fs.rmSync(f, { force: true }); n++; } } catch {} }
+  for (const sub of ['log', 'crashes']) { // 실측: 부를 때마다 cli-*.log 하나와 빈 crash_*.log 하나가 생긴다
+    const dir = path.join(home, '.gemini', 'antigravity-cli', sub);
+    let names = []; try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) { const f = path.join(dir, name); try { if (now - fs.statSync(f).mtimeMs > keepMs) { fs.rmSync(f, { force: true }); n++; } } catch {} }
+  }
   return n;
 }
 // agy usage → 구독 값 | { why }. home = 판 데이터 아래 격리 HOME(없으면 만든다)
