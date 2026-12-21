@@ -1236,7 +1236,7 @@ export class Backend {
       // hook은 먼저 200을 돌려준다(Claude Code는 hook 응답을 기다린다, E2 2.3). P269: rig 역할의 PreToolUse를 기다려 답하던 길은 걷어 냈다
       // P308: PreToolUse가 판의 atrium 명령(따옴표 꼴 포함)이면 허용 결정을 본문에 담는다(토큰이 맞는 판 세션만)
       const allow = tooBig ? null : this.preToolAllow(req.headers, raw);
-      const ctx = !allow && !tooBig ? this.userPromptCtx(req.headers, raw) : null; // lead-canon: 앞문 없는 옛 길
+      const ctx = !allow && !tooBig && typeof this.userPromptCtx === 'function' ? this.userPromptCtx(req.headers, raw) : null; // lead-canon: 앞문 없는 옛 길
       if (allow || ctx) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(allow || ctx)); } else { res.writeHead(200); res.end(); }
       if (tooBig) return this.log('hook body too large', size);
       setImmediate(() => {
