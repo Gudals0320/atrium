@@ -43,9 +43,9 @@ test('P414 불변식: 휴대폰 간소 페이지 머리줄에 사용량 알약�
   for (const sel of ['.mt-mp-head .mt-cp.usage', '.mt-mp .mt-usage-list', '.mt-mp .mt-usage-plan', '.mt-mp .mt-usage-win']) assert.ok(css.includes(sel), sel);
 });
 
-test('P414 사용량 직접 묻기 안내(두 사전): Claude는 쓴 뒤·6시간·펼칠 때, 요금제는 뜰 때와 6시간마다', () => {
-  assert.match(ko.usageProbe.hint, /Claude는 쓴 뒤나 6시간마다/);
+test('P414 사용량 직접 묻기 안내(두 사전): 세션이 없어도, Claude는 6시간마다도·펼칠 때, 요금제는 뜰 때와 6시간마다', () => {
+  assert.match(ko.usageProbe.hint, /세션이 없어도/); assert.match(ko.usageProbe.hint, /Claude는 6시간마다도/); // usage-rework
   assert.match(ko.usageProbe.hint, /요금제/);
-  assert.match(en.usageProbe.hint, /Claude after it was used or every 6 hours/);
+  assert.match(en.usageProbe.hint, /even with no session open/); assert.match(en.usageProbe.hint, /Claude also every 6 hours/); // usage-rework
   assert.match(en.usageProbe.hint, /plan/);
 });

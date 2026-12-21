@@ -53,11 +53,12 @@ test('P314 claude /usage 글 → 세션(5h)·주간·모델별 주간(week:<모�
   assert.equal(new Date(e.windows[0].resetsAt).toISOString(), '2026-11-22T06:50:00.000Z'); // 오늘 15:50 KST
   assert.equal(claudeProbeUsageOf('nothing here', NOW), null);
   // 5시간 창이 비면 그 줄이 없다(실측) → 주간만
-  assert.deepEqual(claudeProbeUsageOf('Current week (all models): 55% used · resets Nov 26, 6am (Asia/Seoul)', NOW).windows.map((w) => w.id), ['week']);
+  // usage-rework: 5시간 줄이 없으면 5시간 창은 "없음"(state none, 값 없음)으로 준다(Ultra는 5시간 한도가 없다)
+  assert.deepEqual(claudeProbeUsageOf('Current week (all models): 55% used · resets Nov 26, 6am (Asia/Seoul)', NOW).windows.map((w) => [w.id, w.state || 'known', w.usedPct]), [['5h', 'none', null], ['week', 'known', 55]]);
   // logos 실측(2026-12-21): used와 resets 사이의 "· day 5 of 7" 조각이 있어도 주간 줄을 읽는다
   const d = claudeProbeUsageOf('Current session: 12% used · resets 3pm (Asia/Seoul)\nCurrent week (all models): 60% used · day 5 of 7 · resets Dec 24, 6am (Asia/Seoul)\nCurrent week (Fable): 13% used · day 5 of 7 · resets Dec 24, 6am (Asia/Seoul)', NOW);
   assert.deepEqual(d.windows.map((w) => [w.id, w.usedPct, !!w.resetsAt]), [['5h', 12, true], ['week', 60, true], ['week:Fable', 13, true]]);
-  assert.deepEqual(claudeProbeUsageOf('Current week (all models): 60% used · day 5 of 7', NOW).windows.map((w) => [w.id, w.resetsAt]), [['week', null]]);
+  assert.deepEqual(claudeProbeUsageOf('Current week (all models): 60% used · day 5 of 7', NOW).windows.map((w) => [w.id, w.resetsAt]), [['5h', null], ['week', null]]);
 });
 
 test('P314 리셋 시각 글: 날짜+시각, 시각만(지났으면 다음 날), 해 넘김, 분, 모르는 시간대는 이 PC 시각', () => {
@@ -256,22 +257,28 @@ test('P314 Claude 탐침: 사용자 설정·훅·MCP를 끄고 대화를 남기�
   try {
     let seen = null;
     const run = async (file, args, o) => {
-      seen = { file, args, cwd: o.cwd };
+      seen = { file, args, cwd: o.cwd, input: o.input, shell: o.shell };
       fs.mkdirSync(path.join(projects, claudeProjectDirName(o.cwd), 'memory'), { recursive: true }); // Claude Code가 빈 폴더를 만든다(실측)
       return { code: 0, out: JSON.stringify({ type: 'result', is_error: false, num_turns: 0, total_cost_usd: 0, result: CLAUDE_TEXT }) };
     };
-    const e = await probeClaude({ command: 'claude', dir, projectsDir: projects, run, now: () => NOW });
+    const which = (c) => c; // PATH를 보지 않는다
+    const e = await probeClaude({ command: 'claude', dir, projectsDir: projects, run, which, now: () => NOW });
     assert.deepEqual(e.windows.map((w) => w.id), ['5h', 'week', 'week:Fable']);
     assert.deepEqual(seen.args, claudeProbeArgs(path.join(dir, 'claude-settings.json')));
-    for (const a of ['--setting-sources', 'local', '--strict-mcp-config', '--no-session-persistence', '/usage']) assert.ok(seen.args.includes(a), a);
+    for (const a of ['--setting-sources', 'local', '--strict-mcp-config', '--no-session-persistence']) assert.ok(seen.args.includes(a), a);
+    // usage-rework: /usage는 표준 입력으로(MSYS 셸·.cmd 감싸개의 빗금 인자 바꾸기를 피한다), 셸 없이
+    assert.equal(seen.input, '/usage'); assert.equal(seen.shell, false);
+    assert.ok(!seen.args.some((a) => a.startsWith('/')), '인자에 빗금 글이 없다');
     assert.equal(seen.cwd, path.join(dir, 'claude'));
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'claude-settings.json'), 'utf8')), CLAUDE_PROBE_SETTINGS);
     assert.equal(fs.existsSync(path.join(projects, claudeProjectDirName(seen.cwd))), false, '빈 프로젝트 폴더는 치운다');
     // 모델 턴이 돌았으면(/usage가 명령으로 읽히지 않음) 버린다. 기록 파일이 생겼으면 남긴다
     const run2 = async (file, args, o) => { const d = path.join(projects, claudeProjectDirName(o.cwd)); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'x.jsonl'), '{}'); return { code: 0, out: JSON.stringify({ num_turns: 1, result: CLAUDE_TEXT }) }; };
-    assert.equal(await probeClaude({ dir, projectsDir: projects, run: run2 }), null);
+    assert.deepEqual(await probeClaude({ dir, projectsDir: projects, run: run2, which }), { why: 'turn' });
     assert.equal(fs.existsSync(path.join(projects, claudeProjectDirName(seen.cwd), 'x.jsonl')), true);
-    assert.equal(await probeClaude({ dir, projectsDir: projects, run: async () => ({ code: 1, out: '' }) }), null);
+    assert.deepEqual(await probeClaude({ dir, projectsDir: projects, run: async () => ({ code: 1, out: '' }), which }), { why: 'fail' });
+    assert.deepEqual(await probeClaude({ dir, projectsDir: projects, run, which: () => null }), { why: 'missing' }, 'PATH에 없으면 띄우지 않는다');
+    assert.deepEqual(await probeClaude({ dir, projectsDir: projects, run: async () => ({ code: 0, out: JSON.stringify({ num_turns: 0, result: 'something new' }) }), which }), { why: 'format' });
     assert.equal(removeIfEmptyTree(path.join(projects, 'nope')), false);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(projects, { recursive: true, force: true }); }
 });
@@ -282,7 +289,7 @@ test('P314 codex app-server 탐침(가짜 서버): JSON-RPC 세 줄로 값을 �
   if (process.platform === 'win32') {
     assert.equal(e.source, 'probe:codex'); assert.equal(e.credits.balance, '120.5');
   }
-  assert.equal(await probeCodex({ command: 'atrium-no-such-codex-p314', timeoutMs: 8000 }), null);
+  assert.deepEqual(await probeCodex({ command: 'atrium-no-such-codex-p314', timeoutMs: 8000 }), { why: 'missing' }); // usage-rework: PATH에 없으면 띄우지 않고 까닭
 });
 
 test('P314 설정: usageProbe(기본 켬), usageProbeMin(10분, 2~240)', () => {

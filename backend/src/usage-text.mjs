@@ -12,6 +12,15 @@ const NAME = { claude: 'Claude', codex: 'Codex', agy: 'AGY' };
 const EXTRAS = ['deepseek', 'openrouter'];
 const winText = (id, lang) => { const m = /^week:(.+)$/.exec(String(id)); return m ? t(lang, 'winWeekOf', { m: m[1] }) : has(`win:${id}`) ? t(lang, `win:${id}`) : id; };
 const srcText = (s, lang) => (has(`src:${s}`) ? t(lang, `src:${s}`) : s);
+// usage-rework: 창 한 칸 글. 없는 창은 "없음", 리셋이 지난 창은 0%가 아니라 "—(리셋됨, 새 값 모름)"
+function winLine(w, now, lang, span, resetMark = true) {
+  const name = winText(w.id, lang);
+  if (w.state === 'none') return `${name} ${t(lang, 'noneInPlan')}`;
+  if (!num(w.usedPct)) return `${name} ?`;
+  if (num(w.resetsAt) && w.resetsAt <= now) return `${name} —${t(lang, 'resetUnknown')}`;
+  return `${name} ${Math.round(w.usedPct)}%${resetMark && w.resetsAt ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : ''}`;
+}
+const whyText = (why, lang) => (why && has(`why:${why}`) ? t(lang, `why:${why}`) : null);
 export function spanText(ms, lang = 'ko') {
   if (!num(ms)) return '?';
   const m = Math.max(0, Math.round(ms / 60000));
@@ -27,17 +36,18 @@ export function usageLines(view, now = Date.now(), lang = 'ko') {
   const out = [t(lang, 'head')];
   for (const k of PROVIDERS) {
     const e = p[k];
-    if (!e) { out.push(t(lang, 'unknown', { name: NAME[k], why: k === 'codex' ? t(lang, 'whyCodex') : t(lang, 'whyStatus', { name: NAME[k] }) })); continue; }
-    const wins = e.windows.map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt ? (w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : t(lang, 'resetPassed')) : ''}`).join(' · ');
+    const why = whyText(view && view.why ? view.why[k] : null, lang);
+    if (!e || !Array.isArray(e.windows) || !e.windows.length) { out.push(t(lang, 'unknown', { name: NAME[k], why: why || (k === 'codex' ? t(lang, 'whyCodex') : t(lang, 'whyStatus', { name: NAME[k] })) })); continue; }
+    const wins = e.windows.map((w) => winLine(w, now, lang, span)).join(' · ');
     const c = e.credits ? (e.credits.unlimited ? t(lang, 'creditsUnlimited') : e.credits.hasCredits ? t(lang, 'credits', { v: Number.isFinite(Number(e.credits.balance)) ? Math.round(Number(e.credits.balance) * 100) / 100 : e.credits.balance ?? t(lang, 'creditsSome') }) : t(lang, 'creditsNone')) : '';
-    out.push(t(lang, 'provider', { name: NAME[k], plan: e.plan, wins, credits: c, ago: span(now - e.at), src: srcText(e.source, lang) }));
+    out.push(t(lang, 'provider', { name: NAME[k], plan: e.plan, wins, credits: c, ago: span(now - e.at), src: srcText(e.source, lang) }) + (why ? t(lang, 'lastAsk', { why }) : ''));
   }
   for (const k of EXTRAS) {
     const e = p[k];
     if (!e) continue;
     const name = t(lang, `extra:${k}`);
     if (e.balance) { out.push(t(lang, 'balance', { name, total: e.balance.total, currency: e.balance.currency, ago: span(now - e.at) })); continue; }
-    const wins = (e.windows || []).map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt && w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : ''}`).join(' · ');
+    const wins = (e.windows || []).map((w) => winLine(w, now, lang, span)).join(' · ');
     out.push(t(lang, 'extra', { name, wins, ago: span(now - e.at) }));
   }
   // P451: 원격 기계의 AGY(스위치를 켰을 때만 view.remote가 있다). 이 PC 값과 따로. 90% 알림은 P452부터 원격도 울린다(기계·창·리셋마다 한 번)
@@ -45,7 +55,7 @@ export function usageLines(view, now = Date.now(), lang = 'ko') {
     const e = m && m.providers ? m.providers.agy : null;
     const down = m && !m.connected ? t(lang, 'remoteDown') : '';
     if (!e || !Array.isArray(e.windows)) { out.push(t(lang, 'remoteNone', { machine: m.name, down })); continue; }
-    const wins = e.windows.map((w) => `${winText(w.id, lang)} ${Math.round(w.usedPct)}%${w.resetsAt ? (w.resetsAt > now ? t(lang, 'resetIn', { span: span(w.resetsAt - now) }) : t(lang, 'resetPassed')) : ''}`).join(' · ');
+    const wins = e.windows.map((w) => winLine(w, now, lang, span)).join(' · ');
     out.push(t(lang, 'remote', { machine: m.name, plan: e.plan, wins, ago: span(now - e.at), down }));
   }
   out.push(view && view.alertsOn === false ? t(lang, 'alertsOff') : t(lang, 'alertsOn'));

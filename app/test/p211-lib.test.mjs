@@ -19,7 +19,7 @@ test('P211 알약 색 기준: 60 미만 초록, 60~84 노랑, 85 이상 빨강(�
 });
 
 test('P211 알약: 구독마다 가장 높은 창(리셋이 지난 창은 0%), 전체 색은 가장 높은 값', () => {
-  assert.equal(livePct({ usedPct: 92, resetsAt: NOW - 1 }, NOW), 0);
+  assert.equal(livePct({ usedPct: 92, resetsAt: NOW - 1 }, NOW), null, 'usage-rework: 리셋이 지난 창은 0%가 아니라 모름');
   assert.equal(livePct({ usedPct: 92, resetsAt: null }, NOW), 92);
   assert.deepEqual(topOf(view.providers.claude, NOW).w.id, 'week');
   const p = pillOf(view, NOW);

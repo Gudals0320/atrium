@@ -1,12 +1,14 @@
 // P211: 구독 사용량(Claude, Codex, Antigravity). 한도 창(5시간·주간 등)의 사용률, 리셋 시각, 크레딧, 요금제를 구독마다 마지막 값으로 든다.
-// 출처(로컬만, 네트워크로 묻지 않는다. 로그인·키 파일은 열지 않는다):
+// 출처(판은 네트워크로 직접 묻지 않는다. 로그인·키 파일은 열지 않는다. 비공개 주소도 부르지 않는다. 탐침은 하네스의 공식 CLI가 자기 로그인으로 묻는다, usage-probe.mjs):
 // - Claude: 판이 띄운 Claude Code의 상태 줄 명령(bin/atrium-statusline.mjs)이 받은 JSON의 rate_limits(five_hour·seven_day의 used_percentage, resets_at)
 // - Codex: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl의 token_count 줄 payload.rate_limits(primary·secondary, credits, plan_type).
 //   오늘·어제 폴더의 파일 가운데 바뀐 파일만 끝(늘어난 만큼, 처음은 끝 256KB)을 읽는다
 // - AGY: 판이 띄운 AGY의 상태 줄 명령이 받은 JSON의 quota({ "gemini-5h"·"gemini-weekly"·"3p-5h"…: { remaining_fraction, reset_time, reset_in_seconds } })와 plan_tier
 // 값이 바뀌면 창에 usage.updated를 보내고, 한 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 usage.alert를 보낸다(설정 usageAlerts).
 // P452: 원격 기계 AGY 값(P451 기계별 칸)도 같은 길로 알린다(Gemini 5시간·주간만, 기계 이름을 싣는다, 개발자 스위치 remoteMachines가 꺼지면 없음)
-// 판 기록 meta usage(마지막 값), usageAlerted(알린 열쇠)에 남는다(판이 다시 떠도 마지막 값과 "n분 전"이 보인다)
+// - 탐침(usage-rework): Claude /usage, Codex app-server, AGY agy usage. 세션이 없어도 판이 직접 묻는다(PERIODIC_PROBES, probeDue)
+// 모든 출처는 ingest 한 길로 합친다(같은 창 안에서 값이 줄지 않는다, mergeWindow). 못 읽으면 마지막 값을 두고 까닭(why)만 단다
+// 판 기록 meta usage(마지막 값), usageAlerted(알린 열쇠), usageProbeOk(탐침 마지막 성공)에 남는다(판이 다시 떠도 마지막 값과 "n분 전"이 보인다)
 import fs from 'node:fs';
 import path from 'node:path';
 import { accountOf } from '../bin/atrium-statusline.mjs'; // P428: 상태 줄 명령과 같은 계정 나누기(그 파일은 node 내장만 쓴다)
@@ -15,27 +17,31 @@ export const PROVIDERS = ['claude', 'codex', 'agy'];
 // P314: 위 알약에 나오지 않고 펼침 아래쪽에만 나오는 것(키로 읽는 잔액). P347: Hermes 계정 한도는 걷었다(판 기록에 남은 옛 hermes 값은 읽지 않는다)
 export const EXTRAS = ['deepseek', 'openrouter'];
 export const ALL_PROVIDERS = [...PROVIDERS, ...EXTRAS];
-// P314: 탐침(usage-probe.mjs)의 원천 순서와 낡음. 판 값(Codex rollout, Claude·AGY 상태 줄)이 먼저이고, 값이 usageProbeMin분 넘게 낡았고
-//   그 구독을 쓰는 판 세션이 일하지 않을 때만 하네스 명령을 부른다. Codex는 주기적으로, Claude와 잔액은 알약을 펼칠 때만(usage.refresh)
-// P414: Claude /usage도 주기적으로 묻는다(모델별 주간 창은 상태 줄에 없다). 다만 가볍게: 마지막으로 물은 뒤 상태 줄 값이 바뀌었을 때(Claude를 썼을 때)나
-//   6시간이 지났을 때만, usageProbeMin분에 한 번까지. 판 Claude 세션이 일해도 묻는다(상태 줄이 모델별 창을 주지 않으므로)
-export const PERIODIC_PROBES = ['codex', 'claude'];
-export const OPEN_PROBES = ['claude', 'codex', 'balance'];
-const FAIL_BACKOFF_MS = 30 * 60 * 1000; // 탐침이 실패하면(명령 없음, grant 없음 등) 이만큼 다시 묻지 않는다
-export const CLAUDE_PROBE_MAX_MS = 6 * 3600 * 1000; // P414: 상태 줄 값이 그대로여도 이만큼 지나면 /usage를 다시 묻는다
+// P314·usage-rework: 탐침(usage-probe.mjs). 판이 공식 CLI로 직접 묻는다(모델 턴 0, 비용 0). 세션이 없어도 묻는다(사람 결정 2026-12-21):
+//   구독마다 마지막으로 값이 새로 들어온 뒤(세션 알림으로 값이 오름, 또는 탐침 성공) usageProbeMin분(기본 10)이 지났고 그 구독 세션이 일하지 않으면 묻는다.
+//   Claude는 일하는 세션이 있어도 6시간에 한 번(모델별 주간은 /usage에만 있다). 알약을 펼치면 2분 넘게 새 값이 없을 때 묻는다. 잔액은 펼칠 때만(P314 그대로)
+export const PERIODIC_PROBES = ['codex', 'claude', 'agy'];
+export const OPEN_PROBES = ['claude', 'codex', 'agy', 'balance'];
+const FAIL_BACKOFF_MS = 30 * 60 * 1000; // 탐침이 실패하면(명령 없음, 로그인 안 됨 등) 이만큼 다시 묻지 않는다
+export const CLAUDE_PROBE_MAX_MS = 6 * 3600 * 1000; // P414: 일하는 세션이 있어도 이만큼 지나면 /usage를 다시 묻는다(모델별 주간)
+export const PROBE_MAX_MS = { claude: CLAUDE_PROBE_MAX_MS };
+export const OPEN_PROBE_MS = 2 * 60 * 1000; // 알약을 펼칠 때: 이보다 오래 새 값이 없으면 묻는다
 export const PLAN_PROBE_MS = 6 * 3600 * 1000; // P414: Claude 요금제(claude auth status)를 다시 읽는 간격(판이 뜰 때 한 번 + 이만큼마다)
-// P414: Claude /usage 탐침이 낡았나. okAt = 마지막 성공, sig = 그때의 상태 줄 값, lineSig = 지금 상태 줄 값, open = 알약을 펼침
-export function claudeProbeStale({ okAt = 0, sig = null, lineSig = null, now, staleMs, open = false }) {
-  if (!okAt) return true;
-  const age = now - okAt;
-  if (age >= CLAUDE_PROBE_MAX_MS) return true;
-  if (age < staleMs) return false;
-  return open || (lineSig != null && lineSig !== sig);
+// 탐침 까닭(못 읽음): missing(CLI 없음) | login(로그인 안 됨) | fail(실패) | format(출력 꼴을 모름) | turn(모델 턴이 돌아 버림)
+export const PROBE_WHY = ['missing', 'login', 'fail', 'format', 'turn'];
+// 구독 탐침을 부를지. fresh = 마지막으로 값이 새로 들어온 때(창의 at 가운데 가장 나중, 또는 탐침 성공), okAt = 마지막 탐침 성공, busy = 그 구독 세션이 일하는 중
+export function probeDue({ on, inflight = false, busy = false, now, staleMs, lastTry = 0, lastOk = true, fresh = 0, okAt = 0, maxAgeMs = Infinity, open = false, force = false }) {
+  if (!on || inflight) return false;
+  if (lastTry && !lastOk && now - lastTry < Math.max(staleMs, FAIL_BACKOFF_MS)) return false;
+  if (force) return true;
+  const gap = open ? Math.min(staleMs, OPEN_PROBE_MS) : staleMs;
+  if (lastTry && lastOk && now - lastTry < gap) return false;
+  if (now - (okAt || 0) >= maxAgeMs) return true;
+  if (busy && !open) return false; // 일하는 세션이 곧 값을 준다. 펼쳤을 때는 묻는다(모델별 주간은 탐침에만 있다)
+  return now - Math.max(fresh || 0, okAt || 0) >= gap;
 }
-// 상태 줄 값의 서명(사용률만. 리셋 시각은 보지 않는다)
-export const lineSigOf = (e) => (e && Array.isArray(e.windows) ? JSON.stringify(e.windows.filter((w) => !/^week:/.test(w.id)).map((w) => [w.id, w.usedPct])) : null);
 export function staleOf(entry, now, staleMs) { return !entry || !num(entry.at) || now - entry.at > staleMs; }
-// 탐침을 부를지: 켜짐, 낡음, 그 구독 세션이 일하지 않음, 묻는 중이 아님, 최근에 묻지 않음(성공은 낡음 간격, 실패는 30분)
+// 잔액 탐침을 부를지(P314): 켜짐, 낡음, 묻는 중이 아님, 최근에 묻지 않음(성공은 낡음 간격, 실패는 30분)
 export function shouldProbe({ on, stale, busy, inflight, lastTry = 0, lastOk = true, now, staleMs }) {
   if (!on || !stale || busy || inflight) return false;
   const wait = lastOk ? staleMs : Math.max(staleMs, FAIL_BACKOFF_MS);
@@ -190,25 +196,47 @@ export class CodexUsageReader {
   }
 }
 
-// ---------- P428: 세션마다 다른 값 맞추기 ----------
-// 상태 줄 입력의 rate_limits는 그 세션의 마지막 API 응답 값이라 쉬는 세션은 옛 값을 알린다. 한 창(같은 리셋) 안에서 쓴 양은 줄지 않으므로
-//   창마다: 리셋이 같으면(RESET_TOL_MS 안) 더 큰 사용률. 새 값의 리셋이 이미 지났으면(리셋 전 마지막 응답을 든 쉬는 세션) 버린다.
-//   그 밖에 리셋이 다르면 새 값(새 창, 또는 탐침 글의 리셋과 어긋난 값은 상태 줄 값이 이긴다).
-//   새 알림에 없는 창은 리셋 전이면 잇는다(haiku 세션은 주간만 받는다). 리셋을 모르는 값은 견줄 수 없어 새 값을 받는다
-export function mergeWindow(prev, next, now = Date.now()) {
+// ---------- P428·usage-rework: 창 하나 = 값 하나 ----------
+// 모든 출처(상태 줄, Codex rollout, /usage·app-server·agy usage 탐침)가 같은 합치기를 거친다. 창은 고정 창이라(Claude 주간 "day 5 of 7",
+//   Codex rollout 207줄에서 한 번도 줄지 않음, 2026-12-21 실측) 같은 창(리셋이 RESET_TOL_MS 안) 안에서 사용률은 줄지 않는다: 큰 값.
+//   상태 줄 입력의 rate_limits는 그 세션의 마지막 API 응답 값이라 쉬는 세션은 옛 값을 알리는데, 이것이 알약을 내리지 못한다(P428).
+//   옛 버그(usage-rework): 탐침 값이 합치지 않고 통째로 덮어 창이 지워졌다가 쉬는 세션의 옛 값으로 다시 차서 2%씩 오르내렸다.
+// 창마다 source(출처)·at(그 값을 받은 때)를 든다. state: known(기본) | none(이 요금제에 없거나 아직 없음, 탐침만 말한다). 값을 모르는 창은 아는 값을 지우지 않는다.
+// live: 이 알림이 지금 값인가(일하는 세션의 상태 줄, rollout 줄, 탐침). 같은 값이면 live만 받은 때를 새로 한다(쉬는 세션이 60초마다 다시 알려도 값이 새것이 되지 않는다)
+const isProbeW = (w) => !!w && typeof w.source === 'string' && w.source.startsWith('probe:');
+const knownW = (w) => !!w && w.state !== 'none' && num(w.usedPct);
+export function mergeWindow(prev, next, now = Date.now(), { live = true } = {}) {
   if (!prev) return next;
   if (!next) return prev;
-  if (!num(prev.resetsAt) || !num(next.resetsAt)) return next;
-  if (Math.abs(next.resetsAt - prev.resetsAt) <= RESET_TOL_MS) return next.usedPct >= prev.usedPct ? next : { ...next, usedPct: prev.usedPct };
-  if (next.resetsAt <= now && prev.resetsAt > now) return prev;
-  return next;
+  if (next.state === 'none') return knownW(prev) && num(prev.resetsAt) && prev.resetsAt > now ? prev : next; // 탐침이 "없음"이라 해도 지금 도는 창은 남긴다(5시간 창이 시작 전일 때 흔들리지 않게)
+  if (!knownW(next)) return prev;
+  if (!knownW(prev)) return next;
+  if (!num(prev.resetsAt) || !num(next.resetsAt)) return (num(next.at) ? next.at : 0) >= (num(prev.at) ? prev.at : 0) ? next : prev; // 리셋을 모르면 견줄 수 없어 나중에 받은 값
+  // /usage 글에서 읽은 리셋(분 단위, 시간대 글)과 응답 머리 리셋(초)이 어긋나도 둘 다 앞이면 같은 창이다(한 계정에 그 길이의 창은 하나). 리셋은 머리 값
+  const textP = (w) => w.source === 'probe:claude';
+  const mixed = textP(prev) !== textP(next) && !isProbeW(textP(prev) ? next : prev) && prev.resetsAt > now && next.resetsAt > now;
+  if (mixed || Math.abs(next.resetsAt - prev.resetsAt) <= RESET_TOL_MS) {
+    const resetsAt = mixed ? (textP(prev) ? next.resetsAt : prev.resetsAt) : isProbeW(next) ? next.resetsAt : isProbeW(prev) ? prev.resetsAt : next.resetsAt; // 리셋 시각은 탐침(계정 전체, 절대 시각)이 정한다
+    if (next.usedPct > prev.usedPct) return { ...next, resetsAt };
+    const pAt = num(prev.at) ? prev.at : 0, nAt = num(next.at) ? next.at : 0;
+    if (next.usedPct === prev.usedPct && (live || isProbeW(next)) && nAt >= pAt) return { ...next, resetsAt };
+    return resetsAt === prev.resetsAt ? prev : { ...prev, resetsAt };
+  }
+  if (prev.resetsAt <= now) return next.resetsAt >= prev.resetsAt ? next : prev; // 지난 창 → 새 창
+  if (next.resetsAt <= now) return prev; // 리셋 전 마지막 응답을 든 쉬는 세션의 지난 창 값
+  if (next.resetsAt > prev.resetsAt) return next; // 더 늦은 리셋 = 새 창
+  return prev; // 더 이른 리셋의 옛 창(일정이 바뀐 뒤 쉬는 세션이 든 값)
 }
-export function mergeWindows(prev, next, now = Date.now()) {
+// complete: 탐침처럼 그 구독의 창을 한 번에 다 준 값이면 거기 없는 창 가운데 끝난 창(리셋 지남)·값 없는 창을 뺀다. 지금 도는 아는 값은
+//   탐침이 그 줄을 못 읽었을 수 있어 지우지 않는다(옛 버그: /usage 주간 줄을 못 읽어 주간 창이 지워졌다). 세션 알림은 창을 지우지 않는다(리셋이 지난 창도 "리셋됨 · 새 값 모름"으로 남는다)
+export function mergeWindows(prev, next, now = Date.now(), { complete = false, live = true } = {}) {
   const before = Array.isArray(prev) ? prev : [];
-  const out = (Array.isArray(next) ? next : []).map((w) => mergeWindow(before.find((p) => p.id === w.id), w, now));
-  for (const p of before) if (!out.some((w) => w.id === p.id) && (/^week:/.test(p.id) ? !p.resetsAt || p.resetsAt > now : num(p.resetsAt) && p.resetsAt > now)) out.push(p);
+  const out = (Array.isArray(next) ? next : []).map((w) => mergeWindow(before.find((p) => p.id === w.id), w, now, { live }));
+  for (const p of before) if (!out.some((w) => w.id === p.id) && (!complete || (knownW(p) && !(num(p.resetsAt) && p.resetsAt <= now)))) out.push(p);
   return out;
 }
+// 창마다 출처와 받은 때를 붙인다(이미 있으면 그대로)
+export const stampWindows = (ws, source, at) => (Array.isArray(ws) ? ws.map((w) => ({ ...w, source: w.source || source, at: num(w.at) ? w.at : at })) : []);
 // 구독 값 → Claude 상태 줄 입력 모양의 rate_limits(리셋 전 창만, 모델별 주간 week:*는 상태 줄에 없어 뺀다) | null
 const RL_KEY = { '5h': 'five_hour', week: 'seven_day' };
 export function rateLimitsOf(entry, now = Date.now()) {
@@ -314,12 +342,14 @@ export class UsageBook {
     this.probing = new Set(); // 지금 묻는 중인 탐침
     this.tries = {}; // 탐침 → { at, ok }
     this.alerted = pruneAlerted(o.store ? o.store.getMeta('usageAlerted') : null, this.now());
-    // P414: Claude 요금제 { claude: { plan, at } }(판 기록 meta usagePlan), /usage 탐침의 마지막 성공(meta usageClaudeProbe { okAt, sig }), 지금 상태 줄 서명
+    // P414: Claude 요금제 { claude: { plan, at } }(판 기록 meta usagePlan)
     const plans = o.store ? o.store.getMeta('usagePlan') : null;
     this.plans = isObj(plans) ? plans : {};
+    // usage-rework: 구독 탐침의 마지막 성공 { claude, codex, agy: 시각 }(meta usageProbeOk. 옛 meta usageClaudeProbe의 okAt을 잇는다), 못 읽은 까닭 { 구독: why }
+    const ok = o.store ? o.store.getMeta('usageProbeOk') : null;
     const cp = o.store ? o.store.getMeta('usageClaudeProbe') : null;
-    this.claudeProbe = isObj(cp) ? cp : { okAt: 0, sig: null };
-    this.lineSig = null;
+    this.okAt = isObj(ok) ? { ...ok } : isObj(cp) && num(cp.okAt) ? { claude: cp.okAt } : {};
+    this.why = {};
     this.account = o.account || accountOf(process.env); // P428: 판의 Claude 계정(알약에 세는 계정)
     this.lines = new Map(); // P428: 판과 다른 Claude 계정의 상태 줄 값(계정 열쇠 → 구독 값). 알약에는 세지 않고 그 계정 세션끼리만 맞춘다
     // P451: 원격 기계 세션이 알린 값(기계 이름 → { agy: 구독 값 }, 판 기록 meta usageRemote). 이 PC 값(data)·알림과 섞지 않는다(같은 Google 계정이어도)
@@ -349,10 +379,12 @@ export class UsageBook {
     if (typeof fn !== 'function') return Promise.resolve(false);
     const now = this.now();
     const t = this.tries[k] || {};
-    const claude = k === 'claude'; // P414: Claude는 판 값(상태 줄)의 낡음이 아니라 마지막 탐침과 상태 줄 변화로 본다
-    const busy = k === 'balance' || claude ? false : !!(this.o.busy && this.o.busy(k));
-    const stale = force || (claude ? claudeProbeStale({ ...this.claudeProbe, lineSig: this.lineSig, now, staleMs: this.staleMs(), open }) : staleOf(this.probeEntry(k), now, this.staleMs()));
-    const ok = shouldProbe({ on: this.probeOn(), stale, busy, inflight: this.probing.has(k), lastTry: t.at, lastOk: t.ok !== false, now, staleMs: force ? 0 : this.staleMs() });
+    let ok;
+    if (k === 'balance') ok = shouldProbe({ on: this.probeOn(), stale: force || staleOf(this.probeEntry(k), now, this.staleMs()), busy: false, inflight: this.probing.has(k), lastTry: t.at, lastOk: t.ok !== false, now, staleMs: force ? 0 : this.staleMs() });
+    else {
+      const e = this.data[k];
+      ok = probeDue({ on: this.probeOn(), inflight: this.probing.has(k), busy: !!(this.o.busy && this.o.busy(k)), now, staleMs: this.staleMs(), lastTry: t.at || 0, lastOk: t.ok !== false, fresh: e && num(e.at) ? e.at : 0, okAt: this.okAt[k] || 0, maxAgeMs: PROBE_MAX_MS[k] ?? Infinity, open, force });
+    }
     if (!ok) return Promise.resolve(false);
     return this.runProbe(k, fn);
   }
@@ -365,11 +397,17 @@ export class UsageBook {
     try { r = await fn(); } catch (e) { if (this.o.log) this.o.log(`usage probe ${k} failed: ${e.message}`); }
     this.probing.delete(k);
     const list = (Array.isArray(r) ? r : r ? [r] : []).filter((e) => isObj(e) && ALL_PROVIDERS.includes(e.provider));
+    // usage-rework: 실패는 { why }(PROBE_WHY). 값은 그대로 두고 까닭만 단다(추정 값으로 채우지 않는다)
+    const why = list.length ? null : isObj(r) && PROBE_WHY.includes(r.why) ? r.why : 'fail';
     this.tries[k] = { at: this.now(), ok: list.length > 0 };
-    if (k === 'claude' && list.length) { this.claudeProbe = { okAt: this.now(), sig: this.lineSig }; if (this.o.store) this.o.store.setMeta('usageClaudeProbe', this.claudeProbe); }
-    if (this.o.log) this.o.log(list.length ? `usage probe ${k}: ok ${Date.now() - t0}ms` : `usage probe ${k}: no value ${Date.now() - t0}ms`);
+    if (PROVIDERS.includes(k)) {
+      if (why) this.why = { ...this.why, [k]: why };
+      else { const { [k]: _drop, ...rest } = this.why; this.why = rest; this.okAt = { ...this.okAt, [k]: this.now() }; if (this.o.store) this.o.store.setMeta('usageProbeOk', this.okAt); }
+    }
+    if (this.o.log) this.o.log(list.length ? `usage probe ${k}: ok ${Date.now() - t0}ms` : `usage probe ${k}: ${why} ${Date.now() - t0}ms`);
     let changed = false;
-    for (const e of list) if (this.set(e, { force: true })) changed = true;
+    // 탐침은 그 구독의 창을 한 번에 다 준다(complete). 합쳐 넣는다: 같은 창 안에서 값이 내려가지 않고, 읽지 못한 창이 아는 값을 지우지 않는다
+    for (const e of list) if (EXTRAS.includes(e.provider) ? this.set(e, { force: true }) : this.ingest(e, { complete: true, live: true, force: true })) changed = true;
     this.sendNow();
     return changed || list.length > 0;
   }
@@ -382,18 +420,19 @@ export class UsageBook {
   stop() { clearInterval(this.timer); this.timer = null; }
   alertsOn() { const s = this.o.settings ? this.o.settings() || {} : {}; return s.usageAlerts !== false; }
   // P314: 알약 밖(EXTRAS) 값은 있을 때만 싣는다(옛 창·시험이 보는 꼴 그대로)
-  get() { const remote = this.remoteView(); return { providers: Object.fromEntries(ALL_PROVIDERS.filter((p) => PROVIDERS.includes(p) || this.data[p]).map((p) => [p, this.data[p]])), alertsOn: this.alertsOn(), probeOn: this.probeOn(), probing: [...this.probing], at: this.now(), ...(remote ? { remote } : {}), ...(this.o.extra ? this.o.extra() : {}) }; } // P366: extra = SDK 세션 금액(sdkCosts, sdk-cost.mjs)
+  get() { const remote = this.remoteView(); return { providers: Object.fromEntries(ALL_PROVIDERS.filter((p) => PROVIDERS.includes(p) || this.data[p]).map((p) => [p, this.data[p]])), alertsOn: this.alertsOn(), probeOn: this.probeOn(), probing: [...this.probing], why: { ...this.why }, at: this.now(), ...(remote ? { remote } : {}), ...(this.o.extra ? this.o.extra() : {}) }; } // P366: extra = SDK 세션 금액(sdkCosts, sdk-cost.mjs)
   pollCodex() {
     let r = null;
     try { r = this.codex.poll(); } catch (e) { if (this.o.log) this.o.log(`usage codex poll failed: ${e.message}`); }
     if (!r) return false;
     const e = codexUsageOf(r.rl, r.at || this.now());
-    return e ? this.set(e) : false;
+    return e ? this.ingest(e, { live: true }) : false; // rollout 줄은 제 시각을 든 지금 값이다
   }
   // 상태 줄 명령이 알린 값. kind: claude | agy, account: 상태 줄 명령이 본 계정(P428) → { ok, changed, line? }
   //   P428: Claude는 창마다 합치고(mergeWindows), 그 계정의 합친 값을 상태 줄 입력 모양(line)으로 돌려준다. 상태 줄 명령이 그것을 입력에 넣어 사용자 상태 줄을 돌린다
   //   P451: machine(원격 기계 세션이 앞문으로 알린 것)이면 그 기계 칸에만 둔다(알약·알림·계정 맞추기 밖)
-  report(kind, input, account = null, { machine = null } = {}) {
+  //   usage-rework: live = 알린 세션이 지금 일하는 중(branch.mjs). 쉬는 세션의 같은 값은 받은 때를 새로 하지 않는다(그래야 세션이 쉬어도 판이 직접 묻는다)
+  report(kind, input, account = null, { machine = null, live = true } = {}) {
     const at = this.now();
     const e = kind === 'claude' ? claudeUsageOf(input, at) : kind === 'agy' ? agyUsageOf(input, at) : null;
     if (machine) return this.reportRemote(String(machine), e);
@@ -407,15 +446,23 @@ export class UsageBook {
         return { ok: !!e, changed: false, other: true, line: rateLimitsOf(m, at) };
       }
       if (!e) return { ok: false, changed: false, line: rateLimitsOf(this.data.claude, at) };
-      // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 리셋 전까지 잇는다(mergeWindows)
-      const prev = this.data.claude;
-      e.windows = mergeWindows(prev && prev.windows, e.windows, at);
-      this.lineSig = lineSigOf(e); // P414: 마지막 /usage 탐침 뒤 Claude를 썼는지(합친 값이라 쉬는 세션의 옛 값은 바꾸지 않는다)
-      const changed = this.set(e);
+      // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 세션 알림이 지우지 않는다(ingest)
+      const changed = this.ingest(e, { live });
       return { ok: true, changed, line: rateLimitsOf(this.data.claude, at) };
     }
     if (!e) return { ok: false, changed: false };
-    return { ok: true, changed: this.set(e) };
+    return { ok: true, changed: this.ingest(e, { live }) };
+  }
+  // usage-rework: 구독 값 하나를 들여온다(모든 출처가 이 길). 창마다 합치고(mergeWindows), 구독의 source·at은 가장 나중에 받은 창의 것.
+  //   요금제·모델·크레딧은 새 값에 없으면 앞 값을 잇는다 → 바뀌었나
+  ingest(e, { complete = false, live = true, force = false } = {}) {
+    if (!e || !PROVIDERS.includes(e.provider)) return this.set(e, { force });
+    const now = this.now();
+    const prev = this.data[e.provider];
+    const windows = mergeWindows(prev && prev.windows, stampWindows(e.windows, e.source, e.at), now, { complete, live });
+    const latest = windows.reduce((a, w) => (num(w.at) && (!a || w.at > a.at) ? w : a), null);
+    const keep = (k) => (e[k] != null ? e[k] : prev && prev[k] != null ? prev[k] : null);
+    return this.set({ provider: e.provider, source: latest ? latest.source : e.source, at: latest ? latest.at : e.at, windows, credits: keep('credits'), plan: keep('plan'), model: keep('model') }, { force });
   }
   // P451: 원격 기계의 값. P452: 값이 바뀌면 그 기계의 90% 알림을 본다(checkAlerts machine)
   reportRemote(machine, e) {
@@ -442,7 +489,6 @@ export class UsageBook {
     if (!e || !ALL_PROVIDERS.includes(e.provider)) return false; // P347: 걷은 구독(옛 hermes 등)은 받지 않는다
     if (e.provider === 'claude' && e.plan == null && isObj(this.plans.claude) && this.plans.claude.plan) e = { ...e, plan: this.plans.claude.plan }; // P414: 요금제는 따로 읽어 잇는다
     const prev = this.data[e.provider];
-    if (prev && e.at < (prev.at || 0) && e.provider === 'codex') return false; // 옛 rollout이 더 나중 값을 덮지 않는다
     const same = sameUsage(prev, e);
     this.data[e.provider] = e;
     const now = this.now();

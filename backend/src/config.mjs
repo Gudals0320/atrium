@@ -95,6 +95,7 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     usageProbe: E('USAGE_PROBE') === 'off' ? false : E('USAGE_PROBE') === 'on' ? true : !env.NODE_TEST_CONTEXT,
     usageCodexCommand: E('USAGE_CODEX_CMD') || null,
     usageClaudeCommand: E('USAGE_CLAUDE_CMD') || null,
+    usageAgyCommand: E('USAGE_AGY_CMD') || null, // usage-rework: AGY 사용량 탐침 명령(시험은 가짜 명령)
     usageClaudeProjects: path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects'),
     // P432: 요금제 이름(planDisplayName 한 칸만)을 읽을 Claude Code 전역 설정 파일. Claude Code와 같은 자리(CLAUDE_CONFIG_DIR/.claude.json, 없으면 ~/.claude.json), 시험은 ATRIUM_USAGE_CLAUDE_JSON
     usageClaudeJson: E('USAGE_CLAUDE_JSON') ? path.resolve(E('USAGE_CLAUDE_JSON')) : path.join((env.CLAUDE_CONFIG_DIR && env.CLAUDE_CONFIG_DIR.trim()) || os.homedir(), '.claude.json'),

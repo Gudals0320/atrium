@@ -64,7 +64,7 @@ import { sessionCosts } from './sdk-cost.mjs'; // P361·P366: SDK 세션 금액(
 import { SdkHost, isSdk, SDK_IDLE_MS, SDK_BILLING, sdkHookGuard } from './sdk-session.mjs'; // P363: SDK 세션 종류(claude -p stream-json)
 import { bgView as sdkBgView, faceView as sdkFaceView, clearBg as sdkClearBg } from './sdk-face.mjs'; // P367: SDK 세션 백그라운드 일·얼굴
 import { forkMark, reviveHandlers } from './revive.mjs'; // P360: 되살리기·갈라 열기
-import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, BALANCE_KEYS } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제. P444: 잔액 키는 보관함에서
+import { probeCodex, probeCodexAccount, probeClaude, probeClaudePlan, probeBalance, probeAgy, BALANCE_KEYS } from './usage-probe.mjs'; // P314: 사용량 탐침. P414: Claude 요금제. P444: 잔액 키는 보관함에서
 import { KeyVault } from './key-vault.mjs'; // P444: 판의 키 보관함(설정 › 키)
 import { keysHandlers, boardKeyValue } from './keys-api.mjs'; // P444
 import { tailText, screenAnswerText, ROLE_RE } from './links.mjs';
@@ -339,10 +339,11 @@ export class Backend {
       store: this.store, broadcast: (e, v) => this.api.broadcast(e, v), settings: () => (this.features && this.features.settings ? this.features.settings.get() : {}),
       codexHome: cfg.usageCodexHome, claudeUserSettings: cfg.claudeUserSettings, agyUserSettings: path.join(cfg.agyHome || agyHomeOf(), 'settings.json'),
       script: writeStatusLineScript(path.join(cfg.dataDir, 'plugin')), node: process.execPath, agyShim: process.platform === 'win32' ? writeStatusLineShim(path.join(cfg.dataDir, 'plugin')) : null, pollMs: cfg.usagePollMs, log: (m) => this.log(m),
-      // P314: 값이 낡으면 하네스 자신의 사용량 명령으로 묻는다. 그 종류의 판 세션이 일하는 중이면 묻지 않는다(곧 상태 줄·rollout이 준다)
+      // P314·usage-rework: 새 값이 usageProbeMin분 없으면 하네스 자신의 사용량 명령으로 묻는다(세션이 없어도). 그 종류의 판 세션이 일하는 중이면 묻지 않는다(곧 상태 줄·rollout이 준다)
       probe: cfg.usageProbe === false ? {} : {
         codex: () => probeCodex({ command: cfg.usageCodexCommand || 'codex' }),
         claude: () => probeClaude({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects }),
+        agy: () => probeAgy({ command: cfg.usageAgyCommand || 'agy', home: path.join(cfg.dataDir, 'usage-probe', 'agy-home') }), // usage-rework: 세션이 없어도 AGY 한도를 읽는다(격리 HOME, 키 변수 뺌)
         claudePlan: () => probeClaudePlan({ command: cfg.usageClaudeCommand || 'claude', dir: path.join(cfg.dataDir, 'usage-probe'), projectsDir: cfg.usageClaudeProjects, claudeJson: cfg.usageClaudeJson }), // P414. P432: 요금제 이름은 전역 설정 파일의 planDisplayName 먼저
         balance: async () => { const keys = {}; for (const n of BALANCE_KEYS) { const v = await boardKeyValue(this.keys, n); if (v) keys[n] = v; } return probeBalance({ keys, testUrls: cfg.profile === 'dev' ? { ATRIUM_BALANCE_DEEPSEEK_URL: process.env.ATRIUM_BALANCE_DEEPSEEK_URL, ATRIUM_BALANCE_OPENROUTER_URL: process.env.ATRIUM_BALANCE_OPENROUTER_URL } : null }); }, // P444: 보관함 → 환경 변수, 키는 읽개 자식 env에만
       },

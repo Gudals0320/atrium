@@ -743,7 +743,8 @@ export class Branch {
       const ss = (s && s.billing ? s : null) || (sid ? this.b.sessions.get(String(sid)) : null);
       if (ss && (ss.billing === 'api' || ss.billing === 'sdk')) return { ok: false, skipped: ss.billing }; // P363: SDK 세션도
       if (s && s.kind === 'agy' && body.input && typeof body.input === 'object' && typeof this.b.noteAgyStatusModel === 'function') { try { this.b.noteAgyStatusModel(s, body.input.model); } catch {} } // k14: AGY 지금 모델(/model 뒤 응답 전에도)
-      return this.b.usage ? this.b.usage.report(String(body.kind || ''), body.input, body.account || null, { machine: remoteMachineOf(s) }) : { ok: false }; // P428: 상태 줄 명령이 본 계정, 답에 그 계정의 합친 값(line). P451: 원격 기계 세션의 값은 그 기계 칸에만
+      const live = !!(s && s.rt && s.rt.term && s.rt.term.status === 'working'); // usage-rework: 일하는 세션의 값만 "지금 값"(쉬는 세션이 같은 값을 다시 알려도 받은 때를 새로 하지 않는다)
+      return this.b.usage ? this.b.usage.report(String(body.kind || ''), body.input, body.account || null, { machine: remoteMachineOf(s), live }) : { ok: false }; // P428: 상태 줄 명령이 본 계정, 답에 그 계정의 합친 값(line). P451: 원격 기계 세션의 값은 그 기계 칸에만
     }
     throw apiError('unknown_op', tb(this.callerLang(s), 'unknownOp', { op }));
   }

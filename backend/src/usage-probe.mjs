@@ -2,8 +2,12 @@
 // 자격 증명은 하네스가 쓰고 판은 출력만 읽는다(로그인·키 파일은 열지 않는다):
 // - Codex: codex app-server(stdio JSON-RPC) initialize → initialized → account/rateLimits/read (약 1~2초, JSON)
 // - Claude 요금제(P414): claude auth status --json에서 요금제 칸만(계정 정보는 버린다). P432: 이름은 Claude Code 전역 설정 파일의 planDisplayName 한 칸을 먼저 쓴다
-// - Claude: claude -p "/usage" --output-format json(모델 턴 없음, 비용 0). 사용자 훅·플러그인·MCP를 끈 판 설정으로 띄우고
-//   대화를 남기지 않는다(--no-session-persistence). 판 데이터 아래 고정 폴더를 작업 폴더로 쓰고, Claude Code가 만든 빈 프로젝트 폴더는 치운다
+// - Claude: claude -p --output-format json에 표준 입력으로 /usage(모델 턴 없음, 비용 0, 2026-12-21 실측 num_turns 0·토큰 0). 사용자 훅·플러그인·MCP를 끈 판 설정으로 띄우고
+//   대화를 남기지 않는다(--no-session-persistence). 판 데이터 아래 고정 폴더를 작업 폴더로 쓰고, Claude Code가 만든 빈 프로젝트 폴더는 치운다.
+//   /usage를 인자가 아니라 표준 입력으로 넣는다: MSYS 셸·.cmd 감싸개가 빗금 인자를 경로로 바꾸면 물음으로 들어가 모델 턴이 돈다(Logos 실측). 턴이 돌면 버린다
+// - AGY(usage-rework): agy usage --output-format json(공식 명령, 모델 턴 0). 키 변수를 뺀 환경, 판 데이터 아래 격리 HOME(Windows 로그인은 OS 키 보관소라
+//   읽힌다, 그 실행의 기록은 격리 폴더에 남아 사용자 agy 대화 목록에 섞이지 않는다, 2026-12-21 확인)
+// 못 읽으면 { why }: missing(CLI 없음) | login | fail | format(꼴 모름) | turn(턴이 돌아 버림). 판은 마지막 값을 두고 까닭만 보인다
 // - 키로만 읽히는 잔액(DeepSeek, OpenRouter): P444 판이 키 보관함(없으면 판의 환경 변수)의 DEEPSEEK_API_KEY·OPENROUTER_API_KEY를
 //   node bin/atrium-balance.mjs 자식 env에만 넣는다. 판은 잔액 숫자만 읽는다
 import fs from 'node:fs';
@@ -86,6 +90,8 @@ export function claudeProbeUsageOf(text, at = Date.now()) {
     windows.push({ id, minutes: session ? 300 : 10080, usedPct: pct(Number(m[3])), resetsAt: m[4] ? parseResetText(m[4], at) : null });
   }
   if (!windows.length) return null;
+  // usage-rework: 세션(5시간) 줄 없이 주간 줄만 있으면 5시간 창이 없다(Ultra는 5시간 한도가 없다, Logos 실측). 지금 도는 창은 판이 지우지 않는다(mergeWindow)
+  if (!windows.some((w) => w.id === '5h')) windows.unshift({ id: '5h', minutes: 300, usedPct: null, resetsAt: null, state: 'none' });
   return { provider: 'claude', source: 'probe:claude', at, windows, credits: null, plan: null, model: null };
 }
 
@@ -138,11 +144,14 @@ export function balanceEntriesOf(stdout, at = Date.now()) {
 }
 
 // ---------- 부르개 ----------
+// usage-rework: AGY가 구독 대신 키·ADC로 도는 환경 변수(Logos agy-cli.ts와 같은 목록)
+export const AGY_KEY_ENV = Object.freeze(['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GENAI_USE_VERTEXAI', 'AGY_ADC_AUTH']);
 // 탐침 자식의 환경: 판·세션 변수(ATRIUM_*, HC_*, Claude Code 세션 표시)와 API 키는 넘기지 않는다(하네스는 자기 로그인을 쓴다)
 export function probeEnv(env = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(env)) {
-    if (/^(ATRIUM_|MTASK_|HC_|HERDR_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$|ANTHROPIC_API_KEY$|ANTHROPIC_AUTH_TOKEN$|OPENAI_API_KEY$)/.test(k)) continue;
+    if (/^(ATRIUM_|MTASK_|HC_|HERDR_|CLAUDECODE$|CLAUDE_CODE_ENTRYPOINT$|CLAUDE_CODE_SSE_PORT$|ANTHROPIC_API_KEY$|ANTHROPIC_AUTH_TOKEN$|OPENAI_API_KEY$|CODEX_API_KEY$)/.test(k)) continue;
+    if (AGY_KEY_ENV.includes(k.toUpperCase())) continue; // usage-rework: AGY·Gemini 키(구독 로그인 대신 키로 돌지 않게)
     out[k] = v;
   }
   return out;
@@ -152,6 +161,25 @@ function killTree(p) {
   if (process.platform === 'win32' && p.pid) execFile('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true }, () => {});
   else try { p.kill(); } catch {}
 }
+// usage-rework: 이름만 준 명령(claude, codex, agy)을 PATH에서 찾는다(Windows는 PATHEXT) → 파일 경로 | null. 경로·인자가 붙은 명령(시험·사용자 지정)은 찾지 않는다(null)
+export const bareCommand = (c) => /^[\w.-]+$/.test(String(c || ''));
+export function findCommand(command, env = process.env) {
+  if (!bareCommand(command)) return null;
+  const win = process.platform === 'win32';
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH');
+  const dirs = String((key && env[key]) || '').split(path.delimiter).filter(Boolean);
+  const exts = win && !path.extname(command) ? String(env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
+  for (const d of dirs) for (const e of exts) { const f = path.join(d, command + e); try { if (fs.statSync(f).isFile()) return f; } catch {} }
+  return null;
+}
+// 명령을 어떻게 띄울까 → { file, shell } | { missing: true }. .cmd·.bat(npm 감싸개)만 셸로(인자는 판이 정한 고정 글뿐, 빗금 인자 없음)
+export function commandPlan(command, env = process.env, which = findCommand) {
+  if (!bareCommand(command)) return { file: command, shell: false };
+  const f = which(command, env);
+  if (!f) return { missing: true };
+  return /\.(cmd|bat)$/i.test(f) ? { file: `"${f}"`, shell: true } : { file: f, shell: false };
+}
+const loginText = (s) => /not logged in|log ?in|sign ?in|authenticat/i.test(String(s || ''));
 // 명령 하나를 돌려 표준 출력을 받는다(기한이 지나면 프로세스 나무째 끈다) → { code, out }
 export function runOnce(file, args, { cwd, env, timeoutMs = 60000, shell = false, input = null } = {}) {
   return new Promise((resolve) => {
@@ -183,9 +211,11 @@ export function codexAccountUsageOf(result, at = Date.now()) {
   if (!daily.length && !num(s.lifetimeTokens)) return null;
   return { at, lifetime, peakDaily: num(s.peakDailyTokens) ? Math.round(s.peakDailyTokens) : null, daily };
 }
-// codex app-server에 사용량을 묻는다 → 구독 값 | null. command는 Windows면 셸로 부른다(npm 꾸러미 codex.cmd)
-export function probeCodex({ command = 'codex', env = probeEnv(), timeoutMs = 15000, now = () => Date.now() } = {}) {
-  return codexAppServerCall({ command, env, timeoutMs, method: 'account/rateLimits/read', parse: (r) => codexProbeUsageOf(r, now()) });
+// codex app-server에 사용량을 묻는다 → 구독 값 | { why }. command는 Windows면 셸로 부른다(npm 꾸러미 codex.cmd). 이름만 준 명령이 PATH에 없으면 띄우지 않는다
+export async function probeCodex({ command = 'codex', env = probeEnv(), timeoutMs = 15000, now = () => Date.now(), which = findCommand } = {}) {
+  if (bareCommand(command) && !which(command, env)) return { why: 'missing' };
+  const v = await codexAppServerCall({ command, env, timeoutMs, method: 'account/rateLimits/read', parse: (r) => codexProbeUsageOf(r, now()) });
+  return v || { why: 'fail' };
 }
 // P435: ChatGPT 계정의 일별 토큰(account/usage/read, 모델 턴 없음, 실측 1~1.6초) → codexAccountUsageOf 꼴 | null
 export function probeCodexAccount({ command = 'codex', env = probeEnv(), timeoutMs = 15000, now = () => Date.now() } = {}) {
@@ -227,23 +257,30 @@ export function removeIfEmptyTree(dir) {
 }
 // 판이 Claude 탐침에 넘기는 설정(사용자 훅·상태 줄을 끈다). 사용자 설정 파일은 --setting-sources local로 읽지 않는다
 export const CLAUDE_PROBE_SETTINGS = Object.freeze({ disableAllHooks: true });
+// usage-rework: /usage는 표준 입력으로 넣는다(CLAUDE_USAGE_INPUT). 인자에는 빗금 글이 없다
+export const CLAUDE_USAGE_INPUT = '/usage';
 export function claudeProbeArgs(settingsFile) {
-  return ['-p', '/usage', '--output-format', 'json', '--setting-sources', 'local', '--settings', settingsFile, '--strict-mcp-config', '--no-session-persistence'];
+  return ['-p', '--output-format', 'json', '--setting-sources', 'local', '--settings', settingsFile, '--strict-mcp-config', '--no-session-persistence'];
 }
-// claude -p "/usage" → 구독 값 | null. dir = 판 데이터 아래 탐침 폴더(작업 폴더와 설정 파일), projectsDir = ~/.claude/projects(빈 프로젝트 폴더 치우기)
-export async function probeClaude({ command = 'claude', dir, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = 90000, now = () => Date.now(), run = runOnce } = {}) {
-  if (!dir) return null;
+// claude -p(표준 입력 /usage) → 구독 값 | { why }. dir = 판 데이터 아래 탐침 폴더(작업 폴더와 설정 파일), projectsDir = ~/.claude/projects(빈 프로젝트 폴더 치우기)
+export async function probeClaude({ command = 'claude', dir, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = 90000, now = () => Date.now(), run = runOnce, which = findCommand } = {}) {
+  if (!dir) return { why: 'fail' };
+  const cp = commandPlan(command, env, which);
+  if (cp.missing) return { why: 'missing' };
   const cwd = path.join(dir, 'claude');
   fs.mkdirSync(cwd, { recursive: true });
   const settingsFile = path.join(dir, 'claude-settings.json');
   fs.writeFileSync(settingsFile, JSON.stringify(CLAUDE_PROBE_SETTINGS));
   let r;
-  try { r = await run(command, claudeProbeArgs(settingsFile), { cwd, env, timeoutMs, shell: false }); }
+  try { r = await run(cp.file, claudeProbeArgs(settingsFile), { cwd, env, timeoutMs, shell: cp.shell, input: CLAUDE_USAGE_INPUT }); }
   finally { if (projectsDir) removeIfEmptyTree(path.join(projectsDir, claudeProjectDirName(cwd))); }
-  if (!r || r.code !== 0) return null;
-  let o; try { o = JSON.parse(r.out); } catch { return null; }
-  if (!isObj(o) || o.is_error || (num(o.num_turns) && o.num_turns > 0)) return null; // 모델 턴이 돌았으면(/usage가 명령으로 읽히지 않음) 버린다
-  return claudeProbeUsageOf(o.result, now());
+  if (!r) return { why: 'fail' };
+  if (r.code === -1 && /ENOENT/.test(String(r.err || ''))) return { why: 'missing' };
+  let o; try { o = JSON.parse(r.out); } catch { o = null; }
+  if (!isObj(o)) return { why: r.code !== 0 ? (loginText(r.err) || loginText(r.out) ? 'login' : 'fail') : 'format' };
+  if (num(o.num_turns) && o.num_turns > 0) return { why: 'turn' }; // 모델 턴이 돌았으면(/usage가 명령으로 읽히지 않음) 버린다
+  if (o.is_error || r.code !== 0) return { why: loginText(o.result) ? 'login' : 'fail' };
+  return claudeProbeUsageOf(o.result, now()) || { why: 'format' };
 }
 // P414: claude auth status --json → { plan } | null. 작업 폴더는 /usage 탐침과 같은 판 폴더(빈 프로젝트 폴더가 생기면 치운다)
 //   P432: claudeJson = 판 계정의 Claude Code 전역 설정 파일(claudeGlobalConfigOf). 그 파일의 planDisplayName을 먼저 쓴다
@@ -274,3 +311,49 @@ export async function probeBalance({ keys = {}, node = process.execPath, reader 
 }
 export const defaultBalanceReader = () => fileURLToPath(new URL('../bin/atrium-balance.mjs', import.meta.url));
 
+
+// ---------- usage-rework: AGY ----------
+export const AGY_USAGE_ARGS = Object.freeze(['usage', '--output-format', 'json']);
+const AGY_MIN = { '5h': 300, weekly: 10080, daily: 1440, monthly: 43200 };
+// agy usage --output-format json 출력(한 덩이, 또는 여러 줄 가운데 command.name이 usage인 줄) → { entry | null, turns } | null(꼴 모름).
+//   칸: groups[].buckets[] { id, window, remaining_fraction(0~1, 남은 몫), reset_time(ISO) }. 사용률 = (1 − 몫)×100. 몫이 없는 칸은 모름이라 넣지 않는다
+export function agyProbeUsageOf(stdout, at = Date.now()) {
+  const tryParse = (s) => { try { const v = JSON.parse(s); return isObj(v) && isObj(v.command) && v.command.name === 'usage' ? v : null; } catch { return null; } };
+  let j = tryParse(String(stdout || '').trim());
+  if (!j) for (const l of String(stdout || '').split(/\r?\n/).reverse()) { j = tryParse(l.trim()); if (j) break; }
+  if (!j || !isObj(j.command.data) || !Array.isArray(j.command.data.groups)) return null;
+  const windows = [];
+  for (const g of j.command.data.groups) {
+    for (const b of isObj(g) && Array.isArray(g.buckets) ? g.buckets : []) {
+      if (!isObj(b) || typeof b.id !== 'string' || !b.id || !num(b.remaining_fraction)) continue;
+      const rf = Math.min(1, Math.max(0, b.remaining_fraction));
+      const k = typeof b.window === 'string' ? b.window.trim().toLowerCase() : '';
+      const minutes = AGY_MIN[k] ?? (/^(\d+)\s*h/.test(k) ? Number(/^(\d+)/.exec(k)[1]) * 60 : null);
+      windows.push({ id: b.id, minutes, usedPct: pct((1 - rf) * 100), resetsAt: toMs(b.reset_time) });
+    }
+  }
+  return { entry: windows.length ? { provider: 'agy', source: 'probe:agy', at, windows, credits: null, plan: null, model: null } : null, turns: num(j.num_turns) ? j.num_turns : 0 };
+}
+// 격리 HOME의 agy 로그 가운데 하루 넘은 것을 지운다(10분마다 하나씩 쌓인다)
+export function pruneAgyLogs(home, now = Date.now(), keepMs = 24 * 3600 * 1000) {
+  const dir = path.join(home, '.gemini', 'antigravity-cli', 'log');
+  let names = []; try { names = fs.readdirSync(dir); } catch { return 0; }
+  let n = 0;
+  for (const name of names) { const f = path.join(dir, name); try { if (now - fs.statSync(f).mtimeMs > keepMs) { fs.rmSync(f, { force: true }); n++; } } catch {} }
+  return n;
+}
+// agy usage → 구독 값 | { why }. home = 판 데이터 아래 격리 HOME(없으면 만든다)
+export async function probeAgy({ command = 'agy', home, env = probeEnv(), timeoutMs = 60000, now = () => Date.now(), run = runOnce, which = findCommand } = {}) {
+  if (!home) return { why: 'fail' };
+  const cp = commandPlan(command, env, which);
+  if (cp.missing) return { why: 'missing' };
+  fs.mkdirSync(home, { recursive: true });
+  const r = await run(cp.file, [...AGY_USAGE_ARGS], { cwd: home, env: { ...env, HOME: home, USERPROFILE: home }, timeoutMs, shell: cp.shell });
+  pruneAgyLogs(home, now());
+  if (!r) return { why: 'fail' };
+  if (r.code === -1 && /ENOENT/.test(String(r.err || ''))) return { why: 'missing' };
+  const p = agyProbeUsageOf(r.out, now());
+  if (!p) return { why: loginText(r.out) || loginText(r.err) ? 'login' : r.code !== 0 ? 'fail' : 'format' };
+  if (p.turns > 0) return { why: 'turn' };
+  return p.entry || { why: 'format' };
+}

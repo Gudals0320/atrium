@@ -2529,6 +2529,11 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-usage-v.lv-ok { color: var(--ok); }
 .mt-usage-v.lv-warn { color: var(--warn); }
 .mt-usage-v.lv-high { color: var(--bad); }
+/* usage-rework: 한 시간 넘은 사용량 값은 흐린 색, 없는 창은 막대 없이, 못 읽은 까닭 줄 */
+.mt-usage-v.stale, .mt-usage-win.stale .mt-usage-pct { color: var(--dim); }
+.mt-usage-win.stale .mt-usage-bar > span { background: var(--dim); }
+.mt-usage-win.none .mt-usage-bar { visibility: hidden; }
+.mt-usage-why { font-size: 12px; }
 .mt-usage-dotsep { color: var(--chrome-text-2); margin: 0 1px; }
 /* 펼침: AGY가 보이는 몫이 무엇인지 한 줄 */
 .mt-usage-what { font-size: 11.5px; margin-top: -2px; }

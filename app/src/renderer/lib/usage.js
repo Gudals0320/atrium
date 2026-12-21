@@ -13,8 +13,16 @@ export function levelOf(pct) {
   return r >= 85 ? 'high' : r >= 60 ? 'warn' : 'ok';
 }
 const RANK = { none: 0, ok: 1, warn: 2, high: 3 };
-// 리셋이 지난 창은 새 창이라 0%로 본다(그새 값을 받지 못했을 뿐)
-export const livePct = (w, now = Date.now()) => (!w || !num(w.usedPct) ? null : w.resetsAt && w.resetsAt <= now ? 0 : w.usedPct);
+// usage-rework: 리셋이 지난 창은 0%가 아니라 모름(null)이다(그 뒤 쓴 양을 모른다, 사람 결정 2026-12-21). 없는 창(state none)도 null
+export const livePct = (w, now = Date.now()) => (!w || w.state === 'none' || !num(w.usedPct) ? null : w.resetsAt && w.resetsAt <= now ? null : w.usedPct);
+// 값을 알던 창인데 리셋이 지났다("리셋됨 · 새 값 모름", 알약은 "—")
+export const resetPassed = (w, now = Date.now()) => !!w && w.state !== 'none' && num(w.usedPct) && num(w.resetsAt) && w.resetsAt <= now;
+// 받은 지 한 시간 넘은 값은 흐리게 보인다. 창의 받은 때(at)가 없으면 구독의 받은 때
+export const STALE_MS = 60 * 60 * 1000;
+export const staleWin = (w, e, now = Date.now()) => { const at = w && num(w.at) ? w.at : e && num(e.at) ? e.at : null; return at != null && now - at > STALE_MS; };
+// 직접 묻기가 못 읽은 까닭(usage.get why) → 사전 열쇠 | null
+const WHYS = ['missing', 'login', 'fail', 'format', 'turn'];
+export const whyKey = (why) => (WHYS.includes(why) ? `usageProbe.why.${why}` : null);
 // P214: 보이는 창. AGY는 Gemini 모델 묶음의 5시간·주간만 보인다(3p·실험용·모델별 세부 묶음은 알약에도 펼침에도 없다, 2026-11-18 사용자 결정).
 // 그 밖 구독은 받은 창 그대로(Claude는 요금제마다 오는 창만). → [{ ...창, kind: '5h'|'day'|'week'|창 이름 }] 5시간·하루·주간·그 밖 순
 const AGY_SHOWN = { 'gemini-5h': '5h', 'gemini-weekly': 'week' };
@@ -122,9 +130,10 @@ export function pillLine(view, now = Date.now()) {
     const wins = [];
     for (const w of shownWindows(k, p[k])) {
       const v = livePct(w, now);
-      if (v == null) continue;
+      const stale = staleWin(w, p[k], now);
+      if (v == null) { if (resetPassed(w, now)) wins.push({ id: w.id, kind: w.kind, pct: null, level: 'none', unknown: true, stale }); continue; } // usage-rework: 리셋 지난 창은 "—"
       const lv = levelOf(v);
-      wins.push({ id: w.id, kind: w.kind, pct: Math.round(v), level: lv });
+      wins.push({ id: w.id, kind: w.kind, pct: Math.round(v), level: lv, stale });
       if (RANK[lv] > RANK[level]) level = lv;
     }
     if (wins.length) parts.push({ provider: k, name: PROVIDER_NAME[k], wins });
@@ -171,7 +180,7 @@ export function balanceOf(b) {
   return { key: 'usageProbe.balance', vars: { n: n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), cur: b.currency || '' } };
 }
 // 출처 열쇠(사전 usage.source.*). 모르는 출처는 null
-const SOURCES = ['statusline', 'rollout', 'probe:codex', 'probe:claude', 'probe:balance'];
+const SOURCES = ['statusline', 'rollout', 'probe:codex', 'probe:claude', 'probe:balance', 'probe:agy'];
 export const sourceKey = (s) => (!SOURCES.includes(s) ? null : s.startsWith('probe:') ? `usageProbe.source.${s}` : `usage.source.${s}`);
 // 묻는 중인가(백엔드 usage.get probing). 잔액 탐침(balance)은 DeepSeek·OpenRouter 칸에 보인다
 export function probingOf(view, provider) {

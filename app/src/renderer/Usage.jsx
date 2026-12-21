@@ -9,6 +9,7 @@ import { extraRows, balanceOf, sourceKey, probingOf } from './lib/usage.js'; // 
 import { remoteRows, remainingOn } from './lib/usage.js'; // P451: 원격 기계 묶음, 기계별 남은 양
 import { MachineChip } from './MachineChip.jsx'; // P451
 import { PROVIDERS, PROVIDER_NAME, pillOf, pillLine, repPart, loadRep, saveRep, shortKey, shownWindows, livePct, levelOf, spanOf, windowKey, creditOf, windowLabel, remainingOf, providerOfLauncher, alertText } from './lib/usage.js';
+import { resetPassed, staleWin, whyKey } from './lib/usage.js'; // usage-rework: 리셋 지남·낡음·못 읽은 까닭
 import { KINDS } from './lib/kinds.js';
 import { creditMode, creditPillText } from './lib/p255.js'; // P255: Codex 한도를 다 써서 크레딧을 쓰는 중이면 퍼센트 대신 남은 크레딧
 
@@ -37,8 +38,29 @@ function useDrop() {
 // P256: pick(휴대폰 compact 펼침)이 있으면 구독 칸을 누를 수 있고 누르면 대표가 된다. rep = 지금 고른 대표
 // P314: probing = 지금 하네스에 묻는 중
 const srcText = (t, s) => (sourceKey(s) ? t(sourceKey(s)) : '');
+// usage-rework: 창 한 줄. 값을 알면 막대와 %, 리셋이 지났으면 "—"와 "리셋됨 · 새 값 모름"(0%가 아니다), 없는 창은 "없음",
+//   한 시간 넘은 값은 흐리게. 풍선에 창 이름·받은 때·출처
+function WinRow({ w, e, now }) {
+  const t = useT();
+  const p = livePct(w, now);
+  const none = w.state === 'none';
+  const passed = resetPassed(w, now);
+  const stale = !none && staleWin(w, e, now);
+  const at = typeof w.at === 'number' ? w.at : e && typeof e.at === 'number' ? e.at : null;
+  const tip = [w.id, at != null ? t('usage.staleTitle', { span: span(t, now - at) }) : null, srcText(t, w.source)].filter(Boolean).join(' · ');
+  const reset = none ? t('usage.noneInPlan') : passed ? t('usage.resetUnknown') : w.resetsAt ? t('usage.resetIn', { span: span(t, w.resetsAt - now) }) : '';
+  return (
+    <div className={`mt-usage-win lv-${levelOf(p)}${stale ? ' stale' : ''}${none ? ' none' : ''}`} data-role="usage-window" data-window={w.id} data-pct={p == null ? '' : Math.round(p)} data-state={none ? 'none' : passed ? 'reset' : 'known'} data-stale={stale ? '1' : '0'} data-source={w.source || ''} title={tip}>
+      <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
+      <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${p == null ? 0 : Math.max(0, Math.min(100, p))}%` }} /></span>
+      <span className="mt-usage-pct mono">{p == null ? t('usage.unknownPct') : `${Math.round(p)}%`}</span>
+      <span className="mt-usage-reset dim">{reset}{stale && at != null ? ` · ${t('usage.ago', { span: span(t, now - at) })}` : ''}</span>
+    </div>
+  );
+}
+const Why = ({ why }) => { const t = useT(); const k = whyKey(why); return k ? <div className="mt-usage-why dim" data-role="usage-why" data-why={why}>{t(k)}</div> : null; };
 const Probing = ({ on }) => { const t = useT(); return on ? <span className="mt-usage-probing dim" data-role="usage-probing">{t('usageProbe.probing')}</span> : null; };
-function ProviderBlock({ k, e, now, pick = null, rep = null, probing = false }) {
+function ProviderBlock({ k, e, now, pick = null, rep = null, probing = false, why = null }) {
   const t = useT();
   const wins = shownWindows(k, e, { all: true }); // P214: AGY는 Gemini 5시간·주간만. 보일 창이 없으면 모름과 같다. P314: Claude 모델별 주간도
   const on = !!pick && rep === k;
@@ -48,6 +70,7 @@ function ProviderBlock({ k, e, now, pick = null, rep = null, probing = false }) 
     <div className={`mt-usage-prov unknown${pick ? ' pickable' : ''}${on ? ' rep' : ''}`} data-role="usage-provider" data-provider={k} {...tap}>
       <div className="mt-usage-head"><b>{PROVIDER_NAME[k]}</b>{mark}<span className="dim">{t('usage.unknown')}</span><Probing on={probing} /></div>
       <div className="mt-usage-src dim">{t(`usage.unknownWhy.${k}`)}</div>
+      <Why why={why} />
     </div>
   );
   const c = creditOf(e.credits);
@@ -55,20 +78,10 @@ function ProviderBlock({ k, e, now, pick = null, rep = null, probing = false }) 
     <div className={`mt-usage-prov${pick ? ' pickable' : ''}${on ? ' rep' : ''}`} data-role="usage-provider" data-provider={k} {...tap}>
       <div className="mt-usage-head"><b>{PROVIDER_NAME[k]}</b>{mark}{e.plan && <span className="mt-usage-plan">{e.plan}</span>}<span className="dim mt-usage-ago" title={new Date(e.at).toLocaleString()}>{t('usage.ago', { span: span(t, now - e.at) })}</span><Probing on={probing} /></div>
       {k === 'agy' && <div className="mt-usage-what dim" data-role="usage-what">{t('usage.agyWhat')}</div>}
-      {wins.map((w) => {
-        const p = livePct(w, now);
-        const lv = levelOf(p);
-        return (
-          <div key={w.id} className={`mt-usage-win lv-${lv}`} data-role="usage-window" data-window={w.id} data-pct={Math.round(p)}>
-            <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
-            <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, p))}%` }} /></span>
-            <span className="mt-usage-pct mono">{Math.round(p)}%</span>
-            <span className="mt-usage-reset dim">{w.resetsAt ? (w.resetsAt > now ? t('usage.resetIn', { span: span(t, w.resetsAt - now) }) : t('usage.resetPassed')) : ''}</span>
-          </div>
-        );
-      })}
+      {wins.map((w) => <WinRow key={w.id} w={w} e={e} now={now} />)}
       {c && <div className="mt-usage-credit" data-role="usage-credit">{t(c.key, c.vars)}</div>}
       <div className="mt-usage-src dim">{srcText(t, e.source)}{e.model ? ` · ${e.model}` : ''}</div>
+      <Why why={why} />
     </div>
   );
 }
@@ -81,17 +94,7 @@ function ExtraBlock({ row, now, probing = false }) {
   return (
     <div className="mt-usage-prov mt-usage-extra" data-role="usage-extra" data-provider={row.provider} data-type={row.type}>
       <div className="mt-usage-head"><b>{row.type === 'balance' ? t('usageProbe.balanceName', { name: row.name }) : row.name}</b><span className="dim mt-usage-ago" title={new Date(e.at).toLocaleString()}>{t('usage.ago', { span: span(t, now - e.at) })}</span><Probing on={probing} /></div>
-      {b ? <div className="mt-usage-credit" data-role="usage-balance">{t(b.key, b.vars)}</div> : shownWindows(row.provider, e, { all: true }).map((w) => {
-        const p = livePct(w, now);
-        return (
-          <div key={w.id} className={`mt-usage-win lv-${levelOf(p)}`} data-role="usage-window" data-window={w.id} data-pct={Math.round(p)}>
-            <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
-            <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, p))}%` }} /></span>
-            <span className="mt-usage-pct mono">{Math.round(p)}%</span>
-            <span className="mt-usage-reset dim">{w.resetsAt ? (w.resetsAt > now ? t('usage.resetIn', { span: span(t, w.resetsAt - now) }) : t('usage.resetPassed')) : ''}</span>
-          </div>
-        );
-      })}
+      {b ? <div className="mt-usage-credit" data-role="usage-balance">{t(b.key, b.vars)}</div> : shownWindows(row.provider, e, { all: true }).map((w) => <WinRow key={w.id} w={w} e={e} now={now} />)}
       <div className="mt-usage-src dim">{srcText(t, e.source)}</div>
     </div>
   );
@@ -115,17 +118,7 @@ function RemoteBlock({ rows, now }) {
               {has && e.plan && <span className="mt-usage-plan">{e.plan}</span>}
               {has ? <span className="dim mt-usage-ago" title={new Date(e.at).toLocaleString()}>{t('usage.ago', { span: span(t, now - e.at) })}</span> : <span className="dim" data-role="usage-remote-none">{t('p451.noValue')}</span>}
             </div>
-            {has && r.wins.map((w) => {
-              const p = livePct(w, now);
-              return (
-                <div key={w.id} className={`mt-usage-win lv-${levelOf(p)}`} data-role="usage-window" data-window={w.id} data-pct={Math.round(p)}>
-                  <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
-                  <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, p))}%` }} /></span>
-                  <span className="mt-usage-pct mono">{Math.round(p)}%</span>
-                  <span className="mt-usage-reset dim">{w.resetsAt ? (w.resetsAt > now ? t('usage.resetIn', { span: span(t, w.resetsAt - now) }) : t('usage.resetPassed')) : ''}</span>
-                </div>
-              );
-            })}
+            {has && r.wins.map((w) => <WinRow key={w.id} w={w} e={e} now={now} />)}
           </div>
         );
       })}
@@ -152,7 +145,7 @@ export function UsagePill({ compact = false, view = undefined }) {
   const pill = pillOf(v, now);
   const line = pillLine(v, now);
   const credit = (k) => creditPillText(creditMode(v.providers && v.providers[k], now)); // P255
-  const title = line.parts.map((x) => { const c = credit(x.provider); return `${x.name} ${x.wins.map((w) => `${kindName(t, w)} ${w.pct}%`).join(' · ')}${c ? ` · ${t(c.key, c.vars)}` : ''}`; }).join('\n') || t('usage.none'); // 풍선에는 한도 창도 남긴다
+  const title = line.parts.map((x) => { const c = credit(x.provider); return `${x.name} ${x.wins.map((w) => `${kindName(t, w)} ${w.pct == null ? t('usage.unknownPct') : `${w.pct}%`}`).join(' · ')}${c ? ` · ${t(c.key, c.vars)}` : ''}`; }).join('\n') || t('usage.none'); // 풍선에는 한도 창도 남긴다
   return (
     <div className="mt-drop" ref={ref}>
       <button className={`mt-cp usage lv-${pill.level}${open ? ' on' : ''}${compact ? ' compact' : ' line'}`} title={title} data-role="usage" data-level={pill.level} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -160,12 +153,12 @@ export function UsagePill({ compact = false, view = undefined }) {
         {compact && pill.parts.length ? (() => { const top = repPart(v, rep, now); return <span className="mt-usage-part" data-role="usage-rep-part" data-provider={top.provider} data-pct={top.pct} data-picked={top.picked ? '1' : '0'}>{KINDS[top.provider] && KINDS[top.provider].logo ? <img className="mt-usage-logo" src={KINDS[top.provider].logo} alt={top.name} draggable={false} /> : <span className="mt-usage-repname dim">{top.name}</span>}<span className={`mono lv-${top.level}`}>{top.pct}%</span></span>; })() : line.parts.length ? line.parts.map((x, i) => (
           <Fragment key={x.provider}>
             {i > 0 && <span className="mt-usage-sep" aria-hidden="true" />}
-            <span className="mt-usage-part line" data-provider={x.provider} data-pct={Math.max(...x.wins.map((w) => w.pct))}>
+            <span className="mt-usage-part line" data-provider={x.provider} data-pct={x.wins.some((w) => w.pct != null) ? Math.max(...x.wins.filter((w) => w.pct != null).map((w) => w.pct)) : ''}>
               {KINDS[x.provider] && KINDS[x.provider].logo ? <img className="mt-usage-logo" src={KINDS[x.provider].logo} alt={x.name} draggable={false} /> : <span className="dim">{x.name}</span>}
               {credit(x.provider) ? <span className="mt-usage-credit-v" data-role="usage-credit-pill">{t(credit(x.provider).key, credit(x.provider).vars)}</span> : x.wins.map((w, j) => (
                 <Fragment key={w.id}>
                   {j > 0 && <span className="mt-usage-dotsep" aria-hidden="true">·</span>}
-                  <span className="mt-usage-k">{shortName(t, w.kind)}</span><span className={`mono mt-usage-v lv-${w.level}`} data-window={w.id} data-pct={w.pct}>{w.pct}</span>
+                  <span className="mt-usage-k">{shortName(t, w.kind)}</span><span className={`mono mt-usage-v lv-${w.level}${w.stale ? ' stale' : ''}`} data-window={w.id} data-pct={w.pct == null ? '' : w.pct} data-state={w.unknown ? 'reset' : 'known'}>{w.pct == null ? t('usage.unknownPct') : w.pct}</span>
                 </Fragment>
               ))}
             </span>
@@ -176,7 +169,7 @@ export function UsagePill({ compact = false, view = undefined }) {
         <div className="mt-dropdown mt-usage-list" data-role="usage-list">
           <div className="mt-dropdown-head"><span>{t('usage.head')}</span></div>
           {compact && <div className="mt-usage-pickhint dim" data-role="usage-pick-hint">{t('phoneHead.repHint')}</div>}
-          {PROVIDERS.map((k) => <ProviderBlock key={k} k={k} e={v.providers ? v.providers[k] : null} now={now} pick={compact ? pickRep : null} rep={compact ? rep : null} probing={probingOf(v, k)} />)}
+          {PROVIDERS.map((k) => <ProviderBlock key={k} k={k} e={v.providers ? v.providers[k] : null} now={now} pick={compact ? pickRep : null} rep={compact ? rep : null} probing={probingOf(v, k)} why={v.why ? v.why[k] : null} />)}
           {(() => { const rows = remoteRows(v); return rows.length ? <RemoteBlock rows={rows} now={now} /> : null; })()}
           {(() => { const rows = extraRows(v); return rows.length ? <div className="mt-usage-extras" data-role="usage-extras"><div className="mt-usage-extras-head dim">{t('usageProbe.extrasHead')}</div>{rows.map((r) => <ExtraBlock key={r.provider} row={r} now={now} probing={probingOf(v, r.provider)} />)}</div> : null; })()}
           <div className="mt-usage-foot dim" data-role="usage-alerts">{v.alertsOn === false ? t('usage.alertsOff') : remoteRows(v).length ? t('p452.alertsOnRemote') : t('usage.alertsOn')}</div>

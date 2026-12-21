@@ -37,13 +37,15 @@ test('P428 창 합치기: 같은 리셋(허용 차 안)이면 큰 사용률, 리
   const next = win('week', 2, WEEK_RESET + 7 * 24 * H);
   assert.deepEqual(mergeWindow(a, next, WEEK_RESET + 1000), next, '리셋 뒤 새 창은 낮아도 받는다');
   assert.deepEqual(mergeWindow(next, a, WEEK_RESET + 1000), next, '리셋 전 마지막 응답을 든 세션의 지난 창 값은 버린다');
-  assert.deepEqual(mergeWindow(win('week', 55, WEEK_RESET + 3 * H), a, NOW), a, '둘 다 리셋 전인데 리셋이 다르면(탐침 글과 어긋남) 새 값');
+  assert.deepEqual(mergeWindow({ ...win('week', 55, WEEK_RESET + 3 * H), source: 'probe:claude' }, a, NOW), a, '둘 다 리셋 전인데 /usage 글의 리셋과 어긋나면 응답 머리 값');
+  assert.equal(mergeWindow(win('week', 55, WEEK_RESET + 3 * H), a, NOW).usedPct, 55, 'usage-rework: 그 밖에는 더 늦은 리셋(새 창)이 이긴다(쉬는 세션의 옛 창이 되돌리지 않는다)');
   assert.equal(mergeWindow(a, win('week', 10, null), NOW).usedPct, 10, '리셋을 모르면 견줄 수 없어 새 값');
   assert.equal(mergeWindow(null, a), a); assert.equal(mergeWindow(a, null), a);
-  // 새 알림에 없는 창: 리셋 전이면 잇고(모델별 주간 week:*도), 지났거나 리셋을 모르면 뺀다
+  // usage-rework: 새 알림에 없는 창은 지우지 않는다(리셋이 지난 창도 "리셋됨 · 새 값 모름"으로 남는다). 창 목록은 탐침(complete)만 정한다
   const prev = [win('5h', 40, NOW + H), win('week', 72, WEEK_RESET), win('week:Fable', 10, WEEK_RESET), win('5h-old', 9, NOW - H), win('x', 5, null)];
   const out = mergeWindows(prev, [win('week', 71, WEEK_RESET)], NOW);
-  assert.deepEqual(out.map((w) => [w.id, w.usedPct]), [['week', 72], ['5h', 40], ['week:Fable', 10]]);
+  assert.deepEqual(out.map((w) => [w.id, w.usedPct]), [['week', 72], ['5h', 40], ['week:Fable', 10], ['5h-old', 9], ['x', 5]]);
+  assert.deepEqual(mergeWindows(prev, [win('week', 71, WEEK_RESET)], NOW, { complete: true }).map((w) => [w.id, w.usedPct]), [['week', 72], ['5h', 40], ['week:Fable', 10], ['x', 5]], '탐침은 끝난 창만 닫고 지금 도는 아는 값은 지우지 않는다');
 });
 
 test('P428 옛 버그 불변식: 한 세션이 새 값을 알린 뒤 쉬던 세션이 옛 값을 알려도 알약은 내려가지 않는다(72 → 71 되돌아감)', () => {

@@ -256,7 +256,7 @@ test('P211 장부: Codex rollout을 읽어 넣는다(옛 값이 나중 값을 �
   book.start(); book.stop();
   const c = book.get().providers.codex;
   assert.equal(c.windows[0].usedPct, 40); assert.equal(c.plan, 'pro'); assert.equal(c.at, Date.parse('2026-11-18T01:00:00Z'));
-  assert.equal(book.set({ ...c, at: c.at - 1000, windows: [{ ...c.windows[0], usedPct: 1 }] }), false);
+  assert.equal(book.ingest({ ...c, at: c.at - 1000, windows: [{ ...c.windows[0], usedPct: 1, at: c.at - 1000 }] }), false); // usage-rework: 모든 출처가 ingest로 합친다
   fs.rmSync(home, { recursive: true, force: true });
 });
 
