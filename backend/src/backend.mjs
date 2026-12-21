@@ -92,6 +92,13 @@ import { codexSubagentProgress } from './codex-subagents.mjs'; // P326: Codex �
 import { dshHomeOf, dshSessionOf, findDshSession, readDshLastAnswer, refreshDshModel, waitDshAnswer } from './dsh.mjs'; // P270: dsh(DeepSeek Harness, dsh-tui) // P115: Claude Code 밖 하네스(env·PATH의 atrium·안내문·이어 가기)
 import { attachWorktrees } from './worktrees.mjs'; // P27: 워크트리 영역
 import { WorktreeSessions } from './worktree-session.mjs'; // P321: 빠른 워크트리 세션, 병합 맡기기
+import { HeavyTurns } from './heavy.mjs'; // heavy: 무거운 작업 차례
+import { linkDeps } from './wt-deps.mjs'; // heavy: 워커 워크트리 node_modules 잇기
+import { BOARD_PREFIX } from './text.mjs';
+import { langFor } from './notice-lang.mjs';
+import { makeT as makeHeavyT } from './texts/index.mjs';
+import { TEXTS as HEAVY_TEXTS } from './texts/heavy.mjs';
+const tHeavy = makeHeavyT(HEAVY_TEXTS, 'heavy');
 import { writeHarnessFiles, writeTokenFile, tokenFileOf } from './launch.mjs'; // P115
 import { attachDesktopImport } from './desktop-import.mjs'; // P34: 데스크톱 앱 세션 가져오기
 import { attachUpdater } from './updater.mjs'; // P69: 앱 안 업데이트
@@ -509,6 +516,8 @@ export class Backend {
     writeBoardLang(cfg, boardLangOfBackend(this)); // P422
     clock.mark('features');
     Object.assign(this.api.handlers, this.features.handlers);
+    this.heavy = new HeavyTurns(this).start(); // heavy: 무거운 작업 차례(atrium heavy, 이 PC 전체의 표)
+    Object.assign(this.api.handlers, this.heavy.handlers());
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
     this.convoJump = new ConvoJump(this); // u480f98: 할 일 카드 → 대화에서 보기(session.convo, 카드의 닻)
@@ -641,6 +650,7 @@ export class Backend {
     this.queue.stop();
     if (this.queueNotice) this.queueNotice.stop(); // P440
     if (this.features) this.features.stop();
+    if (this.heavy) this.heavy.stop(); // heavy
     if (this.perfTrace) this.perfTrace.stop();
     if (this.recall) this.recall.stop();
     if (this.worktrees) this.worktrees.stop();
@@ -3051,7 +3061,29 @@ export class Backend {
       if (changed) this.store.addEvent(s.sessionId, 'git', { cwd: g.cwd, root: g.root || null, branch: g.branch || null, isWorktree: !!g.isWorktree, commonDir: g.commonDir || null });
       if (changed || filesChanged) this.broadcastSession(s, { cause: changed ? 'git' : undefined });
       if (changed && this.worktrees) this.worktrees.kick('git'); // P27: 워크트리로 들어갔거나 새 워크트리가 생겼을 수 있다
+      if (g.isWorktree) this.depsFor(s, g);
     }).catch(() => {});
+  }
+  // heavy: 워커 워크트리(atrium child --worktree, 빠른 워크트리 세션)에 들어간 세션이면 주 체크아웃 node_modules를 잇는다(wt-deps.mjs). 세션·워크트리마다 한 번.
+  //   이었거나 잠금 파일이 달랐으면 일하는 중일 때만 그 세션에 한 줄(스티어링, 쉬는 세션에 새 턴을 만들지 않는다). 사람이 손으로 연 워크트리 세션은 건드리지 않는다
+  depsFor(s, g) {
+    const info = this.branch && this.branch.info ? this.branch.info.get(s.sessionId) : null;
+    if (!(info && info.worktree) && !s.wtSpawn && !s.quickWorktree) return null;
+    if (!g || !g.mainRoot || !g.root || machineOf(s)) return null;
+    const key = s.sessionId + '|' + String(g.root).toLowerCase();
+    if (!this._depsSeen) this._depsSeen = new Set();
+    if (this._depsSeen.has(key)) return null;
+    this._depsSeen.add(key);
+    let r;
+    try { r = linkDeps(g.mainRoot, g.root); } catch (e) { this.log(`wt deps ${s.name} failed: ${e.message}`); return null; }
+    if (!r.linked.length && !r.differ.length && !r.failed.length) return r;
+    this.store.addEvent(s.sessionId, 'wt_deps', { root: g.root, main: g.mainRoot, linked: r.linked, differ: r.differ, failed: r.failed });
+    this.log(`wt deps ${s.name} ${g.root}: linked [${r.linked.join(',')}] differ [${r.differ.join(',')}]${r.failed.length ? ' failed ' + JSON.stringify(r.failed) : ''}`);
+    const lang = langFor(this, s);
+    const dir = (x) => (x === '' ? '.' : x);
+    const lines = [...(r.linked.length ? [tHeavy(lang, 'depsLinked', { dirs: r.linked.map(dir).join(', ') })] : []), ...(r.differ.length ? [tHeavy(lang, 'depsDiffer', { dirs: r.differ.map(dir).join(', ') })] : [])];
+    if (lines.length && deriveState(s.rt).state === 'working') { try { this.queue.enqueue(s.sessionId, BOARD_PREFIX + ' ' + lines.join(' '), { typeNow: true, aside: true }); } catch {} }
+    return r;
   }
   // P412: 제 워크트리 기록(home-wt.mjs). 띄운(이어 간) 뒤 첫 hook의 cwd가 띄운 폴더 밖의 git 링크 워크트리면 남긴다(잠재우기·이어 가기·착지 판정이 쓴다)
   noteHome(s, cwd) {

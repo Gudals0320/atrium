@@ -3,6 +3,9 @@ const P = '[Atrium]'; // 판 알림 머리(text.mjs BOARD_PREFIX와 같다. 이 
 
 const BT = '\x60';
 const c = (s) => BT + s + BT;
+// heavy: 브랜치 워커 일 머리 꼬리 끝의 무거운 작업 규칙(전체 시험·빌드는 atrium heavy로, 2026-12-21 워커들이 전체 시험·빌드를 겹쳐 돌려 PC가 멈추듯 느려졌다)
+const HEAVY_EN = ' Run full test suites and builds with ' + c('atrium heavy -- <command>') + ' (the board\'s PC-wide turn). While working run only the tests for what you changed; run the full suite once before landing, the backend and app suites one after the other (never at once), and build the app only when the UI bundle changed.';
+const HEAVY_KO = ' 전체 시험·빌드는 ' + c('atrium heavy -- <명령>') + '으로 판 차례를 받아 돌린다. 일하는 동안은 바꾼 부분 시험만, 전체 시험은 착지 전 한 번, backend·app 전체 시험은 차례로(동시에 돌리지 않는다), 앱 빌드는 화면 묶음이 바뀌는 일만.';
 
 export const TEXTS = {
   en: {
@@ -55,8 +58,8 @@ export const TEXTS = {
     'sum.canonDecisions': ({ files, more }) => 'The child changed decision sources: ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : '') + '. Rewrite the BRIEF decision rows or point them at the source entry', // canon-drift: docs.json decisionSources
     'sum.canonEdited': ({ files, more }) => 'The child edited canon files (the conductor owns canon): ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : ''),
     'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<target>'; return remote ? 'You work on a branch of this PC\'s repository on a remote machine: commit your work and close with atrium done ok; the board fetches the branch and your parent lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
-      : review ? 'This task was handed off with --review: do not land it. Commit, ' + c('git merge ' + target) + ', run the repo tests, then atrium done ok; your parent reviews and lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
-      : 'If you work on a branch, you land it yourself: commit, ' + c('git merge ' + target) + ', run the repo tests, ' + c('atrium land') + ', then atrium done ok (the board refuses done ok before the landing, then ' + (keep ? 'keeps you and the worktree for the next task' : 'closes you and removes the worktree') + '). In the done report, give the branch, the landed commit, the tests you ran with results, and one line "User gets: …".'; },
+      : review ? 'This task was handed off with --review: do not land it. Commit, ' + c('git merge ' + target) + ', run the repo tests, then atrium done ok; your parent reviews and lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".' + HEAVY_EN
+      : 'If you work on a branch, you land it yourself: commit, ' + c('git merge ' + target) + ', run the repo tests, ' + c('atrium land') + ', then atrium done ok (the board refuses done ok before the landing, then ' + (keep ? 'keeps you and the worktree for the next task' : 'closes you and removes the worktree') + '). In the done report, give the branch, the landed commit, the tests you ran with results, and one line "User gets: …".' + HEAVY_EN; },
   },
   ko: {
     notLanded: ({ branch, ahead, target }) => '아직 착지하지 않았다: 브랜치 ' + branch + '가 ' + target + '보다 커밋 ' + ahead + '개 앞서 있다. 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 ' + c('atrium land') + '를 치고 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
@@ -100,7 +103,7 @@ export const TEXTS = {
     'sum.canonDecisions': ({ files, more }) => '하위가 결정 원천을 바꿨다: ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : '') + '. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다',
     'sum.canonEdited': ({ files, more }) => '하위가 정본 파일을 고쳤다(정본은 지휘 세션이 고친다): ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : ''),
     'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<대상>'; return remote ? '원격 기계에서 이 PC 저장소의 브랜치를 고친다: 커밋하고 atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
-      : review ? '--review로 맡은 일이라 착지하지 않는다: 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 atrium done ok. 부모가 검토하고 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
-      : '브랜치에서 일하면 스스로 착지한다: 커밋, ' + c('git merge ' + target) + ', 저장소 시험, ' + c('atrium land') + ', 그다음 atrium done ok(착지 전 done ok는 판이 거절하고, 착지 뒤 ' + (keep ? '다음 일을 위해 너와 워크트리를 둔다' : '너를 닫고 워크트리를 지운다') + '). done 글에 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'; },
+      : review ? '--review로 맡은 일이라 착지하지 않는다: 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 atrium done ok. 부모가 검토하고 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + HEAVY_KO
+      : '브랜치에서 일하면 스스로 착지한다: 커밋, ' + c('git merge ' + target) + ', 저장소 시험, ' + c('atrium land') + ', 그다음 atrium done ok(착지 전 done ok는 판이 거절하고, 착지 뒤 ' + (keep ? '다음 일을 위해 너와 워크트리를 둔다' : '너를 닫고 워크트리를 지운다') + '). done 글에 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + HEAVY_KO; },
   },
 };

@@ -396,7 +396,13 @@ export class Branch {
   // P115: token false면 토큰을 빼고 준다(패널에 치는 줄과 셸 기록에 남지 않게. atrium은 데이터 폴더 sessions/<ID>.token을 읽는다)
   envFor(sessionId, { token = true } = {}) {
     const c = this.b.cfg;
-    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ATRIUM_LANG: sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b)), ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}) }; // P416: 세션 언어(띄우기 전이면 판 언어)
+    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ATRIUM_LANG: sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b)), ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}), ...this.testTmpEnv() }; // P416: 세션 언어(띄우기 전이면 판 언어)
+  }
+  // heavy: 판 설정 testTmpDir이 있으면 세션 env의 ATRIUM_TEST_TMP(npm test의 시험 임시 뿌리 자리, scripts/test-tmp.mjs). 없으면 넣지 않는다
+  testTmpEnv() {
+    let v = '';
+    try { v = String(this.b.features.settings.get().testTmpDir || '').trim(); } catch {}
+    return v ? { ATRIUM_TEST_TMP: v } : {};
   }
   allowRules() { return [...branchAllow(), uploadsReadRule(this.b.cfg.dataDir)]; } // P162: 업로드 자리(붙여 넣은 그림) 읽기
   // writeSessionSettings에 더할 값
@@ -722,6 +728,7 @@ export class Branch {
     if (op === 'done') { const r = this.units.doneVerb(s, body); try { if (this.b.know) this.b.know.touch(s.workspaceKey); } catch {} return r; } // P180: atrium done ok|failed "<글>". P364: 색인이 있으면 뒤에서 고쳐 둔다
     if (op === 'guide') return this.guideVerb(s, body); // P182: atrium guide [주제]
     if (op === 'land') return this.lander.verb(s, body); // k16: atrium land [<워커>]
+    if (op === 'heavy') return this.b.heavy ? this.b.heavy.verb(s, body) : Promise.reject(apiError('unavailable', 'heavy turns are not available on this board')); // heavy: atrium heavy(무거운 작업 차례)
     if (op === 'merge') throw Object.assign(new Error(twork(this.callerLang(s), 'mergerRemoved', { what: 'atrium merge go' })), { code: 'merger_removed' }); // 2026-12-10: 걷은 병합 봇의 동사(옛 CLI)
     if (op === 'item') return this.units.item(s, body); // P180: atrium item
     if (op === 'items') return this.units.items(s, body); // P180: atrium items

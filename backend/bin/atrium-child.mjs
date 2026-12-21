@@ -39,6 +39,7 @@ import { TEXTS as CHILD_TEXTS } from '../src/texts/child.mjs'; // P419: 이 명�
 import { TEXTS as HELP_TEXTS } from '../src/texts/child-help.mjs'; // P419: 긴 사용법 두 벌
 import { TEXTS as LAND_TEXTS } from '../src/texts/land.mjs'; // k16: atrium land 글
 import { landGit } from '../src/land-git.mjs'; // k16: 착지의 git 일(이 셸에서)
+import { runHeavy, splitHeavyArgv } from '../src/heavy-run.mjs'; // heavy: atrium heavy(무거운 작업 차례)
 
 // P181: 하위에게 일을 맡긴 뒤의 안내(폴링하지 않고 턴을 끝낸다)
 const handOff = () => T('handOff');
@@ -138,7 +139,23 @@ function trustLines(x) {
 }
 const roleName = (role) => T('roleName', { role }); // P419: 저장된 한국어 역할 낱말을 영어 출력에서만 바꾼다
 
+// heavy: atrium heavy [--name <이름>] -- <명령…>. 판 세션이 아니거나 판이 답하지 않아도 명령은 돈다(차례 없이, 한 줄 알림). 명령 안의 --help 등을 이 CLI가 읽지 않게 다른 동사보다 먼저
+async function heavyVerb() {
+  const at = argv.indexOf('heavy');
+  const { flags: hf, cmd: hc } = splitHeavyArgv(at >= 0 ? argv.slice(at + 1) : []);
+  TOKEN = sessionToken();
+  const onBoard = !!(E('PORT') && E('SESSION_ID') && TOKEN);
+  const ask = async (body) => {
+    if (!onBoard) throw new Error(T('notBoard'));
+    const r = await call('heavy', body, 15000);
+    if (r.error) throw Object.assign(new Error(r.error.message || r.error.code), { code: r.error.code });
+    return r.result;
+  };
+  process.exit(await runHeavy({ call: ask, cmd: hc, name: hf.name || null, lang: LANG }));
+}
+
 async function main() {
+  if (cmd === 'heavy') return heavyVerb(); // heavy
   // P115: help는 모델이 읽는 짧은 사용법, --json은 기계용 계약, --long은 예전의 긴 설명. 보드에 묻지 않는다
   // P296: 판이 띄운 세션이면 보드에 이 세션의 허용 동사를 묻는다(자체 오케스트레이션 세션은 허용 동사만 보인다). 묻지 못하면 전체
   if ((cmd === 'help' && rest[0] === 'plan') || (cmd === 'plan' && (flags.help || argv.includes('--help')))) return say(PLAN_HELPS[LANG]); // P304: atrium help plan. P419: 이 명령의 언어(LANG)

@@ -142,6 +142,8 @@ const VERB_SHAPE = [
   { name: 'schedule', out: ['id', 'target', 'targetName', 'dueAt', 'dueText', 'every', 'times', 'until', 'missed', 'by', 'status', 'self', 'lines', 'schedules', 'next'] },
   // k16: 워커 착지(브랜치를 대상 브랜치에 ff-only로 올린다. git은 명령을 친 셸에서 돈다)
   { name: 'land', out: ['landed', 'unit', 'tip', 'from', 'target', 'branch', 'moved', 'pushed', 'pushError', 'name'] },
+  // heavy: 무거운 작업 차례(전체 시험·빌드를 판이 주는 이 PC 전체의 차례에 돌린다. 명령은 CLI가 돌리고 종료 코드를 그대로 돌려준다)
+  { name: 'heavy', out: ['id', 'granted', 'position', 'slots', 'waitedMs', 'ahead'] },
   // P440: 내가 보낸 아직 들어가지 않은 글 거두기
   { name: 'cancel', out: ['deliveryId', 'name', 'status', 'reason'] },
   // P440: 나에게 온 대기 글을 스스로 꺼내 받기(받는 쪽이 고른다)

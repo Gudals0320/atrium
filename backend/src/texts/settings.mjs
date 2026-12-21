@@ -3,6 +3,7 @@
 const HINT_EN = {
   voiceTerms: 'correct spellings only, one per line or separated by commas (no < or >)',
   worktreeRoot: 'an absolute path starting with a drive (for example E:/worktrees)',
+  testTmpDir: 'an absolute path starting with a drive, outside any git repository (for example E:/worktrees/_test-tmp)',
   remoteAllowedLogins: 'separate login names with commas',
   todoTidyModel: 'a model name (for example haiku)',
   todoTidyLauncher: 'a launcher ID',
@@ -12,6 +13,7 @@ const HINT_EN = {
 const HINT_KO = {
   voiceTerms: '맞는 표기만 한 줄에 하나 또는 쉼표로(꺾쇠 < > 없이)',
   worktreeRoot: '드라이브로 시작하는 절대 경로(예: E:/worktrees)',
+  testTmpDir: '드라이브로 시작하는 절대 경로, git 저장소 밖(예: E:/worktrees/_test-tmp)',
   remoteAllowedLogins: '로그인 이름을 쉼표로 구분하세요',
   todoTidyModel: '모델 이름(예: haiku)',
   todoTidyLauncher: '런처 ID',
@@ -23,6 +25,8 @@ const LABEL_EN = {
   tray: 'Keep running in the tray and show notifications after the window closes. The tray menu can start or stop the backend.',
   archiveDays: 'Archive outside conversations and closed sessions this many days after their last activity (0: off).',
   autoOpenRepos: 'Open Git repositories you worked in from the terminal (Claude Code CLI) as workspaces automatically.',
+  heavySlots: 'Heavy jobs at once (atrium heavy: full test suites and builds across this PC)',
+  testTmpDir: 'Test temp folder. Set: sessions the board launches get ATRIUM_TEST_TMP, and npm test makes its temp root there (pick a folder excluded from antivirus scanning, outside repositories). Empty: the system temp folder.',
   worktreeRoot: 'Folder for worktrees of harnesses other than Claude Code. Empty: .claude/worktrees inside the repository; set: <folder>/<repo ID>/<name>.',
   remoteSameUser: 'Accept requests through Tailscale only from the user logged in on this PC and the allowed list.',
   remoteAccess: 'Allow remote access: off blocks registered devices and every request through Tailscale and ends current remote connections.',
@@ -72,6 +76,8 @@ const LABEL_KO = {
   tray: '창을 닫아도 트레이에서 실행하며 알림을 표시합니다. 트레이 메뉴에서 백엔드를 시작하거나 중지할 수 있습니다.',
   archiveDays: '마지막 활동 이후 지정한 일수가 지난 보드 외부 대화와 닫힌 세션을 자동 보관합니다 (0: 사용 안 함).',
   autoOpenRepos: '터미널(Claude Code CLI)에서 작업한 Git 저장소를 프로젝트로 자동으로 엽니다.',
+  heavySlots: '한 번에 도는 무거운 작업 수입니다(atrium heavy: 이 PC 전체의 전체 시험·빌드).',
+  testTmpDir: '시험 임시 폴더입니다. 채우면 판이 띄우는 세션에 ATRIUM_TEST_TMP로 넣어 npm test가 그 아래에 임시 뿌리를 만듭니다(백신 검사 예외이고 저장소 밖인 폴더). 비우면 시스템 임시 폴더입니다.',
   worktreeRoot: 'Claude Code가 아닌 하네스의 워크트리를 만들 폴더입니다. 비우면 저장소 안 .claude/worktrees에 만들고, 채우면 <위치>/<리포 ID>/<이름>에 만듭니다.',
   remoteSameUser: 'Tailscale을 통한 요청은 이 PC에 로그인한 사용자와 허용 목록의 사용자만 허용합니다.',
   remoteAccess: '원격 접속 허용: 끄면 등록된 기기와 Tailscale을 통한 요청을 모두 차단하고 현재 원격 연결을 종료합니다.',
