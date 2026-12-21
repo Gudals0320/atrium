@@ -90,6 +90,8 @@
 - 시스템 지표(CPU·커밋)는 빌드가 없을 때만 잰다. 프로세스별 CPU는 `Win32_PerfRawData_PerfProc_Process`.
 - 부하 흔들림 재현: 스스로 끝나는 빈 반복 node 여럿을 띄운 채 그 시험을 동시에 여러 번 돌려 실패율을 잰다. 시험은 고정 sleep 대신 조건을 되묻고, 시간 창은 가짜 시계로 본다.
 
+- `npm test`(`scripts/test-tmp.mjs`)는 코어 절반 동시(`ATRIUM_TEST_CONCURRENCY`로 바꿈), Windows에서 BelowNormal(`ATRIUM_TEST_PRIORITY=normal`로 끔)로 돈다. 24코어에서 동시 24·보통 우선순위는 평균 CPU 58%·p90 98%에 P257·P346이 시간 초과로 떨어졌고, 동시 12·BelowNormal은 2.40분, 평균 38%·p90 66%로 다 통과했다. 시험 임시 뿌리는 기본 `os.tmpdir()`이고, `ATRIUM_TEST_TMP`(판 설정 `testTmpDir`이면 판이 띄운 세션에 넣는다, git 트리 안이면 경고하고 기본으로)로 Defender 제외 폴더 같은 git 밖 자리를 고른다. 전체 시험·빌드는 `atrium heavy -- <명령>`으로 판의 PC 전체 차례(`heavySlots`, 기본 1)를 받아 돌리고, backend·app 전체 시험은 동시에 돌리지 않는다 [`scripts/test-tmp.mjs`, `backend/src/heavy.mjs`, `backend/test/heavy.test.mjs`].
+
 ## 단위 시험
 
 - 백엔드: `cd backend && npm test`(임시 폴더는 `%TEMP%\mtask-run-*`에 모아 지운다).
