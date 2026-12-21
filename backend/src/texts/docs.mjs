@@ -4,6 +4,10 @@ import { BOARD_PREFIX } from '../text.mjs';
 
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const list = (v) => [].concat(v ?? []);
+// canon-drift: 밀림 글의 결정 이름들("질문" · "커밋 제목")과 지난 시간
+const items = (v) => list(v).map((x) => '"' + x + '"').join(' · ');
+const agoEn = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h ago` : `${Math.max(1, Math.floor(ms / 60000))}m ago`);
+const agoKo = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}시간 전` : `${Math.max(1, Math.floor(ms / 60000))}분 전`);
 // PLAN 세 절 이름(절 코드 → 이름)
 const PLAN_KO = { now: '지금', next: '다음', open: '열린 결정' };
 const PLAN_EN = { now: 'Now', next: 'Next', open: 'Open decisions' };
@@ -42,7 +46,7 @@ export const TEXTS = {
     // ---- K1: topics/ 주제 정본 ----
     'p.topicBudget': ({ shown, chars, budget }) => `${shown}: ${fmt(chars)} chars, topic doc limit ${fmt(budget)}. Do not delete facts: split it into two sub-topic files and add both to the ARCH.md topic routing table`,
     'p.topicBudget.short': ({ name, chars, budget }) => `topic ${name} ${fmt(chars)} > ${fmt(budget)} chars`,
-    'p.topicShape': ({ shown, miss, heads }) => `${shown} is not in topic form (${[...list(miss).map((m) => TOPIC_MISS_EN[m] || m), ...(heads ? ['sections: ' + (list(heads).length ? list(heads).join(' · ') : 'none')] : [])].join('; ')}). Line 1 "# <title>", next line "Scope: <paths, words>", then exactly ## Current baseline · ## Invariants and pitfalls · ## Source entry points (or the Korean forms)`,
+    'p.topicShape': ({ shown, miss, heads }) => `${shown} is not in topic form (${[...list(miss).map((m) => TOPIC_MISS_EN[m] || m), ...(heads ? ['sections: ' + (list(heads).length ? list(heads).join(' · ') : 'none')] : [])].join('; ')}). Line 1 "# <title>", next line "Scope: <paths, words>" (paths and globs in backticks; items without them are words), then exactly ## Current baseline · ## Invariants and pitfalls · ## Source entry points (or the Korean forms)`,
     'p.topicShape.short': ({ name }) => `topic ${name} not in form`,
     'p.orphanTopic': ({ shown }) => `${shown} is not linked from ARCH.md (topic routing table). Add a row with a link, or delete it if it is not needed`,
     'p.orphanTopic.short': ({ name }) => `topic ${name} not routed`,
@@ -50,8 +54,13 @@ export const TEXTS = {
     'p.stalePointer.short': ({ name, n }) => `topic ${name}: ${n} stale pointer(s)`,
     'p.lostEvidence': ({ shown, n, sample }) => `${shown}: ${n} evidence pointer(s) in HEAD are gone without a superseded/retired declaration in .atrium/know.json (e.g. \`${sample}\`). Put them back or declare them`,
     'p.lostEvidence.short': ({ name, n }) => `topic ${name}: ${n} pointer(s) lost`,
-    'p.uncoveredPaths': ({ n, total, sample }) => `${n} of ${total} source files fall under no topic's scope (e.g. ${[].concat(sample || []).join(', ')}). Add them to a topic's Scope: line or the ARCH routing table (.atrium/docs.json coverage.dirs narrows the folders checked)`,
+    'p.uncoveredPaths': ({ n, total, sample, bare }) => `${n} of ${total} source files fall under no topic's scope (e.g. ${[].concat(sample || []).join(', ')}). Add them to a topic's Scope: line or the ARCH routing table (.atrium/docs.json coverage.dirs narrows the folders checked)${bare ? `. ${bare.m} of them match a scope item without backticks (e.g. ${bare.item}), which was read as a topic word: wrap it in backticks` : ''}`,
     'p.uncoveredPaths.short': ({ n }) => `${n} source file(s) under no topic`,
+    // canon-drift: 관할 줄·라우팅 표 관할 칸의 백틱 없는 경로 항목(백틱 없는 항목은 주제어로 읽힌다, know-text parseJurisdiction)
+    'p.bareScopePath': ({ n, item, shown }) => `${n} scope item(s) look like paths but have no backticks (e.g. ${item} in ${shown}); items without backticks are read as topic words, not path scopes. Wrap paths and globs in backticks`,
+    'p.bareScopePath.short': ({ n }) => `${n} unticked scope path(s)`,
+    'p.decisionSources': ({ file }) => `${file}: decisionSources must be a list of repo-relative paths or globs; it is ignored until fixed`,
+    'p.decisionSources.short': () => 'docs.json decisionSources broken',
     // k19(#22 M4): know.json 선언 점검(checkKnowDecl)
     'p.badKnowJson': ({ file, err }) => `${file} is not valid JSON (${err}): every retired and superseded declaration is off until it is fixed`,
     'p.badKnowJson.short': ({ file }) => `${file} broken`,
@@ -71,7 +80,7 @@ export const TEXTS = {
     'rule.all': ({ d, fixWhen }) => `${BOARD_PREFIX} Doc rules (${d || 'root'}): docs hold only the current state of their content; rewrite, do not append. `
       + `${d}BRIEF.md = why, what and what was decided (decision table rows up to 500 chars; when a decision changes, rewrite its row), `
       + `${d}ARCH.md = only the current structure and the topic routing table (no tuning values), `
-      + `${d}topics/<topic>.md = the living doc of one topic (scope line; current baseline, invariants and pitfalls, source entry points; up to 8,000 chars each), `
+      + `${d}topics/<topic>.md = the living doc of one topic (scope line: wrap paths and globs in backticks, items without them are topic words; current baseline, invariants and pitfalls, source entry points; up to 8,000 chars each), `
       + `${d}PLAN.md = only Now / Next / Open decisions (settled decisions become BRIEF rows; delete finished work). `
       + 'Work records live on the board (units, done reports), not in docs. The lead session (you) edits the docs; workers only report the facts to change and their evidence. '
       + `${fixWhen}, sentence by sentence. A measurement, pitfall or reason you remove must stay in a source (record, code comment, done report); if none has it, record it first. `
@@ -97,6 +106,10 @@ export const TEXTS = {
     'r.none': 'No violations.',
     'r.some': ({ n }) => `${n} violation(s) (not blocking; the lead session fixes them):`,
     'r.topicNear': ({ file, chars, budget }) => `Near limit (not a violation): ${file} ${fmt(chars)} / ${fmt(budget)} chars (${Math.floor((chars * 100) / budget)}%). A candidate to split into sub-topics before it passes the limit`,
+    'r.decisionNomatch': ({ file, n, sample }) => `Decision sources (not a violation): ${n} entr${n === 1 ? 'y' : 'ies'} of decisionSources in ${file} match no tracked file (e.g. ${sample})`,
+    // canon-drift: BRIEF 밀림(doc-drift.mjs). 알림은 지휘 세션의 다음 전달 끝, r.drift는 atrium docs 줄
+    'drift.line': (v) => `${BOARD_PREFIX} BRIEF drift: ${v.n} decision(s) since the last BRIEF commit ${v.sha} (${agoEn(v.ms)}; ${v.cards} answered decision card(s), ${v.commits} commit(s) to decision sources): ${items(v.items)}${v.more ? ` and ${v.more} more` : ''}. Rewrite the BRIEF decision rows or point them at the source entry, and drop them from PLAN open decisions (details: atrium docs)`,
+    'r.drift': (v) => `BRIEF drift (not a violation): ${v.n} decision(s) since the last BRIEF commit ${v.sha} (${agoEn(v.ms)}; ${v.cards} card(s), ${v.commits} source commit(s)): ${items(v.items)}${v.more ? ` and ${v.more} more` : ''}. Rewrite the BRIEF decision rows or point them at the source entry`,
     'r.localOnly': ({ n }) => `Local-only evidence (not a violation): ${n} pointer(s) in topic docs point to git-ignored paths that a public clone cannot open`,
     // ---- atrium docs init ----
     'init.badOnly': ({ bad }) => `--only takes brief, arch or plan (comma-separated): ${bad || 'empty'}`,
@@ -145,7 +158,7 @@ export const TEXTS = {
     'note.dirMoved': ({ file, dir }) => `문서 자리는 .atrium/이다: ${file}의 dir "${dir}"는 따르지 않는다(그 키를 지우고 문서를 .atrium/으로 옮긴다)`,
     'p.topicBudget': ({ shown, chars, budget }) => `${shown}: ${fmt(chars)}자, 주제 문서 상한 ${fmt(budget)}자. 사실을 지우지 말고 하위 주제 두 파일로 나눠 ARCH.md 주제 라우팅 표에 올린다`,
     'p.topicBudget.short': ({ name, chars, budget }) => `주제 ${name} ${fmt(chars)}자 > ${fmt(budget)}`,
-    'p.topicShape': ({ shown, miss, heads }) => `${shown}: 주제 문서 꼴이 아니다(${[...list(miss).map((m) => TOPIC_MISS_KO[m] || m), ...(heads ? ['절: ' + (list(heads).length ? list(heads).join(' · ') : '없음')] : [])].join('; ')}). 1행 "# <제목>", 다음 줄 "관할: <항목>", 절은 ## 지금 기준 · ## 불변식과 함정 · ## 원문 입구 셋(영어 판은 Scope:와 영어 세 절)`,
+    'p.topicShape': ({ shown, miss, heads }) => `${shown}: 주제 문서 꼴이 아니다(${[...list(miss).map((m) => TOPIC_MISS_KO[m] || m), ...(heads ? ['절: ' + (list(heads).length ? list(heads).join(' · ') : '없음')] : [])].join('; ')}). 1행 "# <제목>", 다음 줄 "관할: <항목>"(경로·글로브는 백틱, 백틱 없는 항목은 주제어), 절은 ## 지금 기준 · ## 불변식과 함정 · ## 원문 입구 셋(영어 판은 Scope:와 영어 세 절)`,
     'p.topicShape.short': ({ name }) => `주제 ${name} 꼴 밖`,
     'p.orphanTopic': ({ shown }) => `${shown}가 ARCH.md(주제 라우팅 표)에 링크되어 있지 않다. 표에 행(링크)을 더하거나 필요 없으면 지운다`,
     'p.orphanTopic.short': ({ name }) => `주제 ${name} 라우팅 표 밖`,
@@ -153,8 +166,12 @@ export const TEXTS = {
     'p.stalePointer.short': ({ name, n }) => `주제 ${name} 깨진 포인터 ${n}개`,
     'p.lostEvidence': ({ shown, n, sample }) => `${shown}: HEAD에 있던 근거 포인터 ${n}개가 .atrium/know.json 선언(superseded·retired) 없이 사라졌다(예: \`${sample}\`). 되살리거나 선언한다`,
     'p.lostEvidence.short': ({ name, n }) => `주제 ${name} 포인터 ${n}개 사라짐`,
-    'p.uncoveredPaths': ({ n, total, sample }) => `소스 파일 ${total}개 중 ${n}개가 어느 주제 정본의 관할에도 없다(예: ${[].concat(sample || []).join(', ')}). 주제의 관할: 줄이나 ARCH 주제 라우팅 표에 더한다(.atrium/docs.json coverage.dirs로 볼 폴더를 좁힌다)`,
+    'p.uncoveredPaths': ({ n, total, sample, bare }) => `소스 파일 ${total}개 중 ${n}개가 어느 주제 정본의 관할에도 없다(예: ${[].concat(sample || []).join(', ')}). 주제의 관할: 줄이나 ARCH 주제 라우팅 표에 더한다(.atrium/docs.json coverage.dirs로 볼 폴더를 좁힌다)${bare ? `. 그중 ${bare.m}개는 백틱 없는 관할 항목(예: ${bare.item})에 맞는다: 백틱이 없어 주제어로 읽혔다(백틱으로 감싼다)` : ''}`,
     'p.uncoveredPaths.short': ({ n }) => `관할 밖 소스 ${n}개`,
+    'p.bareScopePath': ({ n, item, shown }) => `관할에 백틱 없는 경로 항목 ${n}개(예: ${shown}의 ${item}). 백틱 없는 항목은 주제어로 읽혀 경로 관할이 되지 않는다. 경로·글로브는 백틱으로 감싼다`,
+    'p.bareScopePath.short': ({ n }) => `관할 백틱 없는 경로 ${n}개`,
+    'p.decisionSources': ({ file }) => `${file}: decisionSources는 저장소 상대 경로·글로브 목록이어야 한다. 고칠 때까지 쓰지 않는다`,
+    'p.decisionSources.short': () => 'docs.json decisionSources 꼴 밖',
     'p.badKnowJson': ({ file, err }) => `${file}이 JSON으로 읽히지 않는다(${err}). 고칠 때까지 걷어냄·대체됨 선언이 모두 꺼진다`,
     'p.badKnowJson.short': ({ file }) => `${file} 깨짐`,
     'p.knowEntryDropped': ({ file, n, sample, why }) => `${file}: 꼴이 틀려 버려진 선언 ${n}개(예: ${sample}: ${DROP_KO[why] || why}). 고치거나 지운다`,
@@ -171,7 +188,7 @@ export const TEXTS = {
     'rule.all': ({ d, fixWhen }) => `${BOARD_PREFIX} 문서 규칙(${d || '뿌리'}): 문서는 내용의 지금 상태만 담고, 다시 쓰고 덧붙이지 않는다. `
       + `${d}BRIEF.md = 왜·무엇·정한 것(정한 것 표 행 500자 이하, 바뀌면 그 행을 다시 쓴다), `
       + `${d}ARCH.md = 지금의 구조와 주제 라우팅 표만(조율 값 없음), `
-      + `${d}topics/<주제>.md = 주제 하나의 정본(관할 줄, 지금 기준·불변식과 함정·원문 입구, 파일당 8,000자), `
+      + `${d}topics/<주제>.md = 주제 하나의 정본(관할 줄: 경로·글로브는 백틱으로 감싼다, 백틱 없는 항목은 주제어. 지금 기준·불변식과 함정·원문 입구, 파일당 8,000자), `
       + `${d}PLAN.md = 지금 / 다음 / 열린 결정만(정해지면 BRIEF 행, 끝난 일은 지운다). `
       + '작업 기록은 보드(일, done 보고)에 있고 문서가 아니다. 고치는 것은 지휘 세션(너)이고 워커는 바꿀 사실과 근거만 보고한다. '
       + `${fixWhen}: 문장 단위로 고치고, 빼는 측정값·함정·까닭은 원문(기록·코드 주석·done 보고)에 있어야 한다(없으면 먼저 기록으로 남긴다). `
@@ -195,6 +212,9 @@ export const TEXTS = {
     'r.none': '어긴 것 없음.',
     'r.some': ({ n }) => `어긴 것 ${n}개(막지 않는다. 지휘 세션이 고친다):`,
     'r.topicNear': ({ file, chars, budget }) => `상한 가까움(어긴 것 아님): ${file} ${fmt(chars)} / ${fmt(budget)}자(${Math.floor((chars * 100) / budget)}%). 상한을 넘기 전에 하위 주제로 나눌 후보`,
+    'r.decisionNomatch': ({ file, n, sample }) => `결정 원천(어긴 것 아님): ${file} decisionSources의 ${n}개 항목이 추적 파일에 맞지 않는다(예: ${sample})`,
+    'drift.line': (v) => `${BOARD_PREFIX} BRIEF 밀림: 마지막 BRIEF 커밋 ${v.sha}(${agoKo(v.ms)}) 뒤 결정 ${v.n}개(답한 결정 카드 ${v.cards}, 결정 원천 커밋 ${v.commits}): ${items(v.items)}${v.more ? ` 외 ${v.more}개` : ''}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리키고, PLAN 열린 결정에서 지운다(자세히: atrium docs)`,
+    'r.drift': (v) => `BRIEF 밀림(어긴 것 아님): 마지막 BRIEF 커밋 ${v.sha}(${agoKo(v.ms)}) 뒤 결정 ${v.n}개(카드 ${v.cards}, 결정 원천 커밋 ${v.commits}): ${items(v.items)}${v.more ? ` 외 ${v.more}개` : ''}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다`,
     'r.localOnly': ({ n }) => `로컬 전용 근거(어긴 것 아님): 주제 문서의 근거 포인터 ${n}개가 git이 무시하는 경로를 가리켜 공개 클론에서는 열리지 않는다`,
     'init.badOnly': ({ bad }) => `--only는 brief, arch, plan 가운데서 고른다(쉼표로): ${bad || '빈 값'}`,
     'init.dirIgnored': ({ dir }) => `문서 자리는 .atrium/이다: "${dir}"는 따르지 않는다.`,

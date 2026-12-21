@@ -12,6 +12,9 @@
 // - P346 문서 시작 알림: git 워크스페이스에서 지휘 세션이 처음 일을 맡길 때 살아 있는 문서가 없으면(BRIEF·ARCH·PLAN, docs.json 모두 없음)
 //   그 세션의 다음 전달 앞에 한 줄(DOC_START_LINE)을 한 번 붙인다(decisions.mjs attachFront, 판 명령 알림 다음). 워크스페이스마다 한 번(판 기록 meta docsStart:<키>).
 //   실은 전달이 실패·취소되면 다음 전달에 다시 싣는다. 그새 문서가 생겼으면 싣지 않는다.
+// - canon-drift BRIEF 밀림(doc-drift.mjs): 지휘 세션의 턴 끝·done 받기에 점검과 함께 센다. 문턱을 넘으면 워크스페이스마다 한 번(판 meta docsDrift:<키>,
+//   그 뒤 3개 더 쌓일 때마다 다시) 다음 전달 끝에 한 줄을 붙인다. 지휘 세션이 여럿이면 docs.json leads가 있을 때 그 세션만(isLead), 없으면 먼저 턴을 끝낸 세션.
+//   atrium docs(와 판 API docs.status)는 결정이 하나라도 있으면 늘 줄로 보인다(어긴 것 아님, 문제 서명 밖).
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +29,7 @@ import { route, topicTable } from './know-core.mjs'; // k21(#22 M22): 일 머리
 import { TOPIC_PATH } from './know-text.mjs';
 import { hintsOfTask } from './know.mjs';
 import { CANON_SHOWN } from './land-plan.mjs';
+import { driftOf, shouldNotify, driftVars } from './doc-drift.mjs'; // canon-drift: BRIEF 밀림
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');
@@ -50,8 +54,9 @@ function apiError(code, message) { return Object.assign(new Error(message), { co
 
 export class DocWatch {
   // b: 백엔드(store, sessions, log). branch: Branch(일 관계)
-  constructor(b, branch, { waitMs = DOC_WAIT_MS, checker = checkDocs } = {}) {
-    this.b = b; this.branch = branch; this.waitMs = waitMs; this.checker = checker;
+  constructor(b, branch, { waitMs = DOC_WAIT_MS, checker = checkDocs, now = Date.now } = {}) {
+    this.b = b; this.branch = branch; this.waitMs = waitMs; this.checker = checker; this.now = now;
+    this.driftPending = new Map(); // canon-drift: 세션 ID → 다음 전달 끝에 붙일 BRIEF 밀림 한 줄
     this.prev = new Map(); // 세션 ID → 마지막으로 본 상태(턴 끝 판정)
     this.pending = new Map(); // 세션 ID → 다음 전달에 붙일 경고 한 줄
     this.warned = new Map(); // 세션 ID → 마지막으로 알린 문제 서명
@@ -113,7 +118,8 @@ export class DocWatch {
   runFor(s, root, { force = false, why = 'turn' } = {}) {
     const sid = s.sessionId;
     this.waiting.set(sid, (this.waiting.get(sid) || 0) + 1);
-    return this.check(root).then((res) => {
+    return this.check(root).then(async (res) => {
+      await this.driftFor(s, root); // canon-drift: 점검과 같은 기다림 안에서 센다(done 알림에 실리게)
       if (!res) return null;
       const sig = problemSig(res);
       if (!sig) { this.warned.delete(sid); this.pending.delete(sid); return res; }
@@ -123,6 +129,30 @@ export class DocWatch {
       try { this.store().addEvent(sid, 'doc_check', { why, problems: res.problems.map((p) => p.code + (p.file ? ':' + p.file : '')) }); } catch {}
       return res;
     }).finally(() => { const n = (this.waiting.get(sid) || 1) - 1; if (n > 0) this.waiting.set(sid, n); else this.waiting.delete(sid); });
+  }
+
+  // canon-drift: 이 워크스페이스의 BRIEF 밀림 → doc-drift driftOf 값 | null
+  driftOf(wsKey, root) {
+    return driftOf({ root, store: this.store(), sessions: this.b.sessions, wsKey, sources: loadDocConfig(root).config.decisionSources });
+  }
+  // canon-drift: 지휘 세션 s를 위해 밀림을 세고, 알릴 때면 다음 전달에 붙일 한 줄을 둔다. 알림 기록은 워크스페이스마다(같은 밀림을 다른 지휘 세션에게 되풀이하지 않는다)
+  async driftFor(s, root) {
+    try {
+      const st = this.store();
+      if (!s || !s.workspaceKey || !st.getMeta || !st.setMeta) return null;
+      const d = await this.driftOf(s.workspaceKey, root);
+      const now = this.now();
+      const key = 'docsDrift:' + s.workspaceKey;
+      if (!shouldNotify(d, st.getMeta(key), now)) return d; // 알림 판정과 기록 사이에 await가 없다(두 지휘 세션이 같은 밀림을 받지 않는다)
+      st.setMeta(key, { brief: d.sha, n: d.n, at: now, session: s.name });
+      this.driftPending.set(s.sessionId, t(this.langOf(s), 'drift.line', driftVars(d, now)));
+      try { st.addEvent(s.sessionId, 'doc_drift', { brief: d.sha, n: d.n, cards: d.cards.length, commits: d.commits.length }); } catch {}
+      return d;
+    } catch (e) { if (this.b.log) this.b.log('doc drift error', e && e.stack); return null; }
+  }
+  // canon-drift: atrium docs·docs.status 결과 끝의 밀림 줄(결정이 하나라도 있으면) → [줄]
+  async driftLines(wsKey, root, lang) {
+    try { const d = wsKey ? await this.driftOf(wsKey, root) : null; return d && d.n ? [t(lang, 'r.drift', driftVars(d, this.now()))] : []; } catch (e) { if (this.b.log) this.b.log('doc drift lines error', e && e.stack); return []; }
   }
 
   // 판의 상태 변화(bus session). 지휘 세션의 턴 끝이면 점검한다
@@ -145,12 +175,14 @@ export class DocWatch {
       if (Date.now() - d.docWaitAt < this.waitMs) return 'wait';
     }
     const line = this.pending.get(sid);
-    if (!line) return undefined;
-    this.pending.delete(sid);
-    d.text = d.text + '\n\n' + line;
+    const drift = this.driftPending.get(sid); // canon-drift
+    if (!line && !drift) return undefined;
+    this.pending.delete(sid); this.driftPending.delete(sid);
+    d.text = d.text + '\n\n' + [line, drift].filter(Boolean).join('\n');
     const st = this.store();
     if (st.updateDeliveryText) try { st.updateDeliveryText(d.deliveryId, d.text); } catch {}
-    try { st.addEvent(sid, 'doc_warn', { deliveryId: d.deliveryId, line }); } catch {}
+    if (line) try { st.addEvent(sid, 'doc_warn', { deliveryId: d.deliveryId, line }); } catch {}
+    if (drift) try { st.addEvent(sid, 'doc_drift_sent', { deliveryId: d.deliveryId }); } catch {}
     return undefined;
   }
   // done 알림 끝에 붙일 줄(지휘 세션이 받을 때만). 점검을 다시 돌려 경고가 그 알림에 실리게 한다
@@ -248,6 +280,7 @@ export class DocWatch {
     const res = localizeDocs(await this.checker(sessionCheckoutOf(s, root) || root), L);
     const lead = res.on ? this.isLead(s, root) : false;
     const lines = reportLines(res, L);
+    if (res.on) lines.push(...await this.driftLines(s.workspaceKey, root, L)); // canon-drift: 밀림은 워크스페이스 뿌리(주 체크아웃 HEAD)로 센다
     if (res.on && res.problems.length) lines.push(t(L, lead ? 'w.lead' : 'w.notLead'));
     return { ...res, lead, lines };
   }
@@ -288,7 +321,7 @@ export function docHandlers(b) {
   };
   const setOff = (root, off) => setDocsOff(root, off); // P346: doc-check.mjs로 옮겼다(atrium docs on|off와 같이 쓴다). K1: dir은 받지 않는다
   return {
-    'docs.status': async (p) => { const { root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: reportLines(res, L) }; },
+    'docs.status': async (p) => { const { key, root } = await rootOf(p); const L = langOf(); const res = await checkDocs(root, { lang: L }); return { ...res, lines: [...reportLines(res, L), ...(res.on && b.docs ? await b.docs.driftLines(key, root, L) : [])] }; }, // canon-drift: 밀림 줄
     // 켜기: .atrium/(런타임 폴더만 git 밖)을 만든 뒤 docs.json(off 지움). 문서가 아직 없으면 점검은 문서가 생길 때 돈다
     'docs.enable': async (p, c) => {
       local(c);

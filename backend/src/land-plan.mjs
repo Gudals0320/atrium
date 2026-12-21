@@ -5,6 +5,7 @@
 // - landVerdict(순수): 착지할 것이 있는가(워크트리, 같은 저장소, 부모 워크트리 아님, 브랜치, 대상, 앞선 커밋).
 // - workCwd·awayFromHome·homeNoteOf: 세션이 지금 일하는 폴더(P363, P412, P510).
 // - canonOfChange·canonLine·canonEditedLine·canonDoneLines: 하위 브랜치가 바꾼 파일의 관할 정본 줄(k8, k15, k17).
+//   canon-drift: 바뀐 파일이 docs.json decisionSources에 맞으면 canon.decisions에 싣고 "BRIEF 행을 고치거나 원천 항목을 가리킨다" 한 줄을 더한다(canonDecisionsLine).
 // 판은 git을 읽기만 한다(git.mjs). 착지 git은 워커 셸(land-git.mjs)이 하고, 판의 git 쓰기는 확인된 착지 뒤 워크트리 지우기(land.mjs)와 사람이 누른 치우기뿐이다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,8 @@ import { inside as insidePath } from './home-wt.mjs'; // P510: 제 워크트리 
 import { DEFAULT_LANG } from './lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/land.mjs';
+import { loadDocConfig } from './doc-check.mjs'; // canon-drift: docs.json decisionSources
+import { globMatch } from './know-text.mjs';
 const t = makeT(TEXTS, 'land');
 
 export const MERGE_CONFIG = '.atrium/merge.json';
@@ -113,7 +116,9 @@ export async function canonOfChange(root, cwd, target, tip) {
   const r = route({ root: own }, { targets: files });
   if (!r.topics) return null;
   const edited = files.filter((f) => CANON_EDIT.test(f)).slice(0, CANON_TOPICS_MAX); // k17(M3d): 있을 때만 싣는다
-  return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX), ...(edited.length ? { edited } : {}) };
+  const sources = loadDocConfig(own).config.decisionSources; // canon-drift: 결정 원천을 바꾼 가지(있을 때만 싣는다)
+  const decisions = sources.length ? files.filter((f) => sources.some((g) => globMatch(g, f))).slice(0, CANON_TOPICS_MAX) : [];
+  return { topics: r.results.map((x) => x.pointer).slice(0, CANON_TOPICS_MAX), none: r.unmatched.slice(0, CANON_NONE_MAX), ...(edited.length ? { edited } : {}), ...(decisions.length ? { decisions } : {}) };
 }
 // 정본 한 줄(순수): 일들의 meta.canon 합집합 → 글 | null
 export function canonLine(units, lang = DEFAULT_LANG) {
@@ -130,9 +135,15 @@ export function canonEditedLine(units, lang = DEFAULT_LANG) {
   if (!files.length) return null;
   return t(lang, 'sum.canonEdited', { files: files.slice(0, CANON_SHOWN), more: Math.max(0, files.length - CANON_SHOWN) });
 }
+// canon-drift: 하위 브랜치가 결정 원천(docs.json decisionSources)을 바꿨다는 한 줄(순수)
+export function canonDecisionsLine(units, lang = DEFAULT_LANG) {
+  const files = [...new Set(units.filter((u) => u.status !== 'failed' && u.meta && u.meta.canon).flatMap((u) => u.meta.canon.decisions || []))];
+  if (!files.length) return null;
+  return t(lang, 'sum.canonDecisions', { files: files.slice(0, CANON_SHOWN), more: Math.max(0, files.length - CANON_SHOWN) });
+}
 // k17: 부모에게 가는 done 알림의 정본 줄들(순수). canon = 단위 meta.canon
 export function canonDoneLines(canon, lang = DEFAULT_LANG) {
   if (!canon) return [];
   const us = [{ status: 'done', meta: { canon } }];
-  return [canonLine(us, lang), canonEditedLine(us, lang)].filter(Boolean);
+  return [canonLine(us, lang), canonEditedLine(us, lang), canonDecisionsLine(us, lang)].filter(Boolean);
 }

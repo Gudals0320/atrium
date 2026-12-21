@@ -1,6 +1,8 @@
 // P257: 문서 점검(판이 돌리는 정적 점검). 옛 scripts/check-docs.mjs(ledger 훅)를 판 안으로 옮겼다. git 훅·Claude Code 훅 없이 모든 하네스에서 돈다.
 // - 문서 자리는 워크스페이스 뿌리의 .atrium/ 하나다(K1). 루트 마크다운·CLAUDE.md·사용자 docs/는 사용자 영역이라 보지 않는다.
-//   설정은 .atrium/docs.json { budgets, total, topicBudget, leads, off }. 옛 dir(.atrium 밖, 예: docs)은 따르지 않고 한 줄 안내만 한다.
+//   설정은 .atrium/docs.json { budgets, total, topicBudget, leads, off, coverage, decisionSources }. 옛 dir(.atrium 밖, 예: docs)은 따르지 않고 한 줄 안내만 한다.
+//   decisionSources(canon-drift): 결정이 나는 파일(저장소 상대 경로·글로브, 관할과 같은 globMatch 문법, 기본 빈 목록). 그 파일을 바꾼 커밋을
+//   BRIEF 밀림의 결정으로 세고(doc-drift.mjs), 하위 가지가 바꿨으면 done의 관할 정본 줄에 한 줄을 더한다(land-plan.mjs canonOfChange).
 // - 보는 것: 파일별·합계 크기 예산, .atrium/ 안의 허락한 꼴(git 안의 마크다운만: .atrium/.gitignore로 뺀 런타임 폴더는 보지 않는다),
 //   PLAN의 세 절(지금 / 다음 / 열린 결정), PLAN에 남은 끝남 표시, BRIEF 정한 것 표 행 길이, HEAD보다 커졌는지(git diff만 읽어서),
 //   topics/ 주제 정본: 파일당 상한(합계 밖), 공통 꼴(# 제목, 관할: 줄, 세 절), ARCH.md 링크가 없는 주제(orphan_topic),
@@ -17,7 +19,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
-import { parsePointer, pointerTokens, isPointerShape, normalizeRetired, normalizeSuperseded } from './know-text.mjs';
+import { parsePointer, pointerTokens, isPointerShape, normalizeRetired, normalizeSuperseded, parseTopic, parseRouteTable, globMatch } from './know-text.mjs';
 import { knowJsonOf } from './know-sources.mjs'; // k19: know-core와 같은 읽기(없음과 깨짐을 가른다)
 
 // P420: 글은 받는 쪽 언어로(texts/docs.mjs). 내보내는 함수의 lang 기본값 'ko'는 이 파일 밖 부르는 곳(scripts/check-docs.mjs, 옛 시험)이 그대로 한국어를 받게 한다
@@ -52,6 +54,7 @@ const PLAN_ALIASES = { now: ['지금', 'now'], next: ['다음', 'next'], open: [
 const PLAN_DONE = /끝남|끝났다|완료했다|\(P\d+[a-z]?\)/g;
 
 const norm = (s) => String(s).replace(/\r\n/g, '\n');
+const normGlob = (s) => String(s).trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
 export const countChars = (s) => [...norm(s)].length;
 const fmt = (n) => Number(n).toLocaleString('en-US');
 const exists = (p) => { try { fs.statSync(p); return true; } catch { return false; } };
@@ -66,7 +69,7 @@ function cleanGitEnv() { return Object.fromEntries(Object.entries(process.env).f
 
 // 설정 → { config, source, note, noteVars, noteKey }. 잘못된 설정은 기본값으로 돌고 note에 까닭(점검 결과의 한 줄)
 export function loadDocConfig(root) {
-  const config = { ...DOC_DEFAULTS, budgets: { ...DOC_DEFAULTS.budgets }, growth: { ...DOC_DEFAULTS.growth }, topicBudgets: {}, leads: [], off: false, explicit: false, ownFiles: [], coverage: {} };
+  const config = { ...DOC_DEFAULTS, budgets: { ...DOC_DEFAULTS.budgets }, growth: { ...DOC_DEFAULTS.growth }, topicBudgets: {}, leads: [], off: false, explicit: false, ownFiles: [], coverage: {}, decisionSources: [], decisionSourcesBad: false };
   let source = null; let note = null;
   const own = readJson(path.join(root, DOCS_CONFIG));
   let user = null;
@@ -89,6 +92,12 @@ export function loadDocConfig(root) {
     if (user.off === true) config.off = true;
     if (user.coverage && typeof user.coverage === 'object' && !Array.isArray(user.coverage)) config.coverage = user.coverage; // k8: 관할 빈틈 점검 { dirs, off }
     for (const k of ['docsAllow', 'docsDirs']) if (Array.isArray(user[k])) config[k] = user[k].map(String);
+    // canon-drift: 결정 원천. 꼴이 틀리면(문자열 목록이 아님) 쓰지 않고 점검이 decision_sources로 알린다
+    if (user.decisionSources !== undefined) {
+      const v = user.decisionSources;
+      if (Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim())) config.decisionSources = v.map(normGlob);
+      else config.decisionSourcesBad = true;
+    }
     // P334: .atrium/docs.json을 손으로 둔 워크스페이스는 BRIEF·ARCH·PLAN이 없어도 점검한다(off가 아니면). 예산에 적은 파일은 그 저장소의 살아 있는 문서다:
     //   docsAllow를 따로 주지 않았으면 허락 목록에 더하고 합계에 센다
     if (source === DOCS_CONFIG) config.explicit = true;
@@ -211,9 +220,17 @@ export async function checkDocs(root, { config: given = null, lang = 'ko' } = {}
 
   // 7. topics/ 주제 정본(K1)
   const decl = knowDecl(root);
-  await checkTopics(root, config, place, res, P, decl);
+  let trackedP = null; const tracked = () => (trackedP ||= trackedFiles(root)); // canon-drift: 추적 파일 목록(git ls-files 한 번, 쓸 때만)
+  await checkTopics(root, config, place, res, P, decl, tracked);
   // 8. know.json 선언(k19)
   await checkKnowDecl(root, config, place, decl, P);
+  // 9. canon-drift: docs.json decisionSources. 꼴이 틀리면 문제, 추적 파일에 하나도 맞지 않는 항목은 알림(아직 만들지 않은 파일일 수 있다)
+  if (config.decisionSourcesBad) P('decision_sources', DOCS_CONFIG, 'decisionSources', { file: DOCS_CONFIG });
+  else if (config.decisionSources.length) {
+    const files = await tracked();
+    const miss = files ? config.decisionSources.filter((g) => !files.some((f) => globMatch(g, f))) : [];
+    if (miss.length) res.notices.push({ code: 'decision_nomatch', file: DOCS_CONFIG, n: miss.length, sample: miss[0] });
+  }
   return res;
 }
 
@@ -314,7 +331,7 @@ const lineCount = (text) => { const ls = norm(text).split('\n'); return ls.lengt
 // k27(#22 M21): 주제 문서가 상한의 이 비율 이상이면 나눌 후보로 알린다(topic_near). 문제(problems)가 아니라 알림(notices)이라
 //   한 줄 경고·서명(problemSig)·check-docs 종료 코드를 움직이지 않는다. 상한을 넘으면 topic_budget만 낸다
 const TOPIC_NEAR = 0.9;
-async function checkTopics(root, config, place, res, P, decl) {
+async function checkTopics(root, config, place, res, P, decl, tracked = () => trackedFiles(root)) {
   const topics = topicFiles(place.docsAbs);
   const shown = (f) => config.dir + '/' + f;
   const name = (f) => f.slice(TOPICS_DIR.length + 1);
@@ -328,6 +345,7 @@ async function checkTopics(root, config, place, res, P, decl) {
     linked.add(target);
   }
   const current = new Map(); // 주제 → 포인터
+  const words = []; // canon-drift: 관할 줄·라우팅 표 관할 칸의 주제어 항목 [{ shown, item }]
   for (const f of topics) {
     const text = readText(path.join(place.docsAbs, f));
     if (text == null) continue;
@@ -341,7 +359,15 @@ async function checkTopics(root, config, place, res, P, decl) {
     if (sh.miss.length || sh.heads) P('topic_shape', shown(f), 'topicShape', { shown: shown(f), name: name(f), miss: sh.miss, heads: sh.heads });
     if (!linked.has(f)) P('orphan_topic', shown(f), 'orphanTopic', { shown: shown(f), name: name(f) });
     current.set(f, topicPointers(text));
+    for (const j of parseTopic(text).jurisdiction) if (j.type === 'word') words.push({ shown: shown(f), item: j.value });
   }
+  for (const r of parseRouteTable(arch)) for (const j of r.jurisdiction) if (j.type === 'word') words.push({ shown: shown('ARCH.md'), item: j.value });
+  // canon-drift: 백틱 없이 쓴 경로 항목. 라우터(parseJurisdiction)는 백틱 항목만 글로브로 읽어 이런 항목은 주제어가 되고, 그 파일은 관할 밖이 된다
+  //   (logos topics 다섯: `관할: app/core/src/bot/**, …`). 백틱으로 감쌌다면 추적 파일에 맞는 것만 잡는다(공백 든 설명 글·맞는 파일 없는 낱말은 그대로 주제어)
+  const bare = [];
+  const cand = words.map((w) => ({ ...w, glob: bareScopeGlob(w.item) })).filter((w) => w.glob);
+  if (cand.length) { const files = await tracked(); if (files) for (const w of cand) if (files.some((f) => globMatch(w.glob, f))) bare.push(w); }
+  if (bare.length) P('bare_scope_path', bare[0].shown, 'bareScopePath', { n: bare.length, item: bare[0].item, shown: bare[0].shown });
   // 저장소 상대 경로로 쓴 포인터만 본다: 첫 조각이 워크스페이스 뿌리에 있는 것(또는 .atrium/). lib/x.js·hc/core.mjs 같은
   // 줄임 표기(어느 폴더 기준인지 글이 말하는 언급)는 포인터가 아니다. 그래서 뿌리 폴더째 사라진 경로는 놓친다(받아들인 빈틈)
   const anchored = (p) => { const top = p.path.split('/')[0]; return top === ATRIUM_DIR || exists(path.join(root, top)); };
@@ -363,7 +389,12 @@ async function checkTopics(root, config, place, res, P, decl) {
   // uncovered_paths(k8): 어느 주제 관할에도 들지 않는 소스 파일. 주제가 하나도 없으면 조용
   if (topics.length && !(config.coverage && config.coverage.off === true)) {
     const cov = await uncoveredPaths(root, config.coverage || {}).catch(() => null);
-    if (cov && cov.uncovered.length) P('uncovered_paths', null, 'uncoveredPaths', { n: cov.uncovered.length, total: cov.total, sample: cov.uncovered.slice(0, COVER_SAMPLE) });
+    if (cov && cov.uncovered.length) {
+      // canon-drift: 관할 밖 파일이 백틱 없는 관할 항목에 맞으면 "관할 줄에 더한다" 대신 그 까닭을 말한다(이미 줄에 있었다)
+      const hit = bare.length ? cov.uncovered.filter((f) => bare.some((w) => globMatch(w.glob, f))) : [];
+      const b0 = hit.length ? bare.find((w) => globMatch(w.glob, hit[0])) : null;
+      P('uncovered_paths', null, 'uncoveredPaths', { n: cov.uncovered.length, total: cov.total, sample: cov.uncovered.slice(0, COVER_SAMPLE), bare: b0 ? { m: hit.length, item: b0.item } : null });
+    }
   }
   // lost_evidence: HEAD의 주제 문서에 있던 포인터(경로 기준)가 지금 어느 주제 문서에도 없고 know.json 선언도 없다
   const repo = place.privateRepo ? place.docsAbs : root;
@@ -389,6 +420,18 @@ async function checkTopics(root, config, place, res, P, decl) {
     }
     if (lost.length) P('lost_evidence', shown(f), 'lostEvidence', { shown: shown(f), name: name(f), n: lost.length, sample: lost[0] });
   }
+}
+// canon-drift: 관할 주제어 항목이 경로 꼴인가 → 백틱으로 감쌌다면 읽혔을 글로브 | null.
+//   공백이 없고, / 나 * 가 있고, 주소가 아닌 것. 끝의 / 는 뗀다(globMatch는 폴더 글로브면 그 아래 파일도 맞춘다)
+export function bareScopeGlob(word) {
+  const v = String(word || '').trim();
+  if (!v || /\s/.test(v) || !/[/*]/.test(v) || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return null;
+  return normGlob(v) || null;
+}
+// canon-drift: 저장소의 추적 파일(git ls-files) → [저장소 상대 경로] | null(git이 아님)
+async function trackedFiles(root) {
+  const out = await git(root, ['ls-files', '-z']);
+  return out == null ? null : out.split('\0').filter(Boolean);
 }
 // ---------- k8(검수 위험 4): 관할 빈틈 점검 ----------
 // 워크스페이스의 추적 소스 파일 가운데 어느 주제 정본의 관할에도 들지 않는 것(가벼운 경고, 막지 않는다).
@@ -588,6 +631,7 @@ export function excludeFileOf(root) {
   return path.join(common ? path.resolve(gitDir, common) : gitDir, 'info', 'exclude');
 }
 
+const NOTICE_KEYS = { topic_near: 'r.topicNear', decision_nomatch: 'r.decisionNomatch' }; // 알림 코드 → 결과 줄 열쇠
 // 사람이 읽는 결과(atrium docs, scripts/check-docs.mjs). P420: lang은 읽는 쪽(부른 세션, 창은 판 언어). 문제 글도 lang으로 다시 짓는다
 export function reportLines(res, lang = 'ko') {
   const note = res.noteVars ? t(lang, res.noteKey || 'note.badConfig', res.noteVars) : res.note;
@@ -600,7 +644,7 @@ export function reportLines(res, lang = 'ko') {
   if (!res.problems.length) lines.push(t(lang, 'r.none'));
   else { lines.push(t(lang, 'r.some', { n: res.problems.length })); for (const p of res.problems) lines.push('- ' + problemText(p, lang)); }
   // k27(#22 M21): 알림(문제 아님). 있을 때만 줄을 더한다
-  for (const n of res.notices) lines.push(t(lang, 'r.topicNear', n));
+  for (const n of res.notices) lines.push(t(lang, NOTICE_KEYS[n.code] || 'r.topicNear', n));
   if (res.localOnly) lines.push(t(lang, 'r.localOnly', { n: res.localOnly }));
   return lines;
 }
@@ -616,12 +660,12 @@ export const INIT_KINDS = { brief: 'BRIEF.md', arch: 'ARCH.md', plan: 'PLAN.md' 
 export const DOC_TEMPLATES = {
   ko: {
     'BRIEF.md': '# BRIEF\n\n이 저장소가 왜 있고 무엇을 하며 무엇을 정했는가. 지금 상태만 담고, 바뀌면 그 문장·행을 다시 쓴다(덧붙이지 않는다).\n\n## 왜\n\n## 무엇\n\n## 정한 것\n\n| 주제 | 정한 것 | 까닭 |\n|---|---|---|\n',
-    'ARCH.md': '# ARCH\n\n코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다. 주제별 세부는 topics/의 주제 정본에 둔다.\n\n## 주제 라우팅\n\n작업할 경로·주제가 관할에 걸리면 그 주제 정본을 먼저 읽는다. 주제 정본(topics/<주제>.md)은 # 제목, 관할: 줄, ## 지금 기준 · ## 불변식과 함정 · ## 원문 입구 세 절로 쓰고 파일당 8,000자를 넘으면 둘로 나눠 이 표에 올린다.\n\n| 주제 | 파일 | 관할 |\n|---|---|---|\n',
+    'ARCH.md': '# ARCH\n\n코드·데이터·흐름의 지금 구조. 길을 찾는 데 필요한 것만 적고, 조율 값(수치·상한)과 지난 경위는 적지 않는다. 주제별 세부는 topics/의 주제 정본에 둔다.\n\n## 주제 라우팅\n\n작업할 경로·주제가 관할에 걸리면 그 주제 정본을 먼저 읽는다. 주제 정본(topics/<주제>.md)은 # 제목, 관할: 줄(이 표의 관할 칸과 같이 경로·글로브는 `app/**`처럼 백틱으로 감싸고, 백틱 없는 항목은 주제어), ## 지금 기준 · ## 불변식과 함정 · ## 원문 입구 세 절로 쓰고 파일당 8,000자를 넘으면 둘로 나눠 이 표에 올린다.\n\n| 주제 | 파일 | 관할 |\n|---|---|---|\n',
     'PLAN.md': '# PLAN\n\n지금 하는 일, 다음 할 일, 열린 결정. 끝난 일은 지우고, 정해진 결정은 BRIEF 정한 것 표의 행으로 옮긴다.\n\n## 지금\n\n## 다음\n\n## 열린 결정\n',
   },
   en: {
     'BRIEF.md': '# BRIEF\n\nWhy this repository exists, what it does, and what has been decided. Keep only the current state; when something changes, rewrite that sentence or row (do not append).\n\n## Why\n\n## What\n\n## Decided\n\n| Topic | Decision | Reason |\n|---|---|---|\n',
-    'ARCH.md': '# ARCH\n\nThe current structure of the code, data and flows. Only what is needed to find your way; no tuning values (numbers, limits) and no history. Details per topic live in the topic docs under topics/.\n\n## Topic routing\n\nWhen the path or topic you work on falls under a scope below, read that topic doc first. A topic doc (topics/<topic>.md) has a # title, a Scope: line and three sections (## Current baseline · ## Invariants and pitfalls · ## Source entry points); past 8,000 chars, split it in two and add both here.\n\n| Topic | File | Scope |\n|---|---|---|\n',
+    'ARCH.md': '# ARCH\n\nThe current structure of the code, data and flows. Only what is needed to find your way; no tuning values (numbers, limits) and no history. Details per topic live in the topic docs under topics/.\n\n## Topic routing\n\nWhen the path or topic you work on falls under a scope below, read that topic doc first. A topic doc (topics/<topic>.md) has a # title, a Scope: line (as in the Scope column below, wrap paths and globs in backticks like `app/**`; items without them are topic words) and three sections (## Current baseline · ## Invariants and pitfalls · ## Source entry points); past 8,000 chars, split it in two and add both here.\n\n| Topic | File | Scope |\n|---|---|---|\n',
     'PLAN.md': '# PLAN\n\nWhat is being done now, what comes next, and open decisions. Delete finished work; move settled decisions into a row of the BRIEF decision table.\n\n## Now\n\n## Next\n\n## Open decisions\n',
   },
 };

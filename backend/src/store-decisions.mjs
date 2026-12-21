@@ -33,6 +33,8 @@ export function installDecisions(Store) {
       this.st("DELETE FROM decisions WHERE state != 'open' AND COALESCE(answered_at, created_at) < ?").run(d.createdAt - keepMs);
       return decisionRow(this.st('SELECT * FROM decisions WHERE id = ?').get(r.lastInsertRowid));
     },
+    // canon-drift: since 뒤에 답한 카드(답한 차례대로). BRIEF 밀림 셈(doc-drift.mjs)이 거른다
+    answeredSince(since) { return this.st("SELECT * FROM decisions WHERE state = 'answered' AND answered_at > ? ORDER BY answered_at, id").all(Number(since) || 0).map(decisionRow); },
     getDecision(id) { return decisionRow(this.st('SELECT * FROM decisions WHERE id = ?').get(Number(id))); },
     // 열린 카드(오래 기다린 것 먼저). sessionId를 주면 그 세션의 것만
     openDecisions(sessionId = null) {
