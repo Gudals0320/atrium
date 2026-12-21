@@ -80,6 +80,7 @@ const en = {
   "verb.land": "land your branch on the target branch (ff-only) before done ok; atrium land <worker> lands a --review or remote sub",
   "verb.cancel": "take back a message you sent that is still in the board queue (prompt --replace changes it)",
   "verb.inbox": "take messages waiting for you in the board queue now, without waiting for your turn to end",
+  "verb.heavy": "run a full test suite or a build in the board's PC-wide heavy turn (atrium heavy -- <command>)",
   // P443: 하위 워커의 이어 가기 약속(압축·끊김·다시 시작 뒤 싸게 정확히). 판·하네스 안내문과 자체 오케스트레이션 하위 안내문에 같은 한 문장(따옴표 없음).
   //   관계마다 안내문 파일을 나누지 않으려고 조건(하위 워커로 맡은 일이 있으면)을 문장에 둔다. 시스템 지시는 압축을 견딘다(p443 측정·조사)
   resumeRule: "As a sub-worker, commit to your branch after each step whose tests pass and append to the progress memo (the record file the task names, else the path `atrium item` shows): what you did and its commit, decisions and why, the next step, traps hit. After compaction or a restart, read the memo, `git log` and `git diff` first.",
@@ -160,6 +161,7 @@ const ko = {
   "verb.land": "done ok 전에 네 브랜치를 대상 브랜치에 착지(ff-only). atrium land <워커>는 --review·원격 하위를 착지",
   "verb.cancel": "보낸 글 가운데 아직 판 대기열인 것 거두기(바꾸기는 prompt --replace)",
   "verb.inbox": "판 대기열에서 나에게 온 글을 턴 끝을 기다리지 않고 지금 꺼내 받기",
+  "verb.heavy": "전체 시험·빌드를 판이 주는 이 PC 전체의 무거운 작업 차례에 돌리기(atrium heavy -- <명령>)",
   // P443: 하위 워커의 이어 가기 약속(en의 같은 열쇠 주석)
   resumeRule: "하위 워커로 맡은 일은 시험이 통과한 단계마다 브랜치에 커밋하고 진행 메모(일이 정한 기록 파일, 없으면 `atrium item`이 알려 주는 자리)에 한 것·커밋, 정한 것·까닭, 다음 할 일, 겪은 함정을 덧붙인다. 압축·다시 시작 뒤에는 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",
   compactNotice: "[Atrium] 대화가 압축됐다. 하위 워커로 맡은 일이 있으면 `atrium item`이 알려 주는 일과 진행 메모 자리를 보고, 진행 메모, `git log`, `git diff`부터 읽고 잇는다.",

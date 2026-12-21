@@ -12,10 +12,12 @@ import { sameLock, depsPlan, linkDeps } from '../src/wt-deps.mjs';
 import { dropLinks } from '../src/wt-leftovers.mjs';
 import { testArgs, concurrencyOf, lowersPriority, pickBase, gitAbove, removeRunRoot, makeRunRoot } from '../../scripts/test-tmp.mjs';
 import { VERB_NAMES, verbsOf } from '../src/cli-contract.mjs';
-import { ATRIUM_ALLOW, Branch } from '../src/branch.mjs';
+import { ATRIUM_ALLOW, testTmpEnvOf } from '../src/branch.mjs';
 import { ALLOW_VERBS } from '../src/atrium-allow.mjs';
 import { SETTINGS, normalizePatch } from '../src/settings.mjs';
 import { TEXTS as LAND } from '../src/texts/land.mjs';
+import { Backend } from '../src/backend.mjs';
+import { newRuntime } from '../src/state.mjs';
 
 const fake = ({ slots = 1, alive = () => true } = {}) => {
   let t = 1000;
@@ -143,7 +145,8 @@ test('판 설정: heavySlots 기본 1(1~8), testTmpDir이 있으면 판이 띄�
   assert.throws(() => normalizePatch({ heavySlots: 0 }));
   assert.deepEqual(normalizePatch({ testTmpDir: 'E:/worktrees/_test-tmp' }), { testTmpDir: 'E:/worktrees/_test-tmp' });
   assert.throws(() => normalizePatch({ testTmpDir: 'relative/x' }));
-  const env = (v) => Branch.prototype.testTmpEnv.call({ b: { features: { settings: { get: () => ({ testTmpDir: v }) } } } });
+  const env = (v) => testTmpEnvOf({ features: { settings: { get: () => ({ testTmpDir: v }) } } });
+  assert.deepEqual(testTmpEnvOf({}), {}, '설정이 없는 판(시험)');
   assert.deepEqual(env('E:/t'), { ATRIUM_TEST_TMP: 'E:/t' });
   assert.deepEqual(env(''), {});
 });
@@ -182,5 +185,27 @@ test('워크트리 node_modules: 잠금 파일이 같으면 junction으로 잇�
   dropLinks(wt);
   assert.ok(!fs.existsSync(path.join(wt, 'backend', 'node_modules')), '링크는 지워진다');
   assert.equal(fs.readFileSync(path.join(main, 'backend', 'node_modules', 'ws', 'index.js'), 'utf8'), 'keep', '대상은 남는다');
+  fs.rmSync(d, { recursive: true, force: true });
+});
+
+test('판이 잇는 자리: 워커 워크트리 세션(--worktree 하위·빠른 워크트리)만, 세션·워크트리마다 한 번. 사람이 연 워크트리 세션은 건드리지 않는다', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-wtdeps2-'));
+  const main = path.join(d, 'main'), wt = path.join(d, 'wt');
+  fs.mkdirSync(path.join(main, 'node_modules'), { recursive: true }); fs.mkdirSync(wt, { recursive: true });
+  fs.writeFileSync(path.join(main, 'package-lock.json'), '{"version":"1"}'); fs.writeFileSync(path.join(wt, 'package-lock.json'), '{"version":"2"}');
+  const events = []; const sent = [];
+  const fakeB = { branch: { info: new Map([['w1', { worktree: 'x' }]]) }, store: { addEvent: (sid, kind, data) => events.push({ sid, kind, data }) }, log: () => {}, queue: { enqueue: (sid, text) => sent.push({ sid, text }) }, sessions: new Map(), features: null };
+  const g = { isWorktree: true, mainRoot: main, root: wt };
+  const human = { sessionId: 'h1', name: 'h', rt: newRuntime() };
+  assert.equal(Backend.prototype.depsFor.call(fakeB, human, g), null);
+  assert.ok(!fs.existsSync(path.join(wt, 'node_modules')), '사람 세션의 워크트리는 그대로');
+  const worker = { sessionId: 'w1', name: 'w', rt: newRuntime() };
+  const r = Backend.prototype.depsFor.call(fakeB, worker, g);
+  assert.deepEqual(r.linked, ['']);
+  assert.ok(fs.lstatSync(path.join(wt, 'node_modules')).isSymbolicLink());
+  assert.equal(events.filter((e) => e.kind === 'wt_deps').length, 1);
+  assert.equal(Backend.prototype.depsFor.call(fakeB, worker, g), null, '두 번째는 하지 않는다');
+  assert.equal(sent.length, 0, '쉬는 세션에는 알림으로 새 턴을 만들지 않는다');
+  dropLinks(wt);
   fs.rmSync(d, { recursive: true, force: true });
 });

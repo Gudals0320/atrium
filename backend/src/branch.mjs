@@ -295,6 +295,12 @@ export const delegateSkill = () => boardSkill(LEGACY_SKILL_NAME); // P8 이름(�
 //   판 코드가 그 밖(개발용 판의 C:\Workspace 등)이면 atrium을 부르지 못했다. 이렇게 하면 판 데이터 폴더만 읽히면 된다
 // P380: /branch 응답에 싣는 부른 세션의 종류(atrium 명령이 OmO면 출력에서 위험 낱말을 뺀다, risky-words.mjs)
 export const callerKind = (s) => (s ? { kind: s.kind || 'claude', ...(s.flavor ? { flavor: s.flavor } : {}) } : null);
+// heavy: 판 설정 testTmpDir이 있으면 세션 env의 ATRIUM_TEST_TMP(npm test의 시험 임시 뿌리 자리, scripts/test-tmp.mjs). 없거나 읽지 못하면 넣지 않는다
+export function testTmpEnvOf(b) {
+  let v = '';
+  try { v = String(b.features.settings.get().testTmpDir || '').trim(); } catch {}
+  return v ? { ATRIUM_TEST_TMP: v } : {};
+}
 export function childBundle(root = BACKEND_ROOT, entry = 'bin/atrium-child.mjs') {
   const out = {};
   const walk = (rel) => {
@@ -396,13 +402,7 @@ export class Branch {
   // P115: token false면 토큰을 빼고 준다(패널에 치는 줄과 셸 기록에 남지 않게. atrium은 데이터 폴더 sessions/<ID>.token을 읽는다)
   envFor(sessionId, { token = true } = {}) {
     const c = this.b.cfg;
-    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ATRIUM_LANG: sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b)), ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}), ...this.testTmpEnv() }; // P416: 세션 언어(띄우기 전이면 판 언어)
-  }
-  // heavy: 판 설정 testTmpDir이 있으면 세션 env의 ATRIUM_TEST_TMP(npm test의 시험 임시 뿌리 자리, scripts/test-tmp.mjs). 없으면 넣지 않는다
-  testTmpEnv() {
-    let v = '';
-    try { v = String(this.b.features.settings.get().testTmpDir || '').trim(); } catch {}
-    return v ? { ATRIUM_TEST_TMP: v } : {};
+    return { ATRIUM_PROFILE: c.profile, ...terminalSessionEnv(c.terminalSession), ATRIUM_PORT: String(c.port), ATRIUM_DATA_DIR: c.dataDir, ATRIUM_SESSION_ID: sessionId, ATRIUM_LANG: sessionLangOf(this.b.sessions && this.b.sessions.get(sessionId), boardLangOfBackend(this.b)), ...(token ? { ATRIUM_SESSION_TOKEN: this.token(sessionId) } : {}), ...testTmpEnvOf(this.b) }; // P416: 세션 언어(띄우기 전이면 판 언어)
   }
   allowRules() { return [...branchAllow(), uploadsReadRule(this.b.cfg.dataDir)]; } // P162: 업로드 자리(붙여 넣은 그림) 읽기
   // writeSessionSettings에 더할 값
