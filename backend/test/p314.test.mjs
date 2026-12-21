@@ -54,6 +54,10 @@ test('P314 claude /usage 글 → 세션(5h)·주간·모델별 주간(week:<모�
   assert.equal(claudeProbeUsageOf('nothing here', NOW), null);
   // 5시간 창이 비면 그 줄이 없다(실측) → 주간만
   assert.deepEqual(claudeProbeUsageOf('Current week (all models): 55% used · resets Nov 26, 6am (Asia/Seoul)', NOW).windows.map((w) => w.id), ['week']);
+  // logos 실측(2026-12-21): used와 resets 사이의 "· day 5 of 7" 조각이 있어도 주간 줄을 읽는다
+  const d = claudeProbeUsageOf('Current session: 12% used · resets 3pm (Asia/Seoul)\nCurrent week (all models): 60% used · day 5 of 7 · resets Dec 24, 6am (Asia/Seoul)\nCurrent week (Fable): 13% used · day 5 of 7 · resets Dec 24, 6am (Asia/Seoul)', NOW);
+  assert.deepEqual(d.windows.map((w) => [w.id, w.usedPct, !!w.resetsAt]), [['5h', 12, true], ['week', 60, true], ['week:Fable', 13, true]]);
+  assert.deepEqual(claudeProbeUsageOf('Current week (all models): 60% used · day 5 of 7', NOW).windows.map((w) => [w.id, w.resetsAt]), [['week', null]]);
 });
 
 test('P314 리셋 시각 글: 날짜+시각, 시각만(지났으면 다음 날), 해 넘김, 분, 모르는 시간대는 이 PC 시각', () => {

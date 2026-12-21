@@ -72,11 +72,12 @@ export function parseResetText(s, now = Date.now()) {
   return t;
 }
 // claude -p "/usage" 의 result 글 → 구독 값 | null. 줄 꼴: "Current session: 12% used · resets 3pm (Asia/Seoul)",
-//   "Current week (all models): 55% used · resets Nov 26, 6am (Asia/Seoul)", "Current week (Fable): 13% used · …"(모델별 주간 → id week:<모델>)
+//   "Current week (all models): 55% used · resets Nov 26, 6am (Asia/Seoul)", "Current week (Fable): 13% used · …"(모델별 주간 → id week:<모델>).
+//   used와 resets 사이의 다른 조각("· day 5 of 7")은 건너뛴다(logos 실측 2026-12-21: 그 조각 때문에 주간 줄이 통째로 빠졌다)
 export function claudeProbeUsageOf(text, at = Date.now()) {
   const windows = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const m = /^\s*Current (session|week(?:\s*\(([^)]+)\))?)\s*:\s*(\d+(?:\.\d+)?)\s*% used(?:\s*[·•-]\s*resets\s+(.+?))?\s*$/i.exec(raw);
+    const m = /^\s*Current (session|week(?:\s*\(([^)]+)\))?)\s*:\s*(\d+(?:\.\d+)?)\s*% used(?:\s*[·•](?!\s*resets\b)[^·•]*?)*(?:\s*[·•-]\s*resets\s+(.+?))?\s*$/i.exec(raw);
     if (!m) continue;
     const session = /^session$/i.test(m[1]);
     const model = !session && m[2] && !/^all models$/i.test(m[2].trim()) ? m[2].trim() : null;
