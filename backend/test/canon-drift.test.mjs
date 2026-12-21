@@ -232,8 +232,8 @@ test('canon-drift B: docs.json leads가 있으면 그 지휘 세션만 받고, �
     await B.turnEnd(B.lead1);
     assert.equal(B.deliver(B.lead1), null, 'leads 밖 세션은 지휘 세션이 아니다');
     assert.equal(B.store.getMeta('docsDrift:' + B.ws.key), null);
-    B.w.doneLines(B.lead2); // done 알림을 받을 때 점검·밀림이 돈다
-    await new Promise((r) => setTimeout(r, 50));
+    B.w.doneLines(B.lead2); // done 알림을 받을 때 점검·밀림이 돈다(전달은 그 점검을 기다린다: waiting)
+    for (let i = 0; i < 500 && B.w.waiting.size; i++) await new Promise((r) => setTimeout(r, 10));
     assert.ok(B.deliver(B.lead2).startsWith('[Atrium] BRIEF 밀림: '));
   } finally { B.close(); }
   const root2 = repo();
