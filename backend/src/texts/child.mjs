@@ -282,6 +282,9 @@ export const TEXTS = {
     followup: ({ name, id }) => `Sent as a follow-up to @${name}'s task ${id} (not a new task).`,
     unitGiven: ({ id, name }) => `Handed off as task ${id}. @${name} closes it with atrium done when finished, and the result comes to you once.`,
     nowSent: ({ flag, read }) => `Sent with --${flag}, so don't wait. Look at the screen: ${read}`,
+    replyTyped: ({ name, read }) => `It is a reply, so it went into the current turn (@${name} asked you this turn). Don't wait. Look at the screen: ${read}`, // reply-steer
+    replySteer: ({ name, read }) => `It is a reply, so it was sent as steering (@${name} asked you this turn). If it can't go in now it goes when the turn ends. Look at the screen: ${read}`,
+    replyQueued: ({ name, why }) => `@${name} asked you this turn, but it can't take input while working (${why}), so it is in the queue.`,
     handOffRead: ({ handOff, read }) => `${handOff} Look at the screen: ${read}`,
     waitRead: ({ wait, read }) => `Wait for it to finish: ${wait} · look at the screen: ${read}`,
 
@@ -713,6 +716,9 @@ export const TEXTS = {
     followup: ({ name, id }) => `@${name}가 맡은 일 ${id}에 붙는 글로 보냈다(새 일이 아니다).`,
     unitGiven: ({ id, name }) => `일 ${id}로 맡겼다. @${name}는 끝나면 atrium done으로 닫고, 그 값이 너에게 한 번 온다.`,
     nowSent: ({ flag, read }) => `--${flag}로 보냈으니 기다리지 않는다. 화면 보기: ${read}`,
+    replyTyped: ({ name, read }) => `답장이라 지금 턴에 넣었다(@${name}이 이번 턴에 너에게 물었다). 기다리지 않는다. 화면 보기: ${read}`, // reply-steer
+    replySteer: ({ name, read }) => `답장이라 스티어링으로 보냈다(@${name}이 이번 턴에 너에게 물었다). 지금 못 넣으면 턴이 끝날 때 들어간다. 화면 보기: ${read}`,
+    replyQueued: ({ name, why }) => `@${name}이 이번 턴에 너에게 물었지만 일하는 중 입력을 받지 못하는 세션이라(${why}) 대기열에 두었다.`,
     handOffRead: ({ handOff, read }) => `${handOff} 화면 보기: ${read}`,
     waitRead: ({ wait, read }) => `끝나기 기다리기: ${wait} · 화면 보기: ${read}`,
 

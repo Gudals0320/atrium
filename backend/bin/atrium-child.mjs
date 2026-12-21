@@ -692,7 +692,9 @@ async function verb(cmd) {
   if (cmd === 'prompt' && x.unit && x.unit.lane) say(laneSaid(x.unit.lane)); // P500
   if (cmd === 'prompt' && x.unit) say(x.unit.kind === 'followup' ? T('followup', { name: x.name, id: x.unit.id }) : T('unitGiven', { id: x.unit.id, name: x.name })); // P180
   if (cmd === 'prompt' && x.docLine) say(x.docLine); // lead-canon B1: 위임 순간 정본 한 줄
+  if (cmd === 'prompt' && x.reply && !x.reply.steer) say(T('replyQueued', { name: x.name, why: x.reply.why || '-' })); // reply-steer: 스티어링을 받지 못하는 세션
   if (turn) printTurn(x, turn);
+  else if (cmd === 'prompt' && x.reply && x.reply.steer) say(T(x.delivery && x.delivery.how === 'typed' && ['confirmed', 'sent', 'sending'].includes(x.delivery.status) ? 'replyTyped' : 'replySteer', { name: x.name, read: x.next.read })); // reply-steer: 받는 쪽이 이번 턴에 물었다(답장은 지금 턴에)
   else if (cmd === 'prompt' && flags.now) say(T('nowSent', { flag: flags.steer ? 'steer' : 'now', read: x.next.read })); // P143: 밀어 넣기는 기다리지 않는다(한 길로)
   else if (cmd === 'prompt' && x.unit) say(T('handOffRead', { handOff: handOff(), read: x.next.read })); // P181: 맡기고 턴을 끝낸다
   else if (cmd === 'prompt') say(T('waitRead', { wait: x.next.wait, read: x.next.read }));
@@ -725,7 +727,7 @@ function printDelivery(x) {
   else if (d.status === 'confirmed' && d.reason === 'wait_reply') say(T('waitReplyIn', { name: x.name, id })); // P441: 받는 쪽의 --wait 답으로 들어갔다
   else if (d.status === 'confirmed') say(T('confirmed', { name: x.name, id, note: draftNote(d.reason) }));
   else if (d.status === 'sent' || d.status === 'sending') say(T('sending', { name: x.name, id }));
-  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: d.how === 'queue' && d.reason === 'working', shell: d.steerWhy === 'shell_command', flag: flags.steer ? 'steer' : 'now' })); // P445: shell
+  else if (d.status === 'queued') say(T('queued', { reason: reasonText(d.reason, x.name, d.draftWhy), id, nowFail: !!flags.now && d.how === 'queue' && d.reason === 'working', shell: d.steerWhy === 'shell_command', flag: flags.steer ? 'steer' : 'now' })); // P445: shell
   else if (d.status === 'unconfirmed' && d.reason === 'input_box_other') fail(boxOther(x.name, x.next, id));
   else if (d.status === 'unconfirmed') say(T('unconfirmedD', { name: x.name, id, read: x.next.read }));
   else if (d.status === 'failed' || d.status === 'cancelled') fail(T('failedD', { name: x.name, st: `${d.status}${d.reason ? `: ${d.reason}` : ''}`, id }));

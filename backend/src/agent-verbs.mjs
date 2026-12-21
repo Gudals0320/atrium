@@ -12,7 +12,7 @@ import { deriveState } from './state.mjs';
 import { findSession, shownName } from './session-label.mjs';
 import { screenAnswerText, tailText } from './links.mjs';
 import { clip } from './text.mjs';
-import { LATE_CONFIRM_MS } from './delivery.mjs'; // P258
+import { LATE_CONFIRM_MS, steerBlock } from './delivery.mjs'; // P258. reply-steer: steerBlock
 import { checkAgentText } from './work-units.mjs'; // P180
 import { sessionLangOf, boardLangOfBackend } from './lang.mjs';
 import { makeT } from './texts/index.mjs';
@@ -240,6 +240,8 @@ export class AgentVerbs {
     if (plan.kind === 'followup') { U.markNoReview(plan.unit, o); if (brief) U.saveBrief(plan.unit, brief); } // P510: 같은 일에 다시 준 지시서는 번호를 단 새 사본
     if (made && lane) made.lane = { no: lane.no, name: lane.name, items: lane.items }; // P500
     if (made && made.held) return this.heldPrompt(caller, t, made, o, res, woke);
+    const reply = this.replyOf(caller, t, plan, o); // reply-steer: 받는 쪽이 이번 턴에 나에게 물었다 → 답장은 지금 턴에(스티어링)
+    if (reply && reply.steer) o = { ...o, now: true };
     const held = !made && plan.kind === 'followup' && o.now && !o.raw ? U.steerHeld(plan.tryRow, text) : null; // P380: --raw는 머리 전달 뒤에 붙이지 않는다(맨 앞이어야 한다) // P369: 스티어링이 대기열의 같은 일 머리 전달을 붙잡는다(일은 한 번만 들어간다)
     const earlier = this.earlierOf(caller, t); // P440: 같은 받는 쪽에 앞서 보내 아직 대기열인 내 글(넣기 전에 센다)
     const d = made ? made.d : held || b.queue.enqueue(t.sessionId, text, { ...(o.now ? { typeNow: true, aside: true } : {}), ...(o.raw ? { raw: true } : {}), ...(ttlMs != null ? { expiresAt: Date.now() + ttlMs } : {}), origin: { kind: 'agent', session: caller.sessionId } }); // B1 규칙(대기열이 줄바꿈을 LF로 맞춘다). 잠든 세션이면 대기열이 판의 깨우기를 부른다
@@ -250,18 +252,18 @@ export class AgentVerbs {
     // P156: 두 세션의 일 관계로 본 꼬리표(assign 위 → 하위 지시, report 하위 → 위 보고, share 동료끼리). 선·Thread가 보고와 공유를 가른다
     const tag = this.branch && this.branch.promptTagOf ? this.branch.promptTagOf(caller.sessionId, t.sessionId) : null;
     const rawRec = o.raw ? { raw: true, ...(made && U.recordHeaderOf ? { header: U.recordHeaderOf(made.unit) } : {}) } : {}; // P380: --raw. 넣지 않은 일 머리는 판 기록에만
-    b.linkEvent(l, 'prompt', text, { via: 'atrium', deliveryId: d.deliveryId, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...rawRec, ...(tag ? { tag } : {}), ...(unitOut ? { unitId: unitOut.id, unitKind: unitOut.kind } : {}) });
+    b.linkEvent(l, 'prompt', text, { via: 'atrium', deliveryId: d.deliveryId, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(reply ? { reply: true } : {}), ...rawRec, ...(tag ? { tag } : {}), ...(unitOut ? { unitId: unitOut.id, unitKind: unitOut.kind } : {}) });
     // 받는 쪽 상태(일하는 중, 끝남)는 이 글이 실제로 들어갈 때 이 지시의 기록에 붙인다(onDeliveryEnd). 대기열에 여럿이 쌓여도 들어간 순서대로 붙는다
     this.pendingLinks.set(d.deliveryId, { linkId: l.linkId, to: t.sessionId, text });
     this.noteSent(caller, t, d.deliveryId);
     const wr = !o.now ? this.attachWaitReply(caller, t, d) : null; // P441: 받는 쪽이 지금 나를 --wait로 기다리면 대기열 대신 그 기다림의 답으로
-    b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(o.raw ? { raw: true } : {}), woke });
+    b.store.addEvent(caller.sessionId, 'atrium_prompt', { target: t.name, sessionId: t.sessionId, deliveryId: d.deliveryId, chars: text.length, wait: !!o.wait, ...(o.now ? { now: true } : {}), ...(reply ? { reply: reply.steer ? true : reply.why } : {}), ...(o.raw ? { raw: true } : {}), woke });
     if (woke && b.sleeper && b.sleeper.wakeFor) b.sleeper.wakeFor(t, `atrium:${caller.name}`).catch(() => {}); // 대기열도 깨우지만 여기서 먼저 부른다(같은 깨우기로 묶인다)
-    b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
+    b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''}${reply ? (reply.steer ? ', reply steer' : `, reply queued: ${reply.why}`) : ''})`);
     const keepOut = made && made.keep ? { keep: { cleared: !!made.keep.clear, skip: made.keep.skip || null, ...(made.keep.prev ? { prev: made.keep.prev } : {}) } } : {}; // lean-workers: /clear를 넣었나·건너뛴 까닭
     if (o.continue && made && isKeep(t)) { const tok = convTokens(b, t); if (tok != null && tok > COMPACT_HINT_TOKENS) keepOut.compact = tok; } // 대화가 크면 /compact 한 줄(CLI)
     const docLine = made && b.docs && b.docs.delegateLine ? await b.docs.delegateLine(caller) : null; // lead-canon B1: 새 일을 맡기는 순간 정본 한 줄(명령 결과)
-    const out = { ...this.head(t), ...keepOut, deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}), ...(docLine ? { docLine } : {}) }; // P440: earlier, expiresAt
+    const out = { ...this.head(t), ...keepOut, deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}), ...(docLine ? { docLine } : {}), ...(reply ? { reply: { asked: true, steer: reply.steer, ...(reply.why ? { why: reply.why } : {}) } } : {}) }; // P440: earlier, expiresAt. reply-steer: reply
     if (o.wait) {
       const turn = await this.waitTurn(caller, t, { deliveryId: d.deliveryId, timeoutMs: o.timeoutMs, res });
       const row = b.store.getDelivery(d.deliveryId) || {};
@@ -273,6 +275,26 @@ export class AgentVerbs {
     const dw = row.status === 'queued' && row.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}; // P427: 쓰던 글 때문에 기다리는 까닭(inexact: 판이 그 글을 정확히 몰라 비키지 않음)
     const busy = o.now && (t.kind || 'claude') === 'omo' && t.rt && t.rt.turn && t.rt.turn.startedAt && !(t.rt.turn.endedAt >= t.rt.turn.startedAt) ? { busyMs: Date.now() - t.rt.turn.startedAt } : {}; // P440: OmO 스티어링은 도는 도구 호출 뒤에 읽는다. 받는 쪽이 몇 분째 일하는지
     return { ...out, ...busy, state: this.state(t), delivery: { status: row.status, reason: row.reason ?? null, ...(how ? { how } : {}), ...dw, ...(o.now && row.status === 'queued' && d.steerWhy === 'shell_command' ? { steerWhy: d.steerWhy } : {}) }, turn: null }; // P445: "!" 셸 명령은 도는 턴에 끼워 넣지 않고 판 대기열에서 기다린다
+  }
+  // ---------- reply-steer: 답장 자동 스티어링(사람 결정 2026-12-21 "받는 쪽이 이번 턴에 물어본 상대의 답장은 판이 자동으로 스티어링") ----------
+  // caller(S)가 t(R)에게 보내는 보통 글이 답장인가 → null | { asked, steer, why? }.
+  //   R의 턴이 아직 돌고(turn.startedAt 뒤 끝나지 않음), 그 턴 안에 R이 S에게 보낸 에이전트 글이 S에게 들어갔으면(sent·confirmed, 아직 S 대기열이면 못 본 물음) 답장이다.
+  //   새 일(일 머리)·--steer·--wait·--raw·--ttl·--item·--replace는 아니다. R이 S를 --wait·atrium wait로 기다리면 P441 wait_reply가 먼저다.
+  //   열린 일의 이어지는 지시라도 그 일의 머리가 아직 R 대기열이면 아니다(R이 그 일을 시작하지 않았다, P369 머리 붙이기도 피한다).
+  //   R이 일하는 중 입력을 받지 못하는 세션이면(steerBlock) 대기열 그대로 두고 까닭을 돌려준다. 오래 기다린 S의 대기 글은 올리지 않는다(P440)
+  replyOf(caller, t, plan, o) {
+    if (o.now || o.wait || o.raw || o.ttl != null || o.items != null || o.replace != null || plan.kind === 'unit') return null;
+    const b = this.b;
+    const turn = t.rt && t.rt.turn; const since = turn && turn.startedAt;
+    if (!since || turn.endedAt >= since || typeof b.store.agentDeliveredSince !== 'function') return null;
+    const asked = b.store.agentDeliveredSince(caller.sessionId, t.sessionId, since);
+    if (asked == null) return null;
+    const U = this.units();
+    const ws = U && U.waiters ? U.waiters.get(`${t.sessionId}>${caller.sessionId}`) : null;
+    if (ws && ws.size) return null; // P441
+    if (plan.kind === 'followup' && plan.tryRow && plan.tryRow.deliveryId) { const h = b.queue.items && b.queue.items.get(plan.tryRow.deliveryId); if (h && h.status === 'queued') return null; }
+    const why = steerBlock(t, b.hooked(t));
+    return { asked, steer: !why, ...(why ? { why } : {}) };
   }
   // ---------- P440: 보낸 글 거두기·바꾸기(사람 제안 1, 카드 #1040 뒤 리드 go) ----------
   // 같은 받는 쪽에 앞서 보내 아직 판 대기열인 내 에이전트 글 → [{ deliveryId, ageMs, reason, head, text }]. 저절로 대체하지 않고 보낸 쪽에 알린다(리드 결정)

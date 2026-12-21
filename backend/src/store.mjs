@@ -233,6 +233,9 @@ export class Store {
   updateDeliverySeq(id, seq) { this.st('UPDATE deliveries SET seq = ?, updated_at = ? WHERE delivery_id = ?').run(seq, Date.now(), id); } // P172: 순서 바꾸기·바로 보내기
   // P281: 보낸 세션(from)이 받는 세션에 마지막으로 넣은 글의 시각 | null(unit-stops 되풀이 줄이기)
   lastDeliveryFrom(sessionId, fromSession) { const r = this.st('SELECT MAX(created_at) AS t FROM deliveries WHERE session_id = ? AND from_session = ?').get(sessionId, fromSession); return r && r.t != null ? Number(r.t) : null; }
+  // reply-steer: 보낸 세션(from)이 받는 세션에 since 뒤 넣은 에이전트 글(받는 쪽에 들어간 것: sent·confirmed)의 마지막 시각 | null.
+  //   받는 쪽이 아직 대기열에 둔 글(못 본 물음)은 세지 않는다
+  agentDeliveredSince(sessionId, fromSession, since) { const r = this.st("SELECT MAX(created_at) AS t FROM deliveries WHERE session_id = ? AND from_session = ? AND origin = 'agent' AND created_at >= ? AND status IN ('sent', 'confirmed')").get(sessionId, fromSession, since); return r && r.t != null ? Number(r.t) : null; }
   getDelivery(id) { return deliveryRow(this.st('SELECT * FROM deliveries WHERE delivery_id = ?').get(id)); }
   activeDeliveries() { return this.st("SELECT * FROM deliveries WHERE status IN ('queued', 'sending', 'sent') ORDER BY COALESCE(seq, created_at)").all().map(deliveryRow); }
   deliveries({ sessionId, limit = 50 } = {}) {
