@@ -167,7 +167,7 @@ test('P420 DocWatch: 경고·규칙·한 줄·일 머리 한 마디·atrium docs
   // 오류와 on|off
   await assert.rejects(w.verb(worker, { action: 'init' }), (e) => e.code === 'not_lead' && !HANGUL.test(e.message));
   await assert.rejects(w.verb(sess('w9', 'ko'), { action: 'init' }), (e) => e.code === 'not_lead' && e.message.startsWith('문서 시작·켜기·끄기는 지휘 세션만 한다.'));
-  await assert.rejects(w.verb(en, { action: 'zap' }), (e) => e.message === 'Unknown docs word: zap. atrium docs [init|on|off]');
+  await assert.rejects(w.verb(en, { action: 'zap' }), (e) => e.message === 'Unknown docs word: zap. atrium docs [init|on|off|ack]');
   assert.deepEqual((await w.verb(en, { action: 'off' })).lines, ['Docs check turned off (.atrium/docs.json off). To turn it back on: atrium docs on']);
   assert.deepEqual((await w.verb(ko, { action: 'on' })).lines, ['문서 점검을 켰다(.atrium/docs.json, 문서 자리 .atrium/).']);
   assert.deepEqual((await w.verb(en, { action: 'on' })).lines, ['Docs check turned on (.atrium/docs.json, docs folder .atrium/).']);

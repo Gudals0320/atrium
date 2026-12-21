@@ -16,6 +16,18 @@
 //   그 뒤 3개 더 쌓일 때마다 다시) 다음 전달 끝에 한 줄을 붙인다. 지휘 세션이 여럿이면 docs.json leads가 있을 때 그 세션만(isLead), 없으면 먼저 턴을 끝낸 세션.
 //   atrium docs(와 판 API docs.status)는 결정이 하나라도 있으면 늘 줄로 보인다(어긴 것 아님, 문제 서명 밖).
 // - P346 atrium docs init|on|off(에이전트): 지휘 세션만(일 상위가 있는 워커는 거절). init은 doc-check.mjs initDocs(없는 파일만, 덮지 않음).
+// - lead-canon(일 ud67246) 정본 놓침: echo-head(사람이 연 맨 위 세션)가 계획 스킬과 대화로 스펙·설계·계획·워커 투입까지 했는데 .atrium/ 정본이 하나도 없었다.
+//   P346 문서 시작 알림은 첫 위임 뒤 다음 판 전달에 실렸고, 사람이 터미널에 직접 친 글은 판 전달이 아니라 워커 done 전까지 아무것도 보이지 않았다.
+//   · 지휘 판정(isLead): leads가 없으면 맡긴 세션에 더해, 위임 전이라도 일 상위가 없고 다른 세션이 띄우지 않았고(parentSessionId 없음 = 사람이 연 세션)
+//     워크트리에서 일하지 않고(사람이 판에서 띄운 워크트리 세션은 정본 주인이 아니다. 합친 뒤 주 체크아웃이 정본을 고친다) 받은 열린 일이 없는 세션.
+//   · 스스로 알게(introLine): 첫 사람 턴에 한 번(판 meta leadTold:<세션>) "너는 지휘 세션이다" 한 줄. 같은 워크스페이스의 다른 지휘 세션 이름을 붙인다.
+//   · 사람 턴에 싣기: 다음 사람 턴에 붙일 글(지휘 한 줄, 문서 시작, 점검 경고, 밀림)을 hook 앞문에 미리 쥐어 두고(pushCtx → Backend.setHookContext)
+//     UserPromptSubmit에 additionalContext로 곧바로 답한다(주 스레드를 기다리지 않는다). 판 전달이 먼저 오면 지금처럼 그 끝에 붙고(지휘 한 줄은 사람 글에만)
+//     앞문의 몫도 거둔다. hook 없는 종류(codex 등)는 판 전달에만 실린다(터미널 직접 입력에는 길이 없다).
+//   · 사람 턴 셈(onHuman): decisions.onHuman이 부르는 자리(전달과 맞지 않는 터미널 지시, 판 입력창·휴대폰 글)를 판 이벤트 human_turn으로 남겨 밀림에 더한다.
+//   · 위임 순간(delegateLine): atrium child와 새 일이 되는 atrium prompt·wake --prompt의 명령 결과에 정본 한 줄(문서 없음이면 문서 시작 줄을 여기로 당기고
+//     다음 전달 앞의 P346 줄은 두지 않는다. 밀림이 문턱 위면 밀림 줄, 알림 기록도 옮긴다). 지휘 세션의 한 턴에 한 번.
+//   · 확인(atrium docs ack [--note]): 지휘 세션이 "봤고 BRIEF감 없음"을 말하면 기준점을 그때로(판 meta docsAck:<키>, doc-drift.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { shownName } from './session-label.mjs';
@@ -24,12 +36,12 @@ import { ATRIUM_DIR, checkDocs, docsOn, loadDocConfig, docPlace, problemSig, war
 import { langFor, boardLang } from './notice-lang.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/docs.mjs';
-import { localRootOf, sessionCheckoutOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리
+import { localRootOf, sessionCheckoutOf, sessionTreeOf } from './know-root.mjs'; // k15: 원격 워크스페이스·워크트리 워커의 뿌리. lead-canon: 워크트리 세션 가르기
 import { route, topicTable } from './know-core.mjs'; // k21(#22 M22): 일 머리의 관할 정본 줄(headerOf가 동기라 정적으로 읽는다)
 import { TOPIC_PATH } from './know-text.mjs';
 import { hintsOfTask } from './know.mjs';
 import { CANON_SHOWN } from './land-plan.mjs';
-import { driftOf, shouldNotify, driftVars } from './doc-drift.mjs'; // canon-drift: BRIEF 밀림
+import { driftOf, shouldNotify, driftVars, overThreshold, driftMark } from './doc-drift.mjs'; // canon-drift: BRIEF 밀림. lead-canon: 문턱·알림 기록
 
 // P420: 세션에게 가는 글(경고·규칙·문서 시작 알림·atrium docs 응답)은 그 세션의 언어, 창·사람에게 가는 글(판 API)과 문서 틀은 판 언어
 const t = makeT(TEXTS, 'docs');
@@ -66,6 +78,9 @@ export class DocWatch {
     this.ensured = new Set(); // .atrium/을 본 뿌리
     this.startPending = new Map(); // P346: 세션 ID → { root, line } 다음 전달 앞에 붙일 문서 시작 알림
     this.startRides = new Map(); // P346: 전달 ID → { sessionId, root, line }
+    this.delegateSaid = new Map(); // lead-canon: 세션 ID → 위임 줄을 실은 턴(한 턴에 한 번)
+    this.ctxParts = new Map(); // lead-canon: 세션 ID → hook 앞문에 쥐어 둔 몫 { intro, start, warn, drift }(사람 턴에 실리면 그 몫만 거둔다)
+    this.seen = new Set(); // lead-canon: 처음 본 세션(지휘 한 줄을 앞문에 쥐어 둘 때)
     // delivery-fu 1: 판 DB(deliveries.ride_notes.doc)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽는다
     try { for (const r of b.store && b.store.activeRideNotes ? b.store.activeRideNotes('doc') : []) this.startRides.set(r.deliveryId, r.value); } catch (e) { b.log && b.log('doc start rides load error', e && e.stack); }
     this.wireQueue(b.queue); // 대기열이 먼저 있는 판(시험). 판은 Branch를 대기열보다 먼저 만들어 여기서는 b.queue가 없다(P411: 처음 실을 때 잇는다)
@@ -95,8 +110,9 @@ export class DocWatch {
   }
   // 점검하는 워크스페이스면 뿌리, 아니면 null
   onRoot(s) { const r = this.rootOf(s); try { return r && docsOn(r) ? r : null; } catch { return null; } }
+  // 지휘 세션인가. leads가 있으면 그 이름만. 없으면 일 상위가 없고 (맡긴 적이 있거나, lead-canon A1: 사람이 연 맨 위 세션)
   isLead(s, root) {
-    if (!s) return false;
+    if (!s || (s.kind || 'claude') === 'shell') return false;
     const { config } = loadDocConfig(root);
     if (config.leads.length) return config.leads.includes(s.name) || config.leads.includes(shownName(s));
     const br = this.branch;
@@ -104,7 +120,110 @@ export class DocWatch {
     if (idx && idx.workParentOf(s.sessionId)) return false;
     const st = this.store();
     if (st.unitsFrom && st.unitsFrom(s.sessionId, 1).length) return true;
-    return !!(br && br.workChildren && br.workChildren(s.sessionId, idx || undefined).length);
+    if (br && br.workChildren && br.workChildren(s.sessionId, idx || undefined).length) return true;
+    // lead-canon A1: 위임 전. 다른 세션이 띄운 세션(동료·헤드 등), 워크트리 세션, 받은 열린 일이 있는 세션(착지 맡기기 등)은 아니다
+    if (s.parentSessionId || inWorktree(s, root)) return false;
+    return !(st.openTryOf && st.openTryOf(s.sessionId));
+  }
+  // lead-canon: 같은 워크스페이스의 다른 지휘 세션 이름들
+  otherLeads(s, root) {
+    const out = [];
+    for (const x of this.b.sessions && this.b.sessions.values ? this.b.sessions.values() : []) {
+      if (!x || x.sessionId === s.sessionId || x.workspaceKey !== s.workspaceKey) continue;
+      try { if (this.isLead(x, root)) out.push(shownName(x) || x.name); } catch {}
+    }
+    return out;
+  }
+  // lead-canon: 지휘 한 줄·신원 카드를 줄 뿌리(git 워크스페이스, 문서 점검을 끄지 않음. 문서가 아직 없어도 된다) | null
+  leadRoot(s) {
+    const root = this.rootOf(s);
+    if (!root || !excludeFileOf(root)) return null;
+    try { const { config } = loadDocConfig(root); return config.off ? null : root; } catch { return null; }
+  }
+  // lead-canon: 신원 카드의 지휘 값 → { others, docs } | null(지휘 세션이 아니다)
+  leadInfo(s) {
+    const root = this.leadRoot(s);
+    if (!root || !this.isLead(s, root)) return null;
+    const { config } = loadDocConfig(root);
+    return { others: this.otherLeads(s, root), docs: !!docPlace(root, config).present };
+  }
+  // lead-canon A2: 첫 사람 턴에 한 번 실을 "너는 지휘 세션이다" 한 줄 | null
+  introLine(s) {
+    if (!s || !s.workspaceKey) return null;
+    const st = this.store();
+    if (st.getMeta && st.getMeta('leadTold:' + s.sessionId)) return null;
+    const info = this.leadInfo(s);
+    if (!info) return null;
+    const w = st.getWorkspace ? st.getWorkspace(s.workspaceKey) : null;
+    const ws = (w && w.name) || path.basename(this.rootOf(s) || '') || s.workspaceKey;
+    return t(this.langOf(s), 'lead.intro', { ws, ...info });
+  }
+  // lead-canon: 다음 사람 턴에 실을 몫을 hook 앞문에 쥐어 둔다(바뀌었을 때만 보낸다)
+  pushCtx(sid) {
+    try {
+      const s = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null;
+      const parts = {};
+      if (s) {
+        const intro = this.introLine(s); if (intro) parts.intro = intro;
+        const sp = this.startPending.get(sid); if (sp && needsDocStart(sp.root)) parts.start = sp.line;
+        const warn = this.pending.get(sid); if (warn) parts.warn = warn;
+        const drift = this.driftPending.get(sid); if (drift) parts.drift = drift;
+      }
+      const text = [parts.intro, parts.start, parts.warn, parts.drift].filter(Boolean).join('\n');
+      const was = this.ctxParts.get(sid);
+      const wasText = was ? [was.intro, was.start, was.warn, was.drift].filter(Boolean).join('\n') : '';
+      if (text) this.ctxParts.set(sid, parts); else this.ctxParts.delete(sid);
+      if (text !== wasText && typeof this.b.setHookContext === 'function') this.b.setHookContext(sid, text || null);
+      return text || null;
+    } catch (e) { if (this.b.log) this.b.log('doc ctx error', e && e.stack); return null; }
+  }
+  // lead-canon: 앞문(또는 옛 길)이 사람 턴의 UserPromptSubmit에 쥐어 둔 몫을 실었다. 실은 몫만 거둔다(그새 바뀐 몫은 남는다)
+  ctxGiven(sid) {
+    const p = this.ctxParts.get(sid); // pushCtx가 끝에서 이것과 견주어 앞문에 거둠(null)을 보낸다
+    if (!p) return;
+    const st = this.store();
+    if (p.intro) try { st.setMeta('leadTold:' + sid, { at: this.now(), via: 'hook' }); } catch {}
+    if (p.start && this.startPending.has(sid) && this.startPending.get(sid).line === p.start) this.startPending.delete(sid);
+    if (p.warn && this.pending.get(sid) === p.warn) { this.pending.delete(sid); try { st.addEvent(sid, 'doc_warn', { via: 'hook', line: p.warn }); } catch {} }
+    if (p.drift && this.driftPending.get(sid) === p.drift) { this.driftPending.delete(sid); try { st.addEvent(sid, 'doc_drift_sent', { via: 'hook' }); } catch {} }
+    try { st.addEvent(sid, 'doc_ctx', { intro: !!p.intro, start: !!p.start, warn: !!p.warn, drift: !!p.drift }); } catch {}
+    this.pushCtx(sid);
+  }
+  // lead-canon B2: 사람이 그 세션에 직접 보낸 글(decisions.onHuman: terminal·bar). 판 전달·알림·입구·에이전트 글은 이 길을 지나지 않는다
+  onHuman(sessionId, via = 'session') {
+    const s = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sessionId) : null;
+    if (!s || (s.kind || 'claude') === 'shell' || !s.workspaceKey) return;
+    try { this.store().addEvent(sessionId, 'human_turn', { ws: s.workspaceKey, via }, this.now()); } catch {}
+  }
+  // lead-canon B1: 위임 순간 명령 결과에 실을 정본 한 줄 | null. 지휘 세션의 한 턴에 한 번
+  async delegateLine(caller) {
+    try {
+      if (!caller || !caller.workspaceKey) return null;
+      const root = this.rootOf(caller);
+      if (!root || !this.isLead(caller, root)) return null;
+      const sid = caller.sessionId;
+      const now = this.now();
+      const turn = (caller.rt && caller.rt.turn && caller.rt.turn.startedAt) || 'w' + Math.floor(now / 600000);
+      if (this.delegateSaid.get(sid) === turn) return null;
+      const L = this.langOf(caller);
+      const st = this.store();
+      const sp = this.startPending.get(sid);
+      if (sp) { // 문서 없음: P346 줄을 다음 전달 대신 여기에(중복 없이)
+        this.startPending.delete(sid); this.pushCtx(sid);
+        if (!needsDocStart(sp.root)) return null;
+        this.delegateSaid.set(sid, turn);
+        try { st.addEvent(sid, 'doc_start_sent', { via: 'delegate' }); } catch {}
+        return t(L, 'delegate.start');
+      }
+      if (!docsOn(root)) return null;
+      const d = await this.driftOf(caller.workspaceKey, root);
+      if (!overThreshold(d, now)) return null;
+      this.delegateSaid.set(sid, turn);
+      st.setMeta('docsDrift:' + caller.workspaceKey, driftMark(d, now, caller.name)); // 턴 끝 알림이 같은 밀림을 되풀이하지 않게
+      if (this.driftPending.delete(sid)) this.pushCtx(sid);
+      try { st.addEvent(sid, 'doc_drift_sent', { via: 'delegate', brief: d.sha, n: d.n, turns: d.turns }); } catch {}
+      return t(L, 'delegate.drift', driftVars(d, now));
+    } catch (e) { if (this.b.log) this.b.log('doc delegate line error', e && e.stack); return null; }
   }
   check(root) {
     let p = this.inflight.get(root);
@@ -126,14 +245,19 @@ export class DocWatch {
       if (!force && this.warned.get(sid) === sig) return res;
       this.warned.set(sid, sig);
       this.pending.set(sid, warnLine(res, this.langOf(s)));
+      this.pushCtx(sid); // lead-canon: 다음 사람 턴에도
       try { this.store().addEvent(sid, 'doc_check', { why, problems: res.problems.map((p) => p.code + (p.file ? ':' + p.file : '')) }); } catch {}
       return res;
     }).finally(() => { const n = (this.waiting.get(sid) || 1) - 1; if (n > 0) this.waiting.set(sid, n); else this.waiting.delete(sid); });
   }
 
   // canon-drift: 이 워크스페이스의 BRIEF 밀림 → doc-drift driftOf 값 | null
+  //   lead-canon: 확인(docsAck)과 사람 턴(human_turn 이벤트)도 넘긴다
   driftOf(wsKey, root) {
-    return driftOf({ root, store: this.store(), sessions: this.b.sessions, wsKey, sources: loadDocConfig(root).config.decisionSources });
+    const st = this.store();
+    const ack = st.getMeta ? st.getMeta('docsAck:' + wsKey) : null;
+    const turnsSince = st.countHumanTurns ? (since) => st.countHumanTurns(wsKey, since) : null;
+    return driftOf({ root, store: st, sessions: this.b.sessions, wsKey, sources: loadDocConfig(root).config.decisionSources, ack, turnsSince });
   }
   // canon-drift: 지휘 세션 s를 위해 밀림을 세고, 알릴 때면 다음 전달에 붙일 한 줄을 둔다. 알림 기록은 워크스페이스마다(같은 밀림을 다른 지휘 세션에게 되풀이하지 않는다)
   async driftFor(s, root) {
@@ -144,15 +268,16 @@ export class DocWatch {
       const now = this.now();
       const key = 'docsDrift:' + s.workspaceKey;
       if (!shouldNotify(d, st.getMeta(key), now)) return d; // 알림 판정과 기록 사이에 await가 없다(두 지휘 세션이 같은 밀림을 받지 않는다)
-      st.setMeta(key, { brief: d.sha, n: d.n, at: now, session: s.name });
+      st.setMeta(key, driftMark(d, now, s.name));
       this.driftPending.set(s.sessionId, t(this.langOf(s), 'drift.line', driftVars(d, now)));
-      try { st.addEvent(s.sessionId, 'doc_drift', { brief: d.sha, n: d.n, cards: d.cards.length, commits: d.commits.length }); } catch {}
+      this.pushCtx(s.sessionId); // lead-canon: 다음 사람 턴에도(판 전달이 먼저면 거기에)
+      try { st.addEvent(s.sessionId, 'doc_drift', { brief: d.sha, n: d.n, turns: d.turns, cards: d.cards.length, commits: d.commits.length }); } catch {}
       return d;
     } catch (e) { if (this.b.log) this.b.log('doc drift error', e && e.stack); return null; }
   }
   // canon-drift: atrium docs·docs.status 결과 끝의 밀림 줄(결정이 하나라도 있으면) → [줄]
   async driftLines(wsKey, root, lang) {
-    try { const d = wsKey ? await this.driftOf(wsKey, root) : null; return d && d.n ? [t(lang, 'r.drift', driftVars(d, this.now()))] : []; } catch (e) { if (this.b.log) this.b.log('doc drift lines error', e && e.stack); return []; }
+    try { const d = wsKey ? await this.driftOf(wsKey, root) : null; return d && (d.n || d.turns) ? [t(lang, 'r.drift', driftVars(d, this.now()))] : []; } catch (e) { if (this.b.log) this.b.log('doc drift lines error', e && e.stack); return []; }
   }
 
   // 판의 상태 변화(bus session). 지휘 세션의 턴 끝이면 점검한다
@@ -161,6 +286,7 @@ export class DocWatch {
     const sid = s.sessionId;
     const prev = this.prev.get(sid);
     this.prev.set(sid, sum.state);
+    if (!this.seen.has(sid)) { this.seen.add(sid); this.pushCtx(sid); } // lead-canon A2: 처음 본 지휘 세션의 지휘 한 줄을 앞문에
     if (prev !== 'working' || (sum.state !== 'ready' && sum.state !== 'error')) return null;
     const root = this.onRoot(s);
     if (!root || !this.isLead(s, root)) return null;
@@ -176,10 +302,14 @@ export class DocWatch {
     }
     const line = this.pending.get(sid);
     const drift = this.driftPending.get(sid); // canon-drift
-    if (!line && !drift) return undefined;
+    const s = d.origin === 'human' && this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null; // lead-canon: 지휘 한 줄은 사람 글(판 입력창·휴대폰)에만
+    const intro = s ? this.introLine(s) : null;
+    if (!line && !drift && !intro) return undefined;
     this.pending.delete(sid); this.driftPending.delete(sid);
-    d.text = d.text + '\n\n' + [line, drift].filter(Boolean).join('\n');
+    d.text = d.text + '\n\n' + [intro, line, drift].filter(Boolean).join('\n');
     const st = this.store();
+    if (intro) try { st.setMeta('leadTold:' + sid, { at: this.now(), via: 'delivery', deliveryId: d.deliveryId }); } catch {}
+    this.pushCtx(sid); // 앞문의 몫도 거둔다
     if (st.updateDeliveryText) try { st.updateDeliveryText(d.deliveryId, d.text); } catch {}
     if (line) try { st.addEvent(sid, 'doc_warn', { deliveryId: d.deliveryId, line }); } catch {}
     if (drift) try { st.addEvent(sid, 'doc_drift_sent', { deliveryId: d.deliveryId }); } catch {}
@@ -245,6 +375,7 @@ export class DocWatch {
     if (!needsDocStart(root) || !this.isLead(caller, root)) return false;
     st.setMeta(key, { at: Date.now(), session: caller.name });
     this.startPending.set(caller.sessionId, { root, line: docStartLine(this.langOf(caller)) });
+    this.pushCtx(caller.sessionId); // lead-canon: 위임 명령 결과(delegateLine)가 먼저 가져가지 않으면 다음 사람 턴에도
     try { st.addEvent(caller.sessionId, 'doc_start', { workspace: caller.workspaceKey }); } catch {}
     return true;
   }
@@ -254,6 +385,7 @@ export class DocWatch {
     const p = this.startPending.get(sessionId);
     if (!p) return null;
     this.startPending.delete(sessionId);
+    this.pushCtx(sessionId);
     if (!needsDocStart(p.root)) return null; // 그새 문서가 생겼거나 꺼졌다
     if (deliveryId) { const r = { sessionId, ...p }; this.startRides.set(deliveryId, r); try { if (this.store().setDeliveryRideNote) this.store().setDeliveryRideNote(deliveryId, 'doc', r); } catch (e) { this.b.log && this.b.log('doc start rides save error', e && e.stack); } }
     try { this.store().addEvent(sessionId, 'doc_start_sent', { deliveryId }); } catch {}
@@ -284,14 +416,29 @@ export class DocWatch {
     if (res.on && res.problems.length) lines.push(t(L, lead ? 'w.lead' : 'w.notLead'));
     return { ...res, lead, lines };
   }
+  // lead-canon B3: atrium docs ack [--note]. 지휘 세션이 "봤고 BRIEF감 없음": 밀림 기준점을 지금으로(판 meta docsAck:<키>)
+  async ack(s, root, body = {}) {
+    const L = this.langOf(s);
+    if (!this.isLead(s, root)) throw apiError('not_lead', t(L, 'w.ackLeadOnly'));
+    const d = await this.driftOf(s.workspaceKey, root);
+    if (!d) return { action: 'ack', acked: false, lines: [t(L, 'w.ackNone')] };
+    const note = body && typeof body.note === 'string' && body.note.trim() ? body.note.trim().replace(/\s+/g, ' ').slice(0, 300) : null;
+    const st = this.store();
+    const at = Math.max(this.now(), d.since + 1);
+    st.setMeta('docsAck:' + s.workspaceKey, { at, brief: d.sha, note, session: s.name, n: d.n, turns: d.turns });
+    try { st.addEvent(s.sessionId, 'docs_ack', { workspace: s.workspaceKey, brief: d.sha, n: d.n, turns: d.turns, note }); } catch {}
+    for (const sid of [...this.driftPending.keys()]) { const x = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null; if (!x || x.workspaceKey === s.workspaceKey) { this.driftPending.delete(sid); this.pushCtx(sid); } }
+    return { action: 'ack', acked: true, n: d.n, turns: d.turns, note, lines: [t(L, 'w.ack', { n: d.n, turns: d.turns, note })] };
+  }
   // P346: atrium docs init | on | off
   write(s, root, action, body = {}) {
     const L = this.langOf(s);
     if (!LEAD_ONLY_SUBS.docs.includes(action)) throw apiError('bad_request', t(L, 'w.badWord', { action }));
+    if (action === 'ack') return this.ack(s, root, body); // lead-canon B3
     if (!this.mayWrite(s, root)) throw apiError('not_lead', t(L, 'w.leadOnly'));
     const dir = body && typeof body.dir === 'string' && body.dir.trim() ? body.dir.trim() : null;
     const by = { by: 'agent', session: s.name };
-    for (const [sid, p] of this.startPending) if (p.root === root) this.startPending.delete(sid); // 이제 알릴 까닭이 없다
+    for (const [sid, p] of this.startPending) if (p.root === root) { this.startPending.delete(sid); this.pushCtx(sid); } // 이제 알릴 까닭이 없다
     if (action === 'init') {
       const r = initDocs(root, { dir, only: body.only, lang: this.lang(), msgLang: L }); // 틀은 판 언어, 줄은 부른 세션의 언어
       try { this.store().addEvent(s.sessionId, 'docs_init', { workspace: s.workspaceKey, created: r.created, skipped: r.skipped, dir: r.dir, ...by }); } catch {}
@@ -307,6 +454,14 @@ export class DocWatch {
     if (otherDocDir(dir)) lines.push(t(L, 'w.dirIgnored', { dir: otherDocDir(dir) })); // K1: 문서 자리는 .atrium/ 하나
     return { action, off, dir: config.dir, present, ...r, lines };
   }
+}
+
+// lead-canon: 주 체크아웃이 아닌 곳에서 일하는 세션인가(claude -w 이름, 지금 폴더가 git 워크트리, 또는 세션의 작업 트리가 워크스페이스 뿌리와 다르다:
+//   know-root sessionTreeOf. 이 PC 워크스페이스에 선 원격 세션도 가지가 다를 수 있어 여기에 든다)
+export function inWorktree(s, root = null) {
+  if (!s) return false;
+  if (s.worktree || (s.git && s.git.isWorktree)) return true;
+  try { const t = sessionTreeOf(s, root); return !!(t.root || t.mayDiffer); } catch { return false; }
 }
 
 // 판 API(사람·창). 켜기·끄기는 이 PC의 판 API 토큰으로 붙은 연결만

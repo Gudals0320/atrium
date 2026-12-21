@@ -903,6 +903,7 @@ export class Branch {
       first = { deliveryId: d.deliveryId, status: d.status, ...(u ? { unit: u.unit.id } : {}), ...(u && lane ? { lane: { no: lane.no, name: lane.name, items: lane.items } } : {}) }; // P500: lane
       this.firstOf.set(d.deliveryId, child.sessionId);
       this.verbs.noteSent(parent, child, d.deliveryId); // P116: 부모의 atrium wait <이름>이 이 첫 요청의 턴을 기다린다
+      if (u && this.docs) first.docLine = await this.docs.delegateLine(parent); // lead-canon B1: 위임 순간 정본 한 줄(명령 결과)
     }
     // P81: 헤드는 여기서부터 뗄 수 있다(첫 요청이 끝나면, 없으면 준비되면). 판이 다시 켜져도 기록으로 이어 간다
     if (head && this.info.has(child.sessionId)) { this.noteChild(child.sessionId, { ...this.info.get(child.sessionId), headArmed: true, ...(first ? { headPrompt: first.deliveryId } : {}) }); this.maybeHead(child); }
@@ -925,8 +926,9 @@ export class Branch {
       permissionMode: child.permissionMode, state, trust: out.trust, waited: wait,
       status: needsTrust ? 'needs_trust' : state, needsTrust, tellHuman: needsTrust ? trustSentence(name, lang) : null, gate: gate ? 'trust' : null,
       exit: state === 'exited' && child.rt.exit ? { kind: child.rt.exit.kind, code: child.rt.exit.code ?? null, error: child.rt.exit.error || null } : null, // P337: 끝 화면의 오류 문장(claude -w가 워크트리를 만들지 못함 등)
-      firstPrompt: first ? { ...first, status: (b.store.getDelivery(first.deliveryId) || {}).status || first.status } : null,
+      firstPrompt: first ? { ...first, docLine: undefined, status: (b.store.getDelivery(first.deliveryId) || {}).status || first.status } : null,
       notice, next: this.nextOf(child, { gated: !!gate && needsTrust, lang }),
+      docLine: (first && first.docLine) || null, // lead-canon B1
       counts: this.countsOf(parent),
       head: head ? { detached: !child.parentSessionId } : null, // P81
     };
@@ -1150,7 +1152,8 @@ export class Branch {
     }
     b.store.addEvent(caller.sessionId, 'branch_wake', { target: t.name, woke: was, ms: r ? r.ms : null });
     const v = this.childView(t, lang);
-    return { ...v, woke: was, ms: r ? r.ms : null, firstPrompt: first, next: verbLines(t.name, lang) }; // P116
+    const docLine = first && first.unit && this.docs ? await this.docs.delegateLine(caller) : null; // lead-canon B1: 깨우며 맡긴 새 일
+    return { ...v, woke: was, ms: r ? r.ms : null, firstPrompt: first, docLine, next: verbLines(t.name, lang) }; // P116
   }
 
   // P420 lang: 역할 낱말의 언어(기본: 그 세션의 일 부모, 보통 부르는 쪽). P419: 모델 오류 글도 이 언어(주지 않으면 P419 전 한국어)

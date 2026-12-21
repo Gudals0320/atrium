@@ -24,12 +24,17 @@ export function cardData(branch, s) {
   try { given = branch.units.items(s, { limit: 100 }).items.filter((r) => r.status === 'open' && r.to); } catch {}
   let decide = 0, todo = 0;
   try { for (const d of branch.decisions.activeOpen(s.sessionId)) { if (d.kind === 'decide') decide++; else if (d.kind !== 'guard') todo++; } } catch {}
-  let lead = false;
-  try { const root = !me.parent && branch.docs ? branch.docs.onRoot(s) : null; lead = !!(root && branch.docs.isLead(s, root)); } catch {}
+  // lead-canon A+: 지휘 판정은 doc-watch isLead 한 곳(위임 전·하위가 다 사라진 맨 위 세션도). leadInfo = { others, docs }(다른 지휘 세션, 정본이 있나)
+  let lead = false, leadInfo = null;
+  try {
+    if (!me.parent && branch.docs && branch.docs.leadInfo) { leadInfo = branch.docs.leadInfo(s); lead = !!leadInfo; }
+    else { const root = !me.parent && branch.docs ? branch.docs.onRoot(s) : null; lead = !!(root && branch.docs.isLead(s, root)); }
+  } catch {}
   return {
     me: { name: me.me.name, kind: me.me.kind, model: [me.me.model, me.me.effort].filter(Boolean).join(' '), ws: me.me.workspace, wt: me.me.worktree, branch: me.me.branch },
     parent: me.parent ? { name: me.parent.name, state: me.parent.state, closed: !!me.parent.closed, role: me.parent.role || null } : null,
     lead,
+    leadInfo,
     peers: (me.peers || []).map((x) => ({ name: x.name, state: x.state })),
     children: (me.children || []).map((x) => ({ name: x.name, role: x.role, state: x.state })),
     roles: (me.roles || []).map((r) => ({ dir: r.dir, role: r.role, name: r.name })),
@@ -49,6 +54,7 @@ export function renderCard(d, lang, source = 'clear', max = CARD_MAX) {
     const asRole = !!(d.parent && d.parent.role && !isDefaultRole(d.parent.role)); // 상위가 워커가 아닌 역할로 잡았다
     if (d.parent) L.push(d.parent.closed ? T('parentClosed', d.parent) : T(asRole ? 'parentAs' : 'parent', d.parent));
     else L.push(T('noParent') + (d.lead ? T('lead') : ''));
+    if (!d.parent && d.lead) L.push(T('leadRead', d.leadInfo || { others: [], docs: true })); // lead-canon A+: /clear 뒤 정본이 기억이다
     // 역할: 상위가 기본 워커가 아닌 역할로 너를 잡았으면(예: moderator) 그 역할도 앞에 둔다(사람이 head·moderator로 꾸린 판)
     const roles = [...(asRole ? [{ dir: 'in', role: d.parent.role, name: d.parent.name }] : []), ...d.roles];
     if (roles.length) L.push(T('roles', { list: list(roles, n, (r) => T(r.dir === 'out' ? 'roleOut' : 'roleIn', { role: T('roleName', { role: r.role }), name: r.name })) }));

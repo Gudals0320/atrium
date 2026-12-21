@@ -196,7 +196,7 @@ test('canon-drift B: 지휘 세션에게 문턱에서 한 줄(결정 이름 셋�
     await B.turnEnd(B.lead1);
     const line = B.deliver(B.lead1);
     const short = [...long].slice(0, DRIFT_ITEM_CHARS - 1).join('') + '…';
-    assert.equal(line, `[Atrium] BRIEF 밀림: 마지막 BRIEF 커밋 ${G(root, T0, 'rev-parse', '--short=7', 'HEAD')}(2시간 전) 뒤 결정 3개(답한 결정 카드 3, 결정 원천 커밋 0): "${short}" · "두 번째 결정" · "세 번째 결정". BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리키고, PLAN 열린 결정에서 지운다(자세히: atrium docs)`);
+    assert.equal(line, `[Atrium] BRIEF 밀림: 마지막 BRIEF 커밋 ${G(root, T0, 'rev-parse', '--short=7', 'HEAD')}(2시간 전) 뒤 결정 3개(답한 결정 카드 3, 결정 원천 커밋 0)·사람 턴 0: "${short}" · "두 번째 결정" · "세 번째 결정". BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리키고, PLAN 열린 결정에서 지운다. BRIEF감이 없으면 atrium docs ack --note "<까닭>"(자세히: atrium docs)`); // lead-canon: 사람 턴·ack
     assert.equal(B.store.getMeta('docsDrift:' + B.ws.key).n, 3);
     // 같은 밀림은 되풀이하지 않는다: 같은 세션의 다음 턴, 다른 지휘 세션의 턴
     await B.turnEnd(B.lead1); await B.turnEnd(B.lead2);
@@ -211,7 +211,7 @@ test('canon-drift B: 지휘 세션에게 문턱에서 한 줄(결정 이름 셋�
     // atrium docs 줄: 결정이 있으면 늘(문턱과 상관없이). verb는 진짜 점검 결과(켜짐)를 쓴다
     B.w.checker = checkDocs;
     const v = await B.w.verb(B.lead1, {});
-    assert.ok(v.lines.some((l) => l.startsWith('BRIEF 밀림(어긴 것 아님): 마지막 BRIEF 커밋 ') && l.includes('결정 6개(카드 6, 결정 원천 커밋 0): "') && l.endsWith(' 외 3개. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다')), v.lines.join('\n'));
+    assert.ok(v.lines.some((l) => l.startsWith('BRIEF 밀림(어긴 것 아님): 마지막 BRIEF 커밋 ') && l.includes('결정 6개(카드 6, 결정 원천 커밋 0)·사람 턴 0: "') && l.endsWith(' 외 3개. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다(BRIEF감이 없으면 atrium docs ack)')), v.lines.join('\n'));
     // BRIEF를 고쳐 커밋하면 다시 센다(앞의 카드는 기준점 앞)
     B.setNow(T0 + 5 * H);
     put(root, '.atrium/BRIEF.md', BRIEF_OK + '| 노트 자리 | 서재 안 |\n'); commit(root, T0 + 4 * H, 'BRIEF');

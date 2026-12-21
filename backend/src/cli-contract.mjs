@@ -97,11 +97,11 @@ export const PEER_RULE_SHORT = briefText('ko', 'peerRuleShort');
 // P419: 동사의 인자 꼴(args)과 설명(does)은 글 사전(texts/contract.mjs)에 언어별로 둔다. 여기는 동사 이름과 --json 출력 칸만
 const VERB_SHAPE = [
   { name: 'help', out: ['contract', 'verbs', 'exit'] },
-  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt'] }, // P440: earlier·replaced·expiresAt
+  { name: 'prompt', out: ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt', 'docLine'] }, // P440: earlier·replaced·expiresAt. lead-canon: docLine(위임 순간 정본 한 줄)
   { name: 'wait', out: ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit'] },
   { name: 'read', out: ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next'] },
   { name: 'me', out: ['me', 'parent', 'peers', 'children', 'independent', 'lineage', 'roles', 'news', 'plans'] },
-  { name: 'child', out: ['name', 'agentName', 'paneId', 'kind', 'relation', 'role', 'depth', 'state', 'status', 'next'] },
+  { name: 'child', out: ['name', 'agentName', 'paneId', 'kind', 'relation', 'role', 'depth', 'state', 'status', 'next', 'docLine'] }, // lead-canon: docLine
   { name: 'relate', out: ['a', 'b', 'relation', 'source', 'effective', 'before'] },
   // P204: 동료 소식(보드가 남기는 기록. 동료끼리 결과를 보고하지 않고 필요할 때 읽는다)
   { name: 'log', out: ['id', 'at', 'chars'] },
@@ -111,7 +111,7 @@ const VERB_SHAPE = [
   // lean-workers: 가볍게 띄운 하위에게 플러그인·MCP를 켜고 같은 대화로 다시 연다
   { name: 'child-tools', out: ['name', 'full', 'lean', 'reopen'] },
   { name: 'child-wait', out: ['name', 'state', 'timeout', 'next'] },
-  { name: 'wake', out: ['name', 'woke', 'state', 'next'] },
+  { name: 'wake', out: ['name', 'woke', 'state', 'next', 'docLine'] }, // lead-canon: docLine
   { name: 'models', out: ['entries', 'gateways', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
   { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land', 'late'] }, // k16: land. delivery-fu 2: late(앞 일에 붙은 늦은 보고 { next })
@@ -121,7 +121,8 @@ const VERB_SHAPE = [
   { name: 'guide', out: ['lane'] },
   // P257: 문서 점검(보드가 지휘 세션의 턴 끝과 done 알림에 한 줄로 알리는 것의 자세한 결과)
   // P346: init·on·off(지휘 세션만)
-  { name: 'docs', out: ['on', 'dir', 'rows', 'total', 'problems', 'lead', 'action', 'created', 'skipped', 'next', 'off'] },
+  // lead-canon: ack(지휘 세션이 BRIEF 밀림을 봤고 BRIEF감 없음, --note)
+  { name: 'docs', out: ['on', 'dir', 'rows', 'total', 'problems', 'lead', 'action', 'created', 'skipped', 'next', 'off', 'acked', 'turns', 'note'] },
   // P211: 구독 사용량(보드가 로컬 출처에서 모은 마지막 값. 읽기만)
   { name: 'usage', out: ['providers', 'alertsOn', 'at'] },
   // P284: 결정 카드(사람에게 글로 묻는 질문을 판에 따로 남긴다. 대화를 갈음하지 않는다)

@@ -15,6 +15,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { checkDocs, loadDocConfig, docsOn, docRules, DOC_DONE_LINE, DOC_START_LINE, DOC_TEMPLATES, initDocs, needsDocStart, parseOnly, roomyBudget, INIT_NEXT, DOCS_CONFIG } from '../src/doc-check.mjs';
 import { DocWatch, docHandlers } from '../src/doc-watch.mjs';
+import { TEXTS } from '../src/texts/docs.mjs'; // lead-canon
 import { CONTRACT_VERSION, VERBS, contractJson } from '../src/cli-contract.mjs';
 import { ORCH_SUB_VERBS, LEAD_ONLY_SUBS, permOf, opRefusal } from '../src/orchestration.mjs';
 import { VERB_BRIEF } from '../src/verbs-notice.mjs';
@@ -192,13 +193,15 @@ test('P346 판: 지휘 세션의 첫 위임 → 다음 전달 앞에 알림 한 
   b.features = { settings: { get: () => ({ language: 'ko' }) } };
   try {
     const lead = add('lead');
-    await b.branch.spawnChild(lead, { name: 'w1', prompt: '첫 일', wait: false });
+    const first = await b.branch.spawnChild(lead, { name: 'w1', prompt: '첫 일', wait: false });
+    // lead-canon B1: 문서 시작 알림은 위임 명령 결과로 당겨 왔다(같은 턴에 보이게). 다음 전달 앞에는 두지 않는다(중복 없이)
+    assert.equal(first.docLine, TEXTS.ko['delegate.start'], '위임 명령 결과에 정본 한 줄');
     const w1 = [...b.sessions.values()].find((x) => x.name === 'w1');
     w1.onText = async (text, s) => { if (text.includes('첫 일')) await b.branch.units.done(s, { result: 'ok', text: '첫 보고' }); };
     await until(() => w1.texts.length === 1);
     assert.ok(!w1.texts[0].includes(DOC_START_LINE), '워커의 일 머리에는 없다');
     await until(() => lead.texts.length === 1);
-    assert.ok(lead.texts[0].startsWith(DOC_START_LINE + '\n'), '리드의 다음 전달 앞에');
+    assert.ok(!lead.texts[0].includes(DOC_START_LINE), '명령 결과로 받았으니 다음 전달 앞에는 없다');
     assert.ok(!lead.texts[0].includes(docRules()), '문서가 없으면 규칙은 없다');
     assert.equal(evs(b, 'doc_start').length, 1);
     assert.ok(b.store.getMeta('docsStart:' + lead.workspaceKey));
@@ -303,7 +306,7 @@ test('P346 계약 10: docs init·on·off, 지휘 세션만, 하위 오케스트�
   for (const k of ['action', 'created', 'skipped', 'next']) assert.ok(d.out.includes(k), k);
   assert.match(d.does, /지휘 세션만/);
   assert.equal(contractJson().contract, 19); // P384 // P364. P360
-  assert.deepEqual([...LEAD_ONLY_SUBS.docs], ['init', 'on', 'off']);
+  assert.deepEqual([...LEAD_ONLY_SUBS.docs], ['init', 'on', 'off', 'ack']); // lead-canon: ack
   assert.ok(!ORCH_SUB_VERBS.includes('docs'));
   const sub = permOf({ orch: { on: true }, relation: 'sub', parentId: 'p' });
   assert.deepEqual(opRefusal(sub, 'docs'), { verb: 'docs', why: 'scope' });

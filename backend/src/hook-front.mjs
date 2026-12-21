@@ -43,6 +43,8 @@ export class HookFront {
   setReady() { if (this.worker && !this.exited) this.worker.postMessage({ t: 'ready' }); }
   setInner(port) { if (this.worker && !this.exited) this.worker.postMessage({ t: 'inner', port }); }
   answer(id, body) { if (this.worker && !this.exited) this.worker.postMessage({ t: 'answer', id, body: body || null }); }
+  // lead-canon: 그 세션의 다음 UserPromptSubmit에 additionalContext로 실을 글(text null이면 거둔다). auth = 그 세션 hook의 Authorization 값
+  setContext(sid, auth, text) { if (this.worker && !this.exited) this.worker.postMessage({ t: 'ctx', sid, auth: auth || null, text: text || null }); }
   stats() {
     if (!this.worker || this.exited) return Promise.resolve(null);
     return Promise.race([new Promise((r) => { this._stats.push(r); this.worker.postMessage({ t: 'stats' }); }), sleep(1000).then(() => null)]);

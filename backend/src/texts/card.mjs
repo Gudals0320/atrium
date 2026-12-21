@@ -9,6 +9,9 @@ export const TEXTS = {
     parentClosed: ({ name }) => `Parent: @${name} (closed) — you were its sub-worker.`,
     noParent: 'Parent: none (a person drives you directly).',
     lead: ' You are the lead session of this workspace (you edit the docs in .atrium/).',
+    // lead-canon A+: 지휘 세션이 /clear·압축 뒤 정본부터 읽게(대화는 지워졌다). others = 같은 워크스페이스의 다른 지휘 세션
+    leadRead: ({ docs, others }) => (docs ? 'The canon is your memory now: read .atrium/BRIEF.md and PLAN.md first. Write what you settle with the person into the canon in that turn; if a tool records decisions in files, list them in .atrium/docs.json decisionSources.' : 'There is no canon yet: create BRIEF and PLAN with atrium docs init and write what you settle with the person in that turn.')
+      + ((others || []).length ? ` Another lead session is here too (${others.map((x) => '@' + x).join(', ')}): do not overlap when editing the canon.` : ''),
     peers: ({ list }) => `Peers: ${list}`,
     children: ({ list }) => `Children: ${list}`,
     kid: ({ name, role, state }) => `@${name}${role ? ' ' + role : ''} (${state})`,
@@ -34,6 +37,8 @@ export const TEXTS = {
     parentClosed: ({ name }) => `상위: @${name}(닫힘) — 너는 그 하위 워커였다.`,
     noParent: '상위: 없음(사람이 직접 부린다).',
     lead: ' 너는 이 워크스페이스의 지휘 세션이다(.atrium/ 문서를 고친다).',
+    leadRead: ({ docs, others }) => (docs ? '이제 정본이 기억이다: 먼저 .atrium/BRIEF.md·PLAN.md를 읽는다. 사람과 정한 것은 그 턴에 정본에 적고, 결정을 파일로 남기는 도구를 쓰면 그 파일을 .atrium/docs.json decisionSources에 적는다.' : '정본이 아직 없다: atrium docs init으로 BRIEF·PLAN을 만들고 사람과 정한 것은 그 턴에 적는다.')
+      + ((others || []).length ? ` 다른 지휘 세션(${others.map((x) => '@' + x).join(', ')})도 있다: 정본을 고칠 때 겹치지 않게.` : ''),
     peers: ({ list }) => `동료: ${list}`,
     children: ({ list }) => `하위: ${list}`,
     kid: ({ name, role, state }) => `@${name}${role ? ' ' + role : ''}(${state})`,

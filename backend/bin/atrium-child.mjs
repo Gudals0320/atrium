@@ -169,11 +169,11 @@ async function main() {
   if (cmd === 'land') return landVerb(); // k16
   if (cmd === 'docs') { // P257: 문서 점검 결과. P346: init | on | off
     const action = rest[0] || 'status';
-    if (!['status', 'init', 'on', 'off'].includes(action)) fail(T('docsWord', { action }), 2);
+    if (!['status', 'init', 'on', 'off', 'ack'].includes(action)) fail(T('docsWord', { action }), 2); // lead-canon: ack
     // --only는 child-kill의 켜기 낱말과 이름이 같아 값이 따로 온다(atrium docs init --only brief,plan)
     const only = typeof flags.only === 'string' ? flags.only : flags.only ? rest[1] : undefined;
     if (flags.only && !only) fail(T('docsOnly'), 2);
-    const u = await call('docs', { action, ...(flags.dir ? { dir: flags.dir } : {}), ...(only ? { only } : {}) }, 30000);
+    const u = await call('docs', { action, ...(flags.dir ? { dir: flags.dir } : {}), ...(only ? { only } : {}), ...(action === 'ack' && typeof flags.note === 'string' ? { note: flags.note } : {}) }, 30000); // lead-canon: ack --note
     if (flags.json) { say(JSON.stringify(u.result ?? { error: u.error }, null, 2)); if (u.error) process.exit(1); return; }
     if (u.error) failWith('no.read', u.error);
     for (const line of u.result.lines || []) say(line);
@@ -235,6 +235,7 @@ async function main() {
   if (cmd === 'wake' || (cmd === 'child' && x.woke !== undefined)) {
     say(x.woke ? T('woke', { name: x.name, s: ((x.ms || 0) / 1000).toFixed(1), state: x.state }) : T('awake', { name: x.name, state: x.state }));
     if (x.firstPrompt && x.firstPrompt.lane) say(laneSaid(x.firstPrompt.lane)); // P500
+    if (x.docLine) say(x.docLine); // lead-canon B1: 위임 순간 정본 한 줄
     if (x.firstPrompt) say(T('sentFirst', { status: x.firstPrompt.status, unit: x.firstPrompt.unit, handOff: handOff(), wait: x.next.wait })); else say(T('handNext', { name: x.name })); // P181
     say(T('readNext', { read: x.next.read }));
     return;
@@ -277,6 +278,7 @@ async function main() {
       if (['unconfirmed', 'failed', 'cancelled'].includes(fp)) say(T('fpLost', { fp, name: x.name, prompt: x.next.prompt }));
       else say(T('fpPending', { fp, prompt: x.next.prompt }));
     }
+    if (x.docLine) say(x.docLine); // lead-canon B1: 위임 순간 정본 한 줄
     if (x.head) { say(T('headScreen', { read: x.next.read })); say(T('nowLinks')); return; }
     if (x.relation === 'peer') say(T('peerAfter', { name: x.name })); // P204
     else if (x.firstPrompt && x.firstPrompt.unit) { if (x.firstPrompt.lane) say(laneSaid(x.firstPrompt.lane)); say(handOff()); } // P181: 맡기고 턴을 끝낸다. P500: 레인 항목
@@ -689,6 +691,7 @@ async function verb(cmd) {
   if (cmd === 'prompt' && x.compact) say(T('keepCompact', { name: x.name, k: Math.round(x.compact / 1000) }));
   if (cmd === 'prompt' && x.unit && x.unit.lane) say(laneSaid(x.unit.lane)); // P500
   if (cmd === 'prompt' && x.unit) say(x.unit.kind === 'followup' ? T('followup', { name: x.name, id: x.unit.id }) : T('unitGiven', { id: x.unit.id, name: x.name })); // P180
+  if (cmd === 'prompt' && x.docLine) say(x.docLine); // lead-canon B1: 위임 순간 정본 한 줄
   if (turn) printTurn(x, turn);
   else if (cmd === 'prompt' && flags.now) say(T('nowSent', { flag: flags.steer ? 'steer' : 'now', read: x.next.read })); // P143: 밀어 넣기는 기다리지 않는다(한 길로)
   else if (cmd === 'prompt' && x.unit) say(T('handOffRead', { handOff: handOff(), read: x.next.read })); // P181: 맡기고 턴을 끝낸다

@@ -1171,6 +1171,7 @@ export class Backend {
   useFront() { return this.cfg.hookFront ?? envVar('HOOK_FRONT') !== '0'; }
   // 앞문이 받은 hook 하나. PreToolUse(wait)는 판의 허용 결정을 곧바로 돌려주고, 처리는 다 뜬 뒤(openHooks)·멈추기 전까지만
   onFrontHook(m) {
+    if (m.ctx) this.hookCtxGiven(m.headers['x-mt-session']); // lead-canon: 앞문이 쥐어 둔 글을 사람 턴에 실었다
     let allow = null;
     if (m.wait) { try { allow = this.preToolAllow(m.headers, m.raw); } catch (e) { this.log('pre-tool allow error', e.stack); } this.front.answer(m.id, allow); }
     const given = !!allow && Date.now() - m.at < this.front.deadlineMs; // 앞문이 기다리는 동안 닿은 결정만 Claude Code가 받았다
@@ -1235,7 +1236,8 @@ export class Backend {
       // hook은 먼저 200을 돌려준다(Claude Code는 hook 응답을 기다린다, E2 2.3). P269: rig 역할의 PreToolUse를 기다려 답하던 길은 걷어 냈다
       // P308: PreToolUse가 판의 atrium 명령(따옴표 꼴 포함)이면 허용 결정을 본문에 담는다(토큰이 맞는 판 세션만)
       const allow = tooBig ? null : this.preToolAllow(req.headers, raw);
-      if (allow) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(allow)); } else { res.writeHead(200); res.end(); }
+      const ctx = !allow && !tooBig ? this.userPromptCtx(req.headers, raw) : null; // lead-canon: 앞문 없는 옛 길
+      if (allow || ctx) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(allow || ctx)); } else { res.writeHead(200); res.end(); }
       if (tooBig) return this.log('hook body too large', size);
       setImmediate(() => {
         try { this.processHook(req.headers, raw, !!allow); } catch (e) { this.log('hook error', e.stack); }
@@ -1252,6 +1254,30 @@ export class Backend {
       this.store.addEvent(s.sessionId, 'conv_changed', { from, to });
       this.store.saveRuntime(s.sessionId, s.rt);
     } catch (e) { this.log(`conv change ${s.name}: ${e.message}`); }
+  }
+  // lead-canon: 그 세션의 다음 사람 턴(UserPromptSubmit)에 additionalContext로 실을 글(doc-watch pushCtx). 앞문이 있으면 앞문이 쥐고 곧바로 답한다
+  setHookContext(sid, text) {
+    const s = this.sessions.get(sid);
+    if (!this.hookCtx) this.hookCtx = new Map();
+    const auth = s && s.hookToken ? `Bearer ${s.hookToken}` : null;
+    if (text && auth) this.hookCtx.set(sid, { auth, text }); else this.hookCtx.delete(sid);
+    if (this.front) this.front.setContext(sid, text && auth ? auth : null, text && auth ? text : null);
+  }
+  hookCtxGiven(sid) {
+    if (!sid) return;
+    if (this.hookCtx) this.hookCtx.delete(sid);
+    try { if (this.docs && this.docs.ctxGiven) this.docs.ctxGiven(sid); } catch (e) { this.log('doc ctx given error', e.stack); }
+  }
+  // 옛 길(앞문 없음): UserPromptSubmit 본문 → hook 응답(additionalContext) | null. 세션과 hook 토큰이 맞을 때만
+  userPromptCtx(headers, raw) {
+    if (!this.hookCtx || !this.hookCtx.size || !raw.includes('UserPromptSubmit')) return null;
+    const sid = headers['x-mt-session'];
+    const c = sid ? this.hookCtx.get(sid) : null;
+    if (!c || headers.authorization !== c.auth) return null;
+    let ev = null; try { ev = JSON.parse(raw).hook_event_name; } catch {}
+    if (ev !== 'UserPromptSubmit') return null;
+    this.hookCtxGiven(sid);
+    return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: c.text } };
   }
   // P308: PreToolUse 본문 → 허용 결정(atrium-allow.mjs) 또는 null. 세션과 hook 토큰이 맞을 때만
   preToolAllow(headers, raw) {

@@ -8,6 +8,14 @@ const list = (v) => [].concat(v ?? []);
 const items = (v) => list(v).map((x) => '"' + x + '"').join(' · ');
 const agoEn = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}h ago` : `${Math.max(1, Math.floor(ms / 60000))}m ago`);
 const agoKo = (ms) => (ms >= 3600000 ? `${Math.floor(ms / 3600000)}시간 전` : `${Math.max(1, Math.floor(ms / 60000))}분 전`);
+// lead-canon: 밀림 기준점(마지막 BRIEF 커밋, 또는 그 뒤 atrium docs ack), 결정 이름(없으면 비움), 다른 지휘 세션
+const baseEn = (v) => (v.acked ? `your last ack (${agoEn(v.ms)})` : `the last BRIEF commit ${v.sha} (${agoEn(v.ms)})`);
+const baseKo = (v) => (v.acked ? `마지막 확인(${agoKo(v.ms)})` : `마지막 BRIEF 커밋 ${v.sha}(${agoKo(v.ms)})`);
+const namesEn = (v) => (v.n ? `: ${items(v.items)}${v.more ? ` and ${v.more} more` : ''}` : '');
+const namesKo = (v) => (v.n ? `: ${items(v.items)}${v.more ? ` 외 ${v.more}개` : ''}` : '');
+const at = (v) => list(v).map((x) => '@' + x).join(', ');
+const othersEn = (o) => (list(o).length ? ` (another lead session ${at(o)} is here too: do not overlap when editing the canon)` : '');
+const othersKo = (o) => (list(o).length ? `(다른 지휘 세션 ${at(o)}도 있다: 정본을 고칠 때 겹치지 않게)` : '');
 // PLAN 세 절 이름(절 코드 → 이름)
 const PLAN_KO = { now: '지금', next: '다음', open: '열린 결정' };
 const PLAN_EN = { now: 'Now', next: 'Next', open: 'Open decisions' };
@@ -108,8 +116,14 @@ export const TEXTS = {
     'r.topicNear': ({ file, chars, budget }) => `Near limit (not a violation): ${file} ${fmt(chars)} / ${fmt(budget)} chars (${Math.floor((chars * 100) / budget)}%). A candidate to split into sub-topics before it passes the limit`,
     'r.decisionNomatch': ({ file, n, sample }) => `Decision sources (not a violation): ${n} entr${n === 1 ? 'y' : 'ies'} of decisionSources in ${file} match no tracked file (e.g. ${sample})`,
     // canon-drift: BRIEF 밀림(doc-drift.mjs). 알림은 지휘 세션의 다음 전달 끝, r.drift는 atrium docs 줄
-    'drift.line': (v) => `${BOARD_PREFIX} BRIEF drift: ${v.n} decision(s) since the last BRIEF commit ${v.sha} (${agoEn(v.ms)}; ${v.cards} answered decision card(s), ${v.commits} commit(s) to decision sources): ${items(v.items)}${v.more ? ` and ${v.more} more` : ''}. Rewrite the BRIEF decision rows or point them at the source entry, and drop them from PLAN open decisions (details: atrium docs)`,
-    'r.drift': (v) => `BRIEF drift (not a violation): ${v.n} decision(s) since the last BRIEF commit ${v.sha} (${agoEn(v.ms)}; ${v.cards} card(s), ${v.commits} source commit(s)): ${items(v.items)}${v.more ? ` and ${v.more} more` : ''}. Rewrite the BRIEF decision rows or point them at the source entry`,
+    //   lead-canon: 사람 턴(v.turns)을 더 세고, 확인(atrium docs ack) 뒤면 기준점이 그 확인이다(v.acked). 결정이 0이면 이름 목록이 없다
+    'drift.line': (v) => `${BOARD_PREFIX} BRIEF drift: ${v.n} decision(s) and ${v.turns} human turn(s) since ${baseEn(v)} (${v.cards} answered decision card(s), ${v.commits} commit(s) to decision sources)${namesEn(v)}. Rewrite the BRIEF decision rows or point them at the source entry, and drop them from PLAN open decisions. Nothing for BRIEF? atrium docs ack --note "<why>" (details: atrium docs)`,
+    'r.drift': (v) => `BRIEF drift (not a violation): ${v.n} decision(s) and ${v.turns} human turn(s) since ${baseEn(v)} (${v.cards} card(s), ${v.commits} source commit(s))${namesEn(v)}. Rewrite the BRIEF decision rows or point them at the source entry (nothing for BRIEF: atrium docs ack)`,
+    // lead-canon: 지휘 세션이 스스로 알게(첫 사람 턴의 hook 문맥·판 입력창 글 끝). others = 같은 워크스페이스의 다른 지휘 세션 이름들
+    'lead.intro': ({ ws, others, docs }) => `${BOARD_PREFIX} You are the lead session of this workspace (${ws}): no work parent, you work with the person directly${othersEn(others)}. Whatever you settle with the person, wherever (a planning skill, the board, chat), write it into the .atrium/ canon (BRIEF, PLAN, topics) in that turn. If a tool records decisions in files, list those files in .atrium/docs.json decisionSources.${docs ? '' : ' There is no canon yet: atrium docs init.'}`,
+    // lead-canon: 위임 순간 명령 결과(atrium child, 새 일이 되는 atrium prompt·wake --prompt)
+    'delegate.start': `${BOARD_PREFIX} Canon: there are no .atrium/ docs. Before you delegate, write what you settled with the person (goal, scope, decisions) into BRIEF and PLAN after \`atrium docs init\` (not needed? \`atrium docs off\`).`,
+    'delegate.drift': (v) => `${BOARD_PREFIX} Canon: ${v.turns} human turn(s) and ${v.n} decision(s) since ${baseEn(v)}${namesEn(v)}. Write what you settled with the person before and after this delegation into BRIEF. Nothing to write? atrium docs ack --note "<why>".`,
     'r.localOnly': ({ n }) => `Local-only evidence (not a violation): ${n} pointer(s) in topic docs point to git-ignored paths that a public clone cannot open`,
     // ---- atrium docs init ----
     'init.badOnly': ({ bad }) => `--only takes brief, arch or plan (comma-separated): ${bad || 'empty'}`,
@@ -127,7 +141,11 @@ export const TEXTS = {
     'w.notLead': 'You are not the lead session: do not edit the docs; write the sentences to change in your done report.',
     'w.noWorkspace': "The board does not know this session's workspace.",
     'w.remoteUnmapped': ({ ws, local }) => `The workspace ${ws} is a folder on a remote machine and the board cannot read its .atrium/ from this PC (${local ? `the mapped folder ${local} is not there` : 'no path mapping'}). Map the folder in Settings › Remote machines › Path mappings, or check .atrium/ in the remote checkout directly.`, // k15
-    'w.badWord': ({ action }) => `Unknown docs word: ${action}. atrium docs [init|on|off]`,
+    'w.badWord': ({ action }) => `Unknown docs word: ${action}. atrium docs [init|on|off|ack]`,
+    // lead-canon: atrium docs ack(지휘 세션이 "봤고 BRIEF감 없음")
+    'w.ackLeadOnly': 'Only the lead session acknowledges BRIEF drift (atrium docs ack).',
+    'w.ack': ({ n, turns, note }) => `Acknowledged: the drift count starts again from now (${n} decision(s) and ${turns} human turn(s) were pending${note ? '; why: ' + note : ''}). A BRIEF commit also restarts it.`,
+    'w.ackNone': 'There is no BRIEF commit to count from, so there is nothing to acknowledge.',
     'w.leadOnly': 'Only the lead session can init, turn on or turn off the docs. Workers do not edit the docs; they write the sentences to change in their done report.',
     'w.off': ({ file }) => `Docs check turned off (${file} off). To turn it back on: atrium docs on`,
     'w.on': ({ file, dir, present }) => `Docs check turned on (${file}, docs folder ${dir}/).${present ? '' : ' There is no BRIEF, ARCH or PLAN yet: create the templates with atrium docs init.'}`,
@@ -213,8 +231,11 @@ export const TEXTS = {
     'r.some': ({ n }) => `어긴 것 ${n}개(막지 않는다. 지휘 세션이 고친다):`,
     'r.topicNear': ({ file, chars, budget }) => `상한 가까움(어긴 것 아님): ${file} ${fmt(chars)} / ${fmt(budget)}자(${Math.floor((chars * 100) / budget)}%). 상한을 넘기 전에 하위 주제로 나눌 후보`,
     'r.decisionNomatch': ({ file, n, sample }) => `결정 원천(어긴 것 아님): ${file} decisionSources의 ${n}개 항목이 추적 파일에 맞지 않는다(예: ${sample})`,
-    'drift.line': (v) => `${BOARD_PREFIX} BRIEF 밀림: 마지막 BRIEF 커밋 ${v.sha}(${agoKo(v.ms)}) 뒤 결정 ${v.n}개(답한 결정 카드 ${v.cards}, 결정 원천 커밋 ${v.commits}): ${items(v.items)}${v.more ? ` 외 ${v.more}개` : ''}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리키고, PLAN 열린 결정에서 지운다(자세히: atrium docs)`,
-    'r.drift': (v) => `BRIEF 밀림(어긴 것 아님): 마지막 BRIEF 커밋 ${v.sha}(${agoKo(v.ms)}) 뒤 결정 ${v.n}개(카드 ${v.cards}, 결정 원천 커밋 ${v.commits}): ${items(v.items)}${v.more ? ` 외 ${v.more}개` : ''}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다`,
+    'drift.line': (v) => `${BOARD_PREFIX} BRIEF 밀림: ${baseKo(v)} 뒤 결정 ${v.n}개(답한 결정 카드 ${v.cards}, 결정 원천 커밋 ${v.commits})·사람 턴 ${v.turns}${namesKo(v)}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리키고, PLAN 열린 결정에서 지운다. BRIEF감이 없으면 atrium docs ack --note "<까닭>"(자세히: atrium docs)`,
+    'r.drift': (v) => `BRIEF 밀림(어긴 것 아님): ${baseKo(v)} 뒤 결정 ${v.n}개(카드 ${v.cards}, 결정 원천 커밋 ${v.commits})·사람 턴 ${v.turns}${namesKo(v)}. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다(BRIEF감이 없으면 atrium docs ack)`,
+    'lead.intro': ({ ws, others, docs }) => `${BOARD_PREFIX} 너는 이 워크스페이스(${ws})의 지휘 세션이다(일 상위 없음, 사람과 직접 일한다)${othersKo(others)}. 사람과 정한 것은 어디서 정했든(계획 스킬·보드·대화) 그 턴에 .atrium/ 정본(BRIEF·PLAN·topics)에 적는다. 결정을 파일로 남기는 도구를 쓰면 그 파일을 .atrium/docs.json decisionSources에 적는다.${docs ? '' : ' 정본이 아직 없다: atrium docs init.'}`,
+    'delegate.start': `${BOARD_PREFIX} 정본: .atrium/ 문서가 없다. 맡기기 전에 사람과 정한 것(목표·범위·결정)을 \`atrium docs init\` 뒤 BRIEF·PLAN에 적는다(필요 없으면 \`atrium docs off\`).`,
+    'delegate.drift': (v) => `${BOARD_PREFIX} 정본: ${baseKo(v)} 뒤 사람 턴 ${v.turns}·결정 ${v.n}개${namesKo(v)}가 쌓였다. 맡기기 전·후에 사람과 정한 것을 BRIEF에 적는다. 적을 것이 없으면 atrium docs ack --note "<까닭>".`,
     'r.localOnly': ({ n }) => `로컬 전용 근거(어긴 것 아님): 주제 문서의 근거 포인터 ${n}개가 git이 무시하는 경로를 가리켜 공개 클론에서는 열리지 않는다`,
     'init.badOnly': ({ bad }) => `--only는 brief, arch, plan 가운데서 고른다(쉼표로): ${bad || '빈 값'}`,
     'init.dirIgnored': ({ dir }) => `문서 자리는 .atrium/이다: "${dir}"는 따르지 않는다.`,
@@ -230,7 +251,10 @@ export const TEXTS = {
     'w.notLead': '너는 지휘 세션이 아니다: 문서는 고치지 않고 바꿀 문장을 done 보고에 적는다.',
     'w.noWorkspace': '이 세션의 워크스페이스를 모른다.',
     'w.remoteUnmapped': ({ ws, local }) => `워크스페이스 ${ws}는 원격 기계 폴더라 판이 이 PC에서 그 .atrium/을 읽지 못한다(${local ? `대응한 폴더 ${local}이 없다` : '경로 대응 없음'}). 설정 › 원격 기계 › 경로 대응에서 폴더를 잇거나, 원격 체크아웃의 .atrium/을 직접 본다.`, // k15
-    'w.badWord': ({ action }) => `알 수 없는 docs 낱말: ${action}. atrium docs [init|on|off]`,
+    'w.badWord': ({ action }) => `알 수 없는 docs 낱말: ${action}. atrium docs [init|on|off|ack]`,
+    'w.ackLeadOnly': 'BRIEF 밀림 확인(atrium docs ack)은 지휘 세션만 한다.',
+    'w.ack': ({ n, turns, note }) => `확인했다: 밀림을 지금부터 다시 센다(그새 결정 ${n}개·사람 턴 ${turns}${note ? ', 까닭: ' + note : ''}). BRIEF를 커밋해도 다시 센다.`,
+    'w.ackNone': 'BRIEF 커밋이 없어 셀 기준점이 없다: 확인할 것이 없다.',
     'w.leadOnly': '문서 시작·켜기·끄기는 지휘 세션만 한다. 워커는 문서를 고치지 않고 바꿀 문장을 done 보고에 적는다.',
     'w.off': ({ file }) => `문서 점검을 껐다(${file} off). 다시 켜기: atrium docs on`,
     'w.on': ({ file, dir, present }) => `문서 점검을 켰다(${file}, 문서 자리 ${dir}/).${present ? '' : ' 아직 BRIEF·ARCH·PLAN이 없다: atrium docs init으로 틀을 만든다.'}`,

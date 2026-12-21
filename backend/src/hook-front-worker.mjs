@@ -20,6 +20,7 @@ let ready = false; // 판 본체가 다 떴는가(/health의 ready). 뜨는 동�
 let nextId = 1;
 const held = []; // 안쪽 서버가 뜨기 전의 다른 연결 { socket, buf }
 const waits = new Map(); // hook id → finish(body)
+const ctxs = new Map(); // lead-canon: 판 세션 ID → { auth, text } 다음 사람 턴 UserPromptSubmit에 실을 글(주 스레드가 미리 쥐어 준다)
 const conns = new Set();
 const stats = { hooks: 0, health: 0, late: 0, piped: 0, held: 0, big: 0 };
 
@@ -147,14 +148,26 @@ function handle(st, r) {
   if (!isLocalProcess({ headers: r.headers, socket: { remoteAddress: st.socket.remoteAddress } }, publicPort)) return reply(st, 403, null, close);
   stats.hooks++;
   const raw = r.body.toString('utf8');
-  const wait = !closing && raw.includes('PreToolUse'); // 판의 허용 결정(P308)은 PreToolUse만 싣는다
+  const ctx = ctxs.size && raw.includes('UserPromptSubmit') ? takeCtx(r.headers, raw) : null; // lead-canon
+  const wait = !ctx && !closing && raw.includes('PreToolUse'); // 판의 허용 결정(P308)은 PreToolUse만 싣는다
   const id = nextId++;
-  parentPort.postMessage({ t: 'hook', id, at: Date.now(), headers: r.headers, raw, wait });
+  parentPort.postMessage({ t: 'hook', id, at: Date.now(), headers: r.headers, raw, wait, ...(ctx ? { ctx: true } : {}) });
+  if (ctx) return reply(st, 200, JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: ctx } }), close, 'application/json');
   if (!wait) return reply(st, 200, null, close);
   let done = false, timer = null;
   const finish = (body) => { if (done) return; done = true; waits.delete(id); clearTimeout(timer); reply(st, 200, body, close, body ? 'application/json' : null); };
   timer = setTimeout(() => { stats.late++; finish(null); }, deadlineMs);
   waits.set(id, finish);
+}
+// lead-canon: 그 세션(머리글 X-MT-Session, 토큰이 맞을 때)의 UserPromptSubmit이면 쥐어 둔 글을 꺼낸다(한 번)
+function takeCtx(headers, raw) {
+  const sid = headers['x-mt-session'];
+  const c = sid ? ctxs.get(sid) : null;
+  if (!c || headers.authorization !== c.auth) return null;
+  let ev = null; try { ev = JSON.parse(raw).hook_event_name; } catch {}
+  if (ev !== 'UserPromptSubmit') return null;
+  ctxs.delete(sid);
+  return c.text;
 }
 function reply(st, code, body, close, type = null) {
   const s = st.socket;
@@ -173,6 +186,7 @@ parentPort.on('message', (m) => {
   if (m.t === 'inner') setInner(m.port);
   else if (m.t === 'ready') ready = true;
   else if (m.t === 'answer') { const f = waits.get(m.id); if (f) f(m.body ? JSON.stringify(m.body) : null); }
+  else if (m.t === 'ctx') { if (m.text && m.auth) ctxs.set(m.sid, { auth: m.auth, text: m.text }); else ctxs.delete(m.sid); } // lead-canon
   else if (m.t === 'stats') parentPort.postMessage({ t: 'stats', stats: { ...stats, held: held.length, waiting: waits.size, conns: conns.size } });
   else if (m.t === 'close') {
     // 멈추기: 받기를 그치고, 기다리는 hook에는 빈 200, 쉬는 hook 연결은 바로, 나머지(이어 붙인 연결)는 forceMs 뒤 끊는다

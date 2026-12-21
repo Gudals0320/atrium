@@ -190,6 +190,8 @@ export class Store {
     return n;
   }
   addEvent(sessionId, kind, data, t = Date.now()) { this.st('INSERT INTO events (t, session_id, kind, data) VALUES (?, ?, ?, ?)').run(t, sessionId ?? null, kind, data === undefined ? null : JSON.stringify(data)); }
+  // lead-canon: 워크스페이스의 사람 턴 수(doc-watch onHuman이 남긴 human_turn, since 뒤). BRIEF 밀림의 한 축
+  countHumanTurns(wsKey, since = 0) { return Number(this.st("SELECT COUNT(*) AS n FROM events WHERE kind = 'human_turn' AND t > ? AND json_extract(data, '$.ws') = ?").get(Number(since) || 0, String(wsKey)).n); }
   events({ sessionId, since = 0, limit = 200 } = {}) {
     const rows = sessionId
       ? this.st('SELECT * FROM events WHERE session_id = ? AND t >= ? ORDER BY id DESC LIMIT ?').all(sessionId, since, limit)

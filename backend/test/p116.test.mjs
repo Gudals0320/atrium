@@ -106,7 +106,7 @@ test('P116 계약: 계약 2, 동사 prompt·wait·read(인자·출력 모양), �
   for (const v of ['prompt', 'wait', 'read']) assert.ok(VERB_NAMES.includes(v), v);
   const by = Object.fromEntries(VERBS.map((v) => [v.name, v]));
   assert.deepEqual(by.prompt.args, ['<이름>', '"<할 일>"', '[--wait | --steer]', '[--raw]', '[--item <ID>… [--plan <이름|번호>]]', '[--brief <파일>]', '[--review]', '[--continue]', '[--replace <ID>]', '[--ttl <기간>]', '[--file <경로>|-]', '[--timeout ms]', '[--json]']); // lean-workers: --continue. 병합 봇을 걷어 --no-review 없음. P440: --replace·--ttl·--file. P510: --brief·--no-review. P500: --item·--plan(더하기만). P380: --raw. P248: --steer(= --now). P143: --now, P194: --case, P237: --talk(더하기만 해 계약은 그대로)
-  assert.deepEqual(by.prompt.out, ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt']); // P440: earlier·replaced·expiresAt. P180: unit, P237: talk(더하기만)
+  assert.deepEqual(by.prompt.out, ['name', 'agentName', 'kind', 'state', 'woke', 'deliveryId', 'delivery', 'turn', 'next', 'unit', 'earlier', 'replaced', 'expiresAt', 'docLine']); // lead-canon: docLine(더하기만). P440: earlier·replaced·expiresAt. P180: unit, P237: talk(더하기만)
   assert.deepEqual(by.wait.out, ['name', 'agentName', 'kind', 'status', 'state', 'ms', 'answer', 'ask', 'error', 'delivery', 'next', 'unit']); // P180
   assert.deepEqual(by.read.out, ['name', 'agentName', 'kind', 'state', 'lines', 'source', 'text', 'answer', 'record', 'next']); // P381: omo 기록 요약
   assert.equal(EXIT.timeout, 3);

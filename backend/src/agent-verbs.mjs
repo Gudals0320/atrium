@@ -260,7 +260,8 @@ export class AgentVerbs {
     b.log(`atrium prompt ${caller.name} → ${t.name} (${d.deliveryId}${o.wait ? ', wait' : ''}${o.now ? ', now' : ''}${o.raw ? ', raw' : ''}${woke ? ', woke' : ''})`);
     const keepOut = made && made.keep ? { keep: { cleared: !!made.keep.clear, skip: made.keep.skip || null, ...(made.keep.prev ? { prev: made.keep.prev } : {}) } } : {}; // lean-workers: /clear를 넣었나·건너뛴 까닭
     if (o.continue && made && isKeep(t)) { const tok = convTokens(b, t); if (tok != null && tok > COMPACT_HINT_TOKENS) keepOut.compact = tok; } // 대화가 크면 /compact 한 줄(CLI)
-    const out = { ...this.head(t), ...keepOut, deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}) }; // P440: earlier, expiresAt
+    const docLine = made && b.docs && b.docs.delegateLine ? await b.docs.delegateLine(caller) : null; // lead-canon B1: 새 일을 맡기는 순간 정본 한 줄(명령 결과)
+    const out = { ...this.head(t), ...keepOut, deliveryId: d.deliveryId, woke, tag, unit: unitOut, next: verbLines(t.name, this.langOf(caller)), ...(earlier.length ? { earlier } : {}), ...(ttlMs != null ? { expiresAt: d.expiresAt || null } : {}), ...(docLine ? { docLine } : {}) }; // P440: earlier, expiresAt
     if (o.wait) {
       const turn = await this.waitTurn(caller, t, { deliveryId: d.deliveryId, timeoutMs: o.timeoutMs, res });
       const row = b.store.getDelivery(d.deliveryId) || {};
