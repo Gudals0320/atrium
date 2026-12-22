@@ -151,7 +151,6 @@ test('P72 atrium models: Codex 줄은 Codex 캐시의 목록이고 그 이름으
   const cx = cat.entries.filter((e) => e.harness === 'codex').map((e) => [e.model, e.command]);
   assert.deepEqual(cx, [['gpt-6.1-sol', 'atrium child <이름> --kind codex --model gpt-6.1-sol'], ['gpt-6-astra', 'atrium child <이름> --kind codex --model gpt-6-astra']]);
   assert.equal(resolveModel('gpt-6.1-sol', cat, { kind: 'codex' }).entry.model, 'gpt-6.1-sol');
-  assert.equal(resolveModel('GPT 6.1 sol', cat, { kind: 'codex' }).entry.model, 'gpt-6.1-sol', '느슨한 맞춤');
   assert.equal(buildCatalog({ launchers: [] }).entries.filter((e) => e.harness === 'codex').length, 1, '주지 않으면 고정 목록');
   // 판: Branch.catalog가 호출자의 Codex 목록을 쓴다
   const dir = tmp();
@@ -163,7 +162,6 @@ test('P72 atrium models: Codex 줄은 Codex 캐시의 목록이고 그 이름으
     const br = new Branch({ cfg: {}, features: { launchers }, ...BOARD });
     const c = await br.catalog();
     assert.deepEqual(c.entries.filter((e) => e.source === 'harness' && e.harness === 'codex').map((e) => e.model), ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna']);
-    assert.deepEqual(c.gateways, [], 'P255: 게이트웨이(연결) 목록은 늘 비었다');
     store.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

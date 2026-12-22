@@ -28,7 +28,7 @@ export const TEXTS = {
       Relationship: the default is a sub-worker (when it finishes the --prompt task it reports to you with atrium done; it shows in atrium children and shuts down along with child-kill).
       --peer makes a peer (a collaborator at the same level. You message each other only for questions, handovers and changes that affect the other's work, and what it did goes into the board's peer news (atrium news). It may answer the human directly. It is left out of the child-kill cascade).
       Who launched whom (lineage) is kept either way. The board adds one relationship line in front of the first prompt and states the relationship on the first line of the response.
-      --model also takes spoken names ("glm flash", opus). The board resolves it from the list it knows; if several match or none does, it launches nothing and returns candidates.
+      --model takes an exact model name or alias (atrium models). Without --kind it is a Claude Code model. A name of another kind or an unknown name launches nothing and returns the command or the close names.
       --launcher launches with that launcher's (toolbar button's) harness, model, options and environment variables as they are.
       --effort for Codex becomes -c model_reasoning_effort and overrides the same value in the launcher arguments (low, medium, high, xhigh and so on). For Hermes the board sends /reasoning <value> once it is ready (--tui does not take --reasoning; a --reasoning in the launcher arguments wins). For omo it is passed as --thinking (off, minimal, low, medium, high, xhigh, max; a --thinking in the launcher arguments wins). For kinds that don't take an effort level, the board says it was ignored.
       --kind codex (another kind) launches with that kind's launcher settings on the board rail (extra arguments and model; --model overrides only the model) and carries your approval mode over to that kind's approval arguments.
@@ -44,7 +44,7 @@ export const TEXTS = {
   atrium me                     Your current links: parent (the session that has you as a sub), peers, subs, independents, role links, and each one's kind and last instruction. It is the board's current record, so if it differs from earlier notices, trust this. Role links the human made or removed on the board show only here, without a notice
   atrium child-wait <name>      Waits until that sub-session can take instructions (after the human answers the trust question, until it comes back up in the worktree. 100 seconds at a time)
   atrium children [--all]       Your sub-sessions (with --all, the ones below them too), their state and last answer. Only sub relationships; peers on a separate line
-  atrium models                 The launchers and models you can launch (harness models, aliases, gateway models) and the atrium child command for each
+  atrium models                 The launchers and models you can launch (harness models, aliases) and the atrium child command for each
   atrium child-kill <name> [--only]   Shuts down your sub-session (and the ones below it through sub relationships only; --only for just that one). Peers and independents are not shut down; their names are listed as kept. Use only when the human says to
   atrium wake <name>   Wakes a sleeping session. A session that slept on its own wakes alone; if the whole repo slept, every session in that repo that slept with it wakes. The same conversation continues, and it returns when that session is ready. atrium prompt puts the message in after waking a sleeping session, so use this only to wake one ahead of time
   atrium schedule "<text>" (--in <duration> | --at "<time>" | --when "<command>") [--to <name>] [--every <duration> [--times N] [--until "<time>"]] [--missed send|skip|ask]
@@ -144,7 +144,7 @@ This command works only in sessions the board launched. There are no other board
       관계: 기본은 하위 워커다(--prompt의 일을 끝내면 atrium done으로 너에게 보고한다. atrium children에 보이고 child-kill로 함께 꺼진다).
       --peer는 동료다(같은 위계의 협력자. 질문·넘기기·상대 일을 바꾸는 변경 때만 서로 보내고, 한 일은 보드의 동료 소식에 남는다(atrium news). 사람에게 직접 답해도 된다. child-kill 연쇄에서 빠진다).
       누가 띄웠는지(계보)는 둘 다 남는다. 보드가 첫 요청 앞에 관계 한 줄을 붙이고, 응답 첫 줄에 관계를 쓴다.
-      --model은 말로 한 이름도 받는다("glm flash", opus). 보드가 아는 목록에서 풀고, 여럿이 맞거나 없으면 띄우지 않고 후보를 돌려준다.
+      --model은 정확한 모델 이름이나 별칭을 받는다(atrium models). --kind가 없으면 Claude Code 모델이다. 다른 종류의 이름이거나 모르는 이름이면 띄우지 않고 그 종류로 띄우는 명령이나 가까운 이름을 돌려준다.
       --launcher는 그 런처(도구 모음의 단추)의 하네스·모델·옵션·환경 변수 그대로 띄운다.
       --effort는 Codex면 -c model_reasoning_effort로 옮겨 런처 인자의 같은 값을 덮는다(low, medium, high, xhigh 등). Hermes면 준비된 뒤 보드가 /reasoning <값>을 넣는다(--tui가 --reasoning을 받지 않는다. 런처 인자의 --reasoning이 있으면 그 값을 따른다). omo면 --thinking으로 넘긴다(off, minimal, low, medium, high, xhigh, max. 런처 인자의 --thinking이 있으면 그 값을 따른다). 노력 수준을 받지 않는 종류면 무시했다고 알린다.
       --kind codex(다른 종류)는 보드 레일의 그 종류 런처 설정(추가 인자·모델, --model이 모델만 덮는다)으로 띄우고, 너의 승인 방식을 그 종류의 승인 인자로 옮긴다.
@@ -160,7 +160,7 @@ This command works only in sessions the board launched. There are no other board
   atrium me                     너의 지금 연결: 상위(너를 하위로 둔 세션)·동료·하위·독립, 역할 연결, 상대마다 종류와 마지막 지시. 보드의 지금 기록이라 예전 알림과 다르면 이것을 믿는다. 사람이 판에서 잇거나 끊은 역할 연결은 알림 없이 여기에만 보인다
   atrium child-wait <이름>      그 하위 세션이 지시를 받을 수 있게 될 때까지 기다린다(신뢰 질문에 사람이 답한 뒤 워크트리에서 다시 뜰 때까지. 한 번에 100초)
   atrium children [--all]       너의 하위 세션(--all이면 그 아래까지) 상태와 마지막 응답. 하위 관계만 보이고 동료는 따로 한 줄
-  atrium models                 띄울 수 있는 런처와 모델(하네스 모델, 별칭, 게이트웨이 모델)과 각각을 띄우는 atrium child 명령
+  atrium models                 띄울 수 있는 런처와 모델(하네스 모델, 별칭)과 각각을 띄우는 atrium child 명령
   atrium child-kill <이름> [--only]   너의 하위 세션을 끈다(하위 관계로만 그 아래도 함께. --only면 그것만). 동료·독립은 끄지 않고 남긴 이름을 적는다. 사람이 끄라고 할 때만 쓴다
   atrium wake <이름>   잠든(sleeping) 세션을 깨운다. 혼자 잠든 세션은 그 세션만, 리포째 잠들었으면 그 리포에서 리포째 잠든 세션을 모두 깨운다. 같은 대화로 이어 가고 그 세션이 준비되면 돌려준다. atrium prompt는 잠든 세션을 깨운 뒤 넣으므로 미리 깨울 때만 쓴다
   atrium schedule "<글>" (--in <기간> | --at "<시각>" | --when "<명령>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask]

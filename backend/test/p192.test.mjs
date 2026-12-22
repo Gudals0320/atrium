@@ -130,7 +130,7 @@ test('P192 하네스 표: agy는 읽어 온 모델 목록(agy models)을 쓴다.
   const cat = buildCatalog({ launchers: [], harnessModels: { agy: ['gemini-4-argon-high', 'claude-opus-5-5-high'] } });
   const e = cat.entries.find((x) => x.harness === 'agy' && x.model === 'gemini-4-argon-high');
   assert.equal(e.command, 'atrium child <이름> --kind agy --model gemini-4-argon-high');
-  const r = resolveModel('gemini 4 argon high', cat, { kind: 'agy' });
+  const r = resolveModel('gemini-4-argon-high', cat, { kind: 'agy' });
   assert.ok(r.ok); assert.equal(r.entry.model, 'gemini-4-argon-high');
 });
 

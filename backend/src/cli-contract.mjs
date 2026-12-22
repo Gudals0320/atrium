@@ -68,7 +68,9 @@ import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규�
 //   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
 // 19(2026-12-10): 병합 봇(merger)을 걷었다. merge 동사, guide merger, child·prompt --no-review, done --to worker, done 응답의 merge·mergeAsk·retire·review 칸과
 //   claimedBy merger, items의 merge 칸을 걷었다(옛 CLI가 치면 merger_removed). 착지는 land 하나다(빼기라 올렸다)
-export const CONTRACT_VERSION = 19;
+// 20(2026-12-22): child --model은 한 종류 안의 정확한 이름·별칭만 받는다(--kind가 없으면 Claude Code). 말로 한 이름의 느슨한 맞춤과 오류 model_ambiguous를 걷고 model_other_kind를 더했다.
+//   models 응답의 gateways와 줄의 label·connection·host·variants 칸을 걷었다(빈 칸이었다)
+export const CONTRACT_VERSION = 20;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -112,7 +114,7 @@ const VERB_SHAPE = [
   { name: 'child-tools', out: ['name', 'full', 'lean', 'reopen'] },
   { name: 'child-wait', out: ['name', 'state', 'timeout', 'next'] },
   { name: 'wake', out: ['name', 'woke', 'state', 'next', 'docLine'] }, // lead-canon: docLine
-  { name: 'models', out: ['entries', 'gateways', 'parent'] },
+  { name: 'models', out: ['entries', 'freeModels', 'contracts', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
   { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land', 'late'] }, // k16: land. delivery-fu 2: late(앞 일에 붙은 늦은 보고 { next })
   { name: 'item', out: ['item', 'queued'] },

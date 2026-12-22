@@ -215,7 +215,7 @@ async function main() {
     return;
   }
   if (cmd === 'child') {
-    // P41: 따옴표 없이 친 여러 낱말 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
+    // P41: 여러 낱말로 친 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
     const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...toolFlags(), ...(flags.keep ? { keep: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
@@ -261,7 +261,7 @@ async function main() {
   if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
-    if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
+    if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
     if (x.resolved && x.resolved.unlisted) say(T('unlistedPassed', { model: x.resolved.model })); // K10
     else if (x.launcher) say(T('launcherRan', { launcher: x.launcher, gateway: x.gateway }));
     else if (x.inheritedGateway) say(T('inheritedGw', { gw: x.inheritedGateway }));
@@ -904,14 +904,6 @@ function printModels(x) {
   say('');
   say(T('mHarness'));
   for (const e of by('harness')) say(`  ${e.text}\n    ${e.command}`);
-  for (const g of x.gateways) {
-    say('');
-    const label = T('mConn', { conn: g.connection || g.url, url: g.url, proto: g.protocol }); // P115: 연결마다
-    if (!g.ok) { say(T('mDown', { label, host: g.host, why: g.why })); continue; }
-    const list = x.entries.filter((e) => e.source === 'gateway' && e.gateway === g.url && (e.connection || null) === (g.connection || null));
-    say(T('mConnModels', { label, n: list.length, host: g.host }));
-    for (const e of list) say(`  ${e.label || e.model}\n    ${e.command}`);
-  }
   for (const f of x.freeModels || []) { // P299: 모델 목록을 판이 모르는 하네스(Hermes)
     if (f.kind === 'omo') { say(T('mOmo', { label: f.label, efforts: f.efforts.join(', ') }) + `\n    ${f.command}`); continue; } // P329
     say(T('mFree', { label: f.label, efforts: f.efforts.join(', ') }) + `\n    ${f.command}`);

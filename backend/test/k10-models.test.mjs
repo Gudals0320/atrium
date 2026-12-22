@@ -1,5 +1,5 @@
 // K10: Claude Code 모델 claude-fable-5-2를 못 띄우던 문제.
-// 고정 목록에 5-2가 없어 --model claude-fable-5-2가 느슨한 맞춤으로 pi의 anthropic/claude-fable-5-2로 풀렸다(사람이 원한 것은 Claude Code).
+// 고정 목록에 5-2가 없어 --model claude-fable-5-2가 느슨한 맞춤(이제 없다)으로 pi의 anthropic/claude-fable-5-2로 풀렸다(사람이 원한 것은 Claude Code).
 // 불변식: Claude Code 온전한 ID는 다른 종류로 풀지 않는다, 목록 밖 온전한 ID는 그대로 Claude Code로 넘긴다, 모르는 모델 글은 종류를 바꾸라고 하지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,9 +36,9 @@ test('K10 온전한 Claude ID는 pi로 풀리지 않고, 목록 밖이면 그대
   // pi로 띄우려면 --kind pi(제공자 붙은 ID)로 직접 말한다
   const p = resolveModel('anthropic/claude-fable-5-2', cat(), { kind: 'pi' });
   assert.equal(p.entry.harness, 'pi');
-  // 다른 종류를 지정하면 그 종류 목록에서 푼다(목록 밖이라도 Claude Code로 새지 않는다)
+  // 다른 종류를 지정하면 그 종류 목록에서만 푼다. 제공자를 뗀 이름은 맞지 않고, 어느 쪽으로도 새지 않는다
   const q = resolveModel('claude-fable-5-2', cat(), { kind: 'pi' });
-  assert.ok(!q.ok || q.entry.harness === 'pi');
+  assert.equal(q.ok, false);
 });
 
 test('K10 꼴이 다른 이름(게이트웨이 꼴, AGY 노력 접미, 짧은 이름)은 지금처럼 푼다', () => {
@@ -62,7 +62,7 @@ test('K10 Claude Code 목록 = 고정 목록 + Claude Code 런처의 ID + 판 �
 
 test('K10 모르는 모델 글은 같은 종류의 온전한 ID나 atrium models를 말하고 다른 종류로 옮기지 않게 한다', () => {
   for (const lang of ['ko', 'en']) {
-    const t = TEXTS[lang].modelUnknown({ query: 'x', near: '', down: '' });
+    const t = TEXTS[lang].modelUnknown({ query: 'x', label: 'Claude Code', lines: '' });
     assert.match(t, /atrium models/);
     assert.match(t, lang === 'ko' ? /다른 종류\(pi 등\)로 바꿔 띄우지 않는다/ : /Do not switch to another kind/);
   }
