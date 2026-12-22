@@ -48,13 +48,24 @@
 //   못 넣은 채 턴이 끝나면 취소하고 다시 붙잡는다(턴을 새로 만들지 않는다). 실어 보낸 전달이 실패·취소되면 답을 다시 붙잡는다(decision_ride_back).
 //   기록(아낀 턴 세기): decision_flush { ids, deliveryId, why, now, next, origin? }. why: all(곧바로, now가 있었다) | now(사람의 지금 보내기) |
 //   human_front(명령 바 글 앞, 넣을 때) | ride(다음 전달 앞, 보낼 때) | ride_steer(터미널 글로 연 턴에 스티어링) | closed(세션 닫힘, 버림) | human(옛 판).
-//   ride·human_front·ride_steer 하나가 아낀 턴 하나다. decision_end에 timing(정해진 값)과 timingBy(human | agent | board)를 남긴다.
+//   ride·human_front·ride_steer 하나가 아낀 턴 하나다. idle(아래 card-replies)은 쉬는 세션에 저절로 보낸 것이다. decision_end에 timing(정해진 값)과 timingBy(human | agent | board)를 남긴다.
+// card-replies(사용자 2026-12-22 "세션이 쉬고 있으면 답을 곧바로 보냅니다"): 쉬는 세션에 한 답은 보내는 때(timing)와 상관없이 저절로 간다. "지금 보내기"를 누를 일이 없다.
+//   쉼(atRest) = ready·error(전달 대기열이 넣는 상태)와 잠듦(now 답과 같이 깨워 넣는다). now이고 남은 카드가 없으면 전처럼 그 자리에서, 그 밖에는 그 세션의 마지막 답 뒤
+//   GROUP_MS(그 세션에 보낼 것이 남은 열린 카드가 있으면 LIST_MS)를 기다려 한 글로 보낸다(armSoon). 기다리는 동안은 붙잡힌 답이라 되돌리기·지금 보내기가 된다.
+//   일하는 중·응답 필요인 세션의 답은 전처럼 붙잡고(다음 글에 실림), 턴이 끝나 쉬게 됐는데 남아 있고 대기열이 비었으면 같은 기다림 뒤 보낸다.
+//   사람이 카드에서 "다음 메시지와"를 골랐으면(HOLD) 저절로 보내지 않는다. 실린 전달이 실패했거나 사람이 취소한 답도 저절로 다시 보내지 않는다(거듭 실패·취소 무시 방지).
+//   붙잡힌 답이 언제 가는지(when): soon(곧) | turn(지금 턴이 끝나면, 그 전에 다른 글이 가면 그 앞에) | next(다음 메시지와).
+// card-replies(사용자 2026-12-22 "자동으로 만드는 카드를 줄입니다"): 자동 카드는 턴이 끝나고 AUTO_CARD_DELAY_MS(3분) 뒤에만 만든다. 그 사이 사람이 그 세션에 글을 쓰거나(onHuman) 새 턴이 열리면(onSession working)
+//   만들지 않고(decision_skip human | turn), 손 카드가 생겼으면 그때 막힌다(hand_open·hand_turn). 할 일 정리 봇도 그때 부른다(3분 안에 끝난 일에는 돈을 쓰지 않는다). 휴대폰 알림은 카드를 따라간다.
+//   판이 다시 뜨면 기다림은 버린다(카드를 만들지 않는 쪽이 안전하다: 사람이 그 사이 답했는지 알 수 없다). 사람에게 묻는 말이 없는 턴 끝은 기다리지 않고 곧바로 까닭만 남긴다.
+//   자동 "나중에" 카드는 만들지 않는다(봇이 later로 가른 것은 버린다). 에이전트가 --later로 남긴 카드와 이미 있던 자동 나중에 카드는 그대로.
 // 표는 store-decisions.mjs.
 import { shownName } from './session-label.mjs';
 import { findAsks, mayAsk, bundleOpen } from './auto-ask.mjs';
 import { clip, startsAsBoardNotice } from './text.mjs';
 import { checkAgentText } from './work-units.mjs';
 import { steerBlock } from './delivery.mjs';
+import { deriveState } from './state.mjs';
 import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
 import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자 없음 판 카드(판 세션이 아니다)
 import { isLoopsCard } from './loops-retired.mjs'; // 걷은 루프 알림 카드(판 세션이 아니다)
@@ -84,6 +95,16 @@ export const DID = tx('ko', 'word.did');
 export const CHECK_OK = tx('ko', 'word.ok');
 export const CHECK_FAIL = tx('ko', 'word.fail');
 export const TIMINGS = ['now', 'next']; // P295: 보내는 때
+// card-replies: 저장만 하는 값. 사람이 "다음 메시지와"를 고른 답(쉬어도 저절로 보내지 않는다). 밖에는 next로 보인다
+export const HOLD = 'hold';
+// card-replies: 쉬는 세션의 답을 모아 보내기까지(마지막 답 뒤). LIST = 그 세션에 답할 카드가 더 열려 있을 때. 시험은 env로 줄인다
+export const GROUP_MS = 5000;
+export const LIST_MS = 30_000;
+const envMs = (v, dflt) => { const n = Number(v); return v != null && v !== '' && Number.isFinite(n) && n >= 0 ? n : dflt; };
+const BOOT_FRESH_MS = 10 * 60_000;
+const REST = new Set(['ready', 'error', 'sleeping']); // 답을 넣을 수 있는 쉼(잠듦은 대기열이 깨워 넣는다)
+// card-replies: 턴이 끝난 뒤 자동 카드를 만들기까지. 시험은 env나 생성자 값으로 줄인다(단위 시험은 기본 0 = 곧바로)
+export const AUTO_CARD_DELAY_MS = 3 * 60_000;
 // P303: 자동 카드가 만들어진 뒤 이만큼 안에 온 사람의 직접 글은 그 카드를 보기 전에 보낸 것으로 보고 닫지 않는다
 export const AUTO_FRESH_MS = 10_000;
 // P295: 에이전트 인자(wait·noWait 또는 timing) → now | next | null
@@ -162,7 +183,9 @@ function answerWord(a, kind, lang) {
 
 export class Decisions {
   // b: 백엔드(sessions, store, queue, api, web, log, touch?). branch: Branch(relIndex)
-  constructor(b, branch, { answerGraceMs = 5000, now = null } = {}) {
+  constructor(b, branch, { answerGraceMs = 5000, now = null, groupMs = envMs(process.env.ATRIUM_ANSWER_GROUP_MS, GROUP_MS), listMs = envMs(process.env.ATRIUM_ANSWER_LIST_MS, LIST_MS), autoDelayMs = envMs(process.env.ATRIUM_AUTO_CARD_DELAY_MS, process.env.NODE_TEST_CONTEXT ? 0 : AUTO_CARD_DELAY_MS) } = {}) {
+    this.autoDelayMs = autoDelayMs; this.autoWait = new Map(); // card-replies: 세션 ID → 자동 카드를 기다리는 턴 끝의 타이머
+    this.groupMs = groupMs; this.listMs = listMs; this.soon = new Map(); // card-replies: 세션 ID → 쉬는 세션에 모은 답을 보낼 타이머
     this.b = b; this.branch = branch; this.answerGraceMs = answerGraceMs;
     this.now = now || (() => Date.now()); // P292: 시험이 가짜 시계로 바꾼다
     this.wakeTimer = null; // P292: 숨긴 카드를 띄울 타이머
@@ -203,7 +226,7 @@ export class Decisions {
   // P439: 붙잡힌 답 하나하나(할 일 목록 위 붙잡힌 답 줄의 되돌리기: 목록을 다시 열거나 휴대폰에서도 카드 번호를 안다) → { sessionId: [{ id, name, kind, act, question, answer, note }] } (답한 차례대로)
   //   act: answer(결정) | did(할 일) | ok | fail(확인, note = 메모). answer는 저장 값 그대로(했음·됐다 낱말은 창이 자기 말로 보인다)
   heldCards() {
-    const m = {};
+    const m = {}; const when = {}; // card-replies: when = 그 세션의 답이 언제 가나(창·휴대폰의 붙잡힌 답 줄)
     for (const d of this.store().heldAnswers()) {
       if (!this.b.sessions.has(d.sessionId)) continue;
       const a = String(d.answer ?? '');
@@ -213,7 +236,7 @@ export class Decisions {
       const did = (d.kind === 'do' || d.kind === 'later') && a === DID;
       const act = ck || (did ? 'did' : 'answer');
       const note = ck ? a.slice((ck === 'ok' ? CHECK_OK : CHECK_FAIL).length).replace(/^:\s*/, '') || null : null;
-      (m[d.sessionId] ||= []).push({ id: d.id, name: this.nameOf(d.sessionId, d.name), kind: d.kind, act, question: d.question, answer: act === 'answer' ? a : null, note });
+      (m[d.sessionId] ||= []).push({ id: d.id, name: this.nameOf(d.sessionId, d.name), kind: d.kind, act, question: d.question, answer: act === 'answer' ? a : null, note, when: (when[d.sessionId] ||= this.whenOf(d.sessionId)) });
     }
     return m;
   }
@@ -227,12 +250,20 @@ export class Decisions {
     return start <= d.createdAt ? 'now' : 'next';
   }
   // P295: 지금 정해진 보내는 때(에이전트가 준 값, 없으면 판의 기본) → { timing, by }
-  timingOf(d, s) { return d.timing ? { timing: d.timing, by: 'agent' } : { timing: this.defaultTiming(d, s), by: 'board' }; }
+  timingOf(d, s) { return d.timing ? { timing: d.timing === HOLD ? 'next' : d.timing, by: 'agent' } : { timing: this.defaultTiming(d, s), by: 'board' }; }
+  // card-replies: 지금 답을 넣을 수 있게 쉬는 세션인가(ready·error·잠듦)
+  atRest(s) { if (!s || !s.rt) return false; if (this.branch && this.branch.asleep && this.branch.asleep(s)) return true; try { return REST.has(deriveState(s.rt).state); } catch { return false; } }
+  // card-replies: 붙잡힌 답이 언제 가나 → soon | turn | next
+  whenOf(sid) {
+    if (this.soon.has(sid)) return 'soon';
+    return !this.atRest(this.b.sessions.get(sid)) && this.store().heldAnswers(sid).some((d) => d.timing !== HOLD) ? 'turn' : 'next';
+  }
   // P295: 답할 때 정하는 값(사람이 바꾼 값이 먼저)
   pickTiming(d, p, s) {
     if (p && p.timing != null) { if (!TIMINGS.includes(p.timing)) throw apiError('bad_request', tx(boardLang(this.b), 'win.timing')); return { timing: p.timing, by: 'human' }; }
     return this.timingOf(d, s);
   }
+  keepTiming(id, tm) { this.store().setTiming(id, tm.by === 'human' && tm.timing === 'next' ? HOLD : tm.timing); } // card-replies: 사람이 고른 "다음 메시지와"는 쉬어도 저절로 보내지 않는다
   // u480f98: 카드가 나온 대화 자리(convo-jump.mjs). 판이 그 기록을 못 찾는 세션(셸·원격·다른 종류)은 null
   // u480f98: 카드의 "대화에서 보기" → 'ok' | 까닭(shell·remote·kind·no_record·gone) | null(판 카드: 폭주·PC·레인, 단추 없음)
   jumpOf(d, s) {
@@ -242,7 +273,7 @@ export class Decisions {
     return r.src ? 'ok' : r.why;
   }
   anchorOf(s, at) { try { return typeof this.b.convoAnchor === 'function' ? this.b.convoAnchor(s, at) : null; } catch { return null; } }
-  view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, anchor: d.anchor ? { k: d.anchor.k } : null, /* u480f98: 창에는 종류만(기록 경로는 보내지 않는다) */ jump: this.jumpOf(d, s), name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
+  view(d) { const s = this.b.sessions.get(d.sessionId); return { ...d, goes: this.atRest(s) ? 'now' : 'turn', /* card-replies: 지금 답하면 언제 가나 */ anchor: d.anchor ? { k: d.anchor.k } : null, /* u480f98: 창에는 종류만(기록 경로는 보내지 않는다) */ jump: this.jumpOf(d, s), name: s ? shownName(s) || s.name : d.name, workspaceKey: s ? s.workspaceKey || null : null, deferred: this.isDeferred(d), timing: d.state === 'open' || d.timing === HOLD ? this.timingOf(d, s).timing : d.timing, timingBy: d.state === 'open' ? this.timingOf(d, s).by : null }; } // P292: deferred(나중 줄). P295: 보내는 때(지금 정해진 값)
   openAll() { return this.store().openDecisions().filter((d) => this.b.sessions.has(d.sessionId) || isPcCard(d) || isLaneCard(d) || isWtCard(d) || isLoopsCard(d)).map((d) => this.view(d)); } // P392: PC 카드는 세션이 없어도 보인다. P501: 레인 카드도. uc3d492: 워크트리 카드도
   // P357: 최근 하루 사이 터미널 글로 닫은 손 카드(할 일 목록의 "터미널에서 답함" 줄, 다시 열기)
   recentTerminal() { return this.store().endedVia('terminal', this.now() - TERMINAL_RECENT_MS, 10).filter((d) => this.b.sessions.has(d.sessionId)).map((d) => this.view(d)); }
@@ -293,7 +324,7 @@ export class Decisions {
       throw apiError('too_many', tx(langFor(this.b, caller), 'create.tooMany', { later, verb, n: mine.length, max }), { open: mine.map((d) => d.id) }); // P420: 부른 세션의 언어
     }
     const at = this.now();
-    const d = this.store().addDecision({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, question: c.question, options: c.options || [], why: c.why || null, createdAt: at, kind: c.kind, cmds: c.cmds || [], tell: !!c.tell, later: c.later || null, wakeAt: c.wakeAt ?? null, cond: c.cond ?? null, timing: c.timing || null, anchor: this.anchorOf(caller, at) }); // P295: timing. u480f98: 닻
+    const d = this.store().addDecision({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, question: c.question, options: c.options || [], why: c.why || null, createdAt: at, kind: c.kind, cmds: c.cmds || [], tell: !!c.tell, later: c.later || null, wakeAt: c.wakeAt ?? null, cond: c.cond ?? null, timing: c.timing || null, anchor: this.anchorOf(caller, at), ringAt: later ? null : at /* card-replies: Windows 알림 */ }); // P295: timing. u480f98: 닻
     if (verb === 'ask') this.b.store.addEvent(caller.sessionId, 'decision_ask', { id: d.id, chars: c.question.length, options: (c.options || []).length, timing: d.timing }); // P295
     else this.b.store.addEvent(caller.sessionId, 'decision_todo', { id: d.id, kind: d.kind, chars: c.question.length, cmds: d.cmds.length, tell: d.tell, later: d.wakeAt ? 'date' : d.cond ? 'cond' : null, timing: d.timing }); // P295
     this.b.log(`atrium ${verb} ${caller.name} #${d.id}${d.kind !== 'decide' ? ` (${d.kind})` : ''}`);
@@ -387,6 +418,7 @@ export class Decisions {
   }
   reopenCard(d, by) {
     if (d.state === 'open') return { id: d.id, reopened: false, state: 'open', card: d };
+    if (d.timing === HOLD) this.store().setTiming(d.id, 'next');
     const r = this.store().reopenDecision(d.id);
     this.b.store.addEvent(d.sessionId, 'decision_reopen', { id: d.id, kind: d.kind, from: d.via || d.state, by });
     this.changed();
@@ -419,7 +451,7 @@ export class Decisions {
     const tm = this.pickTiming(d, p, s); // P295: 보내는 때
     const r = this.store().endDecision(d.id, { state: 'answered', answer: text, via, at: this.now() });
     if (!r) throw apiError('already_closed', this.winT('win.alreadyClosed'));
-    this.store().setTiming(d.id, tm.timing);
+    this.keepTiming(d.id, tm);
     this.laneHuman(s.sessionId); // P504
     this.store().setHeld(d.id, true); // P286: 모아 두고, 그 세션의 열린 카드가 없으면 곧바로 보낸다(P295: 모은 답에 now가 있을 때만)
     try { if (this.b.touch) this.b.touch(s); } catch {}
@@ -427,7 +459,7 @@ export class Decisions {
     const f = this.settle(s.sessionId);
     this.changed();
     const waiting = f ? 0 : this.store().heldAnswers(s.sessionId).length;
-    return { id: d.id, state: 'answered', deliveryId: f ? f.deliveryId : null, held: !f, undo: !f, waiting, riding: !f && !!this.ridingCounts()[s.sessionId], timing: tm.timing, open: this.store().openDecisions(s.sessionId).length, card: this.store().getDecision(d.id) }; // P295: riding(다음 글에 실려 감). P429: undo = 아직 붙잡힌 답(되돌릴 수 있다)
+    return { id: d.id, state: 'answered', deliveryId: f ? f.deliveryId : null, held: !f, undo: !f, waiting, riding: !f && !!this.ridingCounts()[s.sessionId], when: f ? null : this.whenOf(s.sessionId), timing: tm.timing, open: this.store().openDecisions(s.sessionId).length, card: this.store().getDecision(d.id) }; // P295: riding(다음 글에 실려 감). P429: undo = 아직 붙잡힌 답(되돌릴 수 있다)
   }
   // P396: 판이 만든 결정 카드(예약 놓침의 "지금 보낼까요?")를 판이 받는다. fn(답 | null = 무시·닫힘). 백엔드가 다시 뜨면 만든 쪽이 다시 건다
   claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
@@ -457,6 +489,8 @@ export class Decisions {
     if (!d) throw apiError('not_found', this.winT('win.notFound', { id: p && p.id }));
     const r = this.store().undoHeld(d.id);
     if (!r) throw Object.assign(apiError('not_held', this.winT('win.notHeld')), { state: d.state });
+    if (r.timing === HOLD) this.store().setTiming(d.id, 'next');
+    this.armSoon(d.sessionId); // card-replies: 기다림을 거두고, 남은 답이 있으면 (이제 카드가 다시 열렸으니 LIST_MS로) 다시 잰다
     this.b.store.addEvent(d.sessionId, 'decision_undo', { id: d.id, kind: d.kind, auto: d.auto, via: this.viaOf(c), ms: d.answeredAt ? this.now() - d.answeredAt : null });
     this.changed();
     this.scheduleWake();
@@ -482,7 +516,7 @@ export class Decisions {
     this.changed();
     this.scheduleWake();
     const waiting = f ? 0 : this.store().heldAnswers(d.sessionId).length;
-    return { id: d.id, state: 'answered', kind: d.kind, answer, sent: send, deliveryId: f ? f.deliveryId : null, held: send && !f, undo: send && !f, waiting, riding: send && !f && !!this.ridingCounts()[d.sessionId], open: this.activeOpen(d.sessionId).length, card: this.store().getDecision(d.id), ...extra };
+    return { id: d.id, state: 'answered', kind: d.kind, answer, sent: send, deliveryId: f ? f.deliveryId : null, held: send && !f, undo: send && !f, waiting, riding: send && !f && !!this.ridingCounts()[d.sessionId], when: send && !f ? this.whenOf(d.sessionId) : null, open: this.activeOpen(d.sessionId).length, card: this.store().getDecision(d.id), ...extra };
   }
   // P292: 할 일(나중에 포함) 했음. 기록만, 에이전트가 --tell을 줬으면 답 모으기로 보낸다
   did(p = {}, c = null) {
@@ -493,7 +527,7 @@ export class Decisions {
     const via = this.viaOf(c);
     const tm = d.tell ? this.pickTiming(d, p, s) : null; // P295
     if (!this.store().endDecision(d.id, { state: 'answered', answer: DID, via, at: this.now() })) throw apiError('already_closed', this.winT('win.cardClosed'));
-    if (tm) this.store().setTiming(d.id, tm.timing);
+    if (tm) this.keepTiming(d.id, tm);
     this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: d.kind, tell: d.tell, ...(tm ? { timing: tm.timing, timingBy: tm.by } : {}) });
     return this.finish(d, s, DID, d.tell, tm ? { timing: tm.timing } : {});
@@ -511,7 +545,7 @@ export class Decisions {
     const via = this.viaOf(c);
     const tm = this.pickTiming(d, p, s); // P295
     if (!this.store().endDecision(d.id, { state: 'answered', answer, via, at: this.now() })) throw apiError('already_closed', this.winT('win.cardClosed'));
-    this.store().setTiming(d.id, tm.timing);
+    this.keepTiming(d.id, tm);
     this.laneHuman(s.sessionId); // P504
     this.b.store.addEvent(s.sessionId, 'decision_end', { id: d.id, state: 'answered', via, auto: d.auto, kind: 'check', ok: p.ok, note: !!note, timing: tm.timing, timingBy: tm.by });
     return this.finish(d, s, answer, true, { timing: tm.timing });
@@ -544,6 +578,7 @@ export class Decisions {
     const due = this.store().dueDecisions(this.now());
     for (const d of due) {
       this.store().setDefer(d.id, { wakeAt: null, cond: null });
+      if (!d.auto && !d.guard && !(this.claims && this.claims.has(d.id)) && (d.ringAt != null || d.kind === 'later')) this.store().setRing(d.id, this.now()); // card-replies: 때가 된 에이전트 카드는 Windows 알림을 한 번(휴대폰 알림과 같은 때)
       this.b.store.addEvent(d.sessionId, 'decision_wake', { id: d.id, kind: d.kind });
       const s = this.b.sessions.get(d.sessionId);
       if (s) this.push(s, d, { wake: true });
@@ -560,18 +595,36 @@ export class Decisions {
     this.wakeTimer = setTimeout(() => { this.wakeTimer = null; try { this.wakeDue(); } catch (e) { this.b.log('decision wake error', e && e.stack); } }, ms + 50);
     if (this.wakeTimer.unref) this.wakeTimer.unref();
   }
-  stop() { if (this.wakeTimer) clearTimeout(this.wakeTimer); this.wakeTimer = null; }
+  stop() { if (this.wakeTimer) clearTimeout(this.wakeTimer); this.wakeTimer = null; for (const m of [this.soon, this.autoWait]) { for (const t of m.values()) clearTimeout(t); m.clear(); } }
   // P286: 그 세션의 열린 카드가 모두 끝났고 모은 답이 있으면 한 글로 보낸다 → 보낸 것 | null
+  // card-replies: 곧바로 보내지 않는 답도 세션이 쉬면 조금 모아 저절로 보낸다(armSoon). 일하는 중이면 붙잡아 둔다
   settle(sessionId, why = 'all') {
-    if (this.activeOpen(sessionId).some((d) => this.sends(d))) return null; // P292: 숨긴 카드(나중)와 기록만 하는 할 일은 세지 않는다
-    if (!this.store().heldAnswers(sessionId).some((d) => (d.timing || 'now') === 'now')) return null; // P295: 모두 next면 붙잡아 둔다(다음 글에 실려 간다). 옛 답(timing 없음)은 now
-    return this.flush(sessionId, why);
+    const left = this.activeOpen(sessionId).some((d) => this.sends(d)); // P292: 숨긴 카드(나중)와 기록만 하는 할 일은 세지 않는다
+    if (!left && this.store().heldAnswers(sessionId).some((d) => (d.timing || 'now') === 'now')) return this.flush(sessionId, why); // P295: 옛 답(timing 없음)은 now
+    this.armSoon(sessionId, left);
+    return null;
+  }
+  clearSoon(sid) { const t = this.soon.get(sid); if (t) { clearTimeout(t); this.soon.delete(sid); } return !!t; }
+  // card-replies: 저절로 보낼 답이 있고(사람이 "다음 메시지와"를 고른 답뿐이면 아니다), 쉬고 있고, 대기열에 갈 글이 없는가(있으면 그 글에 실려 간다)
+  canGo(sid) { return this.atRest(this.b.sessions.get(sid)) && !(this.b.queue && this.b.queue.pending(sid) > 0) && this.store().heldAnswers(sid).some((d) => d.timing !== HOLD); }
+  // card-replies: 쉬는 세션의 모은 답을 마지막 답 뒤 조금 있다가 한 글로. 답할 때마다 다시 잰다 → 걸었는가
+  armSoon(sid, left = this.activeOpen(sid).some((d) => this.sends(d))) {
+    this.clearSoon(sid);
+    if (!this.canGo(sid)) return false;
+    const t = setTimeout(() => {
+      this.soon.delete(sid);
+      try { if (this.b.sessions.has(sid)) { if (this.canGo(sid)) this.flush(sid, 'idle'); this.changed(); } } catch (e) { this.b.log('decision idle send error', e && e.stack); }
+    }, left ? this.listMs : this.groupMs);
+    if (t.unref) t.unref();
+    this.soon.set(sid, t);
+    return true;
   }
   // 모은 답을 꺼낸다(보낸 것으로 친다) → { ids, text } | null
   // P429: earlier = 사람이 터미널에 친 글로 연 턴에 그 글 뒤로 실려 가는 답(ride_steer). 줄 끝에 먼저 고른 답이라고 적는다
   takeHeld(sessionId, { earlier = false } = {}) {
     const held = this.store().heldAnswers(sessionId);
     if (!held.length) return null;
+    this.clearSoon(sessionId);
     for (const d of held) this.store().setHeld(d.id, false);
     const nNow = held.filter((d) => (d.timing || 'now') === 'now').length; // P295: 기록용(now·next 수)
     const lang = langFor(this.b, sessionId); // P420: 받는 세션의 언어
@@ -621,6 +674,7 @@ export class Decisions {
   //   손 실행·나중에 카드는 사람이 할 일이라 남긴다. 그 밖에 대화로 답을 받은 에이전트가 atrium ask|todo --done으로 닫는다. 자동 카드는 마지막 질문을 떠 둔 것이라 다음 대화가 갈음해 닫되,
   //   만들어진 지 AUTO_FRESH_MS 안이면 사람이 카드를 보기 전에 보낸 글로 보고 남긴다. 남긴 카드는 decision_kept { hand, fresh, where }로 센다.
   onHuman(sessionId, where = 'session') {
+    this.dropAuto(sessionId, 'human'); // card-replies: 사람이 이미 글을 썼다
     try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sessionId); } catch (e) { this.b.log('lane drive human error', e && e.stack); } // P501: 사람 입력이면 연속 깨운 수 0, 그 관리자의 멈춤 풀기
     try { if (this.b.doneClose) this.b.doneClose.onHuman(sessionId); } catch (e) { this.b.log('done close human error', e && e.stack); } // done-autoclose: 사람이 말을 건 끝난 워커는 닫지 않는다
     try { if (this.b.docs && this.b.docs.onHuman) this.b.docs.onHuman(sessionId, where); } catch (e) { this.b.log('docs human error', e && e.stack); } // lead-canon B2: 사람 턴을 BRIEF 밀림에 센다
@@ -685,7 +739,8 @@ export class Decisions {
   }
   // P295: 답을 실은 전달이 끝났다. 실패·취소면 답을 다시 붙잡는다(다음 글에 실려 가거나 사람이 지금 보내기)
   onDelivery(e) {
-    if (!e || !this.rides.has(e.deliveryId)) return;
+    if (!e) return;
+    if (!this.rides.has(e.deliveryId)) { if (['failed', 'cancelled', 'unconfirmed'].includes(e.status) && !this.soon.has(e.sessionId) && this.b.sessions.has(e.sessionId) && this.armSoon(e.sessionId)) this.changed(); return; } // card-replies: 답을 싣고 갈 줄 알았던 대기 글이 사라졌다
     if (e.status === 'confirmed' || e.status === 'unconfirmed') { this.rides.delete(e.deliveryId); return; }
     if (e.status !== 'failed' && e.status !== 'cancelled') return;
     const ids = this.rides.get(e.deliveryId); this.rides.delete(e.deliveryId);
@@ -694,10 +749,13 @@ export class Decisions {
     for (const id of ids) { const d = this.store().getDecision(id); if (d && d.state === 'answered' && !d.held) { this.store().setHeld(id, true); back.push(id); } }
     if (!back.length) return;
     this.b.store.addEvent(e.sessionId, 'decision_ride_back', { ids: back, deliveryId: e.deliveryId, status: e.status, reason: e.reason || null });
+    // card-replies: 실패했거나 사람이 취소한 글의 답은 저절로 다시 보내지 않는다(전처럼 다음 글이나 "지금 보내기"). 못 넣고 턴이 끝난 것(ride_missed) 등은 쉬면 보낸다
+    if (e.status === 'failed' || e.reason === 'user') for (const id of back) this.store().setTiming(id, HOLD); else this.armSoon(e.sessionId);
     this.changed();
   }
   // 세션이 닫히거나 보관됐다
   onClosed(s) {
+    this.clearSoon(s.sessionId); this.dropAuto(s.sessionId);
     const held = this.store().heldAnswers(s.sessionId);
     if (held.length) { for (const d of held) this.store().setHeld(d.id, false); this.b.store.addEvent(s.sessionId, 'decision_flush', { ids: held.map((d) => d.id), deliveryId: null, why: 'closed' }); this.changed(); } // P286: 닫힌 세션에는 보내지 않는다
     const open = this.store().openDecisions(s.sessionId);
@@ -733,7 +791,16 @@ export class Decisions {
     try { this.onAsk(s); } catch (e) { this.b.log('decision ask dup error', e && e.stack); } // P385
     const prev = this.prev.get(sid);
     this.prev.set(sid, sum.state);
-    if (prev && prev !== 'working' && sum.state === 'working' && this.activeOpen(sid).some((d) => d.kind === 'decide' && !d.timing)) this.changed(); // P295: 새 턴이 열리면 결정 카드의 기본 보내는 때(now → next)가 바뀐다
+    // P295·card-replies: 쉼과 일함이 바뀌면 답이 가는 때(바로 | 턴이 끝나면)와 붙잡힌 답의 때가 바뀐다. 쉬게 됐는데 붙잡은 답이 남았으면 보낸다
+    if (prev !== sum.state) {
+      const rest = REST.has(sum.state);
+      const held = this.store().heldAnswers(sid);
+      if (!rest) this.clearSoon(sid); // 다른 글로 턴이 열렸다: 답은 그 글에 실렸거나 턴 끝을 기다린다
+      // 잠든 세션을 상태 바뀜만으로 깨우지는 않는다. 판이 다시 떠서 기다림을 잃은 갓 한 답(BOOT_FRESH_MS 안)만 다시 건다
+      const armed = rest && held.length > 0 && !this.soon.has(sid) && (sum.state !== 'sleeping' || (!prev && this.now() - Math.max(...held.map((d) => d.answeredAt || 0)) < BOOT_FRESH_MS)) && this.armSoon(sid);
+      if (armed || (prev && REST.has(prev) !== rest && (held.length || this.activeOpen(sid).some((d) => this.sends(d))))) this.changed();
+    }
+    if (sum.state === 'working') this.dropAuto(sid, 'turn'); // card-replies: 새 턴
     if (prev !== 'working' || sum.state !== 'ready') return;
     if (sum.work && sum.work.turnless && sum.work.endedAt === s.rt.term.at) return; // P173: 압축만 하고 끝났다
     this.turnEnded(s);
@@ -749,7 +816,7 @@ export class Decisions {
       if (!this.b.sessions.has(sid)) return;
       if (!since || (rt.lastAnswerAt || 0) < since) return; // 이 턴의 답이 없다
       if (this.autoSkipWhy(s) === 'entry') { this.skipped(sid, 'entry', { turn: true }); return; } // 바깥 입구 세션: 할 일 정리 봇에 묻지 않고 규칙 카드도 만들지 않는다(스스로 남긴 카드·응답 필요·폭주 카드는 그대로)
-      try { this.autoTurn(s, rt.lastAnswer, since); } catch (e) { this.b.log('decision auto error', e && e.stack); } // P316: 할 일 정리 → 규칙
+      this.autoLater(s, rt.lastAnswer, since); // card-replies: 3분 뒤에
     };
     if (!this.b.hooked(s) && (rt.lastAnswerAt || 0) < since) {
       // hook이 없는 종류: 판이 화면에서 답을 고를 때까지 기다린다(peer-news.mjs와 같다)
@@ -763,11 +830,35 @@ export class Decisions {
     }
     run();
   }
+  // card-replies: 이 턴 끝의 자동 카드를 AUTO_CARD_DELAY_MS 뒤에 정한다. 카드가 될 말이 없거나 이미 막혔으면 곧바로(까닭만 남는다)
+  autoLater(s, text, since) {
+    const sid = s.sessionId; const t = typeof text === 'string' ? text : '';
+    const go = () => { try { this.autoTurn(s, text, since); } catch (e) { this.b.log('decision auto error', e && e.stack); } }; // P316: 할 일 정리 → 규칙
+    this.dropAuto(sid);
+    if (!(this.autoDelayMs > 0) || this.autoBlocked(sid, since) || !(mayAsk(t) || findAsks(t, { lang: boardLang(this.b) }).length)) return go();
+    const at = s.rt.lastAnswerAt || 0;
+    const timer = setTimeout(() => {
+      this.autoWait.delete(sid);
+      // 기다리는 동안 닫혔거나, 다른 턴이 돌았거나, 설정을 껐거나, 부모가 생겼으면 만들지 않는다
+      if (this.b.sessions.get(sid) !== s || (s.rt.lastAnswerAt || 0) !== at || this.prev.get(sid) === 'working' || !this.autoOn() || this.autoSkipWhy(s)) return;
+      go();
+    }, this.autoDelayMs);
+    if (timer.unref) timer.unref();
+    this.autoWait.set(sid, timer);
+  }
+  // 기다리던 자동 카드를 거둔다. why: human(사람이 글을 씀) | turn(새 턴) | null(기록 없음)
+  dropAuto(sid, why = null) {
+    const t = this.autoWait.get(sid); if (!t) return false;
+    clearTimeout(t); this.autoWait.delete(sid);
+    if (why) this.skipped(sid, why, { turn: true });
+    return true;
+  }
   clearPending(sid) { const p = this.pending.get(sid); if (!p) return; clearTimeout(p.timer); p.off(); this.pending.delete(sid); }
   // P501: 이 세션의 턴 끝 답에서 자동 카드를 아직 정하는 중인가(화면 답을 기다림, 할 일 정리가 모델에 묻는 중). 레인 깨우기가 사람 기다림으로 본다
   // P504: 사람이 그 세션의 카드에 답했다(결정·했음·확인) = 사람 입력. 레인 깨우기의 연속 깨운 수 0, 그 관리자 레인의 멈춤 풀기(명령 바 글·레인 고침과 같다)
   laneHuman(sid) { try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sid); } catch (e) { this.b.log && this.b.log('lane drive human error', e && e.stack); } }
-  settling(sid) { return this.pending.has(sid) || (this.tidying.get(sid) || 0) > 0; }
+  // card-replies: 자동 카드를 기다리는 3분(autoWait)도 재촉·멈춤 판정에는 정하는 중이다. 모인 진행을 알리는 깨우기(wake)는 막지 않는다(자동 카드가 깨우기를 막지 않는 것과 같다)
+  settling(sid, { wake = false } = {}) { return this.pending.has(sid) || (this.tidying.get(sid) || 0) > 0 || (!wake && this.autoWait.has(sid)); }
   // 이 세션에 지금 자동 카드를 만들 수 없나 → null | 까닭(hand_open: 열린 손 결정·확인 카드, hand_turn: 이 턴에 만들어 아직 열린 손 카드)
   // P410: 이 턴에 만들었어도 이미 답한 손 카드(앞 카드 답이 턴 중에 들어옴, atrium ask --wait)는 막지 않는다. 그와 같은 질문의 후보만 autoCards가 뺀다
   autoBlockedWhy(sid, since = 0) {
@@ -847,10 +938,11 @@ export class Decisions {
     const open = this.store().openDecisions(sid);
     const now = this.now();
     const active = open.filter((d) => !this.isDeferred(d, now));
-    const want = [];
+    const want = []; let later = 0;
     for (const f of cards || []) {
       if (!f || !f.question || startsAsBoardNotice(f.question)) continue;
       const kind = KINDS.includes(f.kind) ? f.kind : 'decide';
+      if (kind === 'later') { later++; continue; } // card-replies: 자동 나중에 카드는 만들지 않는다
       const question = clip(oneLine(f.question), ASK_QUESTION_MAX);
       if (want.some((w) => w.question === question)) continue;
       const options = (f.options || []).map((x) => clip(oneLine(x), ASK_OPTION_MAX)).slice(0, ASK_OPTIONS_MAX);
@@ -858,14 +950,12 @@ export class Decisions {
       const head = f.context ? clip(oneLine(f.context), Math.min(f.whyMax || 160, ASK_WHY_MAX)) : null; // P312: 답의 첫 줄이 아니라 질문 바로 앞 글(auto-ask.mjs contextOf). P410: 묶음 카드는 항목마다 설명을 담아 더 길다
       const plainOpt = options.map((o) => o.replace(/…$/, ''));
       const why = head && head !== question && !question.includes(head) && !head.includes(question) && !/^\s*(\d{1,2}[.)]|[-*+])\s/.test(head) && !plainOpt.some((o) => head.includes(o) || o.includes(head)) ? clip(oneLine(head), ASK_WHY_MAX) : null; // 첫 줄이 목록·보기와 겹치면 비운다
-      const cond = kind === 'later' ? clip(oneLine(f.when || question), TODO_LATER_TEXT_MAX) : null; // P316: 모델의 나중에 카드는 조건으로 숨긴다
-      if (cond && open.some((d) => d.auto && d.kind === 'later' && d.question === question)) continue; // 같은 나중에 카드가 숨어 있다
-      want.push({ kind, question, options, cmds, why, timing: TIMINGS.includes(f.timing) ? f.timing : null, cond, ...(f.group === 'open' ? { group: 'open', label: f.label, brief: f.brief } : {}) });
+      want.push({ kind, question, options, cmds, why, timing: TIMINGS.includes(f.timing) ? f.timing : null, ...(f.group === 'open' ? { group: 'open', label: f.label, brief: f.brief } : {}) });
     }
     // P410: 이 턴에 만들어 이미 답한 손 카드와 같은 질문은 만들지 않는다(막지는 않는다)
     const answered = this.store().decisionsSince(sid, since).filter((d) => !d.auto && d.kind !== 'guard' && d.state !== 'open');
     if (answered.length) for (let i = want.length - 1; i >= 0; i--) if (answered.some((d) => sameAsk(want[i], d))) want.splice(i, 1);
-    if (!want.length) return this.skipped(sid, answered.length ? 'answered' : 'no_ask', sk);
+    if (!want.length) return this.skipped(sid, answered.length ? 'answered' : later ? 'later' : 'no_ask', sk);
     // P385: 이미 보이는 질문(응답 필요 질문·열린 손 카드)과 같은 후보는 만들지 않는다(같은 질문이 할 일 목록에 두 번 뜨던 것)
     const shown = this.shownAsks(s);
     if (shown.length) {
@@ -891,29 +981,28 @@ export class Decisions {
       this.b.store.addEvent(sid, 'decision_end', { id: d.id, state: 'closed', via: 'replaced', auto: true });
     }
     let room = ASK_OPEN_MAX - (open.filter((d) => d.kind !== 'later').length - old.length);
-    let laterRoom = TODO_LATER_MAX - open.filter((d) => d.kind === 'later').length;
     // P410: 열린 자리가 모자라면 열린 결정 목록 항목(2개 이상)을 한 장으로 묶는다(auto-ask.mjs bundleOpen, 맥락에 항목마다 설명·권장)
     const grouped = want.filter((w) => w.group === 'open');
-    if (grouped.length >= 2 && want.filter((w) => w.kind !== 'later').length > room) {
+    if (grouped.length >= 2 && want.length > room) {
       const b = bundleOpen(grouped, boardLang(this.b)); // P420: 묶음 카드 틀은 판 언어
       const at = want.indexOf(grouped[0]);
       for (let i = want.length - 1; i >= 0; i--) if (want[i].group === 'open') want.splice(i, 1);
-      want.splice(Math.min(at, want.length), 0, { kind: 'decide', question: clip(oneLine(b.question), ASK_QUESTION_MAX), options: [], cmds: [], why: clip(oneLine(b.context), ASK_WHY_MAX), timing: null, cond: null });
+      want.splice(Math.min(at, want.length), 0, { kind: 'decide', question: clip(oneLine(b.question), ASK_QUESTION_MAX), options: [], cmds: [], why: clip(oneLine(b.context), ASK_WHY_MAX), timing: null });
     }
     const made = [];
     for (const w of want) {
-      if (w.kind === 'later' ? laterRoom <= 0 : room <= 0) continue;
-      if (w.kind === 'later') laterRoom--; else room--;
-      const d = this.store().addDecision({ sessionId: sid, name: shownName(s) || s.name, question: w.question, options: w.options, why: w.why, createdAt: at, auto: true, kind: w.kind, cmds: w.cmds, timing: w.timing, cond: w.cond, later: w.cond, anchor: this.anchorOf(s, at) }); // u480f98: 닻(봇이 읽은 그 턴 끝 답)
+      if (room <= 0) break;
+      room--;
+      const d = this.store().addDecision({ sessionId: sid, name: shownName(s) || s.name, question: w.question, options: w.options, why: w.why, createdAt: at, auto: true, kind: w.kind, cmds: w.cmds, timing: w.timing, anchor: this.anchorOf(s, at) }); // u480f98: 닻(봇이 읽은 그 턴 끝 답)
       this.b.store.addEvent(sid, 'decision_auto', { id: d.id, replaced: made.length ? [] : old.map((x) => x.id), chars: w.question.length, options: w.options.length, kind: s.kind || 'claude', card: w.kind, cmds: w.cmds.length, source: s.rt.answerSource || null, tidy, ...(fallback ? { fallback } : {}) });
       made.push(d);
     }
     if (!made.length) { if (old.length) { this.settle(sid, 'replaced'); this.changed(); } return this.skipped(sid, 'full', sk); }
     this.b.log(`decision auto ${s.name} #${made.map((x) => x.id).join(',')}${old.length ? ` (replaced #${old.map((x) => x.id).join(',')})` : ''}${tidy ? ' (tidy)' : ''}`);
     this.changed();
-    const ring = made.find((d) => this.pushable(d) && !this.sameAsNotified(sid, d, old)); // P357: 지금 볼 새 질문만 알린다(나중·조건 카드, 같은 뜻으로 바뀐 카드는 알리지 않는다)
+    const ring = made.find((d) => this.pushable(d) && !this.sameAsNotified(sid, d, old)); // P357: 지금 볼 새 질문만 알린다(같은 뜻으로 바뀐 카드는 알리지 않는다)
     if (ring) this.push(s, ring);
-    else this.b.store.addEvent(sid, 'decision_quiet', { ids: made.map((d) => d.id), why: made.some((d) => this.pushable(d)) ? 'same' : 'later' });
+    else this.b.store.addEvent(sid, 'decision_quiet', { ids: made.map((d) => d.id), why: 'same' });
     return made;
   }
 }

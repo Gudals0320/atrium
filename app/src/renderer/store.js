@@ -471,6 +471,10 @@ export const loadDecisions = () => api.call('decision.list').then((r) => putDeci
 // P293: 결정 카드도 loadAux가 받는다(가볍게 열림이면 "전부 보기" 뒤에)
 api.on('decision.changed', (d) => putDecisions(d && d.cards, d && d.held, d && d.riding, d && d.recent, d && d.heldCards));
 export async function reopenDecision(id) { const r = await api.call('decision.reopen', { id }); state.decisionRecent = state.decisionRecent.filter((d) => d.id !== id); changed(); return r; } // P357
+// card-replies: 알림을 눌러 온 카드(DecisionPill이 목록을 열고 그 카드로 스크롤해 잠깐 강조한다)
+state.todoFocus = null;
+export function openTodoCard(id) { state.todoFocus = { id: Number(id), at: Date.now() }; changed(); }
+export function clearTodoFocus(f) { if (state.todoFocus === f) { state.todoFocus = null; changed(); } }
 export async function flushDecisions(sessionId) { const r = await api.call('decision.flush', { sessionId }); const h = { ...state.decisionHeld }; delete h[sessionId]; state.decisionHeld = h; const g = { ...state.decisionRiding }; delete g[sessionId]; state.decisionRiding = g; const c = { ...state.decisionHeldCards }; delete c[sessionId]; state.decisionHeldCards = c; changed(); return r; } // P286: 모은 답 지금 보내기. P439: 붙잡힌 답 줄도
 const timingOpt = (timing) => (timing ? { timing } : {}); // P295: 사람이 바꾼 보내는 때(now | next)
 export async function answerDecision(id, answer, timing = null) { const r = await api.call('decision.answer', { id, answer, ...timingOpt(timing) }); state.decisions = withoutCard(state.decisions, id); changed(); return r; }

@@ -12,6 +12,7 @@ import * as git from '../src/git.mjs';
 import { WorkUnits } from '../src/work-units.mjs';
 import { Lander } from '../src/land.mjs';
 import { DoneCloser, doneClosePlan, TREE_RECHECK_MS } from '../src/done-close.mjs';
+import { Decisions, HOLD } from '../src/decisions.mjs';
 import { SETTINGS as SCHEMA } from '../src/settings.mjs';
 import { VERBS } from '../src/cli-contract.mjs';
 import { TEXTS as CLI } from '../src/texts/board-cli.mjs';
@@ -174,6 +175,12 @@ test('열어 두는 때: 남은 일·질문·예약·하위·사람(하나씩 �
     await look('schedule', () => rows.set(1, { status: 'active', target: sid, by: { sessionId: B.lead.sessionId } }), () => rows.clear()); // 남이 건 것
     await look('schedule', () => rows.set(1, { status: 'paused', target: 'x', by: { sessionId: sid } }), () => rows.clear()); // 제가 건 것
     let card; await look('question', () => { card = B.store.addDecision({ sessionId: sid, name: 'w1', question: '?', options: [], createdAt: B.clock.t }); }, () => B.store.endDecision(card.id, { state: 'closed', via: 'agent' }));
+    // 답했지만 아직 보내지 않은 답: 쉬면 가는 것도, 사람이 "다음 메시지와"로 붙잡아 둔 것(hold)도
+    for (const timing of ['now', 'next', HOLD]) {
+      let c; await look('question', () => { c = B.store.addDecision({ sessionId: sid, name: 'w1', question: '색은?', options: [], createdAt: B.clock.t }); B.store.endDecision(c.id, { state: 'answered', answer: '파랑', via: 'human' }); B.store.setHeld(c.id, true); B.store.setTiming(c.id, timing); assert.equal(B.store.openDecisions(sid).length, 0); assert.equal(B.store.heldAnswers(sid)[0].timing, timing); }, () => B.store.setHeld(c.id, false));
+    }
+    // 턴 끝의 자동 카드를 아직 정하는 중(3분 기다림·화면 답 기다림·할 일 정리)
+    for (const k of ['autoWait', 'pending', 'tidying']) await look('card_wait', () => { B.decisions = Object.assign(Object.create(Decisions.prototype), { autoWait: new Map(), pending: new Map(), tidying: new Map() }); B.decisions[k].set(sid, 1); }, () => { delete B.decisions; });
     let kid; await look('live_subs', () => { kid = B.add('kid', { parentSessionId: sid }); }, () => B.sessions.delete(kid.sessionId));
     await look('lane', () => { B.laneDrive = { owners: new Map([[sid, new Set([1])]]) }; }, () => { delete B.laneDrive; });
     await look('parent_waits', () => B.U.waiters.set(B.lead.sessionId + '>' + sid, new Set([{}])), () => B.U.waiters.clear());

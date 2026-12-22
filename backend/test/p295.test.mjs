@@ -324,7 +324,7 @@ test('P295 CLI: atrium ask --no-wait·todo --check --wait, 함께 쓰면 쓰임 
     const lead = add('lead');
     const env = envOf(b, lead);
     const r1 = await runCli(['ask', '기다리지 않는 질문?', '--no-wait'], env);
-    assert.equal(r1.code, 0, r1.stderr); assert.match(r1.stdout, /다음 글이 갈 때 그 앞에 실려 온다/);
+    assert.equal(r1.code, 0, r1.stderr); assert.match(r1.stdout, /네가 쉬면 곧 들어오고/);
     const r2 = await runCli(['todo', '배포 확인', '--check', '--wait', '--json'], env);
     assert.equal(r2.code, 0, r2.stderr); assert.equal(JSON.parse(r2.stdout).card.timing, 'now');
     const r3 = await runCli(['ask', '둘 다?', '--wait', '--no-wait'], env);
@@ -342,7 +342,7 @@ test('P295 안내: 판·하네스 안내문 한 줄에 --no-wait, 스킬 본문,
     assert.ok(line && line.includes('기다리지 않는 질문·확인은 `--no-wait`'), '한 줄에 몇 낱말');
   }
   const sk = boardSkill();
-  assert.match(sk, /--no-wait/); assert.match(sk, /실려 온다/);
+  assert.match(sk, /--no-wait/); assert.match(sk, /네가 쉬면 온다/);
   assert.equal(CONTRACT_VERSION, 20); // 모델 이름을 정확히 받아 20. 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296으로 9
   assert.ok(VERBS.find((v) => v.name === 'ask').args.includes('[--no-wait | --wait]'));
   assert.ok(VERBS.find((v) => v.name === 'todo').args.includes('[--no-wait | --wait]'));

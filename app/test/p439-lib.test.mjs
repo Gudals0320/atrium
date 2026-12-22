@@ -71,7 +71,7 @@ test('P439 세션 맵 미니 창: 붙잡힌 답 줄이 있으면 보던 카드�
 test('P439 두 사전', () => {
   for (const L of [ko, en]) {
     assert.match(L.p439.waitingN, /\{n\}/);
-    for (const k of ['waiting', 'undo', 'undoTitle', 'undoing', 'undone', 'undoneShort', 'undoFail']) assert.equal(typeof L.p429[k], 'string', k);
+    for (const k of ['undo', 'undoTitle', 'undoing', 'undone', 'undoneShort', 'undoFail']) assert.equal(typeof L.p429[k], 'string', k);
     for (const a of ['answer', 'did', 'ok', 'fail']) assert.equal(typeof L.p429.act[a], 'string', a);
     assert.ok(L.p438.sending && L.p438.sendTitle && L.autoDecisions.sendNow);
   }

@@ -20,7 +20,8 @@ const { NAME, LOGIN, LAPTOP_A } = L;
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'heldov-data'), ATRIUM_APP_USERDATA: path.join(DEV, 'heldov-app'),
-  ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'mtask-heldov-', ATRIUM_USAGE_PROBE: 'off',
+  ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_ANSWER_LIST_MS: '600000', ATRIUM_ANSWER_GROUP_MS: '600000', // card-replies: 붙잡은 답·자동 카드를 이 시험의 때에 맞춘다
+  ATRIUM_TEST_PREFIX: 'mtask-heldov-', ATRIUM_USAGE_PROBE: 'off',
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
   ATRIUM_WEB_HOSTS: NAME + ':' + SIM + ',localhost:' + SIM,
 };

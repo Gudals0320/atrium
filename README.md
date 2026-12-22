@@ -72,7 +72,7 @@ npm install
 npm run real
 ```
 
-`npm run real` builds the window and opens the board, with the backend on port `47800`. On first run it downloads [herdr-core](https://github.com/herdrdev/herdr-core), the terminal host, into Atrium's data folder (about 4 MB, SHA-256 checked; `PATH` and startup items are left alone). Click **+** at the top left to open a repository, then pick an agent on the left rail to start a session.
+`npm run real` builds the window and opens the board, with the backend on port `47800`. On first run it downloads [herdr-core](https://github.com/herdrdev/herdr-core), the terminal host, into Atrium's data folder (about 4 MB, SHA-256 checked; `PATH` and startup items are left alone). Click **+ Open project** in the middle of the empty board to open a repository (for the next one, right-click an empty spot on the board and pick **Open workspace…**), then pick an agent on the left rail to start a session.
 
 To add a desktop shortcut, run `powershell -ExecutionPolicy Bypass -File app\scripts\make-shortcut.ps1`. To run release builds instead of the clone, run `node backend\bin\atrium.mjs install` (add `--channel dev` for pre-releases). Later updates come from **Settings › General › Update** or the tray menu; they restart only the backend and the window, and roll back if the new version fails to start.
 

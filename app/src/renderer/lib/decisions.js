@@ -6,7 +6,7 @@
 export function decisionsOf(cards) {
   if (!Array.isArray(cards)) return [];
   return cards.filter((d) => d && Number.isInteger(Number(d.id)) && d.sessionId && typeof d.question === 'string')
-    .map((d) => ({ ...d, id: Number(d.id), options: Array.isArray(d.options) ? d.options.map(String) : [], auto: !!d.auto, kind: KINDS.includes(d.kind) ? d.kind : 'decide', cmds: Array.isArray(d.cmds) ? d.cmds.map(String) : [], tell: !!d.tell, later: d.later || null, wakeAt: Number(d.wakeAt) || null, cond: d.cond || null, deferred: !!d.deferred, timing: TIMINGS.includes(d.timing) ? d.timing : null })) // P292. P295: timing
+    .map((d) => ({ ...d, id: Number(d.id), options: Array.isArray(d.options) ? d.options.map(String) : [], auto: !!d.auto, kind: KINDS.includes(d.kind) ? d.kind : 'decide', cmds: Array.isArray(d.cmds) ? d.cmds.map(String) : [], tell: !!d.tell, later: d.later || null, wakeAt: Number(d.wakeAt) || null, cond: d.cond || null, deferred: !!d.deferred, timing: TIMINGS.includes(d.timing) ? d.timing : null, goes: d.goes === 'now' || d.goes === 'turn' ? d.goes : null, ringAt: Number(d.ringAt) || null })) // P292. P295: timing. card-replies: goes
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id);
 }
 // P286: 세션마다 모아 둔 답 수(판의 held { sessionId: n }) → 0보다 큰 것만
@@ -103,7 +103,16 @@ export const TIMINGS = ['now', 'next'];
 export const sendsAnswer = (d) => !!d && (d.kind === 'decide' || d.kind === 'check' || !!d.tell);
 // 지금 보일 보내는 때: 사람이 바꾼 값 → 판이 정한 값(카드의 timing) → now
 export const timingOf = (d, picked = null) => (TIMINGS.includes(picked) ? picked : d && TIMINGS.includes(d.timing) ? d.timing : 'now');
-export const flipTiming = (t) => (t === 'next' ? 'now' : 'next');
+// card-replies: 카드에 보일 "답이 언제 가나" → now(세션이 쉰다: 곧) | turn(일하는 중: 이번 턴 뒤) | next(사람이 "다음 메시지와"를 골랐다). goes는 판이 카드에 싣는다(옛 판이면 timing으로)
+export const goesOf = (d, picked = null) => (picked === 'next' ? 'next' : picked === 'now' ? (d && d.goes) || 'now' : (d && d.goes) || timingOf(d));
+// 누르면 "다음 메시지와" ↔ 판에 맡김(null: 쉬면 곧, 일하면 이번 턴 뒤). 옛 판의 next 카드는 now로 바꾼다
+export const flipTiming = (d, picked = null) => (goesOf(d, picked) !== 'next' ? 'next' : d && d.goes ? null : 'now');
+// 붙잡힌 답이 언제 가나(판의 heldCards when): soon(곧) | turn(이번 턴 뒤) | next(다음 메시지와) | null(모름)
+export const WHENS = ['soon', 'turn', 'next'];
+// 붙잡힌 답 줄의 머리 글과 설명의 사전 열쇠
+export const heldLine = (when) => ({ soon: ['riding.soonLine', 'riding.soonTitle'], turn: ['riding.turnLine', 'riding.turnLineTitle'], next: ['riding.line', 'riding.lineTitle'] })[when] || ['p439.waitingN', 'riding.lineTitle'];
+// 답한 직후 토스트의 사전 열쇠(붙잡혔을 때)
+export const heldToast = (when) => ({ soon: 'riding.toastSoon', turn: 'riding.toastTurn' })[when] || 'riding.toast';
 // 붙잡은 답만 있고 지금 목록에 카드가 없는 세션(목록 맨 위에 그 줄만 보인다)
 export function heldOnly(held, cards) {
   const has = new Set((cards || []).map((d) => d.sessionId));
@@ -125,18 +134,18 @@ export function heldCardsOf(raw) {
   for (const [sid, xs] of Object.entries(raw)) {
     if (!sid || !Array.isArray(xs)) continue;
     const ok = xs.filter((x) => x && Number.isInteger(Number(x.id)) && typeof x.question === 'string')
-      .map((x) => ({ id: Number(x.id), name: x.name ? String(x.name) : null, kind: KINDS.includes(x.kind) ? x.kind : 'decide', act: HELD_ACTS.includes(x.act) ? x.act : 'answer', question: x.question, answer: x.answer == null ? null : String(x.answer), note: x.note == null ? null : String(x.note) }));
+      .map((x) => ({ id: Number(x.id), name: x.name ? String(x.name) : null, kind: KINDS.includes(x.kind) ? x.kind : 'decide', act: HELD_ACTS.includes(x.act) ? x.act : 'answer', question: x.question, answer: x.answer == null ? null : String(x.answer), note: x.note == null ? null : String(x.note), when: WHENS.includes(x.when) ? x.when : null }));
     if (ok.length) out[sid] = ok;
   }
   return out;
 }
-// 목록 위 붙잡힌 답 줄: 판의 붙잡힌 수(held)가 있는 세션마다 { sessionId, n, riding, cards }. 카드(heldCards)를 모르면(옛 판) cards는 [] — 지금 보내기만.
+// 목록 위 붙잡힌 답 줄: 판의 붙잡힌 수(held)가 있는 세션마다 { sessionId, n, riding, when, cards }. 카드(heldCards)를 모르면(옛 판) cards는 [] — 지금 보내기만.
 // 차례: 먼저 답한 세션 먼저(가장 작은 카드 번호), 카드를 모르는 세션은 끝
 export function heldGroups(held, heldCards = {}, riding = {}) {
   const hc = heldCards || {};
   const sids = new Set([...Object.keys(held || {}).filter((s) => Number(held[s]) > 0), ...Object.keys(hc)]);
   const first = (s) => (hc[s] && hc[s].length ? Math.min(...hc[s].map((x) => x.id)) : Infinity);
-  return [...sids].map((s) => ({ sessionId: s, n: Math.max(Number((held || {})[s]) || 0, (hc[s] || []).length), riding: !!(riding && riding[s]), cards: hc[s] || [] }))
+  return [...sids].map((s) => ({ sessionId: s, n: Math.max(Number((held || {})[s]) || 0, (hc[s] || []).length), riding: !!(riding && riding[s]), when: (hc[s] && hc[s][0] && hc[s][0].when) || (riding && riding[s] ? 'next' : null), cards: hc[s] || [] }))
     .filter((g) => g.n > 0).sort((a, b) => first(a.sessionId) - first(b.sessionId) || (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0));
 }
 // 붙잡힌 답 하나의 한 일 글의 사전 열쇠와 값(p429.act.*: 답함: X | 했음 | 됐다 | 안 됐다, 확인 메모는 ": 메모")

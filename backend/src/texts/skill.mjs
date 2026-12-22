@@ -75,14 +75,14 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 - When the person answers on the card, a \`[Decision] <question> → <answer>\` message arrives. If they ignore it, nothing comes (the board doesn't ask again). If you get the answer in the conversation, close the card with \`atrium ask --done <number>\`.
 - Permission, trust, model and harness prompts are not cards (the board reports them separately). Sub-workers don't leave cards; they ask their parent with \`atrium prompt\`.
 - Close cards that are no longer needed with --done as well. List open cards with \`atrium ask --list\`.
-- For a question you keep working past without waiting, \`--no-wait\` (the answer rides in front of the next message to you). To stop and wait for the answer, \`--wait\`.
+- For a question you keep working past without waiting, \`--no-wait\` (the answer comes once you go idle). To stop and wait for the answer, \`--wait\`.
 
 ## Handing things to a person (to-do list)
 
 - Write what a person needs to do in the conversation and also leave it on the board's to-do list with \`atrium todo "<one-line task>"\`. Commands for the person to run: \`--cmd "<command>"\` (repeat for several; the card gets a copy button).
 - If the person needs to confirm something, \`--check\` (when they answer done or not done, a \`[Check] <task> → done: note\` message arrives). Marking a run card as done is only recorded; if you need to know, \`--tell\` (\`[Do] <task> → done\`).
 - Deferred items: \`--later "YYYY-MM-DD HH:MM"\` (the board brings it up then) or \`--later "<condition>"\` (kept under "later" until a person pulls it out).
-- Check results and done notices ride in on the next message (to stop and wait, \`--wait\`).
+- Check results and done notices come once you go idle (to stop and wait, \`--wait\`).
 - Close with \`atrium todo --done <number>\`, list with \`atrium todo --list\`. Sub-workers hand things to their parent with \`atrium prompt\`.
 
 ## The repo's goals and milestones (lanes)
@@ -161,14 +161,14 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 - 사람이 카드에서 답하면 \`[결정] <질문> → <답>\` 글이 들어온다. 무시하면 아무것도 오지 않는다(되묻지 않는다). 대화로 답을 받으면 그 카드를 \`atrium ask --done <번호>\`로 닫는다.
 - 권한·신뢰·모델·하네스 질문은 카드가 아니다(보드가 따로 알린다). 하위 워커는 카드를 남기지 않고 부모에게 \`atrium prompt\`로 묻는다.
 - 쓸모없어진 카드도 --done으로 닫는다. 열린 카드 목록은 \`atrium ask --list\`.
-- 답을 기다리지 않고 일을 이어 갈 질문은 \`--no-wait\`(답이 너에게 다음 글이 갈 때 그 앞에 실려 온다). 답을 기다리며 멈추면 \`--wait\`.
+- 답을 기다리지 않고 일을 이어 갈 질문은 \`--no-wait\`(답은 네가 쉬면 온다). 답을 기다리며 멈추면 \`--wait\`.
 
 ## 사람에게 넘기기(할 일 목록)
 
 - 사람이 해야 할 일은 대화에 쓰고 \`atrium todo "<할 일 한 줄>"\`로 보드의 "할 일 목록"에도 남긴다. 사람이 칠 명령은 \`--cmd "<명령>"\`(여럿이면 되풀이, 카드에 복사 단추가 붙는다).
 - 사람이 확인해 줘야 하면 \`--check\`(사람이 됐다/안 됐다로 답하면 \`[확인] <할 일> → 됐다: 메모\` 글이 온다). 실행 카드의 했음은 기록만 되고, 알아야 하면 \`--tell\`(\`[실행] <할 일> → 했음\`).
 - 나중으로 미룬 일은 \`--later "YYYY-MM-DD HH:MM"\`(그때 보드가 띄운다) 또는 \`--later "<조건 글>"\`(사람이 꺼낼 때까지 "나중"에 둔다).
-- 확인 결과와 했음 알림은 다음 글에 실려 온다(기다리며 멈추면 \`--wait\`).
+- 확인 결과와 했음 알림은 네가 쉬면 온다(기다리며 멈추면 \`--wait\`).
 - 닫기 \`atrium todo --done <번호>\`, 목록 \`atrium todo --list\`. 하위 워커는 부모에게 \`atrium prompt\`로 넘긴다.
 
 ## 리포의 목표·마일스톤(레인)

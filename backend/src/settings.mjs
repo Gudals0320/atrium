@@ -63,6 +63,8 @@ export const SETTINGS = {
   perfTrace: { type: 'boolean', default: false, label: L('perfTrace') },
   // P447: 원격 기계(개발자 기능, 사람 결정 기본 끔). 켜면 설정 › 원격 기계와 새 세션 창의 기계 칸이 보이고 판이 등록된 기계에 ssh 통로를 연다(remote/manager.mjs)
   remoteMachines: { type: 'boolean', default: false, label: L('remoteMachines') },
+  // card-replies: 에이전트가 남긴 할 일 카드의 Windows 알림과 트레이 표시(창 notify.js, 트레이 tray.mjs)
+  cardNotify: { type: 'boolean', default: true, label: L('cardNotify') },
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
   usageAlerts: { type: 'boolean', default: true, label: L('usageAlerts') },
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)

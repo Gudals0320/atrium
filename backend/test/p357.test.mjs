@@ -130,7 +130,7 @@ test('P357 알림: 자동 나중에 카드는 알리지 않고, 같은 뜻으로
     const s = add('worker-lead');
     b.decisions.autoCards(s, [{ kind: 'later', question: 'dev 빌드가 나오면 iPhone으로 열어 보기', when: 'dev 빌드가 나오면' }]);
     assert.equal(got.length, 0, '자동 나중에(조건) 카드');
-    assert.equal(events(b, 'decision_quiet').at(-1).data.why, 'later');
+    assert.equal(b.store.openDecisions(s.sessionId).length, 0, 'card-replies: 자동 나중에 카드는 만들지 않는다');
     b.decisions.autoCards(s, [{ kind: 'decide', question: '이대로 배포할까요?', options: ['예', '아니오'] }]);
     assert.equal(got.length, 1, '새 결정 질문은 알린다');
     b.clock += 60000;

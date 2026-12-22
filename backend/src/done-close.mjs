@@ -26,7 +26,7 @@ const CLOSABLE = new Set(['ready', 'error', 'exited', 'sleeping']);
 // 닫을지. 순수 함수. x: facts()의 값 → { why, dueAt }. why가 null이면 닫는다
 //   off(설정 0) · no_mark(표시 없음) · keep(--keep) · not_sub(하위가 아님, 부모가 바뀌었거나 닫힘) · newer_unit(뒤에 다른 일) · open_unit · queued_unit
 //   land_wait(--review·원격 착지 대기) · landing(착지 뒤 닫기가 맡음) · human(done 뒤 사람이 글을 씀) · not_delivered(보고가 부모에게 아직)
-//   question(열린 카드·기다리는 답) · live_subs · waits_units(맡긴 일이 열림) · schedule · lane(켠 레인의 관리자) · parent_waits(부모가 atrium wait 중)
+//   question(열린 카드·붙잡아 둔 답) · card_wait(자동 카드를 정하는 중, 턴 끝의 3분 기다림 포함) · live_subs · waits_units(맡긴 일이 열림) · schedule · lane(켠 레인의 관리자) · parent_waits(부모가 atrium wait 중)
 //   closing · offline · 잠재우기의 활동(working, needs_you, draft, delivering, inner_work, background, scheduled, viewing, waking) · state · wait(아직 시간 안)
 export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   const no = (why, dueAt = null) => ({ why, dueAt });
@@ -36,7 +36,7 @@ export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   if (!x.sub) return no('not_sub');
   for (const [k, why] of [['newerUnit', 'newer_unit'], ['openUnit', 'open_unit'], ['queuedUnits', 'queued_unit'], ['landWait', 'land_wait'], ['landing', 'landing'], ['human', 'human']]) if (x[k]) return no(why);
   if (!x.deliveredAt) return no('not_delivered');
-  for (const [k, why] of [['questions', 'question'], ['liveSubs', 'live_subs'], ['unitsOut', 'waits_units'], ['schedules', 'schedule'], ['lanes', 'lane'], ['parentWaits', 'parent_waits'], ['closing', 'closing'], ['offline', 'offline']]) if (x[k]) return no(why);
+  for (const [k, why] of [['questions', 'question'], ['cardWait', 'card_wait'], ['liveSubs', 'live_subs'], ['unitsOut', 'waits_units'], ['schedules', 'schedule'], ['lanes', 'lane'], ['parentWaits', 'parent_waits'], ['closing', 'closing'], ['offline', 'offline']]) if (x[k]) return no(why);
   const act = sessionActivity({ ...x, childBusy: false, parentBusy: false }, { mode: 'auto' });
   if (act) return no(act);
   if (!x.sleeping && !CLOSABLE.has(x.state)) return no('state');
@@ -109,7 +109,8 @@ export class DoneCloser {
       landing: !!(lander && ((lander.pendingClose && lander.pendingClose.has(sid)) || (lander.closing && lander.closing.has(sid)))),
       human: !!mk.human || got.human, lastDeliveryAt: got.at,
       deliveredAt: this.deliveredAt(tr, mk),
-      questions: st.openDecisions(sid).length + st.heldAnswers(sid).length,
+      questions: st.openDecisions(sid).length + st.heldAnswers(sid).length, // 붙잡아 둔 답은 보내는 때(지금·쉬면·다음 메시지와 = hold)와 상관없이 센다
+      cardWait: !!(b.decisions && b.decisions.settling && b.decisions.settling(sid)),
       liveSubs: [...b.sessions.keys()].some((id) => id !== sid && parentOf(id) === sid),
       unitsOut: st.openUnitsFromCount(sid),
       schedules: !!eng && [...eng.rows.values()].some((r) => (r.status === 'active' || r.status === 'paused') && (r.target === sid || (r.by && r.by.sessionId === sid))),
