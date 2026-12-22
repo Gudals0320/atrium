@@ -139,7 +139,7 @@ function sleepBoard({ cwd, home, parent = true }) {
   queue.enqueue = (sid, text) => { const d = { deliveryId: 'd' + sent.length, sessionId: sid, text }; sent.push(d); return d; };
   const b = {
     cfg: { claudeProjects: tmp(), killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: () => {},
-    hooked: () => true, relay: { stats: () => [] }, features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30 }) } },
+    hooked: () => true, relay: { stats: () => [] }, features: { settings: { get: () => ({ sleepAfterMin: 30 }) } },
     requireTerminal: () => {}, resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: () => {}, withNewPane: async (create, register) => { const r = await create(); await register(r); return r; },
     launchOf: (s) => ({ sessionId: s.sessionId, settingsPath: s.settingsPath, permissionMode: 'manual', model: 'haiku', effort: null }),

@@ -96,7 +96,7 @@ async function run() {
   check('A 기록: 결과가 바뀔 때만(exit:1 한 번, ok 한 번)', (ev.history || []).filter((h) => h.kind === 'checked').length === 2, (ev.history || []).map((h) => h.kind + ':' + (h.key || '')));
 }
 
-const panelBox = async (page) => { const b = await (await page.$('.mt-loops-panel')).boundingBox(); return { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: Math.min(940, b.height + 16) }; };
+const panelBox = async (page) => { const b = await (await page.$('.mt-scheds-panel')).boundingBox(); return { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: Math.min(940, b.height + 16) }; };
 async function pc() {
   for (const lang of ['ko', 'en']) {
     call('settings.set', { key: 'language', value: lang });
@@ -110,7 +110,7 @@ async function pc() {
       const badge = await page.$eval('.mt-node[data-name="w1"] [data-role=sched-badge]', (b) => ({ icon: b.dataset.icon, t: b.textContent, tip: b.title, svg: !!b.querySelector('svg') })).catch(() => null);
       check('[' + lang + '] 노드 배지: 눈 아이콘(가장 이른 것이 조건 예약), 풍선 "다음 확인"', badge && badge.icon === 'eye' && badge.svg && (lang === 'ko' ? /다음 확인/ : /next check/).test(badge.tip), badge);
       await shot(page, lang + '-1-board');
-      await page.click('[data-action=loops-open]');
+      await page.click('[data-action=scheds-open]');
       await page.waitForSelector('[data-role=rp-panel]');
       await sleep(500);
       const rows = await page.$$eval('[data-role=rp-panel] [data-role=rp-row]', (rs) => rs.map((r) => ({ icon: r.querySelector('[data-role=rp-icon]').dataset.icon, title: r.querySelector('[data-role=rp-title]').textContent, status: r.querySelector('[data-role=rp-status]').textContent })));

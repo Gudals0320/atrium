@@ -19,11 +19,11 @@ const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src')
 const read = (f) => fs.readFileSync(path.join(SRC, f), 'utf8').replace(/\r\n/g, '\n');
 const MIN = 60000;
 const CID = '1234ba2a-46e8-4c8b-b88a-840f7004f03b';
-const X = (x = {}) => ({ name: 'r', kind: 'agy', hooked: false, harness: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, offline: false, remoteUnknown: false, ...x });
+const X = (x = {}) => ({ name: 'r', kind: 'agy', hooked: false, harness: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, offline: false, remoteUnknown: false, ...x });
 
 test('P455 판정: 원격 세션은 이 PC 세션과 같은 막는 까닭으로만 깨어 있다. 새 까닭 둘은 일이 아니라 대상에서만 빠진다', () => {
   const local = X({ name: 'l', kind: 'codex' });
-  for (const [patch, why] of [[{ state: 'working' }, 'working'], [{ state: 'waiting' }, 'needs_you'], [{ draft: true }, 'draft'], [{ delivering: 1 }, 'delivering'], [{ loops: 1 }, 'loop'], [{ bg: true }, 'background'], [{ sched: true }, 'scheduled'], [{ childBusy: true }, 'child_busy'], [{ parentBusy: true }, 'parent_busy'], [{ viewed: true }, 'viewing']]) {
+  for (const [patch, why] of [[{ state: 'working' }, 'working'], [{ state: 'waiting' }, 'needs_you'], [{ draft: true }, 'draft'], [{ delivering: 1 }, 'delivering'], [{ bg: true }, 'background'], [{ sched: true }, 'scheduled'], [{ childBusy: true }, 'child_busy'], [{ parentBusy: true }, 'parent_busy'], [{ viewed: true }, 'viewing']]) {
     assert.equal(sessionActivity(X({ machine: 'box', ...patch })), why, `원격 ${why}`);
     assert.equal(sessionActivity({ ...local, ...patch }), why, `이 PC ${why}`);
   }
@@ -109,7 +109,7 @@ function board({ sessMin = 0 } = {}) {
   const b = {
     cfg: { claudeProjects: os.tmpdir(), killWaitMs: 1000 }, sessions, store, queue, killing: new Set(), log: () => {}, machines,
     hooked: () => false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => settings } },
+    features: { settings: { get: () => settings } },
     requireTerminal: () => {}, boardLang: () => 'en',
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     resolveWorkspace: async (ref) => ({ key: ref }),

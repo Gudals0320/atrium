@@ -111,7 +111,6 @@ async function openMission(pg) {
 }
 
 async function pc() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0]; const left = Math.min(...screen.getAllDisplays().map((d) => d.bounds.x)); const b = w.getBounds(); w.setPosition(left - b.width - 200, 40); }).catch(() => {});

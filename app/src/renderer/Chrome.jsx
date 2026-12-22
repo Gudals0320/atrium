@@ -3,7 +3,7 @@
 //   찾기는 위 막대에 칸이 없고 Ctrl+F로만 떠 있는 창을 연다(P214). 워크스페이스 탭 줄은 없앴다(사이드바에서 고른다)
 // - 위 오른쪽(P294): 상태. 연결(점), 다른 기기, 메모리, 사용량, 바뀐 것, 설정
 // - 왼쪽 레일: 선택, 새 세션(레일에 고정한 런처, P33), 메모, 칸반, 그룹, 손으로 잇기, 전체 보기, 작업 중만 또렷하게(P85)
-// - 오른쪽 레일: 사이드바(리포), 미션 맵, 루프, 보관함, 설정
+// - 오른쪽 레일: 사이드바(리포), 미션 맵, 반복·예약, 보관함, 설정
 // - 아래: 빠른 동작 칩 줄, 줌 알약(− n% +, 누르면 전체 보기). 명령 입력은 CommandBar.jsx
 // 새 기능은 없다. 모든 단추는 이미 있던 동작을 부른다.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -19,7 +19,7 @@ import { isWeb } from './web.js';
 import { createItem } from './Memo.jsx';
 import { arrangeBoard, BOARD_ARRANGED } from './Regions.jsx'; // P31: 칩의 정리는 판 전체
 import { toggleSidebar, openArchiveBox, useSide } from './Sidebar.jsx';
-import { RepeatPanel } from './Schedules.jsx'; // P397·P407: 루프 + 예약 한 목록
+import { RepeatPanel } from './Schedules.jsx'; // P397·P407: 판 예약 목록
 import { useDialog } from './dialog.js'; // P52
 import { useInbox } from './InboxBar.jsx';
 import { DecisionPill, usePcCard, JumpCardPc } from './Decisions.jsx'; // P284: 결정 카드
@@ -393,7 +393,7 @@ export function LeftRail({ linking, setLinking }) {
   );
 }
 
-export function RightRail({ loopsOpen, setLoopsOpen }) {
+export function RightRail({ schedsOpen, setSchedsOpen }) {
   const t = useT();
   const sideOpen = useSide((st) => st.open);
   const mission = useStore((st) => st.missionOpen);
@@ -401,7 +401,7 @@ export function RightRail({ loopsOpen, setLoopsOpen }) {
     <div className="mt-rail right" data-role="rail-right">
       <Tool icon="folder" on={sideOpen} label={t('rail.sidebar')} action="sidebar-rail" onClick={toggleSidebar} />
       <Tool icon="flower" on={mission} label={t('rail.mission')} action="mission-rail" onClick={() => setMissionOpen(!mission)} />
-      <Tool icon="repeat" on={loopsOpen} label={t('rail.loops')} action="loops-open" onClick={() => setLoopsOpen(!loopsOpen)} />
+      <Tool icon="repeat" on={schedsOpen} label={t('rail.scheds')} action="scheds-open" onClick={() => setSchedsOpen(!schedsOpen)} />
       <Sep />
       <Tool icon="archive" label={t('rail.archive')} action="archive-open" onClick={openArchiveBox} />
       <Sep />
@@ -410,11 +410,11 @@ export function RightRail({ loopsOpen, setLoopsOpen }) {
   );
 }
 
-// 오른쪽 레일의 루프 목록(모든 루프). 만들기는 노드 ⋯ 메뉴에서 한다
-export function LoopsPanel({ onClose }) {
+// 오른쪽 레일의 예약 목록(판 전체). 만들기는 노드 ⋯ 메뉴에서 한다
+export function SchedsPanel({ onClose }) {
   const box = useDialog(onClose, { modal: false }); // P52: 떠 있는 창. Esc로 닫는다
-  // P407: 루프와 판 예약을 한 목록(RepeatPanel: 리포 → 세션 묶음, 거르기 칩, 펼치는 상세)
-  return <div ref={box} className="mt-loops-panel"><RepeatPanel onClose={onClose} /></div>;
+  // P407: 판 예약 목록(RepeatPanel: 리포 → 세션 묶음, 거르기 칩, 펼치는 상세)
+  return <div ref={box} className="mt-scheds-panel"><RepeatPanel onClose={onClose} /></div>;
 }
 
 // ---------- 아래 ----------

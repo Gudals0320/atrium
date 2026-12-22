@@ -1,8 +1,8 @@
 // P407: 반복·예약 패널(레일 "반복·예약", 노드 배지 목록, 휴대폰 세션 화면)의 순수 함수(React 없음, 단위 시험 app/test/p407-lib.test.mjs).
-// - 한 목록: 루프(I5, store loops)와 판 예약(I8, store schedules)을 같은 꼴의 항목 { key, type: loop | sched, repeat, at, sessionId, wsKey, title, problem, … }으로 만든다
-// - 거르기: all | repeat(되풀이 예약 + 루프) | once(한 번짜리 예약) | problem. 묶음: 리포(판의 워크스페이스 순서) → 세션(가장 이른 때 순) → 항목(때 순, 때 없는 것은 뒤)
+// - 한 목록: 판 예약(I8, store schedules)을 항목 { key, type: sched, repeat, at, sessionId, wsKey, title, problem, … }으로 만든다
+// - 거르기: all | repeat(되풀이 예약) | once(한 번짜리 예약) | problem. 묶음: 리포(판의 워크스페이스 순서) → 세션(가장 이른 때 순) → 항목(때 순, 때 없는 것은 뒤)
 // - "곧" = 남은 때 10분 안(SOON_MS, 엔진 graceMs와 같다). "문제" = 실패(끝난 뒤 24시간·치우기 전까지), 늦음(때가 10분 넘게 지났는데 안 보냄·묻는 카드),
-//   24시간 안에 늦게 보낸 것, 세션이 닫혀 멈춘 루프. 끝난 줄을 남기는 기준(panelKeep)은 백엔드 schedules.mjs panelKeep과 같다
+//   24시간 안에 늦게 보낸 것. 끝난 줄을 남기는 기준(panelKeep)은 백엔드 schedules.mjs panelKeep과 같다
 // - 시각 글(whenText): 오늘 "11:30", 내일 "내일 07:40", 어제 "어제 14:30", 그 밖 "12/7(일) 11:00"(사전 rp.*). 남은 때는 lib/schedules.js schedInText
 import { schedInText, durWords } from './schedules.js';
 
@@ -63,9 +63,6 @@ export function schedState(v, now) {
   if (v.status === 'done') return { tone: null, key: 'done', problem: false };
   return { tone: null, key: null, problem: false };
 }
-export const loopProblem = (l) => !!l && l.status === 'stopped' && l.stopReason === 'session_closed';
-
-export const loopSession = (l) => (l.target && l.target.kind === 'session' ? l.target.id : ((l.targets || [])[0] || {}).sessionId || null);
 
 // 항목 만들기. sessions: Map(sessionId → 요약), 이름·리포를 거기서
 // P433: 조건 예약(v.watch)은 한 번 보낸다(repeat false, 거르기 "한 번"), watch true(아이콘 눈)
@@ -78,20 +75,9 @@ export function schedItem(v, now, sessions = new Map()) {
     state: st, problem: st.problem, ended: !(v.status === 'active' || v.status === 'paused'),
   };
 }
-export function loopItem(l, now, sessions = new Map()) {
-  const sid = loopSession(l);
-  const s = sid ? sessions.get(sid) : null;
-  const at = l.status === 'active' && l.trigger && l.trigger.type === 'interval' ? l.nextAt ?? null : null;
-  return {
-    key: 'l' + l.loopId, type: 'loop', id: l.loopId, l, repeat: true, at, sessionId: sid, name: (s && s.name) || l.targetName || '?', wsKey: (s && s.workspaceKey) || l.workspaceKey || null,
-    title: titleOf(l.prompt), problem: loopProblem(l), ended: l.status === 'done' || l.status === 'stopped',
-    state: { tone: l.status === 'paused' ? 'paused' : loopProblem(l) ? 'fail' : null, key: l.status },
-  };
-}
-export function buildItems({ loops = [], schedules = [], sessions = new Map(), now = Date.now(), hiddenLoops = new Set() } = {}) {
+export function buildItems({ schedules = [], sessions = new Map(), now = Date.now() } = {}) {
   const out = [];
   for (const v of schedules) if (panelKeep(v, now)) out.push(schedItem(v, now, sessions));
-  for (const l of loops) if (!hiddenLoops.has(l.loopId)) out.push(loopItem(l, now, sessions));
   // 닫힌 세션은 판 요약에 없어 리포·이름을 모를 수 있다. 같은 세션의 다른 줄(예약은 리포를 저장한다)에서 채운다
   const known = new Map();
   for (const it of out) if (it.sessionId && it.wsKey && !known.has(it.sessionId)) known.set(it.sessionId, it);
@@ -132,30 +118,20 @@ export function groupItems(items, wsOrder = []) {
 }
 
 // 둘째 줄(종류·상태) 조각들. 예: ["반복 30분마다", "3번 남음"], ["한 번", "곧"], ["실패: 세션 닫힘"]
-export function statusParts(it, now, t, { loopTrigger = null } = {}) {
+export function statusParts(it, now, t) {
   const parts = [];
-  if (it.type === 'sched') {
-    const v = it.v, st = it.state;
-    if (st.key === 'failed') return [t('rp.failed', { why: t(`rp.why.${['target_closed', 'not_agent', 'delivery_failed', 'delivery_cancelled'].includes(v.reason) ? v.reason : 'other'}`, { reason: v.reason || '?' }) })];
-    if (v.watch) return watchParts(v, now, t, st);
-    parts.push(v.everyMs ? t('rp.kindEvery', { d: durWords(v.everyMs, t) }) : v.cron ? t('rp.kindCron') : t('rp.kindOnce'));
-    if (v.times && v.status !== 'done') parts.push(t('rp.left', { n: Math.max(0, v.times - (v.turns || 0)) }));
-    if (st.key === 'paused') parts.push(t('rp.paused'));
-    else if (st.key === 'soon') parts.push(t('rp.soon'));
-    else if (st.key === 'asking') parts.push(t('rp.asking'));
-    else if (st.key === 'overdue') parts.push(t('rp.overdue'));
-    else if (st.key === 'lateSent') parts.push(t('rp.lateSent', { at: whenText(st.at, now, t) }));
-    const by = v.by || {};
-    if (by.kind === 'agent' && by.sessionId && by.sessionId !== v.target && v.source !== 'carried') parts.push(t('rp.by', { name: by.name || '?' }));
-    return parts;
-  }
-  const l = it.l;
-  parts.push(t('rp.kindLoop'));
-  if (loopTrigger) parts.push(loopTrigger);
-  if (l.stop && l.stop.maxRuns && (l.status === 'active' || l.status === 'paused')) parts.push(t('rp.left', { n: Math.max(0, l.stop.maxRuns - (l.runs || 0)) }));
-  if (l.status === 'paused') parts.push(t('rp.paused'));
-  else if (loopProblem(l)) parts.push(t('rp.loopClosed'));
-  else if (l.status === 'done' || l.status === 'stopped') parts.push(t('rp.loopDone'));
+  const v = it.v, st = it.state;
+  if (st.key === 'failed') return [t('rp.failed', { why: t(`rp.why.${['target_closed', 'not_agent', 'delivery_failed', 'delivery_cancelled'].includes(v.reason) ? v.reason : 'other'}`, { reason: v.reason || '?' }) })];
+  if (v.watch) return watchParts(v, now, t, st);
+  parts.push(v.everyMs ? t('rp.kindEvery', { d: durWords(v.everyMs, t) }) : v.cron ? t('rp.kindCron') : t('rp.kindOnce'));
+  if (v.times && v.status !== 'done') parts.push(t('rp.left', { n: Math.max(0, v.times - (v.turns || 0)) }));
+  if (st.key === 'paused') parts.push(t('rp.paused'));
+  else if (st.key === 'soon') parts.push(t('rp.soon'));
+  else if (st.key === 'asking') parts.push(t('rp.asking'));
+  else if (st.key === 'overdue') parts.push(t('rp.overdue'));
+  else if (st.key === 'lateSent') parts.push(t('rp.lateSent', { at: whenText(st.at, now, t) }));
+  const by = v.by || {};
+  if (by.kind === 'agent' && by.sessionId && by.sessionId !== v.target && v.source !== 'carried') parts.push(t('rp.by', { name: by.name || '?' }));
   return parts;
 }
 // P433 조건 예약 둘째 줄: "조건 · 1분마다 확인", 마지막 확인 결과(또는 확인 중·아직 확인 전), 멈춤·끝, 건 쪽
@@ -176,19 +152,12 @@ export function watchParts(v, now, t, st = schedState(v, now)) {
   if (by.kind === 'agent' && by.sessionId && by.sessionId !== v.target) parts.push(t('rp.by', { name: by.name || '?' }));
   return parts;
 }
-// 첫 줄 시각 자리: 예약은 다음 때(끝난 것은 끝난 때), 루프는 다음 차례 또는 "쉴 때"·"글이 보이면"
+// 첫 줄 시각 자리: 다음 때(끝난 것은 끝난 때)
 export function whenOf(it, now, t) {
-  if (it.type === 'sched') {
-    if (it.v.ask && it.v.ask.dueAt) return { at: whenText(it.v.ask.dueAt, now, t), in: '' }; // 묻는 중: 원래 때
-    if (it.at != null) return { at: whenText(it.at, now, t), in: it.v.status === 'active' ? schedInText(it.at - now, t) : '' };
-    const end = it.state.key === 'lateSent' ? it.state.at : it.v.endedAt || it.v.lastFiredAt;
-    return { at: end ? whenText(end, now, t) : '', in: '' };
-  }
-  const l = it.l;
-  if (it.at != null) return { at: whenText(it.at, now, t), in: schedInText(it.at - now, t) };
-  if (l.status === 'active' && l.trigger && l.trigger.type === 'idle') return { at: t('rp.onIdle'), in: '' };
-  if (l.status === 'active' && l.trigger && l.trigger.type === 'text') return { at: t('rp.onText'), in: '' };
-  return { at: '', in: '' };
+  if (it.v.ask && it.v.ask.dueAt) return { at: whenText(it.v.ask.dueAt, now, t), in: '' }; // 묻는 중: 원래 때
+  if (it.at != null) return { at: whenText(it.at, now, t), in: it.v.status === 'active' ? schedInText(it.at - now, t) : '' };
+  const end = it.state.key === 'lateSent' ? it.state.at : it.v.endedAt || it.v.lastFiredAt;
+  return { at: end ? whenText(end, now, t) : '', in: '' };
 }
 
 // 노드 배지·맵 카드·휴대폰 줄: sched { n, nextAt, repeat } → { repeat, text }

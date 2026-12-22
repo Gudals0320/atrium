@@ -66,6 +66,6 @@ test('세션 맵(PC)은 움직이는 동안 data-moving을 달고 160ms 뒤 뗀�
 });
 
 test('빛 고리가 다시 보이면 박자를 맞추는 고리(onLightStart)는 빛 층에 그대로 있다', () => {
-  const m = fs.readFileSync(path.join(SRC, 'Mission.jsx'), 'utf8') + fs.readFileSync(path.join(SRC, 'MapCard.jsx'), 'utf8'); /* P356: 카드는 MapCard.jsx로 옮겼다 */
+  const m = fs.readFileSync(path.join(SRC, 'MapCard.jsx'), 'utf8');
   assert.match(m, /className="mt-mm-light"[^>]*onAnimationStart=\{onLightStart\}/);
 });

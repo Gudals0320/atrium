@@ -1,5 +1,5 @@
-// P6b 단위 시험: 출력 보기, Thread, 메모, 칸반, 루프(조건 판정, 시계 흉내로 이어 가기), 미션 맵, 설정, 저장소 표 더하기.
-// herdr와 claude 없이 돈다. 루프는 시계를 흉내 낸다(LoopEngine의 now, tick(now))
+// P6b 단위 시험: 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정, 저장소 표 더하기.
+// herdr와 claude 없이 돈다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +13,6 @@ import { isLongAnswer, turnsFromMessages, turnsFromScreenEvents, pickTurn, safeN
 import { ThreadLog, resultPhase, itemPhase, reportOf, turnAnswers, REPORT_CHARS } from '../src/thread.mjs';
 import { Memos, placeRight, MEMO } from '../src/memos.mjs';
 import { applyKanbanOp, newColumns, Kanbans, DEFAULT_COLUMNS } from '../src/kanban.mjs';
-import { parseDuration, normalizeTrigger, normalizeStop, decideTarget, stopReason, goalReached, describeLoop, LoopEngine, LOOP } from '../src/loops.mjs';
 import { missionGraph, categoryOf } from '../src/mission.mjs';
 import { Settings, normalizePatch } from '../src/settings.mjs';
 import { attachFeatures } from '../src/features.mjs';
@@ -267,214 +266,7 @@ test('I4: 칸반 노드 — 체크리스트(열 하나), 세션 잇기와 이은
   assert.equal(k.linkedTo('S1').length, 0, '이은 카드를 지웠다');
 });
 
-// ---------- I5 루프 ----------
-test('I5: 시간 글과 조건 풀기. 주기는 1분~24시간', () => {
-  assert.equal(parseDuration('90s'), 90000);
-  assert.equal(parseDuration('1m'), 60000);
-  assert.equal(parseDuration('1.5h'), 5400000);
-  assert.equal(parseDuration(1234), 1234);
-  assert.equal(parseDuration('soon'), null);
-  assert.deepEqual(normalizeTrigger({ type: 'interval', every: '1m' }), { type: 'interval', everyMs: 60000, immediate: true });
-  assert.throws(() => normalizeTrigger({ type: 'interval', every: '59s' }), /1분~24시간/);
-  assert.throws(() => normalizeTrigger({ type: 'interval', every: '25h' }), /1분~24시간/);
-  assert.deepEqual(normalizeTrigger({ type: 'idle' }), { type: 'idle' });
-  assert.deepEqual(normalizeTrigger({ type: 'text', text: 'DONE' }), { type: 'text', text: 'DONE', source: 'answer', immediate: false });
-  assert.throws(() => normalizeTrigger({ type: 'text', text: '' }), /검색할 문구/);
-  assert.throws(() => normalizeTrigger({ type: 'text', text: 'x', source: 'log' }), /source/);
-  assert.throws(() => normalizeTrigger(null), /trigger/);
-  assert.deepEqual(normalizeStop({ maxRuns: 3, maxMs: '10m', untilText: 'GOAL' }), { maxRuns: 3, maxMs: 600000, untilText: 'GOAL' });
-  assert.deepEqual(normalizeStop({}), {});
-  assert.throws(() => normalizeStop({ maxRuns: 0 }), /maxRuns/);
-  assert.match(describeLoop({ targetLabel: '@s1', prompt: '테스트 돌려', trigger: normalizeTrigger({ type: 'interval', every: '1m' }), stop: { maxRuns: 2 } }), /1분마다.*2회 전송 후.*토큰/);
-});
-
-test('I5: 차례 판정 — 주기, 쉴 때, 글. 내 차례·셸·시작 중은 건너뛰고, 앞 전달이 남았으면 기다린다', () => {
-  const iv = { trigger: { type: 'interval', everyMs: 60000 } };
-  const t = (o) => ({ sessionId: 'S', kind: 'claude', state: 'ready', turnEndedAt: 100, lastAnswer: null, lastAnswerAt: null, screenHas: null, delivery: null, ...o });
-  assert.equal(decideTarget(iv, {}, t(), 0).action, 'none', '때가 안 됨');
-  assert.equal(decideTarget(iv, {}, t(), 0, { due: true }).action, 'fire');
-  assert.equal(decideTarget(iv, {}, t({ state: 'working' }), 0, { due: true }).action, 'fire', '일하는 중이면 대기열이 기다린다');
-  assert.deepEqual(decideTarget(iv, {}, t({ state: 'waiting' }), 0, { due: true }).reason, 'needs_you');
-  assert.deepEqual(decideTarget(iv, {}, t({ state: 'trust_wait' }), 0, { due: true }).reason, 'needs_you');
-  assert.deepEqual(decideTarget(iv, {}, t({ delivery: { status: 'queued' } }), 0, { due: true }).reason, 'busy');
-  assert.deepEqual(decideTarget(iv, {}, t({ kind: 'shell' }), 0, { due: true }).reason, 'shell');
-  assert.deepEqual(decideTarget(iv, {}, t({ state: 'starting' }), 0, { due: true }).reason, 'not_ready');
-
-  const idle = { trigger: { type: 'idle' } };
-  assert.equal(decideTarget(idle, {}, t(), 10000).action, 'fire', '처음엔 지금 쉬고 있으면 보낸다');
-  assert.equal(decideTarget(idle, { firedTurnEnd: 100, lastRunAt: 1 }, t(), 10000).action, 'none', '보낸 뒤 새 턴이 끝나지 않았다');
-  assert.equal(decideTarget(idle, { firedTurnEnd: 100, lastRunAt: 1 }, t({ turnEndedAt: 200 }), 10000).action, 'fire', '새 턴이 끝났다');
-  assert.equal(decideTarget(idle, { firedTurnEnd: 100, lastRunAt: 9000 }, t({ turnEndedAt: 200 }), 10000).reason, 'gap', '너무 잦으면 기다린다');
-  assert.equal(decideTarget(idle, {}, t({ state: 'waiting' }), 10000).action, 'none');
-  assert.equal(decideTarget(idle, {}, t({ delivery: { status: 'sent' } }), 10000).action, 'wait');
-
-  const tx = { trigger: { type: 'text', text: 'NEXT', source: 'answer' } };
-  const d1 = decideTarget(tx, { answerAtSeen: 50 }, t({ lastAnswer: '... NEXT', lastAnswerAt: 60 }), 10000);
-  assert.equal(d1.action, 'fire'); assert.equal(d1.seen.answerAtSeen, 60);
-  assert.equal(decideTarget(tx, { answerAtSeen: 60 }, t({ lastAnswer: '... NEXT', lastAnswerAt: 60 }), 10000).action, 'none', '같은 답은 한 번만');
-  assert.equal(decideTarget(tx, { answerAtSeen: 50 }, t({ lastAnswer: 'nope', lastAnswerAt: 60 }), 10000).action, 'none');
-  assert.equal(decideTarget(tx, { answerAtSeen: 50 }, t({ state: 'waiting', lastAnswer: 'NEXT', lastAnswerAt: 60 }), 10000).reason, 'needs_you');
-  const sc = { trigger: { type: 'text', text: 'NEXT', source: 'screen' } };
-  assert.equal(decideTarget(sc, { screenSeen: false }, t({ screenHas: true }), 10000).action, 'fire', '화면에 새로 나타남');
-  assert.equal(decideTarget(sc, { screenSeen: true }, t({ screenHas: true }), 10000).action, 'none', '이미 있던 글');
-  assert.equal(decideTarget(sc, { screenSeen: true }, t({ screenHas: false }), 10000).seen.screenSeen, false);
-
-  assert.equal(stopReason({ stop: { maxRuns: 2 }, runs: 2, elapsedMs: 0 }), 'max_runs');
-  assert.equal(stopReason({ stop: { maxMs: 1000 }, runs: 0, elapsedMs: 1000 }), 'max_time');
-  assert.equal(stopReason({ stop: {}, runs: 99, elapsedMs: 9e9 }), null);
-  assert.equal(goalReached({ stop: { untilText: 'GOAL' }, lastRunAt: 10 }, { lastAnswer: 'GOAL!', lastAnswerAt: 11 }), true);
-  assert.equal(goalReached({ stop: { untilText: 'GOAL' }, lastRunAt: 10 }, { lastAnswer: 'GOAL!', lastAnswerAt: 9 }), false, '루프가 보내기 전의 답');
-});
-
-// 루프 엔진 시험대: 시계, 세션 상태, 대기열을 흉내 낸다
-function loopRig({ store = newStore(), clock = { t: 1_000_000 }, sessions = {} } = {}) {
-  const deliveries = new Map();
-  const sent = [];
-  const threads = [];
-  let n = 0;
-  const ctx = {
-    store, now: () => clock.t, broadcast: () => {}, log: () => {},
-    targetsOf: (l) => {
-      const toT = (s) => { const per = (l.per || {})[s.sessionId] || {}; return { ...s, delivery: per.deliveryId ? deliveries.get(per.deliveryId) || null : null, screenHas: s.screenHas ?? null }; };
-      return l.target.kind === 'session' && sessions[l.target.id] ? [toT(sessions[l.target.id])] : null;
-    },
-    enqueue: (sessionId, text) => { const d = { deliveryId: `d${++n}`, sessionId, text, status: 'queued', reason: null }; deliveries.set(d.deliveryId, d); sent.push(d); return d; },
-    deliveryOf: (id) => deliveries.get(id) || null,
-    cancel: (id) => { const d = deliveries.get(id); d.status = 'cancelled'; },
-    readScreen: async () => '',
-    thread: (x) => threads.push(x),
-  };
-  const engine = new LoopEngine(ctx);
-  engine.start({ timers: false });
-  return { engine, ctx, clock, sessions, deliveries, sent, threads, store };
-}
-const sess = (id, o = {}) => ({ sessionId: id, name: id.toLowerCase(), kind: 'claude', state: 'ready', turnEndedAt: 1, lastAnswer: null, lastAnswerAt: null, ...o });
-const finishDelivery = (rig) => { for (const d of rig.deliveries.values()) if (d.status === 'queued') d.status = 'confirmed'; };
-
-test('I5: 주기 루프 — 지금 한 번, 1분마다, 내 차례는 건너뛰고, 횟수에 닿으면 끝난다. 보낸 지시는 Thread에 남는다', () => {
-  const rig = loopRig({ sessions: { A: sess('A') } });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 3 } });
-  rig.engine.tick();
-  assert.equal(rig.sent.length, 1, '만들자마자 한 번');
-  assert.equal(rig.threads[0].loopId, v.loopId);
-  finishDelivery(rig);
-  rig.clock.t += 30_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 1, '30초 뒤에는 아직');
-  rig.clock.t += 30_000; rig.sessions.A.state = 'waiting'; rig.engine.tick();
-  assert.equal(rig.sent.length, 1, '내 차례라 건너뜀');
-  let l = rig.store.getLoop(v.loopId);
-  assert.equal(l.skips, 1);
-  assert.match(l.history.at(-1).reason, /needs_you/);
-  rig.sessions.A.state = 'ready';
-  rig.clock.t += 60_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 2);
-  // 앞 전달이 아직 대기열에 있으면(working 중) 쌓지 않고 건너뛴다
-  rig.clock.t += 60_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 2);
-  assert.match(rig.store.getLoop(v.loopId).history.at(-1).reason, /busy/);
-  finishDelivery(rig);
-  rig.clock.t += 60_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 3);
-  l = rig.store.getLoop(v.loopId);
-  assert.deepEqual([l.status, l.stopReason, l.runs], ['done', 'max_runs', 3]);
-  assert.equal(rig.deliveries.get('d3').status, 'queued', '횟수로 끝나도 마지막 전달은 간다');
-  rig.clock.t += 600_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 3, '끝난 루프는 보내지 않는다');
-});
-
-test('I5: 대기열에서 내 차례를 만나 기다리는 루프 전달은 취소하고 건너뛴 것으로 센다', () => {
-  const rig = loopRig({ sessions: { A: sess('A', { state: 'working' }) } });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'go', trigger: { type: 'interval', every: '5m' }, stop: {} });
-  rig.engine.tick();
-  assert.equal(rig.sent.length, 1);
-  rig.deliveries.get('d1').reason = 'waiting';
-  rig.clock.t += 1000; rig.engine.tick();
-  assert.equal(rig.deliveries.get('d1').status, 'cancelled');
-  assert.equal(rig.store.getLoop(v.loopId).skips, 1);
-});
-
-test('I5: 쉴 때 루프 — ready가 될 때마다 보내고, 답에 목표 글이 나오면 끝난다', () => {
-  const rig = loopRig({ sessions: { A: sess('A', { turnEndedAt: 1000 }) } });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'continue', trigger: { type: 'idle' }, stop: { untilText: 'ALL DONE' } });
-  rig.engine.tick();
-  assert.equal(rig.sent.length, 1);
-  finishDelivery(rig);
-  rig.clock.t += 10_000; rig.engine.tick();
-  assert.equal(rig.sent.length, 1, '새 턴이 끝나지 않았다');
-  Object.assign(rig.sessions.A, { state: 'working', turnEndedAt: null });
-  rig.clock.t += 10_000; rig.engine.tick();
-  Object.assign(rig.sessions.A, { state: 'ready', turnEndedAt: rig.clock.t, lastAnswer: 'step 2', lastAnswerAt: rig.clock.t });
-  rig.clock.t += 1000; rig.engine.tick();
-  assert.equal(rig.sent.length, 2, '턴이 끝나 쉬자 다시 보냄');
-  finishDelivery(rig);
-  Object.assign(rig.sessions.A, { state: 'ready', turnEndedAt: rig.clock.t + 5000, lastAnswer: 'ALL DONE here', lastAnswerAt: rig.clock.t + 5000 });
-  rig.clock.t += 6000; rig.engine.tick();
-  const l = rig.store.getLoop(v.loopId);
-  assert.deepEqual([l.status, l.stopReason, rig.sent.length], ['done', 'goal_text', 2]);
-});
-
-test('I5: 글 루프 — 만든 뒤에 새로 나온 답에 글이 있을 때 보낸다. 시간 멈춤 조건', () => {
-  const rig = loopRig({ sessions: { A: sess('A', { lastAnswer: 'NEXT 이미 있던 답', lastAnswerAt: 500 }) } });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'more', trigger: { type: 'text', text: 'NEXT' }, stop: { maxMs: '2m' } });
-  rig.engine.tick();
-  assert.equal(rig.sent.length, 0, '만들기 전의 답은 보지 않는다');
-  Object.assign(rig.sessions.A, { lastAnswer: 'ok NEXT please', lastAnswerAt: rig.clock.t + 1 });
-  rig.clock.t += 1000; rig.engine.tick();
-  assert.equal(rig.sent.length, 1);
-  finishDelivery(rig);
-  rig.clock.t += 120_000; rig.engine.tick();
-  const l = rig.store.getLoop(v.loopId);
-  assert.deepEqual([l.status, l.stopReason], ['done', 'max_time']);
-});
-
-test('I5: 멈춤과 이어 가기 — 사람이 멈추면 대기열의 루프 전달을 취소하고, 이어 가면 남은 시간부터', () => {
-  const rig = loopRig({ sessions: { A: sess('A', { state: 'working' }) } });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'x', trigger: { type: 'interval', every: '10m' }, stop: { maxMs: '1h' } });
-  rig.engine.tick();
-  rig.clock.t += 4 * 60_000; rig.engine.tick();
-  rig.engine.pause(v.loopId);
-  assert.equal(rig.deliveries.get('d1').status, 'cancelled');
-  const elapsed = rig.store.getLoop(v.loopId).elapsedMs;
-  rig.clock.t += 60 * 60_000; rig.engine.tick();
-  assert.equal(rig.store.getLoop(v.loopId).elapsedMs, elapsed, '멈춘 동안은 시간을 세지 않는다');
-  assert.throws(() => rig.engine.pause(v.loopId), /실행 중이 아닌/);
-  const r = rig.engine.resume(v.loopId);
-  assert.equal(r.nextInMs, 6 * 60_000, '남은 6분부터');
-  assert.throws(() => rig.engine.resume(v.loopId), /일시 정지된 반복 작업만/);
-  assert.equal(rig.engine.delete(v.loopId).deleted, true);
-  assert.equal(rig.store.getLoop(v.loopId), null);
-});
-
-test('I5: 백엔드를 다시 띄우면 남은 횟수와 시간으로 이어 간다(꺼진 동안은 세지 않는다)', () => {
-  const store = newStore();
-  const clock = { t: 5_000_000 };
-  const sessions = { A: sess('A') };
-  const rig = loopRig({ store, clock, sessions });
-  const v = rig.engine.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: 'p', trigger: { type: 'interval', every: '10m' }, stop: { maxRuns: 3, maxMs: '1h' } });
-  rig.engine.tick();
-  finishDelivery(rig);
-  clock.t += 3 * 60_000; rig.engine.tick();
-  rig.engine.stop(); // 백엔드 끄기
-  const before = store.getLoop(v.loopId);
-  assert.equal(before.runs, 1);
-  assert.equal(before.elapsedMs, 3 * 60_000);
-  clock.t += 2 * 3600_000; // 두 시간 꺼져 있었다
-  const rig2 = loopRig({ store, clock, sessions });
-  const after = store.getLoop(v.loopId);
-  assert.equal(after.status, 'active');
-  assert.equal(after.nextAt - clock.t, 7 * 60_000, '다음 차례까지 남은 7분');
-  assert.equal(after.elapsedMs, 3 * 60_000, '꺼진 시간은 세지 않았다');
-  clock.t += 7 * 60_000; rig2.engine.tick();
-  assert.equal(rig2.sent.length, 1, '남은 시간 뒤 두 번째 차례');
-  assert.equal(store.getLoop(v.loopId).runs, 2);
-  // 강제 종료(stop을 부르지 못함)도 마지막으로 살아 있던 시각(loopsAliveAt) 기준으로 민다
-  rig2.engine.tick(clock.t + 5000);
-  clock.t += 3600_000;
-  loopRig({ store, clock, sessions });
-  assert.ok(store.getLoop(v.loopId).nextAt > clock.t, '꺼져 있던 동안 지난 차례를 몰아 보내지 않는다');
-});
-
-// ---------- 루프·Thread를 백엔드에 붙이기(features.mjs) ----------
+// ---------- Thread·설정을 백엔드에 붙이기(features.mjs) ----------
 function fakeBackend() {
   const store = newStore();
   const queue = new EventEmitter();
@@ -495,42 +287,7 @@ function fakeBackend() {
   return b;
 }
 
-test('I5: loop.create — 셸 거부, 만들 때 확인(confirm), 대상은 세션만(P22: 그룹 대상 없음)', async () => {
-  const b = fakeBackend();
-  b.boardLang = () => 'ko'; // P420: 옛 한국어 글은 한국어 판에서 본다(영어 판은 아래 시험)
-  const h = b.features.handlers;
-  assert.throws(() => h['loop.create']({ session: 'sh1', prompt: 'x', trigger: { type: 'idle' }, confirm: true }), (e) => e.code === 'not_agent');
-  const ask = h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 2 } });
-  assert.equal(ask.needsConfirm, true);
-  assert.match(ask.message, /토큰/);
-  assert.equal(b.store.loops().length, 0, '확인 전에는 만들지 않는다');
-  assert.throws(() => h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '10s' }, confirm: true }), /1분~24시간/);
-  const v = h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 2 }, confirm: true });
-  b.features.loops.tick();
-  assert.equal(b.queue.items.size, 1);
-  const th = h['thread.list']({ limit: 5 }).items;
-  assert.deepEqual([th[0].source, th[0].loopId, th[0].results[0].name], ['loop', v.loopId, 'a']);
-  assert.throws(() => h['loop.create']({ group: 'g', prompt: 'all', trigger: { type: 'idle' }, confirm: true }), (e) => e.code === 'bad_request', '그룹 대상은 받지 않는다');
-  h['loop.create']({ session: 'a', prompt: 'again', trigger: { type: 'idle' }, confirm: true });
-  assert.equal(b.features.summaryExtra(b.sessions.get('A')).loops, 2);
-  assert.equal(h['loop.list']({ session: 'a' }).length, 2);
-  for (const l of h['loop.list']({})) h['loop.delete']({ loop: l.loopId });
-  assert.equal(b.store.loops().length, 0);
-  b.features.stop();
-});
-
-test('P420 loop.create 영어 판: 확인 글과 오류가 영어(한글 없음)', () => {
-  const b = fakeBackend();
-  b.boardLang = () => 'en';
-  const h = b.features.handlers;
-  const ask = h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '1m' }, stop: { maxRuns: 2 } });
-  assert.match(ask.message, /tokens/);
-  assert.doesNotMatch(ask.message, /[\uAC00-\uD7A3]/);
-  assert.throws(() => h['loop.create']({ session: 'a', prompt: 'ping', trigger: { type: 'interval', every: '10s' }, confirm: true }), (e) => !/[\uAC00-\uD7A3]/.test(e.message));
-  b.features.stop();
-});
-
-test('I2·I6: Thread 줄에서 미션 맵이 사람 → 세션, 루프 선을 만든다. 열은 둘(P22: 그룹 열 없음)', () => {
+test('I2·I6: Thread 줄에서 미션 맵이 사람 → 세션 선을 만든다. 열은 둘(P22: 그룹 열 없음)', () => {
   const sessions = [
     { sessionId: 'A', name: 'lead', state: 'working' },
     { sessionId: 'B', name: 'rev', state: 'waiting', ask: { kind: 'permission', summary: 'Bash: ls' } },
@@ -542,15 +299,13 @@ test('I2·I6: Thread 줄에서 미션 맵이 사람 → 세션, 루프 선을 �
     { itemId: 't2', t: 2, source: 'bar', text: '@rev @c 상태?', results: [{ sessionId: 'B', phase: 'running' }, { sessionId: 'C', phase: 'done' }] },
     { itemId: 't3', t: 3, source: 'loop', text: '루프', results: [{ sessionId: 'C', phase: 'done' }] },
   ];
-  const loops = [{ loopId: 'r1', target: { kind: 'session', id: 'C' }, prompt: '계속', status: 'active', runs: 2, lastRunAt: 3 }];
-  const m = missionGraph({ sessions, links, thread, loops });
+  const m = missionGraph({ sessions, links, thread });
   const e = (kind, from, to) => m.edges.find((x) => x.kind === kind && x.from === from && x.to === to);
   assert.ok(e('role', 's:A', 's:B'));
   assert.equal(e('prompt', 's:A', 's:B').label, '리뷰해');
   assert.equal(e('bar', 'human', 's:A').count, 1);
   assert.equal(e('bar', 'human', 's:B').active, true);
-  assert.equal(e('bar', 'human', 's:C').count, 1, '루프 줄은 bar 선에 세지 않는다');
-  assert.equal(e('loop', 'human', 's:C').active, true);
+  assert.equal(e('bar', 'human', 's:C').count, 1, '옛 루프 줄(source loop)은 bar 선에 세지 않는다');
   assert.ok(!m.edges.some((x) => x.kind === 'member'));
   const node = (id) => m.nodes.find((x) => x.id === id);
   assert.equal(node('s:A').column, 0, '지시를 내리는 세션은 사람 열');

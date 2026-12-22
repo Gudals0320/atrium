@@ -1,7 +1,7 @@
 // 창의 상태: 세션 요약, 판 배치, 전달, 연결, 리포지토리 워크스페이스(P5), 붙여 묶기 덩어리(P6a). 백엔드 이벤트로 갱신하고 React는 useStore로 읽는다.
 // P6a: 캔버스는 하나다. 모든 워크스페이스의 노드와 그룹을 한 캔버스에 그리고, 워크스페이스는 그 뒤에 깔린 영역이다(ARCH 4절 H1).
 // currentWs는 "판을 바꾸는" 값이 아니라 마지막에 고른(가 본) 워크스페이스다. 새 세션 대화상자와 그룹의 기본 폴더에 쓴다.
-// P6c: 메모·칸반 노드(I3·I4), Thread(I2), 루프(I5), 설정(I7), 출력 보기(I1)와 미션 맵(I6) 창을 연 상태.
+// P6c: 메모·칸반 노드(I3·I4), Thread(I2), 설정(I7), 출력 보기(I1)와 미션 맵(I6) 창을 연 상태.
 import { useSyncExternalStore } from 'react';
 import { matesOf } from './lib/faces.js'; // P124
 import { api } from './api.js';
@@ -63,9 +63,7 @@ const state = {
   threadMore: false, // 더 앞의 줄이 있다
   threadBefore: null, // 다음 쪽을 읽을 seq
   threadOpen: false,
-  loops: new Map(), // loopId → 루프
   schedules: new Map(), // P397: 예약 번호 → 열린 판 예약(schedule.list, schedule.updated). P407: 멈춘 것과 끝난 문제 줄(실패·늦게 보냄, lib/repeat-panel.js panelKeep)도
-  hiddenLoops: new Set(), // P407: 지우기를 6초 미룬 루프(되돌리기 알림 동안 목록에서 숨김)
   settings: null, // { tray, language, … }. language를 받으면 화면 언어를 바꾼다(P16)
   launchers: null, // P33 호출자: { launchers: [{ id, name, harness, …, favorite, preview }], favorites: [id], harnesses }
   outputView: null, // { sessionId, turn } 출력 보기 창
@@ -106,7 +104,6 @@ export function toastAction(id) {
   state.toasts = state.toasts.filter((x) => x.id !== id); changed();
   if (t && t.action && t.action.run) try { t.action.run(); } catch {}
 }
-export function hideLoop(loopId, on) { state.hiddenLoops = new Set(state.hiddenLoops); if (on) state.hiddenLoops.add(loopId); else state.hiddenLoops.delete(loopId); changed(); } // P407
 
 function putSession(sum) {
   state.sessions = new Map(state.sessions);
@@ -315,7 +312,6 @@ export async function loadThread({ older = false } = {}) {
   const r = await api.call('thread.list', older && state.threadBefore ? { before: state.threadBefore, limit: 50 } : { limit: 50 });
   putThread(r.items, { front: older, more: r.more, before: r.before });
 }
-export async function loadLoops() { const ls = await api.call('loop.list'); state.loops = new Map(ls.map((l) => [l.loopId, l])); changed(); }
 export async function loadSchedules() { const r = await api.call('schedule.list', { panel: true }); state.schedules = new Map(((r && r.schedules) || []).map((v) => [v.id, v])); changed(); } // P397
 
 api.on('$status', ({ status, detail }) => { state.conn = status; state.connDetail = detail || null; changed(); });
@@ -331,7 +327,7 @@ api.on('$open', async (r) => {
     await loadAux();
   } catch (e) { toast(t('store.loadFailed', { error: errText(e) }), 'error'); }
 });
-// P293: 맵 밖의 답(전달·터미널 상태·자원·사용량·루프·설정·호출자·결정, 판 화면이면 Thread). 연결이 열릴 때(가볍게 열림이면 "전부 보기" 뒤에)
+// P293: 맵 밖의 답(전달·터미널 상태·자원·사용량·설정·호출자·결정, 판 화면이면 Thread). 연결이 열릴 때(가볍게 열림이면 "전부 보기" 뒤에)
 async function loadAux() {
   state.auxHeld = false;
   {
@@ -350,8 +346,8 @@ async function loadAux() {
     state.resources = await api.call('resources.get');
     changed();
     api.call('usage.get').then((v) => { state.usage = v; changed(); }).catch(() => {}); // P211: 옛 백엔드면 없다
-    // P6c: Thread, 루프, 설정. P6b 전 백엔드면 없다(조용히 넘어간다)
-    await Promise.all([bootState().phone && !threadLoaded ? null : loadThread().catch(() => {}), loadLoops().catch(() => {}), loadSchedules().catch(() => {}), api.call('settings.get').then((r) => { putSettings(r.settings); }).catch(() => {}), loadLaunchers(), loadDecisions()]); // P293: 휴대폰 부팅은 Thread를 받지 않는다(판 화면이 그려지면 ensureThread)
+    // P6c: Thread, 설정. P6b 전 백엔드면 없다(조용히 넘어간다)
+    await Promise.all([bootState().phone && !threadLoaded ? null : loadThread().catch(() => {}), loadSchedules().catch(() => {}), api.call('settings.get').then((r) => { putSettings(r.settings); }).catch(() => {}), loadLaunchers(), loadDecisions()]); // P293: 휴대폰 부팅은 Thread를 받지 않는다(판 화면이 그려지면 ensureThread)
   }
 }
 onShowAll(() => { if (state.auxHeld && api.conn && api.conn.phase === 'open') loadAux().catch((e) => toast(t('store.loadFailed', { error: errText(e) }), 'error')); else { state.auxHeld = false; changed(); } });
@@ -438,8 +434,6 @@ api.on('memo.removed', (d) => { state.memos = new Map(state.memos); state.memos.
 api.on('kanban.updated', (k) => { state.kanbans = new Map(state.kanbans); state.kanbans.set(k.kanbanId, k); changed(); });
 api.on('kanban.removed', (d) => { state.kanbans = new Map(state.kanbans); state.kanbans.delete(d.kanbanId); changed(); });
 api.on('thread.item', (it) => putThread([it]));
-api.on('loop.updated', (l) => { state.loops = new Map(state.loops); state.loops.set(l.loopId, l); changed(); });
-api.on('loop.removed', (d) => { state.loops = new Map(state.loops); state.loops.delete(d.loopId); changed(); });
 api.on('schedule.updated', (v) => { if (!v || v.id == null) return; state.schedules = new Map(state.schedules); if (panelKeep(v, Date.now())) state.schedules.set(v.id, v); else state.schedules.delete(v.id); changed(); }); // P397·P407: 열린·멈춘 것과 끝난 문제 줄만 남긴다(지움·제때 보냄은 뺀다)
 // P62: 웹 화면은 패스키로 확인이 바뀌면 세션 쿠키를 새 수명으로 다시 받는다(web.js passkeyMode)
 api.on('settings.updated', (v) => { const s = v.settings || v; try { if (s && window.mt && typeof window.mt.passkeyMode === 'function') window.mt.passkeyMode(s.remotePasskey); } catch {} putSettings(s); });

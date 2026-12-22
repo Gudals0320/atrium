@@ -407,10 +407,10 @@ test('P396 자체 오케스트레이션 하위는 자기에게만(--to 거절), 
 });
 
 test('P396 불변식 (4): 예약은 잠재우기를 막지 않는다(sessionActivity는 예약을 보지 않는다), 계약 15·안내 줄', () => {
-  assert.equal(sessionActivity({ state: 'ready', loops: 0, delivering: 0 }), null);
+  assert.equal(sessionActivity({ state: 'ready', delivering: 0 }), null);
   const src = fs.readFileSync(path.join(HERE, '..', 'src', 'sleep.mjs'), 'utf8');
   assert.ok(!/schedul/i.test(src.match(/  info\(s\) \{[\s\S]*?\n  \}/)[0]), 'Sleeper.info가 예약을 읽지 않는다');
-  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17.
+  assert.equal(CONTRACT_VERSION, 20); // 모델 이름을 정확히 받아 20. 병합 봇을 걷어 19. // P440: cancel로 17.
   assert.ok(VERB_NAMES.includes('schedule')); assert.equal(VERB_OP.schedule, 'schedule'); assert.ok(ORCH_SUB_VERBS.includes('schedule'));
   const v = VERBS.find((x) => x.name === 'schedule');
   assert.ok(v.args.includes('[--to <이름>]') && v.args.includes('| --cancel <번호>'));

@@ -79,11 +79,11 @@ export function rowOf(s) {
 // P356: 맵 탭(MobileMap.jsx)의 가벼운 구조 답. 판 세션 맵과 같은 그래프(mission.graph)에서 배치·카드에 드는 칸만 남긴다.
 // - 자주 바뀌는 값(상태, 분류, 활동·일 시작 시각, 묻는 것, 오류)과 휴대폰 줄에 이미 있는 값(이름, 워크스페이스, 모델·노력 수준, 브랜치)은 빼고 창이 줄에서 덧입힌다. 그래서 구조가 그대로면 답이 같다
 // - 세션끼리의 참조(부모, 계보 부모, 동료, 선의 두 끝)는 nodes 차례 번호로 준다(긴 세션 id를 되풀이하지 않게). 창 lib/mobile-map.js graphOf가 판 그래프 모양으로 편다
-// - 사람(명령 바)·루프 선과 선의 횟수·시각·지시 글은 맵 탭이 그리지 않으므로 뺀다. 역할 이름(label)은 역할 선에만
+// - 사람(명령 바) 선과 선의 횟수·시각·지시 글은 맵 탭이 그리지 않으므로 뺀다. 역할 이름(label)은 역할 선에만
 // - 열쇠(key): 답 내용의 해시. 창이 같은 열쇠를 주면 { key, same: true }만 준다
 export const MAP_TEXT_MAX = 120;
 const MAP_EDGE_KINDS = new Set(['role', 'prompt', 'spawn', 'relation']);
-const MAP_NODE_KEEP = ['role', 'order', 'closedKids', 'assignAt', 'parentClosed', 'loops', 'orch']; // 모델·노력 수준·브랜치는 휴대폰 줄에 있다(rowOf)
+const MAP_NODE_KEEP = ['role', 'order', 'closedKids', 'assignAt', 'parentClosed', 'orch']; // 모델·노력 수준·브랜치는 휴대폰 줄에 있다(rowOf)
 export function mapOf(graph, groups = []) {
   const list = ((graph && graph.nodes) || []).filter((n) => n && n.kind === 'session');
   const at = new Map(list.map((n, i) => [n.id, i]));

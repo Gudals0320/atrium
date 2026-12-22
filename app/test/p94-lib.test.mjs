@@ -1,17 +1,13 @@
-// P94 단위 시험: 미션 맵의 공용 역할·관계 모델(lib/mission-model.js)과 PC 배치(lib/mission-layout.js)·휴대폰(lib/phone-mission.js, lib/phone-graph.js)이 같은 분류를 쓰는지.
-// 역할 묶음, 나무 부모(같은 등급이면 리드 쪽), 등급(lead·sub·worker·solo), 팀 요약(기다림, 올라온 응답 필요), 관계 종류(spawn·role·prompt·human, cross),
-// 강조 대상 고르기, 가상 그룹 차례와 띠, 팀 상자, 배치(겹침 없음, 리드 → 워커 순서)
+// P94 단위 시험: 세션 맵의 공용 역할·관계 모델(lib/mission-model.js). 역할 묶음, 나무 부모(같은 등급이면 리드 쪽), 등급(lead·sub·worker·solo),
+// 팀 요약(기다림, 올라온 응답 필요), 관계 종류(spawn·role·prompt·human)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roleFamily, missionTree, roleModel, relOf, focusOf, groupedOrder, teamText, roleText, mergeEdges } from '../src/renderer/lib/mission-model.js';
-import { missionLayout, MISSION, mergeEdges as layoutMerge } from '../src/renderer/lib/mission-layout.js';
-import { phoneMission } from '../src/renderer/lib/phone-mission.js';
-import { phoneGraph } from '../src/renderer/lib/phone-graph.js';
+import { roleFamily, missionTree, roleModel, relOf, roleText, mergeEdges } from '../src/renderer/lib/mission-model.js';
 import en from '../src/renderer/locales/en.js';
 import ko from '../src/renderer/locales/ko.js';
 
 let clock = 0;
-const node = (id, ws, o = {}) => ({ id: `s:${id}`, kind: 'session', sessionId: id, name: id, agentKind: 'claude', state: 'ready', category: 'idle', workspaceKey: ws, parentId: null, role: null, order: null, createdAt: ++clock, loops: 0, ...o });
+const node = (id, ws, o = {}) => ({ id: `s:${id}`, kind: 'session', sessionId: id, name: id, agentKind: 'claude', state: 'ready', category: 'idle', workspaceKey: ws, parentId: null, role: null, order: null, createdAt: ++clock, ...o });
 const kid = (id, ws, parent, o = {}) => node(id, ws, { parentId: `s:${parent}`, role: o.role || null, order: ++clock, ...o });
 const T = (k, p = {}) => { const v = k.split('.').reduce((o, x) => o && o[x], en); return String(v).replace(/\{(\w+)\}/g, (_, n) => p[n]); };
 
@@ -57,7 +53,26 @@ test('나무 부모: 하위 세션의 부모 > 역할, 같은 등급이면 더 �
   assert.ok(!t.parent.has('s:lead') && !t.parent.has('s:lead2'));
   const loop = missionTree({ nodes: [node('a', 'w'), node('b', 'w')], edges: [{ from: 's:a', to: 's:b', kind: 'role', label: 'x' }, { from: 's:b', to: 's:a', kind: 'role', label: 'y' }] });
   assert.equal(loop.parent.size, 1, '고리면 하나만 부모');
-  assert.equal(mergeEdges, layoutMerge, 'PC 배치는 공용 모델의 mergeEdges를 쓴다');
+});
+
+test('나무: 하위 세션이 부모에게 보고하는 선(B → A)이 있어도 뒤집히지 않는다(부모는 parentId), 형제끼리 서로 이어도 부모는 리드(P101)', () => {
+  const g = { nodes: [node('lead', 'a'), kid('rev', 'a', 'lead', { role: 'reviewer' }), node('t', 'a'), node('b', 'a')], edges: [
+    { from: 's:rev', to: 's:lead', kind: 'role', label: 'report' }, { from: 's:lead', to: 's:rev', kind: 'spawn' },
+    { from: 's:lead', to: 's:t', kind: 'role' }, { from: 's:lead', to: 's:b', kind: 'role' }, { from: 's:t', to: 's:b', kind: 'role', label: 'verify' }, { from: 's:b', to: 's:t', kind: 'role', label: 'rerun' }] };
+  const t = missionTree(g);
+  assert.equal(t.parent.get('s:rev'), 's:lead'); assert.ok(!t.parent.has('s:lead'), '리드는 뿌리');
+  assert.equal(t.parent.get('s:t'), 's:lead'); assert.equal(t.parent.get('s:b'), 's:lead');
+  // 형제는 띄운 순서(P75: 이름 순이 아니다), 번호가 없으면 띄운 때
+  const s = missionTree({ nodes: [node('lead', 'a'), node('z', 'a', { parentId: 's:lead', order: 1 }), node('a', 'a', { parentId: 's:lead', order: 2 }), node('m', 'a', { parentId: 's:lead' })], edges: [] });
+  assert.deepEqual(s.kids.get('s:lead').map((n) => n.name), ['z', 'a', 'm']);
+});
+
+test('mergeEdges: 없는 노드와 자기 자신 선은 뺀다, 횟수는 띄움을 빼고 더한다(P32)', () => {
+  const ps = mergeEdges([{ from: 'a', to: 'b', kind: 'spawn', count: 9 }, { from: 'a', to: 'b', kind: 'prompt', count: 2, label: 'x', lastAt: 5 }, { from: 'a', to: 'a', kind: 'role' }, { from: 'a', to: 'z', kind: 'role' }], (id) => id !== 'z');
+  assert.equal(ps.length, 1);
+  assert.deepEqual(ps[0].kinds, ['prompt', 'spawn']);
+  assert.equal(ps[0].count, 2);
+  assert.equal(ps[0].text, 'x');
 });
 
 test('등급과 팀 요약: 리드·하위 리드·워커·연결 없음, 쉬는 리드는 워커를 기다리고 응답 필요는 리드에 올라온다', () => {
@@ -79,8 +94,7 @@ test('등급과 팀 요약: 리드·하위 리드·워커·연결 없음, 쉬는
   const g2 = board(); g2.nodes.find((n) => n.id === 's:port').state = 'waiting';
   const m2 = roleModel(g2, { live: live(g2) });
   assert.equal(m2.get('s:lead2').climb, 1); assert.equal(m2.get('s:lead2').waiting, 0);
-  assert.equal(teamText(r('lead'), T), 'Team 6 · 2 working');
-  assert.equal(teamText(m2.get('s:lead2'), T), 'Team 3 · 1 need you');
+  assert.equal(m2.get('s:lead2').team.size, 3); assert.equal(m2.get('s:lead2').team.turn, 1);
   assert.equal(roleText(r('lead'), T), 'Lead');
   assert.equal(roleText(r('rev'), T), 'reviewer · leads');
   assert.equal(roleText(r('rev'), T, { short: true }), 'reviewer');
@@ -100,77 +114,9 @@ test('관계 종류: 띄운 하위 세션은 spawn(역할 이름이 있어도), 
   assert.equal(relOf({ from: 's:lead2', to: 's:port', kinds: ['role'] }, t), 'spawn', 'parentId가 같으면 띄움 선이 없어도 spawn');
 });
 
-test('강조 대상: 그 세션, 조상, 팀, 바로 이어진 세션과 그 사이 선만', () => {
-  const g = board(), t = missionTree(g);
-  const f = focusOf(t, 's:lead2');
-  assert.deepEqual([...f.nodes].sort(), ['s:docs', 's:lead2', 's:notes', 's:port']);
-  assert.equal(f.lead, 's:lead2');
-  assert.ok(f.pairs.has('s:lead2>s:port') && f.pairs.has('s:lead2>s:docs') && !f.pairs.has('s:lead>s:rev'));
-  const r = focusOf(t, 's:rev');
-  for (const id of ['s:rev', 's:lead', 's:ui', 's:old']) assert.ok(r.nodes.has(id), id);
-  assert.ok(!r.nodes.has('s:tests') && !r.nodes.has('s:lead2'), '형제와 다른 팀은 물러난다');
-  assert.ok(r.pairs.has('s:lead>s:rev') && r.pairs.has('s:rev>s:ui') && r.pairs.has('s:rev>s:old') && !r.pairs.has('s:lead>s:tests'));
-  assert.equal(r.lead, 's:lead');
-  const human = { id: 'human>s:lead', from: 'human', to: 's:lead' };
-  assert.ok(focusOf(t, 's:lead', [human]).pairs.has('human>s:lead'), '사람 선도 넘겨 주면 강조');
-  assert.equal(focusOf(t, 's:nope'), null);
-});
-
-test('가상 그룹 차례: 같은 그룹의 워크스페이스는 처음 나온 자리에 붙는다', () => {
-  const { order, groupOf } = groupedOrder(['wa', 'wc', 'wb', 'wd'], [{ id: 'g1', name: 'product', members: ['wa', 'wb'] }]);
-  assert.deepEqual(order, ['wa', 'wb', 'wc', 'wd']);
-  assert.equal(groupOf.get('wb').name, 'product'); assert.ok(!groupOf.has('wc'));
-  assert.deepEqual(groupedOrder(['wa'], []).order, ['wa']);
-  assert.deepEqual(groupedOrder([], [{ id: 'g', name: 'x', members: ['wz'] }]).order, ['wz'], '목록에 없는 그룹 워크스페이스도 차례에 든다');
-});
-
 const boxOverlap = (boxes) => { const bs = [...boxes.values()].filter((b) => !b.proxy); for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { const a = bs[i], b = bs[j]; if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) return `${a.node.id}↔${b.node.id}`; } return null; };
-
-test('PC 배치: 겹침 없음, 리드 → 워커 순서, 선마다 관계 종류, 가상 그룹은 머리 글 앞 이름(P95: 띠·팀 상자 없음)', () => {
-  const g = board();
-  const lay = missionLayout(g, { order: ['wa', 'wc', 'wb', 'wd'], vgroups: [{ id: 'g1', name: 'product', members: ['wa', 'wb'] }] });
-  assert.equal(boxOverlap(lay.boxes), null);
-  const b = (id) => lay.boxes.get(`s:${id}`);
-  for (const w of ['rev', 'ui', 'tests', 'build', 'copy']) assert.ok(b(w).x > b('lead').x, `${w}는 리드 오른쪽`);
-  assert.ok(b('old').x > b('rev').x, '손자는 그 부모 오른쪽');
-  assert.ok(b('port').x > b('lead2').x && b('notes').x > b('lead2').x);
-  // 형제는 띄운 순서
-  assert.ok(b('ui').y < b('tests').y && b('tests').y < b('build').y && b('build').y < b('copy').y);
-  assert.equal(MISSION.boxH, 96); // P149: 일 줄 두 줄까지(64 → 96)
-  const rel = (a, z) => (lay.edges.find((e) => e.from === `s:${a}` && e.to === `s:${z}`) || {}).rel;
-  assert.equal(rel('lead', 'rev'), 'spawn'); assert.equal(rel('lead', 'ui'), 'role'); assert.equal(rel('lead2', 'docs'), 'prompt');
-  assert.ok(!lay.edges.some((e) => e.from === 'human'), 'P145: 사람 선은 없다');
-  assert.ok(lay.human.has('s:lead'), 'P145: 사람이 보낸 지시는 받는 세션의 표시로');
-  const cross = lay.edges.find((e) => e.from === 's:lead2' && e.to === 's:port');
-  assert.ok(cross.cross, '다른 워크스페이스로 간 선은 cross');
-  // 머리 글 차례: 팀이 있는 wa, wb(product끼리 붙는다), 다른 워크스페이스 하위만 있는 wc·wd는 머리 글이 없다(부모 팀 안에 놓인다)
-  assert.deepEqual(lay.groups.map((x) => x.key), ['wa', 'wb']);
-  assert.equal(lay.groups[0].vg.name, 'product'); assert.equal(lay.groups[1].vg.name, 'product');
-  assert.equal(b('docs').group, 'wb'); assert.equal(b('old').group, 'wa');
-  assert.equal(lay.bands, undefined); assert.equal(lay.teams, undefined);
-  assert.deepEqual([...lay.teamNo.entries()], [['s:lead', 1], ['s:lead2', 2]], '팀 번호(요약 열과 카드)');
-});
-
-test('휴대폰도 같은 분류: 줄마다 등급·묶음·팀·관계 종류, 무리에 가상 그룹, 그래프 선의 rel, 겹침 없음', () => {
-  const g = board();
-  const pm = phoneMission(g, { live: live(g), order: ['wa', 'wc', 'wb', 'wd'], vgroups: [{ id: 'g1', name: 'product', members: ['wa', 'wb'] }] });
-  const rows = Object.fromEntries(pm.groups.flatMap((x) => x.rows).map((r) => [r.name, r]));
-  const m = roleModel(g, { live: live(g) });
-  for (const [name, r] of Object.entries(rows)) { const pc = m.get(`s:${name}`); assert.equal(r.rank, pc.rank, name); assert.equal(r.family, pc.family, name); }
-  assert.equal(rows.lead2.waiting, 1); assert.deepEqual(rows.lead.team, { size: 6, work: 2, turn: 0, sleep: 1 });
-  assert.equal(rows.rev.rel, 'spawn'); assert.equal(rows.ui.rel, 'role'); assert.equal(rows.docs.rel, 'prompt');
-  assert.deepEqual(pm.groups.map((x) => x.key), ['wa', 'wb', 'wc', 'wd']);
-  assert.equal(pm.groups[1].vg.name, 'product');
-  const pg = phoneGraph(pm, { width: 373 });
-  assert.equal(pg.groups[0].vg.name, 'product');
-  const er = (kind, a, z) => (pg.edges.find((e) => e.kind === kind && e.from === `s:${a}` && e.to === `s:${z}`) || {}).rel;
-  assert.equal(er('tree', 'lead', 'rev'), 'spawn'); assert.equal(er('tree', 'lead', 'ui'), 'role');
-  assert.equal(er('link', 'rev', 'ui'), 'role', '나무 밖 역할 연결');
-  assert.equal(er('tree', 'lead2', 'port'), 'spawn', 'P95: 다른 워크스페이스 하위도 부모 팀 안(나무 선)');
-  for (let i = 0; i < pg.nodes.length; i++) for (let j = i + 1; j < pg.nodes.length; j++) { const a = pg.nodes[i], b = pg.nodes[j]; assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), `${a.id}↔${b.id}`); }
-});
 
 test('사전: mmRole 열쇠가 두 언어에 모두 있다', () => {
   assert.deepEqual(Object.keys(ko.mmRole).sort(), Object.keys(en.mmRole).sort());
-  for (const k of ['lead', 'team', 'teamWork', 'teamTurn', 'waiting', 'climb', 'relSpawn', 'relRole', 'relPrompt', 'relHuman', 'relCross', 'hint', 'groupTag']) assert.ok(en.mmRole[k] && ko.mmRole[k], k);
+  for (const k of ['lead', 'subLead', 'worker', 'solo']) assert.ok(en.mmRole[k] && ko.mmRole[k], k);
 });

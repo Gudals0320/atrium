@@ -8,6 +8,8 @@
 //   - landed: CLI가 착지한 뒤 판이 git으로 대상이 끝 커밋을 품는지 보고 일 meta.landed에 남긴다(정본 줄도 그때 센다).
 //   - doneCheck: 워커 착지 저장소의 브랜치 워커가 done ok를 치면 품었는지 본다. 품었으면 닫고(턴 끝) 보관하고 워크트리를 지우며 부모에게 "착지함" 줄,
 //     아니면 거절(not_landed, 종료 코드 1). --review로 맡은 일과 원격 워커는 착지하지 않고 부모에게 "착지 대기" 줄(meta.landWait): 부모가 atrium land <워커>.
+//     부모의 착지는 done ok에 적힌 끝 커밋(landWait.tip)까지만이다. 그 뒤 새 일이 붙었으면 CLI가 거절하고(tip_changed), 부모가 글을 보내 워커가 다시 done ok로 닫으면 그 끝이 검토할 끝이 된다.
+//     그 이어지는 일은 --review를 다시 주지 않아도 검토할 일이다(reviewPending → work-units create): 아니면 워커가 검토하지 않은 커밋을 스스로 착지한다.
 //   - 닫은 뒤 치우기: 워커 프로세스가 닫히고, 작업 트리가 깨끗하고, 브랜치가 대상에 들어갔을 때만 git worktree remove와 branch -D(끝 커밋이 대상의 조상임을 판이 확인한 뒤. -d는 upstream을 보아 거절한다. 판의 git 쓰기 예외 셋째, BRIEF).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -254,6 +256,11 @@ export class Lander {
     if (action === 'done') return this.landed(caller, o);
     throw apiError('bad_request', 'action must be plan or done');
   }
+  // 맡긴 세션 from의 검토를 기다리는 브랜치가 아직 착지하지 않았는가(그 하위에게 이어 맡기는 일도 검토할 일이다)
+  reviewPending(from, to) {
+    const u = (this.store().unitsTo ? this.store().unitsTo(to) : []).find((x) => x.from === from && x.meta && (x.meta.landWait || x.meta.landed));
+    return !!(u && !u.meta.landed && u.meta.landWait.why === 'review');
+  }
   // 이름으로 찾은 하위(부른 세션이 맡긴 일이 착지 대기인 것) → { t, unit }
   waitingOf(caller, name) {
     const lang = this.langOf(caller);
@@ -273,12 +280,13 @@ export class Lander {
       const cfg = this.config(root).config;
       const list = await worktreeList(root).catch(() => null);
       const h = list ? list.find((x) => x.branch === m.target) : null;
-      return { mode: 'self', name: shownName(w) || w.name, unit: unit.id, worktree: m.worktree, branch: m.branch, tip: m.tip, target: m.target, holder: h ? h.path : null, push: !!cfg.push, root };
+      return { mode: 'self', name: shownName(w) || w.name, unit: unit.id, worktree: m.worktree, branch: m.branch, tip: m.tip /* 검토한 끝: CLI가 브랜치의 지금 끝과 견준다(land-git.mjs expect) */, remote: !!m.remote, target: m.target, holder: h ? h.path : null, push: !!cfg.push, root };
     }
     if (sessionMachine(caller)) throw apiError('remote', t(lang, 'no.remote'));
     const tr = this.store().openTryOf(caller.sessionId);
     const unit = tr ? this.store().getUnit(tr.unitId) : null;
     if (unit && unit.meta && unit.meta.landReview) throw apiError('review', t(lang, 'no.review', { parent: this.nameOf(unit.from) }));
+    if (!unit) { const w = (this.store().unitsTo ? this.store().unitsTo(caller.sessionId) : []).find((u) => u.from !== caller.sessionId && this.reviewPending(u.from, caller.sessionId)); if (w) throw apiError('review', t(lang, 'no.review', { parent: this.nameOf(w.from) })); } // done ok로 닫은 뒤에도 검토를 기다리는 브랜치는 스스로 착지하지 않는다
     const plan = await this.planFor(caller, unit || { id: null, origin: 'land', from: caller.sessionId, to: caller.sessionId }); // 일 단위 없이도 된다
     if (!plan || !plan.probe) throw apiError('not_worktree', t(lang, 'no.repo'));
     if (plan.why === 'parent_worktree') throw apiError('parent_worktree', t(lang, 'no.parentWt'));
@@ -299,11 +307,11 @@ export class Lander {
     if (contains !== true) throw apiError('not_verified', t(lang, 'no.verified', { tip: short(tip), target: p.target }));
     const from = o.from && /^[0-9a-f]{7,64}$/i.test(String(o.from)) ? String(o.from) : null;
     const canon = from ? await canonOfChange(p.root, p.worktree, from, tip).catch(() => null) : null;
-    const landed = { at: Date.now(), tip, from, target: p.target, branch: p.branch, by: shownName(caller) || caller.name, pushed: o.pushed ? String(o.pushed) : null, pushError: o.pushError ? String(o.pushError).slice(0, 600) : null, ...(canon ? { canon } : {}) };
+    const landed = { at: Date.now(), tip, ...(o.name && p.tip && p.tip !== tip ? { reviewed: p.tip } : {}) /* 검토한 끝 뒤에 대상을 합친 커밋까지 올렸다 */, from, target: p.target, branch: p.branch, by: shownName(caller) || caller.name, pushed: o.pushed ? String(o.pushed) : null, pushError: o.pushError ? String(o.pushError).slice(0, 600) : null, ...(canon ? { canon } : {}) };
     const st = this.store();
     const u = p.unit ? st.getUnit(p.unit) : null;
     if (u) st.updateUnit(u.id, { meta: { ...(u.meta || {}), landed } });
-    st.addEvent(childId, 'unit_landed', { unitId: u ? u.id : null, tip, from, target: p.target, branch: p.branch, by: landed.by, pushed: landed.pushed, pushError: !!landed.pushError });
+    st.addEvent(childId, 'unit_landed', { unitId: u ? u.id : null, tip, from, target: p.target, branch: p.branch, by: landed.by, pushed: landed.pushed, pushError: !!landed.pushError, ...(landed.reviewed ? { reviewed: landed.reviewed } : {}) });
     this.log('landed ' + p.branch + ' ' + short(tip) + ' -> ' + p.target + ' by ' + caller.name + (u ? ' (' + u.id + ')' : ''));
     if (o.name && u) {
       // 부모가 착지 대기 워커를 착지했다: 소식 한 줄, 레인 병합됨, 워커를 닫고 치운다(원격은 원격 워크트리도)

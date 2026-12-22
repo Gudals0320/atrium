@@ -18,7 +18,7 @@ process.env.MT_E2E_OUT = 'card-replies';
 const { NAME, LOGIN, LAPTOP_A } = await import('./p59-lib.mjs');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
-  ATRIUM_DATA_DIR: path.join(DEV, 'cardreplies-data'), ATRIUM_APP_USERDATA: path.join(DEV, 'cardreplies-app'),
+  ATRIUM_DATA_DIR: path.join(DEV, WHAT === 'empty' ? 'cardreplies-empty' : 'cardreplies-data'), ATRIUM_APP_USERDATA: path.join(DEV, 'cardreplies-app'),
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'mtask-cardreplies-', ATRIUM_USAGE_PROBE: 'off',
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
   ATRIUM_WEB_HOSTS: NAME + ':' + SIM + ',localhost:' + SIM,
@@ -210,10 +210,9 @@ async function phone() {
   } finally { await browser.close(); sim.close && sim.close(); call('settings.set', { key: 'language', value: 'ko' }); }
 }
 
-// 빈 보드 안내(없어진 왼쪽 위 + 대신 아래 단추와 빈 곳 메뉴). 리드를 끄고 워크스페이스를 닫은 뒤에 본다
+// 빈 보드 안내(없어진 왼쪽 위 + 대신 아래 단추와 빈 곳 메뉴). stop 뒤에 새 데이터 폴더로 띄우고 스스로 끈다
 async function empty() {
-  clear(); if (sess()) atrium('kill', LEAD, '--yes'); await sleep(1500);
-  for (const w of call('workspace.list').workspaces || []) try { call('workspace.close', { workspace: w.key }); } catch (e) { log('close ' + String(e.message).slice(0, 200)); }
+  log(atrium('backend', 'start').trim().slice(0, 120));
   const { app, page } = await openWin();
   try {
     for (const lang of ['ko', 'en']) {
@@ -223,7 +222,7 @@ async function empty() {
     }
     await page.click('.react-flow__pane', { button: 'right', position: { x: 300, y: 700 } }); await sleep(300);
     check('빈 곳 오른쪽 누르기 → 워크스페이스 열기', !!(await page.$('[data-action=pane-ws-open]')));
-  } finally { call('settings.set', { key: 'language', value: 'ko' }); await closeApp(app); }
+  } finally { call('settings.set', { key: 'tray', value: false }); await closeApp(app); await stop(); }
 }
 
 async function stop() {

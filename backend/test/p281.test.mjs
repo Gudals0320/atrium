@@ -48,7 +48,7 @@ async function board({ dir = tmp(), batchMs = 40 } = {}) {
       return { sessionId: s.sessionId, trust: { needsTrust: false } };
     },
     // backend.pushTree와 같은 꼴(P92·P159): 나무의 부모는 일 부모
-    pushTree() { const idx = b.branch.relIndex(); return [...b.sessions.values()].map((s) => ({ sessionId: s.sessionId, parentSessionId: idx.workParentOf(s.sessionId), kind: s.kind || 'claude', state: deriveState(s.rt).state, delivering: b.queue.pending(s.sessionId), loops: 0, bg: null })); },
+    pushTree() { const idx = b.branch.relIndex(); return [...b.sessions.values()].map((s) => ({ sessionId: s.sessionId, parentSessionId: idx.workParentOf(s.sessionId), kind: s.kind || 'claude', state: deriveState(s.rt).state, delivering: b.queue.pending(s.sessionId), bg: null })); },
     closeSession(s, reason) { b.sessions.delete(s.sessionId); store.updateSession(s.sessionId, { closedAt: Date.now() }); b.bus.emit('closed', s, reason); },
   };
   b.queue = new DeliveryQueue({

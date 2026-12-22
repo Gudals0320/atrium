@@ -106,7 +106,6 @@ async function map() {
   try { sessions(); } catch { log('백엔드 띄움', atrium('backend', 'start').trim().slice(-200)); await sleep(1500); }
   if (!byName('p206-a')) log(atrium('--json', 'spawn', DIR, '--kind', 'shell', '--name', 'p206-a').slice(0, 160));
   await sleep(1500);
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   call('settings.set', { key: 'language', value: 'ko' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {

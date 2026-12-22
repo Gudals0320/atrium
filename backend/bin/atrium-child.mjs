@@ -28,7 +28,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { envVar, terminalSessionVar } from '../src/config.mjs';
-import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
+import { shortHelp, helpList, verbHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
 import { forTargets } from '../src/for-targets.mjs'; // k7: know --for 인자(git 뿌리 기준 상대 경로)
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
@@ -155,14 +155,19 @@ async function heavyVerb() {
 }
 
 async function main() {
-  if (cmd === 'heavy') return heavyVerb(); // heavy
-  // P115: help는 모델이 읽는 짧은 사용법, --json은 기계용 계약, --long은 예전의 긴 설명. 보드에 묻지 않는다
+  if (cmd === 'heavy' && argv[argv.indexOf('heavy') + 1] !== '--help') return heavyVerb(); // heavy
+  // P115: help는 동사 목록, help <동사>(<동사> --help)는 그 동사의 사용법, --all은 모든 동사의 사용법, --json은 기계용 계약, --long은 예전의 긴 설명
   // P296: 판이 띄운 세션이면 보드에 이 세션의 허용 동사를 묻는다(자체 오케스트레이션 세션은 허용 동사만 보인다). 묻지 못하면 전체
   if ((cmd === 'help' && rest[0] === 'plan') || (cmd === 'plan' && (flags.help || argv.includes('--help')))) return say(PLAN_HELPS[LANG]); // P304: atrium help plan. P419: 이 명령의 언어(LANG)
   if (!cmd || cmd === 'help' || flags.help) {
     const perm = await permNow();
     const orch = !!(perm && perm.allowed);
-    return flags.json ? say(JSON.stringify(contractJson(orch ? perm : null, LANG), null, 2)) : say(flags.long && !orch ? helpText() : shortHelp(orch ? perm : null, LANG));
+    const p = orch ? perm : null;
+    if (flags.json) return say(JSON.stringify(contractJson(p, LANG), null, 2));
+    if (flags.long && !orch) return say(helpText());
+    const one = cmd === 'help' ? rest[0] : cmd;
+    if (one) { const text = verbHelp(one, p, LANG); if (!text) process.exitCode = 2; return say(text || helpList(p, LANG, { unknown: one })); }
+    return say(flags.all || flags.long ? shortHelp(p, LANG) : helpList(p, LANG));
   }
   if (cmd === 'merge') fail(T('mergerRemoved', { what: 'atrium merge go' }), 2); // 2026-12-10: 걷은 병합 봇의 동사
   if (!VERB_NAMES.includes(cmd)) fail(T('unknownVerb', { cmd, verbs: VERB_NAMES.join(', ') }), 2);
@@ -215,7 +220,7 @@ async function main() {
     return;
   }
   if (cmd === 'child') {
-    // P41: 따옴표 없이 친 여러 낱말 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
+    // P41: 여러 낱말로 친 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
     const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...toolFlags(), ...(flags.keep ? { keep: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
@@ -261,7 +266,7 @@ async function main() {
   if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
-    if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'loose', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
+    if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));
     if (x.resolved && x.resolved.unlisted) say(T('unlistedPassed', { model: x.resolved.model })); // K10
     else if (x.launcher) say(T('launcherRan', { launcher: x.launcher, gateway: x.gateway }));
     else if (x.inheritedGateway) say(T('inheritedGw', { gw: x.inheritedGateway }));
@@ -433,7 +438,7 @@ function newsLine(r, now) {
 // P360: atrium revive <이름|ID> · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer]
 async function reviveVerb(cmd) {
   if (!rest[0]) fail(T(cmd === 'revive' ? 'reviveNoName' : 'forkNoName'), 2);
-  if (rest.length > 1) fail(T('nameWordsHelp', { words: rest.join(' ') }), 2);
+  if (rest.length > 1) fail(T('nameWordsHelp', { words: rest.join(' '), cmd }), 2);
   if (cmd === 'revive' && (flags.launcher || flags.name || flags.model || flags.effort || flags.peer)) fail(T('reviveOnly'), 2);
   const body = cmd === 'revive' ? { name: rest[0] } : { name: rest[0], launcher: flags.launcher || null, as: flags.name || null, model: flags.model || null, effort: flags.effort || null, ...(flags.peer ? { peer: true } : {}) };
   const r = await call(cmd, body, 180000);
@@ -473,8 +478,12 @@ async function newsVerb(cmd) {
 // 판에 착지 계획(브랜치·대상·대상을 쥔 체크아웃·push)을 묻고, git 일(land-git.mjs)은 이 셸에서 하고, 된 것을 판에 알린다(판이 git으로 확인해 기록)
 const tl = makeT(LAND_TEXTS, 'land');
 const TL = (key, vars) => tl(LANG, key, vars);
-function landFailText(r) {
+// name·x: 부모가 <워커>를 착지할 때(계획). 끝이 바뀜·대상이 앞서 감의 다음 할 일이 워커 스스로 착지할 때와 다르다
+function landFailText(r, name = null, x = {}) {
   const files = (r.files || []).slice(0, 8).join(', ');
+  const h = (s) => String(s || '').slice(0, 9);
+  if (r.code === 'tip_changed') { const s = r.since || {}; return TL(x.remote ? 'fail.tip_changed_remote' : 'fail.tip_changed', { name, branch: r.branch, worktree: x.worktree, expect: h(r.expect), tip: h(r.tip), n: s.n, commits: (s.commits || []).map((c) => c.hash + ' ' + c.subject), more: Math.max(0, (s.n || 0) - (s.commits || []).length), rewritten: s.rewritten }); }
+  if (r.code === 'behind' && name) return TL(x.remote ? 'fail.behind_remote' : 'fail.behind_review', { target: r.target, name, worktree: x.worktree });
   if (['dirty', 'behind', 'holder_dirty', 'holder_moved', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
   return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
 }
@@ -486,11 +495,12 @@ async function landVerb() {
   checkBoard(p);
   if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
   const x = p.result;
-  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push });
-  if (!r.ok) { if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: landFailText(r) }, ...r }, null, 2)); process.exit(1); } fail(landFailText(r), 1); }
+  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push, ...(name ? { expect: x.tip || null, ownMerges: !!x.remote } : {}) });
+  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r }, null, 2)); process.exit(1); } fail(why, 1); }
   const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
   if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
   say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));
+  if (r.since) say(TL('mergedSince', { target: r.target, n: r.since.merged, expect: String(x.tip).slice(0, 9) }));
   if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));
   if (r.pushError) say(TL('pushFailCli', { err: r.pushError }));
   if (d.error) failWith('no.land', d.error);
@@ -899,14 +909,6 @@ function printModels(x) {
   say('');
   say(T('mHarness'));
   for (const e of by('harness')) say(`  ${e.text}\n    ${e.command}`);
-  for (const g of x.gateways) {
-    say('');
-    const label = T('mConn', { conn: g.connection || g.url, url: g.url, proto: g.protocol }); // P115: 연결마다
-    if (!g.ok) { say(T('mDown', { label, host: g.host, why: g.why })); continue; }
-    const list = x.entries.filter((e) => e.source === 'gateway' && e.gateway === g.url && (e.connection || null) === (g.connection || null));
-    say(T('mConnModels', { label, n: list.length, host: g.host }));
-    for (const e of list) say(`  ${e.label || e.model}\n    ${e.command}`);
-  }
   for (const f of x.freeModels || []) { // P299: 모델 목록을 판이 모르는 하네스(Hermes)
     if (f.kind === 'omo') { say(T('mOmo', { label: f.label, efforts: f.efforts.join(', ') }) + `\n    ${f.command}`); continue; } // P329
     say(T('mFree', { label: f.label, efforts: f.efforts.join(', ') }) + `\n    ${f.command}`);

@@ -331,7 +331,7 @@ test('P295 CLI: atrium ask --no-wait·todo --check --wait, 함께 쓰면 쓰임 
     assert.equal(r3.code, 2);
     const cards = b.store.openDecisions(lead.sessionId);
     assert.equal(cards[0].timing, 'next'); assert.equal(cards[1].timing, 'now');
-    const h1 = await runCli(['help'], env);
+    const h1 = await runCli(['help', 'ask'], env);
     assert.match(h1.stdout, /atrium ask .*--no-wait \| --wait/);
   } finally { srv.close(); await stop(); }
 });
@@ -343,7 +343,7 @@ test('P295 안내: 판·하네스 안내문 한 줄에 --no-wait, 스킬 본문,
   }
   const sk = boardSkill();
   assert.match(sk, /--no-wait/); assert.match(sk, /네가 쉬면 온다/);
-  assert.equal(CONTRACT_VERSION, 19); // 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296으로 9
+  assert.equal(CONTRACT_VERSION, 20); // 모델 이름을 정확히 받아 20. 병합 봇을 걷어 19. // P440: cancel로 17. // P396: schedule로 15. // P384: answer로 14. // P364: know로 12. // P360: revive·fork로 11. // P346: docs init·on·off로 10. // P296으로 9
   assert.ok(VERBS.find((v) => v.name === 'ask').args.includes('[--no-wait | --wait]'));
   assert.ok(VERBS.find((v) => v.name === 'todo').args.includes('[--no-wait | --wait]'));
 });

@@ -156,13 +156,13 @@ test('P96 atrium child --kind codex --model "<슬래시 이름>": 레일의 Code
   const ev = b.store.events({ sessionId: lead.sessionId }).find((e) => e.kind === 'branch_child' && e.data.child === 'cx1');
   assert.equal(ev.data.model, 'deepseek/deepseek-flash'); assert.equal(ev.data.launcher, 'Codex'); assert.deepEqual(ev.data.harness.argv, st.args.slice(2));
   assert.equal(b.store.spawnInfo(r.sessionId).launcher, 'Codex', '판의 spawn 기록에도 호출자');
-  // 말로 한 이름도 Codex 줄로 풀린다(--kind codex). 목록에 없는 v4 이름은 낱말이 모두 든 줄로 느슨하게 풀리고(P41), 맞는 줄이 없으면 띄우지 않는다
-  const ds = await b.branch.spawnChild(lead, { name: 'cx2', kind: 'codex', model: 'deepseek flash', wait: false });
-  assert.equal(ds.model, 'deepseek/deepseek-flash'); assert.equal(ds.resolved.how, 'loose');
-  const glm = await b.branch.spawnChild(lead, { name: 'cx3', model: 'b.ai/glm-5.3-flash', wait: false });
-  assert.equal(glm.kind, 'codex', '--kind 없이도 Codex 목록의 이름이면 Codex'); assert.equal(startOf('cx3').args[3], 'b.ai/glm-5.3-flash'); // P115: 앞의 -c check_for_update_on_startup=false 뒤
-  const v4 = await b.branch.spawnChild(lead, { name: 'cx4', kind: 'codex', model: 'deepseek/deepseek-v4-flash', wait: false });
-  assert.deepEqual([v4.model, v4.resolved.how], ['b.ai/deepseek-v4.1-flash', 'loose']);
+  // 정확한 이름만 맞는다. 제공자를 뗀 이름이나 비슷한 이름으로는 띄우지 않는다
+  const ds = await b.branch.spawnChild(lead, { name: 'cx2', kind: 'codex', model: 'DeepSeek/deepseek-flash', wait: false });
+  assert.equal(ds.model, 'deepseek/deepseek-flash'); assert.equal(ds.resolved.how, 'exact');
+  await assert.rejects(b.branch.spawnChild(lead, { name: 'cx3', model: 'b.ai/glm-5.3-flash', wait: false }), (e) => e.code === 'model_other_kind' && /--kind codex --model/.test(e.message));
+  const glm = await b.branch.spawnChild(lead, { name: 'cx3', kind: 'codex', model: 'b.ai/glm-5.3-flash', wait: false });
+  assert.equal(glm.kind, 'codex'); assert.equal(startOf('cx3').args[3], 'b.ai/glm-5.3-flash'); // P115: 앞의 -c check_for_update_on_startup=false 뒤
+  for (const model of ['deepseek/deepseek-v4-flash', 'deepseek flash']) await assert.rejects(b.branch.spawnChild(lead, { name: 'cx4', kind: 'codex', model, wait: false }), (e) => e.code === 'model_unknown' && /Close matches/.test(e.message));
   await assert.rejects(b.branch.spawnChild(lead, { name: 'cx6', kind: 'codex', model: 'qwen/qwen-9', wait: false }), (e) => e.code === 'model_unknown');
   // --kind codex만: 레일 호출자의 모델
   const plain = await b.branch.spawnChild(lead, { name: 'cx5', kind: 'codex', wait: false });

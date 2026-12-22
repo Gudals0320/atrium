@@ -1,5 +1,5 @@
-// P41 단위 시험: 말로 한 모델 이름 풀기(정확, 별칭, 느슨한 맞춤, 여럿, 없음), 호출자로 띄울 때의 인자와 env,
-// 게이트웨이 모델(그 호출자의 env)과 게이트웨이 확인 실패, 부모의 게이트웨이 물려받기, atrium models, 승인 규칙, 스킬 글, 모델 오류 알아채기
+// P41 단위 시험: 모델 이름 풀기(한 종류 안의 정확한 이름·별칭, 다른 종류, 없음), 호출자로 띄울 때의 인자와 env,
+// 게이트웨이 주소를 둔 호출자의 확인 실패, 부모의 게이트웨이 물려받기, atrium models, 승인 규칙, 스킬 글, 모델 오류 알아채기
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import { Launchers, initialLaunchers } from '../src/launchers.mjs';
 import { migrateLaunchers } from '../src/launcher-migrate.mjs';
 import { DEFAULTS } from '../src/settings.mjs';
 import { Branch, ATRIUM_ALLOW, boardSkill } from '../src/branch.mjs';
-import { buildCatalog, resolveModel, parseGatewayModel, variantsOf } from '../src/models.mjs';
+import { buildCatalog, resolveModel } from '../src/models.mjs';
 import { newRuntime, applyHook, deriveState, isModelError } from '../src/state.mjs';
 import { BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
 import { limitOf } from './text-limits.mjs'; // P387: 글 크기 상한의 한 원본(npm run check:skill도 같은 값)
@@ -23,93 +23,51 @@ import { limitOf } from './text-limits.mjs'; // P387: 글 크기 상한의 한 �
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p41-'));
 
-// 게이트웨이가 Claude Code에 알려 주는 모양(anthropic-version 머리글의 /v1/models)
-const GW_MODELS = [
-  { id: 'claude-fable-5-p088', display_name: 'deepseek-flash (deepseek)' },
-  { id: 'claude-fable-5-p088[1m]', display_name: 'deepseek-flash (deepseek) · 1M' },
-  { id: 'claude-fable-5-p08e', display_name: 'gpt-6.1-sol (native)' },
-  { id: 'claude-fable-5-p08e[1m]', display_name: 'gpt-6.1-sol (native) · 1M' },
-  { id: 'claude-fable-5-p08e--fast', display_name: 'gpt-6.1-sol (native) · Fast' },
-  { id: 'claude-fable-5-p04x', display_name: 'gpt-6-astra (native)' },
-  { id: 'claude-fable-5-p09n', display_name: 'deepseek-v4.1-flash (b.ai)' },
-  { id: 'claude-fable-5-p03n', display_name: 'glm-5.3-flash (b.ai)' },
-  { id: 'claude-opus-5-5', display_name: 'claude-opus-5-5 (anthropic)' },
-];
 const BASE = 'http://127.0.0.1:10100';
-function catalogOf({ ok = true } = {}) {
-  // 옛 판(P33 전)의 DeepSeek 호출자(env의 ANTHROPIC_BASE_URL). P255: 판은 게이트웨이 목록을 더 이상 채우지 않는다. 목록 모양(buildCatalog의 gateways)만 손으로 준다
+const PI = ['anthropic/claude-fable-5-2', 'zai/glm-flash', 'deepseek/deepseek-flash'];
+const AGY = ['gemini-4-argon-high'];
+function catalogOf() {
+  // 옛 판(P33 전)의 DeepSeek 호출자(env의 ANTHROPIC_BASE_URL)
   const m = migrateLaunchers(initialLaunchers({ oldBoard: true, gateway: { healthUrl: `${BASE}/healthz` } }));
-  const ls = m.list.items;
-  const host = ls.find((l) => l.id === 'deepseek');
-  return buildCatalog({ launchers: ls, gateways: [{ url: BASE, connection: 'gw', name: 'DeepSeek', protocol: 'anthropic-messages', host, ok, models: ok ? GW_MODELS : [], why: ok ? null : 'ECONNREFUSED' }] });
+  return buildCatalog({ launchers: m.list.items, harnessModels: { codex: ['gpt-6.1-sol', 'gpt-6-astra'], pi: PI, agy: AGY } });
 }
 
-test('P41 모양 읽기: 게이트웨이 표시 이름, <제공자>/<모델> 이름, 변형 말', () => {
-  assert.deepEqual(parseGatewayModel(GW_MODELS[1]), { id: 'claude-fable-5-p088[1m]', label: 'deepseek-flash (deepseek) · 1M', base: 'deepseek-flash', provider: 'deepseek', variants: ['1m'] });
-  assert.deepEqual(parseGatewayModel({ id: 'deepseek/deepseek-flash' }), { id: 'deepseek/deepseek-flash', label: 'deepseek/deepseek-flash', base: 'deepseek-flash', provider: 'deepseek', variants: [] });
-  assert.deepEqual(variantsOf('gpt 6.1 sol fast 1m'), ['1m', 'fast']);
-  assert.deepEqual(variantsOf('deepseek flash'), []);
-});
-
-test('P41 이름 풀기: 정확한 ID와 호출자 이름', () => {
+test('P41 이름 풀기: 종류를 주지 않으면 Claude Code의 정확한 이름과 별칭, 그 종류의 호출자 이름', () => {
   const cat = catalogOf();
   const r = (q, o) => resolveModel(q, cat, o);
   assert.deepEqual([r('haiku').how, r('haiku').entry.source, r('haiku').entry.model], ['exact', 'harness', 'haiku']);
   assert.equal(r('Opus').entry.model, 'opus', '대소문자는 가리지 않는다');
-  assert.equal(r('claude-opus-5-5').entry.source, 'harness', 'Anthropic 모델은 게이트웨이를 거치지 않는다');
+  assert.equal(r('claude-opus-5-6').entry.source, 'harness');
+  assert.deepEqual([r('fable').how, r('fable').entry.model], ['alias', 'claude-fable-5-2']);
   assert.deepEqual([r('DeepSeek').how, r('DeepSeek').entry.source, r('DeepSeek').entry.launcher], ['exact', 'launcher', 'DeepSeek']);
-  assert.equal(r('codex').entry.launcher, 'Codex');
   // 실제 판에서 실패한 이름: 런처 DeepSeek의 모델과 같으면 그 호출자(게이트웨이 env)로
   assert.equal(r('ocx-claude-deepseek--deepseek-flash[1m]').entry.launcher, 'DeepSeek');
-  assert.deepEqual([r('claude-fable-5-p08e').entry.source, r('claude-fable-5-p08e').entry.gateway], ['gateway', BASE]);
+  for (const o of [{}, { kind: 'claude' }]) assert.equal(r('claude-opus-5-9', o).how, 'as-is', '목록 밖 온전한 ID는 그대로');
 });
 
-test('P41 이름 풀기: 별칭(fable, 게이트웨이 모델 이름)', () => {
+test('이름 풀기: 비슷한 이름은 맞지 않는다(띄어쓰기·하이픈, 낱말 일부, 제공자를 뗀 이름, 변형 말). 가까운 후보만 돌려준다', () => {
   const cat = catalogOf();
-  const r = (q) => resolveModel(q, cat);
-  assert.deepEqual([r('fable').how, r('fable').entry.model], ['alias', 'claude-fable-5-2']);
-  assert.deepEqual([r('gpt-6.1-sol').how, r('gpt-6.1-sol').entry.model], ['alias', 'claude-fable-5-p08e'], '변형 없는 줄');
-  assert.equal(r('native/gpt-6.1-sol').entry.model, 'claude-fable-5-p08e', 'P115: <제공자>/<모델> 별칭');
-  // P115: 옛 모델 이름 모양(별칭)은 없앴다. 연결이 알려 준 모델 이름으로 풀고, 그 연결을 쓰는 런처로 띄운다
-  assert.deepEqual([r('deepseek-flash').entry.source, r('deepseek-flash').entry.host, r('deepseek-flash').entry.model], ['gateway', 'DeepSeek', 'claude-fable-5-p088']);
-});
-
-test('P41 이름 풀기: 느슨한 맞춤(대소문자, 띄어쓰기·하이픈, 낱말)', () => {
-  const cat = catalogOf();
-  const r = (q) => resolveModel(q, cat);
-  for (const q of ['deepseek flash', 'DeepSeek Flash', 'deepseek_flash', 'Deepseek-Flash']) {
-    const x = r(q);
-    assert.equal(x.ok, true, q); assert.equal(x.entry.host, 'DeepSeek', q); assert.equal(x.entry.model, 'claude-fable-5-p088', q);
+  for (const [q, o, near] of [['opus 5.6', {}, 'claude-opus-5-6'], ['claude opus 5 6', {}, 'claude-opus-5-6'], ['opus 5', {}, 'opus'], ['opus[1m]', {}, 'opus'], ['glm flash', {}, 'zai/glm-flash'], ['glm-flash', { kind: 'pi' }, 'zai/glm-flash'],
+    ['GPT 6.1 sol', { kind: 'codex' }, 'gpt-6.1-sol'], ['gemini 4 argon high', { kind: 'agy' }, 'gemini-4-argon-high']]) {
+    const x = resolveModel(q, cat, o);
+    assert.equal(x.ok, false, q); assert.equal(x.code, 'model_unknown', q);
+    assert.ok(x.candidates.length >= 1 && x.candidates.length <= 5, q); assert.ok(x.candidates.some((e) => e.model === near), q + ': ' + x.candidates.map((e) => e.model).join());
+    if (o.kind) assert.ok(x.candidates.every((e) => e.kind === o.kind), q + ': 말한 종류 안에서만');
   }
-  assert.equal(r('deepseek flash').how, 'loose');
-  assert.equal(r('gpt 6.1 sol').entry.model, 'claude-fable-5-p08e');
-  assert.equal(r('gpt 6.1 sol fast').entry.model, 'claude-fable-5-p08e--fast', '말한 변형');
-  assert.equal(r('GPT-6.1-Sol 1M').entry.model, 'claude-fable-5-p08e[1m]');
-  assert.equal(r('opus 5.5').entry.model, 'claude-opus-5-5');
-  assert.equal(r('opus 5.6').entry.model, 'claude-opus-5-6'); assert.equal(r('Sonnet 5.6').entry.model, 'claude-sonnet-5-6');
-  assert.equal(r('opus 5').code, 'model_ambiguous', '판 번호를 덜 말하면 후보를 돌려준다');
-  assert.equal(r('glm').entry.model, 'claude-fable-5-p03n');
+  assert.equal(resolveModel('zzzz-qqqq', cat).candidates.length, 0);
 });
 
-test('P41 이름 풀기: 여럿이면 띄우지 않고 후보와 명령, 없으면 가까운 후보', () => {
+test('이름 풀기: 다른 종류의 정확한 이름은 띄우지 않고 그 종류로 띄우는 명령을 준다. 종류를 주면 그 안에서 맞는다', () => {
   const cat = catalogOf();
-  const amb = resolveModel('flash', cat);
-  assert.equal(amb.ok, false); assert.equal(amb.code, 'model_ambiguous');
-  const targets = amb.candidates.map((e) => e.base);
-  assert.ok(targets.includes('deepseek-flash') && targets.includes('glm-5.3-flash') && targets.includes('deepseek-v4.1-flash'), targets.join());
-  assert.ok(amb.candidates.every((e) => /^atrium child <이름> --(model|launcher|kind) /.test(e.command)));
-  const none = resolveModel('gpt-99', cat);
-  assert.equal(none.ok, false); assert.equal(none.code, 'model_unknown');
-  assert.ok(none.candidates.length > 0 && none.candidates.every((e) => /gpt/.test(e.base || e.model)), none.candidates.map((e) => e.base).join());
-  assert.equal(resolveModel('zzzz-qqqq', cat).candidates.length, 0);
-  // 종류를 주면 그 하네스만
-  assert.equal(resolveModel('gpt-6-astra', cat, { kind: 'codex' }).entry.harness, 'codex');
-  assert.equal(resolveModel('gpt-6.1-sol', cat, { kind: 'codex' }).ok, false);
-  // 게이트웨이가 닿지 않으면 그 모델은 목록에 없다(DeepSeek 호출자는 남는다)
-  const down = catalogOf({ ok: false });
-  assert.equal(resolveModel('gpt-6.1-sol', down).ok, false);
-  assert.equal(resolveModel('deepseek flash', down).entry.launcher, 'DeepSeek');
-  assert.deepEqual(down.gateways, [{ url: BASE, connection: 'DeepSeek', protocol: 'anthropic-messages', host: 'DeepSeek', ok: false, why: 'ECONNREFUSED', count: 0 }]);
+  const cmd = (q, o) => { const x = resolveModel(q, cat, o); assert.deepEqual([x.ok, x.code], [false, 'model_other_kind'], q); return x.candidates.map((e) => e.command); };
+  assert.deepEqual(cmd('gpt-6.1-sol'), ['atrium child <이름> --kind codex --model gpt-6.1-sol']);
+  assert.deepEqual(cmd('zai/glm-flash'), ['atrium child <이름> --kind pi --model "zai/glm-flash"']);
+  assert.deepEqual(cmd('codex'), ['atrium child <이름> --launcher Codex'], '다른 종류의 런처 이름');
+  assert.deepEqual(cmd('gpt-6-astra', { kind: 'pi' }), ['atrium child <이름> --kind codex --model gpt-6-astra']);
+  assert.deepEqual(cmd('fable', { kind: 'codex' }), ['atrium child <이름> --model claude-fable-5-2']);
+  // 말한 종류에 제공자가 붙은 같은 이름이 있으면 그 후보도 준다(K10: 종류를 바꾸라고만 하지 않는다)
+  assert.deepEqual(resolveModel('claude-fable-5-2', cat, { kind: 'pi' }).near.map((e) => e.model).slice(0, 1), ['anthropic/claude-fable-5-2']);
+  assert.deepEqual([resolveModel('gpt-6-astra', cat, { kind: 'codex' }).entry.harness, resolveModel('zai/glm-flash', cat, { kind: 'pi' }).entry.model], ['codex', 'zai/glm-flash']);
 });
 
 // ---------- 판에서: Backend.spawn(가짜 herdr)과 Branch ----------
@@ -185,7 +143,7 @@ test('P41 atrium child --launcher: 호출자의 하네스·모델·옵션·게�
   } finally { await gw.close(); }
 });
 
-test('P41 atrium child --model <말>: 풀어서 띄우고 무엇으로 풀었는지 돌려준다. P255: 게이트웨이(연결) 모델은 목록에 없다', async () => {
+test('P41 atrium child --model: 풀어서 띄우고 무엇으로 풀었는지 돌려준다. 풀지 못한 이름은 띄우지 않고 사건으로 남긴다', async () => {
   const gw = await gatewayServer();
   try {
     const { b, lead, calls, startOf, arg, settingsOf } = await board({ gatewayUrl: gw.url });
@@ -197,24 +155,24 @@ test('P41 atrium child --model <말>: 풀어서 띄우고 무엇으로 풀었는
     // 런처 DeepSeek의 모델 이름 → 그 런처(env의 게이트웨이 주소)로
     const ds = await b.branch.spawnChild(lead, { name: 'ds1', model: 'ocx-claude-deepseek--deepseek-flash[1m]', wait: false });
     assert.equal(ds.resolved.source, 'launcher'); assert.equal(settingsOf(ds).env.ANTHROPIC_BASE_URL, gw.url);
-    // 게이트웨이가 알려 주던 모델은 이제 모른다: 띄우지 않고 후보와 atrium models
     const n0 = calls.length;
     await assert.rejects(b.branch.spawnChild(lead, { name: 'gpt', model: 'gpt-6.1-sol', wait: false }), (e) => e.code === 'model_unknown' && /atrium models/.test(e.message));
     await assert.rejects(b.branch.spawnChild(lead, { name: 'g9', model: 'gpt-99', wait: false }), (e) => e.code === 'model_unknown' && /가까운 것/.test(e.message) && /atrium models/.test(e.message));
+    await assert.rejects(b.branch.spawnChild(lead, { name: 'cx', model: 'gpt-6-astra', wait: false }), (e) => e.code === 'model_other_kind' && /--kind codex --model gpt-6-astra/.test(e.message));
     assert.equal(calls.length, n0, '패널을 만들지 않았다');
+    const ev = b.store.events({ sessionId: lead.sessionId }).filter((e) => e.kind === 'model_unresolved').map((e) => [e.data.model, e.data.kind, e.data.why]).sort();
+    assert.deepEqual(ev, [['gpt-6-astra', null, 'model_other_kind'], ['gpt-6.1-sol', null, 'model_unknown'], ['gpt-99', null, 'model_unknown']]);
     b.store.close();
   } finally { await gw.close(); }
 });
 
-test('P41 게이트웨이가 닿지 않으면: env에 게이트웨이 주소를 둔 호출자는 패널 전에 gateway_down. P255: 게이트웨이 목록은 늘 빈 목록', async () => {
+test('P41 게이트웨이가 닿지 않으면: env에 게이트웨이 주소를 둔 호출자는 패널 전에 gateway_down', async () => {
   const gw = await gatewayServer();
   const down = gw.url; await gw.close(); // 닫힌 주소
   const { b, lead, calls } = await board({ gatewayUrl: down });
   const n0 = calls.length;
   await assert.rejects(b.branch.spawnChild(lead, { name: 'ds2', launcher: 'DeepSeek', wait: false }), (e) => ['deepseek_proxy_down', 'gateway_down'].includes(e.code) && e.message.includes(down));
   assert.equal(calls.length, n0, '패널을 만들지 않았다');
-  const m = await b.branch.listModels(lead);
-  assert.deepEqual(m.gateways, []);
   b.store.close();
 });
 
@@ -255,7 +213,7 @@ test('물려받기: 부모가 /model·/effort로 바꾼 뒤에는 지금 쓰는 
   } finally { await gw.close(); }
 });
 
-test('P41 atrium models: 호출자, 하네스 모델·별칭과 각 줄의 정확한 명령(CLI). P255: 연결 줄은 없다', async () => {
+test('P41 atrium models: 호출자, 하네스 모델·별칭과 각 줄의 정확한 명령(CLI)', async () => {
   const gw = await gatewayServer();
   const srv = { s: null };
   try {
@@ -267,7 +225,7 @@ test('P41 atrium models: 호출자, 하네스 모델·별칭과 각 줄의 정�
     assert.equal(find((e) => e.launcher === 'DeepSeek').gateway, gw.url);
     assert.equal(find((e) => e.source === 'harness' && e.model === 'claude-fable-5-2').aliases[0], 'fable');
     assert.equal(find((e) => e.source === 'harness' && e.harness === 'codex').command, 'atrium child <이름> --kind codex --model gpt-6-astra');
-    assert.ok(!m.entries.some((e) => e.source === 'gateway'), '게이트웨이(연결) 모델 줄은 없다');
+    assert.equal('gateways' in m, false);
     assert.ok(!m.entries.some((e) => e.launcher === 'Shell'), '셸은 하위 세션이 아니다');
     // CLI 출력
     srv.s = http.createServer((req, res) => { if (!b.branch.handleHttp(req, res)) { res.writeHead(404); res.end(); } });
@@ -278,11 +236,11 @@ test('P41 atrium models: 호출자, 하네스 모델·별칭과 각 줄의 정�
     const out = await runChild(['models'], env);
     assert.equal(out.code, 0, out.stderr);
     assert.match(out.stdout, /런처 DeepSeek .*게이트웨이 경유\(http/); assert.match(out.stdout, /atrium child <이름> --model haiku/);
-    assert.doesNotMatch(out.stdout, /연결 /);
+    assert.match(out.stdout, /--model은 이 목록의 정확한 이름이나 별칭만 받는다/);
     const bad = await runChild(['child', 'x9', '--model', 'gpt-99', '--no-wait'], env);
     assert.notEqual(bad.code, 0); assert.match(bad.stderr, /model_unknown/); assert.match(bad.stderr, /atrium models/);
     const words = await runChild(['child', 'x9', '--model', 'deepseek', 'flash'], env);
-    assert.equal(words.code, 2); assert.match(words.stderr, /따옴표로 묶는다/);
+    assert.equal(words.code, 2); assert.match(words.stderr, /정확한 이름 하나만 준다/);
     b.store.close();
   } finally { if (srv.s) srv.s.close(); await gw.close(); }
 });
@@ -312,7 +270,7 @@ test('P41 승인 규칙: atrium models는 묻지 않는다(옛 이름 mtask도)'
 test('P41 스킬 글과 짧은 안내: 말로 한 모델은 atrium models로 골라 띄우고, ID를 묻지 않고, 서브에이전트로 갈음하지 않는다', () => {
   const s = boardSkill();
   assert.match(s, /`atrium models`로 목록을 보고 가장 맞는 줄의 명령으로 띄운다/);
-  assert.match(s, /정확한 ID를 사용자에게 묻지 않고, 보드가 후보 여럿을 돌려줄 때만 묻는다/);
+  assert.match(s, /정확한 ID를 사용자에게 묻지 않고, 여러 줄이 똑같이 맞을 때만 묻는다/);
   assert.match(s, /사용자가 말한 모델·워커를 서브에이전트로 갈음하지 않는다/); // P320: 뜻을 좁혔다
   assert.match(s, /모델 오류로 답하지 못하면/);
   assert.ok(Buffer.byteLength(s) < limitOf('p41'), `스킬 글 ${Buffer.byteLength(s)}바이트`); // P387: 상한과 늘린 까닭은 text-limits.mjs의 p41 줄(cd backend && npm run check:skill)

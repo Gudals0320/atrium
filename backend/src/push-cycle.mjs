@@ -1,7 +1,7 @@
 // P92: 웹 푸시의 "작업 사이클 끝" 판단(순수 함수). Pusher(web-push.mjs)가 쓴다. 시험 p92.test.mjs.
 // - 끝남(done)은 세션의 턴이 끝날 때마다 보내지 않고, 그 세션과 자손(하위 세션의 나무 전체)이 모두 쉬고 SETTLE_MS 동안 그대로일 때 한 번 보낸다.
 // - 조건(모두): 그 세션이 ready다. 자손에 working·starting·waiting·trust_wait가 없다(셸은 보지 않는다).
-//   그 세션과 자손에게 갈 판 전달(B1)과 켜진 루프(I5)가 없다. 뒤에서 도는 Claude Code 일(뒤 셸, 뒤 하위 에이전트)이 없다.
+//   그 세션과 자손에게 갈 판 전달(B1)이 없다. 뒤에서 도는 Claude Code 일(뒤 셸, 뒤 하위 에이전트)이 없다.
 // - 뒤 일의 신호(실험, P92 작업 기록): Claude Code의 Stop·SubagentStop hook 본문에 background_tasks가 온다
 //   ([{ id, type: 'shell'|'subagent', status: 'running', ... }]). 뒤 일이 끝나면 Claude Code가 <task-notification> 글로 새 턴을 시작하고
 //   그 턴의 Stop에 줄어든 목록이 온다. hook이 없는 세션(다른 종류)과 그 필드가 없는 옛 Claude Code는 모른다(null, 막지 않는다).
@@ -29,7 +29,7 @@ export function bgTasksOf(body) {
     });
 }
 
-// nodes: [{ sessionId, parentSessionId, state, kind, delivering, loops, bg }] → 나무 찾기. P159: parentSessionId는 일 부모(backend.pushTree)
+// nodes: [{ sessionId, parentSessionId, state, kind, delivering, bg }] → 나무 찾기. P159: parentSessionId는 일 부모(backend.pushTree)
 export function treeIndex(nodes) {
   const byId = new Map(); for (const n of nodes || []) if (n && n.sessionId) byId.set(n.sessionId, n);
   const kids = new Map();
@@ -45,7 +45,7 @@ export function treeIndex(nodes) {
 }
 
 // 사이클이 끝났는가. → { ok: true, subs } | { ok: false, why, retry }
-// retry: 상태가 바뀌지 않아도 풀릴 수 있는 까닭(전달·루프·뒤 일)이라 SETTLE_MS마다 다시 본다. 나머지는 상태가 바뀔 때 다시 본다
+// retry: 상태가 바뀌지 않아도 풀릴 수 있는 까닭(전달·뒤 일)이라 SETTLE_MS마다 다시 본다. 나머지는 상태가 바뀔 때 다시 본다
 export function cycleCheck(id, tree) {
   const n = tree.byId.get(id);
   if (!n) return { ok: false, why: 'gone', retry: false };
@@ -54,7 +54,6 @@ export function cycleCheck(id, tree) {
   if (desc.some((d) => OPEN.has(d.state))) return { ok: false, why: 'cycle-open', retry: false };
   const all = [n, ...desc];
   if (all.some((x) => Number(x.delivering) > 0)) return { ok: false, why: 'delivery-pending', retry: true };
-  if (all.some((x) => Number(x.loops) > 0)) return { ok: false, why: 'loop-active', retry: true };
   if (all.some((x) => Array.isArray(x.bg) ? x.bg.length > 0 : Number(x.bg) > 0)) return { ok: false, why: 'background-task', retry: true };
   return { ok: true, subs: desc.length };
 }

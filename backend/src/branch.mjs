@@ -46,7 +46,7 @@ import { isModelName } from './model-name.mjs'; // P96
 import { shownModel, resumeModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준. resumeModel: 하위가 물려받는 값
 import { AGY_APPROVAL } from './harness.mjs'; // P192. P329의 modelArgv는 계약 표 modelArgsFor로 합쳤다
 import { CODEX_APPROVAL, HERMES_APPROVAL, OPENCODE_APPROVAL, hasApprovalArgs as contractHasApproval, approvalArgsFor, modelArgsFor, contractLines } from './harness-contract.mjs'; // P330: 하네스 계약 표
-import { buildCatalog, resolveModel, candidateLines, describeEntry, launcherRef } from './models.mjs'; // P41
+import { buildCatalog, resolveModel, candidateLines, describeEntry } from './models.mjs'; // P41
 import { takenNames, shownName } from './session-label.mjs'; // P66
 import { workspaceNames } from './workspaces.mjs';
 import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy, detachedParentLine, detachedChildLine, childClosedLine, noticeText } from './link-notice.mjs'; // P81
@@ -78,6 +78,7 @@ import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
 import { nameList, badNames, workerSpec } from './worker-tools.mjs'; // lean-workers
 import { WorkerTools } from './worker-verbs.mjs'; // lean-workers
+import { runJob } from './loop-watch.mjs';
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
 const remoteMachineOf = sessionMachine; // P455: remote/machines.mjs 한 곳
 const tplace = makeT(PLACE_TEXTS, 'remote-place'); // P454
@@ -637,7 +638,7 @@ export class Branch {
       if (refused) return send(403, { caller: callerKind(caller.s), lang, error: refused });
       try {
         if (remote && this.b.remoteWt && (body.records != null || body.brief != null)) body = await this.b.remoteWt.stageBody(caller.s, body, lang); // P450: 원격 경로의 기록·지시서는 판이 ssh로 읽어 판 데이터 폴더에 둔다
-        const result = await this.dispatch(op, caller.s, body, res);
+        const result = await runJob(`command ${op.slice(0, 40)}`, () => this.dispatch(op, caller.s, body, res));
         send(200, { result, board: { terminalSession: this.b.cfg.terminalSession, port: this.b.cfg.port }, caller: callerKind(caller.s), lang }); // P380: 부른 세션의 종류(OmO면 atrium 명령이 출력을 거른다)
       } catch (e) {
         if (!e.code) this.b.log(`branch ${op} failed: ${e.stack}`);
@@ -954,36 +955,33 @@ export class Branch {
   settingsNow() { const st = this.b.features && this.b.features.settings; try { return st ? st.get() : {}; } catch { return {}; } } // lean-workers: workerLean·workerPlugins·workerMcp
   launchersData() { const L = this.b.features && this.b.features.launchers; return L ? L.data() : { items: [], favorites: [] }; } // P96: 레일 순서(즐겨찾기)도
   findLauncher(ref) { const L = this.b.features && this.b.features.launchers; return L ? L.find(ref) : null; }
-  // P255: 모델 연결(P115)을 걷어 내 게이트웨이 모델 목록은 없다(gateways는 빈 목록)
   async catalog(lang = 'ko') { // P419: lang은 명령 견본의 자리표시(<name>·<이름>)
     const launchers = this.launchersData().items;
-    const probed = [];
     const L = this.b.features && this.b.features.launchers;
     const lists = L && L.freshModelLists ? await L.freshModelLists() : L && L.modelLists ? L.modelLists() : {}; // P72: Codex 모델 목록(Codex 캐시). P192: AGY 목록은 잠깐 기다린다
     const harnessModels = Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.models]));
     // K10: 판의 Claude Code 세션이 지금 쓰는 모델 ID도 목록에 더한다(고정 목록이 낡아도 쓰는 모델은 보인다)
     const claudeSeen = [...(this.b.sessions ? this.b.sessions.values() : [])].filter((s) => (s.kind || 'claude') === 'claude').flatMap((s) => [s.model, inheritedModel(s).model]).filter(Boolean);
-    return { ...buildCatalog({ launchers, gateways: probed, harnessModels, claudeSeen, lang }), hosts: probed };
+    return buildCatalog({ launchers, harnessModels, claudeSeen, lang });
   }
   // atrium models: 띄울 수 있는 것과 그 명령
   async listModels(parent) {
     const lang = this.callerLang(parent); // P419
     const cat = await this.catalog(lang);
-    const row = (e) => ({ source: e.source, harness: e.harness, kind: e.kind, launcher: e.launcher, model: e.model || null, label: e.label || null, aliases: e.aliases || [], gateway: e.gateway, connection: e.connection || null, host: e.host || null, variants: e.variants, text: describeEntry(e, lang), command: e.command });
+    const row = (e) => ({ source: e.source, harness: e.harness, kind: e.kind, launcher: e.launcher, model: e.model || null, aliases: e.aliases, gateway: e.gateway, text: describeEntry(e, lang), command: e.command });
     const inherit = await this.routeOf(parent, {}).catch(() => null);
     // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 안내 한 줄(이름을 그대로 -m으로, 노력 수준 값)
     const freeModels = Object.values(HARNESSES).filter((h) => h.freeModel).map((h) => ({ harness: h.id, kind: h.kind, label: h.label, efforts: (h.efforts || []).filter(Boolean), command: tb(lang, 'freeCmd', { kind: h.kind, efforts: !!h.efforts }) }));
     const machines = this.remoteMachinesView(); // P453: 원격 기계(스위치가 켜졌을 때만 칸이 있다)
-    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, ...(machines ? { machines } : {}), contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, ...((parent.kind || 'claude') === 'claude' ? inheritedModel(parent) : modelEffortOf(parent)), gateway: inherit && inherit.gateway ? inherit.gateway : null } };
+    return { entries: cat.entries.map(row), freeModels, ...(machines ? { machines } : {}), contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, ...((parent.kind || 'claude') === 'claude' ? inheritedModel(parent) : modelEffortOf(parent)), gateway: inherit && inherit.gateway ? inherit.gateway : null } };
   }
   // 풀지 못한 이름의 오류(후보와 고르는 명령을 글에 넣는다)
-  modelError(query, r, cat, lang = 'ko') {
-    const down = cat.gateways.filter((g) => !g.ok);
-    const downLine = down.length ? tb(lang, 'gwDown', { list: down.map((g) => `${g.connection || g.url}(${g.url}, ${g.why})`).join(', ') }) : '';
-    if (r.code === 'model_ambiguous') return apiError('model_ambiguous', tb(lang, 'modelAmbiguous', { query, lines: candidateLines(r.candidates, lang) }), { candidates: r.candidates.map((e) => ({ text: describeEntry(e, lang), command: e.command })) });
-    return apiError('model_unknown', tb(lang, 'modelUnknown', { query, near: r.candidates.length ? candidateLines(r.candidates, lang) : '', down: downLine }), { candidates: r.candidates.map((e) => ({ text: describeEntry(e, lang), command: e.command })) });
+  modelError(query, r, lang = 'ko') {
+    const h = harnessOf(r.kind);
+    const lines = r.candidates.length ? candidateLines(r.candidates, lang) : '';
+    return apiError(r.code, tb(lang, r.code === 'model_other_kind' ? 'modelOtherKind' : 'modelUnknown', { query, label: h ? h.label : r.kind, lines, near: (r.near || []).length ? candidateLines(r.near, lang) : '' }), { candidates: r.candidates.map((e) => ({ text: describeEntry(e, lang), command: e.command })) });
   }
-  // 무엇으로 띄우는가. type: launcher(호출자 그대로) | model(하네스 모델) | gateway(연결 모델, 그 연결을 쓰는 호출자로) | inherit-gateway(부모가 연결을 쓰는 claude) | inherit-harness(P115) | plain
+  // 무엇으로 띄우는가. type: launcher(호출자 그대로) | model(하네스 모델) | inherit-gateway(부모가 연결을 쓰는 claude) | inherit-harness(P115) | plain
   async routeOf(parent, o) {
     const lang = this.callerLang(parent); // P419
     if (o.launcher) {
@@ -1003,15 +1001,17 @@ export class Branch {
       // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 --kind와 함께 준 이름을 그대로 넘긴다(-m)
       const fh = o.kind ? harnessOf(String(o.kind)) : null;
       if (!r.ok && fh && fh.freeModel && isModelName(String(o.model))) { const m = String(o.model); return { type: 'model', kind: fh.kind, model: m, args: ['-m', m], gateway: null, resolved: { from: m, how: 'as-is', source: 'harness', to: tb(lang, 'asIs', { label: fh.label, model: m, flag: fh.kind === 'omo' ? '--model' : '-m' }), launcher: null, model: m, gateway: null, command: `atrium child ${tb(lang, 'nameSlot')} --kind ${fh.kind} --model ${m}` } }; }
-      if (!r.ok) throw this.modelError(String(o.model), r, cat, lang);
+      if (!r.ok) { // 풀지 못한 이름은 사건으로 남긴다(어떤 이름을 치는지 보고 목록·글을 고친다)
+        this.b.store.addEvent(parent.sessionId, 'model_unresolved', { model: String(o.model).slice(0, 80), kind: o.kind || null, why: r.code, near: r.candidates.map((e) => e.model || e.launcher) });
+        throw this.modelError(String(o.model), r, lang);
+      }
       const e = r.entry;
       const resolved = { from: String(o.model), how: r.how, source: e.source, to: describeEntry(e, lang), launcher: e.launcher || null, model: e.model || null, gateway: e.gateway || null, command: e.command, ...(r.unlisted ? { unlisted: true } : {}) }; // K10: 목록 밖 Claude Code ID를 그대로 넘겼다
       if (e.source === 'launcher') {
         const l = this.findLauncher(e.launcherId);
         return { type: 'launcher', launcher: l, kind: e.kind, gateway: e.gateway, resolved };
       }
-      if (e.source === 'harness') return { type: 'model', kind: e.kind, model: e.model, args: e.kind === 'claude' ? null : ['-m', e.model], gateway: null, resolved };
-      throw apiError('model_unknown', tb(lang, 'modelUnknownShort', { model: o.model }));
+      return { type: 'model', kind: e.kind, model: e.model, args: e.kind === 'claude' ? null : ['-m', e.model], gateway: null, resolved };
     }
     // P115: 다른 종류 부모(codex 등)가 종류를 주지 않으면 같은 하네스와 그 호출자 값(모델, 추가 인자, 실행 명령)을 물려준다. 권한 모드는 옮기지 않는다
     const pk = parent.kind || 'claude';

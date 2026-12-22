@@ -71,17 +71,17 @@ test('P201 호출자: pi 목록이 하네스 설명(드롭다운)과 freshModelL
 });
 
 test('P201 하위 띄우기: atrium child --kind pi --model deepseek/deepseek-flash를 찾는다(전에는 model_unknown). haiku는 여전히 Claude Code', () => {
-  const cat = buildCatalog({ launchers: [], gateways: [], harnessModels: { pi: parsePiModels(LIST).models } });
+  const cat = buildCatalog({ launchers: [], harnessModels: { pi: parsePiModels(LIST).models } });
   const a = resolveModel('deepseek/deepseek-flash', cat, { kind: 'pi' });
   assert.ok(a.ok); assert.equal(a.entry.kind, 'pi'); assert.equal(a.entry.model, 'deepseek/deepseek-flash');
   assert.match(a.entry.command, /--kind pi --model "?deepseek\/deepseek-flash"?$/);
-  const b = resolveModel('deepseek-flash', cat);
-  assert.ok(b.ok); assert.equal(b.entry.kind, 'pi');
+  const b = resolveModel('deepseek/deepseek-flash', cat);
+  assert.equal(b.code, 'model_other_kind'); assert.equal(b.candidates[0].kind, 'pi');
   const c = resolveModel('haiku', cat);
   assert.ok(c.ok); assert.equal(c.entry.kind, 'claude');
   const d = resolveModel('claude-haiku-5-5', cat, { kind: 'pi' });
-  assert.ok(d.ok); assert.equal(d.entry.model, 'anthropic/claude-haiku-5-5', '--kind pi면 제공자 없는 이름도 pi 모델');
-  const empty = buildCatalog({ launchers: [], gateways: [], harnessModels: {} });
+  assert.equal(d.ok, false); assert.ok(d.near.some((e) => e.model === 'anthropic/claude-haiku-5-5'), '제공자를 뗀 이름은 후보로만');
+  const empty = buildCatalog({ launchers: [], harnessModels: {} });
   assert.equal(resolveModel('deepseek/deepseek-flash', empty, { kind: 'pi' }).ok, false, '목록이 없으면 전처럼 모른다');
 });
 

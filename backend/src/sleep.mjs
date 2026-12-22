@@ -2,7 +2,7 @@
 // - 잠재우기: 리포 하나에 sleepAfterMin(분, 0이면 끔) 동안 아무 일이 없으면 그 리포의 잠재울 수 있는 세션(판이 띄운 Claude Code)을 모두 잠재운다.
 //   세션 하나는 claude를 /exit로 끝내고 그 터미널 패널(작업 공간)까지 닫는다(셸과 MCP 서버도 끝난다). 세션은 판에 남는 상태 sleeping이다
 //   (노드, 자리, 덩어리, 연결, 부모·자식, 메모, 이름 그대로). 세션 하나만 잠드는 규칙은 없다(P24에서 뺌). 셸과 다른 종류는 그대로 둔다.
-// - "아무 일"(sessionActivity): 그 리포의 어떤 세션이든 일하는 중·내 차례·신뢰 대기·시작 중, 전달 대기, 돌아가는 루프, 보내지 않은 초안,
+// - "아무 일"(sessionActivity): 그 리포의 어떤 세션이든 일하는 중·내 차례·신뢰 대기·시작 중, 전달 대기, 보내지 않은 초안,
 //   화면에서 보는 노드(초점, 가까이 얼굴), 다른 리포에서 일하는 하위 세션이 있는 부모(그리고 P21처럼 일하는 부모의 하위 세션).
 //   P159: 부모·하위는 일 관계(일 부모)로 센다. 동료·독립은 서로를 깨어 있게 하지 않는다.
 //   사람이 손댄 때(보기·입력·보내기)는 쉬기 시작한 때(idleSince)로 센다. 마지막 일이 끝난 뒤 정한 시간이 지나야 잠재운다(일이 보인 때를 tick마다 기억한다).
@@ -39,6 +39,7 @@ import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
 import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션도 같은 규칙으로 잠재우고 깨운다
 import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+import { runJob } from './loop-watch.mjs';
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
 const BT = (b, key, vars) => T(boardLang(b), key, vars);
@@ -75,8 +76,8 @@ export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
 // P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
 // P455: remote_unknown — 원격 세션의 뒤 일을 잴 수 없다(ssh ps 실패), machine_offline — 원격 기계에 닿지 않는다(끊김·스위치 꺼짐). 둘 다 일이 아니라 대상에서만 빠진다(이 PC 세션의 잠재우기를 막지 않는다)
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
-const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
+const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
 // P105: 세션에 도는 Claude Code 뒤 일(뒤 셸·뒤 하위 에이전트)이 있는가. 순수 함수. → { n, via: 'process'|'hook' } | null
@@ -238,7 +239,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
 }
 
 // 세션 하나가 그 리포를 깨워 두는 일(없으면 null). 순수 함수.
-// x: { kind, state, waking, draft, delivering, loops, bg, sched, childBusy, parentBusy, viewed }
+// x: { kind, state, waking, draft, delivering, bg, sched, childBusy, parentBusy, viewed }
 // mode: auto(저절로), bulk(쉬는 리포 모두), hand(사람이 이 리포를 잠재움. 메뉴를 누르면 늘 보고 있으므로 보는 노드는 보지 않는다)
 export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.offline) return null; // P455: 닿지 않는 원격 기계의 세션(낡은 상태)은 리포를 깨워 두지 않는다(스위치를 꺼도 이 PC 잠재우기는 그대로)
@@ -247,7 +248,6 @@ export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.state === 'waiting' || x.state === 'trust_wait') return 'needs_you';
   if (x.draft && x.kind !== 'shell') return 'draft'; // 손으로 잠재울 때도: /exit가 초안 뒤에 붙어 제출된다. P170: 하네스는 Ctrl+C가 초안을 지운다
   if (x.delivering) return 'delivering';
-  if (x.loops) return 'loop';
   if (x.inner) return 'inner_work'; // P296: 안의 에이전트가 화면 없이 돈다(잠재우면 함께 끝난다)
   if (x.bg) return 'background'; // P105: 뒤 셸·뒤 하위 에이전트. 손으로 잠재울 때도(잠재우면 claude와 함께 끝난다)
   if (x.sched && !(mode === 'hand' && x.schedCarry)) return 'scheduled'; // P395: 세션 안 예약. P398: Claude Code는 다음 차례가 문턱 안일 때만(멀면 옮겨 싣고 잠재운다), 손으로 잠재울 때는 옮겨 싣는다(D3). AGY 예약은 옮길 수 없어 늘 막는다
@@ -396,7 +396,7 @@ export class Sleeper {
       },
       'sleep.status': () => this.status(),
     };
-    if (timers) this.timer = setInterval(() => this.tick().catch((e) => b.log('sleep tick error', e.stack)), tickMs);
+    if (timers) this.timer = setInterval(() => runJob('timer sleep', () => this.tick()).catch((e) => b.log('sleep tick error', e.stack)), tickMs);
   }
   stop() { clearInterval(this.timer); }
   dropClient(c) { this.touchViewed(c, this.focus.get(c) || []); this.focus.delete(c); this.inputAt.delete(c); }
@@ -478,7 +478,7 @@ export class Sleeper {
       machine: mach || null, offline, remoteUnknown: !!mach && !offline && !s.rt.sleep && !!rs && !rs.ok, // P455
       name: s.name, kind, hooked: b.hooked(s), harness, convKnown: kind === 'claude' ? b.hooked(s) && convoOf(s, b.cfg.claudeProjects).exists : harness && !!harnessConvId(s),
       state: deriveState(s.rt).state, sleeping: !!s.rt.sleep, waking: this.wakes.has(s.sessionId), closing: b.killing.has(s.sessionId) || this.going.has(s.sessionId),
-      draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
+      draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0,
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
       sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면). P398: Claude Code는 문턱 안만
@@ -1160,10 +1160,12 @@ export class Sleeper {
     this.wakes.set(s.sessionId, job);
     return job;
   }
-  // claude가 끝났다(이어 가기 실패). 끝 화면의 오류 줄(hc pane_moved, applyExitText)이 조금 늦게 오므로 잠깐 기다렸다 끝남을 담은 오류를 돌려준다
+  // claude가 끝났다(이어 가기 실패). 끝 화면의 오류 줄(hc pane_moved, applyExitText)이 조금 늦게 오므로 잠깐 기다렸다 끝남을 담은 오류를 돌려준다.
+  //   기다리는 사이 끝남이 풀렸으면(살아 있는 claude를 끝난 것으로 적었다) null: 부른 쪽은 계속 기다린다
   async resumeExitError(s) {
     for (const t = Date.now(); s.rt.exit && !s.rt.exit.error && Date.now() - t < this.exitSettleMs; ) await sleep(50);
-    const x = s.rt.exit ? { ...s.rt.exit } : {};
+    if (!s.rt.exit) return null;
+    const x = { ...s.rt.exit };
     return Object.assign(apiError('resume_failed', BT(this.b, 'wake.resumeExited', { kind: s.kind || 'claude', exit: x.kind, guessed: !!x.guessed, code: x.code ?? null, reason: x.reason, error: x.error || null })), { exit: x, hooks: s.rt.hooksSinceLaunch || 0 });
   }
   async _wake(s, why, attempt = 0) {
@@ -1174,7 +1176,7 @@ export class Sleeper {
     const z = { ...s.rt.sleep, error: undefined };
     s.waking = { at: t0, why };
     b.broadcastSession(s, { cause: `wake:${why}` });
-    let created = null;
+    let created = null, cleared = false; // cleared: 끝남 표시가 풀려 계속 기다렸다
     try {
       b.requireTerminal();
       // P412: 워크트리에서 일하던 세션은 그 워크트리에서 잇는다(home-wt.mjs). 지워졌으면 저절로 깨울 때는 잇지 않고(아래 실패 길: 보낼 글 취소) 부모에게 알리고,
@@ -1207,20 +1209,25 @@ export class Sleeper {
         if (st.agent && st.agent.launchPending !== undefined) s.rt.term.launchPending = st.agent.launchPending;
       } else await b.startHarness(s, { resume: true, why: 'wake' });
       // 준비될 때까지(ready, 또는 사람이 필요한 상태). claude가 끝나면(이어 가기 실패) 잠듦으로 되돌린다
+      const exited = async () => { if (!s.rt.exit) return; const err = await this.resumeExitError(s); if (err) throw err; cleared = true; };
+      const READY = ['ready', 'working', 'waiting', 'trust_wait', 'error'];
       let state = deriveState(s.rt).state;
-      for (const tw = Date.now(); Date.now() - tw < this.wakeReadyMs; ) {
+      for (const tw = Date.now(); ; ) {
+        while (Date.now() - tw < this.wakeReadyMs) {
+          await exited();
+          state = deriveState(s.rt).state;
+          if (READY.includes(state)) break;
+          if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
+          await sleep(200);
+        }
+        if (!READY.includes(state)) throw apiError('timeout', BT(b, 'wake.timeout', { sec: Math.round(this.wakeReadyMs / 1000) }));
+        // 이어 간 직후 터미널이 idle을 알려도 Claude Code 입력 칸이 아직 Enter를 받지 않을 때가 있다(P21 창 시험: 깬 직후 보낸 글이 제출되지 않고 입력 칸에 남음).
+        // 깨우는 중(s.waking)인 동안 전달은 starting으로 기다리므로 잠깐 더 둔다
+        if (state === 'ready' && this.settleMs) await sleep(this.settleMs);
+        await exited();
         state = deriveState(s.rt).state;
-        if (s.rt.exit) throw await this.resumeExitError(s);
-        if (['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) break;
-        if (!b.sessions.has(s.sessionId)) throw apiError('closed', BT(b, 'wake.closed'));
-        await sleep(200);
+        if (READY.includes(state)) break; // 끝남이 풀린 뒤 아직 뜨는 중이면 다시 기다린다
       }
-      if (!['ready', 'working', 'waiting', 'trust_wait', 'error'].includes(state)) throw apiError('timeout', BT(b, 'wake.timeout', { sec: Math.round(this.wakeReadyMs / 1000) }));
-      // 이어 간 직후 터미널이 idle을 알려도 Claude Code 입력 칸이 아직 Enter를 받지 않을 때가 있다(P21 창 시험: 깬 직후 보낸 글이 제출되지 않고 입력 칸에 남음).
-      // 깨우는 중(s.waking)인 동안 전달은 starting으로 기다리므로 잠깐 더 둔다
-      if (state === 'ready' && this.settleMs) await sleep(this.settleMs);
-      if (s.rt.exit) throw await this.resumeExitError(s);
-      state = deriveState(s.rt).state;
       s.wokeAt = Date.now(); s.waking = null; s.draft = false;
       this.remoteScan.delete(s.sessionId); this.remoteLearn.delete(s.sessionId); // P455
       const out = { woke: true, name: s.name, why, plan, convId: conv.convId, state, ms: Date.now() - t0, sleptMs: t0 - (z.at || t0), paneId: s.paneId, cwd: runCwd, ...(mach ? { machine: mach } : {}), ...(rm ? { model: rm } : {}), ...(rc.gone ? { worktreeGone: rc.home.path } : {}) }; // P227: 이어 간 모델·노력 수준과 출처. P412: 이어 간 폴더
@@ -1235,7 +1242,8 @@ export class Sleeper {
       if (e.exit) { if (e.exit.code != null) error.exitCode = e.exit.code; if (e.exit.screen && e.exit.screen.length) error.screen = e.exit.screen; } // sched-wake: 끝 화면의 오류 줄(진단)
       // sched-wake: 보낼 글이 있어 저절로 깨우다 시작 직후 끝났으면 글을 남기고 잠깐 뒤 다시 깨운다(사람이 깨운 것은 바로 실패를 보인다)
       const left = this.wakeRetryMs.length - attempt;
-      const retry = e.code === 'resume_failed' && transientWakeExit(e.exit, e.hooks) && !humanWake(why) && left > 0 && b.sessions.has(s.sessionId) && b.queue.pending(s.sessionId) > 0;
+      const again = (e.code === 'resume_failed' && transientWakeExit(e.exit, e.hooks)) || (e.code === 'timeout' && cleared); // 끝남이 풀렸는데 끝내 준비되지 않은 것도
+      const retry = again && !humanWake(why) && left > 0 && b.sessions.has(s.sessionId) && b.queue.pending(s.sessionId) > 0;
       const offline = error.code === 'machine_offline'; // P455: 원격 기계에 닿지 않음 → 보낼 글을 남기고, 저절로 깨우기면 부모에게 한 번 알린다. 다시 연결되면 machineBack이 까닭을 지운다
       if (created && b.sessions.has(s.sessionId)) {
         // 만든 패널을 닫고 잠듦으로 되돌린다

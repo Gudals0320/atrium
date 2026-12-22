@@ -526,7 +526,6 @@ async function shoot() {
 
   api('settings.set', { key: 'language', value: 'en' });
   api('settings.set', { key: 'workLight', value: 'on' });
-  api('settings.set', { key: 'missionStyle', value: 'territories' });
   api('settings.set', { key: 'remotePasskey', value: false });
   api('settings.set', { key: 'remoteAccess', value: true });
   for (const d of (api('device.list').devices || [])) api('device.revoke', { id: d.id });

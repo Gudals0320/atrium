@@ -1,5 +1,6 @@
-// 저장소(store.mjs)의 P6b 표(ARCH 4절 I): 명령 바 대화 기록(Thread), 메모 노드, 칸반 노드, 루프. 설정은 meta 표의 `settings` 한 줄이다.
+// 저장소(store.mjs)의 P6b 표(ARCH 4절 I): 명령 바 대화 기록(Thread), 메모 노드, 칸반 노드. 설정은 meta 표의 `settings` 한 줄이다.
 // store.mjs가 이 파일을 불러 표를 만들고 Store에 메서드를 붙인다. 저장소 모듈의 일부라 SQL은 store.mjs와 이 파일에만 둔다(ARCH 5절 "저장소").
+// loops 표는 걷은 루프(옛 I5)의 것이다: 옛 줄을 지우지 않고 읽기만 한다(loops-retired.mjs).
 // 모두 새 표라 P5까지의 board.db에는 CREATE TABLE IF NOT EXISTS로 빈 표가 생길 뿐 옮길 것이 없다(backend/test/p6b.test.mjs).
 
 export const RECORDS_SCHEMA = `
@@ -124,19 +125,8 @@ export const recordMethods = {
   },
   deleteKanban(id) { this.st('DELETE FROM kanbans WHERE kanban_id = ?').run(id); },
 
-  // ---------- 루프(I5) ----------
+  // ---------- 걷은 루프(옛 I5): 읽기만 ----------
   loops() { return this.st('SELECT * FROM loops ORDER BY created_at').all().map(loopRow); },
-  getLoop(id) { return loopRow(this.st('SELECT * FROM loops WHERE loop_id = ?').get(id)); },
-  insertLoop(l) {
-    this.st('INSERT INTO loops (loop_id, target_kind, target_id, prompt, trig, stop, status, next_at, per, history, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(l.loopId, l.target.kind, l.target.id, l.prompt, J(l.trigger), J(l.stop), l.status, l.nextAt ?? null, J(l.per || {}), J(l.history || []), l.createdAt, l.createdAt);
-  },
-  // 루프 한 줄을 통째로 저장한다(상태, 센 값, 세션별 상태, 최근 기록)
-  saveLoop(l) {
-    this.st('UPDATE loops SET status = ?, runs = ?, skips = ?, elapsed_ms = ?, next_at = ?, last_run_at = ?, stop_reason = ?, per = ?, history = ?, updated_at = ? WHERE loop_id = ?')
-      .run(l.status, l.runs, l.skips, Math.round(l.elapsedMs), l.nextAt ?? null, l.lastRunAt ?? null, l.stopReason ?? null, J(l.per || {}), J(l.history || []), Date.now(), l.loopId);
-  },
-  deleteLoop(id) { this.st('DELETE FROM loops WHERE loop_id = ?').run(id); },
 };
 
 export function installRecords(Store) { Object.assign(Store.prototype, recordMethods); }

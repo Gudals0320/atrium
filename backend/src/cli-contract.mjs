@@ -1,5 +1,5 @@
 // P115: 판이 띄운 세션의 atrium 명령 계약(atrium help --json). 동사, 인자, 출력 모양, 종료 코드, 계약 버전.
-// 하네스마다 스킬·hook을 맞추지 않고, 모델은 `atrium help` 하나로 쓸 수 있어야 한다(이슈 #11 4.1 1층). 동사와 출력은 P8~P81 그대로다.
+// 하네스마다 스킬·hook을 맞추지 않고, 모델은 `atrium help`(목록)와 `atrium help <동사>`로 쓸 수 있어야 한다(이슈 #11 4.1 1층). 동사와 출력은 P8~P81 그대로다.
 // 버전: 동사·인자·출력 모양을 바꾸거나 빼면 올린다. 더하기만 하면 그대로 둔다.
 // 2(P116): 에이전트끼리 일 시키기 prompt·wait·read를 더하고(전에는 터미널 명령), 하위 세션 응답의 다음 명령(next)이 atrium 명령이 되었다. 종료 코드 3(기다리는 시간이 끝남)
 // 3(P156): 일 관계(하위·동료·독립). child --peer와 응답 relation, relate 동사, children은 하위 관계만(동료는 peers), child-kill은 하위 관계로만 내려가고 남긴 세션(kept),
@@ -69,7 +69,10 @@ import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규�
 //   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
 // 19(2026-12-10): 병합 봇(merger)을 걷었다. merge 동사, guide merger, child·prompt --no-review, done --to worker, done 응답의 merge·mergeAsk·retire·review 칸과
 //   claimedBy merger, items의 merge 칸을 걷었다(옛 CLI가 치면 merger_removed). 착지는 land 하나다(빼기라 올렸다)
-export const CONTRACT_VERSION = 19;
+// 20(2026-12-22): child --model은 한 종류 안의 정확한 이름·별칭만 받는다(--kind가 없으면 Claude Code). 말로 한 이름의 느슨한 맞춤과 오류 model_ambiguous를 걷고 model_other_kind를 더했다.
+//   models 응답의 gateways와 줄의 label·connection·host·variants 칸을 걷었다(빈 칸이었다).
+//   atrium help는 동사 목록만, 동사 하나는 help <동사>(<동사> --help), 전의 전문은 help --all이다
+export const CONTRACT_VERSION = 20;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';
 import { langOf } from './lang.mjs';
@@ -113,7 +116,7 @@ const VERB_SHAPE = [
   { name: 'child-tools', out: ['name', 'full', 'lean', 'reopen'] },
   { name: 'child-wait', out: ['name', 'state', 'timeout', 'next'] },
   { name: 'wake', out: ['name', 'woke', 'state', 'next', 'docLine'] }, // lead-canon: docLine
-  { name: 'models', out: ['entries', 'gateways', 'parent'] },
+  { name: 'models', out: ['entries', 'freeModels', 'contracts', 'parent'] },
   // P180: 일 단위. 첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일을 받은 세션이 끝을 알린다
   { name: 'done', out: ['unit', 'result', 'parent', 'claimedBy', 'next', 'queued', 'records', 'land', 'late'] }, // k16: land. delivery-fu 2: late(앞 일에 붙은 늦은 보고 { next })
   { name: 'item', out: ['item', 'queued'] },
@@ -189,14 +192,34 @@ export function permHelpLine(perm, lang = 'ko') {
   if (!perm || !perm.allowed) return null;
   return tc(lang, perm.scope === 'sub' ? 'permSub' : perm.scope === 'remote' ? 'permRemote' : 'permFree'); // P449: 원격 기계 세션
 }
-// 모델이 읽는 짧은 사용법(동사마다 한 줄). P296: perm을 주면 그 세션의 허용 동사만. P419: lang(부른 세션의 언어)
+// 동사 하나의 사용법(인자와 설명)
+const usageOf = (v) => `  atrium ${v.name}${v.args.length ? ' ' + v.args.join(' ') : ''}\n      ${v.does}`;
+export function verbHelp(name, perm = null, lang = 'ko') {
+  const v = verbsFor(perm && perm.allowed, lang).find((x) => x.name === name);
+  return v ? usageOf(v) : null;
+}
+// atrium help: 이 세션이 쓸 수 있는 동사 목록(한 줄 설명은 새 동사 알림과 같은 글)과 하나·모두 보는 법. unknown은 없는 동사를 물었을 때 그 이름
+export function helpList(perm = null, lang = 'ko', { unknown = null } = {}) {
+  const line = permHelpLine(perm, lang);
+  const names = verbsFor(perm && perm.allowed, lang).map((v) => v.name).filter((n) => n !== 'help');
+  const w = Math.max(...names.map((n) => n.length));
+  return [
+    ...(unknown ? [tc(lang, 'helpUnknown', { verb: unknown })] : []),
+    tc(lang, 'shortHead', { v: CONTRACT_VERSION }),
+    ...(line ? [line] : []),
+    tc(lang, 'helpList'),
+    ...names.map((n) => `  atrium ${n.padEnd(w)}  ${briefText(langOf(lang), 'verb.' + n)}`),
+    tc(lang, 'helpFoot'),
+  ].join('\n');
+}
+// 모든 동사의 사용법(atrium help --all, 동사마다 한 덩이). P296: perm을 주면 그 세션의 허용 동사만. P419: lang(부른 세션의 언어)
 export function shortHelp(perm = null, lang = 'ko') {
   const line = permHelpLine(perm, lang);
   const orch = !!(perm && perm.allowed);
   return [
     tc(lang, 'shortHead', { v: CONTRACT_VERSION }),
     ...(line ? [line] : []),
-    ...verbsFor(perm && perm.allowed, lang).map((v) => `  atrium ${v.name}${v.args.length ? ' ' + v.args.join(' ') : ''}\n      ${v.does}`),
+    ...verbsFor(perm && perm.allowed, lang).map(usageOf),
     tc(lang, orch ? 'namesOrch' : 'names'), // P296·P297: 하네스 안 위임을 막지 않게
     ...(orch ? [] : relationHelpOf(lang)),
     ...(orch ? [] : [ruleOf(lang, REVIVE_RULE, 'reviveRule')]), // P360
