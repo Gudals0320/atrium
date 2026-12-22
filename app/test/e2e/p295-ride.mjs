@@ -1,5 +1,5 @@
 // P295 창 시험: 답 실어 보내기. 개발용 판에 haiku 리드(lead)와 다른 haiku(other)를 띄워
-// (1) --no-wait 결정 카드에 답 → 리드에 아무것도 안 감 → other가 리드에 atrium prompt → 한 전달에 답이 앞에 붙어 감,
+// (1) 결정 카드에 "다음 메시지와"를 골라 답 → 리드에 아무것도 안 감 → other가 리드에 atrium prompt → 한 전달에 답이 앞에 붙어 감(고르지 않은 답은 쉬면 스스로 간다, card-replies.mjs),
 // (2) 기다리는 결정 카드(턴 끝에 물음)에 답 → 곧바로 감을 보고, PC 목록(카드의 보내는 때 표시, 다음 메시지와 갈 답 줄, 노드 표식, ko·en)과
 // 휴대폰 시트(ko·en) 그림을 찍는다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p295, 48045, backend/.dev)만. 창의 원격 디버깅 포트 9526, 휴대폰 흉내 프록시 48245. 한 번에 한 창·브라우저만.
@@ -78,7 +78,7 @@ async function live() {
   check('리드가 --no-wait 카드를 남김(timing next)', !!c1 && c1.timing === 'next' && c1.timingBy === 'agent', c1 && { timing: c1.timing, by: c1.timingBy });
   await idle('lead'); await sleep(3000); dropAuto();
   const n0 = dOf('lead').length;
-  const r1 = call('decision.answer', { id: c1.id, answer: '좋다' });
+  const r1 = call('decision.answer', { id: c1.id, answer: '좋다', timing: 'next' });
   check('답 → 붙잡음(riding), 보낸 것 없음', r1.held === true && r1.riding === true && !r1.deliveryId, { held: r1.held, riding: r1.riding, deliveryId: r1.deliveryId });
   await sleep(8000);
   const n1 = dOf('lead').length;
@@ -123,7 +123,7 @@ async function seedShots() {
   check('그림용 카드 넷', !!ok, ok && ok.map((c) => [c.id, c.name, c.kind, c.timing]));
   await idle('lead'); await idle('other'); await sleep(3000); dropAuto();
   const oc = cards().find((c) => c.question === '그림용: 다음에 알려 주세요');
-  const r = call('decision.answer', { id: oc.id, answer: '좋아요' });
+  const r = call('decision.answer', { id: oc.id, answer: '좋아요', timing: 'next' });
   check('other 답 → 다음 메시지와(riding)', r.riding === true, r);
 }
 
@@ -132,15 +132,15 @@ async function pcShots(page, lang) {
   await page.waitForSelector('[data-role=decisions]', { timeout: 15000 });
   await page.click('[data-role=decisions]'); await sleep(800);
   const tags = await page.$$eval('[data-role=decisions-list] [data-action=decision-timing]', (xs) => xs.map((x) => ({ t: x.dataset.timing, text: x.textContent })));
-  check(`[${lang}] 카드의 보내는 때 표시(바로 감·다음 메시지와)`, tags.some((x) => x.t === 'now') && tags.some((x) => x.t === 'next'), tags);
+  check(`[${lang}] 카드의 보내는 때 표시(쉬는 세션이라 바로 감)`, tags.length > 0 && tags.every((x) => x.t === 'now'), tags);
   const held = await page.$$eval('[data-role=decisions-list] [data-role=decision-held]', (xs) => xs.map((x) => ({ riding: x.dataset.riding || null, text: x.textContent })));
   check(`[${lang}] 다음 메시지와 갈 답 줄(@other)`, held.some((h) => h.riding === '1' && h.text.includes('@other') && h.text.includes(lang === 'ko' ? '다음 메시지와 함께 갈 답 1' : 'going with the next message')), held);
   await shot(page, `pc-list-${lang}`);
-  // 사람이 바꿈: 첫 next 표시를 눌러 now로
-  const flip = await page.$('[data-role=decisions-list] [data-action=decision-timing][data-timing=next]');
+  // 사람이 바꿈: 첫 표시를 눌러 다음 메시지와로
+  const flip = await page.$('[data-role=decisions-list] [data-action=decision-timing][data-timing=now]');
   if (flip) { await flip.click(); await sleep(300); }
   const after = await page.$$eval('[data-role=decisions-list] [data-action=decision-timing].picked', (xs) => xs.map((x) => x.dataset.timing));
-  check(`[${lang}] 표시를 누르면 바뀜(next → now)`, after.includes('now'), after);
+  check(`[${lang}] 표시를 누르면 바뀜(now → next)`, after.includes('next'), after);
   await shot(page, `pc-list-flipped-${lang}`);
   await page.keyboard.press('Escape'); await sleep(400);
   const mark = await page.$$eval('[data-role=decision-ride]', (xs) => xs.map((x) => x.textContent));
@@ -183,7 +183,7 @@ async function phone() {
         await pg.tap('[data-role=pl-decisions]'); await sleep(700);
         const tags = await pg.$$eval('[data-role=decisions-sheet] [data-action=decision-timing]', (xs) => xs.map((x) => x.dataset.timing));
         const held = await pg.$$eval('[data-role=decisions-sheet] [data-role=decision-held][data-riding="1"]', (xs) => xs.map((x) => x.textContent));
-        check(`[phone ${lang}] 시트의 보내는 때 표시와 다음 메시지와 갈 답 줄`, tags.includes('now') && tags.includes('next') && held.length === 1, { tags, held });
+        check(`[phone ${lang}] 시트의 보내는 때 표시와 다음 메시지와 갈 답 줄`, tags.length > 0 && held.length === 1, { tags, held });
         await shot(pg, `phone-sheet-${lang}`);
         await ctx.close();
       }

@@ -177,7 +177,7 @@ boardHandle('mt:notify', (_e, n) => {
   // P58: ifHidden이면 창이 보이고 초점이 있을 때 띄우지 않는다(창의 실제 상태는 main이 안다)
   if (n.ifHidden && win && !win.isDestroyed() && !noticeWay({ visible: win.isVisible() && !win.isMinimized(), focused: win.isFocused() }).os) return { shown: false, reason: 'window-visible' };
   const note = new Notification({ title: String(n.title || APP_NAME).slice(0, 120), body: String(n.body || '').slice(0, 240), icon: NOTIFY_ICON, silent: false });
-  const rec = { sessionId: n.sessionId, key: n.key, at: Date.now(), shown: false, clicked: false, note };
+  const rec = { sessionId: n.sessionId, cardId: n.cardId || null, key: n.key, at: Date.now(), shown: false, clicked: false, note };
   note.on('show', () => { rec.shown = true; log(`notification shown ${n.sessionId} ${n.key}`); });
   note.on('click', () => {
     rec.clicked = true;

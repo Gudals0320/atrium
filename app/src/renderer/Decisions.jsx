@@ -395,9 +395,14 @@ export function DecisionPill() {
     if (!focus) return undefined;
     if (place === 'gone') { const tm = setTimeout(() => { toast(t('cardNotice.gone')); clearTodoFocus(focus); }, 2500); return () => clearTimeout(tm); }
     setMissionOpen(false); setOpen(true);
-    const scroll = setTimeout(() => { const el = ref.current && ref.current.querySelector('.mt-dc-item.hot'); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
-    const end = setTimeout(() => clearTodoFocus(focus), 3000);
-    return () => { clearTimeout(scroll); clearTimeout(end); };
+    // 새로 연 창은 여는 화면(Splash)이 걷힌 뒤부터 3초 강조한다
+    let seen = 0;
+    const iv = setInterval(() => {
+      if (document.querySelector('[data-role=splash]')) return;
+      if (!seen) { seen = Date.now(); const el = ref.current && ref.current.querySelector('.mt-dc-item.hot'); if (el) el.scrollIntoView({ block: 'center' }); }
+      else if (Date.now() - seen > 3000) clearTodoFocus(focus);
+    }, 80);
+    return () => clearInterval(iv);
   }, [focus, place]);
   if (!total) return null;
   const go = (id) => { setOpen(false); goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); };

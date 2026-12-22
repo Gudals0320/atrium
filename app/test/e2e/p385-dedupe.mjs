@@ -19,7 +19,7 @@ for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HE
 process.env.MT_E2E_OUT = 'p385';
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');
 const { boardAgent } = await import('./lib/board-agent.mjs');
-const ENV = devBoardEnv({ name: 'p385', port: 48106, root: DEV, convos: CONVOS, extra: { ATRIUM_USAGE_PROBE: 'off' } });
+const ENV = devBoardEnv({ name: 'p385', port: 48106, root: DEV, convos: CONVOS, extra: { ATRIUM_USAGE_PROBE: 'off', ATRIUM_AUTO_CARD_DELAY_MS: '0' /* card-replies: 턴 끝 3분 기다림 없이 */ } });
 assertIsolated(ENV, { root: DEV, window: true });
 Object.assign(process.env, ENV);
 const { launch, closeApp, OUT } = await import('./harness.mjs');

@@ -3190,7 +3190,7 @@ export default {
     group: { basics: 'Basics', session: 'Sessions', automation: 'Automation', connect: 'Connections', advanced: 'Advanced' },
     desc: {
       general: 'Language, scale, working light, tray and updates.',
-      alerts: 'Subscription usage alerts, how usage is checked, and goal lane notices.',
+      alerts: 'To-do card notifications, subscription usage alerts, how usage is checked, and goal lane notices.',
       launchers: 'Launchers start sessions (harness, model, effort, approval). Bots use these launchers too.',
       sleep: 'When idle sessions go to sleep to save memory.',
       resources: 'Keep board sessions from hogging the PC: lower their priority, watch for runaway memory, and report when the whole PC CPU stays at 100%.',
