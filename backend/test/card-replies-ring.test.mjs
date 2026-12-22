@@ -13,6 +13,7 @@ import { workspaceOf } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { SETTINGS, DEFAULTS } from '../src/settings.mjs';
+import { noticeRetiredLoops, isLoopsCard } from '../src/loops-retired.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-cardring-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -104,6 +105,13 @@ test('에이전트가 남긴 카드는 만든 때를 알릴 때로 갖고, 나�
     assert.equal(cardOf(b, auto.id).ringAt, null);
     const bc = b.decisions.boardCard(s.sessionId, { question: '판 카드?', options: ['예'] });
     assert.equal(cardOf(b, bc.id).ringAt, null);
+    // 걷은 루프 알림 카드('@loops')도 판 카드다: 목록에는 보이고, 미뤘다 때가 되어도 Windows 알림은 없다
+    b.store.loops = () => [{ loopId: 'r1', status: 'active', target: { id: s.sessionId }, trigger: { type: 'interval', everyMs: 600_000 }, prompt: '시험' }];
+    const lc = noticeRetiredLoops(b, { now: () => b.clock });
+    const loopsNow = () => b.decisions.openAll().find(isLoopsCard);
+    assert.equal(loopsNow().id, lc.id); assert.equal(loopsNow().ringAt, null);
+    b.branch.handlers['decision.snooze']({ id: lc.id, until: b.clock + 3600_000 }); b.clock += 3700_000; b.decisions.wakeDue();
+    assert.equal(loopsNow().deferred, false); assert.equal(loopsNow().ringAt, null);
     assert.equal(SETTINGS.cardNotify.type, 'boolean'); assert.equal(DEFAULTS.cardNotify, true);
   } finally { await stop(); }
 });
