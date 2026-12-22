@@ -18,7 +18,7 @@ import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
 import { SessionScreen } from './MobileSession.jsx'; // P355: 세션 화면
 import { noteLayout } from './lib/phone-telemetry.js'; // P355: 배치 값 한 번(아래 잘림을 숫자로)
-import { activeCards, laterCards, snoozeTimes, cardActs, pickDefault, pickedTime, kindWord, choicesOf, kindClass, cardPlace, whenText, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
+import { activeCards, laterCards, snoozeTimes, cardActs, pickDefault, pickedTime, kindWord, choicesOf, kindClass, cardPlace, whenText, heldGroups, heldWhat, heldLine, shapeKey } from './lib/decisions.js';
 import { copyText } from './lib/copy-text.js'; // 실행 카드의 명령 복사(PC와 같은 함수)
 import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
 import { clampPhoneScale, PHONE_SCALE_DEFAULT } from './lib/scale.js';
@@ -331,10 +331,10 @@ function MpHeld({ g, t }) {
     call('decision.undo', { id: x.id }, { kind: 'todo' }).catch((e) => { setUndoing((s) => { const n = new Set(s); n.delete(x.id); return n; }); toast(t('p429.undoFail', { error: errText(e) }), 'error'); });
   };
   const one = g.cards.length === 1 && g.n === 1;
-  const state = sending ? t('p438.sending') : g.n > 1 ? t('p439.waitingN', { n: g.n }) : t('p429.waiting');
+  const state = sending ? t('p438.sending') : t(heldLine(g.when)[0], { n: g.n }); // card-replies: PC와 같은 말
   const sendBtn = <button type="button" className="mt-mp-btn attn" data-action="mp-todo-send" disabled={sending} onClick={send}>{t('autoDecisions.sendNow')}</button>;
   return (
-    <div className="mt-mp-card mt-mp-held-card" data-role="mp-held-answers" data-session={g.sessionId} data-count={g.n} data-state={sending ? 'sending' : undefined}>
+    <div className="mt-mp-card mt-mp-held-card" data-role="mp-held-answers" data-when={g.when || undefined} data-session={g.sessionId} data-count={g.n} data-state={sending ? 'sending' : undefined}>
       <div className="mt-mp-todo-line"><span className="nm">@{rowName}</span><span className="held-state" data-role="mp-held-state">{state}</span>{one ? null : <span className="held-btns">{sendBtn}</span>}</div>
       {g.cards.map((x) => (
         <div key={x.id} className="mt-mp-held-row" data-role="mp-held-card" data-id={x.id} data-act={x.act}>

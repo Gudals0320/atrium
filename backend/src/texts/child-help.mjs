@@ -78,7 +78,7 @@ export const TEXTS = {
       A question the human must decide ("Shall I wrap it up like this?", "Shall I go this way?"): ask it in writing in the conversation, and with this also leave it on the board as a decision card. Returns the card number.
       It does not replace the conversation. End your turn after leaving it. When the human answers on the card a "[Decision] <question> → <answer>" message comes in; if they ignore it, nothing comes (no re-asking).
       If the human answers directly in the conversation, the board closes the card. Permission, trust, model and harness questions are not cards.
-      --no-wait is a question you don't wait on: the answer does not come right away but rides in front of the next message sent to you (saves turns). --wait is a question you stop and wait for (comes right away).
+      --no-wait is a question you don't wait on: the answer comes soon after you go idle, or in front of a message sent to you before that. --wait is a question you stop and wait for (comes right away).
       Without either, the board decides: right away if you are resting after the turn you asked in, in the next message if you did other work in between.
       Limits: question ${ASK_QUESTION_MAX} chars, ${ASK_OPTIONS_MAX} options (${ASK_OPTION_MAX} chars each), context ${ASK_WHY_MAX} chars, ${ASK_OPEN_MAX} open cards. Only sessions that work directly with the human use it (a sub-worker asks its parent with atrium prompt).
   atrium ask --done <n>      Closes your card that the human answered another way (or that no longer matters)
@@ -87,7 +87,7 @@ export const TEXTS = {
       Something the human has to do (a command to type in a terminal, an action, a check, something put off for later): write it in the conversation, and with this also leave it on the board's "To do" list. Returns the card number.
       The default is an action: when the human presses "done" it is only recorded (with --tell, a "[Do] <task> → done" message comes). --cmd is a command for the human to copy (${TODO_CMDS_MAX} of them, ${TODO_CMD_MAX} chars each).
       --check is a check: when the human answers done/not done with a one-line note, a "[Check] <task> → done: note" message comes.
-      Check results and --tell's done ride in front of the next message sent to you by default. If you will stop and wait for that answer, use --wait (comes right away).
+      Check results and --tell's done come soon after you go idle, or in front of a message sent to you before that. If you will stop and wait for that answer, use --wait (comes right away).
       --later is for later: with a date or time it stays hidden until then and then shows (a date alone means 9:00 that day); with a condition text it stays under "Later" until the human brings it out (up to ${TODO_LATER_MAX} separately).
       Up to ${ASK_OPEN_MAX} open cards, together with decision cards. Only sessions that work directly with the human use it (a sub-worker hands it to its parent with atrium prompt).
   atrium todo --done <n>     Closes your card that is done or no longer matters
@@ -194,7 +194,7 @@ This command works only in sessions the board launched. There are no other board
       사람이 정해야 할 질문("이대로 마무리할까요?", "이 방향으로 갈까요?")을 대화에 글로 묻고 이것으로 보드에도 결정 카드로 남긴다. 카드 번호를 돌려준다.
       대화를 갈음하지 않는다. 남긴 뒤 턴을 끝낸다. 사람이 카드에서 답하면 "[결정] <질문> → <답>" 글이 들어오고, 무시하면 아무것도 오지 않는다(되묻지 않는다).
       사람이 대화로 직접 답하면 보드가 카드를 닫는다. 권한·신뢰·모델·하네스 질문은 카드가 아니다.
-      --no-wait는 답을 기다리지 않는 질문: 답이 곧바로 오지 않고 너에게 다음 글이 갈 때 그 앞에 실려 온다(턴을 아낀다). --wait는 답을 기다리며 멈추는 질문(곧바로 온다).
+      --no-wait는 답을 기다리지 않는 질문: 답은 네가 쉬면 곧 들어오고, 그 전에 너에게 다른 글이 가면 그 앞에 실려 온다. --wait는 답을 기다리며 멈추는 질문(곧바로 온다).
       주지 않으면 보드가 정한다: 질문한 턴 뒤로 쉬고 있으면 곧바로, 그 사이 다른 일을 했으면 다음 글에 실어.
       상한: 질문 ${ASK_QUESTION_MAX}자, 보기 ${ASK_OPTIONS_MAX}개(각 ${ASK_OPTION_MAX}자), 맥락 ${ASK_WHY_MAX}자, 열린 카드 ${ASK_OPEN_MAX}장. 사람과 직접 일하는 세션만 쓴다(하위 워커는 부모에게 atrium prompt로 묻는다).
   atrium ask --done <번호>      사람이 다른 길로 답해 끝난(쓸모없어진) 너의 카드를 닫는다
@@ -203,7 +203,7 @@ This command works only in sessions the board launched. There are no other board
       사람이 해야 할 일(터미널에 칠 명령, 해 줄 행동, 검증, 나중으로 미룬 일)을 대화에 쓰고 이것으로 보드의 "할 일 목록"에도 남긴다. 카드 번호를 돌려준다.
       기본은 실행: 사람이 "했음"을 누르면 기록만 된다(--tell이면 "[실행] <할 일> → 했음" 글이 온다). --cmd는 사람이 복사할 명령(${TODO_CMDS_MAX}개, 각 ${TODO_CMD_MAX}자).
       --check는 확인: 사람이 됐다/안 됐다와 한 줄 메모로 답하면 "[확인] <할 일> → 됐다: 메모" 글이 온다.
-      확인 결과와 --tell의 했음은 기본으로 너에게 다음 글이 갈 때 그 앞에 실려 온다. 그 답을 기다리며 멈출 거면 --wait(곧바로 온다).
+      확인 결과와 --tell의 했음은 네가 쉬면 곧 들어오고, 그 전에 너에게 다른 글이 가면 그 앞에 실려 온다. 그 답을 기다리며 멈출 거면 --wait(곧바로 온다).
       --later는 나중에: 날짜·시각이면 그때까지 숨겼다가 띄우고(날짜만이면 그날 9시), 조건 글이면 사람이 꺼낼 때까지 "나중"에 둔다(따로 ${TODO_LATER_MAX}장까지).
       열린 카드는 결정 카드와 합쳐 ${ASK_OPEN_MAX}장까지. 사람과 직접 일하는 세션만 쓴다(하위 워커는 부모에게 atrium prompt로 넘긴다).
   atrium todo --done <번호>     끝났거나 쓸모없어진 너의 카드를 닫는다

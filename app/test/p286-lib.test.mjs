@@ -21,7 +21,7 @@ test('P286 자동 카드 표시와 모은 답 수', () => {
 test('P286 두 사전: autoDecisions 말이 같은 열쇠로 있다', () => {
   const K = (o) => Object.keys(o.autoDecisions || {}).sort();
   const k = ko.default || ko; const e = en.default || en;
-  assert.ok(K(k).length >= 10);
+  assert.ok(K(k).length >= 9);
   assert.deepEqual(K(k), K(e));
-  assert.match(k.autoDecisions.held, /\{n\}/); assert.match(e.autoDecisions.held, /\{n\}/);
+  assert.match(k.autoDecisions.flushed, /\{n\}/); assert.match(e.autoDecisions.flushed, /\{n\}/); // card-replies: 모은 답 말(held·heldTitle·heldToast)은 riding으로 옮겼다
 });

@@ -144,7 +144,7 @@ async function pcShots(page, lang) {
   await shot(page, `pc-list-flipped-${lang}`);
   await page.keyboard.press('Escape'); await sleep(400);
   const mark = await page.$$eval('[data-role=decision-ride]', (xs) => xs.map((x) => x.textContent));
-  check(`[${lang}] 세션 카드 머리에 "실어 보낼 답 n"`, mark.some((m) => m.includes(lang === 'ko' ? '실어 보낼 답 1' : '+1 with next')), mark);
+  check(`[${lang}] 세션 카드 머리에 "보낼 답 n"`, mark.some((m) => m.includes(lang === 'ko' ? '보낼 답 1' : '1 to send')), mark);
   await shot(page, `pc-board-${lang}`);
 }
 

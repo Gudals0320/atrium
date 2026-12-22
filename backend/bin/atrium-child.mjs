@@ -332,7 +332,7 @@ async function main() {
 const relWord = (r) => (['sub', 'peer', 'none', 'auto'].includes(r) ? T('rel.' + r) : r);
 const peerRule = () => peerRuleShortOf(LANG);
 // ---------- P284: atrium ask ----------
-// P295: 보내는 때. --no-wait면 답을 기다리지 않는 질문·확인(답은 너에게 다음 글이 갈 때 그 앞에 실려 온다), --wait면 답을 기다린다(곧바로 온다)
+// P295: 보내는 때. --no-wait면 답을 기다리지 않는 질문·확인(답은 부른 세션이 쉬면 곧, 그 전에 다른 글이 가면 그 앞에 온다), --wait면 답을 기다린다(곧바로 온다)
 const timingFlags = () => (flags['no-wait'] ? { noWait: true } : flags.wait ? { wait: true } : {});
 const timingSay = (t) => (t === 'next' || t === 'now' ? T('timing.' + t) : '');
 function cardLine(d, now) {

@@ -37,6 +37,7 @@
 // 9(P296): 자체 오케스트레이션 세션(런처 칸 orchestrates)은 허용 동사만 가진다. 허용되지 않은 동사는 보드가 not_permitted(종료 코드 1, error.allowed·error.reason)로
 //   거절하고, help(사람 글·--json)는 그 세션의 허용 동사만 보인다(--json의 allowed·orchestrates·scope 칸). 세션마다 쓸 수 있는 동사가 달라지는 새 약속이라 올렸다
 // P295: ask·todo의 --no-wait·--wait(보내는 때)와 카드의 timing 칸을 더했다(더하기만이라 올리지 않는다)
+// card-replies: --no-wait·확인·--tell의 답이 다음 글까지 기다리지 않고 세션이 쉬면 곧 온다(뜻만 바뀌고 동사·인자·출력 모양은 그대로라 올리지 않는다)
 // P334: done --record(일 기록 파일, 응답의 records 칸 { dir, files }, items의 records 칸)를 더했다(더하기만이라 9 그대로)
 // P304: plan 동사(리포별 목표·마일스톤 레인: 레인마다 관리자, 관리자 아닌 쓰기는 막지 않고 표시)와 me의 plans 칸을 더했다(더하기만이라 9 그대로)
 // 10(P346): docs 동사에 init·on·off 낱말(문서 시작, 점검 켜기·끄기, 지휘 세션만 = 워커는 not_lead로 거절)과 응답의 action·created·skipped·next 칸을 더했다.
