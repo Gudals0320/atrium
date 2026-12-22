@@ -11,7 +11,6 @@
 | `thread.list { before?, limit? }` | `{ items, more, before }` |
 | `memo.create { text?, x?, y?, w?, h?, color?, workspace?, near? }`, `memo.update`, `memo.delete { memo, confirm? }`, `memo.list { workspace?, q? }` | 메모. 내용 있으면 지울 때 `needsConfirm` |
 | `kanban.create { title?, columns?, …, near? }`, `kanban.update { kanban, op? \| ops?, confirm? }`, `kanban.delete`, `kanban.list` | 칸반. `op`는 열·카드 더하기·이름 바꾸기·옮기기·지우기·`linkCard` |
-| `loop.create { session, prompt, trigger, stop?, confirm }`, `loop.pause`, `loop.resume`, `loop.delete`, `loop.list { session? }` | 루프(`confirm` 없으면 `needsConfirm`) |
 | `schedule.create { session, text, in|at, every?, times?, until?, missed? }`, `schedule.cancel { id }`, `schedule.list { session?, all?, panel? }`, `schedule.get`(전체 글), `schedule.fire`, `schedule.pause|resume`(되풀이만), `schedule.restore`(지운 것을 새 번호로), `schedule.dismiss`(끝난 줄 치우기), 알림 `schedule.updated` | 예약 |
 | `mission.graph` | `{ nodes, edges }`(역할·상태·부모·`model`·`effort`·`turnAt`·`activeAt`·`gitBranch`) |
 | `settings.get`, `settings.set { key, value }` | `settings.mjs` 표의 키 전부(`tray`, `archiveDays`, `autoOpenRepos` 등) |
@@ -40,13 +39,13 @@
 | `relation.set { a, b, relation: sub \| peer \| none \| auto }`, `relation.list` | 일 관계("b는 a의 …", 출처 user). 오류 `cycle`·`bad_request`·`not_found`, 이벤트 `relation.updated` |
 | `agent.kinds` | 판의 종류 표(`KIND_COMMAND`) + `where.exe` |
 
-세션 요약(`session.list`, `session.updated`의 `summary`)에는 상태·상세 외에 `workspaceKey`, `termWorkspaceId`, `termStatus`, `elsewhere`, `shell { atPrompt, command, procs, since }`, `fromShell`, `interruptedTurn`, `output { long, chars }`, `loops`, `branch { depth, parentSessionId, parentName, child, role, worktree, children }`이 있다.
+세션 요약(`session.list`, `session.updated`의 `summary`)에는 상태·상세 외에 `workspaceKey`, `termWorkspaceId`, `termStatus`, `elsewhere`, `shell { atPrompt, command, procs, since }`, `fromShell`, `interruptedTurn`, `output { long, chars }`, `branch { depth, parentSessionId, parentName, child, role, worktree, children }`이 있다.
 
 **구독과 스트림**
 
 | 판 API | 출처 |
 |---|---|
-| `events.subscribe` | 터미널 구독 + hook + 전달. 이벤트 이름의 출처는 `api.broadcast`를 부르는 곳이다. 주요: `session.*`, `board.*`, `terminal`·`terminal.migrate`, `link.*`·`relation.updated`, `memo.*`·`kanban.*`·`loop.*`, `delivery`·`thread.item`, `settings.updated`·`launchers.updated`, `resources`·`usage.*`, `decision.changed`·`plan.changed`, `workspace.*`·`worktree.discarded`·`recall.updated`, `relay.*`, `update.*` |
+| `events.subscribe` | 터미널 구독 + hook + 전달. 이벤트 이름의 출처는 `api.broadcast`를 부르는 곳이다. 주요: `session.*`, `board.*`, `terminal`·`terminal.migrate`, `link.*`·`relation.updated`, `memo.*`·`kanban.*`, `delivery`·`thread.item`, `settings.updated`·`launchers.updated`, `resources`·`usage.*`, `decision.changed`·`plan.changed`, `workspace.*`·`worktree.discarded`·`recall.updated`, `relay.*`, `update.*` |
 | `terminal.attach { sessionId, cols, rows }`, `terminal.detach` | 제어기 프레임(`terminal.frame`, 첫 프레임 전체). `controllerPid`로 옛 제어기의 `terminal.frame`·`terminal.detached`를 막음 |
 | `machines.list|test|add|remove|upgrade|reconnect|repos`(바꾸기는 이 PC만), 방송 `machines.status`, `session.spawn`·`atrium child`의 `machine` | 원격 기계(1절) |
 | `client.*`, `device.*`(자기 것만), `fs.list`, `remote.*`, `web.boot`·`web.level`, `push.*`(`push.prefs` `sub`·`mute`, `push.decisions` 로컬만), `/web/*` | 원격(1절) |

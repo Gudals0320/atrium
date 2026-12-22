@@ -105,6 +105,44 @@
       "date": "2026-12-10",
       "pointer": ".atrium/topics/feature-branch-land.md:6",
       "note": "land-only d4a2c21d: 병합 봇(merger)과 설정·묻기 카드·보라 점선·합치기/고칠 것 일·보고 합치기(review, merge go, done --to worker)를 걷음. 합치기 길은 워커 착지(atrium land) 하나"
+    },
+    {
+      "name": "loops",
+      "aliases": [
+        "atrium loop",
+        "loop.create",
+        "loops.mjs",
+        "Loops.jsx",
+        "I5 루프"
+      ],
+      "date": "2026-12-22",
+      "pointer": ".atrium/topics/feature-canvas.md:21",
+      "note": "fb345806: 루프(I5)와 그 API·CLI·패널을 걷음. 되풀이는 예약(I8, atrium schedule --every)"
+    },
+    {
+      "name": "missionStyle",
+      "aliases": [
+        "classic 맵",
+        "열 지도",
+        "Mission.jsx",
+        "PhoneMission.jsx",
+        "mission-layout.js",
+        "mission-wire.js",
+        "phone-graph.js"
+      ],
+      "date": "2026-12-22",
+      "pointer": ".atrium/topics/feature-session-map.md:6",
+      "note": "fb345806: 옛 세션 맵(열 지도)과 되돌리는 숨은 설정을 걷음. 지금은 계보 맵 하나"
+    },
+    {
+      "name": "model_ambiguous",
+      "aliases": [
+        "느슨한 모델 이름",
+        "loose match"
+      ],
+      "date": "2026-12-22",
+      "pointer": ".atrium/topics/feature-launchers-callers.md:6",
+      "note": "8d1aeab5: 말로 한 모델 이름의 느슨한 맞춤을 걷음. 한 종류 안의 정확한 이름·별칭만 받는다"
     }
   ],
   "superseded": [

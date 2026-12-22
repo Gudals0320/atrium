@@ -36,9 +36,8 @@
 | 출력·Thread | I1·I2(`outputs.mjs`, `thread.mjs`) |
 | 메모·칸반 | I3·I4(`memos.mjs`, `kanban.mjs`) |
 | 결정 카드 | A6(`decisions.mjs`, `store-decisions.mjs`, `todo-tidy.mjs`, `auto-ask.mjs`, 창 `Decisions.jsx`) |
-| 루프 | I5(`loops.mjs`) |
 | 예약 | I8(`schedules.mjs`, `schedule-board.mjs`, `store-schedules.mjs`) |
-| 미션 맵 | 세션 맵(I6). `mission.mjs`, 창 `lib/mission-lineage.js`, `lib/mission-layout.js`, PC·휴대폰 공용 모델 `lib/mission-model.js`, 선 길 `lib/mission-wire.js`, 테두리 빛 `lib/work-light.js` |
+| 미션 맵 | 세션 맵(I6). `mission.mjs`, 창 `lib/mission-lineage.js`, PC·휴대폰 공용 모델 `lib/mission-model.js`, 테두리 빛 `lib/work-light.js` |
 | 설정·붙이기 | I7. 설정(`settings.mjs`), 호출자(`launchers.mjs`), I 기능 연결(`features.mjs`), 트레이(`app/src/main/tray.mjs`) |
 | 화면 언어 | 영어(기본)·한국어(`lib/i18n.js`, `locales/en.js`·`ko.js`, 설정 `language`). 백엔드 문구는 `message`와 번역 키(`msg`, 오류 `key`·`vars`, `backend/src/msg.mjs`)를 함께 두고 판 API·`/branch` 응답은 글 열쇠(`text-error.mjs`)가 있는 message를 받는 쪽 언어로 다시 짓는다(`board-msg.mjs`). 세션은 띄울 때의 판 언어(`sessions.lang`, env `ATRIUM_LANG`, `lang.mjs`)로 안내문·스킬·플러그인·판 알림·`atrium` 출력(판 응답 봉투 `lang`)을 받고, 결정·할 일 카드와 사람 CLI(데이터 폴더 `board-lang`)는 판 언어, 판 밖(런처·Node 확인)은 OS 지역 설정이다. 글은 `backend/src/texts/<영역>.mjs`(없는 열쇠는 en), 한국어 판은 옛 글 그대로이고 알림 머리만 언제나 `[Atrium]`이다. 레인 바뀜 기록은 쓸 때의 판 언어로 남는다(P513). 한국어 고정 글은 `check:hangul` 장부가 막는다(P416~P423). 역할은 코드(worker·head·peer)로 저장하고 옛 값도 읽는다 |
 | 대화 목록·되찾기 | 4절 J. 색인·묶임(`convos.mjs`), `revive.mjs`, 되살리기·다시 열기·판 밖 대화 이어 가기, 보관, 리포 스스로 찾기(`recall.mjs`, `archive.mjs`, 표 `archive` `store-recall.mjs`), 창 `Sidebar.jsx` |
