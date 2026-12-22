@@ -175,7 +175,7 @@ test('주 스레드 막힘 진단: 막힌 시간을 한 줄로, 자주면 수와
   const stop = watchLoop({ log: (m) => lines.push(m), everyMs: 20, warnMs: 150, minGapMs: 0 });
   await sleep(60); block(300); await sleep(80);
   stop();
-  assert.equal(lines.length, 1); assert.match(lines[0], /^event loop blocked \d+ms$/);
+  assert.equal(lines.length, 1); assert.match(lines[0], /^event loop blocked \d+ms, cpu \d+ms/);
   let t = 0; const clock = phaseClock(() => t);
   t = 100; clock.mark('front'); t = 5100; clock.mark('store'); t = 5200; clock.mark('rest');
   assert.equal(clock.line(300), 'start phases (ms, total 5200): store 5000');

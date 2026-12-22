@@ -78,6 +78,7 @@ import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격
 import { REMOTE_OPS, REMOTE_VERBS, LINKED_OPS, remoteToken as remoteTokenOf, tokenMatches } from './remote/front.mjs'; // P449: 원격 기계 세션의 앞문
 import { nameList, badNames, workerSpec } from './worker-tools.mjs'; // lean-workers
 import { WorkerTools } from './worker-verbs.mjs'; // lean-workers
+import { runJob } from './loop-watch.mjs';
 // P449: 원격 기계의 세션인가 → 기계 이름 | null(remote/board.mjs machineOf와 같다. board.mjs를 부르지 않으려고 여기 둔다)
 const remoteMachineOf = sessionMachine; // P455: remote/machines.mjs 한 곳
 const tplace = makeT(PLACE_TEXTS, 'remote-place'); // P454
@@ -637,7 +638,7 @@ export class Branch {
       if (refused) return send(403, { caller: callerKind(caller.s), lang, error: refused });
       try {
         if (remote && this.b.remoteWt && (body.records != null || body.brief != null)) body = await this.b.remoteWt.stageBody(caller.s, body, lang); // P450: 원격 경로의 기록·지시서는 판이 ssh로 읽어 판 데이터 폴더에 둔다
-        const result = await this.dispatch(op, caller.s, body, res);
+        const result = await runJob(`command ${op.slice(0, 40)}`, () => this.dispatch(op, caller.s, body, res));
         send(200, { result, board: { terminalSession: this.b.cfg.terminalSession, port: this.b.cfg.port }, caller: callerKind(caller.s), lang }); // P380: 부른 세션의 종류(OmO면 atrium 명령이 출력을 거른다)
       } catch (e) {
         if (!e.code) this.b.log(`branch ${op} failed: ${e.stack}`);

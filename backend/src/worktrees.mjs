@@ -18,6 +18,7 @@ import { pathKey, goneWorkspaces, workspaceNames, GONE_GRACE_MS } from './worksp
 import { findClaudeWt, isClaudeWt } from './worktree-names.mjs'; // P337: 자리가 아니라 브랜치 worktree-<이름>으로 알아본다
 import { isRemoteKey, sessionMachine } from './remote/machines.mjs'; // P447. P454: 원격 세션
 import { attachWtOrphans, isMergeBotWt, ownersOf, ORPHAN_GRACE_MS } from './wt-orphans.mjs'; // uc3d492: 주인 없이 남은 워크트리·걷은 병합 봇 체크아웃
+import { runJob } from './loop-watch.mjs';
 
 const TICK_MS = 10000;
 
@@ -25,9 +26,14 @@ function gitWorktrees(root) {
   return new Promise((res) => execFile('git', ['-C', root, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', windowsHide: true, timeout: 5000 }, (err, out) => res(err ? null : String(out))));
 }
 
-export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exists = (p) => fs.existsSync(p), goneGraceMs = GONE_GRACE_MS, now = () => Date.now(), orphans: orphansOn = true, orphanGraceMs = ORPHAN_GRACE_MS } = {}) {
+// 폴더가 있는가. 작업 폴더의 디스크가 바쁘면 묻는 데 몇 초가 걸릴 수 있어 주 스레드에서 기다리지 않는다
+const folderExists = (p) => fs.promises.access(p).then(() => true, () => false);
+
+export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exists = folderExists, goneGraceMs = GONE_GRACE_MS, now = () => Date.now(), orphans: orphansOn = true, orphanGraceMs = ORPHAN_GRACE_MS } = {}) {
   const listOf = new Map(); // 워크스페이스 키 → 살아 있는 워크트리 [{ key, path, branch, ... }]
   const log = (m) => (b.log ? b.log(m) : null);
+  // 있는 폴더만. 하나씩 묻는다(느린 디스크가 파일 스레드를 여럿 붙잡지 않게)
+  async function existing(paths) { const out = new Set(); for (const p of paths) if (p && !out.has(p) && (await exists(p))) out.add(p); return out; }
 
   // 폴더가 든 워크트리의 키(본 저장소면 ''). 그 리포의 목록을 아직 못 읽었으면 저장한 영역 행으로 본다
   function areaOf(wsKey, cwd) {
@@ -83,12 +89,16 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
   //   사람이 닫은 것이 아니므로 "다시 저절로 열지 않음"(P10 declined)에 넣지 않는다. 폴더가 돌아오고 대화가 있으면 다시 열린다
   const missingSince = new Map(); // 워크스페이스 키 → 처음 폴더가 없다고 본 시각
   const goneFor = (key) => (missingSince.has(key) ? now() - missingSince.get(key) : -1);
-  function pruneGone() {
-    const wss = b.store.workspaces().filter((w) => !isRemoteKey(w.key)); // P447: 원격 기계 워크스페이스(box:/…)는 이 PC 폴더로 재지 않는다
-    if (!b.removeWorkspace || !wss.some((w) => w.root && !exists(w.root)) && !missingSince.size) return [];
+  async function pruneGone() {
+    if (!b.removeWorkspace) return [];
+    const local = () => b.store.workspaces().filter((w) => !isRemoteKey(w.key)); // P447: 원격 기계 워크스페이스(box:/…)는 이 PC 폴더로 재지 않는다
+    const asked = new Set(local().map((w) => w.root));
+    const there = await existing(asked);
+    const wss = local().filter((w) => asked.has(w.root)); // 묻는 사이 닫히거나 새로 생긴 것은 다음 번에
+    if (!wss.some((w) => w.root && !there.has(w.root)) && !missingSince.size) return [];
     const busy = new Set([...b.sessions.values()].map((s) => s.workspaceKey).filter(Boolean));
     if (b.store.closedWorkspaceKeys) for (const k of b.store.closedWorkspaceKeys()) busy.add(k);
-    const gone = goneWorkspaces(wss, { exists, busyKeys: busy, missingSince, now: now(), graceMs: goneGraceMs });
+    const gone = goneWorkspaces(wss, { exists: (p) => there.has(p), busyKeys: busy, missingSince, now: now(), graceMs: goneGraceMs });
     if (!gone.length) return [];
     const names = workspaceNames(wss);
     const out = [];
@@ -103,6 +113,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
     return out;
   }
 
+  async function liveOf(out) { const l = parseWorktreeList(out); const there = await existing(l.filter((x) => !x.main).map((x) => x.path)); return liveWorktrees(l, (p) => there.has(p)); }
   // 영역 행 맞추기. 바뀐 것이 있으면 true
   async function syncAreas() {
     let changed = false;
@@ -115,7 +126,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
       const rootGone = goneFor(w.key) >= goneGraceMs;
       const out = rootGone ? '' : await list(w.root);
       if (out == null) continue; // 읽지 못했으면 그대로 둔다(잠깐의 실패로 영역을 지우지 않는다)
-      const all = rootGone ? [] : liveWorktrees(parseWorktreeList(out), exists);
+      const all = rootGone ? [] : await liveOf(out);
       const live = all.filter((x) => !isMergeBotWt(x.path, w.root)); // uc3d492: 걷은 병합 봇의 .atrium/merge/* 체크아웃은 상자로 그리지 않는다(wt-orphans가 치우거나 묻는다)
       listOf.set(w.key, live);
       if (orphans && !rootGone) { try { orphans.scan(w, all, (k) => ownersOf(k, [...b.sessions.values()], (s, wt) => s.workspaceKey === w.key && placeOf(w.key, s) === wt)); } catch (e) { log(`wt orphans scan error ${e.stack}`); } }
@@ -190,7 +201,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
     chain = chain.catch(() => {}).then(async () => {
       // P37: 폴더 워크스페이스가 저장소가 됐으면(반대도) 먼저 키를 옮긴다(workspace-merge-ops.mjs). 옮겼으면 영역 행도 다시 맞춘다
       const merged = b.reconcileWorkspaces ? await b.reconcileWorkspaces(cause).catch((e) => { log(`workspace merge error ${e.stack}`); return []; }) : [];
-      const pruned = pruneGone();
+      const pruned = await pruneGone();
       const repos = b.store.workspaces().filter((w) => w.kind === 'repo').map((w) => w.key);
       const before = new Map(repos.map((k) => [k, overlapKeys(b, k)])); // P362: 상자가 서기 전의 겹침(사람이 둔 것은 그대로)
       const changed = (await syncAreas()) || merged.length > 0 || pruned.length > 0;
@@ -209,7 +220,7 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
   }
   let kickTimer = null;
   const kick = (cause = 'kick') => { clearTimeout(kickTimer); kickTimer = setTimeout(() => sync(cause).catch((e) => log(`worktree sync error ${e.stack}`)), 300); };
-  const timer = tickMs ? setInterval(() => sync('tick').catch((e) => log(`worktree sync error ${e.stack}`)), tickMs) : null;
+  const timer = tickMs ? setInterval(() => runJob('timer worktrees', () => sync('tick')).catch((e) => log(`worktree sync error ${e.stack}`)), tickMs) : null;
 
   // uc3d492: 주인 없이 남은 워크트리(판이 못 지운 것은 상자에 "주인 없음", 리포마다 사람 카드)
   const orphans = orphansOn ? attachWtOrphans(b, { now, graceMs: orphanGraceMs, onChange: () => { if (b.broadcastWorkspaces) b.broadcastWorkspaces(); if (b.api) b.api.broadcast('board.changed', { why: 'worktrees' }); } }) : null;

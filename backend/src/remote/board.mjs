@@ -61,14 +61,14 @@ export function attachMachines(b, adapter) {
 export function startMachines(b) {
   const r = b.adapter;
   if (!b.machines || !r.on) return;
-  // 기계가 다시 붙으면 판을 다시 맞춘다(원격에서 돌던 세션을 다시 받는다). 끊기면 그 기계의 세션만 다시 알린다(끊긴 턴으로 두지 않는다)
+  // 기계가 다시 붙으면 그 기계의 세션만 다시 맞춘다(원격에서 돌던 세션을 다시 받는다. 이 PC 세션은 건드리지 않는다). 끊기면 그 기계의 세션만 다시 알린다(끊긴 턴으로 두지 않는다)
   r.on('machine', (e) => {
     b.log(`machine ${e.name} ${e.connected ? 'connected' : 'disconnected'}`);
     b.store.addEvent(null, e.connected ? 'machine_connected' : 'machine_disconnected', { machine: e.name });
     try { b.api.broadcast('machines.status', b.machines.view()); } catch {} // P450: 행의 연결 상태가 다음 바뀜까지 "다시 연결 중"으로 남았다(라우터 연결은 change를 내지 않는다)
     for (const s of b.sessions.values()) if (machineOf(s) === e.name) b.broadcastSession(s, { cause: `machine:${e.connected ? 'up' : 'down'}` });
     if (e.connected) { const n = machineBack(b, e.name); if (n) b.log(`machine ${e.name} back: ${n} sleeping session(s) can be woken again`); } // P455: 닿지 않아 깨우지 못한 세션(보낼 글이 남았으면 다음 tick이 깨운다)
-    if (e.connected && b.adapter.connected) b.resync(`machine ${e.name} connected`).catch((err) => b.log('machine resync error', err.stack));
+    if (e.connected && b.adapter.connected) b.resync(`machine ${e.name} connected`, { machine: e.name }).catch((err) => b.log('machine resync error', err.stack));
   });
   b.machines.on('change', (v) => { try { b.api.broadcast('machines.status', v); } catch {} for (const s of b.sessions.values()) if (machineOf(s)) b.broadcastSession(s, { cause: 'machine:state' }); });
   b.machines.start();

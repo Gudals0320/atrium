@@ -22,7 +22,9 @@ import { HARNESSES } from './launchers.mjs'; // 다듬기 문맥의 판 어휘(�
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
 import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
-import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
+import { launching, freshPane, freshAgent, holdLaunch } from './launch-hold.mjs';
+import { EventTrim } from './event-trim.mjs';
+import { watchLoop, phaseClock, runJob } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
 import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
@@ -518,6 +520,7 @@ export class Backend {
     clock.mark('features');
     try { noticeRetiredLoops(this); } catch (e) { this.log('retired loops notice error', e.stack); } // 걷은 루프: 돌던 것이 있으면 사람에게 한 번 알린다
     Object.assign(this.api.handlers, this.features.handlers);
+    this.eventTrim = new EventTrim({ store: this.store, log: (m) => this.log(m) }).start(); // 오래된 도구 기록 지우기
     this.heavy = new HeavyTurns(this).start(); // heavy: 무거운 작업 차례(atrium heavy, 이 PC 전체의 표)
     Object.assign(this.api.handlers, this.heavy.handlers());
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
@@ -556,7 +559,7 @@ export class Backend {
     if (this.migration && this.migration.data === 'moved') this.termRestartedWhileDown = true;
     if (nowPid) this.store.setMeta('terminalServerPid', nowPid);
     if (this.termRestartedWhileDown) this.log(`terminal server changed while backend was down: ${prevPid} → ${nowPid}`);
-    this.adapter.on('event', (e) => this.onTermEvent(e).catch((err) => this.log('terminal event error', err.stack)));
+    this.adapter.on('event', (e) => runJob(`terminal ${e.type}`, () => this.onTermEvent(e)).catch((err) => this.log('terminal event error', err.stack)));
     this.adapter.on('connected', () => this.onTermConnected().catch((err) => this.log('resync error', err.stack)));
     this.adapter.on('disconnected', (which) => this.onTermDisconnected(which));
     if (this.termCompat && this.termCompat.ok) this.adapter.startEvents(() => [...this.sessions.values()].map((s) => s.paneId).filter(Boolean));
@@ -582,22 +585,22 @@ export class Backend {
     };
 
     this.queue.start();
-    this.heartbeat = setInterval(() => {
+    this.heartbeat = setInterval(() => runJob('timer heartbeat', () => {
       this.store.setMeta('heartbeat', Date.now());
       // P114 2b: hc의 "서버 PID"는 터미널을 쥔 holder라 첫 세션이 생길 때 정해진다. 붙을 때만 저장하면 백엔드가 다시 뜰 때 옛 값과 견준다
       if (this.adapter.connected) { const pid = this.adapter.serverPid(); if (pid && pid !== this._hcPidSaved) { this._hcPidSaved = pid; this.store.setMeta('terminalServerPid', pid); } }
-    }, 2000);
+    }), 2000);
     this.store.setMeta('heartbeat', Date.now());
-    this.quietTimer = setInterval(() => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }, 10000);
+    this.quietTimer = setInterval(() => runJob('timer session flags', () => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }), 10000);
 
     // F4: 세션 폴더의 git(워크트리). hook이 없는 세션은 터미널이 아는 폴더를 주기적으로 본다
     try { this.fillHomes(); } catch (e) { this.log('home fill error', e.stack); } // P412
     for (const s of this.sessions.values()) this.probeGit(s, s.rt.cwd || s.cwd);
-    this.gitTimer = setInterval(() => this.pollCwd().catch(() => {}), cfg.gitPollMs);
+    this.gitTimer = setInterval(() => runJob('timer git poll', () => this.pollCwd()).catch(() => {}), cfg.gitPollMs);
     // G2: 일반 셸이 쉬는지, 무슨 명령을 돌리는지
     // P137: 하네스가 지금 쓰는 모델(/model, Codex 모델 바꾸기). 기록 파일이 늘어난 만큼만 읽는다
-    this.modelTimer = setInterval(() => this.pollModels(), cfg.modelPollMs ?? 5000);
-    this.shellTimer = setInterval(() => this.pollShells().catch((e) => this.log('shell poll error', e.stack)), SHELL_POLL_MS);
+    this.modelTimer = setInterval(() => runJob('timer model poll', () => this.pollModels()), cfg.modelPollMs ?? 5000);
+    this.shellTimer = setInterval(() => runJob('timer shell poll', () => this.pollShells()).catch((e) => this.log('shell poll error', e.stack)), SHELL_POLL_MS);
     // P171: 읽기 선 정리(한 번)와 일시 선 쓸기
     this.tempLinks = new TempLinks(this);
     try { this.tempLinks.start(); } catch (e) { this.log('temp links start error', e.stack); }
@@ -652,6 +655,7 @@ export class Backend {
     this.queue.stop();
     if (this.queueNotice) this.queueNotice.stop(); // P440
     if (this.features) this.features.stop();
+    if (this.eventTrim) this.eventTrim.stop();
     if (this.heavy) this.heavy.stop(); // heavy
     if (this.perfTrace) this.perfTrace.stop();
     if (this.recall) this.recall.stop();
@@ -1190,7 +1194,7 @@ export class Backend {
     const given = !!allow && Date.now() - m.at < this.front.deadlineMs; // 앞문이 기다리는 동안 닿은 결정만 Claude Code가 받았다
     if (this.hooksClosed) return;
     if (!this.hooksOpen) { if (this.hookBox.length < 5000) this.hookBox.push([m.headers, m.raw, given]); else this.hookBoxDropped = (this.hookBoxDropped || 0) + 1; return; }
-    setImmediate(() => { try { this.processHook(m.headers, m.raw, given); } catch (e) { this.log('hook error', e.stack); } });
+    setImmediate(() => { try { runJob('hook', () => this.processHook(m.headers, m.raw, given)); } catch (e) { this.log('hook error', e.stack); } });
   }
   openHooks() {
     this.hooksOpen = true;
@@ -1253,7 +1257,7 @@ export class Backend {
       if (allow || ctx) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(allow || ctx)); } else { res.writeHead(200); res.end(); }
       if (tooBig) return this.log('hook body too large', size);
       setImmediate(() => {
-        try { this.processHook(req.headers, raw, !!allow); } catch (e) { this.log('hook error', e.stack); }
+        try { runJob('hook', () => this.processHook(req.headers, raw, !!allow)); } catch (e) { this.log('hook error', e.stack); }
       });
     });
   }
@@ -2033,19 +2037,21 @@ export class Backend {
   }
 
   // C2·C3: 터미널의 현재 상태로 판을 다시 맞추고, 놓친 hook은 대화 기록에서 메운다
-  async resync(why, { afterRestart = false } = {}) {
+  // machine: 그 원격 기계의 세션과 패널만(기계가 다시 붙음). sessionId: 그 세션만(launch-hold.mjs의 유예 뒤 확인)
+  async resync(why, { afterRestart = false, machine = null, sessionId = null } = {}) {
     const [snap, agents] = await Promise.all([this.adapter.snapshot(), this.adapter.listAgents()]);
     const panes = new Set(snap.panes.map((p) => p.paneId));
     const report = [];
     const recovering = [];
     const restoring = [], hookless = [], harnessed = [], remoteGone = []; // P455: 원격 hc가 다시 떠 잃은 패널 // P7(J1): 터미널 서버가 잃은 셸·판에 올린 claude, 돌아오지 않은 hook 없는 에이전트. P115: 판이 이어 갈 하네스 세션
     for (const s of [...this.sessions.values()]) {
-      if (!s.paneId) continue;
+      if (!s.paneId || (machine && machineOf(s) !== machine) || (sessionId && s.sessionId !== sessionId)) continue;
       const wasStopped = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped'); // P115: 아래 applyAgentDetected가 지우기 전에
       // 판이 이어 가는 것은 판이 띄운 Claude Code 세션이다(판에 올린 셸·claude·하네스는 아래 restoring·hookless·harnessed)
       const stoppedByServer = !!(s.rt.exit && s.rt.exit.kind === 'terminal_stopped') && this.hooked(s);
       if (stoppedByServer && why === 'terminal connected') recovering.push(s);
       if (!panes.has(s.paneId) && this.adapter.paneOffline && this.adapter.paneOffline(s.paneId)) { report.push({ name: s.name, result: 'machine offline' }); continue; } // P447: 닿지 않는 원격 기계의 세션은 닫지 않는다(다시 붙으면 다시 맞춘다)
+      if (!panes.has(s.paneId) && launching(this, s) && (s.waking || (await freshPane(this, s)))) panes.add(s.paneId); // 목록을 읽은 뒤 생긴 패널. 깨우는 중이면 깨우기가 스스로 매듭짓는다
       if (!panes.has(s.paneId) && machineOf(s) && this.harnessResumable(s) && !this.killing.has(s.sessionId)) { report.push({ name: s.name, result: 'pane gone on machine, reopening' }); remoteGone.push(s); continue; } // P455: 기계는 닿는데 원격 hc가 패널을 잃었다(다시 뜸) → 같은 대화로 다시 연다
       if (!panes.has(s.paneId)) {
         // 서버가 꺼지면 패널째로 잃는다(hc: 터미널이 코어와 함께 끝난다). 판이 띄운 세션이면 되살린다.
@@ -2053,7 +2059,8 @@ export class Backend {
         if (afterRestart && this.recall.restorable(s)) { report.push({ name: s.name, result: 'pane gone, restoring' }); restoring.push(s); continue; }
         report.push({ name: s.name, result: 'pane gone' }); this.closeSession(s, 'pane gone'); continue;
       }
-      const a = agents.find((x) => x.paneId === s.paneId);
+      let a = agents.find((x) => x.paneId === s.paneId);
+      if (!a && s.kind !== SHELL && launching(this, s)) a = await freshAgent(this, s); // 목록을 읽은 뒤 알아본 에이전트
       const now = Date.now();
       // G2: 셸 노드. 백엔드가 꺼진 동안 그 패널에 에이전트가 떴으면 종류를 바꾼다
       if (s.kind === SHELL) { if (a) this.promoteShell(s, 'resync'); report.push({ name: s.name, shell: true, agent: a ? a.agent : null }); this.broadcastSession(s, { cause: `resync:${why}` }); continue; }
@@ -2067,6 +2074,8 @@ export class Backend {
         s.rt.term.present = true;
         applyTermStatus(s.rt, resuming ? 'unknown' : a.status, now, { launchPending: a.launchPending, agentSessionId: a.agentSessionId });
         if (a.status === 'blocked' && !s.rt.pendingAsk) await this.checkBlocked(s);
+      } else if (!s.rt.exit && !s.rt.term.present && (launching(this, s, now) || (snap.panes.find((p) => p.paneId === s.paneId) || {}).launched)) {
+        if (launching(this, s, now)) holdLaunch(this, s, now); // 아직 뜨는 중이다(launched: 판이 띄운 프로그램이 그 패널에서 돈다). 정말 끝났으면 끝 이벤트나 유예 뒤 확인이 적는다
       } else if (s.rt.term.present || !s.rt.exit) {
         applyAgentReleased(s.rt, now);
       }
@@ -2093,8 +2102,8 @@ export class Backend {
       this.broadcastSession(s, { cause: `resync:${why}` });
     }
     // F3·G2: 백엔드가 꺼진 동안 생긴 패널(세션이 띄운 에이전트, 셸)도 판에 올린다. 판이 되살리는 중인 세션의 옛 패널은 빼고
-    for (const p of snap.panes) {
-      if (!p.paneId || this.sessionByPane(p.paneId)) continue;
+    for (const p of sessionId ? [] : snap.panes) {
+      if (!p.paneId || (machine && machineOf(p) !== machine) || this.sessionByPane(p.paneId)) continue;
       const a = agents.find((x) => x.paneId === p.paneId);
       report.push({ adopt: p.paneId, agent: a ? a.agent : SHELL, name: a ? a.name : null });
       this.adoptPane(p.paneId).catch((e) => this.log('adopt error', e.stack));
@@ -2106,7 +2115,7 @@ export class Backend {
     if (hookless.length) jobs.push(this.recall.recoverHookless(hookless).catch((e) => this.log('recover hookless error', e.stack)));
     if (harnessed.length) jobs.push(this.recall.recoverHarness(harnessed).catch((e) => this.log('recover harness error', e.stack))); // P115
     if (remoteGone.length) jobs.push(restoreRemote(this, remoteGone).catch((e) => this.log('restore remote error', e.stack))); // P455
-    this.recoveryDone = Promise.all(jobs); // P129: 옛 판 옮기기가 되살리기를 다 기다린 뒤 시작한다
+    this.recoveryDone = Promise.all(machine || sessionId ? [this.recoveryDone, ...jobs] : jobs); // P129: 옛 판 옮기기가 되살리기를 다 기다린 뒤 시작한다
     return report;
   }
 
