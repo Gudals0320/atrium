@@ -20,6 +20,8 @@ export const resetPassed = (w, now = Date.now()) => !!w && w.state !== 'none' &&
 // 받은 지 한 시간 넘은 값은 흐리게 보인다. 창의 받은 때(at)가 없으면 구독의 받은 때
 export const STALE_MS = 60 * 60 * 1000;
 export const staleWin = (w, e, now = Date.now()) => { const at = w && num(w.at) ? w.at : e && num(e.at) ? e.at : null; return at != null && now - at > STALE_MS; };
+// 구독 머리에 적을 받은 때: 보이는 창 가운데 가장 나중(창의 받은 때가 없으면 구독의 받은 때)
+export const shownAt = (wins, e) => { const ats = (wins || []).map((w) => w.at).filter(num); return ats.length ? Math.max(...ats) : e && num(e.at) ? e.at : null; };
 // 직접 묻기가 못 읽은 까닭(usage.get why) → 사전 열쇠 | null
 const WHYS = ['missing', 'login', 'fail', 'format', 'turn'];
 export const whyKey = (why) => (WHYS.includes(why) ? `usageProbe.why.${why}` : null);

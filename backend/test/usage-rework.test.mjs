@@ -175,3 +175,21 @@ test('usage-rework AGY: 상태 줄 값(받은 때 + 남은 초, 흔들림)과 �
   const w = b.get().providers.agy.windows.find((x) => x.id === 'gemini-5h');
   assert.deepEqual([w.usedPct, w.resetsAt], [30.4, exact]);
 });
+
+test('usage-rework AGY는 같은 창에서 값이 조금 내려가도 탐침 값을 받고(전: 옛 값·옛 받은 때에 멈춤), 쉬는 세션의 옛 값이 다시 올리지 않는다', async () => {
+  let now = NOW, week = 0.782, five = 0.766;
+  const out = () => ({ num_turns: 0, command: { name: 'usage', data: { groups: [{ buckets: [
+    { id: 'gemini-weekly', window: 'weekly', remaining_fraction: week, reset_time: '2026-12-27T01:12:50Z' }, { id: 'gemini-5h', window: '5h', remaining_fraction: five, reset_time: '2026-12-21T14:42:51Z' }] }] } } });
+  const b = new UsageBook({ store: memStore(), now: () => now, account: MAIN, settings: () => ({}), pollMs: 0, probe: { agy: async () => agyProbeUsageOf(JSON.stringify(out()), now).entry } });
+  const wins = () => b.get().providers.agy.windows.map((w) => [w.id, w.usedPct, w.at]);
+  const line = (rf) => ({ quota: { 'gemini-weekly': { remaining_fraction: rf, reset_time: '2026-12-27T01:12:50Z' } } });
+  await b.runProbe('agy', b.probe.agy);
+  now += 10 * MIN; week = 0.789; five = 0.77;
+  await b.runProbe('agy', b.probe.agy);
+  assert.deepEqual(wins(), [['gemini-weekly', 21.1, now], ['gemini-5h', 23, now]]);
+  const at = now; now += MIN;
+  b.report('agy', line(0.782), null, { live: false });
+  assert.deepEqual(wins()[0], ['gemini-weekly', 21.1, at], '쉬는 세션의 옛 값');
+  b.report('agy', line(0.77), null, { live: true });
+  assert.deepEqual(wins()[0], ['gemini-weekly', 23, now], '일하는 세션이 쓴 만큼은 오른다');
+});

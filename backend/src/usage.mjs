@@ -205,6 +205,9 @@ export class CodexUsageReader {
 // live: 이 알림이 지금 값인가(일하는 세션의 상태 줄, rollout 줄, 탐침). 같은 값이면 live만 받은 때를 새로 한다(쉬는 세션이 60초마다 다시 알려도 값이 새것이 되지 않는다)
 const isProbeW = (w) => !!w && typeof w.source === 'string' && w.source.startsWith('probe:');
 const knownW = (w) => !!w && w.state !== 'none' && num(w.usedPct);
+// 예외: AGY는 같은 창 안에서도 서버 값이 조금 내려간다(2026-12-22 실측: 주간 21.8 → 21.1). 줄지 않게 하면 새 값이 계속 버려져 "2시간 35분 전" 값에 멈추므로
+//   탐침 값이 낮아도 이긴다. Claude 모델별 주간도 탐침에만 있어(견줄 상태 줄 값이 없다) 같은 규칙을 쓴다
+const probeRules = (w) => !!w && (w.source === 'probe:agy' || (w.source === 'probe:claude' && /^week:/.test(String(w.id))));
 export function mergeWindow(prev, next, now = Date.now(), { live = true } = {}) {
   if (!prev) return next;
   if (!next) return prev;
@@ -217,8 +220,9 @@ export function mergeWindow(prev, next, now = Date.now(), { live = true } = {}) 
   const mixed = textP(prev) !== textP(next) && !isProbeW(textP(prev) ? next : prev) && prev.resetsAt > now && next.resetsAt > now;
   if (mixed || Math.abs(next.resetsAt - prev.resetsAt) <= RESET_TOL_MS) {
     const resetsAt = mixed ? (textP(prev) ? next.resetsAt : prev.resetsAt) : isProbeW(next) ? next.resetsAt : isProbeW(prev) ? prev.resetsAt : next.resetsAt; // 리셋 시각은 탐침(계정 전체, 절대 시각)이 정한다
-    if (next.usedPct > prev.usedPct) return { ...next, resetsAt };
     const pAt = num(prev.at) ? prev.at : 0, nAt = num(next.at) ? next.at : 0;
+    if (probeRules(next) && nAt >= pAt) return { ...next, resetsAt }; // 지금 서버 값이라 낮아도 받는다
+    if (next.usedPct > prev.usedPct) return probeRules(prev) && !live ? prev : { ...next, resetsAt }; // 쉬는 세션의 옛 값이 탐침 값을 다시 올리지 않는다
     if (next.usedPct === prev.usedPct && (live || isProbeW(next)) && nAt >= pAt) return { ...next, resetsAt };
     return resetsAt === prev.resetsAt ? prev : { ...prev, resetsAt };
   }

@@ -1,7 +1,7 @@
 // usage-rework 창 단위 시험: 리셋이 지난 창은 0%가 아니라 모름("—"), 없는 창(state none)은 알약에 없음, 한 시간 넘은 값은 흐림, 직접 묻기 까닭 열쇠
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { livePct, resetPassed, staleWin, whyKey, pillLine, pillOf, remainingOf, sourceKey, STALE_MS } from '../src/renderer/lib/usage.js';
+import { livePct, resetPassed, staleWin, whyKey, pillLine, pillOf, remainingOf, sourceKey, STALE_MS, shownAt } from '../src/renderer/lib/usage.js';
 
 const NOW = Date.parse('2026-12-21T13:00:00Z');
 const H = 3600000;
@@ -38,4 +38,10 @@ test('usage-rework 직접 묻기 까닭 열쇠와 AGY 탐침 출처', () => {
   for (const w of ['missing', 'login', 'fail', 'format', 'turn']) assert.equal(whyKey(w), `usageProbe.why.${w}`);
   assert.equal(whyKey('other'), null); assert.equal(whyKey(null), null);
   assert.equal(sourceKey('probe:agy'), 'usageProbe.source.probe:agy');
+});
+
+test('구독 머리의 받은 때는 보이는 창의 것이다(전: 보이지 않는 AGY 3p 창이 새로 오면 "0분 전")', () => {
+  assert.equal(shownAt([{ at: NOW - 3 * H }, { at: NOW - 2 * H }], { at: NOW }), NOW - 2 * H);
+  assert.equal(shownAt([{}], { at: NOW - H }), NOW - H);
+  assert.equal(shownAt([], null), null);
 });

@@ -9,7 +9,7 @@ import { extraRows, balanceOf, sourceKey, probingOf } from './lib/usage.js'; // 
 import { remoteRows, remainingOn } from './lib/usage.js'; // P451: 원격 기계 묶음, 기계별 남은 양
 import { MachineChip } from './MachineChip.jsx'; // P451
 import { PROVIDERS, PROVIDER_NAME, pillOf, pillLine, repPart, loadRep, saveRep, shortKey, shownWindows, livePct, levelOf, spanOf, windowKey, creditOf, windowLabel, remainingOf, providerOfLauncher, alertText } from './lib/usage.js';
-import { resetPassed, staleWin, whyKey } from './lib/usage.js'; // usage-rework: 리셋 지남·낡음·못 읽은 까닭
+import { resetPassed, staleWin, shownAt, whyKey } from './lib/usage.js'; // usage-rework: 리셋 지남·낡음·못 읽은 까닭
 import { KINDS } from './lib/kinds.js';
 import { creditMode, creditPillText } from './lib/p255.js'; // P255: Codex 한도를 다 써서 크레딧을 쓰는 중이면 퍼센트 대신 남은 크레딧
 
@@ -54,7 +54,7 @@ function WinRow({ w, e, now }) {
       <span className="mt-usage-wname" title={w.id}>{kindName(t, w)}</span>
       <span className="mt-usage-bar" aria-hidden="true"><span style={{ width: `${p == null ? 0 : Math.max(0, Math.min(100, p))}%` }} /></span>
       <span className="mt-usage-pct mono">{p == null ? t('usage.unknownPct') : `${Math.round(p)}%`}</span>
-      <span className="mt-usage-reset dim">{reset}{stale && at != null ? ` · ${t('usage.ago', { span: span(t, now - at) })}` : ''}</span>
+      <span className="mt-usage-reset dim"><span>{reset}</span>{stale && !none && at != null ? <span>{t('usage.ago', { span: span(t, now - at) })}</span> : null}</span>
     </div>
   );
 }
@@ -74,9 +74,10 @@ function ProviderBlock({ k, e, now, pick = null, rep = null, probing = false, wh
     </div>
   );
   const c = creditOf(e.credits);
+  const at = shownAt(wins, e); // 보이지 않는 창(AGY의 3p)이 새로 와도 보이는 값의 받은 때를 적는다
   return (
     <div className={`mt-usage-prov${pick ? ' pickable' : ''}${on ? ' rep' : ''}`} data-role="usage-provider" data-provider={k} {...tap}>
-      <div className="mt-usage-head"><b>{PROVIDER_NAME[k]}</b>{mark}{e.plan && <span className="mt-usage-plan">{e.plan}</span>}<span className="dim mt-usage-ago" title={new Date(e.at).toLocaleString()}>{t('usage.ago', { span: span(t, now - e.at) })}</span><Probing on={probing} /></div>
+      <div className="mt-usage-head"><b>{PROVIDER_NAME[k]}</b>{mark}{e.plan && <span className="mt-usage-plan">{e.plan}</span>}<span className="dim mt-usage-ago" title={new Date(at).toLocaleString()}>{t('usage.ago', { span: span(t, now - at) })}</span><Probing on={probing} /></div>
       {k === 'agy' && <div className="mt-usage-what dim" data-role="usage-what">{t('usage.agyWhat')}</div>}
       {wins.map((w) => <WinRow key={w.id} w={w} e={e} now={now} />)}
       {c && <div className="mt-usage-credit" data-role="usage-credit">{t(c.key, c.vars)}</div>}

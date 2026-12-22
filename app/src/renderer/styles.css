@@ -2169,7 +2169,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-usage-head { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
 .mt-usage-plan { font-size: 11px; padding: 0 6px; border-radius: 6px; background: var(--panel-3); color: var(--dim); }
 .mt-usage-ago { margin-left: auto; font-size: 12px; }
-.mt-usage-win { display: grid; grid-template-columns: minmax(56px, 118px) 1fr 42px minmax(88px, auto); align-items: center; gap: 8px; font-size: 12.5px; }
+.mt-usage-win { display: grid; grid-template-columns: 94px minmax(40px, 1fr) 36px 122px; align-items: center; gap: 8px; font-size: 12.5px; } /* 칸 너비를 고정해 줄마다 막대가 맞는다 */
 .mt-usage-wname { color: var(--text-2, var(--text)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-usage-bar { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
 .mt-usage-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--dim); }
@@ -2178,7 +2178,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-usage-win.lv-high .mt-usage-bar > span { background: var(--bad); }
 .mt-usage-win.lv-high .mt-usage-pct { color: var(--bad); }
 .mt-usage-pct { text-align: right; }
-.mt-usage-reset { font-size: 12px; white-space: nowrap; }
+.mt-usage-reset { display: grid; font-size: 12px; line-height: 1.3; }
 .mt-usage-credit, .mt-usage-src { font-size: 12px; }
 .mt-usage-prov.unknown .mt-usage-head .dim { margin-left: auto; }
 .mt-usage-foot { padding: 4px 10px 2px; font-size: 12px; }
@@ -2224,7 +2224,8 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 /* usage-rework: 한 시간 넘은 사용량 값은 흐린 색, 없는 창은 막대 없이, 못 읽은 까닭 줄 */
 .mt-usage-v.stale, .mt-usage-win.stale .mt-usage-pct { color: var(--dim); }
 .mt-usage-win.stale .mt-usage-bar > span { background: var(--dim); }
-.mt-usage-win.none .mt-usage-bar { visibility: hidden; }
+.mt-usage-win.none .mt-usage-bar, .mt-usage-win.none .mt-usage-pct { display: none; }
+.mt-usage-win.none .mt-usage-reset { grid-column: 2 / -1; }
 .mt-usage-why { font-size: 12px; }
 .mt-usage-dotsep { color: var(--chrome-text-2); margin: 0 1px; }
 /* 펼침: AGY가 보이는 몫이 무엇인지 한 줄 */
