@@ -331,7 +331,7 @@ test('P295 CLI: atrium ask --no-wait·todo --check --wait, 함께 쓰면 쓰임 
     assert.equal(r3.code, 2);
     const cards = b.store.openDecisions(lead.sessionId);
     assert.equal(cards[0].timing, 'next'); assert.equal(cards[1].timing, 'now');
-    const h1 = await runCli(['help'], env);
+    const h1 = await runCli(['help', 'ask'], env);
     assert.match(h1.stdout, /atrium ask .*--no-wait \| --wait/);
   } finally { srv.close(); await stop(); }
 });

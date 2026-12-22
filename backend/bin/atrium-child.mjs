@@ -28,7 +28,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { envVar, terminalSessionVar } from '../src/config.mjs';
-import { shortHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
+import { shortHelp, helpList, verbHelp, contractJson, VERB_NAMES, relationHelpOf, peerRuleShortOf, NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX } from '../src/cli-contract.mjs'; // P292: 사용자 몫 상한 // P284: 결정 카드 상한 // P204: 동료 소식 // P115: 계약(atrium help --json). P156: 관계 고르기 안내
 import { forTargets } from '../src/for-targets.mjs'; // k7: know --for 인자(git 뿌리 기준 상대 경로)
 import { usageLines } from '../src/usage-text.mjs'; // P211: atrium usage
 import { dropRiskyWords, riskyKind } from '../src/risky-words.mjs'; // P380: OmO 세션이 부르면 출력에서 위험 낱말을 뺀다
@@ -155,14 +155,19 @@ async function heavyVerb() {
 }
 
 async function main() {
-  if (cmd === 'heavy') return heavyVerb(); // heavy
-  // P115: help는 모델이 읽는 짧은 사용법, --json은 기계용 계약, --long은 예전의 긴 설명. 보드에 묻지 않는다
+  if (cmd === 'heavy' && argv[argv.indexOf('heavy') + 1] !== '--help') return heavyVerb(); // heavy
+  // P115: help는 동사 목록, help <동사>(<동사> --help)는 그 동사의 사용법, --all은 모든 동사의 사용법, --json은 기계용 계약, --long은 예전의 긴 설명
   // P296: 판이 띄운 세션이면 보드에 이 세션의 허용 동사를 묻는다(자체 오케스트레이션 세션은 허용 동사만 보인다). 묻지 못하면 전체
   if ((cmd === 'help' && rest[0] === 'plan') || (cmd === 'plan' && (flags.help || argv.includes('--help')))) return say(PLAN_HELPS[LANG]); // P304: atrium help plan. P419: 이 명령의 언어(LANG)
   if (!cmd || cmd === 'help' || flags.help) {
     const perm = await permNow();
     const orch = !!(perm && perm.allowed);
-    return flags.json ? say(JSON.stringify(contractJson(orch ? perm : null, LANG), null, 2)) : say(flags.long && !orch ? helpText() : shortHelp(orch ? perm : null, LANG));
+    const p = orch ? perm : null;
+    if (flags.json) return say(JSON.stringify(contractJson(p, LANG), null, 2));
+    if (flags.long && !orch) return say(helpText());
+    const one = cmd === 'help' ? rest[0] : cmd;
+    if (one) { const text = verbHelp(one, p, LANG); if (!text) process.exitCode = 2; return say(text || helpList(p, LANG, { unknown: one })); }
+    return say(flags.all || flags.long ? shortHelp(p, LANG) : helpList(p, LANG));
   }
   if (cmd === 'merge') fail(T('mergerRemoved', { what: 'atrium merge go' }), 2); // 2026-12-10: 걷은 병합 봇의 동사
   if (!VERB_NAMES.includes(cmd)) fail(T('unknownVerb', { cmd, verbs: VERB_NAMES.join(', ') }), 2);
@@ -433,7 +438,7 @@ function newsLine(r, now) {
 // P360: atrium revive <이름|ID> · atrium fork <이름|ID> [--launcher 런처] [--name 새 이름] [--model m] [--effort e] [--peer]
 async function reviveVerb(cmd) {
   if (!rest[0]) fail(T(cmd === 'revive' ? 'reviveNoName' : 'forkNoName'), 2);
-  if (rest.length > 1) fail(T('nameWordsHelp', { words: rest.join(' ') }), 2);
+  if (rest.length > 1) fail(T('nameWordsHelp', { words: rest.join(' '), cmd }), 2);
   if (cmd === 'revive' && (flags.launcher || flags.name || flags.model || flags.effort || flags.peer)) fail(T('reviveOnly'), 2);
   const body = cmd === 'revive' ? { name: rest[0] } : { name: rest[0], launcher: flags.launcher || null, as: flags.name || null, model: flags.model || null, effort: flags.effort || null, ...(flags.peer ? { peer: true } : {}) };
   const r = await call(cmd, body, 180000);

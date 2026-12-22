@@ -48,7 +48,7 @@ export const TEXTS = {
     'no.todoReopen': 'Did not reopen the to-do card',
     'no.todoKeep': 'Did not leave the to-do card',
     nameWords: ({ words }) => `More than one word in the name slot (${words}). --model takes one exact name: copy it from atrium models`,
-    nameWordsHelp: ({ words }) => `More than one word in the name slot (${words}). Usage: atrium help`,
+    nameWordsHelp: ({ words, cmd }) => `More than one word in the name slot (${words}). Usage: atrium help ${cmd}`,
     relateUsage: 'Usage: atrium relate <name> sub|peer|none|auto (makes that session my sub, peer or independent; auto goes back to automatic)',
     relateBad: ({ v }) => `The relationship is one of sub, peer, none (independent), auto: ${v}`,
     childWaitName: 'Give the name of the sub-session to wait for: atrium child-wait <name>',
@@ -399,7 +399,7 @@ export const TEXTS = {
     mFree: ({ label, efforts }) => `  ${label}: the board does not know its model list. Give the model name as it is (-m)${efforts ? `. Effort ${efforts} (the board sends it with /reasoning once it is ready)` : ''}`,
     mContracts: 'How --model and --effort reach each agent (atrium child --kind <kind> --model <name> --effort <value>):',
     mTail: '--model takes the exact name or alias from this list; without --kind it is a Claude Code model. When the user names a model in words, pick its line here and use that command.',
-    mMachines: ({ list }) => `Remote machines (AGY only): ${list} — atrium child <name> --machine <machine> --prompt "<task>" (details: atrium help)`, // P453
+    mMachines: ({ list }) => `Remote machines (AGY only): ${list} — atrium child <name> --machine <machine> --prompt "<task>" (details: atrium help child)`, // P453
 
     'tag.decide': '[Decision]',
     'tag.check': '[Check]',
@@ -478,7 +478,7 @@ export const TEXTS = {
     'no.todoReopen': '할 일 카드를 다시 열지 않았다',
     'no.todoKeep': '할 일 카드를 남기지 않았다',
     nameWords: ({ words }) => `이름 자리에 낱말이 여럿이다(${words}). --model에는 정확한 이름 하나만 준다. atrium models에서 그대로 옮긴다`,
-    nameWordsHelp: ({ words }) => `이름 자리에 낱말이 여럿이다(${words}). 사용법: atrium help`,
+    nameWordsHelp: ({ words, cmd }) => `이름 자리에 낱말이 여럿이다(${words}). 사용법: atrium help ${cmd}`,
     relateUsage: '사용법: atrium relate <이름> sub|peer|none|auto (그 세션이 나의 하위·동료·독립, auto는 자동으로 되돌림)',
     relateBad: ({ v }) => `관계는 sub(하위), peer(동료), none(독립), auto(자동) 가운데 하나다: ${v}`,
     childWaitName: '대기할 하위 세션 이름을 지정하세요: atrium child-wait <이름>',
@@ -829,7 +829,7 @@ export const TEXTS = {
     mFree: ({ label, efforts }) => `  ${label}: 모델 목록은 보드가 모른다. 모델 이름을 그대로 준다(-m)${efforts ? `. 노력 ${efforts}(준비되면 보드가 /reasoning으로 넣는다)` : ''}`,
     mContracts: '에이전트별로 --model·--effort가 넘어가는 길(atrium child --kind <종류> --model <이름> --effort <값>):',
     mTail: '--model은 이 목록의 정확한 이름이나 별칭만 받는다. --kind가 없으면 Claude Code 모델이다. 사용자가 모델을 말로 하면 여기서 맞는 줄을 골라 그 명령을 쓴다.',
-    mMachines: ({ list }) => `원격 기계(AGY만): ${list} — atrium child <이름> --machine <기계> --prompt "<할 일>"(자세히: atrium help)`, // P453
+    mMachines: ({ list }) => `원격 기계(AGY만): ${list} — atrium child <이름> --machine <기계> --prompt "<할 일>"(자세히: atrium help child)`, // P453
 
     'tag.decide': '[결정]',
     'tag.check': '[확인]',
