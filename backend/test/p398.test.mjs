@@ -144,7 +144,7 @@ function fakeBoard({ dlg = null, exitOnDialogEnter = true } = {}) {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 900 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) }, schedules: { engine } },
+    features: { settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) }, schedules: { engine } },
     requireTerminal: () => {}, resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: () => {},
     adapter: {

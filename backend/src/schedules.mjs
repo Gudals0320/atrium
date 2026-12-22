@@ -1,10 +1,10 @@
 // P396(p390 설계 U1·U2, ARCH 4절 I8): 판 예약. 정한 벽시계 시각(--in·--at, 되풀이 --every)에 대상 세션에 글을 전달 대기열로 넣는다.
-// - 시간은 늘 벽시계 epoch(due_at)다. 백엔드·PC가 꺼져 있던 동안 밀리지 않는다(루프 I5는 꺼진 시간만큼 미룬다. p390 실측 1과 반대).
+// - 시간은 늘 벽시계 epoch(due_at)다. 백엔드·PC가 꺼져 있던 동안 밀리지 않는다(p390 실측 1).
 // - 꺼진 동안 지난 차례(늦음 = 지금 − due_at)는 graceMs(10분) 안이면 그냥 보내고, 넘으면 예약의 missed대로: send(글 머리에 "원래 14:30, 16:05에 늦게 보냄"을 붙여 한 번),
 //   skip(보내지 않고 건 쪽에 알림), ask(사람에게 결정 카드 "지금 보낼까요?"). 되풀이는 놓친 차례를 하나로 묶어 한 번만 처리하고 다음 때를 지금 뒤 첫 차례로 옮긴다.
 // - tick 사이 틈이 gapMs(30초)를 넘으면 OS 절전·멈춤에서 깨어난 것으로 보고 사건 schedule_resume을 남긴다(틈 뒤 때가 된 예약은 버리지 않고 위 규칙으로 보낸다. p390 실측 2).
 // - 시계가 뒤로 가면 다음 때까지 기다린다(보낸 차례는 due_at을 옮겨 두었으므로 다시 보내지 않는다).
-// - 보내기는 전달 대기열(B1)에 맡긴다: 잠든 대상은 대기열이 깨운 뒤 넣고(먼저 wake도 부른다), 일하는 중·사람 답 대기면 끝난 뒤 넣는다(루프처럼 건너뛰지 않는다).
+// - 보내기는 전달 대기열(B1)에 맡긴다: 잠든 대상은 대기열이 깨운 뒤 넣고(먼저 wake도 부른다), 일하는 중·사람 답 대기면 끝난 뒤 넣는다(건너뛰지 않는다).
 //   닫힘·사람이 끝냄은 failed(target_closed), 셸은 failed(not_agent)로 건 쪽에 알린다. 대기열이 실패로 끝내면 그 까닭을 예약에 붙이고 한 번 알린다(엔진은 다시 보내지 않는다).
 // - 예약 글은 일을 만들지 않는다(판 알림 머리 한 줄 + 글). 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity에 넣지 않는다: 그때 깨우는 것이 요점).
 // - 옮겨 실은 Claude Code 자체 예약(source carried, p389 설계 5절): 한 번(at)이나 5칸 cron(지역 시각) 되풀이, maxAgeMs(되풀이 30일 끝), dedupeKey로 겹치지 않게, cancelByKey.
@@ -15,7 +15,6 @@
 // - P407(사람 API만): get(전체 글), fireNow(지금 보내기: 한 번은 끝, 되풀이는 다음 때를 두고 횟수에 세지 않는 덤 한 번), pause·resume(되풀이만, status paused,
 //   이어 가면 놓친 차례는 보내지 않고 지금 뒤 첫 차례로), restore(지운 예약을 새 번호로 다시 만듦, 되돌리기), dismiss(끝난 문제 줄을 패널에서 치움),
 //   list({ panel }): 열린 것·멈춘 것 + 끝난 문제 줄(실패, 늦게 보냄)을 끝난 뒤 24시간(PANEL_KEEP_MS) 또는 치울 때까지. 창 lib/schedules.js panelKeep과 같은 기준
-import { parseDuration } from './loops.mjs';
 import { parseLater } from './decisions.mjs';
 import { BOARD_PREFIX } from './text.mjs';
 import { makeT } from './texts/index.mjs';
@@ -52,6 +51,16 @@ export const MISSED = ['send', 'skip', 'ask'];
 const DAY = 86400_000;
 const bad = (message, extra = {}) => Object.assign(new Error(message), { code: 'bad_request' }, extra);
 const pad = (n) => String(n).padStart(2, '0');
+// '90s', '1m', '1.5h', '1d', 숫자(ms)
+export function parseDuration(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v) : null;
+  const m = String(v).trim().match(/^(\d+(?:\.\d+)?)\s*(ms|s|sec|m|min|h|d)?$/i);
+  if (!m) return null;
+  const unit = (m[2] || 'ms').toLowerCase();
+  const mul = { ms: 1, s: 1000, sec: 1000, m: 60_000, min: 60_000, h: 3600_000, d: 86400_000 }[unit];
+  return Math.round(Number(m[1]) * mul);
+}
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 // ---------- 시각 글 ----------

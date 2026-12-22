@@ -131,7 +131,7 @@ function board() {
   const ua = crypto.createECDH('prime256v1'); ua.generateKeys();
   p.subscribe('dev-1', { endpoint: 'https://web.push.apple.com/3/device/abc', keys: { p256dh: b64u(ua.getPublicKey()), auth: b64u(crypto.randomBytes(16)) } }, 'en');
   p.setPrefs?.('dev-1', { sub: 'all' });
-  const add = (id, o = {}) => nodes.set(id, { sessionId: id, name: id, kind: 'claude', state: 'ready', workspaceKey: 'w1', parentSessionId: null, delivering: 0, loops: 0, bg: null, ...o });
+  const add = (id, o = {}) => nodes.set(id, { sessionId: id, name: id, kind: 'claude', state: 'ready', workspaceKey: 'w1', parentSessionId: null, delivering: 0, bg: null, ...o });
   // turnless: 턴 없이 끝난 일(backend broadcastSession이 rt.lastWork로 정한다)
   const set = (id, state, { turnless = false } = {}) => {
     const n = nodes.get(id); const from = n.state; n.state = state;

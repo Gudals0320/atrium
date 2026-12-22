@@ -17,7 +17,7 @@ import { TEXTS as HUMAN_CLI } from '../src/texts/human-cli.mjs'; // P422: atrium
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p111-'));
 const MIN = 60000;
 const ID = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-00000000a111`;
-const X = (x = {}) => ({ name: 'w', kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, ...x });
+const X = (x = {}) => ({ name: 'w', kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, ...x });
 
 test('P111 판정: 세션 하나가 정한 시간 동안 쉬면 혼자 잠재운다. 예외 하나하나, 일하는 자손, 시간, 0이면 끔', () => {
   const now = 100 * MIN, o = { now, afterMs: 30 * MIN };
@@ -25,7 +25,7 @@ test('P111 판정: 세션 하나가 정한 시간 동안 쉬면 혼자 잠재운
   assert.deepEqual(sessionSleepPlan(idle(), o), { why: null, since: now - 40 * MIN, target: null });
   for (const [x, why] of [
     [{ state: 'working' }, 'working'], [{ state: 'starting' }, 'working'], [{ state: 'waiting' }, 'needs_you'], [{ state: 'trust_wait' }, 'needs_you'],
-    [{ waking: true }, 'waking'], [{ delivering: 1 }, 'delivering'], [{ loops: 1 }, 'loop'], [{ draft: true }, 'draft'], [{ bg: true }, 'background'],
+    [{ waking: true }, 'waking'], [{ delivering: 1 }, 'delivering'], [{ draft: true }, 'draft'], [{ bg: true }, 'background'],
     [{ viewed: true }, 'viewing'], [{ descBusy: true }, 'child_busy'], [{ blocked: 'sleep_failed' }, 'sleep_failed'],
     [{ sleeping: true, state: 'sleeping' }, 'asleep'], [{ convKnown: false }, 'nothing'], [{ kind: 'shell', hooked: false }, 'nothing'], [{ kind: 'codex', hooked: false }, 'nothing'], [{ hooked: false }, 'nothing'],
     [{ state: 'exited' }, 'nothing'],
@@ -79,7 +79,7 @@ function board({ repoMin = 30, sessMin = 30 } = {}) {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.kind === 'claude', relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => settings } },
+    features: { settings: { get: () => settings } },
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     resolveWorkspace: async (ref) => ({ key: ref === 'repo-a' ? 'ka' : ref === 'repo-b' ? 'kb' : ref }),

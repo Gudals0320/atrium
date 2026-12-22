@@ -21,10 +21,9 @@ export const STILL_TAILS = [
 // 순서: before가 after보다 앞에 있어야 한다
 export const ORDERS = [
   { before: '.mt-mm-lring { display: var(--mm-go, none)', after: '/* ---------- P349', test: 'p349-lib.test.mjs', hint: 'P349 덩어리는 P107 빛 층 규칙(.mt-mm-lring) 뒤, 파일 끝쪽에 둔다' },
-  { before: 'P134', after: '.mt-mm-folder', test: 'p134-lib.test.mjs', hint: 'P134 덩어리(.mt-mm-folder 규칙)를 첫 "P134" 낱말 뒤에 둔다' },
 ];
 // 이 검사가 지키는 계약을 가진 단위 시험(검사 뒤에 돌린다)
-export const CSS_TESTS = ['p60-lib.test.mjs', 'p85-lib.test.mjs', 'p101-lib.test.mjs', 'p107-lib.test.mjs', 'p119-lib.test.mjs', 'p134-lib.test.mjs', 'p164-lib.test.mjs', 'p202-lib.test.mjs', 'p294-lib.test.mjs', 'p302-lib.test.mjs', 'p349-lib.test.mjs'];
+export const CSS_TESTS = ['p60-lib.test.mjs', 'p85-lib.test.mjs', 'p107-lib.test.mjs', 'p119-lib.test.mjs', 'p164-lib.test.mjs', 'p202-lib.test.mjs', 'p294-lib.test.mjs', 'p302-lib.test.mjs', 'p349-lib.test.mjs'];
 
 const lineAt = (s, i) => s.slice(0, i).split('\n').length;
 const noComments = (s) => s.replace(/\/\*[^]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')); // 자리(줄 번호)는 그대로

@@ -120,7 +120,7 @@ function fakeBoard(router) {
     launchOf: (s) => ({ sessionId: s.sessionId, settingsPath: 'C:/s.json', permissionMode: 'manual', extraArgs: [] }),
     async withNewPane(create, register) { const r = await create(); await register(r); return r; },
     async setPane(s, paneId, ws) { s.paneId = paneId; s.termWorkspaceId = ws; },
-    sleeper: { going: new Map(), wakes: new Map(), info: (s) => ({ kind: s.kind, state: deriveState(s.rt).state, draft: false, delivering: 0, loops: 0, bg: false }), async restoreAfterExit() {} },
+    sleeper: { going: new Map(), wakes: new Map(), info: (s) => ({ kind: s.kind, state: deriveState(s.rt).state, draft: false, delivering: 0, bg: false }), async restoreAfterExit() {} },
     recall: { transcriptExists: () => false },
   };
   router.on('event', (e) => {

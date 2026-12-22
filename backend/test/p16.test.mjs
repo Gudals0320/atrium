@@ -1,10 +1,9 @@
-// P16 화면 언어: 판 설정 language(기본 en), 확인 문구·오류·복귀 요약·루프 확인에 붙는 화면 글 열쇠(msg.mjs)
+// P16 화면 언어: 판 설정 language(기본 en), 확인 문구·오류·복귀 요약에 붙는 화면 글 열쇠(msg.mjs)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Settings, normalizePatch, DEFAULTS, LANGUAGES } from '../src/settings.mjs';
 import { m, confirmResult, keyed } from '../src/msg.mjs';
 import { summarizeChanges } from '../src/changes.mjs';
-import { describeLoop, describeLoopMsg } from '../src/loops.mjs';
 
 const fakeStore = () => { const meta = new Map(); return { getMeta: (k) => meta.get(k), setMeta: (k, v) => meta.set(k, v) }; };
 
@@ -43,14 +42,4 @@ test('복귀 요약 줄에도 열쇠가 붙는다(사용자 내용인 마지막 
   assert.deepEqual(by('exited').msg, { key: 'chgKilled', vars: {} });
   assert.equal(by('turn_done').msg, null);
   assert.equal(by('terminal').msg.key, 'chgTerminalDown'); // P129: 옛 이벤트 이름(herdr_disconnected)도 읽는다. P53: 터미널과 백엔드 줄을 나눠 목록(chgList)으로 묶지 않는다
-});
-
-test('루프 확인 문구: 한국어 글과 같은 짜임의 열쇠', () => {
-  const trigger = { type: 'interval', everyMs: 300000, immediate: true }, stop = { maxRuns: 3 };
-  assert.match(describeLoop({ targetLabel: '@w', prompt: 'go', trigger, stop }), /5분마다\(지금 한 번 전송한 뒤\)/);
-  const msg = describeLoopMsg({ target: '@w', prompt: 'go', trigger, stop });
-  assert.equal(msg.key, 'loopConfirm');
-  assert.deepEqual(msg.vars.when, { key: 'loopEveryNow', vars: { every: { key: 'dur.m', vars: { n: 5 } } } });
-  assert.deepEqual(msg.vars.stops, [{ key: 'loopStopRuns', vars: { n: 3 } }]);
-  assert.equal(describeLoopMsg({ target: '@w', prompt: 'x', trigger: { type: 'idle' }, stop: {} }).vars.stops.key, 'loopStopManual');
 });

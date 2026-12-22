@@ -1,4 +1,4 @@
-// atrium CLI의 P6b 명령(ARCH 4절 I): 출력 보기, Thread, 메모, 칸반, 루프, 미션 맵, 설정. 판 API를 그대로 부르는 얇은 층이다(P6c가 볼 예시).
+// atrium CLI의 P6b 명령(ARCH 4절 I): 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정. 판 API를 그대로 부르는 얇은 층이다(P6c가 볼 예시).
 // atrium.mjs가 모르는 명령을 여기로 넘긴다(featureCommand). watch의 새 이벤트 줄도 여기서 찍는다(featureEvent).
 
 import { makeT } from '../src/texts/index.mjs';
@@ -8,7 +8,7 @@ const t = makeT(TEXTS, 'human-cli');
 // P422: 도움말 조각과 출력 글은 사전(texts/human-cli.mjs)에서 언어별로(atrium.mjs가 cliLang으로 정한 lang)
 export const featuresHelp = (lang = 'en') => t(lang, 'featuresHelp');
 // 값을 받지 않는 플래그
-export const FEATURE_BOOL_FLAGS = ['idle', 'save', 'list', 'no-immediate'];
+export const FEATURE_BOOL_FLAGS = ['save', 'list'];
 
 const one = (s, n) => String(s ?? '').replace(/\s+/g, ' ').slice(0, n);
 const nl = (t) => String(t).replace(/\\n/g, '\n');
@@ -80,29 +80,7 @@ export async function featureCommand(cmd, rest, { c, flags, out, ts, json, lang 
       }
       return true;
     }
-    case 'loop': {
-      if (op === 'pause' || op === 'resume' || op === 'rm') { out(await c.call(op === 'rm' ? 'loop.delete' : `loop.${op}`, { loop: rest[1] })); return true; }
-      if (op === 'add') {
-        const target = String(rest[1] || '').replace(/^@/, '');
-        if (!target) throw new Error(T('errLoopTarget'));
-        const trigger = flags.every ? { type: 'interval', every: flags.every, immediate: !flags['no-immediate'] } : flags.idle ? { type: 'idle' } : flags.match ? { type: 'text', text: flags.match, source: flags.source } : null;
-        if (!trigger) throw new Error(T('errLoopTrigger'));
-        const stop = { maxRuns: flags.runs != null ? Number(flags.runs) : undefined, maxMs: flags.for, untilText: flags.until };
-        const r = await c.call('loop.create', { session: target, prompt: rest.slice(2).join(' '), trigger, stop, confirm: !!flags.yes });
-        if (!needsConfirm(r, lang)) out(r);
-        return true;
-      }
-      const r = await c.call('loop.list', {});
-      if (json) { out(r); return true; }
-      if (!r.length) console.log(T('noLoops'));
-      for (const l of r) {
-        const tr = l.trigger.type === 'interval' ? T('loopEvery', { secs: l.trigger.everyMs / 1000 }) : l.trigger.type === 'idle' ? T('loopIdle') : T('loopText', { text: l.trigger.text, source: l.trigger.source });
-        const st = [l.stop.maxRuns && T('loopRuns', { n: l.stop.maxRuns }), l.stop.maxMs && T('loopSecs', { secs: l.stop.maxMs / 1000 }), l.stop.untilText && `"${l.stop.untilText}"`].filter(Boolean).join(', ') || T('loopManual');
-        console.log(T('loopRow', { id: l.loopId, status: l.status.padEnd(7), target: l.targetName || l.targets.map((x) => x.name).join(','), trigger: tr, stop: st, runs: l.runs, skips: l.skips, secs: (l.elapsedMs / 1000).toFixed(0), nextSec: l.nextInMs != null ? (l.nextInMs / 1000).toFixed(0) : null, reason: l.stopReason, prompt: one(l.prompt, 40) }));
-        for (const h of l.history.slice(-5)) console.log(`    ${ts(h.t)} ${h.kind}${h.reason ? ` ${h.reason}` : ''}${h.sessions ? ` → ${h.sessions.join(',')}` : ''}${h.n ? ` #${h.n}` : ''}${h.downMs != null ? T('loopDown', { secs: (h.downMs / 1000).toFixed(0) }) : ''}`);
-      }
-      return true;
-    }
+    case 'loop': throw new Error(T('loopGone')); // 걷은 루프: 예약을 알려 준다
     case 'mission': {
       const r = await c.call('mission.graph');
       if (json) { out(r); return true; }
@@ -123,8 +101,6 @@ export async function featureCommand(cmd, rest, { c, flags, out, ts, json, lang 
 // watch: P6b 이벤트 한 줄. 찍었으면 true
 export function featureEvent(ev, d, ts, lang = 'en') {
   if (ev === 'thread.item') console.log(`${ts()} thread #${d.seq} [${d.source}] ${d.phase} ${d.results.map((x) => `@${x.name}:${x.phase}`).join(' ')}`);
-  else if (ev === 'loop.updated') console.log(t(lang, 'evLoop', { ts: ts(), id: d.loopId, status: d.status, runs: d.runs, skips: d.skips, reason: d.stopReason }));
-  else if (ev === 'loop.removed') console.log(t(lang, 'evLoopRemoved', { ts: ts(), id: d.loopId }));
   else if (ev === 'settings.updated') console.log(t(lang, 'evSettings', { ts: ts(), json: JSON.stringify(d) }));
   else if (ev === 'memo.updated' || ev === 'kanban.updated') console.log(`${ts()} ${ev} ${d.memoId || d.kanbanId}`);
   else return false;

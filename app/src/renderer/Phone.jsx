@@ -9,9 +9,9 @@
 // - 가상 키보드가 올라오면 보이는 높이(visualViewport)에 화면을 맞춰 입력 줄이 가려지지 않게 한다. 노치는 env(safe-area-inset-*)
 // 가로로 돌리거나 폭이 넓으면 main.jsx가 보드 화면을 그대로 보인다. 휴대폰에서도 "보드 화면"을 고를 수 있다(LAYOUT_KEY)
 // P76: 휴대폰의 기본은 보드 화면(캔버스, 탭하면 전체 보기 PhoneFull.jsx)이다. 이 목록은 보드 화면의 목록 단추로 고를 때(LAYOUT_KEY 'list')만 보이고, 머리줄의 보드 단추로 돌아간다
-// P87: 휴대폰은 늘 이 목록으로 연다(lib/phone.js isPhoneDevice, 보드는 iPhone Safari에서 죽는다). 머리줄의 보드 단추는 미션 맵(PhoneMission.jsx) 단추가 되었고,
+// P87: 휴대폰은 늘 이 목록으로 연다(lib/phone.js isPhoneDevice, 보드는 iPhone Safari에서 죽는다). 머리줄의 보드 단추는 미션 맵(PhoneMap.jsx) 단추가 되었고,
 //   가벼운 화면 안내와 "보드로 다시 열기"는 휴대폰에 보이지 않는다(죽음 기록은 그대로 남긴다). 보드 화면·전체 보기 코드는 태블릿을 위해 그대로 둔다
-// P256: 위 "목록" 화면은 없앴다. 휴대폰은 세션 맵(PhoneMission.jsx → PhoneMap.jsx)으로 열고, 목록 머리줄(로고·연결·사용량·알림)과 새 세션은 맵 머리줄(PhoneHead)로 옮겼다.
+// P256: 위 "목록" 화면은 없앴다. 휴대폰은 세션 맵(PhoneMap.jsx)으로 열고, 목록 머리줄(로고·연결·사용량·알림)과 새 세션은 맵 머리줄(PhoneHead)로 옮겼다.
 //   세션 화면의 뒤로는 맵으로. 응답 필요로 가기는 맵 위 알약과 세션 화면의 "다음"
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -35,7 +35,7 @@ import { steerBlock, steerOffText } from './lib/steer.js'; // P248: 스티어링
 import { pwaState, onPwa, isStandalone, isIOS, promptInstall } from './lib/pwa.js';
 import { clampPhoneScale, PHONE_SCALE_DEFAULT } from './lib/scale.js'; // P83: 휴대폰 글자는 40%까지
 import { LIST_PREF } from './lib/touch-board.js'; // P76: 목록 단추(태블릿 보드에는 보이지 않는다)
-import { PhoneMission } from './PhoneMission.jsx'; // P87: 휴대폰 미션 맵
+import { PhoneMap } from './PhoneMap.jsx'; // P87 → P166: 휴대폰 세션 맵
 import { useConnSteady } from './steady.js'; // P82: 짧은 끊김에는 연결 알약을 바꾸지 않는다
 import { PushButton, PushSheet, SessionMuteButton } from './PhonePush.jsx'; // P88: 알림(웹 푸시), P92: 세션 하나 끄기
 import { setOpenHandler, launchOpen, clearLaunchOpen } from './push.js'; // P88: 알림을 누르면 그 세션으로
@@ -202,7 +202,7 @@ export function PhoneApp() {
     <div className="mt-phone" ref={rootRef} data-role="phone" data-view={s ? 'session' : 'mission'}>
       <div className="mt-ph-topfill" aria-hidden="true" />{/* P282: 상태 줄 자리를 머리줄과 같은 불투명 색으로(phone.css) */}
       {s ? <PhoneSession key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} />
-        : <PhoneMission key={mapKey} onOpen={(id) => go(id)} head={<PhoneHead onNew={() => setSpawn(true)} />} tip={<InstallTip />} />}
+        : <PhoneMap key={mapKey} onOpen={(id) => go(id)} head={<PhoneHead onNew={() => setSpawn(true)} />} tip={<InstallTip />} />}
       {!s && <PhonePlanSheet />}{/* P307: 목표 레인 시트(폴더 머리 칩, 할 일 시트의 목표 판) */}
       {spawn && <SpawnSheet onClose={() => setSpawn(false)} onStarted={(id) => { setSpawn(false); go(id); }} />}
     </div>

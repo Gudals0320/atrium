@@ -6,7 +6,8 @@
 //   3. 대상 브랜치를 쥔 체크아웃(holder)에서 git merge --ff-only <끝 커밋>. 어디에도 체크아웃돼 있지 않으면 ref만 옮긴다(update-ref, 옛 값 확인).
 //      ff-only라서 합친 뒤의 트리가 곧 워커가 시험한 트리다.
 //   4. push를 켰으면 대상 브랜치를 올린다(pre-push hook이 돈다). 실패해도 로컬 착지는 된 상태로 돌려준다.
-// 실패 코드: dirty, no_branch, no_target, behind, holder_dirty(쥔 체크아웃에 겹치는 미커밋 파일), locked(index.lock 등: 동시에 둘이 착지),
+// 검토한 끝(expect, 부모가 atrium land <워커>로 착지할 때 done ok에 적힌 끝 커밋)을 주면 브랜치 끝이 그것일 때만 착지한다(sinceReview).
+// 실패 코드: tip_changed(검토한 뒤 끝이 바뀌었다), dirty, no_branch, no_target, behind, holder_dirty(쥔 체크아웃에 겹치는 미커밋 파일), locked(index.lock 등: 동시에 둘이 착지),
 //   holder_moved(계획 뒤 쥔 체크아웃이 대상 브랜치·그 끝 커밋에 있지 않다: 아무것도 옮기지 않는다, 감사 B08), ff_failed, ref_failed
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,16 +63,43 @@ export const dirtyEntries = (entries, cwd) => (entries || []).filter((e) => !isB
 // 실패 글에서 겹치는 파일 이름(탭으로 들여 쓴 줄)
 export const overlapFiles = (err) => String(err || '').split(/\r?\n/).filter((l) => /^\t/.test(l)).map((l) => l.trim()).slice(0, 20);
 
-// → { ok, code?, tip, from, moved, holder, pushed, pushError, err, files }
-export function landGit({ cwd, branch, target, holder = null, push = false, git = runGit }) {
+// 검토한 끝(expect) 뒤에 브랜치에 더해진 것. 대상(과 그 upstream)에 이미 있는 커밋은 세지 않는다. → { ok, merged, n, commits: [{ hash, subject }], rewritten }
+//   ok = 새 일이 없다: 대상 브랜치를 합친 커밋뿐이고, 그 합침이 git이 저절로 만드는 트리와 같다(충돌을 손으로 풀었거나 다른 변경을 끼웠으면 아니다).
+//   ownMerges(원격 워커): 착지 워크트리는 이 PC에만 있어 그 합침은 워커가 아니라 착지하는 쪽이 한 것이다 → 손으로 푼 합침도 받는다.
+//   git이 답하지 못하면(옛 git에 merge-tree --write-tree가 없는 것 포함) ok가 아니다
+export const SINCE_LIST_MAX = 10;
+export function sinceReview({ cwd, expect, tip, target, ownMerges = false, git = runGit }) {
+  const up = git(cwd, ['rev-parse', '--symbolic-full-name', target + '@{upstream}']);
+  const range = [tip, '^' + expect, '^refs/heads/' + target, ...(up.ok && up.out.startsWith('refs/') ? ['^' + up.out] : [])];
+  const lines = (r) => (r.ok ? r.out.split('\n').map((l) => l.trim()).filter(Boolean) : null);
+  const rewritten = !git(cwd, ['merge-base', '--is-ancestor', expect, tip]).ok;
+  const all = lines(git(cwd, ['log', '--format=%h %s', ...range]));
+  const work = lines(git(cwd, ['rev-list', '--no-merges', ...range]));
+  const merges = lines(git(cwd, ['rev-list', '--merges', '--parents', ...range]));
+  const out = { ok: false, merged: 0, rewritten, n: all ? all.length : null, commits: (all || []).slice(0, SINCE_LIST_MAX).map((l) => ({ hash: l.split(' ')[0], subject: l.slice(l.indexOf(' ') + 1).slice(0, 100) })) };
+  if (rewritten || !all || !work || !merges || work.length) return out;
+  const clean = (l) => {
+    const [m, a, b, ...more] = l.split(' ');
+    if (more.length) return false;
+    const auto = git(cwd, ['merge-tree', '--write-tree', a, b]), tree = git(cwd, ['rev-parse', m + '^{tree}']);
+    return auto.ok && tree.ok && auto.out.split('\n')[0].trim() === tree.out;
+  };
+  return ownMerges || merges.every(clean) ? { ...out, ok: true, merged: merges.length } : out;
+}
+
+// → { ok, code?, tip, from, moved, holder, pushed, pushError, err, files, since? }
+export function landGit({ cwd, branch, target, holder = null, push = false, expect = null, ownMerges = false, git = runGit }) {
   const fail = (code, extra = {}) => ({ ok: false, code, branch, target, holder, ...extra });
   const st = git(cwd, STATUS_ARGS, { raw: true });
   if (!st.ok) return fail('no_branch', { err: st.err });
-  const dirty = dirtyEntries(parseStatusZ(st.out), cwd);
-  if (dirty.length) return fail('dirty', { files: dirty.slice(0, 20).map((e) => e.path) });
   const tipR = git(cwd, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + branch + '^{commit}']);
   if (!tipR.ok || !tipR.out) return fail('no_branch', { err: tipR.err });
   const tip = tipR.out;
+  // 검토한 끝과 견준다. 아래에서 브랜치 이름이 아니라 이 끝 커밋을 올리므로 그 뒤에 들어온 커밋도 착지하지 않는다
+  const since = expect && tip !== expect ? sinceReview({ cwd, expect, tip, target, ownMerges, git }) : null;
+  if (since && !since.ok) return fail('tip_changed', { tip, expect, since });
+  const dirty = dirtyEntries(parseStatusZ(st.out), cwd);
+  if (dirty.length) return fail('dirty', { files: dirty.slice(0, 20).map((e) => e.path) });
   const fromR = git(cwd, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + target + '^{commit}']);
   if (!fromR.ok || !fromR.out) return fail('no_target', { tip });
   const from = fromR.out;
@@ -96,7 +124,7 @@ export function landGit({ cwd, branch, target, holder = null, push = false, git 
   }
   const now = git(cwd, ['rev-parse', '--verify', '--quiet', 'refs/heads/' + target + '^{commit}']);
   if (!now.ok || now.out !== tip) return fail('ff_failed', { tip, from, err: 'target is ' + (now.out || '?') + ' after the merge, not ' + tip });
-  const out = { ok: true, branch, target, holder, tip, from, moved, pushed: false, pushError: null };
+  const out = { ok: true, branch, target, holder, tip, from, moved, pushed: false, pushError: null, ...(since ? { since } : {}) };
   if (push) {
     const up = git(cwd, ['rev-parse', '--abbrev-ref', target + '@{upstream}']);
     const remote = up.ok && up.out.includes('/') ? up.out.split('/')[0] : 'origin';

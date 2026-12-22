@@ -9,7 +9,6 @@ import { Store } from '../src/store.mjs';
 import { newRuntime, applyTermStatus } from '../src/state.mjs';
 import { parseWhen, parseCron, normalizeMissed, fireText, durText, relText, ScheduleEngine } from '../src/schedules.mjs';
 import { attachSchedules, createdLines } from '../src/schedule-board.mjs';
-import { normalizeTrigger, normalizeStop, describeLoop, LoopEngine } from '../src/loops.mjs';
 import { TEXTS } from '../src/texts/schedules.mjs';
 import { textProblems } from '../src/texts/index.mjs';
 
@@ -237,43 +236,4 @@ test('P420 판 예약: atrium schedule은 부르는 세션 언어, 창 오류·�
     y.sch.engine.ctx.askCard({ id: 5, target: ko.sessionId, targetName: 'ko1', by: { kind: 'human' }, text: '안녕' }, { dueAt: L(2026, 11, 29, 14, 30) });
     assert.deepEqual(y.cards[0], { question: '예약 #5(사람이 건 것)이 판이 꺼져 있는 동안 지났다(원래 2026-11-29 14:30). 지금 @ko1에게 보낼까요? 글: 안녕', options: ['지금 보냄', '버림'] });
   } finally { y.stop(); }
-});
-
-test('P420 반복 작업: 조건 오류·확인 글은 lang(판 언어)대로, 주지 않으면 옛 한국어', () => {
-  assert.equal(errOf(() => normalizeTrigger({ type: 'interval', every: '59s' })).message, '반복 주기는 1분~24시간으로 설정하세요.');
-  for (const [fn, re] of [
-    [() => normalizeTrigger({ type: 'interval', every: '59s' }, 'en'), /between 1 minute and 24 hours/],
-    [() => normalizeTrigger(null, 'en'), /trigger/],
-    [() => normalizeTrigger({ type: 'text', text: '' }, 'en'), /Search text must be 1-200/],
-    [() => normalizeTrigger({ type: 'text', text: 'x', source: 'log' }, 'en'), /source/],
-    [() => normalizeTrigger({ type: 'nope' }, 'en'), /Unknown trigger: nope/],
-    [() => normalizeStop({ maxRuns: 0 }, 'en'), /maxRuns/],
-    [() => normalizeStop({ maxMs: '1s0' }, 'en'), /maxMs/],
-  ]) { const e = errOf(fn); assert.equal(e.code, 'bad_request'); assert.match(e.message, re); assert.ok(!HANGUL.test(e.message), e.message); }
-  const trigger = normalizeTrigger({ type: 'interval', every: '1m' }), stop = { maxRuns: 2, maxMs: 2 * H };
-  // 옛 describeLoop 글(불변식)
-  assert.equal(describeLoop({ targetLabel: '@s1', prompt: '테스트  돌려', trigger, stop }), '@s1에 "테스트 돌려"를 1분마다(지금 한 번 전송한 뒤) 전송합니다. 중지 조건: 2회 전송 후, 2시간 지나면(언제든 직접 중지할 수 있습니다). 요청을 보낼 때마다 토큰을 사용합니다. 사용자 응답이 필요한 세션은 해당 회차를 건너뜁니다.');
-  assert.equal(describeLoop({ targetLabel: '@s1', prompt: 'go', trigger: { type: 'idle' }, stop: {} }), '@s1에 "go"를 에이전트가 대기 상태(ready)가 될 때마다 전송합니다. 중지 조건: 직접 중지할 때까지(언제든 직접 중지할 수 있습니다). 요청을 보낼 때마다 토큰을 사용합니다. 사용자 응답이 필요한 세션은 해당 회차를 건너뜁니다.');
-  assert.equal(describeLoop({ targetLabel: '@s1', prompt: 'run tests', trigger, stop, lang: 'en' }), 'Sends "run tests" to @s1 every 1 minute (once now first). Stops: after 2 sends, after 2 hours (you can stop it any time). Every send uses tokens. Sessions that need you are skipped that round.');
-  const t2 = describeLoop({ targetLabel: '@s1', prompt: 'go', trigger: { type: 'text', text: 'NEXT', source: 'any' }, stop: { untilText: 'DONE' }, lang: 'en' });
-  assert.equal(t2, 'Sends "go" to @s1 whenever "NEXT" appears in the last answer or the screen. Stops: when "DONE" appears in the last answer (you can stop it any time). Every send uses tokens. Sessions that need you are skipped that round.');
-});
-
-test('P420 반복 작업 엔진 오류: ctx.lang(판 언어), 없으면 옛 한국어', () => {
-  const mk = (lang) => {
-    const dir = tmp();
-    const store = new Store(path.join(dir, 'board.db'));
-    const e = new LoopEngine({ store, broadcast() {}, log() {}, targetsOf: () => [], enqueue() {}, deliveryOf() {}, cancel() {}, readScreen: async () => null, thread() {}, ...(lang ? { lang: () => lang } : {}) });
-    return { e, stop: () => { store.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
-  };
-  const x = mk('en');
-  try {
-    assert.equal(errOf(() => x.e.find('nope')).message, 'Loop not found: nope');
-    assert.equal(errOf(() => x.e.pause('nope')).code, 'not_found');
-    const er = errOf(() => x.e.create({ target: { kind: 'session', id: 'A', name: 'a' }, prompt: ' ', trigger: { type: 'idle' } }));
-    assert.equal(er.message, 'The prompt must be 1-20000 characters');
-    assert.equal(errOf(() => x.e.find('nope', 'ko')).message, '반복 작업을 찾을 수 없습니다: nope');
-  } finally { x.stop(); }
-  const k = mk(null);
-  try { assert.equal(errOf(() => k.e.find('nope')).message, '반복 작업을 찾을 수 없습니다: nope'); } finally { k.stop(); }
 });

@@ -204,31 +204,9 @@ html.mt-full-on, html.mt-full-on body { background: var(--chrome-bg); }
 .mt-ph-light-text span { color: var(--dim); font-size: 12.5px; }
 .mt-ph-light.floating { position: fixed; z-index: 60; top: calc(env(safe-area-inset-top) + 8px); left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); margin: 0; border: 1px solid var(--warn); background: var(--chrome-bg); box-shadow: var(--chrome-shadow); }
 
-/* P87·P89: 휴대폰 작업 관계도(PhoneMission.jsx)의 머리줄, 요약 칩, 그래프 칸, 맞추기 단추. 지도 안의 생김새는 끝의 P95 덩어리.
-   가볍게(iPhone Safari): 옮기기·확대는 .mt-pm-world의 transform 하나. filter·backdrop-filter·will-change·끝없는 움직임은 쓰지 않는다 */
+/* P87·P89: 휴대폰 세션 맵(PhoneMap.jsx)의 머리줄 */
 .mt-pm .mt-ph-head { gap: 8px; }
-.mt-pm-back { flex: none; height: 40px; display: inline-flex; align-items: center; gap: 2px; padding: 0 8px 0 2px; border: 0; border-radius: 10px; background: none; color: var(--chrome-text-2); font-size: 15px; }
-.mt-pm-back:active { background: var(--chrome-bg-hi); }
-.mt-pm-title { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-pm .mt-ph-conn { margin-left: 0; }
-.mt-pm-sum { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px calc(env(safe-area-inset-right) + 12px) 8px calc(env(safe-area-inset-left) + 12px); border-bottom: 1px solid var(--chrome-line); background: var(--chrome-bg); }
-.mt-pm-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 14px; border: 1px solid transparent; background: var(--chip-bg); color: var(--text-2); font: 600 12.5px var(--font-ui); -webkit-tap-highlight-color: transparent; }
-button.mt-pm-chip:disabled { opacity: .5; }
-.mt-pm-chip i, .mt-pm-gn i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim-2); }
-.mt-pm-chip.t-work i, .mt-pm-gn.t-work i { background: var(--st-working); }
-.mt-pm-chip.t-turn i, .mt-pm-gn.t-turn i { background: var(--attn); }
-.mt-pm-chip.t-work.on { border-color: var(--st-working); color: var(--text); background: var(--accent-soft); }
-.mt-pm-chip.t-turn.on { border-color: var(--attn-line); color: var(--attn-text); background: var(--attn-bg); }
-/* 그래프 칸: 손가락은 모두 그래프가 받는다(페이지는 늘어나거나 튀지 않는다) */
-.mt-pm-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
-  background-color: var(--canvas); background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1.2px); background-size: 22px 22px; }
-.mt-pm-stage .mt-ph-empty { position: absolute; inset: 0; display: grid; place-items: center; }
-.mt-pm-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-/* 아래 도구: 범례와 맞추기 */
-.mt-pm-tools { position: absolute; left: calc(env(safe-area-inset-left) + 10px); right: calc(env(safe-area-inset-right) + 10px); bottom: calc(env(safe-area-inset-bottom) + 10px); display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; pointer-events: none; }
-.mt-pm-fit { pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 11px; border-radius: 20px; border: 1px solid var(--chrome-line-2); background: var(--chrome-bg); color: var(--chrome-text); box-shadow: var(--chrome-shadow); font: 600 13.5px var(--font-ui); -webkit-tap-highlight-color: transparent; }
-.mt-pm-fit:active { background: var(--chrome-bg-hi); }
-.mt-pm-fit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* P88: 알림 시트(웹 푸시) */
 .mt-ph-push-line { margin: 0; font-size: 14.5px; line-height: 1.45; color: var(--text-2); }
@@ -260,102 +238,11 @@ button.mt-pm-chip:disabled { opacity: .5; }
 .mt-ph-mute { width: 36px; height: 36px; flex: none; }
 .mt-ph-mute.on { color: var(--dim); }
 
-/* ---------- P95: 휴대폰 미션 맵(PhoneMission.jsx, lib/phone-graph.js). PC와 같은 시각 언어: 옅은 워크스페이스 머리 글, 작은 카드, 한 줄, 동그라미 줄, 이름표 없는 가는 곡선.
-   무리 상자·띠·범례 없음. 가볍게(P89): filter·backdrop-filter·will-change·끝없는 움직임 없음, 빛(그림자) 대신 테두리 색과 왼쪽 띠 ---------- */
-.mt-pm-ws { position: absolute; display: flex; align-items: center; gap: 5px; height: 20px; margin: 0; padding: 0 2px; border: 0; background: none; color: var(--dim); font: 600 12px var(--font-ui); letter-spacing: .02em; white-space: nowrap; overflow: hidden; -webkit-tap-highlight-color: transparent; }
-.mt-pm-ws .mt-ph-chev { width: 13px; height: 13px; flex: none; fill: none; stroke: var(--dim); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.mt-pm-ws .vg { color: var(--dim-2); font-weight: 500; }
-.mt-pm-gname { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mt-pm-ws .n { font: 500 11px var(--font-mono); color: var(--dim-2); }
-.mt-pm-ws .needs { font: 650 11px var(--font-mono); color: var(--attn); }
-.mt-pm-ws.folded { color: var(--text-2); }
-.mt-pm-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.mt-pm-edge { fill: none; stroke: var(--mm-wire); stroke-width: 1.25; stroke-linecap: round; }
-.mt-pm-edge.link { stroke: var(--mm-wire-faint); stroke-dasharray: 4 4; }
-.mt-pm-edge.rel-prompt { stroke-dasharray: 1.5 4; }
-.mt-pm-edge.active { stroke: color-mix(in srgb, var(--st-working) 55%, transparent); }
-.mt-pm-edge.t-turn { stroke: color-mix(in srgb, var(--attn) 45%, transparent); }
-.mt-pm-edge.dim { opacity: 0.15; }
-/* 카드: 이름(팀 번호), 역할과 지금 하는 일, 옅은 메타. 오른쪽 끝에 종류 동그라미와 상태 배지 */
-.mt-pm-node { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; gap: 1px; margin: 0; padding: 0 16px 0 9px; border: 1px solid var(--mm-card-line); border-radius: 8px; background: var(--mm-card); color: var(--text); text-align: left; font-family: var(--font-ui); line-height: 1.25; -webkit-tap-highlight-color: transparent; }
-.mt-pm-node:active { background: var(--panel-2); }
-.mt-pm-node.lead { background: var(--mm-card-lead); }
-.mt-pm-top { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.mt-pm-no { flex: none; display: inline-grid; place-items: center; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--dim-2); color: var(--text-2); font: 700 9px var(--font-mono); }
-.mt-pm-name { min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-pm-sub { font-size: 11.5px; line-height: 15px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-pm-sub b { color: var(--text-2); font-weight: 550; }
-.mt-pm-sub.ask { color: var(--attn-text); }
-.mt-pm-meta { font: 500 10px/13px var(--font-mono); color: var(--dim-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-pm-node.t-work { border-color: color-mix(in srgb, var(--st-working) 45%, transparent); box-shadow: inset 2px 0 0 var(--st-working); }
-.mt-pm-node.t-work.shell { border-color: color-mix(in srgb, var(--st-shell_running) 45%, transparent); box-shadow: inset 2px 0 0 var(--st-shell_running); }
-.mt-pm-node.t-turn { border-color: color-mix(in srgb, var(--attn) 65%, transparent); }
-.mt-pm-node.t-alert { border-color: color-mix(in srgb, var(--st-error) 60%, transparent); }
-.mt-pm-node.t-review { border-color: color-mix(in srgb, var(--st-review) 45%, transparent); }
-.mt-pm-node.t-rest, .mt-pm-node.t-sleep, .mt-pm-node.t-done { border-color: var(--mm-card-rest); }
-.mt-pm-av { position: absolute; right: -8px; top: 50%; margin-top: -8px; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--panel-line-2); background: var(--icon-bg); display: grid; place-items: center; }
-.mt-pm-av img { width: 11px; height: 11px; object-fit: contain; }
-.mt-pm-av .mark { font: 800 8px var(--font-mono); }
-.mt-pm-av.ring { border-style: dashed; border-color: var(--dim-2); }
-.mt-pm-badge { position: absolute; right: -3px; bottom: -3px; width: 8px; height: 8px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--canvas); display: grid; place-items: center; font: 900 5.5px/1 var(--font-ui); font-style: normal; color: var(--attn-ink); }
-.mt-pm-badge.b-work { background: var(--st-working); }
-.mt-pm-badge.b-shell { background: var(--st-shell_running); }
-.mt-pm-badge.b-turn { background: var(--attn); }
-.mt-pm-badge.b-alert { background: var(--st-error); }
-.mt-pm-badge.b-review { background: var(--st-review); }
-/* 한 줄(쉼·잠듦·끝남)과 동그라미 줄 */
-.mt-pm-row { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0 14px 0 8px; border: 0; border-radius: 6px; background: none; color: var(--dim); font: 400 12px var(--font-ui); text-align: left; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
-.mt-pm-row:active { background: var(--panel-2); }
-.mt-pm-row .o { flex: none; width: 6px; height: 6px; box-sizing: border-box; border-radius: 50%; border: 1.25px solid var(--dim-2); }
-.mt-pm-row .nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
-.mt-pm-row .rl { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim-2); }
-.mt-pm-row .rl::before { content: "· "; }
-.mt-pm-row.t-sleep .nm { color: var(--dim); }
-.mt-pm-row.t-done .nm { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--dim-2); }
-.mt-pm-row .mt-pm-av { right: -6px; margin-top: -7px; width: 14px; height: 14px; }
-.mt-pm-row .mt-pm-av img { width: 9px; height: 9px; }
-.mt-pm-dot { position: absolute; margin: 0; padding: 0; border: 0; background: none; -webkit-tap-highlight-color: transparent; }
-.mt-pm-dot .mt-pm-av { position: relative; right: auto; top: auto; margin: 0; }
-.mt-pm-dots-label { position: absolute; font: 500 10.5px/16px var(--font-mono); color: var(--dim-2); white-space: nowrap; pointer-events: none; }
-.mt-pm-node.dim, .mt-pm-row.dim, .mt-pm-dot.dim { opacity: 0.28; }
-.mt-pm-tools { justify-content: flex-end; }
-
 /* P97: 새 세션 시트의 세션 이름 칸(비우면 보드가 짓는다). 목록의 세션 이름(.mt-ph-name, 53행)과 다른 이름을 쓴다 */
 .mt-ph-spawn-name { min-height: 44px; border-radius: 12px; border: 1px solid var(--panel-line-2); background: var(--field-bg); color: var(--text); font-size: 16px; padding: 0 12px; font-family: var(--font-mono); }
 .mt-ph-spawn-name.bad { border-color: var(--bad); }
 .mt-ph-spawn-note { font-size: 12.5px; color: var(--dim); margin-top: -4px; }
 .mt-ph-spawn-note.bad { color: var(--bad); }
-
-/* ---------- P101: 휴대폰 미션 맵 다듬기(PhoneMission.jsx, lib/phone-graph.js). P95 덩어리 위에 덮는다: 워크스페이스 판(칸 폭 그대로), 테두리 있는 알약,
-   카드 안 종류 동그라미, 짧은 두 줄의 화살촉. 점 격자 바탕은 걷었다(판이 묶음을 보인다). 가볍게(P89): filter·backdrop-filter·will-change·그림자·끝없는 움직임 없음.
-   일하는 카드의 움직임은 끝의 P107 덩어리(테두리를 따라 도는 빛, P102 번쩍임을 갈음) ---------- */
-.mt-pm-stage { background-color: var(--mm-bg); background-image: none; }
-.mt-pm-plate { position: absolute; box-sizing: border-box; border-radius: 10px; background: var(--mm-plate); border: 1px solid var(--mm-plate-line); pointer-events: none; }
-.mt-pm-ws { height: 20px; color: var(--text-2); font: 650 12px var(--font-ui); letter-spacing: .01em; }
-.mt-pm-ws .vg { color: var(--dim); font-weight: 550; }
-.mt-pm-node { padding: 0 26px 0 9px; border-color: var(--mm-edge); background: var(--mm-card-2); }
-.mt-pm-node.lead { background: var(--mm-card-lead-2); }
-.mt-pm-node.t-rest, .mt-pm-node.t-sleep, .mt-pm-node.t-done { border-color: var(--mm-edge-rest); }
-.mt-pm-node.t-work { border-color: color-mix(in srgb, var(--st-working) 50%, var(--mm-edge)); }
-.mt-pm-node.t-work.shell { border-color: color-mix(in srgb, var(--st-shell_running) 50%, var(--mm-edge)); }
-.mt-pm-node .mt-pm-av { right: 6px; top: 6px; margin-top: 0; }
-.mt-pm-badge { border-color: var(--mm-card-2); }
-.mt-pm-row { padding: 0 24px 0 9px; border: 1px solid var(--mm-edge-rest); border-radius: 7px; background: var(--mm-card-2); }
-.mt-pm-row .o { display: none; }
-.mt-pm-row .mt-pm-av { right: 6px; }
-.mt-pm-row.t-sleep { border-style: dashed; border-color: var(--mm-edge-sleep); }
-.mt-pm-row.t-done { border-style: dashed; }
-.mt-pm-edge { stroke: var(--mm-wire-2); }
-.mt-pm-edge.link { stroke: var(--mm-wire); }
-.mt-pm-edge.active { stroke: color-mix(in srgb, var(--st-working) 60%, transparent); }
-.mt-pm-edge.t-turn { stroke: color-mix(in srgb, var(--attn) 50%, transparent); }
-.mt-pm-tip { fill: var(--mm-wire-2); stroke: none; }
-.mt-pm-tip.link { fill: var(--mm-wire); }
-.mt-pm-tip.active { fill: color-mix(in srgb, var(--st-working) 70%, transparent); }
-.mt-pm-tip.t-turn { fill: color-mix(in srgb, var(--attn) 60%, transparent); }
-.mt-pm-tip.dim { opacity: 0.15; }
-.mt-pm-row .nm { flex: 0 0 auto; max-width: 68%; }
-.mt-pm-row .rl { flex: 1 1 auto; }
 
 /* P104: 키 패드(응답 키). 응답이 필요하면 키 줄 자리에 펼친다. 두 줄 일곱 칸(375px 폭에서 칸 46px, 높이 48px, 사이 6px).
    위 [Esc 1 2 3 4 ↑ Tab], 아래 [닫기 Space Enter(두 칸) ← ↓ →]. 화살표는 뒤집은 T, Esc는 왼쪽 위 끝(화살표와 떨어뜨린다) */
@@ -388,23 +275,6 @@ button.mt-pm-chip:disabled { opacity: .5; }
 .mt-ph-padicon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 /* 터미널 칸이 줄어든 뒤 xterm이 다시 잴 때까지(120ms) 옛 높이의 화면이 아래로 넘쳐 키 패드 위를 덮고 누름을 가져갔다. 칸 밖은 자른다 */
 .mt-ph-term { overflow: hidden; }
-
-/* ---------- P107: 휴대폰 미션 맵의 일하는 카드 테두리를 따라 도는 빛(PhoneMission.jsx MissionLight .mt-mm-light, styles.css P107 덩어리와 같은 층). P102 번쩍임을 갈음한다.
-   카드 폭이 칸마다 달라 도는 원뿔 정사각형을 카드 폭에 맞춰 잡는다(늘린 공간의 대각선보다 크게). 가볍게(P89): filter·backdrop-filter·will-change·그림자 없음, transform만.
-   부드럽게 돌리면 헤드리스 WebKit의 10초 CPU가 끔의 2.3배(1.54초 / 0.68초)라 steps(36)으로 초당 15번만 바꾼다(0.85초, 고치기 전 P102 번쩍임 0.66초, 작업 기록).
-   판 설정 workLight를 따른다(PC와 같은 조건, 끔이면 멈춘 굵은 테두리) ---------- */
-.mt-pm-node.t-work { --mm-run: var(--st-working); isolation: isolate; }
-.mt-pm-node.t-work.shell { --mm-run: var(--st-shell_running); }
-.mt-pm-node .mt-mm-lspin::before { width: calc(100% / 1.86 + 72px); height: auto; aspect-ratio: 1 / 1; margin: calc(-50% / 1.86 - 36px) 0 0 calc(-50% / 1.86 - 36px); animation-timing-function: steps(36, end); }
-
-/* ---------- P119: 작업 완료 카드(PC 미션 맵과 같은 모양: 위 가장자리 꼬리표, 굵은 보라 테두리와 왼쪽 띠, 옅은 보라 바탕)와 머리 칩. 움직이지 않는다 */
-.mt-pm-node.t-review { border-color: var(--st-review); box-shadow: inset 3px 0 0 var(--st-review); background: linear-gradient(90deg, color-mix(in srgb, var(--st-review) 14%, var(--mm-card-2)) 0%, var(--mm-card-2) 62%); }
-.mt-pm-donetag { position: absolute; top: -7px; right: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 2px; height: 13px; padding: 0 5px 0 3px; border-radius: 7px; background: var(--st-review); color: #1a1430; font: 700 9px/13px var(--font-ui); white-space: nowrap; pointer-events: none; }
-.mt-pm-av[data-badge=review] { border-color: var(--st-review); }
-.mt-pm-chip.t-review i { background: var(--st-review); }
-.mt-pm-chip.t-review { color: var(--st-review); border-color: color-mix(in srgb, var(--st-review) 45%, transparent); }
-.mt-pm-chip.t-review.on { border-color: var(--st-review); color: var(--text); background: color-mix(in srgb, var(--st-review) 18%, transparent); }
-.mt-pm-node.t-review.lead { background: linear-gradient(90deg, color-mix(in srgb, var(--st-review) 14%, var(--mm-card-lead-2)) 0%, var(--mm-card-lead-2) 62%); }
 
 /* P151: 휴대폰 웹에서 길게 눌러 터미널 글 고르기(term-touch.js). iOS 확대경·글 메뉴가 끼어들지 않게 하고, 손잡이·막대는 body에 창 기준 자리로 그린다 */
 .mt-term-touch, .mt-term-touch * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }

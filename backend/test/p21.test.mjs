@@ -8,7 +8,6 @@ import { EventEmitter } from 'node:events';
 import { repoSleepPlan, sleepTarget, sessionActivity, idleSince, convoOf, wakeArgs, Sleeper, draftAfterInput } from '../src/sleep.mjs';
 import { newRuntime, deriveState, flags, applyTermStatus, applyAgentDetected, applyAgentReleased, applyTermDisconnected } from '../src/state.mjs';
 import { blockReason, DeliveryQueue } from '../src/delivery.mjs';
-import { decideTarget } from '../src/loops.mjs';
 import { transcriptPathFor } from '../src/launch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { normalizePatch, DEFAULTS } from '../src/settings.mjs';
@@ -16,7 +15,7 @@ import { normalizePatch, DEFAULTS } from '../src/settings.mjs';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p21-'));
 const ID = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-00000000a021`;
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-const READY = { kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, childBusy: false, parentBusy: false, viewed: false, idleSince: 0 };
+const READY = { kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, childBusy: false, parentBusy: false, viewed: false, idleSince: 0 };
 const MIN = 60000;
 
 // P24: 판정은 리포 단위다(repoSleepPlan). 세션 하나의 대상 여부(sleepTarget)와 리포를 깨워 두는 일(sessionActivity)로 나뉜다
@@ -44,7 +43,7 @@ test('D4 판정: 일하는 중, 내 차례, 전달 대기, 보는 노드, 루프
   const cases = [
     [{ state: 'working' }, 'working'], [{ state: 'starting' }, 'working'],
     [{ state: 'waiting' }, 'needs_you'], [{ state: 'trust_wait' }, 'needs_you'],
-    [{ delivering: 1 }, 'delivering'], [{ viewed: true }, 'viewing'], [{ loops: 1 }, 'loop'],
+    [{ delivering: 1 }, 'delivering'], [{ viewed: true }, 'viewing'],
     [{ childBusy: true }, 'child_busy'], [{ parentBusy: true }, 'parent_busy'],
     [{ waking: true }, 'waking'],
   ];
@@ -87,13 +86,6 @@ test('D4 상태: 잠듦은 sleeping이고 내 차례·오류가 아니다. 안 �
   const view = { state: 'sleeping', agentPresent: false, termConnected: true, closed: false };
   assert.equal(blockReason(view, Date.now(), { inputQuietMs: 3000 }), 'sleeping');
   assert.equal(blockReason({ ...view, termConnected: false }, Date.now(), { inputQuietMs: 3000 }), 'terminal_down', 'herdr가 없으면 깨울 수 없다');
-});
-
-test('D4 루프: 잠든 세션도 쉴 때 루프의 대상이고, 주기 루프는 보내서 깨운다', () => {
-  const idle = { trigger: { type: 'idle' }, stop: {} };
-  assert.equal(decideTarget(idle, {}, { sessionId: 'a', kind: 'claude', state: 'sleeping', turnEndedAt: 5 }, Date.now()).action, 'fire');
-  const every = { trigger: { type: 'interval', everyMs: 60000 }, stop: {} };
-  assert.equal(decideTarget(every, {}, { sessionId: 'a', kind: 'claude', state: 'sleeping' }, Date.now(), { due: true }).action, 'fire');
 });
 
 test('D4 깨우기 인자: 같은 대화 ID로 판의 인자(--settings, --plugin-dir)로 이어 가고 갈라 열지 않는다. 대화 기록이 없으면 같은 세션 ID로 새로', () => {
@@ -139,7 +131,7 @@ function fakeBoard({ withTranscript = true, wakeFails = null } = {}) {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: (...a) => log.push(a.join(' ')),
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => calls.push(['detach']) },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30 }) } },
+    features: { settings: { get: () => ({ sleepAfterMin: 30 }) } },
     requireTerminal: () => { if (!b.adapter.connected) throw Object.assign(new Error('herdr down'), { code: 'terminal_down' }); },
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: (s, o) => calls.push(['broadcast', s.name, deriveState(s.rt).state, o && o.cause]),

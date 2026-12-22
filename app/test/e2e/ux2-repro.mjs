@@ -116,7 +116,7 @@ const cases = {
     await shot('esc-1-new-session-after-esc');
     await tryEsc('openProject', () => page.click('[data-action="ws-open"]'), '.mt-modal');
     await tryEsc('settings', () => page.click('[data-action="settings-open"]'), '[data-role="settings"]');
-    await tryEsc('loops', () => page.click('[data-action="loops-open"]'), '[data-role="loop-list"]');
+    await tryEsc('loops', () => page.click('[data-action="scheds-open"]'), '[data-role="loop-list"]');
     await tryEsc('desktopImport', async () => { await page.click('[data-action="ws-open"]'); await sleep(400); await page.click('[data-action="desktop-import-open"]'); }, '[data-role="desktop-import"]');
     // 고른 노드는 Esc로 풀리는가
     await page.evaluate(() => window.__mt.getState().fitAll(0)); await sleep(1000); await clickBlank();

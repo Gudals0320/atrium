@@ -923,7 +923,7 @@ export function graphKey(sessions) {
     const br = s.branch || {};
     out.push([s.sessionId, s.name, s.kind, s.flavor, s.state, s.unseen ? 1 : 0, s.workspaceKey, s.lineageParentSessionId, s.parentSessionId, br.parentSessionId, br.depth, br.role, br.order, br.child ? 1 : 0,
       s.model, s.effort, s.state === 'working' && s.turn ? s.turn.startedAt : '', s.git && s.git.isWorktree ? s.git.branch : '', s.background ? JSON.stringify({ ...s.background, at: 0 }) : '',
-      s.lastPrompt, qText(s.ask), s.waitingSince, errText0(s.error), s.loops, s.createdAt].join('\u0001'));
+      s.lastPrompt, qText(s.ask), s.waitingSince, errText0(s.error), s.createdAt].join('\u0001'));
   }
   return out.join('\u0002');
 }

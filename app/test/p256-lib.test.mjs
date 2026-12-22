@@ -26,10 +26,10 @@ test('P256 휴대폰 기본 화면은 세션 맵, 세션 목록 화면과 그 �
   assert.ok(!/<PhoneList\b/.test(p), '목록 화면을 그리지 않는다');
   assert.ok(!/data-role="phone-list"/.test(p) && !/'list'\}/.test(p));
   assert.match(p, /data-view=\{s \? 'session' : 'mission'\}/, '세션을 열지 않았으면 세션 맵');
-  assert.match(p, /: <PhoneMission key=\{mapKey\} onOpen=\{\(id\) => go\(id\)\} head=\{<PhoneHead/, '바탕은 PhoneMission(세션 맵)');
+  assert.match(p, /: <PhoneMap key=\{mapKey\} onOpen=\{\(id\) => go\(id\)\} head=\{<PhoneHead/, '바탕은 세션 맵(PhoneMap)');
   // 세션 화면의 뒤로는 맵으로(목록 글 없음)
   assert.ok(!/t\('phone\.list'\)/.test(p) && !/t\('phone\.back'\)/.test(p));
-  for (const f of ['PhoneMap.jsx', 'PhoneMission.jsx']) {
+  for (const f of ['PhoneMap.jsx']) {
     const s = src(f);
     assert.ok(!/phone-mission-back/.test(s), `${f}: 목록으로 돌아가는 단추 없음`);
     assert.match(s, /<header className="mt-ph-head">\{head\}<\/header>/, `${f}: 머리줄은 PhoneHead`);

@@ -26,7 +26,7 @@ function board({ lang = 'en' } = {}) {
   });
   const f = fakeSub();
   p.subscribe('dev-1', f.sub, lang);
-  const add = (id, o = {}) => { nodes.set(id, { sessionId: id, name: id, kind: 'claude', state: 'starting', workspaceKey: 'w1', parentSessionId: null, delivering: 0, loops: 0, bg: null, ...o }); };
+  const add = (id, o = {}) => { nodes.set(id, { sessionId: id, name: id, kind: 'claude', state: 'starting', workspaceKey: 'w1', parentSessionId: null, delivering: 0, bg: null, ...o }); };
   const set = (id, state, o = {}) => {
     const n = nodes.get(id); const from = n.state;
     Object.assign(n, o, { state });
@@ -113,7 +113,7 @@ test('뒤 일(뒤 셸·뒤 하위 에이전트)이 남으면 보내지 않고, �
   assert.ok(b.why('L').includes('background-cap'));
 });
 
-test('자손의 뒤 일과 켜진 루프도 사이클을 열어 둔다. 루프가 끝나면 다음 확인에서 보낸다', async () => {
+test('자손의 뒤 일도 사이클을 열어 둔다. 끝나면 다음 확인에서 보낸다', async () => {
   const b = board();
   b.add('L'); b.set('L', 'ready'); b.set('L', 'working');
   b.add('W', { parentSessionId: 'L' }); b.set('W', 'ready'); b.set('W', 'working'); b.set('W', 'ready', { bg: 2 });
@@ -121,11 +121,7 @@ test('자손의 뒤 일과 켜진 루프도 사이클을 열어 둔다. 루프�
   b.tick(SETTLE_MS);
   assert.equal(await b.flush(), null);
   assert.ok(b.why('L').includes('background-task'));
-  b.nodes.get('W').bg = 0; b.nodes.get('L').loops = 1;
-  b.tick(SETTLE_MS);
-  assert.equal(await b.flush(), null);
-  assert.ok(b.why('L').includes('loop-active'));
-  b.nodes.get('L').loops = 0;
+  b.nodes.get('W').bg = 0;
   b.tick(SETTLE_MS);
   await b.flush();
   assert.equal(b.sent.length, 1);
@@ -224,7 +220,7 @@ test('hook: Stop·SubagentStop의 background_tasks → 도는 뒤 일(id, 종류
 });
 
 test('cycleCheck: 나무 판단(자손의 일·응답 필요·전달·루프·뒤 일, 셸은 보지 않음)', () => {
-  const T = (list) => treeIndex(list.map((n) => ({ kind: 'claude', delivering: 0, loops: 0, bg: null, parentSessionId: null, ...n })));
+  const T = (list) => treeIndex(list.map((n) => ({ kind: 'claude', delivering: 0, bg: null, parentSessionId: null, ...n })));
   assert.deepEqual(cycleCheck('L', T([{ sessionId: 'L', state: 'ready' }])), { ok: true, subs: 0 });
   assert.equal(cycleCheck('L', T([{ sessionId: 'L', state: 'working' }])).why, 'busy-again');
   assert.equal(cycleCheck('L', T([{ sessionId: 'L', state: 'waiting' }])).why, 'not-ready');

@@ -163,7 +163,6 @@ async function setup() {
 }
 
 async function shots() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   const seen = {};
   try {

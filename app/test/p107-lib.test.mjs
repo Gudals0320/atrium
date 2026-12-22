@@ -1,4 +1,4 @@
-// P107 단위 시험: 작업 중 테두리 빛. 미션 맵의 일하는 카드 테두리를 따라 도는 빛(styles.css·phone.css P107 덩어리, Mission.jsx MissionLight, lib/work-light.js)과
+// P107 단위 시험: 작업 중 테두리 빛. 미션 맵의 일하는 카드 테두리를 따라 도는 빛(styles.css P107 덩어리, MapCard.jsx MissionLight, lib/work-light.js)과
 // 판 노드 둘레(.mt-node-run, P85)의 조건, 판 설정 workLight. P102 번쩍임을 갈음한다(p102-lib.test.mjs를 걷었다). transform만 움직임(합성), 2~3초에 한 바퀴,
 // 설정 켬이면 움직임 줄이기에서도 돎(기본 켬), Windows 설정 따름은 no-preference에서만, 끔·가벼운 판은 멈춘 굵은 테두리, 미션 맵을 연 동안 판 둘레는 멈춤,
 // 모든 카드가 같은 박자, 일하는 카드에만 층, 가벼움, 두 사전, 글 대비
@@ -126,43 +126,25 @@ test('CSS PC: 기본(끔·움직임 줄이기의 system·가벼운 판)은 멈�
   assert.match(base, /background-color: color-mix\(in srgb, var\(--mm-run\) 6%, transparent\);/);
   assert.match(base, /z-index: -1;/); assert.match(base, /pointer-events: none;/);
   assert.ok(!/animation|opacity/.test(base), '기본 층은 움직이지 않는다');
-  assert.match(body, /\.mt-mm-card\.t-work \{ --mm-run: var\(--st-working\); isolation: isolate; \}/, '층을 카드 글 아래에');
-  assert.match(body, /\.mt-mm-card\.t-work\.shell \{ --mm-run: var\(--st-shell_running\); \}/, '일하는 셸은 초록');
   assert.ok(!/filter|backdrop-filter|will-change|box-shadow/.test(body), 'filter·will-change·그림자 없음');
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(body), '색은 토큰만');
   assert.ok(!/opacity:\s*\.\d/.test(body), '투명도는 0.x로 적는다(P85 시험)');
   const css = noComments(read('styles.css'));
+  assert.match(css, /\.mt-ta-slot\.st-working \.mt-ta-card \{ --mm-run: var\(--st-working\);/);
+  assert.match(css, /\.mt-ta-slot\.st-working\.shell \.mt-ta-card \{ --mm-run: var\(--st-shell_running\); \}/, '일하는 셸은 초록');
   assert.ok(!/mt-mm-flash|mt-pm-flash|mt-mm-glint|mt-mm-sweep/.test(css + noComments(read('phone.css'))), 'P102 번쩍임과 P101 빛줄기는 걷었다');
 });
 
-test('CSS 휴대폰: 같은 층, 카드 폭에 맞춘 원뿔 크기, steps로 낮은 박자, 가볍다(P89)', () => {
-  const p = block(read('phone.css'), 'P107'), body = noComments(p);
-  assert.match(body, /\.mt-pm-node \.mt-mm-lspin::before \{[^}]*animation-timing-function: steps\(36, end\);/, '휴대폰은 steps(36): 초당 15번(헤드리스 WebKit CPU, 작업 기록)');
-  assert.match(body, /\.mt-pm-node\.t-work \{ --mm-run: var\(--st-working\); isolation: isolate; \}/);
-  assert.match(body, /\.mt-pm-node\.t-work\.shell \{ --mm-run: var\(--st-shell_running\); \}/);
-  assert.match(body, /\.mt-pm-node \.mt-mm-lspin::before \{[^}]*width: calc\(100% \/ 1\.86 \+ 72px\);[^}]*aspect-ratio: 1 \/ 1;/, '늘린 공간의 대각선(폭/1.86 + 높이 ≤ 72)보다 크다');
-  assert.ok(!/filter|backdrop-filter|will-change|box-shadow/.test(body), 'filter·will-change·그림자 없음');
-  assert.ok(!/#[0-9a-f]{3,8}\b/i.test(body), '색은 토큰만');
-  assert.ok(!/prefers-reduced-motion: reduce/.test(p));
-});
-
-test('그리기: 일하는 카드에만 빛 층(PC 카드, 휴대폰 카드), 가리개 하나, 시작하면 박자를 맞춘다', () => {
-  const pc = (read('Mission.jsx') + read('MapCard.jsx')), ph = read('PhoneMission.jsx');
-  assert.match(pc, /\{tier === 'work' && <MissionLight role="mm-light" \/>\}/);
-  assert.match(ph, /\{r\.tier === 'work' && <MissionLight role="pm-light" \/>\}/);
-  const mc = read('MapCard.jsx'); const comp = mc.slice(mc.indexOf('export function MissionLight'), mc.indexOf('export const DoneMark')); // P356: 빛 층은 MapCard.jsx로 옮겼다
+test('그리기: 일하는 카드에만 빛 층(PC·휴대폰 같은 카드 MapCard.jsx), 가리개 하나, 시작하면 박자를 맞춘다', () => {
+  const mc = read('MapCard.jsx'); const comp = mc.slice(mc.indexOf('export function MissionLight'), mc.indexOf('export const DoneMark'));
+  assert.match(mc, /\{tier === 'work' && <MissionLight role="ta-light" \/>\}/);
   assert.match(comp, /<span className="mt-mm-light" data-role=\{role\} aria-hidden="true" onAnimationStart=\{onLightStart\}>/);
   assert.match(comp, /<i className="mt-mm-lring"><i className="mt-mm-lspin" \/><\/i>/);
-  const pcRows = pc.slice(pc.indexOf("if (b.kind === 'dot')"), pc.indexOf('<div className={`mt-mm-card'));
-  assert.ok(!/MissionLight/.test(pcRows), 'PC 한 줄·동그라미에는 층이 없다');
-  const card = ph.slice(ph.indexOf('<button type="button" className={`mt-pm-node'));
-  assert.ok(card.indexOf('MissionLight') > 0 && card.indexOf('MissionLight') < card.indexOf('</button>'));
-  assert.ok(!/MissionLight/.test(ph.slice(ph.indexOf("if (n.kind === 'dot')"), ph.indexOf('const team = r.team'))), '휴대폰 한 줄·동그라미에는 층이 없다');
   assert.ok(!fs.existsSync(path.join(R, 'lib', 'mission-flash.js')) && !fs.existsSync(path.join(R, 'lib', 'mission-light.js')), 'P102 박자 파일은 work-light.js로 바뀌었다');
 });
 
 test('글 대비: 멈춘 표시(바탕 6%)와 도는 동안(4%) 위에서 모든 카드 글 4.5 이상', () => {
-  const tk = read('tokens.css');
+  const tk = read('tokens.css') + read('styles.css'); // 카드 바탕·글 색은 .mt-ta의 --ta-*
   const hex = (name) => { const m = tk.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, 'i')); assert.ok(m, name); return [1, 3, 5].map((i) => parseInt(m[1].slice(i, i + 2), 16)); };
   const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
   const L = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
@@ -171,8 +153,8 @@ test('글 대비: 멈춘 표시(바탕 6%)와 도는 동안(4%) 위에서 모든
   const body = noComments(block(read('styles.css'), 'P107'));
   const tints = [...body.matchAll(/background-color: color-mix\(in srgb, var\(--mm-run\) (\d+)%, transparent\)/g)].map((m) => Number(m[1]) / 100);
   assert.ok(tints.length >= 2 && Math.max(...tints) <= 0.06, `바탕은 옅게 ${tints}`);
-  for (const tint of tints) for (const run of ['st-working', 'st-shell_running']) for (const card of ['mm-card-2', 'mm-card-lead-2']) {
+  for (const tint of tints) for (const run of ['st-working', 'st-shell_running']) for (const card of ['ta-card', 'ta-card-lead']) {
     const bg = mix(hex(run), hex(card), tint);
-    for (const t of ['text', 'text-2', 'dim', 'dim-2']) assert.ok(ratio(hex(t), bg) >= 4.5, `${run}/${card} 바탕 ${tint} 위 ${t} ${ratio(hex(t), bg).toFixed(2)}`);
+    for (const t of ['ta-text', 'ta-strong', 'ta-dim']) assert.ok(ratio(hex(t), bg) >= 4.5, `${run}/${card} 바탕 ${tint} 위 ${t} ${ratio(hex(t), bg).toFixed(2)}`);
   }
 });

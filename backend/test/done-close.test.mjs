@@ -164,7 +164,6 @@ test('열어 두는 때: 남은 일·질문·예약·하위·사람(하나씩 �
     await look('background', ...info({ bg: true }));
     await look('background', ...info({ background: [{ kind: 'shell' }] })); // SDK 세션의 뒤 일은 요약으로 온다
     await look('inner_work', ...info({ inner: true }));
-    await look('loop', ...info({ loops: 1 }));
     await look('scheduled', ...info({ sched: true })); // 세션 안 예약
     await look('draft', ...info({ draft: true })); // 치는 중(보내지 않은 글)
     await look('delivering', ...info({ delivering: 1 }));

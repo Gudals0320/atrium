@@ -108,7 +108,7 @@ test('P419 영어 세션: atrium 명령의 출력·도움말·오류(판에 묻�
     const env = b.branch.envFor(lead.sessionId);
     assert.equal(env.ATRIUM_LANG, 'en');
     const runs = {
-      help: await runChild(['help'], env),
+      help: await runChild(['help'], env), helpAll: await runChild(['help', '--all'], env), helpOne: await runChild(['help', 'child'], env),
       long: await runChild(['help', '--long'], env),
       json: await runChild(['help', '--json'], env),
       guide: await runChild(['guide'], env),
@@ -164,7 +164,7 @@ test('P419 한국어 세션: 같은 길이 P419 전 글 그대로(머리 줄·�
     assert.match(nf.stderr, /^atrium: 보내지 않았다\(not_found\): 보드\(atrium-dev-p419test\)에서 세션을 찾을 수 없다: nosuch/);
     const long = await runChild(['help', '--long'], env);
     assert.match(long.stdout, /^atrium\(보드가 띄운 세션의 명령\. 옛 이름 mtask도 같다\)/);
-    assert.equal((await runChild(['help'], env)).stdout, shortHelp(null, 'ko') + '\n');
+    assert.equal((await runChild(['help', '--all'], env)).stdout, shortHelp(null, 'ko') + '\n');
     assert.equal(shortHelp(), shortHelp(null, 'ko'), '기본(lang 없음)은 한국어 꼴: 안내문 해시·다른 단위의 부름이 그대로');
   } finally { srv.close(); b.branch.notices.stop(); }
 });

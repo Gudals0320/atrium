@@ -40,7 +40,6 @@ export function PhoneMap({ onOpen, head, tip }) {
   const sessions = useStore((st) => st.sessions);
   const links = useStore((st) => st.links);
   const thread = useStore((st) => st.thread);
-  const loops = useStore((st) => st.loops);
   const workspaces = useStore((st) => st.workspaces);
   const vgroups = useStore((st) => st.groups);
   const [graph, setGraph] = useState(cache);
@@ -57,14 +56,14 @@ export function PhoneMap({ onOpen, head, tip }) {
 
   // 그래프 받기: 열 때 바로 한 번, 그 뒤 판이 바뀌면 REFRESH_MS 안에 한 번(바뀜이 잇따라도 미뤄지기만 하지 않게 모아서)
   const gkey = useMemo(() => graphKey(sessions), [sessions]); // P210
-  const dkey = useMemo(() => graphDepsKey({ links, thread, loops }), [links, thread, loops]); // P293: 내용이 바뀔 때만(처음 불러오기로 같은 것이 채워질 때는 다시 받지 않는다)
+  const dkey = useMemo(() => graphDepsKey({ links, thread }), [links, thread]); // P293: 내용이 바뀔 때만(처음 불러오기로 같은 것이 채워질 때는 다시 받지 않는다)
   const fetchT = useRef(0), alive = useRef(true), fetched = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; clearTimeout(fetchT.current); fetchT.current = 0; }; }, []);
   useEffect(() => {
     if (fetchT.current) return;
     const run = () => { fetchT.current = 0; fetched.current = true; const t0 = performance.now(); api.call('mission.graph').then((g) => { noteMap('graph', performance.now() - t0); if (alive.current) { setGraph((prev) => (cache = keepSameGraph(prev, g))); setFail(null); } else cache = g; }).catch((e) => { if (alive.current) setFail(e); }); };
     fetchT.current = setTimeout(run, fetched.current ? REFRESH_MS : 0);
-  }, [gkey, dkey, reloadN]); // P210: 세션은 그래프에 닿는 값(graphKey)이 바뀔 때만. P293: 연결·Thread·루프도 내용이 바뀔 때만
+  }, [gkey, dkey, reloadN]); // P210: 세션은 그래프에 닿는 값(graphKey)이 바뀔 때만. P293: 연결·Thread도 내용이 바뀔 때만
   useEffect(() => api.on('relation.updated', () => setReloadN((n) => n + 1)), []);
 
   const liveOf = (n) => (n && n.sessionId ? sessions.get(n.sessionId) : null);

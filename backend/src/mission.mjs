@@ -1,6 +1,6 @@
 // I6 미션 맵(P6b, ARCH 4절 I6): 판 데이터에서 "누가 누구에게 지시하는지" 그래프를 만든다. 순수 함수만 둔다(창도 같이 쓸 수 있다).
 // 두 열: 0 = 사람(명령 바)과 다른 세션에게 지시를 내리는 세션, 1 = 세션. P22에서 그룹 열을 뺐다.
-// 선: role(판에서 정한 역할), prompt(알아챈 지시), spawn(띄움), bar(명령 바 전달, Thread), loop(루프).
+// 선: role(판에서 정한 역할), prompt(알아챈 지시), spawn(띄움), bar(명령 바 전달, Thread).
 
 import { relationIndex } from './relations.mjs';
 
@@ -20,11 +20,11 @@ export function categoryOf(s) {
 // P157: 세션 맵의 솔로 판정에 보는 "하위를 불렀던" 기록의 기간. 이보다 옛날에 닫힌 하위, 옛날에 보낸 지시(assign)는 보지 않는다
 export const CALLED_MS = 7 * 24 * 3600 * 1000;
 
-// sessions: 세션 요약들, links: 열린 연결(link.list), thread: Thread 줄들(thread.list의 items, results 포함), loops: 루프들
+// sessions: 세션 요약들, links: 열린 연결(link.list), thread: Thread 줄들(thread.list의 items, results 포함)
 // relations(P156): 저장한 일 관계 줄들(store.relationRows). 선마다 실제 관계(relation, relationSource, relationUp), 세션마다 계보 부모(lineageParent)와 일 부모(parentId)
 // called(P157): { kids: 계보 기록(store.branchRows, 닫힌 세션 포함), assigns: 하위에게 지시를 보낸 세션(store.assignSenders) }.
 //   세션마다 closedKids(CALLED_MS 안에 닫힌 계보 자식 수)와 assignAt(CALLED_MS 안의 마지막 assign 지시 시각)을 붙인다(세션 맵이 솔로 칸에 보내지 않는다)
-export function missionGraph({ sessions = [], links = [], thread = [], loops = [], relations = [], called = null, now = Date.now() }) {
+export function missionGraph({ sessions = [], links = [], thread = [], relations = [], called = null, now = Date.now() }) {
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
   // P159: 요약의 parentSessionId는 일 부모라 계보는 lineageParentSessionId(옛 요약·시험 자료는 parentSessionId)
   const lineageOf = (id) => { const s = byId.get(id); if (!s) return null; if (s.lineageParentSessionId !== undefined) return s.lineageParentSessionId || null; return s.parentSessionId || (s.branch && s.branch.parentSessionId) || null; };
@@ -70,13 +70,6 @@ export function missionGraph({ sessions = [], links = [], thread = [], loops = [
   }
   for (const e of bar.values()) { delete e.items; add(e); }
 
-  // 루프: 사람이 걸어 둔 반복 지시
-  for (const l of loops) {
-    if (l.target.kind !== 'session' || !byId.has(l.target.id)) continue;
-    const to = sid(l.target.id);
-    add({ from: HUMAN_ID, to, kind: 'loop', loopId: l.loopId, label: clip(l.prompt, 80), count: l.runs || 0, lastAt: l.lastRunAt || null, active: l.status === 'active', status: l.status });
-  }
-
   // 지시를 내리는 세션은 사람과 같은 열(0)에 둔다
   const directs = new Map();
   for (const e of edges) if ((e.kind === 'role' || e.kind === 'prompt' || e.kind === 'spawn') && e.from.startsWith('s:')) directs.set(e.from, (directs.get(e.from) || 0) + 1);
@@ -99,7 +92,7 @@ export function missionGraph({ sessions = [], links = [], thread = [], loops = [
     nodes.push({
       id, kind: 'session', sessionId: s.sessionId, name: s.name, agentKind: s.kind || 'claude', state: s.state, category: cat, workspaceKey: s.workspaceKey || null,
       column: directs.has(id) ? 0 : 1, directs: directs.get(id) || 0, ask: s.ask ? clip(s.ask.summary || (s.ask.questions && s.ask.questions[0] && s.ask.questions[0].question) || s.ask.kind, 120) : null,
-      since: s.waitingSince || (s.ask && s.ask.since) || s.lastActivityAt || null, lastPrompt: clip(s.lastPrompt, 120), loops: s.loops || 0,
+      since: s.waitingSince || (s.ask && s.ask.since) || s.lastActivityAt || null, lastPrompt: clip(s.lastPrompt, 120),
       // P8(K4): 나무(부모 아래에 들여 보인다). 판에 올린 에이전트도 부모가 있으면 같이 따른다
       // P156: parentId는 일 부모(하위 관계로 둔 세션. 동료·독립으로 바꾼 계보 부모는 아니다), lineageParent는 계보 부모(띄운 세션, 사실)
       parentId: (() => { const p = rel.workParentOf(s.sessionId); return p && byId.has(p) ? sid(p) : null; })(),

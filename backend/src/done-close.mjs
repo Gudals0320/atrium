@@ -27,7 +27,7 @@ const CLOSABLE = new Set(['ready', 'error', 'exited', 'sleeping']);
 //   off(설정 0) · no_mark(표시 없음) · keep(--keep) · not_sub(하위가 아님, 부모가 바뀌었거나 닫힘) · newer_unit(뒤에 다른 일) · open_unit · queued_unit
 //   land_wait(--review·원격 착지 대기) · landing(착지 뒤 닫기가 맡음) · human(done 뒤 사람이 글을 씀) · not_delivered(보고가 부모에게 아직)
 //   question(열린 카드·기다리는 답) · live_subs · waits_units(맡긴 일이 열림) · schedule · lane(켠 레인의 관리자) · parent_waits(부모가 atrium wait 중)
-//   closing · offline · 잠재우기의 활동(working, needs_you, draft, delivering, loop, inner_work, background, scheduled, viewing, waking) · state · wait(아직 시간 안)
+//   closing · offline · 잠재우기의 활동(working, needs_you, draft, delivering, inner_work, background, scheduled, viewing, waking) · state · wait(아직 시간 안)
 export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   const no = (why, dueAt = null) => ({ why, dueAt });
   if (!(afterMs > 0)) return no('off');
@@ -44,7 +44,7 @@ export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   return now - since < afterMs ? no('wait', since + afterMs) : no(null);
 }
 // 활동 가운데 기다림을 다시 세게 하는 것(이 판이 도는 동안만 기억한다. 턴·글·손댐의 시각은 기록에서 읽는다)
-const RESTARTS = new Set(['working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'waking', 'question', 'live_subs', 'waits_units', 'schedule', 'scheduled', 'open_unit', 'queued_unit', 'parent_waits']);
+const RESTARTS = new Set(['working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'waking', 'question', 'live_subs', 'waits_units', 'schedule', 'scheduled', 'open_unit', 'queued_unit', 'parent_waits']);
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
 export class DoneCloser {

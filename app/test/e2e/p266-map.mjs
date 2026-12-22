@@ -103,7 +103,6 @@ const READ = (sel) => {
 const zoomRow = async (page, re, k) => { await page.evaluate(([src, kk]) => { const L = window.__mtTa.lay(), row = L.rows.find((x) => new RegExp(src).test(x.key)); window.__mtTa.set({ k: kk, x: window.__mtTa.rail + 20 - (row.x - 10) * kk, y: window.__mtTa.top + 10 - row.y * kk }); }, [re, k]); await sleep(1100); };
 
 async function pc() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await awayWin(app);

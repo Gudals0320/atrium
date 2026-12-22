@@ -229,7 +229,7 @@ export class DeliveryQueue extends EventEmitter {
   stop() { clearInterval(this.timer); }
 
   // opts.typeNow(P90): 세션이 일하는 중이면 기다리지 않고 바로 넣는다(canTypeNow). 저장하지 않으므로 백엔드가 다시 뜨면 B1 그대로 보낸다
-  // P182: opts.origin = { kind: human | agent | board, session?: 보낸 세션 ID }. 주지 않으면 board(판 알림·루프 등). deliveries.origin·from_session에 남는다
+  // P182: opts.origin = { kind: human | agent | board, session?: 보낸 세션 ID }. 주지 않으면 board(판 알림 등). deliveries.origin·from_session에 남는다
   enqueue(sessionId, text, opts = {}) {
     const d = { deliveryId: 'd' + crypto.randomBytes(5).toString('hex'), sessionId, text: opts.typeNow ? typedText(text) : toLF(text), status: 'queued', reason: null, createdAt: Date.now(), attempts: 0, ...originOf(opts.origin) };
     // P172: 세션 안 차례. 순서 바꾸기·바로 보내기가 고친다(작을수록 먼저). fix-delivery B14: 같은 밀리초에 들어온 글도 갈리게 그 세션의 마지막 차례 뒤에 선다

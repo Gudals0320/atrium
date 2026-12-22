@@ -81,14 +81,12 @@ ${features}
   call <method> [JSON]                    Call a board API method directly
   install [--channel stable|dev] [--shortcut <folder>] [--no-shortcut]   Install the latest release (dev: including dev builds) into the install folder and make a desktop shortcut (P69, P70)
   update [--check] [--channel stable|dev] [--yes]   Check for a new release and update. The channel follows the board setting updateChannel; --channel changes it for this run only. Restarts only the backend; terminal sessions stay (P69, P70)`,
-    featuresHelp: `  --- Answers, memos, kanban, repeating work ---
+    featuresHelp: `  --- Answers, memos, kanban ---
   output <name> [--turn n] [--list] [--save]   Show an answer: the last one or the nth (-1: last). --list: list answers, --save: save as .md in outputs/ in the board data folder
   thread [--limit n] [--before seq]  Command bar history (text sent, delivery state per target, done reports)
   memo | memo add <text> [--ws w] [--x n --y n --w n --h n] | memo set <ID> [--body text] [--x …] [--ws w|-] | memo rm <ID> [--yes]   Memo cards (\\n is a line break)
   kanban | kanban add [title] [--columns To do,Doing,Done] [--ws w] | kanban rm <ID> [--yes]   Kanban cards (one column makes a checklist)
   kanban card <ID> <text> [--column column] [--session name] | kanban move <ID> <card> <column> | kanban link <ID> <card> <name|-> | kanban op <ID> <JSON> [--yes]
-  loop | loop add @name <prompt> (--every 1m | --idle | --match text [--source answer|screen|any]) [--runs n] [--for 10m] [--until text] [--no-immediate] [--yes]
-  loop pause|resume|rm <ID>         Pause, resume or delete repeating work
   mission                           Work map (who delegates work to whom, between you and the sessions)
   settings | settings set <key> <value>  Board settings (tray on|off: keep running in the tray after the window closes)`,
     // 공통
@@ -232,23 +230,11 @@ ${features}
     noMemos: '(no memos)',
     noKanban: '(no kanban boards)',
     kanbanCardSession: ({ name, open, state, unseen, ask }) => `  → @${name} ${open ? state : '(closed)'}${unseen ? ' done' : ''}${ask ? ` asking: ${ask}` : ''}`,
-    errLoopTarget: 'Give a target: atrium loop add @name <prompt> ...',
-    errLoopTrigger: 'Start condition: --every 1m | --idle | --match <text>',
-    noLoops: '(no loops)',
-    loopEvery: ({ secs }) => `every ${secs}s`,
-    loopIdle: 'when idle',
-    loopText: ({ text, source }) => `text "${text}" (${source})`,
-    loopRuns: ({ n }) => `${n} runs`,
-    loopSecs: ({ secs }) => `${secs}s`,
-    loopManual: 'by hand',
-    loopRow: ({ id, status, target, trigger, stop, runs, skips, secs, nextSec, reason, prompt }) => `${id} ${status} @${target} ${trigger} stop=${stop} sent ${runs} skipped ${skips} running for ${secs}s${nextSec != null ? ` next in ${nextSec}s` : ''}${reason ? ` (${reason})` : ''}  "${prompt}"`,
-    loopDown: ({ secs }) => ` down ${secs}s`,
     missionHuman: 'you',
+    loopGone: 'Loops were removed. To repeat a prompt: atrium schedule "<text>" --in 10m --every 1h (in a session), or a card\'s ⋯ menu › Schedule a message…',
     missionHead: ({ all, working, needsYou, idle, done, exited }) => `Sessions ${all}: working ${working}, needs you ${needsYou}, idle ${idle}, done (unseen) ${done}, exited ${exited}`,
     missionColumn: ({ col, list }) => `  column ${col}: ${list}`,
     missionRunning: ' (running)',
-    evLoop: ({ ts, id, status, runs, skips, reason }) => `${ts} loop ${id} ${status} sent ${runs} skipped ${skips}${reason ? ` (${reason})` : ''}`,
-    evLoopRemoved: ({ ts, id }) => `${ts} loop ${id} removed`,
     evSettings: ({ ts, json }) => `${ts} settings ${json}`,
     // client.mjs·main.mjs(백엔드 찾기·띄우기)
     backendNotRunning: ({ profile, dataDir, cmd }) => `The backend is not running (profile ${profile}, data ${dataDir}). Start it first: ${cmd}`,
@@ -339,14 +325,12 @@ ${features}
   call <메서드> [JSON]                       보드 API 직접 호출
   install [--channel stable|dev] [--shortcut <폴더>] [--no-shortcut]   최신 릴리즈(dev: dev 빌드 포함)를 설치 폴더에 설치하고 바탕화면 바로가기 생성 (P69, P70)
   update [--check] [--channel stable|dev] [--yes]   새 릴리즈 확인, 업데이트. 채널은 판 설정 updateChannel을 따르고 --channel은 이번 한 번만 바꿈. 백엔드만 다시 시작하며 터미널 세션은 유지 (P69, P70)`,
-    featuresHelp: `  --- 응답·메모·칸반·반복 작업 ---
+    featuresHelp: `  --- 응답·메모·칸반 ---
   output <이름> [--turn n] [--list] [--save]   응답 보기: 마지막 또는 n번째 응답 (-1: 마지막). --list: 응답 목록, --save: 보드 데이터 폴더 outputs/에 .md로 저장
   thread [--limit n] [--before seq]  명령 입력줄 대화 기록(보낸 글, 대상별 전달 상태, 완료 보고)
   memo | memo add <글> [--ws w] [--x n --y n --w n --h n] | memo set <ID> [--body 글] [--x …] [--ws w|-] | memo rm <ID> [--yes]   메모 카드(\\n은 줄바꿈)
   kanban | kanban add [제목] [--columns 할 일,진행 중,완료] [--ws w] | kanban rm <ID> [--yes]   칸반 카드 (열이 하나면 체크리스트)
   kanban card <ID> <글> [--column 열] [--session 이름] | kanban move <ID> <카드> <열> | kanban link <ID> <카드> <이름|-> | kanban op <ID> <JSON> [--yes]
-  loop | loop add @이름 <요청> (--every 1m | --idle | --match 글 [--source answer|screen|any]) [--runs n] [--for 10m] [--until 글] [--no-immediate] [--yes]
-  loop pause|resume|rm <ID>         반복 작업 일시 정지·재개·삭제
   mission                           작업 관계도 (사용자와 세션 사이의 작업 위임 관계)
   settings | settings set <키> <값>  보드 설정 (tray on|off: 창을 닫아도 트레이에서 실행)`,
     none: '(없음)',
@@ -473,23 +457,11 @@ ${features}
     noMemos: '(메모 없음)',
     noKanban: '(칸반 없음)',
     kanbanCardSession: ({ name, open, state, unseen, ask }) => `  → @${name} ${open ? state : '(닫힘)'}${unseen ? ' 작업 완료' : ''}${ask ? ` 묻는 중: ${ask}` : ''}`,
-    errLoopTarget: '대상(@이름)을 준다',
-    errLoopTrigger: '시작 조건: --every 1m | --idle | --match 글',
-    noLoops: '(루프 없음)',
-    loopEvery: ({ secs }) => `${secs}초마다`,
-    loopIdle: '쉴 때',
-    loopText: ({ text, source }) => `글 "${text}"(${source})`,
-    loopRuns: ({ n }) => `${n}회`,
-    loopSecs: ({ secs }) => `${secs}초`,
-    loopManual: '사람',
-    loopRow: ({ id, status, target, trigger, stop, runs, skips, secs, nextSec, reason, prompt }) => `${id} ${status} @${target} ${trigger} 멈춤=${stop} 보냄 ${runs} 건너뜀 ${skips} 돈 시간 ${secs}초${nextSec != null ? ` 다음 ${nextSec}초 뒤` : ''}${reason ? ` (${reason})` : ''}  "${prompt}"`,
-    loopDown: ({ secs }) => ` 꺼져 있던 ${secs}초`,
     missionHuman: '사람',
+    loopGone: '반복 작업(루프)은 없앴습니다. 되풀이: 세션에서 atrium schedule "<글>" --in 10m --every 1h, 또는 카드의 ⋯ 메뉴 › 예약 보내기…',
     missionHead: ({ all, working, needsYou, idle, done, exited }) => `세션 ${all}: 작업 중 ${working}, 응답 필요 ${needsYou}, 쉼 ${idle}, 끝(안 봄) ${done}, 끝남 ${exited}`,
     missionColumn: ({ col, list }) => `  열 ${col}: ${list}`,
     missionRunning: ' (도는 중)',
-    evLoop: ({ ts, id, status, runs, skips, reason }) => `${ts} 루프 ${id} ${status} 보냄 ${runs} 건너뜀 ${skips}${reason ? ` (${reason})` : ''}`,
-    evLoopRemoved: ({ ts, id }) => `${ts} 루프 ${id} 지움`,
     evSettings: ({ ts, json }) => `${ts} 설정 ${json}`,
     backendNotRunning: ({ profile, dataDir, cmd }) => `백엔드가 실행 중이 아닙니다 (프로필 ${profile}, 데이터 ${dataDir}). 먼저: ${cmd}`,
     backendSpawnFailed: ({ nodePath, code }) => `백엔드를 시작하지 못했습니다 (${nodePath}): ${code}`,

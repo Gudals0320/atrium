@@ -121,7 +121,7 @@ async function pc() {
       }
       await page.evaluate(() => { const b = document.querySelector('.mt-node[data-name=c1] [data-role=sched-list] .mt-card-min'); if (b) b.click(); });
       // 레일 패널 절
-      await page.click('[data-action=loops-open]');
+      await page.click('[data-action=scheds-open]');
       await page.waitForSelector('[data-role=rp-panel]'); // P407: 루프 + 예약 한 목록(리포 → 세션 묶음, 받는 이는 세션 머리)
       const sec = await page.$$eval('[data-role=rp-panel] [data-role=rp-row][data-type=sched]', (rs) => rs.map((r) => ({ id: r.dataset.sched, target: r.closest('[data-role=rp-session]').querySelector('[data-role=rp-session-head]').textContent })));
       const due = call('schedule.list').schedules.map((v) => String(v.id));
@@ -129,10 +129,10 @@ async function pc() {
       const note = await page.$eval('[data-role=sched-boot-note]', (e) => e.textContent).catch(() => null);
       check('[' + lang + '] 자동 시작이 꺼져 있고(개발용 판) 예약이 있으면 "PC를 다시 켜면…" 한 줄', !!note, note);
       const loopsTitle = await page.$eval('[data-role=rp-panel] .mt-card-title', (e) => e.textContent).catch(() => null);
-      const railTip = await page.$eval('[data-action=loops-open]', (e) => e.getAttribute('title') || e.getAttribute('aria-label') || e.textContent).catch(() => null);
+      const railTip = await page.$eval('[data-action=scheds-open]', (e) => e.getAttribute('title') || e.getAttribute('aria-label') || e.textContent).catch(() => null);
       check('[' + lang + '] 패널 이름(사람 결정): 반복·예약 / Repeat & schedule, 레일 풍선도', loopsTitle === (lang === 'ko' ? '반복 · 예약' : 'Repeat & schedule') && (railTip || '').startsWith(lang === 'ko' ? '반복 · 예약' : 'Repeat & schedule'), { loopsTitle, railTip });
       await shot(page, lang + '-3-panel');
-      await page.click('[data-action=loops-open]');
+      await page.click('[data-action=scheds-open]');
       // 대화상자: 한 번짜리(확인 없이) → 되풀이(확인 글 한 번)
       await page.$eval('.mt-node[data-name=cx] [data-action=node-menu]', (e) => e.click()); // 22% 배율에서는 머리줄 단추가 숨는다(z-small)
       await page.waitForSelector('[data-action=schedule-new]', { state: 'attached' }); await page.$eval('[data-action=schedule-new]', (e) => e.click());

@@ -154,10 +154,10 @@ test('시점 기억: 화면 크기마다 저장소에, 다시 열면 그대로, 
   assert.ok(Object.keys(JSON.parse(mem.get(VIEW_KEY))).length <= 5, '화면 크기는 몇 개만(P280: 탭이 없어 크기만, 5)');
 });
 
-test('화면 연결: 기본은 PhoneMap(classic은 숨은 설정), PC 카드·미리 보기를 그대로, 터치 조작, Alt 끌기·명령줄 없음, 옛 목록은 지웠다', () => {
-  const pm = read('PhoneMission.jsx'), map = read('PhoneMap.jsx'), ml = (read('MissionLineage.jsx') + read('MapCard.jsx'));
-  assert.match(pm, /style === 'classic' \? <ClassicPhoneMission \{\.\.\.props\} \/> : <PhoneMap \{\.\.\.props\} \/>/);
-  for (const f of ['PhoneLineage.jsx', 'lib/phone-lineage.js', 'PhoneTerr.jsx']) assert.ok(!fs.existsSync(path.join(R, f)), `${f}는 지웠다`);
+test('화면 연결: 휴대폰은 PhoneMap 하나, PC 카드·미리 보기를 그대로, 터치 조작, Alt 끌기·명령줄 없음, 옛 목록은 지웠다', () => {
+  const map = read('PhoneMap.jsx'), ml = (read('MissionLineage.jsx') + read('MapCard.jsx'));
+  assert.match(read('Phone.jsx'), /<PhoneMap key=/);
+  for (const f of ['PhoneMission.jsx', 'PhoneLineage.jsx', 'lib/phone-lineage.js', 'PhoneTerr.jsx']) assert.ok(!fs.existsSync(path.join(R, f)), `${f}는 지웠다`);
   assert.match(ml, /export const Card = memo\(function Card\(/); assert.match(ml, /export function Peek\(/);
   assert.match(map, /phone: true, view: vsize/);
   assert.match(map, /<Peek pv=/);

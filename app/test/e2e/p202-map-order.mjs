@@ -113,7 +113,6 @@ const READ = () => {
 };
 
 async function pc() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await awayWin(app);

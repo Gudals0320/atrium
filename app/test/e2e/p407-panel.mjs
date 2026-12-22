@@ -1,7 +1,7 @@
 // P407 창 시험: 반복·예약 패널(레일 "반복·예약" RepeatPanel)·노드 배지·세션 맵 카드·휴대폰 세션 화면 예약 줄.
-//   목록(리포 → 세션 묶음 머리, 루프 + 예약 한 목록), 거르기 칩(전체·반복·한 번·문제), 펼침(전체 글·상세·동작), 지우기(마우스 올림 ×) + 되돌리기(예약 restore·끝난 줄 dismiss·루프 6초 미룸),
-//   지금 보내기, 반복 멈춤·이어 가기, 아래 안내 설정 링크, 노드 배지·루프 배지·맵 카드 아이콘. 불변식: 화면 어디에도 ⏰·⟳·⏸·■ 글자가 없다.
-// 가짜 예약(모두 실제 백엔드에): 리포 A(a1·a2·sh0), 리포 B(b1·b2). 한 번·되풀이·멈춘 되풀이·곧(8분 뒤)·사흘 뒤, 루프(돌고 있음·멈춤·세션 닫혀 멈춤),
+//   목록(리포 → 세션 묶음 머리, 판 예약 목록), 거르기 칩(전체·반복·한 번·문제), 펼침(전체 글·상세·동작), 지우기(마우스 올림 ×) + 되돌리기(예약 restore·끝난 줄 dismiss),
+//   지금 보내기, 반복 멈춤·이어 가기, 아래 안내 설정 링크, 노드 배지·맵 카드 아이콘. 불변식: 화면 어디에도 ⏰·⟳·⏸·■ 글자가 없다.
+// 가짜 예약(모두 실제 백엔드에): 리포 A(a1·a2·sh0), 리포 B(b1·b2). 한 번·되풀이·멈춘 되풀이·곧(8분 뒤)·사흘 뒤,
 //   늦게 보냄·묻는 중(1분 뒤 예약을 건 뒤 백엔드를 끄고 100초 뒤 다시 켬, ATRIUM_SCHEDULE_GRACE_MS=20초), 실패(b2를 닫은 뒤 때가 됨).
 // 판: 따로 띄운 개발용 판(atrium-dev-p407, 48105, backend/.dev)만. 창 원격 디버깅 포트 9586, 휴대폰 흉내 프록시 48205. 실제 대화는 쓰지 않는다.
 // 세션은 claude --model haiku(말을 거는 것은 늦게 보냄·지금 보내기 두 번뿐, 글은 "ok만 답해").
@@ -61,7 +61,6 @@ async function setupBoard() {
   await until(() => list().filter((x) => x.state !== 'starting').length >= 5, 150000, 2000).catch(() => log('준비 기다림 넘김'));
   check('판: ' + list().map((x) => x.name + ':' + x.state).join(' '), list().length >= 5);
   for (const v of scheds(true)) { try { call('schedule.cancel', { id: v.id }); } catch {} }
-  for (const l of call('loop.list').loops || call('loop.list') || []) { try { call('loop.delete', { loop: l.loopId }); } catch {} }
   const I = ids();
   const S = (session, text, o) => call('schedule.create', { session, text, ...o });
   S(I.a1, '[배포 확인] 원격 작업이 끝났는지 확인해 줘. 끝났으면 로그 경로를 알려 줘.', { in: '2h' });
@@ -70,11 +69,6 @@ async function setupBoard() {
   call('schedule.pause', { id: rep.id });
   S(I.b1, '[곧] ok만 답해', { in: '8m' });
   S(I.b1, '주간 정리 초안을 쓴다', { in: '3d' });
-  // 루프: a1 돌고 있음(10분마다, 3번), b1 멈춤, b2 세션 닫혀 멈춤
-  const loop = (session, prompt, every) => call('loop.create', { session, prompt, trigger: { type: 'interval', every, immediate: false }, stop: { maxRuns: 3 }, confirm: true });
-  loop(I.a1, '[테스트] 실패한 테스트를 하나 고쳐', '15m');
-  const lb = loop(I.b1, '문서 링크가 깨졌는지 본다', '20m'); call('loop.pause', { loop: lb.loopId });
-  loop(I.b2, '닫힐 세션의 루프', '20m');
   // 늦음·실패: 1분 뒤 예약을 걸고 b2를 닫은 뒤 백엔드를 끈다
   S(I.a2, '[늦게 보냄 시험] ok만 답해', { in: '1m' });
   S(I.b1, '[물어볼 것] ok만 답해', { in: '1m', missed: 'ask' });
@@ -90,12 +84,10 @@ async function setupBoard() {
   const v = scheds();
   log('패널 예약: ' + v.map((x) => '#' + x.id + ' ' + x.targetName + ' ' + x.status + (x.ask ? ' ask' : '') + (x.lateFiredAt ? ' late' : '') + ' ' + x.text.slice(0, 20)).join(' | '));
   check('늦게 보냄 하나(a2), 묻는 중 하나(b1), 실패 하나(b2 닫힘)', v.some((x) => x.targetName === 'a2' && x.lateFiredAt) && v.some((x) => x.ask) && v.some((x) => x.status === 'failed' && x.reason === 'target_closed'), v.map((x) => [x.id, x.targetName, x.status, x.reason, !!x.ask, x.lateFiredAt]));
-  const loops = call('loop.list');
-  log('루프: ' + JSON.stringify((loops.loops || loops).map((l) => [l.targetName, l.status, l.stopReason])));
 }
 
 const panelRows = () => [...document.querySelectorAll('[data-role=rp-panel] [data-role=rp-row]')].map((r) => ({ key: r.dataset.key, type: r.dataset.type, problem: r.dataset.problem === '1', tone: r.dataset.tone || null, when: (r.querySelector('[data-role=rp-when]') || {}).textContent || '', title: r.querySelector('[data-role=rp-title]').textContent, status: r.querySelector('[data-role=rp-status]').textContent, icon: r.querySelector('[data-role=rp-icon]').dataset.icon, session: r.closest('[data-role=rp-session]').dataset.session, ws: r.closest('[data-role=rp-ws]').dataset.ws }));
-const panelBox = async (page) => { const b = await (await page.$('.mt-loops-panel')).boundingBox(); return { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: Math.min(940, b.height + 16) }; };
+const panelBox = async (page) => { const b = await (await page.$('.mt-scheds-panel')).boundingBox(); return { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: Math.min(940, b.height + 16) }; };
 
 async function pc() {
   const I = ids();
@@ -111,21 +103,20 @@ async function pc() {
       await until(() => page.evaluate(() => window.__mt.getState().schedules.size).then((n) => n >= 6), 20000, 300).catch(() => {});
       await sleep(2500);
       // 노드 배지: 아이콘 + 수, 글자 없음
-      const badges = await page.$$eval('.mt-node[data-name]', (ns) => ns.map((n) => { const s = n.querySelector('[data-role=sched-badge]'), l = n.querySelector('[data-role=loop-badge]'); return { name: n.dataset.name, s: s ? { t: s.textContent, icon: s.dataset.icon, svg: !!s.querySelector('svg') } : null, l: l ? { t: l.textContent, icon: l.dataset.icon, svg: !!l.querySelector('svg') } : null }; }));
+      const badges = await page.$$eval('.mt-node[data-name]', (ns) => ns.map((n) => { const s = n.querySelector('[data-role=sched-badge]'); return { name: n.dataset.name, s: s ? { t: s.textContent, icon: s.dataset.icon, svg: !!s.querySelector('svg') } : null }; }));
       const bn = Object.fromEntries(badges.map((b) => [b.name, b]));
-      check('[' + lang + '] 노드 예약 배지: 선 아이콘(svg) + 수, a1 2·b1 3(열린 것만, 멈춘 a2 되풀이는 세지 않음), 글자 아이콘 없음', bn.a1 && bn.a1.s && bn.a1.s.svg && bn.a1.s.t === '2' && bn.b1 && bn.b1.s && /^\d$/.test(bn.b1.s.t) && badges.every((b) => !GLYPH.test((b.s && b.s.t) || '') && !GLYPH.test((b.l && b.l.t) || '')), badges);
-      check('[' + lang + '] 루프 배지: 돌고 있음 repeat, 멈춤 pause 아이콘', bn.a1 && bn.a1.l && bn.a1.l.icon === 'repeat' && bn.a1.l.svg && bn.b1 && bn.b1.l && bn.b1.l.icon === 'pause', { a1: bn.a1 && bn.a1.l, b1: bn.b1 && bn.b1.l });
+      check('[' + lang + '] 노드 예약 배지: 선 아이콘(svg) + 수, a1 2·b1 3(열린 것만, 멈춘 a2 되풀이는 세지 않음), 글자 아이콘 없음', bn.a1 && bn.a1.s && bn.a1.s.svg && bn.a1.s.t === '2' && bn.b1 && bn.b1.s && /^\d$/.test(bn.b1.s.t) && badges.every((b) => !GLYPH.test((b.s && b.s.t) || '')), badges);
       await shot(page, lang + '-1-board');
       // 패널
-      await page.click('[data-action=loops-open]');
+      await page.click('[data-action=scheds-open]');
       await page.waitForSelector('[data-role=rp-panel]');
       await sleep(500);
       const rows = await page.evaluate(panelRows);
       const wsOrder = await page.$$eval('[data-role=rp-ws]', (ws) => ws.map((w) => [w.dataset.ws, w.querySelector('[data-role=rp-ws-head]').textContent]));
       const heads = await page.$$eval('[data-role=rp-session-head]', (hs) => hs.map((h) => h.textContent));
-      check('[' + lang + '] 묶음: 리포 A → B(판 순서), 리포 이름은 워크스페이스 이름, 세션 머리 @이름(닫힌 b2의 루프도 이름·리포가 있다)', wsOrder.length === 2 && !heads.some((h) => h.startsWith('@?')) && wsOrder[0][0] === wsKeys.a1 && wsOrder[1][0] === wsKeys.b1 && /mtask-p407-a/.test(wsOrder[0][1]) && heads.every((h) => h.startsWith('@')), { wsOrder, heads });
+      check('[' + lang + '] 묶음: 리포 A → B(판 순서), 리포 이름은 워크스페이스 이름, 세션 머리 @이름(닫힌 b2도 이름·리포가 있다)', wsOrder.length === 2 && !heads.some((h) => h.startsWith('@?')) && wsOrder[0][0] === wsKeys.a1 && wsOrder[1][0] === wsKeys.b1 && /mtask-p407-a/.test(wsOrder[0][1]) && heads.every((h) => h.startsWith('@')), { wsOrder, heads });
       const types = rows.reduce((a, r) => { a[r.type] = (a[r.type] || 0) + 1; return a; }, {});
-      check('[' + lang + '] 한 목록: 예약과 루프가 같은 줄 꼴(루프 3, 예약 ≥ 7: ko 단계가 "곧"을 지금 보냄)', types.loop === 3 && types.sched >= 7, types);
+      check('[' + lang + '] 한 목록: 예약 줄(≥ 7: ko 단계가 "곧"을 지금 보냄)', types.sched >= 7 && Object.keys(types).length === 1, types);
       const t1 = rows.find((r) => r.title === '배포 확인');
       check('[' + lang + '] 제목: 글 맨 앞 [..] 안, 첫 줄 시각·남은 때, 둘째 줄 종류, #번호·"놓치면" 없음', !!t1 && /^\d\d:\d\d$/.test(t1.when) && rows.every((r) => !/#\d|놓치면|if missed/.test(r.status)), t1);
       const morning = rows.find((r) => r.title === '아침 점검');
@@ -137,7 +128,7 @@ async function pc() {
       const paused = rows.find((r) => r.title === '30분마다 빌드 상태를 본다');
       check('[' + lang + '] 멈춘 되풀이 예약: pause 아이콘, "멈춤", 3번 남음', !!paused && paused.icon === 'pause' && /멈춤|Paused/.test(paused.status) && /3/.test(paused.status), paused);
       const probs = rows.filter((r) => r.problem);
-      check('[' + lang + '] 문제 줄: 늦게 보냄·묻는 중·실패·세션 닫힌 루프', probs.some((r) => r.title === '늦게 보냄 시험' && r.tone === 'late') && probs.some((r) => r.title === '물어볼 것' && r.tone === 'late') && probs.some((r) => r.title === '닫힌 세션' && r.tone === 'fail') && probs.some((r) => r.type === 'loop' && r.tone === 'fail'), probs);
+      check('[' + lang + '] 문제 줄: 늦게 보냄·묻는 중·실패', probs.some((r) => r.title === '늦게 보냄 시험' && r.tone === 'late') && probs.some((r) => r.title === '물어볼 것' && r.tone === 'late') && probs.some((r) => r.title === '닫힌 세션' && r.tone === 'fail'), probs);
       const chips = await page.$$eval('[data-role=rp-chips] button', (bs) => bs.map((b) => [b.dataset.action, Number(b.dataset.n)]));
       const cn = Object.fromEntries(chips);
       check('[' + lang + '] 칩 수: 전체 = 반복 + 한 번, 문제 = 문제 줄 수', cn['rp-filter-all'] === rows.length && cn['rp-filter-repeat'] + cn['rp-filter-once'] === rows.length && cn['rp-filter-problem'] === probs.length, cn);
@@ -153,7 +144,7 @@ async function pc() {
       for (const f of ['problem', 'repeat', 'once']) {
         await page.click('[data-action=rp-filter-' + f + ']'); await sleep(250);
         const r = await page.evaluate(panelRows);
-        const ok = f === 'problem' ? r.length === probs.length && r.every((x) => x.problem) : f === 'repeat' ? r.length === cn['rp-filter-repeat'] && r.every((x) => x.type === 'loop' || ['repeat', 'pause'].includes(x.icon)) : r.length === cn['rp-filter-once'] && r.every((x) => x.type === 'sched');
+        const ok = f === 'problem' ? r.length === probs.length && r.every((x) => x.problem) : f === 'repeat' ? r.length === cn['rp-filter-repeat'] && r.every((x) => ['repeat', 'pause'].includes(x.icon)) : r.length === cn['rp-filter-once'] && r.every((x) => x.type === 'sched');
         check('[' + lang + '] 거르기 ' + f, ok, r.map((x) => x.title));
         if (f === 'problem') await shot(page, lang + '-3-filter-problem', await panelBox(page));
       }
@@ -205,16 +196,6 @@ async function pc() {
         await sleep(1500);
         const back = scheds().find((v) => v.restoredFrom === Number(key.slice(1)));
         check('[ko] 지우기 → 줄 빠짐 → 되돌리기: 같은 글로 새 번호(restoredFrom)', gone && !!back && /배포 확인/.test(back.text), back && { id: back.id, from: back.restoredFrom });
-        // 루프 지우기 + 되돌리기(6초 미룸)
-        const lk = rows.find((r) => r.type === 'loop' && r.session === I.a1).key;
-        const lsel = '[data-role=rp-row][data-key="' + lk + '"]';
-        await page.hover(lsel); await page.click(lsel + ' [data-action=rp-delete]');
-        await sleep(400);
-        const hidden = !(await page.$(lsel));
-        await page.click('[data-role=toast] [data-action=toast-action]');
-        await sleep(7500);
-        const lp = (call('loop.list').loops || call('loop.list')).find((l) => 'l' + l.loopId === lk);
-        check('[ko] 루프 지우기 → 숨김 → 되돌리기: 6초 뒤에도 백엔드에 남음', hidden && !!lp && !!(await page.$(lsel)), { hidden, lp: !!lp });
         // 끝난 실패 줄 치우기 + 되돌리기
         const fk = rows.find((r) => r.title === '닫힌 세션').key;
         const fsel = '[data-role=rp-row][data-key="' + fk + '"]';
@@ -251,8 +232,8 @@ async function pc() {
       await page.click('[data-action=mission-rail]');
       await page.waitForSelector('[data-role=mm-node]', { timeout: 15000 }).catch(() => {});
       await sleep(1500);
-      const cards = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => { const s = n.querySelector('[data-role=ta-sched]'), l = n.querySelector('[data-role=ta-loops]'); return [n.dataset.name, { sched: s ? { icon: s.dataset.icon, t: s.textContent, svg: !!s.querySelector('svg') } : null, loops: l ? l.textContent : null, more: (n.querySelector('[data-role=ta-more]') || {}).textContent || '' }]; })));
-      check('[' + lang + '] 세션 맵 카드: 예약 아이콘(svg) + 시각, 루프 아이콘 + 수, 글자 없음, 셸 없음', cards.a1 && cards.a1.sched && cards.a1.sched.svg && /\d\d:\d\d/.test(cards.a1.sched.t) && cards.a1.loops === '1' && Object.values(cards).every((c) => !GLYPH.test(c.more)) && !(cards.sh0 && cards.sh0.sched), cards);
+      const cards = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => { const s = n.querySelector('[data-role=ta-sched]'); return [n.dataset.name, { sched: s ? { icon: s.dataset.icon, t: s.textContent, svg: !!s.querySelector('svg') } : null, more: (n.querySelector('[data-role=ta-more]') || {}).textContent || '' }]; })));
+      check('[' + lang + '] 세션 맵 카드: 예약 아이콘(svg) + 시각, 글자 없음, 셸 없음', cards.a1 && cards.a1.sched && cards.a1.sched.svg && /\d\d:\d\d/.test(cards.a1.sched.t) && Object.values(cards).every((c) => !GLYPH.test(c.more)) && !(cards.sh0 && cards.sh0.sched), cards);
       await shot(page, lang + '-8-map');
       await page.keyboard.press('Escape'); await sleep(500);
       check('[' + lang + '] 페이지 오류 없음', errs.length === 0, errs.slice(0, 3));

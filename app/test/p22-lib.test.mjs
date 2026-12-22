@@ -5,7 +5,6 @@ import en from '../src/renderer/locales/en.js';
 import ko from '../src/renderer/locales/ko.js';
 import { closeKeyTargets } from '../src/renderer/lib/keys.js';
 import { WAIT_REASON_LABEL } from '../src/renderer/lib/labels.js';
-import { STOP_REASON } from '../src/renderer/lib/items.js';
 
 const sessions = new Map([['a', {}], ['b', {}], ['c', {}]]);
 const key = (k, extra = {}) => ({ key: k, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, isComposing: false, ...extra });
@@ -37,5 +36,4 @@ test('사전: 그룹·묶음·한 줄 메모 열쇠가 없고 닫기 확인 열�
     for (const k of ['titleOne', 'titleMany', 'many', 'progress', 'manyArchived', 'manyDeleted']) assert.ok(d.close[k], k);
   }
   assert.equal(WAIT_REASON_LABEL.batch_limit, undefined);
-  assert.equal(STOP_REASON.group_deleted, undefined);
 });

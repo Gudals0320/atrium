@@ -6,7 +6,7 @@
 //   오래 쉬는 노드는 흐리다. 노드를 누르면 들어간다(Canvas onNodeClick, H4). ⋯ 메뉴: 크기 단계(H7), 떼기(H5). 붙은 노드는 크기 손잡이 대신 분할선을 쓴다.
 //   캔버스가 하나라 다른 워크스페이스로 가는 연결도 선으로 그린다(P5의 가장자리 표시는 뺐다)
 // P10: 넷째 얼굴 "아이콘"(화면 140px 아래, 머리줄 없이 종류 아이콘과 상태 색만). 멀리 얼굴은 노드 너비에도 맞춰 글을 줄이고 자른다
-// P6c: 긴 답이면 머리줄에 "출력 보기"(I1). 루프 배지(I5)와 ⋯ 메뉴의 "루프 만들기"(셸 제외). 셸의 끊긴 명령은 "끊긴 명령"으로 보인다(P6b I8)
+// P6c: 긴 답이면 머리줄에 "출력 보기"(I1). 셸의 끊긴 명령은 "끊긴 명령"으로 보인다(P6b I8)
 // P22: 그룹 표시와 한 줄 메모 단추를 뺐다. 노드를 고르고 Delete를 누르면 X와 같은 닫기 확인을 연다(main.jsx가 store.killAsk로 알린다)
 // P28: 닫기 확인에서 Delete를 한 번 더 누르면 삭제 단추에 초점과 표시가 가고 Enter로 확정한다. Esc는 취소. 멀리·아이콘 얼굴은 흐리게 하지 않는다(styles.css)
 import { memo, useEffect, useRef, useState } from 'react';
@@ -32,7 +32,6 @@ import { SdkCost } from './SdkCost.jsx'; // P361·P366: SDK 세션 금액(추정
 import { NodeBoundary } from './ErrorBoundary.jsx';
 import { InterruptedBanner } from './SessionExtras.jsx';
 import { enterSession, markInteracted } from './touch.js';
-import { LoopBadge, SessionLoopList } from './Loops.jsx';
 import { ScheduleBadge, SessionScheduleList } from './Schedules.jsx'; // P397: 판 예약 배지·목록
 import { BranchBadge } from './Branch.jsx'; // P8(K4): "@lead의 워커 · 2단계"
 import { orchTag, sessionProgress, progressChip, progressRows, progressPopText } from './lib/orch.js'; // P296: 자체 오케스트레이션 표. P300: 안 진행 칩
@@ -136,7 +135,7 @@ function GitLine({ s }) {
 
 // P11: 콘솔 머리(목업): 종류 아이콘, 세션마다 다른 색 점, 이름(굵게), 표시들, 오른쪽에 상태 알약과 동작 아이콘.
 //   머리 높이와 글은 월드 28px·13px(P324: 배율과 상관없이 고정. 화면에서 8px 아래가 되는 배율부터는 틀 얼굴로 가린다)
-function Header({ s, onKill, onMenu, onLoops, onScheds }) {
+function Header({ s, onKill, onMenu, onScheds }) {
   const t = useT();
   const waiting = s.state === 'waiting' || s.state === 'trust_wait';
   useTick(waiting);
@@ -168,7 +167,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       <DecisionMark sessionId={s.sessionId} />
       <ManagerChip sessionId={s.sessionId} />
       {/* 표시들은 좁으면 먼저 잘린다(이름이 먼저 보이게) */}
-      <span className="mt-head-badges"><Badges s={s} /><Origin s={s} /><BranchBadge s={s} /><LoopBadge s={s} onClick={onLoops} /><ScheduleBadge s={s} onClick={onScheds} /></span>
+      <span className="mt-head-badges"><Badges s={s} /><Origin s={s} /><BranchBadge s={s} /><ScheduleBadge s={s} onClick={onScheds} /></span>
       <span className="mt-node-sp" />
       <RecordChip sessionId={s.sessionId} /> {/* P334: 일 기록 */}
       {s.output && s.output.long && <button className="mt-btn small nodrag mt-output-btn" data-action="output-open" title={t('node.outputTitle', { n: s.output.chars })} onClick={() => setOutputView({ sessionId: s.sessionId, turn: null })}>{t('node.output')}</button>}
@@ -329,7 +328,7 @@ function AskCallout({ s }) {
   );
 }
 
-// ⋯ 메뉴: 크기 단계(H7), 덩어리에서 떼기(H5), 루프 만들기(I5, P6c)
+// ⋯ 메뉴: 크기 단계(H7), 덩어리에서 떼기(H5), 예약 보내기(P397)
 function NodeMenu({ s, docked, onClose }) {
   const t = useT();
   const call = (method, p) => api.call(method, p).then(onClose, (e) => toast(errText(e), 'error'));
@@ -354,7 +353,6 @@ function NodeMenu({ s, docked, onClose }) {
       {/* P21(D4)·P24: 잠든 노드는 그 리포를 깨운다. 잠재우기는 리포 단위라 영역 이름표 메뉴에 있다 */}
       {s.state === 'sleeping' && <div className="mt-menu-row"><button className="mt-btn small" data-action="wake" disabled={!!s.waking} onClick={() => { onClose(); wakeSession(s.sessionId); }}><Icon name="moon" />{t(sleptAlone(s) ? 'sessionSleep.menuWake' : 'sleep.menuWake')}</button><span className="dim">{t(sleptAlone(s) ? 'sessionSleep.menuWakeHint' : 'sleep.menuWakeHint')}</span></div>}
       <ForkSdkRow s={s} onClose={onClose} />{/* P360: Claude Code 세션의 대화를 SDK(API 크레딧)로 갈라 연다 */}
-      {s.kind !== 'shell' && <div className="mt-menu-row"><button className="mt-btn small" data-action="loop-new" onClick={() => { onClose(); openDialog({ kind: 'loop', target: { session: s.sessionId } }); }}>{t('node.loopNew')}</button><span className="dim">{t('node.loopNewHint')}</span></div>}
       {s.kind !== 'shell' && <div className="mt-menu-row"><button className="mt-btn small" data-action="schedule-new" onClick={() => { onClose(); openDialog({ kind: 'schedule', target: { session: s.sessionId } }); }}>{t('sched.menu')}</button><span className="dim">{t('sched.menuHint')}</span></div>}{/* P397 */}
       {/* P68: 리드의 하위 세션(워커)을 워크트리가 달라도 한 덩어리로 */}
       {s.branch && s.branch.children >= 2 && <div className="mt-menu-row"><button className="mt-btn small" data-action="dock-workers" onClick={() => api.call('dock.workers', { lead: s.sessionId }).then((r) => { onClose(); toast(t('dockWorkers.done', { n: (r.workers || []).length })); }, (e) => toast(errText(e), 'error'))}>{t('dockWorkers.action')}</button><span className="dim">{t('dockWorkers.hint', { n: s.branch.children })}</span></div>}
@@ -602,7 +600,6 @@ function SessionNodeInner({ id, selected }) {
     else openDialog({ kind: 'close', ids: [id] });
   }, [killAsk, id]);
   const [menu, setMenu] = useState(false);
-  const [loopsOpen, setLoopsOpen] = useState(false);
   const [schedsOpen, setSchedsOpen] = useState(false); // P397
   const docked = useStore((st) => dockOf(id));
   // P23: 이 덩어리 안 세션끼리 연결이 있으면 가운데 점이 보인다(Docks.jsx DockLinks가 점끼리 선을 겹쳐 그린다)
@@ -656,7 +653,7 @@ function SessionNodeInner({ id, selected }) {
       {/* P23: 덩어리 안에서는 가장자리 손잡이 대신 가운데 점으로 잇는다(분할선과 겹치지 않게, 잇기 모드에서만 끈다) */}
       {docked && <Handle type="source" position={Position.Top} id="c" className="mt-handle h-c nodrag" title={t('dock.dotTitle')} />}
       {runsRing(tier, face) && <RunRing w={n.w} h={n.h} />}
-      {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onLoops={() => setLoopsOpen((o) => !o)} onScheds={() => setSchedsOpen((o) => !o)} />}
+      {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
       {!far && <GitLine s={s} />}
       {!far && <FollowLine s={s} />}
@@ -681,7 +678,6 @@ function SessionNodeInner({ id, selected }) {
         </div>}
         {killing && <KillConfirm s={s} onClose={() => setKilling(false)} />}
         {menu && <NodeMenu s={s} docked={!!docked} onClose={() => setMenu(false)} />}
-        {loopsOpen && <SessionLoopList s={s} onClose={() => setLoopsOpen(false)} />}
         {schedsOpen && <SessionScheduleList s={s} onClose={() => setSchedsOpen(false)} />}
       </div>
     </div>
