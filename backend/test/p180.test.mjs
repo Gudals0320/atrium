@@ -214,7 +214,7 @@ test('P180 done ok·failed: 시도와 일을 닫고, 위 세션에 판 알림 �
     assert.equal(t.result, 'ok'); assert.equal(t.done_text, '다 고쳤다'); assert.ok(t.ended_at); assert.equal(t.claimed_by, 'queue');
     const pd = toParent(b, lead);
     assert.equal(pd.length, 1, '위 세션에 한 번');
-    assert.ok(pd[0].text.startsWith('[Atrium] @w1가 일 ')); assert.match(pd[0].text, /: ok\n다 고쳤다$/);
+    assert.ok(pd[0].text.startsWith('[Atrium] @w1가 일 ')); assert.match(pd[0].text, /: ok\n다 고쳤다\n\n판이 10분 뒤 @w1를 닫는다\(.*atrium revive w1.*\)\.$/); // done-autoclose: 끝 한 줄
     assert.equal(isBoardNotice(pd[0].text), true, '위 세션 카드의 마지막 지시가 되지 않는다');
     assert.throws(() => U(b).done(w1, { result: 'ok', text: '또' }), (e) => e.code === 'no_unit', '닫은 뒤 다시 닫지 못한다');
     // failed

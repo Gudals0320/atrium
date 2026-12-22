@@ -30,7 +30,7 @@ async function board({ dir = tmp() } = {}) {
   if (!store.getWorkspace || !store.getWorkspace(ws.key)) try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p304test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
-    features: { settings: { get: () => ({ language: b.boardLang || 'en' }) } }, // 판 언어(설정 language)
+    features: { settings: { get: () => ({ language: b.boardLang || 'en', doneCloseAfterMin: 0 }) } }, // done-autoclose: 닫는다는 줄은 done-close 시험이 본다. 판 언어(설정 language)
     cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
