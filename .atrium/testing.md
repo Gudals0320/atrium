@@ -44,6 +44,7 @@
 - 동료 소식은 haiku 리드가 `--peer`로 동료를 띄워 상관없는 일을 시키고 `atrium deliveries`·`atrium news`로 본다. 할 일 정리는 `decision_tidy` 이벤트로 보고 단위 판은 끈다.
 - 공개 저장소를 받은 시험 폴더는 그 `.claude` 훅도 돈다. 문서 점검 시험은 git 아닌 시험 폴더에 `.atrium/docs.json`으로 작은 예산을 준다.
 - 예약 시험: `atrium schedule "<글>" --in 1m` 뒤 리포를 `atrium sleep`으로 재우고 `schedule_fired`·woke·confirmed를 본다. 늦음은 `ATRIUM_SCHEDULE_GRACE_MS`로 줄인다.
+- 할 일 카드 시험(`app/test/e2e/card-replies.mjs`)은 기다림을 `ATRIUM_ANSWER_GROUP_MS`·`ATRIUM_ANSWER_LIST_MS`·`ATRIUM_AUTO_CARD_DELAY_MS`로 줄인다.
 - 업데이트 시험은 가짜 릴리즈 서버(`ATRIUM_UPDATE_API`)와 시험 `ATRIUM_INSTALL_DIR`로 `atrium --dev update --yes`를 끝까지 돌린다. 느린 시작은 `ATRIUM_TEST_START_BLOCK_MS`로 흉내 낸다(`experiments/p400/`).
 - 레인 이음(P500)·깨우기(P501) 실시험은 git 없는 새 폴더에서 board-agent 리드(haiku, dontAsk)로 하고, 깨우기는 `ATRIUM_LANE_WAKE_MS`·`NUDGE_MS`·`TICK_MS`로 줄인다. 멈춤 길은 "도구 없이 확인만 답해"를 먼저 보낸 리드로 본다. 목표 판은 `p502-lane.mjs`.
 - 보고 합치기 실시험은 git 저장소가 있어야 해 신뢰 질문이 뜨니 신뢰 기록이 있는 경로를 다시 쓰거나 단위 시험(p510)으로 대신한다(P510). 사람 확인 요청(ready)은 리드의 `plan ready`와 plan.list·plan.op로 본다(P507).

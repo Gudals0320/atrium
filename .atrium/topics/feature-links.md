@@ -19,4 +19,4 @@
 
 - 코드: 관할 줄의 경로와 본문의 백틱 경로.
 - 단위: P441
-- 옛 작업 기록(대표): `.atrium/private/log/p441-delivery-dc.md`, `.atrium/private/log/p440-delivery-design.md`, `.atrium/private/log/p419-en-agent-cli.md`, `.atrium/private/log/p396-board-schedule.md`, `.atrium/private/log/p304-plan-backend.md`, `.atrium/private/log/p295-piggyback-answers.md`, `.atrium/private/log/p284-decision-cards.md`, `.atrium/private/log/p194-owner-reports.md`
+- 옛 작업 기록(대표): `.atrium/private/log/p441-delivery-dc.md`, `.atrium/private/log/p440-delivery-design.md`, `.atrium/private/log/p419-en-agent-cli.md`, `.atrium/private/log/p396-board-schedule.md`, `.atrium/private/log/p304-plan-backend.md`, `.atrium/private/log/p284-decision-cards.md`, `.atrium/private/log/p194-owner-reports.md`

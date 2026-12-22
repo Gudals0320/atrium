@@ -1003,6 +1003,18 @@
       "since": "2026-12-12",
       "scope": "대기열과 스티어링(OmO 긴 턴)",
       "from": "omo-steer-late"
+    },
+    {
+      "id": "P286·P295/답은 카드가 모두 끝나거나 다음 글에",
+      "old": [
+        ".atrium/private/log/p295-piggyback-answers.md:10",
+        ".atrium/private/log/p295-piggyback-answers.md:18"
+      ],
+      "now": "카드 답은 스스로 간다: 쉬는 세션에는 5초(답할 카드가 남아 있으면 30초) 모아 한 글로, 일하는 세션에는 다음 전달 앞이나 턴이 끝난 뒤. 자동 \"나중에\" 카드는 만들지 않는다.",
+      "nowPointer": ".atrium/BRIEF.md:50",
+      "since": "2026-12-22",
+      "scope": "할 일 카드의 답 보내기",
+      "from": "card-replies"
     }
   ]
 }
