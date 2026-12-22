@@ -29,7 +29,7 @@
     {
       "name": "phoneLineage",
       "date": "2026-11-15",
-      "pointer": ".atrium/BRIEF.md:61",
+      "pointer": ".atrium/BRIEF.md:62",
       "note": "P166 dev 8061199e: 휴대폰의 옛 목록을 세션 맵(캔버스)으로 바꿈"
     },
     {
@@ -39,7 +39,7 @@
         "guardBgCpuMin"
       ],
       "date": "2026-11-29",
-      "pointer": ".atrium/BRIEF.md:51",
+      "pointer": ".atrium/BRIEF.md:52",
       "note": "P392 dev 58f1531a: 세션 CPU 기준 설정 칸을 걷음(옛 저장 값은 무시)"
     },
     {
@@ -62,7 +62,7 @@
         "합의 단추"
       ],
       "date": "2026-12-01",
-      "pointer": ".atrium/BRIEF.md:51",
+      "pointer": ".atrium/BRIEF.md:52",
       "note": "P509 c292e248·P511 1c8db850: 레인 계약 덩이(하지 않는 것·지킬 것·가정·끝내는 때·합의)와 합의·약해진 계약 카드, 창의 계약 덩이·합의 단추를 걷음. 기준 줄과 plan ready는 남음"
     },
     {
@@ -81,7 +81,7 @@
         "검증 봇"
       ],
       "date": "2026-12-01",
-      "pointer": ".atrium/BRIEF.md:51",
+      "pointer": ".atrium/BRIEF.md:52",
       "note": "P510 2d6e44e8·P511: P506의 따로 둔 검증 봇과 설정 카드·꼬리표·checking 칩을 걷음. 검증은 merger의 merge.json review(P510)였고, 병합 봇을 걷은 뒤(2026-12-10) --review 착지"
     },
     {
@@ -114,7 +114,7 @@
         ".atrium/private/decisions.md:40-46"
       ],
       "now": "트레이 아이콘을 상주시켜 메뉴로 백엔드를 제어한다.",
-      "nowPointer": ".atrium/BRIEF.md:72",
+      "nowPointer": ".atrium/BRIEF.md:73",
       "since": "2026-11-01",
       "scope": "트레이",
       "from": "lab X2"
@@ -167,7 +167,7 @@
         ".atrium/private/decisions.md:560-565"
       ],
       "now": "그룹·한 줄 메모를 빼고 리포 단위 절전을 선택했다.",
-      "nowPointer": ".atrium/BRIEF.md:53",
+      "nowPointer": ".atrium/BRIEF.md:54",
       "since": "2026-11-02",
       "scope": "그룹",
       "from": "lab X2"
@@ -196,7 +196,7 @@
         ".atrium/private/decisions.md:587-607"
       ],
       "now": "세션을 누르면 바로 터미널을 연다.",
-      "nowPointer": ".atrium/BRIEF.md:87",
+      "nowPointer": ".atrium/BRIEF.md:90",
       "since": "2026-11-05",
       "scope": "브리핑",
       "from": "lab X2"
@@ -207,7 +207,7 @@
         ".atrium/private/decisions.md:669-673"
       ],
       "now": "일하는 상태는 주황, 내 차례는 노랑으로 표시한다.",
-      "nowPointer": ".atrium/BRIEF.md:64",
+      "nowPointer": ".atrium/BRIEF.md:65",
       "since": "2026-11-08",
       "scope": "강조색",
       "from": "lab X2"
@@ -218,7 +218,7 @@
         ".atrium/private/decisions.md:675-699"
       ],
       "now": "다른 하네스도 절전을 지원하고 보고 있는 상태에는 시간 한도를 둔다.",
-      "nowPointer": ".atrium/BRIEF.md:53",
+      "nowPointer": ".atrium/BRIEF.md:54",
       "since": "2026-11-17",
       "scope": "휴식 범위",
       "from": "lab X2"
@@ -229,7 +229,7 @@
         ".atrium/private/decisions.md:675-699"
       ],
       "now": "호출자를 범용화하고 덩어리 안 다리와 미션 맵 나무를 도입했다.",
-      "nowPointer": ".atrium/BRIEF.md:66",
+      "nowPointer": ".atrium/BRIEF.md:67",
       "since": "2026-11-02",
       "scope": "그룹 안 연결 표현",
       "from": "lab X2"
@@ -240,7 +240,7 @@
         ".atrium/private/decisions.md:701-705"
       ],
       "now": "앱 대화를 새 ID로 복사하고 워크트리는 리포 안 상자로 둔다.",
-      "nowPointer": ".atrium/BRIEF.md:55",
+      "nowPointer": ".atrium/BRIEF.md:56",
       "since": "2026-11-02",
       "scope": "워크트리 표시",
       "from": "lab X2"
@@ -273,7 +273,7 @@
         ".atrium/private/decisions.md:755-759"
       ],
       "now": "패스키는 선택 사항이며 기본으로 끈다.",
-      "nowPointer": ".atrium/BRIEF.md:73",
+      "nowPointer": ".atrium/BRIEF.md:74",
       "since": "2026-11-05",
       "scope": "기기 인증",
       "from": "lab X2"
@@ -347,7 +347,7 @@
         ".atrium/private/decisions.md:833-835"
       ],
       "now": "dev 정리는 정식 버전 사이 구간을 기준으로 좁혔다.",
-      "nowPointer": ".atrium/BRIEF.md:76",
+      "nowPointer": ".atrium/BRIEF.md:78",
       "since": "2026-11-07",
       "scope": "릴리즈 정리",
       "from": "lab X2"
@@ -413,7 +413,7 @@
         ".atrium/private/decisions.md:905-909"
       ],
       "now": "진행 중 표시는 앱 설정에 따라 테두리를 도는 빛으로 한다.",
-      "nowPointer": ".atrium/BRIEF.md:65",
+      "nowPointer": ".atrium/BRIEF.md:66",
       "since": "2026-11-09",
       "scope": "동작 표시",
       "from": "lab X2"
@@ -424,7 +424,7 @@
         ".atrium/private/decisions.md:910-914"
       ],
       "now": "진행 중 표시는 앱 설정에 따라 테두리를 도는 빛으로 한다.",
-      "nowPointer": ".atrium/BRIEF.md:65",
+      "nowPointer": ".atrium/BRIEF.md:66",
       "since": "2026-11-09",
       "scope": "동작 표시",
       "from": "lab X2"
@@ -435,7 +435,7 @@
         ".atrium/private/decisions.md:925-929"
       ],
       "now": "다른 하네스도 절전을 지원하고 보고 있는 상태에는 시간 한도를 둔다.",
-      "nowPointer": ".atrium/BRIEF.md:53",
+      "nowPointer": ".atrium/BRIEF.md:54",
       "since": "2026-11-17",
       "scope": "휴식 범위",
       "from": "lab X2"
@@ -488,7 +488,7 @@
         ".atrium/private/decisions.md:998-1000"
       ],
       "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/BRIEF.md:63",
+      "nowPointer": ".atrium/BRIEF.md:64",
       "since": "2026-11-15",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
@@ -499,7 +499,7 @@
         ".atrium/private/decisions.md:1007-1009"
       ],
       "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/BRIEF.md:63",
+      "nowPointer": ".atrium/BRIEF.md:64",
       "since": "2026-11-15",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
@@ -554,7 +554,7 @@
         ".atrium/private/decisions.md:1063-1073"
       ],
       "now": "전용 음성 봇 대신 명령 입력줄의 받아쓰기를 채택했다.",
-      "nowPointer": ".atrium/BRIEF.md:67",
+      "nowPointer": ".atrium/BRIEF.md:68",
       "since": "2026-11-15",
       "scope": "음성 입력",
       "from": "lab X2"
@@ -630,7 +630,7 @@
         ".atrium/private/log/p357-todo-push.md"
       ],
       "now": "터미널에 친 글로 닫는 결정·확인 카드는 에이전트에게 알리지 않고 조용히 닫는다.",
-      "nowPointer": ".atrium/BRIEF.md:49",
+      "nowPointer": ".atrium/BRIEF.md:50",
       "since": "2026-11-26",
       "scope": "할 일 카드 터미널 닫기 알림",
       "from": "P373"
@@ -642,7 +642,7 @@
         "app/src/renderer/lib/mission-lineage.js FOLD"
       ],
       "now": "PC 세션 맵은 접거나 숨기지 않는다. 길어지면 화면 비에 맞춘 여러 열 2D 판이다(깊이 접기·얇은 줄은 휴대폰 맵에만).",
-      "nowPointer": ".atrium/BRIEF.md:63",
+      "nowPointer": ".atrium/BRIEF.md:64",
       "since": "2026-11-26",
       "scope": "세션 맵 깊이 접기",
       "from": "P374"
@@ -654,7 +654,7 @@
         ".atrium/private/log/p374-map-length.md"
       ],
       "now": "세션 맵 휠은 확대·축소, 오래 쉰 하위는 얇은 줄, 열 배열은 기기에 고정하고 새 워크스페이스 때만 고친다.",
-      "nowPointer": ".atrium/BRIEF.md:63",
+      "nowPointer": ".atrium/BRIEF.md:64",
       "since": "2026-11-26",
       "scope": "세션 맵 휠·얇은 줄·배열",
       "from": "P376"
@@ -742,7 +742,7 @@
         "experiments/p341/p341-record.md:34"
       ],
       "now": "세션 CPU로는 배지·카드·경보를 내지 않는다. 세션 메모리 폭주만 배지와 할 일 카드로 알리고, PC 전체 CPU가 1분 넘게 100%(≥99%, 표본 3개)이면 CPU를 가장 많이 쓰는 프로세스·우선순위를 담은 판 카드(세션 ID @pc) 한 장을 띄운다. 풀리면 닫고 30분 안에 되풀이하지 않는다. 설정 guardCpuPct·guardCpuMin·guardBgCpuMin은 없다.",
-      "nowPointer": ".atrium/BRIEF.md:51",
+      "nowPointer": ".atrium/BRIEF.md:52",
       "since": "2026-11-29",
       "scope": "자원(CPU 알림)",
       "from": "P392"
@@ -765,7 +765,7 @@
         "experiments/p395/p395-record.md:67"
       ],
       "now": "Claude Code 세션 안 예약은 다음 차례가 문턱(10분, SCHED_NEAR_MS) 안일 때만 잠재우지 않는다. 멀면 판 예약으로 옮겨 싣고 잠재워 그 시각에 깨운다(cc-carry.mjs, SCHED_CARRY 켬).",
-      "nowPointer": ".atrium/BRIEF.md:52",
+      "nowPointer": ".atrium/BRIEF.md:53",
       "since": "2026-11-29",
       "scope": "잠재우기(세션 안 예약)",
       "from": "P398"
@@ -787,7 +787,7 @@
         "experiments/p506/p506-record.md:1"
       ],
       "now": "검증 문턱은 착지 하나다: 위험한 일을 --review로 맡겨 부모가 지시와 견주고 atrium land <워커>로 착지한다.",
-      "nowPointer": ".atrium/BRIEF.md:51",
+      "nowPointer": ".atrium/BRIEF.md:52",
       "since": "2026-12-09",
       "scope": "검증(착지 문턱)",
       "from": "k16"
@@ -809,7 +809,7 @@
         "experiments/arch-rewrite/ARCH.base.md:231"
       ],
       "now": "판 언어 하나가 창·에이전트 글·CLI·봇 글을 정하고 세션은 띄울 때의 언어로 받는다. 판 알림 머리는 언어와 상관없이 [Atrium](옛 머리도 받음). 한국어 판은 지금 글 그대로.",
-      "nowPointer": ".atrium/BRIEF.md:64",
+      "nowPointer": ".atrium/BRIEF.md:65",
       "since": "2026-12-01",
       "scope": "화면 언어(에이전트 글·CLI)",
       "from": "P416"
@@ -832,7 +832,7 @@
         ".atrium/private/log/p444-key-vault.md:23"
       ],
       "now": "SDK 키는 판 키 보관함의 ANTHROPIC_API_KEY(<data>/keys/ANTHROPIC_API_KEY.bin, 설정 › 키 또는 SDK 런처 곁 칸)다. 옛 auth-relay/key.bin은 뜰 때 한 번 옮기고 남긴다.",
-      "nowPointer": ".atrium/BRIEF.md:70",
+      "nowPointer": ".atrium/BRIEF.md:71",
       "since": "2026-12-03",
       "scope": "API 키 과금(SDK 키 자리)",
       "from": "P444"
@@ -868,7 +868,7 @@
         "experiments/p451/p451-record.md"
       ],
       "now": "원격 기계 AGY 값도 펼침에 보이는 창(Gemini 5시간·주간)만 보고 기계·창·리셋마다 한 번 90% 알림을 보낸다(제목에 기계 이름). 알약·이 PC 알림 값에는 섞지 않는다.",
-      "nowPointer": ".atrium/BRIEF.md:68",
+      "nowPointer": ".atrium/BRIEF.md:69",
       "since": "2026-12-06",
       "scope": "구독 사용량(원격 알림)",
       "from": "P452"
@@ -879,7 +879,7 @@
         ".atrium/private/decisions.md:846-850"
       ],
       "now": "정본 문서와 설정(.atrium/)은 공개 저장소 git에 코드와 함께 커밋하고, 공개할 수 없는 옛 기록은 git 밖 .atrium/private/에 둔다. 옛 비공개 문서 저장소(docs/) 방식을 대체한다.",
-      "nowPointer": ".atrium/BRIEF.md:77",
+      "nowPointer": ".atrium/BRIEF.md:79",
       "since": "2026-12-06",
       "scope": "개발 문서",
       "from": "k5"
@@ -892,7 +892,7 @@
         }
       ],
       "now": "에이전트는 먼저 관할 주제 정본(.atrium/topics/, atrium know --for)을 읽고 없는 세부만 atrium know로 전문 검색한다. 찾기에서 정본이 기록 파편보다 앞선다.",
-      "nowPointer": ".atrium/BRIEF.md:48",
+      "nowPointer": ".atrium/BRIEF.md:49",
       "since": "2026-12-06",
       "scope": "작업 지식 찾기",
       "from": "k2·k3"
@@ -905,7 +905,7 @@
         }
       ],
       "now": "판은 배정할 때 지식 본문이나 검색 발췌를 붙이지 않고, 지시의 경로를 관할 표(route)에 태운 관할 정본 경로 한 줄만 일 머리에 둔다.",
-      "nowPointer": ".atrium/BRIEF.md:48",
+      "nowPointer": ".atrium/BRIEF.md:49",
       "since": "2026-12-09",
       "scope": "작업 지식 찾기",
       "from": "#22 M22"
@@ -916,7 +916,7 @@
         ".atrium/private/log/p267-merger-feature-board.md:12"
       ],
       "now": "브랜치 하위가 스스로 착지한다(커밋, git merge <대상>, 시험, atrium land, atrium done ok). 병합 봇(merger)은 2026-12-10에 걷었다.",
-      "nowPointer": ".atrium/BRIEF.md:46",
+      "nowPointer": ".atrium/BRIEF.md:47",
       "since": "2026-12-09",
       "scope": "합치기(워커 착지)",
       "from": "k16"
@@ -928,7 +928,7 @@
         ".atrium/private/decisions.md:1104"
       ],
       "now": "음성 입력은 판 PC의 로컬 전사 엔진(Cohere Transcribe 2)이 받아 적는다. 바깥 전사 서비스와 키는 없다.",
-      "nowPointer": ".atrium/BRIEF.md:67",
+      "nowPointer": ".atrium/BRIEF.md:68",
       "since": "2026-12-09",
       "scope": "음성 입력",
       "from": "voice-local"
@@ -939,7 +939,7 @@
         ".atrium/private/decisions.md:1104"
       ],
       "now": "설정 › 음성의 다듬기를 켜면(기본 끔) Claude Haiku가 확정 글의 이름·명령 표기만 고친다.",
-      "nowPointer": ".atrium/BRIEF.md:67",
+      "nowPointer": ".atrium/BRIEF.md:68",
       "since": "2026-12-09",
       "scope": "음성 입력",
       "from": "voice-fix"
@@ -950,7 +950,7 @@
         ".atrium/records/k16-self-land-u934a2b/k16-report.md:31"
       ],
       "now": "병합 봇(merger)은 걷었다. 합치기 길은 워커 착지(atrium land) 하나다.",
-      "nowPointer": ".atrium/BRIEF.md:46",
+      "nowPointer": ".atrium/BRIEF.md:47",
       "since": "2026-12-10",
       "scope": "합치기(워커 착지)",
       "from": "land-only"

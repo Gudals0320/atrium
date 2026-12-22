@@ -17,7 +17,7 @@
 | `settings.get`, `settings.set { key, value }` | `settings.mjs` 표의 키 전부(`tray`, `archiveDays`, `autoOpenRepos` 등) |
 | `recall.list { workspace? }`, `recall.closed`, `recall.reopen { session, model?, permissionMode?, effort? }`, `recall.dismiss { session }` | 보관되지 않은 닫힌 세션과 판 밖 대화, `archived`, 다시 열기(`bound`), 보관(`dismiss`) |
 | `session.revive { session }`, `session.fork { session, launcher?, name?, model?, effort?, near? }`, `session.forkInfo { session }` | 되살리기·갈라 열기(J2, `revive.mjs`). forkInfo는 키 유무·대화 크기만 |
-| `know.query { workspace, q, k?, kind?, before? }`, `know.open`, `know.unit`, `know.build`, `know.usage` | K12 → `{ out, total, pointers, result }`. 하위는 `/branch/know { action, …, self? }`(판이 부른 세션의 단위를 찾아 자기 것을 뺀다), 사람 CLI는 `atrium know … --ws` |
+| `know.query { workspace, q, k?, kind?, before? }`, `know.open`, `know.unit`, `know.route`, `know.build`, `know.usage` | K12 → `{ out, total, pointers, result }`(`know.usage`는 `{ out, total, usage }`). 하위는 `/branch/know { action, …, self? }`(판이 부른 세션의 단위를 찾아 자기 것을 뺀다), 사람 CLI는 `atrium know … --ws` |
 | `convo.list { workspace?, refresh? }`, `convo.open { convo, … }`, `convo.binding { convo }`, `convo.scan`, `convo.discover` | 판 밖 대화·열기·묶임·다시 찾기·리포 찾기 |
 | `archive.add { convo \| session \| items }`, `archive.restore { … }`, `archive.old { workspace, days?, confirm? }`, `archive.list { workspace? }` | 보관(`open_session`)·복원·오래된 것 보관(`needsConfirm`)·목록 |
 | `convo.nodes`, `convo.move { convo, x, y }`, `convo.subagents { convo }`, `convo.classify`, `missed.list`, `missed.delete { all \| folder \| convos, confirm }` | 대화 노드·하위 에이전트·분류·missed 삭제(`needsConfirm`). `board.get`에 `convoNodes`, `convoEdges` |
