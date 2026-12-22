@@ -473,8 +473,12 @@ async function newsVerb(cmd) {
 // 판에 착지 계획(브랜치·대상·대상을 쥔 체크아웃·push)을 묻고, git 일(land-git.mjs)은 이 셸에서 하고, 된 것을 판에 알린다(판이 git으로 확인해 기록)
 const tl = makeT(LAND_TEXTS, 'land');
 const TL = (key, vars) => tl(LANG, key, vars);
-function landFailText(r) {
+// name·x: 부모가 <워커>를 착지할 때(계획). 끝이 바뀜·대상이 앞서 감의 다음 할 일이 워커 스스로 착지할 때와 다르다
+function landFailText(r, name = null, x = {}) {
   const files = (r.files || []).slice(0, 8).join(', ');
+  const h = (s) => String(s || '').slice(0, 9);
+  if (r.code === 'tip_changed') { const s = r.since || {}; return TL(x.remote ? 'fail.tip_changed_remote' : 'fail.tip_changed', { name, branch: r.branch, worktree: x.worktree, expect: h(r.expect), tip: h(r.tip), n: s.n, commits: (s.commits || []).map((c) => c.hash + ' ' + c.subject), more: Math.max(0, (s.n || 0) - (s.commits || []).length), rewritten: s.rewritten }); }
+  if (r.code === 'behind' && name) return TL(x.remote ? 'fail.behind_remote' : 'fail.behind_review', { target: r.target, name, worktree: x.worktree });
   if (['dirty', 'behind', 'holder_dirty', 'holder_moved', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
   return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
 }
@@ -486,11 +490,12 @@ async function landVerb() {
   checkBoard(p);
   if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
   const x = p.result;
-  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push });
-  if (!r.ok) { if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: landFailText(r) }, ...r }, null, 2)); process.exit(1); } fail(landFailText(r), 1); }
+  const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push, ...(name ? { expect: x.tip || null, ownMerges: !!x.remote } : {}) });
+  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r }, null, 2)); process.exit(1); } fail(why, 1); }
   const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
   if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
   say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));
+  if (r.since) say(TL('mergedSince', { target: r.target, n: r.since.merged, expect: String(x.tip).slice(0, 9) }));
   if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));
   if (r.pushError) say(TL('pushFailCli', { err: r.pushError }));
   if (d.error) failWith('no.land', d.error);
