@@ -14,7 +14,7 @@ import { transcriptPathFor } from '../src/launch.mjs';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p105-'));
 const MIN = 60000;
 const ID = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-00000000a105`;
-const R = (name, x = {}) => ({ name, kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, bg: false, blocked: null, childBusy: false, parentBusy: false, viewed: false, draft: false, idleSince: 0, ...x });
+const R = (name, x = {}) => ({ name, kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, bg: false, blocked: null, childBusy: false, parentBusy: false, viewed: false, draft: false, idleSince: 0, ...x });
 
 // 실험에서 본 명령줄(경로는 일반화)
 const BASH = { pid: 501, ppid: 9002, name: 'bash.exe', cmd: '"C:\\Program Files\\Git\\bin\\bash.exe" -c "source /c/home/.claude/shell-snapshots/snapshot-bash-1-abc.sh 2>/dev/null || true && ping -n 900 localhost"' };
@@ -92,7 +92,7 @@ function fakeBoard({ exitScreen = null, kids = [], panes = [], panesFail = false
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 600 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0, language: 'ko' }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
+    features: { settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0, language: 'ko' }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: (s, o) => calls.push(['broadcast', s.name, deriveState(s.rt).state, o && o.cause]),

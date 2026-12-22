@@ -61,7 +61,6 @@ export const SETTINGS = {
   perfTrace: { type: 'boolean', default: false, label: L('perfTrace') },
   // P447: 원격 기계(개발자 기능, 사람 결정 기본 끔). 켜면 설정 › 원격 기계와 새 세션 창의 기계 칸이 보이고 판이 등록된 기계에 ssh 통로를 연다(remote/manager.mjs)
   remoteMachines: { type: 'boolean', default: false, label: L('remoteMachines') },
-  // P152: 미션 맵 모양(숨은 설정, 창의 설정 화면에 줄이 없다). territories = 영토 지도(기본, 무한 캔버스), classic = P149까지의 열 지도(되돌릴 길)
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
   usageAlerts: { type: 'boolean', default: true, label: L('usageAlerts') },
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)
@@ -75,7 +74,7 @@ export const SETTINGS = {
   // 다듬기의 맞는 이름(voice-fix.mjs parseNames): 맞는 표기만 한 줄에 하나 또는 쉼표로. 틀린 표기 목록이 아니다. 다듬기 문맥 맨 앞에 든다.
   //   나가는 글의 내용만 바꾸고 글을 밖으로 내보내는 스위치(voiceFix)는 아니라 휴대폰·웹도 바꿀 수 있다. 줄바꿈 말고는 제어 글자와 꺾쇠를 받지 않는다
   voiceTerms: { type: 'string', default: '', max: 600, pattern: /^[^\x00-\x09\x0b-\x1f\x7f<>]*$/, hint: H('voiceTerms'), label: L('voiceTerms') },
-  // P347: Hermes 사용량(usageHermes)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
+  // P347: Hermes 사용량(usageHermes)과 옛 열 지도로 되돌리는 숨은 설정(missionStyle)은 걷었다. 판 기록에 남은 옛 값은 get()이 읽지 않는다(SETTINGS에 없는 키)
   // P286: 자동 결정 카드. 사람과 직접 일하는 세션이 atrium ask 없이 사람에게 묻는 글로 턴을 끝내면 판이 그 질문으로 "자동" 결정 카드를 만든다(decisions.mjs)
   autoDecisions: { type: 'boolean', default: true, label: L('autoDecisions') },
   // P306: 사람이 목표 레인을 바꾸면(체크·focus·측정값 등) 그 레인의 관리자에게 알리는 때(plan-notify.mjs). 마일스톤이 모두 체크되면 next여도 곧바로 한 번
@@ -92,7 +91,6 @@ export const SETTINGS = {
   todoTidyPerHour: { type: 'number', default: 30, min: 0, max: 600, label: L('todoTidyPerHour') },
   // P338: 봇이 쓰는 런처(설정 › 런처의 ID). 비면 옛 키(종류·모델·노력)를 그대로 쓴다. 고르면 하네스·모델·노력이 런처를 따르고, 봇의 모델·노력 키가 비어 있지 않으면 그 값이 덮어쓴다(resolveBotSettings)
   todoTidyLauncher: { type: 'string', default: '', max: 40, pattern: /^[A-Za-z0-9_-]{0,40}$/, hint: H('todoTidyLauncher'), label: L('todoTidyLauncher') },
-  missionStyle: { type: 'choice', default: 'territories', options: ['territories', 'classic'], label: L('missionStyle') },
   // 2026-12-10: 병합 봇(merger) 칸(mergerMode·mergerKind·mergerModel·mergerEffort·mergerLauncher·mergerPermission)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)
   // P341: 자원 감시(resource-guard.mjs). 판이 띄운 세션의 우선순위 낮추기(자동, 되돌릴 수 있음)와 폭주 감지(배지·할 일 카드)와 그 기준값.
   //   P392: CPU 기준 칸(guardCpuPct·guardCpuMin·guardBgCpuMin)은 걷었다. 판 기록에 남은 옛 값은 get()이 보이지 않는다(정의에 있는 키만)

@@ -35,7 +35,7 @@ function board({ fails = 0, how = 'early', code = 1, exitText = null, retryMs = 
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: (...a) => log.push(a.join(' ')), startedAt,
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30 }) } },
+    features: { settings: { get: () => ({ sleepAfterMin: 30 }) } },
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: (s, o) => calls.push(['broadcast', s.name, s.waking ? { ...s.waking } : null, o && o.cause]),

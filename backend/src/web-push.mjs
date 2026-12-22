@@ -214,7 +214,7 @@ const prefsOf = (r) => ({ kinds: { ...DEFAULT_PREFS.kinds, ...((r && r.kinds) ||
 export class Pusher {
   // note(event, fields): 연결 기록(push.on, push.off, push.fail). watching(deviceId): 그 기기가 판 화면을 보고 있는가. pcActive(): PC에서 최근에 입력했는가
   // enabled(): 원격 접속 허용. wsName(key): 프로젝트 이름. transport(endpoint, opts): 시험이 바꾼다. onChange(): PC 창의 기기 목록을 다시 보낸다
-  // P92: tree(): 판의 세션 [{ sessionId, parentSessionId, name, kind, state, workspaceKey, delivering, loops, bg }](사이클 판단). 없으면 받은 세션 하나만 본다
+  // P92: tree(): 판의 세션 [{ sessionId, parentSessionId, name, kind, state, workspaceKey, delivering, bg }](사이클 판단). 없으면 받은 세션 하나만 본다
   //   settleMs: 쉬고 그대로여야 하는 시간, bgCapMs: 뒤 일만 남았을 때 기다리는 끝. timers: false면 사이클 시계를 돌리지 않는다(시험은 tickCycles를 부른다)
   constructor({ store, keyFile, subject, now = Date.now, log = () => {}, note = () => {}, watching = () => false, pcActive = () => false, enabled = () => true, wsName = () => null, transport = httpsPost, testOrigins = [], ca = null, batchMs = BATCH_MS, cooldownMs = COOLDOWN_MS, onChange = () => {}, tree = null, settleMs = SETTLE_MS, bgCapMs = BG_CAP_MS, timers = true }) {
     Object.assign(this, { store, keyFile, subject, now, log, note, watching, pcActive, enabled, wsName, transport, testOrigins, ca, batchMs, cooldownMs, onChange, tree, settleMs, bgCapMs, timers });
@@ -317,7 +317,7 @@ export class Pusher {
     try { nodes = this.tree ? this.tree() || [] : [...this.seen.values()]; } catch (e) { this.log(`push tree error: ${e.message}`); }
     if (sum) {
       const i = nodes.findIndex((n) => n.sessionId === sum.sessionId);
-      const base = i >= 0 ? nodes[i] : { parentSessionId: (sum.branch && sum.branch.workParentSessionId !== undefined ? sum.branch.workParentSessionId : sum.parentSessionId) || null, /* P159: 일 부모 */ delivering: sum.delivering || 0, loops: sum.loops || 0, bg: null };
+      const base = i >= 0 ? nodes[i] : { parentSessionId: (sum.branch && sum.branch.workParentSessionId !== undefined ? sum.branch.workParentSessionId : sum.parentSessionId) || null, /* P159: 일 부모 */ delivering: sum.delivering || 0, bg: null };
       const mine = { ...base, sessionId: sum.sessionId, name: sum.name, kind: sum.kind, state: sum.state, workspaceKey: sum.workspaceKey };
       nodes = i >= 0 ? nodes.map((n, j) => (j === i ? mine : n)) : [...nodes, mine];
       if (!this.tree) { this.seen.delete(sum.sessionId); this.seen.set(sum.sessionId, mine); if (this.seen.size > 500) this.seen.delete(this.seen.keys().next().value); } // tree가 없으면(시험) 받은 요약을 모아 둔다
@@ -382,7 +382,7 @@ export class Pusher {
     this.cycleTimer = setInterval(() => { try { this.tickCycles(); } catch (e) { this.log(`push cycle error: ${e.message}`); } }, 1000);
     this.cycleTimer.unref?.();
   }
-  // 시계가 다 된 사이클을 판단한다. 끝났으면 done을 넣고, 전달·루프·뒤 일이 남았으면 settleMs 뒤에 다시 본다.
+  // 시계가 다 된 사이클을 판단한다. 끝났으면 done을 넣고, 전달·뒤 일이 남았으면 settleMs 뒤에 다시 본다.
   // 뒤 일만 남은 채 bgCapMs 동안 나무가 그대로면 끝난 것으로 본다(뒤에 서버를 띄워 둔 경우)
   tickCycles(t = this.now()) {
     const due = [...this.cycles].filter(([, c]) => c.dueAt != null && c.dueAt <= t);

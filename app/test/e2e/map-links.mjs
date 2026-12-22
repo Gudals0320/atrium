@@ -118,7 +118,6 @@ async function setup() {
 }
 
 async function pc() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   call('settings.set', { key: 'language', value: 'ko' });
   const undo = useDist(process.env.MAPLINKS_DIST);
   const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, ...AWAKE] });

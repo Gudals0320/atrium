@@ -2,7 +2,7 @@
 // - 잠재우기: 리포 하나에 sleepAfterMin(분, 0이면 끔) 동안 아무 일이 없으면 그 리포의 잠재울 수 있는 세션(판이 띄운 Claude Code)을 모두 잠재운다.
 //   세션 하나는 claude를 /exit로 끝내고 그 터미널 패널(작업 공간)까지 닫는다(셸과 MCP 서버도 끝난다). 세션은 판에 남는 상태 sleeping이다
 //   (노드, 자리, 덩어리, 연결, 부모·자식, 메모, 이름 그대로). 세션 하나만 잠드는 규칙은 없다(P24에서 뺌). 셸과 다른 종류는 그대로 둔다.
-// - "아무 일"(sessionActivity): 그 리포의 어떤 세션이든 일하는 중·내 차례·신뢰 대기·시작 중, 전달 대기, 돌아가는 루프, 보내지 않은 초안,
+// - "아무 일"(sessionActivity): 그 리포의 어떤 세션이든 일하는 중·내 차례·신뢰 대기·시작 중, 전달 대기, 보내지 않은 초안,
 //   화면에서 보는 노드(초점, 가까이 얼굴), 다른 리포에서 일하는 하위 세션이 있는 부모(그리고 P21처럼 일하는 부모의 하위 세션).
 //   P159: 부모·하위는 일 관계(일 부모)로 센다. 동료·독립은 서로를 깨어 있게 하지 않는다.
 //   사람이 손댄 때(보기·입력·보내기)는 쉬기 시작한 때(idleSince)로 센다. 마지막 일이 끝난 뒤 정한 시간이 지나야 잠재운다(일이 보인 때를 tick마다 기억한다).
@@ -75,8 +75,8 @@ export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
 // P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
 // P455: remote_unknown — 원격 세션의 뒤 일을 잴 수 없다(ssh ps 실패), machine_offline — 원격 기계에 닿지 않는다(끊김·스위치 꺼짐). 둘 다 일이 아니라 대상에서만 빠진다(이 PC 세션의 잠재우기를 막지 않는다)
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
-const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'loop', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
+const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
 // P105: 세션에 도는 Claude Code 뒤 일(뒤 셸·뒤 하위 에이전트)이 있는가. 순수 함수. → { n, via: 'process'|'hook' } | null
@@ -238,7 +238,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
 }
 
 // 세션 하나가 그 리포를 깨워 두는 일(없으면 null). 순수 함수.
-// x: { kind, state, waking, draft, delivering, loops, bg, sched, childBusy, parentBusy, viewed }
+// x: { kind, state, waking, draft, delivering, bg, sched, childBusy, parentBusy, viewed }
 // mode: auto(저절로), bulk(쉬는 리포 모두), hand(사람이 이 리포를 잠재움. 메뉴를 누르면 늘 보고 있으므로 보는 노드는 보지 않는다)
 export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.offline) return null; // P455: 닿지 않는 원격 기계의 세션(낡은 상태)은 리포를 깨워 두지 않는다(스위치를 꺼도 이 PC 잠재우기는 그대로)
@@ -247,7 +247,6 @@ export function sessionActivity(x, { mode = 'auto' } = {}) {
   if (x.state === 'waiting' || x.state === 'trust_wait') return 'needs_you';
   if (x.draft && x.kind !== 'shell') return 'draft'; // 손으로 잠재울 때도: /exit가 초안 뒤에 붙어 제출된다. P170: 하네스는 Ctrl+C가 초안을 지운다
   if (x.delivering) return 'delivering';
-  if (x.loops) return 'loop';
   if (x.inner) return 'inner_work'; // P296: 안의 에이전트가 화면 없이 돈다(잠재우면 함께 끝난다)
   if (x.bg) return 'background'; // P105: 뒤 셸·뒤 하위 에이전트. 손으로 잠재울 때도(잠재우면 claude와 함께 끝난다)
   if (x.sched && !(mode === 'hand' && x.schedCarry)) return 'scheduled'; // P395: 세션 안 예약. P398: Claude Code는 다음 차례가 문턱 안일 때만(멀면 옮겨 싣고 잠재운다), 손으로 잠재울 때는 옮겨 싣는다(D3). AGY 예약은 옮길 수 없어 늘 막는다
@@ -478,7 +477,7 @@ export class Sleeper {
       machine: mach || null, offline, remoteUnknown: !!mach && !offline && !s.rt.sleep && !!rs && !rs.ok, // P455
       name: s.name, kind, hooked: b.hooked(s), harness, convKnown: kind === 'claude' ? b.hooked(s) && convoOf(s, b.cfg.claudeProjects).exists : harness && !!harnessConvId(s),
       state: deriveState(s.rt).state, sleeping: !!s.rt.sleep, waking: this.wakes.has(s.sessionId), closing: b.killing.has(s.sessionId) || this.going.has(s.sessionId),
-      draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0, loops: b.features ? b.features.loops.activeCount(s.sessionId) : 0,
+      draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0,
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
       sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면). P398: Claude Code는 문턱 안만

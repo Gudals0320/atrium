@@ -54,7 +54,6 @@ async function setupBoard() {
   fs.writeFileSync(path.join(DIR, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { allow: ['Bash(sleep:*)', 'Bash(sleep *)', 'Bash(ping:*)', 'Bash(ping *)'] } }, null, 2));
   log(atrium('backend', 'start').trim().slice(0, 300));
   call('settings.set', { key: 'sleepAfterMin', value: 0 }); call('settings.set', { key: 'sessionSleepAfterMin', value: 0 }); // 시험 중 잠재우지 않는다
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   if (!mine()) log(atrium('--json', 'spawn', DIR, '--kind', 'claude', '--model', 'haiku', '--name', NAME_S).slice(0, 200));
   for (let i = 0; i < 60; i++) { const s = mine(); if (s && s.state === 'ready') break; if (s && s.state === 'trust_wait') { fs.writeFileSync(path.join(DEV, 'p164-need-trust.txt'), `${DIR} 신뢰 질문(개발용 판 ${BOARD})\n`); check('신뢰 질문이 떠서 기다린다', false, s.state); return; } await sleep(2000); }
   const s = mine();

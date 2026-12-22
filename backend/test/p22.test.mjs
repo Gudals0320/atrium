@@ -29,7 +29,7 @@ async function oldBoard() {
   db.prepare("INSERT INTO notes (session_id, group_id, text, created_at) VALUES ('s-a', NULL, '떠나며 한 줄', 1)").run();
   db.close();
   const st = new Store(file);
-  const loop = (id, kind, target) => st.insertLoop({ loopId: id, target: { kind, id: target }, prompt: 'x', trigger: { type: 'idle' }, stop: {}, status: 'active', nextAt: null, per: {}, history: [], createdAt: 1 });
+  const loop = (id, kind, target) => st.db.prepare("INSERT INTO loops (loop_id, target_kind, target_id, prompt, trig, stop, status, next_at, per, history, created_at, updated_at) VALUES (?, ?, ?, 'x', '{\"type\":\"idle\"}', '{}', 'active', NULL, '{}', '[]', 1, 1)").run(id, kind, target);
   loop('r-g', 'group', 'g1'); loop('r-s', 'session', 's-c');
   return { st, file };
 }
@@ -86,8 +86,7 @@ test('P22: 전달 대기열에는 그룹 상한(batch_limit)이 없다', async (
 test('P22: 미션 맵은 두 열(사람과 지시하는 세션, 세션)이고 그룹 노드와 소속 선이 없다', () => {
   const sessions = [{ sessionId: 'A', name: 'lead', state: 'ready', groupId: 'G' }, { sessionId: 'B', name: 'w', state: 'working' }];
   const links = [{ linkId: 'l', from: 'A', to: 'B', role: '워커', count: 0 }];
-  const loops = [{ loopId: 'r', target: { kind: 'group', id: 'G' }, prompt: 'x', status: 'active' }];
-  const m = missionGraph({ sessions, links, thread: [], loops });
+  const m = missionGraph({ sessions, links, thread: [] });
   assert.deepEqual(m.nodes.map((n) => [n.id, n.column]), [['human', 0], ['s:A', 0], ['s:B', 1]]);
-  assert.deepEqual(m.edges.map((e) => e.kind), ['role'], '옛 그룹 대상 루프는 긋지 않는다');
+  assert.deepEqual(m.edges.map((e) => e.kind), ['role']);
 });

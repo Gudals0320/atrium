@@ -12,14 +12,14 @@ import { transcriptPathFor } from '../src/launch.mjs';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p24-'));
 const MIN = 60000;
 const ID = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-00000000a024`;
-const R = (name, x = {}) => ({ name, kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, childBusy: false, parentBusy: false, viewed: false, draft: false, idleSince: 0, ...x });
+const R = (name, x = {}) => ({ name, kind: 'claude', hooked: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, childBusy: false, parentBusy: false, viewed: false, draft: false, idleSince: 0, ...x });
 
 test('P24 판정: 리포의 어떤 세션이든 일이 있으면 리포 전체를 잠재우지 않는다', () => {
   const now = 100 * MIN, o = { now, afterMs: 30 * MIN };
   const idle = (n) => R(n, { idleSince: now - 40 * MIN });
   assert.deepEqual(repoSleepPlan([idle('a1'), idle('a2')], o), { why: null, who: null, targets: ['a1', 'a2'], since: now - 40 * MIN });
   for (const [x, why] of [[{ state: 'working' }, 'working'], [{ state: 'waiting' }, 'needs_you'], [{ state: 'trust_wait' }, 'needs_you'], [{ state: 'starting' }, 'working'],
-    [{ viewed: true }, 'viewing'], [{ draft: true }, 'draft'], [{ delivering: 1 }, 'delivering'], [{ loops: 1 }, 'loop'], [{ childBusy: true }, 'child_busy']]) {
+    [{ viewed: true }, 'viewing'], [{ draft: true }, 'draft'], [{ delivering: 1 }, 'delivering'], [{ childBusy: true }, 'child_busy']]) {
     const p = repoSleepPlan([idle('a1'), R('a2', { idleSince: now - 40 * MIN, ...x })], o);
     assert.equal(p.why, why, JSON.stringify(x)); assert.equal(p.who, 'a2');
   }
@@ -52,7 +52,7 @@ function board() {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.kind === 'claude', relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
+    features: { settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) } }, // P111: 리포 규칙만 본다(세션 규칙은 p111.test.mjs)
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     resolveWorkspace: async (ref) => ({ key: ref === 'repo-a' ? 'ka' : ref === 'repo-b' ? 'kb' : ref }),

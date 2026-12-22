@@ -4,7 +4,7 @@
 // P6a: 캔버스 하나. 명령 바 위에 워크스페이스 단추(누르면 그 영역으로), 검색(Ctrl+F), 고른 노드 막대(크기, 배치). P5의 워크스페이스 줄과 세션 줄은 뺐다.
 // P22: 그룹·묶음 대화상자와 떠날 때 메모 줄을 뺐다. 세션 노드를 고르고 Delete를 누르면 닫기 확인(보관·삭제·취소)을 연다
 //   노드를 눌러 들어간 뒤 터미널이 붙기 전에 친 키는 모았다가 터미널이 붙으면 넣는다(H4, store.pendingInput)
-// P6c: 출력 보기 창(I1), 루프 대화상자(I5), 미션 맵 덮개(I6, M), 설정(I7). Thread(I2)는 명령 바 안, 메모·칸반(I3·I4)은 캔버스 노드다
+// P6c: 출력 보기 창(I1), 미션 맵 덮개(I6, M), 설정(I7). Thread(I2)는 명령 바 안, 메모·칸반(I3·I4)은 캔버스 노드다
 // P7: 캔버스 왼쪽의 사이드바(J5). 캔버스와 한 줄(mt-body)에 두어 사이드바를 열면 캔버스가 옆으로 줄어든다
 // P11: 위쪽 줄과 아래쪽 워크스페이스 단추를 없애고 캔버스 위에 떠 있는 크롬(Chrome.jsx)으로 바꿨다. 크롬은 캔버스와 같은 칸(mt-stage)에 있어 사이드바를 열면 함께 옆으로 간다.
 //   색은 tokens.css, 글꼴은 fonts.css(앱에 넣은 OFL 글꼴). 글꼴을 읽은 뒤에 그린다(터미널이 처음부터 제 글꼴로 칸 크기를 잰다)
@@ -35,13 +35,12 @@ import { ToastBox } from './Toast.jsx'; // P407: 되돌리기 버튼
 import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setMissionOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
 import { OutputPanel } from './Output.jsx';
 import { RecordPanel } from './Records.jsx'; // P334: 일 기록 보기
-import { LoopDialog } from './Loops.jsx';
 import { ScheduleDialog } from './Schedules.jsx'; // P397
-import { MissionMap } from './Mission.jsx';
+import { LineageMap } from './MissionLineage.jsx';
 import { SettingsDialog } from './Settings.jsx';
 import { Canvas, MAX_CONTROLLERS } from './Canvas.jsx';
 import { Warnings, useInbox } from './InboxBar.jsx';
-import { TopLeft, TopRight, LeftRail, RightRail, ChipRow, ZoomPill, LoopsPanel } from './Chrome.jsx';
+import { TopLeft, TopRight, LeftRail, RightRail, ChipRow, ZoomPill, SchedsPanel } from './Chrome.jsx';
 import { CommandBar } from './CommandBar.jsx';
 import { SpawnDialog } from './SpawnDialog.jsx';
 import { RoleDialog, LinkPanel } from './Links.jsx';
@@ -77,7 +76,6 @@ function Dialogs() {
   if (d.kind === 'wsopen') return <OpenRepoDialog onClose={close} />;
   if (d.kind === 'desktopImport') return <DesktopImportDialog onClose={close} />;
   if (d.kind === 'wsclose') return <CloseWsDialog ws={d.ws} onClose={close} />;
-  if (d.kind === 'loop') return <LoopDialog target={d.target} onClose={close} />;
   if (d.kind === 'schedule') return <ScheduleDialog target={d.target} onClose={close} />; // P397
   if (d.kind === 'settings') return <SettingsDialog tab={d.tab} newLauncher={d.newLauncher} onClose={close} />; // P97: 레일 +는 런처 탭의 새 런처로
   return null;
@@ -121,9 +119,9 @@ function App() {
   const order = [...inbox.needsYou, ...inbox.problems].map((s) => s.sessionId);
   const orderRef = useRef(order);
   orderRef.current = order;
-  // P11: 왼쪽 레일의 "손으로 잇기"(노드 손잡이를 늘 보인다), 오른쪽 레일의 루프 목록
+  // P11: 왼쪽 레일의 "손으로 잇기"(노드 손잡이를 늘 보인다), 오른쪽 레일의 예약 목록
   const [linking, setLinking] = useState(false);
-  const [loopsOpen, setLoopsOpen] = useState(false);
+  const [schedsOpen, setSchedsOpen] = useState(false);
   const [phone] = usePhoneLayout(isWeb); // P74. P87: 휴대폰이면 늘 목록
   const light = lightMode(); // P84: 반복해서 죽은 뒤의 가벼운 화면(태블릿·마우스 웹 화면의 보드 위 안내)
   useScreenFix(isWeb); // P83: iOS 홈 화면 앱의 짧은 창 높이
@@ -235,8 +233,8 @@ function App() {
           <TopRight maxControllers={MAX_CONTROLLERS} />
           <Warnings />
           {loaded && <LeftRail linking={linking} setLinking={setLinking} />}
-          {loaded && <RightRail loopsOpen={loopsOpen} setLoopsOpen={setLoopsOpen} />}
-          {loaded && loopsOpen && <LoopsPanel onClose={() => setLoopsOpen(false)} />}
+          {loaded && <RightRail schedsOpen={schedsOpen} setSchedsOpen={setSchedsOpen} />}
+          {loaded && schedsOpen && <SchedsPanel onClose={() => setSchedsOpen(false)} />}
           {loaded && <SelectionBar />}
           {loaded && <SearchBox />}
           {loaded && <ChipRow />}
@@ -244,7 +242,7 @@ function App() {
           {loaded && <ZoomPill />}
           {loaded && <OutputPanel />}
           {loaded && <RecordPanel />}
-          {loaded && <MissionMap />}
+          {loaded && <LineageMap />}
         </div>
       </div>
       <Dialogs />

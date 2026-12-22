@@ -1,4 +1,4 @@
-// P153 창 시험: 세션 맵(영토 지도) 다듬기(라운드마다 그림). P152 창 시험(p152-mission.mjs, 단계 단추·살펴보기 띠·미니맵을 보던 것)을 갈음한다: 아직 유효한 검사(휴대폰 끌기·핀치·탭, 숨은 설정 classic)는 여기로 옮겼다.
+// P153 창 시험: 세션 맵(영토 지도) 다듬기(라운드마다 그림). P152 창 시험(p152-mission.mjs, 단계 단추·살펴보기 띠·미니맵을 보던 것)을 갈음한다: 아직 유효한 검사(휴대폰 끌기·핀치·탭)는 여기로 옮겼다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p153, 47922, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9402, 휴대폰 흉내 프록시 47994. 한 번에 한 창·브라우저만(메모리).
 //   셸 세션 하나(p153-a, 시험 폴더 C:\Workspace\mtask-p153-a)만 실제로 띄운다. 지도는 페이지 안에서 mission.graph 답과 판의 워크스페이스·폴더를 흉내로 바꾼다.
 //   흉내 모양: 아래 SHAPE(지어낸 이름, 폴더 3·워크스페이스 11·세션 32·연결 36. 역할·주고받은 연결로만 이어진 무리, 닫힌 부모, 다른 워크스페이스의 부모, 큰 무리).
@@ -6,7 +6,7 @@
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p153-mission.mjs <setup|pc|phone|mock|p157|stop> [round]
 // P157: 다른 워커의 판에서 돌릴 때 P153_BOARD=<이름>(atrium-dev-<이름>), P153_PORT, P153_DEBUG(창 원격 디버깅 포트), P153_DIR(시험 폴더), P153_OUT(experiments 아래 결과 폴더 이름)로 덮는다.
 //   p157 단계: 솔로 칸·폴더 기둥(너비·두 줄·최소 높이)·미리 보기 하나·Alt 없이 줄 머리 강조 없음·더블클릭으로 판에 갈 때 날아가기 없음
-//   p179 단계: 오른쪽 요약 열(옛 열 지도의 요약 열 모양, SummaryColumn.jsx) 2205·2560·1100, 누르기·올리기, 접기, classic도 같은 부품
+//   p179 단계: 오른쪽 요약 열(SummaryColumn.jsx) 2205·2560·1100, 누르기·올리기, 접기
 // 결과는 워크트리의 experiments/p153/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -169,7 +169,6 @@ async function setupBoard() {
 }
 
 async function pc() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' }); // 앞 시험이 classic에서 멈췄어도
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await awayWin(app);
@@ -324,22 +323,6 @@ async function act(page, real, agent) {
     check('실제 세션: 태그 칩 정상 → 친 글 → Enter → 전달, 세션 맵은 열린 채, 입력칸 비움', chip.length === 1 && chip[0].state === 'ok' && d.length >= 1 && !d.includes('failed') && open && left === '', { chip, d, open, left });
     await page.keyboard.press('Escape'); await sleep(300);
   }
-  // (P152 창 시험에서 옮긴 검사) 숨은 설정 missionStyle=classic → 옛 열 지도(M으로 열고 닫힘, 빈 곳 눌러도 열린 채), 되돌리면 세션 맵
-  await closeMission(page);
-  call('settings.set', { key: 'missionStyle', value: 'classic' }); await sleep(1200);
-  await page.click('[data-action="mission-rail"]'); await sleep(1500);
-  const classic = await page.evaluate(() => ({ terr: !!document.querySelector('.mt-ta'), classic: !!document.querySelector('.mt-mission-body') }));
-  await page.mouse.click(300, 600); await sleep(300);
-  const still = !!(await page.$('[data-role=mission]'));
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
-  await page.keyboard.press('Tab'); await sleep(400);
-  const mClosed = !(await page.$('[data-role=mission]'));
-  await closeMission(page);
-  call('settings.set', { key: 'missionStyle', value: 'territories' }); await sleep(800);
-  await openMission(page);
-  const back = await page.evaluate(() => !!document.querySelector('.mt-ta'));
-  await page.keyboard.press('Escape'); await sleep(300);
-  check('숨은 설정 classic → 옛 지도(빈 곳 눌러도 열린 채, M 닫힘), 되돌리면 세션 맵', !classic.terr && classic.classic && still && mClosed && back, { classic, still, mClosed, back });
   await r9sidebar(page, agent);
 }
 
@@ -594,7 +577,6 @@ const SHAPE_DEEP = (() => {
 })();
 
 async function r11() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await awayWin(app);
@@ -749,7 +731,6 @@ const meOf = (sid) => {
   return execFileSync(process.execPath, [path.join(REPO, 'backend', 'bin', 'atrium-child.mjs'), 'me'], { encoding: 'utf8', env: { ...env, ...(j.env || {}) } });
 };
 async function r12real() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const sess = Object.fromEntries(call('session.list').map((s) => [s.name, s.sessionId]));
   for (const n of ['p153-haiku', 'p153-sub', 'p153-sub2', 'p153-peer']) if (!sess[n]) throw new Error(`${n} 세션이 없다(atrium child로 먼저 띄운다)`);
   // 앞 실행이 사람으로 정한 관계(source user)는 모두 자동으로 되돌리고 시작한다(atrium child --peer의 동료는 에이전트가 정한 것이라 남는다)
@@ -817,7 +798,6 @@ async function r12real() {
 
 // ---- P157: 솔로 칸·폴더 기둥·미리 보기 하나·Alt 없이 강조 없음·판으로 바로 ----
 async function p157() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const shape = JSON.parse(JSON.stringify(SHAPE));
   // 솔로 판정 흉내: 하위도 연결도 없는 세션 둘에 닫힌 하위·지시 기록을 준다(시작 칸에 남아야 한다). 나머지 그런 세션은 솔로
   const hasKid = new Set(shape.sessions.map((x) => x.parent).filter(Boolean));
@@ -908,7 +888,6 @@ const P178_LABELS = () => {
   return { k: Math.round(v.k * 1000) / 1000, label: window.__mtTa.label ? window.__mtTa.label() : null, fn: min('.mt-sm-spine .fn'), fk: min('.mt-sm-spine .fk'), fs: min('.mt-sm-spine .fs'), wsn: min('.mt-sm-head .wsn'), chip: min('.mt-sm-head .wsc > span'), overlap: [...new Set(overlap)], cut, spineScreen: Math.round(R(document.querySelector('.mt-sm-spine')).width) };
 };
 async function p178() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const before = /before/.test(TAG);
   const shape = SHAPE_FILE ? JSON.parse(JSON.stringify(SHAPE)) : JSON.parse(JSON.stringify(SHAPE));
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
@@ -1043,7 +1022,6 @@ const P179_COL = () => {
   };
 };
 async function p179() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
   try {
     await awayWin(app);
@@ -1112,19 +1090,8 @@ async function p179() {
     await shotTo(page, 'p179-1100-fit-summary');
     check('[1100] 펼치면 열이 보이고 명령줄과 겹치지 않는다', c3 && c3.bar && c3.bar.r <= c3.box.x && c3.under === 0, c3 && { box: c3.box, bar: c3.bar, under: c3.under });
     await closeMission(page);
-    // 옛 열 지도(숨은 설정 classic)도 같은 부품
-    await page.setViewportSize({ width: 2205, height: 1291 }).catch(() => {}); await sleep(500);
-    call('settings.set', { key: 'missionStyle', value: 'classic' }); await sleep(1200);
-    if (await page.$('[data-action="return-close"]')) { await page.click('[data-action="return-close"]').catch(() => {}); await sleep(300); }
-    await page.click('[data-action="mission-rail"]');
-    await page.waitForSelector('[data-role="mm-summary"]', { timeout: 20000 }).catch(() => {});
-    await sleep(1200);
-    const cl = await page.evaluate(() => { const p = document.querySelector('[data-role=mm-summary]'); return p ? { heads: [...p.querySelectorAll('.mt-mm-sech')].map((h) => h.innerText.replace(/\s+/g, ' ').trim()), foot: (p.querySelector('[data-role=mm-sum-foot]') || {}).innerText || null, items: p.querySelectorAll('[data-role=mm-sum-item]').length } : null; });
-    await shotTo(page, 'p179-2205-classic');
-    check('옛 열 지도(classic)도 같은 요약 열(묶음 머리·바닥 줄)', cl && cl.heads.length >= 2 && /sessions/.test(cl.foot || ''), cl);
-    await closeMission(page);
     await page.evaluate(UNHOOK);
-  } finally { await closeApp(app); call('settings.set', { key: 'missionStyle', value: 'territories' }); }
+  } finally { await closeApp(app); }
 }
 
 async function stopBoard() {

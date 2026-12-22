@@ -1,4 +1,4 @@
-// P6b 남은 기능(ARCH 4절 I1~I7)을 백엔드에 붙인다: 출력 보기, Thread, 메모 노드, 칸반 노드, 루프, 미션 맵, 설정.
+// P6b 남은 기능(ARCH 4절 I1~I7)을 백엔드에 붙인다: 출력 보기, Thread, 메모 노드, 칸반 노드, 미션 맵, 설정.
 // backend.mjs에는 이 파일을 부르는 몇 줄만 둔다(attachFeatures, 요약에 덧붙이는 값, 핸들러, 내부 알림 bus). 기능마다 모듈은 따로다.
 // 백엔드가 이 파일에 알리는 것(b.bus): 'session'(요약을 보낼 때마다), 'closed'(세션이 판에서 빠짐), 'screenAnswer'(hook이 없는 세션의 턴 끝 화면 답)
 import fs from 'node:fs';
@@ -10,9 +10,7 @@ import { Outputs, isLongAnswer } from './outputs.mjs';
 import { ThreadLog } from './thread.mjs';
 import { Memos } from './memos.mjs';
 import { Kanbans } from './kanban.mjs';
-import { LoopEngine, normalizeTrigger, normalizeStop, describeLoop, describeLoopMsg } from './loops.mjs';
-import { boardLang } from './notice-lang.mjs'; // P420: 반복 작업 창 오류·확인 글은 판 언어
-import { confirmResult, keyed } from './msg.mjs'; // P16: 화면 글 열쇠
+import { boardLang } from './notice-lang.mjs'; // P420: 창에 가는 글은 판 언어
 import { missionGraph, CALLED_MS } from './mission.mjs';
 import { Settings, agentsTable } from './settings.mjs'; // P313: 보조 에이전트 표
 import { Launchers, HARNESSES } from './launchers.mjs'; // P33: 호출자
@@ -24,7 +22,6 @@ export const PI_PREFETCH_MS = 1500; // P205: 판이 켜진 뒤 pi 목록을 미�
 import { placeItem } from './canvas-ops.mjs';
 import { attachSchedules } from './schedule-board.mjs'; // P396: 판 예약(I8)
 
-const SHELL = 'shell';
 function apiError(code, message) { return Object.assign(new Error(message), { code }); }
 
 export function attachFeatures(b, { timers = true } = {}) {
@@ -38,7 +35,6 @@ export function attachFeatures(b, { timers = true } = {}) {
     const f = s.kind === 'claude' && id ? transcriptPathFor(b.cfg.claudeProjects, s.rt.cwd || s.cwd, id) : null;
     return f && fs.existsSync(f) ? f : null;
   };
-  const deliveryOf = (id) => { const d = b.queue.items.get(id) || store.getDelivery(id); return d ? { status: d.status, reason: d.reason } : null; };
   const occupied = () => [
     ...store.nodes().map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h })),
     ...store.memos(), ...store.kanbans(),
@@ -76,53 +72,17 @@ export function attachFeatures(b, { timers = true } = {}) {
       return { open: true, sessionId, name: sum.name, kind: sum.kind, state: sum.state, unseen: sum.unseen, workspaceKey: sum.workspaceKey, ask: sum.ask ? clip(sum.ask.summary || (sum.ask.questions && sum.ask.questions[0] && sum.ask.questions[0].question) || sum.ask.kind, 120) : null, lastAnswer: clip(s.rt.lastAnswer, 160), lastAnswerAt: s.rt.lastAnswerAt };
     },
   });
-  f.loops = new LoopEngine({
-    lang: () => boardLang(b),
-    store, broadcast, log: (m) => b.log(m), canRun: () => !!(b.adapter && b.adapter.connected && b.termOk),
-    targetsOf: (l) => {
-      const toT = (s) => {
-        const per = (l.per || {})[s.sessionId] || {};
-        return { sessionId: s.sessionId, name: s.name, kind: s.kind || 'claude', state: deriveState(s.rt).state, turnEndedAt: s.rt.turn.endedAt, lastAnswer: s.rt.lastAnswer, lastAnswerAt: s.rt.lastAnswerAt, screenHas: f.loops ? f.loops.screenHas(l.loopId, s.sessionId) : null, delivery: per.deliveryId ? deliveryOf(per.deliveryId) : null };
-      };
-      const s = l.target.kind === 'session' ? b.sessions.get(l.target.id) : null;
-      return s ? [toT(s)] : null;
-    },
-    enqueue: (sessionId, text) => b.queue.enqueue(sessionId, text),
-    deliveryOf, cancel: (id) => b.queue.cancel(id),
-    readScreen: (sessionId) => { const s = b.sessions.get(sessionId); return s && s.paneId && b.adapter.connected ? b.adapter.readScreen(s.paneId, { source: 'visible' }) : Promise.resolve(null); },
-    thread: (x) => f.thread.add({ ...x, source: 'loop' }),
-  });
-
   // 내부 알림
-  let tickQueued = false;
-  const scheduleTick = () => { if (tickQueued) return; tickQueued = true; setImmediate(() => { tickQueued = false; try { f.loops.tick(); } catch (e) { b.log('loop tick error', e.stack); } }); };
   b.queue.on('delivery', (d) => { try { f.thread.onDelivery(d); } catch (e) { b.log('thread delivery error', e.stack); } });
   b.queue.on('text_changed', (d) => { try { const q = b.queue.items && b.queue.items.get(d.deliveryId); if (q) f.thread.onText({ deliveryId: d.deliveryId, text: q.text }); } catch (e) { b.log('thread text error', e.stack); } }); // 감사 PC 3: 대기 중에 고친 글
-  b.bus.on('session', (s) => { try { f.thread.check(s.sessionId); } catch (e) { b.log('thread check error', e.stack); } scheduleTick(); });
-  b.bus.on('closed', (s) => { f.thread.onClosed(s.sessionId); f.kanbans.onSessionClosed(s.sessionId); scheduleTick(); });
+  b.bus.on('session', (s) => { try { f.thread.check(s.sessionId); } catch (e) { b.log('thread check error', e.stack); } });
+  b.bus.on('closed', (s) => { f.thread.onClosed(s.sessionId); f.kanbans.onSessionClosed(s.sessionId); });
   // hook이 없는 세션의 턴 끝 답을 출력 보기의 지난 턴으로 남긴다(지시는 그 세션에 마지막으로 들어간 전달)
   b.bus.on('screenAnswer', (s) => {
     const last = store.deliveries({ sessionId: s.sessionId, limit: 5 }).find((d) => d.status === 'confirmed');
     store.addEvent(s.sessionId, 'answer_screen', { text: clip(s.rt.lastAnswer, 20000), prompt: last ? clip(last.text, 2000) : null });
   });
-  f.loops.start({ timers });
   f.schedules = attachSchedules(b, f, { timers }); // P396: 판 예약(atrium schedule, schedule.*). 잠재우기를 막지 않는다
-
-  // 루프 만들기: 대상 확인(셸 거부), 시작·멈춤 조건 확인, 확인(confirm)
-  const loopCreate = (p) => {
-    if (!p.session) throw apiError('bad_request', 'session required');
-    const s = b.resolve(p.session);
-    if (s.kind === SHELL) throw keyed(apiError('not_agent', `@${s.name} 세션은 일반 셸입니다. 반복 작업은 에이전트 세션에서만 사용할 수 있습니다.`), 'shellNoLoop', { name: s.name });
-    const target = { kind: 'session', id: s.sessionId, name: s.name };
-    const BL = boardLang(b);
-    const trigger = normalizeTrigger(p.trigger, BL), stop = normalizeStop(p.stop || {}, BL);
-    if (!String(p.prompt || '').trim()) throw apiError('bad_request', "보낼 요청을 입력하세요.");
-    if (!p.confirm) return confirmResult(describeLoop({ targetLabel: `@${target.name}`, prompt: p.prompt, trigger, stop, lang: BL }), describeLoopMsg({ target: `@${target.name}`, prompt: p.prompt, trigger, stop }));
-    const v = f.loops.create({ target, prompt: String(p.prompt), trigger, stop });
-    store.addEvent(target.id, 'loop_created', { loopId: v.loopId, target, trigger, stop });
-    return v;
-  };
-  const loopRef = (p) => p.loop || p.loopId;
 
   f.handlers = {
     // I1 출력 보기
@@ -140,17 +100,11 @@ export function attachFeatures(b, { timers = true } = {}) {
     'kanban.update': (p) => f.kanbans.update(p),
     'kanban.delete': (p) => f.kanbans.delete(p),
     'kanban.list': (p) => f.kanbans.list(p),
-    // I5 루프
-    'loop.create': (p) => loopCreate(p),
-    'loop.pause': (p) => f.loops.pause(loopRef(p)),
-    'loop.resume': (p) => f.loops.resume(loopRef(p)),
-    'loop.delete': (p) => f.loops.delete(loopRef(p)),
-    'loop.list': (p) => f.loops.list({ sessionId: p.session ? b.resolve(p.session).sessionId : null }),
     // I8 판 예약(P396)
     ...f.schedules.handlers,
     // I6 미션 맵
     'mission.graph': () => missionGraph({
-      sessions: [...b.sessions.values()].map((s) => b.summary(s)), links: b.linksOpen(), thread: f.thread.list({ limit: 500 }).items, loops: [...f.loops.loops.values()], relations: b.store.relationRows ? b.store.relationRows() : [], called: { kids: b.store.branchRows ? b.store.branchRows() : [], assigns: b.store.assignSenders ? b.store.assignSenders(Date.now() - CALLED_MS) : [] } }), // P156: 일 관계, P157: 하위를 불렀던 기록
+      sessions: [...b.sessions.values()].map((s) => b.summary(s)), links: b.linksOpen(), thread: f.thread.list({ limit: 500 }).items, relations: b.store.relationRows ? b.store.relationRows() : [], called: { kids: b.store.branchRows ? b.store.branchRows() : [], assigns: b.store.assignSenders ? b.store.assignSenders(Date.now() - CALLED_MS) : [] } }), // P156: 일 관계, P157: 하위를 불렀던 기록
     // I7 설정(트레이 상주)
     'settings.get': () => ({ settings: f.settings.get(), schema: f.settings.describe(), agents: agentsTable() }), // P313: 보조 에이전트 표(설정 › 에이전트)
     'settings.set': (p) => ({ settings: f.settings.set(p) }),
@@ -167,8 +121,8 @@ export function attachFeatures(b, { timers = true } = {}) {
     // P97: 붙여 넣은 명령줄 → 호출자 칸(터미널이 아는 에이전트 종류로 하네스를 알아본다)
     'launcher.parse': async (p) => f.launchers.parse({ ...p, kinds: await b.adapter.agentKinds().then((ks) => ks.map((k) => k.kind)).catch(() => []) }),
   };
-  // 세션 요약에 덧붙이는 값: 긴 답인지(출력 보기), 켜진 루프 수(노드 배지)
-  f.summaryExtra = (s) => ({ output: { long: isLongAnswer(s.rt.lastAnswer), chars: typeof s.rt.lastAnswer === 'string' ? s.rt.lastAnswer.length : 0 }, loops: f.loops.activeCount(s.sessionId), sched: f.schedules ? f.schedules.schedOf(s.sessionId) : null }); // P397: sched(판 예약 배지)
-  f.stop = () => { if (f.piPrefetch) clearTimeout(f.piPrefetch); f.loops.stop(); f.schedules.stop(); }; // P396
+  // 세션 요약에 덧붙이는 값: 긴 답인지(출력 보기), 판 예약(노드 배지)
+  f.summaryExtra = (s) => ({ output: { long: isLongAnswer(s.rt.lastAnswer), chars: typeof s.rt.lastAnswer === 'string' ? s.rt.lastAnswer.length : 0 }, sched: f.schedules ? f.schedules.schedOf(s.sessionId) : null }); // P397: sched(판 예약 배지)
+  f.stop = () => { if (f.piPrefetch) clearTimeout(f.piPrefetch); f.schedules.stop(); }; // P396
   return f;
 }

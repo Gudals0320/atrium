@@ -47,13 +47,13 @@ try {
   await page.keyboard.press('Escape'); await sleep(300);
   await page.click('[data-action="thread-toggle"]'); await sleep(1200);
   result.thread = await small(page, '.mt-thread');
-  await page.click('[data-action="loops-open"]'); await sleep(500);
+  await page.click('[data-action="scheds-open"]'); await sleep(500);
   await page.click('[data-role="review"]'); await sleep(500);
   result.review = await small(page, '.mt-dropdown');
   await shot(page, 'p11-panel-thread-loops-review');
   await page.keyboard.press('Escape');
   await page.click('[data-action="thread-toggle"]');
-  await page.click('[data-action="loops-open"]');
+  await page.click('[data-action="scheds-open"]');
   // P347: 변경 내역 창은 걷었다
   log('12px보다 작은 패널 글', result);
 } finally { await closeApp(app); }

@@ -86,14 +86,14 @@ export function HeldBlock({ g, t }) {
   );
 }
 
-// P292: 카드 머리(세션 이름, 워크스페이스, 종류 표, 자동 표, 기다린 시간). uc3d492: 남은 워크트리 카드('@worktrees')는 판 세션이 아니라 가기 단추 없이 이름만
+// P292: 카드 머리(세션 이름, 워크스페이스, 종류 표, 자동 표, 기다린 시간). uc3d492: 남은 워크트리 카드('@worktrees')와 루프가 없어졌다는 카드('@loops')는 판 세션이 아니라 가기 단추 없이 이름만
 function CardHead({ d, onGo, now, t, timing = null, onTiming = null }) {
   const name = nameOf(d);
   return (
     <div className="mt-dc-line">
       {isLaneCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-lane">{t('planWork.laneName', laneCardView(d))}</span> /* P502: 레인 카드는 세션이 아니라 가기 단추가 없다 */
         : isPcCard(d) ? <span className="mt-dc-name mt-dc-pc" data-role="decision-pc" title={t('p392.pcTitle')}>{t('p392.pc')}</span> /* P392: 판 세션이 아니라 가기 단추가 없다 */
-        : d.sessionId === '@worktrees' ? <span className="mt-dc-name mt-dc-pc" data-role="decision-wt">{d.name}</span>        : <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>}
+        : d.sessionId === '@worktrees' || d.sessionId === '@loops' ? <span className="mt-dc-name mt-dc-pc" data-role={d.sessionId === '@loops' ? 'decision-loops' : 'decision-wt'}>{d.name}</span>        : <button type="button" className="mt-dc-name" data-action="decision-go" title={t('decisions.goTitle', { name })} onClick={() => onGo(d.sessionId)}>@{name}</button>}
       {d.workspaceKey ? <span className="mt-chip-ws">{wsName(d.workspaceKey)}</span> : null}
       <span className={`mt-ut-kind k-${kindClass(d.kind)}${isLaneCard(d) ? ' lane' : ''}`} data-role="decision-kind" data-kind={d.kind}>{t(isLaneCard(d) ? 'planWork.laneKind' : isPcCard(d) ? 'p392.kind' : kindWord(d.kind))}</span>{/* P392: PC 카드는 폭주가 아니다. P502: 레인 카드도 */}
       {d.auto ? <span className="mt-dc-auto" data-role="decision-auto" title={t('autoDecisions.tagTitle')}>{t('autoDecisions.tag')}</span> : null}

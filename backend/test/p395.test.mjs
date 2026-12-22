@@ -11,7 +11,6 @@ import { applySchedHook, schedOf, schedList, schedHolds, schedView, cronNext, pa
 import { sessionActivity, sessionSleepPlan, parseExitBackground, backgroundList, harnessWork, HARNESS_SETTLE_MS, agyTasksOf, Sleeper, SLEEP_REASONS, isActivity } from '../src/sleep.mjs';
 import { newRuntime, deriveState, applyTermStatus, applyAgentDetected, applyAgentReleased, applyHook } from '../src/state.mjs';
 import { transcriptPathFor } from '../src/launch.mjs';
-import { LoopEngine } from '../src/loops.mjs';
 
 const MIN = 60000;
 const at = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi, 0, 0).getTime(); // 지역 시각
@@ -136,7 +135,7 @@ function fakeBoard() {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 600 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) } },
+    features: { settings: { get: () => ({ sleepAfterMin: 30, sessionSleepAfterMin: 0 }) } },
     requireTerminal: () => {}, resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     broadcastSession: () => {},
     adapter: {
@@ -192,49 +191,6 @@ test('P395 예약 없는 세션은 지금처럼 쉰 시간 뒤 잠든다', async
   sl.busyAt.set('', 0);
   await sl.tick();
   assert.equal(exits(calls), 1); assert.equal(deriveState(s.rt).state, 'sleeping');
-});
-
-// ---------- 루프: OS 절전 틈(p390 실측 2) ----------
-function loopRig() {
-  const clock = { t: at(2026, 11, 29, 12, 0) };
-  const rows = new Map(), meta = new Map();
-  const store = { loops: () => [...rows.values()].map((l) => structuredClone(l)), insertLoop: (l) => rows.set(l.loopId, structuredClone(l)), saveLoop: (l) => rows.set(l.loopId, structuredClone(l)), deleteLoop: (id) => rows.delete(id), getMeta: (k) => meta.get(k), setMeta: (k, v) => meta.set(k, v) };
-  const sent = [], deliveries = new Map();
-  const sess = { sessionId: 's1', name: 'w1', kind: 'claude', state: 'ready', turnEndedAt: 0 };
-  const ctx = { store, now: () => clock.t, broadcast() {}, log() {}, targetsOf: () => [{ ...sess, delivery: null }], enqueue: (sid, text) => { const d = { deliveryId: 'd' + (sent.length + 1), status: 'queued' }; deliveries.set(d.deliveryId, d); sent.push({ at: clock.t, text }); return d; }, deliveryOf: (id) => deliveries.get(id) || null, cancel: (id) => { deliveries.get(id).status = 'cancelled'; }, readScreen: async () => null, thread() {} };
-  return { clock, sent, deliveries, ctx, rows };
-}
-
-test('P395 루프 불변식: OS 절전 틈은 돈 시간에 넣지 않고, 깨어난 뒤 때가 된 차례를 버리지 않는다(p390 실측 2)', () => {
-  const r = loopRig();
-  const e = new LoopEngine(r.ctx);
-  e.start({ timers: false, gapMs: 30000 }); // 타이머로 돌 때와 같은 틈 판정
-  const v = e.create({ target: { kind: 'session', id: 's1', name: 'w1' }, prompt: 'p', trigger: { type: 'interval', every: '1h', immediate: false }, stop: { maxMs: '90m' } });
-  for (let i = 0; i < 600; i++) { r.clock.t += 1000; e.tick(r.clock.t); } // 10분 동안 1초마다
-  r.clock.t += 2 * 3600000; e.tick(r.clock.t); // 2시간 절전 뒤 깨어남
-  const l = e.loops.get(v.loopId);
-  assert.equal(r.sent.length, 1, '때가 된 차례(원래 13:00)를 깨어난 뒤 한 번 보낸다');
-  assert.equal(l.status, 'active', '절전 시간은 돈 시간이 아니라 90분 멈춤에 닿지 않았다');
-  assert.ok(l.elapsedMs < 11 * MIN, String(l.elapsedMs));
-  assert.ok(l.history.some((h) => h.kind === 'suspend_gap' && h.gapMs >= 2 * 3600000));
-});
-
-test('P395 루프: 때가 된 주기 차례는 시간 멈춤 판정보다 먼저 보고, 보낸 뒤 멈춘다(보낸 전달은 취소하지 않는다)', () => {
-  const r = loopRig();
-  const e = new LoopEngine(r.ctx);
-  e.start({ timers: false }); // 틈 판정 없음(시계를 크게 건너뛴다)
-  const v = e.create({ target: { kind: 'session', id: 's1', name: 'w1' }, prompt: 'p', trigger: { type: 'interval', every: '1h', immediate: false }, stop: { maxMs: '90m' } });
-  r.clock.t += 10 * MIN; e.tick(r.clock.t);
-  r.clock.t += 2 * 3600000; e.tick(r.clock.t); // 깨어난 tick: 돈 시간 130분(멈춤 90분 넘음) + 때가 된 차례
-  const l = e.loops.get(v.loopId);
-  assert.equal(r.sent.length, 1, '멈추기 전에 때가 된 차례를 보냈다');
-  assert.deepEqual([l.status, l.stopReason], ['done', 'max_time']);
-  assert.equal(r.deliveries.get('d1').status, 'queued', '방금 보낸 차례는 취소하지 않는다');
-  // 때가 되지 않은 tick에서 시간이 다 되면 지금처럼 보내지 않고 멈춘다
-  const r2 = loopRig(); const e2 = new LoopEngine(r2.ctx); e2.start({ timers: false });
-  const v2 = e2.create({ target: { kind: 'session', id: 's1', name: 'w1' }, prompt: 'p', trigger: { type: 'interval', every: '1h', immediate: false }, stop: { maxMs: '30m' } });
-  r2.clock.t += 31 * MIN; e2.tick(r2.clock.t);
-  assert.deepEqual([r2.sent.length, e2.loops.get(v2.loopId).stopReason], [0, 'max_time']);
 });
 
 // ---------- 다른 하네스의 뒤 셸(P246 harnessWork) ----------

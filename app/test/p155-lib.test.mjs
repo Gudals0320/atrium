@@ -111,10 +111,3 @@ test('세션 맵: 줄 머리 누르기가 headDrag를 거치고, Esc 취소·Alt
   const css = src('styles.css');
   assert.match(css, /\.mt-ta-vp\[data-alt="1"\] \.mt-sm-head \{ cursor: move; \}/);
 });
-
-test('도움말 글: 두 사전 모두 Alt+끌기', () => {
-  assert.match(en.mmTerr.isleTip, /Alt\+drag/);
-  assert.match(ko.mmTerr.isleTip, /Alt\+끌기로 다른 폴더로 옮기기/);
-  assert.match(en.mmTerr.isleTip, /\{ws\}/);
-  assert.match(ko.mmTerr.isleTip, /\{ws\}/);
-});

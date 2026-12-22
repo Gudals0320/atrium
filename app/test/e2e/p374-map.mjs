@@ -143,7 +143,6 @@ async function setup() {
 }
 
 async function shots() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   call('settings.set', { key: 'language', value: 'en' });
   const seen = {};
   for (const [VW, VH] of [[1920, 1080], [1440, 900]]) {

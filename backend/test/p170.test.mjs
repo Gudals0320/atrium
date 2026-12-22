@@ -14,7 +14,7 @@ import { TerminalRelay } from '../src/relay.mjs';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p170-'));
 const MIN = 60000;
 const ID = (n) => `${String(n).padStart(8, '0')}-0000-4000-8000-00000000a170`;
-const H = (x = {}) => ({ name: 'cx', kind: 'codex', hooked: false, harness: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, loops: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, ...x });
+const H = (x = {}) => ({ name: 'cx', kind: 'codex', hooked: false, harness: true, convKnown: true, state: 'ready', sleeping: false, waking: false, closing: false, delivering: 0, childBusy: false, descBusy: false, parentBusy: false, viewed: false, draft: false, bg: false, blocked: null, idleSince: 0, ...x });
 
 test('P170 판정: codex·opencode·pi는 판이 띄우고 이어 갈 대화 ID를 알면 대상이다. 대화 ID 없음·일하는 중·응답 기다림·초안이면 빠진다', () => {
   for (const kind of ['codex', 'opencode', 'pi']) {
@@ -71,7 +71,7 @@ function board({ repoMin = 30, sessMin = 30 } = {}) {
   const b = {
     cfg: { claudeProjects: root, killWaitMs: 2000 }, sessions, store, queue, killing: new Set(), log: () => {},
     hooked: (s) => s.rt.hooked !== false, relay: { stats: () => [], detach: () => {} },
-    features: { loops: { activeCount: () => 0 }, settings: { get: () => settings } },
+    features: { settings: { get: () => settings } },
     requireTerminal: () => {},
     resolve: (ref) => sessions.get(ref) || [...sessions.values()].find((s) => s.name === ref),
     resolveWorkspace: async (ref) => ({ key: ref }),

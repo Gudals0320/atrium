@@ -105,7 +105,7 @@ const cases = {
     await tryEsc('newSession', async () => { const b = (await page.$$('[data-role="rail-favorites"] [data-action="launch"]'))[0]; await page.keyboard.down('Shift'); await b.click(); await page.keyboard.up('Shift'); }, '.mt-modal', { tab: true });
     await tryEsc('openProject', () => page.click('[data-action="ws-open"]'), '.mt-modal', { tab: true });
     await tryEsc('settings', () => page.click('[data-action="settings-open"]'), '[data-role="settings"]', { tab: true });
-    await tryEsc('loops', () => page.click('[data-action="loops-open"]'), '[data-role="rp-panel"]'); // P407: 레일 패널은 RepeatPanel(rp-panel)
+    await tryEsc('loops', () => page.click('[data-action="scheds-open"]'), '[data-role="rp-panel"]'); // P407: 레일 패널은 RepeatPanel(rp-panel)
     await tryEsc('desktopImport', async () => { await page.click('[data-action="ws-open"]'); await sleep(400); await page.click('[data-action="desktop-import-open"]'); }, '[data-role="desktop-import"]');
     // P347: 터미널 Esc가 떠 있는 변경 내역을 닫지 않는지 보던 단계는 변경 내역 창과 함께 걷었다
     const notClosed = Object.entries(res).filter(([, v]) => !v.closedByEsc).map(([k]) => k);

@@ -89,13 +89,12 @@ test('earlierIds: 두 칸이면 오른쪽 칸 카드, 한 칸이면 없음', () 
 
 test('graphDepsKey: 같은 내용이 다시 채워지면 같은 열쇠(그래프를 다시 받지 않는다), 바뀌면 다른 열쇠', () => {
   const l1 = new Map([['k1', { linkId: 'k1', kind: 'prompt', count: 1 }]]);
-  const a = graphDepsKey({ links: l1, thread: new Map(), loops: new Map() });
-  assert.equal(graphDepsKey({ links: new Map([['k1', { linkId: 'k1', kind: 'prompt', count: 1 }]]), thread: new Map(), loops: new Map() }), a, '새 Map, 같은 내용');
-  assert.notEqual(graphDepsKey({ links: new Map([['k1', { linkId: 'k1', kind: 'prompt', count: 2 }]]), thread: new Map(), loops: new Map() }), a);
+  const a = graphDepsKey({ links: l1, thread: new Map() });
+  assert.equal(graphDepsKey({ links: new Map([['k1', { linkId: 'k1', kind: 'prompt', count: 1 }]]), thread: new Map() }), a, '새 Map, 같은 내용');
+  assert.notEqual(graphDepsKey({ links: new Map([['k1', { linkId: 'k1', kind: 'prompt', count: 2 }]]), thread: new Map() }), a);
   const th = new Map([['t1', { itemId: 't1', seq: 1 }], ['t2', { itemId: 't2', seq: 2 }]]);
-  const b = graphDepsKey({ links: l1, thread: th, loops: new Map() });
+  const b = graphDepsKey({ links: l1, thread: th });
   assert.notEqual(b, a, 'Thread 새 줄');
-  assert.equal(graphDepsKey({ links: l1, thread: new Map(th), loops: new Map() }), b);
-  assert.notEqual(graphDepsKey({ links: l1, thread: th, loops: new Map([['L', { loopId: 'L', status: 'active' }]]) }), b, '루프');
-  assert.equal(graphDepsKey({}), graphDepsKey({ links: new Map(), thread: new Map(), loops: new Map() }));
+  assert.equal(graphDepsKey({ links: l1, thread: new Map(th) }), b);
+  assert.equal(graphDepsKey({}), graphDepsKey({ links: new Map(), thread: new Map() }));
 });

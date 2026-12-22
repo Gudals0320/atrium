@@ -1,4 +1,4 @@
-// P107: 작업 중 테두리 빛. 판(캔버스)의 일하는 노드 둘레(.mt-node-run, P85)와 미션 맵의 일하는 카드 테두리 빛(PC Mission.jsx, 휴대폰 PhoneMission.jsx,
+// P107: 작업 중 테두리 빛. 판(캔버스)의 일하는 노드 둘레(.mt-node-run, P85)와 미션 맵의 일하는 카드 테두리 빛(MapCard.jsx,
 // styles.css·phone.css P107 덩어리). P102 번쩍임(lib/mission-flash.js)을 갈음한다.
 // - 판 설정 workLight(on: 늘 돈다, 기본 / system: 운영체제의 움직임 줄이기를 따른다 / off: 멈춘 상태 색 테두리)를 문서 뿌리 data-work-light로 옮긴다.
 //   도는지는 CSS가 정한다(값이 없을 때도 켬으로 본다, system은 @media prefers-reduced-motion, 가벼운 판 html.mt-lite는 늘 멈춤 또는 숨김).

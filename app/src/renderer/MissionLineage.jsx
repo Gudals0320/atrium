@@ -1,5 +1,4 @@
-// P153 r7: 세션 맵 PC = 시안 B "Lineage"(experiments/mm-concepts/project/B.dc.html, ARCH 4절 I6). 무한 캔버스 덮개. 옛 열 지도(Mission.jsx ClassicMission)는 숨은 설정 missionStyle: classic으로만.
-// - 배치는 lib/mission-lineage.js(순수 함수): 폴더 = 가로 띠(왼쪽 기둥: 이름·워크스페이스·세션 수·상태 비율 막대), 워크스페이스 = 띠 안의 줄,
+// P153 r7: 세션 맵 PC = 시안 B "Lineage"(experiments/mm-concepts/project/B.dc.html, ARCH 4절 I6). 무한 캔버스 덮개.// - 배치는 lib/mission-lineage.js(순수 함수): 폴더 = 가로 띠(왼쪽 기둥: 이름·워크스페이스·세션 수·상태 비율 막대), 워크스페이스 = 띠 안의 줄,
 //   줄마다 고정 칸(워크스페이스 · 리드 · 워커 · 다음 단계 · 솔로). 관계 선은 종류마다 모양·화살촉·작은 이름표. 왼쪽 레일은 폴더 > 워크스페이스 목차(누르면 그 줄로).
 //   칸 머리는 화면 위(위 줄 아래)에 붙어 있고 끌기·확대를 따라 옮겨 간다(paint가 DOM에 바로).
 // - 사용자가 정한 것(시안 B보다 이긴다): 이름 "세션 맵", 줌(− % + 맞춤)만(단계 단추·미니맵·범례·B의 오른쪽 서랍 없음), 빈 곳 눌러도 안 닫힘(닫기 Esc·단추),
@@ -19,7 +18,6 @@ import { orchTag, sessionProgress, progressChip, progressRows, progressPopText }
 import { STATE_LABEL, shellProgram, shellStateText } from './lib/labels.js'; // P309: 셸에서 실행 중인 프로그램
 import { useT, errText } from './lib/i18n.js';
 import { leadTags } from './lib/cmd-input.js';
-import { MissionLight, DoneMark } from './Mission.jsx';
 import { SummaryColumn } from './SummaryColumn.jsx';
 import { commandDraft } from './Thread.jsx';
 import { noteMap, timedLayout } from './perf-trace.js'; // P210: 배치 셈·그래프 읽기·카드 그리기 세기(성능 기록 map 묶음)
@@ -156,7 +154,6 @@ export function LineageMap() {
   const sessions = useStore((st) => st.sessions);
   const links = useStore((st) => st.links);
   const thread = useStore((st) => st.thread);
-  const loops = useStore((st) => st.loops);
   const workspaces = useStore((st) => st.workspaces);
   const vgroups = useStore((st) => st.groups);
   const [graph, setGraph] = useState(null);
@@ -191,7 +188,7 @@ export function LineageMap() {
   const sumRef = useRef(sumOpen);
   sumRef.current = sumOpen;
 
-  // P210: 그래프는 그래프에 닿는 세션 값(graphKey: 이름·상태·소속·관계·마지막 지시 등, 활동 시각 빼고)·연결·전달·루프가 바뀔 때만 다시 읽는다.
+  // P210: 그래프는 그래프에 닿는 세션 값(graphKey: 이름·상태·소속·관계·마지막 지시 등, 활동 시각 빼고)·연결·전달이 바뀔 때만 다시 읽는다.
   //   바뀜이 잇따라도 미뤄지기만 하지 않게 첫 바뀜에서 300ms 뒤 한 번 읽고 그 사이 바뀜은 같이 담는다(전에는 바뀔 때마다 다시 미뤄 바쁜 동안 읽지 않았다).
   //   새 그래프가 시각 값만 다르면 앞 그래프를 그대로 쓴다(keepSameGraph, 배치를 다시 세지 않는다)
   const gkey = useMemo(() => graphKey(sessions), [sessions]);
@@ -207,7 +204,7 @@ export function LineageMap() {
       // 판이 바꾼 관계가 든 새 그래프가 오면 답을 받은(ok) 놓기 흉내는 걷는다
       api.call('mission.graph').then((g) => { noteMap('graph', performance.now() - t0); if (gen !== fetchGen.current) return; setGraph((prev) => keepSameGraph(prev, g)); setPending((p) => (p.some((x) => x.ok) ? p.filter((x) => !x.ok) : p)); }).catch((e) => { if (gen === fetchGen.current) toast(t('mission.fail', { error: errText(e) }), 'error'); });
     }, graph ? 300 : 0);
-  }, [open, gkey, links, thread, loops, reloadN]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, gkey, links, thread, reloadN]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onText = (e) => { const next = leadTags(e.detail); setTags((cur) => (cur.join('\n') === next.join('\n') ? cur : next)); };
     commandDraft.addEventListener('text', onText);

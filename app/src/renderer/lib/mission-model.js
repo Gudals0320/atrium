@@ -1,16 +1,13 @@
-// P94: 미션 맵의 역할·관계 모델. PC 창·PC 웹(Mission.jsx, lib/mission-layout.js)과 휴대폰(PhoneMission.jsx, lib/phone-mission.js)이 같이 쓴다. 순수 함수만 둔다(단위 시험 test/p94-lib.test.mjs).
+// P94: 세션 맵의 역할·관계 모델. PC(MissionLineage.jsx)와 휴대폰(PhoneMap.jsx, MobileMap.jsx)이 같이 쓴다. 순수 함수만 둔다(단위 시험 test/p94-lib.test.mjs).
 // - 한 쌍(A → B)의 선 여럿은 하나로 모은다(mergeEdges). 나무 부모는 하위 세션의 부모(parentId) > 역할 > 띄움 > 지시. 같으면 더 얕은 쪽(리드), 그다음 먼저 띄운 쪽. 고리는 만들지 않는다.
 // - 등급(rank): lead(하위가 있는 맨 위 세션), sub(하위가 있는 하위 세션), worker(부모가 있는 세션), solo(관계 없음).
 // - 역할 이름(roleName)은 부모 쪽 선의 역할(사람이 붙인 이름) 또는 하위 세션의 역할. 이름에서 묶음(family)을 고른다: review, test, docs, worker. 리드는 lead.
-// - 관계 종류(rel): spawn(부모 → 하위 세션, 띄움), role(역할 연결), prompt(알아챈 지시), human(사람의 명령 바·루프). 다른 워크스페이스로 간 선은 cross를 단다.
+// - 관계 종류(rel): spawn(부모 → 하위 세션, 띄움), role(역할 연결), prompt(알아챈 지시), human(사람의 명령 바). 다른 워크스페이스로 간 선은 cross를 단다.
 // - 팀 요약(team): 리드·sub 아래 모든 세션 수와 일함·응답 필요·잠듦 수. 리드가 일하지 않는데 팀이 일하면 "워커를 기다림"(waiting), 팀의 응답 필요는 리드에 올라온다(climb).
-// - 강조(focusOf): 한 세션을 가리키면 그 세션, 조상, 팀(자손), 바로 이어진 세션과 그 사이 선만 또렷하게.
 import { tierOf } from './overview.js';
 import { shownRole } from './roles.js'; // P141(#17)
 
-export const EDGE_ORDER = ['role', 'prompt', 'spawn', 'bar', 'loop'];
-export const REL_ORDER = ['spawn', 'role', 'prompt', 'human'];
-export const FAMILIES = ['lead', 'review', 'test', 'docs', 'worker'];
+export const EDGE_ORDER = ['role', 'prompt', 'spawn', 'bar'];
 const SESSION_KINDS = ['role', 'prompt', 'spawn'];
 const PARENT_RANK = { parent: 0, role: 1, spawn: 2, prompt: 3 };
 const kindRank = (k) => { const i = EDGE_ORDER.indexOf(k); return i < 0 ? EDGE_ORDER.length : i; };
@@ -27,7 +24,7 @@ export function mergeEdges(edges, has = () => true) {
     if (!p.kinds.includes(e.kind)) p.kinds.push(e.kind);
     p.parts.push(e);
     if (e.kind === 'role' && e.label) p.role = shownRole(e.label); // P141(#17)
-    if ((e.kind === 'prompt' || e.kind === 'bar' || e.kind === 'loop') && e.label && (e.lastAt || 0) >= p.lastAt) p.text = e.label;
+    if ((e.kind === 'prompt' || e.kind === 'bar') && e.label && (e.lastAt || 0) >= p.lastAt) p.text = e.label;
     if (e.kind !== 'spawn') p.count += e.count || 0;
     p.lastAt = Math.max(p.lastAt, e.lastAt || 0);
     if (e.active) p.active = true;
@@ -87,7 +84,7 @@ export function missionTree(graph) {
   return { nodes, byId, pairs, parent, via, kids, treeEdge: new Set([...via.values()].map((p) => p.id)) };
 }
 
-// 한 쌍의 관계 종류(모양). human은 사람에게서 오는 선(명령 바, 루프)
+// 한 쌍의 관계 종류(모양). human은 사람에게서 오는 선(명령 바)
 export function relOf(pair, tree) {
   const k = pair.kinds || [pair.kind];
   if (k.includes('spawn') || (tree && tree.byId.has(pair.to) && tree.byId.get(pair.to).parentId === pair.from)) return 'spawn';
@@ -128,45 +125,6 @@ export function roleModel(graph, { live = null, tiers = null, tree = null } = {}
   return out;
 }
 
-// 가리킨(고른) 세션의 강조 대상: { nodes: Set(그 세션, 조상, 팀, 바로 이어진 세션), pairs: Set(쌍 id: 둘 다 대상인 나무 선 + 그 세션에 닿는 선), lead }
-export function focusOf(tree, id, extraPairs = []) {
-  if (!id || !tree.byId.has(id)) return null;
-  const line = new Set([id, ...ancestors(tree, id), ...descendants(tree, id)]); // 조상 사슬과 팀
-  const nodes = new Set(line);
-  const all = [...tree.pairs, ...extraPairs];
-  const pairs = new Set();
-  for (const p of all) {
-    if (p.from === id || p.to === id) { pairs.add(p.id); nodes.add(p.from); nodes.add(p.to); } // 바로 이어진 세션
-    else if (tree.parent.get(p.to) === p.from && line.has(p.to)) pairs.add(p.id); // 사슬과 팀 안의 나무 선
-  }
-  return { nodes, pairs, lead: leadOf(tree, id) };
-}
-
-// 무리 차례: 워크스페이스 차례(order)를 가상 그룹(P44)끼리 붙여 다시 늘어놓는다. 그룹은 처음 나온 자리에 모인다.
-// vgroups: [{ id, name, members: [키] }] → { order: [키], groupOf: Map 키 → { id, name } }
-export function groupedOrder(order = [], vgroups = []) {
-  const groupOf = new Map();
-  for (const g of vgroups || []) for (const k of g.members || []) if (!groupOf.has(k)) groupOf.set(k, { id: g.id, name: g.name });
-  const out = [], seen = new Set();
-  const keys = [...(order || [])];
-  for (const g of vgroups || []) for (const k of g.members || []) if (!keys.includes(k)) keys.push(k);
-  for (const k of keys) {
-    if (seen.has(k)) continue;
-    const g = groupOf.get(k);
-    if (!g) { out.push(k); seen.add(k); continue; }
-    for (const m of keys) if (!seen.has(m) && groupOf.get(m) && groupOf.get(m).id === g.id) { out.push(m); seen.add(m); }
-  }
-  return { order: out, groupOf };
-}
-
-// 팀 요약 글(사전 함수 t): "워커 5 · 일함 2 · 응답 필요 1"
-export function teamText(m, t) {
-  if (!m || !m.team) return '';
-  const parts = [t('mmRole.team', { n: m.team.size })];
-  if (m.team.work) parts.push(t('mmRole.teamWork', { n: m.team.work }));
-  if (m.team.turn) parts.push(t('mmRole.teamTurn', { n: m.team.turn }));
-  return parts.join(' · ');
-}
 // 역할 칩 글: 리드는 "리드", 하위가 있는 하위 세션은 "역할 · 하위 리드"(short면 역할만, 휴대폰), 그 밖은 역할 이름(없으면 "하위 세션"·"연결 없음")
 export function roleText(m, t, { short = false } = {}) {
   if (!m) return '';
@@ -176,26 +134,10 @@ export function roleText(m, t, { short = false } = {}) {
   return m.rank === 'sub' && !short ? `${name} · ${t('mmRole.subLead')}` : name;
 }
 
-// ---- P95: 카드와 한 줄, 거르기, 요약 열(PC·휴대폰 같이) ----
+// ---- P95: 등급과 요약 열(PC·휴대폰 같이) ----
 // 상태가 없는 노드(시험 자료, 옛 판)는 분류(category)로 등급을 고른다
 const CAT_TIER = { working: 'work', needs_you: 'turn', done: 'review', exited: 'done', idle: 'rest' };
 export const nodeTier = (n, live = null) => (live || (n && n.state) ? tierFor(n, live) : CAT_TIER[n && n.category] || 'rest');
-// 쉼·잠듦·끝남은 한 줄로 물러난다(하위가 있으면 카드)
-export const REST_TIERS = ['rest', 'sleep', 'done'];
-export const restTier = (t) => REST_TIERS.includes(t);
-// 위 거르기 칸(P32의 분류 열쇠 그대로)과 등급: 맞지 않는 세션은 자리는 그대로 두고 흐리게
-// P149: 작업 완료 칸은 뺐다(작업 완료는 판 위 알약과 카드의 보라 표시로만 보인다, 사용자). filterMatch의 'done'은 옛 호출을 위해 남긴다
-export const FILTERS = ['all', 'needs_you', 'working', 'idle', 'exited'];
-export function filterMatch(tier, filter) {
-  switch (filter) {
-    case 'needs_you': return tier === 'turn' || tier === 'alert';
-    case 'working': return tier === 'work';
-    case 'idle': return tier === 'rest';
-    case 'done': return tier === 'review';
-    case 'exited': return tier === 'done' || tier === 'sleep';
-    default: return true;
-  }
-}
 // 모델과 노력 수준 한 낱말: "claude-opus-5-5" + "high" → "opus 5.5·high"
 export function modelText(model, effort) {
   // P137: /model이 보인 이름(Sonnet 5.5)과 다음 답의 ID(claude-sonnet-5-5)가 같은 글로 보이게 소문자로
@@ -228,7 +170,7 @@ export function missionSummary(ids, tierOfId) {
   return out;
 }
 
-// P179: 요약 열(옛 열 지도 P95와 세션 맵 Lineage가 같이 쓴다, SummaryColumn.jsx). missionSummary 위에
+// P179: 요약 열(세션 맵, SummaryColumn.jsx). missionSummary 위에
 // - 응답 필요 안은 응답 필요가 오류보다 먼저(그 밖은 맵 차례)
 // - 쉼 · 끝남(rest)은 쉼 → 절전 중 → 종료 차례(같은 등급 안은 맵 차례). P347: 요약 열에 그 묶음은 보이지 않는다(수 counts만 쓴다)
 // → missionSummary 결과

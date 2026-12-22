@@ -106,8 +106,8 @@ test('복수와 시간: 1 session / 2 sessions, 3m 4s ago / 3분 4초 전', () =
 test('백엔드 글: 열쇠가 있으면 번역(값 안의 열쇠와 목록도), 없으면 백엔드 글 그대로', () => {
   const r = { needsConfirm: true, message: '한국어 글', msg: { key: 'wsClose', vars: { name: 'a', root: 'C:/a' } } };
   assert.equal(tMsg(r), 'Close empty workspace a (C:/a). The folder and repo stay.');
-  const loop = { msg: { key: 'loopConfirm', vars: { target: '@w', prompt: 'go', when: { key: 'loopEvery', vars: { every: { key: 'dur.m', vars: { n: 5 } } } }, stops: [{ key: 'loopStopRuns', vars: { n: 3 } }, { key: 'loopStopText', vars: { text: 'done' } }] } } };
-  assert.match(tMsg(loop), /^Sends "go" to @w every 5 minutes\. Stops: after 3 sends, when "done" appears in the last answer/);
+  const nested = { msg: { key: 'detach', vars: { name: 'a', parent: { key: 'dur.m', vars: { n: 5 } } } } };
+  assert.match(tMsg(nested), /5 minutes/, '값 안의 열쇠도 번역한다');
   assert.equal(tMsg({ message: '그대로' }), '그대로');
   assert.equal(errText(Object.assign(new Error('이미 있는 이름: x'), { code: 'name_taken', key: 'nameTaken', vars: { name: 'x' } })), 'Name already taken: x');
   assert.equal(errText(Object.assign(new Error('연결 끊김'), { code: 'disconnected' })), 'Not connected to the backend');

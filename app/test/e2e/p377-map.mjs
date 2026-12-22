@@ -216,7 +216,6 @@ async function setup() {
 }
 
 async function shots() {
-  call('settings.set', { key: 'missionStyle', value: 'territories' });
   call('settings.set', { key: 'language', value: 'ko' });
   const seen = {};
   const undo = useDist(process.env.P377_DIST);

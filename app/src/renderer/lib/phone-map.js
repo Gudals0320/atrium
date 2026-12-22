@@ -83,12 +83,11 @@ export function earlierIds(lay) {
   return out;
 }
 // 그래프를 다시 받을 까닭의 열쇠(Map 객체가 바뀐 것이 아니라 내용이 바뀐 것만). 처음 불러오기로 같은 내용이 다시 채워지면 열쇠가 같아 다시 받지 않는다
-// (연결 직후 thread.list·loop.list가 채워지며 mission.graph를 한 번 더 받던 것, 실제 판 기록 2.1초의 119KB). 연결·루프는 내용, Thread는 마지막 줄
-export function graphDepsKey({ links, thread, loops } = {}) {
+// (연결 직후 thread.list가 채워지며 mission.graph를 한 번 더 받던 것, 실제 판 기록 2.1초의 119KB). 연결은 내용, Thread는 마지막 줄
+export function graphDepsKey({ links, thread } = {}) {
   const vals = (m) => (m && typeof m.values === 'function' ? [...m.values()] : Array.isArray(m) ? m : []);
   const lk = vals(links).map((l) => JSON.stringify(l)).sort().join('\n');
-  const lp = vals(loops).map((l) => JSON.stringify(l)).sort().join('\n');
   const th = vals(thread);
   const tl = th.length ? th[th.length - 1] : null;
-  return [lk, lp, tl ? `${tl.itemId}:${tl.seq}` : ''].join('|');
+  return [lk, tl ? `${tl.itemId}:${tl.seq}` : ''].join('|');
 }

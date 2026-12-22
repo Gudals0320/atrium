@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store.mjs';
 import { ScheduleEngine, SCHED, panelKeep, lateFiredAt, fireText } from '../src/schedules.mjs';
-import { LoopEngine } from '../src/loops.mjs';
 
 const L = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi, 0, 0).getTime();
 const H = 3600_000, M = 60_000;
@@ -177,18 +176,6 @@ test('P407 불변식 (4) 패널 목록: 열린·멈춘 것 + 끝난 실패·늦�
     assert.equal(panelKeep({ status: 'active' }, 0), true);
     assert.equal(panelKeep({ status: 'cancelled', endedAt: 0 }, 0), false);
   } finally { x.stop(); }
-});
-
-test('P407 불변식 (6) 루프 view: 저장되지 않는 대상 이름·리포를 세션 기록(닫힌 세션도)에서 채운다(다시 띄운 뒤 "@?"·"워크스페이스 없음" 묶음이 되지 않게)', () => {
-  const rows = new Map([['b2', { name: 'b2', label: null, workspaceKey: 'B' }]]);
-  const self = { ctx: { targetsOf: () => [], store: { getSession: (id) => rows.get(id) || null } }, now: () => 0 };
-  const mk = (o = {}) => ({ loopId: 'r1', target: { kind: 'session', id: 'b2' }, targetName: null, status: 'stopped', stopReason: 'session_closed', history: [], ...o });
-  const v = LoopEngine.prototype.view.call(self, mk());
-  assert.equal(v.targetName, 'b2'); assert.equal(v.workspaceKey, 'B');
-  const gone = LoopEngine.prototype.view.call(self, mk({ loopId: 'r2', target: { kind: 'session', id: 'zz' } }));
-  assert.equal(gone.targetName, null); assert.equal(gone.workspaceKey, null);
-  const named = LoopEngine.prototype.view.call(self, mk({ targetName: '이름', workspaceKey: 'A' }));
-  assert.equal(named.targetName, '이름'); assert.equal(named.workspaceKey, 'A', '있는 값은 그대로');
 });
 
 test('P407 지금 보내기 머리 글: 사람이 지금 보냄', () => {

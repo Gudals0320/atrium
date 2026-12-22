@@ -1,4 +1,4 @@
-// P179 단위 시험: 세션 맵 오른쪽 칸을 옛 열 지도의 요약 열 모양으로(공용 부품 SummaryColumn.jsx, 묶기 summaryColumn)
+// P179 단위 시험: 세션 맵 오른쪽 칸의 요약 열(SummaryColumn.jsx, 묶기 summaryColumn)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,12 +33,11 @@ test('수(counts): 작업 중·세션(모든 세션) 수, 빈 판', () => {
   assert.deepEqual([empty.turn, empty.work, empty.review, empty.rest, empty.counts.all], [[], [], [], [], 0]);
 });
 
-test('두 지도가 같은 부품: ClassicMission과 세션 맵이 SummaryColumn을 쓴다, 선 안내 문구는 두 사전에(P347: 쉼 · 끝남·바닥 수 줄 없음)', () => {
+test('세션 맵이 SummaryColumn을 쓴다, 선 안내 문구는 두 사전에(P347: 쉼 · 끝남·바닥 수 줄 없음)', () => {
   const col = read('SummaryColumn.jsx');
   for (const r of ['mm-sum-turn', 'mm-sum-work', 'mm-sum-review', 'mm-sum-foot', 'mm-legend', 'mm-legend-item']) assert.match(col, new RegExp(`data-role="${r}"`), r);
   for (const r of ['mm-sum-rest', 'mm-sum-rest-item', 'mm-sum-rest-more', 'mm-sum-split']) assert.doesNotMatch(col, new RegExp(`data-role="${r}"`), r);
   assert.doesNotMatch(col, /mmFoot\./);
-  assert.match(read('Mission.jsx'), /<SummaryColumn /);
   const ln = read('MissionLineage.jsx');
   assert.match(ln, /<SummaryColumn role="ln-summary"/);
   assert.match(ln, /data-action=\{sumOpen \? 'ln-sum-hide' : 'ln-sum-show'\}/);

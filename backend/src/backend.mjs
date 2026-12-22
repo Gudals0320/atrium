@@ -74,7 +74,8 @@ import { adoptTwin, reconcileWorkspaces } from './workspace-merge-ops.mjs'; // P
 import { migrateSingleCanvas } from './migrate-canvas.mjs';
 import { NEW_NODE, NEW_NODE_STEP, DEFAULT_ASPECT } from './canvas.mjs'; // P73: 새 세션 크기
 import { canvasHandlers, slotFor, placeSpawn, markPinned, anchorWorkspace, onSessionClosed, autoDockSplit, noteNodeMove, settleRegions, migrateDocks, migrateBoxesInside, reflowLines, markHandSize, handSizes, shiftKidsRight, settleOverlaps, overlapKeys } from './canvas-ops.mjs';
-import { attachFeatures } from './features.mjs'; // P6b: 출력 보기, Thread, 메모, 칸반, 루프, 미션 맵, 설정(ARCH 4절 I)
+import { noticeRetiredLoops } from './loops-retired.mjs'; // 걷은 루프의 마지막 알림
+import { attachFeatures } from './features.mjs'; // P6b: 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정(ARCH 4절 I)
 import { PERMISSION_MODES as MODES, touchesRemoteRules, touchesVoiceFix, resolveBotSettings, EFFORTS } from './settings.mjs';
 import { attachRecall } from './recall.mjs'; // P7: 되살리기, 닫힌 세션 다시 열기, 판 밖 대화(ARCH 4절 J)
 import { ensureShimExe } from './shim-exe.mjs'; // P208: atrium.exe 꾸러미
@@ -280,7 +281,7 @@ export class Backend {
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
     this.voiceEngine.on('phase', () => this.voiceStatusChanged());
-    this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·루프·뒤 일)
+    this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·뒤 일)
     this.tailscale.start();
     this.peers = new Peers({ api: this.api, log: (m) => this.log(m) });
     this.http = http.createServer((req, res) => this.onHttp(req, res));
@@ -515,6 +516,7 @@ export class Backend {
     this.features = attachFeatures(this);
     writeBoardLang(cfg, boardLangOfBackend(this)); // P422
     clock.mark('features');
+    try { noticeRetiredLoops(this); } catch (e) { this.log('retired loops notice error', e.stack); } // 걷은 루프: 돌던 것이 있으면 사람에게 한 번 알린다
     Object.assign(this.api.handlers, this.features.handlers);
     this.heavy = new HeavyTurns(this).start(); // heavy: 무거운 작업 차례(atrium heavy, 이 PC 전체의 표)
     Object.assign(this.api.handlers, this.heavy.handlers());
@@ -891,7 +893,7 @@ export class Backend {
       workspaceKey: s.workspaceKey || null, elsewhere: elsewhereOf(this.store.getWorkspace(s.workspaceKey), s.git),
       shell: s.kind === SHELL ? { atPrompt: rt.shell ? rt.shell.atPrompt : true, command: rt.shell ? rt.shell.command : null, procs: (rt.shell && rt.shell.procs) || [], since: rt.shell ? rt.shell.since : null, program: !!(rt.shell && rt.shell.program) } : null, // P309: program(화면을 차지한 채 조용한 프로그램)
       fromShell: !!rt.shellBase,
-      ...(this.features ? this.features.summaryExtra(s) : {}), // P6b: output(긴 답인지), loops(켜진 루프 수)
+      ...(this.features ? this.features.summaryExtra(s) : {}), // P6b: output(긴 답인지), sched(판 예약)
       ...(this.branch ? this.branch.summaryExtra(s) : {}), // P8: branch(깊이, 부모 이름, 하위 세션이면 역할)
       ...machineSummary(this, s), // P447: 원격 기계 { name, state(connected|reconnecting|offline…), cwd(box:~/…) } | null
       ...(this.sleeper ? this.sleeper.summaryExtra(s) : {}), // P21: sleep(잠든 때, 아낀 메모리, 깨우기 실패), waking
@@ -922,7 +924,7 @@ export class Backend {
     const idx = this.branch && this.branch.relIndex ? this.branch.relIndex() : null;
     return [...this.sessions.values()].map((s) => ({
       sessionId: s.sessionId, parentSessionId: this.workParentOf(s.sessionId, idx), name: shownName(s), kind: s.kind || 'claude', state: deriveState(s.rt).state, workspaceKey: s.workspaceKey || null,
-      delivering: this.queue ? this.queue.pending(s.sessionId) : 0, loops: this.features && this.features.loops ? this.features.loops.activeCount(s.sessionId) : 0,
+      delivering: this.queue ? this.queue.pending(s.sessionId) : 0,
       bg: isSdk(s) && sdkBgView(s.rt) ? sdkBgView(s.rt).n : s.rt.bg ? s.rt.bg.tasks.length : null, // P367: SDK 세션은 stream·hook·띄운 도구 결과 합
     }));
   }

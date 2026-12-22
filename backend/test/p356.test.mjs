@@ -16,7 +16,7 @@ function sum(i, over = {}) {
 }
 const sums = Array.from({ length: 60 }, (_, i) => sum(i));
 const links = sums.filter((s) => s.parentSessionId).map((s) => ({ from: s.parentSessionId, to: s.sessionId, linkId: 'l' + s.name, spawned: true, role: 'worker', observed: true, lastText: long(500), count: 3, lastAt: 9 }));
-const graph = missionGraph({ sessions: sums, links, thread: [{ itemId: 'i1', t: 1, text: long(300), results: [{ sessionId: sums[0].sessionId, phase: 'done' }] }], loops: [] });
+const graph = missionGraph({ sessions: sums, links, thread: [{ itemId: 'i1', t: 1, text: long(300), results: [{ sessionId: sums[0].sessionId, phase: 'done' }] }] });
 
 test('맵 답: 세션 노드만, 자주 바뀌는 값(상태·분류·시각·질문·오류)은 없다, 지시는 120자', () => {
   const m = mapOf(graph, [{ id: 'g1', name: 'Folder', members: ['c:/w/ws1'], auto: true, root: 'c:/w' }]);
@@ -40,7 +40,7 @@ test('맵 답: 사람·루프 선과 선의 횟수·시각·지시 글은 없다
   assert.ok(m.edges.every((e) => Number.isInteger(e.f) && Number.isInteger(e.t)), '세션끼리만(차례 번호)');
   assert.ok(m.edges.every((e) => !('count' in e) && !('lastAt' in e) && !('active' in e) && !('id' in e)));
   assert.ok(m.edges.filter((e) => e.label).every((e) => e.k === 'role'));
-  assert.ok(!m.edges.some((e) => e.k === 'bar' || e.k === 'loop'));
+  assert.ok(!m.edges.some((e) => e.k === 'bar'));
 });
 
 test('맵 답 크기: 세션 60개(긴 지시·워크트리 브랜치·하위 선)에 mission.graph의 4분의 1 아래, 20KB 아래', () => {
@@ -52,11 +52,11 @@ test('맵 답 크기: 세션 60개(긴 지시·워크트리 브랜치·하위 �
 
 test('맵 열쇠: 상태·활동·이름(줄에서 덧입힘)만 바뀌면 같고, 구조(부모)가 바뀌면 다르다', () => {
   const k0 = mapKeyOf(mapOf(graph));
-  const g1 = missionGraph({ sessions: sums.map((s) => ({ ...s, state: 'ready', lastActivityAt: 7, turn: null, ask: null })), links, thread: [], loops: [] });
+  const g1 = missionGraph({ sessions: sums.map((s) => ({ ...s, state: 'ready', lastActivityAt: 7, turn: null, ask: null })), links, thread: [] });
   assert.equal(mapKeyOf(mapOf(g1)), k0, '상태·시각·사람 선만 다름');
-  const g1b = missionGraph({ sessions: sums.map((s, i) => (i === 9 ? { ...s, name: 'renamed' } : s)), links, thread: [], loops: [] });
+  const g1b = missionGraph({ sessions: sums.map((s, i) => (i === 9 ? { ...s, name: 'renamed' } : s)), links, thread: [] });
   assert.equal(mapKeyOf(mapOf(g1b)), k0, '이름은 줄에서');
-  const g2 = missionGraph({ sessions: sums.map((s, i) => (i === 8 ? { ...s, parentSessionId: sums[2].sessionId, lineageParentSessionId: sums[2].sessionId } : s)), links, thread: [], loops: [] });
+  const g2 = missionGraph({ sessions: sums.map((s, i) => (i === 8 ? { ...s, parentSessionId: sums[2].sessionId, lineageParentSessionId: sums[2].sessionId } : s)), links, thread: [] });
   assert.notEqual(mapKeyOf(mapOf(g2)), k0);
 });
 

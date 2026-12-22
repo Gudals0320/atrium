@@ -175,8 +175,8 @@ try {
   step('2a 처음 뜰 때 그룹·묶음 항목·그룹 대상 루프를 지우고 판 이벤트로 남긴다', ev.length === 1 && ev[0].data.groups.length === 2 && ev[0].data.loops.length === 1 && ev[0].data.batchItems.queued === 1 && ev[0].data.members.length === 2, ev[0] && ev[0].data);
   step('2b 표가 지워지고 세션 소속이 풀린다(옛 한 줄 메모 표는 그대로 둔다)', !tables.includes('groups') && !tables.includes('batch_items') && leftGroupIds === 0 && groupLoops === 0 && notesLeft >= 1, { tables: tables.filter((t) => /group|batch|note/.test(t)), leftGroupIds, groupLoops, notesLeft });
   step('2c 노드는 그 자리에 남는다', moved.length === 0, { moved, s1: after.s1, s2: after.s2 });
-  const ui2 = await page.evaluate(() => ({ groupNodes: document.querySelectorAll('.react-flow__node-group').length, badges: document.querySelectorAll('.mt-node-group').length, loops: [...window.__mt.getState().loops.values()].length }));
-  step('2d 창에 그룹 배경·표시·루프가 남지 않는다', ui2.groupNodes === 0 && ui2.badges === 0 && ui2.loops === 0, ui2);
+  const ui2 = await page.evaluate(() => ({ groupNodes: document.querySelectorAll('.react-flow__node-group').length, badges: document.querySelectorAll('.mt-node-group').length }));
+  step('2d 창에 그룹 배경·표시가 남지 않는다', ui2.groupNodes === 0 && ui2.badges === 0, ui2);
   await page.evaluate(() => window.__mt.getState().fitAll && window.__mt.getState().fitAll(0));
   await sleep(1200);
   await shot(page, 'p22-05-migrated');
