@@ -21,7 +21,7 @@
 
 1. 시험 세션을 끈다(`atrium kill <이름> --yes`). 백엔드를 먼저 멈추면 세션을 끄지 못한다.
 2. 창을 닫는다. 열린 창은 꺼진 백엔드를 다시 띄운다. 트레이 상주를 켰으면 `atrium settings set tray off`(또는 트레이의 끝내기)로 앱을 끝낸다.
-3. 루프는 `atrium loop rm`으로 모두 지운다(시험할 때 횟수는 작게, 주기는 짧게).
+3. 되풀이 예약은 `atrium schedule --cancel <번호>`로 모두 지운다.
 4. 터미널 서버와 백엔드를 멈추고(`atrium terminal stop --yes`, `backend stop`) 그 판의 hc 상태 폴더(`%LOCALAPPDATA%\herdr-core\<세션>`)를 지운다.
 5. 데이터 폴더는 위 단계를 마친 뒤에 지운다. 먼저 지우면 CLI가 판을 찾지 못한다.
 
@@ -78,7 +78,7 @@
 - 옛 한국어 글을 단언하는 시험은 한국어로 돌린다(판은 settings language ko나 `b.boardLang = () => 'ko'`, 세션 lang 없음 = ko, CLI는 env `ATRIUM_LANG=ko`, 레인 시험은 `test/lang-ko.mjs`를 먼저). 영어 세션 글은 `boardAgent({ env: { ...ENV, ATRIUM_LANG: 'en' } })`로 보고, 할 일 정리 봇 실시험은 열린 손 카드를 닫은 뒤 한다(`hand_open`). 전체 backend 시험을 무거운 일과 함께 돌리면 P512 C1이 시간 초과로 떨어질 수 있다(혼자 다시). 시험 판의 판 언어는 기본 en이고 사람 CLI는 데이터 폴더 `board-lang`을 따른다.
 - 판은 프로젝트 표시(`README*` 등)를 폴더마다 30초 담아 두니 표시를 바꾸는 시험은 `workspace.list`를 다시 부르며 기다린다.
 - 원격: `p59-remote.mjs`. 패스키는 CDP 가상 인증기(`p59-lib.mjs`). 끊김은 `backend/tools/ts-sim-proxy.mjs` dropWs, WebKit 페이지 죽음은 그 웹 프로세스를 PID로 끈다.
-- 화면 바뀐 뒤 그대로 돌지 않는 옛 시험: 휴대폰 목록·판 화면(p74·p76·p87 등), 워크스페이스 탭(p43·p98 등), 모델 연결(p137), 칸 머리(p153·p202).
+- 화면 바뀐 뒤 그대로 돌지 않는 옛 시험: 휴대폰 목록·판 화면(p74·p76·p87 등), 워크스페이스 탭(p43·p98 등), 칸 머리(p153·p202).
 - 창 시험은 `app/test/e2e/p<번호>-<주제>.mjs`이고 무엇을 어떻게 보는지(인자, 판 값)는 파일 머리에 있다(주제로 찾기: `ls app/test/e2e | grep <주제>`, `atrium know "<주제> 창 시험"`). 배치는 창 판 대신 가짜 판으로 판 배치 코드를 그대로 돌리고(`experiments/p350/p350/sim.mjs`), 겹침 불변식은 무작위 가짜 판(`backend/test/p362-fuzz.mjs`)이다.
 - README 그림·영상: `app/test/e2e/p273-readme-shots.mjs`(`MT_E2E_OUT_DIR`·`MT_E2E_DEMO`, 앱 빌드 뒤. 영상은 `video|video-check|video-publish`, ffmpeg, 1MiB 아래). 계정 글(배너 요금제, Claude Code가 찍는 주간 한도 줄)은 `readme-mask.mjs`가 덮고 남으면 멈춘다. README 시험 `backend/test/p425.test.mjs`는 그림·영상 목록, 절 차례, en/ko 같은 구성을 고정하고 하네스·명령 표는 `llms.txt`에서 본다.
 - 판의 셸 세션에는 `atrium`이 PATH에 없다(에이전트 세션만). 대기열 묶임·늦은 머리·inbox 실시험은 `p440-live.mjs`(판을 `ATRIUM_STALE_HEADER_MS`·`ATRIUM_STALL_NOTICE_MS`·`ATRIUM_STALL_CHECK_MS`로 줄임, 개발용 판만), --wait·질문 창 두 길은 `p441-omo.mjs`(haiku 리드는 금방 답하니 먼저 긴 글쓰기로 바쁘게 한다). 상태 줄 시험(P428)은 `ATRIUM_CLAUDE_USER_SETTINGS`로 기록 명령을 물리고 backend 아래 복사본은 .cjs로 둔다.
