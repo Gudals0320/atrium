@@ -87,7 +87,8 @@ async function board() {
   const ws = await workspaceOf(root);
   store.insertWorkspace({ ...ws, createdAt: 1 });
   const sent = []; const casts = [];
-  const b = { store, sessions: new Map(), log: () => {}, linkEvent: () => {}, sent,
+  const b = { store, sessions: new Map(), log: () => {}, linkEvent: () => {}, sent, tempDir: path.join(root, 'no-temp'), // 시험 폴더가 OS 임시 폴더 안이라, 임시 폴더를 받는 규칙이 '밖' 시험을 가리지 않게 한다(done-record-roots.test.mjs가 그 규칙을 본다)
+   
     queue: { enqueue: (sid, text) => { sent.push({ sid, text }); return { deliveryId: 'd' + sent.length }; } },
     broadcastSession: (s, o) => casts.push([s.name, o && o.cause]) };
   const branch = { relIndex: () => ({ workParentOf: () => null }), rowOf: () => null };

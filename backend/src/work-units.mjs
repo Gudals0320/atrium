@@ -18,8 +18,9 @@ import { keepClearPlan, isKeep } from './keep-worker.mjs'; // lean-workers: --ke
 import { UnitStops, launchArgsSuspect, badArgsText, turnErrorDetail } from './unit-stops.mjs'; // P181: 보고 없이 멈춤 알림
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
+import { checkRecordFiles, copyRecords, recordFolder, recordLines, recordBrief, mainCheckoutOf, readRecord, tempRoot, BRIEFS_DIR } from './records.mjs'; // P334: done --record. P510: 지시서 기록
 import { LaneWork } from './lane-work.mjs'; // P500: 레인 항목 ↔ 일 단위
+import { resumeCwdOf } from './home-wt.mjs'; // 진행 메모 자리: 세션의 제 워크트리
 import { canonDoneLines } from './land-plan.mjs'; // k15: done 알림의 관할 정본 줄
 import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs'; // P443: 진행 메모 폴더(progress/, .atrium/.gitignore로 git 밖)
 import { gitTop, slash } from './launch.mjs'; // P443: 진행 메모 자리 = 작업 폴더의 git 뿌리
@@ -237,7 +238,7 @@ export class WorkUnits {
   briefFor(caller, brief, text) { return brief || this.autoBrief(caller, text); }
 
   // ---------- P510: 지시서 기록(.atrium/briefs/<워커 이름>-<일 ID>/) ----------
-  // --brief <파일>: 맡긴 세션의 폴더·워크스페이스·주 체크아웃 안의 보통 파일만(records.mjs 규칙: 비밀 꼴 이름·.git 거절, 2MB). 거절이면 던진다(보내지 않는다)
+  // --brief <파일>: 맡긴 세션의 폴더·제 워크트리·워크스페이스·주 체크아웃 안의 보통 파일만(임시 폴더는 받지 않는다. records.mjs 규칙: 비밀 꼴 이름·.git 거절, 2MB). 거절이면 던진다(보내지 않는다)
   briefFiles(caller, p) {
     const { roots, main } = this.recordPlaces(caller);
     const lang = this.langOf(caller);
@@ -399,7 +400,8 @@ export class WorkUnits {
     }
     return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId, late });
   }
-  // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃
+  // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 제 워크트리, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃. temp: 기록·레인 근거로 함께 받는 임시 폴더(지시서와 원격 세션은 쓰지 않는다)
+  //   제 워크트리(rt.home)를 따로 넣는 까닭: 자다 깬 claude -w 하위는 s.cwd·rt.cwd가 모두 주 체크아웃일 수 있다(home-wt.mjs)
   recordPlaces(s) {
     if (this.b.remoteWt && sessionMachine(s)) return this.b.remoteWt.recordPlaces(s, (p) => this.recordPlaces(p)); // P450: 원격 세션은 판이 ssh로 받아 둔 사본만(remote-wt-board stageBody), 주 체크아웃은 그 워크트리의 이 PC 저장소나 부모의 것
     const st = this.store();
@@ -407,12 +409,12 @@ export class WorkUnits {
     const cwd = (s.rt && s.rt.cwd) || s.cwd || null;
     const root = (w && w.root) || cwd;
     const main = root ? mainCheckoutOf(root) : null;
-    return { roots: [s.cwd, s.rt && s.rt.cwd, w && w.root, main].filter(Boolean), main };
+    return { roots: [s.cwd, s.rt && s.rt.cwd, s.rt && s.rt.home && s.rt.home.path, w && w.root, main].filter(Boolean), main, temp: tempRoot(this.b) };
   }
   saveRecords(caller, unit, paths) {
-    const { roots, main } = this.recordPlaces(caller);
+    const { roots, main, temp = null } = this.recordPlaces(caller);
     if (!main) throw apiError('bad_request', tw(this.langOf(caller), 'recordNoWs'));
-    const files = checkRecordFiles(paths, roots, { lang: this.langOf(caller) }); // P423: 부른 세션의 언어
+    const files = checkRecordFiles(paths, roots, { lang: this.langOf(caller), temp }); // P423: 부른 세션의 언어
     let rec;
     try { rec = copyRecords(files, main, recordFolder(this.nameOf(caller.sessionId), unit.id)); } catch (e) { throw apiError('record_failed', tw(this.langOf(caller), 'recordCopy', { error: e.message })); }
     this.store().addEvent(caller.sessionId, 'unit_records', { unitId: unit.id, dir: rec.dir, files: rec.files });
@@ -510,8 +512,10 @@ export class WorkUnits {
     const first = u.id;
     // P449: 원격 기계 세션은 원격 posix 경로 그대로(이 PC에서 path.resolve·git·mkdir하지 않는다: 전에는 E:\home\…을 이 PC에 만들었다). 폴더는 워커가 만든다
     if (sessionMachine(s)) return { path: `${String(cwd).replace(/\/+$/, '')}/${ATRIUM_DIR}/progress/${recordFolder(this.nameOf(s.sessionId), first)}.md`, exists: null };
-    const top = gitTop(cwd);
-    const root = top || cwd;
+    const home = resumeCwdOf(s); // 제 워크트리가 있으면 거기(자다 깬 뒤 rt.cwd는 주 체크아웃일 수 있다)
+    const at = home.home && !home.gone ? home.cwd : cwd;
+    const top = gitTop(at);
+    const root = top || at;
     const dir = path.join(root, ATRIUM_DIR, 'progress');
     if (make) try { if (top) ensureAtriumDir(root); fs.mkdirSync(dir, { recursive: true }); } catch (e) { this.b.log && this.b.log('progress dir error', e.message); }
     const file = path.join(dir, recordFolder(this.nameOf(s.sessionId), first) + '.md');

@@ -64,7 +64,7 @@ export const TEXTS = {
       Closes your current task from the board (the task whose first prompt has a "[Atrium] … task u…" header). ok means finished, failed means you could not.
       The result and report go once to the session that gave the task (if that session is waiting with atrium wait, that wait receives it; otherwise the board puts it in on that session's turn).
       Put everything the task asks you to report in this text and don't send it separately some other way. Rest after closing. Exit code 1 if there is no open task
-      --record: result files of research, audit, proposal, measurement or handover work (repeat for several) are attached instead of committed. The board copies them to .atrium/records/<name>-<task>/ in the main checkout (outside git) and attaches the paths to the report (only files in the repo, up to 2MB per file and 20 files; secret-looking names are refused)
+      --record: result files of research, audit, proposal, measurement or handover work (repeat for several) are attached instead of committed. The board copies them to .atrium/records/<name>-<task>/ in the main checkout (outside git) and attaches the paths to the report (only files in the repo or the temp folder, up to 2MB per file and 20 files; secret-looking names are refused)
       Branch workers (k16): commit, git merge <target>, the repo tests, atrium land, then done ok. An unlanded done ok is refused (exit code 1, the task stays open); after a landed one the board closes you and removes your worktree. A --review task or a remote worker closes without landing and the parent lands it
   atrium land [<worker>]   Lands your branch on the target branch (k16): checks the worktree is clean, refuses if the target moved ahead (merge it again and test), git merge --ff-only in the checkout that holds the target (only the ref moves if none does), pushes if merge.json push is on (a push failure keeps the local landing). The git steps run in your shell; the board records the landing.
       atrium land <worker> lands a sub of yours that waits to land after its done ok (--review task or remote worker); the board then closes it and removes its worktree
@@ -180,7 +180,7 @@ This command works only in sessions the board launched. There are no other board
       보드가 맡긴 지금 일(첫 요청 앞에 "[Atrium] … 맡긴 일 u…" 머리가 붙은 일)을 닫는다. ok는 끝냈다, failed는 못 했다.
       값과 보고는 맡긴 세션에게 한 번 간다(그 세션이 atrium wait로 기다리는 중이면 그 기다림이 받고, 아니면 보드가 그 세션 차례에 넣는다).
       일이 보고하라는 것은 이 글에 넣고 다른 길로 따로 보내지 않는다. 닫은 뒤 쉰다. 열린 일이 없으면 종료 코드 1
-      --record: 조사·감사·제안·측정·인계 같은 일의 결과 파일(여럿이면 되풀이)은 커밋하지 않고 붙인다. 보드가 주 체크아웃의 .atrium/records/<이름>-<일>/(git 밖)로 복사하고 보고에 경로를 붙인다(저장소 안 파일만, 파일 2MB·20개까지, 비밀 같은 이름은 거절)
+      --record: 조사·감사·제안·측정·인계 같은 일의 결과 파일(여럿이면 되풀이)은 커밋하지 않고 붙인다. 보드가 주 체크아웃의 .atrium/records/<이름>-<일>/(git 밖)로 복사하고 보고에 경로를 붙인다(저장소나 임시 폴더 안 파일만, 파일 2MB·20개까지, 비밀 같은 이름은 거절)
       브랜치 워커(k16): 커밋, git merge <대상>, 저장소 시험, atrium land, 그다음 done ok. 착지 전 done ok는 거절된다(종료 코드 1, 일은 열린 채). 착지한 done ok 뒤 판이 너를 닫고 워크트리를 지운다. --review 일과 원격 워커는 착지하지 않고 닫고 부모가 착지한다
   atrium land [<워커>]   네 브랜치를 대상 브랜치에 착지한다(k16): 작업 트리가 깨끗한지 보고, 대상이 앞서 갔으면 거절하고(다시 합치고 시험), 대상을 쥔 체크아웃에서 git merge --ff-only(쥔 체크아웃이 없으면 ref만 옮긴다), merge.json push가 켜져 있으면 올린다(올리기가 실패해도 로컬 착지는 남는다). git 일은 네 셸에서 돌고 판이 착지를 기록한다.
       atrium land <워커>는 done ok 뒤 착지 대기인 네 하위(--review 일, 원격 워커)를 착지한다. 판이 그 하위를 닫고 워크트리를 지운다

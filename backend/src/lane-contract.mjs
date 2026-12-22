@@ -1,7 +1,7 @@
 // P503: 레인 기준의 판 쪽(레인 개편 M2.2). 문서 칸과 순수 연산은 plan.mjs, 여기는 저장소가 필요한 것만.
 // P509: 계약 덩이(약해진 계약 카드·합의 카드)를 걷어 근거 고르기, 쓰기 때의 레인 정보, 쓴 뒤 이벤트·관리자 소식만 남았다(파일 이름은 그대로).
 // - 근거(pass·fail·block·ready의 --evidence): 판에 있는 일 ID면 일, 아니면 파일. 일은 이 레인에 이어진(P500 unit_lanes) 끝난 일(done·failed)이어야 한다.
-//   파일은 done --record와 같은 검사(records.mjs checkRecordFiles: 그 세션의 작업 폴더·워크스페이스 뿌리·주 체크아웃 안의 보통 파일, .git·.ssh 밖, 비밀 꼴 이름 거절, 크기)를 거친다.
+//   파일은 done --record와 같은 검사(records.mjs checkRecordFiles: 그 세션의 작업 폴더·제 워크트리·워크스페이스 뿌리·주 체크아웃과 OS 임시 폴더 안의 보통 파일, .git·.ssh 밖, 비밀 꼴 이름 거절, 크기)를 거친다.
 //   주 체크아웃 안(.atrium/records 포함)의 파일은 주 체크아웃 기준 상대 경로로 남긴다. 그 밖(워커 워크트리 등)의 파일은 찍을 때 주 체크아웃의
 //   .atrium/records/lane-<번호>/<기준 ID>/로 복사하고 그 복사본을 남긴다(착지 뒤 판이 워크트리를 치워도 남게). 복사가 실패하면 찍지 않는다.
 //   연산을 먼저 한 번 돌려 규칙(만든 쪽·근거 수 등)에 걸리지 않을 때만 복사한다(거절된 pass가 파일을 남기지 않게).
@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findMs } from './plan.mjs';
-import { checkRecordFiles, copyRecords, inside, mainCheckoutOf } from './records.mjs';
+import { checkRecordFiles, copyRecords, inside, mainCheckoutOf, tempRoot } from './records.mjs';
 import { sessionLangOf } from './lang.mjs';
 import { t as tl } from './texts/lane.mjs'; // P513: 근거 오류는 부른 세션의 언어
 
@@ -64,7 +64,7 @@ export class LaneContract {
     const u = this.b.branch && this.b.branch.units;
     if (u && u.recordPlaces) return u.recordPlaces(s);
     const root = (s.rt && s.rt.cwd) || s.cwd || null;
-    return { roots: [s.cwd, s.rt && s.rt.cwd].filter(Boolean), main: root ? mainCheckoutOf(root) : null };
+    return { roots: [s.cwd, s.rt && s.rt.cwd, s.rt && s.rt.home && s.rt.home.path].filter(Boolean), temp: tempRoot(this.b), main: root ? mainCheckoutOf(root) : null };
   }
   // 에이전트의 연산들 → { ops(근거를 고른 꼴로), copies: [{ op: 번호, k: 근거 번호, file, crit }] }. 받은 kind는 믿지 않고 늘 다시 가린다
   prepare(r, ops, actor) {
@@ -93,7 +93,7 @@ export class LaneContract {
         let abs = typeof e === 'object' && e.abs ? String(e.abs) : ref;
         if (!path.isAbsolute(abs)) abs = path.resolve((s.rt && s.rt.cwd) || s.cwd || where.main, abs);
         let f;
-        try { [f] = checkRecordFiles([abs], where.roots, { lang }); } catch (x) { throw err(x.code || 'bad_request', tl(lang, 'evBadFile', { msg: String(x.message) })); } // 검사는 done --record와 같다. P513: records 글 그대로, ko만 낱말 바꿔치기(사전)
+        try { [f] = checkRecordFiles([abs], where.roots, { lang, temp: where.temp || null }); } catch (x) { throw err(x.code || 'bad_request', tl(lang, 'evBadFile', { msg: String(x.message) })); } // 검사는 done --record와 같다. P513: records 글 그대로, ko만 낱말 바꿔치기(사전)
         if (!f.bytes || blankFile(f.src)) throw err('bad_request', tl(lang, 'evBlank', { path: abs }));
         if (inside(f.src, where.main) && !underOtherTree(f.src, where.main)) return { kind: 'file', ref: slash(path.relative(where.main, f.src)), note }; // 주 체크아웃 안(.atrium/records 포함, 다른 작업 트리 밖): 상대 경로
         copies.push({ op: i, k, file: f, crit: String(op.id) });

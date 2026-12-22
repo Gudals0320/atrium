@@ -1,10 +1,12 @@
 // P334: 일 기록(atrium done ok|failed "<보고>" --record <파일>). 조사·감사·제안·측정·인계 같은 긴 일의 결과물은 저장소 문서(docs/)로 커밋하지 않고
 //   판이 워크스페이스 주 체크아웃의 .atrium/records/<세션 이름>-<일 ID>/로 복사해 둔다(워크트리를 치워도 남게. records/는 .atrium/.gitignore로 git 밖, K1).
-// - 받는 파일: 그 세션의 작업 폴더·워크스페이스 뿌리·주 체크아웃 안의 보통 파일만(진짜 경로로 본다: 정션·심볼릭 링크로 밖을 가리키면 거절).
+// - 받는 파일: 그 세션의 작업 폴더·제 워크트리(rt.home)·워크스페이스 뿌리·주 체크아웃과 OS 임시 폴더(tempRoot, 사람 결정 2026-12-22) 안의 보통 파일만
+//   (진짜 경로로 본다: 정션·심볼릭 링크로 밖을 가리키면 거절). 임시 폴더는 기록과 레인 근거에만 연다. 지시서(--brief)와 원격 세션은 받지 않는다.
 //   .git 안, 비밀 같은 이름(.env, 키·인증서, id_rsa, secret·token·password·credential이 든 이름)은 거절한다. 파일 하나 RECORD_FILE_MAX, 한 일에 RECORD_FILES_MAX개까지.
 // - 일(work_units.records)에 { dir, files: [{ name, bytes }], at }를 남기고, 위 세션이 받는 done 글에 "기록 <경로>"가 붙고,
 //   창(PC 카드·세션 맵·휴대폰)이 그 세션의 마지막 기록을 눌러 연다(records.read).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { ATRIUM_DIR, ensureAtriumDir } from './doc-check.mjs';
 import { makeT } from './texts/index.mjs';
@@ -25,6 +27,9 @@ const real = (p) => { try { return fs.realpathSync.native(p); } catch { try { re
 const low = (p) => (process.platform === 'win32' ? slash(p).toLowerCase() : slash(p));
 // a가 dir 안(같거나 아래)인가
 export function inside(a, dir) { const x = low(a).replace(/\/+$/, ''), d = low(dir).replace(/\/+$/, ''); return x === d || x.startsWith(d + '/'); }
+
+// 기록·근거로 받는 임시 폴더. b.tempDir은 시험이 자리를 바꿀 때만 쓴다(판은 os.tmpdir())
+export const tempRoot = (b) => (b && b.tempDir) || os.tmpdir();
 
 // 비밀 같은 이름(파일 이름 기준)
 const SECRET_NAMES = [
@@ -55,14 +60,16 @@ export function recordFolder(name, unitId) {
   return n + '-' + String(unitId || 'unit').replace(/[^\w-]+/g, '');
 }
 
-// 받은 경로들을 검사한다 → [{ src, name, bytes }]. roots: 받는 폴더들(진짜 경로로 비교)
+// 받은 경로들을 검사한다 → [{ src, name, bytes }]. roots: 받는 폴더들(진짜 경로로 비교). temp: 함께 받는 임시 폴더(없으면 받지 않는다)
 // P420: lang = 부른 세션의 언어. ko 글은 lane-contract.mjs·work-units.mjs가 낱말을 바꿔 다시 쓰므로 바꾸지 않는다
-export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, filesMax = RECORD_FILES_MAX, lang = 'ko' } = {}) {
+export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, filesMax = RECORD_FILES_MAX, lang = 'ko', temp = null } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).filter((p) => p != null && String(p).trim()).map(String);
   if (!list.length) return [];
   if (list.length > filesMax) throw apiError('bad_request', t(lang, 'rec.tooMany', { n: list.length, max: filesMax }));
   const okRoots = [...new Set((roots || []).filter(Boolean).map(real).filter(Boolean))];
   if (!okRoots.length) throw apiError('bad_request', t(lang, 'rec.noRoots'));
+  const tempReal = temp ? real(temp) : null;
+  if (tempReal) okRoots.push(tempReal);
   const out = [];
   for (const p of list) {
     if (!path.isAbsolute(p)) throw apiError('bad_request', t(lang, 'rec.notAbs', { p }));
@@ -70,7 +77,7 @@ export function checkRecordFiles(paths, roots, { fileMax = RECORD_FILE_MAX, file
     if (!r) throw apiError('bad_request', t(lang, 'rec.missing', { p }));
     let st; try { st = fs.statSync(r); } catch (e) { throw apiError('bad_request', t(lang, 'rec.unreadable', { p, error: e.message })); }
     if (!st.isFile()) throw apiError('bad_request', t(lang, 'rec.notFile', { p }));
-    if (!okRoots.some((d) => inside(r, d))) throw apiError('bad_request', t(lang, 'rec.outside', { p }));
+    if (!okRoots.some((d) => inside(r, d))) throw apiError('bad_request', t(lang, 'rec.outside', { p, temp: !!temp }));
     if (low(r).split('/').some((seg) => seg === '.git' || seg === '.ssh')) throw apiError('bad_request', t(lang, 'rec.gitSsh', { p }));
     const name = path.basename(r);
     if (secretName(name)) throw apiError('bad_request', t(lang, 'rec.secret', { name }));

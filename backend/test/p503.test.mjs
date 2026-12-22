@@ -31,7 +31,7 @@ async function board({ dir = tmp(), drive = {} } = {}) {
   const cfg = { profile: 'dev', terminalSession: 'atrium-dev-p503test', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
   const b = {
     features: { settings: { get: () => ({ language: 'ko' }) } }, // P513: 옛 한국어 단언은 ko 판으로(en 단언은 p513 시험)
-    cfg, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
+    cfg, tempDir: path.join(dir, 'no-temp') /* 시험 폴더가 OS 임시 폴더 안이다: 임시 폴더도 받는 규칙이 '밖' 시험을 가리지 않게(done-record-roots 시험이 그 규칙을 본다) */, apiToken: 'board-api-token', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), sent: [], spawned: [],
     api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {},
     adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
     hooked: (s) => s.rt.hooked !== false,
