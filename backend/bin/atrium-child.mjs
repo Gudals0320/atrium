@@ -478,6 +478,7 @@ function landFailText(r) {
   if (['dirty', 'behind', 'holder_dirty', 'holder_moved', 'locked', 'no_target', 'no_branch'].includes(r.code)) return TL('fail.' + r.code, { files, target: r.target, holder: r.holder, branch: r.branch });
   return TL('fail.other', { code: r.code, err: String(r.err || '').split(/\r?\n/).slice(-4).join(' ') });
 }
+const CANON_ASK_MAX = 6;
 async function landVerb() {
   if (rest.length > 1) fail(T('landUsage'), 2);
   const name = rest[0] ? String(rest[0]).replace(/^@/, '') : null;
@@ -493,6 +494,8 @@ async function landVerb() {
   if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));
   if (r.pushError) say(TL('pushFailCli', { err: r.pushError }));
   if (d.error) failWith('no.land', d.error);
+  const canon = (d.result && d.result.canon) || []; // 스스로 착지한 워커에게만: 틀려진 정본 문장을 done 글에 적게 한다
+  if (canon.length) say(TL('staleAsk', { topics: canon.slice(0, CANON_ASK_MAX), more: Math.max(0, canon.length - CANON_ASK_MAX) }));
   say(name ? TL('nextParent', { name }) : TL('nextSelf'));
 }
 

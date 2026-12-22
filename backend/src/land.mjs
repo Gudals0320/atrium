@@ -316,7 +316,7 @@ export class Lander {
       this.changed(m.ws);
     }
     const kc = o.name ? this.b.sessions.get(childId) : null;
-    return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(o.name ? { name: o.name } : {}), ...(kc && isKeep(kc) ? { kept: true } : {}) }; // lean-workers: kept
+    return { landed: true, unit: u ? u.id : null, tip, target: p.target, branch: p.branch, ...(!o.name && canon && canon.topics.length ? { canon: canon.topics } : {}), ...(o.name ? { name: o.name } : {}), ...(kc && isKeep(kc) ? { kept: true } : {}) }; // lean-workers: kept
   }
   // 창에 착지가 바뀌었다고 알린다(워크트리 상자·카드가 다시 읽는다)
   changed(ws) { try { if (this.b.api && this.b.api.broadcast) this.b.api.broadcast('land.updated', { workspace: ws || null }); } catch {} }

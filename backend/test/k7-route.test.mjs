@@ -142,6 +142,25 @@ test('merge(k7+k8): 저장소에 있는 실제 파일은 글로브에 안 맞으
   assert.deepEqual(route(o, { targets: ['pick.cjs'] }).unmatched, ['pick.cjs'], '끝 파일 이름으로 찾은 실제 파일이 관할 밖이어도 주제어로 가지 않는다');
 });
 
+test('정본 파일 이름과 그 낱말로도 찾고, 짧은 영문 주제어는 낱말 경계에서만 맞는다', () => {
+  const root = tmp();
+  execFileSync('git', ['init', '-q', '-b', 'dev', root]);
+  write(root, 'phone.md', '저장소의 다른 파일\n');
+  write(root, '.atrium/topics/api-sessions.md', TOPIC('판 창구', 'session.*', '표'));
+  write(root, '.atrium/topics/feature-session-map.md', TOPIC('맵', '연결 표지', '맵'));
+  write(root, '.atrium/topics/process-phone.md', TOPIC('손전화', '손전화', '페이지'));
+  write(root, '.atrium/topics/kinds.md', TOPIC('다른 종류', 'pi, omo', 'pi를 쓴다'));
+  const one = (t, a = {}) => ptrs(route({ root }, { targets: [t], ...a }));
+  assert.deepEqual(one('api-sessions'), ['.atrium/topics/api-sessions.md'], '`pi`가 api 안에서 맞지 않는다');
+  assert.deepEqual(one('api-sessions.md'), ['.atrium/topics/api-sessions.md']);
+  assert.deepEqual(one('session map'), ['.atrium/topics/feature-session-map.md']);
+  assert.deepEqual(one('phone'), ['.atrium/topics/process-phone.md']);
+  assert.deepEqual(one('phon'), [], '낱말의 일부는 아니다');
+  assert.deepEqual(one('phone.md'), [], '저장소에 있는 파일은 경로다');
+  assert.deepEqual(one('pi agent'), ['.atrium/topics/kinds.md']);
+  assert.deepEqual(one('api-sessions', { globOnly: true }), [], '일 머리(globOnly)는 이름으로 짐작하지 않는다');
+});
+
 test('merge(k7+k8): 주제 정본이 없으면 route는 파일 목록·.ignore·know.json을 읽지 않는다(done 길의 꺼진 저장소 불변)', () => {
   const root = tmp();
   execFileSync('git', ['init', '-q', '-b', 'dev', root]);

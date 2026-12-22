@@ -343,6 +343,11 @@ function relTarget(root, t) {
   }
   return s.replace(/\\/g, '/').replace(/^\.\//, '');
 }
+// 정본 파일 이름 대조용 꼴: `.atrium/topics/feature-session-map.md` → `feature-session-map`, `session map` → `session-map`
+const nameKey = (s) => String(s).trim().toLowerCase().replace(/[\s_]+/g, '-');
+const topicName = (f) => nameKey(path.posix.basename(f).replace(/\.(?:md|markdown)$/i, ''));
+// 대상 w가 관할 주제어 v를 품는가. 짧은 영문 주제어(3자까지: `pi`, `hc`)는 낱말 경계에서만(`api-sessions`가 `pi`에 걸렸다)
+const holds = (w, v) => (/^[a-z0-9]{1,3}$/.test(v) ? new RegExp(`(?:^|[^a-z0-9])${v}(?:$|[^a-z0-9])`).test(w) : w.includes(v));
 export function topicTable(root) {
   const dir = path.join(root, '.atrium');
   const map = new Map();
@@ -393,8 +398,8 @@ export function route(o, a = {}) {
     const w = g.rel.toLowerCase();
     // k7: 주제어 안의 *는 아무 글자(관할 `session.*`이 `session.spawn`에 맞는다)
     const star = (v) => v.includes('*') && new RegExp(`^${v.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`, 'i').test(w);
-    for (const j of t.jurisdiction) if (j.type === 'word' && (j.value.toLowerCase().includes(w) || w.includes(j.value.toLowerCase()) || star(j.value))) out.push({ target: g.raw, item: j.value });
-    if (!out.length && w.length >= 2 && `${t.title} ${t.topic}`.toLowerCase().includes(w)) out.push({ target: g.raw, item: T(lang, 'routeByName') });
+    for (const j of t.jurisdiction) if (j.type === 'word' && (j.value.toLowerCase().includes(w) || holds(w, j.value.toLowerCase()) || star(j.value))) out.push({ target: g.raw, item: j.value });
+    if (!out.length && w.length >= 2 && (`${t.title} ${t.topic}`.toLowerCase().includes(w) || `-${topicName(t.file)}-`.includes(`-${nameKey(w)}-`))) out.push({ target: g.raw, item: T(lang, 'routeByName') });
     return out;
   };
   const byTopic = new Map(table.map((t) => [t, []]));
@@ -403,7 +408,13 @@ export function route(o, a = {}) {
   pass(targets.filter((g) => g.isPath), 'glob');
   // k21(#22 M22): a.globOnly = 관할 글로브에 바로 맞는 경로만 본다(배정 때 일 머리: 주 스레드라 git·파일 목록을 읽는 끝 이름 대조와 주제어 부분 일치는 하지 않는다)
   if (a.globOnly) targets.length = 0;
-  pass(targets.filter((g) => !g.isPath), 'word');
+  // 정본 파일 이름을 그대로 대면(`feature-notice`, `feature-notice.md`) 그 topic만 돌려준다. 그 이름의 파일이 저장소에 있으면 경로로 본다
+  for (const g of targets) {
+    if (hit(g) || g.isDir) continue;
+    const own = table.find((t) => topicName(t.file) === nameKey(g.rel.replace(/\.(?:md|markdown)$/i, '')));
+    if (own && !(g.isPath && fs.existsSync(path.join(o.root, g.rel)))) byTopic.get(own).push({ target: g.raw, item: T(lang, 'routeByName') });
+  }
+  pass(targets.filter((g) => !g.isPath && !hit(g)), 'word');
   // k7: 경로 꼴(점 뒤 1~8자, *, /)이라도 글로브에 하나도 안 맞으면 경로가 아닐 수 있다(`know.query`, `session.*`, `v2.4`, `Eq.7`, `13.56MHz`)
   //   → 끝 파일 이름 대조(`merger.mjs`·`hc/core.mjs` → 그 꼬리로 끝나는 실제 파일들을 관할하는 topic)와 주제어·제목 부분 일치로 넘어간다
   const missed = targets.filter((g) => g.isPath && !hit(g));

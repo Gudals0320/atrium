@@ -40,6 +40,7 @@ export const TEXTS = {
     landedCli: ({ hash, branch, target, moved }) => (moved ? 'Landed ' : 'Already on ') + target + ': ' + hash + ' (' + branch + ').',
     pushedCli: ({ remote, target }) => 'Pushed ' + target + ' to ' + remote + '.',
     pushFailCli: ({ err }) => 'Landed locally, but the push failed (the commit is on the local target; fix it and push yourself, or tell your parent):\n' + err,
+    staleAsk: ({ topics, more }) => 'Canon docs governing this change: ' + [].concat(topics).join(', ') + (more ? ' and ' + more + ' more' : '') + '. Re-read them against what you changed. In the done report, quote every existing sentence this change made false (file, the sentence, what is true now), or write "no canon sentence became false".',
     nextSelf: 'Next: atrium done ok "<report>" (the board checks the landing, closes you and removes the worktree).',
     nextParent: ({ name }) => 'The board closes @' + name + ' and removes its worktree.',
     // 소식
@@ -55,6 +56,7 @@ export const TEXTS = {
     'home.gone': ({ name, path, branch, now }) => P + ' @' + name + "'s worktree " + path + ' (branch ' + (branch || '?') + ') is gone, so the board could not check a landing. At done, @' + name + ' was running in ' + now + ' (that folder is not on ' + (branch || 'that branch') + '). Check that the commits are still on the branch and land it yourself.',
     'home.moved': ({ name, path, branch, now }) => P + ' At done, @' + name + ' was running in ' + now + ' (not a worktree). The board judged the landing by @' + name + "'s worktree " + path + ' (branch ' + (branch || '?') + ').',
     'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? 'Topic docs for this change: ' + [].concat(topics).join(', ') + (more ? ' and ' + more + ' more' : '') : '', none ? 'no topic: ' + none + ' file(s)' : ''].filter(Boolean).join(' · '),
+    'sum.canonFix': 'First fix or remove the sentences there that this change made false, then write the new fact in their place.', // 덧붙이기만 하면 옛 문장이 틀린 채 남는다
     'sum.canonDecisions': ({ files, more }) => 'The child changed decision sources: ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : '') + '. Rewrite the BRIEF decision rows or point them at the source entry', // canon-drift: docs.json decisionSources
     'sum.canonEdited': ({ files, more }) => 'The child edited canon files (the conductor owns canon): ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : ''),
     'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<target>'; return remote ? 'You work on a branch of this PC\'s repository on a remote machine: commit your work and close with atrium done ok; the board fetches the branch and your parent lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
@@ -87,6 +89,7 @@ export const TEXTS = {
     landedCli: ({ hash, branch, target, moved }) => (moved ? '착지함 ' : '이미 올라 있음 ') + target + ': ' + hash + '(' + branch + ').',
     pushedCli: ({ remote, target }) => target + '를 ' + remote + '에 올렸다.',
     pushFailCli: ({ err }) => '로컬에는 착지했지만 올리기가 실패했다(커밋은 로컬 대상 브랜치에 있다. 고쳐서 직접 올리거나 부모에게 알린다):\n' + err,
+    staleAsk: ({ topics, more }) => '이 변경의 관할 정본: ' + [].concat(topics).join(', ') + (more ? ' 외 ' + more + '개' : '') + '. 바꾼 것과 견줘 다시 읽는다. done 글에 이 변경으로 틀려진 기존 문장을 모두 옮겨 적는다(파일, 그 문장, 지금 사실). 없으면 "틀려진 정본 문장 없음"이라고 적는다.',
     nextSelf: '다음: atrium done ok "<보고>"(판이 착지를 확인하고 너를 닫고 워크트리를 지운다).',
     nextParent: ({ name }) => '판이 @' + name + '을 닫고 워크트리를 지운다.',
     newsTask: ({ child }) => '착지 @' + child,
@@ -100,6 +103,7 @@ export const TEXTS = {
     'home.gone': ({ name, path, branch, now }) => P + ' @' + name + '의 워크트리 ' + path + '(브랜치 ' + (branch || '?') + ')가 없어 판이 착지를 확인하지 못했다. done 때 @' + name + '은 ' + now + '에서 돌았다(그 폴더는 ' + (branch || '그 브랜치') + '가 아니다). 브랜치에 커밋이 남았는지 확인하고 직접 착지한다.',
     'home.moved': ({ name, path, branch, now }) => P + ' done 때 @' + name + '은 ' + now + '(워크트리 아님)에서 돌았다. 판은 @' + name + '의 워크트리 ' + path + '(브랜치 ' + (branch || '?') + ')로 착지를 판정했다.',
     'sum.canon': ({ topics, more, none }) => [[].concat(topics || []).length ? '이번 변경의 관할 정본: ' + [].concat(topics).join(', ') + (more ? ' 외 ' + more + '개' : '') : '', none ? '관할 없음: ' + none + '개 파일' : ''].filter(Boolean).join(' · '),
+    'sum.canonFix': '거기서 이 변경으로 틀려진 기존 문장부터 고치거나 지우고, 새 사실은 그 자리에 쓴다.',
     'sum.canonDecisions': ({ files, more }) => '하위가 결정 원천을 바꿨다: ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : '') + '. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다',
     'sum.canonEdited': ({ files, more }) => '하위가 정본 파일을 고쳤다(정본은 지휘 세션이 고친다): ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : ''),
     'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<대상>'; return remote ? '원격 기계에서 이 PC 저장소의 브랜치를 고친다: 커밋하고 atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'

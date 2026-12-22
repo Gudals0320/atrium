@@ -145,5 +145,6 @@ export function canonDecisionsLine(units, lang = DEFAULT_LANG) {
 export function canonDoneLines(canon, lang = DEFAULT_LANG) {
   if (!canon) return [];
   const us = [{ status: 'done', meta: { canon } }];
-  return [canonLine(us, lang), canonEditedLine(us, lang), canonDecisionsLine(us, lang)].filter(Boolean);
+  const line = canonLine(us, lang);
+  return [line && (canon.topics || []).length ? line + '. ' + t(lang, 'sum.canonFix') : line, canonEditedLine(us, lang), canonDecisionsLine(us, lang)].filter(Boolean);
 }

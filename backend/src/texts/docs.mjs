@@ -100,7 +100,7 @@ export const TEXTS = {
     'rule.workerCanon': ({ topics }) => `The canon docs that govern this task's paths are ${[].concat(topics).map((x) => `\`${x}\``).join(', ')}: read them first without \`atrium know --for\`, and look up only details they lack with \`atrium know\`. `,
     'rule.workerTail': ({ dir, canon }) => { const d = dir === '.' ? '' : dir + '/'; return (canon || `At the start, read the related ${d}topics/*.md first (the ${d}ARCH.md topic routing table or \`atrium know --for <path|word>\`) and look up only details they lack with \`atrium know\`. `)
       + `In a worktree the canon (${d || 'root '}*.md, topics/) is in this checkout and the runtime folders (records, briefs, progress, merge, private) are in .atrium/ of the main checkout. `
-      + `Do not edit the docs (${dir === '.' ? 'BRIEF, ARCH, PLAN' : d}); write the facts to change and their evidence in your done report (long ones with --record). `
+      + `Do not edit the docs (${dir === '.' ? 'BRIEF, ARCH, PLAN' : d}); write the facts to change and their evidence in your done report (long ones with --record), quoting each existing canon sentence your change made false (or say there is none). `
       + 'If the task touches the screen, controls or removes a feature, send your understanding and the behavior that will change to your parent before building, attach a changed-behavior table (behavior, before, after, basis) to your done report, and pin old bugs of that area (find them with `atrium know`) with invariant tests.'; },
     // ---- 문서 시작 알림 ----
     'start.line': `${BOARD_PREFIX} This repo has no living docs in .atrium/. \`atrium docs init\` creates .atrium/BRIEF (why, what, decisions), ARCH (structure, topic routing table) and PLAN (now, next, open decisions) templates. Not needed? \`atrium docs off\``,
@@ -218,7 +218,7 @@ export const TEXTS = {
     'rule.workerCanon': ({ topics }) => `이 일의 경로를 관할하는 정본은 ${[].concat(topics).map((x) => `\`${x}\``).join(', ')}이다. \`atrium know --for\` 없이 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `,
     'rule.workerTail': ({ dir, canon }) => { const d = dir === '.' ? '' : dir + '/'; return (canon || `시작할 때 ${d}ARCH.md 주제 라우팅 표나 \`atrium know --for <경로|주제어>\`로 관련 ${d}topics/*.md를 먼저 읽고, 거기 없는 세부 경위만 \`atrium know\`로 찾는다. `)
       + `워크트리면 정본(${d || '뿌리 '}*.md·topics/)은 이 체크아웃에, 런타임 폴더(records·briefs·progress·merge·private)는 주 체크아웃의 .atrium/에 있다. `
-      + `문서(${dir === '.' ? 'BRIEF·ARCH·PLAN' : d})는 고치지 않고 바꿀 사실과 근거를 done 보고(긴 것은 --record)에 적는다. `
+      + `문서(${dir === '.' ? 'BRIEF·ARCH·PLAN' : d})는 고치지 않고 바꿀 사실과 근거를 done 보고(긴 것은 --record)에 적는다. 이 변경으로 틀려진 기존 정본 문장은 그대로 옮겨 적는다(없으면 없다고). `
       + '화면·조작·기능 제거가 걸린 일이면 만들기 전에 이해한 것과 바뀔 동작을 부모에게 보내고, done 보고에 바뀐 동작 대조표(동작·전·후·근거)를 붙이고, 그 영역의 옛 버그를 `atrium know`로 찾아 불변식 시험으로 고정한다.'; },
     'start.line': `${BOARD_PREFIX} 이 저장소의 .atrium/에는 살아 있는 문서가 없다. \`atrium docs init\`으로 .atrium/ 아래 BRIEF(왜·무엇·정한 것)·ARCH(지금 구조와 주제 라우팅 표)·PLAN(지금·다음·열린 결정) 틀을 만든다(필요 없으면 \`atrium docs off\`).`,
     'r.off': ({ why }) => `문서 점검: 꺼짐(${why})`,

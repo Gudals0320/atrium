@@ -2,8 +2,8 @@
 // - 연결선: 누가 누구에게 일을 시켰는지(F1), 판에서 정한 역할(F2), 누가 띄웠는지(F3). 선 위에 역할, 마지막 지시 앞부분, 받는 쪽 상태가 보인다.
 // - 같은 저장소 선(F4): 워크트리 세션과 본 저장소 쪽 세션. 점선이고 누르지 않는다.
 // - 선을 누르면 오간 기록, 판에서 노드를 이으면 역할을 묻는다.
-// - P11: 띄움·시킴(알아챈 지시)은 얇은 주황 곡선과 끝점(목업의 가지 선), 판에서 정한 역할은 파랑, 같은 저장소는 회색 점선으로 구분한다(styles.css).
-//   하위 세션(P8)처럼 띄우면서 역할도 정한 선은 data-kind는 role 그대로 두고 색만 띄움(주황, .spawn)으로 그린다
+// - P11: 띄움·시킴(알아챈 지시)은 얇은 초록 곡선과 끝점(목업의 가지 선), 판에서 정한 역할은 파랑, 같은 저장소는 회색 점선으로 구분한다(styles.css).
+//   하위 세션(P8)처럼 띄우면서 역할도 정한 선은 data-kind는 role 그대로 두고 색만 띄움(초록, .spawn)으로 그린다
 import { useEffect, useState } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, useStore as useFlowStore } from '@xyflow/react';
 import { useStore, getState, toast, openDialog } from './store.js';

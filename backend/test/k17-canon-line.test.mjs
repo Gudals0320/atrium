@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import { execFile, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
 import * as git from '../src/git.mjs';
@@ -253,6 +255,46 @@ test('k17 워커 착지: 착지한 done은 정본을 세려고 git을 더 부르
   assert.equal(bare.canon, null);
   assert.ok(withTopics.runs > 0);
   assert.equal(withTopics.runs, bare.runs, 'done은 착지 때 센 값을 다시 쓴다');
+});
+
+// 새 사실만 덧붙고 옛 문장이 틀린 채 남는 것을 막는다: 스스로 착지한 워커가 done을 치기 직전에 관할 정본을 다시 읽고 틀려진 문장을 적게 한다
+test('atrium land는 스스로 착지한 워커에게 관할 정본과 틀려진 기존 문장을 적으라는 줄을 보이고, 부모 착지·관할 없음에는 없다', async () => {
+  const dir = repo();
+  const x = await board(dir);
+  const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'atrium-child.mjs');
+  let caller = null;
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (d) => (b += d));
+    req.on('end', async () => {
+      let out; try { out = { result: await x.b.lander.verb(caller, JSON.parse(b)) }; } catch (e) { out = { error: { code: e.code, message: e.message } }; }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(out));
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(MTASK|ATRIUM|GIT)_/.test(k)));
+  const land = (cwd) => new Promise((resolve) => execFile(process.execPath, [bin, 'land'], { cwd, env: { ...clean, ATRIUM_PORT: String(srv.address().port), ATRIUM_SESSION_ID: 's1', ATRIUM_SESSION_TOKEN: 'tok', ATRIUM_LANG: 'ko' }, timeout: 30000 }, (err, stdout, stderr) => resolve({ code: err ? err.code : 0, out: stdout + stderr })));
+  try {
+    const lead = x.add('lead', dir);
+    const wt1 = worktree(dir, 'c1');
+    caller = x.child('c1', wt1, lead); x.give(lead, caller);
+    const r1 = await land(wt1);
+    assert.equal(r1.code, 0, r1.out);
+    const ask = ['ko', 'en'].map((l) => TEXTS[l].staleAsk({ topics: [BE], more: 0 }));
+    assert.ok(ask.some((s) => r1.out.includes(s)), r1.out);
+    const wt2 = worktree(dir, 'c2', { 'readme.txt': 'x\n' });
+    caller = x.child('c2', wt2, lead); x.give(lead, caller);
+    const r2 = await land(wt2);
+    assert.equal(r2.code, 0, r2.out);
+    assert.ok(!r2.out.includes(BE), r2.out);
+  } finally { srv.close(); x.stop(); }
+});
+
+test('done 알림의 관할 정본 줄은 틀려진 기존 문장부터 고치라고 하고, 관할이 없으면 그 말이 없다', () => {
+  for (const l of ['ko', 'en']) {
+    assert.ok(canonDoneLines({ topics: [BE], none: [] }, l)[0].endsWith(TEXTS[l]['sum.canonFix']));
+    assert.ok(!canonDoneLines({ topics: [], none: ['a'] }, l)[0].includes(TEXTS[l]['sum.canonFix']));
+  }
+  assert.ok(!HANGUL.test(TEXTS.en['sum.canonFix'] + TEXTS.en.staleAsk({ topics: [BE], more: 1 })));
 });
 
 test('k17 M3d 글: sum.canonEdited(texts/land.mjs)는 en·ko 둘 다 있고 en에는 한글이 없다', () => {
