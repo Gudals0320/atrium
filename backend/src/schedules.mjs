@@ -20,6 +20,7 @@ import { parseLater } from './decisions.mjs';
 import { BOARD_PREFIX } from './text.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/schedules.mjs';
+import { runJob } from './loop-watch.mjs';
 
 // P420: 글은 언어별 사전(texts/schedules.mjs). 순수 함수는 끝 인자 lang(부르는 쪽이 준다. 주지 않으면 옛 한국어), 엔진은 ctx.langOf(세션)·ctx.boardLang()
 const T = makeT(TEXTS, 'schedules');
@@ -342,7 +343,7 @@ export class ScheduleEngine {
     this.lastTick = now;
     this.ctx.store.setMeta('schedulesAliveAt', now);
     if (timers) {
-      this.timer = setInterval(() => { try { this.tick(); } catch (e) { this.ctx.log && this.ctx.log('schedule tick error ' + e.stack); } }, SCHED.tickMs);
+      this.timer = setInterval(() => { try { runJob('timer schedules', () => this.tick()); } catch (e) { this.ctx.log && this.ctx.log('schedule tick error ' + e.stack); } }, SCHED.tickMs);
       setImmediate(() => { try { this.tick(); } catch {} });
     }
   }

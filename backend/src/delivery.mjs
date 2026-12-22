@@ -6,6 +6,7 @@ import { toLF, promptMatches } from './text.mjs';
 import { bashInputOf } from './transcript.mjs'; // P445
 import { riskyKind, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 세션에 넣는 글에서 위험 낱말을 뺀다
 import { STALL_NOTICE_MS } from './queue-notice.mjs'; // omo-steer-late: 늦은 글 기준(15분 알림과 같은 값)
+import { runJob } from './loop-watch.mjs';
 
 const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
 // P249: 옛 rig(1·2) 고리가 붙잡아 둔 전달의 까닭. 고리가 없어졌으므로 다시 뜰 때 보내지 않고 취소로 닫는다
@@ -224,7 +225,7 @@ export class DeliveryQueue extends EventEmitter {
       this.items.set(d.deliveryId, d);
     }
   }
-  start() { this.timer = setInterval(() => this.pump(), 500); }
+  start() { this.timer = setInterval(() => runJob('timer delivery queue', () => this.pump()), 500); }
   stop() { clearInterval(this.timer); }
 
   // opts.typeNow(P90): 세션이 일하는 중이면 기다리지 않고 바로 넣는다(canTypeNow). 저장하지 않으므로 백엔드가 다시 뜨면 B1 그대로 보낸다

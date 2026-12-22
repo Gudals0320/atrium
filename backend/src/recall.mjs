@@ -43,6 +43,7 @@ import { sessionLangOf } from './lang.mjs'; // P418: 다시 여는 세션의 언
 import { sessionMachine, remoteWorkspace } from './remote/machines.mjs'; // P455: 닫힌 원격 세션 되살리기
 import { machineReachable, machineOfflineError, createRemotePane } from './remote/remote-wake.mjs'; // P455
 import { inGoneWorktree } from './wt-leftovers.mjs'; // 판이 지운 워크트리 자리는 스스로 열지 않는다
+import { runJob } from './loop-watch.mjs';
 // P418: 되살리기(옛 행)는 그 세션이 띄울 때 받은 언어(값 없는 판 세션은 ko), 새로 여는 대화는 판 언어
 const recallLang = (b, row) => { const board = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; return row ? sessionLangOf(row, board) : board; };
 
@@ -171,8 +172,8 @@ export class Recall {
   start() {
     this.refreshBindings();
     this.timers.push(setTimeout(() => this.scan().catch((e) => this.b.log('convo scan error', e.stack)), 300));
-    this.timers.push(setInterval(() => this.scan().catch((e) => this.b.log('convo scan error', e.stack)), this.cfg.convoScanMs));
-    this.timers.push(setInterval(() => { this.refreshBindings(); this.changed(); }, BINDING_MS));
+    this.timers.push(setInterval(() => runJob('timer conversation scan', () => this.scan()).catch((e) => this.b.log('convo scan error', e.stack)), this.cfg.convoScanMs));
+    this.timers.push(setInterval(() => runJob('timer conversation bindings', () => { this.refreshBindings(); this.changed(); }), BINDING_MS));
     this.timers.push(setInterval(() => this.refreshProcs().then(() => this.changed()).catch(() => {}), PROCS_MS));
   }
   stop() { for (const t of this.timers) { clearTimeout(t); clearInterval(t); } this.timers = []; }

@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import { m } from './msg.mjs'; // P16: 화면 글 열쇠
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/schedules.mjs';
+import { runJob } from './loop-watch.mjs';
 
 // P420: 창 오류·확인 글은 판 언어. 순수 함수는 끝 인자 lang(부르는 쪽이 판 언어를 준다. 주지 않으면 옛 한국어), 엔진은 ctx.lang()
 const T = makeT(TEXTS, 'schedules');
@@ -165,7 +166,7 @@ export class LoopEngine {
     this.lastTick = now;
     this.ctx.store.setMeta('loopsAliveAt', now);
     if (timers) {
-      this.timer = setInterval(() => { try { this.tick(); } catch (e) { this.ctx.log && this.ctx.log('loop tick error ' + e.stack); } }, 1000);
+      this.timer = setInterval(() => { try { runJob('timer loops', () => this.tick()); } catch (e) { this.ctx.log && this.ctx.log('loop tick error ' + e.stack); } }, 1000);
       this.screenTimer = setInterval(() => this.pollScreens().catch(() => {}), LOOP.screenPollMs);
     }
   }

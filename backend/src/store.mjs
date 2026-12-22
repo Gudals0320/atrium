@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS nodes (session_id TEXT PRIMARY KEY, x REAL NOT NULL, 
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, session_id TEXT, kind TEXT NOT NULL, data TEXT) STRICT;
 CREATE INDEX IF NOT EXISTS events_session ON events(session_id, id);
 CREATE INDEX IF NOT EXISTS events_t ON events(t);
+CREATE INDEX IF NOT EXISTS events_human_turn ON events(t) WHERE kind = 'human_turn';
 CREATE TABLE IF NOT EXISTS deliveries (
   delivery_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reason TEXT,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sent_at INTEGER, confirmed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0
@@ -200,12 +201,28 @@ export class Store {
   }
   // P412: 세션의 그 종류 이벤트를 오래된 순서로 앞에서 limit개(제 워크트리 채우기)
   firstEvents(sessionId, kind, limit = 5) { return this.st('SELECT * FROM events WHERE session_id = ? AND kind = ? ORDER BY id LIMIT ?').all(sessionId, kind, limit).map(eventRow); }
-  // A3 복귀 요약: 시각 뒤의 이벤트를 오래된 순서로. 종류를 고를 수 있다.
+  // A3 복귀 요약: 시각 뒤의 이벤트를 오래된 순서로. 종류를 고를 수 있다. 차례는 시각, 같은 시각이면 id(id만으로 세우면 색인 events_t를 두고 표를 처음부터 훑는다)
   eventsAfter(t, kinds = null, limit = 20000) {
     const rows = kinds
-      ? this.db.prepare(`SELECT * FROM events WHERE t > ? AND kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY id LIMIT ?`).all(t, ...kinds, limit)
-      : this.st('SELECT * FROM events WHERE t > ? ORDER BY id LIMIT ?').all(t, limit);
+      ? this.db.prepare(`SELECT * FROM events WHERE t > ? AND kind IN (${kinds.map(() => '?').join(', ')}) ORDER BY t, id LIMIT ?`).all(t, ...kinds, limit)
+      : this.st('SELECT * FROM events WHERE t > ? ORDER BY t, id LIMIT ?').all(t, limit);
     return rows.map(eventRow);
+  }
+
+  // 도구 기록 지우기 한 묶음(event-trim.mjs가 때를 정한다). before보다 오래된 도구 실행 hook과 터미널 상태(herdr_status는 옛 이름)만 지운다.
+  //   앞 묶음이 본 id(meta eventsTrim) 뒤로 size개만 본다 → { deleted, done }
+  trimToolEvents(before, size = 500) {
+    const edge = this.st('SELECT id FROM events WHERE t >= ? ORDER BY t, id LIMIT 1').get(before);
+    const last = edge ? edge.id - 1 : Number(this.st('SELECT MAX(id) AS id FROM events').get().id || 0);
+    const at = Number(this.getMeta('eventsTrim') || 0);
+    if (at >= last) return { deleted: 0, done: true };
+    const to = Math.min(last, at + size);
+    return this.tx(() => {
+      const r = this.st(`DELETE FROM events WHERE id > ? AND id <= ? AND t < ? AND (kind IN ('terminal_status', 'herdr_status')
+        OR (kind = 'hook' AND json_extract(data, '$.ev') IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure')))`).run(at, to, before);
+      this.setMeta('eventsTrim', to);
+      return { deleted: Number(r.changes), done: to >= last };
+    });
   }
 
   insertDelivery(d) {
@@ -313,12 +330,13 @@ export class Store {
   updateDock(id, f) { const c = dockCols(f); this.st('UPDATE docks SET dir = ?, members = ?, tree = ?, updated_at = ? WHERE dock_id = ?').run(c.dir, c.members, c.tree, Date.now(), id); }
   deleteDock(id) { this.st('DELETE FROM docks WHERE dock_id = ?').run(id); }
   setDockAspect(id, aspect) { this.st('UPDATE docks SET aspect = ? WHERE dock_id = ?').run(aspect ?? null, id); } // P73: 덩어리 바깥의 종횡비(null이면 자유 비율)
-  // 검색(H2): 판 기록에서 q가 든 글. 판이 보낸 글(전달), hook 이벤트(지시와 답), 연결로 오간 지시. LIKE는 영문만 대소문자를 가리지 않는다
+  // 검색(H2): 판 기록에서 q가 든 글. 판이 보낸 글(전달), hook 이벤트의 지시와 답(canvas-ops.mjs fieldOfHook이 읽는 칸), 연결로 오간 지시. LIKE는 영문만 대소문자를 가리지 않는다.
+  //   hook 기록의 대부분은 도구 실행이라, 지시·답만 고른 뒤에 자른다(먼저 자르면 bash 같은 낱말은 도구 기록이 자리를 다 채운다)
   searchText(q, limit = 200) {
     const like = `%${String(q).replace(/[!%_]/g, (c) => '!' + c)}%`;
     const rows = [
       ...this.st("SELECT 'delivery' AS src, session_id, text, created_at AS t FROM deliveries WHERE text LIKE ? ESCAPE '!' ORDER BY created_at DESC LIMIT ?").all(like, limit),
-      ...this.st("SELECT 'hook' AS src, session_id, data AS text, t FROM events WHERE kind = 'hook' AND data LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?").all(like, limit),
+      ...this.st(`SELECT 'hook' AS src, session_id, data AS text, t FROM events WHERE kind = 'hook' AND CASE json_extract(data, '$.ev') WHEN 'UserPromptSubmit' THEN json_extract(data, '$.prompt') WHEN 'Stop' THEN json_extract(data, '$.lastAnswer') END LIKE ? ESCAPE '!' ORDER BY id DESC LIMIT ?`).all(like, limit),
       ...this.st("SELECT 'link' AS src, l.to_session AS session_id, e.text, e.t FROM link_events e JOIN links l ON l.link_id = e.link_id WHERE e.kind = 'prompt' AND e.text LIKE ? ESCAPE '!' ORDER BY e.id DESC LIMIT ?").all(like, limit),
     ];
     return rows.map(plain);

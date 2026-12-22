@@ -18,7 +18,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { hcCall, hcSubscribe, hcPipe, HcError, FramedConn, FRAME } from './rpc.mjs';
-import { HcModel, LABEL, paneOf, agentInfoOf, findTerminal, workspaceOf, terminalEnv, keysToBytes, hcName, KIND_COMMAND, isLive, CORE_DOWN, isBoardTerm, TRUST_STATUS, isSynthetic, trustStatusOf, TRUST_WATCH_KINDS, isScreenStatus, SCREEN_STATUS_KINDS } from './model.mjs';
+import { HcModel, LABEL, paneOf, agentInfoOf, findTerminal, workspaceOf, terminalEnv, keysToBytes, hcName, KIND_COMMAND, isLive, CORE_DOWN, isBoardTerm, boardAgentKind, TRUST_STATUS, isSynthetic, trustStatusOf, TRUST_WATCH_KINDS, isScreenStatus, SCREEN_STATUS_KINDS } from './model.mjs';
 import { trustDialogOf, dshGateOf, hermesStateOf, shellPromptState } from '../screen.mjs'; // P309: shellPromptState(셸에서 연 TUI가 끝났나)
 import { OMH_BOARD_ENV } from '../harness.mjs'; // P309: OMH TUI 바탕색 끄기(판이 띄우는 모든 터미널) // P117: 신뢰 대화상자(7501 상태 전). P208: Codex도. P270: dsh-TUI가 입력을 잡는 창
 import { HC_PIN, ensureHc, hcBinDir, hcExeIn } from './pin.mjs';
@@ -329,7 +329,7 @@ export class HcAdapter extends EventEmitter {
     const list = await this._list();
     const by = this._byAddress(list);
     const live = list.filter(isLive);
-    const panes = live.map((t) => { const p = paneOf(t, by); return { paneId: p.paneId, workspaceId: p.workspaceId, agent: p.agent, status: p.status }; });
+    const panes = live.map((t) => { const p = paneOf(t, by); return { paneId: p.paneId, workspaceId: p.workspaceId, agent: p.agent, status: p.status, launched: !!boardAgentKind(t) }; }); // launched: 판이 띄운 에이전트가 이 터미널의 프로그램이다(끝나면 터미널도 끝난다). 상태를 말하기 전에도 돌고 있다
     const ws = [...new Set(panes.map((p) => p.workspaceId))].map((w) => { const t = live.find((x) => workspaceOf(x, by) === w); return { workspaceId: w, label: (t && t.labels && t.labels[LABEL.wsLabel]) || null }; });
     return { workspaces: ws, panes };
   }

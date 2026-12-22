@@ -4,6 +4,7 @@ import { WebSocketServer } from 'ws';
 import { parseClientHello, bindAuth } from './multiclient.mjs';
 import { isWebKitBrowser, WsStats, parsePrevClose } from './remote-ws.mjs'; // P82
 import { localizeError, localizeResult } from './board-msg.mjs'; // P422
+import { runJob } from './loop-watch.mjs';
 
 // P49(R3): 원격 연결(tailscale serve를 거친 기기)에만 WebSocket 압축(permessage-deflate)을 켠다. 이 PC 안 연결은 압축하지 않는다(CPU만 든다)
 // 판 API 오류의 꼴. P16: 화면 글 열쇠(msg.mjs). P503: criteria_open만 detail { open: [남은 기준] }(다른 오류의 detail은 싣지 않는다)
@@ -78,7 +79,7 @@ export class ApiServer {
       const h = this.handlers[msg.method];
       if (!h) return ws.send(JSON.stringify({ id: msg.id, error: { code: 'unknown_method', message: msg.method } }));
       try {
-        const result = await h(msg.params || {}, client);
+        const result = await runJob(`api ${msg.method}`, () => h(msg.params || {}, client));
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ id: msg.id, result: this.lang ? localizeResult(result ?? null, this.langNow()) : result ?? null }));
       } catch (e) {
         if (!e.code) this.log(`api ${msg.method} failed: ${e.stack}`);
