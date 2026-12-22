@@ -209,6 +209,22 @@ export class Store {
     return rows.map(eventRow);
   }
 
+  // 도구 기록 지우기 한 묶음(event-trim.mjs가 때를 정한다). before보다 오래된 도구 실행 hook과 터미널 상태(herdr_status는 옛 이름)만 지운다.
+  //   앞 묶음이 본 id(meta eventsTrim) 뒤로 size개만 본다 → { deleted, done }
+  trimToolEvents(before, size = 500) {
+    const edge = this.st('SELECT id FROM events WHERE t >= ? ORDER BY t, id LIMIT 1').get(before);
+    const last = edge ? edge.id - 1 : Number(this.st('SELECT MAX(id) AS id FROM events').get().id || 0);
+    const at = Number(this.getMeta('eventsTrim') || 0);
+    if (at >= last) return { deleted: 0, done: true };
+    const to = Math.min(last, at + size);
+    return this.tx(() => {
+      const r = this.st(`DELETE FROM events WHERE id > ? AND id <= ? AND t < ? AND (kind IN ('terminal_status', 'herdr_status')
+        OR (kind = 'hook' AND json_extract(data, '$.ev') IN ('PreToolUse', 'PostToolUse', 'PostToolUseFailure')))`).run(at, to, before);
+      this.setMeta('eventsTrim', to);
+      return { deleted: Number(r.changes), done: to >= last };
+    });
+  }
+
   insertDelivery(d) {
     this.st('INSERT INTO deliveries (delivery_id, session_id, text, status, reason, created_at, updated_at, seq, origin, from_session, expires_at, via, via_ref, flags) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(d.deliveryId, d.sessionId, d.text, d.status, d.reason ?? null, d.createdAt, d.createdAt, d.seq ?? d.createdAt, d.origin ?? null, d.fromSession ?? null, d.expiresAt ?? null, d.via ?? null, d.viaRef ?? null, d.flags ? JSON.stringify(d.flags) : null); // P182: 출처. P440: --ttl. fix-delivery B11: flags
   }

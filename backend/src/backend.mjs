@@ -23,6 +23,7 @@ import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Ta
 import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
 import { launching, freshPane, freshAgent, holdLaunch } from './launch-hold.mjs';
+import { EventTrim } from './event-trim.mjs';
 import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
 import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
@@ -517,6 +518,7 @@ export class Backend {
     writeBoardLang(cfg, boardLangOfBackend(this)); // P422
     clock.mark('features');
     Object.assign(this.api.handlers, this.features.handlers);
+    this.eventTrim = new EventTrim({ store: this.store, log: (m) => this.log(m) }).start(); // 오래된 도구 기록 지우기
     this.heavy = new HeavyTurns(this).start(); // heavy: 무거운 작업 차례(atrium heavy, 이 PC 전체의 표)
     Object.assign(this.api.handlers, this.heavy.handlers());
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
@@ -651,6 +653,7 @@ export class Backend {
     this.queue.stop();
     if (this.queueNotice) this.queueNotice.stop(); // P440
     if (this.features) this.features.stop();
+    if (this.eventTrim) this.eventTrim.stop();
     if (this.heavy) this.heavy.stop(); // heavy
     if (this.perfTrace) this.perfTrace.stop();
     if (this.recall) this.recall.stop();
