@@ -64,6 +64,7 @@ if (isWeb && typeof document !== 'undefined') {
 
 // 알림
 const navFns = new Set();
+const cardFns = new Set(); // card-replies: 할 일 카드 알림을 누름
 export const webNotes = []; // 시험이 읽는다
 function askPermission() { try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {} }
 async function notify(n) {
@@ -71,7 +72,7 @@ async function notify(n) {
   if (Notification.permission !== 'granted') return { shown: false, reason: `permission ${Notification.permission}` };
   const note = new Notification(String(n.title || 'Atrium').slice(0, 120), { body: String(n.body || '').slice(0, 240), tag: n.key, icon: 'assets/brand/atrium-icon.svg' });
   const rec = { sessionId: n.sessionId, key: n.key, at: Date.now(), clicked: false, note };
-  note.onclick = () => { rec.clicked = true; try { window.focus(); } catch {} note.close(); for (const fn of [...navFns]) fn(n.sessionId); };
+  note.onclick = () => { rec.clicked = true; try { window.focus(); } catch {} note.close(); if (n.cardId) { for (const fn of [...cardFns]) fn(n.cardId); return; } for (const fn of [...navFns]) fn(n.sessionId); };
   webNotes.push(rec); if (webNotes.length > 50) webNotes.shift();
   return { shown: true };
 }
@@ -100,6 +101,7 @@ if (isWeb) {
     notify,
     pickFolder: () => openFolderPicker(),
     onNavigate: (fn) => { navFns.add(fn); return () => navFns.delete(fn); },
+    onOpenCard: (fn) => { cardFns.add(fn); return () => cardFns.delete(fn); },
     setZoom: (f) => applyWebZoom(f), // P49: 화면 배율(P45)을 웹에서도. Electron은 webFrame, 웹은 CSS zoom
     passkeyMode, // P62
   };

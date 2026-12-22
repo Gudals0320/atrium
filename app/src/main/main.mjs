@@ -182,7 +182,7 @@ boardHandle('mt:notify', (_e, n) => {
   note.on('click', () => {
     rec.clicked = true;
     log(`notification clicked ${n.sessionId}`);
-    showNode(n.sessionId);
+    if (n.cardId) showCard(n.cardId); else showNode(n.sessionId);
   });
   note.on('close', () => { const i = notifications.indexOf(rec); if (i >= 0 && notifications.length > 20) notifications.splice(i, 1); });
   notifications.push(rec);
@@ -196,12 +196,14 @@ let tray = null;
 // I7: 트레이가 창이 없는 동안 띄운 알림의 열쇠. 창이 뜰 때 preload가 창의 "알린 대기" 기록에 합친다
 boardOn('mt:trayNotified', (e) => { e.returnValue = tray ? tray.notifiedKeys() : []; }, (e) => { e.returnValue = []; });
 // 창을 앞으로 가져오고(없으면 다시 만든다) 그 노드로 간다. 새 창이면 판을 다 읽은 뒤에 보낸다(I7)
-function showNode(sessionId) {
+function showNode(sessionId) { showWindow(sessionId ? ['mt:navigate', sessionId] : null); }
+function showCard(cardId) { showWindow(['mt:openCard', cardId]); } // card-replies: 할 일 목록을 그 카드에서 연다
+function showWindow(msg) {
   if (!win) createWindow();
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
   const w = win;
-  if (sessionId) whenBoardReady(w.webContents).then((ok) => { if (ok && !w.isDestroyed()) w.webContents.send('mt:navigate', sessionId); });
+  if (msg) whenBoardReady(w.webContents).then((ok) => { if (ok && !w.isDestroyed()) w.webContents.send(...msg); });
 }
 function createWindow() {
   const w = win = new BrowserWindow({
@@ -274,7 +276,7 @@ app.whenReady().then(() => {
   if (TRAY_START) { log('tray start: no window, starting backend'); ensureBackend().catch(() => {}); } // P397: 로그인 항목. 창·초점 없이 트레이와 백엔드(예약이 돈다)
   else createWindow();
   try { const r = loginItem().refresh(); if (!r.skipped) log('login item refresh ' + JSON.stringify(r)); } catch (e) { log('login item refresh failed', e.message); } // P397: 켜져 있으면 지금 경로로 다시 등록
-  tray = startTray({ cfg, log, hasWindow: () => !!win, showNode, quit: () => app.quit(), notifications, closeWindow: () => { if (win) win.close(); }, startBackend: ensureBackend, stopBackend: () => stopBackend(cfg), confirm: trayConfirm, onUpdateRestart, appVersion: APP_VERSION });
+  tray = startTray({ cfg, log, hasWindow: () => !!win, showNode, showCard, quit: () => app.quit(), notifications, closeWindow: () => { if (win) win.close(); }, startBackend: ensureBackend, stopBackend: () => stopBackend(cfg), confirm: trayConfirm, onUpdateRestart, appVersion: APP_VERSION });
   global.__mtTray = tray;
   global.__mtAppMigration = appMigration; // 시험이 읽는다
   if (appMigration && appMigration.failed.length) tray.noteError(tr('tray.profileCopyFailed', { n: appMigration.failed.length }));

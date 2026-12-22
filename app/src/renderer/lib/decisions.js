@@ -6,7 +6,7 @@
 export function decisionsOf(cards) {
   if (!Array.isArray(cards)) return [];
   return cards.filter((d) => d && Number.isInteger(Number(d.id)) && d.sessionId && typeof d.question === 'string')
-    .map((d) => ({ ...d, id: Number(d.id), options: Array.isArray(d.options) ? d.options.map(String) : [], auto: !!d.auto, kind: KINDS.includes(d.kind) ? d.kind : 'decide', cmds: Array.isArray(d.cmds) ? d.cmds.map(String) : [], tell: !!d.tell, later: d.later || null, wakeAt: Number(d.wakeAt) || null, cond: d.cond || null, deferred: !!d.deferred, timing: TIMINGS.includes(d.timing) ? d.timing : null, goes: d.goes === 'now' || d.goes === 'turn' ? d.goes : null })) // P292. P295: timing. card-replies: goes
+    .map((d) => ({ ...d, id: Number(d.id), options: Array.isArray(d.options) ? d.options.map(String) : [], auto: !!d.auto, kind: KINDS.includes(d.kind) ? d.kind : 'decide', cmds: Array.isArray(d.cmds) ? d.cmds.map(String) : [], tell: !!d.tell, later: d.later || null, wakeAt: Number(d.wakeAt) || null, cond: d.cond || null, deferred: !!d.deferred, timing: TIMINGS.includes(d.timing) ? d.timing : null, goes: d.goes === 'now' || d.goes === 'turn' ? d.goes : null, ringAt: Number(d.ringAt) || null })) // P292. P295: timing. card-replies: goes
     .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id);
 }
 // P286: 세션마다 모아 둔 답 수(판의 held { sessionId: n }) → 0보다 큰 것만

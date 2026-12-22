@@ -589,6 +589,7 @@ export default {
     migrationTitle: '{name}: moving the old board',
     open: 'Open',
     turn: 'Needs you {n}',
+    cards: 'To-do cards {n}',
     backendOn: { one: 'Backend on · {n} session', other: 'Backend on · {n} sessions' },
     backendOff: 'Backend off',
     backendRestart: 'Restart backend',
@@ -2846,6 +2847,15 @@ export default {
     openWs: 'Open another workspace…',
   },
   // P295: 답 실어 보내기(보내는 때: 바로 감 | 다음 메시지와)
+  // card-replies: Windows notification for to-do cards agents leave (Settings › Alerts, notify.js, tray)
+  cardNotice: {
+    title: '@{name} to do',
+    gone: 'That card was already answered or closed.',
+    name: 'To-do card notifications',
+    hint: 'When an agent leaves a decision, task or check card, show one Windows notification and mark the tray icon. Automatic cards and board cards do not notify, and nothing pops up while you are looking at the window.',
+    setOn: 'To-do card notifications on.',
+    setOff: 'To-do card notifications off.',
+  },
   riding: {
     now: 'Goes now',
     next: 'With next',
@@ -3192,7 +3202,7 @@ export default {
     },
     page: { general: 'General', launchers: 'Launchers', sleep: 'Sleep', resources: 'Resources', recall: 'Archive & Git repos', alerts: 'Alerts & usage', bots: 'Bots', devices: 'Connected devices', terminal: 'Terminal', dev: 'Developer' },
     hint: { devices: 'Reach this board from a phone or another PC browser (pairing, remote access, passkeys).', terminal: 'Status and session count of the terminal server (herdr-core) that holds the sessions.' },
-    sub: { screen: 'Screen', app: 'App', usage: 'Usage', goals: 'Goal lanes' },
+    sub: { screen: 'Screen', app: 'App', todo: 'To do', usage: 'Usage', goals: 'Goal lanes' },
   },
   bots: {
     tab: 'Bots',

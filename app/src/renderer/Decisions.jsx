@@ -16,13 +16,13 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { GuardBody } from './Guard.jsx'; // P341: 폭주 카드
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드
-import { useStore, getState, setMissionOpen, toast, openPlanBoard, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, undoDecision, wsName } from './store.js';
+import { useStore, getState, setMissionOpen, toast, openPlanBoard, answerDecision, ignoreDecision, flushDecisions, doneDecision, checkDecision, snoozeDecision, raiseDecision, reopenDecision, undoDecision, wsName, clearTodoFocus } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { ago } from './lib/labels.js';
 import { usePlanCards, PlanCardRow, PlanMoreLine } from './Plan.jsx'; // P306: 목표 레인의 가상 "실행" 카드
 import { planCountFor, planCards } from './lib/plans.js';
 import { goSession } from './lib/go-session.js'; // P328: 세션 맵에서 누르면 맵을 닫고 한 번에
-import { answerReady, allAuto, activeCards, laterCards, choicesOf, kindClass, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, goesOf, flipTiming, heldLine, heldToast, heldTotal, kindWord, heldGroups, heldWhat, shapeKey } from './lib/decisions.js';
+import { answerReady, allAuto, activeCards, laterCards, choicesOf, kindClass, snoozeTimes, pickedTime, pickDefault, whenText, sendsAnswer, goesOf, flipTiming, heldLine, heldToast, heldTotal, kindWord, heldGroups, heldWhat, shapeKey, cardPlace } from './lib/decisions.js';
 import { useShapeGuard } from './lib/use-shape-guard.js'; // P439: 목록 모양이 바뀐 직후의 누름 보호
 import { JumpBtn, ConvoJumpSheet, usePcSession, TODO_CLOSE } from './ConvoJump.jsx'; // u480f98: 대화에서 보기
 import { copyText } from './lib/copy-text.js'; // P292: 휴대폰 할 일 카드도 같이 쓴다
@@ -352,6 +352,7 @@ export function DecisionList({ onGo }) {
   const later = laterCards(all);
   const pc = usePlanCards(now); // P306: 레인마다 focus 사용자 항목 2장 + n개 더
   const say = useSay();
+  const focus = useStore((st) => st.todoFocus); // card-replies: 알림을 눌러 온 카드
   // P439: 끝낸 카드는 칸째 바로 빠진다. 아직 세션에 가지 않은 답은 목록 맨 위 세션별 붙잡힌 답 줄(HeldBlock)에. 모양이 바뀐 직후의 누름은 막는다(#964)
   const groups = heldGroups(held, heldCards, riding);
   const keys = [...groups.map((x) => `h:${x.sessionId}:${x.cards.map((c) => c.id).join(',')}`), ...cards.map((d) => `d:${d.id}`), ...pc.cards.map((c) => `p:${c.key}`)];
@@ -361,7 +362,7 @@ export function DecisionList({ onGo }) {
     <div className="mt-dc-flow" data-role="decision-flow" data-settling={guard.settling ? '1' : undefined} onPointerDownCapture={guard.onPointerDownCapture} onClickCapture={guard.onClickCapture}>
       {groups.map((x) => <div key={`held-${x.sessionId}`} className="mt-dc-item mt-dc-held-item"><HeldBlock g={x} t={t} /></div>)}
       {!cards.length && !pc.cards.length && <div className="mt-dropdown-empty">{t('userTasks.emptyNow')}</div>}
-      {cards.map((d) => <div key={d.id} className="mt-dc-item"><DecisionRow d={d} onGo={onGo} now={now} t={t} /></div>)}
+      {cards.map((d) => <div key={d.id} className={`mt-dc-item${focus && focus.id === d.id ? ' hot' : ''}`} data-hot={focus && focus.id === d.id ? '1' : undefined}><DecisionRow d={d} onGo={onGo} now={now} t={t} /></div>)}
       {pc.cards.map((c, i) => <div key={c.key} className="mt-dc-item"><PlanCardRow c={c} onGo={onGo} t={t} say={say} />{pc.more.filter((m) => m.planId === c.planId && (i === pc.cards.length - 1 || pc.cards[i + 1].planId !== c.planId)).map((m) => <PlanMoreLine key={`more-${m.planId}`} m={m} t={t} />)}</div>)}
       <LaterSection cards={later} onGo={onGo} now={now} t={t} />
       <TerminalSection cards={recent} onGo={onGo} now={now} t={t} />
@@ -386,6 +387,18 @@ export function DecisionPill() {
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('keydown', onKey); document.removeEventListener(TODO_CLOSE, onClose); };
   }, [open]);
   useEffect(() => { if (!total) setOpen(false); }, [total]);
+  // card-replies: Windows 알림을 누르면 목록을 열고 그 카드로 간다. 이미 답했거나 닫힌 카드면(새 창은 목록을 받을 때까지 잠깐 기다린 뒤) 그렇게 알린다
+  const focus = useStore((st) => st.todoFocus);
+  const all = useStore((st) => st.decisions);
+  const place = focus ? cardPlace(all, focus.id) : null;
+  useEffect(() => {
+    if (!focus) return undefined;
+    if (place === 'gone') { const tm = setTimeout(() => { toast(t('cardNotice.gone')); clearTodoFocus(focus); }, 2500); return () => clearTimeout(tm); }
+    setMissionOpen(false); setOpen(true);
+    const scroll = setTimeout(() => { const el = ref.current && ref.current.querySelector('.mt-dc-item.hot'); if (el) el.scrollIntoView({ block: 'center' }); }, 80);
+    const end = setTimeout(() => clearTodoFocus(focus), 3000);
+    return () => { clearTimeout(scroll); clearTimeout(end); };
+  }, [focus, place]);
   if (!total) return null;
   const go = (id) => { setOpen(false); goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); };
   return (

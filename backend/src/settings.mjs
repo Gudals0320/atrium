@@ -63,6 +63,7 @@ export const SETTINGS = {
   remoteMachines: { type: 'boolean', default: false, label: L('remoteMachines') },
   // P152: 미션 맵 모양(숨은 설정, 창의 설정 화면에 줄이 없다). territories = 영토 지도(기본, 무한 캔버스), classic = P149까지의 열 지도(되돌릴 길)
   // P211: 구독 사용량 알림. 한 한도 창이 90%를 넘으면 그 창이 리셋될 때까지 한 번 알린다(usage.mjs)
+  cardNotify: { type: 'boolean', default: true, label: L('cardNotify') }, // card-replies: 에이전트가 남긴 할 일 카드의 Windows 알림과 트레이 표시(창 notify.js, 트레이 tray.mjs)
   usageAlerts: { type: 'boolean', default: true, label: L('usageAlerts') },
   // P314: 사용량 직접 묻기(usage-probe.mjs). 값이 이 간격보다 낡고 그 구독 세션이 일하지 않으면 하네스 명령으로 묻는다(Codex는 주기적으로, Claude·잔액은 알약을 펼칠 때)
   usageProbe: { type: 'boolean', default: true, label: L('usageProbe') },

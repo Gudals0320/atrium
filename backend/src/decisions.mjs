@@ -323,7 +323,7 @@ export class Decisions {
       throw apiError('too_many', tx(langFor(this.b, caller), 'create.tooMany', { later, verb, n: mine.length, max }), { open: mine.map((d) => d.id) }); // P420: 부른 세션의 언어
     }
     const at = this.now();
-    const d = this.store().addDecision({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, question: c.question, options: c.options || [], why: c.why || null, createdAt: at, kind: c.kind, cmds: c.cmds || [], tell: !!c.tell, later: c.later || null, wakeAt: c.wakeAt ?? null, cond: c.cond ?? null, timing: c.timing || null, anchor: this.anchorOf(caller, at) }); // P295: timing. u480f98: 닻
+    const d = this.store().addDecision({ sessionId: caller.sessionId, name: shownName(caller) || caller.name, question: c.question, options: c.options || [], why: c.why || null, createdAt: at, kind: c.kind, cmds: c.cmds || [], tell: !!c.tell, later: c.later || null, wakeAt: c.wakeAt ?? null, cond: c.cond ?? null, timing: c.timing || null, anchor: this.anchorOf(caller, at), ringAt: later ? null : at /* card-replies: Windows 알림 */ }); // P295: timing. u480f98: 닻
     if (verb === 'ask') this.b.store.addEvent(caller.sessionId, 'decision_ask', { id: d.id, chars: c.question.length, options: (c.options || []).length, timing: d.timing }); // P295
     else this.b.store.addEvent(caller.sessionId, 'decision_todo', { id: d.id, kind: d.kind, chars: c.question.length, cmds: d.cmds.length, tell: d.tell, later: d.wakeAt ? 'date' : d.cond ? 'cond' : null, timing: d.timing }); // P295
     this.b.log(`atrium ${verb} ${caller.name} #${d.id}${d.kind !== 'decide' ? ` (${d.kind})` : ''}`);
@@ -577,6 +577,7 @@ export class Decisions {
     const due = this.store().dueDecisions(this.now());
     for (const d of due) {
       this.store().setDefer(d.id, { wakeAt: null, cond: null });
+      if (!d.auto && !d.guard && !(this.claims && this.claims.has(d.id)) && (d.ringAt != null || d.kind === 'later')) this.store().setRing(d.id, this.now()); // card-replies: 때가 된 에이전트 카드는 Windows 알림을 한 번(휴대폰 알림과 같은 때)
       this.b.store.addEvent(d.sessionId, 'decision_wake', { id: d.id, kind: d.kind });
       const s = this.b.sessions.get(d.sessionId);
       if (s) this.push(s, d, { wake: true });

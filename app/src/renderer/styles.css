@@ -2717,6 +2717,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-dc-sheet .mt-ut-last .mt-ut-acts > .mt-btn.ghost:last-child { margin-left: 0; }
 
 /* P295: 답 실어 보내기. 카드의 보내는 때 표시(바로 감 | 다음 메시지와, 누르면 바뀜), 다음 메시지와 갈 답 줄, 세션 표식 옆 "실어 보낼 답 n" */
+.mt-dc-item.hot { outline: 2px solid var(--attn); outline-offset: -2px; border-radius: 8px; } /* card-replies: 알림을 눌러 온 카드 */
 .mt-dc-timing { flex: none; margin-left: auto; padding: 0 6px; border-radius: 5px; border: 1px solid var(--panel-line-2); background: none; color: var(--dim); font: inherit; font-size: 10.5px; line-height: 15px; white-space: nowrap; cursor: pointer; }
 .mt-dc-timing.now { border-color: var(--teal); color: var(--teal); }
 .mt-dc-timing.next { border-style: dashed; }

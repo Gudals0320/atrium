@@ -18,6 +18,16 @@ export function notifyKey(s) {
   return `${s.sessionId}|${s.state}|${(a && (a.toolUseId || a.since)) || 'x'}`;
 }
 
+// card-replies(사용자 2026-12-22 "카드가 새로 생기면 Windows 알림을 띄웁니다"): 에이전트가 atrium ask·todo로 남긴 카드의 알림. 창(notify.js)과 트레이(main/tray.mjs)가 같은 규칙을 쓴다.
+// 판이 카드에 알릴 때(ringAt)를 싣는다. 자동 카드·판 카드(폭주·레인·예약 놓침)·아직 때가 안 된 나중에 카드에는 없다.
+// 알린 뒤 답을 되돌리거나 다시 연 카드는 ringAt이 그대로라 또 알리지 않는다. 미룬 카드는 때가 되면 새 ringAt으로 한 번 더 알린다.
+export const CARD_FRESH_MS = 10 * 60_000; // 알릴 때가 이보다 지난 카드는 알리지 않는다(꺼 둔 앱을 켤 때 쌓인 카드가 한꺼번에 뜨지 않게, 하루 지나 지운 열쇠로 다시 뜨지 않게)
+// 사람을 기다리는, 알림 대상인 카드(트레이 표시가 센다)
+export const cardWaits = (d) => !!d && !!d.ringAt && !d.auto && !d.deferred && d.kind !== 'guard';
+export const cardKey = (d, now = Date.now()) => (cardWaits(d) && now - d.ringAt < CARD_FRESH_MS ? `card|${d.id}|${d.ringAt}` : null);
+// 창을 보고 있으면(초점이 있고 가려지지 않음) 띄우지 않는다. 카드는 위 "할 일" 알약에 보인다
+export const cardShown = ({ focused, pageVisible = true }) => !!focused && !!pageVisible;
+
 // 감사 F P2: 알린 대기 열쇠(창 mt.notified, 트레이 st.notified)는 하루가 지나면 지우고, 그 안에서도 최근 것 NOTIFIED_MAX개만 둔다.
 // 같은 대기는 길어야 하루 안에 다시 오므로 오래된 열쇠는 쓸모가 없고, 고유 질문이 쌓이면 Map이 끝없이 자랐다
 export const NOTIFIED_KEEP_MS = 24 * 3600 * 1000;

@@ -3,7 +3,7 @@
 // - 트레이 메뉴(P14): 열기, 내 차례 수(누르면 그 세션), 백엔드 상태와 켜기·끄기·다시 띄우기, 터미널까지 모두 끄기(확인), 앱 끝내기, 백엔드도 끄고 끝내기.
 //   백엔드를 끌 때는 창을 먼저 닫는다(열린 창은 꺼진 백엔드를 다시 띄운다). 터미널 서버를 끄면 판의 claude가 모두 끝나고, 다시 띄우면 이어 가기로 돌아온다.
 // - 창이 없는 동안에는 main이 OS 알림을 띄운다. 규칙은 창(renderer notify.js)과 같다: 내 차례(waiting, trust_wait)가 되고 1.2초 뒤에도 같은 대기면,
-//   같은 대기에는 한 번만. 창이 있으면 창이 정한다. 알림을 누르면 창을 다시 열고 그 노드로 간다.
+//   같은 대기에는 한 번만. 창이 있으면 창이 정한다. card-replies: 에이전트가 남긴 할 일 카드도 같다(카드마다 한 번, 누르면 할 일 목록의 그 카드. 설정 cardNotify). 알림을 누르면 창을 다시 열고 그 노드로 간다.
 // - main은 백엔드에 따로 WebSocket으로 붙는다. 백엔드가 없으면 띄우지 않고 2초마다 다시 붙어 본다(백엔드를 끄는 정리 순서를 막지 않게).
 // - P69: 새 릴리즈가 있으면 메뉴에 "업데이트" 줄을 둔다(누르면 확인 뒤 update.apply). 백엔드가 update.restart를 보내면 PID를 알리고(update.leaving) 앱을 끝낸다.
 //   바꾸기 프로세스가 새 백엔드를 띄운 뒤 새 버전의 창을 다시 띄운다(backend/src/update-swap.mjs).
@@ -17,7 +17,7 @@ import { APP_NAME } from '../../../backend/src/config.mjs';
 import { windowTitle } from '../renderer/lib/update-notice.js'; // P71: 풍선 글에 버전
 // 감사 F 06: 내 차례·알림 열쇠는 창(renderer lib/attention.js)의 것을 그대로 쓴다. 트레이만 따로 두었을 때는 부모가 처리 중인 하위 질문(P384 heldByParent)을
 //   먼저 알리고 그 열쇠를 기억해, 정작 사람에게 올라올 때(escalated) 같은 열쇠라 건너뛰었다
-import { needsHuman, notifyKey, pruneNotified, NOTIFY_DELAY_MS, NOTIFIED_KEEP_MS } from '../renderer/lib/attention.js';
+import { needsHuman, notifyKey, cardKey, cardWaits, pruneNotified, NOTIFY_DELAY_MS, NOTIFIED_KEEP_MS } from '../renderer/lib/attention.js';
 
 export { notifyKey, NOTIFY_DELAY_MS };
 
@@ -93,13 +93,14 @@ export async function whenBoardReady(wc, timeoutMs = 30000) {
 const TRAY_ID = 'tray-main'; // P47: 트레이의 클라이언트 ID(앱 하나에 트레이 하나)
 
 // api: 백엔드 클라이언트 도우미(시험이 대역을 넣는다). retryMs: 다시 붙어 볼 간격. notifyDelayMs: 알림을 정하기까지 기다림
-export function startTray({ cfg, log, hasWindow, showNode, quit, notifications = [], closeWindow = () => {}, startBackend = async () => {}, stopBackend = async () => {}, confirm = async () => false, onUpdateRestart = () => {}, appVersion = null, api = { ApiClient, backendInfo, health }, retryMs = 2000, notifyDelayMs = NOTIFY_DELAY_MS }) {
-  const st = { lang: DEFAULT_LANGUAGE, enabled: true, connected: false, live: null, retry: null, sessions: new Map(), notified: new Map(), pending: new Map(), tray: null, client: null, menuKey: null, stopped: false, busy: null, lastError: null, migration: null, migrationNoted: false };
+export function startTray({ cfg, log, hasWindow, showNode, showCard = () => showNode(null), quit, notifications = [], closeWindow = () => {}, startBackend = async () => {}, stopBackend = async () => {}, confirm = async () => false, onUpdateRestart = () => {}, appVersion = null, api = { ApiClient, backendInfo, health }, retryMs = 2000, notifyDelayMs = NOTIFY_DELAY_MS }) {
+  const st = { lang: DEFAULT_LANGUAGE, enabled: true, connected: false, live: null, retry: null, sessions: new Map(), cards: [], cardNotify: true, notified: new Map(), pending: new Map(), tray: null, client: null, menuKey: null, stopped: false, busy: null, lastError: null, migration: null, migrationNoted: false };
 
   const tr = (key, vars) => translate(st.lang, key, vars);
   // 알린 대기 열쇠를 남긴다(감사 F P2: 하루·상한 안에서만)
   const remember = (k) => { const now = Date.now(); st.notified.set(k, now); pruneNotified(st.notified, now); };
-  const rememberWaiting = () => { for (const s of st.sessions.values()) { const k = notifyKey(s); if (k) remember(k); } };
+  const rememberWaiting = () => { for (const s of st.sessions.values()) { const k = notifyKey(s); if (k) remember(k); } for (const d of st.cards) { const k = cardKey(d); if (k) remember(k); } };
+  const cardsWaiting = () => (st.cardNotify ? st.cards.filter(cardWaits).sort((a, b) => a.ringAt - b.ringAt) : []); // card-replies: 노란 점과 메뉴 줄
   const needsYou = () => [...st.sessions.values()].filter(needsHuman).sort((a, b) => ((a.ask && a.ask.since) || a.createdAt || 0) - ((b.ask && b.ask.since) || b.createdAt || 0));
 
   // P14: 메뉴의 동작. 한 번에 하나만 돈다(busy). 시험은 run(id)로 부른다
@@ -154,20 +155,22 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
   function refreshTray() {
     if (st.stopped) return;
     const mine = needsYou();
-    const key = JSON.stringify([st.lang, st.connected, st.busy, st.lastError, st.migration, st.sessions.size, st.remoteAccess, mine.map((s) => [s.sessionId, s.name, s.state]), updateLine()]);
+    const todo = cardsWaiting();
+    const key = JSON.stringify([todo.map((d) => [d.id, d.name]), st.lang, st.connected, st.busy, st.lastError, st.migration, st.sessions.size, st.remoteAccess, mine.map((s) => [s.sessionId, s.name, s.state]), updateLine()]);
     if (!st.tray) { st.images = { idle: trayImage(false), turn: trayImage(true) }; st.tray = new Tray(st.images.idle); st.icon = 'idle'; st.tray.on('click', () => showNode(null)); st.menuKey = null; log('tray created'); }
     if (key === st.menuKey) return;
     st.menuKey = key;
-    st.icon = mine.length ? 'turn' : 'idle';
+    st.icon = mine.length || todo.length ? 'turn' : 'idle';
     st.tray.setImage(st.images[st.icon]);
     const status = st.busy ? `${tr(`tray.${st.busy}`)}…` : st.connected ? tr('tray.backendOn', { n: st.sessions.size }) : `${tr('tray.backendOff')}${st.lastError ? ` · ${st.lastError.slice(0, 60)}` : ''}`;
-    st.tooltip = `${windowTitle(tr('app.name'), appVersion, cfg.profile)} · ${tr('tray.turn', { n: mine.length })} · ${status}${st.migration ? ` · ${st.migration}` : ''}`;
+    st.tooltip = `${windowTitle(tr('app.name'), appVersion, cfg.profile)} · ${tr('tray.turn', { n: mine.length })}${todo.length ? ` · ${tr('tray.cards', { n: todo.length })}` : ''} · ${status}${st.migration ? ` · ${st.migration}` : ''}`;
     st.tray.setToolTip(st.tooltip.slice(0, 127));
     const busy = !!st.busy;
     const item = (id, label, enabled = true) => ({ id, label, enabled: enabled && !busy, click: () => ACTIONS[id]() });
     const template = [
       item('open', tr('tray.open')),
       { label: tr('tray.turn', { n: mine.length }), enabled: mine.length > 0, submenu: mine.length ? mine.slice(0, 12).map((s) => ({ label: `@${s.name} ${tr(`state.${s.state === 'trust_wait' ? 'trust_wait' : 'waiting'}`)}`, click: () => showNode(s.sessionId) })) : undefined },
+      ...(todo.length ? [{ label: tr('tray.cards', { n: todo.length }), submenu: todo.slice(0, 12).map((d) => ({ label: `${tr('cardNotice.title', { name: d.name || '?' })} #${d.id}`, click: () => showCard(d.id) })) }] : []),
       { type: 'separator' },
       { id: 'status', label: status, enabled: false },
       ...(st.migration ? [{ id: 'migration', label: st.migration.slice(0, 120), enabled: false }] : []),
@@ -207,6 +210,7 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     const was = st.enabled;
     st.enabled = !!(settings && settings.tray !== false);
     st.lang = settings && LANGUAGES.includes(settings.language) ? settings.language : DEFAULT_LANGUAGE; // P16
+    st.cardNotify = !(settings && settings.cardNotify === false); // card-replies
     st.remoteAccess = !(settings && settings.remoteAccess === false); // P58
     if (was !== st.enabled) log(`tray setting ${st.enabled ? 'on' : 'off'}`);
     refreshTray();
@@ -222,6 +226,11 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
       if (!key || st.notified.has(key) || st.pending.has(key)) continue;
       st.pending.set(key, setTimeout(() => decide(s.sessionId, key), notifyDelayMs));
     }
+    for (const d of st.cards) {
+      const key = cardKey(d);
+      if (!key || st.notified.has(key) || st.pending.has(key)) continue;
+      st.pending.set(key, setTimeout(() => decideCard(d.id, key), notifyDelayMs));
+    }
   }
   function decide(sessionId, key) {
     st.pending.delete(key);
@@ -236,6 +245,24 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     const rec = { sessionId, key, at: Date.now(), shown: false, clicked: false, note, source: 'tray' };
     note.on('show', () => { rec.shown = true; log(`tray notification shown ${sessionId} ${key}`); });
     note.on('click', () => { rec.clicked = true; log(`tray notification clicked ${sessionId}`); showNode(sessionId); });
+    notifications.push(rec);
+    if (notifications.length > 50) notifications.shift();
+    note.show();
+  }
+
+  // card-replies: 할 일 카드 하나(창 notify.js decideCard와 같은 규칙)
+  function decideCard(id, key) {
+    st.pending.delete(key);
+    const d = st.cards.find((x) => x.id === id);
+    if (!d || cardKey(d) !== key || !st.enabled || hasWindow()) return; // 그새 답했거나 창이 열렸다
+    remember(key);
+    if (!st.cardNotify) return;
+    if (st.peers && st.peers.notify && st.peers.notify !== TRAY_ID) return log(`tray card notification skipped #${id} (client ${st.peers.notify} is active)`);
+    if (!Notification.isSupported()) return log('tray notification unsupported');
+    const note = new Notification({ title: tr('cardNotice.title', { name: d.name || '?' }).slice(0, 120), body: String(d.question || '').slice(0, 240), icon: NOTIFY_ICON, silent: false });
+    const rec = { sessionId: d.sessionId, cardId: id, key, at: Date.now(), shown: false, clicked: false, note, source: 'tray' };
+    note.on('show', () => { rec.shown = true; log(`tray card notification shown #${id}`); });
+    note.on('click', () => { rec.clicked = true; log(`tray card notification clicked #${id}`); showCard(id); });
     notifications.push(rec);
     if (notifications.length > 50) notifications.shift();
     note.show();
@@ -277,7 +304,8 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     if (ev === 'remote.connected') return remoteNotice(d); // P58
     if (ev === 'update.state') { st.update = d; return refreshTray(); } // P69
     if (ev === 'update.restart') return updateRestart(d); // P69
-    if (ev === 'session.updated') st.sessions.set(d.sessionId, d);
+    if (ev === 'decision.changed') st.cards = Array.isArray(d && d.cards) ? d.cards : []; // card-replies
+    else if (ev === 'session.updated') st.sessions.set(d.sessionId, d);
     else if (ev === 'session.state' && d.summary) st.sessions.set(d.sessionId, d.summary);
     else if (ev === 'session.removed') st.sessions.delete(d.sessionId);
     else return;
@@ -307,6 +335,8 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
       const sub = await c.call('events.subscribe');
       st.peers = sub.clients || null;
       st.sessions = new Map(sub.sessions.map((s) => [s.sessionId, s]));
+      const dl = await c.call('decision.list').catch(() => null);
+      if (dl && Array.isArray(dl.cards)) st.cards = dl.cards;
       // 붙기 전에 이미 기다리던 대기는 창이 정했다고 본다(같은 대기에 다시 띄우지 않는다)
       rememberWaiting();
       const { settings } = await c.call('settings.get');
@@ -335,7 +365,7 @@ export function startTray({ cfg, log, hasWindow, showNode, quit, notifications =
     notifiedKeys() { const now = Date.now(); return [...st.notified].filter(([, t]) => now - t < NOTIFIED_KEEP_MS); },
     lang: () => st.lang, // P16: main의 대화상자도 같은 언어로
     tr,
-    state: () => ({ icon: st.tray ? st.icon : null, lang: st.lang, enabled: st.enabled, connected: st.connected, busy: st.busy, lastError: st.lastError, migration: st.migration, hasTray: !!st.tray, menu: st.tray ? st.menu : null, tooltip: st.tray ? st.tooltip : null, needsYou: needsYou().map((s) => s.name), notified: [...st.notified.keys()], pending: [...st.pending.keys()], lastSleep: st.lastSleep || null, remoteAccess: st.remoteAccess !== false, update: st.update || null }),
+    state: () => ({ icon: st.tray ? st.icon : null, lang: st.lang, enabled: st.enabled, connected: st.connected, busy: st.busy, lastError: st.lastError, migration: st.migration, hasTray: !!st.tray, menu: st.tray ? st.menu : null, tooltip: st.tray ? st.tooltip : null, needsYou: needsYou().map((s) => s.name), cards: cardsWaiting().map((d) => d.id), notified: [...st.notified.keys()], pending: [...st.pending.keys()], lastSleep: st.lastSleep || null, remoteAccess: st.remoteAccess !== false, update: st.update || null }),
     run: (id) => ACTIONS[id] && ACTIONS[id](), // 시험이 메뉴 누르기를 흉내 낸다
     iconPng: (kind, scaleFactor = 1) => (st.images ? st.images[kind].toPNG({ scaleFactor }).toString('base64') : null), // 시험이 트레이 그림을 저장한다
     // P18: 창이 백엔드를 띄우지 못한 까닭(옛 판을 옮기지 못함 등)이나 옛 창 프로필 문제를 툴팁에 보인다

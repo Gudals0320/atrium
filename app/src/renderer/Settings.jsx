@@ -151,6 +151,15 @@ function PerfTraceSetting({ settings }) {
   return <SetRow id="perfTrace" name={t('perfTrace.name')} hint={t('perfTrace.hint')} info={t('perfTrace.note')} role="perf-trace-setting"><Toggle checked={!!settings.perfTrace} onChange={set} field="setting-perfTrace" /></SetRow>;
 }
 
+// card-replies: 에이전트가 남긴 할 일 카드의 Windows 알림과 트레이 표시(판 설정 cardNotify, 기본 켬)
+function CardNotifySetting({ settings }) {
+  const t = useT();
+  const set = async (value) => {
+    try { await api.call('settings.set', { key: 'cardNotify', value }); toast(value ? t('cardNotice.setOn') : t('cardNotice.setOff')); } catch (e) { toast(t('settings.saveFailed', { error: errText(e) }), 'error'); }
+  };
+  return <SetRow id="cardNotify" name={t('cardNotice.name')} hint={t('cardNotice.hint')} role="card-notify-setting"><Toggle checked={settings.cardNotify !== false} onChange={set} field="setting-cardNotify" /></SetRow>;
+}
+
 // P211: 구독 사용량 90% 알림(판 설정). 끄면 백엔드가 usage.alert를 보내지 않는다
 function UsageAlertSetting({ settings }) {
   const t = useT();
@@ -258,6 +267,7 @@ function AlertsTab({ settings, schema }) {
   const t = useT();
   return (
     <div className="mt-set-grid" data-role="alerts-settings">
+      {'cardNotify' in settings && <><SetSub>{t('setNav.sub.todo')}</SetSub><CardNotifySetting settings={settings} /></>}
       <SetSub>{t('setNav.sub.usage')}</SetSub>
       {'usageAlerts' in settings && <UsageAlertSetting settings={settings} />}
       {'usageProbe' in settings && <UsageProbeSetting settings={settings} />}

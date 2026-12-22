@@ -28,5 +28,6 @@ contextBridge.exposeInMainWorld('mt', {
   setZoom: (f) => webFrame.setZoomFactor(clampZoom(f)), // P45: 화면 배율
   zoomFactor: () => webFrame.getZoomFactor(),
   onNavigate: (fn) => { const h = (_e, id) => fn(id); ipcRenderer.on('mt:navigate', h); return () => ipcRenderer.removeListener('mt:navigate', h); },
+  onOpenCard: (fn) => { const h = (_e, id) => fn(id); ipcRenderer.on('mt:openCard', h); return () => ipcRenderer.removeListener('mt:openCard', h); }, // card-replies: 할 일 카드 알림을 누름
   onWindowHidden: (fn) => { const h = () => fn(); ipcRenderer.on('mt:hidden', h); return () => ipcRenderer.removeListener('mt:hidden', h); }, // P176: 창이 최소화되거나 숨음(음성 입력을 멈춘다)
 });

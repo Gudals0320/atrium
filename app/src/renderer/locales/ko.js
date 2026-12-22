@@ -589,6 +589,7 @@ export default {
     migrationTitle: '{name}: 이전 보드 가져오기',
     open: '열기',
     turn: '응답 필요 {n}개',
+    cards: '할 일 카드 {n}개',
     backendOn: '앱 연결 서비스 실행 중 · 세션 {n}개',
     backendOff: '앱 연결 서비스 중지됨',
     backendRestart: '앱 연결 서비스 재시작',
@@ -2850,6 +2851,15 @@ export default {
     openWs: '새 프로젝트 열기…',
   },
   // P295: 답 실어 보내기(보내는 때: 바로 감 | 다음 메시지와)
+  // card-replies: 에이전트가 남긴 할 일 카드의 Windows 알림(설정 › 알림·사용량, 창 notify.js, 트레이)
+  cardNotice: {
+    title: '@{name} 할 일',
+    gone: '이미 답했거나 닫힌 카드입니다.',
+    name: '할 일 카드 알림',
+    hint: '에이전트가 결정·실행·확인 카드를 남기면 Windows 알림을 한 번 띄우고 트레이 아이콘에 표시합니다. 자동 카드와 보드가 만든 카드는 알리지 않고, 창을 보고 있으면 띄우지 않습니다.',
+    setOn: '할 일 카드 알림을 켰습니다.',
+    setOff: '할 일 카드 알림을 껐습니다.',
+  },
   riding: {
     now: '바로 감',
     next: '다음 메시지와',
@@ -3196,7 +3206,7 @@ export default {
     },
     page: { general: '일반', launchers: '런처', sleep: '절전 모드', resources: '자원', recall: '보관 및 Git 저장소', alerts: '알림·사용량', bots: '봇', devices: '연결된 기기', terminal: '터미널', dev: '개발자' },
     hint: { devices: '휴대폰·다른 PC의 브라우저로 이 보드에 접속합니다(짝 맺기, 원격 접속 허용, 패스키).', terminal: '세션을 쥐는 터미널 서버(herdr-core)의 상태와 세션 수입니다.' },
-    sub: { screen: '화면', app: '앱', usage: '사용량', goals: '목표 레인' },
+    sub: { screen: '화면', app: '앱', todo: '할 일', usage: '사용량', goals: '목표 레인' },
   },
   bots: {
     tab: '봇',
