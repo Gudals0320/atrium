@@ -68,6 +68,8 @@ import { briefText } from './texts/brief.mjs'; // P418: 안내문에 드는 규�
 //   워커 착지 저장소(merge.json land self, 기본)의 브랜치 워커 done ok가 착지 전이면 거절(not_landed, 종료 코드 1), done 응답의 land 칸
 // 19(2026-12-10): 병합 봇(merger)을 걷었다. merge 동사, guide merger, child·prompt --no-review, done --to worker, done 응답의 merge·mergeAsk·retire·review 칸과
 //   claimedBy merger, items의 merge 칸을 걷었다(옛 CLI가 치면 merger_removed). 착지는 land 하나다(빼기라 올렸다)
+// done-autoclose: 끝난 하위를 판이 닫고(done 글의 한 줄), 부모는 제 끝난 워커를 스스로 revive해도 된다. done --record가 임시 폴더의 파일도 받는다.
+//   동사·인자·출력 모양은 그대로이고 허용이 넓어지기만 해서 19 그대로
 export const CONTRACT_VERSION = 19;
 // P419: 사람 글은 언어별 사전에서(판 언어 en 기본, 한국어 판은 P419 전 글 그대로)
 import { makeT } from './texts/index.mjs';

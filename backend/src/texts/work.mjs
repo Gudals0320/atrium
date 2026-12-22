@@ -27,6 +27,8 @@ export const TEXTS = {
     recordNoWs: 'This session has no known workspace, so there is no place to keep the records.',
     recordCopy: ({ error }) => 'Could not copy the records: ' + error,
     noRecords: 'No records were left.',
+    // done-autoclose: 판이 곧 닫을 하위(부모가 받는 done 글의 한 줄)
+    closeSoon: ({ child, min }) => 'The board closes @' + child + ' in ' + min + ' min (a new `atrium prompt` keeps it open; once closed, `atrium revive ' + child + '` brings it back).',
     fallbackMark: '[Closed by the board with the last answer]',
     noAnswer: '(could not read the last answer)',
     reassign: 'To hand it over again, start a new sub worker (atrium child)',
@@ -55,6 +57,7 @@ export const TEXTS = {
     recordNoWs: '이 세션의 워크스페이스를 몰라 기록을 둘 곳이 없다.',
     recordCopy: ({ error }) => '기록을 복사하지 못했다: ' + error,
     noRecords: '남긴 기록이 없다.',
+    closeSoon: ({ child, min }) => '판이 ' + min + '분 뒤 @' + child + '를 닫는다(그 전에 새로 `atrium prompt`하면 두고, 닫힌 뒤에는 `atrium revive ' + child + '`로 되살린다).',
     fallbackMark: '[판이 마지막 답으로 닫음]',
     noAnswer: '(마지막 답을 읽지 못했다)',
     reassign: '다시 맡기려면 새 하위를 띄운다(atrium child)',

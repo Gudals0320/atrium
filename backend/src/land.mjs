@@ -165,8 +165,8 @@ export class Lander {
     if (!target) return null;
     return r && r.config.push ? 'origin/' + target : target;
   }
-  // 하위를 닫고 보관한다(부모에게 닫힘 알림을 보내지 않는다) → kill 결과 | null
-  async closeChild(sid) {
+  // 하위를 닫고 보관한다(부모에게 닫힘 알림을 보내지 않는다) → kill 결과 | null. 끝난 워커 닫기(done-close.mjs)도 이 길이다(event로 기록을 가른다)
+  async closeChild(sid, { event = 'land_closed', data = null } = {}) {
     const b = this.b; const br = this.units.branch;
     if (b.sleeper && b.sleeper.going && b.sleeper.going.has(sid)) await b.sleeper.going.get(sid).catch(() => {});
     const s = b.sessions.get(sid);
@@ -174,8 +174,8 @@ export class Lander {
     if (br && br.byParentKill) br.byParentKill.add(sid);
     try {
       const r = await b.kill({ session: sid, confirm: true, after: 'archive' });
-      this.store().addEvent(sid, 'land_closed', { archived: !!(r && r.after && r.after.archived) });
-      this.log('land closed child ' + s.name);
+      this.store().addEvent(sid, event, { ...(data || {}), archived: !!(r && r.after && r.after.archived) });
+      this.log(event.replace('_', ' ') + ' child ' + s.name);
       return r;
     } catch (e) { if (br && br.byParentKill) br.byParentKill.delete(sid); this.log('land close child ' + s.name + ' failed: ' + (e.code || e.message)); return null; }
   }

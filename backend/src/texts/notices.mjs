@@ -85,7 +85,7 @@ export const TEXTS = {
       `Sub-session: \`@${name}\` (kind ${kind}, level ${depth}) is your "${role}".`,
       `Assign work: atrium prompt ${name} "<task>" (assign and end your turn; the board brings you the done report) · Read its screen: ${read}`,
       `Only when you need the answer right now: atrium prompt ${name} "<task>" --wait · ${wait}`,
-      `Stop it (only when a person asks): atrium child-kill ${name}`,
+      `After its done ok report the board closes it by itself. Stop it before that (only when a person asks): atrium child-kill ${name}`,
     ],
     'spawn.head': ({ name, kind }) => [
       `Head: started \`@${name}\` (kind ${kind}) as a head. It is not your worker. After its first request the board removes the parent link.`,
@@ -99,7 +99,7 @@ export const TEXTS = {
     ],
     // ---------- branch.mjs 잃은 전달 ----------
     'lost.again': ({ name }) => `To send again: atrium prompt ${name} "<text>"`,
-    'lost.closed': ({ name }) => `@${name} is closed. If needed, give it to a new session`,
+    'lost.closed': ({ name }) => `@${name} is closed. If it is your finished worker, bring it back (atrium revive ${name}) and send again; otherwise give it to a new session`,
     'lost.one': ({ name, body, why, again }) => `Your message to @${name} ("${body}") was not delivered (${why}). ${again}`,
     'lost.many': ({ name, n, why, body, again }) => `${n} messages to @${name} were not delivered (${why}). First: "${body}". ${again}`,
     'lost.first': ({ name, status, reason, read }) => `The first request to @${name} was not delivered (${status}${reason ? `: ${reason}` : ''}). Check its screen (${read}) and send it again if needed: atrium prompt ${name} "<task>"`,
@@ -194,7 +194,7 @@ export const TEXTS = {
       `하위 세션: \`@${name}\`(종류 ${kind}, ${depth}단계)가 너의 "${role}"이다.`,
       `일 맡기기: atrium prompt ${name} "<할 일>"(맡기고 턴을 끝내면 보드가 done 보고를 가져다준다) · 화면 읽기: ${read}`,
       `지금 답이 꼭 필요할 때만: ${prompt} · ${wait}`,
-      `끄기(사람이 끄라고 할 때만): atrium child-kill ${name}`,
+      `done ok로 보고하면 잠시 뒤 보드가 닫는다. 그 전에 끄기(사람이 끄라고 할 때만): atrium child-kill ${name}`,
     ],
     'spawn.head': ({ name, kind }) => [
       `헤드: \`@${name}\`(종류 ${kind})를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.`,
@@ -207,7 +207,7 @@ export const TEXTS = {
       rule,
     ],
     'lost.again': ({ name }) => `다시 보내려면: atrium prompt ${name} "<글>"`,
-    'lost.closed': ({ name }) => `@${name}는 닫혔다. 필요하면 새 세션에 맡긴다`,
+    'lost.closed': ({ name }) => `@${name}는 닫혔다. 네 끝난 워커면 되살려(atrium revive ${name}) 다시 보내고, 아니면 새 세션에 맡긴다`,
     'lost.one': ({ name, body, why, again }) => `@${name}에게 보낸 글("${body}")이 들어가지 않았다(${why}). ${again}`,
     'lost.many': ({ name, n, why, body, again }) => `@${name}에게 보낸 글 ${n}개가 들어가지 않았다(${why}). 첫 글: "${body}". ${again}`,
     'lost.first': ({ name, status, reason, read }) => `@${name}에게 보낸 첫 요청이 들어가지 않았다(${status}${reason ? `: ${reason}` : ''}). 화면을 보고(${read}) 필요하면 다시 보낸다: atrium prompt ${name} "<할 일>"`,

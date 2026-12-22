@@ -298,7 +298,7 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
       status.delete(x.key); since.delete(x.key);
       event('worktree_orphan_removed', { key: w.key, path: x.path, branch: x.branch || null, target, merge, leftover: r.leftover || null, ...(r.copies ? { recordCopies: r.copies } : {}) });
       log('removed orphan worktree ' + x.path + (x.branch ? ' (' + x.branch + ')' : '') + ' -> in ' + target + (r.leftover ? ' leftover ' + JSON.stringify(r.leftover) : ''));
-      if (!merge) tell(w, x, target, merge, former); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
+      if (!merge && !former.quiet) tell(w, x, target, merge, former); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
       syncCard(w.key);
       changed();
       return;
@@ -315,9 +315,9 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     const rows = closedIn(wtKey).sort((a, c) => (c.closedAt || 0) - (a.closedAt || 0));
     const r = rows[0];
     if (!r) return { sid: null, parent: null, name: null };
-    let parent = null;
-    try { const u = st().unitsTo ? st().unitsTo(r.sessionId, 1)[0] : null; if (u && u.from && u.from !== r.sessionId) parent = u.from; } catch {}
-    return { sid: r.sessionId, parent, name: r.label || r.name || null };
+    let parent = null, quiet = false;
+    try { const u = st().unitsTo ? st().unitsTo(r.sessionId, 1)[0] : null; if (u && u.from && u.from !== r.sessionId) parent = u.from; quiet = !!(u && u.meta && u.meta.doneClose && u.meta.doneClose.closedAt); } catch {}
+    return { sid: r.sessionId, parent, name: r.label || r.name || null, quiet }; // quiet: 판이 끝난 하위를 닫았다(done-close.mjs). 부모에게 다시 알리지 않는다
   }
   // 알릴 곳: 옛 주인의 일 부모(열린 것), 없으면 그 리포의 지휘 세션(가장 최근에 손댄 것)
   function notifyTarget(w, former) {

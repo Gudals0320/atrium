@@ -62,7 +62,7 @@ test('P420 ko는 P420 전 글 그대로(하위 질문·관계·띄움 알림·�
     '[Atrium] 하위 세션: `@w1`(종류 claude, 2단계)가 너의 "워커"이다.',
     '일 맡기기: atrium prompt w1 "<할 일>"(맡기고 턴을 끝내면 보드가 done 보고를 가져다준다) · 화면 읽기: atrium read w1',
     '지금 답이 꼭 필요할 때만: atrium prompt w1 "<할 일>" --wait · atrium wait w1',
-    '끄기(사람이 끄라고 할 때만): atrium child-kill w1',
+    'done ok로 보고하면 잠시 뒤 보드가 닫는다. 그 전에 끄기(사람이 끄라고 할 때만): atrium child-kill w1', // done-autoclose
   ].join('\n'));
   assert.equal(headNotice({ name: 'h1' }), '[Atrium] 헤드: `@h1`(종류 claude)를 헤드로 띄웠다. 너의 워커가 아니다. 첫 요청 뒤 판이 부모 관계를 뗀다.\n그 세션에는 첫 요청 뒤로 일을 시키거나 기다리지 않는다. 지금 연결은 `atrium me`.');
   assert.ok(peerNotice({ name: 'p1' }).startsWith('[Atrium] 동료: `@p1`(종류 claude)를 너의 "동료"(동료)로 띄웠다. 하위 워커가 아니다.\n'));

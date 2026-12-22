@@ -56,6 +56,7 @@ export const ITEMS = [
   { id: 'launchers', page: 'launchers', name: 'launchers.tab', hint: 'launchers.note' },
   { id: 'sleepAfterMin', page: 'sleep', name: 'sleep.afterLabel', hint: 'sleep.afterHint', note: 'sleep.afterNote' },
   { id: 'sessionSleepAfterMin', page: 'sleep', name: 'sessionSleep.afterLabel', hint: 'sessionSleep.afterHint', note: 'sessionSleep.afterNote' },
+  { id: 'doneCloseAfterMin', page: 'sleep', name: 'doneClose.afterLabel', hint: 'doneClose.afterHint', note: 'doneClose.afterNote' },
   { id: 'guardLowerPriority', page: 'resources', name: 'guard.set.lowerName', hint: 'guard.set.lowerHint', note: 'guard.set.lowerNote' }, // P341
   { id: 'guardDetect', page: 'resources', name: 'guard.set.detectName', hint: 'guard.set.detectHint', note: 'guard.set.detectNote' },
   { id: 'guardMemGB', page: 'resources', name: 'guard.set.memGB', hint: 'guard.set.memGBHint', parent: 'guardDetect' },

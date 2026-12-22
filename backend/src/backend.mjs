@@ -533,6 +533,7 @@ export class Backend {
     clock.mark('perf-recall');
     Object.assign(this.api.handlers, this.recall.handlers);
     this.sleeper = attachSleep(this, { tickMs: cfg.sleepTickMs });
+    this.doneClose.start(cfg.sleepTickMs); // done-autoclose: 끝난 하위 닫기(잠재우기와 같은 간격)
     this.progress = new ProgressWatcher(this, { pollMs: cfg.progressPollMs ?? undefined }).start(); // P300: 안 진행(바쁠 때만 몇 초 간격)
     Object.assign(this.api.handlers, this.sleeper.handlers);
     this.desktopImport = attachDesktopImport(this);
@@ -655,6 +656,7 @@ export class Backend {
     if (this.recall) this.recall.stop();
     if (this.worktrees) this.worktrees.stop();
     if (this.sleeper) this.sleeper.stop();
+    if (this.doneClose) this.doneClose.stop();
     if (this.progress) this.progress.stop(); // P300
     if (this.updater) this.updater.stop();
     this.relay.closeAll();

@@ -236,6 +236,8 @@ export class Store {
   // reply-steer: 보낸 세션(from)이 받는 세션에 since 뒤 넣은 에이전트 글(받는 쪽에 들어간 것: sent·confirmed)의 마지막 시각 | null.
   //   받는 쪽이 아직 대기열에 둔 글(못 본 물음)은 세지 않는다
   agentDeliveredSince(sessionId, fromSession, since) { const r = this.st("SELECT MAX(created_at) AS t FROM deliveries WHERE session_id = ? AND from_session = ? AND origin = 'agent' AND created_at >= ? AND status IN ('sent', 'confirmed')").get(sessionId, fromSession, since); return r && r.t != null ? Number(r.t) : null; }
+  // done-autoclose: 그 세션에 t 뒤에 온 글(취소·실패 빼고) → { at: 마지막으로 들어간(없으면 온) 때, human: 사람(바깥 입구 포함)의 글이 있는가 }
+  deliveriesAfter(sessionId, t) { const r = this.st("SELECT MAX(COALESCE(confirmed_at, sent_at, created_at)) AS at, SUM(origin IN ('human', 'entry')) AS h FROM deliveries WHERE session_id = ? AND created_at >= ? AND status NOT IN ('cancelled', 'failed')").get(sessionId, t); return { at: r && r.at != null ? Number(r.at) : 0, human: !!(r && r.h) }; }
   getDelivery(id) { return deliveryRow(this.st('SELECT * FROM deliveries WHERE delivery_id = ?').get(id)); }
   activeDeliveries() { return this.st("SELECT * FROM deliveries WHERE status IN ('queued', 'sending', 'sent') ORDER BY COALESCE(seq, created_at)").all().map(deliveryRow); }
   deliveries({ sessionId, limit = 50 } = {}) {

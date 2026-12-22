@@ -621,6 +621,7 @@ export class Decisions {
   //   만들어진 지 AUTO_FRESH_MS 안이면 사람이 카드를 보기 전에 보낸 글로 보고 남긴다. 남긴 카드는 decision_kept { hand, fresh, where }로 센다.
   onHuman(sessionId, where = 'session') {
     try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sessionId); } catch (e) { this.b.log('lane drive human error', e && e.stack); } // P501: 사람 입력이면 연속 깨운 수 0, 그 관리자의 멈춤 풀기
+    try { if (this.b.doneClose) this.b.doneClose.onHuman(sessionId); } catch (e) { this.b.log('done close human error', e && e.stack); } // done-autoclose: 사람이 말을 건 끝난 워커는 닫지 않는다
     try { if (this.b.docs && this.b.docs.onHuman) this.b.docs.onHuman(sessionId, where); } catch (e) { this.b.log('docs human error', e && e.stack); } // lead-canon B2: 사람 턴을 BRIEF 밀림에 센다
     const at = this.now();
     const closed = where === 'terminal' ? this.terminalClose(sessionId, at) : []; // P357: 터미널 글은 손 결정·확인 카드도 닫는다

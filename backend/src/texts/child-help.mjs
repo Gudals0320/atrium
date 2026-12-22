@@ -45,7 +45,7 @@ export const TEXTS = {
   atrium child-wait <name>      Waits until that sub-session can take instructions (after the human answers the trust question, until it comes back up in the worktree. 100 seconds at a time)
   atrium children [--all]       Your sub-sessions (with --all, the ones below them too), their state and last answer. Only sub relationships; peers on a separate line
   atrium models                 The launchers and models you can launch (harness models, aliases, gateway models) and the atrium child command for each
-  atrium child-kill <name> [--only]   Shuts down your sub-session (and the ones below it through sub relationships only; --only for just that one). Peers and independents are not shut down; their names are listed as kept. Use only when the human says to
+  atrium child-kill <name> [--only]   Shuts down your sub-session (and the ones below it through sub relationships only; --only for just that one). Peers and independents are not shut down; their names are listed as kept. The board closes finished workers by itself (--keep ones stay); stop one that still has work only when the human says to
   atrium wake <name>   Wakes a sleeping session. A session that slept on its own wakes alone; if the whole repo slept, every session in that repo that slept with it wakes. The same conversation continues, and it returns when that session is ready. atrium prompt puts the message in after waking a sleeping session, so use this only to wake one ahead of time
   atrium schedule "<text>" (--in <duration> | --at "<time>" | --when "<command>") [--to <name>] [--every <duration> [--times N] [--until "<time>"]] [--missed send|skip|ask]
       Board schedule: at the set time the board puts the text in for you (default) or for your task sub (--to, descendants too), waking it first if it is asleep. For things to check later (remote work finishing, reminders),
@@ -161,7 +161,7 @@ This command works only in sessions the board launched. There are no other board
   atrium child-wait <이름>      그 하위 세션이 지시를 받을 수 있게 될 때까지 기다린다(신뢰 질문에 사람이 답한 뒤 워크트리에서 다시 뜰 때까지. 한 번에 100초)
   atrium children [--all]       너의 하위 세션(--all이면 그 아래까지) 상태와 마지막 응답. 하위 관계만 보이고 동료는 따로 한 줄
   atrium models                 띄울 수 있는 런처와 모델(하네스 모델, 별칭, 게이트웨이 모델)과 각각을 띄우는 atrium child 명령
-  atrium child-kill <이름> [--only]   너의 하위 세션을 끈다(하위 관계로만 그 아래도 함께. --only면 그것만). 동료·독립은 끄지 않고 남긴 이름을 적는다. 사람이 끄라고 할 때만 쓴다
+  atrium child-kill <이름> [--only]   너의 하위 세션을 끈다(하위 관계로만 그 아래도 함께. --only면 그것만). 동료·독립은 끄지 않고 남긴 이름을 적는다. 끝난 워커는 보드가 스스로 닫는다(--keep은 둔다). 할 일이 남은 워커는 사람이 끄라고 할 때만 끈다
   atrium wake <이름>   잠든(sleeping) 세션을 깨운다. 혼자 잠든 세션은 그 세션만, 리포째 잠들었으면 그 리포에서 리포째 잠든 세션을 모두 깨운다. 같은 대화로 이어 가고 그 세션이 준비되면 돌려준다. atrium prompt는 잠든 세션을 깨운 뒤 넣으므로 미리 깨울 때만 쓴다
   atrium schedule "<글>" (--in <기간> | --at "<시각>" | --when "<명령>") [--to <이름>] [--every <기간> [--times N] [--until "<시각>"]] [--missed send|skip|ask]
       판 예약: 정한 때에 보드가 너(기본)나 너의 일 하위(--to, 자손까지)에게 글을 넣는다(잠들었으면 깨운 뒤). 나중에 다시 볼 일(원격 작업 끝 확인, 리마인드)은

@@ -67,6 +67,7 @@ import { DocWatch } from './doc-watch.mjs'; // P257: 문서 점검(지휘 세션
 import { Decisions } from './decisions.mjs'; // P284: 결정 카드(atrium ask)
 import { Plans } from './plan-board.mjs';
 import { BriefNotices, boardPromptOf } from './verbs-notice.mjs'; // P317: 판 명령이 늘었다는 한 줄
+import { DoneCloser } from './done-close.mjs'; // done-autoclose: 끝난 하위 닫기
 import { LaneDrive } from './lane-drive.mjs'; // P501: 판이 레인 관리자를 깨운다
 import { readLaneGuide } from './lane-guide.mjs'; // P504: atrium guide lane
 import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표·마일스톤(atrium plan, 판 API plan.*)
@@ -371,6 +372,7 @@ export class Branch {
     this.lander = new Lander(b, this.units, landOpts || {}); b.lander = this.lander; // k16: 워커 착지(atrium land, done ok 판정). 2026-12-10: 병합 봇(merger)을 걷어 합치기 길은 이것 하나다
     try { this.lander.retireOldMerges(); } catch (e) { b.log('retire old merges error', e.stack); } // 열린 채 남은 옛 합치기 일을 조용히 닫는다
     if (!(landOpts && landOpts.noStartSweep)) this.lander.startSweep(); // 다 못 지운 워크트리 자리를 다시 지우고, 그 자리에 열린 워크스페이스를 닫는다(wt-leftovers.mjs)
+    this.doneClose = new DoneCloser(b, this.units); b.doneClose = this.doneClose; // done-autoclose: 끝난 하위 닫기(시계는 backend.mjs가 켠다)
     this.laneDrive = new LaneDrive(b, laneDriveOpts || {}); b.laneDrive = this.laneDrive; // P501: 켠 레인의 진행 깨우기·멈춤 재촉·멈춤·관리자 없음 카드
     b.bus.on('closed', (s, reason) => {
       this.closed.set(s.sessionId, { parentSessionId: s.parentSessionId || null, name: s.name });

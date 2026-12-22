@@ -2259,6 +2259,14 @@ export default {
     menuWakeHint: 'It went to sleep on its own, so only this session wakes, in the same conversation',
     wakeTitle: 'Wake only this session in the same conversation (it went to sleep on its own)',
   },
+  // done-autoclose: the board closes a worker that reported its last task done (Settings › Sleep)
+  doneClose: {
+    afterLabel: 'Close a finished sub-session (min)',
+    afterHint: '0 turns it off (default {n})',
+    afterNote: 'A sub-session that reported its last task done is closed and archived this long after the report reached its parent. Any new message starts the wait again. It stays open if it was started with --keep, if you wrote to it after it finished, while you look at it, or while it still has work, a question, a schedule, sub-sessions of its own, or changes that are not committed and landed. You can reopen it from the archive in the same conversation.',
+    afterSet: 'Finished sub-sessions close after {n} minutes',
+    afterOff: 'Finished sub-sessions stay open',
+  },
   // P117: Settings › Terminal (terminal backend herdr-core), herdr-core band
   terminalMove: {
     tab: 'Terminal',

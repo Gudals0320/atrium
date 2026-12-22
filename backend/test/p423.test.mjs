@@ -139,7 +139,7 @@ test('P423 떼기·독립 오류와 REVIVE_RULE: 사전 한 곳(ko 옛 글)', ()
   assert.equal(T('ko', 'detachNoParent', { name: 'w1' }), '@w1에게는 부모가 없습니다.');
   assert.equal(T('ko', 'indepGated', { name: 'w1' }), '@w1은 신뢰 질문을 지나 워크트리로 다시 뜨는 중입니다. 다 뜬 뒤에 독립으로 두세요.');
   for (const k of ['detachNoParent', 'detachGated', 'indepNoParent', 'indepGated']) noHangul(T('en', k, { name: 'w1' }), k);
-  assert.equal(REVIVE_RULE, '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만).');
+  assert.equal(REVIVE_RULE, '사람이 세션 이름이나 ID를 말하며 되살리거나 SDK(API 크레딧)로 갈라 열라고 하면 `atrium revive <이름|ID>`·`atrium fork <이름|ID> --launcher claude-sdk`를 쓴다(사람이 시킬 때만). 보드가 닫은 네 끝난 워커는 이어 시킬 일이 있으면 스스로 되살려도 된다.');
   assert.equal(CONTRACT.ko.reviveRule, REVIVE_RULE);
   assert.ok(shortHelp(null, 'en').includes(CONTRACT.en.reviveRule));
   assert.ok(shortHelp(null, 'ko').includes(REVIVE_RULE));

@@ -314,6 +314,7 @@ export class WorkUnits {
         try {
           b.queue.cancel(tr.noticeDeliveryId);
           st.updateTry(tr.id, { claimedBy: 'wait' });
+          if (b.doneClose) b.doneClose.delivered(tr.unitId); // 끝난 하위 닫기는 받은 지금부터 센다
           st.addEvent(caller.sessionId, 'unit_claim', { unitId: tr.unitId, tryId: tr.id, by: 'wait', cancelled: tr.noticeDeliveryId });
           return this.view(st.getTry(tr.id));
         } catch { /* 그새 보내기 시작했다 → 이미 전함 */ }
@@ -462,7 +463,8 @@ export class WorkUnits {
     const lateOut = isLate ? { next: late.tr.unitId } : null;
     const lateLines = !parent ? [] : isLate ? [tw(this.langOf(parent), 'lateDone', { next: late.tr.unitId })] : isMaybe ? [tw(this.langOf(parent), 'lateMaybe', { prev: late.prevUnit.id, from: this.nameOf(late.prevUnit.from) })] : [];
     if (isLate || isMaybe) st.addEvent(caller.sessionId, 'unit_done_late', { kind: late.kind, unitId: unit.id, tryId: tr.id, other: late.kind === 'late' ? late.tr.unitId : late.prevUnit.id });
-    const landLines = [...lateLines, ...(selfLand ? selfLand.lines || [] : [])]; // k16: 착지함·착지 대기 줄(받는 부모의 언어). delivery-fu 2: 늦은 보고 줄이 맨 앞
+    const closeMin = b.doneClose ? b.doneClose.willClose(caller, unit, result, selfLand) : null; // done-autoclose: 판이 곧 닫을 하위면 분
+    const landLines = [...lateLines, ...(selfLand ? selfLand.lines || [] : []), ...(closeMin ? [tw(this.langOf(parent), 'closeSoon', { child: this.nameOf(caller.sessionId), min: closeMin })] : [])]; // k16: 착지함·착지 대기 줄(받는 부모의 언어). delivery-fu 2: 늦은 보고 줄이 맨 앞
     const canonL = this.canonLines(canon, result, parent);
     const val = { result, text, ...(landLines.length ? { extra: landLines } : {}), ...(recLines.length ? { records: recLines } : {}), ...(canonL.length ? { canon: canonL } : {}) }; // k17(M3e)
     let claimedBy, noticeDeliveryId = null;
@@ -478,6 +480,7 @@ export class WorkUnits {
     }
     st.updateTry(tr.id, { claimedBy, noticeDeliveryId });
     if (selfLand) try { this.b.lander.afterDone(caller, unit, selfLand); } catch (e) { b.log('land after done error', e.stack); } // k16: 착지함 → 턴 끝에 닫고 치우기, 착지 대기 → meta.landWait
+    if (closeMin) try { b.doneClose.mark(unit.id); } catch (e) { b.log('done close mark error', e.stack); }
     // 연결 기록: 위 → 하위 선에 보고(답)로
     const l = parent && unit.from !== unit.to ? (st.linkByPair(unit.from, unit.to) || null) : null;
     if (l && !l.removedAt) b.linkEvent(l, 'reply', text, { via: 'atrium', verb: 'done', result, unitId: unit.id, claimedBy, ...(noticeDeliveryId ? { deliveryId: noticeDeliveryId } : {}) });

@@ -308,7 +308,7 @@ function WtRootSetting({ settings }) {
   );
 }
 
-// P21(D4): 쉬면 잠재우기(분). P111: 리포 전체(sleepAfterMin)와 세션 하나(sessionSleepAfterMin) 두 칸
+// P21(D4): 쉬면 잠재우기(분). P111: 리포 전체(sleepAfterMin)와 세션 하나(sessionSleepAfterMin) 두 칸. done-autoclose: 끝난 하위 닫기(doneCloseAfterMin)도 같은 칸 꼴
 function SleepMinutes({ settings, schema, k, label, hint, set, off, note }) {
   const t = useT();
   const [v, setV] = useState(null);
@@ -326,6 +326,7 @@ function SleepSetting({ settings, schema }) {
     <div className="mt-set-grid" data-role="sleep-settings">
       <SleepMinutes settings={settings} schema={schema} k="sleepAfterMin" label="sleep.afterLabel" hint="sleep.afterHint" set="sleep.afterSet" off="sleep.afterOff" note="sleep.afterNote" />
       {settings.sessionSleepAfterMin != null && <SleepMinutes settings={settings} schema={schema} k="sessionSleepAfterMin" label="sessionSleep.afterLabel" hint="sessionSleep.afterHint" set="sessionSleep.afterSet" off="sessionSleep.afterOff" note="sessionSleep.afterNote" />}
+      {settings.doneCloseAfterMin != null && <SleepMinutes settings={settings} schema={schema} k="doneCloseAfterMin" label="doneClose.afterLabel" hint="doneClose.afterHint" set="doneClose.afterSet" off="doneClose.afterOff" note="doneClose.afterNote" />}
     </div>
   );
 }
