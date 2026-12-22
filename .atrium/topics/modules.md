@@ -1,5 +1,5 @@
 # 백엔드 모듈
-관할: 백엔드 모듈, 모듈 표, `backend/src/backend.mjs`, `backend/src/main.mjs`, `backend/src/store.mjs`, `backend/src/store-*.mjs`, `backend/src/msg.mjs`, `backend/src/board-msg.mjs`, `backend/src/text-error.mjs`, `backend/src/lang.mjs`, `backend/src/cli-lang.mjs`, `backend/src/notice-lang.mjs`, `backend/src/texts/index.mjs`, `backend/src/texts/human-cli.mjs`, `backend/src/node-check.mjs`, `backend/src/features.mjs`, `backend/src/loop-watch.mjs`, `backend/src/perf-trace.mjs`, `backend/src/transcript.mjs`, `backend/src/shim-exe.mjs`, `backend/src/migrate.mjs`, `backend/src/migrate-canvas.mjs`, `backend/src/rename-migrate.mjs`, `scripts/**`, `app/scripts/**`, `backend/tools/**`
+관할: 백엔드 모듈, 모듈 표, `backend/src/backend.mjs`, `backend/src/main.mjs`, `backend/src/store.mjs`, `backend/src/store-*.mjs`, `backend/src/msg.mjs`, `backend/src/board-msg.mjs`, `backend/src/text-error.mjs`, `backend/src/lang.mjs`, `backend/src/cli-lang.mjs`, `backend/src/notice-lang.mjs`, `backend/src/texts/index.mjs`, `backend/src/texts/human-cli.mjs`, `backend/src/node-check.mjs`, `backend/src/features.mjs`, `backend/src/loop-watch.mjs`, `backend/src/event-trim.mjs`, `backend/src/perf-trace.mjs`, `backend/src/transcript.mjs`, `backend/src/shim-exe.mjs`, `backend/src/migrate.mjs`, `backend/src/migrate-canvas.mjs`, `backend/src/rename-migrate.mjs`, `scripts/**`, `app/scripts/**`, `backend/tools/**`
 
 ## 지금 기준
 
@@ -21,7 +21,7 @@
 | 문서 점검 | `doc-check.mjs`(점검 본체, `.atrium/` 안만), `doc-watch.mjs`(지휘 세션 턴 끝·done 알림의 막지 않는 경고 한 줄, `beforeDeliver`, API `docs.status|enable|disable|init`, `atrium docs init|on|off`). 자리·git 경계·topics 점검은 [knowledge.md](knowledge.md) |
 | 작업 지식 찾기 | K12. 서비스·API `know.mjs`, worker `know-worker.mjs`, 짓기·찾기 `know-core.mjs`, 원천 `know-sources.mjs`, 순수 함수 `know-text.mjs`, 색인 SQL·판 DB 읽기 `store-know.mjs` |
 | 답하기 | A1(`answer.mjs`, 휴대폰 키 `keys.mjs`, 하위 질문 창을 부모에게 `child-asks.mjs`) |
-| 저장소 | SQLite(`node:sqlite`, WAL, STRICT): 배치·세션·이벤트·전달·봤음·연결·워크스페이스·덩어리·기능·대화 색인·하위 세션. SQL은 `store.mjs`와 `store-*.mjs`에 둠(예외: `launchers.mjs` 빈 판 확인 한 줄, `hermes.mjs`는 Hermes DB 읽기만) |
+| 저장소 | SQLite(`node:sqlite`, WAL, STRICT): 배치·세션·이벤트·전달·봤음·연결·워크스페이스·덩어리·기능·대화 색인·하위 세션. SQL은 `store.mjs`와 `store-*.mjs`에 둠(예외: `launchers.mjs` 빈 판 확인 한 줄, `hermes.mjs`는 Hermes DB 읽기만). 14일 지난 도구 실행·터미널 상태 기록은 `event-trim.mjs`가 지움 |
 | API 서버 | WebSocket 명령·조회·구독·터미널 프레임 스트림(`api.mjs`) |
 | 시험용 CLI `atrium` | API 클라이언트(`bin/atrium.mjs`, `bin/atrium-features.mjs`, 별칭 `bin/mtask.mjs`). 터미널을 직접 부르지 않는다 |
 | git 조사 | 브랜치, 변경 파일 수, `git diff --stat`, 워크스페이스 키(`git.mjs`) |
@@ -46,7 +46,7 @@
 | 노드 얼굴과 들어가기 | 7.2. 얼굴(`lib/faces.js`), 종류 아이콘(`lib/kinds.js` `shownKind`: 로고 `assets/kinds/`), 덩어리 진입(`lib/nav.js`) |
 | 화면 생김새 | 7.1. 색 토큰 `tokens.css`(`--accent`, `--st-working`, `--st-shell_running`, `--attn`·`--attn-ink`)·`lib/tokens.js`, 내장 OFL 글꼴(`fonts.css`, `dist/fonts/`, `app/THIRD_PARTY_NOTICES.txt`), 아이콘(`lib/icons.jsx`), 크롬(`Chrome.jsx`) |
 | 가지 펼치기 | 4절 K. 모델 풀기 `models.mjs`, 하위 명령·나무 자리(`branch.mjs`, `bin/atrium-child.mjs`, 별칭 `bin/mtask-child.mjs`, 창 `Branch.jsx`, `lib/branch.js`) |
-| 잠재우기 | D4(`sleep.mjs`, `repoSleepPlan`·`sessionSleepPlan`·`sessionActivity`, `draftAfterInput`, `sleepAfterMin`·`sessionSleepAfterMin`, 세션 안 예약 `cc-sched.mjs`·`cc-carry.mjs`) |
+| 잠재우기 | D4(`sleep.mjs`, `repoSleepPlan`·`sessionSleepPlan`·`sessionActivity`, `draftAfterInput`, `sleepAfterMin`·`sessionSleepAfterMin`, 세션 안 예약 `cc-sched.mjs`·`cc-carry.mjs`, 막 띄운 세션을 끝난 것으로 적지 않기 `launch-hold.mjs`) |
 | 이름 옮기기 | 옛 이름(multitask) 판 한 번 옮기기(`rename-migrate.mjs`, `app/src/main/profile.mjs`). 환경 변수 `config.mjs` `envVar`(ATRIUM_*, 옛 MTASK_*) |
 
 직접 만들지 않는 것(터미널 서버 담당): PTY 띄우기·유지, 세션 등록부, 막힌 패널 입력 거부.
