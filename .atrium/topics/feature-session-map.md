@@ -1,5 +1,5 @@
 # 기능 I6: 세션 맵
-관할: 세션 맵, `app/src/renderer/SummaryColumn.jsx`, `app/src/renderer/MapCard.jsx`, `app/src/renderer/MissionLineage.jsx`, `app/src/renderer/MobileMap.jsx`, `app/src/renderer/Mission.jsx`, `app/src/renderer/lib/mission-*.js`, `app/src/renderer/lib/map-links.js`, `backend/src/mission.mjs`
+관할: 세션 맵, `app/src/renderer/SummaryColumn.jsx`, `app/src/renderer/MapCard.jsx`, `app/src/renderer/MissionLineage.jsx`, `app/src/renderer/MobileMap.jsx`, `app/src/renderer/lib/mission-*.js`, `app/src/renderer/lib/map-links.js`, `backend/src/mission.mjs`
 
 ## 지금 기준
 

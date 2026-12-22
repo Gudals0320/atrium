@@ -46,7 +46,7 @@
 | 기능 F: 세션끼리 연결(F1·F3·F4) | [topics/feature-links.md](topics/feature-links.md) | 세션끼리 연결, 플러그인, 일 시키기, 판에 올리기, 워크트리, `app/src/renderer/lib/link-*.js` |
 | 기능 F: 호출자(F6) | [topics/feature-launchers-callers.md](topics/feature-launchers-callers.md) | 호출자, 런처, SDK 세션, 키 보관함, 구독 사용량, 토큰 사용량, `backend/src/token-usage-*.mjs` |
 | 기능 F: 다른 종류(F5) | [topics/feature-launchers-kinds.md](topics/feature-launchers-kinds.md) | 다른 종류, omo, AGY, dsh, Hermes, pi |
-| 기능 H·I: 단일 캔버스와 관계 표현, 그 밖의 기능 | [topics/feature-canvas.md](topics/feature-canvas.md) | 캔버스, 영역, 오버뷰, 붙여 묶기, 크기와 정리, @all, 출력 보기, Thread, 메모, 칸반, 루프, 예약, 설정, 트레이, `app/src/renderer/Sched*.jsx` |
+| 기능 H·I: 단일 캔버스와 관계 표현, 그 밖의 기능 | [topics/feature-canvas.md](topics/feature-canvas.md) | 캔버스, 영역, 오버뷰, 붙여 묶기, 크기와 정리, @all, 출력 보기, Thread, 메모, 칸반, 예약, 설정, 트레이, `app/src/renderer/Sched*.jsx` |
 | 기능 I6: 세션 맵 | [topics/feature-session-map.md](topics/feature-session-map.md) | 세션 맵, 연결 표지, 요약 열, `app/src/renderer/MapCard.jsx`, `app/src/renderer/MissionLineage.jsx` |
 | 기능 J: 세션 되찾기와 사이드바 | [topics/feature-recall.md](topics/feature-recall.md) | 되찾기, 되살리기, 닫힌 세션, 판 밖 대화, 사이드바, 대화 노드, missed, 데스크톱 앱 가져오기, 옛 판 옮기기, `backend/src/herdr-migrate/**` |
 | 기능 K: 가지 펼치기(K1·K2·K5·K7) | [topics/feature-branch.md](topics/feature-branch.md) | 가지 펼치기, 하위 세션, atrium child, 일 관계, done, 일 단위 |

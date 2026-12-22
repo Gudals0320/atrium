@@ -10,7 +10,7 @@
 - 바깥 입구(`/entry` v1)를 실제 바깥 프로그램으로 써 보고 모자란 동사와 since 고리(메모리 1,000개) 크기, 보내기 상한(1분 30번)을 정한다.
 - backend p7 J3(대화 2,000개 첫 훑기 20초 예산)은 부하 때 넘던 시험이다. 시험 동시 수를 코어 절반으로 줄인 뒤에는 전체가 통과한다. 다시 넘으면 성능 예산 시험을 따로 돌릴지 정한다.
 - `--worktree` 하위 여럿을 한꺼번에 띄우면 하나가 `git worktree add` 실패로 뜨지 않을 수 있다(2026-12-01 p415: 빈 브랜치만 남음, p420: Claude Code가 "git could not be run … Isolation is refused"로 거절). 하나씩 띄우면 뜬다.
-- 정한 것을 만드는 중(2026-12-22, 근거 `.atrium/records/feedback-*/report.md`): 끝난 하위를 판이 닫기와 `--record` 자리 넓히기, 카드 답 바로 보내기·자동 카드 줄이기·카드의 Windows 알림, 루프와 옛 세션 맵(`missionStyle`) 걷기·모델 이름 풀기·`atrium help <동사>`·검토 뒤 더해진 커밋의 착지 거절.
+- 정한 것을 만드는 중(2026-12-22, 근거 `.atrium/records/feedback-*/report.md`): 끝난 하위를 판이 닫기와 `--record` 자리 넓히기, 카드 답 바로 보내기·자동 카드 줄이기·카드의 Windows 알림.
 - 정본 정확도: 착지 때 틀려진 기존 문장을 적게 한 뒤(2026-12-22) 표본을 다시 재 줄지 않으면 이슈 #22 가지 A(M13 topic drift 지표부터)를 연다. topics의 1,000자 넘는 글머리는 고칠 때 나눈다.
 - know: 다음 코호트에서 가지 D 처방 2~5와 하네스 안 서브에이전트 넘기기 실험을 다시 본다(앞 코호트 판정은 이슈 #22 댓글과 git 밖 `experiments/m12-cohort/`).
 
@@ -37,7 +37,7 @@
 
 에이전트와 하네스
 
-- 런처·모델 체계의 남은 단계(이름 풀기를 종류 안으로 좁히는 것은 정함): `--launcher`와 `--model`을 함께 받아 모델만 덮을지, 하네스마다 다른 목록 밖 처리(거절·경고·그대로)를 표 한 곳(`harness-contract.mjs`)으로 모을지, 런처 화면을 그 표에 맞출지. 순서와 근거 `.atrium/records/feedback-simplify-u143dd0/report.md` 2번, 엉킨 곳 `.atrium/records/k10-models-uc0eaf6/report.md`.
+- 런처·모델 체계의 남은 단계(이름은 이제 한 종류 안의 정확한 것만 받는다): `--launcher`와 `--model`을 함께 받아 모델만 덮을지, 하네스마다 다른 목록 밖 처리(거절·경고·그대로)를 표 한 곳(`harness-contract.mjs`)으로 모을지, 런처 화면을 그 표에 맞출지. 순서와 근거 `.atrium/records/feedback-simplify-u143dd0/report.md` 2번, 엉킨 곳 `.atrium/records/k10-models-uc0eaf6/report.md`.
 - API 지출 상한을 둘지(크레딧 잔액은 다루지 않고 SDK 세션 추정 금액만 보인다).
 - SDK 세션의 남은 것: 갈라 연 세션을 원래 노드 바로 곁에 둘지, 휴대폰의 되살리기·갈라 열기 단추, 권한 질문 화면(지금 bypass만), 공식 ACP 어댑터, 첫 글 전에 판이 다시 뜰 때 워크트리 이름 보존, 쉼 시간 설정 칸, 입력칸의 음성·첨부, 백그라운드 서브에이전트의 마지막 도구(stream `task_progress`)를 노드에 보일지.
 - 다른 하네스 서브에이전트 칩: opencode·omo(조사 메모 `experiments/p326/p326-record.md`, omo 부분은 `experiments/p329/p329-record.md`가 바로잡음).
