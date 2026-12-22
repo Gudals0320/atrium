@@ -146,7 +146,7 @@ async function board({ m = M, dir = repo(), settings = { language: 'ko' }, // P4
 // 워커 세션의 atrium land(CLI와 같은 차례: 판에 계획을 묻고 → 이 셸의 git → 판에 알림). name이면 부모가 그 하위를 착지
 async function land(x, s, name = null) {
   const p = await x.b.lander.verb(s, { action: 'plan', ...(name ? { name } : {}) });
-  const r = landGit({ cwd: p.worktree, branch: p.branch, target: p.target, holder: p.holder, push: !!p.push });
+  const r = landGit({ cwd: p.worktree, branch: p.branch, target: p.target, holder: p.holder, push: !!p.push, ...(name ? { expect: p.tip, ownMerges: !!p.remote } : {}) });
   if (!r.ok) return { git: r };
   const d = await x.b.lander.verb(s, { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null });
   return { git: r, board: d };
@@ -270,6 +270,29 @@ test('k16 --review task: the worker may not land, done ok goes to the parent as 
     await until(() => !fs.existsSync(wt), { timeoutMs: 15000 });
     assert.equal(x.store.planUnitLanes(planId)[0].state, 'merged');
     assert.equal((await x.b.lander.verb(lead, { action: 'plan', name: 'w1' }).catch((e) => e)).code, 'not_waiting', '두 번은 없다');
+  } finally { await x.stop(); }
+});
+test('검토 착지: 보고 뒤에 붙은 커밋은 거절 → 보통 글(--review 없이)로 다시 맡기면 검토할 일 → 다시 done ok → 그 끝이 착지한다', async () => {
+  const x = await setup();
+  const { lead } = x; const { w, wt } = x.ws.w1;
+  try {
+    w.noDone = true;
+    await assign(x, lead, w, { landReview: true });
+    await until(() => x.store.openTryOf(w.sessionId));
+    await x.U().doneVerb(w, { result: 'ok', text: 'w1 첫 보고' });
+    fs.writeFileSync(path.join(wt, 'late.txt'), 'late\n'); G(wt, 'add', '.'); G(wt, 'commit', '-q', '-m', 'late fix');
+    const dev = G(x.dir, 'rev-parse', 'dev');
+    const no = await land(x, lead, 'w1');
+    assert.equal(no.git.code, 'tip_changed'); assert.deepEqual(no.git.since.commits.map((c) => c.subject), ['late fix']); assert.equal(G(x.dir, 'rev-parse', 'dev'), dev);
+    assert.equal((await x.b.lander.verb(w, { action: 'plan' }).catch((e) => e)).code, 'review', '워커가 스스로 올리지 못한다');
+    // 거절 글이 시키는 대로
+    await x.b.branch.verbs.prompt(lead, { name: 'w1', text: '지금 브랜치를 atrium done ok로 다시 보고해 줘' });
+    await until(() => x.store.openTryOf(w.sessionId));
+    assert.equal(openUnit(x, w).meta.landReview, true);
+    const again = await x.U().doneVerb(w, { result: 'ok', text: 'w1 둘째 보고' });
+    assert.equal(again.land, 'wait');
+    const r = await land(x, lead, 'w1');
+    assert.equal(r.git.ok, true, JSON.stringify(r.git)); assert.equal(r.board.landed, true); assert.equal(G(x.dir, 'log', '-1', '--format=%s', 'dev'), 'late fix');
   } finally { await x.stop(); }
 });
 
