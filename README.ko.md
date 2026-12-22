@@ -72,7 +72,7 @@ npm install
 npm run real
 ```
 
-`npm run real`은 창을 빌드하고 보드를 엽니다. 백엔드는 포트 `47800`에서 돕니다. 처음 실행하면 터미널을 맡는 [herdr-core](https://github.com/herdrdev/herdr-core)를 Atrium 데이터 폴더에 받습니다(약 4MB, SHA-256 확인, `PATH`와 시작 프로그램은 건드리지 않음). 왼쪽 위 **+**로 저장소를 열고, 왼쪽 레일에서 에이전트를 골라 세션을 띄웁니다.
+`npm run real`은 창을 빌드하고 보드를 엽니다. 백엔드는 포트 `47800`에서 돕니다. 처음 실행하면 터미널을 맡는 [herdr-core](https://github.com/herdrdev/herdr-core)를 Atrium 데이터 폴더에 받습니다(약 4MB, SHA-256 확인, `PATH`와 시작 프로그램은 건드리지 않음). 빈 보드 가운데의 **+ 프로젝트 열기**로 저장소를 열고(다음 저장소는 보드의 빈 곳을 오른쪽 누르고 **워크스페이스 열기…**), 왼쪽 레일에서 에이전트를 골라 세션을 띄웁니다.
 
 바탕 화면 바로가기는 `powershell -ExecutionPolicy Bypass -File app\scripts\make-shortcut.ps1`로 만듭니다. 클론 대신 릴리즈 빌드를 쓰려면 `node backend\bin\atrium.mjs install`을 실행합니다(사전 릴리즈는 `--channel dev`를 붙입니다). 이후 업데이트는 **설정 › 일반 › 업데이트**나 트레이 메뉴에서 합니다. 백엔드와 창만 다시 시작하고, 새 버전이 뜨지 못하면 저절로 되돌립니다.
 

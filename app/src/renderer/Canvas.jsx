@@ -270,7 +270,7 @@ function ctrlBlocks(leadId) {
   return out;
 }
 
-// P50(#6): 빈 판의 첫 걸음 안내. 프로젝트 열기(위 왼쪽 +와 같다)와 세션 띄우기(레일 실행 단추를 Shift로 누른 것과 같은 대화상자)
+// P50(#6): 빈 판의 첫 걸음 안내. 프로젝트 열기(빈 곳 메뉴·사이드바 메뉴의 워크스페이스 열기와 같다)와 세션 띄우기(레일 실행 단추를 Shift로 누른 것과 같은 대화상자)
 function EmptyHint() {
   const t = useT();
   const empty = useStore((st) => boardEmpty({ loaded: st.boardLoaded, workspaces: st.workspaces, sessions: st.sessions, memos: st.memos, kanbans: st.kanbans, convoNodes: st.convoNodes }));

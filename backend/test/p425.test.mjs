@@ -124,3 +124,15 @@ test('README 맨 위 데모 영상: 두 README가 한 줄 소개 바로 아래�
   assert.equal(head.subarray(8, 12).toString('latin1'), 'WEBP');
   assert.ok(fs.readFileSync(f).includes(Buffer.from('ANIM')), '움직이는 WebP');
 });
+
+test('프로젝트 여는 길: README와 빈 보드 안내가 지금 있는 단추·메뉴 이름을 말하고, 없어진 왼쪽 위 +를 가리키지 않는다', () => {
+  const loc = (l) => read(`app/src/renderer/locales/${l}.js`);
+  const pick = (s, re) => { const m = s.match(re); assert.ok(m, String(re)); return m[1]; };
+  for (const [l, s] of [['en', EN], ['ko', KO]]) {
+    const src = loc(l);
+    const empty = src.slice(src.indexOf('  emptyBoard: {'));
+    assert.ok(s.includes(`**${pick(empty, /open: '([^']+)'/)}**`), `${l} 빈 보드 단추`);
+    assert.ok(s.includes(`**${pick(src, /'ws-open': '([^']+)'/)}**`), `${l} 빈 곳 메뉴`);
+    for (const x of [section(s, '## ' + (l === 'en' ? 'Quick start' : '빠르게 시작하기')), pick(empty, /body: '([^']+)'/)]) assert.doesNotMatch(x, /\+\*?\*? at the top left|왼쪽 위(의)? \*?\*?\+/);
+  }
+});

@@ -1701,7 +1701,7 @@ export default {
   },
   emptyBoard: {
     title: 'The board is empty',
-    body: 'Open a project folder with + at the top left, then start a session from a launcher on the left rail.',
+    body: 'Open a project folder with the button below, then start a session from a launcher on the left rail. To open another one later, right-click an empty spot on the board.',
     open: '+ Open project',
     spawn: 'Start a session',
   },
