@@ -9,7 +9,7 @@
 - 문서와 코드 주석은 한국어로 쓴다.
 - 다른 제품의 화면을 참고할 때는 화면 구성, 동작, 생김새(색, 크기, 모양)만 따른다. 비공개 제품의 코드, 이름, 로고, 에셋(그림, 영상, 글꼴 파일)은 가져오지 않고 그 이름을 공개 저장소에 쓰지 않는다. 데모 화면 캡처는 공개 저장소에 넣지 않는다(`app/design/`은 git 밖).
 - OpenCove(MIT) 코드를 가져올 때는 파일 머리에 원본 경로와 커밋(`DeadWaveWave/opencove@e10604b`)을 남기고, 저장소에 MIT 고지를 둔다.
-- 일을 맡길 작업자 CLI 세션은 평소 구독(Claude Code 런처)으로 `claude --model claude-opus-5-5 --effort high`로 띄운다. 구독 한도가 빠듯할 때만 SDK 워커(런처 `claude-sdk`, 같은 모델·노력, 요금제 API 크레딧)로 띄운다. 사용자 기본 모델이 Fable이고 Opus 5.5의 기본 노력 수준이 medium이라, 둘 다 직접 지정해야 한다.
+- 일을 맡길 작업자 CLI 세션은 평소 구독(Claude Code 런처)으로 `claude --model claude-opus-5-6 --effort high`로 띄운다. 구독 한도가 빠듯할 때만 SDK 워커(런처 `claude-sdk`, 같은 모델·노력, 요금제 API 크레딧)로 띄운다. 사용자 기본 모델은 바뀔 수 있고 Opus 5.6의 기본 노력 수준이 medium이라, 둘 다 직접 지정해야 한다.
 - 작업자 여럿에게 나눠 맡길 때는 작업자마다 워크트리와 개발용 판을 따로 준다.
 - 작업은 `dev`에 커밋한다. 작업자는 워크트리를 연 뒤 `git merge --ff-only origin/dev`부터 한다. 릴리즈는 `scripts/release-check.mjs` 머리의 절차를 따른다.
 - dev 빌드는 빠른 알파 시험용이고 사람이 요청할 때만 낸다. CHANGELOG 줄과 손으로 쓴 릴리즈 글 없이 버전·태그·사전 릴리즈만 내고 최근 5개만 남긴다. `CHANGELOG.md`는 정식 릴리즈 때 묶어 쓴다.

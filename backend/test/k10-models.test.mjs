@@ -18,6 +18,11 @@ test('K10 지금 모델: 고정 목록에 claude-fable-5-2, 별칭 fable은 5-2'
   assert.deepEqual([r.ok, r.how, r.entry.source, r.entry.harness, r.entry.model], [true, 'exact', 'harness', 'claude', 'claude-fable-5-2']);
 });
 
+test('지금 모델: Claude Code와 SDK 목록에 claude-opus-5-6·claude-sonnet-5-6, 5.5도 남는다', () => {
+  for (const h of ['claude', 'claude-sdk']) for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5']) assert.ok(HARNESSES[h].models.includes(m), `${h} ${m}`);
+  for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6']) assert.equal(resolveModel(m, cat()).how, 'exact');
+});
+
 test('K10 온전한 Claude ID는 pi로 풀리지 않고, 목록 밖이면 그대로 Claude Code로 넘긴다', () => {
   for (const id of ['claude-fable-5-3', 'claude-opus-6', 'claude-haiku-4-5-20251001', 'claude-fable-5-3[1m]']) {
     const r = resolveModel(id, cat());

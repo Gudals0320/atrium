@@ -21,6 +21,10 @@ test('가격표: 모델 열쇠, 캐시 쓰기 5분·1시간, 캐시 읽기, Haik
   assert.equal(modelKey('claude-opus-5-5-20261101'), 'opus-5-5');
   assert.equal(modelKey('claude-opus-5-5[1m]'), 'opus-5-5');
   assert.equal(modelKey('nope-1'), null);
+  // 5.6은 앞머리(opus-5·sonnet-5)의 옛 값으로 새지 않는다
+  assert.equal(modelKey('claude-opus-5-6'), 'opus-5-6'); assert.equal(modelKey('claude-sonnet-5-6[1m]'), 'sonnet-5-6');
+  near(costOf({ model: 'claude-opus-5-6', in: 1e6, out: 1e6, cacheW: 1e6, cacheR: 1e6 }), 4 + 20 + 5 + 0.2);
+  near(costOf({ model: 'claude-sonnet-5-6', in: 1e6, out: 1e6, cacheW: 1e6, cacheR: 1e6 }), 2 + 10 + 2.5 + 0.1);
   // sonnet 5.5: 입력 2, 캐시 쓰기 5분 2.5, 1시간 4, 읽기 0.1, 출력 10 ($/MTok)
   near(costOf({ model: 'claude-sonnet-5-5', in: 1e6, out: 0, cacheW: 0, cacheR: 0 }), 2);
   near(costOf({ model: 'claude-sonnet-5-5', in: 0, out: 1e6, cacheW: 1e6, cacheW1h: 4e5, cacheR: 1e6 }), 10 + 0.6 * 2.5 + 0.4 * 4 + 0.1);

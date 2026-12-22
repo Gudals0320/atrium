@@ -99,7 +99,7 @@ test('판 어휘: 하네스 종류·긴 이름·런처·모델 이름(Claude ID�
   assert.equal(new Set(v.map((x) => x.toLowerCase())).size, v.length);
   // 판이 쓰는 종류만(kinds), Claude 모델은 계열 이름과 계열마다 가장 새 이름 하나, 하네스 고정 목록의 다른 모델은 넣지 않는다
   const k = boardVocab({ harnesses: HARNESSES, launchers: [{ name: 'Claude Code', harness: 'claude', model: 'claude-fable-5-1' }], kinds: ['claude', 'omo'] });
-  for (const n of ['Claude Code', 'OmO', 'Oh My OpenAgent', 'Fable', 'Claude Fable 5.2', 'Opus', 'Claude Opus 5.5']) assert.ok(k.includes(n), n + ' in ' + k.join(','));
+  for (const n of ['Claude Code', 'OmO', 'Oh My OpenAgent', 'Fable', 'Claude Fable 5.2', 'Opus', 'Claude Opus 5.6']) assert.ok(k.includes(n), n + ' in ' + k.join(','));
   for (const n of ['Codex', 'Antigravity', 'Claude Fable 5.1', 'gemini-3.8-flash-medium', 'gpt-6-astra']) assert.ok(!k.includes(n), n);
 });
 

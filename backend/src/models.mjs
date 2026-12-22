@@ -144,6 +144,9 @@ export function resolveModel(query, catalog, { kind = null, lang = 'ko' } = {}) 
 function asIsClaude(m, lang) {
   return { source: 'harness', harness: 'claude', kind: 'claude', launcher: null, model: m, gateway: null, keys: { exact: [], exactModel: [m], alias: [] }, target: `claude:${m.toLowerCase()}`, base: m, provider: 'claude', variants: [], aliases: [], words: m, command: `atrium child ${T(lang, 'namePh')} --model ${q(m)}`, unlisted: true };
 }
+// 판 번호: 잇단 숫자 낱말은 그 차례 그대로 이어져 있어야 맞는다("opus 5.5"가 낱말 opus·5만으로 claude-opus-5-6에 맞지 않게)
+const numRuns = (ts) => ts.reduce((out, t, i) => { if (/^\d+$/.test(t)) { if (i && /^\d+$/.test(ts[i - 1])) out[out.length - 1].push(t); else out.push([t]); } return out; }, []);
+const hasRun = (ts, run) => ts.some((_, i) => run.every((t, j) => ts[i + j] === t));
 function resolveByModel(raw, entries, { lq, qv }) {
   const byModel = entries.filter((e) => e.keys.exactModel.some((k) => k.toLowerCase() === lq));
   if (byModel.length) {
@@ -165,7 +168,8 @@ function resolveByModel(raw, entries, { lq, qv }) {
     const tail = (k) => k.slice(k.lastIndexOf('/') + 1);
     const strongTail = entries.filter((e) => keysOf(e).map(tail).includes(nq));
     if (strongTail.length) return pick(strongTail, qv, 'loose');
-    const weak = entries.filter((e) => { const et = new Set(tokens(e.words)); return qt.length && qt.every((t) => et.has(t)); });
+    const runs = numRuns(qt);
+    const weak = entries.filter((e) => { const ts = tokens(e.words); const et = new Set(ts); return qt.length && qt.every((t) => et.has(t)) && runs.every((run) => hasRun(ts, run)); });
     if (weak.length) return pick(weak, qv, 'loose');
   }
   return { ok: false, code: 'model_unknown', candidates: nearest(raw, entries) };

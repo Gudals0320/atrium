@@ -43,7 +43,7 @@ function cardHookOfBoard(b, sessionId, lang = null) {
 }
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
 import { isModelName } from './model-name.mjs'; // P96
-import { shownModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준
+import { shownModel, resumeModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준. resumeModel: 하위가 물려받는 값
 import { AGY_APPROVAL } from './harness.mjs'; // P192. P329의 modelArgv는 계약 표 modelArgsFor로 합쳤다
 import { CODEX_APPROVAL, HERMES_APPROVAL, OPENCODE_APPROVAL, hasApprovalArgs as contractHasApproval, approvalArgsFor, modelArgsFor, contractLines } from './harness-contract.mjs'; // P330: 하네스 계약 표
 import { buildCatalog, resolveModel, candidateLines, describeEntry, launcherRef } from './models.mjs'; // P41
@@ -184,6 +184,12 @@ export function withoutModelArgs(args = []) {
 // P115: route.type 'inherit-harness'(다른 종류 부모가 종류를 주지 않고 부름)는 부모의 하네스 값(호출자, 모델, 추가 인자)을 그대로 물려받는다. 승인 인자는 옮기지 않는다(이미 그 인자에 있다)
 // P299: atrium me에 보일 모델·노력 수준(하네스가 지금 쓰는 값, 모르면 띄운 값. Hermes는 띄운 --reasoning)
 const modelEffortOf = (x) => { const m = shownModel({ model: x.model, effort: x.effort }, x.rt && x.rt.modelNow); return { model: m.model || null, effort: m.effort || null }; };
+// Claude Code 부모가 하위에게 물려주는 모델·노력 수준: 지금 쓰는 값(/model·/effort로 바꿨으면 바꾼 것, 깨우기와 같은 규칙). 모르거나 판이 모르는 노력 수준이면 띄운 값
+export function inheritedModel(p) {
+  if ((p.kind || 'claude') !== 'claude') return { model: p.model || null, effort: p.effort || null };
+  const r = resumeModel('claude', { model: p.model, effort: p.effort }, p.rt && p.rt.modelNow);
+  return { model: r.model, effort: r.effort && !EFFORTS.includes(r.effort) ? p.effort || null : r.effort };
+}
 // P329: 보일 명령의 모델 인자(그 하네스 모양: codex·hermes -m, pi·omo --model). 어댑터가 없거나 모델 인자를 받지 않는 하네스는 -m(예전과 같다)
 export function otherKindPlan({ route, permissionMode = 'manual', lists = {} }) {
   const kind = route.kind;
@@ -829,10 +835,11 @@ export class Branch {
     // P41: 모델은 풀린 값(호출자면 호출자의 모델). 빼면 부모의 것
     // P96: 다른 종류(codex 등)는 판 레일의 그 종류 호출자를 바탕으로 띄우고, 부모의 권한 모드를 그 하네스의 승인 인자로 옮긴다
     const other = claude ? null : otherKindPlan({ route, permissionMode: parent.permissionMode || 'manual', lists: this.launchersData() });
-    const model = other ? other.model : route.sdk && o.model ? String(o.model) : route.type === 'launcher' ? route.launcher.model || null : route.type === 'model' || route.type === 'gateway' ? route.model : claude && (parent.kind || 'claude') === 'claude' ? parent.model || null : null; // P185: 다른 종류 부모(codex)의 모델 이름을 Claude Code에 물려주지 않는다
+    const inh = inheritedModel(parent);
+    const model = other ? other.model : route.sdk && o.model ? String(o.model) : route.type === 'launcher' ? route.launcher.model || null : route.type === 'model' || route.type === 'gateway' ? route.model : claude && (parent.kind || 'claude') === 'claude' ? (route.type === 'inherit-gateway' ? parent.model || null : inh.model) : null; // P185: 다른 종류 부모(codex)의 모델 이름을 Claude Code에 물려주지 않는다
     if (model && !isModelName(model)) throw apiError('bad_request', tb(lang, 'modelBad', { model }));
     const launcherEffort = route.type === 'launcher' && harnessOf(route.launcher.harness).fields.includes('effort') ? route.launcher.effort || null : null;
-    const effort = claude ? (o.effort ? String(o.effort) : route.type === 'launcher' ? launcherEffort : parent.effort || null) : null; // P36: --effort, 빼면 물려받는다. P41: 호출자면 호출자의 것
+    const effort = claude ? (o.effort ? String(o.effort) : route.type === 'launcher' ? launcherEffort : inh.effort) : null; // P36: --effort, 빼면 물려받는다. P41: 호출자면 호출자의 것
     if (effort && !EFFORTS.includes(effort)) throw apiError('bad_request', tb(lang, 'effortBad', { list: EFFORTS.filter(Boolean).join(', '), effort }));
     // P208: 다른 종류에 준 --effort는 판의 띄우기 길(backend spawn, effortArgsOf)이 그 하네스 인자로 옮긴다(Codex -c model_reasoning_effort, 호출자 인자를 이긴다).
     //   여기서는 띄우기 전에 값을 검사하고 응답에 보일 인자·"무시했다" 줄을 만든다
@@ -859,7 +866,7 @@ export class Branch {
     let ws = machine && !remoteWt ? remoteWorkspace(machine, cwd) : remoteWt ? null : await workspaceOf(cwd); // P450: 원격 워크트리는 판 뒤에 정한다
     const depth = parentDepth + 1;
     const viaLauncher = route.type === 'launcher';
-    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!parent.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
+    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!inh.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
 
     this.pending.push(parent.sessionId); this.pendingNames.add(name);
     let out, gw = null, rw = null;
@@ -955,7 +962,7 @@ export class Branch {
     const lists = L && L.freshModelLists ? await L.freshModelLists() : L && L.modelLists ? L.modelLists() : {}; // P72: Codex 모델 목록(Codex 캐시). P192: AGY 목록은 잠깐 기다린다
     const harnessModels = Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.models]));
     // K10: 판의 Claude Code 세션이 지금 쓰는 모델 ID도 목록에 더한다(고정 목록이 낡아도 쓰는 모델은 보인다)
-    const claudeSeen = [...(this.b.sessions ? this.b.sessions.values() : [])].filter((s) => (s.kind || 'claude') === 'claude' && s.model).map((s) => s.model);
+    const claudeSeen = [...(this.b.sessions ? this.b.sessions.values() : [])].filter((s) => (s.kind || 'claude') === 'claude').flatMap((s) => [s.model, inheritedModel(s).model]).filter(Boolean);
     return { ...buildCatalog({ launchers, gateways: probed, harnessModels, claudeSeen, lang }), hosts: probed };
   }
   // atrium models: 띄울 수 있는 것과 그 명령
@@ -967,7 +974,7 @@ export class Branch {
     // P299: 모델 목록을 판이 모르는 하네스(Hermes)는 안내 한 줄(이름을 그대로 -m으로, 노력 수준 값)
     const freeModels = Object.values(HARNESSES).filter((h) => h.freeModel).map((h) => ({ harness: h.id, kind: h.kind, label: h.label, efforts: (h.efforts || []).filter(Boolean), command: tb(lang, 'freeCmd', { kind: h.kind, efforts: !!h.efforts }) }));
     const machines = this.remoteMachinesView(); // P453: 원격 기계(스위치가 켜졌을 때만 칸이 있다)
-    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, ...(machines ? { machines } : {}), contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, model: parent.model || null, effort: parent.effort || null, gateway: inherit && inherit.gateway ? inherit.gateway : null } };
+    return { entries: cat.entries.map(row), gateways: cat.gateways, freeModels, ...(machines ? { machines } : {}), contracts: contractLines(lang), /* P330: 하네스마다 --model·--effort가 무엇으로 넘어가는지 */ parent: { name: parent.name, ...((parent.kind || 'claude') === 'claude' ? inheritedModel(parent) : modelEffortOf(parent)), gateway: inherit && inherit.gateway ? inherit.gateway : null } };
   }
   // 풀지 못한 이름의 오류(후보와 고르는 명령을 글에 넣는다)
   modelError(query, r, cat, lang = 'ko') {

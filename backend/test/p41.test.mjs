@@ -86,6 +86,8 @@ test('P41 이름 풀기: 느슨한 맞춤(대소문자, 띄어쓰기·하이픈,
   assert.equal(r('gpt 6.1 sol fast').entry.model, 'claude-fable-5-p08e--fast', '말한 변형');
   assert.equal(r('GPT-6.1-Sol 1M').entry.model, 'claude-fable-5-p08e[1m]');
   assert.equal(r('opus 5.5').entry.model, 'claude-opus-5-5');
+  assert.equal(r('opus 5.6').entry.model, 'claude-opus-5-6'); assert.equal(r('Sonnet 5.6').entry.model, 'claude-sonnet-5-6');
+  assert.equal(r('opus 5').code, 'model_ambiguous', '판 번호를 덜 말하면 후보를 돌려준다');
   assert.equal(r('glm').entry.model, 'claude-fable-5-p03n');
 });
 
@@ -229,6 +231,26 @@ test('P41 물려받기: 게이트웨이 세션(env의 ANTHROPIC_BASE_URL)의 하
     // 게이트웨이 아닌 부모는 지금처럼(env 없음)
     const plain = await b.branch.spawnChild(lead, { name: 'p1', wait: false });
     assert.equal(plain.inheritedGateway, null); assert.equal(settingsOf(plain).env.ANTHROPIC_BASE_URL, undefined);
+    b.store.close();
+  } finally { await gw.close(); }
+});
+
+test('물려받기: 부모가 /model·/effort로 바꾼 뒤에는 지금 쓰는 값을 물려받고 atrium models도 그 값을 보인다', async () => {
+  const gw = await gatewayServer();
+  try {
+    const { b, lead, startOf, arg } = await board({ gatewayUrl: gw.url });
+    lead.model = 'claude-opus-5-5'; lead.effort = 'high';
+    await b.branch.spawnChild(lead, { name: 'm1', wait: false });
+    assert.deepEqual([arg(startOf('m1'), '--model'), arg(startOf('m1'), '--effort')], ['claude-opus-5-5', 'high'], '바꾸지 않았으면 띄운 값');
+    lead.rt.modelNow = { model: 'Opus 9.1', effort: 'xhigh' };
+    await b.branch.spawnChild(lead, { name: 'm2', wait: false });
+    assert.deepEqual([arg(startOf('m2'), '--model'), arg(startOf('m2'), '--effort')], ['claude-opus-9-1', 'xhigh']);
+    const m = await b.branch.listModels(lead);
+    assert.deepEqual([m.parent.model, m.parent.effort], ['claude-opus-9-1', 'xhigh']);
+    assert.ok(m.entries.some((e) => e.harness === 'claude' && e.model === 'claude-opus-9-1'), '지금 쓰는 모델도 목록에');
+    lead.rt.modelNow = { model: 'claude-opus-5-5', effort: 'nope' };
+    await b.branch.spawnChild(lead, { name: 'm3', wait: false });
+    assert.equal(arg(startOf('m3'), '--effort'), 'high', '판이 모르는 노력 수준은 띄운 값');
     b.store.close();
   } finally { await gw.close(); }
 });
