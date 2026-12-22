@@ -39,6 +39,7 @@ import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
 import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션도 같은 규칙으로 잠재우고 깨운다
 import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
+import { runJob } from './loop-watch.mjs';
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
 const BT = (b, key, vars) => T(boardLang(b), key, vars);
@@ -396,7 +397,7 @@ export class Sleeper {
       },
       'sleep.status': () => this.status(),
     };
-    if (timers) this.timer = setInterval(() => this.tick().catch((e) => b.log('sleep tick error', e.stack)), tickMs);
+    if (timers) this.timer = setInterval(() => runJob('timer sleep', () => this.tick()).catch((e) => b.log('sleep tick error', e.stack)), tickMs);
   }
   stop() { clearInterval(this.timer); }
   dropClient(c) { this.touchViewed(c, this.focus.get(c) || []); this.focus.delete(c); this.inputAt.delete(c); }

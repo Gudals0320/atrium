@@ -14,6 +14,7 @@
 // 부모보다 먼저 생긴 "자식"은 따라가지 않는다
 import { execFile } from 'node:child_process';
 import os from 'node:os';
+import { runJob } from './loop-watch.mjs';
 
 // 생성 시각(에포크 ms). 모르면(System·Idle 등) $null
 const PS_CREATED = 'c = $(if ($_.CreationDate) { [int64]([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } else { $null })';
@@ -230,7 +231,7 @@ export class ResourceMonitor {
   start(onSample) {
     this.onSample = onSample; this.stopped = false;
     // P341: 고정 주기 대신 측정이 끝날 때마다 다음 측정을 건다(nextDelay가 있으면 그 간격, 폭주 의심 후보가 있을 때 짧게)
-    const loop = (ms) => { this.timer = setTimeout(() => this.sample().catch(() => {}).finally(() => { if (!this.stopped) loop(this.delay()); }), ms); };
+    const loop = (ms) => { this.timer = setTimeout(() => runJob('timer resources', () => this.sample()).catch(() => {}).finally(() => { if (!this.stopped) loop(this.delay()); }), ms); };
     loop(3000); // 첫 측정도 stop()에서 취소한다(이슈 #1-10)
   }
   base() { return this.via === 'native' && this.fastIntervalMs > 0 ? Math.min(this.fastIntervalMs, this.intervalMs) : this.intervalMs; } // P348

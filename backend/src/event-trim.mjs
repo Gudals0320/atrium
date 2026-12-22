@@ -4,6 +4,7 @@
 // - 어디까지 봤는지는 지우기와 같은 트랜잭션으로 meta eventsTrim에 적어, 백엔드가 다시 떠도 이어서 한다
 // - 빈 쪽은 SQLite가 새 기록에 다시 쓴다. 파일은 줄이지 않는다: VACUUM은 표 전체를 다시 쓰는 동안 판 DB를 잠그는데, 업데이트는 몇 초 안에 새 백엔드가 떠야 해서 안전한 때가 없다
 import { performance } from 'node:perf_hooks';
+import { runJob } from './loop-watch.mjs';
 
 export const TOOL_EVENT_DAYS = 14;
 const DAY = 86400_000;
@@ -22,7 +23,7 @@ export class EventTrim {
   stop() { this.stopped = true; clearTimeout(this.timer); }
   later(ms) {
     if (this.stopped) return;
-    this.timer = setTimeout(() => { let next = IDLE_MS; try { next = this.step(); } catch (e) { this.log(`event trim error ${e.stack}`); } this.later(next); }, ms);
+    this.timer = setTimeout(() => { let next = IDLE_MS; try { next = runJob('timer event trim', () => this.step()); } catch (e) { this.log(`event trim error ${e.stack}`); } this.later(next); }, ms);
     if (this.timer.unref) this.timer.unref();
   }
   // 한 묶음. 다음 묶음까지 기다릴 시간(ms)을 돌려준다

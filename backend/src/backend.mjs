@@ -24,7 +24,7 @@ import { envVar } from './config.mjs';
 import { HookFront } from './hook-front.mjs'; // P400: 판 포트는 hook 앞문(worker)이 받는다
 import { launching, freshPane, freshAgent, holdLaunch } from './launch-hold.mjs';
 import { EventTrim } from './event-trim.mjs';
-import { watchLoop, phaseClock } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
+import { watchLoop, phaseClock, runJob } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
 import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
@@ -557,7 +557,7 @@ export class Backend {
     if (this.migration && this.migration.data === 'moved') this.termRestartedWhileDown = true;
     if (nowPid) this.store.setMeta('terminalServerPid', nowPid);
     if (this.termRestartedWhileDown) this.log(`terminal server changed while backend was down: ${prevPid} → ${nowPid}`);
-    this.adapter.on('event', (e) => this.onTermEvent(e).catch((err) => this.log('terminal event error', err.stack)));
+    this.adapter.on('event', (e) => runJob(`terminal ${e.type}`, () => this.onTermEvent(e)).catch((err) => this.log('terminal event error', err.stack)));
     this.adapter.on('connected', () => this.onTermConnected().catch((err) => this.log('resync error', err.stack)));
     this.adapter.on('disconnected', (which) => this.onTermDisconnected(which));
     if (this.termCompat && this.termCompat.ok) this.adapter.startEvents(() => [...this.sessions.values()].map((s) => s.paneId).filter(Boolean));
@@ -583,22 +583,22 @@ export class Backend {
     };
 
     this.queue.start();
-    this.heartbeat = setInterval(() => {
+    this.heartbeat = setInterval(() => runJob('timer heartbeat', () => {
       this.store.setMeta('heartbeat', Date.now());
       // P114 2b: hc의 "서버 PID"는 터미널을 쥔 holder라 첫 세션이 생길 때 정해진다. 붙을 때만 저장하면 백엔드가 다시 뜰 때 옛 값과 견준다
       if (this.adapter.connected) { const pid = this.adapter.serverPid(); if (pid && pid !== this._hcPidSaved) { this._hcPidSaved = pid; this.store.setMeta('terminalServerPid', pid); } }
-    }, 2000);
+    }), 2000);
     this.store.setMeta('heartbeat', Date.now());
-    this.quietTimer = setInterval(() => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }, 10000);
+    this.quietTimer = setInterval(() => runJob('timer session flags', () => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }), 10000);
 
     // F4: 세션 폴더의 git(워크트리). hook이 없는 세션은 터미널이 아는 폴더를 주기적으로 본다
     try { this.fillHomes(); } catch (e) { this.log('home fill error', e.stack); } // P412
     for (const s of this.sessions.values()) this.probeGit(s, s.rt.cwd || s.cwd);
-    this.gitTimer = setInterval(() => this.pollCwd().catch(() => {}), cfg.gitPollMs);
+    this.gitTimer = setInterval(() => runJob('timer git poll', () => this.pollCwd()).catch(() => {}), cfg.gitPollMs);
     // G2: 일반 셸이 쉬는지, 무슨 명령을 돌리는지
     // P137: 하네스가 지금 쓰는 모델(/model, Codex 모델 바꾸기). 기록 파일이 늘어난 만큼만 읽는다
-    this.modelTimer = setInterval(() => this.pollModels(), cfg.modelPollMs ?? 5000);
-    this.shellTimer = setInterval(() => this.pollShells().catch((e) => this.log('shell poll error', e.stack)), SHELL_POLL_MS);
+    this.modelTimer = setInterval(() => runJob('timer model poll', () => this.pollModels()), cfg.modelPollMs ?? 5000);
+    this.shellTimer = setInterval(() => runJob('timer shell poll', () => this.pollShells()).catch((e) => this.log('shell poll error', e.stack)), SHELL_POLL_MS);
     // P171: 읽기 선 정리(한 번)와 일시 선 쓸기
     this.tempLinks = new TempLinks(this);
     try { this.tempLinks.start(); } catch (e) { this.log('temp links start error', e.stack); }
@@ -1192,7 +1192,7 @@ export class Backend {
     const given = !!allow && Date.now() - m.at < this.front.deadlineMs; // 앞문이 기다리는 동안 닿은 결정만 Claude Code가 받았다
     if (this.hooksClosed) return;
     if (!this.hooksOpen) { if (this.hookBox.length < 5000) this.hookBox.push([m.headers, m.raw, given]); else this.hookBoxDropped = (this.hookBoxDropped || 0) + 1; return; }
-    setImmediate(() => { try { this.processHook(m.headers, m.raw, given); } catch (e) { this.log('hook error', e.stack); } });
+    setImmediate(() => { try { runJob('hook', () => this.processHook(m.headers, m.raw, given)); } catch (e) { this.log('hook error', e.stack); } });
   }
   openHooks() {
     this.hooksOpen = true;
@@ -1255,7 +1255,7 @@ export class Backend {
       if (allow || ctx) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(allow || ctx)); } else { res.writeHead(200); res.end(); }
       if (tooBig) return this.log('hook body too large', size);
       setImmediate(() => {
-        try { this.processHook(req.headers, raw, !!allow); } catch (e) { this.log('hook error', e.stack); }
+        try { runJob('hook', () => this.processHook(req.headers, raw, !!allow)); } catch (e) { this.log('hook error', e.stack); }
       });
     });
   }
