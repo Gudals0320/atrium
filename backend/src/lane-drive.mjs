@@ -334,7 +334,7 @@ export class LaneDrive {
     const later = (d) => { try { return !!(b.decisions && b.decisions.isDeferred && b.decisions.isDeferred(d)); } catch { return false; } }; // P504: 사람이 미룬(나중에) 카드
     const boardMade = (d) => !!(b.decisions && b.decisions.claims && b.decisions.claims.has(d.id)); // P504: 판이 관리자 세션에 둔 카드(P396 예약 놓침 카드). P509: 합의 카드는 걷었다
     if (cards.some((d) => waitsAnswer(d) && (!o.wake || (!d.auto && d.timing !== 'next' && !later(d) && !boardMade(d))))) return 'card';
-    try { if (b.decisions && b.decisions.settling && b.decisions.settling(owner)) return 'settling'; } catch {} // 턴 끝 답을 자동 카드로 정하는 중
+    try { if (b.decisions && b.decisions.settling && b.decisions.settling(owner, { wake: !!o.wake })) return 'settling'; } catch {} // 턴 끝 답을 자동 카드로 정하는 중(card-replies: 자동 카드를 기다리는 3분은 깨우기를 막지 않는다)
     for (const c of b.sessions.values()) { const r = c.rt && c.rt.askRoute; if (r && r.parentId === owner && !r.escalated) return 'child_ask'; }
     try { if (this.store().openUnitsFromCount(owner) > 0) return 'units'; } catch {}
     if (b.queue && b.queue.pending(owner) > 0) return 'queued';
@@ -364,7 +364,7 @@ export class LaneDrive {
     const due = (t) => { if (next == null || t < next) next = t; };
     for (const [owner, lanes] of groups) {
       const why = this.blockedWhy(owner);
-      const whyWake = why === 'card' ? this.blockedWhy(owner, { wake: true }) : why; // P504: 모인 것 깨우기는 손으로 만든 기다리는 카드만 막는다
+      const whyWake = why === 'card' || why === 'settling' ? this.blockedWhy(owner, { wake: true }) : why; // P504: 모인 것 깨우기는 손으로 만든 기다리는 카드만 막는다
       // 재촉 뒤의 턴 끝: 서명이 같으면 멈춤(막는 조건이 있으면 기다린다. 자동 카드도 막는다)
       for (const r of lanes) this.judgeAfterNudge(r, owner, why);
       if (whyWake) { this.clearSince.delete(owner); this.clearWake.delete(owner); continue; }

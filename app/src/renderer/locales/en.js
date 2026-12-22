@@ -2746,7 +2746,7 @@ export default {
     sendNow: 'Send now',
     flushed: 'Sent {n} held answers to @{name}',
     settingName: 'Auto decision cards',
-    settingHint: 'When an agent ends a turn asking you in text without a decision card, the board makes a card from that question.',
+    settingHint: 'When an agent ends a turn asking you in text without a decision card and you don’t write to it for 3 minutes, the board makes a card from that question.',
     setOn: 'Auto decision cards on',
     setOff: 'Auto decision cards off',
   },
@@ -2991,7 +2991,7 @@ export default {
   // P313: to-do tidy (filters automatic to-do card candidates with a small model). P316: fields on (on/off, harness, model, effort, hourly cap)
   todoTidy: {
     name: 'To-do tidy',
-    desc: 'When an agent ends its turn asking you something or handing you work, a small model reads the reply and makes 0 to 3 to-do cards (decide, run, check).',
+    desc: 'When an agent ends its turn asking you something or handing you work and you don’t write to it for 3 minutes, a small model reads the reply and makes 0 to 3 to-do cards (decide, run, check).',
     modes: { on: 'On', off: 'Off' },
     modeHint: 'Whether a small model decides the automatic to-do cards',
     modeNote: 'On: only replies that end by addressing you go to the model; if it fails or is slow, the rules make the cards. Runs on your subscription, no API key. Off: rules only.',
