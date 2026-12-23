@@ -9,7 +9,7 @@
         "arrangeWithRig"
       ],
       "date": "2026-11-20",
-      "pointer": ".atrium/topics/feature-branch.md:18",
+      "pointer": ".atrium/topics/feature-branch.md:10",
       "note": "P269 a79454aa → dev a8a404a1(K7 옛 rig)"
     },
     {
@@ -116,7 +116,7 @@
         "I5 루프"
       ],
       "date": "2026-12-22",
-      "pointer": ".atrium/topics/feature-canvas.md:21",
+      "pointer": ".atrium/topics/feature-canvas.md:15",
       "note": "fb345806: 루프(I5)와 그 API·CLI·패널을 걷음. 되풀이는 예약(I8, atrium schedule --every)"
     },
     {
@@ -603,7 +603,7 @@
         ".atrium/private/decisions.md:1118-1131"
       ],
       "now": "옛 rig를 철거한다.",
-      "nowPointer": ".atrium/topics/feature-branch.md:18",
+      "nowPointer": ".atrium/topics/feature-branch.md:10",
       "since": "2026-11-19",
       "scope": "rig 구현 범위",
       "from": "lab X2"

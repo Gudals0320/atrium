@@ -3,25 +3,51 @@
 
 ## 지금 기준
 
-### B. 말 걸기와 시작하기
-
-- **B1 `@이름`으로 말 걸기.** 세션별 전달 대기열(`deliveries`, 차례 `seq`는 같은 밀리초에 넣어도 그 세션 마지막 차례 뒤로 갈리고 순서 바꾸기는 겹친 차례를 다시 매김, 출처 사람·에이전트·판·바깥 입구와 보낸 세션. 바깥 입구 글은 사람 글로 세지 않는다, api-entry)이 있어 서로 막지 않는다. 판의 에이전트(판에 올린 것 포함)에만 보내고(셸은 `not_agent`), waiting·working이나 사람 입력 직후에는 기다렸다 한 번에 넣는다. 쓰다 만 글은 사람이 치는 중이 아닐 때 비켰다 제출 뒤 되돌린다(`draft-aside.mjs`, `screen.mjs` `*InputBox`). Claude Code 화면에 고르기·설정 창(잰 표지, `screen.mjs` `claudeDialog`)이 떠 있으면 보내지 않고 `dialog_open`으로 기다렸다 닫히면 넣는다(표지 없는 화면은 그대로 보낸다, P442). 턴이 끝난 Claude Code(`bgOnlyOf`: 마지막 Stop이 마지막 UserPromptSubmit 뒤이고 그 뒤 주 에이전트 도구 hook이 없음)는 판이 working으로 봐도(뒤 셸·하위 에이전트·MCP, 뒤 일 목록과 상관없이) 쉬는 세션처럼 넣는다. 압축은 턴이 끝난 뒤 시작한 것만 기다린다(턴 안에서 시작한 뒤 압축은 PostCompact가 다음 턴에야 와서 막지 않는다, `compactBlocks`). OmO는 기록의 생명 주기가 `waiting_children`·`waiting_background`이면 같고 `running`(한 턴 안의 긴 도구 호출·goal·ulw 이어 가기)이면 기다리되 15분 넘으면 스티어링으로 넣는다(`omoBgOnlyOf`, F5). SDK 세션은 뒤 일이 보일 때만 넣고, 턴 끝 신호가 없는 종류(Codex, hook 없는 세션 등)는 working이면 기다린다 [`backend/test/bg-queue.test.mjs`]. 판은 Branch를 대기열보다 먼저 만들므로, Branch가 만드는 것이 대기열 사건(전달 실패·취소 때 실은 줄 되돌리기)을 받으려면 처음 쓸 때 잇거나 대기열을 만든 뒤 다시 잇는다(Decisions P295, BriefNotices·DocWatch P411, LaneDrive·PlanNotes P504). 판 DB `deliveries`의 flags(raw·frontDone·staleDone·rideOnly)와 rides(실은 결정 카드)로 다시 뜬 판도 `--raw`와 머리 붙임 끝남을 지키고, 지금 턴에만 넣을 답(rideOnly)은 `ride_missed`로 취소해 답을 다시 붙잡으며, 답을 실은 전달이 취소·실패해도 답이 돌아온다(바로 넣기 typeNow는 남기지 않음) [`backend/test/fix-delivery.test.mjs`]. 레인 알림·동사 알림·레인 깨우기·문서 시작 알림이 실은 몫은 `deliveries.ride_notes`에 남아, 다시 뜬 판이 대기열을 만들자마자 그 모듈들을 잇고 끝나지 않은 전달이 취소·실패하면 되돌린다 [`backend/test/delivery-fu.test.mjs`].
-  - 넣기: 보통 hc `terminal.send`다. Codex는 Windows에서 큰 붙여 넣기 전에 온 Enter를 줄바꿈으로 받으므로, 판이 bracketed paste로 넣고 다 들어간 것을 화면에서 본 뒤 Enter를 친다(`adapter.pastePrompt`, `screen.mjs` `codexPasteState`).
-  - 제출 확인: Claude Code는 `UserPromptSubmit`(턴을 열지 않는 로컬 슬래시 명령은 보낸 뒤 1초부터 화면으로: 입력 칸이 비면 `command`, 고르기·설정 창 표지면 `command_dialog`, 8초 안에 못 보면 `command_unseen`, P442. 셸 모드로 도는 `!` 명령도 hook이 없어 같은 길이고 먼저 세션 기록에서 이 전달 뒤에 쓰인 같은 명령의 `<bash-input>` 줄로 `shell`을 본다, P445. 둘 다 다시 보내지 않는다), 기록을 읽는 OmO는 기록에 전문이 user 메시지로 든 것으로만 확인하고(OmO가 쉼 뒤 스스로 턴을 연다. 쥔 글 동안 뒤 글은 기다리고 기한이 지나면 `omo_held`·`record_missing`으로 풀고 알림, P434), hook 없는 Codex와 뒤 일만 도는 AGY는 화면으로, 나머지 종류는 터미널이 working이 되면 확인한다. 늦으면 Enter·재전송으로 되살리고(`!`로 시작하는 글은 어느 종류든 재전송하지 않는다) 끝내 없으면 "확인 못 함"이다. 화면으로 확인한 슬래시 명령의 늦은 hook 기다림은 기한이 지나거나 대기 글을 취소하면 지운다. 그 전달도 잠시(`lateConfirmMs`) 기억해 맞는 `UserPromptSubmit`이 오면 confirmed(늦게 제출)로 바꾼다. 이 늦은 확인 목록은 pump마다 기한 지난 것을 지우고, 세션 대기 글을 취소하면 그 세션 것을 지운다.
-  - 전달 막힘, 대기열과 스티어링(답장 스티어링 포함)은 `.atrium/topics/feature-send-queue.md`에 있다.
-  - `@`는 새 이름과 기존 주소를 모두 받는다. 명령줄·붙여넣기는 `lib/cmd-input.js`, `uploads.mjs`다. 음성 입력은 [feature-voice](feature-voice.md)가 정본이다.
-  - 받는 이 미리 채우기: 빈 명령줄에 판에서 누른 세션(`autoTag`), 없으면 판 가운데 세션의 `@태그`를 넣는다(시선 태그: 판이 멈춘 뒤 `GazeTag.jsx`·`lib/gaze-pick.js`). 시선 태그는 점선 칩·노드 점선 테이고 창 설정 `mt.gazeTag`로 끈다. @태그 없이 보내면 그 순간 누른 세션(화면에 있으면)이나 시선 점수 1등에게 보내 알림으로 밝히고(설정과 상관없음), 화면에 세션이 없거나 세션 맵이면 보내지 않는다(P436). 사이드바(작업 목록)로 판의 세션에 옮기면(누르기·Enter, 세션 맵이 닫혀 있을 때) 확정 여부와 상관없이 앞머리 받는 이 태그(여럿·`@all`도)를 그 세션 하나로 바꾸고 본문은 둔다. 태그 없는 본문이면 앞에 붙인다(`lib/cmd-input.js` `sideTag`, 이벤트 `sidetag`). 바꾼 태그는 저절로 넣은 것으로 두고 칩을 0.9초 밝힌다. 판 누르기·세션 맵·검색은 위 규칙 그대로다(P456). 여럿 고르기(조합 키로 고르거나 둘 이상, 그 뒤 줄거나 풀릴 때)는 앞머리 태그 묶음을 고른 에이전트 세션 전부로 바꾸고 본문은 둔다(`selectTag`, 셸은 받는 이가 아니라 뺀다). 빈 판을 누르면 저절로 넣은 묶음 그대로일 때만 빼고, 시선 태그는 고른 태그·누른 태그를 덮지 않는다.
-  - 보내기 한 번: Enter를 누르고 있어도 한 번만 보내고 보내는 중(녹음 확정 대기 포함)에는 다시 보내지 않으며, 응답을 기다리는 사이 고친 글은 지우지 않는다(`lib/draft-send.js`, 명령 바·휴대폰·SDK 입력 공통). 휴대폰 입력칸은 한글 조합 중 Ctrl+Enter를 보내지 않는다. @ 후보는 입력값과 함께 기억한 커서로 고르고 확정 직전 글·선택 범위로 다시 확인해 맞지 않으면 넣지 않는다(`lib/cmd-input.js` caretOf·completeAt; 전에는 커서를 옮긴 뒤 Tab이 한 명에게 쓰던 글을 `@all`로 바꿨다) [`app/test/draft-send-lib.test.mjs`, `app/test/cmd-caret-lib.test.mjs`].
-  - 보낸 글 기록(최근 50개): 줄바꿈 없는 글에서 ↑/↓로 넘긴다(@태그 보기가 열려 있으면 보기 고르기). 기록 밖의 ↓는 아무것도 하지 않고, ↑로 처음 들어갈 때 쓰던 글과 커서 자리를 두었다가 ↓로 맨 아래를 지나면 되돌린다. 불러온 글을 고친 채 넘기면 그 고침은 버리고, 보내거나 글을 비우면 둔 글도 버린다(`lib/cmd-history.js`). 전에는 기록 밖 ↓와 맨 아래 복귀가 쓰던 글을 빈칸으로 지웠다 [`app/test/cmd-history-lib.test.mjs`].
-- **B2 여러 세션에.** 대상은 `@이름`(여럿 가능)과 `@all`(H8)이며, 셸이 하나라도 있으면 전체를 거부한다.
-- **B3 새 세션 시작.** (1) `<데이터 폴더>\sessions\<세션 ID>.json`에 http hook, 세션 hook 토큰, 하위 세션 명령 env·승인 규칙(K)을 값으로 쓴다. (2) `workspace.create`. (3) `agent.start`에 `--session-id <새 UUID>`, `--settings`, `--no-chrome`, 권한 모드, 모델, 플러그인·짧은 안내(F)를 넘긴다. (4) 첫 지시는 ready 뒤 B1로 보낸다. 첫 폴더면 trust_wait를 미리 보이고 신뢰는 대신 누르지 않는다. 설정 파일은 D2에서 지운다. 백엔드가 뜰 때(`refreshSettings`)와 다시 띄우기 직전(`launchOf`)에 옛 설정 파일에 빠진 판 hook(`HOOK_EVENTS`)만 더한다(Claude Code는 시작 때만 hook을 읽는다). 호출자(F6)를 주면 기본값으로 쓰고 함께 준 값이 덮는다.
+- **B1 `@이름`으로 말 걸기.** 판에서 에이전트에게 가는 글은 모두 세션마다 하나인 전달 대기열을 지난다. 넣을 때의 판정, 제출 확인, 되살리기는 `backend/src/delivery.mjs`의 주석, 화면 읽기는 `backend/src/screen.mjs`, 쓰다 만 글 비키기는 `backend/src/draft-aside.mjs`를 본다. 막힘·대기열·스티어링은 `.atrium/topics/feature-send-queue.md`, 음성 입력은 [feature-voice](feature-voice.md)가 정본이다.
+- 명령줄은 `CommandBar.jsx`이고 규칙은 순수 함수로 나뉘어 있다: 받는 이 태그 `lib/cmd-input.js`, 가운데 세션 고르기 `lib/gaze-pick.js`, 보내기 `lib/draft-send.js`(휴대폰·SDK 입력칸 공통), 보낸 글 기록 `lib/cmd-history.js`. 받는 이를 미리 채우는 까닭은 BRIEF "받는 이 미리 채우기" 행이다.
+- **B2 여러 세션에.** `@이름` 여럿과 `@all`이다(범위는 feature-canvas H8).
+- **B3 새 세션 시작.** 세션마다 따로 쓰는 설정 파일과 hook은 `backend/src/launch.mjs`, 띄우는 순서는 `backend/src/backend.mjs`의 `spawn`을 본다.
 
 ## 불변식과 함정
 
-- 이관 때 문장을 옮기지 않아, 이 주제의 불변식·함정은 위 `지금 기준` 안에 원문 순서대로 있다.
+### 넣을 때
+
+- 셸에는 보내지 않는다. 여럿에게 보낼 때 셸이 하나라도 있으면 전체를 거부한다(`not_agent`).
+- 바깥 입구 글은 사람 글로 세지 않는다(`backend/src/mission.mjs`).
+- 사람이 치는 중에는 넣지 않고, 쓰다 만 글은 비켰다가 제출 뒤 되돌린다.
+- Claude Code에 고르기·설정 창이 떠 있으면 닫힐 때까지 기다린다. 잰 표지가 있는 창만 알아보고 모르는 화면에는 그대로 보낸다(`claudeDialog`, P442).
+- 턴이 끝났으면 뒤 셸·하위 에이전트가 돌아 판이 working으로 보여도 넣는다(`bgOnlyOf`). 턴 끝 신호가 없는 종류는 working이면 기다린다.
+- 턴 안에서 시작한 압축은 기다리지 않는다. 그 PostCompact는 다음 턴이 열려야 와서, 기다리면 풀리지 않는다(`compactBlocks`).
+- Windows의 Codex는 큰 붙여 넣기가 끝나기 전에 온 Enter를 줄바꿈으로 받는다. 다 들어간 것을 화면에서 본 뒤 Enter를 친다(`codexPasteState`).
+
+### 제출 확인
+
+- 같은 글이 두 번 들어가면 안 된다. 이미 들어갔을 수 있으면 다시 보내지 않고 "확인 못 함"으로 끝낸다.
+- 로컬 슬래시 명령과 `!` 명령은 hook이 오지 않는다. 화면이나 세션 기록으로 확인하고 다시 보내지 않는다(두 번 실행된다, P442·P445).
+- OmO는 기록에 전문이 user 메시지로 든 것만 확인으로 친다. OmO가 쉼 뒤 스스로 턴을 열어, working만 보면 들어가지 않은 글도 확인된 것으로 보였다(P434).
+
+### 판이 다시 뜰 때
+
+- 판은 Branch를 대기열보다 먼저 만든다. Branch가 만드는 것이 대기열 사건을 받으려면 처음 쓸 때 잇거나 대기열을 만든 뒤 다시 잇는다(P295·P411·P504에서 거듭 겪음).
+- 답이나 알림을 실은 전달이 취소·실패하면 실은 몫을 되돌린다. 백엔드가 다시 떠도 지켜야 하므로 판 DB `deliveries`에 남긴다.
+
+### 명령줄
+
+- 사람이 친 본문은 어떤 경우에도 바꾸거나 지우지 않는다. 저절로 바꾸는 것은 앞머리 받는 이 태그뿐이다.
+- 시선 태그는 고른 태그·누른 태그를 덮지 않는다. 확정된 태그까지 바꾸는 것은 사이드바로 옮길 때와 여럿 고르기뿐이다(`sideTag`·`selectTag`).
+- 태그 없이 보낸 글은 어디로 갔는지 이름을 알린다. 판이 움직였으면 틀린 곳을 알아채야 한다(P436).
+- Enter를 누르고 있어도 한 번만 보내고, 응답을 기다리는 사이 고친 글은 지우지 않는다.
+- `@` 후보는 넣기 직전에 글과 커서를 다시 확인한다. 전에는 커서를 옮긴 뒤 Tab이 한 명에게 쓰던 글을 `@all`로 바꿨다.
+- 보낸 글 기록을 넘겨도 쓰던 글은 되돌아온다. 전에는 ↓가 쓰던 글을 지웠다.
+
+### 새 세션
+
+- 신뢰 질문은 판이 대신 누르지 않는다.
+- Claude Code는 hook을 시작할 때만 읽는다. 판 hook을 늘리면 옛 세션 설정 파일도 다시 띄우기 전에 채워야 한다(`fillBoardHooks`).
 
 ## 원문 입구
 
 - 코드: 관할 줄의 경로와 본문의 백틱 경로.
+- 시험: `backend/test/bg-queue.test.mjs`(넣을 때), `backend/test/fix-delivery.test.mjs`·`backend/test/delivery-fu.test.mjs`(다시 뜰 때), `app/test/draft-send-lib.test.mjs`·`app/test/cmd-caret-lib.test.mjs`·`app/test/cmd-history-lib.test.mjs`(명령줄)
 - 단위: P295, P411, P417, P434, P436, P440, P442, P445, P504
 - 옛 작업 기록(대표): `.atrium/private/log/p445-bang-confirm.md`, `.atrium/private/log/p442-slash-confirm.md`, `.atrium/private/log/p440-delivery-design.md`, `.atrium/private/log/p436-cmdbar-no-tag.md`, `.atrium/private/log/p434-long-message-cut.md`, `.atrium/private/log/p417-omo-steer.md`

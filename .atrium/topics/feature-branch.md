@@ -3,25 +3,45 @@
 
 ## 지금 기준
 
-### K. 가지 펼치기
-
-- **K1 하위 세션 명령.** 판이 띄운 세션은 플러그인 또는 PATH 앞 `bin/atrium`(`atrium child` 등, 별칭 `mtask`, `atrium help`)으로 하위 세션을 만들고 보고 끈다. Claude Code 하위 워커는 가볍게 뜬다: 세션 설정이 사용자·폴더 플러그인을 끄고(`enabledPlugins` false, 판 atrium 플러그인은 그대로) `--strict-mcp-config`(고른 서버만)·`--disallowed-tools Workflow`를 준다. `--mcp`·`--plugin`으로 골라 켜고 `--full`이나 설정 `workerLean` 끔이면 예전처럼 뜨며, 설정 `workerPlugins`·`workerMcp`는 늘 켠다. 고른 값은 세션 행 `worker` 칸이라(extraArgs 아님) 깨우기·되살리기·다시 열기가 같은 값을 쓰고 그 하위가 물려받지 않는다. 사용자 hook은 그대로다. `atrium child-tools <이름>`은 나중에 도구를 켜 같은 대화로 다시 연다(쉬면 바로, 일하면 턴 끝). 무엇을 켤지는 부모가 정한다(2026-12-19 사용자). `--keep` 워커는 done·착지 뒤 닫지 않고, 새 일 앞에 판이 raw `/clear`(판 출처)를 넣으며(그 뒤 신원 카드가 먼저 들어간다) 일 머리가 동기화·진행 메모·지시서 읽기와 새 메모 절을 알린다. `prompt --continue`, 열린 시도, 기다리는 질문, 줄 선 `--continue` 일, 실패했거나 done 없이 끝난 앞 시도(판의 쉼 넘김 포함), SDK 워커에는 `/clear`를 넣지 않고 부모에게 알리며, `--continue`에서 맥락이 15만 토큰을 넘으면 `/compact`를 권한다. `/clear` 뒤 판은 새 대화 ID를 따라간다(이어 가기 명령·깨우기·C3 복구) [`backend/test/lean-workers.test.mjs`, `backend/test/keep-workers.test.mjs`, `backend/test/conv-clear.test.mjs`]. 세션 토큰(판 API 토큰과 세션 ID의 HMAC)으로 `/branch/*`만 부른다. 하위 세션은 정식 세션(B3)이며 부모의 폴더·모델·노력 수준·권한 모드·실행 명령을 물려받는다(모델·노력은 부모가 `/model`·`/effort`로 바꿨으면 지금 값, `branch.mjs` inheritedModel. `--kind codex` 등은 해당 호출자와 `APPROVAL_ARGS` 변환). 부모와 역할 선(기본 "워커")으로 잇고 준비까지 기다리며, 첫 요청이 실패하면 부모에게 알리고 `atrium children`에 보인다.
-  - `--cwd`는 대상 워크스페이스에 띄운다. `--worktree <이름>`은 브랜치 `worktree-<이름>`의 워크트리에서 띄운다: Claude Code는 `claude -w <이름>`(`needs_commit`, `needs_trust`는 사람 응답 뒤 다시), 다른 종류는 판이 부모 폴더 HEAD로 `git worktree add`한 폴더에서 띄운다(`child-worktree.mjs`). 그 자리는 판 설정 `worktreeRoot`(설정 › 보관 및 Git 저장소 "워크트리 위치")를 따르고(`worktree-names.mjs` boardWtBase·repoIdOf), 드라이브가 없으면 띄우지 않는다(`bad_worktree_root`). 워크트리는 브랜치 `worktree-<이름>`으로 찾고(`worktree-names.mjs` findClaudeWt), 곧바로 끝나면 끝 화면 문장이 `exit.error`다.
-  - `--model`·`--effort`는 물려받기를 덮는다(말로 들은 모델은 `atrium models`). 명시한 `--effort`는 계약 표대로 하네스 인자로 옮겨 호출자 인자를 이기고, 받지 않는 하네스는 빼고 응답에 적는다. Codex 신뢰 질문도 trust_wait다.
-  - `atrium me`는 연결 조회, `--head`는 첫 요청 뒤 부모 해제(`--worktree`와 함께 못 씀)다.
-  - 계보(`parent_session_id`)와 일 관계(하위·동료·독립)를 나눈다. 일 관계는 표 `relations`(a가 위, 출처 agent|user)이고 줄이 없으면 자동이다(띄움·역할 선은 하위, 그 밖은 독립, `relations.mjs`·`branch-relations.mjs`). `atrium child --peer`는 동료 생성, `atrium relate`는 에이전트의 관계 변경(사람이 정한 것은 못 바꿈, 사람은 `relation.set`)이다. 동료 전송 규칙은 `cli-contract.mjs` PEER_RULE, 동료 소식은 `peer-news.mjs`·`store-news.mjs`(턴 끝·done·`atrium log`)에 쌓고 `atrium news`로 읽는다. Windows는 `atrium.exe`(안 되면 `.cmd`)다.
-- **K2 나무와 스킬.** 하위 세션도 같은 명령으로 여러 단계로 펼쳐진다. 판 스킬(`atrium:atrium`)은 일을 나눌 때 스스로 쓴다. 모델 오류는 부모에게 보인다. 마지막 일을 `done ok`로 닫은 하위는 보고가 부모에게 들어간 뒤 `doneCloseAfterMin`분(기본 10, 0 끔) 동안 아무 일이 없으면 판이 닫고 보관한다(`done-close.mjs`). `--keep`, 남은 일·질문·답·예약·자기 하위·커밋이나 착지 안 한 변경, 사람이 끝난 뒤 쓴 글이 있거나 모르는 것이 있으면 열어 둔다. 부모는 제 끝난 워커를 `atrium revive`로 스스로 되살려 이어 시키고, 할 일이 남은 것은 사람이 끄라고 할 때 자기가 만든 것만 끈다. 설정 파일 승인 규칙이 이 명령과 `atrium prompt|wait|read`를 묻지 않게 한다. `atrium prompt`는 같은 판의 어느 에이전트에게나 간다.
-- **K5 일과 done.** 일은 `work_units`·`unit_tries`·레인 항목 이음 `unit_lanes`(시도: ok|failed, `done_text`, `stop_reason`, 받은 길 wait|queue)다(`work-units.mjs`·`unit-stops.mjs`). 하위 `--prompt`와, 열린 시도가 없는 하위에게 간 `atrium prompt`가 일을 만들고 첫 요청에 세 줄 머리(관계·일·약속)를 붙인다(열린 시도가 있으면 같은 상위 글은 그 시도에 붙음). `atrium prompt --raw`(슬래시 명령용)는 머리와 앞에 붙는 글 없이 글만 맨 앞에 넣는다. 새 하위는 자기 일을 `atrium item`으로 안다. `atrium item`은 진행 메모 자리(`<git 뿌리>/.atrium/progress/<이름>-<일 ID>.md`)도 찍는다. 한 세션에 열린 시도는 하나다. `atrium done`이 닫고 값은 상위에게 한 번 간다. done은 처음 본 시도만 닫는다: 착지 판정을 기다리는 사이 다른 done이 닫았으면 `no_unit`, 판이 보고 없이 쉼으로 앞 시도를 끝내고 다음 일을 넣은 뒤 온 done은, 다음 일 머리가 아직 워커에 들어가지 않았으면(대기·취소, 또는 친 지 60초(`LATE_DONE_SENT_MS`) 안 확인 전) 앞 일에 늦은 보고로 붙고(앞 일 부모 글에 한 줄, 다음 일은 열린 채, done 응답 `late`), 들어갔을 수 있으면 지금 일을 닫고 그 부모 글에 앞 일이 열려 있다는 한 줄을 단다 [`backend/test/fix-delivery.test.mjs`, `backend/test/delivery-fu.test.mjs`]. `--record <파일>`은 작업 폴더·제 워크트리·저장소·임시 폴더의 파일을(비밀 꼴 이름·밖을 가리키는 링크는 거절) 주 체크아웃 `.atrium/records/<이름>-<일 ID>/`(git 밖)로 복사해 done 글의 `기록 <경로>`와 카드 "기록 n"(`Records.jsx`, `records.mjs`)으로 보인다.
-  - 머리를 받은 시도가 done 없이 멈추면(쉼·오류·사람 필요·닫힘) 맡긴 세션에, 나무 전체가 쉬면(`cycleCheck`) 맨 위에 한 번 알린다. 부모에게 간 질문 창(A1)이면 멈춤 알림 대신(`unit_stop_quiet` child_ask) "[Atrium] 하위가 질문했다" 글을 한 번 보내고, 부모가 그 하위를 `atrium wait` 중이면 wait의 `ask.answer`로 대신한다. 부모는 에이전트 동사 `atrium answer <이름> <번호|"글">…`로 답하고, 판이 그 답을 질문 창에 친 뒤 닫혔는지(`answered`)를 돌려준다. 그 밖의 사람 필요 알림은 질문이면 본문·보기·추천·마감을 한 줄로 싣고, 기록에서 읽은 질문은 보낼 때 그 세션이 아직 같은 질문을 기다릴 때만 보낸다.
-  - `--worktree` 없이 부모 워크트리를 물려받은 하위의 done ok는 병합으로 넘기지 않고 부모에게 간다(`parent_worktree`). 사람은 빠른 창(W)으로 워크트리 세션(리포 head의 동료)을 띄운다(`claude -w`, 다른 하네스는 판이 K1 자리에 `git worktree add` 뒤 `--cwd`, `worktree-session.mjs`·`QuickWorktree.jsx`). 카드 메뉴 "착지 맡기기"(`land.request`, 옛 `merge.request`도 같다)는 그 세션에 착지 순서(커밋, `git merge <대상>`, 시험, `atrium land`, done ok)를 한 번 넣고, 받을 수 없는 세션(셸·명령·닫힘)이면 리포 head에게 결정 카드를 낸다(head가 없으면 no_head). "워크트리 치우기…"(`worktree.discard`)는 확인 뒤 판이 세션을 닫고 `git worktree remove`(브랜치 남기기를 끄면 `branch -D`까지)로 지운다. 판의 git 쓰기는 사람이 누른 워크트리 만들기·치우기, Claude Code가 아닌 하위의 `--worktree` 만들기(띄우기 실패 때 되돌리기 포함), 확인된 착지 뒤 워커 워크트리 지우기(K6, 2026-12-09)뿐이다.
-- **K6 착지**는 [feature-branch-land.md](feature-branch-land.md)에 있다.
-- **K7 옛 rig.** 옛 rig 역할 세션은 판이 뜰 때 한 번 보통 세션으로 바꾼다(`old-roles.mjs`). 에이전트 명령 계약 번호는 `cli-contract.mjs` `CONTRACT_VERSION`이다.
+- **K1 하위 세션 명령.** 판이 띄운 세션은 `atrium child`로 하위를 띄운다. 쓰는 법은 `atrium help`, 구조와 보안 경계는 `backend/src/branch.mjs` 머리 주석을 본다. 가볍게 띄우기는 `worker-tools.mjs`·`worker-verbs.mjs`, 이어 쓰는 워커(`--keep`)는 `keep-worker.mjs`, 다른 하네스의 워크트리는 `child-worktree.mjs`, 사람이 띄우는 워크트리 세션은 `worktree-session.mjs`다.
+- **K2 끝난 하위 닫기.** `done ok`로 마지막 일을 닫은 하위는 잠시 뒤 판이 닫는다. 열어 두는 까닭은 `done-close.mjs`의 `doneClosePlan`이 전부다.
+- **K5 일과 done.** 일은 `work-units.mjs`, 보고 없이 멈춘 하위 알림은 `unit-stops.mjs`, 하위의 질문 창은 `backend/src/child-asks.mjs`, 기록 붙이기는 `records.mjs`, 일 관계는 `relations.mjs`, 동료 소식은 `peer-news.mjs`다.
+- **K6 착지**와 판의 git 쓰기는 [feature-branch-land.md](feature-branch-land.md)에 있다.
+- **K7 옛 rig.** 옛 rig 역할 세션은 판이 뜰 때 한 번 보통 세션으로 바꾼다(`old-roles.mjs`).
 
 ## 불변식과 함정
 
-- 이관 때 문장을 옮기지 않아, 이 주제의 불변식·함정은 위 `지금 기준` 안에 원문 순서대로 있다.
+### 하위 띄우기
+
+- 세션은 판 API 토큰을 쓰지 않는다. 세션마다 다른 토큰으로 `/branch/*`만 부른다. 승인 규칙이 여는 명령은 같은 판의 모든 세션에 닿으며 격리가 아니다(같은 사용자 계정).
+- 하위에 어떤 도구를 켤지는 부모가 정한다(2026-12-19 사용자). 고른 값은 세션 행 `worker` 칸에 두어 깨우기·되살리기에도 같고, 그 하위가 물려받지 않는다.
+- 가볍게 띄워도 사용자 hook은 그대로 둔다(워크트리를 만드는 hook이 있다). 스킬 전부 끄기는 atrium 스킬까지 사라져 쓰지 않는다.
+- Claude Code는 플러그인·MCP를 시작할 때만 읽는다. 도구를 나중에 켜려면 같은 대화로 다시 열어야 한다.
+- 워크트리의 자리를 짐작하지 않고 git 목록의 브랜치 `worktree-<이름>`으로 찾는다. 사용자의 WorktreeCreate hook이 다른 드라이브에 만들 수 있다(`findClaudeWt`).
+- 신뢰를 받지 않은 저장소에서 `claude -w`는 신뢰 질문 없이 바로 끝난다. 먼저 보통으로 띄워 사람이 답한 뒤 같은 패널에서 다시 띄운다(신뢰 관문).
+
+### 이어 쓰는 워커
+
+- 앞 일이 실패했거나, done 없이 끝났거나, 열린 시도·질문이 남았으면 `/clear`를 넣지 않고 부모에게 알린다. 넣으면 잇는 데 필요한 맥락이 사라진다.
+- `/clear` 뒤 Claude Code의 대화 ID가 바뀐다. 깨우기와 이어 가기는 새 ID를 따라야 한다.
+
+### 일과 done
+
+- 한 세션에 열린 시도는 하나이고, 값은 맡긴 세션에 한 번만 간다.
+- done은 처음 본 시도만 닫는다. 판이 앞 일을 쉼으로 끝내고 다음 일을 넣은 뒤 온 done은, 워커가 다음 일을 봤을 수 없을 때만 앞 일의 늦은 보고로 친다.
+- 끝난 하위를 닫을 때 모르는 것(git이 답하지 않음, 대상 모름)이 있으면 열어 둔다. 부모는 제 끝난 워커를 `atrium revive`로 스스로 되살려도 된다.
+- 판 알림 하나가 부모의 턴 하나다. 부모가 할 일이 없는 멈춤은 알리지 않고, 보내기 전에 사정이 바뀌었으면 보내지 않는다.
+- 부모 워크트리를 함께 쓰는 하위의 done은 착지로 넘기지 않는다. 그 브랜치는 부모 것이다(`parent_worktree`).
+- `--record`는 진짜 경로로 검사해 밖을 가리키는 링크와 비밀 꼴 이름을 거절한다.
+
+### 관계
+
+- 누가 띄웠나(계보, `parent_session_id`)와 일 관계(하위·동료·독립, 표 `relations`)는 다르다. 끄기 연쇄, 세션 맵 나무, 닫힘 알림은 일 관계를 따른다.
+- 사람이 정한 관계는 에이전트가 바꾸지 못한다(`user_set`).
+- 사람이 역할 선으로 이은 하위는 관계 줄도 저장해야 한다. 선만으로는 일 부모가 되지 않아 `atrium prompt`가 일을 만들지 않았다(P185).
 
 ## 원문 입구
 
 - 코드: 관할 줄의 경로와 본문의 백틱 경로.
+- 시험: `backend/test/lean-workers.test.mjs`·`backend/test/keep-workers.test.mjs`·`backend/test/conv-clear.test.mjs`(하위 띄우기, 이어 쓰기), `backend/test/fix-delivery.test.mjs`·`backend/test/delivery-fu.test.mjs`(늦은 done)
 - 옛 작업 기록(대표): `.atrium/private/log/p420-en-notices.md`, `.atrium/private/log/p204-peer-news.md`, `.atrium/private/log/p181-stop-notice-guidance.md`, `.atrium/private/log/p185-rig-seats-flow.md`, `.atrium/private/log/p180-work-units-core.md`
