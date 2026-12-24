@@ -14,6 +14,7 @@ import { Store } from '../src/store.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Decisions } from '../src/decisions.mjs';
 import { DocWatch } from '../src/doc-watch.mjs';
+import { Lander } from '../src/land.mjs';
 import { Backend } from '../src/backend.mjs';
 import { newRuntime, applyTermStatus } from '../src/state.mjs';
 
@@ -93,6 +94,24 @@ test('쉬는 세션에 명령을 보내면 모은 답은 묶이지 않고 명령
     assert.equal(x.store.heldAnswers(SID).length, 0);
   } finally { await x.close(); }
 });
+
+for (const cmd of ['/compact', '!git status']) {
+  test(`기다리는 착지 알림(landNotes)은 사람이 보낸 ${cmd}에 붙지 않고 다음 보통 글에 한 번 실린다`, async () => {
+    const x = rig();
+    try {
+      x.b.lander = new Lander(x.b, null);
+      x.store.setMeta('landNotes', { [SID]: ['LAND-NOTE'] });
+      await x.human(cmd);
+      await until(() => x.sent.length === 1 && x.q.pending(SID) === 0);
+      assert.equal(x.sent[0], cmd, '글 그대로');
+      assert.deepEqual(x.store.getMeta('landNotes'), { [SID]: ['LAND-NOTE'] }, '알림은 꺼내지 않고 남는다');
+      await x.human('이어서 해');
+      await until(() => x.sent.length === 2);
+      assert.match(x.sent[1], /^VERBS\nLAND-NOTE\n\n(?:[^\n]+\n\n)*이어서 해/, '보통 글 앞에 실린다');
+      assert.deepEqual(x.store.getMeta('landNotes'), {}, '한 번만');
+    } finally { await x.close(); }
+  });
+}
 
 test('스티어링으로 보낸 명령에도 붙지 않는다(일하는 중 바로 넣기)', async () => {
   const x = rig();
