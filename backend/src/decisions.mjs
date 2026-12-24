@@ -64,7 +64,7 @@ import { shownName } from './session-label.mjs';
 import { findAsks, mayAsk, bundleOpen } from './auto-ask.mjs';
 import { clip, startsAsBoardNotice } from './text.mjs';
 import { checkAgentText } from './work-units.mjs';
-import { steerBlock } from './delivery.mjs';
+import { steerBlock, sendsBare } from './delivery.mjs';
 import { deriveState } from './state.mjs';
 import { PC_SID } from './resource-guard.mjs'; // P392: PC 전체 CPU 100% 판 카드(판 세션이 아니다)
 import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자 없음 판 카드(판 세션이 아니다)
@@ -740,7 +740,9 @@ export class Decisions {
   // P295: 답을 실은 전달이 끝났다. 실패·취소면 답을 다시 붙잡는다(다음 글에 실려 가거나 사람이 지금 보내기)
   onDelivery(e) {
     if (!e) return;
-    if (!this.rides.has(e.deliveryId)) { if (['failed', 'cancelled', 'unconfirmed'].includes(e.status) && !this.soon.has(e.sessionId) && this.b.sessions.has(e.sessionId) && this.armSoon(e.sessionId)) this.changed(); return; } // card-replies: 답을 싣고 갈 줄 알았던 대기 글이 사라졌다
+    // send-when 1: 명령에는 답을 싣지 않고 명령은 대개 턴을 열지 않는다. 그 명령이 끝난 뒤에도 답이 묶여 남지 않게 다시 건다
+    const bareDone = e.status === 'confirmed' && !this.rides.has(e.deliveryId) && sendsBare(this.b.store.getDelivery(e.deliveryId));
+    if (!this.rides.has(e.deliveryId)) { if ((bareDone || ['failed', 'cancelled', 'unconfirmed'].includes(e.status)) && !this.soon.has(e.sessionId) && this.b.sessions.has(e.sessionId) && this.armSoon(e.sessionId)) this.changed(); return; } // card-replies: 답을 싣고 갈 줄 알았던 대기 글이 사라졌다
     if (e.status === 'confirmed' || e.status === 'unconfirmed') { this.rides.delete(e.deliveryId); return; }
     if (e.status !== 'failed' && e.status !== 'cancelled') return;
     const ids = this.rides.get(e.deliveryId); this.rides.delete(e.deliveryId);

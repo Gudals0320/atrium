@@ -26,7 +26,7 @@ import { launching, freshPane, freshAgent, holdLaunch } from './launch-hold.mjs'
 import { EventTrim } from './event-trim.mjs';
 import { watchLoop, phaseClock, runJob } from './loop-watch.mjs'; // P400: 주 스레드 막힘·뜰 때 단계 시간(진단 로그)
 import { WebServer, isLocalProcess } from './web.mjs'; // P48(R2): 웹 화면, 짝 맺기, 기기 토큰, 폴더 목록, 업로드
-import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody } from './delivery.mjs';
+import { DeliveryQueue, bgOnlyOf, steerBlock, bangBody, sendsBare } from './delivery.mjs';
 import { docHandlers } from './doc-watch.mjs'; // P257: 문서 점검 판 API(docs.status·enable·disable)
 import { initRepo, gitStateAt } from './ws-git-init.mjs'; // P195: 프로젝트 열기의 Git 저장소로 시작
 import { botsHandlers } from './bots.mjs'; // P338: bots.status
@@ -2564,9 +2564,10 @@ export class Backend {
     const steerOut = (s) => { if (!p.steer) return {}; const why = steerBlock(s, this.hooked(s)); return { steer: why ? { ok: false, why } : { ok: true } }; };
     const deliveries = await Promise.all([...picked.values()].map(async (s) => {
       let body = toLF(text);
-      const held = !p.steer && this.decisions ? this.decisions.takeHeld(s.sessionId) : null; // P286: 모아 둔 결정 답은 사람의 글 앞에 붙여 한 전달로(스티어링 글이면 onHuman이 따로 보통 메시지로)
+      const bare = sendsBare({ origin: 'human', text: body }); // send-when 1: 명령에는 아무것도 붙이지 않는다. 모은 답·레인 알림은 꺼내지 않는다
+      const held = !p.steer && !bare && this.decisions ? this.decisions.takeHeld(s.sessionId) : null; // P286: 모아 둔 결정 답은 사람의 글 앞에 붙여 한 전달로(스티어링 글이면 onHuman이 따로 보통 메시지로)
       if (held) body = `${held.text}\n\n${body}`;
-      const pn = !p.steer && this.planNotes ? this.planNotes.take(s.sessionId) : null; // P306: 모인 목표 레인 알림도 사람의 글 앞에
+      const pn = !p.steer && !bare && this.planNotes ? this.planNotes.take(s.sessionId) : null; // P306: 모인 목표 레인 알림도 사람의 글 앞에
       if (pn) body = `${pn.text}\n\n${body}`;
       const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), origin: { kind: 'human' } });
       if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)

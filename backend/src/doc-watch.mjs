@@ -31,6 +31,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { shownName } from './session-label.mjs';
+import { sendsBare } from './delivery.mjs';
 import { LEAD_ONLY_SUBS } from './orchestration.mjs'; // P346: 지휘 세션만 쓰는 docs 낱말
 import { ATRIUM_DIR, checkDocs, docsOn, loadDocConfig, docPlace, problemSig, warnLine, docDoneLine, docRules, workerTail, ensureAtriumDir, excludeFileOf, reportLines, localizeDocs, DOCS_CONFIG, initDocs, setDocsOff, needsDocStart, docStartLine, otherDocDir } from './doc-check.mjs';
 import { langFor, boardLang } from './notice-lang.mjs';
@@ -294,7 +295,7 @@ export class DocWatch {
   }
   // 전달 직전(delivery.mjs pump). 'wait'면 이번에는 보내지 않는다. 붙일 경고가 있으면 글 끝에 한 줄을 더한다
   beforeDeliver(d) {
-    if (!d || d.typeNow || d.attempts) return undefined;
+    if (!d || d.typeNow || d.attempts || sendsBare(d)) return undefined; // send-when 1: 명령·--raw 글에는 붙이지 않는다(줄은 다음 보통 글에)
     const sid = d.sessionId;
     if (this.waiting.has(sid)) {
       if (d.docWaitAt == null) d.docWaitAt = Date.now();

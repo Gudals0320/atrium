@@ -38,6 +38,10 @@ export function isBangCommand(text) {
   const s = String(text || '');
   return s[0] === '!' && s.slice(1).trim().length > 0;
 }
+// send-when 1: 판이 앞에도 뒤에도 아무것도 붙이지 않는 전달인가. 순수 함수. --raw 글과 사람이 보낸 명령("/이름", "!명령")이다. 하네스(Claude Code·Codex·OmO 등)는 명령이
+//   입력 맨 앞일 때만 명령으로 받고 뒤에 붙은 글은 인자나 셸 줄이 된다. 붙었을 답·알림은 꺼내지 않고 남겨 다음 보통 글에 싣는다(attachFront·doc-watch beforeDeliver·backend send).
+//   보낼 때마다 지금 글로 본다: 대기 중에 고친 글과 다시 뜬 판이 되살린 글도 맞다
+export const sendsBare = (d) => !!d && (!!d.raw || (d.origin === 'human' && (isSlashCommand(d.text) || isBangCommand(d.text))));
 // P445: "!" 글의 셸 명령 부분(기록의 <bash-input> 안과 견준다). 줄바꿈은 LF, 앞뒤 빈칸은 뗀다
 export const bangBody = (text) => toLF(String(text || '').slice(1)).trim();
 // P445: 셸 모드 입력 칸의 글(screen.mjs claudeBashBox, "!" 뒤)이 보낸 "!" 명령인가. 화면 폭에서 꺾인 줄을 이을 때 생기는 빈칸은 보지 않는다. 순수 함수
@@ -680,7 +684,7 @@ export class DeliveryQueue extends EventEmitter {
 
   async _deliver(d, typed = false, aside = !typed) {
     // P295: 처음 보낼 때 판의 손이 앞에 붙일 글(붙잡아 둔 사용자 몫 답, decisions.mjs attachFront). 다시 보내기·되돌아온 시도에는 붙이지 않는다
-    if (this.attachFront && !d.frontDone) {
+    if (this.attachFront && !d.frontDone && !sendsBare(d)) {
       d.frontDone = true;
       let pre = null;
       try { pre = this.attachFront(d); } catch { pre = null; }
