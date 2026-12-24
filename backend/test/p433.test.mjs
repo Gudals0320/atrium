@@ -259,6 +259,32 @@ test('P433 셸 고르기: Git Bash를 찾고 WSL 실행기는 고르지 않으�
   assert.deepEqual(shellCommand('cmd', 'a && b', { env, platform: 'win32' }).args, ['/d', '/s', '/c', '"a && b"']);
 });
 
+// send-when 2: 진짜 powershell.exe로 잰 표. Test-Path·Test-Connection -Quiet는 False를 찍고 0으로 끝나 조건이 안 맞아도 깨웠다
+test('P433 powershell: 마지막 결과가 $false면 안 맞음, 그 밖(네이티브·exit·오류·값 없음·True)은 전과 같다', { skip: !WIN, timeout: 180000 }, async () => {
+  const dir = tmp();
+  const run = makeRunner();
+  const node = '& ' + "'" + process.execPath + "'";
+  const table = [ // [명령, 종료 코드]
+    ['Test-Path nofile.txt', 1], ['Test-Path .', 0], ['Test-Connection 192.0.2.1 -Count 1 -Quiet', 1],
+    ['$false', 1], ['$true', 0], ['$true; $false', 1], ['$false; $true', 0], ['return $false', 1], ['Test-Path nofile.txt # 메모', 1], ["$p = 'nofile.txt'\nTest-Path $p", 1],
+    ['(Test-Path .) -and (Test-Path nofile.txt)', 1], ['-not (Test-Path nofile.txt)', 0], ["'it''s' -eq 'x'", 1], ['try { throw 1 } catch { $false }', 1], ['param($a) Test-Path nofile.txt', 1],
+    ['cmd /c exit 0', 0], ['cmd /c exit 5', 1], ['$false; cmd /c exit 0', 0], ['$false; cmd /c exit 5', 1], [node + ' -e "console.log(\'False\')"', 0], [node + ' -e "process.exit(9)"', 1],
+    ['exit 0', 0], ['exit 3', 3], ['$false; exit 0', 0], ['if (Test-Path nofile.txt) { exit 0 } else { exit 4 }', 4], ['if (Test-Path .) { return }; exit 6', 0],
+    ["throw 'x'", 1], ['Write-Error x', 1], ['Get-Item nofile.txt', 1], ['nosuchcmd', 1], ['if (', 1],
+    ['$x = 1', 0], ['$x = $false', 0], ['Get-Item . | Out-Null', 0], ['$null', 0], ["'False'", 0], ['# 메모만', 0], ['Get-Item .', 0],
+  ];
+  const bad = [];
+  for (let i = 0; i < table.length; i += 6) await Promise.all(table.slice(i, i + 6).map(async ([cmd, want]) => { const r = await run({ cmd, shell: 'powershell', timeoutMs: 60000, cwd: dir }); if (r.code !== want || r.shell !== 'powershell') bad.push({ cmd, want, got: r.code, out: r.out.slice(0, 300) }); }));
+  assert.deepEqual(bad, []);
+  const ko = await run({ cmd: node + ' -e "console.log(\'한글\')"', shell: 'powershell', timeoutMs: 60000, cwd: dir });
+  assert.match(ko.out, /한글/, '네이티브 출력은 깨지지 않는다');
+  const env = { ...process.env, CLAUDE_CODE_GIT_BASH_PATH: '', ProgramFiles: 'C:\\nope', 'ProgramFiles(x86)': 'C:\\nope', LOCALAPPDATA: 'C:\\nope' };
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path'); const sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+  delete env[pathKey]; env.PATH = [sys, path.join(sys, 'WindowsPowerShell', 'v1.0')].join(';');
+  const fall = await makeRunner({ env })({ cmd: 'Test-Path nofile.txt', shell: 'bash', timeoutMs: 60000, cwd: dir });
+  assert.deepEqual([fall.shell, fall.code], ['powershell', 1], 'bash를 못 찾아 powershell로 돌 때도 같다');
+});
+
 // ---------- 판에 붙여(권한, 사람 API) ----------
 async function board() {
   const dir = tmp();

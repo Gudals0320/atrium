@@ -3,6 +3,7 @@
 //   에이전트가 자기 셸로 할 수 있는 것 이상을 주지 않는다(같은 사용자, 같은 폴더).
 // - 폴더: 받은 cwd(대상 세션의 지금 폴더). 없거나 사라졌으면 홈 폴더.
 // - 셸: bash(기본. Windows는 Git Bash를 찾고, 못 찾으면 powershell로 돌리고 결과에 shell을 적는다), powershell, cmd.
+//   powershell은 종료 코드 0이어도 마지막 결과가 $false면 안 맞음이다(powershellCheck).
 // - 시간 상한을 넘으면 프로세스 트리를 끈다(Windows taskkill /T /F, 그 밖 프로세스 묶음 SIGKILL). 출력은 stdout·stderr를 합쳐 끝 maxOut바이트만 둔다.
 // - 창을 띄우지 않는다(windowsHide). 실행기는 makeRunner로 만들어 schedule-board.mjs가 엔진 ctx.runCheck로 넘긴다(시험·다른 실행 자리로 갈아 끼울 수 있다).
 import { spawn, execFile } from 'node:child_process';
@@ -25,11 +26,31 @@ export function findBash(env = process.env, { exists = fs.existsSync, platform =
   return null;
 }
 
+// send-when 2: PowerShell은 명령이 $false를 돌려줘도 0으로 끝난다(Test-Path 없는파일, Test-Connection -Quiet). 그대로 두면 조건이 안 맞아도 세션을 깨운다.
+// 그래서 명령의 마지막 문장이 내놓은 마지막 값이 참거짓 $false면 1로 끝나게 감싼다. 그 밖은 전과 같다: exit N, 오류로 끝난 명령 1, 네이티브 명령의 성공·실패, 값이 없는 명령과 True 0, 글 "False" 0.
+// - 명령을 작은따옴표 글로 넘겨 PowerShell이 스스로 문장을 가르고(AST), 마지막 문장만 값을 보며 흘려보낸다. 앞 문장이 흘린 $false와 그 안의 return·exit는 전과 같다
+// - 마지막이 네이티브 명령이면 값을 보지 않는다(파이프로 받으면 PowerShell이 UTF-8 출력을 다시 읽어 한글이 깨진다)
+export function powershellCheck(cmd) {
+  const lit = "'" + String(cmd).replace(/['\u2018\u2019\u201a\u201b]/g, (c) => c + c) + "'"; // PowerShell은 둥근 작은따옴표도 따옴표로 읽는다
+  return [
+    '$__c=' + lit,
+    '$__a=[scriptblock]::Create($__c).Ast',
+    '$__l=if($__a.EndBlock){@($__a.EndBlock.Statements)[-1]}',
+    '$__p=if($__l -is [System.Management.Automation.Language.PipelineAst]){$__l.PipelineElements[-1]}',
+    '$__n=if($__p -is [System.Management.Automation.Language.CommandAst]){$__p.GetCommandName()}',
+    "$__t=if($__n -and (Get-Command $__n -ErrorAction SilentlyContinue).CommandType -eq 'Application'){''}else{' | ForEach-Object { $__v=$_; $_ }'}",
+    "if($__l){$__c=$__c.Substring(0,$__l.Extent.StartOffset)+'. {'+$__l.Extent.Text+[char]10+'$__k=$? }'+$__t+$__c.Substring($__l.Extent.EndOffset)}",
+    '$__k=$true;$__v=$null',
+    '. ([scriptblock]::Create($__c))',
+    'exit [int]$(if($__l){-not $__k -or ($__v -is [bool] -and -not $__v)}else{-not $?})',
+  ].join(';');
+}
+
 // 셸과 명령 → { file, args, shell, verbatim }. bash를 못 찾으면 powershell로
 export function shellCommand(shell, cmd, { env = process.env, platform = process.platform, exists } = {}) {
   const win = platform === 'win32';
   if (shell === 'cmd' && win) return { file: env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', '"' + cmd + '"'], shell: 'cmd', verbatim: true };
-  if (shell === 'powershell' || (shell === 'cmd' && !win)) return win ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', cmd], shell: 'powershell' } : { file: 'pwsh', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', cmd], shell: 'powershell' };
+  if (shell === 'powershell' || (shell === 'cmd' && !win)) return win ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', powershellCheck(cmd)], shell: 'powershell' } : { file: 'pwsh', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', powershellCheck(cmd)], shell: 'powershell' };
   const bash = findBash(env, { exists, platform });
   if (bash) return { file: bash, args: ['-c', cmd], shell: 'bash' };
   return shellCommand('powershell', cmd, { env, platform, exists });

@@ -109,7 +109,7 @@ export const TEXTS = {
     'retired.why': 'Nothing was turned into a schedule. Schedules repeat every 10 minutes to 7 days. "When idle" has no replacement; for a condition use atrium schedule --when. This is shown once.',
     'retired.ok': 'Got it',
     // P433 조건 예약(--when): 풀기 오류·글 머리·끝 알림·atrium schedule 출력(부르는·받는 세션 언어)
-    'watch.noCmd': 'Give the check command after --when (e.g. --when "test -f out/done.txt"). The board runs it and sends the text once when it exits 0',
+    'watch.noCmd': 'Give the check command after --when (e.g. --when "test -f out/done.txt"). The board runs it and sends the text once when it exits 0 (in powershell, a last result of $false is not met)',
     'watch.cmdLong': ({ n, max }) => `The --when command is too long (${n} chars, max ${max}). Put it in a script file and run that`,
     'watch.shell': ({ s }) => `--shell must be bash, powershell or cmd: ${s}`,
     'watch.timeout': ({ v }) => `--timeout must be 1 second to 5 minutes (e.g. 30s, 2m): ${v}`,
@@ -227,7 +227,7 @@ export const TEXTS = {
     'retired.text': '글이 나올 때마다',
     'retired.why': '예약으로 저절로 바꾸지 않았습니다. 예약은 10분~7일마다 되풀이합니다. "쉴 때마다"를 대신하는 것은 없고, 조건은 atrium schedule --when으로 겁니다. 이 알림은 한 번만 뜹니다.',
     'retired.ok': '확인',
-    'watch.noCmd': '--when 뒤에 확인 명령을 준다(예: --when "test -f out/done.txt"). 판이 그 명령을 돌려 종료 코드 0이면 글을 한 번 보낸다',
+    'watch.noCmd': '--when 뒤에 확인 명령을 준다(예: --when "test -f out/done.txt"). 판이 그 명령을 돌려 종료 코드 0이면 글을 한 번 보낸다(powershell은 마지막 결과가 $false면 안 맞음)',
     'watch.cmdLong': ({ n, max }) => `--when 명령이 너무 길다(${n}자, ${max}자까지). 스크립트 파일에 쓰고 그것을 돌린다`,
     'watch.shell': ({ s }) => `--shell은 bash, powershell, cmd 가운데 하나다: ${s}`,
     'watch.timeout': ({ v }) => `--timeout은 1초~5분이다(예: 30s, 2m): ${v}`,
