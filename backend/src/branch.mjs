@@ -1184,6 +1184,7 @@ export class Branch {
   onDeliveryEnd(d) {
     const sid = this.firstOf.get(d.deliveryId);
     if (this.verbs) this.verbs.onDeliveryEnd(d); // P116: atrium prompt가 들어갔으면 받는 쪽의 지금 지시로(연결 기록)
+    try { this.units.stops.onDeliveryEnd(d); } catch {} // 미룬 대신 닫기: 이어지는 글이 턴 없이 끝났으면 다시 본다
     if (!sid) this.senderLost(d); // P215: 첫 요청은 아래 firstPromptEnd가 부모에게 알린다
     const r = this.firstPromptEnd(d);
     // P81: 헤드의 첫 요청이 들어갔거나 못 들어갔다고 판정됐다(P79 알림 뒤) → 판이 부모 관계를 뗀다

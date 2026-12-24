@@ -105,6 +105,7 @@ export class WorkUnits {
     this.prev = new Map(); // 세션 ID → 마지막으로 본 상태(턴 끝 판정)
     this.queued = new Set(b.store.queuedUnitSessions ? b.store.queuedUnitSessions() : []); // 판이 붙잡아 둔 일이 있는 세션
     this.pumping = new Set(); // P369: 붙잡아 둔 일을 넣는 중인 세션(같은 세션의 pump가 안에서 다시 불리지 않게)
+    this.closing = new Map(); // 판이 마지막 답으로 닫는 중인 세션 → { tryId, turnAt }(같은 턴 끝을 두 번 닫지 않게)
     this.onDispatch = null; // (unit, delivery, header) → 붙잡아 둔 일을 나중에 넣을 때(연결 기록)
     this.stops = new UnitStops(b, this, noticeBatchMs != null ? { batchMs: noticeBatchMs } : {}); // P181
     this.lanes = new LaneWork(b, this); b.laneWork = this.lanes; // P500: 레인 항목 ↔ 일 단위
@@ -400,6 +401,7 @@ export class WorkUnits {
         else selfLand = sl;
       }
     }
+    if (typeof o.beforeDone === 'function') o.beforeDone(); // 판의 대신 닫기: 위 착지 판정을 기다리는 동안 글이 왔으면 던진다
     return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId, late });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 제 워크트리, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃. temp: 기록·레인 근거로 함께 받는 임시 폴더(지시서와 원격 세션은 쓰지 않는다)
@@ -561,13 +563,42 @@ export class WorkUnits {
   // P296: 판이 마지막 답으로 닫기(런처 칸 reportFallback last_answer: 하네스가 atrium을 못 돌린다). 턴이 끝난 뒤 그 턴의 답(turnAt 뒤)을
   //   FALLBACK_ANSWER_MS까지 기다려 done ok로 닫는다(글 머리에 판이 닫았다는 표시). 그새 done이 왔거나 다시 일하면 닫지 않는다.
   //   닫기가 거절되면(착지하지 않은 브랜치 not_landed 등) 일을 열어 둔 채 멈춤을 적고 부모에게 알린다(fallbackRefused)
+  //   맡긴 세션의 이어지는 글이 대기열에 있거나 들어가는 중이면 닫지 않고 미룬다(unit-stops defer). 답과 착지 판정을 기다린 뒤에도 다시 본다
   async fallbackDone(s, tr, turnAt = 0) {
+    const sid = s.sessionId; const going = this.closing.get(sid);
+    if (going && going.tryId === tr.id && going.turnAt === turnAt) return null; // 같은 턴 끝을 이미 닫는 중
+    const run = { tryId: tr.id, turnAt };
+    this.closing.set(sid, run);
+    try { return await this.fallbackClose(s, tr, turnAt, run); } catch (e) { this.b.log('fallback done error', e.stack); return null; } finally { if (this.closing.get(sid) === run) this.closing.delete(sid); }
+  }
+  // 그 시도를 맡긴 세션이 덧붙인 글인가(일 머리 전달은 아니다). 판 알림과 예약 글(origin board)은 세지 않는다
+  isFollowup(tr, d) {
+    const u = this.store().getUnit(tr.unitId);
+    return !!u && !!d && d.origin === 'agent' && d.fromSession === u.from && d.deliveryId !== tr.deliveryId;
+  }
+  // 아직 끝나지 않은 이어지는 글 → 전달 | null. OmO가 받아 쥔 스티어링은 확인된 뒤라 대기열에 없어 held에서 찾는다
+  waitingFrom(tr) {
+    const q = this.b.queue;
+    if (!q || typeof q.list !== 'function') return null;
+    const x = q.list(tr.sessionId).find((d) => this.isFollowup(tr, d));
+    if (x) return x;
+    if (!q.held || typeof q.recordSeen !== 'function') return null;
+    for (const { d } of q.held.values()) {
+      if (d.sessionId !== tr.sessionId || !this.isFollowup(tr, d)) continue;
+      try { if (q.recordSeen(d.sessionId, d.wire ?? d.text, d.sentAt) === 'accepted') return d; } catch {}
+    }
+    return null;
+  }
+  async fallbackClose(s, tr, turnAt, run) {
     const b = this.b; const st = this.store(); const sid = s.sessionId;
     const t0 = Date.now();
     const fresh = () => !!(s.rt && s.rt.lastAnswer && (s.rt.lastAnswerAt || 0) >= (turnAt || t0) - 1000);
     while (!fresh() && Date.now() - t0 < (this.fallbackMs ?? FALLBACK_ANSWER_MS)) await new Promise((r) => setTimeout(r, 300));
     const cur = st.openTryOf(sid);
-    if (!cur || cur.id !== tr.id || !b.sessions.has(sid) || this.prev.get(sid) === 'working') return null;
+    const stale = () => this.closing.get(sid) !== run || !b.sessions.has(sid); // 그새 새 턴이 끝났거나(그 턴이 본다) 닫혔다
+    const busy = () => this.prev.get(sid) === 'working' || this.stops.settling(sid, tr);
+    if (!cur || cur.id !== tr.id || stale()) return null;
+    if (this.prev.get(sid) === 'working') { this.stops.defer(s, tr); return null; }
     // P383: 그 턴이 실패로 끝났으면(OmO provider_error 등: 기록의 오류·생명 주기 failed, 화면 상태 줄) ok로 닫지 않는다.
     //   Claude Code의 오류 턴과 같이 "done 없이 멈춤: 오류로 턴이 끝났다"(turn_error)로 부모에게 알리고 일은 열어 둔다(부모가 다시 시키거나 끈다)
     let fail = null;
@@ -575,17 +606,28 @@ export class WorkUnits {
     if (fail) {
       st.addEvent(sid, 'unit_done_fallback_skipped', { unitId: tr.unitId, tryId: tr.id, why: 'turn_failed', type: fail.type || null, via: fail.via || null });
       b.log(`unit ${tr.unitId}: last-answer close skipped, turn of ${this.nameOf(sid)} failed (${fail.type || 'error'})`);
+      this.stops.undefer(sid);
       this.recordStop(s, tr, 'turn_error');
       if (this.stops) this.stops.add(tr, st.getUnit(tr.unitId), 'turn_error', turnErrorDetail(fail));
       return null;
     }
+    const x = this.waitingFrom(tr);
+    if (x || busy()) { this.stops.defer(s, tr, x); return null; }
+    this.stops.undefer(sid);
     const answer = s.rt && s.rt.lastAnswer ? String(s.rt.lastAnswer) : '';
     const pl = this.langOfId((st.getUnit(tr.unitId) || {}).from); // P513: 맡긴 세션(보고를 읽는 쪽)의 언어
     const body = answer.trim() ? clip(answer, DONE_TEXT_MAX - 200) : tw(pl, 'noAnswer');
     const text = `${FALLBACK_MARKS[pl]} ${body}`;
-    st.addEvent(sid, 'unit_done_fallback', { unitId: tr.unitId, tryId: tr.id, chars: body.length, fresh: fresh() });
-    b.log(`unit ${tr.unitId} closed by board with last answer of ${this.nameOf(sid)}`);
-    try { return await this.doneVerb(s, { result: 'ok', text, fallback: true }); } catch (e) { b.log(`fallback done failed: ${e.message}`); this.fallbackRefused(s, tr, e, pl); return null; }
+    const beforeDone = () => {
+      if (stale() || busy() || this.waitingFrom(tr)) throw apiError('fallback_held', 'follow-up arrived');
+      st.addEvent(sid, 'unit_done_fallback', { unitId: tr.unitId, tryId: tr.id, chars: body.length, fresh: fresh() });
+      b.log(`unit ${tr.unitId} closed by board with last answer of ${this.nameOf(sid)}`);
+    };
+    try { return await this.doneVerb(s, { result: 'ok', text, fallback: true, beforeDone }); } catch (e) {
+      const w = this.waitingFrom(tr);
+      if (w || e.code === 'fallback_held') { if (!stale()) this.stops.defer(s, tr, w); return null; } // 거절이어도 이어지는 글이 있으면 멈춤이 아니다
+      b.log(`fallback done failed: ${e.message}`); this.fallbackRefused(s, tr, e, pl); return null;
+    }
   }
   // 대신 닫기의 거절(2026-12-24: 전에는 로그만 남겨 부모가 몰랐다). 같은 멈춤을 되풀이해 알리지 않는 것은 보통 멈춤과 같다(P281 quietWhy)
   fallbackRefused(s, tr, e, lang) {

@@ -29,7 +29,7 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/notices.mjs';
 import { treeIndex, cycleCheck } from './push-cycle.mjs';
 import { clip } from './text.mjs';
-import { unitTitle } from './work-units.mjs';
+import { unitTitle, FALLBACK_ANSWER_MS } from './work-units.mjs';
 import { deriveState, needKey } from './state.mjs'; // P381: 보내기 전에 같은 질문을 아직 기다리는지
 import { askDetailText } from './omo-record.mjs'; // P381: 멈춤 알림에 질문 본문·보기·추천·마감
 // P238: 띄운 지 곧바로 종료 코드 2로 끝난 에이전트는 띄우기 인자 오류일 수 있다(CLI 인자 분석기의 오류 종료 코드, Codex의 맞지 않는 인자 등).
@@ -89,6 +89,8 @@ export class UnitStops {
     this.turnAt = new Map(); this.lastCmd = new Map(); this.idleSent = new Map();
     // P441: 화면에서 읽은 막힘을 지켜보는 중(세션 → { tryId, at, timer }). holdMs를 주면(시험) 설정 대신 쓴다
     this.screenHolds = new Map(); this.holdMs = null;
+    // 맡긴 세션의 이어지는 글이 남아 판의 대신 닫기를 미룬 시도(세션 → { tryId, timer }). timer: 그 글이 턴 없이 끝났을 때 다시 볼 시계
+    this.deferred = new Map();
     this.batch = new NoticeBatcher({
       batchMs,
       canSend: (sid) => b.sessions.has(sid) && !(b.killing && b.killing.has(sid)),
@@ -180,12 +182,60 @@ export class UnitStops {
     return l.why === 'needs_human' ? HUMAN.has(state) : STOPPED.has(state);
   }
 
+  // ---------- 미룬 대신 닫기: 맡긴 세션의 글이 대기열에 있거나 들어가는 중이면 닫지 않고, 그 글의 턴 뒤에 다시 본다 ----------
+  // x: 기다리는 글(없으면 일하는 중이라 미룬 것)
+  defer(s, tr, x = null) {
+    const sid = s.sessionId;
+    const h = this.deferred.get(sid);
+    if (!h || h.tryId !== tr.id) {
+      this.undefer(sid); this.deferred.set(sid, { tryId: tr.id, timer: null });
+      if (x) { this.store().addEvent(sid, 'unit_done_fallback_wait', { unitId: tr.unitId, tryId: tr.id, deliveryId: x.deliveryId }); this.b.log(`unit ${tr.unitId}: last-answer close waits for ${x.deliveryId} to ${this.units.nameOf(sid)}`); }
+    }
+    if (x && x.status === 'confirmed') this.recheckIn(sid, this.settleMs()); // OmO가 쥔 스티어링은 풀려도 전달 이벤트가 없을 수 있어 시계로도 본다
+  }
+  undefer(sid) { const h = this.deferred.get(sid); if (h) { clearTimeout(h.timer); this.deferred.delete(sid); } }
+  // 글이 들어갔는데 그 턴이 아직 보이지 않는다(그새 닫으면 앞 턴의 답으로 닫힌다)
+  settling(sid, tr) { const h = this.deferred.get(sid); return !!(h && h.tryId === tr.id && h.timer); }
+  settleMs() { return this.units.fallbackMs ?? FALLBACK_ANSWER_MS; }
+  recheckIn(sid, ms) {
+    const h = this.deferred.get(sid);
+    if (!h || h.timer) return;
+    h.timer = setTimeout(() => { h.timer = null; try { this.recheck(sid, h); } catch (e) { this.b.log('unit deferred close error', e.stack); } }, ms);
+    if (h.timer.unref) h.timer.unref();
+  }
+  recheck(sid, h) {
+    const b = this.b; const s = b.sessions.get(sid); const tr = this.store().openTryOf(sid);
+    if (this.deferred.get(sid) !== h) return;
+    if (!s || s.kind === 'shell' || (b.killing && b.killing.has(sid)) || !tr || tr.id !== h.tryId) { this.undefer(sid); return; }
+    if (!this.innerNow(s)) this.onInnerQuiet(s); // 안에서 일하는 중이면 조용해질 때 sleep.mjs가 부른다
+  }
+  // 전달이 끝났다(Branch.onDeliveryEnd). 턴을 열지 않고 끝난 글(취소·만료·실패·슬래시 명령)은 상태가 바뀌지 않아 여기서만 다시 볼 수 있다
+  onDeliveryEnd(d) {
+    const sid = d.sessionId; const s = this.b.sessions.get(sid);
+    if (!s || !s.orch || s.orch.reportFallback !== 'last_answer' || !STOPPED.has(this.units.prev.get(sid))) return;
+    const st = this.store(); const tr = st.openTryOf(sid);
+    if (!tr) return;
+    const h = this.deferred.get(sid);
+    // turnAt이 없으면 판이 다시 떠 미룬 표시를 잊은 것이다. closing: 닫는 도중에 들어간 글
+    if (!(h && h.tryId === tr.id) && this.turnAt.has(sid) && !this.units.closing.has(sid)) return;
+    if (!this.units.isFollowup(tr, st.getDelivery(d.deliveryId))) return;
+    this.defer(s, tr);
+    // 닫히는 세션도 전달을 먼저 취소하므로 그 자리에서 보지 않는다. 들어간 글은 턴이 보일 시간을 준다
+    this.recheckIn(sid, d.status === 'cancelled' || d.status === 'failed' ? 0 : this.settleMs());
+  }
+  // P296: 안에서 일하는 중인가(자체 오케스트레이션 세션만)
+  innerNow(s) { const sl = this.b.sleeper; return s.orch && sl ? (sl.innerBusyNow ? sl.innerBusyNow(s) : sl.innerBusy ? sl.innerBusy(s) : false) : false; }
+
   // 그 세션의 상태가 바뀌었다(WorkUnits.onSession이 부른다). tr: 그 세션의 열린 시도(머리), prev → state
   onState(s, sum, prev, tr) {
     const state = sum.state;
     if (prev !== state) this.scheduleTree();
     if (!HUMAN.has(state) && this.screenHolds.has(s.sessionId)) this.clearHold(s.sessionId, 'screen_brief'); // P441: 막힘이 holdMs 전에 풀렸다
     if (state === 'working' && prev !== 'working' && !HUMAN.has(prev)) this.turnAt.set(s.sessionId, Date.now()); // P281: 턴 시작
+    if (this.deferred.has(s.sessionId) && prev !== state) { // 쉼으로 돌아오면 다시 본다(압축처럼 턴이 아닌 일도). 턴 끝이면 아래가 바로 본다
+      if (STOPPED.has(state)) this.recheckIn(s.sessionId, this.settleMs());
+      else { const h = this.deferred.get(s.sessionId); clearTimeout(h.timer); h.timer = null; }
+    }
     if (!tr || !tr.header || prev == null || prev === state) return null;
     const st = this.store();
     const d = tr.deliveryId ? st.getDelivery(tr.deliveryId) : null;
@@ -194,6 +244,7 @@ export class UnitStops {
     if (prev === 'working' && (state === 'ready' || state === 'error')) {
       const turnless = sum.work && sum.work.turnless && s.rt && s.rt.term && sum.work.endedAt === s.rt.term.at; // P173: 압축만 하고 끝남(턴이 아니다)
       if (turnless) return null;
+      this.undefer(s.sessionId); if (this.units.closing) this.units.closing.delete(s.sessionId); // 새 턴이 끝났다: 미룬 것과 앞 턴의 닫기는 이 턴이 대신한다
       if (state === 'error') why = 'turn_error';
       else if (st.openUnitsFromCount(s.sessionId) === 0) why = 'idle_no_done'; // 하위를 기다리며 쉬는 중간 워커는 나무 전체로 본다
     } else if (HUMAN.has(state) && !HUMAN.has(prev)) {
@@ -203,8 +254,7 @@ export class UnitStops {
     const unit = st.getUnit(tr.unitId);
     // P296: 자체 오케스트레이션 세션이 atrium을 못 돌리는 하네스(reportFallback last_answer)면 판이 턴 끝 마지막 답으로 그 일을 닫는다(멈춤 알림 대신)
     //   P298: 안에서 하위 에이전트가 도는 동안(Hermes delegate_task: 턴이 끝난 뒤에도 돌고 끝나면 하네스가 새 턴을 스스로 넣는다)은 닫지 않고 기다린다(onInnerQuiet가 닫는다)
-    const sl = this.b.sleeper; // P296: 안에서 일하는 중이면 멈춤이 아니다(끝나면 onInnerQuiet가 다시 본다)
-    const inner = why === 'idle_no_done' && s.orch && sl ? (sl.innerBusyNow ? sl.innerBusyNow(s) : sl.innerBusy ? sl.innerBusy(s) : false) : false;
+    const inner = why === 'idle_no_done' && this.innerNow(s); // P296: 안에서 일하는 중이면 멈춤이 아니다(끝나면 onInnerQuiet가 다시 본다)
     if (why === 'idle_no_done' && !inner && s.orch && s.orch.reportFallback === 'last_answer' && this.units.fallbackDone) { this.units.fallbackDone(s, tr, this.turnAt.get(s.sessionId) || 0); return null; }
     const quiet = why === 'idle_no_done' ? (inner ? 'inner_work' : this.quietWhy(s.sessionId, tr, unit)) : null; // P281
     if (why === 'needs_human' && screenOnlyAsk(sum.state, sum.ask)) { // P441: 화면에서만 읽은 막힘은 이어질 때만
@@ -255,6 +305,7 @@ export class UnitStops {
     this.scheduleTree();
     this.turnAt.delete(s.sessionId); this.lastCmd.delete(s.sessionId); if (tr) this.idleSent.delete(tr.id);
     this.clearHold(s.sessionId); // P441
+    this.undefer(s.sessionId);
     if (!tr || !tr.header || byParent || !unit) return null;
     return this.add(tr, unit, 'closed', reason ? closeWhy(reason, langFor(this.b, unit.from)) : null) ? unit.from : null;
   }
@@ -296,5 +347,5 @@ export class UnitStops {
       this.add(tr, unit, 'tree_quiet');
     }
   }
-  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; for (const sid of [...this.screenHolds.keys()]) this.clearHold(sid); }
+  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; for (const sid of [...this.screenHolds.keys()]) this.clearHold(sid); for (const sid of [...this.deferred.keys()]) this.undefer(sid); }
 }
