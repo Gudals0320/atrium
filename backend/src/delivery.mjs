@@ -147,7 +147,7 @@ export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_work
 export const HELD_WHYS = ['held_box', 'held_mismatch', 'pull_unseen', 'pull_error', 'user_typing']; // P417(창 lib/labels.js HELD_WHYS와 같다)
 // P434: 기록으로만 확인하는 OmO(recordOnly)에 넣은 글이 기록에 끝내 들어가지 않아 확인 못 함으로 끝난 까닭. 보낸 세션에 알린다(branch.mjs senderLost, 창 lib/labels.js)
 //   record_missing: OmO가 받았다는 기록(입력 번호)도 user 메시지도 없이 확인 기한(submitConfirmMs)이 지났다(실제 판 12-02: OmO 자체 턴 시작과 겹친 Enter의 글이 사라졌다)
-//   omo_held: OmO가 받아 쥐었지만 user 메시지로 내지 않았고, 쉼에서 한 번 꺼내기(P417)도 못 했거나 큰 상한(deliveryLongWaitMs)이 지났다
+//   omo_held: OmO가 받아 쥐었지만 user 메시지로 내지 않았고, 쉼에서 한 번 꺼내기(P417)도 못 했거나(뒤 일만 도는 동안은 꺼내지 않는다) 큰 상한(deliveryLongWaitMs)이 지났다
 export const RECORD_LOST = new Set(['record_missing', 'omo_held']);
 export function steerWhy({ view, look, aside = false, now = Date.now(), quietMs = 3000 } = {}) {
   const v = view || {};
@@ -1037,6 +1037,8 @@ export class DeliveryQueue extends EventEmitter {
   // P434: 기록으로만 확인하는 OmO에 넣은 글(sent)이 아직 user 메시지가 아니다. 다시 치지 않는다(OmO가 쥐고 있으면 두 번 들어간다).
   //   - OmO가 받아 쥐었다(acceptedAt, 입력 번호 오름): 일하는 동안은 기다린다(뒤 글도 판 대기열에서 기다린다). 쉼(ready·error)이 heldGraceMs 이어지면
   //     한 번 꺼낸다(P417 pullHeld: 빈 입력 칸에서 Alt+Q, 칸이 보낸 글과 꼭 같을 때만 Enter). 못 꺼내거나 꺼낸 뒤에도 없거나 큰 상한이 지나면 unconfirmed('omo_held')
+  //     omo-slash: 턴은 끝났고 뒤 일만 돌면(bgOnly) 쉼으로 센다. 하위 작업이 몇 시간 돌면 그동안 working이라 뒤 글이 모두 막혔다.
+  //     이때는 꺼내지 않고 끝낸다(하위 작업이 도는 동안 Alt+Q가 안전한지 재지 않았다)
   //   - 받았다는 기록이 없다: 입력 칸에 보낸 글이 그대로 남았으면 Enter만(다시 치기 아님, OmO는 일하는 중 Enter가 스티어링 대기열). 그 밖에는 확인 기한
   //     (submitConfirmMs) 뒤 unconfirmed('record_missing')로 끝내 대기열을 푼다. 늦게 기록에 들어가면 늦은 확인(late)이 된다
   _recordWait(d, sid, now) {
@@ -1045,11 +1047,12 @@ export class DeliveryQueue extends EventEmitter {
     if (d.acceptedAt) {
       if (now - (d.sentAt || now) > (this.cfg.deliveryLongWaitMs ?? 12 * 3600000)) { this._recordLost(d, 'omo_held', null); return; }
       if (d.pulling) return;
-      if (v.state !== 'ready' && v.state !== 'error') { d.idleAt = 0; return; } // 일하는 중·질문 중·잠듦: 기다린다
+      const bgIdle = v.state === 'working' && !!v.bgOnly;
+      if (v.state !== 'ready' && v.state !== 'error' && !bgIdle) { d.idleAt = 0; return; } // 일하는 중·질문 중·잠듦: 기다린다
       if (!d.idleAt) d.idleAt = now;
       if (d.pulledAt) { if (now - d.pulledAt >= this._heldMs()) this._recordLost(d, 'omo_held', 'pull_unseen'); return; }
       if (now - d.idleAt < this._heldMs()) return;
-      if (!this.pullHeld) { this._recordLost(d, 'omo_held', null); return; }
+      if (bgIdle || !this.pullHeld) { this._recordLost(d, 'omo_held', null); return; }
       if (v.lastUserInputAt && v.lastUserInputAt >= d.idleAt) { this._recordLost(d, 'omo_held', 'user_typing'); return; }
       d.pulling = true; // 전달마다 한 번
       Promise.resolve().then(() => this.pullHeld(d.sessionId, wireOf(d))).then((res) => {
@@ -1171,5 +1174,5 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('steer_blocked', { deliveryId: d.deliveryId, sessionId: d.sessionId, why, ...(look && look.box ? { box: look.box } : {}) });
     this._emit(d);
   }
-  _emit(d) { const text = d.textOut ? d.text : undefined; d.textOut = false; this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, cancellable: cancellable(d), ...(d.packOf ? { packOf: d.packOf } : {}), ...(text !== undefined ? { text } : {}), /* 감사 원격 R6: 취소 가능 여부. 감사 PC 2: 고친 글 */ createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
+  _emit(d) { const text = d.textOut ? d.text : undefined; d.textOut = false; this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, cancellable: cancellable(d), ...(d.packOf ? { packOf: d.packOf } : {}), ...(text !== undefined ? { text } : {}), /* 감사 원격 R6: 취소 가능 여부. 감사 PC 2: 고친 글 */ createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, origin: d.origin || 'board', /* 창의 대기열 알약이 사람이 보낸 글을 가린다(delivery.list와 같은 이름) */ ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
 }

@@ -22,6 +22,42 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const tsOf = (o) => { const t = Date.parse(o && o.timestamp); return Number.isFinite(t) ? t : null; };
 
+// omo-slash: OmO는 "/이름 인자"를 스킬 본문(<skill-instruction name="이름">…)으로 펼쳐 적고 인자는 맨 끝 <user-request>에 둔다(본문이 수만 자라 USER_TEXT_MAX로 자르면 인자가 없다).
+//   user 메시지 전문 → { names, args(빈칸은 하나로) } | null(스킬 글이 아니다). 스킬을 여럿 부르면 덩이가 이어지고 <user-request>는 끝에 하나다.
+//   본문에 <user-request>를 적어 둔 스킬이 있어 마지막 </skill-instruction> 뒤만 본다. 인자가 없으면 그 뒤가 비고(''), 모르는 꼴이면 args null(어느 명령과도 맞지 않는다)
+const SKILL_OPEN = '(?:The user explicitly invoked[^\\n]*\\s*)?<skill-instruction\\s+name="([^"]+)"';
+const SKILL_HEAD_RE = new RegExp('^' + SKILL_OPEN);
+const SKILL_NEXT_RE = new RegExp('</skill-instruction>\\s*' + SKILL_OPEN, 'g');
+const SKILL_CLOSE = '</skill-instruction>';
+const flat = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+export function omoSkillOf(text) {
+  const s = String(text || '').trim();
+  const head = SKILL_HEAD_RE.exec(s);
+  if (!head) return null;
+  const names = [head[1], ...[...s.matchAll(SKILL_NEXT_RE)].map((m) => m[1])];
+  const end = s.lastIndexOf(SKILL_CLOSE);
+  const tail = end < 0 ? null : s.slice(end + SKILL_CLOSE.length).trim();
+  const req = tail ? /^<user-request>([\s\S]*)<\/user-request>$/.exec(tail) : null;
+  return { names, args: tail === '' ? '' : req ? flat(req[1]) : null };
+}
+// 보낸 글 → { names, args } | null(명령이 아니다). OmO는 "/이름"과 "/skill:이름"을 같은 스킬로 받고, 맨 앞에 이어진 /skill:이름은 함께 부른 스킬이다.
+//   경로(/c/x)는 명령이 아니다. 인자가 여러 줄일 수 있어(--raw) delivery.mjs isSlashCommand(한 줄만)를 쓰지 않는다
+export function slashSkillOf(text) {
+  let s = String(text || '').trim();
+  const names = [];
+  for (;;) {
+    const m = (names.length ? /^\/skill:([A-Za-z][\w:.-]*)(?=\s|$)/ : /^\/(?:skill:)?([A-Za-z][\w:.-]*)(?=\s|$)/).exec(s);
+    if (!m) break;
+    names.push(m[1]); s = s.slice(m[0].length).trim();
+  }
+  return names.length ? { names, args: flat(s) } : null;
+}
+// 같은 명령인가: 이름과 인자가 모두 같다. OmO의 입력 hook이 인자 뒤에 붙이는 제 꼬리(<omo-…>, <ultrawork-…>)만 봐준다("/x foo"는 인자 "foo bar"와 다르다)
+function sameSkill(cmd, skill) {
+  if (skill.args == null || cmd.names.length !== skill.names.length || cmd.names.some((n, i) => n !== skill.names[i])) return false;
+  return skill.args.startsWith(cmd.args) && /^(?:$|<omo-|<ultrawork-)/.test(skill.args.slice(cmd.args.length).trim());
+}
+
 export function newOmoRecord(file = null) {
   return { file, pos: 0, size: 0, ok: null, header: false, sessionId: null, lines: 0, bad: 0, calls: {}, asks: {}, resolved: null, lifecycle: null, todo: null, goal: null, children: null, at: null, users: [], failure: null, okAt: null, inputRev: null, inputs: [] }; // P383: users(최근 user 메시지), failure(실패한 턴), okAt(마지막 성공 답). P417: inputRev·inputs(입력을 받은 시각들)
 }
@@ -61,7 +97,7 @@ export function foldOmoLine(st, o) {
     const m = o.message;
     const mat = (typeof m.timestamp === 'number' ? m.timestamp : null) || at;
     // P383: user 메시지(사람·판이 넣은 글, 스티어링 포함)는 최근 USERS_KEEP개만 남긴다(판의 제출 확인이 본다)
-    if (m.role === 'user') { const text = textOf(m.content); if (text) st.users = [...(st.users || []), { text: text.slice(0, USER_TEXT_MAX), at: mat }].slice(-USERS_KEEP); }
+    if (m.role === 'user') { const text = textOf(m.content); const skill = omoSkillOf(text); if (text) st.users = [...(st.users || []), { text: text.slice(0, USER_TEXT_MAX), at: mat, ...(skill ? { skill } : {}) }].slice(-USERS_KEEP); }
     // P383: assistant 끝 까닭. error면 그 턴이 실패했다(errorMessage), stop·length·toolUse면 성공한 답이다
     if (m.role === 'assistant' && m.stopReason) {
       if (m.stopReason === 'error') st.failure = { type: 'error', message: m.errorMessage ? clip(m.errorMessage, 300) : null, at: mat, via: 'message' };
@@ -220,12 +256,18 @@ export function askDetailText(ask, { max = 440, maxOptions = 6, lang = 'ko' } = 
 // P383: 판이 넣은 글이 기록에 user 메시지로 들어갔나. since(보낸 시각) - 2초 뒤에 적힌 것 가운데 같은 글이 있으면 true
 // P434: 보낸 글 전문이 들어가야 같은 글이다(빈칸은 하나로 본다, OmO가 뒤에 붙이는 꼬리는 괜찮다). 앞부분만 같은 글(잘려 들어간 글)은 아니다.
 //   기록 읽개가 user 메시지를 USER_TEXT_MAX자까지만 남기므로 그보다 긴 글은 남긴 길이만큼 견준다
+// omo-slash: 스킬로 펼쳐진 글은 본문을 견주지 않는다(본문에 적힌 다른 명령이나 짧은 글이 확인으로 읽힌다). 명령은 이름과 인자로, 보통 글은 인자 안에서만 찾는다
 export function promptInRecord(st, text, since = 0, match = null) {
   if (!st || st.ok === false || !Array.isArray(st.users)) return false;
-  const want = String(text || '').replace(/\s+/g, ' ').trim();
+  const want = flat(text);
   if (!want) return false;
-  const same = match || ((a, b) => { const x = String(b || '').replace(/\s+/g, ' ').trim(); return x.includes(want.slice(0, USER_TEXT_MAX - 200)); });
-  return st.users.some((u) => (u.at == null || u.at >= (since || 0) - 2000) && same(text, u.text));
+  const cmd = slashSkillOf(text);
+  const same = (u) => {
+    if (match) return match(text, u.text);
+    if (u.skill) return cmd ? sameSkill(cmd, u.skill) : (u.skill.args || '').includes(want);
+    return flat(u.text).includes(want.slice(0, USER_TEXT_MAX - 200));
+  };
+  return st.users.some((u) => (u.at == null || u.at >= (since || 0) - 2000) && same(u));
 }
 
 // P417: 판이 넣은 글을 OmO가 입력으로 받았나(user 메시지가 되기 전, 스티어링 대기열). since(보낸 시각) - 1초 뒤에 humanInputRevision이 올랐으면 true.
