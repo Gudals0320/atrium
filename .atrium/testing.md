@@ -21,7 +21,7 @@
 - **지휘 세션 검토의 끝:** 보고한 커밋이 브랜치 끝과 같고, 지시 밖 변경과 면제 없는 빠짐이 없고, 틀려진 정본을 같은 턴에 고쳤다. 면제는 지휘 세션이 하고 PLAN "확인 못 한 것"에 적는다.
 - **dev 빌드:** 사람이 시켰고, 검토를 기다리는 착지가 없고, 지금 코드가 위 시험을 통과했다. **정식 릴리즈:** 거기에 더해 "확인 못 한 것"이 비었거나 사람이 허락했다.
 - 묶음마다 남기는 것: 계획한 줄과 실제 줄, 전체 시험 횟수, 면제 없이 빠진 확인 수(늘 0), 착지 뒤 수습 커밋이 있었는지.
-- AGY 워커는 안쪽 서브에이전트가 도는 동안 판이 멈춤으로 알리지 않는지 확인하기 전까지 수정을 나누지 않고 직접 한다(검토만 서브에이전트).
+- AGY 워커도 수정을 서브에이전트로 나눈다. 서브에이전트를 기다리는 동안 판은 working으로 보고, 멈춤으로 알리지 않고, 온 글은 done 뒤에 넣는다(AGY 1.6.4, 서브에이전트 하나로 실측 `app/test/e2e/agy-wait-live.mjs`. 여럿은 보지 않았다).
 
 ## 개발용 판
 
@@ -112,7 +112,7 @@
 - 시스템 지표(CPU·커밋)는 빌드가 없을 때만 잰다. 프로세스별 CPU는 `Win32_PerfRawData_PerfProc_Process`.
 - 부하 흔들림 재현: 스스로 끝나는 빈 반복 node 여럿을 띄운 채 그 시험을 동시에 여러 번 돌려 실패율을 잰다. 시험은 고정 sleep 대신 조건을 되묻고, 시간 창은 가짜 시계로 본다.
 
-- `npm test`(`scripts/test-tmp.mjs`)는 코어 절반 동시(`ATRIUM_TEST_CONCURRENCY`로 바꿈), Windows에서 BelowNormal(`ATRIUM_TEST_PRIORITY=normal`로 끔)로 돈다. 24코어에서 동시 24·보통 우선순위는 평균 CPU 58%·p90 98%에 P257·P346이 시간 초과로 떨어졌고, 동시 12·BelowNormal은 2.40분, 평균 38%·p90 66%로 다 통과했다. 시험 임시 뿌리는 기본 `os.tmpdir()`이고, `ATRIUM_TEST_TMP`(판 설정 `testTmpDir`이면 판이 띄운 세션에 넣는다, git 트리 안이면 경고하고 기본으로)로 Defender 제외 폴더 같은 git 밖 자리를 고른다. 전체 시험·빌드는 `atrium heavy -- <명령>`으로 판의 PC 전체 차례(`heavySlots`, 기본 1, 지금 줄은 `atrium heavy --list`)를 받아 돌리고, backend·app 전체 시험은 동시에 돌리지 않는다. 시간·CPU를 재는 시험(`p7` J3, `loop-watch`)은 그래도 PC가 바쁘면 떨어질 수 있으니 따로 다시 돌려 본다 [`scripts/test-tmp.mjs`, `backend/src/heavy.mjs`, `backend/test/heavy.test.mjs`].
+- `npm test`(`scripts/test-tmp.mjs`)는 코어 절반 동시(`ATRIUM_TEST_CONCURRENCY`로 바꿈), Windows에서 BelowNormal(`ATRIUM_TEST_PRIORITY=normal`로 끔)로 돈다. 24코어에서 동시 24·보통 우선순위는 평균 CPU 58%·p90 98%에 P257·P346이 시간 초과로 떨어졌고, 동시 12·BelowNormal은 2.40분, 평균 38%·p90 66%로 다 통과했다. 시험 임시 뿌리는 기본 `os.tmpdir()`이고, `ATRIUM_TEST_TMP`(판 설정 `testTmpDir`이면 판이 띄운 세션에 넣는다, git 트리 안이면 경고하고 기본으로)로 Defender 제외 폴더 같은 git 밖 자리를 고른다. 전체 시험·빌드·창 시험·실제 확인은 `atrium heavy -- <명령>`으로 판의 PC 전체 차례(`heavySlots`, 기본 1, 지금 줄은 `atrium heavy --list`)를 받아 돌리고, backend·app 전체 시험은 동시에 돌리지 않는다. 시간·CPU를 재는 시험(`p7` J3, `loop-watch`)은 그래도 PC가 바쁘면 떨어질 수 있으니 따로 다시 돌려 본다 [`scripts/test-tmp.mjs`, `backend/src/heavy.mjs`, `backend/test/heavy.test.mjs`].
 
 ## 단위 시험
 
