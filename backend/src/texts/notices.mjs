@@ -107,6 +107,7 @@ export const TEXTS = {
     // ---------- P440 queue-notice ----------
     'queue.staleMark': 'Delayed message:',
     'queue.stale': ({ hm, mins, from }) => `Delayed message: @${from} sent this at ${hm} (${mins} min ago) and it waited in the board queue. Anything exchanged since then takes precedence.`,
+    'queue.pack': ({ n }) => `${n} messages had piled up for you, so they come together here. They may be from different senders. Handle every one of them, in order.`,
     'queue.fu.cancelled': 'cancelled', 'queue.fu.ttl': 'expired', 'queue.fu.failed': 'not delivered', 'queue.fu.replaced': 'changed',
     'queue.fu.delivery': ({ id }) => `delivery ${id}`,
     'queue.stall.headOne': 'A message you sent has been stuck for a while:',
@@ -215,6 +216,7 @@ export const TEXTS = {
     // ---------- P440 queue-notice ----------
     'queue.staleMark': '늦게 들어간 글:',
     'queue.stale': ({ hm, mins, from }) => `늦게 들어간 글: @${from}의 ${hm}(${mins}분 전) 글이고 판 대기열에서 기다렸다. 그 뒤 오간 글이 있으면 그것이 앞선다.`,
+    'queue.pack': ({ n }) => `밀려 있던 글 ${n}개를 한 번에 넣는다. 보낸 쪽이 서로 다를 수 있다. 하나도 빠뜨리지 말고 차례대로 처리한다.`,
     'queue.fu.cancelled': '취소됨', 'queue.fu.ttl': '만료', 'queue.fu.failed': '못 들어감', 'queue.fu.replaced': '바뀜',
     'queue.fu.delivery': ({ id }) => `전달 ${id}`,
     'queue.stall.headOne': '보낸 글이 오래 묶여 있다:',

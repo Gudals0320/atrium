@@ -146,7 +146,10 @@ export class AgentVerbs {
     if (!l) return;
     if (d.status !== 'confirmed' || !t) { b.linkEvent(l, 'prompt_result', null, { via: 'atrium', deliveryId: d.deliveryId, ok: false, status: d.status, reason: d.reason || null }, { quiet: true }); return; }
     const working = deriveState(t.rt).state === 'working'; // hook 없는 종류는 터미널 상태 working이 곧 제출 확인이다(그 상태 이벤트는 이미 지나갔다)
-    t.openPromptFrom = { linkId: l.linkId, at: Date.now(), text: p.text, submitted: true, working };
+    // 밀린 글 묶음(delivery.mjs _pack): 한 턴에 함께 들어간 글들의 연결을 모두 이 턴에 잇는다(보낸 쪽마다 target_done)
+    const was = d.packOf && t.openPromptFrom && t.openPromptFrom.pack === d.packOf ? t.openPromptFrom : null;
+    const also = was ? [...new Set([was.linkId, ...(was.also || [])])].filter((id) => id !== l.linkId) : [];
+    t.openPromptFrom = { linkId: l.linkId, at: Date.now(), text: p.text, submitted: true, working, ...(d.packOf ? { pack: d.packOf } : {}), ...(also.length ? { also } : {}) };
     b.linkEvent(l, 'target_submitted', null, { via: 'atrium', deliveryId: d.deliveryId, matches: true, ...(d.reason === 'late' ? { late: true } : {}) }, { quiet: true });
     if (working) b.linkEvent(l, 'target_working', null, { from: 'ready' }, { quiet: true });
   }

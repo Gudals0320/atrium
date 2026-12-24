@@ -2350,6 +2350,7 @@ export default {
     editingElsewhere: '다른 곳에서 수정 중',
     sentNow: '바로 보냄',
     sentNowTyped: '바로 보냄 · 지금 턴에 넣음',
+    packed: '밀린 글과 함께 넣음',
     failed: '처리하지 못했습니다: {error}',
   },
   // P171: 일시 연결(관계 없는 세션에 한 번 보낸 요청의 선)

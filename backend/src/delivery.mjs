@@ -2,7 +2,7 @@
 // 상태: queued(이유) → sending → sent → confirmed | unconfirmed. 그 밖에 failed(이유), cancelled.
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { toLF, promptMatches } from './text.mjs';
+import { toLF, promptMatches, packText } from './text.mjs';
 import { bashInputOf } from './transcript.mjs'; // P445
 import { riskyKind, dropRiskyWords } from './risky-words.mjs'; // P380: OmO 세션에 넣는 글에서 위험 낱말을 뺀다
 import { STALL_NOTICE_MS } from './queue-notice.mjs'; // omo-steer-late: 늦은 글 기준(15분 알림과 같은 값)
@@ -180,11 +180,21 @@ const order = (d) => d.seq ?? d.createdAt;
 // fix-delivery B11·B12: 판을 다시 켠 뒤에도 지켜야 하는 전달 표시(deliveries.flags). 메모리에만 두면 다시 뜬 판이
 //   --raw 슬래시 명령 앞에 모은 답을 붙이고(raw·frontDone), 앞글·늦은 글 머리를 두 번 붙이고(frontDone·staleDone), 지금 턴에만 넣을 답을 새 턴으로 보냈다(rideOnly).
 //   typeNow(바로 넣기)는 일부러 남기지 않는다(다시 뜨면 B1 그대로)
-export const FLAG_KEYS = ['raw', 'frontDone', 'staleDone', 'rideOnly'];
+export const FLAG_KEYS = ['raw', 'frontDone', 'staleDone', 'rideOnly', 'packed']; // packed: 묶어 넣는 중(다시 뜬 판이 같은 묶음으로 확인한다, _regroup)
 export function flagsOf(d) { const f = {}; for (const k of FLAG_KEYS) if (d && d[k]) f[k] = true; return Object.keys(f).length ? f : null; }
 
+// 밀린 글 묶어 넣기(2026-12-24 사용자): 받는 쪽이 풀렸을 때 판·에이전트 글이 둘 넘게 기다리면 맨 앞 글이 뒤의 글들을 한 글로 싣고 간다(턴 하나).
+//   실제 판 12-24: 한 관리자에게 done 보고가 10개까지 쌓여 하나마다 턴을 따로 돌았다(마지막 글은 10분 기다림).
+// - 차례를 건너뛰지 않는다: 묶을 수 없는 글을 만나면 거기서 끊는다. 묶지 않는 것은 사람 글, --raw, 명령(/·!), 스티어링, 고치는 중인 글,
+//   일 머리(일마다 턴과 보고가 따로다)와 보낸 쪽이 --wait로 기다리는 글(답이 섞인다)(pack.solo)
+// - 맨 앞 글(mates를 가진 전달)만 보내고 확인한다. 실린 글은 그 결과를 따른다: 들어감·확인 못 함은 함께(이유 packed), 거절·실패·취소면 다시 저마다 줄 선 글이 된다
+// - 기록의 글(text)은 저마다 그대로고, 실제로 넣은 글은 wire다(제출 확인·화면 확인·다시 보내기가 이것을 본다)
+export const PACK_MAX = 20;
+export const PACK_CHARS = 24000;
+export const wireOf = (d) => d.wire ?? d.text;
+
 // 감사 원격 R6: 사람이 취소할 수 있는 전달. 대기 중이거나, 막혀 물러난 뒤 다시 보내는 중(sending + 거부 이력)일 때만(P106). 이벤트·휴대폰 답이 함께 싣는다
-export const cancellable = (d) => !!d && (d.status === 'queued' || (d.status === 'sending' && !!d.refusals));
+export const cancellable = (d) => !!d && (d.status === 'queued' || (d.status === 'sending' && !!d.refusals && !d.carried)); // carried: 묶음에 실려 가는 중인 글은 맨 앞 글의 시도가 끝나야 안다
 export class DeliveryQueue extends EventEmitter {
   // view(sessionId, delivery) → { state, agentPresent, termConnected, lastUserInputAt, closed }
   // send(sessionId, text) → Promise. 터미널 오류는 code를 가진 Error로 던진다.
@@ -228,6 +238,14 @@ export class DeliveryQueue extends EventEmitter {
       { const fl = flagsOf(d); d.flagsSaved = fl ? JSON.stringify(fl) : ''; }
       this.items.set(d.deliveryId, d);
     }
+  }
+  // 묶기의 손 { solo(d) → 혼자 가야 하는 글인가, head(sessionId, n) → 묶음 머리 한 줄 }(queue-notice.mjs). 없으면 묶지 않는다
+  usePack(pack) { this.pack = pack; this._regroup(); }
+  // 다시 뜬 판: 묶어 보내고 확인을 기다리던 글들을 다시 한 묶음으로(한 세션에 한 묶음뿐이다). 넣은 글이 같아야 대화 기록과 맞는다
+  _regroup() {
+    const by = new Map();
+    for (const d of this.items.values()) if (d.packed && d.status === 'sent' && !d.mates && !d.carried) by.set(d.sessionId, [...(by.get(d.sessionId) || []), d]);
+    for (const l of by.values()) if (l.length > 1) { l.sort((a, b) => order(a) - order(b)); this._join(l[0], l.slice(1)); }
   }
   start() { this.timer = setInterval(() => runJob('timer delivery queue', () => this.pump()), 500); }
   stop() { clearInterval(this.timer); }
@@ -371,7 +389,7 @@ export class DeliveryQueue extends EventEmitter {
   onUserPromptSubmit(sessionId, prompt) {
     const d = this._head(sessionId);
     const open = !!d && (d.status === 'sending' || d.status === 'sent');
-    if (open && promptMatches(d.text, prompt)) { this._set(d, 'confirmed', d.typed ? 'typed' : null, { confirmedAt: Date.now() }); setImmediate(() => this.pump()); return d; }
+    if (open && promptMatches(wireOf(d), prompt)) { this._set(d, 'confirmed', d.typed ? 'typed' : null, { confirmedAt: Date.now() }); setImmediate(() => this.pump()); return d; }
     const late = this._lateMatch(sessionId, prompt);
     if (late) {
       const now = Date.now();
@@ -395,7 +413,7 @@ export class DeliveryQueue extends EventEmitter {
     const list = this.late.get(sessionId);
     if (!list) return null;
     const live = list.filter((x) => x.lateUntil > now && x.status === 'unconfirmed');
-    const hit = live.find((x) => promptMatches(x.text, prompt)) || null;
+    const hit = live.find((x) => promptMatches(wireOf(x), prompt)) || null;
     const rest = hit ? live.filter((x) => x !== hit) : live;
     if (rest.length) this.late.set(sessionId, rest); else this.late.delete(sessionId);
     return hit;
@@ -432,7 +450,7 @@ export class DeliveryQueue extends EventEmitter {
     if (d.screenChecking) return;
     d.screenChecking = true; d.screenAt = Date.now();
     try {
-      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      const look = await this.inspect(d.sessionId, wireOf(d)).catch(() => null);
       if (d.status !== 'sent' || !this.items.has(d.deliveryId)) return;
       const box = look ? look.box : 'unknown';
       if ((box === 'empty' || box === 'other') && look.seen) {
@@ -451,7 +469,7 @@ export class DeliveryQueue extends EventEmitter {
     if (!d || d.status !== 'sent') return;
     // P445: "!" 셸 명령은 기록에 <bash-input>명령</bash-input>으로 남는다(백엔드가 꺼진 동안 들어갔으면 이것으로 맞춘다. 다시 보내지 않는다)
     const bang = isBangCommand(d.text) ? bangBody(d.text) : null;
-    if (submittedPrompts.some((p) => promptMatches(d.text, p) || (bang != null && bashInputOf(p) === bang))) this._set(d, 'confirmed', 'transcript', { confirmedAt: Date.now() });
+    if (submittedPrompts.some((p) => promptMatches(wireOf(d), p) || (bang != null && bashInputOf(p) === bang))) this._set(d, 'confirmed', 'transcript', { confirmedAt: Date.now() });
   }
 
   _head(sessionId) {
@@ -596,7 +614,7 @@ export class DeliveryQueue extends EventEmitter {
         // P383: OmO에 넣은 글은 세션 기록의 user 메시지(넣은 뒤 생긴 것)로 확인한다. 일하는 중에 넣은 스티어링은 working 신호가 새로 오지 않는다
         if (this.recordSeen && now - (d.recordAt || 0) >= (this.cfg.recordCheckMs ?? 1000)) {
           d.recordAt = now;
-          let seen = false; try { seen = this.recordSeen(sid, d.text, d.sentAt); } catch { seen = false; }
+          let seen = false; try { seen = this.recordSeen(sid, wireOf(d), d.sentAt); } catch { seen = false; }
           // P417: 'accepted' = OmO가 그 입력을 받았다(일하는 중이면 OmO 스티어링 대기열. user 메시지는 지금 도는 도구 호출이 끝난 뒤 생긴다).
           //   일하는 중에 넣은 글(typed)만 그것으로 확인한다: 받은 글을 확인 못 함으로 붙잡아 두면 그 세션의 뒤 글(다음 스티어링)이 그 도구 호출이 끝날 때까지 막힌다
           if (seen === 'accepted' && !d.typed) { if (!d.acceptedAt && this._isRecordOnly(d)) { d.acceptedAt = now; this.emit('record_held', { deliveryId: d.deliveryId, sessionId: sid, afterMs: now - d.sentAt }); } seen = false; } // P434: OmO가 받아 쥐었다(아직 user 메시지가 아니다)
@@ -690,23 +708,9 @@ export class DeliveryQueue extends EventEmitter {
       try { pre = this.attachFront(d); } catch { pre = null; }
       if (pre) { const t = d.typeNow ? typedText(`${pre}\n\n${d.text}`) : toLF(`${pre}\n\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); }
     }
-    // P440: 판 대기열에서 오래(cfg.staleHeaderMs) 기다린 에이전트 글은 "N분 전에 보낸 글" 한 줄을 앞에(처음 보낼 때 한 번, --raw 제외)
-    if (this.staleFront && !d.staleDone && !d.raw && d.origin === 'agent') {
-      d.staleDone = true;
-      const waited = Date.now() - (d.textAt || d.createdAt);
-      if (waited >= (this.cfg.staleHeaderMs ?? STALE_HEADER_MS)) {
-        let pre = null;
-        try { pre = this.staleFront(d, waited); } catch { pre = null; }
-        if (pre) { const t = d.typeNow ? typedText(`${pre}\n${d.text}`) : toLF(`${pre}\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); this.emit('stale_front', { deliveryId: d.deliveryId, sessionId: d.sessionId, waitedMs: waited }); }
-      }
-    }
+    this._dress(d);
+    if (!typed) this._pack(d);
     this._saveFlags(d); // fix-delivery B11: 앞글·늦은 글 머리를 붙였다(다시 뜬 판이 또 붙이지 않게)
-    // P380: OmO(omo) 세션에 판·에이전트가 넣는 글은 위험 낱말을 뺀다(risky-words.mjs). 사람이 친 글(origin human)은 그대로. 바꾼 글을 기록에도 남긴다(화면 확인이 그 글을 본다)
-    if (!d.riskyDone) {
-      d.riskyDone = true;
-      const v = d.origin !== 'human' && this.view ? this.view(d.sessionId, d) : null;
-      if (v && riskyKind(v.kind)) { const t = dropRiskyWords(d.text); if (t !== d.text) { d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); } }
-    }
     d.workingSeen = false; // 앞 시도(실패) 중의 working 신호를 이 시도의 확인으로 쓰지 않는다(이슈 #1-3)
     d.recordOnly = undefined; this._isRecordOnly(d); // P434: 보낼 때 정한다(그 세션 기록을 읽을 수 있는가)
     d.typed = typed; // P90: Claude Code 대기 메시지로 넣었다(전달 기록의 이유 'typed')
@@ -717,12 +721,14 @@ export class DeliveryQueue extends EventEmitter {
     else this._set(d, 'sending', typed ? 'typed' : null, { attempt: true });
     let done;
     d.inflight = new Promise((r) => { done = r; });
+    if (d.mates) for (const x of d.mates) x.inflight = d.inflight; // 취소·수정은 이 시도가 끝나기를 기다린다
+    let went = false;
     try {
       if (!typed && this.dialogOpen && (await this._dialogHold(d))) return; // P442: 고르기·설정 창이 떠 있다(대기열로 돌아갔다)
       if (this.drafts && aside && !(await this._aside(d))) return; // P128: 쓰다 만 글을 비키지 못했거나 그새 사람이 쳤다(대기열로 돌아갔다)
       if (!typed && !d.slashKnown) this._markSlash(d); // P442. P445: "!" 셸 명령도
       d.pasteAt = Date.now(); // P445: 이 시도를 넣기 시작한 때. 기록의 <bash-input> 줄은 send가 끝나기 전에 쓰일 수 있다(실측 약 80ms 앞)
-      await this.send(d.sessionId, d.text);
+      await this.send(d.sessionId, wireOf(d)); went = true;
       if (d.status === 'sending') { this._clearRefusal(d); this._set(d, 'sent', typed ? 'typed' : null, { sentAt: Date.now() }); }
       else if (d.status === 'cancelled') this.emit('late', { deliveryId: d.deliveryId, sessionId: d.sessionId }); // P106: 취소한 뒤에 이 시도가 들어갔다(cancelWaitMs보다 오래 걸린 시도)
       if (d.workingSeen && d.status === 'sent' && !this._isRecordOnly(d)) { if (this._screenConfirms(d)) this._checkScreen(d); else this._set(d, 'confirmed', 'term working', { confirmedAt: Date.now() }); } // P434: 기록으로만 확인하는 OmO는 working으로 확인하지 않는다
@@ -733,10 +739,88 @@ export class DeliveryQueue extends EventEmitter {
       if (why && d.held) await this._putBack(d); // P128: 받지 않았으면 비켜 둔 글부터 되돌린다(물러나 있는 동안 사람이 볼 수 있게)
       if (why) this._refused(d, why, e.code, quiet);
       else this._set(d, 'failed', `${e.code || 'error'}: ${e.detail || e.message}`);
-    } finally { d.inflight = null; done(); }
+    } finally {
+      d.inflight = null;
+      if (d.mates) for (const x of d.mates) x.inflight = null;
+      if (d.mates && d.status === 'cancelled') { if (went) for (const x of d.mates.splice(0)) { x.carried = false; x.inflight = null; if (!FINAL.has(x.status)) this._set(x, 'confirmed', 'packed', { confirmedAt: Date.now() }); } else this._unpack(d); } // 맨 앞 글만 거뒀다: 이미 들어갔으면 실린 글도 들어갔고, 아니면 줄로 돌아간다
+      done();
+    }
+  }
+  // 넣기 직전 글마다 한 번: 늦은 글 머리(P440), OmO 위험 낱말(P380). 묶음에 실리는 글도 저마다 거친다
+  _dress(d) {
+    // P440: 판 대기열에서 오래(cfg.staleHeaderMs) 기다린 에이전트 글은 "N분 전에 보낸 글" 한 줄을 앞에(처음 보낼 때 한 번, --raw 제외)
+    if (this.staleFront && !d.staleDone && !d.raw && d.origin === 'agent') {
+      d.staleDone = true;
+      const waited = Date.now() - (d.textAt || d.createdAt);
+      if (waited >= (this.cfg.staleHeaderMs ?? STALE_HEADER_MS)) {
+        let pre = null;
+        try { pre = this.staleFront(d, waited); } catch { pre = null; }
+        if (pre) { const t = d.typeNow ? typedText(`${pre}\n${d.text}`) : toLF(`${pre}\n${d.text}`); d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); this.emit('stale_front', { deliveryId: d.deliveryId, sessionId: d.sessionId, waitedMs: waited }); }
+      }
+    }
+    // P380: OmO(omo) 세션에 판·에이전트가 넣는 글은 위험 낱말을 뺀다(risky-words.mjs). 사람이 친 글(origin human)은 그대로. 바꾼 글을 기록에도 남긴다(화면 확인이 그 글을 본다)
+    if (!d.riskyDone) {
+      d.riskyDone = true;
+      const v = d.origin !== 'human' && this.view ? this.view(d.sessionId, d) : null;
+      if (v && riskyKind(v.kind)) { const t = dropRiskyWords(d.text); if (t !== d.text) { d.text = t; if (this.store.updateDeliveryText) this.store.updateDeliveryText(d.deliveryId, t); } }
+    }
+  }
+  // ---------- 밀린 글 묶어 넣기 ----------
+  _packable(d) {
+    if (d.status !== 'queued' || (d.origin !== 'board' && d.origin !== 'agent') || d.editing || d.raw || d.typeNow || d.rideOnly || isSlashCommand(d.text) || isBangCommand(d.text)) return false;
+    try { return !this.pack.solo(d); } catch { return false; }
+  }
+  // 보내기 직전: 바로 뒤에 이어 기다리는 글들을 싣는다(상한 cfg.packMax개·cfg.packChars자. 맨 앞 글이 혼자 넘으면 혼자 간다)
+  _pack(d) {
+    if (!this.pack || !this._packable(d)) return;
+    const max = this.cfg.packMax ?? PACK_MAX, room = this.cfg.packChars ?? PACK_CHARS;
+    const mates = []; let chars = d.text.length;
+    for (const x of this._ofSession(d.sessionId)) {
+      if (x === d) continue;
+      if (mates.length + 1 >= max || chars + x.text.length > room || !this._packable(x)) break;
+      mates.push(x); chars += x.text.length;
+    }
+    if (!mates.length) return;
+    for (const x of mates) this._dress(x);
+    this._join(d, mates);
+    for (const x of mates) { x.status = 'sending'; x.updatedAt = Date.now(); this.store.updateDelivery(x.deliveryId, { status: 'sending', reason: x.reason }); this._saveFlags(x); } // 보내는 중에 판이 꺼지면 들어갔는지 모른다(맨 앞 글과 같게)
+  }
+  _join(d, mates) {
+    d.mates = mates; d.packed = true; d.packOf = d.deliveryId;
+    for (const x of mates) { x.packed = true; x.carried = true; x.packOf = d.deliveryId; }
+    const all = [d, ...mates];
+    d.wire = packText(this.pack.head(d.sessionId, all.length), all.map((x) => x.text));
+  }
+  // 묶음이 들어가지 않았다: 실린 글은 저마다 기다리는 글로 돌아간다(차례 그대로). 다음에 보낼 때 다시 묶는다
+  _unpack(d) {
+    const mates = d.mates;
+    if (!mates) return;
+    d.mates = null; d.wire = null; d.packed = false; d.packOf = null; this._saveFlags(d);
+    for (const x of mates) {
+      x.carried = false; x.packed = false; x.packOf = null; x.inflight = null; this._saveFlags(x);
+      if (FINAL.has(x.status)) continue;
+      if (x.status === 'sent') { x.sentAt = null; this._set(x, 'queued', null); continue; }
+      x.status = 'queued'; x.updatedAt = Date.now(); this.store.updateDelivery(x.deliveryId, { status: 'queued', reason: x.reason }); // 창은 'sending'을 본 적이 없다(이벤트 없이)
+    }
+  }
+  // 맨 앞 글의 상태를 실린 글에(_set이 부른다)
+  _setMates(d, status, reason, extra) {
+    if (status === 'sending') return;
+    if (status === 'cancelled' && d.inflight) return; // 보내는 중: 그 시도가 끝나면 _deliver가 정한다
+    if (status === 'queued' || status === 'failed' || status === 'cancelled') { this._unpack(d); return; }
+    if (status !== 'unconfirmed' && !d.packNoted) { d.packNoted = true; this.emit('packed', { deliveryId: d.deliveryId, sessionId: d.sessionId, n: d.mates.length + 1, with: d.mates.map((x) => x.deliveryId), chars: d.wire.length, waitedMs: Date.now() - Math.min(d.createdAt, ...d.mates.map((x) => x.createdAt)) }); }
+    const late = status === 'confirmed' && reason === 'late';
+    for (const x of d.mates) {
+      if (FINAL.has(x.status) && !(late && x.status === 'unconfirmed')) continue; // 그새 따로 끝난 글
+      const from = x.unconfirmedAt;
+      this._set(x, status, status === 'unconfirmed' || late ? reason : 'packed', { ...extra });
+      if (status === 'unconfirmed') { const l = (this.late.get(x.sessionId) || []).filter((y) => y !== x); if (l.length) this.late.set(x.sessionId, l); else this.late.delete(x.sessionId); } // 늦은 확인은 맨 앞 글이 받는다
+      if (late) this.emit('late_confirm', { deliveryId: x.deliveryId, sessionId: x.sessionId, afterMs: Date.now() - (from || Date.now()), why: x.unconfirmedWhy || null });
+    }
   }
   // P106: 터미널이 받지 않았다. 대기열로 되돌리고 retryDelay만큼 물러난다. 같은 까닭이 이어지면 이벤트 없이 저장만 한다
   _refused(d, why, code, quiet) {
+    this._unpack(d);
     const now = Date.now();
     d.refusals = (d.refusals || 0) + 1;
     if (!d.refusedSince) d.refusedSince = now;
@@ -858,7 +942,7 @@ export class DeliveryQueue extends EventEmitter {
     d.recovering = true;
     let action = 'none', box = null, peek = null, noise = null;
     try {
-      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      const look = await this.inspect(d.sessionId, wireOf(d)).catch(() => null);
       if (d.status !== 'sent') return; // 그사이 확인됐다
       box = look ? look.box : 'unknown';
       peek = look && look.peek != null ? look.peek : null;
@@ -879,7 +963,7 @@ export class DeliveryQueue extends EventEmitter {
       // P126: 입력 칸 앞에 마우스 보고 글(noise)이 붙어 있어도 나머지가 보낸 글이면 Enter를 누른다. 그 글은 판의 휠이 남긴 것이라 보낸 글과 함께 제출된다
       //   (사람의 글이 아니고, 지우려면 하네스마다 다른 커서 키가 필요해 사람의 글까지 지울 수 있다. 지시가 제출되지 않는 것보다 낫다)
       if (box === 'ours' && this.pressEnter) { await this.pressEnter(d.sessionId); action = 'enter'; }
-      else if (box === 'empty' && canResend) { d.resent = true; await this.send(d.sessionId, d.text); action = 'resend'; }
+      else if (box === 'empty' && canResend) { d.resent = true; await this.send(d.sessionId, wireOf(d)); action = 'resend'; }
       else if (box === 'other') {
         // P126: 입력 칸에 보낸 글이 아닌 글이 끝까지 남았다(사람이 쓰던 글, 하네스가 보낸 글 앞에 붙인 글 등). 판은 지우지 않는다(사람의 글일 수 있다).
         //   조용히 확인 기한을 기다리지 않고 곧바로 "제출 안 됨"으로 끝내 보낸 쪽(atrium prompt, 판 칩)에 까닭을 보인다
@@ -908,7 +992,7 @@ export class DeliveryQueue extends EventEmitter {
   _recordTick(now) {
     if (now - (this._recordTickAt || 0) < (this.cfg.recordCheckMs ?? 1000)) return;
     this._recordTickAt = now;
-    const seenOf = (x) => { try { return this.recordSeen(x.sessionId, x.text, x.sentAt); } catch { return false; } };
+    const seenOf = (x) => { try { return this.recordSeen(x.sessionId, wireOf(x), x.sentAt); } catch { return false; } };
     for (const [id, h] of this.held) {
       const d = h.d;
       const r = seenOf(d);
@@ -968,7 +1052,7 @@ export class DeliveryQueue extends EventEmitter {
       if (!this.pullHeld) { this._recordLost(d, 'omo_held', null); return; }
       if (v.lastUserInputAt && v.lastUserInputAt >= d.idleAt) { this._recordLost(d, 'omo_held', 'user_typing'); return; }
       d.pulling = true; // 전달마다 한 번
-      Promise.resolve().then(() => this.pullHeld(d.sessionId, d.text)).then((res) => {
+      Promise.resolve().then(() => this.pullHeld(d.sessionId, wireOf(d))).then((res) => {
         d.pulling = false;
         if (d.status !== 'sent') return;
         if (res && res.sent) { d.pulledAt = Date.now(); this.emit('steer_pull', { deliveryId: d.deliveryId, sessionId: d.sessionId, result: 'sent' }); }
@@ -985,7 +1069,7 @@ export class DeliveryQueue extends EventEmitter {
     d.recovering = true;
     let action = 'none', box = null;
     try {
-      const look = await this.inspect(d.sessionId, d.text).catch(() => null);
+      const look = await this.inspect(d.sessionId, wireOf(d)).catch(() => null);
       if (d.status !== 'sent') return;
       box = look ? look.box : 'unknown';
       const v = this.view(d.sessionId, d) || {};
@@ -1009,6 +1093,7 @@ export class DeliveryQueue extends EventEmitter {
   }
 
   _set(d, status, reason, extra = {}) {
+    if (d.mates) this._setMates(d, status, reason, extra); // 묶어 넣은 글
     if (status === 'confirmed' && d.held) reason = 'draft_moved';
     else if (d.sentNow && (status === 'sent' || status === 'confirmed') && (reason == null || reason === 'typed' || reason === 'term working' || reason === 'screen' || reason === 'transcript' || reason === 'record')) reason = d.typed ? 'now_typed' : 'now'; // P172: 바로 보낸 글(전달 기록의 "바로 보냄") // P128: 쓰다 만 글을 잠시 비키고 보냈다(되돌린 뒤 draft_restored 등으로 바꾼다)
     d.status = status; d.reason = reason ?? null;
@@ -1058,6 +1143,7 @@ export class DeliveryQueue extends EventEmitter {
   }
   _backToQueue(d, reason) {
     if (d.status !== 'sending') return;
+    this._unpack(d);
     if (d.reason === reason) { d.status = 'queued'; d.updatedAt = Date.now(); this.store.updateDelivery(d.deliveryId, { status: 'queued', reason }); return; }
     this._set(d, 'queued', reason);
   }
@@ -1085,5 +1171,5 @@ export class DeliveryQueue extends EventEmitter {
     this.emit('steer_blocked', { deliveryId: d.deliveryId, sessionId: d.sessionId, why, ...(look && look.box ? { box: look.box } : {}) });
     this._emit(d);
   }
-  _emit(d) { const text = d.textOut ? d.text : undefined; d.textOut = false; this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, cancellable: cancellable(d), ...(text !== undefined ? { text } : {}), /* 감사 원격 R6: 취소 가능 여부. 감사 PC 2: 고친 글 */ createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
+  _emit(d) { const text = d.textOut ? d.text : undefined; d.textOut = false; this.emit('delivery', { deliveryId: d.deliveryId, sessionId: d.sessionId, status: d.status, reason: d.reason, cancellable: cancellable(d), ...(d.packOf ? { packOf: d.packOf } : {}), ...(text !== undefined ? { text } : {}), /* 감사 원격 R6: 취소 가능 여부. 감사 PC 2: 고친 글 */ createdAt: d.createdAt, sentAt: d.sentAt || null, confirmedAt: d.confirmedAt || null, attempts: d.attempts || 0, chars: d.text.length, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, ...(d.typed ? { typed: true } : {}), ...(d.reason === 'draft' && d.draftWhy ? { draftWhy: d.draftWhy } : {}) }); } // P427: draftWhy(쓰던 글 때문에 기다리는 까닭, inexact = 판이 그 글을 정확히 몰라 비키지 않음) // P417: typed(일하는 중 지금 턴에 넣음, 창이 OmO 스티어링 글을 고른다)
 }

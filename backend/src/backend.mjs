@@ -2970,30 +2970,31 @@ export class Backend {
   onLinkTargetState(s, from, sum) {
     const op = s.openPromptFrom;
     if (!op || Date.now() - op.at > OPEN_PROMPT_MS) return;
-    const l = this.store.getLink(op.linkId);
-    if (!l || l.removedAt) return;
+    const ls = [op.linkId, ...(op.also || [])].map((id) => this.store.getLink(id)).filter((x) => x && !x.removedAt); // also: 한 턴에 함께 들어간 밀린 글들의 연결
+    if (!ls.length) return;
+    const each = (kind, text, data) => { for (const l of ls) this.linkEvent(l, kind, text, data, { quiet: true }); };
     const to = sum.state;
-    if (to === 'working' && !op.working) { op.working = true; this.linkEvent(l, 'target_working', null, { from }, { quiet: true }); }
-    else if (to === 'waiting' || to === 'trust_wait') this.linkEvent(l, 'target_waiting', sum.ask ? clip(sum.ask.summary || sum.ask.kind, 200) : null, null, { quiet: true });
+    if (to === 'working' && !op.working) { op.working = true; each('target_working', null, { from }); }
+    else if (to === 'waiting' || to === 'trust_wait') each('target_waiting', sum.ask ? clip(sum.ask.summary || sum.ask.kind, 200) : null, null);
     else if ((to === 'ready' || to === 'error') && op.working && from === 'working' && sum.work && sum.work.turnless && sum.work.endedAt === s.rt.term.at) op.working = false; // P173: 압축만 하고 끝났다. 턴 끝이 아니다
     else if ((to === 'ready' || to === 'error') && op.working) {
       // P116: hook이 없는 세션은 턴이 끝난 뒤 판이 화면에서 답을 고른다(readScreenAnswer). 그 답이 아직이면 오면 남긴다(5초까지)
       const turn = s.rt.turn || {};
       if (!this.hooked(s) && turn.endedAt && (s.rt.lastAnswerAt || 0) < turn.endedAt) {
         if (op.doneTimer) return;
-        const done = () => { if (s.openPromptFrom !== op) return; clearTimeout(op.doneTimer); this.bus.off('screenAnswer', onAnswer); this.linkTargetDone(s, l, to); };
+        const done = () => { if (s.openPromptFrom !== op) return; clearTimeout(op.doneTimer); this.bus.off('screenAnswer', onAnswer); this.linkTargetDone(s, ls, to); };
         const onAnswer = (x) => { if (x === s) done(); };
         this.bus.on('screenAnswer', onAnswer);
         op.doneTimer = setTimeout(() => { this.bus.off('screenAnswer', onAnswer); done(); }, 5000);
         if (op.doneTimer.unref) op.doneTimer.unref();
         return;
       }
-      this.linkTargetDone(s, l, to);
-    } else if (to === 'exited') { s.openPromptFrom = null; this.linkEvent(l, 'target_exited', null, { exit: sum.exit }, { quiet: true }); }
+      this.linkTargetDone(s, ls, to);
+    } else if (to === 'exited') { s.openPromptFrom = null; each('target_exited', null, { exit: sum.exit }); }
   }
-  linkTargetDone(s, l, to) {
+  linkTargetDone(s, ls, to) {
     s.openPromptFrom = null;
-    this.linkEvent(l, 'target_done', s.rt.lastAnswer ? clip(s.rt.lastAnswer, 2000) : null, { state: to, answerSource: s.rt.answerSource || null }, { quiet: true });
+    for (const l of [].concat(ls)) this.linkEvent(l, 'target_done', s.rt.lastAnswer ? clip(s.rt.lastAnswer, 2000) : null, { state: to, answerSource: s.rt.answerSource || null }, { quiet: true });
   }
   // 받는 쪽이 판의 hook이 붙은 Claude Code면 지시가 제출된 것을 hook으로 확인한다
   onLinkTargetPrompt(s, prompt) {

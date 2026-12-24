@@ -2348,6 +2348,7 @@ export default {
     editingElsewhere: 'Being edited elsewhere',
     sentNow: 'sent now',
     sentNowTyped: 'sent now · into the current turn',
+    packed: 'sent together with other waiting messages',
     failed: 'Could not do that: {error}',
   },
   // P171: temporary links (the line of a one-off request to an unrelated session)

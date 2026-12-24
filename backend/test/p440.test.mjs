@@ -165,7 +165,7 @@ test('P440 --replace: 글만 바꾸고 차례는 그대로, 들어간 글은 alr
     assert.equal(await codeOf(v.prompt(lead, { name: 'w', text: '', replace: a.deliveryId, steer: true })), 'cannot_steer', '일하는 중 입력을 받지 않는 세션: 대기열 그대로');
     assert.equal(k.store.getDelivery(a.deliveryId).status, 'queued');
     applyTermStatus(w.rt, 'idle'); k.b.queue.poke(w.sessionId);
-    await until(() => k.sent.some((x) => x.text === '첫 글 새 판'), 3000);
+    await until(() => k.sent.some((x) => x.text.includes('첫 글 새 판') && x.text.includes('둘째 글')), 3000); // 밀린 두 글은 한 번에 들어간다(queue-pack)
     assert.ok(!k.sent.some((x) => x.text.includes('옛 판')), '옛 글은 들어가지 않는다');
     assert.equal(await codeOf(v.prompt(lead, { name: 'w', text: 'y', replace: a.deliveryId })), 'already_sent');
   } finally { await k.stop(); }

@@ -30,12 +30,23 @@ export const dropBoardHead = (s) => String(s ?? '').replace(BOARD_HEAD_AT, '');
 export function startsAsBoardNotice(s) { return typeof s === 'string' && BOARD_NOTICE.test(unwrapPasted(s)); }
 // P164 뒤: 뒤 일(뒤 셸·뒤 하위 에이전트)이 끝나면 Claude Code가 `<task-notification>` 글로 새 턴을 연다. 사람·에이전트의 지시가 아니라 알림이다
 const HARNESS_NOTICE = /^\s*<task-notification>/;
-// 지시로 보일 글: 알림이 아니면 그대로(붙여넣기 벗김), 관계 줄 + 지시면 관계 줄만 뗀 나머지, 알림뿐이면 null
+// 밀린 글을 한 번에 넣은 묶음(delivery.mjs _pack): 머리 한 줄 뒤에 "--- 1/N ---"로 가른 글들. 묶음이 아니면 null
+export const packText = (head, texts) => toLF([head, ...texts.map((x, i) => `--- ${i + 1}/${texts.length} ---\n${x}`)].join('\n\n'));
+export function packPieces(u) {
+  const m = /^\s*\[Atrium\][^\n]*\n\n--- 1\/(\d+) ---\n/.exec(u);
+  if (!m) return null;
+  const out = []; let rest = u.slice(m[0].length);
+  for (let i = 2; i <= Number(m[1]); i++) { const sep = `\n\n--- ${i}/${m[1]} ---\n`; const at = rest.indexOf(sep); if (at < 0) return null; out.push(rest.slice(0, at)); rest = rest.slice(at + sep.length); }
+  return [...out, rest];
+}
+// 지시로 보일 글(묶음이면 그 안의 지시들): 알림이 아니면 그대로(붙여넣기 벗김), 관계 줄 + 지시면 관계 줄만 뗀 나머지, 알림뿐이면 null
 export function promptTask(s) {
   if (typeof s !== 'string') return null;
   const u = unwrapPasted(s);
   if (HARNESS_NOTICE.test(u)) return null;
   if (!BOARD_NOTICE.test(u)) return u;
+  const pieces = packPieces(u);
+  if (pieces) return pieces.map(promptTask).filter(Boolean).join('\n\n') || null;
   const m = u.match(RELATION_LINE);
   if (!m) return null;
   // P180: 일의 첫 요청 머리는 관계 줄 뒤에 판 알림 줄이 더 붙은 묶음이다(일, 약속). 묶음째 떼고 빈 줄 뒤의 할 일만 지시로

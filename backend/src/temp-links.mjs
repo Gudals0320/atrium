@@ -76,7 +76,7 @@ export class TempLinks {
   // 받는 쪽이 그 연결로 온 글의 턴을 아직 하는 중인가
   busy(l) {
     const t = this.b.sessions.get(l.to);
-    if (!t || !t.openPromptFrom || t.openPromptFrom.linkId !== l.linkId) return false;
+    if (!t || !t.openPromptFrom || (t.openPromptFrom.linkId !== l.linkId && !(t.openPromptFrom.also || []).includes(l.linkId))) return false;
     const st = this.b.summary ? this.b.summary(t).state : null;
     return st === 'working' || st === 'starting' || st === 'waiting' || st === 'trust_wait';
   }

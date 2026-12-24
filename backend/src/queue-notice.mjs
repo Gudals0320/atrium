@@ -35,12 +35,18 @@ export function followupNoteText({ what, deliveryId, at = Date.now(), text = nul
   return text != null ? `${head}\n\n${String(text).replace(/\s+$/, '')}\n\n` : `${head}\n\n`;
 }
 
+// 밀린 글 묶음 머리 한 줄(delivery.mjs _pack). lang: 받는 세션의 언어
+export const packHeadText = (n, lang = 'ko') => `${BOARD_PREFIX} ${t(lang, 'queue.pack', { n })}`;
+
 export class QueueNotice {
   constructor(b, opts = {}) { this.b = b; this.opts = opts; this.noticed = new Set(); this.timer = null; }
   wire(q, { start = true } = {}) {
     this.q = q;
     if (start) { this.timer = setInterval(() => { try { this.check(); } catch (e) { this.b.log && this.b.log('queue stall check error', e.stack); } }, this.b.cfg && this.b.cfg.stallCheckMs ? this.b.cfg.stallCheckMs : STALL_CHECK_MS); if (this.timer.unref) this.timer.unref(); }
     q.staleFront = (d, waitedMs) => this.staleFront(d, waitedMs);
+    // 밀린 글 묶어 넣기: 일 머리(일마다 턴·보고가 따로다)·하위의 첫 요청·보낸 쪽이 그 답을 기다리는 글·셸에 보내는 글은 혼자 보낸다(packSolo)
+    if (q.usePack) q.usePack({ solo: (d) => this.packSolo(d), head: (sid, n) => packHeadText(n, langFor(this.b, sid)) });
+    q.on('packed', (r) => { try { this.b.store.addEvent(r.sessionId, 'delivery_packed', r); this.b.log && this.b.log(`delivery packed → ${this.nameOf(r.sessionId)} ${r.deliveryId}: ${r.n} waiting messages in one (${r.chars} chars)`); } catch {} });
     q.on('delivery', (d) => { try { this.onDelivery(d); } catch (e) { this.b.log && this.b.log('queue notice error', e.stack); } });
     q.on('text_changed', (r) => { try { this.followupNote(r.sessionId, r.deliveryId, 'replaced'); } catch (e) { this.b.log && this.b.log('queue notice error', e.stack); } });
     q.on('stale_front', (r) => { try { this.b.store.addEvent(r.sessionId, 'delivery_stale_front', r); } catch {} });
@@ -48,6 +54,10 @@ export class QueueNotice {
     return this;
   }
   nameOf(sid) { const s = this.b.sessions.get(sid) || (this.b.store.getSession ? this.b.store.getSession(sid) : null); return s ? shownName(s) || s.name : String(sid || '').slice(0, 8); }
+  packSolo(d) {
+    const b = this.b, s = b.sessions.get(d.sessionId);
+    return !!(b.store.tryByDelivery && b.store.tryByDelivery(d.deliveryId)) || !!(b.branch && b.branch.firstOf && b.branch.firstOf.has(d.deliveryId)) || !!(d.fromSession && this.waited(d.fromSession, d.sessionId)) || !!(s && s.kind === 'shell');
+  }
   staleFront(d, waitedMs) {
     if (!d.fromSession || String(d.text || '').startsWith(`${BOARD_PREFIX} ${t(langFor(this.b, d.sessionId), 'queue.staleMark')}`)) return null; // 다시 뜬 뒤 다시 붙이지 않는다
     return staleHeadText({ at: d.textAt || d.createdAt, waitedMs, from: this.nameOf(d.fromSession), lang: langFor(this.b, d.sessionId) });
