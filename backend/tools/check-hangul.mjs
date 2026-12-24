@@ -13,7 +13,7 @@ export const LEDGER = path.join(REPO, 'backend', 'tools', 'hangul-ledger.json');
 const HANGUL = /[\uAC00-\uD7A3\u3131-\u318E]/;
 // 세는 곳: 백엔드 src·bin(md 안내 포함), 창 main·renderer(사전 locales 빼고), 창 실행 스크립트
 const ROOTS = ['backend/src', 'backend/bin', 'app/src', 'app/scripts/launcher', 'app/scripts/launch.mjs', 'app/scripts/real.mjs', 'app/scripts/make-shortcut.ps1'];
-const SKIP = [/^backend\/src\/texts\//, /\.ko\.md$/, /^app\/src\/renderer\/locales\//];
+const SKIP = [/^backend\/src\/texts\//, /\.ko\.md$/, /^app\/src\/renderer\/locales\//, /(^|\/)AGENTS\.md$/]; // AGENTS.md: 사람마다 두는 git 밖 안내(있으면 이 시험이 늘 떨어져 진짜 늘어난 줄을 가렸다)
 const EXT = /\.(mjs|cjs|js|jsx|md|ps1)$/;
 
 // 주석을 뗀 글(줄 수는 그대로). 문자열·템플릿(${} 안 코드 포함)·정규식 리터럴을 지키고 // /* */ 주석만 뗀다

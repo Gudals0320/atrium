@@ -12,6 +12,7 @@
  "app/src/renderer/SessionNode.jsx": 5,
  "app/src/renderer/Settings.jsx": 2,
  "app/src/renderer/Sidebar.jsx": 4,
+ "app/src/renderer/lib/links.js": 1,
  "app/src/renderer/lib/mission-model.js": 3,
  "app/src/renderer/lib/roles.js": 1,
  "app/src/renderer/main.jsx": 2,
