@@ -127,7 +127,7 @@ async function shotScene(page, scene, name) {
   const bad = new Set(clashes(scene).flatMap((x) => x.split('|')).map((n) => ids.get(n)));
   await page.evaluate(({ want, bad }) => {
     document.querySelectorAll('.p362-bad').forEach((e) => e.classList.remove('p362-bad'));
-    if (!document.getElementById('p362-css')) { const st = document.createElement('style'); st.id = 'p362-css'; st.textContent = '.p362-bad { outline: 6px solid #e5484d !important; outline-offset: -3px; } .mt-dq, .mt-cmd, .mt-chips, [data-role=usage-credit-pill] { visibility: hidden !important; }'; document.head.appendChild(st); }
+    if (!document.getElementById('p362-css')) { const st = document.createElement('style'); st.id = 'p362-css'; st.textContent = '.p362-bad { outline: 6px solid #e5484d !important; outline-offset: -3px; } .mt-deliveries, .mt-qpop, .mt-cmd, .mt-chips, [data-role=usage-credit-pill] { visibility: hidden !important; }'; document.head.appendChild(st); }
     for (const id of bad) { const e = document.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`); if (e) e.classList.add('p362-bad'); }
     window.__mtFlow.fitView({ nodes: want.map((id) => ({ id })), padding: 0.12, duration: 0 });
   }, { want, bad: [...bad] });

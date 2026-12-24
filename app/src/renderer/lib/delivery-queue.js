@@ -38,6 +38,24 @@ export function queueView(list, { now = Date.now(), doneMs = 6000, failedMs = 30
   return { groups, chips };
 }
 
+// 명령줄 위 대기 단추와 펼친 목록, 사람이 보낸 글 줄. 대기 글 대부분은 에이전트끼리 보낸 것이라 늘 펼쳐 두면 판을 가린다 → 수만 보이고 누르면 목록.
+//   sessions: sessionId → 세션(막힌 전달은 전달이 아니라 세션의 deliveryStuck에 있다), texts: 이 창이 보낸 글, editingId: 줄에서 고치는 중인 전달
+// → { groups, queued, stuck, failed, warn, pill, count, lines }. pill: 'queued' | 'failed'(대기 글은 없고 막힌·방금 실패한 글만) | null(단추 없음), count: 단추의 수
+//   lines: 사람이 보낸 글 중 새것 maxLines개. 고치는 중인 글은 새 글에 밀려도 남긴다(사라지면 쓰던 글을 잃는다)
+export function queueBar(list, { now = Date.now(), sessions = new Map(), texts = {}, editingId = null, maxLines = 2 } = {}) {
+  const all = [...list];
+  const { groups, chips } = queueView(all, { now, limit: all.length });
+  const failed = chips.filter((d) => d.status === 'failed' || d.status === 'unconfirmed');
+  const stuck = all.filter((d) => { const s = FINAL.has(d.status) ? null : sessions.get(d.sessionId); return !!(s && s.deliveryStuck && s.deliveryStuck.deliveryId === d.deliveryId); });
+  const queued = groups.reduce((n, g) => n + g.queued, 0);
+  const count = queued || failed.length + stuck.length;
+  const seen = new Set([...groups.flatMap((g) => g.items), ...chips].map((d) => d.deliveryId));
+  const human = (d) => d.origin === 'human' || (d.origin == null && d.deliveryId in texts); // 보낸 이를 알리지 않는 옛 백엔드면 이 창이 보낸 글만
+  const at = (d) => d.createdAt ?? ord(d);
+  const lines = all.filter((d) => d.deliveryId === editingId || (seen.has(d.deliveryId) && human(d))).sort((a, b) => at(b) - at(a)).filter((d, i) => i < maxLines || d.deliveryId === editingId);
+  return { groups, queued, stuck, failed, warn: failed.length + stuck.length > 0, pill: queued ? 'queued' : count ? 'failed' : null, count, lines };
+}
+
 // 묶음 안 대기 글 하나를 dir(-1 위, +1 아래)만큼 옮긴 대기 글 차례(ids). 옮길 수 없으면(맨 끝, 대기 글이 아님) null
 export function moveOrder(items, id, dir) {
   const ids = items.filter((d) => d.status === 'queued').map((d) => d.deliveryId);

@@ -63,6 +63,7 @@ const state = {
   threadMore: false, // 더 앞의 줄이 있다
   threadBefore: null, // 다음 쪽을 읽을 seq
   threadOpen: false,
+  queueOpen: false, // 명령줄 위 대기 목록을 펼쳤다(저절로 펼치지 않는다)
   schedules: new Map(), // P397: 예약 번호 → 열린 판 예약(schedule.list, schedule.updated). P407: 멈춘 것과 끝난 문제 줄(실패·늦게 보냄, lib/repeat-panel.js panelKeep)도
   settings: null, // { tray, language, … }. language를 받으면 화면 언어를 바꾼다(P16)
   launchers: null, // P33 호출자: { launchers: [{ id, name, harness, …, favorite, preview }], favorites: [id], harnesses }
@@ -292,6 +293,7 @@ export function setMemoLocal(id, f) { const m = state.memos.get(id); if (!m) ret
 export function setConvoLocal(id, f) { const c = state.convoNodes.get(id); if (!c) return; state.convoNodes = new Map(state.convoNodes); state.convoNodes.set(id, { ...c, ...f }); changed(); } // P13
 export function setKanbanLocal(id, f) { const k = state.kanbans.get(id); if (!k) return; state.kanbans = new Map(state.kanbans); state.kanbans.set(id, { ...k, ...f }); changed(); }
 export function setThreadOpen(v) { state.threadOpen = v; changed(); }
+export function setQueueOpen(v) { if (state.queueOpen === !!v) return; state.queueOpen = !!v; changed(); }
 export function setOutputView(v) { state.outputView = v; changed(); }
 export function setRecordView(v) { state.recordView = v; changed(); } // P334
 // P107: 덮개를 연 동안 문서 뿌리 data-mm-open(뒤의 판 노드 둘레를 멈춘다)

@@ -28,7 +28,7 @@ const ENV = {
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CONVOS, { recursive: true });
-const { logger, sleep, launch, closeApp } = await import('./harness.mjs');
+const { logger, sleep, launch, closeApp, openQueue } = await import('./harness.mjs');
 const { assertTestBoard } = await import('./p9-guard.mjs');
 assertTestBoard(ENV, { root: DEV });
 
@@ -97,6 +97,7 @@ async function queue() {
     await startWork(page, 70);
     const texts = ['Q1-172', 'Q2-172', 'Q3-172', 'Q4-172'];
     for (const x of texts) await sendLine(page, `@${NAME} Reply with exactly: ${x}`);
+    await openQueue(page); // 명령줄을 누르면 접히므로 다 보낸 뒤에 펼친다
     await page.waitForSelector(GROUP, { timeout: 10000 }).catch(() => {});
     await sleep(800);
     const rows = await groupRows(page);
@@ -151,6 +152,7 @@ async function steer() {
   try {
     await startWork(page, 60);
     for (const x of ['S1-172', 'S2-172']) await sendLine(page, `@${NAME} Reply with exactly: ${x}`);
+    await openQueue(page);
     await page.waitForSelector(GROUP, { timeout: 10000 });
     await sleep(800);
     const rows = await groupRows(page);
@@ -189,6 +191,7 @@ async function startWorkFake(pg) {
     for (const [i, t] of ['K1-172 (fake)', 'K2-172 (fake)'].entries()) window.__mt.api.emit('delivery', { deliveryId: `dfake${i}`, sessionId: s.sessionId, status: 'queued', reason: 'working', createdAt: now + i, seq: now + i, text: t, name: s.name, chars: t.length });
     return true;
   });
+  await openQueue(pg); // 앞의 대기 글이 다 들어가 목록이 접혔다
   await sleep(700);
   const tip = await pg.$eval(`[data-delivery="dfake1"] .mt-dq-nowwrap`, (e) => ({ title: e.title, key: e.dataset.steer, disabled: e.querySelector('button').disabled })).catch((e) => ({ err: e.message }));
   check('일하는 중 입력을 못 받는 종류(codex 흉내): 바로 보내기 꺼짐, 까닭은 풍선 도움말', r && tip.key === 'kindBusy' && tip.disabled && /input|입력/.test(tip.title), tip);

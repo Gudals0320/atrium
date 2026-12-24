@@ -13,7 +13,7 @@ const K = Math.random().toString(36).slice(2, 6).toUpperCase();
 if (process.env.ATRIUM_TERMINAL_SESSION !== 'atrium-dev-p271' || process.env.ATRIUM_PORT !== '48021') throw new Error('개발용 판(atrium-dev-p271, 48021) 환경에서만 돈다');
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 fs.mkdirSync(OUT, { recursive: true });
-const { logger, sleep, launch, closeApp, until } = await import('./harness.mjs');
+const { logger, sleep, launch, closeApp, until, openQueue } = await import('./harness.mjs');
 const log = logger(`p271-${TAG}`);
 const atrium = (...a) => execFileSync(process.execPath, [path.join(REPO, 'backend', 'bin', 'atrium.mjs'), '--dev', ...a], { encoding: 'utf8', env: process.env, timeout: 120000 });
 const call = (m, p = {}) => JSON.parse(atrium('--json', 'call', m, JSON.stringify(p)));
@@ -76,6 +76,7 @@ try {
   // 3. 대기열의 바로 보내기: 일하는 Codex의 대기 글에 단추가 켜져 있고 누르면 지금 턴에
   await typeBar(page, 'cx1', `NOW${K}: also give the baker a dog.`);
   await page.keyboard.press('Enter');
+  await openQueue(page);
   await page.waitForSelector('[data-role=delivery-group] [data-action=delivery-now]', { timeout: 10000 }).catch(() => {});
   const nowBtn = await page.$('[data-role=delivery-group] [data-action=delivery-now]');
   const nowInfo = nowBtn && await page.evaluate((b) => ({ disabled: b.disabled, title: b.parentElement.getAttribute('title'), steer: b.parentElement.dataset.steer }), nowBtn);
@@ -109,6 +110,7 @@ try {
   await longTurn('cx1', 'a lighthouse keeper');
   await typeBar(page, 'cx1', `EN${K}: keep it short.`);
   await page.keyboard.press('Enter');
+  await openQueue(page);
   await page.waitForSelector('[data-role=delivery-group] [data-action=delivery-now]', { timeout: 10000 }).catch(() => {});
   const enTitle = await page.evaluate(() => { const b = document.querySelector('[data-role=delivery-group] [data-action=delivery-now]'); return b ? b.parentElement.getAttribute('title') : null; });
   check('en: 바로 보내기 설명이 Codex를 말한다', /Codex/.test(enTitle || ''), enTitle);

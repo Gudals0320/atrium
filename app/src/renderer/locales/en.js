@@ -2042,7 +2042,7 @@ export default {
   // P106: a delivery the terminal keeps refusing (session node)
   deliveryStuck: {
     badge: 'Delivery stuck',
-    title: 'The message is not getting in (terminal: {code}, {n} tries). The board retries with growing gaps. Cancel it from the delivery line above the command bar.',
+    title: 'The message is not getting in (terminal: {code}, {n} tries). The board retries with growing gaps. Cancel it from the queue list above the command bar.',
   },
   // P109: fit all tooltips with the hold-Space shortcut (nothing selected, focus on the board)
   spaceFit: {
@@ -2331,6 +2331,13 @@ export default {
   },
   // P172: grouped queue per session, send now (steer), reorder
   deliveryQueue: {
+    // queue pill above the command bar and the list it opens
+    pill: 'Queued {n} · sessions {s}',
+    pillFailed: 'Failed {n}',
+    pillTitle: 'Open or close the list of messages not sent yet: reorder, send now, edit or cancel.',
+    pillWarnTitle: 'A message is stuck or failed. Click to see it in the list.',
+    listLabel: 'Queued messages',
+    stuckNote: 'terminal: {code} · {n} tries',
     groupLabel: '{n} queued for @{name}',
     count: '{n} queued',
     chars: '{n} chars',

@@ -17,6 +17,7 @@ import { api } from './api.js';
 import { useConnSteady } from './steady.js'; // P82
 import { isWeb } from './web.js';
 import { createItem } from './Memo.jsx';
+import { QueuePill } from './DeliveryQueue.jsx'; // 대기 글 수(누르면 명령줄 위에 목록)
 import { arrangeBoard, BOARD_ARRANGED } from './Regions.jsx'; // P31: 칩의 정리는 판 전체
 import { toggleSidebar, openArchiveBox, useSide } from './Sidebar.jsx';
 import { RepeatPanel } from './Schedules.jsx'; // P397·P407: 판 예약 목록
@@ -423,6 +424,19 @@ export function ChipRow() {
   const t = useT();
   const boardArranged = useStore((st) => st.arranged.has(BOARD_ARRANGED));
   const shown = useStore((st) => st.bottomShown); // P43: 명령 바와 함께 숨고 나타난다(CommandBar.jsx useAutoHide)
+  const mission = useStore((st) => st.missionOpen); // 세션 맵이 이 줄을 덮는 동안 대기 단추는 명령줄 위에 있다(CommandBar.jsx)
+  // 좁은 판에서 줄이 꺾이면 그만큼 위 목록·줄을 비키고, 그 폭을 판 폭에 맞춘다(styles.css .mt-bottom-above). 폭의 기준인 .mt-bottom은 판보다 훨씬 좁다
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current, stage = el && el.closest('.mt-stage');
+    if (!stage || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => {
+      stage.style.setProperty('--mt-chips-grow', `${Math.max(0, el.offsetHeight - 26)}px`);
+      stage.style.setProperty('--mt-stage-w', `${stage.clientWidth}px`);
+    });
+    ro.observe(el); ro.observe(stage);
+    return () => ro.disconnect();
+  }, []);
   const chips = [
     [t('chips.spawn'), 'chip-spawn', t('chips.spawnTitle'), () => openDialog({ kind: 'spawn' })],
     // P31: 칩의 정리는 판 전체(영역도 다시 놓는다). 영역 이름표의 정리는 그 영역 안만
@@ -432,8 +446,9 @@ export function ChipRow() {
     [t('chips.fit'), 'chip-fit', t('spaceFit.chip'), () => getState().fitAll && getState().fitAll(250)],
   ];
   return (
-    <div className="mt-chips" data-role="chips" data-hidden={shown ? undefined : '1'}>
+    <div className="mt-chips" ref={ref} data-role="chips" data-hidden={shown ? undefined : '1'}>
       {chips.map(([label, action, title, fn], i) => <button key={action} className="mt-qchip" style={{ '--chip-ring': `var(--chip-ring-${(i % 7) + 1})` }} data-action={action} title={title} onClick={fn}>{label}</button>)}
+      {!mission && <QueuePill />}
     </div>
   );
 }

@@ -58,6 +58,14 @@ export async function shot(page, name, log = console.log) {
   return file;
 }
 
+// 대기 글은 명령줄 위 대기 단추를 눌러야 목록(delivery-group)으로 보인다. 이미 펼쳐 있으면 그대로 둔다(다시 누르면 접힌다)
+export async function openQueue(page, timeout = 10000) {
+  if (await page.$('[data-role=queue-pop]')) return true;
+  if (!(await page.waitForSelector('[data-role=queue-pill]', { timeout }).catch(() => null))) return false;
+  await page.click('[data-role=queue-pill]');
+  return !!(await page.waitForSelector('[data-role=queue-pop]', { timeout: 3000 }).catch(() => null));
+}
+
 // 창 안의 상태 읽기
 export const sessionsOf = (page) => page.evaluate(() => [...window.__mt.getState().sessions.values()].map((s) => ({ id: s.sessionId, name: s.name, state: s.state, unseen: s.unseen, term: s.termStatus, ask: s.ask, estimate: s.estimate, delivering: s.delivering, lastAnswer: s.lastAnswer })));
 export async function waitState(page, name, states, timeout = 90000) {

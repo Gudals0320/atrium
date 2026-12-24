@@ -4,11 +4,11 @@
 //   묶기·차례·단추 켜짐은 lib/delivery-queue.js
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { useStore, toast, fillDeliveryTexts } from './store.js';
+import { useStore, getState, toast, fillDeliveryTexts, setQueueOpen, setThreadOpen } from './store.js';
 import { deliveryText, STATE_LABEL, steerWhyText } from './lib/labels.js';
 import { useT, errText } from './lib/i18n.js';
 import { insertNewline } from './lib/cmd-input.js';
-import { moveOrder, steerOf, steerNotice, textOf } from './lib/delivery-queue.js'; // 감사 PC 2: textOf
+import { moveOrder, queueBar, steerOf, steerNotice, textOf, FINAL } from './lib/delivery-queue.js'; // 감사 PC 2: textOf
 
 // P158: 수정 실패 까닭(이미 보냄, 이미 끝남, 빈 글)
 export function editErr(t, e) {
@@ -74,11 +74,12 @@ export function DeliveryEdit({ d, text, onDone }) {
 // P172: 고치기 상태(명령줄과 휴대폰이 같이 쓴다). 백엔드가 그 전달을 붙잡고(보내지 않음) 전체 글을 돌려주면 그 줄이 글 칸으로 바뀐다
 export function useDeliveryEditing(texts = {}) {
   const t = useT();
-  const [editing, setEditing] = useState(null); // { id, text }
-  async function startEdit(d) {
+  const [editing, setEditing] = useState(null); // { id, text, at }
+  // at: 고치기를 시작한 자리('line' 사람 글 줄 | 'list' 대기 목록). 같은 글이 두 곳에 보여도 글 칸은 그 자리 하나에만 연다
+  async function startEdit(d, at) {
     try {
       const r = await api.call('delivery.hold', { deliveryId: d.deliveryId });
-      setEditing({ id: d.deliveryId, text: r.text ?? textOf(d, texts) ?? '' });
+      setEditing({ id: d.deliveryId, text: r.text ?? textOf(d, texts) ?? '', at });
     } catch (e) { toast(editErr(t, e), 'error'); }
   }
   return { editing, startEdit, stopEdit: () => setEditing(null) };
@@ -161,6 +162,78 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
           );
         })}
       </ol>
+    </div>
+  );
+}
+
+export function useTick(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
+
+// 전달 하나를 한 줄로(사람이 보낸 글, 목록 안의 방금 실패한 글)
+export function DeliveryLine({ d, texts = {}, onEdit }) {
+  const t = useT();
+  const queued = d.status === 'queued';
+  return (
+    <div className={`mt-delivery ds-${d.status}`} data-delivery={d.deliveryId} data-status={d.status}>
+      <b>@{d.name || '?'}</b>
+      <span className="mt-delivery-st">{deliveryText(d)}</span>
+      <span className="mt-delivery-text">{shortText(textOf(d, texts), 60)}</span>
+      {queued && onEdit && <button type="button" className="mt-btn ghost small" data-action="delivery-edit" disabled={!!d.editing} onClick={() => onEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
+      {queued && <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}
+      {!FINAL.has(d.status) && <span className="mt-spin" />}
+    </div>
+  );
+}
+
+// 대기 단추. 판에서는 칩 줄(Chrome.jsx ChipRow)에, 세션 맵에서는 칩 줄이 덮개 밑이라 명령줄 바로 위에 둔다.
+//   Thread와 목록이 함께 펼쳐지면 좁은 창을 다 덮으므로 목록을 펼치면 Thread를 접는다
+export function QueuePill() {
+  const t = useT();
+  const sessions = useStore((st) => st.sessions);
+  const deliveries = useStore((st) => st.deliveries);
+  const open = useStore((st) => st.queueOpen);
+  const q = queueBar(deliveries.values(), { now: useTick(2000), sessions });
+  if (!q.pill) return null;
+  const toggle = () => { if (!open) setThreadOpen(false); setQueueOpen(!open); };
+  return (
+    <button type="button" className={`mt-qchip mt-qpill${q.warn ? ' warn' : ''}`} data-role="queue-pill" data-action="queue-toggle" data-pill={q.pill} data-count={q.count} data-sessions={q.groups.length} data-warn={q.warn ? '1' : undefined}
+      aria-expanded={open} title={t(q.warn ? 'deliveryQueue.pillWarnTitle' : 'deliveryQueue.pillTitle')} onClick={toggle}>
+      {q.pill === 'queued' ? t('deliveryQueue.pill', { n: q.count, s: q.groups.length }) : t('deliveryQueue.pillFailed', { n: q.count })}
+    </button>
+  );
+}
+
+// 대기 단추로 펼치는 목록. 맨 위에 경고색의 까닭(막힌·방금 실패한 글), 그 아래 세션마다 묶음.
+//   고치는 중이면 바깥 누르기로 닫지 않는다(쓰던 글을 잃지 않게)
+export function QueuePop({ q, texts, edit, onSaved, editingAt }) {
+  const t = useT();
+  const sessions = useStore((st) => st.sessions);
+  const ref = useRef(null);
+  const at = useRef(editingAt);
+  at.current = editingAt;
+  useEffect(() => {
+    const inside = (e, sel) => e.target instanceof Element && !!e.target.closest(sel);
+    const onDown = (e) => { if (!at.current && !inside(e, '.mt-qpop, .mt-qpill')) setQueueOpen(false); };
+    // 세션 맵 닫기보다 먼저 받는다. 글 칸의 Esc(고치기 되돌림)와 터미널의 Esc(턴 멈춤)는 그쪽 몫
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.isComposing || at.current === 'list' || getState().dialog || inside(e, '.mt-delivery-edit, .xterm')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (ref.current && ref.current.contains(document.activeElement)) { const pill = document.querySelector('.mt-qpill'); if (pill) pill.focus(); }
+      setQueueOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown, true); window.addEventListener('keydown', onKey, true);
+    return () => { window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('keydown', onKey, true); };
+  }, []);
+  return (
+    <div className="mt-qpop" ref={ref} data-role="queue-pop" role="group" aria-label={t('deliveryQueue.listLabel')}>
+      {q.stuck.map((d) => { const s = sessions.get(d.sessionId), k = (s && s.deliveryStuck) || {}; return (
+        <div key={d.deliveryId} className="mt-delivery ds-queued" data-stuck={d.deliveryId} title={t('deliveryStuck.title', { code: k.code || k.reason, n: k.attempts })}>
+          <b>@{(s && s.name) || d.name || '?'}</b>
+          <span className="mt-delivery-st">{t('deliveryStuck.badge')}</span>
+          <span className="mt-delivery-text">{t('deliveryQueue.stuckNote', { code: k.code || k.reason, n: k.attempts })}</span>
+        </div>
+      ); })}
+      {q.failed.map((d) => <DeliveryLine key={d.deliveryId} d={d} texts={texts} />)}
+      {q.groups.map((g) => <QueueGroup key={g.sessionId} g={g} texts={texts} edit={edit} onSaved={onSaved} />)}
     </div>
   );
 }

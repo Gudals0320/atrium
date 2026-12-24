@@ -22,10 +22,9 @@
 //      (textarea 글자는 투명, 커서는 그대로). 녹음 중 Enter는 녹음을 끝내고 남은 확정 글을 1초까지 받은 뒤 보낸다
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import { useStore, getState, toast, setBottomShown } from './store.js';
-import { deliveryText } from './lib/labels.js';
-import { DeliveryEdit, QueueGroup, useDeliveryEditing } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음
-import { queueView, textOf, pruneSentTexts } from './lib/delivery-queue.js'; // P172. 감사 PC 2: textOf(판이 알린 글을 앞세운다). 감사 F P2: pruneSentTexts
+import { useStore, getState, toast, setBottomShown, setQueueOpen, fillDeliveryTexts } from './store.js';
+import { DeliveryEdit, DeliveryLine, QueuePill, QueuePop, useDeliveryEditing, useTick } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음(대기 단추로 펼치는 목록)
+import { queueBar, textOf, pruneSentTexts } from './lib/delivery-queue.js'; // P172. 감사 PC 2: textOf(판이 알린 글을 앞세운다). 감사 F P2: pruneSentTexts
 import { ThreadPanel, ThreadToggle, commandDraft } from './Thread.jsx';
 import { Icon, Mark } from './lib/icons.jsx';
 import { useT, errText } from './lib/i18n.js';
@@ -45,10 +44,6 @@ import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 02·03: 키 반복·보내는 중 잠금, 늦은 응답이 새 초안을 지우지 않게
 
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
-
-const FINAL = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']);
-const DONE_SHOW_MS = 6000, FAILED_SHOW_MS = 30000;
-function useTick(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
 
 // P43: 아래 바 자동 숨김(판단은 lib/bottom.js). 마우스가 아래 띠나 보이는 바·칩 위에 있는지, 명령 바·칩 줄에 초점이 있는지를 지켜보고
 // 보일지를 정한다. 칩 줄(Chrome.jsx ChipRow)은 store.bottomShown을 따른다. 숨은 동안 바와 칩은 마우스를 받지 않아 그 밑의 터미널이 눌린다
@@ -394,16 +389,29 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     setPreview((o) => (!hit ? null : o && o.n === hit.n && o.x === hit.x && o.y === hit.y ? o : hit));
   }
 
-  // 명령 바 아래 칩: 아직 가는 중인 전달은 늘, 끝난 전달은 잠깐만(지난 기록은 Thread에 있다). 실패는 조금 더 오래 둔다
-  const now = useTick(2000);
-  // P172: 같은 받는 세션의 대기 글은 한 상자(groups), 나머지는 칩 하나씩(recent)
-  const { groups, chips: recent } = queueView(deliveries.values(), { now, doneMs: DONE_SHOW_MS, failedMs: FAILED_SHOW_MS });
   const threadOpen = useStore((st) => st.threadOpen);
-  // P158: 대기 중 칩의 수정. 백엔드가 그 전달을 붙잡고(보내지 않음) 전체 글을 돌려주면 칩이 글 칸으로 바뀐다
+  // P158: 대기 중 글의 수정. 백엔드가 그 전달을 붙잡고(보내지 않음) 전체 글을 돌려주면 그 줄이 글 칸으로 바뀐다
   const edit = useDeliveryEditing(sentTexts);
-  const { editing, startEdit } = edit;
-  const setEditing = edit.stopEdit;
-  const shown = useAutoHide(rootRef, { draft: text.trim().length > 0 && !gazeOnly, popup: options.length > 0 || threadOpen || missionOpen, voice: voice.active }); // P153: 세션 맵이 열린 동안 늘 보인다. P176: 녹음 중에도
+  const { editing, startEdit, stopEdit } = edit;
+  const editingAt = editing ? editing.at : null;
+  // 사람이 보낸 글만 줄로 보이고(끝난 글은 잠깐만, 지난 기록은 Thread에 있다) 나머지 대기 글은 대기 단추로 펼치는 목록에 둔다
+  const q = queueBar(deliveries.values(), { now: useTick(2000), sessions, texts: sentTexts, editingId: editingAt === 'line' ? editing.id : null });
+  // Thread에 같은 글이 있으니 펼친 동안 줄은 숨긴다. 고치는 중인 줄은 남긴다(사라지면 쓰던 글을 잃는다)
+  const lines = threadOpen ? q.lines.filter((d) => editingAt === 'line' && editing.id === d.deliveryId) : q.lines;
+  // 목록에서 고치는 동안에는 무엇으로도 접히지 않는다(접으면 쓰던 글을 잃는다)
+  const queueOpen = useStore((st) => st.queueOpen);
+  const listEdit = editingAt === 'list';
+  const popOpen = listEdit || (queueOpen && !!q.pill);
+  useEffect(() => { if (listEdit) setQueueOpen(true); else if (queueOpen && !q.pill) setQueueOpen(false); }, [listEdit, queueOpen, q.pill]); // 목록이 비면 접어 다음 대기 글에 저절로 펼쳐지지 않게
+  useEffect(() => { if (threadOpen && !listEdit) setQueueOpen(false); }, [threadOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 고치던 글이 다른 곳에서 끝나 줄째 사라지면 글 칸이 스스로 닫지 못한다
+  const editGone = !!editing && (deliveries.get(editing.id) || {}).status !== 'queued';
+  useEffect(() => { if (editGone) stopEdit(); }, [editGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 이벤트에는 글이 없다. 목록을 펼치기 전에 끝난 글도 무엇이 실패했는지 보이게 미리 받는다
+  const noText = [...deliveries.values()].filter((d) => d.status === 'queued' && textOf(d, sentTexts) == null).length;
+  useEffect(() => { if (noText) fillDeliveryTexts(); }, [noText]);
+  const saveText = (id, saved) => setSentTexts((x) => ({ ...x, [id]: saved }));
+  const shown = useAutoHide(rootRef, { draft: text.trim().length > 0 && !gazeOnly, popup: options.length > 0 || threadOpen || missionOpen || popOpen, voice: voice.active }); // P153: 세션 맵이 열린 동안 늘 보인다. P176: 녹음 중에도
   // P83: 손가락 화면. 손잡이 단추, 키보드 위로 올리기, 바 밖을 탭하면 닫기
   const [coarse] = useState(isCoarse);
   const [lift, setLift] = useState(0);
@@ -482,21 +490,13 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       {/* P11: Thread와 전달 칩은 칩 줄 위로 띄운다 */}
       <div className="mt-bottom-above">
       <ThreadPanel />
-      {(recent.length > 0 || groups.length > 0) && !threadOpen && (
+      {popOpen && <QueuePop q={q} texts={sentTexts} edit={{ editing: listEdit ? editing : null, startEdit: (d) => startEdit(d, 'list'), stopEdit }} onSaved={saveText} editingAt={editingAt} />}
+      {(lines.length > 0 || (missionOpen && q.pill)) && (
         <div className="mt-deliveries">
-          {groups.map((g) => <QueueGroup key={g.sessionId} g={g} texts={sentTexts} edit={edit} onSaved={(id, text) => setSentTexts((x) => ({ ...x, [id]: text }))} />)}
-          {recent.map((d) => (editing && editing.id === d.deliveryId ? (
-            <DeliveryEdit key={d.deliveryId} d={d} text={editing.text} onDone={(text) => { setEditing(); if (text != null) setSentTexts((x) => ({ ...x, [d.deliveryId]: text })); }} />
-          ) : (
-            <div key={d.deliveryId} className={`mt-delivery ds-${d.status}`} data-delivery={d.deliveryId} data-status={d.status}>
-              <b>@{d.name || '?'}</b>
-              <span className="mt-delivery-st">{deliveryText(d)}</span>
-              <span className="mt-delivery-text">{[...(textOf(d, sentTexts) ?? '').replace(/\s+/g, ' ')].slice(0, 60).join('')}</span>
-              {d.status === 'queued' && <button className="mt-btn ghost small" data-action="delivery-edit" onClick={() => startEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
-              {d.status === 'queued' && <button className="mt-btn ghost small" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}
-              {!FINAL.has(d.status) && <span className="mt-spin" />}
-            </div>
-          )))}
+          {lines.map((d) => (editingAt === 'line' && editing.id === d.deliveryId ? (
+            <DeliveryEdit key={d.deliveryId} d={d} text={editing.text} onDone={(saved) => { stopEdit(); if (saved != null) saveText(d.deliveryId, saved); }} />
+          ) : <DeliveryLine key={d.deliveryId} d={d} texts={sentTexts} onEdit={(x) => startEdit(x, 'line')} />))}
+          {missionOpen && <QueuePill />}
         </div>
       )}
       </div>

@@ -23,7 +23,7 @@ for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HE
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 Object.assign(process.env, ENV);
 for (const d of [OUT, CONVOS]) fs.mkdirSync(d, { recursive: true });
-const { logger, sleep, until, launch, closeApp } = await import('./harness.mjs');
+const { logger, sleep, until, launch, closeApp, openQueue } = await import('./harness.mjs');
 const { assertTestBoard } = await import('./p9-guard.mjs');
 assertTestBoard(ENV, { root: DEV });
 
@@ -80,6 +80,7 @@ async function run() {
     await until(() => delivs().some((d) => d.status === 'queued'), 20000, 500);
     const dA = delivs().find((d) => d.status === 'queued');
     log('대기 글', dA.deliveryId, dA.reason);
+    await openQueue(page, 20000);
     await page.waitForSelector('[data-role=delivery-group] [data-action=delivery-now]', { timeout: 20000 });
     await snap(page, 'A1-queued');
     const t0 = Date.now();
@@ -109,6 +110,7 @@ async function run() {
     await waitState(['waiting'], 90000);
     atrium('send', '@lead', 'steer check B, reply with the word MANGO');
     await until(() => delivs().some((d) => d.status === 'queued'), 20000, 500);
+    await openQueue(page, 20000);
     await page.waitForSelector('[data-role=delivery-group] [data-action=delivery-now]', { timeout: 20000 });
     await page.click('[data-role=delivery-group] [data-action=delivery-now]');
     await sleep(2500);
