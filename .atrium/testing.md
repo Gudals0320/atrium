@@ -13,7 +13,7 @@
 
 ## 워크트리
 
-- `claude -w` 워크트리는 사용자 hook이 `<워크트리 루트>/<리포 ID>/<이름>`에 만든다(hook이 없으면 `.claude/worktrees`). Claude Code가 아닌 하위의 `--worktree`와 빠른 워크트리 세션은 판 설정 `worktreeRoot`가 비면 `<리포>/.claude/worktrees/<이름>`에 만드니 시험 리포의 `.git/info/exclude`에 `/.claude/`를 넣는다. 시험 리포의 hook 워크트리 폴더는 시험 뒤 지우고, 사용자의 다른 워크트리는 건드리지 않는다.
+- `claude -w` 워크트리는 `<리포>/.claude/worktrees/<이름>`에 생긴다(사용자 hook이 다른 자리로 돌릴 수 있다). Claude Code가 아닌 하위의 `--worktree`와 빠른 워크트리 세션은 판 설정 `worktreeRoot`가 비면 `<리포>/.claude/worktrees/<이름>`에 만드니 시험 리포의 `.git/info/exclude`에 `/.claude/`를 넣는다. 시험 리포의 hook 워크트리 폴더는 시험 뒤 지우고, 사용자의 다른 워크트리는 건드리지 않는다.
 - 워크트리 세션은 다른 저장소의 git을 부르지 못하니 시험 저장소 정리는 rm으로 한다.
 - 임시 워크트리에 `node_modules` 정션을 걸었으면 워크트리를 지우기 전에 정션부터 끊는다. 정션째로 지우면 원래 `node_modules`가 지워질 수 있다.
 

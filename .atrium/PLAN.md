@@ -46,7 +46,6 @@
 - 원격 기계 통로(127.0.0.1 TCP)와 hc 0.1.20 API에 인증이 없어 통로가 열린 동안 이 PC의 로컬 프로세스가 원격 hc에 붙을 수 있다. hc 토큰을 기다릴지, 이 PC 파이프 ↔ ssh stdio 중계로 포트를 없앨지(`experiments/p447/p447-record.md`).
 - `atrium prompt|wait|read`를 자기와 이어진 세션으로만 좁힐지. 지금은 같은 판의 모든 세션에 묻지 않는다(ARCH 4절 K2). 제안: 판 설정(all | linked)으로 거절하고 "보드에서 이어 달라"는 한 문장을 돌려준다.
 - 닫힌 하위 세션을 사이드바에서 다시 열 때 부모 관계를 되살릴지(ARCH 4절 K, J2).
-- 빠른 워크트리 창의 미리 보기(`session.worktreePreview`)와 `session.worktree` 응답의 경로가 사용자 hook 워크트리 자리를 모르고 기본 자리를 짐작해 보인다(`experiments/p337/p337-record.md`).
 - 판 밖 대화를 판으로 열 때 모델과 권한 모드(지금은 판의 기본, 권한 `manual`). 원래 대화의 모델을 따를지(ARCH 4절 J4).
 - 명령 바에서 보낸 긴 지시(4줄 이상이나 800자 초과)는 Claude Code가 붙여 넣은 자료(`<pasted_content>`)로 감싼다(E3). 지금까지는 모델이 그 안의 지시를 따랐다. 영향이 보이면 짧은 지시 한 줄을 먼저 치고 긴 글을 붙이는 방식을 시험한다.
 - 브라우저 에이전트 도구의 기록을 판에 붙일지, 언제 붙일지(`.atrium/private/research/data-sources.md`).
