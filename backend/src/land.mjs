@@ -17,6 +17,7 @@ import path from 'node:path';
 import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, retryLeftovers, markLeftoverTold, procsUnder, closeGoneWorkspaces, leftoverInventory } from './wt-leftovers.mjs';
 import { isAncestor, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
 import { STATUS_ARGS, parseStatusZ, isBoardRuntime } from './land-git.mjs';
+import { keepIgnored, IGNORED_MAX_BYTES, IGNORED_MAX_FILES } from './wt-ignored.mjs'; // 지우기 전에 git이 무시하는 파일을 옮긴다
 import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
 import { sessionMachine } from './remote/machines.mjs';
 import { shownName, findSession } from './session-label.mjs';
@@ -73,8 +74,10 @@ export const LEFTOVER_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000];
 
 export class Lander {
   // b: 백엔드(sessions, store, remoteWt, queue, kill, sleeper, api, log). units: WorkUnits
-  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300, leftoverDelaysMs = LEFTOVER_DELAYS_MS } = {}) {
+  constructor(b, units, { cleanDelayMs = 1500, closeDelayMs = 300, leftoverDelaysMs = LEFTOVER_DELAYS_MS, ignoredMaxBytes = IGNORED_MAX_BYTES, ignoredMaxFiles = IGNORED_MAX_FILES } = {}) {
     this.b = b; this.units = units; this.cleanDelayMs = cleanDelayMs; this.closeDelayMs = closeDelayMs; this.leftoverDelaysMs = leftoverDelaysMs;
+    this.ignoredMax = { maxBytes: ignoredMaxBytes, maxFiles: ignoredMaxFiles };
+    this.noteRides = new Map(); // 전달 ID → { sid, lines }(실어 보낸 landNotes. 실패·취소되면 되돌린다)
     this.leftoverTimers = new Set();
     this.pendingClose = new Map(); // 세션 ID → 치우기 일({ root, worktree, branch, target, holder, remote }). 턴이 끝나면 닫고 치운다
     this.closing = new Set();
@@ -318,7 +321,7 @@ export class Lander {
       const child = this.b.sessions.get(childId);
       const cname = child ? shownName(child) || child.name : this.nameOf(childId);
       try { st.addNews({ sessionId: childId, name: cname, at: Date.now(), kind: 'merge', task: t(lang, 'newsTask', { child: cname }), text: t(lang, 'newsLanded', { child: cname, hash: short(tip), target: p.target }), result: 'ok' }); } catch (e) { this.log('land news ' + e.message); }
-      try { this.units.laneTouch(u.id); } catch {}
+      try { this.units.laneTouch(u.id, { landedBy: caller.sessionId }); } catch {}
       const m = u.meta.landWait || {};
       this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, parent: caller.sessionId, name: cname, ...(m.remote ? { remote: m.remote } : {}) });
       this.changed(m.ws);
@@ -366,10 +369,44 @@ export class Lander {
       if (job.remote && this.b.remoteWt) await this.b.remoteWt.cleanup(job.remote).catch((e) => this.log('remote cleanup ' + e.message));
       const r = await this.clean(job);
       this.store().addEvent(sid, 'land_cleanup', { path: job.worktree, ...r });
+      this.tellIgnored(job.parent, job, r);
       this.log('land cleanup ' + job.worktree + ' ' + JSON.stringify(r));
       this.changed(null);
     } catch (e) { this.log('land close error ' + (e.stack || e.message)); }
     finally { this.closing.delete(sid); }
+  }
+  // ---------- 치우기 전에 옮긴 무시 파일 알리기(wt-ignored.mjs) ----------
+  // r: clean 결과. 옮겼으면 받는 세션의 다음 글 앞에 한 줄(할 일이 없는 소식이라 턴을 만들지 않는다), 못 옮겨 워크트리를 남겼으면 곧바로 한 번
+  tellIgnored(to, job, r) {
+    const ig = r && r.ignored; const p = ig && to && this.b.sessions ? this.b.sessions.get(to) : null;
+    if (!p || p.closedAt) return false;
+    if (r.why === 'ignored_failed') { if (this.b.queue && typeof this.b.queue.enqueue === 'function') this.b.queue.enqueue(p.sessionId, this.ignoredText(this.langOf(p), job, r)); return true; }
+    if (!ig.dir || !r.worktree) return false;
+    const st = this.store(); const all = st.getMeta('landNotes') || {};
+    st.setMeta('landNotes', { ...all, [p.sessionId]: [...(all[p.sessionId] || []), this.ignoredText(this.langOf(p), job, r)].slice(-20) });
+    return true;
+  }
+  ignoredText(lang, job, r) {
+    const ig = r.ignored; const v = { name: job.name || null, path: job.worktree, files: ig.files, mb: (ig.bytes / 1048576).toFixed(1) };
+    return r.why === 'ignored_failed' ? t(lang, 'ignoredFailed', { ...v, why: ig.why, error: ig.error || null, sample: (ig.sample || []).join(', '), capMb: Math.round(this.ignoredMax.maxBytes / 1048576), capFiles: this.ignoredMax.maxFiles }) : t(lang, 'ignoredKept', { ...v, dir: ig.dir });
+  }
+  // 전달 대기열이 그 세션에 글을 처음 보내기 직전(decisions.mjs attachFront) → 앞에 붙일 줄 | null
+  attachFront(sid, deliveryId = null) {
+    const st = this.store(); const all = (st && st.getMeta ? st.getMeta('landNotes') : null) || {};
+    const lines = all[sid]; if (!lines || !lines.length) return null;
+    const q = this.b.queue;
+    if (q && typeof q.on === 'function' && this.wiredQueue !== q) { this.wiredQueue = q; q.on('delivery', (e) => { try { this.onDelivery(e); } catch (err) { this.log('land note ride ' + err.message); } }); }
+    const { [sid]: _, ...rest } = all; st.setMeta('landNotes', rest); // eslint-disable-line no-unused-vars
+    if (deliveryId) this.noteRides.set(deliveryId, { sid, lines });
+    return lines.join('\n');
+  }
+  onDelivery(e) {
+    const r = e && this.noteRides.get(e.deliveryId);
+    if (!r || !['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(e.status)) return;
+    this.noteRides.delete(e.deliveryId);
+    if (e.status !== 'failed' && e.status !== 'cancelled') return;
+    const all = this.store().getMeta('landNotes') || {};
+    this.store().setMeta('landNotes', { ...all, [r.sid]: [...r.lines, ...(all[r.sid] || [])] });
   }
   // 워크트리와 브랜치 지우기: 작업 트리가 깨끗하고 브랜치가 대상에 들어갔을 때만(판이 대상의 조상임을 확인한 뒤 branch -D. 런타임만 남은 워크트리 말고는 --force 없음) → { ok, worktree, branch, why? }
   //   주인 없는 워크트리 치우기(wt-orphans.mjs)도 이 길을 쓴다: keepBranch(브랜치는 남긴다. 브랜치가 없는 분리된 HEAD면 그 HEAD로 합쳐졌는지 본다),
@@ -378,6 +415,8 @@ export class Lander {
   //     뺀 것이 있으면 --force로 지운다(그 파일은 기록 폴더에 남아 있다)
   //   깨끗함은 늘 git status -uall -z(파일마다, 사용자 설정과 무관, 감사 B01)로 보고, 판 런타임은 판이 쓴 .atrium/.gitignore와 진행 메모만 뺀다(B02).
   //   force가 아니면 지금 워크트리가 가리키는 브랜치·HEAD가 계획과 같고 대상에 들었는지 다시 본다(B04, head_moved). 진행 메모를 옮기지 못하면 지우지 않는다(B15, memo_failed)
+  //   git이 무시하는 파일은 status에 나오지 않지만 함께 지워진다: 지우기 전에 주 체크아웃의 git 밖 자리로 옮기고(wt-ignored.mjs, 결과 ignored: { dir, files, bytes }),
+  //   못 옮기면 지우지 않는다(ignored_failed). force도 같다. dropIgnored(사람이 그 파일을 적은 카드에서 지우기를 고름)면 못 옮겨도 지운다
   async clean(job) {
     const { root, worktree, branch, target } = job;
     const keep = !!(job.keepBranch || job.force);
@@ -385,7 +424,7 @@ export class Lander {
     const list = await worktreeList(root).catch(() => null);
     const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다
-    let removed = !row, leftover = null, copies = 0;
+    let removed = !row, leftover = null, copies = 0, ignored = null;
     if (row) {
       // 깨끗한지: 판 런타임(.atrium/ 아래 추적 안 한 것)은 빼고 본다. 런타임만 남았으면 진행 메모를 주 체크아웃으로 옮겨 두고 --force로 지운다
       const skip = typeof job.skipUntracked === 'function' ? job.skipUntracked : null;
@@ -411,6 +450,12 @@ export class Lander {
       const memo = keepMemos(worktree, root);
       if (!memo.ok && !job.force) return { ok: false, why: 'memo_failed', worktree: false, branch: false, failed: memo.failed.slice(0, 5) };
       if (memo.copied.length) this.log('land cleanup kept progress memos ' + JSON.stringify(memo.copied) + ' from ' + worktree);
+      const ig = await keepIgnored(worktree, root, { skip, ...this.ignoredMax }); // 링크를 지우기 전에(링크 안으로는 들어가지 않는다)
+      if (!ig.ok) {
+        const { ok: _, ...info } = ig; // eslint-disable-line no-unused-vars
+        this.log('land cleanup could not keep ignored files of ' + worktree + ' ' + JSON.stringify(info) + (job.dropIgnored ? ': removing them (chosen by a person)' : ': worktree left'));
+        if (!job.dropIgnored) return { ok: false, why: 'ignored_failed', worktree: false, branch: false, ignored: info };
+      } else if (ig.dir) { ignored = { dir: ig.dir, files: ig.files, bytes: ig.bytes }; this.log('land cleanup kept ' + ig.files + ' ignored file(s) of ' + worktree + ' in ' + ig.dir); }
       dropLinks(worktree); // 링크(주 체크아웃 node_modules junction 등)를 먼저 링크만 지운다: git이 못 지워 폴더가 남았다(wt-leftovers.mjs)
       let first = null, last = null, half = false;
       for (let i = 0; i < CLEAN_TRIES && !removed; i++) {
@@ -420,7 +465,7 @@ export class Lander {
         // git은 작업 트리를 지우다 잠긴 파일에서 멈춰도 관리 폴더는 지운다: 다시 해 보면 "is not a working tree"뿐이다(2026-12-12 map-links)
         if (!removed) { const now = await worktreeList(root).catch(() => null); if (now && halfRemoved(worktree, now.some((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()))) { half = true; break; } }
       }
-      if (!removed && !half) return { ok: false, why: 'remove_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false };
+      if (!removed && !half) return { ok: false, why: 'remove_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };
       if (half) {
         // git이 시작한 지우기를 판이 마친다(링크 안으로는 들어가지 않는다). 잠긴 것은 남겨 두고 나중에 다시 지운다. 프로세스는 끄지 않는다
         const fin = finishRemove(worktree);
@@ -428,7 +473,7 @@ export class Lander {
         if (fin.gone) { removed = true; markGoneWorktree(this.store(), worktree); this.log('land cleanup finished a half-removed worktree ' + worktree + ' (' + err + ')'); }
         else {
           leftover = fin.left.map((x) => x.path);
-          markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(worktree) }); // inv: 다시 치우기가 지울 수 있는 것(B03)
+          markGoneWorktree(this.store(), worktree, { left: true, root: slash(root), parent: job.parent || null, name: job.name || null, tries: 1, files: fin.left, error: err, inv: leftoverInventory(worktree, undefined, ig.seen) }); // inv: 다시 치우기가 지울 수 있는 것(B03)
           this.log('land cleanup leftover (locked) ' + worktree + ' ' + JSON.stringify(fin.left) + ' (' + err + ')');
           this.scheduleLeftovers();
         }
@@ -440,7 +485,7 @@ export class Lander {
       }
       if (half) leftover = leftover || [];
     }
-    const lo = { ...(leftover && leftover.length ? { leftover } : {}), ...(copies ? { copies } : {}) };
+    const lo = { ...(leftover && leftover.length ? { leftover } : {}), ...(copies ? { copies } : {}), ...(ignored ? { ignored } : {}) };
     if (keep) return { ok: true, worktree: removed, branch: branch ? 'kept' : null, ...lo }; // 주인 없는 워크트리 치우기: 브랜치는 남긴다
     const tip = await revOf(root, 'refs/heads/' + branch).catch(() => null);
     if (!tip) return { ok: true, worktree: removed, branch: 'gone', ...lo };

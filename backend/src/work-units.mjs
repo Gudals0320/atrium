@@ -559,7 +559,8 @@ export class WorkUnits {
     if (this.queued.has(sid) && (sum.state === 'ready' || sum.state === 'sleeping')) this.pump(sid); // 백엔드가 다시 뜬 뒤 등
   }
   // P296: 판이 마지막 답으로 닫기(런처 칸 reportFallback last_answer: 하네스가 atrium을 못 돌린다). 턴이 끝난 뒤 그 턴의 답(turnAt 뒤)을
-  //   FALLBACK_ANSWER_MS까지 기다려 done ok로 닫는다(글 머리에 판이 닫았다는 표시). 그새 done이 왔거나 다시 일하면 닫지 않는다
+  //   FALLBACK_ANSWER_MS까지 기다려 done ok로 닫는다(글 머리에 판이 닫았다는 표시). 그새 done이 왔거나 다시 일하면 닫지 않는다.
+  //   닫기가 거절되면(착지하지 않은 브랜치 not_landed 등) 일을 열어 둔 채 멈춤을 적고 부모에게 알린다(fallbackRefused)
   async fallbackDone(s, tr, turnAt = 0) {
     const b = this.b; const st = this.store(); const sid = s.sessionId;
     const t0 = Date.now();
@@ -584,7 +585,19 @@ export class WorkUnits {
     const text = `${FALLBACK_MARKS[pl]} ${body}`;
     st.addEvent(sid, 'unit_done_fallback', { unitId: tr.unitId, tryId: tr.id, chars: body.length, fresh: fresh() });
     b.log(`unit ${tr.unitId} closed by board with last answer of ${this.nameOf(sid)}`);
-    try { return await this.doneVerb(s, { result: 'ok', text, fallback: true }); } catch (e) { b.log(`fallback done failed: ${e.message}`); return null; }
+    try { return await this.doneVerb(s, { result: 'ok', text, fallback: true }); } catch (e) { b.log(`fallback done failed: ${e.message}`); this.fallbackRefused(s, tr, e, pl); return null; }
+  }
+  // 대신 닫기의 거절(2026-12-24: 전에는 로그만 남겨 부모가 몰랐다). 같은 멈춤을 되풀이해 알리지 않는 것은 보통 멈춤과 같다(P281 quietWhy)
+  fallbackRefused(s, tr, e, lang) {
+    const st = this.store(); const sid = s.sessionId;
+    const cur = st.getTry(tr.id), unit = st.getUnit(tr.unitId);
+    if (!cur || cur.result != null || cur.endedAt || !unit || unit.status !== 'open') return; // 그새 done이 왔거나 닫혔다
+    st.addEvent(sid, 'unit_done_fallback_refused', { unitId: unit.id, tryId: tr.id, why: e.code || 'error', ...(e.branch ? { branch: e.branch, target: e.target, ahead: e.ahead } : {}) });
+    const quiet = this.stops.quietWhy(sid, cur, unit);
+    this.recordStop(s, tr, 'idle_no_done');
+    if (quiet) { st.addEvent(sid, 'unit_stop_quiet', { unitId: unit.id, tryId: tr.id, why: 'idle_no_done', because: quiet }); return; }
+    const child = this.nameOf(sid);
+    this.stops.add(tr, unit, 'idle_no_done', e.code === 'not_landed' ? tw(lang, 'fallbackNotLanded', { child, branch: e.branch, target: e.target, ahead: e.ahead }) : tw(lang, 'fallbackRefused', { error: clip(String(e.message || e.code), 300) }));
   }
   // 시도의 멈춤을 적는다(stop_reason, 세션 이벤트, 장부). P235: unit-stops가 늦게 적을 때도 쓴다
   recordStop(s, tr, why) {

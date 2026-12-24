@@ -372,3 +372,72 @@ test('k16 atrium land는 판이 띄운 세션의 허용 동사다(승인 질문 
   const { ORCH_SUB_VERBS, VERB_OP } = await import('../src/orchestration.mjs');
   assert.ok(ALLOW_VERBS.has('land')); assert.ok(ORCH_SUB_VERBS.includes('land')); assert.equal(VERB_OP.land, 'land');
 });
+
+// ---------- atrium을 못 돌리는 하네스(OmO·Hermes)의 착지하지 않은 턴 끝(2026-12-24) ----------
+// 경위: 판이 마지막 답으로 done을 대신 치는데(P296 fallbackDone) 착지 안 한 브랜치면 not_landed로 거절되고, 그 오류는 로그에만 남아 부모가 아무것도 몰랐다.
+// 불변식: 대신 닫기가 거절되면 일은 열어 두고 멈춤을 적고 부모에게 한 번 알린다(까닭, 브랜치, 앞선 커밋 수, 할 수 있는 것). 다시 일해 착지하면 보통대로 닫힌다.
+async function omo(name = 'om1') {
+  const x = await setup({ workers: [] }); x.U().fallbackMs = 600;
+  const wt = worktree(x.dir, name);
+  const w = x.add(name, { cwd: wt, parentSessionId: x.lead.sessionId, kind: 'omo', hooked: false, orch: { on: true, via: 'kind', reportFallback: 'last_answer', busy: [] } });
+  w.git = { isWorktree: true, cwd: slashP(wt), root: slashP(wt) }; x.b.branch.setRelation(x.lead, w, 'sub', { quiet: true });
+  w.onText = async (text, s) => { if (w.act) await w.act(text); s.rt.lastAnswer = name + ' 답'; s.rt.lastAnswerAt = Date.now(); };
+  return { ...x, w, wt, stopped: () => leadTexts(x, x.lead).filter((t) => t.includes('맡긴 일이 멈췄다')), status: () => x.units('prompt').map((u) => u.status) };
+}
+test('OmO 워커가 착지하지 않고 턴을 끝내면 부모에게 까닭과 함께 한 번 알리고, 일은 열린 채 두며, 착지한 다음 턴 끝에 닫힌다', async () => {
+  const x = await omo(); const { lead, w } = x;
+  try {
+    await assign(x, lead, w);
+    await until(() => x.stopped().length === 1);
+    const [n] = x.stopped();
+    assert.match(n, /@om1의 일 u\w+/); assert.match(n, /착지하지 않았다: 브랜치 worktree-om1가 dev보다 커밋 1개 앞섬/); assert.match(n, /atrium prompt om1 "<할 일>" --review/); assert.match(n, /atrium land om1/);
+    assert.deepEqual(x.status(), ['open']); assert.equal(x.store.openTryOf(w.sessionId).stopReason, 'idle_no_done');
+    assert.equal(x.evs('unit_done_fallback_refused')[0].data.why, 'not_landed');
+    // 같은 턴 끝을 다시 봐도(안의 일이 조용해짐) 두 번 알리지 않는다
+    x.U().stops.onInnerQuiet(w); await tick(300);
+    assert.equal(x.stopped().length, 1);
+    // 사람이 깨워 다시 멈춘 것도 부모가 새로 보낸 글이 없으면 되풀이하지 않는다(P281)
+    w.agent('사람의 글'); await until(() => x.evs('unit_done_fallback_refused').length >= 3); await tick(100);
+    assert.equal(x.stopped().length, 1);
+    // 부모가 다시 시켰는데 또 착지하지 않았으면 다시 알린다
+    await assign(x, lead, w, { items: undefined }); await until(() => x.stopped().length === 2);
+    // 착지하면 보통대로 닫힌다. 안의 일이 끝나 조용해진 때 닫는 길(onInnerQuiet)도 앞서 알렸다고 막히지 않는다
+    let busy = true; x.b.sleeper.innerBusyNow = () => busy;
+    w.act = () => land(x, w);
+    await assign(x, lead, w, { items: undefined });
+    await until(() => x.evs('unit_stop_quiet').some((e) => e.data.because === 'inner_work'));
+    busy = false; assert.equal(x.U().stops.onInnerQuiet(w), 'fallback');
+    await until(() => x.status()[0] === 'done');
+    await until(() => leadTexts(x, lead).some((t) => t.includes('om1 답') && t.includes('착지함')));
+    await until(() => !fs.existsSync(x.wt), { timeoutMs: 15000 });
+  } finally { await x.stop(); }
+});
+test('OmO 워커의 대신 닫기가 다른 까닭으로 거절돼도 부모에게 알린다. 알림이 말한 --review 길로 착지 대기가 된다', async () => {
+  const x = await omo('om2'); const { lead, w } = x;
+  try {
+    const real = x.b.lander.doneCheck; x.b.lander.doneCheck = async () => { throw new Error('git이 답하지 않았다'); };
+    await assign(x, lead, w);
+    await until(() => x.stopped().length === 1); assert.match(x.stopped()[0], /git이 답하지 않았다/); assert.deepEqual(x.status(), ['open']);
+    x.b.lander.doneCheck = real;
+    await assign(x, lead, w, { items: undefined, landReview: true });
+    await until(() => x.status()[0] === 'done');
+    await until(() => leadTexts(x, lead).some((t) => t.includes('착지 대기(검토): @om2')));
+    assert.equal(x.stopped().length, 1);
+    assert.equal((await land(x, lead, 'om2')).board.landed, true);
+  } finally { await x.stop(); }
+});
+
+test('child-kill한 --keep 워커의 무시 파일: 옮긴 자리를 child-kill 답에 적고 워크트리를 지운다', async () => {
+  const x = await setup(); const { lead } = x; const { w, wt } = x.ws.w1; w.worker = { keep: true, lean: { mcp: [], plugins: [] } };
+  try {
+    await assign(x, lead, w); await until(() => x.store.openTryOf(w.sessionId));
+    fs.appendFileSync(path.join(x.dir, '.git', 'info', 'exclude'), '/experiments/\n');
+    fs.mkdirSync(path.join(wt, 'experiments')); fs.writeFileSync(path.join(wt, 'experiments', 'r.md'), 'r');
+    assert.equal((await land(x, w)).git.ok, true);
+    assert.equal((await x.U().doneVerb(w, { result: 'ok', text: '끝' })).land, 'landed'); assert.ok(fs.existsSync(wt));
+    const r = await x.b.branch.killChild(lead, { name: 'w1' });
+    assert.equal(r.killed[0].worktree, 'removed', JSON.stringify(r)); assert.equal(fs.existsSync(wt), false);
+    assert.match(r.killed[0].note, /무시하는 파일 1개.*\/\.atrium\/records\/wt-w1로 옮겨 두었다/);
+    assert.equal(fs.readFileSync(path.join(x.dir, '.atrium', 'records', 'wt-w1', 'experiments', 'r.md'), 'utf8'), 'r');
+  } finally { await x.stop(); }
+});

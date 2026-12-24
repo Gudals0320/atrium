@@ -68,8 +68,8 @@ export function ownersOf(wtKey, sessions, placeOf = null) {
   }
   return n;
 }
-// 잃을 것 한 줄(카드). dirty: 커밋 안 한 파일 수, ahead: 대상에 없는 커밋 수(모르면 null)
-export const itemText = (lang, x) => (x.dead ? t(lang, 'deadItem', { name: folderOf(x.path), files: x.files || 0, more: !!x.more }) : t(lang, 'item', { name: x.branch || folderOf(x.path), dirty: x.dirty || 0, ahead: x.ahead, merge: !!x.merge }));
+// 잃을 것 한 줄(카드). dirty: 커밋 안 한 파일 수, ahead: 대상에 없는 커밋 수(모르면 null), ignored: 주 체크아웃으로 옮기지 못한 무시 파일(clean의 ignored_failed)
+export const itemText = (lang, x) => (x.dead ? t(lang, 'deadItem', { name: folderOf(x.path), files: x.files || 0, more: !!x.more }) : t(lang, 'item', { name: x.branch || folderOf(x.path), dirty: x.dirty || 0, ahead: x.ahead, merge: !!x.merge, ignored: x.ignored ? { files: x.ignored.files, mb: (x.ignored.bytes / 1048576).toFixed(1), more: x.ignored.why === 'too_big' } : null }));
 
 function gitOut(cwd, args, timeout = 30_000) {
   return new Promise((res) => execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, timeout }, (err, out) => res(err ? null : String(out || ''))));
@@ -296,16 +296,16 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     const r = await b.lander.clean({ root: w.root, worktree: x.path, branch: x.branch || null, target, keepBranch: true, parent: former.parent, name: former.name, ...(skip ? { skipUntracked: skip } : {}) });
     if (r.ok) {
       status.delete(x.key); since.delete(x.key);
-      event('worktree_orphan_removed', { key: w.key, path: x.path, branch: x.branch || null, target, merge, leftover: r.leftover || null, ...(r.copies ? { recordCopies: r.copies } : {}) });
+      event('worktree_orphan_removed', { key: w.key, path: x.path, branch: x.branch || null, target, merge, leftover: r.leftover || null, ...(r.copies ? { recordCopies: r.copies } : {}), ...(r.ignored ? { ignored: r.ignored } : {}) });
       log('removed orphan worktree ' + x.path + (x.branch ? ' (' + x.branch + ')' : '') + ' -> in ' + target + (r.leftover ? ' leftover ' + JSON.stringify(r.leftover) : ''));
-      if (!merge && !former.quiet) tell(w, x, target, merge, former); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
+      if ((!merge && !former.quiet) || r.ignored) tell(w, x, target, merge, former, r.ignored); // 걷은 병합 봇 체크아웃은 이벤트·로그만(알릴 주인이 없다)
       syncCard(w.key);
       changed();
       return;
     }
     const loss = await measureLoss(x.path, target, skip);
     const first = !status.has(x.key);
-    status.set(x.key, { key: x.key, wsKey: w.key, root: w.root, path: x.path, branch: x.branch || null, head: x.head || null, merge, why: r.why || 'kept', dirty: loss.dirty, ahead: loss.ahead, checkedAt: now() });
+    status.set(x.key, { key: x.key, wsKey: w.key, root: w.root, path: x.path, branch: x.branch || null, head: x.head || null, merge, why: r.why || 'kept', dirty: loss.dirty, ahead: loss.ahead, ...(r.why === 'ignored_failed' ? { ignored: r.ignored } : {}), checkedAt: now() });
     if (first) { event('worktree_orphan', { key: w.key, path: x.path, branch: x.branch || null, why: r.why || null, dirty: loss.dirty, ahead: loss.ahead, merge }); log('orphan worktree kept ' + x.path + ' (' + (r.why || '?') + ', dirty ' + loss.dirty + ', ahead ' + loss.ahead + ')'); }
     syncCard(w.key);
     if (first) changed();
@@ -327,10 +327,10 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     leads.sort((a, c) => (c.touchedAt || c.createdAt || 0) - (a.touchedAt || a.createdAt || 0));
     return leads[0] || null;
   }
-  function tell(w, x, target, merge, former) {
+  function tell(w, x, target, merge, former, ignored = null) {
     const to = notifyTarget(w, former);
     if (!to || !b.queue || typeof b.queue.enqueue !== 'function') return;
-    try { b.queue.enqueue(to.sessionId, t(langFor(b, to), 'removed', { path: x.path, branch: x.branch || null, target, merge }), { origin: { kind: 'board' } }); } catch (e) { log('wt orphan tell ' + e.message); }
+    try { b.queue.enqueue(to.sessionId, t(langFor(b, to), 'removed', { path: x.path, branch: x.branch || null, target, merge, ignored }), { origin: { kind: 'board' } }); } catch (e) { log('wt orphan tell ' + e.message); }
   }
 
   // ---------- 사람 할 일 카드(리포마다 하나) ----------
@@ -367,12 +367,13 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     const name = t(lang, 'cardName', { repo });
     const card = d.store().addDecision({ sessionId: WT_SID, name, question, options: [t(lang, 'del'), t(lang, 'keep')], why: t(lang, 'cardWhy', { mins: Math.round(graceMs / 60_000), wt: wtItems.length > 0, dead: dead.length > 0 }), createdAt: now() });
     st().addEvent(WT_SID, 'decision_todo', { id: card.id, by: 'board', scope: 'worktrees', key: wsKey, paths: items.map((x) => x.path) });
-    const entry = { id: card.id, wsKey, items: items.map((x) => ({ key: x.key, path: x.path, root: x.root, branch: x.branch, ...(x.dead ? { dead: true } : {}) })) };
+    const entry = { id: card.id, wsKey, items: items.map((x) => ({ key: x.key, path: x.path, root: x.root, branch: x.branch, ...(x.dead ? { dead: true } : {}), ...(x.ignored ? { ignored: true } : {}) })) };
     saveCards([...cards().filter((c) => c.wsKey !== wsKey), entry]);
     d.claim(card.id, (answer, via) => onAnswer(entry, answer, via));
     try { d.push({ sessionId: WT_SID, name, workspaceKey: wsKey }, card); } catch {}
     d.changed();
   }
+  // 무시 파일(git status에 없다)은 지우기 전에 옮긴다. 옮기지 못했는데 카드가 그것을 말하지 않았으면(ignored 없음) 지우지 않고 그 파일을 적은 카드로 다시 묻는다
   // 사람의 답. 지우기 보기만 지운다(그때도 주인이 없는 것만). 두기·자유 답·무시는 그 자리를 다시 묻지 않는다
   async function onAnswer(entry, answer, via) {
     saveCards(cards().filter((c) => c.id !== entry.id));
@@ -384,14 +385,21 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
       return;
     }
     const owned = ownedFns.get(entry.wsKey) || ((k) => ownersOf(k, [...b.sessions.values()]));
+    let ask = false;
     for (const x of entry.items) {
       if (x.dead) { removeDead(entry, x, via); continue; }
       if (owned(x.key) > 0) { event('worktree_orphan_skip', { path: x.path, why: 'owned' }); continue; }
-      const r = await b.lander.clean({ root: x.root, worktree: x.path, branch: x.branch || null, force: true }).catch((e) => ({ ok: false, why: 'error', error: e.message }));
-      event('worktree_orphan_removed', { key: entry.wsKey, path: x.path, branch: x.branch || null, by: 'human', via: via || null, ok: !!r.ok, why: r.why || null, leftover: r.leftover || null });
+      const r = await b.lander.clean({ root: x.root, worktree: x.path, branch: x.branch || null, force: true, dropIgnored: !!x.ignored }).catch((e) => ({ ok: false, why: 'error', error: e.message }));
+      event('worktree_orphan_removed', { key: entry.wsKey, path: x.path, branch: x.branch || null, by: 'human', via: via || null, ok: !!r.ok, why: r.why || null, leftover: r.leftover || null, ...(r.ignored ? { ignored: r.ignored } : {}) });
       log('orphan worktree ' + (r.ok ? 'removed' : 'not removed') + ' by human ' + x.path + ' ' + JSON.stringify(r));
+      if (r.why === 'ignored_failed') {
+        const loss = await measureLoss(x.path, await targetOf(x.root));
+        status.set(x.key, { key: x.key, wsKey: entry.wsKey, root: x.root, path: x.path, branch: x.branch || null, head: null, merge: false, ...(status.get(x.key) || {}), why: r.why, dirty: loss.dirty, ahead: loss.ahead, ignored: r.ignored, checkedAt: now() });
+        ask = true;
+      } else if (r.ignored) { closedCache = null; const former = formerOf(x.key); const to = notifyTarget({ key: entry.wsKey, root: x.root }, former); if (to) b.lander.tellIgnored(to.sessionId, { worktree: x.path, name: former.name }, r); }
       if (r.ok) { status.delete(x.key); since.delete(x.key); }
     }
+    if (ask) syncCard(entry.wsKey);
     changed();
   }
   // 사람이 고른 끊긴 폴더 지우기: 그때도 끊겨 있고(살아 있는 .git 없음) 세션이 없는 것만. 파일째 지우되 링크 안으로는 들어가지 않는다(finishRemove)

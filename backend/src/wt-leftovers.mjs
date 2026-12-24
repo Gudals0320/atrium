@@ -127,7 +127,8 @@ const slashOf = (p) => String(p).split(path.sep).join('/');
 //   진단 표본(files, 최대 5개)은 목록이 아니다. 목록이 없는 옛 자리(이 고침 전에 남긴 것)는 확인할 수 없으니 지우지 않는다.
 export const INV_MAX = 2000; // 넘으면 more: 목록 밖의 파일은 새 파일로 본다(지우지 않는다)
 // → { ino, birth, files: { 상대 경로: [크기, 고친 때] | ['link'] }, more } | null(폴더 없음). 링크는 따라가지 않는다
-export function leftoverInventory(dir, max = INV_MAX) {
+//   seen: 치우기 전에 옮긴 무시 파일의 그때 [크기, 고친 때](wt-ignored.mjs). 옮긴 뒤 바뀐 파일은 옛 값을 적어, 다시 치울 때 바뀐 파일로 보고 남기게 한다
+export function leftoverInventory(dir, max = INV_MAX, seen = null) {
   const st = dir ? lstat(dir) : null;
   if (!st) return null;
   const files = {}; let n = 0, more = false;
@@ -143,6 +144,7 @@ export function leftoverInventory(dir, max = INV_MAX) {
     }
   };
   walk(dir, '');
+  for (const [r, v] of Object.entries(seen || {})) if (files[r]) files[r] = v;
   return { ino: String(st.ino), birth: st.birthtimeMs, files, more };
 }
 // 지금 자리가 남길 때 목록과 같은가 → { same, changed: [상대 경로] }. 없어진 파일은 바뀐 것이 아니다

@@ -331,6 +331,7 @@ async function main() {
     return;
   }
   say(T('killed', { list: x.killed.map((k) => `@${k.name}${k.closed ? '' : T('killFail', { err: k.error || '' })}`).join(', ') }));
+  for (const k of x.killed) if (k.note) say(k.note); // 치운 워크트리의 무시 파일(land.mjs ignoredText)
   if (x.kept && x.kept.length) say(T('kept', { list: x.kept.map((k) => `@${k.name}(${relWord(k.relation)})`).join(', ') })); // P156
 }
 // P419: 관계 낱말, 동료에게 보낼 때(cli-contract peerRuleShortOf: 한국어는 PEER_RULE_SHORT 그대로)

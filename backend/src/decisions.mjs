@@ -726,6 +726,8 @@ export class Decisions {
     // P346: 문서 시작 알림 한 줄(doc-watch.mjs, 워크스페이스마다 한 번)은 판 명령 알림 다음
     let ds = null; try { ds = this.b.docs && this.b.docs.attachFront ? this.b.docs.attachFront(d.sessionId, d.deliveryId) : null; } catch (e) { this.b.log('doc start error', e && e.stack); }
     if (ds) vn = vn ? vn + '\n' + ds : ds;
+    let ln = null; try { ln = !entry && this.b.lander && this.b.lander.attachFront ? this.b.lander.attachFront(d.sessionId, d.deliveryId) : null; } catch (e) { this.b.log('land note error', e && e.stack); } // 치운 워크트리의 무시 파일을 옮긴 자리(land.mjs)
+    if (ln) vn = vn ? vn + '\n' + ln : ln;
     const front = (t) => (vn && t ? vn + '\n' + t : vn || t || null);
     // P306: 사람이 바꾼 목표 레인 알림(plan-notify.mjs)도 같은 자리에 싣는다(결정 답 뒤)
     let pn = null; try { pn = !entry && this.b.planNotes ? this.b.planNotes.attach(d.sessionId, d.deliveryId, 'ride') : null; } catch {}

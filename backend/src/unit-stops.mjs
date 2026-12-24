@@ -245,8 +245,8 @@ export class UnitStops {
     const d = tr.deliveryId ? st.getDelivery(tr.deliveryId) : null;
     if (!d || d.status !== 'confirmed' || st.openUnitsFromCount(s.sessionId)) return null;
     const unit = st.getUnit(tr.unitId);
+    if (s.orch && s.orch.reportFallback === 'last_answer' && this.units.fallbackDone) { this.units.fallbackDone(s, tr, this.turnAt.get(s.sessionId) || 0); return 'fallback'; } // P298: 하위가 끝나 조용해졌다 → 마지막 답으로 닫는다(앞서 대신 닫기가 거절돼 알렸어도 다시 해 본다: 그새 착지했을 수 있다)
     if (this.idleSent.has(tr.id)) return null;
-    if (s.orch && s.orch.reportFallback === 'last_answer' && this.units.fallbackDone) { this.units.fallbackDone(s, tr, this.turnAt.get(s.sessionId) || 0); return 'fallback'; } // P298: 하위가 끝나 조용해졌다 → 마지막 답으로 닫는다
     this.units.recordStop(s, tr, 'idle_no_done');
     return this.add(tr, unit, 'idle_no_done') ? 'idle_no_done' : null;
   }

@@ -31,6 +31,9 @@ export const TEXTS = {
     closeSoon: ({ child, min }) => 'The board closes @' + child + ' in ' + min + ' min (a new `atrium prompt` keeps it open; once closed, `atrium revive ' + child + '` brings it back).',
     fallbackMark: '[Closed by the board with the last answer]',
     noAnswer: '(could not read the last answer)',
+    // 판이 대신 닫지 못했다(멈춤 알림의 덧말, 받는 부모의 언어)
+    fallbackNotLanded: ({ child, branch, target, ahead }) => `the board could not close it with the last answer because it has not landed: branch ${branch} is ${ahead} commit(s) ahead of ${target}. To review and land it yourself: atrium prompt ${child} "<task>" --review, then atrium land ${child} after its report`,
+    fallbackRefused: ({ error }) => `the board could not close it with the last answer: ${error}`,
     reassign: 'To hand it over again, start a new sub worker (atrium child)',
     screenError: ({ error }) => 'Error on screen: ' + error,
     lateDone: ({ next }) => 'Late report: it came after the board had ended this task\'s try without a report (the worker rested) and handed over the next task ' + next + ', which stays open.',
@@ -60,6 +63,8 @@ export const TEXTS = {
     closeSoon: ({ child, min }) => '판이 ' + min + '분 뒤 @' + child + '를 닫는다(그 전에 새로 `atrium prompt`하면 두고, 닫힌 뒤에는 `atrium revive ' + child + '`로 되살린다).',
     fallbackMark: '[판이 마지막 답으로 닫음]',
     noAnswer: '(마지막 답을 읽지 못했다)',
+    fallbackNotLanded: ({ child, branch, target, ahead }) => `판이 마지막 답으로 닫지 못했다. 착지하지 않았다: 브랜치 ${branch}가 ${target}보다 커밋 ${ahead}개 앞섬. 네가 검토하고 착지하려면 atrium prompt ${child} "<할 일>" --review, 그 보고 뒤 atrium land ${child}`,
+    fallbackRefused: ({ error }) => `판이 마지막 답으로 닫지 못했다: ${error}`,
     reassign: '다시 맡기려면 새 하위를 띄운다(atrium child)',
     screenError: ({ error }) => '화면의 오류: ' + error,
     lateDone: ({ next }) => '늦은 보고: 판이 보고 없이 쉼으로 이 일의 시도를 끝내고 다음 일 ' + next + '을 넣은 뒤 왔다. ' + next + '은 열린 채다.',

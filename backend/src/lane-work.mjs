@@ -101,10 +101,19 @@ export class LaneWork {
     return unitLaneState(u, mu);
   }
   // 일의 상태가 바뀌었을 수 있다: 이음마다 마지막으로 쓴 상태와 다르면 기록 한 줄·이벤트·plan.changed. 실패해도 부른 쪽을 깨지 않는다
-  touch(unitId, { linker = null, only = null } = {}) {
-    try { return this.touchNow(unitId, { linker, only }); } catch (e) { if (this.b.log) this.b.log('lane work error', e && e.stack); return 0; }
+  //   landedBy: atrium land <워커>를 친 세션 ID(land.mjs)
+  touch(unitId, { linker = null, only = null, landedBy = null } = {}) {
+    try { return this.touchNow(unitId, { linker, only, landedBy }); } catch (e) { if (this.b.log) this.b.log('lane work error', e && e.stack); return 0; }
   }
-  touchNow(unitId, { linker, only }) {
+  // 관리자가 이 합침을 이미 아는가: 이 일의 done 보고를 받았거나(대기열·기다림) 스스로 착지했다
+  knows(owner, u, landedBy) {
+    if (!owner) return false;
+    if (landedBy === owner) return true;
+    if (u.from !== owner) return false;
+    const tr = this.store().lastTryOfUnit(u.id);
+    return !!tr && (tr.claimedBy === 'queue' || tr.claimedBy === 'wait');
+  }
+  touchNow(unitId, { linker, only, landedBy = null }) {
     const st = this.store();
     const links = st.unitLanes(unitId).filter((l) => !only || only.includes(l.item));
     if (!links.length) return 0;
@@ -139,8 +148,9 @@ export class LaneWork {
         n++;
       }
       if (P) P.emit(r, { by, via: 'agent', at, manager, changes });
-      // P501: 판이 git으로 확인한 합침은 조용히 일어나므로 켠 레인이면 관리자에게 모은다(보고됨·실패·끊김은 done·멈춤 알림으로 이미 간다)
-      if (state === 'merged' && this.b.laneDrive) try { this.b.laneDrive.gatherWork(r, changes.map((c) => ['work:' + c.ref, c.summary])); } catch (e) { if (this.b.log) this.b.log('lane drive gather error', e && e.stack); }
+      // P501: 판이 git으로 확인한 합침은 켠 레인이면 관리자에게 모은다(보고됨·실패·끊김은 done·멈춤 알림으로 이미 간다).
+      //   워커 착지(k16)는 done 보고가 맡긴 세션에게 가므로 관리자가 이미 알면 모으지 않는다(같은 소식으로 약 1분 뒤 또 깨웠다, 2026-12-24)
+      if (state === 'merged' && this.b.laneDrive && !this.knows(r.owner, u, landedBy)) try { this.b.laneDrive.gatherWork(r, changes.map((c) => ['work:' + c.ref, c.summary])); } catch (e) { if (this.b.log) this.b.log('lane drive gather error', e && e.stack); }
     }
     if (n && this.b.laneDrive) try { this.b.laneDrive.poke(); } catch {} // P501: 서명이 바뀌었을 수 있다(판정은 타이머로 미룬다: P369)
     return n;
