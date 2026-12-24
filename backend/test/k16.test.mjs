@@ -426,3 +426,18 @@ test('OmO 워커의 대신 닫기가 다른 까닭으로 거절돼도 부모에�
     assert.equal((await land(x, lead, 'om2')).board.landed, true);
   } finally { await x.stop(); }
 });
+
+test('child-kill한 --keep 워커의 무시 파일: 옮긴 자리를 child-kill 답에 적고 워크트리를 지운다', async () => {
+  const x = await setup(); const { lead } = x; const { w, wt } = x.ws.w1; w.worker = { keep: true, lean: { mcp: [], plugins: [] } };
+  try {
+    await assign(x, lead, w); await until(() => x.store.openTryOf(w.sessionId));
+    fs.appendFileSync(path.join(x.dir, '.git', 'info', 'exclude'), '/experiments/\n');
+    fs.mkdirSync(path.join(wt, 'experiments')); fs.writeFileSync(path.join(wt, 'experiments', 'r.md'), 'r');
+    assert.equal((await land(x, w)).git.ok, true);
+    assert.equal((await x.U().doneVerb(w, { result: 'ok', text: '끝' })).land, 'landed'); assert.ok(fs.existsSync(wt));
+    const r = await x.b.branch.killChild(lead, { name: 'w1' });
+    assert.equal(r.killed[0].worktree, 'removed', JSON.stringify(r)); assert.equal(fs.existsSync(wt), false);
+    assert.match(r.killed[0].note, /무시하는 파일 1개.*\/\.atrium\/records\/wt-w1로 옮겨 두었다/);
+    assert.equal(fs.readFileSync(path.join(x.dir, '.atrium', 'records', 'wt-w1', 'experiments', 'r.md'), 'utf8'), 'r');
+  } finally { await x.stop(); }
+});
