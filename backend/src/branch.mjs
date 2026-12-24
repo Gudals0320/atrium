@@ -1332,7 +1332,7 @@ export class Branch {
         const r = await b.kill({ session: id, confirm: true }); if (!r.closed) this.byParentKill.delete(id);
         const cleaned = kj && r.closed && this.lander ? await this.lander.clean(kj).catch((e) => ({ ok: false, why: e.code || e.message })) : null; // 깨끗하고 대상에 들었을 때만 지운다(clean이 다시 본다)
         if (cleaned) { b.store.addEvent(id, 'land_cleanup', { path: kj.worktree, by: 'child-kill', ...cleaned }); this.lander.changed(null); }
-        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}) });
+        killed.push({ name: x.name, closed: !!r.closed, ...(cleaned ? { worktree: cleaned.ok ? 'removed' : 'kept:' + (cleaned.why || '?') } : {}), ...(cleaned && cleaned.ignored ? { note: this.lander.ignoredText(lang, kj, cleaned).replace(/^\[Atrium\] /, '') } : {}) }); // note: 무시 파일을 옮긴 자리, 또는 옮기지 못해 워크트리를 남긴 까닭
       }
       catch (e) { this.byParentKill.delete(id); killed.push({ name: x.name, closed: false, error: e.code || e.message }); }
     }

@@ -170,3 +170,36 @@ test('주인 없는 워크트리: 두기는 다시 묻지 않는다, 판이 다�
     assert.equal((wt.view(t2.wsKey).find((a) => a.wt === pathKey(hal)) || {}).orphan, true);
   } finally { wt.stop(); try { t.st.close(); } catch {} }
 });
+
+test('주인 없는 워크트리의 무시 파일: 저절로 지울 때 먼저 옮기고 알림에 적는다. 못 옮기면 남기고 카드에 적으며, 사람이 그 카드에서 고를 때만 함께 지운다', async () => {
+  const r = repo();
+  fs.appendFileSync(path.join(r.dir, '.gitignore'), 'experiments/\n'); G(r.dir, 'commit', '-qam', 'ignore experiments');
+  const put = (wt, text) => { fs.mkdirSync(path.join(wt, 'experiments')); fs.writeFileSync(path.join(wt, 'experiments', 'r.md'), text); };
+  const small = r.add('small', { commits: 1, merged: true }); put(small, 'ok');
+  const big = r.add('big'); put(big, 'over the cap');
+  const dirty = r.add('dirty2'); put(dirty, 'over the cap too'); fs.writeFileSync(path.join(dirty, 'n.txt'), 'n');
+  const t = board(r.dir);
+  t.b.lander.ignoredMax.maxBytes = 5;
+  const lead = t.open('lead', r.dir); t.closedRec('w-small', small, lead.sessionId);
+  let clock = 1_000_000;
+  const wt = attachWorktrees(t.b, { tickMs: 0, now: () => clock, orphanGraceMs: 1000 });
+  try {
+    await wt.sync('start'); clock += 2000; await wt.sync('tick');
+    const q = () => (cardsOf(t.st)[0] || { question: '' }).question;
+    await until(() => !fs.existsSync(small) && q().includes('worktree-big') && q().includes('worktree-dirty2'), 30000, '지움과 카드');
+    assert.equal(fs.readFileSync(path.join(r.dir, '.atrium/records/wt-small/experiments/r.md'), 'utf8'), 'ok');
+    assert.ok(t.sent.some((m) => m.sid === lead.sessionId && m.text.includes('/.atrium/records/wt-small')), JSON.stringify(t.sent));
+    assert.match(q(), /worktree-big: 고친 파일 없음 · 커밋은 모두 합쳐짐 · 옮기지 못한 무시 파일 적어도 1개\(0\.0MB, 지우면 사라짐\)/);
+    assert.match(q(), /worktree-dirty2: 고친 파일 1 · 커밋은 모두 합쳐짐(?! · 옮기지)/, '더러움에서 멈춰 무시 파일은 아직 모른다');
+    // 옮긴 자리 한 줄은 판의 실어 보내기(decisions.mjs attachFront)로 부모의 다음 글 앞에 붙는다
+    t.b.lander.tellIgnored(lead.sessionId, { worktree: small, name: 'w' }, { worktree: true, ignored: { dir: 'X:/kept', files: 1, bytes: 1 } });
+    assert.match(t.b.decisions.attachFront({ sessionId: lead.sessionId, deliveryId: 'dr', origin: 'human' }) || '', /X:\/kept/);
+    const first = cardsOf(t.st)[0];
+    t.b.decisions.answer({ id: first.id, answer: '지우기' });
+    await until(() => !fs.existsSync(big) && cardsOf(t.st).some((c) => c.id !== first.id), 30000, '카드가 적은 것은 지우고 적지 않은 것은 다시 묻는다');
+    assert.ok(fs.existsSync(path.join(dirty, 'experiments', 'r.md')));
+    assert.match(q(), /worktree-dirty2: 고친 파일 1 .*옮기지 못한 무시 파일/);
+    t.b.decisions.answer({ id: cardsOf(t.st)[0].id, answer: '지우기' });
+    await until(() => !fs.existsSync(dirty), 30000, '알고 고른 지우기');
+  } finally { wt.stop(); try { t.st.close(); } catch {} }
+});
