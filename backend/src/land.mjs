@@ -321,7 +321,7 @@ export class Lander {
       const child = this.b.sessions.get(childId);
       const cname = child ? shownName(child) || child.name : this.nameOf(childId);
       try { st.addNews({ sessionId: childId, name: cname, at: Date.now(), kind: 'merge', task: t(lang, 'newsTask', { child: cname }), text: t(lang, 'newsLanded', { child: cname, hash: short(tip), target: p.target }), result: 'ok' }); } catch (e) { this.log('land news ' + e.message); }
-      try { this.units.laneTouch(u.id); } catch {}
+      try { this.units.laneTouch(u.id, { landedBy: caller.sessionId }); } catch {}
       const m = u.meta.landWait || {};
       this.closeSoon(child || { sessionId: childId, name: cname }, { root: p.root, worktree: p.worktree, branch: p.branch, target: p.target, holder: p.holder, parent: caller.sessionId, name: cname, ...(m.remote ? { remote: m.remote } : {}) });
       this.changed(m.ws);

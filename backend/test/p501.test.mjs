@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
@@ -742,5 +742,68 @@ test('P501 지시 ready3-3 재촉의 턴이 사람의 답(working → waiting �
     await until(() => !!B.b.plans.view(B.b.store.getPlan(planId)).stalled, 1500);
     assert.equal(B.b.plans.view(B.b.store.getPlan(planId)).stalled.why, 'no_progress');
     assert.equal(cards(B).length, 1);
+  } finally { await B.stop(); }
+});
+
+// ---------- 착지 보고를 이미 받은 관리자(2026-12-24) ----------
+// 경위: 워커 착지(k16) 뒤 done 보고가 관리자에게 가고, 이어 lane-work touch가 같은 합침을 모아 약 1분 뒤 또 깨웠다(판 기록에서 레인 깨우기 24번 중 11번).
+//   병합 봇 때는 합침이 조용히 일어나 필요했던 길이다. 불변식: 그 일의 보고를 받았거나(대기열·기다림) 스스로 착지한 관리자에게는 모으지 않는다. 다른 세션이 받았거나 아무도 못 받았으면 모은다.
+const quiet = async (b, lead) => { await until(() => deriveState(lead.rt).state === 'ready' && b.queue.pending(lead.sessionId) === 0); };
+// from이 worker에게 맡긴 레인 항목 일 → 착지하고 done ok(판이 확인한 착지 meta.landed)
+function landDone(b, from, worker, planId, item) {
+  const id = 'uL' + item.replace('.', ''); const st = b.store;
+  st.insertUnit({ id, from: from.sessionId, to: worker.sessionId, origin: 'child', spec: '일', status: 'open', createdAt: Date.now(), meta: { landed: { tip: 'abc1234', target: 'dev', branch: 'w' } } });
+  st.insertTry({ id: 't' + id, unitId: id, sessionId: worker.sessionId, header: true, deliveryId: null, startedAt: Date.now() });
+  st.addUnitLane({ unitId: id, planId, item, reopen: false, by: 'lead', at: Date.now() });
+  b.lander.afterDone = () => {}; // 닫기·치우기는 이 시험의 몫이 아니다
+  U(b).done(worker, { result: 'ok', text: '착지했다' }, { selfLand: { state: 'landed', lines: ['착지함'], canon: null } });
+  return id;
+}
+const state = (b, id) => b.store.unitLanes(id)[0].state;
+
+test('착지 보고를 받은 관리자(대기열·기다림)는 같은 합침으로 깨우지 않는다: 기록 줄과 lane_work는 그대로, 연속 깨운 수 0', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B); const w = B.add('w1');
+    const id = landDone(B.b, lead, w, planId, 'M1.1');
+    assert.equal(tries(B.b)[0].claimed_by, 'queue');
+    await until(() => lead.texts.some((t) => t.includes('착지했다'))); await quiet(B.b, lead);
+    const waiter = U(B.b).addWaiter(lead.sessionId, w.sessionId);
+    const id2 = landDone(B.b, lead, w, planId, 'M1.2'); assert.ok(waiter.got);
+    await tick(600);
+    assert.deepEqual(wakes(lead), []); assert.equal(evs(B.b, 'lane_wake').length, 0); assert.equal(B.b.laneDrive.wakesOf(lead.sessionId), 0);
+    assert.equal(state(B.b, id), 'merged'); assert.equal(state(B.b, id2), 'merged');
+    assert.equal(evs(B.b, 'lane_work').filter((e) => e.state === 'merged').length, 2, '레인 이벤트는 그대로');
+    assert.equal(B.b.store.db.prepare("SELECT count(*) n FROM plan_log WHERE plan_id = ? AND summary LIKE '%병합됨%'").get(planId).n, 2, '바뀜 줄은 그대로');
+  } finally { await B.stop(); }
+});
+
+test('착지 보고가 다른 세션에게 갔거나 맡긴 세션이 닫혔으면 관리자를 깨운다', async () => {
+  const B = await board();
+  try {
+    const { lead, planId } = await lane(B); const other = B.add('other'), w = B.add('w1');
+    landDone(B.b, other, w, planId, 'M1.1');
+    await until(() => wakes(lead).length === 1); assert.match(wakes(lead)[0], /M1\.1 @w1 병합됨/);
+    await quiet(B.b, lead); B.b.closeSession(other, 'killed');
+    landDone(B.b, other, w, planId, 'M1.2'); // 받은 세션 없음(claimed_by record)
+    await until(() => wakes(lead).length === 2); assert.match(wakes(lead)[1], /M1\.2 @w1 병합됨/);
+  } finally { await B.stop(); }
+});
+
+test('관리자가 atrium land <워커>로 스스로 착지했으면 모으지 않고, 할 일이 남은 채 멈춘 재촉은 그대로 온다', async () => {
+  const dir = tmp(); const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', windowsHide: true }).trim();
+  git('init', '-q', '-b', 'dev'); git('commit', '-q', '--allow-empty', '-m', 'init'); const tip = git('rev-parse', 'HEAD');
+  const B = await board({ dir, drive: { nudgeMs: 700 } });
+  try {
+    const { lead, planId } = await lane(B); const w = B.add('w1'); const st = B.b.store;
+    // 보고는 아무에게도 가지 않았다(claimed_by record): 스스로 착지한 것만으로 안다
+    st.insertUnit({ id: 'uR', from: lead.sessionId, to: w.sessionId, origin: 'child', spec: '일', status: 'done', createdAt: Date.now(), closedAt: Date.now(), meta: { landWait: { why: 'review', ws: B.ws.key, root: dir, target: 'dev', worktree: dir, branch: 'dev', tip } } });
+    st.addUnitLane({ unitId: 'uR', planId, item: 'M1.1', reopen: false, by: 'lead', at: Date.now() });
+    B.b.lander.closeSoon = () => {};
+    const r = await B.b.lander.landed(lead, { name: 'w1', tip });
+    assert.equal(r.landed, true); assert.equal(state(B.b, 'uR'), 'merged');
+    await until(() => wakes(lead).length === 1);
+    assert.match(wakes(lead)[0], /진행 없이 쉬는 레인/); assert.doesNotMatch(wakes(lead)[0], /병합됨/);
+    assert.deepEqual(evs(B.b, 'lane_wake').map((e) => e.why), ['nudge']);
   } finally { await B.stop(); }
 });

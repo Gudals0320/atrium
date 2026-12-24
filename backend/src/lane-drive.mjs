@@ -3,7 +3,7 @@
 //   끈 레인은 지금(P306 plan-notify)과 한 글자도 다르지 않다. 켠 레인의 모인 바뀜·서명·멈춤·관리자 없음 표시는 판 기록(plan_drive 표)에,
 //   관리자마다 연속 깨운 수는 meta laneWakes에 둔다(판을 다시 켜도 이어진다).
 // - 모으기(켠 레인만): 사람의 바뀜(plan-notify onHuman이 넘긴다. 설정 planNotify off면 사람의 바뀜은 모으지 않는다)과 판이 git으로 확인한 합침
-//   (lane-work touch의 merged). 보고됨·실패·끊김은 done·멈춤 알림으로 이미 관리자에게 가므로 모으지 않는다.
+//   (lane-work touch의 merged. 관리자가 그 일의 done 보고를 받았거나 스스로 착지했으면 모으지 않는다). 보고됨·실패·끊김은 done·멈춤 알림으로 이미 관리자에게 가므로 모으지 않는다.
 //   모인 것은 관리자에게 가는 다음 글에 실려 가고(plan-notify take → decisions attachFront·명령 바 앞), 실린 전달이 실패·취소되면 되돌린다.
 // - 깨우지 않는 때(관리자마다 blockedWhy): 관리자가 일함(working·starting), 사람을 기다림(waiting·trust_wait, 답을 기다리는 열린 카드:
 //   결정·확인·--tell 실행. 나중에(later)와 판 카드는 아니다, 하위의 질문 창이 관리자 답을 기다림), 관리자에게서 나간 열린 일(병합 일 포함, 레인과
