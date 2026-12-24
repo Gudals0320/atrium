@@ -10,6 +10,8 @@ import { checkAgentText } from './work-units.mjs';
 import { shownName } from './session-label.mjs';
 import { clip } from './text.mjs';
 import { boardLang, langFor } from './notice-lang.mjs';
+import { isSdk } from './sdk-session.mjs';
+import { argOverlaps } from './harness-contract.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/schedules.mjs';
 
@@ -19,8 +21,28 @@ const T = makeT(TEXTS, 'schedules');
 const err = (code, message, extra = {}) => Object.assign(new Error(message), { code }, extra);
 const nameOf = (s) => (s ? shownName(s) || s.name : null);
 
+// send-when 3: 승인을 묻지 않고 셸 명령을 돌리는 세션인가(bypassPermissions). 이런 세션의 --when만 카드 없이 돈다. 판은 확인 명령을 하네스 밖에서 돌리므로,
+// 그 밖의 세션이 atrium schedule 허용(ATRIUM_ALLOW)만으로 임의 명령을 돌리지 못하게 판이 막는다. 모르면 묻는다
+// - Claude Code: hook이 알려 준 지금 방식(rt.permissionMode). 이 명령 자체의 PreToolUse가 먼저 와서 도중에 바꾼 것도 맞다. 띄운 뒤 hook이 오지 않았으면 모른다.
+//   dontAsk는 허용 목록 밖의 명령을 거절하는 방식이라 묻지 않는 세션이 아니다. SDK 세션은 늘 bypassPermissions다
+// - 그 밖: 지금 방식을 알리는 신호가 없다. 띄운 인자가 승인을 끄는 것이거나 승인 체계가 없는 하네스(omo·pi)만
+const NO_APPROVAL_KINDS = new Set(['omo', 'pi']);
+export function runsUnasked(s) {
+  if (!s) return false;
+  if (isSdk(s)) return true;
+  const kind = s.kind || 'claude';
+  if (kind === 'claude') return !!s.rt && s.rt.hooksSinceLaunch > 0 && s.rt.permissionMode === 'bypassPermissions';
+  if (NO_APPROVAL_KINDS.has(kind)) return true;
+  return argOverlaps(kind, (s.harnessPlan && s.harnessPlan.args) || [], s.startCommand || '').items.some((x) => x.field === 'permissionMode' && x.value === 'bypassPermissions');
+}
+
 // 만든 예약의 사람 글(atrium schedule 출력). lang: 부르는 세션의 언어
 export function createdLines(v, { self = true, now = Date.now(), lang = 'ko' } = {}) {
+  if (v.watch && v.ask && v.ask.approve) return [ // send-when 3
+    T(lang, 'created.watchHeld', { id: v.id, who: self ? T(lang, 'created.whoSelf') : T(lang, 'created.whoOther', { name: v.targetName }), every: durText(v.everyMs, lang) }),
+    T(lang, 'created.watchHow', { shell: v.watch.shell, timeout: Math.round(v.watch.timeoutMs / 1000) }),
+    T(lang, self ? 'created.watchWaitSelf' : 'created.watchWaitOther'),
+  ];
   if (v.watch) { // P433 조건 예약
     const end = [v.times ? T(lang, 'created.watchTimes', { n: v.times }) : null, v.untilAt ? T(lang, 'created.watchUntil', { at: fmtFull(v.untilAt), rel: relText(v.untilAt - now, lang) }) : null].filter(Boolean).join(', ');
     return [
@@ -75,6 +97,17 @@ export function attachSchedules(b, f, { timers = true, runCheck = null } = {}) {
       const d = D.boardCard(r.target, { question: T(lang, 'card.question', { id: r.id, who, due: fmtFull(info.dueAt), name: r.targetName || nameOf(sessionOf(r.target)), text: clip(r.text, 120) }), options: [T(lang, 'card.send'), T(lang, 'card.skip')] });
       return d ? d.id : null;
     },
+    // send-when 3: 확인 명령 승인 카드(건 세션의 카드 목록에). 명령은 카드의 명령 칸에 글 그대로 → 카드 번호 | null
+    approveCard: (r) => {
+      const D = decisions(), s = sessionOf(r.by.sessionId);
+      if (!D || !s) return null;
+      const lang = BL(), t = sessionOf(r.target), w = r.spec.when;
+      return D.boardCard(s.sessionId, {
+        question: T(lang, 'watch.card.question', { id: r.id, name: nameOf(s), shell: w.shell, every: durText(r.spec.everyMs, lang) }),
+        why: T(lang, 'watch.card.why', { name: r.targetName || nameOf(t), cwd: (t && ((t.rt && t.rt.cwd) || t.cwd)) || '?', text: clip(r.text, 120) }),
+        options: [T(lang, 'watch.card.yes'), T(lang, 'watch.card.no')], cmds: [w.cmd],
+      }).id;
+    },
     cardOpen: (id) => { const D = decisions(); const d = D ? D.store().getDecision(id) : null; return !!d && d.state === 'open'; },
     closeCard: (id) => { const D = decisions(); if (!D) return; D.unclaim(id); D.store().endDecision(id, { state: 'closed', via: 'schedule' }); D.changed(); },
     claimCard: (id, fn) => { const D = decisions(); if (D) D.claim(id, fn); },
@@ -111,10 +144,10 @@ export function attachSchedules(b, f, { timers = true, runCheck = null } = {}) {
     }
     const v = engine.create({
       target: { sessionId: t.sessionId, name: nameOf(t), workspaceKey: t.workspaceKey || null }, text,
-      when: { in: o.in, at: o.at, every: o.every, times: o.times, until: o.until, cmd: o.when, shell: o.shell, timeout: o.timeout }, missed: o.missed,
+      when: { in: o.in, at: o.at, every: o.every, times: o.times, until: o.until, cmd: o.when, shell: o.shell, timeout: o.timeout }, missed: o.missed, needOk: !runsUnasked(caller),
       by: { kind: 'agent', sessionId: caller.sessionId, name: nameOf(caller), via: 'cli' }, source: 'agent', lang,
     });
-    b.log(`atrium schedule ${caller.name} → ${t.name} #${v.id} at ${v.dueText}${v.watch ? ' (when)' : ''}`);
+    b.log(`atrium schedule ${caller.name} → ${t.name} #${v.id} at ${v.dueText}${v.watch ? (v.ask ? ' (when, needs approval)' : ' (when)') : ''}`);
     return { ...v, self: t === caller, lines: createdLines(v, { self: t === caller, lang }) };
   };
 

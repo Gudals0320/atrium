@@ -23,10 +23,11 @@ function scheduleRow(r) {
     source: x.source || r.by_kind, origin: x.origin ?? null, raw: !!x.raw, ask: x.ask ?? null, expiresAt: x.expiresAt ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
     endedAt: x.endedAt ?? null, dismissed: !!x.dismissed, restoredFrom: x.restoredFrom ?? null, restoredTo: x.restoredTo ?? null, was: x.was ?? null, pausedAt: x.pausedAt ?? null, // P407
     check: x.check ?? null, // P433
+    approvedAt: x.approvedAt ?? null, // send-when 3: 사람이 확인 명령을 승인한 때
   };
 }
 const extraOf = (s) => J({ targetName: s.targetName ?? null, turns: s.turns || 0, source: s.source || null, origin: s.origin ?? null, raw: !!s.raw, ask: s.ask ?? null, expiresAt: s.expiresAt ?? null, byReason: (s.by && s.by.reason) || null,
-  endedAt: s.endedAt ?? null, dismissed: !!s.dismissed, restoredFrom: s.restoredFrom ?? null, restoredTo: s.restoredTo ?? null, was: s.was ?? null, pausedAt: s.pausedAt ?? null, check: s.check ?? null }); // P407, P433 check
+  endedAt: s.endedAt ?? null, dismissed: !!s.dismissed, restoredFrom: s.restoredFrom ?? null, restoredTo: s.restoredTo ?? null, was: s.was ?? null, pausedAt: s.pausedAt ?? null, check: s.check ?? null, approvedAt: s.approvedAt ?? null }); // P407, P433 check, send-when 3 approvedAt
 
 export const scheduleMethods = {
   schedules() { return this.st('SELECT * FROM schedules ORDER BY id').all().map(scheduleRow); },
@@ -39,8 +40,8 @@ export const scheduleMethods = {
   },
   // 한 줄을 통째로 저장한다(다음 때, 상태, 센 값, 최근 기록, 묻는 카드)
   saveSchedule(s) {
-    this.st('UPDATE schedules SET due_at = ?, status = ?, reason = ?, runs = ?, last_fired_at = ?, last_delivery_id = ?, history = ?, extra = ?, updated_at = ? WHERE id = ?')
-      .run(s.dueAt ?? null, s.status, s.reason ?? null, s.runs || 0, s.lastFiredAt ?? null, s.lastDeliveryId ?? null, J(s.history || []), extraOf(s), s.updatedAt ?? Date.now(), s.id);
+    this.st('UPDATE schedules SET spec = ?, due_at = ?, status = ?, reason = ?, runs = ?, last_fired_at = ?, last_delivery_id = ?, history = ?, extra = ?, updated_at = ? WHERE id = ?')
+      .run(J(s.spec || {}), s.dueAt ?? null, s.status, s.reason ?? null, s.runs || 0, s.lastFiredAt ?? null, s.lastDeliveryId ?? null, J(s.history || []), extraOf(s), s.updatedAt ?? Date.now(), s.id);
   },
   // 끝난(열린 active·멈춘 paused가 아닌) 줄 가운데 before보다 오래 고치지 않은 것을 지운다
   pruneSchedules(before) { return Number(this.st("DELETE FROM schedules WHERE status NOT IN ('active', 'paused') AND updated_at < ?").run(before).changes); },

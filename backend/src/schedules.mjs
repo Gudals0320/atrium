@@ -8,6 +8,7 @@
 //   닫힘·사람이 끝냄은 failed(target_closed), 셸은 failed(not_agent)로 건 쪽에 알린다. 대기열이 실패로 끝내면 그 까닭을 예약에 붙이고 한 번 알린다(엔진은 다시 보내지 않는다).
 // - 예약 글은 일을 만들지 않는다(판 알림 머리 한 줄 + 글). 예약은 잠재우기를 막지 않는다(sleep.mjs sessionActivity에 넣지 않는다: 그때 깨우는 것이 요점).
 // - 옮겨 실은 Claude Code 자체 예약(source carried, p389 설계 5절): 한 번(at)이나 5칸 cron(지역 시각) 되풀이, maxAgeMs(되풀이 30일 끝), dedupeKey로 겹치지 않게, cancelByKey.
+// - send-when 3: 승인을 묻는 세션이 건 조건 예약은 사람이 결정 카드에서 확인 명령을 보고 승인한 뒤에만 돈다(needsOk·hold·approve·refuse)
 // - P433 조건 예약(spec.when): 정한 간격마다 판이 확인 명령(ctx.runCheck, 백엔드 자식 프로세스, 비밀을 거른 env·대상 세션 폴더·시간 상한)을 돌리고,
 //   종료 코드 0이면 글과 출력 끝을 한 번 보내고 끝(matched). 확인 중에는 세션에 아무것도 넣지 않는다(턴·토큰 0). 끝(--until·--times, 기본 24시간)까지 안 맞으면
 //   대상에 한 줄 알리고 끝(watch_until·watch_times). 확인마다 history·사건을 쌓지 않고 결과 갈래가 바뀔 때만 남긴다. 판이 꺼진 동안은 확인하지 않는다
@@ -20,6 +21,7 @@ import { BOARD_PREFIX } from './text.mjs';
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/schedules.mjs';
 import { runJob } from './loop-watch.mjs';
+import { TODO_CMD_MAX } from './cli-contract.mjs';
 
 // P420: 글은 언어별 사전(texts/schedules.mjs). 순수 함수는 끝 인자 lang(부르는 쪽이 준다. 주지 않으면 옛 한국어), 엔진은 ctx.langOf(세션)·ctx.boardLang()
 const T = makeT(TEXTS, 'schedules');
@@ -165,6 +167,14 @@ export function tailOf(out, lines = SCHED.watchTailLines, chars = SCHED.watchTai
   return s.length > chars ? '…' + s.slice(-(chars - 1)) : s;
 }
 export const isWatch = (r) => !!(r && r.spec && r.spec.when);
+// send-when 3: 사람의 승인을 받아야 하는데 아직 받지 않은 조건 예약인가. 참이면 확인 명령을 어떤 길로도 돌리지 않는다(check가 막는다)
+//   spec.when.ask는 만들 때 정하고 바뀌지 않는다. 되살린 예약은 옛 승인을 물려받는다(승인받은 적이 없으면 다시 묻는다)
+export const needsOk = (r) => isWatch(r) && !!r.spec.when.ask && !r.approvedAt;
+// 카드에 그대로 보일 수 있는 명령인가: 카드 명령 칸(TODO_CMD_MAX)에 다 들어가고, 보이지 않거나 글 방향을 뒤집는 글자가 없다
+const HIDDEN_CHARS = /[^\P{C}\n\t]/u;
+export const showable = (cmd) => cmd.length <= TODO_CMD_MAX && !HIDDEN_CHARS.test(cmd);
+// 승인은 카드의 "승인" 보기를 고른 것뿐이다(판 언어가 그새 바뀌어도 되게 두 언어 모두). 직접 쓴 글은 승인이 아니다
+const isApproval = (a) => typeof a === 'string' && ['ko', 'en'].some((l) => T(l, 'watch.card.yes') === a.trim());
 // 결과 한 마디(글·패널 공용 값): 종료 코드 n | 시간 넘김 | 못 돌림
 export function checkWord(c, lang = 'ko') {
   if (!c) return '';
@@ -349,6 +359,7 @@ export class ScheduleEngine {
     const active = [...this.rows.values()].filter((r) => r.status === 'active');
     if (aliveAt && active.length) try { this.ctx.store.addEvent(null, 'schedule_restart', { downMs: Math.max(0, now - aliveAt), active: active.length, due: active.filter((r) => r.dueAt != null && r.dueAt <= now).map((r) => r.id) }); } catch {}
     for (const r of active) if (r.ask && r.ask.cardId != null && this.ctx.claimCard) this.ctx.claimCard(r.ask.cardId, (a) => this.answerAsk(r.id, a));
+    for (const r of active) if (needsOk(r) && (!r.ask || r.ask.cardId == null)) this.refuse(r, null); // send-when 3: 카드를 만들기 전에 꺼졌다
     this.lastTick = now;
     this.ctx.store.setMeta('schedulesAliveAt', now);
     if (timers) {
@@ -406,6 +417,10 @@ export class ScheduleEngine {
       if (!Number.isFinite(dueAt)) throw bad(T(lang, 'err.noDue'));
       if (o.recurring === false) delete spec.cron;
     }
+    if (spec.when && o.needOk) { // send-when 3
+      if (!showable(spec.when.cmd)) throw bad(T(lang, 'watch.notShowable', { n: spec.when.cmd.length, max: TODO_CMD_MAX }));
+      spec.when.ask = true;
+    }
     if (spec.when && o.missed != null && o.missed !== '') throw bad(T(lang, 'watch.noMissed')); // P433: 판이 꺼진 동안은 확인하지 않고 켜지면 곧 확인한다
     const recurring = repeats(spec);
     const r = {
@@ -419,14 +434,57 @@ export class ScheduleEngine {
     r.id = this.ctx.store.insertSchedule(r);
     this.rows.set(r.id, r);
     this.event(r, 'schedule_created', { by: by.kind, bySession: by.sessionId, source: r.source, dueAt, spec, missed: r.missed });
+    this.hold(r, lang);
     this.emit(r);
     if (this.timer) setImmediate(() => { try { this.tick(); } catch {} });
     return this.view(r, now);
+  }
+  // ---------- send-when 3: 조건 예약의 확인 명령 승인 ----------
+  // 승인받아야 하는 예약이면 명령을 보인 결정 카드를 띄우고 붙잡는다(r.ask: tick·멈춤·지금 확인이 건너뛴다). 카드를 띄우지 못하면 예약을 지우고 던진다
+  hold(r, lang) {
+    if (!needsOk(r)) return;
+    const cardId = this.ctx.approveCard ? this.ctx.approveCard(r) : null;
+    if (cardId == null) {
+      r.status = 'cancelled'; r.reason = 'refused'; this.save(r);
+      throw Object.assign(new Error(T(lang, 'watch.noCard')), { code: 'needs_approval' });
+    }
+    r.ask = { cardId, approve: true, at: this.now() };
+    if (this.ctx.claimCard) this.ctx.claimCard(cardId, (a) => this.answerAsk(r.id, a));
+    this.record(r, 'approval_ask', { cardId });
+    this.event(r, 'schedule_approval', { action: 'ask', cardId });
+    this.save(r);
+  }
+  // 사람이 승인했다. 붙잡힌 시간은 수명에서 빼지 않는다: 저절로 정한 끝(24시간·--times의 7일)은 그만큼 미루고, 사람이 읽을 시각으로 준 --until은 그대로 둔다
+  //   (지났으면 한 번 확인한 뒤 끝나고 한 줄 알린다). 첫 확인은 승인 뒤 곧, --in·--at의 때가 남았으면 그때
+  approve(r) {
+    const now = this.now();
+    const heldMs = Math.max(0, now - r.ask.at);
+    if (!r.spec.until && r.spec.untilAt) r.spec.untilAt += heldMs;
+    r.ask = null; r.approvedAt = now; r.dueAt = Math.max(r.dueAt ?? now, now);
+    this.record(r, 'approved', { heldMs });
+    this.event(r, 'schedule_approval', { action: 'approved', heldMs });
+    this.save(r);
+    return this.view(r);
+  }
+  // 거절·무시·답 없이 닫힌 카드: 예약을 지우고 건 세션에 한 줄(자기에게 건 것이어도. 기다리던 에이전트가 영영 기다리지 않게)
+  refuse(r, answer) {
+    r.ask = null; r.status = 'cancelled'; r.reason = 'refused';
+    this.record(r, 'refused', { answer: answer == null ? null : clip(answer, 80) });
+    this.event(r, 'schedule_approval', { action: 'refused' });
+    this.save(r);
+    this.tellRefused(r, answer);
+    return this.view(r);
+  }
+  tellRefused(r, answer = null) {
+    const sid = r.by && r.by.sessionId;
+    if (!sid || !this.ctx.notify) return;
+    try { this.ctx.notify(sid, T(this.sessionLang(sid), 'watch.refused', { prefix: BOARD_PREFIX, id: r.id, answer: answer ? clip(answer, 200) : null, cmd: clip(r.spec.when.cmd, 200) })); } catch {}
   }
   cancel(id, who = {}) {
     const lang = this.langIn(who);
     const r = this.find(id, lang);
     if (!OPEN(r)) throw Object.assign(new Error(T(lang, 'err.ended', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
+    const held = !!(r.ask && r.ask.approve);
     r.was = r.status; // P407: 되돌리기(restore)가 멈춘 것은 멈춘 채로
     r.status = 'cancelled'; r.reason = who.reason || 'cancelled'; r.dueAt = r.dueAt ?? null;
     if (r.ask && r.ask.cardId != null && this.ctx.closeCard) try { this.ctx.closeCard(r.ask.cardId); } catch {}
@@ -434,6 +492,7 @@ export class ScheduleEngine {
     this.record(r, 'cancelled', { by: who.name || who.kind || null });
     this.event(r, 'schedule_cancelled', { by: who.kind || null, bySession: who.sessionId || null });
     this.save(r);
+    if (held && who.kind === 'human') this.tellRefused(r); // send-when 3: 사람이 목록에서 지운 것도 거절이다
     return this.view(r);
   }
   // p389 접점: 같은 dedupeKey의 열린 예약을 지운다 → 지운 수
@@ -459,6 +518,7 @@ export class ScheduleEngine {
     const lang = this.langIn(who);
     const r = this.find(id, lang);
     if (r.status !== 'active') throw Object.assign(new Error(T(lang, 'err.fireOpenOnly', { id: r.id, status: r.status })), { code: 'not_active', state: r.status });
+    if (needsOk(r)) throw Object.assign(new Error(T(lang, 'err.asking', { id: r.id })), { code: 'busy' }); // send-when 3: 승인은 명령이 보이는 카드에서만
     if (r.ask) return this.answerAsk(r.id, 'send'); // 카드 답 감지(answerAsk)가 보냄으로 읽는 언어와 상관없는 값
     const now = this.now();
     if (isWatch(r)) { // P433: 조건 예약은 조건을 건너뛰고 보내지 않는다. 지금 한 번 확인한다(맞으면 그때 보낸다)
@@ -518,7 +578,7 @@ export class ScheduleEngine {
       else dueAt = now + SCHED.restoreSoonMs;
     }
     const r = {
-      ...o, id: null, status: o.was === 'paused' ? 'paused' : 'active', reason: null, dueAt, ask: null, history: [], lastDeliveryId: null,
+      ...o, spec: { ...o.spec }, id: null, status: o.was === 'paused' ? 'paused' : 'active', reason: null, dueAt, ask: null, history: [], lastDeliveryId: null,
       restoredFrom: o.id, restoredTo: null, endedAt: null, dismissed: false, was: null, pausedAt: o.was === 'paused' ? now : null, updatedAt: now,
     };
     this.record(r, 'restored', { from: o.id });
@@ -526,6 +586,7 @@ export class ScheduleEngine {
     this.rows.set(r.id, r);
     o.restoredTo = r.id; this.save(o);
     this.event(r, 'schedule_restored', { from: o.id });
+    this.hold(r, lang); // send-when 3: 승인받은 적 없는 예약을 되살리면 다시 묻는다
     this.emit(r);
     return this.view(r, now);
   }
@@ -554,6 +615,7 @@ export class ScheduleEngine {
   // 확인 중에는 턴·토큰을 쓰지 않는다(세션에 아무것도 넣지 않는다). → 약속(시험이 기다린다) | null
   check(r, now = this.now()) {
     if (this.checking.has(r.id)) return this.checking.get(r.id);
+    if (needsOk(r)) return null; // send-when 3: 승인 전에는 어떤 길로 와도 명령을 돌리지 않는다
     if (this.checking.size >= SCHED.watchConcurrent) return null;
     const w = r.spec.when;
     let cwd = null;
@@ -669,6 +731,7 @@ export class ScheduleEngine {
   answerAsk(id, answer) {
     const r = this.rows.get(Number(id));
     if (!r || !r.ask) return null;
+    if (r.ask.approve) return isApproval(answer) ? this.approve(r) : this.refuse(r, answer); // send-when 3
     const a = r.ask; r.ask = null;
     const now = this.now();
     // 카드 보기(ko 지금 보냄·버림, en Send now·Discard)와 fireNow의 'send'. no는 낱말로만 본다(en 'Send now'의 now에 걸리지 않게)

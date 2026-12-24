@@ -598,7 +598,7 @@ async function answerVerb() {
 // ---------- P396: atrium schedule "<글>" (--in | --at) [--to] [--every [--times] [--until]] [--missed] | --list [--all] | --cancel <번호> ----------
 function relIn(ms) { if (ms <= 30000) return T('in.soon'); const m = Math.round(ms / 60000); return m < 60 ? T('in.min', { m }) : m < 2880 ? T('in.hour', { h: Math.floor(m / 60), m: m % 60 }) : T('in.day', { d: Math.round(m / 1440) }); }
 function schedLine(x) {
-  const when = x.status === 'active' ? (x.dueText ? x.dueText + '(' + (x.inMs != null ? relIn(x.inMs) : '') + ')' : T('schedWaitHuman')) : x.status;
+  const when = x.status === 'active' ? (x.dueText && !(x.ask && x.ask.approve) ? x.dueText + '(' + (x.inMs != null ? relIn(x.inMs) : '') + ')' : T('schedWaitHuman')) : x.status;
   if (x.watch) { // P433 조건 예약: 다음 확인 때, 간격, 마지막 결과, 명령
     const last = x.check ? T('schedWatchLast', { n: x.check.n, r: x.check.timedOut ? 'timeout' : x.check.error ? 'error' : 'exit ' + x.check.code }) : '';
     const by = x.by && x.by.kind === 'human' ? T('by.human') : x.by && x.by.name ? '@' + x.by.name : T('by.board');

@@ -17,8 +17,9 @@ import { workspaceOf } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { parseWhen, parseWatch, checkKey, tailOf, ScheduleEngine, SCHED } from '../src/schedules.mjs';
-import { attachSchedules, createdLines } from '../src/schedule-board.mjs';
+import { attachSchedules, createdLines, runsUnasked } from '../src/schedule-board.mjs';
 import { makeRunner, shellCommand, findBash } from '../src/watch-run.mjs';
+import { cardOf } from '../src/phone.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p433-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -286,7 +287,7 @@ test('P433 powershell: 마지막 결과가 $false면 안 맞음, 그 밖(네이�
 });
 
 // ---------- 판에 붙여(권한, 사람 API) ----------
-async function board() {
+async function board({ runCheck = async () => ({ code: 1, out: '' }) } = {}) {
   const dir = tmp();
   const store = new Store(path.join(dir, 'board.db'));
   const ws = await workspaceOf(dir);
@@ -312,7 +313,7 @@ async function board() {
   b.branch = new Branch(b, { readyWaitMs: 30, submitWaitMs: 10, verbs: { pollMs: 15, settleMs: 1500, turnGraceMs: 300, answerGraceMs: 300 } });
   b.queue.on('delivery', (d) => { if (['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) b.branch.onDeliveryEnd(d); });
   const threads = [];
-  b.features = { schedules: attachSchedules(b, { thread: { add: (x) => { threads.push(x); return x; } } }, { timers: false, runCheck: async () => ({ code: 1, out: '' }) }) };
+  b.features = { schedules: attachSchedules(b, { thread: { add: (x) => { threads.push(x); return x; } } }, { timers: false, runCheck }) };
   const add = (name, { kind = 'claude', ...extra } = {}) => {
     const hooked = kind === 'claude';
     const s = { sessionId: crypto.randomUUID(), name, cwd: dir, paneId: name + ':p1', agentName: name, permissionMode: 'manual', kind, origin: 'board', parentSessionId: null, workspaceKey: ws.key, rt: newRuntime({ kind, hooked }), createdAt: Date.now(), ...extra };
@@ -344,5 +345,140 @@ test('P433 권한: 자기·일 하위에게만(동료 not_yours), 사람 API는 
     assert.equal(ui.watch, null, '창·휴대폰은 조건 예약을 만들지 않는다');
     const sch = x.b.features.schedules.schedOf(head.sessionId);
     assert.equal(sch.watch, true, '배지: 가장 이른 것이 조건 예약');
+  } finally { x.stop(); }
+});
+
+// ---------- send-when 3: 승인을 묻는 세션의 확인 명령 ----------
+// 하네스가 자기 셸 도구를 부르기 직전처럼 지금 승인 방식을 hook으로 알린다
+const modeHook = (s, mode) => applyHook(s.rt, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, permission_mode: mode });
+async function heldBoard() {
+  const runs = [];
+  const x = await board({ runCheck: async (o) => { runs.push(o); return { code: 1, out: '' }; } });
+  const E = () => x.b.features.schedules.engine;
+  const settle = async () => { E().lastAskCheck = 0; E().tick(); await Promise.all([...E().checking.values()]); };
+  const card = (sid) => x.b.store.openDecisions(sid)[0] || null;
+  // 판을 다시 켠 것처럼: 카드 손은 메모리에만 있고 예약은 판 DB에서 다시 읽는다
+  const restart = () => { x.b.features.schedules.stop(); x.b.branch.decisions.claims = new Map(); x.b.features.schedules = attachSchedules(x.b, { thread: { add: (y) => y } }, { timers: false, runCheck: async (o) => { runs.push(o); return { code: 1, out: '' }; } }); };
+  return { ...x, runs, E, settle, card, restart, verb: (s, o) => x.b.features.schedules.verb(s, o), H: (m, p) => x.b.features.schedules.handlers[m](p), D: x.b.branch.decisions };
+}
+
+test('send-when 3 묻지 않는 세션 가르기: 지금 bypassPermissions로 본 것만, dontAsk·모르는 방식은 묻는다', () => {
+  const cl = (mode, extra = {}) => { const s = { kind: 'claude', permissionMode: 'bypassPermissions', rt: newRuntime({ kind: 'claude', hooked: true }), ...extra }; if (mode) modeHook(s, mode); return s; };
+  assert.equal(runsUnasked(cl('bypassPermissions')), true);
+  for (const m of ['default', 'manual', 'acceptEdits', 'plan', 'auto', 'dontAsk']) assert.equal(runsUnasked(cl(m)), false, m);
+  assert.equal(runsUnasked(cl(null)), false, '띄운 값만으로는 믿지 않는다(아직 hook 없음)');
+  const again = cl('bypassPermissions'); again.rt.hooksSinceLaunch = 0;
+  assert.equal(runsUnasked(again), false, '다시 띄운 뒤 아직 hook이 없으면 옛 값을 믿지 않는다');
+  const turned = cl('bypassPermissions'); modeHook(turned, 'default');
+  assert.equal(runsUnasked(turned), false, '도중에 바꾸면 바뀐 값');
+  assert.equal(runsUnasked({ kind: 'claude', billing: 'sdk', rt: newRuntime({ kind: 'claude' }) }), true, 'SDK');
+  const other = (kind, args = []) => runsUnasked({ kind, permissionMode: 'bypassPermissions', harnessPlan: { args }, rt: newRuntime({ kind, hooked: false }) });
+  assert.deepEqual([other('codex'), other('codex', ['--approve-for-me']), other('codex', ['-m', 'x', '--dangerously-bypass-approvals-and-sandbox'])], [false, false, true]);
+  assert.deepEqual([other('agy'), other('agy', ['--dangerously-skip-permissions']), other('hermes'), other('hermes', ['--yolo']), other('opencode', ['--auto'])], [false, true, false, true, true]);
+  assert.deepEqual([other('omo'), other('pi'), other('dsh'), runsUnasked(null)], [true, true, false, false]);
+});
+
+test('send-when 3 승인 전에는(판을 다시 켜도) 한 번도 돌지 않고, 승인하면 카드에 보인 명령 그대로 돈다', async () => {
+  const x = await heldBoard();
+  try {
+    const w = x.add('w1'); modeHook(w, 'default');
+    const cmd = 'test -f out/done.txt &&\n  echo "두 줄 $HOME"';
+    const v = x.verb(w, { text: '끝났나 봐', when: cmd, every: '30s' });
+    assert.ok(v.ask && v.ask.approve);
+    assert.match(v.lines[0], /사람이 카드에서 명령을 승인하기를 기다린다/);
+    const c = x.card(w.sessionId);
+    assert.deepEqual([c.kind, c.cmds, c.options], ['decide', [cmd], ['Approve', 'Refuse']]);
+    assert.deepEqual(cardOf(c).cmds, [cmd], '휴대폰에도 글 그대로');
+    await x.settle(); await x.settle();
+    x.restart();
+    await x.settle(); await x.settle();
+    assert.equal(x.runs.length, 0, '승인 전에는 돌지 않는다');
+    for (const m of ['schedule.fire', 'schedule.pause']) assert.throws(() => x.H(m, { id: v.id }), (e) => e.code === 'busy', m);
+    assert.throws(() => x.H('schedule.resume', { id: v.id }), (e) => e.code === 'not_paused');
+    assert.equal(x.E().check(x.E().find(v.id)), null, '어떤 길로 와도 막힌다');
+    await x.settle();
+    assert.equal(x.runs.length, 0);
+    x.D.answer({ id: c.id, answer: 'Approve' });
+    await x.settle();
+    assert.deepEqual(x.runs.map((r) => [r.cmd, r.shell]), [[c.cmds[0], 'bash']]);
+    x.H('schedule.pause', { id: v.id }); x.H('schedule.resume', { id: v.id });
+    await x.settle();
+    assert.equal(x.runs.length, 2, '승인받은 것은 멈춤·이어 가기가 전과 같다');
+    x.restart(); x.H('schedule.fire', { id: v.id }); await x.settle();
+    assert.equal(x.runs.length, 3, '승인은 판을 다시 켜도 남는다');
+    assert.equal(x.b.sent.length, 0, '세션에 [결정] 글을 넣지 않는다');
+  } finally { x.stop(); }
+});
+
+test('send-when 3 거절·직접 쓴 답·무시·에이전트가 닫은 카드·사람이 지움: 예약을 지우고 건 세션에 한 줄. 돌지 않는다', async () => {
+  const x = await heldBoard();
+  try {
+    const ends = {
+      거절: (c) => x.D.answer({ id: c.id, answer: 'Refuse' }),
+      글: (c) => x.D.answer({ id: c.id, answer: '승인하지 마. 폴더부터 확인해' }),
+      무시: (c) => x.D.ignore({ id: c.id }),
+      닫음: (c, w) => x.D.doneVerb(w, c.id),
+      지움: (c, w, v) => x.H('schedule.cancel', { id: v.id }),
+    };
+    for (const [k, end] of Object.entries(ends)) {
+      const w = x.add('w-' + k); modeHook(w, 'acceptEdits');
+      const v = x.verb(w, { text: 'x', when: 'test -f a' });
+      const n = x.b.sent.length;
+      end(x.card(w.sessionId), w, v);
+      await x.settle(); await tick(700);
+      const r = x.E().find(v.id);
+      assert.equal(r.status, 'cancelled', k); assert.equal(x.card(w.sessionId), null, k);
+      const got = x.b.sent.slice(n);
+      assert.equal(got.length, 1, k); assert.equal(got[0].sid, w.sessionId);
+      assert.match(got[0].text, /승인하지 않아 예약을 지웠다/, k);
+      if (k === '글') assert.match(got[0].text, /폴더부터 확인해/);
+      // 되살리면 돌지 않고 다시 묻는다
+      const back = x.H('schedule.restore', { id: v.id });
+      await x.settle();
+      assert.ok(x.E().find(back.id).ask.approve, k); assert.deepEqual(x.card(w.sessionId).cmds, ['test -f a'], k);
+    }
+    assert.equal(x.runs.length, 0);
+  } finally { x.stop(); }
+});
+
+test('send-when 3 bypassPermissions 세션과 보통 예약은 카드 없이 지금 그대로. 하위에게 걸어도 거는 쪽의 방식으로 본다', async () => {
+  const x = await heldBoard();
+  try {
+    const free = x.add('free'); modeHook(free, 'bypassPermissions');
+    const asks = x.add('asks'); modeHook(asks, 'default');
+    const kid = x.add('kid', { parentSessionId: asks.sessionId }); modeHook(kid, 'bypassPermissions');
+    const v = x.verb(free, { text: 'x', when: 'test -f a' });
+    assert.equal(v.ask, null); await x.settle(); assert.equal(x.runs.length, 1);
+    for (const o of [{ in: '1h' }, { every: '1h' }]) { const r = x.verb(asks, { text: 'x', ...o }); assert.equal(r.ask, null); }
+    assert.equal(x.card(asks.sessionId), null);
+    const k = x.verb(asks, { text: 'x', when: 'test -f b', to: 'kid' });
+    assert.ok(k.ask.approve); assert.ok(x.card(asks.sessionId), '카드는 건 세션에'); assert.equal(x.card(kid.sessionId), null);
+    for (const cmd of ['x'.repeat(501), 'echo a\u202Eb', 'echo a\u200Bb']) assert.throws(() => x.verb(asks, { text: 'x', when: cmd }), (e) => e.code === 'bad_request' && /카드/.test(e.message));
+    const long = x.verb(free, { text: 'x', when: 'x'.repeat(501) }); assert.equal(long.ask, null, '묻지 않는 세션의 상한은 그대로');
+    assert.equal(x.runs.length, 1);
+  } finally { x.stop(); }
+});
+
+test('send-when 3 붙잡힌 시간은 저절로 정한 끝을 깎지 않는다. --until은 사람이 준 시각 그대로, 지났으면 한 번 확인하고 알린다', async () => {
+  const x = rig();
+  try {
+    let n = 0; x.ctx.approveCard = () => ++n; x.ctx.claimCard = () => {}; x.ctx.cardOpen = () => true;
+    const e = x.engine();
+    const t0 = x.clock.t;
+    const a = e.create({ target: W, text: 'a', when: { cmd: 'c1' }, by: SELF, needOk: true, lang: 'ko' });
+    const b = e.create({ target: W, text: 'b', when: { cmd: 'c2', until: '13:00' }, by: SELF, needOk: true, lang: 'ko' });
+    const c = e.create({ target: W, text: 'c', when: { cmd: 'c3', in: '3h' }, by: SELF, needOk: true, lang: 'ko' });
+    const untilB = e.find(b.id).spec.untilAt;
+    for (let i = 0; i < 4; i++) await x.step(e, H / 2);
+    assert.equal(x.runs.length, 0);
+    for (const v of [a, b, c]) e.answerAsk(v.id, '승인');
+    assert.equal(e.find(a.id).spec.untilAt, t0 + 2 * H + 24 * H, '승인 때부터 24시간');
+    assert.equal(x.store.getSchedule(a.id).spec.untilAt, t0 + 26 * H, '판 DB에도');
+    assert.equal(e.find(b.id).spec.untilAt, untilB);
+    assert.equal(e.find(c.id).dueAt, t0 + 3 * H, '--in의 때가 남았으면 그때');
+    await x.step(e, S);
+    assert.deepEqual(x.runs.map((r) => r.cmd).sort(), ['c1', 'c2']);
+    assert.equal(e.find(b.id).reason, 'watch_until');
+    assert.equal(x.sent.length, 1, '끝났다고 한 줄');
   } finally { x.stop(); }
 });

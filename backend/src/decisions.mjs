@@ -465,9 +465,9 @@ export class Decisions {
   claim(id, fn) { (this.claims ||= new Map()).set(Number(id), fn); }
   unclaim(id) { if (this.claims) this.claims.delete(Number(id)); }
   // 판이 만드는 결정 카드(그 세션의 카드 목록에 뜬다. 에이전트 상한에 세지 않는다) → 카드
-  boardCard(sessionId, { question, options = [], why = null } = {}) {
+  boardCard(sessionId, { question, options = [], why = null, cmds = [] } = {}) {
     const s = this.b.sessions.get(sessionId);
-    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, createdAt: this.now() });
+    const d = this.store().addDecision({ sessionId, name: s ? shownName(s) || s.name : null, question: clip(oneLine(question), ASK_QUESTION_MAX), options: options.slice(0, ASK_OPTIONS_MAX).map((o) => clip(oneLine(o), ASK_OPTION_MAX)), why: why ? clip(oneLine(why), ASK_WHY_MAX) : null, cmds, createdAt: this.now() }); // cmds: 글 그대로 보일 명령(send-when 3)
     this.b.store.addEvent(sessionId, 'decision_ask', { id: d.id, by: 'board' });
     if (s) this.push(s, d);
     this.changed();
