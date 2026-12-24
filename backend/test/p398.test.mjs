@@ -316,6 +316,20 @@ test('P398 AGY: 판의 전달은 화면이 "작업만 돎"일 때만 일하는 �
   assert.equal(q._screenConfirms({ bgOnly: true }), true); assert.equal(q._screenConfirms({ bgOnly: false }), false);
 });
 
+// 2026-12-24 실측(AGY 1.6.4, app/test/e2e/agy-wait-live.mjs): AGY가 invoke_subagent를 띄우고 턴을 끝내면 아래 줄은 쉬는 꼴("? for shortcuts")이지만
+//   서브에이전트는 "N task(s)"에 들지 않고 OSC는 working으로 남는다. 그래서 멈춤으로 알리지 않고, 대기열 글도 결과를 받아 턴이 끝난 뒤에 들어간다
+test('AGY 서브에이전트를 기다리는 화면: 작업만 도는 것으로 보지 않아 대기열 글이 기다림에 끼어들지 않는다', async () => {
+  const scr = ['● Spawned 1 subagent (ctrl+o to expand)', '', '  WAITING', RULE, '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)', RULE,
+    '  ● Agent(self: Ping and Line Counter) · Gemini Hydrogen  Waiting for 1 background task · 16s', RULE, '? for shortcuts                                    auto · Gemini Hydrogen · low'].join('\n');
+  assert.deepEqual(agyIdleOf(scr), { n: 0, sched: 0, idle: true, box: 'empty' });
+  const b = { sessions: new Map(), store: { addEvent() {} }, queue: { pending: () => 1, poke() {} }, adapter: { connected: true, readScreen: async () => scr }, cfg: {}, log() {} };
+  const sl = new Sleeper(b, { timers: false });
+  const s = { sessionId: 'g', name: 'g1', kind: 'agy', paneId: 'p', rt: { launchedAt: Date.now() - MIN, term: {} } };
+  await sl.lookAgy(s);
+  assert.ok(sl.agyLook.get('g'), '화면을 읽었다');
+  assert.equal(sl.agyIdleNow(s), false);
+});
+
 // ---------- dsh 초기 뒤 job ----------
 test('P398 dsh: 기록의 job/registered − job/settled, 이번 실행 전에 시작한 job은 세지 않는다', () => {
   const ev = (type, id, t) => ({ type, time: t, data: { jobId: id, startedAt: t } });
