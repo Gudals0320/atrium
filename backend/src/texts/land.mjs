@@ -7,6 +7,10 @@ const c = (s) => BT + s + BT;
 const HEAVY_EN = ' Run full test suites and builds with ' + c('atrium heavy -- <command>') + ' (the board\'s PC-wide turn). While working run only the tests for what you changed; run the full suite once before landing, the backend and app suites one after the other (never at once), and build the app only when the UI bundle changed.';
 const HEAVY_KO = ' 전체 시험·빌드는 ' + c('atrium heavy -- <명령>') + '으로 판 차례를 받아 돌린다. 일하는 동안은 바꾼 부분 시험만, 전체 시험은 착지 전 한 번, backend·app 전체 시험은 차례로(동시에 돌리지 않는다), 앱 빌드는 화면 묶음이 바뀌는 일만.';
 
+// 워크트리 하나에 큰 묶음을 맡기므로 그 안은 서브에이전트로 나눈다. 빌드·시험·git은 맡은 세션만: 여럿이 돌리면 겹쳐 느려지고 서로의 반쯤 고친 파일로 시험한다
+const SUB_EN = (land) => ' If you have subagents, use them: read-only research in parallel first, then edits with a separate set of files for each, then a fresh one to review the diff. Tell them not to build, test, commit' + (land ? ', merge or land' : ' or merge') + ': only you do that.';
+const SUB_KO = (land) => ' 서브에이전트가 있으면 적극 쓴다: 먼저 읽기 전용 조사를 나란히, 다음 수정은 저마다 겹치지 않는 파일로, 끝에 새 서브에이전트가 diff 검토. 그들에게 빌드·시험·커밋·병합' + (land ? '·착지는' : '은') + ' 하지 말라고 적는다(너만 한다).';
+
 export const TEXTS = {
   en: {
     // done ok 거절(아직 착지하지 않았다)
@@ -69,9 +73,9 @@ export const TEXTS = {
     'sum.canonFix': 'First fix or remove the sentences there that this change made false, then write the new fact in their place.', // 덧붙이기만 하면 옛 문장이 틀린 채 남는다
     'sum.canonDecisions': ({ files, more }) => 'The child changed decision sources: ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : '') + '. Rewrite the BRIEF decision rows or point them at the source entry', // canon-drift: docs.json decisionSources
     'sum.canonEdited': ({ files, more }) => 'The child edited canon files (the conductor owns canon): ' + [].concat(files || []).join(', ') + (more ? ' and ' + more + ' more' : ''),
-    'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<target>'; return remote ? 'You work on a branch of this PC\'s repository on a remote machine: commit your work and close with atrium done ok; the board fetches the branch and your parent lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
-      : review ? 'This task was handed off with --review: do not land it. Commit, ' + c('git merge ' + target) + ', run the repo tests, then atrium done ok; your parent reviews and lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".' + HEAVY_EN
-      : 'If you work on a branch, you land it yourself: commit, ' + c('git merge ' + target) + ', run the repo tests, ' + c('atrium land') + ', then atrium done ok (the board refuses done ok before the landing, then ' + (keep ? 'keeps you and the worktree for the next task' : 'closes you and removes the worktree') + '). In the done report, give the branch, the landed commit, the tests you ran with results, and one line "User gets: …".' + HEAVY_EN; },
+    'child.landTail': ({ target: tg, review, remote, keep, orch }) => { const target = tg || '<target>'; return remote ? 'You work on a branch of this PC\'s repository on a remote machine: commit your work and close with atrium done ok; the board fetches the branch and your parent lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".'
+      : review ? 'This task was handed off with --review: do not land it. Commit, ' + c('git merge ' + target) + ', run the repo tests, then atrium done ok; your parent reviews and lands it. In the done report, give the branch, the tip commit, the tests you ran with results, and one line "User gets: …".' + (orch ? '' : SUB_EN(false)) + HEAVY_EN
+      : 'If you work on a branch, you land it yourself: commit, ' + c('git merge ' + target) + ', run the repo tests, ' + c('atrium land') + ', then atrium done ok (the board refuses done ok before the landing, then ' + (keep ? 'keeps you and the worktree for the next task' : 'closes you and removes the worktree') + '). In the done report, give the branch, the landed commit, the tests you ran with results, and one line "User gets: …".' + (orch ? '' : SUB_EN(true)) + HEAVY_EN; },
   },
   ko: {
     notLanded: ({ branch, ahead, target }) => '아직 착지하지 않았다: 브랜치 ' + branch + '가 ' + target + '보다 커밋 ' + ahead + '개 앞서 있다. 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 ' + c('atrium land') + '를 치고 ' + c('atrium done ok') + '를 다시 친다(끝내지 못했으면 atrium done failed).',
@@ -123,8 +127,8 @@ export const TEXTS = {
     'sum.canonFix': '거기서 이 변경으로 틀려진 기존 문장부터 고치거나 지우고, 새 사실은 그 자리에 쓴다.',
     'sum.canonDecisions': ({ files, more }) => '하위가 결정 원천을 바꿨다: ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : '') + '. BRIEF 정한 것 행을 고치거나 그 원천 항목을 가리킨다',
     'sum.canonEdited': ({ files, more }) => '하위가 정본 파일을 고쳤다(정본은 지휘 세션이 고친다): ' + [].concat(files || []).join(', ') + (more ? ' 외 ' + more + '개' : ''),
-    'child.landTail': ({ target: tg, review, remote, keep }) => { const target = tg || '<대상>'; return remote ? '원격 기계에서 이 PC 저장소의 브랜치를 고친다: 커밋하고 atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
-      : review ? '--review로 맡은 일이라 착지하지 않는다: 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 atrium done ok. 부모가 검토하고 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + HEAVY_KO
-      : '브랜치에서 일하면 스스로 착지한다: 커밋, ' + c('git merge ' + target) + ', 저장소 시험, ' + c('atrium land') + ', 그다음 atrium done ok(착지 전 done ok는 판이 거절하고, 착지 뒤 ' + (keep ? '다음 일을 위해 너와 워크트리를 둔다' : '너를 닫고 워크트리를 지운다') + '). done 글에 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + HEAVY_KO; },
+    'child.landTail': ({ target: tg, review, remote, keep, orch }) => { const target = tg || '<대상>'; return remote ? '원격 기계에서 이 PC 저장소의 브랜치를 고친다: 커밋하고 atrium done ok로 닫으면 판이 브랜치를 가져오고 부모가 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.'
+      : review ? '--review로 맡은 일이라 착지하지 않는다: 커밋하고 ' + c('git merge ' + target) + ', 저장소 시험 뒤 atrium done ok. 부모가 검토하고 착지한다. done 글에 브랜치, 끝 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + (orch ? '' : SUB_KO(false)) + HEAVY_KO
+      : '브랜치에서 일하면 스스로 착지한다: 커밋, ' + c('git merge ' + target) + ', 저장소 시험, ' + c('atrium land') + ', 그다음 atrium done ok(착지 전 done ok는 판이 거절하고, 착지 뒤 ' + (keep ? '다음 일을 위해 너와 워크트리를 둔다' : '너를 닫고 워크트리를 지운다') + '). done 글에 브랜치, 착지한 커밋, 돌린 시험과 결과, 사용자가 얻는 것 한 줄을 적는다.' + (orch ? '' : SUB_KO(true)) + HEAVY_KO; },
   },
 };

@@ -6,16 +6,16 @@ import { makeT } from './index.mjs';
 
 export const TEXTS = {
   en: {
-    description: "How to work on the Atrium board. Launch workers (sub-sessions) or peers to split work, run code pieces in worktrees, and collect and merge the answers. Use it when the user mentions workers, sub-sessions, parallel work, splitting work, worktrees, peers, collaboration, spawn workers or sub-sessions, and, even unasked, when the work splits into several pieces that do not wait on each other. Works only in sessions launched by the Atrium board.",
+    description: "How to work on the Atrium board. Launch workers (sub-sessions) or peers for large units of work, run code work in worktrees, and collect and merge the answers. Use it when the user mentions workers, sub-sessions, parallel work, splitting work, worktrees, peers, collaboration, spawn workers or sub-sessions, and, even unasked, when a large unit can land on its own. Works only in sessions launched by the Atrium board.",
     legacyDescription: "Old name of the atrium skill (same content). Creates workers (sub-sessions) to split work and collects their answers. Works only in sessions launched by the Atrium board.",
     body: ({ peerRule }) => `# Working on the Atrium board: splitting work across workers
 
-You create workers (sub-sessions) with the \`atrium\` command. A worker is a full board session: it shows up as a card on the board, is linked to you by a role line, and inherits your folder, model, reasoning effort and approval mode. Workers can split their work the same way. There is no limit on count or depth.
+You create workers (sub-sessions) with the \`atrium\` command. A worker is a full board session: it shows up as a card on the board, is linked to you by a role line, and inherits your folder, model, reasoning effort and approval mode. A worker splits its task among its own subagents; only the worker builds, tests, commits and lands. The board enforces no limit.
 
 ## When to use
 
 - When the user mentions workers, sub-sessions or worktrees.
-- When nothing is said: pieces you will keep talking to or managing (worktree code, drafts refined over time) go to workers; pieces where you only need the result (a one-off investigation, a small split) go to your subagents. Do it yourself when it is small or needs constant alignment.
+- When nothing is said: large work that lands on its own or that you will keep managing (worktree code, drafts refined over time) goes to workers; research where you only need the result goes to your subagents. Do it yourself when it is small or needs constant alignment.
 
 ## Choosing the relationship
 
@@ -26,14 +26,14 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 
 ## Steps
 
-1. Create (one worker per piece): \`atrium child <name> --prompt "<instructions>"\`
+1. Create (one worker per large unit): \`atrium child <name> --prompt "<instructions>"\`
    - Choose a name that lets a person looking at the board tell what the worker is doing: the task or role in a few words (e.g. api-tests, reviewer, ko-copy, login-bug). Use numbered names like w1 or ds1 only for truly trivial work. Don't memorize the examples; name it for this task.
    - Rules: starts with a lowercase letter, only lowercase letters, digits, - and _, up to 32 characters, unique across the board. If the answer is \`name_taken\`, choose another name.
-   - The command returns when the worker is ready.
-   - For pieces that change code, add \`--worktree <name>\`. It creates a worktree on branch \`worktree-<name>\` (Claude Code uses \`claude -w\`; for other kinds the board creates it). Don't run \`git worktree add\` or make sibling folders yourself. omo merges straight into the checked-out branch, so always use \`--worktree\` with it.
+   - Put tasks that touch the same files or tests in one worktree. As a guide, at most 3 working worktrees per repo; queue the next bundle behind a running one.
+   - For code changes add \`--worktree <name>\`: a worktree on branch \`worktree-<name>\` (Claude Code uses \`claude -w\`; for other kinds the board creates it). Don't run \`git worktree add\` or make sibling folders yourself. omo merges straight into the checked-out branch, so always use \`--worktree\` with it.
    - Another folder: \`--cwd C:/Workspace/x\` (forward slashes). Role name: \`--role reviewer\` (default: worker).
-   - Pick the model and reasoning effort to fit the piece: \`--model haiku\` or \`--effort low\` for searching, summaries and simple edits, \`--effort high\` for design and hard debugging. Leave them out to inherit yours.
-   - Claude Code workers start lean (your plugins and MCP off): turn on what the piece needs with \`--mcp\`/\`--plugin\` (all: \`--full\`), later \`atrium child-tools\`. Many same-shape tasks: give them in turn to a few \`--keep\` workers (each starts in a cleared conversation: shared rules go in \`--brief\` and the progress memo).
+   - Pick the model and reasoning effort to fit the work: \`--model haiku\` or \`--effort low\` for searching, summaries and simple edits, \`--effort high\` for design and hard debugging. Leave them out to inherit yours.
+   - Claude Code workers start lean (your plugins and MCP off): turn on what it needs with \`--mcp\`/\`--plugin\` (all: \`--full\`), later \`atrium child-tools\`. Many same-shape tasks: give them in turn to a few \`--keep\` workers (each starts in a cleared conversation: shared rules go in \`--brief\` and the progress memo).
    - When the user names a model in words ("glm flash", "opus", "gpt-6.1-sol"), look at the list with \`atrium models\` and launch with the command on the best-matching line (\`--model\` takes only the exact name). Don't ask the user for the exact ID; ask only when several lines fit equally. Don't replace a model or worker the user named with a subagent.
 2. Writing instructions (the text of \`--prompt\` or \`atrium prompt\`): before handing off, look up what the task will touch (modules, test tools, earlier units, measurements, pitfalls) 1-3 times with the canon (\`atrium know --for <path>\`) and \`atrium know "<question>"\` instead of relying on memory, and put the useful locations in the instructions as hints (pointers). Include the goal, what to do, what not to touch, the done criteria, and what the report should contain (changed files and a five-line result; the commit hash for worktrees). The board tells the worker how to report. The worker does not know your conversation: put the file paths and facts it needs in the text.
 3. Hand off and end your turn: hand off with \`--prompt\` or \`atrium prompt <name> "<instructions>"\` and end your turn. When the worker closes with \`atrium done\`, the board delivers its report to you; if it stops without a report (idle, error, a person's answer, closed), the board tells you once. Don't poll.
@@ -42,7 +42,7 @@ Choose the relationship when you launch (who launched whom is recorded either wa
    - Text that can wait until the receiver finishes its current work: just send it (queued). Extra information or a correction about the direction of the receiver's current work: \`--steer\` (steering).
    - Work you received as a sub-worker: when finished, close it with \`atrium done ok|failed "<report>"\` and go idle (while waiting on your own sub-workers, go idle without done).
 4. Responses: screen with \`atrium read <name>\`; list, status and last response with \`atrium children\` (\`--all\` for everything below).
-5. Collect, report, land: check each worker's answer (done criteria met, tests passing) and report a summary to the user. A worker lands its worktree branch itself (see "Rules" below). Send conflicts or gaps back to that worker.
+5. Collect, report, land: check each worker's answer (done criteria met, tests passing) and report a summary to the user. Send conflicts or gaps back to that worker.
 
 - Links: \`atrium me\` is the current record of your parent, peers, subs, independents and role links. Role links made or cut on the board are not announced, so run it when you hear a name or role you don't know.
 - Head: to launch a session that leads on its own in another folder, \`atrium child <name> --head --cwd <folder> --prompt "<instructions>"\`. The board detaches it after the first request, so don't give it more work or wait on it.
@@ -92,16 +92,16 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 `,
   },
   ko: {
-    description: "Atrium 보드에서 일하는 법: 워커(하위 세션)나 동료를 띄워 일을 나눠 맡기고, 코드 조각은 워크트리에서 시키고, 답을 모아 합친다. 사용자가 워커, 하위 세션, 병렬, 나눠 맡기기, 워크트리, 동료, 협력, spawn workers, sub-sessions를 말할 때, 그리고 일이 서로 기다리지 않는 조각 여럿으로 나뉠 때 사용자가 말하지 않아도 쓴다. Atrium 보드가 띄운 세션에서만 된다.",
+    description: "Atrium 보드에서 일하는 법: 워커(하위 세션)나 동료를 띄워 큰 일을 맡기고, 코드는 워크트리에서 시키고, 답을 모아 합친다. 사용자가 워커, 하위 세션, 병렬, 나눠 맡기기, 워크트리, 동료, 협력, spawn workers, sub-sessions를 말할 때, 그리고 따로 착지할 큰 일이 있을 때 사용자가 말하지 않아도 쓴다. Atrium 보드가 띄운 세션에서만 된다.",
     legacyDescription: "atrium 스킬의 옛 이름(내용이 같다). 워커(하위 세션)를 만들어 일을 나눠 맡기고 답을 모아 온다. Atrium 보드가 띄운 세션에서만 된다.",
     body: ({ peerRule }) => `# Atrium 보드에서 일하기: 워커로 나눠 맡기기
 
-너는 \`atrium\` 명령으로 워커(하위 세션)를 만든다. 워커는 보드의 정식 세션이다. 보드에 카드로 보이고, 너와 역할 선으로 이어지고, 너의 폴더·모델·추론 수준·승인 방식를 물려받는다. 워커도 같은 방법으로 다시 펼친다. 수와 깊이에 상한은 없다.
+너는 \`atrium\` 명령으로 워커(하위 세션)를 만든다. 워커는 보드의 정식 세션이다. 보드에 카드로 보이고, 너와 역할 선으로 이어지고, 너의 폴더·모델·추론 수준·승인 방식를 물려받는다. 워커는 일을 서브에이전트로 나누고 빌드·시험·커밋·착지는 스스로 한다. 판이 막는 상한은 없다.
 
 ## 쓰는 때
 
 - 사용자가 워커, 하위 세션, 워크트리를 말할 때.
-- 말이 없으면: 계속 대화·관리할 조각(워크트리 코드, 길게 다듬는 시안)은 워커, 결과만 받고 끝날 조각(한 번의 조사, 작은 분할)은 너의 서브에이전트. 작거나 계속 맞춰야 하면 직접 한다.
+- 말이 없으면: 따로 착지하거나 계속 관리할 큰 일(워크트리 코드, 길게 다듬는 시안)은 워커, 결과만 받을 조사는 너의 서브에이전트. 작거나 계속 맞춰야 하면 직접 한다.
 
 ## 관계 고르기
 
@@ -112,13 +112,13 @@ Choose the relationship when you launch (who launched whom is recorded either wa
 
 ## 순서
 
-1. 만들기(조각 하나에 워커 하나): \`atrium child <이름> --prompt "<지시>"\`
+1. 만들기(큰 일 하나에 워커 하나): \`atrium child <이름> --prompt "<지시>"\`
    - 이름은 사람이 보드에서 보고 무슨 일을 맡은 워커인지 알 수 있게 네가 생각해서 짓는다. 맡긴 일이나 역할을 짧게 말한다(예: api-tests, reviewer, ko-copy, login-bug). w1·ds1 같은 번호 이름은 일이 정말 하찮을 때만 쓴다. 예를 외우지 말고 이번 일에 맞게 짓는다.
    - 규칙: 영문 소문자로 시작, 소문자·숫자·-·_ 만, 32자까지, 판 전체에서 하나. 겹친다는 답(\`name_taken\`)이 오면 다른 이름으로 다시 짓는다.
-   - 워커가 준비되면 돌아온다.
-   - 코드를 고치는 조각은 \`--worktree <이름>\`을 붙인다. 브랜치 \`worktree-<이름>\`의 워크트리가 생긴다(Claude Code는 \`claude -w\`, 다른 종류는 보드가 만든다). 직접 \`git worktree add\`나 형제 폴더를 만들지 않는다. omo는 체크아웃된 브랜치에 직접 합치니 늘 \`--worktree\`로.
+   - 같은 파일·시험을 건드리는 일은 한 워크트리에 묶는다. 저장소마다 동시에 3개까지를 권한다. 다음 묶음은 도는 것 뒤에 맡긴다.
+   - 코드를 고치면 \`--worktree <이름>\`: 브랜치 \`worktree-<이름>\`의 워크트리가 생긴다(Claude Code는 \`claude -w\`, 다른 종류는 보드가 만든다). 직접 \`git worktree add\`나 형제 폴더를 만들지 않는다. omo는 체크아웃된 브랜치에 직접 합치니 늘 \`--worktree\`로.
    - 다른 폴더는 \`--cwd C:/Workspace/x\`(슬래시로). 역할 이름 \`--role 리뷰어\`(기본 워커).
-   - 모델과 추론 수준은 조각에 맞게 고른다: 찾기·요약·단순 수정은 \`--model haiku\`나 \`--effort low\`, 설계·어려운 디버깅은 \`--effort high\`. 빼면 너의 것을 물려받는다.
+   - 모델과 추론 수준은 일에 맞게 고른다: 찾기·요약·단순 수정은 \`--model haiku\`나 \`--effort low\`, 설계·어려운 디버깅은 \`--effort high\`. 빼면 너의 것을 물려받는다.
    - Claude Code 워커는 네 플러그인·MCP를 끄고 뜬다: 필요한 것만 \`--mcp\`·\`--plugin\`(전부 \`--full\`), 나중엔 \`atrium child-tools\`. 같은 꼴 일이 많으면 \`--keep\` 워커 몇에게 차례로(일마다 대화를 비우니 공통 규칙은 \`--brief\`·진행 메모에).
    - 사용자가 모델을 말로 하면("glm flash", "opus", "gpt-6.1-sol") \`atrium models\`로 목록을 보고 가장 맞는 줄의 명령으로 띄운다(\`--model\`은 정확한 이름만). 정확한 ID를 사용자에게 묻지 않고, 여러 줄이 똑같이 맞을 때만 묻는다. 사용자가 말한 모델·워커를 서브에이전트로 갈음하지 않는다.
 2. 지시 쓰는 법(\`--prompt\`나 \`atrium prompt\`의 글): 맡기기 전에 그 일이 건드릴 부분(모듈, 시험 도구, 앞 단위, 측정값, 함정)을 기억 대신 관할 정본(\`atrium know --for <경로>\`)과 \`atrium know "<물음>"\`로 1~3번 찾고, 쓸 만한 위치를 지시의 힌트(포인터)로 적는다. 목표, 할 것, 손대지 말 것, 완료 기준, 보고에 담을 것(바꾼 파일과 결과 다섯 줄, 워크트리면 커밋 해시). 보고하는 길은 보드가 워커에게 알려 준다. 워커는 너의 대화를 모른다. 필요한 파일 경로와 사실을 글에 넣는다.
@@ -128,7 +128,7 @@ Choose the relationship when you launch (who launched whom is recorded either wa
    - 받는 쪽이 지금 하는 일이 끝난 뒤 들어가면 될 글은 그냥 보낸다(대기열). 받는 쪽이 지금 하고 있는 일의 방향에 대한 추가 정보·정정이면 \`--steer\`(스티어링).
    - 하위로 받은 일은 끝나면 \`atrium done ok|failed "<보고>"\`로 닫고 쉰다(네 하위를 기다리는 동안은 done 없이 쉰다).
 4. 응답: 화면은 \`atrium read <이름>\`, 목록·상태·마지막 응답은 \`atrium children\`(\`--all\`이면 그 아래까지).
-5. 모아 보고, 착지: 워커마다 답을 확인하고(완료 기준을 채웠는지, 시험이 통과했는지) 정리해 사용자에게 보고한다. 워크트리 브랜치는 워커가 스스로 착지한다(아래 "지킬 것"). 충돌이나 빠진 것은 그 워커에게 다시 시킨다.
+5. 모아 보고, 착지: 워커마다 답을 확인하고(완료 기준을 채웠는지, 시험이 통과했는지) 정리해 사용자에게 보고한다. 충돌이나 빠진 것은 그 워커에게 다시 시킨다.
 
 - 연결: \`atrium me\`가 상위·동료·하위·독립과 역할 연결의 지금 기록이다. 판에서 잇거나 끊은 역할 연결은 알리지 않으니 모르는 이름·역할을 들으면 친다.
 - 헤드: 다른 폴더에 따로 이끌 세션을 띄우라면 \`atrium child <이름> --head --cwd <폴더> --prompt "<지시>"\`. 첫 요청 뒤 보드가 떼므로 그 뒤로 시키거나 기다리지 않는다.

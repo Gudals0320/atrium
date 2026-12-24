@@ -145,6 +145,7 @@ export class Lander {
     return { ...out, holder: h ? h.path : null };
   }
   // 하위 일 머리 셋째 줄 끝 한 마디: 브랜치(워크트리)에서 일하는 하위면 착지 순서. unit = 그 일(--review면 meta.landReview)
+  //   orch: 자체 오케스트레이션 하네스는 제 방식대로 나눈다(orchHead). 서브에이전트 문장을 뺀다
   childTail(t0, unit = null) {
     if (!t0) return null;
     const info = this.units.branch && this.units.branch.info ? this.units.branch.info.get(t0.sessionId) : null;
@@ -155,7 +156,7 @@ export class Lander {
     const ws = rec && rec.ws ? rec.ws : t0.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     const r = root ? this.config(root) : null;
     const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
-    return t(this.langOf(t0), 'child.landTail', { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote, keep: isKeep(t0) });
+    return t(this.langOf(t0), 'child.landTail', { target: (r && r.config.target) || (par && par.git && par.git.branch) || null, review: !!(unit && unit.meta && unit.meta.landReview), remote, keep: isKeep(t0), orch: !!(t0.orch && (t0.orch.on ?? true)) });
   }
   // lean-workers: --keep 워크트리 워커가 새 일 앞에 맞출 대상(올리기를 켰으면 origin/대상) → 이름 | null(워크트리 아님·원격)
   syncRef(t0, unit = null) {

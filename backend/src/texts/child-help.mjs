@@ -32,7 +32,7 @@ export const TEXTS = {
       --launcher launches with that launcher's (toolbar button's) harness, model, options and environment variables as they are.
       --effort for Codex becomes -c model_reasoning_effort and overrides the same value in the launcher arguments (low, medium, high, xhigh and so on). For Hermes the board sends /reasoning <value> once it is ready (--tui does not take --reasoning; a --reasoning in the launcher arguments wins). For omo it is passed as --thinking (off, minimal, low, medium, high, xhigh, max; a --thinking in the launcher arguments wins). For kinds that don't take an effort level, the board says it was ignored.
       --kind codex (another kind) launches with that kind's launcher settings on the board rail (extra arguments and model; --model overrides only the model) and carries your approval mode over to that kind's approval arguments.
-      It waits until ready and returns the worker name and the commands to hand off work and read. If you gave --prompt, end your turn (the board brings the report). There is no limit on number or depth.
+      It waits until ready and returns the worker name and the commands to hand off work and read. If you gave --prompt, end your turn (the board brings the report). The board sets no limit on number or depth, but aim for one worker per large unit of work.
       --worktree <name> launches in the worktree of branch worktree-<name>. Claude Code makes it with claude -w (where is decided by Claude Code and user hooks); other kinds (omo, codex and so on) get one the board makes with git worktree add
       at <repo>/.claude/worktrees/<name>, launched in that folder (an existing worktree of that branch is reused). In a repo or folder without trust it stops at the trust question (needs_trust) and returns one sentence to say to the human.
       omo (OMO) merges its wave worktrees straight into the checked-out branch. Launch code-changing work with --worktree (the board warns if it is launched in the main checkout).
@@ -148,7 +148,7 @@ This command works only in sessions the board launched. There are no other board
       --launcher는 그 런처(도구 모음의 단추)의 하네스·모델·옵션·환경 변수 그대로 띄운다.
       --effort는 Codex면 -c model_reasoning_effort로 옮겨 런처 인자의 같은 값을 덮는다(low, medium, high, xhigh 등). Hermes면 준비된 뒤 보드가 /reasoning <값>을 넣는다(--tui가 --reasoning을 받지 않는다. 런처 인자의 --reasoning이 있으면 그 값을 따른다). omo면 --thinking으로 넘긴다(off, minimal, low, medium, high, xhigh, max. 런처 인자의 --thinking이 있으면 그 값을 따른다). 노력 수준을 받지 않는 종류면 무시했다고 알린다.
       --kind codex(다른 종류)는 보드 레일의 그 종류 런처 설정(추가 인자·모델, --model이 모델만 덮는다)으로 띄우고, 너의 승인 방식을 그 종류의 승인 인자로 옮긴다.
-      준비될 때까지 기다린 뒤 워커 이름과 일 맡기기·읽기 명령을 돌려준다. --prompt로 맡겼으면 턴을 끝낸다(보고는 보드가 가져다준다). 수와 깊이에 상한은 없다.
+      준비될 때까지 기다린 뒤 워커 이름과 일 맡기기·읽기 명령을 돌려준다. --prompt로 맡겼으면 턴을 끝낸다(보고는 보드가 가져다준다). 판이 막는 상한은 없지만 큰 일 하나에 워커 하나로 맡긴다.
       --worktree <이름>은 브랜치 worktree-<이름>의 워크트리에서 띄운다. Claude Code는 claude -w가 만들고(자리는 Claude Code·사용자 hook이 정한다), 다른 종류(omo, codex 등)는 보드가 git worktree add로
       <리포>/.claude/worktrees/<이름>에 만든 뒤 그 폴더에서 띄운다(그 브랜치의 워크트리가 이미 있으면 다시 쓴다). 신뢰를 받지 않은 저장소·폴더면 신뢰 질문에서 멈추고(needs_trust) 사람에게 할 한 문장을 돌려준다.
       omo(OMO)는 체크아웃된 브랜치에 파동 워크트리를 직접 합친다. 코드를 고치는 일은 --worktree로 띄운다(주 체크아웃에서 띄우면 보드가 경고한다).
