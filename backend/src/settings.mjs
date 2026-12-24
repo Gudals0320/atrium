@@ -28,7 +28,7 @@ export const SETTINGS = {
   // P386: 워크트리 위치. 판이 git worktree add로 만드는 워크트리(Claude Code가 아닌 하네스의 atrium child --worktree, 빠른 워크트리 세션)의 자리.
   //   비면 <리포>/.claude/worktrees/<이름>(P321·P382), 채우면 <위치>/<리포 ID>/<이름>(worktree-names.mjs boardWtBase, 리포 ID는 사용자 hook과 같은 꼴). claude -w는 Claude Code·hook이 정한다
   worktreeRoot: { type: 'string', default: '', max: 200, pattern: /^([A-Za-z]:[\\/][^<>:"|?*\r\n]*)?$/, hint: H('worktreeRoot'), label: L('worktreeRoot') },
-  // heavy: 무거운 작업 차례(heavy.mjs, atrium heavy). 이 PC 전체에서 동시에 도는 전체 시험·빌드 수
+  // heavy: 무거운 작업 차례(heavy.mjs, atrium heavy). 이 PC 전체에서 동시에 도는 무거운 작업(전체 시험·빌드·창 시험·실제 확인) 수
   heavySlots: { type: 'number', default: 1, min: 1, max: 8, label: L('heavySlots') },
   // heavy: 시험 임시 뿌리 자리. 채우면 판이 띄우는 세션 env에 ATRIUM_TEST_TMP로 넣어 npm test(scripts/test-tmp.mjs)가 그 아래에 임시 뿌리를 만든다.
   //   %TEMP%가 Defender 예외 밖이라 시험이 만든 수천 개 파일을 검사했다. 저장소 밖·예외 안 폴더를 준다(git 작업 트리 안이면 test-tmp가 쓰지 않는다). 창의 설정 화면에는 줄이 없다(atrium settings set)

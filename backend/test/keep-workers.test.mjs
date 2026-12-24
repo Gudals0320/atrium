@@ -70,6 +70,8 @@ test('--keep 워커의 다음 일: /clear(raw)를 머리보다 먼저 넣고, �
     const head = got[1].text.split('\n');
     assert.match(head[2], /계속 쓰는 워커의 다음 일이다\(판이 \/clear로 대화를 비웠다\): 먼저 맞추고\(`git fetch` 뒤 `git merge --ff-only dev`.*진행 메모와 지시서를 읽고, 메모에 이 일의 새 절을 연다/);
     assert.ok(head.filter((l) => l.startsWith('[Atrium]')).length <= 3, '판 줄은 세 줄 이하');
+    assert.equal(head[2].split('--ff-only').length - 1, 1, '맞추라는 말은 한 번(착지 꼬리의 시작 문장은 뺀다)');
+    assert.equal(B.to(k)[0].text.split('--ff-only').length - 1, 1, '첫 일은 착지 꼬리가 맞추라고 한다');
     assert.match(got[1].text, /second task$/);
     const ev = B.store.eventsOf ? B.store.eventsOf(k.sessionId) : null;
     if (ev) assert.ok(ev.some((e) => e.type === 'keep_clear'));

@@ -181,7 +181,8 @@ export class WorkUnits {
     const t = b.sessions.get(unit.to);
     if (unit.origin === 'raw') return ''; // P380: --raw 일은 머리를 넣지 않는다(판 기록의 머리는 recordHeaderOf)
     if (unit.origin === 'merge_request' && b.wtSessions) return b.wtSessions.headerFor(unit); // P321: 사람이 판에서 맡긴 착지(worktree-session.mjs)
-    return unitHeader({ merge: b.lander ? b.lander.childTail(t, unit) : null, /* k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t, unit.spec, info) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), lang: this.langOf(t), keep: this.keepHeadOf(t, unit) }); // P208. P257: 문서 한 마디. P500: 레인 항목
+    const keep = this.keepHeadOf(t, unit);
+    return unitHeader({ merge: b.lander ? b.lander.childTail(t, unit, { synced: !!(keep && keep.sync) }) : null, /* k16: 착지 꼬리(--review는 unit.meta) */ parent: this.nameOf(unit.from), unitId: unit.id, kind: t ? t.kind || 'claude' : null, docs: b.docs ? b.docs.headerTail(t, unit.spec, info) : null, lane: this.laneTry('header', () => this.lanes.headerTail(unit.id, this.langOf(t)), ''), lang: this.langOf(t), keep }); // P208. P257: 문서 한 마디. P500: 레인 항목
   }
   // lean-workers: --keep 워커의 다음 일 머리 값 → null | { cleared, sync }(sync: 워크트리 워커가 맞출 대상)
   keepHeadOf(t, unit) {

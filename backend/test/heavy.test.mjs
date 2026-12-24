@@ -168,16 +168,23 @@ test('브랜치 워커 일 머리 꼬리: 전체 시험·빌드·창 시험·실
   const ko = LAND.ko['child.landTail']({ target: 'dev' }), en = LAND.en['child.landTail']({ target: 'dev' });
   for (const s of [ko, LAND.ko['child.landTail']({ target: 'dev', review: true })]) assert.match(s, /전체 시험·빌드·창\(e2e\) 시험·실제 에이전트 확인은 `atrium heavy -- <명령>.*바꾼 부분 시험만.*착지 전 한 번.*차례로.*화면 묶음.*그대로면 다시 돌리지 않는다.*못 돌리면 착지·done 전에 `atrium prompt`로 부모에게/);
   for (const s of [en, LAND.en['child.landTail']({ target: 'dev', review: true })]) assert.match(s, /full test suites, builds, window \(e2e\) tests and runs with real agents with `atrium heavy -- <command>.*only the tests for what you changed.*once before landing.*one after the other.*UI bundle.*Do not repeat a passed check.*cannot run, tell your parent with `atrium prompt` before landing and done/);
-  // 시작할 때 대상부터 맞추고, 끝에 다시 합친다. 모든 저장소에 가는 글이라 이 저장소만의 이름은 없다
-  for (const review of [false, true]) for (const l of ['ko', 'en']) { const s = LAND[l]['child.landTail']({ target: 'dev', review }); assert.match(s, /`git merge --ff-only dev`.*`git merge dev`/); assert.doesNotMatch(s, /testing\.md|backend|QA 줄/); }
+  // 시작할 때 대상부터 맞추고(착지 안 한 커밋이 있으면 그냥 합치기), 끝에 다시 합친다. 모든 저장소에 가는 글이라 이 저장소만의 이름은 없다
+  // 검토는 최대 2번, 남은 꼭 고칠 지적은 착지·done 전에 부모에게: 자체 오케스트레이션 워커에게도 간다
+  for (const review of [false, true]) for (const orch of [false, true]) for (const l of ['ko', 'en']) {
+    const s = LAND[l]['child.landTail']({ target: 'dev', review, orch });
+    assert.match(s, /`git merge --ff-only dev`[ (].*`git merge`.*`git merge dev`/); assert.doesNotMatch(s, /testing\.md|backend|QA 줄/);
+    assert.match(s, l === 'ko' ? /diff 검토는 최대 2번.*꼭 고칠 지적이 남으면 착지·done 전에 부모에게/ : /diff reviewed at most twice.*must-fix finding still remains, give it to your parent before landing and done/);
+    assert.doesNotMatch(LAND[l]['child.landTail']({ target: 'dev', review, orch, synced: true }), /--ff-only/, '--keep의 다음 일은 keepHead가 맞추라고 한다');
+  }
+  for (const l of ['ko', 'en']) assert.match(LAND[l]['child.landTail']({ target: 'dev', remote: true }), /`atrium prompt`/, '원격 워커도 못 돌린 확인은 done 전에 알린다');
   assert.doesNotMatch(LAND.ko['child.landTail']({ target: 'dev', remote: true }), /atrium heavy/);
 });
 
 // 일 하나에 큰 묶음을 맡긴다: 그 안은 서브에이전트로 나누고 빌드·시험·git은 맡은 세션만
-test('브랜치 워커 일 머리 꼬리: 조사 먼저, 겹치지 않는 파일로 수정, 빌드·시험·커밋은 너만, 새 서브에이전트가 검토(최대 2번). 자체 오케스트레이션·원격에는 없다', () => {
+test('브랜치 워커 일 머리 꼬리: 조사 먼저, 겹치지 않는 파일로 수정, 빌드·시험·커밋은 너만. 자체 오케스트레이션·원격에는 없다', () => {
   const tail = (l, o = {}) => LAND[l]['child.landTail']({ target: 'dev', ...o });
-  assert.match(tail('ko'), /서브에이전트가 있으면.*읽기 전용 조사.*겹치지 않는 파일.*빌드·시험·커밋·병합·착지는 하지 말라고.*너만 한다.*diff 검토는 최대 2번.*새로 띄워.*꼭 고칠 지적이 남으면 부모에게/);
-  assert.match(tail('en'), /If you have subagents.*read-only research in parallel first.*separate set of files.*not to build, test, commit, merge or land: only you do that.*review the diff at most twice, with a fresh subagent.*give your parent any must-fix finding/);
+  assert.match(tail('ko'), /서브에이전트가 있으면.*읽기 전용 조사.*겹치지 않는 파일.*빌드·시험·커밋·병합·착지는 하지 말라고.*너만 한다/);
+  assert.match(tail('en'), /If you have subagents.*read-only research in parallel first.*separate set of files.*not to build, test, commit, merge or land: only you do that/);
   // --review는 워커도 착지하지 않는다
   assert.match(tail('ko', { review: true }), /커밋·병합은 하지 말라고/); assert.match(tail('en', { review: true }), /not to build, test, commit or merge: only you/);
   for (const o of [{ orch: true }, { orch: true, review: true }]) {

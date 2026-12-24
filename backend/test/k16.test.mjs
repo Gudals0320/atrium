@@ -175,7 +175,7 @@ test('k16 done ok before land is refused and the task stays open; after atrium l
   try {
     await assign(x, lead, w);
     await until(() => w.texts.length === 1 && x.store.openTryOf(w.sessionId));
-    assert.match(w.texts[0], /스스로 착지한다: 시작할 때 `git merge --ff-only dev`, 끝에 커밋, `git merge dev`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
+    assert.match(w.texts[0], /스스로 착지한다: 시작할 때 `git merge --ff-only dev`\(착지 안 한 커밋이 있으면 그냥 `git merge`\), 끝에 커밋, `git merge dev`, 저장소 시험, `atrium land`, 그다음 atrium done ok/, '일 머리 꼬리에 착지 순서');
     assert.doesNotMatch(w.texts[0], /merger/);
     const e = await x.U().doneVerb(w, { result: 'ok', text: 'w1 끝냄' }).catch((e) => e);
     assert.equal(e.code, 'not_landed', String(e && e.message));

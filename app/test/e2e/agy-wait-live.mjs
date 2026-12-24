@@ -1,7 +1,7 @@
 // AGY 실시험: AGY 하위 워커가 안쪽 서브에이전트(invoke_subagent)를 기다리며 턴을 끝낼 때 판이 "보고 없이 멈춤"으로 알리는지,
-//   그 기다림 중에 대기열 글이 들어가는지, 들어간 글이 깨어남을 깨는지 본다. 2초마다 상태·화면을 적는다.
-// 판: atrium-dev-agywait, 48171, backend/.dev/agywait. 리드 ld(haiku, 말을 걸지 않는다)의 신원으로 AGY 하위를 띄운다(lib/board-agent.mjs).
-//   AGY 폴더는 신뢰 기록이 있는 시험 경로(.atrium/testing.md, mtask-p211-a). 신뢰 질문이 뜨면 답하지 않고 멈춘다.
+//   그 기다림 중에 대기열 글이 들어가는지, 들어간 글이 깨어남을 깨는지 본다. 1.5초마다 상태·화면을 적는다.
+// 판: atrium-dev-agywait, 48173, backend/.dev/agywait. 리드 ld(haiku, 말을 걸지 않는다)의 신원으로 AGY 하위를 띄운다(lib/board-agent.mjs).
+//   AGY 폴더는 신뢰 기록이 있는 시험 경로(.atrium/testing.md, mtask-p211-a, 같은 경로를 쓰는 k13·p397 시험과 함께 돌리지 않는다). 신뢰 질문이 뜨면 답하지 않고 멈춘다.
 // 실행(워크트리 뿌리): node app/test/e2e/agy-wait-live.mjs <setup|wait|queue|stop> [round]   결과는 experiments/agy-wait/<round>/(저장소 밖)
 //   wait: 서브에이전트만 기다린다. queue: 기다리는 동안 리드가 글 하나를 보낸다. MT_AGY_MODEL로 모델(기본 gemini-4-hydrogen-low), MT_AGY_SEC로 서브에이전트가 도는 초, MT_AGY_FOOTER=default로 AGY 기본 아래 줄
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ const OUT = path.join(REPO, 'experiments', 'agy-wait', TAG);
 const CONVOS = 'C:\\Workspace\\mtask-agywait-projects';
 const LEAD_DIR = 'C:\\Workspace\\mtask-agywait-a';
 const AGY_DIR = 'C:\\Workspace\\mtask-p211-a';
-const BOARD = 'atrium-dev-agywait', PORT = '48171';
+const BOARD = 'atrium-dev-agywait', PORT = '48173';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
@@ -67,6 +67,7 @@ async function run(queue) {
   const from = lastEvent(); const t0 = Date.now();
   const r = await a.child('ld', name, '--kind', 'agy', '--model', MODEL, '--cwd', AGY_DIR.split('\\').join('/'), '--prompt', TASK);
   log('child', r.code, (r.stdout || r.stderr).slice(0, 900));
+  if (r.code !== 0) { process.exitCode = 1; return; }
   let seen = '', sent = null, waitingAt = null, doneAt = null, sid = null, lastEv = from;
   const names = new Map();
   while (Date.now() - t0 < (SEC + 260) * 1000) {
@@ -101,7 +102,8 @@ async function stop() {
   try { log(atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('terminal stop ' + e.message.slice(0, 160)); }
   try { log(atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('backend stop ' + e.message.slice(0, 160)); }
   const hc = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'herdr-core', BOARD);
-  for (const d of [hc, LEAD_DIR, AGY_DIR, CONVOS]) { try { fs.rmSync(d, { recursive: true, force: true }); log('지움 ' + d); } catch (e) { log('못 지움 ' + d + ' ' + e.message); } }
+  try { fs.rmSync(path.join(AGY_DIR, 'notes.txt'), { force: true }); fs.rmdirSync(AGY_DIR); } catch (e) { log('남김 ' + AGY_DIR + ' ' + e.message.slice(0, 120)); } // 다른 시험도 쓰는 경로: 비었을 때만 지운다
+  for (const d of [hc, LEAD_DIR, CONVOS]) { try { fs.rmSync(d, { recursive: true, force: true }); log('지움 ' + d); } catch (e) { log('못 지움 ' + d + ' ' + e.message); } }
 }
 
 if (WHAT === 'setup') await setup();
