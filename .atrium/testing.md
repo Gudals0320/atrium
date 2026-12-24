@@ -67,7 +67,7 @@
 - 창의 `--remote-debugging-port`는 그 창이 띄운 백엔드·터미널 서버가 물려받으니 백엔드를 CLI로 먼저 띄운다. 같은 포트로 창을 다시 띄우려면 그 판의 백엔드를 먼저 끈다.
 - 스크린숏과 로그는 `experiments/p<번호>/`(git 밖)에 두고 창 안만 찍는다(`page.screenshot`). 창 크기에 기대는 시험은 그 단계 때 크기로 맞춘다.
 - 큰 판은 셸을 여럿 띄우지 않고 페이지 안 흉내(`mission.graph` 답 바꾸기, `__mt.api.emit('session.updated', …)`, `decision.changed`)로 만든다. 고치기 전 그림은 `node scripts/old-build.mjs <커밋>`의 `dist`로 찍는다(`--clean`으로 지운다).
-- 숨은 단추: 응답 필요 줄은 `[data-role="inbox"]`를 눌러야, 영역 이름표 단추는 마우스를 올려야 보인다. 영역 메뉴는 이름표 오른쪽 누름이다. 머리줄은 그냥 누르면 확대되니 Ctrl+머리줄로 고른다. 노드를 끌 때는 화면 안쪽에서 시작하고 끝낸다.
+- 숨은 단추: 대기 글 묶음은 대기 알약을 눌러야 보인다(`harness.mjs` `openQueue`, 명령줄을 누르면 다시 접힌다). 응답 필요 줄은 `[data-role="inbox"]`를 눌러야, 영역 이름표 단추는 마우스를 올려야 보인다. 영역 메뉴는 이름표 오른쪽 누름이다. 머리줄은 그냥 누르면 확대되니 Ctrl+머리줄로 고른다. 노드를 끌 때는 화면 안쪽에서 시작하고 끝낸다.
 - 휴대폰은 전용 페이지(`mobile.js`)로 연다. 첫 내용 표식은 `[data-role=mp-ready]`(hidden이라 attached로 기다림), aria-disabled 단추는 `force: true`로 누른다. 휴대폰 창 시험은 `app/test/e2e/p35*-phone.mjs`·`p379`·`p391`·`p402-phone.mjs`이고, 이상 동작 기록은 `p352-phone.mjs`로 오류를 일부러 내고 `atrium remote errors`로 본다. 휴대폰 길로 보내는 전달 실측은 `p442-slash.mjs`·`p445-bang.mjs`이고, 휴대폰 화면은 `app/dist`를 쓰므로 사전을 고친 뒤에는 `cd app && npm run build`를 다시 한다.
 - SDK 세션(`p363-sdk.mjs <단계>`, 중계기 `p359-relay.mjs`): 단위 시험은 가짜 `claude -p`(`backend/test/fixtures/p363-fake-claude.mjs`)와 가짜 위쪽 서버(`ATRIUM_AUTH_RELAY_UPSTREAM`, 개발 프로필만). 실제 턴은 키 관리 도구로 띄운 시험 프로세스가 `relay.setKey`로 키를 넣고 haiku로 몇 번만 하며, `ATRIUM_SDK_IDLE_MS`로 쉼을 줄인다. 시험 뒤 판 폴더에 평문 키가 없는지 찾는다. 판 명령(ask·todo·models·child)은 `app/test/e2e/lib/board-agent.mjs`가 말을 걸지 않는 haiku 리드 신원으로 부른다. 백그라운드 일·노드 얼굴은 `p367-sdk.mjs`.
 - 일 단위·전달 시험 틀은 판처럼 대기열 delivery 이벤트에서 받는 세션을 다시 방송한다(`backend/test/p369.test.mjs`).
@@ -91,7 +91,7 @@
 - 시스템 지표(CPU·커밋)는 빌드가 없을 때만 잰다. 프로세스별 CPU는 `Win32_PerfRawData_PerfProc_Process`.
 - 부하 흔들림 재현: 스스로 끝나는 빈 반복 node 여럿을 띄운 채 그 시험을 동시에 여러 번 돌려 실패율을 잰다. 시험은 고정 sleep 대신 조건을 되묻고, 시간 창은 가짜 시계로 본다.
 
-- `npm test`(`scripts/test-tmp.mjs`)는 코어 절반 동시(`ATRIUM_TEST_CONCURRENCY`로 바꿈), Windows에서 BelowNormal(`ATRIUM_TEST_PRIORITY=normal`로 끔)로 돈다. 24코어에서 동시 24·보통 우선순위는 평균 CPU 58%·p90 98%에 P257·P346이 시간 초과로 떨어졌고, 동시 12·BelowNormal은 2.40분, 평균 38%·p90 66%로 다 통과했다. 시험 임시 뿌리는 기본 `os.tmpdir()`이고, `ATRIUM_TEST_TMP`(판 설정 `testTmpDir`이면 판이 띄운 세션에 넣는다, git 트리 안이면 경고하고 기본으로)로 Defender 제외 폴더 같은 git 밖 자리를 고른다. 전체 시험·빌드는 `atrium heavy -- <명령>`으로 판의 PC 전체 차례(`heavySlots`, 기본 1)를 받아 돌리고, backend·app 전체 시험은 동시에 돌리지 않는다. 시간·CPU를 재는 시험(`p7` J3, `loop-watch`)은 그래도 PC가 바쁘면 떨어질 수 있으니 따로 다시 돌려 본다 [`scripts/test-tmp.mjs`, `backend/src/heavy.mjs`, `backend/test/heavy.test.mjs`].
+- `npm test`(`scripts/test-tmp.mjs`)는 코어 절반 동시(`ATRIUM_TEST_CONCURRENCY`로 바꿈), Windows에서 BelowNormal(`ATRIUM_TEST_PRIORITY=normal`로 끔)로 돈다. 24코어에서 동시 24·보통 우선순위는 평균 CPU 58%·p90 98%에 P257·P346이 시간 초과로 떨어졌고, 동시 12·BelowNormal은 2.40분, 평균 38%·p90 66%로 다 통과했다. 시험 임시 뿌리는 기본 `os.tmpdir()`이고, `ATRIUM_TEST_TMP`(판 설정 `testTmpDir`이면 판이 띄운 세션에 넣는다, git 트리 안이면 경고하고 기본으로)로 Defender 제외 폴더 같은 git 밖 자리를 고른다. 전체 시험·빌드는 `atrium heavy -- <명령>`으로 판의 PC 전체 차례(`heavySlots`, 기본 1, 지금 줄은 `atrium heavy --list`)를 받아 돌리고, backend·app 전체 시험은 동시에 돌리지 않는다. 시간·CPU를 재는 시험(`p7` J3, `loop-watch`)은 그래도 PC가 바쁘면 떨어질 수 있으니 따로 다시 돌려 본다 [`scripts/test-tmp.mjs`, `backend/src/heavy.mjs`, `backend/test/heavy.test.mjs`].
 
 ## 단위 시험
 
