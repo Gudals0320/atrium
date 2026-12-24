@@ -5,11 +5,11 @@
 
 ### 3. 세션 상태 모델
 
-판이 띄운 세션의 상태는 일곱 가지다. 터미널 상태가 기준이고 hook은 상세·오류를 더한다. hook이 없는 세션(판에 올린 에이전트, Claude Code가 아닌 종류)은 터미널 상태로 정하며(omo는 기록의 열린 질문을 더해 쉬어도 사람을 기다리면 waiting, 실패한 턴 뒤 쉬면 error(`rt.turnError`)이고, 일하는 중에는 보지 않는다), 셸은 `shell_idle`, `shell_running`이다(G2).
+판이 띄운 세션의 상태는 아래 일곱 가지와 판이 잠재운 `sleeping`(D4)이다. 터미널 상태가 기준이고 hook은 상세·오류를 더한다. hook이 없는 세션(판에 올린 에이전트, Claude Code가 아닌 종류)은 터미널 상태로 정하며(omo는 기록의 열린 질문을 더해 쉬어도 사람을 기다리면 waiting, 실패한 턴 뒤 쉬면 error(`rt.turnError`)이고, 일하는 중에는 보지 않는다), 셸은 `shell_idle`, `shell_running`이다(G2).
 
 | 상태 | 뜻 | 들어오는 신호 |
 |---|---|---|
-| starting | `agent.start` 후 준비 전 | `agent.start` 응답(`launch_pending`). 서버 재시작 직후 `unknown` 포함 |
+| starting | `startAgent` 뒤 준비 전 | `startAgent` 응답(`launchPending`). 서버 재시작 직후 `unknown` 포함 |
 | trust_wait | 첫 폴더의 Claude Code 신뢰 대화상자 | 시작 전 `~/.claude.json` `projects`의 `hasTrustDialogAccepted`로 예상(폴더에서 git 루트까지, 링크 워크트리는 주 저장소 루트도: Claude Code는 신뢰된 주 저장소의 워크트리를 묻지 않는다, P413). 시작 뒤 터미널 `blocked`이고 묻는 hook 없이 화면에 "Quick safety check"가 있을 때(`launch_pending: true`와 `agent_session` 없음은 보조 신호) |
 | ready | 입력 대기 | 터미널 `idle` 또는 `done` |
 | working | 턴 진행 중 | 터미널 `working`. hook `UserPromptSubmit`, `PostToolUse`가 앞선다 |
@@ -33,9 +33,9 @@
 통신은 병목이 아니다. 설계 규칙은 넷이다.
 
 - 짧은 시간에 터미널 서버를 수천 번 부르는 설계를 피한다.
-- hook은 http 방식으로 받으며 토큰 검증 뒤 먼저 200으로 응답하고 처리한다.
+- hook은 http 방식으로 받으며 먼저 200으로 응답하고(PreToolUse만 판의 허용 결정을 잠깐 기다린다) 그 뒤 토큰을 검증해 처리한다.
 - 화면은 가까이 보이는 노드에만 보낸다. 노드마다 제어기(hc attach 스트림, `controllerPid`는 스트림 번호)가 하나 붙는다.
-- 화면 글자를 긁어 상태를 정하지 않는다. 상태는 터미널 상태와 hook으로, 내용(마지막 답·지시·도구 사용)은 hook 입력과 대화 기록으로 얻는다. 화면 읽기(`pane.read`)는 요약 얼굴, 시작 대화상자, 권한 선택지, hook 없는 세션 답과 셸 상태에만 쓴다.
+- 화면 글자를 긁어 상태를 정하지 않는다(예외: 상태를 알리지 않는 Hermes의 상태와 AGY의 blocked 확인). 상태는 터미널 상태와 hook으로, 내용(마지막 답·지시·도구 사용)은 hook 입력과 대화 기록으로 얻는다. 화면 읽기(`readScreen`)는 요약 얼굴, 시작 대화상자, 권한 선택지, hook 없는 세션 답, 셸 상태, 전달 전 입력 칸 확인, 잠재우기·워크트리 종료 확인 창, AGY 작업 줄에 쓴다.
 
 ### 3. 세션 상태 모델의 규칙
 

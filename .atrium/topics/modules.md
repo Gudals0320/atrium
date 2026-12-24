@@ -14,14 +14,14 @@
 | hook 수신기 | 앞문 worker가 `POST /hooks/claude`에 곧바로 200(PreToolUse는 판 허용 결정을 잠깐 기다림), 본문은 주 스레드가 처리(뜨는 동안 받은 것은 다 뜬 뒤 차례로), `X-MT-Session`·`session_id`로 토큰 검증 |
 | 상태 계산기 | 3절 상태·표시. 터미널 상태와 hook 결합(`state.mjs`) |
 | 화면 중계 | 가까이 보이는 노드마다 hc attach 스트림(`hc/stream.mjs`)으로 프레임·입력·크기 중계(`relay.mjs`) |
-| 화면 요약 | `pane.read`에서 마지막 줄·권한 선택지·신뢰 대화상자·셸 프롬프트(`screen.mjs`) |
+| 화면 요약 | `readScreen`에서 마지막 줄·권한 선택지·신뢰 대화상자·셸 프롬프트(`screen.mjs`) |
 | 대화 기록 읽기 | hook `transcript_path` 이어 읽기(복구 무제한), 마지막 지시·대화 보기용 메시지 목록(`transcript.mjs`) |
 | 전달 대기열 | B1, 제출 확인(`<pasted_content>` 지우고 비교), 취소(`delivery.mjs`, `text.mjs`), 초안 비키기(`draft-aside.mjs`, omo는 정확히 아는 글만) |
 | 합치기 | 워커 착지 `land.mjs`·`land-plan.mjs`(판정·merge.json)·`land-git.mjs`(git은 워커 셸), `git.mjs`(읽기만)(K6) |
 | 문서 점검 | `doc-check.mjs`(점검 본체, `.atrium/` 안만), `doc-watch.mjs`(지휘 세션 턴 끝·done 알림의 막지 않는 경고 한 줄, `beforeDeliver`, API `docs.status|enable|disable|init`, `atrium docs init|on|off`). 자리·git 경계·topics 점검은 [knowledge.md](knowledge.md) |
 | 작업 지식 찾기 | K12. 서비스·API `know.mjs`, worker `know-worker.mjs`, 짓기·찾기 `know-core.mjs`, 원천 `know-sources.mjs`, 순수 함수 `know-text.mjs`, 색인 SQL·판 DB 읽기 `store-know.mjs` |
 | 답하기 | A1(`answer.mjs`, 휴대폰 키 `keys.mjs`, 하위 질문 창을 부모에게 `child-asks.mjs`) |
-| 저장소 | SQLite(`node:sqlite`, WAL, STRICT): 배치·세션·이벤트·전달·봤음·연결·워크스페이스·덩어리·기능·대화 색인·하위 세션. SQL은 `store.mjs`와 `store-*.mjs`에 둠(예외: `launchers.mjs` 빈 판 확인 한 줄, `hermes.mjs`는 Hermes DB 읽기만). 14일 지난 도구 실행·터미널 상태 기록은 `event-trim.mjs`가 지움 |
+| 저장소 | SQLite(`node:sqlite`, WAL, STRICT): 배치·세션·이벤트·전달·봤음·연결·워크스페이스·덩어리·기능·대화 색인·하위 세션. SQL은 `store.mjs`와 `store-*.mjs`에 둠(예외: `launchers.mjs` 빈 판 확인 한 줄, 다른 프로그램 DB를 읽기만 하는 `hermes.mjs`·`agy-model.mjs`·`convo-read.mjs`·`token-usage-read.mjs`). 14일 지난 도구 실행·터미널 상태 기록은 `event-trim.mjs`가 지움 |
 | API 서버 | WebSocket 명령·조회·구독·터미널 프레임 스트림(`api.mjs`) |
 | 시험용 CLI `atrium` | API 클라이언트(`bin/atrium.mjs`, `bin/atrium-features.mjs`, 별칭 `bin/mtask.mjs`). 터미널을 직접 부르지 않는다 |
 | git 조사 | 브랜치, 변경 파일 수, `git diff --stat`, 워크스페이스 키(`git.mjs`) |

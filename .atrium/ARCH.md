@@ -1,6 +1,6 @@
 # Atrium 설계
 
-지금의 구조를 적는다. 터미널은 herdr-core(hc) 하나다. 3~6절의 터미널 상태(`idle`, `working`, `blocked`, `done`)와 터미널 호출 이름(`agent.start`, `pane.read` 등)은 hc 어댑터가 판에 주는 낱말이다(`backend/src/hc/model.mjs`). 코드 주석이 절·기능 번호(A1, H5 등)를 가리키므로, 번호를 바꾸면 주석도 같이 고친다.
+지금의 구조를 적는다. 터미널은 herdr-core(hc) 하나다. 터미널 상태(`idle`, `working`, `blocked`, `done`)는 hc 어댑터가 판에 주는 낱말이다(`backend/src/hc/model.mjs`). 코드 주석의 옛 호출 이름(`agent.start`, `pane.read` 등)은 지금 어댑터의 `startAgent`, `readScreen` 등이다(`backend/src/hc/adapter.mjs`). 코드 주석이 절·기능 번호(A1, H5 등)를 가리키므로, 번호를 바꾸면 주석도 같이 고친다.
 
 ## 1. 프로세스 구조
 

@@ -7,19 +7,19 @@
 
 판 API는 터미널 백엔드를 숨긴다. WebSocket `{ id, method, params }` 요청이며 `atrium call <메서드> <JSON>`으로도 부른다. 응답·오류 세부는 코드 주석에 둔다.
 
-- 되돌릴 수 없는 명령(`session.kill`, `terminal.stop`, `terminal.restart`, 지우기)은 `confirm` 없으면 확인 문구만 돌려준다(BRIEF 4절).
+- 되돌릴 수 없는 명령(`session.kill`, `terminal.stop`, `terminal.restart`, 지우기)은 `confirm` 없으면 확인 문구만 돌려준다(BRIEF 4절). `launcher.delete`·`keys.remove`는 바로 지운다.
 - `sessionId`·`session`은 ID·이름, `workspace`는 키·이름·내부 경로를 받는다.
 
 **세션과 전달**
 
-| 판 API | 터미널 호출이나 출처 |
+| 판 API | 어댑터(`hc/adapter.mjs`) 호출이나 출처 |
 |---|---|
-| `session.spawn { cwd, launcher?, name?, prompt?, model?, effort?, permissionMode?, kind?, args?, command? }` → `{ sessionId, name, workspaceKey, termWorkspaceId }` | `workspace.create` + `agent.start`, 첫 지시는 ready 뒤 `agent.prompt`. `kind: "shell"`은 `workspace.create`만, `launcher` F6 |
-| `session.send { target, text, workspace?, source?, whileWorking? }` → `{ deliveries: [{ deliveryId, sessionId }], threadItemId }` | 대상별 `agent.prompt`(B1). 셸은 `not_agent` |
+| `session.spawn { cwd, launcher?, name?, prompt?, model?, effort?, permissionMode?, kind?, args?, command? }` → `{ sessionId, name, workspaceKey, termWorkspaceId }` | `createWorkspace` + `startAgent`, 첫 지시는 ready 뒤 `prompt`. `kind: "shell"`은 `createWorkspace`만, `launcher` F6 |
+| `session.send { target, text, workspace?, source?, whileWorking? }` → `{ deliveries: [{ deliveryId, sessionId }], threadItemId }` | 대상별 `prompt`(B1). 셸은 `not_agent` |
 | `delivery.cancel { deliveryId }` | 판 대기열 |
-| `session.answer { sessionId, toolUseId?, since?, choice \| picks, text? }` → `{ sent, label, steps }` \| `{ sent: false, reason }` | `agent.get` 확인 뒤 `agent.send_keys`·`pane.send_text`(A1). hook 없으면 `answer_in_terminal`. 바깥 프로그램의 답은 `/entry`로만 한다(api-entry) |
+| `session.answer { sessionId, toolUseId?, since?, choice \| picks, text? }` → `{ sent, label, steps }` \| `{ sent: false, reason }` | `getAgent` 확인 뒤 `sendKeys`·`sendText`(A1). hook 없으면 `answer_in_terminal`. 바깥 프로그램의 답은 `/entry`로만 한다(api-entry) |
 | `session.keys { session, keys }` → `{ sent, keys }` | 허용 키만 패널에 보낸다. 세션마다 차례, 이벤트 `keys` |
-| `session.kill { sessionId, confirm, after?, worktree? }` | `/exit`(다른 종류 `ctrl+c` 두 번), `pane.close`·`workspace.close`. `after` `archive`·`delete`, `worktree` `keep`·`remove`(D2) |
+| `session.kill { sessionId, confirm, after?, worktree? }` | `/exit`(다른 종류 `ctrl+c` 두 번), `closePane`·`closeWorkspace`. `after` `archive`·`delete`, `worktree` `keep`·`remove`(D2) |
 | `session.markSeen`, `session.touch`, `session.briefing`, `session.clearInterrupted`, `board.markSeen { at }` | 판 기록, 대화 기록(`session.briefing` = CLI `atrium brief`) |
 | `session.channel { session, on? }` → `{ sessionId, channel, changed }`(on 없으면 뒤집기) | 판 기록 `sessions.channel`(다시 켜도 남음), 요약·휴대폰 줄 `channel`, 이벤트 `channel`. "내 채널"은 사람이 화면(노드 ⋯ 메뉴, 사이드바 세션 메뉴)에서만 켜고 판은 저절로 켜지 않으며 CLI 동사는 없다 |
 | `link.create { from, to, role }`, `link.delete { link, confirm, detach? }`, `session.detach { session, confirm }` | 판 기록(F2, K4) |

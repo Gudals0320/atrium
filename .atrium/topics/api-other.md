@@ -28,12 +28,12 @@
 
 | 판 API | 출처 |
 |---|---|
-| `session.list`, `session.get` | 판 저장소 + `agent.list`, `agent.get` + hook 상세 |
+| `session.list`, `session.get` | 판 저장소 + 어댑터 `listAgents`, `getAgent` + hook 상세 |
 | `inbox.list` | 상태 계산기(전체 워크스페이스 내 차례·작업 완료) |
 | `session.messages { sessionId, afterSeq }` | 대화 기록. afterSeq 읽기는 파일마다 256줄 간격 표지(줄 → 바이트 자리, 64파일)에서 이어 읽고, 머리·크기·줄 경계가 바뀌면 처음부터 읽는다(`transcript.mjs`, 바깥 입구 `session.messages`도 afterSeq만 읽음) |
 | `session.convo { card \| session, beforeTurns?, beforeSeq?, afterSeq? }` | 대화 기록(Claude Code JSONL·Codex rollout·AGY 대화 db, 읽기 전용)을 한 꼴로, 카드 닻 둘레 창. seq는 기록 안 자리라 `session.messages`의 seq와 다르고 afterSeq는 그 자리를 포함한다 |
 | `session.events`, `delivery.list`, `changes.since { since }` | 판 이벤트·전달 기록 |
-| `terminal.snapshot { sessionId }` | `pane.read { source: "visible", format: "ansi" }` |
+| `terminal.snapshot { session }` | `readScreen { source: "visible", format: "ansi" }` |
 | `resources.get` | `atrium-proc.exe snapshot`(없으면 CIM `Win32_Process`), D1 |
 | `link.list`, `link.log { link }` | 판 기록 |
 | `relation.set { a, b, relation: sub \| peer \| none \| auto }`, `relation.list` | 일 관계("b는 a의 …", 출처 user). 오류 `cycle`·`bad_request`·`not_found`, 이벤트 `relation.updated` |
@@ -46,12 +46,12 @@
 | 판 API | 출처 |
 |---|---|
 | `events.subscribe` | 터미널 구독 + hook + 전달. 이벤트 이름의 출처는 `api.broadcast`를 부르는 곳이다. 주요: `session.*`, `board.*`, `terminal`·`terminal.migrate`, `link.*`·`relation.updated`, `memo.*`·`kanban.*`, `delivery`·`thread.item`, `settings.updated`·`launchers.updated`, `resources`·`usage.*`, `decision.changed`·`plan.changed`, `workspace.*`·`worktree.discarded`·`recall.updated`, `relay.*`, `update.*` |
-| `terminal.attach { sessionId, cols, rows }`, `terminal.detach` | 제어기 프레임(`terminal.frame`, 첫 프레임 전체). `controllerPid`로 옛 제어기의 `terminal.frame`·`terminal.detached`를 막음 |
+| `terminal.attach { session, cols, rows }`, `terminal.detach` | 제어기 프레임(`terminal.frame`, 첫 프레임 전체). `controllerPid`로 옛 제어기의 `terminal.frame`·`terminal.detached`를 막음 |
 | `machines.list|test|add|remove|upgrade|reconnect|repos`(바꾸기는 이 PC만), 방송 `machines.status`, `session.spawn`·`atrium child`의 `machine` | 원격 기계(1절) |
 | `client.*`, `device.*`(자기 것만), `fs.list`, `remote.*`, `web.boot`·`web.level`, `push.*`(`push.prefs` `sub`·`mute`, `push.decisions` 로컬만), `/web/*` | 원격(1절) |
 | `session.rename`, `dock.workers`, `update.*` | B1, H5, 1절 |
-| `terminal.history { session, lines? }` | 셸 지난 출력(`pane.read recent`), scrollback 적재(7.2) |
-| `terminal.input { sessionId, data }`, `terminal.resize { sessionId, cols, rows }` | 제어기 입력. 붙여넣기·휠 변환은 창이 한다(7.2) |
+| `terminal.history { session, lines? }` | 셸 지난 출력(`readScreen`의 `recent`), scrollback 적재(7.2) |
+| `terminal.input { session, data }`, `terminal.resize { session, cols, rows }` | 제어기 입력. 붙여넣기·휠 변환은 창이 한다(7.2) |
 
 ## 불변식과 함정
 

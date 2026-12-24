@@ -9,7 +9,7 @@
 
 - **F1 일 시키기를 선으로.** 에이전트는 `atrium prompt|wait|read`(`agent-verbs.mjs`, `/branch/prompt|turn|read`, 세션 토큰)로 판을 거쳐 소통한다. 판이 B1 대기열로 넣고(잠든 세션은 깨움. 받는 세션이 지금 보낸 세션을 `atrium wait`·`prompt --wait`로 기다리면 대기열 글은 그 기다림의 답으로 한 번 들어간다, `delivery.takeQueued`, P441) 연결과 오간 기록(prompt, target_submitted·working·done, wait_result, reply)을 남긴다. 연결을 만드는 것은 `atrium prompt`뿐이다. 일 관계(K)가 있으면 영구, 없거나 독립이면 일시 연결(`links.transient`·`temp_until`, `temp-links.mjs`)로 턴 뒤 얼마 지나 판에서 빠지고 기록만 남는다. `link.keep`·`atrium relate sub|peer`·역할·띄움은 일시 선을 영구로 바꾼다.- **F2 판에서 잇기.** 순서 있는 세션 쌍마다 연결 하나다(표 `links`, `link_events`). 잇고 역할을 정하고 끊고 패널이 바뀌어도 받는 세션에는 알리지 않고 기록(role·unlink·`pane_changed`)만 남기며, 그 내용은 `atrium me`가 준다. 잇기로 관계가 바뀌면(K) 관계 알림은 간다. 끊기는 확인받고(부모 → 하위 선이면 독립으로 두기 선택), 관계 줄과 오간 기록은 남는다. 잇는 상자와 선 기록의 하위/동료 토글(기본 하위)에서 동료는 연결과 사용자 peer 관계를 함께 저장한다. 기본 역할 이름은 관계를 따라간다. 잇기·관계 바꾸기로 원격 세션에 이 PC 위가 생기면 그 상자로 한 번 옮긴다(동료·일시 연결은 아니다, [process-terminal](process-terminal.md) 원격 기계).
 - **F3 판에 올리기.** 판 전용 터미널 세션에 모르는 에이전트가 나타나면(`agent_detected`) 판에 올리고, 같은 작업 공간의 판 세션과 잇는다. hook이 없어 F5처럼 다룬다.
-- **F4 워크트리.** hook `cwd`·git 조사(`rev-parse --git-dir --git-common-dir`), hook이 없으면 터미널 `pane.get`의 `foreground_cwd`로 경로와 브랜치를 보인다. 같은 저장소 선은 워크트리 세션마다 하나만 긋는다.
+- **F4 워크트리.** hook `cwd`·git 조사(`rev-parse --git-dir --git-common-dir`), hook이 없으면 터미널 앞 프로그램의 폴더(`getPane`의 `cwd`)로 경로와 브랜치를 보인다. 같은 저장소 선은 워크트리 세션마다 하나만 긋는다.
 
 ## 불변식과 함정
 

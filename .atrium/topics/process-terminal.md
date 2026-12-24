@@ -6,7 +6,7 @@
 **터미널 서버 띄우기**
 
 - 전용 세션(`HC_SESSION`)과 설정 폴더(`<데이터 폴더>\hc\config`)로 띄우고, 상태는 `%LOCALAPPDATA%\herdr-core\<세션>`에 둔다. 통신은 이름 있는 파이프다(`hc/rpc.mjs`).
-- 고정 버전(`hc/pin.mjs`, `ATRIUM_HC`로 바꿈)을 `<데이터 폴더>\hc\bin`에 받아 SHA-256·서명자를 검증한다. 업데이트 때 새 hc를 미리 받고, 파일이 없으면 세션 시작만 막고 다시 시도 띠를 보인다.
+- 고정 버전(`hc/pin.mjs`, `ATRIUM_HC`로 바꿈)을 `<데이터 폴더>\hc\bin`에 받아 SHA-256·버전을 검증한다(서명자는 `scripts/release-check.mjs`가 릴리즈 때 본다). 업데이트 때 새 hc를 미리 받고, 파일이 없으면 세션 시작만 막고 다시 시도 띠를 보인다.
 - 부모 Claude Code 변수(`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`), 판 변수, 옛 `HERDR_*`를 뺀 환경으로 띄워 패널과 claude에 물려준다(`proc-env.mjs`).
 - 판이 치는 키는 attach의 AUTOMATIC_INPUT으로 넣어 hc의 사람 키 대기를 피한다. 사람 입력과 초안 되돌리기는 DATA다.
 - 백엔드는 시작할 때만 `hc server start`로 서버를 띄우고 `DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB`으로 Electron·백엔드 job 밖에 둔다(`hc/core.mjs`). 도중에 죽으면 다시 붙기만 한다.

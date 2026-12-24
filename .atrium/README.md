@@ -30,7 +30,7 @@
 ## 기록은 문서가 아니다
 
 - 작업 기록은 판에 있다(일 단위, done 보고). 조사·감사·제안·측정·인계 결과 파일은 커밋하지 않고 `atrium done --record <파일>`로 붙인다(판이 주 체크아웃 `.atrium/records/`에 둔다). 시험 결과는 `experiments/`(git 밖)에 둔다.
-- 날짜별 결정 로그는 만들지 않는다. 결정의 역사는 BRIEF의 git 기록이고, 까닭은 커밋 메시지에 쓴다. 옛 `decisions.md`는 지난 경위로만 남는다. `log/`(git 추적)는 공개해도 되는 옛 기록과 merger 안내(`log/merger.md`), `private/`(git 밖, 느슨하게 관리)는 공개하지 못하는 옛 기록·워커 지시 파일·말투 기준(`private/log/korean-copy-review.md`)·`decisions.md`의 자리이고 새 작업 기록은 두지 않는다.
+- 날짜별 결정 로그는 만들지 않는다. 결정의 역사는 BRIEF의 git 기록이고, 까닭은 커밋 메시지에 쓴다. 옛 `decisions.md`는 지난 경위로만 남는다. `log/`(git 추적)는 공개해도 되는 옛 기록, `private/`(git 밖, 느슨하게 관리)는 공개하지 못하는 옛 기록·워커 지시 파일·말투 기준(`private/log/korean-copy-review.md`)·`decisions.md`의 자리이고 새 작업 기록은 두지 않는다.
 - 덧붙이기만 하는 교훈 파일은 두지 않는다: 저장소 규칙은 CLAUDE.md 한 줄, 판 운영 규칙은 판 주입 글(`backend/src/texts/brief.mjs`·`docs.mjs`), 도구 함정은 ARCH나 testing, 한 번 있었던 일은 done 보고나 커밋 메시지로.
 - `private/research/`는 조사 자료다(살아 있는 문서가 아니고 공개하지 않는다).
 

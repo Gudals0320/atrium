@@ -183,7 +183,7 @@ const order = (d) => d.seq ?? d.createdAt;
 export const FLAG_KEYS = ['raw', 'frontDone', 'staleDone', 'rideOnly', 'packed']; // packed: 묶어 넣는 중(다시 뜬 판이 같은 묶음으로 확인한다, _regroup)
 export function flagsOf(d) { const f = {}; for (const k of FLAG_KEYS) if (d && d[k]) f[k] = true; return Object.keys(f).length ? f : null; }
 
-// 밀린 글 묶어 넣기(2026-12-24 사용자): 받는 쪽이 풀렸을 때 판·에이전트 글이 둘 넘게 기다리면 맨 앞 글이 뒤의 글들을 한 글로 싣고 간다(턴 하나).
+// 밀린 글 묶어 넣기(2026-12-24 사용자): 받는 쪽이 풀렸을 때 판·에이전트 글이 둘 이상 기다리면 맨 앞 글이 뒤의 글들을 한 글로 싣고 간다(턴 하나).
 //   실제 판 12-24: 한 관리자에게 done 보고가 10개까지 쌓여 하나마다 턴을 따로 돌았다(마지막 글은 10분 기다림).
 // - 차례를 건너뛰지 않는다: 묶을 수 없는 글을 만나면 거기서 끊는다. 묶지 않는 것은 사람 글, --raw, 명령(/·!), 스티어링, 고치는 중인 글,
 //   일 머리(일마다 턴과 보고가 따로다)와 보낸 쪽이 --wait로 기다리는 글(답이 섞인다)(pack.solo)

@@ -13,7 +13,7 @@
   - 일 부모(셸이 아닌 판 세션)가 있는 세션의 질문 창(kind question)은 사람보다 부모가 먼저 받는다(`child-asks.mjs`, 부모 쪽은 K5). 그동안 창은 `heldByParent`(`lib/attention.js`)로 응답 필요 수·N·OS 알림에서 빼고 흐리게만 보인다. 설정 `childAskEscalateMin`이 지나면 escalated(`child_ask_escalated`)로 보통 응답 필요가 되고, 그사이 부모가 연 결정 카드가 있으면 viaCard로 미룬다. 부모가 닫혔는데 같은 질문이 남으면 사람에게 간다.
 - **A2 작업 완료.** hook `Stop`의 `last_assistant_message`, 턴 시작·끝 시각, git 저장소면 `git diff --stat`.
 - **A3 변경 요약.** 상태 변화를 이벤트로 남기고 `changes.since`가 그 뒤 변화를 "세션 × 종류" 한 줄로 모은다(시험 CLI `atrium changes`).
-- **A4 조용함.** 세션별 마지막 상태 이벤트·hook 시각과 `pane.read` 마지막 줄.
+- **A4 조용함.** 세션별 마지막 상태 이벤트·hook 시각과 화면(`readScreen`) 마지막 줄.
 - **A5 실패와 종료.** `StopFailure` 오류 종류, `SessionEnd`·터미널 해제 이벤트, 화면 꼬리, 이어 가기 가능 여부(세션 ID와 대화 기록 파일).
 - **A6 할 일 목록(사용자 몫, 결정 카드).** 일 상위가 없는 세션은 사람에게 물은 결정을 `atrium ask "<질문>" [--option …] [--why …]`로도 남긴다(하위 워커는 sub_worker로 거절, 권한·신뢰·하네스 질문은 A1). 종류는 결정(`ask`)·실행(`atrium todo … [--cmd …] [--tell]`)·확인(`--check`)·나중에(`--later`: 날짜면 `wake_at`에 띄움, 조건이면 사람이 꺼냄)이고, 모두 미룰 수 있다(`decision.snooze`·`raise`). 결정·실행·확인은 창에서 꼬리표 "결정" 하나와 한 몸통이다: 보기 단추(실행은 했음, 확인은 됐다·안 됐다)와 늘 보이는 자유 답 칸이고, 어느 보기도 앞세우지 않으며 추천 보기에는 작은 표식만 단다(2026-12-10). 카드의 주어는 사람이며 에이전트가 할 순서는 카드로 만들지 않는다(`auto-ask.mjs` agentSteps, `todo-tidy.mjs` 칸 actor).
   - 창: "할 일 n"과 목록, "결정" 표식, PC 세션 맵 카드 배지(`MapTodo.jsx`)와 미니 창(`TodoPop`), 휴대폰 홈 카드다. 목록의 세션 이름은 그 세션으로 옮긴다(`lib/go-session.js`). 휴대폰 할 일 카드의 끝 동작은 PC와 같은 짝이다(`lib/decisions.js` cardActs): 지금 카드는 미루기(1시간·내일 아침·날짜 고르기)·무시, 나중 카드는 꺼내기·무시이고, 어느 종류(결정·실행·확인·폭주·PC·레인)든 무시가 있다. 실행 카드는 명령마다 복사한다(`lib/copy-text.js`, PC와 같이 씀). 폭주·PC 카드의 자원 단추와 레인 열기, 보내는 때 꼬리표, 터미널에서 답함 줄은 휴대폰에 없다(전에는 휴대폰 카드에 무시가 레인 카드에만 있었다, 2026-12-13 사용자 "컴퓨터랑 통일해") [`app/test/phone-todo-acts-lib.test.mjs`, `app/test/e2e/phone-todo-acts.mjs`].
