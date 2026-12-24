@@ -35,7 +35,7 @@ test('P283 불변식: PC 그냥 누르기는 열지 않고 Ctrl+누르기만, �
 
 test('연결: file: OSC 8은 PC 창에서 경로 규칙과 path-open, 원격 기계는 알림, 웹은 예전 길', () => {
   const src = read('src/renderer/term-links.js');
-  assert.match(src, /activate: \(e, text\) => \(canPaths\(\) && isFileUrl\(text\) \? activateFileUrl\(e, text\) : activate\(e, text, 'osc8'\)\)/);
+  assert.match(src, /activate: \(e, text, range\) => \(canPaths\(\) && isFileUrl\(text\) \? activateFileUrl\(e, text\) : activate\(e, oscUrl\(text, range\), 'osc8'\)\)/);
   assert.match(src, /const pathRule = cur\.link && \(cur\.link\.mtPath \|\| \(canPaths\(\) && isFileUrl\(cur\.link\.text\)\)\)/);
   assert.match(src, /const opens = pathRule \? !!pathOpensOnClick\(e, pointerType\) : e\.button === 0 && opensOnClick\(e, pointerType\)/);
   assert.match(src, /if \(!opens\) return;\s*e\.stopImmediatePropagation\(\); e\.preventDefault\(\);/); // 여는 누르기만 고르기를 멈춘다

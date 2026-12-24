@@ -1,6 +1,7 @@
 // P283: 터미널 링크(DOM 쪽). 계산은 lib/links.js(단위 시험 p283-lib), 여는 곳은 open-link.js.
 // - OSC 8 하이퍼링크(Claude Code·Codex가 낸다): xterm linkHandler로 받는다. xterm 기본 처리(confirm 창 뒤 주소 없는 window.open)는
 //   Electron 창이 막아 아무것도 열리지 않았다. 그 밖의 스킴도 받아(allowNonHttpProtocols) 열지 않고 알림만 낸다.
+//   하네스가 주소 뒤의 ")에"·조사까지 주소로 낸 것은 화면 글과 견줘 떼고 연다(lib/links.js shownUrl). 밑줄은 하네스가 낸 자리 그대로다.
 // - 글 속 http(s) 주소: 링크 제공자(registerLinkProvider)로 찾는다. 감싼 줄(isWrapped)은 이어 붙여 찾는다.
 // - 여는 누르기: PC는 Ctrl+누르기(그냥 누르기는 글 고르기·노드 들어가기), 손가락·펜 탭은 그냥 누르기(lib/links.js opensOnClick).
 //   마우스를 올리면 밑줄·손가락 모양과 작은 알림 글("Ctrl+클릭하면 링크를 엽니다")을 띄운다.
@@ -17,7 +18,7 @@
 // - k13: OSC 8 file: 링크(하네스가 낸 파일 링크)는 PC 창에서 글 속 경로와 같은 규칙으로 연다(Ctrl+누르기 = 열기, 가운데 = 탐색기에서 보이기, main path-open).
 //   원격 기계 세션(isRemote)의 파일은 이 PC에 없으니 열지 않고 그 뜻의 알림을 낸다. 휴대폰·웹(경로 열기 없음)은 예전대로 file: 알림.
 //   감사 F 15: 원격 기계 세션은 글 속 경로도 링크로 만들지 않는다(밑줄 친 뒤 원격으로 바뀌면 누를 때 알림만).
-import { cellLinks, opensOnClick, fileUrlPath } from './lib/links.js';
+import { cellLinks, opensOnClick, fileUrlPath, shownUrl } from './lib/links.js';
 import { openLink } from './open-link.js';
 import { pathOpensOnClick, linePathHits, rangesOverlap } from './lib/paths.js'; // P393
 import { toast } from './store.js';
@@ -67,6 +68,21 @@ function logicalLine(term, y) {
   return { cells, top: top + 1, bottom: last + 1 };
 }
 
+// 링크 자리(xterm IBufferRange)에 보이는 글
+function rangeText(term, range) {
+  if (!range) return '';
+  const b = term.buffer.active, cell = b.getNullCell();
+  let out = '';
+  for (let y = range.start.y; y <= range.end.y; y++) {
+    const line = b.getLine(y - 1);
+    if (!line) break;
+    for (let x = y === range.start.y ? range.start.x : 1, end = y === range.end.y ? range.end.x : term.cols; x <= end; x++) {
+      const c = line.getCell(x - 1, cell);
+      if (c && c.getWidth() !== 0) out += c.getChars() || ' ';
+    }
+  }
+  return out;
+}
 
 const isFileUrl = (u) => /^file:/i.test(String(u || '')); // k13
 const sameLink = (a, b) => !!(a && b && a.text === b.text && a.range.start.x === b.range.start.x && a.range.start.y === b.range.start.y && a.range.end.x === b.range.end.x && a.range.end.y === b.range.end.y);
@@ -165,10 +181,11 @@ export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
     }));
   };
 
+  const oscUrl = (text, range) => { try { return shownUrl(text, rangeText(term, range)); } catch { return text; } };
   term.options.linkHandler = {
     allowNonHttpProtocols: true, // http(s)가 아닌 것도 받아 open-link.js가 알림을 낸다
-    activate: (e, text) => (canPaths() && isFileUrl(text) ? activateFileUrl(e, text) : activate(e, text, 'osc8')), // k13
-    hover: (e, text) => showHint(e, text, canPaths() && isFileUrl(text) ? t(remote() ? 'pathLink.remote' : 'pathLink.hint') : undefined),
+    activate: (e, text, range) => (canPaths() && isFileUrl(text) ? activateFileUrl(e, text) : activate(e, oscUrl(text, range), 'osc8')), // k13
+    hover: (e, text, range) => showHint(e, oscUrl(text, range), canPaths() && isFileUrl(text) ? t(remote() ? 'pathLink.remote' : 'pathLink.hint') : undefined),
     leave: hideHint,
   };
   const provider = term.registerLinkProvider({

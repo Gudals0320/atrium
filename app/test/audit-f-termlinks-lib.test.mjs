@@ -54,3 +54,15 @@ test('15 이 PC 세션은 예전처럼 경로 링크를 열고, 그사이 원격
   assert.equal(calls.open.length, 1, '원격이면 열지 않는다');
   assert.equal(toasts.length, 1);
 });
+
+test('OSC 8 링크: 하네스가 주소에 넣은 ")에"는 떼고 연다. 이름 붙인 링크의 주소는 그대로', () => {
+  const opened = [];
+  globalThis.window.open = (u) => { opened.push(u); };
+  const text = 'see (https://localhost:8754/)에 or 여기';
+  const t = fakeTerm(text);
+  attachTermLinks(t.term, host, {});
+  const range = (s) => ({ start: { x: text.indexOf(s) + 1, y: 1 }, end: { x: text.indexOf(s) + s.length, y: 1 } });
+  t.term.options.linkHandler.activate(ctrl, 'https://localhost:8754/)에', range('https://localhost:8754/)에'));
+  t.term.options.linkHandler.activate(ctrl, 'https://example.com/wiki/나는', range('여기'));
+  assert.deepEqual(opened, ['https://localhost:8754/', 'https://example.com/wiki/' + encodeURIComponent('나는')]);
+});

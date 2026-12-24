@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findUrls, linkTarget, openWith, opensOnClick, cellLinks } from '../src/renderer/lib/links.js';
+import { findUrls, shownUrl, linkTarget, openWith, opensOnClick, cellLinks } from '../src/renderer/lib/links.js';
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(APP, f), 'utf8');
@@ -26,6 +26,21 @@ test('글 속 주소: 빈칸·문장부호·괄호·따옴표·한글에서 끝�
   assert.deepEqual(urls('no links: http:// ftp://x.y file:///C:/a www.example.com'), []);
   const [u] = findUrls('ab https://x.io/q.');
   assert.deepEqual([u.start, u.end], [3, 17]);
+});
+
+test('하네스가 낸 링크: 뒤에 딸려 온 괄호·조사를 떼고, 한글 주소와 이름 붙인 링크는 그대로 둔다', () => {
+  const same = (u) => shownUrl(u, u);
+  assert.equal(same('https://localhost:8754/)에'), 'https://localhost:8754/');
+  assert.equal(same('https://localhost:8754/)에서는'), 'https://localhost:8754/');
+  assert.equal(same('https://localhost:8755/에서'), 'https://localhost:8755/');
+  assert.equal(same('https://example.com/docs를'), 'https://example.com/docs');
+  assert.equal(same('http://localhost:8754입니다'), 'http://localhost:8754');
+  assert.equal(same('https://example.com/a_(b)는'), 'https://example.com/a_(b)');
+  assert.equal(same('https://example.com/a)**에'), 'https://example.com/a');
+  for (const u of ['https://ko.wikipedia.org/wiki/한글', 'https://ko.wikipedia.org/wiki/서울로', 'https://ko.wikipedia.org/wiki/도로', 'https://ko.wikipedia.org/wiki/사과_(과일)', 'https://example.com/x?a=1.', 'file:///C:/a)에']) assert.equal(same(u), u);
+  assert.equal(shownUrl('https://example.com/docs를', '여기'), 'https://example.com/docs를', '이름 붙인 링크');
+  assert.equal(shownUrl('https://example.com/docs를', ''), 'https://example.com/docs를', '보인 글을 모르면 그대로');
+  assert.equal(shownUrl('https://localhost:8754/long/path)에', 'ong/path)에 '), 'https://localhost:8754/long/path', '감싼 줄의 한 줄');
 });
 
 test('스킴 거르기: http·https만 연다', () => {

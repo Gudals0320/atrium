@@ -33,6 +33,27 @@ export function findUrls(text) {
   return out;
 }
 
+// 하네스가 글 속 주소로 만든 OSC 8 링크의 주소에서 뒤에 딸려 온 글을 뗀다. Claude Code(2.1.358 확인)는 주소를 빈칸까지로 보아
+//   "(https://a.b/)에 있습니다"를 https://a.b/)에 로, "https://a.b/docs를"을 조사까지 낸다. 그대로 열면 없는 쪽이 뜬다.
+// - shown: 화면에 그 링크로 보인 글(감싼 줄이면 그 줄 몫). 주소의 일부가 아니면 이름을 붙인 링크([여기](주소))라 손대지 않는다
+// - 떼는 것: 짝 없는 닫는 괄호부터 뒤, ASCII 글자 바로 뒤에 붙은 조사. 그 밖의 한글은 주소일 수 있어 둔다(/wiki/한글)
+const PARTICLE = /([!-~])(?:(?:에서|에게|에|으로|로|까지|부터|처럼|보다)(?:는|도|만|의)?|을|를|은|는|이|가|의|와|과|도|만|이나|이고|이며|이라고|라고|이라는|라는|인데|입니다|이다|예요|이에요)$/;
+export function shownUrl(url, shown) {
+  const raw = String(url || ''), label = String(shown || '').trim();
+  if (!/^https?:\/\//i.test(raw) || !label || !raw.includes(label)) return raw;
+  let cut = raw.length;
+  const open = { '(': 0, '[': 0, '{': 0 };
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (c in open) open[c]++;
+    else if (PAIRS[c] && --open[PAIRS[c]] < 0) { cut = i; break; }
+  }
+  const s = raw.slice(0, cut).replace(PARTICLE, '$1');
+  if (s === raw) return raw;
+  const out = trimUrl(s);
+  return /^https?:\/\/[^/?#]/i.test(out) ? out : raw;
+}
+
 // 열어도 되는 주소면 정리한 href, 아니면 null(그 밖의 스킴·깨진 주소). scheme은 알림에 쓸 스킴('file:' 등)
 export function linkTarget(raw) {
   const s = String(raw || '').trim();
