@@ -39,7 +39,7 @@ import { TEXTS as CHILD_TEXTS } from '../src/texts/child.mjs'; // P419: 이 명�
 import { TEXTS as HELP_TEXTS } from '../src/texts/child-help.mjs'; // P419: 긴 사용법 두 벌
 import { TEXTS as LAND_TEXTS } from '../src/texts/land.mjs'; // k16: atrium land 글
 import { landGit } from '../src/land-git.mjs'; // k16: 착지의 git 일(이 셸에서)
-import { runHeavy, splitHeavyArgv } from '../src/heavy-run.mjs'; // heavy: atrium heavy(무거운 작업 차례)
+import { heavyCli } from '../src/heavy-run.mjs'; // heavy: atrium heavy(무거운 작업 차례)
 
 // P181: 하위에게 일을 맡긴 뒤의 안내(폴링하지 않고 턴을 끝낸다)
 const handOff = () => T('handOff');
@@ -139,10 +139,9 @@ function trustLines(x) {
 }
 const roleName = (role) => T('roleName', { role }); // P419: 저장된 한국어 역할 낱말을 영어 출력에서만 바꾼다
 
-// heavy: atrium heavy [--name <이름>] -- <명령…>. 판 세션이 아니거나 판이 답하지 않아도 명령은 돈다(차례 없이, 한 줄 알림). 명령 안의 --help 등을 이 CLI가 읽지 않게 다른 동사보다 먼저
+// heavy: atrium heavy [--name <이름>] -- <명령…> | --list. 판 세션이 아니거나 판이 답하지 않아도 명령은 돈다(차례 없이, 한 줄 알림). 명령 안의 --help 등을 이 CLI가 읽지 않게 다른 동사보다 먼저
 async function heavyVerb() {
   const at = argv.indexOf('heavy');
-  const { flags: hf, cmd: hc } = splitHeavyArgv(at >= 0 ? argv.slice(at + 1) : []);
   TOKEN = sessionToken();
   const onBoard = !!(E('PORT') && E('SESSION_ID') && TOKEN);
   const ask = async (body) => {
@@ -151,7 +150,7 @@ async function heavyVerb() {
     if (r.error) throw Object.assign(new Error(r.error.message || r.error.code), { code: r.error.code });
     return r.result;
   };
-  process.exit(await runHeavy({ call: ask, cmd: hc, name: hf.name || null, lang: LANG }));
+  process.exit(await heavyCli({ call: ask, argv: at >= 0 ? argv.slice(at + 1) : [], lang: LANG }));
 }
 
 async function main() {

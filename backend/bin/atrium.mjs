@@ -107,11 +107,10 @@ async function main() {
   if (cmd === 'install' || cmd === 'update') return updateCommand(cfg, cmd, flags, { out, json: JSONOUT }); // P69: 백엔드가 없어도 된다
   if (cmd === 'remote') return remoteCommand(cfg, rest, flags, connect); // P49: 백엔드가 없어도 된다
   if (cmd === 'heavy') { // heavy: 사람 터미널의 무거운 작업 차례(판 API heavy.op, 판 세션과 같은 표). 판이 없으면 차례 없이 바로 돌린다
-    const { runHeavy, splitHeavyArgv } = await import('../src/heavy-run.mjs');
-    const { flags: hf, cmd: hc } = splitHeavyArgv(argv.slice(argv.indexOf('heavy') + 1));
-    let hcl = null; try { hcl = await connect(); } catch {}
-    const ask = async (body) => { if (!hcl) throw new Error('no board'); return hcl.call('heavy.op', body); };
-    const code = await runHeavy({ call: ask, cmd: hc, name: hf.name || 'human', lang: LANG });
+    const { heavyCli } = await import('../src/heavy-run.mjs');
+    let hcl = null, tried = false; // 판을 부를 때 잇는다: 사용법만 보일 때 뜨는 중인 판을 기다리지 않는다
+    const ask = async (body) => { if (!tried) { tried = true; try { hcl = await connect(); } catch {} } if (!hcl) throw new Error('no board'); return hcl.call('heavy.op', body); };
+    const code = await heavyCli({ call: ask, argv: argv.slice(argv.indexOf('heavy') + 1), name: 'human', lang: LANG });
     try { if (hcl) hcl.close(); } catch {}
     process.exit(code);
   }

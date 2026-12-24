@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { HeavyTurns } from '../src/heavy.mjs';
-import { runHeavy, splitHeavyArgv, commandLine, queueLine } from '../src/heavy-run.mjs';
+import { runHeavy, heavyCli, splitHeavyArgv, commandLine, queueLine } from '../src/heavy-run.mjs';
 import { sameLock, depsPlan, linkDeps } from '../src/wt-deps.mjs';
 import { dropLinks } from '../src/wt-leftovers.mjs';
 import { testArgs, concurrencyOf, lowersPriority, pickBase, gitAbove, removeRunRoot, makeRunRoot } from '../../scripts/test-tmp.mjs';
@@ -16,6 +18,7 @@ import { ATRIUM_ALLOW, testTmpEnvOf } from '../src/branch.mjs';
 import { ALLOW_VERBS } from '../src/atrium-allow.mjs';
 import { SETTINGS, normalizePatch } from '../src/settings.mjs';
 import { TEXTS as LAND } from '../src/texts/land.mjs';
+import { Lander } from '../src/land.mjs';
 import { Backend } from '../src/backend.mjs';
 import { newRuntime } from '../src/state.mjs';
 
@@ -97,8 +100,61 @@ test('heavy CLI: 명령의 종료 코드와 출력을 그대로, 줄 서는 동�
 test('heavy CLI 인자: -- 뒤가 명령, --name은 앞에서만. 빈칸이 든 낱말만 따옴표', () => {
   assert.deepEqual(splitHeavyArgv(['--name', 'x', '--', 'npm', 'test', '--', '--name', 'y']), { flags: { name: 'x' }, cmd: ['npm', 'test', '--', '--name', 'y'] });
   assert.deepEqual(splitHeavyArgv(['npm', 'test']).cmd, ['npm', 'test']);
+  // 표 보기는 명령 앞에서만. 명령 안의 --list는 그 명령의 것
+  for (const a of [['--list'], ['--status'], ['--list', '--']]) assert.deepEqual(splitHeavyArgv(a), { flags: { list: true }, cmd: [] }, a.join(' '));
+  assert.deepEqual(splitHeavyArgv(['--name', 'x', '--list']), { flags: { name: 'x', list: true }, cmd: [] });
+  assert.deepEqual(splitHeavyArgv(['npm', 'run', 'x', '--list']), { flags: {}, cmd: ['npm', 'run', 'x', '--list'] });
+  assert.deepEqual(splitHeavyArgv(['--', '--list']), { flags: {}, cmd: ['--list'] });
+  // 모르는 깃발, 표 보기와 명령을 함께: 명령으로 줄 세우지 않는다(cmd가 비면 사용법과 2)
+  for (const a of [['--foo'], ['--foo', 'npm', 'test'], ['--name', 'x', '--foo'], ['--list', 'npm', 'test'], ['--list', '--', 'npm', 'test'], ['--list', '--foo']]) assert.deepEqual(splitHeavyArgv(a), { flags: {}, cmd: [] }, a.join(' '));
+  assert.deepEqual(splitHeavyArgv(['--foo', '--', 'npm']).cmd, ['--foo', 'npm'], '-- 가 있으면 예전 그대로');
   assert.equal(commandLine(['cd backend && npm test']), 'cd backend && npm test');
   assert.equal(commandLine(['node', '-e', 'a b']), 'node -e "a b"');
+});
+
+// 2026-12-24: atrium heavy --list가 --list라는 명령으로 3분 반을 줄 섰다
+test('heavy --list: 줄 서지 않고 도는 것부터 보인다(en·ko). 모르는 깃발은 사용법과 2. 판이 없으면 1이고 아무것도 돌리지 않는다', async () => {
+  const { h, tick } = fake();
+  const actions = [];
+  const call = async (body) => { actions.push(body.action); return h.op(null, body); };
+  const run = async (argv, o = {}) => {
+    const out = [], err = []; let spawned = 0;
+    const code = await heavyCli({ call, argv, name: 'me', lang: 'en', out: (s) => out.push(s), write: (s) => err.push(s), spawnFn: () => { spawned++; throw new Error('spawn'); }, onSignal: () => {}, ...o });
+    return { code, out: out.join('\n'), err: err.join('\n'), spawned };
+  };
+  assert.deepEqual(await run(['--list']), { code: 0, out: '[atrium heavy] nothing running or waiting (1 at a time)', err: '', spawned: 0 });
+  h.join({ name: 'a', cmd: 'npm test' }); h.join({ name: 'b', cmd: 'npm run build' });
+  h.join({ name: 'c', cmd: 'cargo test', running: true }); // 판이 다시 뜬 뒤 다시 든 것: 표에서는 기다리는 b 뒤에 있다
+  tick(180000);
+  const en = '[atrium heavy] 2 running (1 at a time), 1 waiting\n  running: @a (npm test), 3 min\n  running: @c (cargo test), 3 min\n  1st in line: @b (npm run build), 3 min';
+  for (const a of [['--list'], ['--status'], ['--name', 'x', '--list']]) assert.deepEqual(await run(a), { code: 0, out: en, err: '', spawned: 0 }, a.join(' '));
+  assert.equal((await run(['--list'], { lang: 'ko' })).out, '[atrium heavy] 도는 것 2(한 번에 1), 기다리는 것 1\n  도는 중: @a(npm test), 3분째\n  도는 중: @c(cargo test), 3분째\n  차례 1번째: @b(npm run build), 3분째');
+  assert.ok(actions.every((a) => a === 'list'), actions.join());
+  assert.equal(h.list.length, 3, '표에 들지 않는다');
+  actions.length = 0;
+  for (const a of [['--foo'], ['--foo', 'npm', 'test'], []]) { const r = await run(a); assert.equal(r.code, 2); assert.match(r.err, /^usage: atrium heavy .*\n.*--list/); assert.equal(r.spawned, 0); }
+  const help = await run(['--help']);
+  assert.equal(help.code, 0); assert.match(help.out, /^usage: atrium heavy /);
+  assert.deepEqual(actions, [], '사용법만 보일 때 판을 부르지 않는다');
+  for (const [lang, re] of [['en', /could not get the list from the board \(no board\)/], ['ko', /판에서 표를 받지 못했다\(no board\)/]]) {
+    const r = await run(['--list'], { lang, call: async () => { throw new Error('no board'); } });
+    assert.equal(r.code, 1); assert.equal(r.out, ''); assert.match(r.err, re); assert.equal(r.spawned, 0);
+  }
+});
+
+test('heavy 깃발: 판 세션 CLI와 사람 CLI 모두 모르는 깃발은 사용법과 2, 사람 CLI의 --help는 0', () => {
+  const bin = (f) => path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', f);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-heavycli-'));
+  // 시험을 돌리는 세션의 판에 붙지 않게 판 환경 변수를 뺀다
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ATRIUM|MTASK)_/.test(k))), ATRIUM_LANG: 'en', ATRIUM_DATA_DIR: d };
+  const run = (f, ...args) => spawnSync(process.execPath, [bin(f), ...args], { encoding: 'utf8', env, timeout: 30000 });
+  try {
+    for (const r of [run('atrium-child.mjs', 'heavy', '--foo'), run('atrium.mjs', '--dev', 'heavy', '--foo')]) { assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /usage: atrium heavy/); }
+    const help = run('atrium.mjs', '--dev', 'heavy', '--help');
+    assert.equal(help.status, 0, help.stderr); assert.match(help.stdout, /^usage: atrium heavy/);
+    const list = run('atrium-child.mjs', 'heavy', '--list'); // 판 세션이 아니다
+    assert.equal(list.status, 1); assert.equal(list.stdout, ''); assert.match(list.stderr, /could not get the list/);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 test('heavy는 자동 허용하지 않는다(어떤 명령이든 돌린다). 계약에는 동사로 있다', () => {
@@ -113,6 +169,24 @@ test('브랜치 워커 일 머리 꼬리: 전체 시험·빌드는 atrium heavy�
   for (const s of [ko, LAND.ko['child.landTail']({ target: 'dev', review: true })]) assert.match(s, /atrium heavy -- <명령>.*바꾼 부분 시험만.*착지 전 한 번.*차례로.*화면 묶음/);
   assert.match(en, /atrium heavy -- <command>.*only the tests for what you changed.*once before landing.*one after the other.*UI bundle/);
   assert.doesNotMatch(LAND.ko['child.landTail']({ target: 'dev', remote: true }), /atrium heavy/);
+});
+
+// 일 하나에 큰 묶음을 맡긴다: 그 안은 서브에이전트로 나누고 빌드·시험·git은 맡은 세션만
+test('브랜치 워커 일 머리 꼬리: 조사 먼저, 겹치지 않는 파일로 수정, 새 서브에이전트가 검토, 빌드·시험·커밋은 너만. 자체 오케스트레이션·원격에는 없다', () => {
+  const tail = (l, o = {}) => LAND[l]['child.landTail']({ target: 'dev', ...o });
+  assert.match(tail('ko'), /서브에이전트가 있으면.*읽기 전용 조사.*겹치지 않는 파일.*새 서브에이전트가 diff 검토.*빌드·시험·커밋·병합·착지는 하지 말라고.*너만 한다/);
+  assert.match(tail('en'), /If you have subagents.*read-only research in parallel first.*separate set of files.*fresh one to review the diff.*not to build, test, commit, merge or land: only you do that/);
+  // --review는 워커도 착지하지 않는다
+  assert.match(tail('ko', { review: true }), /커밋·병합은 하지 말라고/); assert.match(tail('en', { review: true }), /not to build, test, commit or merge: only you/);
+  for (const o of [{ orch: true }, { orch: true, review: true }]) {
+    assert.doesNotMatch(tail('ko', o), /서브에이전트/); assert.doesNotMatch(tail('en', o), /subagent/);
+    assert.match(tail('ko', o), /atrium heavy -- <명령>/); assert.match(tail('en', o), /atrium heavy -- <command>/);
+  }
+  assert.doesNotMatch(tail('ko', { remote: true }), /서브에이전트/); assert.doesNotMatch(tail('en', { remote: true }), /subagent/);
+  // childTail이 세션의 orch를 넘긴다(orch.on이 없으면 켜진 것으로 본다)
+  const of = (orch) => Lander.prototype.childTail.call({ units: {}, b: {}, wsRoot: () => null, langOf: () => 'en' }, { sessionId: 's', git: { isWorktree: true }, orch });
+  assert.match(of(null), /subagents/); assert.match(of({ on: false }), /subagents/);
+  assert.doesNotMatch(of({ on: true }), /subagents/); assert.doesNotMatch(of({}), /subagents/);
 });
 
 test('시험 실행기: 병렬은 코어 절반(최소 1), 환경 변수와 인자의 --test-concurrency가 이긴다. Windows만 낮은 우선순위(끌 수 있다)', () => {
