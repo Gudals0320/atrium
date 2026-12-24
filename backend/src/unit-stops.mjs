@@ -207,7 +207,8 @@ export class UnitStops {
     const b = this.b; const s = b.sessions.get(sid); const tr = this.store().openTryOf(sid);
     if (this.deferred.get(sid) !== h) return;
     if (!s || s.kind === 'shell' || (b.killing && b.killing.has(sid)) || !tr || tr.id !== h.tryId) { this.undefer(sid); return; }
-    if (!this.innerNow(s)) this.onInnerQuiet(s); // 안에서 일하는 중이면 조용해질 때 sleep.mjs가 부른다
+    if (!this.innerNow(s)) this.onInnerQuiet(s);
+    else this.recheckIn(sid, this.settleMs()); // 조용해질 때 sleep.mjs가 부르지만, 그 훑기가 바쁨을 못 봤으면 부르지 않는다
   }
   // 전달이 끝났다(Branch.onDeliveryEnd). 턴을 열지 않고 끝난 글(취소·만료·실패·슬래시 명령)은 상태가 바뀌지 않아 여기서만 다시 볼 수 있다
   onDeliveryEnd(d) {

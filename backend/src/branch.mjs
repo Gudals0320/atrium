@@ -1232,7 +1232,8 @@ export class Branch {
     const again = nt(lang, to ? 'lost.again' : 'lost.closed', { name });
     const why = `${g.status}: ${g.reason || '-'}`;
     const n1 = g.items.length;
-    const text = '[Atrium] ' + (n1 === 1
+    const held = to && g.reason === 'omo_held'; // OmO가 받은 글은 확인만 못 했을 뿐 실행됐을 수 있다(본문이 펼쳐진 명령 등). 다시 보내라고 하면 두 번 돈다
+    const text = '[Atrium] ' + (held ? nt(lang, 'lost.held', { name, n: n1, why, body: clip(g.items[0].body, 80) }) : n1 === 1
       ? nt(lang, 'lost.one', { name, body: clip(g.items[0].body, 80), why, again }) // P263: "알겠다" 줄을 뺐다(다시 보내라는 말과 어긋났다)
       : nt(lang, 'lost.many', { name, n: n1, why, body: clip(g.items[0].body, 80), again }));
     if (!to) this.lostClosed.add(`${g.from}>${g.to}`);

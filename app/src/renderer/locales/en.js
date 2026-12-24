@@ -3598,7 +3598,7 @@ export default {
   // P434: why a delivery never showed up in the OmO session record (the board confirms OmO only from the record's user message)
   p434: {
     record_missing: 'never reached the OmO conversation (no sign OmO took it)',
-    omo_held: 'OmO took it but never put it into the conversation',
+    omo_held: 'OmO took it, but the board could not confirm it in the conversation',
   },
   // P432: why Claude Code /stats differs from the token page (one line under the Claude Code table while stats-cache.json exists)
   p432: {

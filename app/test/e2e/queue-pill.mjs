@@ -191,6 +191,15 @@ async function round(app, page, lang, size) {
   await page.keyboard.press('Escape'); await sleep(200);
   check(`${L} 다음 Esc가 목록을 접는다`, !(await look(page)).pop);
 
+  // 붙잡기가 풀려 보내지면 묶음째 사라진다: 말없이 잃지 않고 알린다
+  await reset(5); await stubEdit(page); await openQueue(page);
+  await page.click('[data-role=queue-pop] [data-delivery="dfake2"] [data-action="delivery-edit"]');
+  await page.waitForSelector('[data-role=queue-pop] [data-role=delivery-edit-input]', { timeout: 5000 });
+  await page.evaluate((name) => { const { api, getState } = window.__mt; const s = [...getState().sessions.values()].find((x) => x.name === name); api.emit('delivery', { deliveryId: 'dfake2', sessionId: s.sessionId, name, status: 'sent', editing: false }); }, LIVE[2]);
+  await sleep(300);
+  const gone = await page.evaluate(() => document.body.innerText);
+  check(`${L} 목록에서 고치던 글이 보내지면 알린다`, gone.includes(lang === 'ko' ? '이미 보냈습니다' : 'Already sent') && !(await edits(page)).some((x) => /^release/.test(x)));
+
   // 사람 글 줄에서 고치는 중
   await reset(1); await stubEdit(page);
   await page.click('.mt-deliveries [data-delivery="dfake0"] [data-action="delivery-edit"]');

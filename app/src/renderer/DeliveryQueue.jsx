@@ -18,6 +18,7 @@ export function editErr(t, e) {
   return t('deliveryEdit.failed', { error: errText(e) });
 }
 
+const SENT = new Set(['sending', 'sent', 'confirmed', 'unconfirmed']);
 // P158: 고치는 칩. Enter 저장(Shift·Alt+Enter 줄바꿈), Esc 되돌림. 저장하면 대기열 차례 그대로 새 글로 간다.
 //   저장하지 않고 사라지면(되돌림, 스레드 열기 등) 붙잡은 전달을 놓는다. 고치는 동안 그 전달이 끝나면(다른 곳에서 취소 등) 닫는다
 export function DeliveryEdit({ d, text, onDone }) {
@@ -28,11 +29,16 @@ export function DeliveryEdit({ d, text, onDone }) {
   const settled = useRef(false);
   useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   useLayoutEffect(() => { const el = ref.current; if (!el) return; el.style.height = 'auto'; const full = el.scrollHeight + (el.offsetHeight - el.clientHeight); el.style.height = `${Math.min(full, 220)}px`; el.style.overflowY = full > 220 ? 'auto' : 'hidden'; }, [val]); // 테두리까지 더해 한 줄에 스크롤 막대가 생기지 않게
-  useEffect(() => () => { if (!settled.current) api.call('delivery.release', { deliveryId: d.deliveryId }).catch(() => {}); }, [d.deliveryId]);
+  useEffect(() => () => {
+    if (settled.current) return;
+    const cur = getState().deliveries.get(d.deliveryId); // 붙잡기가 풀려 보내지면 대기 묶음째 사라져 아래 effect가 돌지 못한다. 말없이 잃지 않게 알린다
+    if (cur && SENT.has(cur.status)) toast(t('deliveryEdit.alreadySent'), 'error');
+    else api.call('delivery.release', { deliveryId: d.deliveryId }).catch(() => {});
+  }, [d.deliveryId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (d.status === 'queued' || settled.current) return;
     settled.current = true;
-    if (['sending', 'sent', 'confirmed', 'unconfirmed'].includes(d.status)) toast(t('deliveryEdit.alreadySent'), 'error');
+    if (SENT.has(d.status)) toast(t('deliveryEdit.alreadySent'), 'error');
     onDone(null);
   }, [d.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const cancel = () => { settled.current = true; api.call('delivery.release', { deliveryId: d.deliveryId }).catch(() => {}); onDone(null); };

@@ -167,6 +167,17 @@ run('판이 넣은 글(예약 글·알림)은 닫기를 미루지 않는다', as
   assert.equal(x.evs('unit_done_fallback_wait').length, 0); assert.equal(x.store.getDelivery(id).status, 'queued');
 });
 
+run('글이 취소될 때 안에서 일하는 중이면, 잠잠해진 것을 아무도 알려 주지 않아도 스스로 다시 보고 닫는다', async (x) => {
+  let id, busy = true; x.during = () => { x.typing = true; id = x.follow(); };
+  await x.assign(); await x.deferred();
+  let asked = 0; x.U.stops.innerNow = () => { asked++; return busy; };
+  x.b.queue.cancel(id);
+  await until(() => asked > 0); await flush();
+  assert.deepEqual(x.status(), ['open']);
+  busy = false;
+  await x.closedWith('답1');
+});
+
 run('판이 다시 떠 미룬 표시를 잊어도, 남은 글이 취소되면 닫는다', async (x) => {
   let id; x.during = () => { x.typing = true; id = x.follow(); };
   await x.assign(); await x.deferred();

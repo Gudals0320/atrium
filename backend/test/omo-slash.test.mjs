@@ -11,6 +11,7 @@ import path from 'node:path';
 import { Store } from '../src/store.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { readOmoRecord, promptInRecord, inputAcceptedSince, omoSkillOf, slashSkillOf } from '../src/omo-record.mjs';
+import { Branch } from '../src/branch.mjs';
 import { until, flush } from './wait.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-omoslash-'));
@@ -186,4 +187,22 @@ test('omo-slash 보낸 이: delivery 이벤트가 origin을 싣고, 판을 다�
     for (const id of want.keys()) b.q.cancel(id);
     assert.deepEqual(b.got, want);
   } finally { b.q.stop(); b.store.close(); }
+});
+
+// 확인만 못 한 글을 "들어가지 않았다, 다시 보내라"고 알리면 이미 돈 명령이 두 번 돈다
+test('omo-slash 보낸 쪽 알림: OmO가 받은 글(omo_held)은 먼저 확인하라고, 받은 흔적이 없는 글(record_missing)은 다시 보내라고 한다', () => {
+  const notice = (reason, lang, n = 1) => {
+    const out = [];
+    const from = { sessionId: 'lead', name: 'lead', lang }, to = { sessionId: 'w', name: 'w' };
+    const b = { sessions: new Map([['lead', from], ['w', to]]), store: { addEvent() {}, linkByPair: () => null }, queue: { enqueue: (sid, text) => { out.push(text); return { deliveryId: 'n1' }; } }, log() {} };
+    const items = Array.from({ length: n }, (_, i) => ({ deliveryId: 'd' + i, body: '/plan-x foo' }));
+    Branch.prototype.flushLost.call({ b, lostClosed: new Set(), lostGroups: new Map([['k', { key: 'k', from: 'lead', to: 'w', status: 'unconfirmed', reason, items }]]) }, 'k');
+    assert.equal(out.length, 1);
+    return out[0];
+  };
+  for (const n of [1, 3]) {
+    assert.match(notice('omo_held', 'ko', n), /이미 실행됐을 수 있다.*atrium read w/); assert.doesNotMatch(notice('omo_held', 'ko', n), /들어가지 않았다|atrium prompt/);
+    assert.match(notice('omo_held', 'en', n), /may have run already.*atrium read w/); assert.doesNotMatch(notice('omo_held', 'en', n), /not delivered|atrium prompt/);
+  }
+  assert.match(notice('record_missing', 'ko'), /들어가지 않았다.*다시 보내려면: atrium prompt w/);
 });

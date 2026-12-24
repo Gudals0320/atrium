@@ -102,6 +102,7 @@ export const TEXTS = {
     'lost.closed': ({ name }) => `@${name} is closed. If it is your finished worker, bring it back (atrium revive ${name}) and send again; otherwise give it to a new session`,
     'lost.one': ({ name, body, why, again }) => `Your message to @${name} ("${body}") was not delivered (${why}). ${again}`,
     'lost.many': ({ name, n, why, body, again }) => `${n} messages to @${name} were not delivered (${why}). First: "${body}". ${again}`,
+    'lost.held': ({ name, n, why, body }) => `@${name} (OmO) took ${n > 1 ? `${n} of your messages, first` : 'your message'} "${body}", but the board could not confirm it in the conversation (${why}). It may have run already: look first (atrium read ${name}) and send again only if it did not.`,
     'lost.first': ({ name, status, reason, read }) => `The first request to @${name} was not delivered (${status}${reason ? `: ${reason}` : ''}). Check its screen (${read}) and send it again if needed: atrium prompt ${name} "<task>"`,
     'lost.late': ({ name }) => `The first request to @${name} was delivered late (the earlier "not delivered" notice was wrong). Do not send it again.`,
     // ---------- P440 queue-notice ----------
@@ -113,7 +114,7 @@ export const TEXTS = {
     'queue.stall.headOne': 'A message you sent has been stuck for a while:',
     'queue.stall.headMany': ({ n }) => `${n} messages you sent have been stuck for a while:`,
     'queue.stall.queued': ({ id, name, mins, reason, behind, tries, busy, omo, text }) => `${id} to @${name} ("${text}") has waited ${mins} min in the board queue (${behind ? `behind ${behind}, ` : ''}reason ${reason}${busy ? `: @${name} has been in one turn for ${busy} min` : ''}${tries ? `, ${tries} tries` : ''}). The queue puts it in when that turn ends${omo ? ' (an OmO goal can run for hours)' : ''}.${reason === 'draft' || reason === 'user_typing' ? ` @${name}'s input box has a person's unfinished text: tell a person.` : ''}${reason === 'dialog_open' ? ` @${name}'s terminal has a picker or settings dialog open: tell a person to close it with Esc.` : ''} To put it into the current turn: atrium prompt ${name} --steer --replace ${id}${omo ? ' (OmO reads it after the running tool call)' : ''}; to take it back: atrium cancel ${id}.`,
-    'queue.stall.held': ({ id, name, mins, text }) => `@${name} (OmO) took ${id} ("${text}") but has not put it into the conversation for ${mins} min. The board pulls it out once when @${name} rests. It already went in, so it can't be changed or taken back; if it is urgent, send what changed with --steer.`,
+    'queue.stall.held': ({ id, name, mins, text }) => `@${name} (OmO) took ${id} ("${text}") but has not put it into the conversation for ${mins} min. The board pulls it out once when @${name} rests (not while its background work runs). It already went in, so it can't be changed or taken back; if it is urgent, send what changed with --steer.`,
     'queue.stall.steer': ({ id, name, mins, busy, omo, text }) => `@${name} took the steer ${id} ("${text}") but has not read it for ${mins} min${busy ? ` (working for ${busy} min)` : ''}${omo ? '. OmO reads it after the running tool call ends' : ''}. It already went in, so it can't be changed or taken back.`,
     'queue.stall.can': 'The receiver can take its queued messages itself with atrium inbox (atrium me shows how many). This notice comes once per message.',
     // P441: 질문 창과 글 두 길(같은 물음이 prompt·--wait와 질문 창으로 온다). min: 분(0이면 방금)
@@ -211,6 +212,7 @@ export const TEXTS = {
     'lost.closed': ({ name }) => `@${name}는 닫혔다. 네 끝난 워커면 되살려(atrium revive ${name}) 다시 보내고, 아니면 새 세션에 맡긴다`,
     'lost.one': ({ name, body, why, again }) => `@${name}에게 보낸 글("${body}")이 들어가지 않았다(${why}). ${again}`,
     'lost.many': ({ name, n, why, body, again }) => `@${name}에게 보낸 글 ${n}개가 들어가지 않았다(${why}). 첫 글: "${body}". ${again}`,
+    'lost.held': ({ name, n, why, body }) => `@${name}(OmO)가 ${n > 1 ? `보낸 글 ${n}개(첫 글: "${body}")를` : `보낸 글("${body}")을`} 받았지만 대화에 들어갔는지 확인하지 못했다(${why}). 이미 실행됐을 수 있다: 먼저 보고(atrium read ${name}) 안 됐을 때만 다시 보낸다.`,
     'lost.first': ({ name, status, reason, read }) => `@${name}에게 보낸 첫 요청이 들어가지 않았다(${status}${reason ? `: ${reason}` : ''}). 화면을 보고(${read}) 필요하면 다시 보낸다: atrium prompt ${name} "<할 일>"`,
     'lost.late': ({ name }) => `@${name}에게 보낸 첫 요청은 늦게 들어갔다(앞 알림의 "들어가지 않았다"는 틀렸다). 다시 보내지 않는다.`,
     // ---------- P440 queue-notice ----------
@@ -222,7 +224,7 @@ export const TEXTS = {
     'queue.stall.headOne': '보낸 글이 오래 묶여 있다:',
     'queue.stall.headMany': ({ n }) => `보낸 글 ${n}개가 오래 묶여 있다:`,
     'queue.stall.queued': ({ id, name, mins, reason, behind, tries, busy, omo, text }) => `@${name}에게 보낸 ${id}("${text}")가 판 대기열에서 ${mins}분째 기다린다(${behind ? `앞 글 ${behind} 뒤, ` : ''}까닭 ${reason}${busy ? `: @${name}가 ${busy}분째 한 턴을 돈다` : ''}${tries ? `, 시도 ${tries}번` : ''}). 대기열은 그 턴이 끝나면 넣는다${omo ? '(OmO goal은 몇 시간 갈 수 있다)' : ''}.${reason === 'draft' || reason === 'user_typing' ? ` @${name}의 입력 칸에 사람이 쓰던 글이 있다: 사람에게 알린다.` : ''}${reason === 'dialog_open' ? ` @${name}의 터미널에 고르기·설정 창이 열려 있다: 사람에게 Esc로 닫으라고 알린다.` : ''} 지금 턴에 넣으려면 atrium prompt ${name} --steer --replace ${id}${omo ? '(OmO는 도는 도구 호출 뒤에 읽는다)' : ''}, 거두려면 atrium cancel ${id}.`,
-    'queue.stall.held': ({ id, name, mins, text }) => `@${name}(OmO)가 ${id}("${text}")를 받아 쥐었지만 ${mins}분째 대화에 넣지 않았다. 판은 @${name}가 쉴 때 한 번 꺼내 넣는다. 이미 넣은 글이라 바꾸거나 거둘 수 없으니, 급하면 바뀐 내용을 --steer로 따로 보낸다.`,
+    'queue.stall.held': ({ id, name, mins, text }) => `@${name}(OmO)가 ${id}("${text}")를 받아 쥐었지만 ${mins}분째 대화에 넣지 않았다. 판은 @${name}가 쉴 때 한 번 꺼내 넣는다(하위 작업이 도는 동안은 꺼내지 않는다). 이미 넣은 글이라 바꾸거나 거둘 수 없으니, 급하면 바뀐 내용을 --steer로 따로 보낸다.`,
     'queue.stall.steer': ({ id, name, mins, busy, omo, text }) => `@${name}가 스티어링 ${id}("${text}")를 받았지만 ${mins}분째 읽지 않았다${busy ? `(${busy}분째 일하는 중)` : ''}${omo ? '. OmO는 지금 도는 도구 호출이 끝난 뒤에 읽는다' : ''}. 이미 넣은 글이라 바꾸거나 거둘 수 없다.`,
     'queue.stall.can': '받는 쪽은 atrium inbox로 자기에게 온 대기 글을 스스로 꺼내 받을 수 있다(atrium me가 그 수를 보인다). 이 알림은 글마다 한 번이다.',
     // P441: 질문 창과 글 두 길. min: 분(0이면 방금)
