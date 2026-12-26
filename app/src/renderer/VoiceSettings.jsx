@@ -80,7 +80,7 @@ export function VoiceTab({ settings }) {
         </SetRow>
       )}
       {shared && langRow}
-      <SetRow as="div" id="voiceEngine" role="voice-engine-state" name={t('voiceSet.engine')} hint={where}>
+      <SetRow as="div" id="voiceEngine" role="voice-engine-state" name={t(shared ? 'voiceSet.server_own' : 'voiceSet.engine')} hint={where}>
         <span className="mt-voice-set-state" data-role="voice-state">{t(voiceStateKey(st))}{st.installed && st.models && st.models.length ? ' · ' + st.models.map((m) => t(`voiceSet.model_${m}`)).join(', ') : ''}{eng.phase === 'ready' && eng.model ? ' · ' + t('voiceSet.loaded', { model: t(`voiceSet.model_${eng.model}`), device: eng.device === 'cuda' ? 'GPU' : 'CPU' }) : ''}</span>
       </SetRow>
       {st.source === 'env' && <SetNote>{t('voiceSet.fromEnv')}</SetNote>}

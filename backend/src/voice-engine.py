@@ -144,6 +144,14 @@ def free_memory(torch):
         return torch.cuda.mem_get_info()[0]
 
 
+def auto_variant(torch, cuda):
+    # 자동: GPU에 2B가 들어갈 만큼 남았으면 2B, 아니면(모르면) Nano
+    try:
+        return "2b" if cuda and free_memory(torch) >= MIN_FREE_2B else "nano"
+    except Exception:
+        return "nano"
+
+
 class Transcriber:
     def __init__(self, variant, device_pref):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -154,13 +162,7 @@ class Transcriber:
         self.torch = torch
         cuda = torch.cuda.is_available() and device_pref != "cpu"
         if variant == "auto":
-            variant = "nano"
-            if cuda:
-                try:
-                    if free_memory(torch) >= MIN_FREE_2B:
-                        variant = "2b"
-                except Exception:
-                    pass
+            variant = auto_variant(torch, cuda)
         self.variant = variant
         self.device = "cuda" if cuda else "cpu"
         model_id = MODELS[variant]

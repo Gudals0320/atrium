@@ -282,6 +282,44 @@ test('갈림길: shared 동안 판 전용 엔진은 뜨지 않고, 바꾸면 쉬
   await x.end();
 });
 
+test('갈림길에서도 B17: 엔진이 꺼지기를 기다리거나 뜨는 사이에 버린 녹음은 엔진에 남지 않는다', async () => {
+  for (const at of ['stop', 'open']) {
+    const own = ownEngine();
+    const router = new VoiceRouter({ own, hub: new VoiceHub({ dir: tmp() }), mode: () => 'own' });
+    const v = new VoiceRelay({ engine: router });
+    if (at === 'stop') { await v.warm(); await until(() => own.phase === 'ready'); router.stopOwn('settings'); }
+    const c = fakeClient();
+    const p = v.start({}, c);
+    while (!router.routes.size) await null; // 시작이 끝나기 전의 틈(시간으로 기다리면 지나친다)
+    v.dropClient(c);
+    await assert.rejects(p);
+    assert.equal(own.open.size, 0, at); assert.equal(router.routes.size, 0, at); assert.equal(v.streams.size, 0, at);
+    if (at === 'stop') assert.equal(own.spawned.length, 1, '버린 녹음 때문에 엔진을 다시 띄우지 않는다');
+    v.closeAll(); await until(() => !own.proc);
+  }
+});
+
+test('공용으로 바꾼 직후: 허브는 판 전용 엔진이 메모리를 돌려준 뒤에 부르고, 그동안의 소리는 잃지 않는다', async () => {
+  const x = await setup({}, { hub: { openWaitMs: 20 } });
+  const own = ownEngine({ FAKE_IGNORE_QUIT: '1' });
+  own.stopKillMs = 300; // 늦게 꺼지는 엔진
+  let mode = 'own';
+  const v = new VoiceRelay({ engine: new VoiceRouter({ own, hub: x.hub, mode: () => mode }) });
+  await v.warm(); await until(() => own.phase === 'ready');
+  mode = 'shared';
+  const warm = v.warm();
+  const c = fakeClient();
+  const r = await v.start({}, c);
+  v.onBinary(c, Buffer.alloc(16000));
+  v.stop({ id: r.id }, c);
+  assert.ok(own.proc); assert.deepEqual(x.fake.requests, [], '아직 끄는 중이면 허브를 부르지 않는다');
+  await until(() => ends(c).length);
+  assert.equal(own.proc, null);
+  assert.equal(ends(c)[0].reason, 'done'); assert.equal(x.fake.audioBytes, 16000);
+  await warm; v.closeAll();
+  await x.end();
+});
+
 test('shared에서 허브를 못 쓰면 오류로 끝나고 판 전용 엔진으로 넘어가지 않는다', async () => {
   const own = ownEngine();
   const router = new VoiceRouter({ own, hub: new VoiceHub({ dir: tmp() }), mode: () => 'shared' });
@@ -302,11 +340,14 @@ test('판 전용 엔진의 자동 고르기: 남은 GPU 메모리는 nvidia-smi�
     'def boom(cmd, **k): raise FileNotFoundError()',
     've.subprocess.run = run; a = ve.free_memory(torch)',
     've.subprocess.run = boom; b = ve.free_memory(torch)',
-    'print(a // 1024 ** 2, b // 1024 ** 2, "GPU-u-1" in seen[0], ve.MIN_FREE_2B / 1024 ** 3)',
+    'def pick(mib, cuda=True): ve.subprocess.run = lambda cmd, **k: types.SimpleNamespace(stdout=str(mib).encode()); return ve.auto_variant(torch, cuda)',
+    'picks = [pick(0), pick(4915), pick(4916), pick(8000), pick(8000, False)]', // 4.8 GiB = 4915.2 MiB
+    'torch.cuda.mem_get_info = boom; ve.subprocess.run = boom; picks.append(ve.auto_variant(torch, True))', // 둘 다 못 물으면 Nano
+    'print(a // 1024 ** 2, b // 1024 ** 2, "GPU-u-1" in seen[0], ve.MIN_FREE_2B / 1024 ** 3, *picks)',
   ].join('\n');
   const r = spawnSync('python', ['-B', '-c', code, py], { encoding: 'utf8', windowsHide: true });
   if (r.error || r.status === 9009) return t.skip('python 없음');
-  assert.equal(r.stdout.trim(), '1024 7168 True 4.8', r.stderr);
+  assert.equal(r.stdout.trim(), '1024 7168 True 4.8 nano nano 2b 2b nano nano', r.stderr);
   const src = fs.readFileSync(py, 'utf8');
-  assert.match(src, /if free_memory\(torch\) >= MIN_FREE_2B:/);
+  assert.match(src, /variant = auto_variant\(torch, cuda\)/);
 });

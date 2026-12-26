@@ -127,13 +127,14 @@ export class VoiceHub extends EventEmitter {
     return s || {};
   }
 
+  // opts.after: 이것이 끝난 뒤에 연결한다(그동안의 소리는 쌓아 둔다)
   // 녹음 열기. 허브의 첫 답이 openWaitMs 안에 오면 그 답으로(실패면 던진다), 아니면 먼저 true로 답하고 뒤의 실패는 msg error로 알린다
   async openStream(n, opts = {}) {
     const rec = { n, ws: null, phase: 'loading', over: false, stopping: false, pending: [], pendingBytes: 0, first: null };
     this.open.set(n, rec);
     const first = new Promise((res, rej) => { rec.first = { res, rej }; });
     const timer = setTimeout(() => this.answered(rec), this.openWaitMs);
-    this.reach(() => this.dial(rec, opts), () => !rec.over).catch((e) => this.lose(rec, e.code || 'engine_exit', e.message));
+    Promise.resolve(opts.after).then(() => this.reach(() => this.dial(rec, opts), () => !rec.over)).catch((e) => this.lose(rec, e.code || 'engine_exit', e.message));
     try { await first; } finally { clearTimeout(timer); }
     return true;
   }
@@ -232,9 +233,10 @@ export class VoiceRouter extends EventEmitter {
 
   async warm() {
     this.settle();
-    if (this.shared) return this.hub.warm();
-    await this.ownStop;
-    return this.shared ? false : this.own.warm(); // 기다리는 사이 공용으로 바꿨으면 띄우지 않는다
+    const shared = this.shared;
+    await this.ownStop; // 끄는 중인 판 전용 엔진이 GPU 메모리를 돌려준 뒤에(허브는 남은 메모리로 모델을 고른다)
+    if (this.shared !== shared) return false; // 기다리는 사이 바꿨다: 다음 미리 불러오기나 녹음이 한다
+    return shared ? this.hub.warm() : this.own.warm();
   }
   async openStream(n, opts) {
     const e = this.active;
@@ -242,8 +244,12 @@ export class VoiceRouter extends EventEmitter {
     this.settle();
     let ok = false;
     try {
-      if (e === this.own) await this.ownStop;
-      ok = await e.openStream(n, opts);
+      if (e === this.own) {
+        await this.ownStop;
+        if (this.routes.get(n) !== e) return false; // 기다리는 사이 버린 녹음: 엔진을 띄우지 않는다
+      }
+      ok = await e.openStream(n, e === this.hub ? { ...opts, after: this.ownStop } : opts);
+      if (ok && this.routes.get(n) !== e) { e.abort(n); ok = false; } // 여는 사이 버린 녹음을 엔진에 남기지 않는다(남으면 쉬어도 모델이 내려가지 않는다)
       return ok;
     } finally { if (!ok) { this.routes.delete(n); this.settle(); } }
   }
