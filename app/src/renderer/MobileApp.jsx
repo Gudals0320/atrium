@@ -12,11 +12,14 @@ import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 맵 탭·세션 화면을 저절로 되살리지 않는다
-import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, shortChoice, uiFactor, pageBox, layScreen, OVERLAY_CHOICE_CHARS } from './lib/mobile.js';
+import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, askClipped, uiFactor, pageBox, layScreen } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
 import { SessionScreen } from './MobileSession.jsx'; // P355: 세션 화면
+import { AskText, ChoiceButtons } from './PhoneAsk.jsx';
+import { Fold } from './PhoneFold.jsx';
+import { prunePhotos } from './photo-store.js';
 import { noteLayout } from './lib/phone-telemetry.js'; // P355: 배치 값 한 번(아래 잘림을 숫자로)
 import { activeCards, laterCards, snoozeTimes, cardActs, pickDefault, pickedTime, kindWord, choicesOf, kindClass, cardPlace, whenText, heldGroups, heldWhat, heldLine, shapeKey } from './lib/decisions.js';
 import { copyText } from './lib/copy-text.js'; // 실행 카드의 명령 복사(PC와 같은 함수)
@@ -170,6 +173,7 @@ export function MobileApp() {
   const launch = useRef(launchOpen());
   const launchC = useRef(launchCard());
   useEffect(() => { const id = launch.current; const card = launchC.current; if ((!id && !card) || !loaded) return; launch.current = null; launchC.current = null; clearLaunchOpen(); if (card) toCard(card); else if (rows.has(id)) goRef.current(id); }, [loaded, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (loaded) prunePhotos((id) => rows.has(id)); }, [loaded, rows]);
   // 연 세션이 사라지면 목록으로
   useEffect(() => { if (open && loaded && !rows.has(open)) { setOpen(null); try { history.replaceState(null, ''); } catch {} } }, [open, loaded, rows]);
   window.__mtMobile = { open: (id) => go(id), tab: setTab, state: getMobile, toCard: (card) => toCard(card) }; // P357: 시험이 알림 누르기를 흉내 낸다
@@ -289,9 +293,15 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
   const t = useT();
   const face = faceOf(t, s, now);
   const [busy, setBusy] = useState(false);
+  // 전체 보기: 줄 목록에는 짧은 글만 있어 누를 때 온 글을 받는다(세션을 열지 않는다). 요청이 바뀌면 접는다
+  const [full, setFull] = useState(null);
+  const askKey = [s.state, s.ask && s.ask.toolUseId, s.ask && s.ask.since].join('|');
+  const keyRef = useRef(askKey); keyRef.current = askKey;
+  useEffect(() => { setFull(null); }, [askKey]);
+  const more = () => { if (full) { setFull(null); return; } const at = askKey; call('phone.session', { session: s.sessionId, peek: true, brief: true }).then((d) => { if (keyRef.current === at && d && d.ask) setFull(d.ask); }).catch((e) => toast(t('phoneFold.failed', { error: errText(e) }), 'error')); };
   const press = (k) => { if (busy) return; setBusy(true); markInteracted(s.sessionId); call('session.keys', { session: s.sessionId, keys: [k] }, { kind: 'keys' }).catch((e) => { if (e.code !== 'disconnected') toast(t('phoneKeys.failed', { error: errText(e) }), 'error'); }).finally(() => setTimeout(() => setBusy(false), 400)); };
   const a = s.ask;
-  const btns = s.state === 'trust_wait' ? [] : choiceButtons(a);
+  const btns = s.state === 'trust_wait' ? [] : choiceButtons(full || a);
   const title = s.state === 'trust_wait' ? t('phone.ask_trust') : a && a.kind === 'permission' ? t('phone.ask_permission', { tool: a.tool || '' }) : a && a.question ? a.question : t(`phone.ask_${(s.line && s.line.key) || 'screen'}`);
   const sub = s.line && s.line.text;
   const held = heldByParent(s); // P384: 부모가 처리 중(흐리게만, 수에서 뺌). 사람도 답할 수는 있다
@@ -300,10 +310,10 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
       <FaceTags t={t} face={face} todo={todo} />
       <div className="mt-mp-face-in"><FaceTop s={s} face={face} /><FaceMeta face={face}><span className="dotsep">/</span><span>{wsNameOf(ws, s.workspaceKey)}</span></FaceMeta></div>
       {held && <div className="mt-mp-held" data-role="mp-held">{t('p384.held', { parent: (s.held && s.held.parent) || '?' })}</div>} {/* P384 */}
-      <div className="mt-mp-q">{title}</div>
-      {sub && <div className="mt-mp-sub">{sub}</div>}
+      {full ? <>{a && a.kind !== 'permission' && a.question ? null : <div className="mt-mp-q">{title}</div>}<AskText a={full} /></> : <><div className="mt-mp-q">{title}</div>{sub && <div className="mt-mp-sub">{sub}</div>}</>}
+      {(full || askClipped(s)) && <button type="button" className="mt-mp-morelink" data-action="mp-need-full" aria-expanded={!!full} onClick={more}>{t(full ? 'phoneFold.less' : 'phoneFold.all')}</button>}
       <div className="mt-mp-acts">
-        {btns.map((b, i) => <button key={b.key} type="button" className={'mt-mp-btn' + (i === 0 ? ' attn' : '')} data-mp-choice={b.key} title={b.label} disabled={busy} onClick={() => press(b.key)}>{b.key}{b.short ? ' ' + b.short : ''}</button>)}
+        <ChoiceButtons btns={btns} press={press} disabled={busy} />
         {s.state !== 'trust_wait' && <button type="button" className="mt-mp-btn ghost" data-mp-choice="esc" disabled={busy} onClick={() => press('esc')}>Esc</button>}
         <span className="mt-mp-sp" />
         <button type="button" className="mt-mp-btn ghost" data-action="mp-need-open" onClick={() => onOpen(s.sessionId)}>{t('common.open')} ›</button>
@@ -338,7 +348,7 @@ function MpHeld({ g, t }) {
       <div className="mt-mp-todo-line"><span className="nm">@{rowName}</span><span className="held-state" data-role="mp-held-state">{state}</span>{one ? null : <span className="held-btns">{sendBtn}</span>}</div>
       {g.cards.map((x) => (
         <div key={x.id} className="mt-mp-held-row" data-role="mp-held-card" data-id={x.id} data-act={x.act}>
-          <div className="held-text"><span className="held-what">{heldWhat(x, t)}</span><span className="held-q">{x.question}</span></div>
+          <div className="held-text"><Fold className="held-what" role="mp-held-what">{heldWhat(x, t)}</Fold><Fold className="held-q" role="mp-held-q">{x.question}</Fold></div>
           <span className="held-btns"><button type="button" className="mt-mp-btn" data-action="mp-todo-undo" disabled={sending || undoing.has(x.id)} onClick={() => undo(x)}>{undoing.has(x.id) ? t('p429.undoing') : t('p429.undo')}</button>{one ? sendBtn : null}</span>
         </div>
       ))}
@@ -370,7 +380,7 @@ function MpCmds({ d, t }) {
   );
 }
 // 2026-12-13: 끝 동작은 PC와 같은 짝(lib/decisions.js cardActs). 지금 카드는 미루기(1시간·내일 아침·날짜 고르기)·무시, 나중 카드는 꺼내기·무시. 어느 종류든 무시가 있다
-export function TodoCard({ d, now, cards, hot = false, later = false, compact = false }) { // P357: 세션 화면(MobileSession.jsx)도 쓴다. P358: compact = 세션 화면의 겹친 카드(보기 글을 짧게, 전체 글은 title)
+export function TodoCard({ d, now, cards, hot = false, later = false }) { // P357: 세션 화면(MobileSession.jsx)의 겹친 카드도 쓴다(보기 글은 홈과 같이 줄이지 않는다)
   const t = useT();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -405,7 +415,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false, compact = 
       {d.why && <div className="mt-mp-why">{d.why}</div>}
       <MpCmds d={d} t={t} />
       <div className="mt-mp-acts">
-        {answerable && choicesOf(d).map((c) => <button key={c.key} type="button" className={'mt-mp-btn mt-mp-opt' + (c.act === 'fail' ? ' fail' : '') + (c.rec ? ' rec' : '')} disabled={busy} data-action={MP_ACT[c.act]} data-rec={c.rec ? '1' : undefined} title={compact ? (c.text || undefined) : undefined} onClick={() => (c.act === 'answer' ? run('decision.answer', { answer: c.value }) : c.act === 'did' ? run('decision.done', {}) : run('decision.check', { ok: c.act === 'ok' }))}>{c.text != null ? (compact ? shortChoice(c.text, OVERLAY_CHOICE_CHARS) : c.text) : t(MP_LABEL[c.act])}{c.rec ? <span className="mt-mp-rec" data-role="mp-todo-rec">{t('userTasks.rec')}</span> : null}</button>)}
+        {answerable && choicesOf(d).map((c) => <button key={c.key} type="button" className={'mt-mp-btn mt-mp-opt' + (c.act === 'fail' ? ' fail' : '') + (c.rec ? ' rec' : '')} disabled={busy} data-action={MP_ACT[c.act]} data-rec={c.rec ? '1' : undefined} onClick={() => (c.act === 'answer' ? run('decision.answer', { answer: c.value }) : c.act === 'did' ? run('decision.done', {}) : run('decision.check', { ok: c.act === 'ok' }))}>{c.text != null ? c.text : t(MP_LABEL[c.act])}{c.rec ? <span className="mt-mp-rec" data-role="mp-todo-rec">{t('userTasks.rec')}</span> : null}</button>)}
         <span className="mt-mp-end">{/* 미루기·무시는 한 묶음: 좁은 폭에서 접혀도 함께 오른쪽에 */}
         <button type="button" className="mt-mp-btn ghost" data-action="mp-todo-snooze" aria-expanded={snz} title={t('userTasks.snoozeTitle')} onClick={() => { setSnz((v) => !v); setPick(null); }}>{t('userTasks.snooze')}</button>
         {acts.includes('ignore') ? ignoreBtn : null}{/* P505: 레인 카드는 묻는 것이 아니라 알림이라 PC처럼 무시로 치운다. 2026-12-13: 모든 카드에 무시(PC IgnoreBtn과 같은 decision.ignore) */}

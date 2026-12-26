@@ -21,6 +21,7 @@ export const LINE_MAX = 120;
 export const GONE_MAX = 500;
 export const TAIL_DEFAULT = 40, TAIL_MAX = 200;
 export const ANSWER_MAX = 16000, PROMPT_MAX = 4000;
+export const ASK_TEXT_MAX = 4000, CHOICE_MAX = 400, DELIVERY_TEXT_MAX = 100000; // 세션 화면이 부를 때만 주는 온 글(줄 목록에는 짧은 것만 싣는다)
 export const HISTORY_MAX = 20;
 
 const firstLine = (x) => String(x || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
@@ -44,11 +45,11 @@ export function lineOf(s) {
   return { kind: 'none', text: '' };
 }
 
-// 기다리는 요청을 짧게(홈 카드의 번호 단추). 보기 글은 60자
-export function askOf(a) {
+// 기다리는 요청을 짧게(홈 카드의 번호 단추). 보기 글은 60자. full: 세션 화면·홈 카드 펼치기가 부른 답(보기를 다 읽고 고르게)
+export function askOf(a, { full = false } = {}) {
   if (!a) return null;
-  const choices = Array.isArray(a.choices) ? a.choices.slice(0, 9).map((c) => ({ n: c.n, label: clip(String(c.label || ''), 60) })) : [];
-  return { kind: a.kind || 'screen', tool: a.tool || null, toolUseId: a.toolUseId || null, since: a.since || null, question: clip(String(a.question || ''), 160) || null, choices };
+  const choices = Array.isArray(a.choices) ? a.choices.slice(0, 9).map((c) => ({ n: c.n, label: clip(String(c.label || ''), full ? CHOICE_MAX : 60) })) : [];
+  return { kind: a.kind || 'screen', tool: a.tool || null, toolUseId: a.toolUseId || null, since: a.since || null, question: clip(String(a.question || ''), full ? ASK_TEXT_MAX : 160) || null, choices };
 }
 
 // 판의 세션 요약 → 휴대폰 줄
@@ -219,10 +220,11 @@ export function phoneHandlers(b) {
       const key = mapKeyOf(m);
       return p && p.key === key ? { key, same: true } : { key, ...m };
     },
-    // 세션 화면. 연 세션의 전달 이벤트만 받는다(c.phoneOpen)
+    // 세션 화면. 연 세션의 전달 이벤트만 받는다(c.phoneOpen). peek: 열지 않고 온 글만 읽는다(홈 카드·세션 정보 펼치기. 구독을 옮기지 않고 터미널 화면도 읽지 않는다)
     'phone.session': async (p, c) => {
       const s = b.resolve(p.session);
-      if (c) c.phoneOpen = s.sessionId;
+      const peek = p.peek === true;
+      if (c && !peek) c.phoneOpen = s.sessionId;
       const rt = s.rt || {};
       const sum = b.summary(s);
       const lines = Math.min(Math.max(Number(p.lines) || TAIL_DEFAULT, 1), TAIL_MAX);
@@ -235,9 +237,16 @@ export function phoneHandlers(b) {
         sessionId: s.sessionId, row: rowOf(sum), cwd: sum.cwdNow || s.cwd, model: sum.model || null, effort: sum.effort || null,
         lastAnswer: !brief && rt.lastAnswer ? clip(String(rt.lastAnswer), ANSWER_MAX) : null, lastAnswerAt: rt.lastAnswerAt || null,
         lastPrompt: !brief && rt.lastPrompt ? clip(promptTask(rt.lastPrompt), PROMPT_MAX) : null, promptAt: (rt.turn && rt.turn.startedAt) || null,
-        ask: a ? { ...askOf(a), summary: a.summary ? clip(String(a.summary), 600) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), 300), options: (x.options || []).slice(0, 6).map((o) => clip(String(o.label || o), 80)) })) : null } : null,
-        tail: brief || s.billing === 'sdk' ? null : await tailOf(b, s, lines), /* P363: SDK 세션은 터미널 화면이 없다 */ deliveries, ...(brief ? { brief: true } : {}),
+        error: sum.error ? clip(String(typeof sum.error === 'string' ? sum.error : sum.error.message || ''), ASK_TEXT_MAX) || null : null,
+        ask: a ? { ...askOf(a, { full: true }), summary: a.summary ? clip(String(a.summary), ASK_TEXT_MAX) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), ASK_TEXT_MAX), options: (x.options || []).slice(0, 9).map((o) => clip(String(o.label || o), CHOICE_MAX)) })) : null } : null,
+        tail: brief || peek || s.billing === 'sdk' ? null : await tailOf(b, s, lines), /* P363: SDK 세션은 터미널 화면이 없다 */ deliveries, ...(brief ? { brief: true } : {}),
       };
+    },
+    // 대기 글 하나의 온 글(줄과 이벤트에는 앞 120자만 싣는다. 휴대폰에서 눌러 펼칠 때)
+    'phone.delivery': (p) => {
+      const d = b.store.getDelivery(String(p.deliveryId || ''));
+      if (!d) throw Object.assign(new Error('delivery not found'), { code: 'not_found' });
+      return { deliveryId: d.deliveryId, text: clip(String(d.text ?? ''), DELIVERY_TEXT_MAX) };
     },
     // 세션 화면을 떠났다
     'phone.close': (p, c) => { if (c) c.phoneOpen = null; return { ok: true }; },

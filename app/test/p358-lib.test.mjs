@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { overlayButton, overlayPages, clampPage, OVERLAY_MAX_FRAC, overlayMaxPx, OVERLAY_CHOICE_CHARS, pageBox, layScreen, LAY_SCREENS, shortChoice } from '../src/renderer/lib/mobile.js';
+import { overlayButton, overlayPages, clampPage, OVERLAY_MAX_FRAC, overlayMaxPx, pageBox, layScreen, LAY_SCREENS } from '../src/renderer/lib/mobile.js';
 import { layoutLine, LAY_FIELDS, LAY_SCREENS as TELE_SCREENS } from '../src/renderer/lib/phone-telemetry.js';
 import { teleInfo, layOf, layLabel, errorSummary, formatErrors, LAY_SCREENS as BACK_SCREENS } from '../../backend/src/phone-errors.mjs';
 import { earlyInput, EARLY_MAX } from '../src/renderer/lib/term-early.js';
@@ -59,8 +59,8 @@ test('겹친 카드 크기 상한: 터미널 칸의 절반, 넘으면 카드 안
   assert.match(css, /\.mt-ms-over \.mt-mp-q \{[^}]*font-size: 0\.875rem;/, '질문 14px(16px × 글자 크기 배율)');
   assert.match(css, /\.mt-ms-over \.mt-mp-btn \{[^}]*min-height: 32px;[^}]*font-size: 0\.8125rem;/, '단추 13px');
   assert.match(css, /html\.mt-mp-on \{ font-size: calc\(16px \* var\(--mp-fs, 1\)\); \}/, 'rem은 글자 크기 설정(A−/A+)을 따른다');
-  assert.ok(shortChoice('범위를 고친 뒤 진행하고 결과를 보고', OVERLAY_CHOICE_CHARS).length <= OVERLAY_CHOICE_CHARS);
-  assert.match(src('MobileApp.jsx'), /compact \? shortChoice\(c\.text, OVERLAY_CHOICE_CHARS\) : c\.text/);
+  assert.match(css, /\.mt-ms-over \.mt-mp-btn\.mt-mp-pick, \.mt-ms-over \.mt-mp-btn\.mt-mp-opt \{[^}]*white-space: normal;/, '보기 글은 줄이지 않고 단추 안에서 줄을 바꾼다');
+  assert.doesNotMatch(src('MobileApp.jsx') + src('MobileSession.jsx') + src('PhoneAsk.jsx'), /shortChoice/);
 });
 
 test('홈 화면 앱 아래 잘림: 키보드가 닫혀 있으면 창·보이는 높이·위치가 어떻게 오든 화면 높이', () => {
