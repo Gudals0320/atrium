@@ -129,6 +129,11 @@ export function voiceErrorKey(code) {
     case 'engine_exit': case 'engine_infer': return 'voice.engineFailed';
     case 'timeout': return 'voice.timeout';
     case 'voice_busy': return 'voice.busy';
+    // 공용 음성 서버(backend voice-hub.mjs)
+    case 'voice_no_hub': return 'voice.noHub';
+    case 'voice_hub_down': return 'voice.hubDown';
+    case 'hub_no_model': return 'voice.hubNoModel';
+    case 'hub_memory': return 'voice.hubMemory';
     case 'denied': case 'NotAllowedError': case 'SecurityError': return 'voice.denied';
     case 'NotFoundError': case 'nomic': return 'voice.noMic';
     case 'insecure': return 'voice.insecure';

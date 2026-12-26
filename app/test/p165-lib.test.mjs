@@ -198,3 +198,24 @@ test('불변식: 녹음 중 보내기는 마지막 확정 글을 받은(ok) 뒤�
   assert.match(v, /\.catch\(\(\) => \{ lastWarm = 0; \}\)/, '실패하면 다음 기회에 다시');
   assert.match(v, /api\.on\('\$conn', \(c\) => \{ if \(c && c\.phase === 'open'\) warmVoice\(\); \}\)/, '연결이 열리면 미리 불러오기');
 });
+
+test('공용 음성 서버: 오류 글, 고르는 줄이 보일 때, 상태·까닭 글', async () => {
+  const en = (await import('../src/renderer/locales/en.js')).default, ko = (await import('../src/renderer/locales/ko.js')).default;
+  const { voiceStateKey, showServerRow, hubStateKey, hubReasonKey } = await import('../src/renderer/lib/voice-engine-view.js');
+  const has = (key) => { const [a, b] = key.split('.'); assert.ok(en[a][b], 'en ' + key); assert.ok(ko[a][b], 'ko ' + key); };
+  for (const [code, key] of [['voice_no_hub', 'voice.noHub'], ['voice_hub_down', 'voice.hubDown'], ['hub_no_model', 'voice.hubNoModel'], ['hub_memory', 'voice.hubMemory']]) { assert.equal(voiceErrorKey(code), key); has(key); }
+  // 서버가 이 PC에 있거나 이미 고른 때만 줄이 보인다(공개 제품이 아니다)
+  assert.equal(showServerRow({ shared: { installed: false } }, { voiceServer: 'own' }), false);
+  assert.equal(showServerRow({}, {}), false, '옛 판');
+  assert.equal(showServerRow({ shared: { installed: true } }, { voiceServer: 'own' }), true);
+  assert.equal(showServerRow({ shared: { installed: false } }, { voiceServer: 'shared' }), true);
+  const st = { installed: true, server: 'shared', engine: { phase: 'off' } };
+  assert.equal(voiceStateKey(st), 'voiceSet.st_unused'); has('voiceSet.st_unused');
+  assert.equal(voiceStateKey({ ...st, installed: false }), 'voiceSet.st_none', '설치 칸은 그대로');
+  const H = (phase, x = {}) => ({ installed: true, running: true, phase, ...x });
+  for (const [h, key] of [[null, 'st_loading'], [{ installed: false }, 'hub_none'], [{ installed: true, running: false }, 'hub_down'], [H('off'), 'hub_off'], [H('loading'), 'hub_loading'], [H('ready'), 'hub_ready'], [H('error'), 'hub_error']]) { assert.equal(hubStateKey(h), 'voiceSet.' + key); has('voiceSet.' + key); }
+  assert.equal(hubReasonKey(H('ready', { reason: null })), null);
+  assert.equal(hubReasonKey(H('ready', { reason: 'new_reason' })), null);
+  for (const r of ['low_vram', 'out_of_memory', 'no_cuda', '2b_not_installed']) has(hubReasonKey(H('ready', { reason: r })));
+  for (const k of ['serverName', 'serverHint', 'serverNote', 'server_own', 'server_shared', 'hubName', 'hubHint']) has('voiceSet.' + k);
+});

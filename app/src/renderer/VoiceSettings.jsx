@@ -4,16 +4,20 @@
 //   다듬기(voiceFix, Claude Haiku): 켜고 끄기는 이 PC의 창만(휴대폰·웹은 상태만), 키(ANTHROPIC_API_KEY)가 없으면 켤 수 없다(이미 켜져 있으면 끄기는 된다)
 //   맞는 이름(voiceTerms): 다듬기가 쓸 맞는 표기(한 줄에 하나 또는 쉼표). 나가는 글의 내용만 바꾸므로 휴대폰·웹도 고친다. 저장 단추로 판 설정에 둔다
 //   이번 달: 다듬기 횟수·입력/출력 토큰·추정 금액(voice.status fix.usage, 백엔드 voice-fix.mjs FixUsage). 지난달 값이 있으면 함께
+//   받아쓰는 곳(voiceServer): 이 판의 엔진(own) 또는 이 PC의 공용 음성 서버(shared, backend voice-hub.mjs). 서버가 설치돼 있거나 이미 골랐을 때만 줄을 보인다.
+//     shared면 서버가 올린 모델을 보이고(고르지는 못한다) 판 전용 엔진의 모델 줄은 숨긴다. 설치·지우기는 그대로 둔다
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { isWeb } from './web.js';
 import { SetRow, SetNote, Toggle } from './Settings.jsx';
-import { fmtGB, voiceStateKey } from './lib/voice-engine-view.js';
+import { fmtGB, voiceStateKey, showServerRow, hubStateKey, hubReasonKey } from './lib/voice-engine-view.js';
 import { fmtUsd, namesCount, NAMES_MAX } from './lib/voice-fix.js';
 
 const MODELS = ['auto', '2b', 'nano'];
+const SERVERS = ['own', 'shared'];
+const HUB_POLL_MS = 3000; // 공용 음성 서버는 상태를 알려 오지 않는다: 이 쪽이 보이는 동안만 다시 묻는다
 const LANGS = ['auto', 'ko', 'en', 'ja', 'zh', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'vi', 'ar', 'el'];
 
 export function VoiceTab({ settings }) {
@@ -28,6 +32,14 @@ export function VoiceTab({ settings }) {
     const off = api.on('voice.engine', (s) => setSt(s));
     return () => { if (typeof off === 'function') off(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const shared = settings.voiceServer === 'shared';
+  useEffect(() => {
+    if (!shared) return undefined;
+    let timer = null, off = false;
+    const next = () => { timer = setTimeout(() => { (document.visibilityState === 'hidden' ? Promise.resolve() : api.call('voice.status', {}).then((s) => { if (!off) setSt(s); }, () => {})).then(() => { if (!off) next(); }); }, HUB_POLL_MS); };
+    next();
+    return () => { off = true; clearTimeout(timer); };
+  }, [shared]);
   if (!st) return <div className="dim">{t('settings.loading')}</div>;
   const job = st.job || {};
   const running = job.state === 'running';
@@ -43,10 +55,32 @@ export function VoiceTab({ settings }) {
   };
   const other = st.models && st.models.length === 1 ? (st.models[0] === '2b' ? 'nano' : st.models[0] === 'nano' ? '2b' : null) : null;
   const eng = st.engine || {};
+  const hub = shared && st.server === 'shared' ? st.shared : null; // 막 바꾼 때는 옛 상태라 확인 중으로 보인다
+  const why = hubReasonKey(hub);
+  const langRow = (
+    <SetRow id="voiceLanguage" role="voice-language" name={t('voiceSet.langName')} hint={t('voiceSet.langHint')}>
+      <select className="mt-set-text" data-field="setting-voiceLanguage" value={settings.voiceLanguage || 'auto'} onChange={(e) => set('voiceLanguage', e.target.value)}>
+        {LANGS.map((l) => <option key={l} value={l}>{l === 'auto' ? t('voiceSet.langAuto') : l}</option>)}
+      </select>
+    </SetRow>
+  );
   const where = st.gpu ? t('voiceSet.onGpu', { name: st.gpu }) : t('voiceSet.onCpu');
   return (
     <div className="mt-set-grid mt-voice-set" data-role="voice-settings" data-installed={st.installed ? '1' : '0'} data-job={job.state || 'idle'} data-phase={eng.phase || 'off'}>
-      <SetRow as="div" id="voiceEngine" role="voice-engine-state" name={t('voiceSet.engine')} hint={where}>
+      {showServerRow(st, settings) && (
+        <SetRow as="div" id="voiceServer" role="voice-server" name={t('voiceSet.serverName')} hint={t('voiceSet.serverHint')} info={t('voiceSet.serverNote')}>
+          <span className="mt-seg-lang" role="radiogroup" data-field="setting-voiceServer" data-value={shared ? 'shared' : 'own'}>
+            {SERVERS.map((s) => <button key={s} type="button" role="radio" aria-checked={(s === 'shared') === shared} className={'mt-btn small' + ((s === 'shared') === shared ? ' primary' : ' ghost')} data-server={s} onClick={() => set('voiceServer', s)}>{t(`voiceSet.server_${s}`)}</button>)}
+          </span>
+        </SetRow>
+      )}
+      {shared && (
+        <SetRow as="div" id="voiceHub" role="voice-hub-state" name={t('voiceSet.hubName')} hint={why ? t(why) : t('voiceSet.hubHint')}>
+          <span className="mt-voice-set-state" data-role="voice-hub" data-phase={hub ? (hub.running ? hub.phase : 'down') : ''} data-model={(hub && hub.model) || ''} data-reason={(hub && hub.reason) || ''}>{t(hubStateKey(hub))}{hub && hub.phase === 'ready' && ['2b', 'nano'].includes(hub.model) ? ' · ' + t('voiceSet.loaded', { model: t(`voiceSet.model_${hub.model}`), device: hub.device === 'cuda' ? 'GPU' : 'CPU' }) : ''}</span>
+        </SetRow>
+      )}
+      {shared && langRow}
+      <SetRow as="div" id="voiceEngine" role="voice-engine-state" name={t(shared ? 'voiceSet.server_own' : 'voiceSet.engine')} hint={where}>
         <span className="mt-voice-set-state" data-role="voice-state">{t(voiceStateKey(st))}{st.installed && st.models && st.models.length ? ' · ' + st.models.map((m) => t(`voiceSet.model_${m}`)).join(', ') : ''}{eng.phase === 'ready' && eng.model ? ' · ' + t('voiceSet.loaded', { model: t(`voiceSet.model_${eng.model}`), device: eng.device === 'cuda' ? 'GPU' : 'CPU' }) : ''}</span>
       </SetRow>
       {st.source === 'env' && <SetNote>{t('voiceSet.fromEnv')}</SetNote>}
@@ -70,16 +104,12 @@ export function VoiceTab({ settings }) {
       )}
       {st.installed && (
         <>
-          <SetRow as="div" id="voiceModel" role="voice-model" name={t('voiceSet.modelName')} hint={t('voiceSet.modelHint')}>
+          {!shared && <SetRow as="div" id="voiceModel" role="voice-model" name={t('voiceSet.modelName')} hint={t('voiceSet.modelHint')}>
             <span className="mt-seg-lang" role="radiogroup" data-field="setting-voiceModel" data-value={settings.voiceModel || 'auto'}>
               {MODELS.map((m) => <button key={m} type="button" role="radio" aria-checked={(settings.voiceModel || 'auto') === m} className={'mt-btn small' + ((settings.voiceModel || 'auto') === m ? ' primary' : ' ghost')} data-model={m} disabled={m !== 'auto' && st.models && !st.models.includes(m) && st.source !== 'fake'} onClick={() => set('voiceModel', m)}>{t(`voiceSet.model_${m}`)}</button>)}
             </span>
-          </SetRow>
-          <SetRow id="voiceLanguage" role="voice-language" name={t('voiceSet.langName')} hint={t('voiceSet.langHint')}>
-            <select className="mt-set-text" data-field="setting-voiceLanguage" value={settings.voiceLanguage || 'auto'} onChange={(e) => set('voiceLanguage', e.target.value)}>
-              {LANGS.map((l) => <option key={l} value={l}>{l === 'auto' ? t('voiceSet.langAuto') : l}</option>)}
-            </select>
-          </SetRow>
+          </SetRow>}
+          {!shared && langRow}
           {!isWeb && st.source === 'install' && !running && (
             <div className="mt-card-actions left">
               {other && <button type="button" className="mt-btn small" data-action="voice-install-other" onClick={() => install(other)}>{t('voiceSet.addModel', { model: t(`voiceSet.model_${other}`), size: st.plan && st.plan[other] ? fmtGB(st.plan[other].weights) : '' })}</button>}

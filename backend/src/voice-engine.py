@@ -10,6 +10,7 @@
 import json
 import os
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -30,6 +31,8 @@ SPEECH_EVERY = 1.0       # 말이 들린다는 알림 간격(초)
 MAX_NEW_TOKENS = 384     # 기본 생성 길이는 한글 문장을 자른다
 
 MODELS = {"2b": "CohereLabs/cohere-transcribe-2.0", "nano": "CohereLabs/cohere-transcribe-2.0-nano"}
+
+MIN_FREE_2B = 4.8 * 1024 ** 3  # 실측: 2B는 전사 중에도 4.2 GiB쯤 쓴다. 나머지는 여유
 
 _out_lock = threading.Lock()
 
@@ -128,6 +131,27 @@ class Segmenter:
             self.finalize(self.segment)
 
 
+def free_memory(torch):
+    # 남은 GPU 메모리(바이트). Windows에서 torch.cuda.mem_get_info는 다른 프로세스가 쓰는 몫을 빼지 않는다
+    # (다른 프로그램이 모델을 올려 두어도 빈 GPU와 같은 값이다). 그래서 nvidia-smi에 묻고, 못 물으면 torch의 값을 쓴다
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "-i", f"GPU-{torch.cuda.get_device_properties(0).uuid}", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10, check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
+        return int(out) * 1024 ** 2
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return torch.cuda.mem_get_info()[0]
+
+
+def auto_variant(torch, cuda):
+    # 자동: GPU에 2B가 들어갈 만큼 남았으면 2B, 아니면(모르면) Nano
+    try:
+        return "2b" if cuda and free_memory(torch) >= MIN_FREE_2B else "nano"
+    except Exception:
+        return "nano"
+
+
 class Transcriber:
     def __init__(self, variant, device_pref):
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
@@ -138,14 +162,7 @@ class Transcriber:
         self.torch = torch
         cuda = torch.cuda.is_available() and device_pref != "cpu"
         if variant == "auto":
-            variant = "nano"
-            if cuda:
-                try:
-                    free, _total = torch.cuda.mem_get_info()
-                    if free >= 5.5 * 1024 ** 3:
-                        variant = "2b"
-                except Exception:
-                    pass
+            variant = auto_variant(torch, cuda)
         self.variant = variant
         self.device = "cuda" if cuda else "cpu"
         model_id = MODELS[variant]

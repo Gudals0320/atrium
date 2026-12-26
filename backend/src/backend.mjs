@@ -17,6 +17,7 @@ import { textOf } from './text-error.mjs'; // 바깥 입구 지우기 확인 글
 import { VoiceRelay } from './voice.mjs'; // P165
 import { VoiceEngine } from './voice-engine.mjs'; // 음성 입력 로컬 엔진(Cohere Transcribe 2)
 import { VoiceInstall } from './voice-install.mjs';
+import { VoiceHub, VoiceRouter, hubPlace } from './voice-hub.mjs'; // 공용 음성 서버(설정 voiceServer)
 import { VoiceFixer, VOICE_FIX_KEY, extractTerms, parseNames, boardVocab, FixUsage, VOICE_FIX_USAGE_META } from './voice-fix.mjs';
 import { HARNESSES } from './launchers.mjs'; // 다듬기 문맥의 판 어휘(하네스 종류 이름·모델) // 음성 받아쓰기 다듬기(Claude Haiku, 설정 voiceFix)
 import { TailscaleWatch, tailscaleHosts } from './tailscale.mjs'; // P49(R3): Tailscale 상태 읽기
@@ -271,6 +272,9 @@ export class Backend {
     const voiceSettings = () => (this.features && this.features.settings ? this.features.settings.get() : {});
     this.voiceInstall = new VoiceInstall({ dataDir: cfg.dataDir, profile: cfg.profile, settings: voiceSettings, log: (m) => this.log(m) });
     this.voiceEngine = new VoiceEngine({ resolve: () => this.voiceInstall.resolve(), log: (m) => this.log(m) });
+    // 설정 voiceServer가 shared면 새 녹음은 이 PC의 공용 음성 서버로 간다(voice-hub.mjs). 개발용 판만 ATRIUM_VOICE_HUB_PORT·ATRIUM_VOICE_HUB_DIR(가짜 허브)
+    this.voiceHub = new VoiceHub({ ...hubPlace({ profile: cfg.profile }), log: (m) => this.log(m) });
+    this.voiceEngines = new VoiceRouter({ own: this.voiceEngine, hub: this.voiceHub, mode: () => voiceSettings().voiceServer });
     const voiceFinish = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FINISH_MS) : NaN; // 개발용 판만: 마지막 확정 기다림을 줄이는 시험용
     // 다듬기: 설정 voiceFix를 켜고 ANTHROPIC_API_KEY(보관함 → 판 환경)가 있을 때만. 개발용 판만 ATRIUM_VOICE_FIX_URL(가짜 API)
     const fixUrl = cfg.profile === 'dev' && process.env.ATRIUM_VOICE_FIX_URL ? process.env.ATRIUM_VOICE_FIX_URL : undefined;
@@ -279,10 +283,10 @@ export class Backend {
     this.voiceFixUsage = new FixUsage({ get: () => this.store.getMeta(VOICE_FIX_USAGE_META), set: (d) => this.store.setMeta(VOICE_FIX_USAGE_META, d) });
     this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage,
       onUsage: (t) => { try { this.voiceFixUsage.add(t); } catch (e) { this.log('voice fix: usage not saved (' + (e.code || 'error') + ')'); } this.voiceStatusChanged(); } });
-    this.voice = new VoiceRelay({ engine: this.voiceEngine, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
+    this.voice = new VoiceRelay({ engine: this.voiceEngines, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
-    this.voiceEngine.on('phase', () => this.voiceStatusChanged());
+    this.voiceEngines.on('phase', () => this.voiceStatusChanged());
     this.web.push.tree = () => this.pushTree(); // P92: 작업 사이클 끝 판단(하위 세션 나무, 전달·뒤 일)
     this.tailscale.start();
     this.peers = new Peers({ api: this.api, log: (m) => this.log(m) });
@@ -381,7 +385,7 @@ export class Backend {
     this.api.handlers['voice.status'] = () => this.voiceStatus();
     this.api.handlers['voice.install'] = pcOnly((p) => { this.voiceInstall.install({ model: p.model }).catch(() => {}); return this.voiceStatus(); }); // 오래 걸린다: 진행은 voice.engine 방송
     this.api.handlers['voice.installCancel'] = pcOnly(() => ({ ok: this.voiceInstall.cancel() }));
-    this.api.handlers['voice.remove'] = pcOnly(async () => { this.voice.closeAll(); await this.voiceEngine.stop('remove'); this.voiceInstall.remove(); return this.voiceStatus(); });
+    this.api.handlers['voice.remove'] = pcOnly(async () => { const own = this.voiceEngines.onOwn(); this.voice.closeSome((s) => own.includes(s.n)); await this.voiceEngines.stopOwn('remove'); this.voiceInstall.remove(); return this.voiceStatus(); });
     Object.assign(this.api.handlers, keysHandlers(this, pcOnly)); // P444: keys.list(이름·있음·바꾼 날·쓰는 곳만), keys.set·keys.remove(이 PC만)
     Object.assign(this.api.handlers, this.entryHandlers(pcOnly)); // 바깥 입구 만들기·끄기·지우기·새 토큰(이 PC만)
     dropCreditLedger(this); // P366: 걷은 API 크레딧 장부(P361)가 남긴 것을 한 번 지운다
@@ -627,7 +631,7 @@ export class Backend {
     Object.assign(this.api.handlers, this.guard.handlers());
     if (!process.env.NODE_TEST_CONTEXT) this.proc.ensure().catch(() => {}); // 도우미 빌드(글이 바뀌었을 때만). 단위 시험 판에서는 누를 때 빌드한다
     { const get0 = this.api.handlers['settings.get']; if (get0) this.api.handlers['settings.get'] = async (p, c) => ({ ...(await get0(p, c)), tokens: true, keys: true, machines: true, entries: true }); } // P415: 창의 설정 목록에 토큰 사용량 쪽. P444: 키 쪽(판 키 보관함)
-    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngine.stop('settings'); return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로)
+    { const set1 = this.api.handlers['settings.set']; if (set1) this.api.handlers['settings.set'] = async (p, c) => { const before = this.features.settings.get(); const r = await set1(p, c); const after = this.features.settings.get(); if ((before.voiceModel !== after.voiceModel || before.voiceLanguage !== after.voiceLanguage) && this.voiceEngine && !this.voiceEngine.open.size) this.voiceEngines.stopOwn('settings'); if (before.voiceServer !== after.voiceServer && this.voiceEngines) { this.voiceEngines.settle(); this.voiceStatusChanged(); } return r; }; } // 음성 모델·언어를 바꾸면 쉬는 엔진을 내린다(다음 녹음이 새 값으로). 공용 음성 서버로 바꾸면 판 전용 엔진을 끈다
     { const set0 = this.api.handlers['settings.set']; if (set0) this.api.handlers['settings.set'] = async (p, c) => { const r = await set0(p, c); try { this.guard.onSettings(); } catch {} return r; }; } // 우선순위 끔 → 곧바로 되돌린다
     this.resources.start((snap) => this.api.broadcast('resources', snap));
     this.usage.start(); // P211
@@ -1959,7 +1963,12 @@ export class Backend {
   }
   hermesHome() { return this.cfg.hermesHome || hermesHomeOf(); } // P298
   // 음성 엔진: 설치 상태 + 엔진 상태(설정 › 음성, 휴대폰 마이크 안내)
-  async voiceStatus() { return { ...(await this.voiceInstall.status()), engine: this.voiceEngine.status(), fix: await this.voiceFixStatus() }; }
+  // shared: 공용 음성 서버. 판 전용 엔진을 쓰면 설치 여부만 보고 서버에 묻지 않는다
+  async voiceStatus() {
+    const on = this.voiceEngines.shared;
+    const [inst, shared, fix] = await Promise.all([this.voiceInstall.status(), on ? this.voiceHub.info() : { installed: this.voiceHub.installed() }, this.voiceFixStatus()]);
+    return { ...inst, server: on ? 'shared' : 'own', shared, engine: this.voiceEngine.status(), fix };
+  }
   // 다듬기 상태(창·휴대폰): 켬, 키가 있는지(값은 없다), 모델
   async voiceFixStatus() { const f = this.voiceFixer; if (!f) return null; let usage = null; try { usage = this.voiceFixUsage.view(); } catch {} return { enabled: f.on(), key: await f.hasKey(), model: f.model, usage }; }
   // 다듬기 문맥(voice-fix.mjs contextText가 우선순위대로 자른다):
