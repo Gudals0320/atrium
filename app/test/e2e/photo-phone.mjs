@@ -239,7 +239,7 @@ try {
     check('[' + tag + '] 긴 명령을 눌러 끝까지 펼친다', (await isOpen(pg, '[data-role=mp-ask-summary]')) && /cmdend/.test(await pg.textContent('[data-role=mp-ask-summary]')));
     // 다음 요청이 왔는데 온 글을 아직 못 받았다: 앞 요청의 글이 남지 않는다
     await pg.evaluate(([id, row]) => { window.__patch[id] = { ...window.__patch[id], ask: row }; window.__rows(); }, [c1, { ...shortAsk, question: '다음 요청 질문', since: now + 1 }]); await sleep(1800);
-    const nextAsk = await pg.textContent('[data-role=mp-term-ask]'); check('[' + tag + '] 요청이 바뀌면 앞 요청의 글을 보이지 않는다', nextAsk.includes('다음 요청 질문') && !nextAsk.includes('Do you want to proceed'), nextAsk.slice(0, 200));
+    const nextAsk = await pg.textContent('[data-role=mp-term-ask]'); check('[' + tag + '] 요청이 바뀌면 앞 요청의 글을 보이지 않는다', nextAsk.includes('다음 요청 질문') && nextAsk.includes('node scripts/very-long') && !nextAsk.includes('Do you want to proceed'), nextAsk.slice(0, 200));
     check('[' + tag + '] 여기까지 누름이 답·되돌리기가 되지 않았다', !(await x.acts()).length, await x.acts());
     await pg.tap('[data-role=mp-term-ask] [data-mp-choice="2"]'); await sleep(300); check('[' + tag + '] 보기 단추는 그대로 답한다', (await x.acts()).join() === 'session.keys', await x.acts());
     await x.end();

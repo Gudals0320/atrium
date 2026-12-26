@@ -6,8 +6,9 @@ import { Fold } from './PhoneFold.jsx';
 export function AskText({ a, fallback = '' }) {
   const qs = (a && a.questions) || [];
   const head = (a && a.question) || '';
-  const sum = a && a.summary && a.summary !== head ? String(a.summary) : '';
-  if (!head && !sum && !qs.length && !(a && a.plan)) return fallback ? <div className="mt-mp-sub mt-mp-asktext" data-role="mp-ask-text">{String(fallback)}</div> : null;
+  // 온 글을 받기 전에도 줄의 짧은 글(명령)은 보인다: 단추가 눌리는 동안 무엇을 허용하는지 빠지지 않게
+  const sum = [a && a.summary, fallback].map((x) => String(x || '')).find((x) => x && x !== head) || '';
+  if (!head && !sum && !qs.length && !(a && a.plan)) return null;
   return (
     <div className="mt-mp-asktext" data-role="mp-ask-text">
       {head && <div className="q1">{head}</div>}

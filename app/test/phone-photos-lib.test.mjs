@@ -124,5 +124,6 @@ test('불변식: 줄인 글을 title에만 두지 않는다(휴대폰에는 마�
   assert.doesNotMatch(ms + ma + src('PhoneAsk.jsx'), /title=\{b\.label\}/);
   assert.match(ms, /call\('phone\.delivery', \{ deliveryId: d\.deliveryId \}\)/);
   assert.match(ms, /call\('schedule\.get', \{ id: it\.id \}\)/);
+  assert.match(src('PhoneAsk.jsx'), /\[a && a\.summary, fallback\]/, '온 글을 받기 전에도 명령이 보인다');
   assert.doesNotMatch(ms, /err\.slice\(|String\(ans\)\.slice\(/);
 });
