@@ -171,11 +171,20 @@ export function treeOf(rows, workspaces = []) {
   return out.sort((a, b) => (a.key == null) - (b.key == null) || (order.get(a.key) ?? 1e9) - (order.get(b.key) ?? 1e9));
 }
 
+// 줄에 실린 요청의 지문. 보기 글은 요청보다 늦게(판이 화면에서 읽은 뒤) 오고, 화면에서 읽은 요청에는 toolUseId가 없어 모두 견준다
+export const askSig = (a) => (a ? JSON.stringify([a.kind || null, a.toolUseId || null, a.since || null, a.question || null, (a.choices || []).map((c) => [c.n, c.label])]) : '');
+// 세션 화면이 보일 요청: 받아 둔 온 글(detail)이 지금 줄의 요청과 같은 것일 때만 쓰고, 아니면 줄의 짧은 글. 앞 요청의 글 밑에서 다음 요청에 답하지 않게
+export function askNow(s, detail) {
+  const full = (detail && detail.ask) || null, row = (s && s.ask) || null;
+  if (!row) return full;
+  return full && askSig(detail.row && detail.row.ask) === askSig(row) ? full : row;
+}
+
 // 세션 화면을 다시 받을까(줄이 바뀐 것 가운데 화면에 보이는 것)
 export function detailStale(prev, next) {
   if (!prev || !next) return !!next;
   return prev.state !== next.state || prev.lastAnswerAt !== next.lastAnswerAt || prev.lastActivityAt !== next.lastActivityAt
-    || ((prev.ask && prev.ask.toolUseId) || null) !== ((next.ask && next.ask.toolUseId) || null);
+    || askSig(prev.ask) !== askSig(next.ask);
 }
 
 // 기록 더 보기: 앞에 붙인다(같은 seq는 한 번)

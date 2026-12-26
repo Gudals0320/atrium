@@ -182,7 +182,7 @@ export function phoneRoute(feed, b, event, data) {
     case 'session.removed': { const x = feed.remove(data && data.sessionId); return x ? () => ['phone.gone', x] : null; }
     case 'decision.changed': { const v = { cards: cardsOf(data && data.cards), held: (data && data.held) || {}, heldCards: (data && data.heldCards) || {} }; return () => ['phone.cards', v]; } // P438: held(세션별 붙잡힌 답 수). P439: heldCards(목록 위 붙잡힌 답 줄의 되돌리기)
     case 'delivery': { if (!data) return null; // P417: kind·typed도 싣는다. 감사 원격 R6: cancellable
- const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(typeof data.cancellable === 'boolean' ? { cancellable: data.cancellable } : {}), ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}) };
+ const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(typeof data.cancellable === 'boolean' ? { cancellable: data.cancellable } : {}), ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}), ...(data.textAt ? { textAt: data.textAt } : {}) };
       // 감사 원격 R3: 새 대기 이벤트에는 글이 없다(session.send 답·발행 값). 그 세션을 연 휴대폰이 있을 때만, 한 번, 판에 저장한 글(붙잡은 답이 앞에 붙은 실제 글)을 싣는다. 끝난 전달은 찾지 않는다
       let looked = v.text !== undefined || FINAL_STATUS.has(v.status);
       const fill = () => { if (looked) return; looked = true; const full = b.store && b.store.getDelivery ? b.store.getDelivery(data.deliveryId) : null; if (full && full.text != null) v.text = clip(String(full.text), 120); };
@@ -231,7 +231,7 @@ export function phoneHandlers(b) {
       const brief = p.brief === true; // P355: 터미널 보기(xterm이 화면을 보인다)는 기다리는 요청·대기 글만. 마지막 답·지시·터미널 끝 줄은 빼고 화면도 읽지 않는다
       const q = b.queue && b.queue.list ? b.queue.list(s.sessionId) : [];
       // P417: kind·typed(휴대폰 알림 줄이 OmO 스티어링을 "도는 도구 호출 뒤에 읽음"으로 적는다)
-      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null, cancellable: cancellable(d), ...(s.kind ? { kind: s.kind } : {}), ...(d.typed ? { typed: true } : {}) }; }); // 감사 원격 R6: cancellable
+      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null, cancellable: cancellable(d), ...(s.kind ? { kind: s.kind } : {}), ...(d.typed ? { typed: true } : {}), ...(d.textAt ? { textAt: d.textAt } : {}) }; }); // textAt: 고친 때(앞 120자가 그대로여도 펼친 온 글을 다시 받게). 감사 원격 R6: cancellable
       const a = sum.ask;
       return {
         sessionId: s.sessionId, row: rowOf(sum), cwd: sum.cwdNow || s.cwd, model: sum.model || null, effort: sum.effort || null,

@@ -83,6 +83,8 @@ test('세션 화면을 다시 받을 때: 상태·답·활동·요청이 바뀌�
   assert.equal(detailStale(a, { ...a, lastActivityAt: 2 }), true);
   assert.equal(detailStale(a, { ...a, state: 'working' }), true);
   assert.equal(detailStale({ ...a, ask: { toolUseId: 'x' } }, { ...a, ask: { toolUseId: 'y' } }), true);
+  assert.equal(detailStale({ ...a, ask: { toolUseId: 'x' } }, { ...a, ask: { toolUseId: 'x', choices: [{ n: 1, label: 'Yes' }] } }), true, '보기 글은 요청보다 늦게 온다');
+  assert.equal(detailStale({ ...a, ask: { since: 1 } }, { ...a, ask: { since: 2 } }), true, '화면에서 읽은 요청에는 toolUseId가 없다');
   assert.equal(detailStale(a, { ...a, line: { text: 'changed only the line' } }), false);
 });
 

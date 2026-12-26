@@ -16,7 +16,7 @@ import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail
 import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
-import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
+import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
 import { SessionMuteButton } from './PhonePush.jsx';
@@ -165,7 +165,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const pinned = pins.includes(id);
   const pin = () => { const n = togglePin(pins, id); setPins(n); try { store().setItem(PINS_KEY, JSON.stringify(n)); } catch {} };
   const queue = [...deliveries.values()].filter((d) => d.sessionId === id && !DONE.has(d.status)).sort((a, b) => (a.seq || 0) - (b.seq || 0));
-  const a = detail && detail.ask;
+  const a = askNow(s, detail);
   // P358: 오른쪽 아래 작은 단추와 겹친 카드(요청 먼저, 그 뒤 할 일)
   const btn = overlayButton({ need, todos: mine.length });
   const pages = overlayPages({ need, todos: mine });
@@ -219,7 +219,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
       {s.kind !== 'shell' && <PhoneScheds id={id} />}
       {queue.length > 0 && (
         <div className="mt-mp-queue" data-role="mp-queue" data-count={queue.length} data-all={allQueue ? '1' : undefined}>{(allQueue ? queue : queue.slice(0, 3)).map((d) => (
-          <div key={d.deliveryId} className="q"><Fold role="mp-queue-text" load={() => call('phone.delivery', { deliveryId: d.deliveryId }).then((r) => r.text)} full={(v) => deliveryText(d) + '\n' + (v ?? d.text ?? '')}>{deliveryText(d)}{d.text ? ' · “' + d.text + '”' : ''}</Fold>
+          <div key={d.deliveryId} className="q"><Fold role="mp-queue-text" rev={d.textAt || 0} load={() => call('phone.delivery', { deliveryId: d.deliveryId }).then((r) => r.text)} full={(v) => deliveryText(d) + '\n' + (v ?? d.text ?? '')}>{deliveryText(d)}{d.text ? ' · “' + d.text + '”' : ''}</Fold>
             {d.status === 'queued' && <button type="button" onClick={() => call('delivery.now', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('mobile.sendNow')}</button>}
             {canCancel(d) && <button type="button" onClick={() => call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}</div>
         ))}{queue.length > 3 && <button type="button" className="mt-mp-morelink" data-action="mp-queue-all" aria-expanded={allQueue} onClick={() => setAllQueue((v) => !v)}>{allQueue ? t('phoneFold.less') : t('phoneFold.moreQueue', { n: queue.length - 3 })}</button>}</div>
@@ -363,7 +363,7 @@ function InputRow({ s, text, setText, gate }) {
     let ok = false, mark = -1;
     try { [ok, mark] = await sendOnce(); } finally {
       setBusy(false);
-      if (leaveSend(gate, mark, ok)) { setText(''); setSteer(false); requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; }); }
+      if (leaveSend(gate, mark, ok)) { setText(''); takeSavedDraft(id); /* 보내는 사이 숨으며 저장한 글이 다음에 되살아나지 않게 */ setSteer(false); requestAnimationFrame(() => { if (taRef.current) taRef.current.style.height = ''; }); }
     }
   }
   async function sendOnce() {

@@ -177,6 +177,15 @@ try {
     await x.end();
   }
 
+  // 여러 장이 모두 실패해도(까닭 글이 길다) 사진 줄은 한 줄 높이고 입력 줄이 화면 안이다
+  for (const [tag, w, h] of [['manyfail', 360, 740], ['manyfail-kb', 320, 420]]) {
+    const x = await open({ tag, w, h }); const { pg } = x; await x.go(c1);
+    await pg.route(/\/web\/upload\?/, (r) => r.abort()); const small = await png(pg, 320, 240);
+    await x.pick(Array.from({ length: 10 }, (_, i) => ({ name: i + '.png', mimeType: 'image/png', buffer: small }))); await x.wait('fail', 10); await sleep(500);
+    const m = await pg.evaluate(MEASURE), tray = await pg.$eval('[data-role=mp-photos]', (e) => Math.round(e.getBoundingClientRect().height)); await x.shot('photos');
+    check('[' + tag + '] 열 장이 모두 실패해도 입력 줄이 화면 안(' + m.tray + ', 사진 줄 ' + tray + ')', okRow(m) && tray <= 62, m); await x.end();
+  }
+
   // ---------- 3. 보내지 못하는 세션, Android ----------
   {
     const x = await open({ tag: 'blocked', w: 393, h: 852, patch: { [c1]: { machine: { name: 'box-1', state: 'connected', cwd: 'box-1:~/x' } } } }); const { pg } = x;
@@ -218,7 +227,7 @@ try {
     check('[' + tag + '] 펼치고 접는 누름은 보내기·취소가 되지 않는다', !(await x.acts()).length && !(await x.sent()).length, await x.acts());
     // 권한 요청: 홈 카드의 전체 보기, 세션 화면의 겹친 카드
     await pg.evaluate(() => window.__mtMobile.open(null)); await sleep(500);
-    await pg.evaluate(([id, row, a, held]) => { window.__patch[id] = row; window.__detail[id] = { ask: a }; window.__rows(); window.__mt.api.emit('phone.cards', { cards: [], held: { [id]: 1 }, heldCards: { [id]: [held] } }); },
+    await pg.evaluate(([id, row, a, held]) => { window.__patch[id] = row; window.__detail[id] = { ask: a, row: { ask: row.ask } }; window.__rows(); window.__mt.api.emit('phone.cards', { cards: [], held: { [id]: 1 }, heldCards: { [id]: [held] } }); },
       [c1, { state: 'waiting', ask: shortAsk, line: { kind: 'ask', key: 'permission', tool: 'Bash', text: ask.summary.slice(6, 126) + '…' } }, ask, { id: 7, name: 'c1', kind: 'decide', act: 'answer', question: '붙잡힌 질문이 길게 이어진다 '.repeat(8) + '질문끝', answer: '붙잡힌 답도 길다 '.repeat(8) + '답끝', when: 'idle' }]);
     await sleep(500); await pg.tap('[data-action=mp-need-full]'); await sleep(600); await x.shot('need');
     const vis = (sel) => pg.$$eval(sel, (l) => l.map((e) => ({ t: e.textContent, ok: e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 2 && e.getBoundingClientRect().right <= window.innerWidth })));
@@ -228,6 +237,9 @@ try {
     const over = await vis('[data-role=mp-term-ask] [data-mp-choice]'); check('[' + tag + '] 겹친 카드: 보기 글을 다 읽을 수 있다', over.some((b) => b.t.includes(CHOICE)) && over.every((b) => b.ok), over);
     await pg.tap('[data-role=mp-ask-summary]'); await sleep(200);
     check('[' + tag + '] 긴 명령을 눌러 끝까지 펼친다', (await isOpen(pg, '[data-role=mp-ask-summary]')) && /cmdend/.test(await pg.textContent('[data-role=mp-ask-summary]')));
+    // 다음 요청이 왔는데 온 글을 아직 못 받았다: 앞 요청의 글이 남지 않는다
+    await pg.evaluate(([id, row]) => { window.__patch[id] = { ...window.__patch[id], ask: row }; window.__rows(); }, [c1, { ...shortAsk, question: '다음 요청 질문', since: now + 1 }]); await sleep(1800);
+    const nextAsk = await pg.textContent('[data-role=mp-term-ask]'); check('[' + tag + '] 요청이 바뀌면 앞 요청의 글을 보이지 않는다', nextAsk.includes('다음 요청 질문') && !nextAsk.includes('Do you want to proceed'), nextAsk.slice(0, 200));
     check('[' + tag + '] 여기까지 누름이 답·되돌리기가 되지 않았다', !(await x.acts()).length, await x.acts());
     await pg.tap('[data-role=mp-term-ask] [data-mp-choice="2"]'); await sleep(300); check('[' + tag + '] 보기 단추는 그대로 답한다', (await x.acts()).join() === 'session.keys', await x.acts());
     await x.end();

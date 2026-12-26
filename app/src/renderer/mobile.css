@@ -516,7 +516,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-thumb .rm { top: -6px; right: -6px; width: 28px; height: 28px; background: none; }
 .mt-mp-thumb .rm svg.i { width: 18px; height: 18px; padding: 3px; box-sizing: border-box; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--panel-line-2); stroke-width: 2.6; }
 .mt-mp-thumb .again { inset: 0; background: none; color: #fff; }
-.mt-mp-tray-line { flex: 1 1 90px; min-width: 0; font-size: 0.7813rem; line-height: 1.35; color: var(--dim); }
+.mt-mp-tray-line { flex: 1 0 160px; min-width: 0; max-height: 52px; overflow-y: auto; overflow-wrap: anywhere; /* 사진이 많으면 그림 쪽이 스크롤한다. 줄 높이는 그림 높이를 넘지 않는다(lib/mobile.js TRAY_ROW) */ font-size: 0.7813rem; line-height: 1.35; color: var(--dim); }
 .mt-mp-tray-line[data-tone=bad] { color: var(--bad); }
 .mt-mp-input[data-tray=inline] .mt-mp-tray { flex: 0 1 auto; max-width: max(48px, calc(100% - 300px)); } /* 300px = 둥근 단추 넷과 사이, 입력칸 최소 84px */
 .mt-mp-input[data-tray=inline] textarea { min-width: 84px; }

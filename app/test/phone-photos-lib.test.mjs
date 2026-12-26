@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { photoKind, jpegOrientation, photoScale, photoPlan, photoName, photoBlock, wantsCameraChoice, withPaths, isBangText, photosReady, packPhotos, unpackPhotos, PHOTO_ACCEPT, PHOTO_MAX, PHOTO_MAX_BYTES, LONG_EDGE, SHORT_EDGE, PHOTOS_TTL_MS } from '../src/renderer/lib/phone-photos.js';
-import { trayMode, askClipped, TRAY_ROW } from '../src/renderer/lib/mobile.js';
+import { trayMode, askClipped, askNow, TRAY_ROW } from '../src/renderer/lib/mobile.js';
 import { UPLOAD_MAX_BYTES } from '../../backend/src/uploads.mjs';
 
 const src = (f) => fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
@@ -97,6 +97,16 @@ test('홈 응답 필요 카드의 전체 보기: 줄여진 글이 있거나 질�
   assert.equal(askClipped({}), false);
 });
 
+test('세션 화면의 요청: 받아 둔 온 글은 지금 줄의 요청과 같을 때만 쓴다(앞 질문 밑에서 다음 질문에 답하지 않게)', () => {
+  const q1 = { kind: 'permission', toolUseId: 't1', since: 1, question: 'q1', choices: [{ n: 1, label: 'Yes' }] }, q2 = { ...q1, toolUseId: 't2', question: 'q2' };
+  const d1 = { row: { ask: q1 }, ask: { ...q1, summary: 'full' } };
+  assert.equal(askNow({ ask: q1 }, d1).summary, 'full');
+  assert.equal(askNow({ ask: q2 }, d1), q2, '다음 요청이 왔고 아직 못 받았다');
+  assert.equal(askNow({ ask: { ...q1, choices: [] } }, d1).summary, undefined);
+  assert.equal(askNow({ ask: q1 }, null), q1);
+  assert.equal(askNow({}, null), null);
+});
+
 test('불변식: 고르기 창과 못 올린 사진이 있는 동안 다시 불러오기를 미루고, 미리보기는 blob:이 아니다(CSP), 큰 사진은 한 장씩', () => {
   const st = src('photo-store.js'), up = src('shell-update.js');
   assert.match(up, /if \(!st\.pending \|\| st\.reloading \|\| holds\.size\) return;/);
@@ -105,6 +115,8 @@ test('불변식: 고르기 창과 못 올린 사진이 있는 동안 다시 불�
   assert.doesNotMatch(st + src('PhonePhotos.jsx'), /createObjectURL/);
   assert.match(st, /if \(running\) return;/);
   assert.match(src('MobileSession.jsx'), /if \(pics\.length\) removePhotos\(id, pics\.map/, '보낸 것만 지운다');
+  assert.match(src('MobileSession.jsx'), /setText\(''\); takeSavedDraft\(id\);/, '보낸 글은 저장된 초안에서도 지운다');
+  assert.match(src('MobileSession.jsx'), /role="mp-queue-text" rev=\{d\.textAt \|\| 0\}/, '고친 대기 글을 다시 받는다');
 });
 
 test('불변식: 줄인 글을 title에만 두지 않는다(휴대폰에는 마우스를 올려 보는 것이 없다)', () => {

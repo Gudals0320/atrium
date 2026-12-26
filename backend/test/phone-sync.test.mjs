@@ -43,6 +43,7 @@ test('원격 R3: 휴대폰에서 연 세션의 대기 이벤트에 글이 없으
   r({ phoneOpen: 'S' });
   assert.equal(looks, 1, '연결이 여럿이어도 한 번만 읽는다');
   assert.equal(v.cancellable, true, '취소 가능 여부도 싣는다');
+  assert.equal(phoneRoute(f, b, 'delivery', { deliveryId: 'd1', sessionId: 'S', status: 'queued', text: 'x', textAt: 9 })({ phoneOpen: 'S' })[1].textAt, 9, '고친 때: 펼친 온 글을 다시 받게');
   const done = phoneRoute(f, b, 'delivery', { deliveryId: 'd1', sessionId: 'S', status: 'confirmed' });
   assert.equal(done({ phoneOpen: 'S' })[1].text, undefined, '끝난 전달은 글을 다시 찾지 않는다');
   assert.equal(looks, 1);

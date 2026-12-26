@@ -27,6 +27,7 @@ export function holdReload(key, on) { if (on) holds.add(key); else if (holds.del
 //   (지우지 않으면 이미 보낸 글이 다음에 되살아난다). 이 페이지가 저장한 것만 지운다: 새로 뜬 페이지는 앞 페이지의 글을 되살려야 한다
 let savedOnHide = false;
 function saveDraft() { try { const d = draftFn && draftFn(); const v = d && packDraft(d.sessionId, d.text); if (v) put(DRAFT_KEY, v); return !!v; } catch { return false; } }
+const dropDraft = () => { try { const d = draftFn && draftFn(); if (d) takeSavedDraft(d.sessionId); } catch {} };
 if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.mt) {
   const hide = () => { if (!st.reloading && saveDraft()) savedOnHide = true; };
   const show = () => { if (savedOnHide && !st.reloading) { savedOnHide = false; put(DRAFT_KEY, null); } };
@@ -76,8 +77,9 @@ async function go(server) {
   try { window.dispatchEvent(new Event('mt-before-reload')); } catch {}
   st.log.push({ at: Date.now(), from: SHELL_MINE, to: server });
   await swUpdate(2500);
-  if (holds.size) { st.reloading = false; st.pending = server; return; } // 기다리는 사이 사진을 고르기 시작했다. 끝나면 다시
+  if (holds.size) { st.reloading = false; st.pending = server; if (document.visibilityState === 'hidden') savedOnHide = saveDraft(); else dropDraft(); return; } // 기다리는 사이 사진을 고르기 시작했다. 끝나면 다시
   if (typeof window !== 'undefined' && window.__mtShellNoReload) { st.reloading = false; return; } // 시험: 다시 부르지 않고 무엇을 했는지만
+  if (!saveDraft()) dropDraft(); // 기다리는 사이 고쳤거나 보냈을 수 있다
   location.reload();
 }
 export function shellSeen(server) {

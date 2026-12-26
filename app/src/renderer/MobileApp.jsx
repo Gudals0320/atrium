@@ -12,7 +12,7 @@ import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 맵 탭·세션 화면을 저절로 되살리지 않는다
-import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, askClipped, uiFactor, pageBox, layScreen } from './lib/mobile.js';
+import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
@@ -295,7 +295,7 @@ function NeedCard({ s, ws, now, onOpen, todo = 0 }) {
   const [busy, setBusy] = useState(false);
   // 전체 보기: 줄 목록에는 짧은 글만 있어 누를 때 온 글을 받는다(세션을 열지 않는다). 요청이 바뀌면 접는다
   const [full, setFull] = useState(null);
-  const askKey = [s.state, s.ask && s.ask.toolUseId, s.ask && s.ask.since].join('|');
+  const askKey = s.state + '|' + askSig(s.ask);
   const keyRef = useRef(askKey); keyRef.current = askKey;
   useEffect(() => { setFull(null); }, [askKey]);
   const more = () => { if (full) { setFull(null); return; } const at = askKey; call('phone.session', { session: s.sessionId, peek: true, brief: true }).then((d) => { if (keyRef.current === at && d && d.ask) setFull(d.ask); }).catch((e) => toast(t('phoneFold.failed', { error: errText(e) }), 'error')); };
