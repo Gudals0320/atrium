@@ -1,4 +1,4 @@
-// P165 음성 입력 중계 → 로컬 엔진(Cohere Transcribe 2). 창·휴대폰 브라우저가 마이크 소리(16kHz 16비트 PCM 한 채널)를 판 API 웹소켓의 바이너리 프레임으로 보내면
+// P165 음성 입력 중계 → 로컬 엔진(Cohere Transcribe 2: 판 전용 voice-engine.mjs, 또는 설정 voiceServer가 shared면 이 PC의 공용 음성 서버 voice-hub.mjs). 창·휴대폰 브라우저가 마이크 소리(16kHz 16비트 PCM 한 채널)를 판 API 웹소켓의 바이너리 프레임으로 보내면
 // 백엔드가 이 PC의 로컬 전사 엔진(voice-engine.mjs가 띄운 sidecar)에 넘기고, 돌아온 글을 그 클라이언트에게 voice.text 이벤트로 돌려준다.
 // - 바깥 전사 서비스·키가 없다. 엔진이 설치되지 않았으면 voice_no_engine으로 거절한다(설정 › 음성에서 설치). 유료 클라우드로 넘기지 않는다
 // - 인증은 판 API 웹소켓 그대로다(이 PC의 판 API 토큰, 원격은 짝 맺은 기기의 세션 쿠키). 따로 끝점·포트를 열지 않는다
@@ -52,9 +52,12 @@ export class VoiceRelay {
     this.starting = new Map(); // 감사 B17: client → 진행 중인 시작(한 클라이언트의 시작은 차례로)
     this.dropped = new WeakSet(); // 연결이 끊긴 클라이언트(시작이 기다리는 사이 끊겼으면 녹음을 남기지 않는다)
     engine.on('msg', (m) => this.onEngine(m));
-    engine.on('phase', (ph) => this.onPhase(ph));
-    engine.on('exit', () => { for (const s of [...this.byN.values()]) { s.upError = 'engine_exit'; this.end(s, 'error'); } });
+    // only: 그 사건이 걸린 녹음 번호들(voice-hub.mjs VoiceRouter: 엔진이 둘이거나 상태가 녹음마다 다를 때). 없으면 모두
+    engine.on('phase', (ph, only) => this.onPhase(ph, only));
+    engine.on('exit', (only) => { for (const s of [...this.byN.values()]) { if (Array.isArray(only) && !only.includes(s.n)) continue; s.upError = 'engine_exit'; this.end(s, 'error'); } });
   }
+  // 이 녹음의 모델 상태(공용 음성 서버는 녹음마다 다르다)
+  phaseOf(s) { return this.engine.phaseOf ? this.engine.phaseOf(s.n) : this.engine.phase; }
   get handlers() {
     return {
       'voice.start': (p, c) => this.start(p, c),
@@ -81,7 +84,7 @@ export class VoiceRelay {
     if (this.dropped.has(client)) throw err('voice_failed', 'client closed');
     const old = this.streams.get(client);
     if (old) this.close(old, 'replaced');
-    if (!(await this.engine.available())) throw err('voice_no_engine', NO_ENGINE_MESSAGE);
+    if (!(await this.engine.available())) { const m = this.engine.missing; throw m ? err(m.code, m.message) : err('voice_no_engine', NO_ENGINE_MESSAGE); }
     if (this.streams.size >= this.maxStreams) throw err('voice_busy', 'too many voice streams (max ' + this.maxStreams + ')');
     const n = ++this.n;
     const id = 'v' + n;
@@ -108,11 +111,11 @@ export class VoiceRelay {
     s.timers.push(setTimeout(() => this.finish(s, 'limit'), this.maxMs));
     if (this.idleMs > 0) s.timers.push(setInterval(() => {
       if (s.finishing || s.ended) return;
-      if (this.engine.phase !== 'ready') { s.lastText = Date.now(); return; } // 불러오는 동안은 재지 않는다
+      if (this.phaseOf(s) !== 'ready') { s.lastText = Date.now(); return; } // 불러오는 동안은 재지 않는다
       if (Date.now() - s.lastText >= this.idleMs) this.finish(s, 'silence');
     }, Math.max(50, Math.min(1000, Math.floor(this.idleMs / 10)))));
-    const phase = this.engine.phase === 'ready' ? 'ready' : 'loading';
-    this.log('voice ' + id + ' start (' + (client.kind || 'client') + (client.remote ? ', remote' : '') + ', ' + this.streams.size + '/' + this.maxStreams + ', engine ' + this.engine.phase + ')');
+    const phase = this.phaseOf(s) === 'ready' ? 'ready' : 'loading';
+    this.log('voice ' + id + ' start (' + (client.kind || 'client') + (client.remote ? ', remote' : '') + ', ' + this.streams.size + '/' + this.maxStreams + ', engine ' + this.phaseOf(s) + ')');
     return { id, sampleRate: VOICE_SAMPLE_RATE, maxMs: this.maxMs, phase, fix: !!s.fix };
   }
 
@@ -133,14 +136,14 @@ export class VoiceRelay {
   }
   armFinishTimer(s) {
     if (s.finishTimer) clearTimeout(s.finishTimer);
-    const ready = this.engine.phase === 'ready';
+    const ready = this.phaseOf(s) === 'ready';
     const left = ready ? this.finishWaitMs : Math.max(0, this.finishLoadCapMs - (Date.now() - s.finishAt));
     s.finishTimer = setTimeout(() => { s.upError = 'timeout'; this.end(s, 'error'); }, left);
     s.timers.push(s.finishTimer);
   }
-  onPhase(ph) {
+  onPhase(ph, only) {
     for (const s of this.byN.values()) {
-      if (s.ended) continue;
+      if (s.ended || (Array.isArray(only) && !only.includes(s.n))) continue;
       if (ph === 'ready' || ph === 'loading') s.client.sendEvent('voice.state', { id: s.id, phase: ph });
       if (ph === 'ready' && s.finishing) this.armFinishTimer(s); // 준비된 뒤부터 다시 잰다
       if (ph === 'ready') s.lastText = Date.now();
@@ -231,7 +234,8 @@ export class VoiceRelay {
   }
   close(s, reason) { this.end(s, reason, { notify: reason !== 'client_closed' && reason !== 'unmount' }); }
   dropClient(client) { if (client && typeof client === 'object') this.dropped.add(client); const s = this.streams.get(client); if (s) this.close(s, 'client_closed'); }
-  closeAll() { for (const s of [...this.streams.values()]) this.close(s, 'client_closed'); this.engine.stop('board'); }
+  closeAll() { this.closeSome(() => true); this.engine.stop('board'); }
+  closeSome(pick) { for (const s of [...this.streams.values()]) if (pick(s)) this.close(s, 'client_closed'); }
 }
 
 // voice.start의 context → { sessionId?, names[] } (창이 아는 받는 세션: 휴대폰 세션 화면, 명령줄의 @태그·자동 태그)

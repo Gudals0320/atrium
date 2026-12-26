@@ -8,6 +8,7 @@ import { TEXTS } from './texts/settings.mjs'; // P422: 이름표·도움말·오
 import { textError } from './text-error.mjs';
 import { langOf } from './lang.mjs';
 import { VOICE_MODELS, VOICE_LANGUAGES } from './voice-install.mjs';
+import { VOICE_SERVERS } from './voice-hub.mjs';
 const tS = makeT(TEXTS, 'settings');
 // SETTINGS의 label·hint는 한국어(옮기기 전 글 그대로, 시험이 본다). describe(lang)가 판 언어 글을 고른다
 const L = (k) => tS('ko', 'label.' + k);
@@ -71,6 +72,8 @@ export const SETTINGS = {
   usageProbe: { type: 'boolean', default: true, label: L('usageProbe') },
   usageProbeMin: { type: 'number', default: 10, min: 2, max: 240, label: L('usageProbeMin') },
   // 음성 입력 로컬 엔진(voice-install.mjs). 모델은 받아 둔 것 안에서 고른다(pickModel), 언어 auto는 엔진이 찾는다. 바꾸면 쉬는 엔진을 내린다(backend.mjs)
+  // 받아쓰는 곳(voice-hub.mjs): own은 판 전용 엔진, shared는 이 PC의 공용 음성 서버. 주소는 고르지 못한다(서버의 토큰을 다른 곳으로 보내지 않는다)
+  voiceServer: { type: 'choice', default: 'own', options: VOICE_SERVERS, label: L('voiceServer') },
   voiceModel: { type: 'choice', default: 'auto', options: VOICE_MODELS, label: L('voiceModel') },
   voiceLanguage: { type: 'choice', default: 'auto', options: VOICE_LANGUAGES, label: L('voiceLanguage') },
   // 음성 받아쓰기 다듬기(voice-fix.mjs): 켜면 확정 글을 Claude Haiku(Anthropic API 키)가 다듬는다. 글이 PC 밖으로 나가므로 기본 끔, 이 PC의 창만 바꾼다(backend.mjs settings.set)
