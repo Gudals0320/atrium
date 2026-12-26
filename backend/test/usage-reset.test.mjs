@@ -78,6 +78,14 @@ test('초기화권: 판을 다시 띄워도 옛 값이 돌아오지 않는다. �
   assert.deepEqual([y.pct(), y.calls], [3, 1], '같은 값을 되풀이해도 다시 묻지 않는다');
 });
 
+test('초기화권: 늦게 알려진 초기화 전 응답(95 → 96)은 받지 않고 알림도 울리지 않으며, 한 번 물어 가린다', async () => {
+  const x = board({ text: usageText(2) });
+  x.say('work', 95); x.now += MIN; await x.ask(); assert.equal(x.pct(), 2);
+  x.now += 3 * MIN; x.say('work', 96); await flush();
+  assert.deepEqual([x.pct(), x.calls, x.alerts], [2, 2, [['week', 95]]]);
+  x.now += MIN; x.say('work', 3); assert.equal(x.pct(), 3, '초기화 뒤 응답은 받는다');
+});
+
 test('초기화권: 새 창(다음 정기 리셋)에서는 자국이 사라지고 여느 규칙으로 돌아간다', async () => {
   const x = await afterReset();
   assert.ok(x.win().drop);

@@ -19,18 +19,19 @@ export const EXTRAS = ['deepseek', 'openrouter'];
 export const ALL_PROVIDERS = [...PROVIDERS, ...EXTRAS];
 // P314·usage-rework: 탐침(usage-probe.mjs). 판이 공식 CLI로 직접 묻는다(모델 턴 0, 비용 0). 세션이 없어도 묻는다(사람 결정 2026-12-21):
 //   구독마다 마지막으로 값이 새로 들어온 뒤(세션 알림으로 값이 오름, 또는 탐침 성공) usageProbeMin분(기본 10)이 지났고 그 구독 세션이 일하지 않으면 묻는다.
-//   Claude는 일하는 세션이 있어도 6시간에 한 번(모델별 주간은 /usage에만 있다). 알약을 펼치면 2분 넘게 새 값이 없을 때 묻는다. 잔액은 펼칠 때만(P314 그대로)
+//   Claude는 일하는 세션이 있어도 6시간에 한 번(모델별 주간은 /usage에만 있다). 알약을 펼치면 2분 넘게 새 값이 없을 때 묻는다(Claude는 지난 물음에서 2분).
+//   세션 값이 초기화권을 쓴 듯 뚜렷이 낮아지면 일하는 중이라도 한 번 묻는다(resetHint). 잔액은 펼칠 때만(P314 그대로)
 export const PERIODIC_PROBES = ['codex', 'claude', 'agy'];
 export const OPEN_PROBES = ['claude', 'codex', 'agy', 'balance'];
 const FAIL_BACKOFF_MS = 30 * 60 * 1000; // 탐침이 실패하면(명령 없음, 로그인 안 됨 등) 이만큼 다시 묻지 않는다
 export const CLAUDE_PROBE_MAX_MS = 6 * 3600 * 1000; // P414: 일하는 세션이 있어도 이만큼 지나면 /usage를 다시 묻는다(모델별 주간)
 export const PROBE_MAX_MS = { claude: CLAUDE_PROBE_MAX_MS };
-export const OPEN_PROBE_MS = 2 * 60 * 1000; // 알약을 펼칠 때: 이보다 오래 새 값이 없으면 묻는다
+export const OPEN_PROBE_MS = 2 * 60 * 1000; // 알약을 펼칠 때: 이보다 오래 새 값이 없으면(Claude는 물은 지 이보다 오래면) 묻는다. resetHint도 이만큼 띄운다
 export const PLAN_PROBE_MS = 6 * 3600 * 1000; // P414: Claude 요금제(claude auth status)를 다시 읽는 간격(판이 뜰 때 한 번 + 이만큼마다)
 // 탐침 까닭(못 읽음): missing(CLI 없음) | login(로그인 안 됨) | fail(실패) | format(출력 꼴을 모름) | turn(모델 턴이 돌아 버림)
 export const PROBE_WHY = ['missing', 'login', 'fail', 'format', 'turn'];
 // 구독 탐침을 부를지. fresh = 마지막으로 값이 새로 들어온 때(창의 at 가운데 가장 나중, 또는 탐침 성공), okAt = 마지막 탐침 성공, busy = 그 구독 세션이 일하는 중
-//   hint = 세션 값이 초기화권을 쓴 듯 보인다(UsageBook.noteHint): 일하는 세션이나 새 값이 있어도 묻되, 지난 물음에서 2분은 띄우고 실패 물러섬은 지킨다
+//   hint = 세션 값이 초기화권을 쓴 듯 보인다(UsageBook.resetHint): 일하는 세션이나 새 값이 있어도 묻되, 지난 물음에서 2분은 띄우고 실패 물러섬은 지킨다
 export function probeDue({ on, inflight = false, busy = false, now, staleMs, lastTry = 0, lastOk = true, fresh = 0, okAt = 0, maxAgeMs = Infinity, open = false, force = false, hint = false }) {
   if (!on || inflight) return false;
   if (lastTry && !lastOk && now - lastTry < Math.max(staleMs, FAIL_BACKOFF_MS)) return false;
@@ -231,7 +232,7 @@ export function mergeWindow(prev, next, now = Date.now(), { live = true, changed
   if (next.state === 'none') return knownW(prev) && num(prev.resetsAt) && prev.resetsAt > now ? prev : next; // 탐침이 "없음"이라 해도 지금 도는 창은 남긴다(5시간 창이 시작 전일 때 흔들리지 않게)
   if (!knownW(next)) return prev;
   if (!knownW(prev)) return next;
-  if (!num(next.resetsAt) && canDrop(next) && num(prev.resetsAt) && prev.resetsAt > now) next = { ...next, resetsAt: prev.resetsAt }; // 0%로 되돌린 창은 /usage에 리셋 글이 없을 수 있다: 지금 도는 창의 값이다
+  if (!num(next.resetsAt) && canDrop(next) && !probeRules(next) && num(prev.resetsAt) && prev.resetsAt > now) next = { ...next, resetsAt: prev.resetsAt }; // 0%로 되돌린 창은 /usage에 리셋 글이 없을 수 있다: 지금 도는 창의 값이다
   if (!num(prev.resetsAt) || !num(next.resetsAt)) return (num(next.at) ? next.at : 0) >= (num(prev.at) ? prev.at : 0) ? next : prev; // 리셋을 모르면 견줄 수 없어 나중에 받은 값
   if (sameWindow(prev, next, now)) {
     const mixed = mixedReset(prev, next, now); // 어긋나면 리셋은 머리 값
@@ -369,7 +370,7 @@ export class UsageBook {
     this.probe = o.probe || {}; // P314: { codex(), claude(), balance() } → Promise<값 | [값] | null>
     this.probing = new Set(); // 지금 묻는 중인 탐침
     this.tries = {}; // 탐침 → { at, ok }
-    this.hints = new Set(); // 초기화권을 쓴 듯해 곧 물을 탐침(noteHint). 묻지 못했으면 다음 tick이 다시 본다
+    this.hints = new Set(); // 초기화권을 쓴 듯해 곧 물을 탐침(resetHint). 묻지 못했으면 다음 tick이 다시 본다
     this.seen = new Map(); // 세션 → { 창 id: { usedPct, resetsAt } } 마지막으로 알린 Claude 값(새 응답인지 가린다). 판이 다시 뜨면 비고, 처음 본 값은 새 응답으로 치지 않는다
     this.alerted = pruneAlerted(o.store ? o.store.getMeta('usageAlerted') : null, this.now());
     // P414: Claude 요금제 { claude: { plan, at } }(판 기록 meta usagePlan)
@@ -438,7 +439,7 @@ export class UsageBook {
     }
     if (this.o.log) this.o.log(list.length ? `usage probe ${k}: ok ${Date.now() - t0}ms` : `usage probe ${k}: ${why} ${Date.now() - t0}ms`);
     let changed = false;
-    // 탐침은 그 구독의 창을 한 번에 다 준다(complete). 합쳐 넣는다: 같은 창 안에서 값이 내려가지 않고, 읽지 못한 창이 아는 값을 지우지 않는다
+    // 탐침은 그 구독의 창을 한 번에 다 준다(complete). 합쳐 넣는다: 같은 창 안에서는 뚜렷이 낮을 때(초기화권)만 내리고, 읽지 못한 창이 아는 값을 지우지 않는다
     for (const e of list) if (EXTRAS.includes(e.provider) ? this.set(e, { force: true }) : this.ingest(e, { complete: true, full: e.full === true, live: true, force: true })) changed = true;
     if (!list.length && hinted) this.hints.add(k); // 못 물었으면 물러섬 뒤에 다시
     else if (list.length && this.data[k] && (this.data[k].windows || []).some((w) => w.drop && w.drop.at >= from)) this.hints.delete(k); // 묻는 동안 다른 세션이 단 같은 낌새는 풀렸다
@@ -482,8 +483,8 @@ export class UsageBook {
       }
       if (!e) return { ok: false, changed: false, line: rateLimitsOf(this.data.claude, at) };
       // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 세션 알림이 지우지 않는다(ingest)
-      const news = this.noteSeen(session, e.windows);
       const before = this.data.claude;
+      const news = this.noteSeen(session, e.windows, before);
       const changed = this.ingest(e, { live, changed: (id) => news[id] === 'changed' });
       if (this.resetHint(before, e.windows, news, live, at)) { this.hints.add('claude'); this.maybeProbe('claude', { hint: true }); }
       return { ok: true, changed, line: rateLimitsOf(this.data.claude, at) };
@@ -492,12 +493,15 @@ export class UsageBook {
     return { ok: true, changed: this.ingest(e, { live }) };
   }
   // 세션이 알린 창마다 → 'new'(이 세션에서 처음 봄) | 'changed'(앞서 알린 값과 다름 = 새 응답) | 'same'. 세션을 모르면 늘 'new'
-  noteSeen(session, windows) {
+  //   초기화로 내린 창에서 판 값보다 높던 값이 더 오르기만 했으면(95 → 96, 판 2) 늦게 온 초기화 전 응답일 수 있어 'new'로 본다(올리지 않고 묻는다)
+  noteSeen(session, windows, before = null) {
     const last = (session && this.seen.get(session)) || {};
     const out = {}, cur = { ...last };
     for (const w of windows) {
       const p = last[w.id];
       out[w.id] = !p ? 'new' : p.usedPct === w.usedPct && Math.abs((p.resetsAt || 0) - (w.resetsAt || 0)) <= RESET_TOL_MS ? 'same' : 'changed';
+      const b = before && (before.windows || []).find((x) => x.id === w.id);
+      if (out[w.id] === 'changed' && b && b.drop && p.usedPct > b.usedPct && w.usedPct > p.usedPct && Math.abs((p.resetsAt || 0) - (w.resetsAt || 0)) <= RESET_TOL_MS) out[w.id] = 'new';
       cur[w.id] = { usedPct: w.usedPct, resetsAt: w.resetsAt };
     }
     if (session) { this.seen.delete(session); this.seen.set(session, cur); if (this.seen.size > 500) this.seen.delete(this.seen.keys().next().value); }
