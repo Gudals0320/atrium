@@ -23,20 +23,25 @@ const pct = (v) => Math.max(0, Math.min(100, Math.round(v * 10) / 10));
 
 // ---------- 출력 → 구독 값 ----------
 // codex app-server account/rateLimits/read 결과 → 구독 값 | null(usage.mjs codexUsageOf와 같은 꼴, 키 이름만 camelCase)
+//   full: 이 답에 없는 창은 계정에 없다. 답은 서버에서 막 읽은 계정 전체 값이고, 창 칸(primary·secondary)은 늘 있으며 없는 창은 null이다(codex-cli 0.177.4 스키마).
+//   칸이 빠졌거나 창을 못 읽었거나 codex 한도가 아니면 full이 아니다(아는 창을 지우지 않는다)
 export function codexProbeUsageOf(result, at = Date.now()) {
   const rl = isObj(result) && isObj(result.rateLimits) ? result.rateLimits : null;
   if (!rl) return null;
   const windows = [];
+  let full = rl.limitId == null || rl.limitId === 'codex';
   for (const key of ['primary', 'secondary']) {
     const w = rl[key];
-    if (!isObj(w) || !num(w.usedPercent)) continue;
+    if (w === null) continue;
+    if (!isObj(w) || !num(w.usedPercent)) { full = false; continue; }
     const minutes = num(w.windowDurationMins) ? w.windowDurationMins : null;
+    if (minutes == null) full = false;
     windows.push({ id: windowIdOf(minutes), minutes, usedPct: pct(w.usedPercent), resetsAt: toMs(w.resetsAt) });
   }
   if (!windows.length) return null;
   const c = isObj(rl.credits) ? rl.credits : null;
   const credits = c ? { hasCredits: !!c.hasCredits, unlimited: !!c.unlimited, balance: c.balance == null ? null : String(c.balance) } : null;
-  return { provider: 'codex', source: 'probe:codex', at, windows, credits, plan: typeof rl.planType === 'string' ? rl.planType : null, model: null };
+  return { provider: 'codex', source: 'probe:codex', at, windows, credits, plan: typeof rl.planType === 'string' ? rl.planType : null, model: null, ...(full ? { full: true } : {}) };
 }
 
 // Claude /usage 글의 리셋 시각("Nov 26, 6am (Asia/Seoul)", "3:50pm (Asia/Seoul)", "Nov 26 at 6:30pm") → 밀리초 | null
