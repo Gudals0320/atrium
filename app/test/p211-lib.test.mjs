@@ -51,7 +51,7 @@ test('P211 시간·창·크레딧·알림 글(두 사전)', () => {
   const tk = (k, v) => translate('ko', k, v), te = (k, v) => translate('en', k, v);
   assert.equal(windowLabel('gemini-5h', tk), 'Gemini 5시간'); assert.equal(windowLabel('gemini-weekly', te), 'Gemini Weekly');
   assert.equal(windowLabel('3p-weekly', tk), '3p 주간'); assert.equal(windowLabel('gemini-argon-wtu-weekly', te), 'Gemini argon-wtu Weekly');
-  assert.equal(windowLabel('week', tk), '주간'); assert.equal(windowLabel('odd', tk), 'odd');
+  assert.equal(windowLabel('week', tk), '주간'); assert.equal(windowLabel('month', tk), '월간'); assert.equal(windowLabel('month', te), 'Monthly'); assert.equal(windowLabel('odd', tk), 'odd');
   assert.equal(translate('ko', 'usage.win.week'), '주간'); assert.equal(translate('en', 'usage.win.week'), 'Weekly');
   assert.equal(creditOf(null), null);
   assert.deepEqual(creditOf({ unlimited: true }), { key: 'usage.creditUnlimited', vars: {} });

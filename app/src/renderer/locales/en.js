@@ -2425,7 +2425,7 @@ export default {
     staleTitle: 'Value from {span} ago',
     ago: '{span} ago',
     resetIn: 'resets in {span}',
-    win: { '5h': '5h', week: 'Weekly', day: 'Daily' },
+    win: { '5h': '5h', week: 'Weekly', day: 'Daily', month: 'Monthly' },
     spanMin: '{m}m',
     spanHour: '{h}h',
     spanHourMin: '{h}h {m}m',
@@ -2444,7 +2444,7 @@ export default {
     alertsHint: 'Alert once when a subscription limit window (5h, weekly, …) passes 90%, until that window resets.',
     alertsSetOn: 'Usage alerts on.',
     alertsSetOff: 'Usage alerts off.',
-    short: { '5h': '5h', week: '1W', day: 'day' }, // P214: short window names inside the top bar pill. Weekly is 1W (user request 2026-11-18)
+    short: { '5h': '5h', week: '1W', day: 'day', month: '1M' }, // P214: short window names inside the top bar pill. Weekly is 1W (user request 2026-11-18)
     agyWhat: 'What Antigravity CLI uses (Gemini model pool)',
   },
   topbar: { // P214: "+n" in the top bar tab row

@@ -43,7 +43,7 @@ test('P211 Claude 상태 줄 입력: rate_limits가 있으면 5h·주간 창, �
   // 리셋 시각이 없어도 사용률만으로
   assert.deepEqual(claudeUsageOf({ rate_limits: { five_hour: { used_percentage: 5 } } }).windows, [{ id: '5h', minutes: 300, usedPct: 5, resetsAt: null }]);
   assert.equal(toMs(1794980783), 1794980783000); assert.equal(toMs(1794980783000), 1794980783000); assert.equal(toMs('x'), null);
-  assert.equal(windowIdOf(300), '5h'); assert.equal(windowIdOf(10080), 'week'); assert.equal(windowIdOf(60), '60m');
+  assert.equal(windowIdOf(300), '5h'); assert.equal(windowIdOf(10080), 'week'); assert.equal(windowIdOf(43200), 'month'); assert.equal(windowIdOf(60), '60m');
 });
 
 test('P211 상태 줄 명령의 입력 고르기: Claude는 rate_limits와 모델만, AGY는 quota·credit 칸만(대화 글은 보내지 않는다)', () => {

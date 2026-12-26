@@ -75,11 +75,12 @@ export function toMs(v) {
   if (typeof v === 'string' && v.trim()) { const n = Number(v); if (Number.isFinite(n)) return toMs(n); const t = Date.parse(v); return Number.isFinite(t) ? t : null; }
   return null;
 }
-// 창 이름: 분 → 5h | week | day | <분>m
+// 창 이름: 분 → 5h | week | day | month(30일, Codex 무료 요금제) | <분>m
 export function windowIdOf(minutes) {
   if (minutes === 300) return '5h';
   if (minutes === 10080) return 'week';
   if (minutes === 1440) return 'day';
+  if (minutes === 43200) return 'month';
   return num(minutes) ? `${minutes}m` : 'window';
 }
 

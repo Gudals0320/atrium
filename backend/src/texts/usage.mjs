@@ -3,6 +3,7 @@ export const TEXTS = {
   en: {
     'win:5h': '5h',
     'win:week': 'weekly',
+    'win:month': 'monthly',
     'win:day': 'daily',
     winWeekOf: ({ m }) => `weekly (${m})`,
     'src:statusline': 'status line of a board-launched session',
@@ -47,6 +48,7 @@ export const TEXTS = {
   ko: {
     'win:5h': '5시간',
     'win:week': '주간',
+    'win:month': '월간',
     'win:day': '하루',
     winWeekOf: ({ m }) => `주간(${m})`,
     'src:statusline': '보드가 띄운 세션의 상태 줄',

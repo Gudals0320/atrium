@@ -28,7 +28,7 @@ export const whyKey = (why) => (WHYS.includes(why) ? `usageProbe.why.${why}` : n
 // P214: 보이는 창. AGY는 Gemini 모델 묶음의 5시간·주간만 보인다(3p·실험용·모델별 세부 묶음은 알약에도 펼침에도 없다, 2026-11-18 사용자 결정).
 // 그 밖 구독은 받은 창 그대로(Claude는 요금제마다 오는 창만). → [{ ...창, kind: '5h'|'day'|'week'|창 이름 }] 5시간·하루·주간·그 밖 순
 const AGY_SHOWN = { 'gemini-5h': '5h', 'gemini-weekly': 'week' };
-const KIND_ORDER = { '5h': 0, day: 1, week: 2 };
+const KIND_ORDER = { '5h': 0, day: 1, week: 2, month: 3 };
 // P314: Claude 탐침의 모델별 주간 창(week:<모델>)은 펼침에만 보인다(all: true). 알약·남은 양은 5시간·주간·하루만(지금처럼)
 export function shownWindows(provider, entry, { all = false } = {}) {
   const list = entry && Array.isArray(entry.windows) ? entry.windows : [];
@@ -93,8 +93,8 @@ export function spanOf(ms) {
   const d = Math.floor(h / 24);
   return h % 24 ? { key: 'usage.spanDayHour', vars: { d, h: h % 24 } } : { key: 'usage.spanDay', vars: { d } };
 }
-// 창 이름 → 사전 열쇠(5h·week·day는 사전, 그 밖은 이름 그대로)
-export const windowKey = (id) => (id === '5h' || id === 'week' || id === 'day' ? `usage.win.${id}` : null);
+// 창 이름 → 사전 열쇠(5h·week·day·month는 사전, 그 밖은 이름 그대로)
+export const windowKey = (id) => (id === '5h' || id === 'week' || id === 'day' || id === 'month' ? `usage.win.${id}` : null);
 // 창 이름 글: 5h·week·day는 사전, AGY의 "<무리>-5h|weekly|daily"는 "<무리 이름> <창>"(gemini-5h → Gemini 5시간), 그 밖은 이름 그대로
 const GROUP = { gemini: 'Gemini', '3p': '3p' };
 export function windowLabel(id, t = (k) => k) {
@@ -143,7 +143,7 @@ export function pillLine(view, now = Date.now()) {
   return { parts, level };
 }
 // 알약 안 짧은 창 이름(사전 usage.short.*: ko 5h·1W·하루, en 5h·1W·day). 모르는 창은 이름 그대로
-export const shortKey = (kind) => (kind === '5h' || kind === 'week' || kind === 'day' ? `usage.short.${kind}` : null);
+export const shortKey = (kind) => (kind === '5h' || kind === 'week' || kind === 'day' || kind === 'month' ? `usage.short.${kind}` : null);
 
 // P256: 휴대폰 위쪽 줄 알약(compact)의 대표 구독. 기본은 Claude. 펼침에서 구독을 누르면 그것이 대표가 되고 기기(브라우저 저장소)에 기억한다.
 // 대표의 자료가 없으면 PROVIDERS 차례로 그 다음 것(끝이면 처음으로 돌아간다). 아무 자료도 없으면 null

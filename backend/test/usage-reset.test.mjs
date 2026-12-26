@@ -157,11 +157,11 @@ test('Codex: app-server 답에 없는 창은 빼고(요금제가 바뀐 뒤의 �
   const put = (r) => { const e = codexProbeUsageOf(r, now); return b.ingest(e, { complete: true, full: e.full === true, force: true }); };
   b.ingest(rollout(NOW - 60 * H, 100));
   put({ rateLimits: { ...codexAnswer().rateLimits, secondary: undefined } });
-  assert.deepEqual(ids(), [['43200m', 0], ['week', 100]], '칸이 빠진 답은 빠짐없는 답이 아니다');
+  assert.deepEqual(ids(), [['month', 0], ['week', 100]], '칸이 빠진 답은 빠짐없는 답이 아니다');
   now += MIN; put(codexAnswer());
-  assert.deepEqual(ids(), [['43200m', 0]]);
+  assert.deepEqual(ids(), [['month', 0]]);
   b.ingest(rollout(NOW - 60 * H, 100));
-  assert.deepEqual([ids(), b.get().providers.codex.plan], [[['43200m', 0]], 'free']);
+  assert.deepEqual([ids(), b.get().providers.codex.plan], [[['month', 0]], 'free']);
   now += MIN; b.ingest(rollout(now, 1));
   assert.ok(ids().some(([id, p]) => id === 'week' && p === 1), '그 뒤에 적힌 줄의 새 창은 받는다');
   assert.equal(codexProbeUsageOf(codexAnswer({ limitId: 'other' }), NOW).full, undefined);
