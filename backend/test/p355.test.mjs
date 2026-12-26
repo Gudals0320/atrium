@@ -48,6 +48,30 @@ test('phone.session brief: 터미널 보기는 기다리는 요청·대기 글�
   assert.ok(JSON.stringify(brief).length < JSON.stringify(full).length / 3);
 });
 
+test('phone.session peek: 세션을 열지 않고 온 글만 읽는다(전달 구독·터미널 화면은 그대로). 보기·질문·오류를 줄이지 않는다', async () => {
+  const reads = { n: 0 };
+  const b = fakeBoard({ reads });
+  const long = 'Yes, and always allow ' + 'x'.repeat(200);
+  b.summary = () => ({ sessionId: 'sid-1', name: 'a', kind: 'claude', state: 'waiting', createdAt: 1, error: { message: 'E'.repeat(900) }, ask: { kind: 'question', question: 'Q'.repeat(900), summary: 'S'.repeat(3000), choices: [{ n: 1, label: long }], questions: [{ question: 'q'.repeat(900), options: Array.from({ length: 8 }, (_, i) => ({ label: i + 'o'.repeat(200) })) }] } });
+  const h = phoneHandlers(b);
+  const c = { phoneOpen: 'other' };
+  const d = await h['phone.session']({ session: 'a', peek: true }, c);
+  assert.equal(c.phoneOpen, 'other'); assert.equal(reads.n, 0);
+  assert.equal(d.lastAnswer.length, 5000);
+  assert.equal(d.error.length, 900);
+  assert.deepEqual([d.ask.choices[0].label, d.ask.question.length, d.ask.summary.length, d.ask.questions[0].question.length, d.ask.questions[0].options.length, d.ask.questions[0].options[0].length], [long, 900, 3000, 900, 8, 201]);
+  assert.ok(d.row.ask.choices[0].label.length <= 61 && d.row.ask.question.length <= 161, '줄 목록에 싣는 것은 짧은 그대로');
+});
+
+test('phone.delivery: 대기 글 하나의 온 글. 없는 것은 not_found', () => {
+  const b = fakeBoard({ reads: { n: 0 } });
+  b.store.getDelivery = (id) => (id === 'd1' ? { deliveryId: 'd1', text: '글'.repeat(5000) } : null);
+  const h = phoneHandlers(b);
+  assert.deepEqual(h['phone.delivery']({ deliveryId: 'd1' }), { deliveryId: 'd1', text: '글'.repeat(5000) });
+  assert.throws(() => h['phone.delivery']({ deliveryId: 'x' }), (e) => e.code === 'not_found');
+  assert.throws(() => h['phone.delivery']({}), (e) => e.code === 'not_found');
+});
+
 const LAY = { iw: 393, ih: 793, ch: 793, vh: 792.67, vt: 0, sw: 393, sh: 852, st: 0, sr: 0, sb: 34, sl: 0, rb: 793, tb: 793, on: 'tabs', sd: false, kb: false };
 test('배치 값(lay): 받는 칸만(CSS px 소수 한 자리, 참·거짓, 아래 줄 이름), 이상한 값은 버린다', () => {
   assert.ok(TELE_KINDS.includes('lay'));

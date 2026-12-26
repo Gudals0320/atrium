@@ -108,6 +108,39 @@ test('초기화권 낌새: 세션의 새 응답이 뚜렷이 낮으면 일하는
   assert.equal(x.calls, 2, '풀린 뒤에는 다시 묻지 않는다');
 });
 
+test('초기화권 낌새: 판이 막 떠서 쉬는 알림이 먼저 와도, 그 세션이 일하며 같은 낮은 값을 알리면 한 번 묻는다', async () => {
+  const x = board(); x.say('work', 78); await x.ask();
+  const y = board({ store: x.store, at: NOW + 5 * MIN, text: usageText(2) });
+  y.say('work', 2, { live: false }); y.now += MIN; y.say('work', 2, { live: false }); await flush();
+  assert.deepEqual([y.pct(), y.calls], [78, 0], '쉬는 동안은 값도 물음도 그대로');
+  y.now += MIN; y.say('work', 2); await flush();
+  assert.deepEqual([y.pct(), y.calls], [2, 1], '옛 버그: 되풀이한 값이라 묻지 않고 78%에 머물렀다');
+  for (let i = 0; i < 5; i++) { y.now += MIN; y.say('work', 2); y.b.tick(); await flush(); }
+  assert.equal(y.calls, 1);
+});
+
+test('초기화권 낌새: 쉬던 세션의 낮은 값이 정말 옛 값이면 값은 그대로이고 한 번만 묻는다. 그 사이 /usage를 받았으면 묻지 않는다', async () => {
+  const x = board(); x.say('work', 78); await x.ask();
+  const y = board({ store: x.store, at: NOW + 5 * MIN, text: usageText(78) });
+  for (const s of ['a', 'b', 'c']) y.say(s, 40, { live: false });
+  y.now += MIN; y.say('a', 40); await flush();
+  assert.deepEqual([y.pct(), y.calls], [78, 1]);
+  for (let i = 0; i < 5; i++) { y.now += MIN; for (const s of ['a', 'b', 'c']) y.say(s, 40); y.b.tick(); await flush(); }
+  assert.deepEqual([y.pct(), y.calls], [78, 1], '다른 세션의 같은 옛 값도 그 물음으로 가려졌다');
+});
+
+test('초기화권 낌새: 쉬는 알림이 먼저 온 때에도 2분 간격과 실패 물러섬을 지킨다', async () => {
+  const x = board(); x.say('work', 78); await x.ask();
+  const y = board({ store: x.store, at: NOW + 30000, text: null });
+  y.say('work', 2, { live: false }); y.say('work', 2); await flush();
+  assert.deepEqual([y.pct(), y.calls], [78, 0], '지난 물음에서 2분이 안 됐다');
+  y.now += 2 * MIN; y.b.tick(); await flush(); assert.equal(y.calls, 1);
+  y.text = usageText(2);
+  y.now += 29 * MIN; y.b.tick(); await flush(); assert.equal(y.calls, 1, '실패 뒤 30분');
+  y.now += 2 * MIN; y.b.tick(); await flush();
+  assert.deepEqual([y.pct(), y.calls], [2, 2]);
+});
+
 test('초기화권 낌새: 물음이 실패하면 30분 물러섰다가 다시 묻는다', async () => {
   const x = board({ text: null }); x.b.okAt = { claude: NOW - 3 * MIN }; // 6시간 묻기와 섞이지 않게
   x.say('work', 78); x.say('work', 2); await flush();

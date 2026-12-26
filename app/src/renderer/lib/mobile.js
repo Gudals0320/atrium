@@ -39,8 +39,6 @@ export const clampPage = (i, n) => (n > 0 ? Math.min(Math.max(0, i | 0), n - 1) 
 // 겹친 카드 높이 상한: 터미널 칸 높이의 절반(넘으면 카드 안에서 스크롤)
 export const OVERLAY_MAX_FRAC = 0.5;
 export const overlayMaxPx = (areaH) => Math.max(120, Math.floor((areaH || 0) * OVERLAY_MAX_FRAC));
-// 겹친 카드의 보기 단추 글: 짧게(두 줄 안에 들어가게, 전체 글은 title)
-export const OVERLAY_CHOICE_CHARS = 16;
 export function readFlag(st, key) { try { return !!st && st.getItem(key) === '1'; } catch { return false; } }
 
 // P355: 페이지 높이. screenBox(P83: 홈 화면 앱이 창 높이를 짧게 주면 화면 높이)에 더해, 보이는 높이(분수 px, dpr 3)는
@@ -173,11 +171,20 @@ export function treeOf(rows, workspaces = []) {
   return out.sort((a, b) => (a.key == null) - (b.key == null) || (order.get(a.key) ?? 1e9) - (order.get(b.key) ?? 1e9));
 }
 
+// 줄에 실린 요청의 지문. 보기 글은 요청보다 늦게(판이 화면에서 읽은 뒤) 오고, 화면에서 읽은 요청에는 toolUseId가 없어 모두 견준다
+export const askSig = (a) => (a ? JSON.stringify([a.kind || null, a.toolUseId || null, a.since || null, a.question || null, (a.choices || []).map((c) => [c.n, c.label])]) : '');
+// 세션 화면이 보일 요청: 받아 둔 온 글(detail)이 지금 줄의 요청과 같은 것일 때만 쓰고, 아니면 줄의 짧은 글. 앞 요청의 글 밑에서 다음 요청에 답하지 않게
+export function askNow(s, detail) {
+  const full = (detail && detail.ask) || null, row = (s && s.ask) || null;
+  if (!row) return full;
+  return full && askSig(detail.row && detail.row.ask) === askSig(row) ? full : row;
+}
+
 // 세션 화면을 다시 받을까(줄이 바뀐 것 가운데 화면에 보이는 것)
 export function detailStale(prev, next) {
   if (!prev || !next) return !!next;
   return prev.state !== next.state || prev.lastAnswerAt !== next.lastAnswerAt || prev.lastActivityAt !== next.lastActivityAt
-    || ((prev.ask && prev.ask.toolUseId) || null) !== ((next.ask && next.ask.toolUseId) || null);
+    || askSig(prev.ask) !== askSig(next.ask);
 }
 
 // 기록 더 보기: 앞에 붙인다(같은 seq는 한 번)
@@ -186,14 +193,20 @@ export function mergeHistory(cur, items) {
   return [...(items || []).filter((x) => !seen.has(x.seq)), ...(cur || [])];
 }
 
-// 홈 카드의 번호 단추: 요청의 보기(choices)가 있으면 그 번호와 짧은 글, 없으면 1·2·3
-export function choiceButtons(ask, max = 4) {
+// 번호 단추: 요청의 보기(choices)가 있으면 그 번호와 온 글, 질문 하나의 보기(questions)를 알면 차례대로, 모르면 1·2·3
+// 글은 줄이지 않는다(단추 안에서 줄을 바꾼다). 전에는 14자로 줄이고 온 글을 title에만 두어 "항상 허용"이 무엇을 허용하는지 휴대폰에서 읽을 수 없었다
+export function choiceButtons(ask) {
   const ch = ask && Array.isArray(ask.choices) && ask.choices.length ? ask.choices : null;
-  if (!ch) return ['1', '2', '3'].map((k) => ({ key: k, label: k }));
-  return ch.filter((c) => /^[1-9]$/.test(String(c.n))).slice(0, max).map((c) => ({ key: String(c.n), label: String(c.label || ''), short: shortChoice(c.label) }));
+  const q = ask && Array.isArray(ask.questions) && ask.questions.length === 1 ? ask.questions[0].options || [] : [];
+  if (!ch) return q.length ? q.slice(0, 9).map((label, i) => ({ key: String(i + 1), label: String(label) })) : ['1', '2', '3'].map((k) => ({ key: k, label: '' }));
+  return ch.filter((c) => /^[1-9]$/.test(String(c.n))).map((c) => ({ key: String(c.n), label: String(c.label || '').trim() }));
 }
-// 보기 글 줄이기: "Yes, and always allow …" → "Yes, and always…"(18자)
-export function shortChoice(label, n = 14) { const t = String(label || '').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; }
+// 홈 카드가 가진 글이 줄여졌거나(판이 …를 붙인다) 더 있을 수 있나(질문의 보기, 계획). 그러면 "전체 보기"를 보인다
+export function askClipped(s) {
+  const a = s && s.ask; if (!a) return false;
+  if (a.kind === 'question' || a.kind === 'plan') return true;
+  return [a.question, s.line && s.line.text, ...(a.choices || []).map((c) => c.label)].some((x) => /…$/.test(String(x || '')));
+}
 
 // 휴대폰 글자 크기(옛 휴대폰 화면 mt.phoneTermScale, 기본 0.8) → 페이지 배율(0.75~1.5)
 export const uiFactor = (scale, base = 0.8) => Math.min(1.5, Math.max(0.75, Math.round((Number(scale) || base) / base * 100) / 100));
@@ -216,3 +229,7 @@ export function taRoom({ page, others, floor, ta, max = TA_MAX, min = TA_MIN }) 
   const room = Math.floor((Number(page) || 0) - (Number(others) || 0) - (Number(floor) || 0) + (Number(ta) || 0));
   return Math.max(min, Math.min(max, room));
 }
+// 고른 사진 줄의 자리: 입력칸을 한 줄로 줄여도 터미널 최소 높이가 남으면 입력 줄 위 한 줄('row'), 아니면 입력 줄 안('inline').
+//   base: 사진 줄을 뺀 나머지 칸의 높이 합(taRoom의 others와 같은 셈). 사진 줄이 지금 어디 있든 같은 값이라 두 꼴 사이를 오가지 않는다
+export const TRAY_ROW = 66;
+export const trayMode = ({ page, base, floor, ta, min = TA_MIN }) => ((Number(page) || 0) - (Number(base) || 0) - (Number(floor) || 0) + Math.max(0, (Number(ta) || 0) - min) >= TRAY_ROW ? 'row' : 'inline');

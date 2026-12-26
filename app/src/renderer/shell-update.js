@@ -19,6 +19,23 @@ let cmdDraftFn = null; // () => { text, autoOnly } | null
 export function setCmdDraftSource(fn) { cmdDraftFn = fn; return () => { if (cmdDraftFn === fn) cmdDraftFn = null; }; }
 export function takeSavedCmdDraft() { const raw = read(CMD_DRAFT_KEY); if (raw) put(CMD_DRAFT_KEY, null); return takeCmdDraft(raw); }
 
+// 다시 불러오기를 미루는 것들(고르기 창이 떠 있음, 아직 올리지 못한 사진: photo-store.js). 고르기 창·카메라는 페이지를 숨기는데, 숨으면 곧바로 다시 불러와 고른 사진을 잃었을 것이다
+const holds = new Set();
+export function holdReload(key, on) { if (on) holds.add(key); else if (holds.delete(key) && !holds.size) setTimeout(tryNow, 0); }
+
+// 페이지가 숨는 동안 브라우저가 이 페이지를 버릴 수 있다(카메라를 연 Android, 메모리가 모자란 iOS). 숨을 때 쓰던 글을 저장하고, 그대로 돌아오면 지운다
+//   (지우지 않으면 이미 보낸 글이 다음에 되살아난다). 이 페이지가 저장한 것만 지운다: 새로 뜬 페이지는 앞 페이지의 글을 되살려야 한다
+let savedOnHide = false;
+function saveDraft() { try { const d = draftFn && draftFn(); const v = d && packDraft(d.sessionId, d.text); if (v) put(DRAFT_KEY, v); return !!v; } catch { return false; } }
+const dropDraft = () => { try { const d = draftFn && draftFn(); if (d) takeSavedDraft(d.sessionId); } catch {} };
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && !window.mt) {
+  const hide = () => { if (!st.reloading && saveDraft()) savedOnHide = true; };
+  const show = () => { if (savedOnHide && !st.reloading) { savedOnHide = false; put(DRAFT_KEY, null); } };
+  document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? hide() : show()));
+  window.addEventListener('pagehide', hide);
+  window.addEventListener('pageshow', show);
+}
+
 const st = { pending: null, reloading: false, seen: null, log: [] };
 function typingNow() {
   const el = typeof document !== 'undefined' ? document.activeElement : null;
@@ -39,7 +56,7 @@ function arm() {
   window.addEventListener('pagehide', poke);
 }
 function tryNow() {
-  if (!st.pending || st.reloading) return;
+  if (!st.pending || st.reloading || holds.size) return;
   const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
   if (!reloadReady({ hidden, typing: typingNow() })) return;
   go(st.pending);
@@ -55,12 +72,14 @@ async function swUpdate(ms) {
 async function go(server) {
   st.reloading = true; st.pending = null;
   put(SHELL_TRY_KEY, server);
-  try { const d = draftFn && draftFn(); const v = d && packDraft(d.sessionId, d.text); if (v) put(DRAFT_KEY, v); } catch {}
+  saveDraft();
   try { const d = cmdDraftFn && cmdDraftFn(); const v = d && packCmdDraft(d.text, { autoOnly: d.autoOnly }); if (v) put(CMD_DRAFT_KEY, v); } catch {}
   try { window.dispatchEvent(new Event('mt-before-reload')); } catch {}
   st.log.push({ at: Date.now(), from: SHELL_MINE, to: server });
   await swUpdate(2500);
+  if (holds.size) { st.reloading = false; st.pending = server; if (document.visibilityState === 'hidden') savedOnHide = saveDraft(); else dropDraft(); return; } // 기다리는 사이 사진을 고르기 시작했다. 끝나면 다시
   if (typeof window !== 'undefined' && window.__mtShellNoReload) { st.reloading = false; return; } // 시험: 다시 부르지 않고 무엇을 했는지만
+  if (!saveDraft()) dropDraft(); // 기다리는 사이 고쳤거나 보냈을 수 있다
   location.reload();
 }
 export function shellSeen(server) {

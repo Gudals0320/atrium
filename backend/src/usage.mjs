@@ -485,7 +485,7 @@ export class UsageBook {
       if (!e) return { ok: false, changed: false, line: rateLimitsOf(this.data.claude, at) };
       // P314: 상태 줄에는 모델별 주간 창이 없다. 탐침이 준 모델별 창(week:<모델>)은 세션 알림이 지우지 않는다(ingest)
       const before = this.data.claude;
-      const news = this.noteSeen(session, e.windows, before);
+      const news = this.noteSeen(session, e.windows, before, live, at);
       const changed = this.ingest(e, { live, changed: (id) => news[id] === 'changed' });
       if (this.resetHint(before, e.windows, news, live, at)) { this.hints.add('claude'); this.maybeProbe('claude', { hint: true }); }
       return { ok: true, changed, line: rateLimitsOf(this.data.claude, at) };
@@ -495,7 +495,9 @@ export class UsageBook {
   }
   // 세션이 알린 창마다 → 'new'(이 세션에서 처음 봄) | 'changed'(앞서 알린 값과 다름 = 새 응답) | 'same'. 세션을 모르면 늘 'new'
   //   초기화로 내린 창에서 판 값보다 높던 값이 더 오르기만 했으면(95 → 96, 판 2) 늦게 온 초기화 전 응답일 수 있어 'new'로 본다(올리지 않고 묻는다)
-  noteSeen(session, windows, before = null) {
+  //   쉬는 중에 처음 본 값은 idleAt을 달아 두고, 그 세션이 일하며 같은 값을 처음 되풀이할 때 한 번 'new'로 본다(판이 막 뜬 뒤 쉬는 알림이 먼저 오면
+  //   그 뒤가 모두 'same'이라 초기화권을 묻지 못했다). 그 사이 /usage를 받았으면 이미 가려진 값이라 'same'이다
+  noteSeen(session, windows, before = null, live = true, now = this.now()) {
     const last = (session && this.seen.get(session)) || {};
     const out = {}, cur = { ...last };
     for (const w of windows) {
@@ -503,7 +505,10 @@ export class UsageBook {
       out[w.id] = !p ? 'new' : p.usedPct === w.usedPct && Math.abs((p.resetsAt || 0) - (w.resetsAt || 0)) <= RESET_TOL_MS ? 'same' : 'changed';
       const b = before && (before.windows || []).find((x) => x.id === w.id);
       if (out[w.id] === 'changed' && b && b.drop && p.usedPct > b.usedPct && w.usedPct > p.usedPct && Math.abs((p.resetsAt || 0) - (w.resetsAt || 0)) <= RESET_TOL_MS) out[w.id] = 'new';
-      cur[w.id] = { usedPct: w.usedPct, resetsAt: w.resetsAt };
+      let idleAt = null;
+      if (out[w.id] === 'new') idleAt = live ? null : now;
+      else if (out[w.id] === 'same' && num(p.idleAt)) { if (!live) idleAt = p.idleAt; else if ((this.okAt.claude || 0) < p.idleAt) out[w.id] = 'new'; }
+      cur[w.id] = { usedPct: w.usedPct, resetsAt: w.resetsAt, ...(idleAt != null ? { idleAt } : {}) };
     }
     if (session) { this.seen.delete(session); this.seen.set(session, cur); if (this.seen.size > 500) this.seen.delete(this.seen.keys().next().value); }
     return out;

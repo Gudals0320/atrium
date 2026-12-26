@@ -21,6 +21,7 @@ export const LINE_MAX = 120;
 export const GONE_MAX = 500;
 export const TAIL_DEFAULT = 40, TAIL_MAX = 200;
 export const ANSWER_MAX = 16000, PROMPT_MAX = 4000;
+export const ASK_TEXT_MAX = 4000, CHOICE_MAX = 400, DELIVERY_TEXT_MAX = 100000; // 세션 화면이 부를 때만 주는 온 글(줄 목록에는 짧은 것만 싣는다)
 export const HISTORY_MAX = 20;
 
 const firstLine = (x) => String(x || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
@@ -44,11 +45,11 @@ export function lineOf(s) {
   return { kind: 'none', text: '' };
 }
 
-// 기다리는 요청을 짧게(홈 카드의 번호 단추). 보기 글은 60자
-export function askOf(a) {
+// 기다리는 요청을 짧게(홈 카드의 번호 단추). 보기 글은 60자. full: 세션 화면·홈 카드 펼치기가 부른 답(보기를 다 읽고 고르게)
+export function askOf(a, { full = false } = {}) {
   if (!a) return null;
-  const choices = Array.isArray(a.choices) ? a.choices.slice(0, 9).map((c) => ({ n: c.n, label: clip(String(c.label || ''), 60) })) : [];
-  return { kind: a.kind || 'screen', tool: a.tool || null, toolUseId: a.toolUseId || null, since: a.since || null, question: clip(String(a.question || ''), 160) || null, choices };
+  const choices = Array.isArray(a.choices) ? a.choices.slice(0, 9).map((c) => ({ n: c.n, label: clip(String(c.label || ''), full ? CHOICE_MAX : 60) })) : [];
+  return { kind: a.kind || 'screen', tool: a.tool || null, toolUseId: a.toolUseId || null, since: a.since || null, question: clip(String(a.question || ''), full ? ASK_TEXT_MAX : 160) || null, choices };
 }
 
 // 판의 세션 요약 → 휴대폰 줄
@@ -181,7 +182,7 @@ export function phoneRoute(feed, b, event, data) {
     case 'session.removed': { const x = feed.remove(data && data.sessionId); return x ? () => ['phone.gone', x] : null; }
     case 'decision.changed': { const v = { cards: cardsOf(data && data.cards), held: (data && data.held) || {}, heldCards: (data && data.heldCards) || {} }; return () => ['phone.cards', v]; } // P438: held(세션별 붙잡힌 답 수). P439: heldCards(목록 위 붙잡힌 답 줄의 되돌리기)
     case 'delivery': { if (!data) return null; // P417: kind·typed도 싣는다. 감사 원격 R6: cancellable
- const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(typeof data.cancellable === 'boolean' ? { cancellable: data.cancellable } : {}), ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}) };
+ const v = { deliveryId: data.deliveryId, sessionId: data.sessionId, status: data.status, reason: data.reason || null, text: data.text != null ? clip(String(data.text), 120) : undefined, seq: data.seq ?? null, steerWhy: data.steerWhy || null, ...(typeof data.cancellable === 'boolean' ? { cancellable: data.cancellable } : {}), ...(data.kind ? { kind: data.kind } : {}), ...(data.typed ? { typed: true } : {}), ...(data.textAt ? { textAt: data.textAt } : {}) };
       // 감사 원격 R3: 새 대기 이벤트에는 글이 없다(session.send 답·발행 값). 그 세션을 연 휴대폰이 있을 때만, 한 번, 판에 저장한 글(붙잡은 답이 앞에 붙은 실제 글)을 싣는다. 끝난 전달은 찾지 않는다
       let looked = v.text !== undefined || FINAL_STATUS.has(v.status);
       const fill = () => { if (looked) return; looked = true; const full = b.store && b.store.getDelivery ? b.store.getDelivery(data.deliveryId) : null; if (full && full.text != null) v.text = clip(String(full.text), 120); };
@@ -219,25 +220,33 @@ export function phoneHandlers(b) {
       const key = mapKeyOf(m);
       return p && p.key === key ? { key, same: true } : { key, ...m };
     },
-    // 세션 화면. 연 세션의 전달 이벤트만 받는다(c.phoneOpen)
+    // 세션 화면. 연 세션의 전달 이벤트만 받는다(c.phoneOpen). peek: 열지 않고 온 글만 읽는다(홈 카드·세션 정보 펼치기. 구독을 옮기지 않고 터미널 화면도 읽지 않는다)
     'phone.session': async (p, c) => {
       const s = b.resolve(p.session);
-      if (c) c.phoneOpen = s.sessionId;
+      const peek = p.peek === true;
+      if (c && !peek) c.phoneOpen = s.sessionId;
       const rt = s.rt || {};
       const sum = b.summary(s);
       const lines = Math.min(Math.max(Number(p.lines) || TAIL_DEFAULT, 1), TAIL_MAX);
       const brief = p.brief === true; // P355: 터미널 보기(xterm이 화면을 보인다)는 기다리는 요청·대기 글만. 마지막 답·지시·터미널 끝 줄은 빼고 화면도 읽지 않는다
       const q = b.queue && b.queue.list ? b.queue.list(s.sessionId) : [];
       // P417: kind·typed(휴대폰 알림 줄이 OmO 스티어링을 "도는 도구 호출 뒤에 읽음"으로 적는다)
-      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null, cancellable: cancellable(d), ...(s.kind ? { kind: s.kind } : {}), ...(d.typed ? { typed: true } : {}) }; }); // 감사 원격 R6: cancellable
+      const deliveries = q.map((d) => { const full = (b.store.getDelivery && b.store.getDelivery(d.deliveryId)) || {}; return { deliveryId: d.deliveryId, sessionId: s.sessionId, status: d.status, reason: d.reason || null, text: clip(String(full.text || ''), 120), seq: d.seq ?? d.createdAt ?? null, steerWhy: d.steerWhy || null, cancellable: cancellable(d), ...(s.kind ? { kind: s.kind } : {}), ...(d.typed ? { typed: true } : {}), ...(d.textAt ? { textAt: d.textAt } : {}) }; }); // textAt: 고친 때(앞 120자가 그대로여도 펼친 온 글을 다시 받게). 감사 원격 R6: cancellable
       const a = sum.ask;
       return {
         sessionId: s.sessionId, row: rowOf(sum), cwd: sum.cwdNow || s.cwd, model: sum.model || null, effort: sum.effort || null,
         lastAnswer: !brief && rt.lastAnswer ? clip(String(rt.lastAnswer), ANSWER_MAX) : null, lastAnswerAt: rt.lastAnswerAt || null,
         lastPrompt: !brief && rt.lastPrompt ? clip(promptTask(rt.lastPrompt), PROMPT_MAX) : null, promptAt: (rt.turn && rt.turn.startedAt) || null,
-        ask: a ? { ...askOf(a), summary: a.summary ? clip(String(a.summary), 600) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), 300), options: (x.options || []).slice(0, 6).map((o) => clip(String(o.label || o), 80)) })) : null } : null,
-        tail: brief || s.billing === 'sdk' ? null : await tailOf(b, s, lines), /* P363: SDK 세션은 터미널 화면이 없다 */ deliveries, ...(brief ? { brief: true } : {}),
+        error: sum.error ? clip(String(typeof sum.error === 'string' ? sum.error : sum.error.message || ''), ASK_TEXT_MAX) || null : null,
+        ask: a ? { ...askOf(a, { full: true }), summary: a.summary ? clip(String(a.summary), ASK_TEXT_MAX) : null, plan: a.plan ? clip(String(a.plan), PROMPT_MAX) : null, questions: Array.isArray(a.questions) ? a.questions.slice(0, 4).map((x) => ({ question: clip(String(x.question || ''), ASK_TEXT_MAX), options: (x.options || []).slice(0, 9).map((o) => clip(String(o.label || o), CHOICE_MAX)) })) : null } : null,
+        tail: brief || peek || s.billing === 'sdk' ? null : await tailOf(b, s, lines), /* P363: SDK 세션은 터미널 화면이 없다 */ deliveries, ...(brief ? { brief: true } : {}),
       };
+    },
+    // 대기 글 하나의 온 글(줄과 이벤트에는 앞 120자만 싣는다. 휴대폰에서 눌러 펼칠 때)
+    'phone.delivery': (p) => {
+      const d = b.store.getDelivery(String(p.deliveryId || ''));
+      if (!d) throw Object.assign(new Error('delivery not found'), { code: 'not_found' });
+      return { deliveryId: d.deliveryId, text: clip(String(d.text ?? ''), DELIVERY_TEXT_MAX) };
     },
     // 세션 화면을 떠났다
     'phone.close': (p, c) => { if (c) c.phoneOpen = null; return { ok: true }; },

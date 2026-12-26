@@ -80,13 +80,13 @@ async function notify(n) {
 // P49: 화면 배율. 뿌리 요소의 CSS zoom(Chromium 128부터 표준 zoom이라 마우스 좌표와 요소 크기가 함께 맞는다). 범위는 P45와 같은 70~150%
 function applyWebZoom(f) { try { const z = boardPlan().effects ? webZoomOf(f) : 1; document.documentElement.style.zoom = z === 1 ? '' : String(z); } catch {} }
 
-// 업로드: 파일마다 PC 경로
-export async function uploadFiles(files) {
+// 업로드: 파일마다 PC 경로. signal로 그만둘 수 있고, 판이 거절한 까닭은 e.code에 있다
+export async function uploadFiles(files, { signal } = {}) {
   const out = [];
   for (const f of files) {
-    const r = await fetch(`/web/upload?name=${encodeURIComponent(f.name || '')}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
+    const r = await fetch(`/web/upload?name=${encodeURIComponent(f.name || '')}`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f, ...(signal ? { signal } : {}) });
     let j = null; try { j = await r.json(); } catch {}
-    if (!r.ok) throw new Error((j && j.error && j.error.message) || `upload failed (${r.status})`);
+    if (!r.ok) throw Object.assign(new Error((j && j.error && j.error.message) || `upload failed (${r.status})`), { code: (j && j.error && j.error.code) || 'failed' });
     out.push(j.path);
   }
   return out;

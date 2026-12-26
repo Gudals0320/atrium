@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applySync, applyRow, applyGone, homeOf, listOf, treeOf, togglePin, readList, detailStale, mergeHistory, choiceButtons, shortChoice, uiFactor, MOBILE_KEYS, keyId, matches } from '../src/renderer/lib/mobile.js';
+import { applySync, applyRow, applyGone, homeOf, listOf, treeOf, togglePin, readList, detailStale, mergeHistory, choiceButtons, uiFactor, MOBILE_KEYS, keyId, matches } from '../src/renderer/lib/mobile.js';
 import { KEY_NAMES } from '../../backend/src/keys.mjs';
 import { swRoute, shellList } from '../src/renderer/lib/sw-rules.js';
 import en from '../src/renderer/locales/en.js';
@@ -83,6 +83,8 @@ test('세션 화면을 다시 받을 때: 상태·답·활동·요청이 바뀌�
   assert.equal(detailStale(a, { ...a, lastActivityAt: 2 }), true);
   assert.equal(detailStale(a, { ...a, state: 'working' }), true);
   assert.equal(detailStale({ ...a, ask: { toolUseId: 'x' } }, { ...a, ask: { toolUseId: 'y' } }), true);
+  assert.equal(detailStale({ ...a, ask: { toolUseId: 'x' } }, { ...a, ask: { toolUseId: 'x', choices: [{ n: 1, label: 'Yes' }] } }), true, '보기 글은 요청보다 늦게 온다');
+  assert.equal(detailStale({ ...a, ask: { since: 1 } }, { ...a, ask: { since: 2 } }), true, '화면에서 읽은 요청에는 toolUseId가 없다');
   assert.equal(detailStale(a, { ...a, line: { text: 'changed only the line' } }), false);
 });
 
@@ -95,12 +97,14 @@ test('빠른 키는 모두 백엔드 session.keys 허용 키(P355: 키 줄이 �
   for (const k of MOBILE_KEYS) assert.ok(KEY_NAMES.includes(k), k);
 });
 
-test('홈 카드 번호 단추: 요청 보기가 있으면 그 번호와 짧은 글, 없으면 1·2·3', () => {
+test('홈 카드 번호 단추: 요청 보기가 있으면 그 번호와 온 글(줄이지 않는다), 질문 하나의 보기, 없으면 1·2·3', () => {
   assert.deepEqual(choiceButtons(null).map((b) => b.key), ['1', '2', '3']);
   const b = choiceButtons({ choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and always allow access' }, { n: 3, label: 'No' }] });
   assert.deepEqual(b.map((x) => x.key), ['1', '2', '3']);
-  assert.ok(b[1].short.length <= 14 && b[1].short.endsWith('…'));
-  assert.equal(shortChoice('Yes'), 'Yes');
+  assert.equal(b[1].label, 'Yes, and always allow access', '누르기 전에 무엇을 허용하는지 다 보인다');
+  assert.deepEqual(choiceButtons({ questions: [{ question: 'q', options: ['가', '나', '다', '라'] }] }).map((x) => x.key + x.label), ['1가', '2나', '3다', '4라']);
+  assert.deepEqual(choiceButtons({ questions: [{ options: ['가'] }, { options: ['나'] }] }).map((x) => x.label), ['', '', ''], '질문이 여럿이면 지금 어느 질문인지 몰라 번호만');
+  assert.equal(choiceButtons({ choices: [1, 2, 3, 4, 5].map((n) => ({ n, label: 'c' + n })) }).length, 5, '다섯째 보기도 빠지지 않는다');
 });
 
 test('글자 크기: 옛 휴대폰 값(기본 0.8)을 페이지 배율로, 0.75~1.5', () => {

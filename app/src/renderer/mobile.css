@@ -324,7 +324,6 @@ html.mt-mp-on body { bottom: auto; }
 .mt-ms-over .mt-mp-card.need { background: var(--attn-bg); border: 1px solid var(--attn-line); }
 .mt-ms-over .mt-mp-q { margin: 3px 0 6px; font-size: 0.875rem; line-height: 1.38; }
 .mt-ms-over .mt-mp-why, .mt-ms-over .mt-mp-sub { font-size: 0.75rem; }
-.mt-ms-askq { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .mt-ms-over .mt-mp-acts { gap: 5px; }
 .mt-ms-over .mt-mp-btn { min-height: 32px; padding: 0 10px; border-radius: 9px; font-size: 0.8125rem; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mt-ms-over .mt-mp-todo-line { font-size: 0.6875rem; }
@@ -454,6 +453,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-todo-flow[data-settling] > .mt-mp-card { opacity: .55; }
 .mt-mp-card.mt-mp-held-card { border-radius: 10px; border: 1px solid var(--teal); background: var(--teal-bg); }
 .mt-mp-held-card .held-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); }
+.mt-mp-held-card .held-state { white-space: normal; }
 .mt-mp-held-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
 .mt-mp-held-row .held-text { flex: 1 1 160px; min-width: 0; display: grid; }
 .mt-mp-held-row .held-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--white); font-weight: 650; }
@@ -467,3 +467,61 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp .mt-usage-remote-row .mt-machine-chip.down::before { border-color: var(--warn); }
 .mt-mp .mt-usage-remote-row .mt-machine-chip em { font-style: normal; }
 .mt-mp .mt-usage-remote-row.unknown .mt-usage-head .dim { margin-left: auto; }
+
+/* 줄인 글을 눌러 다 읽기(PhoneFold.jsx). 접힌 꼴은 각 자리의 한 줄 규칙 그대로고, 펼치면 줄을 바꾼다. 옆 단추는 따로 눌린다 */
+.mt-mp-fold { cursor: pointer; }
+.mt-mp-fold.lines { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.mt-mp .mt-mp-fold[data-open="1"] { white-space: pre-wrap; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.mt-mp .mt-mp-fold.lines[data-open="1"] { display: block; -webkit-line-clamp: none; }
+.mt-mp-queue .q > .mt-mp-fold { padding: 6px 0; }
+.mt-mp-queue .q > .mt-mp-fold[data-open="1"] span { white-space: normal; overflow: visible; text-overflow: clip; }
+.mt-mp-queue .q:has(> .mt-mp-fold[data-open="1"]) { align-items: flex-start; }
+.mt-mp-scheds .mt-mp-sched-main .full { padding: 2px 0 2px 20px; white-space: pre-wrap; color: var(--text); }
+/* 펼친 목록은 세션 칸의 45%까지만 자라고 그 안에서 스크롤한다. 낮은 화면에서는 더 줄어 터미널과 입력 줄을 밀지 않는다 */
+.mt-mp-session > .mt-mp-queue:has([data-open="1"]), .mt-mp-session > .mt-mp-queue[data-all] { flex: 0 1 auto; min-height: 44px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.mt-mp-morelink { justify-self: start; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--accent-2); font-size: 0.8125rem; font-weight: 650; }
+
+/* 기다리는 요청의 글과 보기 단추(PhoneAsk.jsx). 보기는 누르면 바로 답이 되므로 줄이지 않고 단추 안에서 줄을 바꾼다 */
+.mt-mp-asktext { margin: 6px 0 10px; font-size: 0.9375rem; line-height: 1.42; overflow-wrap: anywhere; }
+.mt-mp-asktext .q1 { margin-bottom: 6px; font-weight: 600; white-space: pre-wrap; }
+.mt-mp-asktext .q1 ol { margin: 4px 0 0; padding-left: 22px; font-weight: 400; color: var(--text-2); }
+.mt-mp-asktext .mt-mp-sub { margin: 0 0 6px; }
+.mt-ms-over .mt-mp-asktext { margin: 3px 0 6px; font-size: 0.8125rem; }
+.mt-mp-btn.mt-mp-pick { max-width: 100%; min-width: 0; padding: 7px 14px; line-height: 1.3; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.mt-ms-over .mt-mp-btn.mt-mp-pick, .mt-ms-over .mt-mp-btn.mt-mp-opt { padding: 5px 10px; white-space: normal; overflow: visible; }
+
+/* 이름을 누르면 터미널 위에 겹치는 정보와 마지막 글(잠든·끝난 세션 안내에도 보인다) */
+.mt-mp-title { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.mt-ms-info { position: absolute; z-index: 6; top: 0; left: 0; right: 0; max-height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 10px calc(env(safe-area-inset-right) + 14px) 4px calc(env(safe-area-inset-left) + 14px); background: var(--panel); border-bottom: 1px solid var(--panel-line-2); box-shadow: var(--panel-shadow); font-size: 0.8438rem; line-height: 1.45; overflow-wrap: anywhere; }
+.mt-ms-info .nm { font-size: 1rem; font-weight: 700; -webkit-user-select: text; user-select: text; }
+.mt-ms-info .dim { color: var(--dim); }
+.mt-ms-last { box-sizing: border-box; width: 100%; max-width: 640px; margin-top: 8px; font-size: 0.875rem; line-height: 1.5; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); -webkit-user-select: text; user-select: text; }
+.mt-ms-last b { color: var(--dim); font-size: 0.75rem; }
+.mt-ms-last .err { margin-bottom: 8px; color: var(--bad); }
+.mt-mp-cover.mt-ms-cover { grid-template-columns: minmax(0, 1fr); place-content: safe center; overflow-y: auto; }
+
+/* 사진 보내기(PhonePhotos.jsx). 고른 사진 줄은 입력 줄 위 한 줄, 높이가 모자라면(useTaRoom이 data-tray=inline) 입력 줄 안에서 옆으로 스크롤한다 */
+.mt-mp-photo-box { position: relative; flex: none; display: inline-flex; }
+.mt-mp-round.mt-mp-photo[data-off] { color: var(--cmd-btn-ink); border-color: var(--cmd-btn-line); border-style: dashed; background: var(--chrome-bg); cursor: not-allowed; } /* 스티어링 단추의 꺼진 꼴(P379)과 같다 */
+.mt-mp-photo-ask { position: absolute; z-index: 6; bottom: calc(100% + 8px); left: 0; display: flex; gap: 6px; padding: 6px; border-radius: 13px; background: var(--panel); border: 1px solid var(--panel-line-2); box-shadow: var(--panel-shadow); white-space: nowrap; }
+.mt-mp-tray { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: 10px; }
+.mt-mp-thumbs { flex: 0 1 auto; min-width: 0; display: flex; gap: 8px; padding: 6px 6px 0 0; overflow-x: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.mt-mp-thumb { position: relative; flex: none; width: 52px; height: 52px; border-radius: 10px; border: 1px solid var(--panel-line-2); background: var(--panel-2); color: var(--dim); display: grid; place-items: center; }
+.mt-mp-thumb img { width: 100%; height: 100%; border-radius: 9px; object-fit: cover; display: block; }
+.mt-mp-thumb[data-state=wait] img, .mt-mp-thumb[data-state=work] img { filter: brightness(.45); }
+.mt-mp-thumb[data-state=wait], .mt-mp-thumb[data-state=work] { border-style: dashed; border-color: var(--st-working); }
+.mt-mp-thumb[data-state=fail] { border: 2px solid var(--bad); }
+.mt-mp-thumb[data-state=fail] img { filter: brightness(.45); }
+.mt-mp-thumb button { position: absolute; display: grid; place-items: center; border: 0; padding: 0; color: var(--text); }
+.mt-mp-thumb .rm { top: -6px; right: -6px; width: 28px; height: 28px; background: none; }
+.mt-mp-thumb .rm svg.i { width: 18px; height: 18px; padding: 3px; box-sizing: border-box; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--panel-line-2); stroke-width: 2.6; }
+.mt-mp-thumb .again { inset: 0; background: none; color: #fff; }
+.mt-mp-tray-line { flex: 1 0 160px; min-width: 0; max-height: 52px; overflow-y: auto; overflow-wrap: anywhere; /* 사진이 많으면 그림 쪽이 스크롤한다. 줄 높이는 그림 높이를 넘지 않는다(lib/mobile.js TRAY_ROW) */ font-size: 0.7813rem; line-height: 1.35; color: var(--dim); }
+.mt-mp-tray-line[data-tone=bad] { color: var(--bad); }
+.mt-mp-input[data-tray=inline] .mt-mp-tray { flex: 0 1 auto; max-width: max(48px, calc(100% - 300px)); } /* 300px = 둥근 단추 넷과 사이, 입력칸 최소 84px */
+.mt-mp-input[data-tray=inline] textarea { min-width: 84px; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumbs { padding: 0; gap: 5px; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb { width: 42px; height: 42px; box-sizing: border-box; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb .rm { top: 0; right: 0; width: 24px; height: 24px; }
+.mt-mp-input[data-tray=inline] .mt-mp-tray-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 화면 읽기에는 남긴다. 실패·올리는 중은 테두리와 보내기 때 알림으로 보인다 */
+@media (max-width: 430px) { .mt-mp-input { gap: 5px; } }

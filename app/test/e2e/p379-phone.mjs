@@ -1,6 +1,6 @@
-// P379 창 시험: 휴대폰 입력칸 글자 바닥(16px, 글자 크기 최소에서도)과 스티어링을 받지 않는 세션(OmO)의 휴대폰 단추.
+// P379 창 시험: 휴대폰 입력칸 글자 바닥(16px, 글자 크기 최소에서도)과 OmO 세션의 휴대폰 스티어링 단추(P383부터 켤 수 있다. 받지 않는 세션의 흐린 단추는 p379-lib.test.mjs).
 // 따로 띄운 개발용 판(atrium-dev-p379, 48106)만 쓴다. 휴대폰 흉내 프록시 48206. 실제 대화는 쓰지 않는다.
-// 판: 셸 sh0, haiku c1(첫 요청 없음, 스티어링 받는 세션), omo o1(자체 오케스트레이션, 스티어링 없음).
+// 판: 셸 sh0, haiku c1(첫 요청 없음, 스티어링 받는 세션), omo o1(자체 오케스트레이션, 스티어링 받음).
 // 흉내: 393x852 홈 화면 앱(display-mode standalone, navigator.standalone, 문서 높이 793), 390x844.
 // 실행: node app/test/e2e/p379-phone.mjs <setup|shots|stop> [round]
 import fs from 'node:fs';
@@ -148,7 +148,7 @@ async function shots() {
         const pr = await pg.evaluate(PROBE);
         const minAfter = Math.min(...Object.values(pr.after));
         check('[' + tag + '] 입력칸 글자 모두 16px 이상(페이지 글자 ' + pr.rootPx + 'px)', pr.floorRules === 1 && minAfter >= 16, pr);
-        // 2) OmO 세션: 입력칸에 초점 → 확대 없음, 단추 흐림
+        // 2) OmO 세션: 입력칸에 초점 → 확대 없음, 스티어링 단추
         await open('o1');
         await shot('1-omo-session');
         const ta = '[data-role=mp-input] textarea';
@@ -166,7 +166,7 @@ async function shots() {
         const toastText = await pg.$eval('.mt-mp-toast, [data-role=toast], .mt-toast', (e) => e.textContent).catch(() => null);
         await shot('3-omo-steer-tap');
         const st2 = await pg.$eval('[data-action=mp-steer]', (e) => e.getAttribute('aria-pressed'));
-        check('[' + tag + '] OmO 스티어링 단추: 흐림(data-off orchestrates, aria-disabled, opacity 1), 눌러도 켜지지 않고 까닭', st.off === 'orchestrates' && st.ariaDisabled === 'true' && st.opacity === '1' && st2 === 'false' && /일이 끝난 뒤 들어갑니다/.test(toastText || ''), { st, st2, toastText, sendBtn });
+        check('[' + tag + '] OmO 스티어링 단추: 흐리지 않고 누르면 켜진다(P383부터 OmO도 스티어링을 받는다)', !st.off && !st.ariaDisabled && st.opacity === '1' && st.pressed === 'false' && st2 === 'true' && !toastText, { st, st2, toastText, sendBtn });
         // 보내기: 실패하지 않고 대기열(쉬는 세션이면 바로 들어감)
         if (sc === 'def' && name === 'sa852') {
           await pg.fill(ta, 'p379 phone queue check: reply with the single word OK.');

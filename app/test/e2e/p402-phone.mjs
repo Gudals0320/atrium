@@ -110,7 +110,7 @@ const FAKE_VOICE = () => {
   const V = window.__p402Voice = { gate: null, id: null, stops: [] };
   api.call = (m, p, o) => {
     if (m === 'voice.start') return new Promise((res) => { V.gate = () => { V.id = 'p402-' + Date.now(); res({ id: V.id }); }; });
-    if (m === 'voice.stop') { V.stops.push(p); return Promise.resolve({ ok: true }); }
+    if (m === 'voice.stop') { V.stops.push(p); setTimeout(() => api.emit('voice.end', { id: p.id, reason: 'done' }), 600); return Promise.resolve({ ok: true }); } // 판은 남은 글을 다 준 뒤 voice.end를 낸다(창은 그때까지 멈추는 중)
     return real(m, p, o);
   };
   api.sendBinary = () => {};
