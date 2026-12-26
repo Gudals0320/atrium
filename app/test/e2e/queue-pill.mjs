@@ -83,9 +83,10 @@ const stubEdit = (page) => page.evaluate(() => {
   window.__qp = [];
   const real = api.call.bind(api);
   api.call = (method, params = {}) => {
-    if (!/^delivery\.(hold|update|release)$/.test(method) || !/^dfake/.test(params.deliveryId || '')) return real(method, params);
+    if (!/^delivery\.(hold|update|release|now)$/.test(method) || !/^dfake/.test(params.deliveryId || '')) return real(method, params);
     window.__qp.push({ method, ...params });
     const d = getState().deliveries.get(params.deliveryId) || {};
+    if (method === 'delivery.now') return Promise.resolve({ deliveryId: params.deliveryId, steerWhy: null });
     const text = method === 'delivery.update' ? params.text : d.text;
     if (d.status === 'queued') setTimeout(() => api.emit('delivery', { deliveryId: params.deliveryId, sessionId: d.sessionId, editing: method === 'delivery.hold', reason: method === 'delivery.hold' ? 'editing' : 'working', text }), 0);
     return Promise.resolve({ text });
@@ -102,7 +103,7 @@ const look = (page) => page.evaluate(() => {
     pills: document.querySelectorAll('[data-role=queue-pill]').length,
     pill: pill && { text: pill.textContent, count: pill.dataset.count, sessions: pill.dataset.sessions, kind: pill.dataset.pill, warn: pill.dataset.warn === '1', warnColor: getComputedStyle(pill).color === warnColor, open: pill.getAttribute('aria-expanded'), box: box(pill), top: at(pill), inBar: !!pill.closest('.mt-bottom') },
     pop: pop && { box: box(pop), scroll: [pop.scrollHeight, pop.clientHeight], sideScroll: pop.scrollWidth > pop.clientWidth + 1, groups: pop.querySelectorAll('[data-role=delivery-group]').length, rows: pop.querySelectorAll('.mt-dq-item, .mt-dq-editrow').length, stuck: pop.querySelectorAll('[data-stuck]').length, failed: pop.querySelectorAll('.mt-delivery.ds-failed').length, textW: Math.min(...[...pop.querySelectorAll('.mt-dq-text')].map((e) => Math.round(e.getBoundingClientRect().width))) },
-    lines: [...document.querySelectorAll('.mt-deliveries > .mt-delivery')].map((e) => ({ id: e.dataset.delivery, status: e.dataset.status, h: Math.round(e.getBoundingClientRect().height), acts: [...e.querySelectorAll('button')].map((b) => b.dataset.action), box: box(e) })),
+    lines: [...document.querySelectorAll('.mt-deliveries > .mt-delivery')].map((e) => ({ id: e.dataset.delivery, status: e.dataset.status, h: Math.round(e.getBoundingClientRect().height), acts: [...e.querySelectorAll('button')].map((b) => b.dataset.action), actsIn: [...e.querySelectorAll('button')].every((b) => { const x = b.getBoundingClientRect(), y = e.getBoundingClientRect(); return x.width > 20 && x.left >= y.left && x.right <= y.right && at(b); }), textW: Math.round((e.querySelector('.mt-delivery-text') || e).getBoundingClientRect().width), box: box(e) })),
     draft: (document.querySelector('[data-role=delivery-edit-input]') || {}).value ?? null,
     chips: [...document.querySelectorAll('[data-role=chips] button')].map(box), row: box(document.querySelector('[data-role=chips]')),
     zoom: box(document.querySelector('[data-role=zoom]')), bar: box(document.querySelector('.mt-bottom .mt-cmd')), stage: box(document.querySelector('.mt-stage')),
@@ -134,7 +135,7 @@ async function round(app, page, lang, size) {
     else {
       check(`${L} ${n}개: 단추 하나에 글 수·세션 수, 경고색 아님`, g.pills === 1 && g.pill.text === label(n, Math.min(n, 3)) && !g.pill.warn && !g.pill.warnColor, g.pill);
       check(`${L} ${n}개: 목록은 저절로 펼쳐지지 않는다`, !g.pop && g.pill.open === 'false');
-      check(`${L} ${n}개: 사람이 보낸 글은 한 줄씩 둘까지, 수정·취소`, g.lines.length === Math.min(2, Math.ceil(n / 3)) && g.lines.every((l) => l.h <= 30 && l.acts.join() === 'delivery-edit,delivery-cancel'), g.lines);
+      check(`${L} ${n}개: 사람이 보낸 글은 한 줄씩 둘까지, 바로 보내기·수정·취소가 줄 안에 다 보인다`, g.lines.length === Math.min(2, Math.ceil(n / 3)) && g.lines.every((l) => l.h <= 30 && l.acts.join() === 'delivery-now,delivery-edit,delivery-cancel' && l.actsIn && l.textW >= 40), g.lines);
     }
     layout(g, `${L} ${n}개`);
     await shotTo(page, `${L}-${String(n).padStart(2, '0')}`);
@@ -199,6 +200,18 @@ async function round(app, page, lang, size) {
   await sleep(300);
   const gone = await page.evaluate(() => document.body.innerText);
   check(`${L} 목록에서 고치던 글이 보내지면 알린다`, gone.includes(lang === 'ko' ? '이미 보냈습니다' : 'Already sent') && !(await edits(page)).some((x) => /^release/.test(x)));
+
+  // 이름이 가장 긴(32자) 세션이어도 단추와 글이 남는다
+  await reset(1);
+  await page.evaluate(() => { const { api, getState } = window.__mt; const d = getState().deliveries.get('dfake0'); api.emit('delivery', { ...d, name: 'session-name-with-32-characters-' }); }); await sleep(200);
+  const ln = (await look(page)).lines[0];
+  check(`${L} 긴 이름: 단추가 줄 안에 다 보이고 글도 남는다`, ln && ln.acts.length === 3 && ln.actsIn && ln.textW >= 40 && ln.h <= 30, ln);
+  await shotTo(page, `${L}-longname`);
+
+  // 글이 하나뿐일 때도 사람 글 줄에서 바로 보낸다(목록을 펼치지 않고)
+  await reset(1); await stubEdit(page);
+  await page.click('.mt-deliveries [data-delivery="dfake0"] [data-action="delivery-now"]'); await sleep(200);
+  check(`${L} 글 하나: 줄의 바로 보내기가 그 글을 보낸다`, (await edits(page)).join() === 'now:dfake0' && !(await look(page)).pop, await edits(page));
 
   // 사람 글 줄에서 고치는 중
   await reset(1); await stubEdit(page);

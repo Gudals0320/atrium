@@ -99,6 +99,21 @@ function queueErr(t, e) {
   return t('deliveryQueue.failed', { error: errText(e) });
 }
 
+// 바로 보내기(스티어링). 펼친 목록과 사람이 보낸 글 줄이 같이 쓴다
+async function sendNow(t, d) {
+  try {
+    const r = await api.call('delivery.now', { deliveryId: d.deliveryId });
+    const why = (r && r.steerWhy) || d.steerWhy; // P289: 앞서 지금 턴에 못 넣은 까닭. 같은 까닭이면 다시 알리지 않는다(줄에는 늘 보인다)
+    if (why && why !== 'not_working' && steerNotice(d.deliveryId, why)) toast(t('steerWhy.toast', { why: steerWhyText(why) }));
+  } catch (e) { toast(queueErr(t, e), 'error'); }
+}
+function NowButton({ d, s }) {
+  const t = useT();
+  const steer = steerOf(s);
+  // 꺼진 단추는 마우스를 받지 않아 풍선 도움말이 뜨지 않는다 → 까닭은 감싼 칸에 단다
+  return <span className="mt-dq-nowwrap" title={t(`deliveryQueue.now_${steer.key}`)} data-steer={steer.key}><button type="button" className="mt-btn ghost small now" data-action="delivery-now" disabled={!steer.ok || !!d.editing} onClick={() => sendNow(t, d)} aria-label={`${t('deliveryQueue.now')}: ${t(`deliveryQueue.now_${steer.key}`)}`}>{t('deliveryQueue.now')}</button></span>;
+}
+
 const shortText = (s, n = 80) => [...String(s ?? '').replace(/\s+/g, ' ')].slice(0, n).join('');
 
 // P172: 한 받는 세션의 대기 글 묶음. 머리(@이름·상태·대기 수) 아래에 보낼 차례대로 한 줄씩.
@@ -108,7 +123,6 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
   const t = useT();
   const s = useStore((st) => st.sessions.get(g.sessionId));
   const name = (s && s.name) || g.name || '?';
-  const steer = steerOf(s);
   const queuedItems = g.items.filter((d) => d.status === 'queued');
   const many = queuedItems.length > 1;
   const listRef = useRef(null);
@@ -120,13 +134,6 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
     try { await api.call('delivery.reorder', { ids }); } catch (e) { toast(queueErr(t, e), 'error'); return; }
     // 옮긴 줄에 초점을 남긴다(키보드로 이어 옮길 수 있게)
     requestAnimationFrame(() => { const el = listRef.current && listRef.current.querySelector(`[data-delivery="${d.deliveryId}"]`); if (el) el.focus(); });
-  }
-  async function sendNow(d) {
-    try {
-      const r = await api.call('delivery.now', { deliveryId: d.deliveryId });
-      const why = (r && r.steerWhy) || d.steerWhy; // P289: 앞서 지금 턴에 못 넣은 까닭. 같은 까닭이면 다시 알리지 않는다(줄에는 늘 보인다)
-      if (why && why !== 'not_working' && steerNotice(d.deliveryId, why)) toast(t('steerWhy.toast', { why: steerWhyText(why) }));
-    } catch (e) { toast(queueErr(t, e), 'error'); }
   }
   const onRowKey = (e, d) => {
     if (e.target !== e.currentTarget || !e.altKey) return;
@@ -158,8 +165,7 @@ export function QueueGroup({ g, texts = {}, edit, onSaved, phone = false }) {
                 <span className="mt-dq-acts">
                   {many && <button type="button" className="mt-btn ghost small icon" data-action="delivery-up" disabled={qi === 0} onClick={() => move(d, -1)} aria-label={t('deliveryQueue.up')} title={t('deliveryQueue.up')}>↑</button>}
                   {many && <button type="button" className="mt-btn ghost small icon" data-action="delivery-down" disabled={qi === queuedItems.length - 1} onClick={() => move(d, 1)} aria-label={t('deliveryQueue.down')} title={t('deliveryQueue.down')}>↓</button>}
-                  {/* 꺼진 단추는 마우스를 받지 않아 풍선 도움말이 뜨지 않는다 → 까닭은 감싼 칸에 단다 */}
-                  <span className="mt-dq-nowwrap" title={t(`deliveryQueue.now_${steer.key}`)} data-steer={steer.key}><button type="button" className="mt-btn ghost small now" data-action="delivery-now" disabled={!steer.ok || !!d.editing} onClick={() => sendNow(d)} aria-label={`${t('deliveryQueue.now')}: ${t(`deliveryQueue.now_${steer.key}`)}`}>{t('deliveryQueue.now')}</button></span>
+                  <NowButton d={d} s={s} />
                   {edit && <button type="button" className="mt-btn ghost small" data-action="delivery-edit" disabled={!!d.editing} onClick={() => edit.startEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
                   <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>
                 </span>
@@ -177,12 +183,14 @@ export function useTick(ms) { const [n, set] = useState(Date.now()); useEffect((
 // 전달 하나를 한 줄로(사람이 보낸 글, 목록 안의 방금 실패한 글)
 export function DeliveryLine({ d, texts = {}, onEdit }) {
   const t = useT();
+  const s = useStore((st) => st.sessions.get(d.sessionId));
   const queued = d.status === 'queued';
   return (
     <div className={`mt-delivery ds-${d.status}`} data-delivery={d.deliveryId} data-status={d.status}>
       <b>@{d.name || '?'}</b>
       <span className="mt-delivery-st">{deliveryText(d)}</span>
       <span className="mt-delivery-text">{shortText(textOf(d, texts), 60)}</span>
+      {queued && <NowButton d={d} s={s} />}
       {queued && onEdit && <button type="button" className="mt-btn ghost small" data-action="delivery-edit" disabled={!!d.editing} onClick={() => onEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
       {queued && <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}
       {!FINAL.has(d.status) && <span className="mt-spin" />}

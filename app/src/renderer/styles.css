@@ -2097,6 +2097,10 @@ html[data-work-light="off"] .mt-sm .blink, html[data-work-light="off"] .mt-sm .b
 /* 좁은 판에서도 수정·취소 단추가 잘리지 않게 글이 먼저 줄어든다 */
 .mt-deliveries { max-width: 100%; }
 .mt-deliveries > .mt-delivery:not(.mt-delivery-edit) { min-width: 0; max-width: min(640px, 100%); }
+/* 좁은 판이나 이름이 긴 세션에서도 단추(바로 보내기·수정·취소)는 그대로, 글은 조금이라도 남는다. 상태와 이름이 먼저 줄어든다 */
+.mt-deliveries > .mt-delivery > b { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
+.mt-deliveries > .mt-delivery > .mt-delivery-text { min-width: 56px; }
+.mt-deliveries > .mt-delivery > button, .mt-deliveries > .mt-delivery > .mt-dq-nowwrap { flex: none; }
 /* 창 높이의 1/3까지. 스크롤은 이 상자 하나만 한다. 폭은 .mt-bottom-above가 아니라 판에서 정한다(세션 맵에서는 그 칸이 명령줄만큼 좁다) */
 .mt-qpop { flex: none; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: min(640px, 90vw, calc(var(--mt-stage-w, 100vw) - 148px)); max-height: max(120px, min(33vh, calc(100vh - 300px - var(--mt-cmd-grow, 0px)))); overflow-y: auto; padding: 6px; border-radius: 16px; background: var(--panel); border: 1px solid var(--panel-line); box-shadow: var(--panel-shadow); container-type: inline-size; }
 .mt-qpop > * { flex: none; }
