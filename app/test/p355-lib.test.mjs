@@ -16,8 +16,8 @@ import ko from '../src/renderer/locales/ko.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = (f) => fs.readFileSync(path.join(ROOT, 'src', 'renderer', f), 'utf8');
 
-test('키 줄: 사용자가 말한 키가 모두 있고(Esc Enter ⌫ Tab ⇧Tab Ctrl+C ← ↑ ↓ → 1 2 3 4 y n Space /), 모두 session.keys 허용 키', () => {
-  for (const k of ['esc', 'enter', 'backspace', 'tab', 'shift+tab', 'ctrl+c', 'left', 'up', 'down', 'right', '1', '2', '3', '4', 'y', 'n', 'space', 'slash']) assert.ok(MOBILE_KEYS.includes(k), k);
+test('키 줄: 사용자가 말한 키가 모두 있고(Esc Enter ⌫ Tab ⇧Tab Ctrl+C Ctrl+O ← ↑ ↓ → 1 2 3 4 y n Space /), 모두 session.keys 허용 키', () => {
+  for (const k of ['esc', 'enter', 'backspace', 'tab', 'shift+tab', 'ctrl+c', 'ctrl+o', 'left', 'up', 'down', 'right', '1', '2', '3', '4', 'y', 'n', 'space', 'slash']) assert.ok(MOBILE_KEYS.includes(k), k);
   assert.equal(new Set(MOBILE_KEYS).size, MOBILE_KEYS.length, '겹치지 않는다');
   for (const k of MOBILE_KEYS) assert.ok(KEY_NAMES.includes(k), k);
   assert.ok(keysToBytes(MOBILE_KEYS), '모든 키에 패널 바이트가 있다');

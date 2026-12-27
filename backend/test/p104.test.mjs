@@ -14,7 +14,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p104-'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('허용 목록: 방향키, enter, esc, tab, space, 숫자만 받는다', () => {
-  assert.deepEqual([...KEY_NAMES], ['up', 'down', 'left', 'right', 'enter', 'esc', 'tab', 'space', 'backspace', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'y', 'n', 'shift+tab', 'ctrl+c', 'slash']); // P355: ⇧Tab, Ctrl+C, /
+  assert.deepEqual([...KEY_NAMES], ['up', 'down', 'left', 'right', 'enter', 'esc', 'tab', 'space', 'backspace', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'y', 'n', 'shift+tab', 'ctrl+c', 'ctrl+o', 'slash']); // P355: ⇧Tab, Ctrl+C, /. Ctrl+O(펼치기)
   assert.deepEqual(checkKeys(['down', 'down', 'enter']), ['down', 'down', 'enter']);
   assert.deepEqual(checkKeys(['left', 'right', 'up', 'esc', 'tab', 'space']), ['left', 'right', 'up', 'esc', 'tab', 'space']);
   assert.deepEqual(checkKeys([1, '2', 9]), ['1', '2', '9'], '숫자는 수로 와도 받는다');

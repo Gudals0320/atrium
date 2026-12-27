@@ -39,7 +39,7 @@ import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이�
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -461,7 +461,8 @@ export class Backend {
       // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지 이름 | null). SDK·다른 종류는 보지 않는다
       // P445: Claude Code "!" 셸 명령의 기록 확인(세션 기록의 <bash-input> 줄, since 뒤에 쓰인 것만). SDK·다른 종류는 false
       bashSeen: (sid, text, since) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || (s.kind || 'claude') !== 'claude') return false; return bashInputSeen(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), bangBody(text), since); },
-      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; return claudeDialog(await this.adapter.readScreen(s.paneId, { source: 'visible' })); },
+      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' }); if (claudeDetailView(scr)) return (await this.closeDetailView(s)) ? null : 'detail_view'; return claudeDialog(scr); },
+      leaveView: async (sid) => { const s = this.sessions.get(sid); if (s && !isSdk(s) && s.paneId && (s.kind || 'claude') === 'claude') await this.closeDetailView(s); },
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
     this.queue.beforeDeliver = (d) => (this.docs ? this.docs.beforeDeliver(d) : undefined); // P257: 문서 점검 경고 한 줄
@@ -2720,6 +2721,17 @@ export class Backend {
 
   // P104: 휴대폰 키 줄의 키를 그 세션 패널에 그대로 보낸다(pane.send_keys). 허용 목록의 키만, 세션마다 차례로 보내고 이벤트 'keys'로 남긴다.
   // 판이 답을 고르지 않으므로 상태(waiting 등)를 보지 않는다. 셸의 방향키처럼 언제나 보낸다
+  // 글을 넣기 전에 Claude Code의 자세히 보기(Ctrl+O)를 닫는다. 그 화면에 넣은 글은 사라진다. 누르기 직전에 다시 읽고 한 번만 누른다(닫힌 화면에 누르면 도로 열린다). 반환: 닫혀 있는가
+  async closeDetailView(s) {
+    const open = async () => claudeDetailView(await this.adapter.readScreen(s.paneId, { source: 'visible' }));
+    return this.keyChain(s.sessionId, async () => {
+      if (!(await open())) return true;
+      await this.adapter.paneKeys(s.paneId, ['ctrl+o']);
+      for (let i = 0; i < 10; i++) { await sleep(150); if (!(await open())) { this.log(`detail view closed ${s.name} (before delivery)`); return true; } }
+      return false;
+    });
+  }
+
   async sendKeysTo(p, c) {
     const s = this.resolve(p.session ?? p.target);
     const keys = checkKeys(p.keys);

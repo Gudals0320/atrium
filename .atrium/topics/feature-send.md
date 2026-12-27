@@ -15,7 +15,7 @@
 - 셸에는 보내지 않는다. 여럿에게 보낼 때 셸이 하나라도 있으면 전체를 거부한다(`not_agent`).
 - 바깥 입구 글은 사람 글로 세지 않는다(`backend/src/mission.mjs`).
 - 사람이 치는 중에는 넣지 않고, 쓰다 만 글은 비켰다가 제출 뒤 되돌린다.
-- Claude Code에 고르기·설정 창이 떠 있으면 닫힐 때까지 기다린다. 잰 표지가 있는 창만 알아보고 모르는 화면에는 그대로 보낸다(`claudeDialog`, P442).
+- Claude Code에 고르기·설정 창이 떠 있으면 닫힐 때까지 기다린다. 잰 표지가 있는 창만 알아보고 모르는 화면에는 그대로 보낸다(`claudeDialog`, P442). 자세히 보기(Ctrl+O)에 넣은 글은 조용히 사라지므로, 보통 보내기든 바로 넣기든 먼저 그 화면을 닫고 넣는다(`claudeDetailView`, `closeDetailView`) [`backend/test/detail-view.test.mjs`]. 다른 하네스의 펼친 화면은 재지 않았다.
 - 턴이 끝났으면 뒤 셸·하위 에이전트가 돌아 판이 working으로 보여도 넣는다(`bgOnlyOf`). 턴 끝 신호가 없는 종류는 working이면 기다린다.
 - 턴 안에서 시작한 압축은 기다리지 않는다. 그 PostCompact는 다음 턴이 열려야 와서, 기다리면 풀리지 않는다(`compactBlocks`).
 - Windows의 Codex는 큰 붙여 넣기가 끝나기 전에 온 Enter를 줄바꿈으로 받는다. 다 들어간 것을 화면에서 본 뒤 Enter를 친다(`codexPasteState`).

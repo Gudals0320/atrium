@@ -7,12 +7,13 @@ import { phoneHandlers, PhoneFeed } from '../src/phone.mjs';
 import { teleInfo, TELE_KINDS, errorSummary, formatErrors, layLabel, layOf } from '../src/phone-errors.mjs';
 import { MOBILE_KEYS } from '../../app/src/renderer/lib/mobile.js';
 
-test('휴대폰 키 줄의 키는 모두 session.keys 허용 키이고 패널 바이트가 있다(ctrl 조합은 Ctrl+C 하나)', () => {
+test('휴대폰 키 줄의 키는 모두 session.keys 허용 키이고 패널 바이트가 있다(ctrl 조합은 Ctrl+C와 Ctrl+O)', () => {
   for (const k of MOBILE_KEYS) assert.ok(KEY_NAMES.includes(k), k);
   assert.deepEqual(checkKeys(MOBILE_KEYS), MOBILE_KEYS);
   const b = keysToBytes(MOBILE_KEYS);
   assert.ok(b, '모르는 키가 없다(hc terminal.keys로 돌지 않는다)');
   assert.equal(keyBytes('ctrl+c'), '\x03');
+  assert.equal(keyBytes('ctrl+o'), '\x0f');
   assert.equal(keyBytes('shift+tab'), '\x1b[Z');
   assert.equal(keyBytes('slash'), '/');
   assert.equal(keyBytes('backspace'), '\x7f');

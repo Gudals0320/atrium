@@ -3155,7 +3155,7 @@ export default {
     // P355: 세션 화면의 보기(답 | 터미널), 바로 치기, 키 줄
     typeDirect: '바로 치기', typeDirectOff: '키보드 닫기', typeDirectTitle: '화면 키보드로 터미널에 바로 칩니다',
     termLoading: '터미널을 여는 중…', termFailed: '터미널을 열지 못했습니다: {error}', askHide: '접기', keysMore: '키 더 보기', keysLess: '키 접기',
-    key_4: '4번 키', key_ctrl_c: 'Ctrl+C (중단)', key_tab: 'Tab', key_shift_tab: 'Shift+Tab (모드 전환)', key_left: '왼쪽 화살표', key_right: '오른쪽 화살표', key_backspace: '백스페이스', key_slash: '슬래시(/)', key_space: '스페이스',
+    key_4: '4번 키', key_ctrl_c: 'Ctrl+C (중단)', key_ctrl_o: 'Ctrl+O (줄인 내용 펼치기)', key_tab: 'Tab', key_shift_tab: 'Shift+Tab (모드 전환)', key_left: '왼쪽 화살표', key_right: '오른쪽 화살표', key_backspace: '백스페이스', key_slash: '슬래시(/)', key_space: '스페이스',
   },
   // P354: 시선 태그(판 가운데 세션을 명령줄 받는 이로)
   gaze: {

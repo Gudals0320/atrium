@@ -205,8 +205,9 @@ export class DeliveryQueue extends EventEmitter {
   //   손쓰기로 세지 않고 다시 본다(submitLooks번까지). 입력 칸에 보낸 글이 남았으면 submitEnterMs 뒤에 Enter, 다시 보내기는 submitRetryMs 뒤에만
   // P128: drafts = { aside(sid, d) → { state: 'clear'|'moved'|'keep', held?, why? }, back(sid, held, d) → { result, why? } }(draft-aside.mjs draftMover).
   //   보내기 직전에 입력 칸에 쓰다 만 글이 있으면 비키고(moved), 지시가 끝나면(확인·확인 못 함·실패·취소) 되돌린다. 비우지 못하면(keep, P139) 'draft'로 기다리며 draftLookMs마다 다시 본다
-  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null, dialogOpen = null, bashSeen = null }) {
+  constructor({ store, cfg, view, send, inspect = null, pressEnter = null, drafts = null, recordSeen = null, pullHeld = null, recordOnly = null, dialogOpen = null, bashSeen = null, leaveView = null }) {
     super();
+    this.leaveView = leaveView; // (sessionId) → 바로 넣기 전에 Claude Code의 자세히 보기(Ctrl+O)를 닫는다. 보통 보내기는 dialogOpen이 닫는다
     // P445: (sessionId, 글, 이 시각 뒤) → Claude Code 세션 기록에 그 "!" 명령의 <bash-input> 줄이 이 시각 뒤에 쓰였나(transcript.mjs bashInputSeen). 없으면 null(화면으로만 본다)
     this.bashSeen = bashSeen;
     // P442: (sessionId) → Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지가 있을 때만 참. screen.mjs claudeDialog). 떠 있으면 보통 보내기를 'dialog_open'으로 기다린다.
@@ -681,6 +682,7 @@ export class DeliveryQueue extends EventEmitter {
     if (v.lastUserInputAt && now - v.lastUserInputAt < this.cfg.inputQuietMs) { this._steerBlocked(d, 'user_typing'); if (d.reason !== 'user_typing') this._set(d, 'queued', 'user_typing'); return; } // 규칙 4
     d.checking = true; d.checkedAt = now;
     try {
+      if (this.leaveView) await this.leaveView(d.sessionId).catch(() => {});
       const look = await this.inspect(d.sessionId, d.text).catch(() => null);
       if (d.status !== 'queued' || d.editing || !this.items.has(d.deliveryId) || this._head(d.sessionId) !== d) return; // P158: 그새 붙잡혔다
       const box = look ? look.box : 'unknown';

@@ -89,7 +89,7 @@ function AskCompact({ s, a, t, press }) {
 }
 
 // ---------- 키 줄 ----------
-// 8칸 격자: 늘 [펼침 Esc ⏎ ↑ ↓ 1 2 3], 펼치면 [Ctrl C, Tab, ⇧Tab, ←, →, 4, ⌫⌫]과 [y, n, /, Space×3, A−, A+]
+// 8칸 격자: 늘 [펼침 Esc ⏎ ↑ ↓ 1 2 3], 펼치면 [Ctrl C, Tab, ⇧Tab, ←, →, 4, ⌫⌫]과 [y, n, /, Ctrl O, Space×2, A−, A+]
 export function KeyBar({ need, open, setOpen, onKey, bump }) {
   const t = useT();
   const cell = (k) => {

@@ -3151,7 +3151,7 @@ export default {
     // P355: session screen views (answer | terminal), direct typing, key bar
     typeDirect: 'Type', typeDirectOff: 'Hide keyboard', typeDirectTitle: 'Type straight into the terminal with the on-screen keyboard',
     termLoading: 'Opening the terminal…', termFailed: "Couldn't open the terminal: {error}", askHide: 'Hide', keysMore: 'More keys', keysLess: 'Fewer keys',
-    key_4: 'Key 4', key_ctrl_c: 'Ctrl+C (interrupt)', key_tab: 'Tab', key_shift_tab: 'Shift+Tab (switch mode)', key_left: 'Left arrow', key_right: 'Right arrow', key_backspace: 'Backspace', key_slash: 'Slash (/)', key_space: 'Space',
+    key_4: 'Key 4', key_ctrl_c: 'Ctrl+C (interrupt)', key_ctrl_o: 'Ctrl+O (expand shortened output)', key_tab: 'Tab', key_shift_tab: 'Shift+Tab (switch mode)', key_left: 'Left arrow', key_right: 'Right arrow', key_backspace: 'Backspace', key_slash: 'Slash (/)', key_space: 'Space',
   },
   // P354: gaze tag (the session in the middle of the board receives the command line)
   gaze: {

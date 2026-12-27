@@ -13,10 +13,10 @@ export { heldByParent };
 // P355: 키 줄. 늘 보이는 한 줄(KEY_MAIN, 앞에 펼침 단추)과 펼치면 보이는 두 줄(KEY_MORE). 모두 session.keys 이름으로 보낸다
 // (판이 패널 바이트로 바꾼다. 터미널을 붙이지 않은 답 보기에서도 된다). 숫자는 응답 필요일 때 노랗게
 export const KEY_MAIN = ['esc', 'enter', 'up', 'down', '1', '2', '3'];
-export const KEY_MORE = ['ctrl+c', 'tab', 'shift+tab', 'left', 'right', '4', 'backspace', 'y', 'n', 'slash', 'space'];
+export const KEY_MORE = ['ctrl+c', 'tab', 'shift+tab', 'left', 'right', '4', 'backspace', 'y', 'n', 'slash', 'ctrl+o', 'space'];
 export const MOBILE_KEYS = [...KEY_MAIN, ...KEY_MORE];
-export const KEY_GLYPH = { esc: 'Esc', enter: '⏎', up: '↑', down: '↓', left: '←', right: '→', 'ctrl+c': 'Ctrl C', tab: 'Tab', 'shift+tab': '⇧Tab', backspace: '⌫', slash: '/', space: 'Space' };
-export const KEY_WIDE = { backspace: 2, space: 3 }; // 여러 칸을 쓰는 키
+export const KEY_GLYPH = { esc: 'Esc', enter: '⏎', up: '↑', down: '↓', left: '←', right: '→', 'ctrl+c': 'Ctrl C', 'ctrl+o': 'Ctrl O', tab: 'Tab', 'shift+tab': '⇧Tab', backspace: '⌫', slash: '/', space: 'Space' };
+export const KEY_WIDE = { backspace: 2, space: 2 }; // 여러 칸을 쓰는 키
 export const keyId = (k) => String(k).replace(/\+/g, '_'); // 사전 열쇠(mobile.key_ctrl_c)
 export const isNumKey = (k) => /^[0-9]$/.test(k);
 export const KEYS_OPEN_KEY = 'mt.mobileKeysOpen'; // 키 줄을 펼쳐 둘까(이 기기)

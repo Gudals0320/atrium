@@ -298,6 +298,13 @@ export function claudeDialog(text) {
   for (const [name, re] of DIALOG_FOOT) if (foot.some((l) => re.test(l))) return name;
   return lines.some((l) => SETTINGS_TABS.test(l)) ? 'settings_tabs' : null;
 }
+// Claude Code가 자세히 보기(Ctrl+O)로 바뀌어 있는가. 순수 함수. 입력 칸이 없고 맨 아래가 가로줄과 "Showing detailed transcript · ctrl+o to toggle …"다(2.1.358 실측, 일하는 중이면 앞에 "working · ", 좁으면 뒤가 잘린다).
+//   이때 넣은 글은 조용히 사라진다(실측: 보냄으로 남고 들어가지 않았다). 대화 속 같은 글과 섞이지 않게 맨 아래 줄만 본다
+export function claudeDetailView(text) {
+  const lines = String(text || '').split('\n').filter((l) => l.trim());
+  const at = lines.findLastIndex((l) => /^\s*─{10,}/.test(l));
+  return at >= 0 && at >= lines.length - 3 && lines.slice(at + 1).some((l) => /(^|·)\s*Showing detailed tr/.test(l));
+}
 // P106: Codex 입력 칸 읽기. 화면 아래쪽의 마지막 "› " 줄이 입력 칸이고, 꺾인 글은 그 아래 들여 쓴 줄로 이어지며 빈 줄에서 끝난다(그 아래는 모델·폴더 줄).
 // 빈 입력 칸은 흐린 안내 글(예: "Ask Codex to do anything")을 보인다. 글자로는 구별되지 않아 알려진 안내 글은 빈 칸으로 본다(Codex에는 다시 보내지 않으므로 틀려도 손대지 않을 뿐이다)
 const CODEX_HINTS = [/^Ask Codex to do anything$/i, /^Find and fix a bug in @filename$/i, /^Explain this codebase$/i, /^Summarize recent commits$/i, /^Implement \{feature\}$/i, /^Write tests for @filename$/i, /^Improve documentation in @filename$/i, /^Run \/review on my current changes$/i, /^Use \/skills to list available skills$/i];
