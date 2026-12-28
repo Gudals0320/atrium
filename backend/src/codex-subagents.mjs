@@ -72,8 +72,8 @@ export function codexSubTail(text, fromOrdinal = 0) {
   return { state, answered: !!answered, lastAt };
 }
 
-// 판 세션의 Codex 스레드 → 진행 | null. o: { threadId, home, turnStartedAt, now, cache(Map), fsx }
-export function codexSubagentProgress({ threadId, home, turnStartedAt = 0, now = Date.now(), cache = new Map(), fsx = fs, quietMs = SUB_QUIET_MS, staleMs = SUB_STALE_MS } = {}) {
+// 판 세션의 Codex 스레드 → 진행 | null. o: { threadId, home, turnStartedAt, aliveFrom, now, cache(Map), fsx }
+export function codexSubagentProgress({ threadId, home, turnStartedAt = 0, aliveFrom = 0, now = Date.now(), cache = new Map(), fsx = fs, quietMs = SUB_QUIET_MS, staleMs = SUB_STALE_MS } = {}) {
   if (!threadId || !home) return null;
   const me = String(threadId).toLowerCase();
   const born = uuidTime(me);
@@ -107,6 +107,7 @@ export function codexSubagentProgress({ threadId, home, turnStartedAt = 0, now =
         const t = codexSubTail(readSlice(fsx, file, Math.max(0, st.size - TAIL_BYTES), Math.min(TAIL_BYTES, st.size)), c.fromOrdinal);
         if (t.state) { c.state = t.state; c.endedAt = t.lastAt || mt; }
         else if (t.answered && now - mt > quietMs) { c.state = 'done'; c.endedAt = t.lastAt || mt; }
+        else if (mt < aliveFrom) { c.state = t.answered ? 'done' : 'cancelled'; c.endedAt = t.lastAt || mt; } // 프로세스와 함께 끝났다(claude-subagents.mjs)
       }
       all.push(c);
     }

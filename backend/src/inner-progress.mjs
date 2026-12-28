@@ -1,11 +1,12 @@
 // P300: 자체 오케스트레이션 세션의 안 진행(읽기 전용). 안에서 도는 갈래(DAG 갈래·하위 에이전트)를 판 카드에 칩으로 보인다.
 // 안의 에이전트를 판 세션으로 비추지 않는다(만들지도, 고르지도, 메시지도 보내지 않는다). 하네스별 진행 읽개를 꽂는 자리는
 // 바쁨 읽개(inner-work.mjs registerInnerReader)와 같은 busy 칸 { reader: '<이름>' }이다(P298: 'hermes').
-// - 읽기: 세션이 일하는 중이거나 바쁨 신호가 켜졌거나 보이는 진행이 아직 끝나지 않았을 때만 POLL_MS 간격으로 읽는다(쉬는 세션은 읽지 않는다)
+// - 읽기: 세션이 일하는 중이거나 바쁨 신호가 켜졌거나 백그라운드 서브에이전트가 돈다고 알려졌거나(hook의 background_tasks) 보이는 진행이 아직 끝나지 않았을 때만 POLL_MS 간격으로 읽는다(쉬는 세션은 읽지 않는다)
 // - 보내기: 보일 값(stepProgress)이 바뀔 때만 세션 요약을 다시 보낸다
 // - 끝: 도는 것을 본 진행이 끝나면 "끝"으로 남기고, 세션이 한 번 쉰 뒤 다음 턴이 시작되면 지운다. 도는 것을 보지 못한 끝난 진행(판을 다시 띄움 등)은 보이지 않는다
 // 진행 꼴: { kind, key, label, done, total, running, failed, finished, items: [{ name, state, startedAt, endedAt }], updatedAt }
 import { deriveState } from './state.mjs';
+import { isSdk } from './sdk-session.mjs';
 
 export const PROGRESS_POLL_MS = 3000;
 export const PROGRESS_READERS = new Map();
@@ -68,9 +69,11 @@ export class ProgressWatcher {
   stop() { clearInterval(this.timer); this.timer = null; }
   busy(s) { const sl = this.b.sleeper; return !!(sl && sl.innerBusy && sl.innerBusy(s)); }
   wants(s) {
-    if (!s || !s.paneId || (s.rt && s.rt.sleep) || (s.kind || 'claude') === 'shell') return false;
+    if (!s || !(s.paneId || isSdk(s)) || (s.rt && s.rt.sleep) || (s.kind || 'claude') === 'shell') return false;
     return progressReadable(progressReadersOf(s)); // P322: 오케스트레이션 세션은 busy 칸, 보통 세션은 종류별 읽개
   }
+  // 마지막 Stop·SubagentStop hook이 알린 백그라운드 서브에이전트. 턴이 끝나기 직전에 띄웠거나 판을 다시 띄운 뒤에도 놓치지 않는다
+  bgAgents(s) { const bg = s.rt && !s.rt.exit && s.rt.bg; return !!(bg && Array.isArray(bg.tasks) && bg.tasks.some((x) => x && /agent/i.test(x.type || ''))); }
   // 한 번 돌기. now: 시험용
   poll(now = Date.now()) {
     if (this._busy) return;
@@ -83,7 +86,7 @@ export class ProgressWatcher {
         const prev = this.st.get(s.sessionId) || null;
         const working = deriveState(s.rt).state === 'working';
         const open = !!(prev && prev.shown && !prev.shown.finished);
-        const read = working || open || this.busy(s) ? readProgress(progressReadersOf(s), { session: s, now }) : undefined;
+        const read = working || open || this.busy(s) || this.bgAgents(s) ? readProgress(progressReadersOf(s), { session: s, now }) : undefined;
         if (read === undefined && !(prev && prev.shown)) continue; // 쉬고 보일 것도 없다: 읽지 않는다
         const next = stepProgress(prev, read, { working });
         this.st.set(s.sessionId, next);

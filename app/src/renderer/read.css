@@ -90,7 +90,7 @@
 /* 도는 서브에이전트: 상태 칸 위. 목록은 세 줄, 펼치면 모두를 잘리지 않은 글로 카드 높이의 40%까지(그 안에서 스크롤) */
 .rv-subs { border-top: 1px solid var(--con-line); background: var(--panel); font-size: .9em; line-height: 1.45; color: var(--text-2); padding: 6px 0 7px; cursor: default; }
 .rv-subs .hd { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px var(--pad); border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
-.rv-subs .hd > svg { color: var(--dim); } .rv-subs .hd > b { font-weight: 650; color: var(--text); } .rv-subs .hd .n { min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .rv-subs .hd em { font-style: normal; color: var(--bad); }
+.rv-subs .hd > svg { color: var(--dim); } .rv-subs .hd > b { font-weight: 650; color: var(--text); } .rv-subs .hd .n { min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .rv-subs .hd em, .rv-subs .cut { flex: none; margin-left: -3px; font-style: normal; } .rv-subs .hd em { color: var(--bad); }
 .rv-subs .up { flex: none; margin-left: auto; color: var(--dim); } .rv-subs .up svg { width: 1.2em; height: 1.2em; transform: rotate(-90deg); } .rv-subs.open .up svg { transform: rotate(90deg); }.rv-subs .ls { padding: 2px var(--pad) 0; } .rv-subs.open .ls { max-height: 40cqh; overflow-y: auto; overscroll-behavior: contain; }
 .rv-subs .ro { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 1px 0; white-space: nowrap; } .rv-subs .ro > svg { width: 14px; height: 14px; color: var(--ok); }
 .rv-subs .ro > b { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); } .rv-subs .w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); } .rv-subs .t { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
@@ -99,6 +99,7 @@
 .rv-subs.open .ro { align-items: baseline; white-space: normal; overflow-wrap: anywhere; } .rv-subs.open .ro > svg, .rv-subs.open .ro > .rv-dot { align-self: flex-start; margin-top: .2em; }
 .rv-subs .mo { padding-left: 22px; color: var(--dim); }
 .rv.phone .rv-subs .hd { min-height: 34px; } .rv.phone .rv-subs { padding: 2px 0 3px; } .rv.phone .rv-subs:not(.open) .ls { display: none; } .rv.phone .rv-subs .ro { padding: 4px 0; }
+@container rv (max-width: 21em) { .rv-subs .hd > svg, .rv-subs .cut { display: none; } } /* 폭 320: 실패 수가 잘리지 않게 */
 @container rv (max-height: 20em) { .rv-subs { padding: 3px 0; } .rv-subs:not(.open) .ls { display: none; } }
 /* 휴대폰: 늘 한 줄. 누르면 나머지가 위로 펼쳐진다. 폭은 글자 크기에 견준다(em) */
 .rv-foot { flex: none; position: relative; min-width: 0; }

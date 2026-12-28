@@ -391,7 +391,11 @@ export class ReadView {
     return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, more: st > 0 || !e.complete };
   }
 
-  subs(s) { try { return subsView(this.b.progress ? this.b.progress.view(s) : null, s.rt && s.rt.turn); } catch (e) { if (this.b.log) this.b.log('read view subs error', e && e.message); return null; } }
+  subs(s) {
+    const talk = (s.rt && s.rt.transcriptPath) || (s._readPick && s._readPick.id) || ''; // 대화가 바뀌면 앞 묶음을 잇지 않는다
+    if (!s._subMem || s._subMem.talk !== talk) s._subMem = { talk, items: [] };
+    try { return subsView(this.b.progress ? this.b.progress.view(s) : null, s.rt && s.rt.turn, { mem: s._subMem, ended: !!(s.rt && s.rt.exit) }); } catch (e) { if (this.b.log) this.b.log('read view subs error', e && e.message); return null; }
+  }
   // 보낸 글이 받는 쪽에 들어갔는지(바뀌므로 읽을 때마다)
   outOf(e) {
     const o = {};

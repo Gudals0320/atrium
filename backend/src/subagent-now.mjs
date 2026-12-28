@@ -68,13 +68,27 @@ export function nowOf(c, fsx = fs) {
 
 // 진행 → 읽기 화면에 실을 줄 | null. 도는 갈래가 있으면 늘, 다 끝났으면 그 갈래가 든 턴이 답을 낼 때까지만
 // (카드 머리의 칩은 끝난 뒤에도 다음 턴까지 남는다: inner-progress.mjs stepProgress)
-export function subsView(p, turn, { fsx = fs } = {}) {
-  if (!p || p.kind !== 'subagents' || !Array.isArray(p.items) || !p.items.length) return null;
-  const live = p.items.filter((x) => x.state === 'running');
-  const open = turn && turn.startedAt && !turn.endedAt;
-  if (!live.length && !(open && p.items.some((x) => (x.endedAt || 0) >= turn.startedAt - TURN_SLACK_MS))) return null;
-  const rest = p.items.filter((x) => x.state !== 'running').sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0)).slice(0, Math.max(0, ITEMS_MAX - live.length));
-  const items = [...live, ...rest].map((x) => { const now = x.state === 'running' ? nowOf(branchOf.get(x), fsx) : null; return { name: x.name, state: x.state, startedAt: x.startedAt, endedAt: x.endedAt, ...(now ? { now } : {}) }; });
-  const n = (st) => p.items.filter((x) => x.state === st).length;
-  return { total: p.items.length, running: live.length, failed: n('failed'), cancelled: n('cancelled'), items };
+// mem: 세션마다 둔 { items }. 백그라운드 갈래가 끝나 새 턴이 열리면 진행의 묶음이 그 갈래로 줄거나 없어진다. 앞서 보이던 묶음을 이어 두어 줄이 답보다 먼저 사라지지 않게 한다
+export const GRACE_MS = 5000; // 턴이 끝난 뒤 마지막 갈래가 끝나면 그 알림이 새 턴을 연다. 그 사이에 사라졌다 다시 나오지 않게 둔다
+const keyOf = (x) => `${x.startedAt}|${x.name}`;
+function groupOf(p, mem, turn) {
+  const items = p ? p.items : [], keys = new Set(items.map(keyOf));
+  // 앞서 보인 갈래의 지금 상태는 읽어 둔 갈래(branchOf)에서. 돌고 있는지는 이번 진행만 믿는다
+  const old = ((mem && mem.items) || []).map((x) => { const c = branchOf.get(x); if (!c || (c.state === x.state && c.endedAt === x.endedAt)) return x; const y = { ...x, state: c.state, endedAt: c.endedAt }; branchOf.set(y, c); return y; });
+  const same = old.some((x) => keys.has(keyOf(x))) || (!items.length && old.some((x) => (x.endedAt || 0) >= ((turn && turn.startedAt) || Infinity) - TURN_SLACK_MS));
+  return same ? [...old.filter((x) => !keys.has(keyOf(x)) && x.state !== 'running'), ...items] : items;
+}
+export function subsView(p, turn, { fsx = fs, mem = null, now = Date.now(), ended = false } = {}) {
+  const none = () => { if (mem) mem.items = []; return null; };
+  if (ended || (p && (p.kind !== 'subagents' || !Array.isArray(p.items)))) return none(); // 끝난 세션
+  const all = groupOf(p, mem, turn);
+  if (!all.length) return none();
+  const live = all.filter((x) => x.state === 'running'), last = Math.max(...all.map((x) => x.endedAt || 0));
+  const open = turn && turn.startedAt && !turn.endedAt && last >= turn.startedAt - TURN_SLACK_MS;
+  if (!live.length && !open && !(now - last < GRACE_MS && turn && turn.endedAt && last > turn.endedAt)) return none();
+  if (mem) mem.items = all;
+  const rest = all.filter((x) => x.state !== 'running').sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0)).slice(0, Math.max(0, ITEMS_MAX - live.length));
+  const items = [...live, ...rest].map((x) => { const doing = x.state === 'running' ? nowOf(branchOf.get(x), fsx) : null; return { name: x.name, state: x.state, startedAt: x.startedAt, endedAt: x.endedAt, ...(doing ? { now: doing } : {}) }; });
+  const n = (st) => all.filter((x) => x.state === st).length;
+  return { total: all.length, running: live.length, failed: n('failed'), cancelled: n('cancelled'), items };
 }

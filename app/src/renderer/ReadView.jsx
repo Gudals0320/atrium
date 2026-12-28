@@ -59,7 +59,7 @@ function useRead(s) {
   const now = s.sdkFace && s.sdkFace.now; // SDK 세션은 지금 하는 일이 바뀔 때도
   const key = `${s.state}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
   useEffect(() => { const h = setTimeout(pull, 250); return () => clearTimeout(h); }, [key, pull]);
-  const busy = s.state === 'working' || !!(v.subs && v.subs.running); // 턴이 끝난 뒤에도 백그라운드 서브에이전트가 돌면 이어 묻는다
+  const busy = s.state === 'working' || !!v.subs; // 턴이 끝난 뒤에도 서브에이전트 줄이 있으면 사라질 때까지 이어 묻는다
   // 일하는 동안은 이어 묻는다. 턴이 끝난 뒤 한 번 더(상태 줄은 턴 끝 조금 뒤에 바뀐다), 보낸 글이 아직 들어가지 않았으면 들어갈 때까지
   const out = !busy && !!v.out && Object.values(v.out).some((x) => x === 'queued' || x === 'sending');
   useEffect(() => { if (!busy && !out) return undefined; const h = setInterval(() => { if (!document.hidden) pull(); }, busy ? POLL_MS : OUT_MS); return () => clearInterval(h); }, [busy, out, pull]);
@@ -292,7 +292,7 @@ function SubStrip({ v }) {
   return (
     <div className={`rv-subs nodrag${open ? ' open' : ''}`} data-role="read-subs" data-open={open ? '1' : '0'} data-running={v.running} data-total={v.total} onMouseDown={stop}>
       <button type="button" className="hd" data-action="read-subs" aria-expanded={open} onClick={(e) => { stop(e); setOpen((o) => !o); }}>
-        <Ic k="agent" /><b>{t('read.sub.title')}</b><span className="n">{x.head.join(' · ')}{x.bad ? <> · <em>{x.bad}</em></> : null}{x.cut ? ` · ${x.cut}` : null}</span><span className="up"><Ic k="chev" /></span>
+        <Ic k="agent" /><b>{t('read.sub.title')}</b><span className="n">{x.head.join(' · ')}</span>{x.bad ? <em>· {x.bad}</em> : null}{x.cut ? <span className="cut">· {x.cut}</span> : null}<span className="up"><Ic k="chev" /></span>
       </button>
       <div className="ls" data-role="read-subs-list">
         {x.rows.map((r) => <div key={r.key} className={`ro ${r.state}`} data-role="read-sub" data-state={r.state} title={r.text ? `${r.name}\n${r.text}` : r.name}>

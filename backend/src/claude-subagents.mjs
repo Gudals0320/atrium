@@ -49,8 +49,9 @@ export function tailOf(text) {
   return { ended, hookStop, cut, failed, lastAt };
 }
 
-// 갈래 목록 → 진행 | null. o: { transcript, turnStartedAt, now, stops(Set agent id), cache(Map), fsx }
-export function claudeSubagentProgress({ transcript, turnStartedAt = 0, now = Date.now(), stops = null, cache = new Map(), fsx = fs, quietMs = SUB_QUIET_MS, staleMs = SUB_STALE_MS } = {}) {
+// aliveFrom: 지금 도는 하네스 프로세스가 뜬 시각(끝난 세션은 Infinity). 그 앞에 멈춘 갈래는 프로세스와 함께 끝났다: 취소
+// 갈래 목록 → 진행 | null. o: { transcript, turnStartedAt, aliveFrom, now, stops(Set agent id), cache(Map), fsx }
+export function claudeSubagentProgress({ transcript, turnStartedAt = 0, aliveFrom = 0, now = Date.now(), stops = null, cache = new Map(), fsx = fs, quietMs = SUB_QUIET_MS, staleMs = SUB_STALE_MS } = {}) {
   if (!transcript) return null;
   const dir = subagentDir(transcript);
   let names; try { names = fsx.readdirSync(dir).filter((f) => /^agent-.+\.jsonl$/.test(f)); } catch { return null; }
@@ -80,6 +81,7 @@ export function claudeSubagentProgress({ transcript, turnStartedAt = 0, now = Da
         if (t.cut) { c.state = 'cancelled'; c.endedAt = t.lastAt || mt; }
         else if (t.ended || t.hookStop) { c.state = t.failed ? 'failed' : 'done'; c.endedAt = t.lastAt || mt; }
       }
+      if (c.state === 'running' && mt < aliveFrom) { const t = tail(); c.state = t.ended || t.hookStop ? 'done' : 'cancelled'; c.endedAt = t.lastAt || mt; }
     }
     all.push(c);
   }

@@ -402,14 +402,17 @@ export class Backend {
     registerProgressReader('hermes', ({ session, now }) => { const id = session ? this.harnessSessionIdOf(session) : null; return id ? hermesProgressOf({ id, home: this.hermesHome(), omhHome: omhHomeOf(), now }) : null; });
     // P322: Claude Code 세션의 이번 턴 서브에이전트(대화 기록 옆 subagents/, 읽기 전용). 보통 세션(오케스트레이션 아님)에도 종류로 꽂는다
     this.subCache = new Map();
-    registerProgressReader('claude-subagents', ({ session: s, now }) => s ? claudeSubagentProgress({ transcript: s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, now, stops: new Set(s.rt.subStops || []), cache: this.subCache }) : null);
+    // 지금 도는 하네스 프로세스가 뜬 시각. 그 앞에 멈춘 갈래는 돌고 있지 않다
+    const aliveFrom = (s) => (s.rt.exit ? Infinity : isSdk(s) ? (this.sdk && this.sdk.alive(s.sessionId) ? this.sdk.view(s).startedAt || 0 : Infinity) : s.rt.launchedAt || 0);
+    registerProgressReader('claude-subagents', ({ session: s, now }) => s ? claudeSubagentProgress({ transcript: s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, stops: new Set(s.rt.subStops || []), cache: this.subCache }) : null);
     registerKindProgress('claude', 'claude-subagents');
     // P326: Codex 세션도 같은 칩(하위 스레드 rollout의 session_meta parent_thread_id = 판 세션의 Codex 스레드 ID). 스레드 ID 찾기는 15초 동안 기억한다
     registerProgressReader('codex-subagents', ({ session: s, now }) => {
       if (!s) return null;
       const t = Date.now();
       if (!s._subTid || t - s._subTid.at > 15000) s._subTid = { at: t, id: this.harnessSessionIdOf(s) };
-      return s._subTid.id ? codexSubagentProgress({ threadId: s._subTid.id, home: this.cfg.codexConvoHome || codexHomeOf(), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, now, cache: this.subCache }) : null;
+      const id = (s._readPick && s._readPick.id) || s._subTid.id; // /new 뒤에는 읽기 화면이 따라간 새 대화(read-view.mjs currentOf)
+      return id ? codexSubagentProgress({ threadId: id, home: this.cfg.codexConvoHome || codexHomeOf(), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, cache: this.subCache }) : null;
     });
     registerKindProgress('codex', 'codex-subagents');
     // P8: 하위 세션 명령. 플러그인에 일 맡기기 스킬과 atrium 명령을 더하고, 이미 띄운 세션의 설정 파일에 env와 승인 규칙을 더한다

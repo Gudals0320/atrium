@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { lastStep, nowOf, subsView, ITEMS_MAX, TAIL_BYTES } from '../src/subagent-now.mjs';
+import { lastStep, nowOf, subsView, ITEMS_MAX, TAIL_BYTES, GRACE_MS } from '../src/subagent-now.mjs';
 import { claudeSubagentProgress, tailOf, SUB_QUIET_MS } from '../src/claude-subagents.mjs';
-import { progressSig, stepProgress } from '../src/inner-progress.mjs';
+import { progressSig, stepProgress, ProgressWatcher, registerProgressReader, registerKindProgress } from '../src/inner-progress.mjs';
+import { newRuntime, applyTermStatus } from '../src/state.mjs';
 import { ReadView } from '../src/read-view.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -104,4 +105,46 @@ test('session.read의 답에 subs가 실린다(진행이 없으면 null)', async
   assert.equal(r.ok, true, r.why); assert.equal(r.subs.items[0].now.input.pattern, 'login');
   const next = await rv.read({ session: 's1', rec: r.rec, afterSeq: r.lastSeq }); assert.equal(next.subs.running, 1);
   b.progress = null; assert.equal((await rv.read({ session: 's1' })).subs, null);
+});
+
+// ---------- 판 감시(ProgressWatcher)와 함께: 여러 번 도는 동안 줄이 보이는가 ----------
+// 시각은 모두 지어낸 now로 옮긴다. t0: 첫 턴 시작
+function board(t, { sdk = false } = {}) {
+  const x = convo(), t0 = Date.now() - 600000, cache = new Map();
+  const s = { sessionId: 's', name: 's', kind: 'claude', paneId: sdk ? null : 'p1', ...(sdk ? { billing: 'sdk' } : {}), rt: newRuntime({ kind: 'claude', hooked: true }) };
+  s.rt.launchedAt = t0 - 60000; let alive = s.rt.launchedAt;
+  const off = [registerProgressReader('t-subs', ({ session, now }) => claudeSubagentProgress({ transcript: x.transcript, turnStartedAt: session.rt.turn.startedAt, aliveFrom: session.rt.exit ? Infinity : alive, now, cache })), registerKindProgress('claude', 't-subs')]; t.after(() => off.forEach((f) => f()));
+  const mk = () => new ProgressWatcher({ sessions: new Map([['s', s]]), log: () => {}, broadcastSession: () => {} }, { pollMs: 0 });
+  const o = { s, t0, w: mk(), mem: { items: [] }, turn: (at, end = null) => { s.rt.turn = { startedAt: t0 + at, endedAt: end == null ? null : t0 + end }; applyTermStatus(s.rt, end == null ? 'working' : 'idle'); },
+    start: (id, at) => x.add(id, [{ ...user('일', t0 + at), timestamp: iso(t0 + at) }, use('Read', { file_path: 'a.js' }, t0 + at)], { mtime: t0 + at }),
+    end: (id, at) => { const f = path.join(x.sub, `agent-${id}.jsonl`); fs.writeFileSync(path.join(x.sub, `agent-${id}.meta.json`), JSON.stringify({ description: id, finished: true })); fs.utimesSync(f, new Date(t0 + at), new Date(t0 + at)); },
+    relaunch: (at) => { alive = t0 + at; }, restart: () => { o.w = mk(); o.mem = { items: [] }; cache.clear(); }, bg: (at) => { s.rt.bg = { tasks: [{ id: 'x', type: 'subagent', label: 'x' }], at: t0 + at }; },
+    see: (at, poll = true) => { if (poll) o.w.poll(t0 + at); const v = subsView(o.w.view(s), s.rt.turn, { mem: o.mem, now: t0 + at, ended: !!s.rt.exit }); return v ? `${v.running}/${v.total}` : null; } };
+  return o;
+}
+test('먼저 끝난 갈래와 나중에 끝난 백그라운드 갈래: 끝 알림 턴이 답을 낼 때까지 줄이 이어진다', (t) => {
+  const b = board(t); b.turn(0); b.start('A', 1000); b.start('B', 9000); assert.equal(b.see(10000), '2/2');
+  b.end('A', 15000); assert.equal(b.see(16000), '1/2'); b.turn(0, 20000); assert.equal(b.see(21000), '1/2', '턴이 끝나도 B가 돈다');
+  b.end('B', 60000); assert.equal(b.see(61000), '0/2', '끝 알림 턴이 열리기 전에 깜빡이지 않는다');
+  b.turn(61500); for (const at of [63000, 66000, 69000]) assert.equal(b.see(at), '0/2', '답을 쓰는 동안'); 
+  b.turn(61500, 70000); assert.equal(b.see(72000), null, '답을 냈다'); b.turn(80000); assert.equal(b.see(83000), null, '다음 턴에 다시 나오지 않는다');
+});
+test('끝 알림 턴이 열리지 않으면 잠깐 뒤 사라진다', (t) => {
+  const b = board(t); b.turn(0); b.start('A', 1000); b.see(3000); b.turn(0, 5000); b.see(6000); b.end('A', 30000);
+  assert.equal(b.see(31000), '0/1'); assert.equal(b.see(30000 + GRACE_MS + 1), null);
+});
+test('일하다 끝난 세션에는 줄이 없고, 다시 띄우면 멈춘 갈래는 취소로 본다', (t) => {
+  const b = board(t); b.turn(0); b.start('A', 1000); assert.equal(b.see(3000), '1/1');
+  b.s.rt.exit = { kind: 'other', at: b.t0 + 5000 }; assert.equal(b.see(6000), null); assert.equal(b.see(3600000), null);
+  assert.equal(b.w.view(b.s)?.running ?? 0, 0, '칩도 도는 것으로 남지 않는다');
+  b.s.rt.exit = null; b.relaunch(20000); b.turn(30000); assert.equal(b.see(33000), null);
+});
+test('턴이 끝나기 직전에 띄웠거나 판을 다시 띄운 뒤에도 백그라운드 갈래가 보인다', (t) => {
+  const b = board(t); b.turn(0); b.see(2000); b.start('A', 2500); b.turn(0, 4000); assert.equal(b.see(5000), null, 'hook이 알리지 않으면 읽지 않는다');
+  b.bg(4000); assert.equal(b.see(6000), '1/1'); b.restart(); assert.equal(b.see(9000), '1/1');
+});
+test('SDK 세션(패널 없음)도 읽는다', (t) => { const b = board(t, { sdk: true }); b.turn(0); b.start('A', 1000); assert.equal(b.see(3000), '1/1'); });
+test('새 묶음이 시작되면 앞 묶음을 끌고 오지 않는다', (t) => {
+  const b = board(t); b.turn(0); b.start('A', 1000); b.see(3000); b.end('A', 5000); assert.equal(b.see(6000), '0/1'); b.turn(0, 8000);
+  b.turn(100000); b.start('C', 101000); assert.equal(b.see(103000), '1/1');
 });

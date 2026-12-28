@@ -182,6 +182,6 @@ export function subStrip(v, t, { now = Date.now(), open = false, max = SUB_ROWS 
   const list = [...live, ...rest], shown = open ? list : list.slice(0, max);
   const head = [v.running ? t('read.sub.running', { n: v.running }) : null, t('read.sub.done', { done: v.total - v.running, total: v.total })].filter(Boolean);
   const bad = v.failed ? t('read.sub.failed', { n: v.failed }) : null, cut = v.cancelled ? t('read.sub.cancelled', { n: v.cancelled }) : null; // 취소는 사람이 한 일이라 붉게 보이지 않는다
-  const rows = shown.map((x) => { const run = x.state === 'running', end = run ? now : x.endedAt; return { key: `${x.startedAt}|${x.name}`, name: x.name, state: x.state, text: run ? subNow(x.now, t) : t(`read.sub.state.${x.state}`), ms: x.startedAt && end ? Math.max(0, end - x.startedAt) : null }; });
+  const rows = shown.map((x, i) => { const run = x.state === 'running', end = run ? now : x.endedAt; return { key: `${x.startedAt}|${x.name}|${shown.slice(0, i).filter((y) => y.startedAt === x.startedAt && y.name === x.name).length}`, name: x.name, state: x.state, text: run ? subNow(x.now, t) : t(`read.sub.state.${x.state}`), ms: x.startedAt && end ? Math.max(0, end - x.startedAt) : null }; });
   return { head, bad, cut, rows, more: v.total - rows.length, all: v.total };
 }
