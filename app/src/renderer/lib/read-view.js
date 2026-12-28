@@ -14,8 +14,10 @@ export const rowPlace = (x) => (x.k === 'ask' ? 'foot' : x.k === 'work' || x.k =
 // 멈추기 단추(session.stopTurn). 일하는 동안만 보인다. 종류는 판의 STOP_KINDS(backend/src/stop-turn.mjs)와 같다: 일하는 동안 Esc 한 번이 턴을 멈추는 것. SDK 세션은 제 단추가 있다
 export const STOP_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi'];
 export const STOP_SLOW_MS = 5000; // 이만큼 지나도 그대로면 말한다
-export const canStop = (s) => canRead(s) && s.state === 'working' && STOP_KINDS.includes(s.kind || 'claude');
-const turnKey = (s) => (s.turn && s.turn.startedAt) || 0;
+// 턴은 끝났고 뒤 일만 돌면(판 상태는 working) 없다. read: session.read의 turn. 휴대폰 줄에는 턴 끝이 없어 같은 턴일 때 그것을 본다
+const turnKey = (s) => (s.turn && s.turn.startedAt) || s.turnAt || 0;
+const turnOver = (s, read) => { const x = s.turn || (read && read.startedAt === s.turnAt ? read : null); return !!(x && x.endedAt && x.endedAt >= (x.startedAt || 0)); };
+export const canStop = (s, read = null) => canRead(s) && s.state === 'working' && STOP_KINDS.includes(s.kind || 'claude') && !turnOver(s, read);
 export const stopPress = (s, now = Date.now()) => ({ at: now, turn: turnKey(s), no: null });
 // 누른 것과 세션 → 단추 모양 { k: ready | busy | slow | no, why }. 누른 뒤 새 턴이 시작됐으면 누르지 않은 것과 같다
 export function stopView(press, s, now = Date.now()) {

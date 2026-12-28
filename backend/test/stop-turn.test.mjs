@@ -13,7 +13,8 @@ function board({ kind = 'claude', status = 'working', screen = BOX, ...more } = 
   const s = { sessionId: 's1', name: 's1', kind, paneId: 'p1', rt, ...more }, sent = [], b = {
     s, sent, screen, reads: 0, resolve: () => s, requireTerminal() {},
     adapter: { readScreen: async () => { b.reads++; if (b.onRead) b.onRead(); return b.screen; } },
-    sendKeysTo: async (p, c) => { if (b.fail) throw new Error('pane'); sent.push([p.keys.join('+'), c]); },
+    sendKeysTo: async (p, c, { guard }) => { if (!(await guard())) return { sent: false }; if (b.fail) throw new Error('pane'); sent.push([p.keys.join('+'), c]); return { sent: true }; },
+    deliveryView: () => ({ bgOnly: !!b.bg }),
   };
   let now = 1000; const st = new StopTurn(b, { now: () => now });
   return { b, s, sent, stop: () => st.stop({ session: 's1' }, 'me'), tick: (n) => { now += n; } };
@@ -32,6 +33,10 @@ test('질문이 떠 있으면 보내지 않는다: 판이 아는 질문, 막힌 
   let x = board(); x.s.rt.pendingAsk = { kind: 'permission', tool: 'Bash' }; assert.equal((await x.stop()).reason, 'asking');
   x = board({ status: 'blocked' }); assert.equal((await x.stop()).reason, 'asking');
   x = board(); x.s.answering = true; assert.equal((await x.stop()).reason, 'asking');
+});
+test('기록에서 읽은 질문(OmO)이 열려 있으면 보내지 않고, 턴은 끝나고 뒤 일만 돌면 그렇다고 답한다', async () => {
+  let x = board({ kind: 'omo' }); x.s.rt.recordAsk = { kind: 'question' }; assert.equal((await x.stop()).reason, 'asking');
+  x = board(); x.b.bg = true; assert.equal((await x.stop()).reason, 'background'); assert.equal(x.sent.length + x.b.reads, 0);
 });
 test('판이 아직 모르는 질문도 화면에서 막는다. 화면을 못 읽어도 보내지 않는다. 막힌 뒤에는 바로 다시 누를 수 있다', async () => {
   const x = board({ screen: ASK });
@@ -56,6 +61,8 @@ test('종류 목록은 창과 같고, 종류마다 입력 칸을 읽을 줄 안�
   assert.deepEqual(STOP_KINDS, APP_KINDS);
   assert.ok(boxShown('claude', BOX)); assert.ok(!boxShown('claude', ASK)); assert.ok(!boxShown('dsh', BOX));
   assert.ok(boxShown('codex', '• Working (3s • esc to interrupt)\n\n› Ask Codex to do anything\n\n  gpt-6')); assert.ok(!boxShown('codex', '  1. Yes\n  2. No'));
+  assert.ok(!boxShown('codex', '  Allow Codex to run this?\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n\n  Press enter to confirm or esc to cancel')); assert.ok(!boxShown('codex', '› 1. Trust and continue\n  2. Quit')); // 고르는 줄도 "› "다
+  assert.ok(!boxShown('pi', `${RULE}\n\n${RULE}\n enter to select · esc to cancel`));
   assert.ok(boxShown('pi', `${RULE}\n\n${RULE}\n ~/x`)); assert.ok(boxShown('omo', `── • Running eval (10s • esc to interrupt) ${'─'.repeat(30)}\n❯\n${RULE}\n ~/x`));
   assert.ok(boxShown('agy', `${RULE}\n>\n${RULE}\n esc to cancel`)); assert.ok(!boxShown('agy', `Run this command?\n> Yes, allow tool call\n${RULE}\n>\n${RULE}`));
   assert.equal(whyNot(board().s), null);

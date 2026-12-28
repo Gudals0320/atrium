@@ -2737,12 +2737,13 @@ export class Backend {
     });
   }
 
-  async sendKeysTo(p, c) {
+  // guard(판 안에서만): 이 세션의 키 차례가 왔을 때 부른다. 거짓이면 아무 키도 보내지 않는다(stop-turn.mjs)
+  async sendKeysTo(p, c, { guard = null } = {}) {
     const s = this.resolve(p.session ?? p.target);
     const keys = checkKeys(p.keys);
     this.requireTerminal();
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
-    await this.keyChain(s.sessionId, () => this.adapter.paneKeys(s.paneId, keys));
+    if (!(await this.keyChain(s.sessionId, async () => { if (guard && !(await guard())) return false; await this.adapter.paneKeys(s.paneId, keys); return true; }))) return { sent: false, keys };
     if (c && this.relay) this.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기의 키 줄이면 그 기기가 크기를 가져간다
     s.lastUserInputAt = Date.now();
     if (s.kind === 'omo' && keys.some((k) => /^esc(ape)?$/i.test(k))) this.omoEscLater(s); // P427: 키 줄의 Esc

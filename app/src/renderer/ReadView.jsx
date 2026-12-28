@@ -18,7 +18,7 @@ import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, stopView, stopPress, STOP_SLOW_MS } from './lib/read-view.js';
 import './read.css';
 
-const STOP_WHY = ['asking', 'screen', 'unsupported']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
+const STOP_WHY = ['asking', 'screen', 'unsupported', 'background']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
 const PATHS = {
   read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
@@ -282,11 +282,11 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
 }
 
 // 멈추기: 대화 칸 오른쪽 아래에 떠 있어 위로 올려 보는 동안에도 보인다. 누르면 "멈추는 중", 그대로면 까닭을 옆에 적는다(lib/read-view.js stopView)
-function StopButton({ s }) {
+function StopButton({ s, turn }) {
   const t = useT();
   const [press, setPress] = useState(null);
   const [, tick] = useState(0);
-  const on = canStop(s), x = stopView(press, s);
+  const on = canStop(s, turn), x = stopView(press, s);
   useEffect(() => { if (x.k !== 'busy') return undefined; const h = setTimeout(() => tick((n) => n + 1), STOP_SLOW_MS + 50); return () => clearTimeout(h); }, [x.k, press]);
   useEffect(() => { if (!on) setPress(null); }, [on]);
   if (!on) return null;
@@ -348,10 +348,10 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
-    <div className={`rv ${className}${float ? ' floats' : ''}${canStop(s) ? ' stops' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
+    <div className={`rv ${className}${float ? ' floats' : ''}${canStop(s, read.v.turn) ? ' stops' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
       <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
       <div className="rv-foot" data-role="read-foot">
-        <div className="rv-float"><StopButton s={s} />{float}</div>
+        <div className="rv-float"><StopButton s={s} turn={read.v.turn} />{float}</div>
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
         <SubStrip v={read.v.subs} />
         <StatusBar s={s} v={read.v} phone={className === 'phone'} />

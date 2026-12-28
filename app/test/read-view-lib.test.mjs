@@ -136,7 +136,8 @@ test('아래 상태 칸: 상태 줄 글에서 값을 고르고, 없으면 아는
   assert.deepEqual([c.model, c.effort, c.cost], ['gpt-6-luna', 'low', null]);
   assert.deepEqual(c.meters, [{ k: 'ctx', pct: 60, level: 'warn', text: '60k/100k' }, { k: '5h', pct: 12, level: 'ok', text: null }, { k: '1W', pct: 88, level: 'high', text: null }]);
   assert.deepEqual(statusOf(S({ kind: 'omo' }), { ctx: { used: 1200, size: null, pct: null }, cost: 0.0342 }, null, null).meters.map((x) => [x.k, x.pct]), [['ctx', null]]);
-  assert.equal(statusOf(S({ kind: 'omo' }), { cost: 0.0342 }, null, null).cost, '$0.034'); assert.deepEqual([undefined, null, 'api', 'sdk'].map((billing) => statusOf(S({ billing }), { cost: 1 }, null, null).billed), [false, false, true, true]); // 구독 세션의 금액은 API 요금으로 환산한 값이다 assert.deepEqual(statusOf(S({ kind: 'omo' }), null, null, null).meters, []);
+  assert.equal(statusOf(S({ kind: 'omo' }), { cost: 0.0342 }, null, null).cost, '$0.034'); assert.deepEqual([undefined, null, 'api', 'sdk'].map((billing) => statusOf(S({ billing }), { cost: 1 }, null, null).billed), [false, false, true, true]);
+  assert.deepEqual(statusOf(S({ kind: 'omo' }), null, null, null).meters, []);
   // 사람의 상태 줄이 먼저이고, 모르는 칸은 글 그대로 남는다
   const l = statusOf(S({ model: 'claude-haiku-5-5' }), { ctx: { used: 1, size: 2, pct: 50 }, cost: 9 }, 'Haiku 5.5 (medium) | Context 46.4k/1M \x1b[32m12%\x1b[0m | Usage 5h 3% 1W \x1b[32m28%\x1b[0m | Cost ~$0.013 | 내 메모', null);
   assert.deepEqual([l.model, l.effort, l.cost, l.extra], ['Haiku 5.5', 'medium', '~$0.013', ['내 메모']]);
@@ -190,6 +191,8 @@ test('멈추기 단추: 일하는 동안만, Esc 한 번이 턴을 멈추는 종
   const w = { state: 'working', kind: 'claude', turn: { startedAt: 5 } };
   assert.ok(canStop(w)); assert.ok(canStop({ ...w, kind: 'codex' })); assert.ok(!canStop({ ...w, kind: 'dsh' })); assert.ok(!canStop({ ...w, billing: 'sdk' }));
   for (const state of ['ready', 'waiting', 'trust_wait', 'sleeping', 'starting', 'exited', 'error']) assert.ok(!canStop({ ...w, state }), state);
+  // 턴은 끝났고 뒤 일만 돈다. 휴대폰 줄(turnAt)은 같은 턴일 때만 읽은 턴을 믿는다
+  assert.ok(!canStop({ ...w, turn: { startedAt: 5, endedAt: 9 } })); const p = { state: 'working', turnAt: 5 }; assert.ok(!canStop(p, { startedAt: 5, endedAt: 9 })); assert.ok(canStop(p, { startedAt: 1, endedAt: 3 })); assert.ok(canStop(p));
 });
 test('멈추기 단추: 누르면 멈추는 중, 오래 그대로면 말하고, 보내지 못한 까닭을 보이고, 새 턴이면 처음으로', () => {
   const s = { turn: { startedAt: 5 } }, p = stopPress(s, 1000);
@@ -197,4 +200,5 @@ test('멈추기 단추: 누르면 멈추는 중, 오래 그대로면 말하고, 
   assert.deepEqual(stopView(p, s, 1000 + STOP_SLOW_MS - 1), { k: 'busy' }); assert.deepEqual(stopView(p, s, 1000 + STOP_SLOW_MS), { k: 'slow' });
   assert.deepEqual(stopView({ ...p, no: 'asking' }, s, 1001), { k: 'no', why: 'asking' });
   assert.deepEqual(stopView(p, { turn: { startedAt: 9 } }, 1001), { k: 'ready' });
+  assert.deepEqual(stopView(stopPress({ turnAt: 5 }, 1000), { turnAt: 9 }, 1001), { k: 'ready' }, '휴대폰 줄');
 });
