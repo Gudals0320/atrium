@@ -166,7 +166,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       {dockBranch && <span className={`mt-dock-branch${dbKind === 'wt' ? ' wt' : ''}`} data-role="dock-branch" data-branch={dbName} title={t(dbKind === 'wt' ? 'dockWorkers.branchWt' : 'dockWorkers.branchMain', { branch: dbName })}>⎇ {dbName}</span>}
       <MachineChip s={s} t={t} />
       <OrchTag s={s} />
-      {!(strip && s.subs) && <ProgressChip s={s} />}
+      {!(strip && (sessionProgress(s) || {}).kind === 'subagents') && <ProgressChip s={s} />}
       <DecisionMark sessionId={s.sessionId} />
       <ManagerChip sessionId={s.sessionId} />
       {/* 표시들은 좁으면 먼저 잘린다(이름이 먼저 보이게) */}
