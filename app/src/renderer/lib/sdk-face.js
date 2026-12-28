@@ -45,7 +45,7 @@ export function buildItems(messages, { max = 40 } = {}) {
       if (c && m.sent) { // 남에게 보낸 글: 그 호출이 든 묶음 바로 뒤에. 보내기만 한 명령은 도구 줄에 또 세지 않는다
         const g = c.group; let at = items.indexOf(g) + 1;
         if (m.only) { g.calls = g.calls.filter((x) => x !== c.call); if (!g.calls.length) items.splice(--at, 1); }
-        items.splice(at, 0, ...m.sent.map((x, i) => ({ type: 'sent', seq: m.seq, i, id: m.toolUseId, to: x.to, text: x.text })));
+        items.splice(at, 0, ...m.sent.map((x, i) => ({ type: 'sent', seq: m.seq, i, id: m.toolUseId, did: x.id || null, to: x.to, text: x.text })));
         if (group === g) group = null;
       }
       continue;

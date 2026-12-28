@@ -47,6 +47,7 @@ export const ITEMS = [
   { id: 'language', page: 'general', name: 'settings.language', hint: 'settings.languageHint' },
   { id: 'uiScale', page: 'general', name: 'scale.uiName', hint: 'scale.uiHint' },
   { id: 'termScale', page: 'general', name: 'scale.termName', hint: 'scale.termHint' },
+  { id: 'cardFace', page: 'general', name: 'read.setName', hint: 'read.setHint' },
   { id: 'workLight', page: 'general', name: 'workLight.name', hint: 'workLight.hint', note: 'workLight.note' },
   { id: 'gazeTag', page: 'general', name: 'gaze.name', hint: 'gaze.hint', note: 'gaze.note' }, // P354
   { id: 'tray', page: 'general', name: 'settings.trayName', hint: 'settings.tray', note: 'settings.trayNote' },

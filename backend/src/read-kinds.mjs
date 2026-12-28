@@ -28,7 +28,15 @@ const CANON = new Map(Object.entries(NAMES).flatMap(([k, l]) => l.map((n) => [n,
 export const canonTool = (name) => CANON.get(String(name || '')) || String(name || 'tool');
 const pick = (i, keys) => { for (const k of keys) if (typeof i[k] === 'string' && i[k].trim()) return i[k]; return ''; };
 const PATCH_FILE = /^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm;
-export const patchFiles = (text) => [...new Set([...String(text || '').matchAll(PATCH_FILE)].map((m) => m[1].trim()))];
+// Codex의 exec는 자바스크립트 안에서 도구를 부른다(tools.exec_command({cmd:"…"}), tools.apply_patch("…")): 따옴표 안의 글을 풀어 본다
+const unquote = (q) => { const s = q.slice(1, -1); try { return JSON.parse('"' + s.replace(/\\([`'$])/g, '$1').replace(/(^|[^\\])"/g, '$1\\"').replace(/\n/g, '\\n').replace(/\r/g, '') + '"'); } catch { return s; } };
+const CMD = /\bcmd\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/g;
+export const scriptCommands = (js) => [...String(js || '').matchAll(CMD)].map((m) => unquote(m[1]));
+export const patchFiles = (text) => {
+  const s = String(text || ''), of = (x) => [...new Set([...x.matchAll(PATCH_FILE)].map((m) => m[1].trim()))];
+  const l = of(s);
+  return l.length || !s.includes('*** ') ? l : of(s.replace(/\\r?\\?n/g, '\n').replace(/\\\\/g, '\\'));
+};
 const STEP = (v) => (/complete|done|finish/i.test(v) ? 'completed' : /progress|active|running|current/i.test(v) ? 'in_progress' : 'pending');
 
 // 다른 하네스의 호출 { tool, input } → { tool, input }(Claude Code의 도구 이름과 칸 이름). 요점 칸만 남긴다
@@ -41,7 +49,8 @@ export function normTool(name, raw) {
   if (patched.length) { tool = 'Edit'; input.file_path = patched[0]; if (patched.length > 1) input.files = patched.slice(0, 50); return { tool, input }; }
   if (tool === 'Read' || tool === 'Write' || tool === 'Edit') input.file_path = clip(pick(i, ['file_path', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'filePath']), 300);
   else if (tool === 'Bash') {
-    input.command = clip(pick(i, ['command', 'CommandLine', 'code', 'script']) || text, 300);
+    const cmds = name === 'exec' ? scriptCommands(text) : [];
+    input.command = clip(cmds.length ? cmds.join('\n') : pick(i, ['command', 'CommandLine', 'code', 'script']) || text, 300);
     const d = pick(i, ['description', 'toolSummary', 'summary']); if (d) input.description = clip(d, 300);
   } else if (tool === 'Grep') input.pattern = clip(pick(i, ['pattern', 'Query', 'query', 'path', 'Path', 'DirectoryPath']), 300);
   else if (tool === 'WebSearch') input.query = clip(pick(i, ['query']) || (Array.isArray(i.queries) ? i.queries.filter((x) => typeof x === 'string').join(', ') : ''), 300);

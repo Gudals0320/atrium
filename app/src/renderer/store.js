@@ -29,6 +29,7 @@ const state = {
   deliveries: new Map(), // deliveryId → delivery(+name, text)
   focusId: null, // N과 칩으로 마지막에 간 세션
   focusTick: 0, // 바뀌면 그 세션의 터미널에 초점을 준다
+  termOnce: new Set(), // 읽기 화면에서 "터미널에서 답하기"로 잠깐 터미널로 연 카드들(질문이 사라지면 뺀다)
   readers: [], // 대화 기록으로 그리는 카드(읽기 화면·SDK 얼굴) 가운데 가까이 보이는 것. 터미널을 붙이지 않는다
   attached: [], // 제어기를 붙인 세션(가까이 얼굴이면서 보이는 노드, 상한까지)
   closeIds: [], // P24: 화면에 가까이 얼굴로 보이는 노드 모두(잠든 노드와 상한 밖 포함). 백엔드가 그 리포를 "보는 중"으로 본다
@@ -220,6 +221,13 @@ export function setFocus(id, { terminal = false } = {}) { state.focusId = id; if
 export function setCloseIds(list) {
   if (list.length === state.closeIds.length && list.every((x, i) => x === state.closeIds[i])) return;
   state.closeIds = list; changed();
+}
+export function setTermOnce(id, on) { if (state.termOnce.has(id) === !!on) return; const n = new Set(state.termOnce); if (on) n.add(id); else n.delete(id); state.termOnce = n; changed(); }
+// 모든 카드의 얼굴을 한 번에 바꾼다(판 설정 cardFace). 'read' | 'term'
+export function setCardFace(v) {
+  if (state.termOnce.size) state.termOnce = new Set();
+  const old = state.settings; if (old) { state.settings = { ...old, cardFace: v }; } changed(); // 확인(settings.updated)을 기다리지 않는다
+  return api.call('settings.set', { key: 'cardFace', value: v }).catch((e) => { if (state.settings && old) { state.settings = { ...state.settings, cardFace: old.cardFace }; changed(); } throw e; });
 }
 export function setReaders(list) { // 읽기 화면을 그릴 카드(Canvas.jsx recompute)
   if (list.length === state.readers.length && list.every((x, i) => x === state.readers[i])) return;

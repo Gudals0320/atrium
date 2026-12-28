@@ -1,6 +1,6 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
 // 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { parseMarkdown } from './lib/markdown.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
@@ -16,25 +16,32 @@ function Link({ n, children }) {
     onClick={open} onAuxClick={(e) => { if (e.button !== 1) return; open(e); }} onKeyDown={(e) => { if (!href && e.key === 'Enter') open(e); }}>{children}</a>;
 }
 
+// 글 조각을 그리는 것({ text }). 읽기 화면은 여기에 경로·주소 링크(PathText.jsx)를 넣는다. 없으면 글 그대로. 링크의 글 안에서는 쓰지 않는다
+export const TextPiece = createContext(null);
+// http 주소가 아닌 링크를 그리는 것({ href, children }). 에이전트는 만든 파일을 [이름](경로)로 적는다. 없으면 보통 링크(누르면 열 수 없다고 알린다)
+export const HrefPiece = createContext(null);
+
 function Inline({ c }) {
-  const t = useT();
+  const P = useContext(TextPiece), H = useContext(HrefPiece);
   return c.map((n, i) => {
-    if (typeof n === 'string') return <span key={i}>{n}</span>;
-    if (n.t === 'code') return <code key={i}>{n.text}</code>;
+    if (typeof n === 'string') return <span key={i}>{P ? <P text={n} /> : n}</span>;
+    if (n.t === 'code') return <code key={i}>{P ? <P text={n.text} /> : n.text}</code>;
     if (n.t === 'b') return <strong key={i}><Inline c={n.c} /></strong>;
     if (n.t === 'i') return <em key={i}><Inline c={n.c} /></em>;
     if (n.t === 's') return <del key={i}><Inline c={n.c} /></del>;
-    if (n.t === 'a') return <Link key={i} n={n}><Inline c={n.c} /></Link>;
+    if (n.t === 'a' && H && !/^https?:/i.test(n.href)) return <H key={i} href={n.href}><TextPiece.Provider value={null}><Inline c={n.c} /></TextPiece.Provider></H>;
+    if (n.t === 'a') return <Link key={i} n={n}><TextPiece.Provider value={null}><Inline c={n.c} /></TextPiece.Provider></Link>;
     return null;
   });
 }
 
 function Blocks({ blocks, onToggle, ctr, path = '' }) {
+  const P = useContext(TextPiece);
   return blocks.map((b, i) => {
     const k = `${path}${i}`;
     if (b.t === 'h') { const H = `h${Math.min(6, b.level)}`; return <H key={k}><Inline c={b.c} /></H>; }
     if (b.t === 'p') return <p key={k}><Inline c={b.c} /></p>;
-    if (b.t === 'code') return <pre key={k} className="mt-md-code" data-lang={b.lang || undefined}><code>{b.text}</code></pre>;
+    if (b.t === 'code') return <pre key={k} className="mt-md-code" data-lang={b.lang || undefined}><code>{P ? <P text={b.text} /> : b.text}</code></pre>;
     if (b.t === 'hr') return <hr key={k} />;
     if (b.t === 'quote') return <blockquote key={k}><Blocks blocks={b.c} onToggle={onToggle} ctr={ctr} path={`${k}.`} /></blockquote>;
     if (b.t === 'ul' || b.t === 'ol') {

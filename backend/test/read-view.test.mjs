@@ -283,6 +283,8 @@ test('도구 이름과 입력 맞추기: AGY·dsh·OmO의 칸 이름', () => {
   assert.deepEqual(normTool('write_file', { Path: 'C:/a.txt', Content: 'SECRET' }), { tool: 'Write', input: { file_path: 'C:/a.txt' } });
   assert.deepEqual(normTool('web_search', { queries: ['a', 'b'] }), { tool: 'WebSearch', input: { query: 'a, b' } });
   assert.deepEqual(normTool('update_steps', { steps: [{ status: 'done' }, { status: 'RUNNING' }, {}] }).input.todos.map((x) => x.status), ['completed', 'in_progress', 'pending']);
+  assert.deepEqual(normTool('exec', { command: 'const r = await tools.exec_command({cmd:"node \\"a b.mjs\\"",workdir:"C:\\\\t"}); text(r)' }).input, { command: 'node "a b.mjs"' });
+  assert.deepEqual(normTool('exec', { command: 'await tools.apply_patch("*** Begin Patch\\n*** Add File: docs/a.md\\n+SECRET\\n*** End Patch")' }), { tool: 'Edit', input: { file_path: 'docs/a.md' } });
   assert.deepEqual(normTool('some_new_tool', { x: 'SECRET' }), { tool: 'some_new_tool', input: {} });
 });
 

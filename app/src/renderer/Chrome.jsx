@@ -27,7 +27,9 @@ import { DecisionPill, usePcCard, JumpCardPc } from './Decisions.jsx'; // P284: 
 import { ConvoJumpHost } from './ConvoJump.jsx'; // u480f98: 할 일 카드 → 대화에서 보기
 import { PlanPanelHost } from './Plan.jsx'; // P306: 목표 판(화면 기준, 하나)
 import { seenTargets, cpuLine, fmtPct } from './lib/p255.js'; // P255: 작업 완료 모두 읽기, 메모리 칩의 CPU
-import { KindIcon } from './SessionNode.jsx';
+import { KindIcon, pickFace } from './SessionNode.jsx';
+import { FaceSwitch } from './ReadView.jsx'; // 카드의 얼굴(읽기 | 터미널)
+import { faceOf } from './lib/read-view.js';
 import { DevicesPill } from './Peers.jsx'; // P47: 다른 기기 n
 import { UsagePill } from './Usage.jsx'; // P211: 구독 사용량. 레일 호출자 단추에는 보이지 않는다(로고만, 2026-11-18 사용자 요청)
 import { Icon } from './lib/icons.jsx';
@@ -323,12 +325,14 @@ function ResourcePill({ maxControllers }) {
 
 export function TopRight({ maxControllers }) {
   const t = useT();
+  const read = useStore((st) => faceOf(st.settings)) === 'read';
   return (
     <div className="mt-cluster tr" data-role="top-right">
       <ConnPill />
       <DevicesPill />
       <ResourcePill maxControllers={maxControllers} />
       <UsagePill />
+      <span className="mt-cp mt-face-all" data-role="face-all"><FaceSwitch on={read} title={t('read.switchAll')} onPick={pickFace} /></span>
       <button className="mt-cp round" onClick={() => openDialog({ kind: 'settings' })} data-action="settings-open" title={t('top.settings')}><Icon name="gear" /></button>
     </div>
   );

@@ -10,13 +10,14 @@
 //   자동 결정 카드는 봇 › 할 일 정리 봇 카드로 옮겼다. 설정 값과 저장(settings.set)은 그대로다.
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { useStore, toast, setTermScale, setUiScale, setGazeOn } from './store.js';
+import { useStore, toast, setTermScale, setUiScale, setGazeOn, setCardFace } from './store.js';
 import { pctOf, parsePct, stepScale, SCALE_MIN, SCALE_MAX, SCALE_STEP } from './lib/scale.js'; // P45
 import { useT, errText, setLanguage, getLanguage, LANGUAGES } from './lib/i18n.js';
 import { LaunchersTab } from './Launchers.jsx'; // P33: 호출자 탭
 import { DevicesTab } from './WebDevices.jsx'; // P48: 연결된 기기(웹 화면)
 import { useDialog } from './dialog.js'; // P52
 import { UpdateSettings } from './Update.jsx'; // P69: 업데이트 묶음
+import { faceOf } from './lib/read-view.js'; // 카드의 얼굴
 import { LIGHT_MODES, workLightOf, applyWorkLight } from './lib/work-light.js'; // P107: 작업 중 테두리 빛
 import { TerminalTab } from './Terminal.jsx'; // P117: 터미널 백엔드와 옮기기
 import { BotsTab } from './Bots.jsx'; // P338: 봇 탭(옛 P313 에이전트 탭)
@@ -127,6 +128,18 @@ function WorkLightSetting({ settings }) {
         {LIGHT_MODES.map((m) => (
           <button key={m} type="button" role="radio" aria-checked={value === m} className={`mt-btn small${value === m ? ' primary' : ' ghost'}`} data-light={m} onClick={() => value !== m && pick(m)}>{t(`workLight.${m}`)}</button>
         ))}
+      </span>
+    </SetRow>
+  );
+}
+
+// 카드의 얼굴: 터미널 | 읽기 화면. 위 막대와 카드 머리줄의 스위치와 같은 값이고 모든 카드가 함께 바뀐다. 휴대폰은 기기마다 따로 고른다
+function CardFaceSetting({ settings }) {
+  const t = useT(), value = faceOf(settings);
+  return (
+    <SetRow as="div" id="cardFace" role="card-face-setting" name={t('read.setName')} hint={t('read.setHint')}>
+      <span className="mt-seg-lang" data-field="setting-cardFace" data-value={value} role="radiogroup" aria-label={t('read.setName')}>
+        {[['term', 'read.terminal'], ['read', 'read.read']].map(([v, k]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={`mt-btn small${value === v ? ' primary' : ' ghost'}`} data-face={v} onClick={() => value !== v && setCardFace(v).catch((e) => toast(t('settings.saveFailed', { error: errText(e) }), 'error'))}>{t(k)}</button>)}
       </span>
     </SetRow>
   );
@@ -251,6 +264,7 @@ function GeneralTab({ settings }) {
       <ScaleSetting kind="ui" />
       <ScaleSetting kind="term" />
       {settings && <>
+        <CardFaceSetting settings={settings} />
         <WorkLightSetting settings={settings} />
         <GazeSetting />
         <SetSub>{t('setNav.sub.app')}</SetSub>

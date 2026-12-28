@@ -2,9 +2,14 @@
 // 대화 기록은 판 API session.read(backend/src/read-view.mjs)가 주고, 항목으로 묶기는 lib/sdk-face.js buildItems가 한다.
 import { toolGist } from './sdk-face.js';
 
-// 읽기 화면으로 바꿀 수 있는 세션: 이 PC의 Claude Code 터미널 세션(판의 hook이 붙은 것). SDK 세션은 늘 이 모양이라 스위치가 없다
-export const canRead = (s) => !!s && (s.kind || 'claude') === 'claude' && !s.machine && s.hooked !== false && s.billing !== 'sdk';
-export const isReading = (s) => canRead(s) && !!s.readView;
+// 읽기 화면으로 볼 수 있는 세션: 이 PC에서 도는, 판이 대화 기록을 읽을 줄 아는 종류(backend/src/read-kinds.mjs READ_KINDS와 같다). SDK 세션은 늘 이 모양이라 스위치가 없다
+export const READ_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi', 'dsh'];
+export const canRead = (s) => !!s && READ_KINDS.includes(s.kind || 'claude') && !s.machine && s.billing !== 'sdk' && ((s.kind || 'claude') !== 'claude' || s.hooked !== false);
+// 카드의 얼굴은 판 설정 하나(cardFace)로 모두 함께 바뀐다. 잠든 카드는 늘 잠든 얼굴이다.
+// once: "터미널에서 답하기"로 답하는 동안만 터미널로 연 카드들(store.termOnce). 질문이 사라지면 읽기로 돌아온다(ReadView.jsx useReadAgain)
+export const faceOf = (settings) => (settings && settings.cardFace === 'read' ? 'read' : 'term');
+export const isReading = (s, settings, once = null) => faceOf(settings) === 'read' && canRead(s) && s.state !== 'sleeping' && !(once && once.has(s.sessionId));
+export const isAsking = (s) => !!s && (s.state === 'waiting' || s.state === 'trust_wait');
 
 // 휴대폰은 기기마다 하나(기본 터미널)
 export const PHONE_FACE_KEY = 'mt.mobileFace';
@@ -54,6 +59,14 @@ export function itemSig(it) {
   const w = it.who || {};
   return `${w.k || ''}|${w.name || ''}|${it.to || ''}|${String(it.text || it.summary || '').length}`;
 }
+// 허락을 기다리는 호출은 아직 돌지 않았다: 도구 줄에서 뺀다(아래 줄이 묻고 있다고 알린다)
+export function dropAsked(items, s) {
+  const last = items[items.length - 1];
+  const k = s && s.state === 'waiting' && s.ask ? s.ask.kind : null; // screen: hook이 없는 하네스(Codex·AGY…)의 화면에서 읽은 막힘
+  if ((k !== 'permission' && k !== 'screen') || !last || last.type !== 'tools') return items;
+  const open = last.calls.filter((c) => !c.result), c = k === 'screen' ? open[open.length - 1] : [...open].reverse().find((x) => x.tool === s.ask.tool) || open.find((x) => x.tool === 'REPL');
+  return c ? [...items.slice(0, -1), { ...last, calls: last.calls.filter((x) => x !== c) }] : items;
+}
 // 보이는 항목만: 셀 것이 없는 도구 묶음은 뺀다
 export const visibleItems = (items) => items.filter((it) => it.type !== 'tools' || toolLine(it.calls));
 // 접을 만큼 긴 글인가
@@ -61,15 +74,20 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
-  if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null };
+  if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
-  let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs, firstSeq = cur.firstSeq ?? (msgs.length ? msgs[0].seq : null), more = cur.more;
+  let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
+  if (r.from != null) { // AGY: 끝 몇 단계는 다시 온 것으로 갈아 끼운다(달라졌을 때만)
+    const i = cur.msgs.findIndex((m) => m.seq >= r.from), old = i < 0 ? [] : cur.msgs.slice(i);
+    msgs = JSON.stringify(old) === JSON.stringify(r.messages) ? cur.msgs : (i < 0 ? cur.msgs : cur.msgs.slice(0, i)).concat(r.messages);
+  }
+  let firstSeq = cur.firstSeq ?? (msgs.length ? msgs[0].seq : null), more = cur.more;
   if (follow && msgs.length > KEEP_MAX) {
     let i = msgs.length - KEEP_TO;
     while (i < msgs.length && msgs[i].role !== 'user' && msgs[i].role !== 'assistant') i++;
@@ -111,12 +129,12 @@ export function askText(s, t) {
   return a.kind === 'plan' ? t('read.askPlan') : t('read.askOther');
 }
 const errorText = (s, extra) => oneLine(extra || (s.error && (typeof s.error === 'string' ? s.error : s.error.message)) || (s.line && s.line.kind === 'error' && s.line.text) || '');
-// 세션과 항목 → { k, text, ms(보일 시간), steps, act: 'terminal' | 'wake' | null }
+// 세션과 항목 → { k, text, ms(보일 시간), steps, act: 'terminal' | null }
 //   k: work | done | idle | ask | err | sleep | end. 끝난 턴의 시간은 걸린 시간, 도는 턴은 지금까지
 export function nowRow(s, { items = [], steps = null, turn = null, running = null, error = null, now = Date.now() } = {}, t) {
   const tn = s.turn || turn || {};
   const start = tn.startedAt || s.turnAt || null;
-  if (s.state === 'sleeping') return s.waking ? { k: 'work', text: t('read.waking') } : { k: 'sleep', text: t('read.sleeping'), act: 'wake' };
+  if (s.state === 'sleeping') return s.waking ? { k: 'work', text: t('read.waking') } : { k: 'sleep', text: t('read.sleeping') };
   if (s.state === 'waiting' || s.state === 'trust_wait') return { k: 'ask', text: askText(s, t), act: s.billing === 'sdk' ? null : 'terminal' };
   if (s.state === 'error') return { k: 'err', text: errorText(s, error) || t('read.error') };
   if (s.state === 'exited') return { k: 'end', text: t('read.exited') };

@@ -50,7 +50,7 @@ import { wsAt } from './lib/items.js';
 import { DividerNode, GhostNode, DockGrip, DockEdge, DockLinks } from './Docks.jsx';
 import { LinkEdge, RepoEdge } from './Links.jsx';
 import { withBoundary } from './ErrorBoundary.jsx';
-import { isReading } from './lib/read-view.js'; // 읽기 화면으로 바꾼 카드
+import { isReading, faceOf } from './lib/read-view.js'; // 읽기 화면으로 바꾼 카드
 import { pickAttached, termAllowed, veryClose, textReadable, DEFAULT_MAX_CONTROLLERS } from './lib/faces.js'; // P324: textReadable(고정 글자가 읽히는 배율)
 import { perfLog } from './perf.js';
 import { reuseNode, sameList, sameFields, sessionNode } from './lib/node-reuse.js'; // P146: 바뀐 노드만 다시 그리기
@@ -612,7 +612,7 @@ export function Canvas() {
     const boxes = (ok) => [...st.nodes].filter(([id]) => st.sessions.has(id) && id !== full && ok(st.sessions.get(id))).map(([id, r]) => ({ id, x: r.x, y: r.y, w: r.w, h: r.h, ws: st.sessions.get(id).workspaceKey || null }));
     // 읽기 화면으로 바꾼 카드도 상한 안에서 함께 고르고(카드 수가 늘지 않게) 터미널 대신 읽기 화면을 받는다
     const near = boxes((s) => s.state !== 'sleeping' && s.billing !== 'sdk');
-    const reads = (id) => isReading(st.sessions.get(id));
+    const reads = (id) => isReading(st.sessions.get(id), st.settings, st.termOnce);
     const list = near.filter((n) => !reads(n.id));
     // 이슈 #1-16: 상한보다 많이 보여도 고른 노드와 초점 노드는 터미널을 먼저 받는다
     // P121: 고른 워크스페이스(viewWs)의 노드, 초점·고른 노드, 아주 가까이 확대한 노드만 터미널을 받는다(lib/faces.js termAllowed)
@@ -643,8 +643,8 @@ export function Canvas() {
     clearTimeout(releaseTimer.current);
     if (leaving) releaseTimer.current = setTimeout(() => recompute(), HOLD_MS + 50); // 기다림이 끝나면 놓는다
     if (full) keep.length = 0; // P84: 전체 보기가 화면을 덮는 동안 판의 터미널은 붙이지 않는다(가려진 터미널의 메모리)
-    // 잠든 읽기 카드는 남은 자리에서만(없으면 잠든 얼굴), SDK 세션은 보이는 만큼. 화면 밖·멀리 있는 카드에는 아무것도 올리지 않는다
-    setReaders(full ? [] : [...both.filter(reads), ...pick(boxes((s) => s.state === 'sleeping' && isReading(s)), MAX_CONTROLLERS - both.length), ...pick(boxes((s) => s.state !== 'sleeping' && s.billing === 'sdk'), Infinity)]);
+    // SDK 세션은 보이는 만큼. 화면 밖·멀리 있는 카드에는 아무것도 올리지 않는다
+    setReaders(full ? [] : [...both.filter(reads), ...pick(boxes((s) => s.state !== 'sleeping' && s.billing === 'sdk'), Infinity)]);
     if (!PLAN.terms) keep.length = 0; // P86 단계 1부터: 보드에는 터미널을 붙이지 않는다(얼굴만, 전체 보기는 그대로)
     const prev = st.attached;
     if (keep.length !== prev.length || keep.some((x, i) => x !== prev[i])) { perfLog('attach_set', { n: keep.length, prev: prev.length, zoom: +vp.zoom.toFixed(4), w: el.clientWidth, h: el.clientHeight, nodes: list.length }); step('att', { n: keep.length, z: vp.zoom }); }
@@ -658,6 +658,9 @@ export function Canvas() {
   const viewWs = useStore((st) => st.viewWs); // P121
   const docksNow = useStore((st) => st.docks); // P124: 덩어리가 바뀌면 짝도 바뀐다
   useEffect(() => { schedule(50); }, [storeNodes, sessions, focusId, selectedIds, viewWs, docksNow, links, schedule]); // P167: 연결이 바뀌면 짝도 바뀐다
+  // 카드 얼굴(읽기 | 터미널)을 바꾸면 붙일 것을 곧바로 다시 고른다
+  const face = useStore((st) => faceOf(st.settings)), termOnce = useStore((st) => st.termOnce);
+  useEffect(() => { recompute(); }, [face, termOnce, recompute]);
   useEffect(() => { const t = setInterval(() => recompute(), HOLD_MS + 100); window.addEventListener('resize', () => schedule()); return () => clearInterval(t); }, [recompute, schedule]);
   // P324: 판이 멈추면(zoom-var.js 멈춘 화면 값) 한 번에: 판 테두리·둘레·말풍선의 --inv 띠(lib/view-settle.js invBand, 노드마다 쓰지 않고 판 하나에),
   //   고정 글자가 읽히지 않을 만큼 먼지(data-text=far: 영역 이름표의 글을 숨긴다), 터미널 붙이기를 노드 얼굴이 바뀌는 때에 맞춘다
@@ -797,14 +800,13 @@ export function Canvas() {
     // P26: 노드(덩어리 안이면 덩어리 전체)가 화면의 85%를 채우게(배율 상한 1, lib/nav.js). 이미 그 노드를 보고 있으면 화면은 그대로다.
     // viewOnly: 화면만 옮기고 터미널 초점은 건드리지 않는다(머리줄 누르기, 터미널 안 누르기)
     // instant(P157): 날아가기 없이 한 번에(세션 맵에서 판의 세션으로 갈 때만)
-    // toTerm: 읽기 화면에서 터미널로 막 바꾼 카드(판 기록이 아직 오지 않았어도 터미널로 친다)
-    st.navigateTo = (id, { focusTerminal = false, viewOnly = false, instant = false, toTerm = false } = {}) => {
+    st.navigateTo = (id, { focusTerminal = false, viewOnly = false, instant = false } = {}) => {
       const r = getState().nodes.get(id);
       if (!r) return;
       const el = wrapRef.current;
       const s = getState().sessions.get(id);
       if (s) noteWorkspace(s.workspaceKey, { view: true }); // P124: 누른(초점을 준) 노드의 워크스페이스가 터미널을 갖는 워크스페이스가 된다
-      if (focusTerminal) setPendingInput(toTerm || !isReading(s) ? id : null); // H4: 터미널이 붙기 전에 친 글을 모은다. 읽기 카드는 모으지 않고, 앞서 누른 카드로도 보내지 않는다
+      if (focusTerminal) setPendingInput(!isReading(s, getState().settings, getState().termOnce) ? id : null); // H4: 터미널이 붙기 전에 친 글을 모은다. 읽기 카드는 모으지 않고, 앞서 누른 카드로도 보내지 않는다
       if (focusTerminal && s && s.state === 'sleeping') wakeSession(id, { why: 'click' }); // P21(D4): 눌러 들어가면 깨운다(깬 뒤 터미널이 붙는다)
       // P10: 덩어리 안의 노드면 덩어리 전체가 들어오게(lib/nav.js). 초점과 터미널 입력은 누른 노드로 간다
       const d = dockOf(id);

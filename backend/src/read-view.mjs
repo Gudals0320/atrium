@@ -103,10 +103,10 @@ export function readLineMessages(o, seq, { full = false } = {}) {
 }
 
 // 다른 하네스의 메시지 → 읽기 화면이 쓰는 꼴(Claude Code의 도구 이름, 요점 입력, 결과 글 없음)
-export function readOther(m) {
+export function readOther(m, k = null) {
   if (m.role === 'user' || m.role === 'assistant') return { seq: m.seq, at: m.at, role: m.role, text: m.role === 'user' ? m.text : clip(m.text, TEXT_MAX) };
   if (m.role === 'steps') return { seq: m.seq, at: m.at, role: 'tool_use', tool: 'TodoWrite', toolUseId: null, input: { todos: m.todos } };
-  if (m.role === 'tool_result') return { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: !!m.isError };
+  if (m.role === 'tool_result') return k === 'agy' && !m.text ? null : { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: !!m.isError }; // AGY는 허락을 기다리는 동안에도 실행 단계를 적는다(결과 글이 비었다)
   if (m.role !== 'tool_use') return null; // 생각·표시 줄
   const raw = rawOf(m.input), x = { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, ...normTool(m.tool, m.input) };
   if (x.tool === 'Bash' && raw.length < 65536 && SENDS.test(raw)) { x.sends = raw; x.only = !!shellWords(raw, m.tool === 'pwsh' ? 'powershell' : 'bash'); }
@@ -126,7 +126,7 @@ export class ReadReader extends ConvoReader {
   async sync(e) {
     if (e.k === 'dsh') { let st; try { st = fs.statSync(e.f); } catch { return { exists: false }; } const n = e.fresh || st.size < e.end ? 0 : e.msgs.length; syncDsh(e, st.size); e.msgs = e.msgs.slice(0, n).concat(others(e.msgs.slice(n))); return { exists: true }; }
     const r = await super.sync(e);
-    if (r.exists && whole(e)) { if (!e.done) e.done = new WeakSet(); e.msgs = e.msgs.map((m) => (e.done.has(m) ? m : readOther(m))).filter(Boolean); for (const m of e.msgs) e.done.add(m); }
+    if (r.exists && whole(e)) { if (!e.done) e.done = new WeakSet(); e.msgs = e.msgs.map((m) => (e.done.has(m) ? m : readOther(m, e.k))).filter(Boolean); for (const m of e.msgs) e.done.add(m); }
     return r;
   }
   // 오래 자란 기록은 앞을 버린다(줄 경계에서). 앞이 다시 필요하면 back이 그 자리부터 거슬러 읽는다
@@ -344,7 +344,7 @@ export class ReadView {
   info(s, e) {
     const kind = s.kind || 'claude', m = (e && e.meta) || {}, val = (k) => (m[k] ? m[k].v : null);
     let plan = null; try { const u = !isSdk(s) && this.b.usage ? this.b.usage.get().providers[kind] : null; plan = (u && u.plan) || null; } catch { plan = null; }
-    return { version: val('version') || (e ? headVersion(e, kind) : null), plan, ctx: val('used') ? { used: val('used'), size: val('size') } : null };
+    return { version: val('version') || (e ? headVersion(e, kind) : null), plan, ctx: val('used') ? { used: val('used'), size: val('size') } : null, cwd: (s.rt && s.rt.cwd) || s.cwd || null, branch: (s.git && s.git.branch) || null };
   }
 
   // 할 일 단계. 목록을 만든 줄이 읽은 앞끝보다 앞이면 상한까지 거슬러 읽는다(기록마다 한 번)

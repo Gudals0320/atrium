@@ -33,18 +33,26 @@ const PATH_MAX_PER_LINE = 48; // P393: 한 줄에서 main에 물을 절대 경�
 export const canPaths = () => typeof window !== 'undefined' && !!window.mt && typeof window.mt.pathStat === 'function' && typeof window.mt.pathOpen === 'function';
 const statCache = new Map(); // 절대 경로 → { kind: 'dir'|'file'|null, at }
 let homeDir = null, homeAsked = false;
-async function statPaths(list) {
+const STAT_MAX = 64; // main이 한 번에 받는 수(main/path-open.mjs)
+export async function statPaths(list) {
   const now = performance.now();
   const need = list.filter((p) => { const c = statCache.get(p); return !c || now - c.at > PATH_TTL_MS; });
   if (need.length) {
-    let kinds = [];
-    try { kinds = await window.mt.pathStat(need); } catch {}
+    const kinds = [];
+    for (let i = 0; i < need.length; i += STAT_MAX) { const part = need.slice(i, i + STAT_MAX); let r = null; try { r = await window.mt.pathStat(part); } catch {} part.forEach((_, k) => kinds.push((r && r[k]) || null)); }
     need.forEach((p, i) => statCache.set(p, { kind: (kinds && kinds[i]) || null, at: performance.now() }));
     if (statCache.size > 2000) for (const k of [...statCache.keys()].slice(0, 1000)) statCache.delete(k);
   }
   return (p) => (statCache.get(p) || {}).kind || null;
 }
 const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
+// 읽기 화면(PathText.jsx)도 쓴다: 집 폴더, 경로 하나 열기(how: 'open' | 'reveal')
+export async function homeOf() { if (!homeAsked && canPaths() && typeof window.mt.pathHome === 'function') { homeAsked = true; try { homeDir = (await window.mt.pathHome()) || null; } catch {} } return homeDir; }
+export const openPath = (abs, how) => window.mt.pathOpen({ path: abs, how }).then((r) => {
+  if (!r || !r.ok) toast(t('pathLink.failed', { name: baseName(abs) }));
+  else if (r.blocked) toast(t('pathLink.blocked', { name: baseName(abs) }));
+  return r;
+}).catch(() => { toast(t('pathLink.failed', { name: baseName(abs) })); return null; });
 
 // 버퍼 줄 y(1부터)가 든 논리 줄(감싼 줄을 이은 것): { cells, top, bottom }(줄 번호 1부터). 없는 줄이면 null
 function logicalLine(term, y) {
@@ -154,11 +162,7 @@ export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
     if (key === openedUrl && performance.now() - openedAt < CLICK_SWALLOW_MS) return;
     openedAt = performance.now(); openedUrl = key;
     hideHint();
-    window.mt.pathOpen({ path: abs, how }).then((r) => {
-      if (!r || !r.ok) toast(t('pathLink.failed', { name: baseName(abs) }));
-      else if (r.blocked) toast(t('pathLink.blocked', { name: baseName(abs) }));
-      if (log) log('term_path_open', { how, kind, ok: !!(r && r.ok), did: r && r.did, blocked: !!(r && r.blocked) });
-    }).catch(() => toast(t('pathLink.failed', { name: baseName(abs) })));
+    openPath(abs, how).then((r) => { if (log && r) log('term_path_open', { how, kind, ok: !!r.ok, did: r.did, blocked: !!r.blocked }); });
   };
   // k13: OSC 8 file: 링크(PC 창). 원격 기계 세션이면 알림만, 이 PC 경로로 못 풀면 예전 file: 알림
   const activateFileUrl = (e, url) => {

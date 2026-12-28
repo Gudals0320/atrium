@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildItems } from '../src/renderer/lib/sdk-face.js';
-import { canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, durText } from '../src/renderer/lib/read-view.js';
+import { ansiLines, statusCells, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
+import { READ_KINDS } from '../src/renderer/lib/read-view.js';
+import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, durText } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -12,10 +15,13 @@ const use = (id, tool, input = {}, x = {}) => ({ role: 'tool_use', tool, input, 
 const res = (id, isError = false) => ({ role: 'tool_result', toolUseId: id, isError, seq: 2 });
 const S = (x = {}) => ({ sessionId: 'a', state: 'ready', billing: null, hooked: true, ...x });
 
-test('스위치가 있는 세션: 이 PC의 Claude Code 터미널 세션만. 기본은 터미널', () => {
+test('읽기로 볼 수 있는 세션과 얼굴: 판 설정 하나로 모두, 잠든 카드·셸·원격은 그대로, 답하는 동안은 그 카드만 터미널', () => {
   assert.equal(canRead(S()), true); assert.equal(canRead(S({ kind: 'claude' })), true);
-  for (const x of [{ kind: 'codex' }, { kind: 'shell' }, { machine: { id: 'm' } }, { hooked: false }, { billing: 'sdk' }]) assert.equal(canRead(S(x)), false, JSON.stringify(x));
-  assert.equal(isReading(S()), false); assert.equal(isReading(S({ readView: true })), true); assert.equal(isReading(S({ readView: true, kind: 'codex' })), false);
+  for (const kind of READ_KINDS) assert.equal(canRead(S({ kind })), true, kind); assert.deepEqual(READ_KINDS, BOARD_KINDS, '판이 읽을 줄 아는 종류와 같다');
+  for (const x of [{ kind: 'hermes' }, { kind: 'shell' }, { machine: { id: 'm' } }, { hooked: false }, { billing: 'sdk' }]) assert.equal(canRead(S(x)), false, JSON.stringify(x));
+  const R = { cardFace: 'read' };
+  assert.equal(faceOf(null), 'term'); assert.equal(isReading(S(), {}), false); assert.equal(isReading(S(), R), true); assert.equal(isReading(S({ kind: 'codex', hooked: false }), R), true);
+  assert.equal(isReading(S({ kind: 'shell' }), R), false); assert.equal(isReading(S({ state: 'sleeping' }), R), false); assert.equal(isReading(S(), R, new Set(['a'])), false); assert.equal(isReading(S(), R, new Set(['b'])), true);
   const st = { v: {}, getItem(k) { return this.v[k] ?? null; }, setItem(k, v) { this.v[k] = v; } };
   assert.equal(readPhoneFace(st), 'term'); savePhoneFace(st, 'read'); assert.equal(readPhoneFace(st), 'read'); assert.equal(readPhoneFace(null), 'term');
 });
@@ -79,7 +85,7 @@ test('아래 줄: 상태마다', () => {
   const q = nowRow(S({ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }), {}, tk); assert.deepEqual([q.k, q.text, q.act], ['ask', '명령을 실행해도 되는지 묻고 있습니다', 'terminal']);
   assert.equal(askText(S({ ask: { kind: 'question', questions: [{ question: '어느 색?' }] } }), tk), '어느 색?'); assert.equal(askText(S({ state: 'trust_wait' }), tk), '이 폴더를 믿는지 묻고 있습니다');
   assert.deepEqual([nowRow(S({ state: 'error', error: { message: '한도' } }), {}, tk).text, nowRow(S({ state: 'error' }), {}, tk).text], ['한도', '오류로 멈췄습니다']);
-  assert.deepEqual([nowRow(S({ state: 'sleeping' }), {}, tk).act, nowRow(S({ state: 'sleeping', waking: {} }), {}, tk).k, nowRow(S({ state: 'exited' }), {}, tk).k], ['wake', 'work', 'end']);
+  assert.deepEqual([nowRow(S({ state: 'sleeping' }), {}, tk).k, nowRow(S({ state: 'sleeping', waking: {} }), {}, tk).k, nowRow(S({ state: 'exited' }), {}, tk).k], ['sleep', 'work', 'end']);
   assert.match(nowRow(S({ background: { n: 2 }, turn: { startedAt: 1, endedAt: 2 } }), {}, tk).text, /백그라운드 일 2개/);
 });
 
@@ -99,4 +105,35 @@ test('문구는 두 언어에 같은 열쇠로 있고, 영어 수는 하나·여
   const keys = (o, p = '') => Object.entries(o).flatMap(([k, v]) => (v && typeof v === 'object' && !('other' in v && 'one' in v) ? keys(v, p + k + '.') : [p + k]));
   assert.deepEqual(keys(en.read).sort(), keys(ko.read).sort());
   assert.equal(te('read.count.read', { n: 1 }), '1 file read'); assert.equal(te('read.count.read', { n: 3 }), '3 files read'); assert.equal(tk('read.count.read', { n: 3 }), '파일 3개 읽음');
+});
+
+test('허락을 기다리는 명령은 도구 줄에 세지 않는다', () => {
+  const c = (id, tool, result = null) => ({ id, tool, input: {}, result }), it = (calls) => [{ type: 'tools', seq: 1, calls }];
+  const W = S({ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } });
+  assert.deepEqual(dropAsked(it([c('1', 'Bash', {}), c('2', 'Bash')]), W)[0].calls.map((x) => x.id), ['1']);
+  assert.equal(visibleItems(dropAsked(it([c('2', 'Bash')]), W)).length, 0);
+  assert.deepEqual(dropAsked(it([c('1', 'Read'), c('2', 'REPL')]), W)[0].calls.map((x) => x.id), ['1'], 'REPL 안의 명령이 묻는다');
+  assert.equal(visibleItems(dropAsked(it([c('2', 'Edit')]), S({ state: 'waiting', kind: 'agy', ask: { kind: 'screen' } }))).length, 0);
+  const same = it([c('2', 'Bash')]); assert.equal(dropAsked(same, S({ state: 'working' })), same); assert.equal(dropAsked(same, S({ state: 'waiting', ask: { kind: 'question' } })), same);
+});
+
+test('AGY처럼 끝을 다시 주는 기록: 달라졌을 때만 갈아 끼운다', () => {
+  const m = (seq, text) => ({ role: 'assistant', seq, text });
+  const v = mergeRead(emptyRead(), { ok: true, rec: 'A', messages: [m(1, 'a'), m(5, 'b')], firstSeq: 1, lastSeq: 5, more: false });
+  const same = mergeRead(v, { ok: true, rec: 'A', from: 2, messages: [m(5, 'b')], lastSeq: 5 }); assert.equal(same.msgs, v.msgs);
+  const n = mergeRead(v, { ok: true, rec: 'A', from: 2, messages: [m(5, 'b더'), m(6, 'c')], lastSeq: 6 }); assert.deepEqual(n.msgs.map((x) => x.text), ['a', 'b더', 'c']);
+});
+
+test('상태 줄: 터미널 색 글을 조각으로, 없으면 아는 값으로', () => {
+  assert.deepEqual(ansiLines('\x1b[32mModel\x1b[0m | \x1b[1;38;5;196m90%\x1b[22m x\x1b[39m\n\n\x1b[38;2;1;2;3mz\x1b[K'), [
+    [{ text: 'Model', color: 'var(--term-green)' }, { text: ' | ' }, { text: '90%', bold: true, color: 'rgb(255, 0, 0)' }, { text: ' x', color: 'rgb(255, 0, 0)' }], [{ text: 'z', color: 'rgb(1, 2, 3)' }]]);
+  assert.deepEqual(ansiLines('\x1b]8;;https://a.b\x07링크\x1b]8;;\x07'), [[{ text: '링크' }]]); assert.deepEqual(ansiLines(' \n'), []);
+  assert.equal(modelText('claude-haiku-5-5'), 'Haiku 5.5'); assert.equal(modelText('claude-opus-5-6[1m]'), 'Opus 5.6 1M'); assert.equal(modelText('gpt-6-luna'), 'gpt-6-luna'); assert.equal(modelText('some-gate/claude-haiku-5-5'), 'Haiku 5.5');
+  assert.equal(modelLine({ model: 'gemini-4-neon-medium', effort: 'medium' }), 'gemini-4-neon-medium'); assert.equal(modelLine({}), '');
+  const usage = { providers: { codex: { provider: 'codex', windows: [{ id: '5h', usedPct: 12 }, { id: 'week', usedPct: 88 }] } } };
+  const c = statusCells(S({ kind: 'codex', model: 'gpt-6-luna', effort: 'low' }), { ctx: { used: 60000, size: 100000 } }, usage, tk);
+  assert.deepEqual(c.map((x) => x.map((y) => y.text).join('')), ['gpt-6-luna (low)', '컨텍스트 60k/100k 60%', '사용량 5h 12% 1W 88%']);
+  assert.deepEqual(c.flat().map((x) => x.level).filter(Boolean), ['warn', 'ok', 'high']);
+  assert.deepEqual(statusCells(S({ kind: 'omo' }), null, null, tk), []);
+  assert.equal(sentKey('queued'), 'read.sentQueued'); assert.equal(sentKey('confirmed'), 'read.sentDone'); assert.equal(sentKey('unconfirmed'), null);
 });

@@ -12,7 +12,7 @@
 // - 입력 줄: 에이전트는 대기열(고르면 스티어링), 셸은 한 줄 치기(phone.type)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import { toast } from './store.js';
+import { toast, setTermOnce } from './store.js';
 import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail } from './mobile-store.js';
 import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
@@ -21,7 +21,7 @@ import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList,
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
 import { useSessionMute, MuteIconButton, BellIcon } from './PhonePush.jsx';
-import { ReadView, FaceSwitch } from './ReadView.jsx'; // 읽기 화면
+import { ReadView, FaceSwitch, useReadAgain } from './ReadView.jsx'; // 읽기 화면
 import { canRead, readPhoneFace, savePhoneFace } from './lib/read-view.js';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { markInteracted, enterSession } from './touch.js';
@@ -139,8 +139,9 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   // 읽기 화면(기기마다 하나, 기본 터미널). 터미널을 붙이지 않는다. SDK 세션은 늘 읽기 화면이다
   const [face, setFace] = useState(() => readPhoneFace(store()));
   const readable = canRead(s);
-  const reading = sdk || (readable && face === 'read');
-  const pickFace = (read) => { const v = read ? 'read' : 'term'; setFace(v); savePhoneFace(store(), v); setDirect(false); setOverOpen(false); };
+  const once = useReadAgain(s); // "터미널에서 답하기"로 잠깐 터미널로 연 동안
+  const reading = sdk || (readable && face === 'read' && !once && s.state !== 'sleeping'); // 잠든 세션은 늘 잠든 화면
+  const pickFace = (read) => { const v = read ? 'read' : 'term'; setTermOnce(id, false); setFace(v); savePhoneFace(store(), v); setDirect(false); setOverOpen(false); };
   const narrow = useNarrow();
   const mute = useSessionMute(id);
   const live = alive && !reading; // 터미널을 붙이는가
@@ -194,7 +195,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
         <button type="button" className="mt-mp-back" data-action="mp-back" onClick={onBack}><Ic d={I.back} /><span>{t('phone.list')}</span></button>
         <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s)} /><span className="nm">{s.name}</span>{sdk ? <span className="mt-api-tag mt-sdk-tag">SDK</span> : null}{pinned ? <span className="mt-ms-mk" data-role="mp-mark-pin" title={t('mobile.pin')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
         {next && <button type="button" className="mt-mp-next" data-action="mp-next" onClick={() => onGo(next)}>{t('phone.nextShort', { n: needIds.filter((x) => x !== id).length })}<Ic d={I.right} s={16} /></button>}
-        {readable && <FaceSwitch className="phone" on={reading} onPick={pickFace} />}
+        {readable && <FaceSwitch className="phone" on={face === 'read' && !once} onPick={pickFace} />}
         {live && <button type="button" className={'mt-mp-ib mt-ms-kbbtn' + (direct ? ' on' : '')} data-action="mp-type-direct" aria-pressed={direct} aria-label={t(direct ? 'mobile.typeDirectOff' : 'mobile.typeDirect')} title={t('mobile.typeDirectTitle')} onPointerDown={noFocus} onClick={typeDirect}><Ic d={I.kb} /></button>}
         {!narrow && s.kind !== 'shell' && mute && <MuteIconButton m={mute} />}
         {!narrow && <button type="button" className={'mt-mp-ib' + (pinned ? ' on' : '')} data-action="mp-pin-session" aria-pressed={pinned} aria-label={t(pinned ? 'mobile.unpin' : 'mobile.pin')} onClick={pin}><Ic d={I.star} /></button>}
@@ -202,8 +203,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
       <div className={'mt-ms-termarea' + (reading ? ' reading' : '')} data-role="mp-termview" data-face={reading ? 'read' : 'term'}>
         {info && <SessionInfo s={s} sub={sub} t={t} onClose={() => setInfo(false)} pinned={pinned} onPin={pin} mute={s.kind !== 'shell' ? mute : null} />}
         {live && <TermPane s={s} scale={scale} direct={direct} onDirectEnd={() => setDirect(false)} />}
-        {reading && <ReadView s={s} className="phone" error={detail && detail.error} onTerminal={() => pickFace(false)} onText={() => { setPageKey('ask'); setOverOpen(true); }}
-          onWake={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))} />}
+        {reading && <ReadView s={s} className="phone" error={detail && detail.error} onTerminal={() => { setTermOnce(id, true); setDirect(false); setOverOpen(false); }} onText={() => { setPageKey('ask'); setOverOpen(true); }} />}
         {!reading && s.state === 'sleeping' && <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t('phone.asleep')}</p><button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button><LastText detail={detail} t={t} /></div>}
         {!reading && s.state === 'exited' && <div className="mt-mp-cover mt-ms-cover"><p>{t('phone.exited')}</p><LastText detail={detail} t={t} /></div>}
         {btn && !overOpen && (
