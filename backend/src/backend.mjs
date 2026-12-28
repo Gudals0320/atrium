@@ -98,6 +98,7 @@ import { claudeSubagentProgress } from './claude-subagents.mjs'; // P322: Claude
 import { codexSubagentProgress } from './codex-subagents.mjs'; // P326: Codex 서브에이전트 칩
 import { omoSubagentProgress } from './omo-subagents.mjs';
 import { agySubagentProgress } from './agy-subagents.mjs';
+import { dshSubagentProgress } from './dsh-subagents.mjs';
 import { dshHomeOf, dshSessionOf, findDshSession, readDshLastAnswer, refreshDshModel, waitDshAnswer } from './dsh.mjs'; // P270: dsh(DeepSeek Harness, dsh-tui) // P115: Claude Code 밖 하네스(env·PATH의 atrium·안내문·이어 가기)
 import { attachWorktrees } from './worktrees.mjs'; // P27: 워크트리 영역
 import { WorktreeSessions } from './worktree-session.mjs'; // P321: 빠른 워크트리 세션, 병합 맡기기
@@ -431,6 +432,12 @@ export class Backend {
       return f ? agySubagentProgress({ id: path.basename(f, '.db'), home: path.dirname(path.dirname(f)), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, cache: this.subCache }) : null;
     });
     registerKindProgress('agy', 'agy-subagents');
+    // dsh의 하위 에이전트(부모 기록이 알리는 하위 세션들)
+    registerProgressReader('dsh-subagents', ({ session: s, now }) => {
+      const f = s && !machineOf(s) ? currentOf(this, s, 'dsh', this.modelFileOf(s), now).f : null;
+      return f ? dshSubagentProgress({ file: f, home: this.cfg.dshHome || dshHomeOf(), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, cache: this.subCache }) : null;
+    });
+    registerKindProgress('dsh', 'dsh-subagents');
     // P8: 하위 세션 명령. 플러그인에 일 맡기기 스킬과 atrium 명령을 더하고, 이미 띄운 세션의 설정 파일에 env와 승인 규칙을 더한다
     this.branch = attachBranch(this);
     this.childAsks = new ChildAsks(this); // P384: 하위 질문은 부모가 받는다(요약 askRoute, atrium answer)

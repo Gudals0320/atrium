@@ -59,12 +59,12 @@ AI agents now do most of the first 90% of a task, so many tasks can run side by 
 | Claude Code | `claude` | Terminal state + HTTP hooks (question, last reply, errors) through a per-session settings file | Gets the `atrium` plugin and skill; steering; subagent progress chips |
 | Claude Code SDK | `claude-sdk` | Board relay over `claude -p` stream-json | Billed to API credits; conversation view and turn cost on the node |
 | Codex | `codex` | Terminal state + Codex logs | Steering; subagent chips; usage and credits |
-| Antigravity | `agy` | Terminal state | Usage windows |
+| Antigravity | `agy` | Terminal state | Subagent chips; usage windows |
 | opencode | `opencode` | Terminal state | |
 | pi | `pi` | Terminal state | Model list from `pi --list-models` |
-| DeepSeek (dsh) | `dsh` | Terminal state | |
+| DeepSeek (dsh) | `dsh` | Terminal state | Subagent chips |
 | Hermes | `hermes` | Terminal state + inner progress | Self-orchestrating: no board child verbs; queue-only input |
-| OmO | `omo` | Terminal state + inner progress | Self-orchestrating; queue and steering |
+| OmO | `omo` | Terminal state + inner progress | Self-orchestrating; queue and steering; subagent chips |
 | Shell / command | `shell`, `command` | Prompt detection + child processes | Shows the running command |
 
 A launcher is a harness plus model, effort, approval mode, arguments and environment. Paste a command line in Settings › Launchers to build one.

@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { subagentGroup, TURN_SLACK_MS } from './claude-subagents.mjs';
+import { noteAgain, subagentGroup, TURN_SLACK_MS } from './claude-subagents.mjs';
 import { clip } from './text.mjs';
 
 const ENDS = { completed: 'done', error: 'failed', lost: 'failed', cancelled: 'cancelled', interrupted: 'cancelled', paused: 'cancelled' };
@@ -42,7 +42,7 @@ function recordOf(root, id, child, fsx) {
 // 부모 대화 → 진행 | null. home: <omo>/agent, id: 부모 대화 ID
 export function omoSubagentProgress({ id, home, cwd = null, turnStartedAt = 0, aliveFrom = 0, now = Date.now(), cache = new Map(), fsx = fs } = {}) {
   if (!id || !home) return null;
-  const all = [];
+  const from = (turnStartedAt || 0) - TURN_SLACK_MS, all = [];
   for (const root of omoTaskRoots(home, cwd, fsx)) {
     const dir = path.join(root, 'tasks');
     let names; try { names = fsx.readdirSync(dir); } catch { continue; }
@@ -62,10 +62,11 @@ export function omoSubagentProgress({ id, home, cwd = null, turnStartedAt = 0, a
       const t = c.raw;
       if (t.parent !== id && t.root !== id) continue;
       const gone = t.state === 'running' && (t.at || 0) < aliveFrom;
-      Object.assign(c, { name: t.name || task, depth: t.depth, startedAt: t.startedAt || Math.round(st.birthtimeMs || st.mtimeMs), state: gone ? 'cancelled' : t.state, endedAt: gone ? t.at : t.endedAt });
+      noteAgain(c, { live: t.state === 'running' && !gone, from, at: t.at });
+      Object.assign(c, { name: t.name || task, depth: t.depth, startedAt: c.again || t.startedAt || Math.round(st.birthtimeMs || st.mtimeMs), state: gone ? 'cancelled' : t.state, endedAt: gone ? t.at : t.endedAt });
       if (c.state === 'running' && !c.file) c.file = recordOf(root, task, t.child, fsx);
       all.push(c);
     }
   }
-  return subagentGroup(all, { from: (turnStartedAt || 0) - TURN_SLACK_MS, now });
+  return subagentGroup(all, { from, now });
 }

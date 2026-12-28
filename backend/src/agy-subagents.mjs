@@ -10,13 +10,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { subagentGroup, SUB_STALE_MS, TURN_SLACK_MS } from './claude-subagents.mjs';
+import { noteAgain, subagentGroup, SUB_STALE_MS, TURN_SLACK_MS } from './claude-subagents.mjs';
 import { agyStepMessages } from './convo-read.mjs';
 import { clip } from './text.mjs';
 import { pbFields } from './token-usage-read.mjs';
 
 const LAST_STEPS = 12;
-const ASIDE = new Set(['send_message', 'manage_task']); // 부모에게 알리기, 뒤에서 도는 명령 살피기. 그 앞의 도구가 하는 일이다
 const sub = (b, no) => { try { const x = pbFields(Buffer.from(b || [])).find((f) => f[0] === no); return x ? x[1] : null; } catch { return null; } };
 const statOf = (f, fsx) => { try { return fsx.statSync(f); } catch { return null; } };
 function query(file, sql, ...args) {
@@ -36,7 +35,7 @@ function lookOf(c, file, fsx) {
   if (!a) return null;
   const idle = !!c.idle; // 뒤에서 도는 명령을 기다린다: "기다리겠다"는 글이 아니라 그 명령이 하는 일이다
   return { sig: [idle, a.size, a.mtimeMs, w ? w.size : 0, w ? w.mtimeMs : 0].join('/'),
-    msgs: () => query(file, 'SELECT idx, step_payload FROM steps ORDER BY idx DESC LIMIT ?', LAST_STEPS).reverse().flatMap((r) => agyStepMessages(r.idx, r.step_payload)).filter((m) => !ASIDE.has(m.tool) && !(idle && m.role !== 'tool_use')) };
+    msgs: () => query(file, 'SELECT idx, step_payload FROM steps ORDER BY idx DESC LIMIT ?', LAST_STEPS).reverse().flatMap((r) => agyStepMessages(r.idx, r.step_payload)).filter((m) => !(idle && m.role !== 'tool_use')) };
 }
 // 부모 대화 → 진행 | null. home: <agy>, id: 부모 대화 ID
 export function agySubagentProgress({ id, home, turnStartedAt = 0, aliveFrom = 0, now = Date.now(), cache = new Map(), fsx = fs, staleMs = SUB_STALE_MS } = {}) {
@@ -46,7 +45,7 @@ export function agySubagentProgress({ id, home, turnStartedAt = 0, aliveFrom = 0
   const rows = query(db, 'SELECT conversation_id AS id, parent_conversation_id AS parent, status, not_fully_idle AS open, killed, last_modified_time AS at FROM conversation_summaries WHERE nesting_depth > 0');
   const mine = new Map([[id, 0]]), left = rows.filter((r) => r.parent);
   for (let grew = true; grew;) { grew = false; for (const r of left) if (!mine.has(r.id) && mine.has(r.parent)) { mine.set(r.id, mine.get(r.parent) + 1); grew = true; } }
-  const all = [];
+  const from = (turnStartedAt || 0) - TURN_SLACK_MS, all = [];
   for (const r of left) {
     if (!mine.has(r.id)) continue;
     const key = `agy:${home}:${r.id}`, file = path.join(home, 'conversations', `${r.id}.db`), at = agyTime(r.at);
@@ -67,9 +66,11 @@ export function agySubagentProgress({ id, home, turnStartedAt = 0, aliveFrom = 0
       c.idle = /_IDLE$/.test(r.status || '');
       const wrote = Math.max(at || 0, ...[file, file + '-wal'].map((f) => (statOf(f, fsx) || {}).mtimeMs || 0));
       const gone = wrote < aliveFrom || now - wrote > staleMs;
+      noteAgain(c, { live: !gone, from, at: at || now });
+      if (c.again) c.startedAt = c.again;
       Object.assign(c, { endKey: null, state: gone ? 'cancelled' : 'running', endedAt: gone ? Math.round(wrote) : null });
     }
     all.push(c);
   }
-  return subagentGroup(all, { from: (turnStartedAt || 0) - TURN_SLACK_MS, now });
+  return subagentGroup(all, { from, now });
 }

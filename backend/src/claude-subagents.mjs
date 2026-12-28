@@ -91,6 +91,9 @@ export function claudeSubagentProgress({ transcript, turnStartedAt = 0, aliveFro
 
 // 진행의 갈래 항목 → 읽어 둔 갈래(기록 파일). 창에 보내는 값에는 경로를 싣지 않는다(subagent-now.mjs가 쓴다)
 export const branchOf = new WeakMap();
+// 지난 턴에 끝난 갈래가 일을 더 받아 다시 돌면(OmO, AGY, dsh) 그때를 시작으로 친다. 처음 시작으로 두면 그 사이에 끝난 남의 갈래까지 이번 묶음에 든다.
+// 갈래의 상태를 새로 정하기 전에 부른다. at: 다시 돌기 시작한 때
+export function noteAgain(c, { live, from, at }) { if (live && c.state && c.state !== 'running' && (c.endedAt || 0) < from) c.again = at; }
 // 갈래들({ id, name, depth, state, startedAt, endedAt }) → 이번 턴 묶음의 진행 | null. P326 Codex 읽개도 쓴다.
 // 묶음: 이번 턴에 시작했거나, 아직 돌거나, 이번 턴에 끝난 갈래(핵심) 가운데 가장 이른 시작 이후에 시작한 갈래 모두.
 // 끝 알림 턴이 여러 번 열려도 앞서 끝난 형제 갈래가 빠지지 않는다

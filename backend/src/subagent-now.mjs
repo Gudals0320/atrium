@@ -26,10 +26,12 @@ function gist(tool, i) {
   return {};
 }
 const LINES = { codex: codexMessagesOf, omo: piMessagesOf };
+const ASIDE = new Set(['send_message', 'manage_task']); // 부모에게 알리기(AGY, dsh), 뒤에서 도는 명령 살피기(AGY). 그 앞의 도구가 하는 일이다
 // 메시지들 → 마지막 걸음 | null. other: 다른 하네스의 도구 이름과 입력을 맞춘다
 function stepIn(msgs, other) {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
+    if (other && ASIDE.has(m.tool)) continue;
     if (m.role === 'tool_use') { const x = other ? readOther(m) : m; return { k: 'tool', tool: x.tool, input: gist(m.tool === 'eval' ? m.tool : x.tool, x.input) }; }
     if (m.role === 'assistant') return { k: 'write' };
     if (m.role === 'thinking' || m.role === 'user') return { k: 'think' };

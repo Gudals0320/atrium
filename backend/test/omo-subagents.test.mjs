@@ -57,6 +57,12 @@ test('끝난 작업에 일을 더 시키면 다시 돈다. 오래 그대로인 �
   assert.equal(read({ now: T0 + 3 * 3600e3, turnStartedAt: T0 + 2 * 3600e3 }).running, 1);
 });
 
+test('다음 턴에 일을 더 받은 작업은 그때부터 센다', (t) => {
+  const { put, read } = lab(t); put('a', { status: 'completed', terminal_at: iso(3) }); put('b', { status: 'completed', terminal_at: iso(4), started_at: iso(2) }); assert.equal(read().total, 2);
+  put('a', { updated_at: iso(100) }); const p = read({ turnStartedAt: T0 + 99000, now: T0 + 101000 });
+  assert.deepEqual([p.total, p.running, p.items[0].startedAt], [1, 1, T0 + 100000]);
+});
+
 test('쓰는 중인 작업 파일은 앞의 값을 두고 다음에 다시 읽는다. 그대로면 읽지 않는다', (t) => {
   const { put, read } = lab(t); let n = 0;
   const fsx = { ...fs, readFileSync: (...a) => { n++; return fs.readFileSync(...a); } };
