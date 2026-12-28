@@ -3,7 +3,8 @@
 // - session.read { session, rec?, afterSeq?, beforeSeq?, blocks? } → 대화 기록에서 그릴 것만. 읽기만 한다(session.messages·바깥 입구의 꼴은 그대로).
 //   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
 //   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
-//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from? } | { ok: false, why }
+//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from?, gone? } | { ok: false, why }
+//   gone: 이어 받는 창이 빼야 할 자리 [[처음, 끝)](사람이 앞 메시지로 되돌렸다, read-branch.mjs). 처음부터 받는 답에는 이미 빠져 있다
 //   subs: 도는 서브에이전트 줄 { total, running, failed, cancelled, items: [{ name, state, startedAt, endedAt, now? }] } | null(subagent-now.mjs)
 //   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
 // - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
@@ -26,6 +27,7 @@ import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotic
 import { shellWords } from './atrium-allow.mjs';
 import { isSdk } from './sdk-session.mjs';
 import { subsView } from './subagent-now.mjs';
+import { Branches, lineNode } from './read-branch.mjs';
 
 export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
 const SPAN_MAX = 8 << 20; // 한 번에 거슬러 읽는 바이트 상한(도구만 수천 번인 턴)
@@ -125,9 +127,25 @@ export class ReadReader extends ConvoReader {
   // 줄을 읽는 동안의 항목(this.cur)에 세션 정보(버전, 맥락 크기)도 남긴다
   parser(k) {
     const full = k === 'claude-sdk', of = LINE_KINDS[k], e = this.cur;
-    return (o, seq) => { if (e) noteMeta(e, full ? 'claude' : k, o, seq); return of ? others(of(o, seq)) : readLineMessages(o, seq, { full }); };
+    return (o, seq) => { if (e) noteMeta(e, full ? 'claude' : k, o, seq); if (this.found) { const x = lineNode(o, seq); if (x) this.found.push(x); } return of ? others(of(o, seq)) : readLineMessages(o, seq, { full }); };
   }
-  linesIn(e, buf, start) { this.cur = e; try { return super.linesIn(e, buf, start); } finally { this.cur = null; } }
+  // Claude Code 기록은 되돌려 버려진 갈래(read-branch.mjs)의 메시지를 뺀다. 이미 준 것이면 창이 빼도록 자리를 남긴다(e.gone)
+  linesIn(e, buf, start) {
+    this.cur = e; const own = e.k === 'claude' || e.k === 'claude-sdk'; this.found = own ? [] : null;
+    try {
+      const out = super.linesIn(e, buf, start);
+      if (!own) return out;
+      if (!e.br || (e.from === e.end && !e.msgs.length)) { e.br = new Branches(); e.top = -1; } // 새로 읽기 시작
+      const was = e.br.gone.length;
+      if (start >= e.end) e.br.push(this.found); else e.br.unshift(this.found);
+      if (out.length) e.top = Math.max(e.top, out[out.length - 1].seq);
+      if (!e.br.gone.length) return out;
+      if (e.br.gone.length !== was || start < e.end) e.msgs = e.msgs.filter((m) => !e.br.has(m.seq));
+      return out.filter((m) => !e.br.has(m.seq));
+    } finally { this.cur = null; this.found = null; }
+  }
+  // 갈래를 다 알 때까지도 읽는다: 읽은 곳 앞의 줄에서 갈라진 글이 있으면 버린 대화를 지금 것처럼 줄 수 있다
+  until(e, ok) { super.until(e, (msgs) => ok(msgs) && (!e.br || e.br.settled() || e.from <= e.end - SPAN_MAX)); }
   // AGY(db)와 눌린 기록은 통째로 읽힌 뒤 꼴을 맞춘다(이미 맞춘 것은 그대로)
   async sync(e) {
     if (e.k === 'dsh') { let st; try { st = fs.statSync(e.f); } catch { return { exists: false }; } const n = e.fresh || st.size < e.end ? 0 : e.msgs.length; syncDsh(e, st.size); e.msgs = e.msgs.slice(0, n).concat(others(e.msgs.slice(n))); return { exists: true }; }
@@ -142,6 +160,7 @@ export class ReadReader extends ConvoReader {
     while (i > 0 && e.msgs[i - 1].seq === e.msgs[i].seq) i--;
     if (i <= 0) return;
     e.msgs = e.msgs.slice(i); e.from = e.msgs[0].seq; e.complete = false; e.stepsTried = false;
+    if (e.br) e.br.cut(e.from);
   }
 }
 
@@ -361,7 +380,7 @@ export class ReadView {
     const n = Math.min(Math.max(1, Math.floor(numOr(p.blocks, BLOCKS_DEFAULT))), BLOCKS_MAX);
     const R = this.reader;
     const cont = p.rec === rec; // 같은 기록을 이어 읽는다
-    const last = () => (e.msgs.length ? e.msgs[e.msgs.length - 1].seq : -1);
+    const last = () => Math.max(e.top ?? -1, e.msgs.length ? e.msgs[e.msgs.length - 1].seq : -1); // 버려진 갈래의 줄도 센다: 창이 이미 받은 자리다
     const wide = (end) => { const stop = end - SPAN_MAX; return () => e.from <= stop; };
     if (cont && p.beforeSeq != null) {
       const before = numOr(p.beforeSeq, 0);
@@ -382,7 +401,8 @@ export class ReadView {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
       const list = from != null ? e.msgs.filter((m) => m.seq >= from) : after === last() ? [] : e.msgs.filter((m) => m.seq > after);
-      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), lastSeq: last(), ...(from != null ? { from } : {}), ...more };
+      const gone = e.br ? e.br.gone.filter((x) => x[1] > after) : [];
+      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), lastSeq: last(), ...(from != null ? { from } : {}), ...(gone.length ? { gone } : {}), ...more };
     }
     const far = wide(e.end);
     R.until(e, (msgs) => far() || blocksBack(msgs, msgs.length, n) >= 0);

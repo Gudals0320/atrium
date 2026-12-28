@@ -100,6 +100,8 @@ export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
+  const out = (m) => r.gone.some(([a, b]) => m.seq >= a && m.seq < b); // 앞 메시지로 되돌려 버려진 대화
+  if (r.gone && msgs.some(out)) msgs = msgs.filter((m) => !out(m));
   if (r.from != null) { // AGY: 끝 몇 단계는 다시 온 것으로 갈아 끼운다(달라졌을 때만)
     const i = cur.msgs.findIndex((m) => m.seq >= r.from), old = i < 0 ? [] : cur.msgs.slice(i);
     msgs = JSON.stringify(old) === JSON.stringify(r.messages) ? cur.msgs : (i < 0 ? cur.msgs : cur.msgs.slice(0, i)).concat(r.messages);
