@@ -82,5 +82,5 @@
 @keyframes rv-spin { to { transform: rotate(1turn); } }
 @keyframes rv-fill { from { transform: scaleX(0); } 70%, to { transform: scaleX(1); } }
 html[data-board-moving] .rv-dot::after, html[data-board-moving] .rv-now .steps i.n::after { animation-play-state: paused; }
-html[data-work-light="off"] .rv *, html[data-work-light="off"] .rv *::after, html.mt-lite .rv *, html.mt-lite .rv *::after { animation: none; transition: none; }
-@media (prefers-reduced-motion: reduce) { html[data-work-light="system"] .rv *, html[data-work-light="system"] .rv *::after { animation: none; transition: none; } }
+html[data-work-light="off"] .rv *, html[data-work-light="off"] .rv *::after, html.mt-lite .rv *, html.mt-lite .rv *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { html[data-work-light="system"] .rv *, html[data-work-light="system"] .rv *::after { animation: none !important; transition: none !important; } }

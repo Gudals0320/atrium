@@ -18,6 +18,7 @@ const PATHS = {
 };
 const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[k]} /></svg>;
 const stop = (e) => e.stopPropagation();
+const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
@@ -39,9 +40,9 @@ function useRead(s) {
   }, [id, put]);
   const older = useCallback(() => {
     const me = st.current, c = cur.current;
-    if (me.older || !c.more || !c.rec) return;
+    if (me.older || !c.more || !c.rec) return Promise.resolve();
     me.older = true;
-    api.call('session.read', { session: id, rec: c.rec, beforeSeq: c.firstSeq }).then((r) => put(mergeRead(cur.current, r, { how: 'older' }))).catch(() => {}).finally(() => { me.older = false; });
+    return api.call('session.read', { session: id, rec: c.rec, beforeSeq: c.firstSeq }).then((r) => put(mergeRead(cur.current, r, { how: 'older' }))).catch(() => {}).finally(() => { me.older = false; });
   }, [id, put]);
   useEffect(() => { pull(); return api.on('$open', pull); }, [pull]);
   const now = s.sdkFace && s.sdkFace.now; // SDK 세션은 지금 하는 일이 바뀔 때도
@@ -110,7 +111,7 @@ const Item = memo(function Item({ it, fresh, detail }) {
   if (it.type === 'sent') return <Bubble cls={`rv-peer sent${cls}`} role="read-sent" k="sent" head={t('read.to', { name: it.to || '?' })} text={it.text} lines={4} />;
   const w = it.who || { k: 'human' };
   if (w.k === 'human' || w.k === 'entry') return <Bubble cls={`rv-me${cls}`} role="read-me" k={w.k} head={w.k === 'entry' && w.name ? `⇄ ${w.name}` : null} text={it.text} lines={12} />;
-  return <Bubble cls={`rv-peer${cls}`} role="read-peer" k={w.k} head={w.k === 'board' ? 'Atrium' : w.name ? `@${w.name}` : t('read.someone')} text={it.text} lines={4} />;
+  return <Bubble cls={`rv-peer${cls}`} role="read-peer" k={w.k} head={w.k === 'board' ? 'Atrium' : w.name ? `@${w.name}` : t('read.someone')} text={w.k === 'board' ? it.text.replace(/^\[Atrium[^\]\n]*\]\s*/, '') : it.text} lines={4} />;
 }, (a, b) => a.fresh === b.fresh && a.detail === b.detail && itemKey(a.it) === itemKey(b.it) && itemSig(a.it) === itemSig(b.it));
 
 // 대화 목록
@@ -120,23 +121,32 @@ function ReadLog({ s, read, items, detail = false }) {
   const box = useRef(null);
   const [draw, setDraw] = useState(DRAW);
   const seen = useRef(null); // 이미 그린 항목. 첫 받기·위로 더 받기로 온 것은 들어오는 움직임이 없다
-  const before = useRef(null); // 위로 더 받기 전의 높이
+  const anchor = useRef(null); // 위로 더 받는 동안 붙잡아 둘 항목 { el, top, last }
   const all = items;
   const list = all.length > draw ? all.slice(all.length - draw) : all;
-  const quiet = !seen.current || before.current != null;
+  const quiet = !seen.current || anchor.current != null;
   if (v.loaded) { const m = seen.current || new Map(); for (const it of list) { const k = itemKey(it); if (!m.has(k)) m.set(k, !quiet); } seen.current = m; }
   const bottom = () => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; };
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
-    if (before.current != null) { el.scrollTop += el.scrollHeight - before.current; before.current = null; } else if (follow.current) bottom();
+    const a = anchor.current;
+    if (a) { if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top / scaleOf(el) - a.top; if (a.last) anchor.current = null; } else if (follow.current) bottom();
   }, [items, draw]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 칸 크기가 바뀌어도(카드 크기, 휴대폰 키보드) 끝을 보고 있었으면 끝에 머문다
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => { if (follow.current) bottom(); }); ro.observe(el);
     return () => ro.disconnect();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onScroll = () => { const el = box.current; if (!el) return; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
-  const more = (e) => { stop(e); const el = box.current; before.current = el ? el.scrollHeight : 0; follow.current = false; setDraw((n) => n + DRAW_MORE); if (all.length <= draw + DRAW_MORE) older(); };
+  const onScroll = () => { const el = box.current; if (!el) return; hold(); follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
+  // 붙잡은 항목이 지금 있는 자리(받는 동안 사람이 스크롤하면 그 자리로 바뀐다)
+  function hold() { const a = anchor.current, el = box.current; if (a && a.el && a.el.isConnected && el) a.top = a.el.getBoundingClientRect().top / scaleOf(el); }
+  const more = (e) => {
+    stop(e);
+    const fetch = all.length <= draw + DRAW_MORE && v.more;
+    anchor.current = { el: e.currentTarget.nextElementSibling, top: 0, last: !fetch }; hold();
+    follow.current = false; setDraw((n) => n + DRAW_MORE);
+    if (fetch) older().finally(() => { requestAnimationFrame(() => { anchor.current = null; }); });
+  };
   const hidden = all.length > list.length || v.more;
   const why = v.loaded && !all.length ? (v.why && v.why !== 'no_record' ? 'read.unreadable' : 'read.empty') : null;
   return (
