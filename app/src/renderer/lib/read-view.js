@@ -76,13 +76,13 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r && !r.ok && r.why === 'unreadable' && cur && cur.msgs.length) return cur; // 쓰는 중이라 잠깐 못 읽은 것: 받은 것을 그대로 둔다
   if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
@@ -163,3 +163,25 @@ export function stepMarks(steps, max = 10) {
 
 // 끝을 보고 있는가: left는 끝까지 남은 스크롤, room은 대화 끝 아래 빈 자리의 높이. 빈 자리 안에서만 올렸으면(마지막 글이 다 보이면) 끝으로 친다
 export const atEnd = (left, room = 0) => left < Math.max(40, room + 1);
+
+// ---------- 서브에이전트 줄(상태 칸 위) ----------
+export const SUB_ROWS = 3; // 접었을 때 보이는 줄 수
+// 지금 하는 일의 글. 도구 이름과 대상은 대화의 도구 줄(callRow)과 같다. 모르면 ''
+export function subNow(now, t) {
+  if (!now) return '';
+  if (now.k === 'write') return t('read.sub.now.write');
+  const r = now.k === 'tool' ? callRow({ tool: now.tool, input: now.input }) : null;
+  if (!r || !r.kind) return t('read.sub.now.think'); // 할 일 목록·기다리기는 도구 줄에도 없다
+  return r.kind === 'agent' ? t('read.sub.now.agent') : t(`read.sub.now.${r.kind}`, { f: r.name });
+}
+// session.read의 subs → { head: [글], bad, cut, rows: [{ key, name, state, text, ms }], more, all } | null. 도는 것(시작한 차례)이 먼저, 그다음 늦게 끝난 것부터
+export function subStrip(v, t, { now = Date.now(), open = false, max = SUB_ROWS } = {}) {
+  if (!v || !v.total || !Array.isArray(v.items) || !v.items.length) return null;
+  const live = v.items.filter((x) => x.state === 'running').sort((a, b) => a.startedAt - b.startedAt);
+  const rest = v.items.filter((x) => x.state !== 'running').sort((a, b) => (b.endedAt || 0) - (a.endedAt || 0));
+  const list = [...live, ...rest], shown = open ? list : list.slice(0, max);
+  const head = [v.running ? t('read.sub.running', { n: v.running }) : null, t('read.sub.done', { done: v.total - v.running, total: v.total })].filter(Boolean);
+  const bad = v.failed ? t('read.sub.failed', { n: v.failed }) : null, cut = v.cancelled ? t('read.sub.cancelled', { n: v.cancelled }) : null; // 취소는 사람이 한 일이라 붉게 보이지 않는다
+  const rows = shown.map((x) => { const run = x.state === 'running', end = run ? now : x.endedAt; return { key: `${x.startedAt}|${x.name}`, name: x.name, state: x.state, text: run ? subNow(x.now, t) : t(`read.sub.state.${x.state}`), ms: x.startedAt && end ? Math.max(0, end - x.startedAt) : null }; });
+  return { head, bad, cut, rows, more: v.total - rows.length, all: v.total };
+}

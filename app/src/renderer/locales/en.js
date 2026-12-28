@@ -3328,6 +3328,11 @@ export default {
     askOther: 'Waiting for your answer',
     answerInTerminal: 'Answer in the terminal',
     steps: 'Tasks {n}',
+    sub: {
+      title: 'Subagents', running: '{n} working', done: '{done}/{total} done', failed: '{n} failed', cancelled: '{n} cancelled', more: '{n} more',
+      state: { pending: 'Waiting', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' },
+      now: { read: 'Reading: {f}', edit: 'Editing: {f}', run: 'Command: {f}', search: 'Searching: {f}', web: 'Web: {f}', agent: 'Handed to a subagent', other: 'Tool: {f}', think: 'Thinking', write: 'Writing' },
+    },
     sec: '{s}s',
     min: '{m}m {s}s',
     hour: '{h}h {m}m',

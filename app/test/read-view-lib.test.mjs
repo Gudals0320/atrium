@@ -5,7 +5,7 @@ import { buildItems } from '../src/renderer/lib/sdk-face.js';
 import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -151,4 +151,23 @@ test('지금 하는 일의 자리: 답이 필요하면 아래, 일하는 중·�
 
 test('끝을 보고 있는가: 빈 자리 안에서만 올렸으면 끝, 마지막 글이 잘리면 아니다. 빈 자리가 없거나 낮으면 40px', () => {
   assert.deepEqual([[0, 0], [39, 0], [40, 0], [100, 100], [102, 100], [39, 24], [41, 24]].map(([l, r]) => atEnd(l, r)), [true, true, false, true, false, true, false]);
+});
+
+test('서브에이전트 줄: 도는 것 먼저 세 줄, 나머지는 외 n개, 펼치면 모두. 끝·실패·취소와 걸린 시간', () => {
+  const it = (name, state, startedAt, endedAt = null, now) => ({ name, state, startedAt, endedAt, ...(now ? { now } : {}) });
+  const v = { total: 5, running: 2, failed: 1, cancelled: 0, items: [it('느린 일', 'running', 3000, null, { k: 'tool', tool: 'Bash', input: { command: 'npm test' } }), it('첫 일', 'running', 1000, null, { k: 'tool', tool: 'Read', input: { file_path: 'C:\\x\\auth.js' } }), it('a', 'done', 1000, 5000), it('b', 'failed', 1000, 9000), it('c', 'done', 1000, 7000)] };
+  const K = (k, p) => translate('ko', k, p), x = subStrip(v, K, { now: 63000 });
+  assert.equal(x.head.join(' · '), '2개 작업 중 · 3/5 끝남'); assert.deepEqual([x.bad, x.cut], ['실패 1', null]);
+  assert.deepEqual(x.rows.map((r) => [r.name, r.state, r.text, r.ms]), [['첫 일', 'running', '파일 읽기: auth.js', 62000], ['느린 일', 'running', '명령: npm test', 60000], ['b', 'failed', '실패', 8000]]);
+  assert.equal(x.more, 2); assert.equal(x.rows.length, SUB_ROWS);
+  const all = subStrip(v, K, { now: 63000, open: true }); assert.deepEqual(all.rows.slice(2).map((r) => r.name), ['b', 'c', 'a']); assert.equal(all.more, 0);
+  const end = subStrip({ total: 2, running: 0, failed: 0, cancelled: 1, items: [it('a', 'done', 1, 2), it('b', 'cancelled', 1, 3)] }, K); assert.deepEqual([end.head, end.bad, end.cut, end.rows[0].text], [['2/2 끝남'], null, '취소 1', '취소됨']);
+  assert.equal(subStrip(null, K), null); assert.equal(subStrip({ total: 0, items: [] }, K), null);
+  assert.equal(subStrip({ total: 1, running: 1, items: [it('a', 'running', 9000)] }, K, { now: 1000 }).rows[0].ms, 0, '시계가 어긋나도 음수가 아니다');
+});
+test('서브에이전트가 지금 하는 일: 도구 줄과 같은 이름, 모르면 빈 글', () => {
+  const K = (k, p) => translate('ko', k, p), E = (k, p) => translate('en', k, p), T = (tool, input) => ({ k: 'tool', tool, input });
+  assert.equal(subNow(null, K), ''); assert.equal(subNow({ k: 'write' }, K), '글 쓰는 중'); assert.equal(subNow({ k: 'think' }, E), 'Thinking'); assert.equal(subNow(T('TodoWrite', {}), K), '생각하는 중');
+  assert.equal(subNow(T('Edit', { file_path: 'a/b.css' }), K), '파일 고치기: b.css'); assert.equal(subNow(T('Grep', { pattern: 'x y' }), E), 'Searching: x y'); assert.equal(subNow(T('Agent', { description: 'z' }), K), '서브에이전트에 맡김');
+  for (const k of ['read', 'edit', 'run', 'search', 'web', 'other']) for (const l of [ko, en]) assert.match(l.read.sub.now[k], /\{f\}/);
 });

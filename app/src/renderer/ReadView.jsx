@@ -15,7 +15,7 @@ import { PathBases, PathText, PathLink, PathHref, FileRef } from './PathText.jsx
 import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip } from './lib/read-view.js';
 import './read.css';
 
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
@@ -23,13 +23,14 @@ const PATHS = {
   read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
   web: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', agent: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c0-4 3-6 7-6s7 2 7 6', other: 'M12 5v14M5 12h14', chev: 'M9 6l6 6-6 6',
   send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', folder: 'M3 6h6l2 3h10v10H3z', branch: 'M6 9v6M18 9c0 5-12 2-12 6M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM18 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  check: 'M5 12.5l4.500 4.500L19 7.500', cross: 'M7 7l10 10M17 7L7 17',
   ask: 'M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6zM9 12l2 2 4-4', edits: 'M4 20h4L19 9l-4-4L4 16z', auto: 'M13 3L5 14h6l-1 7 8-11h-6z', plan: 'M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5', limited: 'M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3', all: 'M12 4l9.500 16h-19zM12 10v4M12 17v.5',
 };
 const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[k]} /></svg>;
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
-const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.info, v.line, v.out]);
+const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.info, v.line, v.out, v.subs]);
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
   const id = s.sessionId;
@@ -58,7 +59,7 @@ function useRead(s) {
   const now = s.sdkFace && s.sdkFace.now; // SDK 세션은 지금 하는 일이 바뀔 때도
   const key = `${s.state}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
   useEffect(() => { const h = setTimeout(pull, 250); return () => clearTimeout(h); }, [key, pull]);
-  const busy = s.state === 'working';
+  const busy = s.state === 'working' || !!(v.subs && v.subs.running); // 턴이 끝난 뒤에도 백그라운드 서브에이전트가 돌면 이어 묻는다
   // 일하는 동안은 이어 묻는다. 턴이 끝난 뒤 한 번 더(상태 줄은 턴 끝 조금 뒤에 바뀐다), 보낸 글이 아직 들어가지 않았으면 들어갈 때까지
   const out = !busy && !!v.out && Object.values(v.out).some((x) => x === 'queued' || x === 'sending');
   useEffect(() => { if (!busy && !out) return undefined; const h = setInterval(() => { if (!document.hidden) pull(); }, busy ? POLL_MS : OUT_MS); return () => clearInterval(h); }, [busy, out, pull]);
@@ -278,6 +279,32 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
   );
 }
 
+// 도는 서브에이전트(읽기 전용): 상태 칸 위에 붙박이. 머리줄을 누르면 모두 보인다(기억하지 않는다). 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
+function SubStrip({ v }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [, tick] = useState(0);
+  const run = !!(v && v.running);
+  useEffect(() => { if (!run) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [run]);
+  const x = subStrip(v, t, { open });
+  useEffect(() => { if (!x) setOpen(false); }, [!x]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!x) return null;
+  return (
+    <div className={`rv-subs nodrag${open ? ' open' : ''}`} data-role="read-subs" data-open={open ? '1' : '0'} data-running={v.running} data-total={v.total} onMouseDown={stop}>
+      <button type="button" className="hd" data-action="read-subs" aria-expanded={open} onClick={(e) => { stop(e); setOpen((o) => !o); }}>
+        <Ic k="agent" /><b>{t('read.sub.title')}</b><span className="n">{x.head.join(' · ')}{x.bad ? <> · <em>{x.bad}</em></> : null}{x.cut ? ` · ${x.cut}` : null}</span><span className="up"><Ic k="chev" /></span>
+      </button>
+      <div className="ls" data-role="read-subs-list">
+        {x.rows.map((r) => <div key={r.key} className={`ro ${r.state}`} data-role="read-sub" data-state={r.state} title={r.text ? `${r.name}\n${r.text}` : r.name}>
+          {r.state === 'running' ? <span className="rv-dot" aria-hidden="true" /> : <Ic k={r.state === 'done' ? 'check' : 'cross'} />}
+          <b>{r.name}</b><span className="w">{r.text}</span>{r.ms != null ? <span className="t">{durText(r.ms, t)}</span> : null}
+        </div>)}
+        {x.more > 0 ? <div className="mo" data-role="read-subs-more">{t('read.sub.more', { n: x.more })}</div> : null}
+      </div>
+    </div>
+  );
+}
+
 function useReadItems(s) {
   const read = useRead(s);
   const items = useMemo(() => visibleItems(dropAsked(buildItems(read.v.msgs, { max: Infinity }), s)), [read.v.msgs, s.state, s.ask]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -300,6 +327,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
       <div className="rv-foot" data-role="read-foot">
         {float}
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
+        <SubStrip v={read.v.subs} />
         <StatusBar s={s} v={read.v} phone={className === 'phone'} />
       </div>
     </div>

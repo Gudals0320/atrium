@@ -137,7 +137,8 @@ function GitLine({ s }) {
 
 // P11: 콘솔 머리(목업): 종류 아이콘, 세션마다 다른 색 점, 이름(굵게), 표시들, 오른쪽에 상태 알약과 동작 아이콘.
 //   머리 높이와 글은 월드 28px·13px(P324: 배율과 상관없이 고정. 화면에서 8px 아래가 되는 배율부터는 틀 얼굴로 가린다)
-function Header({ s, onKill, onMenu, onScheds }) {
+// strip: 읽기 화면이 서브에이전트 줄을 보이는 카드라 같은 것을 말하는 칩을 뺀다
+function Header({ s, strip = false, onKill, onMenu, onScheds }) {
   const t = useT();
   const waiting = s.state === 'waiting' || s.state === 'trust_wait';
   useTick(waiting);
@@ -165,7 +166,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       {dockBranch && <span className={`mt-dock-branch${dbKind === 'wt' ? ' wt' : ''}`} data-role="dock-branch" data-branch={dbName} title={t(dbKind === 'wt' ? 'dockWorkers.branchWt' : 'dockWorkers.branchMain', { branch: dbName })}>⎇ {dbName}</span>}
       <MachineChip s={s} t={t} />
       <OrchTag s={s} />
-      <ProgressChip s={s} />
+      {!(strip && s.subs) && <ProgressChip s={s} />}
       <DecisionMark sessionId={s.sessionId} />
       <ManagerChip sessionId={s.sessionId} />
       {/* 표시들은 좁으면 먼저 잘린다(이름이 먼저 보이게) */}
@@ -670,7 +671,7 @@ function SessionNodeInner({ id, selected }) {
       {/* P23: 덩어리 안에서는 가장자리 손잡이 대신 가운데 점으로 잇는다(분할선과 겹치지 않게, 잇기 모드에서만 끈다) */}
       {docked && <Handle type="source" position={Position.Top} id="c" className="mt-handle h-c nodrag" title={t('dock.dotTitle')} />}
       {runsRing(tier, face) && <RunRing w={n.w} h={n.h} />}
-      {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
+      {face !== 'icon' && <Header s={s} strip={face === 'close' && reader && (read || s.billing === 'sdk')} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
       {!far && !(read && reader && face === 'close') && <GitLine s={s} />}
       {!far && <FollowLine s={s} />}

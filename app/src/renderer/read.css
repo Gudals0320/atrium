@@ -1,7 +1,7 @@
 /* 읽기 화면(ReadView.jsx). 판 화면 묶음과 휴대폰 묶음에 함께 들어간다(styles.css는 휴대폰이 읽지 않는다).
    바탕 글자는 16px × 터미널 글자 배율(ReadView.jsx가 적는다. 같은 배율의 터미널 14px 고정폭 글자와 비슷하게 읽힌다), 휴대폰은 .rv.phone이 정한다. 나머지는 그 비율(em)이다. 색은 tokens.css의 변수.
    움직임: 들어올 때 한 번(짧게), 되풀이는 steps()로 초당 10번쯤. 판 설정 workLight가 끔이면 모두 멈춘다(아래 끝) */
-.rv { --pad: 20px; --col: 60em; position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; color: var(--text); cursor: default; }
+.rv { container: rv / size; --pad: 20px; --col: 60em; position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; color: var(--text); cursor: default; }
 .rv button { font: inherit; }
 .rv svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; width: 1em; height: 1em; flex: none; }
 /* 넓은 카드에서는 글 줄이 너무 길어지지 않게 가운데 칸으로 모은다 */
@@ -87,6 +87,19 @@
 .rv-bar .cost { color: var(--text); font-weight: 600; } .rv-bar .ex { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 @container (max-width: 620px) { .rv-bar .in2 { gap: 7px 14px; } .rv-bar .g { gap: 6px 12px; } .rv-bar .gauge { width: 28px; } .rv-bar .mt small, .rv-bar .dir em { display: none; } }
 @container (max-width: 440px) { .rv-bar .g > .mdl, .rv-bar .perm small { display: none; } } /* 휴대폰 폭: 모델은 머리줄에 있다 */
+/* 도는 서브에이전트: 상태 칸 위. 목록은 세 줄, 펼치면 모두를 잘리지 않은 글로 카드 높이의 40%까지(그 안에서 스크롤) */
+.rv-subs { border-top: 1px solid var(--con-line); background: var(--panel); font-size: .9em; line-height: 1.45; color: var(--text-2); padding: 6px 0 7px; cursor: default; }
+.rv-subs .hd { display: flex; align-items: center; gap: 7px; width: 100%; padding: 2px var(--pad); border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.rv-subs .hd > svg { color: var(--dim); } .rv-subs .hd > b { font-weight: 650; color: var(--text); } .rv-subs .hd .n { min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; } .rv-subs .hd em { font-style: normal; color: var(--bad); }
+.rv-subs .up { flex: none; margin-left: auto; color: var(--dim); } .rv-subs .up svg { width: 1.2em; height: 1.2em; transform: rotate(-90deg); } .rv-subs.open .up svg { transform: rotate(90deg); }.rv-subs .ls { padding: 2px var(--pad) 0; } .rv-subs.open .ls { max-height: 40cqh; overflow-y: auto; overscroll-behavior: contain; }
+.rv-subs .ro { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 1px 0; white-space: nowrap; } .rv-subs .ro > svg { width: 14px; height: 14px; color: var(--ok); }
+.rv-subs .ro > b { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); } .rv-subs .w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); } .rv-subs .t { flex: none; color: var(--dim); font-variant-numeric: tabular-nums; }
+.rv-subs .ro:not(.running) > b { font-weight: 500; color: var(--text-2); } .rv-subs .failed > svg, .rv-subs .failed .w { color: var(--bad); } .rv-subs .cancelled > svg { color: var(--dim); }
+.rv-subs .rv-dot::before { inset: 4px; background: var(--st-working); } .rv-subs .rv-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--st-working); border-right-color: var(--st-working); animation: rv-spin 1.2s steps(12) infinite; }
+.rv-subs.open .ro { align-items: baseline; white-space: normal; overflow-wrap: anywhere; } .rv-subs.open .ro > svg, .rv-subs.open .ro > .rv-dot { align-self: flex-start; margin-top: .2em; }
+.rv-subs .mo { padding-left: 22px; color: var(--dim); }
+.rv.phone .rv-subs .hd { min-height: 34px; } .rv.phone .rv-subs { padding: 2px 0 3px; } .rv.phone .rv-subs:not(.open) .ls { display: none; } .rv.phone .rv-subs .ro { padding: 4px 0; }
+@container rv (max-height: 20em) { .rv-subs { padding: 3px 0; } .rv-subs:not(.open) .ls { display: none; } }
 /* 휴대폰: 늘 한 줄. 누르면 나머지가 위로 펼쳐진다. 폭은 글자 크기에 견준다(em) */
 .rv-foot { flex: none; position: relative; min-width: 0; }
 .rv-bar.one .line { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 42px; padding: 5px var(--pad); border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; }
