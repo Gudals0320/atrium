@@ -626,7 +626,16 @@ async function fixlive() {
   try { await fly(page, 'rv-live'); await sleep(1000); await once('PC, 답이 끝난 뒤', page, N('rv-live'), false, false); await once('PC, 도구가 도는 중', page, N('rv-live'), false, true); check('페이지 오류 없음', !errs.length, errs); } finally { await closeApp(app); }
   await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
     await go('rv-live'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900);
-    await once('휴대폰, 답이 끝난 뒤', pg, '[data-role=mp-session]', true, false); await once('휴대폰, 도구가 도는 중', pg, '[data-role=mp-session]', true, true); check('휴대폰 페이지 오류 없음', !pe.length, pe);
+    const S = '[data-role=mp-session]'; await once('휴대폰, 답이 끝난 뒤', pg, S, true, false); await once('휴대폰, 도구가 도는 중', pg, S, true, true);
+    // 휴대폰이 터미널을 열어 크기를 가져간 뒤(글판을 연 높이까지), 목록에 다 보이지 않을 만큼 글이 쌓였을 때
+    for (let i = 1; i <= 5; i++) { atrium('send', '@rv-live', '쌓는 글 ' + i + ': 숫자 ' + i + '만 답해 줘.'); await until('working', 15000); await until('ready'); await sleep(900); }
+    for (const [name, h] of [['', 852], ['(글판을 연 높이)', 516]]) {
+      await pg.setViewportSize({ width: 393, height: h }); await pg.tap('[data-action=face-term]'); await sleep(2500); await pg.tap(S + ' .xterm').catch(() => {}); await sleep(1500);
+      const z = call('terminal.snapshot', { session: ids['rv-live'], format: 'text' }), size = (z.cols || Math.max(...z.text.split('\n').map((l) => (/^[─▔]+/.exec(l) || [''])[0].length))) + 'x' + (z.rows || z.text.split('\n').length); await pg.screenshot({ path: path.join(OUT, 'fixlive-size-' + h + '.png') });
+      await pg.tap('[data-action=face-read]'); await sleep(900); await pg.setViewportSize({ width: 393, height: 852 }); await sleep(500);
+      const n = call('terminal.snapshot', { session: ids['rv-live'], format: 'text' }).text.split('\n').length; log('휴대폰이 가져간 터미널 ' + size + ', 읽기로 돌아온 뒤 줄 ' + n);
+      await once('휴대폰이 가져간 크기 ' + size + name + ', 답이 끝난 뒤', pg, S, true, false); await once('휴대폰이 가져간 크기 ' + size + name + ', 도구가 도는 중', pg, S, true, true);
+    } check('휴대폰 페이지 오류 없음', !pe.length, pe);
   });
   atrium('kill', 'rv-live', '--yes');
 }

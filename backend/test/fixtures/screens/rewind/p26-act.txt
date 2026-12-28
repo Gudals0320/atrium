@@ -1,0 +1,26 @@
+
+
+● 5
+
+✻ Baked for 1s · done 오전 2:14
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore to the point before you sent this
+  message:
+
+  │ 채우는 글 2: 조금 길게 써서 좁은
+  │ 화면에서 줄이 넘치게 한다. 숫자 2만
+  │ 답해 줘.
+  │ (13s ago)
+
+  The conversation goes back to before this
+  message.
+  The code will be unchanged.
+
+  ❯ 1. Restore conversation
+    2. Summarize from here
+    3. Summarize up to here
+    4. Never mind
+
+  enter to confirm · esc to go back

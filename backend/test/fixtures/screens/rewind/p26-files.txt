@@ -1,0 +1,26 @@
+
+✻ Cooked for 2s · done 오전 2:24
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore to the point before you sent this
+  message:
+
+  │ Write 도구로 t1014.txt 에 "x" 를 써
+  │ 줘. 짧게 답해.
+  │ (20s ago)
+
+  The conversation goes back to before this
+  message.
+  The code will be restored -1 in
+  t1014.txt.
+
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+  ↓ 5. Summarize up to here
+
+  ⚠ Restored files go back whole, losing
+  later changes by anyone. Bash changes to
+  other files are not undone.

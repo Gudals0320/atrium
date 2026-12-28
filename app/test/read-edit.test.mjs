@@ -50,6 +50,6 @@ test('키: Enter 보내기, Shift+Enter 줄바꿈, 조합 중의 Enter·Esc는 �
   assert.equal(k({}), 'send'); assert.equal(k({ shiftKey: true }), null); assert.equal(k({ isComposing: true }), null); assert.equal(k({ keyCode: 229 }), null); assert.equal(k({ key: 'Escape' }), 'cancel'); assert.equal(k({ key: 'Escape', isComposing: true }), null); assert.equal(k({}, true), null); assert.equal(k({ key: 'a' }), null); assert.equal(editKey({ key: 'Escape' }, false, true), null, '옛 글을 거둔 뒤에는 Esc로 버리지 않는다');
 });
 test('까닭과 자리의 글이 두 언어에 모두 있다(판의 까닭 전부)', () => {
-  const at = (o, p) => p.split('.').reduce((x, y) => x && x[y], o), reasons = ['empty', 'unsupported', 'busy', 'asking', 'compacting', 'not_ready', 'delivering', 'typing', 'changed', 'vim', 'screen', 'queued', 'draft', 'still_running', 'box', 'no_list', 'other_row', 'no_actions', 'other_quote', 'not_seen', 'new_turn', 'gone', 'timeout', 'error', 'not_sent', 'unconfirmed'];
+  const at = (o, p) => p.split('.').reduce((x, y) => x && x[y], o), reasons = ['empty', 'unsupported', 'busy', 'asking', 'compacting', 'not_ready', 'delivering', 'typing', 'changed', 'vim', 'screen', 'queued', 'draft', 'still_running', 'box', 'no_list', 'other_row', 'small', 'no_actions', 'other_quote', 'not_seen', 'new_turn', 'gone', 'timeout', 'error', 'not_sent', 'unconfirmed'];
   for (const d of [ko, en]) { for (const r of reasons) assert.equal(typeof at(d, whyKey(r)), 'string', r); for (const a of ['none', 'stopped', 'unsure', 'taken', 'maybe', 'lost', '?']) assert.equal(typeof at(d, atKey(a)), 'string', a); }
 });

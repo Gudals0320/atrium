@@ -17,7 +17,7 @@ export const onEdit = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 export function setEdit(id, v) { if (v) edits.set(id, { ...v, t: Date.now() }); else edits.delete(id); save(id); for (const f of [...subs]) f(); }
 
 // 까닭 → 글 열쇠(read.edit.why.*). 화면이 예상과 달랐던 것은 한 가지로 말한다
-const WHY = { asking: 'asking', compacting: 'compacting', busy: 'busy', typing: 'typing', vim: 'vim', queued: 'queued', draft: 'draft', changed: 'changed', new_turn: 'changed', delivering: 'delivering', not_ready: 'gone', gone: 'gone', still_running: 'running', unconfirmed: 'unconfirmed', unsupported: 'unsupported', timeout: 'timeout',
+const WHY = { asking: 'asking', compacting: 'compacting', busy: 'busy', typing: 'typing', vim: 'vim', queued: 'queued', draft: 'draft', changed: 'changed', new_turn: 'changed', delivering: 'delivering', not_ready: 'gone', gone: 'gone', still_running: 'running', unconfirmed: 'unconfirmed', unsupported: 'unsupported', timeout: 'timeout', small: 'small',
   screen: 'screen', no_list: 'screen', other_row: 'screen', no_actions: 'screen', other_quote: 'screen', not_seen: 'screen', box: 'screen' };
 export const whyKey = (reason) => `read.edit.why.${WHY[reason] || 'failed'}`;
 export const atKey = (at) => `read.edit.at.${['none', 'stopped', 'unsure', 'taken', 'maybe', 'lost'].includes(at) ? at : 'lost'}`;

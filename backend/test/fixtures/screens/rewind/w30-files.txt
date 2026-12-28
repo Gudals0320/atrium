@@ -1,0 +1,20 @@
+✻ Worked for 2s · done 오전
+  2:28
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  message:                   ↑
+
+  │ Write 도구로 t899.txt
+  │ 에 "x" 를 써 줘. 짧게
+  │ 답해.
+  │ (4s ago)
+
+  The conversation goes back
+  to before this message.
+  The code will be restored
+  -1 in t899.txt.
+
+  ❯ 1. Restore code and
+       conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here   ↓

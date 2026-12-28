@@ -1,0 +1,14 @@
+
+✻ Sautéed for 0s · done 오전 2:14
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  message:                                  ↑
+
+  │ Write 도구로 a.txt 에 "one" 을 써 줘.
+  │ 짧게 답해.
+  │ (5m ago)
+
+  The conversation goes back to before this
+  message.
+  The code will be unchanged.
+
+  ❯ 2. Restore conversation                 ↓

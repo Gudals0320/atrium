@@ -1,0 +1,12 @@
+
+✻ Baked for 1s · done 오전 2:14
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  │ 화면에서 줄이 넘치게 한다. 숫자 2만     ↑
+  │ 답해 줘.
+  │ (20s ago)
+
+  The conversation goes back to before this
+  message.
+  The code will be unchanged.
+
+  ❯ 1. Restore conversation                 ↓

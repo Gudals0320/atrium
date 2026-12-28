@@ -1,0 +1,24 @@
+
+✻ Cogitated for 0s · done 오전 2:09
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation to the point before…
+
+    ↑ 1 more
+    Write 도구로 a.txt 에 "one" 을 써 줘. 짧게 답해.
+    a.txt +1
+
+    같은 글: 숫자 2만 답해 줘.
+    No code changes
+
+    같은 글: 숫자 2만 답해 줘.
+    No code changes
+
+  ❯ Edit 또는 Write 도구로 a.txt 를 "two" 로 바꾸고 b.txt 도 "b…
+    2 files changed +2 -1
+
+
+    ↓ 7 more
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

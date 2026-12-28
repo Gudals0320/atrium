@@ -1,0 +1,9 @@
+✻ Baked for 0s · done 오전 2:28
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  │ 긴 글 898의 첫 줄이다.                  ↑
+  │ 둘째 줄은 조금 더 길게 써서 좁은
+  │ 화면에서 꺾이게 한다.…
+  │ (3s ago)
+
+  The conversation goes back to before this
+  message.                                  ↓

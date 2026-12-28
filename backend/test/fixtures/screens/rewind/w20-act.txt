@@ -1,0 +1,24 @@
+✻ Churned for 1s ·
+  done 오전 2:17
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+                   ↑
+  Restore to the
+  point before you
+  sent this
+  message:
+
+  │ 여러 줄 글 첫
+  │ 줄이다.
+  │ 둘째 줄: 조금
+  │ 길게…
+  │ (54s ago)
+
+  The conversation
+  goes back to
+  before this
+  message.
+  The code will be
+  unchanged.
+
+  ❯ 1. Restore con
+       versation   ↓

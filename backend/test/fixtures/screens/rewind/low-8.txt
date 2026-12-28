@@ -1,0 +1,24 @@
+
+✻ Cogitated for 0s · done 오전 2:09
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation to the point before…
+
+    숫자 1만 답해 줘.
+    No code changes
+
+    Write 도구로 a.txt 에 "one" 을 써 줘. 짧게 답해.
+    a.txt +1
+
+    같은 글: 숫자 2만 답해 줘.
+    No code changes
+
+  ❯ 같은 글: 숫자 2만 답해 줘.
+    No code changes
+
+
+
+    ↓ 8 more
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

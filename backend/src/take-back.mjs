@@ -5,7 +5,7 @@
 //   맞는지, "Restore conversation"이 꼭 하나인지 본다. 하나라도 어긋나면 Esc로 나온다. 요약하는 동작은 고르지 않는다
 // - 붙잡은 동안(holds): 판 대기열은 이 세션에 넣지 않고(blockReason 'taking_back', 다시 보내는 글만 지나간다), 터미널·휴대폰의 글과 키는 까닭과 함께 거절하고(refuse),
 //   잠재우지 않는다. 끝나면(오류·시간 넘김 포함) 놓는다. 닫지 못한 화면이나 도중에 꺼진 판이 남긴 자리는 rt.takeBack에 남고, recover가 닫을 때까지 대기열도 기다린다
-// - 기록에는 되돌리기만 한 것이 남지 않는다. 그 글이 아직 대화에 있는지는 되돌아가기 목록과 기록을 줄마다 맞춰 정한다(rewindVerdict): 이미 빠졌으면 화면만 닫고 보낸다
+// - 기록에는 되돌리기만 한 것이 남지 않는다. 그 글이 아직 대화에 있는지는 되돌아가기 목록과 기록을 줄마다 맞춰 정한다(rewindFind): 이미 빠졌으면 화면만 닫고 보낸다
 // - 실패하면 어디까지 갔는지 돌려준다: at 'none'(바뀐 것 없음) | 'stopped'(멈췄지만 거두지 못함) | 'unsure'(되돌리는 키를 눌렀지만 결과를 못 봄) | 'taken'(거뒀지만 보내지 못함). 새 글은 창이 쥐고 있다
 // - 쓰다 만 글은 치워 두기(Ctrl+S)로만 비킨다. 치워 둘 수 없으면 하지 않는다. 돌려놓지 못했으면 답의 draft와 판 기록(delivery_draft)에 남긴다
 // - 에이전트용 명령은 없다
@@ -17,7 +17,7 @@ import { boxShown } from './stop-turn.mjs';
 import { keysBy } from './keys.mjs';
 import { textError } from './text-error.mjs';
 import { machineOf } from './remote/board.mjs';
-import { rewindList, rewindActions, rewindPage, rewindVerdict, nearText, quoteIs, vimShown, RESTORE } from './rewind-screen.mjs';
+import { rewindList, rewindActions, rewindPage, rewindSmall, rewindQuote, rewindFind, nearText, quoteIs, vimShown, RESTORE, BOTH } from './rewind-screen.mjs';
 
 export const LIMITS = { all: 75000, quiet: 4000, flight: 6000, stop: 12000, page: 2500, box: 4000, send: 25000, poll: 120, again: 2000 };
 const AGAIN = 10; // 닫지 못한 화면을 다시 보는 수. 그 뒤에는 대기열의 창 검사(claudeDialog)가 막는다
@@ -208,27 +208,60 @@ export class TakeBack {
       h.opened = true; await this.key(h, 'esc'); if (!i) await this.sleep(L.poll);
     }
     list = list || (await this.until(h, L.page, (t) => rewindList(t)));
-    if (!list) throw halt('no_list');
+    if (!list) { const small = rewindSmall(await this.look(h)); if (small) h.listed = true; throw halt(small ? 'small' : 'no_list'); }
     h.listed = true;
-    const cur = list.length - 1, rec = await this.target(h), past = rec.back(h.seq, (t) => nearText(t, h.old));
-    if (!list[cur].current || !list[cur].on) throw halt('other_row');
-    const has = rewindVerdict(list, past);
-    if (has === 'gone') { if ((await this.closePages(h.s, () => h.dead)) !== true) throw halt('screen'); h.opened = false; this.live(h); return false; }
-    if (has !== 'there') throw halt('other_row');
-    await this.key(h, 'up');
-    const at = await this.until(h, L.page, (t) => { const l = rewindList(t); return l && !l[l.length - 1].on ? l : null; });
-    if (!at || !at[at.length - 1].current || !at[at.length - 2] || !at[at.length - 2].on || rewindVerdict(at, past) !== 'there') throw halt('other_row');
+    const rec = await this.target(h), past = rec.back(h.seq, (t) => nearText(t, h.old));
+    if (!list.rows[list.rows.length - 1].current || !list.rows[list.rows.length - 1].on) throw halt('other_row');
+    const v = { rows: [], on: 0, all: null, list: null }; this.see(v, list, 0);
+    // 기록과 맞는지 알 때까지 위로 읽고, 그 줄로 간다
+    let hit; while ((hit = rewindFind(v.rows.slice(1), v.all === v.rows.length, past)) === 'more') await this.step(h, v, 1);
+    if (hit === 'gone') { if ((await this.closePages(h.s, () => h.dead)) !== true) throw halt('screen'); h.opened = false; this.live(h); return false; }
+    if (!hit) throw halt('other_row');
+    while (v.on !== hit.i + 1) await this.step(h, v, v.on < hit.i + 1 ? 1 : -1);
     await this.key(h, 'enter');
-    if (!(await this.until(h, L.page, (t) => rewindActions(t)))) throw halt('no_actions');
+    const no = await this.choose(h, RESTORE);
     await this.target(h); this.calm(h, { idle: true });
     const act = rewindActions(await this.look(h)); // 되돌릴 수 없는 키 바로 앞에서 다시 읽는다
-    if (!act || !quoteIs(act.quote, h.old)) throw halt('other_quote');
-    if (!act.actions[RESTORE]) throw halt('no_actions');
+    if (!act || act.actions[RESTORE] !== no || (act.quote != null && !quoteIs(act.quote, h.old))) throw halt('other_quote');
     this.live(h); h.at = 'unsure'; // 이 키 뒤로는 결과를 보기 전까지 바뀐 것이 없다고 말하지 않는다
-    await this.key(h, String(act.actions[RESTORE]));
+    await this.key(h, String(no));
     // 되돌리면 옛 글이 입력 칸으로 온다. 이것을 봐야 거둔 것으로 친다
     if (!(await this.until(h, L.box, async (t) => { if (rewindPage(t)) return false; const x = await this.box(h, t); return x.found && boxIs(x.text, h.old, { folded: true }); }))) throw halt('not_seen');
     return true;
+  }
+  // 읽은 목록을 v에 더한다. v.rows[k]: 아래에서 k번째 줄(0은 현재), v.on: 고른 줄, v.all: 온 길이(모르면 null)
+  // on: 고른 줄의 자리(눌러서 센 것). 줄 하나만 보이는 낮은 화면은 이것으로만 안다
+  see(v, l, on) {
+    const n = l.rows.length, low = l.below ?? on, all = l.above == null || l.below == null ? null : l.above + n + low;
+    const bad = l.rows.some((r, i) => { const k = low + n - 1 - i, was = v.rows[k]; if (r.current !== (k === 0) || (was && (was.text !== r.text || was.cut !== r.cut))) return true; v.rows[k] = r; return false; });
+    if (bad || low + n - 1 - l.rows.findIndex((r) => r.on) !== on || (all != null && v.all != null && all !== v.all)) throw halt('other_row');
+    v.on = on; v.list = l; if (all != null) v.all = all;
+  }
+  // 목록에서 한 줄 위(1)·아래(-1)로. 화면이 바뀐 것을 본 뒤에만 센다: 낮은 화면에서 같은 글이 이어지면 바뀐 줄을 알 수 없어 그만둔다
+  async step(h, v, d) {
+    const was = v.list, same = (a, b) => a.above === b.above && a.below === b.below && a.rows.length === b.rows.length && a.rows.every((r, i) => r.text === b.rows[i].text && r.on === b.rows[i].on);
+    await this.key(h, d > 0 ? 'up' : 'down');
+    let l = await this.until(h, this.L.page, (t) => { const x = rewindList(t); return x && !same(x, was) ? x : null; });
+    if (l && l.below == null) { await this.sleep(this.L.poll); const x = rewindList(await this.look(h)); l = x && same(x, l) ? l : null; } // 그리는 도중이 아니다
+    if (!l) { const t = await this.look(h), x = rewindList(t); throw halt(rewindPage(t) === 'list' && (!x || x.below == null) ? 'small' : 'other_row'); }
+    this.see(v, l, v.on + d);
+  }
+  // 동작 화면에서 그 메시지가 맞는지 보고 이 이름의 번호를 읽는다. 낮아서 잘렸으면 PageUp으로 인용을, 되돌리기 줄들 안에서 위아래로 움직여 번호를 읽는다(요약 줄로는 가지 않는다)
+  async choose(h, want) {
+    const L = this.L, small = async () => halt(rewindSmall(await this.look(h)) ? 'small' : 'no_actions');
+    let a = await this.until(h, L.page, (t) => rewindActions(t));
+    if (!a) throw await small();
+    let quote = a.quote;
+    const page = async (k, ok) => { for (let i = 0; i < 4; i++) { const was = await this.look(h); await this.key(h, k); const t = await this.until(h, L.page, (x) => x !== was && rewindPage(x) === 'act' && x); if (!t) break; const r = ok(t); if (r) return r; } throw await small(); };
+    if (quote == null) { quote = await page('pageup', rewindQuote); a = await page('pagedown', (t) => rewindActions(t)); }
+    if (!quoteIs(quote, h.old)) throw halt('other_quote');
+    while (!a.actions[want]) {
+      if (a.all) throw halt('no_actions');
+      if (a.on !== BOTH) throw await small(); // 대화만 되돌리기는 첫 줄이거나, 파일까지 되돌리기의 바로 아래다
+      const was = a.on; await this.key(h, 'down'); a = await this.until(h, L.page, (t) => { const x = rewindActions(t); return x && x.on !== was ? x : null; });
+      if (!a) throw await small();
+    }
+    return a.actions[want];
   }
   // 입력 칸에 돌아온 옛 글 지우기. 빈 칸의 Ctrl+C는 끝내기 쪽이라 글이 보일 때 한 번만 누른다
   async clear(h) {

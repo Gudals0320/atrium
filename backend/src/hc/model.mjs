@@ -224,7 +224,7 @@ export function terminalEnv({ exeDir, basePath = '', extra = {}, pathFirst = [],
 // ConPTY는 win32-input-mode를 요청하지만 VT 키 바이트도 받는다(1단계에서 확인). 모르는 이름이 있으면 null(terminal.keys로 보낸다)
 export const KEY_BYTES = {
   enter: '\r', esc: '\x1b', escape: '\x1b', tab: '\t', 'shift+tab': '\x1b[Z', space: ' ', backspace: '\x7f',
-  up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', home: '\x1b[H', end: '\x1b[F',
+  up: '\x1b[A', down: '\x1b[B', right: '\x1b[C', left: '\x1b[D', home: '\x1b[H', end: '\x1b[F', pageup: '\x1b[5~', pagedown: '\x1b[6~',
   'ctrl+c': '\x03', 'ctrl+d': '\x04', 'ctrl+u': '\x15', 'ctrl+g': '\x07', 'ctrl+o': '\x0f',
   slash: '/', // P355: 휴대폰 키 줄의 /
   'alt+q': '\x1bq', // P417: OmO의 대기열 글 입력 칸으로 되돌리기(Windows 키 app.message.dequeue, 판 손만 쓴다. 휴대폰 키 줄 허용 목록 밖)

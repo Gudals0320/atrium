@@ -381,7 +381,7 @@ export class ReadView {
     const stop = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.role === 'user'));
     return { rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br, back: (seq, near) => this.back(e, seq, near) };
   }
-  // 그 글부터 거꾸로, 비슷한 글이 이어지는 동안과 그 앞의 다른 글 하나 → rewindVerdict(rewind-screen.mjs)의 { texts, end }
+  // 그 글부터 거꾸로, 비슷한 글이 이어지는 동안과 그 앞의 다른 글 하나 → rewindFind(rewind-screen.mjs)의 { texts, end }
   back(e, seq, near) {
     const plain = (x) => x.role === 'user' && !/^\s*[<!/]/.test(x.text) && !isSyntheticUserText(x.text); // 목록에 그대로 보이는 글. 명령과 하네스가 넣은 줄은 모른다
     const stop = e.end - SPAN_MAX * 8; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.seq < seq && plain(x) && !near(x.text)));

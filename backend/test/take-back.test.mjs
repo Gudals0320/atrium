@@ -11,7 +11,7 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { newRuntime, applyTermStatus } from '../src/state.mjs';
 import { ReadView } from '../src/read-view.mjs';
 import { TakeBack, pendingInputs, boxIs, canTake } from '../src/take-back.mjs';
-import { rewindList, rewindActions, rewindOpen, rewindVerdict, CUT, rowIs, quoteIs, vimShown } from '../src/rewind-screen.mjs';
+import { rewindList, rewindActions, rewindOpen, rewindPage, rewindSmall, rewindQuote, rewindFind, CUT, rowIs, quoteIs, vimShown } from '../src/rewind-screen.mjs';
 import { claudeDialog } from '../src/screen.mjs';
 import { WorkerTools } from '../src/worker-verbs.mjs';
 import { keyChain } from '../src/keys.mjs';
@@ -22,9 +22,10 @@ const LONG = '첫 줄은 이것이고\n둘째 줄은 이것이다. 아주 긴 �
 const NOTE = 'Write 도구로 cap-note.txt 에 "a" 한 글자를 써 줘.';
 
 test('목록: 고른 줄과 (current), 여러 줄 글의 첫 줄, 바뀐 파일 줄은 글이 아니다, 좁은 터미널', () => {
-  let l = rewindList(shot('list')); assert.deepEqual(l.map((r) => [r.text, r.cut, r.on, r.current]), [['숫자 1만 답해 줘.', false, false, false], ['첫 줄은 이것이고', true, false, false], ['(current)', false, true, true]]);
-  l = rewindList(shot('list-up')); assert.ok(l[1].on && rowIs(l[1], LONG) && !rowIs(l[0], LONG) && !rowIs(l[2], '(current)'));
-  for (const n of ['list-files', 'list-files-46']) { l = rewindList(shot(n)); assert.equal(l.length, 4, n); assert.ok(l[2].on && rowIs(l[2], NOTE), n); }
+  const rows = (n) => { const l = rewindList(shot(n)); assert.deepEqual([l.above, l.below], [0, 0], n); return l.rows; };
+  let l = rows('list'); assert.deepEqual(l.map((r) => [r.text, r.cut, r.on, r.current]), [['숫자 1만 답해 줘.', false, false, false], ['첫 줄은 이것이고', true, false, false], ['(current)', false, true, true]]);
+  l = rows('list-up'); assert.ok(l[1].on && rowIs(l[1], LONG) && !rowIs(l[0], LONG) && !rowIs(l[2], '(current)'));
+  for (const n of ['list-files', 'list-files-46']) { l = rows(n); assert.equal(l.length, 4, n); assert.ok(l[2].on && rowIs(l[2], NOTE), n); }
   assert.equal(rowIs({ text: '숫자 1만', cut: false }, '숫자 1만 답해 줘.'), false, '잘렸다는 표시가 없으면 온 글이 같아야 한다');
 });
 test('동작 화면: 번호는 이름으로 찾는다. 바뀐 파일이 있으면 대화만 되돌리기가 2번이다', () => {
@@ -38,6 +39,31 @@ test('모르는 이름, 겹친 이름, 건너뛴 번호, 다른 머리·안내�
   for (const n of ['after-esc', 'working']) { assert.equal(rewindList(shot(n)), null); assert.equal(rewindActions(shot(n)), null); assert.equal(rewindOpen(shot(n)), false); }
   assert.ok(rewindOpen(shot('act')) && rewindOpen(shot('list')) && rewindOpen(s.replace('Never mind', 'Cancel')));
 });
+test('낮고 좁은 터미널의 목록: 가려진 줄 수, 줄 하나만 보이는 화면, 어디서 갈리는지 모르면 읽지 않는다', () => {
+  const see = (n) => { const l = rewindList(shot(n)); return l && [l.above, l.rows.length, l.below, l.rows.findIndex((r) => r.on)]; };
+  assert.deepEqual(see('low-0'), [8, 4, 0, 3]); assert.deepEqual(see('low-1'), [7, 4, 1, 3]); assert.deepEqual(see('low-8'), [0, 4, 8, 3]); assert.deepEqual(see('low-11'), [0, 4, 8, 0]); assert.deepEqual(see('low-down4'), [1, 4, 7, 3]);
+  assert.deepEqual(see('p26-1'), [8, 5, 0, 3]); assert.deepEqual(see('p18'), [12, 2, 4, 1]); assert.deepEqual(see('p14-1'), [12, 1, 1, 0]); assert.deepEqual(see('w30'), [11, 3, 4, 2]); assert.deepEqual(see('w20'), [12, 2, 4, 1]);
+  assert.deepEqual(see('p12-0'), [null, 1, 0, 0], '줄 하나만 보이고 위에 몇 줄이 있는지 모른다'); for (const n of ['p12-1', 'p10-1', 'w20-12']) assert.deepEqual(see(n), [null, 1, null, 0], n);
+  assert.equal(see('p8'), null); assert.ok(rewindSmall(shot('p8')) && !rewindSmall(shot('list')) && !rewindSmall(shot('after-esc')));
+  const l = rewindList(shot('low-1')).rows; assert.ok(rowIs(l[3], '숫자 10만 답해 줘.') && rowIs(l[0], '숫자 7만 답해 줘.'), '"↑ 7 more"는 글이 아니다');
+  assert.equal(rewindList(shot('low-1').replace('↓ 1 more', '')), null, '아래가 가려졌는데 몇 줄인지 모른다');
+  assert.equal(rewindList(shot('w20').replace('  ❯ 여러', '    여러')), null, '빈 줄 없이 붙은 줄');
+});
+test('낮은 터미널의 동작 화면: 인용은 다 보일 때만, 번호는 보이는 이름만. 잘려도 창으로 안다', () => {
+  const A = 'Edit 또는 Write 도구로 a.txt 를 "two" 로 바꾸고 b.txt 도 "bee" 로 새로 써 줘. 짧게 답해.', W = 'Write 도구로 a.txt 에 "one" 을 써 줘. 짧게 답해.';
+  let a = rewindActions(shot('low-act')); assert.ok(quoteIs(a.quote, A) && a.actions['Restore conversation'] === 2 && !a.all);
+  a = rewindActions(shot('p14-act0')); assert.ok(quoteIs(a.quote, W)); assert.deepEqual([a.actions, a.on], [{ 'Restore code and conversation': 1 }, 'Restore code and conversation']);
+  a = rewindActions(shot('p14-act1')); assert.ok(quoteIs(a.quote, W)); assert.deepEqual(a.actions, { 'Restore conversation': 2 });
+  for (const n of ['p12-act', 'p10-act1', 'p8-act']) { a = rewindActions(shot(n)); assert.equal(a.quote, null, n); assert.equal(a.on, 'Restore conversation', n); }
+  a = rewindActions(shot('p26-files')); assert.ok(quoteIs(a.quote, 'Write 도구로 t1014.txt 에 "x" 를 써 줘. 짧게 답해.') && a.actions['Restore conversation'] === 2, '안내 줄만 표시 없이 잘렸다');
+  assert.equal(rewindActions(shot('p26-files').replace('⚠ Restored files', '⚠ Removed files')), null, '모르는 끝 글');
+  assert.equal(rewindActions(shot('p12-files')).quote, null); assert.ok(quoteIs(rewindQuote(shot('p12-top')), 'Write 도구로 t1014.txt 에 "x" 를 써 줘. 짧게 답해.')); assert.equal(rewindActions(shot('p12-top')), null); assert.equal(rewindPage(shot('p12-top')), 'act'); assert.equal(rewindQuote(shot('p12-act')), null);
+  for (const [n, act] of [['w20-act', { 'Restore conversation': 1 }], ['w30-files', { 'Restore code and conversation': 1, 'Restore conversation': 2, 'Restore code': 3, 'Summarize from here': 4 }]]) assert.deepEqual(rewindActions(shot(n)).actions, act, '이름이 꺾였다');
+  assert.equal(rewindActions(shot('w30-files').replace('       conversation\n', '')), null, '이름이 잘렸다');
+  assert.equal(rewindActions(shot('p10-mid')), null);
+  for (const n of ['low-0', 'p14-1', 'p12-1', 'p10-1', 'p8', 'w20', 'w20-12']) { assert.equal(rewindPage(shot(n)), 'list', n); assert.ok(claudeDialog(shot(n)), n); }
+  for (const n of ['low-act', 'p14-act0', 'p14-act2', 'p14-act3', 'p12-act', 'p10-act1', 'p8-act', 'w20-act', 'w30-act', 'w30-files', 'p10-mid']) { assert.equal(rewindPage(shot(n)), 'act', n); assert.ok(claudeDialog(shot(n)), n); }
+});
 test('vim 표시, 입력 칸의 글, Claude Code 대기열', () => {
   assert.ok(vimShown('────\n❯ \n────\n  -- INSERT --')); assert.ok(!vimShown(shot('after-esc')));
   assert.ok(boxIs('첫 줄 둘째 줄', '첫 줄\n둘째 줄') && !boxIs('', '글') && !boxIs('[Pasted text #1 +40 lines]', '글') && boxIs('[Pasted text #1 +40 lines]', '글', { folded: true }) && !boxIs('다른 글', '글', { folded: true }));
@@ -48,7 +74,7 @@ test('vim 표시, 입력 칸의 글, Claude Code 대기열', () => {
 // ---------- 가짜 Claude Code: 화면, 키, 기록 ----------
 const RULE = '─'.repeat(60), TOP = '▔'.repeat(60);
 const OLD = '잘못 보낸 지시', NEW = '고친 지시';
-function fake({ working = false, answered = true, box = '', files = false, limits = {} } = {}) {
+function fake({ working = false, answered = true, box = '', files = false, limits = {}, fit = 99, flat = 99 } = {}) { // fit: 목록에 보이는 줄 수(0이면 고른 줄 하나만, 표시 없이), flat: 동작 화면에 보이는 줄 수
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'takeback-')), file = path.join(dir, 'conv.jsonl');
   const b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
   b.store = new Store(path.join(dir, 'board.db')); b.api = { broadcast() {}, handlers: {} }; b.log = (...a) => { if (process.env.TB_LOG) console.log(...a); }; b.keyChain = keyChain(); b.peers = { touch() {} }; b.touch = () => {}; b.broadcastSession = () => {}; b.requireTerminal = () => {}; b.cfg = { ...b.cfg, inputQuietMs: 30, draftPollMs: 5 }; b.features = null; b.decisions = null; b.planNotes = null;
@@ -62,16 +88,29 @@ function fake({ working = false, answered = true, box = '', files = false, limit
     answer(text) { put({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }); f.answered = true; },
     turn(on) { applyTermStatus(s.rt, on ? 'working' : 'idle'); s.rt.term.present = true; const t = Date.now(); s.rt.turn = on ? { startedAt: t, endedAt: null } : { startedAt: (s.rt.turn && s.rt.turn.startedAt) || t, endedAt: t }; f.working = on; },
     rows() { return f.list || [...chain.map((x) => x.text), '(current)']; },
+    low() { // 고른 줄이 맨 아래에 보이는 창
+      const all = f.rows(), n = Math.max(1, fit), end = Math.max(Math.min(n, all.length), f.sel + 1), from = Math.max(0, end - n), line = (t, i) => `  ${from + i === f.sel ? '❯ ' : '  '}${t}${t === '(current)' ? '' : '\n    No code changes'}`;
+      const mid = all.slice(from, end).map(line).join('\n\n'), up = fit && from ? `    ↑ ${from} more\n` : '', down = fit && end < all.length ? `\n\n    ↓ ${all.length - end} more` : '';
+      return `● 답\n${TOP}\n  Rewind\n\n  Restore the code and/or conversation to\n  the point before…\n\n${up}${mid}${down}\n\n  enter to continue · esc to cancel`;
+    },
+    clip(t) { // 동작 화면: 고른 동작이 맨 아래에 오게 잘린다
+      const l = t.split('\n').slice(2), at = l.findIndex((x) => /❯ \d/.test(x)); if (l.length <= flat) return t;
+            const end = Math.max(flat, at + 1 - (f.back || 0)), v = l.slice(end - flat, end); if (end > flat) v[0] += '      ↑'; if (end < l.length) v[v.length - 1] += '      ↓'; return `● 답\n${TOP}\n${v.join('\n')}`;
+    },
     screen() {
+      if (f.page === 'list' && f.rows().length > fit) return f.low();
       if (f.page === 'list') return `● 답\n${TOP}\n  Rewind\n\n  Restore the code and/or conversation to the point before…\n\n${f.rows().map((t, i) => `  ${i === f.sel ? '❯ ' : '  '}${t}${t === '(current)' ? '' : '\n    No code changes'}`).join('\n\n')}\n\n  ↑/↓ to navigate · enter to continue · esc to cancel`;
-      if (f.page === 'act') { const a = f.actions || (files ? ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] : ['Restore conversation', 'Summarize from here', 'Summarize up to here', 'Never mind']); return `● 답\n${TOP}\n  Rewind\n\n  Restore to the point before you sent this message:\n\n  │ ${f.quote || f.rows()[f.sel]}\n  │ (4s ago)\n\n${a.map((x, i) => `  ${i ? '  ' : '❯ '}${i + 1}. ${x}`).join('\n')}\n\n  enter to confirm · esc to go back`; }
+      if (f.page === 'act') { const a = f.actions || (files ? ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] : ['Restore conversation', 'Summarize from here', 'Summarize up to here', 'Never mind']); f.names = a; return f.clip(`● 답\n${TOP}\n  Rewind\n\n  Restore to the point before you sent this message:\n\n  │ ${f.quote || f.rows()[f.sel]}\n  │ (4s ago)\n\n  The code will be unchanged.\n\n${a.map((x, i) => `  ${i === f.pick ? '❯ ' : '  '}${i + 1}. ${x}`).join('\n')}\n\n  enter to confirm · esc to go back`); }
       return `● 답\n\n${RULE}\n❯ ${f.box}\n${RULE}\n  Haiku${f.working ? ' · esc to interrupt' : ''}${f.extra}`;
     },
     async press(k) {
       f.keys.push(k); if (f.hook) { const r = await f.hook(k, f.keys.length); if (r === false) return; }
-      if (f.page === 'list') { if (k === 'esc') f.page = null; if (k === 'up') f.sel = Math.max(0, f.sel - 1); if (k === 'enter') f.page = f.sel === f.rows().length - 1 ? null : 'act'; return; }
+      if (f.page === 'list') { if (k === 'esc') f.page = null; if (k === 'up') f.sel = Math.max(0, f.sel - 1); if (k === 'down') f.sel = Math.min(f.rows().length - 1, f.sel + 1); if (k === 'enter') { f.page = f.sel === f.rows().length - 1 ? null : 'act'; f.pick = 0; } return; }
       if (f.page === 'act') {
         if (k === 'esc') { f.page = 'list'; return; }
+        if (k === 'pageup' || k === 'pagedown') { if (!f.noPage) f.back = Math.max(0, Math.min(20, (f.back || 0) + (k === 'pageup' ? 5 : -5))); return; }
+        f.back = 0;
+        if (k === 'up' || k === 'down') { f.pick = Math.max(0, f.pick + (k === 'up' ? -1 : 1)); f.far = Math.max(f.far || 0, f.pick); return; }
         const at = files ? 2 : 1; if (k !== String(at)) { f.wrong = k; f.page = null; return; }
         const x = chain.splice(f.sel)[0]; leaf = x.parent; f.box = x.text; f.page = null; f.taken = true; return;
       }
@@ -96,6 +135,27 @@ const good = async (f, r) => { assert.equal(r.ok, true, JSON.stringify(r)); asse
 
 test('끝난 답 뒤: 대화만 되돌리고 새 글이 한 번 들어간다. 바뀐 파일이 있어도 대화만', async () => {
   for (const files of [false, true]) { const f = fake({ files }); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'esc', 'up', 'enter', files ? '2' : '1', 'ctrl+c']); }
+});
+test('낮은 터미널: 가려진 줄은 올라가며 읽고, 다 읽지 못하면 바뀐 것 없이 그만둔다', async () => {
+  const talk = (o, ...more) => { const f = fake(o); for (const x of more) { f.prompt(x); f.answer('답'); } f.turn(false); return f; }, seen = async (f) => { const r = await f.go(); f.free(); return r; };
+  // 메시지가 보이는 줄보다 많다: 끝 글과 그 앞의 다른 글이 화면에 있으면 그대로
+  let f = talk({ fit: 4 }, '셋', '넷', '다섯', '여섯'); let r = await seen(f); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(f.keys, ['esc', 'esc', 'up', 'enter', '1', 'ctrl+c']); assert.deepEqual(await f.users(), ['첫 지시', OLD, '셋', '넷', '다섯', NEW]);
+  // 같은 글이 이어져 다른 글이 가려져 있다: 거기까지 올라갔다가 끝 글로 내려온다
+  f = talk({ fit: 2 }, '계속', '계속', '계속', '계속'); r = await seen(f); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(f.keys, ['esc', 'esc', ...Array(4).fill('up'), ...Array(3).fill('down'), 'enter', '1', 'ctrl+c']); assert.deepEqual(await f.users(), ['첫 지시', OLD, '계속', '계속', '계속', NEW]);
+  // 줄 하나만 보이는 화면: 글이 서로 다르면 누른 수로 센다. 같은 글이 이어지면 모른다
+  f = talk({ fit: 0 }, '셋', '넷'); r = await seen(f); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(f.keys, ['esc', 'esc', 'up', 'up', 'down', 'enter', '1', 'ctrl+c']); assert.deepEqual(await f.users(), ['첫 지시', OLD, '셋', NEW]);
+  f = talk({ fit: 0 }, '계속', '계속'); r = await seen(f); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'small']); assert.ok(!f.taken && !f.sent.length);
+  // 위를 읽는 중에 누른 키가 먹지 않거나 두 번 먹으면 그만둔다
+  for (const hook of [(g) => (k) => (k === 'up' && g.sel === 3 ? false : undefined), (g) => (k) => { if (k === 'up' && g.sel === 3) g.sel--; }]) { f = talk({ fit: 2 }, '계속', '계속', '계속'); f.hook = hook(f); r = await seen(f); assert.deepEqual([r.at, r.reason], ['none', 'other_row']); assert.ok(!f.taken); }
+});
+test('낮은 동작 화면: 인용은 PageUp으로, 번호는 되돌리기 줄 안에서만 움직여 읽는다. 다 읽지 못하면 그만두고 화면을 닫는다', async () => {
+  const at = async (o, keys) => { const f = fake(o); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'esc', 'up', 'enter', ...keys, 'ctrl+c']); };
+  // 고른 동작까지만 보인다. 바뀐 파일이 있으면 대화만 되돌리기는 한 줄 아래다
+  await at({ files: true, flat: 10 }, ['down', '2']); await at({ flat: 10 }, ['1']);
+  // 인용이 위로 잘렸다
+  await at({ files: true, flat: 7 }, ['pageup', 'pagedown', 'down', '2']); await at({ flat: 7 }, ['pageup', 'pagedown', '1']);
+  let f = fake({ flat: 7 }); f.quote = '다른 글'; let r = await f.go(); assert.deepEqual([r.at, r.reason], ['none', 'other_quote']); f.free();
+  for (const files of [false, true]) { f = fake({ files, flat: 7 }); f.noPage = true; r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'small'], JSON.stringify(r)); assert.ok(!f.taken && !f.sent.length && !f.far, '요약 줄로 가지 않는다'); f.free(); }
 });
 test('도는 턴: 멈춘 뒤 되돌린다. 답이 없으면 Claude Code가 돌려준 글만 지우고 되돌아가기를 열지 않는다', async () => {
   let f = fake({ working: true }); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'esc', 'esc', 'up', 'enter', '1', 'ctrl+c']);
@@ -194,7 +254,7 @@ test('되돌아가기의 두 화면 모두 창으로 읽힌다: 대기열이 거
   for (const n of ['after-esc', 'working']) assert.equal(claudeDialog(shot(n)), null, n);
 });
 test('목록과 기록 맞추기: 있다, 이미 빠졌다, 모른다. 그 앞의 다른 글까지 맞아야 한다', () => {
-  const L = (...t) => [...t.map((x) => (typeof x === 'string' ? { text: x, cut: false, on: false, current: false } : x)), { text: '(current)', on: true, current: true }], v = (l, texts, end = 'other') => rewindVerdict(L(...l), { texts, end });
+  const L = (...t) => [...t.map((x) => (typeof x === 'string' ? { text: x, cut: false, on: false, current: false } : x)), { text: '(current)', on: true, current: true }], v = (l, texts, end = 'other') => { const r = rewindFind(L(...l).slice(0, -1).reverse(), true, { texts, end }); return r && r.i === 0 ? 'there' : r; };
   assert.equal(v(['가', '나'], ['나', '가']), 'there'); assert.equal(v(['나'], ['나'], 'start'), 'there'); assert.equal(v(['다', '가'], ['나', '가']), 'gone'); assert.equal(v(['다', '라'], ['나', '가']), null);
   assert.equal(v(['다', '계속'], ['계속', '가']), null, '끝 줄이 같아도 앞 글이 다르면 다른 대화다(사람이 여러 글을 되돌렸다)');
   assert.equal(v(['가', '계속', '계속'], ['계속', '계속', '가']), 'there'); assert.equal(v(['가', '계속'], ['계속', '계속', '가']), 'gone'); assert.equal(v(['다', '계속'], ['계속', '계속', '가']), null);

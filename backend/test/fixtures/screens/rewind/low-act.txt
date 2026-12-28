@@ -1,0 +1,24 @@
+
+
+✻ Cogitated for 0s · done 오전 2:09
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore to the point before you sent this message:
+
+  │ Edit 또는 Write 도구로 a.txt 를 "two" 로 바꾸고 b.txt 도 "bee"
+  │ 로 새로 써 줘. 짧게 답해.
+  │ (1m ago)
+
+  The conversation goes back to before this message.
+  The code will be restored +1 -2 in a.txt and b.txt.
+
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+  ↓ 5. Summarize up to here
+
+  ⚠ Restored files go back whole, losing later changes by anyone.
+  Bash changes to other files are not undone.
+  enter to confirm · esc to go back
