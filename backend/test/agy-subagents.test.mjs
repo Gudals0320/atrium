@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { agySubagentProgress, agyTime } from '../src/agy-subagents.mjs';
 import { SUB_STALE_MS } from '../src/claude-subagents.mjs';
+import { claudeSubagentProgress } from '../src/claude-subagents.mjs';
 import { subsView } from '../src/subagent-now.mjs';
 
 const T0 = Date.parse('2026-12-28T10:00:00Z');
@@ -54,6 +55,23 @@ test('남은 RUNNING: 지금 프로세스보다 먼저 멈췄거나 한 시간 �
   const late = T0 + SUB_STALE_MS + 60000;
   assert.deepEqual(states(read({ now: late })), [['a 일', 'cancelled']]);
   touch('a', late - 1000); assert.equal(read({ now: late }).running, 1);
+});
+
+test('우리가 연 자리의 빈 -wal은 하위가 쓴 것이 아니다. 내용이 있으면 쓴 것이다', (t) => {
+  const { home, put, step, touch, read } = lab(t), late = Date.now() + SUB_STALE_MS; put('a'); step('a', 0, 15, []); touch('a', T0 + 3000);
+  const wal = path.join(home, 'conversations', 'a.db-wal'); fs.writeFileSync(wal, ''); fs.utimesSync(wal, new Date(late), new Date(late)); assert.deepEqual(states(read({ now: late })), [['a 일', 'cancelled']]);
+  fs.writeFileSync(wal, 'x'); fs.utimesSync(wal, new Date(late), new Date(late)); assert.equal(read({ now: late }).running, 1); fs.rmSync(wal);
+});
+
+test('행이 먼저 끝나고 마지막 단계가 뒤에 적히거나 한 번 못 읽어도 실패로 고친다', (t) => {
+  const { put, step, touch, read } = lab(t); put('a', { status: 'IDLE', open: 0 }); assert.deepEqual(states(read()), [['a 일', 'done']]);
+  step('a', 0, 15, [], 7); touch('a', T0 + 4000); assert.deepEqual(states(read()), [['a 일', 'failed']]);
+});
+
+test('지난 턴의 하위가 다시 돌면 남의 끝난 갈래를 끌어오지 않는다. 다른 읽개가 캐시를 비워도, 판을 다시 띄운 뒤에도', (t) => {
+  const { home, put, read } = lab(t), next = { turnStartedAt: T0 + 40000, now: T0 + 50000 }, cache = new Map(); put('a', { status: 'IDLE', open: 0, m: 3 }); put('b', { status: 'IDLE', open: 0, m: 4, start: 2 }); assert.equal(read({ cache }).total, 2);
+  for (let i = 0; i < 420; i++) cache.set('/claude/' + i, {}); const tr = path.join(home, 'x.jsonl'); fs.mkdirSync(path.join(home, 'x', 'subagents'), { recursive: true }); fs.writeFileSync(tr, ''); claudeSubagentProgress({ transcript: tr, cache }); assert.equal([...cache.keys()].filter((k) => k.startsWith('agy:')).length, 2); assert.ok(cache.size < 400);
+  put('a', { m: 45 }); for (const c of [cache, new Map()]) { const p = read({ ...next, cache: c }); assert.deepEqual([p.total, p.running], [1, 1]); }
 });
 
 test('이름이 늦게 적히면 다시 읽고, 끝난 갈래가 일을 더 받으면 다시 돈다', (t) => {

@@ -85,7 +85,7 @@ export function claudeSubagentProgress({ transcript, turnStartedAt = 0, aliveFro
     }
     all.push(c);
   }
-  if (cache.size > 400) for (const k of [...cache.keys()].slice(0, 200)) cache.delete(k);
+  if (cache.size > 400) for (const k of [...cache.keys()].filter((x) => !/^(?:omo|agy|dsh|dsh-kid):/.test(x)).slice(0, 200)) cache.delete(k); // 다른 하네스의 갈래는 두 번 돈 때를 담고 있어 두고, 수도 적다
   return subagentGroup(all, { from, now });
 }
 

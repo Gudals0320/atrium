@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { SUB_STALE_MS } from '../src/claude-subagents.mjs';
 import { dshSubagentProgress } from '../src/dsh-subagents.mjs';
 import { subsView } from '../src/subagent-now.mjs';
 
@@ -37,7 +36,18 @@ for (const zstd of [true, false]) test(`상태: 열린 턴이 있으면 돈다. 
 test('갑자기 꺼져 열린 채 남은 턴은 취소로 본다', (t) => {
   const { add, read } = lab(t); add('P', 1, [kid('a')]); add('a', 3, [start(1)]);
   assert.equal(read().running, 1); assert.deepEqual(states(read({ aliveFrom: S(4) })), [['a 일', 'cancelled']]);
-  assert.deepEqual(states(read({ now: S(4) + SUB_STALE_MS })), [['a 일', 'cancelled']]);
+  assert.equal(read({ now: S(4) + 5 * 3600e3 }).running, 1, '오래 조용해도 프로세스가 살아 있으면 돈다(긴 명령)');
+});
+
+test('기록을 잠깐 못 읽으면 앞서 안 것을 둔다', (t) => {
+  const { add, read, fileOf } = lab(t); add('P', 1, [kid('a', 1), kid('b', 2)]); add('a', 3, [start(1)]); add('b', 3, [start(2)]); assert.equal(read().running, 2);
+  add('a', 4, [end(4)]); add('b', 4, [end(4)]); const fsx = { ...fs, openSync: (f, ...a) => { if (f === fileOf('a')) throw Object.assign(new Error('x'), { code: 'EBUSY' }); return fs.openSync(f, ...a); } };
+  assert.deepEqual(states(read({ fsx })), [['a 일', 'running'], ['b 일', 'done']]); assert.equal(read().running, 0);
+});
+
+test('기록이 없는 하위는 드물게 찾고, 끝난 하위는 온 세션을 뒤지지 않는다', (t) => {
+  const { add, read } = lab(t); let n = 0; const find = () => { n++; return null; }; add('P', 1, [kid('a', 1), kid('b', 2)]); add('P', 3, [settled('b', 3)]);
+  for (let s = 5; s < 65; s++) assert.deepEqual(states(read({ now: S(s), find })), [['a 일', 'running'], ['b 일', 'done']]); assert.equal(n, 3, '0, 10, 30초');
 });
 
 test('다음 턴에 일을 더 받은 하위는 그때부터 센다: 그 사이에 끝난 남의 갈래를 끌어오지 않는다', (t) => {
@@ -46,7 +56,7 @@ test('다음 턴에 일을 더 받은 하위는 그때부터 센다: 그 사이�
   add('a', 100, [start(100)]);
   const again = read({ turnStartedAt: S(99), now: S(101) }); assert.deepEqual([again.total, again.running, again.items[0].startedAt], [1, 1, S(100)]);
   assert.deepEqual(read({ turnStartedAt: S(99), now: S(101), cache: new Map() }).items.map((x) => x.startedAt), [S(100)], '판을 다시 띄운 뒤에도');
-  add('a', 103, [end(103)]); assert.deepEqual([read({ turnStartedAt: S(99), now: S(104) }).total, read({ turnStartedAt: S(99), now: S(104) }).running], [1, 0]);
+  add('a', 103, [end(103)]); assert.deepEqual(read({ turnStartedAt: S(99), now: S(104), cache: new Map() }).items.map((x) => [x.startedAt, x.state]), [[S(100), 'done']], '두 번 읽는 사이에 다시 돌고 끝났다'); assert.deepEqual([read({ turnStartedAt: S(99), now: S(104) }).total, read({ turnStartedAt: S(99), now: S(104) }).running], [1, 0]);
 });
 
 test('바깥 도구로 도는 하위는 끝 알림으로만 안다. 하위의 하위와 다른 프로젝트 폴더의 하위도 찾는다', (t) => {
@@ -64,4 +74,10 @@ test('지금 하는 일은 새 프레임만 풀어 안다. 쓰는 중인 프레�
   fs.appendFileSync(f, frame.subarray(12)); assert.deepEqual(now().input, { command: 'npm test' });
   const sizes = []; const real = fs.readSync; t.mock.method(fs, 'readSync', (...a) => { sizes.push(a[3]); return real(...a); });
   add('a', 3, [call('bash', { command: 'ls' }), call('send_message', { message: 'SECRET' })]); assert.equal(now().input.command, 'ls'); assert.ok(sizes.length === 1 && sizes[0] < 200, JSON.stringify(sizes));
+});
+
+test('다시 돌기 시작하면 앞 회차의 마지막 명령을 지금 하는 일로 보이지 않는다', (t) => {
+  const { add, read } = lab(t); add('P', 1, [kid('a')]); add('a', 2, [start(1), call('bash', { command: 'old' })]);
+  const now = () => subsView(read(), { startedAt: T0 }, { now: S(5) }).items[0].now; assert.equal(now().input.command, 'old');
+  add('a', 3, [end(3), start(4)]); assert.equal(now(), undefined); add('a', 4, [call('bash', { command: 'new' })]); assert.equal(now().input.command, 'new');
 });

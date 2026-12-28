@@ -21,7 +21,7 @@ function gist(tool, i) {
   const x = isObj(i) ? i : {};
   const file = x.file_path || x.notebook_path;
   if (file) return { file_path: clip(file, PATH_MAX) };
-  if ((tool === 'REPL' || tool === 'eval') && x.description) return { command: clip(x.description, TEXT_MAX) };
+  if (tool === 'REPL' || tool === 'eval') return x.description ? { command: clip(x.description, TEXT_MAX) } : {};
   for (const k of ['command', 'pattern', 'query', 'url', 'description', 'path', 'skill']) if (typeof x[k] === 'string' && x[k]) return { [k]: clip(x[k], TEXT_MAX) };
   return {};
 }
@@ -63,10 +63,10 @@ export function lastStep(text, src = 'claude', fromOrdinal = 0) {
   return null;
 }
 // 갈래의 지금 하는 일. 끝 조각에 걸음이 없으면(긴 결과 한 줄) 앞서 안 것을 둔다.
-// 줄 기록이 아닌 하네스(AGY, dsh)는 갈래가 c.look() → { sig, msgs() } | null을 준다: sig가 바뀌었을 때만 msgs를 읽는다
+// 줄 기록이 아닌 하네스(AGY, dsh)는 갈래가 c.look() → { sig, run, msgs() } | null을 준다: sig가 바뀌었을 때만 msgs를 읽는다. run이 바뀌면(다시 돈다) 앞서 하던 일은 버린다
 export function nowOf(c, fsx = fs) {
   if (c && c.look) {
-    try { const l = c.look(); if (l && l.sig !== c.nowAt) { c.now = stepIn(l.msgs(), true) || c.now || null; c.nowAt = l.sig; } } catch { /* 다음에 다시 */ }
+    try { const l = c.look(); if (l && l.run !== c.nowRun) { c.now = null; c.nowRun = l.run; } if (l && l.sig !== c.nowAt) { c.now = stepIn(l.msgs(), true) || c.now || null; c.nowAt = l.sig; } } catch { /* 다음에 다시 */ }
     return c.now || null;
   }
   if (!c || !c.file) return null;
@@ -88,11 +88,11 @@ export function nowOf(c, fsx = fs) {
 export const GRACE_MS = 5000; // 턴이 끝난 뒤 마지막 갈래가 끝나면 그 알림이 새 턴을 연다. 그 사이에 사라졌다 다시 나오지 않게 둔다
 const keyOf = (x) => `${x.startedAt}|${x.name}`;
 function groupOf(p, mem, turn) {
-  const items = p ? p.items : [], keys = new Set(items.map(keyOf));
+  const items = p ? p.items : [], keys = new Set(items.map(keyOf)), own = new Set(items.map((x) => branchOf.get(x)).filter(Boolean)), here = (x) => keys.has(keyOf(x)) || own.has(branchOf.get(x)); // 이름이나 시작 시각은 바뀔 수 있다(다시 돎, 늦게 적힌 이름)
   // 앞서 보인 갈래의 지금 상태는 읽어 둔 갈래(branchOf)에서. 돌고 있는지는 이번 진행만 믿는다
   const old = ((mem && mem.items) || []).map((x) => { const c = branchOf.get(x); if (!c || (c.state === x.state && c.endedAt === x.endedAt)) return x; const y = { ...x, state: c.state, endedAt: c.endedAt }; branchOf.set(y, c); return y; });
-  const same = old.some((x) => keys.has(keyOf(x))) || (!items.length && old.some((x) => (x.endedAt || 0) >= ((turn && turn.startedAt) || Infinity) - TURN_SLACK_MS));
-  return same ? [...old.filter((x) => !keys.has(keyOf(x)) && x.state !== 'running'), ...items] : items;
+  const same = old.some(here) || (!items.length && old.some((x) => (x.endedAt || 0) >= ((turn && turn.startedAt) || Infinity) - TURN_SLACK_MS));
+  return same ? [...old.filter((x) => !here(x) && x.state !== 'running'), ...items] : items;
 }
 export function subsView(p, turn, { fsx = fs, mem = null, now = Date.now(), ended = false } = {}) {
   const none = () => { if (mem) mem.items = []; return null; };
