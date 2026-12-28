@@ -21,6 +21,7 @@
 | `session.keys { session, keys }` → `{ sent, keys }` | 허용 키만 패널에 보낸다. 세션마다 차례, 이벤트 `keys` |
 | `session.kill { sessionId, confirm, after?, worktree? }` | `/exit`(다른 종류 `ctrl+c` 두 번), `closePane`·`closeWorkspace`. `after` `archive`·`delete`, `worktree` `keep`·`remove`(D2) |
 | `session.markSeen`, `session.touch`, `session.briefing`, `session.clearInterrupted`, `board.markSeen { at }` | 판 기록, 대화 기록(`session.briefing` = CLI `atrium brief`) |
+| `session.read { session, rec?, afterSeq? \| beforeSeq? }` → `{ ok, rec, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from?, reset? }` | 읽기 화면용 대화 기록(`read-view.mjs`). 기록 파일을 자란 만큼만 읽고 코드 변경·도구 결과 글은 싣지 않는다. `info` `{ version, plan, ctx { used, size, pct }, cost, perm { id, raw }, cwd, git { branch, worktree, changed } }`(모르면 null), `line` 상태 줄 명령의 마지막 글, `out` 보낸 글의 전달 상태, `from` 끝을 다시 주는 자리(AGY). 못 읽으면 `ok: false`와 `why` |
 | `session.channel { session, on? }` → `{ sessionId, channel, changed }`(on 없으면 뒤집기) | 판 기록 `sessions.channel`(다시 켜도 남음), 요약·휴대폰 줄 `channel`, 이벤트 `channel`. "내 채널"은 사람이 화면(노드 ⋯ 메뉴, 사이드바 세션 메뉴)에서만 켜고 판은 저절로 켜지 않으며 CLI 동사는 없다 |
 | `link.create { from, to, role }`, `link.delete { link, confirm, detach? }`, `session.detach { session, confirm }` | 판 기록(F2, K4) |
 | `trust.predict { cwd }` | `~/.claude.json` 읽기 |

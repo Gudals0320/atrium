@@ -32,7 +32,7 @@ const PATH_MAX_PER_LINE = 48; // P393: 한 줄에서 main에 물을 절대 경�
 // P393: PC 창(Electron preload)에만 경로 열기가 있다. 웹 어댑터(web.js)에는 없어 휴대폰·원격 창은 밑줄도 치지 않는다
 export const canPaths = () => typeof window !== 'undefined' && !!window.mt && typeof window.mt.pathStat === 'function' && typeof window.mt.pathOpen === 'function';
 const statCache = new Map(); // 절대 경로 → { kind: 'dir'|'file'|null, at }
-let homeDir = null, homeAsked = false;
+let homeDir = null, homeAsk = null; // 한 번만 묻는다(묻는 동안 부른 쪽도 같은 답을 기다린다)
 const STAT_MAX = 64; // main이 한 번에 받는 수(main/path-open.mjs)
 export async function statPaths(list) {
   const now = performance.now();
@@ -47,7 +47,7 @@ export async function statPaths(list) {
 }
 const baseName = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 // 읽기 화면(PathText.jsx)도 쓴다: 집 폴더, 경로 하나 열기(how: 'open' | 'reveal')
-export async function homeOf() { if (!homeAsked && canPaths() && typeof window.mt.pathHome === 'function') { homeAsked = true; try { homeDir = (await window.mt.pathHome()) || null; } catch {} } return homeDir; }
+export const homeOf = () => (homeAsk ||= canPaths() && typeof window.mt.pathHome === 'function' ? Promise.resolve().then(() => window.mt.pathHome()).then((h) => (homeDir = h || null), () => null) : Promise.resolve(null));
 export const openPath = (abs, how) => window.mt.pathOpen({ path: abs, how }).then((r) => {
   if (!r || !r.ok) toast(t('pathLink.failed', { name: baseName(abs) }));
   else if (r.blocked) toast(t('pathLink.blocked', { name: baseName(abs) }));
@@ -98,7 +98,7 @@ const sameLink = (a, b) => !!(a && b && a.text === b.text && a.range.start.x ===
 export function attachTermLinks(term, host, { log, pathBases, isRemote } = {}) {
   let pointerType = 'mouse', openedAt = 0, openedUrl = null, hintEl = null, pending = null;
   const paths = canPaths() && typeof pathBases === 'function'; // P393
-  if (paths && !homeAsked && typeof window.mt.pathHome === 'function') { homeAsked = true; window.mt.pathHome().then((h) => { homeDir = h || null; }).catch(() => {}); }
+  if (paths) homeOf();
   const lk = term._core && term._core._linkifier;
   const linkifier = () => (lk && ('currentLink' in lk ? lk : lk.value)) || null;
   if (!linkifier() && log) log('term_link_no_linkifier', {});

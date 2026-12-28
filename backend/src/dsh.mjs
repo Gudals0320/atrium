@@ -73,7 +73,7 @@ export function readDshHeader(file) {
 const normDir = (p) => path.resolve(String(p || '')).toLowerCase().replace(/[\\/]+$/, '');
 // dsh 세션 ID: 그 폴더(cwd)에서 since 뒤에 생긴 맨 위 세션(하위 에이전트 세션 delegationDepth > 0은 뺀다). 터미널이 세션 ID를 모르므로 판이 기록 폴더에서 찾는다.
 // 세션 폴더는 첫 글이 들어가야 생긴다(지연 생성). exclude: 판의 다른 dsh 세션이 가진 ID
-export function dshSessionOf({ cwd, since = 0, home = dshHomeOf(), exclude = [] } = {}) {
+export function dshSessionOf({ cwd, since = 0, home = dshHomeOf(), exclude = [], newest = false } = {}) {
   const root = path.join(home, 'sessions');
   const want = normDir(cwd);
   const ex = new Set(exclude.map((x) => String(x).toLowerCase()));
@@ -97,7 +97,7 @@ export function dshSessionOf({ cwd, since = 0, home = dshHomeOf(), exclude = [] 
       found.push({ id: String(h.id), at: h.createdAt || st.birthtimeMs || st.mtimeMs });
     }
   }
-  found.sort((x, y) => Math.abs(x.at - since) - Math.abs(y.at - since));
+  found.sort((x, y) => (newest ? y.at - x.at : Math.abs(x.at - since) - Math.abs(y.at - since)));
   return found.length ? found[0].id : null;
 }
 // 세션 ID → 기록 파일. 폴더 이름은 ID를 안전하게 바꾼 것이라 보통 ID 그대로다. 아니면 머리 줄로 찾는다

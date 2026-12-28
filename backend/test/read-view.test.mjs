@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/store.mjs';
 import { newRuntime, applyHook } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
@@ -14,7 +15,7 @@ import { packText } from '../src/text.mjs';
 import { SETTINGS } from '../src/settings.mjs';
 import { normTool, codexPerm } from '../src/read-kinds.mjs';
 import { meterOf } from '../bin/atrium-statusline.mjs';
-import { ReadView, ReadReader, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
+import { ReadView, ReadReader, currentOf, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readview-'));
 const T0 = Date.parse('2026-12-20T01:00:00Z');
@@ -303,4 +304,57 @@ test('상태 줄은 세션의 명령이 남긴 마지막 출력을 읽고, 버�
   assert.deepEqual([codexPerm('never', 'danger-full-access').id, codexPerm('never', 'read-only').id, codexPerm('on-request', 'read-only').id, codexPerm('untrusted', 'danger-full-access').id], ['all', 'limited', 'ask', 'ask']);
   assert.deepEqual(meterOf({ context_window: { context_window_size: 100, used_percentage: 7, current_usage: { input_tokens: 1, cache_read_input_tokens: 2 } }, cost: { total_cost_usd: 0.1 } }), { size: 100, pct: 7, used: 3, cost: 0.1 }); assert.equal(meterOf({}), null);
   assert.equal(SETTINGS.cardFace.default, 'term'); assert.deepEqual(SETTINGS.cardFace.options, ['term', 'read']);
+});
+
+test('보낸 글 찾기는 색인을 쓴다: from_session 열이 없던 옛 DB에도 열 때 생긴다', () => {
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mt-read-db-')), 'board.db');
+  const old = new DatabaseSync(f);
+  old.exec('CREATE TABLE deliveries (delivery_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, reason TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, sent_at INTEGER, confirmed_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0) STRICT'); old.close();
+  const st = new Store(f);
+  for (let i = 0; i < 50; i++) st.insertDelivery({ deliveryId: 'd' + i, sessionId: 'to', text: 't' + i, status: 'confirmed', createdAt: 1000 + i, origin: 'agent', fromSession: i % 2 ? 'a' : 'b' });
+  assert.deepEqual(st.deliveriesFrom('a', 1001, 1005).map((d) => d.deliveryId), ['d1', 'd3', 'd5']);
+  const plan = st.db.prepare("EXPLAIN QUERY PLAN SELECT * FROM deliveries WHERE from_session = ? AND origin = 'agent' AND created_at BETWEEN ? AND ? ORDER BY created_at").all('a', 1, 2).map((r) => r.detail).join(' ');
+  assert.match(plan, /USING INDEX deliveries_from/); assert.doesNotMatch(plan, /SCAN|TEMP B-TREE/);
+  st.db.close();
+});
+
+// /new 뒤의 대화 따라가기(Codex). 판이 아는 대화 ID는 처음 것 그대로다
+const uid = (n) => `0000000${n}-0000-4000-8000-000000000000`;
+function codexBoard() {
+  const x = board(), home = tmp(), d = new Date(), day = path.join(home, 'sessions', String(d.getFullYear()), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0'));
+  fs.mkdirSync(day, { recursive: true }); x.b.cfg.codexConvoHome = home;
+  const roll = (n, text, ageMs = 0) => { const f = path.join(day, `rollout-x-${uid(n)}.jsonl`); fs.writeFileSync(f, [{ type: 'session_meta', payload: { id: uid(n), cwd: 'C:/t/a' } }, { type: 'event_msg', payload: { type: 'user_message', message: text } }].map((o) => JSON.stringify(o)).join('\n') + '\n'); const t = (Date.now() - ageMs) / 1000; fs.utimesSync(f, t, t); return f; };
+  const add = (name, n) => x.add(name, { kind: 'codex', harnessPlan: { harnessSessionId: n ? uid(n) : null, launchedAt: Date.now() - 600000 } });
+  return { ...x, roll, add, turn: (s, ago) => { s.rt.turn = { startedAt: Date.now() - ago, endedAt: null }; } };
+}
+test('/new 뒤에는 새 대화를 읽고, 다음 턴이 시작돼도 옛 대화로 돌아가지 않는다. 판의 대화 ID는 그대로', async () => {
+  const x = codexBoard(), s = x.add('w', 1);
+  x.roll(1, '옛 글', 60000); x.turn(s, 10000);
+  assert.deepEqual(said(await x.rv.read({ session: 'w' })).map((m) => m[2]), ['옛 글'], '새 대화가 없으면 아는 기록');
+  s._readFind = null; const f2 = x.roll(2, '새 글');
+  const r = await x.rv.read({ session: 'w' }); assert.deepEqual(said(r).map((m) => m[2]), ['새 글']);
+  x.turn(s, 100); assert.equal((await x.rv.read({ session: 'w' })).rec, r.rec, '턴 첫머리');
+  x.turn(s, 20000); const old = (Date.now() - 30000) / 1000; fs.utimesSync(f2, old, old); x.roll(3, '셋째');
+  assert.deepEqual(said(await x.rv.read({ session: 'w' })).map((m) => m[2]), ['셋째'], '한 번 더 /new');
+  assert.equal(s.harnessPlan.harnessSessionId, uid(1));
+});
+test('/new: 판 밖에서 연 대화·다른 세션이 가진 대화는 고르지 않고, 임자가 둘일 수 있으면 터미널로 보낸다', async () => {
+  const x = codexBoard(), a = x.add('w', 1);
+  x.roll(1, 'A의 글', 100); x.turn(a, 10000); x.roll(2, '바깥 글');
+  assert.deepEqual(said(await x.rv.read({ session: 'w' })).map((m) => m[2]), ['A의 글'], '제 기록이 쓰이고 있으면 그대로');
+  const y = codexBoard(), c = y.add('w', 1), d = y.add('v', 3);
+  y.roll(1, 'C의 글', 60000); y.roll(3, 'D의 글', 0); y.roll(4, '새 글'); y.turn(c, 10000); y.turn(d, 10000);
+  assert.deepEqual(said(await y.rv.read({ session: 'w' })).map((m) => m[2]), ['새 글'], 'D는 제 기록에 쓰고 있다');
+  const z = codexBoard(), e = z.add('w', 1), g = z.add('v', 3);
+  z.roll(1, 'E의 글', 60000); z.roll(3, 'G의 글', 60000); z.roll(4, '새 글'); z.turn(e, 10000); z.turn(g, 10000);
+  assert.equal((await z.rv.read({ session: 'w' })).why, 'moved');
+});
+test('AGY는 상태 줄이 알린 대화를 읽는다(conv)', () => {
+  assert.equal(meterOf({ conversation_id: uid(7) }, 'agy').conv, uid(7)); assert.equal(meterOf({ conversation_id: uid(7) }, 'claude'), null);
+  assert.equal(meterOf({ conversation_id: '../x' }, 'agy'), null);
+  const x = board(), s = x.add('w', { kind: 'agy' }), home = tmp(), data = tmp(); Object.assign(x.b.cfg, { agyHome: home, dataDir: data });
+  fs.mkdirSync(path.join(home, 'conversations')); fs.mkdirSync(path.join(data, 'tmp', 'statusline'), { recursive: true });
+  const db = path.join(home, 'conversations', uid(7) + '.db'); fs.writeFileSync(db, '');
+  fs.writeFileSync(path.join(data, 'tmp', 'statusline', s.sessionId + '.json'), JSON.stringify({ out: '', meter: { conv: uid(7) } }));
+  assert.equal(currentOf(x.b, s, 'agy', null).f, db, '아직 배우지 못한 대화도 바로');
 });

@@ -371,8 +371,8 @@ export function writeLaunchFiles(files = []) {
 // Codex 세션 ID: 그 폴더(cwd)에서 since 뒤에 생긴 rollout(첫 줄 session_meta의 id·cwd). 터미널이 세션 ID를 모를 때만
 // 오늘·어제 폴더만 본다. 첫 줄 앞부분만 읽는다(첫 줄에 기본 지시문이 들어 길다). 읽기만 한다
 // P133: exclude(갈라 연 원본·다른 판 세션이 가진 대화 ID)는 답에서 뺀다. forkedFrom: 문자열이면 그 대화를 갈라 연 rollout(session_meta의 forked_from_id)만,
-//   null이면 갈라 연 것이 아닌 것만, undefined면 가리지 않는다. bornOnly: since 뒤에 생긴 파일만(그새 기록된 옛 대화는 빼고)
-export function codexSessionOf({ cwd, since = 0, home = codexHomeOf(), now = Date.now(), exclude = [], forkedFrom = undefined, bornOnly = false } = {}) {
+//   null이면 갈라 연 것이 아닌 것만, undefined면 가리지 않는다. newest: 가장 새 것(읽기 화면이 /new 뒤의 대화를 찾을 때). bornOnly: since 뒤에 생긴 파일만(그새 기록된 옛 대화는 빼고)
+export function codexSessionOf({ cwd, since = 0, home = codexHomeOf(), now = Date.now(), exclude = [], forkedFrom = undefined, bornOnly = false, newest = false } = {}) {
   const want = path.resolve(String(cwd || '')).toLowerCase().replace(/[\\/]+$/, '');
   const days = [0, 1].map((d) => new Date(now - d * 86400000));
   const found = [];
@@ -397,7 +397,7 @@ export function codexSessionOf({ cwd, since = 0, home = codexHomeOf(), now = Dat
       found.push({ id: idm[1], at: st.birthtimeMs || st.mtimeMs });
     }
   }
-  found.sort((x, y) => Math.abs(x.at - since) - Math.abs(y.at - since));
+  found.sort((x, y) => (newest ? y.at - x.at : Math.abs(x.at - since) - Math.abs(y.at - since)));
   return found.length ? found[0].id : null;
 }
 
@@ -412,7 +412,7 @@ export const agyWorkspaceUri = (cwd) => `file:///${path.resolve(String(cwd || ''
 // 1) since 뒤에 생긴 conversations/*.db 가운데 그 폴더의 작업 공간 주소가 든 것(파일 앞 4MB. 주소 바로 뒤가 /면 하위 폴더라 뺀다)
 // 2) 그 가운데 last_conversations.json이 그 폴더의 마지막 대화로 적은 것이 있으면 그것, 없으면 생긴 때가 since에 가장 가까운 것
 // exclude: 다른 판 세션이 가진 대화 ID
-export function agySessionOf({ cwd, since = 0, home = agyHomeOf(), exclude = [] } = {}) {
+export function agySessionOf({ cwd, since = 0, home = agyHomeOf(), exclude = [], newest = false } = {}) {
   let names = [];
   try { names = fs.readdirSync(path.join(home, 'conversations')); } catch { return null; }
   const uris = [...new Set([agyWorkspaceUri(cwd), encodeURI(agyWorkspaceUri(cwd))].map((u) => u.toLowerCase()))];
@@ -435,6 +435,6 @@ export function agySessionOf({ cwd, since = 0, home = agyHomeOf(), exclude = [] 
   let last = null;
   try { const j = JSON.parse(fs.readFileSync(path.join(home, 'cache', 'last_conversations.json'), 'utf8')); for (const [k, v] of Object.entries(j || {})) if (normDir(k) === normDir(cwd) && typeof v === 'string') last = v.toLowerCase(); } catch {}
   if (last && found.some((f) => f.id === last)) return last;
-  found.sort((x, y) => Math.abs(x.at - since) - Math.abs(y.at - since));
+  found.sort((x, y) => (newest ? y.at - x.at : Math.abs(x.at - since) - Math.abs(y.at - since)));
   return found[0].id;
 }

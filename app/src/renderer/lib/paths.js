@@ -307,10 +307,10 @@ export function extOf(p) {
 }
 
 // P393 Q2(리드 해석): (a) 늘 탐색기에서 고른 채 보이기만(실행 파일·설치 파일·바로 가기 등)
-export const REVEAL_ALWAYS = new Set(['exe', 'com', 'bat', 'cmd', 'msi', 'msp', 'scr', 'pif', 'lnk', 'reg', 'cpl', 'hta', 'url', 'appref-ms', 'application', 'gadget', 'msc', 'inf', 'jar']);
+export const REVEAL_ALWAYS = new Set(['exe', 'com', 'bat', 'cmd', 'msi', 'msp', 'scr', 'pif', 'lnk', 'reg', 'cpl', 'hta', 'url', 'appref-ms', 'application', 'gadget', 'msc', 'inf', 'jar', 'pyz', 'pyzw', 'chm', 'xll', 'settingcontent-ms', 'diagcab', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'iso', 'img', 'vhd', 'vhdx', 'ws', 'wsc', 'sct', 'xbap', 'ahk', 'au3', 'rbw']);
 // (b) 스크립트: 지금 연결된 프로그램이 스크립트 실행기면 보이기만, 편집기 등이면 기본 앱으로 연다(main이 레지스트리로 본다)
-export const SCRIPT_EXTS = new Set(['js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'psd1', 'py', 'pyw', 'sh']);
-export const INTERPRETERS = new Set(['wscript', 'cscript', 'mshta', 'py', 'pyw', 'python', 'pythonw', 'powershell', 'pwsh', 'bash', 'sh', 'cmd', 'java', 'javaw', 'node', 'git-bash', 'wsl']); // git-bash·wsl: 워커 판단(Git for Windows는 .sh를 git-bash로 연결해 실행한다)
+export const SCRIPT_EXTS = new Set(['js', 'jse', 'vbs', 'vbe', 'wsf', 'wsh', 'ps1', 'psm1', 'psd1', 'py', 'pyw', 'sh', 'mjs', 'cjs', 'rb', 'pl', 'php', 'lua', 'tcl']);
+export const INTERPRETERS = new Set(['wscript', 'cscript', 'mshta', 'py', 'pyw', 'python', 'pythonw', 'powershell', 'pwsh', 'bash', 'sh', 'cmd', 'java', 'javaw', 'node', 'git-bash', 'wsl', 'deno', 'bun', 'ruby', 'rubyw', 'perl', 'wperl', 'php', 'php-win', 'lua', 'luajit', 'wlua', 'tclsh', 'wish']); // git-bash·wsl: 워커 판단(Git for Windows는 .sh를 git-bash로 연결해 실행한다)
 
 // 연결 명령 줄(예: "%SystemRoot%\\System32\\WScript.exe" "%1" %*)의 프로그램 이름(소문자, .exe 뺌). 못 읽으면 null
 export function commandExe(cmd) {

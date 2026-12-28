@@ -135,6 +135,8 @@ test('창 main 여는 곳: 있는지 보기, 절대 경로만, 실행 꼴은 보
     assert.deepEqual(await op.open({ path: win('b.js'), how: 'open' }), { ok: true, did: 'openPath', blocked: false });
     assert.deepEqual(assocAsked, ['js', 'py']); // 확장자마다 한 번
     assert.equal((await op.open({ path: win('none'), how: 'open' })).ok, false);
+    for (const n of ['c.exe::$DATA', 'c.exe.', 'c.exe ']) assert.equal((await op.open({ path: win(n), how: 'open' })).ok, false, n); // 확장자를 숨기는 이름
+    for (const n of ['x.pyz', 'x.chm', 'x.iso', 'x.msix']) assert.equal(openPlan({ kind: 'file', how: 'open', path: win(n), assocExe: null }).act, 'showItem', n);
     assert.equal((await op.open({ path: 'rel/a.txt', how: 'open' })).ok, false);
     assert.equal((await op.open({ path: win('a.txt'), how: 'run' })).ok, false);
     assert.deepEqual(calls, [['openPath', win('sub')], ['openPath', win('a.txt')], ['showItem', win('a.txt')], ['showItem', win('c.exe')], ['openPath', win('b.js')], ['showItem', win('d.py')], ['openPath', win('b.js')]]);

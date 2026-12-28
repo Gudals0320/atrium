@@ -15,6 +15,10 @@ import fs from 'node:fs';
 import { ConvoReader, slimInput, codexMessagesOf } from './convo-read.mjs';
 import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion, claudePerm, costOf } from './read-kinds.mjs';
 import { machineOf } from './remote/board.mjs';
+import { codexSessionOf, agySessionOf, agyHomeOf } from './harness.mjs';
+import { dshSessionOf, dshHomeOf, findDshSession } from './dsh.mjs';
+import { findCodexRollout } from './model-now.mjs';
+import { codexHomeOf } from './codex-models.mjs';
 import { safeFor } from './risky-words.mjs';
 import { claudeLineMessages, bashInputOf } from './transcript.mjs';
 import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
@@ -131,7 +135,7 @@ export class ReadReader extends ConvoReader {
   }
   // 오래 자란 기록은 앞을 버린다(줄 경계에서). 앞이 다시 필요하면 back이 그 자리부터 거슬러 읽는다
   trim(e) {
-    if (e.msgs.length <= KEEP_MSGS || whole(e) || e.k === 'dsh') return; // 앞만 다시 읽을 수 없는 기록은 버리지 않는다
+    if (e.msgs.length <= KEEP_MSGS * (e.stepsTried ? 3 : 1) || whole(e) || e.k === 'dsh') return; // 앞만 다시 읽을 수 없는 기록은 버리지 않는다
     let i = e.msgs.length - KEEP_AFTER;
     while (i > 0 && e.msgs[i - 1].seq === e.msgs[i].seq) i--;
     if (i <= 0) return;
@@ -151,8 +155,46 @@ function sourceOf(b, s) {
     // 하네스 안에서 새 대화를 열면(/new) 세션 ID가 바뀐다: 찾아 둔 기록이 그 ID의 것이 아니면 다시 찾는다
     const id = f && ['codex', 'agy', 'dsh'].includes(k) && b.harnessSessionIdOf ? b.harnessSessionIdOf(s) : null;
     if (id && !f.includes(id)) { s._modelFind = null; f = b.modelFileOf(s); }
+    if (FINDERS[k]) { const c = currentOf(b, s, k, f); if (c.why) return c; f = c.f; }
   } catch { f = null; }
   return f && fs.existsSync(f) ? { src: { k: isSdk(s) ? 'claude-sdk' : k, f } } : { why: 'no_record' };
+}
+// /new 뒤의 대화. 판이 아는 대화 ID는 잠재우기·이어 가기용이라 한 번 정해지면 바뀌지 않는다. 읽기 화면은 여기서 따로 찾고 그 ID는 고치지 않는다.
+// - AGY는 상태 줄 입력이 지금 대화 ID를 준다. 그 밖에는: 턴이 시작했는데 아는 기록이 그대로고, 같은 폴더에 그 턴 무렵 뒤로 생긴 임자 없는 대화가 있으면 그것
+// - 같은 폴더의 다른 판 세션도 임자일 수 있으면 고르지 않는다(why: moved → 터미널에서 보라는 글). 옛 대화를 지금 것처럼 보이지 않는다
+const FINDERS = {
+  codex: { home: (b) => b.cfg.codexConvoHome || codexHomeOf(), find: (o) => codexSessionOf({ ...o, bornOnly: true }), file: findCodexRollout },
+  agy: { home: (b) => b.cfg.agyHome || agyHomeOf(), find: agySessionOf, file: (home, id) => path.join(home, 'conversations', `${id}.db`) },
+  dsh: { home: (b) => b.cfg.dshHome || dshHomeOf(), find: dshSessionOf, file: findDshSession },
+};
+const QUIET_MS = 5000, BORN_SLACK_MS = 15000, FIND_MS = 5000;
+const wroteAt = (f) => Math.max(0, ...[f, f + '-wal'].map((x) => { try { return fs.statSync(x).mtimeMs; } catch { return 0; } }));
+const turnAt = (s) => (s.rt && s.rt.turn && s.rt.turn.startedAt) || 0;
+const normDir = (p) => path.resolve(String(p || '')).toLowerCase().replace(/[\\/]+$/, '');
+export function currentOf(b, s, k, f, now = Date.now()) {
+  const F = FINDERS[k], home = F.home(b);
+  if (k === 'agy') { const m = statusOf(b, s).meter, x = m && m.conv ? F.file(home, m.conv) : null; if (x && fs.existsSync(x)) return { f: x }; }
+  if (!f) return { f };
+  // 앞서 옮겨 간 대화가 있으면(그 뒤로 옛 기록이 다시 쓰이지 않았으면) 거기서부터 본다
+  const pick = s._readPick && fs.existsSync(s._readPick.f) && wroteAt(s._readPick.f) >= wroteAt(f) ? s._readPick : null;
+  const base = pick ? pick.f : f, t = turnAt(s);
+  const stale = (file, at) => wroteAt(file) < at - 1000; // 턴이 시작했는데 그 기록은 그대로다
+  if (!t || now - t < QUIET_MS || !stale(base, t)) return { f: base };
+  const c = s._readFind;
+  if (c && c.t === t && c.base === base && now - c.at < FIND_MS) return c.r;
+  const mates = [...b.sessions.values()].filter((x) => x !== s && x.kind === k && !x.closedAt);
+  const idOf = (x) => (x.harnessPlan || {}).harnessSessionId || x._dshId || null, pickOf = (x) => (x._readPick ? x._readPick.id : null);
+  const plan = s.harnessPlan || {};
+  const id = F.find({ cwd: s.cwd, since: Math.max(plan.launchedAt || s.createdAt || 0, wroteAt(base)), home, exclude: [s, ...mates].flatMap((x) => [idOf(x), pickOf(x)]).filter(Boolean), newest: true });
+  const next = id ? F.file(home, id) : null;
+  let r = { f: base };
+  if (next && next !== base && fs.existsSync(next) && !stale(next, t - BORN_SLACK_MS)) {
+    const born = fs.statSync(next).birthtimeMs;
+    const rival = mates.some((x) => normDir(x.cwd) === normDir(s.cwd) && turnAt(x) >= born - BORN_SLACK_MS && (!idOf(x) || stale((x._readPick || {}).f || F.file(home, idOf(x)) || '', turnAt(x))));
+    if (rival) r = { why: 'moved' }; else { s._readPick = { id, f: next }; r = { f: next }; }
+  }
+  s._readFind = { t, base, at: now, r };
+  return r;
 }
 
 // ---------- 창 자르기(순수 함수) ----------
@@ -313,7 +355,7 @@ export class ReadView {
     try { ok = await this.reader.sync(e); } catch (err) { if (b.log) b.log('read view error', err && err.message); return { ok: false, why: 'unreadable', turn }; }
     if (!ok.exists) return { ok: false, why: 'no_record', turn, info: this.info(s, null) };
     this.reader.trim(e);
-    const rec = path.basename(r.src.f, '.jsonl');
+    const rec = r.src.k === 'dsh' ? path.basename(path.dirname(r.src.f)) : path.basename(r.src.f, '.jsonl'); // dsh의 파일 이름은 대화마다 같다
     const n = Math.min(Math.max(1, Math.floor(numOr(p.blocks, BLOCKS_DEFAULT))), BLOCKS_MAX);
     const R = this.reader;
     const cont = p.rec === rec; // 같은 기록을 이어 읽는다

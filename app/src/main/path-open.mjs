@@ -10,7 +10,8 @@ import { openPlan, commandExe, extOf, SCRIPT_EXTS } from '../renderer/lib/paths.
 
 const MAX_LIST = 64;
 const MAX_PATH = 1024;
-const absOk = (p) => typeof p === 'string' && p.length <= MAX_PATH && /^[A-Za-z]:[\\/]/.test(p) && !/[\0\r\n]/.test(p);
+const absOk = (p) => typeof p === 'string' && p.length <= MAX_PATH && /^[A-Za-z]:[\\/]/.test(p) && !/[\0\r\n]/.test(p)
+  && !p.slice(2).includes(':') && !/[^.\\/ ][. ]+$/.test(p); // x.exe::$DATA, 'x.exe.'처럼 확장자를 숨기는 이름은 받지 않는다
 
 // reg query 출력 한 덩이 → 값(형식 REG_… 뒤). 언어마다 "(기본값)" 이름이 달라 형식으로 찾는다
 export function parseRegValue(out) {

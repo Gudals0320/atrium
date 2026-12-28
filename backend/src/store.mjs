@@ -138,6 +138,7 @@ export class Store {
       for (const [col, type] of Object.entries(cols)) if (!have.has(col)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
     }
     this.db.exec(UNITS_INDEXES); // P500: 더한 열(source_unit)의 색인은 열을 더한 뒤에
+    this.db.exec('CREATE INDEX IF NOT EXISTS deliveries_from ON deliveries(from_session, created_at)'); // 읽기 화면이 보낸 글을 찾는 길(deliveriesFrom). from_session은 뒤에 더한 열이라 열을 더한 다음에 만든다
     this.q = {};
   }
   close() { this.db.close(); }

@@ -97,17 +97,18 @@ export function readCache(file, key, now = Date.now()) {
 }
 export function writeCache(file, key, out, now = Date.now(), meter = null) {
   if (!file) return;
-  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ key, at: now, out: Buffer.from(out).toString('base64'), ...(meter ? { meter } : {}) })); } catch {}
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); const part = `${file}.${process.pid}`; fs.writeFileSync(part, JSON.stringify({ key, at: now, out: Buffer.from(out).toString('base64'), ...(meter ? { meter } : {}) })); try { fs.renameSync(part, file); } catch { fs.rmSync(part, { force: true }); } } catch {} // 읽는 쪽이 쓰다 만 것을 보지 않게
 }
 
 // 판의 읽기 화면이 그릴 값만 고른다: { used, size, pct, cost } | null(하나도 없으면)
-export function meterOf(j) {
+export function meterOf(j, k = kind) {
   if (!isObj(j)) return null;
   const w = isObj(j.context_window) ? j.context_window : {}, u = isObj(w.current_usage) ? w.current_usage : null, v = {};
   if (num(w.context_window_size)) v.size = w.context_window_size;
   if (num(w.used_percentage)) v.pct = w.used_percentage;
   if (u) v.used = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
   if (isObj(j.cost) && num(j.cost.total_cost_usd)) v.cost = j.cost.total_cost_usd;
+  if (k === 'agy' && typeof j.conversation_id === 'string' && /^[0-9a-f-]{36}$/i.test(j.conversation_id)) v.conv = j.conversation_id.toLowerCase(); // 읽기 화면이 /new 뒤의 대화를 따라간다
   return Object.keys(v).length ? v : null;
 }
 
