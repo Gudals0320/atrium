@@ -157,6 +157,15 @@ test('호출을 먼저 받아 가도 보낸 글은 결과와 함께 온다(전�
   assert.deepEqual((await rv.read({ session: 'w' })).messages.flatMap((m) => (m.sent || []).map((x) => x.text)).sort(), ['둘', '하나']);
 });
 
+test('REPL 안에서 보낸 글: 명령은 REPL이 끝난 뒤에 적히지만 보낸 글을 찾고, 여럿이면 명령마다 제 글을 단다', async () => {
+  const { add, deliver, rv, file } = board();
+  add('w'); add('qa');
+  deliver('qa', '하나', 11, { origin: 'agent', fromSession: 'id-w' }); deliver('qa', '둘', 12, { origin: 'agent', fromSession: 'id-w' });
+  put(file('w'), [L.tool(10, 'r', 'REPL', { code: 'atrium prompt …' }), L.result(10, 'r', '(dispatched #1)'), L.tool(40, 'repl_1', 'Bash', { command: 'atrium prompt qa "하나"' }), L.result(40, 'repl_1', ''), L.tool(40, 'repl_2', 'Bash', { command: 'atrium prompt qa "둘"' }), L.result(40, 'repl_2', '')]);
+  const r = (await rv.read({ session: 'w' })).messages.filter((m) => m.role === 'tool_result');
+  assert.deepEqual(r.map((m) => (m.sent || []).map((x) => x.text)), [[], ['하나'], ['둘']]);
+});
+
 test('사람이 나중에 똑같이 친 짧은 글은 세션 글이 되지 않고, 아주 긴 세션 글도 보낸 이를 안다', async () => {
   const { add, deliver, rv, file } = board();
   add('w'); add('head'); const long = '긴 글 '.repeat(20000);

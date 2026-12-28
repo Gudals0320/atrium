@@ -14,7 +14,7 @@ export const savePhoneFace = (st, v) => { try { st.setItem(PHONE_FACE_KEY, v ===
 // ---------- 도구 줄 ----------
 const KIND = { Read: 'read', NotebookRead: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'run', PowerShell: 'run', REPL: 'run', Grep: 'search', Glob: 'search', LS: 'search', ToolSearch: 'search', WebFetch: 'web', WebSearch: 'web', Agent: 'agent', Task: 'agent' };
 // 도구 줄에 세지 않는 것: 할 일 목록(아래 줄의 단계 표시), 기다리기, 묻는 창(아래 줄)
-const HIDDEN = /^(TaskCreate|TaskUpdate|TaskList|TaskGet|TodoWrite|Poll|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/;
+const HIDDEN = /^(TaskCreate|TaskUpdate|TaskList|TaskGet|TodoWrite|Poll|AskUserQuestion|ExitPlanMode|EnterPlanMode|searchTools|describeTool)$/;
 export const TOOL_KINDS = ['read', 'edit', 'run', 'search', 'web', 'agent', 'other'];
 export const toolKind = (name) => KIND[name] || (HIDDEN.test(name || '') ? null : 'other');
 export const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';

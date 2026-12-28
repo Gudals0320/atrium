@@ -78,7 +78,7 @@ export function readLineMessages(o, seq, { full = false } = {}) {
     } else if (m.role === 'tool_use') {
       const raw = rawCommand(m.input);
       const x = { ...m, input: EDIT.test(m.tool) || !full ? gistInput(m.tool, m.input) : slimInput(m.input) };
-      if (raw && raw.length < 65536 && SENDS.test(raw)) { x.sends = true; x.only = !!shellWords(raw, m.tool === 'PowerShell' ? 'powershell' : 'bash'); }
+      if (raw && m.tool !== 'REPL' && raw.length < 65536 && SENDS.test(raw)) { x.sends = raw; x.only = !!shellWords(raw, m.tool === 'PowerShell' ? 'powershell' : 'bash'); }
       out.push(x);
     } else if (m.role === 'tool_result') {
       const no = TASK_NO.exec(m.text || '');
@@ -167,6 +167,8 @@ export function splitUser(text, rows, used = new Map(), seq = null, at = null) {
   });
 }
 
+// 이 호출 앞에서 마지막으로 시작한 REPL의 시각
+function replBefore(msgs, use) { for (let i = msgs.indexOf(use) - 1; i >= 0; i--) if (msgs[i].role === 'tool_use' && msgs[i].tool === 'REPL') return msgs[i].at || use.at; return use.at; }
 const numOr = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
 
 export class ReadView {
@@ -207,7 +209,11 @@ export class ReadView {
       if (m.role === 'tool_result') {
         const use = useOf(m.toolUseId), { _sent, ...x } = m;
         if (use && use.sends && use.at && !m._sent) {
-          m._sent = st.deliveriesFrom(s.sessionId, use.at - 1000, (m.at || use.at) + 1000).filter((d) => !e.used.has(d.deliveryId) || e.used.get(d.deliveryId) === m.seq);
+          // REPL 안에서 돈 명령은 REPL이 끝날 때 한꺼번에 적힌다: 시각은 그 REPL이 시작한 때부터 본다. 여럿이면 명령에 든 글로 가른다
+          const from = /^repl_/.test(m.toolUseId || '') ? replBefore(e.msgs, use) : use.at;
+          const all = st.deliveriesFrom(s.sessionId, from - 1000, (m.at || use.at) + 1000).filter((d) => !e.used.has(d.deliveryId) || e.used.get(d.deliveryId) === m.seq);
+          const cmd = squash(use.sends), own = all.filter((d) => cmd.includes(squash(promptTask(d.text) || d.text)));
+          m._sent = own.length ? own : all;
           for (const d of m._sent) e.used.set(d.deliveryId, m.seq);
         }
         if (m._sent && m._sent.length) { x.sent = m._sent.map((d) => ({ to: this.nameOf(d.sessionId), text: clip(promptTask(d.text) || d.text, TEXT_MAX) })); if (use && use.only) x.only = true; }
