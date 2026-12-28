@@ -26,16 +26,22 @@ function gist(tool, i) {
   return {};
 }
 const LINES = { codex: codexMessagesOf, omo: piMessagesOf };
+// 메시지들 → 마지막 걸음 | null. other: 다른 하네스의 도구 이름과 입력을 맞춘다
+function stepIn(msgs, other) {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role === 'tool_use') { const x = other ? readOther(m) : m; return { k: 'tool', tool: x.tool, input: gist(m.tool === 'eval' ? m.tool : x.tool, x.input) }; }
+    if (m.role === 'assistant') return { k: 'write' };
+    if (m.role === 'thinking' || m.role === 'user') return { k: 'think' };
+  }
+  return null;
+}
 // 줄 하나 → 걸음 { k: 'tool', tool, input } | { k: 'write' } | { k: 'think' } | null(걸음이 아닌 줄)
 function stepOf(o, src) {
   if (!isObj(o)) return null;
   const of = LINES[src], msgs = of ? of(o, 0) : readLineMessages(o.isSidechain ? { ...o, isSidechain: false } : o, 0); // 서브에이전트의 줄은 모두 곁가지 표시가 있다
-  for (let i = msgs.length - 1; i >= 0; i--) {
-    const m = msgs[i];
-    if (m.role === 'tool_use') { const x = of ? readOther(m) : m; return { k: 'tool', tool: x.tool, input: gist(m.tool === 'eval' ? m.tool : x.tool, x.input) }; }
-    if (m.role === 'assistant') return { k: 'write' };
-    if (m.role === 'thinking' || m.role === 'user') return { k: 'think' };
-  }
+  const x = stepIn(msgs, !!of);
+  if (x) return x;
   if (src !== 'codex' && (o.type === 'assistant' || (o.type === 'message' && isObj(o.message) && o.message.role === 'assistant')) && isObj(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isObj(c) && /thinking$/.test(c.type || ''))) return { k: 'think' };
   return null;
 }
@@ -54,8 +60,13 @@ export function lastStep(text, src = 'claude', fromOrdinal = 0) {
   }
   return null;
 }
-// 갈래의 지금 하는 일. 끝 조각에 걸음이 없으면(긴 결과 한 줄) 앞서 안 것을 둔다
+// 갈래의 지금 하는 일. 끝 조각에 걸음이 없으면(긴 결과 한 줄) 앞서 안 것을 둔다.
+// 줄 기록이 아닌 하네스(AGY, dsh)는 갈래가 c.look() → { sig, msgs() } | null을 준다: sig가 바뀌었을 때만 msgs를 읽는다
 export function nowOf(c, fsx = fs) {
+  if (c && c.look) {
+    try { const l = c.look(); if (l && l.sig !== c.nowAt) { c.now = stepIn(l.msgs(), true) || c.now || null; c.nowAt = l.sig; } } catch { /* 다음에 다시 */ }
+    return c.now || null;
+  }
   if (!c || !c.file) return null;
   let size; try { size = fsx.statSync(c.file).size; } catch { return c.now || null; }
   if (size === c.nowAt) return c.now || null;
