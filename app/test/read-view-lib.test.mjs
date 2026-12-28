@@ -23,7 +23,7 @@ test('스위치가 있는 세션: 이 PC의 Claude Code 터미널 세션만. 기
 test('항목: 보낸 쪽이 실리고, 보낸 글은 따로 한 항목, 보내기만 한 명령은 도구 줄에 세지 않는다', () => {
   const items = buildItems([
     { role: 'user', text: '고쳐 줘', seq: 0, who: { k: 'human' } }, { role: 'user', text: '둘째', seq: 0, i: 1, who: { k: 'session', name: 'head' } },
-    use('r', 'Read', { file_path: 'a.js' }), res('r'), use('p', 'Bash', { command: 'atrium prompt qa x' }, { sent: [{ to: 'qa', text: 'x' }], only: true }), res('p'), use('b', 'Bash', { command: 'npm test' }), res('b', true),
+    use('r', 'Read', { file_path: 'a.js' }), res('r'), use('p', 'Bash', { command: 'atrium prompt qa x' }), { ...res('p'), sent: [{ to: 'qa', text: 'x' }], only: true }, use('b', 'Bash', { command: 'npm test' }), res('b', true),
   ], { max: Infinity });
   assert.deepEqual(items.map((x) => x.type), ['user', 'user', 'tools', 'sent', 'tools']);
   assert.equal(items[1].who.name, 'head'); assert.equal(items[3].to, 'qa');

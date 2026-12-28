@@ -40,7 +40,6 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     pendingAsk: null,
     lastAskResolved: null,
     lastPre: null, // 마지막 PreToolUse { tool, toolUseId, input }
-    running: null, // 주 에이전트가 지금 돌리는 도구들 [{ tool, toolUseId, input }](읽기 화면의 "지금 하는 일". 대화 기록에는 늦게 쓰일 수 있다)
     lastPrompt: null,
     lastPromptAt: null,
     turn: { startedAt: null, endedAt: null },
@@ -88,14 +87,12 @@ export function applyHook(rt, body, now = Date.now()) {
     case 'UserPromptSubmit':
       if (!isBoardNotice(body.prompt)) { rt.lastPrompt = unwrapPasted(body.prompt); rt.lastPromptAt = now; } // P153 r13: 판 알림은 마지막 지시가 아니다. P159: 관계 줄 + 지시는 지시다(원문을 두고 보일 때 promptTask로 줄을 뗀다)
       rt.turn = { startedAt: now, endedAt: null };
-      rt.running = null;
       rt.lastError = null;
       if (rt.sessionEnd && rt.sessionEnd.reason === 'clear') rt.sessionEnd = null; // /clear 뒤 새 대화가 시작됐다(끝남 표시가 아니다)
       break;
     case 'PreToolUse':
       if (!body.agent_id) rt.toolAt = now; // P240: 주 에이전트의 도구 hook(턴이 돈다는 흔적). 하위 에이전트(agent_id)의 것은 뒤 하위 에이전트일 수 있어 세지 않는다
       rt.lastPre = { tool, toolUseId: body.tool_use_id, input: body.tool_input };
-      if (!body.agent_id && body.tool_use_id) rt.running = [...(rt.running || []).slice(-7), rt.lastPre];
       rt.recentPre = [...(rt.recentPre || []).slice(-7), { tool, toolUseId: body.tool_use_id || null, input: JSON.stringify(body.tool_input ?? null) }]; // P232: 권한 질문을 그 도구 호출에 잇는다
       if (ASK_TOOLS[tool]) rt.pendingAsk = askFrom(ASK_TOOLS[tool], tool, body.tool_input, body.tool_use_id, now);
       break;
@@ -123,7 +120,6 @@ export function applyHook(rt, body, now = Date.now()) {
     case 'PostToolUse':
     case 'PostToolUseFailure':
     case 'PermissionDenied':
-      if (rt.running) { rt.running = rt.running.filter((x) => x.toolUseId !== body.tool_use_id); if (!rt.running.length) rt.running = null; }
       if (body.tool_use_id && rt.askQueue) rt.askQueue = rt.askQueue.filter((a) => a.toolUseId !== body.tool_use_id); // P232: 줄에서 뺀다
       if (rt.pendingAsk && (!rt.pendingAsk.toolUseId || rt.pendingAsk.toolUseId === body.tool_use_id)) { resolveAsk(rt, ev, now); nextAsk(rt); }
       break;
@@ -134,7 +130,7 @@ export function applyHook(rt, body, now = Date.now()) {
       rt.lastAnswerAt = now;
       rt.turn.endedAt = now;
       if (rt.pendingAsk) resolveAsk(rt, 'Stop', now);
-      rt.askQueue = null; rt.recentPre = null; rt.running = null; // P232
+      rt.askQueue = null; rt.recentPre = null; // P232
       break;
     case 'StopFailure':
       rt.lastError = { type: body.error || body.error_type || 'unknown', message: body.message || body.error_message || body.error_details || null, at: now };

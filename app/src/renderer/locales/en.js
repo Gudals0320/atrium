@@ -3231,7 +3231,6 @@ export default {
     alive: 'process running',
     idle: 'no process (starts on the next message)',
     lastAnswer: 'Last answer',
-    noAnswer: 'No answer yet',
     sent: 'Sent to {name}.',
     sendFailed: 'Could not send: {error}',
     launcherUnusable: 'Cannot be used',
@@ -3320,7 +3319,6 @@ export default {
   sdkFace: {
     thinking: 'Thinking',
     writing: 'Writing the answer',
-    idle: 'Idle',
     bg: 'Background {n} ({kinds})',
     bgAgents: 'subagents {n}',
     bgShells: 'shells {n}',
@@ -3337,7 +3335,6 @@ export default {
     result: 'Result',
     noResult: 'No result yet',
     emptyResult: '(empty)',
-    more: '{n} earlier items not shown',
     denied: 'Refused tool call:',
     deniedTitle: 'claude -p has no approval screen. Claude Code refused this call and the session kept working.',
     error: 'Error:',

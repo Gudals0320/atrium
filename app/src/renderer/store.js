@@ -277,7 +277,7 @@ export function setBottomPin(v) { state.bottomPin = !!v; try { if (v) sessionSto
 export function markArranged(key, on) { state.arranged = new Set(state.arranged); if (on) state.arranged.add(key); else state.arranged.delete(key); changed(); }
 // H4: 노드를 눌러 들어갔다. 터미널이 붙기 전에 친 글은 모았다가 붙으면 넣는다(8초까지)
 export const PENDING_INPUT_MS = 8000;
-export function setPendingInput(id) { state.pendingInput = { id, buf: '', at: Date.now() }; }
+export function setPendingInput(id) { state.pendingInput = id ? { id, buf: '', at: Date.now() } : null; }
 export function pendingFor(id) { const p = state.pendingInput; return p && p.id === id && Date.now() - p.at < PENDING_INPUT_MS ? p : null; }
 export function takePendingInput(id) {
   const p = pendingFor(id);

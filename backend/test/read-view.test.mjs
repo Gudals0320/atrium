@@ -91,14 +91,15 @@ test('파일 내용과 바뀐 글, 도구 결과 글은 싣지 않는다. 실패
   assert.equal(readLineMessages(L.result(2, 't1', '결과'), 0, { full: true })[0].text, '결과');
 });
 
-test('이 세션이 보낸 글은 그 도구 호출에 받는 쪽 이름과 함께 붙는다', async () => {
+test('이 세션이 보낸 글은 그 도구 결과에 받는 쪽 이름과 함께 붙는다', async () => {
   const { add, deliver, rv, file } = board();
   add('w'); add('qa');
   deliver('qa', '시험을 돌려 줘', 11, { origin: 'agent', fromSession: 'id-w' });
   put(file('w'), [L.tool(10, 'a', 'Bash', { command: 'atrium prompt qa "시험을 돌려 줘"' }), L.result(12, 'a', '보냈다'), L.tool(20, 'b', 'Bash', { command: 'atrium prompt nobody "x"' }), L.result(21, 'b', '없다', true)]);
   const r = await rv.read({ session: 'w' });
-  const [a, c] = r.messages.filter((m) => m.role === 'tool_use');
-  assert.deepEqual(a.sent, [{ to: 'qa', text: '시험을 돌려 줘' }]); assert.equal(a.only, true); assert.equal(a.sends, undefined);
+  const [a, c] = r.messages.filter((m) => m.role === 'tool_result');
+  assert.deepEqual(a.sent, [{ to: 'qa', text: '시험을 돌려 줘' }]); assert.equal(a.only, true);
+  assert.ok(r.messages.every((m) => m.sends === undefined && m._sent === undefined));
   assert.equal(c.sent, undefined, '보내지 못한 명령은 그냥 도구 호출');
 });
 
@@ -144,16 +145,57 @@ test('할 일 단계: 만들기·바꾸기·지우기, 다 끝나면 없음, 새
   assert.equal(stepsOf([]).steps, null);
 });
 
-test('지금 도는 도구는 hook에서: 기록에 아직 없어도 알고, 끝나면 비고, 서브에이전트 것은 넣지 않는다', async () => {
-  const { add, rv, file } = board(); const s = add('w'); put(file('w'), [L.user(1, 'q')]);
-  const h = (ev, tool, id, x = {}) => applyHook(s.rt, { hook_event_name: ev, tool_name: tool, tool_use_id: id, tool_input: { command: 'sleep 5', content: 'SECRET' }, ...x });
+test('호출을 먼저 받아 가도 보낸 글은 결과와 함께 온다(전달은 호출이 도는 동안 생긴다). 한 전달은 한 번만', async () => {
+  const { add, deliver, rv, file } = board();
+  add('w'); add('qa');
+  put(file('w'), [L.tool(10, 'a', 'Bash', { command: 'atrium prompt qa "하나"' }), L.tool(10, 'b', 'Bash', { command: 'atrium prompt qa "둘"' })]);
+  const r = await rv.read({ session: 'w' }); assert.ok(r.messages.every((m) => !m.sent));
+  deliver('qa', '하나', 11, { origin: 'agent', fromSession: 'id-w' }); deliver('qa', '둘', 11, { origin: 'agent', fromSession: 'id-w' });
+  put(file('w'), [L.result(12, 'a', '보냈다'), L.result(12, 'b', '보냈다')]);
+  const n = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
+  assert.deepEqual(n.messages.flatMap((m) => (m.sent || []).map((x) => x.text)).sort(), ['둘', '하나']);
+  assert.deepEqual((await rv.read({ session: 'w' })).messages.flatMap((m) => (m.sent || []).map((x) => x.text)).sort(), ['둘', '하나']);
+});
+
+test('사람이 나중에 똑같이 친 짧은 글은 세션 글이 되지 않고, 아주 긴 세션 글도 보낸 이를 안다', async () => {
+  const { add, deliver, rv, file } = board();
+  add('w'); add('head'); const long = '긴 글 '.repeat(20000);
+  deliver('w', '계속', 9, { origin: 'agent', fromSession: 'id-head' }); deliver('w', long, 19, { origin: 'agent', fromSession: 'id-head' });
+  put(file('w'), [L.user(10, '계속'), L.user(20, long), L.user(30, '계속'), L.user(9000, '계속')]);
+  const r = said(await rv.read({ session: 'w' }));
+  assert.deepEqual(r.map((x) => x[0]), ['session', 'session', 'human', 'human']); assert.ok(r[1][2].length <= 60010);
+});
+
+test('SDK 세션: 읽은 파일 내용은 싣지 않고 실패 글과 명령 결과만', async () => {
+  const { b, add, rv, file } = board(); const s = add('w');
+  put(file('w'), [L.tool(1, 'r', 'Read', { file_path: 'a.js' }), L.result(2, 'r', 'SECRET_BODY'), L.tool(3, 'x', 'Read', { file_path: 'b.js' }), L.result(4, 'x', '없는 파일', true), L.tool(5, 'c', 'Bash', { command: 'ls' }), L.result(6, 'c', '목록')]);
+  const e = rv.reader.entry({ k: 'claude-sdk', f: file('w') }); await rv.reader.sync(e);
+  assert.deepEqual(rv.dress(s, e, e.msgs).filter((m) => m.role === 'tool_result').map((m) => m.text), [undefined, '없는 파일', '목록']); b.store.close();
+});
+
+test('담아 둔 것이 없어도 이어 읽기에 빈틈이 없고, 너무 멀면 처음부터 준다', async () => {
+  const { b, add, file } = board(); add('w');
+  put(file('w'), Array.from({ length: 5 }, (_, i) => L.user(i, 'q' + i)));
+  const a = await new ReadView(b).read({ session: 'w' });
+  const big = 'x'.repeat(40000); put(file('w'), Array.from({ length: 60 }, (_, i) => L.text(10 + i, i + big)));
+  const n = await new ReadView(b).read({ session: 'w', rec: a.rec, afterSeq: a.lastSeq });
+  assert.equal(n.messages.length, 60); assert.equal(n.reset, undefined);
+  put(file('w'), Array.from({ length: 260 }, (_, i) => L.text(100 + i, i + big)));
+  const f = await new ReadView(b).read({ session: 'w', rec: a.rec, afterSeq: a.lastSeq });
+  assert.equal(f.reset, true); assert.equal(f.more, true);
+});
+
+test('REPL 안에서 도는 도구는 hook이 남긴 최근 호출에서 읽는다. 열린 REPL·Poll이 없거나 턴이 끝나면 없다', async () => {
+  const { add, rv, file } = board(); const s = add('w');
+  const h = (ev, tool, id) => applyHook(s.rt, { hook_event_name: ev, tool_name: tool, tool_use_id: id, tool_input: { command: 'sleep 5', content: 'SECRET' } });
   const now = async () => (await rv.read({ session: 'w' })).now;
-  assert.equal(await now(), null);
+  h('UserPromptSubmit'); put(file('w'), [L.user(1, 'q'), L.tool(2, 'r', 'REPL', { code: 'x' })]); assert.equal(await now(), null);
   h('PreToolUse', 'REPL', 'r'); assert.equal((await now()).tool, 'REPL');
-  h('PreToolUse', 'Bash', 'b'); h('PreToolUse', 'Poll', 'p'); h('PreToolUse', 'Read', 'x', { agent_id: 'sub' });
+  h('PreToolUse', 'Bash', 'b'); h('PreToolUse', 'Poll', 'p'); put(file('w'), [L.result(3, 'r', '(dispatched #1)'), L.tool(3, 'p', 'Poll', {})]);
   assert.deepEqual(await now(), { tool: 'Bash', input: { command: 'sleep 5' } });
-  h('PostToolUse', 'Bash', 'b'); h('PostToolUseFailure', 'REPL', 'r'); assert.equal(await now(), null);
-  h('PreToolUse', 'Bash', 'c'); h('Stop'); assert.equal(await now(), null);
+  put(file('w'), [L.tool(4, 'b', 'Bash', { command: 'sleep 5' }), L.result(5, 'b', '')]); assert.equal((await now()).tool, 'REPL', '결과가 적힌 도구는 끝났다');
+  put(file('w'), [L.result(6, 'p', '끝')]); assert.equal(await now(), null);
+  h('Stop'); assert.equal(await now(), null);
 });
 
 test('덩이 세기와 앞 버리기', () => {

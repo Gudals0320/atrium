@@ -804,7 +804,7 @@ export function Canvas() {
       const el = wrapRef.current;
       const s = getState().sessions.get(id);
       if (s) noteWorkspace(s.workspaceKey, { view: true }); // P124: 누른(초점을 준) 노드의 워크스페이스가 터미널을 갖는 워크스페이스가 된다
-      if (focusTerminal && (toTerm || !isReading(s))) setPendingInput(id); // H4: 터미널이 붙기 전에 친 글을 모은다
+      if (focusTerminal) setPendingInput(toTerm || !isReading(s) ? id : null); // H4: 터미널이 붙기 전에 친 글을 모은다. 읽기 카드는 모으지 않고, 앞서 누른 카드로도 보내지 않는다
       if (focusTerminal && s && s.state === 'sleeping') wakeSession(id, { why: 'click' }); // P21(D4): 눌러 들어가면 깨운다(깬 뒤 터미널이 붙는다)
       // P10: 덩어리 안의 노드면 덩어리 전체가 들어오게(lib/nav.js). 초점과 터미널 입력은 누른 노드로 간다
       const d = dockOf(id);

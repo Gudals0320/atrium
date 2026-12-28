@@ -32,19 +32,24 @@ export function buildItems(messages, { max = 40 } = {}) {
   let group = null;
   for (const m of messages || []) {
     if (!m) continue;
-    if (m.role === 'tool_use' && m.sent) {
-      m.sent.forEach((x, i) => items.push({ type: 'sent', seq: m.seq, i, id: m.toolUseId, to: x.to, text: x.text }));
-      group = null;
-      if (m.only) continue; // 보내기만 한 명령은 도구 줄에 또 세지 않는다
-    }
     if (m.role === 'tool_use') {
       if (!group) { group = { type: 'tools', calls: [], seq: m.seq }; items.push(group); }
       const call = { id: m.toolUseId || `${m.seq}-${group.calls.length}`, tool: m.tool, gist: toolGist(m.tool, m.input), input: m.input, result: null };
       group.calls.push(call);
-      if (m.toolUseId) byId.set(m.toolUseId, call);
+      if (m.toolUseId) byId.set(m.toolUseId, { call, group });
       continue;
     }
-    if (m.role === 'tool_result') { const c = byId.get(m.toolUseId); if (c) c.result = { text: m.text || '', isError: !!m.isError }; continue; }
+    if (m.role === 'tool_result') { 
+      const c = byId.get(m.toolUseId);
+      if (c) c.call.result = { text: m.text || '', isError: !!m.isError };
+      if (c && m.sent) { // 남에게 보낸 글: 그 호출이 든 묶음 바로 뒤에. 보내기만 한 명령은 도구 줄에 또 세지 않는다
+        const g = c.group; let at = items.indexOf(g) + 1;
+        if (m.only) { g.calls = g.calls.filter((x) => x !== c.call); if (!g.calls.length) items.splice(--at, 1); }
+        items.splice(at, 0, ...m.sent.map((x, i) => ({ type: 'sent', seq: m.seq, i, id: m.toolUseId, to: x.to, text: x.text })));
+        if (group === g) group = null;
+      }
+      continue;
+    }
     group = null;
     if (m.role === 'user') {
       const note = taskNote(m.text);

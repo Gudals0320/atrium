@@ -78,7 +78,7 @@ function CountText({ k, n }) {
 function Row({ r, c, detail }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const heads = detail && r.kind !== 'edit' && c; // SDK 세션은 터미널이 없어 입력·결과 앞부분을 볼 수 있게 둔다
+  const heads = detail && c && (r.bad || (r.kind !== 'edit' && r.kind !== 'read')); // SDK 세션은 터미널이 없어 입력·결과 앞부분을 볼 수 있게 둔다
   return (
     <div className={`rv-row${open ? ' open' : ''}`} data-role="read-row" data-kind={r.kind} data-bad={r.bad ? '1' : undefined}>
       <button type="button" title={r.full} aria-expanded={open} onClick={(e) => { stop(e); setOpen((x) => !x); }}><span>{t(`read.verb.${r.kind}`)}</span><em>{open ? r.full : r.name}</em><span className={r.bad ? 'bad' : ''}>{r.bad ? t('read.failed') : r.wait ? '…' : ''}</span></button>
@@ -123,7 +123,12 @@ function ReadLog({ s, read, items, detail = false }) {
   const seen = useRef(null); // 이미 그린 항목. 첫 받기·위로 더 받기로 온 것은 들어오는 움직임이 없다
   const anchor = useRef(null); // 위로 더 받는 동안 붙잡아 둘 항목 { el, top, last }
   const all = items;
-  const list = all.length > draw ? all.slice(all.length - draw) : all;
+  // 위를 읽는 동안은 맨 위에 그린 항목을 붙잡아 둔다(새 항목이 와도 읽던 것이 밀려 사라지지 않게)
+  const first = useRef(null);
+  const held = !follow.current && first.current ? all.findIndex((x) => itemKey(x) === first.current) : -1;
+  const n = held >= 0 ? Math.max(draw, all.length - held) : draw;
+  const list = all.length > n ? all.slice(all.length - n) : all;
+  first.current = list.length ? itemKey(list[0]) : null;
   const quiet = !seen.current || anchor.current != null;
   if (v.loaded) { const m = seen.current || new Map(); for (const it of list) { const k = itemKey(it); if (!m.has(k)) m.set(k, !quiet); } seen.current = m; }
   const bottom = () => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; };
@@ -142,9 +147,9 @@ function ReadLog({ s, read, items, detail = false }) {
   function hold() { const a = anchor.current, el = box.current; if (a && a.el && a.el.isConnected && el) a.top = a.el.getBoundingClientRect().top / scaleOf(el); }
   const more = (e) => {
     stop(e);
-    const fetch = all.length <= draw + DRAW_MORE && v.more;
+    const fetch = all.length <= n + DRAW_MORE && v.more;
     anchor.current = { el: e.currentTarget.nextElementSibling, top: 0, last: !fetch }; hold();
-    follow.current = false; setDraw((n) => n + DRAW_MORE);
+    follow.current = false; setDraw(n + DRAW_MORE);
     if (fetch) older().finally(() => { requestAnimationFrame(() => { anchor.current = null; }); });
   };
   const hidden = all.length > list.length || v.more;
@@ -193,7 +198,7 @@ function Read({ s, className = '', error = null, onTerminal, onWake, onText }) {
   const { read, items } = useReadItems(s);
   return (
     <div className={`rv ${className}`} data-role="read-view">
-      <ReadLog s={s} read={read} items={items} detail={s.billing === 'sdk'} />
+      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} />
       <NowRow s={s} read={read} items={items} error={error} onTerminal={onTerminal} onWake={onWake} onText={onText} />
     </div>
   );

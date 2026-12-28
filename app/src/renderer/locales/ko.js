@@ -3235,7 +3235,6 @@ export default {
     alive: '프로세스 도는 중',
     idle: '프로세스 없음(다음 글에서 뜹니다)',
     lastAnswer: '마지막 답',
-    noAnswer: '아직 답이 없습니다',
     sent: '{name}에게 보냈습니다.',
     sendFailed: '보내지 못했습니다: {error}',
     launcherUnusable: '쓸 수 없음',
@@ -3324,7 +3323,6 @@ export default {
   sdkFace: {
     thinking: '생각 중',
     writing: '답을 쓰는 중',
-    idle: '쉬는 중',
     bg: '백그라운드 {n}({kinds})',
     bgAgents: '서브에이전트 {n}',
     bgShells: '셸 {n}',
@@ -3341,7 +3339,6 @@ export default {
     result: '결과',
     noResult: '아직 결과가 없습니다',
     emptyResult: '(비어 있음)',
-    more: '앞의 {n}개는 그리지 않았습니다',
     denied: '거절된 도구 호출:',
     deniedTitle: 'claude -p에는 승인 화면이 없습니다. Claude Code가 이 호출을 거절했고 세션은 일을 이어 갔습니다.',
     error: '오류:',
