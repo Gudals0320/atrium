@@ -38,7 +38,7 @@ import { Peers, peerHandlers } from './peers.mjs'; // P47: 붙은 클라이언�
 import { viewportKey, viewportFor } from './multiclient.mjs'; // P47: 클라이언트별 화면 위치
 import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
-import { ReadView } from './read-view.mjs'; // 읽기 화면(session.read·session.readView)
+import { ReadView } from './read-view.mjs'; // 읽기 화면(session.read)
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
 import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
@@ -874,7 +874,6 @@ export class Backend {
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
-      readView: !!s.readView, // 카드가 터미널 대신 읽기 화면(read-view.mjs)
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)

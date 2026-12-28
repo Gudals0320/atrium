@@ -1,4 +1,4 @@
-// 읽기 화면(판 쪽): 대화 기록 → 그릴 것(session.read)과 카드마다 켜고 끄기(session.readView). 표본 기록은 모두 지어낸 것이다.
+// 읽기 화면(판 쪽): 대화 기록 → 그릴 것(session.read)과 판 설정 cardFace. 표본 기록은 모두 지어낸 것이다.
 // 불변식: 코드 변경 내용·파일 내용은 싣지 않는다, 사람·세션·판 글은 전달 기록으로 가른다(머리 글은 전달 기록이 없을 때만), 묶음은 글마다 나눈다,
 //   이어 읽기는 새로 쓰인 것만 준다, 기록이 바뀌면(/clear) 처음부터 준다, session.messages의 꼴은 그대로다
 import test from 'node:test';
@@ -6,11 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { Store } from '../src/store.mjs';
 import { newRuntime, applyHook } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
 import { packText } from '../src/text.mjs';
-import { ReadView, ReadReader, setReadView, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
+import { SETTINGS } from '../src/settings.mjs';
+import { normTool } from '../src/read-kinds.mjs';
+import { ReadView, ReadReader, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readview-'));
 const T0 = Date.parse('2026-12-20T01:00:00Z');
@@ -98,7 +101,7 @@ test('이 세션이 보낸 글은 그 도구 결과에 받는 쪽 이름과 함�
   put(file('w'), [L.tool(10, 'a', 'Bash', { command: 'atrium prompt qa "시험을 돌려 줘"' }), L.result(12, 'a', '보냈다'), L.tool(20, 'b', 'Bash', { command: 'atrium prompt nobody "x"' }), L.result(21, 'b', '없다', true)]);
   const r = await rv.read({ session: 'w' });
   const [a, c] = r.messages.filter((m) => m.role === 'tool_result');
-  assert.deepEqual(a.sent, [{ to: 'qa', text: '시험을 돌려 줘' }]); assert.equal(a.only, true);
+  assert.deepEqual(a.sent, [{ id: 'd1', to: 'qa', text: '시험을 돌려 줘' }]); assert.deepEqual(r.out, { d1: 'confirmed' }); assert.equal(a.only, true);
   assert.ok(r.messages.every((m) => m.sends === undefined && m._sent === undefined));
   assert.equal(c.sent, undefined, '보내지 못한 명령은 그냥 도구 호출');
 });
@@ -126,9 +129,9 @@ test('처음은 끝 몇 덩이, 이어 읽기는 새로 쓰인 것만, 위로 �
   assert.equal(n.reset, true); assert.deepEqual(n.messages.map((m) => m.text), ['새 대화']);
 });
 
-test('기록이 없거나 Claude Code가 아니면 까닭을 준다', async () => {
+test('기록이 없거나 읽지 못하는 종류면 까닭을 준다', async () => {
   const { add, rv } = board();
-  add('w'); add('c', { kind: 'codex' });
+  add('w'); add('c', { kind: 'hermes' });
   assert.equal((await rv.read({ session: 'w' })).why, 'no_record');
   assert.equal((await rv.read({ session: 'c' })).why, 'kind');
 });
@@ -218,13 +221,78 @@ test('덩이 세기와 앞 버리기', () => {
   assert.ok(e.msgs.length <= 4001); assert.equal(e.from, e.msgs[0].seq); assert.equal(e.complete, false);
 });
 
-test('카드 얼굴: 기본은 터미널, 켜면 판 기록에 남고 다시 열어도 그대로', () => {
-  const { b, add, casts, dir } = board();
-  const s = add('w');
-  assert.equal(b.summary(s).readView, false);
-  assert.deepEqual(setReadView(b, { session: 'w', on: true }), { sessionId: 'id-w', readView: true, changed: true });
-  assert.equal(setReadView(b, { session: 'w', on: true }).changed, false);
-  assert.equal(b.summary(s).readView, true); assert.deepEqual(casts, [['w', 'read_view']]);
-  b.store.close();
-  const st = new Store(path.join(dir, 'board.db')); assert.equal(st.getSession('id-w').readView, true); st.close();
+// ---------- 다른 하네스 ----------
+const lines = (l) => l.map((x) => JSON.stringify(x) + '\n').join('');
+const tools = (r) => r.messages.filter((m) => m.role === 'tool_use').map((m) => [m.tool, m.input]);
+async function other(kind, body, name) {
+  const x = board(); const s = x.add('w', { kind }); const f = path.join(x.dir, name);
+  fs.writeFileSync(f, body); x.b.modelFileOf = () => f;
+  return { ...x, s, f, r: await x.rv.read({ session: 'w' }) };
+}
+
+test('OmO·pi 기록: 사람 글, 답, 도구(요점만), 실패, 할 일 단계, 버전과 맥락', async () => {
+  const msg = (n, message) => ({ type: 'message', timestamp: iso(n), message });
+  const { r } = await other('omo', lines([
+    { type: 'session', version: 3, engineVersion: '9.9.1', id: 'x', timestamp: iso(0), cwd: 'C:/t' },
+    msg(1, { role: 'user', content: [{ type: 'text', text: '고쳐 줘' }] }),
+    msg(2, { role: 'assistant', usage: { input: 10, contextUsage: { input: 9000, output: 100 } }, content: [{ type: 'text', text: '볼게요' }, { type: 'toolCall', id: 'a', name: 'write', arguments: { path: 'C:/t/x.js', content: 'SECRET' } }, { type: 'toolCall', id: 'b', name: 'bash', arguments: { command: 'npm test' } }] }),
+    msg(3, { role: 'toolResult', toolCallId: 'a', content: [{ type: 'text', text: 'SECRET' }], isError: false }), msg(3, { role: 'toolResult', toolCallId: 'b', content: [], isError: true }),
+    { type: 'custom', customType: 'senpi.todo-state', timestamp: iso(4), data: { phases: [{ name: 'p', tasks: [{ status: 'completed' }, { status: 'in_progress' }, { status: 'pending' }] }] } },
+    msg(5, { role: 'assistant', content: [{ type: 'text', text: '끝' }] }),
+  ]), 'x.jsonl');
+  assert.ok(!JSON.stringify(r).includes('SECRET'));
+  assert.deepEqual(said(r), [['human', null, '고쳐 줘']]);
+  assert.deepEqual(tools(r).slice(0, 2), [['Write', { file_path: 'C:/t/x.js' }], ['Bash', { command: 'npm test' }]]);
+  assert.deepEqual(r.messages.filter((m) => m.role === 'tool_result').map((m) => m.isError), [false, true]);
+  assert.deepEqual(r.steps, { total: 3, done: 1, doing: 1 });
+  assert.equal(r.info.version, '9.9.1'); assert.deepEqual(r.info.ctx, { used: 9100, size: null });
+});
+
+test('dsh 기록: 눌린 프레임을 자란 만큼만 읽고, 쓰는 중인 프레임은 다음에 읽는다', { skip: typeof zlib.zstdCompressSync !== 'function' }, async () => {
+  const z = (l) => zlib.zstdCompressSync(Buffer.from(lines(l)));
+  const e = (seq, type, data) => ({ type, seq, time: T0 + seq, data });
+  const { r, f, rv } = await other('dsh', Buffer.concat([z([{ type: 'session', id: 'x', createdAt: T0 }]), z([e(1, 'request/context', { contextWindow: 100000 }), e(2, 'user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: '안녕' }] }), e(3, 'user/message', { source: { kind: 'system' }, content: [{ type: 'text', text: '하네스 글' }] })])]), 's.jsonl.zstd');
+  assert.deepEqual(said(r), [['human', null, '안녕']]);
+  const next = z([e(4, 'tool/call', { callId: 'c', name: 'edit', arguments: JSON.stringify({ file_path: 'a.js', new_string: 'SECRET' }) }), e(5, 'tool/result', { message: { toolCallId: 'c', isError: true, content: 'SECRET' } }), e(6, 'assistant/message', { message: { content: [{ type: 'reasoning', text: '생각' }, { type: 'text', text: '답' }] }, usage: { totalTokens: 1200 } })]);
+  fs.appendFileSync(f, next.subarray(0, next.length - 5));
+  assert.deepEqual((await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq })).messages, []);
+  fs.appendFileSync(f, next.subarray(next.length - 5));
+  const n = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
+  assert.deepEqual(n.messages.map((m) => m.role), ['tool_use', 'tool_result', 'assistant']); assert.deepEqual(tools(n), [['Edit', { file_path: 'a.js' }]]);
+  assert.ok(!/SECRET|생각/.test(JSON.stringify(n))); assert.deepEqual(n.info.ctx, { used: 1200, size: 100000 });
+});
+
+test('Codex 기록: 고친 파일은 이름만, 버전과 맥락', async () => {
+  const item = (n, payload) => ({ timestamp: iso(n), type: 'response_item', payload });
+  const { r } = await other('codex', lines([
+    { timestamp: iso(0), type: 'session_meta', payload: { id: 'x', cli_version: '1.2.3' } },
+    { timestamp: iso(1), type: 'event_msg', payload: { type: 'user_message', message: '고쳐 줘' } },
+    item(2, { type: 'function_call', name: 'exec_command', call_id: 'a', arguments: JSON.stringify({ cmd: 'npm test' }) }), item(3, { type: 'function_call_output', call_id: 'a', output: 'SECRET' }),
+    item(4, { type: 'custom_tool_call', name: 'apply_patch', call_id: 'b', input: '*** Begin Patch\n*** Update File: src/a.js\n+SECRET\n*** End Patch' }),
+    { timestamp: iso(5), type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { total_tokens: 5000 }, model_context_window: 200000 } } },
+    { timestamp: iso(6), type: 'event_msg', payload: { type: 'agent_message', message: '고쳤습니다' } },
+  ]), 'rollout-x.jsonl');
+  assert.ok(!JSON.stringify(r).includes('SECRET'));
+  assert.deepEqual(said(r), [['human', null, '고쳐 줘']]); assert.equal(r.messages.at(-1).text, '고쳤습니다');
+  assert.deepEqual(tools(r), [['Bash', { command: 'npm test' }], ['Edit', { file_path: 'src/a.js' }]]);
+  assert.equal(r.info.version, '1.2.3'); assert.deepEqual(r.info.ctx, { used: 5000, size: 200000 });
+});
+
+test('도구 이름과 입력 맞추기: AGY·dsh·OmO의 칸 이름', () => {
+  assert.deepEqual(normTool('run_command', { CommandLine: 'ls', toolSummary: '목록 보기' }), { tool: 'Bash', input: { command: 'ls', description: '목록 보기' } });
+  assert.deepEqual(normTool('write_file', { Path: 'C:/a.txt', Content: 'SECRET' }), { tool: 'Write', input: { file_path: 'C:/a.txt' } });
+  assert.deepEqual(normTool('web_search', { queries: ['a', 'b'] }), { tool: 'WebSearch', input: { query: 'a, b' } });
+  assert.deepEqual(normTool('update_steps', { steps: [{ status: 'done' }, { status: 'RUNNING' }, {}] }).input.todos.map((x) => x.status), ['completed', 'in_progress', 'pending']);
+  assert.deepEqual(normTool('some_new_tool', { x: 'SECRET' }), { tool: 'some_new_tool', input: {} });
+});
+
+test('상태 줄은 세션의 명령이 남긴 마지막 출력을 읽고, 버전은 기록에서 안다. 카드 얼굴은 판 설정 하나(기본 터미널)', async () => {
+  const { b, add, rv, file, dir } = board(); add('w'); b.cfg.dataDir = dir;
+  put(file('w'), [L.user(1, 'q', { version: '2.1.1' }), L.text(2, 'a')]);
+  assert.equal((await rv.read({ session: 'w' })).line, null);
+  fs.mkdirSync(path.join(dir, 'tmp', 'statusline'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'tmp', 'statusline', 'id-w.json'), JSON.stringify({ key: 'k', at: 1, out: Buffer.from('\x1b[32mModel\x1b[0m | 10%\n').toString('base64') }));
+  const r = await rv.read({ session: 'w' });
+  assert.equal(r.line, '\x1b[32mModel\x1b[0m | 10%'); assert.equal(r.info.version, '2.1.1');
+  assert.equal(SETTINGS.cardFace.default, 'term'); assert.deepEqual(SETTINGS.cardFace.options, ['term', 'read']);
 });

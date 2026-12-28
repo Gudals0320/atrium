@@ -194,9 +194,9 @@ async function main() {
   const cmd = userCommandOf();
   let r = null;
   if (cmd) {
-    const file = kind === 'claude' ? cacheFile() : null;
+    const file = cacheFile(); // 마지막 출력은 판의 읽기 화면도 읽는다(src/read-view.mjs). 다시 쓰기는 Claude만(AGY는 늘 새로 돌린다)
     const key = file ? cacheKeyOf(cmd, j, input) : null;
-    const hit = file ? readCache(file, key) : null;
+    const hit = file && kind === 'claude' ? readCache(file, key) : null;
     if (hit) r = { ok: true, stdout: hit };
     else { r = await runUser(cmd, input); if (file && r.ok) writeCache(file, key, r.stdout); }
   }

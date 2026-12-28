@@ -1,8 +1,9 @@
-// 읽기 화면(카드와 휴대폰이 터미널 대신 대화 기록으로 그리는 얼굴)의 판 쪽.
+// 읽기 화면(카드와 휴대폰이 터미널 대신 대화 기록으로 그리는 얼굴)의 판 쪽. 종류: Claude Code, Codex, AGY, OmO, pi, dsh(read-kinds.mjs).
+// 카드가 터미널로 보일지 읽기로 보일지는 판 설정 cardFace 하나다(settings.mjs).
 // - session.read { session, rec?, afterSeq?, beforeSeq?, blocks? } → 대화 기록에서 그릴 것만. 읽기만 한다(session.messages·바깥 입구의 꼴은 그대로).
 //   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
 //   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
-//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn } | { ok: false, why }
+//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from? } | { ok: false, why }
 //   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
 // - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
 //   판 알림 머리("[Atrium]")를 보고, 그것도 없으면 터미널에 직접 친 사람 글이다.
@@ -10,8 +11,11 @@
 // - 이 세션이 남에게 보낸 글(atrium prompt·child)은 그 도구 결과의 sent: [{ to, text }](전달은 호출이 도는 동안 생기므로 결과가 온 뒤에 정한다). 명령 글을 풀지 않고, 호출하는 동안 이 세션이 만든 전달을 찾는다
 // - 코드 변경 내용은 싣지 않는다: 고치는 도구는 파일 이름만. 보통 세션은 도구 결과 글도 싣지 않는다(실패했는지만). SDK 세션은 터미널이 없어 결과 앞부분을 싣는다(읽는·고치는 도구는 실패 글만)
 import path from 'node:path';
-import { ConvoReader, slimInput } from './convo-read.mjs';
-import { convoSourceOf } from './convo-jump.mjs';
+import fs from 'node:fs';
+import { ConvoReader, slimInput, codexMessagesOf } from './convo-read.mjs';
+import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion } from './read-kinds.mjs';
+import { machineOf } from './remote/board.mjs';
+import { safeFor } from './risky-words.mjs';
 import { claudeLineMessages, bashInputOf } from './transcript.mjs';
 import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
 import { shellWords } from './atrium-allow.mjs';
@@ -98,16 +102,57 @@ export function readLineMessages(o, seq, { full = false } = {}) {
   return out;
 }
 
+// 다른 하네스의 메시지 → 읽기 화면이 쓰는 꼴(Claude Code의 도구 이름, 요점 입력, 결과 글 없음)
+export function readOther(m) {
+  if (m.role === 'user' || m.role === 'assistant') return { seq: m.seq, at: m.at, role: m.role, text: m.role === 'user' ? m.text : clip(m.text, TEXT_MAX) };
+  if (m.role === 'steps') return { seq: m.seq, at: m.at, role: 'tool_use', tool: 'TodoWrite', toolUseId: null, input: { todos: m.todos } };
+  if (m.role === 'tool_result') return { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: !!m.isError };
+  if (m.role !== 'tool_use') return null; // 생각·표시 줄
+  const raw = rawOf(m.input), x = { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, ...normTool(m.tool, m.input) };
+  if (x.tool === 'Bash' && raw.length < 65536 && SENDS.test(raw)) { x.sends = raw; x.only = !!shellWords(raw, m.tool === 'pwsh' ? 'powershell' : 'bash'); }
+  return x;
+}
+const others = (l) => l.map(readOther).filter(Boolean);
+const LINE_KINDS = { codex: codexMessagesOf, omo: piMessagesOf, pi: piMessagesOf };
+
 export class ReadReader extends ConvoReader {
-  parser(k) { const full = k === 'claude-sdk'; return (o, seq) => readLineMessages(o, seq, { full }); }
+  // 줄을 읽는 동안의 항목(this.cur)에 세션 정보(버전, 맥락 크기)도 남긴다
+  parser(k) {
+    const full = k === 'claude-sdk', of = LINE_KINDS[k], e = this.cur;
+    return (o, seq) => { if (e) noteMeta(e, full ? 'claude' : k, o, seq); return of ? others(of(o, seq)) : readLineMessages(o, seq, { full }); };
+  }
+  linesIn(e, buf, start) { this.cur = e; try { return super.linesIn(e, buf, start); } finally { this.cur = null; } }
+  // AGY(db)와 눌린 기록은 통째로 읽힌 뒤 꼴을 맞춘다(이미 맞춘 것은 그대로)
+  async sync(e) {
+    if (e.k === 'dsh') { let st; try { st = fs.statSync(e.f); } catch { return { exists: false }; } const n = e.fresh || st.size < e.end ? 0 : e.msgs.length; syncDsh(e, st.size); e.msgs = e.msgs.slice(0, n).concat(others(e.msgs.slice(n))); return { exists: true }; }
+    const r = await super.sync(e);
+    if (r.exists && whole(e)) { if (!e.done) e.done = new WeakSet(); e.msgs = e.msgs.map((m) => (e.done.has(m) ? m : readOther(m))).filter(Boolean); for (const m of e.msgs) e.done.add(m); }
+    return r;
+  }
   // 오래 자란 기록은 앞을 버린다(줄 경계에서). 앞이 다시 필요하면 back이 그 자리부터 거슬러 읽는다
   trim(e) {
-    if (e.msgs.length <= KEEP_MSGS) return;
+    if (e.msgs.length <= KEEP_MSGS || whole(e) || e.k === 'dsh') return; // 앞만 다시 읽을 수 없는 기록은 버리지 않는다
     let i = e.msgs.length - KEEP_AFTER;
     while (i > 0 && e.msgs[i - 1].seq === e.msgs[i].seq) i--;
     if (i <= 0) return;
     e.msgs = e.msgs.slice(i); e.from = e.msgs[0].seq; e.complete = false; e.stepsTried = false;
   }
+}
+
+const whole = (e) => e.k === 'agy' || /\.zst$/i.test(e.f);
+// 세션 → { src } | { why }
+function sourceOf(b, s) {
+  const k = s.kind || 'claude';
+  if (!READ_KINDS.includes(k)) return { why: k === 'shell' ? 'shell' : 'kind' };
+  if (machineOf(s)) return { why: 'remote' };
+  let f = null;
+  try {
+    f = b.modelFileOf(s);
+    // 하네스 안에서 새 대화를 열면(/new) 세션 ID가 바뀐다: 찾아 둔 기록이 그 ID의 것이 아니면 다시 찾는다
+    const id = f && ['codex', 'agy', 'dsh'].includes(k) && b.harnessSessionIdOf ? b.harnessSessionIdOf(s) : null;
+    if (id && !f.includes(id)) { s._modelFind = null; f = b.modelFileOf(s); }
+  } catch { f = null; }
+  return f && fs.existsSync(f) ? { src: { k: isSdk(s) ? 'claude-sdk' : k, f } } : { why: 'no_record' };
 }
 
 // ---------- 창 자르기(순수 함수) ----------
@@ -178,9 +223,15 @@ export function splitUser(text, rows, used = new Map(), seq = null, at = null) {
 function replBefore(msgs, use) { for (let i = msgs.indexOf(use) - 1; i >= 0; i--) if (msgs[i].role === 'tool_use' && msgs[i].tool === 'REPL') return msgs[i].at || use.at; return use.at; }
 const numOr = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
 
+// 사람의 상태 줄: 세션의 상태 줄 명령(bin/atrium-statusline.mjs)이 마지막으로 낸 글을 그 명령이 남긴 파일에서 읽는다(명령을 다시 돌리지 않는다). 없으면 null
+function statusLineOf(b, s) {
+  if (!['claude', 'agy'].includes(s.kind || 'claude') || !b.cfg || !b.cfg.dataDir) return null;
+  try { const t = Buffer.from(JSON.parse(fs.readFileSync(path.join(b.cfg.dataDir, 'tmp', 'statusline', s.sessionId + '.json'), 'utf8')).out || '', 'base64').toString('utf8').replace(/\s+$/, ''); return t ? clip(t, 4000) : null; } catch { return null; }
+}
+
 export class ReadView {
   constructor(b, { reader = new ReadReader({ max: 24 }) } = {}) { this.b = b; this.reader = reader; }
-  handlers() { return { 'session.read': (p) => this.read(p || {}), 'session.readView': (p) => setReadView(this.b, p || {}) }; }
+  handlers() { return { 'session.read': (p) => this.read(p || {}) }; }
 
   nameOf(id) {
     if (!id) return null;
@@ -204,7 +255,7 @@ export class ReadView {
     for (const m of list) {
       if (m.role === 'user') {
         if (/^\s*<task-notification>/.test(m.text)) { out.push(m); continue; }
-        if (!m._parts) m._parts = splitUser(m.text, st.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60), e.used, m.seq, m.at);
+        if (!m._parts) m._parts = splitUser(m.text, st.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60).map((d) => ({ ...d, text: safeFor(s.kind, d.text) })), e.used, m.seq, m.at);
         m._parts.forEach((x, i) => out.push({ seq: m.seq, ...(i ? { i } : {}), at: m.at, role: 'user', text: x.text, who: view(x.who) }));
         continue;
       }
@@ -221,9 +272,10 @@ export class ReadView {
           const all = st.deliveriesFrom(s.sessionId, from - 1000, (m.at || use.at) + 1000).filter((d) => !e.used.has(d.deliveryId) || e.used.get(d.deliveryId) === m.seq);
           const cmd = squash(use.sends), own = all.filter((d) => cmd.includes(squash(promptTask(d.text) || d.text)));
           m._sent = own.length ? own : all;
+          if (m._sent.length) e.out = [...(e.out || []), ...m._sent.map((d) => d.deliveryId)].slice(-20);
           for (const d of m._sent) e.used.set(d.deliveryId, m.seq);
         }
-        if (m._sent && m._sent.length) { x.sent = m._sent.map((d) => ({ to: this.nameOf(d.sessionId), text: clip(promptTask(d.text) || d.text, TEXT_MAX) })); if (use && use.only) x.only = true; }
+        if (m._sent && m._sent.length) { x.sent = m._sent.map((d) => ({ id: d.deliveryId, to: this.nameOf(d.sessionId), text: clip(promptTask(d.text) || d.text, TEXT_MAX) })); if (use && use.only) x.only = true; }
         if (use && NO_TEXT.test(use.tool) && !m.isError) delete x.text; // 파일 내용·바뀐 글
         out.push(x);
         continue;
@@ -240,14 +292,13 @@ export class ReadView {
   async read(p) {
     const b = this.b;
     const s = b.resolve(p.session ?? p.sessionId);
-    if ((s.kind || 'claude') !== 'claude') return { ok: false, why: 'kind' };
-    const r = convoSourceOf(b, s);
+    const r = sourceOf(b, s);
     const turn = (s.rt && s.rt.turn) || null;
-    if (!r.src) return { ok: false, why: r.why, turn };
-    const e = this.reader.entry({ k: isSdk(s) ? 'claude-sdk' : 'claude', f: r.src.f });
+    if (!r.src) return { ok: false, why: r.why, turn, info: this.info(s, null) };
+    const e = this.reader.entry(r.src);
     let ok;
     try { ok = await this.reader.sync(e); } catch (err) { if (b.log) b.log('read view error', err && err.message); return { ok: false, why: 'unreadable', turn }; }
-    if (!ok.exists) return { ok: false, why: 'no_record', turn };
+    if (!ok.exists) return { ok: false, why: 'no_record', turn, info: this.info(s, null) };
     this.reader.trim(e);
     const rec = path.basename(r.src.f, '.jsonl');
     const n = Math.min(Math.max(1, Math.floor(numOr(p.blocks, BLOCKS_DEFAULT))), BLOCKS_MAX);
@@ -263,21 +314,37 @@ export class ReadView {
       const end = idx(e.msgs);
       const st = Math.max(0, blocksBack(e.msgs, end, n));
       const list = e.msgs.slice(st, end);
-      return { ok: true, rec, messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : before, more: st > 0 || !e.complete };
+      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : before, more: st > 0 || !e.complete };
     }
     const after = cont && p.afterSeq != null ? numOr(p.afterSeq, -1) : null;
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
-    const steps = this.steps(e), now = runningOf(s.rt, e.msgs);
+    const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
+    const more = { steps, turn, now, info: this.info(s, e), line: statusLineOf(b, s) };
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
-      const list = after === last() ? [] : e.msgs.filter((m) => m.seq > after);
-      return { ok: true, rec, messages: this.dress(s, e, list), lastSeq: last(), steps, turn, now };
+      // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
+      const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
+      const list = from != null ? e.msgs.filter((m) => m.seq >= from) : after === last() ? [] : e.msgs.filter((m) => m.seq > after);
+      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), lastSeq: last(), ...(from != null ? { from } : {}), ...more };
     }
     const far = wide(e.end);
     R.until(e, (msgs) => far() || blocksBack(msgs, msgs.length, n) >= 0);
     const st = Math.max(0, blocksBack(e.msgs, e.msgs.length, n));
     const list = e.msgs.slice(st);
-    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), more: st > 0 || !e.complete, steps, turn, now };
+    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, more: st > 0 || !e.complete };
+  }
+
+  // 보낸 글이 받는 쪽에 들어갔는지(바뀌므로 읽을 때마다)
+  outOf(e) {
+    const o = {};
+    for (const id of e.out || []) { const d = this.b.store.getDelivery(id); if (d) o[id] = d.status; }
+    return o;
+  }
+  // 대화 맨 위와 아래 줄이 보이는 세션 정보. 모르는 칸은 null
+  info(s, e) {
+    const kind = s.kind || 'claude', m = (e && e.meta) || {}, val = (k) => (m[k] ? m[k].v : null);
+    let plan = null; try { const u = !isSdk(s) && this.b.usage ? this.b.usage.get().providers[kind] : null; plan = (u && u.plan) || null; } catch { plan = null; }
+    return { version: val('version') || (e ? headVersion(e, kind) : null), plan, ctx: val('used') ? { used: val('used'), size: val('size') } : null };
   }
 
   // 할 일 단계. 목록을 만든 줄이 읽은 앞끝보다 앞이면 상한까지 거슬러 읽는다(기록마다 한 번)
@@ -291,18 +358,4 @@ export class ReadView {
     }
     return v.steps;
   }
-}
-
-// 카드의 얼굴 고르기: 사람이 카드마다 켜고 끈다(기본 꺼짐 = 터미널). 판 기록(sessions.read_view)이라 다시 켜도 남는다. on이 없으면 뒤집는다
-export function setReadView(b, p = {}) {
-  const s = b.resolve(p.session ?? p.sessionId);
-  const on = p.on === undefined || p.on === null ? !s.readView : !!p.on;
-  const changed = !!s.readView !== on;
-  if (changed) {
-    s.readView = on;
-    b.store.updateSession(s.sessionId, { readView: on });
-    b.store.addEvent(s.sessionId, 'read_view', { on });
-    b.broadcastSession(s, { cause: 'read_view' });
-  }
-  return { sessionId: s.sessionId, readView: on, changed };
 }
