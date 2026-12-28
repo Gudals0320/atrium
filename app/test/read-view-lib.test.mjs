@@ -5,7 +5,7 @@ import { buildItems } from '../src/renderer/lib/sdk-face.js';
 import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -147,4 +147,8 @@ test('아래 상태 칸: 상태 줄 글에서 값을 고르고, 없으면 아는
 test('지금 하는 일의 자리: 답이 필요하면 아래, 일하는 중·오류는 대화 끝, 끝났거나 쉬면 없다', () => {
   const at = (s) => rowPlace(nowRow(S(s), {}, tk));
   assert.deepEqual([{ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }, { state: 'working' }, { state: 'error' }, { state: 'exited' }, { background: { n: 1 }, turn: { startedAt: 1, endedAt: 2 } }, { turn: { startedAt: 1, endedAt: 2 } }, {}].map(at), ['foot', 'tail', 'tail', 'tail', 'tail', null, null]);
+});
+
+test('끝을 보고 있는가: 빈 자리 안에서만 올렸으면 끝, 마지막 글이 잘리면 아니다. 빈 자리가 없거나 낮으면 40px', () => {
+  assert.deepEqual([[0, 0], [39, 0], [40, 0], [100, 100], [102, 100], [39, 24], [41, 24]].map(([l, r]) => atEnd(l, r)), [true, true, false, true, false, true, false]);
 });

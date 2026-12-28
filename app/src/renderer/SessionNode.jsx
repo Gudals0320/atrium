@@ -681,7 +681,7 @@ function SessionNodeInner({ id, selected }) {
         {/* 내 채널 L5: 터미널이 아닌 얼굴(틀·요약·middle·잠듦)에만 왼쪽 금색 띠와 왼쪽에서 번지는 금빛. 노드의 가상 요소·box-shadow(선택·작업 둘레)는 건드리지 않는 전용 바탕 칸 */}
         {s.channel && face !== 'close' && <span className="mt-chan-fx" data-role="channel-fx" aria-hidden="true" />}
         <NodeBoundary id={id} label={face === 'close' ? 'terminal' : face} compact>
-          {read && reader && face === 'close' && <ReadView s={s} onTerminal={() => answerInTerm(id)} />}
+          {read && reader && face === 'close' && <ReadView s={s} room onTerminal={() => answerInTerm(id)} />}
           {asleep && face !== 'icon' && <SleepFace s={s} w={n.w} h={n.h} far={face === 'far'} close={face === 'close'} />}
           {/* P124: 붙은 터미널은 얼굴이 요약·틀로 바뀌어도 판이 놓을 때까지(Canvas HOLD_MS) 숨겨 둔 채 남긴다. 휠로 배율이 단계 경계를 오갈 때마다
               xterm·WebGL을 새로 만들고 셸 기록을 다시 쓰던 것(한 번에 100ms 넘는 끊김)을 없앤다. 감싸개는 display: contents라 자리와 크기는 그대로다 */}

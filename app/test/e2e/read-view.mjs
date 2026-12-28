@@ -3,7 +3,7 @@
 //   휴대폰은 기기마다 하나이고 다시 불러와도 남음, 고정·알림 단추는 이름 패널, 노란 줄이 질문 카드를 엶, 움직임 끔 설정
 // live만 진짜 haiku 한 턴을 쓴다. 나머지에는 모델 턴이 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. 대화 기록은 지어낸 것이고, 읽기는 이 프로세스가 실제 ReadView(backend/src/read-view.mjs)로 답한다.
 // 따로 띄운 개발용 판(atrium-dev-readview, 48141, backend/.dev/rv-*)과 휴대폰 흉내 프록시 48241만 쓴다. 그림·결과는 experiments/read-view-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|phone|mem|live|stop>
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|room|phone|mem|live|stop>  (room: PC 카드의 대화 끝 아래 빈 자리)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -197,6 +197,41 @@ async function pc() {
     check('페이지 오류 없음', !errs.length, errs);
   } finally { await closeApp(app); }
 }
+// PC 카드의 대화 끝 아래 빈 자리: 낮은·보통·높은 카드, 이어 쓰기, 빈 자리 안에서 올림, 위를 읽는 중, 이전 대화, 크기·배율, 짧은 대화, SDK 카드
+async function room() {
+  const ids = idsOf(), rd = reader(ids), tag = process.env.RV_SHOT || 'after'; call('settings.set', { key: 'cardFace', value: 'read' }); call('settings.set', { key: 'language', value: 'ko' });
+  const { app, page, errs } = await openWin([1500, 1560]); let no = 0;
+  try {
+    await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch: patchBy(ids) }); await sleep(800);
+    await page.evaluate((names) => { const st = window.__mt.getState(); names.forEach((n, i) => { const s = [...st.sessions.values()].find((x) => x.name === n); st.nodes.set(s.sessionId, { ...st.nodes.get(s.sessionId), x: i * 3000, y: 0 }); }); st.nodes = new Map(st.nodes); }, NAMES); // 그림에 다른 카드가 겹치지 않게
+    const put = async (n, w, h, zoom = 1) => { await page.evaluate(([name, W, H]) => { const st = window.__mt.getState(), s = [...st.sessions.values()].find((x) => x.name === name), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, w: W, h: H }); st.nodes = new Map(st.nodes); window.__mt.setFocus(null); }, [n, w, h]); await fly(page, n, zoom); };
+    const see = (n) => page.evaluate((s) => { const c = document.querySelector(s), g = c && c.querySelector('[data-role=read-log]'); if (!g) return null; const z = g.getBoundingClientRect().width / g.offsetWidth, B = g.getBoundingClientRect(), all = [...g.querySelectorAll('[data-role=read-now], .rv-ans, .rv-tools, [data-role=read-me], [data-role=read-peer]')], last = all[all.length - 1], R = g.querySelector('.rv-room'), foot = c.querySelector('[data-role=read-foot]');
+      return { h: g.clientHeight, left: Math.round(g.scrollHeight - g.scrollTop - g.clientHeight), scroll: g.scrollHeight - g.clientHeight, top: Math.round(g.scrollTop), under: last ? Math.round((B.bottom - last.getBoundingClientRect().bottom) / z) : null, last: last && (last.dataset.role || last.className), room: R ? R.offsetHeight : null, below: Math.round((foot.getBoundingClientRect().top - B.bottom) / z), text: R ? R.textContent : '' }; }, N(n));
+    const to = (n, up) => page.evaluate(([s, u]) => { const g = document.querySelector(s + ' [data-role=read-log]'); g.scrollTop = g.scrollHeight - g.clientHeight - u; }, [N(n), up]).then(() => sleep(300));
+    const shot = (n, f) => page.locator(N(n)).screenshot({ path: path.join(OUT, 'room-' + tag + '-' + f + '.png') }).catch((e) => log('그림 ' + f + ' ' + e.message.slice(0, 100)));
+    const want = (h) => Math.min(200, Math.max(24, (h - 16) * 0.25)), near = (a, b, d = 2) => Math.abs(a - b) <= d, one = (n) => rd.add(n, [L.user(400 + ++no, '새 질문 ' + no), L.text(400 + no, '새 글 ' + no + '. ' + '한 줄 더 이어집니다. '.repeat(no * 4))]), has = (n) => page.evaluate(([s, k]) => document.querySelector(s + ' [data-role=read-log]').textContent.includes('새 글 ' + k + '.'), [N(n), no]);
+    for (const [f, w, h, z] of [['small', 420, 260, 1], ['normal', 640, 500, 1], ['tall', 720, 1300, 1]]) for (const n of ['rv-long', 'rv-work']) {
+      await put(n, w, h, z); const x = await see(n); await shot(n, f + (n === 'rv-work' ? '-work' : ''));
+      check(f + ' ' + n + ': 끝에서 시작하고 마지막 줄 아래가 높이의 4분의 1쯤(24~200) 비어 있다', x.left <= 1 && (x.scroll > 0 ? near(x.under, want(x.h)) : x.under >= want(x.h)) && x.below === 0 && !x.text && (n === 'rv-long' || x.last === 'read-now'), { ...x, want: Math.round(want(x.h)) });
+    }
+    await put('rv-long', 640, 500); await page.evaluate((id) => window.__set(id, { state: 'working', turn: { startedAt: Date.now() - 5000, endedAt: null } }), ids['rv-long']); await sleep(600); let x = await see('rv-long'); const R = x.room || 0; // 일하는 동안만 기록을 이어 읽는다
+    for (let i = 0; i < 3; i++) { one('rv-long'); await sleep(2600); x = await see('rv-long'); check('새 글이 붙어도 끝을 따라간다 ' + (i + 1), (await has('rv-long')) && x.left <= 1 && near(x.under, want(x.h)), x); }
+    await to('rv-long', R - 5); one('rv-long'); await sleep(2600); x = await see('rv-long'); check('빈 자리 안에서만 올렸으면 끝으로 친다', R > 40 && (await has('rv-long')) && x.left <= 1, x);
+    await to('rv-long', R + 60); const t0 = (await see('rv-long')).top; one('rv-long'); await sleep(2600); x = await see('rv-long'); check('마지막 글이 잘릴 만큼 올렸으면 그 자리에 머문다', (await has('rv-long')) && x.top === t0 && x.left > R + 60, { t0, ...x });
+    await to('rv-long', 0); for (const [w, h] of [[640, 380], [640, 620], [500, 500]]) { await put('rv-long', w, h); x = await see('rv-long'); check('카드 크기를 바꿔도 끝에 머문다 ' + w + 'x' + h, x.left <= 1 && near(x.under, want(x.h)), x); }
+    await put('rv-long', 640, 500); for (const z of [0.7, 1.3]) { await fly(page, 'rv-long', z); x = await see('rv-long'); check('판 배율 ' + z, x && x.left <= 1 && near(x.under, want(x.h)), x); } await fly(page, 'rv-long');
+    const at = await page.evaluate((s) => { const g = document.querySelector(s + ' [data-role=read-log]'); g.scrollTop = 0; const e = g.querySelector('[data-role=read-me]'); window.__held = e; return e.getBoundingClientRect().top; }, N('rv-long')); await sleep(300);
+    await page.click(N('rv-long') + ' [data-action=read-older]'); await sleep(900); const now = await page.evaluate(() => window.__held.isConnected && window.__held.getBoundingClientRect().top); check('이전 대화를 받아도 보던 글이 움직이지 않는다', near(now, at, 1), { at, now });
+    // 짧은 대화: 카드에 다 들어가면 스크롤이 없다. 빈 자리는 남은 만큼만
+    await put('rv-done', 640, 1300); x = await see('rv-done'); check('짧은 대화에는 스크롤이 없다', x.scroll <= 0, x);
+    const H = 1300 - x.under + Math.round((x.room || 0) / 4); await put('rv-done', 640, H); x = await see('rv-done'); check('겨우 들어가는 대화에도 스크롤이 없다', x.scroll <= 0 && x.under < want(x.h), { H, ...x });
+    const more = page.locator(N('rv-done') + ' [data-action=read-tools]').nth(1); await more.click(); await sleep(500); x = await see('rv-done'); check('도구 줄을 펼쳐 넘치면 빈 자리가 온전히 생기고, 누른 줄은 제자리에 있다', x.scroll > 0 && near(x.room, want(x.h)) && x.top === 0, x);
+    await more.click(); await sleep(500); x = await see('rv-done'); check('접으면 스크롤이 다시 없어진다', x.scroll <= 0, x);
+    await put('rv-empty', 420, 260); check('빈 세션에는 빈 자리도 스크롤도 없다', await page.evaluate((s) => { const g = document.querySelector(s + ' [data-role=read-log]'); return !g.querySelector('.rv-room'); }, N('rv-empty')));
+    await put('rv-sdk', 640, 500); x = await see('rv-sdk'); check('SDK 카드(바로 아래 입력 칸)는 그대로', x.room === null && near(x.under, 10), x); await shot('rv-sdk', 'sdk');
+    check('페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); }
+}
 
 async function phone() {
   const { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs'); const pw = await import('playwright');
@@ -216,7 +251,7 @@ async function phone() {
     await go('rv-done'); let r = await look(); check('휴대폰 기본은 터미널, 키 줄과 바로 치기가 있다', r.seg === 'term' && !r.read && !!(await pg.$('[data-role=mp-keys]')) && !!(await pg.$('[data-action=mp-type-direct]')), r); await shot('phone-term');
     await pg.tap('[data-action=face-read]'); await sleep(1500); r = await look();
     check('읽기로 바꾸면 터미널·키 줄·바로 치기가 없고 입력 줄은 남는다', r.read && !r.term && !(await pg.$('[data-role=mp-keys]')) && !(await pg.$('[data-action=mp-type-direct]')) && !!(await pg.$('[data-role=mp-input]')), { read: r.read, term: r.term });
-    check('휴대폰도 사람 글은 오른쪽, 나머지는 왼쪽', r.me[0].r < r.me[0].l && r.peer.every((x) => x.l < x.r) && r.wide <= 0, { me: r.me, peer: r.peer, wide: r.wide }); await shot('phone-done');
+    check('휴대폰에는 대화 끝 아래 빈 자리가 없다', !(await pg.$('.rv-room'))); check('휴대폰도 사람 글은 오른쪽, 나머지는 왼쪽', r.me[0].r < r.me[0].l && r.peer.every((x) => x.l < x.r) && r.wide <= 0, { me: r.me, peer: r.peer, wide: r.wide }); await shot('phone-done');
     await pg.locator('[data-action=read-tools]').nth(1).tap(); await sleep(400); check('휴대폰 도구 목록', (await pg.$$('[data-role=read-row]')).length === 4); await shot('phone-tools-open');
     await pg.evaluate(() => { window.__calls.length = 0; });
     for (const [n, f, k] of [['rv-work', 'phone-work', 'work'], ['rv-error', 'phone-error', 'err'], ['rv-empty', 'phone-empty', null], ['rv-long', 'phone-long', null], ['rv-sdk', 'phone-sdk', null], ['rv-ask', 'phone-ask', 'ask']]) { await go(n); r = await look(); check('휴대폰 ' + n, r.read && r.k === k && r.wide <= 0, { k: r.k, now: r.now, n: r.n }); await shot(f); }
@@ -238,7 +273,7 @@ async function phone() {
 // 휴대폰 아래 상태 칸 한 줄, 이름 패널로 옮긴 예약, 할 일 단추 자리
 const BAR = () => {
   const q = (s) => document.querySelector(s), box = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right) }; };
-  const one = q('[data-action=read-bar]'), kids = one ? [...one.children] : [], log = q('[data-role=read-log]'), last = log && log.lastElementChild;
+  const one = q('[data-action=read-bar]'), kids = one ? [...one.children] : [], log = q('[data-role=read-log]'), last = log && (log.querySelector('.rv-body') || log).lastElementChild;
   return { w: innerWidth, bar: box(q('[data-role=read-status]')), one: box(one), over: one ? one.scrollWidth - one.clientWidth : null, line: one ? parseFloat(getComputedStyle(one).fontSize) : 0,
     mids: kids.map((k) => { const b = box(k); return (b.t + b.b) / 2; }), cut: [...document.querySelectorAll('[data-action=read-bar] b')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent), out: kids.filter((k) => box(k).r > innerWidth).length,
     text: one && one.textContent, more: (q('[data-role=read-bar-more]') || {}).textContent || null, btn: box(q('[data-action=mp-over-show]')), foot: box(q('[data-role=read-foot]')), log: box(log), last: box(last), wide: document.documentElement.scrollWidth - innerWidth,
@@ -363,7 +398,7 @@ async function stop() {
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, room, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

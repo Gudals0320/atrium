@@ -160,3 +160,6 @@ export function stepMarks(steps, max = 10) {
   const done = Math.min(n - 1, Math.floor(steps.done / k));
   return { marks: Array.from({ length: n }, (_, i) => (i < done ? 'd' : i === done ? 'n' : '')), label: `${steps.done}/${steps.total}`, many: steps.total > max };
 }
+
+// 끝을 보고 있는가: left는 끝까지 남은 스크롤, room은 대화 끝 아래 빈 자리의 높이. 빈 자리 안에서만 올렸으면(마지막 글이 다 보이면) 끝으로 친다
+export const atEnd = (left, room = 0) => left < Math.max(40, room + 1);

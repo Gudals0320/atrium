@@ -15,7 +15,7 @@ import { PathBases, PathText, PathLink, PathHref, FileRef } from './PathText.jsx
 import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd } from './lib/read-view.js';
 import './read.css';
 
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
@@ -193,11 +193,11 @@ function StatusBar({ s, v, phone = false }) {
   );
 }
 
-// 대화 목록
-function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '' }) {
+// 대화 목록. room: 대화 끝 아래에 빈 자리를 둔다(크기는 read.css의 .rv-room)
+function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', room = false }) {
   const t = useT();
   const { v, follow, older } = read;
-  const box = useRef(null);
+  const box = useRef(null), body = useRef(null), gap = useRef(null);
   const [draw, setDraw] = useState(DRAW);
   const seen = useRef(null); // 이미 그린 항목. 첫 받기·위로 더 받기로 온 것은 들어오는 움직임이 없다
   const anchor = useRef(null); // 위로 더 받는 동안 붙잡아 둘 항목 { el, top, last }
@@ -210,18 +210,23 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '' }) 
   first.current = list.length ? itemKey(list[0]) : null;
   const quiet = !seen.current || anchor.current != null;
   if (v.loaded) { const m = seen.current || new Map(); for (const it of list) { const k = itemKey(it); if (!m.has(k)) m.set(k, !quiet); } seen.current = m; }
+  // 대화가 칸에 다 들어가면 빈 자리는 남은 만큼만 차지해 스크롤이 생기지 않는다. 넘치면 제 크기(10은 .rv-room의 min-height)
+  const fit = () => { const el = box.current, g = gap.current; if (el && g) el.toggleAttribute('data-over', el.scrollHeight - g.offsetHeight + 10 > el.clientHeight); };
   const bottom = () => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; };
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
+    fit();
     const a = anchor.current;
     if (a) { if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top / scaleOf(el) - a.top; if (a.last) anchor.current = null; } else if (follow.current) bottom();
   }, [items, draw, tailKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 칸 크기가 바뀌어도(카드 크기, 휴대폰 키보드) 끝을 보고 있었으면 끝에 머문다
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => { if (follow.current) bottom(); }); ro.observe(el);
-    return () => ro.disconnect();
+    let size = ''; // 카드 크기가 그대로면(도구 줄을 펼쳐 스크롤 막대가 생겼을 때) 끝으로 옮기지 않는다: 누른 줄이 달아난다
+    const ro = new ResizeObserver(() => { fit(); const now = `${el.offsetWidth}x${el.offsetHeight}`; if (now !== size && follow.current) bottom(); size = now; }); ro.observe(el);
+    const grow = new ResizeObserver(fit); if (body.current) grow.observe(body.current); // 도구 줄을 펼치고 접을 때(스크롤 자리는 그대로)
+    return () => { ro.disconnect(); grow.disconnect(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onScroll = () => { const el = box.current; if (!el) return; hold(); follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
+  const onScroll = () => { const el = box.current; if (!el) return; hold(); follow.current = atEnd(el.scrollHeight - el.scrollTop - el.clientHeight, gap.current ? gap.current.offsetHeight : 0); if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
   // 붙잡은 항목이 지금 있는 자리(받는 동안 사람이 스크롤하면 그 자리로 바뀐다)
   function hold() { const a = anchor.current, el = box.current; if (a && a.el && a.el.isConnected && el) a.top = a.el.getBoundingClientRect().top / scaleOf(el); }
   const more = (e) => {
@@ -233,14 +238,18 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '' }) 
   };
   const hidden = all.length > list.length || v.more;
   const why = v.loaded && !all.length ? (v.why && v.why !== 'no_record' ? 'read.unreadable' : 'read.empty') : null;
+  const bare = !v.loaded || !!why;
   return (
-    <div className="rv-log nowheel" ref={box} onScroll={onScroll} data-role="read-log" data-n={list.length} data-loaded={v.loaded ? '1' : '0'}>
+    <div className={`rv-log nowheel${room ? ' roomy' : ''}`} ref={box} onScroll={onScroll} data-role="read-log" data-n={list.length} data-loaded={v.loaded ? '1' : '0'}>
+      <div className={`rv-body${bare ? ' bare' : ''}`} ref={body}>
       {v.loaded && !hidden && <Intro s={s} info={v.info} />}
       {!v.loaded && <div className="rv-note mid">{t('common.loading')}</div>}
       {why && <div className="rv-note mid" data-role="read-empty">{t(why)}</div>}
       {hidden && all.length > 0 && <button type="button" className="rv-older nodrag" data-action="read-older" onMouseDown={stop} onClick={more}>{t('read.older')}</button>}
       {list.map((it) => <Item key={itemKey(it)} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
       {tail}
+      </div>
+      {room && !bare ? <div className="rv-room" ref={gap} aria-hidden="true" /> : null}
     </div>
   );
 }
@@ -275,8 +284,9 @@ function useReadItems(s) {
   return { read, items };
 }
 export function ReadView(props) { return <Read key={props.s.sessionId} {...props} />; }
+// room: 대화 끝 아래의 빈 자리. 바로 아래에 입력 칸이 없는 카드에만 준다
 // float: 아래 칸 바로 위 오른쪽에 뜨는 단추(휴대폰의 할 일). 대화 끝에는 그만큼 자리를 둔다
-function Read({ s, className = '', error = null, onTerminal, onText, float = null }) {
+function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false }) {
   const { read, items } = useReadItems(s);
   const t = useT();
   const scale = useStore((st) => st.termScale);
@@ -286,7 +296,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
     <div className={`rv ${className}${float ? ' floats' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
-      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
+      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
       <div className="rv-foot" data-role="read-foot">
         {float}
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
