@@ -75,7 +75,7 @@
 .rv.sdk { position: relative; inset: auto; flex: 1; }
 .mt-sdk-face .mt-sdk-usage { padding: 0 10px 8px; color: var(--dim); }
 /* 움직임 */
-.rv .in { animation: rv-in .22s cubic-bezier(.2, .7, .2, 1) both; }
+.rv .in { animation: rv-in .22s cubic-bezier(.2, .7, .2, 1); }
 .rv .tick { animation: rv-tick .24s cubic-bezier(.2, .7, .2, 1); }
 @keyframes rv-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes rv-tick { from { opacity: .2; transform: translateY(5px); } }

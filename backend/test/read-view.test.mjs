@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store.mjs';
-import { newRuntime } from '../src/state.mjs';
+import { newRuntime, applyHook } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
 import { packText } from '../src/text.mjs';
 import { ReadView, ReadReader, setReadView, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
@@ -142,6 +142,18 @@ test('할 일 단계: 만들기·바꾸기·지우기, 다 끝나면 없음, 새
   assert.deepEqual(stepsOf([...done, ...mk('d', '4')]).steps, { total: 1, done: 0, doing: 0 });
   assert.equal(stepsOf([up('9', 'in_progress')]).orphan, true);
   assert.equal(stepsOf([]).steps, null);
+});
+
+test('지금 도는 도구는 hook에서: 기록에 아직 없어도 알고, 끝나면 비고, 서브에이전트 것은 넣지 않는다', async () => {
+  const { add, rv, file } = board(); const s = add('w'); put(file('w'), [L.user(1, 'q')]);
+  const h = (ev, tool, id, x = {}) => applyHook(s.rt, { hook_event_name: ev, tool_name: tool, tool_use_id: id, tool_input: { command: 'sleep 5', content: 'SECRET' }, ...x });
+  const now = async () => (await rv.read({ session: 'w' })).now;
+  assert.equal(await now(), null);
+  h('PreToolUse', 'REPL', 'r'); assert.equal((await now()).tool, 'REPL');
+  h('PreToolUse', 'Bash', 'b'); h('PreToolUse', 'Poll', 'p'); h('PreToolUse', 'Read', 'x', { agent_id: 'sub' });
+  assert.deepEqual(await now(), { tool: 'Bash', input: { command: 'sleep 5' } });
+  h('PostToolUse', 'Bash', 'b'); h('PostToolUseFailure', 'REPL', 'r'); assert.equal(await now(), null);
+  h('PreToolUse', 'Bash', 'c'); h('Stop'); assert.equal(await now(), null);
 });
 
 test('덩이 세기와 앞 버리기', () => {

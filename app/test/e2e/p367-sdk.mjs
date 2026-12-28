@@ -156,7 +156,7 @@ async function shots() {
   const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`] });
   const sel = `[data-session="${sid}"]`;
   const nodeShot = async (file) => { const el = await page.$(sel); if (el) await el.screenshot({ path: path.join(OUT, file) }); };
-  const faceInfo = () => page.$eval(sel, (e) => ({ face: e.dataset.face, tools: e.querySelectorAll('[data-role=sdk-tools]').length, now: (e.querySelector('[data-role=sdk-now]') || {}).textContent || null, usage: (e.querySelector('[data-role=sdk-usage]') || {}).textContent || null, md: e.querySelectorAll('.mt-sdk-md table, .mt-sdk-md h2, .mt-sdk-md ul').length })).catch((e) => ({ err: String(e).slice(0, 200) }));
+  const faceInfo = () => page.$eval(sel, (e) => ({ face: e.dataset.face, tools: e.querySelectorAll('[data-role=read-tools]').length, now: (e.querySelector('[data-role=read-now]') || {}).textContent || null, usage: (e.querySelector('[data-role=sdk-usage]') || {}).textContent || null, md: e.querySelectorAll('.rv-ans table, .rv-ans h2, .rv-ans ul').length })).catch((e) => ({ err: String(e).slice(0, 200) }));
   try {
     await sleep(3000);
     await page.evaluate((id) => window.__mt.getState().navigateTo(id), sid);
@@ -166,9 +166,9 @@ async function shots() {
     await page.screenshot({ path: path.join(OUT, '1-canvas.png') });
     await nodeShot('2-sdk-node.png');
     // 도구 묶음 펼치기 → 도구 하나 펼치기
-    await page.click(`${sel} [data-action=sdk-tools-toggle]`).catch(() => {});
+    await page.click(`${sel} [data-action=read-tools]`).catch(() => {});
     await sleep(500);
-    await page.click(`${sel} [data-role=sdk-tools] [data-action=sdk-tool-toggle]`).catch(() => {});
+    await page.click(`${sel} [data-role=read-row] button`).catch(() => {});
     await sleep(600);
     const open = await page.$$eval(`${sel} [data-role=sdk-tool-detail]`, (els) => els.length).catch(() => 0);
     check('도구 줄을 누르면 입력·결과 앞부분이 펼쳐진다', open >= 1, { open });

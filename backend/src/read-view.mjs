@@ -37,6 +37,13 @@ function gistInput(name, i) {
   if (Array.isArray(i.questions)) o.questions = i.questions.slice(0, 4).map((q) => ({ question: clip(String((q && q.question) || ''), 300) }));
   return o;
 }
+// hook이 알려 준, 지금 도는 도구(대화 기록에는 늦게 쓰일 수 있다: REPL 안에서 돈 도구는 REPL이 끝난 뒤에 적힌다). 껍데기(REPL)보다 그 안의 도구를 앞세운다
+const SHELL_TOOLS = /^(REPL|Poll)$/;
+export function runningOf(rt) {
+  const l = (rt && rt.running) || [];
+  const x = [...l].reverse().find((y) => !SHELL_TOOLS.test(y.tool)) || [...l].reverse().find((y) => y.tool === 'REPL');
+  return x ? { tool: x.tool, input: gistInput(x.tool, x.input) } : null;
+}
 const TASK_NO = /^\s*Task #(\d+) created/;
 const SENDS = /\b(?:atrium|mtask)\b[\s\S]*\b(?:prompt|child)\b/;
 const rawCommand = (i) => (isObj(i) ? (typeof i.command === 'string' ? i.command : typeof i.code === 'string' ? i.code : '') : '');
@@ -199,6 +206,7 @@ export class ReadView {
     if ((s.kind || 'claude') !== 'claude') return { ok: false, why: 'kind' };
     const r = convoSourceOf(b, s);
     const turn = (s.rt && s.rt.turn) || null;
+    const now = runningOf(s.rt);
     if (!r.src) return { ok: false, why: r.why, turn };
     const e = this.reader.entry({ k: isSdk(s) ? 'claude-sdk' : 'claude', f: r.src.f });
     let ok;
@@ -225,13 +233,13 @@ export class ReadView {
     if (cont && p.afterSeq != null && numOr(p.afterSeq, -1) <= last()) {
       const after = numOr(p.afterSeq, -1);
       const list = after === last() ? [] : e.msgs.filter((m) => m.seq > after);
-      return { ok: true, rec, messages: this.dress(s, e, list), lastSeq: last(), steps, turn };
+      return { ok: true, rec, messages: this.dress(s, e, list), lastSeq: last(), steps, turn, now };
     }
     const far = wide(e.end);
     R.until(e, (msgs) => far() || blocksBack(msgs, msgs.length, n) >= 0);
     const st = Math.max(0, blocksBack(e.msgs, e.msgs.length, n));
     const list = e.msgs.slice(st);
-    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), more: st > 0 || !e.complete, steps, turn };
+    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), more: st > 0 || !e.complete, steps, turn, now };
   }
 
   // 할 일 단계. 목록을 만든 줄이 읽은 앞끝보다 앞이면 상한까지 거슬러 읽는다(기록마다 한 번)

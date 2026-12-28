@@ -34,7 +34,7 @@ function useRead(s) {
     me.busy = true;
     const c = cur.current;
     api.call('session.read', { session: id, ...(c.rec ? { rec: c.rec, afterSeq: c.lastSeq } : {}) })
-      .then((r) => { const n = mergeRead(cur.current, r, { follow: follow.current }); if (n.msgs !== cur.current.msgs || n.why !== cur.current.why || !cur.current.loaded || JSON.stringify([n.steps, n.turn]) !== JSON.stringify([cur.current.steps, cur.current.turn])) put(n); else cur.current = n; })
+      .then((r) => { const n = mergeRead(cur.current, r, { follow: follow.current }); if (n.msgs !== cur.current.msgs || n.why !== cur.current.why || !cur.current.loaded || JSON.stringify([n.steps, n.turn, n.now]) !== JSON.stringify([cur.current.steps, cur.current.turn, cur.current.now])) put(n); else cur.current = n; })
       .catch(() => { if (!cur.current.loaded) put({ ...emptyRead(), loaded: true, why: 'failed' }); }) // 이미 받은 것은 그대로 둔다
       .finally(() => { me.busy = false; if (me.again) { me.again = false; pull(); } });
   }, [id, put]);
@@ -166,7 +166,7 @@ function NowRow({ s, read, items, error = null, onTerminal, onWake, onText }) {
   const [open, setOpen] = useState(false);
   const work = s.state === 'working';
   useEffect(() => { if (!work) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [work]);
-  const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, error }, t);
+  const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;
   useEffect(() => { setOpen(false); }, [x.text]);
   const tap = x.k === 'ask' && onText;

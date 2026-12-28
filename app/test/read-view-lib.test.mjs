@@ -39,6 +39,8 @@ test('도구 줄: 종류마다 수, 같은 파일은 한 번, 실패 수, 할 �
   assert.deepEqual([l.rows[2].name, l.rows[3].name, l.rows[3].bad, l.rows[4].wait], ['b.js', 'npm test', true, true]);
   assert.equal(callRow({ id: 'x', tool: 'Edit', input: { file_path: 'C:/t/b.js', old_string: 'OLD' } }).full, 'C:/t/b.js');
   assert.equal(toolLine([{ id: 'x', tool: 'TodoWrite', input: {} }]), null);
+  const rp = (tool, id, bad) => ({ id, tool, input: { command: id }, result: { isError: !!bad } });
+  assert.deepEqual(toolLine([rp('REPL', 'a'), rp('Bash', 'b')]).counts, [['run', 1]], 'REPL 안에서 돈 명령을 두 번 세지 않는다'); assert.deepEqual(toolLine([rp('REPL', 'a'), rp('REPL', 'b')]).counts, [['run', 2]]); assert.equal(toolLine([rp('REPL', 'a', true), rp('Bash', 'b')]).bad, 1);
   assert.equal(visibleItems([{ type: 'tools', calls: [{ id: 'x', tool: 'Poll', input: {} }] }, { type: 'assistant', text: 'a' }]).length, 1);
 });
 
@@ -71,6 +73,7 @@ test('아래 줄: 상태마다', () => {
   assert.deepEqual([w.k, w.text, durText(w.ms, tk)], ['work', '단위 시험 돌리기', '3분 12초']); assert.equal(w.steps.total, 4);
   assert.equal(callNow({ tool: 'Bash', input: { command: 'npm test' } }, tk), 'npm test 실행 중'); assert.equal(callNow({ tool: 'Edit', input: { file_path: 'C:\\t\\mobile.css' } }, tk), 'mobile.css 고치는 중');
   assert.equal(nowRow(S({ state: 'working' }), { items: [], now }, tk).text, '생각하는 중');
+  assert.equal(nowRow(S({ state: 'working' }), { items: [], running: { tool: 'Bash', input: { command: 'sleep 5', description: '5초 기다리기' } }, now }, tk).text, '5초 기다리기', '기록에 아직 없는 도구는 판이 알려 준 것으로');
   const d = nowRow(S({ turn: { startedAt: 1000, endedAt: 61000 } }), { items: [], now }, tk); assert.deepEqual([d.k, d.text, d.ms], ['done', '끝남', 60000]);
   assert.equal(nowRow(S(), {}, tk).k, 'idle');
   const q = nowRow(S({ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }), {}, tk); assert.deepEqual([q.k, q.text, q.act], ['ask', '명령을 실행해도 되는지 묻고 있습니다', 'terminal']);

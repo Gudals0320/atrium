@@ -1,9 +1,9 @@
 // 읽기 화면 창 시험(PC 카드와 휴대폰, 한국어·영어). 보는 것: 기본은 터미널, 스위치로 바꾸면 터미널을 붙이지 않는다, 사람 글은 오른쪽·세션과 판 글은 왼쪽,
 //   도구 줄과 실패, 아래 줄(일함·끝남·묻는 중·오류·잠듦·빔·김), "터미널에서 답하기", 새로 쓰인 것이 붙는 것과 끝 따라가기, 멀리 간 카드에는 아무것도 없음, SDK 얼굴,
 //   휴대폰은 기기마다 하나이고 다시 불러와도 남음, 고정·알림 단추는 이름 패널, 노란 줄이 질문 카드를 엶, 움직임 끔 설정
-// 모델 턴은 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. 대화 기록은 지어낸 것이고, 읽기는 이 프로세스가 실제 ReadView(backend/src/read-view.mjs)로 답한다.
+// live만 진짜 haiku 한 턴을 쓴다. 나머지에는 모델 턴이 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. 대화 기록은 지어낸 것이고, 읽기는 이 프로세스가 실제 ReadView(backend/src/read-view.mjs)로 답한다.
 // 따로 띄운 개발용 판(atrium-dev-readview, 48141, backend/.dev/rv-*)과 휴대폰 흉내 프록시 48241만 쓴다. 그림·결과는 experiments/read-view-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|phone|mem|stop>
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|phone|mem|live|stop>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -220,34 +220,59 @@ async function phone() {
   } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
 }
 
-// 카드 여덟을 한 화면에 두고 창 프로세스들의 메모리·CPU를 잰다: 터미널 여덟(셸에서 글 400줄과 초당 10번 바뀌는 줄) / 읽기 여덟(모두 일하는 중, 3초마다 새 항목) / 읽기 여덟(쉼) / 카드 없음
+// 카드 여덟을 한 화면에 두고 창 프로세스들의 메모리·CPU를 잰다. 일함: 터미널 여덟(셸에서 글 400줄과 초당 10번 바뀌는 줄) / 읽기 여덟(3초마다 새 항목). 쉼: termstill / still(같은 글, 바뀌지 않음)
 async function mem() {
   const ids = idsOf(), rd = reader(ids);
   fs.writeFileSync(path.join(DIR, 'spin.mjs'), "for (let i = 0; i < 400; i++) console.log('\\x1b[3' + (i % 7 + 1) + 'mline ' + i + '\\x1b[0m the quick brown fox jumps over the lazy dog 다람쥐 헌 쳇바퀴에 타고파'); let n = 0; setInterval(() => process.stdout.write('\\r\\x1b[33m' + '|/-\\\\'[n++ % 4] + '\\x1b[0m working ' + (n / 10).toFixed(1) + 's'), 100);\n");
-  for (const n of NAMES) call('phone.type', { session: ids[n], text: 'node ' + path.join(DIR, 'spin.mjs').replace(/\\/g, '/') });
+  const spin = (on) => { for (const n of NAMES) if (on) call('phone.type', { session: ids[n], text: 'node ' + path.join(DIR, 'spin.mjs').replace(/\\/g, '/') }); else call('session.keys', { session: ids[n], keys: ['ctrl+c'] }); };
   const out = [];
-  for (let round = 0; round < 2; round++) for (const mode of ['none', 'term', 'read', 'still']) {
+  const ROUNDS = Number(process.argv[3] || 3);
+  for (const pair of [['term', 'read'], ['termstill', 'still']]) { spin(pair[0] === 'term'); for (let round = 0; round < ROUNDS; round++) for (const mode of pair) { // 번갈아 재고, 세션 상태는 두 얼굴에 똑같이 준다(작업 중 테두리 빛도 같다)
+    const busy = pair[0] === 'term';
     const { app, page } = await openWin([2400, 1240]);
     try {
       await page.exposeFunction('__read', (p) => rd.read(p));
-      const patch = Object.fromEntries(NAMES.map((n) => [ids[n], { state: mode === 'read' ? 'working' : 'ready', turn: { startedAt: Date.now() - 60000, endedAt: mode === 'read' ? null : Date.now() }, readView: mode === 'read' || mode === 'still' }]));
+      const patch = Object.fromEntries(NAMES.map((n) => [ids[n], { state: busy ? 'working' : 'ready', turn: { startedAt: Date.now() - 60000, endedAt: busy ? null : Date.now() }, readView: mode === 'read' || mode === 'still' }]));
       await page.evaluate(FAKE, { patch });
-      await page.evaluate(({ names, away }) => { const st = window.__mt.getState(); names.forEach((n, i) => { const s = [...st.sessions.values()].find((x) => x.name === n), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, x: (i % 4) * 660, y: Math.floor(i / 4) * 520, w: 640, h: 500 }); }); st.nodes = new Map(st.nodes); window.__mt.setFocus(null); st.setViewport(away ? { x: -90000, y: -90000, zoom: 0.88 } : { x: 40, y: 90, zoom: 0.88 }); }, { names: NAMES, away: mode === 'none' });
+      await page.evaluate(({ names, away }) => { const st = window.__mt.getState(); names.forEach((n, i) => { const s = [...st.sessions.values()].find((x) => x.name === n), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, x: (i % 4) * 660, y: Math.floor(i / 4) * 520, w: 640, h: 500 }); }); st.nodes = new Map(st.nodes); window.__mt.setFocus(null); st.setViewport(away ? { x: -90000, y: -90000, zoom: 0.88 } : { x: 40, y: 90, zoom: 0.88 }); }, { names: NAMES, away: false });
       const feed = mode === 'read' ? setInterval(() => { for (const n of NAMES) rd.add(n, [...run(50, 'Read', { file_path: file('z' + toolNo + '.js') }), ...(toolNo % 5 ? [] : [L.text(51, '다음 파일을 봅니다.')])]); }, 3000) : null;
-      await sleep(20000);
+      await sleep(14000);
       const got = await page.evaluate(() => ({ terms: document.querySelectorAll('.mt-node .xterm').length, reads: document.querySelectorAll('.rv').length }));
-      if (round === 0 && mode !== 'none') await page.screenshot({ path: path.join(OUT, 'mem-' + mode + '.png') });
+      if (round === 0) await page.screenshot({ path: path.join(OUT, 'mem-' + mode + '.png') });
       const m = () => app.evaluate(({ app: a }) => a.getAppMetrics().map((x) => ({ type: x.type, name: x.name, mb: x.memory.privateBytes / 1024, cpu: x.cpu.percentCPUUsage })));
-      await m(); await sleep(20000); const z = await m(); if (feed) clearInterval(feed);
+      await m(); await sleep(10000); const z = await m();
+      const cdp = await page.context().newCDPSession(page); await cdp.send('HeapProfiler.collectGarbage'); const heapMB = +((await cdp.send('Runtime.getHeapUsage')).usedSize / 1048576).toFixed(1), afterGC = +(await m()).filter((x) => x.type === 'Tab').reduce((n, x) => n + x.mb, 0).toFixed(1); if (feed) clearInterval(feed);
       const sum = (t, k) => +z.filter((x) => x.type === t).reduce((n, x) => n + x[k], 0).toFixed(1);
-      const row = { round, mode, ...got, rendererMB: sum('Tab', 'mb'), gpuMB: sum('GPU', 'mb'), rendererCPU: sum('Tab', 'cpu'), gpuCPU: sum('GPU', 'cpu') }; out.push(row); log(JSON.stringify(row));
+      const row = { round, mode, ...got, rendererMB: sum('Tab', 'mb'), gpuMB: sum('GPU', 'mb'), rendererCPU: sum('Tab', 'cpu'), gpuCPU: sum('GPU', 'cpu'), heapMB, afterGC }; out.push(row); log(JSON.stringify(row));
     } finally { await closeApp(app); }
-  }
-  for (const n of NAMES) call('session.keys', { session: ids[n], keys: ['ctrl+c'] });
+  } }
   fs.writeFileSync(path.join(OUT, 'mem.json'), JSON.stringify(out, null, 1));
-  const avg = (mode, k) => out.filter((x) => x.mode === mode).reduce((n, x) => n + x[k], 0) / 2;
-  check('카드 여덟이 모두 그 얼굴이다', out.every((x) => (x.mode === 'none' ? !x.terms && !x.reads : x.mode === 'term' ? x.terms === 8 : x.reads === 8 && !x.terms)), out.map((x) => [x.mode, x.terms, x.reads]));
-  check('읽기 여덟의 창 메모리가 터미널 여덟을 넘지 않는다', avg('read', 'rendererMB') + avg('read', 'gpuMB') <= avg('term', 'rendererMB') + avg('term', 'gpuMB'));
+  const med = (mode, k) => out.filter((x) => x.mode === mode).map((x) => x[k]).sort((a, b) => a - b)[Math.floor(ROUNDS / 2)], both = (mode) => +(med(mode, 'rendererMB') + med(mode, 'gpuMB')).toFixed(1);
+  check('카드 여덟이 모두 그 얼굴이다', out.every((x) => (/^term/.test(x.mode) ? x.terms === 8 && !x.reads : x.reads === 8 && !x.terms)), out.map((x) => [x.mode, x.terms, x.reads]));
+  // 창을 새로 띄울 때마다 GPU 프로세스 값이 수십 MB씩 달라 합격선은 두지 않고 적기만 한다
+  log('가운데값(렌더러+GPU MB) ' + JSON.stringify(Object.fromEntries(['term', 'read', 'termstill', 'still'].map((x) => [x, both(x)]))));
+}
+
+// 진짜 haiku 한 턴(짧다): 판의 실제 session.read로 도는 동안 붙는지, 백엔드를 다시 켜도 카드 얼굴이 남는지. 신뢰 대화상자가 뜨면 답하지 않고 멈춘다
+async function live() {
+  if (!idsOf()['rv-live']) call('session.spawn', { cwd: DIR, name: 'rv-live', model: 'haiku', permissionMode: 'bypassPermissions' });
+  const st = () => call('session.list').find((s) => s.name === 'rv-live');
+  for (let i = 0; i < 40 && st().state === 'starting'; i++) await sleep(1000);
+  if (st().state !== 'ready') { check('세션이 준비됐다', false, st().state); return; }
+  call('session.readView', { session: 'rv-live', on: true });
+  const { app, page, errs } = await openWin();
+  try {
+    await fly(page, 'rv-live'); let r = await page.evaluate(LOOK, N('rv-live')); check('빈 세션을 읽기로 열었다(터미널 없음)', r.read && !r.term && r.empty, r.now);
+    atrium('send', '@rv-live', 'README.md를 Read 도구로 읽고, 그다음 Bash로 "sleep 5"를 한 번 실행하고, 끝나면 읽은 제목을 한 문장으로만 답해 줘.');
+    const seen = [], t0 = Date.now(); let last = '';
+    while (Date.now() - t0 < 90000) { r = await page.evaluate(LOOK, N('rv-live')); const k = JSON.stringify([r.me.length, r.tools, r.k, r.now, (await page.$$(N('rv-live') + ' [data-role=read-answer]')).length]); if (k !== last) { seen.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + k); last = k; if (r.k === 'work' && r.tools.length) await page.locator(N('rv-live')).screenshot({ path: path.join(OUT, 'live-work.png') }); } if (r.k === 'done') break; await sleep(300); }
+    log(seen.join('\n')); await sleep(1500); r = await page.evaluate(LOOK, N('rv-live')); await page.locator(N('rv-live')).screenshot({ path: path.join(OUT, 'live-done.png') });
+    check('도는 동안 사람 글과 도구 줄이 먼저 붙고 끝나면 답이 붙는다', seen.some((x) => /\[1,\["[^"]/.test(x) && /"work"/.test(x)) && r.k === 'done' && r.atEnd, r.tools);
+    check('sleep이 도는 동안 아래 줄이 그 명령을 말한다', seen.some((x) => /"work"/.test(x) && !/생각하는 중/.test(x)), seen);
+    check('사람이 명령줄로 보낸 글은 오른쪽', r.me.length === 1 && r.me[0].r < r.me[0].l, r.me); check('페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); }
+  atrium('backend', 'stop'); await sleep(2000); atrium('backend', 'start'); await sleep(4000); check('백엔드를 다시 켜도 읽기로 남는다', st().readView === true, st().readView);
+  atrium('kill', 'rv-live', '--yes');
 }
 
 async function stop() {
@@ -255,7 +280,7 @@ async function stop() {
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, phone, mem, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

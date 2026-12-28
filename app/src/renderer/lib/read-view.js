@@ -34,7 +34,9 @@ export function callRow(c) {
 }
 // 도구 묶음 → { counts: [[종류, 수]], bad, rows } | null(셀 것이 없다). 파일은 같은 것을 한 번만 센다
 export function toolLine(calls) {
-  const rows = (calls || []).filter((c) => toolKind(c.tool)).map(callRow);
+  // REPL 안에서 돈 도구가 뒤에 따로 적혔으면 REPL 자체는 세지 않는다(실패했으면 남긴다)
+  const list = (calls || []).filter((c) => toolKind(c.tool));
+  const rows = list.filter((c, i) => c.tool !== 'REPL' || (c.result && c.result.isError) || !list[i + 1] || list[i + 1].tool === 'REPL').map(callRow);
   if (!rows.length) return null;
   const n = new Map(); const files = new Set();
   for (const r of rows) {
@@ -59,12 +61,12 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs, firstSeq = cur.firstSeq ?? (msgs.length ? msgs[0].seq : null), more = cur.more;
@@ -111,7 +113,7 @@ export function askText(s, t) {
 const errorText = (s, extra) => oneLine(extra || (s.error && (typeof s.error === 'string' ? s.error : s.error.message)) || (s.line && s.line.kind === 'error' && s.line.text) || '');
 // 세션과 항목 → { k, text, ms(보일 시간), steps, act: 'terminal' | 'wake' | null }
 //   k: work | done | idle | ask | err | sleep | end. 끝난 턴의 시간은 걸린 시간, 도는 턴은 지금까지
-export function nowRow(s, { items = [], steps = null, turn = null, error = null, now = Date.now() } = {}, t) {
+export function nowRow(s, { items = [], steps = null, turn = null, running = null, error = null, now = Date.now() } = {}, t) {
   const tn = s.turn || turn || {};
   const start = tn.startedAt || s.turnAt || null;
   if (s.state === 'sleeping') return s.waking ? { k: 'work', text: t('read.waking') } : { k: 'sleep', text: t('read.sleeping'), act: 'wake' };
@@ -121,7 +123,7 @@ export function nowRow(s, { items = [], steps = null, turn = null, error = null,
   if (s.state === 'starting') return { k: 'work', text: t('read.starting') };
   if (s.state === 'working') {
     const last = items[items.length - 1];
-    const open = last && last.type === 'tools' ? [...last.calls].reverse().find((c) => !c.result) : null;
+    const open = running || !last || last.type !== 'tools' ? running : [...last.calls].reverse().find((c) => !c.result); // running: hook이 알려 준 지금 도는 도구
     const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
     return { k: 'work', text, ms: start ? now - start : null, steps };
   }
