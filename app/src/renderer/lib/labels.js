@@ -21,7 +21,7 @@ export const exitLabel = (x) => (!x ? undefined : x.kind === 'trust_declined' &&
 // sched-wake: 깨우는 중 글. 시작 직후 끝나 다시 깨우기를 기다리면(waking.retry) "다시 시도 n/of"
 export const wakingText = (w) => (w && w.retry ? t('sleep.wakeRetry', { n: w.retry.n, of: w.retry.of }) : t('sleep.waking'));
 export const DELIVERY_LABEL = labelMap('delivery', ['queued', 'sending', 'sent', 'confirmed', 'unconfirmed', 'failed', 'cancelled']);
-export const WAIT_REASON_LABEL = labelMap('waitReason', ['waiting', 'starting', 'trust_wait', 'working', 'user_typing', 'no_agent', 'terminal_down', 'sleeping', 'editing']); // P158: editing(판 칩에서 고치는 중)
+export const WAIT_REASON_LABEL = labelMap('waitReason', ['waiting', 'starting', 'trust_wait', 'working', 'user_typing', 'no_agent', 'terminal_down', 'sleeping', 'editing', 'taking_back']); // P158: editing(판 칩에서 고치는 중)
 
 // P289: 스티어링을 지금 턴에 넣지 못한 까닭(백엔드 delivery.mjs STEER_WHYS)
 export const STEER_WHYS = ['term_disconnected', 'no_agent', 'waiting', 'not_working', 'orchestrates', 'kind', 'no_hook', 'user_typing', 'box_unknown', 'no_box', 'draft_in_box', 'shell_command'];

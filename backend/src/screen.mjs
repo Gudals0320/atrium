@@ -1,6 +1,7 @@
 // 화면 요약(ARCH 5절): pane.read 글자에서 마지막 줄, 권한 요청 선택지, 신뢰 대화상자를 읽는다.
 // 상태는 화면 글자로 정하지 않는다(2.2). 여기 결과는 상세와 확인에만 쓴다.
 
+import { rewindOpen } from './rewind-screen.mjs';
 export function tailLines(text, n = 12) {
   return String(text || '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-n);
 }
@@ -296,6 +297,7 @@ export function claudeDialog(text) {
   const lines = tailLines(text, 60);
   const foot = lines.slice(-4);
   for (const [name, re] of DIALOG_FOOT) if (foot.some((l) => re.test(l))) return name;
+  if (rewindOpen(text)) return 'rewind'; // 되돌아가기의 동작 화면("esc to go back"). 여기에 글과 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다
   return lines.some((l) => SETTINGS_TABS.test(l)) ? 'settings_tabs' : null;
 }
 // Claude Code가 자세히 보기(Ctrl+O)로 바뀌어 있는가. 순수 함수. 입력 칸이 없고 맨 아래가 가로줄과 "Showing detailed transcript · ctrl+o to toggle …"다(2.1.358 실측, 일하는 중이면 앞에 "working · ", 좁으면 뒤가 잘린다).

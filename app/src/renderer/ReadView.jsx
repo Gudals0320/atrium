@@ -6,7 +6,7 @@
 // - 코드 변경 내용은 보이지 않는다(판이 보내지도 않는다). 실패는 펼치지 않아도 보인다. 권한 질문·선택 창의 답은 터미널에서 한다.
 // - 터미널을 붙이지 않는다. 최근 것만 그리고 위쪽 단추로 더 받는다. 일하는 동안만 2초마다 새로 쓰인 것을 묻는다(판은 파일이 자란 만큼만 읽는다).
 // - 움직임(read.css): 들어올 때 한 번, 도는 것은 steps()로 띄엄띄엄(부드러운 되풀이는 GPU 프로세스를 5~40% 썼다). 판 설정 workLight를 따른다.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { useT } from './lib/i18n.js';
 import { useStore, setTermOnce } from './store.js';
@@ -16,6 +16,7 @@ import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, stopView, stopPress, STOP_SLOW_MS } from './lib/read-view.js';
+import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey } from './lib/read-edit.js';
 import './read.css';
 
 const STOP_WHY = ['asking', 'screen', 'unsupported', 'background']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
@@ -31,7 +32,7 @@ const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
-const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.info, v.line, v.out, v.subs]);
+const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.info, v.line, v.out, v.subs, v.edit]);
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
   const id = s.sessionId;
@@ -118,7 +119,38 @@ function Tools({ calls, detail }) {
     </div>
   );
 }
-const Item = memo(function Item({ it, fresh, detail, st }) {
+// 내 마지막 글과 그 밑의 연필. PC는 마우스를 올리면, 휴대폰은 말풍선을 누르면 보인다. 자리는 늘 있어 대화가 움직이지 않는다
+function Mine({ sid, rec, it, children }) {
+  const t = useT();
+  const [on, setOn] = useState(false);
+  return (
+    <div className={`rv-mine${on ? ' on' : ''}`} data-role="read-mine" onClick={() => { if (!String(getSelection() || '')) setOn((x) => !x); }}>
+      {children}
+      <button type="button" className="rv-pen nodrag" data-action="read-edit" title={t('read.edit.pen')} aria-label={t('read.edit.pen')} onMouseDown={stop} onDoubleClick={stop} onClick={(e) => { stop(e); setEdit(sid, { rec, seq: it.seq, text: it.text, k: 'edit' }); }}><Ic k="edit" /></button>
+    </div>
+  );
+}
+// 말풍선 자리의 글 칸(lib/read-edit.js). 실패하면 글을 쥔 채 어디까지 됐는지 적는다
+function EditBox({ s, ed, subs, phone }) {
+  const t = useT(), id = s.sessionId, box = useRef(null), busy = ed.k === 'busy' || ed.k === 'done';
+  const grow = () => { const el = box.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } };
+  useLayoutEffect(grow, [ed.text]);
+  useEffect(() => { const el = box.current; if (!el) return; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); el.parentElement.scrollIntoView({ block: 'nearest' }); }, []);
+  const send = () => sendEdit(api, s), cancel = () => { if (!busy) setEdit(id, null); };
+  const key = (e) => { e.stopPropagation(); const k = editKey({ key: e.key, shiftKey: e.shiftKey, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing }, phone, ed.k === 'fail' && ed.at !== 'none'); if (!k) return; e.preventDefault(); if (k === 'send') send(); else cancel(); };
+  return (
+    <div className="rv-edit nodrag" data-role="read-editbox" data-k={ed.k} data-at={ed.at} onMouseDown={stop} onDoubleClick={stop}>
+      <textarea ref={box} rows={1} value={ed.text} readOnly={busy} aria-label={t('read.edit.label')} data-field="read-edit" onChange={(e) => setEdit(id, { ...ed, text: e.target.value })} onKeyDown={key} />
+      {ed.k === 'fail' ? <div className="no" role="alert" data-role="read-edit-why">{t(atKey(ed.at))}{ed.reason ? ` ${t(whyKey(ed.reason))}` : ''}{ed.draft ? ` ${t('read.edit.draft')}` : ''}</div> : null}
+      <div className="go">
+        <span data-role="read-edit-note">{busy ? t('read.edit.busy') : subs && subs.running && ed.at !== 'taken' && ed.at !== 'maybe' ? t('read.edit.subs') : phone ? '' : t('read.edit.keys')}</span>
+        <button type="button" data-action="read-edit-cancel" disabled={busy} onClick={(e) => { stop(e); cancel(); }}>{t('read.edit.cancel')}</button>
+        <button type="button" className="send" data-action="read-edit-send" disabled={busy || !ed.text.trim()} onClick={(e) => { stop(e); send(); }}>{t('read.edit.send')}</button>
+      </div>
+    </div>
+  );
+}
+const Item = memo(function Item({ it, fresh, detail, st, pen, sid }) {
   const t = useT();
   const cls = fresh ? ' in' : '';
   if (it.type === 'tools') return <div className={`rv-it${cls}`}><Tools calls={it.calls} detail={detail} /></div>;
@@ -127,9 +159,9 @@ const Item = memo(function Item({ it, fresh, detail, st }) {
   // 이 세션이 남에게 보낸 글: 받은 말풍선과 헷갈리지 않게 채우지 않은 칸에 보내기 표시와 들어갔는지를 적는다
   if (it.type === 'sent') { const k = sentKey(st); return <Bubble cls={`rv-sent${cls}`} role="read-sent" k="sent" st={st} head={<><Ic k="send" /><span>{t('read.sentTo', { name: it.to || '?' })}</span>{k ? <i data-role="read-sent-state">{t(k)}</i> : null}</>} text={it.text} lines={4} />; }
   const w = it.who || { k: 'human' };
-  if (w.k === 'human' || w.k === 'entry') return <Bubble cls={`rv-me${cls}`} role="read-me" k={w.k} head={w.k === 'entry' && w.name ? `⇄ ${w.name}` : null} text={it.text} lines={12} />;
+  if (w.k === 'human' || w.k === 'entry') { const b = <Bubble cls={`rv-me${cls}`} role="read-me" k={w.k} head={w.k === 'entry' && w.name ? `⇄ ${w.name}` : null} text={it.text} lines={12} />; return pen ? <Mine sid={sid} rec={pen} it={it}>{b}</Mine> : b; }
   return <Bubble cls={`rv-peer${cls}`} role="read-peer" k={w.k} head={w.k === 'board' ? 'Atrium' : w.name ? `@${w.name}` : t('read.someone')} text={w.k === 'board' ? it.text.replace(/^\[Atrium[^\]\n]*\]\s*/, '') : it.text} lines={4} />;
-}, (a, b) => a.fresh === b.fresh && a.detail === b.detail && a.st === b.st && itemKey(a.it) === itemKey(b.it) && itemSig(a.it) === itemSig(b.it));
+}, (a, b) => a.fresh === b.fresh && a.detail === b.detail && a.st === b.st && a.pen === b.pen && itemKey(a.it) === itemKey(b.it) && itemSig(a.it) === itemSig(b.it));
 
 // 대화가 시작되는 자리: CLI의 시작 화면처럼 하네스와 버전, 모델과 요금제, 폴더
 function Intro({ s, info }) {
@@ -197,9 +229,16 @@ function StatusBar({ s, v, phone = false }) {
 }
 
 // 대화 목록. room: 대화 끝 아래에 빈 자리를 둔다(크기는 read.css의 .rv-room)
-function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', room = false }) {
+function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', room = false, phone = false }) {
   const t = useT();
   const { v, follow, older } = read;
+  // 고치는 중이면 그 말풍선 자리에 글 칸. 그 메시지가 이미 대화에서 빠졌으면(거뒀지만 보내지 못함) 대화 끝에 둔다
+  const sid = s.sessionId, ed = useSyncExternalStore(onEdit, () => editOf(sid));
+  const edAt = ed && v.loaded ? items.some((x) => x.type === 'user' && x.seq === ed.seq) && v.rec === ed.rec : false;
+  const over = !!ed && ed.k === 'done' && v.loaded && !edAt;
+  useEffect(() => { if (!ed || ed.k !== 'done') return undefined; if (over) { setEdit(sid, null); return undefined; } const h = setTimeout(() => setEdit(sid, null), 8000); return () => clearTimeout(h); }, [ed, over, sid]);
+  const editBox = ed && !over ? <EditBox key="edit" s={s} ed={ed} subs={v.subs} phone={phone} /> : null;
+  const penOn = !ed && v.edit != null && !isAsking(s) && (s.state === 'ready' || s.state === 'working');
   const box = useRef(null), body = useRef(null), gap = useRef(null), size = useRef('');
   const [draw, setDraw] = useState(DRAW);
   const seen = useRef(null); // 이미 그린 항목. 첫 받기·위로 더 받기로 온 것은 들어오는 움직임이 없다
@@ -250,7 +289,8 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
       {!v.loaded && <div className="rv-note mid">{t('common.loading')}</div>}
       {why && <div className="rv-note mid" data-role="read-empty">{t(why)}</div>}
       {hidden && all.length > 0 && <button type="button" className="rv-older nodrag" data-action="read-older" onMouseDown={stop} onClick={more}>{t('read.older')}</button>}
-      {list.map((it) => <Item key={itemKey(it)} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
+      {list.map((it) => edAt && it.type === 'user' && it.seq === ed.seq ? editBox : <Item key={itemKey(it)} sid={sid} pen={penOn && it.type === 'user' && it.seq === v.edit ? v.rec : undefined} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
+      {edAt ? null : editBox}
       {tail}
       </div>
       {room && !bare ? <div className="rv-room" ref={gap} aria-hidden="true" /> : null}
@@ -350,7 +390,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
     <div className={`rv ${className}${float ? ' floats' : ''}${canStop(s, read.v.turn) ? ' stops' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
-      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
+      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} phone={className === 'phone'} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
       <div className="rv-foot" data-role="read-foot">
         <div className="rv-float"><StopButton s={s} turn={read.v.turn} />{float}</div>
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />

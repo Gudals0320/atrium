@@ -61,6 +61,7 @@ export function retryDelay(n, cfg = {}) {
 // 세션 상태로 지금 보낼 수 있는지 판단한다. 보낼 수 없으면 기다리는 이유를 돌려준다.
 export function blockReason(view, now, cfg) {
   if (!view || view.closed) return 'closed';
+  if (view.held) return 'taking_back'; // 사람이 보낸 메시지를 거두는 중(take-back.mjs). 다시 보내는 그 전달만 지나간다
   if (!view.termConnected) return 'terminal_down';
   if (view.state === 'sleeping') return 'sleeping'; // P21(D4): 판이 깨운 뒤(ready) 보낸다. 이 이유로 기다리면 백엔드가 깨운다
   if (view.state === 'starting') return 'starting'; // 규칙 3(패널이 claude를 찾기 전도 시작 중으로 본다)
@@ -119,7 +120,7 @@ export const ASIDE_NOW_KINDS = new Set(['claude', 'omo']);
 const orchBlocks = (o, kind) => !!(o && o.on !== false) && !STEER_ORCH_KINDS.has(kind || 'claude');
 export function canTypeNow(view) {
   if (view && orchBlocks(view.orch, view.kind)) return false; // P296: 대기열만(P383: OmO는 뺀다)
-  if (!view || view.closed || !view.termConnected || !view.agentPresent || view.state !== 'working') return false;
+  if (!view || view.closed || view.held || !view.termConnected || !view.agentPresent || view.state !== 'working') return false;
   const kind = view.kind || 'claude';
   return kind === 'codex' || kind === 'omo' || (kind === 'claude' && !!view.hooked); // P383: 일하는 OmO는 입력 칸에 글+Enter(스티어링 대기열)
 }
@@ -262,12 +263,13 @@ export class DeliveryQueue extends EventEmitter {
     if (this._ofSession(sessionId).length) d.acctFree = true; // P215: 앞 전달 뒤에서 기다리는 시간은 짧은 상한에 넣지 않는다(맨 앞이 된 뒤 그 까닭으로 센다)
     if (opts.raw) { d.raw = true; d.frontDone = true; } // P380: atrium prompt --raw. 판의 손이 앞에 붙이는 글(attachFront)도 붙이지 않는다(글이 맨 앞)
     if (opts.noFront) d.frontDone = true; // P295: 이 글이 곧 모은 답이다(decisions.mjs rideSteer). 앞에 다시 붙이지 않는다
+    if (opts.pass) d.pass = opts.pass; // 고쳐 다시 보내는 글: 붙잡힌 세션을 지나간다(take-back.mjs holds). 저장하지 않는다
     if (opts.expiresAt) d.expiresAt = Number(opts.expiresAt); // P440: atrium prompt --ttl(이 때까지 못 들어가면 cancelled 'ttl', 보낸 세션에 알림)
     if (opts.rideOnly) d.rideOnly = true; // P295: 지금 턴에만 넣는 글(사람이 터미널에 친 글로 시작한 턴에 실어 보내는 답). 못 넣고 턴이 끝나면 보내지 않고 취소한다(턴을 새로 만들지 않는다)
     if (opts.typeNow && opts.aside) d.typeAside = true; // P143(atrium prompt --now): 입력 칸에 쓰다 만 글이 있으면 비키고(P128·P139) 바로 넣는다. 휴대폰 입력 줄(P90)은 그대로 기다린다
     // P248: 스티어링(typeNow + aside: atrium prompt --steer·--now, 보내기 칸·휴대폰의 스티어링)은 그 세션의 대기 중 글 맨 앞에 선다(바로 보내기 P172와 같다).
     //   앞에 대기열 글이 있어도 그 뒤에 막히지 않고 지금 턴에 들어간다. 대기열 글의 차례는 그대로
-    if (d.typeAside) { d.seq = this._frontSeq(d); d.acctFree = false; }
+    if (d.typeAside || opts.front) { d.seq = this._frontSeq(d); d.acctFree = false; } // front: 고쳐 다시 보내는 글도 맨 앞
     const fl = flagsOf(d); d.flagsSaved = fl ? JSON.stringify(fl) : '';
     this.store.insertDelivery({ ...d, flags: fl });
     this.items.set(d.deliveryId, d);

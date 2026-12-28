@@ -10,17 +10,19 @@ import { isSyntheticUserText } from './transcript.mjs';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const INTERRUPTED = /^\s*\[Request interrupted/;
-// 기록 줄 → { s: 자리, u, p, pr: 되돌아갈 수 있는 사용자 글, x: 갈래를 여는 줄, wait: 부모가 나올 때까지 앞을 읽는다 } | null
+// 기록 줄 → { s: 자리, u, p, pr: 되돌아갈 수 있는 사용자 글, x: 갈래를 여는 줄, wait: 부모가 나올 때까지 앞을 읽는다, pic: 글 아닌 것(그림)이 든 글, cut: 압축 경계, as: 답 } | null
 export function lineNode(o, s) {
   if (!isObj(o) || typeof o.uuid !== 'string' || o.isSidechain) return null;
   const n = { s, u: o.uuid, p: o.parentUuid || o.logicalParentUuid || null, pr: false, x: false, wait: !!o.parentUuid };
-  if (o.type === 'system') n.x = true;
+  if (o.type === 'assistant') n.as = true;
+  else if (o.type === 'system') { n.x = true; if (o.subtype === 'compact_boundary') n.cut = true; }
   else if (o.type === 'user' && isObj(o.message)) {
     if (o.isMeta) n.x = true;
     else {
       const c = o.message.content;
       const text = typeof c === 'string' ? c : Array.isArray(c) && !c.some((b) => isObj(b) && b.type === 'tool_result') ? c.map((b) => (isObj(b) && typeof b.text === 'string' ? b.text : '')).join('') : null;
       if (text != null && !(isSyntheticUserText(text) && INTERRUPTED.test(text))) n.pr = n.x = true;
+      if (Array.isArray(c) && c.some((b) => isObj(b) && b.type !== 'text' && b.type !== 'tool_result')) n.pic = true;
     }
   }
   return n;

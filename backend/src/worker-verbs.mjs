@@ -45,10 +45,12 @@ export class WorkerTools {
     const b = this.b;
     if (isSdk(s)) { if (b.sdk && b.sdk.alive(s.sessionId) && !BUSY.has(b.summary(s).state)) await b.sdk.stop(s, 'worker tools').catch(() => {}); return 'sdk'; }
     if (s.rt.sleep || !s.paneId) return 'asleep';
-    if (BUSY.has(b.summary(s).state)) { this.pending.set(s.sessionId, why); return 'turn_end'; }
+    if (BUSY.has(b.summary(s).state) || this.taking(s)) { this.pending.set(s.sessionId, why); return 'turn_end'; }
     return (await this.reopen(s)) ? 'now' : 'failed';
   }
+  taking(s) { return !!(this.b.takeBack && this.b.takeBack.holds(s.sessionId)); } // 메시지를 거두는 중(take-back.mjs)에는 /exit를 넣지 않는다. 놓으면 세션 알림이 온다
   onSession(s, sum) {
+    if (this.pending.has(s.sessionId) && this.taking(s)) return;
     if (!this.pending.has(s.sessionId) || BUSY.has(sum.state) || sum.state === 'exited' || sum.state === 'sleeping') { if (this.pending.has(s.sessionId) && (sum.state === 'exited' || sum.state === 'sleeping')) this.pending.delete(s.sessionId); return; }
     this.pending.delete(s.sessionId);
     this.reopen(s).catch((e) => this.b.log('worker reopen ' + (e.stack || e.message)));
@@ -57,6 +59,7 @@ export class WorkerTools {
   async reopen(s) {
     const b = this.b;
     try {
+      if (b.takeBack && !(await b.takeBack.settle(s))) throw new Error('rewind page open'); // 되돌아가기 화면에 /exit와 Enter를 넣지 않는다
       const own = beginBoardExit(b, s, 'restart');
       try { await b.adapter.sendText(s.paneId, '/exit'); await sleep(150); await b.adapter.paneKeys(s.paneId, ['enter']); await waitClaudeExit(b, s, b.cfg.killWaitMs, { by: 'restart', steps: [] }); }
       finally { if (own) endBoardExit(b, s); }

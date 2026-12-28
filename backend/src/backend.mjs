@@ -40,6 +40,7 @@ import { gitProbe, workspaceOf } from './git.mjs';
 import { readMessages, lastExchange, userPromptsSince, bashInputSeen } from './transcript.mjs';
 import { ReadView } from './read-view.mjs'; // 읽기 화면(session.read)
 import { StopTurn } from './stop-turn.mjs'; // 읽기 화면의 멈추기 단추
+import { TakeBack } from './take-back.mjs';
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
 import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
@@ -536,7 +537,9 @@ export class Backend {
     this.wtSessions = new WorktreeSessions(this); // P321: 빠른 워크트리 세션(session.worktree)과 병합 맡기기(merge.request)
     Object.assign(this.api.handlers, this.wtSessions.handlers());
     this.convoJump = new ConvoJump(this); // u480f98: 할 일 카드 → 대화에서 보기(session.convo, 카드의 닻)
-    Object.assign(this.api.handlers, this.convoJump.handlers(), new ReadView(this).handlers(), new StopTurn(this).handlers());
+    const readView = new ReadView(this);
+    this.takeBack = new TakeBack(this, readView); // 읽기 화면의 고쳐 다시 보내기. 붙잡은 세션(holds)은 전달·키·잠재우기가 본다
+    Object.assign(this.api.handlers, this.convoJump.handlers(), readView.handlers(), new StopTurn(this).handlers(), this.takeBack.handlers());
     // P269: rig를 걷어 냈다. 옛 판 DB에 남은 역할 세션을 보통 띄우기 값으로 한 번 바꾼다(호출자 'claude'의 승인 방식이 필요해 features 뒤)
     try { retireRigRoles(this); } catch (e) { this.log('old rig roles error', e.stack); }
     // P146: 성능 기록(진단 스위치). 켜면 창이 보낸 요약을 백엔드 로그에 남기고 10분 뒤 저절로 끈다
@@ -838,13 +841,13 @@ export class Backend {
       paste: (sid, text) => this.adapter.sendText(pane(sid), /\n/.test(text) ? text : `\x1b[200~${text}\x1b[201~`, { person: true }),
       kindOf: (sid) => { const s = this.sessions.get(sid); return s && s.paneId ? s.kind || 'claude' : null; },
       edit: (sid) => { const s = this.sessions.get(sid); return s ? s.draftEdit || null : null; },
-      userStash: (sid) => { const s = this.sessions.get(sid); return !!(s && s.userStash); },
+      userStash: (sid) => { const s = this.sessions.get(sid); return !!(s && (s.userStash || (s.boardStash && !(s.rt.lastPromptAt > s.boardStash)))); }, // boardStash: 거두다 만 자리가 남긴 치워 둔 글(take-back.mjs)
       stashKey: !stashKeyChanged(),
       clearKey: (kind) => !clearKeyChanged(kind), // P131: 사람이 opencode·pi의 입력 비우기 키를 바꿨으면 쓰지 않는다(설정 파일은 읽기만)
       typedSince: (sid, t) => { const s = this.sessions.get(sid); return !!(s && s.lastUserInputAt && s.lastUserInputAt >= t); },
     }, { pollMs: this.cfg.draftPollMs ?? 250 });
     return {
-      aside: (sid) => m.aside(sid),
+      aside: (sid, o) => m.aside(sid, o),
       back: async (sid, held, d) => {
         const r = await m.back(sid, held, d);
         const s = this.sessions.get(sid);
@@ -867,7 +870,7 @@ export class Backend {
     const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
     // omo-steer-late: OmO가 한 턴을 도는 중(생명 주기 running, 질문 없음). 15분 넘게 묶인 대기열 글을 스티어링으로 넣을지 본다(delivery.mjs lateSteerDue). 기록은 위 omoBgOnly가 방금 읽었다
     const omoRunning = s.kind === 'omo' && state === 'working' && !bgOnly && omoRunningOf(s._omoRec || null);
-    return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
+    return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, held: !!this.takeBack && this.takeBack.holds(sid, d), kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
 
   summary(s) {
@@ -2044,7 +2047,8 @@ export class Backend {
       this.store.addEvent(null, 'terminal_restarted_while_down', { pid });
       for (const s of this.sessions.values()) if (!s.rt.exit) this.markTermStopped(s, 'term:restarted while backend down');
     }
-    await this.resync('terminal connected', { afterRestart });
+    try { await this.resync('terminal connected', { afterRestart }); } catch (e) { if (this.takeBack) this.takeBack.later(); throw e; } // 거두던 자리(rt.takeBack)가 붙잡힌 채 남지 않게
+    if (this.takeBack) this.takeBack.recover().catch((e) => this.log('take back recover error', e && e.message)); // 메시지를 거두던 중에 판이 꺼졌으면 열린 화면을 닫는다
     startMigration(this); // P129: 옛 판이면 첫 resync 뒤 옮기기를 시작한다(한 번)
   }
 
@@ -2549,7 +2553,8 @@ export class Backend {
   // P248: steer: true(창 보내기 칸·휴대폰 입력 줄의 스티어링 선택)면 atrium prompt --steer(--now)와 같은 길(typeNow + aside)로 넣는다.
   //   일하는 판의 Claude Code면 입력 칸에 넣어 Claude Code 대기 메시지가 되고(쓰다 만 글은 비킨다), 쉬면 곧바로 보통 보내기다.
   //   일하는 중 입력을 받지 못하는 세션(다른 종류, hook 없는 세션)은 대기열로 보내고 그 전달에 steer: { ok: false, why }를 돌려준다. 기본(steer 없음)은 대기열
-  async send(p) {
+  // inner(판 안에서만): 대기열에 넘기는 값 { front, pass }(take-back.mjs)
+  async send(p, inner = {}) {
     let targets = Array.isArray(p.target) ? p.target : null;
     let text = p.text;
     if (!targets) {
@@ -2584,7 +2589,7 @@ export class Backend {
       if (held) body = `${held.text}\n\n${body}`;
       const pn = !p.steer && !bare && this.planNotes ? this.planNotes.take(s.sessionId) : null; // P306: 모인 목표 레인 알림도 사람의 글 앞에
       if (pn) body = `${pn.text}\n\n${body}`;
-      const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), origin: { kind: 'human' } });
+      const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), ...inner, origin: { kind: 'human' } });
       if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
       if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s);
@@ -2626,7 +2631,10 @@ export class Backend {
     const steps = [];
     try {
       const st = () => deriveState(s.rt).state;
-      if (s.rt.term.present && kindName !== SHELL) {
+      // 되돌아가기 화면이 열린 채 /exit와 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다: 먼저 닫고, 닫지 못하면 키 없이 패널만 닫는다
+      const clear = !(kindName === 'claude' && s.rt.term.present && this.takeBack) || (await this.takeBack.settle(s));
+      if (!clear) steps.push('rewind page open: no keys');
+      if (clear && s.rt.term.present && kindName !== SHELL) {
         const exiting = !!s.rt.worktreeExit; // P71: 워크트리 나가기 질문이 이미 떠 있다. esc로 취소하지 않고 그 질문에 답한다
         if (!exiting && (st() === 'waiting' || st() === 'trust_wait' || st() === 'working')) {
           await this.adapter.sendKeys(s.agentName, ['esc']).catch((e) => steps.push(`esc failed ${e.code}`));
@@ -2743,6 +2751,7 @@ export class Backend {
     const keys = checkKeys(p.keys);
     this.requireTerminal();
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
+    if (this.takeBack) this.takeBack.refuse(s);
     if (!(await this.keyChain(s.sessionId, async () => { if (guard && !(await guard())) return false; await this.adapter.paneKeys(s.paneId, keys); return true; }))) return { sent: false, keys };
     if (c && this.relay) this.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기의 키 줄이면 그 기기가 크기를 가져간다
     s.lastUserInputAt = Date.now();
@@ -3222,7 +3231,7 @@ export class Backend {
       // P42: 셸 노드의 지난 출력(터미널 기록, 화면 너비로 감긴 줄, ANSI). 창이 xterm scrollback에 넣어 판 안에서 올려 보고 고른다
       'terminal.history': async (p) => { const s = this.resolve(p.session); if (!s.paneId) return { sessionId: s.sessionId, text: '' }; return { sessionId: s.sessionId, text: await this.adapter.readScreen(s.paneId, { source: 'recent', format: 'ansi', lines: Math.min(Math.max(Number(p.lines) || 3000, 1), 10000) }) }; },
       'terminal.attach': (p, c) => { this.requireTerminal(); const s = this.resolve(p.session); if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name }); return this.relay.attach(s, p.cols || 120, p.rows || 40, c); },
-      'terminal.input': (p, c) => { const s = this.resolve(p.session); const data = String(p.data ?? ''); this.relay.input(s.sessionId, data, c); if (this.decisions && data.includes('\r') && s.kind !== SHELL && !this.hooked(s) && deriveState(s.rt).state === 'ready') try { this.decisions.onHuman(s.sessionId, 'terminal'); } catch {} return { ok: true }; }, // P284: hook 없는 종류는 쉬는 중 터미널 Enter를 사람이 직접 보낸 글로 본다(Claude Code는 UserPromptSubmit으로)
+      'terminal.input': (p, c) => { const s = this.resolve(p.session); const data = String(p.data ?? ''); if (this.takeBack && !terminalReportsOnly(data)) this.takeBack.refuse(s); this.relay.input(s.sessionId, data, c); if (this.decisions && data.includes('\r') && s.kind !== SHELL && !this.hooked(s) && deriveState(s.rt).state === 'ready') try { this.decisions.onHuman(s.sessionId, 'terminal'); } catch {} return { ok: true }; }, // P284: hook 없는 종류는 쉬는 중 터미널 Enter를 사람이 직접 보낸 글로 본다(Claude Code는 UserPromptSubmit으로)
       'terminal.resize': (p, c) => { this.relay.resize(this.resolve(p.session).sessionId, p.cols, p.rows, c); return { ok: true }; },
       'terminal.detach': (p, c) => { this.relay.detach(this.resolve(p.session).sessionId, c); return { ok: true }; },
       'terminal.focus': (p, c) => { this.relay.focus(this.resolve(p.session).sessionId, c); this.peers.touch(c); return { ok: true }; }, // P47: 초점을 준 클라이언트가 패널 크기를 정한다

@@ -208,7 +208,8 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
   return {
     // → { state: 'clear', why }(그대로 보낸다. why: kind·empty·empty_twice·suggestion·no_box·no_box_draft·read_error·read_error_draft)
     //   | { state: 'moved', held }(비켰다. 제출 뒤 back으로 되돌린다) | { state: 'keep', why, text? }(입력 칸을 비우지 못했다: 기다린다)
-    async aside(sid) {
+    // stashOnly: 치워 두기로만 비킨다(지우지 않는다). 고쳐 다시 보내기가 쓴다
+    async aside(sid, { stashOnly = false } = {}) {
       const kind = io.kindOf(sid);
       if (!draftKinds.includes(kind)) return { state: 'clear', why: 'kind' };
       const t0 = Date.now();
@@ -241,6 +242,7 @@ export function draftMover(io, { pollMs = 250, polls = 8, pastePolls = 16, sleep
           // 비지 않았다(옛 판 등). 글이 바뀌었으면 무엇이 일어났는지 모른다: 손대지 않는다(다음 차례에 다시 본다)
           if (r.box && r.box.found && r.box.text && !sameDraft(r.box.text, box.text)) return { state: 'keep', why: 'stash_unclear', text: box.text };
         }
+        if (stashOnly) return { state: 'keep', why: 'stash_only', text: box.text, ...(io.stashKey && !(io.userStash && io.userStash(sid)) ? { tried: { kind, how: 'stash', text: box.text, rows: box.rows } } : {}) };
         // 2) 지우기(Claude Code는 Ctrl+C를 쓰지 않는다). 되돌리기는 판이 아는 글의 붙여넣기다
         const r = await erase(sid, kind, box);
         if (r.ok) return held('clear', { key: 'erase', ...(io.userStash && io.userStash(sid) ? { userStash: true } : {}) });

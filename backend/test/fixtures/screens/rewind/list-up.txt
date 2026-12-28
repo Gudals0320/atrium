@@ -1,0 +1,40 @@
+⚠ Code Mode (experimental) is on
+
+❯ 숫자 1만 답해 줘.
+
+● 1
+
+✻ Brewed for 1s · done 오전 12:22
+
+❯ 첫 줄은 이것이고
+  둘째 줄은 이것이다. 아주 긴 글도 목록과 동작 화면에서 어떻게 보이는지 재려고 일부러 길게 쓴 글이며 한 줄을 넘기게 하려고 말을 계속 이어 붙인다.
+  숫자 2만 답해 줘.
+  끝 줄
+
+● 2
+
+✻ Cogitated for 1s · done 오전 12:22
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation to the point before…
+
+    숫자 1만 답해 줘.
+    No code changes
+
+  ❯ 첫 줄은 이것이고…
+    No code changes
+
+    (current)
+
+
+
+  ↑/↓ to navigate · enter to continue · esc to cancel

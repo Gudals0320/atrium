@@ -21,6 +21,17 @@
 .rv-sent { align-self: stretch; padding: 8px 14px 9px; border: 1px dashed var(--panel-line-2); border-radius: 10px; color: var(--text-2); overflow-wrap: anywhere; cursor: text; user-select: text; -webkit-user-select: text; }
 .rv-sent > b { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; font-size: .86em; font-weight: 650; color: var(--info); user-select: none; -webkit-user-select: none; } .rv-sent > b i { margin-left: auto; font-style: normal; font-weight: 500; color: var(--dim); }
 .rv-sent[data-st="queued"] > b i, .rv-sent[data-st="sending"] > b i { color: var(--attn-text); } .rv-sent[data-st="failed"] > b i { color: var(--bad); }
+/* 내 마지막 글 밑의 연필: 자리는 늘 있고 마우스를 올리거나(PC) 누르면(휴대폰) 보인다. 다음 항목과의 사이를 나눠 쓴다 */
+.rv-mine { align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; margin-bottom: -10px; } .rv-mine > .rv-me { max-width: 100%; }
+.rv-pen { display: grid; place-items: center; width: 30px; height: 26px; margin-top: 2px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--dim); cursor: pointer; opacity: 0; pointer-events: none; }
+.rv-mine:hover > .rv-pen, .rv-mine.on > .rv-pen, .rv-pen:focus-visible { opacity: 1; pointer-events: auto; } .rv-pen:hover { background: var(--term-select); color: var(--text); }
+.rv.phone .rv-pen { width: 44px; height: 34px; } .rv.phone .rv-mine { margin-bottom: -12px; }
+.rv-edit { align-self: flex-end; width: min(100%, 46em); box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--accent-line); border-radius: 14px; background: var(--panel); color: var(--text); }
+.rv-edit textarea { display: block; width: 100%; max-height: 40vh; box-sizing: border-box; padding: 2px 0; border: 0; outline: none; resize: none; overflow-y: auto; background: none; color: inherit; font: inherit; line-height: 1.6; } .rv-edit textarea:read-only { color: var(--dim); }
+.rv-edit .no { margin-top: 6px; color: var(--attn-text); font-size: .9em; line-height: 1.5; }
+.rv-edit .go { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 7px; font-size: .9em; } .rv-edit .go > span:empty { flex: 1 1 0; } .rv-edit .go > span:not(:empty) { flex: 1 1 12em; min-width: 0; color: var(--dim); line-height: 1.4; }
+.rv-edit .go button { min-height: 30px; padding: 0 13px; border: 1px solid var(--panel-line-2); border-radius: 8px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; } .rv-edit .go button.send { border-color: var(--accent-line); background: var(--read-me); color: var(--read-me-text); } .rv-edit .go button:disabled { opacity: .5; cursor: default; }
+.rv.phone .rv-edit { width: 100%; } .rv.phone .rv-edit textarea { font-size: 16px; } .rv.phone .rv-edit .go button { min-height: 40px; }
 .rv-text { white-space: pre-wrap; }
 .cut > .rv-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--lines, 4); overflow: hidden; }
 .rv-more { display: block; margin: 3px 0 0; padding: 0; border: 0; background: none; color: inherit; font-size: .86em !important; font-weight: 650 !important; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

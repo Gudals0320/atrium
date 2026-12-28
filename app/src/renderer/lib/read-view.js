@@ -90,13 +90,13 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null, edit: null });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r && !r.ok && r.why === 'unreadable' && cur && cur.msgs.length) return cur; // 쓰는 중이라 잠깐 못 읽은 것: 받은 것을 그대로 둔다
   if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;

@@ -268,8 +268,9 @@ export function phoneHandlers(b) {
       if (!text) throw Object.assign(new Error('empty text'), { code: 'bad_request' });
       if (!s.paneId) throw Object.assign(new Error('sleeping'), { code: 'sleeping' });
       b.requireTerminal();
-      await b.adapter.sendText(s.paneId, text);
-      await b.adapter.paneKeys(s.paneId, ['enter']);
+      if (b.takeBack) b.takeBack.refuse(s);
+      const put = async () => { await b.adapter.sendText(s.paneId, text); await b.adapter.paneKeys(s.paneId, ['enter']); };
+      await (b.keyChain ? b.keyChain(s.sessionId, put) : put());
       if (c && b.relay && b.relay.noteInput) b.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기면 크기를 가져간다(마지막 입력 클라이언트)
       s.lastUserInputAt = Date.now();
       b.touch(s);

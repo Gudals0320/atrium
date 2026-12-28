@@ -478,7 +478,7 @@ export class Sleeper {
       machine: mach || null, offline, remoteUnknown: !!mach && !offline && !s.rt.sleep && !!rs && !rs.ok, // P455
       name: s.name, kind, hooked: b.hooked(s), harness, convKnown: kind === 'claude' ? b.hooked(s) && convoOf(s, b.cfg.claudeProjects).exists : harness && !!harnessConvId(s),
       state: deriveState(s.rt).state, sleeping: !!s.rt.sleep, waking: this.wakes.has(s.sessionId), closing: b.killing.has(s.sessionId) || this.going.has(s.sessionId),
-      draft: !!s.draft, delivering: b.queue ? b.queue.pending(s.sessionId) : 0,
+      draft: !!s.draft, delivering: (b.queue ? b.queue.pending(s.sessionId) : 0) + (b.takeBack && b.takeBack.holds(s.sessionId) ? 1 : 0), // 메시지를 거두는 중(take-back.mjs)도
       bg: !s.rt.sleep && !!(this.bgOf(s) || (blk && blk.why === 'background')), blocked: blk && blk.why !== 'background' ? blk.why : null,
       inner: !s.rt.sleep && this.innerBusy(s), // P296
       sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면). P398: Claude Code는 문턱 안만
@@ -1026,6 +1026,8 @@ export class Sleeper {
         const box = scr != null ? readDraftBox(scr, s.kind) : null;
         if (box && box.found && box.text) { this.block(s, 'draft'); throw keyed(apiError('sleep_draft', BT(b, 'sleep.refused', { name: s.name, why: 'draft' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_draft') }); }
       }
+      // 되돌아가기 화면이 열린 채 /exit와 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다: 먼저 닫고, 닫지 못하면 잠재우지 않는다(take-back.mjs)
+      if (claude && rt.term.present && b.takeBack && !(await b.takeBack.settle(s))) { this.block(s, 'sleep_failed'); throw apiError('still_running', BT(b, 'sleep.stillRunningKeys', { name: s.name, kind: 'claude' })); }
       if (mach && !harnessConvId(s)) await this.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 잠재우기 직전에 한 번 더 찾는다
       const conv = this.convFor(s);
       if (mach && s.harnessPlan && s.harnessPlan.machine !== mach) { s.harnessPlan = { ...s.harnessPlan, machine: mach }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); } // P455: 잠들면 패널이 없다. 같은 기계에서 깨우도록 판 기록에

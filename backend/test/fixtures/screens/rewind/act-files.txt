@@ -1,0 +1,40 @@
+
+● 2
+
+✻ Cogitated for 1s · done 오전 12:22
+
+❯ Write 도구로 cap-note.txt 에 "a" 한 글자를 써 줘.
+
+  Read 1 file · 1 failed
+
+● Write(cap-note.txt)
+  ⎿  Wrote 1 line to cap-note.txt
+      1 a
+
+  Read 1 file
+
+● cap-note.txt 파일을 새로 만들고 "a" 한 글자를 썼습니다. 파일이 없던 상태였고, 다시 읽어서 내용이 a인 것을
+  확인했습니다.
+
+✻ Cooked for 3s · done 오전 12:22
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore to the point before you sent this message:
+
+  │ Write 도구로 cap-note.txt 에 "a" 한 글자를 써 줘.
+  │ (7s ago)
+
+  The conversation goes back to before this message.
+  The code will be restored -1 in cap-note.txt.
+
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+    5. Summarize up to here
+    6. Never mind
+
+  ⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.
+
+  enter to confirm · esc to go back

@@ -119,7 +119,9 @@ const FAKE = ({ patch, phone }) => {
   api.call = async (m, p, o) => {
     window.__calls.push(m);
     const id = p && (p.session || p.sessionId);
-    if (m === 'session.read' && window.__patch[id]) return window.__read(p);
+    (window.__last = window.__last || {})[m] = p;
+    if (m === 'session.read' && window.__patch[id]) return window.__read(p).then((r) => (window.__pen ? window.__pen(r, id) : r));
+    if (m === 'session.editResend' && window.__patch[id]) { await new Promise((z) => setTimeout(z, 900)); return window.__editAnswer; }
     if (['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
     if (m === 'session.stopTurn' && window.__patch[id]) return window.__stopAnswer || { sent: true };
     if (phone && window.__scheds && /^schedule\./.test(m)) { // 지어낸 예약
@@ -384,6 +386,56 @@ async function halt() {
   });
 }
 
+// 고쳐 다시 보내기의 창 쪽: 연필, 글 칸, 키, 실패했을 때의 글과 말. 판의 답은 지어낸다(실제 되돌리기는 backend/test/take-back.test.mjs와 실제 세션으로 본다)
+const PEN = () => { window.__cut = null; window.__pen = async (r, id) => {
+  const S = (window.__penAt = window.__penAt || {}); if (S[id] == null) { const a = await window.__read({ session: id }), m = (a.messages || []).filter((x) => x.role === 'user' && x.who && x.who.k === 'human').pop(); if (m) S[id] = m.seq; }
+  const c = window.__cut; if (c && c.id === id && r.ok) { const fresh = { seq: c.at + 0.5, role: 'user', who: { k: 'human' }, at: Date.now(), text: c.text }; return { ...r, gone: [[S[id], c.at]], messages: r.firstSeq !== undefined ? r.messages.filter((x) => x.seq < S[id]).concat(fresh) : [fresh], lastSeq: c.at + 0.5, edit: c.at + 0.5 }; }
+  return { ...r, edit: S[id] ?? null };
+}; };
+const FIX = (sel) => {
+  const q = document.querySelector(sel), g = (s) => q.querySelector(s), R = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom) }; };
+  const pens = [...q.querySelectorAll('[data-action=read-edit]')], pen = pens[0], me = pen && pen.previousElementSibling, box = g('[data-role=read-editbox]'), ta = g('[data-field=read-edit]'), log = g('[data-role=read-log]');
+  return { pens: pens.length, seen: pen ? getComputedStyle(pen).opacity === '1' : false, pen: R(pen), me: R(me), box: R(box), log: R(log), text: ta && ta.value, h: ta && [ta.clientHeight, ta.scrollHeight], focus: !!ta && document.activeElement === ta, k: box && box.dataset.k, why: g('[data-role=read-edit-why]') ? g('[data-role=read-edit-why]').textContent : null, note: g('[data-role=read-edit-note]') ? g('[data-role=read-edit-note]').textContent : null,
+    n: (window.__calls || []).filter((m) => m === 'session.editResend').length, sends: (window.__calls || []).filter((m) => m === 'session.send').length, last: (window.__last || {})['session.editResend'], lastSend: (window.__last || {})['session.send'], mine: [...q.querySelectorAll('[data-role=read-me]')].map((e) => e.textContent), wide: document.documentElement.scrollWidth - innerWidth };
+};
+async function fix() {
+  const ids = idsOf(), rd = reader(ids), pic = (f) => path.join(OUT, 'fix-' + f + '.png'); call('settings.set', { key: 'cardFace', value: 'read' }); call('settings.set', { key: 'language', value: 'ko' });
+  const run = async (where, { page, sel, name, touch, set, flip }) => {
+    const see = () => page.evaluate(FIX, sel), P = (a) => sel + ' [data-action=' + a + ']', hit = (a) => (touch ? page.tap(P(a)) : page.click(P(a))), shot = (f) => (touch ? page.screenshot({ path: pic(f) }) : page.locator(sel).screenshot({ path: pic(f) }));
+    const show = () => (touch ? page.tap(sel + ' [data-role=read-mine] .rv-text') : page.hover(sel + ' [data-role=read-mine] .rv-text')), F = sel + ' [data-field=read-edit]', idle = { state: 'ready', turn: { startedAt: Date.now() - 9000, endedAt: Date.now() - 1000 }, ask: null };
+    const answer = (a) => page.evaluate((v) => { window.__editAnswer = v; }, a), tag = where.replace(/ /g, '-');
+    await page.evaluate(PEN); await set(name, idle); await sleep(600); await page.evaluate((s) => { const e = document.querySelector(s + ' [data-role=read-mine]'); if (e) e.scrollIntoView({ block: 'center' }); }, sel); if (!touch) await page.mouse.move(2, 2); await sleep(300);
+    const a = await see(); check(where + ': 연필은 내 마지막 글 하나에만 있고 평소에는 보이지 않는다', a.pens === 1 && !a.seen, a); const old = a.mine[a.mine.length - 1];
+    await show(); await sleep(300); let x = await see(); check(where + ': ' + (touch ? '누르면' : '올리면') + ' 말풍선 밑에 보이고 대화는 움직이지 않는다', x.seen && x.pen.t >= x.me.b && x.pen.r <= x.log.r && x.me.t === a.me.t && x.wide <= 0, x); await shot(tag + '-pen');
+    await hit('read-edit'); await sleep(300); x = await see(); check(where + ': 누르면 그 자리에 온 글이 든 글 칸이 열린다', x.k === 'edit' && x.text === old && x.focus && x.pens === 0 && x.h[1] - x.h[0] <= 2 && x.box.l >= x.log.l && x.box.r <= x.log.r && x.wide <= 0, x); await shot(tag + '-box');
+    await page.press(F, 'Escape'); await sleep(200); x = await see(); check(where + ': Esc는 취소', !x.box && x.n === 0 && x.mine[x.mine.length - 1] === old);
+    await show(); await sleep(150); await hit('read-edit'); await sleep(200); await page.fill(F, '고친 글'); await page.evaluate((s) => document.querySelector(s).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true, keyCode: 229 })), F); await sleep(200);
+    x = await see(); check(where + ': 한글을 조합하는 중의 Enter는 보내지 않는다', x.k === 'edit' && x.n === 0);
+    if (touch) { await page.press(F, 'Enter'); x = await see(); check(where + ': 휴대폰의 Enter는 줄바꿈이고 단추로만 보낸다', x.n === 0 && x.text === '고친 글\n', x.text); await page.fill(F, '고친 글'); }
+    else { await page.press(F, 'Shift+Enter'); x = await see(); check(where + ': Shift+Enter는 줄바꿈', x.n === 0 && x.text === '고친 글\n', x.text); await page.fill(F, '고친 글'); }
+    await answer({ ok: false, at: 'none', reason: 'other_row' }); if (touch) await hit('read-edit-send'); else await page.press(F, 'Enter'); await sleep(250); x = await see(); check(where + ': 보내는 동안 잠기고 그렇게 적는다', x.k === 'busy' && x.n === 1 && /거두고 다시 보내는 중/.test(x.note) && x.last.text === '고친 글' && x.last.rec && x.last.seq != null, x); await shot(tag + '-busy');
+    await sleep(1000); x = await see(); check(where + ': 실패하면 글을 쥔 채 바뀐 것이 없다고 말한다', x.k === 'fail' && x.text === '고친 글' && /바뀐 것은 없습니다/.test(x.why) && /터미널에서 확인/.test(x.why) && x.wide <= 0, x); await shot(tag + '-none');
+    await flip('term'); await sleep(900); await flip('read'); await sleep(1500); x = await see(); check(where + ': 터미널을 보고 와도 글이 그대로다', x.text === '고친 글' && x.k === 'fail', x);
+    await answer({ ok: false, at: 'stopped', reason: 'changed' }); await hit('read-edit-send'); await sleep(1300); x = await see(); check(where + ': 멈췄지만 거두지 못함', /멈췄지만/.test(x.why) && x.n === 2 && x.text === '고친 글', x.why);
+    await answer({ ok: false, at: 'taken', reason: 'not_sent' }); await hit('read-edit-send'); await sleep(1300); x = await see(); check(where + ': 거뒀지만 보내지 못함', /거뒀지만/.test(x.why) && x.n === 3 && x.text === '고친 글', x.why); await shot(tag + '-taken');
+    const n0 = x.sends; await hit('read-edit-send'); await sleep(500); x = await see(); check(where + ': 그 뒤로는 단추 하나로 보통 보내기', x.n === 3 && x.sends === n0 + 1 && x.lastSend.text === '고친 글', [x.sends, x.lastSend]);
+    await page.evaluate(([id, t]) => { window.__cut = { id, at: 9e9, text: t }; }, [ids[name], '고친 글']); await set(name, { ...idle, lastActivityAt: Date.now() + 5 }); await sleep(900); x = await see(); check(where + ': 새 글이 오면 글 칸이 사라지고 옛 글도 없다', !x.box && x.mine[x.mine.length - 1] === '고친 글' && !x.mine.includes(old), x.mine);
+    await set(name, { state: 'waiting', ask: { kind: 'permission', tool: 'Bash', question: 'q', summary: 'x', since: Date.now(), choices: [{ n: 1, label: 'Yes' }] } }); x = await see(); check(where + ': 질문이 떠 있으면 연필이 없다', x.pens === 0); await set(name, idle);
+  };
+  const { app, page, errs } = await openWin();
+  try {
+    await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch: patchBy(ids) }); await sleep(800); await fly(page, 'rv-long');
+    const set = async (n, x) => { await page.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }, sel = N('rv-long');
+    await run('PC', { page, sel, name: 'rv-long', touch: false, set, flip: (k) => page.click(sel + ' [data-action=face-' + k + ']') });
+    check('PC 페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); call('settings.set', { key: 'cardFace', value: 'read' }); }
+  await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
+    const set = async (n, x) => { await pg.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }, sel = '[data-role=mp-session]';
+    for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 780 }); await pg.evaluate(() => { window.__cut = null; window.__calls = []; }); await go(w === 390 ? 'rv-long' : 'rv-work'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900); await run('휴대폰 ' + w, { page: pg, sel, name: w === 390 ? 'rv-long' : 'rv-work', touch: true, set, flip: (k) => pg.tap('[data-action=face-' + k + ']') }); }
+    check('휴대폰 페이지 오류 없음', !pe.length, pe);
+  });
+}
+
 // 휴대폰 흉내(등록까지 마친 페이지)를 열고 fn에 준다
 async function withPhone(ids, rd, fn) {
   const { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs'); const pw = await import('playwright');
@@ -553,12 +605,37 @@ async function live() {
   atrium('kill', 'rv-live', '--yes');
 }
 
+// 실제 haiku 세션 하나를 카드와 휴대폰 화면에서 고쳐 다시 보낸다
+async function fixlive() {
+  atrium('backend', 'stop'); await sleep(2000); atrium('backend', 'start'); await sleep(5000); // 지금 코드로
+  if (!idsOf()['rv-live']) call('session.spawn', { cwd: DIR, name: 'rv-live', model: 'haiku', permissionMode: 'bypassPermissions' });
+  const st = () => call('session.list').find((s) => s.name === 'rv-live'), until = async (k, ms = 60000) => { for (const t = Date.now(); Date.now() - t < ms && st().state !== k;) await sleep(250); };
+  await until('ready'); if (st().state !== 'ready') { check('세션이 준비됐다', false, st().state); return; } call('settings.set', { key: 'cardFace', value: 'read' }); call('settings.set', { key: 'language', value: 'ko' });
+  const ids = idsOf(), rd = reader(ids), texts = () => call('session.read', { session: ids['rv-live'] }).messages.filter((m) => m.role === 'user').map((m) => m.text);
+  const once = async (where, page, sel, touch, busy) => {
+    const u = Date.now().toString(36), old = busy ? '처음 글 ' + u + ': Bash 도구로 sleep 40 을 실행해 줘.' : '처음 글 ' + u + ': 숫자 1만 답해 줘.', next = '고친 글 ' + u + ': 숫자 7만 답해 줘.', P = (a) => sel + ' [data-action=' + a + ']';
+    atrium('send', '@rv-live', old); await until('working', 15000); if (busy) await sleep(5000); else { await until('ready'); await sleep(1500); }
+    await page.waitForFunction(([s, t]) => [...document.querySelectorAll(s + ' [data-role=read-mine] [data-role=read-me]')].some((e) => e.textContent.includes(t)), [sel, u], { timeout: 15000 });
+    if (touch) await page.tap(sel + ' [data-role=read-mine] .rv-text'); else await page.hover(sel + ' [data-role=read-mine] .rv-text'); await sleep(200); if (touch) await page.tap(P('read-edit')); else await page.click(P('read-edit'));
+    await page.fill(sel + ' [data-field=read-edit]', next); if (touch) await page.tap(P('read-edit-send')); else await page.press(sel + ' [data-field=read-edit]', 'Enter');
+    await page.waitForFunction((s) => !document.querySelector(s + ' [data-role=read-editbox]'), sel, { timeout: 40000 }); await until('ready'); await sleep(2500);
+    const seen = (await page.evaluate(FIX, sel)).mine, rec = texts(); check(where + ': 옛 글은 없고 새 글이 한 번 있다(화면과 기록)', [seen, rec].every((l) => !l.some((t) => t.includes(old)) && l.filter((t) => t.includes(next)).length === 1), { seen: seen.slice(-2), rec: rec.slice(-2) });
+  };
+  const { app, page, errs } = await openWin();
+  try { await fly(page, 'rv-live'); await sleep(1000); await once('PC, 답이 끝난 뒤', page, N('rv-live'), false, false); await once('PC, 도구가 도는 중', page, N('rv-live'), false, true); check('페이지 오류 없음', !errs.length, errs); } finally { await closeApp(app); }
+  await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
+    await go('rv-live'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900);
+    await once('휴대폰, 답이 끝난 뒤', pg, '[data-role=mp-session]', true, false); await once('휴대폰, 도구가 도는 중', pg, '[data-role=mp-session]', true, true); check('휴대폰 페이지 오류 없음', !pe.length, pe);
+  });
+  atrium('kill', 'rv-live', '--yes');
+}
+
 async function stop() {
   for (const n of NAMES) { try { if (idsOf()[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, room, subs, heads, halt, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, room, subs, heads, halt, fix, fixlive, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

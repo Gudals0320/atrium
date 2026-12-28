@@ -26,6 +26,7 @@ export const TEXTS = {
     keysEmpty: 'Give at least one key in keys.',
     keysTooMany: ({ max, n }) => `Up to ${max} keys can be sent at once: ${n}`,
     keysBad: ({ key }) => `Key not allowed: ${key}`,
+    takingBack: ({ name }) => `@${name} is taking a message back. Try again in a moment.`,
   },
   ko: {
     wsNotFound: ({ ref }) => `보드에서 프로젝트를 찾을 수 없습니다: ${ref}`,
@@ -52,5 +53,6 @@ export const TEXTS = {
     keysEmpty: 'keys에 보낼 키를 하나 이상 지정하세요.',
     keysTooMany: ({ max, n }) => `한 번에 보낼 수 있는 키는 ${max}개까지입니다: ${n}`,
     keysBad: ({ key }) => `허용되지 않은 키입니다: ${key}`,
+    takingBack: ({ name }) => `@${name} 세션이 메시지를 거두는 중입니다. 잠시 뒤 다시 입력하세요.`,
   },
 };

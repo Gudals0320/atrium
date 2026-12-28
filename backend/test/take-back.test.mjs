@@ -1,0 +1,279 @@
+// 고쳐 다시 보내기(take-back.mjs)와 되돌아가기 화면 읽기(rewind-screen.mjs). 화면 표본은 Claude Code 2.1.358에서 잰 것(글은 시험 글)
+// 불변식: 아는 화면일 때만 키를 누른다, "Restore conversation"만 고른다, 실패하면 어디까지 갔는지 말하고 화면과 쓰다 만 글을 돌려놓고 놓는다, 붙잡은 동안 다른 글·키가 끼지 않는다
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Backend } from '../src/backend.mjs';
+import { Store } from '../src/store.mjs';
+import { DeliveryQueue } from '../src/delivery.mjs';
+import { newRuntime, applyTermStatus } from '../src/state.mjs';
+import { ReadView } from '../src/read-view.mjs';
+import { TakeBack, pendingInputs, boxIs, canTake } from '../src/take-back.mjs';
+import { rewindList, rewindActions, rewindOpen, rewindVerdict, CUT, rowIs, quoteIs, vimShown } from '../src/rewind-screen.mjs';
+import { claudeDialog } from '../src/screen.mjs';
+import { WorkerTools } from '../src/worker-verbs.mjs';
+import { keyChain } from '../src/keys.mjs';
+import { sessionActivity } from '../src/sleep.mjs';
+
+const shot = (n) => fs.readFileSync(new URL(`./fixtures/screens/rewind/${n}.txt`, import.meta.url), 'utf8');
+const LONG = '첫 줄은 이것이고\n둘째 줄은 이것이다. 아주 긴 글도 목록과 동작 화면에서 어떻게 보이는지 재려고 일부러 길게 쓴 글이며 한 줄을 넘기게 하려고 말을 계속 이어 붙인다. 숫자 2만 답해 줘.\n끝 줄';
+const NOTE = 'Write 도구로 cap-note.txt 에 "a" 한 글자를 써 줘.';
+
+test('목록: 고른 줄과 (current), 여러 줄 글의 첫 줄, 바뀐 파일 줄은 글이 아니다, 좁은 터미널', () => {
+  let l = rewindList(shot('list')); assert.deepEqual(l.map((r) => [r.text, r.cut, r.on, r.current]), [['숫자 1만 답해 줘.', false, false, false], ['첫 줄은 이것이고', true, false, false], ['(current)', false, true, true]]);
+  l = rewindList(shot('list-up')); assert.ok(l[1].on && rowIs(l[1], LONG) && !rowIs(l[0], LONG) && !rowIs(l[2], '(current)'));
+  for (const n of ['list-files', 'list-files-46']) { l = rewindList(shot(n)); assert.equal(l.length, 4, n); assert.ok(l[2].on && rowIs(l[2], NOTE), n); }
+  assert.equal(rowIs({ text: '숫자 1만', cut: false }, '숫자 1만 답해 줘.'), false, '잘렸다는 표시가 없으면 온 글이 같아야 한다');
+});
+test('동작 화면: 번호는 이름으로 찾는다. 바뀐 파일이 있으면 대화만 되돌리기가 2번이다', () => {
+  let a = rewindActions(shot('act')); assert.equal(a.actions['Restore conversation'], 1); assert.ok(quoteIs(a.quote, LONG)); assert.ok(!quoteIs(a.quote, NOTE));
+  for (const n of ['act-files', 'act-files-46']) { a = rewindActions(shot(n)); assert.equal(a.actions['Restore conversation'], 2, n); assert.ok(quoteIs(a.quote, NOTE), n); assert.ok(!quoteIs(a.quote, NOTE + ' 더'), n); }
+});
+test('모르는 이름, 겹친 이름, 건너뛴 번호, 다른 머리·안내면 읽지 못한 것이다', () => {
+  const s = shot('act-files');
+  for (const [a, b] of [['Restore conversation', 'Restore chat'], ['Never mind', 'Cancel'], ['3. Restore code', '3. Restore conversation'], ['3. Restore code', '4. Restore code'], ['before you sent this message', 'before this message'], ['esc to go back', 'esc to leave']]) assert.equal(rewindActions(s.replace(a, b)), null, b);
+  const l = shot('list-up'); for (const [a, b] of [['Rewind', 'History'], ['Restore the code', 'Go back to the code'], ['esc to cancel', 'q to quit']]) assert.equal(rewindList(l.replace(a, b)), null, b);
+  for (const n of ['after-esc', 'working']) { assert.equal(rewindList(shot(n)), null); assert.equal(rewindActions(shot(n)), null); assert.equal(rewindOpen(shot(n)), false); }
+  assert.ok(rewindOpen(shot('act')) && rewindOpen(shot('list')) && rewindOpen(s.replace('Never mind', 'Cancel')));
+});
+test('vim 표시, 입력 칸의 글, Claude Code 대기열', () => {
+  assert.ok(vimShown('────\n❯ \n────\n  -- INSERT --')); assert.ok(!vimShown(shot('after-esc')));
+  assert.ok(boxIs('첫 줄 둘째 줄', '첫 줄\n둘째 줄') && !boxIs('', '글') && !boxIs('[Pasted text #1 +40 lines]', '글') && boxIs('[Pasted text #1 +40 lines]', '글', { folded: true }) && !boxIs('다른 글', '글', { folded: true }));
+  const q = (...l) => pendingInputs(l.map(([operation, content]) => JSON.stringify({ type: 'queue-operation', operation, content })));
+  assert.equal(q(['enqueue', '가'], ['dequeue']), 0); assert.equal(q(['enqueue', '가'], ['enqueue', '나'], ['dequeue']), 1); assert.equal(q(['enqueue', '<event a>'], ['enqueue', '나'], ['remove', '나']), 0); assert.equal(q(['enqueue', '가'], ['popAll']), 0); assert.equal(q(['enqueue', '<task-notification>']), 0);
+});
+
+// ---------- 가짜 Claude Code: 화면, 키, 기록 ----------
+const RULE = '─'.repeat(60), TOP = '▔'.repeat(60);
+const OLD = '잘못 보낸 지시', NEW = '고친 지시';
+function fake({ working = false, answered = true, box = '', files = false, limits = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'takeback-')), file = path.join(dir, 'conv.jsonl');
+  const b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
+  b.store = new Store(path.join(dir, 'board.db')); b.api = { broadcast() {}, handlers: {} }; b.log = (...a) => { if (process.env.TB_LOG) console.log(...a); }; b.keyChain = keyChain(); b.peers = { touch() {} }; b.touch = () => {}; b.broadcastSession = () => {}; b.requireTerminal = () => {}; b.cfg = { ...b.cfg, inputQuietMs: 30, draftPollMs: 5 }; b.features = null; b.decisions = null; b.planNotes = null;
+  const s = { sessionId: 's1', name: 'w', cwd: dir, kind: 'claude', origin: 'board', agentName: 'w', paneId: 'p1', hooked: true, workspaceKey: null, rt: newRuntime({ kind: 'claude', hooked: true }), createdAt: 1, permissionMode: 'default', settingsPath: '', hookToken: '' };
+  s.rt.transcriptPath = file; b.sessions = new Map([['s1', s]]); b.store.insertSession({ ...s, runtime: s.rt });
+  let n = 0, leaf = null; const chain = [];
+  const put = (o) => { const u = 'u' + (++n); fs.appendFileSync(file, JSON.stringify({ uuid: u, parentUuid: leaf, timestamp: new Date().toISOString(), ...o }) + '\n'); leaf = u; return u; };
+  const f = {
+    b, s, put, keys: [], sent: [], box, stash: null, page: null, sel: 0, extra: '', hook: null, list: null, actions: null,
+    prompt(text) { chain.push({ text, parent: leaf }); put({ type: 'user', message: { role: 'user', content: text } }); },
+    answer(text) { put({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }); f.answered = true; },
+    turn(on) { applyTermStatus(s.rt, on ? 'working' : 'idle'); s.rt.term.present = true; const t = Date.now(); s.rt.turn = on ? { startedAt: t, endedAt: null } : { startedAt: (s.rt.turn && s.rt.turn.startedAt) || t, endedAt: t }; f.working = on; },
+    rows() { return f.list || [...chain.map((x) => x.text), '(current)']; },
+    screen() {
+      if (f.page === 'list') return `● 답\n${TOP}\n  Rewind\n\n  Restore the code and/or conversation to the point before…\n\n${f.rows().map((t, i) => `  ${i === f.sel ? '❯ ' : '  '}${t}${t === '(current)' ? '' : '\n    No code changes'}`).join('\n\n')}\n\n  ↑/↓ to navigate · enter to continue · esc to cancel`;
+      if (f.page === 'act') { const a = f.actions || (files ? ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] : ['Restore conversation', 'Summarize from here', 'Summarize up to here', 'Never mind']); return `● 답\n${TOP}\n  Rewind\n\n  Restore to the point before you sent this message:\n\n  │ ${f.quote || f.rows()[f.sel]}\n  │ (4s ago)\n\n${a.map((x, i) => `  ${i ? '  ' : '❯ '}${i + 1}. ${x}`).join('\n')}\n\n  enter to confirm · esc to go back`; }
+      return `● 답\n\n${RULE}\n❯ ${f.box}\n${RULE}\n  Haiku${f.working ? ' · esc to interrupt' : ''}${f.extra}`;
+    },
+    async press(k) {
+      f.keys.push(k); if (f.hook) { const r = await f.hook(k, f.keys.length); if (r === false) return; }
+      if (f.page === 'list') { if (k === 'esc') f.page = null; if (k === 'up') f.sel = Math.max(0, f.sel - 1); if (k === 'enter') f.page = f.sel === f.rows().length - 1 ? null : 'act'; return; }
+      if (f.page === 'act') {
+        if (k === 'esc') { f.page = 'list'; return; }
+        const at = files ? 2 : 1; if (k !== String(at)) { f.wrong = k; f.page = null; return; }
+        const x = chain.splice(f.sel)[0]; leaf = x.parent; f.box = x.text; f.page = null; f.taken = true; return;
+      }
+      if (k === 'esc' && f.working) { f.turn(false); if (f.answered) put({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }); else { const x = chain.pop(); leaf = x.parent; f.box = x.text; } return; }
+      if (k === 'esc') { if (f.esc) { f.page = 'list'; f.sel = f.rows().length - 1; f.esc = false; } else f.esc = true; return; }
+      if (k === 'ctrl+c') { if (!f.box) f.exit = true; f.box = ''; }
+    },
+    submit(text) { if (f.page) f.wrong = '화면에 글'; f.sent.push(text); f.prompt(text); f.answered = false; f.turn(true); if (f.stash != null) { f.box = f.stash; f.stash = null; } setTimeout(() => b.queue.onUserPromptSubmit('s1', text), 5); },
+  };
+  b.adapter = { connected: true, readScreen: async () => { if (f.onRead) f.onRead(); return f.screen(); }, paneKeys: async (p, ks) => { for (const k of ks) await f.press(k); }, sendText: async (p, t) => { if (f.page && t !== '\x13') f.wrong = t; if (t === '\x13') { if (f.noStash) return; if (f.box) { f.stash = f.box; f.box = ''; } else if (f.stash != null) { f.box = f.stash; f.stash = null; } } } };
+  b.queue = new DeliveryQueue({ store: b.store, cfg: b.cfg, view: (sid, d) => b.deliveryView(sid, d), send: async (sid, t) => { if (f.refuseSend) throw Object.assign(new Error('x'), { code: 'broken' }); f.submit(t); }, drafts: b.draftIo() });
+  const view = new ReadView(b); b.takeBack = new TakeBack(b, view, { limits: { poll: 4, quiet: 200, flight: 200, stop: 200, page: 120, box: 120, send: 700, all: 4000, ...limits } });
+  f.prompt('첫 지시'); f.answer('첫 답'); f.prompt(OLD); f.answered = false; if (answered) f.answer('엉뚱한 답');
+  f.turn(true); if (!working) f.turn(false);
+  f.view = view; f.read = () => view.read({ session: 's1' });
+  f.go = async (over = {}) => { const r = await f.read(); return b.takeBack.run({ session: 's1', rec: r.rec, seq: r.edit, text: NEW, ...over }, null); };
+  f.users = async () => (await f.read()).messages.filter((m) => m.role === 'user').map((m) => m.text);
+  f.free = () => { assert.ok(!b.takeBack.holds('s1'), '놓았다'); assert.equal(s.rt.takeBack, null); assert.equal(f.page, null, '되돌아가기 화면을 닫았다'); assert.ok(!f.exit, '빈 칸에 Ctrl+C를 누르지 않았다'); assert.ok(!f.wrong, '다른 동작을 고르지 않았다'); };
+  return f;
+}
+const good = async (f, r) => { assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(f.sent, [NEW]); assert.deepEqual(await f.users(), ['첫 지시', NEW]); f.free(); };
+
+test('끝난 답 뒤: 대화만 되돌리고 새 글이 한 번 들어간다. 바뀐 파일이 있어도 대화만', async () => {
+  for (const files of [false, true]) { const f = fake({ files }); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'esc', 'up', 'enter', files ? '2' : '1', 'ctrl+c']); }
+});
+test('도는 턴: 멈춘 뒤 되돌린다. 답이 없으면 Claude Code가 돌려준 글만 지우고 되돌아가기를 열지 않는다', async () => {
+  let f = fake({ working: true }); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'esc', 'esc', 'up', 'enter', '1', 'ctrl+c']);
+  f = fake({ working: true, answered: false }); await good(f, await f.go()); assert.deepEqual(f.keys, ['esc', 'ctrl+c']);
+});
+test('사람이 터미널에서 먼저 멈춰 글이 입력 칸에 돌아와 있으면 그 글을 지우고 보낸다', async () => {
+  const f = fake({ working: true, answered: false }); await f.press('esc'); f.keys.length = 0; await good(f, await f.go()); assert.deepEqual(f.keys, ['ctrl+c']);
+});
+test('쓰다 만 글은 비켜 두었다가 새 글이 들어간 뒤 돌아온다. 실패해도 돌아온다', async () => {
+  for (const working of [false, true]) { const f = fake({ working, box: '쓰다 만 글' }); await good(f, await f.go()); assert.equal(f.box, '쓰다 만 글'); }
+  const f = fake({ box: '쓰다 만 글' }); f.list = ['다른 글', '(current)']; const r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'other_row']); assert.equal(f.box, '쓰다 만 글'); f.free();
+});
+test('실패한 자리마다 어디까지 갔는지 말하고, 되돌리는 번호는 누르지 않는다', async () => {
+  const cases = [
+    ['no_list', 'none', (f) => { f.hook = (k) => (k === 'esc' ? false : undefined); }],
+    ['other_row', 'none', (f) => { f.list = ['첫 지시', '다른 글', '(current)']; }],
+    ['other_row', 'none', (f) => { f.hook = (k) => (k === 'up' ? false : undefined); }],
+    ['other_row', 'none', (f) => { f.hook = (k) => { if (k === 'up') f.sel--; }; }],
+    ['no_actions', 'none', (f) => { f.hook = (k) => (k === 'enter' ? false : undefined); }],
+    ['no_actions', 'none', (f) => { f.actions = ['Summarize from here', 'Never mind']; }],
+    ['no_actions', 'none', (f) => { f.actions = ['Restore chat', 'Never mind']; }],
+    ['other_quote', 'none', (f) => { f.quote = '다른 글'; }],
+    ['changed', 'none', (f) => { f.hook = (k) => { if (k === 'enter') f.put({ type: 'user', message: { role: 'user', content: '그새 들어온 글' } }); }; }],
+    ['new_turn', 'none', (f) => { f.hook = (k) => { if (k === 'enter') f.turn(true); }; }],
+    ['asking', 'none', (f) => { f.hook = (k) => { if (k === 'enter') f.s.rt.pendingAsk = { kind: 'permission', tool: 'Bash' }; }; }],
+  ];
+  for (const [reason, at, set] of cases) {
+    const f = fake(); set(f); const r = await f.go();
+    assert.deepEqual([r.ok, r.at, r.reason], [false, at, reason], JSON.stringify(r)); assert.ok(!f.taken && !f.sent.length, reason); f.free();
+  }
+});
+test('멈춘 뒤 실패하면 stopped, 멈추지 않으면 바뀐 것 없음', async () => {
+  let f = fake({ working: true }); f.list = ['다른 글', '(current)']; let r = await f.go(); assert.deepEqual([r.at, r.reason], ['stopped', 'other_row']); f.free();
+  f = fake({ working: true }); f.hook = (k) => (k === 'esc' ? false : undefined); r = await f.go(); assert.deepEqual([r.at, r.reason], ['none', 'still_running']); f.free();
+  f = fake({ working: true }); f.hook = (k) => { if (k === 'esc' && f.working) { f.turn(false); f.box = '알 수 없는 글'; return false; } return undefined; }; r = await f.go(); assert.deepEqual([r.at, r.reason], ['stopped', 'box']); f.free();
+});
+test('거둔 뒤 실패하면 taken: 옛 글이 지워지지 않음, 보내기 실패, 넣지 못하고 시간이 지남(그 전달은 취소된다)', async () => {
+  let f = fake(); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); let r = await f.go(); assert.deepEqual([r.at, r.reason], ['taken', 'box']); assert.equal(f.sent.length, 0); f.free();
+  f = fake(); f.refuseSend = true; r = await f.go(); assert.deepEqual([r.at, r.reason], ['taken', 'not_sent']); f.free();
+  f = fake(); f.hook = (k) => { if (k === 'ctrl+c') f.b.adapter.connected = false; }; r = await f.go(); assert.deepEqual([r.at, r.reason], ['taken', 'not_sent']); assert.equal(f.b.store.getDelivery(r.deliveryId).status, 'cancelled'); f.b.adapter.connected = true; f.b.queue.pump(); await new Promise((z) => setTimeout(z, 30)); assert.equal(f.sent.length, 0, '나중에 저절로 들어가지 않는다'); f.free();
+});
+test('시작하지 않는 까닭: 키를 하나도 누르지 않는다', async () => {
+  const no = async (reason, set, o = {}, over = {}) => { const f = fake(o); await f.read(); set(f); const r = await f.go(over); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', reason], reason + JSON.stringify(r)); assert.deepEqual([f.keys, f.sent], [[], []], reason); assert.ok(!f.b.takeBack.holds('s1')); return f; };
+  await no('empty', () => {}, {}, { text: ' \n ' });
+  await no('asking', (f) => { f.s.rt.pendingAsk = { kind: 'question' }; });
+  await no('compacting', (f) => { f.s.rt.compact = { at: Date.now() + 1000 }; });
+  await no('busy', (f) => { f.s.answering = true; }); await no('busy', (f) => { f.b.killing.add('s1'); });
+  await no('busy', (f) => { f.b.sleeper = { going: new Map([['s1', 1]]), wakes: new Map(), bgView: () => null }; });
+  await no('unsupported', (f) => { f.s.kind = 'codex'; }, {}, { rec: 'conv', seq: 1 }); await no('unsupported', (f) => { f.s.billing = 'sdk'; }, {}, { rec: 'conv', seq: 1 });
+  await no('vim', (f) => { f.extra = '\n  -- INSERT --'; });
+  await no('screen', (f) => { f.page = 'list'; f.sel = 2; }); await no('screen', (f) => { f.extra = '\n  Enter to save · Esc to cancel'; });
+  await no('changed', () => {}, {}, { seq: 1 }); await no('changed', () => {}, {}, { rec: '다른 기록' });
+  await no('typing', (f) => { f.s.lastUserInputAt = Date.now() + 5000; });
+  await no('draft', (f) => { f.noStash = true; }, { box: '쓰다 만 글' });
+});
+test('Claude Code 대기열에 글이 있으면 도는 턴을 멈추지 않는다', async () => {
+  const f = fake({ working: true }); fs.appendFileSync(f.s.rt.transcriptPath, JSON.stringify({ type: 'queue-operation', operation: 'enqueue', content: '터미널에 친 글', timestamp: new Date().toISOString() }) + '\n');
+  const r = await f.go(); assert.deepEqual([r.at, r.reason, f.keys.length], ['none', 'queued', 0]); f.free();
+});
+test('붙잡은 동안: 다른 전달은 기다리고 새 글 뒤에 들어간다, 키와 글은 거절, 둘째 요청도 거절, 잠재우지 않는다', async () => {
+  const f = fake(), { b, s } = f; let seen = null, d = null;
+  f.hook = async (k) => { if (k !== 'enter' || seen) return; d = b.queue.enqueue('s1', '세션이 보낸 글', { origin: { kind: 'agent', session: 'x' } }); b.queue.pump(); await new Promise((r) => setTimeout(r, 20));
+    seen = { reason: d.reason, busy: (await b.takeBack.run({ session: 's1', rec: 'conv', seq: 0, text: 'x' })).reason, key: await b.sendKeysTo({ session: 's1', keys: ['esc'] }, null).then(() => null, (e) => [e.code, e.key]), held: b.takeBack.holds('s1') }; };
+  assert.equal((await f.go()).ok, true);
+  assert.deepEqual(seen, { reason: 'taking_back', busy: 'busy', key: ['busy', 'takingBack'], held: true });
+  assert.deepEqual(f.sent, [NEW]); f.turn(false); b.queue.pump(); await new Promise((r) => setTimeout(r, 60)); assert.deepEqual(f.sent, [NEW, '세션이 보낸 글']); f.free(); assert.ok(s);
+  assert.equal(sessionActivity({ kind: 'claude', state: 'ready', delivering: 1 }, { mode: 'hand' }), 'delivering');});
+test('시간이 넘거나 예외가 나도 놓고, 버려진 일은 뒤늦게 키를 누르지 않는다', async () => {
+  let f = fake({ limits: { all: 60 } }); f.hook = (k) => (k === 'enter' ? new Promise((r) => setTimeout(r, 200)) : undefined); let r = await f.go(); assert.deepEqual([r.ok, r.reason], [false, 'timeout']); const n = f.keys.length; await new Promise((z) => setTimeout(z, 300)); assert.ok(!f.taken && f.keys.slice(n).every((k) => k === 'esc')); assert.ok(!f.b.takeBack.holds('s1'));
+  f = fake(); f.hook = (k) => { if (k === 'up') throw new Error('pane'); }; r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'error']); f.free();
+  f = fake(); f.hook = (k) => { if (k === 'up') f.s.rt.term.present = false; }; r = await f.go(); assert.equal(r.reason, 'gone'); assert.deepEqual(f.keys, ['esc', 'esc', 'up'], '끝난 터미널에는 더 누르지 않는다');
+});
+test('도중에 판이 꺼졌으면 다시 뜬 판이 되돌아가기 화면만 닫는다. 다른 화면은 건드리지 않는다', async () => {
+  let f = fake(); f.page = 'act'; f.sel = 1; f.s.rt.takeBack = { at: 1 }; await f.b.takeBack.recover(); assert.deepEqual(f.keys, ['esc', 'esc']); f.free();
+  f = fake(); f.s.rt.takeBack = { at: 1 }; await f.b.takeBack.recover(); assert.deepEqual(f.keys, []); f.free();
+  f = fake(); f.page = 'list'; f.sel = 2; await f.b.takeBack.recover(); assert.deepEqual(f.keys, [], '사람이 연 화면은 닫지 않는다');
+});
+test('연필이 붙는 메시지: 마지막 글이 사람이 보낸 하나일 때만', async () => {
+  { const f = fake(); for (let i = 0; i < 6; i++) f.answer('긴 답 '.repeat(90000)); f.turn(false); const v = new ReadView(f.b); assert.ok((await v.read({ session: 's1' })).edit > 0, '판이 다시 뜬 뒤 첫 읽기부터 보인다(기록의 꼬리에 그 글이 없어도)'); }
+  const edit = async (set) => { const f = fake(); set(f); return (await f.read()).edit; };
+  assert.ok((await edit(() => {})) > 0); const u = (content, more = {}) => ({ type: 'user', message: { role: 'user', content }, ...more });
+  assert.equal(await edit((f) => { f.b.store.insertDelivery({ deliveryId: 'd1', sessionId: 's1', text: '세션 글', status: 'confirmed', createdAt: Date.now(), origin: 'agent', fromSession: 'x' }); f.put(u('세션 글')); }), null, '세션 글이 뒤에');
+  assert.equal(await edit((f) => f.put(u('[Atrium] 알림'))), null); assert.equal(await edit((f) => f.put(u('<command-name>/cost</command-name>'))), null); assert.equal(await edit((f) => f.put(u('/compact'))), null);
+  assert.equal(await edit((f) => f.put(u([{ type: 'image', source: {} }, { type: 'text', text: '그림' }]))), null, '그림');
+  assert.equal(await edit((f) => f.put({ type: 'attachment', attachment: { type: 'queued_command', prompt: '끼어든 글' } })), null);
+  assert.equal(await edit((f) => f.put({ type: 'system', subtype: 'compact_boundary' })), null);
+  assert.ok((await edit((f) => f.put(u([{ type: 'text', text: '[Request interrupted by user]' }])))) > 0, '중단 표시는 글이 아니다');
+  assert.equal(await edit((f) => { f.s.kind = 'claude'; f.s.billing = 'sdk'; }), null);
+  assert.ok(!canTake({ kind: 'codex', paneId: 'p' }) && !canTake({ kind: 'claude', paneId: null }) && canTake({ kind: 'claude', paneId: 'p' }));
+});
+
+// ---------- 검토에서 나온 자리(틀린 키, 잃는 글) ----------
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+test('되돌아가기의 두 화면 모두 창으로 읽힌다: 대기열이 거기에 글과 Enter를 넣지 않는다', () => {
+  for (const n of ['list', 'list-files-46', 'act', 'act-files', 'act-files-46']) assert.ok(claudeDialog(shot(n)), n);
+  for (const n of ['after-esc', 'working']) assert.equal(claudeDialog(shot(n)), null, n);
+});
+test('목록과 기록 맞추기: 있다, 이미 빠졌다, 모른다. 그 앞의 다른 글까지 맞아야 한다', () => {
+  const L = (...t) => [...t.map((x) => (typeof x === 'string' ? { text: x, cut: false, on: false, current: false } : x)), { text: '(current)', on: true, current: true }], v = (l, texts, end = 'other') => rewindVerdict(L(...l), { texts, end });
+  assert.equal(v(['가', '나'], ['나', '가']), 'there'); assert.equal(v(['나'], ['나'], 'start'), 'there'); assert.equal(v(['다', '가'], ['나', '가']), 'gone'); assert.equal(v(['다', '라'], ['나', '가']), null);
+  assert.equal(v(['다', '계속'], ['계속', '가']), null, '끝 줄이 같아도 앞 글이 다르면 다른 대화다(사람이 여러 글을 되돌렸다)');
+  assert.equal(v(['가', '계속', '계속'], ['계속', '계속', '가']), 'there'); assert.equal(v(['가', '계속'], ['계속', '계속', '가']), 'gone'); assert.equal(v(['다', '계속'], ['계속', '계속', '가']), null);
+  assert.equal(v(['계속', '계속'], ['계속', '계속'], 'start'), 'there'); assert.equal(v(['계속'], ['계속', '계속'], 'start'), 'gone'); assert.equal(v(['계속', '계속', '계속'], ['계속', '계속'], 'start'), null);
+  // 목록에 있는지 모르는 줄(null)은 있어도 없어도 맞는다. 그 줄 너머의 같은 글까지 센다
+  for (const mid of [[], ['/명령']]) { assert.equal(v(['가', ...mid, '나'], ['나', null, '가']), 'there'); assert.equal(v(['가', '계속', ...mid, '계속'], ['계속', null, '계속', '가']), 'there'); assert.equal(v(['가', '계속', ...mid], ['계속', null, '계속', '가']), 'gone'); }
+  // 압축 뒤에는 목록이 거기서 끝날 수 있다
+  for (const l of [['나'], ['/compact', '나'], ['가', '나'], ['가', '/compact', '나']]) assert.equal(v(l, ['나', null, CUT, null, '가']), 'there', l.join()); assert.equal(v(['가', '/compact'], ['나', null, CUT, null, '가']), 'gone'); assert.equal(v(['다', '라', '마', '나'], ['나', CUT, '가']), null);
+  assert.equal(v(['계속'], ['계속'], 'open'), null, '더 앞을 모른다');
+  const cut = (t) => ({ text: t, cut: true, on: false, current: false }), A = '같은 앞부분이 길게 이어지는 글 하나', B = '같은 앞부분이 길게 이어지는 글 둘';
+  assert.equal(v(['가', cut('같은 앞부분이 길게 이어')], [B, A, '가']), 'gone', '잘려 보이는 두 글도 수로 가른다'); assert.equal(v(['가', cut('같은 앞부분이 길게 이어'), cut('같은 앞부분이 길게 이어')], [B, A, '가']), 'there');
+});
+test('기록에는 끝 글로 보이지만 이미 빠진 글: 같은 글인 앞 대화를 지우지 않고 화면만 닫고 보낸다', async () => {
+  const f = fake(); f.prompt(OLD); f.answered = false; f.turn(true); await f.press('esc'); await f.press('ctrl+c'); f.keys.length = 0; // 같은 글을 또 보내고, 답이 없을 때 멈추고, 돌아온 글을 지웠다
+  const r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.keys.includes('1') && !f.keys.includes('2') && !f.taken, f.keys.join()); assert.deepEqual(await f.users(), ['첫 지시', OLD, NEW]); f.free();
+  const g = fake(); g.hook = (k) => (k === 'ctrl+c' ? false : undefined); assert.equal((await g.go()).at, 'taken'); g.hook = null; g.box = ''; g.taken = false; g.keys.length = 0; // 거두고 못 보낸 뒤 연필을 다시 눌렀다
+  assert.equal((await g.go()).ok, true); assert.ok(!g.taken); assert.deepEqual(await g.users(), ['첫 지시', NEW]); g.free();
+});
+test('같은 글이 이어져도 끝 글만 거둔다', async () => {
+  const f = fake(); f.answer('답'); f.turn(false); f.prompt(OLD); f.answer('또 답'); await f.go(); assert.ok(f.taken); assert.deepEqual(await f.users(), ['첫 지시', OLD, NEW]); f.free();
+});
+test('동작 화면이 열린 채 세션을 닫거나 도구를 다시 연다: 화면을 닫기 전에는 /exit를 넣지 않는다', async () => {
+  let f = fake({ files: true }), done; f.hook = (k) => { if (k === 'enter' && !done) { f.b.killing.add('s1'); done = nap(20).then(() => f.b.takeBack.settle(f.s)).then((ok) => { assert.equal(ok, true); assert.equal(f.page, null); }); } };
+  const r = await f.go(); assert.deepEqual([r.ok, r.reason], [false, 'gone']); await done; f.free();
+  f = fake(); f.page = 'act'; f.sel = 1; assert.equal(await f.b.takeBack.settle(f.s), true, '사람이 연 화면도 닫고 끝낸다'); assert.equal(f.page, null); assert.ok(!f.wrong);
+  f = fake(); f.page = 'act'; f.sel = 1; f.hook = () => false; assert.equal(await f.b.takeBack.settle(f.s), false, '닫히지 않으면 키를 넣지 않는다');
+  f = fake(); const w = new WorkerTools({ b: f.b }); let opened = 0; w.reopen = async () => { opened++; return true; };
+  f.hook = async (k) => { if (k === 'up') { assert.equal(await w.reopenSoon(f.s, 'tools'), 'turn_end'); w.onSession(f.s, { state: 'ready' }); } }; assert.equal((await f.go()).ok, true); assert.equal(opened, 0); w.onSession(f.s, { state: 'ready' }); assert.equal(opened, 1);
+});
+test('판이 다시 뜬 뒤 화면을 닫을 때까지 대기열이 기다린다. 화면을 못 읽어도 자리를 잃지 않는다', async () => {
+  let f = fake({ limits: { again: 20 } }); f.page = 'act'; f.sel = 1; f.s.rt.takeBack = { at: 1, draft: { kind: 'claude', how: 'stash', text: '쓰다 만 글', rows: 1 } }; f.stash = '쓰다 만 글';
+  const d = f.b.queue.enqueue('s1', '기다리던 글', { origin: { kind: 'agent', session: 'x' } }); f.b.queue.pump(); await nap(30); assert.deepEqual([d.reason, f.sent.length], ['taking_back', 0]);
+  await f.b.takeBack.recover(); assert.equal(f.box, '쓰다 만 글', '치워 둔 글도 돌아온다'); await nap(150); assert.deepEqual(f.sent, ['기다리던 글']); f.free();
+  f = fake({ limits: { again: 20 } }); const read = f.b.adapter.readScreen; f.hook = (k) => { if (k === 'enter') f.b.adapter.readScreen = async () => { throw new Error('연결 끊김'); }; };
+  const r = await f.go(); assert.equal(r.ok, false); assert.equal(f.page, 'act'); assert.ok(f.b.takeBack.holds('s1'), '닫지 못한 동안 붙잡는다'); f.hook = null; f.b.adapter.readScreen = read; await nap(200); f.free();
+  f = fake({ limits: { again: 5 } }); f.page = 'act'; f.sel = 1; f.s.rt.takeBack = { at: 1 }; f.hook = () => false; await f.b.takeBack.recover(); await nap(2200); assert.ok(!f.b.takeBack.holds('s1'), '끝내 닫히지 않으면 놓는다(대기열은 창 검사로 기다린다)'); assert.ok(!f.wrong);
+});
+test('보내지 못했다고 말한 글은 나중에 혼자 들어가지 않는다: 시간이 넘거나 세션이 사라져도 취소한다', async () => {
+  for (const [why, set, limits] of [['timeout', () => {}, { all: 500, send: 5000 }], ['gone', (f) => setTimeout(() => { f.s.rt.term.present = false; }, 60), {}]]) {
+    const f = fake({ limits }); f.hook = (k) => { if (k === 'ctrl+c') { f.b.adapter.connected = false; set(f); } }; const r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'taken', why]); assert.equal(f.b.store.getDelivery(r.deliveryId).status, 'cancelled');
+    f.b.adapter.connected = true; f.s.rt.term.present = true; f.b.queue.pump(); await nap(40); assert.equal(f.sent.length, 0, why);
+  }
+});
+test('되돌리는 키 뒤에 결과를 못 보면 unsure다. 접힌 글과 섞여 돌아와도 알아본다', async () => {
+  let f = fake(); f.hook = (k) => { if (k === '1') { f.page = null; f.box = '전혀 다른 글'; return false; } return undefined; }; let r = await f.go(); assert.deepEqual([r.at, r.reason], ['unsure', 'not_seen']); f.free();
+  f = fake({ limits: { all: 700, box: 5000 } }); f.hook = (k) => { if (k === '1') { f.page = null; return false; } return undefined; }; r = await f.go(); assert.deepEqual([r.at, r.reason], ['unsure', 'timeout']); f.free();
+  assert.ok(boxIs('[Pasted text #1 +20 lines] 이것을 고쳐 줘', '긴 글\n'.repeat(20) + '이것을 고쳐 줘', { folded: true })); assert.ok(!boxIs('[Pasted text #1 +20 lines] 다른 말', '긴 글\n'.repeat(20) + '이것을 고쳐 줘', { folded: true }));
+});
+test('쓰다 만 글: 치워 둘 수 없으면 시작하지 않고 지우지 않는다. 돌려놓지 못하면 말하고 판 기록에 남긴다', async () => {
+  let f = fake({ box: '쓰다 만 글' }); f.s.userStash = true; let r = await f.go(); assert.deepEqual([r.at, r.reason, f.box, f.keys.length], ['none', 'draft', '쓰다 만 글', 0]);
+  f = fake({ box: '쓰다 만 글', working: true }); f.hook = (k) => { if (k === 'esc' && f.working) { f.turn(false); f.box = '알 수 없는 글'; return false; } return undefined; }; r = await f.go();
+  assert.deepEqual([r.at, r.reason, r.draft, f.stash], ['stopped', 'box', 'stashed', '쓰다 만 글']); f.free();
+  f = fake({ box: '쓰다 만 글', limits: { all: 40 } }); const put = f.b.adapter.sendText; f.b.adapter.sendText = async (p, t) => { if (t === '\x13' && f.box) await nap(120); return put(p, t); }; r = await f.go(); assert.equal(r.reason, 'timeout'); assert.equal(f.box, '쓰다 만 글', '비키는 중에 시간이 넘어도 돌아온다'); f.free();
+});
+test('느린 터미널: 화면이 바뀌는 것을 본 뒤에만 Esc를 다시 눌러 되돌아가기를 도로 열지 않는다', async () => {
+  const f = fake({ limits: { page: 400 } }), press = f.press; f.quote = '다른 글'; let slow = false; f.press = async (k) => { if (f.page === 'act') slow = true; if (k === 'esc' && slow) { f.keys.push(k); setTimeout(() => { if (f.page === 'act') f.page = 'list'; else if (f.page === 'list') f.page = null; else if (f.esc) f.page = 'list'; else f.esc = true; }, 60); return; } await press(k); };
+  const r = await f.go(); assert.equal(r.reason, 'other_quote'); await nap(150); f.free();
+});
+
+test('같은 글 사이에 목록에 없는 줄(백그라운드 끝남, 명령 출력)이 끼어도 앞 대화를 지우지 않는다', async () => {
+  for (const line of ['<task-notification>끝났다</task-notification>', '<local-command-stdout>x</local-command-stdout>']) {
+    const f = fake(); f.put({ type: 'user', message: { role: 'user', content: line } }); f.answer('알림의 답'); f.turn(false); f.prompt(OLD); f.answered = false; f.turn(true); await f.press('esc'); await f.press('ctrl+c'); f.keys.length = 0;
+    const r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken && !f.keys.includes('1'), f.keys.join()); assert.ok((await f.users()).includes(OLD)); f.free();
+  }
+});
+test('거두다 만 옛 글이 입력 칸에 남았으면 다시 누를 때 지운다. 치워 둔 사람의 글을 덮지 않는다', async () => {
+  const f = fake({ box: '쓰다 만 글' }); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); let r = await f.go(); assert.deepEqual([r.at, r.reason, r.draft, f.stash, f.box], ['taken', 'box', 'stashed', '쓰다 만 글', OLD]); assert.ok(f.b.draftIo && f.s.boardStash, '대기열의 비키기도 그 위에 치워 두지 않는다');
+  f.hook = null; f.taken = false; r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken); assert.equal(f.box, '쓰다 만 글', '새 글이 들어가며 돌아온다'); assert.ok(!f.s.boardStash, '돌아왔으면 다음에는 다시 치워 둘 수 있다'); assert.deepEqual(await f.users(), ['첫 지시', NEW]);
+});
+test('동작 화면이 열린 채 터미널 연결이 끊겼다 붙으면 화면을 닫고 치워 둔 글을 돌려놓는다', async () => {
+  const f = fake({ box: '쓰다 만 글', limits: { again: 10 } }); f.hook = (k) => { if (k === 'enter') { f.b.adapter.connected = false; f.s.rt.term.present = false; f.s.rt.exit = { kind: 'terminal_stopped', at: Date.now() }; } }; // onTermDisconnected가 남기는 모습
+  const r = await f.go(); assert.equal(r.reason, 'gone'); assert.equal(f.page, 'act'); assert.ok(f.b.takeBack.holds('s1')); await nap(60); assert.ok(f.b.takeBack.holds('s1'), '끊긴 동안에는 자리를 지우지 않는다');
+  f.hook = null; f.b.adapter.connected = true; await f.b.takeBack.recover(); assert.ok(f.b.takeBack.holds('s1'), '다시 맞추기 전에는 끝난 것으로 치지 않는다'); f.s.rt.term.present = true; f.s.rt.exit = null; await f.b.takeBack.recover(); assert.equal(f.box, '쓰다 만 글'); f.free();
+});
+test('화면을 끝내 못 읽어 놓을 때 치워 둔 글을 판 기록에 남긴다', async () => {
+  const f = fake({ limits: { again: 5 } }); f.s.rt.takeBack = { at: 1, draft: { kind: 'claude', how: 'stash', text: '쓰다 만 글', rows: 1 } }; f.b.adapter.readScreen = async () => { throw new Error('못 읽음'); }; const seen = []; const add = f.b.store.addEvent.bind(f.b.store); f.b.store.addEvent = (s, t, x) => { seen.push([t, x]); return add(s, t, x); };
+  await f.b.takeBack.recover(); for (let i = 0; i < 100 && f.b.takeBack.holds('s1'); i++) await nap(20); assert.ok(!f.b.takeBack.holds('s1')); assert.ok(seen.some(([t, x]) => t === 'delivery_draft' && x.text === '쓰다 만 글'));
+});
+test('사람이 터미널에서 여러 글을 되돌린 뒤: 끝 글이 같아도 남은 앞 대화를 지우지 않는다', async () => {
+  const f = fake(); f.prompt('다른 지시'); f.answer('답'); f.prompt(OLD); f.answer('또 답'); f.turn(false); // 기록: 첫 지시, OLD, 다른 지시, OLD. 터미널에서는 다른 지시 앞으로 되돌렸다
+  f.list = ['첫 지시', OLD, '(current)']; const r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'other_row']); assert.ok(!f.taken && !f.sent.length); f.free();
+});

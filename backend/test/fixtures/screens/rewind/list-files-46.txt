@@ -1,0 +1,40 @@
+
+✻ Cogitated for 1s · done 오전 12:22
+
+❯ Write 도구로 cap-note.txt 에 "a" 한 글자를
+  써 줘.
+
+  Read 1 file · 1 failed
+
+● Write(cap-note.txt)
+  ⎿  Wrote 1 line to cap-note.txt
+      1 a
+
+  Read 1 file
+
+● cap-note.txt
+  파일을 새로 만들고 "a" 한 글자를 썼습니다.
+  파일이 없던 상태였고, 다시 읽어서 내용이 a인
+  것을 확인했습니다.
+
+✻ Cooked for 3s · done 오전 12:22
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation to
+  the point before…
+
+    숫자 1만 답해 줘.
+    No code changes
+
+    첫 줄은 이것이고…
+    No code changes
+
+  ❯ Write 도구로 cap-note.txt 에 "a" 한…
+    cap-note.txt +1
+
+    (current)
+
+
+
+  enter to continue · esc to cancel
