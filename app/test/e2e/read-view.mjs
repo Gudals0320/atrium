@@ -121,6 +121,7 @@ const FAKE = ({ patch, phone }) => {
     const id = p && (p.session || p.sessionId);
     if (m === 'session.read' && window.__patch[id]) return window.__read(p);
     if (['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
+    if (m === 'session.stopTurn' && window.__patch[id]) return window.__stopAnswer || { sent: true };
     if (phone && window.__scheds && /^schedule\./.test(m)) { // 지어낸 예약
       const S = window.__scheds, v = S.find((x) => x.id === p.id);
       if (m === 'schedule.list') return { schedules: S.filter((x) => x.status === 'active' || x.status === 'failed') };
@@ -335,6 +336,54 @@ async function heads() {
   });
 }
 
+// 멈추기 단추와 비용 표시. 키는 판 흉내가 받는다(실제로 멈추는 것은 해 본 기록으로)
+const HALT = (sel) => {
+  const q = document.querySelector(sel), g = (s) => q.querySelector(s), box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom) }; };
+  const st = g('[data-role=read-stop]'), btn = g('[data-action=read-stop]'), log = g('[data-role=read-log]'), now = g('.rv-now.tail'), c = g('[data-role=read-cost]'), at = btn && btn.getBoundingClientRect();
+  const nowKids = now ? [...now.children].map((e) => e.getBoundingClientRect().right) : [];
+  return { on: !!st, k: st && st.dataset.k, text: btn && btn.textContent, why: g('[data-role=read-stop-why]') ? g('[data-role=read-stop-why]').textContent : null, btn: box(btn), log: box(log), foot: box(g('[data-role=read-foot]')), now: box(now), nowRight: nowKids.length ? Math.round(Math.max(...nowKids)) : null, over: box(g('[data-action=mp-over-show]')),
+    top: at ? btn.contains(document.elementFromPoint((at.left + at.right) / 2, (at.top + at.bottom) / 2)) : null, scroll: log && Math.round(log.scrollTop), wide: document.documentElement.scrollWidth - innerWidth, cost: c ? { text: c.innerText.replace(/\s+/g, ' '), title: c.title, billed: c.dataset.billed } : null, calls: window.__calls.filter((m) => m === 'session.stopTurn').length };
+};
+async function halt() {
+  const ids = idsOf(), rd = reader(ids), pic = (f) => path.join(OUT, 'halt-' + f + '.png'); call('settings.set', { key: 'cardFace', value: 'read' }); call('settings.set', { key: 'language', value: 'ko' });
+  const inside = (x) => x.on && x.top && x.btn.l >= x.log.l && x.btn.r <= x.log.r && x.btn.t >= x.log.t && x.btn.b <= x.foot.t; // 대화 칸 안, 상태 칸 위, 가려지지 않음
+  const clear = (x) => !x.now || x.now.b <= x.btn.t || x.now.t >= x.btn.b || x.nowRight <= x.btn.l; // 지금 하는 일 줄과 겹치지 않는다
+  const run = async (where, see, set, press, shot) => {
+    const turn = () => ({ startedAt: Date.now() - 65000, endedAt: null }); let x;
+    await set('rv-work', { state: 'working', turn: turn() }); x = await see(); check(where + ': 일하는 동안 멈추기가 보이고 지금 하는 일을 가리지 않는다', inside(x) && x.k === 'ready' && x.text === '멈추기' && clear(x) && x.wide <= 0, x); await shot('work');
+    const n0 = x.calls; await press(); await sleep(250); x = await see(); check(where + ': 누르면 한 번 보내고 멈추는 중', x.k === 'busy' && x.text === '멈추는 중' && x.calls === n0 + 1, x); await shot('busy');
+    await press(); await sleep(250); check(where + ': 멈추는 중에는 다시 보내지 않는다', (await see()).calls === n0 + 1);
+    await sleep(5200); x = await see(); check(where + ': 5초 뒤에도 그대로면 말하고 다시 누를 수 있다', x.k === 'slow' && /아직 멈추지 않았습니다/.test(x.why) && x.text === '멈추기' && inside(x) && clear(x) && x.wide <= 0, x); await shot('slow');
+    await press(); await sleep(250); check(where + ': 다시 누르면 다시 보낸다', (await see()).calls === n0 + 2);
+    await set('rv-work', { state: 'ready', turn: { startedAt: Date.now() - 65000, endedAt: Date.now() } }); check(where + ': 멈추면 사라진다', !(await see()).on);
+    await set('rv-work', { state: 'working', turn: turn() }); x = await see(); check(where + ': 새 턴에서는 처음으로 돌아온다', x.k === 'ready' && !x.why, x);
+    await set.answer({ sent: false, reason: 'screen' }); await press(); await sleep(300); x = await see(); check(where + ': 보내지 못했으면 까닭을 보인다', x.k === 'no' && /다른 창이 열려 있어/.test(x.why) && inside(x) && x.wide <= 0, x); await shot('no'); await set.answer(null);
+    await set('rv-work', { state: 'working', turn: turn() }); await set.scroll(0); x = await see(); check(where + ': 위로 올려 보는 동안에도 같은 자리에 보인다', inside(x) && x.scroll === 0, x); await shot('scrolled');
+    await set('rv-work', { state: 'waiting', ask: { kind: 'permission', tool: 'Bash', question: 'Do you want to proceed?', summary: 'x', since: Date.now(), choices: [{ n: 1, label: 'Yes' }] } }); check(where + ': 질문이 떠 있으면 없다', !(await see()).on);
+    for (const kind of ['codex', 'agy', 'omo', 'pi', 'dsh']) { await set('rv-work', { state: 'working', turn: turn(), ask: null, kind }); check(where + ': ' + kind, (await see()).on === (kind !== 'dsh')); }
+    await set('rv-work', { state: 'working', kind: 'claude', turn: turn() });
+  };
+  const { app, page, errs } = await openWin();
+  try {
+    await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch: patchBy(ids) }); await sleep(800); await fly(page, 'rv-work');
+    const set = async (n, x) => { await page.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }; set.answer = (a) => page.evaluate((v) => { window.__stopAnswer = v; }, a); set.scroll = async (y) => { await page.evaluate(([s, v]) => { document.querySelector(s + ' [data-role=read-log]').scrollTop = v; }, [N('rv-work'), y]); await sleep(300); };
+    await run('PC', () => page.evaluate(HALT, N('rv-work')), set, () => page.click(N('rv-work') + ' [data-action=read-stop]', { force: true }), (f) => page.locator(N('rv-work')).screenshot({ path: pic('pc-' + f) }));
+    await fly(page, 'rv-done'); let x = await page.evaluate(HALT, N('rv-done')); check('PC 비용: 구독 세션은 API 환산이고 청구가 아니라고 말한다', x.cost.text === 'API 환산 $1.25' && /청구되는 금액이 아닙니다/.test(x.cost.title) && x.cost.billed === '0', x.cost); check('쉬는 세션에는 멈추기가 없다', !x.on); await page.locator(N('rv-done')).screenshot({ path: pic('pc-cost') });
+    await set('rv-done', { billing: 'api' }); x = await page.evaluate(HALT, N('rv-done')); check('PC 비용: 쓴 만큼 내는 세션은 금액만', x.cost.text === '$1.25' && x.cost.billed === '1' && /청구되는 비용/.test(x.cost.title), x.cost);
+    await fly(page, 'rv-sdk'); await set('rv-sdk', { state: 'working', turn: { startedAt: Date.now() - 5000, endedAt: null } }); x = await page.evaluate(HALT, N('rv-sdk')); check('SDK 카드는 제 멈추기만 있다', !x.on);
+    check('페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); }
+  await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
+    const S = '[data-role=mp-session]', set = async (n, x) => { await pg.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }; set.answer = (a) => pg.evaluate((v) => { window.__stopAnswer = v; }, a); set.scroll = async (y) => { await pg.evaluate((v) => { document.querySelector('[data-role=read-log]').scrollTop = v; }, y); await sleep(300); };
+    for (const w of [390, 320]) {
+      await pg.setViewportSize({ width: w, height: 780 }); await go('rv-work'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900);
+      await run('휴대폰 ' + w, () => pg.evaluate(HALT, S), set, () => pg.tap('[data-action=read-stop]', { force: true }), (f) => pg.screenshot({ path: pic('phone-' + w + '-' + f) }));
+      await go('rv-done'); await sleep(600); await pg.tap('[data-action=read-bar]'); await sleep(300); const x = await pg.evaluate(HALT, S); check('휴대폰 ' + w + ' 비용: 펼친 칸', x.cost && x.cost.text === 'API 환산 $1.25' && x.wide <= 0, x.cost); await pg.screenshot({ path: pic('phone-' + w + '-cost') });
+    }
+    check('휴대폰 페이지 오류 없음', !pe.length, pe);
+  });
+}
+
 // 휴대폰 흉내(등록까지 마친 페이지)를 열고 fn에 준다
 async function withPhone(ids, rd, fn) {
   const { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs'); const pw = await import('playwright');
@@ -509,7 +558,7 @@ async function stop() {
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, room, subs, heads, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, room, subs, heads, halt, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

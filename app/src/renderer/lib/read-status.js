@@ -73,7 +73,7 @@ export function lineFacts(line, s = {}) {
 }
 const ctxLevel = (p) => (p >= 70 ? 'high' : p >= 50 ? 'warn' : 'ok'); // 맥락은 일찍 알린다
 export const costText = (n, approx) => `${approx ? '~' : ''}$${n.toFixed(n < 1 ? 3 : 2)}`;
-// 아래 칸이 그릴 값: { model, effort, meters: [{ k, pct, level, text }], cost, extra }. 사람의 상태 줄에 적힌 값이 먼저, 없으면 판이 아는 값. 모르는 칸은 뺀다
+// 아래 칸이 그릴 값: { model, effort, meters: [{ k, pct, level, text }], cost, billed(쓴 만큼 내는 세션인가. 아니면 cost는 API 요금으로 환산한 값이다), extra }. 사람의 상태 줄에 적힌 값이 먼저, 없으면 판이 아는 값. 모르는 칸은 뺀다
 export function statusOf(s, info, line, usage, now = Date.now()) {
   const i = info || {}, kind = s.kind || 'claude', f = lineFacts(line, s), meters = [];
   const c = i.ctx && i.ctx.used ? i.ctx : null, pct = f.ctx && f.ctx.pct != null ? f.ctx.pct : c ? c.pct : null;
@@ -87,7 +87,7 @@ export function statusOf(s, info, line, usage, now = Date.now()) {
   }
   const own = f.model && /^(.*?)\s*\(([^)]+)\)$/.exec(f.model), m = modelText(s.model);
   return { model: own ? own[1] : f.model || m || null, effort: own ? own[2].toLowerCase() : s.effort && !m.toLowerCase().endsWith(`-${s.effort}`) ? s.effort : null,
-    meters, cost: f.cost != null ? costText(f.cost, f.approx) : i.cost != null ? costText(i.cost) : null, extra: f.extra };
+    meters, cost: f.cost != null ? costText(f.cost, f.approx) : i.cost != null ? costText(i.cost) : null, billed: s.billing === 'sdk' || s.billing === 'api', extra: f.extra };
 }
 
 // 보낸 글이 받는 쪽에 들어갔는가 → 문구 열쇠 | null(모른다)

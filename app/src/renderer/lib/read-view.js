@@ -11,6 +11,18 @@ export const faceOf = (settings) => (settings && settings.cardFace === 'read' ? 
 export const isReading = (s, settings, once = null) => faceOf(settings) === 'read' && canRead(s) && s.state !== 'sleeping' && !(once && once.has(s.sessionId));
 // 어디에 그리나: 답이 필요하면 맨 아래 노란 줄('foot'), 일하는 중·오류·끝난 세션·백그라운드 일은 대화 끝('tail'), 그냥 끝났거나 쉬면 그리지 않는다(null)
 export const rowPlace = (x) => (x.k === 'ask' ? 'foot' : x.k === 'work' || x.k === 'err' || x.k === 'end' || x.bg ? 'tail' : null);
+// 멈추기 단추(session.stopTurn). 일하는 동안만 보인다. 종류는 판의 STOP_KINDS(backend/src/stop-turn.mjs)와 같다: 일하는 동안 Esc 한 번이 턴을 멈추는 것. SDK 세션은 제 단추가 있다
+export const STOP_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi'];
+export const STOP_SLOW_MS = 5000; // 이만큼 지나도 그대로면 말한다
+export const canStop = (s) => canRead(s) && s.state === 'working' && STOP_KINDS.includes(s.kind || 'claude');
+const turnKey = (s) => (s.turn && s.turn.startedAt) || 0;
+export const stopPress = (s, now = Date.now()) => ({ at: now, turn: turnKey(s), no: null });
+// 누른 것과 세션 → 단추 모양 { k: ready | busy | slow | no, why }. 누른 뒤 새 턴이 시작됐으면 누르지 않은 것과 같다
+export function stopView(press, s, now = Date.now()) {
+  if (!press || press.turn !== turnKey(s)) return { k: 'ready' };
+  if (press.no) return { k: 'no', why: press.no };
+  return { k: now - press.at < STOP_SLOW_MS ? 'busy' : 'slow' };
+}
 export const isAsking = (s) => !!s && (s.state === 'waiting' || s.state === 'trust_wait');
 
 // 휴대폰은 기기마다 하나(기본 터미널)

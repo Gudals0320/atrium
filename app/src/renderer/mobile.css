@@ -498,7 +498,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-ms-infoacts svg, .mt-ms-mk svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; } .mt-ms-infoacts .on svg { color: var(--attn); }
 .mt-mp-title b > .nm { font-size: inherit; color: inherit; min-width: 0; } .mt-mp-title b > .mt-ms-mk { flex: none; display: inline-flex; color: var(--attn); overflow: visible; } .mt-ms-mk svg { width: 13px; height: 13px; }
 /* 읽기 화면: 할 일 단추는 노란 줄·상태 칸(.rv-foot) 바로 위에 */
-.rv-foot > .mt-ms-overbtn { bottom: calc(100% + 8px); font-size: 0.8125rem; font-weight: 700; }
+.rv-float > .mt-ms-overbtn { position: static; flex: none; max-width: 50%; font-size: 0.8125rem; font-weight: 700; }
 /* 예약: 이름 옆 작은 시계(늦음·실패는 색), 목록은 이름 패널 안 */
 .mt-mp-title b > .mt-ms-mk.sched { color: var(--dim); } .mt-mp-title b > .mt-ms-mk.sched[data-tone="late"] { color: var(--warn); } .mt-mp-title b > .mt-ms-mk.sched[data-tone="fail"] { color: var(--bad); }
 .mt-mp-title .mt-ms-mk > .mt-imark { color: inherit; }

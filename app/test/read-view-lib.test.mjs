@@ -5,7 +5,7 @@ import { buildItems } from '../src/renderer/lib/sdk-face.js';
 import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS, canStop, stopView, stopPress, STOP_SLOW_MS } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import { parseMarkdown, boldHead, plainText } from '../src/renderer/lib/markdown.js';
 import ko from '../src/renderer/locales/ko.js';
@@ -136,7 +136,7 @@ test('아래 상태 칸: 상태 줄 글에서 값을 고르고, 없으면 아는
   assert.deepEqual([c.model, c.effort, c.cost], ['gpt-6-luna', 'low', null]);
   assert.deepEqual(c.meters, [{ k: 'ctx', pct: 60, level: 'warn', text: '60k/100k' }, { k: '5h', pct: 12, level: 'ok', text: null }, { k: '1W', pct: 88, level: 'high', text: null }]);
   assert.deepEqual(statusOf(S({ kind: 'omo' }), { ctx: { used: 1200, size: null, pct: null }, cost: 0.0342 }, null, null).meters.map((x) => [x.k, x.pct]), [['ctx', null]]);
-  assert.equal(statusOf(S({ kind: 'omo' }), { cost: 0.0342 }, null, null).cost, '$0.034'); assert.deepEqual(statusOf(S({ kind: 'omo' }), null, null, null).meters, []);
+  assert.equal(statusOf(S({ kind: 'omo' }), { cost: 0.0342 }, null, null).cost, '$0.034'); assert.deepEqual([undefined, null, 'api', 'sdk'].map((billing) => statusOf(S({ billing }), { cost: 1 }, null, null).billed), [false, false, true, true]); // 구독 세션의 금액은 API 요금으로 환산한 값이다 assert.deepEqual(statusOf(S({ kind: 'omo' }), null, null, null).meters, []);
   // 사람의 상태 줄이 먼저이고, 모르는 칸은 글 그대로 남는다
   const l = statusOf(S({ model: 'claude-haiku-5-5' }), { ctx: { used: 1, size: 2, pct: 50 }, cost: 9 }, 'Haiku 5.5 (medium) | Context 46.4k/1M \x1b[32m12%\x1b[0m | Usage 5h 3% 1W \x1b[32m28%\x1b[0m | Cost ~$0.013 | 내 메모', null);
   assert.deepEqual([l.model, l.effort, l.cost, l.extra], ['Haiku 5.5', 'medium', '~$0.013', ['내 메모']]);
@@ -184,4 +184,17 @@ test('제목 대신 쓴 굵은 줄: 문단 전체나 첫 줄이 통째로 굵고
   // 쓰는 중: 한 번 제목이 되면 뒤에 글이 더 와도 그대로다
   const full = '앞 글\n\n**확인한 것**\n\n글이 이어진다\n\n**남은 것:** 표\n\n**다음 일**\n- 하나'; let was = 0;
   for (let i = 1; i <= full.length; i++) { const n = heads(full.slice(0, i)).length; assert.ok(n >= was, full.slice(0, i)); was = n; } assert.equal(was, 2);
+});
+
+test('멈추기 단추: 일하는 동안만, Esc 한 번이 턴을 멈추는 종류만', () => {
+  const w = { state: 'working', kind: 'claude', turn: { startedAt: 5 } };
+  assert.ok(canStop(w)); assert.ok(canStop({ ...w, kind: 'codex' })); assert.ok(!canStop({ ...w, kind: 'dsh' })); assert.ok(!canStop({ ...w, billing: 'sdk' }));
+  for (const state of ['ready', 'waiting', 'trust_wait', 'sleeping', 'starting', 'exited', 'error']) assert.ok(!canStop({ ...w, state }), state);
+});
+test('멈추기 단추: 누르면 멈추는 중, 오래 그대로면 말하고, 보내지 못한 까닭을 보이고, 새 턴이면 처음으로', () => {
+  const s = { turn: { startedAt: 5 } }, p = stopPress(s, 1000);
+  assert.deepEqual(stopView(null, s, 1000), { k: 'ready' });
+  assert.deepEqual(stopView(p, s, 1000 + STOP_SLOW_MS - 1), { k: 'busy' }); assert.deepEqual(stopView(p, s, 1000 + STOP_SLOW_MS), { k: 'slow' });
+  assert.deepEqual(stopView({ ...p, no: 'asking' }, s, 1001), { k: 'no', why: 'asking' });
+  assert.deepEqual(stopView(p, { turn: { startedAt: 9 } }, 1001), { k: 'ready' });
 });

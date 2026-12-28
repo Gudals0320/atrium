@@ -15,9 +15,10 @@ import { PathBases, PathText, PathLink, PathHref, FileRef } from './PathText.jsx
 import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, stopView, stopPress, STOP_SLOW_MS } from './lib/read-view.js';
 import './read.css';
 
+const STOP_WHY = ['asking', 'screen', 'unsupported']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
 const PATHS = {
   read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
@@ -160,6 +161,7 @@ function StatusBar({ s, v, phone = false }) {
   const parent = dir.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2, -1)[0];
   const perm = p ? <span className="perm" data-role="read-perm" data-perm={p.id} title={`${t('settings.permissionMode')}: ${p.raw}\n${t(`read.permHint.${p.id}`)}`}><Ic k={PATHS[p.id] ? p.id : 'ask'} /><b>{t(`read.perm.${p.id}`)}</b><small>{p.raw}</small></span> : null;
   const branch = g && g.branch ? <span className="git" data-role="read-git" title={g.branch}><Ic k="branch" /><b>{g.branch}</b>{g.worktree ? <i className="wt">{t('read.worktree')}</i> : null}<i className={g.changed ? 'chg' : 'cln'}>{g.changed ? t('read.changed', { n: g.changed }) : t('read.clean')}</i></span> : null;
+  const cost = x.cost ? <span className="cost" data-role="read-cost" data-billed={x.billed ? '1' : '0'} title={t(x.billed ? 'read.cost' : 'read.costEquivHint')}>{x.billed ? x.cost : <><i className="eq">{t('read.costEquiv')}</i> {x.cost}</>}</span> : null;
   // 휴대폰: 늘 한 줄(권한 방식, 맥락, 모르면 폴더). 줄을 누르면 나머지가 그 위로 펼쳐진다
   if (phone) {
     const ctx = x.meters.find((m) => m.k === 'ctx' && m.pct != null), rest = x.meters.filter((m) => m !== ctx);
@@ -168,7 +170,7 @@ function StatusBar({ s, v, phone = false }) {
         {open ? <div className="more" data-role="read-bar-more">
           {dir ? <div className="g"><span className="dir" data-role="read-dir"><Ic k="folder" /><span className="nm">{parent && !/^[A-Za-z]:$/.test(parent) ? <em>{parent} / </em> : null}{baseName(dir)}</span></span></div> : null}
           {branch ? <div className="g">{branch}</div> : null}
-          {rest.length || x.cost || x.extra.length ? <div className="g">{rest.map((m) => <Meter key={m.k} m={m} />)}{x.cost ? <span className="cost">{x.cost}</span> : null}{x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}</div> : null}
+          {rest.length || x.cost || x.extra.length ? <div className="g">{rest.map((m) => <Meter key={m.k} m={m} />)}{cost}{x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}</div> : null}
         </div> : null}
         <button type="button" className="line" data-action="read-bar" aria-expanded={open} aria-label={[p ? t(`read.perm.${p.id}`) : null, ctx ? `${t('read.context')} ${Math.round(ctx.pct)}%` : baseName(dir), t(open ? 'read.barLess' : 'read.barMore')].filter(Boolean).join(', ')} onClick={() => setOpen((o) => !o)}>
           {perm}{ctx ? <Meter m={ctx} /> : dir ? <span className="dir"><Ic k="folder" /><span className="nm">{baseName(dir)}</span></span> : null}
@@ -187,7 +189,7 @@ function StatusBar({ s, v, phone = false }) {
       <div className="g">
         {x.model ? <span className="mdl"><b>{x.model}</b>{x.effort ? <small>{x.effort}</small> : null}</span> : null}
         {x.meters.map((m) => <Meter key={m.k} m={m} />)}
-        {x.cost ? <span className="cost" title={t('read.cost')}>{x.cost}</span> : null}
+        {cost}
         {x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}
       </div>
     </div></div>
@@ -279,6 +281,30 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
   );
 }
 
+// 멈추기: 대화 칸 오른쪽 아래에 떠 있어 위로 올려 보는 동안에도 보인다. 누르면 "멈추는 중", 그대로면 까닭을 옆에 적는다(lib/read-view.js stopView)
+function StopButton({ s }) {
+  const t = useT();
+  const [press, setPress] = useState(null);
+  const [, tick] = useState(0);
+  const on = canStop(s), x = stopView(press, s);
+  useEffect(() => { if (x.k !== 'busy') return undefined; const h = setTimeout(() => tick((n) => n + 1), STOP_SLOW_MS + 50); return () => clearTimeout(h); }, [x.k, press]);
+  useEffect(() => { if (!on) setPress(null); }, [on]);
+  if (!on) return null;
+  const go = (e) => {
+    stop(e); if (x.k === 'busy') return;
+    const p = stopPress(s), no = (why) => setPress((c) => (c && c.at === p.at ? { ...c, no: why } : c));
+    setPress(p);
+    api.call('session.stopTurn', { session: s.sessionId }).then((r) => { if (r && !r.sent && STOP_WHY.includes(r.reason)) no(r.reason); }).catch(() => no('failed'));
+  };
+  const note = x.k === 'slow' ? 'slow' : x.k === 'no' ? x.why : null;
+  return (
+    <span className="rv-stop nodrag" data-role="read-stop" data-k={x.k} onMouseDown={stop}>
+      {note ? <span className="why" role="status" data-role="read-stop-why">{t(`read.stop.${note}`)}</span> : null}
+      <button type="button" data-action="read-stop" aria-disabled={x.k === 'busy'} title={t('read.stop.hint')} onMouseDown={stop} onDoubleClick={stop} onClick={go}><i aria-hidden="true" />{t(x.k === 'busy' ? 'read.stop.busy' : 'read.stop.do')}</button>
+    </span>
+  );
+}
+
 // 도는 서브에이전트(읽기 전용): 상태 칸 위에 붙박이. 머리줄을 누르면 모두 보인다(기억하지 않는다). 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
 function SubStrip({ v }) {
   const t = useT();
@@ -322,10 +348,10 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
-    <div className={`rv ${className}${float ? ' floats' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
+    <div className={`rv ${className}${float ? ' floats' : ''}${canStop(s) ? ' stops' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
       <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
       <div className="rv-foot" data-role="read-foot">
-        {float}
+        <div className="rv-float"><StopButton s={s} />{float}</div>
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
         <SubStrip v={read.v.subs} />
         <StatusBar s={s} v={read.v} phone={className === 'phone'} />
