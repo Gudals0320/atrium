@@ -51,3 +51,13 @@ test('I3·I4: 놓은 메모·칸반의 소속 — 가운데가 든 영역, 없�
   assert.equal(wsAt({ x: 1500, y: 100, w: 360, h: 240 }, regs, 120), null, 'b까지 140: margin 밖');
   assert.equal(wsAt({ x: 1560, y: 100, w: 360, h: 240 }, regs, 120), 'b', 'b까지 80');
 });
+
+test('표: 구분 줄의 줄표는 하나여도 된다(|:-:|). 글 다음의 줄표 한 줄은 표가 아니다', () => {
+  const t = parseMarkdown('앞 글\n| 파일 | Windows PC | Linux PC |\n|---|:-:|:-:|\n| a.db | O | **X** |\n\n뒤 글');
+  assert.deepEqual(t.map((x) => x.t), ['p', 'table', 'p']);
+  assert.deepEqual(t[1].align, [null, 'center', 'center']);
+  assert.equal(t[1].rows.length, 1);
+  assert.equal(parseMarkdown('| a | b |\n|-|-:|\n| 1 | 2 |')[0].t, 'table');
+  assert.notEqual(parseMarkdown('a | b\n-')[0].t, 'table');
+  assert.notEqual(parseMarkdown('a | b | c\n|-|-|\n1 | 2 | 3')[0].t, 'table');
+});

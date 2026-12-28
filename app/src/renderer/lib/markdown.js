@@ -9,8 +9,10 @@ const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
 const BULLET = /^(\s*)([-*+])\s+(.*)$/;
 const ORDERED = /^(\s*)(\d{1,9})[.)]\s+(.*)$/;
-const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 
+// 표의 둘째 줄인가: 줄표는 하나여도 된다(|:-:|-|). 줄표가 하나씩뿐이면 칸 수가 머리줄과 같아야 한다(글 다음의 '-' 한 줄을 표로 읽지 않게)
+const isTable = (head, sep) => head.includes('|') && sep !== undefined && TABLE_SEP.test(sep) && (/--/.test(sep) || (sep.includes('|') && splitRow(head).length === splitRow(sep).length));
 const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
 
 export function parseMarkdown(src) {
@@ -68,7 +70,7 @@ export function parseMarkdown(src) {
       out.push({ t: ordered ? 'ol' : 'ul', start: ordered ? Number(first[2]) : 1, items });
       continue;
     }
-    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+    if (isTable(line, lines[i + 1])) {
       const head = splitRow(line);
       const align = splitRow(lines[i + 1]).map((c) => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : null));
       i += 2;
@@ -80,7 +82,7 @@ export function parseMarkdown(src) {
     // 문단: 빈 줄이나 다른 블록이 나올 때까지
     const para = [line.trim()];
     i++;
-    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i]) && !(lines[i].includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]))) para.push(lines[i++].trim());
+    while (i < lines.length && lines[i].trim() && !isBlockStart(lines[i]) && !isTable(lines[i], lines[i + 1])) para.push(lines[i++].trim());
     out.push({ t: 'p', c: inline(para.join('\n')) });
   }
   return out;
