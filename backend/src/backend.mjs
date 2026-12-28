@@ -96,6 +96,7 @@ import { registerInnerReader } from './inner-work.mjs'; // P298: Hermes 바쁨 �
 import { registerProgressReader, registerKindProgress, ProgressWatcher } from './inner-progress.mjs'; // P300: 안 진행 읽개와 감시
 import { claudeSubagentProgress } from './claude-subagents.mjs'; // P322: Claude Code 서브에이전트 칩
 import { codexSubagentProgress } from './codex-subagents.mjs'; // P326: Codex 서브에이전트 칩
+import { omoSubagentProgress } from './omo-subagents.mjs';
 import { dshHomeOf, dshSessionOf, findDshSession, readDshLastAnswer, refreshDshModel, waitDshAnswer } from './dsh.mjs'; // P270: dsh(DeepSeek Harness, dsh-tui) // P115: Claude Code 밖 하네스(env·PATH의 atrium·안내문·이어 가기)
 import { attachWorktrees } from './worktrees.mjs'; // P27: 워크트리 영역
 import { WorktreeSessions } from './worktree-session.mjs'; // P321: 빠른 워크트리 세션, 병합 맡기기
@@ -417,6 +418,12 @@ export class Backend {
       return id ? codexSubagentProgress({ threadId: id, home: this.cfg.codexConvoHome || codexHomeOf(), turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, cache: this.subCache }) : null;
     });
     registerKindProgress('codex', 'codex-subagents');
+    // OmO의 하위 작업(대화 기록 폴더 옆 projects/. 읽기 전용)
+    registerProgressReader('omo-subagents', ({ session: s, now }) => {
+      const id = s && (s.harnessPlan || {}).harnessSessionId;
+      return id ? omoSubagentProgress({ id, home: path.dirname(this.cfg.omoSessionsDir || path.join(os.homedir(), '.omo', 'agent', 'sessions')), cwd: s.cwd, turnStartedAt: (s.rt.turn && s.rt.turn.startedAt) || s.createdAt || 0, aliveFrom: aliveFrom(s), now, cache: this.subCache }) : null;
+    });
+    registerKindProgress('omo', 'omo-subagents');
     // P8: 하위 세션 명령. 플러그인에 일 맡기기 스킬과 atrium 명령을 더하고, 이미 띄운 세션의 설정 파일에 env와 승인 규칙을 더한다
     this.branch = attachBranch(this);
     this.childAsks = new ChildAsks(this); // P384: 하위 질문은 부모가 받는다(요약 askRoute, atrium answer)

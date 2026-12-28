@@ -13,15 +13,15 @@ export const PROGRESS_READERS = new Map();
 export function registerProgressReader(name, fn) { PROGRESS_READERS.set(String(name), fn); return () => PROGRESS_READERS.delete(String(name)); }
 // busy 칸의 읽개 가운데 꽂힌 것이 있는가
 // P322: 오케스트레이션이 아닌 보통 세션도 종류별 진행 읽개를 꽂는다(claude: 서브에이전트 'claude-subagents', 다음 조각 Codex도 같은 자리).
-// 오케스트레이션 세션은 busy 칸의 읽개를 그대로 쓴다
+// 오케스트레이션 세션은 busy 칸의 읽개를 그대로 쓴다. OmO는 busy 칸이 바쁨 신호(proctree·cpu)뿐이라 종류의 읽개를 더한다
 export const KIND_PROGRESS = new Map();
 export function registerKindProgress(kind, reader) { KIND_PROGRESS.set(String(kind), String(reader)); return () => KIND_PROGRESS.delete(String(kind)); }
 // 세션 → 읽을 읽개 칸([{ reader }])
 export function progressReadersOf(s) {
   if (!s) return [];
-  if (s.orch) return s.orch.on ? s.orch.busy || [] : [];
-  const r = KIND_PROGRESS.get(s.kind || 'claude');
-  return r ? [{ reader: r }] : [];
+  const r = KIND_PROGRESS.get(s.kind || 'claude'), kind = r ? [{ reader: r }] : [];
+  if (s.orch) return s.orch.on ? [...(s.orch.busy || []), ...(s.kind === 'omo' ? kind : [])] : s.kind === 'omo' ? kind : [];
+  return kind;
 }
 export const progressReadable = (busy = []) => (busy || []).some((x) => x && typeof x === 'object' && x.reader && PROGRESS_READERS.has(String(x.reader)));
 // busy 칸의 읽개들 → 첫 진행 | null(읽개가 없거나 모두 실패·없음). 실패는 조용히

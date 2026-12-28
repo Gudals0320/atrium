@@ -6,34 +6,37 @@
 import fs from 'node:fs';
 import { branchOf, TURN_SLACK_MS } from './claude-subagents.mjs';
 import { codexMessagesOf } from './convo-read.mjs';
+import { piMessagesOf } from './read-kinds.mjs';
 import { readLineMessages, readOther } from './read-view.mjs';
 import { clip } from './text.mjs';
 
 export const TAIL_BYTES = 64 * 1024;
+export const WIDE_BYTES = 4 * 1024 * 1024; // 끝 조각에 걸음이 없고 앞서 안 것도 없을 때 한 번(OmO는 한 줄이 수 MB다)
 export const ITEMS_MAX = 40; // 싣는 갈래 수(도는 것은 모두)
 const TEXT_MAX = 120, PATH_MAX = 300;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// 요점 하나만: 파일 경로, 명령(REPL은 설명), 찾는 글, 주소
+// 요점 하나만: 파일 경로, 명령(REPL과 OmO eval은 코드 대신 설명), 찾는 글, 주소
 function gist(tool, i) {
   const x = isObj(i) ? i : {};
   const file = x.file_path || x.notebook_path;
   if (file) return { file_path: clip(file, PATH_MAX) };
-  if (tool === 'REPL' && x.description) return { command: clip(x.description, TEXT_MAX) };
+  if ((tool === 'REPL' || tool === 'eval') && x.description) return { command: clip(x.description, TEXT_MAX) };
   for (const k of ['command', 'pattern', 'query', 'url', 'description', 'path', 'skill']) if (typeof x[k] === 'string' && x[k]) return { [k]: clip(x[k], TEXT_MAX) };
   return {};
 }
+const LINES = { codex: codexMessagesOf, omo: piMessagesOf };
 // 줄 하나 → 걸음 { k: 'tool', tool, input } | { k: 'write' } | { k: 'think' } | null(걸음이 아닌 줄)
 function stepOf(o, src) {
   if (!isObj(o)) return null;
-  const msgs = src === 'codex' ? codexMessagesOf(o, 0) : readLineMessages(o.isSidechain ? { ...o, isSidechain: false } : o, 0); // 서브에이전트의 줄은 모두 곁가지 표시가 있다
+  const of = LINES[src], msgs = of ? of(o, 0) : readLineMessages(o.isSidechain ? { ...o, isSidechain: false } : o, 0); // 서브에이전트의 줄은 모두 곁가지 표시가 있다
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
-    if (m.role === 'tool_use') { const x = src === 'codex' ? readOther(m) : m; return { k: 'tool', tool: x.tool, input: gist(x.tool, x.input) }; }
+    if (m.role === 'tool_use') { const x = of ? readOther(m) : m; return { k: 'tool', tool: x.tool, input: gist(m.tool === 'eval' ? m.tool : x.tool, x.input) }; }
     if (m.role === 'assistant') return { k: 'write' };
     if (m.role === 'thinking' || m.role === 'user') return { k: 'think' };
   }
-  if (src !== 'codex' && o.type === 'assistant' && isObj(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isObj(c) && /thinking$/.test(c.type || ''))) return { k: 'think' };
+  if (src !== 'codex' && (o.type === 'assistant' || (o.type === 'message' && isObj(o.message) && o.message.role === 'assistant')) && isObj(o.message) && Array.isArray(o.message.content) && o.message.content.some((c) => isObj(c) && /thinking$/.test(c.type || ''))) return { k: 'think' };
   return null;
 }
 // 기록의 끝 조각 → 마지막 걸음 | null. fromOrdinal 앞은 부모에게서 물려받은 기록(Codex)이라 보지 않는다
@@ -59,9 +62,9 @@ export function nowOf(c, fsx = fs) {
   let fd = null;
   try {
     fd = fsx.openSync(c.file, 'r');
-    const len = Math.min(TAIL_BYTES, size), b = Buffer.alloc(len), n = fsx.readSync(fd, b, 0, len, size - len);
+    const read = (max) => { const len = Math.min(max, size), b = Buffer.alloc(len), n = fsx.readSync(fd, b, 0, len, size - len); return lastStep(b.subarray(0, n).toString('utf8'), c.src, c.fromOrdinal || 0); };
+    c.now = read(TAIL_BYTES) || c.now || (size > TAIL_BYTES && !c.wide ? ((c.wide = true), read(WIDE_BYTES)) : null);
     c.nowAt = size;
-    c.now = lastStep(b.subarray(0, n).toString('utf8'), c.src, c.fromOrdinal || 0) || c.now || null;
   } catch { /* 다음에 다시 */ } finally { if (fd != null) try { fsx.closeSync(fd); } catch {} }
   return c.now || null;
 }
