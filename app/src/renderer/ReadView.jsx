@@ -200,7 +200,7 @@ function StatusBar({ s, v, phone = false }) {
 function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', room = false }) {
   const t = useT();
   const { v, follow, older } = read;
-  const box = useRef(null), body = useRef(null), gap = useRef(null);
+  const box = useRef(null), body = useRef(null), gap = useRef(null), size = useRef('');
   const [draw, setDraw] = useState(DRAW);
   const seen = useRef(null); // 이미 그린 항목. 첫 받기·위로 더 받기로 온 것은 들어오는 움직임이 없다
   const anchor = useRef(null); // 위로 더 받는 동안 붙잡아 둘 항목 { el, top, last }
@@ -224,20 +224,21 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
   }, [items, draw, tailKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 칸 크기가 바뀌어도(카드 크기, 휴대폰 키보드) 끝을 보고 있었으면 끝에 머문다
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    let size = ''; // 카드 크기가 그대로면(도구 줄을 펼쳐 스크롤 막대가 생겼을 때) 끝으로 옮기지 않는다: 누른 줄이 달아난다
-    const ro = new ResizeObserver(() => { fit(); const now = `${el.offsetWidth}x${el.offsetHeight}`; if (now !== size && follow.current) bottom(); size = now; }); ro.observe(el);
+    // 카드 크기가 그대로면(도구 줄을 펼쳐 스크롤 막대가 생겼을 때) 끝으로 옮기지 않는다: 누른 줄이 달아난다
+    const ro = new ResizeObserver(() => { fit(); const now = `${el.offsetWidth}x${el.offsetHeight}`; if (now !== size.current && follow.current) bottom(); size.current = now; }); ro.observe(el);
     const grow = new ResizeObserver(fit); if (body.current) grow.observe(body.current); // 도구 줄을 펼치고 접을 때(스크롤 자리는 그대로)
     return () => { ro.disconnect(); grow.disconnect(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const onScroll = () => { const el = box.current; if (!el) return; hold(); follow.current = atEnd(el.scrollHeight - el.scrollTop - el.clientHeight, gap.current ? gap.current.offsetHeight : 0); if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
+  // 크기가 막 바뀌었으면(위의 ResizeObserver가 아직 안 봤다) 끝과의 거리가 달라졌을 뿐 사람이 올린 것이 아니다
+  const onScroll = () => { const el = box.current; if (!el) return; hold(); if (size.current && size.current !== `${el.offsetWidth}x${el.offsetHeight}`) return; follow.current = atEnd(el.scrollHeight - el.scrollTop - el.clientHeight, gap.current ? gap.current.offsetHeight : 0); if (follow.current && draw > DRAW && all.length <= DRAW) setDraw(DRAW); };
   // 붙잡은 항목이 지금 있는 자리(받는 동안 사람이 스크롤하면 그 자리로 바뀐다)
   function hold() { const a = anchor.current, el = box.current; if (a && a.el && a.el.isConnected && el) a.top = a.el.getBoundingClientRect().top / scaleOf(el); }
   const more = (e) => {
     stop(e);
     const fetch = all.length <= n + DRAW_MORE && v.more;
-    anchor.current = { el: e.currentTarget.nextElementSibling, top: 0, last: !fetch }; hold();
+    const a = anchor.current = { el: e.currentTarget.nextElementSibling, top: 0, last: !fetch }; hold();
     follow.current = false; setDraw(n + DRAW_MORE);
-    if (fetch) older().finally(() => { requestAnimationFrame(() => { anchor.current = null; }); });
+    if (fetch) older().finally(() => { a.last = true; setTimeout(() => { if (anchor.current === a) anchor.current = null; }, 500); }); // 받은 것을 그린 뒤에 놓는다(다음 프레임이 그리기보다 먼저 올 수 있다)
   };
   const hidden = all.length > list.length || v.more;
   const why = v.loaded && !all.length ? (v.why && v.why !== 'no_record' ? 'read.unreadable' : 'read.empty') : null;
