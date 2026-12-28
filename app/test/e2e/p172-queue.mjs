@@ -1,8 +1,8 @@
 // P172 창 시험: 전달 대기열. (1) 일하는 세션에 글 셋 이상 → 한 상자로 묶임, 위·아래 단추와 Alt+↑·↓로 순서 바꾸기, 수정·취소, 바꾼 순서대로 들어감
-// (2) 바로 보내기: 일하는 Claude Code에 지금 입력 칸으로 넣어 대기 메시지(스티어링)가 된다 (3) 휴대폰 폭(390×844) 세션 화면의 묶음.
-// 판: 따로 띄운 개발용 판(atrium-dev-p172, 47941, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9421, 휴대폰 흉내 프록시 47992. 한 번에 한 창만(메모리).
+// (2) 바로 보내기: 일하는 Claude Code에 지금 입력 칸으로 넣어 대기 메시지(스티어링)가 된다. 휴대폰 대기 글 줄은 photo-phone.mjs·held-overflow.mjs가 본다.
+// 판: 따로 띄운 개발용 판(atrium-dev-p172, 47941, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9421. 한 번에 한 창만(메모리).
 //   시험 폴더 C:\Workspace\mtask-p172-a(그 폴더의 .claude/settings.local.json이 ping만 허용해 오래 도는 턴을 만든다)에 haiku 세션 p172-w를 띄운다.
-// 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p172-queue.mjs <setup|queue|steer|phone|stop>
+// 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p172-queue.mjs <setup|queue|steer|stop>
 // 결과는 워크트리의 experiments/p172/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,16 +15,13 @@ const OUT = path.join(REPO, 'experiments', 'p172');
 const CONVOS = path.join(REPO, 'experiments', 'p172', 'convos');
 const DIR = 'C:\\Workspace\\mtask-p172-a';
 const NAME = 'p172-w';
-const PORT = '47941', SIM = 47992;
+const PORT = '47941';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
-const L = await import('./p59-lib.mjs');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: 'atrium-dev-p172', ATRIUM_HERDR_SESSION: 'atrium-dev-p172', ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p172-none-',
-  ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
-  ATRIUM_WEB_HOSTS: `${L.NAME}:${SIM},localhost:${SIM}`,
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(CONVOS, { recursive: true });
@@ -176,14 +173,14 @@ async function steer() {
     check('S2는 "바로 보냄"으로 확인, S1은 턴 뒤 차례대로', fin && fin.a.status === 'confirmed' && /^now/.test(fin.a.reason || '') && fin.b.status === 'confirmed', fin && { s2: [fin.a.status, fin.a.reason], s1: [fin.b.status, fin.b.reason] });
     const evr = call('session.events', { session: NAME, since: Date.now() - 600000, limit: 500 }); const ev = Array.isArray(evr) ? evr : evr.events || [];
     check('판 기록에 delivery_now', Array.isArray(ev) ? ev.some((e) => e.kind === 'delivery_now') : null, Array.isArray(ev) ? ev.filter((e) => e.kind === 'delivery_now').slice(-1) : ev);
-    // 쉬는 세션: 대기 글이 없으니 시험 대신 단추 상태만(흉내로 codex 일하는 중 = 꺼짐)
+    // 쉬는 세션: 대기 글이 없으니 시험 대신 단추 상태만(흉내로 opencode 일하는 중 = 꺼짐)
     await until(() => stateOf() === 'ready', 120000, 2000);
-    await page.evaluate(() => { const st = window.__mt.getState(); const s = [...st.sessions.values()].find((x) => x.name === 'p172-w'); window.__mt.api.emit('session.updated', { ...s, kind: 'codex', hooked: false, state: 'working' }); });
+    await page.evaluate(() => { const st = window.__mt.getState(); const s = [...st.sessions.values()].find((x) => x.name === 'p172-w'); window.__mt.api.emit('session.updated', { ...s, kind: 'opencode', hooked: false, state: 'working' }); });
     await startWorkFake(page);
     await shotTo(page, 's3-kind-busy', await groupClip(page));
   } finally { await closeApp(app); }
 }
-// 흉내: codex가 일하는 중이면 바로 보내기가 꺼지고 까닭이 풍선 도움말에. 실제 세션은 ready라 대기 글은 창 안 흉내 전달로 만든다
+// 흉내: opencode가 일하는 중이면(Codex·OmO는 스티어링을 받는다) 바로 보내기가 꺼지고 까닭이 풍선 도움말에. 실제 세션은 ready라 대기 글은 창 안 흉내 전달로 만든다
 async function startWorkFake(pg) {
   const r = await pg.evaluate(() => {
     const st = window.__mt.getState(); const s = [...st.sessions.values()].find((x) => x.name === 'p172-w');
@@ -194,60 +191,7 @@ async function startWorkFake(pg) {
   await openQueue(pg); // 앞의 대기 글이 다 들어가 목록이 접혔다
   await sleep(700);
   const tip = await pg.$eval(`[data-delivery="dfake1"] .mt-dq-nowwrap`, (e) => ({ title: e.title, key: e.dataset.steer, disabled: e.querySelector('button').disabled })).catch((e) => ({ err: e.message }));
-  check('일하는 중 입력을 못 받는 종류(codex 흉내): 바로 보내기 꺼짐, 까닭은 풍선 도움말', r && tip.key === 'kindBusy' && tip.disabled && /input|입력/.test(tip.title), tip);
-}
-
-async function phone() {
-  const pw = await import('playwright');
-  const toUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
-  const { startTsSim } = await import(toUrl(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')));
-  const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L.NAME, login: L.LOGIN, keepOrigin: true }); sim.cfg.ip = L.LAPTOP_A;
-  await sim.ready;
-  const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
-  const chromeExe = (() => { try { return fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)); } catch { return null; } })();
-  const browser = await pw.chromium.launch({ headless: true, ...(chromeExe ? { executablePath: chromeExe } : {}) });
-  try {
-    for (const locale of ['ko-KR', 'en-US']) {
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale, reducedMotion: 'reduce', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
-      const pg = await ctx.newPage();
-      pg.on('pageerror', (e) => log(`[phone pageerror] ${e.message}`));
-      await pg.goto(`http://localhost:${SIM}/`);
-      await pg.waitForSelector('[data-role=pair]', { timeout: 30000 });
-      await pg.fill('[data-field=pair-code]', call('device.code').code);
-      await pg.click('[data-action=pair-submit]');
-      await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
-      await sleep(1200);
-      const id = sess().sessionId;
-      await pg.evaluate((i) => window.__mtPhone.open(i), id);
-      await pg.waitForSelector('[data-role="phone-session"]', { timeout: 10000 });
-      if (locale === 'ko-KR') {
-        await until(() => stateOf() === 'ready', 180000, 2000);
-        call('session.send', { target: [NAME], text: PING(40) });
-        await until(() => stateOf() === 'working', 60000);
-        for (const x of ['P1-172', 'P2-172', 'P3-172']) call('session.send', { target: [NAME], text: `Reply with exactly: ${x}` });
-      }
-      await pg.waitForSelector('[data-role="phone-queue"] [data-role="delivery-group"]', { timeout: 15000 }).catch(() => {});
-      await sleep(2000);
-      const info = await pg.evaluate(() => {
-        const q = document.querySelector('[data-role="phone-queue"]'); if (!q) return null;
-        const r = q.getBoundingClientRect();
-        const rows = [...q.querySelectorAll('.mt-dq-item')].map((e) => ({ text: e.querySelector('.mt-dq-text').textContent, btns: [...e.querySelectorAll('button')].map((b) => ({ a: b.dataset.action, h: Math.round(b.getBoundingClientRect().height), r: Math.round(b.getBoundingClientRect().right) })) }));
-        return { box: { l: r.left, r: r.right, t: r.top, b: r.bottom }, rows, scrollX: document.documentElement.scrollWidth > window.innerWidth };
-      });
-      check(`[휴대폰 ${locale}] 세션 화면 입력 줄 위에 대기 묶음(글 셋, 본문 채움), 단추 34px, 가로 넘침 없음`, info && info.rows.length === 3 && info.rows.every((r) => /P\d-172/.test(r.text)) && info.rows.every((r) => r.btns.every((b) => b.h >= 34 && b.r <= 390)) && !info.scrollX, info);
-      await pg.screenshot({ path: path.join(OUT, `phone-${locale}.png`) });
-      if (locale === 'ko-KR') {
-        // 휴대폰에서 순서 바꾸기(맨 아래 P3 위로)
-        const p3 = await pg.$$eval('[data-role="phone-queue"] .mt-dq-item', (els) => els.find((e) => /P3-172/.test(e.textContent)).dataset.delivery);
-        await pg.tap(`[data-delivery="${p3}"] [data-action="delivery-up"]`);
-        await sleep(1000);
-        check('[휴대폰] 위 단추로 P3가 P2 앞으로', order().join() === 'P1-172,P3-172,P2-172', order());
-        await pg.screenshot({ path: path.join(OUT, 'phone-ko-reordered.png') });
-      }
-      await ctx.close();
-    }
-    await until(() => !active().length, 240000, 3000);
-  } finally { await browser.close(); sim.close && sim.close(); }
+  check('일하는 중 입력을 못 받는 종류(opencode 흉내): 바로 보내기 꺼짐, 까닭은 풍선 도움말', r && tip.key === 'kindBusy' && tip.disabled && /input|입력/.test(tip.title), tip);
 }
 
 async function stopBoard() {
@@ -261,7 +205,6 @@ try {
   if (WHAT === 'setup') await setupBoard();
   else if (WHAT === 'queue') await queue();
   else if (WHAT === 'steer') await steer();
-  else if (WHAT === 'phone') await phone();
   else if (WHAT === 'stop') await stopBoard();
 } catch (e) {
   check('시험이 끝까지 돌았다', false, e.stack || e.message);
