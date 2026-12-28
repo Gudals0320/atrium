@@ -1,6 +1,5 @@
-// 읽기 화면의 세션 정보(순수 함수): 대화 맨 위의 머리말, 아래의 상태 줄. 그리는 것은 ReadView.jsx
-// - 상태 줄은 그 세션의 상태 줄 명령이 터미널에 낸 글 그대로다(판이 session.read의 line으로 준다). 없으면(Codex·OmO·dsh, 상태 줄 명령이 없는 PC)
-//   아는 값으로 같은 차례의 줄을 만든다: 모델 (노력) | 맥락 쓴 양/크기 % | 사용량 5h % 1W %. 모르는 칸은 뺀다
+// 읽기 화면의 세션 정보(순수 함수): 대화 맨 위의 머리말, 아래의 상태 칸. 그리는 것은 ReadView.jsx
+// - 아래 상태 칸은 그 세션의 상태 줄 명령이 터미널에 낸 글(판이 session.read의 line으로 준다)에서 값을 골라 새로 그린다. 없는 값은 판이 아는 값으로 채우고, 그래도 모르면 뺀다
 import { shownWindows, livePct, levelOf } from './usage.js';
 import { tok } from './sdk-face.js';
 
@@ -54,20 +53,41 @@ export function ansiLines(text, maxLines = 3) {
   return lines;
 }
 
-// ---------- 아는 값으로 만든 상태 줄 ----------
-const ctxLevel = (p) => (p >= 70 ? 'high' : p >= 50 ? 'warn' : 'ok'); // 맥락은 일찍 알린다
-// → [[{ text, level? }]](칸마다 조각들). 사용량은 구독 세션만(SDK는 월 크레딧이라 뺀다)
-export function statusCells(s, info, usage, t, now = Date.now()) {
-  const cells = [], i = info || {}, kind = s.kind || 'claude';
-  if (s.model) cells.push([{ text: modelLine(s) }]);
-  if (i.ctx && i.ctx.used) {
-    const pct = i.ctx.size ? Math.round((i.ctx.used / i.ctx.size) * 100) : null;
-    cells.push([{ text: `${t('read.context')} ` }, { text: tok(i.ctx.used) + (i.ctx.size ? `/${tok(i.ctx.size)} ${pct}%` : ''), level: pct == null ? null : ctxLevel(pct) }]);
+// ---------- 아래 상태 칸 ----------
+const CTX = /(?:context|ctx)/i, COST = /(~?)\s*\$\s?(\d+(?:\.\d+)?)/, WIN = /\b(5h|1w|7d|week)\b\D{0,3}(\d+(?:\.\d+)?)\s*%/gi;
+const words = (x) => String(x || '').toLowerCase().split(/[^\p{L}]+/u).filter((w) => w.length > 1);
+// 사람의 상태 줄 글 → { model, ctx: { text, pct }, h5, w1, cost, approx, extra: [글] }. 아는 칸은 값으로 고르고 나머지 칸은 글 그대로 extra에 둔다
+export function lineFacts(line, s = {}) {
+  const f = { model: null, ctx: null, h5: null, w1: null, cost: null, approx: false, extra: [] };
+  const cells = ansiLines(line).flatMap((l) => l.map((x) => x.text).join('').split(/\s*[|│·•]\s*/)).map((x) => x.trim()).filter(Boolean);
+  const mine = new Set([...words(s.model), ...words(modelText(s.model)), ...words(s.effort), 'claude', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']); // 상태 줄은 모델 옆에 노력을 적곤 한다
+  for (const c of cells) {
+    const wins = [...c.matchAll(WIN)], cost = COST.exec(c), w = words(c);
+    if (wins.length) for (const m of wins) f[/5h/i.test(m[1]) ? 'h5' : 'w1'] = Number(m[2]);
+    else if (CTX.test(c)) { const p = /(\d+(?:\.\d+)?)\s*%/.exec(c), n = /[\d.]+[kKmM]?\s*\/\s*[\d.]+[kKmM]?/.exec(c); f.ctx = { text: n ? n[0].replace(/\s+/g, '') : null, pct: p ? Number(p[1]) : null }; }
+    else if (cost) { f.cost = Number(cost[2]); f.approx = !!cost[1]; }
+    else if (!f.model && s.model && w.length && w.every((x) => mine.has(x))) f.model = c;
+    else if (f.extra.length < 4) f.extra.push(c.slice(0, 60));
   }
-  const e = s.billing !== 'sdk' && usage && usage.providers ? usage.providers[kind] : null;
-  const w = e ? shownWindows(kind, e).filter((x) => x.kind === '5h' || x.kind === 'week').map((x) => [x.kind === '5h' ? '5h' : '1W', livePct(x, now)]).filter((x) => x[1] != null) : [];
-  if (w.length) cells.push([{ text: `${t('read.usage')} ` }, ...w.flatMap(([k, p], n) => [{ text: `${n ? ' ' : ''}${k} ` }, { text: `${Math.round(p)}%`, level: levelOf(p) }])]);
-  return cells;
+  return f;
+}
+const ctxLevel = (p) => (p >= 70 ? 'high' : p >= 50 ? 'warn' : 'ok'); // 맥락은 일찍 알린다
+export const costText = (n, approx) => `${approx ? '~' : ''}$${n.toFixed(n < 1 ? 3 : 2)}`;
+// 아래 칸이 그릴 값: { model, effort, meters: [{ k, pct, level, text }], cost, extra }. 사람의 상태 줄에 적힌 값이 먼저, 없으면 판이 아는 값. 모르는 칸은 뺀다
+export function statusOf(s, info, line, usage, now = Date.now()) {
+  const i = info || {}, kind = s.kind || 'claude', f = lineFacts(line, s), meters = [];
+  const c = i.ctx && i.ctx.used ? i.ctx : null, pct = f.ctx && f.ctx.pct != null ? f.ctx.pct : c ? c.pct : null;
+  const text = (f.ctx && f.ctx.text) || (c ? tok(c.used) + (c.size ? `/${tok(c.size)}` : '') : null);
+  if (pct != null || text) meters.push({ k: 'ctx', pct, level: pct == null ? null : ctxLevel(pct), text });
+  // 사용량은 구독 세션만(SDK는 월 크레딧이라 뺀다)
+  const e = s.billing !== 'sdk' && usage && usage.providers ? usage.providers[kind] : null, live = e ? shownWindows(kind, e) : [];
+  for (const [k, own, id] of [['5h', f.h5, '5h'], ['1W', f.w1, 'week']]) {
+    const w = live.find((x) => x.kind === id), p = own != null ? own : w ? livePct(w, now) : null;
+    if (p != null) meters.push({ k, pct: p, level: levelOf(p), text: null });
+  }
+  const own = f.model && /^(.*?)\s*\(([^)]+)\)$/.exec(f.model), m = modelText(s.model);
+  return { model: own ? own[1] : f.model || m || null, effort: own ? own[2].toLowerCase() : s.effort && !m.toLowerCase().endsWith(`-${s.effort}`) ? s.effort : null,
+    meters, cost: f.cost != null ? costText(f.cost, f.approx) : i.cost != null ? costText(i.cost) : null, extra: f.extra };
 }
 
 // 보낸 글이 받는 쪽에 들어갔는가 → 문구 열쇠 | null(모른다)

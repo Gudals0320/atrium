@@ -672,7 +672,7 @@ function SessionNodeInner({ id, selected }) {
       {runsRing(tier, face) && <RunRing w={n.w} h={n.h} />}
       {face !== 'icon' && <Header s={s} onKill={() => setKilling(true)} onMenu={() => setMenu((m) => !m)} onScheds={() => setSchedsOpen((o) => !o)} />}
       {face === 'icon' && <IconRename s={s} />}
-      {!far && <GitLine s={s} />}
+      {!far && !(read && reader && face === 'close') && <GitLine s={s} />}
       {!far && <FollowLine s={s} />}
       {far && (s.state === 'waiting' || s.state === 'trust_wait') && (face === 'icon' || shortNode) && <AskCallout s={s} />}
       {/* P31: 가까이(터미널)가 아닌 얼굴은 본문 어디를 끌어도 머리줄처럼 노드를 옮긴다(mt-drag, Canvas.jsx onNodeDragStart). 누르기만 하면 들어간다(H4).

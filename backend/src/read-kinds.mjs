@@ -135,6 +135,32 @@ export function syncDsh(e, size) {
 }
 
 // ---------- 세션 정보 ----------
+// 권한 방식 → { id, raw }. id: ask(묻고 실행) edits(파일 수정은 자동) auto(자동 판단) plan(계획만) limited(묻지 않고 허용된 것만) all(모두 자동)
+const CLAUDE_PERM = { default: 'ask', manual: 'ask', acceptEdits: 'edits', auto: 'auto', plan: 'plan', dontAsk: 'limited', bypassPermissions: 'all' };
+export const claudePerm = (mode) => (mode ? { id: CLAUDE_PERM[mode] || 'other', raw: mode } : null);
+export function codexPerm(approval, sandbox, reviewer = 'user') {
+  const open = sandbox === 'danger-full-access', raw = [sandbox, approval].filter(Boolean).join(' · ');
+  if (approval === 'never') return { id: open ? 'all' : 'limited', raw };
+  if (approval === 'untrusted') return { id: 'ask', raw };
+  if (open) return { id: 'all', raw };
+  return { id: reviewer && reviewer !== 'user' ? 'auto' : sandbox === 'workspace-write' ? 'edits' : 'ask', raw };
+}
+// OmO·Pi 기록의 답마다 적힌 비용(API 요금으로 셈한 달러)의 합. 새로 쓰인 줄만 더한다 → 수 | null(적힌 것이 없다)
+const COST_RE = /"usage":\{.*?"cost":\{[^}]*"total":([\d.eE+-]+)/;
+export function costOf(e) {
+  let size; try { size = fs.statSync(e.f).size; } catch { return null; }
+  const c = e.cost && e.cost.f === e.f && size >= e.cost.at ? e.cost : (e.cost = { f: e.f, at: 0, sum: null });
+  if (size === c.at) return c.sum;
+  try {
+    const fd = fs.openSync(e.f, 'r');
+    try {
+      const b = Buffer.alloc(size - c.at), n = fs.readSync(fd, b, 0, b.length, c.at), end = b.subarray(0, n).lastIndexOf(10) + 1;
+      for (const l of b.subarray(0, end).toString('utf8').split('\n')) { if (!l.includes('"role":"assistant"')) continue; const m = COST_RE.exec(l); if (m && Number.isFinite(Number(m[1]))) c.sum = (c.sum || 0) + Number(m[1]); }
+      c.at += end;
+    } finally { fs.closeSync(fd); }
+  } catch { /* 다음에 다시 */ }
+  return c.sum;
+}
 // 줄 하나에서 아는 것만 e.meta에 둔다: { version, ctx: { used, size } }. 줄은 뒤에서 앞으로 읽힐 수도 있어 seq가 큰 것이 이긴다
 export function noteMeta(e, kind, o, seq = null) {
   if (!isObj(o)) return;
@@ -143,6 +169,8 @@ export function noteMeta(e, kind, o, seq = null) {
   else if (kind === 'codex' && p.type === 'token_count' && isObj(p.info)) {
     const u = isObj(p.info.last_token_usage) ? p.info.last_token_usage : {};
     if (num(u.total_tokens)) v.used = u.total_tokens; if (num(p.info.model_context_window)) v.size = p.info.model_context_window;
+  } else if (kind === 'codex' && o.type === 'turn_context' && str(p.approval_policy)) {
+    v.perm = codexPerm(p.approval_policy, isObj(p.sandbox_policy) ? p.sandbox_policy.type : null, p.approvals_reviewer);
   } else if ((kind === 'omo' || kind === 'pi') && m.role === 'assistant' && isObj(m.usage)) {
     const u = m.usage, n = isObj(u.contextUsage) && num(u.contextUsage.input) ? u.contextUsage.input + (u.contextUsage.output || 0) : (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0);
     if (n) v.used = n;

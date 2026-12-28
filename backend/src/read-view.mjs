@@ -13,7 +13,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { ConvoReader, slimInput, codexMessagesOf } from './convo-read.mjs';
-import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion } from './read-kinds.mjs';
+import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion, claudePerm, costOf } from './read-kinds.mjs';
 import { machineOf } from './remote/board.mjs';
 import { safeFor } from './risky-words.mjs';
 import { claudeLineMessages, bashInputOf } from './transcript.mjs';
@@ -223,10 +223,23 @@ export function splitUser(text, rows, used = new Map(), seq = null, at = null) {
 function replBefore(msgs, use) { for (let i = msgs.indexOf(use) - 1; i >= 0; i--) if (msgs[i].role === 'tool_use' && msgs[i].tool === 'REPL') return msgs[i].at || use.at; return use.at; }
 const numOr = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
 
-// 사람의 상태 줄: 세션의 상태 줄 명령(bin/atrium-statusline.mjs)이 마지막으로 낸 글을 그 명령이 남긴 파일에서 읽는다(명령을 다시 돌리지 않는다). 없으면 null
-function statusLineOf(b, s) {
-  if (!['claude', 'agy'].includes(s.kind || 'claude') || !b.cfg || !b.cfg.dataDir) return null;
-  try { const t = Buffer.from(JSON.parse(fs.readFileSync(path.join(b.cfg.dataDir, 'tmp', 'statusline', s.sessionId + '.json'), 'utf8')).out || '', 'base64').toString('utf8').replace(/\s+$/, ''); return t ? clip(t, 4000) : null; } catch { return null; }
+// 세션의 상태 줄 명령(bin/atrium-statusline.mjs)이 남긴 파일: 사람의 명령이 마지막으로 낸 글(line)과 하네스가 준 값(meter). 명령을 다시 돌리지 않는다
+function statusOf(b, s) {
+  const none = { line: null, meter: null };
+  if (!['claude', 'agy'].includes(s.kind || 'claude') || !b.cfg || !b.cfg.dataDir) return none;
+  try {
+    const x = JSON.parse(fs.readFileSync(path.join(b.cfg.dataDir, 'tmp', 'statusline', s.sessionId + '.json'), 'utf8')), t = Buffer.from(x.out || '', 'base64').toString('utf8').replace(/\s+$/, '');
+    return { line: t ? clip(t, 4000) : null, meter: x.meter && typeof x.meter === 'object' ? x.meter : null };
+  } catch { return none; }
+}
+// 권한 방식. Codex는 기록의 턴 설정, Claude는 hook이 알린 값, AGY는 띄울 때 값. 알 수 없는 하네스(OmO·Pi·dsh)는 null
+const BYPASS = /dangerously|bypass|yolo/i;
+function permOf(s, meta) {
+  const k = s.kind || 'claude';
+  if (k === 'codex') return meta.perm ? meta.perm.v : null;
+  if (k === 'claude') return claudePerm((s.rt && s.rt.permissionMode) || s.permissionMode);
+  if (k === 'agy') return BYPASS.test([...(s.extraArgs || []), s.startCommand || ''].join(' ')) ? { id: 'all', raw: 'bypassPermissions' } : claudePerm(s.permissionMode);
+  return null;
 }
 
 export class ReadView {
@@ -320,7 +333,7 @@ export class ReadView {
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const more = { steps, turn, now, info: this.info(s, e), line: statusLineOf(b, s) };
+    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line };
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
@@ -341,10 +354,13 @@ export class ReadView {
     return o;
   }
   // 대화 맨 위와 아래 줄이 보이는 세션 정보. 모르는 칸은 null
-  info(s, e) {
+  info(s, e, meter = null) {
     const kind = s.kind || 'claude', m = (e && e.meta) || {}, val = (k) => (m[k] ? m[k].v : null);
     let plan = null; try { const u = !isSdk(s) && this.b.usage ? this.b.usage.get().providers[kind] : null; plan = (u && u.plan) || null; } catch { plan = null; }
-    return { version: val('version') || (e ? headVersion(e, kind) : null), plan, ctx: val('used') ? { used: val('used'), size: val('size') } : null, cwd: (s.rt && s.rt.cwd) || s.cwd || null, branch: (s.git && s.git.branch) || null };
+    const mt = meter || {}, used = mt.used || val('used'), size = mt.size || val('size'), g = s.git && s.git.isRepo ? s.git : null;
+    const cost = mt.cost != null ? mt.cost : e && (kind === 'omo' || kind === 'pi') ? costOf(e) : null;
+    return { version: val('version') || (e ? headVersion(e, kind) : null), plan, ctx: used ? { used, size: size || null, pct: mt.pct != null ? mt.pct : size ? (used / size) * 100 : null } : null, cost, perm: permOf(s, m),
+      cwd: (s.rt && s.rt.cwd) || s.cwd || null, git: g ? { branch: g.branch || null, worktree: !!g.isWorktree, changed: g.changedFiles || 0 } : null };
   }
 
   // 할 일 단계. 목록을 만든 줄이 읽은 앞끝보다 앞이면 상한까지 거슬러 읽는다(기록마다 한 번)

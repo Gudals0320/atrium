@@ -95,9 +95,20 @@ export function readCache(file, key, now = Date.now()) {
   if (!file) return null;
   try { const c = JSON.parse(fs.readFileSync(file, 'utf8')); return c && c.key === key && num(c.at) && now - c.at >= 0 && now - c.at < CACHE_MAX_MS ? Buffer.from(String(c.out || ''), 'base64') : null; } catch { return null; }
 }
-export function writeCache(file, key, out, now = Date.now()) {
+export function writeCache(file, key, out, now = Date.now(), meter = null) {
   if (!file) return;
-  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ key, at: now, out: Buffer.from(out).toString('base64') })); } catch {}
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ key, at: now, out: Buffer.from(out).toString('base64'), ...(meter ? { meter } : {}) })); } catch {}
+}
+
+// 판의 읽기 화면이 그릴 값만 고른다: { used, size, pct, cost } | null(하나도 없으면)
+export function meterOf(j) {
+  if (!isObj(j)) return null;
+  const w = isObj(j.context_window) ? j.context_window : {}, u = isObj(w.current_usage) ? w.current_usage : null, v = {};
+  if (num(w.context_window_size)) v.size = w.context_window_size;
+  if (num(w.used_percentage)) v.pct = w.used_percentage;
+  if (u) v.used = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  if (isObj(j.cost) && num(j.cost.total_cost_usd)) v.cost = j.cost.total_cost_usd;
+  return Object.keys(v).length ? v : null;
 }
 
 // 판의 짧은 기본 줄(사용자 상태 줄이 없을 때). 색 없이
@@ -193,12 +204,14 @@ async function main() {
   } else posting = rep ? post({ kind, input: rep }) : posting;
   const cmd = userCommandOf();
   let r = null;
+  const file = cacheFile();
+  if (!cmd && file) writeCache(file, '', '', Date.now(), meterOf(j)); // 사용자 명령이 없어도 읽기 화면의 값은 남긴다
   if (cmd) {
-    const file = cacheFile(); // 마지막 출력은 판의 읽기 화면도 읽는다(src/read-view.mjs). 다시 쓰기는 Claude만(AGY는 늘 새로 돌린다)
+    // 마지막 출력은 판의 읽기 화면도 읽는다(src/read-view.mjs). 다시 쓰기는 Claude만(AGY는 늘 새로 돌린다)
     const key = file ? cacheKeyOf(cmd, j, input) : null;
     const hit = file && kind === 'claude' ? readCache(file, key) : null;
     if (hit) r = { ok: true, stdout: hit };
-    else { r = await runUser(cmd, input); if (file && r.ok) writeCache(file, key, r.stdout); }
+    else { r = await runUser(cmd, input); if (file && r.ok) writeCache(file, key, r.stdout, Date.now(), meterOf(j)); }
   }
   if (r && r.ok) process.stdout.write(r.stdout);
   else if (flags.default !== 'none') process.stdout.write(defaultLine(kind, j));

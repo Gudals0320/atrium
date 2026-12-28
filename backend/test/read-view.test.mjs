@@ -12,7 +12,8 @@ import { newRuntime, applyHook } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
 import { packText } from '../src/text.mjs';
 import { SETTINGS } from '../src/settings.mjs';
-import { normTool } from '../src/read-kinds.mjs';
+import { normTool, codexPerm } from '../src/read-kinds.mjs';
+import { meterOf } from '../bin/atrium-statusline.mjs';
 import { ReadView, ReadReader, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readview-'));
@@ -238,14 +239,14 @@ test('OmO·pi 기록: 사람 글, 답, 도구(요점만), 실패, 할 일 단계
     msg(2, { role: 'assistant', usage: { input: 10, contextUsage: { input: 9000, output: 100 } }, content: [{ type: 'text', text: '볼게요' }, { type: 'toolCall', id: 'a', name: 'write', arguments: { path: 'C:/t/x.js', content: 'SECRET' } }, { type: 'toolCall', id: 'b', name: 'bash', arguments: { command: 'npm test' } }] }),
     msg(3, { role: 'toolResult', toolCallId: 'a', content: [{ type: 'text', text: 'SECRET' }], isError: false }), msg(3, { role: 'toolResult', toolCallId: 'b', content: [], isError: true }),
     { type: 'custom', customType: 'senpi.todo-state', timestamp: iso(4), data: { phases: [{ name: 'p', tasks: [{ status: 'completed' }, { status: 'in_progress' }, { status: 'pending' }] }] } },
-    msg(5, { role: 'assistant', content: [{ type: 'text', text: '끝' }] }),
+    msg(5, { role: 'assistant', usage: { cost: { input: 0.01, total: 0.25 } }, content: [{ type: 'text', text: '끝' }] }), msg(6, { role: 'assistant', usage: { cost: { total: 0.5 } }, content: [{ type: 'text', text: '"usage":{"cost":{"total":9}' }] }),
   ]), 'x.jsonl');
   assert.ok(!JSON.stringify(r).includes('SECRET'));
   assert.deepEqual(said(r), [['human', null, '고쳐 줘']]);
   assert.deepEqual(tools(r).slice(0, 2), [['Write', { file_path: 'C:/t/x.js' }], ['Bash', { command: 'npm test' }]]);
   assert.deepEqual(r.messages.filter((m) => m.role === 'tool_result').map((m) => m.isError), [false, true]);
   assert.deepEqual(r.steps, { total: 3, done: 1, doing: 1 });
-  assert.equal(r.info.version, '9.9.1'); assert.deepEqual(r.info.ctx, { used: 9100, size: null });
+  assert.equal(r.info.version, '9.9.1'); assert.deepEqual(r.info.ctx, { used: 9100, size: null, pct: null }); assert.equal(r.info.cost, 0.75); assert.equal(r.info.perm, null);
 });
 
 test('dsh 기록: 눌린 프레임을 자란 만큼만 읽고, 쓰는 중인 프레임은 다음에 읽는다', { skip: typeof zlib.zstdCompressSync !== 'function' }, async () => {
@@ -259,13 +260,14 @@ test('dsh 기록: 눌린 프레임을 자란 만큼만 읽고, 쓰는 중인 프
   fs.appendFileSync(f, next.subarray(next.length - 5));
   const n = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
   assert.deepEqual(n.messages.map((m) => m.role), ['tool_use', 'tool_result', 'assistant']); assert.deepEqual(tools(n), [['Edit', { file_path: 'a.js' }]]);
-  assert.ok(!/SECRET|생각/.test(JSON.stringify(n))); assert.deepEqual(n.info.ctx, { used: 1200, size: 100000 });
+  assert.ok(!/SECRET|생각/.test(JSON.stringify(n))); assert.deepEqual(n.info.ctx, { used: 1200, size: 100000, pct: 1.2 });
 });
 
 test('Codex 기록: 고친 파일은 이름만, 버전과 맥락', async () => {
   const item = (n, payload) => ({ timestamp: iso(n), type: 'response_item', payload });
   const { r } = await other('codex', lines([
     { timestamp: iso(0), type: 'session_meta', payload: { id: 'x', cli_version: '1.2.3' } },
+    { timestamp: iso(0), type: 'turn_context', payload: { approval_policy: 'on-request', approvals_reviewer: 'user', sandbox_policy: { type: 'workspace-write' } } },
     { timestamp: iso(1), type: 'event_msg', payload: { type: 'user_message', message: '고쳐 줘' } },
     item(2, { type: 'function_call', name: 'exec_command', call_id: 'a', arguments: JSON.stringify({ cmd: 'npm test' }) }), item(3, { type: 'function_call_output', call_id: 'a', output: 'SECRET' }),
     item(4, { type: 'custom_tool_call', name: 'apply_patch', call_id: 'b', input: '*** Begin Patch\n*** Update File: src/a.js\n+SECRET\n*** End Patch' }),
@@ -275,7 +277,7 @@ test('Codex 기록: 고친 파일은 이름만, 버전과 맥락', async () => {
   assert.ok(!JSON.stringify(r).includes('SECRET'));
   assert.deepEqual(said(r), [['human', null, '고쳐 줘']]); assert.equal(r.messages.at(-1).text, '고쳤습니다');
   assert.deepEqual(tools(r), [['Bash', { command: 'npm test' }], ['Edit', { file_path: 'src/a.js' }]]);
-  assert.equal(r.info.version, '1.2.3'); assert.deepEqual(r.info.ctx, { used: 5000, size: 200000 });
+  assert.equal(r.info.version, '1.2.3'); assert.deepEqual(r.info.ctx, { used: 5000, size: 200000, pct: 2.5 }); assert.deepEqual(r.info.perm, { id: 'edits', raw: 'workspace-write · on-request' });
 });
 
 test('도구 이름과 입력 맞추기: AGY·dsh·OmO의 칸 이름', () => {
@@ -293,8 +295,12 @@ test('상태 줄은 세션의 명령이 남긴 마지막 출력을 읽고, 버�
   put(file('w'), [L.user(1, 'q', { version: '2.1.1' }), L.text(2, 'a')]);
   assert.equal((await rv.read({ session: 'w' })).line, null);
   fs.mkdirSync(path.join(dir, 'tmp', 'statusline'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'tmp', 'statusline', 'id-w.json'), JSON.stringify({ key: 'k', at: 1, out: Buffer.from('\x1b[32mModel\x1b[0m | 10%\n').toString('base64') }));
+  fs.writeFileSync(path.join(dir, 'tmp', 'statusline', 'id-w.json'), JSON.stringify({ key: 'k', at: 1, out: Buffer.from('\x1b[32mModel\x1b[0m | 10%\n').toString('base64'), meter: { used: 2000, size: 10000, pct: 33, cost: 0.5 } }));
+  b.sessions.get('id-w').git = { isRepo: true, branch: 'worktree-x', isWorktree: true, changedFiles: 3 }; b.sessions.get('id-w').rt.permissionMode = 'acceptEdits';
   const r = await rv.read({ session: 'w' });
   assert.equal(r.line, '\x1b[32mModel\x1b[0m | 10%'); assert.equal(r.info.version, '2.1.1');
+  assert.deepEqual([r.info.ctx, r.info.cost, r.info.git, r.info.perm], [{ used: 2000, size: 10000, pct: 33 }, 0.5, { branch: 'worktree-x', worktree: true, changed: 3 }, { id: 'edits', raw: 'acceptEdits' }]);
+  assert.deepEqual([codexPerm('never', 'danger-full-access').id, codexPerm('never', 'read-only').id, codexPerm('on-request', 'read-only').id, codexPerm('untrusted', 'danger-full-access').id], ['all', 'limited', 'ask', 'ask']);
+  assert.deepEqual(meterOf({ context_window: { context_window_size: 100, used_percentage: 7, current_usage: { input_tokens: 1, cache_read_input_tokens: 2 } }, cost: { total_cost_usd: 0.1 } }), { size: 100, pct: 7, used: 3, cost: 0.1 }); assert.equal(meterOf({}), null);
   assert.equal(SETTINGS.cardFace.default, 'term'); assert.deepEqual(SETTINGS.cardFace.options, ['term', 'read']);
 });

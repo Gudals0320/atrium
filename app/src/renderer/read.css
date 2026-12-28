@@ -49,7 +49,7 @@
 .rv-rowb { width: 100%; display: grid; grid-template-columns: minmax(3.2em, max-content) minmax(0, 1fr) auto; gap: 8px; padding: 2px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .rv-row em { font-style: normal; color: var(--text-2); font-family: var(--font-mono); font-size: .97em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rv-row.open em { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rv-io { margin: 2px 0 6px 52px; } .rv-io i { font-style: normal; font-size: .9em; } .rv-io pre { margin: 1px 0 4px; padding: 6px 8px; max-height: 14em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 6px; background: var(--field-bg); color: var(--text-2); font-family: var(--font-mono); font-size: .93em; line-height: 1.45; }
-/* 아래 줄: 지금 하는 일 */
+/* 지금 하는 일: 대화 끝에 붙는 줄(tail), 답이 필요할 때만 뜨는 아래 노란 줄(foot) */
 .rv-now { flex: none; display: flex; align-items: center; gap: 11px; padding: 10px var(--pad); border-top: 1px solid var(--con-line); font-size: .95em; min-height: 22px; position: relative; overflow: hidden; }
 .rv-now .txt { min-width: 0; flex: 1; display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: default; } .rv-now .txt > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rv-now.open .txt > span { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
@@ -62,19 +62,29 @@
 .rv-dot::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--dim); }
 .rv-now.work .rv-dot::before { inset: 4px; background: var(--st-working); }
 .rv-now.work .rv-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--st-working); border-right-color: var(--st-working); animation: rv-spin 1.2s steps(12) infinite; }
-.rv-now.done .rv-dot::before { background: var(--ok); }
+.rv-now.tail { padding: 2px 0; border: 0; color: var(--dim); } .rv-now.tail .txt { flex: 0 1 auto; color: var(--text-2); }
 .rv-now.err .rv-dot::before { background: var(--bad); } .rv-now.err .txt { color: var(--bad); }
-.rv-now.sleep .txt, .rv-now.idle .txt, .rv-now.end .txt { color: var(--dim); }
+.rv-now.end .txt, .rv-now.done .txt { color: var(--dim); }
 .rv-now.ask { background: var(--attn-bg); } .rv-now.ask .txt { color: var(--attn-text); font-weight: 600; } .rv-now.ask .rv-dot::before { background: var(--attn); }
 .rv-now .go { flex: none; font-weight: 650; font-size: .96em !important; border: 0; border-radius: 7px; padding: 5px 12px; background: var(--attn); color: var(--attn-ink); cursor: pointer; }
-/* 아래 상태 줄: 사람의 상태 줄 명령이 낸 글(터미널 색), 그 아래 폴더·브랜치·권한 */
-.rv-bar { flex: none; display: grid; gap: 3px; padding: 7px var(--pad) 10px; border-top: 1px solid var(--con-line); font-size: .84em; line-height: 1.5; color: var(--text-2); cursor: default; }
-.rv-bar .ln { font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: break-word; } .rv-bar .cell + .cell::before { content: " | "; color: var(--dim); }
-.rv-bar [data-level="ok"] { color: var(--term-green); } .rv-bar [data-level="warn"] { color: var(--term-yellow); } .rv-bar [data-level="high"] { color: var(--term-red); }
-.rv-bar .ft { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--dim); } .rv-bar .ft > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; } .rv-bar .ft u { text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24em; } .rv-bar .ft small { font-size: 1em; }
-/* 대화가 시작되는 자리의 세션 정보 */
-.rv-intro { display: flex; align-items: center; gap: 14px; padding: 2px 0 10px; cursor: text; user-select: text; -webkit-user-select: text; } .rv-intro img, .rv-intro .mark { width: 3em; height: 3em; flex: none; object-fit: contain; } .rv-intro .mark { display: grid; place-items: center; border-radius: 10px; background: var(--panel-2); font-weight: 700; }
-.rv-intro > div { display: grid; min-width: 0; line-height: 1.45; color: var(--dim); } .rv-intro b { font-weight: 700; color: var(--text); } .rv-intro small { margin-left: 8px; font-size: .9em; font-weight: 500; color: var(--dim); } .rv-intro .dir { font-family: var(--font-mono); font-size: .88em; overflow-wrap: anywhere; }
+/* 맨 아래에 늘 남는 칸: 왼쪽 권한·폴더·브랜치, 오른쪽 모델·맥락·사용량·비용 */
+.rv-bar { flex: none; container-type: inline-size; border-top: 1px solid var(--con-line); background: var(--panel); font-size: .88em; line-height: 1.4; color: var(--text-2); cursor: default; }
+.rv-bar .in2 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding: 9px var(--pad) 10px; }
+.rv-bar .g { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; }
+.rv-bar .g > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.rv-bar b { font-weight: 600; color: var(--text); } .rv-bar small { font-size: .92em; color: var(--dim); } .rv-bar i { font-style: normal; color: var(--dim); }
+.rv-bar .perm { padding: 3px 10px 3px 8px; border-radius: 7px; background: var(--panel-3); color: var(--text-2); } .rv-bar .perm svg { width: 1.15em; height: 1.15em; } .rv-bar .perm b { color: inherit; } .rv-bar .perm small { font-family: var(--font-mono); color: inherit; opacity: .75; }
+.rv-bar .perm[data-perm="plan"], .rv-bar .perm[data-perm="auto"] { background: var(--info-bg); color: var(--info); } .rv-bar .perm[data-perm="edits"] { background: var(--ok-bg); color: var(--ok); } .rv-bar .perm[data-perm="all"] { background: var(--bad-bg); color: var(--bad); }
+.rv-bar .dir svg, .rv-bar .git svg { width: 1.2em; height: 1.2em; color: var(--dim); } .rv-bar .dir .rv-path { overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--text); } .rv-bar .dir em { font-style: normal; font-weight: 400; color: var(--dim); }
+.rv-bar .git b { overflow: hidden; text-overflow: ellipsis; max-width: 20em; } .rv-bar .git i { padding: 1px 7px; border-radius: 5px; font-size: .92em; } .rv-bar .git .wt { background: var(--info-bg); color: var(--info); } .rv-bar .git .chg { background: var(--st-working-soft); color: var(--st-working); } .rv-bar .git .cln { padding: 0; }
+.rv-bar .mt b, .rv-bar .cost { font-variant-numeric: tabular-nums; } .rv-bar .gauge { width: 46px; height: 5px; border-radius: 3px; background: var(--panel-line-2); overflow: hidden; } .rv-bar .gauge > span { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.rv-bar [data-level="warn"] .gauge > span { background: var(--attn); } .rv-bar [data-level="high"] .gauge > span { background: var(--bad); } .rv-bar [data-level="high"] b { color: var(--bad); }
+.rv-bar .cost { color: var(--text); font-weight: 600; } .rv-bar .ex { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+@container (max-width: 620px) { .rv-bar .in2 { gap: 7px 14px; } .rv-bar .g { gap: 6px 12px; } .rv-bar .gauge { width: 28px; } .rv-bar .mt small, .rv-bar .dir em { display: none; } }
+@container (max-width: 440px) { .rv-bar .g > .mdl, .rv-bar .perm small { display: none; } } /* 휴대폰 폭: 모델은 머리줄에 있다 */
+/* 대화가 시작되는 자리: 가운데 로고와 세션 정보 */
+.rv-intro { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 0 22px; text-align: center; cursor: text; user-select: text; -webkit-user-select: text; } .rv-intro img, .rv-intro .mark { width: 4.2em; height: 4.2em; flex: none; object-fit: contain; } .rv-intro .mark { display: grid; place-items: center; border-radius: 14px; background: var(--panel-2); font-weight: 700; }
+.rv-intro > div { display: grid; justify-items: center; gap: 2px; min-width: 0; line-height: 1.45; color: var(--dim); } .rv-intro b { font-size: 1.2em; font-weight: 700; color: var(--text); } .rv-intro small { margin-left: 8px; font-size: .78em; font-weight: 500; color: var(--dim); } .rv-intro .dir { font-family: var(--font-mono); font-size: .88em; overflow-wrap: anywhere; }
 /* 스위치: 카드 머리줄과 위 막대(모든 카드에 하나) */
 .mt-cp.mt-face-all { padding: 0 3px; } .mt-cp.mt-face-all:hover { background: var(--chrome-bg); } .mt-face-all .rv-seg { background: none; } .mt-face-all .rv-seg button { font-size: 12.5px; padding: 3px 10px; }
 .rv-seg { flex: none; display: inline-flex; padding: 2px; border-radius: 7px; background: rgba(255, 250, 235, .06); }

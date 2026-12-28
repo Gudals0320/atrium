@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildItems } from '../src/renderer/lib/sdk-face.js';
-import { ansiLines, statusCells, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
+import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, durText } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
@@ -124,16 +124,27 @@ test('AGY처럼 끝을 다시 주는 기록: 달라졌을 때만 갈아 끼운�
   const n = mergeRead(v, { ok: true, rec: 'A', from: 2, messages: [m(5, 'b더'), m(6, 'c')], lastSeq: 6 }); assert.deepEqual(n.msgs.map((x) => x.text), ['a', 'b더', 'c']);
 });
 
-test('상태 줄: 터미널 색 글을 조각으로, 없으면 아는 값으로', () => {
+test('아래 상태 칸: 상태 줄 글에서 값을 고르고, 없으면 아는 값으로', () => {
   assert.deepEqual(ansiLines('\x1b[32mModel\x1b[0m | \x1b[1;38;5;196m90%\x1b[22m x\x1b[39m\n\n\x1b[38;2;1;2;3mz\x1b[K'), [
     [{ text: 'Model', color: 'var(--term-green)' }, { text: ' | ' }, { text: '90%', bold: true, color: 'rgb(255, 0, 0)' }, { text: ' x', color: 'rgb(255, 0, 0)' }], [{ text: 'z', color: 'rgb(1, 2, 3)' }]]);
   assert.deepEqual(ansiLines('\x1b]8;;https://a.b\x07링크\x1b]8;;\x07'), [[{ text: '링크' }]]); assert.deepEqual(ansiLines(' \n'), []);
   assert.equal(modelText('claude-haiku-5-5'), 'Haiku 5.5'); assert.equal(modelText('claude-opus-5-6[1m]'), 'Opus 5.6 1M'); assert.equal(modelText('gpt-6-luna'), 'gpt-6-luna'); assert.equal(modelText('some-gate/claude-haiku-5-5'), 'Haiku 5.5');
   assert.equal(modelLine({ model: 'gemini-4-neon-medium', effort: 'medium' }), 'gemini-4-neon-medium'); assert.equal(modelLine({}), '');
   const usage = { providers: { codex: { provider: 'codex', windows: [{ id: '5h', usedPct: 12 }, { id: 'week', usedPct: 88 }] } } };
-  const c = statusCells(S({ kind: 'codex', model: 'gpt-6-luna', effort: 'low' }), { ctx: { used: 60000, size: 100000 } }, usage, tk);
-  assert.deepEqual(c.map((x) => x.map((y) => y.text).join('')), ['gpt-6-luna (low)', '컨텍스트 60k/100k 60%', '사용량 5h 12% 1W 88%']);
-  assert.deepEqual(c.flat().map((x) => x.level).filter(Boolean), ['warn', 'ok', 'high']);
-  assert.deepEqual(statusCells(S({ kind: 'omo' }), null, null, tk), []);
+  const codex = S({ kind: 'codex', model: 'gpt-6-luna', effort: 'low' }), c = statusOf(codex, { ctx: { used: 60000, size: 100000, pct: 60 } }, null, usage);
+  assert.deepEqual([c.model, c.effort, c.cost], ['gpt-6-luna', 'low', null]);
+  assert.deepEqual(c.meters, [{ k: 'ctx', pct: 60, level: 'warn', text: '60k/100k' }, { k: '5h', pct: 12, level: 'ok', text: null }, { k: '1W', pct: 88, level: 'high', text: null }]);
+  assert.deepEqual(statusOf(S({ kind: 'omo' }), { ctx: { used: 1200, size: null, pct: null }, cost: 0.0342 }, null, null).meters.map((x) => [x.k, x.pct]), [['ctx', null]]);
+  assert.equal(statusOf(S({ kind: 'omo' }), { cost: 0.0342 }, null, null).cost, '$0.034'); assert.deepEqual(statusOf(S({ kind: 'omo' }), null, null, null).meters, []);
+  // 사람의 상태 줄이 먼저이고, 모르는 칸은 글 그대로 남는다
+  const l = statusOf(S({ model: 'claude-haiku-5-5' }), { ctx: { used: 1, size: 2, pct: 50 }, cost: 9 }, 'Haiku 5.5 (medium) | Context 46.4k/1M \x1b[32m12%\x1b[0m | Usage 5h 3% 1W \x1b[32m28%\x1b[0m | Cost ~$0.013 | 내 메모', null);
+  assert.deepEqual([l.model, l.effort, l.cost, l.extra], ['Haiku 5.5', 'medium', '~$0.013', ['내 메모']]);
+  assert.deepEqual(l.meters.map((x) => [x.k, x.pct, x.text]), [['ctx', 12, '46.4k/1M'], ['5h', 3, null], ['1W', 28, null]]);
+  assert.equal(lineFacts('Gemini Neon (Medium) | x', { model: 'gemini-4-neon-medium', effort: 'medium' }).model, 'Gemini Neon (Medium)');
   assert.equal(sentKey('queued'), 'read.sentQueued'); assert.equal(sentKey('confirmed'), 'read.sentDone'); assert.equal(sentKey('unconfirmed'), null);
+});
+
+test('지금 하는 일의 자리: 답이 필요하면 아래, 일하는 중·오류는 대화 끝, 끝났거나 쉬면 없다', () => {
+  const at = (s) => rowPlace(nowRow(S(s), {}, tk));
+  assert.deepEqual([{ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }, { state: 'working' }, { state: 'error' }, { state: 'exited' }, { background: { n: 1 }, turn: { startedAt: 1, endedAt: 2 } }, { turn: { startedAt: 1, endedAt: 2 } }, {}].map(at), ['foot', 'tail', 'tail', 'tail', 'tail', null, null]);
 });

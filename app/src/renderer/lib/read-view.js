@@ -9,6 +9,8 @@ export const canRead = (s) => !!s && READ_KINDS.includes(s.kind || 'claude') && 
 // once: "터미널에서 답하기"로 답하는 동안만 터미널로 연 카드들(store.termOnce). 질문이 사라지면 읽기로 돌아온다(ReadView.jsx useReadAgain)
 export const faceOf = (settings) => (settings && settings.cardFace === 'read' ? 'read' : 'term');
 export const isReading = (s, settings, once = null) => faceOf(settings) === 'read' && canRead(s) && s.state !== 'sleeping' && !(once && once.has(s.sessionId));
+// 어디에 그리나: 답이 필요하면 맨 아래 노란 줄('foot'), 일하는 중·오류·끝난 세션·백그라운드 일은 대화 끝('tail'), 그냥 끝났거나 쉬면 그리지 않는다(null)
+export const rowPlace = (x) => (x.k === 'ask' ? 'foot' : x.k === 'work' || x.k === 'err' || x.k === 'end' || x.bg ? 'tail' : null);
 export const isAsking = (s) => !!s && (s.state === 'waiting' || s.state === 'trust_wait');
 
 // 휴대폰은 기기마다 하나(기본 터미널)
@@ -147,7 +149,7 @@ export function nowRow(s, { items = [], steps = null, turn = null, running = nul
   }
   const bg = (s.sdkFace && s.sdkFace.bg) || s.background;
   const ms = start && tn.endedAt && tn.endedAt >= start ? tn.endedAt - start : null;
-  if (bg && bg.n) return { k: 'done', text: t('read.doneBg', { n: bg.n }), ms };
+  if (bg && bg.n) return { k: 'done', text: t('read.doneBg', { n: bg.n }), ms: null, bg: true };
   return tn.endedAt || (items.length && s.lastAnswerAt) ? { k: 'done', text: t('read.done'), ms } : { k: 'idle', text: t('read.idle') };
 }
 // 단계 표시 칸들('d' 끝남, 'n' 지금, '' 남음). 열을 넘으면 열 칸으로 줄이고 수를 함께 보인다

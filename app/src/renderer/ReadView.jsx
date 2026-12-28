@@ -1,6 +1,7 @@
 // 읽기 화면: 터미널 대신 대화 기록으로 그리는 얼굴. PC 카드(SessionNode.jsx), 휴대폰 세션 화면(MobileSession.jsx), SDK 얼굴(SdkView.jsx)이 같은 조각을 쓴다.
-// - 사람이 보낸 글은 오른쪽 말풍선, 세션끼리 주고받은 글과 판 알림은 이름과 함께 왼쪽, 답은 마크다운, 이어진 도구 호출은 한 줄(누르면 목록), 맨 아래는 지금 하는 일.
-// - 대화 맨 위는 세션 정보(하네스와 버전, 모델과 요금제, 폴더), 맨 아래는 지금 하는 일과 상태 줄(사람이 만든 상태 줄 명령이 낸 글 그대로, 없으면 아는 값), 폴더·브랜치·권한.
+// - 사람이 보낸 글은 오른쪽 말풍선, 세션끼리 주고받은 글과 판 알림은 이름과 함께 왼쪽, 답은 마크다운, 이어진 도구 호출은 한 줄(누르면 목록).
+// - 대화 맨 위 가운데는 로고와 세션 정보(하네스와 버전, 모델과 요금제, 폴더)로 대화와 함께 올라간다. 맨 아래에 늘 남는 칸은 권한 방식, 폴더, 브랜치·워크트리와 맥락·사용량·비용이다.
+// - 지금 하는 일은 대화 끝에 한 줄로 붙고 끝나면 사라진다. 답이 필요할 때만 아래에 노란 줄이 뜬다.
 // - 글 속 주소와 있는 파일·폴더는 눌러 연다(PathText.jsx). 글자 크기는 터미널 글자 배율을 따른다.
 // - 코드 변경 내용은 보이지 않는다(판이 보내지도 않는다). 실패는 펼치지 않아도 보인다. 권한 질문·선택 창의 답은 터미널에서 한다.
 // - 터미널을 붙이지 않는다. 최근 것만 그리고 위쪽 단추로 더 받는다. 일하는 동안만 2초마다 새로 쓰인 것을 묻는다(판은 파일이 자란 만큼만 읽는다).
@@ -12,16 +13,17 @@ import { useStore, setTermOnce } from './store.js';
 import { Markdown, TextPiece, HrefPiece } from './Markdown.jsx';
 import { PathBases, PathText, PathLink, PathHref, FileRef } from './PathText.jsx';
 import { kindOf, logoFor, shownKind } from './lib/kinds.js';
-import { ansiLines, statusCells, modelLine, sentKey } from './lib/read-status.js';
+import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, baseName } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName } from './lib/read-view.js';
 import './read.css';
 
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
 const PATHS = {
   read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
   web: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', agent: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c0-4 3-6 7-6s7 2 7 6', other: 'M12 5v14M5 12h14', chev: 'M9 6l6 6-6 6',
-  send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', folder: 'M3 6h6l2 3h10v10H3z', branch: 'M7 5v14M17 5v4c0 4-10 2-10 7M7 3.5v1M17 3.5v1', shield: 'M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z',
+  send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', folder: 'M3 6h6l2 3h10v10H3z', branch: 'M6 9v6M18 9c0 5-12 2-12 6M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM18 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
+  ask: 'M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6zM9 12l2 2 4-4', edits: 'M4 20h4L19 9l-4-4L4 16z', auto: 'M13 3L5 14h6l-1 7 8-11h-6z', plan: 'M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5', limited: 'M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3', all: 'M12 4l9.500 16h-19zM12 10v4M12 17v.5',
 };
 const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[k]} /></svg>;
 const stop = (e) => e.stopPropagation();
@@ -138,29 +140,41 @@ function Intro({ s, info }) {
     </div>
   );
 }
-// 아래 상태 줄: 사람의 상태 줄 명령이 낸 글(색 그대로) 또는 아는 값, 그 아래 폴더·브랜치·권한 방식
+// 맨 아래에 늘 남는 칸. 왼쪽은 어떻게·어디서(권한 방식, 폴더, 브랜치와 워크트리), 오른쪽은 얼마나(모델, 맥락, 사용량, 비용). 좁으면 두 줄로 접힌다
+function Meter({ m }) {
+  const t = useT(), label = m.k === 'ctx' ? t('read.context') : m.k, pct = m.pct == null ? null : Math.round(m.pct);
+  return (
+    <span className="mt" data-k={m.k} data-level={m.level || undefined} title={[label, m.text, pct == null ? null : `${pct}%`].filter(Boolean).join(' ')}>
+      <i>{label}</i>{pct == null ? null : <span className="gauge" aria-hidden="true"><span style={{ width: `${Math.max(3, Math.min(100, pct))}%` }} /></span>}
+      <b>{pct == null ? m.text : `${pct}%`}</b>{pct != null && m.text ? <small>{m.text}</small> : null}
+    </span>
+  );
+}
 function StatusBar({ s, v }) {
   const t = useT();
   const usage = useStore((st) => st.usage);
-  const lines = useMemo(() => (v.line ? ansiLines(v.line) : []), [v.line]);
-  const cells = lines.length ? null : statusCells(s, v.info, usage, t);
-  const i = v.info || {}, g = s.git && s.git.isRepo ? s.git : i.branch ? { branch: i.branch } : null, dir = s.cwdNow || s.cwd || i.cwd || ''; // 휴대폰 요약에는 폴더·브랜치가 없다
-  const mode = s.permissionMode && !['default', 'manual'].includes(s.permissionMode) ? s.permissionMode : null;
+  const x = useMemo(() => statusOf(s, v.info, v.line, usage), [s.model, s.effort, s.kind, s.billing, v.info, v.line, usage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const i = v.info || {}, p = i.perm, g = i.git, dir = s.cwdNow || i.cwd || s.cwd || '';
+  const parent = dir.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2, -1)[0];
   return (
-    <div className="rv-bar nodrag" data-role="read-status" data-src={lines.length ? 'line' : 'known'} onMouseDown={stop}>
-      {lines.map((l, i) => <div key={i} className="ln">{l.map((x, j) => <span key={j} style={{ color: x.color, fontWeight: x.bold ? 700 : undefined, opacity: x.dim ? 0.7 : undefined }}>{x.text}</span>)}</div>)}
-      {cells && cells.length ? <div className="ln">{cells.map((c, i) => <span key={i} className="cell">{c.map((x, j) => <span key={j} data-level={x.level || undefined}>{x.text}</span>)}</span>)}</div> : null}
-      <div className="ft">
-        {dir ? <span title={dir}><Ic k="folder" /><PathLink path={dir}>{baseName(dir)}</PathLink></span> : null}
-        {g && g.branch ? <span title={g.branch}><Ic k="branch" /><u>{g.branch}</u>{g.changedFiles > 0 ? <small>{t('node.changedFiles', { n: g.changedFiles })}</small> : null}</span> : null}
-        {mode ? <span title={t('settings.permissionMode')}><Ic k="shield" />{mode}</span> : null}
+    <div className="rv-bar nodrag" data-role="read-status" onMouseDown={stop}><div className="in2">
+      <div className="g">
+        {p ? <span className="perm" data-role="read-perm" data-perm={p.id} title={`${t('settings.permissionMode')}: ${p.raw}\n${t(`read.permHint.${p.id}`)}`}><Ic k={PATHS[p.id] ? p.id : 'ask'} /><b>{t(`read.perm.${p.id}`)}</b><small>{p.raw}</small></span> : null}
+        {dir ? <span className="dir" data-role="read-dir" title={dir}><Ic k="folder" /><PathLink path={dir}>{parent && !/^[A-Za-z]:$/.test(parent) ? <em>{parent} / </em> : null}{baseName(dir)}</PathLink></span> : null}
+        {g && g.branch ? <span className="git" data-role="read-git" title={g.branch}><Ic k="branch" /><b>{g.branch}</b>{g.worktree ? <i className="wt">{t('read.worktree')}</i> : null}<i className={g.changed ? 'chg' : 'cln'}>{g.changed ? t('read.changed', { n: g.changed }) : t('read.clean')}</i></span> : null}
       </div>
-    </div>
+      <div className="g">
+        {x.model ? <span className="mdl"><b>{x.model}</b>{x.effort ? <small>{x.effort}</small> : null}</span> : null}
+        {x.meters.map((m) => <Meter key={m.k} m={m} />)}
+        {x.cost ? <span className="cost" title={t('read.cost')}>{x.cost}</span> : null}
+        {x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}
+      </div>
+    </div></div>
   );
 }
 
 // 대화 목록
-function ReadLog({ s, read, items, detail = false }) {
+function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '' }) {
   const t = useT();
   const { v, follow, older } = read;
   const box = useRef(null);
@@ -181,7 +195,7 @@ function ReadLog({ s, read, items, detail = false }) {
     const el = box.current; if (!el) return;
     const a = anchor.current;
     if (a) { if (a.el && a.el.isConnected) el.scrollTop += a.el.getBoundingClientRect().top / scaleOf(el) - a.top; if (a.last) anchor.current = null; } else if (follow.current) bottom();
-  }, [items, draw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, draw, tailKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { // 칸 크기가 바뀌어도(카드 크기, 휴대폰 키보드) 끝을 보고 있었으면 끝에 머문다
     const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => { if (follow.current) bottom(); }); ro.observe(el);
@@ -206,12 +220,13 @@ function ReadLog({ s, read, items, detail = false }) {
       {why && <div className="rv-note mid" data-role="read-empty">{t(why)}</div>}
       {hidden && all.length > 0 && <button type="button" className="rv-older nodrag" data-action="read-older" onMouseDown={stop} onClick={more}>{t('read.older')}</button>}
       {list.map((it) => <Item key={itemKey(it)} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
+      {tail}
     </div>
   );
 }
 
-// 맨 아래 줄. onText: 글을 누르면(휴대폰: 질문 카드 열기), 없으면 온 글로 편다
-function NowRow({ s, read, items, error = null, onTerminal, onText }) {
+// 지금 하는 일(대화 끝) 또는 답이 필요하다는 노란 줄(맨 아래). 자리는 place, 그 자리가 아니면 그리지 않는다. onText: 글을 누르면(휴대폰: 질문 카드 열기), 없으면 온 글로 편다
+function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
   const t = useT();
   const [, tick] = useState(0);
   const [open, setOpen] = useState(false);
@@ -220,10 +235,11 @@ function NowRow({ s, read, items, error = null, onTerminal, onText }) {
   const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;
   useEffect(() => { setOpen(false); }, [x.text]);
+  if (rowPlace(x) !== place) return null;
   const tap = x.k === 'ask' && onText;
   const press = (e) => { stop(e); if (tap) onText(); else setOpen((v) => !v); };
   return (
-    <div className={`rv-now ${x.k}${open ? ' open' : ''}`} data-role="read-now" data-k={x.k}>
+    <div className={`rv-now ${place} ${x.k}${open ? ' open' : ''}`} data-role="read-now" data-k={x.k}>
       <span className="rv-dot" aria-hidden="true" />
       <button type="button" className={`txt nodrag${tap ? ' tap' : ''}`} data-action={tap ? 'read-ask' : 'read-now-text'} title={x.text} onMouseDown={stop} onClick={press}><span>{x.text}</span>{tap ? <Ic k="chev" /> : null}</button>
       {st ? <span className="steps" data-role="read-steps" title={t('read.steps', { n: st.label })} aria-label={t('read.steps', { n: st.label })}>{st.marks.map((m, i) => <i key={i} className={m} />)}{st.many ? <small>{st.label}</small> : null}</span> : null}
@@ -241,14 +257,16 @@ function useReadItems(s) {
 export function ReadView(props) { return <Read key={props.s.sessionId} {...props} />; }
 function Read({ s, className = '', error = null, onTerminal, onText }) {
   const { read, items } = useReadItems(s);
+  const t = useT();
   const scale = useStore((st) => st.termScale);
+  const now = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, error }, t);
   const dirs = [s.cwdNow, s.git && s.git.cwd, s.cwd, s.git && s.git.root].filter(Boolean).join('|');
   const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
     <div className={`rv ${className}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
-      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} />
-      <NowRow s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
+      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} tailKey={rowPlace(now) === 'tail' ? now.k : ''} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
+      <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
       <StatusBar s={s} v={read.v} />
     </div>
     </HrefPiece.Provider></TextPiece.Provider></PathBases.Provider>
