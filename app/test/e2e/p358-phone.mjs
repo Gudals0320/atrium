@@ -194,7 +194,7 @@ async function runCombos({ before = false } = {}) {
         const q = await one('[data-role=mp-over] .mt-mp-q');
         const btns = await box('[data-role=mp-over] .mt-mp-btn');
         const pager = await pg.$eval('[data-role=mp-over-pager]', (e) => e.textContent).catch(() => null);
-        check('[' + tag + '] 겹친 카드: 터미널 칸의 절반 아래, 질문 14px, 단추 13px, 넘기기 1/3', ov && ov.h <= tb.h * 0.5 + 1 && q && Math.abs(q.fs - 14) < 0.6 && btns.length && btns.every((b) => Math.abs(b.fs - 13) < 0.6) && pager === '1/3', { ov, tb: tb.h, q: q && q.fs, btns: btns.map((b) => b.fs + ':' + b.h), pager });
+        check('[' + tag + '] 겹친 카드: 터미널 칸의 절반 아래, 질문 14px, 단추 13px, 넘기기 1/3', ov && ov.h <= tb.h * 0.5 + 3 /* 상한 50% 밖에 테두리 2px */ && q && Math.abs(q.fs - 14) < 0.6 && btns.length && btns.every((b) => Math.abs(b.fs - 13) < 0.6) && pager === '1/3', { ov, tb: tb.h, q: q && q.fs, btns: btns.map((b) => b.fs + ':' + b.h), pager });
         // 5 할 일 쪽(2/3): 보기 단추 두 줄 안
         await pg.click('[data-action=mp-over-next]');
         await sleep(500);
