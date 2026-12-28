@@ -99,7 +99,7 @@ export function codexSubagentProgress({ threadId, home, turnStartedAt = 0, now =
         const h = codexSubMeta(readSlice(fsx, file, 0, Math.min(HEAD_BYTES, st.size)));
         if (!h && st.size < 64) continue; // 아직 쓰는 중인 머리: 다음에 다시 본다
         if (!h || (h.parent !== me && h.root !== me)) { cache.set(file, false); continue; }
-        c = { id: h.id || child, startedAt: h.startedAt || Math.round(st.birthtimeMs || st.mtimeMs), name: [h.task, h.nickname].filter(Boolean).length === 2 ? `${h.task} (${h.nickname})` : h.task || h.nickname || child, depth: h.depth, fromOrdinal: h.fromOrdinal, state: 'running', endedAt: null };
+        c = { id: h.id || child, startedAt: h.startedAt || Math.round(st.birthtimeMs || st.mtimeMs), name: [h.task, h.nickname].filter(Boolean).length === 2 ? `${h.task} (${h.nickname})` : h.task || h.nickname || child, depth: h.depth, fromOrdinal: h.fromOrdinal, state: 'running', endedAt: null, src: 'codex', file };
         cache.set(file, c);
       }
       if (c.state === 'running') {

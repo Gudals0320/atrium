@@ -4,6 +4,7 @@
 //   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
 //   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
 //   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from? } | { ok: false, why }
+//   subs: 도는 서브에이전트 줄 { total, running, failed, cancelled, items: [{ name, state, startedAt, endedAt, now? }] } | null(subagent-now.mjs)
 //   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
 // - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
 //   판 알림 머리("[Atrium]")를 보고, 그것도 없으면 터미널에 직접 친 사람 글이다.
@@ -24,6 +25,7 @@ import { claudeLineMessages, bashInputOf } from './transcript.mjs';
 import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
 import { shellWords } from './atrium-allow.mjs';
 import { isSdk } from './sdk-session.mjs';
+import { subsView } from './subagent-now.mjs';
 
 export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
 const SPAN_MAX = 8 << 20; // 한 번에 거슬러 읽는 바이트 상한(도구만 수천 번인 턴)
@@ -375,7 +377,7 @@ export class ReadView {
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line };
+    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s) };
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
@@ -389,6 +391,7 @@ export class ReadView {
     return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, more: st > 0 || !e.complete };
   }
 
+  subs(s) { try { return subsView(this.b.progress ? this.b.progress.view(s) : null, s.rt && s.rt.turn); } catch (e) { if (this.b.log) this.b.log('read view subs error', e && e.message); return null; } }
   // 보낸 글이 받는 쪽에 들어갔는지(바뀌므로 읽을 때마다)
   outOf(e) {
     const o = {};
