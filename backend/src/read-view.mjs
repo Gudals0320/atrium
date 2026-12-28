@@ -38,23 +38,29 @@ function gistInput(name, i) {
   if (Array.isArray(i.questions)) o.questions = i.questions.slice(0, 4).map((q) => ({ question: clip(String((q && q.question) || ''), 300) }));
   return o;
 }
-// REPL 안에서 도는 도구. 대화 기록에는 REPL이 끝난 뒤에야 적히므로, 기록에 REPL·Poll이 열려 있는 동안만 hook이 남긴 최근 호출(rt.recentPre, 읽기만 한다)에서
+// REPL 안에서 도는 도구. 대화 기록에는 REPL이 끝난 뒤에야 적히므로, 기록에 REPL·Poll이 열려 있거나 REPL이 띄우기만 하고 돌아온 동안만 hook이 남긴 최근 호출(rt.recentPre, 읽기만 한다)에서
 // 기록에 결과가 아직 없는 마지막 것을 고른다. 안의 도구가 없으면 REPL 자체. 그 밖의 도구는 기록의 열린 호출로 안다(null)
 const SHELL_TOOLS = /^(REPL|Poll)$/;
 export function runningOf(rt, msgs) {
   const pre = (rt && rt.recentPre) || [];
   if (!pre.length || !rt.turn || rt.turn.endedAt) return null;
-  const done = new Set(); let open = false;
+  const done = new Set(); let open = null; // null: 아직 모른다. 뒤에서부터 처음 만난 표시로 정한다
   for (let i = msgs.length - 1; i >= 0 && msgs[i].role !== 'user'; i--) {
     const m = msgs[i];
-    if (m.role === 'tool_result') done.add(m.toolUseId); else if (m.role === 'tool_use' && SHELL_TOOLS.test(m.tool) && !done.has(m.toolUseId)) { open = true; }
+    if (m.role === 'tool_result') { done.add(m.toolUseId); if (m.ran && open == null) open = true; }
+    else if (m.role === 'tool_use' && SHELL_TOOLS.test(m.tool)) { if (!done.has(m.toolUseId)) open = true; else if (m.tool === 'Poll' && open == null) open = false; }
   }
   if (!open) return null;
   const l = [...pre].reverse();
   const x = l.find((y) => !SHELL_TOOLS.test(y.tool) && y.toolUseId && !done.has(y.toolUseId)) || l.find((y) => y.tool === 'REPL');
   if (!x) return null;
   let input = null; try { input = JSON.parse(x.input); } catch { /* 요점 없이 이름만 */ }
-  return { tool: x.tool, input: gistInput(x.tool, input) };
+  const g = gistInput(x.tool, input);
+  if (g.command && !g.description && x.tool !== 'REPL') { // 안의 명령에 설명이 없으면 그 REPL의 설명으로
+    const r = l.find((y) => y.tool === 'REPL'); let d = null; try { d = r && JSON.parse(r.input).description; } catch { /* 명령 글로 */ }
+    if (typeof d === 'string' && d) g.description = clip(d, 300);
+  }
+  return { tool: x.tool, input: g };
 }
 const TASK_NO = /^\s*Task #(\d+) created/;
 const SENDS = /\b(?:atrium|mtask)\b[\s\S]*\b(?:prompt|child)\b/;
@@ -85,6 +91,7 @@ export function readLineMessages(o, seq, { full = false } = {}) {
       const x = { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: m.isError };
       if (full) x.text = m.text;
       if (no) x.taskNo = no[1];
+      if (/^\s*\(dispatched #\d+/.test(m.text || '')) x.ran = true; // REPL이 띄우고 바로 돌아왔다: 안의 도구는 아직 돈다
       out.push(x);
     } else out.push(m.role === 'assistant' ? { ...m, text: clip(m.text, TEXT_MAX) } : m);
   }
@@ -207,7 +214,7 @@ export class ReadView {
         continue;
       }
       if (m.role === 'tool_result') {
-        const use = useOf(m.toolUseId), { _sent, ...x } = m;
+        const use = useOf(m.toolUseId), { _sent, ran, ...x } = m;
         if (use && use.sends && use.at && !m._sent) {
           // REPL 안에서 돈 명령은 REPL이 끝날 때 한꺼번에 적힌다: 시각은 그 REPL이 시작한 때부터 본다. 여럿이면 명령에 든 글로 가른다
           const from = /^repl_/.test(m.toolUseId || '') ? replBefore(e.msgs, use) : use.at;

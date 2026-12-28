@@ -200,10 +200,12 @@ test('REPL 안에서 도는 도구는 hook이 남긴 최근 호출에서 읽는�
   const now = async () => (await rv.read({ session: 'w' })).now;
   h('UserPromptSubmit'); put(file('w'), [L.user(1, 'q'), L.tool(2, 'r', 'REPL', { code: 'x' })]); assert.equal(await now(), null);
   h('PreToolUse', 'REPL', 'r'); assert.equal((await now()).tool, 'REPL');
-  h('PreToolUse', 'Bash', 'b'); h('PreToolUse', 'Poll', 'p'); put(file('w'), [L.result(3, 'r', '(dispatched #1)'), L.tool(3, 'p', 'Poll', {})]);
+  s.rt.recentPre[0].input = JSON.stringify({ code: 'x', description: '시험 돌리기' }); h('PreToolUse', 'Bash', 'b'); assert.equal((await now()).input.description, '시험 돌리기'); s.rt.recentPre[0].input = '{}'; h('PreToolUse', 'Poll', 'p'); put(file('w'), [L.result(3, 'r', '(dispatched #1)'), L.tool(3, 'p', 'Poll', {})]);
   assert.deepEqual(await now(), { tool: 'Bash', input: { command: 'sleep 5' } });
   put(file('w'), [L.tool(4, 'b', 'Bash', { command: 'sleep 5' }), L.result(5, 'b', '')]); assert.equal((await now()).tool, 'REPL', '결과가 적힌 도구는 끝났다');
   put(file('w'), [L.result(6, 'p', '끝')]); assert.equal(await now(), null);
+  put(file('w'), [L.tool(7, 'r2', 'REPL', { code: 'y' }), L.result(7, 'r2', '(dispatched #2)')]); h('PreToolUse', 'REPL', 'r2'); h('PreToolUse', 'Bash', 'b2');
+  assert.equal((await now()).tool, 'Bash', 'Poll이 아직 기록에 없어도 띄운 REPL은 도는 중이다');
   h('Stop'); assert.equal(await now(), null);
 });
 
