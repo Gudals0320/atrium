@@ -1,0 +1,165 @@
+// 읽기 화면(판 쪽): 대화 기록 → 그릴 것(session.read)과 카드마다 켜고 끄기(session.readView). 표본 기록은 모두 지어낸 것이다.
+// 불변식: 코드 변경 내용·파일 내용은 싣지 않는다, 사람·세션·판 글은 전달 기록으로 가른다(머리 글은 전달 기록이 없을 때만), 묶음은 글마다 나눈다,
+//   이어 읽기는 새로 쓰인 것만 준다, 기록이 바뀌면(/clear) 처음부터 준다, session.messages의 꼴은 그대로다
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Store } from '../src/store.mjs';
+import { newRuntime } from '../src/state.mjs';
+import { Backend } from '../src/backend.mjs';
+import { packText } from '../src/text.mjs';
+import { ReadView, ReadReader, setReadView, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readview-'));
+const T0 = Date.parse('2026-12-20T01:00:00Z');
+const iso = (s) => new Date(T0 + s * 1000).toISOString();
+const L = {
+  user: (s, text, x = {}) => ({ type: 'user', timestamp: iso(s), message: { role: 'user', content: text }, ...x }),
+  text: (s, text) => ({ type: 'assistant', timestamp: iso(s), message: { role: 'assistant', content: [{ type: 'text', text }] } }),
+  tool: (s, id, name, input) => ({ type: 'assistant', timestamp: iso(s), message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } }),
+  result: (s, id, out, bad) => ({ type: 'user', timestamp: iso(s), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out, ...(bad ? { is_error: true } : {}) }] } }),
+  queued: (s, prompt, mode = 'prompt') => ({ type: 'attachment', timestamp: iso(s), attachment: { type: 'queued_command', prompt, commandMode: mode } }),
+};
+const put = (f, list) => fs.appendFileSync(f, list.map((x) => JSON.stringify(x) + '\n').join(''));
+
+function board() {
+  const dir = tmp();
+  const b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
+  b.store = new Store(path.join(dir, 'board.db'));
+  b.sessions = new Map();
+  b.api = { broadcast: () => {}, handlers: {} };
+  b.log = () => {}; b.touch = () => {};
+  const casts = [];
+  b.broadcastSession = (s, o) => casts.push([s.name, o && o.cause]);
+  b.queue = { enqueue: () => ({}), pending: () => 0 };
+  b.features = null;
+  let n = 0;
+  const add = (name, extra = {}) => {
+    const s = { sessionId: 'id-' + name, name, cwd: 'C:/t/a', kind: 'claude', origin: 'board', agentName: name, workspaceKey: null, rt: newRuntime({ kind: 'claude', hooked: true }), createdAt: T0, permissionMode: 'default', settingsPath: '', hookToken: '', ...extra };
+    s.rt.transcriptPath = path.join(dir, name + '.jsonl');
+    b.sessions.set(s.sessionId, s);
+    b.store.insertSession({ ...s, runtime: s.rt });
+    return s;
+  };
+  const deliver = (to, text, s, x = {}) => b.store.insertDelivery({ deliveryId: 'd' + (++n), sessionId: 'id-' + to, text, status: 'confirmed', createdAt: T0 + s * 1000, ...x });
+  return { b, add, deliver, casts, dir, rv: new ReadView(b), file: (name) => path.join(dir, name + '.jsonl') };
+}
+const said = (r) => r.messages.filter((m) => m.role === 'user').map((m) => [m.who && m.who.k, (m.who && m.who.name) || null, m.text]);
+
+test('사람·세션·판·입구 글을 전달 기록으로 가른다. 터미널에 친 글은 사람 글이다', async () => {
+  const { add, deliver, rv, file } = board();
+  add('w'); add('head');
+  deliver('w', '세션이 보낸 글', 9, { origin: 'agent', fromSession: 'id-head' });
+  deliver('w', '명령줄에서 보낸 글', 19, { origin: 'human' });
+  deliver('w', '[Atrium] 연결을 끊었습니다', 29, { origin: 'board' });
+  put(file('w'), [L.user(1, '터미널에 친 글'), L.text(2, '답'), L.user(10, '세션이 보낸 글'), L.text(11, '답2'), L.user(20, '명령줄에서 보낸 글'), L.user(30, '[Atrium] 연결을 끊었습니다'), L.user(40, '[Atrium] 옛 알림(전달 기록 없음)')]);
+  assert.deepEqual(said(await rv.read({ session: 'w' })), [
+    ['human', null, '터미널에 친 글'], ['session', 'head', '세션이 보낸 글'], ['human', null, '명령줄에서 보낸 글'],
+    ['board', null, '[Atrium] 연결을 끊었습니다'], ['board', null, '[Atrium] 옛 알림(전달 기록 없음)'],
+  ]);
+});
+
+test('묶어 넣은 글은 글마다 나누고, 첫 요청은 관계 줄을 떼고 부모 이름을 단다', async () => {
+  const { add, deliver, rv, file } = board();
+  add('head'); add('w', { parentSessionId: 'id-head' });
+  deliver('w', '첫 글', 5, { origin: 'agent', fromSession: 'id-head' });
+  deliver('w', '[Atrium] 알림 하나', 6, { origin: 'board' });
+  put(file('w'), [L.user(1, '[Atrium] 관계: 너는 @head의 하위 워커다.\n[Atrium] 약속 줄\n\n버튼을 고쳐 줘'), L.user(10, packText('[Atrium] 밀린 글 2개', ['첫 글', '[Atrium] 알림 하나']))]);
+  assert.deepEqual(said(await rv.read({ session: 'w' })), [['session', 'head', '버튼을 고쳐 줘'], ['session', 'head', '첫 글'], ['board', null, '[Atrium] 알림 하나']]);
+  assert.equal(splitUser('--- 1/2 --- 꼴이 아닌 글', []).length, 1);
+});
+
+test('도는 턴에 넣은 글(queued_command)도 나오고, 하네스 알림·표시 줄은 사람 글이 되지 않는다', async () => {
+  const { add, rv, file } = board();
+  add('w');
+  put(file('w'), [L.queued(1, '중간에 보탠 글'), L.queued(2, '<task-notification><summary>끝</summary></task-notification>', 'task-notification'), L.user(3, '[Request interrupted by user]'), L.user(4, '<bash-input>git status</bash-input>'), L.user(5, '<bash-stdout>깨끗함</bash-stdout>')]);
+  const r = await rv.read({ session: 'w' });
+  assert.deepEqual(said(r), [['human', null, '중간에 보탠 글'], [undefined, null, '<task-notification><summary>끝</summary></task-notification>'], ['human', null, '! git status']]);
+});
+
+test('파일 내용과 바뀐 글, 도구 결과 글은 싣지 않는다. 실패는 알린다. SDK도 고치는 도구는 파일 이름만', () => {
+  const edit = L.tool(1, 't1', 'Edit', { file_path: 'C:/t/a/x.js', old_string: 'SECRET_OLD', new_string: 'SECRET_NEW' });
+  const write = L.tool(1, 't2', 'Write', { file_path: 'C:/t/a/y.js', content: 'SECRET_BODY' });
+  for (const full of [false, true]) {
+    const j = JSON.stringify([edit, write].flatMap((o) => readLineMessages(o, 0, { full })));
+    assert.ok(!/SECRET/.test(j), String(full)); assert.ok(j.includes('x.js') && j.includes('y.js'));
+  }
+  const [m] = readLineMessages(L.result(2, 't1', 'SECRET_RESULT', true), 0);
+  assert.equal(m.isError, true); assert.equal(m.text, undefined);
+  assert.equal(readLineMessages(L.result(2, 't1', '결과'), 0, { full: true })[0].text, '결과');
+});
+
+test('이 세션이 보낸 글은 그 도구 호출에 받는 쪽 이름과 함께 붙는다', async () => {
+  const { add, deliver, rv, file } = board();
+  add('w'); add('qa');
+  deliver('qa', '시험을 돌려 줘', 11, { origin: 'agent', fromSession: 'id-w' });
+  put(file('w'), [L.tool(10, 'a', 'Bash', { command: 'atrium prompt qa "시험을 돌려 줘"' }), L.result(12, 'a', '보냈다'), L.tool(20, 'b', 'Bash', { command: 'atrium prompt nobody "x"' }), L.result(21, 'b', '없다', true)]);
+  const r = await rv.read({ session: 'w' });
+  const [a, c] = r.messages.filter((m) => m.role === 'tool_use');
+  assert.deepEqual(a.sent, [{ to: 'qa', text: '시험을 돌려 줘' }]); assert.equal(a.only, true); assert.equal(a.sends, undefined);
+  assert.equal(c.sent, undefined, '보내지 못한 명령은 그냥 도구 호출');
+});
+
+test('처음은 끝 몇 덩이, 이어 읽기는 새로 쓰인 것만, 위로 더 읽기, 기록이 바뀌면 처음부터', async () => {
+  const { b, add, rv, file, dir } = board();
+  add('w');
+  const list = []; for (let i = 0; i < 30; i++) list.push(L.user(i * 3, 'q' + i), L.tool(i * 3 + 1, 't' + i, 'Read', { file_path: 'f' + i }), L.result(i * 3 + 1, 't' + i, 'x'), L.text(i * 3 + 2, 'a' + i));
+  put(file('w'), list);
+  const r = await rv.read({ session: 'w', blocks: 6 });
+  assert.equal(r.messages[0].text, 'q28'); assert.equal(r.more, true); assert.equal(r.messages.length, 8);
+  const none = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
+  assert.deepEqual(none.messages, []);
+  put(file('w'), [L.text(100, '새 답')]);
+  fs.appendFileSync(file('w'), '{"type":"assistant","timestamp"'); // 쓰는 중인 줄
+  const add1 = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
+  assert.deepEqual(add1.messages.map((m) => m.text), ['새 답']); assert.equal(add1.reset, undefined);
+  const up = await rv.read({ session: 'w', rec: r.rec, beforeSeq: r.firstSeq, blocks: 3 });
+  assert.deepEqual(up.messages.filter((m) => m.text).map((m) => m.text), ['q27', 'a27']);
+  const all = await rv.read({ session: 'w', blocks: 80 }); const top = await rv.read({ session: 'w', rec: r.rec, beforeSeq: all.firstSeq, blocks: 80 });
+  assert.equal(top.more, false); assert.equal(top.messages[0].text, 'q0');
+  b.sessions.get('id-w').rt.transcriptPath = path.join(dir, 'w2.jsonl');
+  put(path.join(dir, 'w2.jsonl'), [L.user(200, '새 대화')]);
+  const n = await rv.read({ session: 'w', rec: r.rec, afterSeq: r.lastSeq });
+  assert.equal(n.reset, true); assert.deepEqual(n.messages.map((m) => m.text), ['새 대화']);
+});
+
+test('기록이 없거나 Claude Code가 아니면 까닭을 준다', async () => {
+  const { add, rv } = board();
+  add('w'); add('c', { kind: 'codex' });
+  assert.equal((await rv.read({ session: 'w' })).why, 'no_record');
+  assert.equal((await rv.read({ session: 'c' })).why, 'kind');
+});
+
+test('할 일 단계: 만들기·바꾸기·지우기, 다 끝나면 없음, 새 목록은 새로 센다', () => {
+  const mk = (id, no) => [{ role: 'tool_use', tool: 'TaskCreate', toolUseId: id, input: {} }, { role: 'tool_result', toolUseId: id, taskNo: no }];
+  const up = (taskId, status) => ({ role: 'tool_use', tool: 'TaskUpdate', toolUseId: 'u', input: { taskId, status } });
+  const a = [...mk('a', '1'), ...mk('b', '2'), ...mk('c', '3'), up('1', 'completed'), up('2', 'in_progress')];
+  assert.deepEqual(stepsOf(a), { steps: { total: 3, done: 1, doing: 1 }, orphan: false });
+  const done = [...a, up('2', 'completed'), up('3', 'deleted')];
+  assert.equal(stepsOf(done).steps, null);
+  assert.deepEqual(stepsOf([...done, ...mk('d', '4')]).steps, { total: 1, done: 0, doing: 0 });
+  assert.equal(stepsOf([up('9', 'in_progress')]).orphan, true);
+  assert.equal(stepsOf([]).steps, null);
+});
+
+test('덩이 세기와 앞 버리기', () => {
+  const u = { role: 'user', seq: 0 }, t = (seq) => ({ role: 'tool_use', seq });
+  assert.equal(blocksBack([u, { ...t(1) }, { ...t(2) }, { role: 'assistant', seq: 3 }], 4, 2), 1);
+  assert.equal(blocksBack([t(1), t(2)], 2, 1), -1, '묶음의 앞끝을 모른다');
+  const e = { msgs: Array.from({ length: 7000 }, (_, i) => ({ seq: Math.floor(i / 2) })), from: 0, complete: true };
+  new ReadReader().trim(e);
+  assert.ok(e.msgs.length <= 4001); assert.equal(e.from, e.msgs[0].seq); assert.equal(e.complete, false);
+});
+
+test('카드 얼굴: 기본은 터미널, 켜면 판 기록에 남고 다시 열어도 그대로', () => {
+  const { b, add, casts, dir } = board();
+  const s = add('w');
+  assert.equal(b.summary(s).readView, false);
+  assert.deepEqual(setReadView(b, { session: 'w', on: true }), { sessionId: 'id-w', readView: true, changed: true });
+  assert.equal(setReadView(b, { session: 'w', on: true }).changed, false);
+  assert.equal(b.summary(s).readView, true); assert.deepEqual(casts, [['w', 'read_view']]);
+  b.store.close();
+  const st = new Store(path.join(dir, 'board.db')); assert.equal(st.getSession('id-w').readView, true); st.close();
+});

@@ -1,0 +1,262 @@
+// 읽기 화면(카드와 휴대폰이 터미널 대신 대화 기록으로 그리는 얼굴)의 판 쪽.
+// - session.read { session, rec?, afterSeq?, beforeSeq?, blocks? } → 대화 기록에서 그릴 것만. 읽기만 한다(session.messages·바깥 입구의 꼴은 그대로).
+//   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
+//   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
+//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn } | { ok: false, why }
+//   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
+// - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
+//   판 알림 머리("[Atrium]")를 보고, 그것도 없으면 터미널에 직접 친 사람 글이다.
+//   who: { k: 'human' | 'entry' | 'session' | 'board', name? }. entry(바깥 입구)는 판에서 사람 글로 친다(이름만 붙는다)
+// - 이 세션이 남에게 보낸 글(atrium prompt·child)은 그 도구 호출의 sent: [{ to, text }]. 명령 글을 풀지 않고, 호출하는 동안 이 세션이 만든 전달을 찾는다
+// - 코드 변경 내용은 싣지 않는다: 고치는 도구는 파일 이름만. 보통 세션은 도구 결과 글도 싣지 않는다(실패했는지만). SDK 세션은 터미널이 없어 결과 앞부분을 싣는다
+import path from 'node:path';
+import { ConvoReader, slimInput } from './convo-read.mjs';
+import { convoSourceOf } from './convo-jump.mjs';
+import { claudeLineMessages, bashInputOf } from './transcript.mjs';
+import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
+import { shellWords } from './atrium-allow.mjs';
+import { isSdk } from './sdk-session.mjs';
+
+export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
+const SPAN_MAX = 8 << 20; // 한 번에 거슬러 읽는 바이트 상한(도구만 수천 번인 턴)
+const KEEP_MSGS = 6000, KEEP_AFTER = 4000; // 담아 두는 메시지 수. 넘으면 앞을 버리고 필요할 때 다시 읽는다
+const TEXT_MAX = 60000; // 글 하나의 상한
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// ---------- 기록 한 줄 → 메시지 ----------
+const EDIT = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
+const GIST_KEYS = ['description', 'file_path', 'notebook_path', 'pattern', 'path', 'url', 'query', 'skill', 'subagent_type', 'taskId', 'status'];
+// 보통 세션이 싣는 도구 입력: 요점에 드는 칸만(파일 내용·바뀐 글은 없다)
+function gistInput(name, i) {
+  const o = {};
+  if (!isObj(i)) return o;
+  for (const k of GIST_KEYS) if (typeof i[k] === 'string') o[k] = clip(i[k], 300);
+  const cmd = typeof i.command === 'string' ? i.command : typeof i.code === 'string' ? i.code : null;
+  if (cmd != null) o.command = clip(cmd, 300);
+  if (Array.isArray(i.todos)) o.todos = i.todos.map((x) => ({ status: x && x.status }));
+  if (Array.isArray(i.questions)) o.questions = i.questions.slice(0, 4).map((q) => ({ question: clip(String((q && q.question) || ''), 300) }));
+  return o;
+}
+const TASK_NO = /^\s*Task #(\d+) created/;
+const SENDS = /\b(?:atrium|mtask)\b[\s\S]*\b(?:prompt|child)\b/;
+const rawCommand = (i) => (isObj(i) ? (typeof i.command === 'string' ? i.command : typeof i.code === 'string' ? i.code : '') : '');
+
+// 줄 하나(JSON) → 메시지들. full: SDK 세션(도구 입력·결과 앞부분도)
+export function readLineMessages(o, seq, { full = false } = {}) {
+  // 도는 턴에 넣은 글(스티어링, 하네스 대기 글)은 user 줄이 아니라 attachment로 남는다
+  if (isObj(o) && o.type === 'attachment' && !o.isSidechain && isObj(o.attachment) && o.attachment.type === 'queued_command') {
+    const p = o.attachment.prompt;
+    const text = unwrapPasted(typeof p === 'string' ? p : Array.isArray(p) ? p.filter((x) => isObj(x) && x.type === 'text').map((x) => x.text).join('\n') : '');
+    return text.trim() ? [{ seq, at: o.timestamp ? Date.parse(o.timestamp) : null, role: 'user', text: clip(text, TEXT_MAX) }] : [];
+  }
+  const out = [];
+  for (const m of claudeLineMessages(o, seq, { notes: true })) {
+    if (m.role === 'note') continue; // 거부·중단 표시, 슬래시 명령, 압축 요약
+    if (m.role === 'user') {
+      if (/^\s*<bash-(?:stdout|stderr)>/.test(m.text)) continue;
+      const cmd = bashInputOf(m.text);
+      out.push({ ...m, text: clip(cmd != null ? `! ${cmd}` : m.text, TEXT_MAX) });
+    } else if (m.role === 'tool_use') {
+      const raw = rawCommand(m.input);
+      const x = { ...m, input: EDIT.test(m.tool) || !full ? gistInput(m.tool, m.input) : slimInput(m.input) };
+      if (raw && raw.length < 65536 && SENDS.test(raw)) { x.sends = true; x.only = !!shellWords(raw, m.tool === 'PowerShell' ? 'powershell' : 'bash'); }
+      out.push(x);
+    } else if (m.role === 'tool_result') {
+      const no = TASK_NO.exec(m.text || '');
+      const x = { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: m.isError };
+      if (full) x.text = m.text;
+      if (no) x.taskNo = no[1];
+      out.push(x);
+    } else out.push(m.role === 'assistant' ? { ...m, text: clip(m.text, TEXT_MAX) } : m);
+  }
+  return out;
+}
+
+export class ReadReader extends ConvoReader {
+  parser(k) { const full = k === 'claude-sdk'; return (o, seq) => readLineMessages(o, seq, { full }); }
+  // 오래 자란 기록은 앞을 버린다(줄 경계에서). 앞이 다시 필요하면 back이 그 자리부터 거슬러 읽는다
+  trim(e) {
+    if (e.msgs.length <= KEEP_MSGS) return;
+    let i = e.msgs.length - KEEP_AFTER;
+    while (i > 0 && e.msgs[i - 1].seq === e.msgs[i].seq) i--;
+    if (i <= 0) return;
+    e.msgs = e.msgs.slice(i); e.from = e.msgs[0].seq; e.complete = false;
+  }
+}
+
+// ---------- 창 자르기(순수 함수) ----------
+const isTool = (m) => m.role === 'tool_use' || m.role === 'tool_result';
+// end(빼고) 앞에서 n덩이를 거슬러 간 자리. 덩이의 앞끝을 아직 모르면(더 읽어야 하면) -1
+export function blocksBack(msgs, end, n) {
+  let i = end, left = n;
+  while (left > 0) {
+    if (i <= 0) return -1;
+    i--;
+    if (isTool(msgs[i])) { while (i > 0 && isTool(msgs[i - 1])) i--; if (i === 0) return -1; }
+    left--;
+  }
+  while (i > 0 && msgs[i - 1].seq === msgs[i].seq) i--; // 한 줄에서 나온 메시지는 나누지 않는다
+  return i;
+}
+
+// 할 일 목록(TaskCreate·TaskUpdate, 옛 TodoWrite) → { total, done, doing } | null. 다 끝난 뒤 새로 만들면 새 목록이다
+export function stepsOf(msgs) {
+  let tasks = new Map(); const making = new Map(); let orphan = false;
+  const open = () => [...tasks.values()].some((x) => x !== 'completed');
+  for (const m of msgs) {
+    if (m.role === 'tool_result' && m.taskNo && making.has(m.toolUseId)) { making.delete(m.toolUseId); if (tasks.size && !open()) tasks = new Map(); tasks.set(m.taskNo, 'pending'); continue; }
+    if (m.role !== 'tool_use') continue;
+    if (m.tool === 'TaskCreate') making.set(m.toolUseId, true);
+    else if (m.tool === 'TaskUpdate' && m.input && m.input.taskId) {
+      const id = String(m.input.taskId), st = m.input.status;
+      if (!st) continue;
+      if (!tasks.has(id)) orphan = true;
+      if (st === 'deleted') tasks.delete(id); else tasks.set(id, st);
+    } else if (m.tool === 'TodoWrite' && m.input && Array.isArray(m.input.todos)) tasks = new Map(m.input.todos.map((x, i) => [`w${i}`, x.status || 'pending']));
+  }
+  const all = [...tasks.values()];
+  const v = all.length && open() ? { total: all.length, done: all.filter((x) => x === 'completed').length, doing: all.filter((x) => x === 'in_progress').length } : null;
+  return { steps: v, orphan };
+}
+
+// ---------- 누가 보낸 글인가(순수 함수) ----------
+const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+const same = (a, b) => promptMatches(a, b) || squash(a) === squash(b);
+// 글 하나 + 그 앞 전달들(새것부터) → { k, from?, via? }. used: 이미 맞춘 전달(같은 글을 두 번 보낸 때)
+function whoOf(text, rows, used) {
+  const d = rows.find((x) => !used.has(x.deliveryId) && same(x.text, text)) || rows.find((x) => same(x.text, text));
+  if (d) {
+    used.add(d.deliveryId);
+    if (d.origin === 'human') return { k: 'human' };
+    if (d.origin === 'entry') return { k: 'entry', via: d.via || null };
+    if (d.origin === 'agent') return { k: 'session', from: d.fromSession || null };
+    return { k: 'board' };
+  }
+  if (!startsAsBoardNotice(text)) return { k: 'human' };
+  return promptTask(text) === null ? { k: 'board' } : { k: 'session', from: null }; // 관계 줄 + 할 일 = 부모가 맡긴 첫 요청
+}
+// 사용자 줄 하나 → [{ who, text }](묶음이면 글마다)
+export function splitUser(text, rows, used = new Set()) {
+  const whole = rows.some((x) => same(x.text, text));
+  const pieces = whole ? null : packPieces(text);
+  return (pieces || [text]).map((x) => {
+    const who = whoOf(x, rows, used);
+    return { who, text: who.k === 'session' ? promptTask(x) || x : x };
+  });
+}
+
+const numOr = (v, d) => (v == null || v === '' || !Number.isFinite(Number(v)) ? d : Number(v));
+
+export class ReadView {
+  constructor(b, { reader = new ReadReader({ max: 24 }) } = {}) { this.b = b; this.reader = reader; }
+  handlers() { return { 'session.read': (p) => this.read(p || {}), 'session.readView': (p) => setReadView(this.b, p || {}) }; }
+
+  nameOf(id) {
+    if (!id) return null;
+    const s = this.b.sessions.get(id);
+    if (s) return s.label || s.name;
+    try { const r = this.b.store.getSession(id); return r ? r.label || r.name : null; } catch { return null; }
+  }
+
+  // 메시지에 who·sent를 붙인다. 한 번 정한 것은 메시지에 담아 둔다(전달 기록은 바뀌지 않는다). 이름은 바뀔 수 있어 줄 때마다 찾는다
+  dress(s, e, list) {
+    const st = this.b.store;
+    const out = [];
+    const view = (w) => {
+      if (w.k === 'entry') return { k: 'entry', name: this.entryName(w.via) };
+      if (w.k === 'session') return { k: 'session', name: this.nameOf(w.from || s.parentSessionId) };
+      return { k: w.k };
+    };
+    if (!e.used) e.used = new Set();
+    for (const m of list) {
+      if (m.role === 'user') {
+        if (/^\s*<task-notification>/.test(m.text)) { out.push(m); continue; }
+        if (!m._parts) m._parts = splitUser(m.text, st.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60), e.used);
+        m._parts.forEach((x, i) => out.push({ seq: m.seq, ...(i ? { i } : {}), at: m.at, role: 'user', text: x.text, who: view(x.who) }));
+        continue;
+      }
+      if (m.role === 'tool_use' && m.sends) {
+        const { sends, only, _sent, ...x } = m;
+        const res = m._sent ? null : e.msgs.find((y) => y.role === 'tool_result' && y.toolUseId === m.toolUseId);
+        const sent = _sent || (m.at ? st.deliveriesFrom(s.sessionId, m.at - 1000, ((res && res.at) || Date.now()) + 1000).filter((d) => !e.used.has(d.deliveryId)) : []);
+        if (!m._sent && res) { m._sent = sent; for (const d of sent) e.used.add(d.deliveryId); }
+        if (sent.length) { x.sent = sent.map((d) => ({ to: this.nameOf(d.sessionId), text: clip(promptTask(d.text) || d.text, TEXT_MAX) })); if (only) x.only = true; }
+        out.push(x);
+        continue;
+      }
+      out.push(m);
+    }
+    return out;
+  }
+  entryName(via) {
+    const es = this.b.entryServer && this.b.entryServer.entries;
+    try { const x = es && typeof es.get === 'function' ? es.get(via) : null; return (x && x.name) || null; } catch { return null; }
+  }
+
+  async read(p) {
+    const b = this.b;
+    const s = b.resolve(p.session ?? p.sessionId);
+    if ((s.kind || 'claude') !== 'claude') return { ok: false, why: 'kind' };
+    const r = convoSourceOf(b, s);
+    const turn = (s.rt && s.rt.turn) || null;
+    if (!r.src) return { ok: false, why: r.why, turn };
+    const e = this.reader.entry({ k: isSdk(s) ? 'claude-sdk' : 'claude', f: r.src.f });
+    let ok;
+    try { ok = await this.reader.sync(e); } catch (err) { if (b.log) b.log('read view error', err && err.message); return { ok: false, why: 'unreadable', turn }; }
+    if (!ok.exists) return { ok: false, why: 'no_record', turn };
+    this.reader.trim(e);
+    const rec = path.basename(r.src.f, '.jsonl');
+    const n = Math.min(Math.max(1, Math.floor(numOr(p.blocks, BLOCKS_DEFAULT))), BLOCKS_MAX);
+    const R = this.reader;
+    const cont = p.rec === rec; // 같은 기록을 이어 읽는다
+    const last = () => (e.msgs.length ? e.msgs[e.msgs.length - 1].seq : -1);
+    const wide = (end) => { const stop = end - SPAN_MAX; return () => e.from <= stop; };
+    if (cont && p.beforeSeq != null) {
+      const before = numOr(p.beforeSeq, 0);
+      const idx = (msgs) => { const i = msgs.findIndex((m) => m.seq >= before); return i < 0 ? msgs.length : i; };
+      const far = wide(before);
+      R.until(e, (msgs) => far() || blocksBack(msgs, idx(msgs), n) >= 0);
+      const end = idx(e.msgs);
+      const st = Math.max(0, blocksBack(e.msgs, end, n));
+      const list = e.msgs.slice(st, end);
+      return { ok: true, rec, messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : before, more: st > 0 || !e.complete };
+    }
+    const steps = this.steps(e);
+    if (cont && p.afterSeq != null && numOr(p.afterSeq, -1) <= last()) {
+      const after = numOr(p.afterSeq, -1);
+      const list = after === last() ? [] : e.msgs.filter((m) => m.seq > after);
+      return { ok: true, rec, messages: this.dress(s, e, list), lastSeq: last(), steps, turn };
+    }
+    const far = wide(e.end);
+    R.until(e, (msgs) => far() || blocksBack(msgs, msgs.length, n) >= 0);
+    const st = Math.max(0, blocksBack(e.msgs, e.msgs.length, n));
+    const list = e.msgs.slice(st);
+    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), more: st > 0 || !e.complete, steps, turn };
+  }
+
+  // 할 일 단계. 목록을 만든 줄이 읽은 앞끝보다 앞이면 상한까지 거슬러 읽는다(기록마다 한 번)
+  steps(e) {
+    let v = stepsOf(e.msgs);
+    if (v.orphan && !e.stepsTried) {
+      e.stepsTried = true;
+      const stop = e.end - SPAN_MAX;
+      this.reader.until(e, (msgs) => e.from <= stop || !stepsOf(msgs).orphan);
+      v = stepsOf(e.msgs);
+    }
+    return v.steps;
+  }
+}
+
+// 카드의 얼굴 고르기: 사람이 카드마다 켜고 끈다(기본 꺼짐 = 터미널). 판 기록(sessions.read_view)이라 다시 켜도 남는다. on이 없으면 뒤집는다
+export function setReadView(b, p = {}) {
+  const s = b.resolve(p.session ?? p.sessionId);
+  const on = p.on === undefined || p.on === null ? !s.readView : !!p.on;
+  const changed = !!s.readView !== on;
+  if (changed) {
+    s.readView = on;
+    b.store.updateSession(s.sessionId, { readView: on });
+    b.store.addEvent(s.sessionId, 'read_view', { on });
+    b.broadcastSession(s, { cause: 'read_view' });
+  }
+  return { sessionId: s.sessionId, readView: on, changed };
+}
