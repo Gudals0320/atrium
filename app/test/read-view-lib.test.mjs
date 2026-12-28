@@ -7,6 +7,7 @@ import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
 import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
+import { parseMarkdown, boldHead, plainText } from '../src/renderer/lib/markdown.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 
@@ -170,4 +171,17 @@ test('서브에이전트가 지금 하는 일: 도구 줄과 같은 이름, 모�
   assert.equal(subNow(null, K), ''); assert.equal(subNow({ k: 'write' }, K), '글 쓰는 중'); assert.equal(subNow({ k: 'think' }, E), 'Thinking'); assert.equal(subNow(T('TodoWrite', {}), K), '생각하는 중');
   assert.equal(subNow(T('Edit', { file_path: 'a/b.css' }), K), '파일 고치기: b.css'); assert.equal(subNow(T('Grep', { pattern: 'x y' }), E), 'Searching: x y'); assert.equal(subNow(T('Agent', { description: 'z' }), K), '서브에이전트에 맡김');
   for (const k of ['read', 'edit', 'run', 'search', 'web', 'other']) for (const l of [ko, en]) assert.match(l.read.sub.now[k], /\{f\}/);
+});
+
+test('제목 대신 쓴 굵은 줄: 문단 전체나 첫 줄이 통째로 굵고 뒤에 글이 있을 때만', () => {
+  const heads = (src) => parseMarkdown(src).map((b, i, l) => boldHead(b, i < l.length - 1)).filter(Boolean).map((h) => [plainText([{ c: h.head }]), plainText([{ c: h.rest }])]);
+  assert.deepEqual(heads('**무엇이 바뀌었나**\n\n글'), [['무엇이 바뀌었나', '']]);
+  assert.deepEqual(heads('**단추 줄:**\n글 **굵게** 더'), [['단추 줄:', '글 굵게 더']]);
+  assert.deepEqual(heads('**단추 줄**:\n- 하나'), [['단추 줄:', '']]);
+  assert.deepEqual(heads('**1. `form.css` 고치기**\n\n글'), [['1. form.css 고치기', '']]);
+  assert.deepEqual(heads('**v2에서 필요**\n\n글'), [['v2에서 필요', '']]);
+  for (const no of ['**남은 것:** 표\n\n글', '앞 **굵게**\n\n글', '**가** **나**\n\n글', '**끝줄**', '글\n\n**끝줄**', '**끝줄:**', '**다 고쳤습니다.**\n\n글', '**Is it done?**\n\n글', '**다 고쳤습니다**\n\n글', '**이렇게 하세요:**\n\n글', '**' + '가'.repeat(61) + '**\n\n글', '- **항목**\n- 둘', '> **인용**\n>\n> 글', '| **칸** | b |\n|---|---|\n| 1 | 2 |\n\n글', '**두\n줄**\n\n글', '**---**\n\n글']) assert.deepEqual(heads(no), [], no);
+  // 쓰는 중: 한 번 제목이 되면 뒤에 글이 더 와도 그대로다
+  const full = '앞 글\n\n**확인한 것**\n\n글이 이어진다\n\n**남은 것:** 표\n\n**다음 일**\n- 하나'; let was = 0;
+  for (let i = 1; i <= full.length; i++) { const n = heads(full.slice(0, i)).length; assert.ok(n >= was, full.slice(0, i)); was = n; } assert.equal(was, 2);
 });

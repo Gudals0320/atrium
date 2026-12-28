@@ -30,7 +30,11 @@
 .rv-ans p { margin: 0 0 8px; white-space: pre-wrap; }
 .rv-ans ul, .rv-ans ol { margin: 4px 0 8px; padding-left: 1.4em; } .rv-ans li { margin: 3px 0; }
 .rv-ans li.task { list-style: none; margin-left: -1.2em; } .rv-ans li.task input { margin: 0 .4em 0 0; vertical-align: middle; }
-.rv-ans h1, .rv-ans h2, .rv-ans h3, .rv-ans h4, .rv-ans h5, .rv-ans h6 { margin: .8em 0 .35em; line-height: 1.3; font-size: 1em; font-weight: 700; } .rv-ans h1 { font-size: 1.25em; } .rv-ans h2 { font-size: 1.14em; }
+/* 제목: H2는 본문보다 뚜렷이 크고 위가 넓다. H3와 제목처럼 쓴 굵은 줄(.rv-bh)은 같은 모양, H4 아래는 굵은 글. .mt-md까지 적어 styles.css의 보통 마크다운 모양을 이긴다 */
+.rv-ans .mt-md :is(h1, h2, h3, h4, h5, h6), .rv-ans .mt-md .rv-bh { margin: 1em 0 .3em; line-height: 1.35; font-size: 1em; font-weight: 700; word-break: keep-all; color: var(--text); }
+.rv-ans .mt-md h1 { margin: 1.1em 0 .45em; font-size: 1.45em; } .rv-ans .mt-md h2 { margin: 1.15em 0 .45em; font-size: 1.32em; } .rv-ans .mt-md h3, .rv-ans .mt-md .rv-bh { margin: 1.15em 0 .35em; font-size: 1.14em; }
+.rv-ans .mt-md .rv-bhp { margin-top: 1.3em; } .rv-ans .mt-md .rv-bh { display: block; margin-top: 0; } .rv-bh strong { font-weight: inherit; }
+.rv-ans .mt-md :is(h1, h2) + :is(h3, h4, .rv-bhp) { margin-top: .5em; } .rv-ans .mt-md > :first-child { margin-top: 0; }
 .rv-ans code { font-family: var(--font-mono); font-size: .88em; background: rgba(255, 250, 235, .07); padding: 1px 5px; border-radius: 4px; }
 .rv-ans pre.mt-md-code { margin: 0 0 8px; padding: 9px 12px; overflow: auto; white-space: pre; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); line-height: 1.5; } .rv-ans pre code { background: none; padding: 0; }
 .rv-ans blockquote { margin: 0 0 8px; padding: 0 0 0 12px; border-left: 3px solid var(--panel-line-2); color: var(--text-2); }

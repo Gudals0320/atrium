@@ -1,7 +1,7 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
 // 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
 import { createContext, useContext, useMemo } from 'react';
-import { parseMarkdown } from './lib/markdown.js';
+import { parseMarkdown, boldHead } from './lib/markdown.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
 import { markdownHref } from './lib/links.js'; // 감사 F 19
@@ -35,11 +35,13 @@ function Inline({ c }) {
   });
 }
 
-function Blocks({ blocks, onToggle, ctr, path = '' }) {
+function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
   const P = useContext(TextPiece);
   return blocks.map((b, i) => {
     const k = `${path}${i}`;
     if (b.t === 'h') { const H = `h${Math.min(6, b.level)}`; return <H key={k}><Inline c={b.c} /></H>; }
+    const bh = boldHeads && b.t === 'p' ? boldHead(b, i < blocks.length - 1) : null; // 모양만 바꾼다: 같은 문단 안에 두어 복사한 글은 그대로다
+    if (bh) return <p key={k} className="rv-bhp"><span className="rv-bh" role="heading" aria-level={3}><Inline c={bh.head} /></span><Inline c={bh.rest} /></p>;
     if (b.t === 'p') return <p key={k}><Inline c={b.c} /></p>;
     if (b.t === 'code') return <pre key={k} className="mt-md-code" data-lang={b.lang || undefined}><code>{P ? <P text={b.text} /> : b.text}</code></pre>;
     if (b.t === 'hr') return <hr key={k} />;
@@ -69,7 +71,8 @@ function Blocks({ blocks, onToggle, ctr, path = '' }) {
   });
 }
 
-export function Markdown({ text, className = '', onToggle }) {
+// boldHeads: 제목 대신 쓴 굵은 줄을 제목 모양으로(읽기 화면만, lib/markdown.js boldHead)
+export function Markdown({ text, className = '', onToggle, boldHeads = false }) {
   const blocks = useMemo(() => parseMarkdown(text), [text]);
-  return <div className={`mt-md ${className}`}><Blocks blocks={blocks} onToggle={onToggle} ctr={{ n: 0 }} /></div>;
+  return <div className={`mt-md ${className}`}><Blocks blocks={blocks} onToggle={onToggle} ctr={{ n: 0 }} boldHeads={boldHeads} /></div>;
 }

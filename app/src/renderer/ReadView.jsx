@@ -121,7 +121,7 @@ const Item = memo(function Item({ it, fresh, detail, st }) {
   const t = useT();
   const cls = fresh ? ' in' : '';
   if (it.type === 'tools') return <div className={`rv-it${cls}`}><Tools calls={it.calls} detail={detail} /></div>;
-  if (it.type === 'assistant') return <div className={`rv-ans nodrag${cls}`} data-role="read-answer" onMouseDown={stop}><Markdown text={it.text} /></div>;
+  if (it.type === 'assistant') return <div className={`rv-ans nodrag${cls}`} data-role="read-answer" onMouseDown={stop}><Markdown text={it.text} boldHeads /></div>;
   if (it.type === 'bgdone') return <div className={`rv-note${cls}`} data-role="read-bgdone" title={it.summary}>{t('sdkFace.bgDone')}{it.summary ? `: ${it.summary}` : ''}</div>;
   // 이 세션이 남에게 보낸 글: 받은 말풍선과 헷갈리지 않게 채우지 않은 칸에 보내기 표시와 들어갔는지를 적는다
   if (it.type === 'sent') { const k = sentKey(st); return <Bubble cls={`rv-sent${cls}`} role="read-sent" k="sent" st={st} head={<><Ic k="send" /><span>{t('read.sentTo', { name: it.to || '?' })}</span>{k ? <i data-role="read-sent-state">{t(k)}</i> : null}</>} text={it.text} lines={4} />; }

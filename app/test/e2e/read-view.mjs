@@ -3,7 +3,7 @@
 //   휴대폰은 기기마다 하나이고 다시 불러와도 남음, 고정·알림 단추는 이름 패널, 노란 줄이 질문 카드를 엶, 움직임 끔 설정
 // live만 진짜 haiku 한 턴을 쓴다. 나머지에는 모델 턴이 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. 대화 기록은 지어낸 것이고, 읽기는 이 프로세스가 실제 ReadView(backend/src/read-view.mjs)로 답한다.
 // 따로 띄운 개발용 판(atrium-dev-readview, 48141, backend/.dev/rv-*)과 휴대폰 흉내 프록시 48241만 쓴다. 그림·결과는 experiments/read-view-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|room|subs|phone|mem|live|stop>  (room: PC 카드의 대화 끝 아래 빈 자리, subs: 아래에 붙은 서브에이전트 줄. 휴대폰 쪽은 phone 안에)
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|room|subs|heads|phone|mem|live|stop>  (room: PC 카드의 대화 끝 아래 빈 자리, subs: 아래에 붙은 서브에이전트 줄, heads: 답의 제목. 휴대폰 쪽은 phone 안에)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -106,7 +106,7 @@ function reader(ids) {
   };
   const step = (x) => ({ type: 'assistant', isSidechain: true, timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'tool_use', content: [typeof x === 'string' ? { type: 'text', text: x } : { type: 'tool_use', id: 'z' + (++toolNo), name: x[0], input: x[1] }] } });
   const subStep = (n, id, x) => fs.appendFileSync(path.join(dir, n, 'subagents', 'agent-' + id + '.jsonl'), JSON.stringify(step(x)) + '\n');
-  return { read: (p) => rv.read(p), subs, subStep, add: (n, list) => fs.appendFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')) };
+  return { read: (p) => rv.read(p), subs, subStep, put: (n, list) => fs.writeFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')), add: (n, list) => fs.appendFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')) };
 }
 // 페이지 안: 셸 세션을 Claude 세션처럼 꾸미고, 읽기·바꾸기 요청을 가로챈다
 const FAKE = ({ patch, phone }) => {
@@ -313,11 +313,34 @@ async function phoneSubs({ pg, ids, go, rd }) {
   call('settings.set', { key: 'language', value: 'ko' }); await size(393); await give('rv-done', [], 'ready'); await go('rv-long'); await go('rv-done'); check('휴대폰: 서브에이전트가 없으면 줄도 없다', !(await see()).on);
 }
 
-async function phone() {
+// 답의 제목과 제목처럼 쓴 굵은 줄. RV_SHOT=before|after로 그림 이름을 가른다
+const PARA = '로그인 화면의 단추 줄은 글자 크기를 그대로 두고 여백만 줄였습니다. **폭 320**에서도 한 줄로 나오고, 넓은 화면에서는 예전과 같습니다.';
+const HEADS = {
+  'rv-empty': ['## 무엇이 바뀌었나', PARA, '### 단추 줄', PARA, '- 여백 12 → 6\n- 글자 크기 그대로', '### 좁은 화면에서 긴 한국어 제목이 두 줄로 넘어갈 때도 잘 읽히는지 보는 제목', PARA, '## 남은 일', '표의 여백은 아직 그대로입니다.', '#### 작은 제목', PARA].join('\n\n'),
+  'rv-error': ['고쳤습니다.', '**무엇이 바뀌었나**', PARA, '**단추 줄:**\n' + PARA, '- **여백** 12 → 6\n- **글자 크기**', '**남은 것:** 표의 여백은 그대로입니다.', '**이 문장은 제목이 아니라 강조한 문장입니다.**', PARA, '**확인한 것**', '| 폭 | 결과 |\n|---|---|\n| 320 | 한 줄 |', '**끝줄은 제목이 아님**'].join('\n\n'),
+};
+async function heads() {
+  const ids = idsOf(), rd = reader(ids), tag = process.env.RV_SHOT || 'after', name = (f) => path.join(OUT, 'heads-' + tag + '-' + f + '.png'); for (const [n, x] of Object.entries(HEADS)) rd.put(n, [L.user(1, '무엇을 고쳤는지 알려 주세요.'), L.text(9, x)]);
+  const patch = patchBy(ids, { 'rv-error': { ...face.idle, error: null, line: null }, 'rv-empty': face.idle }), size = (sel) => { const q = document.querySelector(sel), px = (e) => parseFloat(getComputedStyle(e).fontSize), body = px(q.querySelector('.rv-ans p:not(:has(> .rv-bh))')); const of = (s) => [...q.querySelectorAll('.rv-ans ' + s)].map((e) => [e.textContent, +(px(e) / body).toFixed(2)]); return { h2: of('h2'), h3: of('h3'), h4: of('h4'), bh: of('.rv-bh'), b: of('strong:not(.rv-bh strong)'), wide: q.querySelector('[data-role=read-log]').scrollWidth - q.querySelector('[data-role=read-log]').clientWidth, top: q.querySelector('.rv-ans').firstElementChild.firstElementChild.getBoundingClientRect().top - q.querySelector('.rv-ans').getBoundingClientRect().top }; };
+  const judge = (where, n, x) => { if (tag !== 'after') return log(where + ' ' + JSON.stringify(x)); if (n === 'rv-empty') check(where + ': 제목은 단계마다 크기가 다르고 맨 앞 제목 위에는 빈 자리가 없다', x.h2.every((h) => h[1] >= 1.25) && x.h3.every((h) => h[1] > 1.05 && h[1] < x.h2[0][1]) && x.h4.every((h) => h[1] >= 1) && x.top <= 1 && x.wide <= 0, x); else check(where + ': 제목처럼 쓴 굵은 줄만 제목 모양이다', x.bh.map((h) => h[0]).join('/') === '무엇이 바뀌었나/단추 줄:/확인한 것' && x.bh.every((h) => h[1] > 1.05) && x.b.every((h) => h[1] === 1) && x.wide <= 0, x); };
+  call('settings.set', { key: 'cardFace', value: 'read' }); const { app, page, errs } = await openWin([1500, 1300]);
+  try {
+    await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch }); await sleep(800);
+    for (const [n, f] of [['rv-empty', 'h'], ['rv-error', 'bold']]) { await page.evaluate((name) => { const st = window.__mt.getState(), s = [...st.sessions.values()].find((x) => x.name === name), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, w: 640, h: 900 }); st.nodes = new Map(st.nodes); }, n); await fly(page, n); await sleep(600); judge('PC', n, await page.evaluate(size, N(n))); await page.locator(N(n)).screenshot({ path: name('pc-' + f) }); }
+    check('페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); }
+  await withPhone(ids, rd, async ({ pg, go }) => {
+    await pg.evaluate((p) => { window.__patch = p; }, patch);
+    for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 1100 }); for (const [n, f] of [['rv-empty', 'h'], ['rv-error', 'bold']]) { await go(n); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(1200); judge('휴대폰 ' + w, n, await pg.evaluate(size, '[data-role=mp-session]')); await pg.evaluate(() => { document.querySelector('[data-role=read-log]').scrollTop = 0; }); await sleep(300); await pg.screenshot({ path: name('phone-' + w + '-' + f) }); } }
+  });
+}
+
+// 휴대폰 흉내(등록까지 마친 페이지)를 열고 fn에 준다
+async function withPhone(ids, rd, fn) {
   const { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs'); const pw = await import('playwright');
   const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
   const exe = fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f));
-  const ids = idsOf(), rd = reader(ids); call('settings.set', { key: 'language', value: 'ko' });
+  call('settings.set', { key: 'language', value: 'ko' });
   const sim = startTsSim({ listen: SIM, target: Number(PORT), name: NAME, login: LOGIN, keepOrigin: true }); sim.cfg.ip = LAPTOP_A; await sim.ready;
   const browser = await pw.chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}) });
   try {
@@ -327,6 +350,13 @@ async function phone() {
     const ready = async () => { await pg.waitForSelector('[data-role=mp-ready], [data-role=mp-session]', { state: 'attached', timeout: 60000 }); await sleep(1000); await pg.evaluate(FAKE, { patch: patchBy(ids), phone: true }); };
     await ready();
     const go = async (n) => { await pg.evaluate((i) => window.__mtMobile.open(i), ids[n]); await pg.waitForSelector('[data-role=mp-session][data-session="' + ids[n] + '"]', { timeout: 20000 }); await sleep(1500); };
+    await fn({ pg, ids, rd, go, ready, errs });
+    await ctx.close();
+  } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
+}
+async function phone() {
+  const ids = idsOf();
+  await withPhone(ids, reader(ids), async ({ pg, rd, go, ready, errs }) => {
     const look = () => pg.evaluate(LOOK, '[data-role=mp-session]'), shot = (f) => pg.screenshot({ path: path.join(OUT, f + '.png') });
     await go('rv-done'); let r = await look(); check('휴대폰 기본은 터미널, 키 줄과 바로 치기가 있다', r.seg === 'term' && !r.read && !!(await pg.$('[data-role=mp-keys]')) && !!(await pg.$('[data-action=mp-type-direct]')), r); await shot('phone-term');
     await pg.tap('[data-action=face-read]'); await sleep(1500); r = await look();
@@ -347,8 +377,8 @@ async function phone() {
     call('settings.set', { key: 'language', value: 'en' }); await sleep(900); await go('rv-ask'); r = await look(); check('휴대폰 영어', r.now === 'Asking to run a command', r.now); await shot('phone-ask-en'); call('settings.set', { key: 'language', value: 'ko' });
     await phoneBar({ pg, ids, go });
     await phoneSubs({ pg, ids, go, rd });
-    check('휴대폰 페이지 오류 없음', !errs.length, errs); await ctx.close();
-  } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
+    check('휴대폰 페이지 오류 없음', !errs.length, errs);
+  });
 }
 
 // 휴대폰 아래 상태 칸 한 줄, 이름 패널로 옮긴 예약, 할 일 단추 자리
@@ -479,7 +509,7 @@ async function stop() {
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, room, subs, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, room, subs, heads, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);
