@@ -43,5 +43,5 @@ test('터미널 붙이기: 0.20까지 새로 붙고, 붙은 노드는 0.176까�
 test('영역 이름표의 큰 이름 전환은 같은 textReadable을 쓴다', () => {
   const cv = fs.readFileSync(new URL('../src/renderer/Canvas.jsx', import.meta.url), 'utf8');
   assert.match(cv, /const f = !textReadable\(z, far \? 'frame' : 'term'\);/);
-  assert.match(cv, /pickAttached\(list, vp, screen, \{[^}]*textZoom: true \}\)/);
+  assert.match(cv, /pickAttached\(\w+, vp, screen, \{[^}]*textZoom: true \}\)/);
 });

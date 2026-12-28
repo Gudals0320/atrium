@@ -135,7 +135,8 @@ test('사전: 키 패드 글이 두 언어에 있고, 지운 열쇠는 없다', 
   for (const d of [en, ko]) for (const k of keys) assert.ok(typeof d.phoneKeys[k] === 'string' && d.phoneKeys[k], k);
   assert.equal(ko.phoneKeys.open, '키 패드 열기');
   assert.equal(en.phoneKeys.digit.replace('{n}', '2'), 'Number 2');
-  assert.ok(!/Answer in terminal/.test(JSON.stringify(en)), '없어진 단추 이름을 가리키는 글이 없다');
-  assert.ok(!/터미널에서 답하기/.test(JSON.stringify(ko)));
+  const rest = ({ read, ...d }) => JSON.stringify(d); // 같은 이름의 단추가 읽기 화면(read)에는 있다
+  assert.ok(!/Answer in terminal/.test(rest(en)), '없어진 단추 이름을 가리키는 글이 없다');
+  assert.ok(!/터미널에서 답하기/.test(rest(ko)));
   assert.ok(!/approval bar/.test(JSON.stringify(en)));
 });
