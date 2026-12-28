@@ -25,12 +25,18 @@ export function taskNote(text) {
 
 // 대화 기록 → 그릴 항목. 연속한 도구 호출(사이의 도구 결과 포함)은 { type: 'tools', calls } 한 묶음, 결과는 tool_use_id로 그 호출에 붙인다.
 // max: 끝에서 이만큼만(긴 대화를 다 그리지 않는다). 앞을 잘랐으면 첫 항목이 { type: 'more', n }
+// 읽기 화면(session.read)의 칸: user 줄의 who(보낸 쪽)·i(묶음 안 차례)는 그대로 싣고, 도구 호출의 sent(이 세션이 남에게 보낸 글)는 { type: 'sent', to, text } 항목이 된다
 export function buildItems(messages, { max = 40 } = {}) {
   const items = [];
   const byId = new Map();
   let group = null;
   for (const m of messages || []) {
     if (!m) continue;
+    if (m.role === 'tool_use' && m.sent) {
+      m.sent.forEach((x, i) => items.push({ type: 'sent', seq: m.seq, i, id: m.toolUseId, to: x.to, text: x.text }));
+      group = null;
+      if (m.only) continue; // 보내기만 한 명령은 도구 줄에 또 세지 않는다
+    }
     if (m.role === 'tool_use') {
       if (!group) { group = { type: 'tools', calls: [], seq: m.seq }; items.push(group); }
       const call = { id: m.toolUseId || `${m.seq}-${group.calls.length}`, tool: m.tool, gist: toolGist(m.tool, m.input), input: m.input, result: null };
@@ -43,7 +49,7 @@ export function buildItems(messages, { max = 40 } = {}) {
     if (m.role === 'user') {
       const note = taskNote(m.text);
       if (note) items.push({ type: 'bgdone', seq: m.seq, ...note });
-      else if (String(m.text || '').trim()) items.push({ type: 'user', seq: m.seq, text: m.text });
+      else if (String(m.text || '').trim()) items.push({ type: 'user', seq: m.seq, text: m.text, ...(m.who ? { who: m.who, i: m.i || 0 } : {}) });
     } else if (m.role === 'assistant' && String(m.text || '').trim()) items.push({ type: 'assistant', seq: m.seq, text: m.text });
   }
   if (items.length <= max) return items;

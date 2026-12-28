@@ -3,6 +3,7 @@
 // - 위: 머리줄(뒤로, 이름·상태, 다음 응답 필요, 바로 치기, 알림 끄기, 고정)
 // - 가운데: 그 세션의 살아 있는 터미널(xterm). mterm.js·mterm.css를 세션 화면을 열 때 읽고(첫 열기 묶음에는 없다), 한 번에 하나만 붙인다.
 //   화면을 떠나면 떼고 버린다. 잠들었으면 깨우기, 끝났으면 안내
+// - 읽기 화면(머리줄 "읽기 | 터미널", 이 기기에 기억): 터미널 대신 대화 기록(ReadView.jsx). 터미널을 붙이지 않고 키 줄·바로 치기도 없다. 묻는 중이면 아래 노란 줄이 겹친 카드를 연다
 // - 오른쪽 아래 작은 단추: 기다리는 요청(권한·질문)이 있으면 노란 "응답 필요", 할 일 카드만 있으면 "할 일 n". 기본은 접혀 있고
 //   누르면 겹친 카드(작은 글, 터미널 칸의 절반까지, 넘으면 카드 안 스크롤, 여러 장이면 ‹ 1/2 ›)
 // - 바로 치기(머리줄 키보드 단추): 화면 키보드를 터미널(xterm 입력 칸)에 연다. 붙기 전에 친 글은 TerminalView가 모았다가 붙은 뒤 보낸다
@@ -19,7 +20,9 @@ import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
 import { toneOf, needsYou, isDone, choiceButtons, PINS_KEY, togglePin, readList, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
-import { SessionMuteButton } from './PhonePush.jsx';
+import { useSessionMute, MuteIconButton, BellIcon } from './PhonePush.jsx';
+import { ReadView, FaceSwitch } from './ReadView.jsx'; // 읽기 화면
+import { canRead, readPhoneFace, savePhoneFace } from './lib/read-view.js';
 import { useVoice, VoiceButton, VoiceInterim } from './Voice.jsx';
 import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
@@ -46,6 +49,9 @@ const I = {
 };
 const Ic = ({ d, s }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={s ? { width: s, height: s } : undefined}><path d={d} /></svg>;
 const noFocus = (e) => e.preventDefault();
+// 좁은 화면(세로로 든 휴대폰)에서는 머리줄의 알림·고정 단추를 이름 패널로 옮긴다
+const NARROW = '(max-width: 560px)';
+function useNarrow() { const [n, set] = useState(() => matchMedia(NARROW).matches); useEffect(() => { const q = matchMedia(NARROW), on = () => set(q.matches); q.addEventListener('change', on); return () => q.removeEventListener('change', on); }, []); return n; }
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
 function stateText(t, s) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
@@ -130,7 +136,14 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const [pageKey, setPageKey] = useState(null);
   const sdk = s.billing === 'sdk'; // P363: SDK 세션은 터미널이 없다(마지막 답과 입력칸)
   const alive = isLive(s);
-  const live = alive && !sdk;
+  // 읽기 화면(기기마다 하나, 기본 터미널). 터미널을 붙이지 않는다. SDK 세션은 늘 읽기 화면이다
+  const [face, setFace] = useState(() => readPhoneFace(store()));
+  const readable = canRead(s);
+  const reading = sdk || (readable && face === 'read');
+  const pickFace = (read) => { const v = read ? 'read' : 'term'; setFace(v); savePhoneFace(store(), v); setDirect(false); setOverOpen(false); };
+  const narrow = useNarrow();
+  const mute = useSessionMute(id);
+  const live = alive && !reading; // 터미널을 붙이는가
   const need = needsYou(s);
   const aliveRef = useRef(alive); aliveRef.current = alive;
   const [info, setInfo] = useState(false); // 이름을 누르면: 전체 이름·모델·폴더와 마지막 글 전체
@@ -167,7 +180,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const queue = [...deliveries.values()].filter((d) => d.sessionId === id && !DONE.has(d.status)).sort((a, b) => (a.seq || 0) - (b.seq || 0));
   const a = askNow(s, detail);
   // P358: 오른쪽 아래 작은 단추와 겹친 카드(요청 먼저, 그 뒤 할 일)
-  const btn = overlayButton({ need, todos: mine.length });
+  const btn = overlayButton({ need: need && !reading, todos: mine.length }); // 읽기 화면은 아래 노란 줄이 응답 필요를 보인다
   const pages = overlayPages({ need, todos: mine });
   const found = pages.findIndex((p) => p.key === pageKey);
   const page = clampPage(found < 0 ? 0 : found, pages.length);
@@ -179,18 +192,20 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
     <div className="mt-mp-session" data-role="mp-session" data-session={id} data-state={s.state}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" onClick={onBack}><Ic d={I.back} /><span>{t('phone.list')}</span></button>
-        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s)} />{s.name}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
+        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s)} /><span className="nm">{s.name}</span>{pinned ? <span className="mt-ms-mk" data-role="mp-mark-pin" title={t('mobile.pin')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
         {next && <button type="button" className="mt-mp-next" data-action="mp-next" onClick={() => onGo(next)}>{t('phone.nextShort', { n: needIds.filter((x) => x !== id).length })}<Ic d={I.right} s={16} /></button>}
+        {readable && <FaceSwitch className="phone" on={reading} onPick={pickFace} />}
         {live && <button type="button" className={'mt-mp-ib mt-ms-kbbtn' + (direct ? ' on' : '')} data-action="mp-type-direct" aria-pressed={direct} aria-label={t(direct ? 'mobile.typeDirectOff' : 'mobile.typeDirect')} title={t('mobile.typeDirectTitle')} onPointerDown={noFocus} onClick={typeDirect}><Ic d={I.kb} /></button>}
-        {s.kind !== 'shell' && <SessionMuteButton sessionId={id} />}
-        <button type="button" className={'mt-mp-ib' + (pinned ? ' on' : '')} data-action="mp-pin-session" aria-pressed={pinned} aria-label={t(pinned ? 'mobile.unpin' : 'mobile.pin')} onClick={pin}><Ic d={I.star} /></button>
+        {!narrow && s.kind !== 'shell' && mute && <MuteIconButton m={mute} />}
+        {!narrow && <button type="button" className={'mt-mp-ib' + (pinned ? ' on' : '')} data-action="mp-pin-session" aria-pressed={pinned} aria-label={t(pinned ? 'mobile.unpin' : 'mobile.pin')} onClick={pin}><Ic d={I.star} /></button>}
       </header>
-      <div className="mt-ms-termarea" data-role="mp-termview">
-        {info && <SessionInfo s={s} sub={sub} t={t} onClose={() => setInfo(false)} />}
+      <div className={'mt-ms-termarea' + (reading ? ' reading' : '')} data-role="mp-termview" data-face={reading ? 'read' : 'term'}>
+        {info && <SessionInfo s={s} sub={sub} t={t} onClose={() => setInfo(false)} pinned={pinned} onPin={pin} mute={s.kind !== 'shell' ? mute : null} />}
         {live && <TermPane s={s} scale={scale} direct={direct} onDirectEnd={() => setDirect(false)} />}
-        {sdk && <SdkAnswer s={s} detail={detail} t={t} />}
-        {s.state === 'sleeping' && <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t('phone.asleep')}</p><button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button><LastText detail={detail} t={t} /></div>}
-        {s.state === 'exited' && <div className="mt-mp-cover mt-ms-cover"><p>{t('phone.exited')}</p><LastText detail={detail} t={t} /></div>}
+        {reading && <ReadView s={s} className="phone" error={detail && detail.error} onTerminal={() => pickFace(false)} onText={() => { setPageKey('ask'); setOverOpen(true); }}
+          onWake={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))} />}
+        {!reading && s.state === 'sleeping' && <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t('phone.asleep')}</p><button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button><LastText detail={detail} t={t} /></div>}
+        {!reading && s.state === 'exited' && <div className="mt-mp-cover mt-ms-cover"><p>{t('phone.exited')}</p><LastText detail={detail} t={t} /></div>}
         {btn && !overOpen && (
           <button type="button" className={'mt-ms-overbtn ' + btn.kind} data-action="mp-over-show" data-kind={btn.kind} data-count={btn.n} onClick={() => setOverOpen(true)}>
             {btn.kind === 'need' ? <><span className="mt-mp-dot" data-tone="waiting" />{t('mobileOver.need')}{btn.n > 1 ? ' ' + btn.n : ''}</> : t('termTodos.pill', { n: btn.n })}<Ic d={I.chevUp} s={14} />
@@ -225,7 +240,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
         ))}{queue.length > 3 && <button type="button" className="mt-mp-morelink" data-action="mp-queue-all" aria-expanded={allQueue} onClick={() => setAllQueue((v) => !v)}>{allQueue ? t('phoneFold.less') : t('phoneFold.moreQueue', { n: queue.length - 3 })}</button>}</div>
       )}
       {live && <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} />}
-      {(live || (sdk && alive)) && !direct && <InputRow s={s} text={draft} setText={setDraft} gate={gate.current} />}
+      {alive && !direct && <InputRow s={s} text={draft} setText={setDraft} gate={gate.current} />}
     </div>
   );
 }
@@ -269,7 +284,8 @@ function PhoneScheds({ id }) {
 }
 
 // 이름을 누르면 터미널 위에 겹쳐 뜨는 정보(터미널 크기를 바꾸지 않는다): 머리줄에서 잘린 이름·모델·폴더, 마지막 답이나 오류의 온 글
-function SessionInfo({ s, sub, t, onClose }) {
+// 고정·알림 단추는 글 이름표가 있는 단추로 여기 있다(좁은 머리줄에는 표시만)
+function SessionInfo({ s, sub, t, onClose, pinned, onPin, mute }) {
   const [d, setD] = useState(null);
   const id = s.sessionId;
   useEffect(() => { let alive = true; call('phone.session', { session: id, peek: true }).then((r) => { if (alive) setD(r); }).catch((e) => { if (alive) toast(t('phoneFold.failed', { error: errText(e) }), 'error'); }); return () => { alive = false; }; }, [id, s.lastAnswerAt, s.state]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -277,6 +293,10 @@ function SessionInfo({ s, sub, t, onClose }) {
     <div className="mt-ms-info" data-role="mp-info">
       <div className="nm">{s.name}</div>
       <div className="dim">{sub}{s.branch ? ' · ' + s.branch : ''}</div>
+      <div className="mt-ms-infoacts">
+        <button type="button" className={'mt-mp-btn' + (pinned ? ' on' : '')} data-action="mp-info-pin" aria-pressed={pinned} onClick={onPin}><Ic d={I.star} s={16} />{t(pinned ? 'mobile.unpin' : 'mobile.pin')}</button>
+        {mute && <button type="button" className={'mt-mp-btn' + (mute.muted ? ' on' : '')} data-action="mp-info-mute" aria-pressed={mute.muted} onClick={mute.flip}><BellIcon off={mute.muted} />{mute.label}</button>}
+      </div>
       <LastText detail={d} t={t} />
       <button type="button" className="mt-mp-morelink" data-action="mp-info-close" onClick={onClose}>{t('phoneFold.less')}</button>
     </div>
@@ -288,19 +308,6 @@ function LastText({ detail, t }) {
     <div className="mt-ms-last" data-role="mp-last">
       {detail.error && <div className="err">{detail.error}</div>}
       {detail.lastAnswer && <><b>{t('sdkSession.lastAnswer')}</b><div>{detail.lastAnswer}</div></>}
-    </div>
-  );
-}
-
-// P363: SDK 세션의 가운데: 마지막 답(phone.session 전체)과 오류. 터미널은 없다
-function SdkAnswer({ s, detail, t }) {
-  const ans = (detail && detail.lastAnswer) || s.lastAnswer || '';
-  const err = s.state === 'error' ? (detail && detail.error) || (s.line && s.line.kind === 'error' && s.line.text) || null : null; // 줄에는 앞 120자만 있다. 온 글은 phone.session의 error
-  return (
-    <div className="mt-ms-sdk" data-role="mp-sdk-answer">
-      <div className="mt-ms-sdk-head"><span className="mt-api-tag mt-sdk-tag">SDK</span><b>{t('sdkSession.lastAnswer')}</b></div>
-      {err && <div className="mt-ms-sdk-err" data-role="mp-sdk-error">{err}</div>}
-      <div className="mt-ms-sdk-text">{ans ? String(ans) : t('sdkSession.noAnswer')}</div>
     </div>
   );
 }

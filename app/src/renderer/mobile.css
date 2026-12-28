@@ -335,10 +335,6 @@ html.mt-mp-on body { bottom: auto; }
 
 /* P363: 휴대폰 SDK 세션 화면(마지막 답) */
 .mt-sdk-tag { background: rgba(80, 160, 255, 0.16); color: #7fb6ff; border-color: rgba(80, 160, 255, 0.45); }
-.mt-ms-sdk { position: absolute; inset: 0; overflow-y: auto; padding: 12px 14px; -webkit-overflow-scrolling: touch; }
-.mt-ms-sdk-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
-.mt-ms-sdk-err { margin-bottom: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 90, 90, 0.12); color: #ff9a9a; font-size: 13px; white-space: pre-wrap; }
-.mt-ms-sdk-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.5; }
 /* P379: 휴대폰 입력칸 글자 바닥. iOS Safari(홈 화면 앱 포함)는 글자가 16px보다 작은 입력칸에 초점이 가면 화면을 확대한다(다시 줄여야 보내기가 보였다).
    페이지 글자 크기는 16px × --mp-fs(A− 최소 0.75)라 입력칸의 rem 값이 15px·12px로 내려갔다. 입력칸만은 설정과 상관없이 16px 아래로 내려가지 않는다(A+로 키우면 그대로 커진다).
    viewport의 maximum-scale·user-scalable로 막지 않는다(두 손가락 확대를 빼앗는다). 뒤에 입력칸 규칙을 더해도 이 바닥이 이긴다(!important) */
@@ -495,6 +491,11 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-ms-info { position: absolute; z-index: 6; top: 0; left: 0; right: 0; max-height: 100%; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 10px calc(env(safe-area-inset-right) + 14px) 4px calc(env(safe-area-inset-left) + 14px); background: var(--panel); border-bottom: 1px solid var(--panel-line-2); box-shadow: var(--panel-shadow); font-size: 0.8438rem; line-height: 1.45; overflow-wrap: anywhere; }
 .mt-ms-info .nm { font-size: 1rem; font-weight: 700; -webkit-user-select: text; user-select: text; }
 .mt-ms-info .dim { color: var(--dim); }
+.mt-ms-infoacts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; } .mt-ms-infoacts .mt-mp-btn { display: inline-flex; align-items: center; gap: 7px; }
+.mt-ms-infoacts svg, .mt-ms-mk svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; } .mt-ms-infoacts .on svg { color: var(--attn); }
+.mt-mp-title b > .nm { font-size: inherit; color: inherit; min-width: 0; } .mt-mp-title b > .mt-ms-mk { flex: none; display: inline-flex; color: var(--attn); overflow: visible; } .mt-ms-mk svg { width: 13px; height: 13px; }
+/* 읽기 화면: 할 일 단추는 아래 줄 위에 */
+.mt-ms-termarea.reading .mt-ms-overbtn { bottom: 58px; }
 .mt-ms-last { box-sizing: border-box; width: 100%; max-width: 640px; margin-top: 8px; font-size: 0.875rem; line-height: 1.5; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); -webkit-user-select: text; user-select: text; }
 .mt-ms-last b { color: var(--dim); font-size: 0.75rem; }
 .mt-ms-last .err { margin-bottom: 8px; color: var(--bad); }

@@ -29,6 +29,7 @@ const state = {
   deliveries: new Map(), // deliveryId → delivery(+name, text)
   focusId: null, // N과 칩으로 마지막에 간 세션
   focusTick: 0, // 바뀌면 그 세션의 터미널에 초점을 준다
+  readers: [], // 대화 기록으로 그리는 카드(읽기 화면·SDK 얼굴) 가운데 가까이 보이는 것. 터미널을 붙이지 않는다
   attached: [], // 제어기를 붙인 세션(가까이 얼굴이면서 보이는 노드, 상한까지)
   closeIds: [], // P24: 화면에 가까이 얼굴로 보이는 노드 모두(잠든 노드와 상한 밖 포함). 백엔드가 그 리포를 "보는 중"으로 본다
   navigateTo: null, // Canvas가 넣는다: (id, { focusTerminal }) → 화면을 그 노드로
@@ -219,6 +220,10 @@ export function setFocus(id, { terminal = false } = {}) { state.focusId = id; if
 export function setCloseIds(list) {
   if (list.length === state.closeIds.length && list.every((x, i) => x === state.closeIds[i])) return;
   state.closeIds = list; changed();
+}
+export function setReaders(list) { // 읽기 화면을 그릴 카드(Canvas.jsx recompute)
+  if (list.length === state.readers.length && list.every((x, i) => x === state.readers[i])) return;
+  state.readers = list; changed();
 }
 export function setAttached(list) {
   if (list.length === state.attached.length && list.every((x, i) => x === state.attached[i])) return;

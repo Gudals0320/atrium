@@ -1,0 +1,139 @@
+// 읽기 화면의 순수 함수(PC 카드·휴대폰·SDK 얼굴이 같이 쓴다, 화면은 ReadView.jsx).
+// 대화 기록은 판 API session.read(backend/src/read-view.mjs)가 주고, 항목으로 묶기는 lib/sdk-face.js buildItems가 한다.
+import { toolGist } from './sdk-face.js';
+
+// 읽기 화면으로 바꿀 수 있는 세션: 이 PC의 Claude Code 터미널 세션(판의 hook이 붙은 것). SDK 세션은 늘 이 모양이라 스위치가 없다
+export const canRead = (s) => !!s && (s.kind || 'claude') === 'claude' && !s.machine && s.hooked !== false && s.billing !== 'sdk';
+export const isReading = (s) => canRead(s) && !!s.readView;
+
+// 휴대폰은 기기마다 하나(기본 터미널)
+export const PHONE_FACE_KEY = 'mt.mobileFace';
+export const readPhoneFace = (st) => { try { return st && st.getItem(PHONE_FACE_KEY) === 'read' ? 'read' : 'term'; } catch { return 'term'; } };
+export const savePhoneFace = (st, v) => { try { st.setItem(PHONE_FACE_KEY, v === 'read' ? 'read' : 'term'); } catch { /* 저장 못 해도 이번에는 바뀐다 */ } };
+
+// ---------- 도구 줄 ----------
+const KIND = { Read: 'read', NotebookRead: 'read', Edit: 'edit', MultiEdit: 'edit', Write: 'edit', NotebookEdit: 'edit', Bash: 'run', PowerShell: 'run', REPL: 'run', Grep: 'search', Glob: 'search', LS: 'search', ToolSearch: 'search', WebFetch: 'web', WebSearch: 'web', Agent: 'agent', Task: 'agent' };
+// 도구 줄에 세지 않는 것: 할 일 목록(아래 줄의 단계 표시), 기다리기, 묻는 창(아래 줄)
+const HIDDEN = /^(TaskCreate|TaskUpdate|TaskList|TaskGet|TodoWrite|Poll|AskUserQuestion|ExitPlanMode|EnterPlanMode)$/;
+export const TOOL_KINDS = ['read', 'edit', 'run', 'search', 'web', 'agent', 'other'];
+export const toolKind = (name) => KIND[name] || (HIDDEN.test(name || '') ? null : 'other');
+export const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
+const fileOf = (c) => { const i = c.input || {}; return i.file_path || i.notebook_path || ''; };
+const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+// 호출 하나 → 펼친 목록의 줄 { kind, name, full, bad, wait }
+export function callRow(c) {
+  const kind = toolKind(c.tool);
+  const i = c.input || {};
+  let full = '', name = '';
+  if (kind === 'read' || kind === 'edit') { full = fileOf(c); name = baseName(full); }
+  else if (kind === 'run') { full = i.command || i.code || i.description || ''; name = oneLine(full); }
+  else if (kind === 'other') { const g = toolGist(c.tool, i); full = g ? `${c.tool}: ${g}` : c.tool; name = full; }
+  else { full = c.gist || toolGist(c.tool, i); name = oneLine(full); }
+  return { id: c.id, kind, name: name || c.tool, full: full || c.tool, bad: !!(c.result && c.result.isError), wait: !c.result };
+}
+// 도구 묶음 → { counts: [[종류, 수]], bad, rows } | null(셀 것이 없다). 파일은 같은 것을 한 번만 센다
+export function toolLine(calls) {
+  const rows = (calls || []).filter((c) => toolKind(c.tool)).map(callRow);
+  if (!rows.length) return null;
+  const n = new Map(); const files = new Set();
+  for (const r of rows) {
+    if (r.kind === 'read' || r.kind === 'edit') { const k = r.kind + '|' + r.full; if (files.has(k)) continue; files.add(k); }
+    n.set(r.kind, (n.get(r.kind) || 0) + 1);
+  }
+  return { counts: TOOL_KINDS.filter((k) => n.has(k)).map((k) => [k, n.get(k)]), bad: rows.filter((r) => r.bad).length, rows };
+}
+
+// ---------- 항목 ----------
+export const itemKey = (it) => `${it.type}:${it.seq}:${it.i || 0}${it.type === 'sent' ? ':' + it.id : it.type === 'tools' ? ':' + it.calls[0].id : ''}`;
+// 다시 그릴 일이 있는가(메시지를 받을 때마다 항목 객체는 새로 만들어진다)
+export function itemSig(it) {
+  if (it.type === 'tools') return it.calls.map((c) => `${c.id}${c.result ? (c.result.isError ? '!' : '.') : '?'}`).join('');
+  const w = it.who || {};
+  return `${w.k || ''}|${w.name || ''}|${it.to || ''}|${String(it.text || it.summary || '').length}`;
+}
+// 보이는 항목만: 셀 것이 없는 도구 묶음은 뺀다
+export const visibleItems = (items) => items.filter((it) => it.type !== 'tools' || toolLine(it.calls));
+// 접을 만큼 긴 글인가
+export const isLong = (text, lines = 4, chars = 260) => { const s = String(text || ''); return s.length > chars || s.split('\n').length > lines; };
+
+// ---------- 이어 받기 ----------
+export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null });
+// how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
+export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
+  if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null };
+  if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null };
+  if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
+  const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
+  let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs, firstSeq = cur.firstSeq ?? (msgs.length ? msgs[0].seq : null), more = cur.more;
+  if (follow && msgs.length > KEEP_MAX) {
+    let i = msgs.length - KEEP_TO;
+    while (i < msgs.length && msgs[i].role !== 'user' && msgs[i].role !== 'assistant') i++;
+    while (i > 0 && i < msgs.length && msgs[i - 1].seq === msgs[i].seq) i--;
+    if (i > 0 && i < msgs.length) { msgs = msgs.slice(i); firstSeq = msgs[0].seq; more = true; }
+  }
+  return { ...base, msgs, firstSeq, more };
+}
+
+// ---------- 아래 줄 ----------
+export function durText(ms, t) {
+  const s = Math.max(0, Math.floor((ms || 0) / 1000));
+  if (s < 60) return t('read.sec', { s });
+  const m = Math.floor(s / 60);
+  if (m < 60) return t('read.min', { m, s: s % 60 });
+  return t('read.hour', { h: Math.floor(m / 60), m: m % 60 });
+}
+// 지금 도는 도구 호출의 글. 설명(description)이 있으면 그것, 없으면 도구와 대상
+export function callNow(c, t) {
+  const i = c.input || {}, kind = toolKind(c.tool);
+  if (kind === 'read') return t('read.nowRead', { f: baseName(fileOf(c)) || c.tool });
+  if (kind === 'edit') return t('read.nowEdit', { f: baseName(fileOf(c)) || c.tool });
+  if ((kind === 'run' || kind === 'agent') && i.description) return oneLine(i.description);
+  if (kind === 'run') return t('read.nowRun', { f: oneLine(i.command || i.code) || c.tool });
+  if (kind === 'agent') return t('read.nowAgent');
+  if (kind === 'search') return t('read.nowSearch', { f: i.pattern || i.query || c.gist || c.tool });
+  if (kind === 'web') return t('read.nowWeb', { f: i.query || i.url || c.gist || c.tool });
+  return kind ? t('read.nowTool', { f: c.tool }) : t('read.thinking');
+}
+export function askText(s, t) {
+  if (s.state === 'trust_wait') return t('read.askTrust');
+  const a = s.ask || {};
+  if (a.kind === 'permission') {
+    const k = toolKind(a.tool);
+    return k === 'run' ? t('read.askRun') : k === 'edit' ? t('read.askEdit') : t('read.askTool', { tool: a.tool || '' });
+  }
+  const q = oneLine((Array.isArray(a.questions) && a.questions[0] && a.questions[0].question) || (a.kind === 'question' ? a.question || (s.line && s.line.text) : ''));
+  if (q) return q;
+  return a.kind === 'plan' ? t('read.askPlan') : t('read.askOther');
+}
+const errorText = (s, extra) => oneLine(extra || (s.error && (typeof s.error === 'string' ? s.error : s.error.message)) || (s.line && s.line.kind === 'error' && s.line.text) || '');
+// 세션과 항목 → { k, text, ms(보일 시간), steps, act: 'terminal' | 'wake' | null }
+//   k: work | done | idle | ask | err | sleep | end. 끝난 턴의 시간은 걸린 시간, 도는 턴은 지금까지
+export function nowRow(s, { items = [], steps = null, turn = null, error = null, now = Date.now() } = {}, t) {
+  const tn = s.turn || turn || {};
+  const start = tn.startedAt || s.turnAt || null;
+  if (s.state === 'sleeping') return s.waking ? { k: 'work', text: t('read.waking') } : { k: 'sleep', text: t('read.sleeping'), act: 'wake' };
+  if (s.state === 'waiting' || s.state === 'trust_wait') return { k: 'ask', text: askText(s, t), act: s.billing === 'sdk' ? null : 'terminal' };
+  if (s.state === 'error') return { k: 'err', text: errorText(s, error) || t('read.error') };
+  if (s.state === 'exited') return { k: 'end', text: t('read.exited') };
+  if (s.state === 'starting') return { k: 'work', text: t('read.starting') };
+  if (s.state === 'working') {
+    const last = items[items.length - 1];
+    const open = last && last.type === 'tools' ? [...last.calls].reverse().find((c) => !c.result) : null;
+    const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
+    return { k: 'work', text, ms: start ? now - start : null, steps };
+  }
+  const bg = (s.sdkFace && s.sdkFace.bg) || s.background;
+  const ms = start && tn.endedAt && tn.endedAt >= start ? tn.endedAt - start : null;
+  if (bg && bg.n) return { k: 'done', text: t('read.doneBg', { n: bg.n }), ms };
+  return tn.endedAt || (items.length && s.lastAnswerAt) ? { k: 'done', text: t('read.done'), ms } : { k: 'idle', text: t('read.idle') };
+}
+// 단계 표시 칸들('d' 끝남, 'n' 지금, '' 남음). 열을 넘으면 열 칸으로 줄이고 수를 함께 보인다
+export function stepMarks(steps, max = 10) {
+  if (!steps || !steps.total) return null;
+  const n = Math.min(steps.total, max), k = steps.total / n;
+  const done = Math.min(n - 1, Math.floor(steps.done / k));
+  return { marks: Array.from({ length: n }, (_, i) => (i < done ? 'd' : i === done ? 'n' : '')), label: `${steps.done}/${steps.total}`, many: steps.total > max };
+}

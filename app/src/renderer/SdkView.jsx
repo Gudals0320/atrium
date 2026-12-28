@@ -1,15 +1,15 @@
 // P363: SDK 세션(claude -p, 터미널 없음)의 가까이 얼굴. 대화 보기 아래 입력칸·멈추기·프로세스 상태 줄.
 // 보내기는 판의 session.send(대기열, 스티어링을 고르면 지금 턴에)라 명령줄·휴대폰 보내기와 같은 길이다
-// P367: 사람은 SDK 세션에 거의 쓰지 않고 워커가 무엇을 하는지 본다. 얼굴 위에 지금 하는 일 한 줄(도구·생각 중, 경과)·백그라운드 일 수·턴 토큰과 금액(추정)·세션 누계,
-//   대화는 도구 호출을 접힌 한 줄(연속 호출은 한 묶음, 누르면 펼쳐 입력·결과 앞부분), 답은 마크다운, 거절된 도구 호출·오류·과금 오류는 눈에 띄게. 긴 대화는 끝부분만 그린다
+// P367: 사람은 SDK 세션에 거의 쓰지 않고 워커가 무엇을 하는지 본다. 대화와 지금 하는 일은 읽기 화면(ReadView.jsx)과 같은 조각으로 그린다.
+//   거절된 도구 호출·오류·과금 오류는 눈에 띄게, 토큰·금액(추정)은 입력 칸 아래 흐린 한 줄. 축소 단계와 세션 맵 카드는 지금 하는 일 한 줄(SdkNow)만
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { sdkDraft } from './lib/auth-relay.js';
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03
-import { Markdown } from './Markdown.jsx';
-import { buildItems, groupLine, inputHead, resultHead, nowOf, bgLine, elapsed, tok, money, usageParts } from './lib/sdk-face.js';
+import { ReadView } from './ReadView.jsx';
+import { groupLine, inputHead, resultHead, nowOf, elapsed, tok, money, usageParts } from './lib/sdk-face.js';
 
 export function SdkInput({ s, compact = false }) {
   const t = useT();
@@ -64,25 +64,16 @@ export function SdkNow({ s, className = '' }) {
   );
 }
 
-// 머리 줄: 지금 하는 일, 백그라운드 일, 이번 턴 토큰·금액과 세션 누계
-function SdkStatus({ s }) {
+// 이번 턴 토큰·금액과 세션 누계(입력 칸 아래 흐린 한 줄). 이번 턴의 갈래별 수는 마우스를 올리면
+function SdkUsage({ s }) {
   const t = useT();
-  const f = s.sdkFace || {};
-  const u = f.usage;
-  const last = u && u.last;
-  const working = s.state === 'working';
+  const u = s.sdkFace && s.sdkFace.usage;
+  if (!u) return null;
+  const last = u.last;
   return (
-    <div className="mt-sdk-status" data-role="sdk-status">
-      <div className="mt-sdk-status-row">
-        {nowOf(s, t) ? <SdkNow s={s} /> : <span className="mt-sdk-now k-idle dim" data-role="sdk-now-idle">{t('sdkFace.idle')}</span>}
-        {f.bg && f.bg.n && (working || nowOf(s, t)?.kind !== 'bg') ? <span className="mt-sdk-bg" data-role="sdk-bg" data-n={f.bg.n} title={(f.bg.items || []).map((x) => x.label).filter(Boolean).join('\n')}>{bgLine(f.bg, t)}</span> : null}
-      </div>
-      {u ? (
-        <div className="mt-sdk-usage dim" data-role="sdk-usage" title={t('sdkFace.usageTitle')}>
-          {last ? <span className="mt-sdk-u-turn">{t('sdkFace.lastTurn')} {usageParts(last).map(([k, v]) => <span key={k} className="mt-sdk-u" data-k={k}>{t(`sdkFace.u.${k}`)} <b>{tok(v)}</b></span>)}<b className="mt-sdk-u-cost" data-role="sdk-turn-cost">{money(last.cost)}</b></span> : null}
-          <span className="mt-sdk-u-total" data-role="sdk-total">{t('sdkFace.total', { cost: money(u.total && u.total.cost), n: u.turns || 0 })}</span>
-        </div>
-      ) : null}
+    <div className="mt-sdk-usage dim" data-role="sdk-usage" title={t('sdkFace.usageTitle')}>
+      {last ? <span className="mt-sdk-u-turn">{t('sdkFace.lastTurn')} {usageParts(last).map(([k, v]) => <span key={k} className="mt-sdk-u" data-k={k}>{t(`sdkFace.u.${k}`)} <b>{tok(v)}</b></span>)}<b className="mt-sdk-u-cost" data-role="sdk-turn-cost">{money(last.cost)}</b></span> : null}
+      <span className="mt-sdk-u-total" data-role="sdk-total">{t('sdkFace.total', { cost: money(u.total && u.total.cost), n: u.turns || 0 })}</span>
     </div>
   );
 }
@@ -124,40 +115,6 @@ export function ToolGroup({ g }) { // u480f98: 대화에서 보기(ConvoJump.jsx
   );
 }
 
-const LOG_MAX = 40; // 그리는 항목 수(끝에서). 긴 대화를 다 그리지 않는다
-
-// 대화 보기(SDK): 대화 기록을 묶어 그린다. 글이 들어오면(지금 하는 일이 바뀌면) 다시 읽는다
-export function SdkLog({ s, compact = false }) {
-  const t = useT();
-  const [items, setItems] = useState(null);
-  const box = useRef(null);
-  const stick = useRef(true);
-  const n = (s.sdkFace && s.sdkFace.now) || null;
-  const key = `${s.lastPrompt || ''}|${s.lastAnswerAt || ''}|${s.state}|${n ? `${n.kind}:${n.since}` : ''}`;
-  useEffect(() => {
-    let alive = true;
-    const h = setTimeout(() => {
-      api.call('session.messages', { session: s.sessionId, limit: 200 }).then((r) => { if (alive) setItems(buildItems(r.messages, { max: compact ? 16 : LOG_MAX })); }).catch(() => alive && setItems([]));
-    }, s.state === 'working' ? 500 : 200);
-    return () => { alive = false; clearTimeout(h); };
-  }, [s.sessionId, key, compact]);
-  useEffect(() => { const el = box.current; if (el && stick.current) el.scrollTop = el.scrollHeight; }, [items]); // 끝을 보고 있었으면 끝을 따라간다
-  const onScroll = () => { const el = box.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
-  return (
-    <div className="mt-chat mt-sdk-log nowheel" ref={box} onScroll={onScroll} data-role="sdk-log">
-      {items === null && <div className="mt-chat-empty">{t('common.loading')}</div>}
-      {items && !items.length && <div className="mt-chat-empty">{t('chat.empty')}</div>}
-      {items && items.map((it, i) => {
-        if (it.type === 'more') return <div key="more" className="mt-chat-empty" data-role="sdk-more">{t('sdkFace.more', { n: it.n })}</div>;
-        if (it.type === 'tools') return <ToolGroup key={`t${it.seq}-${i}`} g={it} />;
-        if (it.type === 'bgdone') return <div key={`b${it.seq}-${i}`} className="mt-sdk-bgdone" data-role="sdk-bgdone">{t('sdkFace.bgDone')}{it.summary ? `: ${it.summary}` : ''}</div>;
-        if (it.type === 'user') return <div key={`u${it.seq}-${i}`} className="mt-msg user">{String(it.text).slice(0, 600)}</div>;
-        return <div key={`a${it.seq}-${i}`} className="mt-msg assistant mt-sdk-answer nodrag" onMouseDown={(e) => e.stopPropagation()}><Markdown text={it.text} className="mt-sdk-md" /></div>;
-      })}
-    </div>
-  );
-}
-
 // 거절된 도구 호출(승인 화면이 없어 -p가 거절하고 일을 이어 간다)·오류·과금 오류
 function SdkAlerts({ s }) {
   const t = useT();
@@ -172,23 +129,24 @@ function SdkAlerts({ s }) {
   );
 }
 
-export function SdkFace({ s }) {
+// live: 카드가 가까이 보이는가(Canvas.jsx setReaders). 아니면 대화를 그리지 않는다(입력 칸의 쓰던 글은 남는다)
+export function SdkFace({ s, live = true }) {
+  const t = useT(); // 오류 글 전체는 아래 SdkAlerts가 보이므로 아래 줄에는 짧게
   return (
     <div className="mt-sdk-face" data-role="sdk-face">
-      <SdkStatus s={s} />
-      <div className="mt-sdk-chat"><SdkLog s={s} /></div>
+      {live ? <ReadView s={s} className="sdk" error={t('read.error')} /> : <div className="mt-sdk-chat" />}
       <SdkAlerts s={s} />
       <SdkInput s={s} />
+      <SdkUsage s={s} />
     </div>
   );
 }
 
-// 중간 얼굴: 입력칸 없이 머리 줄과 대화 보기
+// 중간 얼굴: 입력칸 없이
 export function SdkMiddle({ s }) {
   return (
     <div className="mt-sdk-face middle" data-role="sdk-face-middle">
-      <SdkStatus s={s} />
-      <div className="mt-sdk-chat"><SdkLog s={s} compact /></div>
+      <ReadView s={s} className="sdk" />
       <SdkAlerts s={s} />
     </div>
   );

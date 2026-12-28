@@ -25,6 +25,8 @@ import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { TerminalView } from './TerminalView.jsx';
 import { boardPlan } from './crash-watch.js'; // P86
 import { ChatView } from './ChatView.jsx';
+import { ReadView, FaceSwitch } from './ReadView.jsx'; // 읽기 화면(터미널 대신 대화 기록)
+import { canRead, isReading } from './lib/read-view.js';
 import { SdkFace, SdkMiddle, SdkNow } from './SdkView.jsx'; // P363: SDK 세션(터미널 없음)의 가까이 얼굴. P367: 중간 얼굴·지금 하는 일 한 줄
 import { SdkTag } from './AuthRelay.jsx';
 import { ForkSdkRow } from './Revive.jsx'; // P360: SDK로 갈라 열기
@@ -175,6 +177,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       {mem != null && mem >= 1 && <span className="mt-node-meta" data-role="mem" title={t('node.memTitle')}>{mem >= 1024 ? `${(mem / 1024).toFixed(1)}GB` : `${Math.round(mem)}MB`}</span>}
       {s.model && <span className="mt-node-meta" title={s.cwd}>{s.model}</span>}
       {waiting && since && <span className="mt-waited">{ago(since)}</span>}
+      {canRead(s) && <FaceSwitch on={isReading(s)} onPick={(on) => pickFace(s.sessionId, on)} />}
       <StatePill s={s} />
       <button className="mt-x nodrag" title={t('node.menuTitle')} data-action="node-menu" onClick={onMenu}><Icon name="more" /></button>
       <button className="mt-x nodrag kill" title={t('node.killTitle')} data-action="kill" onClick={onKill}><Icon name="x" /></button>
@@ -582,11 +585,18 @@ const onScrollbarDown = (e) => {
   if (el && el.classList && el.classList.contains('mt-chat') && e.nativeEvent.offsetX >= el.clientWidth) e.stopPropagation();
 };
 
+// 카드 얼굴 바꾸기(판 기록에 남는다). focus: 바꾼 뒤 터미널에 초점("터미널에서 답하기")
+const pickFace = (id, on, { focus = false } = {}) => api.call('session.readView', { session: id, on })
+  .then(() => { const st = getState(); if (focus && st.navigateTo) st.navigateTo(id, { focusTerminal: true, toTerm: true }); })
+  .catch((e) => toast(errText(e), 'error'));
+
 function SessionNodeInner({ id, selected }) {
   countRender('session'); // P146: 성능 기록(켜져 있을 때만 센다)
   const t = useT();
   const s = useStore((st) => st.sessions.get(id));
   const attached = useStore((st) => st.attached && st.attached.includes(id));
+  const reader = useStore((st) => st.readers.includes(id)); // 읽기 화면(또는 SDK 대화)을 그릴 자리를 받았나
+  const holds = attached || reader;
   const focusTick = useStore((st) => (st.focusId === id ? st.focusTick : 0));
   const n = useStore((st) => st.nodes.get(id));
   const [killing, setKilling] = useState(false);
@@ -613,7 +623,7 @@ function SessionNodeInner({ id, selected }) {
   const nw = n ? n.w : 0, nh = n ? n.h : 0;
   // P324: 머리줄 글이 화면에서 읽히지 않는 배율이면(zoom 인자, TIER_TEXT_ZOOM) 틀. 배율 구독은 모두 멈춘 화면 값(useSettledFlow)이라 판을 움직이는 동안에는
   //   다시 그리지 않고 멈춘 뒤 한 번 바꾼다(zoom-var.js, lib/view-settle.js)
-  const dist = useSettledFlow((st) => tierFor(nw * st.transform[2], attached ? 'term' : prevTier.current, st.transform[2]));
+  const dist = useSettledFlow((st) => tierFor(nw * st.transform[2], holds ? 'term' : prevTier.current, st.transform[2]));
   // P121: 고른 워크스페이스 밖의 노드는 터미널 대신 요약(멀리 얼굴)을 보인다. 초점·고른 노드, 아주 가까이 확대한 노드, 이미 붙은 노드는 그대로
   const viewWs = useStore((st) => st.viewWs);
   const isFocus = useStore((st) => st.focusId === id);
@@ -623,7 +633,7 @@ function SessionNodeInner({ id, selected }) {
   const prevNear = useRef(false);
   const near = useSettledFlow((st) => !!n && veryClose(n, { x: st.transform[0], y: st.transform[1], zoom: st.transform[2] }, { width: st.width, height: st.height }, prevNear.current));
   prevNear.current = near;
-  const allowed = !!s && (attached || termAllowed({ id, ws: s.workspaceKey, viewWs, focus: isFocus ? id : null, selected: picked ? new Set([id]) : null, mates: mate ? new Set([id]) : null, near }));
+  const allowed = !!s && (holds || termAllowed({ id, ws: s.workspaceKey, viewWs, focus: isFocus ? id : null, selected: picked ? new Set([id]) : null, mates: mate ? new Set([id]) : null, near }));
   const brief = !!s && !allowed; // 다른 워크스페이스의 요약(data-brief)
   const face = faceOfTier(dist, allowed);
   // P124: 터미널이 아닌 얼굴(요약·틀)은 모두 배율 계단 값(lib/faces.js zoomStep, ±5%)을 쓴다. 판을 확대·축소해도 계단이 바뀔 때만 스타일을 다시 센다(P121 요약 얼굴과 같다)
@@ -638,6 +648,7 @@ function SessionNodeInner({ id, selected }) {
   const far = face === 'far' || face === 'icon';
   xVisible.current = face !== 'icon' && !zSmall; // 머리줄의 X가 보이는 조건(styles.css .z-small)
   const idle = (s.state === 'ready' || s.state === 'shell_idle') && !s.unseen && s.lastActivityAt && Date.now() - s.lastActivityAt > IDLE_DIM_MS;
+  const read = isReading(s);
   const asleep = s.state === 'sleeping'; // P21: 터미널 대신 잠든 얼굴(아이콘 얼굴은 달 표시)
   const tier = tierOf(s); // P85
 
@@ -664,11 +675,13 @@ function SessionNodeInner({ id, selected }) {
         {/* 내 채널 L5: 터미널이 아닌 얼굴(틀·요약·middle·잠듦)에만 왼쪽 금색 띠와 왼쪽에서 번지는 금빛. 노드의 가상 요소·box-shadow(선택·작업 둘레)는 건드리지 않는 전용 바탕 칸 */}
         {s.channel && face !== 'close' && <span className="mt-chan-fx" data-role="channel-fx" aria-hidden="true" />}
         <NodeBoundary id={id} label={face === 'close' ? 'terminal' : face} compact>
-          {asleep && face !== 'icon' && <SleepFace s={s} w={n.w} h={n.h} far={face === 'far'} close={face === 'close'} />}
+          {read && reader && face === 'close' && <ReadView s={s} onTerminal={() => pickFace(id, false, { focus: true })} onWake={() => wakeSession(id)} />}
+          {asleep && face !== 'icon' && !(read && reader && face === 'close') && <SleepFace s={s} w={n.w} h={n.h} far={face === 'far'} close={face === 'close'} />}
           {/* P124: 붙은 터미널은 얼굴이 요약·틀로 바뀌어도 판이 놓을 때까지(Canvas HOLD_MS) 숨겨 둔 채 남긴다. 휠로 배율이 단계 경계를 오갈 때마다
               xterm·WebGL을 새로 만들고 셸 기록을 다시 쓰던 것(한 번에 100ms 넘는 끊김)을 없앤다. 감싸개는 display: contents라 자리와 크기는 그대로다 */}
-          {!asleep && s.billing === 'sdk' && face === 'close' && <SdkFace s={s} />}{/* P363: 터미널 대신 대화 보기와 입력칸 */}
-          {!asleep && s.billing !== 'sdk' && (attached ? <div className={`mt-term-slot${face === 'close' ? '' : ' hold'}`} data-role="term-slot" data-hold={face === 'close' ? undefined : '1'}><TerminalView sessionId={id} width={n.w} height={n.h} focusTick={focusTick} onActivate={() => markSeen(id)} onInput={() => markInteracted(id)} /></div> : face === 'close' ? (NO_BOARD_TERMS ? <ChatView s={s} /> : <CloseWaiting s={s} />) : null)}
+          {!asleep && s.billing === 'sdk' && face === 'close' && <SdkFace s={s} live={reader} />}{/* P363: 터미널 대신 대화 보기와 입력칸 */}
+          {!asleep && read && face === 'close' && !reader && <CloseWaiting s={s} />}
+          {!asleep && s.billing !== 'sdk' && !read && (attached ? <div className={`mt-term-slot${face === 'close' ? '' : ' hold'}`} data-role="term-slot" data-hold={face === 'close' ? undefined : '1'}><TerminalView sessionId={id} width={n.w} height={n.h} focusTick={focusTick} onActivate={() => markSeen(id)} onInput={() => markInteracted(id)} /></div> : face === 'close' ? (NO_BOARD_TERMS ? <ChatView s={s} /> : <CloseWaiting s={s} />) : null)}
           {!asleep && face === 'middle' && (s.billing === 'sdk' ? <SdkMiddle s={s} /> : <ChatView s={s} />)}{/* P367: SDK 세션은 머리 줄(지금 하는 일·토큰)과 묶은 대화 */}
           {!asleep && face === 'far' && <FarFace s={s} w={n.w} h={n.h} open={brief && dist === 'term'} />}
           {face === 'icon' && <FrameFace s={s} tier={tier} w={n.w} h={n.h} />}

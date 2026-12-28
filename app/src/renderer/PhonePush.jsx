@@ -41,19 +41,19 @@ function SubChoice({ value, disabled, onChange }) {
 }
 
 // P92: 세션 화면 머리줄의 "이 세션 알림 끄기". 이 기기가 알림을 켰을 때만 보인다
-export function SessionMuteButton({ sessionId }) {
+export function useSessionMute(sessionId) { // null이면 이 기기는 알림을 켜지 않았다
   const t = useT();
   const [status, setStatus] = useState(null);
   useEffect(() => { if (pushSupportNow() !== 'ok') return undefined; let live = true; pushStatus().then((s) => { if (live) setStatus(s); }).catch(() => {}); return () => { live = false; }; }, []);
   if (!status || !status.on) return null;
   const muted = isMuted(status, sessionId);
   const flip = () => { pushPrefs({ mute: { sessionId, on: !muted } }).then((s) => { setStatus(s); toast(t(muted ? 'pushSub.unmuted' : 'pushSub.muted')); }).catch((e) => toast(t('push.failed', { error: errText(e) }))); };
-  const label = t(muted ? 'pushSub.unmute' : 'pushSub.mute');
-  return (
-    <button type="button" className={`mt-ph-icon mt-ph-mute${muted ? ' on' : ''}`} data-action="phone-session-mute" data-muted={muted ? '1' : '0'} title={label} aria-label={label} aria-pressed={muted} onClick={flip}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0" />{muted && <path d="M4 4l16 16" />}</svg>
-    </button>
-  );
+  return { muted, flip, label: t(muted ? 'pushSub.unmute' : 'pushSub.mute') };
+}
+export const BellIcon = ({ off }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2.2 2.2 0 0 0 4 0" />{off && <path d="M4 4l16 16" />}</svg>;
+export function SessionMuteButton({ sessionId }) { const m = useSessionMute(sessionId); return m ? <MuteIconButton m={m} /> : null; }
+export function MuteIconButton({ m }) {
+  return <button type="button" className={`mt-ph-icon mt-ph-mute${m.muted ? ' on' : ''}`} data-action="phone-session-mute" data-muted={m.muted ? '1' : '0'} title={m.label} aria-label={m.label} aria-pressed={m.muted} onClick={m.flip}><BellIcon off={m.muted} /></button>;
 }
 
 export function PushSheet({ onClose }) {
