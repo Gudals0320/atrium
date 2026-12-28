@@ -289,6 +289,8 @@ async function phone() {
         await sleep(1200);
         const left = await pg.$$eval('[data-role=mp-sched-row]', (rs) => rs.map((r) => r.dataset.sched));
         check('[en] 휴대폰 ✕: 지우고 목록에서 빠짐(백엔드에서도)', !left.includes(tgt.id) && !call('schedule.list').schedules.some((v) => String(v.id) === tgt.id), left);
+        const looks = await pg.evaluate(() => ['[data-role=toast] [data-action=toast-action]', '[data-role=mp-info] .mt-mp-btn'].map((q) => { const e = document.querySelector(q); if (!e) return null; const c = getComputedStyle(e); return { look: [c.backgroundColor, c.color, c.borderTopColor, c.borderTopWidth, c.borderTopLeftRadius, c.fontSize, c.fontWeight].join(' '), h: Math.round(e.getBoundingClientRect().height) }; }));
+        check('[en] 휴대폰 알림의 되돌리기 단추: 다른 휴대폰 단추와 같은 모양, 높이 40 이상', looks[0] && looks[1] && looks[0].look === looks[1].look && looks[0].h >= 40, looks);
         await pg.screenshot({ path: path.join(OUT, 'phone-en-3-after-delete.png') });
       }
       check('[' + lang + '] 휴대폰 페이지 오류 없음', errs.length === 0, errs.slice(0, 3));

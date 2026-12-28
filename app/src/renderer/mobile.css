@@ -386,8 +386,11 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-sched-row.tone-late .l2 { color: var(--warn); }
 .mt-mp-sched-row.tone-fail .l2 { color: var(--bad); }
 .mt-mp-sched-row.tone-soon .l2 { color: var(--accent-2); }
-.mt-mp-toast.has-action { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
-.mt-mp-toast .mt-toast-act { margin-left: auto; height: 32px; }
+.mt-mp-toast.has-action { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; pointer-events: auto; }
+.mt-mp-toast.has-action > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* 휴대폰 페이지는 styles.css를 읽지 않는다: 알림 단추도 .mt-mp-btn과 같은 모양 */
+.mt-mp-toast .mt-toast-act { flex: none; min-height: 40px; padding: 0 14px; border-radius: 11px; border: 1px solid var(--panel-line-2); background: var(--panel-2); color: var(--text); font-size: 0.9063rem; font-weight: 650; }
+.mt-mp-toast .mt-toast-act:active { filter: brightness(1.15); }
 
 /* P502: 목표 레인 카드(멈춤·관리자 없음)는 폭주 카드가 아니다: 사람이 볼 것 노랑(--attn) */
 .mt-mp-todo-line .kind.k-guard.lane { color: var(--attn); background: var(--attn-bg); }
