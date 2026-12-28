@@ -1747,6 +1747,7 @@ export default {
     fail_remote_blocked: 'Remote access is turned off on the PC.',
     fail_other: 'Reason: {error}',
   },
+  phoneSched: { has: { one: '1 schedule', other: '{n} schedules' }, late: { one: '1 schedule, late', other: '{n} schedules, one is late' }, fail: { one: '1 schedule, failed', other: '{n} schedules, one failed' } },
   phoneFold: {
     all: 'Show all',
     less: 'Show less',
@@ -3278,7 +3279,7 @@ export default {
     switchAll: 'Switches every open session at once',
     setName: 'Session cards show',
     setHint: 'Read shows the conversation and progress instead of the terminal, on every session card. Sleeping sessions and shells stay as they are. The phone has its own choice.',
-    context: 'Context',
+    context: 'Context', barMore: 'show more', barLess: 'show less',
     perm: { ask: 'Asks first', edits: 'Edits allowed', auto: 'Auto', plan: 'Plan only', limited: 'Allowed list only', all: 'Everything allowed', other: 'Custom' },
     permHint: { ask: 'Asks before editing files or running commands.', edits: 'Edits files without asking, asks before other commands.', auto: 'Blocks or asks only when something looks risky.', plan: 'Plans without changing files.', limited: 'Does what was allowed beforehand and refuses the rest without asking.', all: 'Runs everything without asking.', other: 'A mode set in the harness.' },
     worktree: 'worktree',

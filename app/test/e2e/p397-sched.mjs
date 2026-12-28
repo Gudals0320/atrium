@@ -277,6 +277,7 @@ async function phone() {
       // 휴대폰에서 건 것(사람(휴대폰))
       if (lang === 'ko') await pg.evaluate((id) => window.__mt.api.call('schedule.create', { session: id, text: '휴대폰에서 건 리마인드', in: '90m' }), I.c1);
       await pg.evaluate((id) => window.__mtMobile.open(id), I.c1);
+      await pg.click('[data-role=mp-mark-sched]'); // 예약은 이름 패널 안
       await pg.waitForSelector('[data-role=mp-scheds]', { timeout: 20000 });
       await sleep(800);
       const rows = await pg.$$eval('[data-role=mp-sched-row]', (rs) => rs.map((r) => ({ id: r.dataset.sched, by: r.dataset.by, text: r.textContent })));

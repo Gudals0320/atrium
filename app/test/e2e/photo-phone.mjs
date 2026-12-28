@@ -217,10 +217,10 @@ try {
     await pg.tap('[data-role=mp-queue-text]', { position: { x: 20, y: 10 } }); await sleep(300); check('[' + tag + '] 다시 누르면 접힌다', (await pg.getAttribute('[data-role=mp-queue-text]', 'data-open')) === '0');
     const n0 = await pg.$$eval('[data-role=mp-queue-text]', (l) => l.length); await pg.tap('[data-action=mp-queue-all]'); await sleep(300);
     check('[' + tag + '] 넷째부터의 대기 글도 볼 수 있다', n0 === 3 && (await pg.$$eval('[data-role=mp-queue-text]', (l) => l.length)) === 5); await pg.tap('[data-action=mp-queue-all]'); await sleep(200);
+    await pg.tap('[data-action=mp-info]'); await sleep(700); await x.shot('info'); // 예약은 이름 패널 안
     await pg.tap('[data-role=mp-sched-main]'); await sleep(700);
     check('[' + tag + '] 긴 예약 글을 판에서 받아 다 보인다', /예약끝/.test(await pg.textContent('[data-role=mp-sched-main]')) && (await isOpen(pg, '[data-role=mp-sched-main]')), (await pg.textContent('[data-role=mp-sched-main]')).slice(-60));
     await x.shot('sched'); await pg.tap('[data-role=mp-sched-main]', { position: { x: 20, y: 10 } });
-    await pg.tap('[data-action=mp-info]'); await sleep(700); await x.shot('info');
     const info = await pg.$eval('[data-role=mp-info]', (e) => ({ text: e.textContent, wide: e.scrollWidth <= e.clientWidth + 1 }));
     check('[' + tag + '] 이름을 누르면 전체 이름과 마지막 답 전체', info.wide && info.text.includes(LONGNAME) && info.text.includes('답끝'), info.text.slice(0, 80));
     await pg.tap('[data-action=mp-info]'); await sleep(200);

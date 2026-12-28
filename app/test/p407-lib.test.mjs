@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { translate } from '../src/renderer/lib/i18n.js';
-import { whenText, titleOf, panelKeep, schedState, buildItems, filterCounts, passes, groupItems, statusParts, whenOf, markOf, historyRows, SOON_MS, KEEP_MS } from '../src/renderer/lib/repeat-panel.js';
+import { whenText, titleOf, panelKeep, schedState, buildItems, filterCounts, passes, groupItems, statusParts, whenOf, markOf, headMark, schedItem, historyRows, SOON_MS, KEEP_MS } from '../src/renderer/lib/repeat-panel.js';
 
 const tk = (k, v) => translate('ko', k, v), te = (k, v) => translate('en', k, v);
 const L = (y, mo, d, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
@@ -121,6 +121,16 @@ test('P407 불변식 (1) 표시 글에 이모지·글자 아이콘이 없다: �
   assert.deepEqual(markOf({ n: 2, nextAt: L(2026, 12, 1, 9, 0), repeat: true }, NOW, tk), { repeat: true, text: '내일 09:00' });
   assert.equal(markOf(null, NOW, tk), null);
   for (const tr of [tk, te]) for (const k of ['rp.title', 'rp.empty', 'rp.kindOnce', 'sched.badgeTitle', 'rp.bootNote']) assert.ok(!EMOJI.test(tr(k)), k);
+});
+
+test('휴대폰 머리줄 표시: 없으면 없음, 있으면 시계, 늦음·실패는 색이 다르고 실패가 먼저', () => {
+  const now = Date.now(), it = (x) => schedItem({ id: 1, target: 'a', text: '글', status: 'active', dueAt: now + 3 * 3600_000, ...x }, now);
+  assert.equal(headMark([]), null); assert.equal(headMark(null), null);
+  assert.deepEqual(headMark([it({}), it({ status: 'paused' })]), { n: 2, tone: null });
+  assert.deepEqual(headMark([it({ dueAt: now + 60_000 })]), { n: 1, tone: null }, '곧은 문제가 아니다');
+  assert.equal(headMark([it({}), it({ dueAt: now - 3600_000 })]).tone, 'late');
+  assert.equal(headMark([it({ dueAt: now - 3600_000 }), it({ status: 'failed', endedAt: now })]).tone, 'fail');
+  for (const l of ['ko', 'en']) for (const k of ['has', 'late', 'fail']) for (const n of [1, 3]) assert.doesNotMatch(translate(l, 'phoneSched.' + k, { n }), /phoneSched|\{n\}/);
 });
 
 test('P407 최근 기록: 새 것 먼저 5개, 늦게 보냄·지금 보냄·되살림 구분', () => {

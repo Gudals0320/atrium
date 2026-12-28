@@ -84,6 +84,7 @@ function reader(ids) {
   }
   for (const n of NAMES) if (n !== 'rv-long') b.store.insertDelivery({ deliveryId: 'out-' + n, sessionId: ids['rv-long'], text: 'form.css의 단추 줄을 고쳤다', status: 'confirmed', createdAt: T0 + 24500, origin: 'agent', fromSession: ids[n] });
   const info = b.sessions.get(ids['rv-done']); info.permissionMode = 'acceptEdits'; info.git = { isRepo: true, branch: 'worktree-form', isWorktree: true, changedFiles: 2 };
+  b.sessions.get(ids['rv-work']).permissionMode = 'bypassPermissions';
   b.cfg = { ...b.cfg, dataDir: dir }; fs.mkdirSync(path.join(dir, 'tmp', 'statusline'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'tmp', 'statusline', ids['rv-done'] + '.json'), JSON.stringify({ key: 'k', at: 1, out: Buffer.from('Opus 5.6 (high) | Context 120k/1M \x1b[32m61%\x1b[0m | Usage 5h 7% | Cost $1.25').toString('base64') }));
   const rv = new ReadView(b);
@@ -102,9 +103,16 @@ const FAKE = ({ patch, phone }) => {
     const id = p && (p.session || p.sessionId);
     if (m === 'session.read' && window.__patch[id]) return window.__read(p);
     if (['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
+    if (phone && window.__scheds && /^schedule\./.test(m)) { // 지어낸 예약
+      const S = window.__scheds, v = S.find((x) => x.id === p.id);
+      if (m === 'schedule.list') return { schedules: S.filter((x) => x.status === 'active' || x.status === 'failed') };
+      if (m === 'schedule.get') return { ...v, fullText: v.text };
+      v.status = m === 'schedule.cancel' ? 'cancelled' : 'active'; setTimeout(() => emit0('schedule.updated', v), 0); return { ...v };
+    }
     const r = await call0(m, p, o);
     return m === 'phone.session' && window.__patch[id] ? { ...r, row: fix(r.row), ask: window.__patch[id].ask || null, error: window.__patch[id].error ? window.__patch[id].error.message : null } : r;
   };
+  window.__emit = emit0;
   api.emit = (ev, d) => emit0(ev, ev === 'session.updated' ? fix(d) : ev === 'phone.row' ? { ...d, row: fix(d.row) } : ev === '$open' && d && d.rows ? { ...d, rows: d.rows.map(fix) } : d);
   push();
 };
@@ -222,8 +230,76 @@ async function phone() {
     await pg.tap('[data-action=read-terminal]'); await sleep(1500); r = await look(); check('휴대폰 터미널에서 답하기', r.seg === 'term' && !r.read && !!(await pg.$('[data-role=mp-keys]')));
     await pg.tap('[data-action=face-read]'); await sleep(300); await pg.reload(); await ready(); await go('rv-done'); check('다시 불러와도 이 기기의 선택이 남는다', (await look()).read);
     call('settings.set', { key: 'language', value: 'en' }); await sleep(900); await go('rv-ask'); r = await look(); check('휴대폰 영어', r.now === 'Asking to run a command', r.now); await shot('phone-ask-en'); call('settings.set', { key: 'language', value: 'ko' });
+    await phoneBar({ pg, ids, go });
     check('휴대폰 페이지 오류 없음', !errs.length, errs); await ctx.close();
   } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
+}
+
+// 휴대폰 아래 상태 칸 한 줄, 이름 패널로 옮긴 예약, 할 일 단추 자리
+const BAR = () => {
+  const q = (s) => document.querySelector(s), box = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { t: Math.round(b.top), b: Math.round(b.bottom), l: Math.round(b.left), r: Math.round(b.right) }; };
+  const one = q('[data-action=read-bar]'), kids = one ? [...one.children] : [], log = q('[data-role=read-log]'), last = log && log.lastElementChild;
+  return { w: innerWidth, bar: box(q('[data-role=read-status]')), one: box(one), over: one ? one.scrollWidth - one.clientWidth : null, line: one ? parseFloat(getComputedStyle(one).fontSize) : 0,
+    mids: kids.map((k) => { const b = box(k); return (b.t + b.b) / 2; }), cut: [...document.querySelectorAll('[data-action=read-bar] b')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent), out: kids.filter((k) => box(k).r > innerWidth).length,
+    text: one && one.textContent, more: (q('[data-role=read-bar-more]') || {}).textContent || null, btn: box(q('[data-action=mp-over-show]')), foot: box(q('[data-role=read-foot]')), log: box(log), last: box(last), wide: document.documentElement.scrollWidth - innerWidth,
+    seen: (() => { const m = box(q('[data-role=mp-mark-sched]')), h = box(q('.mt-mp-title')); return m ? m.l >= h.l && m.r <= h.r + 1 && m.r - m.l >= 10 : null; })(), headOver: (() => { const h = q('.mt-mp-shead'); return [...h.children].filter((c) => c.getBoundingClientRect().right > h.clientWidth + 0.5).length; })(), next: !!q('[data-action=mp-next]'),
+    tint: (() => { const m = q('[data-role=mp-mark-sched] svg'); if (!m) return null; const p = document.createElement('i'), c = getComputedStyle(m).color, of = (v) => { p.style.color = 'var(' + v + ')'; return getComputedStyle(p).color; }; document.body.append(p); const r = c === of('--warn') ? 'late' : c === of('--bad') ? 'fail' : c === of('--dim') ? 'plain' : c; p.remove(); return r; })(),
+    mark: (q('[data-role=mp-mark-sched]') || { dataset: {} }).dataset.tone || (q('[data-role=mp-mark-sched]') ? 'plain' : null), rows: document.querySelectorAll('[data-role=mp-sched-row]').length, fixed: !!q('[data-role=mp-session] > [data-role=mp-scheds]'), input: box(q('[data-role=mp-input]')) };
+};
+const hit = (a, b) => !!(a && b && a.t < b.b && b.t < a.b && a.l < b.r && b.l < a.r);
+async function phoneBar({ pg, ids, go }) {
+  const tag = process.env.RV_SHOT || 'after', shot = (f) => pg.screenshot({ path: path.join(OUT, 'bar-' + tag + '-' + f + '.png') }), bar = () => pg.evaluate(BAR);
+  const tap = async (s) => { const e = await pg.$(s); if (e) await e.tap(); else check('단추 있음 ' + s, false); await sleep(450); };
+  const size = async (width, height = 844) => { await pg.setViewportSize({ width, height }); await sleep(450); };
+  const now = Date.now(), S = (id, target, text, x = {}) => ({ id, target, text, status: 'active', dueAt: now + 43 * 3600000, by: { kind: 'human' }, ...x });
+  await pg.evaluate(([list, card]) => { window.__scheds = list; window.__emit('phone.cards', { cards: card }); }, [
+    [S(1, ids['rv-done'], '[단추 다시 보기] 내일 폭 320에서 한 번 더 보고, 두 줄로 꺾이면 여백을 더 줄인다.'), S(2, ids['rv-done'], '30분마다 빌드 상태를 본다', { everyMs: 1800000, dueAt: now + 1500000 }), S(3, ids['rv-work'], '늦은 예약', { dueAt: now - 3600000 }), S(4, ids['rv-error'], '실패한 예약', { status: 'failed', reason: 'target_closed', endedAt: now - 60000 })],
+    [1, 2].map((n) => ({ id: 9000 + n, sessionId: ids['rv-done'], sessionName: 'rv-done', kind: 'decision', question: '표도 같은 여백으로 줄일까요?', options: ['예', '아니요'], createdAt: now }))]);
+  for (const lang of ['ko', 'en']) {
+    call('settings.set', { key: 'language', value: lang }); await sleep(900);
+    for (const w of [320, 390, 430]) for (const fs of [1, 1.4]) {
+      await size(w); await pg.evaluate((v) => document.documentElement.style.setProperty('--mp-fs', v), String(fs));
+      for (const n of ['rv-done', 'rv-work', 'rv-long']) {
+        await go(n); const x = await bar(), name = lang + ' ' + w + (fs > 1 ? ' 큰 글자 ' : ' ') + n;
+        const oneRow = !!x.one && x.mids.every((m) => Math.abs(m - x.mids[0]) <= 2) && x.one.b - x.one.t < x.line * 3.6 && x.bar.b - x.bar.t <= x.one.b - x.one.t + 2;
+        check('상태 칸이 한 줄이고 넘치지 않는다: ' + name, oneRow && x.over <= 1 && !x.out && x.wide <= 0 && !x.more && (fs > 1 || !x.cut.length), x);
+        if (n === 'rv-done') check('할 일 단추가 상태 칸을 가리지 않고 마지막 줄도 비켜난다: ' + name, x.btn && !hit(x.btn, x.foot) && !hit(x.btn, x.last), { btn: x.btn, foot: x.foot, last: x.last });
+        check('맥락, 모르면 폴더: ' + name, n === 'rv-done' ? /61%/.test(x.text) : /mtask-readview-a/.test(x.text), x.text);
+        if (n === 'rv-done' && fs === 1) {
+          await shot(lang + '-' + w + '-read'); await tap('[data-action=read-bar]'); const o = await bar();
+          check('누르면 나머지가 위로 펼쳐진다: ' + name, /worktree-form/.test(o.more) && /mtask-readview-a/.test(o.more) && /5h/.test(o.more) && /\$1\.25/.test(o.more) && o.one.b === x.one.b && o.wide <= 0 && !hit(o.btn, o.foot) && !hit(o.btn, o.last), o);
+          await shot(lang + '-' + w + '-read-open'); await tap('[data-action=read-bar]'); check('다시 누르면 접힌다: ' + name, !(await bar()).more);
+        }
+      }
+    }
+    await pg.evaluate(() => document.documentElement.style.setProperty('--mp-fs', '1')); await size(390);
+    for (const face of ['read', 'term']) {
+      await tap('[data-action=face-' + face + ']');
+      for (const [n, mark, rows] of [['rv-done', 'plain', 2], ['rv-work', 'late', 1], ['rv-error', 'fail', 1], ['rv-long', null, 0]]) {
+        await go(n); const x = await bar(); check([lang, face, n].join(' ') + ': 예약 줄은 아래에 없고 이름 옆 표시만', !x.fixed && x.rows === 0 && x.mark === mark && x.tint === mark, { fixed: x.fixed, rows: x.rows, mark: x.mark, tint: x.tint });
+        if (n === 'rv-done') await shot(lang + '-390-' + face + '-closed');
+        if (!rows) continue;
+        await tap('[data-role=mp-mark-sched]'); const o = await bar(); check([lang, face, n].join(' ') + ': 표시를 누르면 이름 패널에 예약이 있다', o.rows === rows && !!(await pg.$('[data-role=mp-info] [data-role=mp-scheds]')), o.rows);
+        if (n === 'rv-done') await shot(lang + '-390-' + face + '-panel');
+        if (n === 'rv-done' && face === 'read') {
+          await tap('[data-sched="1"] [data-role=mp-sched-main]'); await sleep(400); check(lang + ' 예약을 누르면 온 글', /여백을 더 줄인다/.test(await pg.textContent('[data-role=mp-info] [data-role=mp-scheds]')));
+          await tap('[data-sched="1"] [data-action=mp-sched-cancel]'); const c = (await bar()).rows; await tap('[data-role=toast] [data-action=toast-action]'); await sleep(500); check(lang + ' 지우기와 되돌리기', c === 1 && (await bar()).rows === 2, c);
+        }
+        await tap('[data-action=mp-info-close]');
+      }
+    }
+    // 가장 좁은 폭에 "다음" 단추까지 있어도 늦은 예약 표시가 보인다
+    await size(320); for (const face of ['read', 'term']) { await tap('[data-action=face-' + face + ']'); await go('rv-work'); const x = await bar(); await shot(lang + '-320-head-' + face); check(lang + ' 폭 320 머리줄(' + face + '): 늦은 예약 표시가 보인다', x.next && x.seen && x.tint === 'late' && !x.headOver, { next: x.next, seen: x.seen, tint: x.tint, over: x.headOver }); }
+    await size(390); await tap('[data-action=face-read]'); await go('rv-done');
+    // 키보드가 열린 높이. 펼쳐도 대화가 남고 입력 줄이 화면 안에 있다
+    await size(390, 430); let x = await bar(); await shot(lang + '-390-keyboard'); await tap('[data-action=read-bar]'); const o = await bar(); await shot(lang + '-390-keyboard-open');
+    check(lang + ' 키보드가 열린 높이에서도 겹치지 않는다', [x, o].every((v) => v.log.b - v.log.t >= 40 && !hit(v.btn, v.foot) && v.input.b <= 431 && v.foot.b <= v.input.t + 1), [x.log, x.foot, o.log, o.foot, o.input]);
+    await tap('[data-action=read-bar]'); await size(390); await go('rv-work'); check(lang + ' 다른 세션에서는 접힌 채', !(await bar()).more); await go('rv-ask'); await pg.evaluate((id) => window.__emit('phone.cards', { cards: [{ id: 9003, sessionId: id, sessionName: 'rv-ask', kind: 'decision', question: '올릴까요?', options: ['예', '아니요'], createdAt: Date.now() }] }), ids['rv-ask']); await sleep(400);
+    x = await bar(); check(lang + ' 노란 줄도 가리지 않는다', x.btn && !hit(x.btn, x.foot) && !hit(x.btn, x.last), { btn: x.btn, foot: x.foot }); await shot(lang + '-390-ask');
+    await pg.evaluate((id) => window.__emit('phone.cards', { cards: [1, 2].map((n) => ({ id: 9000 + n, sessionId: id, sessionName: 'rv-done', kind: 'decision', question: '표도 같은 여백으로 줄일까요?', options: ['예', '아니요'], createdAt: Date.now() })) }), ids['rv-done']);
+  }
+  await size(820, 1100); await go('rv-work'); const wide = await bar(); await shot('wide'); check('넓은 휴대폰 폭에서도 표시가 있고 고정·알림은 머리줄', wide.mark === 'late' && !!(await pg.$('header [data-action=mp-pin-session]')), wide.mark);
+  await tap('[data-role=mp-mark-sched]'); check('넓은 폭의 이름 패널에도 예약', (await bar()).rows === 1); await tap('[data-action=mp-info-close]'); await size(393, 852); call('settings.set', { key: 'language', value: 'ko' });
 }
 
 // 카드 여덟을 한 화면에 두고 창 프로세스들의 메모리·CPU를 잰다. 일함: 터미널 여덟(셸에서 글 400줄과 초당 10번 바뀌는 줄) / 읽기 여덟(3초마다 새 항목). 쉼: termstill / still(같은 글, 바뀌지 않음)

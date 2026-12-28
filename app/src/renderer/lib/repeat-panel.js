@@ -165,6 +165,12 @@ export function markOf(sched, now, t) {
   if (!sched || !sched.n) return null;
   return { repeat: !!sched.repeat, ...(sched.watch ? { watch: true } : {}), text: sched.nextAt ? whenText(sched.nextAt, now, t) : '' };
 }
+// 휴대폰 머리줄의 표시: 이 세션의 항목들 → { n, tone: fail | late | null } | null(없음). 실패가 늦음보다 먼저다
+export function headMark(items) {
+  if (!items || !items.length) return null;
+  const has = (tone) => items.some((it) => it.state.tone === tone);
+  return { n: items.length, tone: has('fail') ? 'fail' : has('late') ? 'late' : null };
+}
 // 최근 기록 줄(상세): history 끝에서 n개, 새 것 먼저 → [{ t, key, vars }]
 const HIST = new Set(['created', 'fired', 'confirmed', 'unconfirmed', 'failed', 'delivery_failed', 'missed_skip', 'missed_ask', 'ask_skip', 'paused', 'resumed', 'cancelled', 'restored', 'checked', 'watch_end']);
 // P433: 조건 예약 기록(결과가 바뀐 확인, 안 맞고 끝남)은 사전 p433.hist.*(tkey). 그 밖은 rp.hist.<key>

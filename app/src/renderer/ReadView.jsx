@@ -150,18 +150,38 @@ function Meter({ m }) {
     </span>
   );
 }
-function StatusBar({ s, v }) {
+function StatusBar({ s, v, phone = false }) {
   const t = useT();
+  const [open, setOpen] = useState(false); // 휴대폰: 나머지를 펼쳤는가(기억하지 않는다)
   const usage = useStore((st) => st.usage);
   const x = useMemo(() => statusOf(s, v.info, v.line, usage), [s.model, s.effort, s.kind, s.billing, v.info, v.line, usage]); // eslint-disable-line react-hooks/exhaustive-deps
   const i = v.info || {}, p = i.perm, g = i.git, dir = s.cwdNow || i.cwd || s.cwd || '';
   const parent = dir.replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2, -1)[0];
+  const perm = p ? <span className="perm" data-role="read-perm" data-perm={p.id} title={`${t('settings.permissionMode')}: ${p.raw}\n${t(`read.permHint.${p.id}`)}`}><Ic k={PATHS[p.id] ? p.id : 'ask'} /><b>{t(`read.perm.${p.id}`)}</b><small>{p.raw}</small></span> : null;
+  const branch = g && g.branch ? <span className="git" data-role="read-git" title={g.branch}><Ic k="branch" /><b>{g.branch}</b>{g.worktree ? <i className="wt">{t('read.worktree')}</i> : null}<i className={g.changed ? 'chg' : 'cln'}>{g.changed ? t('read.changed', { n: g.changed }) : t('read.clean')}</i></span> : null;
+  // 휴대폰: 늘 한 줄(권한 방식, 맥락, 모르면 폴더). 줄을 누르면 나머지가 그 위로 펼쳐진다
+  if (phone) {
+    const ctx = x.meters.find((m) => m.k === 'ctx' && m.pct != null), rest = x.meters.filter((m) => m !== ctx);
+    return (
+      <div className="rv-bar one" data-role="read-status" data-open={open ? '1' : '0'}>
+        {open ? <div className="more" data-role="read-bar-more">
+          {dir ? <div className="g"><span className="dir" data-role="read-dir"><Ic k="folder" /><span className="nm">{parent && !/^[A-Za-z]:$/.test(parent) ? <em>{parent} / </em> : null}{baseName(dir)}</span></span></div> : null}
+          {branch ? <div className="g">{branch}</div> : null}
+          {rest.length || x.cost || x.extra.length ? <div className="g">{rest.map((m) => <Meter key={m.k} m={m} />)}{x.cost ? <span className="cost">{x.cost}</span> : null}{x.extra.map((c, n) => <span key={n} className="ex">{c}</span>)}</div> : null}
+        </div> : null}
+        <button type="button" className="line" data-action="read-bar" aria-expanded={open} aria-label={[p ? t(`read.perm.${p.id}`) : null, ctx ? `${t('read.context')} ${Math.round(ctx.pct)}%` : baseName(dir), t(open ? 'read.barLess' : 'read.barMore')].filter(Boolean).join(', ')} onClick={() => setOpen((o) => !o)}>
+          {perm}{ctx ? <Meter m={ctx} /> : dir ? <span className="dir"><Ic k="folder" /><span className="nm">{baseName(dir)}</span></span> : null}
+          <span className="up"><Ic k="chev" /></span>
+        </button>
+      </div>
+    );
+  }
   return (
     <div className="rv-bar nodrag" data-role="read-status" onMouseDown={stop}><div className="in2">
       <div className="g">
-        {p ? <span className="perm" data-role="read-perm" data-perm={p.id} title={`${t('settings.permissionMode')}: ${p.raw}\n${t(`read.permHint.${p.id}`)}`}><Ic k={PATHS[p.id] ? p.id : 'ask'} /><b>{t(`read.perm.${p.id}`)}</b><small>{p.raw}</small></span> : null}
+        {perm}
         {dir ? <span className="dir" data-role="read-dir" title={dir}><Ic k="folder" /><PathLink path={dir}>{parent && !/^[A-Za-z]:$/.test(parent) ? <em>{parent} / </em> : null}{baseName(dir)}</PathLink></span> : null}
-        {g && g.branch ? <span className="git" data-role="read-git" title={g.branch}><Ic k="branch" /><b>{g.branch}</b>{g.worktree ? <i className="wt">{t('read.worktree')}</i> : null}<i className={g.changed ? 'chg' : 'cln'}>{g.changed ? t('read.changed', { n: g.changed }) : t('read.clean')}</i></span> : null}
+        {branch}
       </div>
       <div className="g">
         {x.model ? <span className="mdl"><b>{x.model}</b>{x.effort ? <small>{x.effort}</small> : null}</span> : null}
@@ -255,7 +275,8 @@ function useReadItems(s) {
   return { read, items };
 }
 export function ReadView(props) { return <Read key={props.s.sessionId} {...props} />; }
-function Read({ s, className = '', error = null, onTerminal, onText }) {
+// float: 아래 칸 바로 위 오른쪽에 뜨는 단추(휴대폰의 할 일). 대화 끝에는 그만큼 자리를 둔다
+function Read({ s, className = '', error = null, onTerminal, onText, float = null }) {
   const { read, items } = useReadItems(s);
   const t = useT();
   const scale = useStore((st) => st.termScale);
@@ -264,10 +285,13 @@ function Read({ s, className = '', error = null, onTerminal, onText }) {
   const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
   return (
     <PathBases.Provider value={bases}><TextPiece.Provider value={PathText}><HrefPiece.Provider value={PathHref}>
-    <div className={`rv ${className}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
-      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} tailKey={rowPlace(now) === 'tail' ? now.k : ''} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
-      <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
-      <StatusBar s={s} v={read.v} />
+    <div className={`rv ${className}${float ? ' floats' : ''}`} data-role="read-view" style={className === 'phone' ? undefined : { fontSize: `${Math.round(FONT * scale * 10) / 10}px` }}>
+      <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} tailKey={`${rowPlace(now) === 'tail' ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
+      <div className="rv-foot" data-role="read-foot">
+        {float}
+        <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
+        <StatusBar s={s} v={read.v} phone={className === 'phone'} />
+      </div>
     </div>
     </HrefPiece.Provider></TextPiece.Provider></PathBases.Provider>
   );

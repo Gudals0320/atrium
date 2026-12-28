@@ -1747,6 +1747,7 @@ export default {
     fail_remote_blocked: 'PC에서 원격 받기가 꺼져 있습니다.',
     fail_other: '까닭: {error}',
   },
+  phoneSched: { has: '예약 {n}개', late: '예약 {n}개, 늦은 예약 있음', fail: '예약 {n}개, 실패한 예약 있음' },
   phoneFold: {
     all: '전체 보기',
     less: '접기',
@@ -3282,7 +3283,7 @@ export default {
     switchAll: '열려 있는 모든 세션의 화면을 함께 바꿉니다',
     setName: '세션 카드 화면',
     setHint: '읽기를 고르면 모든 세션 카드가 터미널 대신 대화와 진행 상황만 보여 줍니다. 절전 중인 세션과 셸은 그대로이고, 휴대폰은 휴대폰에서 따로 고릅니다.',
-    context: '컨텍스트',
+    context: '컨텍스트', barMore: '펼치기', barLess: '접기',
     perm: { ask: '묻고 실행', edits: '파일 수정 자동 허용', auto: '자동 판단', plan: '계획만', limited: '허용된 것만 실행', all: '모두 자동 허용', other: '사용자 설정' },
     permHint: { ask: '파일 수정이나 명령 실행 전에 먼저 묻습니다.', edits: '파일 수정은 묻지 않고, 그 밖의 명령은 묻습니다.', auto: '위험해 보이는 일만 막거나 묻습니다.', plan: '파일을 고치지 않고 계획만 세웁니다.', limited: '미리 허용된 것만 하고 나머지는 묻지 않고 거절합니다.', all: '묻지 않고 모두 실행합니다.', other: '하네스에 정해 둔 방식입니다.' },
     worktree: '워크트리',

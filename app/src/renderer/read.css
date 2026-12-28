@@ -82,6 +82,15 @@
 .rv-bar .cost { color: var(--text); font-weight: 600; } .rv-bar .ex { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 @container (max-width: 620px) { .rv-bar .in2 { gap: 7px 14px; } .rv-bar .g { gap: 6px 12px; } .rv-bar .gauge { width: 28px; } .rv-bar .mt small, .rv-bar .dir em { display: none; } }
 @container (max-width: 440px) { .rv-bar .g > .mdl, .rv-bar .perm small { display: none; } } /* 휴대폰 폭: 모델은 머리줄에 있다 */
+/* 휴대폰: 늘 한 줄. 누르면 나머지가 위로 펼쳐진다. 폭은 글자 크기에 견준다(em) */
+.rv-foot { flex: none; position: relative; min-width: 0; }
+.rv-bar.one .line { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 42px; padding: 5px var(--pad); border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; }
+.rv-bar.one span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; } .rv-bar.one small { display: none; }
+.rv-bar.one .perm { flex: 0 1 auto; } .rv-bar.one .perm b, .rv-bar.one .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rv-bar.one .mt { flex: none; } .rv-bar.one .line .dir { flex: 0 1000 auto; min-width: 3.5em; } /* 권한 글은 자르지 않고 폴더 이름이 먼저 줄어든다 */ .rv-bar.one .gauge { width: 46px; } .rv-bar.one .gauge > span { display: block; }
+.rv-bar.one .up { flex: none; margin-left: auto; color: var(--dim); } .rv-bar.one .up svg { width: 1.2em; height: 1.2em; transform: rotate(-90deg); } .rv-bar.one[data-open="1"] .up svg { transform: rotate(90deg); }
+.rv-bar.one .more { display: grid; gap: 8px; max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; padding: 11px var(--pad) 7px; } .rv-bar.one .more .nm { font-weight: 600; color: var(--text); }
+@container (max-width: 27em) { .rv-bar.one .line .mt > i { display: none; } } @container (max-width: 23em) { .rv-bar.one .line { gap: 10px; } .rv-bar.one .line .gauge { width: 28px; } }
+.rv.floats .rv-log { padding-bottom: 56px; }
 /* 대화가 시작되는 자리: 가운데 로고와 세션 정보 */
 .rv-intro { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 0 22px; text-align: center; cursor: text; user-select: text; -webkit-user-select: text; } .rv-intro img, .rv-intro .mark { width: 4.2em; height: 4.2em; flex: none; object-fit: contain; } .rv-intro .mark { display: grid; place-items: center; border-radius: 14px; background: var(--panel-2); font-weight: 700; }
 .rv-intro > div { display: grid; justify-items: center; gap: 2px; min-width: 0; line-height: 1.45; color: var(--dim); } .rv-intro b { font-size: 1.2em; font-weight: 700; color: var(--text); } .rv-intro small { margin-left: 8px; font-size: .78em; font-weight: 500; color: var(--dim); } .rv-intro .dir { font-family: var(--font-mono); font-size: .88em; overflow-wrap: anywhere; }

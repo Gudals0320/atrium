@@ -278,7 +278,12 @@ async function phone() {
       check('[' + lang + '] 휴대폰 줄 메타: 선 아이콘(svg, 글 크기·채움 없음) + 시각, 글자 없음', metas.length >= 2 && metas.every((m) => m.svg && m.w > 0 && m.w <= 24 && /none/.test(m.fill) && /\d\d:\d\d/.test(m.t) && !GLYPH.test(m.t)), metas);
       await pg.screenshot({ path: path.join(OUT, 'phone-' + lang + '-1-list.png') });
       await pg.evaluate((id) => window.__mtMobile.open(id), I.b1);
-      await pg.waitForSelector('[data-role=mp-scheds]', { timeout: 20000 });
+      // 예약은 이름 패널 안에 있고 머리줄에는 표시만(묻는 중이라 늦음 색)
+      await pg.waitForSelector('[data-role=mp-mark-sched]', { timeout: 20000 });
+      const mark = await pg.evaluate(() => ({ tone: document.querySelector('[data-role=mp-mark-sched]').dataset.tone || null, rows: document.querySelectorAll('[data-role=mp-sched-row]').length }));
+      check('[' + lang + '] 휴대폰 머리줄: 이름 옆 시계(늦음 색)만, 줄은 접힘', mark.tone === 'late' && mark.rows === 0, mark);
+      await pg.click('[data-role=mp-mark-sched]');
+      await pg.waitForSelector('[data-role=mp-info] [data-role=mp-scheds]', { timeout: 20000 });
       await sleep(800);
       const rows = await pg.$$eval('[data-role=mp-sched-row]', (rs) => rs.map((r) => ({ id: r.dataset.sched, tone: r.dataset.tone || null, when: (r.querySelector('[data-role=mp-sched-when]') || {}).textContent || '', title: r.querySelector('[data-role=mp-sched-title]').textContent, status: r.querySelector('[data-role=mp-sched-status]').textContent, icon: r.querySelector('[data-role=mp-sched-icon]').dataset.icon })));
       check('[' + lang + '] 휴대폰 세션 화면: 제목·둘째 줄 상태·아이콘(PC와 같은 규칙), 묻는 중은 늦음', rows.length >= 2 && rows.some((r) => r.title === '물어볼 것' && r.tone === 'late') && rows.some((r) => r.title === '주간 정리 초안을 쓴다' && (lang === 'ko' ? /\(.\)/ : /^\w{3} /).test(r.when)) && rows.every((r) => ['clock', 'repeat', 'pause'].includes(r.icon)), rows);
