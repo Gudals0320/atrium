@@ -19,6 +19,7 @@ import { ALLOW_VERBS } from '../src/atrium-allow.mjs';
 import { SETTINGS, normalizePatch } from '../src/settings.mjs';
 import { TEXTS as LAND } from '../src/texts/land.mjs';
 import { Lander } from '../src/land.mjs';
+import { Bundles } from '../src/bundle.mjs';
 import { Backend } from '../src/backend.mjs';
 import { newRuntime } from '../src/state.mjs';
 
@@ -193,7 +194,7 @@ test('브랜치 워커 일 머리 꼬리: 조사 먼저, 겹치지 않는 파일
   }
   assert.doesNotMatch(tail('ko', { remote: true }), /서브에이전트/); assert.doesNotMatch(tail('en', { remote: true }), /subagent/);
   // childTail이 세션의 orch를 넘긴다(orch.on이 없으면 켜진 것으로 본다)
-  const of = (orch) => Lander.prototype.childTail.call({ units: {}, b: {}, wsRoot: () => null, langOf: () => 'en' }, { sessionId: 's', git: { isWorktree: true }, orch });
+  const of = (orch) => Lander.prototype.childTail.call({ units: {}, b: {}, bundles: new Bundles({}, {}), wsRoot: () => null, langOf: () => 'en' }, { sessionId: 's', git: { isWorktree: true }, orch });
   assert.match(of(null), /subagents/); assert.match(of({ on: false }), /subagents/);
   assert.doesNotMatch(of({ on: true }), /subagents/); assert.doesNotMatch(of({}), /subagents/);
 });
