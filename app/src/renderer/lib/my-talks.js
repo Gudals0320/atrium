@@ -97,6 +97,11 @@ export function snapTo(pos, rested, per, n) {
 export const flingTo = (pos, v, per, n, min = 0.35) => clamp(v < -min ? Math.ceil(pos) : v > min ? Math.floor(pos) : Math.round(pos), 0, Math.max(0, n - per));
 export const glideMs = (dist) => Math.min(520, 240 + 70 * Math.abs(dist));
 export const easeOut = (k) => 1 - Math.pow(1 - k, 3);
+// 올가미를 놓은 뒤(와 Shift+휠을 멈춘 뒤) 가까운 자리로 미끄러지는 때와 모양. 반 칸만 가도 눈에 보이게 짧지 않고, 처음이 덜 급하다. 멀리 돌아갈 때(Esc)는 glideMs만큼
+export const settleMs = (dist) => Math.max(Math.round(300 + 80 * Math.min(1, Math.abs(dist))), glideMs(dist));
+export const settleEase = (k) => 1 - Math.pow(1 - k, 2.4);
+// 자리에 선 뒤 크게 뜬 세션 이름이 온전히 남는 때, 그 뒤 떠오르며 옅어지는 때(my-talks.css의 .4s보다 한 프레임쯤 길게)
+export const NAMES_HOLD_MS = 450, NAMES_OUT_MS = 420;
 // i번째 칸이 화면에 나와 있는 몫 → { l, r(가려진 왼쪽·오른쪽 0~1), v(보이는 몫) }
 export function coverOf(i, pos, per) {
   const l = clamp(pos - i, 0, 1), r = clamp(i + 1 - pos - per, 0, 1);

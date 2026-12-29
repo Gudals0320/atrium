@@ -12,7 +12,8 @@ import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toas
 import { useStop, stopTurn } from './use-stop.js';
 import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
-import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, rowUnder, STEP_MS, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
+import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, rowUnder, STEP_MS, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, settleMs, settleEase, NAMES_HOLD_MS, NAMES_OUT_MS, coverOf, clamp } from './lib/my-talks.js';
+import { isStill } from './lib/motion.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
@@ -35,8 +36,8 @@ import { wakeSession } from './sleep.js';
 import { useT, errText } from './lib/i18n.js';
 import './my-talks.css';
 
-const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330, SLOW_MS = 120, SLOW_PANE = 0.12, NAMES_OUT_MS = 300, STOP_GUARD_MS = 600;
-const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330, SLOW_MS = 120, SLOW_PANE = 0.12, STOP_GUARD_MS = 600;
+const MODS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']); // 이것만 누른 것은 글쇠로 치지 않는다
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const h = setInterval(() => set(Date.now()), ms); return () => clearInterval(h); }, [ms]); return n; }
 const star = (id, on) => api.call('session.channel', { session: id, on }).catch((e) => toast(errText(e), 'error'));
 const settle = (id) => settleDone(id).catch((e) => toast(errText(e), 'error')); // "확인"
@@ -227,31 +228,44 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     const put = (x) => setSt((o) => (o.key === L.key && o.at === x.at && o.to === x.to && o.lo === x.lo && o.hi === x.hi && o.moving === x.moving && !!o.held === !!x.held ? o : { ...x, key: L.key }));
     const paint = () => L.cover(pos());
     // 움직이는 동안 칸마다 세션 이름을 크게(my-talks.css .mt-tk-big). 다시 그리지 않고 표시만 단다
-    const names = (on) => { const el = root.current; if (!el) return; if (on) { clearTimeout(m.nt); el.dataset.names = 'on'; } else if (el.dataset.names === 'on') { el.dataset.names = 'out'; m.nt = setTimeout(() => { delete el.dataset.names; }, NAMES_OUT_MS); } };
+    // 'on' → 자리에 선 뒤 NAMES_HOLD_MS → 'out'(떠오르며 옅어진다) → 없음. 놓은 뒤 칸을 누르거나 글쇠를 치면 머물지 않고 바로 옅어진다(누르기와 글쇠는 그대로 칸이 받는다)
+    const named = () => !!root.current && root.current.dataset.names === 'on';
+    const watch = (on) => { for (const k of ['pointerdown', 'keydown']) window[on ? 'addEventListener' : 'removeEventListener'](k, onHand, true); };
+    const namesOn = () => { if (!root.current) return; clearTimeout(m.nt); m.nt = 0; m.hasty = false; watch(false); root.current.dataset.names = 'on'; };
+    const namesOut = () => {
+      if (!named()) return;
+      const el = root.current, gone = () => { delete el.dataset.names; };
+      clearTimeout(m.nt); watch(false);
+      if (isStill()) { gone(); return; }
+      el.dataset.names = 'out'; m.nt = setTimeout(gone, NAMES_OUT_MS);
+    };
+    const hurry = () => { if (!named() || m.held) return; if (m.nt) namesOut(); else m.hasty = true; }; // 아직 미끄러지는 중이면 자리에 서자마자
+    const onHand = (e) => { if (e.type === 'keydown' ? e.repeat || MODS.has(e.key) : strip.current && strip.current.contains(e.target)) return; hurry(); }; // 위 단추를 누른 것은 다시 잡는 것일 수 있다(누르기로 끝나면 show가 부른다)
+    const namesRest = () => { if (!named() || m.nt) return; if (m.hasty) { namesOut(); return; } watch(true); m.nt = setTimeout(namesOut, NAMES_HOLD_MS); };
     const scroll = (p) => { const v = view.current, z = size(); v.scrollLeft = p.x * z.w; v.scrollTop = p.y * z.h; };
     const stopGlide = () => { cancelAnimationFrame(m.af); m.gliding = false; };
     // 쉬는 자리에 놓는다
-    const rest = (at) => { stopGlide(); if (view.current) scroll(spot(at, L.cols)); m.rested = at; m.tgt = at; talk.at = at; paint(); names(false); put({ at, to: at, lo: at, hi: at, moving: false }); };
-    // 칸과 올가미가 함께 그 자리로. 줄이 바뀌면 옆과 위아래를 한 번에 움직인다
-    const glide = (to) => {
-      stopGlide(); if (!view.current) return;
+    const rest = (at) => { stopGlide(); if (view.current) scroll(spot(at, L.cols)); m.rested = at; m.tgt = at; talk.at = at; paint(); namesRest(); put({ at, to: at, lo: at, hi: at, moving: false }); };
+    // 칸과 올가미가 함께 그 자리로. 줄이 바뀌면 옆과 위아래를 한 번에 움직인다. settle: 손을 놓은 뒤의 미끄러짐
+    const glide = (to, settle = false) => {
+      stopGlide(); if (!view.current) return; if (named()) watch(true);
       const a = pos(), b = spot(to, L.cols); m.tgt = to;
       const far = Math.hypot(b.x - a.x, (b.y - a.y) * 2);
-      if (calm() || far < 0.002) { rest(to); return; }
+      if (isStill() || far < 0.002) { rest(to); return; }
       put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true });
-      m.gliding = true; const t0 = performance.now(), ms = glideMs(far), mix = (p, k) => ({ x: p.x + (b.x - p.x) * k, y: p.y + (b.y - p.y) * k });
-      const step = (now) => { if (!m.gliding) return; const k = clamp((now - t0) / ms, 0, 1), e = easeOut(k); if (k >= 1) { rest(to); return; } const p = mix(a, e); scroll(p); L.cover(p); m.af = requestAnimationFrame(step); };
+      m.gliding = true; const t0 = performance.now(), ms = settle ? settleMs(far) : glideMs(far), ease = settle ? settleEase : easeOut, mix = (p, k) => ({ x: p.x + (b.x - p.x) * k, y: p.y + (b.y - p.y) * k });
+      const step = (now) => { if (!m.gliding) return; const k = clamp((now - t0) / ms, 0, 1), e = ease(k); if (k >= 1) { rest(to); return; } const p = mix(a, e); scroll(p); L.cover(p); m.af = requestAnimationFrame(step); };
       m.af = requestAnimationFrame(step);
     };
-    const show = (i) => { clearTimeout(m.idle); const to = slideTo(i, m.gliding ? m.tgt : m.rested, L.per, L.n, L.cols); if (to !== (m.gliding ? m.tgt : m.rested) || !m.gliding) glide(to); };
+    const show = (i) => { clearTimeout(m.idle); hurry(); const to = slideTo(i, m.gliding ? m.tgt : m.rested, L.per, L.n, L.cols); if (to !== (m.gliding ? m.tgt : m.rested) || !m.gliding) glide(to); };
     // 트랙패드와 Shift+휠: 스크롤 칸이 받아 옆으로 밀고, 멈추면 붙는다. 그 줄의 마지막 단추를 넘지 않는다
-    const snap = () => { if (m.gliding) return; const a = spot(m.rested, L.cols); glide(a.y * L.cols + snapTo(pos().x, a.x, L.per, rowLen(a.y, L.n, L.cols))); };
+    const snap = () => { if (m.gliding) return; const a = spot(m.rested, L.cols); glide(a.y * L.cols + snapTo(pos().x, a.x, L.per, rowLen(a.y, L.n, L.cols)), true); };
     const onScroll = () => {
       if (m.gliding || m.held) return;
       const v = view.current, a = spot(m.rested, L.cols), z = size(), len = rowLen(a.y, L.n, L.cols), end = Math.max(0, len - L.per) * z.w;
       if (v.scrollLeft > end + 1) v.scrollLeft = end; if (Math.abs(v.scrollTop - a.y * z.h) > 1) v.scrollTop = a.y * z.h;
       paint(); const x = pos().x; if (Math.abs(x - a.x) < 0.01) return;
-      names(true);
+      namesOn();
       const row = a.y * L.cols; put({ at: m.rested, to: m.rested, lo: row + Math.max(0, Math.floor(x + 0.001) - 1), hi: row + Math.min(len - 1, Math.ceil(x - 0.001) + L.per), moving: true });
       clearTimeout(m.idle); m.idle = setTimeout(snap, IDLE_MS);
     };
@@ -273,10 +287,10 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
       const move = (ev) => {
         if (!m.held) {
           if (Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < GRAB_PX) return;
-          stopGlide(); clearTimeout(m.idle); a = pos(); row = Math.round(a.y); m.held = { x: a.x, y: a.y }; if (a.y !== row) step = { from: a.y, t0: null }; names(true); put({ at: m.rested, to: m.rested, lo: m.rested, hi: m.rested, moving: true, held: true });
+          stopGlide(); clearTimeout(m.idle); a = pos(); row = Math.round(a.y); m.held = { x: a.x, y: a.y }; if (a.y !== row) step = { from: a.y, t0: null }; namesOn(); put({ at: m.rested, to: m.rested, lo: m.rested, hi: m.rested, moving: true, held: true });
         }
         wx = a.x + (ev.clientX - s.x) / cw;
-        const y = rowUnder((ev.clientY - r.top) / rh, row, L.rows); if (y !== row) { row = y; if (calm()) { m.held.y = y; step = null; } else step = { from: m.held.y, t0: null }; }
+        const y = rowUnder((ev.clientY - r.top) / rh, row, L.rows); if (y !== row) { row = y; if (isStill()) { m.held.y = y; step = null; } else step = { from: m.held.y, t0: null }; }
         const x = clamp(wx, 0, dragMax(row, L.per, L.n, L.cols)); to = slotAt(x, row, L.per, L.n, L.cols);
         if (!calmAt || Math.hypot(x - calmAt.x, row - calmAt.y) > SLOW_PANE) { calmAt = { x, y: row }; clearTimeout(slow); slow = setTimeout(near, SLOW_MS); }
         if (!raf) raf = requestAnimationFrame(draw);
@@ -285,19 +299,19 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
       const end = (keep) => {
         if (!off()) return;
         const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', swallow, true), 60);
-        glide(keep ? to : at);
+        glide(keep ? to : at, true);
       };
       const on = [['pointermove', move], ['pointerup', () => end(true)], ['pointercancel', () => end(false)], ['blur', (ev) => { if (ev.target === window) end(false); }], ['keydown', (ev) => { if (ev.key === 'Escape' && m.held) { ev.preventDefault(); ev.stopPropagation(); end(false); } }]];
       if (m.drop) m.drop(); m.drop = off; // 끄는 사이 칸 수나 차례가 바뀌면 손을 놓은 것으로 친다
       for (const [k, h] of on) window.addEventListener(k, h, true);
     };
-    return { show, rest, paint, onScroll, stopGlide, grab };
+    return { show, rest, paint, onScroll, stopGlide, grab, watch };
   }, [live, strip, m]);
   // 칸 수·폭·차례가 바뀌면 초점 칸이 보이는 자리로 곧바로
   useLayoutEffect(() => { if (!view.current || !W || !n) return; if (m.drop) m.drop(); f.rest(home()); }, [n, per, cols, W, idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // 높이가 바뀌면 둘째 줄의 자리도 바뀐다
   useEffect(() => { const v = view.current; if (!v) return undefined; const ro = new ResizeObserver(() => { if (!m.gliding && !m.held) f.rest(m.rested); }); ro.observe(v); return () => ro.disconnect(); }, [f, m, !n]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (m.drop) m.drop(); f.stopGlide(); clearTimeout(m.idle); clearTimeout(m.nt); }, [f, m]);
+  useEffect(() => () => { if (m.drop) m.drop(); f.stopGlide(); f.watch(false); clearTimeout(m.idle); clearTimeout(m.nt); }, [f, m]);
   return useMemo(() => ({ ...f, ...st, view }), [f, st.key, st.at, st.to, st.lo, st.hi, st.moving, st.held]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
