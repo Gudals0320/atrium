@@ -25,3 +25,6 @@
 .rv.phone .rv-runs .hd { min-height: 36px; } .rv.phone .rv-runs .ro { min-height: 40px; padding: 4px 0; }
 .rv:has(.rv-runs) .rv-down button { bottom: 12px; }
 @container rv (max-width: 21em) { .rv-runs .kd .hd > svg, .rv-runs em ~ .cut, .rv-runs .ro > b + small { display: none; } } /* 폭 320 */
+/* 네 종류에 기다림·오류까지 한 줄에 들게 글자를 줄이고, 그보다 좁으면 두 줄로 꺾는다 */
+@container rv (max-width: 392px) { .rv-runs .hd.sum > * { font-size: .86em; } } @container rv (max-width: 368px) { .rv-runs .hd.sum > * { font-size: .8em; } }
+@container rv (max-width: 336px) { .rv-runs .hd.sum .n { white-space: normal; line-height: 1.25; } .rv-runs .hd.sum .n > span { white-space: nowrap; } }

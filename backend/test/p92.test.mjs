@@ -205,7 +205,7 @@ test('hook: Stop·SubagentStop의 background_tasks → 도는 뒤 일(id, 종류
   const rt = newRuntime();
   applyHook(rt, { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
   applyHook(rt, { hook_event_name: 'Stop', last_assistant_message: 'started', background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'SECRET sleep', command: 'sleep 45' }, { id: 'a1', type: 'subagent', status: 'running', description: 'SECRET', agent_type: 'general-purpose' }, { id: 'b0', type: 'shell', status: 'completed' }], session_crons: [] });
-  assert.deepEqual(rt.bg.tasks, [{ id: 'b1', type: 'shell', label: 'SECRET sleep' }, { id: 'a1', type: 'subagent', label: 'SECRET' }]);
+  assert.deepEqual(rt.bg.tasks, [{ id: 'b1', type: 'shell', label: 'SECRET sleep', sub: true /* 하위 에이전트가 도는 동안 처음 본 셸(bg-tasks.mjs) */ }, { id: 'a1', type: 'subagent', label: 'SECRET' }]);
   applyHook(rt, { hook_event_name: 'SubagentStop', background_tasks: [{ id: 'b1', type: 'shell', status: 'running' }] });
   assert.deepEqual(rt.bg.tasks.map((x) => x.id), ['b1']);
   applyHook(rt, { hook_event_name: 'Stop', last_assistant_message: 'y' });

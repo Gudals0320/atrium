@@ -178,7 +178,7 @@ async function phone() {
     await pg.evaluate((s) => { document.querySelector(s + ' [data-role=read-log]').scrollTop = 200; }, C); await sleep(400); x = await see(); check('위로 올리면 내려가기 단추', x.down && !x.atEnd, x); await shot('up'); await pg.tap(C + ' [data-action=read-down]'); await sleep(400); x = await see(); check('단추로 끝까지 내려간다', x.atEnd && !x.down, x);
     await pg.evaluate(([id, l]) => { window.__talk[id] = l; }, [ids['cart-head'], MSGS('cart-head', 2)]); await sleep(2800); x = await see(); check('새 글을 따라간다', x.atEnd && x.gap >= 16, x);
     await reset(); await subs(null); await set({ 'cart-head': REST }); x = await see(); await shot('rest'); check('뒤 일만 돌면 대화는 끝난 턴이다', /^done:/.test(x.end || '') && !x.stop && !x.steer && x.bar === '셸 1', x);
-    await reset(); await set({ ...FEW(ids), ...MANY(ids) }); await subs(SUBS(3)); await pg.setViewportSize({ width: 320, height: 568 }); await sleep(700); x = await see(); await shot('320'); check('폭 320에서 넘치지 않는다', x.wide <= 0 && x.h <= 48, x);
+    await reset(); await set({ ...FEW(ids), ...MANY(ids) }); await subs(SUBS(3)); await pg.setViewportSize({ width: 320, height: 568 }); await sleep(700); x = await see(); await shot('320'); check('폭 320에서 넘치지 않고 잘리지 않는다', x.wide <= 0 && x.sumFit <= 0 && x.h <= 48, x); await pg.setViewportSize({ width: 360, height: 700 }); await sleep(700); x = await see(); await shot('360'); check('폭 360은 한 줄에 다 든다', x.wide <= 0 && x.sumFit <= 0 && x.h <= 44, x);
     check('페이지 오류 없음', !ph.errs.length, ph.errs);
   } finally { await ph.browser.close().catch(() => {}); }
 }

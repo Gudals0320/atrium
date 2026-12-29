@@ -17,7 +17,7 @@ import { WorkerTools } from '../src/worker-verbs.mjs';
 import { keyChain } from '../src/keys.mjs';
 import { sessionActivity } from '../src/sleep.mjs';
 
-const shot = (n) => fs.readFileSync(new URL(`./fixtures/screens/rewind/${n}.txt`, import.meta.url), 'utf8');
+const shot = (n) => fs.readFileSync(new URL(`./fixtures/screens/rewind/${n}.txt`, import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // Windows 체크아웃은 CRLF일 수 있다
 const LONG = '첫 줄은 이것이고\n둘째 줄은 이것이다. 아주 긴 글도 목록과 동작 화면에서 어떻게 보이는지 재려고 일부러 길게 쓴 글이며 한 줄을 넘기게 하려고 말을 계속 이어 붙인다. 숫자 2만 답해 줘.\n끝 줄';
 const NOTE = 'Write 도구로 cap-note.txt 에 "a" 한 글자를 써 줘.';
 
