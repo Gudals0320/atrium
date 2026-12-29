@@ -20,6 +20,9 @@ import { canRead, isAsking } from './lib/read-view.js';
 import { newDraftGate } from './lib/draft-send.js';
 import { ReadView, FaceSwitch } from './ReadView.jsx';
 import { AskBox } from './TalkAsk.jsx';
+import { RunBlock } from './RunBlock.jsx'; // 도는 일 덩어리: 여기서는 하위 세션의 줄이 더 선다(PC와 같이)
+import { crewRows } from './lib/crew-strip.js';
+import { roleName } from './lib/crew-strip.js';
 import { useSessionMute } from './PhonePush.jsx';
 import { markInteracted, enterSession } from './touch.js';
 import { Icon } from './lib/icons.jsx';
@@ -91,7 +94,8 @@ export function TalkPicker({ onClose }) {
 
 // ---------- 대화 화면 ----------
 // id: 열린 세션, onGo(id): 넘어갔다(주소를 바꾼다), out: 닫히는 중(움직임이 끝날 때까지만 남는다)
-export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
+// subs: 하위 줄을 눌러 들어간 길(하위, 그 하위의 하위 …). 대화 화면 위에 한 쪽씩 겹치고, 아래 것은 그대로 두어 쓰던 글과 읽던 자리가 남는다. onSub(id): 한 단계 안으로, onUp(): 한 단계 위로(뒤로 가기)
+export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale, bump }) {
   const t = useT();
   const v = useTalks(), n = v.list.length, now = useNow(15000);
   const at = Math.max(0, v.list.findIndex((s) => s.sessionId === id)), s = v.list[at];
@@ -108,7 +112,7 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
   const stay = useCallback((x) => { clearTimeout(dwell.current); dwell.current = setTimeout(() => { if (!L.current.out && L.current.ids[L.current.at] === x && !document.hidden) touch(x); }, DWELL_MS); }, [touch]);
   useEffect(() => { touch(id); return () => clearTimeout(dwell.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = !!s && !!(s.unseen || s.unseenSub); // 보고 있는 동안 온 답, 페이지로 돌아왔을 때도 1초
-  useEffect(() => { if (!fresh || out) return undefined; stay(id); const on = () => { if (!document.hidden) stay(id); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); }, [fresh, id, out, stay]);
+  useEffect(() => { if (!fresh || out || subs.length) return undefined; stay(id); const on = () => { if (!document.hidden) stay(id); }; document.addEventListener('visibilitychange', on); return () => document.removeEventListener('visibilitychange', on); }, [fresh, id, out, stay, subs.length]); // 하위의 쪽이 덮고 있으면 부모는 본 것이 아니다
   const cover = (pos) => L.current.ids.forEach((x, i) => { const el = strip.current.get(x); if (!el) return; const c = coverOf(i, clamp(pos, 0, L.current.n - 1), 1); el.style.setProperty('--l', c.l * 100 + '%'); el.style.setProperty('--r', c.r * 100 + '%'); });
   const sw = useSwipe(L, { at, n, idKey, cover, settled: (i, how) => { const x = L.current.ids[i]; if (!x) return; if (i !== L.current.at) L.current.onGo(x); if (how === 'swipe') stay(x); } });
   useLayoutEffect(() => { cover(sw.pos()); });
@@ -116,9 +120,13 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
   const mute = useSessionMute(s ? s.sessionId : null), scheds = useScheds(s ? s.sessionId : null, !!s && s.kind !== 'shell' && !out);
   const term = useTalkTerm(s ? s.sessionId : ''), face = s && canRead(s) && awake(s);
   useEffect(() => { setInfo(false); }, [id]);
+  const [left, setLeft] = useState(null), path = useRef(subs); // 방금 떠난 하위의 쪽: 옆으로 나가는 동안만
+  useEffect(() => { const old = path.current; path.current = subs; if (old.length <= subs.length || out) return undefined; const i = old.length - 1; setLeft({ id: old[i], host: i ? old[i - 1] : id }); const h = setTimeout(() => setLeft(null), 280); return () => clearTimeout(h); }, [subs]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!s) return null;
+  const deep = subs.length > 0, levels = subs.map((x, i) => ({ id: x, host: i ? subs[i - 1] : s.sessionId, top: i === subs.length - 1 })); if (left && !subs.includes(left.id)) levels.push({ ...left, out: true });
   return (
-    <div className={`mt-tp${out ? ' out' : ''}`} data-role="talks-conv" data-session={s.sessionId} data-at={at} data-n={n} inert={out}>
+    <>
+    <div className={`mt-tp${out ? ' out' : ''}`} data-role="talks-conv" data-session={s.sessionId} data-at={at} data-n={n} inert={out || deep}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('talks.all')} onClick={onBack}><Ic d="back" /><span>{t('talks.all')}</span></button>
         <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{s.name}</span></div>
@@ -140,11 +148,36 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
           {/* 차례는 CSS order로: DOM 자리를 옮기면 스크롤이 맨 위로 돌아간다(MyTalks.jsx와 같다) */}
           {v.list.map((x, i) => [x, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([x, i]) => (
             <section key={x.sessionId} className="mt-tp-page" style={{ order: i }} data-role="mp-talk" data-talk={x.sessionId} data-name={x.name} data-live={sw.live(i) ? '1' : undefined} inert={i !== at}>
-              {sw.live(i) ? <TalkPage s={x} st={v.states[i]} card={v.card[i]} more={v.cards.filter((d) => d.sessionId === x.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} cur={i === at && !out} touch={touch} scale={scale} bump={bump} /> : null}
+              {sw.live(i) ? <TalkPage s={x} st={v.states[i]} card={v.card[i]} more={v.cards.filter((d) => d.sessionId === x.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} cur={i === at && !out && !deep} touch={touch} onSub={onSub} scale={scale} bump={bump} /> : null}
             </section>
           ))}
         </div>
       </div>
+    </div>
+    {levels.map((x) => <TalkSub key={x.id} {...x} out={!!x.out || out} touch={touch} onSub={onSub} onUp={onUp} scale={scale} bump={bump} />)}
+    </>
+  );
+}
+// 하위의 대화 쪽: 읽기, 상태 칸, 입력칸, 멈추기, 그 하위의 질문과 하위 줄까지 같은 꼴이다. 옆으로 밀어 넘기지 않는다. 머리는 뒤로와 "@부모 › @하위"
+function TalkSub({ id, host, top = false, out = false, touch, onSub, onUp, scale, bump }) {
+  const t = useT();
+  const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), term = useTalkTerm(id), now = rows.get(id), last = useRef(now), boss = rows.get(host), bossName = useRef(''); if (now) last.current = now; if (boss) bossName.current = boss.name;
+  const gone = !now || now.state === 'exited', s = gone && last.current ? { ...last.current, ...now, state: 'exited' } : now, draft = hasDraft(id), here = top && !out, [rec, setRec] = useState(false);
+  useEffect(() => { if (here) touch(id); }, [here, id, touch]);
+  const fresh = here && !!now && !!(now.unseen || now.unseenSub); useEffect(() => { if (!fresh) return undefined; const h = setTimeout(() => { if (!document.hidden) touch(id); }, DWELL_MS); return () => clearTimeout(h); }, [fresh, id, touch]);
+  useEffect(() => { if (here && gone && !draft && !rec) onUp(); }, [here, gone, draft, rec]); // eslint-disable-line react-hooks/exhaustive-deps -- 세션이 끝났다. 쓰던 글이 있거나 녹음 중이면 사람이 나갈 때까지 둔다
+  if (!s) return null;
+  const card = talkCard(cards, id), st = talkState(s, card, crewCounts(rows.values()).get(id));
+  return (
+    <div className={`mt-tp sub${out ? ' out' : ''}`} data-role="talks-sub" data-session={id} data-name={s.name} inert={!here}>
+      <header className="mt-mp-shead">
+        <button type="button" className="mt-mp-back" data-action="mp-sub-back" aria-label={t('talks.guest.back', { name: bossName.current })} onClick={onUp}><Ic d="back" /></button>
+        <div className="mt-mp-title"><b><span className="nm" data-role="talk-title"><i>@{bossName.current} ›</i> @{s.name}</span></b><span>{gone ? t('talks.guest.gone') : roleName(s)}</span></div>
+        {!gone && canRead(s) && awake(s) ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(id, r ? null : 'keep')} /> : null}
+      </header>
+      <section className="mt-tp-page" data-role="mp-talk" data-talk={id} data-name={s.name}>
+        <TalkPage s={s} st={st} card={card} more={cards.filter((d) => d.sessionId === id && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} cur={here && !gone} to onRec={setRec} touch={touch} onSub={onSub} scale={scale} bump={bump} />
+      </section>
     </div>
   );
 }
@@ -209,8 +242,11 @@ const ASK = {
   ignore: (id) => call('decision.ignore', { id }, { kind: 'todo' }).then((r) => { cardActed(id, 'decision.ignore'); return r; }),
   send: (id, text) => call('session.send', { target: [id], text }, { kind: 'send' }),
 };
+function Runs({ id, onOpen, ...p }) { const t = useT(), l = useMobile((m) => m.rows), crew = useMemo(() => crewRows(l.values(), id, t), [l, id, t]); return <RunBlock {...p} crew={crew} onOpen={onOpen} />; }
 // cur: 지금 보는 쪽(판에 연 세션으로 알리고, 터미널을 붙인다)
-function TalkPage({ s, st, card, more, cur, touch, scale, bump }) {
+// to: 입력칸 위에 받는 이를 적는다(하위의 쪽)
+// onRec: 녹음을 시작하고 끝낼 때. 세션이 끝나도 녹음이 끝날 때까지 입력칸을 둔다(말한 글이 쓰던 글로 남게)
+function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, scale, bump }) {
   const t = useT();
   const id = s.sessionId, term = useTalkTerm(id), asking = isAsking(s), alive = awake(s), sdk = s.billing === 'sdk';
   const [detail, setDetail] = useState(null), [down, setDown] = useState(0), [keysOpen, setKeysRaw] = useState(() => readFlag(store(), KEYS_OPEN_KEY));
@@ -230,20 +266,22 @@ function TalkPage({ s, st, card, more, cur, touch, scale, bump }) {
   const press = (k) => { markInteracted(id); touch(id); keys.push(k); if (needsYou(s)) fetcher.after(700); };
   const showTerm = alive && !sdk && (!canRead(s) || !!term), need = needsYou(s);
   const a = askNow(s, detail), here = cur && need && !showTerm && a && s.state !== 'trust_wait' && asksHere(a); // 보기를 아는 질문은 여기서 답한다. 아니면 노란 줄의 "터미널에서 답하기"
-  const sent = () => setDown((x) => x + 1);
+  const sent = () => setDown((x) => x + 1), [rec, setRec] = useState(false), off = st.k === 'off';
   const ask = here ? <div className="mt-tp-ask" data-role="talk-ask" data-why="ask"><AskCompact s={s} a={a} t={t} press={press} /></div> : <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} acts={ASK} onSent={sent} />;
   return (
     <>
       <div className="mt-ms-termarea reading" data-role="mp-termview" data-face={showTerm ? 'term' : 'read'} onPointerDown={() => { if (s.unseen) touch(id); }} onWheel={() => { if (s.unseen) touch(id); }}>
         {showTerm ? (cur ? <TermPane s={s} scale={scale} direct={false} onDirectEnd={() => {}} /> : null)
-          : reads(s) ? <ReadView s={s} className="phone" error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
+          : reads(s) ? <ReadView s={s} className="phone" error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} runs={(p) => <Runs {...p} id={id} onOpen={onSub} />} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
           : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
       </div>
       {showTerm || !reads(s) ? ask : null}
       {st.k === 'done' ? <DoneOk id={id} row={showTerm || !reads(s)} /> : null}
       {cur ? <QueueList id={id} /> : null}
       {showTerm && cur ? <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} /> : null}
-      {st.k !== 'off' ? <InputRow s={s} text={draft} setText={(x) => { setDraft(x); if (s.unseen) touch(id); }} gate={gate.current} from="pane" onSent={() => { saveDraft(id, ''); sent(); }} hint={t(HINT[inputHint(s, st, false, (k) => k)] || 'talks.in.say')} /> : null}
+      {to ? <div className="mt-tp-to" data-role="talk-to">{t('talks.guest.to', { name: s.name })}</div> : null}
+      {off && !rec && to && draft ? <textarea className="mt-tp-kept" readOnly rows={3} value={draft} aria-label={t('talks.draft')} data-field="talk-kept" /> : null}
+      {!off || rec ? <InputRow s={s} off={off ? inputHint(s, st, false, t) : null} onRec={(on) => { setRec(on); if (onRec) onRec(on); }} text={draft} setText={(x) => { setDraft(x); if (s.unseen) touch(id); }} gate={gate.current} from="pane" onSent={() => { saveDraft(id, ''); sent(); }} hint={t(HINT[inputHint(s, st, false, (k) => k)] || 'talks.in.say')} /> : null}
     </>
   );
 }

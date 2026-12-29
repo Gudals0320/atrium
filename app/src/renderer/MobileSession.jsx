@@ -380,7 +380,7 @@ function useTaRoom(taRef) {
 
 // 입력 줄: 에이전트는 대기열(session.send, 고르면 스티어링), 셸은 한 줄 치기(phone.type)
 // 글(text)과 보내기 상태(gate)는 세션 화면(SessionScreen)이 쥔다(감사 창 04: 바로 치기를 켰다 끄면 글이 사라졌다)
-export function InputRow({ s, text, setText, gate, from, hint, onSent }) { // from: 'pane'이면 묻는 카드 바로 아래 칸에서 보낸 글(그 카드를 닫는다). hint: 빈 칸 글, onSent: 보낸 뒤
+export function InputRow({ s, text, setText, gate, from, hint, onSent, off = null, onRec }) { // from: 'pane'이면 묻는 카드 바로 아래 칸에서 보낸 글(그 카드를 닫는다). hint: 빈 칸 글, onSent: 보낸 뒤, off: 세션이 끝난 까닭(녹음이 끝날 때까지만 남은 칸, 보내지 않는다), onRec: 녹음을 시작하고 끝낼 때
   const t = useT();
   const id = s.sessionId;
   const taRef = useRef(null);
@@ -389,6 +389,7 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent }) { // fr
   const [note, setNote] = useState(null);
   const deliveries = useMobile((m) => m.deliveries);
   const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) });
+  useEffect(() => { if (onRec) onRec(voice.active); }, [voice.active]); // eslint-disable-line react-hooks/exhaustive-deps
   const grow = (el) => { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; };
   useEffect(() => { if (taRef.current && text) grow(taRef.current); }, [text]);
   useTaRoom(taRef);
@@ -397,6 +398,7 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent }) { // fr
   const noPhoto = photoBlock(s);
   // 감사(창 03): 보내는 중에는 다시 들어가지 않고(음성 확정 대기 포함), 응답을 기다리는 사이 고친 글은 지우지 않는다(lib/draft-send.js)
   async function send() {
+    if (off) { voice.stop(); toast(off); return; } // 녹음하는 사이 세션이 끝났다: 닫고 까닭을 말한다(글은 초안에 남는다)
     if (!enterSend(gate)) return;
     let ok = false, mark = -1;
     try { [ok, mark] = await sendOnce(); } finally {

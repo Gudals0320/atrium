@@ -803,7 +803,8 @@ export function Canvas() {
     st.clearSelection = () => setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
     // P26: 노드(덩어리 안이면 덩어리 전체)가 화면의 85%를 채우게(배율 상한 1, lib/nav.js). 이미 그 노드를 보고 있으면 화면은 그대로다.
     // viewOnly: 화면만 옮기고 터미널 초점은 건드리지 않는다(머리줄 누르기, 터미널 안 누르기)
-    st.navigateTo = (id, { focusTerminal = false, viewOnly = false } = {}) => {
+    // instant: 미끄러지지 않고 바로 그 자리로(내 대화에서 올 때)
+    st.navigateTo = (id, { focusTerminal = false, viewOnly = false, instant = false } = {}) => {
       // 내 대화가 열려 있으면 그 안의 세션은 칸으로 가고, 없는 세션이거나 노드를 보려는 것(viewOnly)이면 캔버스로 돌아온다
       if (getState().talksOpen) { if (!viewOnly && getState().talkGo && getState().talkGo(id)) return; setTalksOpen(false); }
       const r = getState().nodes.get(id);
@@ -822,9 +823,10 @@ export function Canvas() {
       const seen = isViewing({ node: r, dock, view: v, viewport: vp, screen });
       perfLog('navigate', { id, mode: v.mode, zoom: +v.zoom.toFixed(3), dock: d ? d.members.length : 0, seen, viewOnly });
       if (!seen) {
-        rf.setCenter(v.cx, v.cy, { zoom: v.zoom, duration: NAV_MS });
-        setTimeout(() => setViewNow(rf.getViewport(), sizeOf()), NAV_MS + 50);
-        schedule(NAV_MS + 50);
+        const ms = instant ? 0 : NAV_MS;
+        rf.setCenter(v.cx, v.cy, { zoom: v.zoom, duration: ms });
+        setTimeout(() => setViewNow(rf.getViewport(), sizeOf()), ms + 50);
+        schedule(ms + 50);
       }
       enterSession(id);
       setFocus(id, { terminal: focusTerminal && !viewOnly });
