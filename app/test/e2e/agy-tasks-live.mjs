@@ -69,7 +69,6 @@ const TASK = {
   cmd: 'This is a test. Start the shell command  ping -n 60 127.0.0.1  so that it keeps running in the background (run_command with a short WaitMsBeforeAsync). Do not wait for it, do not poll it, start no timer. Write one line STARTED and end your turn now. When it finishes later, write one line FINISHED.',
   timer: 'This is a test. Use your schedule tool to set ONE timer of 60 seconds with the prompt "say TICK". Write one line TIMER SET and end your turn now. Start nothing else.',
   cron: 'This is a test. Use your schedule tool to set ONE cron that runs every 30 minutes with the prompt "say CRON". Write one line CRON SET and end your turn now. Start nothing else.',
-  cronoff: 'Cancel that cron now with your task tool. Write one line CANCELLED and end your turn.',
   sub: 'This is a test. Start ONE subagent with your invoke_subagent tool (type "self", workspace "inherit"). Its whole task: run the shell command  ping -n 45 127.0.0.1  once, wait until it has finished, then reply with the number of lines in the file notes.txt. After starting it do not poll it and start no timer: write one line WAITING and end your turn now. When its result wakes you, write one line GOT <its number>.',
 };
 const say = async (name, text) => { const s = byName(name); const r = call('session.send', { target: [s.sessionId], text, source: 'bar' }); log('보냄', (r.deliveries || []).map((d) => d.status)); };
@@ -85,11 +84,11 @@ else if (WHAT === 'stop') await stop();
 else if (WHAT === 'haiku') {
   if (!byName('hk')) call('session.spawn', { cwd: CLAUDE_DIR, name: 'hk', model: 'haiku', permissionMode: 'bypassPermissions' });
   const s = await ready('hk'); call('session.channel', { session: s.sessionId, on: true });
-  await say('hk', 'This is a test. Run the shell command  ping -n 100 127.0.0.1  with your Bash tool and run_in_background true. Do not wait for it. Write one line STARTED and end your turn.');
-  await trace('hk', 150);
+  await say('hk', 'This is a test. Run the shell command  ping -n 100 127.0.0.1  with your Bash tool and run_in_background true. Then start one Monitor tool watch on the command  ping -n 60 127.0.0.1 | grep --line-buffered NEVER  . Do not wait for either. Write one line STARTED and end your turn.');
+  await trace('hk', 60); log('확인', call('session.dealt', { session: s.sessionId })); await trace('hk', 100);
 } else if (WHAT === 'cost') { const s = await agy(); log('30초 앞뒤의 살피기 값', call('backend.status').agyPoll || null); await sleep(30000); log(call('backend.status').agyPoll || null, s.state); }
 else if (TASK[WHAT]) {
   await agy(); await say('agyt', TASK[WHAT]);
   await trace('agyt', { cmd: 100, timer: 100, cron: 60, sub: 130 }[WHAT]);
-  if (WHAT === 'cron') { await say('agyt', TASK.cronoff); await trace('agyt', 45); }
+  if (WHAT === 'cron') log(atrium('kill', 'agyt', '--yes').trim().slice(0, 200)); // 30분마다 턴을 여는 예약을 남기지 않는다
 } else { console.error('setup|cmd|timer|cron|sub|haiku|cost|stop'); process.exit(2); }
