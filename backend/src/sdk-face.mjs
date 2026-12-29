@@ -74,7 +74,7 @@ export function sdkBackground(rt, now = Date.now()) {
 }
 // 프로세스가 끝나면 백그라운드 일도 끝난다
 export function clearBg(rt) { rt.sdkBg = null; }
-// 세션 맵·푸시가 쓰는 꼴(sleep.mjs backgroundList와 같은 꼴) | null
+// 세션 요약·푸시가 쓰는 꼴(sleep.mjs backgroundList와 같은 꼴) | null
 export function bgView(rt, now = Date.now()) {
   const list = sdkBackground(rt, now);
   if (!list.length) return null;

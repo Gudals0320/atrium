@@ -145,7 +145,7 @@ export function schedHolds(rt, now = Date.now(), { carry = SCHED_CARRY, nearMs =
   if (next == null) return false;
   return carry ? next - now <= nearMs : true;
 }
-// 세션 맵·요약에 보일 꼴 { n, nextAt } | null
+// 요약에 보일 꼴 { n, nextAt } | null
 export function schedView(rt, now = Date.now()) {
   const l = schedList(rt, now);
   return l.length ? { n: l.length, nextAt: l[0].nextAt, kinds: [...new Set(l.map((x) => x.kind))] } : null;

@@ -1,5 +1,5 @@
 // P156 단위 시험: 세션 사이 일 관계(하위·동료·독립·자동). 계보(누가 띄웠나)와 일 관계를 나눈다.
-// 저장·옮기기, 자동 규칙, 바꾸기와 출처, 세션 맵 그래프 필드, child-kill에서 동료·독립 제외, atrium me·children 출력, relate 동사, help 계약, 안내 글.
+// 저장·옮기기, 자동 규칙, 바꾸기와 출처, child-kill에서 동료·독립 제외, atrium me·children 출력, relate 동사, help 계약, 안내 글.
 // herdr·hc와 claude 없이 돈다(p81 시험의 가짜 판 틀).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,6 @@ import { BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
 import { Branch, ATRIUM_ALLOW, boardSkill } from '../src/branch.mjs';
 import { relationIndex, workDescendantsOf, lineageKept, promptTag } from '../src/relations.mjs';
 import { relationLine, relationHeader } from '../src/branch-relations.mjs';
-import { missionGraph } from '../src/mission.mjs';
 import { CONTRACT_VERSION, VERBS, VERB_NAMES, contractJson, shortHelp } from '../src/cli-contract.mjs';
 import { workspaceOf } from '../src/git.mjs';
 
@@ -178,7 +177,6 @@ test('P156 바꾸기: relation.set(사람, user)은 기록·방송·두 쪽 알�
   // 사람: w1을 동료로
   const r = b.branch.relationSetUser({ a: lead.sessionId, b: 'w1', relation: 'peer' });
   assert.equal(r.relation, 'peer'); assert.equal(r.source, 'user'); assert.deepEqual(r.before, { relation: 'sub', source: 'auto' });
-  assert.ok(b.broadcasts.some(([e, d]) => e === 'relation.updated' && d.relation === 'peer' && d.source === 'user'));
   assert.ok(b.broadcasts.some(([e, d]) => e === 'session' && d === w1.sessionId));
   const l = b.store.linkByPair(lead.sessionId, w1.sessionId);
   const ev = b.store.linkEvents(l.linkId).find((e) => e.kind === 'relation');
@@ -292,33 +290,6 @@ test('P156 명령 글: child --peer 첫 줄이 관계, relate 글, children의 �
     const js = JSON.parse((await runChild(['children', '--json'], env)).stdout);
     assert.deepEqual(js.peers.map((x) => x.name), ['p1']);
   } finally { srv.close(); b.branch.notices.stop(); }
-});
-
-// ---------- 세션 맵 그래프 ----------
-test('P156 그래프: 선마다 relation·relationSource·relationUp, 세션마다 parentId(일 부모)·lineageParent·peers, 관계만 있는 쌍은 relation 선', () => {
-  const S = (id, parent = null) => ({ sessionId: id, name: id, state: 'ready', parentSessionId: parent });
-  const sessions = [S('a'), S('w', 'a'), S('p', 'a'), S('x'), S('y')];
-  const links = [
-    { linkId: 'l1', from: 'a', to: 'w', role: '워커', spawned: true },
-    { linkId: 'l2', from: 'a', to: 'p', role: '동료', spawned: true },
-    { linkId: 'l3', from: 'x', to: 'a', observed: true, lastText: 'hi' },
-  ];
-  const relations = [{ a: 'a', b: 'p', relation: 'peer', source: 'agent', at: 1 }, { a: 'x', b: 'y', relation: 'peer', source: 'user', at: 2 }];
-  const g = missionGraph({ sessions, links, relations });
-  const e = (kind, from, to) => g.edges.find((x) => x.kind === kind && x.from === `s:${from}` && x.to === `s:${to}`);
-  assert.deepEqual([e('role', 'a', 'w').relation, e('role', 'a', 'w').relationSource, e('role', 'a', 'w').relationUp], ['sub', 'auto', 's:a']);
-  assert.deepEqual([e('spawn', 'a', 'p').relation, e('spawn', 'a', 'p').relationSource, e('spawn', 'a', 'p').relationUp], ['peer', 'agent', null]);
-  assert.deepEqual([e('prompt', 'x', 'a').relation, e('prompt', 'x', 'a').relationSource], ['none', 'auto']);
-  const rel = e('relation', 'x', 'y');
-  assert.ok(rel, '관계만 있는 쌍'); assert.equal(rel.relation, 'peer'); assert.equal(rel.relationSource, 'user');
-  assert.ok(!g.edges.some((x) => x.kind === 'relation' && x.from === 's:a'), '이미 선이 있는 쌍은 relation 선을 더하지 않는다');
-  const n = (id) => g.nodes.find((x) => x.id === `s:${id}`);
-  assert.equal(n('w').parentId, 's:a'); assert.equal(n('w').lineageParent, 's:a');
-  assert.equal(n('p').parentId, null, '동료는 나무 아래로 들이지 않는다'); assert.equal(n('p').lineageParent, 's:a');
-  assert.deepEqual(n('a').peers, ['s:p']); assert.deepEqual(n('x').peers, ['s:y']);
-  // 옛 판(관계 없음): 지금과 같다
-  const g0 = missionGraph({ sessions, links });
-  assert.equal(g0.nodes.find((x) => x.id === 's:p').parentId, 's:a');
 });
 
 // ---------- 계약·안내 ----------

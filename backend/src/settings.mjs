@@ -57,7 +57,7 @@ export const SETTINGS = {
   sessionSleepAfterMin: { type: 'number', default: 30, min: 0, max: 1440, label: L('sessionSleepAfterMin') },
   // done-autoclose: 마지막 일을 done ok로 닫은 하위 세션을 보고 뒤 이 시간(분)이 지나면 닫고 보관한다(done-close.mjs, --keep은 둔다)
   doneCloseAfterMin: { type: 'number', default: 10, min: 0, max: 1440, label: L('doneCloseAfterMin') },
-  // P107: 작업 중 테두리 빛. 보드의 작업 중 세션 노드 둘레와 미션 맵 카드 테두리를 따라 도는 빛. Windows "애니메이션 효과"가 꺼진 PC는 창이 늘 움직임 줄이기라
+  // P107: 작업 중 테두리 빛. 보드의 작업 중 세션 노드 둘레를 따라 도는 빛. Windows "애니메이션 효과"가 꺼진 PC는 창이 늘 움직임 줄이기라
   // 운영체제 설정만 따르면 보이지 않아 기본은 켬. 창·휴대폰이 문서 뿌리 data-work-light로 받아 CSS가 정한다(app lib/work-light.js). 끔이면 멈춘 상태 색 테두리
   workLight: { type: 'choice', default: 'on', options: WORK_LIGHT, label: L('workLight') },
   // 카드의 얼굴(모든 세션에 하나): term은 터미널, read는 읽기 화면(대화 기록으로 그림, read-view.mjs). 잠든 카드·셸·원격 세션은 늘 그대로. 휴대폰은 기기마다 따로 고른다

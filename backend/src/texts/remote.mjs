@@ -116,7 +116,7 @@ export const TEXTS = {
     // 휴대폰 이상 동작 표(phone-errors formatErrors·ctxLabel·layLabel)
     'kind.err': 'screen error', 'kind.rej': 'unhandled rejection', 'kind.api': 'API failure', 'kind.send': 'send failure', 'kind.ws': 'reconnect', 'kind.bytes': 'received size', 'kind.snap': 'context snapshot', 'kind.cap': 'log cap',
     'snap.reload': 'closed while visible, then reopened', 'snap.api': 'same API failed repeatedly', 'snap.send': 'send failure', 'snap.wsloop': 'reconnect loop', 'snap.down': 'reconnected after a long drop',
-    'screen.home': 'home', 'screen.sessions': 'session list', 'screen.map': 'map', 'screen.session': 'session screen', 'screen.kb': 'keyboard open',
+    'screen.home': 'home', 'screen.sessions': 'session list', 'screen.talks': 'my chats', 'screen.session': 'session screen', 'screen.kb': 'keyboard open',
     'ctx.view': (v) => `screen ${v.view}`,
     'ctx.sess': (v) => `session ${v.sess}`,
     'ctx.conn': (v) => `conn ${v.ph}${v.rtt ? ` ${v.rtt}` : ''}${v.cl ? ` ${v.cl} drops` : ''}${v.lc ? ` last ${v.lc}` : ''}`,
@@ -257,7 +257,7 @@ export const TEXTS = {
     'cmd.usage': '사용: atrium remote status|guide|log|errors [--since 1d]|block|allow|enable|disable|push-test [기기] [--yes] [--https-port <포트>]',
     'kind.err': '화면 오류', 'kind.rej': '처리 안 된 거부', 'kind.api': 'API 실패', 'kind.send': '보내기 실패', 'kind.ws': '다시 연결', 'kind.bytes': '받은 크기', 'kind.snap': '상황 기록', 'kind.cap': '기록 상한',
     'snap.reload': '보이는 채 닫힌 뒤 다시 열림', 'snap.api': '같은 API 반복 실패', 'snap.send': '보내기 실패', 'snap.wsloop': '다시 연결 반복', 'snap.down': '오래 끊겼다가 다시 연결',
-    'screen.home': '홈', 'screen.sessions': '세션 목록', 'screen.map': '맵', 'screen.session': '세션 화면', 'screen.kb': '키보드 열림',
+    'screen.home': '홈', 'screen.sessions': '세션 목록', 'screen.talks': '내 대화', 'screen.session': '세션 화면', 'screen.kb': '키보드 열림',
     'ctx.view': (v) => `화면 ${v.view}`,
     'ctx.sess': (v) => `세션 ${v.sess}`,
     'ctx.conn': (v) => `연결 ${v.ph}${v.rtt ? ` ${v.rtt}` : ''}${v.cl ? ` 끊김 ${v.cl}번` : ''}${v.lc ? ` 마지막 ${v.lc}` : ''}`,

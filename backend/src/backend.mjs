@@ -81,7 +81,7 @@ import { migrateSingleCanvas } from './migrate-canvas.mjs';
 import { NEW_NODE, NEW_NODE_STEP, DEFAULT_ASPECT } from './canvas.mjs'; // P73: 새 세션 크기
 import { canvasHandlers, slotFor, placeSpawn, markPinned, anchorWorkspace, onSessionClosed, autoDockSplit, noteNodeMove, settleRegions, migrateDocks, migrateBoxesInside, reflowLines, markHandSize, handSizes, shiftKidsRight, settleOverlaps, overlapKeys } from './canvas-ops.mjs';
 import { noticeRetiredLoops } from './loops-retired.mjs'; // 걷은 루프의 마지막 알림
-import { attachFeatures } from './features.mjs'; // P6b: 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정(ARCH 4절 I)
+import { attachFeatures } from './features.mjs'; // P6b: 출력 보기, Thread, 메모, 칸반, 설정(ARCH 4절 I)
 import { PERMISSION_MODES as MODES, touchesRemoteRules, touchesVoiceFix, resolveBotSettings, EFFORTS } from './settings.mjs';
 import { attachRecall } from './recall.mjs'; // P7: 되살리기, 닫힌 세션 다시 열기, 판 밖 대화(ARCH 4절 J)
 import { ensureShimExe } from './shim-exe.mjs'; // P208: atrium.exe 꾸러미
@@ -370,7 +370,7 @@ export class Backend {
         balance: async () => { const keys = {}; for (const n of BALANCE_KEYS) { const v = await boardKeyValue(this.keys, n); if (v) keys[n] = v; } return probeBalance({ keys, testUrls: cfg.profile === 'dev' ? { ATRIUM_BALANCE_DEEPSEEK_URL: process.env.ATRIUM_BALANCE_DEEPSEEK_URL, ATRIUM_BALANCE_OPENROUTER_URL: process.env.ATRIUM_BALANCE_OPENROUTER_URL } : null }); }, // P444: 보관함 → 환경 변수, 키는 읽개 자식 env에만
       },
       busy: (k) => [...this.sessions.values()].some((s) => !s.closedAt && (s.kind || 'claude') === k && s.rt && s.rt.term && s.rt.term.status === 'working'),
-      extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드·맵 카드의 금액 칩
+      extra: () => { try { return { sdkCosts: this.sdkCosts() }; } catch (e) { this.log(`sdk costs failed: ${e.message}`); return {}; } }, // P366: SDK 노드의 금액 칩
       machines: () => (this.machines && this.features && this.features.settings && this.features.settings.get().remoteMachines ? this.machines.view() : null), // P451: 펼침의 원격 묶음(스위치 꺼짐이면 없음)
     });
     if (this.machines) this.machines.on('change', () => { try { this.usage.sendNow(); } catch {} }); // P451: 기계가 붙거나 끊기면 원격 묶음의 끊김 표시를 고친다
@@ -909,7 +909,7 @@ export class Backend {
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)
-      permissionMode: rt.permissionMode || s.permissionMode, ...shownModel({ model: s.model, effort: s.effort }, s.rt.modelNow), // P95: 미션 맵 카드의 메타 줄. P137: 하네스가 지금 쓰는 값(모르면 띄운 값)
+      permissionMode: rt.permissionMode || s.permissionMode, ...shownModel({ model: s.model, effort: s.effort }, s.rt.modelNow), // P95: 카드의 메타 줄. P137: 하네스가 지금 쓰는 값(모르면 띄운 값)
       launchModel: s.model || null, launchEffort: s.effort || null,
       lastPrompt: clip(promptTask(rt.lastPrompt), 300), // P159: 관계 줄은 떼고 보인다
       lastAnswer: clip(rt.lastAnswer, 300), lastAnswerAt: rt.lastAnswerAt, turn: rt.turn, // P234: P159에서 위 주석 뒤로 들어가 빠져 있던 칸(작업 완료가 둘 넘으면 inbox가 turn.endedAt에서 던졌다)
@@ -924,11 +924,11 @@ export class Backend {
       // P4
       kind: s.kind || 'claude', origin: s.origin || 'board', parentSessionId: this.workParentOf(s.sessionId), lineageParentSessionId: s.parentSessionId || null, hooked: this.hooked(s), agentName: s.agentName, // P159: 보이는 부모는 일 부모, 계보(띄운 세션)는 사실로 따로
       flavor: s.flavor || null, // P25: 띄운 방법(런처의 아이콘). 창은 종류 대신 이것으로 로고와 이름을 보인다
-      billing: s.billing || null, // P363: 'sdk'면 판이 claude -p로 돌리고 판 중계기를 거쳐 API 키(월 API 크레딧)로 과금(카드·맵·휴대폰의 SDK 표시)
+      billing: s.billing || null, // P363: 'sdk'면 판이 claude -p로 돌리고 판 중계기를 거쳐 API 키(월 API 크레딧)로 과금(카드·휴대폰의 SDK 표시)
       sdk: isSdk(s) ? this.sdk.view(s) : null, // P363: 프로세스가 도는가 { alive, pid, startedAt, resume }
       sdkFace: isSdk(s) ? sdkFaceView(rt) : null, // P367: 지금 하는 일, 백그라운드 일, 턴·누계 토큰과 금액(추정), 거절된 도구 호출
       forkFrom: rt.forkFrom ? { sessionId: rt.forkFrom.sessionId || null, name: rt.forkFrom.name || null, convId: rt.forkFrom.convId || null } : null, // P360: 갈라 온 대화(창의 옅은 "갈라 옴" 계보 선)
-      // P92: 도는 Claude Code 뒤 일. P164: Stop hook 목록과 claude 아래 도구 명령 프로세스를 합친 것 { n, kinds, items: [{ kind, label }], at, via } | null(세션 맵 표시)
+      // P92: 도는 Claude Code 뒤 일. P164: Stop hook 목록과 claude 아래 도구 명령 프로세스를 합친 것 { n, kinds, items: [{ kind, label }], at, via } | null
       background: isSdk(s) ? sdkBgView(rt) /* P367: 패널 없는 SDK 세션도 stream·hook으로 안다 */ : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !rt.sleep ? backgroundList(rt.bg, null) : null,
 
       answerSource: rt.answerSource || (rt.lastAnswer ? 'hook' : null), cwdNow: rt.cwd || s.cwd,
@@ -2396,7 +2396,7 @@ export class Backend {
       let permissionMode = claude ? plan.permissionMode || 'manual' : p.permissionMode || plan.permissionMode || 'manual'; // P192: 승인 칸이 있는 하네스(AGY)는 호출자의 승인 방식
       if (!PERMISSION_MODES.has(permissionMode)) throw apiError('bad_request', `승인 방식: ${permissionMode}`);
       const model = shell ? null : plan.model || null; // P115: Claude Code 밖 하네스도 모델을 기록한다(어댑터가 그 하네스 모양으로 넘긴다)
-      // P299: Hermes는 노력 수준을 세션에 남기고(카드·맵·atrium me) 어댑터가 --reasoning으로 넘긴다(이어 가기에도). 런처 추가 인자의 --reasoning이 이긴다.
+      // P299: Hermes는 노력 수준을 세션에 남기고(카드·atrium me) 어댑터가 --reasoning으로 넘긴다(이어 가기에도). 런처 추가 인자의 --reasoning이 이긴다.
       //   받지 않는 값은 빼고 판 로그에 한 줄
       const hermesOwn = kind === 'hermes' ? reasoningIn(plan.args || []) : null;
       const hermesEffort = kind === 'hermes' ? hermesReasoningOf(plan.effort, plan.args || []) : null;
@@ -3105,7 +3105,7 @@ export class Backend {
     if (p.detach) {
       if (!parentLink) throw apiError('bad_request', "위 세션과 하위 세션의 선이 아닙니다. 선만 끊을 수 있습니다.");
       const r = this.branch.detach(b, { by: 'user' });
-      // P159: 독립으로 두면서 선도 끊는다(관계 줄은 남아 세션 맵에는 독립으로 보인다)
+      // P159: 독립으로 두면서 선도 끊는다(관계 줄은 독립으로 남는다)
       const nl = this.store.getLink(l.linkId);
       if (nl && !nl.removedAt) { this.linkEvent(nl, 'unlink', null, { why: 'detach', by: 'user' }, { quiet: true }); this.store.updateLink(l.linkId, { role: null, removedAt: Date.now() }); this.api.broadcast('link.removed', { linkId: l.linkId, reason: 'detach' }); }
       return { removed: true, deliveryId: null, ...r };
@@ -3122,7 +3122,7 @@ export class Backend {
     if (!pid) throw keyed(apiError('no_parent', `@${s.name}에게는 부모(위 세션)가 없습니다.`), 'detachNoParent', { name: s.name });
     const parent = this.sessions.get(pid);
     const pname = parent ? shownName(parent) : (this.branch.rowOf(pid) || {}).name || '?';
-    if (!p.confirm) return confirmResult(`@${s.name}을 @${pname}의 하위에서 빼고 독립으로 둡니다. @${pname}가 끄거나(child-kill) 함께 잠들고 깨게 하는 묶음이 풀리고, 끝난 턴은 작업 완료로 셉니다. 띄운 기록은 남습니다. 되돌리려면 세션 맵에서 다시 하위로 둡니다.`, m('detach', { name: s.name, parent: pname }));
+    if (!p.confirm) return confirmResult(`@${s.name}을 @${pname}의 하위에서 빼고 독립으로 둡니다. @${pname}가 끄거나(child-kill) 함께 잠들고 깨게 하는 묶음이 풀리고, 끝난 턴은 작업 완료로 셉니다. 띄운 기록은 남습니다. 되돌리려면 보드에서 두 카드를 다시 이어 하위로 둡니다.`, m('detach', { name: s.name, parent: pname }));
     return this.branch.detach(s, { by: 'user' });
   }
 

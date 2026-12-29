@@ -87,7 +87,6 @@ ${features}
   memo | memo add <text> [--ws w] [--x n --y n --w n --h n] | memo set <ID> [--body text] [--x …] [--ws w|-] | memo rm <ID> [--yes]   Memo cards (\\n is a line break)
   kanban | kanban add [title] [--columns To do,Doing,Done] [--ws w] | kanban rm <ID> [--yes]   Kanban cards (one column makes a checklist)
   kanban card <ID> <text> [--column column] [--session name] | kanban move <ID> <card> <column> | kanban link <ID> <card> <name|-> | kanban op <ID> <JSON> [--yes]
-  mission                           Work map (who delegates work to whom, between you and the sessions)
   settings | settings set <key> <value>  Board settings (tray on|off: keep running in the tray after the window closes)`,
     // 공통
     none: '(none)',
@@ -230,11 +229,7 @@ ${features}
     noMemos: '(no memos)',
     noKanban: '(no kanban boards)',
     kanbanCardSession: ({ name, open, state, unseen, ask }) => `  → @${name} ${open ? state : '(closed)'}${unseen ? ' done' : ''}${ask ? ` asking: ${ask}` : ''}`,
-    missionHuman: 'you',
     loopGone: 'Loops were removed. To repeat a prompt: atrium schedule "<text>" --in 10m --every 1h (in a session), or a card\'s ⋯ menu › Schedule a message…',
-    missionHead: ({ all, working, needsYou, idle, done, exited }) => `Sessions ${all}: working ${working}, needs you ${needsYou}, idle ${idle}, done (unseen) ${done}, exited ${exited}`,
-    missionColumn: ({ col, list }) => `  column ${col}: ${list}`,
-    missionRunning: ' (running)',
     evSettings: ({ ts, json }) => `${ts} settings ${json}`,
     // client.mjs·main.mjs(백엔드 찾기·띄우기)
     backendNotRunning: ({ profile, dataDir, cmd }) => `The backend is not running (profile ${profile}, data ${dataDir}). Start it first: ${cmd}`,
@@ -331,7 +326,6 @@ ${features}
   memo | memo add <글> [--ws w] [--x n --y n --w n --h n] | memo set <ID> [--body 글] [--x …] [--ws w|-] | memo rm <ID> [--yes]   메모 카드(\\n은 줄바꿈)
   kanban | kanban add [제목] [--columns 할 일,진행 중,완료] [--ws w] | kanban rm <ID> [--yes]   칸반 카드 (열이 하나면 체크리스트)
   kanban card <ID> <글> [--column 열] [--session 이름] | kanban move <ID> <카드> <열> | kanban link <ID> <카드> <이름|-> | kanban op <ID> <JSON> [--yes]
-  mission                           작업 관계도 (사용자와 세션 사이의 작업 위임 관계)
   settings | settings set <키> <값>  보드 설정 (tray on|off: 창을 닫아도 트레이에서 실행)`,
     none: '(없음)',
     confirmHead: ({ message }) => `확인 필요: ${message}`,
@@ -457,11 +451,7 @@ ${features}
     noMemos: '(메모 없음)',
     noKanban: '(칸반 없음)',
     kanbanCardSession: ({ name, open, state, unseen, ask }) => `  → @${name} ${open ? state : '(닫힘)'}${unseen ? ' 작업 완료' : ''}${ask ? ` 묻는 중: ${ask}` : ''}`,
-    missionHuman: '사람',
     loopGone: '반복 작업(루프)은 없앴습니다. 되풀이: 세션에서 atrium schedule "<글>" --in 10m --every 1h, 또는 카드의 ⋯ 메뉴 › 예약 보내기…',
-    missionHead: ({ all, working, needsYou, idle, done, exited }) => `세션 ${all}: 작업 중 ${working}, 응답 필요 ${needsYou}, 쉼 ${idle}, 끝(안 봄) ${done}, 끝남 ${exited}`,
-    missionColumn: ({ col, list }) => `  열 ${col}: ${list}`,
-    missionRunning: ' (도는 중)',
     evSettings: ({ ts, json }) => `${ts} 설정 ${json}`,
     backendNotRunning: ({ profile, dataDir, cmd }) => `백엔드가 실행 중이 아닙니다 (프로필 ${profile}, 데이터 ${dataDir}). 먼저: ${cmd}`,
     backendSpawnFailed: ({ nodePath, code }) => `백엔드를 시작하지 못했습니다 (${nodePath}): ${code}`,

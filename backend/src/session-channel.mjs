@@ -1,7 +1,7 @@
 // 내 채널(★): 사람이 손으로 고르는 "내가 소통할 세션" 표시(세션마다 켜고 끔). 판이 저절로 정하지 않는다. "내 대화" 화면에 이 세션들이 선다.
 // 판 기록(sessions.channel)에 두어 다시 켜도, 휴대폰·PC 어디서 보아도 남는다. 요약(summary.channel)과 휴대폰 줄(rowOf channel)로 퍼진다.
 // 차례(sessions.channel_pos)도 판에 둔다: 새로 켠 것은 맨 뒤, 사람이 끌어 옮긴다. 이 열이 생기기 전에 켠 ★는 비어 있어 판을 켤 때 한 번 정한다(settleChannel: ★를 단 때, 모르면 만든 때). 닫은 세션은 판이 싣지 않으므로 ★가 남아도 서지 않는다.
-// 화면: 판 카드 이름 곁 ★(멀리 얼굴은 줄 왼쪽), 세션 맵 카드 오른쪽 ★. 켜고 끄기는 노드 ⋯ 메뉴·사이드바 세션 메뉴·"내 대화"(app)
+// 화면: 판 카드 이름 곁 ★(멀리 얼굴은 줄 왼쪽), 휴대폰 줄 ★. 켜고 끄기는 노드 ⋯ 메뉴·사이드바 세션 메뉴·"내 대화"(app)
 // API session.channel { session, on }: on이 없으면 뒤집는다 → { sessionId, channel, changed }
 //     session.channelOrder { order: [세션…] }: 이 차례로 세운다. 빠진 ★는 지금 차례대로 뒤에, ★가 아닌 것은 무시 → { order }
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);

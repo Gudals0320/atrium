@@ -1,4 +1,4 @@
-// P6b 남은 기능(ARCH 4절 I1~I7)을 백엔드에 붙인다: 출력 보기, Thread, 메모 노드, 칸반 노드, 미션 맵, 설정.
+// P6b 남은 기능(ARCH 4절 I1~I7)을 백엔드에 붙인다: 출력 보기, Thread, 메모 노드, 칸반 노드, 설정.
 // backend.mjs에는 이 파일을 부르는 몇 줄만 둔다(attachFeatures, 요약에 덧붙이는 값, 핸들러, 내부 알림 bus). 기능마다 모듈은 따로다.
 // 백엔드가 이 파일에 알리는 것(b.bus): 'session'(요약을 보낼 때마다), 'closed'(세션이 판에서 빠짐), 'screenAnswer'(hook이 없는 세션의 턴 끝 화면 답)
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ import { ThreadLog } from './thread.mjs';
 import { Memos } from './memos.mjs';
 import { Kanbans } from './kanban.mjs';
 import { boardLang } from './notice-lang.mjs'; // P420: 창에 가는 글은 판 언어
-import { missionGraph, CALLED_MS } from './mission.mjs';
 import { Settings, agentsTable } from './settings.mjs'; // P313: 보조 에이전트 표
 import { Launchers, HARNESSES } from './launchers.mjs'; // P33: 호출자
 import { CodexModels } from './codex-models.mjs'; // P72: Codex 모델 목록
@@ -102,9 +101,6 @@ export function attachFeatures(b, { timers = true } = {}) {
     'kanban.list': (p) => f.kanbans.list(p),
     // I8 판 예약(P396)
     ...f.schedules.handlers,
-    // I6 미션 맵
-    'mission.graph': () => missionGraph({
-      sessions: [...b.sessions.values()].map((s) => b.summary(s)), links: b.linksOpen(), thread: f.thread.list({ limit: 500 }).items, relations: b.store.relationRows ? b.store.relationRows() : [], called: { kids: b.store.branchRows ? b.store.branchRows() : [], assigns: b.store.assignSenders ? b.store.assignSenders(Date.now() - CALLED_MS) : [] } }), // P156: 일 관계, P157: 하위를 불렀던 기록
     // I7 설정(트레이 상주)
     'settings.get': () => ({ settings: f.settings.get(), schema: f.settings.describe(), agents: agentsTable() }), // P313: 보조 에이전트 표(설정 › 에이전트)
     'settings.set': (p) => ({ settings: f.settings.set(p) }),

@@ -7,7 +7,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../src/store.mjs';
 import { blockReason, DeliveryQueue } from '../src/delivery.mjs';
-import { missionGraph } from '../src/mission.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p22-'));
@@ -81,12 +80,4 @@ test('P22: 전달 대기열에는 그룹 상한(batch_limit)이 없다', async (
   assert.deepEqual(sent, [['x', 'job']]);
   assert.equal(d.groupId, undefined);
   store.close();
-});
-
-test('P22: 미션 맵은 두 열(사람과 지시하는 세션, 세션)이고 그룹 노드와 소속 선이 없다', () => {
-  const sessions = [{ sessionId: 'A', name: 'lead', state: 'ready', groupId: 'G' }, { sessionId: 'B', name: 'w', state: 'working' }];
-  const links = [{ linkId: 'l', from: 'A', to: 'B', role: '워커', count: 0 }];
-  const m = missionGraph({ sessions, links, thread: [] });
-  assert.deepEqual(m.nodes.map((n) => [n.id, n.column]), [['human', 0], ['s:A', 0], ['s:B', 1]]);
-  assert.deepEqual(m.edges.map((e) => e.kind), ['role']);
 });

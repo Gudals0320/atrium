@@ -1,8 +1,7 @@
-// P164: 쉬는 세션의 뒤 일(뒤 셸·뒤 하위 에이전트)을 세션 맵에 보이기 위한 목록(backgroundList), 요약·그래프 필드, 다시 보기
+// P164: 쉬는 세션의 뒤 일(뒤 셸·뒤 하위 에이전트)을 화면에 보이기 위한 목록(backgroundList), 요약 필드, 다시 보기
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backgroundList, backgroundOf, BG_HOOK_MAX_MS, Sleeper } from '../src/sleep.mjs';
-import { missionGraph } from '../src/mission.mjs';
 import { newRuntime, applyHook } from '../src/state.mjs';
 
 const MIN = 60000;
@@ -45,14 +44,6 @@ test('hook 설명 한 줄: 설명이 없으면 명령, 하위 에이전트는 ag
   const rt = newRuntime();
   applyHook(rt, { hook_event_name: 'Stop', background_tasks: [{ id: 'b1', type: 'shell', status: 'running', command: 'sleep  60\n&& echo done' }, { id: 'a1', type: 'subagent', status: 'running', agent_type: 'general-purpose' }, { id: 'b2', type: 'shell', status: 'running', description: 'x'.repeat(300) }, { id: 'b3', type: 'shell', status: 'running' }] });
   assert.deepEqual(rt.bg.tasks.map((x) => x.label && x.label.length > 50 ? x.label.length : x.label), ['sleep 60 && echo done', 'general-purpose', 100, null]);
-});
-
-test('그래프 노드에 같은 뒤 일 필드를 싣는다(없으면 null)', () => {
-  const bg = { n: 2, kinds: ['shell', 'agent'], items: [{ kind: 'shell', label: 'a' }, { kind: 'agent', label: 'b' }], at: now, via: 'both' };
-  const g = missionGraph({ sessions: [{ sessionId: 's1', name: 'a', state: 'ready', background: bg }, { sessionId: 's2', name: 'b', state: 'ready', background: null }], now });
-  const a = g.nodes.find((n) => n.sessionId === 's1'), b = g.nodes.find((n) => n.sessionId === 's2');
-  assert.deepEqual(a.background, { n: 2, kinds: ['shell', 'agent'], items: bg.items, at: now });
-  assert.equal(b.background, null);
 });
 
 // 판 흉내: 세션 하나와 broadcastSession 기록

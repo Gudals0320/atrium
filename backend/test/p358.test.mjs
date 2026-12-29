@@ -6,7 +6,7 @@ import { teleInfo, errorSummary, formatErrors, layLabel, layOf, LAY_SCREENS } fr
 const LAY = { iw: 393, ih: 852, ch: 793, vh: 852, vt: 0, sw: 393, sh: 852, st: 59, sr: 0, sb: 34, sl: 0, rb: 852, tb: 852, ph: 852, hh: 852, bh: 852, sd: true, kb: false, tl: true, on: 'input' };
 
 test('layOf: 화면 이름(sc)과 뿌리·html·body 높이, 화면 높이로 늘렸나(tl)만 받는다', () => {
-  assert.deepEqual(LAY_SCREENS, ['home', 'sessions', 'map', 'session', 'kb']);
+  assert.deepEqual(LAY_SCREENS, ['home', 'sessions', 'talks', 'session', 'kb']);
   const x = layOf({ ...LAY, sc: 'session', junk: 1 });
   assert.equal(x.sc, 'session'); assert.equal(x.hh, 852); assert.equal(x.bh, 852); assert.equal(x.ph, 852); assert.equal(x.tl, true);
   assert.ok(!('junk' in x));

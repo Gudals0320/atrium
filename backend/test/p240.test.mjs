@@ -49,7 +49,7 @@ test('P240 판정: 턴 끝 + 뒤 셸(Stop의 background_tasks)이면 bgOnly, 판
   const v = f.view();
   assert.equal(v.state, 'working'); assert.equal(v.bgOnly, true);
   assert.equal(blockReason(v, Date.now(), { inputQuietMs: 3000 }), null, '전달은 쉬는 세션처럼 보낸다');
-  assert.equal(deriveState(f.rt).state, 'working', '카드·세션 맵 상태는 그대로');
+  assert.equal(deriveState(f.rt).state, 'working', '카드 상태는 그대로');
   assert.equal(f.b.sleeper.bgView(f.s).n, 1, '"백그라운드 n" 알약도 그대로');
   // 뒤 하위 에이전트도 같다
   const g = fakeBoard(); g.prompt(); g.stop(AGENT_BG);

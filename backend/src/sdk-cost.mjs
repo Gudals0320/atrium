@@ -1,5 +1,5 @@
 // P366: SDK 세션이 쓴 금액(추정). 판 중계기 요청 기록 한 줄 × 공식 가격표. 파일·네트워크 없음(P361 API 크레딧 장부를 걷고 남긴 것).
-// SDK 노드와 세션 맵 카드의 금액 칩이 usage.get·usage.updated의 sdkCosts.sessions[세션 ID]를 그린다. 값은 늘 달러(소수)다. 키·토큰 값은 다루지 않는다
+// SDK 노드의 금액 칩이 usage.get·usage.updated의 sdkCosts.sessions[세션 ID]를 그린다. 값은 늘 달러(소수)다. 키·토큰 값은 다루지 않는다
 export const PRICES_UPDATED = '2026-12-22';
 export const PRICES_URL = 'https://platform.claude.com/docs/en/about-claude/pricing';
 

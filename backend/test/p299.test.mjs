@@ -116,7 +116,7 @@ function spawnBackend() {
 }
 
 
-test('P299 띄우기 길(backend spawn): Hermes 노력 수준을 세션에 남기고(카드·맵) 하네스 시작 값에 넣을 글, 이어 가기에도. 받지 않는 값은 빼고 로그 한 줄', async () => {
+test('P299 띄우기 길(backend spawn): Hermes 노력 수준을 세션에 남기고(카드) 하네스 시작 값에 넣을 글, 이어 가기에도. 받지 않는 값은 빼고 로그 한 줄', async () => {
   const x = spawnBackend();
   const logs = []; x.b.log = (...a) => logs.push(a.join(' '));
   try {

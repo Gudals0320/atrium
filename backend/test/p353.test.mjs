@@ -23,6 +23,12 @@ test('세션 줄: 목록에 쓰는 칸만, 한 줄은 120자, 큰 칸(답·지�
   for (const k of ['lastAnswer', 'lastPrompt', 'git', 'hooks', 'trust', 'resume', 'cwd', 'turn']) assert.ok(!(k in r), k);
 });
 
+test('세션 줄: 일하는 세션은 일 시작 시각(카드의 일한 시간)과 노력 수준', () => {
+  const r = rowOf(sum(1, { state: 'working', effort: 'high', turn: { startedAt: 5 } }));
+  assert.equal(r.turnAt, 5); assert.equal(r.effort, 'high');
+  assert.ok(!('turnAt' in rowOf(sum(1))));
+});
+
 test('세션 60개의 처음 줄 모음은 30KB 아래', () => {
   const rows = Array.from({ length: 60 }, (_, i) => rowOf(sum(i)));
   const bytes = JSON.stringify(rows).length;
@@ -84,7 +90,7 @@ test('휴대폰 이벤트: 줄이 바뀔 때만 phone.row, 할 일은 짧게, �
   assert.deepEqual(phoneRoute(f, b, 'settings.updated', { language: 'ko', big: long(5000) })(), ['phone.settings', { language: 'ko' }]);
 });
 
-test('broadcast: 휴대폰 연결은 판 이벤트를 받지 않고 휴대폰 이벤트만, 판 연결은 그대로, 전체 맵을 연 휴대폰 연결은 둘 다', () => {
+test('broadcast: 휴대폰 연결은 판 이벤트를 받지 않고 휴대폰 이벤트만, 판 연결은 그대로, events.subscribe도 부른 휴대폰 연결은 둘 다', () => {
   const api = new ApiServer({ token: 't', handlers: {} });
   const got = { board: [], phone: [], both: [] };
   const mk = (k, o) => ({ subscribed: true, ...o, sendEvent: (e) => got[k].push(e) });

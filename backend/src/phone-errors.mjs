@@ -26,7 +26,7 @@ const ver = (v) => (typeof v === 'string' && /^[0-9A-Za-z.+-]{1,32}$/.test(v) ? 
 // P355: 배치 값(창 phone-telemetry.js layoutLine). CSS px 숫자(소수 한 자리)와 참·거짓 둘, 맨 아래 줄 이름만
 // P358: 뿌리·html·body 높이(ph·hh·bh), 화면 높이로 늘렸나(tl), 화면 이름(sc)
 const LAY_FIELDS = ['iw', 'ih', 'ch', 'vh', 'vt', 'sw', 'sh', 'st', 'sr', 'sb', 'sl', 'rb', 'tb', 'ph', 'hh', 'bh'];
-export const LAY_SCREENS = ['home', 'sessions', 'map', 'session', 'kb'];
+export const LAY_SCREENS = ['home', 'sessions', 'talks', 'session', 'kb'];
 export function layOf(l) {
   if (!l || typeof l !== 'object') return null;
   const o = {};

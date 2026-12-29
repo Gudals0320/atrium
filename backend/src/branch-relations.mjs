@@ -1,6 +1,6 @@
 // 일 관계(P156, ARCH 4절 K): Branch에 붙는 메서드. 계산 규칙은 relations.mjs(순수 함수), 저장은 store-branch.mjs(표 relations)다.
 // - 정하는 길: 띄울 때 atrium child --peer(출처 agent), 나중에 atrium relate(에이전트, 자기와 이어진 세션만), 판 API relation.set(사람, 출처 user).
-// - 바뀌면: 저장, 연결 기록(link_events kind 'relation'), 판 이벤트, 'relation.updated'와 두 세션(과 그 일 자손) 요약 방송, 받는 쪽에 짧은 알림(link-notice 묶음).
+// - 바뀌면: 저장, 연결 기록(link_events kind 'relation'), 판 이벤트, 두 세션(과 그 일 자손) 요약 방송, 받는 쪽에 짧은 알림(link-notice 묶음).
 // - 계보(parent_session_id)는 건드리지 않는다. P159부터 잠재우기 묶음·닫힘 알림·작업 완료 세기도 일 부모를 따르고, 사람의 "떼기"는 독립(none)으로 두기다.
 import { relationIndex, RELATIONS, RELATION_SET, promptTag, workDescendantsOf, roleCode, ROLE_CODES } from './relations.mjs';
 import { shownName } from './session-label.mjs';
@@ -101,7 +101,7 @@ export function installRelations(Branch) {
       if (this.recomputePerms) this.recomputePerms(); // P296: 오케스트레이션 세션의 권한(하위 ↔ 독립)
       if (B.followRemoteBoxes) B.followRemoteBoxes('relation'); // remote-box: 새 위가 생긴 원격 세션은 그 위의 상자로 한 번(동료·독립은 위가 아니다)
       const after = this.relIndex({ withLinks: true }).between(a.sessionId, b.sessionId);
-      // 연결 기록: 명시한 관계면 a → b 연결을 연다(세션 맵에 선이 생긴다). 자동으로 되돌리면 있는 연결에만 남긴다
+      // 연결 기록: 명시한 관계면 a → b 연결을 연다(보드에 선이 생긴다). 자동으로 되돌리면 있는 연결에만 남긴다
       // P159: 한쪽이 닫혀 있으면(사람이 닫힌 일 부모에서 독립으로 둘 때) 선을 새로 열지 않는다
       const open = B.sessions.has(a.sessionId) && B.sessions.has(b.sessionId);
       // P171: 하위·동료를 얻으면 두 방향의 일시 선이 영구가 된다. 독립(none)은 일 관계가 아니라 있는 연결(일시 선 포함)에 기록만 남기고, 없을 때만 새로 연다
@@ -118,7 +118,6 @@ export function installRelations(Branch) {
       if (l) B.linkEvent(l, 'relation', relation, data, { quiet: true });
       B.store.addEvent(a.sessionId, 'relation_set', { other: b.name, otherSessionId: b.sessionId, ...data });
       B.log(`relation ${shownName(a)} → ${shownName(b)}: ${relation} (${source}${by !== 'user' ? `, ${by}` : ''})`);
-      B.api.broadcast('relation.updated', { a: a.sessionId, b: b.sessionId, relation, source: relation === 'auto' ? 'auto' : source, effective: after ? { relation: after.relation, source: after.source, up: after.up } : null, at });
       // 요약(일 부모·동료)이 바뀐 세션: 두 세션과 그 계보 자식들
       if (B.broadcastSession) {
         const touched = new Set([a.sessionId, b.sessionId]);

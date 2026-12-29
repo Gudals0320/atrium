@@ -850,7 +850,7 @@ export class WebServer {
         // P87: 같은 죽음(id: 죽은 페이지의 부팅 시각)은 한 번만. 답을 받기 전에 끊긴 창이 다시 붙어 또 보낸다
         const bootId = Number.isFinite(p.id) && p.id > 0 ? Math.round(p.id) : null;
         if (bootId != null && this.remoteLog.entries.some((e) => e.event === 'boot' && e.bootId === bootId)) return { logged: false, dup: true };
-        this.note('boot', null, { ...(c.auth.meta || {}), deviceId: d.id, deviceName: d.name, node: c.auth.tsNode && c.auth.tsNode.name, crashed: true, light: p.light === true, ...(p.lite === true ? { lite: true } : {}), crash: p.crash, level: p.level, bootId, why: p.why }); // P352: why = 이 부팅의 판단 까닭 // P293: lite = 가볍게 연 휴대폰 맵
+        this.note('boot', null, { ...(c.auth.meta || {}), deviceId: d.id, deviceName: d.name, node: c.auth.tsNode && c.auth.tsNode.name, crashed: true, light: p.light === true, ...(p.lite === true ? { lite: true } : {}), crash: p.crash, level: p.level, bootId, why: p.why }); // P352: why = 이 부팅의 판단 까닭 // P293: lite = 가볍게 연 휴대폰 화면
         return { logged: true };
       },
       // P352: 휴대폰 화면의 이상 동작 묶음. 줄마다 tele 줄 하나(phone-errors.mjs teleInfo가 고른 필드만). 한 번에 TELE_BATCH_MAX줄, 부팅(bootAt)마다 TELE_BOOT_MAX줄.

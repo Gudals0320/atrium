@@ -1,5 +1,5 @@
 // P395 단위 시험: Claude Code 자체 예약(ScheduleWakeup·CronCreate)을 판이 읽어(rt.sched) 잠재우지 않고(까닭 scheduled, /exit·Esc 없음),
-// /exit 확인 창의 "scheduled task ·" 줄을 세고, 세션 맵에 Monitor를 monitor로 보이며, 루프가 OS 절전 틈 뒤 때가 된 차례를 버리지 않는다(p390 실측 2).
+// /exit 확인 창의 "scheduled task ·" 줄을 세고, 뒤 일 목록에 Monitor를 monitor로 보이며, 루프가 OS 절전 틈 뒤 때가 된 차례를 버리지 않는다(p390 실측 2).
 // hook 꼴은 p389 실측(Claude Code 2.1.332)의 글을 일반화했다. claude·터미널 없이 돈다(가짜 어댑터).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -118,7 +118,7 @@ test('P395 확인 창: /exit 확인 창의 scheduled task 줄을 센다(안내 �
   assert.deepEqual(parseExitBackground(mixed), { tasks: 5 });
 });
 
-test('P395 세션 맵: Monitor 감시는 monitor 종류로 보인다', () => {
+test('P395 뒤 일 목록: Monitor 감시는 monitor 종류로 보인다', () => {
   const now = Date.now();
   const g = backgroundList({ tasks: [{ id: 'm1', type: 'monitor', label: 'p395 tick' }, { id: 'a1', type: 'subagent', label: 'ping' }], at: now }, null, now);
   assert.deepEqual(g.items, [{ kind: 'monitor', label: 'p395 tick' }, { kind: 'agent', label: 'ping' }]);

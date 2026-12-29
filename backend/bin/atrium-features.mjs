@@ -1,4 +1,4 @@
-// atrium CLI의 P6b 명령(ARCH 4절 I): 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정. 판 API를 그대로 부르는 얇은 층이다(P6c가 볼 예시).
+// atrium CLI의 P6b 명령(ARCH 4절 I): 출력 보기, Thread, 메모, 칸반, 설정. 판 API를 그대로 부르는 얇은 층이다(P6c가 볼 예시).
 // atrium.mjs가 모르는 명령을 여기로 넘긴다(featureCommand). watch의 새 이벤트 줄도 여기서 찍는다(featureEvent).
 
 import { makeT } from '../src/texts/index.mjs';
@@ -81,15 +81,6 @@ export async function featureCommand(cmd, rest, { c, flags, out, ts, json, lang 
       return true;
     }
     case 'loop': throw new Error(T('loopGone')); // 걷은 루프: 예약을 알려 준다
-    case 'mission': {
-      const r = await c.call('mission.graph');
-      if (json) { out(r); return true; }
-      const name = (id) => { const n = r.nodes.find((x) => x.id === id); return n ? (n.kind === 'human' ? T('missionHuman') : `@${n.name}`) : id; };
-      console.log(T('missionHead', { all: r.counts.all, working: r.counts.working, needsYou: r.counts.needs_you, idle: r.counts.idle, done: r.counts.done, exited: r.counts.exited }));
-      for (const col of [0, 1]) console.log(T('missionColumn', { col, list: r.nodes.filter((n) => n.column === col).map((n) => `${name(n.id)}${n.state ? `(${n.state})` : ''}`).join(', ') || '-' }));
-      for (const e of r.edges) console.log(`  ${e.kind.padEnd(6)} ${name(e.from)} → ${name(e.to)}${e.label ? `  "${e.label}"` : ''}${e.count ? ` ×${e.count}` : ''}${e.active ? T('missionRunning') : ''}`);
-      return true;
-    }
     case 'settings': {
       out(op === 'set' ? await c.call('settings.set', { key: rest[1], value: rest[2] }) : await c.call('settings.get'));
       return true;

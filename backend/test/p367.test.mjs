@@ -53,7 +53,7 @@ test('백그라운드 일: stream 목록이 가장 새 hook 목록을 이기고,
   applyBgEvent(rt2, readStreamEvent({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu2', content: 'Command running in background with ID: b9.' }] } }), t + 10);
   assert.equal(sdkBackground(rt2, t + 20).length, 1);
   assert.equal(sdkBackground(rt2, t + 10 + SDK_BG_MAX_MS + 1).length, 0);
-  // 세션 맵 꼴
+  // 요약 꼴
   const v = bgView(rt2, t + 20);
   assert.deepEqual([v.n, v.kinds, v.via], [1, ['shell'], 'sdk']);
   // 서브에이전트의 도구 결과(parent_tool_use_id)는 주 에이전트 일이 아니다
@@ -152,7 +152,7 @@ for (const sig of ['stream', 'launch']) {
       await until(() => s.rt.lastAnswer === 'STARTED');
       const pid = pidOf(b, r.sessionId);
       assert.equal(deriveState(s.rt).state, 'ready');
-      assert.equal(b.summary(s).background.n, 1, '세션 맵에 백그라운드 일 하나');
+      assert.equal(b.summary(s).background.n, 1, '요약에 백그라운드 일 하나');
       assert.equal(b.summary(s).sdkFace.bg.agents, 1);
       await sleep(600); // 쉼(150ms)의 몇 배
       assert.ok(b.sdk.alive(r.sessionId), '백그라운드 일이 도는 동안은 끄지 않는다');

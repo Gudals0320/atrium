@@ -1,4 +1,4 @@
-// P6b 단위 시험: 출력 보기, Thread, 메모, 칸반, 미션 맵, 설정, 저장소 표 더하기.
+// P6b 단위 시험: 출력 보기, Thread, 메모, 칸반, 설정, 저장소 표 더하기.
 // herdr와 claude 없이 돈다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,10 +13,11 @@ import { isLongAnswer, turnsFromMessages, turnsFromScreenEvents, pickTurn, safeN
 import { ThreadLog, resultPhase, itemPhase, reportOf, turnAnswers, REPORT_CHARS } from '../src/thread.mjs';
 import { Memos, placeRight, MEMO } from '../src/memos.mjs';
 import { applyKanbanOp, newColumns, Kanbans, DEFAULT_COLUMNS } from '../src/kanban.mjs';
-import { missionGraph, categoryOf } from '../src/mission.mjs';
 import { Settings, normalizePatch } from '../src/settings.mjs';
 import { attachFeatures } from '../src/features.mjs';
 import { newRuntime, applyTermDisconnected } from '../src/state.mjs';
+import { featureCommand, featuresHelp } from '../bin/atrium-features.mjs';
+import { TEXTS as CLI_TEXTS } from '../src/texts/human-cli.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p6b-'));
@@ -39,6 +40,20 @@ test('저장소: P4·P5 판(board.db)을 열면 P6b 표가 빈 채로 생기고 
   st.close();
   const again = new Store(file); // 두 번 열어도 된다
   assert.equal(again.threadCount(), 0);
+  again.close();
+});
+test('저장소: 색인 link_events_kind_t가 남은 옛 판도 열고 쓰며, 색인을 지우지 않는다. 새 판에는 만들지 않는다', () => {
+  const file = path.join(tmp(), 'board.db');
+  const has = (st) => !!st.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'link_events_kind_t'").get();
+  const st = new Store(file);
+  assert.equal(has(st), false);
+  st.db.exec('CREATE INDEX link_events_kind_t ON link_events(kind, t)');
+  st.close();
+  const again = new Store(file);
+  assert.equal(has(again), true);
+  again.insertLink({ linkId: 'l1', from: 'a', to: 'b', role: null, spawned: false, observed: false, createdAt: 1 });
+  again.addLinkEvent('l1', 'prompt', 'x', { tag: 'assign' }, 100);
+  assert.equal(again.linkEvents('l1').length, 1);
   again.close();
 });
 
@@ -287,34 +302,11 @@ function fakeBackend() {
   return b;
 }
 
-test('I2·I6: Thread 줄에서 미션 맵이 사람 → 세션 선을 만든다. 열은 둘(P22: 그룹 열 없음)', () => {
-  const sessions = [
-    { sessionId: 'A', name: 'lead', state: 'working' },
-    { sessionId: 'B', name: 'rev', state: 'waiting', ask: { kind: 'permission', summary: 'Bash: ls' } },
-    { sessionId: 'C', name: 'c', state: 'ready', unseen: true },
-  ];
-  const links = [{ linkId: 'l1', from: 'A', to: 'B', role: '리뷰어', observed: true, spawned: false, count: 2, lastText: '리뷰해', lastKind: 'prompt', lastAt: 5 }];
-  const thread = [
-    { itemId: 't1', t: 1, source: 'bar', text: '@lead 시작', results: [{ sessionId: 'A', phase: 'done' }] },
-    { itemId: 't2', t: 2, source: 'bar', text: '@rev @c 상태?', results: [{ sessionId: 'B', phase: 'running' }, { sessionId: 'C', phase: 'done' }] },
-    { itemId: 't3', t: 3, source: 'loop', text: '루프', results: [{ sessionId: 'C', phase: 'done' }] },
-  ];
-  const m = missionGraph({ sessions, links, thread });
-  const e = (kind, from, to) => m.edges.find((x) => x.kind === kind && x.from === from && x.to === to);
-  assert.ok(e('role', 's:A', 's:B'));
-  assert.equal(e('prompt', 's:A', 's:B').label, '리뷰해');
-  assert.equal(e('bar', 'human', 's:A').count, 1);
-  assert.equal(e('bar', 'human', 's:B').active, true);
-  assert.equal(e('bar', 'human', 's:C').count, 1, '옛 루프 줄(source loop)은 bar 선에 세지 않는다');
-  assert.ok(!m.edges.some((x) => x.kind === 'member'));
-  const node = (id) => m.nodes.find((x) => x.id === id);
-  assert.equal(node('s:A').column, 0, '지시를 내리는 세션은 사람 열');
-  assert.equal(node('s:B').column, 1);
-  assert.ok(!m.nodes.some((x) => x.kind === 'group'));
-  assert.equal(node('s:B').ask, 'Bash: ls');
-  assert.deepEqual([m.counts.all, m.counts.working, m.counts.needs_you, m.counts.done], [3, 1, 1, 1]);
-  assert.equal(categoryOf({ state: 'error' }), 'needs_you');
-  assert.equal(categoryOf({ state: 'shell_idle' }), 'idle');
+test('옛 CLI 명령 mission은 모르는 명령이다: 판을 부르지 않고 도움말에도 없다', async () => {
+  const c = { call: () => { throw new Error('판을 불렀다'); } };
+  assert.equal(await featureCommand('mission', [], { c, flags: {}, out: () => {}, ts: String, json: false }), false, 'atrium.mjs가 errUnknownCommand로 끝낸다');
+  for (const lang of ['en', 'ko']) assert.doesNotMatch(featuresHelp(lang), /^\s*mission\b/m);
+  assert.match(CLI_TEXTS.en.errUnknownCommand({ cmd: 'mission', help: '' }), /^Unknown command: mission/);
 });
 
 // ---------- I8 복구 ----------

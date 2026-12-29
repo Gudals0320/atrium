@@ -5,8 +5,8 @@
 //   gl: WebGL 터미널 수, dpr: devicePixelRatio, inB: 받은 바이트, boots: 짧은 사이에 이어 죽은 수, hidden: 가려진(백그라운드) 채 죽음,
 //   light: 가벼운 화면에서 죽음, retry: 가벼운 화면에서 "보드로 다시 열기"를 누른 뒤 죽음
 // P86: level: 그 페이지의 보드 단계(1~4, 0은 적지 않음), steps: 죽기 직전의 마지막 단계들(app/src/renderer/lib/crumbs.js stepOf). 단계마다 이름, 부팅부터 ms, 숫자 값과 종류 이름(k)만
-// P293: map = 휴대폰 세션 맵(P256부터 휴대폰의 바탕. 그 전 창은 list로 적었다), lite: 빠른 죽음 뒤 가볍게 연 휴대폰 맵에서 죽음
-export const CRASH_VIEWS = ['board', 'list', 'session', 'full', 'map'];
+// P293: talks = 옛 휴대폰 화면의 첫 화면(옛 창은 map이나 list로 적는다), lite: 빠른 죽음 뒤 가볍게 연 휴대폰 화면에서 죽음
+export const CRASH_VIEWS = ['board', 'list', 'session', 'full', 'map', 'talks'];
 const int = (v, max) => (Number.isFinite(v) && v >= 0 ? Math.min(Math.round(v), max) : null);
 
 export function crashInfo(f) {

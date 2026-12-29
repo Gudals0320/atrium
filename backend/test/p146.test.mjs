@@ -31,6 +31,7 @@ test('sanitizeReport: 정한 숫자만 남기고 글·모르는 필드는 버린
   assert.ok(!JSON.stringify(r).includes('secret') && !JSON.stringify(r).includes('hello'));
   assert.equal(sanitizeReport({ reason: 'Bad Words!' }).reason, undefined);
   assert.equal(sanitizeReport({}, 'evil').kind, 'app');
+  assert.deepEqual(sanitizeReport({ sec: 30, map: { open: 1, layout: 12, graphMs: 9.9 } }, 'app'), { kind: 'app', sec: 30 }, '옛 창이 보내는 모르는 묶음은 버린다');
   assert.equal(sanitizeReport({ frames: { p95: Infinity, n: '3' } }).frames, undefined);
 });
 

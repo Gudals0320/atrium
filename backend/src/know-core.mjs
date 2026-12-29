@@ -343,7 +343,7 @@ function relTarget(root, t) {
   }
   return s.replace(/\\/g, '/').replace(/^\.\//, '');
 }
-// 정본 파일 이름 대조용 꼴: `.atrium/topics/feature-session-map.md` → `feature-session-map`, `session map` → `session-map`
+// 정본 파일 이름 대조용 꼴: `.atrium/topics/feature-branch-lanes.md` → `feature-branch-lanes`, `branch lanes` → `branch-lanes`
 const nameKey = (s) => String(s).trim().toLowerCase().replace(/[\s_]+/g, '-');
 const topicName = (f) => nameKey(path.posix.basename(f).replace(/\.(?:md|markdown)$/i, ''));
 // 대상 w가 관할 주제어 v를 품는가. 짧은 영문 주제어(3자까지: `pi`, `hc`)는 낱말 경계에서만(`api-sessions`가 `pi`에 걸렸다)

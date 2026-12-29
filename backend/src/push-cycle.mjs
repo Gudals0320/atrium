@@ -18,7 +18,7 @@ const BG_MAX = 20;
 const BG_LABEL = 100;
 const oneLine = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 // hook 본문 → 도는 뒤 일 [{ id, type, label }] | null(필드 없음).
-// P164: 세션 맵이 뒤 일 한 줄을 보이도록 설명(없으면 명령, 하위 에이전트는 agent_type) 한 줄을 BG_LABEL자까지 남긴다. 알림·이벤트 기록에는 싣지 않는다(수만)
+// P164: 화면이 뒤 일 한 줄을 보이도록 설명(없으면 명령, 하위 에이전트는 agent_type) 한 줄을 BG_LABEL자까지 남긴다. 알림·이벤트 기록에는 싣지 않는다(수만)
 export function bgTasksOf(body) {
   const list = body && body.background_tasks;
   if (!Array.isArray(list)) return null;

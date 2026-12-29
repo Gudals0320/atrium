@@ -63,7 +63,7 @@ export function logEntry(event, f = {}, at = Date.now()) {
   const prev = prevInfo(f.prev); if (prev) e.prev = prev; // P82: connect. 창이 본 직전 닫힘(CloseEvent.code, wasClean, 붙어 있던 ms)
   if (f.crashed === true) e.crashed = true; // P84: boot. 직전 페이지가 죽었다
   if (f.light === true) e.light = true; // P84: 이 부팅은 가벼운 화면
-  if (f.lite === true) e.lite = true; // P352: 이 부팅은 가볍게 연 휴대폰 맵(전에는 받기만 하고 남기지 않았다)
+  if (f.lite === true) e.lite = true; // P352: 이 부팅은 가볍게 연 휴대폰 화면(전에는 받기만 하고 남기지 않았다)
   if (BOOT_WHY.includes(f.why)) e.why = f.why; // P352: 부팅 판단 까닭
   const tele = teleInfo(f.tele); if (tele) e.tele = tele; // P352
   const crash = crashInfo(f.crash); if (crash) e.crash = crash; // P84: 죽기 전 상태(숫자와 짧은 코드만)

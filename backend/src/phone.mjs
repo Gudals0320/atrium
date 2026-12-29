@@ -12,7 +12,6 @@ import { TODO_CMDS_MAX, TODO_CMD_MAX } from './cli-contract.mjs'; // 할 일 명
 import { tailLines } from './screen.mjs';
 import { readMessages } from './transcript.mjs';
 import { transcriptPathFor } from './launch.mjs';
-import { readGroups } from './ws-groups.mjs'; // P356: 맵 탭의 폴더(가상 그룹)
 import { cancellable } from './delivery.mjs'; // 감사 원격 R6: 취소 가능 여부
 import { isLaneCard } from './lane-drive.mjs';
 const FINAL_STATUS = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // 끝난 전달 // P504: 레인 카드는 guard 칸을 싣는다
@@ -65,7 +64,7 @@ export function rowOf(s) {
   if (s.hooked === false) r.hooked = false; // 스티어링할 수 없다(lib/steer.js steerBlock)
   if (s.orch && s.orch.on) r.orch = { on: true }; // P379: 자체 오케스트레이션 세션은 스티어링 없이 대기열만(steerBlock 'orchestrates')
   if (s.flavor) r.flavor = s.flavor;
-  if (s.channel) { // 내 채널(세션 맵 카드 ★)과 "내 대화" 탭의 칸: 차례, 시킨 일, 질문 확인 중, 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
+  if (s.channel) { // 내 채널 ★과 "내 대화" 탭의 칸: 차례, 시킨 일, 질문 확인 중, 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
     r.channel = true;
     if (s.channelPos != null) r.channelPos = s.channelPos;
     if (s.told) r.told = { text: clip(s.told.text, 160), at: s.told.at };
@@ -75,56 +74,18 @@ export function rowOf(s) {
   }
   if (s.billing === 'api' || s.billing === 'sdk') r.billing = s.billing; // P359: API 키 과금 세션. P363: SDK 세션(카드의 SDK 표시)
   if (s.model) r.model = String(s.model).replace(/^claude-/, '').slice(0, 40);
-  if (s.effort) r.effort = String(s.effort).slice(0, 12); // P356: 카드의 모델·노력 수준(판 세션 맵과 같은 글)
+  if (s.effort) r.effort = String(s.effort).slice(0, 12); // P356: 카드의 모델·노력 수준
   if (s.waitingSince) r.waitingSince = s.waitingSince;
   if (s.state === 'waiting' && s.ask) r.ask = askOf(s.ask);
   if (s.askRoute && !s.askRoute.escalated) r.held = { parent: s.askRoute.parent || null }; // P384: 하위 질문을 부모가 처리 중(흐리게, 수에서 뺌)
   if (s.kind === 'shell' && s.shell) r.shell = { atPrompt: s.shell.atPrompt, program: !!s.shell.program };
   if (s.lastAnswerAt) r.lastAnswerAt = s.lastAnswerAt;
   if (s.cwdNow && s.git && s.git.isWorktree && s.git.branch) r.branch = String(s.git.branch).slice(0, 60);
-  if (s.state === 'working' && s.turn && s.turn.startedAt) r.turnAt = s.turn.startedAt; // P356: 맵 카드의 "일한 시간"
+  if (s.state === 'working' && s.turn && s.turn.startedAt) r.turnAt = s.turn.startedAt; // P356: 카드의 "일한 시간"
   if (s.machine && s.machine.name) r.machine = { name: s.machine.name, state: s.machine.state || null, cwd: s.machine.cwd || null }; // P447: 원격 기계 세션(칩·끊김 표시)
   if (s.sched && s.sched.n) r.sched = { n: s.sched.n, nextAt: s.sched.nextAt ?? null, repeat: !!s.sched.repeat }; // P397: 판 예약(줄 메타 시각). P407: repeat = 아이콘 순환 화살표
   return r;
 }
-
-// P356: 맵 탭(MobileMap.jsx)의 가벼운 구조 답. 판 세션 맵과 같은 그래프(mission.graph)에서 배치·카드에 드는 칸만 남긴다.
-// - 자주 바뀌는 값(상태, 분류, 활동·일 시작 시각, 묻는 것, 오류)과 휴대폰 줄에 이미 있는 값(이름, 워크스페이스, 모델·노력 수준, 브랜치)은 빼고 창이 줄에서 덧입힌다. 그래서 구조가 그대로면 답이 같다
-// - 세션끼리의 참조(부모, 계보 부모, 동료, 선의 두 끝)는 nodes 차례 번호로 준다(긴 세션 id를 되풀이하지 않게). 창 lib/mobile-map.js graphOf가 판 그래프 모양으로 편다
-// - 사람(명령 바) 선과 선의 횟수·시각·지시 글은 맵 탭이 그리지 않으므로 뺀다. 역할 이름(label)은 역할 선에만
-// - 열쇠(key): 답 내용의 해시. 창이 같은 열쇠를 주면 { key, same: true }만 준다
-export const MAP_TEXT_MAX = 120;
-const MAP_EDGE_KINDS = new Set(['role', 'prompt', 'spawn', 'relation']);
-const MAP_NODE_KEEP = ['role', 'order', 'closedKids', 'assignAt', 'parentClosed', 'orch']; // 모델·노력 수준·브랜치는 휴대폰 줄에 있다(rowOf)
-export function mapOf(graph, groups = []) {
-  const list = ((graph && graph.nodes) || []).filter((n) => n && n.kind === 'session');
-  const at = new Map(list.map((n, i) => [n.id, i]));
-  const ref = (id) => (at.has(id) ? at.get(id) : undefined);
-  const nodes = list.map((n) => {
-    const x = { s: n.sessionId, t: n.createdAt || 0 };
-    if (n.agentKind && n.agentKind !== 'claude') x.k = n.agentKind;
-    if (ref(n.parentId) !== undefined) x.p = ref(n.parentId);
-    if (ref(n.lineageParent) !== undefined) x.lp = ref(n.lineageParent);
-    const peers = (n.peers || []).map(ref).filter((v) => v !== undefined);
-    if (peers.length) x.peers = peers;
-    for (const k of MAP_NODE_KEEP) if (n[k]) x[k] = n[k];
-    if (n.lastPrompt) x.lastPrompt = clip(String(n.lastPrompt), MAP_TEXT_MAX);
-    if (n.background && n.background.n) x.bg = { n: n.background.n, kinds: n.background.kinds || [] };
-    return x;
-  });
-  const edges = [];
-  for (const e of (graph && graph.edges) || []) {
-    if (!e || !MAP_EDGE_KINDS.has(e.kind) || ref(e.from) === undefined || ref(e.to) === undefined) continue;
-    const y = { f: ref(e.from), t: ref(e.to), k: e.kind };
-    if (e.kind === 'role' && e.label) y.label = clip(String(e.label), 40);
-    if (e.relation) y.r = e.relation;
-    if (e.relationSource) y.rs = e.relationSource;
-    if (ref(e.relationUp) !== undefined) y.up = ref(e.relationUp);
-    edges.push(y);
-  }
-  return { nodes, edges, groups: (groups || []).map((g) => ({ id: g.id, name: g.name, members: g.members || [] })) };
-}
-export const mapKeyOf = (m) => crypto.createHash('sha1').update(JSON.stringify(m)).digest('hex').slice(0, 12);
 
 // 할 일 카드를 짧게
 // P504: 레인 카드(P501 멈춤·상한·관리자 없음)는 guard의 레인 칸을 싣는다. 자원·PC 카드와 그 밖의 카드는 고치기 전과 바이트까지 같다(guard를 싣지 않는다)
@@ -223,13 +184,6 @@ export function phoneHandlers(b) {
       const d = feed.since(p.since, p.boot);
       const st = b.features && b.features.settings ? b.features.settings.get() : {};
       return { phone: true, ...d, ...view(), settings: { language: st.language || null }, me: (c && c.clientId) || null, current: b.currentWorkspace(), usage: b.usage ? phoneUsageOf(b.usage.get()) : null }; // P414: 구독 사용량
-    },
-    // P356: 맵 탭의 구조(열 때와 세션 구조가 바뀔 때). key가 같으면 same만
-    'phone.map': (p) => {
-      const g = b.api && b.api.handlers['mission.graph'] ? b.api.handlers['mission.graph']() : { nodes: [], edges: [] };
-      const m = mapOf(g, readGroups(b).groups);
-      const key = mapKeyOf(m);
-      return p && p.key === key ? { key, same: true } : { key, ...m };
     },
     // 세션 화면. 연 세션의 전달 이벤트만 받는다(c.phoneOpen). peek: 열지 않고 온 글만 읽는다(홈 카드·세션 정보 펼치기. 구독을 옮기지 않고 터미널 화면도 읽지 않는다)
     'phone.session': async (p, c) => {

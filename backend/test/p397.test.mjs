@@ -1,5 +1,5 @@
 // P397: 판 예약 화면의 백엔드 몫. 세션 요약 sched { n, nextAt }(schedule-board.mjs schedOf, features.mjs summaryExtra),
-//   예약이 바뀌면 대상 세션 요약을 다시 보냄(노드 배지·맵 카드·휴대폰 줄이 따라온다), 휴대폰 줄 rowOf의 sched, schedule.updated는 그 세션을 연 휴대폰에만.
+//   예약이 바뀌면 대상 세션 요약을 다시 보냄(노드 배지·휴대폰 줄이 따라온다), 휴대폰 줄 rowOf의 sched, schedule.updated는 그 세션을 연 휴대폰에만.
 //   불변식: 예약은 세션 종류(Claude Code·Codex·AGY·dsh)와 상관없이 같은 sched를 낸다. 끝난 예약(취소)은 sched에서 빠진다
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -121,7 +121,7 @@ export function harnessWork(procs, root, { harness = true, launchedAt = 0, settl
   return n;
 }
 
-// P164: 세션 맵에 보일 "지금 도는 뒤 일" 목록. 순수 함수. → { n, kinds, items: [{ kind, label }], at, via } | null
+// P164: 세션 요약에 실을 "지금 도는 뒤 일" 목록. 순수 함수. → { n, kinds, items: [{ kind, label }], at, via } | null
 // hook·scan은 backgroundOf와 같다. 종류 kind: shell(뒤 셸) | agent(뒤 하위 에이전트) | other.
 // - 셸 수: hook 뒤에 프로세스를 보았으면 그 수(0이면 hook의 셸 항목은 끝났다), 아니면 hook 셸 항목 수와 본 수 가운데 큰 것. 설명은 hook 항목 차례로 붙이고 모자라면 빈 줄(프로세스만 앎)
 // - 셸이 아닌 항목(하위 에이전트)은 프로세스가 따로 없어 hook을 BG_HOOK_MAX_MS까지 믿는다. 끝나면 Claude Code가 새 턴을 돌리고 그 Stop이 목록을 줄인다
@@ -632,7 +632,7 @@ export class Sleeper {
     await this.scanBackground([s]);
     return this.bgAny(s);
   }
-  // P164: 세션 맵에 보일 뒤 일(깨어 있는 패널만). 절전 설정(sleepBgPrecheck)과 관계없이 보인다. P246: 다른 하네스도(프로세스로 본 셸만)
+  // P164: 세션 요약에 실을 뒤 일(깨어 있는 패널만). 절전 설정(sleepBgPrecheck)과 관계없이 보인다. P246: 다른 하네스도(프로세스로 본 셸만)
   bgView(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
@@ -816,7 +816,7 @@ export class Sleeper {
       // 잠든 세션에 보낼 글이 남았는데 깨우는 중이 아니면 그 리포를 깨운다(백엔드가 다시 떠 대기열이 되살아난 경우)
       for (const s of [...b.sessions.values()]) if (s.rt.sleep && !this.wakes.has(s.sessionId) && b.queue.pending(s.sessionId) > 0 && !s.rt.sleep.error) this.wakeFor(s, 'delivery').catch(() => {});
       await this.scanInner().catch((e) => b.log(`inner scan failed: ${e.message}`)); // P296: 자체 오케스트레이션 세션의 바쁨 신호(CPU는 tick 사이 차이)
-      await this.refreshBackground().catch((e) => b.log(`background refresh failed: ${e.message}`)); // P164: 세션 맵의 뒤 일 표시
+      await this.refreshBackground().catch((e) => b.log(`background refresh failed: ${e.message}`)); // P164: 요약의 뒤 일 표시
       this.learnHarnessIds(); // P170: 대화 ID를 아직 모르는 하네스 세션
       await this.learnRemoteIds().catch((e) => b.log(`remote id learn failed: ${e.message}`)); // P455: 원격 AGY(ssh, 드물게)
       await this.refreshRemoteModels().catch((e) => b.log(`remote model read failed: ${e.message}`)); // k14: 원격 AGY의 지금 모델(턴이 끝났을 때만)

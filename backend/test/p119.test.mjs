@@ -5,7 +5,6 @@ import { parseWorktreeExit } from '../src/screen.mjs';
 import { newRuntime, deriveState, applyAgentReleased, boardClosing } from '../src/state.mjs';
 import { waitClaudeExit, beginBoardExit, endBoardExit } from '../src/worktree-exit.mjs';
 import { pushKindOf } from '../src/web-push.mjs';
-import { categoryOf } from '../src/mission.mjs';
 import { workspaceCounts } from '../src/workspaces.mjs';
 import { Backend } from '../src/backend.mjs';
 
@@ -67,7 +66,7 @@ test('P119 닫기: 판이 답하는 워크트리 나가기 질문은 응답 필�
   assert.equal(s.rt.boardExit, undefined); // 끝나면 거둔다
 });
 
-test('P119 닫기 중 상태: ready + closing, 푸시·미션 맵·응답 필요 수에 들지 않는다', () => {
+test('P119 닫기 중 상태: ready + closing, 푸시·응답 필요 수에 들지 않는다', () => {
   const rt = newRuntime({ hooked: true }); rt.phase = 'running'; rt.term.present = true; rt.term.launchPending = false; rt.hooksSinceLaunch = 2;
   rt.term.status = 'blocked'; rt.worktreeExit = { ...parseWorktreeExit(SCREEN), at: 1 };
   assert.equal(deriveState(rt).state, 'waiting'); // 사람이 판 밖 터미널에서 /exit하면 지금처럼 응답 필요
@@ -77,7 +76,6 @@ test('P119 닫기 중 상태: ready + closing, 푸시·미션 맵·응답 필요
   assert.equal(boardClosing(rt), true);
   const sum = { sessionId: 's', kind: 'claude', state: d.state };
   assert.equal(pushKindOf(sum, 'ready'), null);
-  assert.equal(categoryOf(sum), 'idle');
   assert.equal(workspaceCounts([{ ...sum, workspaceKey: 'k' }], 'k').needsYou, 0);
   // 판이 모르는 질문이면 사람에게 남긴다
   rt.boardExit.foreign = true;
@@ -138,10 +136,6 @@ test('P119 작업 완료는 맨 위 세션만: 살아 있는 부모(잠든 부�
   // 부모 없는 세션, 스스로를 부모로 가리키는 이상한 기록
   assert.deepEqual(ds(new Map(), { sessionId: 'x' }), { unseen: true, unseenSub: false });
   assert.deepEqual(ds(new Map([['y', {}]]), { sessionId: 'y', parentSessionId: 'y' }), { unseen: true, unseenSub: false });
-  // 하위 세션의 응답 필요·오류는 그대로(작업 완료만 뺀다): 미션 맵 분류는 상태가 먼저다
-  assert.equal(categoryOf({ state: 'waiting', unseen: false }), 'needs_you');
-  assert.equal(categoryOf({ state: 'error', unseen: false }), 'needs_you');
-  assert.equal(categoryOf({ state: 'ready', unseen: false, unseenSub: true }), 'idle');
 });
 
 test('P119 부모가 닫히면 하위 세션 요약을 다시 보낸다', () => {

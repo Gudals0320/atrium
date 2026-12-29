@@ -125,7 +125,6 @@ test('P175 동료로 잇기: 연결 + 사람이 정한 peer가 한 번에, 역�
   // 선 기록: 관계 바뀜과 역할이 한 선에
   const kinds = b.store.linkEvents(l.linkId).map((e) => e.kind);
   assert.ok(kinds.includes('relation') && kinds.includes('role'), kinds.join(','));
-  assert.ok(b.broadcasts.some(([e, d]) => e === 'relation.updated' && d.relation === 'peer' && d.source === 'user'));
   // P156·P159 규칙 그대로: 두 세션 모두에게 관계 알림
   const nl = relNotices(b);
   assert.equal(nl.length, 2);

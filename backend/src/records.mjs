@@ -4,7 +4,7 @@
 //   (진짜 경로로 본다: 정션·심볼릭 링크로 밖을 가리키면 거절). 임시 폴더는 기록과 레인 근거에만 연다. 지시서(--brief)와 원격 세션은 받지 않는다.
 //   .git 안, 비밀 같은 이름(.env, 키·인증서, id_rsa, secret·token·password·credential이 든 이름)은 거절한다. 파일 하나 RECORD_FILE_MAX, 한 일에 RECORD_FILES_MAX개까지.
 // - 일(work_units.records)에 { dir, files: [{ name, bytes }], at }를 남기고, 위 세션이 받는 done 글에 "기록 <경로>"가 붙고,
-//   창(PC 카드·세션 맵·휴대폰)이 그 세션의 마지막 기록을 눌러 연다(records.read).
+//   창(PC 카드·휴대폰)이 그 세션의 마지막 기록을 눌러 연다(records.read).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

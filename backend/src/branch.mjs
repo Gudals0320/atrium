@@ -471,7 +471,7 @@ export class Branch {
   depth(id) { return depthOf(id, this.rowOf); }
   openChildren(parentId) { return [...this.b.sessions.values()].filter((x) => x.parentSessionId === parentId && this.info.has(x.sessionId)); }
   openTotal() { return [...this.b.sessions.values()].filter((x) => this.info.has(x.sessionId)).length; }
-  // 세션 요약에 붙인다(창의 머리줄·사이드바·미션 맵)
+  // 세션 요약에 붙인다(창의 머리줄·사이드바)
   // P159: 부모·단계·역할·하위 수는 일 관계(일 부모)를 따른다. 계보 부모는 lineageParentSessionId(relationSummary)에만
   summaryExtra(s) {
     const info = this.info.get(s.sessionId) || null;
@@ -482,7 +482,7 @@ export class Branch {
     return { branch: { depth: this.workDepth(s.sessionId, idx), parentSessionId: wp, parentName: shownName(parent), // P66: 보이는 이름
       parentAddress: parent ? parent.name : null, parentOpen: !!(wp && this.b.sessions.has(wp)), child, role: child ? this.workRole(s, wp, idx) : null, order: child && info && wp === (s.parentSessionId || null) ? this.orderOf(s.sessionId) : null, worktree: info ? info.worktree || null : null, gate: info && info.gate ? info.gate : null, children: this.workChildren(s.sessionId, idx).length,
       ...this.relationSummary(s, idx) }, // P156: 일 부모(workParentSessionId), 계보 부모와의 관계(parentRelation), 동료(peers)
-      ...(s.orch ? { orch: this.orchSummary(s, idx) } : {}), // P296: 자체 오케스트레이션(카드 표·세션 맵)
+      ...(s.orch ? { orch: this.orchSummary(s, idx) } : {}), // P296: 자체 오케스트레이션(카드 표)
       ...(() => { const r = this.units && this.units.recordsOf ? this.units.recordsOf(s.sessionId) : null; return r ? { records: r } : {}; })() }; // P334: 마지막 일 기록(카드의 기록 단추)
   }
 

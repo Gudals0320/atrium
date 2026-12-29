@@ -46,8 +46,8 @@ test('내 채널: 켜기·끄기·뒤집기, 판 기록과 이벤트, 바뀐 것
   assert.equal(s.channel, true);
   assert.equal(b.store.getSession('id-head').channel, true);
   assert.equal(b.summary(s).channel, true);
-  assert.equal(rowOf(b.summary(s)).channel, true, '휴대폰 줄(맵 카드 ★)');
-  assert.deepEqual(casts, [['head', 'channel']], '판 카드·PC 맵·휴대폰이 session.updated로 따라온다');
+  assert.equal(rowOf(b.summary(s)).channel, true, '휴대폰 줄(★)');
+  assert.deepEqual(casts, [['head', 'channel']], '판 카드·휴대폰이 session.updated로 따라온다');
   assert.equal(setChannel(b, { session: 'head', on: true }).changed, false, '같은 값');
   assert.equal(casts.length, 1, '같은 값이면 다시 알리지 않는다');
   assert.equal(setChannel(b, { sessionId: 'id-head' }).channel, false, 'on이 없으면 뒤집기(sessionId 별칭)');

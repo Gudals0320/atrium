@@ -14,7 +14,6 @@ import { workspaceOf } from '../src/git.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { Backend } from '../src/backend.mjs';
-import { missionGraph } from '../src/mission.mjs';
 import { linkWeights } from '../src/region-layout.mjs';
 import { TempLinks, linkPatch, expiredTemps, readOnlyLink, tempUntilAfter, LINGER_MS, TEMP_MAX_MS } from '../src/temp-links.mjs';
 
@@ -235,13 +234,8 @@ test('판이 뜰 때 읽기·기다리기만 오간 옛 선을 지운다(지시�
   } finally { stop(); }
 });
 
-test('세션 맵과 영역 무게는 일시 선을 일 관계로 보지 않는다', () => {
-  const sessions = [{ sessionId: 'x', state: 'ready' }, { sessionId: 'y', state: 'ready' }];
+test('영역 무게는 일시 선을 일 관계로 보지 않는다', () => {
   const temp = { linkId: 'L', from: 'x', to: 'y', observed: true, transient: true, lastText: 'hi' };
-  const g = missionGraph({ sessions, links: [temp] });
-  assert.equal(g.edges.filter((e) => e.kind === 'prompt').length, 0);
-  const g2 = missionGraph({ sessions, links: [{ ...temp, transient: false }] });
-  assert.equal(g2.edges.filter((e) => e.kind === 'prompt').length, 1);
   const areaOf = (id) => (id === 'x' ? 'A' : 'B');
   assert.deepEqual(linkWeights({ links: [temp], areaOf }), []);
   assert.equal(linkWeights({ links: [{ ...temp, transient: false }], areaOf }).length, 1);

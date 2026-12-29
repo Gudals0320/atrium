@@ -302,28 +302,12 @@ test('P159 atrium tree·children: 일 관계 나무(동료·독립은 맨 위, �
   b.branch.notices.stop();
 });
 
-test('P159 세션 요약과 세션 맵: 요약 parentSessionId = 일 부모, lineageParentSessionId = 계보, 세션 맵은 계보를 lineageParentSessionId로 읽는다', async () => {
+test('P159 세션 요약: parentSessionId = 일 부모, lineageParentSessionId = 계보', () => {
   const src = fs.readFileSync(path.join(HERE, '..', 'src', 'backend.mjs'), 'utf8');
   assert.match(src, /parentSessionId: this\.workParentOf\(s\.sessionId\), lineageParentSessionId: s\.parentSessionId \|\| null/);
-  const { missionGraph } = await import('../src/mission.mjs');
-  const sums = [
-    { sessionId: 'L', name: 'lead', state: 'ready', parentSessionId: null, lineageParentSessionId: null, branch: { depth: 1 } },
-    { sessionId: 'P', name: 'p1', state: 'ready', parentSessionId: null, lineageParentSessionId: 'L', branch: { depth: 1, child: false } },
-  ];
-  const g = missionGraph({ sessions: sums, relations: [{ a: 'L', b: 'P', relation: 'peer', source: 'agent', at: 1 }] });
-  const p = g.nodes.find((n) => n.name === 'p1');
-  assert.equal(p.parentId, null); assert.equal(p.lineageParent, 's:L');
-  assert.deepEqual(p.peers, ['s:L']);
 });
 
 test('P159 선의 역할 이름: 동료·독립으로 정한 쌍은 역할 이름(워커)을 보이지 않는다(저장은 그대로), 하위는 그대로', async () => {
-  const { missionGraph } = await import('../src/mission.mjs');
-  const sums = [{ sessionId: 'L', name: 'lead', state: 'ready', lineageParentSessionId: null }, { sessionId: 'W', name: 'w', state: 'ready', lineageParentSessionId: 'L' }, { sessionId: 'V', name: 'v', state: 'ready', lineageParentSessionId: 'L' }];
-  const links = [{ linkId: 'a', from: 'L', to: 'W', role: '워커', spawned: true }, { linkId: 'b', from: 'L', to: 'V', role: '워커', spawned: true }];
-  const g = missionGraph({ sessions: sums, links, relations: [{ a: 'L', b: 'V', relation: 'none', source: 'user', at: 1 }] });
-  const roleOf = (to) => (g.edges.find((e) => e.kind === 'role' && e.to === `s:${to}`) || {}).label;
-  assert.equal(roleOf('W'), '워커'); assert.equal(roleOf('V'), null);
-  // linkView: 판의 가지 기능으로
   const { b, lead, w1, w2 } = await team();
   const me = { sessions: b.sessions, branch: b.branch, store: { linkPromptStats: () => ({ n: 0, at: null }) }, linkPromptView: Backend.prototype.linkPromptView };
   const view = (s) => Backend.prototype.linkView.call(me, b.store.linkByPair(lead.sessionId, s.sessionId));

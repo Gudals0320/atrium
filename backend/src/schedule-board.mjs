@@ -72,7 +72,7 @@ export function attachSchedules(b, f, { timers = true, runCheck = null } = {}) {
     return { exists: true, kind: s.kind || 'claude', userClosed: userClosed(s), sleeping: st === 'sleeping' || !!s.rt.sleep, state: st, name: nameOf(s) };
   };
   const decisions = () => (b.branch && b.branch.decisions) || null;
-  // P397: 예약이 바뀌면 대상 세션의 요약(sched: 노드 배지·맵 카드·휴대폰 줄)을 다시 보낸다. 같은 틱의 여러 바뀜은 한 번에
+  // P397: 예약이 바뀌면 대상 세션의 요약(sched: 노드 배지·휴대폰 줄)을 다시 보낸다. 같은 틱의 여러 바뀜은 한 번에
   const bumped = new Set();
   const bump = (sid) => { if (!sid) return; if (!bumped.size) setImmediate(() => { const ids = [...bumped]; bumped.clear(); for (const id of ids) { const s = sessionOf(id); if (s && b.broadcastSession) try { b.broadcastSession(s); } catch (e) { b.log('schedule bump error', e.message); } } }); bumped.add(sid); };
   const engine = new ScheduleEngine({
