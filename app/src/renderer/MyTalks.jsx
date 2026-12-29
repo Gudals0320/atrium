@@ -5,6 +5,7 @@
 // - 살려 두는 칸은 보이는 칸과 양옆 하나씩, 터미널은 보이는 칸만. 내려간 칸의 쓰던 글과 읽던 자리는 talk-store.js가 쥔다
 // - 작업 완료는 보기만 해서는 꺼지지 않는다: 그 세션에 글을 보내거나 칸 머리·단추 메뉴의 "확인"(lib/finished.js)
 // - 멈추기: 일하는 중이고 입력칸이 비었으면 보내기 단추가 멈추기다. 쓰던 글이 있으면 ⋯ 메뉴에 있다(use-stop.js)
+// - 손님 칸: 하위 줄(CrewStrip.jsx)을 누르면 그 하위가 부모의 칸 바로 오른쪽에 끼어든다. ★가 아니고 저장하지 않는다. 닫기는 X, 빈 입력칸의 Esc, 그 줄 다시 누르기(lib/talk-guests.js, pane-slide.js)
 // - 여기서 보낸 글은 터미널에 친 글처럼 그 세션의 결정·확인 카드를 닫는다(session.send from:'pane', backend decisions.mjs)
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -16,6 +17,11 @@ import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, 
 import { isStill } from './lib/motion.js';
 import { stateWords, tileWord, bgTip, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
+import { CrewStrip } from './CrewStrip.jsx'; // 일하는 하위 세션의 줄
+import { toCard } from './to-card.js';
+import { roleName, roleOf } from './lib/crew-strip.js';
+import { withGuests, guestChain, setGuest, hostOf, guestLayout } from './lib/talk-guests.js'; // 손님 칸: 하위 줄을 누르면 부모의 칸 오른쪽에
+import { markSlide, playSlide, endSlide } from './pane-slide.js';
 import { PaneQueue } from './DeliveryQueue.jsx';
 import { canRead, canStop, isAsking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
@@ -36,11 +42,11 @@ import { wakeSession } from './sleep.js';
 import { useT, errText } from './lib/i18n.js';
 import './my-talks.css';
 
-const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330, SLOW_MS = 120, SLOW_PANE = 0.12, STOP_GUARD_MS = 600;
+const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330, SLOW_MS = 120, SLOW_PANE = 0.12, STOP_GUARD_MS = 600, HUSH_MS = 1500, WRITING_MS = 3000;
 const MODS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']); // 이것만 누른 것은 글쇠로 치지 않는다
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const h = setInterval(() => set(Date.now()), ms); return () => clearInterval(h); }, [ms]); return n; }
 const star = (id, on) => api.call('session.channel', { session: id, on }).catch((e) => toast(errText(e), 'error'));
-const settle = (id) => settleDone(id).catch((e) => toast(errText(e), 'error')); // "확인"
+const settle = (id) => { const s = getState().sessions.get(id); if (s && !s.channel) markSeen(id); else settleDone(id).catch((e) => toast(errText(e), 'error')); }; // "확인". 손님 칸(★ 아님)은 본 것으로만
 const reads = (s) => canRead(s) || s.billing === 'sdk';
 
 // ---------- 위 오른쪽 스위치와 위 왼쪽 더하기(Chrome.jsx) ----------
@@ -103,24 +109,30 @@ function Talks() {
   const sessions = useStore((st) => st.sessions), cards = useStore((st) => st.decisions);
   const workspaces = useStore((st) => st.workspaces), groups = useStore((st) => st.groups); useTalkVer();
   const now = useNow();
-  const rowsOf = useMemo(() => talkRows(sessions.values(), { workspaces, groups }), [sessions, workspaces, groups]);
+  const stars = useMemo(() => talkRows(sessions.values(), { workspaces, groups }), [sessions, workspaces, groups]), starKey = stars.map((x) => x.s.sessionId).join();
+  const [guests, putGuests] = useState(talk.guests); talk.guests = guests;
+  const rowsOf = useMemo(() => withGuests(stars, guests, sessions), [stars, guests, sessions]);
   const list = useMemo(() => rowsOf.map((x) => x.s), [rowsOf]);
   const ids = list.map((s) => s.sessionId), idKey = ids.join();
   const cardOf = list.map((s) => talkCard(cards, s.sessionId));
   const workers = useMemo(() => workerCounts(sessions.values()), [sessions]);
-  const states = list.map((s, i) => talkState(s, cardOf[i])), top1 = longestTurn(states);
+  const crew = useMemo(() => (guests.size ? crewCounts(sessions.values()) : null), [sessions, guests]);
+  const states = list.map((s, i) => talkState(s, cardOf[i], rowsOf[i].host && crew ? crew.get(s.sessionId) : 0)), top1 = longestTurn(states);
 
   const box = useRef(null), [W, setW] = useState(0);
   useLayoutEffect(() => { const el = box.current; if (!el) return undefined; const fit = () => setW(el.clientWidth); fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
-  const n = list.length, lay = talkLayout(n, W || 1440), { per, cols, rows } = lay;
+  const n = list.length, lay = guestLayout(n, W || 1440, rowsOf.flatMap((x, i) => (x.host ? [i] : []))), { per, cols, rows } = lay;
 
   const [focus, setFocusId] = useState(() => (talk.focus && ids.includes(talk.focus) ? talk.focus : ids[0] || null));
   const strip = useRef(null), tiles = useRef(new Map());
   // 화면이 있는 자리(f)에 올가미를 두고, 그만큼 단추를 밝힌다
   const cover = (f) => { const L = live.current, el = strip.current; if (!el) return; el.style.setProperty('--x', f.x); el.style.setProperty('--y', f.y); L.ids.forEach((id, i) => { const x = tiles.current.get(id); if (!x) return; const a = spot(i, L.cols); x.style.setProperty('--v', L.per === L.n ? 1 : +(coverOf(a.x, f.x, L.per).v * Math.max(0, 1 - Math.abs(a.y - f.y))).toFixed(3)); }); };
   const live = useRef({}); Object.assign(live.current, { ids, per, n, cols, rows, focus, cover });
-  const sl = useSlider(live, strip, box, { n, per, cols, W, idKey, focusAt: ids.indexOf(focus) });
+  const sl = useSlider(live, strip, box, { n, per, cols, W, idKey, starKey, focusAt: ids.indexOf(focus) });
   useLayoutEffect(() => { sl.paint(); });
+  const before = useRef(null); // 손님이 끼거나 빠지기 바로 앞의 자리(pane-slide.js)
+  useLayoutEffect(() => { const b = before.current; before.current = null; if (b) playSlide(box.current, b, (id) => hostOf(talk.guests, id)); }, [idKey]);
+  useEffect(() => () => endSlide(box.current), []);
   const seen = useMemo(() => ids.slice(sl.at, sl.at + per), [idKey, sl.at, per]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCloseIds([...seen].sort()); }, [seen]); // 저절로 잠재우기는 보고 있는 세션을 건드리지 않는다
 
@@ -144,6 +156,45 @@ function Talks() {
     if (stay) { if (!type && document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); settleOn(id); }
     return true;
   }, [focusOn, settleOn, sl]);
+  // 손님 칸: 열고, 바꾸고, 닫는다. 부모마다 하나이고, 닫으면 그 칸이 연 손님도 닫힌다
+  const swapGuest = useCallback((host, next) => {
+    const gone = guestChain(talk.guests, host), old = talk.guests.get(host), map = setGuest(talk.guests, host, next);
+    before.current = markSlide(box.current, { gone, swap: next && old ? old.id : null, hosts: () => host });
+    talk.guests = map; putGuests(map); return gone;
+  }, []);
+  const closeGuest = useCallback((host, { auto = false } = {}) => {
+    const el = document.activeElement, pane = el && el.closest && el.closest('[data-talk]'), at = pane && pane.dataset.talk, gone = swapGuest(host, null);
+    if (!auto) { focusOn(host); setWant({ id: host, k: Date.now() }); return; }
+    const mine = gone.includes(live.current.focus); if (mine) focusOn(host);
+    if (mine || gone.includes(at)) live.current.hush = Date.now() + HUSH_MS; // 저절로 닫힌 칸에 치려던 글이 부모에게 들어가지 않게 잠깐 받지 않는다
+  }, [swapGuest, focusOn]);
+  const openGuest = useCallback((host, id) => {
+    const now = talk.guests.get(host); if (now && now.id === id) { closeGuest(host); return; }
+    if (!live.current.ids.includes(id)) { const s = getState().sessions.get(id); if (!s) return; swapGuest(host, { id, last: s }); focusOn(id); setWant({ id, k: Date.now() }); } else goTo(id, { type: true }); // ★인 하위는 제 칸으로
+    touch(id);
+  }, [swapGuest, closeGuest, focusOn, goTo, touch]);
+  useEffect(() => {
+    if (!guests.size) return;
+    for (const x of rowsOf) if (x.host && !x.gone) guests.get(x.host.sessionId).last = x.s;
+    // 세션이 스스로 끝났으면 칸도 물러난다. 쓰던 글이 있거나 쓰는 중이면 사람이 닫을 때까지 남긴다
+    const x = rowsOf.find((r) => r.gone && !guests.get(r.host.sessionId).kept);
+    if (x) { const id = x.s.sessionId; if ([id, ...guestChain(guests, id)].some(writing)) guests.get(x.host.sessionId).kept = true; else closeGuest(x.host.sessionId, { auto: true }); return; }
+    const here = new Set(ids), left = [...guests].filter(([host, g]) => sessions.size && !(here.has(host) && here.has(g.id) && hostOf(guests, g.id) === host && !stars.some((r) => r.s.sessionId === g.id)));
+    if (left.length && !here.has(live.current.focus)) live.current.hush = Date.now() + HUSH_MS;
+    if (left.length) putGuests(new Map([...guests].filter(([host]) => !left.some(([h]) => h === host)))); // 부모가 화면에서 빠졌거나 ★가 된 손님
+  }, [rowsOf, guests]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Esc: 손님 칸에서 그 칸의 입력칸이 쓰지 않은 Esc면 닫는다. 메뉴와 창이 먼저 받는다
+  useEffect(() => {
+    let busy = false;
+    const first = (e) => { if (e.key === 'Escape') busy = !!document.querySelector('.mt-menu, .mt-dropdown, .mt-qpop'); };
+    const esc = (e) => {
+      if (e.key !== 'Escape' || busy || e.defaultPrevented || e.isComposing || getState().dialog) return;
+      const el = e.target, pane = el && el.closest && el.closest('[data-talk]'); if ((!pane && el !== document.body) || (pane && el.closest('.xterm, .rv-edit, input'))) return;
+      const host = hostOf(talk.guests, pane ? pane.dataset.talk : live.current.focus); if (host) { e.preventDefault(); closeGuest(host); }
+    };
+    window.addEventListener('keydown', first, true); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('keydown', first, true); window.removeEventListener('keydown', esc); };
+  }, [closeGuest]);
   // 초점 칸이 사라졌거나(빼기) 밀려나 안 보이면 가장 가까운 보이는 칸으로
   useEffect(() => {
     if (!n) return;
@@ -154,7 +205,7 @@ function Talks() {
   }, [idKey, sl.at, sl.moving, per]); // eslint-disable-line react-hooks/exhaustive-deps
   // 새로 더한 대화로 간다. 글을 쓰는 중이면(휴대폰에서 ★를 켰을 때 따위) 초점을 뺏지 않는다
   const had = useRef(null);
-  useEffect(() => { const old = had.current; had.current = ids; if (!old) return; const add = ids.filter((x) => !old.includes(x)), typing = !talk.picking && /^(TEXTAREA|INPUT)$/.test((document.activeElement || {}).tagName || ''); if (add.length && !typing) goTo(add[add.length - 1], { stay: true }); }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const old = had.current, all = stars.map((x) => x.s.sessionId); had.current = all; if (!old) return; const add = all.filter((x) => !old.includes(x)), typing = !talk.picking && /^(TEXTAREA|INPUT)$/.test((document.activeElement || {}).tagName || ''); if (add.length && !typing) goTo(add[add.length - 1], { stay: true }); }, [starKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const st = getState(); st.talkGo = (id) => goTo(id, { type: true }) && (touch(id), true); st.talkType = () => live.current.focus && goTo(live.current.focus, { type: true }); return () => { st.talkGo = null; st.talkType = null; }; }, [goTo, touch]);
 
   // 키: ←→는 빈 입력칸과 칸 밖에서, Alt+←→는 글이 있어도. 칸 밖에서 친 글자는 초점 칸의 입력칸으로
@@ -172,6 +223,7 @@ function Talks() {
         return;
       }
       if (pane || e.altKey || !L.focus) return;
+      if (L.hush > Date.now()) { if (e.key.length === 1) e.preventDefault(); return; }
       const btn = el.closest && el.closest('button, a, [role="button"]');
       if ((e.key.length === 1 && e.key !== ' ') || (e.key === 'Enter' && !btn)) {
         const ta = box.current && box.current.querySelector(`[data-talk="${CSS.escape(L.focus)}"] textarea.mt-tk-text`);
@@ -182,7 +234,7 @@ function Talks() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [goTo]);
 
-  const acts = useMemo(() => ({ goTo, touch, focusOn }), [goTo, touch, focusOn]);
+  const acts = useMemo(() => ({ goTo, touch, focusOn, openGuest, closeGuest }), [goTo, touch, focusOn, openGuest, closeGuest]);
   if (!n) return (
     <div className="mt-tk none" ref={box} data-role="talks" data-n="0">
       <div className="mt-tk-empty" data-role="talks-empty"><b>{t('talks.emptyHead')}</b><p>{t('talks.empty')}</p><button type="button" className="mt-btn primary" data-action="talks-add-first" onClick={() => setPicking(true)}>{t('talks.add')}</button></div>
@@ -193,7 +245,7 @@ function Talks() {
     <div className={`mt-tk${lay.all ? ' all' : ''}${W / per < SLIM_PX ? ' slim' : ''}`} ref={box} data-role="talks" data-n={n} data-per={per} data-at={sl.at} data-moving={sl.moving ? '1' : undefined}>
       <div className={`mt-tk-strip${sl.held ? ' held' : ''}`} ref={strip} data-role="talks-strip" data-rows={rows} style={{ '--cols': cols, '--per': per }} onPointerDown={sl.grab} onMouseDown={(e) => { if (!e.target.closest('.mt-menu')) e.preventDefault(); /* 쓰던 칸의 초점을 둔다 */ }}>
         {list.map((s, i) => { const st = states[i]; return (
-          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} on={focus === s.sessionId} edge={i % cols === 0} top1={top1 === i} draft={hasDraft(s.sessionId)}
+          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} on={focus === s.sessionId} edge={i % cols === 0} top1={top1 === i} draft={hasDraft(s.sessionId)} host={rowsOf[i].host || null} joined={!!(rowsOf[i + 1] && rowsOf[i + 1].host)}
             cut={i % cols > 0 && gid(i) !== gid(i - 1)} held={!lay.all && inSlot(i, sl.at, per)} acts={acts} tiles={tiles.current} />
         ); })}
         {!lay.all && W > 0 ? <i className="mt-tk-lasso" data-role="talks-lasso" aria-hidden="true" /> : null}
@@ -202,7 +254,7 @@ function Talks() {
         <div className="mt-tk-row" style={{ gridTemplateColumns: `repeat(${cols}, ${100 / per}%)` }}>
           {/* 자리는 grid-row·grid-column으로 준다. DOM 자리를 옮기면 그 칸의 스크롤이 맨 위로 돌아간다 */}
           {W > 0 && list.map((s, i) => [s, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([s, i]) => (
-            <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null}
+            <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null} host={rowsOf[i].host || null} guest={rowsOf[i + 1] && rowsOf[i + 1].host ? rowsOf[i + 1].s.sessionId : null} gone={!!rowsOf[i].gone}
               live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
           ))}
         </div>
@@ -215,11 +267,18 @@ function Talks() {
 // 눌린 곳에서 바깥 줄까지, 그쪽으로 아직 밀리는 칸(표, 코드)이 있나. 있으면 Shift+휠은 그것의 몫이다
 function slidesInside(el, root, d) { for (let x = el; x && x !== root; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && (d > 0 ? x.scrollLeft < x.scrollWidth - x.clientWidth - 1 : x.scrollLeft > 0) && /auto|scroll/.test(getComputedStyle(x).overflowX)) return true; return false; }
 // 자리는 왼쪽 칸의 번호로 센다. at: 쉬는 자리, to: 가고 있는 자리(둘 다 둘레까지 살린다. 멀리 갈 때 지나치는 칸은 머리만 보인다), lo~hi: 손으로 미는 동안 걸친 칸, held: 올가미를 잡고 있다(터미널은 놓을 때까지 새로 붙이지 않는다)
-function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
+function useSlider(live, strip, root, { n, per, cols, W, idKey, starKey, focusAt }) {
   const view = useRef(null), key = `${n}/${per}/${cols}/${idKey}`;
   const [held, setSt] = useState(() => { const a = spot(clamp(talk.at, 0, Math.max(0, n - 1)), cols), at = slotAt(a.x, a.y, per, n, cols); return { key, at, to: at, lo: at, hi: at, moving: false }; });
   // 칸 수나 차례가 바뀐 그 순간부터 초점 칸이 보이는 자리로 셈한다. 한 번이라도 옛 자리로 그리면 쓰던 칸이 안 보이는 칸(inert)이 되어 글 자리를 잃는다
-  const home = () => { const a = spot(clamp(m.rested, 0, n - 1), cols), at = slotAt(a.x, a.y, per, n, cols); return focusAt < 0 ? at : slideTo(clamp(focusAt, 0, n - 1), at, per, n, cols); }; // 초점이던 대화가 빠졌으면 보던 자리에 머문다
+  // 손님 칸이 끼거나 빠졌을 뿐이면(★는 그대로) 맨 왼쪽에 보이던 칸을 지킨다. 손님을 보이려고 한 칸 밀렸던 화면은 그 손님을 닫을 때 되돌린다
+  const kept = () => {
+    if (!m.ids || m.stars !== starKey || m.ids.join() === idKey) return m.rested;
+    const now = idKey.split(','), b = m.back, i = b && m.ids[m.rested] === b.at && !now.includes(b.guest) ? now.indexOf(b.from) : -1; if (i >= 0) return i;
+    for (let k = Math.min(m.rested, m.ids.length - 1); k >= 0; k--) { const j = now.indexOf(m.ids[k]); if (j >= 0) return j; }
+    return m.rested;
+  };
+  const home = () => { const a = spot(clamp(kept(), 0, n - 1), cols), at = slotAt(a.x, a.y, per, n, cols); return focusAt < 0 ? at : slideTo(clamp(focusAt, 0, n - 1), at, per, n, cols); }; // 초점이던 대화가 빠졌으면 보던 자리에 머문다
   const m = useRef({ rested: held.at, tgt: held.at, gliding: false, af: 0, idle: 0, held: null }).current;
   const st = held.key === key || !n ? held : { key, at: home(), to: home(), lo: home(), hi: home(), moving: false };
   live.current.key = key;
@@ -343,7 +402,10 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     return { show, rest, paint, onScroll, stopGlide, grab, watch, onWheel };
   }, [live, strip, m]);
   // 칸 수·폭·차례가 바뀌면 초점 칸이 보이는 자리로 곧바로
-  useLayoutEffect(() => { if (!view.current || !W || !n) return; if (m.drop) m.drop(); f.rest(home()); }, [n, per, cols, W, idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!view.current || !W || !n) return; if (m.drop) m.drop(); const to = home(), now = idKey.split(','), was = m.ids, add = was && m.stars === starKey ? now.find((x) => !was.includes(x)) : null;
+    if (add) m.back = { guest: add, from: m.back && m.back.at === was[m.rested] && !now.includes(m.back.guest) ? m.back.from : was[m.rested], at: now[to] }; // 바꾼 손님도 처음 밀기 전 자리를 잇는다
+    else if (m.stars !== starKey) m.back = null;
+    m.ids = now; m.stars = starKey; f.rest(to); }, [n, per, cols, W, idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // 높이가 바뀌면 둘째 줄의 자리도 바뀐다
   useEffect(() => { const v = view.current; if (!v) return undefined; const ro = new ResizeObserver(() => { if (!m.gliding && !m.held) f.rest(m.rested); }); ro.observe(v); return () => ro.disconnect(); }, [f, m, !n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const v = view.current; if (!v) return undefined; v.addEventListener('wheel', f.onWheel, { passive: false }); return () => v.removeEventListener('wheel', f.onWheel); }, [f, !n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -353,21 +415,22 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
 
 // ---------- 위 단추 ----------
 const Workers = ({ w }) => { const t = useT(); return !w ? null : <span className="mt-tk-wk" data-role="talk-workers" title={t('talks.wkTitle', w)}>{t('talks.wk')}{['need', 'work', 'done'].map((k) => (w[k] ? <i key={k} className={k}>{w[k]}</i> : null))}</span>; };
-const Tile = memo(function Tile({ i, s, st, group, line, word, time, on, edge, top1, draft, cut, held, acts, tiles }) {
+const Tile = memo(function Tile({ i, s, st, group, line, word, time, on, edge, top1, draft, cut, held, host, joined, acts, tiles }) {
   const t = useT();
   const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, t);
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
-  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : st.k === 'bg' ? bgTip(st, t) : `${word} ${time}`}${line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
+  const tip = [host ? `@${host.name} › @${s.name} · ${roleName(s)}` : `${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : st.k === 'bg' ? bgTip(st, t) : `${word} ${time}`}${line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
   return (
-    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${edge ? ' edge' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
-      <button type="button" data-action="talk-go" aria-pressed={on} aria-label={`${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} /><span className="t"><b className="nm">{s.name}</b><span className="w">{short}</span></span></button>
-      {menu ? <TalkMenu s={s} st={st} acts={acts} onClose={() => setMenu(false)} /> : null}
+    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${edge ? ' edge' : ''}${host ? ' guest' : ''}${joined ? ' joined' : ''}`} data-role="talk-tile" data-guest={host ? '1' : undefined} data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
+      <button type="button" data-action="talk-go" aria-pressed={on} aria-label={host ? `${t('talks.guest.of', { a: host.name, b: s.name })}, ${short}` : `${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} />{host ? <RoleIcon s={s} /> : null}<span className="t"><b className="nm">{host ? '@' : ''}{s.name}</b><span className="w">{short}</span></span></button>
+      {menu ? <TalkMenu s={s} st={st} host={host} acts={acts} onClose={() => setMenu(false)} /> : null}
     </div>
   );
 });
+const RoleIcon = ({ s }) => <span className="mt-tk-role" title={roleName(s)}><Icon name={roleOf(s) === 'moderator' ? 'layers' : 'git'} /></span>;
 
-function TalkMenu({ s, st, acts, onClose }) {
+function TalkMenu({ s, st, host = null, acts, onClose }) {
   const t = useT();
   const id = s.sessionId, term = usePaneTerm(id), box = useRef(null);
   useEffect(() => {
@@ -385,25 +448,27 @@ function TalkMenu({ s, st, acts, onClose }) {
       {awake && canRead(s) ? item('talk-face', t(term ? 'talks.menu.read' : 'talks.menu.term'), () => flipPane(id)) : null}
       {!awake && !s.waking ? item('talk-wake', t('talks.menu.wake'), () => wakeSession(id)) : null}
       {item('talk-canvas', t('talks.menu.canvas'), toCanvas)}
-      {item('talk-out', t('talks.menu.out'), () => star(id, false), 'out')}
+      {host ? item('talk-guest-close-menu', t('talks.guest.close'), () => acts.closeGuest(host.sessionId)) : item('talk-out', t('talks.menu.out'), () => star(id, false), 'out')}
     </div>
   );
 }
 
 // ---------- 칸 ----------
-const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away, on, flash, acts }) {
+const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away, on, flash, host, guest, gone, acts }) {
   const t = useT();
   const id = s.sessionId, [menu, setMenu] = useState(false), term = usePaneTerm(id);
   return (
-    <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}`} style={{ gridColumn: x + 1, gridRow: y + 1 }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={`${s.name} ${wsName(s.workspaceKey)}`}
-      onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)}>
+    <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}${host ? ' guest' : ''}`} data-host={host ? host.name : undefined} style={{ gridColumn: x + 1, gridRow: y + 1 }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={host ? t('talks.guest.of', { a: host.name, b: s.name }) : `${s.name} ${wsName(s.workspaceKey)}`}
+      onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)} onKeyDownCapture={(e) => { if (!MODS.has(e.key)) lastKey = { id, at: Date.now() }; }}>
       <header className="mt-tk-ph">
-        <Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span><Workers w={wk} />{st.k === 'bg' ? <span className="mt-tk-bg" data-role="talk-bg" title={bgTip(st, t)}><i className="mt-tk-dot bg" /><span>{t('talks.st.bg')}</span></span> : termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
+        {host ? <><RoleIcon s={s} /><span className="hs">@{host.name} ›</span><b className="nm">@{s.name}</b><span className="pj" data-role="talk-guest-note">{gone ? t('talks.guest.gone') : ''}</span></> : <><Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span></>}<Workers w={wk} />{st.k === 'bg' ? <span className="mt-tk-bg" data-role="talk-bg" title={bgTip(st, t)}><i className="mt-tk-dot bg" /><span>{t('talks.st.bg')}</span></span> : termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
         {st.k === 'done' ? <button type="button" className="mt-tk-ok" data-action="talk-ok" title={t('talks.okTitle')} onClick={() => settle(id)}><span className="w">{t('talks.st.done')}</span><b>{t('talks.ok')}</b></button> : null}
+        {host && !gone ? <button type="button" className="mt-tk-card" data-action="talk-guest-canvas" title={t('talks.menu.canvas')} aria-label={t('talks.menu.canvas')} onClick={() => toCard(id)}><Icon name="spot" /><span>{t('talks.menu.canvas')}</span></button> : null}
         <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}><Icon name="more" /></button>
-        {menu ? <TalkMenu s={s} st={st} acts={acts} onClose={() => setMenu(false)} /> : null}
+        {host ? <button type="button" className="mt-tk-more" data-action="talk-guest-close" aria-label={t('talks.guest.close')} title={t('talks.guest.closeTitle')} onClick={() => acts.closeGuest(host.sessionId)}><Icon name="x" /></button> : null}
+        {menu ? <TalkMenu s={s} st={st} host={host} acts={acts} onClose={() => setMenu(false)} /> : null}
       </header>
-      {live ? <NodeBoundary id={id} label="talk" compact><Talk s={s} st={st} card={card} more={more} shown={shown} acts={acts} /></NodeBoundary> : null}
+      {live ? <NodeBoundary id={id} label="talk" compact><Talk s={s} st={st} card={card} more={more} shown={shown} guest={guest} mine={!!host} gone={gone} acts={acts} /></NodeBoundary> : null}
       <div className="mt-tk-big" data-role="talk-big" aria-hidden="true"><div><b>{s.name}</b><small><i className={`mt-tk-dot ${st.k}`} />{wsName(s.workspaceKey)}</small></div></div>
       {flash ? <i key={flash} className="mt-tk-flash" data-role="talk-flash" aria-hidden="true" /> : null}
     </section>
@@ -413,7 +478,7 @@ const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away
 // 이 칸이 터미널을 보이는가(읽기 화면은 뒤 일을 스스로 적으므로 "백그라운드 n"은 터미널일 때만)
 const termShown = (s, term) => s.state !== 'sleeping' && s.billing !== 'sdk' && (!reads(s) || !!term);
 const ASK = { answer: answerDecision, check: checkDecision, ignore: ignoreDecision, send: (id, text) => api.call('session.send', { target: [id], text, source: 'bar' }) }; // "계속하기"는 카드의 답이 아니다(from: 'pane'을 달지 않는다)
-function Talk({ s, st, card, more, shown, acts }) {
+function Talk({ s, st, card, more, shown, guest, mine, gone, acts }) {
   const t = useT();
   const id = s.sessionId, term = usePaneTerm(id), asking = isAsking(s);
   const [tick, setTick] = useState(0), [down, setDown] = useState(0);
@@ -425,16 +490,17 @@ function Talk({ s, st, card, more, shown, acts }) {
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
-        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
+        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={<><Crew id={id} sel={guest} acts={acts} />{ask}</>} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
       {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
       {showTerm || !reads(s) ? ask : null}
       <PaneQueue s={s} />
-      <TalkInput s={s} st={st} onSent={() => setDown((x) => x + 1)} onType={() => acts.touch(id)} />
+      <TalkInput s={s} st={st} mine={mine} gone={gone} to={mine || !!guest} onSent={() => setDown((x) => x + 1)} onType={() => acts.touch(id)} />
     </>
   );
 }
+const Crew = ({ id, sel, acts }) => <CrewStrip sessions={useStore((st) => st.sessions)} id={id} sel={sel} onOpen={(x) => acts.openGuest(id, x)} />;
 function Term({ s, tick, acts }) {
   const ref = useRef(null), [z, setZ] = useState(null);
   useLayoutEffect(() => { const el = ref.current; const fit = () => { if (el.clientWidth && el.clientHeight) setZ((o) => (o && o.w === el.clientWidth && o.h === el.clientHeight ? o : { w: el.clientWidth, h: el.clientHeight })); }; fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -447,7 +513,14 @@ function Asleep({ s }) {
 }
 
 // ---------- 입력칸 ----------
-function TalkInput({ s, st, onSent, onType }) {
+// 그 칸에 글을 쓰는 중인가: 쓰던 글, 녹음, 칸 안의 글상자에 든 글, 조금 전의 글쇠
+let lastKey = { id: null, at: 0 };
+function writing(id) {
+  const el = document.activeElement, pane = el && el.closest && el.closest('[data-talk]'), me = inputOf(id);
+  return hasDraft(id) || !!(me && me.busy()) || !!(pane && pane.dataset.talk === id && /^(TEXTAREA|INPUT)$/.test(el.tagName) && el.value) || (lastKey.id === id && Date.now() - lastKey.at < WRITING_MS);
+}
+// to: 받는 이를 늘 적는다(손님 칸과 그 부모의 칸. 나란히 있어 헷갈리기 쉽다), mine: 손님 칸, gone: 끝난 손님(쓰던 글을 옮겨 갈 수 있게 읽기만)
+function TalkInput({ s, st, onSent, onType, to = false, mine = false, gone = false }) {
   const t = useT();
   const id = s.sessionId, taRef = useRef(null);
   const [text, setText] = useState(() => draftOf(id)), [busy, setBusy] = useState(false), [out, setOut] = useState(false); // out: 녹음 중에 누른 보내기가 나가는 중
@@ -475,8 +548,8 @@ function TalkInput({ s, st, onSent, onType }) {
     } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); setOut(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(cur); else if (draftOf(id) === cur) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
   }
   const place = (add) => { const el = taRef.current, a = el ? [el.selectionStart, el.selectionEnd] : null; setText((c) => { const r = insertAt(c, a ? a[0] : c.length, a ? a[1] : c.length, add); requestAnimationFrame(() => { if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(r.caret, r.caret); } }); return r.text; }); noteEdit(gate.current); };
-  const me = useRef(null);
-  useEffect(() => { me.current = { add: (x) => place(x), sent: (x) => setText((c) => (c === x ? '' : c)) }; return holdInput(id, me.current); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const me = useRef(null), live = useRef(false); live.current = voice.active || busy || out;
+  useEffect(() => { me.current = { busy: () => live.current, add: (x) => place(x), sent: (x) => setText((c) => (c === x ? '' : c)) }; return holdInput(id, me.current); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const put = (add) => { const now = inputOf(id); if (now) { now.add(add); return; } const c = draftOf(id); saveDraft(id, insertAt(c, c.length, c.length, add).text); }; // 그 사이 칸이 사라졌으면 쓰던 글에 붙인다
   const upload = (files) => { toast(t('upload.uploading', { n: files.length })); uploadFiles(files).then((p) => { put(pathsText(p)); toast(t('upload.done', { n: p.length })); }, (e) => toast(t('upload.failed', { error: e.message }), 'error')); };
   const desktop = !isWeb && typeof window !== 'undefined' && window.mt && typeof window.mt.clipPaste === 'function';
@@ -489,14 +562,15 @@ function TalkInput({ s, st, onSent, onType }) {
     const x = e.nativeEvent; if (x.isComposing) return;
     if (isNewlineKey(e)) { if (!e.altKey) return; e.preventDefault(); let ok = false; try { ok = document.execCommand('insertText', false, '\n'); } catch {} if (!ok) { const el = e.target, r = insertNewline(el.value, el.selectionStart, el.selectionEnd); setText(r.text); requestAnimationFrame(() => el.setSelectionRange(r.caret, r.caret)); } return; }
     const k = sendKey(x); if (k) { e.preventDefault(); if (k === 'send') send(e.ctrlKey || e.metaKey); return; }
-    if (e.key === 'Escape') e.target.blur();
+    if (e.key === 'Escape') { if (mine) { if (!text && !voice.active) return; e.preventDefault(); } e.target.blur(); } // 빈 손님 칸의 Esc는 칸을 닫는다(Talks)
   };
   return (
     <div className="mt-tk-in" data-role="talk-input" data-has={text.trim() ? '1' : undefined}>
+      {to ? <div className="mt-tk-to" data-role="talk-to">{t('talks.guest.to', { name: s.name })}</div> : null}
       <VoiceInterim voice={voice} sending={out} />
       {halt.note || (halt.k === 'busy' && face === 'send') ? <div className="mt-tk-halt" role="status" data-role="talk-stop-note" data-k={halt.k}>{t(`read.stop.${halt.note || 'busy'}`)}</div> : null}
       <VoiceButton voice={voice} className="ib" />
-      <textarea ref={taRef} className="mt-tk-text" rows={1} value={text} disabled={off} placeholder={halt.k === 'busy' ? t('read.stop.busy') : inputHint(s, st, canSteer, t)} aria-label={t('talks.in.label', { name: s.name })} spellCheck={false} data-field="talk-text"
+      <textarea ref={taRef} className="mt-tk-text" rows={1} value={text} disabled={off && !gone} readOnly={gone} placeholder={halt.k === 'busy' ? t('read.stop.busy') : inputHint(s, st, canSteer, t)} aria-label={t('talks.in.label', { name: s.name })} spellCheck={false} data-field="talk-text"
         onChange={(e) => { noteEdit(gate.current); setText(e.target.value); onType(); }} onKeyDown={key}
         onPaste={(e) => { if (wantsDesktopPaste(e.clipboardData, { desktop })) { e.preventDefault(); pasteDesktop(); return; } const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); upload(f); } }}
         onDragOver={(e) => { if (isWeb && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { const f = isWeb ? filesOf(e.dataTransfer) : []; if (f.length) { e.preventDefault(); upload(f); } }} />
