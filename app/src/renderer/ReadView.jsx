@@ -338,8 +338,9 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
   );
 }
 
+// answered: 바로 아래 칸에서 그 질문에 답할 수 있으면 노란 줄을 그리지 않는다(같은 질문이 두 번 보인다)
 // 지금 하는 일(대화 끝) 또는 답이 필요하다는 노란 줄(맨 아래). 자리는 place, 그 자리가 아니면 그리지 않는다. onText: 글을 누르면(휴대폰: 질문 카드 열기), 없으면 온 글로 편다
-function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
+function NowRow({ s, read, items, error = null, onTerminal, onText, place, answered = false }) {
   const t = useT();
   const [, tick] = useState(0);
   const [open, setOpen] = useState(false);
@@ -348,7 +349,7 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
   const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;
   useEffect(() => { setOpen(false); }, [x.text]);
-  if (rowPlace(x) !== place || (read.hold && x.k === 'work')) return null;
+  if (rowPlace(x) !== place || (read.hold && x.k === 'work') || (answered && x.k === 'ask')) return null;
   const tap = x.k === 'ask' && onText;
   const press = (e) => { stop(e); if (tap) onText(); else setOpen((v) => !v); };
   return (
@@ -421,7 +422,7 @@ export function ReadView(props) { return <Read key={props.s.sessionId} {...props
 // room: 대화 끝 아래의 빈 자리. 바로 아래에 입력 칸이 없는 카드에만 준다
 // float: 아래 칸 바로 위 오른쪽에 뜨는 단추(휴대폰의 할 일). 대화 끝에는 그만큼 자리를 둔다
 // ask: 상태 칸 바로 위의 물음("내 대화"의 질문 상자). place·down은 ReadLog. slim: 상태 칸을 휴대폰처럼 한 줄로(좁은 칸)
-function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false, ask = null, place = null, down = 0, slim = false, size = FONT }) {
+function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false, ask = null, answered = false, place = null, down = 0, slim = false, size = FONT }) {
   const { read, items } = useReadItems(s);
   const t = useT();
   const scale = useStore((st) => st.termScale);
@@ -434,7 +435,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
       <ReadLog key={read.v.rec || ''} s={s} read={read} items={items} detail={s.billing === 'sdk'} room={room} phone={className === 'phone'} place={place} down={down} tailKey={`${rowPlace(now) === 'tail' && !read.hold ? now.k : ''}${float ? '+' : ''}`} tail={<NowRow place="tail" s={s} read={read} items={items} error={error} />} />
       <div className="rv-foot" data-role="read-foot">
         <div className="rv-float"><StopButton s={s} turn={read.v.turn} />{float}</div>
-        <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} />
+        <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} answered={answered} />
         <SubStrip v={read.v.subs} />
         {ask}
         <StatusBar s={s} v={read.v} phone={slim || className === 'phone'} />

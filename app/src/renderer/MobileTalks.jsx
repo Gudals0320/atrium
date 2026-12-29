@@ -58,11 +58,11 @@ export function TalkCards({ onOpen, onAdd }) {
   if (!n) return <div className="mt-tp-none" data-role="talks-empty"><b>{t('talks.emptyHead')}</b><p>{t('talks.emptyPhone')}</p><button type="button" className="mt-mp-btn pri" data-action="talks-add-first" onClick={onAdd}>{t('talks.add')}</button></div>;
   return (
     <div className={`mt-tp-all ${size(n)}${n > 12 ? ' more' : ''}`} data-role="talks-all" data-n={n}>
-      {v.list.map((s, i) => { const st = v.states[i], w = stateWords(st, now, t), soon = askPending(s, st), line = nowLine(s, st, v.card[i], t), said = n <= 6 && st.k !== 'turn' && !soon && s.said; return (
+      {v.list.map((s, i) => { const st = v.states[i], w = stateWords(st, now, t), soon = askPending(s, st), line = nowLine(s, st, v.card[i], t), said = st.k !== 'turn' && !soon && (n <= 6 || st.k !== 'work') && s.said; return (
         <button key={s.sessionId} type="button" className={`mt-tp-card ${cls(v, i, s)}`} data-role="talk-card" data-session={s.sessionId} data-name={s.name} data-state={st.k} onClick={() => onOpen(s.sessionId)}>
           <span className="a"><i className={`mt-tk-dot ${st.k}`} /><b className="pj">{v.name(s)}</b><span className="nm"><span>{s.name}</span></span>{hasDraft(s.sessionId) ? <Pen /> : null}<span className={`w${soon && n > 8 ? ' soon' : ''}`}>{soon && n > 8 ? t('talks.soon') : <>{w.word} <b>{w.time}</b></>}</span></span>
           <span className="q"><i>{t('talks.told')}</i><span>{s.told ? s.told.text : t('talks.toldNone')}</span></span>
-          {n <= 8 ? <span className="n"><span>{soon ? t('talks.soon') : said || line}</span></span> : null}
+          {n <= 10 ? <span className="n"><span>{soon ? t('talks.soon') : said || line}</span></span> : null}
           {said && st.k === 'work' ? <span className="q now"><i>{t('talks.now')}</i><span>{line}</span></span> : null}
         </button>
       ); })}
@@ -232,7 +232,7 @@ function TalkPage({ s, st, card, more, cur, touch, scale, bump }) {
     <>
       <div className="mt-ms-termarea reading" data-role="mp-termview" data-face={showTerm ? 'term' : 'read'} onPointerDown={() => { if (s.unseen) touch(id); }} onWheel={() => { if (s.unseen) touch(id); }}>
         {showTerm ? (cur ? <TermPane s={s} scale={scale} direct={false} onDirectEnd={() => {}} /> : null)
-          : reads(s) ? <ReadView s={s} className="phone" error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
+          : reads(s) ? <ReadView s={s} className="phone" error={detail && detail.error} place={placeOf(id)} down={down} ask={ask} answered={!!here} onTerminal={sdk ? undefined : () => { setTalkTerm(id, 'ask'); touch(id); }} />
           : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
       </div>
       {showTerm || !reads(s) ? ask : null}
