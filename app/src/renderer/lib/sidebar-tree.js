@@ -106,16 +106,19 @@ export function groupKeys(r, workspaces = [], groups = []) {
 }
 
 // P302: 모두 접기·모두 열기. 판의 폴더(그룹, 'g:'+ID)와 워크스페이스 전부의 접힘을 한꺼번에 바꾼 새 접힘 기억을 돌려준다.
+// fold: true 모두 접기, false 모두 열기, FOLD_QUIET 워크스페이스까지만 열기(폴더는 열고 워크스페이스는 세션 줄 없이 접는다).
 // 다른 키(지금 판에 없는 워크스페이스 등)는 그대로 둔다. 접혀도 응답 필요·오류·실행 중 세션 줄은 남는다(buildRows의 pinnedRows, P265)
+// FOLD_QUIET는 접힘 기억의 셋째 값이다. 참이라 이 값을 모르는 옛 창은 보통 접힘으로 읽고, 화살표로 열었다 접으면 false → true라 보통 접힘이 된다
+export const FOLD_QUIET = 'quiet';
 export function foldAllMap(collapsed = {}, workspaces = [], groups = [], fold = true) {
   const next = { ...(collapsed || {}) };
-  for (const w of workspaces || []) if (w && w.key != null) next[w.key] = !!fold;
-  for (const g of groups || []) if (g && g.id != null) next[`g:${g.id}`] = !!fold;
+  for (const w of workspaces || []) if (w && w.key != null) next[w.key] = fold === FOLD_QUIET ? FOLD_QUIET : !!fold;
+  for (const g of groups || []) if (g && g.id != null) next[`g:${g.id}`] = fold === FOLD_QUIET ? false : !!fold;
   return next;
 }
 
 // opts: { workspaces, groups, sessions(배열), data(recall.list: { workspaces: [{ key, closed, convos, archived }] }),
-//         collapsed: { [ws키 | 'g:'+그룹ID]: true }, extra: { [ws키]: true }(닫힘·대화 펼침), more: { [ws키|칸]: n },
+//         collapsed: { [ws키 | 'g:'+그룹ID]: true | FOLD_QUIET(ws만) }, extra: { [ws키]: true }(닫힘·대화 펼침), more: { [ws키|칸]: n },
 //         filter: 글, states: Set(묶음), kind: '' | 종류, selecting }
 // → { rows: [{ id, type, h, ... }], counts: 판 전체 세는 값, kinds: [종류], filtering }
 export function buildRows(opts) {
@@ -135,7 +138,7 @@ export function buildRows(opts) {
   const sessionRow = (s, depth, indent, pinned = false, wsName = null) => rows.push({ id: `s:${s.sessionId}`, type: 'session', h: isAttn(s) ? ROW_H.attn : ROW_H.session, s, depth, indent, pinned, attn: isAttn(s), ...(wsName ? { wsName } : {}), lv: depth + Math.min(indent || 0, MAX_INDENT) });
   // 접힌 묶음 아래에 남기는 세션: 응답 필요·오류와 실행 중(P265)만 골라 이름 차례로(P315). wsNames: 세션 → 워크스페이스 이름(접힌 그룹에 워크스페이스가 여럿일 때)
   const pinnedRows = (list, depth, key, wsNames = null) => {
-    const hot = list.filter(isPinnable).sort(cmp);
+    const hot = list.filter((s) => isPinnable(s) && collapsed[s.workspaceKey || ''] !== FOLD_QUIET).sort(cmp); // 워크스페이스까지만 열기로 접은 곳은 줄 없이 머리줄 배지만(그 위 폴더를 접어도)
     hot.slice(0, ATTN_CAP).forEach((s) => sessionRow(s, depth, 0, true, wsNames && wsNames.get(s.workspaceKey || '')));
     const hidden = hot.slice(ATTN_CAP);
     if (hidden.length) push({ id: `pm:${key}`, type: 'more', depth, key: `pin:${key}`, n: hidden.length, pinMore: true, running: hidden.some((s) => !isAttn(s)) });
