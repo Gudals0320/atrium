@@ -11,7 +11,7 @@ import { shareEmpty, shareJoin, shareLeave, shareActive, shareWant, shareSize, s
 
 // 터미널이 사람 없이 스스로 보내는 답(초점 알림, 장치 속성, 커서 자리, OSC·DCS)뿐인가. 새 첫 화면(full)마다 초점 알림을 다시 켜므로, 이것까지 사람의 입력으로 치면
 //   같은 터미널을 함께 보는 두 화면(PC 칸과 휴대폰)이 크기를 끝없이 서로 빼앗는다. 마우스 보고는 사람의 손이라 뺀다(sleep.mjs terminalReportsOnly와 다른 점)
-const AUTO_REPLY = /^(?:\x1b\[[IO]|\x1b\[[?>=]?[\d;]*c|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b[\]P][\s\S]*?(?:\x07|\x1b\\))+$/;
+const AUTO_REPLY = /^(?:\x1b\[[IO]|\x1b\[[?>=]?[\d;]*c|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b[\]P](?:(?!\x1b\\)[^\x07])*(?:\x07|\x1b\\))+$/;
 const INPUT_NOTE_MS = 1000; // 같은 클라이언트의 "방금 입력" 알림은 이 간격에 한 번
 
 export class TerminalRelay {

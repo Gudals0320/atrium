@@ -527,7 +527,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
           { const early = st.early.take(); if (early) { perfLog('early_input', { sessionId, chars: early.length }); send(early); } } // P358
           if (again) { perfLog('term_reattached', { sessionId, pid: r.controllerPid }); return; }
           // H4: 들어가며 친 글이 있으면 넣고 터미널에 초점을 준다
-          const p = pendingFor(sessionId); if (p) { const buf = takePendingInput(sessionId); if (buf) { perfLog('pending_input', { sessionId, chars: buf.length }); send(buf); } if (!p.hand || lateFocusOk(sessionId, p.hand)) term.focus(); }
+          const p = pendingFor(sessionId); if (p) { const buf = takePendingInput(sessionId); if (buf) { perfLog('pending_input', { sessionId, chars: buf.length }); send(buf); } const a = document.activeElement; if ((buf && (!a || a === document.body)) || !p.hand || lateFocusOk(sessionId, p.hand)) term.focus(); } // 모은 글이 있고 초점이 아무 데도 없으면 이어서 칠 글도 이 터미널의 것이다
         })
         .catch((e) => { st.ready = false; if (st.alive) setStatus({ kind: 'error', reason: e.message }); });
     };

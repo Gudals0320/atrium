@@ -41,6 +41,8 @@ export const useTalkFace = () => useSyncExternalStore(sub, () => face);
 // 이 칸을 터미널로 보이나 → null(읽기) | 'ask' | 'keep' | 'all'(위 스위치)
 const paneTerm = (id) => { const v = terms.get(id); return v === 'read' ? null : v || (face === 'term' ? 'all' : null); };
 export const usePaneTerm = (id) => useSyncExternalStore(sub, () => paneTerm(id));
+// 읽기로 되돌린다("터미널에서 답하기" 뒤와 되돌리기 단추). 위 스위치가 터미널이어도 이 칸은 읽기다
+export const readPane = (id) => setTalkTerm(id, face === 'term' ? 'read' : null);
 export const flipPane = (id) => setTalkTerm(id, paneTerm(id) ? (face === 'term' ? 'read' : null) : face === 'term' ? null : 'keep');
 export function setPicking(v) { if (talk.picking === !!v) return; talk.picking = !!v; tell(); }
 const sub = (f) => { subs.add(f); return () => subs.delete(f); };

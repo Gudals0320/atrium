@@ -179,7 +179,8 @@ async function tailOf(b, s, lines) {
 
 export function phoneHandlers(b) {
   const feed = b.phoneFeed;
-  const view = () => ({ cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], held: b.decisions ? b.decisions.heldCounts() : {}, heldCards: b.decisions ? b.decisions.heldCards() : {}, ...placesOf(b.workspaceList(), readGroups(b).groups) });
+  // 새로 붙는 휴대폰이 받은 것과 마지막에 보낸 것이 다를 수 있으니, 다음 변화는 같아 보여도 한 번 보낸다
+  const view = () => { feed.places = null; return { cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], held: b.decisions ? b.decisions.heldCounts() : {}, heldCards: b.decisions ? b.decisions.heldCards() : {}, ...placesOf(b.workspaceList(), readGroups(b).groups) }; };
   return {
     // 휴대폰 연결: 판 이벤트 대신 휴대폰 이벤트만 받는다. since·boot를 주면 그 뒤의 차이만
     'phone.subscribe': (p, c) => {

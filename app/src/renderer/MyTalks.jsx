@@ -9,7 +9,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from './api.js';
 import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, answerDecision, checkDecision, ignoreDecision } from './store.js';
 import { BgBadge } from './SessionMarks.jsx';
-import { talk, useTalkVer, usePaneTerm, flipPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
+import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
 import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
@@ -188,7 +188,7 @@ function Talks() {
     <div className={`mt-tk${lay.all ? ' all' : ''}${W / per < SLIM_PX ? ' slim' : ''}`} ref={box} data-role="talks" data-n={n} data-per={per} data-at={sl.at} data-moving={sl.moving ? '1' : undefined}>
       <div className={`mt-tk-strip${mark ? ' held' : ''}`} ref={strip} data-role="talks-strip" data-rows={rows} style={{ '--cols': cols, '--per': per }} onPointerDown={sl.grab}>
         {list.map((s, i) => { const st = states[i], soon = askPending(s, st); return (
-          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} soon={soon} on={focus === s.sessionId} top1={top1 === i} draft={hasDraft(s.sessionId)}
+          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} soon={soon} on={focus === s.sessionId} edge={i % cols === 0} top1={top1 === i} draft={hasDraft(s.sessionId)}
             cut={i % cols > 0 && gid(i) !== gid(i - 1)} held={!lay.all && inSlot(i, sl.at, per)} acts={acts} tiles={tiles.current} />
         ); })}
         {mark ? <i className="mt-tk-mark" data-role="talks-mark" style={{ '--x': mark.x, '--y': mark.y }} aria-hidden="true" /> : null}
@@ -213,7 +213,7 @@ function useSlider(live, strip, { n, per, cols, W, idKey, focusAt }) {
   const view = useRef(null), key = `${n}/${per}/${cols}/${idKey}`;
   const [held, setSt] = useState(() => { const a = spot(clamp(talk.at, 0, Math.max(0, n - 1)), cols), at = slotAt(a.x, a.y, per, n, cols); return { key, at, to: at, lo: at, hi: at, moving: false }; });
   // 칸 수나 차례가 바뀐 그 순간부터 초점 칸이 보이는 자리로 셈한다. 한 번이라도 옛 자리로 그리면 쓰던 칸이 안 보이는 칸(inert)이 되어 글 자리를 잃는다
-  const home = () => { const a = spot(clamp(m.rested, 0, n - 1), cols); return slideTo(clamp(focusAt, 0, n - 1), slotAt(a.x, a.y, per, n, cols), per, n, cols); };
+  const home = () => { const a = spot(clamp(m.rested, 0, n - 1), cols), at = slotAt(a.x, a.y, per, n, cols); return focusAt < 0 ? at : slideTo(clamp(focusAt, 0, n - 1), at, per, n, cols); }; // 초점이던 대화가 빠졌으면 보던 자리에 머문다
   const [mark, setMark] = useState(null);
   const m = useRef({ rested: held.at, tgt: held.at, gliding: false, af: 0, idle: 0, held: null }).current;
   const st = held.key === key || !n ? held : { key, at: home(), to: home(), lo: home(), hi: home(), moving: false };
@@ -281,14 +281,14 @@ function useSlider(live, strip, { n, per, cols, W, idKey, focusAt }) {
 
 // ---------- 위 단추 ----------
 const Workers = ({ w }) => { const t = useT(); return !w ? null : <span className="mt-tk-wk" data-role="talk-workers" title={t('talks.wkTitle', w)}>{t('talks.wk')}{['need', 'work', 'done'].map((k) => (w[k] ? <i key={k} className={k}>{w[k]}</i> : null))}</span>; };
-const Tile = memo(function Tile({ i, s, st, group, line, word, time, soon, on, top1, draft, cut, held, acts, tiles }) {
+const Tile = memo(function Tile({ i, s, st, group, line, word, time, soon, on, edge, top1, draft, cut, held, acts, tiles }) {
   const t = useT();
   const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, soon, t);
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
   const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : `${word} ${time}`}${soon ? ` · ${t('talks.soon')}` : line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
   return (
-    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${soon ? ' soon' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} data-soon={soon ? '1' : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
+    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${soon ? ' soon' : ''}${edge ? ' edge' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} data-soon={soon ? '1' : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
       <button type="button" data-action="talk-go" aria-pressed={on} aria-label={`${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} /><span className="t"><b className="nm">{s.name}</b><span className="w">{short}</span></span></button>
       {menu ? <TalkMenu s={s} acts={acts} onClose={() => setMenu(false)} /> : null}
     </div>
@@ -343,7 +343,7 @@ function Talk({ s, st, card, more, shown, acts }) {
   const [tick, setTick] = useState(0), [down, setDown] = useState(0);
   const showTerm = termShown(s, term);
   // "터미널에서 답하기"로 연 터미널은 질문이 사라지고 조금 지나면 읽기로 돌아간다(이어지는 다음 질문이면 그대로)
-  useEffect(() => { if (term !== 'ask' || asking) return undefined; const h = setTimeout(() => setTalkTerm(id, null), BACK_MS); return () => clearTimeout(h); }, [term, asking, id]);
+  useEffect(() => { if (term !== 'ask' || asking) return undefined; const h = setTimeout(() => readPane(id), BACK_MS); return () => clearTimeout(h); }, [term, asking, id]);
   const answer = () => { setTalkTerm(id, 'ask'); setTick((x) => x + 1); acts.touch(id); };
   const ask = <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} acts={ASK} onSent={() => setDown((x) => x + 1)} />;
   return (
@@ -352,7 +352,7 @@ function Talk({ s, st, card, more, shown, acts }) {
         {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
-      {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => setTalkTerm(id, null)}>{t('talks.backRead')}</button> : null}
+      {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
       {showTerm || !reads(s) ? ask : null}
       <PaneQueue s={s} />
       <TalkInput s={s} st={st} onSent={() => setDown((x) => x + 1)} onType={() => acts.touch(id)} />
