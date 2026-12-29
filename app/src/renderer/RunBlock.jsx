@@ -2,7 +2,7 @@
 // - PC: 여섯 줄 안이면 모두 보이고, 넘치면 줄이 많은 종류부터 머리줄(수)로 접힌다. 머리줄을 누르면 그 자리에서 펴고 접는다. 답을 기다리거나 오류로 멈춘 줄은 접어도 남는다
 // - 휴대폰과 낮거나 좁은 칸(bar): 수만 적은 한 줄이고 누르면 목록이 열린다. 도는 것이 없으면 아무것도 그리지 않는다. 편 것은 기억하지 않는다
 // - 서브에이전트와 셸은 읽기 화면이 있는 모든 곳, 모더레이터와 워커(crew, onOpen, sel: 옆에 열려 있는 하위)는 "내 대화"에서만 준다
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ic } from './read-icons.jsx';
 import { useT } from './lib/i18n.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
@@ -51,7 +51,7 @@ export function RunBlock({ s, v, phone = false, crew = NONE, sel = null, onOpen 
   return (
     <div ref={box} className={`rv-runs nodrag${bar ? ' bar' : ''}`} data-role="read-runs" data-open={bar ? (line ? '1' : '0') : undefined} data-kinds={names} onMouseDown={stop}>
       {sum ? <button type="button" className="hd sum" data-action="read-runs" aria-expanded={line} aria-label={[...sum.parts.map((p) => `${p.text} ${p.n}`), sum.wait ? t('read.crew.wait', { n: sum.wait }) : '', sum.error ? t('read.crew.error', { n: sum.error }) : ''].filter(Boolean).join(', ')} onClick={(e) => { stop(e); setLine((o) => !o); }}>
-        <span className="n">{sum.parts.map((p, i) => <span key={p.k} data-k={p.k}>{i ? ' · ' : ''}{p.text} <b>{p.n}</b></span>)}</span>
+        <span className="n">{sum.parts.map((p, i) => <Fragment key={p.k}>{i ? ' · ' : ''}<span data-k={p.k}>{p.text} <b>{p.n}</b></span></Fragment>)}</span>
         {sum.wait ? <span className="at wait" data-role="read-runs-wait"><i />{sum.wait}</span> : null}{sum.error ? <span className="at error" data-role="read-runs-error"><i />{sum.error}</span> : null}
         <span className="up"><Ic k="chev" /></span>
       </button> : null}

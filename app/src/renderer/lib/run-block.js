@@ -3,7 +3,7 @@ import { subStrip } from './read-view.js';
 import { bgKindName } from './bg-work.js';
 
 export const RUN_LINES = 6; // PC에서 접지 않고 쓰는 줄 수
-export const LOW_EM = 20, LOW_CREW_EM = 26, NARROW_EM = 21; // 읽기 화면이 이보다 낮거나 좁으면(글자 크기의 배수) 휴대폰처럼 한 줄로. 하위 줄까지 서는 "내 대화"는 더 일찍(PC 창의 가장 낮은 높이가 여기 든다)
+export const LOW_EM = 20, LOW_CREW_EM = 28, NARROW_EM = 21; // 읽기 화면이 이보다 낮거나 좁으면(글자 크기의 배수) 휴대폰처럼 한 줄로. 하위 줄까지 서는 "내 대화"는 더 일찍(PC 창의 가장 낮은 높이가 여기 든다)
 
 const NOT_ROWS = new Set(['agent', 'timer', 'cron']); // 하위 에이전트는 서브에이전트 줄에 있고, 타이머와 cron(AGY)은 도는 일이 아니라 예약이다
 // 요약(휴대폰 줄)의 뒤 일 → 셸·감시의 줄 [{ key, name, tag, at }]. 하위 에이전트는 서브에이전트 줄에 있다. ended: 대화 기록에 이미 끝났다고 적힌 것(session.read의 bgEnded)
