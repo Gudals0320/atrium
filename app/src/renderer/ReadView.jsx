@@ -434,7 +434,7 @@ function useReadItems(s) {
   return { read, items };
 }
 export function ReadView(props) { return <Read key={props.s.sessionId} {...props} />; }
-// room: 대화 끝 아래의 빈 자리. 바로 아래에 입력 칸이 없는 카드에만 준다
+// room: 대화 끝 아래의 빈 자리(PC). 캔버스 카드와 "내 대화"의 칸에 준다. 캔버스의 SDK 카드와 휴대폰에는 없다
 // float: 아래 칸 바로 위 오른쪽에 뜨는 단추(휴대폰의 할 일). 대화 끝에는 그만큼 자리를 둔다
 // ask: 상태 칸 바로 위의 물음("내 대화"의 질문 상자). place·down은 ReadLog. slim: 상태 칸을 휴대폰처럼 한 줄로(좁은 칸)
 function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false, ask = null, answered = false, place = null, down = 0, slim = false, size = FONT }) {

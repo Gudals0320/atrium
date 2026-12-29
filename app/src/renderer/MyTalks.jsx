@@ -349,7 +349,7 @@ function Talk({ s, st, card, more, shown, acts }) {
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
-        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
+        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
       {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
