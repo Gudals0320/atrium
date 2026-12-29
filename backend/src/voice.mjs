@@ -129,6 +129,7 @@ export class VoiceRelay {
   }
   // 멈춤: 엔진에 소리 끝을 알리고 done(남은 확정 글)을 기다린다
   finish(s, reason) {
+    if (!s.ended && s.finishing && reason === 'send') s.reason = 'send'; // 이미 멈추던 녹음을 보내기로 했다: 밀리면 못 받은 것으로 끝내고 늦은 다듬기는 버린다
     if (s.ended || s.finishing) return;
     s.finishing = true; s.reason = reason; s.finishAt = Date.now();
     this.engine.close(s.n);

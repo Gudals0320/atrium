@@ -381,6 +381,7 @@ function TalkInput({ s, st, onSent, onType }) {
   useEffect(() => { saveDraft(id, text); }, [id, text]);
   useLayoutEffect(() => { const el = taRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; }, [text]);
   async function send(steer) {
+    if (off && voice.active) { voice.stop(); toast(inputHint(s, st, canSteer, t)); return; } // 녹음하는 사이 세션이 끝났다: 닫고 까닭을 말한다(글은 초안에 남는다)
     if (off || !enterSend(gate.current)) return;
     let ok = false, mark = -1, cur = text;
     try {

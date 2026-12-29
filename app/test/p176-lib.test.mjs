@@ -82,9 +82,10 @@ test('enterFree: 초점이 어디면 녹음 중인 칸을 보내는가', () => {
   const body = el('body'), row = el('row', body), field = el('textarea', row), mic = el('button', row), svg = el('svg', mic), steer = el('button', row), tool = el('button', body);
   const at = (x, more = {}) => enterFree(x, { mic, field, ...more });
   assert.equal(at(body), true); assert.equal(at(null), true); assert.equal(at({}), true);
-  assert.equal(at(mic), true); assert.equal(at(svg), true); assert.equal(at(mic, { tabbed: true }), true);
+  assert.equal(at(mic), true); assert.equal(at(svg), true); assert.equal(at(mic, { byKey: true }), true);
   assert.equal(at(field), false, '그 입력칸은 제 키 처리가 있다'); assert.equal(at(el('textarea', body)), false); assert.equal(at(el('input', body)), false);
   assert.equal(at(el('x', el('.xterm', body))), false); assert.equal(at(el('button', el('[role="dialog"]', body))), false); assert.equal(at(el('button', el('[role="menu"]', body))), false);
-  assert.equal(at(tool), true, '마우스로 누른 도구 줄'); assert.equal(at(tool, { tabbed: true }), false, '키보드로 고른 단추');
+  assert.equal(at(tool), true, '마우스로 누른 도구 줄'); assert.equal(at(tool, { byKey: true }), false, '키보드로 고른 단추');
+  assert.equal(at(el('button', el('.mt-kill', body))), false, '노드 안 닫기 확인'); const list = el('[tabindex="0"]', body); assert.equal(at(list, { byKey: true }), false, '방향키로 고른 목록 줄'); assert.equal(at(list), true);
   assert.equal(at(steer), false, '같은 줄의 지금 보내기'); assert.equal(at(body, { modal: true }), false);
 });

@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.js';
-import { toast, dismissToast, getState } from './store.js';
+import { toast, dismissToast, getState, pendingFor } from './store.js';
 import { useT, t as tNow } from './lib/i18n.js';
 import { Icon } from './lib/icons.jsx';
 import { voiceStart, voiceApply, voiceEdit, liveRange, shiftPos, toPcm16, voiceErrorKey, pillWanted, voiceElapsed, stopOnHide, enterFree } from './lib/voice-text.js';
@@ -38,14 +38,17 @@ let ending = null; // 마지막 확정 글을 받는 중인 녹음의 끝(Promis
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 
 // 녹음 중인 입력칸 { send(steer), mic, field }. 창의 키 듣기는 여기 하나이고, 화면(MyTalks.jsx 등)의 키 듣기보다 먼저 걸려 먼저 본다
-let rec = null;
-let tabbed = false; // 지금 초점을 Tab으로 옮겼는가(그렇게 고른 단추의 Enter는 그 단추 것)
+// 여럿이면 마지막에 켠 것(새 녹음이 시작하다 말면 앞 녹음이 다시 받는다)
+const recs = [];
+let byKey = false; // 지금 초점을 키보드(Tab, 방향키)로 옮겼는가(그렇게 고른 단추·목록 줄의 Enter는 그것 것)
 if (typeof window !== 'undefined') {
-  window.addEventListener('pointerdown', () => { tabbed = false; }, true);
+  window.addEventListener('pointerdown', () => { byKey = false; }, true);
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Tab') tabbed = true;
+    if (e.key === 'Tab' || /^(Arrow|Page|Home$|End$)/.test(e.key)) byKey = true;
+    const rec = recs[recs.length - 1], st = getState();
     const k = rec && !e.defaultPrevented ? sendKey(e) : null;
-    if (!k || !enterFree(e.target, { mic: rec.mic.current, field: rec.field.current, tabbed, modal: !!getState().dialog || !!document.querySelector('.mt-modal-bg') })) return;
+    if (!k || !enterFree(e.target, { mic: rec.mic.current, field: rec.field.current, byKey, modal: !!st.dialog || !!document.querySelector('.mt-modal-bg') || !!(st.pendingInput && pendingFor(st.pendingInput.id)) })) return; // pendingInput: 붙는 중인 터미널에 넣을 키
+   
     e.preventDefault(); e.stopImmediatePropagation();
     if (k === 'send') rec.send(e.ctrlKey || e.metaKey);
   }, true);
@@ -189,7 +192,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
     const gen = ++v.gen;
     const el = taRef.current, had = !!el && document.activeElement === el;
     if (el && !had && sendRef.current && !isCoarse() && document.activeElement !== micRef.current) { el.focus({ preventScroll: true }); try { el.setSelectionRange(el.value.length, el.value.length); } catch {} }
-    const base = textRef.current; // 초점을 준 뒤에 읽는다(명령줄은 초점을 받으면 시선 태그를 넣을 수 있다)
+    const base = textRef.current; // 초점을 받으며 붙은 명령줄 시선 태그는 다음 그리기에 온다: 아래 voiceEdit이 자리를 맞춘다
     const caret = had ? el.selectionEnd : base.length; // 초점이 없었으면 글 끝
     setErrKey(null); setState('connecting'); setSince(Date.now());
     v.pre = [];
@@ -223,7 +226,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
   const stop = useCallback((waitMs = VOICE_FINISH_MS, why = 'user') => {
     const v = r.current;
     const st = stateRef.current;
-    if (why === 'send') v.sending = true;
+    if (why === 'send') { if (st === 'stopping' && !v.sending) api.call('voice.stop', { id: v.id, reason: why }).catch(() => {}); v.sending = true; } // 이미 멈추던 녹음이면 보내기로 바꿨다고 알린다
     if (st === 'connecting') { v.gen++; v.sending = false; finalize('cancel'); return Promise.resolve(why === 'send' ? { ok: true, reason: 'idle' } : { ok: false, reason: 'cancel', cancelled: true }); } // 보내기면 이미 친 글을 보낸다
     if (st !== 'listening' && st !== 'stopping') return Promise.resolve({ ok: true, reason: 'idle' });
     const done = new Promise((res) => v.waiters.push(res));
@@ -334,8 +337,8 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
   useLayoutEffect(() => {
     if (!active || !sendRef.current) return undefined;
     const me = { send: (steer) => sendRef.current && sendRef.current(steer), mic: micRef, field: taRef };
-    rec = me;
-    return () => { if (rec === me) rec = null; };
+    recs.push(me);
+    return () => { const i = recs.indexOf(me); if (i >= 0) recs.splice(i, 1); };
   }, [active, taRef]);
   return { state, errKey, live, interim, active, since, loading, micRef, toggle, stop, finish, cancelWait, current: () => textRef.current };
 }

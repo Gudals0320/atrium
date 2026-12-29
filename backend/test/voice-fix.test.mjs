@@ -322,6 +322,18 @@ test('중계: 보내려고 마지막 글을 기다리던 녹음이 새 녹음에
   v.dropClient(c);
 });
 
+test('중계: 마이크 단추로 멈춘 뒤 보내기로 했으면 그 녹음도 보내기로 친다', async () => {
+  const e = new FakeEngine();
+  const v = new VoiceRelay({ engine: e, idleMs: 0 });
+  const c = client();
+  const a = await v.start({}, c);
+  v.stop({ reason: 'user' }, c);
+  v.stop({ id: a.id, reason: 'send' }, c);
+  await v.start({}, c);
+  assert.deepEqual(c.events.filter((x) => x.e === 'voice.end').map((x) => x.d), [{ id: a.id, reason: 'error', error: 'replaced' }]);
+  v.dropClient(c);
+});
+
 test('중계: 마이크 단추로 멈추면 곧바로 끝내고(기다리지 않음), 끝난 뒤 온 다듬기도 그 녹음 id로 보낸다. 끊긴 클라이언트에는 안 보낸다', async () => {
   const e = new FakeEngine();
   const logs = [];
