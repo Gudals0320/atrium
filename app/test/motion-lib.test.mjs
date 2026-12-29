@@ -18,7 +18,11 @@ test('켬(값이 없을 때도)은 운영체제가 줄여도 움직이고, 따�
 
 test('내 대화의 화면은 운영체제의 움직임 줄이기만 보고 멈추지 않는다', () => {
   for (const f of ['MyTalks.jsx', 'MobileTalks.jsx']) assert.ok(!/prefers-reduced-motion/.test(read(f)), f);
-  for (const f of ['my-talks.css', 'mobile-talks.css']) for (const m of read(f).matchAll(/@media \(prefers-reduced-motion: reduce\) \{\s*(\S+)/g)) assert.equal(m[1], 'html[data-work-light="system"]', f);
+  for (const f of ['my-talks.css', 'mobile-talks.css', 'talk-common.css']) for (const m of read(f).matchAll(/@media \(prefers-reduced-motion: reduce\) \{\s*(\S+)/g)) assert.equal(m[1], 'html[data-work-light="system"]', f);
+});
+
+test('휴대폰은 읽기 전과 못 읽을 때 기기의 움직임 줄이기를 따르고, 열 때 판 설정을 한 번 읽는다', () => {
+  const s = read('mobile-store.js'); assert.match(s, /applyWorkLight\(\{ workLight: 'system' \}\)/); assert.match(s, /api\.call\('settings\.get'\)/); assert.match(s, /putSync\(r\); readLight\(\);/);
 });
 
 test('놓은 뒤: 반 칸에서 한 칸까지 300~380ms, 멀면 더 길게. 이름은 선 뒤 머물다 옅어진다', () => {
