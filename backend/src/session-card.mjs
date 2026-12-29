@@ -33,6 +33,7 @@ export function cardData(branch, s) {
   return {
     me: { name: me.me.name, kind: me.me.kind, model: [me.me.model, me.me.effort].filter(Boolean).join(' '), ws: me.me.workspace, wt: me.me.worktree, branch: me.me.branch },
     parent: me.parent ? { name: me.parent.name, state: me.parent.state, closed: !!me.parent.closed, role: me.parent.role || null } : null,
+    moderator: branch.lander && branch.lander.bundles && !branch.lander.bundles.goneNow(s.sessionId, s.workspaceKey ? branch.lander.wsRoot(s.workspaceKey) : null) ? branch.lander.bundles.branchOf(s.sessionId) : null, // 모더레이터면 묶음 브랜치(이미 치워졌으면 없음)
     lead,
     leadInfo,
     peers: (me.peers || []).map((x) => ({ name: x.name, state: x.state })),
@@ -54,6 +55,7 @@ export function renderCard(d, lang, source = 'clear', max = CARD_MAX) {
     const asRole = !!(d.parent && d.parent.role && !isDefaultRole(d.parent.role)); // 상위가 워커가 아닌 역할로 잡았다
     if (d.parent) L.push(d.parent.closed ? T('parentClosed', d.parent) : T(asRole ? 'parentAs' : 'parent', d.parent));
     else L.push(T('noParent') + (d.lead ? T('lead') : ''));
+    if (d.moderator) L.push(T('moderator', { branch: d.moderator }));
     if (!d.parent && d.lead) L.push(T('leadRead', d.leadInfo || { others: [], docs: true })); // lead-canon A+: /clear 뒤 정본이 기억이다
     // 역할: 상위가 기본 워커가 아닌 역할로 너를 잡았으면(예: moderator) 그 역할도 앞에 둔다(사람이 head·moderator로 꾸린 판)
     const roles = [...(asRole ? [{ dir: 'in', role: d.parent.role, name: d.parent.name }] : []), ...d.roles];

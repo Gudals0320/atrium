@@ -1184,6 +1184,7 @@ export default {
     clear: 'Clear',
     noMatch: 'Nothing matches the filter',
     foldAll: 'Collapse all',
+    foldWs: 'Show workspaces only (sessions hidden)',
     unfoldAll: 'Expand all',
     resize: 'Drag to resize. Double-click for the default width',
   },
@@ -2166,6 +2167,7 @@ export default {
   roles: {
     worker: 'worker',
     head: 'head',
+    moderator: 'moderator',
   },
   // P142: 명령 바의 받는 세션 칩
   cmdTo: {

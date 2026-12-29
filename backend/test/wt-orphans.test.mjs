@@ -186,7 +186,8 @@ test('주인 없는 워크트리의 무시 파일: 저절로 지울 때 먼저 �
   try {
     await wt.sync('start'); clock += 2000; await wt.sync('tick');
     const q = () => (cardsOf(t.st)[0] || { question: '' }).question;
-    await until(() => !fs.existsSync(small) && q().includes('worktree-big') && q().includes('worktree-dirty2'), 30000, '지움과 카드');
+    // 알림은 폴더를 지운 뒤에 넣는다: 폴더와 카드만 기다리면 알림보다 먼저 볼 수 있다
+    await until(() => !fs.existsSync(small) && q().includes('worktree-big') && q().includes('worktree-dirty2') && t.sent.some((m) => m.sid === lead.sessionId), 30000, '지움과 카드와 알림');
     assert.equal(fs.readFileSync(path.join(r.dir, '.atrium/records/wt-small/experiments/r.md'), 'utf8'), 'ok');
     assert.ok(t.sent.some((m) => m.sid === lead.sessionId && m.text.includes('/.atrium/records/wt-small')), JSON.stringify(t.sent));
     assert.match(q(), /worktree-big: 고친 파일 없음 · 커밋은 모두 합쳐짐 · 옮기지 못한 무시 파일 적어도 1개\(0\.0MB, 지우면 사라짐\)/);

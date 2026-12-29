@@ -138,6 +138,9 @@ export class WorkUnits {
   create(caller, t, spec, origin, { lane = null, meta = null, quietDocs = false, brief = null } = {}) {
     const st = this.store();
     if (!(meta && meta.landReview) && this.b.lander && this.b.lander.reviewPending && this.b.lander.reviewPending(caller.sessionId, t.sessionId)) meta = { ...(meta || {}), landReview: true }; // 검토를 기다리는 브랜치에 이어 맡기는 일도 --review다
+    const lt = this.b.lander && this.b.lander.bundles ? this.b.lander.bundles.targetFor(caller, t) : null; // 모더레이터의 묶음 브랜치(맡길 때 정해 남긴다, bundle.mjs)
+    if (lt && lt.mod === caller.sessionId && this.branch && this.branch.info && (this.branch.info.get(t.sessionId) || {}).worktree) this.b.lander.refuseGone(caller, this.langOf(caller));
+    if (lt) meta = { ...(meta || {}), landTarget: lt.branch, ...(lt.mod ? { landMod: lt.mod } : {}) };
     const hold = !!st.openTryOf(t.sessionId) || st.queuedUnitsOf(t.sessionId).length > 0;
     const unit = { id: newId('u'), from: caller.sessionId, to: t.sessionId, origin, spec: String(spec), status: 'open', createdAt: Date.now(), ...(meta ? { meta } : {}) };
     // P500: 이음은 일 단위와 같은 트랜잭션에 쓴다(이음이 실패하면 일도 없고 던진다: 이었다고 믿는 일이 이음 없이 남지 않게). 기록 줄은 그 뒤(touch는 실패해도 삼킨다)
@@ -402,8 +405,9 @@ export class WorkUnits {
         else selfLand = sl;
       }
     }
+    const bundle = unit && this.b.lander && this.b.lander.bundleLines ? await this.b.lander.bundleLines(caller, unit, result) : []; // 모더레이터: 닫힌 워커가 남긴 커밋, failed면 아직 열린 워커(막지 않는다)
     if (typeof o.beforeDone === 'function') o.beforeDone(); // 판의 대신 닫기: 위 착지 판정을 기다리는 동안 글이 왔으면 던진다
-    return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId, late });
+    return this.done(caller, o, { records, remoteNote, selfLand, note, expectTry: tryId, late, bundle });
   }
   // P334: 기록을 받는 폴더(그 세션의 작업 폴더, 제 워크트리, 워크스페이스 뿌리, 주 체크아웃)와 주 체크아웃. temp: 기록·레인 근거로 함께 받는 임시 폴더(지시서와 원격 세션은 쓰지 않는다)
   //   제 워크트리(rt.home)를 따로 넣는 까닭: 자다 깬 claude -w 하위는 s.cwd·rt.cwd가 모두 주 체크아웃일 수 있다(home-wt.mjs)
@@ -439,7 +443,7 @@ export class WorkUnits {
     if (!u || !u.records) throw apiError('not_found', tw(boardLangOfBackend(this.b), 'noRecords')); // P513: 창이 부른다(판 언어)
     return { unitId: u.id, session: this.nameOf(u.to), spec: clip(unitTitle(u).replace(/\s+/g, ' '), 120), dir: u.records.dir, files: u.records.files, at: u.records.at, doc: readRecord(u.records, p.file || null, { lang: boardLangOfBackend(this.b) }) }; // P423: 창(판 언어)
   }
-  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null, expectTry = null, late = null } = {}) {
+  done(caller, o = {}, { records = null, remoteNote = null, selfLand = null, note = null, expectTry = null, late = null, bundle = [] } = {}) {
     const b = this.b; const st = this.store();
     let { result, text, tr } = this.doneCheck(caller, o);
     // fix-delivery B06: 처음 검사(doneVerb)에서 본 시도가 착지 판정을 기다리는 동안 바뀌었다. 워커가 답한 적 없는 다음 일을 닫지 않는다:
@@ -468,7 +472,7 @@ export class WorkUnits {
     const lateLines = !parent ? [] : isLate ? [tw(this.langOf(parent), 'lateDone', { next: late.tr.unitId })] : isMaybe ? [tw(this.langOf(parent), 'lateMaybe', { prev: late.prevUnit.id, from: this.nameOf(late.prevUnit.from) })] : [];
     if (isLate || isMaybe) st.addEvent(caller.sessionId, 'unit_done_late', { kind: late.kind, unitId: unit.id, tryId: tr.id, other: late.kind === 'late' ? late.tr.unitId : late.prevUnit.id });
     const closeMin = b.doneClose ? b.doneClose.willClose(caller, unit, result, selfLand) : null; // done-autoclose: 판이 곧 닫을 하위면 분
-    const landLines = [...lateLines, ...(selfLand ? selfLand.lines || [] : []), ...(closeMin ? [tw(this.langOf(parent), 'closeSoon', { child: this.nameOf(caller.sessionId), min: closeMin })] : [])]; // k16: 착지함·착지 대기 줄(받는 부모의 언어). delivery-fu 2: 늦은 보고 줄이 맨 앞
+    const landLines = [...lateLines, ...(selfLand ? selfLand.lines || [] : []), ...bundle, ...(closeMin ? [tw(this.langOf(parent), 'closeSoon', { child: this.nameOf(caller.sessionId), min: closeMin })] : [])]; // k16: 착지함·착지 대기 줄(받는 부모의 언어). delivery-fu 2: 늦은 보고 줄이 맨 앞
     const canonL = this.canonLines(canon, result, parent);
     const val = { result, text, ...(landLines.length ? { extra: landLines } : {}), ...(recLines.length ? { records: recLines } : {}), ...(canonL.length ? { canon: canonL } : {}) }; // k17(M3e)
     let claimedBy, noticeDeliveryId = null;

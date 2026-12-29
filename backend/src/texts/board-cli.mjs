@@ -25,6 +25,10 @@ export const TEXTS = {
     noScheduleVerb: 'This board has no atrium schedule',
     unknownOp: ({ op }) => `Unknown command: ${op}`,
     headWorktree: "Don't use --head with --worktree. A worktree is how a worker makes a branch for you to merge. Launch a head in another folder or repo with --cwd.",
+    moderatorFlags: 'A moderator needs its own worktree: atrium child <name> --moderator --worktree <name> --prompt "<task>" (--head, --peer, --machine and --role do not go with --moderator).',
+    moderatorTop: 'Only a session without a parent can start a moderator: there is no moderator under a moderator or a worker. Start a worker (atrium child <name> --worktree <name>).',
+    moderatorOrch: ({ kind }) => `A moderator hands work to workers, and ${kind} cannot start sub-sessions here. Start the moderator with another kind (for example claude).`,
+    moderatorTurn: ({ name }) => `@${name} is already on the board as a worker, and a running session is not turned into a moderator. Use a new name.`,
     headPeer: "Don't use --head with --peer. A peer stays linked to you and exchanges results; a head is detached by the board after the first prompt.",
     // P453: atrium child --machine의 오류(판 언어, 고칠 곳을 알린다). 상태 낱말은 machineState.*
     machineOff: 'Remote machines are off, so --machine is not available. Ask a person to turn on Settings › Developer › Remote machines and register the machine in Settings › Remote machines.',
@@ -161,6 +165,10 @@ export const TEXTS = {
     noScheduleVerb: '이 보드에는 atrium schedule이 없다',
     unknownOp: ({ op }) => `알 수 없는 명령입니다: ${op}`,
     headWorktree: '--head와 --worktree는 함께 쓰지 않는다. 워크트리는 네가 합칠 브랜치를 만드는 워커의 방식이다. 헤드는 --cwd로 다른 폴더·저장소에 띄운다.',
+    moderatorFlags: '모더레이터는 제 워크트리가 있어야 한다: atrium child <이름> --moderator --worktree <이름> --prompt "<할 일>"(--head·--peer·--machine·--role은 --moderator와 함께 쓰지 않는다).',
+    moderatorTop: '모더레이터는 부모가 없는 세션만 띄운다: 모더레이터나 워커 아래에는 모더레이터를 두지 않는다. 워커를 띄운다(atrium child <이름> --worktree <이름>).',
+    moderatorOrch: ({ kind }) => `모더레이터는 워커에게 일을 나눠 맡기는데 ${kind}은 여기서 하위 세션을 띄우지 못한다. 다른 종류(claude 등)로 띄운다.`,
+    moderatorTurn: ({ name }) => `@${name}은 이미 판에 있는 워커이고, 떠 있는 세션은 모더레이터로 바꾸지 않는다. 새 이름을 쓴다.`,
     headPeer: '--head와 --peer는 함께 쓰지 않는다. 동료는 너와 이어져 결과를 주고받고, 헤드는 첫 요청 뒤 보드가 뗀다.',
     // P453: atrium child --machine의 오류(판 언어, 고칠 곳을 알린다). 상태 낱말은 machineState.*
     machineOff: '원격이 꺼져 있어 --machine을 쓸 수 없습니다. 사람에게 설정 › 개발자 › 원격을 켜고 설정 › 원격에 기계를 등록해 달라고 하세요.',

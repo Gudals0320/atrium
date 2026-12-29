@@ -25,7 +25,7 @@ import { canAskMerge } from './lib/quick-worktree.js';
 import { ago, askLine, STATE_LABEL } from './lib/labels.js';
 import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { archiveRows, SECTION_STEP, bindingText } from './lib/sidebar.js';
-import { buildRows, offsetsOf, windowOf, scrollFor, moveCursor, parentOf, dropTarget, adjustIndex, freshGroupName, clampWidth, SIDE_W, BUCKETS, bucketOf, kindOf, TREE, headBadges, groupKeys, foldAllMap } from './lib/sidebar-tree.js'; // P44. P103: TREE, headBadges. P278: groupKeys
+import { buildRows, offsetsOf, windowOf, scrollFor, moveCursor, parentOf, dropTarget, adjustIndex, freshGroupName, clampWidth, SIDE_W, BUCKETS, bucketOf, kindOf, TREE, headBadges, groupKeys, foldAllMap, FOLD_QUIET } from './lib/sidebar-tree.js'; // P44. P103: TREE, headBadges. P278: groupKeys
 import { shownKind } from './lib/kinds.js'; // P25: 띄운 방법(flavor, 런처 아이콘)을 종류처럼 보인다
 import { isFinished } from './lib/finished.js';
 import { branchLabel } from './lib/branch.js'; // P8(K4): 하위 세션은 부모 아래에 들여 보인다
@@ -180,7 +180,7 @@ const kindText = (k) => (KIND_LABEL[k] ? t(KIND_LABEL[k]) : k);
 
 // ---------- P44: 접기, 거르기, 고르기, 그룹, 폭 ----------
 function toggleFold(key, open) { side.collapsed = { ...side.collapsed, [key]: open === undefined ? !side.collapsed[key] : !open }; persist(); bump(); }
-// 모두 접기·모두 열기(P302): 지금 판의 폴더(그룹)와 워크스페이스 전부. 접힘 기억(창 프로필)도 함께 바뀐다
+// 모두 접기(true)·워크스페이스까지만 열기(FOLD_QUIET, 세션 줄 없음)·모두 열기(false)(P302): 지금 판의 폴더(그룹)와 워크스페이스 전부. 접힘 기억(창 프로필)도 함께 바뀐다
 function foldAll(fold) {
   const st = getState();
   side.collapsed = foldAllMap(side.collapsed, st.workspaces, st.groups, fold); persist(); bump();
@@ -556,8 +556,9 @@ function FilterBar({ counts, kinds, rows }) {
       )}
       {any ? <button className="mt-sb2-chip clear" data-action="clear-filters" onClick={clearFilters}>{t('sb2.clear')}</button> : null}
       <span className="mt-sb2-tools">
-        {/* P302: 모두 접기·모두 열기 두 단추(폴더와 워크스페이스 전부) */}
+        {/* P302: 모두 접기·워크스페이스까지만 열기·모두 열기 세 단추(폴더와 워크스페이스 전부) */}
         <button className="mt-sb2-tool" title={t('sb2.foldAll')} aria-label={t('sb2.foldAll')} data-action="fold-all" disabled={!heads.length} onClick={() => foldAll(true)}><Icon name="foldAll" /></button>
+        <button className="mt-sb2-tool" title={t('sb2.foldWs')} aria-label={t('sb2.foldWs')} data-action="fold-ws" disabled={!heads.length} onClick={() => foldAll(FOLD_QUIET)}><Icon name="foldWs" /></button>
         <button className="mt-sb2-tool" title={t('sb2.unfoldAll')} aria-label={t('sb2.unfoldAll')} data-action="unfold-all" disabled={!heads.length} onClick={() => foldAll(false)}><Icon name="unfoldAll" /></button>
         <button className="mt-sb2-tool" title={t('sbGroups.newTitle')} data-action="group-new" onClick={() => newGroup()}><Icon name="plus" /></button>
         <button className={`mt-sb2-tool text${selecting ? ' on' : ''}`} title={t('sbRemove.selectTitle')} data-action="select-mode" onClick={() => setSelecting(!selecting)}>{t('sbRemove.select')}</button>

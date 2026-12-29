@@ -223,6 +223,7 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-face-in { display: grid; gap: 4px; min-width: 0; }
 .mt-mp-face .c1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mt-mp-face .cname { min-width: 0; font-size: 0.9688rem; font-weight: 550; color: var(--ln-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-mp-role { flex: none; max-width: 9em; font-size: 0.75rem; color: var(--dim-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-mp-face.st-exited .cname { text-decoration: line-through; text-decoration-color: rgba(200, 200, 190, 0.5); color: #c9cdc9; }
 .mt-mp-face .cst { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; font-size: 0.7813rem; font-weight: 500; color: var(--sc); white-space: nowrap; }
 .mt-mp-face .cst i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); display: block; }

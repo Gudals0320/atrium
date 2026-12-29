@@ -47,7 +47,7 @@ const handOff = () => T('handOff');
 const helpText = () => th(LANG, 'help', { NEWS_LOG_MAX, ASK_QUESTION_MAX, ASK_OPTIONS_MAX, ASK_OPTION_MAX, ASK_WHY_MAX, ASK_OPEN_MAX, TODO_CMDS_MAX, TODO_CMD_MAX, TODO_LATER_MAX, relationHelp: relationHelpOf(LANG).join('\n') });
 
 const MULTI = new Set(['option', 'cmd', 'record', 'item', 'for', 'mcp', 'plugin']); // lean-workers: child·child-tools --mcp·--plugin 여럿(쉼표도 된다) // k2: know --for 여럿 // P500: child·prompt --item 여럿 // P284: ask --option 여럿. P292: todo --cmd 여럿. P334: done --record 여럿
-const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review', 'keep', 'continue']); // lean-workers: child --keep, prompt --continue // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
+const BOOL = new Set(['peek', 'no-wait', 'json', 'all', 'only', 'help', 'head', 'long', 'wait', 'now', 'steer', 'peer', 'list', 'check', 'tell', 'full', 'usage', 'self', 'raw', 'no-review', 'review', 'keep', 'continue', 'moderator']); // child --moderator // lean-workers: child --keep, prompt --continue // k16: child·prompt --review // P510: --no-review(걷은 병합 봇의 깃발, 거절만 한다) // P380: prompt --raw // P371: know --self // P364: know build --full, know --usage // P292: todo --check·--tell // P284: ask --list // P248: prompt --steer(= --now) // P156: child --peer // P116: prompt --wait, P143: prompt --now
 // P208: PowerShell 꾸러미(atrium.ps1)는 인자를 JSON으로 env에 실어 준다(cmd를 거치지 않아 여러 줄·따옴표·<>|&%가 그대로 온다). 읽고 지운다
 function argvOf() {
   const j = process.env.ATRIUM_ARGV_JSON; const f = process.env.ATRIUM_ARGV_FILE;
@@ -221,7 +221,7 @@ async function main() {
   if (cmd === 'child') {
     // P41: 여러 낱말로 친 모델 이름(--model glm flash)은 뒤 낱말이 이름 자리로 새므로 멈춘다
     if (rest.length > 1) fail(T('nameWords', { words: rest.join(' ') }), 2);
-    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...toolFlags(), ...(flags.keep ? { keep: true } : {}), ...laneFlags() };
+    const body = { name: rest[0] || null, prompt: flags.prompt ?? null, role: flags.role ?? null, cwd: flags.cwd ? (flags.machine ? String(flags.cwd) : path.resolve(flags.cwd)) : null, ...(flags.machine ? { machine: String(flags.machine) } : {}), worktree: flags.worktree || null, model: flags.model || null, launcher: flags.launcher || null, effort: flags.effort || null, kind: flags.kind || null, wait: !flags['no-wait'], ...(flags.head ? { head: true } : {}), ...(flags.peer ? { peer: true } : {}), ...toolFlags(), ...(flags.keep ? { keep: true } : {}), ...(flags.moderator ? { moderator: true } : {}), ...laneFlags() };
     r = await call('child', body, 110000);
   } else if (cmd === 'me') r = await call('me', {}, 20000);
   else if (cmd === 'models') r = await call('models', {}, 20000); else if (cmd === 'children') r = await call('children', { all: !!flags.all }, 20000);
@@ -495,10 +495,11 @@ async function landVerb() {
   checkBoard(p);
   if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
   const x = p.result;
+  for (const w of x.warn || []) if (flags.json) process.stderr.write(w + '\n'); else say(w); // 모더레이터: 닫힌 워커가 남긴 커밋(착지하기 전에. 막지는 않는다)
   const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push, ...(name ? { expect: x.tip || null, ownMerges: !!x.remote } : {}) });
-  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r }, null, 2)); process.exit(1); } fail(why, 1); }
+  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r, ...(x.warn ? { warn: x.warn } : {}) }, null, 2)); process.exit(1); } fail(why, 1); }
   const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
-  if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
+  if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError, ...(x.warn ? { warn: x.warn } : {}) } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
   say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));
   if (r.since) say(TL('mergedSince', { target: r.target, n: r.since.merged, expect: String(x.tip).slice(0, 9) }));
   if (r.pushed) say(TL('pushedCli', { remote: r.pushed, target: r.target }));

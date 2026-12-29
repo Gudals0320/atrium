@@ -57,6 +57,8 @@ import { makeT as makeNoticeT } from './texts/index.mjs';
 import { TEXTS as NOTICE_TEXTS } from './texts/notices.mjs';
 import { WorkUnits, checkAgentText } from './work-units.mjs'; // P180: 일 단위와 시도
 import { Lander } from './land.mjs'; // k16: 워커 착지
+import { MODERATOR_ROLE, isModeratorInfo } from './bundle.mjs'; // 모더레이터(묶음 브랜치)
+import { branchExists } from './git.mjs';
 import { t as twork } from './texts/work.mjs'; // 2026-12-10: 걷은 병합 봇 동사의 거절 글
 import { PEER_ROLE, workDescendantsOf, lineageKept } from './relations.mjs';
 import { reviveSession, forkSession, reviveLines, forkLines } from './revive.mjs'; // P360
@@ -72,7 +74,7 @@ import { LaneDrive } from './lane-drive.mjs'; // P501: 판이 레인 관리자�
 import { readLaneGuide } from './lane-guide.mjs'; // P504: atrium guide lane
 import { PlanNotes } from './plan-notify.mjs'; // P306 // P304: 리포별 목표·마일스톤(atrium plan, 판 API plan.*)
 import { PeerNews } from './peer-news.mjs'; // P204: 동료 소식(atrium log | news, 턴 끝·done 자동 기록)
-import { permOf, permKey, opRefusal, refusalText, OP_VERB as OP_VERB_NAME } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
+import { permOf, permKey, opRefusal, refusalText, orchOf, OP_VERB as OP_VERB_NAME } from './orchestration.mjs'; // P296: 자체 오케스트레이션 세션의 권한
 import { VERB_NAMES } from './cli-contract.mjs';
 import { remotePath, remoteWorkspace, sessionMachine, mapToRemote } from './remote/machines.mjs'; // P447: atrium child --machine. P454: 경로 대응
 import { TEXTS as PLACE_TEXTS } from './texts/remote-place.mjs'; // P454: 원격 하위의 자리 글
@@ -787,6 +789,7 @@ export class Branch {
     b.requireTerminal();
     // P21(D4): 잠든 자기 하위 세션의 이름이면 새로 만들지 않고 깨운다(첫 지시가 있으면 깬 뒤 보낸다)
     const asleep = o.name && [...b.sessions.values()].find((x) => x.name === String(o.name).replace(/^@/, '') && x.parentSessionId === parent.sessionId && (x.rt.sleep || (b.sleeper && b.sleeper.wakes.has(x.sessionId))));
+    if (asleep && o.moderator && !isModeratorInfo(this.info.get(asleep.sessionId))) throw apiError('bad_request', tb(this.callerLang(parent), 'moderatorTurn', { name: asleep.name })); // 떠 있는 세션을 모더레이터로 바꾸지 않는다
     if (asleep) return this.wakeAgent(parent, { name: asleep.name, prompt: o.prompt, ...(o.items != null ? { items: o.items, plan: o.plan } : {}) }); // P500: --item도 함께
     // P81: --head는 부모의 워커가 아니라 따로 일을 이끄는 세션이다. 워크트리는 리드가 합칠 브랜치를 만드는 워커의 방식이라(합치는 것은 띄운 쪽) 함께 받지 않는다
     const head = !!o.head;
@@ -796,7 +799,13 @@ export class Branch {
     const peer = !!o.peer;
     if (head && peer) throw apiError('bad_request', tb(lang, 'headPeer'));
     const relation = peer ? 'peer' : 'sub';
-    const role = o.role == null || o.role === '' ? (head ? HEAD_ROLE : peer ? PEER_ROLE : DEFAULT_ROLE) : String(o.role).trim();
+    // 모더레이터: 제 워크트리의 브랜치(묶음 브랜치)에 워커들이 착지한다. 맨 위 세션만 띄운다(모더레이터·워커 아래에는 없다)
+    const moderator = !!o.moderator;
+    if (moderator) {
+      if (!o.worktree || head || peer || o.machine || (o.role != null && o.role !== '')) throw apiError('bad_request', tb(lang, 'moderatorFlags'));
+      if (this.relIndex().workParentOf(parent.sessionId) || isModeratorInfo(this.info.get(parent.sessionId))) throw apiError('not_top', tb(lang, 'moderatorTop'));
+    }
+    const role = moderator ? MODERATOR_ROLE : o.role == null || o.role === '' ? (head ? HEAD_ROLE : peer ? PEER_ROLE : DEFAULT_ROLE) : String(o.role).trim();
     if (!ROLE_RE.test(role)) throw apiError('bad_request', tb(lang, 'roleBad'));
     if (o.kind != null && o.kind !== '') o = { ...o, kind: String(o.kind).toLowerCase() }; // P380: 종류 이름은 소문자로 맞춘다(OmO 세션은 출력에서 대문자 표기를 본다)
     if (o.kind === 'shell') throw apiError('bad_request', tb(lang, 'shellChild'));
@@ -816,7 +825,12 @@ export class Branch {
     const toolNames = [...nameList(o.mcp), ...nameList(o.plugin)];
     if (badNames(toolNames).length) throw apiError('bad_request', tb(lang, 'toolNameBad', { names: badNames(toolNames).join(', ') }));
     const worker = claude && !head && !machine ? workerSpec(o, this.settingsNow()) : o.keep ? { keep: true } : null;
-    const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
+    // 묶음의 워크트리 워커는 부모 워크트리 안이 아니라 부모를 띄운 폴더(주 체크아웃)에서 띄운다: Claude Code는 워크트리 안에서 친 claude -w를 신뢰가 없다며 거절할 수 있다
+    //   (2.1.358 실측: 신뢰 기록과 실제 폴더의 대소문자가 달랐다. 부모도 그 폴더에서 -w로 떴다). 워크트리가 생기는 자리는 같다
+    const inBundle = o.worktree && !o.cwd && !machine && claude && this.lander && (this.lander.bundles.ownRef(parent.sessionId) || this.lander.bundles.storedRef(parent.sessionId));
+    const modAt = inBundle && parent.cwd && fs.existsSync(parent.cwd) ? await gitProbe(parent.cwd) : null; // 띄운 폴더가 이미 워크트리면(판이 만든 codex 워크트리, 모더레이터의 트리를 함께 쓰는 하위) 주 체크아웃
+    const modDir = modAt && modAt.isRepo ? (modAt.isWorktree ? modAt.mainRoot : parent.cwd) : null;
+    const pcwd = modDir && fs.existsSync(modDir) ? modDir : parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const home = machine && b.machines ? b.machines.homeOf(machine) : null;
     // P454: --cwd·--worktree 없는 원격 하위(이 PC 부모)의 기본 자리: 부모 폴더가 경로 대응에 걸리면 그 원격 폴더 → 커밋 있는 저장소면 원격 워크트리(이름은 하위 이름) → 원격 홈(경고 줄)
     const remotePlace = machine && !o.cwd && !o.worktree && !remoteMachineOf(parent) ? await this.remotePlaceOf(machine, pcwd) : null;
@@ -868,14 +882,18 @@ export class Branch {
     const parentDepth = this.depth(parent.sessionId);
     let ws = machine && !remoteWt ? remoteWorkspace(machine, cwd) : remoteWt ? null : await workspaceOf(cwd); // P450: 원격 워크트리는 판 뒤에 정한다
     const depth = parentDepth + 1;
+    if (moderator && orchOf(kind, route.type === 'launcher' ? route.launcher : null)) throw apiError('bad_request', tb(lang, 'moderatorOrch', { kind })); // 자체 오케스트레이션 하네스에는 하위를 띄우는 명령이 없다
+    // 모더레이터(또는 그 워커)의 하위면 묶음 브랜치에서 갈라져 나와 거기에 착지한다(bundle.mjs)
+    const bs = this.lander.bundles; const bundleTo = !moderator && !head && !peer && worktree && ws && ws.key === parent.workspaceKey ? bs.ownRef(parent.sessionId) || bs.storedRef(parent.sessionId) : null;
+    if (bundleTo && bundleTo.mod === parent.sessionId) this.lander.refuseGone(parent, lang);
     const viaLauncher = route.type === 'launcher';
-    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!inh.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
+    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!inh.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(moderator ? { moderator: true } : {}), ...(bundleTo ? { landTarget: bundleTo.branch, ...(bundleTo.mod ? { landMod: bundleTo.mod } : {}) } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
 
     this.pending.push(parent.sessionId); this.pendingNames.add(name);
     let out, gw = null, rw = null;
     try {
       if (remoteWt) { rw = await b.remoteWt.prepare(parent, { machine, name: worktree, cwd, lang }); cwd = rw.cwd; ws = remoteWorkspace(machine, cwd); info.wtVia = 'remote'; info.wtPath = rw.display; info.remoteWt = rw.rec; } // P450: 원격 클론·기준 push·워크트리·데이터 링크
-      else if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b) }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
+      else if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b), from: bundleTo && (await branchExists(cwd, bundleTo.branch)) === true ? bundleTo.branch : null }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
       // 신뢰 관문이면 처음에는 -w 없이 띄운다(그 저장소의 신뢰 질문이 뜬다)
       // P41: 호출자면 그 호출자의 하네스·모델·옵션·env를 그대로 쓴다(준 --effort만 덮는다). 게이트웨이 모델과 게이트웨이 물려받기는 그 게이트웨이 호출자의 env로, 권한 모드는 부모의 것
       const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw || rw ? null : worktree, parentSessionId: parent.sessionId, branch: info, ...(machine ? { machine } : {}), ...(worker ? { worker } : {}) }; // P447. lean-workers: worker

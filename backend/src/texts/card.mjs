@@ -7,6 +7,7 @@ export const TEXTS = {
     parent: ({ name, state }) => `Parent: @${name} (${state}) — you are its sub-worker; report with atrium done when finished.`,
     parentAs: ({ name, state }) => `Parent: @${name} (${state}) — report to @${name} when finished.`,
     parentClosed: ({ name }) => `Parent: @${name} (closed) — you were its sub-worker.`,
+    moderator: ({ branch }) => `You are the moderator of bundle ${branch} (your branch): do not build it yourself, split it among workers (atrium child <name> --worktree <name>, up to 3 at once), review them, keep this checkout clean while they land here, run the full tests once at the end, then land it. Tell your parent only: done, a question, blocked.`,
     noParent: 'Parent: none (a person drives you directly).',
     lead: ' You are the lead session of this workspace (you edit the docs in .atrium/).',
     // lead-canon A+: 지휘 세션이 /clear·압축 뒤 정본부터 읽게(대화는 지워졌다). others = 같은 워크스페이스의 다른 지휘 세션
@@ -35,6 +36,7 @@ export const TEXTS = {
     parent: ({ name, state }) => `상위: @${name}(${state}) — 너는 그 하위 워커다. 끝나면 atrium done으로 보고한다.`,
     parentAs: ({ name, state }) => `상위: @${name}(${state}) — 끝나면 @${name}에게 보고한다.`,
     parentClosed: ({ name }) => `상위: @${name}(닫힘) — 너는 그 하위 워커였다.`,
+    moderator: ({ branch }) => `너는 묶음 ${branch}(네 브랜치)의 모더레이터다: 직접 만들지 않고 워커에게 나눠 맡기고(atrium child <이름> --worktree <이름>, 한 번에 3명까지) 검토한다. 워커가 여기 착지하는 동안 체크아웃을 깨끗이 두고, 끝에 전체 시험을 한 번 돌린 뒤 착지한다. 부모에게는 끝남·질문·막힘만 알린다.`,
     noParent: '상위: 없음(사람이 직접 부린다).',
     lead: ' 너는 이 워크스페이스의 지휘 세션이다(.atrium/ 문서를 고친다).',
     leadRead: ({ docs, others }) => (docs ? '이제 정본이 기억이다: 먼저 .atrium/BRIEF.md·PLAN.md를 읽는다. 사람과 정한 것은 그 턴에 정본에 적고, 결정을 파일로 남기는 도구를 쓰면 그 파일을 .atrium/docs.json decisionSources에 적는다.' : '정본이 아직 없다: atrium docs init으로 BRIEF·PLAN을 만들고 사람과 정한 것은 그 턴에 적는다.')

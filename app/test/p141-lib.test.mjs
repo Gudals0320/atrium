@@ -23,13 +23,14 @@ test('#17 기본 역할(워커·헤드)은 영어 화면에서 영어, 사람이
   setLanguage('en');
   assert.equal(shownRole('워커'), 'worker');
   assert.equal(shownRole('헤드'), 'head');
+  assert.equal(shownRole('moderator'), 'moderator');
   assert.equal(shownRole('reviewer'), 'reviewer');
   assert.equal(shownRole(null), null);
   const lab = branchLabel({ branch: { child: true, role: '워커', parentName: 'lead', depth: 2, order: 1, parentOpen: true } });
   assert.match(lab.text, /^@lead's worker 1 · level 2$/);
   assert.equal(dockLabelParts({ role: '워커', from: 'a', to: 'b' }, { a: 'x', b: 'y' }, { spawned: 's', directed: 'd' }).role, 'worker');
   setLanguage('ko');
-  assert.equal(shownRole('워커'), '워커');
+  assert.equal(shownRole('워커'), '워커'); assert.equal(shownRole('moderator'), '모더레이터'); assert.equal(shownRole('worker'), '워커');
   setLanguage('en');
 });
 

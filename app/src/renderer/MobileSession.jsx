@@ -18,6 +18,7 @@ import { toast, setTermOnce } from './store.js';
 import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail } from './mobile-store.js';
 import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
+import { shownRole } from './lib/roles.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
 import { toneOf, needsYou, isDone, choiceButtons, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
@@ -218,7 +219,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const cur = pages[page] || null;
   const go = (d) => { const p = pages[clampPage(page + d, pages.length)]; if (p) setPageKey(p.key); };
   useEffect(() => { if (!pages.length) setOverOpen(false); }, [pages.length]);
-  const sub = [stateText(t, s), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
+  const sub = [stateText(t, s), shownRole(s.role), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
   const over = btn && !overOpen ? (
     <button type="button" className={'mt-ms-overbtn ' + btn.kind} data-action="mp-over-show" data-kind={btn.kind} data-count={btn.n} onClick={() => setOverOpen(true)}>
       {btn.kind === 'need' ? <><span className="mt-mp-dot" data-tone="waiting" />{t('mobileOver.need')}{btn.n > 1 ? ' ' + btn.n : ''}</> : t('termTodos.pill', { n: btn.n })}<Ic d={I.chevUp} s={14} />

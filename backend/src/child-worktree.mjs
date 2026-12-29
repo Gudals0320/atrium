@@ -38,28 +38,28 @@ export function checkWtRoot(wtRoot, exists = fs.existsSync) {
   if (exists(r) && !fs.statSync(r).isDirectory()) throw Object.assign(textError('bad_worktree_root', 'board.cwRootNotDir', { r }), { worktreeRoot: r });
 }
 
-// 만드는 길(순수). live: 그 리포의 git 워크트리 목록(parseWorktreeList), branchExists: 브랜치 worktree-<이름>이 있나, dirExists: 기본 자리에 폴더가 있나
+// 만드는 길(순수). from: 새 브랜치의 시작(기본 부모 폴더의 HEAD. 모더레이터의 워커면 묶음 브랜치). live: 그 리포의 git 워크트리 목록(parseWorktreeList), branchExists: 브랜치 worktree-<이름>이 있나, dirExists: 기본 자리에 폴더가 있나
 //   → { via: 'reuse', dir, branch } | { via: 'add', dir, branch, git, newBranch } | { via: 'blocked', why, dir, branch }
-export function childWtPlan({ root, cwd = root, name, live = [], branchExists = false, dirExists = false, wtRoot = '' }) {
+export function childWtPlan({ root, cwd = root, name, live = [], branchExists = false, dirExists = false, wtRoot = '', from = 'HEAD' }) {
   const branch = wtBranch(name);
   const hit = findClaudeWt((live || []).filter((w) => w && !w.main && !w.prunable), name);
   if (hit) return { via: 'reuse', dir: hit.path, branch: hit.branch || branch };
   const dir = childWtDir(root, name, wtRoot);
   if (dirExists) return { via: 'blocked', why: 'dir_exists', dir, branch };
   if (branchExists) return { via: 'add', dir, branch, newBranch: false, git: ['-C', cwd, 'worktree', 'add', dir, branch] };
-  return { via: 'add', dir, branch, newBranch: true, git: ['-C', cwd, 'worktree', 'add', '-b', branch, dir, 'HEAD'] };
+  return { via: 'add', dir, branch, newBranch: true, git: ['-C', cwd, 'worktree', 'add', '-b', branch, dir, from] };
 }
 
 // 워크트리를 만든다(또는 있는 것을 다시 쓴다). probe: git.mjs gitProbe(cwd)
 //   → { dir, branch, base, reused, made: { dir, branch } }
-export async function makeChildWorktree({ cwd, name, probe, wtRoot = '' }) {
+export async function makeChildWorktree({ cwd, name, probe, wtRoot = '', from = null }) {
   const root = (probe && (probe.mainRoot || probe.root)) || cwd;
   const [list, br] = await Promise.all([
     gitRun(['-C', root, 'worktree', 'list', '--porcelain'], 5000),
     gitRun(['-C', root, 'rev-parse', '--verify', '--quiet', 'refs/heads/' + wtBranch(name)], 5000),
   ]);
-  const plan = childWtPlan({ root, cwd, name, live: list.ok ? parseWorktreeList(list.out) : [], branchExists: br.ok && !!br.out.trim(), dirExists: fs.existsSync(childWtDir(root, name, wtRoot)), wtRoot });
-  const base = (probe && probe.branch) || null;
+  const plan = childWtPlan({ root, cwd, name, live: list.ok ? parseWorktreeList(list.out) : [], branchExists: br.ok && !!br.out.trim(), dirExists: fs.existsSync(childWtDir(root, name, wtRoot)), wtRoot, ...(from ? { from: 'refs/heads/' + from } : {}) });
+  const base = from || (probe && probe.branch) || null;
   if (plan.via === 'reuse') return { dir: plan.dir, branch: plan.branch, base, reused: true, made: { dir: false, branch: false } };
   checkWtRoot(wtRoot); // P386: 새로 만들 때만(다시 쓰기는 자리를 묻지 않는다)
   if (plan.via === 'blocked') throw Object.assign(textError('name_taken', 'board.cwNameTaken', { dir: slash(plan.dir) }), { why: plan.why });
