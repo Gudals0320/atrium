@@ -1,5 +1,5 @@
 // P284 창 시험: 결정 카드. PC "결정 n" 알약·목록·세션 카드 표식(ko·en 그림), 보기 단추로 답 → 리드에 "[결정]" 글,
-// 무시 → 리드에 아무것도 안 감, 명령 바(session.send)로 직접 답 → 카드 닫힘.
+// 무시 → 리드에 아무것도 안 감. 직접 쓴 글이 답일 때만 닫는 것은 card-answer.mjs.
 // 판: 따로 띄운 개발용 판(atrium-dev-p284, 48034, backend/.dev)만. 창의 원격 디버깅 포트 9515. 한 번에 한 창만.
 //   haiku 리드(lead, 시험 폴더 C:\Workspace\mtask-p284-a)가 atrium ask로 남긴 진짜 카드를 쓴다(흉내 없음).
 // 실행: node app/test/e2e/p284-decisions.mjs <pc|pc-flow> [round]
@@ -91,13 +91,6 @@ async function pc(flow) {
     await page.click(`[data-role=decision][data-id="${c2.id}"] [data-action=decision-ignore]`); await sleep(1500);
     check('무시 → 리드에 아무것도 안 감', leadDeliveries().length === n2);
     check('무시 → 카드 닫힘', !open().some((c) => c.id === c2.id));
-    // 3) 명령 바로 직접 답(session.send = 명령 바·휴대폰 입력의 길)
-    await page.keyboard.press('Escape'); await sleep(300);
-    const r = call('session.send', { target: ['lead'], text: '시험은 이제 그만 돌려도 돼. 짧게 알았다고만 답해.' });
-    await sleep(1200);
-    check('명령 바 직접 글 → 남은 카드 닫힘', !open().length && r.deliveries.length === 1);
-    check('알약이 사라짐(0이면 숨김)', !(await page.$('[data-role=decisions]')));
-    for (let i = 0; i < 60 && lead().state === 'working'; i++) await sleep(1000);
     void c3;
   } finally { await closeApp(app); }
 }

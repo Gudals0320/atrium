@@ -23,6 +23,7 @@ export const TIDY_CARDS_MAX = 3;
 export const TIDY_TEXT_MAX = 6000; // 모델에 넘기는 답 끝쪽 길이
 export const TIDY_TIMEOUT_MS = 90_000;
 export const TIDY_MIN_GAP_MS = 20_000; // 세션마다 부르는 사이
+export const JUDGE_SHARE = 2 / 3; // 시간당 상한 가운데 카드 답 가리기가 쓸 수 있는 몫
 export const TIDY_HARNESSES = ['claude', 'codex'];
 const QUESTION_MAX = 200, OPTION_MAX = 40, CONTEXT_MAX = 300, CMD_MAX = 500, CMDS_MAX = 6, WHEN_MAX = 120;
 
@@ -195,13 +196,14 @@ export class TodoTidy {
   }
   capped(c = this.conf()) { const t = this.now(); this.calls = this.calls.filter((x) => t - x < 3600_000); return this.calls.length >= c.perHour; }
   // 카드 답 가리기(card-answer.mjs)에 모델을 한 번 부른다 → { raw, ... } | { fallback: 까닭, ... } (늘 풀린다, 던지지 않는다)
-  //   차례와 시간당 상한은 할 일 정리와 함께 쓴다. 세션마다의 간격은 보지 않는다(사람 글마다 본다). wanted(): 차례가 왔을 때 아직 볼 카드가 있나
+  //   차례와 시간당 상한은 할 일 정리와 함께 쓰되, 상한의 JUDGE_SHARE까지만 쓴다(사람과 오래 말해도 할 일 정리의 몫이 남게). 세션마다의 간격은 보지 않는다(사람 글마다 본다). wanted(): 차례가 왔을 때 아직 볼 카드가 있나
   judge({ prompt, system, wanted = () => true }) {
     if (!this.on()) return Promise.resolve({ fallback: 'off', skipped: true });
-    if (this.capped()) return Promise.resolve({ fallback: 'cap', skipped: true });
-    this.calls.push(this.now());
+    const t = this.now(); this.judged = (this.judged || []).filter((x) => t - x < 3600_000);
+    if (this.capped() || this.judged.length >= Math.ceil(this.conf().perHour * JUDGE_SHARE)) return Promise.resolve({ fallback: 'cap', skipped: true });
+    this.calls.push(t); this.judged.push(t);
     const job = this.chain.then(async () => {
-      if (!wanted()) { this.calls.pop(); return { fallback: 'gone', skipped: true }; }
+      if (!wanted()) { this.calls.pop(); this.judged.pop(); return { fallback: 'gone', skipped: true }; }
       const c = this.conf();
       this.busy++;
       try {

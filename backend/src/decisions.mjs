@@ -202,7 +202,7 @@ export class Decisions {
     this.rides = new Map(); // P295: 전달 ID → 그 전달에 실은 카드 ID들(실패·취소되면 다시 붙잡는다)
     // fix-delivery B13: 이 관계는 판 DB(deliveries.rides)에도 둔다. 다시 뜬 판이 끝나지 않은 전달의 몫을 읽어, 그 전달이 취소·실패하면 답을 다시 붙잡는다
     try { for (const r of b.store && b.store.activeRides ? b.store.activeRides() : []) this.rides.set(r.deliveryId, r.ids); } catch (e) { if (b.log) b.log('decision rides load error', e && e.stack); }
-    this.looks = new Map(); // 세션 ID → 턴 끝에 한 번 더 볼 사람 글들 [{ text, where, ids(볼 카드), closed(이 글로 닫은 카드), deliveryId, in(세션에 들어갔나), after(보는 중), done }]. 저장하지 않는다(판이 다시 뜨면 카드는 남는다)
+    this.looks = new Map(); // 세션 ID → 턴 끝에 한 번 더 볼 사람 글들 [{ text, where, ids(볼 카드), closed(이 글로 닫은 카드), deliveryId, front(그 전달에서 글 앞에 실은 모은 답), in(세션에 들어갔나), after(보는 중), done }]. 저장하지 않는다: 판이 다시 뜨면 보던 카드는 남고, 이미 닫은 카드는 그 글을 거둬도 저절로 다시 열리지 않는다(할 일 목록에서 연다)
     this.unanswered = new Map(); // 세션 ID → 사람 글이 왔지만 답을 받지 못한 카드 ID들(자동 카드는 다음 자동 카드가 갈음하지 않고, 손 카드는 다음 자동 카드를 막지 않는다)
     this.lastTurn = new Map(); // 세션 ID → 마지막으로 끝난 턴의 시작(그 뒤에 만든 카드 = 마지막 턴의 질문)
     this.tidying = new Map(); // P501: 세션 ID → 할 일 정리(모델)가 턴 끝 답을 보는 중인 수(자동 카드가 아직 없을 수 있다. 같은 세션의 턴 끝이 겹쳐도 마지막 것까지)
@@ -214,6 +214,7 @@ export class Decisions {
     this.wiredQueue = q;
     q.attachFront = (d) => this.attachFront(d);
     q.on('delivery', (e) => { try { this.onDelivery(e); } catch (err) { this.b.log('decision ride error', err && err.stack); } });
+    q.on('text_changed', (e) => { try { this.onLookEdited(e); } catch (err) { this.b.log('decision edited text error', err && err.stack); } }); // 고친 글이 카드의 답인지 다시 본다
   }
   store() { return this.b.store; }
   // P295·fix-delivery B13: 전달에 실은 카드를 적는다(메모리 + 판 DB)
@@ -325,6 +326,13 @@ export class Decisions {
   create(caller, c, verb) {
     const open = this.store().openDecisions(caller.sessionId);
     const later = c.kind === 'later';
+    // 사람이 되물어 남은 카드와 똑같은 질문을 다시 남겼다: 새 카드가 갈음한다(둘이 나란히 쌓이지 않게)
+    const un = this.unanswered.get(caller.sessionId);
+    const again = un ? open.filter((d) => un.has(d.id) && d.kind === c.kind && this.textCloses(d) && bareText(d.question) === bareText(c.question)) : [];
+    if (again.length) {
+      for (const d of again) { this.store().endDecision(d.id, { state: 'closed', via: 'replaced' }); open.splice(open.indexOf(d), 1); }
+      this.b.store.addEvent(caller.sessionId, 'decision_end', { ids: again.map((d) => d.id), autoIds: again.filter((d) => d.auto).map((d) => d.id), state: 'closed', via: 'replaced' });
+    }
     const mine = open.filter((d) => d.kind !== 'guard' && (d.kind === 'later') === later); // P341: 판의 폭주 카드는 에이전트 상한에 세지 않는다
     const max = later ? TODO_LATER_MAX : ASK_OPEN_MAX;
     if (mine.length >= max) {
@@ -426,7 +434,7 @@ export class Decisions {
   reopenCard(d, by) {
     if (d.state === 'open') return { id: d.id, reopened: false, state: 'open', card: d };
     if (d.timing === HOLD) this.store().setTiming(d.id, 'next');
-    for (const e of this.looks.get(d.sessionId) || []) { e.ids.delete(d.id); e.closed.delete(d.id); } // 다시 연 카드는 앞 글로 다시 닫지 않는다
+    this.unlook(d);
     this.keepOpen(d.sessionId, [d.id]);
     const r = this.store().reopenDecision(d.id);
     this.b.store.addEvent(d.sessionId, 'decision_reopen', { id: d.id, kind: d.kind, from: d.via || d.state, by });
@@ -499,6 +507,7 @@ export class Decisions {
     const r = this.store().undoHeld(d.id);
     if (!r) throw Object.assign(apiError('not_held', this.winT('win.notHeld')), { state: d.state });
     if (r.timing === HOLD) this.store().setTiming(d.id, 'next');
+    this.unlook(d);
     this.armSoon(d.sessionId); // card-replies: 기다림을 거두고, 남은 답이 있으면 (이제 카드가 다시 열렸으니 LIST_MS로) 다시 잰다
     this.b.store.addEvent(d.sessionId, 'decision_undo', { id: d.id, kind: d.kind, auto: d.auto, via: this.viaOf(c), ms: d.answeredAt ? this.now() - d.answeredAt : null });
     this.changed();
@@ -687,6 +696,16 @@ export class Decisions {
     try { if (this.b.laneDrive) this.b.laneDrive.onHuman(sessionId); } catch (e) { this.b.log('lane drive human error', e && e.stack); } // P501: 사람 입력이면 연속 깨운 수 0, 그 관리자의 멈춤 풀기
     try { if (this.b.doneClose) this.b.doneClose.onHuman(sessionId); } catch (e) { this.b.log('done close human error', e && e.stack); } // done-autoclose: 사람이 말을 건 끝난 워커는 닫지 않는다
     try { if (this.b.docs && this.b.docs.onHuman) this.b.docs.onHuman(sessionId, where); } catch (e) { this.b.log('docs human error', e && e.stack); } // lead-canon B2: 사람 턴을 BRIEF 밀림에 센다
+    const q = deliveryId && text != null && this.b.queue && this.b.queue.items ? this.b.queue.items.get(deliveryId) : null;
+    const closed = this.readText(sessionId, where, { text, deliveryId, front: q && String(q.text).endsWith(text) ? String(q.text).slice(0, String(q.text).length - text.length) : '' });
+    // P295: 명령 바·휴대폰 글(bar)이면 모은 답은 그 글에 실려 간다(보통 글은 넣을 때 takeHeld, 스티어링 글은 보낼 때 attachFront). 따로 보내지 않는다.
+    //   터미널에 직접 친 글(terminal)로 턴이 열렸으면 지금 턴에 넣을 수 있는 세션만 스티어링(rideOnly)으로 그 턴에 넣고, 못 넣으면 다음 판 전달을 기다린다
+    const f = where === 'terminal' ? this.rideSteer(sessionId) : null;
+    if (f || closed.length) this.changed();
+    return closed.length;
+  }
+  // 글을 열린 카드들과 견준다 → 규칙으로 곧바로 닫은 카드 ID들. front: 그 전달에서 사람 글 앞에 실은 모은 답
+  readText(sessionId, where, { text = null, deliveryId = null, front = '' } = {}) {
     const at = this.now();
     const active = this.activeOpen(sessionId);
     const cmd = text != null && sendsBare({ origin: 'human', text });
@@ -701,19 +720,16 @@ export class Decisions {
     const watch = seen.filter((d) => !closed.includes(d.id));
     if (!cmd) this.keepOpen(sessionId, active.filter((d) => !closed.includes(d.id) && (d.auto ? d.kind !== 'guard' : d.kind === 'decide' || d.kind === 'check')).map((d) => d.id));
     if (watch.length || (closed.length && deliveryId)) {
-      const e = { text, where, ids: new Set(watch.map((d) => d.id)), closed: new Set(closed), deliveryId, in: !deliveryId, after: false, done: null };
+      const e = { text, where, ids: new Set(watch.map((d) => d.id)), closed: new Set(closed), deliveryId, front, in: !deliveryId, after: false, done: null };
       const list = [...(this.looks.get(sessionId) || []), e];
-      this.looks.set(sessionId, list.slice(-LOOKS_MAX));
+      while (list.length > LOOKS_MAX) { const i = list.findIndex((x) => x.in || !x.closed.size); if (i < 0) break; list.splice(i, 1); } // 카드를 닫았고 아직 가지 않은 글은 버리지 않는다(거두면 다시 연다)
+      this.looks.set(sessionId, list);
       const told = left.filter((d) => rule.has(d.id)); // 다른 카드의 보기를 그대로 쓴 글: 봇에 묻지 않는다
       if (told.length) this.keptByText(sessionId, told.map((d) => ({ d, ...rule.get(d.id) })), { where, by: 'rule' });
       const ask = left.filter((d) => !rule.has(d.id));
       e.done = ask.length ? this.judgeText(sessionId, e, ask) : Promise.resolve();
     }
-    // P295: 명령 바·휴대폰 글(bar)이면 모은 답은 그 글에 실려 간다(보통 글은 넣을 때 takeHeld, 스티어링 글은 보낼 때 attachFront). 따로 보내지 않는다.
-    //   터미널에 직접 친 글(terminal)로 턴이 열렸으면 지금 턴에 넣을 수 있는 세션만 스티어링(rideOnly)으로 그 턴에 넣고, 못 넣으면 다음 판 전달을 기다린다
-    const f = where === 'terminal' ? this.rideSteer(sessionId) : null;
-    if (f || closed.length) this.changed();
-    return closed.length;
+    return closed;
   }
   // 짧은 말("네", "2번")이 가리키는 카드인가: 마지막으로 끝난 턴 뒤에 만들었고, 그 턴의 답이 다른 것을 묻고 끝나지 않았다(카드 말고 "그 전에 커밋할까요?"에 한 대답일 수 있다)
   askedLast(sid) {
@@ -724,6 +740,8 @@ export class Decisions {
   }
   // 사람 글로 닫을 수 있는 카드인가: 자동 카드와 손 결정·확인 카드. 판이 답을 받는 카드(claims)는 판이 답을 듣지 못하니 아니다
   textCloses(d) { return !(this.claims && this.claims.has(d.id)) && (d.auto ? d.kind !== 'guard' : d.kind === 'decide' || d.kind === 'check'); }
+  // 다시 연 카드는 앞 글로 다시 닫지 않는다
+  unlook(d) { for (const e of this.looks.get(d.sessionId) || []) { e.ids.delete(d.id); e.closed.delete(d.id); } }
   // 사람 글이 왔지만 답을 받지 못해 남은 카드를 적는다(unanswered)
   keepOpen(sid, ids) {
     const open = new Set(this.store().openDecisions(sid).map((d) => d.id));
@@ -782,7 +800,8 @@ export class Decisions {
   async lookAgain(sid, looks, answer) {
     try {
       await Promise.all(looks.map((e) => e.done));
-      const whereOf = (id) => { const e = looks.findLast((x) => x.ids.has(id)); return e ? e.where : null; };
+      const newer = (id) => (this.looks.get(sid) || []).some((e) => !looks.includes(e) && e.ids.has(id)); // 그사이 사람이 또 썼다: 그 글의 턴 끝이 본다
+      const whereOf = (id) => { const e = newer(id) ? null : looks.findLast((x) => x.ids.has(id)); return e ? e.where : null; };
       const open = () => this.activeOpen(sid).filter((d) => this.textCloses(d) && whereOf(d.id));
       const cards = open();
       if (!cards.length || !this.b.sessions.has(sid)) return;
@@ -797,10 +816,22 @@ export class Decisions {
     const e = (this.looks.get(ev.sessionId) || []).find((x) => x.deliveryId && x.deliveryId === ev.deliveryId);
     if (!e) return;
     if (ev.status === 'confirmed' || ev.status === 'unconfirmed') { e.in = true; if (!e.ids.size) this.dropLooks(ev.sessionId, [e]); return; }
-    if (ev.status !== 'failed' && ev.status !== 'cancelled') return;
-    this.dropLooks(ev.sessionId, [e]);
-    e.ids.clear(); // 아직 묻는 중인 판정도 버린다
-    for (const id of [...e.closed]) { const d = this.store().getDecision(id); if (d && d.state !== 'open' && ['session', e.where].includes(d.via)) this.reopenCard(d, 'undelivered'); }
+    if (ev.status === 'failed' || ev.status === 'cancelled') this.takeBackLook(ev.sessionId, e, 'undelivered');
+  }
+  // 그 글로 한 판정을 거둔다: 닫은 카드를 다시 열고, 아직 묻는 중인 판정도 버린다
+  takeBackLook(sid, e, by) {
+    this.dropLooks(sid, [e]);
+    e.ids.clear();
+    for (const id of [...e.closed]) { const d = this.store().getDecision(id); if (d && d.state !== 'open' && ['session', e.where].includes(d.via)) this.reopenCard(d, by); }
+  }
+  // 사람이 대기 중인 글을 고쳤다(delivery.update): 옛 글은 세션에 가지 않으니 판정을 거두고 고친 글로 다시 본다. 앞에 실은 모은 답(front)은 사람 글이 아니라 뺀다
+  onLookEdited(ev) {
+    const e = (this.looks.get(ev.sessionId) || []).find((x) => x.deliveryId && x.deliveryId === ev.deliveryId);
+    const q = e && !e.in && this.b.queue && this.b.queue.items ? this.b.queue.items.get(ev.deliveryId) : null;
+    if (!q || !this.b.sessions.has(ev.sessionId)) return;
+    this.takeBackLook(ev.sessionId, e, 'edited');
+    const full = String(q.text || '');
+    if (this.readText(ev.sessionId, e.where, { text: e.front && full.startsWith(e.front) ? full.slice(e.front.length) : full, deliveryId: ev.deliveryId, front: e.front }).length) this.changed();
   }
   // P295: 모은 답을 지금 턴에 스티어링으로 넣는다(rideOnly: 못 넣고 턴이 끝나면 취소되고 다시 붙잡는다) → { deliveryId, ids } | null
   rideSteer(sessionId) {
@@ -905,7 +936,7 @@ export class Decisions {
       const armed = rest && held.length > 0 && !this.soon.has(sid) && (sum.state !== 'sleeping' || (!prev && this.now() - Math.max(...held.map((d) => d.answeredAt || 0)) < BOOT_FRESH_MS)) && this.armSoon(sid);
       if (armed || (prev && REST.has(prev) !== rest && (held.length || this.activeOpen(sid).some((d) => this.sends(d))))) this.changed();
     }
-    if (sum.state === 'working') this.dropAuto(sid, 'turn'); // card-replies: 새 턴
+    if (sum.state === 'working') { this.dropAuto(sid, 'turn'); this.lastTurn.delete(sid); } // card-replies: 새 턴. 일하는 중이거나 오류로 끝난 턴 뒤의 "멈춰"·"계속해"는 앞 턴의 카드에 한 말이 아니다(askedLast)
     if (prev !== 'working' || sum.state !== 'ready') return;
     if (sum.work && sum.work.turnless && sum.work.endedAt === s.rt.term.at) return; // P173: 압축만 하고 끝났다
     this.turnEnded(s);
@@ -914,10 +945,11 @@ export class Decisions {
     const rt = s.rt; const sid = s.sessionId;
     const since = (rt.turn && rt.turn.startedAt) || (rt.lastWork && rt.lastWork.since) || 0;
     if (since) this.lastTurn.set(sid, since); else this.lastTurn.delete(sid);
-    const ripe = () => (this.looks.get(sid) || []).filter((e) => e.in && !e.after); // 이 턴에 들어간 사람 글들
+    const had = [...(this.looks.get(sid) || [])]; // 화면 답을 기다리는 사이 온 글은 다음 턴의 것이다
+    const ripe = () => (this.looks.get(sid) || []).filter((e) => had.includes(e) && e.in && !e.after); // 이 턴에 들어간 사람 글들
     const skip = this.autoSkipWhy(s);
     const auto = this.autoOn() && (!skip || skip === 'entry'); // 셸·하위 세션은 자동 카드의 턴 끝을 보지 않는다. 바깥 입구 세션은 답이 있는 턴 끝에 decision_skip entry만 남긴다
-    if (!auto && !ripe().length) return;
+    if (!auto && !had.length) return;
     const run = () => {
       this.clearPending(sid);
       if (!this.b.sessions.has(sid)) return;

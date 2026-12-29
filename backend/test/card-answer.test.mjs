@@ -237,3 +237,53 @@ test('판이 보낸 글: 들어간 뒤의 턴 끝만 보고, 거두거나 실패
     assert.equal(t.store.getDecision(id).state, 'closed'); assert.equal(t.store.getDecision(id).via, 'bar'); assert.equal(t.D.looks.size, 0);
   } finally { t.done(); }
 });
+test('규칙: 네·아니오 물음이 딱 하나일 때만 "네"로 닫는다', () => {
+  const say = (question, text, kind = 'decide') => ruleAnswers(text, [{ id: 1, question, kind, options: [] }]).size;
+  for (const q of ['이 방향으로 계속할까요?', '설정을 바꿔도 될까요?', '정리했습니다. 이대로 합칠까요', 'Shall we merge it now?', 'Done. Should I delete the old file?']) assert.equal(say(q, /[가-힣]/.test(q) ? '네' : 'yes'), 1, q);
+  for (const q of ['이름은 A로 할까요, B로 할까요?', '캐시를 유지할까요, 지울까요?', '배포 날짜를 정해 주세요', '사용할 도메인 이름을 알려 주시겠어요?', 'Please give me the port number to use', 'Keep the old file / delete it?', 'Can you tell me the port?', '로그 파일 정리']) assert.equal(say(q, '네') + say(q, 'yes'), 0, q);
+  for (const x of ['됐어', '확인했어']) assert.equal(say('화면이 뜨는지 확인', x, 'check'), 0, x);
+});
+test('오류로 끝난 턴이나 일하는 중에 온 "계속해"는 앞 턴의 카드를 닫지 않는다', async () => {
+  const t = board();
+  try {
+    const s = t.add('lead'); const st = (state) => t.D.onSession(s, { state });
+    s.mid = () => t.D.askVerb(s, { question: Q }); await t.endTurn(s, Q); t.later();
+    st('working'); t.D.onHuman(s.sessionId, 'terminal', { text: '계속해' }); await tick(5); assert.equal(t.open(s).length, 1, '일하는 중');
+    st('error'); t.D.onHuman(s.sessionId, 'terminal', { text: '계속해' }); await tick(5); assert.equal(t.open(s).length, 1, '오류 뒤');
+  } finally { t.done(); }
+});
+test('대기 중인 글을 고치면 닫은 카드를 다시 열고 고친 글로 다시 본다(앞에 실은 모은 답은 뺀다)', async () => {
+  const t = board();
+  try {
+    const q = new EventEmitter(); q.items = new Map(); t.b.queue = q; t.D.wireQueue(q);
+    const s = t.add('lead'); s.mid = () => t.D.askVerb(s, { question: Q }); await t.endTurn(s, Q); t.later(); const id = t.open(s)[0].id;
+    const front = '[결정] 앞 질문 → 답\n\n'; q.items.set('d1', { deliveryId: 'd1', text: front + '네' });
+    t.D.onHuman(s.sessionId, 'bar', { text: '네', deliveryId: 'd1' }); assert.equal(t.open(s).length, 0);
+    const j = fakeJudge(t.b, () => 'not');
+    const change = (text) => { q.items.get('d1').text = text; q.emit('text_changed', { deliveryId: 'd1', sessionId: s.sessionId }); };
+    change(front + '잠깐, 이게 뭔데?'); await until(() => j.calls.length === 1);
+    assert.equal(t.store.getDecision(id).state, 'open'); assert.equal(t.events('decision_reopen').at(-1).by, 'edited'); assert.equal(j.calls[0].data.human_message, '잠깐, 이게 뭔데?');
+    change(front + '네'); assert.equal(t.open(s).length, 0, '다시 답으로 고쳤다'); assert.equal(t.D.looks.get(s.sessionId).length, 1);
+  } finally { t.done(); }
+});
+test('턴 끝 판정이 늦는 사이 사람이 또 쓰면 그 판정으로 닫지 않는다. 되돌린 답도 늦은 판정이 닫지 않는다', async () => {
+  const t = board();
+  try {
+    const s = t.add('lead'); s.mid = () => t.D.askVerb(s, { question: Q }); await t.endTurn(s, Q); t.later();
+    const j = fakeJudge(t.b, (c, d, stage) => { if (stage === 'text') return 'not'; t.D.onHuman(s.sessionId, 'terminal', { text: '아니 잠깐 다른 쪽은 왜 안돼?' }); return 'settled'; }); // 봇이 보는 사이 또 썼다
+    t.D.onHuman(s.sessionId, 'terminal', { text: '이름부터 보자' }); await t.endTurn(s, '그 방향으로 갑니다.');
+    await until(() => j.calls.length === 3); await tick(20); assert.equal(t.open(s).length, 1);
+    const u = t.add('u'); const h = t.D.askVerb(u, { question: '둘째 카드?' }); t.D.askVerb(u, { question: '셋째 카드?' }); t.later();
+    fakeJudge(t.b, () => 'answered', { delay: 60 }); t.D.onHuman(u.sessionId, 'terminal', { text: '좋아 그렇게 바꿔서 하자' }); await tick(5);
+    t.D.answer({ id: h.id, text: '그래' }); t.D.undo({ id: h.id }); await tick(120); assert.deepEqual(t.open(u).map((d) => d.id), [h.id]);
+  } finally { t.done(); }
+});
+test('되물어 남은 카드와 똑같은 질문을 손으로 다시 남기면 새 카드가 갈음한다', async () => {
+  const t = board();
+  try {
+    const s = t.add('lead'); const a = t.D.askVerb(s, { question: Q }); const b = t.D.askVerb(s, { question: Q }); assert.equal(t.open(s).length, 2, '사람 글이 없으면 그대로');
+    t.later(); t.D.onHuman(s.sessionId, 'terminal', { text: '근데 이게 뭔데?' }); const c = t.D.askVerb(s, { question: Q }); t.D.askVerb(s, { question: '다른 방향으로 계속할까요?' });
+    assert.deepEqual(t.open(s).map((d) => d.question), [Q, '다른 방향으로 계속할까요?']); assert.equal(t.open(s)[0].id, c.id);
+    assert.deepEqual([a, b].map((x) => t.store.getDecision(x.id).via), ['replaced', 'replaced']);
+  } finally { t.done(); }
+});

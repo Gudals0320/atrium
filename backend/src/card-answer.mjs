@@ -26,6 +26,7 @@ const bare = (s) => String(s ?? '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '
 const words = (key) => new Set([TEXTS.en[key], TEXTS.ko[key]].join(' ').split(/\s+/).filter(Boolean));
 const YES = words('yes'), NO = words('no'), OK = words('ok'), FAIL = words('fail'), DID = words('did');
 const OPEN_Q = new RegExp(TEXTS.en.open + '|' + TEXTS.ko.open, 'i');
+const YN = [TEXTS.en.yesNo, TEXTS.ko.yesNo].map((x) => new RegExp(x, 'gi')); // 네·아니오로 묻는 꼴
 const NUM = new RegExp('^[(\\[#]?\\s*(?:' + TEXTS.en.num + ')?(\\d{1,2})\\s*(?:' + TEXTS.ko.numTail + ')?\\s*[)\\].!]*$', 'i');
 const optText = (o) => bare(String(o ?? '').replace(REC_TAIL, '').replace(/…$/, ''));
 const polar = (o) => YES.has(o) || NO.has(o);
@@ -35,10 +36,12 @@ function plain(text, sets) {
   if (!parts.length || parts.length > 3) return null;
   return Object.keys(sets).find((k) => parts.every((p) => sets[k].has(p))) || null;
 }
-// 네·아니오로 답이 되는 결정 카드인가: 보기가 없거나 모두 네·아니오 꼴이고, 고르라는 물음(어느·뭐·A or B)이 아니고, 물음이 하나다
+// 네·아니오로 답이 되는 결정 카드인가: 보기가 없거나 모두 네·아니오 꼴이고, "…할까요"·"Shall we …" 꼴의 물음이 딱 하나고,
+// 고르거나 적어 달라는 말(어느·뭐·A or B·알려 주세요)이 없다. "유지할까요, 지울까요?"는 물음이 둘이라 아니다
 function yesNoCard(d) {
   const q = String(d.question || '');
-  return (d.options || []).map(optText).every(polar) && !OPEN_Q.test(q) && (q.match(/[?？]/g) || []).length <= 1;
+  return (d.options || []).map(optText).every(polar) && !OPEN_Q.test(q) && !q.includes('/') && (q.match(/[?？]/g) || []).length <= 1
+    && YN.reduce((n, re) => n + (q.match(re) || []).length, 0) === 1;
 }
 // cards: 그 세션에 보이는 열린 카드 모두(판이 답을 받는 카드·실행 카드도: 하나뿐인지 세려고). can(d): 글로 닫을 수 있는 카드. current(d): 마지막 턴에서 나온 카드
 // → Map(카드 ID → { verdict: 'answered' | 'not', why }). 없는 카드는 봇이 본다
