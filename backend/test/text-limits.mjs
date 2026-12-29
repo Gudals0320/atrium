@@ -25,7 +25,7 @@ export const SUBJECTS = {
 
 // 상한: 항목마다 steps 끝은 "  ] }," 한 줄(검사가 '여기 앞에 더한다'로 가리킨다). id(시험 쪽 limitOf 인자), 시험 파일과 그 test() 제목 머리(검사가 이 제목만 골라 돌린다), 재는 것, 비교 꼴, 더하는 값들
 export const LIMITS = [
-  { id: 'p8', test: 'p8.test.mjs', name: 'K2(P36): 플러그인에 atrium 스킬', subject: 'skill-file', op: '<=', stepsEn: [[14059, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 819']], steps: [
+  { id: 'p8', test: 'p8.test.mjs', name: 'K2(P36): 플러그인에 atrium 스킬', subject: 'skill-file', op: '<=', stepsEn: [[14059, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 819'], [420, '모더레이터 한 줄(2026-12-29, bundle.mjs)']], steps: [
     [2 * 3107, 'P8: delegate 글(3107바이트)의 두 배'],
     [80, 'P111: 잠든 워커 줄에 혼자 잠들기와 깨우기 범위'],
     [230, 'P143: 결과를 한 길로 받기(당겨 오기·--now 밀어 넣기)'],
@@ -44,8 +44,9 @@ export const LIMITS = [
     [150, 'P382: --worktree는 하네스와 상관없이, omo는 늘 --worktree'],
     [400, 'P384: 질문 창은 부모가 atrium answer로 답한다'],
     [400, 'P396: 오래 쉰 워커 줄에 뒤 셸·atrium schedule 한 문장(p389·p390)'],
+    [500, '모더레이터 한 줄(2026-12-29 사람 결정: 말할 때만 띄운다)'],
   ] },
-  { id: 'p41', test: 'p41.test.mjs', name: 'P41 스킬 글과 짧은 안내', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804']], steps: [
+  { id: 'p41', test: 'p41.test.mjs', name: 'P41 스킬 글과 짧은 안내', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804'], [420, '모더레이터 한 줄(2026-12-29, bundle.mjs)']], steps: [
     [10700, 'P8~P295 누적(P248 전 8000, P156 관계 고르기, P204 동료, P248 대기열, P267 merger, P284 결정 카드, P292 사용자 몫)'],
     [900, 'P304: 목표·마일스톤 레인 절'],
     [300, 'P334: 일 기록(--record) 한 줄'],
@@ -55,8 +56,9 @@ export const LIMITS = [
     [150, 'P382: --worktree 하네스 무관·omo'],
     [400, 'P384: 질문 창은 부모가 atrium answer로'],
     [400, 'P396: 판 예약 한 문장'],
+    [500, '모더레이터 한 줄(2026-12-29 사람 결정: 말할 때만 띄운다)'],
   ] },
-  { id: 'p46', test: 'p46.test.mjs', name: 'P46: 스킬 글', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804']], steps: [
+  { id: 'p46', test: 'p46.test.mjs', name: 'P46: 스킬 글', subject: 'skill', op: '<', stepsEn: [[14045, 'P418: 영어 글 13240바이트에 한국어와 같은 여유 804'], [420, '모더레이터 한 줄(2026-12-29, bundle.mjs)']], steps: [
     [11000, 'P8~P295 누적(P248 전 8000, P156·P204·P248·P267·P284·P292·P295)'],
     [900, 'P304: 목표·마일스톤 레인 절'],
     [450, 'P360: 되살리기·갈라 열기 한 줄'],
@@ -65,6 +67,7 @@ export const LIMITS = [
     [150, 'P382: --worktree 하네스 무관·omo'],
     [400, 'P384: 질문 창은 부모가 atrium answer로'],
     [400, 'P396: 판 예약 한 문장'],
+    [500, '모더레이터 한 줄(2026-12-29 사람 결정: 말할 때만 띄운다)'],
   ] },
   { id: 'p143-board', test: 'p143.test.mjs', name: 'P143 안내 글', subject: 'board', op: '<', stepsEn: [[4422, 'P418: 영어 글 4403자에 한국어와 같은 여유 18'], [310, 'P443: 하위 워커 이어 가기 한 줄(4728자)']], steps: [
     [2088, 'P143 뒤 누적(P334 일 기록, P360 되살리기·갈라 열기, P364 막히면 atrium know, P368 맡기기 전 know 힌트, P384 하위 질문 창은 부모가 atrium answer로)'],

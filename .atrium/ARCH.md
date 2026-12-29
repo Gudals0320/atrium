@@ -51,6 +51,7 @@
 | 기능 I6: 내 대화의 하위 | [topics/feature-my-talks-crew.md](topics/feature-my-talks-crew.md) | 하위 줄(일하는 하위 세션), 손님 칸, 휴대폰의 하위 쪽, `app/src/renderer/lib/crew-strip.js`, `app/src/renderer/lib/talk-guests.js` |
 | 기능 J: 세션 되찾기와 사이드바 | [topics/feature-recall.md](topics/feature-recall.md) | 되찾기, 되살리기, 닫힌 세션, 판 밖 대화, 사이드바, 대화 노드, missed, 데스크톱 앱 가져오기, 옛 판 옮기기, `backend/src/herdr-migrate/**` |
 | 기능 K: 가지 펼치기(K1·K2·K5·K7) | [topics/feature-branch.md](topics/feature-branch.md) | 가지 펼치기, 하위 세션, atrium child, 일 관계, done, 일 단위 |
+| 기능 K: 모더레이터와 묶음 브랜치 | [topics/feature-branch-bundle.md](topics/feature-branch-bundle.md) | 모더레이터, 묶음 브랜치, `backend/src/bundle.mjs` |
 | 기능 K6: 착지 | [topics/feature-branch-land.md](topics/feature-branch-land.md) | 착지, atrium land, 합치기, 착지 맡기기, 병합 봇(걷음), merger, `backend/src/land-plan.mjs` |
 | 기능 K: 자체 오케스트레이션·레인·명령 허용·know·나무 모양(K8~K12·K3·K4) | [topics/feature-branch-lanes.md](topics/feature-branch-lanes.md) | 자체 오케스트레이션, 목표 레인, atrium 명령 허용, 새 명령 알림, 작업 지식 찾기, know, 끄기, 나무 모양, `backend/src/plan*.mjs`, `backend/src/lane-guide*`, `backend/src/texts/plan*.mjs` |
 | 백엔드 모듈 | [topics/modules.md](topics/modules.md) | 백엔드 모듈, 모듈 표, `scripts/**`, `backend/src/store-*.mjs` |

@@ -27,6 +27,7 @@ import { useSessionMute } from './PhonePush.jsx';
 import { markInteracted, enterSession } from './touch.js';
 import { Icon } from './lib/icons.jsx';
 import { useT, errText } from './lib/i18n.js';
+import { shownRole } from './lib/roles.js';
 import './mobile-talks.css';
 
 const HINT = { 'talks.in.sleep': 'talks.in.sleepP', 'talks.in.ask': 'talks.in.askP', 'talks.in.work': 'talks.in.workP' }; // 휴대폰 입력칸은 좁아 짧은 글로
@@ -129,7 +130,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
     <div className={`mt-tp${out ? ' out' : ''}`} data-role="talks-conv" data-session={s.sessionId} data-at={at} data-n={n} inert={out || deep}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('talks.all')} onClick={onBack}><Ic d="back" /><span>{t('talks.all')}</span></button>
-        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{s.name}</span></div>
+        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{[s.name, shownRole(s.role)].filter(Boolean).join(' · ')}</span></div>
         {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
       </header>
       <nav ref={nav} className={`mt-tp-strip ${size(n)}${n > 16 ? ' roll' : ''}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>

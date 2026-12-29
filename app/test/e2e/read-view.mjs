@@ -187,7 +187,7 @@ async function pc() {
     const rows = await page.$$eval(N('rv-done') + ' [data-role=read-row]', (l) => l.map((x) => x.textContent)); check('누르면 파일 이름과 명령 목록이 열린다', rows.length === 4 && /form\.css/.test(rows[0]) && /npm test/.test(rows[1]) && /실패/.test(rows[1]), rows); await shot('rv-done', 'pc-tools-open');
     await page.click(N('rv-done') + ' [data-action=read-fold]'); await sleep(200); check('접힌 글이 펴진다', (await look('rv-done')).peer[0].cut === false);
 
-    await fly(page, 'rv-work'); r = await look('rv-work'); check('한 카드에서 고르면 다른 카드도 읽기가 된다', r.read && !r.term && call('settings.get').settings.cardFace === 'read', { read: r.read, term: r.term }); check('일하는 중: 설명, 시간, 단계', r.k === 'work' && r.now === '전체 시험 돌리기' && /^3분/.test(r.time) && r.steps === 4, { now: r.now, time: r.time, steps: r.steps }); await shot('rv-work', 'pc-work');
+    await fly(page, 'rv-work'); r = await look('rv-work'); check('한 카드에서 고르면 다른 카드도 읽기가 된다', r.read && !r.term && call('settings.get').settings.cardFace === 'read', { read: r.read, term: r.term }); check('일하는 중: 설명, 시간, 단계', r.k === 'work' && r.now === '명령 실행 중: 전체 시험 돌리기' && /^9분/.test(r.time) /* 턴이 아니라 그 명령의 시간 */ && r.steps === 4, { now: r.now, time: r.time, steps: r.steps }); await shot('rv-work', 'pc-work');
     rd.add('rv-work', [L.done(31, 'open1'), L.text(32, '시험이 **끝났습니다**.')]); await sleep(3200);
     let live = await page.locator(N('rv-work') + ' [data-role=read-answer]').last().textContent(); r = await look('rv-work'); check('새로 쓰인 답이 붙고 끝을 따라간다', /끝났습니다/.test(live) && r.atEnd, { live, now: r.now });
     await page.evaluate((s) => { document.querySelector(s + ' [data-role=read-log]').scrollTop = 0; }, N('rv-work')); await sleep(300); rd.add('rv-work', [L.text(33, '한 줄 더')]); await sleep(3000);

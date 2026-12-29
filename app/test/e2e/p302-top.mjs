@@ -2,7 +2,7 @@
 // 사이드바 모두 접기·모두 열기, Hermes 종류 아이콘(OMH 앱 아이콘)이 판 카드·사이드바·레일에.
 // 판: 따로 띄운 개발용 판(atrium-dev-p302, 48052, backend/.dev)만. 창의 원격 디버깅 포트 9533. 한 번에 한 창.
 // 세션: 셸 셋(하나는 아이콘 hermes 런처로 띄워 flavor hermes), 폴더(그룹) 하나에 워크스페이스 둘.
-// 실행: node app/test/e2e/p302-top.mjs <setup|pc|stop> [round]   결과는 워크트리의 experiments/p302/<round>/(저장소 밖).
+// 실행: node app/test/e2e/p302-top.mjs <setup|pc|fold|stop> [round](fold: 사이드바 접기 세 단추만, 보통 폭과 가장 좁은 폭)   결과는 워크트리의 experiments/p302/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -183,6 +183,46 @@ async function pc() {
   } finally { await closeApp(app); }
 }
 
+// 사이드바 접기 세 단추: 모두 접기 · 워크스페이스까지만 열기(세션 줄 없음, 배지만) · 모두 열기. 보통 폭과 가장 좁은 폭(240)
+async function fold() {
+  const { app, page } = await launch({ log, env: { ...ENV }, args: [`--remote-debugging-port=${DEBUG}`, ...AWAKE] });
+  try {
+    await awayWin(app);
+    await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 60000 }); await sleep(2500);
+    call('settings.set', { key: 'language', value: 'ko' });
+    await page.setViewportSize({ width: 1400, height: 900 }).catch(() => {}); await sleep(600);
+    if (!(await page.evaluate(() => !!document.querySelector('[data-role=sidebar]')))) { await page.click('[data-role=top-left] [data-action=sidebar]'); await sleep(900); }
+    await fakeInbox(page);
+    const read = () => page.evaluate(() => {
+      const sb = document.querySelector('[data-role=sidebar]'), R = (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; };
+      return { side: R(sb), rows: [...sb.querySelectorAll('[data-sb]')].map((e) => ({ type: e.dataset.sb, name: e.dataset.name || '', folded: e.classList.contains('folded'), counts: Object.fromEntries([...e.querySelectorAll('.mt-sb2-c [data-count]')].map((c) => [c.dataset.count, Number(c.textContent)])) })),
+        tools: [...sb.querySelectorAll('.mt-sb2-tools button')].map((b) => ({ a: b.dataset.action, title: b.title, ...R(b) })), saved: JSON.parse(localStorage.getItem('mt.sidebar') || '{}').collapsed };
+    });
+    const click = async (a) => { await page.click(`[data-role=sidebar] [data-action=${a}]`); await sleep(500); return read(); };
+    const n = (v) => v.rows.filter((r) => r.type === 'session').length;
+    for (const [tag, width] of [['normal', 340], ['narrow', 240]]) {
+      const h = await page.evaluate(() => { const r = document.querySelector('[data-role=sidebar-resize]').getBoundingClientRect(); return { x: r.x + r.width / 2, right: document.querySelector('[data-role=sidebar]').getBoundingClientRect().right }; });
+      await page.mouse.move(h.x, 500); await page.mouse.down(); await page.mouse.move(h.x + width - h.right, 500, { steps: 5 }); await page.mouse.up(); await sleep(500);
+      const clip = { x: 0, y: 0, width: width + 20, height: 520 };
+      const open = await click('unfold-all'); await shot(page, `fold-${tag}-open`, { clip });
+      const mid = await click('fold-ws'); await shot(page, `fold-${tag}-workspaces`, { clip });
+      check(`[${tag}] 폭 ${width}`, Math.abs(mid.side.right - mid.side.x - width) <= 2, mid.side);
+      check(`[${tag}] 단추가 한 줄로 사이드바 안에`, mid.tools.length === 5 && mid.tools.every((b) => b.right <= mid.side.right && Math.abs(b.y - mid.tools[0].y) <= 1), mid.tools);
+      check(`[${tag}] 워크스페이스까지만: 세션 줄 없음, 폴더 열림, 워크스페이스 접힘`, n(open) > 0 && n(mid) === 0 && mid.rows.filter((r) => r.type === 'group').every((r) => !r.folded) && mid.rows.filter((r) => r.type === 'ws').length === 3 && mid.rows.filter((r) => r.type === 'ws').every((r) => r.folded), mid.rows);
+      check(`[${tag}] 숨긴 세션은 배지로`, mid.rows.some((r) => r.type === 'ws' && r.counts.need === 1 && r.counts.error === 1 && r.counts.working === 2), mid.rows);
+      check(`[${tag}] 접힘 기억은 셋째 값`, mid.rows.length && Object.entries(mid.saved).every(([k, v]) => (k.startsWith('g:') ? v === false : v === 'quiet')), mid.saved);
+      const arrow = async () => { await page.click('[data-role=sidebar] [data-sb=ws]:has([data-count=need]) [data-action=fold]'); await sleep(400); return read(); };
+      const a1 = await arrow(), a2 = await arrow();
+      check(`[${tag}] 화살표로 열었다 접으면 보통 접힘(기다림·오류·실행 중 줄)`, n(a1) === 6 && n(a2) === 4, [n(a1), n(a2)]);
+      await click('fold-ws');
+      const all = await click('fold-all'); await shot(page, `fold-${tag}-all`, { clip });
+      check(`[${tag}] 모두 접기는 예전대로`, Object.values(all.saved).every((v) => v === true) && n(all) === 4, all.rows);
+      const back = await click('unfold-all');
+      check(`[${tag}] 모두 열기는 예전대로`, Object.values(back.saved).every((v) => v === false) && n(back) === n(open), back.saved);
+    }
+  } finally { await closeApp(app); }
+}
+
 async function stopAll() {
   for (const n of NAMES) { try { if (sess(n)) log(atrium('kill', n, '--yes')); } catch (e) { log('kill ' + e.message); } }
   try { log(atrium('terminal', 'stop', '--yes')); } catch (e) { log('terminal stop ' + e.message); }
@@ -192,6 +232,7 @@ async function stopAll() {
 try {
   if (WHAT === 'setup') await setup();
   else if (WHAT === 'pc') await pc();
+  else if (WHAT === 'fold') await fold();
   else if (WHAT === 'stop') await stopAll();
 } catch (e) {
   check('시험이 끝까지 돌았다', false, e.stack || e.message);

@@ -280,18 +280,23 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     if (first) changed();
   }
 
-  async function targetOf(root) {
+  // sid: 옛 주인. 모더레이터의 워커였으면 그 묶음 브랜치(그 브랜치가 없어졌으면 merge.json 대상, bundle.mjs)
+  //   own: 판정할 워크트리의 브랜치. 그것이 묶음 브랜치 자신이면(모더레이터의 트리를 함께 쓴 하위가 마지막 주인) merge.json 대상으로 본다
+  async function targetOf(root, sid = null, own = null) {
     let cfg = null;
     try { cfg = readMergeConfig(root).config; } catch {}
-    return (cfg && cfg.target) || (await branchOf(root).catch(() => null));
+    const base = (cfg && cfg.target) || (await branchOf(root).catch(() => null));
+    const bs = sid && b.lander && b.lander.bundles ? b.lander.bundles : null;
+    const v = bs ? (await bs.resolve(root, bs.storedOf(sid), base)).target : base;
+    return own && v === own ? base : v;
   }
   // 판정: 지울 수 있으면 지우고 알린다, 아니면 주인 없음으로 두고 카드
   async function judge(w, x, merge) {
-    const target = await targetOf(w.root);
+    const former = formerOf(x.key);
+    const target = await targetOf(w.root, former.sid, x.branch || null);
     if (!target) return;
     const owned = ownedFns.get(w.key);
     if (owned && owned(x.key) > 0) return; // 그새 세션이 들었다
-    const former = formerOf(x.key);
     const skip = merge ? null : copySkip(x.key, x.path);
     const r = await b.lander.clean({ root: w.root, worktree: x.path, branch: x.branch || null, target, keepBranch: true, parent: former.parent, name: former.name, ...(skip ? { skipUntracked: skip } : {}) });
     if (r.ok) {
@@ -303,6 +308,7 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
       changed();
       return;
     }
+    if (r.why === 'bundle_open') return; // 닫힌 모더레이터의 묶음에 워커가 아직 일한다: 카드도 띄우지 않고 다음에 다시 본다
     const loss = await measureLoss(x.path, target, skip);
     const first = !status.has(x.key);
     status.set(x.key, { key: x.key, wsKey: w.key, root: w.root, path: x.path, branch: x.branch || null, head: x.head || null, merge, why: r.why || 'kept', dirty: loss.dirty, ahead: loss.ahead, ...(r.why === 'ignored_failed' ? { ignored: r.ignored } : {}), checkedAt: now() });
@@ -393,7 +399,7 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
       event('worktree_orphan_removed', { key: entry.wsKey, path: x.path, branch: x.branch || null, by: 'human', via: via || null, ok: !!r.ok, why: r.why || null, leftover: r.leftover || null, ...(r.ignored ? { ignored: r.ignored } : {}) });
       log('orphan worktree ' + (r.ok ? 'removed' : 'not removed') + ' by human ' + x.path + ' ' + JSON.stringify(r));
       if (r.why === 'ignored_failed') {
-        const loss = await measureLoss(x.path, await targetOf(x.root));
+        const loss = await measureLoss(x.path, await targetOf(x.root, formerOf(x.key).sid, x.branch || null));
         status.set(x.key, { key: x.key, wsKey: entry.wsKey, root: x.root, path: x.path, branch: x.branch || null, head: null, merge: false, ...(status.get(x.key) || {}), why: r.why, dirty: loss.dirty, ahead: loss.ahead, ignored: r.ignored, checkedAt: now() });
         ask = true;
       } else if (r.ignored) { closedCache = null; const former = formerOf(x.key); const to = notifyTarget({ key: entry.wsKey, root: x.root }, former); if (to) b.lander.tellIgnored(to.sessionId, { worktree: x.path, name: former.name }, r); }

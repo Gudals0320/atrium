@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { PEOPLE_PILLS, peoplePills, topFit } from '../src/renderer/lib/top-pills.js';
-import { foldAllMap, buildRows } from '../src/renderer/lib/sidebar-tree.js';
+import { foldAllMap, FOLD_QUIET, buildRows, headBadges } from '../src/renderer/lib/sidebar-tree.js';
 import { KINDS, kindOf, logoFor } from '../src/renderer/lib/kinds.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
 import { translate } from '../src/renderer/lib/i18n.js';
@@ -83,10 +83,52 @@ test('모두 접기·모두 열기: 폴더(g:ID)와 워크스페이스 전부의
   assert.deepEqual(all.filter((r) => r.type === 'session').map((r) => r.s.name).sort(), ['idle', 'need', 'run']);
 });
 
-test('사이드바 머리의 두 단추가 접힘 기억을 바꾼다(persist), 글은 모두 접기·모두 열기', () => {
+test('워크스페이스까지만 열기: 폴더는 열고 워크스페이스는 세션 줄 없이 접는다(폴더 밖, 자동 묶음도)', () => {
+  const Q = FOLD_QUIET;
+  const ws = [{ key: 'A' }, { key: 'B' }, { key: 'C' }, { key: 'D' }];
+  const groups = [{ id: 'g1', name: 'F', members: ['A'] }, { id: 'a1', name: 'root', auto: true, root: 'c:/root', members: ['B', 'C'] }]; // D는 폴더 밖
+  const want = { A: Q, B: Q, C: Q, D: Q, 'g:g1': false, 'g:a1': false };
+  const before = { 'g:g1': true, A: false, OLD: true };
+  const mid = foldAllMap(before, ws, groups, Q);
+  assert.deepEqual(mid, { ...want, OLD: true });
+  assert.deepEqual(before, { 'g:g1': true, A: false, OLD: true }, '받은 것은 바꾸지 않는다');
+  assert.deepEqual(foldAllMap(foldAllMap({}, ws, groups, true), ws, groups, Q), want);
+  assert.deepEqual(foldAllMap(foldAllMap({}, ws, groups, false), ws, groups, Q), want);
+  assert.deepEqual(JSON.parse(JSON.stringify(mid)), mid, '창 프로필에 그대로 남는다');
+  const sessions = [
+    { sessionId: '1', name: 'need', workspaceKey: 'A', state: 'waiting' }, { sessionId: '2', name: 'fail', workspaceKey: 'B', state: 'error' },
+    { sessionId: '3', name: 'run', workspaceKey: 'C', state: 'working' }, { sessionId: '4', name: 'idle', workspaceKey: 'D', state: 'ready' },
+  ];
+  const build = (collapsed) => buildRows({ workspaces: ws, groups, sessions, collapsed, extra: { A: true }, data: { workspaces: [{ key: 'A', closed: [{ sessionId: 'x1', name: 'old' }], convos: [], archived: 0 }] } }).rows;
+  const names = (rows) => rows.filter((r) => r.type === 'session').map((r) => r.s.name).sort();
+  const rows = build(mid);
+  assert.ok(rows.every((r) => r.type === 'group' || r.type === 'ws'), '폴더와 워크스페이스 줄만');
+  assert.ok(rows.filter((r) => r.type === 'group').every((r) => r.open) && rows.filter((r) => r.type === 'ws').length === 4 && rows.filter((r) => r.type === 'ws').every((r) => !r.open));
+  // 숨긴 세션은 머리줄 배지로 알아본다
+  const badge = (k) => { const r = rows.find((x) => x.id === `w:${k}`); return headBadges(r.c, r.open); };
+  assert.deepEqual([badge('A'), badge('B'), badge('C')], [{ need: 1, error: 0, working: 0 }, { need: 0, error: 1, working: 0 }, { need: 0, error: 0, working: 1 }]);
+  // 그 위 폴더를 접어도 숨긴 채다
+  assert.deepEqual(names(build({ ...mid, 'g:g1': true, 'g:a1': true })), []);
+  // 화살표로 열었다 접으면 보통 접힘(P265 줄). 모두 접기·모두 열기는 이 값을 지운다
+  const openedA = { ...mid, A: !mid.A };
+  assert.equal(openedA.A, false); assert.deepEqual(names(build(openedA)), ['need']);
+  const closedA = { ...openedA, A: !openedA.A };
+  assert.equal(closedA.A, true); assert.deepEqual(names(build(closedA)), ['need']);
+  assert.deepEqual(names(build(foldAllMap(mid, ws, groups, true))), ['fail', 'need', 'run']);
+  assert.deepEqual(names(build(foldAllMap(mid, ws, groups, false))), ['fail', 'idle', 'need', 'run']);
+  assert.ok(![...Object.values(foldAllMap(mid, ws, groups, true)), ...Object.values(foldAllMap(mid, ws, groups, false))].includes(Q));
+  // 옛 접힘 기억(true/false만)은 그대로 읽는다
+  assert.deepEqual(names(build({ A: true, B: false, C: true, D: true })), ['fail', 'need', 'run']);
+});
+
+test('사이드바 머리의 세 단추가 접힘 기억을 바꾼다(persist), 글은 모두 접기·워크스페이스까지만 열기·모두 열기', () => {
   const sb = read('Sidebar.jsx');
   assert.ok(sb.includes('data-action="fold-all"') && sb.includes('data-action="unfold-all"'));
   assert.ok(sb.includes('onClick={() => foldAll(true)}') && sb.includes('onClick={() => foldAll(false)}'));
+  const at = ['fold-all', 'fold-ws', 'unfold-all'].map((a) => sb.indexOf(`data-action="${a}"`));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], '가운데가 워크스페이스까지만 열기');
+  assert.ok(sb.includes('onClick={() => foldAll(FOLD_QUIET)}'));
+  assert.equal(translate('ko', 'sb2.foldWs'), '워크스페이스까지만 열기(세션 숨김)'); assert.equal(translate('en', 'sb2.foldWs'), 'Show workspaces only (sessions hidden)');
   const fn = sb.slice(sb.indexOf('function foldAll('), sb.indexOf('function toggleExtra('));
   assert.ok(fn.includes('foldAllMap(side.collapsed, st.workspaces, st.groups, fold)') && fn.includes('persist()'));
   assert.equal(translate('ko', 'sb2.foldAll'), '모두 접기'); assert.equal(translate('ko', 'sb2.unfoldAll'), '모두 열기');

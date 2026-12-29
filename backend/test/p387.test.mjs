@@ -17,14 +17,14 @@ const files = () => { const o = { 'text-limits.mjs': read('text-limits.mjs') }; 
 test('P387 상한 값은 옮기기 전 시험의 식 그대로', () => {
   // 옮기기 전 p8·p41·p46·p143·p204·p181·p334·p375 시험에 적혀 있던 식(값을 바꾸지 않는다)
   const before = {
-    p8: 2 * 3107 + 80 + 230 + 690 + 700 + 300 + 450 + 1000 + 1000 + 300 + 700 + 250 + 450 + 300 + 400 + 150 + 400 + 400, // P396: + 400(옮긴 뒤 더한 단계)
-    p41: 10700 + 900 + 300 + 450 + 300 + 400 + 150 + 400 + 400,
-    p46: 11000 + 900 + 450 + 300 + 400 + 150 + 400 + 400,
+    p8: 2 * 3107 + 80 + 230 + 690 + 700 + 300 + 450 + 1000 + 1000 + 300 + 700 + 250 + 450 + 300 + 400 + 150 + 400 + 400 + 500, // P396: + 400(옮긴 뒤 더한 단계). + 500: 모더레이터 한 줄(2026-12-29)
+    p41: 10700 + 900 + 300 + 450 + 300 + 400 + 150 + 400 + 400 + 500,
+    p46: 11000 + 900 + 450 + 300 + 400 + 150 + 400 + 400 + 500,
     'p143-board': 2088 + 100 + 160, 'p204-board': 2070 + 100 + 175, 'p181-board': 2070 + 100 + 175, 'p181-harness': 1217 + 100 + 20 /* P416: 옮긴 뒤 더한 단계([Atrium] 머리와 옛 머리) */ + 170 + 80 /* P453: 원격 리눅스 워커 한 줄 */, 'p334-record': 160, 'p375-news-all': 400 + 100 + 100 /* P443: 옮긴 뒤 더한 단계(이어 가기 한 줄) */, 'p375-news-line': 110,
   };
   assert.deepEqual(Object.fromEntries(LIMITS.map((l) => [l.id, limitOf(l.id)])), before);
   assert.deepEqual(Object.fromEntries(LIMITS.map((l) => [l.id, l.op])), { p8: '<=', p41: '<', p46: '<', 'p143-board': '<', 'p204-board': '<=', 'p181-board': '<=', 'p181-harness': '<=', 'p334-record': '<', 'p375-news-all': '<=', 'p375-news-line': '<=' });
-  for (const l of LIMITS) for (const [n, why] of l.steps) assert.ok(Number.isInteger(n) && n > 0 && /^P\d+/.test(why), `${l.id}: [${n}, ${why}]`);
+  for (const l of LIMITS) for (const [n, why] of l.steps) assert.ok(Number.isInteger(n) && n > 0 && (/^P\d+/.test(why) || /\(20\d\d-\d\d-\d\d/.test(why)), `${l.id}: [${n}, ${why}]`);
   assert.throws(() => limitOf('nope'), /없는 상한/);
 });
 
@@ -59,7 +59,7 @@ test('P387 지금 글: 모든 상한 안, 남은 크기와 시험 줄, 스킬 �
   }
   const txt = skillReport(rows);
   assert.match(txt, /check:skill 정적 검사 통과\(상한 10개/);
-  assert.match(txt, /p41 +p41\.test\.mjs:\d+ +skill B +\d+ +<14000 +\d+/); // P396
+  assert.match(txt, /p41 +p41\.test\.mjs:\d+ +skill B +\d+ +<14500 +\d+/); // P396, 모더레이터 한 줄
 });
 
 test('P387 넘으면: 넘은 크기, 떨어지는 시험과 줄, 고칠 줄(steps 끝), 같은 글을 재는 상한 함께', () => {
@@ -72,7 +72,7 @@ test('P387 넘으면: 넘은 크기, 떨어지는 시험과 줄, 고칠 줄(step
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   assert.equal(by.p41.over, 1); assert.equal(by.p46.over, 1); assert.equal(by.p8.over, 0); assert.equal(by['p204-board'].over, 0);
   const txt = skillReport(rows);
-  assert.match(txt, /- p41 실패: atrium 스킬 글\(boardSkill\(\)\) \d+B, 상한 < 14000B → 1B 넘음/); // P396
+  assert.match(txt, /- p41 실패: atrium 스킬 글\(boardSkill\(\)\) \d+B, 상한 < 14500B → 1B 넘음/); // P396, 모더레이터 한 줄
   assert.ok(txt.includes(`떨어지는 시험: backend/test/p41.test.mjs:${by.p41.testLine} 'P41 스킬 글과 짧은 안내…'`));
   assert.ok(txt.includes(`backend/test/text-limits.mjs:${by.p41.stepsLine}(p41 steps 끝)`));
   assert.match(txt, /backend\/src\/branch\.mjs SKILL_BODY/);
@@ -88,7 +88,7 @@ test('P387 비교 꼴 경계: <=는 상한과 같으면 통과, <는 같으면 1
   assert.equal(at('p204-board', 2345).over, 0); assert.equal(at('p204-board', 2345).left, 0); // P443: 상한 +175. P396: 상한 +100
   assert.equal(at('p204-board', 2346).over, 1);
   assert.equal(at('p143-board', 2347).over, 0); assert.equal(at('p143-board', 2348).over, 1); // P443: 상한 +160
-  assert.equal(at('p41', 13999).over, 0); assert.equal(at('p41', 14000).over, 1);
+  assert.equal(at('p41', 14499).over, 0); assert.equal(at('p41', 14500).over, 1);
   assert.equal(sizeOf('skill', '가'), 3); assert.equal(sizeOf('board', '가'), 1);
 });
 

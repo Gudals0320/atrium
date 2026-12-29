@@ -432,7 +432,8 @@ test('P504 C6·C7 스킬 글의 레인 절은 두 줄이고 atrium guide lane을
   assert.ok(body.length >= 2 && body.length <= 3);
   assert.match(body[0], /atrium plan list/); assert.match(body[0], /atrium guide lane/);
   assert.match(body[1], /읽기만 한다/); assert.match(body[1], /--item/);
-  assert.ok(Buffer.byteLength(skill) < 13849, '스킬 글이 줄었다(고치기 전 13849B)');
+  const rest = skill.split('\n').filter((l) => !l.includes('--moderator')).join('\n'); // 뒤에 더한 모더레이터 한 줄(2026-12-29)은 빼고 견준다
+  assert.ok(Buffer.byteLength(rest) < 13849, '스킬 글이 줄었다(고치기 전 13849B)');
 });
 
 test('P504 C7 관리자가 안내를 본다: plan new·넘겨받은 plan owner·관리자의 plan show 응답 끝 한 줄. 남의 레인·넘겨준 쪽에는 없다', async () => {

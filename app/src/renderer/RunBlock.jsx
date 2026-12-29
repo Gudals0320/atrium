@@ -22,6 +22,7 @@ export function RunBlock({ s, v, phone = false, crew = NONE, sel = null, onOpen 
   const timed = kinds.some((x) => x.rows.some((r) => r.at || r.state === 'running'));
   useEffect(() => { if (!timed) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [timed]);
   useEffect(() => { setPick((p) => { const l = Object.keys(p), keep = l.filter((k) => names.split(',').includes(k)); return keep.length === l.length ? p : Object.fromEntries(keep.map((k) => [k, p[k]])); }); if (!names) { setLine(false); setFull(null); } }, [names]); // 사라진 종류는 다음에 처음 모양으로
+  useEffect(() => { setPick({}); }, [low]); // 한 줄 모양의 목록은 다 편 채 열린다(넓을 때 접은 것이 따라오지 않게)
   // 오른쪽 끝을 대화 글에 맞추고(대화 칸의 스크롤 막대만큼, 제 막대가 있으면 뺀다) 낮은 칸인지 본다
   const fit = () => {
     const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'); if (!log) return null;
