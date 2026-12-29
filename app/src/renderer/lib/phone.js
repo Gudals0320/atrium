@@ -169,7 +169,7 @@ export function sendPlan(s, text, opts = {}) {
   const body = String(text || '').replace(/\r\n?/g, '\n');
   if (!body.trim()) return null;
   if (s && s.kind === 'shell') return { method: 'terminal.input', data: body.replace(/\n+$/, '') + '\r' };
-  return { method: 'session.send', text: body, ...(opts.steer && !steerBlock(s) ? { steer: true } : {}) };
+  return { method: 'session.send', text: body, ...(opts.steer && !steerBlock(s) && !(s && s.rest) ? { steer: true } : {}) }; // 뒤 일만 도는 세션(rest)은 쉬는 세션처럼 바로 들어간다
 }
 
 // 다음 응답 필요: 지금 세션 다음(없으면 처음). 지금 세션밖에 없으면 null

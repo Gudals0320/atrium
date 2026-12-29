@@ -89,7 +89,12 @@ test('아래 줄: 상태마다', () => {
   const f = { fail: "The 'x' model is not supported.", now }, over = { turn: { startedAt: 1000, endedAt: 3000 } }; // Codex: 판은 끝난 턴으로 안다
   assert.deepEqual([nowRow(S(over), f, tk).k, nowRow(S(over), f, tk).text, nowRow(S({ ...over, state: 'working' }), f, tk).k, nowRow(S({ state: 'sleeping' }), f, tk).k], ['err', f.fail, 'work', 'sleep'], '기록에 적힌 까닭');
   assert.deepEqual([nowRow(S({ state: 'sleeping' }), {}, tk).k, nowRow(S({ state: 'sleeping', waking: {} }), {}, tk).k, nowRow(S({ state: 'exited' }), {}, tk).k], ['sleep', 'work', 'end']);
-  assert.match(nowRow(S({ background: { n: 2 }, turn: { startedAt: 1, endedAt: 2 } }), {}, tk).text, /백그라운드 일 2개/);
+  // 뒤 일만 남은 세션은 끝난 턴이다: 상태가 working이어도(판이 rest로 말한다) 생각하는 중이 아니고 걸린 시간이 선다. 뒤 일은 아래 덩어리에만 있다
+  const end = { startedAt: 1000, endedAt: 61000 }, bg = { background: { n: 2 } };
+  for (const s of [S({ ...bg, turn: end }), S({ ...bg, state: 'working', rest: true, turn: end })]) { const r = nowRow(s, { now }, tk); assert.deepEqual([r.k, r.text, r.ms, rowPlace(r)], ['done', '끝남', 60000, 'tail']); }
+  const ph = nowRow({ state: 'working', rest: true, turnAt: 1000 }, { turn: end, now }, tk); assert.deepEqual([ph.k, ph.ms], ['done', 60000], '휴대폰 줄');
+  assert.equal(nowRow(S({ ...bg, state: 'working', turn: end }), { now }, tk).text, '생각하는 중', 'rest가 없으면 스스로 연 턴일 수 있다');
+  assert.equal(nowRow(S({ background: { n: 0 } }), {}, tk).k, 'idle');
 });
 
 test('단계 표시: 할 일이 있을 때만, 많으면 칸을 줄이고 수를 보인다', () => {
@@ -198,7 +203,7 @@ test('멈추기 단추: 일하는 동안만, Esc 한 번이 턴을 멈추는 종
   assert.ok(canStop(w)); assert.ok(canStop({ ...w, kind: 'codex' })); assert.ok(!canStop({ ...w, kind: 'dsh' })); assert.ok(!canStop({ ...w, billing: 'sdk' }));
   for (const state of ['ready', 'waiting', 'trust_wait', 'sleeping', 'starting', 'exited', 'error']) assert.ok(!canStop({ ...w, state }), state);
   // 턴은 끝났고 뒤 일만 돈다. 휴대폰 줄(turnAt)은 같은 턴일 때만 읽은 턴을 믿는다
-  assert.ok(!canStop({ ...w, turn: { startedAt: 5, endedAt: 9 } })); const p = { state: 'working', turnAt: 5 }; assert.ok(!canStop(p, { startedAt: 5, endedAt: 9 })); assert.ok(canStop(p, { startedAt: 1, endedAt: 3 })); assert.ok(canStop(p));
+  assert.ok(!canStop({ ...w, turn: { startedAt: 5, endedAt: 9 } })); const p = { state: 'working', turnAt: 5 }; assert.ok(!canStop(p, { startedAt: 5, endedAt: 9 })); assert.ok(canStop(p, { startedAt: 1, endedAt: 3 })); assert.ok(canStop(p)); assert.ok(!canStop({ ...p, rest: true }));
 });
 test('멈추기 단추: 누르면 멈추는 중, 오래 그대로면 말하고, 보내지 못한 까닭을 보이고, 새 턴이면 처음으로', () => {
   const s = { turn: { startedAt: 5 } }, p = stopPress(s, 1000);

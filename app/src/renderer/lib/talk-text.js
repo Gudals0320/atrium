@@ -41,7 +41,7 @@ export function nowLine(s, st, card, t) {
   return firstLine(s.lastAnswer) || firstLine(s.line && s.line.kind === 'answer' ? s.line.text : '');
 }
 // 입력칸의 흐린 글
-export const inputHint = (s, st, canSteer, t) => t(st.k === 'off' ? 'talks.in.off' : s.state === 'sleeping' && !s.waking ? 'talks.in.sleep' : st.k === 'turn' && st.why === 'ask' ? 'talks.in.ask' : s.state === 'working' ? (canSteer ? 'talks.in.steer' : 'talks.in.work') : 'talks.in.say');
+export const inputHint = (s, st, canSteer, t) => t(st.k === 'off' ? 'talks.in.off' : s.state === 'sleeping' && !s.waking ? 'talks.in.sleep' : st.k === 'turn' && st.why === 'ask' ? 'talks.in.ask' : s.state === 'working' && !s.rest ? (canSteer ? 'talks.in.steer' : 'talks.in.work') : 'talks.in.say');
 
 // 하위 세션 수: 부모 → { need, work, done }
 export function workerCounts(sessions) {

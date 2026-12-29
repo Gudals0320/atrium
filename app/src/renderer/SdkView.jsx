@@ -24,7 +24,7 @@ export function SdkInput({ s, compact = false }) {
     const mark = sendMark(gate.current);
     let ok = false;
     setBusy(true);
-    try { await api.call('session.send', { target: [s.address || s.name], text, ...(steer && s.state === 'working' ? { steer: true } : {}), source: 'bar' }); ok = true; }
+    try { await api.call('session.send', { target: [s.address || s.name], text, ...(steer && s.state === 'working' && !s.rest ? { steer: true } : {}), source: 'bar' }); ok = true; }
     catch (e) { toast(t('sdkSession.sendFailed', { error: errText(e) }), 'error'); }
     finally { setBusy(false); if (leaveSend(gate.current, mark, ok)) setVal(''); }
   };
@@ -36,7 +36,7 @@ export function SdkInput({ s, compact = false }) {
         onChange={(e) => { noteEdit(gate.current); setVal(e.target.value); }} onKeyDown={(e) => { const k = sendKey(e.nativeEvent); if (k) { e.preventDefault(); if (k === 'send') send(); } }} />
       <div className="mt-sdk-bar">
         <span className={`mt-sdk-proc dim${alive ? ' on' : ''}`} data-role="sdk-proc" data-alive={alive ? '1' : '0'}>{alive ? t('sdkSession.alive') : t('sdkSession.idle')}</span>
-        {s.state === 'working' && <label className="mt-check" title={t('sdkSession.steerTitle')}><input type="checkbox" data-role="sdk-steer" checked={steer} onChange={(e) => setSteer(e.target.checked)} />{t('sdkSession.steer')}</label>}
+        {s.state === 'working' && !s.rest && <label className="mt-check" title={t('sdkSession.steerTitle')}><input type="checkbox" data-role="sdk-steer" checked={steer} onChange={(e) => setSteer(e.target.checked)} />{t('sdkSession.steer')}</label>}
         {alive && <button className="mt-btn small" data-action="sdk-stop" title={t('sdkSession.stopTitle')} onClick={stop}>{t('sdkSession.stop')}</button>}
         <button className="mt-btn small primary" data-action="sdk-send" disabled={busy || !sdkDraft(val)} onClick={send}>{t('sdkSession.send')}</button>
       </div>
