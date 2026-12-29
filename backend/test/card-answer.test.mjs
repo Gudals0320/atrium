@@ -275,7 +275,7 @@ test('턴 끝 판정이 늦는 사이 사람이 또 쓰면 그 판정으로 닫�
     await until(() => j.calls.length === 3); await tick(20); assert.equal(t.open(s).length, 1);
     const u = t.add('u'); const h = t.D.askVerb(u, { question: '둘째 카드?' }); t.D.askVerb(u, { question: '셋째 카드?' }); t.later();
     fakeJudge(t.b, () => 'answered', { delay: 60 }); t.D.onHuman(u.sessionId, 'terminal', { text: '좋아 그렇게 바꿔서 하자' }); await tick(5);
-    t.D.answer({ id: h.id, text: '그래' }); t.D.undo({ id: h.id }); await tick(120); assert.deepEqual(t.open(u).map((d) => d.id), [h.id]);
+    t.D.answer({ id: h.id, answer: '그래' }); t.D.undo({ id: h.id }); await tick(120); assert.deepEqual(t.open(u).map((d) => d.id), [h.id]);
   } finally { t.done(); }
 });
 test('되물어 남은 카드와 똑같은 질문을 손으로 다시 남기면 새 카드가 갈음한다', async () => {

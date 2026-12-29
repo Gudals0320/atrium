@@ -285,12 +285,11 @@ export class Backend {
     const voiceFinish = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FINISH_MS) : NaN; // 개발용 판만: 마지막 확정 기다림을 줄이는 시험용
     // 다듬기: 설정 voiceFix를 켜고 ANTHROPIC_API_KEY(보관함 → 판 환경)가 있을 때만. 개발용 판만 ATRIUM_VOICE_FIX_URL(가짜 API)
     const fixUrl = cfg.profile === 'dev' && process.env.ATRIUM_VOICE_FIX_URL ? process.env.ATRIUM_VOICE_FIX_URL : undefined;
-    const fixWait = cfg.profile === 'dev' ? Number(process.env.ATRIUM_VOICE_FIX_WAIT_MS) : NaN; // 개발용 판만: 시험용 기다림 상한
     // 이번 달 다듬기 사용량(토큰만, 글은 없음): 판 기록 meta, 설정 › 음성이 보인다
     this.voiceFixUsage = new FixUsage({ get: () => this.store.getMeta(VOICE_FIX_USAGE_META), set: (d) => this.store.setMeta(VOICE_FIX_USAGE_META, d) });
     this.voiceFixer = new VoiceFixer({ enabled: () => !!voiceSettings().voiceFix, key: () => boardKeyValue(this.keys, VOICE_FIX_KEY), ...(fixUrl ? { url: fixUrl } : {}), log: (m) => this.log(m), lang: () => voiceSettings().voiceLanguage,
       onUsage: (t) => { try { this.voiceFixUsage.add(t); } catch (e) { this.log('voice fix: usage not saved (' + (e.code || 'error') + ')'); } this.voiceStatusChanged(); } });
-    this.voice = new VoiceRelay({ engine: this.voiceEngines, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h), ...(fixWait > 0 ? { fixWaitMs: fixWait } : {}) });
+    this.voice = new VoiceRelay({ engine: this.voiceEngines, language: () => voiceSettings().voiceLanguage, log: (m) => this.log(m), ...(voiceIdle > 0 ? { idleMs: voiceIdle } : {}), ...(voiceFinish > 0 ? { finishWaitMs: voiceFinish } : {}), fixer: this.voiceFixer, contextOf: (h) => this.voiceFixContext(h) });
     Object.assign(this.api.handlers, this.voice.handlers);
     this.voiceInstall.on('change', () => this.voiceStatusChanged());
     this.voiceEngines.on('phase', () => this.voiceStatusChanged());

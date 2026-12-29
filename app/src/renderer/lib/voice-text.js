@@ -145,6 +145,18 @@ export function voiceErrorKey(code) {
   }
 }
 
+// 녹음 중 이 자리(e.target)에서 누른 Enter를 녹음 중인 입력칸이 받는가. 글 칸(그 입력칸 것도: 제 키 처리가 있다)·터미널·대화상자·메뉴는 제 Enter를 지킨다
+// mic: 그 녹음의 마이크 단추(Enter는 보내기), field: 그 입력칸, byKey: 키보드로 옮긴 초점, modal: 대화상자가 떠 있거나 다른 곳이 키를 기다린다
+const OWN_ENTER = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], .xterm, [role="dialog"], [role="menu"], .mt-menu, .mt-dropdown, .mt-kill';
+export function enterFree(el, { mic = null, field = null, byKey = false, modal = false } = {}) {
+  if (modal) return false;
+  if (!el || !el.closest) return true;
+  if (mic && (el === mic || mic.contains(el))) return true;
+  if (el.closest(OWN_ENTER)) return false;
+  const btn = el.closest('button, a, summary, [role="button"], [tabindex="0"]');
+  return !(btn && (byKey || (field && field.parentElement && field.parentElement.contains(btn)))); // 키보드로 고른 단추·목록, 같은 입력 줄의 단추(지금 보내기)는 그 단추 것
+}
+
 // P176: 녹음 알약(화면 위)을 보일까. 녹음 중인데 마이크 단추가 안 보이면 보인다.
 // rect: 단추 자리(getBoundingClientRect), view: { w, h } 창 크기, hit: 단추 가운데를 누르면 단추에 닿는가(다른 덮개에 가리지 않음),
 // hidden: 단추가 숨은 바 안에 있다
