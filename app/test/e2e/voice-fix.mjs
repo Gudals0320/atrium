@@ -172,7 +172,7 @@ async function pc() {
     const after = (await barState(page)).value;
     check('사람이 고친 토막은 다듬기가 덮지 않는다', after === edited && !/Seg/.test(after), { edited, after });
 
-    // (5) 녹음 중 보내기(Enter): 마지막 확정 뒤 다듬기를 짧게 기다린다(백엔드 끝 줄 end send … fix)
+    // (5) 녹음 중 보내기(Enter): 마지막 확정 글만 받고 다듬기는 기다리지 않는다(걸리는 때는 voice-enter.mjs가 잰다). 끝 줄에 들은 글은 없다
     await clear();
     api.delay = 400;
     await page.click(btn);
@@ -182,7 +182,7 @@ async function pc() {
     await until(async () => (await barState(page)).state === 'idle', 15000, 50);
     await sleep(800);
     const endLine = backendLog().split('\n').filter((l) => / end send /.test(l)).pop() || '';
-    check('녹음 중 보내기: 다듬기를 기다렸다 끝낸다(로그에 횟수·시간만)', /fix \d+ \(.*changed/.test(endLine) && !/seg|Seg/.test(endLine), endLine.slice(-200));
+    check('녹음 중 보내기: 까닭이 send인 끝 줄이 남고 들은 글은 없다', / end send /.test(endLine) && !/seg|Seg/.test(endLine), endLine.slice(-200));
     check('키는 가짜 API 머리로만 갔다(로그에 키 없음)', api.keys.has(ENV.ANTHROPIC_API_KEY) && !backendLog().includes(ENV.ANTHROPIC_API_KEY));
     await shotTo(page, 'pc-3-after-send');
 

@@ -15,7 +15,7 @@
 //   마이크 단추로 멈춘 뒤 늦게 온 다듬기도 그 녹음 id로 받는다(SEG_KEEP_MS). 받는 세션(context())을 voice.start에 실어 문맥으로 쓰게 한다
 // - 녹음 중 바로 보내기(PC의 내 대화 칸과 명령줄, onSend를 준 입력칸): 마이크를 누르면 그 입력칸에 초점을 준다(키보드로 켰으면 단추에 남고, 손가락 화면은 키보드가 뜨지 않게 그대로).
 //   그 뒤 초점이 글 칸·터미널·대화상자·메뉴가 아닌 곳으로 가도 Enter·Ctrl+Enter는 녹음 중인 칸을 보낸다(lib/voice-text.js enterFree). 보낼 때는 마지막 확정 글만 기다리고 다듬기는 기다리지 않는다.
-//   마이크를 여는 중이면 녹음을 그만두고 이미 친 글을 보낸다. 앞 녹음이 마지막 글을 받는 중이면 새 녹음은 그 끝을 기다렸다 시작한다(한 창에 녹음 하나: 앞 글이 잘리지 않게)
+//   마이크가 아직 열리지 않았으면 녹음을 그만두고 이미 친 글을 보낸다. 열려서 소리를 받기 시작했으면(앞 녹음의 끝이나 시작 응답을 기다리는 중) 받은 말까지 받아 적은 뒤 보낸다(endSoon). 앞 녹음이 마지막 글을 받는 중이면 새 녹음은 그 끝을 기다렸다 시작한다(한 창에 녹음 하나: 앞 글이 잘리지 않게)
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from './api.js';
@@ -27,7 +27,7 @@ import { sendKey } from './lib/draft-send.js';
 import { shiftSpans, editSpans, addSeg, applyFix, undoFixes, pruneSpans, regAfterFix, fixPairs, fixSummary, SEG_KEEP_MS } from './lib/voice-fix.js';
 
 const ERROR_SHOW_MS = 4000;
-const PRE_BUFFER_MAX = 40; // 시작 응답 전 소리 토막(약 3초)
+const PRE_BUFFER_MAX = 80; // 시작 응답 전 소리 토막(약 7초: ENDING_WAIT_MS와 시작 응답까지)
 const PILL_CHECK_MS = 500; // P176: 마이크 단추가 보이는지 다시 보는 간격(알약의 지난 시간도 이때 바뀐다)
 const INFO_ENDS = new Set(['limit', 'silence']); // P176: 저절로 멈춘 것은 오류가 아니라 알림
 const OK_ENDS = new Set(['done', 'limit', 'silence']); // 마지막 확정 글까지 받은 끝
@@ -35,6 +35,7 @@ export const VOICE_FINISH_MS = 90 * 1000; // 멈춘 뒤 마지막 확정을 기�
 const WARM_EVERY_MS = 60 * 1000;
 const ENDING_WAIT_MS = 3000; // 앞 녹음의 끝을 기다리는 상한(그동안의 소리는 PRE_BUFFER_MAX만큼 쥔다)
 let ending = null; // 마지막 확정 글을 받는 중인 녹음의 끝(Promise)
+const markEnding = (done) => { ending = done; done.then(() => { if (ending === done) ending = null; }); };
 const isCoarse = () => { try { return window.matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 
 // 녹음 중인 입력칸 { send(steer), mic, field }. 창의 키 듣기는 여기 하나이고, 화면(MyTalks.jsx 등)의 키 듣기보다 먼저 걸려 먼저 본다
@@ -102,7 +103,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
   const [interim, setInterim] = useState('');
   const [since, setSince] = useState(0); // P176
   const [loading, setLoading] = useState(false); // 엔진이 모델을 불러오는 중(녹음은 이미 받는다)
-  const r = useRef({ reg: null, known: text, id: null, mic: null, pre: [], waiters: [], caret: null, gen: 0, endTimer: null, interim: '', sending: false, spans: [], spanKnown: text, endedAt: {}, pairs: {}, toastId: null });
+  const r = useRef({ reg: null, known: text, id: null, mic: null, pre: [], waiters: [], caret: null, gen: 0, endTimer: null, interim: '', sending: false, endSoon: false, spans: [], spanKnown: text, endedAt: {}, pairs: {}, toastId: null });
   const ctxRef = useRef(context);
   ctxRef.current = context;
   const sendRef = useRef(onSend), micRef = useRef(null);
@@ -166,7 +167,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
     v.interim = ''; setInterim('');
     v.reg = null; // 명령줄은 미확정 글이 이미 입력칸에 있다(voiceDone: 보통 글로 남는다)
     const ok = OK_ENDS.has(reason);
-    const sending = v.sending; v.sending = false;
+    const sending = v.sending; v.sending = false; v.endSoon = false;
     if (v.id && !(sending && ok)) v.endedAt[v.id] = Date.now(); // 늦게 오는 다듬기를 이 녹음 id로 받는다(SEG_KEEP_MS). 보내는 글은 받지 않는다
     v.id = null; v.pre = []; v.gen++;
     setLive(null);
@@ -195,7 +196,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
     const base = textRef.current; // 초점을 받으며 붙은 명령줄 시선 태그는 다음 그리기에 온다: 아래 voiceEdit이 자리를 맞춘다
     const caret = had ? el.selectionEnd : base.length; // 초점이 없었으면 글 끝
     setErrKey(null); setState('connecting'); setSince(Date.now());
-    v.pre = [];
+    v.pre = []; v.endSoon = false;
     const onPcm = (pcm) => {
       if (gen !== r.current.gen) return;
       if (r.current.id) api.sendBinary(pcm.buffer);
@@ -214,6 +215,7 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
       v.id = res.id;
       for (const pcm of v.pre) api.sendBinary(pcm.buffer);
       v.pre = [];
+      if (v.endSoon) { v.endSoon = false; markEnding(new Promise((done) => v.waiters.push(done))); api.call('voice.stop', { id: v.id, reason: 'send' }).catch(() => {}); return; } // 여는 사이 보내기를 눌렀다: 받아 둔 말까지만 받아 적는다
       setState('listening');
     } catch (e) {
       if (gen !== v.gen) return;
@@ -225,13 +227,14 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
   // why: 멈춘 까닭(P176, 판 기록에 남는다)
   const stop = useCallback((waitMs = VOICE_FINISH_MS, why = 'user') => {
     const v = r.current;
-    const st = stateRef.current;
+    const st = stateRef.current === 'connecting' && v.id ? 'listening' : stateRef.current; // 막 시작돼 화면이 아직 안 바뀐 틈
     if (why === 'send') { if (st === 'stopping' && !v.sending) api.call('voice.stop', { id: v.id, reason: why }).catch(() => {}); v.sending = true; } // 이미 멈추던 녹음이면 보내기로 바꿨다고 알린다
-    if (st === 'connecting') { v.gen++; v.sending = false; finalize('cancel'); return Promise.resolve(why === 'send' ? { ok: true, reason: 'idle' } : { ok: false, reason: 'cancel', cancelled: true }); } // 보내기면 이미 친 글을 보낸다
-    if (st !== 'listening' && st !== 'stopping') return Promise.resolve({ ok: true, reason: 'idle' });
+    if (st === 'connecting' && why === 'send' && v.pre.length) { v.endSoon = true; setState('stopping'); if (v.mic) { v.mic.close(); v.mic = null; } } // 이미 받은 말이 있다: start가 시작 응답을 받으면 곧 멈추고 보낸다
+    else if (st === 'connecting') { v.gen++; v.sending = false; finalize('cancel'); return Promise.resolve(why === 'send' ? { ok: true, reason: 'idle' } : { ok: false, reason: 'cancel', cancelled: true }); } // 보내기면 이미 친 글을 보낸다
+    if (!v.endSoon && st !== 'listening' && st !== 'stopping') return Promise.resolve({ ok: true, reason: 'idle' });
     const done = new Promise((res) => v.waiters.push(res));
     if (st === 'listening') {
-      ending = done; done.then(() => { if (ending === done) ending = null; });
+      markEnding(done);
       setState('stopping');
       if (v.mic) { v.mic.close(); v.mic = null; }
       const id = v.id;

@@ -122,6 +122,10 @@ try {
   await page.focus(A.ta); await page.keyboard.type('이미 친 글'); await page.click(A.mic); await sleep(200); s = await look(A.ta, A.mic); check('(마이크를 여는 중이다)', s.state === 'connecting', s);
   await sentBy('마이크를 여는 중 Enter: 이미 친 글을 보낸다', () => page.keyboard.press('Enter'), { ...A, text: /^이미 친 글$/ }); await sleep(1800); s = await look(A.ta, A.mic); check('그 뒤 녹음이 살아나지 않는다', s.state === 'idle' && s.value === '', s);
   await page.evaluate(() => { navigator.mediaDevices.getUserMedia = window.__gum; });
+  // 마이크는 열렸고 시작 응답을 기다리는 중(앞 녹음의 끝을 기다릴 때와 같은 길): 그사이 한 말까지 보낸다
+  await page.evaluate(() => { const api = window.__mt.api, c = window.__call1 = api.call; api.call = async function (m, ...a) { if (m === 'voice.start') await new Promise((r) => setTimeout(r, 1500)); return c.call(this, m, ...a); }; });
+  await page.focus(A.ta); await page.keyboard.type('앞에 친 글'); await page.click(A.mic); await sleep(900); s = await look(A.ta, A.mic); check('(시작 응답을 기다리는 중이다)', s.state === 'connecting', s);
+  await sentBy('여는 사이 한 말도 받아 적어 보낸다(여는 중)', () => page.keyboard.press('Enter'), { ...A, text: /^앞에 친 글\s*seg0/ }); await page.evaluate(() => { window.__mt.api.call = window.__call1; });
   // 기다림 취소: 보내지 않고 초안을 둔다
   await talk('ve-a', blur); await page.evaluate(([x, m]) => { document.querySelector(x).focus(); document.querySelector(x).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); setTimeout(() => document.querySelector(m).click(), 60); }, [A.ta, A.mic]); await sleep(900); s = await look(A.ta, A.mic); l = await take();
   check('마지막 글을 기다리다 그만두면 보내지 않고 초안이 남고 까닭을 말한다', !l.length && /seg/.test(s.value) && s.toasts.some((x) => /보내지 않았습니다/.test(x)), { l, s }); await clean(A.ta, A.mic);
