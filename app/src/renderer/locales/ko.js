@@ -115,6 +115,7 @@ export default {
     sleepWhy_scheduled: '세션에 예약된 작업(에이전트가 세션 안에서 건 깨우기나 반복 예약)이 있습니다. 절전하면 예약이 사라지므로 예약이 실행될 때까지 깨어 있습니다.', // P395
     sleepWhy_remote_unknown: '원격의 프로세스를 읽지 못해 백그라운드 작업이 실행 중인지 알 수 없습니다.', // P455
     sleepWhy_machine_offline: '원격에 연결되어 있지 않습니다.', // P455
+    sleepWhy_limit_wait: '사용량 한도가 곧 풀리면 이어서 하려고 기다립니다.',
     wsClose: '빈 프로젝트를 닫습니다: {name} ({root}). 폴더와 Git 저장소는 그대로 유지합니다.',
     wsCloseMany: '프로젝트 {n}개를 보드에서 제거합니다. 폴더와 대화 기록 파일은 그대로 유지합니다.',
     wsCloseSessions: '프로젝트 {n}개를 보드에서 제거합니다(세션 {sessions}개, 실행 중인 CLI {running}개). 세션을 보관할지 삭제할지 선택하세요. 폴더와 대화 기록 파일은 그대로 유지합니다.',
