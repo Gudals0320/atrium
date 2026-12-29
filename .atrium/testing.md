@@ -45,15 +45,16 @@
 3. 되풀이 예약은 `atrium schedule --cancel <번호>`로 모두 지운다.
 4. 터미널 서버와 백엔드를 멈추고(`atrium terminal stop --yes`, `backend stop`) 그 판의 hc 상태 폴더(`%LOCALAPPDATA%\herdr-core\<세션>`)를 지운다.
 5. 데이터 폴더는 위 단계를 마친 뒤에 지운다. 먼저 지우면 CLI가 판을 찾지 못한다.
-6. 창 시험의 `stop`(`read-view.mjs`, `my-talks.mjs`)은 빈 터미널 서버(`backend/.dev/*/hc/bin`의 `herdr-core`)를 남기고 `my-talks.mjs`는 시험 폴더를 다시 만든다. 남은 서버를 PID로 끄고 `mtask-*` 폴더를 마지막에 지운다. 서버가 남으면 워크트리 폴더가 잠긴다.
+6. 창 시험은 `stop`(옛 것은 `clean`) 단계가 세션, 터미널 서버, 백엔드, 시험 폴더를 차례로 치운다. 새 시험의 `stop`에도 `terminal stop --yes`를 넣는다. 빈 터미널 서버(`backend/.dev/*/hc/bin`의 `herdr-core`)가 남으면 워크트리 폴더가 잠기니 PID로 끈다.
 
 ## 시험 자료와 개인 정보
 
 - 판은 사용자의 실제 대화 기록(`~/.claude/projects`)을 읽는다. 시험 판에는 새로 만든 폴더만 워크스페이스로 연다. 그래야 실제 대화가 스크린숏과 로그에 남지 않는다.
 - 판 밖 대화 시험은 `ATRIUM_CLAUDE_PROJECTS`(`;`로 여럿)로 고정 자료를 더하고, 판으로 열기는 새로 만든 대화로만 한다. missed 지우기는 고정 자료 복사본으로만 하고 `ATRIUM_TEST_PREFIX`(기본 `mtask-`)·`ATRIUM_CLAUDE_SESSIONS`·`ATRIUM_CODE_ROOT`로 맞춘다.
 - 격리 값을 빠뜨려 실제 대화를 색인했으면 데이터 폴더째 지운다. 구독 한도가 바닥나면 대화형 턴은 billing_error라 대화 기억 확인은 SDK 짧은 턴으로 한다.
-- 신뢰: 시험 폴더는 신뢰된 폴더(`<신뢰된 시험 루트>`) 아래에 새로 만들고 따로 `git init`하거나 `.claude/settings.json`을 두지 않으면 질문이 없다. git 저장소가 필요한 시험(착지 등)은 신뢰 기록이 있는 빈 경로(`<신뢰된 시험 루트>\mtask-p<번호>-a` 꼴)를 다시 쓰거나, 사람에게 개발용 판에서 한 번 답받는다. 신뢰 단계 차례는 사람 답 없이 가짜 claude 스크립트를 claude 런처의 startCommand로 넣어 낸다.
-- 시험 폴더 치우기: 시험을 돌린 세션이 결과를 보고하기 전에 자기가 만든 시험 폴더(`<신뢰된 시험 루트>\mtask-*`, 대화 기록 자리 `*-projects`까지)를 정확한 이름으로 지운다. 신뢰는 경로에 남으니 다시 쓸 경로도 지우고 다음에 새로 만든다. 사람이 보고 있는 미리보기 판의 폴더만 두고, 그 판을 끌 때 함께 지운다. 시험을 맡기는 지시의 `할 것:`에 이 줄을 넣는다(2026-12-28 사용자).
+- 시험 폴더의 자리: 시험 스크립트는 `labDir('mtask-<작업>-a')`(`app/test/e2e/lib/lab.mjs`)로만 정한다. 모두 `<신뢰된 시험 루트>\atrium-lab` 안에 생기고(`MT_E2E_LAB`로 옮긴다), 시험 루트 바로 아래의 옛 자리는 판 막기와 단위 시험(`app/test/lab.test.mjs`)이 거절한다.
+- 신뢰: `atrium-lab` 안의 새 폴더는 위 폴더의 신뢰를 이어받아, 따로 `git init`하거나 `.claude/settings.json`을 두지 않으면 질문이 없다. git 저장소와 AGY는 이어받지 않으니 신뢰 기록이 있는 경로를 다시 쓰거나(git `mtask-p229-a`·`mtask-p75-repo`, AGY `mtask-p211-a`. `lab.mjs`의 `OLD_TRUSTED`에 있는 동안은 시험 루트 바로 아래다), 사람에게 개발용 판에서 한 번 답받는다. 신뢰 단계 차례는 사람 답 없이 가짜 claude 스크립트를 claude 런처의 startCommand로 넣어 낸다.
+- 시험 폴더 치우기: 보고 전에 자기 시험의 `stop`을 돌리고 `node app/test/e2e/lib/lab.mjs list`에 자기 폴더가 없는지 본다. `stop`이 판을 끄면 폴더가 지워지고, 비면 `atrium-lab`도 없어진다. 손으로 쓸 폴더는 `lab.mjs new <이름>`으로 만들고 `rm <이름>`으로 지운다. 멈춘 시험이 남긴 것은 뒤의 시험이 주인이 죽은 것을 본 지 12시간 뒤에 지운다(조건은 `lab.mjs` 머리). 신뢰는 경로에 남으니 다시 쓸 경로도 지운다. 사람이 보는 미리보기 판은 켜 둔 동안 폴더도 남는다.
 - 승인 없이 돌리기: 시험 폴더의 `.claude/settings.json`(커밋)이나 `settings.local.json`으로 필요한 명령(git·atrium·node·`ping`)만 허용한다. 판이 띄운 세션에 새 `atrium` 동사를 쓰게 하려면 `ATRIUM_ALLOW`에도 넣는다.
 - 대화형 `/model`·`/effort`는 사용자 `~/.claude/settings.json`에 기본값을 저장한다. 시험에서는 사용자 기본값과 같은 값으로 바꾸고 앞뒤로 그 파일을 견준다.
 
@@ -79,7 +80,7 @@
 
 - Codex: git 저장소가 아닌 시험 폴더면 신뢰 질문이 없다. 판 데이터 폴더는 신뢰된 시험 루트 밖(LOCALAPPDATA·TEMP)에 둔다(샌드박스 ACL). 명령은 Windows PowerShell 5.1(Restricted)로 돌아 `.ps1`이 막히고 인자 안 큰따옴표가 빠진다. 종료 코드 3을 1로 뭉개니 글로 판정한다. 사용자 Codex 앱 데몬이 시험 폴더를 잡으면 끄지 말고 남긴다.
 - Hermes: 사용자 공용 gateway와 state.db를 쓴다. 띄우기·ready·잠재우기·깨우기·감싸개는 프롬프트 없이 확인한다. 시험 세션은 끝에 `hermes sessions delete --yes <ID>`로 지우고, 사용자 설정 파일(auth.json, config.yaml, .env)은 열지 않는다.- omo는 git 아닌 폴더에서 `/quit`로 끝내고 `~/.omo/agent/sessions/`의 시험 기록을 지운다. chatgpt-subscription 자격이 만료·auth_error면 턴이 곧바로 provider_error로 끝난다. 실패한 턴은 없는 모델 이름(`anthropic-subscription/claude-nonexistent-9-9`)으로 만든다. Windows OmO의 대기열 되돌리기는 Alt+Q(Alt+Up은 질문 창). 질문 실시험은 haiku로 한다. OmO는 열린 질문 동안 OSC blocked라 턴 끝(ready)이 되지 않는다. 같은 폴더의 둘째 OmO는 시작 직후 blocked를 내 첫 요청이 들어가지 않으니 앞 세션을 끄고 띄운다. OmO 5.1.90은 End·Home이 대화 스크롤로 가고 Ctrl+C는 입력 칸 비우기, Esc는 도는 턴이 있을 때만 멈춘다. `opencode models`는 부르지 않는다. 첫 실행 안내가 켜져 있으면 안내 동안 판은 waiting이고 Esc로 넘긴다. 판 env는 dsh의 PowerShell 도구까지 가므로 `atrium me`로 확인한다.
-- AGY는 신뢰 기록이 있는 빈 시험 경로(`<신뢰된 시험 루트>\mtask-p211-a`)를 다시 쓰면 신뢰 질문이 없다. dsh-tui는 뜬 직후 몇 초 안의 입력을 버리니 20초쯤 기다려 `attach --input`으로 친다.
+- AGY는 신뢰 기록이 있는 빈 시험 경로(`labDir('mtask-p211-a')`)를 다시 쓰면 신뢰 질문이 없다. dsh-tui는 뜬 직후 몇 초 안의 입력을 버리니 20초쯤 기다려 `attach --input`으로 친다.
 - AGY 링크·되잇기 시험: 셸 노드에 치기는 `atrium --dev input <이름> '<글>\r'`(session.send는 셸을 받지 않는다). 판 env 없는 AGY(되잇기 길)는 셸 노드에서 agy를 친다(`app/test/e2e/k13-agy-links.mjs`).
 - 원격 기계 시험은 키 인증 ssh 기계에서 개발용 판 원격 폴더 `~/.atrium-remote/atrium-dev-pNNN/`와 시험 폴더 `~/atrium-exp/pNNN/<이름>`만 쓴다(시험 폴더는 미리 만든다). Git Bash에서 `--cwd '~/…'`는 따옴표로 막는다. 원격 판 명령은 원격 셸에서 `ATRIUM_DATA_DIR`·`ATRIUM_PORT_FILE`·`ATRIUM_SESSION_ID`와 PATH 앞 `<판 폴더>/atrium-bin`으로 부르면 AGY 턴 없이 잴 수 있다. 시험 폴더 신뢰는 워커가 만든 `~/atrium-exp/pNNN/` 아래만 늘 허락(2026-12-06 사람)이고, 원격 AGY 신뢰 수락은 원격 `~/.gemini/antigravity-cli/settings.json`의 `trustedWorkspaces`에 남으니 시험 전에 백업하고 끝에 되돌린다. 판이 만든 `~/.atrium-remote/atrium-dev-pNNN/repos/…-wt/<이름>` 신뢰도 늘 허락 범위다. 원격 워크트리 하위 e2e는 신뢰 기록이 있는 `mtask-p<n>-a` 자리에 시험 저장소를 새로 만들고 `.git/info/exclude`에 `/.claude/`·`/.atrium/`를 둔다. symlink 확인은 Git Bash(복사)가 아니라 원격 리눅스에서 한다. 원격 사용량 창은 닿지 않는 ssh 대상을 둘째 기계로 등록하면 값 없음·끊김 줄을 AGY 턴 없이 볼 수 있다(`p451-remote-usage.mjs`). 원격 알림(P452)은 신뢰에 답하지 않은 원격 AGY 세션에도 토큰 파일이 생기니 상태 줄 명령으로 값을 넣어 본다. 원격 워커 찾기(P453)는 haiku 리드에게 "리눅스 기계에 agy 워커 띄워"만 보낸다. 원격 잠재우기(P455)는 `sleepAfterMin` 1과 `ATRIUM_SLEEP_TICK_MS` 10000으로 보고, 원격 hc 재시작은 원격 판 폴더의 herdr-core PID를 끈다. 경로 대응 실시험(P454)은 새 시험 폴더 ↔ `~/atrium-exp/pNNN/`로 하고 사용자 공유 폴더는 찾기 결과와 원격 셸 읽기로만 본다. 판에 띄운 리드 신원으로 `atrium-child.mjs`를 부를 때는 세션 설정 env에 `ATRIUM_CLAUDE_PROJECTS`·`ATRIUM_CLAUDE_DESKTOP=none`을 더한다.
 - Node 호환 시험은 nodejs.org zip(SHASUMS256 확인)을 `backend/.dev/<작업>/node/`에 풀어 PATH 앞에 둔다(사용자 Node는 바꾸지 않는다).
