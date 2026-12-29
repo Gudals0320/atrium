@@ -3,6 +3,7 @@
 // 따로 띄운 개발용 판(atrium-dev-foot, 48153, backend/.dev/ft-*)만 쓴다. 그림·결과는 experiments/run-block/(저장소 밖). live에 둘째 값을 주면 그림 이름 앞에 붙는다
 // 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/run-block.mjs <setup|live|stop>
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
@@ -18,7 +19,7 @@ const ENV = { ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIU
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT, ATRIUM_WEB_HOSTS: L59.NAME + ':' + SIM + ',localhost:' + SIM };
 Object.assign(process.env, ENV);
 for (const d of [OUT, CONVOS, DIR]) fs.mkdirSync(d, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'README.md'), '# 시험 폴더\n');
+fs.writeFileSync(path.join(DIR, 'README.md'), '# 시험 폴더\n'); fs.writeFileSync(path.join(DIR, 'wait.mjs'), "setTimeout(() => console.log('finished'), Number(process.argv[2] || 100) * 1000);\n"); // sleep은 Claude Code가 막는 수가 있다
 const { logger, sleep, launch, closeApp } = await import('./harness.mjs');
 (await import('./p9-guard.mjs')).assertTestBoard(ENV, { root: DEV });
 
@@ -59,6 +60,17 @@ async function setup() {
   call('workspace.open', { path: DIR, select: true }); call('settings.set', { key: 'language', value: 'ko' }); call('settings.set', { key: 'cardFace', value: 'read' }); check('판이 떴다', true);
 }
 
+// 도구 부름과 결과, 뒤 일의 알림을 적는다(이 시험이 띄운 세션의 기록만). hook 응답의 모양과 맞는지 본다
+function tools(id, tag) {
+  const root = path.join(os.homedir(), '.claude', 'projects', 'C--Workspace-mtask-foot'), out = [];
+  for (const f of fs.existsSync(root) ? fs.readdirSync(root).filter((x) => x.endsWith('.jsonl')) : []) for (const l of fs.readFileSync(path.join(root, f), 'utf8').split('\n')) {
+    let j; try { j = JSON.parse(l); } catch { continue; } const c = j.message && j.message.content;
+    if (Array.isArray(c)) for (const x of c) { if (x.type === 'tool_use') out.push([j.timestamp, 'use', x.name, JSON.stringify(x.input).slice(0, 300)]); if (x.type === 'tool_result') out.push([j.timestamp, 'result', JSON.stringify(x.content).slice(0, 300), JSON.stringify(j.toolUseResult || null).slice(0, 300)]); }
+    if (/task-notification/.test(l)) out.push([j.timestamp, 'notice', j.type, l.slice(0, 700)]);
+  }
+  fs.writeFileSync(path.join(OUT, tag + 'tools.txt'), out.map((x) => x.join(' | ')).join('\n'));
+}
+
 async function live() {
   const tag = process.argv[3] ? process.argv[3] + '-' : '', N = 'foot-live'; { const had = idsOf()[N]; if (had) atrium('kill', had, '--yes', '--delete'); }
   const id = call('session.spawn', { cwd: DIR, name: N, kind: 'claude', model: 'haiku', permissionMode: 'bypassPermissions' }).sessionId, get = () => call('session.list').find((s) => s.sessionId === id) || {};
@@ -72,7 +84,7 @@ async function live() {
     const shot = async (n) => { await w.page.screenshot({ path: path.join(OUT, tag + n + '-pc.png') }); await ph.pg.screenshot({ path: path.join(OUT, tag + n + '-talk.png') }); await p2.screenshot({ path: path.join(OUT, tag + n + '-page.png') }); };
     const watch = async (ok, ms) => { let v; const t = Date.now(); for (;;) { v = await see(); const s = get(); if (ok(v, s)) return { v, s }; if (Date.now() - t > ms) return null; await sleep(700); } };
     const TA = PC + ' textarea.mt-tk-text', say = async (x) => { await w.page.fill(TA, x); await w.page.press(TA, 'Enter'); };
-    await say('Do exactly this. First, in one message, make two tool calls: (1) Bash with run_in_background true, command "sleep 100; echo shell-finished", description "Dev server"; (2) the Agent tool (general-purpose, model haiku, run_in_background false), description "Wait a little", prompt "Run the Bash command: sleep 30 . Then answer ok." When the agent is done, answer with one short sentence and end your turn. Do not wait for the shell and do not check it.');
+    await say('Do exactly this. First, in one message, make two tool calls: (1) Bash with run_in_background true, command "node wait.mjs", description "Dev server"; (2) the Agent tool (general-purpose, model haiku, run_in_background false), description "Wait a little", prompt "Run the Bash command: node wait.mjs 30 . Then answer ok." When the agent is done, answer with one short sentence and end your turn. Do not wait for the shell and do not check it.');
     const a = await watch((v) => ['pc', 'talk', 'page'].every((k) => v[k] && (v[k].subs || v[k].block)), 60000); check('서브에이전트가 도는 동안 세 화면에 모두 보인다', !!a, a && a.v); await sleep(2500); await see(); await shot('1-both');
     check('요약의 뒤 일(턴이 도는 중)', !!(get().background && get().background.items.some((x) => x.kind === 'shell' && x.startedAt)), get().background);
     const b = await watch((v, s) => s.turn && s.turn.endedAt && s.background && s.background.n, 90000); check('턴이 끝나고 셸만 돈다', !!b, b && { state: b.s.state, rest: b.s.rest, bg: b.s.background, hold: b.s.hold }); await sleep(3500); const r = await see(); await shot('2-rest');
@@ -81,9 +93,9 @@ async function live() {
     const d = await watch((v, s) => s.turn && s.turn.endedAt && v.pc && /^done:/.test(v.pc.end || ''), 20000); check('답한 뒤 다시 끝난 턴', !!d);
     const e = await watch((v) => ['pc', 'talk', 'page'].every((k) => v[k] && /^work:/.test(v[k].end || '')), 130000); check('셸이 끝나 스스로 이어 가면 생각하는 중이 돌아온다', !!e, e && e.v); if (e) await shot('3-again');
     const f = await watch((v, s) => s.state === 'ready' && ['pc', 'talk', 'page'].every((k) => v[k] && !v[k].end && !v[k].block && !v[k].subs), 60000); check('다 끝나면 아무것도 없다', !!f, f ? '' : await see()); await shot('4-end');
-    const ev = call('session.events', { session: id, sessionId: id, limit: 80 }); log('사건 ' + JSON.stringify((ev.events || ev).filter((x) => (x.kind || x.type) === 'hook').map((x) => { const y = x.data || x; return [new Date(x.at).toISOString().slice(14, 19), y.ev, y.tool, (y.prompt || '').slice(0, 24)]; })));
+    const ev = call('session.events', { session: id, sessionId: id, limit: 80 }); log('사건 ' + JSON.stringify(ev).slice(0, 6000));
     check('페이지 오류 없음', !w.errs.length && !ph.errs.length, [w.errs, ph.errs]);
-  } finally { fs.writeFileSync(path.join(OUT, tag + 'live-lines.txt'), lines.join('\n')); await ph.browser.close().catch(() => {}); await closeApp(w.app); try { atrium('kill', id, '--yes', '--delete'); } catch (e) { log('kill ' + e.message.slice(0, 120)); } }
+  } finally { fs.writeFileSync(path.join(OUT, tag + 'live-lines.txt'), lines.join('\n')); tools(id, tag); await ph.browser.close().catch(() => {}); await closeApp(w.app); try { atrium('kill', id, '--yes', '--delete'); } catch (e) { log('kill ' + e.message.slice(0, 120)); } }
 }
 async function stop() {
   for (const [n, id] of Object.entries(idsOf())) { try { atrium('kill', id, '--yes', '--delete'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }

@@ -7,6 +7,7 @@
 .rv-runs .hd > svg { opacity: .75; } .rv-runs .hd b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; } .rv-runs .hd .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rv-runs .hd em, .rv-runs .cut { flex: none; margin-left: -2px; font-style: normal; } .rv-runs .hd em { font-weight: 600; color: var(--bad); }
 .rv-runs .up { flex: none; display: flex; margin-left: auto; } .rv-runs .up svg { opacity: .75; transition: transform .16s ease-out; } .rv-runs .hd[aria-expanded="true"] .up svg { transform: rotate(90deg); }
 .rv-runs .ro { display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0; padding: 2px 0; border: 0; border-radius: 5px; background: none; color: inherit; font-size: .95em !important; text-align: left; white-space: nowrap; cursor: pointer; } .rv-runs .ro:hover :is(b, .w) { color: var(--text); }
+.rv-runs .ro.sel { background: var(--panel-2); } .rv-runs .ro.sel > :is(b, .w) { color: var(--text); } /* 옆 칸에 열려 있는 하위 */
 .rv-runs .ro > svg { width: 14px; height: 14px; opacity: .8; } .rv-runs .ro > .rv-dot + svg { margin-left: -3px; } .rv-runs .ro > svg + :is(b, small) { margin-left: -4px; }
 .rv-runs .ro > b { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } .rv-runs .ro:is(.running, .work, .crew, .wait, .error) > b { font-weight: 600; color: var(--text-2); }
 .rv-runs .ro > small { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-size: .9em; } .rv-runs .ro > b + small { margin-left: -4px; }

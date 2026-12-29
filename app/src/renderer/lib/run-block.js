@@ -3,12 +3,13 @@ import { subStrip } from './read-view.js';
 import { bgKindName } from './bg-work.js';
 
 export const RUN_LINES = 6; // PC에서 접지 않고 쓰는 줄 수
-export const LOW_EM = 20; // 읽기 화면이 이보다 낮으면(글자 크기의 배수) 휴대폰처럼 한 줄로
+export const LOW_EM = 20, NARROW_EM = 21; // 읽기 화면이 이보다 낮거나 좁으면(글자 크기의 배수) 휴대폰처럼 한 줄로
 
+const NOT_ROWS = new Set(['agent', 'timer', 'cron']); // 하위 에이전트는 서브에이전트 줄에 있고, 타이머와 cron(AGY)은 도는 일이 아니라 예약이다
 // 요약(휴대폰 줄)의 뒤 일 → 셸·감시의 줄 [{ key, name, tag, at }]. 하위 에이전트는 서브에이전트 줄에 있다. ended: 대화 기록에 이미 끝났다고 적힌 것(session.read의 bgEnded)
 export function shellRows(s, ended, t) {
   const gone = new Set(ended || []), seen = new Map();
-  return ((s && s.background && s.background.items) || []).filter((x) => x.kind !== 'agent' && !x.old && !(x.id && gone.has(x.id))).map((x) => {
+  return ((s && s.background && s.background.items) || []).filter((x) => !NOT_ROWS.has(x.kind) && !x.old && !(x.id && gone.has(x.id))).map((x) => {
     const base = x.id || `${x.kind}|${x.label || ''}`, n = seen.get(base) || 0; seen.set(base, n + 1);
     return { key: n ? `${base}#${n}` : base, name: x.label || bgKindName(x.kind, t), tag: x.kind === 'shell' || !x.label ? null : bgKindName(x.kind, t), at: x.startedAt || null };
   });

@@ -1,13 +1,13 @@
 // 읽기 화면 아래의 "도는 일" 덩어리(읽기 전용): 서브에이전트, 백그라운드 셸·감시, 모더레이터, 워커. 상태 칸(과 묻는 상자) 바로 위에 붙박이다. 셈과 접는 차례는 lib/run-block.js, 모양은 run-block.css
 // - PC: 여섯 줄 안이면 모두 보이고, 넘치면 줄이 많은 종류부터 머리줄(수)로 접힌다. 머리줄을 누르면 그 자리에서 펴고 접는다. 답을 기다리거나 오류로 멈춘 줄은 접어도 남는다
-// - 휴대폰과 낮은 카드(bar): 수만 적은 한 줄이고 누르면 목록이 열린다. 도는 것이 없으면 아무것도 그리지 않는다. 편 것은 기억하지 않는다
-// - 서브에이전트와 셸은 읽기 화면이 있는 모든 곳, 모더레이터와 워커(crew, onOpen)는 "내 대화"에서만 준다
+// - 휴대폰과 낮거나 좁은 칸(bar): 수만 적은 한 줄이고 누르면 목록이 열린다. 도는 것이 없으면 아무것도 그리지 않는다. 편 것은 기억하지 않는다
+// - 서브에이전트와 셸은 읽기 화면이 있는 모든 곳, 모더레이터와 워커(crew, onOpen, sel: 옆에 열려 있는 하위)는 "내 대화"에서만 준다
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ic } from './read-icons.jsx';
 import { useT } from './lib/i18n.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { durText } from './lib/read-view.js';
-import { shellRows, runKinds, layRuns, runLine, LOW_EM } from './lib/run-block.js';
+import { shellRows, runKinds, layRuns, runLine, LOW_EM, NARROW_EM } from './lib/run-block.js';
 import './run-block.css';
 
 const NONE = [], stop = (e) => e.stopPropagation();
@@ -15,7 +15,7 @@ const nums = (text) => text.split(/(\d+)/).map((x, i) => (i % 2 ? <b key={i}>{x}
 const ICON = { subs: 'agent', shell: 'run', mod: 'board', worker: 'board' }, ROLE = { subs: 'read-subs', shell: 'read-shells', mod: 'read-crew', worker: 'read-crew' };
 function Logo({ s }) { const k = kindOf(shownKind(s)), src = logoFor(k, 'ready'); return src ? <img className="lg" src={src} alt="" draggable={false} /> : <span className="lg" aria-hidden="true">{k.mark}</span>; }
 
-export function RunBlock({ s, v, phone = false, crew = NONE, onOpen }) {
+export function RunBlock({ s, v, phone = false, crew = NONE, sel = null, onOpen }) {
   const t = useT(), box = useRef(null);
   const [pick, setPick] = useState({}), [full, setFull] = useState(null), [line, setLine] = useState(false), [low, setLow] = useState(false), [, tick] = useState(0);
   const now = Date.now(), kinds = runKinds({ subs: v.subs, shells: shellRows(s, v.bgEnded, t), crew }, t, now), on = kinds.length > 0, names = kinds.map((x) => x.k).join();
@@ -26,7 +26,7 @@ export function RunBlock({ s, v, phone = false, crew = NONE, onOpen }) {
   const fit = () => {
     const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'); if (!log) return null;
     const ls = el.querySelector('.ls'), sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); if (ls) ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px');
-    setLow(rv.clientHeight < LOW_EM * parseFloat(getComputedStyle(rv).fontSize)); return [rv, log];
+    const em = parseFloat(getComputedStyle(rv).fontSize); setLow(rv.clientHeight <= LOW_EM * em || rv.clientWidth <= NARROW_EM * em); return [rv, log];
   };
   const at0 = document.activeElement, held = !!(box.current && box.current.contains(at0) && at0.matches(':focus-visible')); // 누르던 단추가 다른 단추로 바뀌어도(하나에서 여럿으로) 키보드 포커스를 잇는다
   useLayoutEffect(() => { fit(); const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('button'); if (b) b.focus({ preventScroll: true }); } });
@@ -36,7 +36,7 @@ export function RunBlock({ s, v, phone = false, crew = NONE, onOpen }) {
   const dur = (ms) => (ms != null ? <span className="t">{durText(Math.max(0, ms), t)}</span> : null), Dot = <span className="rv-dot" aria-hidden="true" />;
   const row = (x, r) => {
     if (x.k === 'mod' || x.k === 'worker') return (
-      <button key={r.key} type="button" className={`ro ${r.k}${r.held ? ' held' : ''}`} data-role="read-crew-row" data-session={r.id} data-name={r.name} data-state={r.k} title={[`@${r.name} · ${r.role}`, r.text].filter(Boolean).join('\n')} aria-label={[`@${r.name}`, r.role, r.text, r.at ? durText(Math.max(0, now - r.at), t) : ''].filter(Boolean).join(', ')} onClick={(e) => { stop(e); onOpen(r.id); }}>
+      <button key={r.key} type="button" className={`ro ${r.k}${r.held ? ' held' : ''}${r.id === sel ? ' sel' : ''}`} aria-pressed={r.id === sel} data-role="read-crew-row" data-session={r.id} data-name={r.name} data-state={r.k} title={[`@${r.name} · ${r.role}`, r.text].filter(Boolean).join('\n')} aria-label={[`@${r.name}`, r.role, r.text, r.at ? durText(Math.max(0, now - r.at), t) : ''].filter(Boolean).join(', ')} onClick={(e) => { stop(e); onOpen(r.id); }}>
         {Dot}<Logo s={r.s} /><b>@{r.name}</b><small>{r.role}</small><span className="w">{r.text}</span>{r.at ? dur(now - r.at) : null}
       </button>
     );
