@@ -50,6 +50,7 @@ import { confirmKey } from './lib/keys.js'; // P28: 닫기 확인에서 Delete �
 import { RenameInput, useRenaming } from './Rename.jsx'; // P66: 판의 이름 바꾸기
 import { addressOf, renamed } from './lib/session-name.js';
 import { killWorktreeParam } from './lib/worktree-exit.js'; // P71: 닫기 확인의 워크트리 선택
+import { isReview } from './lib/finished.js'; // 작업 완료: ★는 처리할 때까지, 나머지는 볼 때까지
 import { tierOf, runsRing, ringDiag } from './lib/overview.js'; // P85: 멀리 보기 강조 등급과 도는 둘레
 import { useInvRef, useSettledFlow } from './zoom-var.js'; // P112: --inv를 렌더 없이. P324: 배율 구독은 멈춘 화면 값으로
 import { MachineChip } from './MachineChip.jsx'; // P447
@@ -71,7 +72,7 @@ function useTick(on) {
 // P11: 상태 알약(한글, 점 + 테두리). 끝난 턴을 아직 안 본 준비 상태는 "검토 대기"(연보라)로 보인다
 export function StatePill({ s }) {
   const t = useT();
-  const review = s.unseen && (s.state === 'ready' || s.state === 'shell_idle');
+  const review = isReview(s) && (s.state === 'ready' || s.state === 'shell_idle');
   // P21: 깨우는 동안. P125: 사람이 스스로 끝낸 세션은 머리 알약도 "직접 종료"
   const label = s.waking ? wakingText(s.waking) : review ? t('node.review') : (s.state === 'exited' && s.exit && s.exit.kind === 'user' ? EXIT_LABEL.user : s.kind === 'shell' && shellProgram(s) ? shellStateText(s) : STATE_LABEL[s.state] || s.state);
   const title = `${s.state}${s.estimate ? t('node.estimate', { v: s.estimate }) : ''} · term ${s.termStatus ?? '-'}`;
@@ -81,7 +82,7 @@ export function StatePill({ s }) {
 function Badges({ s }) {
   const t = useT();
   return <>
-    {s.unseen && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review" data-flag="unseen">{t('node.review')}</span>}
+    {isReview(s) && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review" data-flag="unseen">{t('node.review')}</span>}
     {s.state === 'exited' && s.exit && s.exit.error && <span className="mt-badge warn" data-role="exit-error" title={t('exitError.title', { error: s.exit.error })}>{t('exitError.badge')}</span>/* P337 */}
     {s.delivering > 0 && !s.deliveryStuck && <span className="mt-badge deliver" title={t('node.deliverTitle')}>{t('node.deliver', { n: s.delivering })}</span>}
     {s.deliveryStuck && <span className="mt-badge warn" data-role="delivery-stuck" title={t('deliveryStuck.title', { code: s.deliveryStuck.code || s.deliveryStuck.reason, n: s.deliveryStuck.attempts })}>{t('deliveryStuck.badge')}</span>}
@@ -251,7 +252,7 @@ function FarFace({ s, w, h, open = false }) {
   return (
     <div className="mt-far" style={{ fontSize: px(12, 0.17, 1 / 16) }} data-role="far">
       {/* P141(#15): 상태 알약이 검토 대기(작업 완료)면 같은 칩을 또 두지 않는다. 이름은 칩보다 먼저 자리를 받는다(styles.css 끝) */}
-      <div className="mt-far-name" style={{ fontSize: px(14, 0.2, 1 / 13) }}>{s.channel && <ChannelStar className="mt-far-ch" />}<span className="mt-far-nm">@{s.name}</span> <StatePill s={s} />{!narrow && <>{s.flavor ? <span className="mt-badge kind">{kindOf(s.flavor).label}</span> : s.kind && s.kind !== 'claude' ?<span className="mt-badge kind">{s.kind === 'shell' ? t('node.shell') : s.kind}</span> : null}{s.unseen && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review">{t('node.review')}</span>}<BranchBadge s={s} /></>}</div>
+      <div className="mt-far-name" style={{ fontSize: px(14, 0.2, 1 / 13) }}>{s.channel && <ChannelStar className="mt-far-ch" />}<span className="mt-far-nm">@{s.name}</span> <StatePill s={s} />{!narrow && <>{s.flavor ? <span className="mt-badge kind">{kindOf(s.flavor).label}</span> : s.kind && s.kind !== 'claude' ?<span className="mt-badge kind">{s.kind === 'shell' ? t('node.shell') : s.kind}</span> : null}{isReview(s) && !(s.state === 'ready' || s.state === 'shell_idle') && <span className="mt-badge review">{t('node.review')}</span>}<BranchBadge s={s} /></>}</div>
       {waiting && <div className="mt-far-ask" data-role="far-ask" style={{ fontSize: px(15, 0.21, 1 / 14) }}>{askLine(s) || t('node.waitingForYou')}</div>}
       {s.kind === 'shell' && <div className="mt-far-line" data-role="shell-line">{shellLine(s)}</div>}
       {s.billing === 'sdk' && <SdkNow s={s} className="far" />}{/* P367: 요약 단계에는 지금 하는 일 한 줄만 */}
@@ -656,12 +657,12 @@ function SessionNodeInner({ id, selected }) {
   prevTier.current = dist;
   const far = face === 'far' || face === 'icon';
   xVisible.current = face !== 'icon' && !zSmall; // 머리줄의 X가 보이는 조건(styles.css .z-small)
-  const idle = (s.state === 'ready' || s.state === 'shell_idle') && !s.unseen && s.lastActivityAt && Date.now() - s.lastActivityAt > IDLE_DIM_MS;
+  const idle = (s.state === 'ready' || s.state === 'shell_idle') && !isReview(s) && s.lastActivityAt && Date.now() - s.lastActivityAt > IDLE_DIM_MS;
   const asleep = s.state === 'sleeping'; // P21: 터미널 대신 잠든 얼굴(아이콘 얼굴은 달 표시)
   const tier = tierOf(s); // P85
 
   return (
-    <div data-tier={tier} data-dist={dist} className={`mt-node t-${tier} st-${s.state} face-${face} kind-${kindOf(shownKind(s)).id}${s.unseen ? ' unseen' : ''}${selected ? ' selected' : ''}${idle ? ' idle' : ''}${asleep ? ' asleep' : ''}${s.waking ? ' waking' : ''}${docked ? ` docked dock-${docked.dir}${dockLinked ? ' dock-linked' : ''}` : ''}${zSmall ? ' z-small' : ''}${gazed ? ' gazed' : ''}${s.channel ? ' chan' : ''}`} data-gazed={gazed ? '1' : undefined} data-channel={s.channel ? '1' : undefined} data-session={id} data-name={s.name} data-face={face} data-brief={brief ? '1' : undefined} data-asleep={asleep ? '1' : undefined} data-dock={docked ? docked.dockId : undefined} onMouseDown={() => { markSeen(id); enterSession(id); }}>
+    <div data-tier={tier} data-dist={dist} className={`mt-node t-${tier} st-${s.state} face-${face} kind-${kindOf(shownKind(s)).id}${isReview(s) ? ' unseen' : ''}${selected ? ' selected' : ''}${idle ? ' idle' : ''}${asleep ? ' asleep' : ''}${s.waking ? ' waking' : ''}${docked ? ` docked dock-${docked.dir}${dockLinked ? ' dock-linked' : ''}` : ''}${zSmall ? ' z-small' : ''}${gazed ? ' gazed' : ''}${s.channel ? ' chan' : ''}`} data-gazed={gazed ? '1' : undefined} data-channel={s.channel ? '1' : undefined} data-session={id} data-name={s.name} data-face={face} data-brief={brief ? '1' : undefined} data-asleep={asleep ? '1' : undefined} data-dock={docked ? docked.dockId : undefined} onMouseDown={() => { markSeen(id); enterSession(id); }}>
       <NodeResizer isVisible={selected && face === 'close' && !docked} minWidth={420} minHeight={260} lineClassName="mt-resize-line" handleClassName="mt-resize-handle"
         onResize={(_e, p) => setNodeLocal(id, { x: p.x, y: p.y, w: p.width, h: p.height })}
         onResizeEnd={(_e, p) => { setNodeLocal(id, { x: p.x, y: p.y, w: p.width, h: p.height, hand: { at: Date.now(), w: Math.round(p.width), h: Math.round(p.height) } }); saveNode(id, 'resize'); }} />

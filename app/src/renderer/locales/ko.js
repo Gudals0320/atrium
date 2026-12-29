@@ -3038,7 +3038,7 @@ export default {
     just: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     st1: { idle: '쉬는 중' }, crewN: '하위 {n}개가 작업하고 있습니다', max: '내 대화에는 {max}개까지 둘 수 있습니다', switchFace: '내 대화의 모든 칸을 함께 바꿉니다', sendNow: '지금 보내기', sendNowTitle: '지금 하는 일에 바로 넣습니다 (Ctrl+Enter)', queueMore: '대기 {n}개 더',
     now: '지금', told: '시킨 일', toldNone: '아직 시킨 일이 없습니다', ok: '확인', okTitle: '작업 완료 표시를 끕니다. 메시지를 보내도 꺼집니다.', doneN: '작업 완료 {n}', turnN: '내 차례 {n}', sleepSay: '메시지를 보내면 깨어납니다', parent: '부모 세션이 질문을 처리하고 있습니다', draft: '쓰던 글이 있습니다',
-    wk: '워커', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
+    wk: '하위', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
     menu: { read: '읽기로 보기', term: '터미널로 보기', wake: '깨우기', canvas: '캔버스에서 보기', ok: '작업 완료 확인', stop: '멈추기', out: '내 대화에서 빼기' },
     backRead: '읽기로 돌아가기', byBoard: '답을 보고 판이 만든 질문', bySession: '세션이 올린 질문', moreCards: '남은 질문 {n}',
     errorAsk: '오류로 멈췄습니다. 이어서 하게 할까요?', goOn: '이어서 해 달라고 하기', goOnText: '이어서 해 주세요.',

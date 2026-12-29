@@ -1,8 +1,9 @@
 // P85: 멀리 보기에서 일하는 세션과 쉬는 세션을 갈라 보인다.
 // - 강조 등급(tierOf): 상태에서 고른다. 일함(work: working, starting, 명령이 도는 셸, 깨우는 중)은 앞으로, 쉼(rest)·잠듦(sleep)·끝남(done)은 뒤로.
-//   내 차례(turn: waiting, trust_wait, worktree_exit)와 오류(alert)는 따로 눈에 띄고, 검토 대기(review: 끝난 턴을 아직 안 봄)는 그 사이다.
+//   내 차례(turn: waiting, trust_wait, worktree_exit)와 오류(alert)는 따로 눈에 띄고, 검토 대기(review: 끝난 턴을 아직 안 봄, ★ 세션은 아직 처리하지 않음 finished.js)는 그 사이다.
 // - "작업 중만 또렷하게"(spotlight): 일함·내 차례·오류 밖의 노드를 더 물린다. 이 창 프로필의 localStorage(mt.spotlight)에 둔다(판 설정이 아니다).
 //   켜면 문서 뿌리에 mt-spot 클래스를 단다(styles.css).
+import { isReview } from './finished.js';
 export const TIERS = ['work', 'turn', 'alert', 'review', 'rest', 'sleep', 'done'];
 
 export function tierOf(s) {
@@ -14,7 +15,7 @@ export function tierOf(s) {
     case 'error': return 'alert';
     case 'sleeping': return 'sleep';
     case 'exited': return 'done';
-    case 'ready': case 'shell_idle': return s.unseen ? 'review' : 'rest';
+    case 'ready': case 'shell_idle': return isReview(s) ? 'review' : 'rest';
     default: return 'rest';
   }
 }

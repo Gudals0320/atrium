@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, dragMax, sendFace, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
-import { isFinished } from '../src/renderer/lib/finished.js';
+import { isFinished, isReview } from '../src/renderer/lib/finished.js';
+import { tierOf } from '../src/renderer/lib/overview.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
 import { seenTargets } from '../src/renderer/lib/p255.js';
 import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
@@ -82,6 +83,7 @@ test('작업 완료: ★는 처리할 때까지, 하위가 일하는 동안과 �
   const kid = { sessionId: 'k', parentSessionId: 'a', state: 'working' }, plain = { sessionId: 'b', state: 'ready', unseen: true };
   assert.deepEqual(inboxOf([s, plain]).review.map((x) => x.sessionId).sort(), ['a', 'b']); assert.deepEqual(inboxOf([s, plain, kid]).review.map((x) => x.sessionId), ['b'], '하위 작업 중이면 빠진다'); assert.deepEqual(inboxOf([{ ...s, doneAt: null, unseen: true }]).review, [], '★는 안 본 것만으로는 아니다');
   assert.deepEqual(seenTargets([s, plain, kid]), ['a', 'b']);
+  assert.ok(isReview(s)); assert.ok(isReview(plain)); assert.ok(!isReview({ ...s, doneAt: null, unseen: true }), '★의 점은 보기와 상관없다'); assert.equal(tierOf(s), 'review'); assert.equal(tierOf({ ...s, doneAt: null, unseen: true }), 'rest'); assert.equal(tierOf(plain), 'review');
 });
 
 test('올가미를 끄는 동안: 짧은 마지막 줄로 내려가는 만큼 오른쪽 끝이 줄어든다', () => {

@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { useStore, getState, setKanbanLocal, toast, wsName } from './store.js';
 import { StatePill } from './SessionNode.jsx';
 import { InlineConfirm } from './Memo.jsx';
+import { isReview } from './lib/finished.js';
 import { askLine } from './lib/labels.js';
 import { useT, errText, tMsg } from './lib/i18n.js';
 
@@ -56,7 +57,7 @@ function CardSession({ card }) {
   return (
     <div className={`mt-kcard-sess nodrag${waiting ? ' hot' : ''}`} data-role="card-session" data-state={live.state} data-name={live.name} title={t('kanban.goSession')}
       onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); getState().navigateTo && getState().navigateTo(live.sessionId); }}>
-      <b>@{live.name}</b> <StatePill s={live} />{live.unseen && <span className="mt-badge review">{t('kanban.review')}</span>}
+      <b>@{live.name}</b> <StatePill s={live} />{isReview(live) && <span className="mt-badge review">{t('kanban.review')}</span>}
       {waiting && <div className="mt-kcard-ask">{askLine(live) || t('kanban.waitingYou')}</div>}
     </div>
   );

@@ -14,6 +14,8 @@ export function crewCounts(sessions) {
   }
   return out;
 }
+// 판(사이드바·캔버스)의 점과 테두리에 연보라를 켤까: ★는 처리할 때까지(doneAt), 나머지는 볼 때까지(unseen)
+export const isReview = (s) => !!s && !!(s.channel ? s.doneAt : s.unseen);
 const RESTING = new Set(['ready', 'shell_idle', 'sleeping']);
 // crew: 일하는 하위 수. 하위가 일하는 동안 ★ 세션은 "하위 작업 중"이지 작업 완료가 아니다
 export const isFinished = (s, crew = 0) => !!s && (s.channel ? !!s.doneAt && !(crew > 0) && !s.waking && RESTING.has(s.state) : !!s.unseen);
