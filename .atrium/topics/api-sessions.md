@@ -15,7 +15,7 @@
 | 판 API | 어댑터(`hc/adapter.mjs`) 호출이나 출처 |
 |---|---|
 | `session.spawn { cwd, launcher?, name?, prompt?, model?, effort?, permissionMode?, kind?, args?, command? }` → `{ sessionId, name, workspaceKey, termWorkspaceId }` | `createWorkspace` + `startAgent`, 첫 지시는 ready 뒤 `prompt`. `kind: "shell"`은 `createWorkspace`만, `launcher` F6 |
-| `session.send { target, text, workspace?, source?, whileWorking?, from? }` → `{ deliveries: [{ deliveryId, sessionId }], threadItemId }` | 대상별 `prompt`(B1). 셸은 `not_agent`. `from: 'pane'`(내 대화의 입력칸)이면 그 세션의 결정·확인 카드를 닫는다 |
+| `session.send { target, text, workspace?, source?, whileWorking?, from? }` → `{ deliveries: [{ deliveryId, sessionId }], threadItemId }` | 대상별 `prompt`(B1). 셸은 `not_agent`. `from: 'pane'`(내 대화의 입력칸)이면 그 글이 닫은 카드의 답한 곳이 `pane`이다(아니면 `bar`). 답인 카드만 닫는다(feature-notice A6) |
 | `delivery.cancel { deliveryId }` | 판 대기열 |
 | `session.answer { sessionId, toolUseId?, since?, choice \| picks, text? }` → `{ sent, label, steps }` \| `{ sent: false, reason }` | `getAgent` 확인 뒤 `sendKeys`·`sendText`(A1). hook 없으면 `answer_in_terminal`. 바깥 프로그램의 답은 `/entry`로만 한다(api-entry) |
 | `session.keys { session, keys }` → `{ sent, keys }` | 허용 키만 패널에 보낸다. 세션마다 차례, 이벤트 `keys` |

@@ -1,6 +1,7 @@
 // P373 단위 시험: 사람이 터미널에 직접 친 글로 닫는 손 결정·확인 카드는 에이전트에게 아무 글도 넣지 않는다(조용히 닫기).
 // 카드에서 사람이 고른 답은 그대로 가고(한 번만), 다시 열기는 지금처럼 된다. 틀은 p357 시험(진짜 저장소·전달 대기열·Branch, 가짜 에이전트·시계).
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,7 +114,8 @@ test('P373 터미널 글로 닫으면 전달이 생기지 않는다(대기열·�
     b.clock = Date.now();
     b.queue.inspect = async () => ({ box: 'empty' }); // 그 턴에 넣을 수 있는 세션이어도
     busy(lead);
-    assert.equal(b.decisions.onHuman(lead.sessionId, 'terminal'), 2);
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '좋아, 화면도 잘 떠' });
+    await until(() => b.store.openDecisions(lead.sessionId).length === 0); judge.off();
     for (const x of [q, c]) { const r = b.store.getDecision(x.id); assert.equal(r.state, 'answered'); assert.equal(r.via, 'terminal'); }
     await tick(300);
     assert.equal(b.sent.filter((x) => x.sid === lead.sessionId).length, 0, '보낸 글 없음');
@@ -154,7 +156,8 @@ test('P373 카드에서 고른 답은 그대로 한 번 간다(곧바로·다음
     assert.equal(b.store.getDecision(c.id).held, true);
     b.queue.inspect = async () => ({ box: 'empty' });
     busy(lead);
-    assert.equal(b.decisions.onHuman(lead.sessionId, 'terminal'), 1, 'q2만 터미널 글로 닫힌다');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '배포는 하자' });
+    await until(() => b.store.getDecision(q2.id).state !== 'open'); judge.off();
     assert.equal(b.store.getDecision(q2.id).via, 'terminal');
     await until(() => mine().length === 2);
     await tick(200);
@@ -174,7 +177,8 @@ test('P373 조용히 닫은 카드도 다시 열 수 있다(사람 decision.reop
     const c = todo(b, lead, { text: '보기', check: true });
     b.clock = Date.now();
     busy(lead);
-    b.decisions.onHuman(lead.sessionId, 'terminal');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '좋아, 화면도 잘 떠' });
+    await until(() => b.store.openDecisions(lead.sessionId).length === 0); judge.off();
     assert.equal(b.decisions.handlers()['decision.reopen']({ id: q.id }, {}).reopened, true);
     assert.equal(ask(b, lead, { reopen: String(c.id) }).reopened, true);
     for (const x of [q, c]) assert.equal(b.store.getDecision(x.id).state, 'open');

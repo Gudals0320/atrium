@@ -325,7 +325,7 @@ function TerminalSection({ cards, onGo, now, t }) {
         <div key={d.id} className={`mt-dc-row mt-ut-later-row k-${d.kind}`} data-role="term-card" data-id={d.id} data-kind={d.kind}>
           <CardHead d={d} onGo={onGo} now={d.answeredAt || now} t={t} />
           <div className="mt-dc-q" data-role="decision-question">{d.question}</div>
-          <div className="mt-ut-acts"><span className="mt-ut-termtag" data-role="term-tag" data-via={d.via || undefined}>{t(d.via === 'pane' ? 'termAnswered.tagPane' : 'termAnswered.tag')}</span><button type="button" className="mt-btn small" data-action="term-reopen" title={t('termAnswered.reopenTitle')} disabled={busy === d.id} onClick={() => reopen(d)}>{t('termAnswered.reopen')}</button></div>
+          <div className="mt-ut-acts"><span className="mt-ut-termtag" data-role="term-tag" data-via={d.via || undefined}>{t(d.via === 'pane' ? 'termAnswered.tagPane' : d.via === 'bar' ? 'termAnswered.tagBar' : 'termAnswered.tag')}</span><button type="button" className="mt-btn small" data-action="term-reopen" title={t('termAnswered.reopenTitle')} disabled={busy === d.id} onClick={() => reopen(d)}>{t('termAnswered.reopen')}</button></div>
         </div>
       ))}
     </div>

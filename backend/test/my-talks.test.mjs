@@ -1,5 +1,6 @@
 // "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -139,16 +140,17 @@ test('질문 확인 중: 자동 카드를 기다리는 동안만, 카드가 먼�
   await stop();
 });
 
-test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확인 카드를 닫는다. 명령줄 글과 명령(/…), 갓 만든 카드, 실행·나중에는 그대로', async () => {
+test('질문 아래 입력 칸 글(from pane)도 답인 결정·확인 카드만 닫는다. 답이 아닌 글과 명령(/…), 갓 만든 카드, 실행·나중에는 그대로', async () => {
   const { b, store, add, send, stop } = await board();
   const s = add('head', { channel: true });
   const mk = (kind, ago) => store.addDecision({ sessionId: s.sessionId, name: s.name, question: kind + '?', options: [], createdAt: Date.now() - ago, kind });
   const old = AUTO_FRESH_MS + 1000;
   const ids = { decide: mk('decide', old).id, check: mk('check', old).id, do: mk('do', old).id, later: mk('later', old).id, fresh: mk('decide', 10).id };
   const open = () => store.openDecisions(s.sessionId).map((d) => d.id).sort();
-  await send(s, '명령줄에서 쓴 글'); assert.equal(open().length, 5, '명령줄 글은 닫지 않는다');
-  await send(s, '/compact', { from: 'pane' }); assert.equal(open().length, 5, '명령은 답이 아니다');
-  await send(s, 'A안으로 해줘', { from: 'pane' });
+  const judge = fakeJudge(b, (c, d) => (d.human_message.includes('A안') ? 'answered' : 'not'));
+  await send(s, '근데 이게 뭔데?', { from: 'pane' }); await tick(10); assert.equal(open().length, 5, '되물은 글은 닫지 않는다');
+  const n = judge.calls.length; await send(s, '/compact', { from: 'pane' }); await tick(10); assert.equal(open().length, 5, '명령은 답이 아니다'); assert.equal(judge.calls.length, n, '명령은 봇에 묻지도 않는다');
+  await send(s, 'A안으로 해줘', { from: 'pane' }); await until(() => open().length === 3);
   assert.deepEqual(open(), [ids.do, ids.later, ids.fresh].sort());
   const rec = b.decisions.recentTerminal(); assert.deepEqual(rec.map((d) => [d.id, d.via]).sort(), [[ids.decide, 'pane'], [ids.check, 'pane']].sort(), '다시 열 수 있게 목록에 남는다');
   b.branch.handlers['decision.reopen']({ id: ids.decide }); assert.ok(open().includes(ids.decide));

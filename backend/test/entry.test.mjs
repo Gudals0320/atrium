@@ -386,7 +386,7 @@ test('입구 글은 사람 글이 아니다: 판 대기열 origin entry, Thread 
   assert.equal(calls.thread[0].source, 'entry'); assert.equal(calls.thread[0].via, 'bot'); assert.equal(calls.thread[0].text, 'hi');
   assert.deepEqual([calls.touch, calls.onHuman, calls.held], [0, 0, 0], '사람 글이 하는 일을 하지 않는다');
   // 판 send(사람 글)는 하는 일: 비교로 같은 가짜에서 확인
-  assert.ok(Backend.prototype.send.toString().includes("onHuman(s.sessionId, 'bar')"), '사람 글 길은 결정 카드를 닫는다(입구 길과 다르다)');
+  assert.ok(Backend.prototype.send.toString().includes('this.decisions.onHuman(s.sessionId'), '사람 글 길은 결정 카드의 답인지 본다(입구 길과 다르다)');
 });
 
 test('입구 답하기: 질문 창(AskUserQuestion)만. 권한·계획·신뢰·워크트리 나가기는 not_question, hook 없으면 answer_in_terminal, 다른 질문이면 stale', async () => {

@@ -36,7 +36,7 @@
 | 검색 | H2(`search.mjs`, `store.searchText`, `store.searchOutputs`) |
 | 출력·Thread | I1·I2(`outputs.mjs`, `thread.mjs`) |
 | 메모·칸반 | I3·I4(`memos.mjs`, `kanban.mjs`) |
-| 결정 카드 | A6(`decisions.mjs`, `store-decisions.mjs`, `todo-tidy.mjs`, `auto-ask.mjs`, 창 `Decisions.jsx`) |
+| 결정 카드 | A6(`decisions.mjs`, `store-decisions.mjs`, `todo-tidy.mjs`, `card-answer.mjs`, `auto-ask.mjs`, 창 `Decisions.jsx`) |
 | 예약 | I8(`schedules.mjs`, `schedule-board.mjs`, `store-schedules.mjs`) |
 | 내 대화 | I6. ★ `session-channel.mjs`, 시킨 일·하는 일 `human-told.mjs`, 창 `lib/my-talks.js`(PC·휴대폰 공용 셈). 테두리 빛 `lib/work-light.js` |
 | 설정·붙이기 | I7. 설정(`settings.mjs`), 호출자(`launchers.mjs`), I 기능 연결(`features.mjs`), 트레이(`app/src/main/tray.mjs`) |

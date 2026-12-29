@@ -1,6 +1,7 @@
 // P357 단위 시험: 결정 카드 웹 푸시 규칙(나중·조건 카드는 깨어날 때 한 번, 같은 뜻으로 바뀐 자동 카드는 다시 알리지 않음, 세션마다 쿨다운, 누르면 갈 카드 번호)과
 // 사람이 터미널에 직접 친 글로 손 결정·확인 카드를 닫기(via terminal, 다시 열기. P373: 에이전트에게 알리지 않는다, p373 시험). 틀은 p303 시험(진짜 저장소·전달 대기열·Branch, 가짜 에이전트·시계).
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -169,7 +170,7 @@ test('P357 웹 푸시: 같은 세션 결정 카드는 쿨다운 안에 한 번, 
 });
 
 // ---------- 터미널 글로 손 카드 닫기(사용자 결정, P303을 갈음) ----------
-test('P357 터미널 글: 손 결정·확인은 닫고(via terminal) 실행·나중에·갓 만든 카드는 남긴다. 명령 바 글은 손 카드를 닫지 않는다', async () => {
+test('P357 터미널 글이 답이면 손 결정·확인은 닫고(via terminal) 실행·나중에·갓 만든 카드는 남긴다', async () => {
   const { b, add, busy, stop } = await board();
   try {
     b.clock = Date.now() - 60000;
@@ -180,11 +181,12 @@ test('P357 터미널 글: 손 결정·확인은 닫고(via terminal) 실행·나
     const l = todo(b, lead, { text: '나중 일', later: '키를 받으면' });
     b.clock = Date.now();
     const fresh = ask(b, lead, { question: '방금 만든 질문?' });
-    assert.equal(b.decisions.onHuman(lead.sessionId, 'bar'), 0, '명령 바·휴대폰 글은 지금처럼');
+    assert.equal(b.decisions.onHuman(lead.sessionId, 'terminal', { text: '좋아, 구현하고 화면도 잘 떠' }), 0, '봇이 없으면 남는다');
     for (const x of [q, c, d, l, fresh]) assert.equal(b.store.getDecision(x.id).state, 'open');
     b.queue.inspect = async () => ({ box: 'empty' }); // 입력 칸이 비어 있다(그 턴에 넣을 수 있다)
     busy(lead); // 사람이 터미널에 친 글로 턴이 열렸다
-    assert.equal(b.decisions.onHuman(lead.sessionId, 'terminal'), 2);
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '좋아, 구현하고 화면도 잘 떠' });
+    await until(() => b.store.getDecision(c.id).state !== 'open'); judge.off();
     for (const x of [q, c]) { const r = b.store.getDecision(x.id); assert.equal(r.state, 'answered'); assert.equal(r.via, 'terminal'); assert.equal(r.answer, null); assert.equal(r.held, false); }
     for (const x of [d, l, fresh]) assert.equal(b.store.getDecision(x.id).state, 'open', x.id);
     const end = events(b, 'decision_end').filter((e) => e.data.via === 'terminal');
@@ -207,7 +209,8 @@ test('P357 다시 열기: 에이전트(--reopen)와 사람(decision.reopen)', as
     const c = todo(b, lead, { text: '보기', check: true });
     b.clock = Date.now();
     busy(lead);
-    b.decisions.onHuman(lead.sessionId, 'terminal');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '좋아, 화면도 잘 떠' });
+    await until(() => b.store.openDecisions(lead.sessionId).length === 0); judge.off();
     const r = ask(b, lead, { reopen: String(q.id) });
     assert.equal(r.reopened, true); assert.equal(b.store.getDecision(q.id).state, 'open'); assert.equal(b.store.getDecision(q.id).via, null);
     assert.equal(ask(b, lead, { reopen: q.id }).reopened, false, '이미 열림');

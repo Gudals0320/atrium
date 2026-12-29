@@ -3018,6 +3018,7 @@ export default {
     headTitle: 'Cards the board closed in the last day because someone wrote directly in the session terminal or in My chats. Reopen one if that was not the answer.',
     tag: 'Answered in terminal',
     tagPane: 'Answered in My chats',
+    tagBar: 'Answered by message',
     reopen: 'Reopen',
     reopenTitle: 'Reopen this card in the to-do list (nothing is sent to the session).',
     reopened: 'Card reopened.',

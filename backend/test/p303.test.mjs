@@ -2,6 +2,7 @@
 // 예의상 맺음 말("원하시면 말씀해 주세요", "Let me know if you need anything")은 자동 카드의 질문이 아니다.
 // 진짜 저장소·전달 대기열(B1)·Branch, 가짜 에이전트, 가짜 시계(p292 시험의 틀). herdr·hc와 claude 없이 돈다.
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -157,7 +158,9 @@ test('P303 사람의 직접 글: 손 카드(결정·할 일·확인·나중)는 
     assert.equal(b.store.getDecision(auto.id).state, 'open');
     assert.deepEqual(events(b, 'decision_kept').at(-1).data, { hand: [], fresh: [auto.id], where: 'bar' });
     b.clock += 1;
-    assert.equal(b.decisions.onHuman(l2.sessionId, 'bar'), 1);
+    const judge = fakeJudge(b);
+    assert.equal(b.decisions.onHuman(l2.sessionId, 'bar', { text: '왼쪽 길로 가자' }), 0, '규칙으로 뻔하지 않으면 봇이 본다');
+    await until(() => b.store.getDecision(auto.id).state !== 'open'); judge.off();
     const r = b.store.getDecision(auto.id);
     assert.equal(r.state, 'answered'); assert.equal(r.via, 'session');
     assert.deepEqual(events(b, 'decision_end').at(-1).data.autoIds, [auto.id]);
@@ -170,7 +173,8 @@ test('P303 사람의 직접 글: 손 카드(결정·할 일·확인·나중)는 
     turn(b, l3, 'Should I continue?');
     const a3 = b.store.openDecisions(l3.sessionId).find((x) => x.auto);
     b.clock += AUTO_FRESH_MS;
-    assert.equal(b.decisions.onHuman(l3.sessionId, 'bar'), 1);
+    const judge3 = fakeJudge(b); b.decisions.onHuman(l3.sessionId, 'bar', { text: 'yes, but only the docs' });
+    await until(() => b.store.getDecision(a3.id).state !== 'open'); judge3.off();
     assert.equal(b.store.getDecision(a3.id).state, 'answered');
     assert.deepEqual(b.store.openDecisions(l3.sessionId).map((x) => [x.kind, x.auto]), [['do', false]]);
   } finally { await stop(); }

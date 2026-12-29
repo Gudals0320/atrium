@@ -1,6 +1,7 @@
 // P286 단위 시험: 판 자동 결정 카드. 질문 찾기(auto-ask.mjs), 자동 카드 수명(만듦·바뀜·직접 글 닫힘·제외·끔), 안내문 한 줄, 설정.
 // 진짜 저장소·전달 대기열(B1)·Branch, 가짜 에이전트(p284 시험의 틀). herdr·hc와 claude 없이 돈다.
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -260,7 +261,8 @@ test('P286 직접 글 → 자동 카드 닫힘, 세션 닫힘 → closed, hook �
     turn(b, lead, '어느 쪽으로 할까요?');
     assert.equal(openOf(b, lead).length, 1);
     b.store.db.prepare('UPDATE decisions SET created_at = created_at - 60000').run(); // P303: 만든 지 10초 안의 자동 카드는 남긴다
-    b.decisions.onHuman(lead.sessionId, 'bar');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'bar', { text: '왼쪽 길로 가자' });
+    await until(() => D(b)[0].state !== 'open'); judge.off();
     const r = D(b)[0];
     assert.equal(r.state, 'answered'); assert.equal(r.via, 'session');
     assert.deepEqual(events(b, 'decision_end').at(-1).data.autoIds, [r.id]);
