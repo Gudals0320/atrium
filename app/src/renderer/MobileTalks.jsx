@@ -2,15 +2,16 @@
 // - 대화 화면: 위에 뒤로(모두)와 이름, 전환 단추(모두 보인다), 아래가 옆으로 넘어가는 대화 줄. 한 번 밀면 하나씩
 // - 밀기: 세로로 먼저 움직이면 글 스크롤, 옆으로 넘치는 표·코드 위에서는 대화 대신 그것이 움직인다(쪽 전체가 touch-action: pan-y라 여기서 직접 민다). 화면 왼쪽 끝 24px에서 시작하면 받지 않는다(iOS의 뒤로 가기)
 // - 살려 두는 대화는 지금 것과 양옆 하나씩. 판에 "연 세션"으로 알리는 것(전달 이벤트, 저절로 잠재우지 않기)은 지금 것 하나다. 터미널도 지금 것에만 붙인다
+// - 작업 완료(칠한 라일락)는 보기, 밀기, 글쓰기로 꺼지지 않는다. 글을 보내거나 대화 아래의 "확인"(DoneOk)을 눌러야 꺼진다
 // - 여기서 보낸 글은 터미널에 친 글처럼 그 세션의 결정·확인 카드를 닫는다(session.send from:'pane')
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useMobile, call, cardActed, putSessionDeliveries, deliveryMark } from './mobile-store.js';
-import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
+import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
-import { TermPane, AskCompact, KeyBar, InputRow, QueueList, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
+import { TermPane, AskCompact, KeyBar, InputRow, QueueList, DoneOk, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
 import { detailFetcher } from './lib/mobile-deliveries.js';
 import { detailStale, askNow, needsYou, isLive as awake, readFlag, KEYS_OPEN_KEY } from './lib/mobile.js';
 import { keyQueue } from './lib/phone.js';
@@ -58,11 +59,11 @@ export function TalkCards({ onOpen, onAdd }) {
   if (!n) return <div className="mt-tp-none" data-role="talks-empty"><b>{t('talks.emptyHead')}</b><p>{t('talks.emptyPhone')}</p><button type="button" className="mt-mp-btn pri" data-action="talks-add-first" onClick={onAdd}>{t('talks.add')}</button></div>;
   return (
     <div className={`mt-tp-all ${size(n)}${n > 12 ? ' more' : ''}`} data-role="talks-all" data-n={n}>
-      {v.list.map((s, i) => { const st = v.states[i], w = stateWords(st, now, t), soon = askPending(s, st), line = nowLine(s, st, v.card[i], t), said = st.k !== 'turn' && !soon && (n <= 6 || st.k !== 'work') && s.said; return (
+      {v.list.map((s, i) => { const st = v.states[i], w = stateWords(st, now, t), line = nowLine(s, st, v.card[i], t), said = st.k !== 'turn' && (n <= 6 || st.k !== 'work') && s.said; return (
         <button key={s.sessionId} type="button" className={`mt-tp-card ${cls(v, i, s)}`} data-role="talk-card" data-session={s.sessionId} data-name={s.name} data-state={st.k} onClick={() => onOpen(s.sessionId)}>
-          <span className="a"><i className={`mt-tk-dot ${st.k}`} /><b className="pj">{v.name(s)}</b><span className="nm"><span>{s.name}</span></span>{hasDraft(s.sessionId) ? <Pen /> : null}<span className={`w${soon && n > 8 ? ' soon' : ''}`}>{soon && n > 8 ? t('talks.soon') : <>{w.word} <b>{w.time}</b></>}</span></span>
+          <span className="a"><i className={`mt-tk-dot ${st.k}`} /><b className="pj">{v.name(s)}</b><span className="nm"><span>{s.name}</span></span>{hasDraft(s.sessionId) ? <Pen /> : null}<span className="w">{w.word} <b>{w.time}</b></span></span>
           <span className="q"><i>{t('talks.told')}</i><span>{s.told ? s.told.text : t('talks.toldNone')}</span></span>
-          {n <= 10 ? <span className="n"><span>{soon ? t('talks.soon') : said || line}</span></span> : null}
+          {n <= 10 ? <span className="n"><span>{said || line}</span></span> : null}
           {said && st.k === 'work' ? <span className="q now"><i>{t('talks.now')}</i><span>{line}</span></span> : null}
         </button>
       ); })}
@@ -103,7 +104,7 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
   const dwell = useRef(0), L = useRef({}); Object.assign(L.current, { ids, n, at, onGo, out });
   const touch = useCallback((x) => { const m = L.current.rows && L.current.rows.get(x); if (m && (m.unseen || m.unseenSub)) call('session.markSeen', { session: x }).catch(() => {}); enterSession(x); }, []);
   L.current.rows = useMobile((m) => m.rows);
-  // 밀어서 온 칸은 1초 머물러야 새 답이 꺼진다. 카드나 단추를 눌러 온 것은 누른 것이다
+  // 안 본 표시(unseen)만 끈다: 밀어서 온 칸은 1초 머물러야 꺼진다. 카드나 단추를 눌러 온 것은 누른 것이다
   const stay = useCallback((x) => { clearTimeout(dwell.current); dwell.current = setTimeout(() => { if (!L.current.out && L.current.ids[L.current.at] === x && !document.hidden) touch(x); }, DWELL_MS); }, [touch]);
   useEffect(() => { touch(id); return () => clearTimeout(dwell.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = !!s && !!(s.unseen || s.unseenSub); // 보고 있는 동안 온 답, 페이지로 돌아왔을 때도 1초
@@ -124,11 +125,11 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
         {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
       </header>
       <nav ref={nav} className={`mt-tp-strip ${size(n)}${n > 16 ? ' roll' : ''}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
-        {v.list.map((x, i) => { const st = v.states[i], w = stateWords(st, now, t), soon = askPending(x, st); return (
+        {v.list.map((x, i) => { const st = v.states[i], w = stateWords(st, now, t); return (
           <button key={x.sessionId} type="button" ref={(el) => { if (el) strip.current.set(x.sessionId, el); else strip.current.delete(x.sessionId); }} className={`${cls(v, i, x)}${i === at ? ' on' : ''}`} data-role="talk-cell" data-name={x.name} data-state={st.k} aria-pressed={i === at}
-            aria-label={[v.name(x), x.name, soon ? t('talks.soon') : w.word, soon ? '' : w.time, hasDraft(x.sessionId) ? t('talks.draft') : ''].filter(Boolean).join(', ')} onClick={() => pick(i)}>
+            aria-label={[v.name(x), x.name, w.word, w.time, hasDraft(x.sessionId) ? t('talks.draft') : ''].filter(Boolean).join(', ')} onClick={() => pick(i)}>
             <span className="a"><b className="pj">{v.dup(x) ? x.name : v.name(x)}</b><span className="nm"><span>{v.dup(x) ? v.name(x) : x.name}</span></span></span>
-            <span className="b"><i className={`mt-tk-dot ${st.k}`} />{soon ? '…' : st.k === 'crew' ? t('talks.st1.crew') : w.time || w.word}{hasDraft(x.sessionId) ? <Pen /> : null}</span>
+            <span className="b"><i className={`mt-tk-dot ${st.k}`} /><span className="tx">{w.time || w.word}</span>{hasDraft(x.sessionId) ? <Pen /> : null}</span>
             <i className="vis" aria-hidden="true"><i /></i>
           </button>
         ); })}
@@ -239,6 +240,7 @@ function TalkPage({ s, st, card, more, cur, touch, scale, bump }) {
           : <div className="mt-mp-cover mt-ms-cover" data-role="mp-asleep"><p>{t(s.state === 'exited' ? 'phone.exited' : 'phone.asleep')}</p>{s.state === 'sleeping' ? <button type="button" className="mt-mp-btn pri" data-action="mp-wake" onClick={() => call('session.wake', { session: id }).catch((e) => toast(errText(e), 'error'))}>{s.waking ? t('phone.waking') : t('phone.wake')}</button> : null}</div>}
       </div>
       {showTerm || !reads(s) ? ask : null}
+      {st.k === 'done' ? <DoneOk id={id} row={showTerm || !reads(s)} /> : null}
       {cur ? <QueueList id={id} /> : null}
       {showTerm && cur ? <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} /> : null}
       {st.k !== 'off' ? <InputRow s={s} text={draft} setText={(x) => { setDraft(x); if (s.unseen) touch(id); }} gate={gate.current} from="pane" onSent={() => { saveDraft(id, ''); sent(); }} hint={t(HINT[inputHint(s, st, false, (k) => k)] || 'talks.in.say')} /> : null}

@@ -244,9 +244,11 @@ export function markSeen(id) {
   const s = state.sessions.get(id);
   if (s && (s.unseen || s.unseenSub)) api.call('session.markSeen', { session: id }).catch(() => {});
 }
-// P255: 작업 완료 목록 모두 읽기. 세션마다 하나씩 보는 것과 같은 봤음 처리(session.markSeen)를 한꺼번에 → 보낸 수
+// "확인": ★ 세션의 작업 완료를 처리한 것으로(모든 기기에서 꺼진다)
+export const settleDone = (id) => api.call('session.dealt', { session: id });
+// P255: 작업 완료 목록 모두 읽기. ★ 세션은 "확인"과 같다. 세션마다 하나씩 보는 것과 같은 봤음 처리(session.markSeen)를 한꺼번에 → 보낸 수
 export async function markAllSeen(ids) {
-  const r = await Promise.all(ids.map((id) => api.call('session.markSeen', { session: id }).then(() => 1, () => 0)));
+  const r = await Promise.all(ids.map((id) => ((state.sessions.get(id) || {}).doneAt ? settleDone(id) : api.call('session.markSeen', { session: id })).then(() => 1, () => 0)));
   return r.reduce((a, x) => a + x, 0);
 }
 

@@ -10,6 +10,7 @@
 // - 바로 치기(머리줄 키보드 단추): 화면 키보드를 터미널(xterm 입력 칸)에 연다. 붙기 전에 친 글은 TerminalView가 모았다가 붙은 뒤 보낸다
 // - 키 줄: 늘 보이는 한 줄(펼침, Esc ⏎ ↑ ↓ 1 2 3)과 펼치면 두 줄(Ctrl C, Tab, ⇧Tab, ← →, 4, ⌫, y, n, /, Space, 글자 크기). 펼침은 이 기기에 기억.
 //   키는 session.keys 이름으로 보낸다(차례로, keyQueue). 응답 필요면 숫자가 노랗다
+// - 확인(DoneOk, 내 대화와 같이 쓴다): ★ 세션이 작업 완료인 동안만. 읽기 화면에서는 늘 있는 상태 칸의 오른쪽에 떠서 대화가 움직이지 않고, 터미널·잠든 화면에서는 그 오른쪽 아래에 떠서 터미널 크기가 바뀌지 않는다
 // - 입력 줄: 에이전트는 대기열(고르면 스티어링), 셸은 한 줄 치기(phone.type)
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -18,7 +19,7 @@ import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail
 import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
-import { toneOf, needsYou, isDone, choiceButtons, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
+import { toneOf, needsYou, isDone, choiceButtons, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, crewCounts, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
 import { useSessionMute, MuteIconButton, BellIcon } from './PhonePush.jsx';
@@ -29,6 +30,7 @@ import { markInteracted, enterSession } from './touch.js';
 import { setDraftSource, takeSavedDraft } from './shell-update.js';
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 03·16
 import { activeCards } from './lib/decisions.js';
+import { talkCard, talkState } from './lib/my-talks.js';
 import { TodoCard } from './MobileApp.jsx'; // P357: 할 일 카드(홈과 같은 카드)
 import { byKey } from './lib/schedules.js'; // P397: 판 예약 목록
 import { schedItem, panelKeep, byWhen, whenOf, statusParts, headMark } from './lib/repeat-panel.js'; // P407: PC 패널과 같은 규칙
@@ -55,7 +57,7 @@ const NARROW = '(max-width: 560px)';
 function useNarrow() { const [n, set] = useState(() => matchMedia(NARROW).matches); useEffect(() => { const q = matchMedia(NARROW), on = () => set(q.matches); q.addEventListener('change', on); return () => q.removeEventListener('change', on); }, []); return n; }
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
-function stateText(t, s) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
+function stateText(t, s, crew) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s, crew)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
 const askTitle = (t, s, a) => (s.state === 'trust_wait' ? t('phone.ask_trust') : a && a.kind === 'permission' ? t('phone.ask_permission', { tool: a.tool || '' }) : t(`phone.ask_${(s.line && s.line.key) || 'screen'}`));
 
 // ---------- 터미널 묶음(늦게 읽기) ----------
@@ -117,6 +119,15 @@ export function KeyBar({ need, open, setOpen, onKey, bump }) {
 // ★ 켜고 끄기("내 대화"에 두기). 판에 두는 값이라 PC와 같다
 export const setStar = (s, on) => call('session.channel', { session: s.sessionId, on }).catch((e) => toast(errText(e), 'error'));
 
+// ---------- 확인: 작업 완료를 처리한 것으로(모든 기기에서 꺼진다) ----------
+// row: 읽기 화면의 상태 칸이 없는 곳(터미널, 잠든 화면). 모양은 mobile-talks.css
+export function DoneOk({ id, row = false }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const press = () => { setBusy(true); call('session.dealt', { session: id }).catch((e) => toast(errText(e), 'error')).finally(() => setBusy(false)); };
+  return <div className={'mt-tp-ok' + (row ? ' row' : '')} data-role="mp-done-ok"><button type="button" data-action="talk-ok" disabled={busy} title={t('talks.okTitle')} onPointerDown={noFocus} onClick={press}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.500 4.500L19 7.500" /></svg>{t('talks.ok')}</button></div>;
+}
+
 // ---------- 이 세션의 대기 글 ----------
 export function QueueList({ id }) {
   const t = useT();
@@ -143,6 +154,8 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const ws = useMobile((m) => m.workspaces);
   const allCards = useMobile((m) => m.cards);
   const mine = activeCards(allCards).filter((d) => d.sessionId === id); // P357: 이 세션의 열린 할 일 카드
+  const rows = useMobile((m) => m.rows), crew = useMemo(() => crewCounts(rows.values()).get(id) || 0, [rows, id]); // 일하는 하위 수
+  const done = !!s.channel && talkState(s, talkCard(allCards, id), crew).k === 'done';
   const cardNow = useNow(30000);
   const scheds = useScheds(id, s.kind !== 'shell'), schedMk = headMark(scheds.items);
   const [detail, setDetail] = useState(null);
@@ -206,7 +219,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const cur = pages[page] || null;
   const go = (d) => { const p = pages[clampPage(page + d, pages.length)]; if (p) setPageKey(p.key); };
   useEffect(() => { if (!pages.length) setOverOpen(false); }, [pages.length]);
-  const sub = [stateText(t, s), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
+  const sub = [stateText(t, s, crew), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
   const over = btn && !overOpen ? (
     <button type="button" className={'mt-ms-overbtn ' + btn.kind} data-action="mp-over-show" data-kind={btn.kind} data-count={btn.n} onClick={() => setOverOpen(true)}>
       {btn.kind === 'need' ? <><span className="mt-mp-dot" data-tone="waiting" />{t('mobileOver.need')}{btn.n > 1 ? ' ' + btn.n : ''}</> : t('termTodos.pill', { n: btn.n })}<Ic d={I.chevUp} s={14} />
@@ -216,7 +229,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
     <div className="mt-mp-session" data-role="mp-session" data-session={id} data-state={s.state}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('phone.list')} onClick={onBack}><Ic d={I.back} /><span>{t('phone.list')}</span></button>
-        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s)} /><span className="nm">{s.name}</span>{sdk ? <span className="mt-api-tag mt-sdk-tag">SDK</span> : null}{s.channel ? <span className="mt-ms-mk" data-role="mp-mark-star" title={t('talks.title')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{schedMk ? <span className="mt-ms-mk sched" data-role="mp-mark-sched" data-tone={schedMk.tone || undefined} role="img" aria-label={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })} title={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })}><IconMark icon="clock" /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
+        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s, crew)} /><span className="nm">{s.name}</span>{sdk ? <span className="mt-api-tag mt-sdk-tag">SDK</span> : null}{s.channel ? <span className="mt-ms-mk" data-role="mp-mark-star" title={t('talks.title')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{schedMk ? <span className="mt-ms-mk sched" data-role="mp-mark-sched" data-tone={schedMk.tone || undefined} role="img" aria-label={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })} title={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })}><IconMark icon="clock" /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
         {next && <button type="button" className="mt-mp-next" data-action="mp-next" onClick={() => onGo(next)}>{t('phone.nextShort', { n: needIds.filter((x) => x !== id).length })}<Ic d={I.right} s={16} /></button>}
         {readable && <FaceSwitch className="phone" on={face === 'read' && !once} onPick={pickFace} />}
         {live && <button type="button" className={'mt-mp-ib mt-ms-kbbtn' + (direct ? ' on' : '')} data-action="mp-type-direct" aria-pressed={direct} aria-label={t(direct ? 'mobile.typeDirectOff' : 'mobile.typeDirect')} title={t('mobile.typeDirectTitle')} onPointerDown={noFocus} onClick={typeDirect}><Ic d={I.kb} /></button>}
@@ -250,6 +263,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
           </div>
         )}
       </div>
+      {done && !(reading && overOpen) && <DoneOk id={id} row={!reading} />}
       <QueueList id={id} />
       {live && <KeyBar need={need} open={keysOpen} setOpen={setKeysOpen} onKey={press} bump={bump} />}
       {alive && !direct && <InputRow s={s} text={draft} setText={setDraft} gate={gate.current} />}

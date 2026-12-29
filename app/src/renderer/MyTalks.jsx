@@ -1,20 +1,22 @@
 // "내 대화" 화면(PC 창과 넓은 웹). 사람이 고른 세션(★)을 사이드바의 차례로 늘어놓고 넷씩 보며 바로 이야기한다. 캔버스와 Tab·위 오른쪽 스위치로 오간다.
 // - 위 단추(타일): 모든 대화가 늘 보인다. 상태 점, 세션 이름, 상태 한 낱말뿐이고 나머지는 도움말에 있다. 자리가 모자라면 두세 줄. 그룹이 바뀌는 곳에 가는 줄
-// - 올가미: 아래에 보이는 칸(넷)을 위 단추에서 두른 틀. k번째 단추가 k번째 칸이다. 잡고 옮기면 가까운 자리에 붙고 칸이 그리로 미끄러진다. 모두 보이면 없다
+// - 올가미: 아래에 보이는 칸(넷)을 위 단추에서 두른 틀. k번째 단추가 k번째 칸이다. 잡고 옮기면 칸도 손을 따라 함께 움직이고 칸마다 세션 이름이 크게 뜬다. 놓으면 가까운 자리에 붙는다. 모두 보이면 없다
 // - 칸: 머리(세션 이름이 먼저), 대화(ReadView나 터미널)와 입력칸. 위 단추와 같은 줄·칸으로 놓이고, 화면이 그 위를 옆과 위아래로 움직인다
 // - 살려 두는 칸은 보이는 칸과 양옆 하나씩, 터미널은 보이는 칸만. 내려간 칸의 쓰던 글과 읽던 자리는 talk-store.js가 쥔다
-// - 새 답은 보이기만 해서는 꺼지지 않는다: 누르기, 위아래 스크롤, 글쓰기, 키나 밀기로 와서 1초 머물기
+// - 작업 완료는 보기만 해서는 꺼지지 않는다: 그 세션에 글을 보내거나 칸 머리·단추 메뉴의 "확인"(lib/finished.js)
+// - 멈추기: 일하는 중이고 입력칸이 비었으면 보내기 단추가 멈추기다. 쓰던 글이 있으면 ⋯ 메뉴에 있다(use-stop.js)
 // - 여기서 보낸 글은 터미널에 친 글처럼 그 세션의 결정·확인 카드를 닫는다(session.send from:'pane', backend decisions.mjs)
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, answerDecision, checkDecision, ignoreDecision } from './store.js';
+import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, settleDone, answerDecision, checkDecision, ignoreDecision } from './store.js';
+import { useStop, stopTurn } from './use-stop.js';
 import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
-import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
+import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
-import { canRead, isAsking } from './lib/read-view.js';
+import { canRead, canStop, isAsking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { newDraftGate, noteEdit, enterSend, sendMark, leaveSend, sendKey } from './lib/draft-send.js';
 import { steerBlock, steerFellBack } from './lib/steer.js';
@@ -33,19 +35,21 @@ import { wakeSession } from './sleep.js';
 import { useT, errText } from './lib/i18n.js';
 import './my-talks.css';
 
-const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330;
+const DWELL_MS = 1000, IDLE_MS = 130, BACK_MS = 1500, TA_MAX = 200, READ_PX = 15, GRAB_PX = 5, FLASH_MS = 1400, SLIM_PX = 330, SLOW_MS = 120, SLOW_PANE = 0.12, NAMES_OUT_MS = 300, STOP_GUARD_MS = 600;
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 function useNow(ms = 15000) { const [n, set] = useState(Date.now()); useEffect(() => { const h = setInterval(() => set(Date.now()), ms); return () => clearInterval(h); }, [ms]); return n; }
 const star = (id, on) => api.call('session.channel', { session: id, on }).catch((e) => toast(errText(e), 'error'));
+const settle = (id) => settleDone(id).catch((e) => toast(errText(e), 'error')); // "확인"
 const reads = (s) => canRead(s) || s.billing === 'sdk';
 
 // ---------- 위 오른쪽 스위치와 위 왼쪽 더하기(Chrome.jsx) ----------
-const turnsOf = (st) => { let n = 0; for (const s of st.sessions.values()) if (s.channel && talkState(s, talkCard(st.decisions, s.sessionId)).k === 'turn') n++; return n; };
+// 내 차례와 작업 완료의 수 "2/5"
+const countsOf = (st) => { let turn = 0, done = 0; const crew = crewCounts(st.sessions.values()); for (const s of st.sessions.values()) if (s.channel) { const k = talkState(s, talkCard(st.decisions, s.sessionId), crew.get(s.sessionId)).k; if (k === 'turn') turn++; else if (k === 'done') done++; } return turn + '/' + done; };
 export function TalksSwitch() {
   const t = useT();
-  const open = useStore((st) => st.talksOpen), n = useStore(turnsOf);
+  const open = useStore((st) => st.talksOpen), [n, fin] = useStore(countsOf).split('/').map(Number);
   const cell = (v, label) => <button type="button" className={open === v ? 'on' : ''} data-action={v ? 'talks-open' : 'talks-canvas'} aria-pressed={open === v} onClick={() => setTalksOpen(v)}>{label}</button>;
-  return <span className="mt-cp mt-face-all mt-tk-sw" data-role="talks-switch" data-turns={n}><span className="rv-seg" role="group" aria-label={t('talks.switch')} title={t('talks.switchTitle')}>{cell(false, t('talks.canvas'))}{cell(true, <>{t('talks.title')}{n ? <i>{n}</i> : null}</>)}</span></span>;
+  return <span className="mt-cp mt-face-all mt-tk-sw" data-role="talks-switch" data-turns={n} data-done={fin}><span className="rv-seg" role="group" aria-label={t('talks.switch')} title={t('talks.switchTitle')}>{cell(false, t('talks.canvas'))}{cell(true, <>{t('talks.title')}{n ? <i title={t('talks.turnN', { n })}>{n}</i> : null}{fin ? <i className="fin" title={t('talks.doneN', { n: fin })}>{fin}</i> : null}</>)}</span></span>;
 }
 export function AddTalkPill() {
   const t = useT();
@@ -111,10 +115,10 @@ function Talks() {
 
   const [focus, setFocusId] = useState(() => (talk.focus && ids.includes(talk.focus) ? talk.focus : ids[0] || null));
   const strip = useRef(null), tiles = useRef(new Map());
-  // 화면이 있는 자리(p)만큼 단추를 밝히고, 올가미를 제자리(f)에 둔다
-  const cover = (p, f = p) => { const L = live.current, el = strip.current; if (!el) return; el.style.setProperty('--x', f.x); el.style.setProperty('--y', f.y); L.ids.forEach((id, i) => { const x = tiles.current.get(id); if (!x) return; const a = spot(i, L.cols); x.style.setProperty('--v', L.per === L.n ? 1 : +(coverOf(a.x, f.x, L.per).v * Math.max(0, 1 - Math.abs(a.y - f.y))).toFixed(3)); }); };
+  // 화면이 있는 자리(f)에 올가미를 두고, 그만큼 단추를 밝힌다
+  const cover = (f) => { const L = live.current, el = strip.current; if (!el) return; el.style.setProperty('--x', f.x); el.style.setProperty('--y', f.y); L.ids.forEach((id, i) => { const x = tiles.current.get(id); if (!x) return; const a = spot(i, L.cols); x.style.setProperty('--v', L.per === L.n ? 1 : +(coverOf(a.x, f.x, L.per).v * Math.max(0, 1 - Math.abs(a.y - f.y))).toFixed(3)); }); };
   const live = useRef({}); Object.assign(live.current, { ids, per, n, cols, rows, focus, cover });
-  const sl = useSlider(live, strip, { n, per, cols, W, idKey, focusAt: ids.indexOf(focus) });
+  const sl = useSlider(live, strip, box, { n, per, cols, W, idKey, focusAt: ids.indexOf(focus) });
   useLayoutEffect(() => { sl.paint(); });
   const seen = useMemo(() => ids.slice(sl.at, sl.at + per), [idKey, sl.at, per]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCloseIds([...seen].sort()); }, [seen]); // 저절로 잠재우기는 보고 있는 세션을 건드리지 않는다
@@ -183,15 +187,14 @@ function Talks() {
       <div className="mt-tk-empty" data-role="talks-empty"><b>{t('talks.emptyHead')}</b><p>{t('talks.empty')}</p><button type="button" className="mt-btn primary" data-action="talks-add-first" onClick={() => setPicking(true)}>{t('talks.add')}</button></div>
     </div>
   );
-  const gid = (i) => (rowsOf[i].group ? rowsOf[i].group.id : ''), mark = sl.mark == null ? null : spot(sl.mark, cols);
+  const gid = (i) => (rowsOf[i].group ? rowsOf[i].group.id : '');
   return (
     <div className={`mt-tk${lay.all ? ' all' : ''}${W / per < SLIM_PX ? ' slim' : ''}`} ref={box} data-role="talks" data-n={n} data-per={per} data-at={sl.at} data-moving={sl.moving ? '1' : undefined}>
-      <div className={`mt-tk-strip${mark ? ' held' : ''}`} ref={strip} data-role="talks-strip" data-rows={rows} style={{ '--cols': cols, '--per': per }} onPointerDown={sl.grab}>
-        {list.map((s, i) => { const st = states[i], soon = askPending(s, st); return (
-          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} soon={soon} on={focus === s.sessionId} edge={i % cols === 0} top1={top1 === i} draft={hasDraft(s.sessionId)}
+      <div className={`mt-tk-strip${sl.held ? ' held' : ''}`} ref={strip} data-role="talks-strip" data-rows={rows} style={{ '--cols': cols, '--per': per }} onPointerDown={sl.grab} onMouseDown={(e) => { if (!e.target.closest('.mt-menu')) e.preventDefault(); /* 쓰던 칸의 초점을 둔다 */ }}>
+        {list.map((s, i) => { const st = states[i]; return (
+          <Tile key={s.sessionId} i={i} s={s} st={st} group={rowsOf[i].group ? rowsOf[i].group.name : ''} line={nowLine(s, st, cardOf[i], t)} {...stateWords(st, now, t)} on={focus === s.sessionId} edge={i % cols === 0} top1={top1 === i} draft={hasDraft(s.sessionId)}
             cut={i % cols > 0 && gid(i) !== gid(i - 1)} held={!lay.all && inSlot(i, sl.at, per)} acts={acts} tiles={tiles.current} />
         ); })}
-        {mark ? <i className="mt-tk-mark" data-role="talks-mark" style={{ '--x': mark.x, '--y': mark.y }} aria-hidden="true" /> : null}
         {!lay.all && W > 0 ? <i className="mt-tk-lasso" data-role="talks-lasso" aria-hidden="true" /> : null}
       </div>
       <div className="mt-tk-view" ref={sl.view} onScroll={sl.onScroll} data-role="talks-view">
@@ -199,7 +202,7 @@ function Talks() {
           {/* 자리는 grid-row·grid-column으로 준다. DOM 자리를 옮기면 그 칸의 스크롤이 맨 위로 돌아간다 */}
           {W > 0 && list.map((s, i) => [s, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([s, i]) => (
             <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null}
-              live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || inSlot(i, sl.to, per)} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
+              live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (sl.also != null && nearSlot(i, sl.also, per, cols)) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
           ))}
         </div>
       </div>
@@ -208,13 +211,12 @@ function Talks() {
 }
 
 // ---------- 밀기와 올가미 ----------
-// 자리는 왼쪽 칸의 번호로 센다. at: 쉬는 자리, to: 가고 있는 자리(둘 다 둘레까지 살린다. 멀리 갈 때 지나치는 칸은 머리만 보인다), lo~hi: 손으로 미는 동안 걸친 칸, mark: 올가미를 놓으면 붙을 자리
-function useSlider(live, strip, { n, per, cols, W, idKey, focusAt }) {
+// 자리는 왼쪽 칸의 번호로 센다. at: 쉬는 자리, to: 가고 있는 자리(둘 다 둘레까지 살린다. 멀리 갈 때 지나치는 칸은 머리만 보인다), lo~hi: 손으로 미는 동안 걸친 칸, held: 올가미를 잡고 있다(터미널은 놓을 때까지 새로 붙이지 않는다), also: 두 줄에 걸쳐 멈췄을 때 다른 줄의 자리
+function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
   const view = useRef(null), key = `${n}/${per}/${cols}/${idKey}`;
   const [held, setSt] = useState(() => { const a = spot(clamp(talk.at, 0, Math.max(0, n - 1)), cols), at = slotAt(a.x, a.y, per, n, cols); return { key, at, to: at, lo: at, hi: at, moving: false }; });
   // 칸 수나 차례가 바뀐 그 순간부터 초점 칸이 보이는 자리로 셈한다. 한 번이라도 옛 자리로 그리면 쓰던 칸이 안 보이는 칸(inert)이 되어 글 자리를 잃는다
   const home = () => { const a = spot(clamp(m.rested, 0, n - 1), cols), at = slotAt(a.x, a.y, per, n, cols); return focusAt < 0 ? at : slideTo(clamp(focusAt, 0, n - 1), at, per, n, cols); }; // 초점이던 대화가 빠졌으면 보던 자리에 머문다
-  const [mark, setMark] = useState(null);
   const m = useRef({ rested: held.at, tgt: held.at, gliding: false, af: 0, idle: 0, held: null }).current;
   const st = held.key === key || !n ? held : { key, at: home(), to: home(), lo: home(), hi: home(), moving: false };
   live.current.key = key;
@@ -222,80 +224,95 @@ function useSlider(live, strip, { n, per, cols, W, idKey, focusAt }) {
     const L = live.current;
     const size = () => ({ w: (view.current && view.current.clientWidth / L.per) || 1, h: (view.current && view.current.clientHeight) || 1 });
     const pos = () => { const v = view.current; if (!v) return spot(m.rested, L.cols); const z = size(); return { x: v.scrollLeft / z.w, y: v.scrollTop / z.h }; };
-    const put = (x) => setSt((o) => (o.key === L.key && o.at === x.at && o.to === x.to && o.lo === x.lo && o.hi === x.hi && o.moving === x.moving ? o : { ...x, key: L.key }));
-    const paint = () => { const p = pos(); L.cover(p, m.held || p); };
+    const put = (x) => setSt((o) => (o.key === L.key && o.at === x.at && o.to === x.to && o.lo === x.lo && o.hi === x.hi && o.moving === x.moving && !!o.held === !!x.held && (o.also ?? null) === (x.also ?? null) ? o : { ...x, key: L.key }));
+    const paint = () => L.cover(pos());
+    // 움직이는 동안 칸마다 세션 이름을 크게(my-talks.css .mt-tk-big). 다시 그리지 않고 표시만 단다
+    const names = (on) => { const el = root.current; if (!el) return; if (on) { clearTimeout(m.nt); el.dataset.names = 'on'; } else if (el.dataset.names === 'on') { el.dataset.names = 'out'; m.nt = setTimeout(() => { delete el.dataset.names; }, NAMES_OUT_MS); } };
     const scroll = (p) => { const v = view.current, z = size(); v.scrollLeft = p.x * z.w; v.scrollTop = p.y * z.h; };
     const stopGlide = () => { cancelAnimationFrame(m.af); m.gliding = false; };
     // 쉬는 자리에 놓는다
-    const rest = (at) => { stopGlide(); if (view.current) scroll(spot(at, L.cols)); m.rested = at; m.tgt = at; talk.at = at; paint(); put({ at, to: at, lo: at, hi: at, moving: false }); };
-    // 칸과 올가미가 함께 그 자리로. 줄이 바뀌면 옆과 위아래를 한 번에 움직인다. from: 손에서 놓은 올가미의 자리
-    const glide = (to, from = null) => {
+    const rest = (at) => { stopGlide(); if (view.current) scroll(spot(at, L.cols)); m.rested = at; m.tgt = at; talk.at = at; paint(); names(false); put({ at, to: at, lo: at, hi: at, moving: false }); };
+    // 칸과 올가미가 함께 그 자리로. 줄이 바뀌면 옆과 위아래를 한 번에 움직인다
+    const glide = (to) => {
       stopGlide(); if (!view.current) return;
-      const a = pos(), b = spot(to, L.cols), fa = from || a; m.tgt = to;
-      const far = Math.max(Math.hypot(b.x - a.x, (b.y - a.y) * 2), Math.hypot(b.x - fa.x, b.y - fa.y));
+      const a = pos(), b = spot(to, L.cols); m.tgt = to;
+      const far = Math.hypot(b.x - a.x, (b.y - a.y) * 2);
       if (calm() || far < 0.002) { rest(to); return; }
       put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true });
       m.gliding = true; const t0 = performance.now(), ms = glideMs(far), mix = (p, k) => ({ x: p.x + (b.x - p.x) * k, y: p.y + (b.y - p.y) * k });
-      const step = (now) => { if (!m.gliding) return; const k = clamp((now - t0) / ms, 0, 1), e = easeOut(k); if (k >= 1) { rest(to); return; } const p = mix(a, e); scroll(p); L.cover(p, m.held || mix(fa, e)); m.af = requestAnimationFrame(step); };
+      const step = (now) => { if (!m.gliding) return; const k = clamp((now - t0) / ms, 0, 1), e = easeOut(k); if (k >= 1) { rest(to); return; } const p = mix(a, e); scroll(p); L.cover(p); m.af = requestAnimationFrame(step); };
       m.af = requestAnimationFrame(step);
     };
     const show = (i) => { clearTimeout(m.idle); const to = slideTo(i, m.gliding ? m.tgt : m.rested, L.per, L.n, L.cols); if (to !== (m.gliding ? m.tgt : m.rested) || !m.gliding) glide(to); };
     // 트랙패드와 Shift+휠: 스크롤 칸이 받아 옆으로 밀고, 멈추면 붙는다. 그 줄의 마지막 단추를 넘지 않는다
     const snap = () => { if (m.gliding) return; const a = spot(m.rested, L.cols); glide(a.y * L.cols + snapTo(pos().x, a.x, L.per, rowLen(a.y, L.n, L.cols))); };
     const onScroll = () => {
-      if (m.gliding) return;
+      if (m.gliding || m.held) return;
       const v = view.current, a = spot(m.rested, L.cols), z = size(), len = rowLen(a.y, L.n, L.cols), end = Math.max(0, len - L.per) * z.w;
       if (v.scrollLeft > end + 1) v.scrollLeft = end; if (Math.abs(v.scrollTop - a.y * z.h) > 1) v.scrollTop = a.y * z.h;
       paint(); const x = pos().x; if (Math.abs(x - a.x) < 0.01) return;
+      names(true);
       const row = a.y * L.cols; put({ at: m.rested, to: m.rested, lo: row + Math.max(0, Math.floor(x + 0.001) - 1), hi: row + Math.min(len - 1, Math.ceil(x - 0.001) + L.per), moving: true });
       clearTimeout(m.idle); m.idle = setTimeout(snap, IDLE_MS);
     };
-    // 올가미 옮기기: 안쪽 단추를 누른 채 GRAB_PX 넘게 움직이면 틀이 손을 따라오고, 놓으면 가까운 자리에 붙으며 칸이 미끄러진다. 덜 움직이면 누르기다. Esc는 되돌린다
+    // 올가미 옮기기: 안쪽 단추를 누른 채 GRAB_PX 넘게 움직이면 틀과 아래 칸이 함께 손을 따라온다(단추 하나 = 칸 하나). 놓으면 가까운 자리에 붙고, 덜 움직이면 누르기다. Esc는 되돌린다
+    // 지나치는 칸은 머리와 이름만 보이고, 손이 느려지면(SLOW_MS 동안 SLOW_PANE칸 안) 그 자리의 대화를 불러온다
     const grab = (e) => {
       const el = e.target.closest('[data-i]'), at = m.gliding ? m.tgt : m.rested;
       if (e.button || L.per === L.n || !el || e.target.closest('.mt-menu') || !inSlot(+el.dataset.i, at, L.per)) return;
-      const r = strip.current.getBoundingClientRect(), cw = r.width / L.cols, rh = r.height / L.rows, a = spot(at, L.cols), s = { x: e.clientX, y: e.clientY }; let to = at;
-      const move = (ev) => {
-        if (!m.held && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < GRAB_PX) return;
-        m.held = { x: clamp(a.x + (ev.clientX - s.x) / cw, 0, L.cols - L.per), y: clamp(a.y + (ev.clientY - s.y) / rh, 0, L.rows - 1) };
-        to = slotAt(m.held.x, m.held.y, L.per, L.n, L.cols); setMark(to); paint();
+      const r = strip.current.getBoundingClientRect(), cw = r.width / L.cols, rh = r.height / L.rows, s = { x: e.clientX, y: e.clientY }; let a = null, to = at, calmAt = null, slow = 0, raf = 0;
+      const near = () => {
+        const p = m.held; if (!p) return; const up = Math.floor(p.y + 0.04), low = Math.ceil(p.y - 0.04), main = Math.round(p.y), other = up === low ? null : main === up ? low : up;
+        put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true, held: true, also: other == null ? null : slotAt(p.x, other, L.per, L.n, L.cols) });
       };
+      const draw = () => { raf = 0; const p = m.held; if (!p) return; scroll(p); L.cover(p); };
+      const move = (ev) => {
+        if (!m.held) {
+          if (Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < GRAB_PX) return;
+          stopGlide(); clearTimeout(m.idle); a = pos(); names(true); put({ at: m.rested, to: m.rested, lo: m.rested, hi: m.rested, moving: true, held: true });
+        }
+        const y = clamp(a.y + (ev.clientY - s.y) / rh, 0, L.rows - 1), p = m.held = { x: clamp(a.x + (ev.clientX - s.x) / cw, 0, dragMax(y, L.per, L.n, L.cols)), y };
+        to = slotAt(p.x, p.y, L.per, L.n, L.cols);
+        if (!calmAt || Math.hypot(p.x - calmAt.x, p.y - calmAt.y) > SLOW_PANE) { calmAt = p; clearTimeout(slow); slow = setTimeout(near, SLOW_MS); }
+        if (!raf) raf = requestAnimationFrame(draw);
+      };
+      const off = () => { for (const [k, h] of on) window.removeEventListener(k, h, true); clearTimeout(slow); cancelAnimationFrame(raf); m.drop = null; const p = m.held; m.held = null; return p; };
       const end = (keep) => {
-        for (const [k, h] of on) window.removeEventListener(k, h, true);
-        const p = m.held; m.held = null; setMark(null); if (!p) return;
+        if (!off()) return;
         const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', swallow, true), 60);
-        glide(keep ? to : at, p);
+        glide(keep ? to : at);
       };
       const on = [['pointermove', move], ['pointerup', () => end(true)], ['pointercancel', () => end(false)], ['blur', (ev) => { if (ev.target === window) end(false); }], ['keydown', (ev) => { if (ev.key === 'Escape' && m.held) { ev.preventDefault(); ev.stopPropagation(); end(false); } }]];
+      if (m.drop) m.drop(); m.drop = off; // 끄는 사이 칸 수나 차례가 바뀌면 손을 놓은 것으로 친다
       for (const [k, h] of on) window.addEventListener(k, h, true);
     };
     return { show, rest, paint, onScroll, stopGlide, grab };
   }, [live, strip, m]);
   // 칸 수·폭·차례가 바뀌면 초점 칸이 보이는 자리로 곧바로
-  useLayoutEffect(() => { if (!view.current || !W || !n) return; f.rest(home()); }, [n, per, cols, W, idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!view.current || !W || !n) return; if (m.drop) m.drop(); f.rest(home()); }, [n, per, cols, W, idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // 높이가 바뀌면 둘째 줄의 자리도 바뀐다
-  useEffect(() => { const v = view.current; if (!v) return undefined; const ro = new ResizeObserver(() => { if (!m.gliding) f.rest(m.rested); }); ro.observe(v); return () => ro.disconnect(); }, [f, m, !n]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { f.stopGlide(); clearTimeout(m.idle); }, [f, m]);
-  return useMemo(() => ({ ...f, ...st, mark, view }), [f, st.key, st.at, st.to, st.lo, st.hi, st.moving, mark]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const v = view.current; if (!v) return undefined; const ro = new ResizeObserver(() => { if (!m.gliding && !m.held) f.rest(m.rested); }); ro.observe(v); return () => ro.disconnect(); }, [f, m, !n]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (m.drop) m.drop(); f.stopGlide(); clearTimeout(m.idle); clearTimeout(m.nt); }, [f, m]);
+  return useMemo(() => ({ ...f, ...st, view }), [f, st.key, st.at, st.to, st.lo, st.hi, st.moving, st.held, st.also]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // ---------- 위 단추 ----------
 const Workers = ({ w }) => { const t = useT(); return !w ? null : <span className="mt-tk-wk" data-role="talk-workers" title={t('talks.wkTitle', w)}>{t('talks.wk')}{['need', 'work', 'done'].map((k) => (w[k] ? <i key={k} className={k}>{w[k]}</i> : null))}</span>; };
-const Tile = memo(function Tile({ i, s, st, group, line, word, time, soon, on, edge, top1, draft, cut, held, acts, tiles }) {
+const Tile = memo(function Tile({ i, s, st, group, line, word, time, on, edge, top1, draft, cut, held, acts, tiles }) {
   const t = useT();
-  const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, soon, t);
+  const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, t);
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
-  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : `${word} ${time}`}${soon ? ` · ${t('talks.soon')}` : line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
+  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : `${word} ${time}`}${line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
   return (
-    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${soon ? ' soon' : ''}${edge ? ' edge' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} data-soon={soon ? '1' : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
+    <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${edge ? ' edge' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
       <button type="button" data-action="talk-go" aria-pressed={on} aria-label={`${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} /><span className="t"><b className="nm">{s.name}</b><span className="w">{short}</span></span></button>
-      {menu ? <TalkMenu s={s} acts={acts} onClose={() => setMenu(false)} /> : null}
+      {menu ? <TalkMenu s={s} st={st} acts={acts} onClose={() => setMenu(false)} /> : null}
     </div>
   );
 });
 
-function TalkMenu({ s, acts, onClose }) {
+function TalkMenu({ s, st, acts, onClose }) {
   const t = useT();
   const id = s.sessionId, term = usePaneTerm(id), box = useRef(null);
   useEffect(() => {
@@ -308,6 +325,8 @@ function TalkMenu({ s, acts, onClose }) {
   const awake = s.state !== 'sleeping', toCanvas = () => { setTalksOpen(false); setTimeout(() => { const st = getState(); if (st.navigateTo) st.navigateTo(id, { viewOnly: true }); }, 60); };
   return (
     <div className="mt-menu mt-tk-menu" role="menu" ref={box} data-role="talk-menu" onPointerDown={(e) => e.stopPropagation()}>
+      {st.k === 'done' ? item('talk-ok-menu', t('talks.menu.ok'), () => settle(id)) : null}
+      {canStop(s) ? item('talk-stop-menu', t('talks.menu.stop'), () => stopTurn(s)) : null}
       {awake && canRead(s) ? item('talk-face', t(term ? 'talks.menu.read' : 'talks.menu.term'), () => flipPane(id)) : null}
       {!awake && !s.waking ? item('talk-wake', t('talks.menu.wake'), () => wakeSession(id)) : null}
       {item('talk-canvas', t('talks.menu.canvas'), toCanvas)}
@@ -325,10 +344,12 @@ const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away
       onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)}>
       <header className="mt-tk-ph">
         <Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span><Workers w={wk} />{termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
+        {st.k === 'done' ? <button type="button" className="mt-tk-ok" data-action="talk-ok" title={t('talks.okTitle')} onClick={() => settle(id)}><span className="w">{t('talks.st.done')}</span><b>{t('talks.ok')}</b></button> : null}
         <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}><Icon name="more" /></button>
-        {menu ? <TalkMenu s={s} acts={acts} onClose={() => setMenu(false)} /> : null}
+        {menu ? <TalkMenu s={s} st={st} acts={acts} onClose={() => setMenu(false)} /> : null}
       </header>
       {live ? <NodeBoundary id={id} label="talk" compact><Talk s={s} st={st} card={card} more={more} shown={shown} acts={acts} /></NodeBoundary> : null}
+      <div className="mt-tk-big" data-role="talk-big" aria-hidden="true"><div><b>{s.name}</b><small><i className={`mt-tk-dot ${st.k}`} />{wsName(s.workspaceKey)}</small></div></div>
       {flash ? <i key={flash} className="mt-tk-flash" data-role="talk-flash" aria-hidden="true" /> : null}
     </section>
   );
@@ -349,7 +370,7 @@ function Talk({ s, st, card, more, shown, acts }) {
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
-        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
+        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
       {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
@@ -378,6 +399,11 @@ function TalkInput({ s, st, onSent, onType }) {
   const gate = useRef(null); if (!gate.current) gate.current = newDraftGate();
   const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }), onSend: (steer) => send(steer) });
   const canSteer = !steerBlock(s), off = st.k === 'off';
+  // 보내기 단추가 멈추기로 바뀐 직후(STOP_GUARD_MS)와 새 턴 직후의 누름은 받지 않는다: 보내려던 두 번째 누름이 일을 멈추지 않게. 누르고 있던 것도 마찬가지
+  const halt = useStop(s), face = sendFace({ canStop: halt.on, text, voice: voice.active || out, busy }), turned = useRef({ at: 0, down: false }), turnAt = (s.turn && s.turn.startedAt) || 0;
+  useLayoutEffect(() => { turned.current = { at: Date.now(), down: false }; }, [face, turnAt]);
+  const settled = () => Date.now() - turned.current.at > STOP_GUARD_MS;
+  const press = (e) => { if (face !== 'stop') { send(false); return; } if (e.detail ? turned.current.down : settled()) halt.go(); };
   useEffect(() => { saveDraft(id, text); }, [id, text]);
   useLayoutEffect(() => { const el = taRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; }, [text]);
   async function send(steer) {
@@ -413,13 +439,15 @@ function TalkInput({ s, st, onSent, onType }) {
   return (
     <div className="mt-tk-in" data-role="talk-input" data-has={text.trim() ? '1' : undefined}>
       <VoiceInterim voice={voice} sending={out} />
+      {halt.note || (halt.k === 'busy' && face === 'send') ? <div className="mt-tk-halt" role="status" data-role="talk-stop-note" data-k={halt.k}>{t(`read.stop.${halt.note || 'busy'}`)}</div> : null}
       <VoiceButton voice={voice} className="ib" />
-      <textarea ref={taRef} className="mt-tk-text" rows={1} value={text} disabled={off} placeholder={inputHint(s, st, canSteer, t)} aria-label={t('talks.in.label', { name: s.name })} spellCheck={false} data-field="talk-text"
+      <textarea ref={taRef} className="mt-tk-text" rows={1} value={text} disabled={off} placeholder={halt.k === 'busy' ? t('read.stop.busy') : inputHint(s, st, canSteer, t)} aria-label={t('talks.in.label', { name: s.name })} spellCheck={false} data-field="talk-text"
         onChange={(e) => { noteEdit(gate.current); setText(e.target.value); onType(); }} onKeyDown={key}
         onPaste={(e) => { if (wantsDesktopPaste(e.clipboardData, { desktop })) { e.preventDefault(); pasteDesktop(); return; } const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); upload(f); } }}
         onDragOver={(e) => { if (isWeb && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { const f = isWeb ? filesOf(e.dataTransfer) : []; if (f.length) { e.preventDefault(); upload(f); } }} />
-      {canSteer && s.state === 'working' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
-      <button type="button" className="ib send" data-action="talk-send" aria-label={t('cmd.send')} title={t('cmd.send')} disabled={busy || off} onClick={() => send(false)}><Icon name="arrowUp" /></button>
+      {canSteer && s.state === 'working' && face === 'send' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
+      <button type="button" className={`ib send${face === 'stop' ? ' stop' : ''}`} data-action={face === 'stop' ? 'talk-stop' : 'talk-send'} data-k={face === 'stop' ? halt.k : undefined} aria-label={t(face === 'send' ? 'cmd.send' : halt.k === 'busy' ? 'read.stop.busy' : 'read.stop.do')} title={t(face === 'stop' ? 'talks.menu.stop' : 'cmd.send')} aria-disabled={face === 'stop' && halt.k === 'busy' ? true : undefined} disabled={busy || off}
+        onPointerDown={() => { turned.current.down = settled(); }} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={press}>{face === 'stop' ? <i className="sq" aria-hidden="true" /> : <Icon name="arrowUp" />}</button>
     </div>
   );
 }

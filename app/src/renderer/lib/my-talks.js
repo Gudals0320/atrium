@@ -4,30 +4,18 @@ import { CHANNEL_MAX, channelCount } from '../../../../backend/src/session-chann
 import { sidebarOrder } from './sidebar-tree.js';
 import { needsHuman, heldByParent } from './attention.js';
 import { activeCards } from './decisions.js';
+import { bossOf, crewCounts, isFinished } from './finished.js';
 
-export { CHANNEL_MAX, channelCount };
+export { CHANNEL_MAX, channelCount, bossOf, crewCounts };
 // place: { workspaces, groups } → [{ s, group: { id, name } | null }]. 하위 세션의 자리는 ★가 아닌 부모까지 넣고 셈해야 사이드바와 같다
 export const talkRows = (sessions, place = {}) => sidebarOrder({ workspaces: place.workspaces, groups: place.groups, sessions: [...sessions].filter(Boolean) }).filter((x) => x.s.channel);
 export const talksOf = (sessions, place) => talkRows(sessions, place).map((x) => x.s);
 // 그 세션이 사람에게 묻는 카드(결정·확인, 미룬 것 뺌) 가운데 가장 오래된 것
 export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessionId === id && (d.kind === 'decide' || d.kind === 'check')).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id)[0] || null;
 
-// 일 부모: 판 요약은 branch(일 관계, 동료·독립은 부모가 아니다), 휴대폰 줄은 up(계보 부모와 다를 때만 실린다), 둘 다 없으면 계보 부모
-export const bossOf = (s) => (s.branch && typeof s.branch === 'object' ? (s.branch.child ? s.branch.parentSessionId || null : null) : s.up !== undefined ? s.up : s.parentSessionId || null);
-// 일하는 하위 워커 수(몇 단계 아래든) → Map(세션 → 수). 일하는 것은 제 상태가 working인 세션뿐이다
-export function crewCounts(sessions) {
-  const all = new Map(), out = new Map(); for (const s of sessions) if (s) all.set(s.sessionId, s);
-  for (const s of all.values()) {
-    if (s.state !== 'working') continue;
-    const seen = new Set([s.sessionId]);
-    for (let p = bossOf(s); p && !seen.has(p); p = all.has(p) ? bossOf(all.get(p)) : null) { seen.add(p); out.set(p, (out.get(p) || 0) + 1); }
-  }
-  return out;
-}
-
 // 칸의 상태. PC(판 요약)와 휴대폰(줄, phone.mjs rowOf)이 같이 쓴다 → { k, why?, at }
-//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > new(안 본 새 답) > crew(제 턴은 끝났고 하위 워커가 일하는 중) > sleep > idle, off(끝난 세션)
-//   오류도 unseen이라 새 답보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
+//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > crew(제 턴은 끝났고 하위가 일하는 중) > done(작업 완료: 끝났고 사람이 아직 처리하지 않음, finished.js) > sleep > idle, off(끝난 세션)
+//   오류는 작업 완료보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
 //   하위의 질문을 부모가 처리 중(askRoute·held)이면 내 차례가 아니다(attention.js needsHuman과 같다)
 const BUSY = new Set(['working', 'starting', 'shell_running']);
 export function talkState(s, card = null, crew = 0) {
@@ -36,13 +24,11 @@ export function talkState(s, card = null, crew = 0) {
   if (s.state === 'error') return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.lastActivityAt || null };
   if (card) return { k: 'turn', why: 'card', at: card.createdAt || null };
   if (BUSY.has(s.state) || s.waking || heldByParent(s)) return { k: 'work', at: s.state === 'working' ? (s.turn && s.turn.startedAt) || s.turnAt || null : null };
-  if (s.unseen) return { k: 'new', at: s.lastAnswerAt || (s.turn && s.turn.endedAt) || null };
   if (crew > 0) return { k: 'crew', n: crew, at: null };
+  if (isFinished(s)) return { k: 'done', at: s.doneAt || s.lastAnswerAt || (s.turn && s.turn.endedAt) || null };
   if (s.state === 'sleeping') return { k: 'sleep', at: s.lastAnswerAt || null };
   return { k: 'idle', at: s.lastAnswerAt || null };
 }
-// 답이 묻는 말로 끝나 판이 카드를 만들지 보는 중("질문 확인 중", 노랑이 아니다). 내 차례면 이미 물음이 보인다
-export const askPending = (s, st) => !!(s && s.askSoon) && st.k !== 'turn' && st.k !== 'work';
 // 가장 오래 기다린 내 차례(진한 노랑) → 번호 | -1
 export function longestTurn(states) {
   let hit = -1;
@@ -83,6 +69,13 @@ export function slideTo(i, at, per, n, cols = Math.max(1, n)) {
 }
 // 대화를 살려 둘 칸: 그 자리의 칸과 같은 줄의 양옆 하나씩
 export const nearSlot = (i, at, per, cols) => i >= at - 1 && i <= at + per && spot(i, cols).y === spot(at, cols).y;
+// 올가미를 끄는 동안 왼쪽 끝이 갈 수 있는 데까지. 짧은 마지막 줄로 내려가는 만큼 줄어, 빈칸은 두 줄에 걸친 동안만 조금 보인다
+export function dragMax(y, per, n, cols) {
+  const end = (r) => Math.max(0, rowLen(r, n, cols) - per), a = Math.floor(y), k = y - a;
+  return k > 0 ? end(a) + (end(a + 1) - end(a)) * k : end(a);
+}
+// 입력칸의 둥근 단추: 일하는 중이고 칸이 비었으면 멈추기, 글이나 녹음이 있으면 보내기
+export const sendFace = ({ canStop, text, voice, busy }) => (canStop && !busy && !voice && !String(text || '').trim() ? 'stop' : 'send');
 // 휠로 밀다 멈춘 자리에서 붙을 칸: 쉬던 자리에서 민 쪽으로(한 눈금만 굴려도 되돌아가지 않는다)
 export function snapTo(pos, rested, per, n) {
   const d = pos - rested;

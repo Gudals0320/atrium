@@ -13,6 +13,7 @@ export const isReading = (s, settings, once = null) => faceOf(settings) === 'rea
 export const rowPlace = (x) => (x.k === 'ask' ? 'foot' : x.k === 'work' || x.k === 'err' || x.k === 'end' || x.bg ? 'tail' : null);
 // 멈추기 단추(session.stopTurn). 일하는 동안만 보인다. 종류는 판의 STOP_KINDS(backend/src/stop-turn.mjs)와 같다: 일하는 동안 Esc 한 번이 턴을 멈추는 것. SDK 세션은 제 단추가 있다
 export const STOP_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi'];
+export const STOP_WHY = ['asking', 'screen', 'unsupported', 'background']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
 export const STOP_SLOW_MS = 5000; // 이만큼 지나도 그대로면 말한다
 // 턴은 끝났고 뒤 일만 돌면(판 상태는 working) 없다. read: session.read의 turn. 휴대폰 줄에는 턴 끝이 없어 같은 턴일 때 그것을 본다
 const turnKey = (s) => (s.turn && s.turn.startedAt) || s.turnAt || 0;

@@ -1,10 +1,10 @@
 // P255: 위 오른쪽 칩들의 순수 함수(작업 완료 모두 읽기, 메모리 칩의 CPU, Codex 크레딧 표기). 단위 시험 app/test/p255-lib.test.mjs
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 
-// 모두 읽기: 목록(세션 요약) 가운데 아직 안 본 끝난 턴이 있는 세션 ID(겹침 없이, 목록 차례). 빈 목록이면 []
+// 모두 읽기: 목록(세션 요약) 가운데 아직 안 본 끝난 턴(★는 처리하지 않은 작업 완료 doneAt도)이 있는 세션 ID(겹침 없이, 목록 차례). 빈 목록이면 []
 export function seenTargets(list) {
   const out = [];
-  for (const s of list || []) if (s && s.sessionId && (s.unseen || s.unseenSub) && !out.includes(s.sessionId)) out.push(s.sessionId);
+  for (const s of list || []) if (s && s.sessionId && (s.unseen || s.unseenSub || s.doneAt) && !out.includes(s.sessionId)) out.push(s.sessionId);
   return out;
 }
 

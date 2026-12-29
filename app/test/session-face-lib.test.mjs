@@ -102,6 +102,7 @@ test('휴대폰 줄 → 요약 모양: 지금 일·질문·셸 명령·★·가�
   const sh = live({ kind: 'shell', shell: { atPrompt: false, command: 'npm test', program: false } });
   assert.equal(sh.shell.command, 'npm test'); assert.equal(sh.shell.atPrompt, false);
   assert.equal(live({ unseen: true }).unseen, true);
+  assert.equal(liveFromRow({ sessionId: 'a', name: 'a', state: 'ready', channel: true, doneAt: 7 }).doneAt, 7); assert.ok(!('doneAt' in live({})));
   assert.equal(live({ channel: true }).channel, true); assert.equal(live({}).channel, undefined, '내 대화 ★는 켜진 세션만');
   assert.deepEqual(liveFromRow({ sessionId: 'a', name: 'a', state: 'ready', branch: 'fix' }).git, { isWorktree: true, branch: 'fix' });
   assert.deepEqual(liveFromRow({ sessionId: 'a', name: 'a', state: 'ready', machine: { name: 'pc2' } }).machine, { name: 'pc2' });
@@ -128,7 +129,7 @@ test('휴대폰 화면은 이 얼굴을 쓰고, 셈 파일은 판 store·화면�
   const read = (f) => fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
   const ma = read('MobileApp.jsx');
   assert.match(ma, /from '\.\/lib\/session-face\.js'/); assert.match(ma, /from '\.\/lib\/phone-row\.js'/);
-  assert.match(ma, /const live = liveFromRow\(s\);\s*const tier = faceTier\(live\);/);
+  assert.match(ma, /const live = liveFromRow\(s\);\s*const tier = tierNow\(faceTier\(live\), s, crew\);/);
   for (const f of ['lib/session-face.js', 'lib/phone-row.js', 'lib/bg-work.js', 'SessionMarks.jsx']) assert.ok(!/from '[^']*(store|api|Canvas|xterm)[^']*'/.test(read(f)), f);
 });
 

@@ -1,5 +1,5 @@
 // P353: 휴대폰 전용 간소 페이지. 옛 휴대폰 화면(Phone.jsx)을 바꾼다. 무거운 모듈(캔버스, xterm)은 들이지 않는다.
-// - 아래 탭: 홈(수, 응답 필요 카드와 번호 단추, 할 일 카드, 작업 완료), 세션(찾기, 고정, 워크스페이스 묶음, 잠든 세션 접기), 내 대화(★ 세션, MobileTalks.jsx)
+// - 아래 탭: 홈(수, 응답 필요 카드와 번호 단추, 할 일 카드, 작업 완료. "모두 읽기"는 ★ 세션이면 "확인"과 같다), 세션(찾기, ★, 워크스페이스 묶음, 잠든 세션 접기), 내 대화(★ 세션, MobileTalks.jsx)
 // - 세션 화면: MobileSession.jsx(P355: 답 | 터미널 보기, 키 줄, 입력)
 // - 자료는 mobile-store.js(phone.subscribe의 작은 줄과 이벤트). 세션 화면은 phone.session을 열 때와 그 줄이 바뀔 때 다시 받는다
 // - 글자 크기는 옛 휴대폰 화면의 값(mt.phoneTermScale)을 페이지 전체에 쓴다. 키보드가 열리면 보이는 높이(visualViewport)에 맞춘다
@@ -10,9 +10,8 @@ import { useStore, toast } from './store.js';
 import { useMobile, getMobile, call, cardActed, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
-import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 세션 화면을 저절로 되살리지 않는다
-import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
+import { homeOf, listOf, needsYou, heldByParent, tierNow, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
@@ -63,7 +62,6 @@ function ago(t, at, now) {
   return t('mobile.day', { n: Math.round(s / 86400) });
 }
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
-function stateText(t, s) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
 function lineText(t, s) {
   const l = s.line || {};
   if (l.kind === 'ask') return l.key === 'trust' ? t('phone.ask_trust') : l.key === 'permission' ? `${t('phone.ask_permission', { tool: l.tool || '' })}: ${l.text}` : l.text || t(`phone.ask_${l.key || 'screen'}`);
@@ -73,9 +71,9 @@ function lineText(t, s) {
 
 // P356: 세션 얼굴(홈·세션 목록의 줄과 카드). 등급·사실·하네스 표시는 lib/session-face.js, 상태 색은 st-*
 const IDLE_TIERS = new Set(['rest', 'sleep', 'done']);
-function faceOf(t, s, now) {
+function faceOf(t, s, now, crew = 0) { // crew: 일하는 하위 수(★ 세션의 작업 완료)
   const live = liveFromRow(s);
-  const tier = faceTier(live);
+  const tier = tierNow(faceTier(live), s, crew);
   return { tier, st: ST[tier] || 'ready', f: faceFacts(live, tier, t, now), idle: IDLE_TIERS.has(tier) };
 }
 const TodoIcon = () => <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h.6M4.4 3H10M2 6h.6M4.4 6H10M2 9h.6M4.4 9H10" /></svg>;
@@ -298,8 +296,8 @@ function Home({ home, onOpen, onTab, focus = null }) {
       )}
       {home.done.length > 0 && (
         <>
-          <div className="mt-mp-sec"><h2>{t('mobile.done')}</h2><b>{home.done.length}</b><span className="mt-mp-sp" /><button type="button" data-action="mp-read-all" disabled={allRead} onClick={() => { setAllRead(true); Promise.all(home.done.map((s) => call('session.markSeen', { session: s.sessionId }).catch(() => 0))).finally(() => setAllRead(false)); }}>{t('mobile.readAll')}</button></div>
-          {home.done.slice(0, 8).map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} showWs todo={todo.get(s.sessionId) || 0} />)}
+          <div className="mt-mp-sec"><h2>{t('mobile.done')}</h2><b>{home.done.length}</b><span className="mt-mp-sp" /><button type="button" data-action="mp-read-all" disabled={allRead} onClick={() => { setAllRead(true); Promise.all(home.done.map((s) => call(s.doneAt ? 'session.dealt' : 'session.markSeen', { session: s.sessionId }).catch(() => 0))).finally(() => setAllRead(false)); }}>{t('mobile.readAll')}</button></div>
+          {home.done.slice(0, 8).map((s) => <Row key={s.sessionId} s={s} crew={home.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} showWs todo={todo.get(s.sessionId) || 0} />)}
         </>
       )}
     </div>
@@ -460,10 +458,10 @@ export function TodoCard({ d, now, cards, hot = false, later = false }) { // P35
 }
 
 // 세션 줄 하나. P356: 얼굴(이름·상태 색·지난 시간 / 하네스·모델 / 지금 일·마지막 한 줄, 작업 완료·할 일 꼬리표)
-function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
+function Row({ s, crew = 0, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
   const t = useT();
   const need = needsYou(s);
-  const face = faceOf(t, s, now);
+  const face = faceOf(t, s, now, crew);
   const l = s.line || {};
   const line = lineText(t, s);
   return (
@@ -506,8 +504,8 @@ function Sessions({ filter, setFilter, onOpen }) {
         return (
           <section key={key} data-role="mp-group" data-ws={g.name || ''}>
             <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}><Ic d={I.chev} /><span>{g.name || t('phone.noRepo')}</span>{g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}<span className="n">{g.total}</span></button>
-            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
-            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
+            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} crew={v.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
+            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} crew={v.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
               : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
           </section>
         );

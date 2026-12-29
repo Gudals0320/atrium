@@ -4,7 +4,7 @@
 // live 말고는 모델 턴이 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. ★와 그룹은 진짜 판에 쓴다. 대화 기록은 지어낸 것이고 실제 ReadView가 읽는다
 // 따로 띄운 개발용 판(atrium-dev-talks, 48147, backend/.dev/tk-*)만 쓴다. 그림·결과는 experiments/my-talks-impl/(저장소 밖)
 // 옛 휴대폰 화면(old: 판 묶음을 읽은 태블릿 창이 휴대폰 폭으로 좁아진 때): 내 대화 카드와 다른 세션 목록, 목표 레인 단추와 시트
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|mem|phone|both|old|live|stop>
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|mem|phone|both|old|live|look|stop>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -47,12 +47,13 @@ const TOLD = ['결제 화면에서 쿠폰 칸이 두 번 나오는 것 고쳐줘
 const ANSWER = (i) => TOLD[i].replace(/줘$/, '드렸습니다') + '.\n\n원인은 조건이 두 군데에 있던 것입니다. 한쪽만 남기고 시험을 더했습니다.\n\n| 화면 | 전 | 후 |\n|---|---|---|\n| 결제 | 두 번 | 한 번 |\n| 장바구니 | 한 번 | 한 번 |\n\n- ' + '`src/pay/coupon.jsx`' + '에서 같은 칸을 지웠습니다.\n- 시험 24개가 통과했습니다.';
 const convo = (i) => { const out = []; for (let k = 0; k < 14; k++) { const at = NOW - (400 - k * 25) * MIN; out.push(L.user(at, k === 13 ? TOLD[i] : '앞서 시킨 일 ' + (k + 1)), ...L.run(at + 2000, 'Read', { file_path: 'src/a' + k + '.js' }), ...L.run(at + 4000, 'Edit', { file_path: 'src/a' + k + '.js', old_string: 'a', new_string: 'b' }), L.text(at + 9000, k === 13 ? ANSWER(i) : '앞의 답 ' + (k + 1) + '. ' + '줄이 이어집니다. '.repeat(14))); } return out; };
 const idle = (m) => ({ state: 'ready', turn: { startedAt: NOW - (m + 3) * MIN, endedAt: NOW - m * MIN }, lastAnswerAt: NOW - m * MIN });
-// 상태: 카드, 작업 중, 새 답, 터미널 질문, 절전, 마지막 답, 오류, 새 답, 작업 중, 질문 확인 중, 절전, 마지막 답
+const fin = (m) => ({ ...idle(m), unseen: true, doneAt: NOW - m * MIN }); // 작업 완료
+// 상태: 카드, 작업 중, 작업 완료, 터미널 질문, 절전, 마지막 답, 오류, 작업 완료, 작업 중, 작업 완료, 절전, 마지막 답
 const STATE = (i) => ({ told: { text: TOLD[i], at: NOW - 30 * MIN }, lastAnswer: ANSWER(i), ...[
-  idle(12), { state: 'working', turn: { startedAt: NOW - 4 * MIN, endedAt: null }, doing: { tool: 'Edit', input: { file_path: 'src/orders/list.js' } } }, { ...idle(8), unseen: true },
+  idle(12), { state: 'working', turn: { startedAt: NOW - 4 * MIN, endedAt: null }, doing: { tool: 'Edit', input: { file_path: 'src/orders/list.js' } } }, fin(8),
   { state: 'waiting', waitingSince: NOW - 3 * MIN, turn: { startedAt: NOW - 9 * MIN, endedAt: null }, ask: { kind: 'permission', tool: 'Bash', question: 'Do you want to proceed?', summary: 'Bash: npm run deploy', since: NOW - 3 * MIN, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }] } },
   { ...idle(190), state: 'sleeping', sleep: { at: NOW - 60 * MIN, scope: 'session' } }, idle(55), { state: 'error', error: { message: '사용 한도에 닿았습니다. 오후 3시에 풀립니다.' }, turn: { startedAt: NOW - 40 * MIN, endedAt: NOW - 35 * MIN }, lastAnswerAt: NOW - 90 * MIN, lastActivityAt: NOW - 35 * MIN },
-  { ...idle(26), unseen: true }, { state: 'working', turn: { startedAt: NOW - 21 * MIN, endedAt: null }, doing: { tool: 'Bash', input: { command: 'npm test', description: '환불 시험 돌리기' } } }, { ...idle(1), unseen: true, askSoon: true }, { ...idle(1500), state: 'sleeping', sleep: { at: NOW - 900 * MIN, scope: 'session' } }, idle(300)][i % 12] });
+  fin(26), { state: 'working', turn: { startedAt: NOW - 21 * MIN, endedAt: null }, doing: { tool: 'Bash', input: { command: 'npm test', description: '환불 시험 돌리기' } } }, fin(1), { ...idle(1500), state: 'sleeping', sleep: { at: NOW - 900 * MIN, scope: 'session' } }, idle(300)][i % 12] });
 const CARD = (id, name) => ({ id: 1, sessionId: id, name, kind: 'decide', question: '쿠폰 칸을 결제 화면에만 둘까요, 장바구니에도 둘까요?', why: '두 화면이 같은 부품을 쓰고 있습니다.', options: ['결제 화면에만 (추천)', '두 화면 모두'], auto: true, status: 'open', createdAt: NOW - 12 * MIN });
 function reader(ids) {
   const dir = fs.mkdtempSync(path.join(DEV, 'tk-convo-')), b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
@@ -73,7 +74,10 @@ const FAKE = ({ patch, cards }) => {
     const id = p && (p.session || p.sessionId);
     if (m === 'session.read' && window.__patch[id]) return window.__read(p);
     if (['session.send', 'session.wake', 'delivery.now', 'delivery.cancel', 'decision.answer', 'decision.check', 'decision.ignore'].includes(m)) { window.__sent.push([m, p]); if (/^decision/.test(m)) setTimeout(() => window.__cards([]), 0); return m === 'session.send' ? { deliveries: [{ sessionId: p.target[0], deliveryId: 'x', status: 'queued' }] } : {}; }
+    if (m === 'session.dealt' && window.__patch[id]) { window.__sent.push([m, p]); window.__set(id, { doneAt: null, unseen: false }); return {}; }
+    if (m === 'session.stopTurn' && window.__patch[id]) { window.__sent.push([m, p]); return window.__stop || { sent: true }; }
     if (m === 'session.markSeen' && window.__patch[id]) { window.__sent.push([m, p]); window.__set(id, { unseen: false }); return {}; }
+    if (window.__calls) window.__calls.push(m);
     return call0(m, p, o);
   };
   api.emit = (ev, d) => emit0(ev, ev === 'session.updated' ? fix(d) : d);
@@ -225,6 +229,43 @@ async function pc() {
     check('페이지 오류 없음', !errs.length, errs);
   } finally { await closeApp(app); }
 }
+// 미리보기 그림과 끌기의 프레임(검사 없음): look [pc|phone]. 그림은 experiments/my-talks-impl/look/
+// 상태: 내 차례 하나, 작업 완료 여럿, 하위 작업 중 하나, 쉬는 것과 자는 것
+const LOOKS = (i) => ({ ...STATE(i), waitingSince: null, ask: null, error: null, ...[{ state: 'waiting', turn: { startedAt: NOW - 9 * MIN, endedAt: null } }, null, null, fin(4), idle(3), idle(55), fin(35), null, null, null, null, null][i % 12], ...(i > 0 && i % 12 === 0 ? idle(70) : i === 0 ? { ...idle(12) } : null) });
+async function lookPc() {
+  const dir = path.join(OUT, 'look'); fs.mkdirSync(dir, { recursive: true });
+  const ids = idsOf(), rd = reader(ids); stars(ids, 9); call('settings.set', { key: 'cardFace', value: 'term' }); call('settings.set', { key: 'language', value: 'ko' });
+  const { app, page, errs, fit } = await openWin([1920, 1080]);
+  try {
+    await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(() => { sessionStorage.removeItem('mt.talksOpen'); localStorage.removeItem('mt.talkDrafts'); localStorage.removeItem('mt.talkFace'); location.reload(); }); await sleep(3000);
+    await page.evaluate(FAKE, { patch: Object.fromEntries(NAMES.map((n, i) => [ids[n], LOOKS(i)])), cards: [CARD(ids['shop-web'], 'shop-web')] }); await sleep(600);
+    await page.evaluate(([id, up]) => window.__set(id, { kind: 'claude', state: 'working', branch: { child: true, parentSessionId: up } }), [ids[SPARE], ids.infra]);
+    const shot = (f) => page.screenshot({ path: path.join(dir, f + '.png') }), bar = async (on) => { const now = await page.evaluate(() => { const e = document.querySelector('[data-role=sidebar]'), b = e && e.getBoundingClientRect(); return !!b && b.width > 100 && b.right > 50; }); if (now !== on) { await page.click('[data-role=sessions-pill]'); await sleep(900); } };
+    const mid = async (n) => { const b = await page.locator(T(n)).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; }, go = async (n) => { await page.click(T(n)); await sleep(1700); };
+    // 올가미를 잡아 dx칸, dy줄 옮긴 채로
+    const hold = async (n, dx, dy) => { const a = await mid(n); await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(a.x + a.w * dx, a.y + 34 * dy, { steps: 14 }); await sleep(700); return a; }, drop = async () => { await page.keyboard.press('Escape'); await page.mouse.up(); await sleep(900); };
+    await shot('switch'); await page.keyboard.press('Tab'); await sleep(2500); await go('shop-web'); await shot('done-9');
+    await hold('shop-web', 1.5, 0); await shot('drag-9'); await drop();
+    await fit([1440, 810]); await bar(true); await sleep(900); await go('blog'); await shot('done-pane-narrow'); await hold('blog', 0.5, 0); await shot('drag-narrow'); await drop(); await bar(false); await fit([1920, 1080]); await sleep(900);
+    // 멈추기
+    await go('api-server'); await shot('stop-empty'); await page.fill(TA('api-server'), '색인부터 봐줘'); await sleep(300); await shot('stop-text'); await page.locator(P('api-server') + ' [data-action=talk-menu]').click(); await sleep(300); await shot('stop-menu'); await page.keyboard.press('Escape'); await page.fill(TA('api-server'), ''); await sleep(900);
+    await page.click(P('api-server') + ' [data-action=talk-stop]'); await sleep(300); await shot('stop-busy'); await sleep(5400); await shot('stop-slow'); await page.evaluate((id) => window.__set(id, { turn: { startedAt: Date.now(), endedAt: null } }), ids['api-server']);
+    await fit([1440, 810]); await bar(true); await sleep(1500); await shot('stop-narrow'); await page.click(P('api-server') + ' [data-action=talk-stop]'); await sleep(300); await shot('stop-narrow-busy'); await bar(false); await fit([1920, 1080]); await sleep(900);
+    await page.evaluate((q) => { const g = document.querySelector(q + ' [data-role=read-log]'); g.scrollTop = g.scrollHeight; }, P('blog')); await sleep(500); await shot('room-end');
+    stars(ids, 16); await sleep(1500); await go('shop-web'); await hold('shop-web', 1.3, 0.5); await shot('drag-16'); await drop();
+    stars(ids, 24); await sleep(1800); await go('shop-web'); await shot('done-24'); await hold('shop-web', 2.4, 1.5); await shot('drag-24'); await drop(); await hold('shop-web', 3, 2); await shot('drag-24-row3'); await drop();
+    // 끌기의 프레임: 스물넷을 옆으로, 아래로, 되돌아
+    const run = async (tag) => {
+      await go('shop-web'); const a = await mid('shop-web'); await page.mouse.move(a.x, a.y); await page.mouse.down();
+      await page.evaluate(() => { window.__calls = []; window.__xt = 0; const v = document.querySelector('[data-role=talks-view]'); window.__mo = new MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.querySelector && (n.matches('.xterm') || n.querySelector('.xterm'))) window.__xt++; }); window.__mo.observe(v, { childList: true, subtree: true }); window.__f = []; let p = performance.now(); const step = (t) => { window.__f.push(t - p); p = t; window.__raf = requestAnimationFrame(step); }; window.__raf = requestAnimationFrame(step); });
+      const path0 = [[4, 0], [0, 0], [4, 1], [0, 2], [3, 2], [0, 0]]; let x = a.x, y = a.y; for (const [cx, cy] of path0) { const tx = a.x + a.w * cx, ty = a.y + 34 * cy; for (let i = 1; i <= 40; i++) { await page.mouse.move(x + (tx - x) * i / 40, y + (ty - y) * i / 40); await sleep(8); } x = tx; y = ty; }
+      const f = await page.evaluate(() => { cancelAnimationFrame(window.__raf); window.__mo.disconnect(); const calls = {}; for (const m of window.__calls) if (/term/i.test(m)) calls[m] = (calls[m] || 0) + 1; window.__calls = null; return { f: window.__f.slice(1), xterm: window.__xt, calls }; });
+      await drop(); const s = f.f.slice().sort((p, q) => p - q), at = (k) => +s[Math.min(s.length - 1, Math.floor(s.length * k))].toFixed(1); return { tag, frames: s.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: at(1), over33: s.filter((v) => v > 33.4).length, over50: s.filter((v) => v > 50).length, newTerminals: f.xterm, terminalCalls: f.calls };
+    };
+    const out = [await run('읽기 넷')]; await page.click('[data-role=face-all] [data-action=face-term]'); await sleep(3000); await hold('shop-web', 1.5, 0); await shot('drag-term'); await drop(); out.push(await run('터미널 넷'));
+    for (const x of out) log('프레임 ' + JSON.stringify(x)); fs.writeFileSync(path.join(dir, 'frames.json'), JSON.stringify(out, null, 1)); check('페이지 오류 없음', !errs.length, errs);
+  } finally { await closeApp(app); }
+}
 // ---------- 휴대폰 ----------
 // 페이지 안: 줄(phone.row)을 Claude 세션처럼 꾸민다. 꾸민 값은 판의 rowOf가 만든 줄이다
 const PFAKE = ({ patch, cards }) => {
@@ -240,6 +281,8 @@ const PFAKE = ({ patch, cards }) => {
     if (m === 'session.read' && window.__patch[id]) return window.__read(p);
     if (m === 'session.keys' && window.__patch[id]) return {};
     if (['session.send', 'session.wake', 'decision.answer', 'decision.check', 'decision.ignore'].includes(m)) { window.__sent.push([m, p]); return m === 'session.send' ? { deliveries: [{ sessionId: t, deliveryId: 'x' + Math.random(), status: 'confirmed' }] } : {}; }
+    if (m === 'session.dealt' && window.__patch[id]) { window.__sent.push([m, p]); window.__set(id, { doneAt: null, unseen: false }); return {}; }
+    if (m === 'session.stopTurn' && window.__patch[id]) { window.__sent.push([m, p]); return window.__stop || { sent: true }; }
     if (m === 'session.markSeen' && window.__patch[id]) { window.__sent.push([m, p]); window.__set(id, { unseen: false }); return {}; }
     return call0(m, p, o);
   };
@@ -274,12 +317,12 @@ async function mem() {
     await page.click('[data-role=face-all] [data-action=face-read]'); await take('내 대화, 다시 읽기'); await page.click('[data-role=talks-switch]').catch(() => {}); await sleep(500); if (await page.$('[data-role=talks]')) await page.keyboard.press('Tab'); await sleep(800); const s2 = await near(); check('내 대화 칸에서 좁아진 터미널이 캔버스로 돌아오면 앞 크기다', s0 && s1 && s0 !== s1 && s2 === s0, { s0, s1, s2 }); check('쟀다', rows.length === 8);
   } finally { fs.writeFileSync(path.join(OUT, 'mem.json'), JSON.stringify(rows, null, 1)); await closeApp(app); }
 }
-async function phone() {
+async function phone(only = null) {
   const pw = await import('playwright'), { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs');
   const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L59.NAME, login: L59.LOGIN, keepOrigin: true }); sim.cfg.ip = L59.LAPTOP_A; await sim.ready;
   const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright'), exe = fs.existsSync(pwDir) ? fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)) : null;
   const ids = idsOf(), rd = reader(ids), browser = await pw.chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}) });
-  const patch = Object.fromEntries(NAMES.map((n, i) => { const { sessionId, name, workspaceKey, createdAt, channel, ...row } = rowOf({ sessionId: ids[n], name: n, kind: 'claude', hooked: true, model: 'claude-opus-5-6', channel: true, ...STATE(i) }); return [ids[n], row]; }));
+  const patch = Object.fromEntries(NAMES.map((n, i) => { const { sessionId, name, workspaceKey, createdAt, channel, ...row } = rowOf({ sessionId: ids[n], name: n, kind: 'claude', hooked: true, model: 'claude-opus-5-6', channel: true, ...(only ? LOOKS : STATE)(i) }); return [ids[n], row]; }));
   try {
     stars(ids, 4); call('settings.set', { key: 'language', value: 'ko' });
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
@@ -290,6 +333,7 @@ async function phone() {
     const cards = () => [{ ...CARD(ids['shop-web'], 'shop-web'), deferred: false }], fake = () => pg.evaluate(PFAKE, { patch, cards: cards() });
     const look = () => pg.evaluate(PLOOK), sent = () => pg.evaluate(() => window.__sent.splice(0)), shot = (f) => pg.screenshot({ path: path.join(OUT, 'm-' + f + '.png') }).catch((x) => log('그림 ' + x.message.slice(0, 80)));
     const swipe = async (x0, y0, x1, y1, { steps = 6, gap = 16, hold = 0 } = {}) => { const at = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); await at('touchStart', x0, y0); for (let i = 1; i <= steps; i++) { await at('touchMove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await sleep(gap); } await sleep(hold); await at('touchEnd'); };
+    if (only) { await only({ pg, ids, fake, stars, sent, dir: path.join(OUT, 'look') }); return; }
     // 옛 화면이 맵 탭을 적어 두었으면 내 대화로 연다. 탭은 셋
     await pg.evaluate(() => localStorage.setItem('mt.mobileTab', 'map')); await pg.reload(); await ready(); await sleep(800); const tabs = await pg.$$eval('.mt-mp-tab', (l) => l.map((x) => x.dataset.action)); check('저장된 맵 탭은 내 대화로 열리고 탭은 셋이다', (await look()).tab === 'talks' && tabs.join() === 'mp-tab-home,mp-tab-sessions,mp-tab-talks', tabs);
     // 옛 고정 → ★ 한 번
@@ -396,6 +440,15 @@ async function old() {
     await pg.setViewportSize({ width: 820, height: 1180 }); await sleep(1500); check('다시 넓히면 판이다', !(await pg.$('[data-role=phone-talks]')) && !!(await pg.$('.mt-canvas'))); check('페이지 오류 없음', !errs.length, errs); await ctx.close();
   } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
 }
+async function lookPhone() {
+  await phone(async ({ pg, ids, fake, dir }) => {
+    fs.mkdirSync(dir, { recursive: true }); const shot = (f) => pg.screenshot({ path: path.join(dir, 'm-' + f + '.png') });
+    await pg.evaluate(() => window.__mtMobile.tab('talks')); await fake(); await pg.evaluate(([id, up]) => window.__set(id, { kind: 'claude', state: 'working', up }), [ids[SPARE], ids.infra]);
+    for (const n of [9, 16, 4]) { stars(ids, n); await sleep(1100); await shot('list-' + n); }
+    stars(ids, 9); await sleep(900); await pg.tap('[data-role=talk-card][data-name=blog]'); await sleep(1700); await shot('conv-done'); await pg.tap('[data-role=talk-cell][data-name=infra]'); await sleep(1500); await shot('conv-crew'); await pg.tap('[data-role=talk-cell][data-name=blog]'); await sleep(1300); await pg.tap('[data-role=talks-conv] [data-role=face-switch] [data-action=face-term]'); await sleep(2500); await shot('conv-done-term');
+  });
+}
+async function look() { const w = process.argv[3]; if (w !== 'phone') await lookPc(); if (w !== 'pc') await lookPhone(); }
 // 실제 턴(haiku 두 번, codex 한 번): 글로 묻기 → "질문 확인 중" → 3분 뒤 카드 → 칸에서 답 → 카드 닫힘. codex 칸에서 보내고 읽기
 async function live() {
   const CX = process.argv[3] || DIRS[0]; for (const [n, x] of Object.entries(idsOf())) { call('session.channel', { session: x, on: false }); if (/^live-/.test(n)) atrium('kill', x, '--yes', '--delete'); }
@@ -420,7 +473,7 @@ async function stop() {
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, mem, phone, both, old, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, mem, phone, both, old, live, look, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

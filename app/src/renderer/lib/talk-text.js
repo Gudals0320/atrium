@@ -16,7 +16,7 @@ export function stateWords(st, now, t) {
   return { word: t(`talks.st.${st.k}`), time: st.k === 'idle' && time && !fresh ? t('time.ago', { d: time }) : time };
 }
 // 위 단추의 한 낱말
-export const tileWord = (st, soon, t) => t(soon ? 'talks.st1.soon' : st.k === 'idle' ? 'talks.st1.idle' : `talks.st.${st.k}`);
+export const tileWord = (st, t) => t(st.k === 'idle' ? 'talks.st1.idle' : `talks.st.${st.k}`);
 // 마크다운 답의 첫 글 줄
 export function firstLine(text) {
   for (const l of String(text || '').split('\n')) {

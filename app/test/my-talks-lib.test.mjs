@@ -1,7 +1,10 @@
 // "내 대화" 화면의 셈(lib/my-talks.js): 상태 차례, 칸 나누기, 밀기, 살려 둘 칸, 쓰던 글, 고정 옮기기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, askPending, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
+import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, dragMax, sendFace, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
+import { isFinished } from '../src/renderer/lib/finished.js';
+import { inboxOf } from '../src/renderer/lib/faces.js';
+import { seenTargets } from '../src/renderer/lib/p255.js';
 import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
 
 const WS = [{ key: 'z', name: 'zebra' }, { key: 'm', name: 'mail' }, { key: 'a', name: 'alpha' }, { key: 'r', name: 'research' }], GR = [{ id: 'g2', name: '리서치', members: ['r', 'z'] }, { id: 'g1', name: '제품', members: ['m'] }];
@@ -17,7 +20,7 @@ test('사이드바가 그리는 차례와 같다(접힘·거르기 없음)', () 
   assert.deepEqual(sidebarOrder({ workspaces: WS, groups: GR, sessions: SS }).map((x) => x.s.name).filter((x) => x !== 'lost'), side);
 });
 
-test('상태: 내 차례 > 작업 중 > 새 답 > 절전 중 > 마지막 답, 오류는 새 답보다 먼저', () => {
+test('상태: 내 차례 > 작업 중 > 하위 작업 중 > 작업 완료 > 절전 중 > 쉬는 중, 오류는 작업 완료보다 먼저', () => {
   const card = { createdAt: 7 }, k = (s, c) => { const x = talkState(s, c); return x.why ? x.k + ':' + x.why : x.k; };
   assert.equal(k({ state: 'waiting', ask: { since: 3 }, unseen: true }), 'turn:ask'); assert.equal(talkState({ state: 'waiting', ask: { since: 3 } }).at, 3);
   assert.equal(k({ state: 'trust_wait' }), 'turn:ask');
@@ -27,13 +30,14 @@ test('상태: 내 차례 > 작업 중 > 새 답 > 절전 중 > 마지막 답, �
   assert.equal(k({ state: 'working', unseen: true, turn: { startedAt: 5 } }), 'work'); assert.equal(talkState({ state: 'working', turnAt: 6 }).at, 6, '휴대폰 줄은 turnAt');
   assert.equal(k({ state: 'waiting', askRoute: { parent: 'p', escalated: false } }), 'work', '부모가 처리 중인 하위 질문'); assert.equal(k({ state: 'waiting', held: { parent: 'p' } }), 'work');
   assert.equal(k({ state: 'sleeping', waking: true }), 'work');
-  assert.equal(k({ state: 'sleeping', unseen: true, lastAnswerAt: 8 }), 'new', '안 본 답은 절전 중보다 먼저');
+  assert.equal(k({ state: 'sleeping', unseen: true, lastAnswerAt: 8 }), 'done', '★가 아니면 안 본 답'); const star = { channel: true, state: 'sleeping', doneAt: 9, lastAnswerAt: 8 };
+  assert.deepEqual(talkState(star), { k: 'done', at: 9 }, '작업 완료는 절전 중보다 먼저, 때는 끝난 때'); assert.equal(k({ ...star, doneAt: undefined, unseen: true }), 'sleep', '★는 안 본 답이 아니라 doneAt을 본다'); assert.equal(k({ ...star, state: 'working' }), 'work'); assert.equal(k({ ...star, state: 'error' }), 'turn:error'); assert.equal(k(star, card), 'turn:card');
   assert.equal(k({ state: 'sleeping' }), 'sleep'); assert.equal(k({ state: 'ready', lastAnswerAt: 2 }), 'idle'); assert.equal(k({ state: 'exited', unseen: true }), 'off'); assert.equal(k(null), 'off');
 });
 
-test('워커 작업 중: 새 답 다음, 절전 앞. 일하는 자손만 세고 동료는 세지 않는다', () => {
+test('하위 작업 중: 작업 중 다음, 작업 완료 앞. 일하는 자손만 세고 동료는 세지 않는다', () => {
   const k = (s, card, crew) => talkState(s, card, crew).k, idle = { state: 'ready', lastAnswerAt: 1 };
-  assert.equal(k(idle, null, 1), 'crew'); assert.equal(k({ state: 'sleeping' }, null, 2), 'crew'); assert.equal(k({ ...idle, unseen: true }, null, 1), 'new'); assert.equal(k({ state: 'working' }, null, 1), 'work'); assert.equal(k(idle, { createdAt: 1 }, 1), 'turn'); assert.equal(k({ state: 'error' }, null, 1), 'turn'); assert.equal(k({ state: 'exited' }, null, 1), 'off'); assert.equal(k(idle, null, 0), 'idle'); assert.equal(k(idle, null, undefined), 'idle');
+  assert.equal(k(idle, null, 1), 'crew'); assert.equal(k({ state: 'sleeping' }, null, 2), 'crew'); assert.equal(k({ ...idle, channel: true, doneAt: 3 }, null, 1), 'crew', '작업 완료보다 먼저'); assert.equal(k({ ...idle, channel: true, doneAt: 3 }, null, 0), 'done', '하위가 끝나면 작업 완료'); assert.equal(k({ state: 'working' }, null, 1), 'work'); assert.equal(k(idle, { createdAt: 1 }, 1), 'turn'); assert.equal(k({ state: 'error' }, null, 1), 'turn'); assert.equal(k({ state: 'exited' }, null, 1), 'off'); assert.equal(k(idle, null, 0), 'idle'); assert.equal(k(idle, null, undefined), 'idle');
   const kid = (id, up, state, more) => ({ sessionId: id, parentSessionId: up, state, ...more }), of = (l) => Object.fromEntries(crewCounts(l));
   const list = [kid('lead', null, 'sleeping'), kid('mid', 'lead', 'ready'), kid('deep', 'mid', 'working')];
   assert.deepEqual(of(list), { mid: 1, lead: 1 }, '몇 단계 아래든'); assert.deepEqual(of(list.map((s) => (s.sessionId === 'deep' ? { ...s, state: 'ready' } : s))), {}, '하위의 소식만으로 꺼진다');
@@ -42,10 +46,9 @@ test('워커 작업 중: 새 답 다음, 절전 앞. 일하는 자손만 세고 
   assert.equal(bossOf({ parentSessionId: 'a', branch: { child: false, parentSessionId: null } }), null, '동료'); assert.equal(bossOf({ parentSessionId: null, branch: { child: true, parentSessionId: 'x' } }), 'x', '사람이 하위로 이은 세션'); assert.equal(bossOf({ parentSessionId: 'a', up: null, branch: 'main' }), null, '휴대폰 줄의 동료(branch는 git 브랜치)'); assert.equal(bossOf({ parentSessionId: 'a', branch: 'main' }), 'a');
 });
 
-test('카드 고르기와 질문 확인 중, 가장 오래 기다린 것', () => {
+test('카드 고르기, 가장 오래 기다린 것', () => {
   const C = [{ id: 1, sessionId: 'a', kind: 'do', createdAt: 1 }, { id: 2, sessionId: 'a', kind: 'check', createdAt: 5 }, { id: 3, sessionId: 'a', kind: 'decide', createdAt: 3, deferred: true }, { id: 4, sessionId: 'b', kind: 'decide', createdAt: 2 }];
   assert.equal(talkCard(C, 'a').id, 2); assert.equal(talkCard(C, 'z'), null);
-  assert.equal(askPending({ askSoon: true }, { k: 'new' }), true); assert.equal(askPending({ askSoon: true }, { k: 'turn' }), false); assert.equal(askPending({}, { k: 'new' }), false);
   assert.equal(longestTurn([{ k: 'new', at: 1 }, { k: 'turn', at: 9 }, { k: 'turn', at: 4 }, { k: 'turn', at: null }]), 2); assert.equal(longestTurn([{ k: 'idle' }]), -1);
 });
 
@@ -73,6 +76,23 @@ test('올가미의 자리: 줄을 넘지 않고, 마지막 단추에서 멈추�
   assert.deepEqual(coverOf(1, 1.25, 2), { l: 0.25, r: 0, v: 0.75 }); assert.equal(coverOf(5, 0, 2).v, 0);
 });
 
+test('작업 완료: ★는 처리할 때까지, 하위가 일하는 동안과 깨우는 동안은 아니다. 위 알약도 같은 규칙', () => {
+  const s = { sessionId: 'a', channel: true, state: 'ready', doneAt: 5 };
+  assert.ok(isFinished(s)); assert.ok(isFinished({ ...s, state: 'sleeping' })); assert.ok(!isFinished(s, 1)); assert.ok(!isFinished({ ...s, waking: true })); assert.ok(!isFinished({ ...s, state: 'working' })); assert.ok(!isFinished({ ...s, state: 'exited' })); assert.ok(!isFinished({ ...s, doneAt: null, unseen: true })); assert.ok(isFinished({ state: 'ready', unseen: true })); assert.ok(!isFinished(null));
+  const kid = { sessionId: 'k', parentSessionId: 'a', state: 'working' }, plain = { sessionId: 'b', state: 'ready', unseen: true };
+  assert.deepEqual(inboxOf([s, plain]).review.map((x) => x.sessionId).sort(), ['a', 'b']); assert.deepEqual(inboxOf([s, plain, kid]).review.map((x) => x.sessionId), ['b'], '하위 작업 중이면 빠진다'); assert.deepEqual(inboxOf([{ ...s, doneAt: null, unseen: true }]).review, [], '★는 안 본 것만으로는 아니다');
+  assert.deepEqual(seenTargets([s, plain, kid]), ['a', 'b']);
+});
+
+test('올가미를 끄는 동안: 짧은 마지막 줄로 내려가는 만큼 오른쪽 끝이 줄어든다', () => {
+  assert.equal(dragMax(0, 4, 16, 8), 4); assert.equal(dragMax(0, 4, 9, 9), 5); assert.equal(dragMax(1, 4, 13, 8), 1); assert.equal(dragMax(0.5, 4, 13, 8), 2.5); assert.equal(dragMax(1, 4, 11, 8), 0, '칸보다 짧은 줄');
+});
+
+test('둥근 단추: 멈추기는 일하는 중이고 칸이 비었을 때만', () => {
+  const f = (x) => sendFace({ canStop: true, text: '', voice: false, busy: false, ...x });
+  assert.equal(f(), 'stop'); assert.equal(f({ text: ' \n' }), 'stop'); assert.equal(f({ text: '글' }), 'send'); assert.equal(f({ voice: true }), 'send'); assert.equal(f({ busy: true }), 'send'); assert.equal(f({ canStop: false }), 'send');
+});
+
 test('쓰던 글: 7일, 빈 글은 지움, 상한', () => {
   const now = 1e12; let d = putDraft({}, 'a', '쓰던 글', now); d = putDraft(d, 'b', '  ', now);
   assert.deepEqual(readDrafts(JSON.stringify(d), now + 1000), { a: { text: '쓰던 글', at: now } }); assert.deepEqual(readDrafts(JSON.stringify(d), now + DRAFT_KEEP_MS + 1), {}); assert.deepEqual(readDrafts('깨진', now), {}); assert.deepEqual(readDrafts('[1]', now), {});
@@ -92,13 +112,13 @@ test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐
   const t = (k, p = {}) => (k === 'time.ago' ? p.d + ' 전' : k === 'talks.just' ? '방금' : k === 'talks.min' ? p.n + '분' : k === 'talks.hour' ? p.n + '시간' : k === 'talks.day' ? p.n + '일' : k);
   const now = 10 * 86400000, ago = (m) => now - m * 60000;
   assert.deepEqual([0.5, 3, 61, 1500].map((m) => shortAgo(ago(m), now, t)), ['방금', '3분', '1시간', '1일']); assert.equal(shortAgo(null, now, t), '');
-  assert.equal(stateWords({ k: 'idle', at: ago(5) }, now, t).time, '5분 전'); assert.equal(stateWords({ k: 'idle', at: now }, now, t).time, '방금'); assert.equal(stateWords({ k: 'new', at: ago(5) }, now, t).time, '5분');
+  assert.equal(stateWords({ k: 'idle', at: ago(5) }, now, t).time, '5분 전'); assert.equal(stateWords({ k: 'idle', at: now }, now, t).time, '방금'); assert.equal(stateWords({ k: 'done', at: ago(5) }, now, t).time, '5분');
   assert.equal(firstLine('\n---\n## **고쳤습니다** [문서](a.md)\n둘째'), '고쳤습니다 문서'); assert.equal(firstLine('| a | b |\n|---|---|'), '| a | b |'); assert.equal(firstLine(null), '');
   assert.equal(nowLine({ state: 'error', error: { message: '한도' } }, { k: 'turn', why: 'error' }, null, t), '한도');
   assert.equal(nowLine({}, { k: 'turn', why: 'card' }, { question: '할까요?' }, t), '할까요?');
-  assert.equal(nowLine({ state: 'working' }, { k: 'work' }, null, t), 'read.thinking'); assert.equal(nowLine({ state: 'ready', lastAnswer: '- 끝' }, { k: 'new' }, null, t), '끝');
+  assert.equal(nowLine({ state: 'working' }, { k: 'work' }, null, t), 'read.thinking'); assert.equal(nowLine({ state: 'ready', lastAnswer: '- 끝' }, { k: 'done' }, null, t), '끝');
   assert.equal(inputHint({ state: 'sleeping' }, { k: 'sleep' }, true, t), 'talks.in.sleep'); assert.equal(inputHint({ state: 'working' }, { k: 'work' }, false, t), 'talks.in.work'); assert.equal(inputHint({ state: 'working' }, { k: 'turn', why: 'card' }, true, t), 'talks.in.steer');
-  assert.equal(tileWord({ k: 'idle' }, false, t), 'talks.st1.idle'); assert.equal(tileWord({ k: 'new' }, true, t), 'talks.st1.soon'); assert.equal(tileWord({ k: 'turn' }, false, t), 'talks.st.turn');
+  assert.equal(tileWord({ k: 'idle' }, t), 'talks.st1.idle'); assert.equal(tileWord({ k: 'done' }, t), 'talks.st.done'); assert.equal(tileWord({ k: 'crew' }, t), 'talks.st.crew');
   const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready' }, { state: 'working' }]);
   assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
 });
