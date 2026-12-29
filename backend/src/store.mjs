@@ -80,7 +80,7 @@ function sessionRow(r) {
     createdAt: r.created_at, closedAt: r.closed_at, seenAt: r.seen_at, touchedAt: r.touched_at ?? null, runtime: r.runtime ? upgradeRuntime(JSON.parse(r.runtime)) : null,
     kind: r.kind || 'claude', origin: r.origin || 'board', parentSessionId: r.parent_session_id ?? null, workspaceKey: r.workspace_key ?? null, flavor: r.flavor ?? null, extraArgs: r.extra_args ? JSON.parse(r.extra_args) : [],
     label: r.label ?? null, // P66: 판의 이름. 없으면 name(에이전트 주소)이 보인다
-    channel: !!r.channel, channelPos: r.channel_pos ?? null, // 내 채널(사람이 손으로 켬)과 그 차례
+    channel: !!r.channel, // 내 채널(사람이 손으로 켬). channel_pos는 이제 쓰지 않는다(session-channel.mjs)
     startCommand: r.start_command || '', // P97: 실행 명령(빈 값은 claude)
     lang: r.lang ?? null, // P416: 띄울 때의 판 언어
     harnessPlan: r.harness ? JSON.parse(r.harness) : null, // P115
@@ -166,7 +166,7 @@ export class Store {
       s.kind || 'claude', s.origin || 'board', s.parentSessionId ?? null, s.workspaceKey ?? null, s.flavor ?? null, s.extraArgs && s.extraArgs.length ? JSON.stringify(s.extraArgs) : null, s.startCommand || null, s.harnessPlan ? JSON.stringify(s.harnessPlan) : null, s.orch ? JSON.stringify(s.orch) : null, s.billing || null, s.lang || null, s.injectKeys && s.injectKeys.length ? JSON.stringify(s.injectKeys) : null, s.worker ? JSON.stringify(s.worker) : null);
   }
   updateSession(sessionId, fields) {
-    const map = { channelPos: 'channel_pos', permissionMode: 'permission_mode', paneId: 'pane_id', termWorkspaceId: 'workspace_id', agentName: 'agent_name', resumeVerified: 'resume_verified', closedAt: 'closed_at', seenAt: 'seen_at', touchedAt: 'touched_at', resumeArgv: 'resume_argv', runtime: 'runtime', cwd: 'cwd', parentSessionId: 'parent_session_id', workspaceKey: 'workspace_key', kind: 'kind', origin: 'origin', flavor: 'flavor', startCommand: 'start_command', harnessPlan: 'harness', orch: 'orch', briefStamp: 'brief', billing: 'billing', lang: 'lang', injectKeys: 'inject_keys', channel: 'channel', worker: 'worker', ...RECALL_SESSION_FIELDS };
+    const map = { permissionMode: 'permission_mode', paneId: 'pane_id', termWorkspaceId: 'workspace_id', agentName: 'agent_name', resumeVerified: 'resume_verified', closedAt: 'closed_at', seenAt: 'seen_at', touchedAt: 'touched_at', resumeArgv: 'resume_argv', runtime: 'runtime', cwd: 'cwd', parentSessionId: 'parent_session_id', workspaceKey: 'workspace_key', kind: 'kind', origin: 'origin', flavor: 'flavor', startCommand: 'start_command', harnessPlan: 'harness', orch: 'orch', briefStamp: 'brief', billing: 'billing', lang: 'lang', injectKeys: 'inject_keys', channel: 'channel', worker: 'worker', ...RECALL_SESSION_FIELDS };
     const sets = []; const vals = [];
     for (const [k, v] of Object.entries(fields)) {
       if (!map[k]) throw new Error('unknown field ' + k);
@@ -201,7 +201,6 @@ export class Store {
     return rows.reverse().map(eventRow);
   }
   // P412: 세션의 그 종류 이벤트를 오래된 순서로 앞에서 limit개(제 워크트리 채우기)
-  lastEventAt(sessionId, kind) { const r = this.st('SELECT t FROM events WHERE session_id = ? AND kind = ? ORDER BY id DESC LIMIT 1').get(sessionId, kind); return r ? r.t : null; }
   firstEvents(sessionId, kind, limit = 5) { return this.st('SELECT * FROM events WHERE session_id = ? AND kind = ? ORDER BY id LIMIT ?').all(sessionId, kind, limit).map(eventRow); }
   // A3 복귀 요약: 시각 뒤의 이벤트를 오래된 순서로. 종류를 고를 수 있다. 차례는 시각, 같은 시각이면 id(id만으로 세우면 색인 events_t를 두고 표를 처음부터 훑는다)
   eventsAfter(t, kinds = null, limit = 20000) {

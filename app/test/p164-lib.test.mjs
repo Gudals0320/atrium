@@ -18,6 +18,6 @@ test('CSS: P164 덩어리부터 파일 끝까지 움직임이 없다', () => {
 test('다는 곳: 판 노드 머리줄(가는 줄은 빼고)과 터미널로 보는 내 대화', () => {
   assert.match(read('SessionNode.jsx'), /\{!strip && <BgBadge s=\{s\} t=\{t\} \/>\}/);
   const mt = read('MyTalks.jsx');
-  assert.equal((mt.match(/termShown\(s, term\) \? <BgBadge s=\{s\} t=\{t\} \/> : null/g) || []).length, 2, '타일과 칸 머리');
-  assert.equal((mt.match(/<BgBadge /g) || []).length, 2);
+  assert.equal((mt.match(/termShown\(s, term\) \? <BgBadge s=\{s\} t=\{t\} \/> : null/g) || []).length, 1, '칸 머리');
+  assert.equal((mt.match(/<BgBadge /g) || []).length, 1);
 });

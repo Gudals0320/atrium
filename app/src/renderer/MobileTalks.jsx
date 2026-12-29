@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useMobile, call, cardActed, putSessionDeliveries, deliveryMark } from './mobile-store.js';
-import { talksOf, talkCard, talkState, askPending, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
+import { talksOf, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { TermPane, AskCompact, KeyBar, InputRow, QueueList, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
@@ -37,15 +37,15 @@ const reads = (s) => canRead(s) || s.billing === 'sdk';
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const h = setInterval(() => set(Date.now()), ms); return () => clearInterval(h); }, [ms]); return n; }
 
 // 칸마다의 상태(첫 화면, 전환 단추, 아래 탭의 수가 같은 값을 본다)
-export const talkTurns = (rows, cards) => talksOf(rows.values()).filter((s) => talkState(s, talkCard(cards, s.sessionId)).k === 'turn').length;
+export const talkTurns = (rows, cards) => [...rows.values()].filter((s) => s.channel && talkState(s, talkCard(cards, s.sessionId)).k === 'turn').length;
 function useTalks() {
-  const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), ws = useMobile((m) => m.workspaces);
+  const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), ws = useMobile((m) => m.workspaces), groups = useMobile((m) => m.groups);
   useTalkVer();
   return useMemo(() => {
-    const list = talksOf(rows.values()), card = list.map((s) => talkCard(cards, s.sessionId)), states = list.map((s, i) => talkState(s, card[i])), many = new Map();
+    const list = talksOf(rows.values(), { workspaces: ws, groups }), card = list.map((s) => talkCard(cards, s.sessionId)), states = list.map((s, i) => talkState(s, card[i])), many = new Map();
     for (const s of list) many.set(s.workspaceKey, (many.get(s.workspaceKey) || 0) + 1);
     return { list, card, cards, states, top1: longestTurn(states), name: (s) => wsNameOf(ws, s.workspaceKey), dup: (s) => many.get(s.workspaceKey) > 1 };
-  }, [rows, cards, ws]);
+  }, [rows, cards, ws, groups]);
 }
 const size = (n) => (n <= 4 ? 'n4' : n <= 6 ? 'n6' : n <= 8 ? 'n8' : 'n12');
 const cls = (v, i, s) => v.states[i].k + (v.top1 === i ? ' top1' : '') + (v.dup(s) ? ' dup' : '');
@@ -79,7 +79,7 @@ export function TalkPicker({ onClose }) {
   return (
     <div className="mt-mp-sheet-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="mt-mp-sheet mt-tp-pick" data-role="talks-picker" role="dialog" aria-label={t('talks.pickHead')}>
-        <div className="mt-mp-sheet-h"><h3>{t('talks.pickHead')}</h3><button type="button" className="mt-mp-ib" data-action="talks-pick-close" aria-label={t('common.close')} onClick={onClose}><Ic d="x" /></button></div>
+        <div className="mt-mp-sheet-h"><h3>{t('talks.pickHead')} <small data-role="talks-count">{channelCount(rows.values())}/{CHANNEL_MAX}</small></h3><button type="button" className="mt-mp-ib" data-action="talks-pick-close" aria-label={t('common.close')} onClick={onClose}><Ic d="x" /></button></div>
         <input type="search" className="mt-mp-field" data-field="talks-search" value={q} placeholder={t('talks.search')} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
         {list.map((s) => { const x = stateWords(talkState(s), now, t); return <button key={s.sessionId} type="button" className={s.channel ? 'on' : ''} data-action="talks-pick" data-name={s.name} aria-pressed={!!s.channel} onClick={() => setStar(s, !s.channel)}><Ic d="star" /><b>{wsNameOf(ws, s.workspaceKey)}</b><span className="nm">{s.name}</span><span className="w">{x.word}</span></button>; })}
         {!list.length ? <div className="mt-mp-empty small">{t('talks.pickNone')}</div> : null}

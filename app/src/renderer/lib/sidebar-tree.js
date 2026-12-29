@@ -76,6 +76,20 @@ export function groupLayout(workspaces = [], groups = []) {
   return { groups: out, ungrouped: rest };
 }
 
+const wsTree = (list) => treeOrder([...list].sort(sessionCmp), { cmp: sessionCmp }); // P315: 하위 세션도 부모 아래에서 이름 차례(옛 P75 띄운 순서)
+// 접힘도 거르기도 없을 때 사이드바에 서는 차례 그대로 온 판의 세션 → [{ s, group }]. "내 대화"가 PC와 휴대폰에서 같이 쓴다.
+// 워크스페이스를 아직 모르는 세션은 맨 뒤에 이름 차례로
+export function sidebarOrder({ workspaces = [], groups = [], sessions = [] } = {}) {
+  const byWs = new Map();
+  for (const s of sessions) { const k = s.workspaceKey || ''; if (!byWs.has(k)) byWs.set(k, []); byWs.get(k).push(s); }
+  const lay = groupLayout(workspaces, groups), out = [];
+  const add = (list, group) => { for (const w of list) { for (const x of wsTree(byWs.get(w.key) || [])) out.push({ s: x.item, group }); byWs.delete(w.key); } };
+  for (const g of lay.groups) add(g.workspaces, { id: g.id, name: g.name });
+  add(lay.ungrouped, null);
+  for (const s of [...byWs.values()].flat().sort(sessionCmp)) out.push({ s, group: null });
+  return out;
+}
+
 // P278: 폴더(그룹) 머리줄 → 판에 있는 구성 워크스페이스 키(폴더 안 순서). 줄의 g는 groupLayout이 만든 { id, name, workspaces }라 members가 없다.
 // 그룹 없음 줄(none)은 어느 폴더에도 들지 않은 워크스페이스 전부. 판에 하나도 없으면 빈 배열(누르면 아무것도 하지 않는다)
 export function groupKeys(r, workspaces = [], groups = []) {
@@ -135,8 +149,7 @@ export function buildRows(opts) {
     const open = filtering || !collapsed[w.key];
     push({ id: `w:${w.key}`, type: 'ws', depth, w, c, open, closedN: closedAll.length, convosN: convosAll.length, archived: (d && d.archived) || 0, matched: filtering ? shown.length : null });
     if (!open) { pinnedRows(all, depth + 1, w.key); return 1; }
-    const tree = treeOrder([...shown].sort(cmp), { cmp }); // P315: 하위 세션도 부모 아래에서 이름 차례(옛 P75 띄운 순서)
-    for (const { item, indent } of tree) sessionRow(item, depth + 1, indent);
+    for (const { item, indent } of wsTree(shown)) sessionRow(item, depth + 1, indent);
     if (!shown.length && !rest.closed.length && !rest.convos.length && !filtering) push({ id: `e:${w.key}`, type: 'empty', depth: depth + 1, key: w.key });
     const nClosed = rest.closed.length, nConvos = rest.convos.length;
     if (nClosed || nConvos) {

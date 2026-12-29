@@ -28,7 +28,7 @@ test('P256 옛 휴대폰 화면의 첫 화면은 내 대화 목록(PhoneTalks.js
   assert.match(s, /data-role="phone-talks"/);
   assert.match(s, /<div className="mt-ph-head">\{head\}<\/div>/, '머리줄은 PhoneHead');
   // ★ 세션이 위, 다른 열린 세션이 아래(★ 세션은 아래에 또 나오지 않는다)
-  assert.match(s, /talksOf\(sessions\.values\(\)\)/); assert.match(s, /\.filter\(\(s\) => !s\.channel\)/);
+  assert.match(s, /talksOf\(sessions\.values\(\), \{ workspaces, groups \}\)/); assert.match(s, /\.filter\(\(s\) => !s\.channel\)/);
   assert.ok(s.indexOf("t('talks.title')") < s.indexOf("t('phone.others')"));
   assert.match(s, /v\.needs, \.\.\.v\.working, \.\.\.v\.groups/, '다른 세션도 기다리는 것 먼저');
 });

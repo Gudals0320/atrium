@@ -1,4 +1,4 @@
-// "내 대화"의 판 쪽 신호 시험: ★ 차례(옛 판 포함), 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
+// "내 대화"의 판 쪽 신호 시험: ★ 열여섯까지·다시 열기, 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +6,6 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/store.mjs';
 import { newRuntime, applyHook, applyTermStatus, deriveState } from '../src/state.mjs';
 import { workspaceOf } from '../src/git.mjs';
@@ -14,9 +13,9 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { AUTO_FRESH_MS } from '../src/decisions.mjs';
-import { setChannel, orderChannels, channelList, settleChannel } from '../src/session-channel.mjs';
+import { setChannel, keepChannel, channelCount, CHANNEL_MAX } from '../src/session-channel.mjs';
 import { bareAgree, pickTold, doingOf, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
-import { rowOf, saidOf, SAID_MAX } from '../src/phone.mjs';
+import { rowOf, saidOf, SAID_MAX, PhoneFeed, phoneRoute } from '../src/phone.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-talks-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -45,7 +44,7 @@ async function board({ dir = tmp(), autoDelayMs = 150 } = {}) {
   b.queue.on('delivery', (d) => { try { store.updateThreadResult(d.deliveryId, { status: d.status }); } catch {} forgetTold(b.sessions.get(d.sessionId)); });
   let born = 1;
   const add = (name, extra = {}) => {
-    const s = { sessionId: 'id-' + name, name, cwd: dir, paneId: name + ':p1', agentName: name, permissionMode: 'manual', kind: 'claude', origin: 'board', parentSessionId: null, workspaceKey: ws.key, rt: newRuntime({}), createdAt: born++, channel: false, channelPos: null, ...extra };
+    const s = { sessionId: 'id-' + name, name, cwd: dir, paneId: name + ':p1', agentName: name, permissionMode: 'manual', kind: 'claude', origin: 'board', parentSessionId: null, workspaceKey: ws.key, rt: newRuntime({}), createdAt: born++, channel: false, ...extra };
     s.rt.term.present = true; s.rt.phase = 'running'; applyTermStatus(s.rt, 'idle');
     store.insertSession({ ...s, settingsPath: '', hookToken: '', runtime: s.rt });
     b.sessions.set(s.sessionId, s); return s;
@@ -54,48 +53,35 @@ async function board({ dir = tmp(), autoDelayMs = 150 } = {}) {
   return { b, dir, store, add, send, stop: async () => { b.queue.stop(); b.decisions.stop(); b.branch.notices.stop(); await tick(30); store.close(); } };
 }
 const turn = (b, s, answer) => { applyHook(s.rt, { hook_event_name: 'UserPromptSubmit', prompt: '일' }); applyTermStatus(s.rt, 'working'); b.broadcastSession(s); applyHook(s.rt, { hook_event_name: 'Stop', last_assistant_message: answer }); applyTermStatus(s.rt, 'idle'); b.broadcastSession(s); };
-const names = (b) => channelList(b).map((s) => s.name);
 
-test('★ 차례: 새로 켠 것은 맨 뒤, 끌어 옮긴 차례가 판에 남고, 껐다 켜면 맨 뒤', async () => {
-  const { b, dir, store, add, stop } = await board();
-  for (const n of ['a', 'b', 'c', 'd']) add(n);
-  for (const n of ['c', 'a', 'd']) setChannel(b, { session: 'id-' + n, on: true });
-  assert.deepEqual(names(b), ['c', 'a', 'd']);
-  assert.deepEqual(orderChannels(b, { order: ['id-d', 'id-b', 'id-c', 'id-d', 'x'] }).order, ['id-d', 'id-c', 'id-a'], '★ 아닌 것·모르는 것·겹친 것은 무시, 빠진 것은 뒤에');
-  setChannel(b, { session: 'id-d', on: false }); setChannel(b, { session: 'id-b', on: true }); setChannel(b, { session: 'id-d', on: true });
-  assert.deepEqual(names(b), ['c', 'a', 'b', 'd']);
+test('★는 열린 세션에 열여섯까지: 넘으면 까닭과 함께 거절하고, 하나를 끄면 다시 켜진다. 이미 켠 ★는 그대로', async () => {
+  const { b, dir, add, stop } = await board();
+  for (let i = 0; i <= CHANNEL_MAX; i++) add('s' + i);
+  for (let i = 0; i < CHANNEL_MAX; i++) assert.equal(setChannel(b, { session: 'id-s' + i, on: true }).changed, true);
+  const last = 'id-s' + CHANNEL_MAX;
+  assert.throws(() => setChannel(b, { session: last, on: true }), (e) => e.code === 'channel_full' && e.key === 'channelFull' && e.vars.max === 16);
+  assert.throws(() => setChannel(b, { session: last }), /16/); assert.equal(b.sessions.get(last).channel, false);
+  assert.equal(setChannel(b, { session: 'id-s0', on: true }).changed, false, '이미 켠 것은 그대로');
+  setChannel(b, { session: 'id-s3', on: false }); assert.equal(setChannel(b, { session: last }).channel, true);
+  assert.equal(channelCount(b.sessions.values()), CHANNEL_MAX);
   await stop();
-  const again = new Store(path.join(dir, 'board.db'));
-  const rows = again.openSessions(); assert.deepEqual(rows.filter((s) => s.channel).sort((x, y) => x.channelPos - y.channelPos).map((s) => s.name), ['c', 'a', 'b', 'd']);
-  again.close(); void store;
+  const again = new Store(path.join(dir, 'board.db')); assert.equal(channelCount(again.openSessions()), CHANNEL_MAX); again.close();
 });
 
-test('차례 열이 없던 판: 그대로 열리고 ★가 남으며, 띄운 순서로 서고, 새 ★는 그 뒤', async () => {
-  const dir = tmp();
-  { const st = new Store(path.join(dir, 'board.db')); st.close(); }
-  { const db = new DatabaseSync(path.join(dir, 'board.db')); db.exec('ALTER TABLE sessions DROP COLUMN channel_pos'); db.close(); }
-  const { b, add, stop } = await board({ dir });
-  const cols = b.store.db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
-  assert.ok(cols.includes('channel_pos'));
-  add('old2', { createdAt: 20 }); add('old1', { createdAt: 10 }); add('new', { createdAt: 1 });
-  for (const n of ['old1', 'old2']) { b.sessions.get('id-' + n).channel = true; b.store.updateSession('id-' + n, { channel: true }); }
-  assert.deepEqual(names(b), ['old1', 'old2']);
-  setChannel(b, { session: 'id-new', on: true });
-  assert.deepEqual(names(b), ['old1', 'old2', 'new']);
-  assert.deepEqual(channelList(b).map((s) => s.channelPos), [1, 2, 3]);
-  await stop();
-});
-
-test('옛 ★의 차례: 판을 켤 때 ★를 단 순서로(모르면 만든 순서) 한 번 적고, 적힌 것 뒤에 선다. 닫은 ★는 싣지 않는다', async () => {
+test('닫은 ★ 세션을 다시 열면 ★가 남고, 자리가 없으면 ★ 없이 돌아온다(열린 세션의 ★는 건드리지 않는다)', async () => {
   const { b, store, add, stop } = await board();
-  for (const [n, born] of [['late', 10], ['early', 20], ['plain', 5], ['set', 90], ['shut', 1]]) { add(n, { createdAt: born }); b.sessions.get('id-' + n).channel = true; store.updateSession('id-' + n, { channel: true }); }
-  store.addEvent('id-late', 'channel', { on: true }, 300); store.addEvent('id-early', 'channel', { on: true }, 100); store.addEvent('id-early', 'channel', { on: false }, 150); store.addEvent('id-early', 'channel', { on: true }, 200);
-  b.sessions.get('id-set').channelPos = 1; store.updateSession('id-set', { channelPos: 1 });
-  store.updateSession('id-shut', { closedAt: 5 }); assert.ok(!store.openSessions().some((s) => s.name === 'shut')); b.sessions.delete('id-shut');
-  assert.equal(settleChannel(b), 3); assert.deepEqual(names(b), ['set', 'plain', 'early', 'late']);
-  assert.deepEqual(store.openSessions().filter((s) => s.channel).sort((x, y) => x.channelPos - y.channelPos).map((s) => s.name), ['set', 'plain', 'early', 'late']);
-  assert.equal(settleChannel(b), 0);
+  for (const n of ['shut', 'plain']) add(n);
+  setChannel(b, { session: 'id-shut', on: true }); store.updateSession('id-shut', { closedAt: 5 }); b.sessions.delete('id-shut');
+  assert.equal(keepChannel(b, store.getSession('id-shut')), true); assert.equal(keepChannel(b, store.getSession('id-plain')), false); assert.equal(keepChannel(b, null), false);
+  for (let i = 0; i < CHANNEL_MAX; i++) { add('s' + i); setChannel(b, { session: 'id-s' + i, on: true }); }
+  assert.equal(keepChannel(b, store.getSession('id-shut')), false); assert.equal(store.getSession('id-shut').channel, false, '기록에서도 꺼진다'); assert.equal(channelCount(b.sessions.values()), CHANNEL_MAX);
   await stop();
+});
+
+test('휴대폰: 워크스페이스 이름과 그룹이 바뀔 때만 알린다(세션 수만 바뀐 알림은 보내지 않는다)', () => {
+  const feed = new PhoneFeed(), ev = (n, members) => phoneRoute(feed, {}, 'workspace.updated', { workspaces: [{ key: 'w', name: 'web', root: 'C:/w', counts: { n }, x: n }], groups: [{ id: 'g1', name: '묶음', members, auto: true }] });
+  const [name, v] = ev(1, ['w'])(); assert.equal(name, 'phone.workspaces'); assert.deepEqual(v, { workspaces: [{ key: 'w', name: 'web', root: 'C:/w' }], groups: [{ id: 'g1', name: '묶음', members: ['w'] }] });
+  assert.equal(ev(2, ['w']), null); assert.ok(ev(2, []));
 });
 
 test('동의만 한 말: 짧은 맞장구와 인자 없는 명령만 건너뛴다', () => {
@@ -163,12 +149,12 @@ test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확
   await stop();
 });
 
-test('휴대폰 줄: ★ 세션에만 차례·시킨 일·질문 확인 중이 실린다', () => {
-  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, channelPos: 2, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
+test('휴대폰 줄: ★ 세션에만 시킨 일·질문 확인 중이 실린다', () => {
+  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
   const on = rowOf({ ...base, channel: true }), off = rowOf({ ...base, channel: false });
-  assert.equal(on.channelPos, 2); assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
+  assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
   assert.equal(on.doing.tool, 'Bash'); assert.ok(on.doing.input.command.length <= 91); assert.equal(Object.keys(on.doing.input).length, 2);
-  for (const k of ['channel', 'channelPos', 'told', 'askSoon', 'doing']) assert.equal(k in off, false, k);
+  for (const k of ['channel', 'told', 'askSoon', 'doing']) assert.equal(k in off, false, k);
 });
 
 test('휴대폰 줄의 마지막 답 앞부분: 표·코드 울타리·꾸밈 기호 없이 한 문단, 상한', () => {

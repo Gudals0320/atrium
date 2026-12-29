@@ -1,10 +1,14 @@
 // "내 대화" 화면(PC MyTalks.jsx, 휴대폰 MobileTalks.jsx)의 셈. 순수 함수만 둔다(단위 시험 app/test/my-talks-lib.test.mjs).
-// 서는 세션은 사람이 고른 ★(sessions.channel)뿐이고, 차례는 판이 가진다(channelPos, backend session-channel.mjs)
-import { byChannelPos } from '../../../../backend/src/session-channel.mjs';
+// 서는 세션은 사람이 고른 ★(sessions.channel)뿐이고, 차례는 늘 사이드바의 차례다(sidebar-tree.js sidebarOrder). ★는 CHANNEL_MAX개까지
+import { CHANNEL_MAX, channelCount } from '../../../../backend/src/session-channel.mjs';
+import { sidebarOrder } from './sidebar-tree.js';
 import { needsHuman, heldByParent } from './attention.js';
 import { activeCards } from './decisions.js';
 
-export const talksOf = (sessions) => [...sessions].filter((s) => s && s.channel).sort(byChannelPos);
+export { CHANNEL_MAX, channelCount };
+// place: { workspaces, groups } → [{ s, group: { id, name } | null }]. 하위 세션의 자리는 ★가 아닌 부모까지 넣고 셈해야 사이드바와 같다
+export const talkRows = (sessions, place = {}) => sidebarOrder({ workspaces: place.workspaces, groups: place.groups, sessions: [...sessions].filter(Boolean) }).filter((x) => x.s.channel);
+export const talksOf = (sessions, place) => talkRows(sessions, place).map((x) => x.s);
 // 그 세션이 사람에게 묻는 카드(결정·확인, 미룬 것 뺌) 가운데 가장 오래된 것
 export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessionId === id && (d.kind === 'decide' || d.kind === 'check')).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id)[0] || null;
 
@@ -32,23 +36,38 @@ export function longestTurn(states) {
   return hit;
 }
 
-// ---------- 칸 나누기(PC) ----------
-export const COL_FEW = 340; // 넷 이하면 칸마다 이만큼만 되어도 모두 연다
-export const COL_MANY = 460;
-export const FEW = 4;
-export const TILE_MIN = 230;
-// n: 대화 수, W: 화면 폭 → { per(한 번에 보이는 칸), all(모두 보임), kind(위 칸의 꼴), rows, cols }
-export function talkLayout(n, W) {
-  if (!n) return { per: 1, all: true, kind: 'big', rows: 1, cols: 1 };
-  const fit = Math.max(1, Math.floor(W / (n <= FEW ? COL_FEW : COL_MANY)));
-  const per = Math.min(n, fit), all = n <= fit;
-  const perRow = Math.max(1, Math.floor(W / TILE_MIN));
-  const rows = all ? 1 : Math.ceil(n / perRow), cols = all ? n : Math.ceil(n / rows);
-  return { per, all, kind: all ? 'big' : rows > 1 ? 'two' : 'three', rows, cols };
-}
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
-// i번째가 보이도록 가장 조금 민 자리
-export const slideTo = (i, at, per, n) => clamp(i < at ? i : i >= at + per ? i - per + 1 : at, 0, Math.max(0, n - per));
+
+// ---------- 칸 나누기(PC) ----------
+export const PER = 4; // 한 번에 보이는 칸은 넷. 창이 넓어지면 칸이 넓어질 뿐이다
+export const PANE_MIN = 270; // 칸이 이보다 좁아질 때만 넷보다 적게 보인다
+export const TILE_MIN = 176; // 위 단추가 이만큼(열네 글자 이름과 낱말) 되면 한 줄, 안 되면 고르게 나눈 줄
+export const TILE_TIGHT = 110; // 나눈 줄에서 단추가 이만큼은 되게
+// n: 대화 수, W: 화면 폭 → { per(한 번에 보이는 칸 = 올가미의 칸), all(모두 보임, 올가미 없음), rows, cols(위 단추의 줄과 칸) }
+// 마지막 줄에도 올가미가 들어가야 하므로 그 줄이 per보다 짧아지는 나누기는 하지 않는다
+export function talkLayout(n, W) {
+  if (!n) return { per: 1, all: true, rows: 1, cols: 1 };
+  const per = clamp(Math.floor(W / PANE_MIN), 1, Math.min(n, PER));
+  let rows = 1;
+  if (per < n) while (W / Math.ceil(n / rows) < (rows === 1 ? TILE_MIN : TILE_TIGHT) && n - rows * Math.ceil(n / (rows + 1)) >= per) rows++;
+  return { per, all: per === n, rows, cols: Math.ceil(n / rows) };
+}
+// 자리(at)는 왼쪽 칸의 번호다. 올가미는 줄을 넘지 않으므로 보이는 칸은 늘 at부터 per개다
+export const spot = (i, cols) => ({ x: i % cols, y: Math.floor(i / cols) });
+export const rowLen = (y, n, cols) => clamp(n - y * cols, 0, cols);
+export const inSlot = (i, at, per) => i >= at && i < at + per;
+// 줄 y의 칸 x에서 가장 가까운, 올가미가 설 수 있는 자리
+export function slotAt(x, y, per, n, cols) {
+  const r = clamp(Math.round(y), 0, Math.max(0, Math.ceil(n / cols) - 1));
+  return r * cols + clamp(Math.round(x), 0, Math.max(0, rowLen(r, n, cols) - per));
+}
+// i번째가 보이도록 가장 조금 민 자리. 다른 줄이면 지금 칸을 지키며 그 줄로
+export function slideTo(i, at, per, n, cols = Math.max(1, n)) {
+  const a = spot(at, cols), b = spot(i, cols);
+  return slotAt(b.x < a.x ? b.x : b.x >= a.x + per ? b.x - per + 1 : a.x, b.y, per, n, cols);
+}
+// 대화를 살려 둘 칸: 그 자리의 칸과 같은 줄의 양옆 하나씩
+export const nearSlot = (i, at, per, cols) => i >= at - 1 && i <= at + per && spot(i, cols).y === spot(at, cols).y;
 // 휠로 밀다 멈춘 자리에서 붙을 칸: 쉬던 자리에서 민 쪽으로(한 눈금만 굴려도 되돌아가지 않는다)
 export function snapTo(pos, rested, per, n) {
   const d = pos - rested;
@@ -62,16 +81,6 @@ export const easeOut = (k) => 1 - Math.pow(1 - k, 3);
 export function coverOf(i, pos, per) {
   const l = clamp(pos - i, 0, 1), r = clamp(i + 1 - pos - per, 0, 1);
   return { l, r, v: Math.max(0, 1 - l - r) };
-}
-// 대화를 살려 둘 칸: 보이는 칸과 양옆 하나씩
-export const isLive = (i, pos, per) => i >= Math.floor(pos + 0.001) - 1 && i <= Math.ceil(pos - 0.001) + per;
-
-// ---------- 차례 바꾸기 ----------
-export function moveTo(ids, id, to) {
-  const from = ids.indexOf(id);
-  if (from < 0) return ids;
-  const out = ids.filter((x) => x !== id); out.splice(clamp(to, 0, out.length), 0, id);
-  return out.every((x, i) => x === ids[i]) ? ids : out;
 }
 
 // ---------- 쓰던 글(세션마다, 창을 다시 읽어도 남는다. PC와 휴대폰이 저마다 제 기기에) ----------
@@ -96,5 +105,5 @@ export const stripCols = (n) => (n <= 4 ? Math.max(1, n) : n <= 6 || n === 9 ? 3
 export const EDGE_PX = 24; // 왼쪽 끝에서 시작한 밀기는 iOS의 뒤로 가기 몫
 export const SWIPE_V = 0.3;
 export const rubber = (v, n) => (v < 0 ? v * 0.3 : v > n - 1 ? n - 1 + (v - n + 1) * 0.3 : v);
-// 고정(옛 mt.mobilePins)을 ★로 한 번 옮긴다: 아직 있는 세션 가운데 ★가 아닌 것. ★를 끄지는 않는다
-export const pinsToStar = (pins, rows) => (pins || []).filter((id) => { const s = rows.get(id); return s && !s.channel && s.kind !== 'shell'; });
+// 고정(옛 mt.mobilePins)을 ★로 한 번 옮긴다: 아직 있는 세션 가운데 ★가 아닌 것, 남은 자리만큼. ★를 끄지는 않는다
+export const pinsToStar = (pins, rows) => (pins || []).filter((id) => { const s = rows.get(id); return s && !s.channel && s.kind !== 'shell'; }).slice(0, Math.max(0, CHANNEL_MAX - channelCount(rows.values())));

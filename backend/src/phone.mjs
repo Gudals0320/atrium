@@ -14,6 +14,7 @@ import { readMessages } from './transcript.mjs';
 import { transcriptPathFor } from './launch.mjs';
 import { cancellable } from './delivery.mjs'; // 감사 원격 R6: 취소 가능 여부
 import { isLaneCard } from './lane-drive.mjs';
+import { readGroups } from './ws-groups.mjs';
 const FINAL_STATUS = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // 끝난 전달 // P504: 레인 카드는 guard 칸을 싣는다
 
 export const LINE_MAX = 120;
@@ -64,9 +65,8 @@ export function rowOf(s) {
   if (s.hooked === false) r.hooked = false; // 스티어링할 수 없다(lib/steer.js steerBlock)
   if (s.orch && s.orch.on) r.orch = { on: true }; // P379: 자체 오케스트레이션 세션은 스티어링 없이 대기열만(steerBlock 'orchestrates')
   if (s.flavor) r.flavor = s.flavor;
-  if (s.channel) { // 내 채널 ★과 "내 대화" 탭의 칸: 차례, 시킨 일, 질문 확인 중, 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
+  if (s.channel) { // 내 채널 ★과 "내 대화" 탭의 칸: 시킨 일, 질문 확인 중, 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
     r.channel = true;
-    if (s.channelPos != null) r.channelPos = s.channelPos;
     if (s.told) r.told = { text: clip(s.told.text, 160), at: s.told.at };
     if (s.lastAnswer) r.said = saidOf(s.lastAnswer);
     if (s.askSoon) r.askSoon = true;
@@ -146,6 +146,8 @@ export function phoneUsageOf(v) {
   if (!v || typeof v !== 'object' || !v.providers) return null;
   return { providers: v.providers, alertsOn: v.alertsOn, probeOn: v.probeOn, probing: Array.isArray(v.probing) ? v.probing : [], at: v.at, ...(Array.isArray(v.remote) ? { remote: v.remote } : {}) }; // P451: 펼침의 원격 묶음
 }
+// 워크스페이스 이름과 그룹("내 대화"를 사이드바 차례로 세운다). 이름표(label)는 저절로 만든 묶음 안에서만 있다
+export const placesOf = (workspaces, groups) => ({ workspaces: (workspaces || []).map((w) => ({ key: w.key, name: w.name || w.key, ...(w.label ? { label: w.label } : {}), root: w.root })), groups: (groups || []).map((g) => ({ id: g.id, name: g.name, members: g.members || [] })) });
 // 판 이벤트 → 휴대폰 연결이 받을 것. 한 번 셈해 둔 뒤 연결마다 고른다(c.phoneOpen: 연 세션)
 export function phoneRoute(feed, b, event, data) {
   switch (event) {
@@ -160,6 +162,7 @@ export function phoneRoute(feed, b, event, data) {
       const fill = () => { if (looked) return; looked = true; const full = b.store && b.store.getDelivery ? b.store.getDelivery(data.deliveryId) : null; if (full && full.text != null) v.text = clip(String(full.text), 120); };
       return (c) => { if (c.phoneOpen !== data.sessionId) return null; fill(); return ['delivery', v]; }; }
     case 'schedule.updated': { if (!data) return null; return (c) => (c.phoneOpen === data.target ? ['schedule.updated', data] : null); } // P397: 연 세션의 예약 목록
+    case 'workspace.updated': { const v = placesOf(data && data.workspaces, data && data.groups), key = JSON.stringify(v); if (feed.places === key) return null; feed.places = key; return () => ['phone.workspaces', v]; } // 세션 수만 바뀐 알림은 보내지 않는다
     case 'settings.updated': { const v = { language: data && data.language }; return () => ['phone.settings', v]; }
     case 'update.state': case 'update.restart': case 'device.updated': case 'terminal': return () => [event, data];
     case 'usage.updated': { const v = phoneUsageOf(data); return v ? () => ['usage.updated', v] : null; } // P414: 위쪽 줄 사용량 알약
@@ -175,7 +178,7 @@ async function tailOf(b, s, lines) {
 
 export function phoneHandlers(b) {
   const feed = b.phoneFeed;
-  const view = () => ({ cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], held: b.decisions ? b.decisions.heldCounts() : {}, heldCards: b.decisions ? b.decisions.heldCards() : {}, workspaces: b.store.workspaces().map((w) => ({ key: w.key, name: (b.workspaceList().find((x) => x.key === w.key) || {}).name || w.key, root: w.root })) });
+  const view = () => ({ cards: b.decisions ? cardsOf(b.decisions.openAll()) : [], held: b.decisions ? b.decisions.heldCounts() : {}, heldCards: b.decisions ? b.decisions.heldCards() : {}, ...placesOf(b.workspaceList(), readGroups(b).groups) });
   return {
     // 휴대폰 연결: 판 이벤트 대신 휴대폰 이벤트만 받는다. since·boot를 주면 그 뒤의 차이만
     'phone.subscribe': (p, c) => {

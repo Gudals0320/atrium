@@ -2,7 +2,7 @@
 // P158: 대기 글 고치기(DeliveryEdit). CommandBar.jsx에서 옮겼다.
 // P172: 같은 받는 세션의 대기 글은 한 상자(QueueGroup)로 묶고, 바로 보내기(스티어링, atrium prompt --now와 같은 길)와 순서 바꾸기를 둔다.
 //   묶기·차례·단추 켜짐은 lib/delivery-queue.js
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, getState, toast, fillDeliveryTexts, setQueueOpen, setThreadOpen } from './store.js';
 import { deliveryText, STATE_LABEL, steerWhyText } from './lib/labels.js';
@@ -107,11 +107,11 @@ async function sendNow(t, d) {
     if (why && why !== 'not_working' && steerNotice(d.deliveryId, why)) toast(t('steerWhy.toast', { why: steerWhyText(why) }));
   } catch (e) { toast(queueErr(t, e), 'error'); }
 }
-function NowButton({ d, s }) {
-  const t = useT();
+function NowButton({ d, s, label }) {
+  const t = useT(), word = label || t('deliveryQueue.now');
   const steer = steerOf(s);
   // 꺼진 단추는 마우스를 받지 않아 풍선 도움말이 뜨지 않는다 → 까닭은 감싼 칸에 단다
-  return <span className="mt-dq-nowwrap" title={t(`deliveryQueue.now_${steer.key}`)} data-steer={steer.key}><button type="button" className="mt-btn ghost small now" data-action="delivery-now" disabled={!steer.ok || !!d.editing} onClick={() => sendNow(t, d)} aria-label={`${t('deliveryQueue.now')}: ${t(`deliveryQueue.now_${steer.key}`)}`}>{t('deliveryQueue.now')}</button></span>;
+  return <span className="mt-dq-nowwrap" title={t(`deliveryQueue.now_${steer.key}`)} data-steer={steer.key}><button type="button" className="mt-btn ghost small now" data-action="delivery-now" disabled={!steer.ok || !!d.editing} onClick={() => sendNow(t, d)} aria-label={`${word}: ${t(`deliveryQueue.now_${steer.key}`)}`}>{word}</button></span>;
 }
 
 const shortText = (s, n = 80) => [...String(s ?? '').replace(/\s+/g, ' ')].slice(0, n).join('');
@@ -194,6 +194,29 @@ export function DeliveryLine({ d, texts = {}, onEdit }) {
       {queued && onEdit && <button type="button" className="mt-btn ghost small" data-action="delivery-edit" disabled={!!d.editing} onClick={() => onEdit(d)} title={t('deliveryEdit.editTitle')}>{t('deliveryEdit.edit')}</button>}
       {queued && <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>}
       {!FINAL.has(d.status) && <span className="mt-spin" />}
+    </div>
+  );
+}
+
+// "내 대화" 칸의 입력칸 위: 그 세션이 아직 받지 않은 글. 보낼 차례로 셋까지, 나머지는 수만. 까닭은 도움말로
+const PANE_ROWS = 3;
+export function PaneQueue({ s }) {
+  const t = useT();
+  const all = useStore((st) => st.deliveries);
+  const list = useMemo(() => [...all.values()].filter((d) => d.sessionId === s.sessionId && d.status === 'queued').sort((a, b) => (a.seq ?? a.createdAt ?? 0) - (b.seq ?? b.createdAt ?? 0)), [all, s.sessionId]);
+  const missing = list.some((d) => textOf(d, {}) == null);
+  useEffect(() => { if (missing) fillDeliveryTexts(); }, [missing]);
+  if (!list.length) return null;
+  return (
+    <div className="mt-tk-q" data-role="talk-queue" role="group" aria-label={t('deliveryQueue.groupLabel', { name: s.name, n: list.length })}>
+      {list.slice(0, PANE_ROWS).map((d) => (
+        <div key={d.deliveryId} data-delivery={d.deliveryId}>
+          <span title={`${deliveryText(d)}\n${textOf(d, {}) || ''}`}>{shortText(textOf(d, {}), 120) || t('deliveryQueue.chars', { n: d.chars || 0 })}</span>
+          <NowButton d={d} s={s} label={t('talks.sendNow')} />
+          <button type="button" className="mt-btn ghost small" data-action="delivery-cancel" onClick={() => api.call('delivery.cancel', { deliveryId: d.deliveryId }).catch((e) => toast(errText(e), 'error'))}>{t('common.cancel')}</button>
+        </div>
+      ))}
+      {list.length > PANE_ROWS ? <i>{t('talks.queueMore', { n: list.length - PANE_ROWS })}</i> : null}
     </div>
   );
 }

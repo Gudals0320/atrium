@@ -1,11 +1,20 @@
 // "내 대화" 화면의 셈(lib/my-talks.js): 상태 차례, 칸 나누기, 밀기, 살려 둘 칸, 쓰던 글, 고정 옮기기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { talksOf, talkCard, talkState, askPending, longestTurn, talkLayout, slideTo, snapTo, flingTo, glideMs, coverOf, isLive, moveTo, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar } from '../src/renderer/lib/my-talks.js';
+import { talksOf, talkRows, talkCard, talkState, askPending, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
+import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
 
-test('서는 세션과 차례: ★만, 판의 차례대로, 차례가 없는 옛 ★는 띄운 순서로 뒤에', () => {
-  const S = [{ sessionId: 'a', channel: true, createdAt: 9 }, { sessionId: 'b', channel: true, channelPos: 2, createdAt: 1 }, { sessionId: 'c', createdAt: 2 }, { sessionId: 'd', channel: true, channelPos: 1, createdAt: 3 }, { sessionId: 'e', channel: true, createdAt: 4 }];
-  assert.deepEqual(talksOf(S).map((s) => s.sessionId), ['d', 'b', 'e', 'a']);
+const WS = [{ key: 'z', name: 'zebra' }, { key: 'm', name: 'mail' }, { key: 'a', name: 'alpha' }, { key: 'r', name: 'research' }], GR = [{ id: 'g2', name: '리서치', members: ['r', 'z'] }, { id: 'g1', name: '제품', members: ['m'] }];
+const SS = [['s-a', 'a', 1], ['s10', 'z', 1], ['s9', 'z', 1], ['r1', 'r', 0], ['r1-kid', 'r', 1, 'r1'], ['r0', 'r', 1], ['m1', 'm', 1], ['lost', 'gone', 1], ['s8', 'z', 0]].map(([name, workspaceKey, c, p]) => ({ sessionId: 'id-' + name, name, workspaceKey, channel: !!c, state: 'ready', parentSessionId: p ? 'id-' + p : null }));
+test('서는 세션과 차례: ★만, 사이드바의 그룹 → 워크스페이스 → 세션 차례 그대로', () => {
+  const at = (g) => talkRows(SS, { workspaces: WS, groups: g }).map((x) => `${x.group ? x.group.id : '-'}:${x.s.name}`);
+  assert.deepEqual(at(GR), ['g2:r0', 'g2:r1-kid', 'g2:s9', 'g2:s10', 'g1:m1', '-:s-a', '-:lost'], '하위 세션은 ★가 아닌 부모의 자리에, 모르는 워크스페이스는 뒤에');
+  assert.deepEqual(at([GR[1], GR[0]]).slice(0, 2), ['g1:m1', 'g2:r0'], '그룹 차례를 바꾸면 곧바로'); assert.deepEqual(at([]).map((x) => x.slice(2)), ['s-a', 'm1', 'r0', 'r1-kid', 's9', 's10', 'lost']);
+  assert.deepEqual(talksOf(SS).length, 7, '워크스페이스를 아직 몰라도 모두 선다');
+});
+test('사이드바가 그리는 차례와 같다(접힘·거르기 없음)', () => {
+  const side = buildRows({ workspaces: WS, groups: GR, sessions: SS }).rows.filter((r) => r.type === 'session').map((r) => r.s.name);
+  assert.deepEqual(sidebarOrder({ workspaces: WS, groups: GR, sessions: SS }).map((x) => x.s.name).filter((x) => x !== 'lost'), side);
 });
 
 test('상태: 내 차례 > 작업 중 > 새 답 > 절전 중 > 마지막 답, 오류는 새 답보다 먼저', () => {
@@ -29,24 +38,27 @@ test('카드 고르기와 질문 확인 중, 가장 오래 기다린 것', () =>
   assert.equal(longestTurn([{ k: 'new', at: 1 }, { k: 'turn', at: 9 }, { k: 'turn', at: 4 }, { k: 'turn', at: null }]), 2); assert.equal(longestTurn([{ k: 'idle' }]), -1);
 });
 
-test('칸 나누기: 넷 이하는 칸마다 340이면 모두, 더 많으면 460부터', () => {
-  const L = (n, w) => { const x = talkLayout(n, w); return [x.per, x.all, x.kind, x.rows, x.cols]; };
-  assert.deepEqual(L(4, 1440), [4, true, 'big', 1, 4]); assert.deepEqual(L(4, 1920), [4, true, 'big', 1, 4]); assert.deepEqual(L(1, 1440), [1, true, 'big', 1, 1]);
-  assert.deepEqual(L(4, 1200), [3, false, 'three', 1, 4]);
-  assert.deepEqual(L(8, 1920), [4, false, 'three', 1, 8]); assert.deepEqual(L(8, 1440), [3, false, 'two', 2, 4]);
-  assert.deepEqual(L(12, 1920), [4, false, 'two', 2, 6]); assert.deepEqual(L(12, 1440), [3, false, 'two', 2, 6]);
-  assert.deepEqual(L(0, 1440), [1, true, 'big', 1, 1]); assert.equal(talkLayout(5, 300).per, 1);
+test('칸 나누기: 넷까지, 270보다 좁아질 때만 적게. 위 단추는 176이 안 되면 고른 두 줄', () => {
+  const L = (n, w) => { const x = talkLayout(n, w); return [x.per, x.all, x.rows, x.cols]; };
+  assert.deepEqual(L(0, 1440), [1, true, 1, 1]); assert.deepEqual(L(3, 1920), [3, true, 1, 3]); assert.deepEqual(L(4, 1100), [4, true, 1, 4]);
+  assert.deepEqual(L(5, 1920), [4, false, 1, 5]); assert.deepEqual(L(5, 2560), [4, false, 1, 5], '넓어도 다섯은 없다'); assert.deepEqual(L(9, 1920), [4, false, 1, 9]);
+  assert.deepEqual(L(9, 1440), [4, false, 2, 5]); assert.deepEqual(L(16, 1920), [4, false, 2, 8]); assert.deepEqual(L(16, 1100), [4, false, 2, 8]); assert.deepEqual(L(16, 2560), [4, false, 2, 8]);
+  assert.deepEqual(L(7, 1100), [4, false, 1, 7], '둘째 줄이 넷보다 짧아지면 한 줄'); assert.deepEqual(L(9, 1000), [3, false, 2, 5]);
+  for (let n = 1; n <= 20; n++) for (let w = 300; w <= 2600; w += 50) { const x = talkLayout(n, w); assert.ok(x.all || n - (x.rows - 1) * x.cols >= x.per, `마지막 줄에도 올가미가 든다 ${n} ${w}`); assert.ok(x.per <= PER); }
 });
 
-test('밀기: 가장 조금, 민 쪽으로 붙고, 살려 두는 칸은 양옆 하나씩', () => {
+test('올가미의 자리: 줄을 넘지 않고, 마지막 단추에서 멈추고, 가장 조금 움직인다', () => {
+  // 아홉: 5 + 4, 넷씩
+  assert.equal(slotAt(0.4, 0.2, 4, 9, 5), 0); assert.equal(slotAt(0.6, 0, 4, 9, 5), 1); assert.equal(slotAt(1, 0.7, 4, 9, 5), 5, '둘째 줄은 넷뿐이라 첫 칸'); assert.equal(slotAt(9, 9, 4, 9, 5), 5);
+  assert.equal(slotAt(3.6, 1, 4, 16, 8), 12); assert.equal(slotAt(7, 0, 4, 16, 8), 4);
   assert.equal(slideTo(5, 0, 3, 8), 3); assert.equal(slideTo(1, 3, 3, 8), 1); assert.equal(slideTo(4, 3, 3, 8), 3); assert.equal(slideTo(7, 0, 3, 8), 5);
+  assert.equal(slideTo(4, 0, 4, 9, 5), 1); assert.equal(slideTo(5, 1, 4, 9, 5), 5); assert.equal(slideTo(11, 2, 4, 16, 8), 10, '줄만 바뀌고 칸은 지킨다'); assert.equal(slideTo(15, 2, 4, 16, 8), 12); assert.equal(slideTo(0, 12, 4, 16, 8), 0);
+  assert.equal(slotAt(...Object.values(spot(3, 5)), 4, 9, 5), 1, '줄이 나뉘어 못 서는 자리는 당긴다'); assert.equal(rowLen(1, 9, 5), 4); assert.equal(rowLen(2, 9, 5), 0);
+  assert.equal(inSlot(4, 1, 4), true); assert.equal(inSlot(5, 1, 4), false);
+  assert.deepEqual([...Array(9).keys()].filter((i) => nearSlot(i, 1, 4, 5)), [0, 1, 2, 3, 4], '아래 줄의 이웃 번호는 옆 칸이 아니다'); assert.deepEqual([...Array(9).keys()].filter((i) => nearSlot(i, 2, 3, 9)), [1, 2, 3, 4, 5]);
   assert.equal(snapTo(1.2, 1, 3, 8), 2); assert.equal(snapTo(0.8, 1, 3, 8), 0); assert.equal(snapTo(1.03, 1, 3, 8), 1); assert.equal(snapTo(6, 5, 3, 8), 5);
-  assert.equal(flingTo(1.2, -0.5, 3, 8), 2); assert.equal(flingTo(1.2, 0.5, 3, 8), 1); assert.equal(flingTo(1.6, 0, 3, 8), 2);
-  assert.equal(glideMs(1), 310); assert.equal(glideMs(99), 520);
+  assert.equal(flingTo(1.2, -0.5, 3, 8), 2); assert.equal(flingTo(1.2, 0.5, 3, 8), 1); assert.equal(flingTo(1.6, 0, 3, 8), 2); assert.equal(glideMs(1), 310); assert.equal(glideMs(99), 520);
   assert.deepEqual(coverOf(1, 1.25, 2), { l: 0.25, r: 0, v: 0.75 }); assert.equal(coverOf(5, 0, 2).v, 0);
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7].filter((i) => isLive(i, 2, 3)), [1, 2, 3, 4, 5]); assert.deepEqual([0, 1, 2, 3].filter((i) => isLive(i, 0, 1)), [0, 1]);
-  assert.deepEqual([0, 1, 2, 3, 4, 5].filter((i) => isLive(i, 1.5, 2)), [0, 1, 2, 3, 4], '미는 동안에는 걸친 칸까지');
-  const ids = ['a', 'b', 'c', 'd']; assert.deepEqual(moveTo(ids, 'a', 2), ['b', 'c', 'a', 'd']); assert.deepEqual(moveTo(ids, 'd', 0), ['d', 'a', 'b', 'c']); assert.equal(moveTo(ids, 'b', 1), ids); assert.equal(moveTo(ids, 'x', 1), ids);
 });
 
 test('쓰던 글: 7일, 빈 글은 지움, 상한', () => {
@@ -60,10 +72,11 @@ test('휴대폰: 전환 단추 칸 수, 끝에서 고무줄, 고정은 ★로 �
   assert.deepEqual([1, 4, 5, 6, 8, 9, 12].map(stripCols), [1, 4, 3, 3, 4, 3, 4]);
   assert.equal(rubber(-1, 4), -0.3); assert.equal(rubber(1.5, 4), 1.5); assert.ok(Math.abs(rubber(4, 4) - 3.3) < 1e-9);
   const rows = new Map([['a', { channel: true }], ['b', {}], ['sh', { kind: 'shell' }]]); assert.deepEqual(pinsToStar(['a', 'b', 'sh', 'gone'], rows), ['b']); assert.deepEqual(pinsToStar(null, rows), []);
+  const full = new Map([...Array(CHANNEL_MAX - 1).keys()].map((i) => ['c' + i, { channel: true }])); for (const x of ['p', 'q']) full.set(x, {}); assert.deepEqual(pinsToStar(['p', 'q'], full), ['p'], '열여섯을 넘는 고정은 옮기지 않는다');
 });
 
 test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐린 글, 워커 수', async () => {
-  const { stateWords, nowLine, firstLine, inputHint, workerCounts, shortAgo } = await import('../src/renderer/lib/talk-text.js');
+  const { stateWords, tileWord, nowLine, firstLine, inputHint, workerCounts, shortAgo } = await import('../src/renderer/lib/talk-text.js');
   const t = (k, p = {}) => (k === 'time.ago' ? p.d + ' 전' : k === 'talks.just' ? '방금' : k === 'talks.min' ? p.n + '분' : k === 'talks.hour' ? p.n + '시간' : k === 'talks.day' ? p.n + '일' : k);
   const now = 10 * 86400000, ago = (m) => now - m * 60000;
   assert.deepEqual([0.5, 3, 61, 1500].map((m) => shortAgo(ago(m), now, t)), ['방금', '3분', '1시간', '1일']); assert.equal(shortAgo(null, now, t), '');
@@ -73,6 +86,7 @@ test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐
   assert.equal(nowLine({}, { k: 'turn', why: 'card' }, { question: '할까요?' }, t), '할까요?');
   assert.equal(nowLine({ state: 'working' }, { k: 'work' }, null, t), 'read.thinking'); assert.equal(nowLine({ state: 'ready', lastAnswer: '- 끝' }, { k: 'new' }, null, t), '끝');
   assert.equal(inputHint({ state: 'sleeping' }, { k: 'sleep' }, true, t), 'talks.in.sleep'); assert.equal(inputHint({ state: 'working' }, { k: 'work' }, false, t), 'talks.in.work'); assert.equal(inputHint({ state: 'working' }, { k: 'turn', why: 'card' }, true, t), 'talks.in.steer');
+  assert.equal(tileWord({ k: 'idle' }, false, t), 'talks.st1.idle'); assert.equal(tileWord({ k: 'new' }, true, t), 'talks.st1.soon'); assert.equal(tileWord({ k: 'turn' }, false, t), 'talks.st.turn');
   const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready' }, { state: 'working' }]);
   assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
 });

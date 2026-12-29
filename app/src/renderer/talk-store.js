@@ -28,11 +28,20 @@ export function saveDraft(id, text) {
   if (had !== !!drafts[id]) tell(); // 연필 표시는 있고 없음만 본다
 }
 
-// 읽던 자리(ReadView.jsx place), 터미널로 연 칸('ask': 질문이 끝나면 읽기로, 'keep': 사람이 되돌릴 때까지)
+// 읽던 자리(ReadView.jsx place), 칸마다 고른 화면('ask': 터미널, 질문이 끝나면 되돌린다. 'keep': 터미널, 사람이 되돌릴 때까지. 'read': 위 스위치가 터미널이어도 읽기)
 const places = new Map(), terms = new Map(), keepers = new Map();
 export function placeOf(id) { let k = keepers.get(id); if (!k) { k = { get: () => (places.has(id) ? { ...places.get(id) } : null), set: (v) => { if (v) places.set(id, v); else places.delete(id); } }; keepers.set(id, k); } return k; }
 export const talk = { at: 0, focus: null, picking: false };
 export function setTalkTerm(id, how) { if ((terms.get(id) || null) === (how || null)) return; if (how) terms.set(id, how); else terms.delete(id); tell(); }
+// 위 오른쪽 "읽기 | 터미널"(PC). 캔버스의 것과 따로 기억하고, 처음은 읽기다. 바꾸면 칸마다 고른 것도 지운다. 휴대폰은 보지 않는다
+const FACE_KEY = 'mt.talkFace';
+let face = (() => { try { return store().getItem(FACE_KEY) === 'term' ? 'term' : 'read'; } catch { return 'read'; } })();
+export function setTalkFace(v) { face = v === 'term' ? 'term' : 'read'; terms.clear(); try { store().setItem(FACE_KEY, face); } catch { /* 저장하지 못해도 이 창에서는 남는다 */ } tell(); }
+export const useTalkFace = () => useSyncExternalStore(sub, () => face);
+// 이 칸을 터미널로 보이나 → null(읽기) | 'ask' | 'keep' | 'all'(위 스위치)
+const paneTerm = (id) => { const v = terms.get(id); return v === 'read' ? null : v || (face === 'term' ? 'all' : null); };
+export const usePaneTerm = (id) => useSyncExternalStore(sub, () => paneTerm(id));
+export const flipPane = (id) => setTalkTerm(id, paneTerm(id) ? (face === 'term' ? 'read' : null) : face === 'term' ? null : 'keep');
 export function setPicking(v) { if (talk.picking === !!v) return; talk.picking = !!v; tell(); }
 const sub = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useTalkVer = () => useSyncExternalStore(sub, () => ver);

@@ -27,10 +27,10 @@ function Row({ s, cards, now, t, star = false, onOpen }) {
 
 export function PhoneTalks({ onOpen, head, tip }) {
   const t = useT();
-  const sessions = useStore((st) => st.sessions), cards = useStore((st) => st.decisions), workspaces = useStore((st) => st.workspaces);
+  const sessions = useStore((st) => st.sessions), cards = useStore((st) => st.decisions), workspaces = useStore((st) => st.workspaces), groups = useStore((st) => st.groups);
   const [now, setNow] = useState(Date.now);
   useEffect(() => { const h = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(h); }, []);
-  const talks = useMemo(() => talksOf(sessions.values()), [sessions]);
+  const talks = useMemo(() => talksOf(sessions.values(), { workspaces, groups }), [sessions, workspaces, groups]);
   const rest = useMemo(() => { const v = phoneList([...sessions.values()].filter((s) => !s.channel), workspaces); return [...v.needs, ...v.working, ...v.groups.flatMap((g) => g.sessions)]; }, [sessions, workspaces]);
   const row = (s, star) => <Row key={s.sessionId} s={s} cards={cards} now={now} t={t} star={star} onOpen={onOpen} />;
   return (

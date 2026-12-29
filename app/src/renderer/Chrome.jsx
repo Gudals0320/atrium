@@ -29,6 +29,7 @@ import { PlanPanelHost } from './Plan.jsx'; // P306: 목표 판(화면 기준, �
 import { seenTargets, cpuLine, fmtPct } from './lib/p255.js'; // P255: 작업 완료 모두 읽기, 메모리 칩의 CPU
 import { KindIcon, pickFace } from './SessionNode.jsx';
 import { FaceSwitch } from './ReadView.jsx'; // 카드의 얼굴(읽기 | 터미널)
+import { useTalkFace, setTalkFace } from './talk-store.js';
 import { faceOf } from './lib/read-view.js';
 import { TalksSwitch, AddTalkPill } from './MyTalks.jsx'; // 캔버스 | 내 대화
 import { DevicesPill } from './Peers.jsx'; // P47: 다른 기기 n
@@ -319,7 +320,8 @@ function ResourcePill({ maxControllers }) {
 export function TopRight({ maxControllers }) {
   const t = useT();
   const read = useStore((st) => faceOf(st.settings)) === 'read';
-  const talks = useStore((st) => st.talksOpen);
+  // 내 대화의 것은 캔버스와 따로 기억한다
+  const talks = useStore((st) => st.talksOpen), talkRead = useTalkFace() === 'read';
   return (
     <div className="mt-cluster tr" data-role="top-right">
       <TalksSwitch />
@@ -327,7 +329,7 @@ export function TopRight({ maxControllers }) {
       <DevicesPill />
       <ResourcePill maxControllers={maxControllers} />
       <UsagePill />
-      {!talks && <span className="mt-cp mt-face-all" data-role="face-all"><FaceSwitch on={read} title={t('read.switchAll')} onPick={pickFace} /></span>}{/* 내 대화의 칸은 늘 읽기로 열리고 칸마다 ⋯에서 터미널로 바꾼다 */}
+      <span className="mt-cp mt-face-all" data-role="face-all">{talks ? <FaceSwitch on={talkRead} title={t('talks.switchFace')} onPick={(r) => setTalkFace(r ? 'read' : 'term')} /> : <FaceSwitch on={read} title={t('read.switchAll')} onPick={pickFace} />}</span>
       <button className="mt-cp round" onClick={() => openDialog({ kind: 'settings' })} data-action="settings-open" title={t('top.settings')}><Icon name="gear" /></button>
     </div>
   );

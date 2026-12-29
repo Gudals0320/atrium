@@ -142,7 +142,7 @@ import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
-import { setChannel, orderChannels, settleChannel } from './session-channel.mjs'; // 내 채널
+import { setChannel } from './session-channel.mjs'; // 내 채널
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -331,7 +331,6 @@ export class Backend {
       if (row.billing === SDK_BILLING) { if (rt.term.status === 'working') rt.lastError = { type: 'sdk_exit', message: 'board restarted during the turn', at: Date.now() }; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false; rt.phase = 'running'; rt.exit = null; rt.pendingAsk = null; rt.askQueue = null; rt.bg = null; rt.sdkNow = null; sdkClearBg(rt); } // P367: 승인 화면이 없어 남은 질문은 풀 수 없다. 백그라운드 일도 프로세스와 함께 끝났다
       this.sessions.set(row.sessionId, { ...row, rt, lastState: null });
     }
-    settleChannel(this); // "내 대화": 차례가 없던 옛 ★에 차례를 정한다
     // P22: 그룹과 묶음 실행을 뺐다. 옛 판의 그룹·묶음 항목·그룹 대상 루프를 지우고 무엇을 지웠는지 판 이벤트로 남긴다. 노드는 그 자리에 둔다
     const dropped = this.store.dropGroups();
     if (dropped) { this.store.addEvent(null, 'groups_removed', dropped); this.log(`groups removed ${JSON.stringify(dropped)}`); }
@@ -905,7 +904,7 @@ export class Backend {
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
-      ...(s.channel ? { channelPos: s.channelPos ?? null, told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일과 지금 하는 일(human-told.mjs), 자동 카드를 기다리는 중
+      ...(s.channel ? { told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일과 지금 하는 일(human-told.mjs), 자동 카드를 기다리는 중
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)
@@ -3235,7 +3234,6 @@ export class Backend {
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)
       'session.rename': (p) => renameSession(this, p), // P66: 판의 이름 바꾸기(name, clear, by: human|cli)
-      'session.channelOrder': (p) => orderChannels(this, p), // "내 대화"의 차례
       'session.channel': (p) => setChannel(this, p), // 내 채널 켜고 끄기(on 없으면 뒤집기)
       'delivery.cancel': (p) => this.queue.cancelWait(p.deliveryId), // P106: 막혀 다시 보내는 중(sending)인 전달도 취소한다
       // P158: 판 칩의 수정. hold = 붙잡고 전체 글을 돌려준다, update = 고친 글로 바꾸고 놓는다(차례 그대로), release = 고치지 않고 놓는다

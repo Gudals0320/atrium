@@ -44,6 +44,7 @@ import { sessionMachine, remoteWorkspace } from './remote/machines.mjs'; // P455
 import { machineReachable, machineOfflineError, createRemotePane } from './remote/remote-wake.mjs'; // P455
 import { inGoneWorktree } from './wt-leftovers.mjs'; // 판이 지운 워크트리 자리는 스스로 열지 않는다
 import { runJob } from './loop-watch.mjs';
+import { keepChannel } from './session-channel.mjs'; // ★는 다시 열어도 남는다(자리가 없으면 끈다)
 // P418: 되살리기(옛 행)는 그 세션이 띄울 때 받은 언어(값 없는 판 세션은 ko), 새로 여는 대화는 판 언어
 const recallLang = (b, row) => { const board = typeof b.boardLang === 'function' ? b.boardLang() : 'en'; return row ? sessionLangOf(row, board) : board; };
 
@@ -909,6 +910,7 @@ export class Recall {
       const now = Date.now();
       s = { sessionId: id, name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: shell ? r.paneId : name, model: claude ? spec.model || null : null, effort: claude ? spec.effort || null : null, permissionMode, settingsPath, hookToken, resumeArgv, resumeVerified: false, createdAt: spec.createdAt || now, closedAt: null, seenAt: null, touchedAt: now, rt, lastState: null, kind, origin: 'board', parentSessionId: spec.parentSessionId || null, workspaceKey: ws.key, flavor: spec.flavor || null, extraArgs: claude ? spec.extraArgs || [] : [], startCommand: shell ? '' : spec.startCommand || '', harnessPlan, lang, injectKeys }; // P444: injectKeys. P418: lang. P97: 실행 명령(P115: 모든 에이전트 하네스). P25: flavor는 다시 열어도 남는다
       if (spec.reuseRow) {
+        s.channel = keepChannel(b, spec.reuseRow);
         this.store.reopenRow(id, { name, cwd, paneId: r.paneId, termWorkspaceId: r.workspaceId, agentName: s.agentName, settingsPath, hookToken, resumeArgv, resumeVerified: false, runtime: rt, kind, origin: 'board', workspaceKey: ws.key, permissionMode, model: s.model, effort: s.effort, touchedAt: now, parentSessionId: s.parentSessionId, startCommand: s.startCommand || null, harnessPlan }); // P360: 계보 부모는 사실이라 남긴다(spec.parentSessionId)
         if (spec.reuseRow.name !== name) this.store.addEvent(id, 'renamed', { from: spec.reuseRow.name, to: name, why: 'name taken on reopen' });
         // P66: 판의 이름은 다시 열어도 남는다. 그새 다른 세션이 그 이름을 쓰면 버린다
@@ -969,6 +971,7 @@ export class Recall {
     if (row.name !== name) this.store.addEvent(id, 'renamed', { from: row.name, to: name, why: 'name taken on reopen' });
     s.label = keepLabel(row.label, b.sessions.values(), s);
     if ((row.label || null) !== s.label) this.store.setSessionLabel(id, s.label);
+    s.channel = keepChannel(b, row);
     b.sessions.set(id, s);
     if (b.briefNotices) try { b.briefNotices.stamp(s, 'reopen'); } catch {}
     this.store.setNode({ session_id: id, x: at.x, y: at.y, w: at.w, h: at.h, z: 0, size: at.size || null, aspect: at.aspect || null, area });
