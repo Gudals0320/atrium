@@ -10,6 +10,7 @@ import { shownRole } from './roles.js';
 export const CREW_ROWS = 3; // 접었을 때 보이는 줄 수
 const ASKS = new Set(['waiting', 'trust_wait', 'worktree_exit']);
 // 일 관계의 역할: 판 요약은 branch.role, 휴대폰 줄은 role(휴대폰 줄의 branch는 git 브랜치 이름이다). 모르면 워커
+export const roleName = (s) => shownRole(roleOf(s));
 export const roleOf = (s) => (s.branch && typeof s.branch === 'object' ? s.branch.role : s.role) || 'worker';
 
 // 줄에 설 상태 → { k: 'wait' | 'error' | 'work' | 'crew', at, held? } | null(쉬는·잠든·끝난 세션은 없다). n: 일하는 제 하위의 수
@@ -27,7 +28,7 @@ function workLine(s, st, t) {
   return firstLine(s.lastPrompt || (s.line && s.line.kind === 'prompt' ? s.line.text : '')) || t('read.thinking');
 }
 const lineOf = (s, st, n, t) => {
-  if (st.k === 'wait') return askLine(s) || t('read.askOther');
+  if (st.k === 'wait') { const l = s.line && s.line.kind === 'ask' && s.line.text ? s.line : null; return (l ? (l.key === 'permission' ? t('ask.permission', { what: l.tool ? `${l.tool}: ${l.text}` : l.text }) : l.text) : askLine(s)) || t('read.askOther'); } // line: 휴대폰 줄(phone.mjs lineOf)
   if (st.k === 'error') return firstLine(nowLine(s, { k: 'turn', why: 'error' }, null, t));
   return [n > 0 ? t('read.crew.under', { n }) : '', st.k === 'work' ? workLine(s, st, t) : ''].filter(Boolean).join(' · ');
 };

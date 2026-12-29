@@ -12,8 +12,8 @@ import './crew-strip.css';
 const stop = (e) => e.stopPropagation();
 function Logo({ s }) { const k = kindOf(shownKind(s)), src = logoFor(k, 'ready'); return src ? <img className="lg" src={src} alt="" draggable={false} /> : <span className="lg" aria-hidden="true">{k.mark}</span>; }
 
-// sessions: 세션 Map(PC는 store, 휴대폰은 mobile-store의 줄), id: 이 칸의 세션
-export function CrewStrip({ sessions, id, onOpen }) {
+// sessions: 세션 Map(PC는 store, 휴대폰은 mobile-store의 줄), id: 이 칸의 세션, sel: 옆에 열려 있는 하위(PC)
+export function CrewStrip({ sessions, id, onOpen, sel = null }) {
   const t = useT();
   const [open, setOpen] = useState(false), [, tick] = useState(0), box = useRef(null);
   const list = useMemo(() => crewRows(sessions.values(), id, t), [sessions, id, t]);
@@ -31,7 +31,7 @@ export function CrewStrip({ sessions, id, onOpen }) {
       </button>}
       <div className="ls" data-role="read-crew-list">
         {x.rows.map((r) => { const ms = r.at ? Math.max(0, now - r.at) : null, time = ms != null ? durText(ms, t) : ''; return (
-          <button key={r.id} type="button" className={`ro ${r.k}${r.held ? ' held' : ''}`} data-role="read-crew-row" data-session={r.id} data-name={r.name} data-state={r.k} title={[`@${r.name} · ${r.role}`, r.text].filter(Boolean).join('\n')} aria-label={[`@${r.name}`, r.role, r.text, time].filter(Boolean).join(', ')} onClick={(e) => { stop(e); onOpen(r.id); }}>
+          <button key={r.id} type="button" className={`ro ${r.k}${r.held ? ' held' : ''}${r.id === sel ? ' sel' : ''}`} aria-pressed={r.id === sel} data-role="read-crew-row" data-session={r.id} data-name={r.name} data-state={r.k} title={[`@${r.name} · ${r.role}`, r.text].filter(Boolean).join('\n')} aria-label={[`@${r.name}`, r.role, r.text, time].filter(Boolean).join(', ')} onClick={(e) => { stop(e); onOpen(r.id); }}>
             <span className="rv-dot" aria-hidden="true" /><Logo s={r.s} /><b>@{r.name}</b><small>{r.role}</small><span className="w">{r.text}</span>{time ? <span className="t">{time}</span> : null}
           </button>
         ); })}

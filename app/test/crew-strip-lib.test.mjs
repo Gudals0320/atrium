@@ -37,6 +37,7 @@ test('글: 묻는 말, 오류, 도는 도구, 모르면 마지막 지시의 첫 
 });
 test('휴대폰 줄: 일 부모는 up, 역할은 role(branch는 git 브랜치다), 지시는 line', () => {
   const row = { sessionId: 'a', name: 'a', state: 'working', up: 'head', role: 'reviewer', branch: 'worktree-a', turnAt: 4, line: { kind: 'prompt', text: '검토해라' } };
+  assert.match(rows([{ ...row, state: 'waiting', ask: { kind: 'permission', tool: 'Bash' }, line: { kind: 'ask', key: 'permission', tool: 'Bash', text: 'npm test' } }])[0].text, /Bash: npm test/);
   const r = rows([row])[0]; assert.deepEqual([r.role, r.text, r.at], ['reviewer', '검토해라', 4]); assert.equal(roleOf({ branch: 'worktree-a' }), 'worker'); assert.equal(rows([{ ...row, up: null }]).length, 0, '동료');
 });
 test('한도 대기는 오류가 아니고, 처리하지 않은 옛 오류는 쉬는 것이다', () => {
