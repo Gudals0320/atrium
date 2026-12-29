@@ -121,7 +121,7 @@ export class TakeBack {
       h.dead = true; // 시간이 넘어 버려진 일이 뒤늦게 키를 누르지 않는다
       const late = {}; let left = late;
       try { left = await Promise.race([this.leave(h, r), this.sleep(this.L.page * 5).then(() => late)]); } catch (e) { if (b.log) b.log('take back leave error', e && e.message); }
-      if (h.restored) r.files = h.restored; else if (h.files && r.ok) r.files = 'skipped'; // 대화가 이미 되돌아가 있어 되돌아가기를 거치지 않았다
+      if (h.restored) r.files = h.restored; else if (h.files && (r.ok || r.at === 'taken')) r.files = 'skipped'; // 대화가 이미 되돌아가 있어 되돌아가기를 거치지 않았다
       h.over = true; this.held.delete(sid);
       if (left === late || left === false) this.later(); else s.rt.takeBack = null; // 닫지 못했으면 자리를 남기고 곧 다시 본다
       this.save(s);
@@ -230,7 +230,7 @@ export class TakeBack {
     if (!list.rows[list.rows.length - 1].current || !list.rows[list.rows.length - 1].on) throw halt('other_row');
     const v = { rows: [], on: 0, all: null, list: null }; this.see(v, list, 0);
     // 기록과 맞는지 알 때까지 위로 읽고, 그 줄로 간다
-    let hit; while ((hit = rewindFind(v.rows.slice(1), v.all === v.rows.length, past)) === 'more') await this.step(h, v, 1);
+    let hit; while ((hit = rewindFind(v.rows.slice(1), v.all === v.rows.length, past, v.all == null ? null : v.all - 1)) === 'more') await this.step(h, v, 1);
     if (hit === 'gone' && v.list.below == null) { try { while (v.on > 0) await this.step(h, v, -1); } catch (e) { throw e.why === 'other_row' ? halt('small') : e; } } // 줄 하나만 보이는 화면: 센 만큼 내려가 현재 줄에 닿아야 제대로 센 것이다
     if (hit === 'gone') { if ((await this.closePages(h.s, () => h.dead)) !== true) throw halt('screen'); h.opened = false; this.live(h); return false; }
     if (!hit || hit === 'cut') throw halt(hit ? 'compacted' : 'other_row');

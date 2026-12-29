@@ -19,6 +19,8 @@ export function setEdit(id, v) { if (v) edits.set(id, { ...v, t: Date.now() }); 
 
 // 다시 보낸 뒤 파일을 어떻게 했는지: 글 칸이 닫힌 뒤에도 한 줄로 남는다 → 'restored' | 'none' | 'failed' | null
 const wrote = new Map();
+// 앞서 시도한 결과를 '이번에는 손대지 않았다'로 덮지 않는다
+const wroteNow = (cur, r) => (r.files && !(r.files === 'skipped' && cur.wrote) ? r.files : cur.wrote);
 export const wroteOf = (id) => wrote.get(id) || null;
 export function setWrote(id, v) { if (v) wrote.set(id, v); else if (!wrote.delete(id)) return; for (const f of [...subs]) f(); }
 // 확인 한 줄에 적을 것 → [글 열쇠, 값]들. 다른 세션의 글과 판 알림이 섞였으면 같은 줄에 적는다
@@ -33,11 +35,11 @@ export const whyKey = (reason) => `read.edit.why.${WHY[reason] || 'failed'}`;
 export const atKey = (at) => `read.edit.at.${['none', 'stopped', 'unsure', 'taken', 'maybe', 'lost'].includes(at) ? at : 'lost'}`;
 // 판의 답 → 다음 값. 답을 못 받았으면(연결 끊김) 어디까지 갔는지 모른다
 export function afterEdit(cur, r) {
-  if (r && r.ok) return { ...cur, k: 'done', at: undefined, reason: undefined, wrote: r.files || cur.wrote };
+  if (r && r.ok) return { ...cur, k: 'done', at: undefined, reason: undefined, wrote: wroteNow(cur, r) };
   if (!r) return { ...cur, k: 'fail', at: 'lost', reason: null };
   // 다시 눌러 이번에는 아무것도 하지 않았어도 앞에서 간 자리는 그대로다
   const at = (!r.at || r.at === 'none') && cur.at && cur.at !== 'none' ? cur.at : r.at === 'taken' && r.reason === 'unconfirmed' ? 'maybe' : r.at || 'none';
-  return { ...cur, k: 'fail', at, reason: r.reason || 'failed', draft: r.draft || undefined, wrote: r.files || cur.wrote };
+  return { ...cur, k: 'fail', at, reason: r.reason || 'failed', draft: r.draft || undefined, wrote: wroteNow(cur, r) };
 }
 // 보내기. 이미 거뒀으면 보통 보내기 한 번이면 된다. 들어갔는지 모르면(maybe) 판이 기록과 화면을 보고 정하게 다시 맡긴다: 두 번 들어가지 않게. 끝나면 값만 바꾼다(그새 화면이 없어졌어도)
 // yes: 확인 한 줄의 단추를 눌렀다. Enter나 겹쳐 누른 것으로는 넘어가지 않는다

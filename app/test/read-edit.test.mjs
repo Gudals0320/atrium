@@ -29,6 +29,7 @@ test('들어갔는지 모르면 다음에는 판이 기록을 보고 정하게 �
   start({ k: 'fail', at: 'taken' }); await sendEdit(api(new Error('끊김')), S); assert.deepEqual([editOf('s').at, editOf('s').reason], ['maybe', 'unconfirmed']);
   const a = api({ ok: false, at: 'none', reason: 'changed' }); await sendEdit(a, S); assert.equal(a.calls[0][0], 'session.editResend'); assert.deepEqual([editOf('s').at, editOf('s').reason], ['maybe', 'changed'], '앞에서 간 자리는 그대로');
   await sendEdit(a, S); assert.deepEqual(a.calls.map((c) => c[0]), ['session.editResend', 'session.editResend'], '몇 번을 눌러도 보통 보내기로 두 번 넣지 않는다'); assert.equal(afterEdit({ text: 'a' }, { ok: false, at: 'taken', reason: 'unconfirmed' }).at, 'maybe');
+  assert.deepEqual([afterEdit({ text: 'a', at: 'taken', wrote: 'restored' }, { ok: true, files: 'skipped' }).wrote, afterEdit({ text: 'a', at: 'taken' }, { ok: true, files: 'skipped' }).wrote, afterEdit({ text: 'a', wrote: 'skipped' }, { ok: true, files: 'restored' }).wrote], ['restored', 'skipped', 'restored'], '앞서 되돌린 것을 손대지 않았다로 덮지 않는다');
   assert.equal(afterEdit({ text: 'a', at: 'stopped' }, { ok: false, at: 'none', reason: 'busy' }).at, 'stopped'); assert.equal(afterEdit({ text: 'a', at: 'none' }, { ok: false, at: 'none', reason: 'busy', draft: 'stashed' }).draft, 'stashed');
 });
 test('창을 다시 불러와도 글이 남는다. 보내던 중이었으면 어디까지 됐는지 모른다', () => {

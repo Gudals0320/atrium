@@ -120,7 +120,8 @@ export function quoteIs(quote, text) {
 // end: 'start'(대화의 처음까지 읽었다) | 'open'(더 앞은 모른다)
 export const CUT = Symbol('compact');
 export const nearText = (a, b) => { const h = (t) => bare(String(t ?? '').trim().split('\n')[0]).slice(0, 12); return h(a) === h(b); };
-export function rewindFind(rows, top, past) {
+// total: 목록의 온 줄 수(현재 줄은 빼고, 모르면 null). 빠진 글이 없다고 봤을 때 그 수가 맞으면, 수가 안 맞는 짝은 보지 않는다: 같은 글이 되풀이되는 대화에서 끝까지 올라가지 않아도 된다
+export function rewindFind(rows, top, past, total = null) {
   const { texts, end, at = 0 } = past;
   if (at < 0 || typeof texts[at] !== 'string') return null;
   if (!rows.length) return top ? null : 'more';
@@ -131,22 +132,30 @@ export function rewindFind(rows, top, past) {
   const ans = new Map(); // 답 → 모두 넉넉히 맞았는가
   const sure = (k, i, a, far) => a != null && (k > at || far) && ((!k && end === 'start') || many(i));
   const say = (a, sure) => ans.set(a, sure && ans.get(a) !== false);
+  // 끝의 k개가 빠졌을 때 목록이 그 줄 수일 수 있는가
+  const count = (k) => {
+    let s = 0, z = 0;
+    for (let j = k; j < texts.length; j++) { if (typeof texts[j] === 'string') s++; else if (texts[j] === CUT && s <= total && total <= s + z) return true; else z++; if (s > total) return false; }
+    return end === 'start' ? total <= s + z : true;
+  };
   // 끝의 k개가 빠졌다면. hit: 거두려는 글이 놓인 줄, far: 그 앞의 다른 글까지 맞았다
   const fit = (k) => {
     const seen = new Set();
     const go = (i, j, hit, far) => {
-      const key = `${i},${j},${hit},${far}`; if (seen.has(key)) return; seen.add(key);
+      const been = () => { const key = `${i},${j},${hit},${far}`; return seen.has(key) || !seen.add(key); };
+      if (been()) return;
       const out = i === n, a = k > at ? 'gone' : hit >= 0 ? hit : null; // null: 아직 그 글까지 못 갔다
+      if (!out || top) for (; j < texts.length && typeof texts[j] !== 'string'; ) { if (texts[j] === CUT && out) say(a ?? 'cut', true); if (!out && free[i]) go(i + 1, j + 1, hit, far); j++; if (been()) return; }
       if (j === texts.length && end === 'start') { if (out && top) say(a ?? 'cut', true); else if (out) say(a ?? 'more', sure(k, i, a, far)); return; }
       if (out ? !top : j === texts.length) return say(a ?? 'more', sure(k, i, a, far));
       if (j === texts.length) return say(null, false); // 목록은 끝났는데 기록의 앞을 모른다
       const t = texts[j];
-      if (typeof t !== 'string') { if (t === CUT && out) say(a ?? 'cut', true); go(i, j + 1, hit, far); if (!out && free[i]) go(i + 1, j + 1, hit, far); return; }
       if (!out && fits(i, j)) go(i + 1, j + 1, j === at ? i : hit, far || (hit >= 0 && !nearText(t, texts[at])));
     };
     go(0, k, -1, false);
   };
-  for (let k = 0; k < texts.length; k++) if (!k || typeof texts[k - 1] === 'string') fit(k);
+  const sized = total != null && count(0);
+  for (let k = 0; k < texts.length; k++) if (!k || (typeof texts[k - 1] === 'string' && (!sized || count(k)))) fit(k);
   if (!ans.size) return null;
   const [[a, ok]] = ans;
   if (ans.size > 1 || !ok) return top ? null : 'more';

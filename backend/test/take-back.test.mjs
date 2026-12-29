@@ -436,3 +436,11 @@ test('앞 메시지: 쓰다 만 글이 있고 끝 글이 돌아올 턴이면 멈
   f = stack({ working: true, said: true, box: '쓰다 만 글' }, '셋'); r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); f.free();
   f = stack({ files: true }, '셋'); f.both = true; f.hook = (k) => (k === 'ctrl+c' ? false : undefined); r = await f.older(OLD); assert.equal(r.at, 'taken'); f.hook = null; f.box = ''; r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files, f.code], [true, 'skipped', undefined], JSON.stringify(r)); f.free();
 });
+test('같은 글이 되풀이되는 긴 대화: 줄 수로 짝이 정해지면 끝까지 올라가지 않는다. 명령이 아주 많아도, 같은 줄이 다시 적혀도 된다', async () => {
+  const f = stack({ fit: 4 }, ...Array(28).fill(0).map((_, i) => (i % 2 ? '나 글' : '가 글'))); let r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(f.keys.filter((k) => k === 'up').length <= 2, f.keys.join()); assert.equal(f.rows().length, 31); f.free();
+  const row = (text) => ({ text, cut: false, on: false, current: false }), many = Array(20000).fill(null);
+  assert.deepEqual(rewindFind([row('나'), row('/a'), row('가')], true, { texts: ['나', ...many, '가'], end: 'start', at: 0 }), { i: 0 });
+  // 줄 수가 빠진 글이 없을 때와 맞지 않으면 수로 짝을 버리지 않는다
+  assert.equal(rewindFind(['T', 'O'].map(row), true, { texts: ['T', 'O', 'T', 'O'], end: 'start', at: 0 }, 2), 'gone'); assert.equal(rewindFind([row('T')], false, { texts: ['T', 'O', 'T', 'O'], end: 'start', at: 0 }, 2), 'more');
+  const g = fake(), file = g.s.rt.transcriptPath, l = fs.readFileSync(file, 'utf8').trim().split('\n').at(-1); fs.appendFileSync(file, l + '\n'); r = await g.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(g.taken); g.free();
+});

@@ -47,7 +47,7 @@ export class Branches {
     if (n.pr && !this.kids.has(n.p)) this.kids.set(n.p, n);
   }
   // 뒤에 덧붙은 줄들
-  push(list) { for (const n of list) { this.nodes.push(n); this.step(n); } }
+  push(list) { for (const n of list) { if (this.pos.has(n.u)) continue; this.nodes.push(n); this.step(n); } } // 같은 줄이 다시 적힌 것은 한 번만
   // 앞을 더 읽었다: 처음부터 다시 센다
   unshift(list) { const all = list.concat(this.nodes); this.clear(); this.nodes = []; this.push(all); }
   // 앞을 버렸다(from부터 남긴다). 이미 정한 것과 되돌아갈 자리는 그대로 두어 다시 읽지 않는다
