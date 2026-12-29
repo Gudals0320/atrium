@@ -23,7 +23,7 @@ export const draftOf = (id) => (drafts[id] ? drafts[id].text : '');
 export function saveDraft(id, text) {
   const had = !!drafts[id];
   if (draftOf(id) === text) return;
-  drafts = putDraft(drafts, id, text); dirty.add(id);
+  drafts = putDraft(drafts, id, text, Date.now(), Infinity); dirty.add(id); // 창에서는 온전히 쥐고, 저장할 때만 길이를 자른다
   if (!timer) timer = setTimeout(flushDrafts, 300);
   if (had !== !!drafts[id]) tell(); // 연필 표시는 있고 없음만 본다
 }
@@ -38,4 +38,8 @@ const sub = (f) => { subs.add(f); return () => subs.delete(f); };
 export const useTalkVer = () => useSyncExternalStore(sub, () => ver);
 export const useTalkTerm = (id) => useSyncExternalStore(sub, () => terms.get(id) || null);
 export const usePicking = () => useSyncExternalStore(sub, () => talk.picking);
+// 지금 화면에 있는 입력칸: 올리기·보내기가 끝났을 때 그 칸이 사라졌거나 새로 떴을 수 있다. { add(글), sent(보낸 글) }
+const inputs = new Map();
+export const inputOf = (id) => inputs.get(id) || null;
+export function holdInput(id, v) { inputs.set(id, v); return () => { if (inputs.get(id) === v) inputs.delete(id); }; }
 export const hasDraft = (id) => !!drafts[id];

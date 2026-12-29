@@ -22,7 +22,7 @@
 .mt-tk-tile .q { gap: 7px; font-size: 13px; line-height: 20px; color: var(--text-2); } .mt-tk-tile .q i { flex: none; font-style: normal; font-size: 12px; color: var(--dim); } .mt-tk-tile .q span, .mt-tk-tile .n > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mt-tk-tile .n { font-size: 13px; line-height: 20px; min-height: 20px; color: var(--dim); } .mt-tk-tile.work .n { color: var(--text-2); } .mt-tk-tile.turn .n { color: var(--attn-text); }
 /* 상태 글: 자리가 모자라면 프로젝트 이름보다 먼저 낱말이 둘째 줄로 밀려 가려지고 시간만 남는다(색과 점이 상태를 말한다) */
-.mt-tk-tile .w { flex: 0 100 auto; min-width: 4em; display: flex; flex-flow: row-reverse wrap; justify-content: flex-start; column-gap: 4px; height: 20px; line-height: 20px; overflow: hidden; font-size: 12.5px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; } .mt-tk-tile .w b { font-weight: 700; } .mt-tk-tile.idle .w, .mt-tk-tile.idle .w b, .mt-tk-tile .w.soon { font-weight: 500; }
+.mt-tk-tile .w { flex: 0 100000 auto; min-width: 4em; display: flex; flex-flow: row-reverse wrap; justify-content: flex-start; column-gap: 4px; height: 20px; line-height: 20px; overflow: hidden; font-size: 12.5px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; } .mt-tk-tile .w b { font-weight: 700; } .mt-tk-tile.idle .w, .mt-tk-tile.idle .w b, .mt-tk-tile .w.soon { font-weight: 500; }
 .mt-tk-tile.work .w { color: var(--st-working); } .mt-tk-tile.sleep .w, .mt-tk-tile.off .w { color: var(--st-sleeping); } .mt-tk-tile.turn .w { color: var(--attn); } .mt-tk-tile.new .w { color: var(--st-review); } .mt-tk-tile .w.soon { color: var(--dim); }
 .mt-tk-tile .dr { flex: none; color: var(--accent-2); line-height: 0; } .mt-tk-tile .dr .mt-i { width: 14px; height: 14px; }
 .mt-tk-tile .vis { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; overflow: hidden; background: var(--panel-line); pointer-events: none; } .mt-tk-tile .vis i { position: absolute; top: 0; bottom: 0; left: var(--l); right: var(--r); background: var(--text-2); } .mt-tk-tile.on .vis i { background: var(--accent); }
@@ -53,5 +53,5 @@
 
 .mt-tk-empty { margin: auto; max-width: 34em; padding: 24px; text-align: center; } .mt-tk-empty b { font-size: 17px; } .mt-tk-empty p { margin: 8px 0 18px; color: var(--text-2); font-size: 14px; line-height: 1.6; word-break: keep-all; }
 
-.mt-tk-tile .n > .w { flex: none; min-width: 0; } .mt-tk-tile .w.soon { display: block; flex: none; }
+.mt-tk-tile .n > .w { flex: none; min-width: 0; } .mt-tk-tile .w.soon { display: block; text-overflow: ellipsis; white-space: nowrap; }
 .mt-tk-tile.turn .mt-bg-badge { color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); background: none; }

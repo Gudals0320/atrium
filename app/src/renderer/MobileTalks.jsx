@@ -117,7 +117,7 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
     <div className={`mt-tp${out ? ' out' : ''}`} data-role="talks-conv" data-session={s.sessionId} data-at={at} data-n={n} inert={out}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('talks.all')} onClick={onBack}><Ic d="back" /><span>{t('talks.all')}</span></button>
-        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{s.name}</span></div>
+        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{s.name}</span></div>
         {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
       </header>
       <nav className={`mt-tp-strip ${size(n)}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
@@ -203,7 +203,7 @@ const ASK = {
   answer: (id, answer) => call('decision.answer', { id, answer }, { kind: 'todo' }).then((r) => { cardActed(id, 'decision.answer'); return r; }),
   check: (id, ok) => call('decision.check', { id, ok }, { kind: 'todo' }).then((r) => { cardActed(id, 'decision.check'); return r; }),
   ignore: (id) => call('decision.ignore', { id }, { kind: 'todo' }).then((r) => { cardActed(id, 'decision.ignore'); return r; }),
-  send: (id, text) => call('session.send', { target: [id], text, from: 'pane' }, { kind: 'send' }),
+  send: (id, text) => call('session.send', { target: [id], text }, { kind: 'send' }),
 };
 // cur: 지금 보는 쪽(판에 연 세션으로 알리고, 터미널을 붙인다)
 function TalkPage({ s, st, card, more, cur, touch, scale, bump }) {

@@ -8,7 +8,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from './api.js';
 import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, answerDecision, checkDecision, ignoreDecision } from './store.js';
 import { BgBadge } from './SessionMarks.jsx';
-import { talk, useTalkVer, useTalkTerm, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
+import { talk, useTalkVer, useTalkTerm, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
 import { talksOf, talkCard, talkState, askPending, longestTurn, talkLayout, slideTo, snapTo, flingTo, glideMs, easeOut, coverOf, moveTo, clamp } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
@@ -142,9 +142,9 @@ function Talks() {
     if (sl.moving || (i >= sl.at && i < sl.at + per)) return;
     const id = ids[i < sl.at ? sl.at : Math.min(n - 1, sl.at + per - 1)]; focusOn(id); settleOn(id);
   }, [idKey, sl.at, sl.moving, per]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 새로 더한 대화는 끝에 서고 그리로 간다
+  // 새로 더한 대화는 끝에 서고 그리로 간다. 글을 쓰는 중이면(휴대폰에서 ★를 켰을 때 따위) 초점을 뺏지 않는다
   const had = useRef(null);
-  useEffect(() => { const old = had.current; had.current = ids; if (!old) return; const add = ids.filter((x) => !old.includes(x)); if (add.length) goTo(add[add.length - 1], { stay: true }); }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const old = had.current; had.current = ids; if (!old) return; const add = ids.filter((x) => !old.includes(x)), typing = !talk.picking && /^(TEXTAREA|INPUT)$/.test((document.activeElement || {}).tagName || ''); if (add.length && !typing) goTo(add[add.length - 1], { stay: true }); }, [idKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const st = getState(); st.talkGo = (id) => goTo(id, { type: true }) && (touch(id), true); st.talkType = () => live.current.focus && goTo(live.current.focus, { type: true }); return () => { st.talkGo = null; st.talkType = null; }; }, [goTo, touch]);
 
   // 키: ←→는 빈 입력칸과 칸 밖에서, Alt+←→는 글이 있어도. 칸 밖에서 친 글자는 초점 칸의 입력칸으로
@@ -228,9 +228,9 @@ function useSlider(live, { n, per, W, idKey, focusAt }) {
     const show = (i) => { clearTimeout(m.idle); const from = m.gliding ? m.tgt : m.rested; const to = slideTo(i, from, L.per, L.n); if (to === from && !m.gliding && Math.abs(pos() - to) < 0.002) return; glide(to); };
     const snap = () => { if (m.drag || m.gliding) return; glide(snapTo(pos(), m.rested, L.per, L.n)); };
     const onScroll = () => { seen(); clearTimeout(m.idle); if (!m.drag && !m.gliding) m.idle = setTimeout(snap, IDLE_MS); };
-    // 칸 머리를 잡고 끌면 줄이 손을 따라온다. 대화 글은 긁어서 고를 수 있게 둔다. 트랙패드와 Shift+휠은 어디서나 된다(스크롤 칸이 받는다)
-    const onPointerDown = (e) => { if (e.button || !e.target.closest('.mt-tk-ph') || e.target.closest('button, .mt-menu')) return; stopGlide(); clearTimeout(m.idle); m.drag = { x: e.clientX, s: view.current.scrollLeft, t: performance.now(), lx: e.clientX, v: 0 }; try { view.current.setPointerCapture(e.pointerId); } catch {} e.preventDefault(); };
-    const onPointerMove = (e) => { const g = m.drag; if (!g) return; const x = performance.now(); g.v = 0.6 * g.v + 0.4 * (e.clientX - g.lx) / Math.max(1, x - g.t); g.lx = e.clientX; g.t = x; view.current.scrollLeft = g.s - (e.clientX - g.x); view.current.classList.add('drag'); };
+    // 칸 머리를 잡고 끌면 줄이 손을 따라온다(4px 넘게 움직인 뒤에 잡는다. 곧바로 잡으면 머리를 누른 click이 머리에 오지 않는다). 대화 글은 긁어서 고를 수 있게 둔다. 트랙패드와 Shift+휠은 어디서나 된다(스크롤 칸이 받는다)
+    const onPointerDown = (e) => { if (e.button || !e.target.closest('.mt-tk-ph') || e.target.closest('button, .mt-menu')) return; stopGlide(); clearTimeout(m.idle); m.drag = { x: e.clientX, s: view.current.scrollLeft, t: performance.now(), lx: e.clientX, v: 0, on: false }; e.preventDefault(); };
+    const onPointerMove = (e) => { const g = m.drag; if (!g) return; if (!(e.buttons & 1)) { drop(); return; } if (!g.on) { if (Math.abs(e.clientX - g.x) < 4) return; g.on = true; g.x = e.clientX; try { view.current.setPointerCapture(e.pointerId); } catch {} } const x = performance.now(); g.v = 0.6 * g.v + 0.4 * (e.clientX - g.lx) / Math.max(1, x - g.t); g.lx = e.clientX; g.t = x; view.current.scrollLeft = g.s - (e.clientX - g.x); view.current.classList.add('drag'); };
     const drop = () => { const g = m.drag; if (!g) return; m.drag = null; view.current.classList.remove('drag'); glide(flingTo(pos(), performance.now() - g.t > 80 ? 0 : g.v, L.per, L.n)); };
     return { pos, show, lock, stopGlide, on: { onScroll, onPointerDown, onPointerMove, onPointerUp: drop, onPointerCancel: drop, onLostPointerCapture: drop } };
   }, [live, m]);
@@ -333,7 +333,7 @@ const Pane = memo(function Pane({ i, s, st, card, more, width, wk, live, away, o
 
 // 이 칸이 터미널을 보이는가(읽기 화면은 뒤 일을 스스로 적으므로 "백그라운드 n"은 터미널일 때만)
 const termShown = (s, term) => s.state !== 'sleeping' && s.billing !== 'sdk' && (!reads(s) || !!term);
-const ASK = { answer: answerDecision, check: checkDecision, ignore: ignoreDecision, send: (id, text) => api.call('session.send', { target: [id], text, source: 'bar', from: 'pane' }) };
+const ASK = { answer: answerDecision, check: checkDecision, ignore: ignoreDecision, send: (id, text) => api.call('session.send', { target: [id], text, source: 'bar' }) }; // "계속하기"는 카드의 답이 아니다(from: 'pane'을 달지 않는다)
 function Talk({ s, st, card, more, acts }) {
   const t = useT();
   const id = s.sessionId, term = useTalkTerm(id), asking = isAsking(s);
@@ -387,9 +387,12 @@ function TalkInput({ s, st, onSent, onType }) {
       const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && s.state === 'working' ? { steer: true } : {}), source: 'bar', from: 'pane' });
       const fell = steerFellBack(r && r.deliveries); if (fell.length) toast(t('cmdSteer.fell', { names: '@' + s.name, why: t(`cmdSteer.why_${fell[0].why}`) }));
       ok = true; onSent();
-    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
+    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(text); else if (draftOf(id) === text) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
   }
-  const put = (add) => { const el = taRef.current, a = el ? [el.selectionStart, el.selectionEnd] : null; setText((c) => { const r = insertAt(c, a ? a[0] : c.length, a ? a[1] : c.length, add); requestAnimationFrame(() => { if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(r.caret, r.caret); } }); return r.text; }); noteEdit(gate.current); };
+  const place = (add) => { const el = taRef.current, a = el ? [el.selectionStart, el.selectionEnd] : null; setText((c) => { const r = insertAt(c, a ? a[0] : c.length, a ? a[1] : c.length, add); requestAnimationFrame(() => { if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(r.caret, r.caret); } }); return r.text; }); noteEdit(gate.current); };
+  const me = useRef(null);
+  useEffect(() => { me.current = { add: (x) => place(x), sent: (x) => setText((c) => (c === x ? '' : c)) }; return holdInput(id, me.current); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const put = (add) => { const now = inputOf(id); if (now) { now.add(add); return; } const c = draftOf(id); saveDraft(id, insertAt(c, c.length, c.length, add).text); }; // 그 사이 칸이 사라졌으면 쓰던 글에 붙인다
   const upload = (files) => { toast(t('upload.uploading', { n: files.length })); uploadFiles(files).then((p) => { put(pathsText(p)); toast(t('upload.done', { n: p.length })); }, (e) => toast(t('upload.failed', { error: e.message }), 'error')); };
   const desktop = !isWeb && typeof window !== 'undefined' && window.mt && typeof window.mt.clipPaste === 'function';
   const pasteDesktop = () => window.mt.clipPaste().then((r) => { // 파일과 캡처한 그림은 경로로 넣는다(터미널에 붙이는 것과 같다)

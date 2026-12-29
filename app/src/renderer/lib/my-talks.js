@@ -83,9 +83,9 @@ export function readDrafts(raw, now = Date.now()) {
   if (v && typeof v === 'object' && !Array.isArray(v)) for (const [id, d] of Object.entries(v)) if (d && typeof d.text === 'string' && d.text && now - (Number(d.at) || 0) < DRAFT_KEEP_MS) out[id] = { text: d.text, at: d.at };
   return out;
 }
-export function putDraft(drafts, id, text, now = Date.now()) {
+export function putDraft(drafts, id, text, now = Date.now(), max = DRAFT_MAX) {
   const out = { ...drafts };
-  if (String(text || '').trim()) out[id] = { text: String(text).slice(0, DRAFT_MAX), at: now }; else delete out[id];
+  if (String(text || '').trim()) out[id] = { text: String(text).slice(0, max), at: now }; else delete out[id];
   const ids = Object.keys(out);
   if (ids.length > DRAFTS_MAX) for (const x of ids.sort((a, b) => out[a].at - out[b].at).slice(0, ids.length - DRAFTS_MAX)) delete out[x];
   return out;

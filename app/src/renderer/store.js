@@ -319,6 +319,7 @@ export function setTalksOpen(v) {
   if (v) { state.attached = []; state.readers = []; state.pendingInput = null; }
   applyCover(!!v); changed();
 }
+if (state.talksOpen) applyCover(true); // 페이지만 다시 읽었다
 // 검색으로 간 칸반 카드를 2초 동안 빛낸다
 export function setFlashCard(id) { state.flashCard = id; changed(); setTimeout(() => { if (state.flashCard === id) { state.flashCard = null; changed(); } }, 2000); }
 // 시간순(seq). 창의 줄 상한과 커서 맞추기는 lib/thread.js mergeThread(감사 F 13)

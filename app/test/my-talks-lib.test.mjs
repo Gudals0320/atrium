@@ -52,7 +52,7 @@ test('밀기: 가장 조금, 민 쪽으로 붙고, 살려 두는 칸은 양옆 �
 test('쓰던 글: 7일, 빈 글은 지움, 상한', () => {
   const now = 1e12; let d = putDraft({}, 'a', '쓰던 글', now); d = putDraft(d, 'b', '  ', now);
   assert.deepEqual(readDrafts(JSON.stringify(d), now + 1000), { a: { text: '쓰던 글', at: now } }); assert.deepEqual(readDrafts(JSON.stringify(d), now + DRAFT_KEEP_MS + 1), {}); assert.deepEqual(readDrafts('깨진', now), {}); assert.deepEqual(readDrafts('[1]', now), {});
-  assert.deepEqual(putDraft(d, 'a', ''), {});
+  assert.deepEqual(putDraft(d, 'a', ''), {}); assert.equal(putDraft({}, 'a', 'x'.repeat(30_000)).a.text.length, 20_000); assert.equal(putDraft({}, 'a', 'x'.repeat(30_000), 1, Infinity).a.text.length, 30_000, '창에서는 자르지 않는다');
   let m = {}; for (let i = 0; i < DRAFTS_MAX + 5; i++) m = putDraft(m, 's' + i, 'x', i); assert.equal(Object.keys(m).length, DRAFTS_MAX); assert.ok(!m.s0);
 });
 
