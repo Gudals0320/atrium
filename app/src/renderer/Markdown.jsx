@@ -1,7 +1,7 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
 // 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
 import { createContext, useContext, useMemo } from 'react';
-import { parseMarkdown, boldHead } from './lib/markdown.js';
+import { parseMarkdown, boldHead, plainText } from './lib/markdown.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
 import { markdownHref } from './lib/links.js'; // 감사 F 19
@@ -21,12 +21,14 @@ export const TextPiece = createContext(null);
 // http 주소가 아닌 링크를 그리는 것({ href, children }). 에이전트는 만든 파일을 [이름](경로)로 적는다. 없으면 보통 링크(누르면 열 수 없다고 알린다)
 export const HrefPiece = createContext(null);
 
-function Inline({ c }) {
+// 문단·목록 항목 맨 앞의 이름표("**남은 것:** 글", "**남은 것**: 글")인가. 문장 속의 굵은 글과 모양을 가른다(읽기 화면)
+const isLabel = (c) => c.length > 1 && !!c[0] && c[0].t === 'b' && (/[:：]\s*$/.test(plainText(c[0].c)) || (typeof c[1] === 'string' && /^\s*[:：]/.test(c[1])));
+function Inline({ c, lead = false }) {
   const P = useContext(TextPiece), H = useContext(HrefPiece);
   return c.map((n, i) => {
     if (typeof n === 'string') return <span key={i}>{P ? <P text={n} /> : n}</span>;
     if (n.t === 'code') return <code key={i}>{P ? <P text={n.text} /> : n.text}</code>;
-    if (n.t === 'b') return <strong key={i}><Inline c={n.c} /></strong>;
+    if (n.t === 'b') return <strong key={i} className={lead && i === 0 && isLabel(c) ? 'rv-lb' : undefined}><Inline c={n.c} /></strong>;
     if (n.t === 'i') return <em key={i}><Inline c={n.c} /></em>;
     if (n.t === 's') return <del key={i}><Inline c={n.c} /></del>;
     if (n.t === 'a' && H && !/^https?:/i.test(n.href)) return <H key={i} href={n.href}><TextPiece.Provider value={null}><Inline c={n.c} /></TextPiece.Provider></H>;
@@ -40,9 +42,9 @@ function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
   return blocks.map((b, i) => {
     const k = `${path}${i}`;
     if (b.t === 'h') { const H = `h${Math.min(6, b.level)}`; return <H key={k}><Inline c={b.c} /></H>; }
-    const bh = boldHeads && b.t === 'p' ? boldHead(b, i < blocks.length - 1) : null; // 모양만 바꾼다: 같은 문단 안에 두어 복사한 글은 그대로다
+    const bh = boldHeads && b.t === 'p' ? boldHead(b, i < blocks.length - 1, blocks[i + 1]) : null; // 모양만 바꾼다: 같은 문단 안에 두어 복사한 글은 그대로다
     if (bh) return <p key={k} className="rv-bhp"><span className="rv-bh" role="heading" aria-level={3}><Inline c={bh.head} /></span><Inline c={bh.rest} /></p>;
-    if (b.t === 'p') return <p key={k}><Inline c={b.c} /></p>;
+    if (b.t === 'p') return <p key={k}><Inline c={b.c} lead /></p>;
     if (b.t === 'code') return <pre key={k} className="mt-md-code" data-lang={b.lang || undefined}><code>{P ? <P text={b.text} /> : b.text}</code></pre>;
     if (b.t === 'hr') return <hr key={k} />;
     if (b.t === 'quote') return <blockquote key={k}><Blocks blocks={b.c} onToggle={onToggle} ctr={ctr} path={`${k}.`} /></blockquote>;
@@ -55,7 +57,7 @@ function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
             return (
               <li key={j} className={it.checked != null ? 'task' : undefined}>
                 {it.checked != null && <input type="checkbox" className="nodrag" data-task={n} checked={it.checked} readOnly={!onToggle} onChange={() => onToggle && onToggle(n, !it.checked)} />}
-                <Inline c={it.c} />
+                <Inline c={it.c} lead />
                 {it.sub.length > 0 && <Blocks blocks={it.sub} onToggle={onToggle} ctr={ctr} path={`${k}.${j}.`} />}
               </li>
             );

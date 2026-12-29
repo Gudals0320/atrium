@@ -68,12 +68,13 @@ export function toolLine(calls) {
 }
 
 // ---------- 항목 ----------
-export const itemKey = (it) => `${it.type}:${it.seq}:${it.i || 0}${it.type === 'sent' ? ':' + it.id : it.type === 'tools' ? ':' + it.calls[0].id : ''}`;
+// did(그 글을 보낸 전달)가 있으면 그것이 열쇠다: 보낸 때 그린 말풍선이 기록에 적힌 뒤에도 같은 것으로 이어진다
+export const itemKey = (it) => it.type === 'user' && it.did ? `user:${it.did}` : `${it.type}:${it.seq}:${it.i || 0}${it.type === 'sent' ? ':' + it.id : it.type === 'tools' ? ':' + it.calls[0].id : ''}`;
 // 다시 그릴 일이 있는가(메시지를 받을 때마다 항목 객체는 새로 만들어진다)
 export function itemSig(it) {
   if (it.type === 'tools') return it.calls.map((c) => `${c.id}${c.result ? (c.result.isError ? '!' : '.') : '?'}`).join('');
   const w = it.who || {};
-  return `${w.k || ''}|${w.name || ''}|${it.to || ''}|${String(it.text || it.summary || '').length}`;
+  return `${w.k || ''}|${w.name || ''}|${it.to || ''}|${String(it.text || it.summary || '').length}${it.st ? `|${it.st}|${it.text}` : ''}`;
 }
 // 허락을 기다리는 호출은 아직 돌지 않았다: 도구 줄에서 뺀다(아래 줄이 묻고 있다고 알린다)
 export function dropAsked(items, s) {
@@ -85,18 +86,36 @@ export function dropAsked(items, s) {
 }
 // 보이는 항목만: 셀 것이 없는 도구 묶음은 뺀다
 export const visibleItems = (items) => items.filter((it) => it.type !== 'tools' || toolLine(it.calls));
+// 보냈지만 아직 기록에 없는 글(session.read의 pend) → 대화 끝에 붙일 항목. 이미 적힌 것(did)과 지금 고치는 칸(editing)에 든 글은 뺀다
+const SENT = { queued: 'wait', sending: 'go', sent: 'go', confirmed: 'in', unconfirmed: 'maybe', failed: 'no', cancelled: 'off' };
+export function pendItems(pend, msgs, editing = null) {
+  if (!pend || !pend.length) return [];
+  const have = new Set(); for (const m of msgs || []) if (m.did) have.add(m.did);
+  return pend.filter((p) => !have.has(p.id) && SENT[p.st] && (editing == null || oneLine(p.text) !== oneLine(editing))).map((p) => ({ type: 'user', seq: `p${p.id}`, i: 0, text: p.text, who: p.who, did: p.id, st: SENT[p.st], at: p.at, ...(p.cmd ? { cmd: true } : {}) }));
+}
+// 들어간 명령은 기록에 글로 남지 않는다: 그 뒤에 온 답보다 앞에 둔다. 나머지는 끝에
+export function joinPend(items, list, msgs) {
+  if (!list.length) return items;
+  const out = items.slice();
+  for (const p of list) {
+    const next = p.cmd && p.st === 'in' ? (msgs || []).find((m) => m.at && m.at > p.at) : null;
+    const i = next ? out.findIndex((it) => typeof it.seq === 'number' && it.seq >= next.seq) : -1;
+    if (i < 0) out.push(p); else out.splice(i, 0, p);
+  }
+  return out;
+}
 // 접을 만큼 긴 글인가
 export const isLong = (text, lines = 4, chars = 260) => { const s = String(text || ''); return s.length > chars || s.split('\n').length > lines; };
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null, edit: null });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null, edit: null, pend: [] });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r && !r.ok && r.why === 'unreadable' && cur && cur.msgs.length) return cur; // 쓰는 중이라 잠깐 못 읽은 것: 받은 것을 그대로 둔다
-  if (!r || !r.ok) return { ...emptyRead(), loaded: true, why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
+  if (!r || !r.ok) return { ...emptyRead(), loaded: true, pend: (r && r.pend) || [], why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null, pend: r.pend || [] };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
@@ -162,7 +181,7 @@ export function nowRow(s, { items = [], steps = null, turn = null, running = nul
     const last = items[items.length - 1];
     const open = running || !last || last.type !== 'tools' ? running : [...last.calls].reverse().find((c) => !c.result); // running: hook이 알려 준 지금 도는 도구
     const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
-    return { k: 'work', text, ms: start ? now - start : null, steps };
+    return { k: 'work', text, ms: start && !(tn.endedAt && tn.endedAt >= start) ? now - start : null, steps }; // 새 턴의 시작을 아직 못 받았으면 앞 턴의 시간을 보이지 않는다
   }
   const bg = (s.sdkFace && s.sdkFace.bg) || s.background;
   const ms = start && tn.endedAt && tn.endedAt >= start ? tn.endedAt - start : null;

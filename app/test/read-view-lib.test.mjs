@@ -5,7 +5,7 @@ import { buildItems } from '../src/renderer/lib/sdk-face.js';
 import { ansiLines, lineFacts, statusOf, modelText, modelLine, sentKey } from '../src/renderer/lib/read-status.js';
 import { READ_KINDS } from '../src/renderer/lib/read-view.js';
 import { READ_KINDS as BOARD_KINDS } from '../../backend/src/read-kinds.mjs';
-import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS, canStop, stopView, stopPress, STOP_SLOW_MS } from '../src/renderer/lib/read-view.js';
+import { dropAsked, faceOf, canRead, isReading, readPhoneFace, savePhoneFace, toolKind, toolLine, callRow, visibleItems, itemKey, itemSig, isLong, emptyRead, mergeRead, KEEP_MAX, KEEP_TO, nowRow, callNow, askText, stepMarks, rowPlace, durText, atEnd, subStrip, subNow, SUB_ROWS, canStop, stopView, stopPress, STOP_SLOW_MS, pendItems, joinPend } from '../src/renderer/lib/read-view.js';
 import { translate } from '../src/renderer/lib/i18n.js';
 import { parseMarkdown, boldHead, plainText } from '../src/renderer/lib/markdown.js';
 import ko from '../src/renderer/locales/ko.js';
@@ -175,13 +175,16 @@ test('서브에이전트가 지금 하는 일: 도구 줄과 같은 이름, 모�
 });
 
 test('제목 대신 쓴 굵은 줄: 문단 전체나 첫 줄이 통째로 굵고 뒤에 글이 있을 때만', () => {
-  const heads = (src) => parseMarkdown(src).map((b, i, l) => boldHead(b, i < l.length - 1)).filter(Boolean).map((h) => [plainText([{ c: h.head }]), plainText([{ c: h.rest }])]);
+  const heads = (src) => parseMarkdown(src).map((b, i, l) => boldHead(b, i < l.length - 1, l[i + 1])).filter(Boolean).map((h) => [plainText([{ c: h.head }]), plainText([{ c: h.rest }])]);
   assert.deepEqual(heads('**무엇이 바뀌었나**\n\n글'), [['무엇이 바뀌었나', '']]);
   assert.deepEqual(heads('**단추 줄:**\n글 **굵게** 더'), [['단추 줄:', '글 굵게 더']]);
   assert.deepEqual(heads('**단추 줄**:\n- 하나'), [['단추 줄:', '']]);
   assert.deepEqual(heads('**1. `form.css` 고치기**\n\n글'), [['1. form.css 고치기', '']]);
   assert.deepEqual(heads('**v2에서 필요**\n\n글'), [['v2에서 필요', '']]);
   for (const no of ['**남은 것:** 표\n\n글', '앞 **굵게**\n\n글', '**가** **나**\n\n글', '**끝줄**', '글\n\n**끝줄**', '**끝줄:**', '**다 고쳤습니다.**\n\n글', '**Is it done?**\n\n글', '**다 고쳤습니다**\n\n글', '**이렇게 하세요:**\n\n글', '**' + '가'.repeat(61) + '**\n\n글', '- **항목**\n- 둘', '> **인용**\n>\n> 글', '| **칸** | b |\n|---|---|\n| 1 | 2 |\n\n글', '**두\n줄**\n\n글', '**---**\n\n글']) assert.deepEqual(heads(no), [], no);
+  // 문장: 홀로 한 문단이고 바로 뒤가 목록·표·코드일 때만
+  for (const [next, yes] of [['- 하나', 1], ['1. 하나', 1], ['|가|나|\n|---|---|\n|1|2|', 1], ['```\nx\n```', 1], ['보통 문단', 0], ['> 인용', 0], ['---', 0], ['## 제목', 0]]) assert.equal(heads('**이렇게 고치겠습니다**\n\n' + next).length, yes, next);
+  assert.deepEqual(heads('**이렇게 고치겠습니다**\n- 하나'), [['이렇게 고치겠습니다', '']]); assert.equal(heads('**이렇게 고치겠습니다**\n보통 글\n\n- 하나').length, 0); assert.equal(heads('**' + '아주 긴 문장입니다 '.repeat(5) + '고치겠습니다**\n\n- 하나').length, 0); assert.equal(heads('**이렇게 고치겠습니다**').length, 0);
   // 쓰는 중: 한 번 제목이 되면 뒤에 글이 더 와도 그대로다
   const full = '앞 글\n\n**확인한 것**\n\n글이 이어진다\n\n**남은 것:** 표\n\n**다음 일**\n- 하나'; let was = 0;
   for (let i = 1; i <= full.length; i++) { const n = heads(full.slice(0, i)).length; assert.ok(n >= was, full.slice(0, i)); was = n; } assert.equal(was, 2);
@@ -201,4 +204,21 @@ test('멈추기 단추: 누르면 멈추는 중, 오래 그대로면 말하고, 
   assert.deepEqual(stopView({ ...p, no: 'asking' }, s, 1001), { k: 'no', why: 'asking' });
   assert.deepEqual(stopView(p, { turn: { startedAt: 9 } }, 1001), { k: 'ready' });
   assert.deepEqual(stopView(stopPress({ turnAt: 5 }, 1000), { turnAt: 9 }, 1001), { k: 'ready' }, '휴대폰 줄');
+});
+
+test('보낸 글: 기록보다 먼저 대화 끝에 서고, 기록에 적히면 같은 열쇠로 이어진다. 두 번 보이지 않는다', () => {
+  const who = { k: 'human' }, msgs = [{ seq: 1, at: 10, role: 'user', text: '앞 글', who }, { seq: 5, at: 20, role: 'assistant', text: '답' }], P = (id, st, x = {}) => ({ id, st, text: '새 글', who, at: 30, ...x });
+  const see = (m, pend, ed) => { const l = pendItems(pend, m, ed); return joinPend(buildItems(m, { max: Infinity }), l, m); };
+  let l = see(msgs, [P('d1', 'sent')]); assert.deepEqual(l.map(itemKey), ['user:1:0', 'assistant:5:0', 'user:d1']); assert.equal(l[2].st, 'go');
+  const rec = [...msgs, { seq: 9, at: 31, role: 'user', text: '새 글', who, did: 'd1' }]; l = see(rec, [P('d1', 'confirmed')]); assert.deepEqual(l.map(itemKey), ['user:1:0', 'assistant:5:0', 'user:d1']); assert.equal(l[2].st, undefined, '늦게 온 pend는 적힌 글을 겹치지 않는다');
+  assert.deepEqual(see(msgs, [P('d1', 'confirmed'), P('d2', 'queued')]).map((x) => x.st).filter(Boolean), ['in', 'wait'], '같은 글 둘은 말풍선 둘');
+  assert.deepEqual(['queued', 'sending', 'sent', 'confirmed', 'unconfirmed', 'failed', 'cancelled'].map((st) => pendItems([P('d', st)], [])[0].st), ['wait', 'go', 'go', 'in', 'maybe', 'no', 'off']);
+  assert.deepEqual(see(msgs, [P('d1', 'sent')], ' 새  글').length, 2, '고치는 칸에 든 글');
+  // 상태나 글이 바뀌면 다시 그린다
+  const sig = (p) => itemSig(pendItems([p], [])[0]); assert.notEqual(sig(P('d', 'queued')), sig(P('d', 'sent'))); assert.notEqual(sig(P('d', 'queued')), sig(P('d', 'queued', { text: '헌 글' })));
+  // 들어간 명령은 그 뒤에 온 답보다 앞
+  const cmd = P('d3', 'confirmed', { text: '/review', cmd: true, at: 15 }); assert.deepEqual(see(msgs, [cmd]).map(itemKey), ['user:1:0', 'user:d3', 'assistant:5:0']);
+  // 받기: 기록이 없어도 실려 오고, 답마다 새것으로 바뀐다
+  const none = mergeRead(emptyRead(), { ok: false, why: 'no_record', pend: [P('d1', 'queued')] }); assert.equal(none.pend.length, 1); assert.equal(none.why, 'no_record');
+  const got = mergeRead(none, { ok: true, rec: 'r', messages: rec, firstSeq: 1, lastSeq: 9, pend: [] }); assert.deepEqual(got.pend, []); assert.equal(mergeRead(got, { ok: true, rec: 'r', messages: [], lastSeq: 9, pend: [P('d2', 'queued')] }).pend.length, 1);
 });

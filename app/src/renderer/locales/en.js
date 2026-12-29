@@ -3300,6 +3300,10 @@ export default {
     bad: '{n} failed',
     failed: 'failed',
     sentTo: 'Sent to @{name}',
+    pend: {
+      wait: 'waiting', waitHint: 'Goes in when the session finishes what it is doing.', go: 'sending', goHint: 'Being put into the session.', in: 'received', inHint: 'The session has received this message.',
+      maybe: 'not sure', maybeHint: 'Put into the session, but it is not certain that it was received. Check the terminal.', no: 'not sent', noHint: 'This message did not go into the session.', off: 'cancelled', offHint: 'Sending was cancelled, so it did not go into the session.',
+    },
     sentQueued: 'waiting to be delivered',
     sentSending: 'delivering',
     sentDone: 'delivered',

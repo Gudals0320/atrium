@@ -64,7 +64,7 @@ test('앞을 버린 뒤에도 정한 것이 남고 다시 읽을 것이 없다',
 function view(list, opts) {
   const f = path.join(dir(), 'conv.jsonl'); fs.writeFileSync(f, J(list));
   const s = { sessionId: 's', name: 's', kind: 'claude', cwd: path.dirname(f), rt: {} };
-  const b = { sessions: new Map([['s', s]]), resolve: () => s, modelFileOf: () => f, cfg: {}, store: { deliveriesBefore: () => [], deliveriesFrom: () => [], getDelivery: () => null, getSession: () => null } };
+  const b = { sessions: new Map([['s', s]]), resolve: () => s, modelFileOf: () => f, cfg: {}, store: { deliveriesOpen: () => [], deliveriesBefore: () => [], deliveriesFrom: () => [], getDelivery: () => null, getSession: () => null } };
   const v = new ReadView(b, { reader: new ReadReader(opts) });
   return { f, add: (l) => fs.appendFileSync(f, J(l)), read: (p = {}) => v.read({ session: 's', ...p }) };
 }

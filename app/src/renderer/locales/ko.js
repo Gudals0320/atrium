@@ -3304,6 +3304,10 @@ export default {
     bad: '실패 {n}',
     failed: '실패',
     sentTo: '@{name}에게 보냄',
+    pend: {
+      wait: '대기 중', waitHint: '세션이 지금 하는 일을 끝내면 들어갑니다.', go: '보내는 중', goHint: '세션에 넣고 있습니다.', in: '들어감', inHint: '세션이 이 메시지를 받았습니다.',
+      maybe: '확인 안 됨', maybeHint: '세션에 넣었지만 받았는지 확인하지 못했습니다. 터미널에서 확인해 주세요.', no: '보내지 못함', noHint: '이 메시지는 세션에 들어가지 않았습니다.', off: '취소됨', offHint: '보내기를 취소해 세션에 들어가지 않았습니다.',
+    },
     sentQueued: '전달 대기 중',
     sentSending: '전달하는 중',
     sentDone: '전달됨',

@@ -22,10 +22,15 @@
 .rv-sent > b { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; font-size: .86em; font-weight: 650; color: var(--info); user-select: none; -webkit-user-select: none; } .rv-sent > b i { margin-left: auto; font-style: normal; font-weight: 500; color: var(--dim); }
 .rv-sent[data-st="queued"] > b i, .rv-sent[data-st="sending"] > b i { color: var(--attn-text); } .rv-sent[data-st="failed"] > b i { color: var(--bad); }
 /* 내 마지막 글 밑의 연필: 자리는 늘 있고 마우스를 올리거나(PC) 누르면(휴대폰) 보인다. 다음 항목과의 사이를 나눠 쓴다 */
-.rv-mine { align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; margin-bottom: -10px; } .rv-mine > .rv-me { max-width: 100%; }
+/* 말풍선의 자리. 연필이 있거나 곧 붙을 글(.has)만 밑에 자리를 두고, 뒤에 보낸 글이 있으면(.old) 내준다. 보낸 글의 상태(.rv-st)는 말풍선 옆 빈 곳에 떠 있어 사라져도 대화가 움직이지 않는다 */
+.rv-mine, .rv-yours { position: relative; display: flex; flex-direction: column; } .rv-mine { align-self: flex-end; align-items: flex-end; max-width: 78%; } .rv-yours { align-self: flex-start; align-items: flex-start; max-width: 82%; } .rv-mine > .rv-me, .rv-yours > .rv-peer { max-width: 100%; box-sizing: border-box; }
+.rv-mine.has { min-height: 0; padding-bottom: 28px; margin-bottom: -10px; } .rv-mine.has > .rv-pen { position: absolute; right: 0; bottom: 0; } .rv-mine.old { margin-bottom: -28px; } .rv-mine.old > .rv-pen { z-index: 1; }
+.rv-st { position: absolute; top: 0; right: calc(100% + 8px); font-style: normal; font-size: .72em; line-height: 1.4; padding-top: 1em; white-space: nowrap; color: var(--dim); user-select: none; -webkit-user-select: none; } .rv-yours > .rv-st { right: auto; left: calc(100% + 8px); }
+[data-pend="wait"] > .rv-st, [data-pend="maybe"] > .rv-st { color: var(--attn-text); } [data-pend="no"] > .rv-st { color: var(--bad); }
+.rv-mine > .rv-me, .rv-yours > .rv-peer { transition: opacity .16s ease-out; } :is([data-pend="wait"], [data-pend="go"], [data-pend="off"], [data-pend="no"]) > :is(.rv-me, .rv-peer) { opacity: .66; }
 .rv-pen { display: grid; place-items: center; width: 30px; height: 26px; margin-top: 2px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--dim); cursor: pointer; opacity: 0; pointer-events: none; }
 .rv-mine:hover > .rv-pen, .rv-mine.on > .rv-pen, .rv-pen:focus-visible { opacity: 1; pointer-events: auto; } .rv-pen:hover { background: var(--term-select); color: var(--text); }
-.rv.phone .rv-pen { width: 44px; height: 34px; } .rv.phone .rv-mine { margin-bottom: -12px; }
+.rv.phone .rv-pen { width: 44px; height: 34px; } .rv.phone .rv-mine.has { padding-bottom: 36px; margin-bottom: -12px; } .rv.phone .rv-mine.old { margin-bottom: -36px; } .rv.phone .rv-st { right: calc(100% + 6px); } .rv.phone .rv-yours > .rv-st { right: auto; left: calc(100% + 6px); }
 .rv-edit { align-self: flex-end; width: min(100%, 46em); box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--accent-line); border-radius: 14px; background: var(--panel); color: var(--text); }
 .rv-edit textarea { display: block; width: 100%; max-height: 40vh; box-sizing: border-box; padding: 2px 0; border: 0; outline: none; resize: none; overflow-y: auto; background: none; color: inherit; font: inherit; line-height: 1.6; } .rv-edit textarea:read-only { color: var(--dim); }
 .rv-edit .no { margin-top: 6px; color: var(--attn-text); font-size: .9em; line-height: 1.5; }
@@ -41,10 +46,12 @@
 .rv-ans p { margin: 0 0 8px; white-space: pre-wrap; }
 .rv-ans ul, .rv-ans ol { margin: 4px 0 8px; padding-left: 1.4em; } .rv-ans li { margin: 3px 0; }
 .rv-ans li.task { list-style: none; margin-left: -1.2em; } .rv-ans li.task input { margin: 0 .4em 0 0; vertical-align: middle; }
-/* 제목: H2는 본문보다 뚜렷이 크고 위가 넓다. H3와 제목처럼 쓴 굵은 줄(.rv-bh)은 같은 모양, H4 아래는 굵은 글. .mt-md까지 적어 styles.css의 보통 마크다운 모양을 이긴다 */
-.rv-ans .mt-md :is(h1, h2, h3, h4, h5, h6), .rv-ans .mt-md .rv-bh { margin: 1em 0 .3em; line-height: 1.35; font-size: 1em; font-weight: 700; word-break: keep-all; color: var(--text); }
-.rv-ans .mt-md h1 { margin: 1.1em 0 .45em; font-size: 1.45em; } .rv-ans .mt-md h2 { margin: 1.15em 0 .45em; font-size: 1.32em; } .rv-ans .mt-md h3, .rv-ans .mt-md .rv-bh { margin: 1.15em 0 .35em; font-size: 1.14em; }
-.rv-ans .mt-md .rv-bhp { margin-top: 1.3em; } .rv-ans .mt-md .rv-bh { display: block; margin-top: 0; } .rv-bh strong { font-weight: inherit; }
+/* 제목: 짜임은 제목이 보이고 굵은 글은 조용하다. H3와 제목처럼 쓴 굵은 줄(.rv-bh)은 같은 모양. .mt-md까지 적어 styles.css의 보통 마크다운 모양을 이긴다 */
+.rv-ans .mt-md :is(h1, h2, h3, h4, h5, h6), .rv-ans .mt-md .rv-bh { margin: 1em 0 .3em; line-height: 1.3; font-size: 1em; font-weight: 700; word-break: keep-all; color: var(--text); }
+.rv-ans .mt-md h1 { margin: 1em 0 .4em; font-size: 1.88em; } .rv-ans .mt-md h2 { margin: 1em 0 .4em; font-size: 1.72em; } .rv-ans .mt-md h3, .rv-ans .mt-md .rv-bh { margin: 1em 0 .32em; font-size: 1.48em; } .rv-ans .mt-md h4 { font-size: 1.14em; }
+.rv-ans .mt-md .rv-bhp { margin-top: 1.48em; } .rv-ans .mt-md .rv-bh { display: block; margin-top: 0; } :is(h1, h2, h3, h4, h5, h6, .rv-bh) strong { font-weight: inherit; }
+/* 문장 속의 굵은 글은 한 단계만 짙다(글꼴은 굵기가 이어진 Pretendard·Geist. 550 아래는 배율 1 화면에서 글자마다 굵기가 고르지 않다). 맨 앞의 이름표(.rv-lb)는 조금 더 */
+.rv-ans strong { font-weight: 600; color: inherit; } .rv-ans strong.rv-lb, .rv-ans th strong { font-weight: 680; }
 .rv-ans .mt-md :is(h1, h2) + :is(h3, h4, .rv-bhp) { margin-top: .5em; } .rv-ans .mt-md > :first-child { margin-top: 0; }
 .rv-ans code { font-family: var(--font-mono); font-size: .88em; background: rgba(255, 250, 235, .07); padding: 1px 5px; border-radius: 4px; }
 .rv-ans pre.mt-md-code { margin: 0 0 8px; padding: 9px 12px; overflow: auto; white-space: pre; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); line-height: 1.5; } .rv-ans pre code { background: none; padding: 0; }

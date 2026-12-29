@@ -3,7 +3,7 @@
 //   휴대폰은 기기마다 하나이고 다시 불러와도 남음, 고정·알림 단추는 이름 패널, 노란 줄이 질문 카드를 엶, 움직임 끔 설정
 // live만 진짜 haiku 한 턴을 쓴다. 나머지에는 모델 턴이 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. 대화 기록은 지어낸 것이고, 읽기는 이 프로세스가 실제 ReadView(backend/src/read-view.mjs)로 답한다.
 // 따로 띄운 개발용 판(atrium-dev-readview, 48141, backend/.dev/rv-*)과 휴대폰 흉내 프록시 48241만 쓴다. 그림·결과는 experiments/read-view-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|room|subs|heads|phone|mem|live|stop>  (room: PC 카드의 대화 끝 아래 빈 자리, subs: 아래에 붙은 서브에이전트 줄, heads: 답의 제목. 휴대폰 쪽은 phone 안에)
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/read-view.mjs <setup|pc|room|subs|heads|phone|mem|live|echo|pend|stop>  (room: PC 카드의 대화 끝 아래 빈 자리, subs: 아래에 붙은 서브에이전트 줄, heads: 답의 제목. 휴대폰 쪽은 phone 안에)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -106,7 +106,9 @@ function reader(ids) {
   };
   const step = (x) => ({ type: 'assistant', isSidechain: true, timestamp: new Date().toISOString(), message: { role: 'assistant', stop_reason: 'tool_use', content: [typeof x === 'string' ? { type: 'text', text: x } : { type: 'tool_use', id: 'z' + (++toolNo), name: x[0], input: x[1] }] } });
   const subStep = (n, id, x) => fs.appendFileSync(path.join(dir, n, 'subagents', 'agent-' + id + '.jsonl'), JSON.stringify(step(x)) + '\n');
-  return { read: (p) => rv.read(p), subs, subStep, put: (n, list) => fs.writeFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')), add: (n, list) => fs.appendFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')) };
+  // 지어낸 전달: [글, 상태, { origin, from, reason }]. 보낸 때는 지금
+  const sends = (n, l) => l.forEach(([text, status, x = {}], i) => { const deliveryId = 'p-' + n + '-' + i, t = Date.now() - 2000 + i * 10; b.store.insertDelivery({ deliveryId, sessionId: at(n).sessionId, text, status: 'queued', createdAt: t, origin: x.origin || 'human', fromSession: x.from || null }); if (status !== 'queued') b.store.updateDelivery(deliveryId, { status, reason: x.reason || null, ...(status === 'cancelled' || status === 'failed' ? {} : { sentAt: t + 5 }), ...(status === 'confirmed' ? { confirmedAt: t + 6 } : {}) }); });
+  return { read: (p) => rv.read(p), subs, subStep, sends, put: (n, list) => fs.writeFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')), add: (n, list) => fs.appendFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')) };
 }
 // 페이지 안: 셸 세션을 Claude 세션처럼 꾸미고, 읽기·바꾸기 요청을 가로챈다
 const FAKE = ({ patch, phone }) => {
@@ -122,7 +124,7 @@ const FAKE = ({ patch, phone }) => {
     (window.__last = window.__last || {})[m] = p;
     if (m === 'session.read' && window.__patch[id]) return window.__read(p).then((r) => (window.__pen ? window.__pen(r, id) : r));
     if (m === 'session.editResend' && window.__patch[id]) { await new Promise((z) => setTimeout(z, 900)); return window.__editAnswer; }
-    if (['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
+    if (!window.__real && ['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
     if (m === 'session.stopTurn' && window.__patch[id]) return window.__stopAnswer || { sent: true };
     if (phone && window.__scheds && /^schedule\./.test(m)) { // 지어낸 예약
       const S = window.__scheds, v = S.find((x) => x.id === p.id);
@@ -321,21 +323,28 @@ async function phoneSubs({ pg, ids, go, rd }) {
 const PARA = '로그인 화면의 단추 줄은 글자 크기를 그대로 두고 여백만 줄였습니다. **폭 320**에서도 한 줄로 나오고, 넓은 화면에서는 예전과 같습니다.';
 const HEADS = {
   'rv-empty': ['## 무엇이 바뀌었나', PARA, '### 단추 줄', PARA, '- 여백 12 → 6\n- 글자 크기 그대로', '### 좁은 화면에서 긴 한국어 제목이 두 줄로 넘어갈 때도 잘 읽히는지 보는 제목', PARA, '## 남은 일', '표의 여백은 아직 그대로입니다.', '#### 작은 제목', PARA].join('\n\n'),
-  'rv-error': ['고쳤습니다.', '**무엇이 바뀌었나**', PARA, '**단추 줄:**\n' + PARA, '- **여백** 12 → 6\n- **글자 크기**', '**남은 것:** 표의 여백은 그대로입니다.', '**이 문장은 제목이 아니라 강조한 문장입니다.**', PARA, '**확인한 것**', '| 폭 | 결과 |\n|---|---|\n| 320 | 한 줄 |', '**끝줄은 제목이 아님**'].join('\n\n'),
+  'rv-error': ['고쳤습니다.', '**무엇이 바뀌었나**', PARA, '**단추 줄:**\n' + PARA, '- **여백** 12 → 6\n- **글자 크기**', '**남은 것:** 표의 여백은 그대로입니다.', '**이 문장은 제목이 아니라 강조한 문장입니다.**', PARA, '**확인한 것**', '| 폭 | 결과 |\n|---|---|\n| 320 | 한 줄 |', '**이렇게 고치겠습니다**', '- 하나\n- 둘', '**끝줄은 제목이 아님**'].join('\n\n'),
+  'rv-done': ['## 확인한 결과', '단추 줄이 **좁은 폭에서만** 두 줄로 꺾였습니다. 원인은 글자 크기가 아니라 **여백**이었고, `form.css` 한 곳만 고치면 됩니다. 아래는 **무엇을 어떻게** 고칠지 정리한 것입니다.', '### 원인', '- **여백:** 단추마다 좌우 12px이라 **폭 320**에서 모자랍니다.\n- **줄 바꿈:** `flex-wrap: wrap`이라 **넘치는 순간** 다음 줄로 갑니다.\n- 글자 크기는 **그대로 두어도** 됩니다. 가장 긴 이름도 한 줄에 들어갑니다.', '**이렇게 고치겠습니다**', '1. 여백을 **12에서 6으로** 줄입니다.\n2. **가장 긴 이름**으로 폭 320, 390에서 봅니다.\n3. 시험을 **두 언어로** 돌립니다.', '### 폭마다 본 결과', '| 폭 | 전 | 후 |\n|---|---|---|\n| **320** | 두 줄 | **한 줄** |\n| 390 | 한 줄 | 한 줄 |', '## 남은 일', '**표의 여백:** 아직 그대로입니다. 단추와 **같은 값**으로 맞출지 정해 주세요. **급하지는 않습니다.** 지금도 표는 잘리지 않습니다.', '**영어 화면**: 이름이 길어 **따로 한 번** 더 봐야 합니다.'].join('\n\n'),
 };
+// 굵기 둘을 나란히: 긴 답 하나를 RV_BOLD(글/이름표)로
+const BOLD = { a: [540, 620], b: [600, 680] };
 async function heads() {
   const ids = idsOf(), rd = reader(ids), tag = process.env.RV_SHOT || 'after', name = (f) => path.join(OUT, 'heads-' + tag + '-' + f + '.png'); for (const [n, x] of Object.entries(HEADS)) rd.put(n, [L.user(1, '무엇을 고쳤는지 알려 주세요.'), L.text(9, x)]);
-  const patch = patchBy(ids, { 'rv-error': { ...face.idle, error: null, line: null }, 'rv-empty': face.idle }), size = (sel) => { const q = document.querySelector(sel), px = (e) => parseFloat(getComputedStyle(e).fontSize), body = px(q.querySelector('.rv-ans p:not(:has(> .rv-bh))')); const of = (s) => [...q.querySelectorAll('.rv-ans ' + s)].map((e) => [e.textContent, +(px(e) / body).toFixed(2)]); return { h2: of('h2'), h3: of('h3'), h4: of('h4'), bh: of('.rv-bh'), b: of('strong:not(.rv-bh strong)'), wide: q.querySelector('[data-role=read-log]').scrollWidth - q.querySelector('[data-role=read-log]').clientWidth, top: q.querySelector('.rv-ans').firstElementChild.firstElementChild.getBoundingClientRect().top - q.querySelector('.rv-ans').getBoundingClientRect().top }; };
-  const judge = (where, n, x) => { if (tag !== 'after') return log(where + ' ' + JSON.stringify(x)); if (n === 'rv-empty') check(where + ': 제목은 단계마다 크기가 다르고 맨 앞 제목 위에는 빈 자리가 없다', x.h2.every((h) => h[1] >= 1.25) && x.h3.every((h) => h[1] > 1.05 && h[1] < x.h2[0][1]) && x.h4.every((h) => h[1] >= 1) && x.top <= 1 && x.wide <= 0, x); else check(where + ': 제목처럼 쓴 굵은 줄만 제목 모양이다', x.bh.map((h) => h[0]).join('/') === '무엇이 바뀌었나/단추 줄:/확인한 것' && x.bh.every((h) => h[1] > 1.05) && x.b.every((h) => h[1] === 1) && x.wide <= 0, x); };
+  const patch = patchBy(ids, { 'rv-error': { ...face.idle, error: null, line: null }, 'rv-empty': face.idle }), size = (sel) => { const q = document.querySelector(sel), px = (e) => parseFloat(getComputedStyle(e).fontSize), body = px(q.querySelector('.rv-ans p:not(:has(> .rv-bh))')); const of = (s) => [...q.querySelectorAll('.rv-ans ' + s)].map((e) => [e.textContent, +(px(e) / body).toFixed(2)]); return { h2: of('h2'), h3: of('h3'), h4: of('h4'), bh: of('.rv-bh'), b: of('strong:not(.rv-bh strong)'), w: [...q.querySelectorAll('.rv-ans strong:not(.rv-bh strong)')].map((e) => Number(getComputedStyle(e).fontWeight)), wide: q.querySelector('[data-role=read-log]').scrollWidth - q.querySelector('[data-role=read-log]').clientWidth, top: q.querySelector('.rv-ans').firstElementChild.firstElementChild.getBoundingClientRect().top - q.querySelector('.rv-ans').getBoundingClientRect().top }; };
+  const judge = (where, n, x) => { if (tag !== 'after') return log(where + ' ' + JSON.stringify(x)); if (n === 'rv-empty') check(where + ': 제목은 단계마다 크기가 다르고 맨 앞 제목 위에는 빈 자리가 없다', x.h2.every((h) => h[1] >= 1.7) && x.h3.every((h) => h[1] > 1.4 && h[1] < x.h2[0][1]) && x.h4.every((h) => h[1] >= 1) && x.top <= 1 && x.wide <= 0, x); else check(where + ': 제목처럼 쓴 굵은 줄만 제목 모양이다', x.bh.map((h) => h[0]).join('/') === '무엇이 바뀌었나/단추 줄:/확인한 것/이렇게 고치겠습니다' && x.w.every((w) => w < 700) && x.bh.every((h) => h[1] > 1.4) && x.b.every((h) => h[1] === 1) && x.wide <= 0, x); };
   call('settings.set', { key: 'cardFace', value: 'read' }); const { app, page, errs } = await openWin([1500, 1300]);
   try {
     await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch }); await sleep(800);
     for (const [n, f] of [['rv-empty', 'h'], ['rv-error', 'bold']]) { await page.evaluate((name) => { const st = window.__mt.getState(), s = [...st.sessions.values()].find((x) => x.name === name), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, w: 640, h: 900 }); st.nodes = new Map(st.nodes); }, n); await fly(page, n); await sleep(600); judge('PC', n, await page.evaluate(size, N(n))); await page.locator(N(n)).screenshot({ path: name('pc-' + f) }); }
+    await page.evaluate((name) => { const st = window.__mt.getState(), s = [...st.sessions.values()].find((x) => x.name === name), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, x: r.x - 6000, w: 640, h: 1080 }); st.nodes = new Map(st.nodes); }, 'rv-done'); await fly(page, 'rv-done');
+    for (const [k, [b, l]] of Object.entries(tag === 'after' ? BOLD : { old: [700, 700] })) { await page.addStyleTag({ content: `.rv-ans strong { font-weight: ${b} !important; } .rv-ans strong.rv-lb, .rv-ans th strong { font-weight: ${l} !important; } :is(h1, h2, h3, h4, .rv-bh) > strong { font-weight: 700 !important; }` }); await sleep(500); await page.evaluate((s) => { document.querySelector(s + ' [data-role=read-log]').scrollTop = 9999; }, N('rv-done')); await sleep(200); await page.locator(N('rv-done')).screenshot({ path: name('pc-long-' + k) }); }
     check('페이지 오류 없음', !errs.length, errs);
   } finally { await closeApp(app); }
   await withPhone(ids, rd, async ({ pg, go }) => {
     await pg.evaluate((p) => { window.__patch = p; }, patch);
     for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 1100 }); for (const [n, f] of [['rv-empty', 'h'], ['rv-error', 'bold']]) { await go(n); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(1200); judge('휴대폰 ' + w, n, await pg.evaluate(size, '[data-role=mp-session]')); await pg.evaluate(() => { document.querySelector('[data-role=read-log]').scrollTop = 0; }); await sleep(300); await pg.screenshot({ path: name('phone-' + w + '-' + f) }); } }
+    await pg.setViewportSize({ width: 390, height: 1500 }); await go('rv-done'); await sleep(800);
+    for (const [k, [b, l]] of Object.entries(tag === 'after' ? BOLD : { old: [700, 700] })) { await pg.addStyleTag({ content: `.rv-ans strong { font-weight: ${b} !important; } .rv-ans strong.rv-lb, .rv-ans th strong { font-weight: ${l} !important; } :is(h1, h2, h3, h4, .rv-bh) > strong { font-weight: 700 !important; }` }); await sleep(500); await pg.screenshot({ path: name('phone-long-' + k) }); }
   });
 }
 
@@ -640,12 +649,71 @@ async function fixlive() {
   atrium('kill', 'rv-live', '--yes');
 }
 
+// 보냈지만 기록에 없는 글의 모양: 상태마다 말풍선 옆에 짧게, 좁은 카드와 휴대폰 320에서도 겹치거나 넘치지 않는다
+const PENDS = (sel) => { const q = document.querySelector(sel), log = q.querySelector('[data-role=read-log]').getBoundingClientRect(); return { l: [...q.querySelectorAll('[data-pend]')].map((e) => { const s = e.querySelector('[data-role=read-pend]'), a = s.getBoundingClientRect(), b = e.querySelector('[data-role=read-me], [data-role=read-peer]').getBoundingClientRect(); return { st: e.dataset.pend, text: s.textContent, title: s.title, clear: a.right <= b.left || a.left >= b.right, in: a.left >= log.left && a.right <= log.right, mine: !!e.querySelector('[data-role=read-me]') }; }), pens: q.querySelectorAll('[data-action=read-edit]').length, wide: q.querySelector('[data-role=read-log]').scrollWidth - q.querySelector('[data-role=read-log]').clientWidth }; };
+async function pend() {
+  const ids = idsOf(), rd = reader(ids), long = '이 글은 말풍선이 가장 넓어질 만큼 길어서 옆에 남는 자리가 가장 좁습니다. 그래도 상태가 말풍선과 겹치지 않아야 합니다.';
+  rd.sends('rv-work', [['도는 턴에 끼워 넣은 글', 'confirmed', { reason: 'typed' }], ['바로 앞에 보낸 글', 'sent'], ['표는 내가 맡을게', 'queued', { origin: 'agent', from: 'x-head' }], [long, 'queued']]); rd.sends('rv-done', [[long, 'failed'], ['취소한 글', 'cancelled'], ['확인하지 못한 글입니다. ' + long, 'unconfirmed']]); rd.sends('rv-empty', [['첫 메시지입니다', 'sent']]);
+  const want = { 'rv-work': 'in,go,wait,wait', 'rv-done': 'no,off,maybe', 'rv-empty': 'go' }, judge = (where, n, x) => check(where + ' ' + n, [...x.l.map((y) => y.st)].sort().join() === want[n].split(',').sort().join() && x.l.every((y) => y.clear && y.in && y.text && y.title && !/read\./.test(y.text + y.title)) && x.l.filter((y) => !y.mine).length === (n === 'rv-work' ? 1 : 0) && x.wide <= 0, x);
+  call('settings.set', { key: 'cardFace', value: 'read' }); const patch = patchBy(ids);
+  for (const lang of ['ko', 'en']) {
+    call('settings.set', { key: 'language', value: lang }); const { app, page, errs } = await openWin([1500, 1100]);
+    try {
+      await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch }); await sleep(800);
+      for (const n of Object.keys(want)) for (const w of [360, 760]) { await page.evaluate(([name, W]) => { const st = window.__mt.getState(), s = [...st.sessions.values()].find((x) => x.name === name), r = st.nodes.get(s.sessionId); st.nodes.set(s.sessionId, { ...r, w: W, h: 700 }); st.nodes = new Map(st.nodes); }, [n, w]); await fly(page, n); await sleep(700); judge('PC ' + lang + ' ' + w, n, await page.evaluate(PENDS, N(n))); await page.locator(N(n)).screenshot({ path: path.join(OUT, 'pend-pc-' + lang + '-' + w + '-' + n + '.png') }); }
+      check('페이지 오류 없음 ' + lang, !errs.length, errs);
+    } finally { await closeApp(app); }
+  }
+  await withPhone(ids, rd, async ({ pg, go, errs }) => {
+    for (const lang of ['ko', 'en']) { call('settings.set', { key: 'language', value: lang }); await sleep(500); for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 800 }); for (const n of Object.keys(want)) { await go(n); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(1000); judge('휴대폰 ' + lang + ' ' + w, n, await pg.evaluate(PENDS, '[data-role=mp-session]')); await pg.screenshot({ path: path.join(OUT, 'pend-phone-' + lang + '-' + w + '-' + n + '.png') }); } } }
+    check('휴대폰 페이지 오류 없음', !errs.length, errs);
+  });
+  call('settings.set', { key: 'language', value: 'ko' });
+}
+
+// 보낸 글이 언제 어떻게 보이는가: Enter부터 말풍선까지의 시간과 그 사이 화면. 실제 하네스 하나씩(RV_KINDS=claude,codex). 바뀔 때마다 한 줄씩 적는다
+const WATCH = ([sel, u]) => {
+  const q = () => document.querySelector(sel), rows = (window.__seen = []); let last = '', shots = 0; window.__t0 = null;
+  addEventListener('keydown', (e) => { if (e.key === 'Enter' && window.__t0 == null) window.__t0 = performance.now(); }, { capture: true, once: true }); addEventListener('pointerdown', (e) => { if (window.__t0 == null && e.target.closest && e.target.closest('[data-action=mp-send]')) window.__t0 = performance.now(); }, true);
+  const look = () => {
+    const el = q(); if (!el) return; const me = [...el.querySelectorAll('[data-role=read-me]')].filter((e) => e.textContent.includes(u)), st = me.map((e) => { const w = e.closest('[data-pend]'); return w ? w.dataset.pend : 'rec'; }), now = el.querySelector('[data-role=read-now]'), r = me[0] && me[0].getBoundingClientRect(), log = el.querySelector('[data-role=read-log]');
+    for (const e of me) if (!e.__t) e.__t = me.length && window.__t0 != null ? 'a' + performance.now().toFixed(0) : 'old';
+    const x = { n: me.length, el: me[0] ? me[0].__t : null, more: el.querySelectorAll('[data-role=read-answer], [data-role=read-tools]').length, st: st.join('+'), now: now ? now.dataset.k + ':' + now.textContent.replace(/\d+/g, '#').slice(0, 24) : null, in: me.filter((e) => e.closest('.in')).length, above: r && now ? r.bottom <= now.getBoundingClientRect().top + 1 : null }, k = JSON.stringify(x);
+    if (k !== last) { last = k; rows.push([window.__t0 == null ? null : Math.round(performance.now() - window.__t0), x, r ? Math.round(r.top - log.getBoundingClientRect().top) : null]); }
+  };
+  const loop = () => { look(); if (!window.__stopWatch) requestAnimationFrame(loop); }; window.__stopWatch = false; loop();
+};
+async function echo() {
+  atrium('backend', 'stop'); await sleep(2000); atrium('backend', 'start'); await sleep(5000); call('settings.set', { key: 'cardFace', value: 'read' }); call('settings.set', { key: 'language', value: 'ko' });
+  const tag = process.env.RV_SHOT || 'after', all = {};
+  for (const kind of (process.env.RV_KINDS || 'claude').split(',')) {
+    const name = 'rv-echo-' + kind; if (!idsOf()[name]) call('session.spawn', { cwd: DIR, name, ...(kind === 'claude' ? { model: 'haiku', permissionMode: 'bypassPermissions' } : { kind, flavor: kind }) });
+    const st = () => call('session.list').find((s) => s.name === name), until = async (k, ms = 60000) => { for (const t = Date.now(); Date.now() - t < ms && st().state !== k;) await sleep(200); }; await until('ready'); if (st().state !== 'ready') { check(kind + ': 세션이 준비됐다', false, st().state); continue; }
+    const ids = idsOf(), one = async (where, page, sel, send, busy) => {
+      const u = Date.now().toString(36); if (busy) { atrium('send', '@' + name, '먼저 ' + u.slice(-3) + 'x: 셸에서 sleep 12 를 실행한 뒤 숫자 1만 답해 줘.'); await until('working', 15000); await sleep(5000); }
+      await page.evaluate(WATCH, [sel, u]); await send('보냄 ' + u + ': 숫자 3만 답해 줘.'); const file = (f) => path.join(OUT, 'echo-' + tag + '-' + kind + '-' + where.replace(/[ ,]+/g, '-') + '-' + f + '.png'); for (const [f, ms] of [['a', 60], ['b', 240], ['c', 700]]) { await sleep(ms); await page.screenshot({ path: file(f) }); }
+      await until('working', 8000); if (busy) { await until('ready', 60000); await sleep(1500); await until('working', 5000); } await until('ready', 60000); await sleep(3500); const rows = await page.evaluate(() => { window.__stopWatch = true; return window.__seen; }); all[kind + ' ' + where] = rows; log(kind + ' ' + where + '\n  ' + rows.map((r) => JSON.stringify(r)).join('\n  '));
+      const first = rows.find((r) => r[1].n), work = rows.find((r) => r[0] != null && r[1].now && /^work/.test(r[1].now)), rec = rows.find((r) => r[1].st === 'rec'), end = rows[rows.length - 1]; log(kind + ' ' + where + ' 말풍선 ' + (first && first[0]) + 'ms, 일하는 줄 ' + (work && work[0]) + 'ms, 기록 ' + (rec && rec[0]) + 'ms');
+      if (tag !== 'after') return; check(kind + ' ' + where + ': 보낸 글이 먼저 보이고 하나뿐이며 일하는 줄보다 위에 있다', first && first[0] < (busy ? 600 : 500) && (busy || !work || first[0] <= work[0]) && rows.every((r) => r[1].n <= 1 && r[1].above !== false) && rows.slice(rows.indexOf(first)).every((r) => r[1].n === 1) && end[1].st === 'rec', { first, work, rec });
+      const i = rows.indexOf(rec), was = rows[i - 1]; check(kind + ' ' + where + ': 기록으로 바뀔 때 다시 들어오거나 튀지 않는다', !rec || !was || !was[1].n || ((rec[1].el === was[1].el || !rec[1].in) && (rec[1].more !== was[1].more || Math.abs(rec[2] - was[2]) <= 1)), { was, rec });
+    };
+    const { app, page, errs } = await openWin();
+    try { await fly(page, name); await sleep(1500); const send = async (t) => { await page.fill('.mt-cmd-input', '@' + name + ' ' + t); await page.press('.mt-cmd-input', 'Enter'); }; await one('PC, 쉬는 중', page, N(name), send, false); await one('PC, 일하는 중', page, N(name), send, true); check('페이지 오류 없음', !errs.length, errs); } finally { await closeApp(app); }
+    await withPhone(ids, reader(ids), async ({ pg, go, errs: pe }) => {
+      await pg.evaluate(() => { window.__real = true; }); await go(name); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(1500); const S = '[data-role=mp-session]', send = async (t) => { await pg.fill(S + ' [data-role=mp-input] textarea', t); await pg.tap('[data-action=mp-send]'); };
+      await one('휴대폰, 쉬는 중', pg, S, send, false); await one('휴대폰, 일하는 중', pg, S, send, true); check('휴대폰 페이지 오류 없음', !pe.length, pe);
+    });
+    if (process.env.RV_KEEP !== '1') atrium('kill', name, '--yes');
+  }
+  fs.writeFileSync(path.join(OUT, 'echo-' + tag + '.json'), JSON.stringify(all, null, 1));
+}
+
 async function stop() {
   for (const n of NAMES) { try { if (idsOf()[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, room, subs, heads, halt, fix, fixlive, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, room, subs, heads, halt, fix, fixlive, echo, pend, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

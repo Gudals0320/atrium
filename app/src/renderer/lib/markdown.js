@@ -144,15 +144,18 @@ export function toggleTask(src, n, checked) {
 // 제목 대신 쓴 굵은 줄인가(읽기 화면). b: 맨 바깥 문단, more: 같은 답에서 뒤에 블록이 더 있는가 → { head, rest } | null
 // 문단 전체나 첫 줄이 통째로 굵고 뒤에 글이 이어질 때만. 뒤가 없으면(쓰는 중인 끝줄 포함) 아직 정하지 않는다.
 // 같은 줄에 글이 붙은 것("**남은 것:** …"), 60자를 넘는 것, 문장으로 끝나는 것은 강조다. 굵은 글 뒤의 쌍점은 제목에 넣는다
-export const BOLD_HEAD_MAX = 60;
+export const BOLD_HEAD_MAX = 60, BOLD_SENTENCE_MAX = 40;
+const HEADED = new Set(['ul', 'ol', 'table', 'code']);
 const SENTENCE_END = /(?:[.!?。！？…]|니다|[어아여해에예세네]요)$/;
-export function boldHead(b, more) {
+export function boldHead(b, more, next = null) {
   if (!b || b.t !== 'p' || !b.c.length || b.c[0].t !== 'b') return null;
   const tail = b.c.slice(1), first = typeof tail[0] === 'string' ? tail[0].match(/^([:：]?)[ \t]*(?:\n|$)/) : null;
   if (tail.length && (!first || (!first[0].endsWith('\n') && tail.length > 1))) return null;
   const after = first ? tail[0].slice(first[0].length) : '', rest = [...(after ? [after] : []), ...tail.slice(1)];
   const text = plainText([b.c[0]]);
-  if (/\n/.test(text) || text.trim().length > BOLD_HEAD_MAX || !/[\p{L}\p{N}]/u.test(text) || SENTENCE_END.test(text.trim().replace(/[\s:："'”’)\]]+$/, ''))) return null;
+  if (/\n/.test(text) || text.trim().length > BOLD_HEAD_MAX || !/[\p{L}\p{N}]/u.test(text)) return null;
+  // 문장("이렇게 고치겠습니다")은 홀로 한 문단이고 바로 뒤가 목록·표·코드일 때만 제목이다. 보통 문단이 이어지면 강조다
+  if (SENTENCE_END.test(text.trim().replace(/[\s:："'”’)\]]+$/, '')) && (rest.length || text.trim().length > BOLD_SENTENCE_MAX || !HEADED.has(next && next.t))) return null;
   if (!rest.length && !more) return null;
   return { head: first && first[1] ? [b.c[0], first[1]] : [b.c[0]], rest };
 }

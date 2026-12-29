@@ -100,7 +100,7 @@ test('session.read의 답에 subs가 실린다(진행이 없으면 null)', async
   const p = claudeSubagentProgress({ transcript, turnStartedAt: now - 6000, now });
   const s = { sessionId: 's1', name: 'c', kind: 'claude', cwd: '.', rt: { transcriptPath: transcript, turn: { startedAt: now - 6000, endedAt: null } } };
   fs.writeFileSync(transcript, J({ type: 'user', message: { role: 'user', content: '셋에게 맡겨' }, timestamp: iso(now - 6000) }));
-  const b = { sessions: new Map([['s1', s]]), resolve: () => s, modelFileOf: () => transcript, store: { deliveriesBefore: () => [], deliveriesFrom: () => [], getDelivery: () => null, getSession: () => null }, cfg: {}, progress: { view: () => p } };
+  const b = { sessions: new Map([['s1', s]]), resolve: () => s, modelFileOf: () => transcript, store: { deliveriesOpen: () => [], deliveriesBefore: () => [], deliveriesFrom: () => [], getDelivery: () => null, getSession: () => null }, cfg: {}, progress: { view: () => p } };
   const rv = new ReadView(b); const r = await rv.read({ session: 's1' });
   assert.equal(r.ok, true, r.why); assert.equal(r.subs.items[0].now.input.pattern, 'login');
   const next = await rv.read({ session: 's1', rec: r.rec, afterSeq: r.lastSeq }); assert.equal(next.subs.running, 1);

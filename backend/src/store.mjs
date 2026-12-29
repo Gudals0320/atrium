@@ -259,6 +259,8 @@ export class Store {
   getDelivery(id) { return deliveryRow(this.st('SELECT * FROM deliveries WHERE delivery_id = ?').get(id)); }
   // 읽기 화면: 그 세션에 t까지 온 글(새것부터), 그 세션이 a~b에 남에게 보낸 글
   deliveriesBefore(sessionId, t, limit = 60) { return this.st("SELECT * FROM deliveries WHERE session_id = ? AND created_at <= ? AND status != 'cancelled' ORDER BY created_at DESC LIMIT ?").all(sessionId, t, limit).map(deliveryRow); }
+  // 읽기 화면의 pend: 판 알림이 아닌 글 가운데 아직 가는 중인 것 모두와 since 뒤의 것(새것부터)
+  deliveriesOpen(sessionId, since, limit = 60) { return this.st("SELECT * FROM deliveries WHERE session_id = ? AND origin IN ('human', 'entry', 'agent') AND (created_at >= ? OR status IN ('queued', 'sending', 'sent')) ORDER BY status IN ('queued', 'sending', 'sent') DESC, created_at DESC LIMIT ?").all(sessionId, since, limit).map(deliveryRow).sort((a, b) => b.createdAt - a.createdAt); }
   deliveriesFrom(fromSession, a, b) { return this.st("SELECT * FROM deliveries WHERE from_session = ? AND origin = 'agent' AND created_at BETWEEN ? AND ? ORDER BY created_at").all(fromSession, a, b).map(deliveryRow); }
   activeDeliveries() { return this.st("SELECT * FROM deliveries WHERE status IN ('queued', 'sending', 'sent') ORDER BY COALESCE(seq, created_at)").all().map(deliveryRow); }
   deliveries({ sessionId, limit = 50 } = {}) {

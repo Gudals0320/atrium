@@ -6,6 +6,7 @@
 //   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from?, gone? } | { ok: false, why }
 //   edit: 고쳐 다시 보낼 수 있는 메시지의 seq | null(mine, take-back.mjs)
 //   gone: 이어 받는 창이 빼야 할 자리 [[처음, 끝)](사람이 앞 메시지로 되돌렸다, read-branch.mjs). 처음부터 받는 답에는 이미 빠져 있다
+//   pend: 보냈지만 아직 기록에 없는 글(pend). 기록에 적힌 글은 메시지에 그 전달 id(did)가 붙는다
 //   subs: 도는 서브에이전트 줄 { total, running, failed, cancelled, items: [{ name, state, startedAt, endedAt, now? }] } | null(subagent-now.mjs)
 //   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
 // - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
@@ -36,6 +37,9 @@ export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
 const SPAN_MAX = 8 << 20; // 한 번에 거슬러 읽는 바이트 상한(도구만 수천 번인 턴)
 const KEEP_MSGS = 6000, KEEP_AFTER = 4000; // 담아 두는 메시지 수. 넘으면 앞을 버리고 필요할 때 다시 읽는다
 const TEXT_MAX = 60000; // 글 하나의 상한
+// 아직 기록에 없는 글(pend): 주는 수, 들어간 것을 확인했는데 기록에서 못 찾은 글을 두는 시간(보통 / 턴에 끼워 넣은 글·명령·기록 파일이 없을 때), 못 들어간 글을 두는 시간
+const PEND_MAX = 20, IN_MS = 60000, PEND_IN_MS = 10 * 60000, PEND_BAD_MS = 12 * 3600000;
+const CMD = /^\s*(?:!|\/[a-z][\w:-]*(?:\s|$))/i, NEW_TALK = /^\s*\/(?:clear|new|reset)\b/i;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // ---------- 기록 한 줄 → 메시지 ----------
@@ -259,31 +263,38 @@ export function stepsOf(msgs) {
 // ---------- 누가 보낸 글인가(순수 함수) ----------
 const squash = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const same = (a, b) => promptMatches(a, b) || squash(a) === squash(b);
-// 글 하나 + 그 앞 전달들(새것부터) → { k, from?, via? }. used: 전달 → 맞춘 줄(seq). 짧은 글("계속")은 사람이 똑같이 칠 수 있어 넣은 지 얼마 안 됐고 다른 줄에 쓰이지 않은 전달만 맞춘다
+// seq: 그 글의 자리(줄:몇째 글). 글 하나 + 그 앞 전달들(새것부터) → { k, from?, via? }. used: 전달 → 맞춘 줄(seq). 짧은 글("계속")은 사람이 똑같이 칠 수 있어 넣은 지 얼마 안 됐고 다른 줄에 쓰이지 않은 전달만 맞춘다
 const SHORT = 40, NEAR_MS = 30 * 60000;
+const whenIn = (d) => d.sentAt || (d.status === 'queued' ? null : d.updatedAt || d.createdAt); // 터미널에 넣은 때
+const ofOrigin = (d) => (d.origin === 'human' ? { k: 'human' } : d.origin === 'entry' ? { k: 'entry', via: d.via || null } : d.origin === 'agent' ? { k: 'session', from: d.fromSession || null } : { k: 'board' });
 function whoOf(text, rows, used, seq, at) {
-  const fits = rows.filter((x) => same(x.text, text)), free = (x) => !used.has(x.deliveryId) || used.get(x.deliveryId) === seq;
+  const fits = rows.filter((x) => same(x.text, text)), own = fits.find((x) => used.get(x.deliveryId) === seq), free = (x) => !used.has(x.deliveryId);
   const near = (x) => at == null || at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS;
-  const d = squash(text).length < SHORT && !startsAsBoardNotice(text) ? fits.find((x) => free(x) && near(x)) : fits.find(free) || fits[0];
+  // 같은 글을 두 번 보냈으면 그 줄과 가장 가까운 때 넣은 전달이 임자다(아직 줄에 서 있는 것은 맨 뒤)
+  const gap = (x) => { const w = whenIn(x); return w == null || at == null ? Infinity : Math.abs(at - w); };
+  const best = (l) => l.reduce((a, x) => (a && gap(a) <= gap(x) ? a : x), null);
+  const d = own || (squash(text).length < SHORT && !startsAsBoardNotice(text) ? best(fits.filter((x) => free(x) && near(x))) : best(fits.filter(free)) || fits[0]);
   if (d) {
-    if (!used.has(d.deliveryId)) used.set(d.deliveryId, seq);
-    if (d.origin === 'human') return { k: 'human' };
-    if (d.origin === 'entry') return { k: 'entry', via: d.via || null };
-    if (d.origin === 'agent') return { k: 'session', from: d.fromSession || null };
-    return { k: 'board' };
+    const did = d.status === 'queued' || !(own || free(d)) ? null : d.deliveryId; // 줄에 서 있는 글은 아직 기록에 없고, 다른 줄의 임자인 전달은 이 줄의 것이 아니다
+    if (did && !used.has(did)) used.set(did, seq);
+    return { ...ofOrigin(d), did };
   }
   if (!startsAsBoardNotice(text)) return { k: 'human' };
   return promptTask(text) === null ? { k: 'board' } : { k: 'session', from: null }; // 관계 줄 + 할 일 = 부모가 맡긴 첫 요청
 }
-// 사용자 줄 하나 → [{ who, text }](묶음이면 글마다)
+// 사용자 줄 하나 → [{ who, text, did? }](묶음이면 글마다). did: 맞춘 전달
 export function splitUser(text, rows, used = new Map(), seq = null, at = null) {
   const whole = rows.some((x) => same(x.text, text));
   const pieces = whole ? null : packPieces(text);
-  return (pieces || [text]).map((x) => {
-    const who = whoOf(x, rows, used, seq, at);
-    return { who, text: clip(who.k === 'session' ? promptTask(x) || x : x, TEXT_MAX) };
+  return (pieces || [text]).map((x, i) => {
+    const { did = null, ...who } = whoOf(x, rows, used, `${seq}:${i}`, at);
+    return { who, ...(did ? { did } : {}), text: clip(who.k === 'session' ? promptTask(x) || x : x, TEXT_MAX) };
   });
 }
+
+// 하네스가 고쳐 적은 같은 글인가: 그림 경로와 그림 표시([Image #1])를 뺀 나머지가 같다. 그림이 든 글만 본다
+const PIC = /\[Image[^\]\n]*\]|(?:"[^"\n]*|\S+)\.(?:png|jpe?g|webp|gif|bmp|heic)\b"?/gi;
+function alike(a, b) { const x = String(a ?? ''), y = String(b ?? ''); return x.search(PIC) >= 0 && squash(x.replace(PIC, ' ')) === squash(y.replace(PIC, ' ')); }
 
 // 이 호출 앞에서 마지막으로 시작한 REPL의 시각
 function replBefore(msgs, use) { for (let i = msgs.indexOf(use) - 1; i >= 0; i--) if (msgs[i].role === 'tool_use' && msgs[i].tool === 'REPL') return msgs[i].at || use.at; return use.at; }
@@ -319,23 +330,81 @@ export class ReadView {
     try { const r = this.b.store.getSession(id); return r ? r.label || r.name : null; } catch { return null; }
   }
 
+  viewWho(s, w) {
+    if (w.k === 'entry') return { k: 'entry', name: this.entryName(w.via) };
+    if (w.k === 'session') return { k: 'session', name: this.nameOf(w.from || s.parentSessionId) };
+    return { k: w.k };
+  }
+  // 사용자 줄의 글들(보낸 이와 맞춘 전달). 하네스 알림 줄은 null
+  partsOf(s, e, m) {
+    if (/^\s*<task-notification>/.test(m.text)) return null;
+    if (!e.used) e.used = new Map();
+    if (!m._parts) m._parts = splitUser(m.text, this.b.store.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60).map((d) => ({ ...d, text: safeFor(s.kind, d.text) })), e.used, m.seq, m.at);
+    return m._parts;
+  }
+  // 이 세션에 보냈지만 아직 기록에 없는 글 → [{ id, text, who, at, st, cmd? }]. 창은 이것을 대화 끝에 바로 그리고, 기록에 적히면(메시지의 did) 같은 말풍선으로 잇는다.
+  // st는 전달 상태 그대로. 터미널에 친 글은 hook이 알린 글(rt.lastPrompt)로 안다(id 'p…'). 판 알림은 없다. cmd: 기록에 사용자 글로 남지 않는 명령
+  // 한 번 기록에서 본 글(s._inRec)은 기록이 바뀌거나(/clear) 그 갈래가 버려져도 다시 뜨지 않는다. 판을 다시 켜면 잊으므로, 들어간 글을 기록에서 못 찾아도 잠깐만(IN_MS) 둔다
+  pend(s, e) {
+    const now = Date.now(), done = s._inRec || (s._inRec = new Set()), mine = (d) => d.origin === 'human' || d.origin === 'entry', live = (d) => ['queued', 'sending', 'sent'].includes(d.status);
+    const saw = (id) => { done.add(id); if (done.size > 400) done.delete(done.values().next().value); };
+    const all = this.b.store.deliveriesOpen(s.sessionId, now - PEND_BAD_MS).map((d) => ({ ...d, text: safeFor(s.kind, d.text), cmd: CMD.test(d.text) }));
+    const taken = (d) => { if (done.has(d.deliveryId)) return true; if (!e || !e.used || !e.used.has(d.deliveryId)) return false; saw(d.deliveryId); return true; };
+    const fresh = all.filter(mine).filter((d) => d.status === 'confirmed' && NEW_TALK.test(d.text)).reduce((t, d) => Math.max(t, whenIn(d)), 0); // 마지막으로 새 대화를 연 때
+    const first = e && e.complete && e.msgs.length && e.msgs[0].at ? e.msgs[0].at - 3000 : 0; // 이 기록이 시작한 때. 그보다 앞서 들어간 글은 앞 대화의 것
+    // 턴에 끼워 넣은 글은 하네스가 쥐고 있다가 늦게 적는다. 기록 파일이 아직 없으면 이것이 유일한 자취다
+    const keep = (d) => (d.status !== 'confirmed' ? mine(d) && now - d.updatedAt < PEND_BAD_MS : !NEW_TALK.test(d.text) && whenIn(d) > fresh && whenIn(d) >= first && now - (d.confirmedAt || d.updatedAt) < (d.cmd || !e || /typed/.test(d.reason || '') ? PEND_IN_MS : IN_MS));
+    let rows = all.filter((d) => !taken(d) && (live(d) || keep(d)));
+    let typed = this.typed(s, all, now); if (typed && (done.has(typed.id) || typed.at < Math.max(first, fresh))) typed = null;
+    if (!rows.length && !typed) return [];
+    // 그 글이 이미 적혔는지: 넣은 때부터의 사용자 줄을 모두 맞춰 본다. 거슬러 읽는 것은 기록마다 한 번(e.pendFrom)
+    const parts = [], went = rows.filter((d) => d.status !== 'queued' && d.status !== 'cancelled');
+    if (e && (went.length || typed)) {
+      const from = Math.min(...went.map((d) => d.createdAt), typed ? typed.at : Infinity) - 5000;
+      if (from < (e.pendFrom ?? Infinity)) { const stop = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((m) => m.at && m.at < from)); e.pendFrom = from; }
+      for (const m of e.msgs) if (m.role === 'user' && m.at && m.at >= from) (this.partsOf(s, e, m) || []).forEach((x, i) => parts.push({ x, at: m.at, key: `${m.seq}:${i}` }));
+      const bind = (id, p) => { p.x.did = id; e.used.set(id, p.key); saw(id); };
+      const left = () => went.filter((d) => !taken(d)).reverse(), open = (d) => (p) => !p.x.did && p.at >= whenIn(d) - 3000;
+      for (const d of left()) {
+        const bang = /^\s*!/.test(d.text) ? squash(d.text.replace(/^\s*!/, '')) : null;
+        const p = parts.filter(open(d)).find((y) => (bang != null ? /^! /.test(y.x.text) && squash(y.x.text.slice(2)) === bang : same(d.text, y.x.text)));
+        if (p) bind(d.deliveryId, p);
+      }
+      if (typed) { const p = parts.find((y) => y.at >= typed.at - 3000 && same(typed.text, y.x.text)); if (p) { if (!p.x.did) bind(typed.id, p); saw(typed.id); typed = null; } }
+      // 하네스가 글을 고쳐 적은 것(그림 경로 → [Image #1]). 다른 전달과 꼭 같은 줄은 그 전달의 것이다
+      for (const d of left()) { const p = parts.filter(open(d)).find((y) => y.x.who.k === 'human' && alike(d.text, y.x.text) && !all.some((z) => z !== d && same(z.text, y.x.text))); if (p) bind(d.deliveryId, p); }
+      rows = rows.filter((d) => !taken(d));
+    }
+    // 못 들어간 글과 명령은 사람의 다음 글이 들어갈 때까지만
+    if (e) e.lastHuman = Math.max(e.lastHuman || 0, ...parts.filter((p) => p.x.who.k === 'human' || p.x.who.k === 'entry').map((p) => p.at));
+    const next = Math.max((e && e.lastHuman) || 0, ...all.filter((d) => mine(d) && d.status === 'confirmed').map((d) => whenIn(d)));
+    const out = rows.filter((d) => live(d) || (d.status === 'confirmed' && !d.cmd) || next <= (d.status === 'confirmed' ? whenIn(d) : d.updatedAt) + 1);
+    const rank = (d) => (d.status === 'queued' ? [1, d.seq] : [0, whenIn(d) || d.createdAt]);
+    out.sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
+    const list = out.slice(-PEND_MAX).map((d) => { const who = ofOrigin(d); return { id: d.deliveryId, text: clip(who.k === 'session' ? promptTask(d.text) || d.text : d.text, TEXT_MAX), who: this.viewWho(s, who), at: whenIn(d) || d.createdAt, st: d.status, ...(d.cmd ? { cmd: true } : {}) }; });
+    if (typed) list.unshift({ id: typed.id, text: clip(promptTask(typed.text) || typed.text, TEXT_MAX), who: this.viewWho(s, startsAsBoardNotice(typed.text) ? { k: 'session', from: null } : { k: 'human' }), at: typed.at, st: 'confirmed' });
+    return list;
+  }
+  // 전달을 거치지 않고 들어간 마지막 글(터미널에 친 글, 띄울 때 준 첫 지시) → { id, text, at } | null
+  typed(s, rows, now) {
+    const rt = s.rt || {}, at = rt.lastPromptAt, text = rt.lastPrompt;
+    if (!at || typeof text !== 'string' || !text.trim() || now - at > (rt.state === 'working' ? PEND_IN_MS : IN_MS)) return null;
+    if (CMD.test(text) || packPieces(text) || promptTask(text) === null || isSyntheticUserText(text)) return null;
+    if (rows.some((d) => d.status !== 'queued' && (same(d.text, text) || alike(d.text, text)) && Math.abs(at - (d.confirmedAt || whenIn(d))) < 2 * IN_MS)) return null;
+    return { id: 'p' + at, text: unwrapPasted(text), at };
+  }
+
   // 메시지에 who·sent를 붙인다. 한 번 정한 것은 메시지에 담아 둔다(전달 기록은 바뀌지 않는다). 이름은 바뀔 수 있어 줄 때마다 찾는다
   dress(s, e, list) {
     const st = this.b.store;
     const out = [];
-    const view = (w) => {
-      if (w.k === 'entry') return { k: 'entry', name: this.entryName(w.via) };
-      if (w.k === 'session') return { k: 'session', name: this.nameOf(w.from || s.parentSessionId) };
-      return { k: w.k };
-    };
     if (!e.used) e.used = new Map();
     let uses = null; // 도구 호출 ID → 호출
     const useOf = (id) => { if (!uses) uses = new Map(e.msgs.filter((x) => x.role === 'tool_use').map((x) => [x.toolUseId, x])); return uses.get(id); };
     for (const m of list) {
       if (m.role === 'user') {
-        if (/^\s*<task-notification>/.test(m.text)) { out.push(m); continue; }
-        if (!m._parts) m._parts = splitUser(m.text, st.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60).map((d) => ({ ...d, text: safeFor(s.kind, d.text) })), e.used, m.seq, m.at);
-        m._parts.forEach((x, i) => out.push({ seq: m.seq, ...(i ? { i } : {}), at: m.at, role: 'user', text: x.text, who: view(x.who) }));
+        const parts = this.partsOf(s, e, m); if (!parts) { out.push(m); continue; }
+        parts.forEach((x, i) => out.push({ seq: m.seq, ...(i ? { i } : {}), at: m.at, role: 'user', text: x.text, who: this.viewWho(s, x.who), ...(x.did ? { did: x.did } : {}) }));
         continue;
       }
       if (m.role === 'tool_use' && m.sends) {
@@ -404,11 +473,11 @@ export class ReadView {
     const s = b.resolve(p.session ?? p.sessionId);
     const r = sourceOf(b, s);
     const turn = (s.rt && s.rt.turn) || null;
-    if (!r.src) return { ok: false, why: r.why, turn, info: this.info(s, null) };
+    if (!r.src) return { ok: false, why: r.why, turn, info: this.info(s, null), pend: this.pend(s, null) };
     const e = this.reader.entry(r.src);
     let ok;
     try { ok = await this.reader.sync(e); } catch (err) { if (b.log) b.log('read view error', err && err.message); return { ok: false, why: 'unreadable', turn }; }
-    if (!ok.exists) return { ok: false, why: 'no_record', turn, info: this.info(s, null) };
+    if (!ok.exists) return { ok: false, why: 'no_record', turn, info: this.info(s, null), pend: this.pend(s, null) };
     this.reader.trim(e);
     const rec = r.src.k === 'dsh' ? path.basename(path.dirname(r.src.f)) : path.basename(r.src.f, '.jsonl'); // dsh의 파일 이름은 대화마다 같다
     const n = Math.min(Math.max(1, Math.floor(numOr(p.blocks, BLOCKS_DEFAULT))), BLOCKS_MAX);
@@ -430,7 +499,7 @@ export class ReadView {
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
+    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
