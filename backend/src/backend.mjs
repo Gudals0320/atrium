@@ -143,6 +143,7 @@ import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
 import { setChannel } from './session-channel.mjs'; // 내 채널
+import { doneAtOf, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -441,7 +442,7 @@ export class Backend {
     // P8: 하위 세션 명령. 플러그인에 일 맡기기 스킬과 atrium 명령을 더하고, 이미 띄운 세션의 설정 파일에 env와 승인 규칙을 더한다
     this.branch = attachBranch(this);
     this.childAsks = new ChildAsks(this); // P384: 하위 질문은 부모가 받는다(요약 askRoute, atrium answer)
-    Object.assign(this.api.handlers, this.branch.handlers);
+    Object.assign(this.api.handlers, withCardDealt(this, this.branch.handlers)); // 카드 답도 그 세션의 작업 완료를 끈다
     clock.mark('know-usage-branch');
     // P4: 판 플러그인 폴더(판이 띄우는 Claude Code에 --plugin-dir로 넘긴다)
     // P418: 언어마다 한 벌(세션은 띄울 때의 언어 것을 받는다, pluginFor). ko는 옛 자리(<데이터>/plugin/atrium): P418 전에 띄운 세션(모두 한국어)의 이어 가기 명령이 그 경로를 쥐고 있다
@@ -841,6 +842,7 @@ export class Backend {
     if (terminalReportsOnly(data)) return;
     s.draftEdit = draftEdit(s.draftEdit, data, { newlineKey: s.kind === 'opencode' || piLike(s.kind) }); // P131: opencode·pi의 Ctrl+J는 줄바꿈. P329: omo(pi 계열)도
     const t = String(data || '');
+    noteStopKey(s, t);
     if (s.kind === 'omo' && t === '\x1b') this.omoEscLater(s); // P427: Esc 하나(끊기 키 app.interrupt). 화살표 같은 이스케이프 열은 아니다
     if (t.includes('\x13')) s.userStash = true;
     else if (t.includes('\r') && !t.includes('\x1b[200~')) s.userStash = false;
@@ -899,11 +901,12 @@ export class Backend {
     const rt = s.rt;
     const d = deriveState(rt);
     const f = flags(rt, { seenAt: s.seenAt, delivering: this.queue ? this.queue.pending(s.sessionId) : 0, quietMs: this.cfg.quietMs });
+    judgeEnd(rt); // ★가 아니어도 끝난 턴을 가려 둔다(나중에 ★를 켜도 안다)
     const waitingSince = trackWaiting(rt, d); // P141(#14): 다시 켜도 이어지는 응답 필요 시작 시각
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
-      ...(s.channel ? { told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일과 지금 하는 일(human-told.mjs), 자동 카드를 기다리는 중
+      ...(s.channel ? { told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, doneAt: doneAtOf(s) } : {}), // "내 대화" 화면: 시킨 일과 지금 하는 일(human-told.mjs), 작업 완료(session-done.mjs)
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)
@@ -1201,7 +1204,7 @@ export class Backend {
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
     if (!this.sessions.has(s.sessionId)) return;
     const sum = this.summary(s);
-    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}`;
+    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}`;
     if (onlyIfFlagsChanged && key === s.lastKey) return;
     s.lastKey = key;
     if (sum.state !== s.lastState) {
@@ -1373,7 +1376,7 @@ export class Backend {
     if (ev === 'PermissionRequest' || (ev === 'PreToolUse' && s.rt.pendingAsk && s.rt.pendingAsk.toolUseId === body.tool_use_id)) info.ask = this.askView(s, { ...s.rt.pendingAsk, input: undefined });
     this.store.addEvent(s.sessionId, 'hook', info);
     this.api.broadcast('session.hook', { sessionId: s.sessionId, name: s.name, ...info });
-    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { noteTyped(s, body.prompt); this.decisions.onHuman(s.sessionId, 'terminal'); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
+    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { noteTyped(s, body.prompt); dealt(this, s, 'terminal'); this.decisions.onHuman(s.sessionId, 'terminal'); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
     if (ev === 'PermissionRequest' && s.rt.pendingAsk && (s.rt.pendingAsk.kind === 'permission' || s.rt.pendingAsk.kind === 'plan')) this.readChoicesLater(s);
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && !s.rt.pendingAsk && s.rt.term.status === 'blocked') this.recheckBlockedLater(s); // P232(H18)
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && s.rt.pendingAsk && s.rt.pendingAsk.kind === 'permission' && !s.rt.pendingAsk.choices) this.readChoicesLater(s); // P232: 줄의 다음 질문이 올라왔다
@@ -2615,7 +2618,7 @@ export class Backend {
       const d = this.queue.enqueue(s.sessionId, body, { ...qopts(s), ...inner, origin: { kind: 'human' } });
       if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
       if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
-      this.touch(s);
+      this.touch(s); dealt(this, s, p.from === 'pane' ? 'pane' : 'send');
       // 질문 바로 아래 입력 칸("내 대화", from: 'pane')에서 보낸 글은 터미널 글처럼 손 결정·확인 카드도 닫는다. 명령(/…)은 답이 아니다
       try { if (this.decisions && p.from === 'pane' && !bare) this.decisions.onHuman(s.sessionId, 'pane'); else if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
       return { deliveryId: d.deliveryId, sessionId: s.sessionId, name: shownName(s), status: d.status, ...steerOut(s) };
@@ -2777,7 +2780,7 @@ export class Backend {
     this.requireTerminal();
     if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name });
     if (this.takeBack) this.takeBack.refuse(s);
-    if (!(await this.keyChain(s.sessionId, async () => { if (guard && !(await guard())) return false; await this.adapter.paneKeys(s.paneId, keys); return true; }))) return { sent: false, keys };
+    if (!(await this.keyChain(s.sessionId, async () => { if (guard && !(await guard())) return false; noteStopKey(s, keys); await this.adapter.paneKeys(s.paneId, keys); return true; }))) return { sent: false, keys };
     if (c && this.relay) this.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기의 키 줄이면 그 기기가 크기를 가져간다
     s.lastUserInputAt = Date.now();
     if (s.kind === 'omo' && keys.some((k) => /^esc(ape)?$/i.test(k))) this.omoEscLater(s); // P427: 키 줄의 Esc
@@ -3246,9 +3249,10 @@ export class Backend {
       'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })),
       'session.kill': (p) => this.kill({ ...p, session: p.session ?? p.sessionId }), // 정본 6절의 sessionId도 받는다(코드는 session만 받았다)
       'session.sdkStop': (p) => this.stopSdkTurn(p), // P363: SDK 세션 멈추기(프로세스 끊기)
-      'session.answer': (p) => this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }), // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
+      'session.answer': async (p) => { const s = this.resolve(p.session ?? p.sessionId), r = await this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }); if (r && r.sent) dealt(this, s, 'answer'); return r; }, // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
       'session.keys': (p, c) => this.sendKeysTo(p, c), // P104: 휴대폰 키 줄(원격 기기도 부른다)
       'session.markSeen': (p) => { const s = this.resolve(p.session); s.seenAt = Date.now(); this.store.updateSession(s.sessionId, { seenAt: s.seenAt }); this.touch(s); this.broadcastSession(s); return { seenAt: s.seenAt }; },
+      'session.dealt': (p) => dealtHandler(this, p), // "확인": ★ 세션의 작업 완료를 끈다(모든 기기)
       'inbox.list': () => this.inbox(),
       'session.messages': (p) => { const s = this.resolve(p.session ?? p.sessionId); /* 정본의 sessionId도 받는다 */ return readMessages(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.sessionId), { afterSeq: p.afterSeq ?? -1, limit: p.limit || 200 }); },
       'session.events': (p) => this.store.events({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, since: p.since || 0, limit: p.limit || 200 }),
@@ -3256,7 +3260,7 @@ export class Backend {
       // P42: 셸 노드의 지난 출력(터미널 기록, 화면 너비로 감긴 줄, ANSI). 창이 xterm scrollback에 넣어 판 안에서 올려 보고 고른다
       'terminal.history': async (p) => { const s = this.resolve(p.session); if (!s.paneId) return { sessionId: s.sessionId, text: '' }; return { sessionId: s.sessionId, text: await this.adapter.readScreen(s.paneId, { source: 'recent', format: 'ansi', lines: Math.min(Math.max(Number(p.lines) || 3000, 1), 10000) }) }; },
       'terminal.attach': (p, c) => { this.requireTerminal(); const s = this.resolve(p.session); if (!s.paneId) throw keyed(apiError('sleeping', `@${s.name} 세션은 절전 중이라 터미널이 닫혀 있습니다. 먼저 작업을 재개하세요.`), 'sleepingNoPane', { name: s.name }); return this.relay.attach(s, p.cols || 120, p.rows || 40, c); },
-      'terminal.input': (p, c) => { const s = this.resolve(p.session); const data = String(p.data ?? ''); if (this.takeBack && !terminalReportsOnly(data)) this.takeBack.refuse(s); this.relay.input(s.sessionId, data, c); if (this.decisions && data.includes('\r') && s.kind !== SHELL && !this.hooked(s) && deriveState(s.rt).state === 'ready') try { this.decisions.onHuman(s.sessionId, 'terminal'); } catch {} return { ok: true }; }, // P284: hook 없는 종류는 쉬는 중 터미널 Enter를 사람이 직접 보낸 글로 본다(Claude Code는 UserPromptSubmit으로)
+      'terminal.input': (p, c) => { const s = this.resolve(p.session); const data = String(p.data ?? ''); if (this.takeBack && !terminalReportsOnly(data)) this.takeBack.refuse(s); this.relay.input(s.sessionId, data, c); if (this.decisions && data.includes('\r') && s.kind !== SHELL && !this.hooked(s) && deriveState(s.rt).state === 'ready') try { dealt(this, s, 'terminal'); this.decisions.onHuman(s.sessionId, 'terminal'); } catch {} return { ok: true }; }, // P284: hook 없는 종류는 쉬는 중 터미널 Enter를 사람이 직접 보낸 글로 본다(Claude Code는 UserPromptSubmit으로)
       'terminal.resize': (p, c) => { this.relay.resize(this.resolve(p.session).sessionId, p.cols, p.rows, c); return { ok: true }; },
       'terminal.detach': (p, c) => { this.relay.detach(this.resolve(p.session).sessionId, c); return { ok: true }; },
       'terminal.focus': (p, c) => { this.relay.focus(this.resolve(p.session).sessionId, c); this.peers.touch(c); return { ok: true }; }, // P47: 초점을 준 클라이언트가 패널 크기를 정한다

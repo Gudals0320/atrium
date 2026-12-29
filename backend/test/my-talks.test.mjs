@@ -1,4 +1,4 @@
-// "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
+// "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 자동 카드를 기다리는 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,6 +14,7 @@ import { Branch } from '../src/branch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { AUTO_FRESH_MS } from '../src/decisions.mjs';
 import { setChannel, keepChannel, channelCount, CHANNEL_MAX } from '../src/session-channel.mjs';
+import { doneAtOf, withCardDealt } from '../src/session-done.mjs';
 import { bareAgree, pickTold, doingOf, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
 import { rowOf, saidOf, SAID_MAX, PhoneFeed, phoneRoute } from '../src/phone.mjs';
 
@@ -121,7 +122,7 @@ test('시킨 일: 사람 글만, 취소한 글은 빼고, 고친 글로, 첫 요
   await stop();
 });
 
-test('질문 확인 중: 자동 카드를 기다리는 동안만, 카드가 먼저 나가고 꺼진다. 사람이 쓰면 꺼진다', async () => {
+test('자동 카드를 기다리는 중(decisions.askSoon): 기다리는 동안만, 카드가 먼저 나가고 꺼진다. 사람이 쓰면 꺼진다', async () => {
   const { b, add, stop } = await board();
   const s = add('head', { channel: true });
   b.decisions.onSession(s, b.summary(s));
@@ -136,6 +137,18 @@ test('질문 확인 중: 자동 카드를 기다리는 동안만, 카드가 먼�
   b.decisions.onHuman(u.sessionId, 'pane'); assert.equal(b.decisions.askSoon(u.sessionId), false);
   await tick(5); assert.equal(b.casts.filter((c) => c.id === u.sessionId && c.cause === 'ask_soon').at(-1).soon, false);
   await tick(200); assert.equal(b.store.openDecisions(u.sessionId).length, 0);
+  await stop();
+});
+
+test('카드 답은 그 세션의 작업 완료를 끄고, 무시와 미루기는 끄지 않는다', async () => {
+  const { b, store, add, stop } = await board();
+  const h = withCardDealt(b, b.branch.handlers);
+  const mk = (s, kind) => store.addDecision({ sessionId: s.sessionId, name: s.name, question: kind + '?', options: [], createdAt: Date.now(), kind }).id;
+  for (const [name, kind, call, off] of [['a', 'decide', (id) => h['decision.answer']({ id, answer: 'A안' }), true], ['c', 'check', (id) => h['decision.check']({ id, ok: true }), true], ['d', 'do', (id) => h['decision.done']({ id }), false], ['i', 'decide', (id) => h['decision.ignore']({ id }), false], ['z', 'do', (id) => h['decision.snooze']({ id, until: Date.now() + 60000 }), false]]) {
+    const s = add(name, { channel: true }); turn(b, s, '끝'); const at = doneAtOf(s); assert.ok(at);
+    s.rt.turn.endedAt = at - 5; s.rt.turn.startedAt = s.rt.lastAnswerAt = at - 9; // 답이 턴 끝과 같은 때가 되지 않게
+    call(mk(s, kind)); assert.equal(doneAtOf(s) == null, off, name);
+  }
   await stop();
 });
 
@@ -155,12 +168,12 @@ test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확
   await stop();
 });
 
-test('휴대폰 줄: ★ 세션에만 시킨 일·질문 확인 중이 실린다', () => {
-  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
+test('휴대폰 줄: ★ 세션에만 시킨 일·작업 완료가 실린다. 질문 확인 중은 싣지 않는다', () => {
+  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, doneAt: 7, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
   const on = rowOf({ ...base, channel: true }), off = rowOf({ ...base, channel: false });
-  assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
+  assert.equal('askSoon' in on, false); assert.equal(on.doneAt, 7); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
   assert.equal(on.doing.tool, 'Bash'); assert.ok(on.doing.input.command.length <= 91); assert.equal(Object.keys(on.doing.input).length, 2);
-  for (const k of ['channel', 'told', 'askSoon', 'doing']) assert.equal(k in off, false, k);
+  for (const k of ['channel', 'told', 'askSoon', 'doneAt', 'doing']) assert.equal(k in off, false, k);
 });
 
 test('휴대폰 줄의 마지막 답 앞부분: 표·코드 울타리·꾸밈 기호 없이 한 문단, 상한', () => {

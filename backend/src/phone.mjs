@@ -15,6 +15,7 @@ import { transcriptPathFor } from './launch.mjs';
 import { cancellable } from './delivery.mjs'; // 감사 원격 R6: 취소 가능 여부
 import { isLaneCard } from './lane-drive.mjs';
 import { readGroups } from './ws-groups.mjs';
+import { dealt } from './session-done.mjs';
 const FINAL_STATUS = new Set(['confirmed', 'unconfirmed', 'failed', 'cancelled']); // 끝난 전달 // P504: 레인 카드는 guard 칸을 싣는다
 
 export const LINE_MAX = 120;
@@ -66,11 +67,11 @@ export function rowOf(s) {
   if (s.hooked === false) r.hooked = false; // 스티어링할 수 없다(lib/steer.js steerBlock)
   if (s.orch && s.orch.on) r.orch = { on: true }; // P379: 자체 오케스트레이션 세션은 스티어링 없이 대기열만(steerBlock 'orchestrates')
   if (s.flavor) r.flavor = s.flavor;
-  if (s.channel) { // 내 채널 ★과 "내 대화" 탭의 칸: 시킨 일, 질문 확인 중, 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
+  if (s.channel) { // 내 채널 ★과 "내 대화" 탭의 칸: 시킨 일, 작업 완료(끝난 때, session-done.mjs), 지금 하는 일. ★가 아닌 줄에는 싣지 않는다
     r.channel = true;
     if (s.told) r.told = { text: clip(s.told.text, 160), at: s.told.at };
     if (s.lastAnswer) r.said = saidOf(s.lastAnswer);
-    if (s.askSoon) r.askSoon = true;
+    if (s.doneAt) r.doneAt = s.doneAt;
     if (s.doing) r.doing = { tool: s.doing.tool, input: Object.fromEntries(Object.entries(s.doing.input || {}).slice(0, 2).map(([k, v]) => [k, clip(v, 90)])) };
   }
   if (s.billing === 'api' || s.billing === 'sdk') r.billing = s.billing; // P359: API 키 과금 세션. P363: SDK 세션(카드의 SDK 표시)
@@ -244,6 +245,7 @@ export function phoneHandlers(b) {
       if (c && b.relay && b.relay.noteInput) b.relay.noteInput(s.sessionId, c); // 감사 원격 R5: 터미널을 붙인 기기면 크기를 가져간다(마지막 입력 클라이언트)
       s.lastUserInputAt = Date.now();
       b.touch(s);
+      dealt(b, s, 'phone');
       if (c && b.peers) b.peers.touch(c);
       return { ok: true };
     },
