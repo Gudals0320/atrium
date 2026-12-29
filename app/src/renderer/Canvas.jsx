@@ -56,6 +56,7 @@ import { perfLog } from './perf.js';
 import { reuseNode, sameList, sameFields, sessionNode } from './lib/node-reuse.js'; // P146: 바뀐 노드만 다시 그리기
 import { noteRebuild } from './perf-trace.js'; // P146: 성능 기록
 import { enterView, dockRect, isViewing, NAV_GAP, NAV_MS } from './lib/nav.js'; // P10: 덩어리 안의 노드로 들어갈 때 덩어리 전체. P26: 85% 채우기, 이미 보고 있으면 그대로
+import { lateFocusOk } from './lib/late-focus.js';
 import { enterSession } from './touch.js';
 import { wakeSession } from './sleep.js'; // P21
 import { t as tr, errText, useT } from './lib/i18n.js'; // P16: 이 파일은 t를 메모·칸반 종류 이름으로도 쓴다
@@ -808,9 +809,9 @@ export function Canvas() {
       const r = getState().nodes.get(id);
       if (!r) return;
       const el = wrapRef.current;
-      const s = getState().sessions.get(id);
+      const s = getState().sessions.get(id), hand = { since: Date.now(), from: document.activeElement };
       if (s) noteWorkspace(s.workspaceKey, { view: true }); // P124: 누른(초점을 준) 노드의 워크스페이스가 터미널을 갖는 워크스페이스가 된다
-      if (focusTerminal) setPendingInput(!isReading(s, getState().settings, getState().termOnce) ? id : null); // H4: 터미널이 붙기 전에 친 글을 모은다. 읽기 카드는 모으지 않고, 앞서 누른 카드로도 보내지 않는다
+      if (focusTerminal) setPendingInput(!isReading(s, getState().settings, getState().termOnce) ? id : null, hand); // H4: 터미널이 붙기 전에 친 글을 모은다. 읽기 카드는 모으지 않고, 앞서 누른 카드로도 보내지 않는다
       if (focusTerminal && s && s.state === 'sleeping') wakeSession(id, { why: 'click' }); // P21(D4): 눌러 들어가면 깨운다(깬 뒤 터미널이 붙는다)
       // P10: 덩어리 안의 노드면 덩어리 전체가 들어오게(lib/nav.js). 초점과 터미널 입력은 누른 노드로 간다
       const d = dockOf(id);
@@ -828,7 +829,7 @@ export function Canvas() {
       enterSession(id);
       setFocus(id, { terminal: focusTerminal && !viewOnly });
       markSeen(id);
-      if (focusTerminal && !viewOnly) setTimeout(() => setFocus(id, { terminal: true }), 700); // 터미널이 붙은 뒤 한 번 더
+      if (focusTerminal && !viewOnly) setTimeout(() => { if (getState().focusId === id && lateFocusOk(id, hand)) setFocus(id, { terminal: true }); }, 700); // 터미널이 붙은 뒤 한 번 더. 그사이 사람이 초점을 옮겼으면 뺏지 않는다
     };
   }, [rf, schedule, fitAll, insetNow, regionInset]);
 

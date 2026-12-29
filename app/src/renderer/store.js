@@ -285,7 +285,8 @@ export function setBottomPin(v) { state.bottomPin = !!v; try { if (v) sessionSto
 export function markArranged(key, on) { state.arranged = new Set(state.arranged); if (on) state.arranged.add(key); else state.arranged.delete(key); changed(); }
 // H4: 노드를 눌러 들어갔다. 터미널이 붙기 전에 친 글은 모았다가 붙으면 넣는다(8초까지)
 export const PENDING_INPUT_MS = 8000;
-export function setPendingInput(id) { state.pendingInput = id ? { id, buf: '', at: Date.now() } : null; }
+// hand: 누른 때와 그때 초점이 있던 요소(lib/late-focus.js). 터미널이 붙을 때 초점을 줘도 되는지 본다
+export function setPendingInput(id, hand = null) { state.pendingInput = id ? { id, buf: '', at: Date.now(), hand } : null; }
 export function pendingFor(id) { const p = state.pendingInput; return p && p.id === id && Date.now() - p.at < PENDING_INPUT_MS ? p : null; }
 export function takePendingInput(id) {
   const p = pendingFor(id);

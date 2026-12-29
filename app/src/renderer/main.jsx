@@ -49,6 +49,7 @@ import { DesktopImportDialog } from './DesktopImport.jsx'; // P34
 import { Sidebar } from './Sidebar.jsx'; // P7(J5): 평소에 닫힌 왼쪽 사이드바
 import { SearchBox, SelectionBar } from './Search.jsx';
 import { keyToData, closeKeyTargets, boardArrowKey, boardShortcut, viewTabKey, spaceHoldReady, spaceHoldStep, SPACE_HOLD_MS } from './lib/keys.js';
+import { watchHands } from './lib/late-focus.js';
 import { renameKeyTarget } from './lib/session-name.js'; // P66: F2로 고른 노드의 이름 바꾸기
 import { CloseDialog } from './SessionNode.jsx';
 import { AppBoundary } from './ErrorBoundary.jsx';
@@ -63,6 +64,7 @@ import { BRAND_WORDMARK } from './lib/icons.jsx'; // 처음 화면의 텍스트 
 // P355: 판 화면의 xyflow 스토어를 TerminalView에 넘긴다(term-flow.js)
 function FlowBridge({ children }) { return <FlowApi.Provider value={useStoreApi()}>{children}</FlowApi.Provider>; }
 
+watchHands(); // 늦은 터미널 초점이 사람이 옮긴 초점을 뺏지 않게(lib/late-focus.js)
 const editable = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || (t.closest && t.closest('.xterm')));
 
 function Dialogs() {

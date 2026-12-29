@@ -23,6 +23,7 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { FitAddon } from '@xterm/addon-fit';
 import { api } from './api.js';
 import { useStore, getState, takePendingInput, pendingFor } from './store.js';
+import { lateFocusOk } from './lib/late-focus.js';
 import { earlyInput } from './lib/term-early.js'; // P358: 휴대폰 페이지에서 붙기 전에 친 글
 import { wrapPaste, wheelToSgr, wheelSteps, shellWheelLines, sgrWheel, wheelAction, setsMouseMode, filterMouse, REPORT_BUDGET, keyAction, frameBytes, unscalePoint, clearsSelection, copyText, copyOnRelease, REDRAW_PREFIX, joinBytes } from './lib/term-input.js';
 import { copyPayload, wantsRaw } from './lib/term-table.js';
@@ -526,7 +527,7 @@ export function TerminalView({ sessionId, width, height, onActivate, onInput, fo
           { const early = st.early.take(); if (early) { perfLog('early_input', { sessionId, chars: early.length }); send(early); } } // P358
           if (again) { perfLog('term_reattached', { sessionId, pid: r.controllerPid }); return; }
           // H4: 들어가며 친 글이 있으면 넣고 터미널에 초점을 준다
-          if (pendingFor(sessionId)) { const buf = takePendingInput(sessionId); if (buf) { perfLog('pending_input', { sessionId, chars: buf.length }); send(buf); } term.focus(); }
+          const p = pendingFor(sessionId); if (p) { const buf = takePendingInput(sessionId); if (buf) { perfLog('pending_input', { sessionId, chars: buf.length }); send(buf); } if (!p.hand || lateFocusOk(sessionId, p.hand)) term.focus(); }
         })
         .catch((e) => { st.ready = false; if (st.alive) setStatus({ kind: 'error', reason: e.message }); });
     };
