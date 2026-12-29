@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { holdReason, bottomNext, HIDE_DELAY_MS } from '../src/renderer/lib/bottom.js';
-import { pillWanted, voiceElapsed, stopOnHide, voiceErrorKey } from '../src/renderer/lib/voice-text.js';
+import { pillWanted, voiceElapsed, stopOnHide, voiceErrorKey, enterFree } from '../src/renderer/lib/voice-text.js';
 import en from '../src/renderer/locales/en.js';
 import ko from '../src/renderer/locales/ko.js';
 import { autoTag } from '../src/renderer/lib/cmd-input.js';
@@ -74,4 +74,18 @@ test('멈춘 까닭 문구: 말 없음·창 숨김, 두 사전에 있다', () =>
   assert.equal(voiceErrorKey('limit'), 'voice.limit');
   for (const d of [en, ko]) for (const k of ['silence', 'hidden', 'pillStop', 'pillStopShort']) assert.ok(d.voice[k], k);
   assert.match(ko.voice.silence, /30초/);
+});
+
+// 녹음 중 Enter: 초점이 글 칸·터미널·대화상자·메뉴가 아니면 녹음 중인 입력칸이 받는다
+test('enterFree: 초점이 어디면 녹음 중인 칸을 보내는가', () => {
+  const el = (sel, parent = null) => { const me = { parentElement: parent, closest: (q) => { for (let x = me; x; x = x.parentElement) if (q.split(',').some((s) => x.sel === s.trim())) return x; return null; }, contains: (o) => { for (let x = o; x; x = x.parentElement) if (x === me) return true; return false; }, sel }; return me; };
+  const body = el('body'), row = el('row', body), field = el('textarea', row), mic = el('button', row), svg = el('svg', mic), steer = el('button', row), tool = el('button', body);
+  const at = (x, more = {}) => enterFree(x, { mic, field, ...more });
+  assert.equal(at(body), true); assert.equal(at(null), true); assert.equal(at({}), true);
+  assert.equal(at(mic), true); assert.equal(at(svg), true); assert.equal(at(mic, { byKey: true }), true);
+  assert.equal(at(field), false, '그 입력칸은 제 키 처리가 있다'); assert.equal(at(el('textarea', body)), false); assert.equal(at(el('input', body)), false);
+  assert.equal(at(el('x', el('.xterm', body))), false); assert.equal(at(el('button', el('[role="dialog"]', body))), false); assert.equal(at(el('button', el('[role="menu"]', body))), false);
+  assert.equal(at(tool), true, '마우스로 누른 도구 줄'); assert.equal(at(tool, { byKey: true }), false, '키보드로 고른 단추');
+  assert.equal(at(el('button', el('.mt-kill', body))), false, '노드 안 닫기 확인'); const list = el('[tabindex="0"]', body); assert.equal(at(list, { byKey: true }), false, '방향키로 고른 목록 줄'); assert.equal(at(list), true);
+  assert.equal(at(steer), false, '같은 줄의 지금 보내기'); assert.equal(at(body, { modal: true }), false);
 });

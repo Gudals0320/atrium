@@ -11,9 +11,8 @@
 // - 멈추면 엔진이 남은 소리를 확정해 done을 줄 때까지 기다린다(finishWaitMs, 모델을 불러오는 중이면 준비된 뒤부터 잰다). 못 받으면 error(timeout)로 끝나고
 //   창은 그 초안을 보내지 않는다
 // - 다듬기(voice-fix.mjs, 설정 voiceFix·키가 있을 때만): 확정 글을 먼저 voice.text로 보내고 Haiku 다듬기를 비동기로 부른다. 바뀌면 그 클라이언트에 voice.fix {id, seq, from, to}.
-//   창은 그 토막이 손대지 않은 그대로일 때만 바꾼다. 보내기로 멈췄으면(reason send) 엔진의 마지막 확정(done) 뒤 진행 중 다듬기를 fixWaitMs까지 기다렸다
-//   voice.end를 보낸다(녹음 중 보내기가 그때의 글로 보낸다. 못 받으면 원문 그대로, 실패가 아니다). 마이크 단추·숨김 등으로 멈추면 지금처럼 곧바로 끝내고,
-//   끝난 뒤 FIX_LATE_MS 안에 온 다듬기도 그 녹음 id로 보낸다(창이 그 녹음의 토막을 그만큼 기억한다). 연결이 끊겼으면 보내지 않는다.
+//   창은 그 토막이 손대지 않은 그대로일 때만 바꾼다. 어떻게 멈추든 다듬기를 기다리지 않고 엔진의 마지막 확정(done)에서 끝낸다. 보내기로 멈췄으면(reason send)
+//   그 글은 이미 나갔으니 끝난 뒤 온 다듬기는 버리고, 마이크 단추·숨김 등이면 끝난 뒤 FIX_LATE_MS 안에 온 것도 그 녹음 id로 보낸다(창이 그 녹음의 토막을 그만큼 기억한다). 연결이 끊겼으면 보내지 않는다.
 //   문맥: voice.start의 context {sessionId | names}로 받는 세션을 알면 contextOf가 그 세션 이름·워크스페이스·최근 대화의 용어를 준다. 같은 녹음의 앞 확정 글도 준다
 //   로그 끝 줄에는 다듬기 횟수·결과별 수·걸린 시간만 남기고 글은 남기지 않는다
 export const VOICE_SAMPLE_RATE = 16000;
@@ -29,7 +28,6 @@ export function voiceEndReason(cause) {
   return cause;
 }
 export const FIX_LATE_MS = 10 * 1000; // 녹음이 끝난 뒤에도 다듬기를 보내는 시간(창도 그 녹음의 토막을 이만큼 기억한다)
-export const VOICE_FIX_WAIT_MS = 2500; // 마지막 확정 뒤 진행 중 다듬기를 기다리는 상한(voice-fix.mjs와 같은 값)
 export const NO_ENGINE_MESSAGE = 'Voice input needs the local speech engine. Install it in Settings › Voice.';
 
 // 확정 글 잇기: 앞 확정 글이 있으면 빈칸 하나로 띄운다
@@ -44,8 +42,8 @@ const err = (code, message) => Object.assign(new Error(message), { code });
 export class VoiceRelay {
   // engine: VoiceEngine(시험은 가짜 sidecar로). language: () => 'auto'|'ko'|… (설정)
   // fixer: VoiceFixer(없으면 다듬기 없음). contextOf: async (context) => 다듬기 문맥 | null
-  constructor({ engine, language = () => null, log = () => {}, maxMs = VOICE_MAX_MS, maxStreams = VOICE_MAX_STREAMS, maxFrame = VOICE_MAX_FRAME, finishWaitMs = FINISH_WAIT_MS, finishLoadCapMs = FINISH_LOAD_CAP_MS, idleMs = VOICE_IDLE_MS, fixer = null, contextOf = async () => null, fixWaitMs = VOICE_FIX_WAIT_MS } = {}) {
-    Object.assign(this, { engine, language, log, maxMs, maxStreams, maxFrame, finishWaitMs, finishLoadCapMs, idleMs, fixer, contextOf, fixWaitMs });
+  constructor({ engine, language = () => null, log = () => {}, maxMs = VOICE_MAX_MS, maxStreams = VOICE_MAX_STREAMS, maxFrame = VOICE_MAX_FRAME, finishWaitMs = FINISH_WAIT_MS, finishLoadCapMs = FINISH_LOAD_CAP_MS, idleMs = VOICE_IDLE_MS, fixer = null, contextOf = async () => null } = {}) {
+    Object.assign(this, { engine, language, log, maxMs, maxStreams, maxFrame, finishWaitMs, finishLoadCapMs, idleMs, fixer, contextOf });
     this.streams = new Map(); // client → stream
     this.byN = new Map(); // 엔진 녹음 번호 → stream
     this.n = 0;
@@ -83,7 +81,9 @@ export class VoiceRelay {
   async startOne(p, client) {
     if (this.dropped.has(client)) throw err('voice_failed', 'client closed');
     const old = this.streams.get(client);
-    if (old) this.close(old, 'replaced');
+    if (old) { // 보내려고 마지막 글을 기다리던 녹음이면 못 받은 것으로 끝낸다(창이 잘린 글을 보내지 않고 초안을 둔다)
+      if (old.finishing && old.reason === 'send') { old.upError = 'replaced'; this.end(old, 'error'); } else this.close(old, 'replaced');
+    }
     if (!(await this.engine.available())) { const m = this.engine.missing; throw m ? err(m.code, m.message) : err('voice_no_engine', NO_ENGINE_MESSAGE); }
     if (this.streams.size >= this.maxStreams) throw err('voice_busy', 'too many voice streams (max ' + this.maxStreams + ')');
     const n = ++this.n;
@@ -129,6 +129,7 @@ export class VoiceRelay {
   }
   // 멈춤: 엔진에 소리 끝을 알리고 done(남은 확정 글)을 기다린다
   finish(s, reason) {
+    if (!s.ended && s.finishing && reason === 'send') s.reason = 'send'; // 이미 멈추던 녹음을 보내기로 했다: 밀리면 못 받은 것으로 끝내고 늦은 다듬기는 버린다
     if (s.ended || s.finishing) return;
     s.finishing = true; s.reason = reason; s.finishAt = Date.now();
     this.engine.close(s.n);
@@ -180,7 +181,7 @@ export class VoiceRelay {
       if (seq && s.fix) this.fixFinal(s, seq, f.trim(), before);
       return;
     }
-    if (m.ev === 'done') { this.afterFixes(s, () => this.end(s, s.reason || 'user')); return; }
+    if (m.ev === 'done') { this.end(s, s.reason || 'user'); return; }
     if (m.ev === 'error') { s.upError = String(m.type || 'error'); this.end(s, 'error'); }
   }
 
@@ -201,21 +202,11 @@ export class VoiceRelay {
     fx.pending.add(job);
     job.finally(() => fx.pending.delete(job));
   }
-  // 다듬기 결과를 아직 보낼 수 있는가: 녹음 중이거나, 끝난 지 FIX_LATE_MS 안이고 연결이 살아 있다(보내기 기다림을 넘긴 것은 버린다)
+  // 다듬기 결과를 아직 보낼 수 있는가: 녹음 중이거나, 끝난 지 FIX_LATE_MS 안이고 연결이 살아 있다(보낸 글의 것은 버린다)
   fixLive(s) {
     if (!s.ended) return true;
-    if (s.endReason === 'client_closed' || s.endReason === 'error' || s.fixCut) return false;
+    if (s.endReason === 'client_closed' || s.endReason === 'error' || s.reason === 'send') return false;
     return Date.now() - s.endAt < FIX_LATE_MS;
-  }
-  // 엔진의 마지막 확정 뒤: 보내기로 멈췄으면 진행 중 다듬기를 fixWaitMs까지 기다렸다 끝낸다(그 사이 시간 상한은 끈다). 다른 멈춤은 곧바로
-  afterFixes(s, then) {
-    if (!s.fix || !s.fix.pending.size || s.reason !== 'send') { then(); return; }
-    if (s.finishTimer) clearTimeout(s.finishTimer);
-    let fired = false;
-    const go = () => { if (fired) return; fired = true; clearTimeout(t); then(); };
-    const t = setTimeout(() => { s.fixCut = true; go(); }, this.fixWaitMs); // 보낸 글은 이미 원문: 늦은 결과는 버린다
-    s.timers.push(t);
-    Promise.allSettled([...s.fix.pending]).then(go);
   }
   // 끝: 클라이언트에 알리고(끊긴 클라이언트는 빼고) 엔진의 녹음을 정리한다
   end(s, reason, { notify = true } = {}) {

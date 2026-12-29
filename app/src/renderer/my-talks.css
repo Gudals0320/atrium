@@ -44,7 +44,7 @@
 
 
 /* 입력칸 */
-.mt-tk-in { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; margin: 2px max(12px, calc((100% - 900px) / 2)) 12px; padding: 4px; border: 1px solid var(--panel-line-2); border-radius: 15px; background: var(--chrome-bg-2); } .mt-tk-in:focus-within { border-color: var(--accent-line); } .mt-tk-in > .mt-voice-live { flex: 1 0 100%; padding: 4px 8px 0; box-sizing: border-box; }
+.mt-tk-in { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; margin: 2px max(12px, calc((100% - 900px) / 2)) 12px; padding: 4px; border: 1px solid var(--panel-line-2); border-radius: 15px; background: var(--chrome-bg-2); } .mt-tk-in:focus-within { border-color: var(--accent-line); } .mt-tk-in > .mt-voice-live.sending { opacity: .8; } .mt-tk-in > .mt-voice-live.sending b { font-weight: 650; } .mt-tk-in > .mt-voice-live { flex: 1 0 100%; padding: 4px 8px 0; box-sizing: border-box; }
 .mt-tk .mt-tk-in .ib { flex: none; position: relative; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--text-2); } .mt-tk-in .ib .mt-i { width: 17px; height: 17px; } .mt-tk .mt-tk-in .send { background: var(--cmd-btn-bg); color: var(--cmd-btn-ink); } .mt-tk .mt-tk-in[data-has] .send { background: var(--accent); color: var(--accent-ink); }
 .mt-tk-text { flex: 1; min-width: 0; margin: 0; padding: 7px 4px; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 14.5px/20px var(--font-ui); height: 34px; box-sizing: border-box; scrollbar-width: none; } .mt-tk-text::placeholder { color: var(--cmd-ph); white-space: nowrap; }
 
