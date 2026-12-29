@@ -36,7 +36,7 @@ Each repository gets its own region on the canvas, and each session in it is a l
 
 ### Your own conversations, always open
 
-![My chats: four starred sessions side by side, each with its project, what you asked and its state, one of them asking a question with answer buttons](.github/images/my-chats.png)
+![My chats: nine starred sessions by name and state in the row on top, four of them open side by side, one asking a question with answer buttons](.github/images/my-chats.png)
 
 Star the few sessions you talk to yourself, usually one lead per project (**Add chat** on that screen, or **My channel** in the card's ⋯ menu), and press `Tab`. **My chats** keeps all of them open next to each other, so you do not forget one while you work with another. The row on top shows every session by name and whether it is working, has a new answer, waits for its workers or needs you. Questions come with answer buttons above the message box. You see four conversations at a time; with more, drag the frame in the top row to the next four. The phone shows the same sessions in the same order.
 
