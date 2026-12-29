@@ -42,6 +42,7 @@ test('전환: 판의 상태·runtime → transit·transitAt', () => {
   assert.equal(transitOf({ state: 'ready' }, { waking: { at: 1 }, rt: {} }).transit, 'waking');
   assert.equal(transitOf({ state: 'sleeping' }, { rt: { sleep: { at: 9, going: true } } }).transit, 'sleeping');
   assert.equal(transitOf({ state: 'working', estimate: 'compacting' }, { rt: {} }).transit, 'compacting');
+  assert.equal(transitOf({ state: 'working' }, { rt: { workSince: 1, compact: { at: 5, endedAt: null, behind: true } } }).transit, 'compacting', '뒤에서 도는 압축도');
   const t = transitOf({ state: 'ready' }, { wokeAt: 100, rt: { launchedAt: 50, compact: { at: 10, endedAt: 120 } } });
   assert.deepEqual(t, { transit: null, transitAt: 120 });
   assert.deepEqual(transitOf({ state: 'ready' }, { rt: {} }), { transit: null, transitAt: null });

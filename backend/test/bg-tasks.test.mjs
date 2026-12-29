@@ -44,6 +44,13 @@ test('하위 에이전트가 제 안에서 돌리는 명령은 이 세션의 셸
   applyHook(rt, stop([inner, dev]), T + 20); assert.ok(!backgroundList(rt.bg, null, T + 20).items.some((x) => x.sub), '하위 에이전트가 끝난 뒤에도 도는 셸은 보인다');
 });
 
+test('시작한 때를 모르는 제 셸(판이 꺼진 사이 띄움)은 하위 에이전트가 돌아도 남고, SDK 세션의 셸은 턴 끝에도 시간이 이어진다', () => {
+  const dev = { id: 'b1', type: 'shell', status: 'running', description: 'Dev server' }, agent = { id: 'a1', type: 'subagent', status: 'running', description: '조사' };
+  const rt = newRuntime(); applyHook(rt, stop([dev]), T); applyHook(rt, stop([dev, agent]), T + 9); assert.ok(!backgroundList(rt.bg, null, T + 9).items.some((x) => x.sub));
+  const sdk = newRuntime(); sdk.sdkBg = { list: [{ id: 'b1', type: 'shell', label: 'Dev server', startedAt: T }], listAt: T, pending: {}, at: T };
+  applyHook(sdk, stop([dev, agent]), T + 9); assert.deepEqual(sdk.bg.tasks.map((x) => [x.id, x.startedAt || null, !!x.sub]), [['b1', T, false], ['a1', null, false]]);
+});
+
 test('기록의 알림으로 끝남을 안다: 끝난 상태가 적힌 것만, 묶인 알림도', () => {
   const note = (id, st) => `<task-notification>\n<task-id>${id}</task-id>\n${st ? `<status>${st}</status>\n` : '<event>한 줄</event>\n'}</task-notification>`;
   const msgs = [{ role: 'user', text: note('b1', 'completed') + note('b2', 'failed') }, { role: 'assistant', text: note('b3', 'completed') }, { role: 'user', text: note('m1') }, { role: 'user', text: '<task-id>b4</task-id><status>completed</status>' }];

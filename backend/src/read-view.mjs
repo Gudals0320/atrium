@@ -78,7 +78,7 @@ export function runningOf(rt, msgs) {
   const l = [...pre].reverse(), live = rt.tools ? new Map(rt.tools.map((y) => [y.id, y])) : null;
   const x = l.find((y) => !SHELL_TOOLS.test(y.tool) && y.toolUseId && !done.has(y.toolUseId) && (!live || live.has(y.toolUseId))) || l.find((y) => y.tool === 'REPL');
   if (!x) return null;
-  const poll = live && x.tool === 'REPL' ? rt.tools.find((y) => y.tool === 'Poll') : null, at = poll ? poll.at : live && live.has(x.toolUseId) ? live.get(x.toolUseId).at : null; // poll: 안에 도는 도구 없이 기다리기만 한다
+  const poll = live && x.tool === 'REPL' ? [...rt.tools].reverse().find((y) => y.tool === 'Poll' && !done.has(y.id)) : null, at = poll ? poll.at : live && live.has(x.toolUseId) ? live.get(x.toolUseId).at : null; // poll: 안에 도는 도구 없이 기다리기만 한다
   let input = null; try { input = JSON.parse(x.input); } catch { /* 요점 없이 이름만 */ }
   const g = gistInput(x.tool, input);
   if (g.command && !g.description && x.tool !== 'REPL') { // 안의 명령에 설명이 없으면 그 REPL의 설명으로

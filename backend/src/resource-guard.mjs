@@ -36,6 +36,7 @@
 //     PC_RULE.quietMs 동안은 다시 만들지 않는다(pcStep). 카드에는 PC 전체에서 CPU를 가장 많이 쓴 프로세스(이름·PID·CPU·우선순위·판 세션 | 판 밖)와 까닭을 적는다.
 //     카드 보기는 그 세션으로 가기와 30분 묻지 않기뿐이다(우선순위 낮추기 단추는 두지 않는다: 리드 2026-11-29).
 import { descendants, suspectTree } from './resources.mjs';
+import { compactOpen } from './state.mjs';
 import { PRIO, setPrio, getPrio } from './proc-control.mjs';
 import { LANE_SID, isLaneCard } from './lane-drive.mjs'; // P501: 레인 판 카드(같은 kind guard)는 이 모듈의 것이 아니다
 
@@ -113,7 +114,7 @@ export function transitHold(row, now, seenAt = null, grace = TRANSIT_GRACE_MS) {
 //   d: deriveState(rt) 결과, s: 판의 세션(waking, wokeAt, rt). 순수 함수
 export function transitOf(d, s) {
   const rt = (s && s.rt) || {};
-  const transit = s && s.waking ? 'waking' : rt.sleep && rt.sleep.going ? 'sleeping' : d && d.state === 'starting' ? (d.moving ? 'moving' : 'starting') : d && d.estimate === 'compacting' ? 'compacting' : null;
+  const transit = s && s.waking ? 'waking' : rt.sleep && rt.sleep.going ? 'sleeping' : d && d.state === 'starting' ? (d.moving ? 'moving' : 'starting') : d && (d.estimate === 'compacting' || (d.state === 'working' && compactOpen(rt))) ? 'compacting' : null; // 뒤에서 도는 압축도 메모리를 쓴다
   const at = Math.max((s && s.wokeAt) || 0, (rt.compact && rt.compact.endedAt) || 0, rt.launchedAt || 0, (rt.sleep && !rt.sleep.going && rt.sleep.at) || 0);
   return { transit, transitAt: at > 0 ? at : null };
 }
