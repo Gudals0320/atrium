@@ -100,8 +100,20 @@ export const easeOut = (k) => 1 - Math.pow(1 - k, 3);
 // 올가미를 놓은 뒤(와 Shift+휠을 멈춘 뒤) 가까운 자리로 미끄러지는 때와 모양. 반 칸만 가도 눈에 보이게 짧지 않고, 처음이 덜 급하다. 멀리 돌아갈 때(Esc)는 glideMs만큼
 export const settleMs = (dist) => Math.max(Math.round(300 + 80 * Math.min(1, Math.abs(dist))), glideMs(dist));
 export const settleEase = (k) => 1 - Math.pow(1 - k, 2.4);
-// 자리에 선 뒤 크게 뜬 세션 이름이 온전히 남는 때, 그 뒤 떠오르며 옅어지는 때(my-talks.css의 .4s보다 한 프레임쯤 길게)
-export const NAMES_HOLD_MS = 450, NAMES_OUT_MS = 420;
+// 크게 뜬 세션 이름(올가미와 Shift+휠). 자리에 선 뒤 마우스가 움직일 때까지 온전히 남고, 그 뒤 떠오르며 옅어진다. 사람이 맞춰 볼 값은 모두 여기 있다
+export const NAMES_HOLD_MS = 450; // 마우스가 바로 움직여도 적어도 이만큼은 남는다
+export const NAMES_MAX_MS = 4000; // 움직이지 않으면 여기까지
+export const NAMES_MOVE_PX = 6; // 이만큼 움직여야 움직인 것이다(손 떨림과 놓는 손짓은 아니다)
+export const NAMES_OUT_MS = 420; // 옅어지는 때(my-talks.css의 .4s보다 한 프레임쯤 길게)
+// Shift+휠: 눈금마다 뛰지 않고 갈 곳을 옮기며 이어서 미끄러진다. 마지막 눈금 뒤 WHEEL_IDLE_MS가 지나면 민 쪽의 가까운 자리로
+export const WHEEL_IDLE_MS = 160;
+export const WHEEL_PULL = 22; // 끌어당기는 세기(1/초). 크면 빨리 붙는다. 22면 한 칸을 0.4초쯤에
+// 튀지 않고 끌려가는 한 걸음(임계 감쇠): 자리 x, 빠르기 v(초마다), 갈 곳 to, 지난 때 dt(초) → [자리, 빠르기]. 갈 곳이 바뀌어도 빠르기가 이어진다
+export function pull(x, v, to, dt, w = WHEEL_PULL) {
+  const d = x - to, c = (v + w * d) * dt, e = Math.exp(-w * dt), nx = to + (d + c) * e;
+  return d * (nx - to) < 0 ? [to, 0] : [nx, (v - w * c) * e];
+}
+export const wheelStop = (x, dir, end) => clamp(dir > 0 ? Math.ceil(x - 0.05) : Math.floor(x + 0.05), 0, end);
 // i번째 칸이 화면에 나와 있는 몫 → { l, r(가려진 왼쪽·오른쪽 0~1), v(보이는 몫) }
 export function coverOf(i, pos, per) {
   const l = clamp(pos - i, 0, 1), r = clamp(i + 1 - pos - per, 0, 1);
