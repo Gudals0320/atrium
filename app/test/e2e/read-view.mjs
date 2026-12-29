@@ -124,6 +124,7 @@ const FAKE = ({ patch, phone }) => {
     (window.__last = window.__last || {})[m] = p;
     if (m === 'session.read' && window.__patch[id]) return window.__read(p).then((r) => (window.__pen ? window.__pen(r, id) : r));
     if (m === 'session.editResend' && window.__patch[id]) { await new Promise((z) => setTimeout(z, 900)); return window.__editAnswer; }
+    if (m === 'session.editCheck' && window.__patch[id]) { await new Promise((z) => setTimeout(z, 250)); return window.__checkAnswer; }
     if (!window.__real && ['session.wake', 'session.keys', 'session.send'].includes(m)) return {};
     if (m === 'session.stopTurn' && window.__patch[id]) return window.__stopAnswer || { sent: true };
     if (phone && window.__scheds && /^schedule\./.test(m)) { // 지어낸 예약
@@ -400,7 +401,7 @@ async function halt() {
 const PEN = () => { window.__cut = null; window.__pen = async (r, id) => {
   const S = (window.__penAt = window.__penAt || {}); if (S[id] == null) { const a = await window.__read({ session: id }), m = (a.messages || []).filter((x) => x.role === 'user' && x.who && x.who.k === 'human').pop(); if (m) S[id] = m.seq; }
   const c = window.__cut; if (c && c.id === id && r.ok) { const fresh = { seq: c.at + 0.5, role: 'user', who: { k: 'human' }, at: Date.now(), text: c.text }; return { ...r, gone: [[S[id], c.at]], messages: r.firstSeq !== undefined ? r.messages.filter((x) => x.seq < S[id]).concat(fresh) : [fresh], lastSeq: c.at + 0.5, edit: c.at + 0.5 }; }
-  return { ...r, edit: S[id] ?? null };
+  return { ...r, edit: S[id] ?? null, ...(window.__older && r.messages ? { messages: r.messages.map((x) => (x.role === 'user' && x.who && x.who.k === 'human' ? { ...x, ed: true } : x)) } : {}) };
 }; };
 const FIX = (sel) => {
   const q = document.querySelector(sel), g = (s) => q.querySelector(s), R = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom) }; };
@@ -432,16 +433,44 @@ async function fix() {
     await page.evaluate(([id, t]) => { window.__cut = { id, at: 9e9, text: t }; }, [ids[name], '고친 글']); await set(name, { ...idle, lastActivityAt: Date.now() + 5 }); await sleep(900); x = await see(); check(where + ': 새 글이 오면 글 칸이 사라지고 옛 글도 없다', !x.box && x.mine[x.mine.length - 1] === '고친 글' && !x.mine.includes(old), x.mine);
     await set(name, { state: 'waiting', ask: { kind: 'permission', tool: 'Bash', question: 'q', summary: 'x', since: Date.now(), choices: [{ n: 1, label: 'Yes' }] } }); x = await see(); check(where + ': 질문이 떠 있으면 연필이 없다', x.pens === 0); await set(name, idle);
   };
+  // 앞 메시지: 연필, 확인 한 줄, 파일 체크칸, 결과 한 줄
+  const OLDER = (sel) => {
+    const q = document.querySelector(sel), g = (s) => q.querySelector(s), T = (e) => (e ? Math.round(e.getBoundingClientRect().top - g('[data-role=read-log]').getBoundingClientRect().top + g('[data-role=read-log]').scrollTop) : null), b = g('[data-role=read-editbox]'), f = g('[data-field=read-edit-files]'), R = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+    const pen = g('.rv-mine.old .rv-pen'), tops = [...q.querySelectorAll('[data-role=read-me]')].map(T), drop = g('[data-role=read-edit-drop]');
+    return { olds: q.querySelectorAll('.rv-mine.old').length, pens: q.querySelectorAll('[data-action=read-edit]').length, tops, seen: pen ? getComputedStyle(pen).opacity === '1' : false, k: b && b.dataset.k, text: b && g('[data-field=read-edit]').value, drop: drop && drop.textContent, rows: drop ? Math.round(drop.clientHeight / parseFloat(getComputedStyle(drop).lineHeight)) : 0, files: f ? f.checked : null, small: b && b.querySelector('.files small') ? b.querySelector('.files small').textContent : null, btn: b && g('[data-action=read-edit-send]').textContent, why: g('[data-role=read-edit-why]') ? g('[data-role=read-edit-why]').textContent : null, wrote: g('[data-role=read-edit-wrote]') ? g('[data-role=read-edit-wrote]').textContent : null,
+      out: b ? [...b.querySelectorAll('*')].filter((e) => R(e)[1] > R(b)[1] + 1 || R(e)[0] < R(b)[0] - 1).length : 0, wide: document.documentElement.scrollWidth - innerWidth, n: window.__calls.filter((m) => m === 'session.editResend').length, c: window.__calls.filter((m) => m === 'session.editCheck').length, last: (window.__last || {})['session.editResend'] };
+  };
+  const oldRun = async (where, { page, sel, name, touch, set }) => {
+    const see = () => page.evaluate(OLDER, sel), P = (a) => sel + ' [data-action=' + a + ']', hit = (s) => (touch ? page.tap(s) : page.click(s)), F = sel + ' [data-field=read-edit]', tag = 'fix-old-' + where.replace(/ /g, '-'), shot = (f) => (touch ? page.screenshot({ path: path.join(OUT, tag + '-' + f + '.png') }) : page.locator(sel).screenshot({ path: path.join(OUT, tag + '-' + f + '.png') }));
+    const idle = { state: 'ready', turn: { startedAt: Date.now() - 9000, endedAt: Date.now() - 1000 }, ask: null }, tell = (c, e) => page.evaluate(([x, y]) => { window.__checkAnswer = x; if (y) window.__editAnswer = y; }, [c, e || null]), full = { ok: true, n: 7, sessions: 2, boards: 1, last: 123, files: true };
+    await page.evaluate(() => { window.__cut = null; window.__older = false; window.__calls = []; }); await set(name, { ...idle, lastActivityAt: Date.now() + 9 }); await sleep(500); const was = await see();
+    await page.evaluate(() => { window.__older = true; }); await flipRead(page, sel, touch); await page.waitForSelector(sel + ' .rv-mine.old', { state: 'attached', timeout: 10000 }).catch(() => {}); await sleep(400); let x = await see();
+    check(where + ': 앞에 보낸 글에도 연필이 있고, 그것 때문에 대화의 자리가 바뀌지 않는다', x.olds >= 1 && x.pens === x.olds + 1 && !x.seen && JSON.stringify(x.tops) === JSON.stringify(was.tops), { was: was.tops, now: x });
+    const O = sel + ' .rv-mine.old', open = async () => { await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), O); await sleep(200); if (touch) await page.tap(O + ' .rv-text'); else await page.hover(O + ' .rv-text'); await sleep(250); };
+    await open(); check(where + ': 앞 글도 ' + (touch ? '누르면' : '올리면') + ' 연필이 보인다', (await see()).seen); await shot('pen'); await hit(O + ' [data-action=read-edit]'); await sleep(250); await page.fill(F, '고친 앞 글');
+    await tell(full, { ok: false, at: 'none', reason: 'compacted' }); if (touch) await hit(P('read-edit-send')); else await page.press(F, 'Enter'); await sleep(80); x = await see(); check(where + ': 먼저 무엇이 빠지는지 묻는다', x.k === 'check' && x.c === 1 && x.n === 0, x); await sleep(500); x = await see();
+    check(where + ': 확인 한 줄에 빠지는 수와 섞인 세션 글·알림을 적고, 파일 칸은 꺼져 있다', x.k === 'ask' && /이 뒤의 대화 7개가 빠집니다/.test(x.drop) && /세션이 보낸 글 2개/.test(x.drop) && /알림 1개/.test(x.drop) && x.files === false && /통째로/.test(x.small) && x.btn === '빼고 보내기' && x.n === 0 && !x.out && x.wide <= 0, x); await shot('ask');
+    if (!touch) { check(where + ': 넓은 카드에서는 한 줄이다', x.rows === 1, x.rows); await page.press(F, 'Enter'); await page.press(F, 'Enter'); await sleep(300); x = await see(); check(where + ': 확인에서는 Enter로 넘어가지 않는다', x.k === 'ask' && x.n === 0, x); }
+    await hit(P('read-edit-cancel')); await sleep(200); x = await see(); check(where + ': 확인을 취소하면 고치던 글로 돌아간다', x.k === 'edit' && x.text === '고친 앞 글' && x.drop === null, x);
+    if (!touch) { await page.dblclick(P('read-edit-send')); await sleep(700); x = await see(); check(where + ': 두 번 눌러도 확인을 건너뛰지 않는다', x.k === 'ask' && x.n === 0, x); } else { await hit(P('read-edit-send')); await sleep(900); }
+    await hit(sel + ' [data-field=read-edit-files]'); await sleep(500); await hit(P('read-edit-send')); await sleep(1400); x = await see(); check(where + ': 파일을 켠 것과 확인한 끝자리를 함께 넘기고, 못 하면 까닭과 글이 남는다', x.k === 'fail' && x.n === 1 && x.last.older === true && x.last.files === true && x.last.last === 123 && /압축하기 전/.test(x.why) && x.text === '고친 앞 글', x); await shot('fail');
+    await tell({ ok: true, n: 0, sessions: 0, boards: 0, last: 5, files: false }, { ok: true, files: 'failed' }); await hit(P('read-edit-send')); await sleep(900); x = await see(); check(where + ': 다시 보내면 다시 묻는다. 파일을 고친 흔적이 없으면 파일 칸이 없다', x.k === 'ask' && /이 메시지의 답이 빠집니다/.test(x.drop) && x.files === null, x);
+    await hit(P('read-edit-send')); await sleep(1500); x = await see(); check(where + ': 파일을 되돌리지 못했으면 그렇게 적는다', x.n === 2 && x.last.files === false && /되돌리지 못한 파일이 있습니다/.test(x.wrote), x);
+    await page.evaluate((s) => document.querySelector(s + ' [data-role=read-edit-wrote]').scrollIntoView({ block: 'center' }), sel); await shot('wrote'); await hit(sel + ' [data-role=read-edit-wrote]'); await sleep(200); check(where + ': 누르면 사라진다', !(await see()).wrote);
+    await page.evaluate(() => { window.__older = false; }); await sleep(8200);
+  };
+  const flipRead = async (page, sel, touch) => { for (const k of ['term', 'read']) { const s = sel + ' [data-action=face-' + k + ']'; if (touch) await page.tap(s); else await page.click(s); await sleep(k === 'term' ? 900 : 1500); } };
   const { app, page, errs } = await openWin();
   try {
     await page.exposeFunction('__read', (p) => rd.read(p)); await page.evaluate(FAKE, { patch: patchBy(ids) }); await sleep(800); await fly(page, 'rv-long');
     const set = async (n, x) => { await page.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }, sel = N('rv-long');
     await run('PC', { page, sel, name: 'rv-long', touch: false, set, flip: (k) => page.click(sel + ' [data-action=face-' + k + ']') });
+    await oldRun('PC', { page, sel, name: 'rv-long', touch: false, set });
     check('PC 페이지 오류 없음', !errs.length, errs);
   } finally { await closeApp(app); call('settings.set', { key: 'cardFace', value: 'read' }); }
   await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
     const set = async (n, x) => { await pg.evaluate(([id, v]) => window.__set(id, v), [ids[n], x]); await sleep(700); }, sel = '[data-role=mp-session]';
-    for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 780 }); await pg.evaluate(() => { window.__cut = null; window.__calls = []; }); await go(w === 390 ? 'rv-long' : 'rv-work'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900); await run('휴대폰 ' + w, { page: pg, sel, name: w === 390 ? 'rv-long' : 'rv-work', touch: true, set, flip: (k) => pg.tap('[data-action=face-' + k + ']') }); }
+    for (const w of [390, 320]) { await pg.setViewportSize({ width: w, height: 780 }); await pg.evaluate(() => { window.__cut = null; window.__calls = []; }); await go(w === 390 ? 'rv-long' : 'rv-work'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900); await run('휴대폰 ' + w, { page: pg, sel, name: w === 390 ? 'rv-long' : 'rv-work', touch: true, set, flip: (k) => pg.tap('[data-action=face-' + k + ']') }); await go('rv-long'); await oldRun('휴대폰 ' + w, { page: pg, sel, name: 'rv-long', touch: true, set }); }
     check('휴대폰 페이지 오류 없음', !pe.length, pe);
   });
 }
@@ -625,17 +654,27 @@ async function fixlive() {
   const once = async (where, page, sel, touch, busy) => {
     const u = Date.now().toString(36), old = busy ? '처음 글 ' + u + ': Bash 도구로 sleep 40 을 실행해 줘.' : '처음 글 ' + u + ': 숫자 1만 답해 줘.', next = '고친 글 ' + u + ': 숫자 7만 답해 줘.', P = (a) => sel + ' [data-action=' + a + ']';
     atrium('send', '@rv-live', old); await until('working', 15000); if (busy) await sleep(5000); else { await until('ready'); await sleep(1500); }
-    await page.waitForFunction(([s, t]) => [...document.querySelectorAll(s + ' [data-role=read-mine] [data-role=read-me]')].some((e) => e.textContent.includes(t)), [sel, u], { timeout: 15000 });
-    if (touch) await page.tap(sel + ' [data-role=read-mine] .rv-text'); else await page.hover(sel + ' [data-role=read-mine] .rv-text'); await sleep(200); if (touch) await page.tap(P('read-edit')); else await page.click(P('read-edit'));
+    await page.waitForFunction(([s, t]) => [...document.querySelectorAll(s + ' [data-role=read-mine] [data-role=read-me]')].some((e) => !e.closest('.old') && e.textContent.includes(t)), [sel, u], { timeout: 15000 });
+    const M = sel + ' [data-role=read-mine]:not(.old) '; if (touch) await page.tap(M + '.rv-text'); else await page.hover(M + '.rv-text'); await sleep(200); if (touch) await page.tap(M + '[data-action=read-edit]'); else await page.click(M + '[data-action=read-edit]');
     await page.fill(sel + ' [data-field=read-edit]', next); if (touch) await page.tap(P('read-edit-send')); else await page.press(sel + ' [data-field=read-edit]', 'Enter');
     await page.waitForFunction((s) => !document.querySelector(s + ' [data-role=read-editbox]'), sel, { timeout: 40000 }); await until('ready'); await sleep(2500);
     const seen = (await page.evaluate(FIX, sel)).mine, rec = texts(); check(where + ': 옛 글은 없고 새 글이 한 번 있다(화면과 기록)', [seen, rec].every((l) => !l.some((t) => t.includes(old)) && l.filter((t) => t.includes(next)).length === 1), { seen: seen.slice(-2), rec: rec.slice(-2) });
   };
+  // 앞 메시지: 글 셋을 쌓고 첫 글을 고친다. 둘째 글이 파일을 바꾼다
+  const older = async (where, page, sel, touch, files) => {
+    const u = Date.now().toString(36), f = 'o' + u + '.txt', full = path.join(DIR, f), say = async (t) => { atrium('send', '@rv-live', t); await until('working', 15000); await until('ready', 90000); await sleep(1500); }, next = '고친 앞 글 ' + u + ': 숫자 7만 답해 줘.', hit = (s) => (touch ? page.tap(s) : page.click(s)), P = (a) => sel + ' [data-action=' + a + ']';
+    await say('앞 글 ' + u + ': 숫자 1만 답해 줘.'); await say('둘째 ' + u + ': Write 도구로 ' + f + ' 에 "one" 을 써 줘. 짧게 답해.'); await say('셋째 ' + u + ': 숫자 3만 답해 줘.'); const had = fs.existsSync(full);
+    const M = sel + ' .rv-mine.old:has-text("앞 글 ' + u + '")'; await page.waitForSelector(M, { timeout: 15000 }); await page.locator(M).scrollIntoViewIfNeeded(); if (touch) await page.tap(M + ' .rv-text'); else await page.hover(M + ' .rv-text'); await sleep(250); await hit(M + ' [data-action=read-edit]');
+    await page.fill(sel + ' [data-field=read-edit]', next); await hit(P('read-edit-send')); await page.waitForSelector(sel + ' [data-role=read-edit-drop]', { timeout: 10000 }); const drop = await page.textContent(sel + ' [data-role=read-edit-drop]'); await sleep(700); if (files) await hit(sel + ' [data-field=read-edit-files]'); await sleep(200);
+    await page.screenshot({ path: path.join(OUT, 'fixlive-old-' + (touch ? 'phone' : 'pc') + (files ? '-files' : '') + '.png') }); await hit(P('read-edit-send')); await page.waitForFunction((s) => !document.querySelector(s + ' [data-role=read-editbox]'), sel, { timeout: 60000 }).catch(() => {});
+    const wrote = await page.evaluate((s) => { const e = document.querySelector(s + ' [data-role=read-edit-wrote]'), w = document.querySelector(s + ' [data-role=read-edit-why]'); return [e && e.dataset.k, w && w.textContent]; }, sel); await until('ready'); await sleep(2500);
+    const seen = (await page.evaluate(FIX, sel)).mine, rec = texts(), left = fs.existsSync(full); check(where + ': 뒤의 대화 둘이 빠지고 새 글이 한 번 있다. 파일은 ' + (files ? '되돌아간다' : '그대로다'), /대화 2개가 빠집니다/.test(drop) && had && left === !files && wrote[0] === (files ? 'restored' : null) && [seen, rec].every((l) => l.filter((t) => t.includes(u)).length === 1 && l.some((t) => t.includes(next))), { drop, had, left, wrote, seen: seen.slice(-3), rec: rec.slice(-3) }); fs.rmSync(full, { force: true });
+  };
   const { app, page, errs } = await openWin();
-  try { await fly(page, 'rv-live'); await sleep(1000); await once('PC, 답이 끝난 뒤', page, N('rv-live'), false, false); await once('PC, 도구가 도는 중', page, N('rv-live'), false, true); check('페이지 오류 없음', !errs.length, errs); } finally { await closeApp(app); }
+  try { await fly(page, 'rv-live'); await sleep(1000); await once('PC, 답이 끝난 뒤', page, N('rv-live'), false, false); await once('PC, 도구가 도는 중', page, N('rv-live'), false, true); await older('PC, 앞 메시지', page, N('rv-live'), false, false); await older('PC, 앞 메시지와 파일', page, N('rv-live'), false, true); check('페이지 오류 없음', !errs.length, errs); } finally { await closeApp(app); }
   await withPhone(ids, rd, async ({ pg, go, errs: pe }) => {
     await go('rv-live'); if (await pg.$('[data-action=face-read]:not(.on)')) await pg.tap('[data-action=face-read]'); await sleep(900);
-    const S = '[data-role=mp-session]'; await once('휴대폰, 답이 끝난 뒤', pg, S, true, false); await once('휴대폰, 도구가 도는 중', pg, S, true, true);
+    const S = '[data-role=mp-session]'; await once('휴대폰, 답이 끝난 뒤', pg, S, true, false); await once('휴대폰, 도구가 도는 중', pg, S, true, true); await older('휴대폰, 앞 메시지와 파일', pg, S, true, true);
     // 휴대폰이 터미널을 열어 크기를 가져간 뒤(글판을 연 높이까지), 목록에 다 보이지 않을 만큼 글이 쌓였을 때
     for (let i = 1; i <= 5; i++) { atrium('send', '@rv-live', '쌓는 글 ' + i + ': 숫자 ' + i + '만 답해 줘.'); await until('working', 15000); await until('ready'); await sleep(900); }
     for (const [name, h] of [['', 852], ['(글판을 연 높이)', 516]]) {
@@ -643,7 +682,7 @@ async function fixlive() {
       const z = call('terminal.snapshot', { session: ids['rv-live'], format: 'text' }), size = (z.cols || Math.max(...z.text.split('\n').map((l) => (/^[─▔]+/.exec(l) || [''])[0].length))) + 'x' + (z.rows || z.text.split('\n').length); await pg.screenshot({ path: path.join(OUT, 'fixlive-size-' + h + '.png') });
       await pg.tap('[data-action=face-read]'); await sleep(900); await pg.setViewportSize({ width: 393, height: 852 }); await sleep(500);
       const n = call('terminal.snapshot', { session: ids['rv-live'], format: 'text' }).text.split('\n').length; log('휴대폰이 가져간 터미널 ' + size + ', 읽기로 돌아온 뒤 줄 ' + n);
-      await once('휴대폰이 가져간 크기 ' + size + name + ', 답이 끝난 뒤', pg, S, true, false); await once('휴대폰이 가져간 크기 ' + size + name + ', 도구가 도는 중', pg, S, true, true);
+      await once('휴대폰이 가져간 크기 ' + size + name + ', 답이 끝난 뒤', pg, S, true, false); await once('휴대폰이 가져간 크기 ' + size + name + ', 도구가 도는 중', pg, S, true, true); await older('휴대폰이 가져간 크기 ' + size + name + ', 앞 메시지와 파일', pg, S, true, true);
     } check('휴대폰 페이지 오류 없음', !pe.length, pe);
   });
   atrium('kill', 'rv-live', '--yes');

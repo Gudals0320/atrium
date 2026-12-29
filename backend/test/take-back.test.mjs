@@ -101,7 +101,7 @@ function fake({ working = false, answered = true, box = '', files = false, limit
       if (f.page === 'list' && f.rows().length > fit) return f.low();
       if (f.page === 'list') return `● 답\n${TOP}\n  Rewind\n\n  Restore the code and/or conversation to the point before…\n\n${f.rows().map((t, i) => `  ${i === f.sel ? '❯ ' : '  '}${t}${t === '(current)' ? '' : '\n    No code changes'}`).join('\n\n')}\n\n  ↑/↓ to navigate · enter to continue · esc to cancel`;
       if (f.page === 'act') { const a = f.actions || (files ? ['Restore code and conversation', 'Restore conversation', 'Restore code', 'Summarize from here', 'Summarize up to here', 'Never mind'] : ['Restore conversation', 'Summarize from here', 'Summarize up to here', 'Never mind']); f.names = a; return f.clip(`● 답\n${TOP}\n  Rewind\n\n  Restore to the point before you sent this message:\n\n  │ ${f.quote || f.rows()[f.sel]}\n  │ (4s ago)\n\n  The code will be unchanged.\n\n${a.map((x, i) => `  ${i === f.pick ? '❯ ' : '  '}${i + 1}. ${x}`).join('\n')}\n\n  enter to confirm · esc to go back`); }
-      return `● 답\n\n${RULE}\n❯ ${f.box}\n${RULE}\n  Haiku${f.working ? ' · esc to interrupt' : ''}${f.extra}`;
+      return `● 답\n\n${f.failed && f.code ? '∷ Failed to restore the code:\n  No files were restored: 1 file failed (backup missing, or the file could not be updated)\n\n' : ''}${RULE}\n❯ ${f.box}\n${RULE}\n  Haiku${f.working ? ' · esc to interrupt' : ''}${f.extra}`;
     },
     async press(k) {
       f.keys.push(k); if (f.hook) { const r = await f.hook(k, f.keys.length); if (r === false) return; }
@@ -111,7 +111,7 @@ function fake({ working = false, answered = true, box = '', files = false, limit
         if (k === 'pageup' || k === 'pagedown') { if (!f.noPage) f.back = Math.max(0, Math.min(20, (f.back || 0) + (k === 'pageup' ? 5 : -5))); return; }
         f.back = 0;
         if (k === 'up' || k === 'down') { f.pick = Math.max(0, f.pick + (k === 'up' ? -1 : 1)); f.far = Math.max(f.far || 0, f.pick); return; }
-        const at = files ? 2 : 1; if (k !== String(at)) { f.wrong = k; f.page = null; return; }
+        const at = files ? 2 : 1; if (files && f.both && k === '1') f.code = (f.code || 0) + 1; else if (k !== String(at)) { f.wrong = k; f.page = null; return; }
         const x = chain.splice(f.sel)[0]; leaf = x.parent; f.box = x.text; f.page = null; f.taken = true; return;
       }
       if (k === 'esc' && f.working) { f.turn(false); if (f.answered) put({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] } }); else { const x = chain.pop(); leaf = x.parent; f.box = x.text; } return; }
@@ -123,10 +123,11 @@ function fake({ working = false, answered = true, box = '', files = false, limit
   b.adapter = { connected: true, readScreen: async () => { if (f.onRead) f.onRead(); return f.screen(); }, paneKeys: async (p, ks) => { for (const k of ks) await f.press(k); }, sendText: async (p, t) => { if (f.page && t !== '\x13') f.wrong = t; if (t === '\x13') { if (f.noStash) return; if (f.box) { f.stash = f.box; f.box = ''; } else if (f.stash != null) { f.box = f.stash; f.stash = null; } } } };
   b.queue = new DeliveryQueue({ store: b.store, cfg: b.cfg, view: (sid, d) => b.deliveryView(sid, d), send: async (sid, t) => { if (f.refuseSend) throw Object.assign(new Error('x'), { code: 'broken' }); f.submit(t); }, drafts: b.draftIo() });
   const view = new ReadView(b); b.takeBack = new TakeBack(b, view, { limits: { poll: 4, quiet: 200, flight: 200, stop: 200, page: 120, box: 120, send: 700, all: 4000, ...limits } });
-  f.prompt('첫 지시'); f.answer('첫 답'); f.prompt(OLD); f.answered = false; if (answered) f.answer('엉뚱한 답');
+  put({ type: 'attachment', attachment: { type: 'hook_success' } }); /* 실제 기록도 첫 글 앞에 시작 hook 줄이 있다 */ f.prompt('첫 지시'); f.answer('첫 답'); f.prompt(OLD); f.answered = false; if (answered) f.answer('엉뚱한 답');
   f.turn(true); if (!working) f.turn(false);
   f.view = view; f.read = () => view.read({ session: 's1' });
   f.go = async (over = {}) => { const r = await f.read(); return b.takeBack.run({ session: 's1', rec: r.rec, seq: r.edit, text: NEW, ...over }, null); };
+  f.older = async (text, over = {}) => { const r = await f.read(), m = r.messages.filter((x) => x.text === text && x.ed)[over.nth || 0]; if (!m) return { ok: false, reason: '연필 없음' }; const c = await b.takeBack.check({ session: 's1', rec: r.rec, seq: m.seq }); f.check = c; if (!c.ok) return c; if (f.between) f.between(); return b.takeBack.run({ session: 's1', rec: r.rec, seq: m.seq, text: NEW, older: true, last: c.last, ...over }, null); };
   f.users = async () => (await f.read()).messages.filter((m) => m.role === 'user').map((m) => m.text);
   f.free = () => { assert.ok(!b.takeBack.holds('s1'), '놓았다'); assert.equal(s.rt.takeBack, null); assert.equal(f.page, null, '되돌아가기 화면을 닫았다'); assert.ok(!f.exit, '빈 칸에 Ctrl+C를 누르지 않았다'); assert.ok(!f.wrong, '다른 동작을 고르지 않았다'); };
   return f;
@@ -367,4 +368,57 @@ test('목록에 달리 보이는 메시지를 모르는 명령 줄로 넘겨 이
 test('돌려놓지 못한 글의 표시는 판을 다시 띄워도 남고, 명령이 아닌 글이 들어갈 때 지워진다', () => {
   const rt = newRuntime({ kind: 'claude', hooked: true }); rt.boardStash = 5; const back = JSON.parse(JSON.stringify(rt)); assert.equal(back.boardStash, 5);
   applyHook(back, { hook_event_name: 'UserPromptSubmit', prompt: '/cost' }); assert.equal(back.boardStash, 5); applyHook(back, { hook_event_name: 'UserPromptSubmit', prompt: '이어서' }); assert.equal(back.boardStash, null);
+});
+
+// ---------- 앞 메시지 고쳐 다시 보내기 ----------
+const stack = (o = {}, ...more) => { const f = fake({ ...o, working: false }); for (const x of more) { f.prompt(x); f.answer('답'); } f.turn(false); if (o.working) { f.prompt('끝 글'); f.answered = !!o.said; if (o.said) f.answer('도는 답'); f.turn(true); } return f; };
+test('앞 메시지: 뒤의 대화 수를 먼저 알려 주고, 그 글 앞으로 되돌린 뒤 새 글이 들어간다', async () => {
+  for (const o of [{}, { fit: 2 }, { fit: 0 }, { files: true }, { fit: 3, flat: 8, files: true }]) {
+    const f = stack(o, '셋', '넷', '다섯'); const r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify([o, r])); assert.equal(f.check.n, 3); assert.equal(f.check.files, false); assert.equal(r.files, undefined);
+    assert.deepEqual(await f.users(), ['첫 지시', NEW]); assert.deepEqual(f.sent, [NEW]); assert.ok(!f.code); f.free();
+  }
+  const f = stack({}, '셋'); const r = await f.older('첫 지시'); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(await f.users(), [NEW], '대화의 첫 글'); f.free();
+});
+test('앞 메시지: 세션 글과 판 알림은 따로 센다. 사람이 보낸 글에만 연필이 있고 명령·그림에는 없다', async () => {
+  const f = fake(); f.prompt('[Atrium] 관계: 하위\n할 일'); f.answer('답'); f.prompt('[Atrium] 하위가 끝났다'); f.answer('답'); f.prompt('! echo hi'); f.prompt('<command-name>/cost</command-name>'); f.put({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: '그림 글' }, { type: 'image', source: {} }] } }); f.prompt('<task-notification>\n끝'); f.answer('답'); f.turn(false);
+  const l = (await f.read()).messages.filter((m) => m.role === 'user'); assert.deepEqual(l.filter((m) => m.ed).map((m) => m.text), ['첫 지시', OLD]); assert.equal((await f.read()).edit, null);
+  const r = await f.read(), m = r.messages.find((x) => x.text === OLD), c = await f.b.takeBack.check({ session: 's1', rec: r.rec, seq: m.seq }); assert.deepEqual([c.ok, c.n, c.sessions, c.boards], [true, 4, 1, 1]);
+  assert.equal((await f.b.takeBack.check({ session: 's1', rec: 'x', seq: m.seq })).reason, 'changed'); assert.equal((await f.b.takeBack.check({ session: 's1', rec: r.rec, seq: m.seq + 1 })).reason, 'changed'); assert.deepEqual(f.keys, []);
+});
+test('앞 메시지: 확인한 뒤 새 글이 들어왔거나 목록이 기록과 다르면 바뀐 것 없이 그만둔다', async () => {
+  let f = stack({}, '셋'); f.between = () => { f.prompt('그새 온 글'); f.answer('답'); f.turn(false); }; let r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['none', 'changed']); assert.deepEqual(f.keys, []); f.free();
+  f = stack({}, '셋', '넷'); f.list = ['첫 지시', OLD, '모르는 글', '넷', '(current)']; r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['none', 'other_row']); assert.ok(!f.sent.length); f.free();
+  f = stack({}, '셋', '넷'); f.quote = '셋'; r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['none', 'other_quote']); f.free();
+  f = stack({}, '셋', '넷'); f.actions = ['Summarize from here', 'Summarize up to here', 'Never mind']; r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['none', 'no_actions']); f.free();
+});
+test('앞 메시지: 같은 글이 여럿이면 위아래 이웃으로 자리가 하나일 때만 고른다', async () => {
+  let f = stack({}, OLD, OLD, '끝'); let r = await f.older(OLD, { nth: 1 }); assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(f.check.n, 2); assert.deepEqual(await f.users(), ['첫 지시', OLD, NEW]); f.free();
+  f = stack({ fit: 2 }, OLD, OLD, '끝'); r = await f.older(OLD, { nth: 0 }); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(await f.users(), ['첫 지시', NEW]); f.free();
+  f = stack({}, OLD, OLD, '끝'); f.list = ['첫 지시', OLD, OLD, '끝', '(current)']; r = await f.older(OLD, { nth: 1 }); assert.deepEqual([r.ok, r.reason], [false, 'other_row'], '목록에 하나 모자라 어느 것인지 모른다'); f.free();
+  f = stack({ fit: 0 }, OLD, OLD, '끝'); r = await f.older(OLD, { nth: 1 }); assert.deepEqual([r.ok, r.reason], [false, 'small'], '줄 하나 화면의 같은 글'); f.free();
+});
+test('앞 메시지: 압축 앞의 글은 목록에 있으면 되고, 목록이 압축에서 끝나면 까닭을 말한다', async () => {
+  const cut = (f) => { f.put({ type: 'system', subtype: 'compact_boundary', content: 'x' }); f.put({ type: 'user', isCompactSummary: true, message: { role: 'user', content: '요약' } }); f.prompt('/compact'); f.prompt('압축 뒤'); f.answer('답'); f.turn(false); return f; };
+  let f = cut(stack({}, '셋')); let r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); f.free();
+  f = cut(stack({}, '셋')); f.list = ['/compact', '압축 뒤', '(current)']; r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['none', 'compacted'], JSON.stringify(r)); f.free();
+});
+test('앞 메시지, 턴이 도는 중: 멈추고 한다. 멈추며 돌아온 끝 글은 비우고, 거두지 못했으면 돌려놓는다', async () => {
+  let f = stack({ working: true, said: true }, '셋'); let r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(await f.users(), ['첫 지시', NEW]); f.free();
+  f = stack({ working: true }, '셋'); r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(f.check.n, 2); assert.deepEqual(await f.users(), ['첫 지시', NEW]); assert.equal(f.box, ''); f.free();
+  f = stack({ working: true }, '셋'); f.quote = '다른 글'; const paste = f.b.adapter.sendText; f.b.adapter.sendText = async (p, t) => { const m = /^\x1b\[200~([\s\S]*)\x1b\[201~$/.exec(t); if (m) f.box += m[1]; else await paste(p, t); };
+  r = await f.older(OLD); assert.deepEqual([r.at, r.reason, f.box], ['stopped', 'other_quote', '끝 글'], JSON.stringify(r)); assert.ok(!f.s.rt.boardStash); f.free();
+  f.quote = null; r = await f.older(OLD); assert.equal(r.ok, true, '다시 누르면 된다 ' + JSON.stringify(r)); assert.deepEqual(await f.users(), ['첫 지시', NEW]); f.free();
+});
+test('앞 메시지: 거뒀지만 보내지 못한 뒤 다시 하면 이미 빠진 것을 알아본다', async () => {
+  const f = stack({}, '셋', '넷'); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); let r = await f.older(OLD); assert.deepEqual([r.at, r.reason], ['taken', 'box']); f.hook = null; f.box = '';
+  r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(f.sent, [NEW]); assert.deepEqual(f.rows(), ['첫 지시', NEW, '(current)']); f.free();
+});
+test('앞 메시지의 파일 되돌리기: 켰을 때만 고르고, 내놓지 않으면 대화만, 하네스가 실패를 알리면 그렇게 말한다', async () => {
+  const wrote = (f) => { f.put({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Write', input: { file_path: 'a.txt', content: 'x' } }] } }); f.answer('썼다'); f.turn(false); return f; };
+  let f = wrote(stack({ files: true }, '셋')); f.both = true; let r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files, f.code, f.check.files], [true, 'restored', 1, true], JSON.stringify(r)); assert.deepEqual(await f.users(), ['첫 지시', NEW]); f.free();
+  f = wrote(stack({ files: true, fit: 2, flat: 6 }, '셋')); f.both = true; r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files, f.code], [true, 'restored', 1], JSON.stringify(r)); f.free();
+  f = stack({}, '셋'); r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files], [true, 'none'], JSON.stringify(r)); f.free();
+  f = wrote(stack({ files: true }, '셋')); f.both = f.failed = true; r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files], [true, 'failed'], JSON.stringify(r)); f.free();
+  f = wrote(stack({ files: true }, '셋')); f.both = true; r = await f.older(OLD); assert.ok(r.ok && !f.code && r.files === undefined, '끄면 대화만'); f.free();
+  f = fake({ files: true }); f.both = true; r = await f.go({ files: true }); assert.ok(r.ok && !f.code, '끝 메시지에는 없다'); f.free();
 });

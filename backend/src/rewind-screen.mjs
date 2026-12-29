@@ -111,10 +111,11 @@ export function quoteIs(quote, text) {
   const cut = /…\s*$/.test(quote), a = bare(cut ? quote.replace(/…\s*$/, '') : quote), b = bare(text);
   return !!a && (cut ? b.startsWith(a) : a === b);
 }
-// 목록과 기록을 아래에서부터 맞춰 본다: 거두려는 글(texts[at])이 목록의 몇째 줄인가 → { i } | 'gone'(이미 대화에서 빠졌다) | 'more'(목록의 위를 더 읽어야 안다) | null(모른다)
+// 목록과 기록을 아래에서부터 맞춰 본다: 거두려는 글(texts[at])이 목록의 몇째 줄인가 → { i } | 'gone'(이미 대화에서 빠졌다) | 'cut'(목록이 압축 경계에서 끝나 그 글이 없다) | 'more'(목록의 위를 더 읽어야 안다) | null(모른다)
 // 기록에는 되돌리기만 한 것이 남지 않아, 이미 빠진 글이 기록에서는 끝 글로 보인다. 그래서 그 줄만 보지 않고 그 앞의 다른 글 하나까지 차례로 맞아야 한다
 // rows: 아래에서부터(현재 줄은 빼고) 읽은 줄들, top: 목록의 맨 위까지 읽었다
-// texts: 끝 글부터 거꾸로, 거두려는 글과 비슷한 글(nearText)이 이어지는 동안과 그 앞의 다른 글 하나. null은 목록에 있는지 없는지 모르는 줄(명령, 하네스가 넣은 줄), CUT은 압축 경계(목록이 여기서 끝날 수 있다)
+//   거두려는 글보다 새 글이 목록에서 빠져 있어도(끝 글을 이미 거뒀다) 그 글의 자리가 하나로 정해지면 된다
+// texts: 끝 글부터 거꾸로 거두려는 글까지, 이어서 비슷한 글(nearText)이 이어지는 동안과 그 앞의 다른 글 하나. null은 목록에 있는지 없는지 모르는 줄(명령, 하네스가 넣은 줄), CUT은 압축 경계(목록이 여기서 끝날 수 있다)
 // end: 'other'(다른 글까지 봤다) | 'start'(대화의 처음까지) | 'open'(더 앞은 모른다)
 export const CUT = Symbol('compact');
 export const nearText = (a, b) => { const h = (t) => bare(String(t ?? '').trim().split('\n')[0]).slice(0, 12); return h(a) === h(b); };
@@ -136,11 +137,17 @@ export function rewindFind(rows, top, { texts, end, at = 0 }) {
     };
     go(0, k, -1); return hits;
   };
-  const here = fit(0), moved = []; for (let k = 1; k <= at + 1; k++) moved.push(fit(k));
+  const here = new Set(); for (let k = 0; k <= at; k++) for (const i of fit(k)) here.add(i);
+  const past = fit(at + 1).size > 0; // 그 글부터 뒤가 모두 빠졌다
   if (more) return 'more';
-  const others = moved.some((x) => x.size);
-  if (here.size === 1 && !here.has(-1) && !others) return { i: [...here][0] };
-  return !here.size && at === 0 && rows.length && others ? 'gone' : null;
+  if (!here.size) return past && rows.length ? 'gone' : null;
+  if (here.size > 1 || past) return null;
+  const i = [...here][0]; return i < 0 ? 'cut' : { i };
 }
+// 파일까지 되돌린 바로 뒤, 입력 칸 위에 실패 알림이 있는가. 그때도 대화는 되돌아가 있다(2.1.358 실측: "∷ Failed to restore the code:" 아래 "No files were restored: 1 file failed (…)")
+export const restoreFailed = (text) => {
+  const l = String(text || '').split('\n').filter((x) => x.trim()), foot = l.findLastIndex((x) => /^─{10,}/.test(x)), top = l.findLastIndex((x, i) => i < foot && /^─{10,}/.test(x));
+  return top > 0 && l.slice(Math.max(0, top - 6), top).some((x) => /^\s*\S?\s*Failed to restore the code\b/.test(x));
+};
 // 입력 칸 아래 줄에 vim 표시가 있는가
 export const vimShown = (text) => String(text || '').split('\n').slice(-6).some((l) => /^\s*-- (?:INSERT|NORMAL|VISUAL|VISUAL LINE|REPLACE) --/.test(l));

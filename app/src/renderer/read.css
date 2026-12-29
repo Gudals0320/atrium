@@ -24,13 +24,17 @@
 /* 내 마지막 글 밑의 연필: 자리는 늘 있고 마우스를 올리거나(PC) 누르면(휴대폰) 보인다. 다음 항목과의 사이를 나눠 쓴다 */
 /* 말풍선의 자리. 연필이 있거나 곧 붙을 글(.has)만 밑에 자리를 두고, 뒤에 보낸 글이 있으면(.old) 내준다. 보낸 글의 상태(.rv-st)는 말풍선 옆 빈 곳에 떠 있어 사라져도 대화가 움직이지 않는다 */
 .rv-mine, .rv-yours { position: relative; display: flex; flex-direction: column; } .rv-mine { align-self: flex-end; align-items: flex-end; max-width: 78%; } .rv-yours { align-self: flex-start; align-items: flex-start; max-width: 82%; } .rv-mine > .rv-me, .rv-yours > .rv-peer { max-width: 100%; box-sizing: border-box; }
-.rv-mine.has { min-height: 0; padding-bottom: 28px; margin-bottom: -10px; } .rv-mine.has > .rv-pen { position: absolute; right: 0; bottom: 0; } .rv-mine.old { margin-bottom: -28px; } .rv-mine.old > .rv-pen { z-index: 1; }
+.rv-mine.has { min-height: 0; padding-bottom: 28px; margin-bottom: -10px; } .rv-mine.has > .rv-pen { position: absolute; right: 0; bottom: 0; } .rv-mine.old { margin-bottom: -28px; } .rv-mine.old > .rv-pen { z-index: 1; background: var(--panel); border: 1px solid var(--panel-line-2); }
 .rv-st { position: absolute; top: 0; right: calc(100% + 8px); font-style: normal; font-size: .72em; line-height: 1.4; padding-top: 1em; white-space: nowrap; color: var(--dim); user-select: none; -webkit-user-select: none; } .rv-yours > .rv-st { right: auto; left: calc(100% + 8px); }
 [data-pend="wait"] > .rv-st, [data-pend="maybe"] > .rv-st { color: var(--attn-text); } [data-pend="no"] > .rv-st { color: var(--bad); }
 .rv-mine > .rv-me, .rv-yours > .rv-peer { transition: opacity .16s ease-out; } :is([data-pend="wait"], [data-pend="go"], [data-pend="off"], [data-pend="no"]) > :is(.rv-me, .rv-peer) { opacity: .66; }
 .rv-pen { display: grid; place-items: center; width: 30px; height: 26px; margin-top: 2px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--dim); cursor: pointer; opacity: 0; pointer-events: none; }
 .rv-mine:hover > .rv-pen, .rv-mine.on > .rv-pen, .rv-pen:focus-visible { opacity: 1; pointer-events: auto; } .rv-pen:hover { background: var(--term-select); color: var(--text); }
 .rv.phone .rv-pen { width: 44px; height: 34px; } .rv.phone .rv-mine.has { padding-bottom: 36px; margin-bottom: -12px; } .rv.phone .rv-mine.old { margin-bottom: -36px; } .rv.phone .rv-st { right: calc(100% + 6px); } .rv.phone .rv-yours > .rv-st { right: auto; left: calc(100% + 6px); }
+.rv-edit .drop { margin-top: 6px; color: var(--attn-text); font-size: .9em; line-height: 1.5; }
+.rv-edit .files { display: flex; align-items: flex-start; gap: 8px; margin-top: 7px; font-size: .9em; line-height: 1.45; cursor: pointer; } .rv-edit .files input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); } .rv-edit .files b { display: block; font-weight: 600; } .rv-edit .files small { display: block; color: var(--dim); font-size: .95em; }
+.rv.phone .rv-edit .files { padding: 6px 0; } .rv.phone .rv-edit .files input { width: 20px; height: 20px; }
+.rv-wrote { align-self: flex-end; max-width: 100%; padding: 2px 0; border: 0; background: none; font-family: inherit; line-height: 1.5; text-align: right; cursor: pointer; } .rv-wrote.bad { color: var(--attn-text); }
 .rv-edit { align-self: flex-end; width: min(100%, 46em); box-sizing: border-box; padding: 9px 12px; border: 1px solid var(--accent-line); border-radius: 14px; background: var(--panel); color: var(--text); }
 .rv-edit textarea { display: block; width: 100%; max-height: 40vh; box-sizing: border-box; padding: 2px 0; border: 0; outline: none; resize: none; overflow-y: auto; background: none; color: inherit; font: inherit; line-height: 1.6; } .rv-edit textarea:read-only { color: var(--dim); }
 .rv-edit .no { margin-top: 6px; color: var(--attn-text); font-size: .9em; line-height: 1.5; }

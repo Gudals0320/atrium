@@ -39,6 +39,7 @@ test('P139 Claude Code 다음 메시지 제안 가르기: 흐린 글(첫 글자 
   assert.equal(claudeSuggestion(typedGray), null);
   assert.equal(claudeSuggestion(paint(`❯ ${E}0m`)), null, '빈 칸');
   assert.equal(claudeSuggestion(paint(`❯ ${E}0mhalf ${E}2mtyped${E}0m`)), null, '흐리지 않은 글자가 섞였다');
+  assert.equal(claudeSuggestion(`● 3\n${RULE}\n❯ ${E}2m${SUG}${E}0m\n${RULE}${E}0m\x1b(B`), SUG, '입력 칸이 맨 아래인 낮은 화면: 글자 집합 고르기가 가로줄에 붙지 않는다');
   assert.equal(claudeSuggestion('no box at all'), null);
 });
 

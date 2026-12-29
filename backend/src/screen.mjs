@@ -520,7 +520,8 @@ export function ansiRows(ansi) {
       if (m) { if (m[3] === 'm' && !m[2] && !/[<=>?]/.test(m[1])) sgr(m[1]); i += m[0].length; continue; }
       const o = s.slice(i).match(/^\x1b[\]P_^X][\s\S]*?(\x07|\x1b\\)/);
       if (o) { i += o[0].length; continue; }
-      i += 2; continue;
+      const g = s.slice(i, i + 8).match(/^\x1b[ -/]+[0-~]/); // 글자 집합 고르기(ESC ( B). 끝 글자를 남기면 맨 아랫줄에 붙는다
+      i += g ? g[0].length : 2; continue;
     }
     if (c === '\n') { rows.push(cur); cur = []; i++; continue; }
     const cp = s.codePointAt(i), ch = String.fromCodePoint(cp);

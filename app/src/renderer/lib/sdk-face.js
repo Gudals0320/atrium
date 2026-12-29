@@ -54,7 +54,7 @@ export function buildItems(messages, { max = 40 } = {}) {
     if (m.role === 'user') {
       const note = taskNote(m.text);
       if (note) items.push({ type: 'bgdone', seq: m.seq, ...note });
-      else if (String(m.text || '').trim()) items.push({ type: 'user', seq: m.seq, text: m.text, ...(m.who ? { who: m.who, i: m.i || 0 } : {}), ...(m.did ? { did: m.did } : {}) });
+      else if (String(m.text || '').trim()) items.push({ type: 'user', seq: m.seq, text: m.text, ...(m.who ? { who: m.who, i: m.i || 0 } : {}), ...(m.did ? { did: m.did } : {}), ...(m.ed ? { ed: true } : {}) });
     } else if (m.role === 'assistant' && String(m.text || '').trim()) items.push({ type: 'assistant', seq: m.seq, text: m.text });
   }
   if (items.length <= max) return items;

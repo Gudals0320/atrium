@@ -16,7 +16,7 @@ import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, stopView, stopPress, STOP_SLOW_MS, pendItems, joinPend } from './lib/read-view.js';
-import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey } from './lib/read-edit.js';
+import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from './lib/read-edit.js';
 import './read.css';
 
 const STOP_WHY = ['asking', 'screen', 'unsupported', 'background']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
@@ -124,39 +124,41 @@ function Tools({ calls, detail }) {
   );
 }
 // 말풍선의 자리. 보낸 글(st)은 옆에 어디까지 갔는지 적는다: 자리를 차지하지 않아 기록에 적혀 사라져도 대화가 움직이지 않는다.
-// 내 마지막 글(pen)에는 밑에 연필이 있다. PC는 마우스를 올리면, 휴대폰은 말풍선을 누르면 보인다. 자리는 늘 있고(room: 곧 연필이 붙을 글), 그 뒤에 보낸 글이 있으면(old) 자리를 내준다
-function Spot({ sid, rec, it, side = 'mine', room = false, old = false, children }) {
+// 내 마지막 글(pen)에는 밑에 연필이 있다. PC는 마우스를 올리면, 휴대폰은 말풍선을 누르면 보인다. 자리는 늘 있고(room: 곧 연필이 붙을 글), 앞 글(older)이거나 그 뒤에 보낸 글이 있으면(old) 다음 항목과의 사이에 겹쳐 떠서 대화가 움직이지 않는다
+function Spot({ sid, rec, it, side = 'mine', room = false, older = false, old = false, children }) {
   const t = useT();
   const [on, setOn] = useState(false);
   return (
     <div className={`rv-${side}${rec || room ? ' has' : ''}${rec && old ? ' old' : ''}${rec && on ? ' on' : ''}`} data-role={rec ? 'read-mine' : undefined} data-pend={it.st} onClick={rec ? () => { if (!String(getSelection() || '')) setOn((x) => !x); } : undefined}>
       {children}
       {it.st ? <i className="rv-st" role="status" data-role="read-pend" title={t(`read.pend.${it.st}Hint`)}>{t(`read.pend.${it.st}`)}</i> : null}
-      {!rec ? null : <button type="button" className="rv-pen nodrag" data-action="read-edit" title={t('read.edit.pen')} aria-label={t('read.edit.pen')} onMouseDown={stop} onDoubleClick={stop} onClick={(e) => { stop(e); setEdit(sid, { rec, seq: it.seq, text: it.text, k: 'edit' }); }}><Ic k="edit" /></button>}
+      {!rec ? null : <button type="button" className="rv-pen nodrag" data-action="read-edit" title={t('read.edit.pen')} aria-label={t('read.edit.pen')} onMouseDown={stop} onDoubleClick={stop} onClick={(e) => { stop(e); setWrote(sid, null); setEdit(sid, { rec, seq: it.seq, text: it.text, k: 'edit', ...(older ? { older: true } : {}) }); }}><Ic k="edit" /></button>}
     </div>
   );
 }
 // 말풍선 자리의 글 칸(lib/read-edit.js). 실패하면 글을 쥔 채 어디까지 됐는지 적는다
 function EditBox({ s, ed, subs, phone }) {
-  const t = useT(), id = s.sessionId, box = useRef(null), busy = ed.k === 'busy' || ed.k === 'done';
+  const t = useT(), id = s.sessionId, box = useRef(null), busy = ['busy', 'done', 'check'].includes(ed.k), asks = ed.k === 'ask';
   const grow = () => { const el = box.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } };
   useLayoutEffect(grow, [ed.text]);
   useEffect(() => { const el = box.current; if (!el) return; el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); el.parentElement.scrollIntoView({ block: 'nearest' }); }, []);
-  const send = () => sendEdit(api, s), cancel = () => { if (!busy) setEdit(id, null); };
+  const send = () => sendEdit(api, s), cancel = () => { if (!busy) setEdit(id, asks ? { ...ed, k: ed.at ? 'fail' : 'edit', ask: undefined, files: undefined } : null); }; // 확인에서 취소하면 고치던 글로 돌아간다
   const key = (e) => { e.stopPropagation(); const k = editKey({ key: e.key, shiftKey: e.shiftKey, keyCode: e.keyCode, isComposing: e.nativeEvent.isComposing }, phone, ed.k === 'fail' && ed.at !== 'none'); if (!k) return; e.preventDefault(); if (k === 'send') send(); else cancel(); };
   return (
     <div className="rv-edit nodrag" data-role="read-editbox" data-k={ed.k} data-at={ed.at} onMouseDown={stop} onDoubleClick={stop}>
       <textarea ref={box} rows={1} value={ed.text} readOnly={busy} aria-label={t('read.edit.label')} data-field="read-edit" onChange={(e) => setEdit(id, { ...ed, text: e.target.value })} onKeyDown={key} />
-      {ed.k === 'fail' ? <div className="no" role="alert" data-role="read-edit-why">{t(atKey(ed.at))}{ed.reason ? ` ${t(whyKey(ed.reason))}` : ''}{ed.draft ? ` ${t('read.edit.draft')}` : ''}</div> : null}
+      {ed.k === 'fail' ? <div className="no" role="alert" data-role="read-edit-why">{t(atKey(ed.at))}{ed.reason ? ` ${t(whyKey(ed.reason))}` : ''}{ed.draft ? ` ${t('read.edit.draft')}` : ''}{ed.wrote ? ` ${t(`read.edit.wrote.${ed.wrote}`)}` : ''}</div> : null}
+      {asks ? <div className="drop" role="status" data-role="read-edit-drop">{dropParts(ed.ask).map(([k, x]) => t(k, x)).join(' ')}</div> : null}
+      {asks && ed.ask.files ? <label className="files"><input type="checkbox" data-field="read-edit-files" checked={!!ed.files} onChange={(e) => setEdit(id, { ...ed, files: e.target.checked })} /><span><b>{t('read.edit.files')}</b><small>{t('read.edit.filesNote')}</small></span></label> : null}
       <div className="go">
-        <span data-role="read-edit-note">{busy ? t('read.edit.busy') : subs && subs.running && ed.at !== 'taken' && ed.at !== 'maybe' ? t('read.edit.subs') : phone ? '' : t('read.edit.keys')}</span>
+        <span data-role="read-edit-note">{ed.k === 'check' ? t('read.edit.check') : busy ? t('read.edit.busy') : subs && subs.running && ed.at !== 'taken' && ed.at !== 'maybe' ? t('read.edit.subs') : phone || asks ? '' : t('read.edit.keys')}</span>
         <button type="button" data-action="read-edit-cancel" disabled={busy} onClick={(e) => { stop(e); cancel(); }}>{t('read.edit.cancel')}</button>
-        <button type="button" className="send" data-action="read-edit-send" disabled={busy || !ed.text.trim()} onClick={(e) => { stop(e); send(); }}>{t('read.edit.send')}</button>
+        <button type="button" className="send" data-action="read-edit-send" disabled={busy || !ed.text.trim()} onClick={(e) => { stop(e); sendEdit(api, s, { yes: asks }); }}>{t(asks ? 'read.edit.sendDrop' : 'read.edit.send')}</button>
       </div>
     </div>
   );
 }
-const Item = memo(function Item({ it, fresh, detail, st, pen, old, room, sid }) {
+const Item = memo(function Item({ it, fresh, detail, st, pen, older, old, room, sid }) {
   const t = useT();
   const cls = fresh ? ' in' : '';
   if (it.type === 'tools') return <div className={`rv-it${cls}`}><Tools calls={it.calls} detail={detail} /></div>;
@@ -165,9 +167,9 @@ const Item = memo(function Item({ it, fresh, detail, st, pen, old, room, sid }) 
   // 이 세션이 남에게 보낸 글: 받은 말풍선과 헷갈리지 않게 채우지 않은 칸에 보내기 표시와 들어갔는지를 적는다
   if (it.type === 'sent') { const k = sentKey(st); return <Bubble cls={`rv-sent${cls}`} role="read-sent" k="sent" st={st} head={<><Ic k="send" /><span>{t('read.sentTo', { name: it.to || '?' })}</span>{k ? <i data-role="read-sent-state">{t(k)}</i> : null}</>} text={it.text} lines={4} />; }
   const w = it.who || { k: 'human' };
-  if (w.k === 'human' || w.k === 'entry') return <Spot sid={sid} rec={pen} it={it} old={old} room={room}><Bubble cls={`rv-me${cls}`} role="read-me" k={w.k} head={w.k === 'entry' && w.name ? `⇄ ${w.name}` : null} text={it.text} lines={12} /></Spot>;
+  if (w.k === 'human' || w.k === 'entry') return <Spot sid={sid} rec={pen} it={it} older={older} old={older || old} room={room}><Bubble cls={`rv-me${cls}`} role="read-me" k={w.k} head={w.k === 'entry' && w.name ? `⇄ ${w.name}` : null} text={it.text} lines={12} /></Spot>;
   return <Spot it={it} side="yours"><Bubble cls={`rv-peer${cls}`} role="read-peer" k={w.k} head={w.k === 'board' ? 'Atrium' : w.name ? `@${w.name}` : t('read.someone')} text={w.k === 'board' ? it.text.replace(/^\[Atrium[^\]\n]*\]\s*/, '') : it.text} lines={4} /></Spot>;
-}, (a, b) => a.fresh === b.fresh && a.detail === b.detail && a.st === b.st && a.pen === b.pen && a.old === b.old && a.room === b.room && itemKey(a.it) === itemKey(b.it) && itemSig(a.it) === itemSig(b.it));
+}, (a, b) => a.fresh === b.fresh && a.detail === b.detail && a.st === b.st && a.pen === b.pen && a.older === b.older && a.old === b.old && a.room === b.room && itemKey(a.it) === itemKey(b.it) && itemSig(a.it) === itemSig(b.it));
 
 // 대화가 시작되는 자리: CLI의 시작 화면처럼 하네스와 버전, 모델과 요금제, 폴더
 function Intro({ s, info }) {
@@ -244,7 +246,9 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
   const over = !!ed && ed.k === 'done' && v.loaded && !edAt;
   useEffect(() => { if (!ed || ed.k !== 'done') return undefined; if (over) { setEdit(sid, null); return undefined; } const h = setTimeout(() => setEdit(sid, null), 8000); return () => clearTimeout(h); }, [ed, over, sid]);
   const editBox = ed && !over ? <EditBox key="edit" s={s} ed={ed} subs={v.subs} phone={phone} /> : null;
-  const penOn = !ed && v.edit != null && !isAsking(s) && (s.state === 'ready' || s.state === 'working');
+  const wrote = useSyncExternalStore(onEdit, () => wroteOf(sid));
+  useEffect(() => { if (!wrote || wrote === 'failed') return undefined; const h = setTimeout(() => setWrote(sid, null), 30000); return () => clearTimeout(h); }, [wrote, sid]); // 못 되돌렸다는 말은 누를 때까지 둔다
+  const penOn = !ed && !isAsking(s) && (s.state === 'ready' || s.state === 'working');
   // 보냈지만 아직 기록에 없는 글: 대화 끝, 지금 하는 일 위에. 고치는 칸에 든 글은 그 칸이 보인다
   const wait = useMemo(() => pendItems(v.pend, v.msgs, ed && !over ? ed.text : null), [v.pend, v.msgs, ed, over]);
   const mine = wait.findLast((x) => x.who && x.who.k === 'human' && !x.cmd), pens = kindOf(s.kind).id === 'claude' && s.billing !== 'sdk';
@@ -298,8 +302,9 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
       {!v.loaded && <div className="rv-note mid">{t('common.loading')}</div>}
       {why && <div className="rv-note mid" data-role="read-empty">{t(why)}</div>}
       {hidden && all.length > 0 && <button type="button" className="rv-older nodrag" data-action="read-older" onMouseDown={stop} onClick={more}>{t('read.older')}</button>}
-      {list.map((it) => edAt && it.type === 'user' && it.seq === ed.seq ? editBox : <Item key={itemKey(it)} sid={sid} pen={penOn && it.type === 'user' && it.seq === v.edit ? v.rec : undefined} old={!!mine} room={pens && it === mine} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
+      {list.map((it) => edAt && it.type === 'user' && it.seq === ed.seq ? editBox : <Item key={itemKey(it)} sid={sid} pen={penOn && it.type === 'user' && (it.seq === v.edit || it.ed) ? v.rec : undefined} older={!!it.ed && it.seq !== v.edit} old={!!mine} room={pens && it === mine} it={it} fresh={!!seen.current.get(itemKey(it))} detail={detail} st={it.type === 'sent' && v.out ? v.out[it.did] : undefined} />)}
       {edAt ? null : editBox}
+      {wrote ? <button type="button" className={`rv-note rv-wrote nodrag${wrote === 'failed' ? ' bad' : ''}`} data-role="read-edit-wrote" data-k={wrote} title={t('read.edit.hide')} onMouseDown={stop} onClick={(e) => { stop(e); setWrote(sid, null); }}>{t(`read.edit.wrote.${wrote}`)}</button> : null}
       {tail}
       </div>
       {room && !bare ? <div className="rv-room" ref={gap} aria-hidden="true" /> : null}

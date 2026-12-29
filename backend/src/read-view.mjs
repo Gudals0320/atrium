@@ -4,7 +4,7 @@
 //   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
 //   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
 //   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from?, gone? } | { ok: false, why }
-//   edit: 고쳐 다시 보낼 수 있는 메시지의 seq | null(mine, take-back.mjs)
+//   edit: 고쳐 다시 보낼 수 있는 끝 메시지의 seq | null(mine, take-back.mjs), 메시지의 ed: 앞 메시지라도 고칠 수 있다(mark. 뒤의 대화가 함께 빠진다)
 //   gone: 이어 받는 창이 빼야 할 자리 [[처음, 끝)](사람이 앞 메시지로 되돌렸다, read-branch.mjs). 처음부터 받는 답에는 이미 빠져 있다
 //   pend: 보냈지만 아직 기록에 없는 글(pend). 기록에 적힌 글은 메시지에 그 전달 id(did)가 붙는다
 //   subs: 도는 서브에이전트 줄 { total, running, failed, cancelled, items: [{ name, state, startedAt, endedAt, now? }] } | null(subagent-now.mjs)
@@ -319,6 +319,8 @@ function permOf(s, meta) {
   return null;
 }
 
+// 되돌아가기 목록에 그대로 보이는 글인가. 명령과 하네스가 넣은 줄은 어떻게 보이는지 모른다
+const plainText = (t) => !/^\s*[<!/]/.test(t) && !isSyntheticUserText(t);
 export class ReadView {
   constructor(b, { reader = new ReadReader({ max: 24 }) } = {}) { this.b = b; this.reader = reader; }
   handlers() { return { 'session.read': (p) => this.read(p || {}) }; }
@@ -436,32 +438,52 @@ export class ReadView {
   // 뒤에 다른 글(세션·판·도는 턴에 끼어든 글·슬래시 명령)이나 압축이 있거나, 묶음의 일부이거나, 그림이 들었으면 없다
   mine(s, e) {
     if (e.k !== 'claude' || !e.br || !e.br.settled()) return null;
-    const m = e.msgs.findLast((x) => x.role === 'user'); if (!m || !m.text.trim() || m.text.length > TEXT_MAX) return null;
+    const m = e.msgs.findLast((x) => x.role === 'user'); if (!m) return null;
     const at = e.br.nodes.findLastIndex((x) => x.s === m.seq), n = e.br.nodes[at];
-    if (!n || !n.pr || n.pic || e.br.nodes.slice(at + 1).some((x) => x.pr || x.cut)) return null;
-    if (/^\s*[!/]/.test(m.text) || isSyntheticUserText(m.text) || /^\s*<task-notification>/.test(m.text)) return null;
-    const d = this.dress(s, e, [m]);
-    return d.length === 1 && d[0].who && d[0].who.k === 'human' && d[0].text === m.text && e.msgs.filter((x) => x.seq === m.seq).length === 1 ? { seq: m.seq, uuid: n.u, text: m.text } : null;
+    if (e.br.nodes.slice(at + 1).some((x) => x.pr || x.cut) || e.msgs.filter((x) => x.seq === m.seq).length !== 1 || !this.humanOnly(m, n, () => this.dress(s, e, [m]))) return null;
+    return { seq: m.seq, uuid: n.u, text: m.text };
   }
-  // 고쳐 다시 보내기가 키를 누르기 전마다 기록의 끝을 다시 읽는다 → { rec, file, mine } | null
-  async tail(s) {
+  // 사람이 보낸 글 하나이고 그대로 고쳐 보낼 수 있는가(그 뒤에 무엇이 있는지는 보지 않는다). n: 갈래의 줄, dressed: 꾸민 글들
+  humanOnly(m, n, dressed) {
+    if (!n || !n.pr || n.pic || !m.text.trim() || m.text.length > TEXT_MAX || /^\s*[!/]/.test(m.text) || isSyntheticUserText(m.text) || /^\s*<task-notification>/.test(m.text)) return false;
+    const d = dressed(); return d.length === 1 && !!d[0].who && d[0].who.k === 'human' && d[0].text === m.text;
+  }
+  // 앞 메시지도 고칠 수 있게 표시한다(ed). 고치면 그 뒤의 대화가 함께 빠지므로 창이 먼저 묻는다(session.editCheck)
+  mark(s, e, out) {
+    if (e.k !== 'claude' || !e.br || !out.some((x) => x.role === 'user') || !canTake(s) || !e.br.settled()) return out;
+    const nodes = new Map(e.br.nodes.map((n) => [n.s, n])), parts = new Map(); for (const x of out) if (x.role === 'user') parts.set(x.seq, [...(parts.get(x.seq) || []), x]);
+    const raw = new Map(e.msgs.filter((m) => parts.has(m.seq) && m.role === 'user').map((m) => [m.seq, m]));
+    return out.map((x) => (x.role === 'user' && raw.has(x.seq) && this.humanOnly(raw.get(x.seq), nodes.get(x.seq), () => parts.get(x.seq)) ? { ...x, ed: true } : x));
+  }
+  // 고치려는 앞 메시지 → { seq, uuid, text, last, n, sessions, boards } | null. n: 그 뒤에 있어 함께 빠지는 글의 수(명령 줄은 빼고, 도는 턴에 끼어든 글도 센다), last: 그 가운데 마지막 자리
+  older(s, e, seq) {
+    const m = e.msgs.find((x) => x.seq === seq && x.role === 'user'), n = e.br.nodes.find((x) => x.s === seq);
+    if (!m || e.msgs.filter((x) => x.seq === seq).length !== 1 || e.br.has(seq) || !e.br.settled() || !this.humanOnly(m, n, () => this.dress(s, e, [m]))) return null;
+    const after = this.dress(s, e, e.msgs.filter((x) => x.role === 'user' && x.seq > seq && !isSyntheticUserText(x.text) && !/^\s*<task-notification>/.test(x.text))), of = (k) => after.filter((x) => x.who && x.who.k === k).length;
+    return { seq, uuid: n.u, text: m.text, last: after.length ? after[after.length - 1].seq : seq, n: after.length, sessions: of('session'), boards: of('board') };
+  }
+  // 고쳐 다시 보내기가 키를 누르기 전마다 기록의 끝을 다시 읽는다 → { rec, file, mine, older(seq를 주면), tip: 대화의 끝 지시 { seq, text(그대로 보이는 글이 아니면 null) }, from, br, back } | null
+  async tail(s, seq = null) {
     const r = sourceOf(this.b, s); if (!r.src || r.src.k !== 'claude') return null;
     const e = this.reader.entry(r.src); if (!(await this.reader.sync(e)).exists) return null;
     const stop = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.role === 'user'));
-    return { rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br, back: (seq, near) => this.back(e, seq, near) };
+    if (seq != null) { const far = e.end - SPAN_MAX * 8; this.reader.until(e, () => e.from <= far || e.from <= seq); }
+    const last = e.br.nodes.findLast((n) => n.pr && !e.br.has(n.s)), lm = last && e.msgs.find((x) => x.seq === last.s && x.role === 'user');
+    return { older: seq != null ? this.older(s, e, seq) : null, tip: last ? { seq: last.s, text: lm && plainText(lm.text) ? lm.text : null } : null, rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br, back: (seq, near) => this.back(e, seq, near) };
   }
-  // 그 글부터 거꾸로, 비슷한 글이 이어지는 동안과 그 앞의 다른 글 하나 → rewindFind(rewind-screen.mjs)의 { texts, end }
+  // 대화의 끝부터 거꾸로 그 글(at번째)까지, 이어서 비슷한 글이 이어지는 동안과 그 앞의 다른 글 하나 → rewindFind(rewind-screen.mjs)의 { texts, end, at }
   back(e, seq, near) {
-    const plain = (x) => x.role === 'user' && !/^\s*[<!/]/.test(x.text) && !isSyntheticUserText(x.text); // 목록에 그대로 보이는 글. 명령과 하네스가 넣은 줄은 모른다
+    const plain = (x) => x.role === 'user' && plainText(x.text);
     const stop = e.end - SPAN_MAX * 8; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.seq < seq && plain(x) && !near(x.text)));
-    const texts = [];
+    const texts = []; let at = -1;
     for (const n of [...e.br.nodes].reverse()) {
-      if (n.s > seq || e.br.has(n.s) || !(n.pr || n.cut)) continue;
+      if (e.br.has(n.s) || !(n.pr || n.cut)) continue;
       const m = n.pr && e.msgs.find((x) => x.seq === n.s && x.role === 'user');
       if (!m || (n.s !== seq && !plain(m))) { texts.push(n.cut ? CUT : null); continue; }
-      texts.push(m.text); if (!near(m.text)) return { texts, end: 'other' };
+      if (n.s === seq) at = texts.length;
+      texts.push(m.text); if (n.s < seq && !near(m.text)) return { texts, end: 'other', at };
     }
-    return { texts, end: e.complete ? 'start' : 'open' };
+    return { texts, end: e.complete && at >= 0 ? 'start' : 'open', at };
   }
   entryName(via) {
     const es = this.b.entryServer && this.b.entryServer.entries;
@@ -493,7 +515,7 @@ export class ReadView {
       const end = idx(e.msgs);
       const st = Math.max(0, blocksBack(e.msgs, end, n));
       const list = e.msgs.slice(st, end);
-      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : before, more: st > 0 || !e.complete };
+      return { ok: true, rec, messages: this.mark(s, e, this.dress(s, e, list)), out: this.outOf(e), firstSeq: list.length ? list[0].seq : before, more: st > 0 || !e.complete };
     }
     const after = cont && p.afterSeq != null ? numOr(p.afterSeq, -1) : null;
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
@@ -505,13 +527,13 @@ export class ReadView {
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
       const list = from != null ? e.msgs.filter((m) => m.seq >= from) : after === last() ? [] : e.msgs.filter((m) => m.seq > after);
       const gone = e.br ? e.br.gone.filter((x) => x[1] > after) : [];
-      return { ok: true, rec, messages: this.dress(s, e, list), out: this.outOf(e), lastSeq: last(), ...(from != null ? { from } : {}), ...(gone.length ? { gone } : {}), ...more, edit: edit() };
+      return { ok: true, rec, messages: this.mark(s, e, this.dress(s, e, list)), out: this.outOf(e), lastSeq: last(), ...(from != null ? { from } : {}), ...(gone.length ? { gone } : {}), ...more, edit: edit() };
     }
     const far = wide(e.end);
     R.until(e, (msgs) => far() || blocksBack(msgs, msgs.length, n) >= 0);
     const st = Math.max(0, blocksBack(e.msgs, e.msgs.length, n));
     const list = e.msgs.slice(st);
-    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.dress(s, e, list), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, edit: edit(), more: st > 0 || !e.complete };
+    return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.mark(s, e, this.dress(s, e, list)), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, edit: edit(), more: st > 0 || !e.complete };
   }
 
   subs(s) {

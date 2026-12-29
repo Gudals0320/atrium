@@ -1,7 +1,7 @@
 // 읽기 화면의 고쳐 다시 보내기: 고치는 글을 쥐기, 판의 답에 따른 다음 값, 키
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { editOf, setEdit, onEdit, sendEdit, afterEdit, loadEdits, editKey, whyKey, atKey } from '../src/renderer/lib/read-edit.js';
+import { editOf, setEdit, onEdit, sendEdit, afterEdit, loadEdits, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from '../src/renderer/lib/read-edit.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 
@@ -50,6 +50,29 @@ test('키: Enter 보내기, Shift+Enter 줄바꿈, 조합 중의 Enter·Esc는 �
   assert.equal(k({}), 'send'); assert.equal(k({ shiftKey: true }), null); assert.equal(k({ isComposing: true }), null); assert.equal(k({ keyCode: 229 }), null); assert.equal(k({ key: 'Escape' }), 'cancel'); assert.equal(k({ key: 'Escape', isComposing: true }), null); assert.equal(k({}, true), null); assert.equal(k({ key: 'a' }), null); assert.equal(editKey({ key: 'Escape' }, false, true), null, '옛 글을 거둔 뒤에는 Esc로 버리지 않는다');
 });
 test('까닭과 자리의 글이 두 언어에 모두 있다(판의 까닭 전부)', () => {
-  const at = (o, p) => p.split('.').reduce((x, y) => x && x[y], o), reasons = ['empty', 'unsupported', 'busy', 'asking', 'compacting', 'not_ready', 'delivering', 'typing', 'changed', 'vim', 'screen', 'queued', 'draft', 'still_running', 'box', 'no_list', 'other_row', 'small', 'no_actions', 'other_quote', 'not_seen', 'new_turn', 'gone', 'timeout', 'error', 'not_sent', 'unconfirmed'];
+  const at = (o, p) => p.split('.').reduce((x, y) => x && x[y], o), reasons = ['empty', 'unsupported', 'busy', 'asking', 'compacting', 'not_ready', 'delivering', 'typing', 'changed', 'vim', 'screen', 'queued', 'draft', 'still_running', 'box', 'no_list', 'other_row', 'small', 'compacted', 'far', 'no_actions', 'other_quote', 'not_seen', 'new_turn', 'gone', 'timeout', 'error', 'not_sent', 'unconfirmed'];
   for (const d of [ko, en]) { for (const r of reasons) assert.equal(typeof at(d, whyKey(r)), 'string', r); for (const a of ['none', 'stopped', 'unsure', 'taken', 'maybe', 'lost', '?']) assert.equal(typeof at(d, atKey(a)), 'string', a); }
+});
+
+// ---------- 앞 메시지 ----------
+const OK = { ok: true, n: 3, sessions: 1, boards: 0, last: 77, files: true }, both = (check, send) => api((m) => (m === 'session.editCheck' ? check : send));
+test('앞 메시지: 먼저 무엇이 빠지는지 묻고, 확인 단추를 눌러야 보낸다. 겹쳐 누른 것과 Enter는 아니다', async () => {
+  start({ older: true }); const a = both(OK, { ok: true, files: 'restored' }); const p = sendEdit(a, S); assert.equal(editOf('s').k, 'check'); await sendEdit(a, S); await p; let e = editOf('s');
+  assert.deepEqual([e.k, e.ask.n, e.ask.files, e.files, e.text], ['ask', 3, true, false, '고친 글']); assert.deepEqual(a.calls, [['session.editCheck', { session: 's', rec: 'r', seq: 5 }]]);
+  await sendEdit(a, S); await sendEdit(a, S, { yes: true }); assert.equal(a.calls.length, 1, 'Enter와 바로 이어 누른 것'); setEdit('s', { ...e, files: true });
+  await sendEdit(a, S, { yes: true, now: Date.now() + 900 }); assert.deepEqual(a.calls[1], ['session.editResend', { session: 's', rec: 'r', seq: 5, text: '고친 글', older: true, last: 77, files: true }]); assert.equal(editOf('s').k, 'done'); assert.equal(wroteOf('s'), 'restored'); setWrote('s', null); assert.equal(wroteOf('s'), null);
+});
+test('앞 메시지: 못 하면 다시 물어보고, 이미 거뒀으면 다시 묻지 않는다', async () => {
+  const later = { yes: true, now: Date.now() + 9000 };
+  start({ older: true }); await sendEdit(both({ ok: false, reason: 'far' }), S); assert.deepEqual([editOf('s').k, editOf('s').at, editOf('s').reason], ['fail', 'none', 'far']);
+  let a = both(OK, { ok: false, at: 'stopped', reason: 'other_row' }); await sendEdit(a, S); await sendEdit(a, S, later); assert.deepEqual([editOf('s').k, editOf('s').at], ['fail', 'stopped']); await sendEdit(a, S); assert.deepEqual([editOf('s').k, editOf('s').at], ['ask', 'stopped']);
+  a = both(OK, { ok: false, at: 'taken', reason: 'box', files: 'failed' }); await sendEdit(a, S, later); assert.equal(editOf('s').wrote, 'failed'); a.calls.length = 0; await sendEdit(a, S); assert.deepEqual(a.calls.map((c) => c[0]), ['session.editResend']); assert.equal(a.calls[0][1].last, 77);
+  start({ older: true }); await sendEdit(both(new Error('끊김')), S); assert.deepEqual([editOf('s').k, editOf('s').at], ['fail', 'none'], '묻기만 했으니 바뀐 것이 없다');
+});
+test('앞 메시지: 확인 한 줄의 글과, 창을 다시 불러온 뒤', () => {
+  const at = (o, p) => p.split('.').reduce((x, y) => x && x[y], o), keys = (a) => dropParts(a).map((x) => x[0].split('.').pop());
+  assert.deepEqual([keys({ n: 3 }), keys({ n: 1, sessions: 1 }), keys({ n: 4, sessions: 1, boards: 2 }), keys({ n: 0 }), keys({ n: 2, boards: 1 })], [['n'], ['one', 'sessions'], ['n', 'both'], ['none'], ['n', 'boards']]);
+  for (const d of [ko, en]) for (const k of ['drop.n', 'drop.one', 'drop.none', 'drop.sessions', 'drop.boards', 'drop.both', 'check', 'sendDrop', 'files', 'filesNote', 'hide', 'wrote.restored', 'wrote.none', 'wrote.failed']) assert.equal(typeof at(d, 'read.edit.' + k), 'string', k);
+  const o = { a: { rec: 'r', seq: 1, text: '글', t: 1e12, older: true, k: 'ask', ask: OK, files: true }, b: { rec: 'r', seq: 1, text: '글', t: 1e12, older: true, k: 'busy', ask: OK } }, l = Object.keys(o), m = loadEdits({ length: 2, key: (i) => 'atrium.readEdit.' + l[i], getItem: (k) => JSON.stringify(o[k.slice(16)]) }, 1e12);
+  assert.deepEqual([m.get('a').k, m.get('a').ask, m.get('a').older], ['edit', undefined, true], '다시 묻는다'); assert.deepEqual([m.get('b').at, m.get('b').ask.last], ['lost', 77]);
 });
