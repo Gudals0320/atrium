@@ -128,7 +128,7 @@ test('대기열 → 다음 턴 → 끝: 사이에 작업 완료를 알리지 않
 });
 
 test('까닭이 끝나면 새 턴이 없어도 알린다: 취소된 글은 살피기에서, 하위의 끝은 곧바로. 휴대폰 줄에도 실린다', async () => {
-  const t = board(), s = ended(t), end = s.rt.turn.endedAt, kid = t.add('kid', { parentSessionId: 'lead' }), look = () => t.b.broadcastSession(s, { onlyIfFlagsChanged: true }), last = () => t.b.casts.filter((c) => c.sessionId === 'lead').at(-1), tick = () => new Promise((r) => setTimeout(r, 15));
+  const t = board(), s = ended(t), end = s.rt.turn.endedAt, kid = t.add('kid', { parentSessionId: 'lead' }), look = () => t.b.broadcastSession(s, { onlyIfFlagsChanged: true }), last = () => t.b.casts.filter((c) => c.sessionId === 'lead').at(-1), tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
   t.q.lead = 1; look(); assert.equal(last().hold.why, 'queue'); assert.deepEqual(rowOf(last()).hold, { k: 'work', why: 'queue' }); assert.equal('doneAt' in rowOf(last()), false);
   t.q.lead = 0; look(); assert.equal(last().doneAt, end, '턴이 끝난 때로'); assert.equal('hold' in rowOf(last()), false);
   start(kid, end); t.b.broadcastSession(kid); await tick(); assert.deepEqual(last().hold, { k: 'crew', n: 1 });
