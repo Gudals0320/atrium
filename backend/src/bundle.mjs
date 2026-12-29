@@ -76,6 +76,8 @@ export class Bundles {
   }
   // 되살린 모더레이터처럼 묶음 브랜치가 이미 치워졌나(파일로 본다. 모르면 false)
   goneNow(sid, root) { const branch = this.branchOf(sid); return !!(branch && root && branchOnDisk(root, branch) === false); }
+  // 일 머리에 적을 모더레이터의 묶음 브랜치 | null. 갓 띄운 모더레이터는 claude -w가 아직 브랜치를 만들기 전이라, 닫힌 일이 있을 때만 치워진 것으로 본다
+  tailBranch(sid, root) { return this.goneNow(sid, root) && this.unitsTo(sid, 50).some((u) => u.status !== 'open') ? null : this.branchOf(sid); }
 
   // 정한 대상 stored와 merge.json 대상 base → { target, bundle(묶음 브랜치에 착지하나), gone? }
   async resolve(root, stored, base) {
@@ -116,7 +118,8 @@ export class Bundles {
     return [...out];
   }
   // 착지를 기다리는 일인가(그 끝이 이미 묶음 브랜치에 들었으면 아니다. git이 모르면 기다리는 것으로 본다)
-  async waits(u, branch, root) { return u.status === 'done' && !!u.meta.landWait && !u.meta.landed && !(u.meta.landWait.tip && (await isAncestor(root, u.meta.landWait.tip, 'refs/heads/' + branch).catch(() => null)) === true); }
+  //   같은 워커의 뒤 일이 그 묶음에 착지했으면(기다리던 끝을 고쳐 다시 커밋했다) 그 착지가 앞 일의 것까지 덮는다
+  async waits(u, branch, root) { return u.status === 'done' && !!u.meta.landWait && !u.meta.landed && !this.unitsTo(u.to, 50).some((x) => x.createdAt > u.createdAt && x.meta && x.meta.landed && x.meta.landed.target === branch) && !(u.meta.landWait.tip && (await isAncestor(root, u.meta.landWait.tip, 'refs/heads/' + branch).catch(() => null)) === true); }
   // 그 묶음에 든 살아 있는 세션(쉬는 워커도) → 이름들. 사람이 묶음 워크트리를 치울 때 브랜치를 남길지 본다
   inBundle(branch, ws) { return branch ? [...this.b.sessions.values()].filter((s) => (s.workspaceKey || null) === (ws || null) && this.storedOf(s.sessionId) === branch).map((s) => shownName(s) || s.name) : []; }
   // 묶음을 끝낼 수 있나 → { open: [{ name, why, unit?, n? }], left: [{ name, branch, n }] }

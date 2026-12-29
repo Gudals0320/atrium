@@ -166,7 +166,7 @@ export class Lander {
     const ws = rec && rec.ws ? rec.ws : t0.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     const r = root ? this.config(root) : null;
     const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
-    const mod = this.bundles.goneNow(t0.sessionId, root) ? null : this.bundles.branchOf(t0.sessionId); // 모더레이터면 제 묶음 브랜치(되살렸는데 이미 치워졌으면 보통 하위의 머리)
+    const mod = this.bundles.tailBranch(t0.sessionId, root); // 모더레이터면 제 묶음 브랜치(되살렸는데 이미 치워졌으면 보통 하위의 머리)
     const { target, bundle } = this.bundles.resolveNow(root, unit && unit.meta && unit.meta.landTarget, (r && r.config.target) || (par && !this.bundles.isModerator(par.sessionId) && par.git && par.git.branch) || null);
     return t(this.langOf(t0), 'child.landTail', { target, bundle, moderator: mod, review: !!(unit && unit.meta && unit.meta.landReview), remote, keep: isKeep(t0), orch: !!(t0.orch && (t0.orch.on ?? true)), synced });
   }

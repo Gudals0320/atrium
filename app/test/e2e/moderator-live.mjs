@@ -99,6 +99,7 @@ async function run() {
   }, 1500000, 4000);
   if (shot) await shot; check('모더레이터가 끝나 닫혔다', end);
   await sleep(20000); // 헤드의 마지막 답
+  check('모더레이터의 머리에 모더레이터 규칙이 있다', modGot.some((d) => /너는 이 묶음의 모더레이터다/.test(d.text || '')));
   const kids = [...seen.values()].filter((s) => s.up === mod.name); check('워커 둘이 모더레이터 아래에 떴다', kids.length >= 2 && kids.every((k) => k.wt), kids);
   check('워커가 헤드 아래에는 없다', [...seen.values()].filter((s) => s.up === 'head').length === 1);
   check('묶음이 dev에 착지했다', G(A, 'rev-parse', 'dev') !== dev0 && ['src/add.js', 'src/mul.js', 'test/add.test.js', 'test/mul.test.js'].every((f) => fs.existsSync(path.join(A, f))));
