@@ -27,7 +27,7 @@ import { useT, t, errText, tMsg, tOr } from './lib/i18n.js';
 import { archiveRows, SECTION_STEP, bindingText } from './lib/sidebar.js';
 import { buildRows, offsetsOf, windowOf, scrollFor, moveCursor, parentOf, dropTarget, adjustIndex, freshGroupName, clampWidth, SIDE_W, BUCKETS, bucketOf, kindOf, TREE, headBadges, groupKeys, foldAllMap } from './lib/sidebar-tree.js'; // P44. P103: TREE, headBadges. P278: groupKeys
 import { shownKind } from './lib/kinds.js'; // P25: 띄운 방법(flavor, 런처 아이콘)을 종류처럼 보인다
-import { isReview } from './lib/finished.js';
+import { isFinished } from './lib/finished.js';
 import { branchLabel } from './lib/branch.js'; // P8(K4): 하위 세션은 부모 아래에 들여 보인다
 import { Icon } from './lib/icons.jsx';
 import { RenameInput, useRenaming } from './Rename.jsx'; // P66: 세션 줄 메뉴의 이름 바꾸기
@@ -254,7 +254,7 @@ function sessionTitle(s, now, { here = false, pinned = false } = {}) {
   return [
     `@${s.name} · ${kindText(shownKind(s))} · ${STATE_LABEL[s.state] || s.state}${s.lastActivityAt ? ` · ${ago(s.lastActivityAt, now)}` : ''}`,
     here && t('sb3.here'),
-    isReview(s) && (s.channel ? t('talks.st.done') : bucketOf(s) === 'idle' && t('sb3.unseen')),
+    isFinished(s) && (s.channel ? t('talks.st.done') : bucketOf(s) === 'idle' && t('sb3.unseen')),
     pinned && (bucketOf(s) === 'working' ? t('sb3.pinnedRun') : t('sb3.pinned')), // P265: 접힌 묶음 아래 실행 중 세션
     renamed(s) && t('rename.address', { address: addressOf(s) }),
     ask && `${t('sb2.tipAsk')}: ${ask}`,
@@ -287,7 +287,7 @@ const SessionRow = memo(function SessionRow({ r, now, cur, here, busy: rowBusy }
     </div>
   );
   return (
-    <button className={`mt-sb2-row sess b-${b}${r.attn ? ' attn' : ''}${r.pinned ? ' pinned' : ''}${r.wsName ? ' inws' : ''}${cur ? ' cur' : ''}${isReview(s) ? ' unseen' : ''}${s.channel ? ' star' : ''}${here ? ' here' : ''}`} style={pad(r)} data-sb="session" data-row={r.id} data-session={s.sessionId} data-name={s.name} data-state={s.state} data-indent={r.indent || 0} data-pinned={r.pinned ? '1' : undefined} data-pinws={r.wsName || undefined} data-focused={here ? '1' : undefined}
+    <button className={`mt-sb2-row sess b-${b}${r.attn ? ' attn' : ''}${r.pinned ? ' pinned' : ''}${r.wsName ? ' inws' : ''}${cur ? ' cur' : ''}${isFinished(s) ? ' unseen' : ''}${s.channel ? ' star' : ''}${here ? ' here' : ''}`} style={pad(r)} data-sb="session" data-row={r.id} data-session={s.sessionId} data-name={s.name} data-state={s.state} data-indent={r.indent || 0} data-pinned={r.pinned ? '1' : undefined} data-pinws={r.wsName || undefined} data-focused={here ? '1' : undefined}
       title={sessionTitle(s, now, { here, pinned: r.pinned })} onClick={() => { setCursor(r.id); goSession(s.sessionId); }}
       onContextMenu={(e) => { setCursor(r.id); openMenuAt(e, 'session', s.sessionId); }}>
       <span className="mt-sb2-line">

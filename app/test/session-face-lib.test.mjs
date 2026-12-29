@@ -129,7 +129,7 @@ test('휴대폰 화면은 이 얼굴을 쓰고, 셈 파일은 판 store·화면�
   const read = (f) => fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
   const ma = read('MobileApp.jsx');
   assert.match(ma, /from '\.\/lib\/session-face\.js'/); assert.match(ma, /from '\.\/lib\/phone-row\.js'/);
-  assert.match(ma, /const live = liveFromRow\(s\);\s*const tier = tierNow\(faceTier\(live\), s, crew\);/);
+  assert.match(ma, /const live = liveFromRow\(s\);\s*const tier = tierNow\(faceTier\(live\), s\);/);
   for (const f of ['lib/session-face.js', 'lib/phone-row.js', 'lib/bg-work.js', 'SessionMarks.jsx']) assert.ok(!/from '[^']*(store|api|Canvas|xterm)[^']*'/.test(read(f)), f);
 });
 

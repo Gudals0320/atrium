@@ -1,9 +1,12 @@
 // "내 대화" 화면의 셈(lib/my-talks.js): 상태 차례, 칸 나누기, 밀기, 살려 둘 칸, 쓰던 글, 고정 옮기기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, dragMax, sendFace, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
-import { isFinished, isReview } from '../src/renderer/lib/finished.js';
+import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, dragMax, rowUnder, ROW_DEAD, sendFace, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
+import { isFinished } from '../src/renderer/lib/finished.js';
 import { tierOf } from '../src/renderer/lib/overview.js';
+import { stateWords, tileWord, nowLine } from '../src/renderer/lib/talk-text.js';
+import { toneOf, homeOf } from '../src/renderer/lib/mobile.js';
+import { liveFromRow } from '../src/renderer/lib/phone-row.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
 import { seenTargets } from '../src/renderer/lib/p255.js';
 import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
@@ -38,7 +41,7 @@ test('상태: 내 차례 > 작업 중 > 하위 작업 중 > 작업 완료 > 절�
 
 test('하위 작업 중: 작업 중 다음, 작업 완료 앞. 일하는 자손만 세고 동료는 세지 않는다', () => {
   const k = (s, card, crew) => talkState(s, card, crew).k, idle = { state: 'ready', lastAnswerAt: 1 };
-  assert.equal(k(idle, null, 1), 'crew'); assert.equal(k({ state: 'sleeping' }, null, 2), 'crew'); assert.equal(k({ ...idle, channel: true, doneAt: 3 }, null, 1), 'crew', '작업 완료보다 먼저'); assert.equal(k({ ...idle, channel: true, doneAt: 3 }, null, 0), 'done', '하위가 끝나면 작업 완료'); assert.equal(k({ state: 'working' }, null, 1), 'work'); assert.equal(k(idle, { createdAt: 1 }, 1), 'turn'); assert.equal(k({ state: 'error' }, null, 1), 'turn'); assert.equal(k({ state: 'exited' }, null, 1), 'off'); assert.equal(k(idle, null, 0), 'idle'); assert.equal(k(idle, null, undefined), 'idle');
+  assert.equal(k(idle, null, 1), 'crew'); assert.equal(k({ state: 'sleeping' }, null, 2), 'crew'); assert.deepEqual(talkState({ ...idle, channel: true, hold: { k: 'crew', n: 2 } }), { k: 'crew', n: 2, at: null }, '★는 판이 실은 수'); assert.equal(k({ ...idle, channel: true, doneAt: 3 }, null, 1), 'done', '★는 화면에서 다시 세지 않는다'); assert.equal(k({ state: 'working' }, null, 1), 'work'); assert.equal(k(idle, { createdAt: 1 }, 1), 'turn'); assert.equal(k({ state: 'error' }, null, 1), 'turn'); assert.equal(k({ state: 'exited' }, null, 1), 'off'); assert.equal(k(idle, null, 0), 'idle'); assert.equal(k(idle, null, undefined), 'idle');
   const kid = (id, up, state, more) => ({ sessionId: id, parentSessionId: up, state, ...more }), of = (l) => Object.fromEntries(crewCounts(l));
   const list = [kid('lead', null, 'sleeping'), kid('mid', 'lead', 'ready'), kid('deep', 'mid', 'working')];
   assert.deepEqual(of(list), { mid: 1, lead: 1 }, '몇 단계 아래든'); assert.deepEqual(of(list.map((s) => (s.sessionId === 'deep' ? { ...s, state: 'ready' } : s))), {}, '하위의 소식만으로 꺼진다');
@@ -77,13 +80,29 @@ test('올가미의 자리: 줄을 넘지 않고, 마지막 단추에서 멈추�
   assert.deepEqual(coverOf(1, 1.25, 2), { l: 0.25, r: 0, v: 0.75 }); assert.equal(coverOf(5, 0, 2).v, 0);
 });
 
-test('작업 완료: ★는 처리할 때까지, 하위가 일하는 동안과 깨우는 동안은 아니다. 위 알약도 같은 규칙', () => {
+test('스스로 이어 갈 ★ 세션(판의 hold): 내 차례 > 작업 중 > 하위 > 한도·예약 > 작업 완료. 말과 남은 시간, 오류로 보이지 않는 한도 대기', () => {
+  const T = (k, p) => (p ? `${k}(${p.d ?? p.n})` : k), now = 10_000_000, rest = { sessionId: 'a', channel: true, state: 'ready', lastAnswerAt: 1 }, k = (hold, o = {}, c) => talkState({ ...rest, hold, ...o }, c).k;
+  for (const why of ['queue', 'agent', 'shell']) { const st = talkState({ ...rest, hold: { k: 'work', why } }); assert.equal(st.k, 'work'); assert.equal(nowLine({ ...rest }, st, null, T), 'talks.hold.' + why); }
+  assert.equal(k({ k: 'sched', until: 5 }), 'sched'); assert.equal(k({ k: 'sched', until: 5 }, { state: 'sleeping' }), 'sched', '절전 중보다 먼저'); assert.equal(k({ k: 'work', why: 'queue' }, {}, { createdAt: 1 }), 'turn', '열린 카드가 먼저'); assert.equal(k({ k: 'sched' }, { state: 'waiting' }), 'turn');
+  const lim = { ...rest, state: 'error', error: { type: 'rate_limit' }, hold: { k: 'limit', until: now + 90 * 60000 } }; assert.equal(talkState(lim).k, 'limit'); assert.equal(talkState({ ...lim, hold: null }).k, 'turn', '풀린 뒤에도 그대로면 내 차례');
+  assert.deepEqual(stateWords(talkState(lim), now, T), { word: 'talks.st.limit', time: 'talks.left(talks.hour(1))' }); assert.equal(stateWords({ k: 'sched', until: now + 61000 }, now, T).time, 'talks.left(talks.min(2))'); assert.equal(stateWords({ k: 'sched', until: now - 5 }, now, T).time, 'talks.left(talks.min(1))'); assert.equal(stateWords({ k: 'sched', until: null, at: null }, now, T).time, '', '때를 모르는 예약'); assert.equal(tileWord({ k: 'limit' }, T), 'talks.st.limit');
+  assert.equal(toneOf(lim), 'ready'); assert.equal(toneOf({ ...lim, hold: null }), 'error'); assert.deepEqual([inboxOf([lim]).problems.length, inboxOf([{ ...lim, hold: null }]).problems.length], [0, 1]);
+  assert.deepEqual(liveFromRow({ sessionId: 'a', state: 'ready', hold: { k: 'crew', n: 1 } }).hold, { k: 'crew', n: 1 }); assert.equal(homeOf(new Map([['a', { ...rest, hold: { k: 'crew', n: 1 }, unseen: true }]])).done.length, 0);
+});
+
+test('작업 완료: ★는 판이 실은 doneAt, 나머지는 안 본 턴. 위 알약도 같은 규칙', () => {
   const s = { sessionId: 'a', channel: true, state: 'ready', doneAt: 5 };
-  assert.ok(isFinished(s)); assert.ok(isFinished({ ...s, state: 'sleeping' })); assert.ok(!isFinished(s, 1)); assert.ok(!isFinished({ ...s, waking: true })); assert.ok(!isFinished({ ...s, state: 'working' })); assert.ok(!isFinished({ ...s, state: 'exited' })); assert.ok(!isFinished({ ...s, doneAt: null, unseen: true })); assert.ok(isFinished({ state: 'ready', unseen: true })); assert.ok(!isFinished(null));
+  assert.ok(isFinished(s)); assert.ok(isFinished({ ...s, state: 'sleeping' })); assert.ok(!isFinished({ ...s, doneAt: null, unseen: true })); assert.ok(isFinished({ state: 'ready', unseen: true })); assert.ok(!isFinished(null));
   const kid = { sessionId: 'k', parentSessionId: 'a', state: 'working' }, plain = { sessionId: 'b', state: 'ready', unseen: true };
-  assert.deepEqual(inboxOf([s, plain]).review.map((x) => x.sessionId).sort(), ['a', 'b']); assert.deepEqual(inboxOf([s, plain, kid]).review.map((x) => x.sessionId), ['b'], '하위 작업 중이면 빠진다'); assert.deepEqual(inboxOf([{ ...s, doneAt: null, unseen: true }]).review, [], '★는 안 본 것만으로는 아니다');
+  assert.deepEqual(inboxOf([s, plain]).review.map((x) => x.sessionId).sort(), ['a', 'b']); assert.deepEqual(inboxOf([{ ...s, doneAt: null, unseen: true }]).review, [], '★는 안 본 것만으로는 아니다');
   assert.deepEqual(seenTargets([s, plain, kid]), ['a', 'b']);
-  assert.ok(isReview(s)); assert.ok(isReview(plain)); assert.ok(!isReview({ ...s, doneAt: null, unseen: true }), '★의 점은 보기와 상관없다'); assert.equal(tierOf(s), 'review'); assert.equal(tierOf({ ...s, doneAt: null, unseen: true }), 'rest'); assert.equal(tierOf(plain), 'review');
+  assert.equal(tierOf(s), 'review'); assert.equal(tierOf({ ...s, doneAt: null, unseen: true }), 'rest'); assert.equal(tierOf(plain), 'review');
+});
+
+test('올가미를 끄는 동안의 줄: 다른 줄의 단추로 조금 들어가야 바뀌고, 경계에서 떨리지 않고, 두 줄을 건너면 곧바로 마지막 줄', () => {
+  assert.equal(rowUnder(0.99, 0, 3), 0); assert.equal(rowUnder(1 + ROW_DEAD / 2, 0, 3), 0, '경계를 조금 넘음'); assert.equal(rowUnder(1 + ROW_DEAD, 0, 3), 1); assert.equal(rowUnder(1 - ROW_DEAD / 2, 1, 3), 1, '돌아올 때도'); assert.equal(rowUnder(1 - ROW_DEAD * 1.1, 1, 3), 0);
+  assert.equal(rowUnder(2.6, 0, 3), 2); assert.equal(rowUnder(9, 0, 3), 2, '단추 아래로 벗어나도 마지막 줄'); assert.equal(rowUnder(-4, 2, 3), 0); assert.equal(rowUnder(5, 0, 1), 0);
+  let y = 0, n = 0; for (const py of [0.95, 1.05, 0.95, 1.08, 0.93, 1.04]) { const z = rowUnder(py, y, 2); if (z !== y) n++; y = z; } assert.equal(n, 0);
 });
 
 test('올가미를 끄는 동안: 짧은 마지막 줄로 내려가는 만큼 오른쪽 끝이 줄어든다', () => {

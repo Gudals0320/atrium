@@ -71,9 +71,9 @@ function lineText(t, s) {
 
 // P356: 세션 얼굴(홈·세션 목록의 줄과 카드). 등급·사실·하네스 표시는 lib/session-face.js, 상태 색은 st-*
 const IDLE_TIERS = new Set(['rest', 'sleep', 'done']);
-function faceOf(t, s, now, crew = 0) { // crew: 일하는 하위 수(★ 세션의 작업 완료)
+function faceOf(t, s, now) {
   const live = liveFromRow(s);
-  const tier = tierNow(faceTier(live), s, crew);
+  const tier = tierNow(faceTier(live), s);
   return { tier, st: ST[tier] || 'ready', f: faceFacts(live, tier, t, now), idle: IDLE_TIERS.has(tier) };
 }
 const TodoIcon = () => <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h.6M4.4 3H10M2 6h.6M4.4 6H10M2 9h.6M4.4 9H10" /></svg>;
@@ -297,7 +297,7 @@ function Home({ home, onOpen, onTab, focus = null }) {
       {home.done.length > 0 && (
         <>
           <div className="mt-mp-sec"><h2>{t('mobile.done')}</h2><b>{home.done.length}</b><span className="mt-mp-sp" /><button type="button" data-action="mp-read-all" disabled={allRead} onClick={() => { setAllRead(true); Promise.all(home.done.map((s) => call(s.doneAt ? 'session.dealt' : 'session.markSeen', { session: s.sessionId }).catch(() => 0))).finally(() => setAllRead(false)); }}>{t('mobile.readAll')}</button></div>
-          {home.done.slice(0, 8).map((s) => <Row key={s.sessionId} s={s} crew={home.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} showWs todo={todo.get(s.sessionId) || 0} />)}
+          {home.done.slice(0, 8).map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} showWs todo={todo.get(s.sessionId) || 0} />)}
         </>
       )}
     </div>
@@ -458,10 +458,10 @@ export function TodoCard({ d, now, cards, hot = false, later = false }) { // P35
 }
 
 // 세션 줄 하나. P356: 얼굴(이름·상태 색·지난 시간 / 하네스·모델 / 지금 일·마지막 한 줄, 작업 완료·할 일 꼬리표)
-function Row({ s, crew = 0, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
+function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
   const t = useT();
   const need = needsYou(s);
-  const face = faceOf(t, s, now, crew);
+  const face = faceOf(t, s, now);
   const l = s.line || {};
   const line = lineText(t, s);
   return (
@@ -504,8 +504,8 @@ function Sessions({ filter, setFilter, onOpen }) {
         return (
           <section key={key} data-role="mp-group" data-ws={g.name || ''}>
             <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}><Ic d={I.chev} /><span>{g.name || t('phone.noRepo')}</span>{g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}<span className="n">{g.total}</span></button>
-            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} crew={v.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
-            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} crew={v.crew.get(s.sessionId)} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
+            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
+            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
               : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
           </section>
         );

@@ -43,7 +43,7 @@ function useTalks() {
   const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), ws = useMobile((m) => m.workspaces), groups = useMobile((m) => m.groups);
   useTalkVer();
   return useMemo(() => {
-    const list = talksOf(rows.values(), { workspaces: ws, groups }), card = list.map((s) => talkCard(cards, s.sessionId)), crew = crewCounts(rows.values()), states = list.map((s, i) => talkState(s, card[i], crew.get(s.sessionId))), many = new Map();
+    const list = talksOf(rows.values(), { workspaces: ws, groups }), card = list.map((s) => talkCard(cards, s.sessionId)), states = list.map((s, i) => talkState(s, card[i])), many = new Map();
     for (const s of list) many.set(s.workspaceKey, (many.get(s.workspaceKey) || 0) + 1);
     return { list, card, cards, states, top1: longestTurn(states), name: (s) => wsNameOf(ws, s.workspaceKey), dup: (s) => many.get(s.workspaceKey) > 1 };
   }, [rows, cards, ws, groups]);

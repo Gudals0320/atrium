@@ -9,6 +9,7 @@ export function liveFromRow(row) {
   if (row.billing === 'api' || row.billing === 'sdk') live.billing = row.billing; // P359. P363: sdk
   if (row.unseen) live.unseen = true;
   if (row.doneAt) live.doneAt = row.doneAt; // 처리하지 않은 작업 완료(★ 세션)
+  if (row.hold) live.hold = row.hold;
   if (row.waking) live.waking = true;
   if (row.model) live.model = row.model;
   if (row.effort) live.effort = row.effort;

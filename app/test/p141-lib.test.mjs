@@ -77,7 +77,7 @@ test('#16 새 그룹 이름 칸은 열릴 때 이름을 골라 둔다', () => {
 
 test('#15 먼 얼굴: 상태 알약이 검토 대기면 칩을 또 두지 않고, 이름이 칩보다 먼저 자리를 받는다. 절전 얼굴은 줄이 겹치지 않게', () => {
   const node = read('SessionNode.jsx');
-  assert.match(node, /isReview\(s\) && !\(s\.state === 'ready' \|\| s\.state === 'shell_idle'\) && <span className="mt-badge review">/);
+  assert.match(node, /isFinished\(s\) && !\(s\.state === 'ready' \|\| s\.state === 'shell_idle'\) && <span className="mt-badge review">/);
   const css = read('styles.css');
   assert.match(css, /\.mt-far-name > \.mt-far-nm \{ flex: 0 0 auto; max-width: 100%; \}/);
   assert.match(css, /\.mt-sleepface > \* \{ flex-shrink: 0; \}/);

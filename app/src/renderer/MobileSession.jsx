@@ -19,7 +19,7 @@ import { useMobile, call, putSessionDeliveries, deliveryMark, noteSent, noteFail
 import { canCancel, detailFetcher } from './lib/mobile-deliveries.js'; // 감사 창 09·10, 원격 R2·R6
 import { useT, errText } from './lib/i18n.js';
 import { STATE_LABEL, deliveryText, shellStateText } from './lib/labels.js';
-import { toneOf, needsYou, isDone, choiceButtons, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, crewCounts, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
+import { toneOf, needsYou, isDone, choiceButtons, detailStale, askNow, KEY_MAIN, KEY_MORE, KEY_GLYPH, KEY_WIDE, keyId, isNumKey, KEYS_OPEN_KEY, readFlag, isLive, overlayButton, overlayPages, clampPage, taRoom, trayMode, TA_MAX } from './lib/mobile.js';
 import { keyQueue, sendPlan, nextNeed } from './lib/phone.js';
 import { steerBlock, steerOffText } from './lib/steer.js';
 import { useSessionMute, MuteIconButton, BellIcon } from './PhonePush.jsx';
@@ -57,7 +57,7 @@ const NARROW = '(max-width: 560px)';
 function useNarrow() { const [n, set] = useState(() => matchMedia(NARROW).matches); useEffect(() => { const q = matchMedia(NARROW), on = () => set(q.matches); q.addEventListener('change', on); return () => q.removeEventListener('change', on); }, []); return n; }
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
-function stateText(t, s, crew) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s, crew)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
+function stateText(t, s) { if (s.kind === 'shell' && s.state !== 'sleeping' && s.state !== 'exited') return shellStateText(s); if (isDone(s)) return t('mobile.done'); return STATE_LABEL[s.state] || s.state; }
 const askTitle = (t, s, a) => (s.state === 'trust_wait' ? t('phone.ask_trust') : a && a.kind === 'permission' ? t('phone.ask_permission', { tool: a.tool || '' }) : t(`phone.ask_${(s.line && s.line.key) || 'screen'}`));
 
 // ---------- 터미널 묶음(늦게 읽기) ----------
@@ -154,8 +154,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const ws = useMobile((m) => m.workspaces);
   const allCards = useMobile((m) => m.cards);
   const mine = activeCards(allCards).filter((d) => d.sessionId === id); // P357: 이 세션의 열린 할 일 카드
-  const rows = useMobile((m) => m.rows), crew = useMemo(() => crewCounts(rows.values()).get(id) || 0, [rows, id]); // 일하는 하위 수
-  const done = !!s.channel && talkState(s, talkCard(allCards, id), crew).k === 'done';
+  const done = !!s.channel && talkState(s, talkCard(allCards, id)).k === 'done';
   const cardNow = useNow(30000);
   const scheds = useScheds(id, s.kind !== 'shell'), schedMk = headMark(scheds.items);
   const [detail, setDetail] = useState(null);
@@ -219,7 +218,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
   const cur = pages[page] || null;
   const go = (d) => { const p = pages[clampPage(page + d, pages.length)]; if (p) setPageKey(p.key); };
   useEffect(() => { if (!pages.length) setOverOpen(false); }, [pages.length]);
-  const sub = [stateText(t, s, crew), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
+  const sub = [stateText(t, s), detail && detail.model ? String(detail.model).replace(/^claude-/, '') : s.model, wsNameOf(ws, s.workspaceKey)].filter(Boolean).join(' · ');
   const over = btn && !overOpen ? (
     <button type="button" className={'mt-ms-overbtn ' + btn.kind} data-action="mp-over-show" data-kind={btn.kind} data-count={btn.n} onClick={() => setOverOpen(true)}>
       {btn.kind === 'need' ? <><span className="mt-mp-dot" data-tone="waiting" />{t('mobileOver.need')}{btn.n > 1 ? ' ' + btn.n : ''}</> : t('termTodos.pill', { n: btn.n })}<Ic d={I.chevUp} s={14} />
@@ -229,7 +228,7 @@ export function SessionScreen({ s, onBack, onGo, needIds, bump, scale }) {
     <div className="mt-mp-session" data-role="mp-session" data-session={id} data-state={s.state}>
       <header className="mt-mp-shead">
         <button type="button" className="mt-mp-back" data-action="mp-back" aria-label={t('phone.list')} onClick={onBack}><Ic d={I.back} /><span>{t('phone.list')}</span></button>
-        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s, crew)} /><span className="nm">{s.name}</span>{sdk ? <span className="mt-api-tag mt-sdk-tag">SDK</span> : null}{s.channel ? <span className="mt-ms-mk" data-role="mp-mark-star" title={t('talks.title')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{schedMk ? <span className="mt-ms-mk sched" data-role="mp-mark-sched" data-tone={schedMk.tone || undefined} role="img" aria-label={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })} title={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })}><IconMark icon="clock" /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
+        <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((v) => !v)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((v) => !v); } }}><b><span className="mt-mp-dot" data-tone={toneOf(s)} /><span className="nm">{s.name}</span>{sdk ? <span className="mt-api-tag mt-sdk-tag">SDK</span> : null}{s.channel ? <span className="mt-ms-mk" data-role="mp-mark-star" title={t('talks.title')}><Ic d={I.star} s={13} /></span> : null}{mute && mute.muted ? <span className="mt-ms-mk" data-role="mp-mark-mute" title={t('pushSub.muted')}><BellIcon off /></span> : null}{schedMk ? <span className="mt-ms-mk sched" data-role="mp-mark-sched" data-tone={schedMk.tone || undefined} role="img" aria-label={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })} title={t(`phoneSched.${schedMk.tone || 'has'}`, { n: schedMk.n })}><IconMark icon="clock" /></span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}</b><span>{sub}</span></div>
         {next && <button type="button" className="mt-mp-next" data-action="mp-next" onClick={() => onGo(next)}>{t('phone.nextShort', { n: needIds.filter((x) => x !== id).length })}<Ic d={I.right} s={16} /></button>}
         {readable && <FaceSwitch className="phone" on={face === 'read' && !once} onPick={pickFace} />}
         {live && <button type="button" className={'mt-mp-ib mt-ms-kbbtn' + (direct ? ' on' : '')} data-action="mp-type-direct" aria-pressed={direct} aria-label={t(direct ? 'mobile.typeDirectOff' : 'mobile.typeDirect')} title={t('mobile.typeDirectTitle')} onPointerDown={noFocus} onClick={typeDirect}><Ic d={I.kb} /></button>}

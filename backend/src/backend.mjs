@@ -143,7 +143,8 @@ import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
 import { setChannel } from './session-channel.mjs'; // 내 채널
-import { doneAtOf, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
+import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
+import { holdKey, tellAbove } from './session-hold.mjs';
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -890,12 +891,15 @@ export class Backend {
     const state = sleeping ? 'sleeping' : gated ? 'starting' : s.waking && st !== 'sleeping' ? 'starting' : s._readyInput && st === 'ready' ? 'starting' : st; // P299: 준비된 뒤 넣을 글(Hermes /reasoning)을 넣는 동안은 보내지 않는다
     // P240: 턴은 끝났고 뒤 일만 돈다(bgOnlyOf). 전달은 쉬는 세션처럼 보낸다. 판의 상태(working)와 뒤 일 표시는 그대로
     // bg-queue: 판이 띄운 Claude Code는 턴 끝만 본다(뒤 일 수는 보지 않는다). SDK 세션(패널 없음)은 지금처럼 뒤 일이 보여야 한다(needBg)
-    const bg = state === 'working' ? (isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null) : null;
+    const bg = state === 'working' ? this.bgViewOf(s) : null;
     const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
     // omo-steer-late: OmO가 한 턴을 도는 중(생명 주기 running, 질문 없음). 15분 넘게 묶인 대기열 글을 스티어링으로 넣을지 본다(delivery.mjs lateSteerDue). 기록은 위 omoBgOnly가 방금 읽었다
     const omoRunning = s.kind === 'omo' && state === 'working' && !bgOnly && omoRunningOf(s._omoRec || null);
     return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, held: !!this.takeBack && this.takeBack.holds(sid, d), kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
+
+  // 지금 도는 뒤 일 { n, kinds, … } | null. P367: 패널 없는 SDK 세션도 stream·hook으로 안다
+  bgViewOf(s) { return isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null; }
 
   summary(s) {
     const rt = s.rt;
@@ -906,7 +910,7 @@ export class Backend {
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
-      ...(s.channel ? { told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, doneAt: doneAtOf(s) } : {}), // "내 대화" 화면: 시킨 일과 지금 하는 일(human-told.mjs), 작업 완료(session-done.mjs)
+      ...(s.channel ? { told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, ...endFace(this, s) } : {}), // "내 대화" 화면: 시킨 일과 지금 하는 일(human-told.mjs), 작업 완료·스스로 이어 갈 까닭(session-done.mjs)
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)
@@ -930,7 +934,7 @@ export class Backend {
       sdkFace: isSdk(s) ? sdkFaceView(rt) : null, // P367: 지금 하는 일, 백그라운드 일, 턴·누계 토큰과 금액(추정), 거절된 도구 호출
       forkFrom: rt.forkFrom ? { sessionId: rt.forkFrom.sessionId || null, name: rt.forkFrom.name || null, convId: rt.forkFrom.convId || null } : null, // P360: 갈라 온 대화(창의 옅은 "갈라 옴" 계보 선)
       // P92: 도는 Claude Code 뒤 일. P164: Stop hook 목록과 claude 아래 도구 명령 프로세스를 합친 것 { n, kinds, items: [{ kind, label }], at, via } | null
-      background: isSdk(s) ? sdkBgView(rt) /* P367: 패널 없는 SDK 세션도 stream·hook으로 안다 */ : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !rt.sleep ? backgroundList(rt.bg, null) : null,
+      background: this.bgViewOf(s),
 
       answerSource: rt.answerSource || (rt.lastAnswer ? 'hook' : null), cwdNow: rt.cwd || s.cwd,
       git: s.git ? { isRepo: s.git.isRepo, root: s.git.root, commonDir: s.git.commonDir, mainRoot: s.git.mainRoot, isWorktree: s.git.isWorktree, branch: s.git.branch, cwd: s.git.cwd, changedFiles: s.git.changedFiles } : null,
@@ -1204,7 +1208,7 @@ export class Backend {
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
     if (!this.sessions.has(s.sessionId)) return;
     const sum = this.summary(s);
-    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}`;
+    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}|${holdKey(sum.hold)}`;
     if (onlyIfFlagsChanged && key === s.lastKey) return;
     s.lastKey = key;
     if (sum.state !== s.lastState) {
@@ -1219,6 +1223,7 @@ export class Backend {
       }
     }
     this.api.broadcast('session.updated', sum);
+    tellAbove(this, s);
     this.bus.emit('session', s, sum);
     this.store.saveRuntime(s.sessionId, s.rt);
     if (this.queue) setImmediate(() => this.queue.pump());

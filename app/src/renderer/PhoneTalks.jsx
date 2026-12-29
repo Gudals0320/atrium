@@ -17,7 +17,7 @@ function Row({ s, cards, crew, now, t, star = false, onOpen }) {
   const line = nowLine(s, st, card, t), tone = toneOf(s);
   return (
     <button type="button" className={`mt-ph-row${st.k === 'turn' ? ' need' : st.k === 'done' ? ' done' : ''}`} data-role={star ? 'phone-talk' : 'phone-row'} data-session={s.sessionId} data-state={st.k} onClick={() => onOpen(s.sessionId)}>
-      {st.k === 'done' || st.k === 'crew' ? <i className={`mt-tk-dot ${st.k}`} /> : <i className="mt-ph-dot" data-tone={tone === 'review' ? 'ready' : tone} />}
+      {['done', 'crew', 'limit', 'sched'].includes(st.k) ? <i className={`mt-tk-dot ${st.k}`} /> : <i className="mt-ph-dot" data-tone={tone === 'review' ? 'ready' : tone} />}
       <span className="mt-ph-row-main">
         <span className="mt-ph-row-top"><span className="mt-ph-name">{s.name}</span>{s.workspaceKey ? <span className="mt-ph-repo">{wsName(s.workspaceKey)}</span> : null}<span className="mt-ph-when">{s.kind === 'shell' ? shellStateText(s) : [word, time].filter(Boolean).join(' ')}</span></span>
         {star && s.told ? <span className="mt-ph-line"><span className="mt-ph-lead">{t('talks.told')}</span><span className="mt-ph-text">{s.told.text}</span></span> : null}

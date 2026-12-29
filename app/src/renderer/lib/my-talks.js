@@ -14,17 +14,21 @@ export const talksOf = (sessions, place) => talkRows(sessions, place).map((x) =>
 export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessionId === id && (d.kind === 'decide' || d.kind === 'check')).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id)[0] || null;
 
 // 칸의 상태. PC(판 요약)와 휴대폰(줄, phone.mjs rowOf)이 같이 쓴다 → { k, why?, at }
-//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > crew(제 턴은 끝났고 하위가 일하는 중) > done(작업 완료: 끝났고 사람이 아직 처리하지 않음, finished.js) > sleep > idle, off(끝난 세션)
+//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > crew(제 턴은 끝났고 하위가 일하는 중) > limit(한도 대기)·sched(예약 대기) > done(작업 완료: 끝났고 스스로 이어 가지 않고 사람이 아직 처리하지 않음, finished.js) > sleep > idle, off(끝난 세션)
+//   쉬는 ★ 세션이 스스로 이어 갈지는 판이 정해 hold로 싣는다(backend/src/session-hold.mjs). 오류인데 hold가 있으면 한도 대기다. crew 인자는 ★가 아닌 세션(더하기 목록)만 쓴다. until: 이어 갈 때
 //   오류는 작업 완료보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
 //   하위의 질문을 부모가 처리 중(askRoute·held)이면 내 차례가 아니다(attention.js needsHuman과 같다)
 const BUSY = new Set(['working', 'starting', 'shell_running']);
 export function talkState(s, card = null, crew = 0) {
   if (!s || s.state === 'exited') return { k: 'off', at: (s && s.lastAnswerAt) || null };
   if (needsHuman(s)) return { k: 'turn', why: 'ask', at: s.waitingSince || (s.ask && s.ask.since) || null };
-  if (s.state === 'error') return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.lastActivityAt || null };
+  const h = s.hold || null;
+  if (s.state === 'error' && !h) return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.lastActivityAt || null };
   if (card) return { k: 'turn', why: 'card', at: card.createdAt || null };
   if (BUSY.has(s.state) || s.waking || heldByParent(s)) return { k: 'work', at: s.state === 'working' ? (s.turn && s.turn.startedAt) || s.turnAt || null : null };
-  if (crew > 0) return { k: 'crew', n: crew, at: null };
+  if (h && h.k === 'work') return { k: 'work', why: h.why, at: null };
+  const n = h && h.k === 'crew' ? h.n : s.channel ? 0 : crew; if (n > 0) return { k: 'crew', n, at: null };
+  if (h) return { k: h.k, until: h.until || null, at: null };
   if (isFinished(s)) return { k: 'done', at: s.doneAt || s.lastAnswerAt || (s.turn && s.turn.endedAt) || null };
   if (s.state === 'sleeping') return { k: 'sleep', at: s.lastAnswerAt || null };
   return { k: 'idle', at: s.lastAnswerAt || null };
@@ -69,7 +73,15 @@ export function slideTo(i, at, per, n, cols = Math.max(1, n)) {
 }
 // 대화를 살려 둘 칸: 그 자리의 칸과 같은 줄의 양옆 하나씩
 export const nearSlot = (i, at, per, cols) => i >= at - 1 && i <= at + per && spot(i, cols).y === spot(at, cols).y;
-// 올가미를 끄는 동안 왼쪽 끝이 갈 수 있는 데까지. 짧은 마지막 줄로 내려가는 만큼 줄어, 빈칸은 두 줄에 걸친 동안만 조금 보인다
+// 올가미를 끄는 동안의 줄: 손이 다른 줄의 단추로 ROW_DEAD 넘게 들어가야 바뀐다(줄 사이에서 떨리지 않게). py: 위 단추 안에서 손의 높이(줄 수로)
+export const ROW_DEAD = 0.12, STEP_MS = 170;
+export function rowUnder(py, row, rows, dead = ROW_DEAD) {
+  let y = row;
+  while (y < rows - 1 && py >= y + 1 + dead) y++;
+  while (y > 0 && py < y - dead) y--;
+  return y;
+}
+// 올가미를 끄는 동안 왼쪽 끝이 갈 수 있는 데까지. 짧은 마지막 줄로 옮겨 가는 동안 그만큼 줄어든다
 export function dragMax(y, per, n, cols) {
   const end = (r) => Math.max(0, rowLen(r, n, cols) - per), a = Math.floor(y), k = y - a;
   return k > 0 ? end(a) + (end(a + 1) - end(a)) * k : end(a);

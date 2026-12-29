@@ -38,10 +38,10 @@ test('홈: 응답 필요는 오래 기다린 순, 작업 중·작업 완료 수'
   assert.deepEqual(h.counts, { need: 3, work: 1, done: 1 });
 });
 
-test('작업 완료: ★ 세션은 처리하지 않은 doneAt, 하위가 일하면 아니다. ★가 아니면 안 본 턴', () => {
+test('작업 완료: ★ 세션은 처리하지 않은 doneAt, 스스로 이어 갈 세션(hold)은 아니다. ★가 아니면 안 본 턴', () => {
   const star = (id, o) => [id, row(id, { channel: true, ...o })];
   const rows = new Map([
-    star('a1', { doneAt: 9, lastActivityAt: 9 }), star('a2', { unseen: true }), star('a3', { doneAt: 5 }), ['k4', row('k4', { state: 'working', parentSessionId: 'a3' })],
+    star('a1', { doneAt: 9, lastActivityAt: 9 }), star('a2', { unseen: true }), star('a3', { hold: { k: 'crew', n: 1 } }), ['k4', row('k4', { state: 'working', parentSessionId: 'a3' })],
     star('a5', { doneAt: 3, state: 'sleeping', lastActivityAt: 3 }), star('a6', { doneAt: 3, state: 'waiting' }), star('a7', { state: 'sleeping' }), ['p8', row('p8', { unseen: true, lastActivityAt: 1 })], ['p9', row('p9')],
   ]);
   const h = homeOf(rows);
@@ -51,9 +51,9 @@ test('작업 완료: ★ 세션은 처리하지 않은 doneAt, 하위가 일하�
   const g = listOf(rows, []).groups[0];
   assert.deepEqual(g.sleeping.map((s) => s.sessionId), ['a7'], '작업 완료인 잠든 ★ 세션은 접지 않는다');
   assert.deepEqual(g.live.map((s) => s.sessionId), ['a6', 'k4', 'a1', 'a5', 'p8', 'a2', 'a3', 'p9'], '응답 필요 → 작업 중 → 작업 완료 → 나머지');
-  assert.equal(isDone(rows.get('a3'), 0), true); assert.equal(isDone(rows.get('a3'), 1), false); assert.equal(FILTERS.done(rows.get('a6')), false);
+  assert.equal(FILTERS.done(rows.get('a6')), false);
   // 점 색과 얼굴 등급도 같은 규칙
-  assert.deepEqual(['a1', 'a2', 'a5', 'a7', 'p8'].map((id) => toneOf(rows.get(id))), ['review', 'ready', 'review', 'sleeping', 'review']); assert.equal(toneOf(rows.get('a3'), 1), 'ready');
+  assert.deepEqual(['a1', 'a2', 'a5', 'a7', 'p8'].map((id) => toneOf(rows.get(id))), ['review', 'ready', 'review', 'sleeping', 'review']); assert.equal(toneOf(rows.get('a3')), 'ready');
   assert.equal(tierNow('sleep', rows.get('a5')), 'review'); assert.equal(tierNow('review', rows.get('a2')), 'rest'); assert.equal(tierNow('review', rows.get('p8')), 'review'); assert.equal(tierNow('turn', rows.get('a6')), 'turn');
 });
 

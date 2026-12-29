@@ -1,6 +1,6 @@
 /* "내 대화"의 상태 점, 묻는 상자, 읽기 화면 덧붙임. PC(my-talks.css)와 휴대폰(mobile-talks.css)이 같이 쓴다 */
 .mt-tk-dot { flex: none; position: relative; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box; background: var(--st-ready); opacity: .7; }
-.mt-tk-dot.turn { background: var(--attn); opacity: 1; } .mt-tk-dot.done { background: var(--st-review); opacity: 1; } .mt-tk-dot.sleep, .mt-tk-dot.off { background: none; border: 2px solid var(--st-sleeping); opacity: 1; }
+.mt-tk-dot.turn { background: var(--attn); opacity: 1; } .mt-tk-dot.done { background: var(--st-review); opacity: 1; } .mt-tk-dot:is(.sleep, .off, .limit, .sched) { background: none; border: 2px solid var(--st-sleeping); opacity: 1; }
 /* 작업 완료: 칠한 라일락. 내 차례의 노랑 다음으로 눈에 띈다 */
 :root { --tk-done-bg: color-mix(in srgb, var(--st-review) 34%, var(--con-bg)); --tk-done-line: color-mix(in srgb, var(--st-review) 70%, transparent); --tk-done-text: #efe9ff; }
 /* 하위 작업 중: 색은 작업 중과 같고, 돌지 않는 고리 */

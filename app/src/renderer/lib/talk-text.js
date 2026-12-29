@@ -10,8 +10,9 @@ export function shortAgo(at, now, t) {
   const m = Math.floor(Math.max(0, now - at) / 60000);
   return m < 1 ? t('talks.just') : m < 60 ? t('talks.min', { n: m }) : m < 1440 ? t('talks.hour', { n: Math.floor(m / 60) }) : t('talks.day', { n: Math.floor(m / 1440) });
 }
-// 상태의 말과 시간 → { word, time }. 쉬는 칸만 "3분 전"
+// 상태의 말과 시간 → { word, time }. 쉬는 칸만 "3분 전", 이어 갈 때를 아는 대기는 "12분 뒤"
 export function stateWords(st, now, t) {
+  if (st.until) return { word: t(`talks.st.${st.k}`), time: t('talks.left', { d: shortAgo(now - Math.max(60000, Math.ceil((st.until - now) / 60000) * 60000), now, t) }) };
   const time = shortAgo(st.at, now, t), fresh = time === t('talks.just');
   return { word: t(`talks.st.${st.k}`), time: st.k === 'idle' && time && !fresh ? t('time.ago', { d: time }) : time };
 }
@@ -32,8 +33,10 @@ export function nowLine(s, st, card, t) {
     if (s.waking) return t('read.waking');
     if (s.state === 'starting') return t('read.starting');
     if (heldByParent(s)) return t('talks.parent');
+    if (st.why) return t(`talks.hold.${st.why}`);
     return s.doing ? callNow(s.doing, t) : t('read.thinking');
   }
+  if (st.k === 'limit' || st.k === 'sched') return t(`talks.hold.${st.k}`);
   if (st.k === 'off') return t('read.exited');
   return firstLine(s.lastAnswer) || firstLine(s.line && s.line.kind === 'answer' ? s.line.text : '');
 }

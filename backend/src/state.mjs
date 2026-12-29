@@ -118,6 +118,10 @@ export function applyHook(rt, body, now = Date.now()) {
     }
     case 'Notification':
       if (rt.pendingAsk && body.notification_type === 'permission_prompt') rt.pendingAsk.notifiedAt = now;
+      if (rt.lastError && rt.lastError.type === 'rate_limit') { // 구독 한도 뒤 Claude Code의 이어 가기: 스스로 이어 감 | 하지 않음(끔, 오래 잠든 PC는 Enter를 기다림)
+        if (body.notification_type === 'quota_auto_resume_fired') { rt.lastError = null; rt.turn = { startedAt: now, endedAt: null }; }
+        else if (/^quota_auto_resume_(?:stale|disabled)$/.test(body.notification_type || '')) rt.lastError.autoOff = true;
+      }
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
@@ -136,6 +140,7 @@ export function applyHook(rt, body, now = Date.now()) {
       break;
     case 'StopFailure':
       rt.lastError = { type: body.error || body.error_type || 'unknown', message: body.message || body.error_message || body.error_details || null, at: now };
+      if (rt.lastError.type === 'rate_limit' && body.last_assistant_message) rt.lastError.said = clip(body.last_assistant_message, 300); // 한도가 풀리는 때가 이 글에 있다(session-hold.mjs)
       rt.turn.endedAt = now;
       break;
     case 'PreCompact': // P173: 대화 압축이 시작됨(사람의 /compact, 자동, 쉬는 동안의 압축). 턴이 아니다

@@ -8,7 +8,7 @@
 // - P358: 세션 화면은 터미널만. 응답(기다리는 요청·할 일 카드)은 오른쪽 아래 작은 단추(overlayButton) → 겹친 카드 넘기기(overlayPages)
 import { needsYou, isBusy, toneOf as baseTone, lastLineOf, screenBox, kbOpenOf, TALL_GAP_MAX } from './phone.js';
 import { heldByParent, needsHuman } from './attention.js'; // P384: 부모가 처리 중인 하위 질문
-import { crewCounts, isFinished } from './finished.js';
+import { isFinished } from './finished.js';
 export { heldByParent };
 
 // P355: 키 줄. 늘 보이는 한 줄(KEY_MAIN, 앞에 펼침 단추)과 펼치면 보이는 두 줄(KEY_MORE). 모두 session.keys 이름으로 보낸다
@@ -70,7 +70,7 @@ export const startTab = (saved) => (saved === 'map' ? 'talks' : ['home', 'sessio
 export const restoreOpen = (hist, boot) => (boot && boot.lite ? null : (hist && hist.mtMobile) || null);
 export const OPEN_GROUPS_KEY = 'mt.mobileGroups';
 export const TREE_LIMIT = 12; // 워크스페이스 나무에서 접기 전에 보이는 줄
-export { needsYou, isBusy, crewCounts };
+export { needsYou, isBusy };
 
 // 줄 모음에 phone.subscribe 답을 넣는다 → { rows, rev, boot }
 export function applySync(prev, r) {
@@ -93,23 +93,23 @@ export function applyGone(prev, ev) {
 }
 
 const asleep = (s) => s.state === 'sleeping' || s.state === 'exited';
-// 작업 완료. ★ 세션은 finished.js(절전 중이어도 남는다), 아니면 안 본 턴이 있는 쉬는 세션. crew: 일하는 하위 수(crewCounts)
-export const isDone = (s, crew = 0) => !!s && (s.channel ? isFinished(s, crew) : !!s.unseen && s.state === 'ready');
+// 작업 완료. ★ 세션은 finished.js(절전 중이어도 남는다), 아니면 안 본 턴이 있는 쉬는 세션
+export const isDone = (s) => !!s && (s.channel ? isFinished(s) : !!s.unseen && s.state === 'ready');
 // ★ 세션의 점 색과 얼굴 등급(session-face.js faceTier)은 안 본 턴이 아니라 작업 완료를 따른다
-export const toneOf = (s, crew = 0) => { const k = baseTone(s); return !s || !s.channel ? k : isDone(s, crew) ? 'review' : k === 'review' ? 'ready' : k; };
-export const tierNow = (tier, s, crew = 0) => (!s.channel ? tier : isDone(s, crew) ? 'review' : tier === 'review' ? 'rest' : tier);
+export const toneOf = (s) => { const k = baseTone(s && s.hold && s.state === 'error' ? { ...s, state: 'ready' } : s); /* 한도 대기는 오류로 보이지 않는다 */ return !s || !s.channel ? k : isDone(s) ? 'review' : k === 'review' ? 'ready' : k; };
+export const tierNow = (tier, s) => (!s.channel ? tier : isDone(s) ? 'review' : tier === 'review' ? 'rest' : tier);
 const waitAt = (s) => s.waitingSince || (s.ask && s.ask.since) || s.lastActivityAt || s.createdAt || 0;
 const byName = (a, b) => String(a.name).localeCompare(String(b.name));
 const byStart = (a, b) => (a.createdAt || 0) - (b.createdAt || 0) || byName(a, b);
 const byRecent = (a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || byName(a, b);
 
-// 홈: 응답 필요·작업 중·작업 완료. crew: 세션 → 일하는 하위 수
+// 홈: 응답 필요·작업 중·작업 완료
 export function homeOf(rows) {
-  const all = [...rows.values()], crew = crewCounts(all);
+  const all = [...rows.values()];
   const needs = all.filter(needsYou).sort((a, b) => (heldByParent(a) - heldByParent(b)) || waitAt(a) - waitAt(b) || byName(a, b)); // P384: 부모가 처리 중인 하위 질문은 묶음 끝에 흐리게
   const working = all.filter((s) => !needsYou(s) && isBusy(s)).sort(byStart);
-  const done = all.filter((s) => FILTERS.done(s, crew.get(s.sessionId))).sort(byRecent);
-  return { needs, working, done, crew, counts: { need: needs.filter((s) => !heldByParent(s)).length, work: working.length, done: done.length } }; // P384: 수에서는 뺀다
+  const done = all.filter((s) => FILTERS.done(s)).sort(byRecent);
+  return { needs, working, done, counts: { need: needs.filter((s) => !heldByParent(s)).length, work: working.length, done: done.length } }; // P384: 수에서는 뺀다
 }
 
 // 찾기: 이름·워크스페이스 이름·마지막 한 줄(대소문자 무시)
@@ -118,25 +118,25 @@ export function matches(s, q, wsName = () => '') {
   if (!t) return true;
   return [s.name, wsName(s.workspaceKey), s.line && s.line.text, s.model].some((x) => String(x || '').toLowerCase().includes(t));
 }
-export const FILTERS = { need: needsYou, work: (s) => !needsYou(s) && isBusy(s), done: (s, crew) => !needsYou(s) && isDone(s, crew) };
+export const FILTERS = { need: needsYou, work: (s) => !needsYou(s) && isBusy(s), done: (s) => !needsYou(s) && isDone(s) };
 
-// 세션 목록 → { groups: [{ key, name, live, sleeping, total }], total, crew }. 워크스페이스는 판 순서, 모르는 키는 그 뒤, 키가 없는 것은 맨 끝
+// 세션 목록 → { groups: [{ key, name, live, sleeping, total }], total }. 워크스페이스는 판 순서, 모르는 키는 그 뒤, 키가 없는 것은 맨 끝
 export function listOf(rows, workspaces = [], { query = '', filter = null } = {}) {
   const names = new Map(workspaces.map((w) => [w.key, w.name]));
   const wsName = (k) => names.get(k) || (k ? String(k).split('/').filter(Boolean).slice(-1)[0] : '');
   const f = filter && FILTERS[filter];
-  const crew = crewCounts(rows.values()), done = (s) => isDone(s, crew.get(s.sessionId)), folded = (s) => asleep(s) && !done(s);
-  const all = [...rows.values()].filter((s) => matches(s, query, wsName) && (!f || f(s, crew.get(s.sessionId))));
+  const folded = (s) => asleep(s) && !isDone(s);
+  const all = [...rows.values()].filter((s) => matches(s, query, wsName) && (!f || f(s)));
   const order = new Map(workspaces.map((w, i) => [w.key, i]));
   const by = new Map();
   for (const s of all) { const k = s.workspaceKey || null; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
-  const rank = (s) => (needsYou(s) ? 0 : isBusy(s) ? 1 : done(s) ? 2 : 3);
+  const rank = (s) => (needsYou(s) ? 0 : isBusy(s) ? 1 : isDone(s) ? 2 : 3);
   const groups = [...by.entries()].map(([key, list]) => {
     const live = list.filter((s) => !folded(s)).sort((a, b) => rank(a) - rank(b) || byStart(a, b));
     const sleeping = list.filter(folded).sort(byRecent);
     return { key, name: key ? wsName(key) : null, live, sleeping, total: list.length, need: list.filter(needsHuman).length }; // P384
   }).sort((a, b) => (a.key == null) - (b.key == null) || (order.get(a.key) ?? 1e9) - (order.get(b.key) ?? 1e9) || String(a.name).localeCompare(String(b.name)));
-  return { groups, total: all.length, crew };
+  return { groups, total: all.length };
 }
 
 export function readList(storage, key) { try { const v = JSON.parse(storage.getItem(key) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } }

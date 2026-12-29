@@ -12,7 +12,7 @@ import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toas
 import { useStop, stopTurn } from './use-stop.js';
 import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
-import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
+import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, rowUnder, STEP_MS, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
@@ -44,7 +44,7 @@ const reads = (s) => canRead(s) || s.billing === 'sdk';
 
 // ---------- 위 오른쪽 스위치와 위 왼쪽 더하기(Chrome.jsx) ----------
 // 내 차례와 작업 완료의 수 "2/5"
-const countsOf = (st) => { let turn = 0, done = 0; const crew = crewCounts(st.sessions.values()); for (const s of st.sessions.values()) if (s.channel) { const k = talkState(s, talkCard(st.decisions, s.sessionId), crew.get(s.sessionId)).k; if (k === 'turn') turn++; else if (k === 'done') done++; } return turn + '/' + done; };
+const countsOf = (st) => { let turn = 0, done = 0; for (const s of st.sessions.values()) if (s.channel) { const k = talkState(s, talkCard(st.decisions, s.sessionId)).k; if (k === 'turn') turn++; else if (k === 'done') done++; } return turn + '/' + done; };
 export function TalksSwitch() {
   const t = useT();
   const open = useStore((st) => st.talksOpen), [n, fin] = useStore(countsOf).split('/').map(Number);
@@ -106,8 +106,8 @@ function Talks() {
   const list = useMemo(() => rowsOf.map((x) => x.s), [rowsOf]);
   const ids = list.map((s) => s.sessionId), idKey = ids.join();
   const cardOf = list.map((s) => talkCard(cards, s.sessionId));
-  const workers = useMemo(() => workerCounts(sessions.values()), [sessions]), crew = useMemo(() => crewCounts(sessions.values()), [sessions]);
-  const states = list.map((s, i) => talkState(s, cardOf[i], crew.get(s.sessionId))), top1 = longestTurn(states);
+  const workers = useMemo(() => workerCounts(sessions.values()), [sessions]);
+  const states = list.map((s, i) => talkState(s, cardOf[i])), top1 = longestTurn(states);
 
   const box = useRef(null), [W, setW] = useState(0);
   useLayoutEffect(() => { const el = box.current; if (!el) return undefined; const fit = () => setW(el.clientWidth); fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -202,7 +202,7 @@ function Talks() {
           {/* 자리는 grid-row·grid-column으로 준다. DOM 자리를 옮기면 그 칸의 스크롤이 맨 위로 돌아간다 */}
           {W > 0 && list.map((s, i) => [s, i]).sort((a, b) => (a[0].sessionId < b[0].sessionId ? -1 : 1)).map(([s, i]) => (
             <Pane key={s.sessionId} x={i % cols} y={Math.floor(i / cols)} s={s} st={states[i]} card={cardOf[i]} more={cards.filter((d) => d.sessionId === s.sessionId && !d.deferred && (d.kind === 'decide' || d.kind === 'check')).length - 1} wk={workers.get(s.sessionId) || null}
-              live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (sl.also != null && nearSlot(i, sl.also, per, cols)) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
+              live={nearSlot(i, sl.at, per, cols) || nearSlot(i, sl.to, per, cols) || (i >= sl.lo && i <= sl.hi)} shown={inSlot(i, sl.at, per) || (!sl.held && inSlot(i, sl.to, per))} away={!sl.moving && !inSlot(i, sl.at, per)} on={focus === s.sessionId} flash={want && want.flash && want.id === s.sessionId ? want.k : 0} acts={acts} />
           ))}
         </div>
       </div>
@@ -211,7 +211,7 @@ function Talks() {
 }
 
 // ---------- 밀기와 올가미 ----------
-// 자리는 왼쪽 칸의 번호로 센다. at: 쉬는 자리, to: 가고 있는 자리(둘 다 둘레까지 살린다. 멀리 갈 때 지나치는 칸은 머리만 보인다), lo~hi: 손으로 미는 동안 걸친 칸, held: 올가미를 잡고 있다(터미널은 놓을 때까지 새로 붙이지 않는다), also: 두 줄에 걸쳐 멈췄을 때 다른 줄의 자리
+// 자리는 왼쪽 칸의 번호로 센다. at: 쉬는 자리, to: 가고 있는 자리(둘 다 둘레까지 살린다. 멀리 갈 때 지나치는 칸은 머리만 보인다), lo~hi: 손으로 미는 동안 걸친 칸, held: 올가미를 잡고 있다(터미널은 놓을 때까지 새로 붙이지 않는다)
 function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
   const view = useRef(null), key = `${n}/${per}/${cols}/${idKey}`;
   const [held, setSt] = useState(() => { const a = spot(clamp(talk.at, 0, Math.max(0, n - 1)), cols), at = slotAt(a.x, a.y, per, n, cols); return { key, at, to: at, lo: at, hi: at, moving: false }; });
@@ -224,7 +224,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     const L = live.current;
     const size = () => ({ w: (view.current && view.current.clientWidth / L.per) || 1, h: (view.current && view.current.clientHeight) || 1 });
     const pos = () => { const v = view.current; if (!v) return spot(m.rested, L.cols); const z = size(); return { x: v.scrollLeft / z.w, y: v.scrollTop / z.h }; };
-    const put = (x) => setSt((o) => (o.key === L.key && o.at === x.at && o.to === x.to && o.lo === x.lo && o.hi === x.hi && o.moving === x.moving && !!o.held === !!x.held && (o.also ?? null) === (x.also ?? null) ? o : { ...x, key: L.key }));
+    const put = (x) => setSt((o) => (o.key === L.key && o.at === x.at && o.to === x.to && o.lo === x.lo && o.hi === x.hi && o.moving === x.moving && !!o.held === !!x.held ? o : { ...x, key: L.key }));
     const paint = () => L.cover(pos());
     // 움직이는 동안 칸마다 세션 이름을 크게(my-talks.css .mt-tk-big). 다시 그리지 않고 표시만 단다
     const names = (on) => { const el = root.current; if (!el) return; if (on) { clearTimeout(m.nt); el.dataset.names = 'on'; } else if (el.dataset.names === 'on') { el.dataset.names = 'out'; m.nt = setTimeout(() => { delete el.dataset.names; }, NAMES_OUT_MS); } };
@@ -255,25 +255,30 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
       const row = a.y * L.cols; put({ at: m.rested, to: m.rested, lo: row + Math.max(0, Math.floor(x + 0.001) - 1), hi: row + Math.min(len - 1, Math.ceil(x - 0.001) + L.per), moving: true });
       clearTimeout(m.idle); m.idle = setTimeout(snap, IDLE_MS);
     };
-    // 올가미 옮기기: 안쪽 단추를 누른 채 GRAB_PX 넘게 움직이면 틀과 아래 칸이 함께 손을 따라온다(단추 하나 = 칸 하나). 놓으면 가까운 자리에 붙고, 덜 움직이면 누르기다. Esc는 되돌린다
+    // 올가미 옮기기: 안쪽 단추를 누른 채 GRAB_PX 넘게 움직이면 틀과 아래 칸이 함께 옆으로 손을 따라온다(단추 하나 = 칸 하나). 줄은 손이 다른 줄의 단추로 들어갈 때 한 번에 옮긴다(STEP_MS, 그동안에도 옆은 손을 따라온다). 놓으면 가까운 자리에 붙고, 덜 움직이면 누르기다. Esc는 되돌린다
     // 지나치는 칸은 머리와 이름만 보이고, 손이 느려지면(SLOW_MS 동안 SLOW_PANE칸 안) 그 자리의 대화를 불러온다
     const grab = (e) => {
       const el = e.target.closest('[data-i]'), at = m.gliding ? m.tgt : m.rested;
       if (e.button || L.per === L.n || !el || e.target.closest('.mt-menu') || !inSlot(+el.dataset.i, at, L.per)) return;
-      const r = strip.current.getBoundingClientRect(), cw = r.width / L.cols, rh = r.height / L.rows, s = { x: e.clientX, y: e.clientY }; let a = null, to = at, calmAt = null, slow = 0, raf = 0;
+      const r = strip.current.getBoundingClientRect(), cw = r.width / L.cols, rh = r.height / L.rows, s = { x: e.clientX, y: e.clientY }; let a = null, to = at, calmAt = null, slow = 0, raf = 0, wx = 0, row = 0, step = null;
       const near = () => {
-        const p = m.held; if (!p) return; const up = Math.floor(p.y + 0.04), low = Math.ceil(p.y - 0.04), main = Math.round(p.y), other = up === low ? null : main === up ? low : up;
-        put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true, held: true, also: other == null ? null : slotAt(p.x, other, L.per, L.n, L.cols) });
+        if (m.held) put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true, held: true });
       };
-      const draw = () => { raf = 0; const p = m.held; if (!p) return; scroll(p); L.cover(p); };
+      const draw = (now) => {
+        raf = 0; const p = m.held; if (!p) return;
+        if (step) { step.t0 ??= now; const k = clamp((now - step.t0) / STEP_MS, 0, 1); p.y = step.from + (row - step.from) * easeOut(k); if (k >= 1) step = null; }
+        p.x = clamp(wx, 0, dragMax(p.y, L.per, L.n, L.cols)); scroll(p); L.cover(p);
+        if (step) raf = requestAnimationFrame(draw);
+      };
       const move = (ev) => {
         if (!m.held) {
           if (Math.hypot(ev.clientX - s.x, ev.clientY - s.y) < GRAB_PX) return;
-          stopGlide(); clearTimeout(m.idle); a = pos(); names(true); put({ at: m.rested, to: m.rested, lo: m.rested, hi: m.rested, moving: true, held: true });
+          stopGlide(); clearTimeout(m.idle); a = pos(); row = Math.round(a.y); m.held = { x: a.x, y: a.y }; if (a.y !== row) step = { from: a.y, t0: null }; names(true); put({ at: m.rested, to: m.rested, lo: m.rested, hi: m.rested, moving: true, held: true });
         }
-        const y = clamp(a.y + (ev.clientY - s.y) / rh, 0, L.rows - 1), p = m.held = { x: clamp(a.x + (ev.clientX - s.x) / cw, 0, dragMax(y, L.per, L.n, L.cols)), y };
-        to = slotAt(p.x, p.y, L.per, L.n, L.cols);
-        if (!calmAt || Math.hypot(p.x - calmAt.x, p.y - calmAt.y) > SLOW_PANE) { calmAt = p; clearTimeout(slow); slow = setTimeout(near, SLOW_MS); }
+        wx = a.x + (ev.clientX - s.x) / cw;
+        const y = rowUnder((ev.clientY - r.top) / rh, row, L.rows); if (y !== row) { row = y; if (calm()) { m.held.y = y; step = null; } else step = { from: m.held.y, t0: null }; }
+        const x = clamp(wx, 0, dragMax(row, L.per, L.n, L.cols)); to = slotAt(x, row, L.per, L.n, L.cols);
+        if (!calmAt || Math.hypot(x - calmAt.x, row - calmAt.y) > SLOW_PANE) { calmAt = { x, y: row }; clearTimeout(slow); slow = setTimeout(near, SLOW_MS); }
         if (!raf) raf = requestAnimationFrame(draw);
       };
       const off = () => { for (const [k, h] of on) window.removeEventListener(k, h, true); clearTimeout(slow); cancelAnimationFrame(raf); m.drop = null; const p = m.held; m.held = null; return p; };
@@ -293,7 +298,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
   // 높이가 바뀌면 둘째 줄의 자리도 바뀐다
   useEffect(() => { const v = view.current; if (!v) return undefined; const ro = new ResizeObserver(() => { if (!m.gliding && !m.held) f.rest(m.rested); }); ro.observe(v); return () => ro.disconnect(); }, [f, m, !n]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (m.drop) m.drop(); f.stopGlide(); clearTimeout(m.idle); clearTimeout(m.nt); }, [f, m]);
-  return useMemo(() => ({ ...f, ...st, view }), [f, st.key, st.at, st.to, st.lo, st.hi, st.moving, st.held, st.also]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => ({ ...f, ...st, view }), [f, st.key, st.at, st.to, st.lo, st.hi, st.moving, st.held]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 // ---------- 위 단추 ----------
