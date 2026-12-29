@@ -6,7 +6,7 @@
 //   작업이 끝나면 AGY가 알림 줄(step_type 101)을 받아 스스로 새 턴을 연다. 그동안 터미널은 working 그대로일 수 있다: 줄 번호가 늘었으면 다른 턴이다
 // - 갑자기 꺼지면 status 2가 남는다. 이번에 뜬 뒤(launchedAt) 시작한 작업만 센다
 // - 턴이 끝난 때는 rt.turn을 고치지 않고 rt.taskRest에 따로 둔다(turnEndOf): 전달·잠재우기·알림은 전처럼 터미널 상태를 따른다
-// - 읽는 때: 일하는 중이거나 작업이 남았을 때만, 판 주기(pollModels, 5초)와 터미널 상태가 바뀔 때. 쉬고 작업도 없으면 읽지 않는다. 원격 기계의 세션은 기록이 이 PC에 없어 모른다
+// - 읽는 때: 일하는 중이거나 작업이 남았을 때만, 10초에 한 번(LOOK_MS, 판 주기 pollModels에서)과 터미널 상태가 바뀔 때. 한 번에 약 7ms(실측 34번, 최대 13ms). 쉬고 작업도 없으면 읽지 않는다. 원격 기계의 세션은 기록이 이 PC에 없어 모른다
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -15,6 +15,7 @@ import { cronNext } from './cc-sched.mjs';
 import { clip } from './text.mjs';
 import { pbFields } from './token-usage-read.mjs';
 
+export const LOOK_MS = 9500; // 주기 살피기의 사이. 판 주기가 5초라 10초마다가 된다
 const AFTER_MS = 12000; // 터미널이 쉬게 된 뒤에도 잠깐 더 본다(뒤에 남겨 둔 명령은 터미널이 idle이다)
 const LABEL = 100, TASKS_MAX = 20;
 const of = (b, no) => { try { const x = pbFields(Buffer.from(b || [])).find((f) => f[0] === no); return x ? x[1] : null; } catch { return null; } };
@@ -55,14 +56,16 @@ export function agyItems(s, progress = null) {
   return [...s._agyNow.items, ...subs.map((x) => ({ kind: 'agent', label: x.name || null, ...(x.startedAt ? { startedAt: x.startedAt } : {}) }))];
 }
 
-// 한 번 살피기 → 보일 것이 바뀌었는가. recordOf(s): 지금 대화의 기록 파일 | null, cost: { n, ms, max }(판 상태 backend.status의 agyPoll)
-export function pollAgy(s, { recordOf, cost = null, now = Date.now() } = {}) {
+// 한 번 살피기 → 보일 것이 바뀌었는가. every: 앞서 읽은 지 이만큼 안이면 넘긴다(ms). recordOf(s): 지금 대화의 기록 파일 | null, cost: { n, ms, max }(판 상태 backend.status의 agyPoll)
+export function pollAgy(s, { recordOf, cost = null, every = 0, now = Date.now() } = {}) {
   if (!s || s.kind !== 'agy' || !s.rt) return false;
   const was = s._agyNow || null, rt = s.rt, key = (x) => JSON.stringify([x && x.rest, x && x.items, rt.taskRest]), before = key(was);
   if (!s.paneId || rt.sleep || rt.exit) { s._agyNow = null; return !!was; }
   const working = rt.term.status === 'working';
   if (working) s._agyAfter = now + AFTER_MS;
   else if (!(was && was.items.length) && now > (s._agyAfter || 0)) return false;
+  if (every && now - (s._agyAt || 0) < every) return false;
+  s._agyAt = now;
   const t0 = performance.now(), file = recordOf(s), r = file && fs.existsSync(file) ? readAgyNow({ id: path.basename(file, '.db'), home: path.dirname(path.dirname(file)), since: rt.launchedAt || 0, now }) : null;
   if (cost) { const ms = performance.now() - t0; cost.n++; cost.ms += ms; cost.max = Math.max(cost.max, ms); }
   const from = (rt.turn && rt.turn.startedAt) || null, old = rt.taskRest || null;

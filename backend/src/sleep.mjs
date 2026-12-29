@@ -137,7 +137,9 @@ export function backgroundList(hook, scan, now = Date.now()) {
   const after = !!(scan && scan.at >= hat);
   const shells = tasks.filter((t) => t.type === 'shell'), others = tasks.filter((t) => t.type !== 'shell');
   const seen = scan ? Math.max(0, Number(scan.n) || 0) : 0;
-  const nShell = after ? seen : Math.max(shells.length, seen);
+  // 감시(Monitor)의 명령도 프로세스로 보인다: hook이 아는 셸보다 많이 보인 것은 감시의 몫을 뺀다(haiku 실측: 셸 1 + 감시 1을 셸 2 + 감시 1로 셌다)
+  const extra = Math.max(shells.length, seen - others.filter((t) => t.type === 'monitor').length);
+  const nShell = after && seen <= shells.length ? seen : extra;
   const items = [];
   for (let i = 0; i < nShell; i++) items.push({ kind: 'shell', label: (shells[i] && shells[i].label) || null });
   for (const t of others) items.push({ kind: BG_KIND[t.type] || 'other', label: t.label || null });

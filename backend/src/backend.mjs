@@ -145,7 +145,7 @@ import { shownName, findSession, takenNames, nameOwner, renameSession } from './
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
 import { bgOf, holdKey, tellAbove } from './session-hold.mjs';
-import { pollAgy } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
+import { pollAgy, LOOK_MS } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -1200,14 +1200,14 @@ export class Backend {
       if (this.sleeper && this.sleeper.going.has(s.sessionId)) continue;
       if (this.refreshModelNow(s)) this.broadcastSession(s, { cause: 'model' });
       this.pollOmoRecord(s); // P427
-      this.pollAgyRecord(s);
+      this.pollAgyRecord(s, { every: LOOK_MS });
     }
   }
   // AGY의 턴 끝과 도는 작업(agy-tasks.mjs). 쉬고 작업도 없으면 읽지 않는다. 걸린 시간은 판 상태 backend.status의 agyPoll
-  pollAgyRecord(s, { tell = true } = {}) {
+  pollAgyRecord(s, { tell = true, every = 0 } = {}) {
     if (s.kind !== 'agy' || machineOf(s)) return false;
     let changed = false;
-    try { changed = pollAgy(s, { cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
+    try { changed = pollAgy(s, { every, cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
     if (changed) { this.store.saveRuntime(s.sessionId, s.rt); if (tell) this.broadcastSession(s, { cause: 'record:agy' }); }
     return changed;
   }

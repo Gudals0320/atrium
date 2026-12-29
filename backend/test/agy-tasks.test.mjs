@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { newRuntime, applyTermStatus, deriveState } from '../src/state.mjs';
-import { pollAgy, readAgyNow, agyItems, agyResting, turnEndOf } from '../src/agy-tasks.mjs';
+import { pollAgy, LOOK_MS, readAgyNow, agyItems, agyResting, turnEndOf } from '../src/agy-tasks.mjs';
 
 const SEC = 1000, CID = '0a0a0a0a-1111-4222-8333-444444444444', T0 = Math.floor(Date.now() / 1000) * 1000 - 600 * SEC;
 // protobuf 쓰기: 수는 varint, 글과 묶음은 길이를 앞에
@@ -62,5 +62,6 @@ test('읽는 때: 일하는 중, 작업이 남은 동안, 쉬게 된 뒤 잠깐.
   const d = h.task('run_command', { CommandLine: 'server', IsDaemon: true }, { at: T0 + 2 * SEC }); h.row('IDLE', 0, T0 + 3 * SEC); applyTermStatus(s.rt, 'idle', T0 + 3 * SEC); poll(T0 + 4 * SEC); assert.equal(agyItems(s).length, 1); assert.equal(agyResting(s), false);
   poll(T0 + 999 * SEC); assert.equal(reads, 3, '작업이 남은 동안'); h.end(d, 6); poll(T0 + 1004 * SEC); assert.deepEqual(agyItems(s), []); poll(T0 + 1009 * SEC); assert.equal(reads, 4); assert.equal(cost.n, 4);
   assert.deepEqual(agyItems(s, { kind: 'subagents', items: [{ name: '조사', state: 'running', startedAt: 5 }, { name: '끝', state: 'done' }] }), [{ kind: 'agent', label: '조사', startedAt: 5 }]);
-  applyTermStatus(s.rt, 'working', T0 + 2000 * SEC); assert.equal(pollAgy(s, { recordOf: () => null }), true); assert.equal(agyItems(s), null, '모름: 전처럼 프로세스와 화면 줄'); s.rt.sleep = { at: 1 }; assert.equal(pollAgy(s, { recordOf: () => h.file }), false); h.done();
+  applyTermStatus(s.rt, 'working', T0 + 2000 * SEC); poll(T0 + 2001 * SEC); assert.equal(reads, 5); pollAgy(s, { recordOf: () => { reads++; return h.file; }, every: LOOK_MS, now: T0 + 2006 * SEC }); assert.equal(reads, 5, '주기 살피기는 10초에 한 번'); pollAgy(s, { recordOf: () => { reads++; return h.file; }, every: LOOK_MS, now: T0 + 2011 * SEC }); assert.equal(reads, 6);
+  assert.equal(pollAgy(s, { recordOf: () => null }), true); assert.equal(agyItems(s), null, '모름: 전처럼 프로세스와 화면 줄'); s.rt.sleep = { at: 1 }; assert.equal(pollAgy(s, { recordOf: () => h.file }), false); h.done();
 });

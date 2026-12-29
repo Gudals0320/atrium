@@ -33,6 +33,9 @@ test('뒤 일 목록: hook만, 프로세스만, 둘 다, 낡은 hook은 프로�
   // 알 수 없는 종류는 other. P395: Monitor 감시는 monitor
   assert.deepEqual(backgroundList(hook([{ id: 'x', type: 'workflow', label: null }]), null, now).kinds, ['other']);
   assert.deepEqual(backgroundList(hook([{ id: 'x', type: 'monitor', label: null }]), null, now).kinds, ['monitor']);
+  // 감시의 명령도 프로세스로 보인다: 셸로 두 번 세지 않는다. 모르던 셸은 그대로 센다
+  const mon = { id: 'm', type: 'monitor', label: 'm' }, kinds = (tasks, n, at = now - MIN) => (backgroundList(hook(tasks), { at, n }, now) || { items: [] }).items.map((x) => x.kind).join();
+  assert.equal(kinds([sh(), mon], 2), 'shell,monitor'); assert.equal(kinds([mon], 1), 'monitor'); assert.equal(kinds([mon], 2), 'shell,monitor'); assert.equal(kinds([sh(), mon], 1), 'shell,monitor'); assert.equal(kinds([sh(), mon], 0), 'monitor'); assert.equal(kinds([mon], 1, now - 6 * MIN), 'monitor'); assert.equal(kinds([], 1), 'shell');
 });
 
 test('있다·없다는 절전 판정(backgroundOf)과 같다', () => {
