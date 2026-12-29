@@ -14,7 +14,7 @@ import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
 import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, rowUnder, STEP_MS, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, settleMs, settleEase, NAMES_HOLD_MS, NAMES_MAX_MS, NAMES_MOVE_PX, NAMES_OUT_MS, WHEEL_IDLE_MS, pull, wheelStop, coverOf, clamp } from './lib/my-talks.js';
 import { isStill } from './lib/motion.js';
-import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
+import { stateWords, tileWord, bgTip, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
 import { canRead, canStop, isAsking } from './lib/read-view.js';
@@ -358,7 +358,7 @@ const Tile = memo(function Tile({ i, s, st, group, line, word, time, on, edge, t
   const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, t);
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
-  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : `${word} ${time}`}${line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
+  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : st.k === 'bg' ? bgTip(st, t) : `${word} ${time}`}${line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
   return (
     <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${edge ? ' edge' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
       <button type="button" data-action="talk-go" aria-pressed={on} aria-label={`${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} /><span className="t"><b className="nm">{s.name}</b><span className="w">{short}</span></span></button>
@@ -398,7 +398,7 @@ const Pane = memo(function Pane({ x, y, s, st, card, more, wk, live, shown, away
     <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}`} style={{ gridColumn: x + 1, gridRow: y + 1 }} data-first={x ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={`${s.name} ${wsName(s.workspaceKey)}`}
       onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph button, .mt-menu')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)}>
       <header className="mt-tk-ph">
-        <Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span><Workers w={wk} />{termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
+        <Logo s={s} /><b className="nm">{s.name}</b><span className="pj">{wsName(s.workspaceKey)}</span><Workers w={wk} />{st.k === 'bg' ? <span className="mt-tk-bg" data-role="talk-bg" title={bgTip(st, t)}><i className="mt-tk-dot bg" /><span>{t('talks.st.bg')}</span></span> : termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
         {st.k === 'done' ? <button type="button" className="mt-tk-ok" data-action="talk-ok" title={t('talks.okTitle')} onClick={() => settle(id)}><span className="w">{t('talks.st.done')}</span><b>{t('talks.ok')}</b></button> : null}
         <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={(e) => { e.stopPropagation(); setMenu((v) => !v); }}><Icon name="more" /></button>
         {menu ? <TalkMenu s={s} st={st} acts={acts} onClose={() => setMenu(false)} /> : null}

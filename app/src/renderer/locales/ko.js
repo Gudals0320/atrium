@@ -3030,16 +3030,16 @@ export default {
   // 휴대폰 세션 줄·카드 얼굴의 지난 시간(lib/session-face.js)
   face: { ageNow: '방금', ageM: '{n}분', ageH: '{n}시간', ageD: '{n}일' },
   // 쉬는 세션에 도는 뒤 일(판 카드 머리, 내 대화의 터미널 칸)
-  bgWork: { badge: '백그라운드 {n}', kindN: '{kind} {n}', kind: { shell: '셸', agent: '에이전트', monitor: '모니터', other: '기타' } },
+  bgWork: { badge: '백그라운드 {n}', kindN: '{kind} {n}', kind: { shell: '셸', agent: '에이전트', monitor: '모니터', timer: '타이머', cron: '반복 예약', other: '기타' } },
   talks: {
     title: '내 대화', canvas: '캔버스', switch: '화면 바꾸기', switchTitle: '캔버스와 내 대화를 오갑니다 (Tab)',
     add: '대화 더하기', addTitle: '내 대화에 둘 세션을 고릅니다. 고른 세션에는 ★가 붙습니다.', pickHead: '내 대화에 둘 세션', search: '이름이나 프로젝트로 찾기', pickNone: '찾는 세션이 없습니다.', pickAll: '더할 세션이 없습니다.',
     all: '모두', emptyPhone: '고른 세션들이 이 화면에 모두 보이고, 누르면 바로 이야기할 수 있습니다. PC의 내 대화와 같은 세션입니다.',
     emptyHead: '늘 이야기할 세션을 골라 두세요', empty: '고른 세션들이 이 화면에 나란히 열려 바로 이야기할 수 있습니다. 하위 세션이나 가끔 보는 세션은 캔버스에 그대로 있습니다.',
-    st: { turn: '내 차례', work: '작업 중', done: '작업 완료', crew: '하위 작업 중', limit: '한도 대기 중', sched: '예약 대기 중', sleep: '절전 중', idle: '마지막 답', off: '종료됨' },
-    hold: { queue: '받은 메시지가 곧 들어갑니다', agent: '백그라운드 에이전트가 작업하고 있습니다', shell: '백그라운드 명령이 돌고 있습니다', waking: '깨우는 중', limit: '사용량 한도가 풀리면 이어서 합니다', sched: '예약한 때가 되면 이어서 합니다' }, left: '{d} 뒤',
+    st: { turn: '내 차례', work: '작업 중', done: '작업 완료', crew: '하위 작업 중', limit: '한도 대기 중', sched: '예약 대기 중', bg: '백그라운드 작업 중', sleep: '절전 중', idle: '마지막 답', off: '종료됨' },
+    hold: { queue: '받은 메시지가 곧 들어갑니다', agent: '백그라운드 에이전트가 작업하고 있습니다', waking: '깨우는 중', limit: '사용량 한도가 풀리면 이어서 합니다', sched: '예약한 때가 되면 이어서 합니다' }, left: '{d} 뒤',
     just: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
-    st1: { idle: '쉬는 중' }, crewN: '하위 {n}개가 작업하고 있습니다', max: '내 대화에는 {max}개까지 둘 수 있습니다', switchFace: '내 대화의 모든 칸을 함께 바꿉니다', sendNow: '지금 보내기', sendNowTitle: '지금 하는 일에 바로 넣습니다 (Ctrl+Enter)', queueMore: '대기 {n}개 더',
+    st1: { idle: '쉬는 중', bg: '백그라운드' }, bgTip: '백그라운드 작업만 실행 중입니다: {list} ({who})', bgMine: '이 세션', crewN: '하위 {n}개가 작업하고 있습니다', max: '내 대화에는 {max}개까지 둘 수 있습니다', switchFace: '내 대화의 모든 칸을 함께 바꿉니다', sendNow: '지금 보내기', sendNowTitle: '지금 하는 일에 바로 넣습니다 (Ctrl+Enter)', queueMore: '대기 {n}개 더',
     now: '지금', told: '시킨 일', toldNone: '아직 시킨 일이 없습니다', ok: '확인', okTitle: '작업 완료 표시를 끕니다. 메시지를 보내도 꺼집니다.', doneN: '작업 완료 {n}', turnN: '내 차례 {n}', sleepSay: '메시지를 보내면 깨어납니다', parent: '부모 세션이 질문을 처리하고 있습니다', draft: '쓰던 글이 있습니다',
     wk: '하위', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
     menu: { read: '읽기로 보기', term: '터미널로 보기', wake: '깨우기', canvas: '캔버스에서 보기', ok: '작업 완료 확인', stop: '멈추기', out: '내 대화에서 빼기' },

@@ -17,7 +17,12 @@ export function stateWords(st, now, t) {
   return { word: t(`talks.st.${st.k}`), time: st.k === 'idle' && time && !fresh ? t('time.ago', { d: time }) : time };
 }
 // 위 단추의 한 낱말
-export const tileWord = (st, t) => t(st.k === 'idle' ? 'talks.st1.idle' : `talks.st.${st.k}`);
+export const tileWord = (st, t) => t(st.k === 'idle' || st.k === 'bg' ? `talks.st1.${st.k}` : `talks.st.${st.k}`);
+// 백그라운드 작업 중의 도움말: 무엇이 몇 개, 누구의 것 "셸 2 · 모니터 1 (이 세션, @worker)"
+export function bgTip(st, t) {
+  const who = [...(st.own ? [t('talks.bgMine')] : []), ...(st.who || []).map((x) => `@${x}`)];
+  return t('talks.bgTip', { list: Object.entries(st.kinds || {}).map(([k, n]) => t('bgWork.kindN', { kind: t(`bgWork.kind.${k}`), n })).join(' · '), who: who.join(', ') });
+}
 // 마크다운 답의 첫 글 줄
 export function firstLine(text) {
   for (const l of String(text || '').split('\n')) {

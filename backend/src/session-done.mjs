@@ -6,13 +6,14 @@
 //   깨우기는 오류를 지우고, 다시 켠 뒤 맞추기(resync)는 끊긴 턴의 쓰다 만 답을 마지막 답으로 읽어, 나중에 다시 가리면 틀린다. 늦게 온 오류·멈춤(omo 기록)만 뒤에 더한다
 //   사람이 멈춤: hook이 있는 Claude Code(SDK도)는 Esc에 Stop hook이 오지 않아 그 턴의 마지막 답 때(lastAnswerAt)가 없다. omo는 기록의 멈춤(rt.omoPaused).
 //   hook 없는 다른 종류는 판이 받은 Esc·Ctrl+C(rt.stopKey) 뒤 STOP_KEY_MS 안에 끝난 턴
-import { holdOf, atRest } from './session-hold.mjs';
+import { holdOf, bgHold, atRest } from './session-hold.mjs';
+import { turnEndOf } from './agy-tasks.mjs';
 
 export const STOP_KEY_MS = 5000;
 
 // 끝난 턴이 작업 완료가 아닌 까닭 | null. first: 이 턴을 처음 가린다
 function endWhy(rt, first) {
-  const from = rt.turn.startedAt || 0, end = rt.turn.endedAt;
+  const from = rt.turn.startedAt || 0, end = turnEndOf(rt);
   if (rt.lastError || rt.turnError) return 'error';
   if (rt.omoPaused && rt.omoPaused.at != null && rt.omoPaused.at >= from) return 'stopped';
   if (!first) return null;
@@ -23,12 +24,12 @@ function endWhy(rt, first) {
 }
 // 마지막 턴의 끝을 가려 rt에 남긴다 → rt.turnEnd | null(턴이 없거나 도는 중)
 export function judgeEnd(rt) {
-  const t = rt && rt.turn;
-  if (!t || !t.endedAt || t.endedAt < (t.startedAt || 0) || rt.kind === 'shell') return null;
-  const was = rt.turnEnd && rt.turnEnd.at === t.endedAt ? rt.turnEnd : null;
+  const t = rt && rt.turn, end = t ? turnEndOf(rt) : 0;
+  if (!end || end < (t.startedAt || 0) || rt.kind === 'shell') return null;
+  const was = rt.turnEnd && rt.turnEnd.at === end ? rt.turnEnd : null;
   if (was && was.why) return was;
   const why = endWhy(rt, !was);
-  if (!was || why) rt.turnEnd = { at: t.endedAt, why };
+  if (!was || why) rt.turnEnd = { at: end, why };
   return rt.turnEnd;
 }
 const openEnd = (s, why) => { const e = s && s.channel ? judgeEnd(s.rt) : null; return e && e.why === why && e.at > (s.dealtAt || 0) ? e.at : null; };
@@ -39,15 +40,17 @@ export const failedAtOf = (s) => openEnd(s, 'error');
 // 요약의 세 칸 가운데 하나만: hold(스스로 이어 갈 까닭), doneAt(작업 완료), failedAt(오류로 끝난 뒤 쉬거나 잠듦 = 내 차례). 셈이 실패해도 요약은 나간다
 export function endFace(b, s, now = Date.now()) {
   try {
-    const hold = holdOf(b, s, now), rest = !hold && atRest(b, s);
-    return { hold, doneAt: rest ? doneAtOf(s) : null, failedAt: rest ? failedAtOf(s) : null };
+    const hold = holdOf(b, s, now), rest = !hold && atRest(b, s), doneAt = rest ? doneAtOf(s) : null, failedAt = rest ? failedAtOf(s) : null;
+    // 뒤 셸·감시만 도는 세션: 턴이 끝난 지 30분이 지난 작업 완료와 오류가 먼저다(session-hold.mjs bgHold)
+    const bg = rest && !failedAt ? bgHold(b, s, now) : null;
+    return bg && (bg.fresh || !doneAt) ? { hold: bg.hold, doneAt: null, failedAt: null } : { hold, doneAt, failedAt };
   } catch (e) { if (b.log) b.log('done face error', e && e.stack); return { hold: null, doneAt: null, failedAt: null }; }
 }
 
 // 사람이 그 세션을 처리했다. ★가 아니면 아무것도 하지 않는다(force: "확인"은 ★가 아니어도 봤음까지) → 표시가 꺼졌는가
 export function dealt(b, s, why, { force = false, now = Date.now() } = {}) {
   if (!s || !(s.channel || force)) return false;
-  const end = s.rt && s.rt.turn && s.rt.turn.endedAt;
+  const end = turnEndOf(s.rt);
   const had = doneAtOf(s) != null || failedAtOf(s) != null, unseen = !!end && (s.seenAt || 0) < end;
   s.dealtAt = s.seenAt = now;
   b.store.updateSession(s.sessionId, { dealtAt: now, seenAt: now });

@@ -9,7 +9,7 @@ import { newRuntime, applyHook, applyTermStatus, deriveState } from '../src/stat
 import { Backend } from '../src/backend.mjs';
 import { rowOf } from '../src/phone.mjs';
 import { endFace, dealt } from '../src/session-done.mjs';
-import { holdOf, limitStay, limitResetOf, SHELL_HOLD_MS, WAKE_HOLD_MS, LIMIT_LATE_MS } from '../src/session-hold.mjs';
+import { holdOf, holdKey, limitStay, limitResetOf, SHELL_HOLD_MS, WAKE_HOLD_MS, LIMIT_LATE_MS } from '../src/session-hold.mjs';
 
 const MIN = 60000, tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-hold-'));
 // 진짜 Backend의 요약·알림·hook과 판 기록. 대기열·잠재우기·예약은 값만 돌려준다
@@ -46,15 +46,44 @@ test('a. 그 세션에 갈 글이 있으면 작업 중. 터미널이 오래 받�
   t.b.store.close();
 });
 
-test('b. 뒤 하위 에이전트와 안 일은 끝날 때까지, 뒤 셸과 감시는 턴이 끝난 뒤 30분까지', () => {
+const BG = (kinds, own, who = []) => ({ k: 'bg', n: Object.values(kinds).reduce((a, x) => a + x, 0), kinds, own, who });
+test('b. 뒤 하위 에이전트와 안 일은 작업 중. 뒤 셸과 감시만 돌면 백그라운드 작업 중이고, 턴이 끝난 지 30분이면 작업 완료, 처리한 뒤에는 다시 백그라운드 작업 중', () => {
   const t = board(), s = ended(t), end = s.rt.turn.endedAt;
   t.bg.lead = { n: 1, kinds: ['agent'] }; assert.deepEqual(face(t, s, end + 5 * SHELL_HOLD_MS).hold, { k: 'work', why: 'agent' });
-  for (const kinds of [['shell'], ['monitor'], ['shell', 'monitor']]) { t.bg.lead = { n: 1, kinds }; assert.deepEqual(face(t, s, end + SHELL_HOLD_MS - 1).hold, { k: 'work', why: 'shell' }); assert.equal(face(t, s, end + SHELL_HOLD_MS).doneAt, end, '켜 둔 개발 서버'); }
+  for (const [kinds, n] of [[['shell'], { shell: 1 }], [['monitor'], { monitor: 1 }], [['shell', 'monitor'], { shell: 1, monitor: 1 }]]) { t.bg.lead = { n: 1, kinds }; assert.deepEqual(face(t, s, end + SHELL_HOLD_MS - 1), { hold: BG(n, 1 * kinds.length), doneAt: null }); assert.deepEqual(face(t, s, end + SHELL_HOLD_MS), { hold: null, doneAt: end }, '켜 둔 개발 서버'); }
+  t.bg.lead = { n: 3, kinds: ['shell', 'monitor'], items: [{ kind: 'shell' }, { kind: 'shell' }, { kind: 'monitor' }] }; assert.deepEqual(face(t, s).hold, BG({ shell: 2, monitor: 1 }, 3));
   t.bg.lead = { n: 2, kinds: ['shell', 'agent'] }; assert.equal(face(t, s, end + SHELL_HOLD_MS).hold.why, 'agent');
   // 뒤 일이 도는 동안 터미널은 working에 머문다. 뒤 일이 보이지 않는 working은 스스로 연 턴일 수 있다
-  t.bg.lead = { n: 1, kinds: ['shell'] }; applyTermStatus(s.rt, 'working', end + 2); assert.equal(deriveState(s.rt).state, 'working'); assert.equal(face(t, s, end + MIN).hold.why, 'shell'); assert.equal(face(t, s, end + SHELL_HOLD_MS).doneAt, end);
+  t.bg.lead = { n: 1, kinds: ['shell'] }; applyTermStatus(s.rt, 'working', end + 2); assert.equal(deriveState(s.rt).state, 'working'); assert.equal(face(t, s, end + MIN).hold.k, 'bg'); assert.equal(face(t, s, end + SHELL_HOLD_MS).doneAt, end);
+  dealt(t.b, s, 'confirm', { now: end + SHELL_HOLD_MS + 1 }); assert.deepEqual(face(t, s, end + 9 * SHELL_HOLD_MS), { hold: BG({ shell: 1 }, 1), doneAt: null }, '확인한 뒤에도 돌면 쉬는 중이 아니다'); s.dealtAt = 0;
   delete t.bg.lead; assert.deepEqual(face(t, s, end + SHELL_HOLD_MS), { hold: null, doneAt: null }); applyTermStatus(s.rt, 'idle', end + 3);
   t.inner.add('lead'); assert.equal(face(t, s).hold.why, 'agent');
+  t.b.store.close();
+});
+
+test('백그라운드 작업 중은 맨 끝이다: 대기열·에이전트 > 하위 > 한도 > 예약 > 백그라운드. 내 차례(오류)는 가리지 않고, 사람이 멈춘 턴과 잠든 세션', () => {
+  const t = board(), s = ended(t), end = s.rt.turn.endedAt, now = end + MIN, kid = t.add('kid', { parentSessionId: 'lead' }); t.bg.lead = { n: 1, kinds: ['shell'] };
+  const k = () => face(t, s, now).hold.k; assert.equal(k(), 'bg');
+  t.rows.push({ target: 'lead', dueAt: now + 20 * MIN, spec: {} }); assert.equal(k(), 'sched'); start(kid, end); assert.equal(k(), 'crew'); t.q.lead = 1; assert.equal(k(), 'work'); t.q.lead = 0; t.bg.lead = { n: 2, kinds: ['shell', 'agent'] }; assert.equal(k(), 'work');
+  t.bg.lead = { n: 1, kinds: ['shell'] }; stop(kid, now); t.rows.length = 0; assert.equal(k(), 'bg');
+  // 오류로 끝난 턴: 상태가 오류인 동안도, 오류 표시가 지워진 뒤도 내 차례
+  start(s, now); applyHook(s.rt, { hook_event_name: 'StopFailure', error: 'server_error' }, now + 5); applyTermStatus(s.rt, 'idle', now + 6); assert.equal(face(t, s, now + 7).hold, null); t.b.summary(s); s.rt.lastError = null; assert.deepEqual(endFace(t.b, s, now + 8), { hold: null, doneAt: null, failedAt: s.rt.turn.endedAt });
+  // 사람이 멈춘 턴: 작업 완료가 없으므로 30분 뒤에도 백그라운드 작업 중
+  const c = t.add('cut', { channel: true }); start(c, now); applyTermStatus(c.rt, 'idle', now + 5); t.bg.cut = { n: 1, kinds: ['monitor'] }; assert.equal(face(t, c, now + 9 * SHELL_HOLD_MS).hold.k, 'bg');
+  t.bg.cut = null; assert.deepEqual(face(t, c, now + 9), { hold: null, doneAt: null });
+  assert.notEqual(holdKey(BG({ shell: 1 }, 1)), holdKey(BG({ monitor: 1 }, 1))); assert.notEqual(holdKey(BG({ shell: 1 }, 0, ['a'])), holdKey(BG({ shell: 1 }, 0, ['b'])), '주인이 바뀌면 다시 알린다'); assert.equal(rowOf(t.b.summary(s)).hold, undefined);
+  t.b.store.close();
+});
+
+test('AGY: 터미널이 working이어도 기록이 턴 끝을 말하면 쉬는 것이다. 뒤 명령은 백그라운드 작업 중, 타이머는 예약 대기 중, 서브에이전트는 작업 중', () => {
+  const t = board(), s = t.add('ag', { kind: 'agy', channel: true }), at = Date.now(), from = at - 90 * MIN, end = from + MIN; applyTermStatus(s.rt, 'working', from); t.bg.ag = { n: 1, kinds: ['shell'] };
+  assert.deepEqual(face(t, s, end), { hold: null, doneAt: null }, '턴이 도는 중'); s._agyNow = { rest: true, items: [] }; s.rt.taskRest = { at: end, from: s.rt.turn.startedAt, last: 3 };
+  assert.deepEqual(face(t, s, end + MIN).hold, BG({ shell: 1 }, 1)); assert.equal(face(t, s, end + SHELL_HOLD_MS).doneAt, end); dealt(t.b, s, 'send', { now: at }); assert.equal(face(t, s, at).hold.k, 'bg'); assert.equal(deriveState(s.rt).state, 'working', '전달·잠재우기가 보는 상태는 그대로');
+  applyTermStatus(s.rt, 'idle', at + 5); t.bg.ag = null; assert.deepEqual(face(t, s, at + 6), { hold: null, doneAt: null }, '작업만 끝나 터미널이 쉬게 되어도 처리한 턴은 다시 켜지지 않는다');
+  applyTermStatus(s.rt, 'working', at + 10); s.rt.taskRest = { at: at + 20, from: s.rt.turn.startedAt, last: 5 }; const timer = (until) => { t.bg.ag = { n: 1, kinds: ['timer'], items: [{ kind: 'timer', until }] }; };
+  timer(at + 10 * MIN); assert.deepEqual(face(t, s, at + 30).hold, { k: 'sched', until: at + 10 * MIN }); timer(at + 90 * MIN); assert.equal(face(t, s, at + 30).doneAt, at + 20, '60분보다 먼 타이머');
+  t.bg.ag = { n: 1, kinds: ['cron'], items: [{ kind: 'cron' }] }; assert.deepEqual(face(t, s, at + 30).hold, { k: 'sched', until: null }); t.bg.ag = { n: 2, kinds: ['shell', 'agent'], items: [{ kind: 'shell' }, { kind: 'agent' }] }; assert.deepEqual(face(t, s, at + 30).hold, { k: 'work', why: 'agent' });
+  t.bg.ag = null; assert.deepEqual(face(t, s, at + 30), { hold: null, doneAt: null }, '무엇이 도는지 모르면 도는 중으로 둔다');
   t.b.store.close();
 });
 
@@ -63,7 +92,7 @@ test('c. 자손이 돌거나 자손에게 남은 일이 있으면 하위 작업 
   assert.equal(face(t, s).doneAt, end, '하위가 쉬기만 한다');
   start(deep, end); assert.deepEqual(face(t, s).hold, { k: 'crew', n: 1 }, '몇 단계 아래든');
   t.q.mid = 1; assert.deepEqual(face(t, s).hold, { k: 'crew', n: 2 }, '대기열'); stop(deep, end + 5); t.q.mid = 0; assert.equal(face(t, s).doneAt, end);
-  const now = Date.now(); start(deep, now - 10); stop(deep, now); t.bg.deep = { n: 1, kinds: ['shell'] }; assert.equal(face(t, s, now + 1).hold.k, 'crew'); assert.equal(face(t, s, now + SHELL_HOLD_MS).doneAt, end, '하위의 셸도 30분'); delete t.bg.deep;
+  const now = Date.now(); start(deep, now - 10); stop(deep, now); t.bg.deep = { n: 1, kinds: ['shell'] }; assert.deepEqual(face(t, s, now + 1).hold, BG({ shell: 1 }, 0, ['deep']), '하위의 셸만 돈다'); assert.equal(face(t, s, now + SHELL_HOLD_MS).doneAt, end, '하위의 셸도 30분'); s.dealtAt = now; assert.equal(face(t, s, now + SHELL_HOLD_MS).hold.k, 'bg'); s.dealtAt = 0; t.bg.lead = { n: 1, kinds: ['shell'] }; assert.deepEqual(face(t, s, now + 1).hold, BG({ shell: 2 }, 1, ['deep'])); delete t.bg.lead; t.bg.other = { n: 1, kinds: ['shell'] }; delete t.bg.deep; assert.equal(face(t, s, now + 1).doneAt, end, '남의 셸'); delete t.bg.other;
   applyHook(mid.rt, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: {}, tool_use_id: 'x' }, now); assert.equal(deriveState(mid.rt).state, 'waiting'); assert.equal(face(t, s).doneAt, end);
   t.q.other = 1; assert.equal(face(t, s).doneAt, end, '남의 세션');
   start(deep, now); t.q.lead = 1; assert.equal(face(t, s).hold.k, 'work', '제 일이 먼저');
@@ -133,6 +162,7 @@ test('까닭이 끝나면 새 턴이 없어도 알린다: 취소된 글은 살�
   t.q.lead = 0; look(); assert.equal(last().doneAt, end, '턴이 끝난 때로'); assert.equal('hold' in rowOf(last()), false);
   start(kid, end); t.b.broadcastSession(kid); await tick(); assert.deepEqual(last().hold, { k: 'crew', n: 1 });
   stop(kid, end + 9); t.b.broadcastSession(kid); await tick(); assert.equal(last().doneAt, end);
+  t.bg.kid = { n: 1, kinds: ['shell'] }; t.b.broadcastSession(kid); await tick(); assert.equal(last().hold.k, 'bg', '하위의 뒤 셸도 곧바로'); t.bg.kid = null; t.b.broadcastSession(kid); await tick(); assert.equal(last().doneAt, end);
   const n = t.b.casts.length; look(); t.b.broadcastSession(kid); await tick(); assert.equal(t.b.casts.length, n + 1, '바뀐 것이 없으면 위를 다시 알리지 않는다');
   t.b.store.close();
 });

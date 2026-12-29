@@ -40,7 +40,8 @@ import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 �
 import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 import { runJob } from './loop-watch.mjs';
-import { limitStay, LIMIT_LATE_MS } from './session-hold.mjs';
+import { limitStay, LIMIT_LATE_MS, atRest } from './session-hold.mjs';
+import { agyItems } from './agy-tasks.mjs'; // AGY 대화 기록의 도는 작업
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
 const BT = (b, key, vars) => T(boardLang(b), key, vars);
@@ -641,14 +642,16 @@ export class Sleeper {
   bgView(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
+    const agy = kind === 'agy' ? agyItems(s, this.b.progress && this.b.progress.view ? this.b.progress.view(s) : null) : null; // 기록을 읽지 못하면(원격 등) 전처럼 프로세스와 화면 줄
+    if (agy) return agy.length ? { n: agy.length, kinds: [...new Set(agy.map((x) => x.kind))], items: agy.slice(0, 20), at: null, via: 'record' } : null;
     return backgroundList(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
   }
   // P164: 뒤 일이 보이는 세션은 tick마다(SLEEP_TICK_MS) 프로세스를 다시 보고, 보이는 수·종류가 바뀌면 요약을 다시 보낸다(뒤 셸이 끝나면 표시가 꺼진다).
-  // 일하는 중인 세션은 턴 끝의 Stop이 목록을 새로 준다
+  // 일하는 중인 세션은 턴 끝의 Stop이 목록을 새로 준다. 턴은 끝났는데 뒤 일로 터미널만 working인 Claude Code도 본다: hook 목록은 BG_HOOK_MAX_MS까지만 믿어, 보지 않으면 켜 둔 서버가 2시간 뒤 사라지고 작업 중으로 보인다
   async refreshBackground(now = Date.now()) {
     const b = this.b;
     const key = (g) => (g ? `${g.n}|${g.kinds.join(',')}` : '');
-    const list = [...b.sessions.values()].filter((s) => { const g = this.bgView(s, now); return g && deriveState(s.rt).state !== 'working'; });
+    const list = [...b.sessions.values()].filter((s) => { const g = this.bgView(s, now); return g && (deriveState(s.rt).state !== 'working' || ((s.kind || 'claude') === 'claude' && atRest(b, s))); });
     if (list.length) await this.scanBackground(list);
     for (const s of b.sessions.values()) {
       const k = key(this.bgView(s));

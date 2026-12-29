@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, dragMax, rowUnder, ROW_DEAD, sendFace, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
 import { isFinished } from '../src/renderer/lib/finished.js';
 import { tierOf } from '../src/renderer/lib/overview.js';
-import { stateWords, tileWord, nowLine } from '../src/renderer/lib/talk-text.js';
+import { stateWords, tileWord, bgTip, nowLine } from '../src/renderer/lib/talk-text.js';
 import { toneOf, homeOf } from '../src/renderer/lib/mobile.js';
 import { liveFromRow } from '../src/renderer/lib/phone-row.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
@@ -82,7 +82,7 @@ test('올가미의 자리: 줄을 넘지 않고, 마지막 단추에서 멈추�
 
 test('스스로 이어 갈 ★ 세션(판의 hold): 내 차례 > 작업 중 > 하위 > 한도·예약 > 작업 완료. 말과 남은 시간, 오류로 보이지 않는 한도 대기', () => {
   const T = (k, p) => (p ? `${k}(${p.d ?? p.n})` : k), now = 10_000_000, rest = { sessionId: 'a', channel: true, state: 'ready', lastAnswerAt: 1 }, k = (hold, o = {}, c) => talkState({ ...rest, hold, ...o }, c).k;
-  for (const why of ['queue', 'agent', 'shell']) { const st = talkState({ ...rest, hold: { k: 'work', why } }); assert.equal(st.k, 'work'); assert.equal(nowLine({ ...rest }, st, null, T), 'talks.hold.' + why); }
+  for (const why of ['queue', 'agent', 'waking']) { const st = talkState({ ...rest, hold: { k: 'work', why } }); assert.equal(st.k, 'work'); assert.equal(nowLine({ ...rest }, st, null, T), 'talks.hold.' + why); }
   assert.equal(k({ k: 'sched', until: 5 }), 'sched'); assert.equal(k({ k: 'sched', until: 5 }, { state: 'sleeping' }), 'sched', '절전 중보다 먼저'); assert.equal(k({ k: 'work', why: 'queue' }, {}, { createdAt: 1 }), 'turn', '열린 카드가 먼저'); assert.equal(k({ k: 'sched' }, { state: 'waiting' }), 'turn');
   const lim = { ...rest, state: 'error', error: { type: 'rate_limit' }, hold: { k: 'limit', until: now + 90 * 60000 } }; assert.equal(talkState(lim).k, 'limit'); assert.equal(talkState({ ...lim, hold: null }).k, 'turn', '풀린 뒤에도 그대로면 내 차례');
   assert.deepEqual(stateWords(talkState(lim), now, T), { word: 'talks.st.limit', time: 'talks.left(talks.hour(1))' }); assert.equal(stateWords({ k: 'sched', until: now + 119000 }, now, T).time, 'talks.left(talks.min(2))'); assert.equal(stateWords({ k: 'sched', until: now - 5 }, now, T).time, 'talks.left(talks.min(1))'); assert.equal(stateWords({ k: 'sched', until: null, at: null }, now, T).time, '', '때를 모르는 예약'); assert.equal(tileWord({ k: 'limit' }, T), 'talks.st.limit');
@@ -144,11 +144,19 @@ test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐
   assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
 });
 
+test('백그라운드 작업 중: 뒤 셸·감시만 도는 ★ 세션. 내 차례와 카드가 먼저고, 쉬는 중과 하위 작업 중과 다른 말, 도움말은 무엇이 몇 개이고 누구의 것인지', () => {
+  const T = (k, p) => (p ? `${k}(${Object.values(p).join('|')})` : k), hold = { k: 'bg', n: 3, kinds: { shell: 2, monitor: 1 }, own: 2, who: ['kid'] }, s = { sessionId: 'a', channel: true, state: 'ready', lastAnswerAt: 1, lastAnswer: '- 띄웠습니다', hold };
+  const st = talkState(s); assert.deepEqual(st, { ...hold, at: null }); assert.equal(talkState({ ...s, state: 'sleeping' }).k, 'bg', '하위의 셸이 도는 잠든 세션'); assert.equal(talkState(s, { createdAt: 1 }).k, 'turn'); assert.equal(talkState({ ...s, state: 'waiting' }).k, 'turn'); assert.equal(talkState({ ...s, failedAt: 5 }).k, 'turn'); assert.equal(talkState({ ...s, waking: true }).k, 'work');
+  assert.deepEqual(stateWords(st, 9e9, T), { word: 'talks.st.bg', time: '' }); assert.equal(tileWord(st, T), 'talks.st1.bg'); assert.equal(nowLine(s, st, null, T), '띄웠습니다');
+  const kind = (k, n) => `bgWork.kindN(bgWork.kind.${k}|${n})`; assert.equal(bgTip(st, T), `talks.bgTip(${kind('shell', 2)} · ${kind('monitor', 1)}|talks.bgMine, @kid)`); assert.equal(bgTip({ kinds: { shell: 1 }, own: 0, who: ['kid'] }, T), `talks.bgTip(${kind('shell', 1)}|@kid)`);
+  assert.equal(longestTurn([st, { k: 'idle' }]), -1); assert.deepEqual(liveFromRow({ sessionId: 'a', state: 'ready', hold }).hold, hold);
+});
+
 test('판이 정한 hold·doneAt·failedAt은 상태보다 먼저다: 뒤 셸만 남은 작업 중, 잠든 오류, 한도 대기의 캔버스 등급과 사이드바', () => {
   const s = (o) => ({ sessionId: 'x', name: 'x', channel: true, state: 'ready', ...o });
   const run = s({ state: 'working', doneAt: 5 }); assert.equal(talkState(run).k, 'done'); assert.equal(tierOf(run), 'review'); assert.equal(bucketOf(run), 'idle'); assert.equal(tierOf(s({ state: 'working' })), 'work');
   assert.deepEqual([inboxOf([run]).working.length, inboxOf([run]).review.length], [0, 1]); assert.equal(tierOf({ ...run, channel: false, doneAt: null, unseen: true }), 'work');
-  assert.equal(talkState(s({ state: 'working', hold: { k: 'sched', until: 9 } })).k, 'sched'); assert.equal(talkState(s({ state: 'working', hold: { k: 'work', why: 'shell' } })).k, 'work');
+  assert.equal(talkState(s({ state: 'working', hold: { k: 'sched', until: 9 } })).k, 'sched'); assert.equal(talkState(s({ state: 'working', hold: { k: 'work', why: 'queue' } })).k, 'work'); assert.equal(talkState(s({ state: 'working', hold: { k: 'bg', n: 1, kinds: { shell: 1 }, own: 1, who: [] } })).k, 'bg');
   for (const state of ['sleeping', 'ready']) assert.deepEqual(talkState(s({ state, failedAt: 7 })), { k: 'turn', why: 'error', at: 7 });
   const lim = s({ state: 'error', hold: { k: 'limit', until: 9 } }); assert.equal(tierOf(lim), 'rest'); assert.equal(bucketOf(lim), 'idle'); assert.equal(tierOf(s({ state: 'error' })), 'alert'); assert.equal(bucketOf(s({ state: 'error' })), 'error');
 });

@@ -145,6 +145,7 @@ import { shownName, findSession, takenNames, nameOwner, renameSession } from './
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
 import { bgOf, holdKey, tellAbove } from './session-hold.mjs';
+import { pollAgy } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -1199,7 +1200,16 @@ export class Backend {
       if (this.sleeper && this.sleeper.going.has(s.sessionId)) continue;
       if (this.refreshModelNow(s)) this.broadcastSession(s, { cause: 'model' });
       this.pollOmoRecord(s); // P427
+      this.pollAgyRecord(s);
     }
+  }
+  // AGY의 턴 끝과 도는 작업(agy-tasks.mjs). 쉬고 작업도 없으면 읽지 않는다. 걸린 시간은 판 상태 backend.status의 agyPoll
+  pollAgyRecord(s) {
+    if (s.kind !== 'agy' || machineOf(s)) return false;
+    let changed = false;
+    try { changed = pollAgy(s, { cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
+    if (changed) { this.store.saveRuntime(s.sessionId, s.rt); this.broadcastSession(s, { cause: 'record:agy' }); }
+    return changed;
   }
 
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
@@ -1451,6 +1461,7 @@ export class Backend {
       if (!this.hooked(s)) {
         // hook이 없는 세션: 제출 확인은 터미널 상태 working으로, 마지막 답은 턴이 끝난 화면 끝으로 대신한다(F5)
         if (s.kind === 'omo') { this.refreshOmoRecord(s); if (e.status !== 'working') this.omoRecordLater(s, e.status); } // P381: 질문(막힘·쉼)은 기록에서 본문을 읽는다. 기록이 늦게 적힐 수 있어 잠깐 다시 본다
+        if (s.kind === 'agy') this.pollAgyRecord(s); // 턴이 바뀌었는지 바로 본다(다음 주기를 기다리지 않는다)
         if (e.status === 'working') this.queue.onAgentWorking(s.sessionId);
         if ((prev === 'working' || prev === 'blocked') && (e.status === 'idle' || e.status === 'done') && !this.queue.unsubmitted(s.sessionId)) await this.readScreenAnswer(s); // P184: 첫 요청이 입력 칸에 남은 채 끝난 시작 표시(MCP)는 답으로 읽지 않는다
         if (!s.adoptNamed) this.refreshAdoptedName(s);
@@ -3221,7 +3232,7 @@ export class Backend {
 
   handlers() {
     return {
-      'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null, omoPoll: this.omoPollCost || null /* P427: 일하는 omo 기록 주기 읽기(횟수·합·최대 ms) */ }; },
+      'backend.status': async () => { const terminal = await this.terminalStatus(); return { pid: process.pid, port: this.cfg.port, profile: this.cfg.profile, dataDir: this.cfg.dataDir, startedAt: this.startedAt, previousRun: this.previousRun, terminal, herdr: terminal /* P129·P132: 옛 이름. 0.1.7까지의 바꾸기(update-swap.mjs)가 새 백엔드의 건강을 st.herdr.connected로 본다(옛 판에서 올라오는 길) */, sessions: this.sessions.size, relay: this.relay.stats(), plugin: this.plugin, migration: this.migrationView(), web: this.web ? this.web.status() : null, version: this.updater ? this.updater.running : null, omoPoll: this.omoPollCost || null /* P427: 일하는 omo 기록 주기 읽기(횟수·합·최대 ms) */, agyPoll: this.agyPollCost || null }; },
       'backend.shutdown': async () => { setTimeout(() => this.stop('api').then(() => process.exit(0)), 50); return { stopping: true }; },
       'terminal.status': () => this.terminalStatus(),
       'terminal.stop': (p) => this.terminalControl('stop', p.confirm),

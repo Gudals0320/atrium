@@ -3028,16 +3028,16 @@ export default {
   // time since on phone session rows and cards (lib/session-face.js)
   face: { ageNow: 'now', ageM: '{n}m', ageH: '{n}h', ageD: '{n}d' },
   // background work of an idle session (board card head, terminal panes in My chats)
-  bgWork: { badge: 'Background {n}', kindN: '{kind} {n}', kind: { shell: 'Shell', agent: 'Agent', monitor: 'Monitor', other: 'Other' } },
+  bgWork: { badge: 'Background {n}', kindN: '{kind} {n}', kind: { shell: 'Shell', agent: 'Agent', monitor: 'Monitor', timer: 'Timer', cron: 'Repeating timer', other: 'Other' } },
   talks: {
     title: 'My chats', canvas: 'Canvas', switch: 'Switch screen', switchTitle: 'Switch between the canvas and my chats (Tab)',
     add: 'Add chat', addTitle: 'Pick the sessions to keep in my chats. They get a ★.', pickHead: 'Sessions to keep in my chats', search: 'Find by name or project', pickNone: 'No matching session.', pickAll: 'No session left to add.',
     all: 'All', emptyPhone: 'The sessions you choose are all shown here, one tap away. They are the same as on the PC.',
     emptyHead: 'Pick the sessions you talk to', empty: 'They stay open side by side here, ready to talk to. Workers and sessions you rarely look at stay on the canvas.',
-    st: { turn: 'Needs you', work: 'Working', done: 'Done', crew: 'Workers busy', limit: 'Limit reached', sched: 'Scheduled', sleep: 'Asleep', idle: 'Last answer', off: 'Ended' },
-    hold: { queue: 'A message is about to go in', agent: 'A background agent is working', shell: 'A background command is running', waking: 'Waking up', limit: 'Goes on when the usage limit resets', sched: 'Goes on at the scheduled time' }, left: 'in {d}',
+    st: { turn: 'Needs you', work: 'Working', done: 'Done', crew: 'Workers busy', limit: 'Limit reached', sched: 'Scheduled', bg: 'In background', sleep: 'Asleep', idle: 'Last answer', off: 'Ended' },
+    hold: { queue: 'A message is about to go in', agent: 'A background agent is working', waking: 'Waking up', limit: 'Goes on when the usage limit resets', sched: 'Goes on at the scheduled time' }, left: 'in {d}',
     just: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
-    st1: { idle: 'Idle' }, crewN: 'Workers still working: {n}', max: 'My chats holds up to {max} sessions', switchFace: 'Switches every chat here at once', sendNow: 'Send now', sendNowTitle: 'Goes into the turn that is running now (Ctrl+Enter)', queueMore: '{n} more waiting',
+    st1: { idle: 'Idle', bg: 'Background' }, bgTip: 'Only background work is running: {list} ({who})', bgMine: 'this session', crewN: 'Workers still working: {n}', max: 'My chats holds up to {max} sessions', switchFace: 'Switches every chat here at once', sendNow: 'Send now', sendNowTitle: 'Goes into the turn that is running now (Ctrl+Enter)', queueMore: '{n} more waiting',
     now: 'Now', told: 'Asked', toldNone: 'Nothing asked yet', ok: 'OK', okTitle: 'Clears the Done mark. Sending a message clears it too.', doneN: 'Done {n}', turnN: 'Needs you {n}', sleepSay: 'Wakes when you send a message', parent: 'The parent session is handling a question', draft: 'Unsent draft',
     wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}, done {done}', more: 'More',
     menu: { read: 'Show as reading view', term: 'Show terminal', wake: 'Wake', canvas: 'Show on canvas', ok: 'Clear the Done mark', stop: 'Stop', out: 'Remove from my chats' },
