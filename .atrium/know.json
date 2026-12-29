@@ -131,8 +131,8 @@
         "phone-graph.js"
       ],
       "date": "2026-12-22",
-      "pointer": ".atrium/topics/feature-session-map.md:6",
-      "note": "fb345806: 옛 세션 맵(열 지도)과 되돌리는 숨은 설정을 걷음. 지금은 계보 맵 하나"
+      "pointer": ".atrium/topics/feature-my-talks.md:18",
+      "note": "fb345806: 옛 세션 맵(열 지도)과 되돌리는 숨은 설정을 걷음. 뒤의 계보 맵도 2026-12-29에 걷음"
     },
     {
       "name": "model_ambiguous",
@@ -143,6 +143,26 @@
       "date": "2026-12-22",
       "pointer": ".atrium/topics/feature-launchers-callers.md:6",
       "note": "8d1aeab5: 말로 한 모델 이름의 느슨한 맞춤을 걷음. 한 종류 안의 정확한 이름·별칭만 받는다"
+    },
+    {
+      "name": "sessionMap",
+      "aliases": [
+        "세션 맵",
+        "미션 맵",
+        "session map",
+        "mission.graph",
+        "phone.map",
+        "atrium mission",
+        "MissionLineage.jsx",
+        "MapCard.jsx",
+        "MobileMap.jsx",
+        "PhoneMap.jsx",
+        "SummaryColumn.jsx",
+        "mission.mjs"
+      ],
+      "date": "2026-12-29",
+      "pointer": ".atrium/topics/feature-my-talks.md:18",
+      "note": "a6f9b91d·85544c7a: 세션 맵(PC·휴대폰)과 API·CLI를 걷음. 자리는 \"내 대화\"(★ 세션을 늘 펼쳐 둔 화면)"
     }
   ],
   "superseded": [
@@ -266,7 +286,7 @@
       "old": [
         ".atrium/private/decisions.md:675-699"
       ],
-      "now": "호출자를 범용화하고 덩어리 안 다리와 미션 맵 나무를 도입했다.",
+      "now": "호출자를 범용화하고 덩어리 안 다리를 도입했다.",
       "nowPointer": ".atrium/BRIEF.md:67",
       "since": "2026-11-02",
       "scope": "그룹 안 연결 표현",
@@ -352,9 +372,9 @@
       "old": [
         ".atrium/private/decisions.md:806-810"
       ],
-      "now": "휴대폰은 세로 세션 맵으로 연다.",
-      "nowPointer": ".atrium/topics/process-remote.md:11",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "휴대폰 첫 화면",
       "from": "lab X2"
     },
@@ -395,9 +415,9 @@
       "old": [
         ".atrium/private/decisions.md:836-840"
       ],
-      "now": "휴대폰은 세로 세션 맵으로 연다.",
-      "nowPointer": ".atrium/topics/process-remote.md:11",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "휴대폰 첫 화면",
       "from": "lab X2"
     },
@@ -406,9 +426,9 @@
       "old": [
         ".atrium/private/decisions.md:874-878"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -417,9 +437,9 @@
       "old": [
         ".atrium/private/decisions.md:895-899"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -428,9 +448,9 @@
       "old": [
         ".atrium/private/decisions.md:900-904"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -439,9 +459,9 @@
       "old": [
         ".atrium/private/decisions.md:905-909"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -525,9 +545,9 @@
       "old": [
         ".atrium/private/decisions.md:998-1000"
       ],
-      "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/BRIEF.md:64",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
     },
@@ -536,9 +556,9 @@
       "old": [
         ".atrium/private/decisions.md:1007-1009"
       ],
-      "now": "PC 맵을 Lineage로 바꾸고 휴대폰에는 별도 배치를 뒀다.",
-      "nowPointer": ".atrium/BRIEF.md:64",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "미션 맵 폴더 틀",
       "from": "lab X2"
     },
@@ -547,9 +567,9 @@
       "old": [
         ".atrium/private/decisions.md:1032-1034"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -558,9 +578,9 @@
       "old": [
         ".atrium/private/decisions.md:1035-1041"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -569,9 +589,9 @@
       "old": [
         ".atrium/private/decisions.md:1051-1057"
       ],
-      "now": "PC는 Lineage의 폴더 띠·워크스페이스 행·세션 칸을 쓴다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "PC 지도 배치",
       "from": "lab X2"
     },
@@ -580,9 +600,9 @@
       "old": [
         ".atrium/private/decisions.md:1059-1061"
       ],
-      "now": "휴대폰은 세로 세션 맵으로 연다.",
-      "nowPointer": ".atrium/topics/process-remote.md:11",
-      "since": "2026-11-15",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "휴대폰 첫 화면",
       "from": "lab X2"
     },
@@ -679,9 +699,9 @@
         ".atrium/private/log/p153-mission-polish-loop.md",
         "app/src/renderer/lib/mission-lineage.js FOLD"
       ],
-      "now": "PC 세션 맵은 접거나 숨기지 않는다. 길어지면 화면 비에 맞춘 여러 열 2D 판이다(깊이 접기·얇은 줄은 휴대폰 맵에만).",
-      "nowPointer": ".atrium/BRIEF.md:64",
-      "since": "2026-11-26",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "세션 맵 깊이 접기",
       "from": "P374"
     },
@@ -691,9 +711,9 @@
         "experiments/p374/p374-record.md",
         ".atrium/private/log/p374-map-length.md"
       ],
-      "now": "세션 맵 휠은 확대·축소, 오래 쉰 하위는 얇은 줄, 열 배열은 기기에 고정하고 새 워크스페이스 때만 고친다.",
-      "nowPointer": ".atrium/BRIEF.md:64",
-      "since": "2026-11-26",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "세션 맵 휠·얇은 줄·배열",
       "from": "P376"
     },
@@ -703,9 +723,9 @@
         "experiments/p178/p178-record.md",
         ".atrium/private/log/p178-map-labels-tab.md"
       ],
-      "now": "세션 맵 이름표 자리는 배율과 상관없이 고정하고 글만 매 프레임 연속으로 맞춘다. 멈춘 뒤 계단을 바꾸거나 배치를 다시 세지 않는다.",
-      "nowPointer": ".atrium/topics/feature-session-map.md:6",
-      "since": "2026-11-26",
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
       "scope": "세션 맵 이름표 계단",
       "from": "P377"
     },
@@ -716,7 +736,7 @@
         "experiments/p329/p329-record.md:58",
         "표지 글자 Om"
       ],
-      "now": "OmO 종류 표지는 oh-my-openagent 공식 로고(omo-mark.svg, Sustainable Use License 1.0, 출처·약관은 app/THIRD_PARTY_NOTICES.txt 9절)를 쓴다. 창 세션 맵 카드만 모든 종류처럼 글자 표지다.",
+      "now": "OmO 종류 표지는 oh-my-openagent 공식 로고(omo-mark.svg, Sustainable Use License 1.0, 출처·약관은 app/THIRD_PARTY_NOTICES.txt 9절)를 쓴다.",
       "nowPointer": ".atrium/BRIEF.md:36",
       "since": "2026-11-27",
       "scope": "OmO 종류 표지(로고)",
@@ -1015,6 +1035,20 @@
       "since": "2026-12-22",
       "scope": "할 일 카드의 답 보내기",
       "from": "card-replies"
+    },
+    {
+      "id": "session-map-files",
+      "old": [
+        "backend/src/mission.mjs",
+        "app/test/map-links-lib.test.mjs",
+        "app/test/e2e/map-links.mjs",
+        ".atrium/topics/feature-session-map.md"
+      ],
+      "now": "세션 맵은 없앴다(2026-12-29). 자리는 \"내 대화\"(고른 ★ 세션을 늘 펼쳐 둔 화면, PC·휴대폰)다.",
+      "nowPointer": ".atrium/topics/feature-my-talks.md:18",
+      "since": "2026-12-29",
+      "scope": "세션 맵 파일",
+      "from": "u51ad18"
     }
   ]
 }

@@ -147,13 +147,13 @@ test('정본 파일 이름과 그 낱말로도 찾고, 짧은 영문 주제어�
   execFileSync('git', ['init', '-q', '-b', 'dev', root]);
   write(root, 'phone.md', '저장소의 다른 파일\n');
   write(root, '.atrium/topics/api-sessions.md', TOPIC('판 창구', 'session.*', '표'));
-  write(root, '.atrium/topics/feature-session-map.md', TOPIC('맵', '연결 표지', '맵'));
+  write(root, '.atrium/topics/feature-my-talks.md', TOPIC('대화', '칸', '대화'));
   write(root, '.atrium/topics/process-phone.md', TOPIC('손전화', '손전화', '페이지'));
   write(root, '.atrium/topics/kinds.md', TOPIC('다른 종류', 'pi, omo', 'pi를 쓴다'));
   const one = (t, a = {}) => ptrs(route({ root }, { targets: [t], ...a }));
   assert.deepEqual(one('api-sessions'), ['.atrium/topics/api-sessions.md'], '`pi`가 api 안에서 맞지 않는다');
   assert.deepEqual(one('api-sessions.md'), ['.atrium/topics/api-sessions.md']);
-  assert.deepEqual(one('session map'), ['.atrium/topics/feature-session-map.md']);
+  assert.deepEqual(one('my talks'), ['.atrium/topics/feature-my-talks.md']);
   assert.deepEqual(one('phone'), ['.atrium/topics/process-phone.md']);
   assert.deepEqual(one('phon'), [], '낱말의 일부는 아니다');
   assert.deepEqual(one('phone.md'), [], '저장소에 있는 파일은 경로다');

@@ -13,7 +13,7 @@
 
 - **I1 출력 보기** `outputs.mjs`, **I2 Thread** `thread.mjs`, **I3·I4 메모와 칸반** `memos.mjs`·`kanban.mjs`, **I7 설정과 트레이** `settings.mjs`·`app/src/main/tray.mjs`, **I8 예약** `schedules.mjs`(규칙)·`schedule-board.mjs`(판에 붙이기)·`watch-run.mjs`(조건 확인)를 본다.
 - **I5 루프는 걷었다.** 되풀이는 예약(I8 `--every`)이 맡는다. `loops` 표의 옛 줄은 지우지 않고 읽기만 한다(`loops-retired.mjs`).
-- **I6 세션 맵**은 [feature-session-map.md](feature-session-map.md)가 정본이다.
+- **I6 내 대화**(둘째 화면)는 [feature-my-talks.md](feature-my-talks.md)가 정본이다. 세션 맵은 없앴다.
 
 ## 불변식과 함정
 

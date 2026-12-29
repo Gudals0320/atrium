@@ -25,8 +25,8 @@ const section = (s, head) => { const i = s.indexOf(head); assert.ok(i >= 0, head
 test('영어·한국어 README는 같은 그림을 같은 차례로, 같은 수의 절로 쓴다', () => {
   assert.deepEqual(images(KO), images(EN));
   assert.equal(heads(KO).length, heads(EN).length);
-  // 사람용 README의 그림 다섯 장(배너 빼고): 보드, 말 걸기, 할 일, 세션 맵, 휴대폰. 맨 위 데모 영상(demo.webp)은 아래 시험이 본다
-  assert.deepEqual(images(EN), ['banner', 'board', 'dock', 'todo', 'session-map', 'phone'].map((n) => `.github/images/${n}.png`));
+  // 사람용 README의 그림 다섯 장(배너 빼고): 보드, 내 대화, 말 걸기, 할 일, 휴대폰. 맨 위 데모 영상(demo.webp)은 아래 시험이 본다
+  assert.deepEqual(images(EN), ['banner', 'board', 'my-chats', 'dock', 'todo', 'phone'].map((n) => `.github/images/${n}.png`));
 });
 
 test('README 차례: 하는 일 → 빠르게 시작하기 → 나눠 맡기기 → 그 밖의 기능 → 지원 에이전트 → 하지 않는 것 → 동작 방식', () => {

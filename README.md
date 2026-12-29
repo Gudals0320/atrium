@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/images/demo.webp" alt="Demo: four agents start on the board, their borders turn orange while they work and yellow when one needs you, a message goes to @ui from the command bar, a to-do card appears, and Tab opens the Session Map" width="960">
+  <img src=".github/images/demo.webp" alt="Demo: four agents start on the board, their borders turn orange while they work and yellow when one needs you, a message goes to @ui from the command bar, and a to-do card appears" width="960">
 </p>
 
 <p align="center">
@@ -34,9 +34,13 @@ With two or three agents, terminal tabs are fine. With fifteen across four repos
 
 Each repository gets its own region on the canvas, and each session in it is a live terminal you can type into. Git worktrees show up as boxes inside their repository. You can read a session's state from across the board: the border is orange while an agent works, yellow when it waits for you, and green while a shell runs a command. Zoom out and terminals turn into cards with the last prompt and reply. Nothing moves unless you move it or press arrange.
 
-Press `Tab` for the Session Map, one sheet with every session grouped by folder and repository.
+### Your own conversations, always open
 
-Mark the sessions you talk to as **My channel** from the card's ⋯ menu. They get a small star, stay easy to spot when you zoom all the way out, and arrange lines them up at the top left of their repository.
+![My chats: four starred sessions side by side, each with its project, what you asked and its state, one of them asking a question with answer buttons](.github/images/my-chats.png)
+
+Star the few sessions you talk to yourself, usually one lead per project (**Add chat** on that screen, or **My channel** in the card's ⋯ menu), and press `Tab`. **My chats** keeps all of them open next to each other, so you do not forget one while you work with another. The row on top shows for each session what you last asked and whether it is working, has a new answer or needs you. Questions come with answer buttons above the message box. With more sessions than fit, the conversations slide sideways. The phone shows the same sessions in the same order.
+
+On the canvas a starred session has a small star, stays easy to spot when you zoom all the way out, and arrange lines them up at the top left of their repository.
 
 ### Talk to any session from the board
 
@@ -83,7 +87,7 @@ Most of what the board does is also available from a terminal: `node backend\bin
 
 | Key | Action |
 |---|---|
-| `Tab` | Toggle Session Map |
+| `Tab` | Switch between the canvas and My chats |
 | `N` | Jump to next session that needs you |
 | `Ctrl+K` / `↓` | Focus command bar |
 | `Ctrl+Enter` | Send as Steer (mid-turn) from command bar |
@@ -99,8 +103,6 @@ Most of what the board does is also available from a terminal: `node backend\bin
 
 ## Letting agents split the work
 
-![Session Map showing folder bands, Today and Earlier sections, parent-worker trees, peer chains across repositories, thin rows for sleeping workers, a summary column, and command bar tagging](.github/images/session-map.png)
-
 Every agent Atrium starts gets an `atrium` command on its `PATH`, whatever the harness. With it an agent can start its own workers, message other sessions and report back, so you can tell a session to split a task across workers and let it run:
 
 ```powershell
@@ -109,7 +111,7 @@ atrium prompt ui "Keep the existing accent color" --steer
 atrium done ok "Added ThemeToggle and unit tests (all passing)"
 ```
 
-A worker can get its own git worktree, and `--peer` starts a colleague instead of a worker. When a worker finishes, `atrium done` delivers its report to the session that started it, so nobody has to poll. The board keeps track of who asked whom for what and draws it as a tree on the Session Map. A worker's questions go to its parent first and reach you only if the parent does not answer in time (10 minutes by default).
+A worker can get its own git worktree, and `--peer` starts a colleague instead of a worker. When a worker finishes, `atrium done` delivers its report to the session that started it, so nobody has to poll. The board keeps track of who asked whom for what and draws it as lines between the sessions. A worker's questions go to its parent first and reach you only if the parent does not answer in time (10 minutes by default).
 
 A worker in a worktree lands its own work: it merges your target branch, runs the tests and calls `atrium land`, which fast-forwards the target (and pushes if `.atrium/merge.json` says so). The board then closes the worker and removes its worktree. Hand a task out with `--review` when you want to look first; you land it yourself with `atrium land <worker>`. For longer efforts, `atrium plan` keeps a goal with milestones in the repository and hands its items to agents. Agents can also search past work with `atrium know` and set reminders with `atrium schedule`; `atrium help` inside a session lists the rest.
 
@@ -139,10 +141,10 @@ A program running on the same PC (a chat bridge, a bot, a read-only side panel) 
 ### Phone and laptop over Tailscale
 
 <p align="center">
-  <img src=".github/images/phone.png" alt="Atrium phone Session Map with Today and Earlier tabs and representative usage pill" width="300">
+  <img src=".github/images/phone.png" alt="My chats on the phone: buttons for six conversations on top, the open one below with a question and answer buttons" width="300">
 </p>
 
-You can open the same board from your laptop or phone through [Tailscale](https://tailscale.com). The backend listens only on `127.0.0.1`, and `tailscale serve` forwards your tailnet to it, so the board is never on the public internet. Pair a device with a 6-digit code from **Settings › Connected devices**. On the phone you get the Session Map, a live terminal with a keypad for answering prompts, the command bar, voice input and push notifications when a session needs you.
+You can open the same board from your laptop or phone through [Tailscale](https://tailscale.com). The backend listens only on `127.0.0.1`, and `tailscale serve` forwards your tailnet to it, so the board is never on the public internet. Pair a device with a 6-digit code from **Settings › Connected devices**. On the phone you get My chats, a live terminal with a keypad for answering prompts, the command bar, voice input and push notifications when a session needs you.
 
 <details>
 <summary><b>Tailscale setup and security notes</b></summary>

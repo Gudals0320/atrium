@@ -44,7 +44,7 @@
 - `SessionStart`는 http hook으로 오지 않아 시작 직후 ready는 터미널 `idle`로 잡는다.
 - `SubagentStop`은 상태를 바꾸지 않는다.
 - hook 붙은 Claude Code의 working 구간이 `UserPromptSubmit`·`Stop` 없이 끝나면 턴 없는 일(`/compact` 등)이라 완료·마지막 답·알림을 만들지 않는다. `PreCompact`·`PostCompact` 사이는 `estimate: compacting`이고 그동안 온 글은 대기열에 선다.
-- `Stop`·`SubagentStop`의 `background_tasks`(`running`)를 `rt.bg`에 둔다. 요약·세션 맵의 `background { n, kinds, items, at }`는 `rt.bg`와 claude 아래 도구 명령 프로세스를 합친 값이다(`sleep.mjs` `backgroundList`). 뒤 일 종료의 `<task-notification>` 턴은 마지막 지시가 되지 않는다(`text.mjs` `promptTask`).
+- `Stop`·`SubagentStop`의 `background_tasks`(`running`)를 `rt.bg`에 둔다. 요약의 `background { n, kinds, items, at }`는 `rt.bg`와 claude 아래 도구 명령 프로세스를 합친 값이다(`sleep.mjs` `backgroundList`). 뒤 일 종료의 `<task-notification>` 턴은 마지막 지시가 되지 않는다(`text.mjs` `promptTask`).
 - 터미널 상태와 hook이 어긋나면 추정 표시를 한다. 터미널은 모르는 대화상자를 `idle`로 판정할 수 있다.
 - 터미널 `blocked`는 묻는 hook이 있으면 waiting, 화면에 "Quick safety check"면 trust_wait, 워크트리 나가기 질문이면 worktree_exit, 아니면 "알 수 없는 대화상자"다. 지금 Claude Code는 신뢰 질문 중에도 7501 blocked(`kind: permission`)를 스스로 말하고, 7501을 아직 말하지 않은 판이 띄운 화면에 신뢰 질문이 보이면 어댑터가 blocked(`kind: trust`)를 흉내 내고 글을 거부한다.
 - hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`].
