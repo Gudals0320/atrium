@@ -9,7 +9,7 @@ const NOT_ROWS = new Set(['agent', 'timer', 'cron']); // 하위 에이전트는 
 // 요약(휴대폰 줄)의 뒤 일 → 셸·감시의 줄 [{ key, name, tag, at }]. 하위 에이전트는 서브에이전트 줄에 있다. ended: 대화 기록에 이미 끝났다고 적힌 것(session.read의 bgEnded)
 export function shellRows(s, ended, t) {
   const gone = new Set(ended || []), seen = new Map();
-  return ((s && s.background && s.background.items) || []).filter((x) => !NOT_ROWS.has(x.kind) && !x.old && !(x.id && gone.has(x.id))).map((x) => {
+  return ((s && s.background && s.background.items) || []).filter((x) => !NOT_ROWS.has(x.kind) && !x.old && !x.sub && !(x.id && gone.has(x.id))).map((x) => {
     const base = x.id || `${x.kind}|${x.label || ''}`, n = seen.get(base) || 0; seen.set(base, n + 1);
     return { key: n ? `${base}#${n}` : base, name: x.label || bgKindName(x.kind, t), tag: x.kind === 'shell' || !x.label ? null : bgKindName(x.kind, t), at: x.startedAt || null };
   });

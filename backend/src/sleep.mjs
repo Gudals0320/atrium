@@ -139,7 +139,7 @@ export function backgroundList(hook, scan, now = Date.now()) {
   const seen = scan ? Math.max(0, Number(scan.n) || 0) : 0;
   const nShell = after ? seen : Math.max(shells.length, seen);
   const items = [];
-  const item = (kind, t) => ({ kind, label: (t && t.label) || null, ...(t && t.id ? { id: t.id } : {}), ...(t && t.startedAt ? { startedAt: t.startedAt } : {}) });
+  const item = (kind, t) => ({ kind, label: (t && t.label) || null, ...(t && t.id ? { id: t.id } : {}), ...(t && t.startedAt ? { startedAt: t.startedAt } : {}), ...(t && t.sub ? { sub: true } : {}) });
   for (let i = 0; i < nShell; i++) items.push({ ...item('shell', shells[i]), ...(!shells[i] && hook && !after ? { old: true } : {}) });
   for (const t of others) items.push(item(BG_KIND[t.type] || 'other', t));
   if (!items.length) return null;

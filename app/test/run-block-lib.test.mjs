@@ -13,7 +13,7 @@ const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const lines = (l) => l.reduce((n, x) => n + (x.one ? 1 : 1 + x.shown.length), 0);
 
 test('셸 줄: 하위 에이전트와 이미 끝난 것은 빼고, 감시는 이름표를 단다', () => {
-  const s = { background: { n: 6, items: [{ kind: 'shell', label: 'npm run dev', id: 'b1', startedAt: 5 }, { kind: 'agent', label: 'x', id: 'a1' }, { kind: 'monitor', label: '오류 줄', id: 'm1' }, { kind: 'shell', label: 'done', id: 'b2' }, { kind: 'shell', label: null }, { kind: 'shell', label: null }, { kind: 'shell', label: null, old: true }] } };
+  const s = { background: { n: 6, items: [{ kind: 'shell', label: 'npm run dev', id: 'b1', startedAt: 5 }, { kind: 'agent', label: 'x', id: 'a1' }, { kind: 'monitor', label: '오류 줄', id: 'm1' }, { kind: 'shell', label: 'done', id: 'b2' }, { kind: 'shell', label: null }, { kind: 'shell', label: null }, { kind: 'shell', label: null, old: true }, { kind: 'shell', label: '갈래의 명령', id: 'x', sub: true }, { kind: 'cron', label: 'c' }] } };
   const r = shellRows(s, ['b2'], t);
   assert.deepEqual(r.map((x) => [x.name, x.tag, x.at]), [['npm run dev', null, 5], ['오류 줄', '모니터', null], ['셸', null, null], ['셸', null, null]]);
   assert.equal(new Set(r.map((x) => x.key)).size, 4); assert.deepEqual(shellRows({}, null, t), []); assert.deepEqual(shellRows({ background: null }, [], t), []);

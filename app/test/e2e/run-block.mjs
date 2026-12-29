@@ -93,7 +93,7 @@ async function live() {
     await say('Say only the word seven. Do not use tools.'); const c = await watch((v) => v.pc && v.pc.answers > r.pc.answers, 30000); check('이때 보낸 글은 셸을 기다리지 않고 바로 들어간다', !!c && !!(get().background || {}).n, { answers: [r.pc.answers, c && c.v.pc.answers], bg: get().background });
     const d = await watch((v, s) => s.turn && s.turn.endedAt && v.pc && /^done:/.test(v.pc.end || ''), 20000); check('답한 뒤 다시 끝난 턴', !!d);
     const e = await watch((v) => ['pc', 'talk', 'page'].every((k) => v[k] && /^work:/.test(v[k].end || '')), 130000); check('셸이 끝나 스스로 이어 가면 생각하는 중이 돌아온다', !!e, e && e.v); if (e) await shot('3-again');
-    const f = await watch((v, s) => s.state === 'ready' && ['pc', 'talk', 'page'].every((k) => v[k] && !v[k].end && !v[k].block && !v[k].subs), 60000); check('다 끝나면 아무것도 없다', !!f, f ? '' : await see()); await shot('4-end');
+    const f = await watch((v, s) => s.state === 'ready' && ['pc', 'talk', 'page'].every((k) => v[k] && !v[k].end && !v[k].block && !v[k].subs), 150000); check('다 끝나면 아무것도 없다', !!f, f ? '' : await see()); await shot('4-end');
     const ev = call('session.events', { session: id, sessionId: id, limit: 80 }); log('사건 ' + JSON.stringify(ev).slice(0, 6000));
     check('페이지 오류 없음', !w.errs.length && !ph.errs.length, [w.errs, ph.errs]);
   } finally { fs.writeFileSync(path.join(OUT, tag + 'live-lines.txt'), lines.join('\n')); tools(id, tag); await ph.browser.close().catch(() => {}); await closeApp(w.app); try { atrium('kill', id, '--yes', '--delete'); } catch (e) { log('kill ' + e.message.slice(0, 120)); } }

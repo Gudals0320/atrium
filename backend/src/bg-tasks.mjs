@@ -2,7 +2,8 @@
 // - Stop·SubagentStop의 background_tasks가 목록 전체다(push-cycle.mjs bgTasksOf). 시작한 때는 거기 없어, 띄울 때 적어 둔 것을 id로 잇는다
 // - 턴이 도는 동안에는 그 목록이 오지 않는다. 그래서 띄운 도구의 결과(PostToolUse의 backgroundTaskId·taskId)로 바로 더하고, 멈춘 도구(TaskStop·KillShell)로 뺀다
 // - 턴이 도는 동안 스스로 끝난 것은 hook이 없다. 대화 기록의 알림(<task-notification>)으로 알고, 읽기 화면만 그것을 뺀다(endedIn, read-view.mjs)
-// 하위 에이전트가 띄운 셸(agent_id)은 더하지 않는다: 그 하위 에이전트의 줄이 있다
+// 하위 에이전트가 띄운 셸(agent_id)은 더하지 않는다: 그 하위 에이전트의 줄이 있다. Stop의 목록에는 하위 에이전트가 제 안에서 돌리는 명령도 주인 없이 섞여 온다(Claude Code 2.1.358).
+//   이 세션이 띄운 것은 띄울 때를 늘 보았으므로, 하위 에이전트가 도는 동안 본 적 없는 셸은 그쪽 것으로 표시한다(sub). 읽기 화면은 그것을 그리지 않는다
 import { bgTasksOf, bgLabel } from './push-cycle.mjs';
 
 const STARTS = { Bash: 'shell', PowerShell: 'shell', Monitor: 'monitor' }, ENDS = new Set(['TaskStop', 'KillShell', 'KillBash']);
@@ -14,7 +15,8 @@ export function applyBgHook(rt, body, now = Date.now()) {
   if (ev === 'Stop' || ev === 'SubagentStop') {
     const tasks = bgTasksOf(body); if (!tasks) return; // 옛 Claude Code: 전 값을 둔다
     const from = new Map(had.filter((x) => x.id && x.startedAt).map((x) => [x.id, x.startedAt]));
-    rt.bg = { tasks: tasks.map((x) => (from.has(x.id) ? { ...x, startedAt: from.get(x.id) } : x)), at: now };
+    const sub = tasks.some((x) => x.type === 'subagent');
+    rt.bg = { tasks: tasks.map((x) => (from.has(x.id) ? { ...x, startedAt: from.get(x.id) } : sub && x.type === 'shell' ? { ...x, sub: true } : x)), at: now };
     return;
   }
   if (ev !== 'PostToolUse' || body.agent_id || rt.sdkBg) return; // SDK 세션은 stream이 목록을 바로 준다(sdk-face.mjs)

@@ -35,6 +35,15 @@ test('멈춘 것은 바로 빠지고, 하위 에이전트가 띄운 셸과 SDK �
   assert.deepEqual(bgView(sdk, T + 9000).items, [{ kind: 'shell', label: 'z', id: 'z', startedAt: T }, { kind: 'monitor', label: 'w', id: 'm', startedAt: T + 9000 }]);
 });
 
+test('하위 에이전트가 제 안에서 돌리는 명령은 이 세션의 셸이 아니다', () => {
+  const rt = newRuntime(), dev = { id: 'b1', type: 'shell', status: 'running', description: 'Dev server' }, inner = { id: 'x1', type: 'shell', status: 'running', description: 'npm test' }, agent = { id: 'a1', type: 'subagent', status: 'running', description: '조사' };
+  applyHook(rt, post('Bash', { command: 'npm run dev', description: 'Dev server' }, { backgroundTaskId: 'b1', timedOutAfterMs: 3000 }), T);
+  applyHook(rt, stop([inner, dev, agent]), T + 9);
+  const l = backgroundList(rt.bg, null, T + 9); assert.deepEqual(l.items.map((x) => [x.label, !!x.sub]), [['npm test', true], ['Dev server', false], ['조사', false]]);
+  assert.deepEqual(rowOf({ sessionId: 's', name: 'a', state: 'working', background: l }).background.items.map((x) => x.label), ['Dev server']);
+  applyHook(rt, stop([inner, dev]), T + 20); assert.ok(!backgroundList(rt.bg, null, T + 20).items.some((x) => x.sub), '하위 에이전트가 끝난 뒤에도 도는 셸은 보인다');
+});
+
 test('기록의 알림으로 끝남을 안다: 끝난 상태가 적힌 것만, 묶인 알림도', () => {
   const note = (id, st) => `<task-notification>\n<task-id>${id}</task-id>\n${st ? `<status>${st}</status>\n` : '<event>한 줄</event>\n'}</task-notification>`;
   const msgs = [{ role: 'user', text: note('b1', 'completed') + note('b2', 'failed') }, { role: 'assistant', text: note('b3', 'completed') }, { role: 'user', text: note('m1') }, { role: 'user', text: '<task-id>b4</task-id><status>completed</status>' }];
