@@ -9,6 +9,9 @@ import { shareEmpty, shareJoin, shareLeave, shareActive, shareWant, shareSize, s
 // CREDIT·끊김 뒤 다시 붙기는 제어기 안에서 한다. 더해진 것: 판 밖 보는 이가 크기를 가져가면 'size'(external)를 받아 모든 클라이언트를
 // 주인이 아닌 쪽으로 알리고(shareExternal), 초점을 주면 스트림에도 FOCUS를 보낸다. 그 기능이 없는 제어기(옛 판을 옮기는 동안의 옛 터미널)는 그대로다
 
+// 터미널이 사람 없이 스스로 보내는 답(초점 알림, 장치 속성, 커서 자리, OSC·DCS)뿐인가. 새 첫 화면(full)마다 초점 알림을 다시 켜므로, 이것까지 사람의 입력으로 치면
+//   같은 터미널을 함께 보는 두 화면(PC 칸과 휴대폰)이 크기를 끝없이 서로 빼앗는다. 마우스 보고는 사람의 손이라 뺀다(sleep.mjs terminalReportsOnly와 다른 점)
+const AUTO_REPLY = /^(?:\x1b\[[IO]|\x1b\[[?>=]?[\d;]*c|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b[\]P][\s\S]*?(?:\x07|\x1b\\))+$/;
 const INPUT_NOTE_MS = 1000; // 같은 클라이언트의 "방금 입력" 알림은 이 간격에 한 번
 
 export class TerminalRelay {
@@ -97,7 +100,7 @@ export class TerminalRelay {
   }
   input(sessionId, data, client) {
     const e = this._entry(sessionId, client);
-    if (client) this._active(sessionId, e, client, { input: true });
+    if (client && !AUTO_REPLY.test(data)) this._active(sessionId, e, client, { input: true });
     e.ctl.input(data); this.onInput(sessionId, data, client);
   }
   // 감사 원격 R5: 터미널 밖 입력(휴대폰 키 줄 session.keys, 셸 보내기 phone.type). 그 세션에 터미널을 붙인 클라이언트면 입력처럼 크기를 가져간다(마지막 입력·초점).

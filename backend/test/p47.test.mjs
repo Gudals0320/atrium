@@ -151,6 +151,10 @@ test('P47 중계: 두 클라이언트가 뺏기 없이 같은 패널을 받고, 
   assert.equal(B.ev.filter(([e]) => e === 'terminal.input_by').length, 0);
   relay.input('s1', 'x', B); // 1초 안에 다시 쳐도 알림은 한 번
   assert.equal(A.ev.filter(([e]) => e === 'terminal.input_by').length, 1);
+  // 터미널이 스스로 보내는 답(초점 알림, 장치 속성, 커서 자리)은 전하되 크기를 가져가지 않는다. 마우스 휠은 사람의 손이다
+  for (const d of ['\x1b[O', '\x1b[I\x1b[O', '\x1b[?1;2c', '\x1b[12;40R', '\x1b]11;rgb:00/00/00\x1b\\']) { relay.input('s1', d, A); assert.equal(ctls[0].inputs.at(-1), d); assert.equal(owner(B).ownerIsMe, true, JSON.stringify(d)); }
+  assert.deepEqual(ctls[0].resizes.at(-1), [80, 24]);
+  relay.input('s1', '\x1b[<64;10;5M', A); assert.equal(owner(A).ownerIsMe, true); relay.input('s1', 'y', B); assert.equal(owner(B).ownerIsMe, true);
   // A가 초점을 주면 A가 가져간다
   relay.focus('s1', A);
   assert.deepEqual(ctls[0].resizes.at(-1), [120, 40]);
