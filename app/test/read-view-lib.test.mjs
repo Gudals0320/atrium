@@ -86,6 +86,8 @@ test('아래 줄: 상태마다', () => {
   const q = nowRow(S({ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }), {}, tk); assert.deepEqual([q.k, q.text, q.act], ['ask', '명령을 실행해도 되는지 묻고 있습니다', 'terminal']);
   assert.equal(askText(S({ ask: { kind: 'question', questions: [{ question: '어느 색?' }] } }), tk), '어느 색?'); assert.equal(askText(S({ state: 'trust_wait' }), tk), '이 폴더를 믿는지 묻고 있습니다');
   assert.deepEqual([nowRow(S({ state: 'error', error: { message: '한도' } }), {}, tk).text, nowRow(S({ state: 'error' }), {}, tk).text], ['한도', '오류로 멈췄습니다']);
+  const f = { fail: "The 'x' model is not supported.", now }, over = { turn: { startedAt: 1000, endedAt: 3000 } }; // Codex: 판은 끝난 턴으로 안다
+  assert.deepEqual([nowRow(S(over), f, tk).k, nowRow(S(over), f, tk).text, nowRow(S({ ...over, state: 'working' }), f, tk).k, nowRow(S({ state: 'sleeping' }), f, tk).k], ['err', f.fail, 'work', 'sleep'], '기록에 적힌 까닭');
   assert.deepEqual([nowRow(S({ state: 'sleeping' }), {}, tk).k, nowRow(S({ state: 'sleeping', waking: {} }), {}, tk).k, nowRow(S({ state: 'exited' }), {}, tk).k], ['sleep', 'work', 'end']);
   assert.match(nowRow(S({ background: { n: 2 }, turn: { startedAt: 1, endedAt: 2 } }), {}, tk).text, /백그라운드 일 2개/);
 });

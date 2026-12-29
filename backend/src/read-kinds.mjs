@@ -171,6 +171,8 @@ export function noteMeta(e, kind, o, seq = null) {
     if (num(u.total_tokens)) v.used = u.total_tokens; if (num(p.info.model_context_window)) v.size = p.info.model_context_window;
   } else if (kind === 'codex' && o.type === 'turn_context' && str(p.approval_policy)) {
     v.perm = codexPerm(p.approval_policy, isObj(p.sandbox_policy) ? p.sandbox_policy.type : null, p.approvals_reviewer);
+  } else if (kind === 'codex' && o.type === 'event_msg' && ['task_started', 'task_complete', 'turn_aborted'].includes(p.type)) {
+    v.fail = p.type === 'task_complete' && isObj(p.error) && str(p.error.message) ? p.error.message : null; // 턴이 오류로 끝난 까닭(지원하지 않는 모델 등). 다음 턴이 시작하면 내린다
   } else if ((kind === 'omo' || kind === 'pi') && m.role === 'assistant' && isObj(m.usage)) {
     const u = m.usage, n = isObj(u.contextUsage) && num(u.contextUsage.input) ? u.contextUsage.input + (u.contextUsage.output || 0) : (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0) + (u.output || 0);
     if (n) v.used = n;

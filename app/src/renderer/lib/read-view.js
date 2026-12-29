@@ -109,13 +109,13 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, info: null, line: null, out: null, subs: null, edit: null, pend: [] });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, fail: null, info: null, line: null, out: null, subs: null, edit: null, pend: [] });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r && !r.ok && r.why === 'unreadable' && cur && cur.msgs.length) return cur; // 쓰는 중이라 잠깐 못 읽은 것: 받은 것을 그대로 둔다
   if (!r || !r.ok) return { ...emptyRead(), loaded: true, pend: (r && r.pend) || [], why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null, pend: r.pend || [] };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, fail: r.fail || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null, pend: r.pend || [] };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
@@ -169,7 +169,7 @@ export function askText(s, t) {
 const errorText = (s, extra) => oneLine(extra || (s.error && (typeof s.error === 'string' ? s.error : s.error.message)) || (s.line && s.line.kind === 'error' && s.line.text) || '');
 // 세션과 항목 → { k, text, ms(보일 시간), steps, act: 'terminal' | null }
 //   k: work | done | idle | ask | err | sleep | end. 끝난 턴의 시간은 걸린 시간, 도는 턴은 지금까지
-export function nowRow(s, { items = [], steps = null, turn = null, running = null, error = null, now = Date.now() } = {}, t) {
+export function nowRow(s, { items = [], steps = null, turn = null, running = null, error = null, fail = null, now = Date.now() } = {}, t) {
   const tn = s.turn || turn || {};
   const start = tn.startedAt || s.turnAt || null;
   if (s.state === 'sleeping') return s.waking ? { k: 'work', text: t('read.waking') } : { k: 'sleep', text: t('read.sleeping') };
@@ -183,6 +183,7 @@ export function nowRow(s, { items = [], steps = null, turn = null, running = nul
     const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
     return { k: 'work', text, ms: start && !(tn.endedAt && tn.endedAt >= start) ? now - start : null, steps }; // 새 턴의 시작을 아직 못 받았으면 앞 턴의 시간을 보이지 않는다
   }
+  if (fail) return { k: 'err', text: oneLine(fail) }; // 판은 끝난 턴으로 알지만 기록에는 오류로 끝났다(Codex)
   const bg = (s.sdkFace && s.sdkFace.bg) || s.background;
   const ms = start && tn.endedAt && tn.endedAt >= start ? tn.endedAt - start : null;
   if (bg && bg.n) return { k: 'done', text: t('read.doneBg', { n: bg.n }), ms: null, bg: true };

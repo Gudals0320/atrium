@@ -32,7 +32,7 @@ const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
-const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.info, v.line, v.out, v.subs, v.edit, v.pend]);
+const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.fail, v.info, v.line, v.out, v.subs, v.edit, v.pend]);
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
   const id = s.sessionId;
@@ -319,7 +319,7 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place }) {
   const [open, setOpen] = useState(false);
   const work = s.state === 'working';
   useEffect(() => { if (!work) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [work]);
-  const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, error }, t);
+  const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;
   useEffect(() => { setOpen(false); }, [x.text]);
   if (rowPlace(x) !== place || (read.hold && x.k === 'work')) return null;
@@ -398,7 +398,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
   const { read, items } = useReadItems(s);
   const t = useT();
   const scale = useStore((st) => st.termScale);
-  const now = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, error }, t);
+  const now = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
   const dirs = [s.cwdNow, s.git && s.git.cwd, s.cwd, s.git && s.git.root].filter(Boolean).join('|');
   const bases = useMemo(() => [...new Set(dirs.split('|'))], [dirs]);
   return (

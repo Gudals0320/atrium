@@ -3,7 +3,8 @@
 // - session.read { session, rec?, afterSeq?, beforeSeq?, blocks? } → 대화 기록에서 그릴 것만. 읽기만 한다(session.messages·바깥 입구의 꼴은 그대로).
 //   처음: 끝에서 blocks덩이(글 하나, 이어진 도구 호출 묶음 하나가 한 덩이). afterSeq: 그 뒤에 더 쓰인 것만. beforeSeq: 그 앞 blocks덩이.
 //   rec(기록 이름)이 지금 기록과 다르면(/clear, 다시 띄움) afterSeq·beforeSeq를 무시하고 처음부터 준다(reset: true).
-//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, info, line, out, from?, gone? } | { ok: false, why }
+//   → { ok, rec, reset?, messages, firstSeq, lastSeq, more, steps, turn, now, fail, info, line, out, from?, gone? } | { ok: false, why }
+//   fail: 마지막 턴이 오류로 끝났으면 기록에 적힌 까닭 | null(Codex)
 //   edit: 고쳐 다시 보낼 수 있는 끝 메시지의 seq | null(mine, take-back.mjs), 메시지의 ed: 앞 메시지라도 고칠 수 있다(mark. 뒤의 대화가 함께 빠진다)
 //   gone: 이어 받는 창이 빼야 할 자리 [[처음, 끝)](사람이 앞 메시지로 되돌렸다, read-branch.mjs). 처음부터 받는 답에는 이미 빠져 있다
 //   pend: 보냈지만 아직 기록에 없는 글(pend). 기록에 적힌 글은 메시지에 그 전달 id(did)가 붙는다
@@ -535,7 +536,7 @@ export class ReadView {
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const st0 = statusOf(b, s), more = { steps, turn, now, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
+    const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;

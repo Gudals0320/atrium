@@ -278,7 +278,15 @@ test('Codex 기록: 고친 파일은 이름만, 버전과 맥락', async () => {
   assert.ok(!JSON.stringify(r).includes('SECRET'));
   assert.deepEqual(said(r), [['human', null, '고쳐 줘']]); assert.equal(r.messages.at(-1).text, '고쳤습니다');
   assert.deepEqual(tools(r), [['Bash', { command: 'npm test' }], ['Edit', { file_path: 'src/a.js' }]]);
-  assert.equal(r.info.version, '1.2.3'); assert.deepEqual(r.info.ctx, { used: 5000, size: 200000, pct: 2.5 }); assert.deepEqual(r.info.perm, { id: 'edits', raw: 'workspace-write · on-request' });
+  assert.equal(r.info.version, '1.2.3'); assert.deepEqual(r.info.ctx, { used: 5000, size: 200000, pct: 2.5 }); assert.deepEqual(r.info.perm, { id: 'edits', raw: 'workspace-write · on-request' }); assert.equal(r.fail, null);
+});
+
+test('Codex 기록: 오류로 끝난 턴의 까닭은 다음 턴이 시작할 때까지 준다', async () => {
+  const ev = (n, payload) => ({ timestamp: iso(n), type: 'event_msg', payload }), bad = [ev(0, { type: 'task_started' }), ev(1, { type: 'user_message', message: '고쳐 줘' }), ev(2, { type: 'task_complete', last_agent_message: null, error: { message: "The 'x' model is not supported.", codex_error_info: 'model_not_found' } })];
+  const of = async (...more) => (await other('codex', lines([...bad, ...more]), 'rollout-x.jsonl')).r.fail;
+  assert.equal(await of(), "The 'x' model is not supported.");
+  assert.equal(await of(ev(3, { type: 'task_started' })), null);
+  assert.equal(await of(ev(3, { type: 'task_started' }), ev(4, { type: 'task_complete', last_agent_message: '됨' })), null);
 });
 
 test('도구 이름과 입력 맞추기: AGY·dsh·OmO의 칸 이름', () => {
