@@ -38,7 +38,7 @@ test('사전: 키 칸은 "SDK 키", 금액 칩 툴팁, 장부 열쇠(apiCredits)
 test('걷은 파일과 길: 장부 화면·보조가 없고, 런처 탭은 SDK 런처 줄 아래에 키 칸을 둔다', () => {
   for (const f of ['ApiCredits.jsx', 'lib/api-credits.js']) assert.ok(!fs.existsSync(path.join(R, f)), f);
   const src = (f) => fs.readFileSync(path.join(R, f), 'utf8');
-  for (const f of ['Usage.jsx', 'MobileApp.jsx', 'mobile-store.js', 'SpawnDialog.jsx', 'Decisions.jsx', 'main.jsx', 'Launchers.jsx', 'SessionNode.jsx', 'MapCard.jsx']) {
+  for (const f of ['Usage.jsx', 'MobileApp.jsx', 'mobile-store.js', 'SpawnDialog.jsx', 'Decisions.jsx', 'main.jsx', 'Launchers.jsx', 'SessionNode.jsx', 'lib/session-face.js']) {
     const s = src(f);
     for (const w of ['apiCredits', 'ApiCredits', 'credits.alert', 'phone.credits', 'decision-board', 'startCreditAlerts']) assert.ok(!s.includes(w), `${f}: ${w}`);
   }

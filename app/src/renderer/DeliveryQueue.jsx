@@ -198,7 +198,7 @@ export function DeliveryLine({ d, texts = {}, onEdit }) {
   );
 }
 
-// 대기 단추. 판에서는 칩 줄(Chrome.jsx ChipRow)에, 세션 맵에서는 칩 줄이 덮개 밑이라 명령줄 바로 위에 둔다.
+// 대기 단추. 판의 칩 줄(Chrome.jsx ChipRow)에 둔다.
 //   Thread와 목록이 함께 펼쳐지면 좁은 창을 다 덮으므로 목록을 펼치면 Thread를 접는다
 export function QueuePill() {
   const t = useT();
@@ -227,7 +227,7 @@ export function QueuePop({ q, texts, edit, onSaved, editingAt }) {
   useEffect(() => {
     const inside = (e, sel) => e.target instanceof Element && !!e.target.closest(sel);
     const onDown = (e) => { if (!at.current && !inside(e, '.mt-qpop, .mt-qpill')) setQueueOpen(false); };
-    // 세션 맵 닫기보다 먼저 받는다. 글 칸의 Esc(고치기 되돌림)와 터미널의 Esc(턴 멈춤)는 그쪽 몫
+    // 다른 Esc 처리보다 먼저 받는다. 글 칸의 Esc(고치기 되돌림)와 터미널의 Esc(턴 멈춤)는 그쪽 몫
     const onKey = (e) => {
       if (e.key !== 'Escape' || e.isComposing || at.current === 'list' || getState().dialog || inside(e, '.mt-delivery-edit, .xterm')) return;
       e.preventDefault(); e.stopImmediatePropagation();

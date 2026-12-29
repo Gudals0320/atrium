@@ -156,13 +156,6 @@ async function shots() {
     await page.screenshot({ path: path.join(OUT, '1-canvas.png') });
     const node = await page.$(`[data-session="${sid}"]`);
     if (node) await node.screenshot({ path: path.join(OUT, '2-sdk-node.png') });
-    // 세션 맵 카드
-    await page.click('[data-role=sessions-pill]').catch(() => {});
-    await sleep(2000);
-    const mapTags = await page.$$eval('[data-role=ta-sdk]', (els) => els.length);
-    check('세션 맵 카드에 SDK 표시', mapTags >= 1, { mapTags });
-    await page.screenshot({ path: path.join(OUT, '3-session-map.png') });
-    await page.keyboard.press('Escape'); await sleep(800);
     // 설정 › 런처
     if (!(await page.$('[data-role="settings"]'))) await page.click('[data-role="top-right"] [data-action="settings-open"]');
     await page.waitForSelector('[data-role="settings-tabs"]', { timeout: 8000 });

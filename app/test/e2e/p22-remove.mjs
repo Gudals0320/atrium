@@ -114,14 +114,6 @@ try {
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.__mt.getState().dialog && document.querySelector('[data-role="spawn"] .mt-btn.ghost') && document.querySelector('[data-role="spawn"] .mt-btn.ghost').click());
   await sleep(300);
-  await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mission"] [data-role="mm-node"]', { timeout: 15000 });
-  await sleep(600);
-  const mm = await page.evaluate(() => ({ heads: [...document.querySelectorAll('.mt-mm-colhead')].map((x) => x.textContent), groups: document.querySelectorAll('[data-role="mm-node"][data-kind="group"]').length, member: document.querySelectorAll('[data-role="mm-edge"][data-kind="member"]').length }));
-  step('1d 미션 맵에 그룹 노드·소속 선이 없다(P32: 열 머리 대신 나무)', !mm.groups && !mm.member, mm);
-  await shot(page, 'p22-03-mission');
-  await page.click('[data-action="mission-close"]');
-  await sleep(300);
   await page.click('.mt-cmd-input');
   await page.keyboard.type('@');
   await sleep(400);

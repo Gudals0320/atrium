@@ -1,5 +1,5 @@
 // P334: 일 기록 보기. 워커가 `atrium done … --record <파일>`로 남긴 결과 파일(판이 주 체크아웃의 .atrium/records/<이름>-<일>/로 복사, git 밖)을 연다.
-// - 세션 요약의 records { unitId, dir, count, files, at }(그 세션이 맡아 기록을 남긴 마지막 일)이 있으면 PC 카드 머리줄·세션 맵 카드(휴대폰 맵도)에 "기록 n" 단추가 붙는다.
+// - 세션 요약의 records { unitId, dir, count, files, at }(그 세션이 맡아 기록을 남긴 마지막 일)이 있으면 PC 카드 머리줄에 "기록 n" 단추가 붙는다.
 // - 창은 판 API records.read { unit, file }로 읽고, 마크다운이면 Markdown으로, 그 밖의 글은 그대로 보인다. 파일이 여럿이면 위 줄에서 고른다. Esc·×로 닫는다.
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
@@ -7,14 +7,14 @@ import { useStore, setRecordView, toast } from './store.js';
 import { Markdown } from './Markdown.jsx';
 import { useT, errText, fmtDateTime } from './lib/i18n.js';
 
-// 카드의 단추(세션 요약 records가 있을 때만). where: node | map
-export function RecordChip({ sessionId, where = 'node' }) {
+// 카드의 단추(세션 요약 records가 있을 때만)
+export function RecordChip({ sessionId }) {
   const t = useT();
   const rec = useStore((st) => { const s = st.sessions.get(sessionId); return s && s.records ? s.records : null; });
   if (!rec || !rec.count) return null;
   const open = (e) => { e.stopPropagation(); e.preventDefault(); setRecordView({ sessionId, unitId: rec.unitId, file: null }); };
   return (
-    <button type="button" className={`mt-rec-chip nodrag ${where}`} data-action="record-open" data-role="record-chip" data-unit={rec.unitId} data-count={rec.count}
+    <button type="button" className="mt-rec-chip nodrag node" data-action="record-open" data-role="record-chip" data-unit={rec.unitId} data-count={rec.count}
       title={t('records.chipTitle', { n: rec.count, dir: rec.dir })} onClick={open} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
       {t('records.chip', { n: rec.count })}
     </button>

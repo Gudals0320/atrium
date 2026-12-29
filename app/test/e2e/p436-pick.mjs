@@ -1,6 +1,6 @@
 // P436 창 시험: 받는 이(@태그) 없이 보낸 글은 판 가운데 세션으로 간다. 고를 세션이 없으면 알리고 보내지 않는다. 그림(ko·en)과 판정.
 // 1) 사람이 친 글(태그 없음)을 두고 판을 b 가운데로 옮겨 Enter → @b로 가고 "판 가운데 세션 @b" 알림, 2) Ctrl+Enter도 가운데 세션(스티어링 그대로),
-// 3) 빈 곳을 보며 보내면 "보낼 세션이 없습니다" 알림, 글은 그대로, 4) @태그를 쓰면 그 세션 그대로, 5) 세션 맵이 열린 동안은 예전처럼 @이름을 달라고 알린다.
+// 3) 빈 곳을 보며 보내면 "보낼 세션이 없습니다" 알림, 글은 그대로, 4) @태그를 쓰면 그 세션 그대로.
 // 판: 따로 띄운 개발용 판(atrium-dev-p436, 48128, backend/.dev)만. 창의 원격 디버깅 포트 9609. 한 번에 한 창.
 // 세션: claude haiku 둘(p436-a, p436-b)과 셸 하나(p436-s, 받지 않으니 후보가 아니다).
 // 실행: node app/test/e2e/p436-pick.mjs <setup|shots|stop> [round]. 결과는 experiments/p436/<round>/(저장소 밖). P436_LANG=en이면 영어
@@ -105,19 +105,6 @@ async function shots() {
     await typeBare('@p436-a p436 tagged, reply with just ok'); await page.keyboard.press('Enter'); await sleep(1500);
     s = await info(); const d4 = await newOnes(seen4); log('태그 ' + JSON.stringify({ s, d4 }));
     check('@태그는 그대로 그 세션으로, 가운데 알림 없음', d4.length === 1 && d4[0].name === 'p436-a' && !s.toasts.includes(say('cmdPick.sentCentre', { name: 'p436-b' })), { d4, toasts: s.toasts });
-    // 5) 세션 맵이 열린 동안은 예전처럼 @이름을 달라고 알린다
-    await page.evaluate(() => document.activeElement && document.activeElement.blur());
-    await page.click('[data-action="mission-rail"]').catch((e) => log('맵 단추 ' + e.message.slice(0, 80))); await sleep(1200);
-    const mapOpen = await page.evaluate(() => window.__mt.getState().missionOpen);
-    if (mapOpen) {
-      const seen5 = (await info()).deliveries.map((d) => d.id);
-      await typeBare('p436 map'); await page.keyboard.press('Enter'); await sleep(900);
-      s = await info(); const d5 = await newOnes(seen5); log('맵 ' + JSON.stringify({ s, d5 }));
-      await shot(page, '5-map-refuse');
-      check('세션 맵이 열린 동안: 보내지 않고 @이름 안내', d5.length === 0 && s.toasts.includes(say('cmd.needTarget')), { d5, toasts: s.toasts });
-      await page.click('[data-role=command]'); await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace');
-      await page.click('[data-action="mission-rail"]').catch(() => {}); await sleep(600);
-    } else check('세션 맵 열기(m)', false, '맵이 열리지 않음');
   } finally { await closeApp(app).catch(() => {}); }
 }
 

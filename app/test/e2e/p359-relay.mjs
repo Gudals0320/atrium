@@ -153,14 +153,6 @@ async function shots() {
     const badges = await page.$$eval('[data-role=api-badge]', (els) => els.length);
     check('캔버스 노드에 API 표시(API 세션 수만큼)', badges >= 1, { badges });
     await page.screenshot({ path: path.join(OUT, '1-canvas.png') });
-    // 세션 맵 카드
-    await page.click('[data-role=sessions-pill]').catch(() => {});
-    await sleep(2000);
-    const mapTags = await page.$$eval('[data-role=ta-api]', (els) => els.length);
-    check('세션 맵 카드에 API 표시', mapTags >= 1, { mapTags });
-    await page.screenshot({ path: path.join(OUT, '2-session-map.png') });
-    await page.keyboard.press('Escape'); await sleep(500);
-    await page.click('[data-role=sessions-pill]').catch(() => {});
     await sleep(800);
     // 설정 › 런처: API 키 칸과 런처 목록
     if (!(await page.$('[data-role="settings"]'))) await page.click('[data-role="top-right"] [data-action="settings-open"]');

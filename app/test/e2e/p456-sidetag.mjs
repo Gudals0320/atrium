@@ -1,7 +1,6 @@
 // 사이드바 태그 창 시험: 사이드바(작업 목록)로 세션을 옮기면 명령줄 받는 이 태그가 확정 여부와 상관없이 그 세션으로 바뀐다. 그림(ko)과 판정.
 // 1) 손으로 친(확정된) "@a 글"에서 사이드바 b → "@b 글", 칩 강조, 2) 사이드바 a → 다시 "@a 글"(바꾼 태그는 임시라 다음 이동도 따라간다),
-// 3) 쳤다 지워 확정된 "@a "도 사이드바 b → "@b ", 4) 여러 태그 "@a @b 글" → 사이드바 a → "@a 글", 5) 판에서 누르기는 옛 규칙(글이 있으면 그대로),
-// 6) 세션 맵이 열린 동안 사이드바 누르기는 태그를 바꾸지 않는다.
+// 3) 쳤다 지워 확정된 "@a "도 사이드바 b → "@b ", 4) 여러 태그 "@a @b 글" → 사이드바 a → "@a 글", 5) 판에서 누르기는 옛 규칙(글이 있으면 그대로).
 // 판: 따로 띄운 개발용 판(atrium-dev-p456, 48156, backend/.dev)만. 창의 원격 디버깅 포트 9656. 세션: claude haiku 둘(p456-a, p456-b, 말은 걸지 않는다).
 // 실행: node app/test/e2e/p456-sidetag.mjs <setup|shots|stop> [round]. 결과는 experiments/p456/<round>/(저장소 밖)
 import fs from 'node:fs';
@@ -98,17 +97,6 @@ async function shots() {
     await page.click(`.react-flow__node[data-id="${ids['p456-b']}"] .mt-node-head`).catch((e) => log('노드 머리 ' + e.message.slice(0, 80))); await sleep(500);
     t = await text();
     check('판에서 b를 눌러도 글이 있는 명령줄은 그대로(P176)', t === '@p456-a 둘 다', t);
-    // 6) 세션 맵이 열린 동안은 바꾸지 않는다
-    await page.evaluate(() => document.activeElement && document.activeElement.blur());
-    await page.click('[data-action="mission-rail"]').catch((e) => log('맵 단추 ' + e.message.slice(0, 80))); await sleep(1200);
-    if (await page.evaluate(() => window.__mt.getState().missionOpen)) {
-      await typeFresh('@p456-a 맵에서');
-      await side('p456-b'); t = await text();
-      await shot(page, '6-map-unchanged');
-      check('세션 맵이 열린 동안 사이드바 누르기는 태그를 바꾸지 않는다', t === '@p456-a 맵에서', t);
-      await typeFresh('');
-      await page.click('[data-action="mission-rail"]').catch(() => {}); await sleep(600);
-    } else check('세션 맵 열기', false, '맵이 열리지 않음');
   } finally { await closeApp(app).catch(() => {}); }
 }
 

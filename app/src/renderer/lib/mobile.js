@@ -63,9 +63,9 @@ export function pageBox({ vv, innerHeight, innerWidth, screenW, screenH, standal
 }
 export const PINS_KEY = 'mt.mobilePins'; // 옛 "위에 고정": 한 번 ★로 옮기고 지운다(MobileApp.jsx)
 export const TAB_KEY = 'mt.mobileTab';
-// 감사 창 01·원격 P1: 페이지를 잃은 다음의 가벼운 부팅(crash-watch bootState().lite)에는 무거운 화면(맵 탭 조각, 세션 화면의 터미널)을 저절로 되살리지 않는다.
-//   저장한 맵 탭은 홈으로, history에 남은 세션 화면은 열지 않는다(알림을 눌러 연 ?open=은 사람이 고른 것이라 그대로 연다)
-export const startTab = (saved, boot) => { const t = saved || 'home'; return boot && boot.lite && t === 'map' ? 'home' : t; };
+// 감사 창 01·원격 P1: 페이지를 잃은 다음의 가벼운 부팅(crash-watch bootState().lite)에는 세션 화면(터미널)을 저절로 되살리지 않는다(알림을 눌러 연 ?open=은 사람이 고른 것이라 그대로 연다).
+// 저장한 탭이 없어진 맵이면 내 대화, 모르는 이름이면 홈
+export const startTab = (saved) => (saved === 'map' ? 'talks' : ['home', 'sessions', 'talks'].includes(saved) ? saved : 'home');
 export const restoreOpen = (hist, boot) => (boot && boot.lite ? null : (hist && hist.mtMobile) || null);
 export const OPEN_GROUPS_KEY = 'mt.mobileGroups';
 export const TREE_LIMIT = 12; // 워크스페이스 나무에서 접기 전에 보이는 줄
@@ -211,7 +211,7 @@ export const uiFactor = (scale, base = 0.8) => Math.min(1.5, Math.max(0.75, Math
 export { lastLineOf };
 
 // P358: 배치 값을 남길 화면 이름(화면마다 한 번: 홈 탭·세션 목록·맵·세션 화면·키보드 열림)
-export const LAY_SCREENS = ['home', 'sessions', 'map', 'session', 'kb'];
+export const LAY_SCREENS = ['home', 'sessions', 'talks', 'session', 'kb'];
 export function layScreen({ view, kb = false } = {}) {
   if (kb) return 'kb';
   return LAY_SCREENS.includes(view) ? view : null;

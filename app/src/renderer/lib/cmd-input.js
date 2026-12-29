@@ -126,35 +126,10 @@ export function fieldHeight({ contentHeight, lineHeight, maxHeight }) {
   return { height: h, scroll: false };
 }
 
-// P153: 세션 맵에서 카드를 누르면 받는 세션을 넣고 뺀다(단위 시험 test/p153-lib.test.mjs).
-// 앞머리 @태그 이름들(@ 뺀 것, 차례대로)
-export function leadTags(text) {
-  const m = String(text ?? '').match(LEAD_RE);
-  return m ? (m[1].match(TOKEN_RE) || []).map((x) => x.slice(1)) : [];
-}
-// P153 r6: 판 ↔ 세션 맵을 오갈 때 명령줄 글 정리(사용자 규칙). 태그만 있으면(글 없음) 카드 누르기로 생긴 것으로 보고 지운다.
-// 태그와 글이 함께 있으면 그대로 둔다. 글만 있으면 그대로 둔다(더블클릭의 첫 클릭이 남긴 태그는 MissionLineage.jsx가 더블클릭을 알아보면 되돌린다)
-export function switchText(text) {
-  const s = String(text ?? '');
-  const m = s.match(LEAD_RE);
-  if (m && !s.slice(m[0].length).trim()) return '';
-  return s;
-}
-// 앞머리 태그에 name이 있으면 빼고 없으면 끝에 더한다. 뒤의 글은 그대로. 태그가 남으면 "@a @b " 꼴로 끝이 공백 하나
-export function toggleTag(text, name) {
-  const s = String(text ?? '');
-  const m = s.match(LEAD_RE);
-  const tags = m ? (m[1].match(TOKEN_RE) || []).map((x) => x.slice(1)) : [];
-  const rest = m ? s.slice(m[0].length) : s.replace(/^\s+/, '');
-  const has = tags.some((x) => lc(x) === lc(name));
-  const next = has ? tags.filter((x) => lc(x) !== lc(name)) : [...tags, name];
-  return (next.length ? next.map((x) => `@${x}`).join(' ') + ' ' : '') + rest;
-}
-
 // P155: 태그 칩 한 번에 지우기(단위 시험 test/p155-lib.test.mjs). 커서가 칩 바로 뒤에서 Backspace, 바로 앞에서 Delete를 누르면
 // 그 칩(@이름)과 뒤따르는 빈칸 하나를 통째로 지운다 → 지울 범위 { start, end } 또는 null(기본 동작).
 // 칩은 겹에 그려지는 태그(mentionTokens) 가운데 판에 있는 이름·@all이다(앞머리의 없는 이름은 치는 중일 수 있어 뺀다).
-// Backspace는 "@a |"처럼 칩 뒤 빈칸 하나 다음의 커서에서도 그 칩을 지운다(카드로 태그를 넣으면 커서가 거기 남는다).
+// Backspace는 "@a |"처럼 칩 뒤 빈칸 하나 다음의 커서에서도 그 칩을 지운다(저절로 넣은 태그는 커서가 거기 남는다).
 // 고른 글이 있으면(start≠end) 기본 동작. 함께 지우는 빈칸은 ' ' 하나뿐이다(줄바꿈은 남긴다)
 export function tagDeleteRange(text, start, end, key, tokens) {
   const s = String(text ?? '');
@@ -200,7 +175,7 @@ export function autoTag({ text, auto }, name) {
 }
 
 // 사이드바(작업 목록)로 세션을 옮기면 확정 여부와 상관없이 앞머리 받는 이 태그(여럿이어도, @all도)를 그 세션 하나로 바꾼다(단위 시험 test/p456-lib.test.mjs).
-//   사람이 친 본문은 그대로 둔다. 바꾼 태그는 다시 저절로 넣은 것(auto)이라 다음 이동도 따라간다. 판 누르기(autoTag)·세션 맵·검색은 이 규칙이 아니다
+//   사람이 친 본문은 그대로 둔다. 바꾼 태그는 다시 저절로 넣은 것(auto)이라 다음 이동도 따라간다. 판 누르기(autoTag)·검색은 이 규칙이 아니다
 //   → { text, auto }
 export function sideTag(text, name) {
   const s = String(text ?? '');
@@ -211,13 +186,12 @@ export function sideTag(text, name) {
 }
 
 // P436: 보낼 글과 받는 이. 앞머리 @태그(@이름·@all)가 있으면 그대로, 없으면 pick()이 고른 세션(lib/gaze-pick.js sendPick)의 태그를 붙인다.
-//   세션 맵이 열린 동안은 판 화면이 없어 고르지 않는다(지금처럼 @이름을 달라고 알린다). 고를 세션이 없으면 보내지 않는다.
-//   → { line, picked: { name, by } | null } 또는 { error: 'empty' | 'map' | 'none' }
-export function sendLine(text, { missionOpen = false, pick = () => null } = {}) {
+//   고를 세션이 없으면 보내지 않는다.
+//   → { line, picked: { name, by } | null } 또는 { error: 'empty' | 'none' }
+export function sendLine(text, { pick = () => null } = {}) {
   const s = String(text || '').trim();
   if (!s) return { error: 'empty' };
   if (/^@\S/.test(s)) return { line: s, picked: null };
-  if (missionOpen) return { error: 'map' };
   const p = pick();
   if (!p || !p.name) return { error: 'none' };
   return { line: autoTagText(p.name) + s, picked: { name: p.name, by: p.by || 'centre' } };

@@ -41,7 +41,7 @@ try {
   await sleep(2500);
   const banner = await page.evaluate(() => { const e = document.querySelector('[data-role="herdr-missing"]'); return e ? e.innerText.slice(0, 400) : null; });
   step('herdr 없음 띠가 보인다', !!banner, banner);
-  const top = await page.evaluate(() => (document.querySelector('[data-action="conn-mission"]') || {}).innerText);
+  const top = await page.evaluate(() => (document.querySelector('[data-role="conn"]') || {}).innerText);
   step('위 오른쪽 상태 알약이 herdr 없음을 말한다', /herdr/i.test(top || ''), top);
   await page.screenshot({ path: path.join(OUT, `${TAG}-01-banner.png`) });
   // 폴더를 열고 레일의 셸 런처를 누른다 → 무엇이 보이는가

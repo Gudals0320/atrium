@@ -109,7 +109,7 @@ test('글자 크기: 옛 휴대폰 값(기본 0.8)을 페이지 배율로, 0.75~
 });
 
 test('묶음 나누기: 서비스 워커가 새 묶음과 조각을 껍데기로 본다, 첫 스크립트는 boot.js', () => {
-  for (const p of ['/boot.js', '/mobile.js', '/mobile.css', '/mobilemap.css', '/chunk-AB12CD34.js', '/renderer.js']) assert.equal(swRoute({ url: 'http://x' + p, origin: 'http://x' }), 'shell', p);
+  for (const p of ['/boot.js', '/mobile.js', '/mobile.css', '/chunk-AB12CD34.js', '/renderer.js']) assert.equal(swRoute({ url: 'http://x' + p, origin: 'http://x' }), 'shell', p);
   assert.equal(swRoute({ url: 'http://x/chunk-../x.js', origin: 'http://x' }), 'pass');
   assert.ok(shellList(['boot.js', 'mobile.js', 'chunk-XY.js', 'chunk-XY.js.map']).includes('./chunk-XY.js'));
   const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
@@ -117,11 +117,11 @@ test('묶음 나누기: 서비스 워커가 새 묶음과 조각을 껍데기로
   assert.doesNotMatch(html, /renderer\.css/, 'CSS는 boot.js가 고른다');
 });
 
-test('휴대폰 페이지 묶음은 판 화면의 무거운 모듈(캔버스, xterm, 세션 맵)을 들이지 않는다', () => {
+test('휴대폰 페이지 묶음은 판 화면의 무거운 모듈(캔버스, xterm, PC의 내 대화)을 들이지 않는다', () => {
   const src = (f) => fs.readFileSync(path.join(ROOT, 'src', 'renderer', f), 'utf8');
-  for (const f of ['MobileApp.jsx', 'MobileSession.jsx', 'mobile.jsx', 'mobile-store.js']) { // P355: 세션 화면도(터미널은 mterm.js를 늦게 읽는다)
+  for (const f of ['MobileApp.jsx', 'MobileSession.jsx', 'MobileTalks.jsx', 'mobile.jsx', 'mobile-store.js']) { // P355: 세션 화면도(터미널은 mterm.js를 늦게 읽는다)
     const s = src(f);
-    for (const bad of ['@xyflow', '@xterm', './Canvas.jsx', './TerminalView.jsx', './PhoneMission.jsx', './Phone.jsx', './Settings.jsx', './RemoteBar.jsx', './main.jsx']) assert.ok(!s.includes("from '" + bad), f + ' ← ' + bad);
+    for (const bad of ['@xyflow', '@xterm', './Canvas.jsx', './TerminalView.jsx', './MyTalks.jsx', './Phone.jsx', './Settings.jsx', './RemoteBar.jsx', './main.jsx']) assert.ok(!s.includes("from '" + bad), f + ' ← ' + bad);
   }
 });
 

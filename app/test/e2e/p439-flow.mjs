@@ -1,10 +1,9 @@
-// P439 창 시험: 답한 카드는 칸째 사라지고 붙잡힌 답은 목록 위 붙잡힌 답 줄로(PC 할 일 목록·세션 맵 미니 창·휴대폰 홈, ko·en).
+// P439 창 시험: 답한 카드는 칸째 사라지고 붙잡힌 답은 목록 위 붙잡힌 답 줄로(PC 할 일 목록·휴대폰 홈, ko·en).
 // - 답 직후: 답한 카드 칸이 없다(자리표 없음), 목록 맨 위 그 세션의 붙잡힌 답 줄에 [되돌리기][지금 보내기](되돌리기 왼쪽).
 // - #964 불변식: 모양이 바뀐 직후(500ms 안) 같은 자리를 다시 눌러도 어느 카드·단추에도 닿지 않는다. 보호가 끝나면 누른다.
 // - 지금 보내기: 두 번 눌러도 세션에 한 번만, 줄이 사라진다. 되돌리기: 카드가 목록에 돌아오고 답은 가지 않는다. 무시: 칸째 사라진다.
-// - 세션 맵 미니 창: 답하면 창 위에 붙잡힌 답 줄 + 남은 카드, 되돌리면 카드, 보내면 창이 닫힌다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p439, 48131, backend/.dev)만. 창 원격 디버깅 9612, 휴대폰 흉내 프록시 48231. 한 번에 창·브라우저 하나.
-// 실행: node app/test/e2e/p439-flow.mjs <setup|pc|map|phone|stop> [round]   결과는 워크트리의 experiments/p439/<round>/(저장소 밖).
+// 실행: node app/test/e2e/p439-flow.mjs <setup|pc|phone|stop> [round]   결과는 워크트리의 experiments/p439/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -61,18 +60,13 @@ const CARDS = {
     ['p3', 'Test card 3: settle on chart option A?', ['Keep A', 'Pick another'], 'The agent picked option A and added totals above the bars like option C. It asked to be told if another option is better.'],
   ],
 };
-// 세션 맵 미니 창: 한 세션(p3)에 카드 둘(첫 답은 남은 카드 때문에 붙잡힌다)
-const MAPCARDS = {
-  ko: [['p3', '맵 카드 1: 시험 브랜치를 지울까요?', ['지운다', '남긴다'], null], ['p3', '맵 카드 2: 로그를 묶어 둘까요?', ['묶는다', '그대로'], null]],
-  en: [['p3', 'Map card 1: delete the test branch?', ['Delete', 'Keep'], null], ['p3', 'Map card 2: bundle the logs?', ['Bundle', 'Leave'], null]],
-};
-async function freshCards(lang, set = CARDS) {
+async function freshCards(lang) {
   T0 = Date.now();
   for (const c of open()) try { call('decision.ignore', { id: c.id }); } catch {}
   for (const n of NAMES) try { call('decision.flush', { sessionId: sess(n).sessionId }); } catch {}
   const ag = boardAgent({ env: ENV });
   const ids = [];
-  for (const [who, q, options, why] of set[lang]) { const c = await ag.ask(who, q, { options, ...(why ? { why } : {}) }); ids.push(c.id); await sleep(30); }
+  for (const [who, q, options, why] of CARDS[lang]) { const c = await ag.ask(who, q, { options, ...(why ? { why } : {}) }); ids.push(c.id); await sleep(30); }
   return ids;
 }
 
@@ -170,61 +164,6 @@ async function pc() {
   } finally { await closeApp(app); call('settings.set', { key: 'language', value: 'ko' }); }
 }
 
-// ---------- 세션 맵 미니 창 ----------
-async function mapRound(page, lang) {
-  call('settings.set', { key: 'language', value: lang }); await sleep(1500);
-  const ids = await freshCards(lang, MAPCARDS);
-  log(lang + ' map cards ' + ids.join(','));
-  if (!(await page.evaluate(() => !!window.__mt.getState().missionOpen))) { await page.click('[data-role=sessions-pill]'); await sleep(1500); }
-  await page.waitForSelector('[data-role="mission"] .mt-ta-card[data-name="p3"]', { timeout: 20000 }); await sleep(800);
-  await page.evaluate(() => { const L = window.__mtTa.lay(); const hit = [...L.cards.entries()].find(([, b]) => b.node.name === 'p3'); window.__mtTa.flyTo(hit[0], 1); });
-  await sleep(900);
-  const pop = '[data-role=map-todo-pop]';
-  const openPop = async () => { for (let i = 0; i < 2 && !(await page.$(pop)); i++) { await page.click('[data-role="mission"] .mt-ta-card[data-name="p3"]'); await sleep(700); } };
-  await openPop();
-  const pinfo = () => page.evaluate((sel) => { const p = document.querySelector(sel); if (!p) return null; return { key: p.dataset.key || null, count: Number(p.dataset.count), held: p.dataset.held || null, page: (p.querySelector('[data-role=map-todo-page]') || {}).textContent || null, cards: [...p.querySelectorAll('[data-role=decision]')].map((x) => Number(x.dataset.id)) }; }, pop);
-  const p0 = await pinfo();
-  check('[map ' + lang + '] 미니 창(p3, 카드 둘)', p0 && p0.count === 2 && p0.key === 'd:' + ids[0], p0);
-  await sleep(600);
-  await shot(page, 'map-' + lang + '-0-before');
-  await page.click(pop + ' [data-action=decision-option]');
-  await waitFor(() => !open().some((c) => c.id === ids[0]), 10000);
-  await sleep(800);
-  const p1 = await pinfo();
-  const h1 = await heldInfo(page, pop + ' [data-role=decision-held]');
-  check('[map ' + lang + '] 답하면 창 위에 붙잡힌 답 줄 [되돌리기][지금 보내기] + 남은 카드', p1 && p1.held === '1' && p1.cards.join() === String(ids[1]) && h1 && h1.order.join() === 'decision-undo,decision-flush' && h1.xs[0] < h1.xs[1], { p1, h1 });
-  await shot(page, 'map-' + lang + '-1-answered');
-  await page.click(pop + ' [data-action=decision-undo]');
-  await waitFor(() => open().some((c) => c.id === ids[0]), 10000);
-  await sleep(800);
-  const p2 = await pinfo();
-  const ans = MAPCARDS[lang][0][2][0];
-  check('[map ' + lang + '] 되돌리면 줄이 사라지고 카드가 돌아옴(1/2)', p2 && !p2.held && p2.key === 'd:' + ids[0] && p2.cards.join() === String(ids[0]), p2);
-  check('[map ' + lang + '] 되돌린 답은 넣지 않음', sentTo('p3', ans).length === 0);
-  await shot(page, 'map-' + lang + '-2-undone');
-  await page.click(pop + ' [data-action=decision-option]');
-  await waitFor(() => !open().some((c) => c.id === ids[0]), 10000);
-  await sleep(800);
-  await page.dblclick(pop + ' [data-action=decision-flush]');
-  await waitFor(() => sentTo('p3', ans).length > 0, 10000);
-  await sleep(1500);
-  check('[map ' + lang + '] 지금 보내기는 한 번만 넣음', sentTo('p3', ans).length === 1, dOf('p3').map((d) => String(d.text || '').slice(0, 60)));
-  check('[map ' + lang + '] 보내면 창이 닫힘', !(await page.$(pop)));
-  await shot(page, 'map-' + lang + '-3-sent');
-  await openPop();
-  const p3 = await pinfo();
-  check('[map ' + lang + '] 다시 누르면 남은 카드 하나', p3 && p3.count === 1 && p3.key === 'd:' + ids[1], p3);
-  await page.keyboard.press('Escape'); await sleep(300);
-}
-async function map() {
-  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, ...AWAKE] });
-  try {
-    await page.setViewportSize({ width: 1440, height: 960 }).catch(() => {});
-    await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 60000 }); await sleep(2500);
-    for (const lang of ['ko', 'en']) await mapRound(page, lang);
-  } finally { await closeApp(app); call('settings.set', { key: 'language', value: 'ko' }); }
-}
-
 // ---------- 휴대폰 ----------
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
@@ -304,7 +243,6 @@ async function stop() {
 
 if (WHAT === 'setup') await setup();
 else if (WHAT === 'pc') await pc();
-else if (WHAT === 'map') await map();
 else if (WHAT === 'phone') await phone();
 else if (WHAT === 'stop') await stop();
 const fail = results.filter((r) => !r.ok);

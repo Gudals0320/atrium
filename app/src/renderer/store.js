@@ -1,11 +1,11 @@
 // 창의 상태: 세션 요약, 판 배치, 전달, 연결, 리포지토리 워크스페이스(P5), 붙여 묶기 덩어리(P6a). 백엔드 이벤트로 갱신하고 React는 useStore로 읽는다.
 // P6a: 캔버스는 하나다. 모든 워크스페이스의 노드와 그룹을 한 캔버스에 그리고, 워크스페이스는 그 뒤에 깔린 영역이다(ARCH 4절 H1).
 // currentWs는 "판을 바꾸는" 값이 아니라 마지막에 고른(가 본) 워크스페이스다. 새 세션 대화상자와 그룹의 기본 폴더에 쓴다.
-// P6c: 메모·칸반 노드(I3·I4), Thread(I2), 설정(I7), 출력 보기(I1)와 미션 맵(I6) 창을 연 상태.
+// P6c: 메모·칸반 노드(I3·I4), Thread(I2), 설정(I7), 출력 보기(I1) 창을 연 상태.
 import { useSyncExternalStore } from 'react';
 import { matesOf } from './lib/faces.js'; // P124
 import { api } from './api.js';
-import { step, bootState, liteHold, onShowAll } from './crash-watch.js'; // P86: 단계 기록. P293: 휴대폰 부팅·가볍게 열림
+import { step, bootState } from './crash-watch.js'; // P86: 단계 기록. P293: 휴대폰 부팅·가볍게 열림
 import { setLanguage, t, errText } from './lib/i18n.js';
 import { readScale, saveScale, SCALE_KEYS } from './lib/scale.js'; // P45
 import { loadSpot, saveSpot, applySpot } from './lib/overview.js'; // P85
@@ -15,7 +15,7 @@ import { laneOf, reconnectLanes, logSeqOf } from './lib/plans.js'; // P306: 목�
 import { mergeLoaded } from './lib/delivery-queue.js'; // 감사 창 11
 import { panelKeep } from './lib/repeat-panel.js'; // P407: 반복·예약 패널에 남길 예약
 import { mergeThread } from './lib/thread.js'; // 감사 F 13: Thread 줄 상한과 커서
-import { applyWorkLight, applyMissionOpen } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 미션 맵 덮개를 문서 뿌리에
+import { applyWorkLight, applyCover } from './lib/work-light.js'; // P107: 작업 중 테두리 빛 설정과 판을 덮는 화면을 문서 뿌리에
 
 const state = {
   conn: 'connecting',
@@ -71,7 +71,6 @@ const state = {
   launchers: null, // P33 호출자: { launchers: [{ id, name, harness, …, favorite, preview }], favorites: [id], harnesses }
   outputView: null, // { sessionId, turn } 출력 보기 창
   recordView: null, // P334: { sessionId, unitId, file } 일 기록 보기 창
-  missionOpen: false, // 미션 맵 덮개
   talksOpen: (() => { try { return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('mt.talksOpen') === '1'; } catch { return false; } })(), // "내 대화" 화면(MyTalks.jsx). 앱을 새로 열면 캔버스이고, 페이지만 다시 읽으면 보던 화면이다
   itemSelected: null, // 캔버스에서 고른 메모·칸반 노드 id(memo:…, kanban:…)
   memoEdit: null, // P50(#6): 편집을 열 메모 id(메모 노드가 받아 편집을 열고 지운다)
@@ -82,7 +81,7 @@ const state = {
 };
 const subs = new Set();
 // P16: 설정의 language를 화면 언어로. 언어가 바뀌면 사전을 쓰는 화면이 다시 그린다(lib/i18n.js)
-// P107: workLight(작업 중 테두리 빛: 판 노드 둘레와 미션 맵 카드)를 문서 뿌리 data-work-light로(PC 창·웹·휴대폰 같은 판 설정)
+// P107: workLight(작업 중 테두리 빛: 판 노드 둘레)를 문서 뿌리 data-work-light로(PC 창·웹·휴대폰 같은 판 설정)
 function putSettings(s) { state.settings = s; if (s && s.language) setLanguage(s.language); applyWorkLight(s); changed(); }
 function changed() { state.version++; for (const fn of [...subs]) fn(); }
 
@@ -254,7 +253,7 @@ export async function markAllSeen(ids) {
 // P6a
 // P124: 초점·고른 노드의 짝(같은 덩어리, 부모·자식. P167: 판에 선으로 바로 이어진 세션). 이 노드들도 터미널을 가질 수 있다(lib/faces.js matesOf). 같은 값이면 같은 Set을 돌려준다(구독용)
 let matesMemo = { key: '', set: new Set() };
-let matesIn = null; // 마지막으로 센 입력(초점, 고른 목록, 덩어리, 세션 맵). 같으면 다시 세지 않는다(노드마다 구독한다)
+let matesIn = null; // 마지막으로 센 입력(초점, 고른 목록, 덩어리). 같으면 다시 세지 않는다(노드마다 구독한다)
 export function matesNow(st = state) {
   if (matesIn && matesIn[0] === st.focusId && matesIn[1] === st.selected && matesIn[2] === st.docks && matesIn[3] === st.sessions && matesIn[4] === st.links) return matesMemo.set;
   matesIn = [st.focusId, st.selected, st.docks, st.sessions, st.links]; // P167: 연결(선). 판을 움직이거나 노드를 끄는 프레임에는 바뀌지 않는다(노드 자리 st.nodes는 열쇠에 넣지 않는다)
@@ -306,19 +305,19 @@ export function takeMemoEdit(id) { if (state.memoEdit === id) { state.memoEdit =
 export function setMemoLocal(id, f) { const m = state.memos.get(id); if (!m) return; state.memos = new Map(state.memos); state.memos.set(id, { ...m, ...f }); changed(); }
 export function setConvoLocal(id, f) { const c = state.convoNodes.get(id); if (!c) return; state.convoNodes = new Map(state.convoNodes); state.convoNodes.set(id, { ...c, ...f }); changed(); } // P13
 export function setKanbanLocal(id, f) { const k = state.kanbans.get(id); if (!k) return; state.kanbans = new Map(state.kanbans); state.kanbans.set(id, { ...k, ...f }); changed(); }
+// 세션으로 가기: 캔버스는 그 노드로, 내 대화는 그 칸으로(Canvas.jsx navigateTo)
+export function goSession(id, opts) { if (id && state.navigateTo) state.navigateTo(id, opts); }
 export function setThreadOpen(v) { state.threadOpen = v; changed(); }
 export function setQueueOpen(v) { if (state.queueOpen === !!v) return; state.queueOpen = !!v; changed(); }
 export function setOutputView(v) { state.outputView = v; changed(); }
 export function setRecordView(v) { state.recordView = v; changed(); } // P334
-// P107: 덮개를 연 동안 문서 뿌리 data-mm-open(뒤의 판 노드 둘레를 멈춘다)
-export function setMissionOpen(v) { state.missionOpen = v; applyMissionOpen(v); if (v) putTalks(false); else if (state.talksOpen) applyMissionOpen(true); changed(); }
-// 캔버스 ↔ "내 대화". 맵과 함께 열리지 않는다. 여는 즉시 캔버스의 터미널·읽기 화면을 놓는다(같은 터미널을 한 창에서 두 번 붙이지 않게)
+// 캔버스 ↔ "내 대화". 여는 즉시 캔버스의 터미널·읽기 화면을 놓는다(같은 터미널을 한 창에서 두 번 붙이지 않게)
 function putTalks(v) { state.talksOpen = v; try { if (v) sessionStorage.setItem('mt.talksOpen', '1'); else sessionStorage.removeItem('mt.talksOpen'); } catch { /* 이 창에서만 */ } }
 export function setTalksOpen(v) {
   if (state.talksOpen === !!v) return;
   putTalks(!!v);
-  if (v) { state.missionOpen = false; state.attached = []; state.readers = []; state.pendingInput = null; }
-  applyMissionOpen(!!v); changed();
+  if (v) { state.attached = []; state.readers = []; state.pendingInput = null; }
+  applyCover(!!v); changed();
 }
 // 검색으로 간 칸반 카드를 2초 동안 빛낸다
 export function setFlashCard(id) { state.flashCard = id; changed(); setTimeout(() => { if (state.flashCard === id) { state.flashCard = null; changed(); } }, 2000); }
@@ -328,7 +327,7 @@ function putThread(items, { front = false, more = state.threadMore, before = sta
   state.thread = r.thread; state.threadMore = r.more; state.threadBefore = r.before;
   changed();
 }
-// P293: Thread는 판(캔버스)만 그린다. 휴대폰 세션 맵은 쓰지 않으므로 휴대폰으로 연 부팅은 처음에 받지 않고(108KB), 판 화면이 처음 그려질 때 한 번 받는다(ensureThread)
+// P293: Thread는 판(캔버스)만 그린다. 휴대폰 화면은 쓰지 않으므로 휴대폰으로 연 부팅은 처음에 받지 않고(108KB), 판 화면이 처음 그려질 때 한 번 받는다(ensureThread)
 let threadLoaded = false;
 export function ensureThread() { if (threadLoaded) return; threadLoaded = true; loadThread().catch(() => { threadLoaded = false; }); }
 export async function loadThread({ older = false } = {}) {
@@ -346,14 +345,11 @@ api.on('$open', async (r) => {
   changed();
   try {
     await loadBoard();
-    // P293: 가볍게 연 휴대폰 맵(빠른 죽음 뒤)은 맵에 꼭 필요한 것(세션, 판, 설정, 호출자, 터미널 상태)만 받고 나머지는 "전부 보기"(loadAux) 때 받는다
-    if (liteHold()) { state.auxHeld = true; changed(); await Promise.all([api.call('terminal.status').then((st) => { state.terminal = terminalStateOf(st); changed(); }).catch(() => {}), api.call('settings.get').then((r) => putSettings(r.settings)).catch(() => {}), loadLaunchers()]); return; }
     await loadAux();
   } catch (e) { toast(t('store.loadFailed', { error: errText(e) }), 'error'); }
 });
-// P293: 맵 밖의 답(전달·터미널 상태·자원·사용량·설정·호출자·결정, 판 화면이면 Thread). 연결이 열릴 때(가볍게 열림이면 "전부 보기" 뒤에)
+// P293: 판 밖의 답(전달·터미널 상태·자원·사용량·설정·호출자·결정, 판 화면이면 Thread). 연결이 열릴 때
 async function loadAux() {
-  state.auxHeld = false;
   {
     // 감사 창 11: 두 목록을 받는 동안 온 전달 이벤트를 모았다가 목록 위에 다시 얹는다(그사이 받은 완료가 대기로 돌아가지 않게)
     const caught = new Map(); deliveryCatch = caught;
@@ -374,7 +370,6 @@ async function loadAux() {
     await Promise.all([bootState().phone && !threadLoaded ? null : loadThread().catch(() => {}), loadSchedules().catch(() => {}), api.call('settings.get').then((r) => { putSettings(r.settings); }).catch(() => {}), loadLaunchers(), loadDecisions()]); // P293: 휴대폰 부팅은 Thread를 받지 않는다(판 화면이 그려지면 ensureThread)
   }
 }
-onShowAll(() => { if (state.auxHeld && api.conn && api.conn.phase === 'open') loadAux().catch((e) => toast(t('store.loadFailed', { error: errText(e) }), 'error')); else { state.auxHeld = false; changed(); } });
 api.on('session.updated', (sum) => putSession(sum));
 api.on('session.created', () => { loadBoard().catch(() => {}); });
 api.on('session.removed', (d) => {
@@ -543,7 +538,8 @@ export function pickPlanTab(planId) { if (!state.planPanel) return; state.planPa
 state.phonePlan = null;
 let phonePlanHosts = 0;
 export function phonePlanHost() { phonePlanHosts++; return () => { phonePlanHosts = Math.max(0, phonePlanHosts - 1); if (!phonePlanHosts) closePhonePlan(); }; }
-export function openPhonePlan(wsKey, planId = null) { state.phonePlan = { wsKey: wsKey || null, planId: planId ?? null }; changed(); }
+// wsKey가 없으면 모든 워크스페이스의 레인 목록. all: 그 목록에서 연 레인(뒤로가 그 목록으로 돌아간다)
+export function openPhonePlan(wsKey, planId = null, all = false) { state.phonePlan = { wsKey: wsKey || null, planId: planId ?? null, all }; changed(); }
 export function closePhonePlan() { if (!state.phonePlan) return; state.phonePlan = null; changed(); }
 export function openPlanBoard(planId, anchor = null) {
   if (phonePlanHosts > 0) { const l = state.plans.get(planId); openPhonePlan(l ? l.wsKey : null, planId); return; }

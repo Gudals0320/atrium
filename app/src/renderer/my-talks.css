@@ -1,5 +1,5 @@
 /* "내 대화" 화면(MyTalks.jsx). 색은 tokens.css의 변수, 대화는 read.css */
-.mt-tk { position: absolute; inset: 0; z-index: 35; padding-top: 62px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--mm-bg); font-family: var(--font-ui); color: var(--text); }
+.mt-tk { position: absolute; inset: 0; z-index: 35; padding-top: 62px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--cover-bg); font-family: var(--font-ui); color: var(--text); }
 .mt-stage[data-talks] :is(.mt-rail, .mt-chips, .mt-bottom, .mt-bottom-hint, .mt-bottom-handle, .mt-selbar, .mt-cp.zoom, .mt-scheds-panel) { display: none !important; }
 /* 되돌리기는 :where로: 읽기 화면(.rv)과 공용 단추(.mt-btn)의 제 모양을 덮지 않는다 */
 :where(.mt-tk) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -13,7 +13,7 @@
 
 /* 타일 */
 .mt-tk-strip { flex: none; position: relative; z-index: 3; display: grid; gap: 0 1px; padding-top: 1px; user-select: none; -webkit-user-select: none; } .mt-tk-strip.sorting { cursor: grabbing; }
-.mt-tk-tile { --l: 100%; --r: 0%; --v: 0; position: relative; min-width: 0; padding: 7px 12px 11px; box-sizing: border-box; background: color-mix(in srgb, var(--con-head) calc(var(--v) * 100%), var(--mm-bg)); touch-action: none; }
+.mt-tk-tile { --l: 100%; --r: 0%; --v: 0; position: relative; min-width: 0; padding: 7px 12px 11px; box-sizing: border-box; background: color-mix(in srgb, var(--con-head) calc(var(--v) * 100%), var(--cover-bg)); touch-action: none; }
 .mt-tk-tile > .hit { position: absolute; inset: 0; } .mt-tk-tile > :is(.a, .q, .n) { position: relative; pointer-events: none; display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; } .mt-tk-tile .mt-tk-more { pointer-events: auto; }
 .mt-tk-tile .a { line-height: 22px; } .mt-tk-tile .pj { flex: 0 1 auto; min-width: 0; font-size: 14.5px; font-weight: 750; overflow: hidden; text-overflow: ellipsis; } .mt-tk-tile .nm { flex: 1 1 0; min-width: 0; font-size: 12.5px; color: var(--dim); overflow: hidden; }
 /* 이름의 자리: 프로젝트 이름이 먼저다. 세션 이름은 남는 자리에 서고 4em이 안 되면 둘째 줄로 밀려 가려진다. 같은 프로젝트가 둘이면 거꾸로 세션 이름을 지킨다(.dup) */
@@ -54,3 +54,4 @@
 .mt-tk-empty { margin: auto; max-width: 34em; padding: 24px; text-align: center; } .mt-tk-empty b { font-size: 17px; } .mt-tk-empty p { margin: 8px 0 18px; color: var(--text-2); font-size: 14px; line-height: 1.6; word-break: keep-all; }
 
 .mt-tk-tile .n > .w { flex: none; min-width: 0; } .mt-tk-tile .w.soon { display: block; flex: none; }
+.mt-tk-tile.turn .mt-bg-badge { color: inherit; border-color: color-mix(in srgb, currentColor 45%, transparent); background: none; }

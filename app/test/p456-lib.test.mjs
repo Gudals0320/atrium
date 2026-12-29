@@ -32,12 +32,11 @@ test('판 누르기(autoTag)의 옛 규칙은 그대로: 고친 글은 손대지
   assert.deepEqual(autoTag({ text: '@x ', auto: null }, 'a'), { text: '@x ', auto: null });
 });
 
-test('사이드바 세션 줄(누르기·Enter)이 sidetag를 보내고, 세션 맵이 열린 동안은 보내지 않는다', () => {
+test('사이드바 세션 줄(누르기·Enter)이 sidetag를 보낸다', () => {
   const src = fs.readFileSync(new URL('../src/renderer/Sidebar.jsx', import.meta.url), 'utf8');
   const fn = src.slice(src.indexOf('function goSession('), src.indexOf('function goSession(') + 300);
-  assert.match(fn, /focusSession\(sid\)/);
+  assert.match(fn, /goTo\(sid, \{ focusTerminal: true \}\)/);
   assert.match(fn, /'sidetag'/);
-  assert.match(fn, /!st\.missionOpen/);
   assert.match(src, /onClick=\{\(\) => \{ setCursor\(r\.id\); goSession\(s\.sessionId\); \}\}/, '세션 줄 누르기');
   assert.match(src, /else if \(r\.type === 'session'\) goSession\(r\.s\.sessionId\);/, '세션 줄 Enter');
   const bar = fs.readFileSync(new URL('../src/renderer/CommandBar.jsx', import.meta.url), 'utf8');

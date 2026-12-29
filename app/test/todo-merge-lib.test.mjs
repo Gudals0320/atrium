@@ -1,7 +1,7 @@
 // 할 일 카드 합치기(2026-12-10 사람 요청) 창 단위 시험:
 // 1) 결정·실행·확인은 보이는 꼬리표 하나(결정)와 한 몸통(보기 단추 + 늘 자유 답 칸), 나중에·폭주는 그대로
 // 2) 보기 단추는 앞세우지 않는다(primary 없음), 추천 보기 꼬리는 작은 표식으로
-// 3) 넘침 버그 불변식: 목록·미니 창 칸은 minmax(0, 1fr), 보기 단추는 여러 줄로 감긴다(PC·휴대폰)
+// 3) 넘침 버그 불변식: 목록 칸은 minmax(0, 1fr), 보기 단추는 여러 줄로 감긴다(PC·휴대폰)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,9 +45,9 @@ test('할 일 카드 합치기: 한 몸통에 보기는 primary가 아니고 자
   assert.ok(!/mt-mp-btn' \+ \(i === 0 \? ' pri'/.test(card), '첫 보기를 앞세우지 않는다');
 });
 
-test('넘침 불변식: 목록·미니 창 칸은 minmax(0, 1fr), 보기 단추는 감기고 카드 안 줄은 줄어든다', () => {
+test('넘침 불변식: 목록 칸은 minmax(0, 1fr), 보기 단추는 감기고 카드 안 줄은 줄어든다', () => {
   const css = read('styles.css');
-  assert.match(css, /\.mt-dc-list, \.mt-sm-todopop, \.mt-sm-todopop-body \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(css, /\.mt-dc-list \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   assert.match(css, /\.mt-btn\.mt-dc-opt \{[^}]*height: auto;[^}]*max-width: 100%;[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
   assert.match(css, /\.mt-dc-row > \*, [^{]*\{ min-width: 0; \}/);
   assert.match(css, /\.mt-dc-name \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);

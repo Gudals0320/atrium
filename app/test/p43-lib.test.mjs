@@ -1,8 +1,11 @@
-// P43: 아래 바 자동 숨김 판단(lib/bottom.js)과 판의 방향키 판단(lib/keys.js boardArrowKey). P294: ←·→는 미할당
+// P43: 아래 바 자동 숨김 판단(lib/bottom.js)과 판의 방향키 판단(lib/keys.js boardArrowKey), 캔버스 ↔ 내 대화의 Tab(viewTabKey). P294: ←·→는 미할당
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { inBand, holdReason, bottomWanted, bottomNext, BAND_PX, BAND_SIDE_PX, SHOW_DELAY_MS, HIDE_DELAY_MS } from '../src/renderer/lib/bottom.js';
-import { boardArrowKey } from '../src/renderer/lib/keys.js';
+import { boardArrowKey, viewTabKey } from '../src/renderer/lib/keys.js';
+import en from '../src/renderer/locales/en.js';
+import ko from '../src/renderer/locales/ko.js';
 
 // ---------- 띠 ----------
 const BAR = { left: 400, right: 1200, bottom: 900 };
@@ -92,11 +95,45 @@ test('P43 방향키: 터미널, 입력칸, 메모 편집, 메뉴, 펼침 목록,
   }
 });
 
-test('P43 방향키: 대화상자·미션 맵·출력 보기가 열린 때, 터미널을 기다리는 동안, 조합 키·한글 조합·되풀이는 받지 않는다', () => {
+test('P43 방향키: 대화상자·출력 보기가 열린 때, 터미널을 기다리는 동안, 조합 키·한글 조합·되풀이는 받지 않는다', () => {
   assert.equal(boardArrowKey(key('ArrowDown', BODY), { dialog: { kind: 'settings' } }), null);
-  assert.equal(boardArrowKey(key('ArrowDown', BODY), { missionOpen: true }), null);
   assert.equal(boardArrowKey(key('ArrowDown', BODY), { outputOpen: true }), null);
   assert.equal(boardArrowKey(key('ArrowUp', BODY), { pending: true }), null, '노드에 들어가 터미널이 붙기 전에 친 위 키는 셸 기록으로');
   for (const m of ['ctrlKey', 'altKey', 'metaKey', 'shiftKey', 'isComposing', 'repeat']) assert.equal(boardArrowKey(key('ArrowDown', BODY, { [m]: true })), null, m);
 });
 
+// ---------- Tab = 캔버스 ↔ 내 대화 ----------
+const tabEv = (target, extra = {}) => ({ key: 'Tab', type: 'keydown', target, ...extra });
+const tabEl = (tagName, { cls = [], inside = [] } = {}) => ({ tagName, classList: { contains: (c) => cls.includes(c) }, closest: (sel) => (sel.split(',').some((s) => inside.includes(s.trim())) ? {} : null) });
+
+test('Tab: 판(몸통·캔버스)과 명령줄(완성 목록 없음), 내 대화의 입력칸에서 화면을 바꾼다', () => {
+  assert.equal(viewTabKey(tabEv(null)), true);
+  assert.equal(viewTabKey(tabEv({ tagName: 'BODY' })), true);
+  assert.equal(viewTabKey(tabEv(tabEl('DIV', { inside: ['.mt-stage'] }))), true);
+  assert.equal(viewTabKey(tabEv(tabEl('TEXTAREA', { cls: ['mt-cmd-input'] }))), true);
+  assert.equal(viewTabKey(tabEv(tabEl('TEXTAREA', { cls: ['mt-tk-text'] }))), true);
+});
+
+test('Tab: 터미널·다른 입력칸·대화상자·@ 완성 목록·조합 키는 원래 일', () => {
+  assert.equal(viewTabKey(tabEv(tabEl('TEXTAREA', { inside: ['.xterm'] }))), false, '터미널(셸 자동 완성)');
+  assert.equal(viewTabKey(tabEv(tabEl('TEXTAREA', { cls: ['mt-cmd-input'] })), { completing: true }), false, '@ 완성 목록');
+  assert.equal(viewTabKey(tabEv(tabEl('INPUT'))), false, '검색·설정·이름 바꾸기 입력칸');
+  assert.equal(viewTabKey(tabEv(tabEl('TEXTAREA'))), false);
+  assert.equal(viewTabKey(tabEv(tabEl('SELECT'))), false);
+  assert.equal(viewTabKey(tabEv({ tagName: 'DIV', isContentEditable: true, closest: () => null })), false);
+  assert.equal(viewTabKey(tabEv(tabEl('BUTTON', { inside: ['[role="dialog"]'] }))), false, '대화상자 안');
+  assert.equal(viewTabKey(tabEv(tabEl('BUTTON', { inside: ['.mt-search'] }))), false);
+  assert.equal(viewTabKey(tabEv(null), { dialog: { kind: 'close' } }), false);
+  for (const m of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey', 'isComposing', 'repeat']) assert.equal(viewTabKey(tabEv(null, { [m]: true })), false, m);
+  assert.equal(viewTabKey({ key: 'm', target: null }), false, 'Tab만 받는다');
+  assert.equal(viewTabKey(tabEv(null, { type: 'keyup' })), false);
+});
+
+test('Tab: 창의 키 잡기 단계에서 받아 내 대화를 열고 닫고, 두 사전의 안내 글에 Tab이 있다', () => {
+  const src = fs.readFileSync(new URL('../src/renderer/main.jsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(viewTabKey\(e, \{ dialog: getState\(\)\.dialog, completing: !!document\.querySelector\('\.mt-mention'\) \}\)\) \{[^\n]*setTalksOpen\(!getState\(\)\.talksOpen\); return; \}/);
+  assert.match(src, /window\.addEventListener\('keydown', onKeyCapture, true\)/);
+  const at = ['viewTabKey(e, {', 'if (st.talksOpen) return;', 'boardArrowKey(e, {'].map((k) => src.indexOf(k));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], '내 대화가 열려 있으면 판의 방향키는 듣지 않는다');
+  for (const d of [en, ko]) assert.match(d.talks.switchTitle, /\(Tab\)/);
+});

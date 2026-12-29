@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isSdkSession, isSdkLauncher, isUnusableLauncher, sdkDraft } from '../src/renderer/lib/auth-relay.js';
-import { liveFromRow } from '../src/renderer/lib/mobile-map.js';
+import { liveFromRow } from '../src/renderer/lib/phone-row.js';
 import en from '../src/renderer/locales/en.js';
 import ko from '../src/renderer/locales/ko.js';
 

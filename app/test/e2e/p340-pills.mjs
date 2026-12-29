@@ -107,11 +107,6 @@ async function pc() {
       if (TAG !== 'before') check(`[${tag}] 위 알약이 모두 불투명 바탕`, bgs.length && bgs.every((b) => b.opaque), bgs.filter((b) => !b.opaque));
     }
     await shot(page, 'board');
-    // 세션 맵
-    await page.click('[data-role=sessions-pill]'); await sleep(2500);
-    await shot(page, 'map');
-    await shot(page, 'map-top', { clip: { x: 0, y: 0, width: 1600, height: 160 } });
-    await page.click('[data-role=sessions-pill]').catch(() => {}); await sleep(800);
   } finally { await closeApp(app); }
 }
 

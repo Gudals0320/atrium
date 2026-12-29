@@ -1,7 +1,7 @@
 // P39 창 시험: 한국어 화면(Qualop 번역을 가져온 ko.js)에서 글이 넘치거나 잘리는 곳을 찾는다.
 // 판: herdr 세션 atrium-dev-p39, 포트 47857, 이 워크트리의 backend/.dev(experiments/p39/tools/env.cjs). 셸 노드만 쓴다.
 // 찍는 화면: 판 전체(영역 이름표, 워크트리 상자), 아래 칩, 응답 필요·확인할 결과 목록, 설정 탭 전부, 런처 편집, 새 세션 창,
-//   덩어리 배치 틀, 미션 맵, 데스크톱 앱 가져오기, 사이드바, 노드 머리줄, 먼 배율 얼굴. 도구 레일 설명(title)은 글로 남긴다.
+//   덩어리 배치 틀, 데스크톱 앱 가져오기, 사이드바, 노드 머리줄, 먼 배율 얼굴. 도구 레일 설명(title)은 글로 남긴다.
 // 화면마다 글이 든 요소의 넘침(가로 넘침·말줄임, 숨긴 세로 넘침, 창 밖)을 재서 p39-ko.json에 남긴다.
 // 사용: node experiments/p39/tools/e2e.cjs p39-ko.mjs [--fresh] [--keep]   (--keep: 끝에 세션을 끄지 않는다)
 import fs from 'node:fs';
@@ -187,13 +187,6 @@ try {
   await esc();
   const blank = await page.evaluate(() => { const r = document.querySelector('.mt-canvas').getBoundingClientRect(); return { x: r.x + 30, y: r.y + r.height - 30 }; });
   await page.mouse.click(blank.x, blank.y); await sleep(300);
-
-  // 미션 맵
-  await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mission"]');
-  await screen('mission', '[data-role="mission"]', { wait: 1200 });
-  await page.click('[data-action="mission-close"]').catch(esc);
-  await sleep(300);
 
   // 데스크톱 앱 가져오기
   await page.click('[data-action="ws-open"]');

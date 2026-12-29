@@ -1,5 +1,5 @@
 // P141(ux2 #14~#17) 단위 시험: 다시 켜도 이어지는 기다린 시간(창 쪽), 먼 얼굴 이름 줄(CSS 자리), 선택 막대가 머리줄을 피하는 거리,
-// 기본 역할의 영어 이름, 전달 칩의 draft 까닭, 같은 상태의 영어 이름 하나, 미션 맵 바닥 줄 복수형
+// 기본 역할의 영어 이름, 전달 칩의 draft 까닭, 같은 상태의 영어 이름 하나
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +10,6 @@ import { shownRole } from '../src/renderer/lib/roles.js';
 import { branchLabel } from '../src/renderer/lib/branch.js';
 import { deliveryText } from '../src/renderer/lib/labels.js';
 import { dockLabelParts } from '../src/renderer/lib/dock-links.js';
-import { mergeEdges } from '../src/renderer/lib/mission-model.js';
 import { headClearance } from '../src/renderer/lib/selbar.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
 import { phoneList } from '../src/renderer/lib/phone.js';
@@ -29,7 +28,6 @@ test('#17 기본 역할(워커·헤드)은 영어 화면에서 영어, 사람이
   const lab = branchLabel({ branch: { child: true, role: '워커', parentName: 'lead', depth: 2, order: 1, parentOpen: true } });
   assert.match(lab.text, /^@lead's worker 1 · level 2$/);
   assert.equal(dockLabelParts({ role: '워커', from: 'a', to: 'b' }, { a: 'x', b: 'y' }, { spawned: 's', directed: 'd' }).role, 'worker');
-  assert.equal(mergeEdges([{ from: 'a', to: 'b', kind: 'role', label: '워커', count: 1 }])[0].role, 'worker');
   setLanguage('ko');
   assert.equal(shownRole('워커'), '워커');
   setLanguage('en');
@@ -49,10 +47,7 @@ test('#17 응답 필요의 영어 이름은 하나(Needs you), "Your turn"이 �
   assert.equal(translate('en', 'sb2.st_need'), 'Needs you');
 });
 
-test('#17 미션 맵 바닥 줄의 수(mmFoot)는 P347에서 걷었다(위 알약에 있다). roles는 두 사전에 같은 키', () => {
-  assert.doesNotMatch(read('SummaryColumn.jsx'), /mmFoot\./);
-  assert.ok(!('mmFoot' in en) && !('mmFoot' in ko));
-  assert.ok(!('sumFoot' in en.mmMap) && !('sumFoot' in ko.mmMap));
+test('#17 roles는 두 사전에 같은 키', () => {
   assert.deepEqual(Object.keys(en.roles).sort(), Object.keys(ko.roles).sort());
 });
 
@@ -72,9 +67,8 @@ test('#16 선택 막대가 고른 노드 머리줄을 덮으면 그만큼 아래
   assert.equal(headClearance(bar, [{ left: 80, right: 1080, top: 120, bottom: 148 }]), 0);
   assert.equal(headClearance(bar, [{ left: 1100, right: 1500, top: 25, bottom: 53 }]), 0); // 옆이라 안 덮는다
   assert.equal(headClearance(null, []), 0);
-  const s = read('Search.jsx');
-  assert.match(s, /st\.missionOpen/); // 미션 맵을 여는 동안 숨긴다
-  assert.match(s, /\|\| mission\) return null/);
+  // 내 대화가 덮는 동안은 숨는다
+  assert.match(read('my-talks.css'), /\.mt-stage\[data-talks\] :is\([^)]*\.mt-selbar[,)][^{]*\{ display: none !important; \}/);
 });
 
 test('#16 새 그룹 이름 칸은 열릴 때 이름을 골라 둔다', () => {

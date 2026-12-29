@@ -1,8 +1,8 @@
-// u480f98 창 시험: 할 일 카드 → "대화에서 보기"(PC 목록 옆 패널, 세션 맵 미니 창, 휴대폰 화면 가득 시트).
+// u480f98 창 시험: 할 일 카드 → "대화에서 보기"(PC 목록 옆 패널, 휴대폰 화면 가득 시트).
 // 판: 따로 띄운 개발용 판(atrium-dev-cjump, 48177, backend/.dev)만. 창 원격 디버깅 9657, 휴대폰 흉내 프록시 48277. 한 번에 창·브라우저 하나.
 // 기록: 판이 띄운 haiku 리드에는 말을 걸지 않는다. 판은 띄운 세션의 기록을 hook이 알려 준 자리(transcript_path)에서 읽으니, 시험 판에만 그 세션의 hook 토큰으로
 //   상태를 바꾸지 않는 hook(SubagentStop) 한 번을 보내 기록 자리를 시험 폴더(ATRIUM_CLAUDE_PROJECTS 아래)의 지어낸 Claude Code 기록으로 알려 준다(실제 ~/.claude는 건드리지 않는다).
-// 실행: node app/test/e2e/convo-jump.mjs <setup|pc|map|phone|stop> [round]   결과는 워크트리의 experiments/convo-jump/<round>/(저장소 밖).
+// 실행: node app/test/e2e/convo-jump.mjs <setup|pc|phone|stop> [round]   결과는 워크트리의 experiments/convo-jump/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -252,35 +252,6 @@ async function pc() {
   } finally { await closeApp(app); call('settings.set', { key: 'language', value: 'ko' }); }
 }
 
-// ---------- 세션 맵 미니 창 ----------
-async function map() {
-  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, ...AWAKE] });
-  try {
-    await page.setViewportSize({ width: 1440, height: 960 }).catch(() => {});
-    await sleep(2500);
-    const ids = await freshCards();
-    if (!(await page.evaluate(() => !!window.__mt.getState().missionOpen))) { await page.click('[data-role=sessions-pill]'); await sleep(1500); }
-    const node = '[data-role="mission"] .mt-ta-card[data-name="' + LEAD + '"]';
-    await page.waitForSelector(node, { timeout: 20000 }); await sleep(800);
-    await page.evaluate((n) => { const L = window.__mtTa.lay(); const hit = [...L.cards.entries()].find(([, b]) => b.node.name === n); window.__mtTa.flyTo(hit[0], 1); }, LEAD);
-    await sleep(900);
-    const pop = '[data-role=map-todo-pop]';
-    for (let i = 0; i < 2 && !(await page.$(pop)); i++) { await page.click(node); await sleep(700); }
-    await page.waitForSelector(pop + ' [data-action=convo-jump]', { timeout: 10000 });
-    await page.click(pop + ' [data-action=convo-jump]');
-    await page.waitForSelector(P + ' [data-role=cj-body][data-count]', { timeout: 15000 }); await sleep(500);
-    const p = await panelInfo(page);
-    check('[map] 미니 창에서 열림, 미니 창은 그대로, 패널은 화면 안', p && p.anchor && !!(await page.$(pop)) && p.left >= 0 && p.right <= p.vw, p);
-    await shot(page, 'map-panel');
-    await page.click(P + ' [data-role=cj-body]'); await sleep(300);
-    check('[map] 패널 안 누르기는 미니 창을 닫지 않는다', !!(await page.$(pop)) && !!(await page.$(P)));
-    await page.keyboard.press('Escape'); await sleep(300);
-    check('[map] Esc는 패널 먼저(미니 창과 세션 맵은 그대로)', !(await page.$(P)) && !!(await page.$(pop)) && (await page.evaluate(() => !!window.__mt.getState().missionOpen)));
-    void ids;
-    await page.keyboard.press('Escape'); await sleep(300);
-  } finally { await closeApp(app); }
-}
-
 // ---------- 휴대폰 ----------
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
@@ -342,7 +313,6 @@ async function stop() {
 
 if (WHAT === 'setup') await setup();
 else if (WHAT === 'pc') await pc();
-else if (WHAT === 'map') await map();
 else if (WHAT === 'phone') await phone();
 else if (WHAT === 'stop') await stop();
 const fail = results.filter((r) => !r.ok);

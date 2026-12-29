@@ -1,45 +1,36 @@
-// P328: 할 일 목록(위쪽 알약 목록도)에서 세션 이름을 누를 때 — 세션 맵이 열려 있으면 맵을 닫고 움직임 없이 한 번에, 캔버스에서는 그대로
+// P328: 할 일 목록·위쪽 알약 목록·대화에서 보기·예약 목록에서 세션 이름을 누르면 모두 store.js goSession 하나로 간다(판의 navigateTo)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { goSession, MAP_CLOSE_WAIT } from '../src/renderer/lib/go-session.js';
 
-const fake = (missionOpen) => {
-  const calls = []; const timers = [];
-  const st = { missionOpen, navigateTo: (id, o) => calls.push([id, o]) };
-  const closeMap = () => { st.missionOpen = false; calls.push(['close']); };
-  const later = (fn, ms) => timers.push([fn, ms]);
-  return { st, calls, timers, closeMap, later };
-};
+// 화면 모듈(store.js → perf.js)이 읽는 브라우저 값
+globalThis.location = globalThis.location || { search: '' };
+globalThis.requestAnimationFrame = globalThis.requestAnimationFrame || (() => 0);
+const { goSession, getState } = await import('../src/renderer/store.js');
+const read = (f) => fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8');
 
-test('세션 맵이 열려 있으면: 맵을 닫고, 잠깐 뒤 instant로 그 세션에(날아가기 없음)', () => {
-  const f = fake(true);
-  assert.equal(goSession('s1', { st: f.st, closeMap: f.closeMap, later: f.later }), 'map');
-  assert.deepEqual(f.calls, [['close']]);
-  assert.equal(f.st.missionOpen, false);
-  assert.equal(f.timers.length, 1);
-  assert.equal(f.timers[0][1], MAP_CLOSE_WAIT);
-  f.timers[0][0]();
-  assert.deepEqual(f.calls, [['close'], ['s1', { instant: true }]]);
+test('goSession: 판의 navigateTo로 옵션 그대로, 갈 수 없으면 아무것도 하지 않는다', () => {
+  const st = getState(), had = st.navigateTo, calls = [];
+  try {
+    st.navigateTo = null;
+    assert.equal(goSession('x'), undefined);
+    st.navigateTo = (id, o) => calls.push([id, o]);
+    goSession(null);
+    assert.deepEqual(calls, []);
+    goSession('s1'); goSession('s2', { focusTerminal: true });
+    assert.deepEqual(calls, [['s1', undefined], ['s2', { focusTerminal: true }]]);
+  } finally { st.navigateTo = had; }
 });
 
-test('캔버스에서는 지금처럼 navigateTo 기본(움직임 있음, 맵 닫기 없음)', () => {
-  const f = fake(false);
-  assert.equal(goSession('s2', { st: f.st, closeMap: f.closeMap, later: f.later }), 'canvas');
-  assert.deepEqual(f.calls, [['s2', {}]]);
-  assert.equal(f.timers.length, 0);
-});
-
-test('갈 수 없으면 아무것도 하지 않는다', () => {
-  assert.equal(goSession(null, { st: { navigateTo() {} } }), null);
-  assert.equal(goSession('x', { st: {} }), null);
-  assert.equal(goSession('x', {}), null);
-});
-
-test('할 일 목록·위쪽 알약 목록이 goSession을 쓴다(휴대폰 시트는 그대로)', () => {
-  const dj = fs.readFileSync(new URL('../src/renderer/Decisions.jsx', import.meta.url), 'utf8');
-  assert.match(dj, /const go = \(id\) => \{ setOpen\(false\); goSession\(id, \{ st: getState\(\), closeMap: \(\) => setMissionOpen\(false\) \}\); \};/);
+test('할 일 목록·위쪽 알약 목록·예약 목록이 goSession을 쓴다(휴대폰 시트는 그 화면의 길)', () => {
+  const dj = read('Decisions.jsx');
+  assert.match(dj, /const go = \(id\) => \{ setOpen\(false\); goSession\(id\); \};/);
   assert.match(dj, /<DecisionList onGo=\{\(id\) => \{ setOpen\(false\); if \(onOpen\) onOpen\(id\); \}\} \/>/);
-  const ch = fs.readFileSync(new URL('../src/renderer/Chrome.jsx', import.meta.url), 'utf8');
-  assert.match(ch, /const go = \(id\) => goSession\(id, \{ st: getState\(\), closeMap: \(\) => setMissionOpen\(false\) \}\);/);
+  assert.match(read('Chrome.jsx'), /const go = \(id\) => goSession\(id\);/);
+  assert.match(read('ConvoJump.jsx'), /goSession\(id\); \};/);
+  assert.match(read('Schedules.jsx'), /data-action="rp-go" onClick=\{\(\) => goSession\(v\.target\)\}/);
+});
+
+test('판의 navigateTo: 내 대화가 열려 있으면 ★ 세션은 그 화면에서, 나머지는 내 대화를 닫고 캔버스로', () => {
+  assert.match(read('Canvas.jsx'), /if \(getState\(\)\.talksOpen\) \{ if \(!viewOnly && getState\(\)\.talkGo && getState\(\)\.talkGo\(id\)\) return; setTalksOpen\(false\); \}/);
 });

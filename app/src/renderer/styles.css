@@ -609,7 +609,7 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-preset-icon rect { fill: color-mix(in srgb, var(--text) 18%, transparent); stroke: var(--dim-2); stroke-width: 1; }
 .mt-btn.mt-preset:hover:not(:disabled) .mt-preset-icon rect { fill: var(--accent-soft); stroke: var(--accent); }
 
-/* ---------- P6c: 메모, 칸반, 출력 보기, Thread, 미션 맵, 설정 ---------- */
+/* ---------- P6c: 메모, 칸반, 출력 보기, Thread, 설정 ---------- */
 .react-flow__node.flash .mt-memo-node, .react-flow__node.flash .mt-kanban-node { box-shadow: 0 0 0 4px var(--accent), var(--con-shadow); }
 .mt-x.small { font-size: 13px; padding: 0 2px; width: auto; }
 
@@ -727,10 +727,6 @@ textarea.mt-kinput { width: 100%; resize: vertical; box-sizing: border-box; }
 .mt-modal label.mt-loop-inline { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); }
 .mt-loop-short { width: 70px; } .mt-loop-mid { width: 160px; }
 .mt-loop-dialog .mt-row { grid-template-columns: 1fr 1fr 2fr; }
-
-/* P32: 연결 알약(세션 수)을 누르면 미션 맵. 열려 있으면 강조 테두리(.mt-cp.on) */
-.mt-cp.conn.click { cursor: pointer; }
-.mt-cp.conn.click:focus-visible { outline: 1px solid var(--accent-line); outline-offset: 1px; }
 
 /* 설정(I7). P28: 탭으로 나눠 스크롤 없이 한 화면에. 높이를 고정해 탭을 바꿔도 창이 출렁이지 않는다(최소 창 900×600에서도 들어간다).
    본문은 이름·값·풀이 세 칸 격자이고 줄(.mt-set-row)은 display: contents로 격자 칸에 그대로 놓인다. 긴 풀이(.mt-set-note)는 세 칸을 다 쓴다 */
@@ -1349,7 +1345,7 @@ input[type="checkbox"].mt-switch:focus-visible { outline: 2px solid var(--accent
 .mt-menu-row.mt-detach-ask { flex-wrap: wrap; max-width: 360px; }
 .mt-menu-row.mt-detach-ask > .dim { flex-basis: 100%; line-height: 1.45; }
 /* P439: 할 일 목록 누름 보호 동안(목록 모양이 바뀐 직후 500ms) 카드를 살짝 흐리게(움직임 없음). P85·P502 시험이 뒤쪽 블록의 opacity를 막아 여기 둔다 */
-.mt-dc-flow[data-settling] > .mt-dc-item, .mt-sm-todopop-body[data-settling] > * { opacity: .55; }
+.mt-dc-flow[data-settling] > .mt-dc-item { opacity: .55; }
 
 /* P85: 멀리 보기 강조(lib/overview.js 등급, data-tier). 일함은 앞으로: 상태 색 테두리와 빛, 머리줄 물듦, 가까이가 아닌 얼굴은 둘레가 돈다(.mt-node-run).
    내 차례는 지금처럼 주황 고리가 깜빡이고 둘레는 돌지 않는다. 쉼·끝남은 가까이가 아닌 얼굴에서 바로 바탕·테두리 명도를 낮춘다(P28처럼 흐리게 하지 않는다).
@@ -1382,11 +1378,11 @@ html.mt-spot .mt-node:is(.t-rest, .t-done, .t-sleep, .t-review):not(.face-close)
 html.mt-spot .mt-wtarea.rest, html.mt-spot .mt-region:not(.mt-wtarea):not(.run):not(.hot) .mt-region-box { opacity: .45; }
 /* P107: 판 노드 둘레도 판 설정 workLight(작업 중 테두리 빛)를 따른다. 켬(기본, 값이 없을 때도)은 움직임 줄이기에서도 돌고, Windows 설정 따름(system)은 움직임 줄이기에서,
    끔은 늘 멈춘 고리(지금의 움직임 줄이기 모양). 가벼운 판(html.mt-lite)은 그대로 숨긴다.
-   미션 맵 덮개(불투명)를 연 동안(data-mm-open)은 뒤의 판 움직임을 모두 멈춘다: 둘레만 멈추면 응답 필요 노드의 깜빡임·선의 흐름처럼 주 스레드에서 다시 그리는 움직임이
-   덮개 뒤에서 계속 돌아 GPU가 줄지 않았다(no-preference, 작업 기록). 보이지 않는 것만 멈추고 닫으면 이어서 돈다 */
+   내 대화가 판을 덮은 동안(data-board-covered)은 뒤의 판 움직임을 모두 멈춘다: 둘레만 멈추면 응답 필요 노드의 깜빡임·선의 흐름처럼 주 스레드에서 다시 그리는 움직임이
+   뒤에서 계속 돌아 GPU가 줄지 않았다(no-preference, 작업 기록). 보이지 않는 것만 멈추고 닫으면 이어서 돈다 */
+html[data-board-covered="1"] .mt-node-run > i { animation-play-state: paused; }
+html[data-board-covered="1"] .react-flow *, html[data-board-covered="1"] .react-flow *::before, html[data-board-covered="1"] .react-flow *::after { animation-play-state: paused !important; }
 html[data-work-light="off"] .mt-node-run > i { animation: none; background: var(--run); }
-html[data-mm-open="1"] .mt-node-run > i { animation-play-state: paused; }
-html[data-mm-open="1"] .react-flow *, html[data-mm-open="1"] .react-flow *::before, html[data-mm-open="1"] .react-flow *::after { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
   html[data-work-light="system"] .mt-node-run > i { animation: none; background: var(--run); }
   .mt-node.st-waiting:not(.face-close), .mt-node.st-trust_wait:not(.face-close), .mt-icon-dot[data-state] { animation: none; }
@@ -1443,33 +1439,6 @@ html.mt-lite .mt-node-run, html.mt-lite .mt-splash-lit { display: none !importan
 .mt-wsgroup-meta { color: var(--term-dim); }
 .mt-region-name[data-label="rel"] { text-transform: none; letter-spacing: .02em; }
 
-/* ---------- 세션 맵 덮개와 오른쪽 요약 열(SummaryColumn.jsx). 덮개 화면이라 투명도는 0.x로 적는다(P85 시험은 .x를 판 노드 규칙으로 본다). 끝없는 움직임 없음 ---------- */
-.mt-mission { position: absolute; left: 0; right: 0; top: 0; bottom: 0; padding-top: 60px; z-index: 36; background: var(--mm-bg); display: flex; flex-direction: column; }
-.mt-mm-si:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
-.mt-mm-no { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--dim-2); color: var(--text-2); font: 700 9.5px var(--font-mono); }
-/* 오른쪽 요약 열 */
-.mt-mm-sum { flex: none; width: 288px; box-sizing: border-box; display: flex; flex-direction: column; padding: 18px 20px 14px; border-left: 1px solid var(--panel-line); overflow-y: auto; }
-.mt-mm-sec { margin-bottom: 18px; }
-.mt-mm-sech { display: flex; align-items: baseline; gap: 6px; margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
-.mt-mm-sech i { font: 600 12px var(--font-mono); font-style: normal; color: var(--text); }
-.mt-mm-sec.turn .mt-mm-sech, .mt-mm-sec.turn .mt-mm-sech i { color: var(--attn); }
-.mt-mm-si { display: block; width: calc(100% + 12px); box-sizing: border-box; margin: 0 -6px 1px; padding: 4px 6px; border: 0; border-radius: 6px; background: none; text-align: left; font-family: var(--font-ui); cursor: pointer; }
-.mt-mm-si:hover, .mt-mm-si.hot { background: var(--panel-2); }
-.mt-mm-si .a { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 550; color: var(--text); white-space: nowrap; }
-.mt-mm-si .a .nm { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.mt-mm-si .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dim-2); }
-.mt-mm-si.t-work .dot { background: var(--st-working); }
-.mt-mm-si.t-turn .dot { background: var(--attn); }
-.mt-mm-si.t-alert .dot { background: var(--st-error); }
-.mt-mm-si.t-review .dot { background: var(--st-review); }
-.mt-mm-si .b { display: block; margin-top: 1px; padding-left: 13px; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt-mm-si.t-turn .b { color: var(--attn-text); }
-.mt-mm-si.t-alert .b { color: var(--st-error); }
-.mt-mm-none { font-size: 12px; color: var(--dim-2); }
-.mt-mm-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--panel-line); font-size: 12px; color: var(--text-2); }
-.mt-mm-hint { margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--dim-2); }
-@media (max-width: 980px) { .mt-mm-sum { display: none; } }
-
 /* P98: 위 바의 묶음 칩(묶음에 든 워크스페이스는 대표 칩 하나). 앞에 폴더(저절로 만든 묶음)·겹(사람이 만든 그룹) 아이콘, 끝에 펼침 ▾.
    지금 워크스페이스가 묶음 안이면 켜지고 › 뒤에 안의 이름을 작게 보인다. 펼친 목록은 바가 가로로 넘기므로 body에 띄운다 */
 .mt-wsgrp { gap: 5px; padding-right: 3px; box-shadow: inset 0 -2px 0 -.5px color-mix(in srgb, var(--chrome-text) 14%, transparent); }
@@ -1516,28 +1485,6 @@ html.mt-lite .mt-node-run, html.mt-lite .mt-splash-lit { display: none !importan
 @media (prefers-reduced-motion: no-preference) { .mt-qname { animation: mt-qname-in .12s ease-out; } }
 @keyframes mt-qname-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
 
-/* ---------- P107: 미션 맵의 일하는 카드 테두리를 따라 도는 빛(MapCard.jsx MissionLight .mt-mm-light, lib/work-light.js). P102 번쩍임을 갈음한다(사용자: 촌스럽다).
-   카드 바탕 위·글 아래의 한 겹. 가리개 하나(.mt-mm-lring: 2px 고리와 그 둘레 옅은 빛 무리)로 상태 색 원뿔 그라데이션(꼬리가 옅어지는 혜성)을 transform으로만 돌린다
-   (합성, 2.4초에 한 바퀴). 원뿔은 가로로 1.86배 늘린 감싸개(.mt-mm-lspin) 안에서 돈다: 216×64 카드에서 둘레 속도 차이가 11배에서 4배로 준다. 판 노드 고리(.mt-node-run)와 같은 방법.
-   값(일하는 카드 40개, 144Hz 창, 작업 기록): 가리개를 고리·빛 무리 둘로 나누면 GPU 프로세스 CPU가 5초에 5~6.6초라 하나로 합치고, steps(72)로 초당 30번만 바꾼다(0.6~0.7초).
-   모든 카드가 같은 박자(시작을 문서 시간 0에, lib/work-light.js). 응답 필요(노랑)·오류(빨강)는 움직이지 않는 테두리라 움직임과 색으로 갈린다. 일하는 셸은 초록.
-   도는 조건: 판 설정 workLight(작업 중 테두리 빛, 판 노드 둘레도 따른다)가 켬(기본, 문서 뿌리에 값이 없을 때도)이거나, Windows 설정 따름(system)이고 움직임 줄이기가 아닐 때. 끔·system의 움직임 줄이기·가벼운 판(html.mt-lite)은
-   멈춘 강한 표시(굵은 상태 색 테두리와 아주 옅은 바탕, 메타 글 대비 4.5 이상). 사용자의 PC는 Windows 애니메이션 효과가 꺼져 늘 reduce라 기본을 켬으로 했다 ---------- */
-.mt-mm-light { position: absolute; inset: -1px; border-radius: 8px; border: 2px solid var(--mm-run); background-color: color-mix(in srgb, var(--mm-run) 6%, transparent); pointer-events: none; z-index: -1;
-  --mm-cone: conic-gradient(transparent 0turn 0.62turn, color-mix(in srgb, var(--mm-run) 30%, transparent) 0.8turn, var(--mm-run) 0.95turn, color-mix(in srgb, var(--mm-run) 45%, var(--white)) 0.99turn, transparent 1turn); }
-/* 도는 조건(둘): 빛 층이 테두리를 비우고(카드의 옅은 상태 색 테두리가 바탕) 고리와 빛 무리를 보인다 */
-html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) .mt-mm-light { --mm-go: block; border-color: transparent; background-color: color-mix(in srgb, var(--mm-run) 4%, transparent); }
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.mt-lite)[data-work-light="system"] .mt-mm-light { --mm-go: block; border-color: transparent; background-color: color-mix(in srgb, var(--mm-run) 4%, transparent); }
-}
-.mt-mm-lring { display: var(--mm-go, none); position: absolute; inset: -6px; border: 4px solid transparent; border-radius: 12px; padding: 2px; pointer-events: none;
-  /* 가리개(위에서부터): 빛 무리(테두리 선에서 55%, 바깥 4px·안 7px로 옅어지는 네 변의 선형 그라데이션) + 고리(패딩 띠 = 카드 테두리 자리 2px, 안쪽 내용 상자를 뺀다) */
-  -webkit-mask: linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.55) 4px, transparent 11px, transparent calc(100% - 11px), rgb(0 0 0 / 0.55) calc(100% - 4px), transparent 100%), linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.55) 4px, transparent 11px, transparent calc(100% - 11px), rgb(0 0 0 / 0.55) calc(100% - 4px), transparent 100%), linear-gradient(black 0 0) content-box, linear-gradient(black 0 0) padding-box;
-  -webkit-mask-composite: source-over, source-over, xor, source-over; mask-composite: add, add, exclude, add; }
-.mt-mm-lspin { position: absolute; inset: 0; transform: scaleX(1.86); }
-.mt-mm-lspin::before { content: ""; position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; margin: -75px 0 0 -75px; background: var(--mm-cone); animation: mt-mm-lturn 2.4s steps(72, end) infinite; }
-@keyframes mt-mm-lturn { to { transform: rotate(1turn); } }
-
 /* P112: 터미널 칸(.mt-term-wrap) 안에는 --inv를 쓰는 규칙이 없다. 여기서 값을 고정해 두면 판 배율이 바뀌어 노드의 --inv가 바뀔 때
    xterm 하위 요소의 스타일을 다시 세지 않는다(브라우저는 상속 값이 그대로인 요소 아래로 내려가지 않는다) */
 .mt-term-wrap { --inv: 1; }
@@ -1550,13 +1497,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tmove-kind, .mt-tmove-why { color: var(--text-3, var(--text-2)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mt-tmove-result.moved { color: var(--ok, var(--text-2)); }
 .mt-tmove-result.failed { color: var(--warn); }
-
-/* ---------- P119: 작업 완료(끝난 턴을 아직 안 봄, 맨 위 세션만) 카드. 상태 색(일함 주황, 응답 필요, 오류 빨강, 쉼)과 겹치지 않는 보라에 모양을 더한다:
-   위 가장자리에 걸친 "✓ 작업 완료" 꼬리표(끝 표식), 굵은 보라 테두리와 왼쪽 3px 띠, 왼쪽에서 옅어지는 보라 바탕. 움직이지 않아 움직임 줄이기에서도 같다 */
-.mt-mm-donetag { position: absolute; top: -8px; right: 16px; z-index: 1; display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 6px 0 4px; border-radius: 8px; background: var(--st-review); color: #1a1430; font: 700 10px/15px var(--font-ui); letter-spacing: .01em; white-space: nowrap; pointer-events: none; }
-.mt-mm-donetag svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-/* 머리의 거르기 탭: 작업 완료가 있으면 개수를 보라 알약으로 */
-.mt-mm-sec[data-role=mm-sum-review] .mt-mm-sech, .mt-mm-sec[data-role=mm-sum-review] .mt-mm-sech i { color: var(--st-review); }
 
 /* ---------- P120: 영역·워크트리 상자·그룹 틀 이름표가 길거나 영역이 좁아도 단추에 닿게. 자리가 모자라면 단추 줄이 먼저 줄고
    (잘린 단추는 ⌄·오른쪽 클릭 메뉴로 모은다), 다음에 세는 값, 마지막에 이름(경로)이 말줄임으로 준다. ⌄와 상태 칩은 줄지 않는다 ---------- */
@@ -1590,7 +1530,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-term-slot.hold .mt-term-wrap { pointer-events: none; }
 
 /* ---------- P127: 판을 움직이는 동안(lib/work-light.js motionPauser, 문서 뿌리 data-board-moving) 판 노드의 작업 중 둘레 회전판을 멈춘다.
-   회전판의 모양·색은 그대로라 작업 중 테두리는 보이고, 움직임이 멎고 400ms 뒤 멈춘 자리에서 이어서 돈다. 미션 맵 카드의 빛은 건드리지 않는다 */
+   회전판의 모양·색은 그대로라 작업 중 테두리는 보이고, 움직임이 멎고 400ms 뒤 멈춘 자리에서 이어서 돈다. */
 html[data-board-moving="1"] .mt-node-run > i { animation-play-state: paused; }
 
 /* ---------- P128a: 판을 움직이는 동안 둘레 회전판을 숨긴다(사용자 결정 2026-11-12). 멈추기만 해서는 회전판이 층으로 남아 끌기 비용이 거의 줄지 않았다(P127 측정).
@@ -1673,343 +1613,7 @@ html[data-board-moving="1"] .mt-cv.flash, html[data-board-moving="1"] .react-flo
 /* 화면에서 먼 대화 노드(ConvoNode.jsx away)는 얼굴 없이 틀만 그린다. 그림자도 뺀다 */
 .mt-cv.away { box-shadow: none; }
 
-/* P149: 빛 원뿔을 카드 248×96에 맞춰 150 → 184px(모서리까지 닿게) */
-.mt-mm-lspin::before { width: 184px; height: 184px; margin: -92px 0 0 -92px; }
-/* P149: 가로로 늘린 원뿔(.mt-mm-lspin)이 카드 밖까지 스크롤 넓이를 늘려 오른쪽 끝 카드에서 가로 스크롤이 생겼다. 고리 안으로 자른다(보이는 것은 가리개가 이미 고리 안만) */
-.mt-mm-lring { overflow: hidden; }
-
-/* ---------- P152: 세션 맵의 무한 캔버스(MissionLineage.jsx, lib/mission-terr.js).
-   덮개 전체가 무한 캔버스(.mt-ta-vp)이고 그 위에 떠 있는 판(.mt-ta-hud: 위 줄, 줌)이 있다. 세계(.mt-ta-world)는 transform 하나로 움직인다.
-   확대 단계는 세계의 클래스(lv-far 멀리 < 60% ≤ lv-mid 보통 ≤ 120% < lv-near 가까이)로만 갈아 끼운다: 멀리는 카드가 이름·상태 큰 글 타일, 머리 글·칩이 커지고 선 이름표를 숨긴다.
-   색은 시안 값(푸른 검정 바탕), 상태 색은 앱 토큰(--st-*). 글꼴은 앱 글꼴(--font-ui) ---------- */
-.mt-ta { padding-top: 0; display: block; overflow: hidden; color: #e8ece9; background: #090d0d;
-  --ta-bg: #090d0d; --ta-isle: #0f1615; --ta-card: #141c1b; --ta-card-lead: #18201e; --ta-card-idle: #0f1514; --ta-hud: rgba(13, 19, 18, 0.95);
-  --ta-line: rgba(220, 240, 232, 0.13); --ta-dim: #a9b5b1; --ta-text: #e8ece9; --ta-strong: #f6f8f7; }
-.mt-ta button { font-family: inherit; }
-.mt-ta-vp { position: absolute; left: 0; right: 0; top: 60px; bottom: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
-  background-color: var(--ta-bg); background-image: radial-gradient(circle, rgba(150, 205, 190, 0.13) 1.2px, transparent 1.6px); background-size: 32px 32px; }
-.mt-ta-vp.dragging { cursor: grabbing; }
-.mt-ta-loading { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); color: var(--ta-dim); font-size: 14px; }
-.mt-ta-world { position: absolute; left: 0; top: 0; width: 1px; height: 1px; transform-origin: 0 0; }
-.mt-ta-world.glide { transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
-.mt-ta[data-moving="1"] .mt-ta-world, .mt-ta-world.glide { will-change: transform; }
-
-/* 섬(워크스페이스) */
-.mt-ta-iico { width: 26px; height: 26px; flex: none; fill: none; stroke: #8fb4aa; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.lv-far .mt-ta-iico { width: 40px; height: 40px; }
-
-/* 상태 색(시안 st-*, 값은 앱 토큰) */
-.mt-ta .st-needs { --sc: var(--st-waiting); } .mt-ta .st-error { --sc: #ef8099; } .mt-ta .st-working { --sc: var(--st-working); } .mt-ta .st-working.shell { --sc: #3fd18a; }
-.mt-ta .st-done { --sc: var(--st-review); } .mt-ta .st-ready { --sc: #a9a69b; } .mt-ta .st-sleeping { --sc: var(--st-sleeping); } .mt-ta .st-exited { --sc: #8d8a80; }
-
-/* 관계 선(SVG 한 장): 띄움 실선, 역할 연결 파선, 시킴 주황, 다른 워크스페이스 보라 점선. 나무 밖 연결(link)은 옅게 */
-.mt-ta-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
-.mt-ta-edge { fill: none; stroke: var(--ec); stroke-width: 2; stroke-linejoin: round; }
-.mt-ta-edge.k-spawn { --ec: rgba(140, 214, 190, 0.6); }
-.mt-ta-edge.k-role { --ec: #7aa7f0; stroke-dasharray: 9 6; }
-.mt-ta-edge.k-prompt { --ec: #e0835e; }
-.mt-ta-edge.k-cross { --ec: #b48cf2; stroke-width: 3; stroke-dasharray: 0.1 7; stroke-linecap: round; }
-.mt-ta-edge.link { opacity: 0.55; stroke-width: 1.5; }
-.mt-ta-edge.hot { stroke-width: 3.5; opacity: 1; }
-.lv-far .mt-ta-edge { stroke-width: 5; }
-.lv-far .mt-ta-edge.k-cross { stroke-width: 7; stroke-dasharray: 0.1 14; }
-.lv-far .mt-ta-edge.link { stroke-width: 3; }
-.mt-ta-elab { position: absolute; transform: translate(-50%, -50%); font-size: 13px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--ta-isle); border: 1px solid var(--ec); color: var(--ta-text); white-space: nowrap; pointer-events: none; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
-.mt-ta-elab.k-spawn { --ec: rgba(140, 214, 190, 0.6); } .mt-ta-elab.k-role { --ec: #7aa7f0; } .mt-ta-elab.k-prompt { --ec: #e0835e; } .mt-ta-elab.k-cross { --ec: #b48cf2; }
-.lv-far .mt-ta-elab { display: none; }
-
-/* 카드: 자리(.mt-ta-slot) 안의 누를 수 있는 판(.mt-ta-card). 멀리 타일(.mt-ta-tile)과 보통 사실(.mt-ta-full)을 단계로 갈아 끼운다 */
-.mt-ta-slot { position: absolute; border-radius: 16px; }
-.mt-ta-card { position: absolute; inset: 0; isolation: isolate; display: block; box-sizing: border-box; padding: 14px 16px; border-radius: 16px; background: var(--ta-card); border: 1px solid var(--ta-line); color: var(--ta-text); cursor: pointer; font-size: 15px; line-height: 1.38; text-align: left; }
-.mt-ta-slot.lead .mt-ta-card { background: var(--ta-card-lead); }
-.mt-ta-slot.idle .mt-ta-card { background: var(--ta-card-idle); border-color: rgba(220, 240, 232, 0.08); }
-.mt-ta-slot.st-needs .mt-ta-card { border: 2px solid var(--st-waiting); background: #1d1c0e; }
-.mt-ta-slot.st-error .mt-ta-card { border: 2px solid var(--st-error); background: #1e1013; }
-.mt-ta-slot.st-done .mt-ta-card { border: 1.5px solid rgba(185, 166, 240, 0.7); }
-.mt-ta-slot.sel .mt-ta-card { outline: 3px solid #f4f7f5; outline-offset: 6px; }
-.mt-ta-card:focus-visible { outline: 3px solid #75ec9c; outline-offset: 6px; }
-.lv-far .mt-ta-slot.sel .mt-ta-card { outline-width: 8px; outline-offset: 10px; }
-.mt-ta-full { display: flex; flex-direction: column; gap: 6px; height: 100%; min-width: 0; }
-.mt-ta-tile { display: none; flex-direction: column; justify-content: center; gap: 8px; height: 100%; min-width: 0; }
-.lv-far .mt-ta-full { display: none; }
-.lv-far .mt-ta-tile { display: flex; }
-.mt-ta-tile .tn { font-size: 40px; font-weight: 700; color: var(--ta-strong); line-height: 1.05; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mt-ta-tile .ts { display: flex; align-items: center; gap: 12px; font-size: 27px; font-weight: 600; color: var(--sc); white-space: nowrap; overflow: hidden; }
-.mt-ta-tile .ts i { width: 18px; height: 18px; border-radius: 50%; background: var(--sc); display: block; flex: none; }
-.mt-ta-slot.st-sleeping .ts i, .mt-ta-slot.st-sleeping .cst i { background: transparent; border: 2px solid var(--sc); box-sizing: border-box; }
-.mt-ta-full .c1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.mt-ta-full .cname { font-size: 19px; font-weight: 700; color: var(--ta-strong); min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
-.mt-ta-slot.st-exited .cname, .mt-ta-slot.st-exited .tn { text-decoration: line-through; text-decoration-color: rgba(200, 200, 190, 0.5); color: #c9cdc9; }
-.mt-ta-full .cst { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--sc); white-space: nowrap; flex: none; }
-.mt-ta-full .cst i { width: 9px; height: 9px; border-radius: 50%; background: var(--sc); display: block; }
-.mt-ta-full .cago { color: var(--ta-dim); font-weight: 500; }
-.mt-ta-full .c2 { display: flex; align-items: center; gap: 0 7px; font-size: 13.5px; color: #b8c3bf; flex-wrap: wrap; min-width: 0; }
-.mt-ta-full .crole { color: var(--ta-text); font-weight: 600; }
-.mt-ta-slot.lead .crole { color: #ffd2bf; }
-.mt-ta-full .hb { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 0 5px; border-radius: 5px; border: 1px solid rgba(220, 240, 232, 0.28); color: #dbe4e0; line-height: 16px; }
-.mt-ta-full .dotsep { color: #6f7b77; }
-.mt-ta-full .c3 { color: var(--ta-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mt-ta-full .c3 b { font-weight: 600; color: var(--sc); margin-right: 5px; }
-.mt-ta-slot.idle .c3 { color: #c3cbc8; }
-.mt-ta-slot.idle .c3 b { color: var(--ta-dim); }
-.mt-ta-slot.st-needs .c3 { color: var(--attn-text); }
-.mt-ta-full .cerr { font-size: 13.5px; color: #ffb3c1; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.mt-ta-full .c4 { display: none; margin-top: auto; font-size: 13px; color: var(--ta-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lv-near .mt-ta-full .c4 { display: block; }
-
-/* 진행 중 테두리 빛: P107 빛 층(.mt-mm-light·.mt-mm-lring·.mt-mm-lspin, 도는 조건은 위 P107 덩어리 그대로)을 340×184 카드와 단계에 맞춘다.
-   --lf = 굵기 배율(보통 1.5, 멀리 3: 멀리서 2px 고리는 1px 밑으로 가늘어져 보이지 않는다). 원뿔은 카드 대각선을 덮게 키운다 */
-.mt-ta-slot.st-working .mt-ta-card { --mm-run: var(--st-working); border-color: transparent; }
-.mt-ta-slot.st-working.shell .mt-ta-card { --mm-run: var(--st-shell_running); }
-.mt-ta-world { --lf: 1.5; }
-.mt-ta-world.lv-far { --lf: 3; }
-.mt-ta .mt-mm-light { inset: calc(-1px * var(--lf)); border-width: calc(2px * var(--lf)); border-radius: calc(16px + 1px * var(--lf)); box-shadow: 0 0 22px -6px var(--mm-run); }
-.mt-ta .mt-mm-lring { inset: calc(-6px * var(--lf)); border-width: calc(4px * var(--lf)); padding: calc(2px * var(--lf)); border-radius: calc(16px + 6px * var(--lf));
-  -webkit-mask: linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.55) calc(4px * var(--lf)), transparent calc(11px * var(--lf)), transparent calc(100% - 11px * var(--lf)), rgb(0 0 0 / 0.55) calc(100% - 4px * var(--lf)), transparent 100%), linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.55) calc(4px * var(--lf)), transparent calc(11px * var(--lf)), transparent calc(100% - 11px * var(--lf)), rgb(0 0 0 / 0.55) calc(100% - 4px * var(--lf)), transparent 100%), linear-gradient(black 0 0) content-box, linear-gradient(black 0 0) padding-box;
-  -webkit-mask-composite: source-over, source-over, xor, source-over; mask-composite: add, add, exclude, add; }
-.mt-ta .mt-mm-lspin { transform: scaleX(1.9); }
-.mt-ta .mt-mm-lspin::before { width: 290px; height: 290px; margin: -145px 0 0 -145px; }
-
-/* 떠 있는 판(HUD) */
-.mt-ta-hud { position: absolute; z-index: 5; background: var(--ta-hud); border: 1px solid rgba(220, 240, 232, 0.12); border-radius: 16px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); color: var(--ta-text); }
-.mt-ta-title { font-weight: 700; font-size: 19px; white-space: nowrap; }
-.mt-ta-attn { display: flex; gap: 8px; margin-left: 4px; min-width: 0; overflow: hidden; align-items: center; }
-.mt-ta-amore { font-size: 13px; color: var(--ta-dim); white-space: nowrap; }
-.mt-ta-spacer { flex: 1; }
-.mt-ta-iconbtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 11px; border: 1px solid transparent; background: transparent; color: #dbe4e0; cursor: pointer; }
-.mt-ta-iconbtn:hover { background: #1a2423; }
-.mt-ta-x { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-
-/* ---------- P153: 세션 맵 다듬기(MissionTerr.jsx, lib/mission-terr.js). 위 P152 덩어리를 덮는다.
-   글꼴은 앱 기본 글꼴(--font-ui) 하나, 강조는 굵기로만(폴더 이름도 대문자·넓은 자간 없이 사이드바처럼). 배경은 판과 같은 색·점 격자(간격·점 크기를 paint가 배율에 맞춰 쓴다).
-   카드 320×150(시안), 태그된 카드(명령줄 받는 세션)는 초록 테두리. 단계 단추·미니맵·범례·살펴보기 띠는 없다. 섬 머리는 끌어 폴더를 옮기는 손잡이 ---------- */
-.mt-ta { font-family: var(--font-ui); background: var(--canvas); }
-.mt-ta-vp { background: var(--canvas); }
-.mt-ta-bg { position: absolute; inset: 0; pointer-events: none; --dot-r: 1px; background-image: radial-gradient(circle, var(--canvas-dot) var(--dot-r), transparent calc(var(--dot-r) + 0.6px)); }
-/* 섬 머리: 이름과 칩. 칩이 넘치면 다음 줄로 내려가 가려진다(멀리 단계 큰 이름이 잘리지 않게) */
-.mt-ta.isle-moving .mt-ta-vp { cursor: grabbing; }
-/* 카드: 줄 넷이 150px에 든다. 셋째 줄(일)은 두 줄, 오류가 있으면 일 한 줄과 오류 한 줄. 관계 줄은 늘 맨 아래 */
-.mt-ta-card { padding: 13px 16px; }
-.mt-ta-full { gap: 5px; }
-.mt-ta-full .c2 { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
-.mt-ta-full .c3 { -webkit-line-clamp: 3; } /* 카드 높이(lib/mission-terr.js cardHeight)가 세 줄까지 잡는다 */
-.mt-ta-full .c3.one { -webkit-line-clamp: 1; }
-.mt-ta-full .cerr { -webkit-line-clamp: 2; }
-.mt-ta-full .c4 { display: block; }
-.mt-ta-tile .tn { font-size: 38px; }
-.mt-ta-tile .ts { font-size: 26px; }
-.mt-ta-slot.tagged .mt-ta-card { outline: 3px solid var(--accent); outline-offset: 5px; }
-.lv-far .mt-ta-slot.tagged .mt-ta-card { outline-width: 8px; outline-offset: 9px; }
-.mt-ta-slot.st-done .mt-ta-card { border: 1.5px solid var(--st-review); }
-.mt-ta .mt-mm-donetag { top: -9px; right: 18px; }
-/* 멀리: 작업 완료는 타일의 상태 글 자리에 표식으로 한 번만(테두리 꼬리표는 숨긴다) */
-.mt-ta-world.lv-far .mt-mm-donetag { display: none; }
-/* 멀리 타일 글은 화면 크기 하한을 지킨다(MissionTerr.jsx paint가 --ik = 1/배율, --tl = 이름 줄 수를 쓴다): 이름 12.5px, 상태 10.5px 이상 */
-.mt-ta-world.lv-far .mt-ta-card { padding: 10px 10px; }
-.mt-ta-world.lv-far .mt-ta-tile { gap: 4px; justify-content: flex-end; }
-.mt-ta-world.lv-far .mt-ta-tile .tn { font-size: clamp(40px, calc(12.5px * var(--ik, 1)), 60px); line-height: 1.08; letter-spacing: -0.015em; -webkit-line-clamp: var(--tl, 2); overflow-wrap: anywhere; }
-.mt-ta-world.lv-far .mt-ta-tile .ts { font-size: clamp(32px, calc(10.5px * var(--ik, 1)), 48px); line-height: 1.2; gap: 0.35em; flex: none; }
-.mt-ta-world.lv-far .mt-ta-tile .ts i { width: 0.6em; height: 0.6em; }
-/* 진행 중 빛: 테두리 전체가 옅은 상태 색으로 보이고 그 위를 가는 혜성이 돈다(판 노드 고리와 같은 느낌). 굵기 배율은 보통 1, 멀리 2.4 */
-.mt-ta-world { --lf: 1; }
-.mt-ta-world.lv-far { --lf: 2.4; }
-html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) .mt-ta .mt-ta-slot .mt-mm-light { border-color: color-mix(in srgb, var(--mm-run) 45%, transparent); background-color: color-mix(in srgb, var(--mm-run) 5%, transparent); box-shadow: 0 0 18px -8px var(--mm-run); }
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.mt-lite)[data-work-light="system"] .mt-ta .mt-ta-slot .mt-mm-light { border-color: color-mix(in srgb, var(--mm-run) 45%, transparent); background-color: color-mix(in srgb, var(--mm-run) 5%, transparent); box-shadow: 0 0 18px -8px var(--mm-run); }
-}
-/* 세션 맵이 열린 동안 아래 통합 명령줄은 덮개 위에 늘 보인다(판의 칩 줄·도구는 덮개 밑에 남는다) */
-.mt-bottom[data-mission="1"] { z-index: 40; }
-
-/* ---------- P153 r7: 세션 맵 PC = 시안 B "Lineage"(MissionLineage.jsx, lib/mission-lineage.js). 위 P152·P153 덩어리(.mt-ta-*)를 .mt-sm 안에서 덮는다.
-   생김(띠·기둥·줄·칸·카드·선·위 줄·칸 머리·목차 레일)은 시안 B를 따르고, 사용자가 정한 것이 이긴다: 앱 기본 글꼴(강조는 굵기, 대문자·자간 없음), 무채색(제목·바탕·띠에 색 없음,
-   색은 상태 점·상태 글·응답 필요·오류 테두리·작업 중 빛·작업 완료 꼬리표·관계 선 종류만, 선 색은 채도를 낮춤), 얇은 선(1px 낮은 알파), 가벼운 글(이름 550), 판과 같은 배경 ---------- */
-.mt-sm { --ln-line: rgba(255, 252, 240, 0.09); --ln-line-2: rgba(255, 252, 240, 0.14); --ln-dim: #a3a097; --ln-text: #e6e3da; --ln-strong: #f3f0e8; --ln-hud: rgba(15, 15, 13, 0.95); color: var(--ln-text); }
-.mt-sm .mt-ta-vp { top: 60px; }
-/* 폴더 띠와 기둥 */
-.mt-sm-band { position: absolute; left: 0; box-sizing: border-box; border-top: 1px solid var(--ln-line-2); background: rgba(255, 252, 240, 0.012); pointer-events: none; transition: background-color .15s; }
-.mt-sm-band.odd { background: rgba(255, 252, 240, 0.024); }
-.mt-sm-band.drop { background: rgba(255, 252, 240, 0.07); box-shadow: inset 0 0 0 2px rgba(255, 252, 240, 0.28); }
-.mt-sm-spine { position: absolute; left: 0; top: 0; bottom: 0; width: 210px; box-sizing: border-box; padding: 26px 16px; border-right: 1px solid var(--ln-line); display: flex; flex-direction: column; gap: 7px; }
-.mt-sm-spine .fk { font-size: 12px; color: var(--ln-dim); }
-.mt-sm-spine .fn { font-size: 22px; font-weight: 600; color: var(--ln-strong); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-spine .fs { font-size: 13.5px; color: var(--ln-dim); }
-.mt-sm-spine .fbar { margin-top: 6px; height: 6px; display: flex; gap: 2px; border-radius: 3px; overflow: hidden; }
-.mt-sm-spine .fbar i { display: block; height: 100%; background: var(--sc); flex-basis: 0; }
-.mt-sm .lv-far .mt-sm-spine .fk { font-size: clamp(18px, calc(9px * var(--ik, 1)), 26px); }
-.mt-sm .lv-far .mt-sm-spine .fn { font-size: clamp(26px, calc(11.5px * var(--ik, 1)), 32px); }
-.mt-sm .lv-far .mt-sm-spine .fs { font-size: clamp(18px, calc(9.5px * var(--ik, 1)), 24px); }
-.mt-sm .lv-far .mt-sm-spine .fbar { height: 16px; }
-/* 워크스페이스 줄과 머리(끌어 폴더 옮기기 손잡이) */
-.mt-sm-row { position: absolute; box-sizing: border-box; border-top: 1px dashed var(--ln-line); pointer-events: none; }
-.mt-sm-row.first { border-top: 0; }
-.mt-sm-row.moving { z-index: 6; background: rgba(255, 252, 240, 0.04); outline: 1px dashed var(--ln-line-2); }
-.mt-sm-head { position: absolute; left: 22px; top: 22px; width: 300px; display: flex; flex-direction: column; gap: 9px; pointer-events: auto; cursor: grab; }
-.mt-sm-head .wsn { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; color: var(--ln-strong); min-width: 0; }
-.mt-sm-head .wsn > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-head:hover .wsn > span { text-decoration: underline; text-decoration-color: var(--ln-line-2); text-underline-offset: 4px; }
-.mt-sm-head .mt-ta-iico { width: 18px; height: 18px; stroke: var(--ln-dim); }
-.mt-sm-head .wsc { display: flex; flex-wrap: wrap; gap: 5px; }
-.mt-sm-head .wsc > span { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--ln-dim); background: rgba(255, 252, 240, 0.05); border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
-.mt-sm-head .wsc i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); display: block; }
-.mt-sm-head .wsc b { color: var(--ln-text); font-weight: 600; }
-.mt-sm .lv-far .mt-sm-head { width: 460px; top: 24px; gap: 14px; }
-.mt-sm .lv-far .mt-sm-head .wsn { font-size: clamp(30px, calc(12.5px * var(--ik, 1)), 46px); gap: 14px; }
-.mt-sm .lv-far .mt-sm-head .mt-ta-iico { width: 1em; height: 1em; }
-.mt-sm .lv-far .mt-sm-head .wsc > span { font-size: clamp(20px, calc(9.5px * var(--ik, 1)), 30px); padding: 4px 12px; gap: 9px; border-radius: 9px; }
-.mt-sm .lv-far .mt-sm-head .wsc i { width: 0.6em; height: 0.6em; }
-/* 카드(시안 B: 각진 모서리 10, 얇은 테두리, 리드는 조금 밝게) */
-.mt-sm .mt-ta-card { padding: 12px 14px; border-radius: 10px; background: rgba(255, 252, 240, 0.04); border: 1px solid var(--ln-line-2); color: var(--ln-text); font-size: 13.5px; line-height: 1.38; }
-.mt-sm .mt-ta-slot { border-radius: 10px; }
-.mt-sm .mt-ta-slot.lead .mt-ta-card { background: rgba(255, 252, 240, 0.065); border-color: rgba(255, 252, 240, 0.2); }
-.mt-sm .mt-ta-slot.idle .mt-ta-card { background: rgba(255, 252, 240, 0.022); border-color: rgba(255, 252, 240, 0.07); }
-.mt-sm .mt-ta-slot.st-needs .mt-ta-card { border: 1px solid color-mix(in srgb, var(--st-waiting) 80%, transparent); background: color-mix(in srgb, var(--st-waiting) 7%, #121210); }
-.mt-sm .mt-ta-slot.st-error .mt-ta-card { border: 1px solid color-mix(in srgb, var(--st-error) 80%, transparent); background: color-mix(in srgb, var(--st-error) 7%, #121210); }
-.mt-sm .mt-ta-slot.st-done .mt-ta-card { border: 1px solid color-mix(in srgb, var(--st-review) 65%, transparent); }
-.mt-sm .mt-ta-slot.st-working .mt-ta-card { border-color: transparent; }
-.mt-sm .mt-ta-slot.tagged .mt-ta-card { outline: 2px solid var(--accent); outline-offset: 4px; }
-.mt-sm .lv-far .mt-ta-slot.tagged .mt-ta-card { outline-width: 6px; outline-offset: 7px; }
-.mt-sm .mt-ta-full { gap: 4px; }
-.mt-sm .mt-ta-full .c1 { gap: 8px; }
-.mt-sm-lead { flex: none; font-size: 10.5px; font-weight: 600; line-height: 15px; padding: 0 5px; border-radius: 4px; border: 1px solid rgba(255, 252, 240, 0.28); color: var(--ln-dim); }
-.mt-sm .mt-ta-full .cname { font-size: 15.5px; font-weight: 550; color: var(--ln-strong); white-space: nowrap; text-overflow: ellipsis; display: block; overflow: hidden; }
-.mt-sm .mt-ta-full .cst { font-size: 12.5px; font-weight: 500; }
-.mt-sm .mt-ta-full .cst i { width: 7px; height: 7px; }
-.mt-sm .mt-ta-full .c2 { font-size: 12px; color: var(--ln-dim); gap: 0 6px; }
-.mt-sm .mt-ta-full .crole { font-size: 12px; font-weight: 500; color: var(--ln-text); }
-.mt-sm .mt-ta-slot.lead .crole { color: var(--ln-text); }
-.mt-sm .mt-ta-full .hb { font-size: 10px; font-weight: 600; border: 0; background: rgba(255, 252, 240, 0.08); color: var(--ln-text); border-radius: 4px; padding: 0 5px; line-height: 16px; }
-.mt-sm .mt-ta-full .c3 { font-size: 13.5px; color: var(--ln-text); }
-.mt-sm .mt-ta-full .c3 b { font-weight: 550; }
-.mt-sm .mt-ta-slot.idle .c3 { color: #bcb8ae; }
-.mt-sm .mt-ta-full .cerr { font-size: 12.5px; }
-.mt-sm .mt-ta-full .c4 { font-size: 12px; color: var(--ln-dim); }
-.mt-sm .mt-ta-full .cago { color: var(--ln-dim); font-weight: 400; }
-/* 멀리 타일: 이름 한 줄(넘치면 말줄임) + 상태. 화면 글 하한(이름 11.5px·상태 10px)은 --ik(1/배율) */
-.mt-sm .mt-ta-world.lv-far .mt-ta-card { padding: 10px 14px; }
-.mt-sm .mt-ta-world.lv-far .mt-ta-tile { justify-content: center; gap: 6px; }
-.mt-sm .mt-ta-world.lv-far .mt-ta-tile .tn { display: block; font-size: clamp(30px, calc(11.5px * var(--ik, 1)), 48px); font-weight: 550; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0; -webkit-line-clamp: unset; }
-.mt-sm .mt-ta-world.lv-far .mt-ta-tile .ts { font-size: clamp(24px, calc(10px * var(--ik, 1)), 40px); font-weight: 500; line-height: 1.15; }
-/* 관계 선: 종류마다 모양과 채도를 낮춘 색, 화살촉 */
-.mt-sm .mt-ta-edge { stroke-width: 1.6; opacity: 0.9; }
-.mt-sm .mt-ta-edge.k-spawn, .mt-sm .mt-sm-tip.k-spawn, .mt-sm .mt-ta-elab.k-spawn { --ec: #5fa98a; }
-.mt-sm .mt-ta-edge.k-role, .mt-sm .mt-sm-tip.k-role, .mt-sm .mt-ta-elab.k-role { --ec: #7d97c6; }
-.mt-sm .mt-ta-edge.k-prompt, .mt-sm .mt-sm-tip.k-prompt, .mt-sm .mt-ta-elab.k-prompt { --ec: #c48d70; }
-.mt-sm .mt-ta-edge.k-cross, .mt-sm .mt-sm-tip.k-cross, .mt-sm .mt-ta-elab.k-cross { --ec: #a28fcc; }
-.mt-sm .mt-ta-edge.k-role { stroke-dasharray: 7 5; }
-.mt-sm .mt-ta-edge.k-cross { stroke-width: 2.2; stroke-dasharray: 0.1 6; stroke-linecap: round; }
-.mt-sm-tip path { fill: var(--ec); }
-.mt-sm .lv-far .mt-ta-edge { stroke-width: 3.5; }
-.mt-sm .lv-far .mt-ta-edge.k-cross { stroke-width: 5; stroke-dasharray: 0.1 12; }
-.mt-sm .mt-ta-elab { transform: translate(-50%, -50%); font-size: 11.5px; font-weight: 500; padding: 1px 7px; border-radius: 5px; background: var(--canvas); border: 1px solid color-mix(in srgb, var(--ec) 70%, transparent); color: var(--ln-text); max-width: 200px; }
-/* 위 줄: 제목, 나를 기다리는 것·작업 중·작업 완료 알약, 줌, 닫기 */
-.mt-sm .mt-ta-hud { background: var(--ln-hud); border: 0 solid var(--ln-line); border-radius: 0; box-shadow: none; }
-.mt-sm-top { left: 0; right: 0; top: 60px; height: 52px; border-bottom-width: 1px !important; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 20px; box-sizing: border-box; min-width: 0; }
-.mt-sm-top .mt-ta-title { font-size: 15px; font-weight: 600; margin-right: 6px; }
-.mt-sm-top .mt-ta-attn { display: flex; gap: 6px; min-width: 0; overflow: hidden; align-items: center; }
-.mt-sm-pill { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--ln-line-2); background: transparent; color: var(--ln-text); font: 500 12.5px var(--font-ui); cursor: pointer; white-space: nowrap; flex: none; }
-.mt-sm-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); display: block; flex: none; }
-.mt-sm-pill b { font-weight: 600; color: var(--ln-strong); }
-.mt-sm-pill span { color: var(--ln-dim); }
-.mt-sm-pill.st-needs { border-color: color-mix(in srgb, var(--st-waiting) 55%, transparent); }
-.mt-sm-pill.st-error { border-color: color-mix(in srgb, var(--st-error) 55%, transparent); }
-.mt-sm-pill.quiet { cursor: default; border-color: transparent; }
-.mt-sm-pill:not(.quiet):hover { background: rgba(255, 252, 240, 0.05); }
-.mt-sm-zgrp { display: flex; align-items: center; gap: 2px; border: 1px solid var(--ln-line); border-radius: 9px; padding: 2px; }
-.mt-sm-zgrp .zb { height: 28px; min-width: 28px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--ln-text); cursor: pointer; font: 500 12.5px var(--font-ui); padding: 0 8px; }
-.mt-sm-zgrp .zb:hover { background: rgba(255, 252, 240, 0.06); }
-.mt-sm-zgrp .zb svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.mt-sm-zgrp .zpct { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ln-text); }
-.mt-sm .mt-ta-iconbtn { width: 36px; height: 36px; border-radius: 8px; color: var(--ln-text); }
-.mt-sm .st-needs { --sc: var(--st-waiting); } .mt-sm .st-error { --sc: #ef8099; } .mt-sm .st-working { --sc: var(--st-working); } .mt-sm .st-working.shell { --sc: #3fd18a; }
-.mt-sm .st-done { --sc: var(--st-review); } .mt-sm .st-ready { --sc: #a9a69b; } .mt-sm .st-sleeping { --sc: var(--st-sleeping); } .mt-sm .st-exited { --sc: #8d8a80; }
-/* 진행 중 빛: 시안처럼 테두리 전체가 옅게 보이고 가는 혜성이 돈다 */
-.mt-sm .mt-ta-world { --lf: 0.8; }
-.mt-sm .mt-ta-world.lv-far { --lf: 2; }
-.mt-sm .mt-mm-light { border-radius: calc(10px + 1px * var(--lf)); }
-.mt-sm .mt-mm-lring { border-radius: calc(10px + 6px * var(--lf)); }
-
-/* ---------- P153 r8: 작업 완료는 옛 지도처럼(테두리·왼쪽 띠·가로 그라데이션 + 꼬리표), 모든 배율에서. 폴더 띠 사이를 띄우고 띠 머리 선을 또렷하게. 카드 미리 보기 ---------- */
-.mt-sm .mt-ta-slot.st-done .mt-ta-card { border: 1px solid color-mix(in srgb, var(--st-review) 80%, transparent); box-shadow: inset 3px 0 0 var(--st-review); background: linear-gradient(90deg, color-mix(in srgb, var(--st-review) 18%, #151412) 0%, #151412 62%); }
-.mt-sm .mt-ta-world.lv-far .mt-mm-donetag { display: inline-flex; transform: scale(clamp(1.6, calc(var(--ik, 1) * 0.85), 3.2)); transform-origin: right top; }
-.mt-sm .mt-ta-tile .dim, .mt-sm-peek .dim { color: var(--ln-dim); }
-.mt-sm-band { border-top: 1px solid rgba(255, 252, 240, 0.22); border-bottom: 1px solid rgba(255, 252, 240, 0.08); }
-.mt-sm-band .mt-sm-spine { background: rgba(255, 252, 240, 0.02); }
-/* 미리 보기: 덮개 위 떠 있는 판(마우스를 받지 않는다) */
-.mt-sm-peek { position: absolute; z-index: 8; pointer-events: none; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; background: rgba(20, 19, 17, 0.98); border: 1px solid var(--ln-line-2); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; line-height: 1.4; color: var(--ln-text); max-height: calc(100% - 200px); overflow: hidden; }
-.mt-sm-peek.st-needs { border-color: color-mix(in srgb, var(--st-waiting) 60%, transparent); }
-.mt-sm-peek.st-error { border-color: color-mix(in srgb, var(--st-error) 60%, transparent); }
-.mt-sm-peek .pk1 { display: flex; align-items: center; gap: 8px; }
-.mt-sm-peek .pk1 b { font-size: 14.5px; font-weight: 600; color: var(--ln-strong); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-sm-peek .pst { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--sc); font-weight: 500; white-space: nowrap; }
-.mt-sm-peek .pst i { width: 7px; height: 7px; border-radius: 50%; background: var(--sc); display: block; }
-.mt-sm-peek .pk2 { color: var(--ln-dim); font-size: 12px; }
-.mt-sm-peek .lb { display: block; font-size: 11px; font-weight: 600; color: var(--ln-dim); margin-bottom: 1px; }
-.mt-sm-peek .pkt, .mt-sm-peek .pkq, .mt-sm-peek .pka { overflow-wrap: anywhere; }
-.mt-sm-peek .pka .txt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; color: #cfcbc1; }
-.mt-sm-peek .pkq { color: var(--attn-text); }
-.mt-sm-peek .opts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.mt-sm-peek .opts span { border: 1px solid var(--ln-line-2); border-radius: 5px; padding: 0 6px; color: var(--ln-text); font-size: 11.5px; }
-.mt-sm-peek .pke { color: #ffb3c1; overflow-wrap: anywhere; }
-.mt-sm-peek .pkv { display: flex; flex-direction: column; gap: 1px; font-size: 11.5px; }
-.mt-sm-peek .pks { margin: 0; padding: 7px 9px; border-radius: 6px; background: #0c0c0a; border: 1px solid var(--ln-line); font: 11px/1.35 var(--font-mono); color: #cfcbc1; white-space: pre; overflow: hidden; max-height: 160px; }
-.mt-sm-peek .pkn { font-size: 11.5px; }
-
-/* P155: 줄 머리 옮기기는 Alt+끌기만. Alt 없이는 줄 머리도 보기 칸처럼 시점 이동 커서이고 밑줄이 없다.
-   Alt를 누르고 있으면(.mt-ta-vp[data-alt="1"], MissionLineage.jsx) 줄 머리에 옮기기 커서와 강조 */
-.mt-sm .mt-sm-head { cursor: inherit; }
-.mt-sm .mt-sm-head:hover .wsn > span { text-decoration: none; }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-head { cursor: move; }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-head:hover { outline: 1px dashed var(--ln-line-2); outline-offset: 6px; border-radius: 4px; background: rgba(255, 252, 240, 0.04); }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-head:hover .wsn > span { text-decoration: underline; text-decoration-color: var(--ln-line-2); text-underline-offset: 4px; }
-.mt-sm.isle-moving .mt-ta-vp, .mt-sm.isle-moving .mt-sm-head { cursor: grabbing; }
-
-/* P153 r9: 사이드바에서 고른 세션 카드·워크스페이스 줄·폴더 띠를 세 번 반짝인다. 사용자 PC는 늘 움직임 줄이기라 OS 값이 아니라 판 설정 workLight를 따른다(켬 기본 = 돈다, 끔 = 멈춘 강조) */
-@keyframes mt-sm-blink { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 45% { box-shadow: 0 0 0 4px var(--ln-blink), 0 0 26px 2px var(--ln-blink); } }
-@keyframes mt-sm-blink-area { 0%, 100% { background-color: transparent; } 45% { background-color: rgba(255, 252, 240, 0.09); } }
-.mt-sm { --ln-blink: color-mix(in srgb, var(--accent) 75%, transparent); }
-.mt-sm .mt-ta-slot.blink .mt-ta-card { animation: mt-sm-blink 0.6s ease-in-out 3; }
-.mt-sm .mt-ta-world.lv-far .mt-ta-slot.blink .mt-ta-card { animation-name: mt-sm-blink; outline: 6px solid var(--ln-blink); outline-offset: 6px; }
-.mt-sm-row.blink, .mt-sm-band.blink { animation: mt-sm-blink-area 0.6s ease-in-out 3; outline: 2px solid var(--ln-blink); outline-offset: -2px; }
-html[data-work-light="off"] .mt-sm .blink, html[data-work-light="off"] .mt-sm .blink .mt-ta-card, html.mt-lite .mt-sm .blink .mt-ta-card { animation: none !important; outline: 3px solid var(--ln-blink); outline-offset: 4px; }
-@media not (prefers-reduced-motion: no-preference) { html[data-work-light="system"] .mt-sm .blink, html[data-work-light="system"] .mt-sm .blink .mt-ta-card { animation: none; outline: 3px solid var(--ln-blink); outline-offset: 4px; } }
-/* P153 r11: 관계 선(동료·계보), 깊이 접기 칩, Alt+카드 끌기(관계 바꾸기), 줄 잡는 자리(MissionLineage.jsx) */
-.mt-sm .mt-ta-edge.k-peer, .mt-sm .mt-sm-tip.k-peer { --ec: #b4b0a5; }
-.mt-sm .mt-sm-tip.k-peer circle { fill: var(--ec); }
-.mt-sm .mt-ta-edge.k-peer { stroke-width: 1.8; }
-.mt-sm .mt-ta-edge.k-lineage { --ec: rgba(255, 252, 240, 0.32); stroke-width: 1.2; stroke-dasharray: 2 6; stroke-linecap: round; opacity: 0.8; }
-.mt-sm .lv-far .mt-ta-edge.k-lineage { stroke-width: 2.4; stroke-dasharray: 3 10; }
-.mt-sm-fold { position: absolute; left: 100%; top: 50%; transform: translate(12px, -50%); z-index: 2; height: 34px; padding: 0 14px; border-radius: 17px; border: 1px dashed var(--ln-line-2); background: var(--ln-hud); color: var(--ln-dim); font: 600 16px var(--font-ui); white-space: nowrap; cursor: pointer; }
-.mt-sm-fold:hover, .mt-sm-fold:focus-visible { color: var(--ln-strong); border-color: var(--ln-dim); border-style: solid; }
-.mt-sm-fold.open { border-style: solid; }
-.mt-sm .lv-far .mt-sm-fold { height: auto; padding: 0.25em 0.8em; border-radius: 1em; font-size: clamp(20px, calc(10px * var(--ik, 1)), 34px); transform: translate(16px, -50%); }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-ta-card { cursor: move; }
-.mt-sm .mt-ta-slot.moving { z-index: 8; opacity: 0.85; pointer-events: none; }
-.mt-sm .mt-ta-slot.moving .mt-ta-card { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); border-color: var(--ln-dim); }
-.mt-sm .mt-ta-slot.drop-target .mt-ta-card { outline: 2px solid var(--ln-drop, #8fb7a5); outline-offset: 4px; }
-.mt-sm.mt-ta.card-moving .mt-ta-vp, .mt-sm .mt-ta-vp.card-moving { cursor: move; }
-.mt-sm-drop { position: absolute; z-index: 7; box-sizing: border-box; border: 2px dashed var(--ln-drop, #8fb7a5); border-radius: 10px; background: rgba(143, 183, 165, 0.07); pointer-events: none; }
-.mt-sm-drop[data-kind="peer"] { --ln-drop: #b4b0a5; border-color: var(--ln-drop); background: rgba(180, 176, 165, 0.07); }
-.mt-sm-drop[data-kind="none"] { --ln-drop: #a3a097; border-color: var(--ln-drop); background: rgba(163, 160, 151, 0.06); }
-.mt-sm-drop .lb { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 3px 9px; border-radius: 6px; background: var(--ln-hud); border: 1px solid var(--ln-line-2); color: var(--ln-strong); font: 600 12.5px var(--font-ui); white-space: nowrap; }
-.mt-sm .lv-far .mt-sm-drop { border-width: max(4px, calc(2px * var(--ik, 1))); border-radius: 14px; }
-.mt-sm .lv-far .mt-sm-drop .lb { font-size: max(20px, calc(12.5px * var(--ik, 1))); padding: 0.2em 0.6em; border-radius: 0.4em; }
-.mt-sm-grab { position: absolute; left: 0; top: 0; bottom: 0; pointer-events: none; border-radius: 6px; }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-grab { pointer-events: auto; cursor: move; }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-grab:hover, .mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-grab:has(+ .mt-sm-head:hover) { background: rgba(255, 252, 240, 0.04); outline: 1px dashed var(--ln-line-2); outline-offset: -6px; }
-.mt-sm.isle-moving .mt-sm-grab { cursor: grabbing; }
-
-/* P157 세션 맵: (1) 예전에는 설정의 호출자 목록(.mt-ln-row:hover)이 세션 맵 줄에도 걸렸다. P161에서 세션 맵 이름 머리를 .mt-sm-*로 나눠 그 덮개 줄은 없앴다.
-   (2) 옮기기 안내는 Alt를 누른 동안에만 작은 글로(풍선 title은 없앴다). (3) 폴더 기둥은 폭이 이름에 맞춰 늘고(style width, lib/mission-lineage.js spineWidth) 이름은 말줄임 없이, 수는 두 줄 */
-.mt-sm-althint { display: none; font-size: 12px; color: var(--ln-dim); white-space: nowrap; }
-.mt-sm .mt-ta-vp[data-alt="1"] .mt-sm-althint { display: block; }
-.mt-sm .lv-far .mt-sm-althint { font-size: clamp(18px, calc(9px * var(--ik, 1)), 26px); }
-.mt-sm-spine .fn { overflow: visible; text-overflow: clip; }
-.mt-sm-spine .fs { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
-
-/* ---------- P158: 명령줄 위 전달 칩 다듬기 ----------
-   세션 맵이 열린 동안에는 판의 칩 줄(.mt-chips)이 덮개 밑에 숨으므로 그 자리(54px)를 비우지 않고 명령줄 바로 위(판의 칩 줄과 같은 8px 사이)에 붙인다.
-   bottom이 바 높이(100%)를 따르므로 명령줄이 여러 줄로 자라도, 사이드바·창 크기로 바 너비가 바뀌어도 따라간다. 너비는 바 너비 안(가장자리를 넘지 않음) */
-.mt-bottom[data-mission="1"] .mt-bottom-above { bottom: calc(100% + 8px); width: 100%; }
+/* ---------- P158: 명령줄 위 전달 칩 다듬기 ---------- */
 /* 대기 중 칩의 수정: 칩이 글 칸으로 바뀐다(머리 줄 · 글 칸 · 단추 줄) */
 .mt-delivery.mt-delivery-edit { flex-direction: column; align-items: stretch; height: auto; width: min(560px, 100%); max-width: none; padding: 8px 10px; gap: 6px; border-radius: 14px; }
 .mt-delivery-edit-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2025,30 +1629,9 @@ html[data-work-light="off"] .mt-sm .blink, html[data-work-light="off"] .mt-sm .b
 .mt-cmd-img-preview img { display: block; max-width: 240px; max-height: 240px; border-radius: 6px; }
 .mt-cmd-img-preview span { font-size: 11px; color: color-mix(in srgb, var(--chrome-text) 70%, transparent); }
 
-/* P163: 세션 맵 얇은 줄(하위가 셋 이상인 세션 아래 절전 하위). 카드와 같은 폭, 높이 LINE.THIN(30), 상태 점 + 이름 + 지난 시간(흐리게) 한 줄 */
-.mt-sm .mt-ta-slot.thin { border-radius: 7px; }
-.mt-sm .mt-ta-slot.thin .mt-ta-card { padding: 0 12px; border-radius: 7px; display: flex; align-items: center; }
-.mt-sm-thin { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; font-size: 13px; line-height: 1; }
-.mt-sm-thin i { flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--sc); box-sizing: border-box; }
-.mt-sm-thin .cname { min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ln-text); font-weight: 500; }
-.mt-sm-thin .cago { flex: none; color: var(--ln-dim); font-size: 12px; }
-.mt-sm .mt-ta-world.lv-far .mt-ta-slot.thin .mt-ta-card { padding: 0 12px; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-thin { font-size: clamp(19px, calc(10px * var(--ik, 1)), 23px); gap: 12px; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-thin i { width: 12px; height: 12px; border-width: 2.5px; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-thin .cago { font-size: 18px; }
-
-/* P377 glide: 세션 맵 이름표·꼬리표 무리의 배수가 미끄러지기(.glide) 동안 세계와 같은 곡선으로 따라간다(MissionLineage.jsx fitLabels) */
-.mt-ta-world.glide [data-lq], .mt-ta-world.glide .mt-sm-tags { transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1), width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
 /* P164: 쉬는 세션 카드의 뒤 일 표시(뒤 셸·뒤 하위 에이전트). 작업 중 빛과 달리 조용한 무채색 알약, 움직이지 않는다. 끝나면 사라진다 */
 .mt-bg-ico { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .mt-bg-badge { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(255, 252, 240, 0.18); background: rgba(255, 252, 240, 0.05); color: #cfcbc1; font-size: 11.5px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
-.mt-sm .mt-ta-full .c1 .mt-bg-badge { align-self: center; }
-.mt-bg-tile { display: inline-flex; align-items: center; gap: 0.2em; margin-left: 0.4em; color: #cfcbc1; font-size: 0.8em; font-weight: 500; }
-.mt-sm-peek .pkbg { display: flex; flex-direction: column; gap: 2px; color: var(--ln-text); }
-.mt-sm-peek .pkbg .it { display: flex; align-items: baseline; gap: 6px; font-size: 12px; min-width: 0; }
-.mt-sm-peek .pkbg .it .mt-bg-ico { align-self: center; color: var(--ln-dim); }
-.mt-sm-peek .pkbg .it b { font-weight: 600; flex: none; }
-.mt-sm-peek .pkbg .it .lbl { font-family: var(--font-mono); font-size: 11.5px; color: #cfcbc1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- P165: 음성 입력(Voice.jsx) ----------
    명령줄 왼쪽 마크 옆의 마이크 단추. 듣는 중은 빨간 점(고정 표시, 움직이지 않는다), 연결 중은 흐리게, 오류는 빨간 테두리.
@@ -2101,14 +1684,12 @@ html[data-work-light="off"] .mt-sm .blink, html[data-work-light="off"] .mt-sm .b
 .mt-deliveries > .mt-delivery > b { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; }
 .mt-deliveries > .mt-delivery > .mt-delivery-text { min-width: 56px; }
 .mt-deliveries > .mt-delivery > button, .mt-deliveries > .mt-delivery > .mt-dq-nowwrap { flex: none; }
-/* 창 높이의 1/3까지. 스크롤은 이 상자 하나만 한다. 폭은 .mt-bottom-above가 아니라 판에서 정한다(세션 맵에서는 그 칸이 명령줄만큼 좁다) */
+/* 창 높이의 1/3까지. 스크롤은 이 상자 하나만 한다. 폭은 .mt-bottom-above가 아니라 판에서 정한다 */
 .mt-qpop { flex: none; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: min(640px, 90vw, calc(var(--mt-stage-w, 100vw) - 148px)); max-height: max(120px, min(33vh, calc(100vh - 300px - var(--mt-cmd-grow, 0px)))); overflow-y: auto; padding: 6px; border-radius: 16px; background: var(--panel); border: 1px solid var(--panel-line); box-shadow: var(--panel-shadow); container-type: inline-size; }
 .mt-qpop > * { flex: none; }
 .mt-qpop > .mt-delivery { max-width: none; box-shadow: none; }
 .mt-qpop > .mt-dq { width: 100%; box-shadow: none; }
 .mt-qpop .mt-dq-list { max-height: none; overflow: visible; }
-/* 상태 열이 열린 세션 맵은 명령줄이 왼쪽으로 치우친다. 가운데로 넘치면 판 왼쪽 밖으로 잘리므로 왼쪽 끝에 맞춘다 */
-body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] .mt-qpop { align-self: safe center; }
 /* 좁으면 단추를 아랫줄로 내려 글 자리를 남긴다 */
 @container (max-width: 520px) {
   .mt-qpop .mt-dq-item { flex-wrap: wrap; row-gap: 2px; padding: 4px; }
@@ -2141,40 +1722,11 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] .mt-qpop { align-self: safe ce
 .mt-voice-pill-time { font-variant-numeric: tabular-nums; color: var(--badge-text); font-weight: 600; }
 .mt-voice-pill-stop { padding: 4px 9px; border-radius: 11px; background: var(--badge); color: #fff; font-weight: 600; }
 
-/* P178: 세션 맵 폴더 기둥·줄 머리 글은 배율 계단마다 세계 크기를 바꿔 화면에서 거의 같은 크기로 읽힌다(글 크기는 MissionLineage.jsx가 배치 lay.px로 바로 쓴다). 아이콘·알약 안 여백은 글을 따른다 */
-.mt-sm .mt-sm-head .mt-ta-iico { width: 1em; height: 1em; flex: none; }
-.mt-sm .mt-sm-head .wsn { gap: 0.5em; }
-.mt-sm .mt-ta-world .mt-sm-head .wsc > span { padding: 0.2em 0.65em; gap: 0.4em; border-radius: 0.5em; }
-.mt-sm .mt-ta-world .mt-sm-head .wsc i { width: 0.55em; height: 0.55em; }
-.mt-sm .mt-ta-world .mt-sm-head { top: 22px; }
-/* P178: 요약 열 줄에 마우스를 올리면 그 카드 강조 */
-.mt-sm .mt-ta-slot.sum-hot .mt-ta-card { outline: max(2px, calc(2px * var(--ik, 1))) solid var(--ln-strong); outline-offset: max(3px, calc(3px * var(--ik, 1))); }
-
-/* P179: 세션 맵 오른쪽 요약 열 = 옛 열 지도의 요약 열(SummaryColumn.jsx, .mt-mm-sum 모양 그대로). 위 줄 아래부터 창 바닥까지 오른쪽 끝에 붙고,
-   떠 있는 상자·제목 없이 왼쪽 세로 줄 하나로 지도와 나뉜다. 접기는 열 왼쪽 가장자리의 작은 단추(접히면 창 오른쪽 끝) */
-.mt-sm .mt-sm-sum { display: flex; right: 0; top: 112px; bottom: 0; z-index: 6; padding: 18px 20px 14px; border-left-width: 1px; border-color: var(--panel-line); background: var(--canvas); color: var(--text); font-family: var(--font-ui); }
-.mt-sm .mt-sm-sum-edge { top: 124px; right: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 18px; min-height: 40px; padding: 4px 0; box-sizing: border-box; border-width: 1px 0 1px 1px; border-color: var(--panel-line); border-radius: 8px 0 0 8px; background: var(--canvas); color: var(--dim); cursor: pointer; }
-.mt-sm .mt-sm-sum-edge:hover, .mt-sm .mt-sm-sum-edge:focus-visible { color: var(--text); background: var(--panel-2); outline: none; }
-.mt-sm-sum-edge svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.mt-sm-sum-edge b { font: 600 11px var(--font-mono); color: var(--attn); }
-/* 열이 펼쳐진 동안 아래 명령줄은 지도 칸(열을 뺀 폭) 가운데에 */
-body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 2); width: min(max(480px, 56%), 960px, calc(100% - 288px - 64px)); }
-
 /* P195: 프로젝트 열기의 Git 저장소로 시작 */
 .mt-modal label.mt-wsgit { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; } /* 대화상자 label의 격자 대신 한 줄 */
 .mt-modal label.mt-wsgit input { width: auto; flex: none; margin: 0; }
 .mt-modal label.mt-wsgit[data-disabled] { cursor: not-allowed; color: var(--dim); }
 .mt-wsgit-hint { font-size: 12px; margin: 2px 0 4px 24px; }
-
-/* P202: 세션 맵 오늘·이전 이름표. 두 열 = 열 위 머리(이름 + 밑줄), 한 열·휴대폰 = 두 칸 사이 가로 줄(위 "오늘", 아래 "이전"). 움직임 없음 */
-.mt-sm-sec { position: absolute; box-sizing: border-box; pointer-events: none; color: var(--ln-dim); font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
-.mt-sm-sec.head { display: flex; align-items: flex-end; padding: 0 0 18px 6px; border-bottom: 2px solid var(--ln-line-2); }
-.mt-sm-sec.head.today { color: var(--ln-strong); border-bottom-color: rgba(255, 252, 240, 0.32); }
-.mt-sm-sec.line { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding-left: 6px; }
-.mt-sm-sec.line > i { display: block; height: 0; margin-left: -6px; border-top: 2px solid rgba(255, 252, 240, 0.26); }
-.mt-sm-sec.line .up { color: var(--ln-strong); }
-.mt-sm-sec.line .up::after { content: ' ↑'; }
-.mt-sm-sec.line .dn::after { content: ' ↓'; }
 
 /* P203: AGY 승인 방식 안내(호출자 편집 틀, 승인 칸 아래 한 줄) */
 .mt-ln-agynote { font-size: 12px; line-height: 1.4; color: var(--warn); margin: -2px 0 2px 112px; }
@@ -2297,7 +1849,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-cmd-steer-key > kbd { flex: none; }
 .mt-cmd-steer-key > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
-/* ---------- P284: 결정 카드(위 오른쪽 "결정 n" 알약과 목록, 세션 카드·세션 맵 표식, 휴대폰 알약·시트). 응답 필요(노랑)와 따로 청록 ---------- */
+/* ---------- P284: 결정 카드(위 오른쪽 "결정 n" 알약과 목록, 세션 카드 표식, 휴대폰 알약·시트). 응답 필요(노랑)와 따로 청록 ---------- */
 .mt-cp.decision { gap: 7px; border-color: var(--teal); background: var(--teal-bg); color: var(--white); }
 .mt-cp.decision b { font-weight: 700; color: var(--white); }
 .mt-dc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 8px var(--teal); }
@@ -2315,8 +1867,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-dc-input { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--panel-line-2); background: var(--field-bg); color: var(--text); font: inherit; font-size: 13px; }
 .mt-dc-input:focus { outline: none; border-color: var(--teal); }
 .mt-dc-mark { flex: none; padding: 0 6px; border-radius: 6px; background: var(--teal-bg); border: 1px solid var(--teal); color: var(--white); font-size: 11.5px; font-weight: 700; line-height: 16px; white-space: nowrap; }
-.mt-dc-mark.map { margin-left: 4px; font-size: 10.5px; line-height: 14px; }
-.mt-dc-mark.map.tile { margin-left: .4em; font-size: .55em; line-height: 1.5; vertical-align: middle; }
 .mt-pl-pill.st-decision { border-color: var(--teal); background: var(--teal-bg); }
 .mt-pl-pill.st-decision i { background: var(--teal); }
 .mt-dc-sheet { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; justify-content: flex-end; }
@@ -2383,10 +1933,9 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-ut-note.error { background: none; border-color: var(--warn); color: var(--warn); }
 .mt-ut-note + .mt-dc-x { margin-left: 0; }
 
-/* P296: 자체 오케스트레이션 표(판 카드 머리, 세션 맵 카드, 런처 목록·창) */
+/* P296: 자체 오케스트레이션 표(판 카드 머리, 런처 목록·창) */
 .mt-orch-tag { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 0 6px; height: 16px; border-radius: 8px; font-size: 10px; line-height: 16px; font-weight: 600; letter-spacing: .02em; color: var(--mt-orch-fg, #7c5cc4); background: var(--mt-orch-bg, rgba(124, 92, 196, 0.13)); white-space: nowrap; }
 .mt-orch-tag.busy { color: var(--mt-orch-busy-fg, #2f7d4f); background: var(--mt-orch-busy-bg, rgba(47, 125, 79, 0.14)); }
-.mt-orch-tag.map { margin-left: 4px; }
 .mt-ln-orch-row { display: flex; align-items: flex-start; gap: 6px; }
 .mt-ln-orch-row input { margin-top: 2px; }
 .mt-ln-orch-note { font-size: 12px; color: var(--mt-dim, #888); line-height: 1.4; }
@@ -2448,7 +1997,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-dc-mark.mt-dc-ride { margin-right: 4px; background: none; border-style: dashed; color: var(--teal); font-weight: 600; }
 /* 할 일 카드 합치기(2026-12-10): 결정·실행·확인 한 몸통(Decisions.jsx AnswerBody). 보기 단추는 앞세우지 않고(테두리만, 추천은 작은 표식) 긴 글은 여러 줄로 감긴다.
    넘침 버그(사람: 추천안·결정 글이 길면 오른쪽으로 늘어나 UI 경계를 뚫음): 목록·미니 창의 칸 폭을 minmax(0, 1fr)로 묶고 카드 안 줄은 min-width 0으로 줄어들게 한다 */
-.mt-dc-list, .mt-sm-todopop, .mt-sm-todopop-body { grid-template-columns: minmax(0, 1fr); }
+.mt-dc-list { grid-template-columns: minmax(0, 1fr); }
 .mt-dc-list { overflow-x: hidden; }
 .mt-dc-row > *, .mt-dc-opts, .mt-dc-answer, .mt-ut-acts, .mt-ut-cmds { min-width: 0; }
 .mt-dc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2465,7 +2014,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-prog-chip.finished { color: var(--text-dim, #8a8580); border-color: rgba(138, 133, 128, 0.35); background: transparent; }
 .mt-prog-chip.failed { color: #c0503c; border-color: rgba(192, 80, 60, 0.45); }
 .mt-prog-chip:hover { filter: brightness(1.15); }
-.mt-prog-chip.map { margin-left: 4px; cursor: inherit; }
 .mt-prog-pop { position: fixed; z-index: 9000; width: 320px; max-height: 360px; overflow: auto; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.1); background: #1c1b19; color: #e8e4de; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font: 12px/1.45 var(--font-ui, system-ui); }
 .mt-prog-pop .pp-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
 .mt-prog-pop .pp-head b { font-weight: 700; }
@@ -2483,15 +2031,7 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-prog-pop .pp-row.st-failed .pp-st { color: #e07a63; }
 .mt-prog-pop .pp-dur { min-width: 44px; text-align: right; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: #a8a39c; }
 .mt-prog-pop .pp-note { margin-top: 8px; color: #8a8580; font-size: 11px; }
-.mt-sm-peek .pkpg { display: flex; flex-direction: column; gap: 2px; }
-.mt-sm-peek .pkpg .it { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mt-sm-peek .pkpg .it i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: #6d6862; }
-.mt-sm-peek .pkpg .it.st-running i { background: #4caf74; }
-.mt-sm-peek .pkpg .it.st-failed i { background: #d0614b; }
-.mt-sm-peek .pkpg .it .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-ta-card .c2 .mt-prog-chip.map { margin-left: 8px; flex: none; }
 .mt-prog-chip.tile { margin-left: 6px; height: auto; padding: 0 .4em; border-radius: .6em; font-size: .72em; line-height: 1.4; cursor: inherit; }
-.mt-ta-full .c2 .cmodel { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* P300: 칩이 있으면 모델 이름이 먼저 줄어든다 */
 
 /* P302: 사이드바 단추는 창(사이드바가 열리면 판 칸) 왼쪽 끝에 붙은 탭이다. 그 오른쪽 DEV 표·알약도 함께 당겨진다(topFit은 잰 offsetLeft를 쓴다) */
 .mt-cluster.tl { left: 0; }
@@ -2510,7 +2050,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-plan-ring { width: .65em; height: .65em; border-radius: 50%; border: 1.5px solid currentColor; flex: none; }
 .mt-plan-udot { width: .5em; height: .5em; border-radius: 50%; background: var(--teal); flex: none; display: inline-block; }
 .mt-plan-mgr { display: inline-flex; flex: none; align-items: center; margin-left: 4px; }
-.mt-plan-mgr.map .mt-plan-chip { font-size: 9.5px; height: 15px; padding: 0 5px; }
 .mt-plan-menu { position: fixed; z-index: 1200; min-width: 220px; max-width: 320px; padding: 4px; display: grid; gap: 2px; background: var(--panel); border: 1px solid var(--panel-line-2); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
 .mt-plan-mi { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
 .mt-plan-mi:hover { background: var(--panel-2); }
@@ -2705,40 +2244,10 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-ln-cflag { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 6px; border-radius: 50%; font-size: 10px; font-weight: 700; background: var(--warn); color: var(--canvas, #111); vertical-align: 1px; }
 /* P330: 틀이 넘칠 때도 명령 미리보기 줄은 줄어들지 않는다(명령줄 전체가 보이게) */
 .mt-ln-form > .mt-ln-preview { flex-shrink: 0; min-height: max-content; } /* 넘치는 그리드에서 overflow:hidden 칸은 0까지 줄어든다 */
-/* ---------- P331: 세션 맵 할 일 배지(MapTodo.jsx TodoBadge: 하늘색 꼬리표, P333부터 오른쪽 위 작업 완료 꼬리표 .mt-mm-donetag와 한 무리 .mt-sm-tags, 자리·크기는 끝의 P333 덩어리)와
-   그 자리 답하기 미니 창(TodoPop: 할 일 목록 카드 .mt-dc-row를 그대로, 카드 위·아래·옆에 떠서 끌기·확대를 따라간다). 판에는 어두운 테마 하나뿐이다 ---------- */
-.mt-sm { --todo-sky: #7cc8f4; --todo-ink: #0a2131; }
-.mt-sm-todo { display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 6px 0 4px; border-radius: 8px; background: var(--todo-sky); color: var(--todo-ink); font: 700 10px/15px var(--font-ui); letter-spacing: .01em; white-space: nowrap; }
-.mt-sm-todo svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-.mt-sm-todo b { margin-left: 1px; font-weight: 800; }
-.mt-sm-todopop { position: absolute; left: 0; top: 0; z-index: 9; width: 380px; max-width: calc(100% - 16px); max-height: min(62vh, 460px); overflow: auto; box-sizing: border-box; display: grid; gap: 6px; padding: 7px 8px 8px; border-radius: 10px;
-  background: rgba(20, 19, 17, 0.98); border: 1px solid color-mix(in srgb, var(--todo-sky) 55%, transparent); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55); color: var(--ln-text); cursor: default; user-select: text; }
-.mt-sm-todopop-head { display: flex; align-items: center; gap: 6px; padding: 0 2px; height: 22px; font-size: 12px; color: var(--ln-dim); }
-.mt-sm-todopop-head .ttl { display: inline-flex; align-items: center; gap: 4px; color: var(--todo-sky); font-weight: 700; }
-.mt-sm-todopop-head .ttl svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.mt-sm-todopop-head .pg { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; font-size: 11.5px; }
-.mt-sm-todopop-head .pgb, .mt-sm-todopop-head .x { border: 0; background: none; color: var(--ln-dim); cursor: pointer; font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 5px; }
-.mt-sm-todopop-head .pgb:hover, .mt-sm-todopop-head .x:hover { background: rgba(255, 252, 240, 0.08); color: var(--ln-text); }
-.mt-sm-todopop-head .x { margin-left: auto; }
-.mt-sm-todopop-head .pg + .x { margin-left: 0; }
-.mt-sm-todopop-body { display: grid; min-width: 0; }
-.mt-sm-todopop .mt-dc-row { background: rgba(255, 252, 240, 0.045); }
-/* ---------- P333·P335: 세션 맵 카드 꼬리표 무리(MissionLineage.jsx Card .mt-sm-tags): 오른쪽 위에 세로로 쌓는다. 작업 완료 꼬리표가 위 테두리에 걸친 자리,
-   할 일 배지는 그 바로 위(오른쪽 끝 맞춤). 하나만 있으면 그것이 테두리 자리. PC 세션 맵만 22px·14px(P333 19px·11.5px도 맞춤 배율에서 안 보였다, 사용자 2026-11-23).
-   배율이 작으면 무리째 --tk배(lib/mission-lineage.js tagScale: 이름표 계단을 따라 화면 글 13px 안팎, 4.4배까지), 기준은 무리의 오른쪽 아래(카드 안으로 걸치는 깊이 11px가 그대로, 멀리 타일 이름을 덮지 않는다).
-   배치는 그 높이만큼 카드 위를 비운다(tagPass: 위 카드·줄 위 끝과 겹치지 않게) ---------- */
-.mt-sm-tags { position: absolute; right: 18px; bottom: calc(100% - 11px); z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; transform: scale(var(--tk, 1)); transform-origin: right bottom; }
-.mt-sm-tags:empty { display: none; }
-.mt-sm-tags .mt-sm-todo, .mt-sm-tags .mt-mm-donetag { position: static; height: 22px; padding: 0 9px 0 7px; gap: 4px; border-radius: 11px; font: 700 14px/22px var(--font-ui); box-shadow: 0 0 0 2px #151412; }
-.mt-sm-tags .mt-sm-todo svg, .mt-sm-tags .mt-mm-donetag svg { width: 13px; height: 13px; }
-.mt-sm-tags .mt-sm-todo { pointer-events: auto; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-tags .mt-mm-donetag { transform: none; }
-.mt-sm .mt-ta-slot.thin .mt-sm-tags { right: 12px; bottom: calc(100% + 2px); transform-origin: right bottom; } /* 얇은 줄은 무리 전체가 테두리 위(키워도 다음 줄에 닿지 않게) */
 
 /* P334: 일 기록(atrium done --record) 단추와 보기 창 */
 .mt-rec-chip { display: inline-flex; align-items: center; flex: none; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--info) 45%, transparent); background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); font: 600 11.5px/1 var(--font-ui, system-ui); cursor: pointer; white-space: nowrap; }
 .mt-rec-chip:hover { background: color-mix(in srgb, var(--info) 22%, transparent); }
-.mt-rec-chip.map { height: 17px; padding: 0 5px; margin-left: 4px; font-size: 10.5px; }
 .mt-node.z-small .mt-node-head .mt-rec-chip { display: none; }
 .mt-record { position: fixed; right: 74px; top: 60px; bottom: 60px; width: min(820px, 56vw); z-index: 1150; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--panel-line-2, var(--panel-line)); border-radius: var(--panel-radius, 12px); box-shadow: var(--panel-shadow, 0 18px 44px rgba(0,0,0,.5)); color: var(--text); }
 .mt-record-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--panel-line); white-space: nowrap; min-width: 0; }
@@ -2844,12 +2353,6 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-guard-resume { margin-left: 2px; padding: 0 .45em; height: 1.2em; border-radius: .6em; border: none; background: #8cc8ff; color: #0b1a2a; font: 700 .9em/1.2em var(--font-ui); cursor: pointer; }
 .mt-guard-resume:disabled { filter: brightness(.7); cursor: default; }
 .mt-guard-badge.list { margin-left: 6px; font-size: .78em; }
-.mt-sm-tags .mt-guard-badge.map { pointer-events: auto; height: 22px; padding: 0 9px 0 7px; gap: 5px; border-radius: 11px; font: 700 14px/22px var(--font-ui); box-shadow: 0 0 0 2px #151412; border: none; }
-.mt-sm-tags .mt-guard-badge.map.k-suspect { background: var(--bad); color: #24070d; }
-.mt-sm-tags .mt-guard-badge.map.k-heavy { background: var(--warn); color: #2a1d02; }
-.mt-sm-tags .mt-guard-badge.map.paused { background: #8cc8ff; color: #0b1a2a; }
-.mt-sm-tags .mt-guard-badge.map .mt-guard-resume { background: #0b1a2a; color: #8cc8ff; height: 17px; font-size: 12px; line-height: 17px; }
-.mt-ta-world.lv-far .mt-sm-tags .mt-guard-badge.map { display: none; }
 .mt-cp.res.guard { box-shadow: inset 0 0 0 1px rgba(224, 96, 122, .7); }
 .mt-chip.mt-res-guard.k-suspect { box-shadow: inset 2px 0 0 var(--bad); }
 .mt-chip.mt-res-guard.k-heavy { box-shadow: inset 2px 0 0 var(--warn); }
@@ -2869,37 +2372,14 @@ body:has(.mt-sm-sum) .mt-bottom[data-mission="1"] { left: calc((100% - 288px) / 
 .mt-guard-line { margin-top: 2px; }
 .mt-guard-line .mt-guard-badge.list { margin-left: 0; }
 
-/* P347: 위 오른쪽 세션 맵 단추는 점(연결 상태 색) 옆에 늘 "세션 맵" 글. 연결이 나쁘면 까닭 글이 뒤에 붙는다 */
+/* 연결 알약: 잘 붙어 있으면 점만, 나쁘면 까닭 글이 붙는다 */
 .mt-cp.conn { gap: 7px; }
 .mt-conn-state { font-weight: 500; }
-/* P347: 세션 맵 오른쪽 아래 선 범례(수 줄·긴 문단 대신). 견본은 맵 선과 같은 색·모양(.mt-ta-edge.k-*), 짧게 줄인 무늬 */
-.mt-mm-legend { padding-top: 10px; }
-.mt-mm-legend-list { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--text-2); }
-.mt-mm-li { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.mt-mm-sw { flex: none; overflow: visible; }
-.mt-mm-sw .mt-ta-edge { stroke-width: 2; opacity: 1; }
-.mt-mm-sw .mt-ta-edge.k-role { stroke-dasharray: 5 3; }
-.mt-mm-sw .mt-ta-edge.k-cross { stroke-width: 2.6; stroke-dasharray: 0.1 5; stroke-linecap: round; }
-.mt-mm-sw .mt-ta-edge.k-lineage { stroke-width: 1.6; stroke-dasharray: 2 4; stroke-linecap: round; }
-.mt-mm-sw-dot { fill: #b4b0a5; }
 /* P348: 메모리 알약 펼침의 세션 목록(판 전체 값 위, 폭주·무거움 먼저) */
 .mt-res-top { display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line, rgba(255, 255, 255, .08)); }
 .mt-res-every { margin-left: auto; font-size: .85em; font-weight: 400; }
 
-/* ---------- P349: PC 세션 맵의 작업 중 빛 비용 줄이기(생김새는 그대로, 측정은 작업 기록).
-   1) 빛 층(.mt-mm-light)을 따로 합성 층으로 올린다(will-change). 빛 회전(steps(72), 초당 30번)은 주 스레드 애니메이션이라(합성 실패) 바뀔 때마다
-      세계 층 전체를 다시 층 나누기(Layerize) 했다. 빛 층이 제 층이면 그 안만 다시 그려 Layerize가 일하는 카드 10장에 16 → 0.3ms/초.
-   2) 세션 맵을 끌거나 휠·핀치로 움직이는 동안(data-moving, MissionLineage paint) 도는 고리(.mt-mm-lring)를 숨긴다. 판 노드 둘레(P128a)와 같은 뜻이다.
-      멈추기만(P210 holdLights) 하면 가리개 층이 남아 움직일 때 Layerize·GPU가 빛 끔보다 컸다. 빛 층의 옅은 상태 색 테두리·바탕·빛 그림자는 남고,
-      멈추고 160ms 뒤 다시 보이면 애니메이션이 새로 시작해 박자를 문서 시간 0에 맞춘다(onLightStart). 움직이는 동안은 빛 층의 따로 층(1)도 내린다:
-      남겨 두면 세계 배율이 바뀔 때마다 카드 수만큼 층을 다시 나눠 Layerize가 빛 끔의 1.7배였다. 휴대폰 맵(phone.css, 따로 멈춤)은 건드리지 않는다 */
-html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) [data-role="mission"]:not([data-moving="1"]) .mt-mm-light { will-change: transform; }
-@media (prefers-reduced-motion: no-preference) {
-  html:not(.mt-lite)[data-work-light="system"] [data-role="mission"]:not([data-moving="1"]) .mt-mm-light { will-change: transform; }
-}
-[data-role="mission"][data-moving="1"] .mt-mm-lring { display: none; }
-
-/* P354: 시선 태그(GazeTag.jsx). 시선으로 명령줄 받는 이가 된 판 노드는 세션 맵의 태그된 카드(바깥 테)와 같은 말씨로, 더 옅은 점선 테.
+/* P354: 시선 태그(GazeTag.jsx). 시선으로 명령줄 받는 이가 된 판 노드의 옅은 점선 테.
    명령줄의 태그·받는 이 칩은 사람이 고른 태그보다 옅은 점선이고, 바뀔 때 부드럽게 나타난다(움직임 줄이기면 바로) */
 .mt-node.gazed { outline: calc(2px * var(--inv, 1)) dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: calc(5px * var(--inv, 1)); }
 .mt-node.gazed.selected { outline: none; }
@@ -2910,10 +2390,9 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ut-termtag { flex: none; padding: 0 6px; border-radius: 5px; font-size: 10.5px; font-weight: 700; line-height: 16px; white-space: nowrap; background: var(--panel-2); color: var(--dim); border: 1px solid var(--panel-line-2); }
 .mt-ut-term .mt-ut-acts { display: flex; align-items: center; gap: 8px; }
 
-/* P359: API 키 과금 세션 표시(노드·세션 맵 카드·런처 목록·휴대폰)와 설정 › 런처의 API 키 칸 */
+/* P359: API 키 과금 세션 표시(노드·런처 목록·휴대폰)와 설정 › 런처의 API 키 칸 */
 .mt-api-tag { display: inline-flex; align-items: center; height: 1.45em; padding: 0 .4em; margin-left: .35em; border-radius: .35em; font-size: .78em; font-weight: 700; letter-spacing: .03em; line-height: 1; color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-bg); white-space: nowrap; flex: none; vertical-align: middle; }
 .mt-badge.mt-api-tag.node { margin-left: 0; }
-.mt-api-tag.map { margin-left: .4em; font-size: .85em; }
 .mt-apikey { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--panel-line-2); border-radius: 10px; }
 .mt-apikey-head { display: flex; align-items: center; gap: 8px; }
 .mt-apikey-title { font-weight: 700; }
@@ -2946,7 +2425,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 /* ---------- P361: SDK 세션 금액 칩(P366: 장부를 걷고 남긴 것) ---------- */
 .mt-cr-cost { display: inline-flex; align-items: center; height: 1.45em; padding: 0 .4em; margin-left: .35em; border-radius: .35em; font-family: var(--font-mono); font-size: .78em; color: var(--dim); border: 1px solid var(--panel-line-2); white-space: nowrap; flex: none; vertical-align: middle; }
 .mt-badge.mt-cr-cost.node { margin-left: 0; }
-.mt-cr-cost.map { margin-left: .4em; font-size: .85em; }
 /* ---------- P366: SDK 키 칸을 SDK 런처 줄 바로 아래에(들여 붙임) ---------- */
 .mt-apikey.under { margin: 2px 0 8px 30px; padding: 8px 10px; }
 /* P367: SDK 세션 노드 얼굴. 머리 줄(지금 하는 일·백그라운드 일·토큰과 금액), 접힌 도구 호출 줄(묶음, 펼침), 마크다운 답, 거절된 호출·과금 오류. 움직임 없음 */
@@ -3017,22 +2495,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ln-extra { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--panel-line); }
 .mt-ln-extra-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 0 6px 4px; }
 .mt-ln-extra-head .mt-set-sub { margin: 0; padding: 0; border: 0; }
-
-/* P374: PC 세션 맵 카드의 작은 줄(상태·역할·하네스·모델·더 보기)을 13px로. 처음 화면 배율(MissionLineage.jsx OPEN_K 0.85)에서 화면 11px 이상(이름 15.5·지금 일 13.5는 그대로). 휴대폰 맵은 그대로 */
-.mt-sm[data-layout="lineage"] .mt-ta-full .cst, .mt-sm[data-layout="lineage"] .mt-ta-full .c2, .mt-sm[data-layout="lineage"] .mt-ta-full .crole, .mt-sm[data-layout="lineage"] .mt-ta-full .c4 { font-size: 13px; }
-
-/* P376: 세션 맵 폴더 기둥의 작은 "오늘" 표시(기억한 배열에서 오늘 활동한 띠. 띠는 제자리). 기둥 종류 글 줄 안이라 카드를 덮지 않는다. 움직임 없음 */
-.mt-sm-spine .fk .ftd { display: inline-block; margin-left: 0.5em; padding: 0 0.4em; border: 1px solid rgba(255, 252, 240, 0.32); border-radius: 4px; color: var(--ln-strong); font-size: 0.85em; line-height: 1.35; vertical-align: 0.05em; }
-
-/* P377: 세션 맵 이름표 자리 고정·글 연속 맞춤(MissionLineage.jsx fitLabels, lib/mission-lineage.js labelFit).
-   기둥 글 덩어리(.mt-sm-lq)와 줄 머리(.mt-sm-head)는 자리 크기 글로 그리고 왼쪽 위 기준 transform scale로 줄인다(폭은 자리 폭 / 배수라 보이는 폭은 자리 그대로).
-   멀리서 자리에 안 드는 폴더 이름은 말줄임(title로 전체). 미끄러지기 때 따라가는 규칙은 P164 블록 앞(P377 glide) */
-.mt-sm-lq { display: flex; flex-direction: column; gap: 7px; min-width: 0; transform-origin: 0 0; }
-.mt-sm-head[data-lq] { transform-origin: 0 0; contain: layout style; }
-.mt-sm-lq { contain: layout style; }
-.mt-sm-lq .fn { overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-sec [data-lq] { display: inline-block; transform-origin: 0 50%; }
-.mt-sm-sec.head [data-lq] { transform-origin: 0 100%; }
 
 /* P384: 응답 필요 목록의 부모 처리 중 하위 질문(흐리게만, 수에서 뺌) */
 .mt-chip.need.mt-chip-held { opacity: 0.55; background: transparent; }
@@ -3196,46 +2658,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-tok-account-v { font-variant-numeric: tabular-nums; }
 .mt-tok-account-note { flex-basis: 100%; font-size: 11.5px; line-height: 1.4; }
 
-/* ---------- 세션 맵 연결 표지(늘 그리는 선은 같은 워크스페이스 안 하위 나무 선뿐).
-   동료·역할·요청·다른 워크스페이스·독립 연결은 카드 왼쪽 위 테두리에 걸친 알약(MapCard.jsx LinkBadge, 카드 밖 형제)이다.
-   카드를 고르거나(@태그, 휴대폰은 표지 누르기) 마우스를 올리면 그 숨은 선(.mt-ta-edge.reveal)과 상대 카드 빛(.link-hot). 멀리 단계는 타일 줄의 ↔ n */
-.mt-sm-lk { position: absolute; left: 16px; bottom: calc(100% - 11px); z-index: 3; display: flex; flex-direction: column; align-items: flex-start; max-width: calc(100% - 140px); }
-.mt-sm-lk .lkb { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 22px; padding: 0 9px 0 7px; border-radius: 11px; border: 1px solid #5d5a53; background: #24221f; color: var(--ln-text); font: 600 13px/20px var(--font-ui); white-space: nowrap; cursor: pointer; box-shadow: 0 0 0 2px #151412; }
-.mt-sm-lk .lkb b { font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-lk .lkb .lkw { color: var(--ln-dim); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-lk .lkb:hover, .mt-sm-lk .lkb:focus-visible { border-color: var(--ln-strong); outline: none; }
-.mt-sm-lk.open .lkb { border-color: var(--accent); }
-.mt-sm .mt-ta-slot.link-open { z-index: 40; } .mt-sm-lk.open { z-index: 40; } /* 펼친 목록이 아래 카드·표지 위에 */
-.mt-sm-lki { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.mt-sm-lk .lkl { position: absolute; top: 26px; left: 0; min-width: 230px; max-width: 340px; display: flex; flex-direction: column; gap: 1px; padding: 4px; border-radius: 8px; border: 1px solid #4a4741; background: #1d1c1a; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); z-index: 5; }
-.mt-sm-lk .lki { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 7px; padding: 5px 8px; border: none; border-radius: 6px; background: transparent; color: var(--ln-text); font: 500 13px/18px var(--font-ui); text-align: left; cursor: pointer; white-space: nowrap; }
-.mt-sm-lk .lki:hover, .mt-sm-lk .lki:focus-visible { background: #2d2b27; outline: none; }
-.mt-sm-lk .lki b { font-weight: 650; }
-.mt-sm-lk .lki span { color: var(--ln-dim); overflow: hidden; text-overflow: ellipsis; }
-.mt-sm-lk .lki i, .mt-sm-peek .pklk i { width: 12px; height: 3px; border-radius: 2px; background: var(--ec, #b4b0a5); display: block; }
-.mt-sm .k-peer { --ec: #b4b0a5; } .mt-sm .k-spawn { --ec: #5fa98a; } .mt-sm .k-role { --ec: #7d97c6; } .mt-sm .k-prompt { --ec: #c48d70; } .mt-sm .k-lineage { --ec: rgba(255, 252, 240, 0.45); } .mt-sm .k-human { --ec: #a3a097; }
-.mt-sm-lk .lki i.far, .mt-sm-peek .pklk i.far { background: repeating-linear-gradient(90deg, #a28fcc 0 3px, transparent 3px 5px); }
-.mt-sm .mt-ta-slot.thin .mt-sm-lk { left: auto; right: 10px; bottom: auto; top: 50%; transform: translateY(-50%); max-width: 55%; }
-.mt-sm .mt-ta-slot.thin .mt-sm-lk .lkb { height: 20px; font-size: 12px; line-height: 18px; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-lk .lkb { display: none; } /* 멀리 단계는 타일 줄의 ↔ n(누르면 같은 동작), 목록은 배율만큼 키운다 */
-.mt-pmap-lite .mt-ta-world.lv-far .mt-sm-lk .lkb { display: inline-flex; }
-.mt-sm .mt-ta-world.lv-far .mt-sm-lk .lkl { top: 14px; transform: scale(var(--ik, 1)); transform-origin: left top; }
-.mt-sm-lkt { display: inline-flex; align-items: center; gap: 0.2em; margin-left: 0.4em; padding: 0 0.2em; border: none; border-radius: 0.3em; background: transparent; color: #cfcbc1; font-family: inherit; font-size: 0.8em; font-weight: 500; line-height: inherit; cursor: pointer; }
-.mt-sm-lkt:hover { background: rgba(255, 252, 240, 0.08); }
-.mt-sm-lkt .mt-sm-lki { width: 0.9em; height: 0.9em; stroke-width: 2; }
-.mt-sm .mt-ta-slot.link-hot .mt-ta-card { outline: max(2px, calc(2px * var(--ik, 1))) dashed var(--ln-blink); outline-offset: max(4px, calc(4px * var(--ik, 1))); }
-.mt-sm .mt-ta-slot.has-link.tagged .mt-sm-lk .lkb { border-color: var(--accent); }
-.mt-sm .mt-ta-edge.reveal { stroke-width: 2.2; }
-.mt-sm .mt-ta-edge.k-lineage.reveal { --ec: rgba(255, 252, 240, 0.6); stroke-width: 1.6; }
-.mt-sm .lv-far .mt-ta-edge.reveal { stroke-width: 4.5; }
-.mt-sm-peek .pklk { display: flex; flex-direction: column; gap: 2px; color: var(--ln-text); }
-.mt-sm-peek .pklk .it { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
-.mt-sm-peek .pklk .it b { font-weight: 600; flex: none; }
-.mt-sm-peek .pklk .it .dim { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mt-mm-li.wide { flex-basis: 100%; white-space: normal; }
-.mt-mm-sw-lk { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 16px; border-radius: 8px; border: 1px solid #5d5a53; background: #24221f; color: var(--ln-text, #e6e3da); }
-.mt-mm-sw-lk .mt-sm-lki { width: 12px; height: 12px; }
-
 /* P502: 목표 판 항목의 일 칩(@세션 · 상태), 다시 엶 표, 레인 멈춤·관리자 없음 표, 깨우기 스위치, 목표 레인 카드.
    색은 판의 상태 색을 따른다: 일하는 중 주황(--st-working), 사람이 볼 것 노랑(--attn, 내 차례·응답 필요와 같은 값), 문제(--st-error), 끝남 흐림(글색만 낮춤, opacity 없음).
    바탕은 채우지 않는다(테두리와 글색). 칩은 글 뒤 같은 줄에 두고(flex-wrap) 글이 길면 글이 먼저이고 칩이 다음 줄 오른쪽으로 내려간다 */
@@ -3336,7 +2758,6 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-dc-held-what { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--white); }
 .mt-dc-held-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 .mt-dc-held-btns { display: flex; gap: 6px; flex: none; }
-.mt-sm-todopop-body { gap: 6px; }
 /* P444: 설정 › 키(판 키 보관함 목록·넣기 칸)와 런처의 넣을 키 줄. 움직임 없음 */
 .mt-keys { display: flex; flex-direction: column; gap: 12px; }
 .mt-keys-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
@@ -3383,13 +2804,12 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-ln-key.hint .mono { color: var(--warn); } /* #1070: 고르면 안내가 붙는 이름 */
 .mt-ln-key.missing .mono { text-decoration: line-through; }
 
-/* P447: 원격 기계 칩(노드 머리·세션 맵 카드·휴대폰)과 설정 › 원격 기계 */
+/* P447: 원격 기계 칩(노드 머리·휴대폰)과 설정 › 원격 기계 */
 .mt-machine-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 0 6px; border-radius: 6px; font-family: var(--font-mono); font-size: 11px; line-height: 18px; color: var(--text); border: 1px solid var(--con-line); white-space: nowrap; }
 .mt-machine-chip::before { content: ''; width: 0; height: 0; border: 3px solid var(--ok); border-radius: 50%; }
 .mt-machine-chip.down { color: var(--warn); border-color: var(--warn); }
 .mt-machine-chip.down::before { border-color: var(--warn); }
 .mt-machine-chip em { font-style: normal; font-family: var(--font-ui, inherit); }
-.mt-machine-chip.map { margin-left: 4px; line-height: 16px; font-size: 10.5px; }
 .mt-machines { display: flex; flex-direction: column; gap: 12px; }
 .mt-machine { border: 1px solid var(--con-line); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .mt-machine-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -3417,16 +2837,13 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
 .mt-usage-remote-row .mt-machine-chip.usage { margin-left: 0; }
 .mt-usage-remote-row.unknown .mt-usage-head .dim { margin-left: auto; }
 
-/* 내 채널 ★(사람이 손으로 고른 세션, MapCard.jsx ChannelStar). 크기는 둘레 글자를 따르고 테두리·빛은 없다.
-   .mt-sm-ch를 함께 적는 것은 휴대폰 맵 CSS(css-pick MAP_KEEP)가 .mt-sm-*만 골라 가기 때문이다.
-   판 카드 머리줄은 이름 바로 옆, 멀리 얼굴(요약·틀·잠듦)은 줄 왼쪽, 세션 맵 카드는 이름 줄 오른쪽 끝 */
-.mt-ch-star, .mt-sm-ch { display: inline-flex; align-items: center; justify-content: center; flex: none; width: .95em; height: .95em; color: var(--channel-star, #f3d36b); line-height: 1; }
-.mt-ch-star svg, .mt-sm-ch svg { width: 100%; height: 100%; fill: currentColor; display: block; }
+/* 내 채널 ★(사람이 손으로 고른 세션, SessionMarks.jsx ChannelStar). 크기는 둘레 글자를 따르고 테두리·빛은 없다.
+   판 카드 머리줄은 이름 바로 옆, 멀리 얼굴(요약·틀·잠듦)은 줄 왼쪽 */
+.mt-ch-star { display: inline-flex; align-items: center; justify-content: center; flex: none; width: .95em; height: .95em; color: var(--channel-star, #f3d36b); line-height: 1; }
+.mt-ch-star svg { width: 100%; height: 100%; fill: currentColor; display: block; }
 .mt-node-head .mt-node-ch { width: .85em; height: .85em; margin-left: -2px; } /* 머리줄 글자(--lbl로 되키움)를 따른다 */
 .mt-far-name > .mt-ch-star, .mt-sleep-head > .mt-ch-star { flex: none; overflow: visible; }
 .mt-frameface .mt-frame-row .mt-frame-ch { width: 1em; height: 1em; }
-.mt-ta-full .c1 .mt-sm-ch { margin-left: auto; width: 14px; height: 14px; }
-.mt-ta-tile .tn .mt-sm-ch { width: .7em; height: .7em; margin-left: .2em; vertical-align: .05em; display: inline-flex; }
 .mt-menu-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
 .mt-menu-check .mt-menu-ch { width: 12px; height: 12px; }
 
@@ -3434,7 +2851,7 @@ html:not(.mt-lite):not([data-work-light="off"]):not([data-work-light="system"]) 
    박스 왼쪽 가장자리 안쪽 금색 띠 + 왼쪽에서 오른쪽으로 번지는 은은한 금빛(목업 linear-gradient(90deg, .14, transparent 70%)).
    띠 굵기는 화면 3px 아래로 줄지 않고(--inv는 2의 거듭제곱 띠 값이라 실제 1/배율의 0.71~1.41배 → 4.25px를 곱한다) 가까이서는 판 14px(목업 220px 박스에 5px 비율)이다.
    배경 그림(background-image)으로만 그린다: 노드의 box-shadow(선택·작업·기다림 둘레)·outline·가상 요소와 겹치지 않고, lite 모드(box-shadow 끔)에서도 남는다.
-   몸통은 전용 칸(.mt-chan-fx, 얼굴 내용 아래), 머리줄이 있는 얼굴은 머리줄 바탕에도 같은 띠·금빛을 이어 그린다. 휴대폰 맵 CSS(css-pick)는 .mt-node를 고르지 않는다 */
+   몸통은 전용 칸(.mt-chan-fx, 얼굴 내용 아래), 머리줄이 있는 얼굴은 머리줄 바탕에도 같은 띠·금빛을 이어 그린다. */
 .mt-node.chan { --chan-band: max(calc(4.25px * var(--inv, 1)), 14px); --chan-fx: linear-gradient(90deg, var(--channel-star, #f3d36b) 0 var(--chan-band), transparent var(--chan-band)), linear-gradient(90deg, rgba(243, 211, 107, .14), rgba(243, 211, 107, 0) 70%); }
 .mt-chan-fx { position: absolute; inset: 0; pointer-events: none; background-image: var(--chan-fx); }
 .mt-node.chan:not(.face-close) .mt-node-head { background-image: var(--chan-fx); }

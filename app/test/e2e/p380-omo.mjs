@@ -1,4 +1,4 @@
-// P380 창 시험: OmO 로고(왼쪽 레일·설정 › 런처 목록·노드·세션 맵 카드)와 atrium prompt --raw(슬래시 명령이 omo 입력 맨 앞에).
+// P380 창 시험: OmO 로고(왼쪽 레일·설정 › 런처 목록·노드)와 atrium prompt --raw(슬래시 명령이 omo 입력 맨 앞에).
 // 판: 따로 띄운 개발용 판(atrium-dev-p380, 48107, 이 워크트리의 backend/.dev)만. 창의 원격 디버깅 포트 9588. 한 번에 한 창만(메모리).
 // 실행(워크트리 뿌리): node app/test/e2e/p380-omo.mjs <setup|shots|stop> [round]   결과는 experiments/p380/<round>/(저장소 밖)
 // - setup: 판·시험 폴더(git 아님)·OmO 런처(레일 즐겨찾기)·haiku 리드 lead·리드의 omo 하위 om1(gpt-6-luna-fast, low), 리드가 atrium prompt om1 --raw "/session"
@@ -111,18 +111,6 @@ async function shots() {
       const li = await imgsOf(page, '[data-role=launcher-row][data-launcher="' + (omoL && omoL.id) + '"]');
       check('[' + lang + '] 런처 목록 OmO 줄이 로고 그림', li.length >= 1 && li.every((x) => x.ok), li);
       for (let i = 0; i < 3 && (await page.$('[data-role=settings]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
-      // 세션 맵 카드
-      await page.click('[data-role=sessions-pill]').catch(() => {}); await sleep(1500);
-      await page.waitForSelector('[data-role="mission"]', { timeout: 20000 }).catch(() => log('세션 맵 못 엶'));
-      await sleep(2200);
-      const mp = await imgsOf(page, '[data-role="mission"]');
-      await shot(page, 'map-' + lang);
-      const card = await page.evaluate((id) => { const e = document.querySelector('[data-role="mission"] [data-id="' + id + '"]'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: r.width + 16, height: r.height + 16 }; }, s.sessionId);
-      if (card) await shot(page, 'map-card-om1-' + lang, card);
-      // 세션 맵 카드(창)는 모든 종류를 글자 표지(C, Cx, Om)로 쓴다(로고 그림 없음). 휴대폰 세션 맵(PhoneMission)은 로고 그림
-      const marks = await page.evaluate(() => [...document.querySelectorAll('[data-role="mission"] [data-role="ta-meta"] .hb')].map((e) => e.textContent));
-      check('[' + lang + '] 세션 맵 카드: 모든 종류가 글자 표지(로고 그림 없음) — 지휘 세션에 물을 것', mp.length === 0 && marks.includes('Om') && marks.includes('C'), { imgs: mp, marks });
-      if (await page.$('[data-role="mission"]')) { await page.click('[data-action=mission-close]').catch(() => {}); await sleep(700); }
     }
   } finally {
     call('settings.set', { key: 'language', value: 'ko' });

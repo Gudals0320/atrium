@@ -1,6 +1,6 @@
 // P296: 자체 오케스트레이션 세션(안에서 DAG·팀·하위 에이전트를 스스로 돌리는 하네스)의 창 쪽 순수 함수.
 // - 런처 칸 orchestrates(없으면 하네스의 기본 orchDefault, 예: hermes)를 런처 창에서 켜고 끈다.
-// - 판 카드 머리·세션 맵 카드에 작은 표("오케스트레이션")를 달고, 안에서 일하는 중(바쁨 신호)이면 그 까닭을 붙인다.
+// - 판 카드 머리에 작은 표("오케스트레이션")를 달고, 안에서 일하는 중(바쁨 신호)이면 그 까닭을 붙인다.
 // 판단은 backend/src/orchestration.mjs(launcherOrch)와 같다
 
 import { commandFamily } from './launchers.js'; // P309: 명령 한 줄 런처의 하네스 계열
@@ -62,7 +62,7 @@ export function orchTag(s, t) {
 
 // ---------- P300: 안 진행(읽기 전용) ----------
 // 판이 하네스별 읽개로 읽은 안 진행(orch.progress: { kind: dag | delegations, key, label, done, total, running, failed, finished, items }).
-// 카드 머리·세션 맵 카드(휴대폰 포함)에 작은 칩 "DAG 2/3 · 하위 1", 누르거나 미리 보기에서 갈래 목록(이름·상태·걸린 시간)
+// 카드 머리에 작은 칩 "DAG 2/3 · 하위 1", 누르거나 미리 보기에서 갈래 목록(이름·상태·걸린 시간)
 // P322: 보통 세션(Claude Code)의 이번 턴 서브에이전트(s.subs, kind: subagents)도 같은 칩으로 보인다
 export const sessionProgress = (s) => { const o = sessionOrch(s); const p = (o && o.progress) || (s && !o ? s.subs : null); return p && p.total > 0 && Array.isArray(p.items) ? p : null; };
 const progHead = (p, t) => t(p.kind === 'dag' ? 'progress.dag' : p.kind === 'subagents' ? 'p322.sub' : 'progress.deleg');

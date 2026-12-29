@@ -133,7 +133,7 @@ export default {
     terminalStop: '터미널 서버를 종료하면 이 보드의 모든 AI 세션과 터미널이 종료되고 진행 중인 작업이 중단됩니다. 서버를 다시 시작하면 Claude Code 세션은 저장된 대화에서 이어갑니다.',
     linkCut: '@{from} → @{to} 연결("{role}")을 끊습니다. @{from} 세션에 따로 알리지 않고, @{from}의 atrium me에서 빠집니다. 주고받은 기록은 유지합니다.',
     linkRemove: '보드에서 이 연결선을 제거합니다. 주고받은 기록은 유지합니다.',
-    detach: '@{name} 세션을 @{parent}의 하위에서 빼고 독립으로 둡니다. @{parent}가 끄거나 함께 잠들고 깨게 하는 묶음이 풀리고, 끝난 턴은 작업 완료로 셉니다. 띄운 기록은 남습니다. 되돌리려면 세션 맵에서 다시 하위로 둡니다.',
+    detach: '@{name} 세션을 @{parent}의 하위에서 빼고 독립으로 둡니다. @{parent}가 끄거나 함께 잠들고 깨게 하는 묶음이 풀리고, 끝난 턴은 작업 완료로 셉니다. 띄운 기록은 남습니다. 되돌리려면 보드에서 두 카드를 다시 이어 하위로 둡니다.',
     linkCutParent: '위 세션과 하위 세션을 잇는 선입니다. 선만 끊으면 @{to}는 계속 @{from}의 하위 세션입니다. 독립으로도 두면 @{to}는 @{from}의 하위에서 빠집니다. 띄운 기록은 남습니다.',
     detachNoParent: '@{name} 세션은 어느 세션의 하위도 아닙니다.',
     missedTrash: '정리 대상 대화 {n}개({size}, 폴더 {folders}개)를 Windows 휴지통으로 보냅니다. 해당 대화의 기록 파일과 하위 에이전트 기록만 이동합니다.',
@@ -316,6 +316,7 @@ export default {
     connBackend: '앱 연결 서비스: {state}',
     connTerminal: '터미널 세션 {session}{version}: {state}',
     connSessions: '보드의 세션 {n}개',
+    sessionsList: '클릭하면 사이드바를 열거나 닫습니다.',
     connLinks: '세션 간 연결 {n}개. 세션 창 가장자리의 연결점을 다른 세션 창으로 드래그하면 연결합니다.',
     backendState: '앱 연결 서비스 {state}',
     terminalDown: '터미널 연결 끊김',
@@ -347,7 +348,6 @@ export default {
     link: '세션 창 가장자리에 연결점을 표시합니다. 연결점을 다른 세션 창으로 드래그한 뒤 역할을 지정하세요.',
     fitAll: '전체 보드가 한 화면에 들어오도록 배율을 조절합니다.',
     sidebar: '사이드바에서 프로젝트별 세션, 닫힌 세션, 보드 외부 대화를 확인합니다.',
-    mission: '세션 맵: 세션 사이의 작업 지시 관계를 한눈에 확인합니다.',
     scheds: '반복 · 예약: 정한 때에 한 번 또는 되풀이해 보내는 예약을 모두 확인합니다.',
     archive: '보관함: 사이드바 아래에서 보관한 세션과 대화를 확인합니다.',
     settings: '설정',
@@ -362,8 +362,6 @@ export default {
     group: '그룹으로 묶기',
     groupMixed: '서로 다른 프로젝트의 카드는 하나의 그룹으로 묶을 수 없습니다.',
     groupMade: '@{name} 그룹을 만들었습니다.',
-    mission: '세션 맵',
-    missionTitle: '세션 맵: 세션 사이의 작업 지시 관계를 한눈에 확인합니다.',
     fit: '전체 보기',
     fitTitle: '전체 보드가 한 화면에 들어오도록 배율을 조절합니다.',
   },
@@ -401,7 +399,6 @@ export default {
     start: '시작',
   },
   cmd: {
-    needTarget: '받을 세션의 @이름으로 요청을 시작하세요. 예: @a 테스트를 실행하세요.',
     sendFailed: '요청을 보내지 못했습니다: {error}',
     mentionAll: ' (보드 전체 에이전트 {n}개)',
     placeholder: '@이름 요청 입력 · Enter 전송 · Shift+Enter 줄바꿈 · Ctrl+K 입력줄로 이동',
@@ -720,11 +717,6 @@ export default {
       mtask: 'atrium',
       entry: '바깥 입구',
     },
-  },
-  mission: {
-    fail: '세션 맵를 불러오지 못했습니다: {error}',
-    title: '세션 맵',
-    empty: '표시할 세션이 없습니다.',
   },
   markdown: {
     openLink: '클릭하면 링크를 엽니다.',
@@ -1068,11 +1060,6 @@ export default {
     afterSet: '프로젝트 전체에 {n}분간 활동이 없으면 프로젝트의 세션을 모두 절전 모드로 전환합니다.',
     afterOff: '프로젝트 전체 자동 절전을 껐습니다.',
   },
-  // P32: 미션 맵 다시 그리기, 연결 알약으로 열기
-  mmap: {
-    pillOpen: '클릭하면 세션 맵 열기',
-    pillClose: '클릭하면 세션 맵 닫기 (Tab)',
-  },
   arrangeAll: { // P31: 판 전체 정리(아래 칩)
     title: '보드 전체를 자동 정렬합니다. 영역마다 카드를 연결 관계에 따라 배치한 뒤, 영역끼리 겹치지 않게 줄을 맞춥니다(워크트리 영역은 Git 저장소 영역 안에 함께 놓입니다). 다른 프로젝트와 연결(하위 세션, 역할, 작업 요청)된 영역은 가까이 놓습니다. "정렬 되돌리기"로 한 번 되돌릴 수 있습니다.',
     done: '보드 전체를 자동 정렬했습니다(영역 {n}개). "정렬 되돌리기"로 한 번 되돌릴 수 있습니다.',
@@ -1187,7 +1174,7 @@ export default {
     st_sleeping: '절전 중',
     sessionsN: '세션 {n}개',
     menu: '더 보기',
-    wsTip: '클릭하면 그 영역으로 이동합니다(보드 또는 세션 맵). 화살표를 누르면 접거나 펼칩니다. 드래그해서 다른 그룹으로 이동할 수 있습니다.',
+    wsTip: '클릭하면 그 영역으로 이동합니다. 화살표를 누르면 접거나 펼칩니다. 드래그해서 다른 그룹으로 이동할 수 있습니다.',
     attnMore: '확인이 필요한 세션 {n}개 더 보기',
     pinMore: '실행 중인 세션 {n}개 더 보기',
     kindTitle: '종류별 필터',
@@ -1277,9 +1264,6 @@ export default {
   dockLabel: {
     active: '작업 요청·응답 전송 중',
     activeTitle: '\n현재 작업 요청과 응답을 주고받고 있습니다.',
-  },
-  mmapGroup: {
-    noWorkspace: '프로젝트 없음',
   },
   // P47: 한 백엔드에 창(클라이언트) 여럿
   peers: {
@@ -1651,7 +1635,7 @@ export default {
   // P66: 세션 이름 바꾸기(보드에서 보이는 이름. 에이전트 주소는 그대로)
   channel: {
     menu: '내 채널', // 노드 ⋯ 메뉴·사이드바 세션 메뉴의 켜고 끄기
-    menuHint: '내 대화 화면에 둡니다. 판 카드·세션 맵·휴대폰 어디서나 이름 곁에 ★가 붙습니다.',
+    menuHint: '내 대화 화면에 둡니다. 판 카드와 휴대폰 어디서나 이름 곁에 ★가 붙습니다.',
     star: '내 채널',
   },
   rename: {
@@ -1759,6 +1743,7 @@ export default {
   phone: {
     toPhone: '휴대폰 화면',
     toBoard: '보드 화면으로 보기',
+    others: '다른 세션',
     connOpen: '연결됨',
     connRtt: '연결됨 · {ms}ms',
     connRetry: '다시 연결 중…',
@@ -1897,11 +1882,6 @@ export default {
     level: '보드 {n}단계',
     steps: '마지막 단계 {v}',
   },
-  // P87: 휴대폰 작업 관계도(세션 목록 머리줄에서 연다)
-  phoneMission: {
-    short: '맵',
-    backToMap: '세션 맵로 돌아가기',
-  },
   // P88: 휴대폰 홈 화면 앱의 알림(웹 푸시), PC의 기기 목록과 연결 기록
   push: {
     title: '알림',
@@ -1950,13 +1930,6 @@ export default {
     typed: '지금 턴에 넣음',
     draft: '입력란에 작성 중인 글 있음',
   },
-  // P94: 미션 맵의 역할과 관계(PC 창, PC 웹, 휴대폰이 lib/mission-model.js를 같이 쓴다)
-  mmRole: {
-    lead: '리드',
-    subLead: '하위 리드',
-    worker: '하위 세션',
-    solo: '연결 없음',
-  },
   groupFrame: { // P91: 캔버스의 프로젝트 영역 묶음 테두리
     count: '영역 {n}개',
     autoTitle: '{root} 안의 폴더라 자동으로 묶었습니다.\n이름표를 드래그하면 묶음 안의 영역이 함께 이동합니다. 사이드바에서 이름 바꾸기, 그룹 지우기, 그룹에서 빼기를 하면 그대로 유지됩니다.',
@@ -1973,18 +1946,6 @@ export default {
     unmute: '이 세션 알림 켜기',
     muted: '이 기기에서 이 세션의 알림을 껐습니다.',
     unmuted: '이 세션의 알림을 다시 받습니다.',
-  },
-  // P95: 미션 맵을 다시 그림(왼쪽 → 오른쪽 열, 작은 카드, 요약 열)
-  mmMap: {
-    ageNow: '방금',
-    ageM: '{n}분',
-    ageH: '{n}시간',
-    ageD: '{n}일',
-    sumTurn: '응답 필요',
-    sumWork: '작업 중',
-    sumReview: '작업 완료',
-    sumNow: '지금: {text}',
-    sumNone: '없음',
   },
   // P98: 위 바의 묶음 칩(폴더로 자동 묶은 그룹이나 직접 만든 그룹)
   wsGroupTab: {
@@ -2086,13 +2047,13 @@ export default {
     chip: '전체 보드가 한 화면에 들어오도록 배율을 조절합니다. 선택한 카드가 없을 때 Space를 길게 눌러도 됩니다.',
     zoom: '클릭하면 전체 보드가 보이도록 배율을 조절합니다. 선택한 카드가 없을 때 Space를 길게 눌러도 됩니다.',
   },
-  // P107: 보드와 미션 맵에서 작업 중인 세션 테두리를 따라 도는 빛(설정 › 일반)
+  // P107: 보드에서 작업 중인 세션 테두리를 따라 도는 빛(설정 › 일반)
   workLight: {
     name: '작업 중 테두리 빛',
     on: '켬',
     system: 'Windows 설정 따름',
     off: '끔',
-    hint: '보드의 작업 중 세션 노드와 세션 맵 카드의 테두리를 따라 빛이 돕니다.',
+    hint: '보드의 작업 중 세션 노드의 테두리를 따라 빛이 돕니다.',
     note: 'Windows 설정 따름을 선택하면 Windows의 애니메이션 효과(설정 › 접근성 › 시각 효과)가 꺼져 있을 때 빛을 멈추고 움직이지 않는 상태 색 테두리만 표시합니다. 끔은 항상 움직이지 않는 테두리만 표시합니다. 휴대폰도 이 설정을 따르며, 휴대폰에서 Windows 설정 따름은 휴대폰의 동작 줄이기 설정을 따릅니다.',
   },
   // P111: 리포가 바빠도 오래 쉰 세션 하나를 혼자 잠재운다(설정 › 절전, 잠든 노드)
@@ -2133,7 +2094,7 @@ export default {
       ok: 'herdr-core가 준비되었습니다.',
     },
   },
-  // P119: 작업 완료(끝난 턴을 아직 안 봄, 맨 위 세션만)의 미션 맵 끝 표식과 휴대폰 칩
+  // P119: 작업 완료(끝난 턴을 아직 안 봄, 맨 위 세션만)의 꼬리표와 휴대폰 칩
   doneMark: {
     tag: '작업 완료',
   },
@@ -2221,74 +2182,10 @@ export default {
     on: '성능 기록을 켰습니다. 10분 동안 기록합니다',
     off: '성능 기록을 껐습니다',
   },
-  // P149: 미션 맵 카드의 일 줄(일하지 않는 세션)
-  mmMap3: {
-    noTask: '아직 시킨 일 없음',
-  },
-  // P152: 미션 맵 A "Territories"(폴더 = 영토, 워크스페이스 = 섬, 팀 = 무리, 무한 캔버스)
   // P153 r9: 사이드바 접기 화살표(줄은 그 영역으로 이동, 화살표는 접기)
   sbFold: {
     open: '펼치기',
     close: '접기',
-  },
-  // P153 r8: 세션 맵 카드 미리 보기(마우스를 올리거나 초점)
-  mmPeek: {
-    asks: '질문',
-    answer: '마지막 답',
-    events: '최근 이벤트',
-    asleep: '절전 중이거나 닫힌 세션이라 저장된 정보만 보입니다',
-    noScreen: '화면을 읽지 못했습니다',
-  },
-  // P153 r7: 세션 맵 칸(시안 B Lineage)
-  mmLine: {
-    peer: '동료',
-    fold: '+{n}단계',
-    foldTip: '이 가지의 더 깊은 단계 펼치기',
-    unfold: '접기',
-    unfoldTip: '이 카드 아래 단계를 다시 접기',
-    dropSub: '{name}의 하위로',
-    dropPeer: '{name}의 동료로',
-    dropNone: '독립',
-    relSub: '{name} → {up}의 하위',
-    relPeer: '{name} → {up}의 동료',
-    relNone: '{name} → 독립',
-    relCycle: '고리가 생겨 하위로 둘 수 없습니다: {up} 세션이 이미 {name} 세션 아래에 있습니다',
-    relFail: '관계를 바꾸지 못했습니다: {error}',
-    cardDragTip: 'Alt + 끌기: 이 세션의 위계 바꾸기',
-    lead: '리드',
-    role: '역할',
-    task: '작업 요청',
-    folder: '폴더',
-    loose: '폴더 없음',
-    // P157: 솔로가 아닌 까닭(카드 역할 자리), Alt를 누른 동안 워크스페이스 머리의 옮기기 안내
-    closedKids: '닫힌 하위 {n}',
-    assigned: '지시함',
-    parentClosed: '상위 닫힘',
-    altMoveHint: '끌어서 다른 폴더로 옮기기',
-  },
-  mmTerr: {
-    workspaces: '워크스페이스 {n}개',
-    sessions: '세션 {n}개',
-    waitingTitle: '응답을 기다리는 세션입니다. 클릭하면 그 카드로 이동하고 명령줄에 태그합니다.',
-    more: '외 {n}개',
-    close: '세션 맵 닫기 (Tab · Esc)',
-    zoomIn: '확대',
-    zoomOut: '축소',
-    fit: '맞춤',
-    fitTitle: '전체를 화면에 맞추기',
-    noFolder: '폴더 없음',
-    chip: { turn: '응답 필요', alert: '오류', work: '작업 중', review: '작업 완료', rest: '대기 중', sleep: '절전 중', done: '종료됨' },
-    kind: { now: '지금', ask: '질문', fail: '실패', did: '완료', last: '마지막' },
-    rel: { spawn: '{name}이(가) 생성', role: '{name}의 역할 지정', prompt: '{name}이(가) 작업 요청', inWs: '{text} ({ws})', none: '연결 없음' },
-    leads: '세션 {n}개를 이끎',
-    edgeCross: '{from} → {ws}',
-    cardTip: '클릭: 명령줄에 태그(다시 클릭하면 뺌) · 더블클릭 또는 Enter: 보드에서 보기',
-    cardTipShell: '셸은 메시지를 받지 않습니다 · 더블클릭 또는 Enter: 보드에서 보기',
-    movedTo: '{ws}을(를) {folder} 폴더로 옮겼습니다',
-    movedOut: '{ws}을(를) 폴더 밖으로 옮겼습니다',
-    moveFail: '폴더를 옮기지 못했습니다: {error}',
-    solo: '솔로',
-    barHint: '카드를 클릭해 세션을 태그하고 글을 쓴 뒤 Enter로 보냅니다 · 카드를 더블클릭하면 보드에서 봅니다',
   },
   // P156: 세션 사이 일 관계(하위·동료·독립). 연결 기록의 관계 바뀜과 지시 꼬리표, 판이 정한 동료 역할 이름
   relations: {
@@ -2309,12 +2206,6 @@ export default {
     empty: '빈 글은 보낼 수 없습니다.',
     failed: '고치지 못했습니다: {error}',
   },
-  // P160·P166: 휴대폰 세션 맵(PC와 같은 무한 캔버스, 세로 화면 배치)
-  phoneMap: {
-    cont: '(이어서)',
-    none: '기다리는 세션 없음',
-    open: '세션 열기',
-  },
   // P162: 데스크톱 창 붙여 넣기(탐색기에서 복사한 파일은 경로, 캡처한 그림은 [Image n] 칩)
   desktopPaste: {
     foldersOnly: '폴더는 붙여 넣지 않습니다.',
@@ -2322,14 +2213,6 @@ export default {
     tooBig: '그림이 너무 커서 붙여 넣지 못했습니다.',
     failed: '붙여 넣지 못했습니다: {error}',
     image: '그림 경로를 붙여 넣었습니다.',
-  },
-  // P164: 세션 맵의 뒤 일 표시(쉬는 세션에 도는 뒤 셸·뒤 하위 에이전트)
-  mmBg: {
-    badge: '백그라운드 {n}',
-    title: '백그라운드 작업',
-    kindN: '{kind} {n}',
-    kind: { shell: '셸', agent: '에이전트', monitor: '모니터', other: '기타' }, // P395: monitor
-    noLabel: '설명 없음',
   },
   // P165: 음성 입력(명령줄·휴대폰 입력칸의 마이크 단추)
   voice: {
@@ -2407,17 +2290,9 @@ export default {
     kept: '연결선을 유지합니다.',
     keepFail: '연결선을 유지하지 못했습니다: {error}',
   },
-  // P178: 세션 맵 오른쪽 상태 요약 칸
-  mmSum: {
-    title: '상태별',
-    hide: '상태 열 숨기기',
-    show: '상태 열 보기',
-    itemTip: '클릭하면 이 카드로 이동합니다.',
-    // P179: 세션 맵 선 읽는 법(P347: 범례의 풀이 title)
-    hint: '늘 보이는 선은 같은 워크스페이스 안의 하위 세션(초록)뿐입니다. 동료·역할·요청·다른 워크스페이스·독립 연결은 카드 왼쪽 위 ↔ 표지로 보이고, 카드를 고르거나 마우스를 올리면 그 선이 그려집니다(파란 파선 역할, 주황 요청, 보라 점선 다른 워크스페이스, 양 끝 점 동료, 흐린 점선 독립).',
-  },
   // P175: 세션을 이을 때·선 기록에서 고르는 관계(하위 / 동료)
   linkRel: {
+    peerDone: '{name} → {up}의 동료', subDone: '{name} → {up}의 하위',
     as: '관계',
     asLabel: '@{b}는 @{a}의',
     subHelp: '하위: @{b}는 @{a}의 하위 세션입니다. @{a}가 일을 맡기고, @{b}는 끝나면 @{a}에 보고합니다.',
@@ -2434,11 +2309,6 @@ export default {
     done: '{name}: git init과 빈 첫 커밋을 했습니다.',
     noIdentity: '{name}: git init은 했지만 첫 커밋은 하지 못했습니다. git 사용자 이름과 메일이 설정되어 있지 않습니다. 터미널에서 git config --global user.name "이름"과 git config --global user.email "메일"을 설정한 뒤, 그 폴더에서 git commit --allow-empty -m "Initial commit"을 실행하세요. 워크트리는 첫 커밋이 있어야 동작합니다.',
     commitFail: '{name}: git init은 했지만 첫 커밋이 실패했습니다: {error}. 워크트리는 첫 커밋이 있어야 동작합니다.',
-  },
-  // P202: 세션 맵 폴더 칸 이름표(오늘 일한 폴더 · 그 밖)
-  mmSec: {
-    today: '오늘',
-    earlier: '이전',
   },
   agySandbox: { // P203
     note: 'Antigravity 샌드박스가 보드 명령(atrium)을 막습니다. 보드에서 작업을 맡기려면 권한 생략 방식(dontAsk, bypassPermissions)을 선택하세요.',
@@ -2510,7 +2380,7 @@ export default {
     credit: '크레딧 {n}',
     creditUnlimited: '크레딧 무제한',
   },
-  // P256: 휴대폰 세션 맵 머리줄(목록 화면을 없앤 뒤)과 사용량 대표
+  // P256: 휴대폰 첫 화면 머리줄과 사용량 대표
   phoneHead: {
     empty: '보드에 세션이 없습니다. 위쪽 + 단추로 새 세션을 시작하세요.',
     rep: '대표',
@@ -2658,7 +2528,7 @@ export default {
     // P292: 휴대폰 시트 머리의 짧은 알림(하나만)
     s: { flushed: '모은 답 {n}개 보냄', copied: '복사함', snoozed: '{when}까지 미룸', ignored: '무시함', held: '답 모음({n})', sent: '답 보냄', didSent: '했음 보냄', did: '했음 기록', checkSent: '결과 보냄', raised: '꺼냄' },
   },
-  // P296: 자체 오케스트레이션 세션(런처 칸, 판 카드·세션 맵 표, 안에서 일하는 중)
+  // P296: 자체 오케스트레이션 세션(런처 칸, 판 카드 표, 안에서 일하는 중)
   orch: {
     tag: '오케스트레이션',
     tagBusy: '오케스트레이션 · 안에서 일하는 중',
@@ -2703,8 +2573,6 @@ export default {
     mark: '보낼 답 {n}',
     markTitle: '아직 세션에 가지 않은 답 {n}개 · 위 "할 일" 알약에서 되돌리거나 지금 보낼 수 있습니다',
   },
-  // P293: 휴대폰 세션 맵을 열자마자 페이지가 죽은 다음 열기(가볍게 열림)
-  phoneLite: { text: '가볍게 열었습니다', all: '전부 보기', allTitle: '열자마자 멈춰서 오늘 칸만 가볍게 열었습니다. 누르면 전부 받아 그립니다' },
   // P300: 자체 오케스트레이션 세션의 안 진행(읽기 전용)
   progress: {
     dag: 'DAG',
@@ -2988,16 +2856,6 @@ export default {
     err_timeout: '{cmd}이(가) 제한 시간 안에 답하지 않았습니다',
     err_failed: '점검하지 못했습니다: {cmd}',
   },
-  // P331: 세션 맵 할 일 배지·그 자리 답하기 미니 창(MapTodo.jsx)
-  mapTodo: {
-    badge: '할 일',
-    badgeTitle: '할 일 {n}',
-    head: '할 일',
-    popTitle: '@{name}의 할 일',
-    prev: '앞 할 일',
-    next: '다음 할 일',
-    closeTitle: '닫기(Esc)',
-  },
   // P334: 일 기록(atrium done --record) 보기
   records: {
     chip: '기록 {n}',
@@ -3112,26 +2970,6 @@ export default {
       guardDetectOn: '폭주 감지를 켰습니다.', guardDetectOff: '폭주 감지를 껐습니다.',
     },
   },
-  // P347: 위 오른쪽 세션 맵 단추(점 옆 글), 세션 맵 오른쪽 아래 선 범례
-  mapPill: {
-    label: '세션 맵',
-  },
-  mmLegend: {
-    spawn: '하위',
-    link: '고르면 보임', // 이 뒤 선 종류는 카드를 고르거나 마우스를 올릴 때만(풀이는 mmSum.hint)
-    role: '역할',
-    prompt: '요청',
-    cross: '다른 워크스페이스',
-    peer: '동료',
-    lineage: '독립',
-  },
-  // 세션 맵 연결 표지(카드 왼쪽 위 ↔): 동료·역할·요청·다른 워크스페이스·독립 연결
-  mmLink: {
-    kind: { peer: '동료', spawnOut: '하위', spawnIn: '상위', roleOut: '역할 하위', roleIn: '역할 상위', promptOut: '요청 보냄', promptIn: '요청 받음', lineageOut: '띄운 독립 세션', lineageIn: '띄운 이(독립)', humanOut: '연결', humanIn: '연결' },
-    one: '연결: @{name} ({kind}). 누르면 그 카드로 갑니다.',
-    many: '연결 {n}개: {list}. 누르면 목록이 열립니다.',
-    peek: '연결',
-  },
   // P348: 자원 감시 2(전환 구분, 곧바로 배지, 빠른 측정)
   p348: {
     instantX: '곧바로 표시 배수', instantXHint: '메모리가 메모리 기준의 이 배를 넘으면 다음 측정을 기다리지 않고 바로 배지를 답니다. 카드는 기준대로 만듭니다. (기본값 {n}, 0: 사용 안 함)',
@@ -3141,17 +2979,16 @@ export default {
   },
   // P353: 휴대폰 전용 간소 페이지(MobileApp.jsx)
   mobile: {
+    kind: { now: '지금', ask: '질문', fail: '실패', did: '완료', last: '마지막' },
     now: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     done: '작업 완료',
-    tab_home: '홈', tab_sessions: '세션', tab_map: '맵', tab_talks: '내 대화',
-    mapFailed: '맵을 불러오지 못했습니다.', mapRetry: '다시 받기', mapHome: '홈으로', // 감사 창 01: 맵 조각을 못 받음
+    tab_home: '홈', tab_sessions: '세션', tab_talks: '내 대화',
     count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료',
     todo: '할 일', later: '나중 {n}', noTodo: '할 일이 없습니다.', readAll: '모두 읽음',
     cardGone: '이미 답했거나 닫힌 카드입니다.', // P357: 종류 꼬리표는 userTasks.kind 하나로
     writeAnswer: '답 쓰기', answerPh: '답',
     todoFailed: '카드를 바꾸지 못했습니다: {error}',
     star: '내 대화에 두기', unstar: '내 대화에서 빼기', search: '세션 찾기', showSleeping: '잠든 세션 {n}개 보기', noMatch: '맞는 세션이 없습니다.',
-    relations: '세션 관계', fullMap: '전체 맵', moreRows: '{n}개 더 보기', fullMapFailed: '전체 맵을 열지 못했습니다: {error}',
     lastAnswer: '마지막 답', prompt: '지시', terminal: '터미널 · 마지막 40줄', fontDown: '글자 작게', fontUp: '글자 크게', refresh: '새로 고침',
     history: '이전 기록', moreHistory: '이전 기록 더 보기', sendNow: '바로 보내기',
     key_esc: 'Esc', key_enter: 'Enter', key_up: '위 화살표', key_down: '아래 화살표', key_1: '1번 키', key_2: '2번 키', key_3: '3번 키', key_y: 'y 키', key_n: 'n 키',
@@ -3187,6 +3024,10 @@ export default {
     reopened: '카드를 다시 열었습니다.',
   },
   // "내 대화" 화면(MyTalks.jsx, MobileTalks.jsx)
+  // 휴대폰 세션 줄·카드 얼굴의 지난 시간(lib/session-face.js)
+  face: { ageNow: '방금', ageM: '{n}분', ageH: '{n}시간', ageD: '{n}일' },
+  // 쉬는 세션에 도는 뒤 일(판 카드 머리, 내 대화의 터미널 칸)
+  bgWork: { badge: '백그라운드 {n}', kindN: '{kind} {n}', kind: { shell: '셸', agent: '에이전트', monitor: '모니터', other: '기타' } },
   talks: {
     title: '내 대화', canvas: '캔버스', switch: '화면 바꾸기', switchTitle: '캔버스와 내 대화를 오갑니다 (Tab)',
     add: '대화 더하기', addTitle: '내 대화에 둘 세션을 고릅니다. 고른 세션에는 ★가 붙습니다.', pickHead: '내 대화에 둘 세션', search: '이름이나 프로젝트로 찾기', pickNone: '찾는 세션이 없습니다.', pickAll: '더할 세션이 없습니다.',
@@ -3289,7 +3130,7 @@ export default {
       launcher: '갈라 열기는 Claude Code 런처(대화형 또는 SDK)로만 됩니다: {launcher}',
     },
   },
-  // P361·P366: SDK 세션이 쓴 금액(노드·세션 맵 칩)
+  // P361·P366: SDK 세션이 쓴 금액(노드 칩)
   sdkCost: {
     title: '이 SDK 세션이 쓴 금액(추정: 보드 중계기 기록 × 공식 가격표, {updated} 기준)',
   },
@@ -3424,10 +3265,6 @@ export default {
   p373: {
     extraTitle: '부가 연결',
     extraNote: '일반 에이전트 하네스 밖의 연결입니다. API 키로 과금되는 SDK 세션과, 더는 시작할 수 없는 옛 API 런처가 여기에 있습니다.',
-  },
-  mmPlan: { // P376: 세션 맵 기억한 배열의 오늘 표시
-    todayAsOf: '오늘({date} 기준)',
-    todayMark: '오늘',
   },
   p379: { // P379: 휴대폰 스티어링 단추를 눌렀는데 그 세션이 스티어링을 받지 않을 때(보내기는 대기열 그대로)
     phoneSteerOff: '이 세션은 지금 일이 끝난 뒤 들어갑니다({why}). 그냥 보내세요.',
@@ -3848,7 +3685,7 @@ export default {
   p445: {
     shell: '셸 명령이 실행됨',
   },
-  // P447: 원격 기계(개발자 스위치 remoteMachines, 설정 › 원격 기계, 새 세션 창의 기계 칸, 노드·맵·휴대폰의 기계 칩)
+  // P447: 원격 기계(개발자 스위치 remoteMachines, 설정 › 원격 기계, 새 세션 창의 기계 칸, 노드·휴대폰의 기계 칩)
   p447: {
     page: '원격',
     desc: '보드가 ssh로 닿는 리눅스 PC입니다. 보드가 그 기계에 전용 터미널 서버를 띄우고 Antigravity 세션을 노드로 띄웁니다.',

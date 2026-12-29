@@ -1,7 +1,7 @@
-// P46 창 시험: 덩어리 안 연결 글(배율 0.3·0.6·1), 작업 관계도의 워크스페이스 무리(세 워크스페이스, 세션 10개 이상, 무리를 건너는 지시, 접기),
+// P46 창 시험: 덩어리 안 연결 글(배율 0.3·0.6·1),
 // 판 세션(claude haiku)이 atrium 스킬로 워커를 띄울 때 짓는 이름(두 번).
 // 판: herdr 세션 atrium-dev-p46, 포트 47864, 이 워크트리의 backend/.dev(experiments/p46/tools/env.cjs). 시험 폴더는 새로 만든 폴더만 쓴다.
-// 사용: node experiments/p46/tools/e2e.cjs p46-labels.mjs dock|mission|naming|all
+// 사용: node experiments/p46/tools/e2e.cjs p46-labels.mjs dock|naming|all
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -132,61 +132,6 @@ async function testDock(page) {
   fs.writeFileSync(path.join(OUT, 'p46-dock.json'), JSON.stringify(rec, null, 2));
 }
 
-async function openMap(page) {
-  await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-  await page.mouse.click(5, 400);
-  await page.keyboard.press('Tab');
-  await sleep(500);
-  if (!(await page.$('[data-role="mission"]'))) await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mission"] [data-role="mm-group"]', { timeout: 20000 });
-  await sleep(1200);
-}
-const mapState = (page) => page.evaluate(() => {
-  const R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-  const m = document.querySelector('[data-role="mission"]');
-  const groups = [...m.querySelectorAll('[data-role="mm-group"]')].map((e) => ({ key: e.dataset.key, name: e.querySelector('[data-role="mm-group-name"]').textContent, head: e.querySelector('[data-action="mm-group-toggle"]').textContent, collapsed: !!e.dataset.collapsed, ...R(e) }));
-  const boxes = [...m.querySelectorAll('[data-role="mm-node"]')].map((e) => ({ name: e.dataset.name || e.dataset.kind, ...R(e) }));
-  const labels = [...m.querySelectorAll('[data-role="mm-label"]')].map((e, i) => ({ id: `${i}:${e.textContent}`, ...R(e) }));
-  const edges = [...m.querySelectorAll('[data-role="mm-edge"]')].map((e) => ({ from: e.dataset.from, to: e.dataset.to, cross: !!e.dataset.cross }));
-  const hit = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
-  const pairs = (xs, ys, same) => { const out = []; xs.forEach((a, i) => ys.forEach((b, j) => { if ((!same || j > i) && hit(a, b)) out.push(`${a.name || a.key || a.id} × ${b.name || b.key || b.id}`); })); return out; };
-  const outside = boxes.filter((b) => b.name !== 'human').filter((b) => !groups.some((g) => b.l >= g.l && b.r <= g.r && b.t >= g.t && b.b <= g.b)).map((b) => b.name);
-  return { groups, boxes: boxes.length, edges, boxBox: pairs(boxes, boxes, true), groupGroup: pairs(groups, groups, true), labelBox: pairs(labels, boxes, false), labelLabel: pairs(labels, labels, true), outside };
-});
-
-async function testMission(page) {
-  await scene(page);
-  await openMap(page);
-  const s = await mapState(page);
-  await shot(page, 'mission');
-  const total = Object.values(SCENE).flat().length;
-  step(`작업 관계도: 세션 ${total}개가 워크스페이스 무리 셋에`, s.groups.length >= 3 && ['app', 'api', 'docs'].every((n) => s.groups.some((g) => g.name === n)) && s.boxes >= total, s.groups.map((g) => `${g.name}: ${g.head}`));
-  step('작업 관계도: 상자는 모두 자기 무리 안', s.outside.length === 0, s.outside);
-  step('작업 관계도: 상자끼리, 무리끼리, 이름표와 상자, 이름표끼리 겹치지 않는다', !s.boxBox.length && !s.groupGroup.length && !s.labelBox.length && !s.labelLabel.length, { boxBox: s.boxBox, groupGroup: s.groupGroup, labelBox: s.labelBox, labelLabel: s.labelLabel });
-  const cross = s.edges.filter((e) => e.cross);
-  step('작업 관계도: 무리를 건너는 지시 선(lead → api-tests, lead → ko-copy, api-lead → en-copy)', cross.length === 3, cross);
-  step('작업 관계도: 무리 이름표에 세션 수', s.groups.filter((g) => ['app', 'api', 'docs'].includes(g.name)).every((g) => /\d/.test(g.head)), s.groups.map((g) => g.head));
-  // 접기
-  const docs = s.groups.find((g) => g.name === 'docs');
-  await page.click(`[data-role="mm-group"][data-key="${docs.key.replace(/\\/g, '\\\\')}"] [data-action="mm-group-toggle"]`);
-  await sleep(700);
-  const c = await mapState(page);
-  await shot(page, 'mission-docs-collapsed');
-  const cd = c.groups.find((g) => g.name === 'docs');
-  step('작업 관계도: docs를 접으면 머리줄만, 그쪽으로 가는 선은 머리줄로 모인다', cd.collapsed && c.boxes === s.boxes - SCENE.docs.length && c.edges.filter((e) => e.to === `g:${docs.key}`).length === 2, { boxes: c.boxes, into: c.edges.filter((e) => e.to.startsWith('g:')) });
-  await page.click(`[data-role="mm-group"][data-key="${docs.key.replace(/\\/g, '\\\\')}"] [data-action="mm-group-toggle"]`);
-  await sleep(700);
-  step('작업 관계도: 다시 펼친다(지도는 열린 채)', (await mapState(page)).boxes === s.boxes && !!(await page.$('[data-role="mission"]')));
-  // 거르기와 누르면 그 노드로 가기는 그대로
-  await page.click('[data-role="mission"] [data-filter="working"]');
-  await sleep(500);
-  await page.click('[data-role="mission"] [data-filter="all"]');
-  await sleep(500);
-  await page.click('[data-role="mission"] [data-role="mm-node"][data-name="schema"]');
-  await sleep(1200);
-  step('작업 관계도: 상자를 누르면 닫고 그 노드로', !(await page.$('[data-role="mission"]')) && (await page.evaluate(() => { const s = window.__mt.getState(); return (s.sessions.get(s.focusId) || {}).name; })) === 'schema');
-}
-
 const RUN = Date.now().toString(36).slice(-4);
 async function testNaming(page) {
   // 판 세션이 폴더를 먼저 보려다(ls 등) 권한 질문에서 멈추면 그 판은 이름을 짓지 못한다. 그런 판은 기록하고 끈 뒤, 이름을 지은 판이 둘이 될 때까지(최대 넷) 다시 한다
@@ -230,7 +175,6 @@ try {
   await sleep(800);
   if (await page.$('[data-role="sidebar"]')) await page.click('[data-action="sidebar"]').catch(() => {});
   if (MODE === 'dock' || MODE === 'all') await testDock(page);
-  if (MODE === 'mission' || MODE === 'all') await testMission(page);
   if (MODE === 'naming' || MODE === 'all') await testNaming(page);
 } catch (e) {
   step('예외', false, e.stack);

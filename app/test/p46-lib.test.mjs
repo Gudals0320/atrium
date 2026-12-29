@@ -63,22 +63,3 @@ test('P46: 글의 낱말 — 사용자가 붙인 역할 그대로, 없으면 띄
   assert.equal(dockLabelParts({ from: 'a', to: 'b', observed: true }, names, w).role, '작업 요청');
   assert.equal(dockLabelParts({ from: 'b', to: 'x' }, names, w).dir, '@api-tests → @?');
 });
-
-// ---------- 작업 관계도 무리 ----------
-const H = { id: 'human', kind: 'human' };
-const S = (id, ws, o = {}) => ({ id: `s:${id}`, kind: 'session', name: id, category: 'idle', workspaceKey: ws, ...o });
-const E = (from, to, kind, o = {}) => ({ id: `${kind}:${from}>${to}`, from: from === 'human' ? 'human' : `s:${from}`, to: `s:${to}`, kind, ...o });
-const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const head = (g) => ({ x: g.x, y: g.y, w: g.w, h: MISSION.wsHead - 4 }); // P95: 워크스페이스 머리 글(상자 없음)
-
-// 워크스페이스 셋(app, api, docs)에 걸친 세션 12개. lead(app)가 api·docs의 워커에게도 시킨다
-const three = () => ({
-  nodes: [H,
-    S('lead', 'C:/w/app/', { category: 'working' }), S('ui', 'C:/w/app/', { parentId: 's:lead' }), S('ui-tests', 'C:/w/app/', { category: 'needs_you', parentId: 's:ui' }), S('app-notes', 'C:/w/app/'),
-    S('api-lead', 'C:/w/api/'), S('api-tests', 'C:/w/api/', { category: 'needs_you', parentId: 's:lead' }), S('schema', 'C:/w/api/', { parentId: 's:api-lead' }), S('perf', 'C:/w/api/', { category: 'working' }),
-    S('ko-copy', 'C:/w/docs/', { parentId: 's:lead' }), S('reviewer', 'C:/w/docs/', { parentId: 's:ko-copy' }), S('en-copy', 'C:/w/docs/'), S('glossary', 'C:/w/docs/', { category: 'needs_you' })],
-  edges: [E('human', 'lead', 'bar', { count: 3 }), E('human', 'api-lead', 'bar'), E('lead', 'ui', 'role', { label: 'P31 worker' }), E('ui', 'ui-tests', 'role', { label: 'test worker' }),
-    E('lead', 'api-tests', 'role', { label: 'api tests' }), E('api-lead', 'schema', 'spawn'), E('lead', 'ko-copy', 'role', { label: 'ko copy' }), E('ko-copy', 'reviewer', 'role', { label: 'reviewer' }),
-    E('api-lead', 'en-copy', 'prompt', { label: 'translate' })],
-});
-const ORDER = ['C:/w/app/', 'C:/w/api/', 'C:/w/docs/'];

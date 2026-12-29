@@ -121,7 +121,7 @@ export function bgLine(bg, t) {
   const parts = [bg.agents ? t('sdkFace.bgAgents', { n: bg.agents }) : null, bg.shells ? t('sdkFace.bgShells', { n: bg.shells }) : null, bg.n - (bg.agents || 0) - (bg.shells || 0) > 0 ? t('sdkFace.bgOther', { n: bg.n - (bg.agents || 0) - (bg.shells || 0) }) : null].filter(Boolean);
   return t('sdkFace.bg', { n: bg.n, kinds: parts.join(' · ') });
 }
-// 한 줄 글(세션 맵 카드·축소 단계): 지금 하는 일 + 경과
+// 한 줄 글(축소 단계): 지금 하는 일 + 경과
 export function nowShort(s, t, now = Date.now()) {
   const x = nowOf(s, t);
   if (!x) return null;

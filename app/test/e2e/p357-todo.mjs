@@ -1,4 +1,4 @@
-// P357 창 시험: 할 일 카드의 종류 꼬리표(PC 할 일 목록, 세션 맵 미니 창, 캔버스 알약, 휴대폰 홈·세션 화면), 결정 카드 알림을 눌러 카드로 가기,
+// P357 창 시험: 할 일 카드의 종류 꼬리표(PC 할 일 목록, 캔버스 알약, 휴대폰 홈·세션 화면), 결정 카드 알림을 눌러 카드로 가기,
 // 터미널에서 답함 줄(다시 열기). 따로 띄운 개발용 판(atrium-dev-p357, 48102)만 쓴다. 휴대폰·노트북 흉내 프록시 48202. 실제 대화는 쓰지 않는다.
 // 판: 말을 걸지 않는 haiku 둘(lead, ops)의 신원으로 lib/board-agent.mjs가 atrium ask·todo를 불러 결정·확인·실행·나중에 진짜 카드를 남긴다(카드가 모자라면 멈춘다).
 //   P372: 옛 길(셸 둘에 atrium ask를 치게 함)은 셸이 판 하위 명령을 못 써 카드가 0장이었고 흉내로 메웠다. 자동 카드·폭주 카드·터미널에서 답함 줄만 페이지 안 흉내(decision.changed, phone.cards).
@@ -55,7 +55,7 @@ async function setupBoard() {
   for (const name of ['lead', 'ops']) if (!have.has(name)) await ag.lead(name, { cwd: F });
   // 진짜 카드 넷: lead 결정·확인·나중(조건), ops 실행(명령)
   if (!(call('decision.list').cards || []).length) {
-    await ag.ask('lead', 'P356 휴대폰 맵을 이대로 dev에 합칠까요?', { options: ['합치기', '보류'] });
+    await ag.ask('lead', 'P356 휴대폰 화면을 이대로 dev에 합칠까요?', { options: ['합치기', '보류'] });
     await ag.todo('lead', '휴대폰에서 첫 화면이 뜨는지 확인', { check: true });
     await ag.todo('lead', 'dev 빌드가 나오면 iPhone으로 열어 보기', { later: 'dev 빌드가 나오면' });
     await ag.todo('ops', '키 다시 만들기', { cmds: ['keytool set DEMO_KEY'] });
@@ -126,17 +126,6 @@ async function shots() {
         const listEl = await pg.$('[data-role=decisions-list]');
         await listEl.screenshot({ path: path.join(OUT, 'pc-2-todo-list.png') });
         await pg.keyboard.press('Escape');
-        // 세션 맵 미니 창
-        await pg.click('[data-role=sessions-pill]').catch(() => {});
-        await sleep(1500);
-        await pg.evaluate((f) => window.__mt.api.emit('decision.changed', { cards: f.cards, held: {}, riding: {}, recent: f.recent }), fake);
-        await sleep(500);
-        const badge = await pg.$('[data-role=map-todo][data-count]');
-        if (badge) { await badge.click(); await pg.waitForSelector('[data-role=map-todo-pop]', { timeout: 5000 }).catch(() => {}); }
-        await sleep(500);
-        const pop = await pg.$('[data-role=map-todo-pop]');
-        check('세션 맵 미니 창에 종류 꼬리표', !!pop && !!(await pop.$('[data-role=decision-kind]')));
-        await pg.screenshot({ path: path.join(OUT, 'pc-3-map-pop.png') });
         check('PC 화면 오류 없음', !errs.length, errs);
         await ctx.close();
       }

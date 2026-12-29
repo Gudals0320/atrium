@@ -1,4 +1,4 @@
-// P439: 누름 보호. 할 일 목록(PC 알약 목록·휴대폰 시트·휴대폰 홈·세션 맵 미니 창)의 모양(보이는 줄 차례, lib/decisions.js shapeKey)이 바뀐 뒤
+// P439: 누름 보호. 할 일 목록(PC 알약 목록·휴대폰 시트·휴대폰 홈)의 모양(보이는 줄 차례, lib/decisions.js shapeKey)이 바뀐 뒤
 // GUARD_MS 안의 포인터 누름은 카드 단추에 닿지 않는다(#964: 답한 카드가 빠지며 아래 카드가 올라와 다음 누름이 다른 카드에 갔다).
 // 처음 그릴 때는 걸지 않는다(목록을 연 직후의 누름은 사람이 본 자리다). 키보드(Enter·Space로 누른 단추, click.detail 0)는 막지 않는다.
 // 막는 동안 settling = true(목록을 살짝 흐리게, 움직임 없음). 쓰는 곳: 목록 상자에 { onPointerDownCapture, onClickCapture }와 data-settling.

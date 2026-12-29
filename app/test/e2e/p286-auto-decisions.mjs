@@ -46,9 +46,6 @@ const open = () => call('decision.list').cards;
 const leadDeliveries = () => call('delivery.list', { session: 'lead', limit: 50 });
 const held = () => call('decision.list').held || {};
 async function awayWin(app) { return app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0]; if (!w) return null; const ds = screen.getAllDisplays(); const left = Math.min(...ds.map((d) => d.bounds.x)); const b = w.getBounds(); w.setPosition(left - b.width - 200, 40); return w.getBounds(); }).catch((e) => ({ err: e.message })); }
-async function closeMission(pg) { for (let i = 0; i < 3 && (await pg.$('[data-role="mission"]')); i++) { await pg.keyboard.press('Escape'); await sleep(400); } }
-
-
 // PC: 리드(lead)의 손 카드 둘 중 하나에 답해 모은 답 줄을 만들고, lead2의 자동 카드와 함께 ko·en 그림
 async function pcShots(page, lang) {
   call('settings.set', { key: 'language', value: lang }); await sleep(900);

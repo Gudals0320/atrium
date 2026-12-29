@@ -1,7 +1,7 @@
 // P363: SDK 세션(claude -p, 터미널 없음)의 가까이 얼굴. 대화 보기 아래 입력칸·멈추기·프로세스 상태 줄.
 // 보내기는 판의 session.send(대기열, 스티어링을 고르면 지금 턴에)라 명령줄·휴대폰 보내기와 같은 길이다
 // P367: 사람은 SDK 세션에 거의 쓰지 않고 워커가 무엇을 하는지 본다. 대화와 지금 하는 일은 읽기 화면(ReadView.jsx)과 같은 조각으로 그린다.
-//   거절된 도구 호출·오류·과금 오류는 눈에 띄게, 토큰·금액(추정)은 입력 칸 아래 흐린 한 줄. 축소 단계와 세션 맵 카드는 지금 하는 일 한 줄(SdkNow)만
+//   거절된 도구 호출·오류·과금 오류는 눈에 띄게, 토큰·금액(추정)은 입력 칸 아래 흐린 한 줄. 축소 단계는 지금 하는 일 한 줄(SdkNow)만
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { toast } from './store.js';
@@ -51,7 +51,7 @@ function useTick(on) {
   return Date.now();
 }
 
-// 지금 하는 일 한 줄(축소 단계·세션 맵 카드도 이것만). 쉬는데 백그라운드 일도 없으면 그리지 않는다
+// 지금 하는 일 한 줄(축소 단계도 이것만). 쉬는데 백그라운드 일도 없으면 그리지 않는다
 export function SdkNow({ s, className = '' }) {
   const t = useT();
   const x = nowOf(s, t);

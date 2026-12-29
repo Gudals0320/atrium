@@ -54,7 +54,7 @@ import { tierOf, runsRing, ringDiag } from './lib/overview.js'; // P85: 멀리 �
 import { useInvRef, useSettledFlow } from './zoom-var.js'; // P112: --inv를 렌더 없이. P324: 배율 구독은 멈춘 화면 값으로
 import { MachineChip } from './MachineChip.jsx'; // P447
 import { followLine } from './lib/machines.js'; // remote-box
-import { ChannelStar } from './MapCard.jsx'; // 내 채널 ★
+import { ChannelStar, BgBadge } from './SessionMarks.jsx'; // 내 대화 ★, 백그라운드 n
 
 // P324: 요약·잠든 얼굴의 글자 크기는 판 단위 고정(px)이고 노드 높이·너비에 맞춰 줄인다. 배율과 함께 커지고 작아지며(그림처럼), 화면에서 읽히지 않을 만큼
 //   작아지면 틀(로고) 얼굴로 가린다(lib/faces.js TIER_TEXT_ZOOM). 예전(P121)에는 화면 기준(--inv 계단)이라 배율 1.1배마다 노드 전체의 스타일·글자 배치를 다시 셌다
@@ -168,6 +168,7 @@ ${t('rename.dblHint')}`} onDoubleClick={(e) => { e.stopPropagation(); setRenamin
       <OrchTag s={s} />
       {!(strip && (sessionProgress(s) || {}).kind === 'subagents') && <ProgressChip s={s} />}
       <DecisionMark sessionId={s.sessionId} />
+      {!strip && <BgBadge s={s} t={t} />}
       <ManagerChip sessionId={s.sessionId} />
       {/* 표시들은 좁으면 먼저 잘린다(이름이 먼저 보이게) */}
       <span className="mt-head-badges"><Badges s={s} /><Origin s={s} /><BranchBadge s={s} /><ScheduleBadge s={s} onClick={onScheds} /></span>
@@ -349,7 +350,7 @@ function NodeMenu({ s, docked, onClose }) {
       </div>
       {/* P310: 사람이 정한 크기(끌기·크기 단계)는 자동 정렬이 지킨다. 표시는 메뉴 안에만(노드 머리는 조용히), 되돌리기는 기본 크기로 */}
       {hand && <div className="mt-menu-row mt-hand-size" data-role="hand-size"><button className="mt-btn small" data-action="auto-size" onClick={() => call('board.autoSize', { session: s.sessionId })}>{t('handSize.reset')}</button><span className="dim"><span className="mt-hand-dot" aria-hidden="true" />{t('handSize.hint')}</span></div>}
-      {/* 내 채널: 사람이 손으로 고르는 표시(판 카드·멀리 얼굴·세션 맵의 ★). 판 기록이라 휴대폰·다시 켜기에도 남는다 */}
+      {/* 내 채널: 사람이 손으로 고르는 표시(판 카드·멀리 얼굴의 ★, 내 대화 화면). 판 기록이라 휴대폰·다시 켜기에도 남는다 */}
       <div className="mt-menu-row"><label className="mt-menu-check" data-role="channel-check"><input type="checkbox" data-action="channel-toggle" checked={!!s.channel} onChange={(e) => call('session.channel', { session: s.sessionId, on: e.target.checked })} /><ChannelStar className="mt-menu-ch" />{t('channel.menu')}</label><span className="dim">{t('channel.menuHint')}</span></div>
       {/* P66: 판의 이름 바꾸기(에이전트 주소는 그대로) */}
       <div className="mt-menu-row"><button className="mt-btn small" data-action="rename" onClick={() => { onClose(); setRenaming(s.sessionId, 'node'); }}>{t('rename.menu')}</button><span className="dim">{renamed(s) ? t('rename.address', { address: addressOf(s) }) : t('rename.menuHint')}</span></div>

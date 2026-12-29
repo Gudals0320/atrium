@@ -3,7 +3,8 @@
 // 휴대폰(390, 320): 모두 한 화면에 드는 첫 화면, 대화 화면의 전환 단추, 손가락 밀기(왼쪽 끝 24px, 표, 끝), 새 답이 꺼지는 때, 카드·터미널 질문, 뒤로, 세션 목록의 ★, 옛 고정 옮기기
 // 모델 턴은 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. ★와 차례는 진짜 판에 쓴다. 대화 기록은 지어낸 것이고 실제 ReadView가 읽는다
 // 따로 띄운 개발용 판(atrium-dev-talks, 48147, backend/.dev/tk-*)만 쓴다. 그림·결과는 experiments/my-talks-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|phone|stop>
+// 옛 휴대폰 화면(old: 판 묶음을 읽은 태블릿 창이 휴대폰 폭으로 좁아진 때): 내 대화 카드와 다른 세션 목록, 목표 레인 단추와 시트
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|phone|old|stop>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -114,6 +115,10 @@ async function pc() {
     const sent = () => page.evaluate(() => window.__sent.splice(0)), blur = () => page.evaluate(() => document.activeElement && document.activeElement.blur());
     let r = await page.evaluate(() => ({ t: document.querySelector('[data-role=talks-switch]').dataset.turns, open: !!document.querySelector('[data-role=talks]') }));
     check('앱은 캔버스로 열리고 스위치에 내 차례 수가 있다', !r.open && r.t === '2', r); await shot('canvas-switch');
+    // 위 왼쪽 세션 알약은 사이드바를 여닫고, 연결 알약은 누를 것이 아니다. 터미널로 보는 카드에 "백그라운드 n"
+    const side = () => page.evaluate(() => { const e = document.querySelector('[data-role=sidebar]'), b = e && e.getBoundingClientRect(); return !!b && b.width > 100 && b.right > 50; }), s0 = await side(); await page.click('[data-role=sessions-pill]'); await sleep(700); const s1 = await side(); await shot('sessions-pill'); await page.click('[data-role=sessions-pill]'); await sleep(700);
+    check('세션 알약은 사이드바를 여닫는다', s0 !== s1 && (await side()) === s0, [s0, s1]); check('맵으로 가는 단추가 없다', !(await page.$('[data-action=mission-rail], [data-action=chip-mission], [data-action=conn-mission], [data-role=mission]')) && await page.evaluate(() => { const c = document.querySelector('[data-role=conn]'); return !!c && c.tagName === 'SPAN' && !c.onclick && !/맵/.test(document.body.innerText); }));
+    await page.evaluate((id) => { window.__set(id, { background: { n: 3, kinds: ['shell', 'shell', 'agent'], items: [], at: Date.now() } }); window.__mt.getState().navigateTo(id); }, ids.design); await sleep(2500); const bg0 = await page.evaluate(() => { const e = document.querySelector('.mt-canvas [data-role=bg-badge]'); return e && e.innerText.trim() + '|' + e.title; }); await shot('bg-node'); check('터미널로 보는 카드 머리에 "백그라운드 3"', /^백그라운드 3\|/.test(bg0 || ''), bg0); await page.evaluate((id) => window.__set(id, { background: null }), ids.design); await sent();
     await page.keyboard.press('Tab'); await sleep(2500); r = await look();
     check('Tab으로 내 대화가 열리고 넷이 모두 펴진다', r && r.n === 4 && r.per === 4 && r.shown.length === 4 && r.kind === 'big' && r.panes.every((p) => p.live), r && { per: r.per, shown: r.shown, kind: r.kind });
     check('캔버스는 터미널도 읽기 화면도 붙이지 않는다', r.canvasTerms === 0 && r.canvasReads === 0, [r.canvasTerms, r.canvasReads]);
@@ -127,7 +132,7 @@ async function pc() {
     check('보기를 누르면 답이 가고 카드가 사라진다', s.some((x) => x[0] === 'decision.answer') && r.tiles[0].st !== 'turn', { s, st: r.tiles[0].st });
     // 터미널 질문
     check('터미널 질문은 노란 줄과 "터미널에서 답하기"', !!(await page.$(P('app-ios') + ' [data-action=read-terminal]')));
-    await page.click(P('app-ios') + ' [data-action=read-terminal]'); await sleep(2500); r = await look(); check('누르면 그 칸만 터미널이 된다', r.panes[3].term && !r.panes[3].read && r.panes[0].read, r.panes.map((p) => [p.read, p.term])); await shot('term-answer');
+    await page.click(P('app-ios') + ' [data-action=read-terminal]'); await sleep(2500); r = await look(); check('누르면 그 칸만 터미널이 된다', r.panes[3].term && !r.panes[3].read && r.panes[0].read, r.panes.map((p) => [p.read, p.term])); await page.evaluate((id) => window.__set(id, { background: { n: 2, kinds: ['shell', 'monitor'], items: [], at: Date.now() } }), ids['app-ios']); await sleep(400); check('터미널로 보는 칸의 타일에 "백그라운드 2", 읽기 칸에는 없다', (await page.$$eval('[data-role=talks] [data-role=bg-badge]', (l) => l.map((e) => e.innerText.trim() + '|' + (e.closest('[data-name]') || { dataset: {} }).dataset.name))).join() === '백그라운드 2|app-ios'); await shot('term-answer');
     await page.evaluate((id) => window.__set(id, { state: 'ready', ask: null, turn: { startedAt: Date.now() - 9000, endedAt: Date.now() }, lastAnswerAt: Date.now() }), ids['app-ios']); await sleep(3000); r = await look(); check('질문이 끝나면 읽기로 돌아온다', r.panes[3].read && !r.panes[3].term);
     // 보내기
     await page.fill(TA('api-server'), '느린 쿼리부터 봐줘'); r = await look(); check('쓰는 동안 타일에 연필', r.tiles[1].draft); await sent();
@@ -235,6 +240,8 @@ async function phone() {
     const cards = () => [{ ...CARD(ids['shop-web'], 'shop-web'), deferred: false }], fake = () => pg.evaluate(PFAKE, { patch, cards: cards() });
     const look = () => pg.evaluate(PLOOK), sent = () => pg.evaluate(() => window.__sent.splice(0)), shot = (f) => pg.screenshot({ path: path.join(OUT, 'm-' + f + '.png') }).catch((x) => log('그림 ' + x.message.slice(0, 80)));
     const swipe = async (x0, y0, x1, y1, { steps = 6, gap = 16, hold = 0 } = {}) => { const at = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); await at('touchStart', x0, y0); for (let i = 1; i <= steps; i++) { await at('touchMove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await sleep(gap); } await sleep(hold); await at('touchEnd'); };
+    // 옛 화면이 맵 탭을 적어 두었으면 내 대화로 연다. 탭은 셋
+    await pg.evaluate(() => localStorage.setItem('mt.mobileTab', 'map')); await pg.reload(); await ready(); await sleep(800); const tabs = await pg.$$eval('.mt-mp-tab', (l) => l.map((x) => x.dataset.action)); check('저장된 맵 탭은 내 대화로 열리고 탭은 셋이다', (await look()).tab === 'talks' && tabs.join() === 'mp-tab-home,mp-tab-sessions,mp-tab-talks', tabs);
     // 옛 고정 → ★ 한 번
     await pg.evaluate((l) => localStorage.setItem('mt.mobilePins', JSON.stringify(l)), [ids['data-pipe'], ids['shop-web'], ids[SPARE], 'gone']); await pg.evaluate((id) => { window.__mt.api.emit('phone.row', { rev: window.__mtMobile.state().rev + 0.0001, row: { ...window.__mtMobile.state().rows.get(id), kind: 'claude' } }); }, ids['data-pipe']);
     await pg.reload(); await ready(); await sleep(1500); let on = call('session.list').filter((x) => x.channel).map((x) => x.name); const left = await pg.evaluate(() => localStorage.getItem('mt.mobilePins'));
@@ -292,12 +299,38 @@ async function phone() {
     check('페이지 오류 없음', !errs.length, errs); await ctx.close();
   } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
 }
+// ---------- 옛 휴대폰 화면 ----------
+async function old() {
+  const pw = await import('playwright'), { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs');
+  const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L59.NAME, login: L59.LOGIN, keepOrigin: true }); sim.cfg.ip = L59.LAPTOP_A; await sim.ready;
+  const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright'), exe = fs.existsSync(pwDir) ? fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)) : null;
+  const ids = idsOf(), rd = reader(ids), browser = await pw.chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}) });
+  try {
+    stars(ids, 4); call('settings.set', { key: 'language', value: 'ko' });
+    const lanes = () => call('plan.list', { all: true }).plans, doc = (goal) => JSON.stringify({ version: 1, goal, metrics: [{ name: '남은 화면', target: '0', now: '3' }], focus: 'M1', milestones: [{ code: 'M1', title: '첫 단계', state: 'open', items: [{ text: '목록 정리', who: 'head', done: null }, { text: '화면 확인', who: 'user', done: null }] }] });
+    const wk = Object.fromEntries(call('session.list').map((s) => [s.name, s.workspaceKey])); for (const [n, name] of [['shop-web', '쿠폰'], ['api-server', '정산']]) if (!lanes().some((l) => l.name === name)) call('plan.import', { workspace: wk[n], new: name, doc: doc(name + ' 화면을 새로 만든다') });
+    const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    const pg = await ctx.newPage(), errs = []; pg.on('pageerror', (x) => errs.push(x.message)); await pg.exposeFunction('__read', (p) => rd.read(p)); const shot = (f) => pg.screenshot({ path: path.join(OUT, 'o-' + f + '.png') });
+    await pg.goto('http://localhost:' + SIM + '/'); await pg.waitForSelector('[data-role=pair]', { timeout: 30000 }); await pg.fill('[data-field=pair-name]', 'iPad').catch(() => {}); await pg.fill('[data-field=pair-code]', call('device.code').code); await pg.click('[data-action=pair-submit]');
+    await pg.waitForFunction(() => window.__mt && window.__mt.getState && window.__mt.getState().boardLoaded, null, { timeout: 60000 }); const entry = await pg.evaluate(() => window.__mtEntry);
+    await pg.setViewportSize({ width: 390, height: 1180 }); await sleep(1200); await pg.evaluate(FAKE, { patch: Object.fromEntries(NAMES.map((n, i) => [ids[n], STATE(i)])), cards: [CARD(ids['shop-web'], 'shop-web')] }); await sleep(3000);
+    const list = () => pg.evaluate(() => ({ talks: [...document.querySelectorAll('[data-role=phone-talk]')].map((e) => [e.dataset.session, e.dataset.state, e.innerText.replace(/\s+/g, ' ').trim()]), rows: [...document.querySelectorAll('[data-role=phone-row]')].map((e) => e.dataset.session), wide: Math.max(document.documentElement.scrollWidth - innerWidth, Math.round(Math.max(...[...document.querySelectorAll('.mt-ph-head > *')].map((e) => e.getBoundingClientRect().right)) - innerWidth)), tall: [...document.querySelectorAll('[data-role=phone-talk], [data-role=phone-row]')].every((e) => e.getBoundingClientRect().height >= 44 && e.getBoundingClientRect().height <= 110) }));
+    let r = await list(); await shot('list'); check('좁아진 태블릿 창은 내 대화 카드와 다른 세션 목록을 보인다', entry === 'renderer' && r.talks.map((x) => x[0]).join() === NAMES.slice(0, 4).map((n) => ids[n]).join() && r.rows.length === 9 && r.talks.map((x) => x[1]).join() === 'turn,work,new,turn' && r.tall && r.wide <= 0, { entry, r });
+    check('카드에 시킨 일과 지금 줄', /쿠폰 칸을/.test(r.talks[0][2]) && r.talks.every((x, i) => x[2].includes(TOLD[i].slice(0, 12))), r.talks.map((x) => x[2]));
+    // 목표 레인
+    await pg.tap('[data-action=phone-lanes]'); await sleep(500); const sheet = () => pg.evaluate(() => { const e = document.querySelector('[data-role=pp-sheet]'); return e && { mode: e.dataset.mode, rows: [...e.querySelectorAll('[data-action=pp-lane]')].map((x) => x.innerText.replace(/\s+/g, ' ')) }; }); let v = await sheet(); await shot('lanes'); check('레인 단추가 모든 워크스페이스의 레인을 연다', v && v.mode === 'list' && v.rows.length === 2 && v.rows.some((x) => /쿠폰/.test(x)) && v.rows.some((x) => /정산/.test(x)), v);
+    await pg.tap('[data-action=pp-lane]'); await sleep(900); v = await sheet(); await shot('lane'); check('레인을 누르면 그 레인', v && v.mode === 'lane', v); await pg.tap('[data-action=pp-back]'); await sleep(400); v = await sheet(); check('뒤로는 그 목록으로', v && v.mode === 'list' && v.rows.length === 2, v); await pg.tap('[data-action=pp-close]'); await sleep(300); check('닫힌다', !(await sheet()));
+    // 열고 돌아오기
+    await pg.tap('[data-role=phone-talk]:nth-of-type(2)').catch(() => pg.tap('[data-role=phone-talk]')); await sleep(1500); check('누르면 그 세션 화면', !!(await pg.$('[data-role=phone-session]'))); await shot('session'); await pg.tap('[data-action=phone-back]'); await sleep(700); r = await list(); check('뒤로는 목록으로', r.talks.length === 4);
+    await pg.setViewportSize({ width: 820, height: 1180 }); await sleep(1500); check('다시 넓히면 판이다', !(await pg.$('[data-role=phone-talks]')) && !!(await pg.$('.mt-canvas'))); check('페이지 오류 없음', !errs.length, errs); await ctx.close();
+  } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
+}
 async function stop() {
   const ids = idsOf(); for (const n of [...NAMES, SPARE]) { try { if (ids[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, phone, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, phone, old, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

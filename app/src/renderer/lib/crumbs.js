@@ -18,10 +18,10 @@ export const LEVEL_MAX = 4;
 export const PC_FAST_MS = 15_000;
 export const PC_FAST_CRASHES = 3;
 export const PC_FAST_WINDOW_MS = 3 * 60_000;
-// P293: 휴대폰 세션 맵의 물러섬. 휴대폰 페이지가 열린 지 LITE_FAST_MS 안에 죽으면(빠른 죽음) 다음 열기는 "가볍게 열림"(lite) 맵이다:
-// 오늘 칸만, 움직임·먼 타일·결정 표식 없이, 맵에 꼭 필요하지 않은 답(전달·자원·결정·사용량)은 사람이 "전부 보기"를 누를 때 받는다.
+// P293: 휴대폰 화면의 물러섬. 휴대폰 페이지가 열린 지 LITE_FAST_MS 안에 죽으면(빠른 죽음) 다음 열기는 가볍게(lite)다: 세션 화면을 저절로 되살리지 않는다(lib/mobile.js restoreOpen).
 // 가볍게 연 페이지가 살아남으면(정상으로 떠나거나 LITE_FAST_MS 넘게 산 뒤 죽음) 다음 열기는 다시 보통이다. P352: 가려진 채 죽음도 다음 열기는 보통이다.
-// 보드 단계(level)는 휴대폰 맵에 아무것도 끄지 않으므로(main.jsx는 휴대폰에 단계를 걸지 않고 PhoneMap은 단계를 읽지 않는다) 휴대폰 페이지의 죽음으로는 올리지 않는다
+// 보드 단계(level)는 휴대폰 화면에 아무것도 끄지 않으므로(main.jsx는 휴대폰에 단계를 걸지 않는다) 휴대폰 페이지의 죽음으로는 올리지 않는다
+const PHONE_VIEWS = ['list', 'map', 'talks', 'session']; // 옛 휴대폰 화면의 이름들
 export const LITE_FAST_MS = 15_000;
 export const LITE_MAX_MS = 30 * 60_000; // P352: 가벼운 보기가 빠른 죽음으로 이만큼 이어지면 한 번 보통으로 연다
 export const BOOT_WHY = ['first', 'clean', 'sent', 'hidden', 'board', 'slow', 'fast', 'repeat', 'expired', 'pc'];
@@ -55,7 +55,7 @@ export function parseCrumbs(text) {
 // 다음 부팅의 판단. 돌려줌: { crashed, hidden, light, report(백엔드에 보낼 직전 상태, 죽지 않았으면 null), state(새로 적을 상태) }
 // P291: opts.touch = false(PC 브라우저)면 PC 규칙: 가벼운 화면을 쓰지 않고, 휴대폰 규칙이 남긴 단계는 무시하고(0단계),
 // 열린 지 PC_FAST_MS 안에 죽은 것만 세어 PC_FAST_WINDOW_MS 안에 PC_FAST_CRASHES번이면 한 단계 가볍게(그 뒤 다시 센다)
-// P293: opts.phone = 이 부팅이 휴대폰 화면(세션 맵)인가. 기록(cur.phone)에 남겨 다음 부팅이 빠른 죽음을 휴대폰 규칙(lite)으로 본다
+// P293: opts.phone = 이 부팅이 휴대폰 화면인가. 기록(cur.phone)에 남겨 다음 부팅이 빠른 죽음을 휴대폰 규칙(lite)으로 본다
 export function bootDecide(stored, now = Date.now(), { touch = true, phone = false } = {}) {
   if (touch === false) return pcDecide(stored, now);
   const s = stored || parseCrumbs(null);
@@ -67,7 +67,7 @@ export function bootDecide(stored, now = Date.now(), { touch = true, phone = fal
   const crashes = s.crashes.filter((t) => now - t < CRASH_KEEP_MS);
   if (crashed && !hidden && !crashes.includes(at)) crashes.push(at);
   // P293: 휴대폰 페이지의 빠른 죽음 → 가볍게. 살아남은 휴대폰 페이지(정상 떠남, 오래 산 뒤 죽음) → 보통. 가려진 채 죽음은 그대로
-  const wasPhone = !!prev && (prev.phone === true || prev.view === 'map' || prev.view === 'list'); // 옛 기록(phone 없음)은 휴대폰 화면 이름으로
+  const wasPhone = !!prev && (prev.phone === true || prev.view === 'map' || prev.view === 'list'); // 옛 기록(phone 없음)은 휴대폰 화면 이름으로('map'은 옛 세션 맵)
   const up = crashed ? Math.max(0, at - prev.boot) : null;
   const fast = crashed && !hidden && wasPhone && up < LITE_FAST_MS;
   // P352: 가려진 채 죽음(iOS가 뒤의 탭을 메모리 정리로 내림)은 가벼운 보기를 이어 가지 않는다(예전에는 s.lite를 이어 가 한 번 걸린 가벼운 보기가 풀리지 않았다).
@@ -92,7 +92,7 @@ export function bootDecide(stored, now = Date.now(), { touch = true, phone = fal
   const retry = light ? null : s.retry;
   // P86: 보드로 연 페이지가 죽으면(가려진 채 죽음, 목록에서 죽음은 빼고) 다음 보드는 한 단계 가볍게. 살아남은 단계는 ok로 기억한다
   let level = levelOf(s.level), ok = s.ok === true, stepped = false;
-  if (crashed && !hidden && !wasPhone && prev.mode !== 'light' && prev.view !== 'list' && prev.view !== 'map' && prev.view !== 'session') {
+  if (crashed && !hidden && !wasPhone && prev.mode !== 'light' && !PHONE_VIEWS.includes(prev.view)) {
     const at = levelOf(prev.level);
     if (at >= level) { level = Math.min(at + 1, LEVEL_MAX); ok = false; stepped = level !== at; }
   }
@@ -109,7 +109,7 @@ function pcDecide(stored, now) {
   const hidden = crashed && prev.hidden === true;
   const at = crashed ? num(prev.alive) ?? prev.boot : null;
   const up = crashed ? Math.max(0, at - prev.boot) : null;
-  const fast = crashed && !hidden && up < PC_FAST_MS && prev.mode !== 'light' && prev.view !== 'list' && prev.view !== 'map' && prev.view !== 'session';
+  const fast = crashed && !hidden && up < PC_FAST_MS && prev.mode !== 'light' && !PHONE_VIEWS.includes(prev.view);
   let crashes = s.crashes.filter((t) => now - t < PC_FAST_WINDOW_MS);
   if (fast && !crashes.includes(at)) crashes.push(at);
   let level = levelOf(s.level), ok = s.ok === true, stepped = false;

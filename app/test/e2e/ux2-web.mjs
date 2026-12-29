@@ -70,11 +70,11 @@ if (which === 'pc' || which === 'both') {
   const zoomMs = Date.now() - t0;
   await pg.mouse.down(); for (let k = 0; k < 20; k++) await pg.mouse.move(800 + k * 10, 500 + k * 4); await pg.mouse.up();
   await L.sleep(800); await shot(pg, 'pc-03-panned');
-  await pg.keyboard.press('Tab'); await L.sleep(1500); await shot(pg, 'pc-04-mission');
-  const mm = await pg.evaluate(() => !!window.__mt.getState().missionOpen);
-  await pg.keyboard.press('Escape'); await L.sleep(500);
+  await pg.keyboard.press('Tab'); await L.sleep(1500); await shot(pg, 'pc-04-talks');
+  const mm = await pg.evaluate(() => !!window.__mt.getState().talksOpen);
+  await pg.click('[data-action=talks-canvas]'); await L.sleep(500);
   const overflow = await pg.evaluate(() => ({ docW: document.documentElement.scrollWidth, vw: innerWidth }));
-  out.pc = { ...r, zoomMs, missionOpened: mm, overflow };
+  out.pc = { ...r, zoomMs, talksOpened: mm, overflow };
   log('pc', out.pc);
   await ctx.close();
 }
@@ -91,11 +91,7 @@ if (which === 'phone' || which === 'both') {
   if (need) { await need.tap(); await L.sleep(2500); await shot(pg, 'phone-04-need'); }
   const pad = await pg.evaluate(() => { const p = document.querySelector('[data-role=phone-pad]'); return p ? { keys: [...p.querySelectorAll('[data-pad-key]')].map((b) => b.dataset.pad_key || b.dataset.padKey), text: p.innerText.slice(0, 200) } : null; });
   const back = await pg.$('[data-action=phone-back]'); if (back) { await back.tap(); await L.sleep(800); }
-  // 미션(작업 관계도)
-  const mBtn = await pg.$('[data-action=phone-mission], [data-action=phone-mission-open]');
-  if (mBtn) { await mBtn.tap(); await L.sleep(1500); await shot(pg, 'phone-05-mission'); }
-  const mission = await pg.evaluate(() => ({ view: document.querySelector('[data-role=phone]') && document.querySelector('[data-role=phone]').dataset.view, docW: document.documentElement.scrollWidth, vw: innerWidth }));
-  out.phone = { ...r, list, pad, missionButton: !!mBtn, mission };
+  out.phone = { ...r, list, pad };
   log('phone', out.phone);
   await ctx.close();
 }

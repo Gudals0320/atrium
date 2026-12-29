@@ -236,10 +236,9 @@ export function SelectionBar() {
   const layouts = showLayouts(selected, dockList);
   const presets = layouts ? presetsFor(n) : [];
   useEffect(() => { setLayoutOpen(false); }, [selected]);
-  const mission = useStore((st) => st.missionOpen); // P141(#16): 미션 맵을 여는 동안은 막대를 숨긴다(미션 맵 탭을 가렸다)
-  const place = useBarPlace(barRef, `${show}|${list.length}|${n}|${lit.dir}|${layouts}|${dockUnit}|${mission}|${list.map((s) => s.name).join(',')}`);
-  useClearHeads(barRef, place, selected, show && !mission);
-  if (!show || !list.length || mission) return null;
+  const place = useBarPlace(barRef, `${show}|${list.length}|${n}|${lit.dir}|${layouts}|${dockUnit}|${list.map((s) => s.name).join(',')}`);
+  useClearHeads(barRef, place, selected, show);
+  if (!show || !list.length) return null;
   const ws = new Set(list.map((s) => s.workspaceKey || null));
   const call = async (method, p, ok) => { try { const r = await api.call(method, p); if (ok) toast(ok(r)); } catch (e) { toast(errText(e), 'error'); } };
   const clear = () => getState().clearSelection && getState().clearSelection();

@@ -45,7 +45,7 @@ test('녹음 알약: 녹음 중 마이크 단추가 숨거나, 가리거나, 화
   const rect = { left: 100, top: 740, right: 130, bottom: 770, width: 30, height: 30 };
   assert.equal(pillWanted({ active: false, rect, view, hit: false }), false, '녹음이 없으면 없다');
   assert.equal(pillWanted({ active: true, rect, view, hit: true }), false, '단추가 보이면 없다');
-  assert.equal(pillWanted({ active: true, rect, view, hit: false }), true, '덮개(세션 맵·대화상자·검색)에 가림');
+  assert.equal(pillWanted({ active: true, rect, view, hit: false }), true, '덮개(내 대화·대화상자·검색)에 가림');
   assert.equal(pillWanted({ active: true, rect, view, hit: true, hidden: true }), true, '숨은 바 안');
   assert.equal(pillWanted({ active: true, rect: { ...rect, width: 0, height: 0 }, view, hit: true }), true, 'display none');
   assert.equal(pillWanted({ active: true, rect: { left: 100, right: 130, top: 820, bottom: 850, width: 30, height: 30 }, view, hit: true }), true, '창 아래 밖');

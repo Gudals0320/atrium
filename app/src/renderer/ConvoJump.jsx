@@ -1,5 +1,5 @@
 // u480f98: 할 일 카드 → "대화에서 보기". 카드 머리의 작은 단추(JumpBtn)를 누르면 그 카드가 나온 답 자리로 대화를 다시 짜서 보인다.
-// - PC: 할 일 목록(또는 세션 맵 미니 창) 옆 큰 패널(ConvoJumpHost). 목록은 열린 채로 둔다. 자리는 lib/convo-jump.js panelBox(오른쪽 → 왼쪽 → 목록 위에 겹침, 화면 밖으로 안 나감).
+// - PC: 할 일 목록 옆 큰 패널(ConvoJumpHost). 목록은 열린 채로 둔다. 자리는 lib/convo-jump.js panelBox(오른쪽 → 왼쪽 → 목록 위에 겹침, 화면 밖으로 안 나감).
 //   Esc(가장 먼저 잡아 목록은 닫지 않는다)나 패널·목록 바깥 누르기로 닫는다.
 // - 휴대폰: 화면 가득 시트(뒤로 가기로 닫는다, history 한 칸). 아래 카드 몸통은 휴대폰 홈 카드(MobileApp.jsx TodoCard)를 그대로.
 // - 몸통: 사람 글은 오른쪽 말풍선, AI 답은 왼쪽 마크다운, 잇단 도구는 "도구 n개" 한 줄(펼치기, SdkView.jsx ToolGroup), 생각·판 알림은 접힘, 중단·명령 줄은 흐린 한 줄.
@@ -11,14 +11,13 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { createPortal } from 'react-dom';
 import './convo-jump.css';
 import { api } from './api.js';
-import { useStore, getState, setMissionOpen } from './store.js';
+import { useStore, getState, goSession } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { Markdown } from './Markdown.jsx';
 import { ToolGroup } from './SdkView.jsx';
 import { KindIcon } from './SessionNode.jsx';
 import { stateColor } from './lib/kinds.js';
 import { STATE_LABEL } from './lib/labels.js';
-import { goSession } from './lib/go-session.js';
 import { jumpOf, convoItems, bestSpan, mergeTail, mergeHead, panelBox } from './lib/convo-jump.js';
 
 // ---------- 연 카드 하나(모듈 상태) ----------
@@ -302,7 +301,7 @@ function PcPanel({ c, useCard, Card }) {
     window.addEventListener('keydown', onKey, true); window.addEventListener('mousedown', onDown, true);
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onDown, true); };
   }, []);
-  const onOpenSession = (id) => { closeConvoJump(); document.dispatchEvent(new CustomEvent(TODO_CLOSE)); goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); };
+  const onOpenSession = (id) => { closeConvoJump(); document.dispatchEvent(new CustomEvent(TODO_CLOSE)); goSession(id); };
   return createPortal( // 위 알약 무리 밖(무리 폭 재기·글 바뀜 감시에 들지 않게)
     <div className="mt-cj-panel" ref={ref} data-role="convo-jump" data-card={c.id} data-mode={b.mode} role="dialog" aria-label={c.question}
       style={{ left: b.left, top: b.top, width: b.width, height: b.height }}>

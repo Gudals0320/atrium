@@ -1,8 +1,8 @@
-// P284 창 시험: 결정 카드. PC "결정 n" 알약·목록·세션 카드와 세션 맵 카드 표식(ko·en 그림), 보기 단추로 답 → 리드에 "[결정]" 글,
-// 무시 → 리드에 아무것도 안 감, 명령 바(session.send)로 직접 답 → 카드 닫힘. 휴대폰(390, 웹 화면) 알약·시트에서 한 줄 답(ko·en 그림).
-// 판: 따로 띄운 개발용 판(atrium-dev-p284, 48034, backend/.dev)만. 창의 원격 디버깅 포트 9515, 휴대폰 흉내 프록시 48234. 한 번에 한 창·브라우저만.
+// P284 창 시험: 결정 카드. PC "결정 n" 알약·목록·세션 카드 표식(ko·en 그림), 보기 단추로 답 → 리드에 "[결정]" 글,
+// 무시 → 리드에 아무것도 안 감, 명령 바(session.send)로 직접 답 → 카드 닫힘.
+// 판: 따로 띄운 개발용 판(atrium-dev-p284, 48034, backend/.dev)만. 창의 원격 디버깅 포트 9515. 한 번에 한 창만.
 //   haiku 리드(lead, 시험 폴더 C:\Workspace\mtask-p284-a)가 atrium ask로 남긴 진짜 카드를 쓴다(흉내 없음).
-// 실행: node app/test/e2e/p284-decisions.mjs <pc|pc-flow|phone> [round]
+// 실행: node app/test/e2e/p284-decisions.mjs <pc|pc-flow> [round]
 // 결과는 워크트리의 experiments/p284/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,17 +13,13 @@ const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p284', TAG);
-const BOARD = 'atrium-dev-p284', PORT = '48034', DEBUG = '9515', SIM = 48234;
+const BOARD = 'atrium-dev-p284', PORT = '48034', DEBUG = '9515';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
-const L = await import('./p59-lib.mjs');
-const { NAME, LOGIN, LAPTOP_A } = L;
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   ATRIUM_CLAUDE_PROJECTS: path.join(DEV, 'p284', 'convos'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p284-none-',
-  ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
-  ATRIUM_WEB_HOSTS: `${NAME}:${SIM},localhost:${SIM}`,
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(ENV.ATRIUM_CLAUDE_PROJECTS, { recursive: true });
@@ -31,8 +27,6 @@ const { logger, sleep, launch, closeApp } = await import('./harness.mjs');
 const { assertTestBoard } = await import('./p9-guard.mjs');
 assertTestBoard(ENV, { root: DEV });
 
-const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
-const chromeExe = (() => { try { return fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)); } catch { return null; } })();
 const log = logger(`p284-${WHAT}-${TAG}`);
 const atrium = (...a) => execFileSync(process.execPath, [path.join(REPO, 'backend', 'bin', 'atrium.mjs'), '--dev', ...a], { encoding: 'utf8', env: process.env, timeout: 120000 });
 const call = (m, p = {}) => JSON.parse(atrium('--json', 'call', m, JSON.stringify(p)));
@@ -44,7 +38,6 @@ const lead = () => call('session.list').find((s) => s.name === 'lead');
 const open = () => call('decision.list').cards;
 const leadDeliveries = () => call('delivery.list', { session: 'lead', limit: 50 });
 async function awayWin(app) { return app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0]; if (!w) return null; const ds = screen.getAllDisplays(); const left = Math.min(...ds.map((d) => d.bounds.x)); const b = w.getBounds(); w.setPosition(left - b.width - 200, 40); return w.getBounds(); }).catch((e) => ({ err: e.message })); }
-async function closeMission(pg) { for (let i = 0; i < 3 && (await pg.$('[data-role="mission"]')); i++) { await pg.keyboard.press('Escape'); await sleep(400); } }
 
 async function pcShots(page, lang) {
   call('settings.set', { key: 'language', value: lang }); await sleep(900);
@@ -65,14 +58,6 @@ async function pcShots(page, lang) {
   const head = await page.$('.mt-node-head');
   if (head) await head.screenshot({ path: path.join(OUT, `pc-node-mark-${lang}.png`) }).then(() => log(`그림 pc-node-mark-${lang}.png`)).catch(() => {});
   await page.keyboard.press('Escape'); await sleep(300);
-  await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }); await sleep(1500);
-  const mm = await page.$$eval('[data-role="mission"] [data-role=map-todo]', (xs) => xs.length); // P331: PC 세션 맵은 카드 왼쪽 위 할 일 배지
-  check(`[${lang}] 세션 맵 카드에 결정 표식`, mm >= 1, { mm });
-  const card = await page.$('[data-role="mission"] .mt-ta-card[data-name="lead"]');
-  if (card) await card.screenshot({ path: path.join(OUT, `pc-map-mark-${lang}.png`) }).then(() => log(`그림 pc-map-mark-${lang}.png`)).catch(() => {});
-  await shot(page, `pc-map-${lang}`);
-  await closeMission(page);
 }
 
 async function pc(flow) {
@@ -117,66 +102,9 @@ async function pc(flow) {
   } finally { await closeApp(app); }
 }
 
-async function phone() {
-  const pw = await import('playwright');
-  const toUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
-  const { startTsSim } = await import(toUrl(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')));
-  const sim = startTsSim({ listen: SIM, target: Number(PORT), name: NAME, login: LOGIN, keepOrigin: true }); sim.cfg.ip = LAPTOP_A;
-  await sim.ready;
-  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-  try {
-    const browser = await pw.chromium.launch({ headless: true, ...(chromeExe ? { executablePath: chromeExe } : {}) });
-    try {
-      for (const lang of ['ko', 'en']) {
-        call('settings.set', { key: 'language', value: lang });
-        const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: SAFARI, locale: lang === 'ko' ? 'ko-KR' : 'en-US', reducedMotion: 'reduce' });
-        const pg = await ctx.newPage();
-        pg.on('pageerror', (e) => log(`[phone pageerror] ${e.message}`));
-        await pg.goto(`http://localhost:${SIM}/`);
-        await pg.waitForSelector('[data-role=pair]', { timeout: 30000 });
-        await pg.fill('[data-field=pair-code]', call('device.code').code);
-        await pg.click('[data-action=pair-submit]');
-        await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
-        await sleep(1500);
-        await pg.waitForSelector('.mt-pmap .mt-ta-card', { timeout: 20000 }); await sleep(1200);
-        const n = open().length;
-        const pill = await pg.$('[data-role=pl-decisions]');
-        check(`[phone ${lang}] 맵 위 알약 "결정 n"`, !!pill && Number(await pill.evaluate((e) => e.dataset.count)) === n && n > 0, { n });
-        await shot(pg, `phone-map-${lang}`);
-        // 보통 확대(카드 줄)와 멀리 타일 모두에서 lead 카드에 결정 표식이 보이는가
-        const vis = () => pg.$$eval('.mt-pmap [data-role=decision-mark]', (xs) => xs.filter((x) => { const r = x.getBoundingClientRect(); const cs = getComputedStyle(x); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && x.closest('.mt-ta-card') && getComputedStyle(x.parentElement).display !== 'none'; }).length);
-        check(`[phone ${lang}] 맞춤 보기에서 카드 표식이 보인다`, (await vis()) >= 1);
-        await pg.evaluate(() => { const v = window.__mtPm.view(); window.__mtPm.set({ ...v, k: Math.max(v.k * 2.2, 1.1) }); }); await sleep(1200);
-        await shot(pg, `phone-map-zoom-${lang}`);
-        check(`[phone ${lang}] 보통 확대에서 카드 표식이 보인다`, (await vis()) >= 1);
-        await pg.evaluate(() => window.__mtPm.fit()); await sleep(600);
-        await pg.tap('[data-role=pl-decisions]'); await sleep(700);
-        const rows = await pg.$$eval('[data-role=decisions-sheet] [data-role=decision]', (xs) => xs.length);
-        check(`[phone ${lang}] 시트에 카드 목록`, rows === n, { rows, n });
-        await shot(pg, `phone-sheet-${lang}`);
-        if (lang === 'ko') {
-          const c = open()[0];
-          const before = leadDeliveries().length;
-          await pg.fill(`[data-role=decisions-sheet] [data-role=decision][data-id="${c.id}"] [data-field=decision-text]`, '파랑으로 바꿔');
-          await shot(pg, 'phone-sheet-typing-ko');
-          await pg.tap(`[data-role=decisions-sheet] [data-role=decision][data-id="${c.id}"] [data-action=decision-send]`); await sleep(1500);
-          const d = leadDeliveries();
-          const last = d.find((x) => x.text.startsWith('[결정] '));
-          check('[phone] 한 줄 답 → 리드에 "[결정]" 글, 카드 닫힘', d.length === before + 1 && last && last.text === `[결정] ${c.question} → 파랑으로 바꿔` && !open().some((x) => x.id === c.id), last && last.text);
-          const via = call('decision.list');
-          void via;
-          await shot(pg, 'phone-after-answer-ko');
-        }
-        await ctx.close();
-      }
-    } finally { await browser.close(); }
-  } finally { sim.close && sim.close(); }
-}
-
 try {
   if (WHAT === 'pc') await pc(false);
   else if (WHAT === 'pc-flow') await pc(true);
-  else if (WHAT === 'phone') await phone();
 } catch (e) {
   check('시험이 끝까지 돌았다', false, e.stack || e.message);
 } finally {

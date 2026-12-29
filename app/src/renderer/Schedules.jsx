@@ -8,7 +8,7 @@
 // - 자동 시작(설정 › 일반, main login-item.mjs)이 꺼져 있는데 열린 예약이 있으면 아래에 짧은 한 줄 + 설정 링크
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { useStore, toast, getState, openDialog } from './store.js';
+import { useStore, toast, openDialog, goSession as goTo } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { useDialog } from './dialog.js';
 import { Icon } from './lib/icons.jsx';
@@ -27,8 +27,8 @@ export function ScheduleBadge({ s, onClick }) {
   return <button className="mt-badge sched nodrag" data-role="sched-badge" data-n={s.sched.n} data-icon={b.icon} title={b.tip} aria-label={b.tip} onClick={onClick}><Icon name={b.icon} />{b.text}</button>;
 }
 
-// 세션으로 가기(사이드바 focusSession과 같은 길: 세션 맵이 열려 있으면 맵 안에서)
-export function goSession(sid) { const st = getState(); if (!sid) return; if (st.missionOpen && st.mapFocus && st.mapFocus.session(sid)) return; if (st.navigateTo) st.navigateTo(sid, { focusTerminal: true }); }
+// 세션으로 가기(사이드바와 같은 길)
+export const goSession = (sid) => goTo(sid, { focusTerminal: true });
 
 // ---------- 동작(PC·휴대폰 같이, call은 api.call 또는 휴대폰 call) ----------
 export function schedDelete(v, t, call = (m, p) => api.call(m, p), after = null) {

@@ -139,15 +139,6 @@ async function shots(tag) {
       check(`${tag} ${lang}: memory pill row highlighted`, !!hl);
       await shotTo(pg, `${tag}-pill-${lang}`, await boxOf(pg, '[data-role="resources-list"]', 6));
       await pg.click('[data-role="resources"]').catch(() => {}); await sleep(300);
-      // 세션 맵
-      await pg.keyboard.press('Escape').catch(() => {});
-      await pg.click('[data-action="chip-mission"]').catch(() => {});
-      await sleep(3000);
-      const mb = await pg.$('[data-role="map-tags"] [data-role="guard-badge"]');
-      check(`${tag} ${lang}: session map badge`, !!mb, mb ? await mb.innerText() : null);
-      if (mb) { const slot = await pg.$('[data-role="ta-slot"]:has([data-role="guard-badge"])'); await shotTo(pg, `${tag}-map-${lang}`, slot ? await boxOf(pg, '[data-role="ta-slot"]:has([data-role="guard-badge"])', 40) : null); }
-      else await shotTo(pg, `${tag}-map-${lang}-full`);
-      await pg.click('[data-action="mission-close"]').catch(() => {}); await sleep(600);
     }
     call('settings.set', { key: 'language', value: 'en' });
   });

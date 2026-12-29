@@ -2,7 +2,7 @@
 // 실행: node app/test/e2e/p366-sdk-key.mjs <seed|setup|shots|stop>
 // - seed: 판을 띄웠다 끄고 옛 장부 흔적(meta apiCredits, 열린 판 카드 board, auth-relay/admin.bin)을 넣은 뒤 다시 띄워 한 번 지워지는지 본다
 // - setup: 시험용 가짜 SDK 키(sk-test-…)와 SDK 세션 sdk1(띄우기만, 글 없음). 그 세션의 요청 기록은 중계기 기록 파일에 흉내 줄로 넣는다
-// - shots: 설정 › 런처의 SDK 키 자리, 사용량 팝업(크레딧 칸 없음), SDK 노드·세션 맵 카드의 금액 칩
+// - shots: 설정 › 런처의 SDK 키 자리, 사용량 팝업(크레딧 칸 없음), SDK 노드의 금액 칩
 // 진짜 API를 부르지 않는다: 위쪽은 아무도 듣지 않는 127.0.0.1 포트이고, 키는 가짜다
 import fs from 'node:fs';
 import path from 'node:path';
@@ -122,13 +122,6 @@ async function shots() {
     const cost = await page.$eval(`[data-session="${sid}"] [data-role=sdk-cost]`, (e) => ({ text: e.textContent, title: e.title })).catch(() => null);
     check('SDK 노드 금액 칩 = usage.get sdkCosts, 툴팁에 가격표 날짜', cost && cost.text === usdOf(want) && /\d{4}-\d{2}-\d{2}/.test(cost.title), { cost, want });
     if (node) await node.screenshot({ path: path.join(OUT, '3-sdk-node-cost.png') });
-    // 4) 세션 맵 카드 금액 칩
-    await page.click('[data-role=sessions-pill]').catch(() => {});
-    await sleep(2000);
-    const mapCost = await page.$$eval('[data-role=ta-meta] [data-role=sdk-cost]', (els) => els.map((e) => e.textContent));
-    check('세션 맵 카드에 SDK 금액 칩', mapCost.includes(usdOf(want)), mapCost);
-    await page.screenshot({ path: path.join(OUT, '4-session-map-cost.png') });
-    await page.keyboard.press('Escape'); await sleep(600);
     // 키 값이 판 폴더·로그에 평문으로 없는가
     const hits = [];
     const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (fs.statSync(p).size < 30 * 1024 * 1024 && fs.readFileSync(p).includes('sk-test-')) hits.push(path.relative(ENV.ATRIUM_DATA_DIR, p)); } };

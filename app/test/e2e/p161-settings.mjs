@@ -1,4 +1,4 @@
-// P161 창 시험: 설정 런처·연결 칸, 새 세션 대화상자, 세션 맵(PC)이 CSS 이름 겹침 없이 그려지는가.
+// P161 창 시험: 설정 런처·연결 칸, 새 세션 대화상자가 CSS 이름 겹침 없이 그려지는가.
 // 판: 따로 띄운 개발용 판(atrium-dev-p161, 47930, backend/.dev)만 쓴다. 셸 세션 하나(p161-a, 시험 폴더 C:\Workspace\mtask-p161-a)만 띄운다.
 // 실행: node app/test/e2e/p161-settings.mjs <setup|shot|stop> [before|after]
 //   shot before: 고치기 전 커밋으로 빌드한 dist를 끼워 찍는다(검사는 기록만). shot after: 지금 빌드로 찍고 검사한다.
@@ -83,14 +83,6 @@ async function shot() {
       check(`[${lang}] 새 세션 대화상자: 명령 미리 보기가 제자리`, !sp.preview || (sp.preview.pos !== 'absolute' && sp.preview.h > 10), sp);
       await shotTo(page, `spawn-${lang}`, await modalClip(page, '[data-role="spawn"]'));
       await page.keyboard.press('Escape'); await sleep(400);
-      // 5 세션 맵(PC)
-      if (!(await page.$('[data-role="mission"]'))) await page.click('[data-action="mission-rail"]');
-      await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }); await sleep(1200);
-      const mp = await page.evaluate(() => { const m = document.querySelector('[data-role="mission"]'); const row = m.querySelector('[data-role="ta-isle"]'); const head = m.querySelector('[data-role="ta-isle-head"]'); return { cls: m.className, rowPos: row && getComputedStyle(row).position, rowCls: row && row.className, headCls: head && head.className, color: getComputedStyle(m).color, cards: m.querySelectorAll('.mt-ta-card').length }; });
-      check(`[${lang}] 세션 맵: 줄은 absolute, 카드가 있다`, mp.rowPos === 'absolute' && mp.cards >= 1, mp);
-      await shotTo(page, `mission-pc-${lang}`);
-      await page.keyboard.press('Escape'); await sleep(300);
-      if (await page.$('[data-role="mission"]')) { await page.click('[data-action="mission-rail"]').catch(() => {}); await sleep(400); }
     }
   } finally {
     call('settings.set', { key: 'language', value: 'en' });

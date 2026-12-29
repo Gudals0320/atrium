@@ -1,6 +1,6 @@
-// P407 창 시험: 반복·예약 패널(레일 "반복·예약" RepeatPanel)·노드 배지·세션 맵 카드·휴대폰 세션 화면 예약 줄.
+// P407 창 시험: 반복·예약 패널(레일 "반복·예약" RepeatPanel)·노드 배지·휴대폰 세션 화면 예약 줄.
 //   목록(리포 → 세션 묶음 머리, 판 예약 목록), 거르기 칩(전체·반복·한 번·문제), 펼침(전체 글·상세·동작), 지우기(마우스 올림 ×) + 되돌리기(예약 restore·끝난 줄 dismiss),
-//   지금 보내기, 반복 멈춤·이어 가기, 아래 안내 설정 링크, 노드 배지·맵 카드 아이콘. 불변식: 화면 어디에도 ⏰·⟳·⏸·■ 글자가 없다.
+//   지금 보내기, 반복 멈춤·이어 가기, 아래 안내 설정 링크, 노드 배지 아이콘. 불변식: 화면 어디에도 ⏰·⟳·⏸·■ 글자가 없다.
 // 가짜 예약(모두 실제 백엔드에): 리포 A(a1·a2·sh0), 리포 B(b1·b2). 한 번·되풀이·멈춘 되풀이·곧(8분 뒤)·사흘 뒤,
 //   늦게 보냄·묻는 중(1분 뒤 예약을 건 뒤 백엔드를 끄고 100초 뒤 다시 켬, ATRIUM_SCHEDULE_GRACE_MS=20초), 실패(b2를 닫은 뒤 때가 됨).
 // 판: 따로 띄운 개발용 판(atrium-dev-p407, 48105, backend/.dev)만. 창 원격 디버깅 포트 9586, 휴대폰 흉내 프록시 48205. 실제 대화는 쓰지 않는다.
@@ -228,14 +228,6 @@ async function pc() {
       await page.$eval('.mt-node[data-name=b1] [data-role=sched-list]', (e) => { e.style.transform = ''; e.style.zIndex = ''; }).catch(() => {});
       const nb = await page.$('.mt-node[data-name=b1]'); const bb = nb && await nb.boundingBox();
       await shot(page, lang + '-7-node-list', bb ? { x: Math.max(0, bb.x - 10), y: Math.max(0, bb.y - 10), width: Math.min(900, bb.width + 20), height: Math.min(760, bb.height + 20) } : undefined);
-      // 세션 맵 카드
-      await page.click('[data-action=mission-rail]');
-      await page.waitForSelector('[data-role=mm-node]', { timeout: 15000 }).catch(() => {});
-      await sleep(1500);
-      const cards = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => { const s = n.querySelector('[data-role=ta-sched]'); return [n.dataset.name, { sched: s ? { icon: s.dataset.icon, t: s.textContent, svg: !!s.querySelector('svg') } : null, more: (n.querySelector('[data-role=ta-more]') || {}).textContent || '' }]; })));
-      check('[' + lang + '] 세션 맵 카드: 예약 아이콘(svg) + 시각, 글자 없음, 셸 없음', cards.a1 && cards.a1.sched && cards.a1.sched.svg && /\d\d:\d\d/.test(cards.a1.sched.t) && Object.values(cards).every((c) => !GLYPH.test(c.more)) && !(cards.sh0 && cards.sh0.sched), cards);
-      await shot(page, lang + '-8-map');
-      await page.keyboard.press('Escape'); await sleep(500);
       check('[' + lang + '] 페이지 오류 없음', errs.length === 0, errs.slice(0, 3));
     } finally { await closeApp(app); }
     await sleep(1500);

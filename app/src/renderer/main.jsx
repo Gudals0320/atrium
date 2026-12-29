@@ -4,7 +4,7 @@
 // P6a: 캔버스 하나. 명령 바 위에 워크스페이스 단추(누르면 그 영역으로), 검색(Ctrl+F), 고른 노드 막대(크기, 배치). P5의 워크스페이스 줄과 세션 줄은 뺐다.
 // P22: 그룹·묶음 대화상자와 떠날 때 메모 줄을 뺐다. 세션 노드를 고르고 Delete를 누르면 닫기 확인(보관·삭제·취소)을 연다
 //   노드를 눌러 들어간 뒤 터미널이 붙기 전에 친 키는 모았다가 터미널이 붙으면 넣는다(H4, store.pendingInput)
-// P6c: 출력 보기 창(I1), 미션 맵 덮개(I6, M), 설정(I7). Thread(I2)는 명령 바 안, 메모·칸반(I3·I4)은 캔버스 노드다
+// P6c: 출력 보기 창(I1), 설정(I7). Thread(I2)는 명령 바 안, 메모·칸반(I3·I4)은 캔버스 노드다
 // P7: 캔버스 왼쪽의 사이드바(J5). 캔버스와 한 줄(mt-body)에 두어 사이드바를 열면 캔버스가 옆으로 줄어든다
 // P11: 위쪽 줄과 아래쪽 워크스페이스 단추를 없애고 캔버스 위에 떠 있는 크롬(Chrome.jsx)으로 바꿨다. 크롬은 캔버스와 같은 칸(mt-stage)에 있어 사이드바를 열면 함께 옆으로 간다.
 //   색은 tokens.css, 글꼴은 fonts.css(앱에 넣은 OFL 글꼴). 글꼴을 읽은 뒤에 그린다(터미널이 처음부터 제 글꼴로 칸 크기를 잰다)
@@ -32,11 +32,10 @@ import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
 import { FlowApi } from './term-flow.js'; // P355: TerminalView가 판 배율을 이 길로 읽는다
 import { api } from './api.js';
 import { ToastBox } from './Toast.jsx'; // P407: 되돌리기 버튼
-import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setMissionOpen, setTalksOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
+import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setTalksOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
 import { OutputPanel } from './Output.jsx';
 import { RecordPanel } from './Records.jsx'; // P334: 일 기록 보기
 import { ScheduleDialog } from './Schedules.jsx'; // P397
-import { LineageMap } from './MissionLineage.jsx';
 import { MyTalks } from './MyTalks.jsx'; // 내 대화
 import { SettingsDialog } from './Settings.jsx';
 import { Canvas, MAX_CONTROLLERS } from './Canvas.jsx';
@@ -49,7 +48,7 @@ import { OpenRepoDialog, CloseWsDialog } from './Workspaces.jsx';
 import { DesktopImportDialog } from './DesktopImport.jsx'; // P34
 import { Sidebar } from './Sidebar.jsx'; // P7(J5): 평소에 닫힌 왼쪽 사이드바
 import { SearchBox, SelectionBar } from './Search.jsx';
-import { keyToData, closeKeyTargets, boardArrowKey, boardShortcut, mapTabKey, spaceHoldReady, spaceHoldStep, SPACE_HOLD_MS } from './lib/keys.js';
+import { keyToData, closeKeyTargets, boardArrowKey, boardShortcut, viewTabKey, spaceHoldReady, spaceHoldStep, SPACE_HOLD_MS } from './lib/keys.js';
 import { renameKeyTarget } from './lib/session-name.js'; // P66: F2로 고른 노드의 이름 바꾸기
 import { CloseDialog } from './SessionNode.jsx';
 import { AppBoundary } from './ErrorBoundary.jsx';
@@ -135,14 +134,14 @@ function App() {
       // Ctrl+F는 판의 검색, Ctrl+K는 명령 바다. 터미널에 초점이 있어도 터미널보다 먼저 받는다(H2, P140 #13: ^K가 터미널로 가고 이어 친 글이 그 터미널에 들어갔다)
       const short = boardShortcut(e);
       if (short) { e.preventDefault(); e.stopPropagation(); if (short === 'command') { if (getState().talksOpen && getState().talkType) getState().talkType(); else if (cmd.current) cmd.current.focus(); } else setSearchOpen(true); return; }
-      // Tab = 캔버스 ↔ 내 대화(lib/keys.js mapTabKey). 세션 맵이 열려 있으면 맵을 닫는다. 터미널·다른 입력칸·대화상자·@ 완성 목록에서는 Tab이 원래 일을 한다
-      if (mapTabKey(e, { dialog: getState().dialog, completing: !!document.querySelector('.mt-mention') })) { e.preventDefault(); e.stopPropagation(); if (getState().missionOpen) setMissionOpen(false); else setTalksOpen(!getState().talksOpen); return; }
+      // Tab = 캔버스 ↔ 내 대화(lib/keys.js viewTabKey). 터미널·다른 입력칸·대화상자·@ 완성 목록에서는 Tab이 원래 일을 한다
+      if (viewTabKey(e, { dialog: getState().dialog, completing: !!document.querySelector('.mt-mention') })) { e.preventDefault(); e.stopPropagation(); setTalksOpen(!getState().talksOpen); return; }
       const st = getState();
       if (st.talksOpen) return; // 내 대화의 키는 MyTalks.jsx가 받는다
       const p = st.pendingInput && pendingFor(st.pendingInput.id);
       // P43: 판에 초점이 있을 때의 방향키(lib/keys.js boardArrowKey). 노드에 들어가 터미널을 기다리는 동안(p)은 터미널 몫이다.
       // 잡는 단계에서 받아 React Flow(고른 노드를 방향키로 옮긴다)보다 먼저 쓴다
-      const arrow = boardArrowKey(e, { dialog: st.dialog, missionOpen: st.missionOpen, outputOpen: !!st.outputView, pending: !!p });
+      const arrow = boardArrowKey(e, { dialog: st.dialog, outputOpen: !!st.outputView, pending: !!p });
       if (arrow) {
         e.preventDefault(); e.stopPropagation();
         if (arrow === 'command') cmd.current && cmd.current.focus();
@@ -162,7 +161,6 @@ function App() {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); setSearchOpen(true); return; } // Ctrl+Shift+F(잡기 단계는 Shift 없는 것만 받는다)
       if (editable(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
       if (getState().talksOpen) return; // 보이지 않는 캔버스의 노드를 닫거나 옮기지 않는다
-      if (getState().missionOpen && document.querySelector('[data-style="territories"]')) return; // P153: 세션 맵의 키는 MissionLineage.jsx가 받는다(친 글자는 명령줄로)
       // P22: 고른 세션 노드를 Delete로 닫는다(X와 같은 확인). 터미널·입력 칸·메모 편집 중에는 위의 editable에서 그대로 글자를 지운다
       const close = closeKeyTargets(e, getState());
       if (close) { e.preventDefault(); if (close.one) setKillAsk(close.one); else openDialog({ kind: 'close', ids: close.many }); return; }
@@ -194,7 +192,7 @@ function App() {
     const onDown = (e) => {
       if (e.key !== ' ') { if (hold.phase === 'armed') step({ type: 'cancel' }); return; }
       const st = getState();
-      const ready = !e.repeat && spaceHoldReady(e, { dialog: st.dialog, missionOpen: st.missionOpen || st.talksOpen, outputOpen: !!st.outputView, searchOpen: st.searchOpen, pending: !!(st.pendingInput && pendingFor(st.pendingInput.id)), selected: st.selected, rfSelected: !!document.querySelector('.mt-canvas .react-flow__node.selected') });
+      const ready = !e.repeat && spaceHoldReady(e, { dialog: st.dialog, covered: st.talksOpen, outputOpen: !!st.outputView, searchOpen: st.searchOpen, pending: !!(st.pendingInput && pendingFor(st.pendingInput.id)), selected: st.selected, rfSelected: !!document.querySelector('.mt-canvas .react-flow__node.selected') });
       const was = hold.phase;
       step({ type: 'down', ready, repeat: e.repeat, at: performance.now() });
       if (hold.phase === 'armed' && was !== 'armed') timer = setTimeout(() => { timer = null; step({ type: 'tick', at: performance.now() }); }, SPACE_HOLD_MS + 5);
@@ -246,7 +244,6 @@ function App() {
           {loaded && <ZoomPill />}
           {loaded && <OutputPanel />}
           {loaded && <RecordPanel />}
-          {loaded && <LineageMap />}
           {loaded && <AppBoundary><MyTalks /></AppBoundary>}
         </div>
       </div>
@@ -278,7 +275,7 @@ const fontsReady = Promise.race([
   new Promise((r) => setTimeout(r, 1500)),
 ]);
 // P86: 보드 단계 3부터 효과를 끈다(styles.css html.mt-lite). 시험이 html[data-level]을 읽는다
-// P87: 휴대폰은 보드를 그리지 않으므로 단계를 걸지 않는다(미션 맵의 가벼운 움직임은 남긴다)
+// P87: 휴대폰은 보드를 그리지 않으므로 단계를 걸지 않는다
 { const pl = boardPlan(); if (pl.level && !(isWeb && phoneScreen())) { document.documentElement.dataset.level = String(pl.level); if (!pl.effects) document.documentElement.classList.add('mt-lite'); } }
 function boot() {
   fontsReady.then(() => root.render(<ReactFlowProvider><FlowBridge><App /></FlowBridge></ReactFlowProvider>));
@@ -297,7 +294,7 @@ function boot() {
   if (isWeb) startPushClient(); // P88: 보이는 상태 알리기(보는 기기에는 푸시를 보내지 않는다), 알림을 누르면 그 세션으로
   startViewingReport(); // P21(D4): 초점 노드는 저절로 잠재우지 않는다
   // P84: 웹 화면의 죽기 전 기록(화면, 터미널 메모리). 직전 페이지가 죽었으면 연결 기록에 남긴다
-  setCrumbSampler(() => ({ view: document.querySelector('[data-role=phone]') ? (document.querySelector('[data-role=phone]').dataset.view === 'session' ? 'session' : 'map') : document.querySelector('[data-role=phone-full]') ? 'full' : 'board', ...termStats() }));
+  setCrumbSampler(() => ({ view: document.querySelector('[data-role=phone]') ? (document.querySelector('[data-role=phone]').dataset.view === 'session' ? 'session' : 'talks') : document.querySelector('[data-role=phone-full]') ? 'full' : 'board', ...termStats() }));
   startCrashWatch();
 }
 // P48: 웹 화면은 짝을 맺은 뒤에 판에 붙는다

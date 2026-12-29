@@ -206,7 +206,6 @@ async function openSettings(pg, tab) {
 }
 const closeSettings = async (pg) => { if (await pg.$('[data-role="settings"]')) { await pg.click('[data-action="settings-close"]').catch(() => {}); await sleep(300); } };
 
-
 const SUF = DIST === 'before' ? '-before' : '';
 // 판을 같은 자리에 고정(전·후 같은 크기)
 async function pinPanel(page) {
@@ -416,7 +415,7 @@ async function checks() {
     await page.evaluate(() => window.__mt.api.emit('$open', {})); await sleep(1500);
     for (const ev of ['session.created', 'checker.updated']) await page.evaluate((e) => window.__mt.api.emit(e, {}), ev);
     await sleep(1200);
-    const ck = await page.evaluate(() => ({ calls: (window.__p511.methods || []).filter((m) => /^checker\./.test(m)), tags: document.querySelectorAll('[data-role=checker-tag], [data-role=ta-checker-tag]').length }));
+    const ck = await page.evaluate(() => ({ calls: (window.__p511.methods || []).filter((m) => /^checker\./.test(m)), tags: document.querySelectorAll('[data-role=checker-tag]').length }));
     check('C1 창은 판 API checker.*를 부르지 않고 검증 꼬리표가 없다', ck.calls.length === 0 && ck.tags === 0, ck);
   } finally { await closeApp(app); }
 }

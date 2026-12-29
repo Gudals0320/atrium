@@ -186,7 +186,7 @@ async function reveal(page, sel) {
 }
 const click = async (page, sel, opts = {}) => { if (/data-sb=|data-action="(fold|go-ws|extra|more|session-menu|ws-menu|group-menu)"/.test(sel)) await reveal(page, sel); const el = await page.waitForSelector(sel, { timeout: 10000 }); await el.click(opts); await sleep(250); };
 
-// 사이드바 밖 화면(판 노드, 위 바, 미션 맵)의 계산된 모양: 고치기 전·뒤가 같아야 한다
+// 사이드바 밖 화면(판 노드, 위 바)의 계산된 모양: 고치기 전·뒤가 같아야 한다
 const STYLE_PRINT = `((sel) => {
   const roots = [...document.querySelectorAll(sel)];
   if (!roots.length) return null;
@@ -227,12 +227,6 @@ async function shots() {
     await sleep(2500);
     // 사이드바 밖 화면의 계산된 모양(사이드바를 열기 전)
     const outside = { nodes: await page.evaluate(`${STYLE_PRINT}('.mt-node')`), top: await page.evaluate(`${STYLE_PRINT}('[data-role="top-left"], [data-role="top-right"], [data-role="rail-right"]')`) };
-    await page.click('[data-action="mission-rail"]').catch(() => {});
-    await sleep(1500);
-    outside.mission = await page.evaluate(`${STYLE_PRINT}('[data-role="mission"]')`);
-    await shotAll(page, '00-mission');
-    await page.click('[data-action="mission-rail"]').catch(() => {});
-    await sleep(800);
     await openSidebar(page);
     await sleep(1500);
     outside.nodesOpen = await page.evaluate(`${STYLE_PRINT}('.mt-node')`); // 사이드바를 연 뒤(캔버스 폭만 줄고 배율은 그대로)

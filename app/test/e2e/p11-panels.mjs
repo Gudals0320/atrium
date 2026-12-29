@@ -1,4 +1,4 @@
-// P11 창 시험(시나리오 9): 사이드바, 대화상자(새 세션, 설정), 미션 맵, 검색, Thread, 루프 목록, 토스트가 패널 토큰으로 그려지는지 찍는다.
+// P11 창 시험(시나리오 9): 사이드바, 대화상자(새 세션, 설정), 검색, Thread, 루프 목록, 토스트가 패널 토큰으로 그려지는지 찍는다.
 // 또 패널 글이 12px 아래로 내려가지 않는지(상태 알약과 아이콘 얼굴 빼고) 잰다. p11-scene.mjs setup 뒤의 판에서 돈다.
 // 사용(app 폴더에서): MT_E2E_BOARD=p11 MT_E2E_OUT=p11 node test/e2e/p11-panels.mjs
 import path from 'node:path';
@@ -36,10 +36,6 @@ try {
   result.settings = await small(page, '.mt-modal');
   await shot(page, 'p11-panel-settings');
   await page.mouse.click(5, 480); await sleep(300);
-  await page.click('[data-action="mission-rail"]'); await sleep(2000);
-  result.mission = await small(page, '.mt-mission');
-  await shot(page, 'p11-panel-mission');
-  await page.keyboard.press('Escape'); await sleep(300);
   await page.keyboard.press('Control+f') /* P214: 위 막대 검색 칸이 없어 Ctrl+F로 연다 */; await sleep(300);
   await page.keyboard.type('retry'); await sleep(1200);
   result.search = await small(page, '.mt-search');

@@ -160,7 +160,7 @@ export function whenOf(it, now, t) {
   return { at: end ? whenText(end, now, t) : '', in: '' };
 }
 
-// 노드 배지·맵 카드·휴대폰 줄: sched { n, nextAt, repeat } → { repeat, text }
+// 노드 배지·휴대폰 줄: sched { n, nextAt, repeat } → { repeat, text }
 export function markOf(sched, now, t) {
   if (!sched || !sched.n) return null;
   return { repeat: !!sched.repeat, ...(sched.watch ? { watch: true } : {}), text: sched.nextAt ? whenText(sched.nextAt, now, t) : '' };

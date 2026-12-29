@@ -1,8 +1,7 @@
-// P119 창 시험: 판이 닫는 워크트리 워커의 헛 응답 필요, 작업 완료는 맨 위 세션만, 미션 맵의 작업 완료 카드.
+// P119 창 시험: 판이 닫는 워크트리 워커의 헛 응답 필요, 작업 완료는 맨 위 세션만.
 // 리드(haiku, 시험 저장소)가 atrium child --worktree로 워커 둘(haiku)을 띄운다. 워커는 파일을 하나 써(커밋 안 함) 워크트리 나가기 질문이 뜨게 한다.
-// 워커가 끝나도 작업 완료(받은 함, 미션 맵, 노드)는 리드에만 보이는지, 리드가 턴을 끝내면 리드가 작업 완료인지 잰다.
+// 워커가 끝나도 작업 완료(받은 함, 노드)는 리드에만 보이는지, 리드가 턴을 끝내면 리드가 작업 완료인지 잰다.
 // 리드의 env로 atrium child-kill을 부르는 동안 응답 필요(waiting·trust_wait), OS 알림 기록(notifyLog), 판 이벤트(state → waiting)를 본다.
-// 미션 맵 그림: 고친 화면(after)과, 같은 판에 고치기 전 창 화면(origin/dev의 renderer를 따로 묶음)을 띄운 before. 움직임 줄이기(reduce)로 찍는다.
 // 판: herdr·hc 세션 atrium-dev-p119, 포트 47898, 창 원격 디버깅 9378, 이 워크트리의 backend/.dev. P119_BACKEND=herdr|hc(ATRIUM_TERMINAL_BACKEND).
 // 시험 저장소는 신뢰를 이미 받은 경로(C:\Workspace\mtask-p75-repo)를 새로 만든다. 신뢰 질문이 뜨면 대신 답하지 않고
 // backend/.dev/p119-need-trust.txt에 한 줄을 두고 기다린다.
@@ -79,36 +78,6 @@ const WORK = (n) => `Use the Write tool to create a file named note-${n}.txt in 
 const ASK = 'Reply with the single word ok and do nothing else.';
 const inbox = () => page.evaluate(() => { const ss = [...window.__mt.getState().sessions.values()]; return { needsYou: ss.filter((s) => s.state === 'waiting' || s.state === 'trust_wait').map((s) => s.name), done: ss.filter((s) => s.unseen && s.state !== 'waiting' && s.state !== 'trust_wait').map((s) => s.name) }; });
 
-// 미션 맵: 덮개를 열고 리드 팀을 찍는다(카드 둘레), 머리(거르기 탭)도
-async function missionShots(tag) {
-  await page.keyboard.press('Escape').catch(() => {});
-  await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-  await page.keyboard.press('Tab'); await sleep(1500);
-  if (!(await page.locator('[data-role=mm-node]').count())) { await page.keyboard.press('M'); await sleep(1500); }
-  await shot(`p119-${BACK}-${tag}-mission`);
-  const lead = page.locator('[data-role=mm-node][data-name=lead]').first();
-  const m = await page.evaluate(() => {
-    const card = document.querySelector('[data-role=mm-node][data-name=lead]');
-    const tag = card && card.querySelector('[data-role=mm-done]');
-    const cs = card ? getComputedStyle(card) : null;
-    const done = document.querySelector('.mt-mm-filter.c-done');
-    return { tier: card && card.dataset.tier, tag: tag ? tag.textContent : null, border: cs && cs.borderColor, shadow: cs && cs.boxShadow, anim: cs && cs.animationName, doneTab: done ? done.textContent : null, workersTier: [...document.querySelectorAll('[data-role=mm-node]')].filter((x) => /^w\d$/.test(x.dataset.name)).map((x) => `${x.dataset.name}:${x.dataset.tier}`), reduce: matchMedia('(prefers-reduced-motion: reduce)').matches };
-  });
-  log(`미션 맵 ${tag}`, m);
-  if (await lead.count()) { const b = await lead.boundingBox(); if (b) await shot(`p119-${BACK}-${tag}-mission-lead`, { x: Math.max(0, b.x - 40), y: Math.max(0, b.y - 30), width: Math.min(560, b.width + 300), height: b.height + 160 }); }
-  const head = page.locator('[role=tablist]').first();
-  if (await head.count()) { const b = await head.boundingBox(); if (b) await shot(`p119-${BACK}-${tag}-mission-head`, { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16 }); }
-  await page.keyboard.press('Escape'); await sleep(800);
-  return m;
-}
-
-// 고치기 전 창 화면(origin/dev의 app/src/renderer)을 dist로 묶어 다시 읽는다. 끝나면 지금 코드로 다시 묶는다
-function buildRenderer(which) {
-  if (which === 'old') execFileSync(process.execPath, [path.join(REPO, 'experiments', 'p119', 'build-old.mjs')], { cwd: APP_ROOT, encoding: 'utf8', timeout: 180000 });
-  else execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: APP_ROOT, encoding: 'utf8', timeout: 180000 });
-  log(`창 화면 묶음: ${which}`);
-}
-
 try {
   // ---------- 준비 ----------
   fs.mkdirSync(ENV.ATRIUM_CLAUDE_PROJECTS, { recursive: true });
@@ -154,21 +123,7 @@ try {
   const pill = page.locator('[data-role=review]').first();
   if (await pill.count()) { await pill.click().catch(() => {}); await sleep(900); const b = await pill.boundingBox(); await shot(`p119-${BACK}-after-inbox`, b ? { x: Math.max(0, b.x - 360), y: 0, width: 620, height: 360 } : null); await page.keyboard.press('Escape'); await sleep(500); }
 
-  // ---------- 3. 미션 맵 그림(뒤, 앞) ----------
-  const mAfter = await missionShots('after');
-  step('3. 미션 맵(뒤, reduce): 리드 카드는 작업 완료 꼬리표, 워커는 쉼', mAfter.tier === 'review' && /작업 완료|Done/.test(mAfter.tag || '') && mAfter.reduce && mAfter.workersTier.every((x) => !x.endsWith(':review')), mAfter);
-  if (BACK === 'herdr' && process.env.P119_BEFORE !== '0') {
-    buildRenderer('old');
-    await page.reload(); await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 90000 }); await sleep(2000);
-    const mBefore = await missionShots('before');
-    log('고치기 전 미션 맵', mBefore);
-    buildRenderer('new');
-    await page.reload(); await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 90000 }); await sleep(2000);
-  }
-
-  // ---------- 4. 리드의 child-kill: 응답 필요·알림이 없다 ----------
+  // ---------- 3. 리드의 child-kill: 응답 필요·알림이 없다 ----------
   const sinceT = Date.now();
   const nBefore = await page.evaluate(() => window.__mt.notifyLog.length);
   await page.evaluate(() => {
@@ -190,10 +145,10 @@ try {
   const toWait = evList.filter((e) => e.kind === 'state' && e.data && (e.data.to === 'waiting' || e.data.to === 'trust_wait'));
   const answered = evList.filter((e) => e.kind === 'worktree_exit_answered').map((e) => e.data && e.data.choice);
   const ib3 = await inbox();
-  step('4. child-kill: 판이 나가기 질문에 답했다(남기기 둘)', answered.length === 2 && answered.every((c) => c === 'keep'), { answered, closing: probe.closing });
-  step('4. child-kill 동안 응답 필요 상태·이벤트·OS 알림 기록이 없다', probe.waits.length === 0 && toWait.length === 0 && probe.notify.length === 0 && ib3.needsYou.length === 0, { waits: probe.waits, toWait: toWait.map((e) => e.data), notify: probe.notify, ib3 });
+  step('3. child-kill: 판이 나가기 질문에 답했다(남기기 둘)', answered.length === 2 && answered.every((c) => c === 'keep'), { answered, closing: probe.closing });
+  step('3. child-kill 동안 응답 필요 상태·이벤트·OS 알림 기록이 없다', probe.waits.length === 0 && toWait.length === 0 && probe.notify.length === 0 && ib3.needsYou.length === 0, { waits: probe.waits, toWait: toWait.map((e) => e.data), notify: probe.notify, ib3 });
   const kept = WORKERS.every((n) => fs.existsSync(path.join(TREPO, '.claude', 'worktrees', n)));
-  step('4. 워크트리는 남았다', kept, null);
+  step('3. 워크트리는 남았다', kept, null);
   await shot(`p119-${BACK}-after-killed`);
 } catch (e) {
   step('시험이 끝까지 돌았다', false, e.stack || e.message);

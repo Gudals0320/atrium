@@ -99,7 +99,7 @@ html.mt-mp-on body { position: fixed; inset: 0; overflow: hidden; }
 
 
 /* 아래 탭 */
-.mt-mp-tabs { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px calc(env(safe-area-inset-right) + 6px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px); background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); }
+.mt-mp-tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px calc(env(safe-area-inset-right) + 6px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px); background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); }
 .mt-mp-tab { min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 3px; border: 0; background: none; color: var(--chrome-text-2); font-size: 0.7188rem; font-weight: 650; position: relative; }
 .mt-mp-tab[aria-selected=true] { color: var(--accent-2); }
 .mt-mp-tab .badge { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--attn); color: var(--attn-ink); font-size: 0.6875rem; font-weight: 800; display: grid; place-items: center; }
@@ -209,13 +209,8 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-keys[data-open="1"] .mt-mp-key { height: 42px; }
 .mt-mp-session .mt-mp-keys { border-top-color: var(--chrome-line-2); }
 
-/* P356: 맵 탭(MobileMap.jsx) = 판 세션 맵과 같은 모양. 카드·띠·선의 생김새는 판 화면 CSS에서 고른 mobilemap.css가, 여기는 탭 안 자리만 */
-.mt-mp-body[data-role=mp-map] { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
-.mt-mp-map { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--canvas); }
-.mt-mp-map .mt-pmap-stage { flex: 1; min-height: 0; }
-.mt-mp-map .mt-ta-vp { top: 0; }
 
-/* P356: 홈·세션 목록의 줄과 카드 = 판 세션 맵 카드와 같은 말씨(styles.css .mt-sm .mt-ta-card의 값). 상태 색(--sc)·점·하네스 표시·이름 글꼴·꼬리표가 같다 */
+/* P356: 홈·세션 목록의 줄과 카드의 얼굴(lib/session-face.js): 상태 색(--sc)·점·하네스 표시·이름 글꼴·꼬리표 */
 .mt-mp { --todo-sky: #7cc8f4; --todo-ink: #0a2131; --ln-line: rgba(255, 252, 240, 0.09); --ln-line-2: rgba(255, 252, 240, 0.14); --ln-dim: #a3a097; --ln-text: #e6e3da; --ln-strong: #f3f0e8; }
 .mt-mp .st-needs { --sc: var(--st-waiting); } .mt-mp .st-error { --sc: #ef8099; } .mt-mp .st-working { --sc: var(--st-working); } .mt-mp .st-working.shell { --sc: #3fd18a; }
 .mt-mp .st-done { --sc: var(--st-review); } .mt-mp .st-ready { --sc: #a9a69b; } .mt-mp .st-sleeping { --sc: var(--st-sleeping); } .mt-mp .st-exited { --sc: #8d8a80; }
@@ -247,8 +242,8 @@ html.mt-kb-open .mt-mp-input { padding-bottom: 8px; }
 .mt-mp-row.mt-mp-face .mt-mp-row-hit { padding: 0; }
 .mt-mp-card.mt-mp-face { padding: 12px 14px 10px; }
 .mt-mp-card.mt-mp-face .mt-mp-face-in { margin-bottom: 8px; }
-/* 오른쪽 위 꼬리표 무리(판 세션 맵 .mt-sm-tags: 할 일 하늘색 위, 작업 완료 보라가 위 테두리 자리) */
-.mt-mp-tags { position: absolute; right: 14px; bottom: calc(100% - 8px); z-index: 1; display: flex; flex-direction: row; align-items: flex-end; gap: 4px; pointer-events: none; } /* 목록은 좁은 세로 틈이라 가로로 놓는다(PC 맵 카드는 세로로 쌓음) */
+/* 오른쪽 위 꼬리표 무리(할 일 하늘색 위, 작업 완료 보라가 위 테두리 자리) */
+.mt-mp-tags { position: absolute; right: 14px; bottom: calc(100% - 8px); z-index: 1; display: flex; flex-direction: row; align-items: flex-end; gap: 4px; pointer-events: none; } /* 목록은 좁은 세로 틈이라 가로로 놓는다 */
 .mt-mp-todotag, .mt-mp-donetag { display: inline-flex; align-items: center; gap: 3px; height: 16px; padding: 0 7px 0 5px; border-radius: 8px; font: 700 0.6563rem/16px var(--font-ui); letter-spacing: .01em; white-space: nowrap; box-shadow: 0 0 0 2px var(--canvas); }
 .mt-mp-donetag { background: var(--st-review); color: #1a1430; }
 .mt-mp-todotag { background: var(--todo-sky); color: var(--todo-ink); }
@@ -330,7 +325,7 @@ html.mt-mp-on body { bottom: auto; }
 .mt-ms-over .mt-mp-todo-line .nm { font-size: 0.8125rem; }
 .mt-ms-over .mt-mp-reply input { font-size: 1rem; }
 
-/* P359: API 키 과금 세션 표시(휴대폰 줄·맵 카드) */
+/* P359: API 키 과금 세션 표시(휴대폰 줄) */
 .mt-api-tag { display: inline-flex; align-items: center; height: 1.45em; padding: 0 .4em; margin-left: .35em; border-radius: .35em; font-size: .8em; font-weight: 700; line-height: 1; color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-bg); white-space: nowrap; flex: none; }
 
 /* P363: 휴대폰 SDK 세션 화면(마지막 답) */

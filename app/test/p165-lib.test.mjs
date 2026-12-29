@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { voiceStart, voiceApply, voiceEdit, voiceDone, voiceEnd, liveRange, shiftPos, diffRange, splitLive, toPcm16, voiceErrorKey } from '../src/renderer/lib/voice-text.js';
-import { mentionTokens, mirrorParts, recipients, toggleTag } from '../src/renderer/lib/cmd-input.js';
+import { mentionTokens, mirrorParts, recipients } from '../src/renderer/lib/cmd-input.js';
 import { imageTokens, mergeTokens, expandImages } from '../src/renderer/lib/desktop-paste.js';
 
 // 토막 여럿을 차례로 넣는다
@@ -50,11 +50,10 @@ test('shiftPos·diffRange: 바뀐 범위를 지나 커서를 옮긴다', () => {
 });
 
 test('녹음 중 손으로 친 글·태그가 깨지지 않는다: 앞은 자리를 밀고, 뒤는 그대로', () => {
-  // 들은 글이 들어가는 중에 앞머리에 @태그를 넣는다(세션 맵 카드 누르기 = toggleTag 포함)
+  // 들은 글이 들어가는 중에 앞머리에 @태그를 넣는다
   let { text, reg } = run('', 0, [{ final: '빌드 돌려', interim: ' 줘' }]);
   assert.equal(text, '빌드 돌려 줘');
-  let next = toggleTag(text, 'worker');
-  assert.equal(next, '@worker 빌드 돌려 줘');
+  let next = '@worker ' + text;
   reg = voiceEdit(text, next, reg); text = next;
   assert.deepEqual(reg, { start: 8, fin: 5, live: 2 });
   let r = voiceApply(text, reg, { final: ' 줘.', interim: '' });

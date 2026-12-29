@@ -3,7 +3,7 @@
 //   - 누른 세션(P176 'autotag')이 먼저다. 그 노드가 화면 밖으로 완전히 나가면 고름이 풀리고(release) 시선 세션으로 돌아간다
 //   - 빈 판을 누르면(P176, null) 판이 다시 움직일 때까지 고르지 않는다
 //   - 명령줄이 초점을 받으면('gazeask') 바로 한 번 다시 고른다(열면 이미 태그되어 있게)
-//   - 데스크톱만(손가락 화면은 하지 않는다), 세션 맵이 열린 동안과 설정이 꺼지면 고르지 않는다
+//   - 데스크톱만(손가락 화면은 하지 않는다), 내 대화가 열린 동안과 설정이 꺼지면 고르지 않는다
 // P436: 받는 이 없이 보낼 때 명령줄이 'sendpick'(detail = 빈 객체)을 보내면 그 자리에서 판 변환을 읽어 detail.pick에 고른 세션을 채운다
 //   (lib/gaze-pick.js sendPick: 누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션). 시선 태그 설정·손가락 화면과 상관없이 늘 답한다
 import { useEffect, useRef } from 'react';
@@ -44,7 +44,7 @@ export function useGazeTag() {
     const run = () => {
       timer = 0;
       const st = getState();
-      if (!st.gazeOn || st.missionOpen) return;
+      if (!st.gazeOn || st.talksOpen) return;
       const fs = flow.getState();
       const tf = fs.transform;
       if (blockAt) { if (same(blockAt, tf)) return; blockAt = null; }

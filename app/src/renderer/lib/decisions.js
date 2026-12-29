@@ -37,7 +37,7 @@ export const withoutCard = (cards, id) => (cards || []).filter((d) => d.id !== i
 
 // ---------- P292: 사용자 몫 ----------
 export const KINDS = ['decide', 'do', 'check', 'later', 'guard']; // P341: guard = 판이 만든 폭주 카드(Guard.jsx GuardBody)
-// P357: 종류 꼬리표의 사전 열쇠 하나(PC 할 일 목록·세션 맵 미니 창·휴대폰 카드가 같은 말: 결정·실행·확인·나중에·폭주)
+// P357: 종류 꼬리표의 사전 열쇠 하나(PC 할 일 목록·휴대폰 카드가 같은 말: 결정·실행·확인·나중에·폭주)
 // 할 일 카드 합치기(2026-12-10 사람: "결정·확인·실행 세 종류를 그냥 하나로"): 결정·실행·확인은 보이는 꼬리표 하나(결정)다. 나중에·폭주는 그대로
 export const MERGED_KINDS = ['decide', 'do', 'check'];
 // 보이는 종류(색·가장자리 클래스 k-*). 저장 kind는 data-kind에 그대로 둔다

@@ -40,13 +40,6 @@ test('고를 세션 없음 → 보내지 않는다(빈 판, 화면 밖, 셸만)'
   assert.equal(canReceive({ kind: 'claude', state: 'sleeping' }), true, '잠든 세션은 판이 깨워 넣는다');
 });
 
-test('세션 맵이 열린 동안은 지금처럼 거절(판 화면이 없다)', () => {
-  let asked = 0;
-  assert.deepEqual(sendLine('hi', { missionOpen: true, pick: () => { asked++; return { name: 'a' }; } }), { error: 'map' });
-  assert.equal(asked, 0);
-  assert.deepEqual(sendLine('@a hi', { missionOpen: true }), { line: '@a hi', picked: null });
-});
-
 test('미리 채우기와 달리 비우지 않는다: 둘이 비슷, 멀리 축소, 짧은 변 35% 밖', () => {
   const two = [N('a', 0, 0), N('b', 900, 0)];
   const gap = at(850, 250, 0.8);
@@ -109,7 +102,7 @@ test('Ctrl+Enter는 스티어링 그대로: 고른 세션을 붙인 글로 스�
 test('CommandBar: 보내기가 sendLine을 거치고 고른 세션으로 스티어링을 센다(글자 확인)', () => {
   const src = fs.readFileSync(new URL('../src/renderer/CommandBar.jsx', import.meta.url), 'utf8');
   assert.ok(!src.includes("if (!/^@\\S/.test(line)) { toast(t('cmd.needTarget')"), '예전 거절 줄이 없다');
-  assert.ok(/sendLine\(cur, \{ missionOpen: getState\(\)\.missionOpen, pick: pickNow \}\)/.test(src));
+  assert.ok(/sendLine\(cur, \{ pick: pickNow \}\)/.test(src));
   assert.ok(/steerParam\(steerRef\.current\.on \|\| !!opts\.steer, to\)/.test(src));
   assert.ok(/send\(\{ steer: e\.ctrlKey \|\| e\.metaKey \}\)/.test(src), 'Ctrl+Enter = 스티어링 그대로');
   const gz = fs.readFileSync(new URL('../src/renderer/GazeTag.jsx', import.meta.url), 'utf8');

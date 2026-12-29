@@ -16,14 +16,11 @@ const REDUCE_MARK = 'html[data-work-light="system"] .mt-node-run > i { animation
 // 움직임 없는 꼬리: 이 머리부터 파일 끝까지 animation·transition 글자가 없어야 한다(주석 안도 센다, 시험이 그대로 읽는다)
 export const STILL_TAILS = [
   { anchor: '/* P164', test: 'p164-lib.test.mjs', what: 'P164 뒤 일 표시(움직이지 않는다)' },
-  { anchor: '/* P202: 세션 맵 오늘·이전 이름표', test: 'p202-lib.test.mjs', what: 'P202 오늘·이전 이름표(움직임에 기대지 않는다)' },
 ];
 // 순서: before가 after보다 앞에 있어야 한다
-export const ORDERS = [
-  { before: '.mt-mm-lring { display: var(--mm-go, none)', after: '/* ---------- P349', test: 'p349-lib.test.mjs', hint: 'P349 덩어리는 P107 빛 층 규칙(.mt-mm-lring) 뒤, 파일 끝쪽에 둔다' },
-];
+export const ORDERS = [];
 // 이 검사가 지키는 계약을 가진 단위 시험(검사 뒤에 돌린다)
-export const CSS_TESTS = ['p60-lib.test.mjs', 'p85-lib.test.mjs', 'p107-lib.test.mjs', 'p119-lib.test.mjs', 'p164-lib.test.mjs', 'p202-lib.test.mjs', 'p294-lib.test.mjs', 'p302-lib.test.mjs', 'p349-lib.test.mjs'];
+export const CSS_TESTS = ['p60-lib.test.mjs', 'p85-lib.test.mjs', 'p107-lib.test.mjs', 'p119-lib.test.mjs', 'p164-lib.test.mjs', 'p294-lib.test.mjs', 'p302-lib.test.mjs'];
 
 const lineAt = (s, i) => s.slice(0, i).split('\n').length;
 const noComments = (s) => s.replace(/\/\*[^]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')); // 자리(줄 번호)는 그대로

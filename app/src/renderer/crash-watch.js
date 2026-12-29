@@ -4,7 +4,7 @@
 // - 직전 페이지가 죽었으면 연결이 열릴 때 web.boot로 직전 상태를 보낸다(연결 기록의 boot 줄). 내용(글, 화면)은 보내지 않는다
 // - 가벼운 화면: "보드로 다시 열기"(reopenBoard)는 기록을 바꾸고 페이지를 다시 읽는다
 import { api } from './api.js';
-import { isPhoneDevice } from './lib/phone.js'; // P293: 휴대폰 화면(세션 맵)인가
+import { isPhoneDevice } from './lib/phone.js'; // P293: 휴대폰 화면인가
 import { CRUMB_KEY, ALIVE_EVERY_MS, parseCrumbs, bootDecide, crumbAlive, crumbLeave, crumbBack, chooseBoard, termBudget, crumbStep, levelHeavier, levelReset, levelPlan, crumbSent, touchDevice } from './lib/crumbs.js';
 // P86: 보드를 여는 단계마다 그 자리에서 적는 단계 기록(step), 다시 열 때마다 한 단계씩 가벼워지는 보드(boardLevel), 살아남은 단계를 연결 기록에(web.level)
 
@@ -32,13 +32,6 @@ export function bootState() {
 export const lightMode = () => bootState().light;
 // P352: 지금 기기에 적힌 이 부팅의 단계들(자동 상황 기록이 읽는다). 숫자와 짧은 코드만
 export const crumbSteps = () => { const s = read(); return s.cur && Array.isArray(s.cur.steps) ? s.cur.steps : []; };
-// P293: 이 부팅이 "가볍게 열림" 휴대폰 맵인가(빠른 죽음 뒤). 사람이 "전부 보기"를 누르면(showAll) 이 페이지는 보통처럼 받고 그린다
-let allShown = false;
-const allSubs = new Set();
-export const liteMode = () => bootState().lite === true;
-export const liteHold = () => liteMode() && !allShown;
-export function showAll() { if (allShown) return; allShown = true; step('all', {}); for (const fn of [...allSubs]) fn(); }
-export const onShowAll = (fn) => { allSubs.add(fn); return () => allSubs.delete(fn); };
 // P86: 이 부팅의 보드 단계(0 전부 켬 … 4)와 단계마다 끄는 것(lib/crumbs.js levelPlan). PC 창은 늘 0
 export const boardLevel = () => bootState().level || 0;
 export const boardPlan = () => levelPlan(boardLevel());

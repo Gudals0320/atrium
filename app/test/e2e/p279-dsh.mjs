@@ -1,4 +1,4 @@
-// P279 창 시험: 판이 띄운 dsh 세션(DeepSeek Harness, dsh-TUI)의 판 카드·세션 맵·사이드바 표시(종류 이름·아이콘·지금 모델·상태)와
+// P279 창 시험: 판이 띄운 dsh 세션(DeepSeek Harness, dsh-TUI)의 판 카드·사이드바 표시(종류 이름·아이콘·지금 모델·상태)와
 //   일하는 dsh에 보낼 때의 스티어링 단추 설명. 그림만 찍고 화면 글을 읽어 확인한다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p279, 48029, 이 워크트리의 backend/.dev)만. 창의 원격 디버깅 포트 9510. 한 번에 한 창만(메모리).
 //   판에는 미리 리드(Claude Code haiku, lead)와 dsh 하위(d1)가 떠 있어야 한다(시험 폴더 C:\\Workspace\\mtask-p229-a, 기록 docs log p279).
@@ -53,7 +53,7 @@ try {
     const cardText = await page.evaluate((s) => { const e = document.querySelector(s); return e ? e.innerText.replace(/\s+/g, ' ').slice(0, 400) : null; }, nodeSel);
     log(`[${lang}] 카드 글: ${cardText}`);
     const icon = await page.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const k = e.querySelector('[data-kind], .mt-kind'); return k ? (k.getAttribute('data-kind') || k.className) : null; }, nodeSel);
-    // 판 카드 머리에는 종류 꼬리표와 아이콘(모델은 카드 안 dsh-TUI 상태 줄과 세션 맵에 보인다. Claude Code 카드도 머리에 모델이 없다)
+    // 판 카드 머리에는 종류 꼬리표와 아이콘(모델은 카드 안 dsh-TUI 상태 줄에 보인다. Claude Code 카드도 머리에 모델이 없다)
     check(`[${lang}] 판 카드: d1 카드에 dsh 종류 꼬리표·아이콘, @lead의 워커`, !!cardText && /\bdsh\b/.test(cardText) && icon === 'dsh' && /@lead/.test(cardText), { cardText, icon });
     // 사이드바
     if (!(await page.$('[data-role="sidebar"]'))) await page.keyboard.press('Control+Shift+E');
@@ -65,17 +65,6 @@ try {
     log(`[${lang}] 사이드바 줄: ${JSON.stringify(rows)}`);
     check(`[${lang}] 사이드바: d1 줄`, rows.some((r) => /\bd1\b/.test(r)), rows);
     await page.keyboard.press('Control+Shift+E'); await sleep(500);
-    // 세션 맵
-    for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
-    await page.click('[data-action="mission-rail"]').catch((e) => log('맵 단추 실패', e.message.slice(0, 80)));
-    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }).catch(() => log('맵 카드 없음'));
-    await sleep(1500);
-    await page.evaluate(() => window.__mtTa && window.__mtTa.fit && window.__mtTa.fit()).catch(() => {}); await sleep(1000);
-    await shot(page, `map-${lang}`);
-    const mapCards = await page.evaluate(() => [...document.querySelectorAll('[data-role="mission"] .mt-ta-card')].map((c) => c.innerText.replace(/\s+/g, ' ').trim().slice(0, 160)));
-    log(`[${lang}] 맵 카드: ${JSON.stringify(mapCards)}`);
-    check(`[${lang}] 세션 맵: d1 카드에 종류 DeepSeek (dsh)와 지금 모델·노력`, mapCards.some((c) => /\bd1\b/.test(c) && /DeepSeek \(dsh\)/.test(c) && /deepseek-v4[^ ]*·high/.test(c)), mapCards);
-    for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
   }
   // 일하는 dsh: 카드 상태와 보내기 칸의 스티어링 설명
   call('settings.set', { key: 'language', value: 'ko' }); await sleep(1200);

@@ -1,4 +1,4 @@
-// P36 창 시험: 상한 없이 펼친 나무(lead 아래 하위 세션 6개 이상, 5단계 사슬)가 캔버스·미션 맵에서 겹치지 않고 보이고,
+// P36 창 시험: 상한 없이 펼친 나무(lead 아래 하위 세션 6개 이상, 5단계 사슬)가 캔버스에서 겹치지 않고 보이고,
 // 설정에 가지 펼치기 상한 탭이 없으며, 신뢰 관문의 워크트리 하위 세션(x)이 노드에서 신뢰 질문(trust_wait)으로 보이는지. 신뢰 질문에는 답하지 않는다.
 // 사용: node experiments/p36/tools/e2e.cjs p36-board.mjs   (P36 판 atrium-dev-p36, 47854, MT_E2E_OUT=p36)
 import fs from 'node:fs';
@@ -53,17 +53,6 @@ try {
   step('x 노드: trust_wait, 관문(gate=trust, worktree x), 첫 지시는 대기열에', x && x.state === 'trust_wait' && x.gate === 'trust' && x.worktree === 'x' && x.delivering >= 1, x);
   await fitNames(page, ['x'], 40);
   await shot(page, 'p36-2-trust-gate-node', log);
-
-  // 미션 맵
-  await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mm-node"][data-kind="session"]', { timeout: 20000 });
-  await sleep(800);
-  const mm = await page.evaluate(() => [...document.querySelectorAll('[data-role="mm-node"][data-kind="session"]')].map((e) => { const r = e.getBoundingClientRect(); return { name: e.dataset.name, x: r.x, y: r.y, w: r.width, h: r.height }; }));
-  const mbad = [];
-  for (let i = 0; i < mm.length; i++) for (let j = i + 1; j < mm.length; j++) if (ov(mm[i], mm[j])) mbad.push([mm[i].name, mm[j].name]);
-  step('미션 맵의 세션 상자가 겹치지 않는다', mm.length >= tree.length && mbad.length === 0, { n: mm.length, bad: mbad });
-  await shot(page, 'p36-3-mission-map', log);
-  await page.click('[data-action="mission-close"]');
 
   // 설정: 가지 펼치기 상한 탭이 없다
   await page.click('[data-action="settings-open"]');

@@ -1,7 +1,7 @@
 // P273 README 스크린숏: 개발용 판(atrium-dev-p273, 48023, CDP 9504)에 지어낸 데모를 꾸며 고해상도(1920×1080, DPR 2/1.5)로 찍는다.
 // 사용자의 실제 판·대화·저장소·경로는 열지도 읽지도 찍지도 않는다.
 //   node app/test/e2e/p273-readme-shots.mjs seed       지어낸 폴더(C:\Workspace\atrium-demo\*)와 세션·덩어리·워크트리·메모·칸반을 준비한다
-//   node app/test/e2e/p273-readme-shots.mjs shoot      장면 여섯(board, session-map, dock, sidebar, remote, phone)을 experiments/p273/에 찍는다
+//   node app/test/e2e/p273-readme-shots.mjs shoot      장면 다섯(board, dock, sidebar, remote, phone)을 experiments/p273/에 찍는다
 //   node app/test/e2e/p273-readme-shots.mjs publish    1MiB 아래인지 확인해 .github/images/로 옮긴다
 //   node app/test/e2e/p273-readme-shots.mjs clean      세션·터미널 서버(이 판만)·백엔드·데모 폴더·데이터 폴더를 정리한다
 // P431: 실제 계정 정보가 그림에 남지 않게 한다. 데모 Claude 세션의 사용자 상태 줄은 모델 이름·비용만 찍는 데모 명령(ATRIUM_CLAUDE_USER_SETTINGS)이고,
@@ -290,7 +290,7 @@ function layout() {
   log('배치 완료');
 }
 
-// ---------- 창 안 흉내 자료(상태·사용량·자원·세션 맵) ----------
+// ---------- 창 안 흉내 자료(상태·사용량·자원) ----------
 function makeFakeUsage() {
   const now = Date.now();
   return {
@@ -324,100 +324,6 @@ function makeFakeUsage() {
     at: now,
   };
 }
-
-// 세션 맵(PC & 휴대폰)용 지어낸 그래프: Today/Earlier 두 열, 다단계 트리, 동료 사슬, 다중 하네스, 절전 얇은 줄
-// 카드 상세(모델·노력·하네스·프롬프트)가 fit 배율에서도 또렷하게 읽히도록 알맞은 밀도로 구성한다
-function makeSessionMapShape() {
-  const W = (k) => ({ key: k, root: k.replace(/\/\.git$/, '') });
-  const folders = [
-    { id: 'f-product', name: 'Product', members: ['d:/demo/web-app/.git', 'd:/demo/api/.git'] },
-    { id: 'f-platform', name: 'Platform', members: ['d:/demo/docs-site/.git'] },
-    { id: 'f-infra', name: 'Infra', members: ['d:/demo/deploy/.git'] },
-  ];
-  const workspaces = [
-    'd:/demo/web-app/.git', 'd:/demo/api/.git',
-    'd:/demo/docs-site/.git', 'd:/demo/deploy/.git',
-  ].map(W);
-  // [name, wsIdx, parent, today, state, kind, model, effort, role, peers, prompt, unseen, ask]
-  const sessions = [
-    ['lead', 0, null, 1, 'ready', 'claude', 'claude-opus-5-5', 'high', 'lead', [], 'Coordinate OAuth + dark theme release', true],
-    ['ui', 0, 'lead', 1, 'working', 'claude', 'claude-sonnet-5-5', 'medium', 'worker', ['api-dev'], 'Add ThemeToggle and dark CSS tokens'],
-    ['tests', 0, 'lead', 1, 'waiting', 'codex', 'gpt-5.4', 'high', 'worker', ['ui'], 'Run OAuth + theme test suite', false, 'Bash: npm test -- --grep oauth'],
-    ['auth', 0, 'lead', 1, 'working', 'claude', 'claude-sonnet-5-5', 'high', 'worker', [], 'Implement PKCE state helper on feature/oauth'],
-    ['style-pass', 0, 'lead', 1, 'sleeping', 'claude', 'claude-haiku-5-5', 'low', 'worker', [], 'Audit focus rings'],
-    ['a11y-check', 0, 'lead', 1, 'sleeping', 'codex', 'gpt-5.4-mini', 'low', 'worker', [], 'Verify aria labels'],
-    ['perf-trace', 0, 'lead', 1, 'sleeping', 'agy', 'gemini-3-pro', 'medium', 'worker', [], 'Capture scroll frame timings'],
-
-    ['api-dev', 1, null, 1, 'working', 'codex', 'gpt-5.4', 'high', 'peer', ['ui', 'qa'], 'Add /oauth/callback token exchange endpoint'],
-    ['qa', 1, null, 1, 'ready', 'agy', 'gemini-3-pro', 'high', 'peer', ['api-dev'], 'Verify rate limiter and error payloads', true],
-
-    // Earlier (오른쪽 열 / 휴대폰 이전 탭)
-    ['docs-lead', 2, null, 0, 'ready', 'claude', 'claude-sonnet-5-5', 'medium', 'lead', [], 'Update OAuth quickstart and API guide'],
-    ['docs-api', 2, 'docs-lead', 0, 'sleeping', 'pi', 'claude-sonnet-5-5', 'medium', 'worker', [], 'Document /oauth/callback schema'],
-    ['ci-lead', 3, null, 0, 'sleeping', 'claude', 'claude-sonnet-5-5', 'medium', 'lead', [], 'Trim Windows build cache steps'],
-    ['ci-win', 3, 'ci-lead', 0, 'sleeping', 'claude', 'claude-haiku-5-5', 'low', 'worker', [], 'Measure artifact upload time'],
-    ['ci-lint', 3, 'ci-lead', 0, 'sleeping', 'codex', 'gpt-5.4-mini', 'low', 'worker', [], 'Check release workflow YAML'],
-  ];
-  const pm = new Map(sessions.map((s) => [s[0], new Set(s[9] || [])]));
-  for (const [n, ps] of pm) for (const p of ps) if (pm.has(p)) pm.get(p).add(n);
-  for (const s of sessions) s[9] = [...pm.get(s[0])];
-  return { folders, workspaces, sessions };
-}
-
-const HOOK_MAP = ([shape]) => {
-  const api = window.__mt.api, st = window.__mt.getState();
-  if (!api.__p273orig) {
-    api.__p273orig = api.call.bind(api);
-    window.__p273st = { workspaces: st.workspaces, groups: st.groups };
-  }
-  const now = Date.now();
-  const mid = new Date(now); mid.setHours(0, 0, 0, 0);
-  const todayAt = Math.max(mid.getTime() + 1000, now - 45e3);
-  const oldAt = now - 2 * 86400e3;
-  const nameOf = (root) => root.split('/').filter(Boolean).pop();
-  st.workspaces = shape.workspaces.map((w, i) => ({ key: w.key, name: nameOf(w.root), kind: 'repo', root: w.root, createdAt: 1e12 + i, counts: {}, worktrees: [] }));
-  st.groups = shape.folders.map((f) => ({ id: f.id, name: f.name, members: [...f.members] }));
-  const nodes = shape.sessions.map(([name, wi, parent, today, state, kind, model, effort, role, peers, prompt, unseen, ask], i) => ({
-    id: `s:${name}`,
-    kind: 'session',
-    sessionId: `fk-${name}`,
-    name,
-    agentKind: kind,
-    state,
-    category: state === 'working' || state === 'shell_running' ? 'working' : state === 'waiting' ? 'waiting' : 'idle',
-    workspaceKey: shape.workspaces[wi].key,
-    parentId: parent ? `s:${parent}` : null,
-    lineageParent: parent ? `s:${parent}` : null,
-    role: role || null,
-    peers: (peers || []).map((p) => `s:${p}`),
-    createdAt: 1e12 + i * 1000,
-    model: model || null,
-    effort: effort || null,
-    activeAt: today ? todayAt - i * 12000 : oldAt - i * 300000,
-    turnAt: state === 'working' ? now - (i * 23 + 38) * 1000 : null,
-    lastPrompt: prompt,
-    unseen: !!unseen,
-    ask: typeof ask === 'string' ? ask : null,
-    gitBranch: name === 'auth' ? 'feature/oauth' : null,
-  }));
-  const edges = shape.sessions
-    .filter((s) => s[2])
-    .map(([name, , parent]) => ({ from: `s:${parent}`, to: `s:${name}`, kind: 'spawn', count: 1, lastAt: now - 3e5 }));
-  api.call = async (m, p) => (m === 'mission.graph'
-    ? { nodes: [{ id: 'human', kind: 'human', name: 'you' }, ...nodes], edges, counts: { all: nodes.length }, at: now }
-    : api.__p273orig(m, p));
-};
-
-const UNHOOK_MAP = () => {
-  const api = window.__mt.api;
-  if (api.__p273orig) {
-    api.call = api.__p273orig;
-    delete api.__p273orig;
-    const st = window.__mt.getState();
-    st.workspaces = window.__p273st.workspaces;
-    st.groups = window.__p273st.groups;
-  }
-};
 
 // 보드 위 세션 상태·사용량·CPU를 깔끔하게 겹쳐 보이게 한다
 async function applyBoardOverlay(page) {
@@ -543,7 +449,7 @@ async function shoot() {
   });
 
   try {
-    const needPc = ['board', 'dock', 'sidebar', 'session-map', 'todo', 'lane'].some(want);
+    const needPc = ['board', 'dock', 'sidebar', 'todo', 'lane'].some(want);
     if (needPc) {
       const { ctx, pg: page } = await openPairedDesktop(browser, base, { width: W, height: H, dpr: 2, hideRtt: true, name: 'PC window' });
       const cdp = await ctx.newCDPSession(page);
@@ -675,30 +581,7 @@ async function shoot() {
           await clear();
         }
 
-        // 4. session-map.png — Tab 세션 맵(lv-mid 64% 배율로 모델·노력·하네스·브랜치·요약이 다 읽히게)
-        if (want('session-map')) {
-          await clear();
-          const shape = makeSessionMapShape();
-          await applyBoardOverlay(page); // 위 알약(응답 필요·작업 중)을 맞춘다. HOOK_MAP보다 먼저(뒤면 api.call을 덮어 지어낸 맵이 빠진다)
-          await page.evaluate(HOOK_MAP, [shape]);
-          await page.click('[data-action="mission-rail"]');
-          await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 });
-          await sleep(1000);
-          await page.evaluate(() => window.__mtTa && window.__mtTa.fit()); // 맵 배치가 바뀌어도 맞게 전체 맞추기로 본다
-          await sleep(800);
-          const hideTabs = await page.addStyleTag({ content: '[data-role="workspaces"]{visibility:hidden!important}' });
-          const leadCard = await page.$('[data-role="mission"] .mt-ta-card[data-id="s:lead"]');
-          if (leadCard) await leadCard.click().catch(() => {});
-          await sleep(500);
-          await rest();
-          await shotCrisp('session-map');
-          await hideTabs.evaluate((el) => el.remove()).catch(() => {});
-          await page.keyboard.press('Escape');
-          await sleep(400);
-          await page.evaluate(UNHOOK_MAP);
-        }
-
-        // 5. todo.png — 할 일 카드(에이전트가 사람에게 넘긴 결정·실행·확인과 자동 카드). 창 안 흉내 카드(decision.changed)로 그린다
+        // 4. todo.png — 할 일 카드(에이전트가 사람에게 넘긴 결정·실행·확인과 자동 카드). 창 안 흉내 카드(decision.changed)로 그린다
         if (want('todo')) {
           await clear();
           await page.evaluate(() => window.__mt.getState().fitAll(0));
@@ -727,7 +610,7 @@ async function shoot() {
           await sleep(300);
         }
 
-        // 6. lane.png — 목표 레인(plan.import로 만든 실제 레인) 패널
+        // 5. lane.png — 목표 레인(plan.import로 만든 실제 레인) 패널
         if (want('lane')) {
           await clear();
           const wss = api('workspace.list').workspaces || api('workspace.list');
@@ -764,7 +647,7 @@ async function shoot() {
       }
     }
 
-    // 5. remote.png — 노트북 브라우저 틀
+    // 6. remote.png — 노트북 브라우저 틀
     if (want('remote')) {
       const { ctx: bctx, pg: web } = await openPairedDesktop(browser, base, { width: 1760, height: 960, dpr: 1.5, hideRtt: false, name: 'Chrome on laptop' });
       await web.evaluate(() => { const s = window.__mt.getState(); s.fitAll && s.fitAll(0); });
@@ -779,7 +662,7 @@ async function shoot() {
       await bctx.close();
     }
 
-    // 6. phone.png — 세로 휴대폰 세션 맵
+    // 7. phone.png — 세로 휴대폰 세션 목록
     if (want('phone')) {
       const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
       const pctx = await browser.newContext({
@@ -801,7 +684,7 @@ async function shoot() {
       await pg.click('[data-action=pair-submit]');
       await pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 }); // 휴대폰은 전용 페이지(MobileApp)라 getState가 없다
       await pg.addStyleTag({ content: '[data-role="dev-badge"]{display:none!important}' });
-      await pg.evaluate(() => { for (const k of ['atrium.phoneMap.view', 'atrium.phoneMap.tab', 'atrium.usage.rep']) localStorage.removeItem(k); });
+      await pg.evaluate(() => { localStorage.removeItem('atrium.usage.rep'); });
       await pg.reload();
       await pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 }); // 휴대폰은 전용 페이지(MobileApp)라 getState가 없다
       await pg.addStyleTag({ content: '[data-role="dev-badge"]{display:none!important}' });
@@ -809,11 +692,8 @@ async function shoot() {
       // Safari "Add to Home Screen" 안내 배너가 있으면 닫아 깔끔한 PWA 화면으로 찍는다
       const tipX = await pg.$('.mt-ph-tip-x');
       if (tipX) { await tipX.click().catch(() => {}); await sleep(300); }
-      // 휴대폰 맵은 phone.map(가벼운 구조 답)만 받으므로 지어낸 그래프 대신 데모 판의 실제 세션으로 그린다
-      await pg.evaluate(() => window.__mtMobile.tab('map'));
-      await sleep(2500);
-      await pg.evaluate(() => window.__mtMap && window.__mtMap.fit()); // 맵 띠 맞추기
-      await sleep(1000);
+      await pg.evaluate(() => window.__mtMobile.tab('sessions'));
+      await sleep(1500);
       await pg.evaluate((u) => window.__mt.api.emit('usage.updated', u), makeFakeUsage());
       await sleep(800);
       const rawPhone = path.join(OUT, 'phone-inner.png');
@@ -886,7 +766,7 @@ async function framePhone(browser, innerPng, out) {
 
 // ---------- video (P437) ----------
 // README 맨 위 데모 영상. 빈 web-app 영역에 에이전트 넷이 뜨고 → 일하는 동안 주황, 마치면 노랑(내 차례) → 명령 바에서 @ui로 말 걸기 →
-// 할 일 카드 → Tab 세션 맵 → 처음 그림으로 겹쳐 사라지며 되돌아간다(반복 재생이 이어지게).
+// 할 일 카드 → 처음 그림으로 겹쳐 사라지며 되돌아간다(반복 재생이 이어지게).
 // 창 1440×810을 배율 4/3(1920×1080)으로 찍어 1280 폭으로 줄인다. 기다리는 구간(세션 시작, 에이전트 작업)은 빨리 감는다(ctl.rate)
 const VW = 1440, VH = 810, VDPR = 4 / 3;
 const VIDEO_W = Number(process.env.MT_E2E_VIDEO_W || 1280);
@@ -1032,17 +912,6 @@ async function video() {
     await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
     await sleep(400);
 
-    // 세션 맵: 스틸 그림과 같은 지어낸 여러 저장소 맵(HOOK_MAP)을 Tab으로 연다
-    scene('map');
-    ctl.pause = true;
-    await page.evaluate(HOOK_MAP, [makeSessionMapShape()]);
-    ctl.pause = false;
-    await page.keyboard.press('Tab');
-    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 15000 }).catch(() => {});
-    await sleep(700);
-    await page.evaluate(() => window.__mtTa && window.__mtTa.fit());
-    await sleep(2800);
-
     // 처음 프레임으로 겹쳐 사라진다(반복 재생의 이음매)
     scene('fade');
     const first = fs.readFileSync(path.join(FRAMES, 'f00000.jpg')).toString('base64');
@@ -1082,7 +951,7 @@ async function video() {
 }
 
 // ---------- publish ----------
-export const README_IMAGES = ['board', 'session-map', 'dock', 'sidebar', 'remote', 'phone'];
+export const README_IMAGES = ['board', 'dock', 'sidebar', 'remote', 'phone'];
 export const README_EXTRA = ['todo', 'lane']; // 찍혔을 때만 옮긴다
 function publish() {
   for (const n of [...README_IMAGES, ...README_EXTRA.filter((x) => fs.existsSync(path.join(OUT, `${x}.png`)))]) {

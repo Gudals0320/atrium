@@ -1,4 +1,4 @@
-// 대기 단추 창 시험: 명령줄 위 단추 줄의 대기 단추(0·1·5·15개, 경고색), 펼친 목록(Esc, 바깥 누르기, 고치던 글 지키기), 사람이 보낸 글 줄, 세션 맵.
+// 대기 단추 창 시험: 명령줄 위 단추 줄의 대기 단추(0·1·5·15개, 경고색), 펼친 목록(Esc, 바깥 누르기, 고치던 글 지키기), 사람이 보낸 글 줄.
 // 판: 터미널 세션 atrium-dev-qpill, 포트 48243, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9663.
 // 장면(새 폴더 C:\\Workspace\\mtask-qpill-a, git 아님, 셸만 띄운다): 셸 셋. 모델 턴은 없다. 일하는 중인 Claude Code와 전달은 창 안에서만 흉내 낸다.
 //   흉내 전달은 백엔드에 없으므로 고치기(delivery.hold·update·release)는 창의 api.call을 바꿔 받는다. 진짜 길은 p172-queue.mjs·p158-delivery-edit.mjs
@@ -107,7 +107,7 @@ const look = (page) => page.evaluate(() => {
     draft: (document.querySelector('[data-role=delivery-edit-input]') || {}).value ?? null,
     chips: [...document.querySelectorAll('[data-role=chips] button')].map(box), row: box(document.querySelector('[data-role=chips]')),
     zoom: box(document.querySelector('[data-role=zoom]')), bar: box(document.querySelector('.mt-bottom .mt-cmd')), stage: box(document.querySelector('.mt-stage')),
-    map: !!document.querySelector('[data-role=mission]'), vh: window.innerHeight,
+    vh: window.innerHeight,
   };
 });
 const hit = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
@@ -232,25 +232,6 @@ async function round(app, page, lang, size) {
   await page.focus('[data-role=delivery-edit-input]'); await page.keyboard.press('Enter'); await sleep(300);
   const saved = await page.evaluate(() => window.__qp.find((x) => x.method === 'delivery.update'));
   check(`${L} Enter로 저장`, saved && saved.deliveryId === 'dfake0' && saved.text === 'draft in the line' && (await look(page)).draft == null, saved);
-
-  // 세션 맵: 단추 줄이 덮개 밑이라 명령줄 바로 위에서 누른다
-  await reset(5);
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
-  await page.click('[data-action=mission-rail]');
-  await page.waitForSelector('[data-role=mission]', { timeout: 20000 }); await sleep(1000);
-  const m = await look(page);
-  check(`${L} 맵: 단추 하나가 명령줄 위에서 눌린다`, m.pills === 1 && m.pill.inBar && m.pill.top && within(m.pill.box, m.stage) && m.lines.length === 2, m.pill);
-  await shotTo(page, `${L}-map`);
-  await openQueue(page); await sleep(250);
-  const mo = await look(page);
-  check(`${L} 맵: 목록이 판 안에 펼쳐지고 단추와 겹치지 않는다`, mo.pop && within(mo.pop.box, mo.stage) && !hit(mo.pop.box, mo.pill.box) && !hit(mo.pop.box, mo.bar), { pop: mo.pop, stage: mo.stage });
-  await shotTo(page, `${L}-map-open`);
-  await page.keyboard.press('Escape'); await sleep(250);
-  const mc = await look(page);
-  check(`${L} 맵: Esc는 목록부터 접고 맵은 남긴다`, !mc.pop && mc.map);
-  await page.evaluate(() => document.activeElement && document.activeElement.blur());
-  await page.keyboard.press('Escape'); await sleep(500);
-  check(`${L} 맵을 닫으면 단추가 단추 줄로 돌아온다`, await page.evaluate(() => !document.querySelector('[data-role=mission]') && !!document.querySelector('[data-role=chips] [data-role=queue-pill]')));
 }
 
 async function shot() {

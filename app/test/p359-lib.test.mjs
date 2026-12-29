@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isApiLauncher, isApiSession, relayLine, lastErrorKind, RELAY_PLACEHOLDER } from '../src/renderer/lib/auth-relay.js';
-import { liveFromRow } from '../src/renderer/lib/mobile-map.js';
+import { liveFromRow } from '../src/renderer/lib/phone-row.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 

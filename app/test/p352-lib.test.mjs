@@ -8,7 +8,7 @@ import { TeleBuffer, scrub, srcOf, fitLine, TELE_LINE_MAX, TELE_BOOT_MAX, TELE_B
 const json = (s) => parseCrumbs(JSON.stringify(s));
 const boot = (s, t) => bootDecide(s, t, { touch: true, phone: true });
 // 휴대폰 페이지가 up ms 살다가 죽음(hidden이면 가려진 채)
-const die = (state, t, up, { hidden = false, view = 'map' } = {}) => json(crumbAlive(state, { view, hidden }, t + up));
+const die = (state, t, up, { hidden = false, view = 'talks' } = {}) => json(crumbAlive(state, { view, hidden }, t + up));
 
 test('가려진 채 죽음은 가벼운 보기를 잇지 않는다(옛 규칙은 한 번 걸리면 풀리지 않았다)', () => {
   let t = 1e7;
@@ -125,7 +125,7 @@ test('상황 기록: 같은 API 반복 실패, 다시 연결 고리, 오래 끊�
   for (let i = 0; i < WS_LOOP; i++) { loop = b.wsClose(1006); now += 1000; }
   assert.equal(loop, 'loop');
   now += 60_000; assert.ok(b.wsOpen() >= 60_000); assert.equal(b.wsOpen(), null);
-  assert.ok(b.snap('api', { view: 'map' })); assert.equal(b.snap('send'), null, 'SNAP_GAP_MS 안에 한 번');
+  assert.ok(b.snap('api', { view: 'talks' })); assert.equal(b.snap('send'), null, 'SNAP_GAP_MS 안에 한 번');
   for (let i = 1; i < SNAP_BOOT_MAX + 3; i++) { now += SNAP_GAP_MS; b.snap('send'); }
   const snaps = b.drain().filter((l) => l.k === 'snap');
   assert.equal(snaps.length, SNAP_BOOT_MAX);

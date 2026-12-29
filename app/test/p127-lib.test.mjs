@@ -65,7 +65,7 @@ test('움직임 멈춤: 움직이면 data-board-moving을 달고, 마지막 움�
   q.moved(); q.dispose(); assert.equal(q.moving, false);
 });
 
-test('움직임 멈춤 CSS: 회전판만 paused(모양·색 그대로), 미션 맵 카드 빛은 건드리지 않음, 판이 변환을 구독해 부른다', () => {
+test('움직임 멈춤 CSS: 회전판만 paused(모양·색 그대로), 판이 변환을 구독해 부른다', () => {
   const css = noComments(read('styles.css'));
   const i = css.indexOf('html[data-board-moving="1"]');
   assert.ok(i >= 0, '규칙이 있다');
@@ -74,7 +74,6 @@ test('움직임 멈춤 CSS: 회전판만 paused(모양·색 그대로), 미션 �
   assert.equal(rules.length, 2);
   assert.match(rules[0], /\.mt-node-run > i \{ animation-play-state: paused; $/);
   assert.match(rules[1], /\.mt-node-run \{ visibility: hidden; $/);
-  assert.ok(!/data-board-moving[^{]*mt-mm-light/.test(css), '미션 맵 카드 빛은 그대로');
   // workLight 끔·움직임 줄이기 따름은 animation: none이라 paused와 겹쳐도 그대로 멈춘 고리
   assert.match(css, /html\[data-work-light="off"\] \.mt-node-run > i \{ animation: none;/);
   const zv = read('zoom-var.js');

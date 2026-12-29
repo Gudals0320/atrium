@@ -102,9 +102,8 @@ async function screens(app, page, l) {
   await page.evaluate(() => { const el = document.querySelector('[data-role="missed-box"]'); if (el) el.scrollIntoView({ block: 'start' }); }); await sleep(300);
   await shot(page, `p16-${l}-10-missed`); await check('missed-box');
   await page.click('[data-action="sidebar"]'); await sleep(400);
-  // 그 밖의 창: 미션 맵, 검색, Thread, 루프 목록, 바뀐 것
+  // 그 밖의 창: 검색, Thread, 루프 목록, 바뀐 것
   // 키를 누르지 않는다: 초점이 터미널에 있으면 Esc가 승인 줄의 거부가 된다
-  await page.click('[data-action="mission-rail"]'); await sleep(800); await check('mission-map'); await shot(page, `p16-${l}-11-mission`); await page.click('[data-action="mission-close"]').catch(() => {}); await sleep(300);
   await page.keyboard.press('Control+f') /* P214: 위 막대 검색 칸이 없어 Ctrl+F로 연다 */; await sleep(300); await page.fill('[data-role="search"] input, .mt-search input', 're').catch(() => {}); await sleep(800); await check('search'); await shot(page, `p16-${l}-12-search`); await page.press('[data-role="search"] input', 'Escape').catch(() => {}); // 초점이 검색칸에 있을 때만 Esc await sleep(200);
   await page.click('[data-action="thread-toggle"]').catch(() => {}); await sleep(600); await check('thread'); await shot(page, `p16-${l}-13-thread`); await page.click('[data-action="thread-toggle"]').catch(() => {});
   await page.click('[data-action="scheds-open"]').catch(() => {}); await sleep(400); await check('loops'); await page.click('[data-action="scheds-open"]').catch(() => {});

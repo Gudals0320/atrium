@@ -31,17 +31,4 @@ try {
   await page.keyboard.press('Escape');
   await sleep(400);
   log('Esc 뒤 창', await page.locator('[data-role=record-view]').count());
-  // 세션 맵 카드
-  await page.click('[data-action=chip-mission]');
-  await sleep(2500);
-  log('맵 카드', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('[data-role=mm-node]')].map((e) => e.dataset.id + ':' + e.dataset.name))));
-  await page.waitForSelector(`[data-role=mm-node][data-id="s:${id}"]`, { timeout: 15000 });
-  await sleep(1200);
-  const mchip = page.locator(`[data-role=ta-slot][data-id="s:${id}"] [data-role=record-chip]`);
-  log('세션 맵 단추', await mchip.count());
-  await shot(page, 'p334-map');
-  await mchip.first().click();
-  await page.waitForSelector('[data-role=record-view]', { timeout: 15000 });
-  await sleep(600);
-  await shot(page, 'p334-map-view');
 } catch (e) { log('실패', e.message); } finally { await closeApp(app); process.exit(0); }

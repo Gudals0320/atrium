@@ -1,13 +1,12 @@
-// P307: 휴대폰 목표 레인(lib/phone-plan.js): 폴더 머리 칩(하나·접기·가볍게 열림이면 없음), 시트 고르기(목록 → 레인, 하나면 곧바로, 사라진 레인), "사용자 것만" 거르기,
+// P307: 휴대폰 목표 레인(lib/phone-plan.js): 시트 고르기(목록 → 레인, 하나면 곧바로, 사라진 레인, 모든 프로젝트의 목록), "사용자 것만" 거르기,
 // 계단·펼친 마일스톤, 할 일 시트의 목표 판 단추가 휴대폰에서 시트로 가는 길, 두 사전
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { phoneChip, sheetPick, sheetItems, sheetSteps } from '../src/renderer/lib/phone-plan.js';
+import { sheetPick, sheetItems, sheetSteps } from '../src/renderer/lib/phone-plan.js';
 import { laneOf } from '../src/renderer/lib/plans.js';
 import { applyPlanOps, emptyPlan } from '../../backend/src/plan.mjs';
 import { translate } from '../src/renderer/lib/i18n.js';
-import { fitRow } from '../src/renderer/lib/row-fit.js';
 
 const read = (p) => fs.readFileSync(new URL(`../src/renderer/${p}`, import.meta.url), 'utf8');
 const A = { now: 1000, actor: { by: 'lead', via: 'agent' } };
@@ -18,28 +17,6 @@ function doc(nUser = 2, extra = []) {
   return applyPlanOps(emptyPlan(), ops, A).doc;
 }
 const lane = (id, o = {}) => laneOf({ planId: id, wsKey: o.ws || 'w1', workspace: 'shop', no: o.no || id, name: o.name || 'L' + id, status: o.status || 'active', rev: 2, owner: null, doc: o.doc || doc(o.nUser ?? 2, o.extra || []) });
-
-test('폴더 머리 칩: 레인 하나면 PC 칩 글, 둘 이상이면 접기, 가볍게 열림·레인 없음이면 없음', () => {
-  const one = phoneChip([lane(1, { name: '수집' })], 'w1');
-  assert.equal(one.folded, false);
-  assert.equal(one.n, 1);
-  assert.equal(one.one.name, '수집');
-  assert.equal(one.one.code, 'M2');
-  assert.equal(one.userLeft, 2);
-  const two = phoneChip([lane(1), lane(2, { nUser: 1 })], 'w1');
-  assert.equal(two.folded, true, '휴대폰은 둘부터 "레인 n"');
-  assert.equal(two.one, null);
-  assert.equal(two.n, 2);
-  assert.equal(two.userLeft, 3);
-  assert.equal(phoneChip([lane(1)], 'w1', { lite: true }), null, 'P293 가볍게 열림에서는 칩을 그리지 않는다');
-  assert.equal(phoneChip([lane(1)], 'w2'), null, '다른 워크스페이스');
-  assert.equal(phoneChip([lane(1, { status: 'archived' })], 'w1'), null, '보관 레인만 있으면 칩 없음');
-  const paused = phoneChip([lane(1, { status: 'paused' })], 'w1');
-  assert.equal(paused.dim, true);
-  assert.equal(paused.userLeft, 0, '멈춘 레인의 사용자 항목은 점을 켜지 않는다');
-  const all = phoneChip([lane(1, { extra: [{ op: 'check', ids: ['M2.1', 'M2.2', 'M2.3'] }] })], 'w1');
-  assert.equal(all.allChecked, true);
-});
 
 test('시트 고르기: 목록 → 레인, 레인이 하나면 곧바로, planId로 열기(할 일 시트), 사라진 레인이면 목록', () => {
   const ls = [lane(1, { name: '수집' }), lane(2, { name: '결제' }), lane(3, { name: '옛', status: 'archived' }), lane(9, { ws: 'w2' })];
@@ -64,6 +41,23 @@ test('시트 고르기: 목록 → 레인, 레인이 하나면 곧바로, planId
   assert.equal(sheetPick([], { wsKey: 'w1', planId: null }).chips.length, 0);
 });
 
+test('시트 고르기: 프로젝트를 고르지 않으면 모든 프로젝트의 레인 목록(보관은 빼고, 칩마다 자기 프로젝트), 거기서 연 레인은 뒤로가 있다', () => {
+  const ls = [lane(1, { name: '수집' }), lane(9, { ws: 'w2', name: '배포' }), lane(2, { name: '결제' }), lane(3, { name: '옛', status: 'archived' }), lane(8, { ws: 'w3', name: '옛2', status: 'archived' })];
+  const v = sheetPick(ls, { wsKey: null, planId: null });
+  assert.equal(v.mode, 'list'); assert.equal(v.wsKey, null);
+  assert.deepEqual(v.chips.map((c) => [c.wsKey, c.name]), [['w1', '수집'], ['w1', '결제'], ['w2', '배포']]);
+  // 레인이 하나뿐인 프로젝트도 이 목록에서 열면 목록으로 돌아간다
+  const one = sheetPick(ls, { wsKey: null, planId: 9, all: true });
+  assert.equal(one.mode, 'lane'); assert.equal(one.wsKey, 'w2'); assert.equal(one.back, true);
+  assert.equal(sheetPick(ls, { wsKey: 'w2', planId: 9 }).back, false, '그 목록에서 연 것이 아니면 그대로');
+  const gone = sheetPick(ls, { wsKey: null, planId: 77, all: true });
+  assert.equal(gone.mode, 'list', '사라진 레인이면 모든 목록으로'); assert.equal(gone.chips.length, 3);
+  const many = Array.from({ length: 12 }, (_, i) => lane(i + 1, { ws: 'w' + (i % 2) }));
+  assert.equal(sheetPick(many, { wsKey: null, planId: null }).chips.length, 12, '접지 않는다');
+  assert.deepEqual(sheetPick([], { wsKey: null, planId: null }).chips, []);
+  assert.deepEqual(sheetPick([lane(1), lane(2)], { wsKey: 'w1', planId: null }).chips.map((c) => 'wsKey' in c), [false, false], '프로젝트 하나의 목록은 칩에 싣지 않는다');
+});
+
 test('사용자 것만 거르기와 계단', () => {
   const d = doc(2, [{ op: 'check', ids: ['M2.2'] }]);
   const { steps, ms } = sheetSteps(d);
@@ -77,10 +71,13 @@ test('사용자 것만 거르기와 계단', () => {
   assert.deepEqual(sheetSteps(null).steps, []);
 });
 
-test('연결: 맵 폴더 머리 칩(가볍게 열림 넘김), 휴대폰 뿌리의 시트, 할 일 카드의 목표 판 → openPlanBoard', () => {
-  const pm = read('PhoneMap.jsx');
-  assert.match(pm, /<PhoneLaneChip wsKey=\{r\.key\} lite=\{plan\.lite\} \/>/);
-  assert.match(read('Phone.jsx'), /<PhonePlanSheet \/>/);
+test('연결: 휴대폰 머리줄의 레인 단추(모든 목록), 휴대폰 뿌리의 시트, 할 일 카드의 목표 판 → openPlanBoard', () => {
+  const ph = read('Phone.jsx'), pp = read('PhonePlan.jsx');
+  assert.match(ph, /lanes > 0 && \(\s*<button [^>]*data-action="phone-lanes"[^\n]*onClick=\{\(\) => openPhonePlan\(null\)\}>/, '레인이 있을 때만 단추');
+  assert.match(ph, /l\.status !== 'archived'\)\.length/, '보관 레인은 세지 않는다');
+  assert.match(ph, /<PhonePlanSheet \/>/);
+  assert.match(pp, /openPhonePlan\(v\.wsKey, c\.planId, !v\.wsKey\)/, '모든 목록에서 연 레인은 그것을 안다');
+  assert.match(pp, /openPhonePlan\(sheet\.all \? null : v\.wsKey\)/, '뒤로 = 연 목록');
   const plan = read('Plan.jsx');
   assert.equal((plan.match(/openPlanBoard\((c|m)\.planId, e\.currentTarget\)/g) || []).length, 3, '실행 카드·사람 몫 기준 카드(P505)와 n개 더 줄');
   const st = read('store.js');
@@ -95,21 +92,4 @@ test('두 사전에 휴대폰 목표 글', async () => {
   assert.equal(translate('ko', 'phonePlan.lanes', { n: 3 }), '목표 레인 3');
   assert.equal(translate('en', 'phonePlan.userOnly'), 'Mine only');
   assert.equal(translate('ko', 'phonePlan.userOnly'), '사용자 것만');
-});
-
-test('맵 카드 첫 줄: 이름이 잘리면 tight(짧은 표식·칩), 그래도 잘리면 tight2(상태 점만), 넉넉하면 그대로', () => {
-  // 가짜 줄: 단계마다 이름에 남는 폭(need: 이름 전체 폭)
-  const mk = (need, room) => { const cls = new Set(['c1']); const row = { classList: { add: (...a) => a.forEach((x) => cls.add(x)), remove: (...a) => a.forEach((x) => cls.delete(x)), contains: (x) => cls.has(x) } };
-    const name = { get scrollWidth() { return need; }, get clientWidth() { return Math.min(need, cls.has('tight2') ? room[2] : cls.has('tight') ? room[1] : room[0]); } }; return { row, name, cls }; };
-  let s = mk(40, [60, 80, 120]);
-  assert.equal(fitRow(s.row, s.name), 0); assert.equal(s.cls.has('tight'), false);
-  s = mk(100, [60, 110, 160]);
-  assert.equal(fitRow(s.row, s.name), 1); assert.equal(s.cls.has('tight'), true); assert.equal(s.cls.has('tight2'), false);
-  s = mk(230, [0, 120, 207]);
-  assert.equal(fitRow(s.row, s.name), 2, '긴 이름: 둘째 단계(이름이 줄의 절반 이상)');
-  assert.equal(fitRow(s.row, mk(40, [60, 60, 60]).name), 0, '다시 재면 앞 단계를 지우고 잰다');
-  assert.equal(s.cls.has('tight'), false);
-  assert.equal(fitRow(null, null), 0);
-  assert.match(read('PhoneMap.jsx'), /lite=\{!plan\.tiles\} fit \/>/, '휴대폰 맵만 fit');
-  assert.match(read('phone.css'), /\.c1\.tight \.mt-plan-mgr\.map \.mt-plan-cn \{ display: none; \}/);
 });

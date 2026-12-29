@@ -1,5 +1,5 @@
 // P64 README 장면: readme-shots.mjs shoot이 부른다. 판은 readme-shots.mjs seed로 꾸민 개발용 판이다.
-// 장면: board(판 전체), your-turn(내 차례 카드와 목록), agents(미션 맵), dock(붙여 묶기와 배치 틀),
+// 장면: board(판 전체), your-turn(내 차례 카드와 목록), dock(붙여 묶기와 배치 틀),
 //       remote(흉내 노트북 브라우저의 웹 화면), devices(PC 창의 연결된 기기 탭), sidebar(사이드바와 찾기)
 // 원격은 가짜 tailscale와 흉내 프록시(예시 이름 pc.example.ts.net, 예시 주소 100.64.0.2)만 쓴다.
 import fs from 'node:fs';
@@ -54,21 +54,7 @@ export async function shoot(ctx) {
     await page.click('[data-role="inbox"]').catch(() => {});
     await sleep(300);
   }
-  // 3. 에이전트끼리: 미션 맵
-  if (want('agents')) {
-    await clear(); await fitAll(); await rest();
-    await page.keyboard.press('Tab');
-    await sleep(1500);
-    // 미션 맵은 위쪽에 모이므로 내용이 있는 높이까지만 자른다
-    const bottom = await st(() => { const els = [...document.querySelectorAll('[class*="mission"] *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.height < 600); return Math.max(...els.map((r) => r.bottom)); });
-    const ch = Math.min(H, Math.max(560, Math.ceil((bottom + 48) / 8) * 8));
-    const f = path.join(OUT, 'agents.png');
-    await page.screenshot({ path: f, clip: { x: 0, y: 0, width: W, height: ch } });
-    log('스크린숏', path.relative(REPO, f), `${W}x${ch}`, `${(fs.statSync(f).size / 1024).toFixed(0)} KiB`);
-    await page.keyboard.press('Escape');
-    await sleep(500);
-  }
-  // 4. 붙여 묶기와 배치 틀: 덩어리 안 노드 하나를 고르면 위쪽 막대에 세션 수에 맞는 틀이 뜬다
+  // 3. 붙여 묶기와 배치 틀: 덩어리 안 노드 하나를 고르면 위쪽 막대에 세션 수에 맞는 틀이 뜬다
   if (want('dock')) {
     await clear();
     const r = await rectOf(['lead', 'ui', 'tests']);
@@ -83,7 +69,7 @@ export async function shoot(ctx) {
     await shot('dock');
     await clear();
   }
-  // 5. 사이드바와 찾기
+  // 4. 사이드바와 찾기
   if (want('sidebar')) {
     await clear(); await fitAll();
     await page.click('[data-action="sidebar"]').catch(() => page.keyboard.press('Control+Shift+E'));
@@ -98,7 +84,7 @@ export async function shoot(ctx) {
     await page.click('[data-action="sidebar"]').catch(() => page.keyboard.press('Control+Shift+E'));
     await sleep(600);
   }
-  // 6. 원격: 흉내 노트북 브라우저로 짝 맺고 웹 화면을 찍은 뒤 브라우저 틀에 넣는다. PC 창의 연결된 기기 탭도 찍는다
+  // 5. 원격: 흉내 노트북 브라우저로 짝 맺고 웹 화면을 찍은 뒤 브라우저 틀에 넣는다. PC 창의 연결된 기기 탭도 찍는다
   if (want('remote') || want('devices')) {
     const toUrl = (p) => pathToFileURL(p).href;
     const { startTsSim } = await import(toUrl(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')));

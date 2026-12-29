@@ -3,7 +3,7 @@
 // 판: 따로 띄운 개발용 판(atrium-dev-p176, 47945, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9425, 휴대폰 흉내 프록시 47987. 한 번에 한 창만(메모리).
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p176-voice-visible.mjs <setup|pc|phone|stop>
 //   setup: 백엔드를 가짜 엔진·말 없음 5초로 띄우고 셸 세션 하나(휴대폰 입력칸용)
-//   pc: 녹음 중 마우스를 치워도 명령줄이 보임, 세션 맵·검색을 연 채 녹음 표시, 말 없음 자동 멈춤과 알림, 창 숨김 멈춤, 판 기록의 까닭
+//   pc: 녹음 중 마우스를 치워도 명령줄이 보임, 검색을 연 채 녹음 표시, 말 없음 자동 멈춤과 알림, 창 숨김 멈춤, 판 기록의 까닭
 //   phone: 휴대폰 폭 웹에서 녹음, 녹음 중 다른 화면(목록)으로 가면 멈춤
 //   autotag(추가): 빈 명령줄에서 판의 세션 A를 누르면 @A, B를 누르면 @B, 글을 친 뒤 C를 누르면 그대로, 비우고 빈 판을 누르면 빈 채
 // 결과는 워크트리의 experiments/p176/(저장소 밖).
@@ -107,29 +107,21 @@ async function pc() {
     check('녹음 중 마우스를 치워도 명령줄이 보인다(알약 없음)', !held.barHidden && held.btnHit && !held.pill, held);
     await shotTo(page, 'pc-1-bar-held');
 
-    // (2) 세션 맵을 연 채: 녹음 표시가 보인다(명령줄의 마이크 단추나 위 알약)
-    await page.click('[data-action="mission-rail"]'); await sleep(1500);
-    const map = await ui(page);
-    check('세션 맵을 연 채 녹음 표시가 보인다', map.state === 'listening' && (map.btnHit || !!map.pill), map);
-    await shotTo(page, 'pc-2-mission-open');
     // 마이크 단추를 덮개 밑에 묻어 본다(대화상자·덮개가 가린 경우): 위 알약이 뜬다
     await page.evaluate(() => { const d = document.createElement('div'); d.id = 'p176-cover'; d.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(10,10,8,0.82)'; document.body.appendChild(d); });
     const covered = await until(async () => { const s = await ui(page); return s.pill ? s : null; }, 3000, 100);
     check('마이크 단추가 가리면 화면 위에 녹음 알약(빨간 점·지난 시간·끝내기)', covered && covered.pill.top < 40 && /\d:\d\d/.test(covered.pill.text), covered);
     await shotTo(page, 'pc-3-covered-pill');
     await page.evaluate(() => document.getElementById('p176-cover').remove());
-    await page.keyboard.press('Escape'); await sleep(400);
-    const mOpen = await page.evaluate(() => window.__mt.getState().missionOpen);
-    if (mOpen) { await page.click('[data-action="mission-rail"]').catch(() => {}); await sleep(800); }
 
-    // (3) 검색을 연 채
+    // (2) 검색을 연 채
     await page.keyboard.press('Control+f') /* P214: 위 막대 검색 칸이 없어 Ctrl+F로 연다 */; await sleep(800);
     const srch = await ui(page);
     check('검색을 연 채 녹음 표시가 보인다', srch.state === 'listening' && (srch.btnHit || !!srch.pill), srch);
     await shotTo(page, 'pc-4-search-open');
     await page.keyboard.press('Escape'); await sleep(400);
 
-    // (4) 알약을 누르면 멈춘다
+    // (3) 알약을 누르면 멈춘다
     await page.evaluate(() => { const d = document.createElement('div'); d.id = 'p176-cover'; d.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(10,10,8,0.82)'; document.body.appendChild(d); });
     await until(async () => (await ui(page)).pill, 3000, 100);
     await page.click('[data-role="voice-pill"]');
@@ -137,7 +129,7 @@ async function pc() {
     check('알약을 누르면 녹음을 끝낸다', !!byPill, byPill);
     await page.evaluate(() => document.getElementById('p176-cover').remove());
 
-    // (5) 말 없음: 들은 글이 5초(시험 값) 동안 없으면 저절로 멈추고 알린다
+    // (4) 말 없음: 들은 글이 5초(시험 값) 동안 없으면 저절로 멈추고 알린다
     await page.mouse.move(W / 2, 900); await sleep(600);
     await page.click(btn);
     await until(async () => (await ui(page)).state === 'listening', 10000, 100);
@@ -148,7 +140,7 @@ async function pc() {
     check('말 없음으로 저절로 멈추고 까닭을 알린다', sil && sil.ms >= IDLE_MS - 1500 && sil.toasts.some((x) => /30|말이 없|no speech/i.test(x)), sil);
     await shotTo(page, 'pc-5-silence-stopped');
 
-    // (6) 창 숨김(최소화): 멈추고 알린다
+    // (5) 창 숨김(최소화): 멈추고 알린다
     await page.mouse.move(W / 2, 900); await sleep(600);
     await page.click(btn);
     fake.st.talking = true;
@@ -164,7 +156,7 @@ async function pc() {
     await shotTo(page, 'pc-6-hidden-stopped');
     fake.st.talking = false;
 
-    // (7) 판 기록: 끝 줄에 까닭
+    // (6) 판 기록: 끝 줄에 까닭
     await sleep(3500);
     const lines = voiceLines();
     check('판 기록의 끝 줄에 까닭(user·silence·hidden)', /end user /.test(lines.join('\n')) && /end silence /.test(lines.join('\n')) && /end hidden /.test(lines.join('\n')), lines.slice(-8));

@@ -1,4 +1,4 @@
-// P8 K4 창 시험: 3단계 나무가 캔버스(부모 오른쪽에 형제끼리 쌓임, 역할 선, 머리줄 표시), 사이드바(부모 아래 들여 쓰기), 미션 맵(부모 순서, 들여 쓰기)에 보이고,
+// P8 K4 창 시험: 3단계 나무가 캔버스(부모 오른쪽에 형제끼리 쌓임, 역할 선, 머리줄 표시)와 사이드바(부모 아래 들여 쓰기)에 보이고,
 // 설정에 상한 칸이 있으며, 상한에 막힌 요청은 창에도 알림이 뜬다. 앞 단계(lead → w1, w2, mid → deep-worker, n4)가 끝난 판에서 돈다.
 // 사용(app 폴더에서): npm run build && MT_E2E_OUT=p8 node test/e2e/p8-k4.mjs [접두어]
 import { launch, closeApp, shot, logger, sleep, until, atrium, writeJson, treeView, fitNames } from './p8-lib.mjs';
@@ -28,16 +28,6 @@ try {
   log('sidebar', JSON.stringify(result.sidebar));
   await shot(page, `${tag}-2-sidebar-indent`, log);
   await page.click('[data-action="sidebar"]');
-
-  // 미션 맵
-  await page.click('[data-action="mission-open"]');
-  await page.waitForSelector('[data-role="mm-node"][data-kind="session"]', { timeout: 20000 });
-  await sleep(800);
-  result.mission = await page.evaluate(() => [...document.querySelectorAll('[data-role="mm-node"][data-kind="session"]')].map((e) => ({ name: e.dataset.name, x: parseInt(e.style.left, 10), y: parseInt(e.style.top, 10), branch: (e.getAttribute('title') || '').split('
-')[0] || null })).sort((a, b) => a.x - b.x || a.y - b.y));
-  log('mission', JSON.stringify(result.mission));
-  await shot(page, `${tag}-3-mission-map`, log);
-  await page.click('[data-action="mission-close"]');
 
   // 설정: P36에서 상한 칸(가지 펼치기 탭)을 없앴다
   await page.click('[data-action="settings-open"]');

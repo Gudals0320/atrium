@@ -56,8 +56,7 @@ test('P379 휴대폰 입력칸: 바닥 규칙이 있고 글자 크기 설정 최
 });
 
 test('P379 휴대폰 입력칸: 다른 규칙이 !important로 바닥을 이기지 않는다(휴대폰 페이지 CSS)', () => {
-  for (const f of ['mobile.css', 'mobilemap.css', 'tokens.css', 'fonts.css']) {
-    if (!fs.existsSync(path.join(R, f))) continue;
+  for (const f of ['mobile.css', 'mobile-talks.css', 'talk-common.css', 'tokens.css', 'fonts.css']) {
     for (const r of rules(read(f))) {
       if (!isField(r.sel) || r.sel.startsWith('html.mt-mp-on :is(')) continue;
       const m = r.body.match(/font(?:-size)?\s*:[^;]*!important/);

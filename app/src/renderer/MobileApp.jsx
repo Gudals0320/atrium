@@ -1,17 +1,17 @@
-// P353: 휴대폰 전용 간소 페이지. 옛 휴대폰 화면(Phone.jsx: 세션 맵 캔버스, xterm 터미널)을 바꾼다. 무거운 모듈(캔버스, xterm, 세션 맵)은 들이지 않는다.
-// - 아래 탭: 홈(수, 응답 필요 카드와 번호 단추, 할 일 카드, 작업 완료), 세션(찾기, 고정, 워크스페이스 묶음, 잠든 세션 접기), 맵(P356: 판 세션 맵과 같은 모양, MobileMap.jsx를 늦게 읽는다)
+// P353: 휴대폰 전용 간소 페이지. 옛 휴대폰 화면(Phone.jsx)을 바꾼다. 무거운 모듈(캔버스, xterm)은 들이지 않는다.
+// - 아래 탭: 홈(수, 응답 필요 카드와 번호 단추, 할 일 카드, 작업 완료), 세션(찾기, 고정, 워크스페이스 묶음, 잠든 세션 접기), 내 대화(★ 세션, MobileTalks.jsx)
 // - 세션 화면: MobileSession.jsx(P355: 답 | 터미널 보기, 키 줄, 입력)
 // - 자료는 mobile-store.js(phone.subscribe의 작은 줄과 이벤트). 세션 화면은 phone.session을 열 때와 그 줄이 바뀔 때 다시 받는다
 // - 글자 크기는 옛 휴대폰 화면의 값(mt.phoneTermScale)을 페이지 전체에 쓴다. 키보드가 열리면 보이는 높이(visualViewport)에 맞춘다
 // - 알림을 누르면 그 세션 화면을 바로 연다(push.js setOpenHandler, ?open=)
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, toast } from './store.js';
 import { useMobile, getMobile, call, cardActed, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
-import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 맵 탭·세션 화면을 저절로 되살리지 않는다
+import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 세션 화면을 저절로 되살리지 않는다
 import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
@@ -33,9 +33,9 @@ import { PushButton, PushSheet } from './PhonePush.jsx';
 import { UsagePill } from './Usage.jsx'; // P414: 위쪽 줄 구독 사용량 알약(P353 간소 페이지에서 빠졌던 것)
 import { setOpenHandler, launchOpen, launchCard, clearLaunchOpen } from './push.js';
 import { markInteracted } from './touch.js';
-import { cardFacts, DoneMark, ST } from './MapCard.jsx'; // P356: 줄·카드 얼굴은 판 세션 맵 카드와 같은 함수
-import { nodeTier } from './lib/mission-model.js';
-import { liveFromRow, todoCounts } from './lib/mobile-map.js';
+import { DoneMark } from './SessionMarks.jsx';
+import { faceFacts, faceTier, ST } from './lib/session-face.js'; // P356: 줄·카드 얼굴
+import { liveFromRow, todoCounts } from './lib/phone-row.js';
 import './phone.css';
 import './mobile.css';
 import { MachineChip } from './MachineChip.jsx'; // P447
@@ -47,11 +47,10 @@ const readScaleNow = () => { try { return clampPhoneScale(store().getItem(SCALE_
 const I = {
   home: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z',
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
-  tree: 'M6 4v14a2 2 0 0 0 2 2h3M6 9h5M6 14h5M13 6.5h7v5h-7zM13 15.5h7v5h-7z',
   plus: 'M12 5v14M5 12h14', star: 'm12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z',
   chev: 'm6 9 6 6 6-6', back: 'm15 18-6-6 6-6', right: 'm9 18 6-6-6-6', bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', up: 'M12 19V5M5 12l7-7 7 7',
   talk: 'M4 5h16v11H9l-5 4z',
-  map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', x: 'M6 6l12 12M18 6 6 18',
+  x: 'M6 6l12 12M18 6 6 18',
 };
 const Ic = ({ d, s }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={s ? { width: s, height: s } : undefined}><path d={d} /></svg>;
 function useNow(ms) { const [n, set] = useState(Date.now()); useEffect(() => { const id = setInterval(() => set(Date.now()), ms); return () => clearInterval(id); }, [ms]); return n; }
@@ -72,29 +71,28 @@ function lineText(t, s) {
   return l.text || '';
 }
 
-// P356: 세션 얼굴(홈·세션 목록의 줄과 카드). 판 세션 맵 카드와 같은 등급(nodeTier)·사실(cardFacts)·상태 색(st-*)·하네스 표시를 쓴다
+// P356: 세션 얼굴(홈·세션 목록의 줄과 카드). 등급·사실·하네스 표시는 lib/session-face.js, 상태 색은 st-*
 const IDLE_TIERS = new Set(['rest', 'sleep', 'done']);
 function faceOf(t, s, now) {
   const live = liveFromRow(s);
-  const n = { name: s.name, agentKind: s.kind, state: s.state };
-  const tier = nodeTier(n, live);
-  return { tier, st: ST[tier] || 'ready', f: cardFacts(n, live, null, tier, t, now), idle: IDLE_TIERS.has(tier) };
+  const tier = faceTier(live);
+  return { tier, st: ST[tier] || 'ready', f: faceFacts(live, tier, t, now), idle: IDLE_TIERS.has(tier) };
 }
 const TodoIcon = () => <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 3h.6M4.4 3H10M2 6h.6M4.4 6H10M2 9h.6M4.4 9H10" /></svg>;
-// 첫 줄: 이름 · 상태(점과 글, 상태 색) · 지난 시간(판 세션 맵 카드 c1과 같다)
+// 첫 줄: 이름 · 상태(점과 글, 상태 색) · 지난 시간
 function FaceTop({ s, face, extra = null }) {
   const t = useT(); // P447: 기계 칩 글
   const { f, tier } = face;
   const done = tier === 'review';
   return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
 }
-// 둘째 줄: 하네스 표 · 하네스 · 모델(판 세션 맵 카드 c2와 같다)
+// 둘째 줄: 하네스 표 · 하네스 · 모델
 const FaceMeta = ({ face, children = null }) => <span className="c2" data-role="mp-meta"><span className="hb">{face.f.k.mark}</span><span>{face.f.harness}</span>{face.f.api ? <span className="mt-api-tag" data-role="mp-api">API</span> : null}{face.f.sdk ? <span className="mt-api-tag mt-sdk-tag" data-role="mp-sdk">SDK</span> : null}{face.f.model ? <><span className="dotsep">/</span><span>{face.f.model}</span></> : null}{face.f.schedAt ? <span className="mt-mp-sched" data-role="mp-sched"><IconMark icon={face.f.schedRep ? 'repeat' : 'clock'} text={face.f.schedAt} /></span> : null}{children}</span>; // P397: 판 예약 다음 때. P407: ⏰ 대신 선 아이콘
-// 오른쪽 위 꼬리표 무리: 할 일 배지 위, 작업 완료 꼬리표(판 세션 맵 카드와 같은 차례·색)
+// 오른쪽 위 꼬리표 무리: 할 일 배지 위, 작업 완료 꼬리표
 function FaceTags({ t, face, todo = 0 }) {
   const done = face.tier === 'review';
   if (!todo && !done) return null;
-  return <span className="mt-mp-tags" data-role="mp-tags">{todo ? <span className="mt-mp-todotag" data-role="mp-todo-badge" data-count={todo}><TodoIcon />{t('mapTodo.badge')}{todo > 1 ? <b>{todo}</b> : null}</span> : null}{done ? <span className="mt-mp-donetag" data-role="mp-done"><DoneMark />{t('doneMark.tag')}</span> : null}</span>;
+  return <span className="mt-mp-tags" data-role="mp-tags">{todo ? <span className="mt-mp-todotag" data-role="mp-todo-badge" data-count={todo}><TodoIcon />{t('mobile.todo')}{todo > 1 ? <b>{todo}</b> : null}</span> : null}{done ? <span className="mt-mp-donetag" data-role="mp-done"><DoneMark />{t('doneMark.tag')}</span> : null}</span>;
 }
 const faceCls = (face) => ` st-${face.st}${face.f.shell ? ' shell' : ''}${face.idle ? ' idle' : ''}`;
 
@@ -118,7 +116,7 @@ export function MobileApp() {
   const usage = useMobile((m) => m.usage); // P414
   const phase = useMobile((m) => m.phase); // 감사 원격 R4: 연결 단계를 구독해 막힘 덮개를 어느 화면에서든 바로 그린다
   const rootRef = useRef(null);
-  const [tab, setTabRaw] = useState(() => { try { return startTab(store().getItem(TAB_KEY), bootState()); } catch { return 'home'; } });
+  const [tab, setTabRaw] = useState(() => { try { return startTab(store().getItem(TAB_KEY)); } catch { return 'home'; } });
   const setTab = (v) => { setTabRaw(v); try { store().setItem(TAB_KEY, v); } catch {} };
   const tabRef = useRef(tab); tabRef.current = tab;
   const [filter, setFilter] = useState(null);
@@ -226,12 +224,11 @@ export function MobileApp() {
               {!loaded ? <div className="mt-mp-empty">{t('app.connecting')}</div>
                 : tab === 'home' ? <Home home={home} onOpen={go} onTab={(k, f) => { setFilter(f || null); setTab(k); }} focus={focus} />
                 : tab === 'sessions' ? <Sessions filter={filter} setFilter={setFilter} onOpen={go} />
-                : tab === 'talks' ? <TalkCards onOpen={(id) => go(id, { talk: true })} onAdd={() => setPick(true)} />
-                : <MapTab onOpen={go} onHome={() => setTab('home')} />}
+                : <TalkCards onOpen={(id) => go(id, { talk: true })} onAdd={() => setPick(true)} />}
               {loaded && <span data-role="mp-ready" hidden />}
             </div>
             <nav className="mt-mp-tabs" role="tablist">
-              {[['home', I.home], ['sessions', I.list], ['talks', I.talk], ['map', I.tree]].map(([k, d]) => (
+              {[['home', I.home], ['sessions', I.list], ['talks', I.talk]].map(([k, d]) => (
                 <button key={k} type="button" role="tab" className="mt-mp-tab" data-action={'mp-tab-' + k} aria-selected={tab === k} onClick={() => { if (k === 'sessions') setFilter(null); setTab(k); }}>
                   <Ic d={d} /><span>{t(`mobile.tab_${k}`)}</span>{k === 'home' && home.counts.need > 0 && <span className="badge" data-role="mp-need-badge">{home.counts.need}</span>}{k === 'talks' && turns > 0 && <span className="badge" data-role="mp-talks-badge">{turns}</span>}
                 </button>
@@ -462,7 +459,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false }) { // P35
   );
 }
 
-// 세션 줄 하나. P356: 판 세션 맵 카드와 같은 얼굴(이름·상태 색·지난 시간 / 하네스·모델 / 지금 일·마지막 한 줄, 작업 완료·할 일 꼬리표)
+// 세션 줄 하나. P356: 얼굴(이름·상태 색·지난 시간 / 하네스·모델 / 지금 일·마지막 한 줄, 작업 완료·할 일 꼬리표)
 function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
   const t = useT();
   const need = needsYou(s);
@@ -476,7 +473,7 @@ function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
         <span className="mt-mp-row-main mt-mp-face-in">
           <FaceTop s={s} face={face} />
           <FaceMeta face={face}>{showWs ? <><span className="dotsep">/</span><span>{wsNameOf(ws, s.workspaceKey)}</span></> : null}</FaceMeta>
-          {line ? <span className="c3" data-role="mp-line" data-kind={l.kind}><b>{t(`mmTerr.kind.${face.f.taskKind}`)}</b>{line}</span> : null}
+          {line ? <span className="c3" data-role="mp-line" data-kind={l.kind}><b>{t(`mobile.kind.${face.f.lineKind}`)}</b>{line}</span> : null}
         </span>
       </button>
       {star && s.kind !== 'shell' && <button type="button" className={'mt-mp-pin' + (s.channel ? ' on' : '')} data-action="mp-star" aria-pressed={!!s.channel} aria-label={t(s.channel ? 'mobile.unstar' : 'mobile.star')} onClick={() => setStar(s, !s.channel)}><Ic d={I.star} /></button>}
@@ -518,41 +515,6 @@ function Sessions({ filter, setFilter, onOpen }) {
       {!v.total && <div className="mt-mp-empty">{searching ? t('mobile.noMatch') : t('phone.empty')}</div>}
     </div>
   );
-}
-
-// ---------- 맵(P356: 판 세션 맵과 같은 모양) ----------
-// 맵 코드(MobileMap.jsx 조각)와 그 CSS(dist/mobilemap.css, 판 화면 CSS에서 고른 세션 맵 규칙)는 맵 탭을 처음 열 때 함께 읽는다
-let mapCss = null;
-function loadMapCss() {
-  if (mapCss) return mapCss;
-  mapCss = new Promise((res) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'mobilemap.css'; l.onload = () => res(); l.onerror = () => { mapCss = null; l.remove(); res(); }; document.head.appendChild(l); });
-  return mapCss;
-}
-// 구조 답(phone.map)도 조각을 읽는 동안 함께 묻는다(첫 카드까지 한 번 덜 기다린다)
-// 감사 창 01: 조각을 못 받으면(404·끊김) lazy가 오류를 던진다. 오류 경계가 잡아 다시 받기(새 lazy)와 홈으로를 보이고, 다음 열기는 홈에서 시작한다
-const makeMap = () => lazy(() => { const first = call('phone.map', {}).catch(() => null); return Promise.all([import('./MobileMap.jsx'), loadMapCss(), first]).then(([m, , r]) => { if (r && !r.same) m.primeMap(r); return m; }).catch((e) => { noteFail('load', 'mobilemap', e); throw e; }); });
-let MobileMap = makeMap();
-class MapBoundary extends Component {
-  constructor(p) { super(p); this.state = { err: null }; }
-  static getDerivedStateFromError(err) { return { err }; }
-  componentDidCatch() { try { store().setItem(TAB_KEY, 'home'); } catch {} }
-  render() {
-    if (!this.state.err) return this.props.children;
-    const { t, onHome } = this.props;
-    return (
-      <div className="mt-mp-empty" data-role="mp-map-failed">
-        <p>{t('mobile.mapFailed')}</p>
-        <div className="mt-mp-acts">
-          <button type="button" className="mt-mp-btn pri" data-action="mp-map-retry" onClick={() => { MobileMap = makeMap(); this.setState({ err: null }); }}>{t('mobile.mapRetry')}</button>
-          <button type="button" className="mt-mp-btn ghost" data-action="mp-map-home" onClick={onHome}>{t('mobile.mapHome')}</button>
-        </div>
-      </div>
-    );
-  }
-}
-function MapTab({ onOpen, onHome }) {
-  const t = useT();
-  return <MapBoundary t={t} onHome={onHome}><Suspense fallback={<div className="mt-mp-empty">{t('common.loading')}</div>}><MobileMap onOpen={onOpen} /></Suspense></MapBoundary>;
 }
 
 // ---------- 세션 화면: MobileSession.jsx(P355) ----------

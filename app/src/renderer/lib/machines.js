@@ -25,7 +25,7 @@ export function remoteCliView(m) {
     link: back ? (back.state === 'up' ? 'up' : back.state === 'stopped' ? 'off' : 'down') : 'off',
   };
 }
-// 세션의 원격 기계 표시(노드·세션 맵·휴대폰): s.machine = { name, state, cwd } | null → { name, cwd, down }
+// 세션의 원격 기계 표시(노드·휴대폰): s.machine = { name, state, cwd } | null → { name, cwd, down }
 export function machineBadge(s) {
   const m = s && s.machine;
   if (!m || !m.name) return null;

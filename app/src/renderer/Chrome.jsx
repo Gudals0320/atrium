@@ -1,16 +1,16 @@
 // P11: 캔버스 위에 떠 있는 크롬(목업 app/design/board-mock/ ?scene=ours). P6a~P10의 위쪽 줄(InboxBar)과 아래쪽 워크스페이스 단추(Regions)가 하던 일을 옮겼다.
-// - 위 왼쪽(P294, P302 차례): 사이드바(창 왼쪽 끝에 붙은 탭), 세션 수(누르면 세션 맵) · 작업 중 · 작업 완료 · 할 일(P305, 옛 내 몫), 그 뒤 응답 필요(N으로 다음) · 문제.
+// - 위 왼쪽(P294, P302 차례): 사이드바(창 왼쪽 끝에 붙은 탭), 세션 수(누르면 사이드바) · 작업 중 · 작업 완료 · 할 일(P305, 옛 내 몫), 그 뒤 응답 필요(N으로 다음) · 문제.
 //   찾기는 위 막대에 칸이 없고 Ctrl+F로만 떠 있는 창을 연다(P214). 워크스페이스 탭 줄은 없앴다(사이드바에서 고른다)
 // - 위 오른쪽(P294): 상태. 연결(점), 다른 기기, 메모리, 사용량, 바뀐 것, 설정
 // - 왼쪽 레일: 선택, 새 세션(레일에 고정한 런처, P33), 메모, 칸반, 그룹, 손으로 잇기, 전체 보기, 작업 중만 또렷하게(P85)
-// - 오른쪽 레일: 사이드바(리포), 미션 맵, 반복·예약, 보관함, 설정
+// - 오른쪽 레일: 사이드바(리포), 반복·예약, 보관함, 설정
 // - 아래: 빠른 동작 칩 줄, 줌 알약(− n% +, 누르면 전체 보기). 명령 입력은 CommandBar.jsx
 // 새 기능은 없다. 모든 단추는 이미 있던 동작을 부른다.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GuardBadge } from './Guard.jsx'; // P341: 메모리 알약 줄의 폭주 표시
 import { resOrder } from './lib/guard.js'; // P348: 메모리 알약 펼침의 세션 목록 차례
 import { ResTrend } from './ResTrend.jsx'; // P370: 펼침 맨 위의 추이 그림(열린 동안만 받는다)
-import { useStore, getState, openDialog, toast, wsName, setMissionOpen, setSpotlight, markAllSeen } from './store.js';
+import { useStore, getState, openDialog, toast, wsName, goSession, setSpotlight, markAllSeen } from './store.js';
 import { QuickName } from './QuickName.jsx'; // P97: 레일 빠른 생성의 이름 칸
 import { favoriteLaunchers, launcherIcon, launcherMark, launcherTooltip } from './lib/launchers.js'; // P33: 레일 = 즐겨찾기 호출자
 import { api } from './api.js';
@@ -36,12 +36,11 @@ import { UsagePill } from './Usage.jsx'; // P211: 구독 사용량. 레일 호�
 import { Icon } from './lib/icons.jsx';
 import { STATE_LABEL, exitLabel, ago, askLine } from './lib/labels.js';
 import { useT, errText, fmtTime } from './lib/i18n.js';
-import { goSession } from './lib/go-session.js';
 import { topFit, fitWatch } from './lib/top-pills.js'; // P294: 위 알약 접기 단계
 import { sleepIdle, asleepStats, memByRepo, fmtMB } from './sleep.js'; // P21(D4), P24: 리포별로 묶는다. P168 뒤: fmtMB는 모르는 값(null)을 ?로
 
 function useNow(ms = 1000) { const [n, set] = useState(Date.now()); useEffect(() => { const t = setInterval(() => set(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
-const go = (id) => goSession(id, { st: getState(), closeMap: () => setMissionOpen(false) }); // P328: 위 알약 목록도 세션 맵에서는 맵을 닫고 한 번에
+const go = (id) => goSession(id);
 
 // 펼침 목록: 알약 아래로 펼치고 바깥을 누르거나 Esc면 닫는다
 function useDropdown() {
@@ -144,17 +143,14 @@ function useTopFit() {
   return fit;
 }
 
-// P294: 세션 n(옛 연결 알약의 세션 수). 누르면 세션 맵을 열고 닫는다(P32 연결 알약과 같다). 백엔드와 끊겨 있으면 맵을 열지 않는다
+// P294: 세션 n. 누르면 세션 목록(사이드바)을 열고 닫는다
 function SessionsPill() {
   const t = useT();
   const count = useStore((st) => st.sessions.size);
-  const conn = useStore((st) => st.conn);
-  const mission = useStore((st) => st.missionOpen);
-  const canOpen = conn === 'open';
-  const toggle = () => { if (canOpen || mission) setMissionOpen(!mission); };
+  const open = useSide((st) => st.open);
   return (
-    <button type="button" className={`mt-cp sessions${mission ? ' on' : ''}`} data-role="sessions-pill" data-action="sessions-mission" data-count={count} aria-pressed={mission}
-      title={[t('top.connSessions', { n: count }), canOpen || mission ? t(mission ? 'mmap.pillClose' : 'mmap.pillOpen') : null].filter(Boolean).join('\n')} onClick={toggle}>
+    <button type="button" className={`mt-cp sessions${open ? ' on' : ''}`} data-role="sessions-pill" data-action="sessions-list" data-count={count} aria-pressed={open}
+      title={`${t('top.connSessions', { n: count })}\n${t('top.sessionsList')}`} onClick={toggleSidebar}>
       <span className="mt-cp-label">{t('top.sessions', { n: count })}</span> <span className="mono">{count}</span>{/* P302: "이름 수" 꼴(세션 6) */}
     </button>
   );
@@ -242,17 +238,11 @@ function ConnPill() {
   const termBlocked = !!(term.missing || term.level === 'missing' || term.level === 'incompatible'); // P40: 띠가 까닭과 할 일을 보인다
   const ok = conn === 'open' && term.connected && !termBlocked;
   const connWord = (c) => t(c === 'open' ? 'top.connected' : c === 'connecting' ? 'top.connecting' : 'top.disconnected');
-  // P32: 누르면 미션 맵을 열고(열려 있으면 닫고) 올리면 연결 풀이. 백엔드와 끊겨 있으면 맵을 읽을 수 없으므로 누르기를 받지 않는다(터미널 서버만 끊긴 때는 판 데이터로 연다)
-  const mission = useStore((st) => st.missionOpen);
-  const canOpen = conn === 'open';
-  const title = [t('top.connBackend', { state: connWord(conn) }), t('top.connTerminal', { session: term.session || '?', version: term.hcVersion || term.version ? ` (${term.hcVersion || term.version})` : '', state: connWord(term.connected ? 'open' : 'closed') }), t('top.connSessions', { n: count }), t('top.connLinks', { n: links }), canOpen ? t(mission ? 'mmap.pillClose' : 'mmap.pillOpen') : null].filter(Boolean).join('\n');
-  const toggle = () => { if (canOpen || mission) setMissionOpen(!mission); };
+  const title = [t('top.connBackend', { state: connWord(conn) }), t('top.connTerminal', { session: term.session || '?', version: term.hcVersion || term.version ? ` (${term.hcVersion || term.version})` : '', state: connWord(term.connected ? 'open' : 'closed') }), t('top.connSessions', { n: count }), t('top.connLinks', { n: links })].join('\n');
   const badText = conn !== 'open' ? t('top.backendState', { state: connWord(conn) }) : termBlocked ? t(term.level === 'incompatible' ? 'top.terminalIncompatible' : 'terminalMove.top.hcMissing') : term.connected === false ? t('top.terminalDown') : null;
   return <>
-    <span className={`mt-cp conn${ok ? '' : ' bad'}${canOpen ? ' click' : ''}${mission ? ' on' : ''}`} data-role="conn" data-action="conn-mission" title={title} role={canOpen ? 'button' : undefined} tabIndex={canOpen ? 0 : undefined} aria-pressed={canOpen ? mission : undefined} onClick={toggle} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } }}>
+    <span className={`mt-cp conn${ok ? '' : ' bad'}`} data-role="conn" role="img" title={title} aria-label={title}>
       <span className={`mt-dot ${ok ? 'ok' : 'bad'}`} />
-      {/* P347: 점(연결 상태 색) 옆에 늘 "세션 맵" 글. 연결이 나쁘면 그 까닭 글이 뒤에 붙는다 */}
-      <span className="mt-conn-label" data-role="conn-label">{t('mapPill.label')}</span>
       {badText ? <span className="mt-conn-state" data-role="conn-state">{badText}</span> : null}
       <span hidden data-role="links">{links}</span>
     </span>
@@ -406,11 +396,9 @@ export function LeftRail({ linking, setLinking }) {
 export function RightRail({ schedsOpen, setSchedsOpen }) {
   const t = useT();
   const sideOpen = useSide((st) => st.open);
-  const mission = useStore((st) => st.missionOpen);
   return (
     <div className="mt-rail right" data-role="rail-right">
       <Tool icon="folder" on={sideOpen} label={t('rail.sidebar')} action="sidebar-rail" onClick={toggleSidebar} />
-      <Tool icon="flower" on={mission} label={t('rail.mission')} action="mission-rail" onClick={() => setMissionOpen(!mission)} />
       <Tool icon="repeat" on={schedsOpen} label={t('rail.scheds')} action="scheds-open" onClick={() => setSchedsOpen(!schedsOpen)} />
       <Sep />
       <Tool icon="archive" label={t('rail.archive')} action="archive-open" onClick={openArchiveBox} />
@@ -433,7 +421,6 @@ export function ChipRow() {
   const t = useT();
   const boardArranged = useStore((st) => st.arranged.has(BOARD_ARRANGED));
   const shown = useStore((st) => st.bottomShown); // P43: 명령 바와 함께 숨고 나타난다(CommandBar.jsx useAutoHide)
-  const mission = useStore((st) => st.missionOpen); // 세션 맵이 이 줄을 덮는 동안 대기 단추는 명령줄 위에 있다(CommandBar.jsx)
   // 좁은 판에서 줄이 꺾이면 그만큼 위 목록·줄을 비키고, 그 폭을 판 폭에 맞춘다(styles.css .mt-bottom-above). 폭의 기준인 .mt-bottom은 판보다 훨씬 좁다
   const ref = useRef(null);
   useLayoutEffect(() => {
@@ -451,13 +438,12 @@ export function ChipRow() {
     // P31: 칩의 정리는 판 전체(영역도 다시 놓는다). 영역 이름표의 정리는 그 영역 안만
     [t('chips.arrange'), 'chip-arrange', t('arrangeAll.title'), () => arrangeBoard()],
     ...(boardArranged ? [[t('arrangeAll.undo'), 'chip-arrange-undo', t('arrangeAll.undoTitle'), () => arrangeBoard(true)]] : []),
-    [t('chips.mission'), 'chip-mission', t('chips.missionTitle'), () => setMissionOpen(true)],
     [t('chips.fit'), 'chip-fit', t('spaceFit.chip'), () => getState().fitAll && getState().fitAll(250)],
   ];
   return (
     <div className="mt-chips" ref={ref} data-role="chips" data-hidden={shown ? undefined : '1'}>
       {chips.map(([label, action, title, fn], i) => <button key={action} className="mt-qchip" style={{ '--chip-ring': `var(--chip-ring-${(i % 7) + 1})` }} data-action={action} title={title} onClick={fn}>{label}</button>)}
-      {!mission && <QueuePill />}
+      <QueuePill />
     </div>
   );
 }

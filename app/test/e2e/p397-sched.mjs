@@ -1,4 +1,4 @@
-// P397 창 시험: 판 예약 화면(노드 배지·목록·지우기, 레일 패널 "예약" 절, 노드 ⋯ "예약 보내기…" 대화상자, 세션 맵 카드 예약 표시, 휴대폰 줄·세션 화면 목록·지우기)과
+// P397 창 시험: 판 예약 화면(노드 배지·목록·지우기, 레일 패널 "예약" 절, 노드 ⋯ "예약 보내기…" 대화상자, 휴대폰 줄·세션 화면 목록·지우기)과
 //   P407: 패널·줄·아이콘이 바뀌어(RepeatPanel, ⏰ 대신 선 아이콘) 선택자와 기대 글을 고쳤다. 새 패널의 자세한 시험은 p407-panel.mjs
 //   로그인 때 켜기(설정 › 일반 칸: 개발용 판은 흐림, 가짜 로그인 항목으로 켬·끔), --tray-start(창 없음·초점 없음·트레이에서 열기·두 번째 실행도 창 없음).
 // 네 종류(Claude Code c1·Codex cx·AGY ag·dsh ds)에 사람 API schedule.create로 예약을 걸어 같은 배지·목록이 보이는지 본다(말을 걸지 않아 할당량을 쓰지 않는다).
@@ -163,15 +163,6 @@ async function pc() {
       const made = call('schedule.list').schedules.find((v) => v.targetName === 'ds' && v.everyMs);
       check('[' + lang + '] 되풀이 만듦: 매 1일, 3번, 놓치면 묻기(dsh 세션)', !!made && made.everyMs === 86400000 && made.times === 3 && made.missed === 'ask', made && { every: made.every, times: made.times, missed: made.missed, dueText: made.dueText });
       if (made) call('schedule.cancel', { id: made.id });
-      // 세션 맵 카드 맨 아래 줄 예약(P407: 선 아이콘 + 시각)
-      await page.click('[data-action=mission-rail]');
-      await page.waitForSelector('[data-role=mm-node]', { timeout: 15000 }).catch(() => {});
-      await sleep(1500);
-      const more = await page.$$eval('[data-role=mm-node]', (ns) => Object.fromEntries(ns.map((n) => [n.dataset.name, (n.querySelector('[data-role=ta-sched]') || {}).textContent || ''])));
-      check('[' + lang + '] 세션 맵 카드: 네 종류 모두 아이콘 + 시각, 셸 없음', ['c1', 'cx', 'ds', 'ag'].every((n) => /\d\d:\d\d/.test(more[n] || '')) && !more.sh0, more);
-      await shot(page, lang + '-6-map');
-      await page.evaluate(() => window.__mt.getState && 0); await page.keyboard.press('Escape'); await sleep(500);
-      await page.$eval('[data-action=mission-rail]', (e) => { if (e.getAttribute('aria-pressed') === 'true' || e.classList.contains('on')) e.click(); }).catch(() => {}); await sleep(500);
       // 설정 › 일반: 로그인 때 켜기(개발용 판은 흐림)
       await page.$eval('[data-action=settings-rail]', (e) => e.click());
       await page.waitForSelector('[data-role=login-start-setting]', { timeout: 10000 });

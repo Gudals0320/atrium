@@ -1,5 +1,5 @@
 // P269 창 시험: rig를 걷어 낸 판이 옛 판 데이터(잠든 rig 역할 세션·빌더, bypassPermissions, 설정 파일의 rig 거절 규칙)로 처음 뜨면
-//   그 세션들을 보통 세션으로 한 번 바꾸고, 캔버스·세션 맵·사이드바·영역 메뉴에 rig 흔적이 없다. 그림 ko.
+//   그 세션들을 보통 세션으로 한 번 바꾸고, 캔버스·사이드바·영역 메뉴에 rig 흔적이 없다. 그림 ko.
 // 판: 따로 띄운 개발용 판(atrium-dev-p269, 48019, backend/.dev)만. 창의 원격 디버깅 포트 9500. 한 번에 한 창만(메모리).
 //   seed는 판이 꺼진 채 backend/.dev/data/board.db에 옛 판을 흉내 낸다(시험 폴더 C:\Workspace\mtask-p269-a, 지어낸 세션 ID·이름, 대화는 띄우지 않는다).
 // 실행: node app/test/e2e/p269-retire.mjs <seed|check|pc|stop>. 결과는 워크트리의 experiments/p269/(저장소 밖).
@@ -99,13 +99,6 @@ async function pc() {
     const head = await page.$('[data-role="region-head"], .mt-region-head');
     if (head) { await head.click({ button: 'right' }).catch(() => {}); await sleep(600); await page.screenshot({ path: path.join(OUT, 'region-menu-ko.png') }); d = await dom(); check('영역 메뉴에 rig 줄 없음', !(await page.$('[data-role="rig-status"], [data-action="rig-panel"], [data-action="rig-builder"]')) && !d.txt, d); await page.keyboard.press('Escape'); }
     else log('영역 이름표를 찾지 못했다(메뉴 그림 없음)');
-    await page.click('[data-action="mission-rail"]').catch(() => {});
-    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }).catch(() => {});
-    await sleep(1500);
-    await page.screenshot({ path: path.join(OUT, 'map-ko.png') }); log('그림 map-ko.png');
-    d = await dom();
-    const cards = await page.evaluate(() => [...document.querySelectorAll('[data-role="mission"] .mt-ta-card')].map((e) => e.dataset.name));
-    check('세션 맵: 옛 역할 세션이 보통 카드로 보이고 rig 묶음·꼬리표 없음', !d.rig && !d.txt && ['p269-data', 'p269-ideas', 'p269-builder'].every((n) => cards.includes(n)), { d, cards });
     fs.writeFileSync(path.join(OUT, 'pc.json'), JSON.stringify(results, null, 2));
   } finally { await closeApp(app); }
 }

@@ -1,5 +1,5 @@
 // P307: 휴대폰의 목표 레인(셈은 lib/phone-plan.js, PC 판은 Plan.jsx, 설계 experiments/p301/p301-design.md 4.4절과 v2 6·7절).
-// - PhoneLaneChip: 세션 맵 워크스페이스 머리 오른쪽 끝의 칩. 레인이 하나면 "수집 M2 3/7", 둘 이상이면 "레인 n". 사용자 항목이 남으면 청록 점.
+// - 옛 휴대폰 화면(Phone.jsx) 머리줄의 단추가 모든 워크스페이스의 레인 목록을 연다(openPhonePlan(null)).
 // - PhonePlanSheet: 아래 시트(할 일 시트 말투, 86vh). 레인 목록 → 레인(목표 두 줄 말줄임, 측정값 가로 넘김, 마일스톤 계단 가로 넘김,
 //   펼친 마일스톤의 체크리스트(누를 칸 36px), "사용자 것만" 거르기). 고치기는 체크·지금 마일스톤·측정값 지금 값만(나머지는 PC).
 //   시트가 떠 있는 동안(휴대폰 화면) 할 일 시트의 "목표 판" 단추는 이 시트의 그 레인을 연다(store.js openPlanBoard).
@@ -7,28 +7,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore, wsName, openPhonePlan, closePhonePlan, phonePlanHost, loadPlanDoc, planOp } from './store.js';
 import { useT, errText } from './lib/i18n.js';
 import { agoText } from './lib/labels.js';
-import { checkOp, metricPct, chipText, critsOf } from './lib/plans.js';
+import { checkOp, metricPct, critsOf } from './lib/plans.js';
 import { Crit } from './Plan.jsx'; // P505: 기준 줄(읽기 전용, 사람 몫 열린 기준만 됐다 / 안 됐다)
-import { phoneChip, sheetPick, sheetItems, sheetSteps } from './lib/phone-plan.js';
+import { sheetPick, sheetItems, sheetSteps } from './lib/phone-plan.js';
 
 const lanesOf = (st) => st.plans;
 function useLanes() { const m = useStore(lanesOf); return useMemo(() => [...m.values()], [m]); }
-
-// ---------- 폴더 머리 칩 ----------
-export function PhoneLaneChip({ wsKey, lite = false }) {
-  const t = useT();
-  const lanes = useLanes();
-  const c = useMemo(() => phoneChip(lanes, wsKey, { lite }), [lanes, wsKey, lite]);
-  if (!c) return null;
-  const text = c.one ? chipText(c.one) : t('plan.folded', { n: c.n });
-  return (
-    <button type="button" className={`mt-pp-chip${c.dim ? ' dim' : ''}${c.allChecked ? ' all' : ''}`} data-role="pp-chip" data-ws={wsKey} data-count={c.n} data-folded={c.folded ? '1' : undefined} data-plan={c.one ? c.one.planId : undefined} data-user-left={c.userLeft || undefined}
-      aria-label={c.one ? t('plan.chipTitle', { name: c.one.name, status: t(`plan.status.${c.one.status}`), progress: c.one.code ? `${c.one.code} ${c.one.done}/${c.one.total}` : t('plan.noMsShort') }) : t('plan.foldedTitle', { n: c.n })}
-      onClick={(e) => { e.stopPropagation(); openPhonePlan(wsKey, c.one ? c.one.planId : null); }}>
-      <i className="ring" aria-hidden="true" /><span className="tx">{text}</span>{c.userLeft > 0 ? <i className="udot" aria-hidden="true" /> : null}
-    </button>
-  );
-}
 
 // ---------- 아래 시트 ----------
 export function PhonePlanSheet() {
@@ -47,8 +31,8 @@ export function PhonePlanSheet() {
       <div className="mt-dc-scrim" onClick={closePhonePlan} />
       <div className="mt-dc-panel mt-pp-panel">
         <div className="mt-dc-sheet-head mt-pp-head">
-          {lane && v.back ? <button type="button" className="mt-pp-back" data-action="pp-back" aria-label={t('phonePlan.back')} onClick={() => openPhonePlan(v.wsKey, null)}>‹</button> : null}
-          <b className="mt-pp-ws">{lane ? lane.name : (wsName(v.wsKey) || v.wsKey)}</b>
+          {lane && v.back ? <button type="button" className="mt-pp-back" data-action="pp-back" aria-label={t('phonePlan.back')} onClick={() => openPhonePlan(sheet.all ? null : v.wsKey)}>‹</button> : null}
+          <b className="mt-pp-ws">{lane ? lane.name : v.wsKey ? wsName(v.wsKey) || v.wsKey : t('plan.head')}</b>
           <span className="mt-pp-hsub">· {lane ? (lane.workspace || wsName(lane.wsKey)) : t('phonePlan.lanes', { n: v.chips.length })}</span>
           {note ? <span key={note.id} className={`mt-ut-note ${note.level}`} data-role="pp-note" role="status">{note.text}</span> : null}
           <button type="button" className="mt-dc-x" data-action="pp-close" aria-label={t('common.close')} onClick={closePhonePlan}>×</button>
@@ -66,8 +50,9 @@ function LaneList({ v, t }) {
   return (
     <div className="mt-pp-list" data-role="pp-list">
       {v.chips.map((c) => (
-        <button key={c.planId} type="button" className={`mt-pp-row${c.dim ? ' dim' : ''}${c.allChecked && !c.dim ? ' all' : ''}`} data-action="pp-lane" data-plan={c.planId} onClick={() => openPhonePlan(v.wsKey, c.planId)}>
+        <button key={c.planId} type="button" className={`mt-pp-row${c.dim ? ' dim' : ''}${c.allChecked && !c.dim ? ' all' : ''}`} data-action="pp-lane" data-plan={c.planId} onClick={() => openPhonePlan(v.wsKey, c.planId, !v.wsKey)}>
           <b className="nm">{c.name}</b>
+          {!v.wsKey ? <span className="st">{wsName(c.wsKey)}</span> : null}
           <span className="pg mono">{c.code ? `${c.code} ${c.done}/${c.total}` : t('plan.noMsShort')}</span>
           {c.userLeft > 0 && !c.dim ? <span className="us" data-role="pp-row-user">{t('plan.userN', { n: c.userLeft })}</span> : null}
           {c.dim ? <span className="st">{t(`plan.status.${c.status}`)}</span> : null}

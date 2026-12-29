@@ -110,7 +110,7 @@ function ScaleSetting({ kind }) {
   );
 }
 
-// P107: 작업 중 테두리 빛(판 노드 둘레와 미션 맵 카드 테두리를 따라 도는 빛). 켬(기본) / Windows 설정 따름 / 끔. 판 설정이라 휴대폰도 따른다.
+// P107: 작업 중 테두리 빛(판 노드 둘레를 따라 도는 빛). 켬(기본) / Windows 설정 따름 / 끔. 판 설정이라 휴대폰도 따른다.
 // 누르면 백엔드 확인(settings.updated)을 기다리지 않고 곧바로 문서 뿌리에 적고, 저장이 실패하면 되돌린다
 function WorkLightSetting({ settings }) {
   const t = useT();

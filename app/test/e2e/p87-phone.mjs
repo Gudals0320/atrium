@@ -1,5 +1,4 @@
-// P87 창 시험: 휴대폰은 늘 세션 목록(보드로 가는 길 없음), 목록에서 여는 미션 맵(mission.graph만, 대화·터미널 요청 없음),
-//   노드를 탭해 세션 화면을 열고 돌아오면 자리가 그대로, 죽음 기록(boot 줄)은 한 번만. 데스크톱 웹 보드의 대화 보기(session.messages) 양도 잰다(고치지 않음).
+// P87 창 시험: 휴대폰은 늘 세션 목록(보드로 가는 길 없음), 죽음 기록(boot 줄)은 한 번만. 데스크톱 웹 보드의 대화 보기(session.messages) 양도 잰다(고치지 않음).
 // 흉내 원격(p59-lib.mjs, ts-sim-proxy.mjs): 브라우저 문맥(iPhone 393×852, 화면 배율 3, 손가락) → ts-sim(47893) → 백엔드(47897). Playwright WebKit과 Chromium.
 // 따로 띄운 개발용 판(atrium-dev-p87, 47897, backend/.dev)만 쓴다. PC 창은 띄우지 않고 짝 맺기 코드와 설정은 이 판의 CLI로 한다.
 // 판: 워크스페이스 3개(mtask-p87-a·b·c), p87-lead(haiku, 권한 질문 = 내 차례) → p87-rev(reviewer, ping 도는 중 = 일함) → p87-help(helper),
@@ -79,25 +78,14 @@ const WS_HOOK = () => {
   }
   window.WebSocket = Hooked;
 };
-const sentSince = (pg, t) => pg.evaluate((t0) => window.__p87.sent.filter((x) => x.t >= t0).map((x) => x.m), t);
 const nowIn = (pg) => pg.evaluate(() => Math.round(performance.now()));
-const view = (pg) => pg.evaluate(() => { const p = document.querySelector('[data-role=phone]'); return p ? p.dataset.view : document.querySelector('.react-flow') ? 'board' : 'none'; });
 const PROBE_LIST = `(() => ({
   view: (document.querySelector('[data-role=phone]') || {}).dataset ? document.querySelector('[data-role=phone]').dataset.view : null,
   flow: !!document.querySelector('.react-flow'), canvas: !!document.querySelector('.mt-canvas'),
   toBoard: document.querySelectorAll('[data-action=phone-board], [data-action=phone-list-open], [data-action=light-board], [data-action=board-level], [data-role=phone-full]').length,
-  light: !!document.querySelector('[data-role=light-banner]'), missionBtn: !!document.querySelector('[data-action=phone-mission]'),
+  light: !!document.querySelector('[data-role=light-banner]'),
   terms: window.__mt.terms.size, crash: window.__mt.crash(), lite: document.documentElement.classList.contains('mt-lite'), level: document.documentElement.dataset.level || null,
 }))()`;
-const PROBE_MAP = `(() => {
-  const rows = [...document.querySelectorAll('[data-role=pm-row]')].map((e) => { const r = e.getBoundingClientRect(); const role = e.querySelector('[data-role=pm-role]'), from = e.querySelector('[data-role=pm-from]'); return { name: e.dataset.name, tier: e.dataset.tier, depth: +e.dataset.depth, role: role ? role.textContent : null, from: from ? from.textContent : null, links: [...e.querySelectorAll('[data-role=pm-link]')].map((x) => x.textContent), top: Math.round(r.top), left: Math.round(e.querySelector('.mt-pm-card').getBoundingClientRect().left), ws: e.closest('[data-role=pm-group]').dataset.ws }; });
-  const groups = [...document.querySelectorAll('[data-role=pm-group]')].map((g) => ({ ws: g.dataset.ws, name: g.querySelector('.mt-ph-group-name').textContent, n: g.querySelectorAll('[data-role=pm-row]').length }));
-  const sc = document.querySelector('[data-role=pm-scroll]');
-  const sum = document.querySelector('[data-role=pm-sum]');
-  return { rows, groups, scroll: sc ? Math.round(sc.scrollTop) : null, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : null, sum: sum ? sum.textContent : null,
-    page: { sw: document.documentElement.scrollWidth, iw: innerWidth, bodyPos: getComputedStyle(document.body).position } };
-})()`;
-const tapSel = async (pg, sel) => { await pg.waitForSelector(sel, { timeout: 15000 }); await pg.tap(sel); };
 const shot = (pg, name) => pg.screenshot({ path: path.join(OUT, `${name}.png`) }).catch((e) => log(`스크린숏 실패 ${name} ${e.message.slice(0, 80)}`));
 const newCode = () => call('device.code').code;
 async function pair(pg, base) {
@@ -189,58 +177,13 @@ async function phone(engine, browser, base) {
   await pg.goto(`${base}/`); await loadedOpen(pg); await splashGone(pg); await sleep(2500);
   // 1. 목록으로 열림, 보드로 가는 길 없음
   let p = await pg.evaluate(PROBE_LIST);
-  check(`[${E}] 휴대폰은 목록으로 열린다(보드·캔버스 없음, 보드 단추·전체 보기·보드로 다시 열기 없음, 미션 맵 단추 있음)`, p.view === 'list' && !p.flow && !p.canvas && p.toBoard === 0 && p.missionBtn && p.terms === 0, p);
+  check(`[${E}] 휴대폰은 목록으로 열린다(보드·캔버스 없음, 보드 단추·전체 보기·보드로 다시 열기 없음)`, p.view === 'list' && !p.flow && !p.canvas && p.toBoard === 0 && p.terms === 0, p);
   await shot(pg, `${E}-01-list`);
   await pg.setViewportSize({ width: H, height: W }); await sleep(1200);
   const pl = await pg.evaluate(PROBE_LIST);
   check(`[${E}] 가로로 돌려도 목록(보드 없음)`, pl.view === 'list' && !pl.flow, { view: pl.view, flow: pl.flow });
   await pg.setViewportSize({ width: W, height: H }); await sleep(1200);
-  // 2. 미션 맵: mission.graph만, 대화·터미널 요청 없음
-  const t0 = await nowIn(pg);
-  await tapSel(pg, '[data-action=phone-mission]');
-  await pg.waitForFunction(() => document.querySelectorAll('[data-role=pm-row]').length >= 7, null, { timeout: 20000 }).catch(() => {});
-  await sleep(3500);
-  let mp = await pg.evaluate(PROBE_MAP);
-  const sent = await sentSince(pg, t0);
-  m.missionSent = sent;
-  const bad = sent.filter((x) => /^session\.messages$|^terminal\./.test(x));
-  check(`[${E}] 미션 맵을 여는 동안 session.messages·terminal.* 요청이 없고 mission.graph를 받는다`, bad.length === 0 && sent.includes('mission.graph'), { sent: [...new Set(sent)], bad });
-  await shot(pg, `${E}-02-mission`);
-  const row = (n) => mp.rows.find((r) => r.name === n) || {};
-  log(`[${E}] 미션 맵 ${JSON.stringify(mp)}`);
-  check(`[${E}] 무리 3개(판 순서), 각 무리의 세션`, mp.groups.length === 3 && mp.groups[0].n === 4 && mp.groups[1].n === 1 && mp.groups[2].n >= 1 && /mtask-p87-a/.test(mp.groups[0].name) && /mtask-p87-c/.test(mp.groups[2].name), mp.groups);
-  check(`[${E}] 나무와 들여쓰기: lead → rev(reviewer) → help(helper), 하위는 오른쪽으로`, row('p87-lead').depth === 0 && row('p87-rev').depth === 1 && row('p87-help').depth === 2 && row('p87-rev').role === 'reviewer' && row('p87-help').role === 'helper' && row('p87-rev').left > row('p87-lead').left && row('p87-help').left > row('p87-rev').left && row('p87-rev').top > row('p87-lead').top && row('p87-help').top > row('p87-rev').top, ['p87-lead', 'p87-rev', 'p87-help'].map(row));
-  check(`[${E}] 다른 워크스페이스의 하위·역할 선은 그 무리의 뿌리에 부모 표시(port ← lead, sh-b ← rev · notes)`, row('p87-port').depth === 0 && /p87-lead/.test(row('p87-port').from || '') && row('p87-port').role === 'porter' && /p87-rev/.test(row('p87-sh-b').from || '') && row('p87-sh-b').role === 'notes', [row('p87-port'), row('p87-sh-b')]);
-  check(`[${E}] 강조 등급: rev·run 일함, lead 내 차례, 나머지는 쉼`, row('p87-rev').tier === 'work' && row('p87-run').tier === 'work' && row('p87-lead').tier === 'turn' && ['rest', 'review'].includes(row('p87-help').tier), mp.rows.map((r) => `${r.name}:${r.tier}`));
-  check(`[${E}] 페이지가 옆으로 늘어나지 않는다(가로 스크롤 없음, 몸통 고정)`, mp.page.sw <= mp.page.iw && mp.page.bodyPos === 'fixed', mp.page);
-  // 3. 노드를 탭해 세션 화면 → 돌아오면 자리 그대로
-  if (mp.scrollMax > 0) { await pg.evaluate(() => { const s = document.querySelector('[data-role=pm-scroll]'); s.scrollTop = Math.min(80, s.scrollHeight - s.clientHeight); s.dispatchEvent(new Event('scroll')); }); await sleep(400); mp = await pg.evaluate(PROBE_MAP); }
-  const before = { scroll: mp.scroll, top: row('p87-help').top };
-  await tapSel(pg, '[data-role=pm-row][data-name="p87-help"]');
-  await pg.waitForFunction(() => document.querySelector('[data-role=phone]').dataset.view === 'session', null, { timeout: 10000 }).catch(() => {});
-  await sleep(2500);
-  const sv = await view(pg);
-  const nameNow = await pg.evaluate(() => (document.querySelector('.mt-ph-shead') || {}).textContent || '');
-  check(`[${E}] 미션 맵에서 노드를 탭하면 그 세션 화면`, sv === 'session' && /p87-help/.test(nameNow), { view: sv, head: nameNow.slice(0, 60) });
-  await shot(pg, `${E}-03-session`);
-  await tapSel(pg, '[data-action=phone-back]');
-  await pg.waitForFunction(() => document.querySelector('[data-role=phone]').dataset.view === 'mission', null, { timeout: 10000 }).catch(() => {});
-  await sleep(800);
-  mp = await pg.evaluate(PROBE_MAP);
-  check(`[${E}] 뒤로 단추 → 미션 맵, 자리 그대로(스크롤, 줄 위치)`, (await view(pg)) === 'mission' && mp.scroll === before.scroll && row('p87-help').top === before.top, { before, after: { scroll: mp.scroll, top: row('p87-help').top } });
-  await shot(pg, `${E}-04-back`);
-  await tapSel(pg, '[data-role=pm-row][data-name="p87-rev"]');
-  await pg.waitForFunction(() => document.querySelector('[data-role=phone]').dataset.view === 'session', null, { timeout: 10000 }).catch(() => {});
-  await sleep(1500);
-  await pg.goBack().catch(() => {}); await sleep(1000);
-  check(`[${E}] 브라우저 뒤로 가기도 미션 맵으로`, (await view(pg)) === 'mission', await view(pg));
-  await tapSel(pg, '[data-action=phone-mission-back]'); await sleep(800);
-  check(`[${E}] 미션 맵의 뒤로 → 목록`, (await view(pg)) === 'list', await view(pg));
-  await pg.evaluate(() => window.__mtPhone.mission()); await sleep(1500);
-  await shot(pg, `${E}-05-mission-again`);
-  await pg.evaluate(() => window.__mtPhone.list && history.back()); await sleep(800);
-
-  // 4. 죽음 기록은 한 번만
+  // 2. 죽음 기록은 한 번만
   const t1 = Date.now();
   const crash = async (label) => {
     if (E === 'chromium') cdp.send('Page.crash').catch(() => {});

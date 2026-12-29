@@ -19,7 +19,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { api } from './api.js';
 import { commandDraft } from './Thread.jsx'; // 사이드바 이동 → 명령줄 태그
 import { shownRole } from './lib/roles.js'; // P141(#17)
-import { useStore, getState, selectWorkspace, selectGroup, toast, goWhenOpen, openDialog, setRenaming } from './store.js';
+import { useStore, getState, selectWorkspace, selectGroup, goSession as goTo, toast, goWhenOpen, openDialog, setRenaming } from './store.js';
 import { askMerge, openDiscard } from './QuickWorktree.jsx'; // P321: 착지 맡기기, P325: 워크트리 치우기
 import { canAskMerge } from './lib/quick-worktree.js';
 import { ago, askLine, STATE_LABEL } from './lib/labels.js';
@@ -227,25 +227,21 @@ const dragProps = (r) => ({
 const NAME = 22;
 const pad = (r, extra = 0) => ({ paddingLeft: TREE.pad + (r.lv || 0) * TREE.step + extra });
 // 작은 펼침 화살표(펼치면 아래로 돈다)
-// P153 r9: 폴더·워크스페이스 줄은 이 화살표(onToggle)로만 접고 편다. 줄의 나머지(이름·빈 곳)는 그 영역으로 간다(focusGroup·focusWs)
+// P153 r9: 폴더·워크스페이스 줄은 이 화살표(onToggle)로만 접고 편다. 줄의 나머지(이름·빈 곳)는 그 영역으로 간다(focusGroup·selectWorkspace)
 const Fold = ({ open, action, onToggle, title }) => (onToggle
   ? <span role="button" tabIndex={-1} className={`mt-sb2-fold btn${open ? ' open' : ''}`} data-action={action} title={title} aria-label={title} aria-expanded={open ? 'true' : 'false'} onClick={(e) => { e.stopPropagation(); onToggle(); }} onDoubleClick={(e) => e.stopPropagation()}><Icon name="chev" /></span>
   : <span className={`mt-sb2-fold${open ? ' open' : ''}`} data-action={action} aria-hidden="true"><Icon name="chev" /></span>);
 
-// P153 r9: 사이드바 줄 누르기. 세션 맵이 열려 있으면 세션 맵을 움직이고(getState().mapFocus: 세션 = 지금 배율로 가운데, 줄·띠 = 맞춤, 반짝임), 아니면 판을 움직인다
+// P153 r9: 사이드바 줄 누르기는 판을 움직인다
 // (세션 = 그 노드로 확대해 맞춤, 워크스페이스 = 그 영역에 맞춤, 폴더 = 구성 영역 모두에 맞춤)
-function focusSession(sid) { const st = getState(); if (st.missionOpen && st.mapFocus && st.mapFocus.session(sid)) return; if (st.navigateTo) st.navigateTo(sid, { focusTerminal: true }); }
 // 사이드바로 판의 세션에 옮기면(누르기·Enter) 명령줄 받는 이 태그도 확정 여부와 상관없이 그 세션으로 바꾼다('sidetag', CommandBar.jsx가 lib/cmd-input.js sideTag로).
-// 세션 맵이 열린 동안은 지금처럼 맵 카드에 맞추기만 한다
 function goSession(sid) {
-  focusSession(sid);
+  goTo(sid, { focusTerminal: true });
   const st = getState(), s = st.sessions.get(sid);
-  if (s && s.name && !st.missionOpen) commandDraft.dispatchEvent(new CustomEvent('sidetag', { detail: s.name }));
+  if (s && s.name) commandDraft.dispatchEvent(new CustomEvent('sidetag', { detail: s.name }));
 }
-function focusWs(key) { const st = getState(); if (st.missionOpen && st.mapFocus && st.mapFocus.ws(key)) return; selectWorkspace(key); }
 function focusGroup(r) {
   const st = getState();
-  if (st.missionOpen && st.mapFocus && st.mapFocus.group(r.none ? null : r.g.id)) return;
   const keys = groupKeys(r, st.workspaces, st.groups); // P278: 줄의 g에는 members가 없어 늘 빈 목록이던 것을 고쳤다
   if (!keys.length) return; // 판에 구성 워크스페이스가 없는 빈 폴더: 아무것도 하지 않는다(줄 아래 "빈 폴더"가 말한다)
   selectGroup(keys, keys.includes(st.currentWs) ? st.currentWs : keys[0]);
@@ -358,11 +354,11 @@ function WsRow({ r, cur, selecting, selected, dropAt }) {
     <div className={`mt-sb2-row ws${r.open ? '' : ' folded'}${cur ? ' cur' : ''}${selected ? ' sel' : ''}${dropAt ? (dropAt.after ? ' drop-after' : ' drop-before') : ''}`} style={pad(r)} data-sb="ws" data-row={r.id} data-ws={w.key} data-name={w.name} data-kind={w.kind}
       draggable={!selecting} onDragStart={(e) => { side.drag = w.key; try { e.dataTransfer.setData('text/plain', w.name); e.dataTransfer.effectAllowed = 'move'; } catch {} bump(); }} onDragEnd={() => { side.drag = null; side.dropAt = null; bump(); }} {...dragProps(r)}
       title={`${w.root}\n${t(w.kind === 'repo' ? 'sb3.repo' : 'sb3.folder')}\n${t('sb2.wsTip')}`}
-      onClick={() => { setCursor(r.id); if (selecting) toggleSelected(w.key); else focusWs(w.key); }}>
+      onClick={() => { setCursor(r.id); if (selecting) toggleSelected(w.key); else selectWorkspace(w.key); }}>
       {selecting
         ? <input type="checkbox" className="mt-sb2-check" data-action="ws-select" checked={selected} readOnly />
         : <Fold open={r.open} action="fold" title={t(r.open ? 'sbFold.close' : 'sbFold.open')} onToggle={() => { setCursor(r.id); toggleFold(w.key); }} />}
-      <button className="mt-sb2-wname" data-action="go-ws" title={t('sidebar.goWs')} onClick={(e) => { e.stopPropagation(); setCursor(r.id); if (selecting) toggleSelected(w.key); else focusWs(w.key); }}>{w.label || w.name}</button>{/* P91: 저절로 만든 묶음 안에서는 뿌리에서의 상대 경로 */}
+      <button className="mt-sb2-wname" data-action="go-ws" title={t('sidebar.goWs')} onClick={(e) => { e.stopPropagation(); setCursor(r.id); if (selecting) toggleSelected(w.key); else selectWorkspace(w.key); }}>{w.label || w.name}</button>{/* P91: 저절로 만든 묶음 안에서는 뿌리에서의 상대 경로 */}
       {r.matched != null ? <Inside n={r.matched} what="sb3.matchedIn" kind="matched" /> : <Inside n={r.c.sessions} what="sb3.sessionsIn" kind="sessions" />}
       <Counts c={r.c} open={r.open} />
       {!selecting && <button className="mt-sb2-more" data-action="ws-menu" title={t('sb2.menu')} onClick={(e) => openMenu(e, 'ws', w.key)}><Icon name="more" /></button>}
@@ -452,7 +448,7 @@ function Row({ r, now, cur, busy, selecting, selected, renaming, dropAt, here })
 function activate(r) {
   if (!r) return;
   if (r.type === 'group') focusGroup(r); // P153 r9: Enter = 그 영역으로(접기·펴기는 ←·→와 화살표 단추)
-  else if (r.type === 'ws') { if (side.selecting) toggleSelected(r.w.key); else focusWs(r.w.key); }
+  else if (r.type === 'ws') { if (side.selecting) toggleSelected(r.w.key); else selectWorkspace(r.w.key); }
   else if (r.type === 'session') goSession(r.s.sessionId);
   else if (r.type === 'extra') toggleExtra(r.key);
   else if (r.type === 'more') { if (r.pinMore) toggleFold(r.key.slice(4), true); else showMore(r.key); }

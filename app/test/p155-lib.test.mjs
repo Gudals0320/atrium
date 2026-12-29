@@ -1,14 +1,10 @@
-// P155 단위 시험: 명령줄 태그 칩 한 번에 지우기(Backspace·Delete, 글 사이 칩, 여러 줄, 한글 조합 중은 기본 동작),
-// 세션 맵 줄 머리 끌기는 Alt가 있을 때만 옮기기(없으면 시점 이동), Esc 취소, 도움말 글(두 사전).
+// P155 단위 시험: 명령줄 태그 칩 한 번에 지우기(Backspace·Delete, 글 사이 칩, 여러 줄, 한글 조합 중은 기본 동작)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mentionTokens, tagDeleteRange, toggleTag, switchText } from '../src/renderer/lib/cmd-input.js';
-import { headDrag } from '../src/renderer/lib/mission-lineage.js';
-import en from '../src/renderer/locales/en.js';
-import ko from '../src/renderer/locales/ko.js';
+import { mentionTokens, tagDeleteRange } from '../src/renderer/lib/cmd-input.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const src = (f) => fs.readFileSync(path.join(HERE, '..', 'src', 'renderer', f), 'utf8');
@@ -24,7 +20,7 @@ test('Backspace: 칩 바로 뒤면 칩과 뒤 빈칸 하나를 통째로 지운�
   assert.equal(del('@alpha', 6, 'Backspace'), '');
   assert.equal(del('@alpha hello', 6, 'Backspace'), 'hello');
   assert.equal(del('@alpha @beta hello', 12, 'Backspace'), '@alpha hello');
-  // 카드로 태그를 넣으면 "@alpha " 뒤에 커서가 남는다. 거기서 Backspace 한 번에 태그가 사라진다
+  // 저절로 넣은 태그는 "@alpha " 뒤에 커서가 남는다. 거기서 Backspace 한 번에 태그가 사라진다
   assert.equal(del('@alpha ', 7, 'Backspace'), '');
   assert.equal(del('@alpha @beta ', 13, 'Backspace'), '@alpha ');
   assert.equal(del('@all hi', 5, 'Backspace'), 'hi');
@@ -76,38 +72,4 @@ test('명령줄: 한글 조합 중·Ctrl/Alt 조합은 칩 지우기를 하지 �
   assert.match(block, /e\.keyCode !== 229/);
   assert.match(block, /!e\.ctrlKey && !e\.altKey && !e\.metaKey/);
   assert.match(block, /execCommand\('delete'\)/);
-});
-
-test('판 ↔ 세션 맵 전환 규칙(P153 7차)은 그대로', () => {
-  assert.equal(switchText('@alpha '), '');
-  assert.equal(switchText('@alpha hi'), '@alpha hi');
-  assert.equal(switchText('hi'), 'hi');
-  assert.equal(toggleTag('', 'alpha'), '@alpha ');
-  // 칩을 지우고 남은 글도 같은 규칙을 따른다
-  assert.equal(switchText(del('@alpha @beta ', 13, 'Backspace')), '');
-});
-
-test('세션 맵: 줄 머리 끌기는 Alt+마우스 왼쪽일 때만 옮기기, 그 밖은 시점 이동', () => {
-  assert.equal(headDrag({ onHead: true, altKey: true }), 'row');
-  assert.equal(headDrag({ onHead: true, altKey: false }), 'pan');
-  assert.equal(headDrag({ onHead: false, altKey: true }), 'pan');
-  assert.equal(headDrag({ onHead: false, altKey: false }), 'pan');
-  assert.equal(headDrag({ onHead: true, altKey: true, button: 2 }), 'pan');
-  assert.equal(headDrag({ onHead: true, altKey: true, pointerType: 'touch' }), 'pan');
-  assert.equal(headDrag({ onHead: true, altKey: true, pointerType: 'pen' }), 'pan');
-  assert.equal(headDrag(), 'pan');
-});
-
-test('세션 맵: 줄 머리 누르기가 headDrag를 거치고, Esc 취소·Alt 표시·메뉴 초점 막기가 있다', () => {
-  const s = src('MissionLineage.jsx');
-  assert.match(s, /head && !pts\.size && headDrag\(\{ onHead: true, altKey: e\.altKey, button: e\.button, pointerType: e\.pointerType \}\) === 'row'/);
-  assert.match(s, /e\.key === 'Escape' && g && g\.mode === 'row'.*endRow\(false\)/);
-  assert.match(s, /el\.dataset\.alt = '1'/);
-  assert.match(s, /addEventListener\('keyup', altKey, true\)/);
-  assert.match(s, /if \(e\.key !== 'Alt'\) return;/);
-  // 끄기가 시작된 뒤 Alt를 떼도 row 모드는 그대로(move의 row 갈래는 altKey를 보지 않는다)
-  const mv = s.slice(s.indexOf("if (g.mode === 'row') {"), s.indexOf("const p = [...pts.values()];", s.indexOf("if (g.mode === 'row') {")));
-  assert.doesNotMatch(mv, /altKey/);
-  const css = src('styles.css');
-  assert.match(css, /\.mt-ta-vp\[data-alt="1"\] \.mt-sm-head \{ cursor: move; \}/);
 });

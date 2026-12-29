@@ -111,7 +111,7 @@ async function pc() {
         if (TAG !== 'before') {
           check(`[${lang} ${tag}] 워크스페이스 알약 줄 없음`, !b.ws);
           check(`[${lang} ${tag}] 왼쪽 = 응답 필요·내 몫·작업 완료·문제·세션`, ['inbox', 'decisions', 'review', 'problems', 'sessions-pill'].every((r) => b.tlRoles.includes(r)), b.tlRoles);
-          check(`[${lang} ${tag}] 오른쪽 = 연결·메모리·변경·설정(사람이 볼 것 없음)`, b.trRoles.includes('conn') && !['inbox', 'decisions', 'review', 'problems'].some((r) => b.trRoles.includes(r)), b.trRoles);
+          check(`[${lang} ${tag}] 오른쪽 = 메모리·설정(사람이 볼 것 없음)`, !['inbox', 'decisions', 'review', 'problems'].some((r) => b.trRoles.includes(r)), b.trRoles);
           check(`[${lang} ${tag}] 왼쪽 무리가 오른쪽 무리를 덮지 않음`, b.tl && b.tr && (b.tl.right + 8 <= b.tr.x || b.tl.y >= b.tr.y + b.tr.h + 4), { tl: b.tl, tr: b.tr, fit: b.fit });
         }
         await shot(page, `pc-top-${tag}-${lang}`, { clip: { x: 0, y: 0, width: w, height: 70 } });

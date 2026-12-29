@@ -1,8 +1,7 @@
-// P158 창 시험: 명령줄 위 전달 칩. (1) 대기 중 칩의 수정(붙잡는 동안 세션이 한가해져도 보내지 않고, 저장하면 고친 글이 들어간다)
-// (2) 세션 맵을 연 채 칩 줄이 명령줄 바로 위에 붙는다(1584·2576 폭, 사이드바 열고 닫고, 명령줄 여러 줄).
+// P158 창 시험: 명령줄 위 전달 칩. 대기 중 칩의 수정(붙잡는 동안 세션이 한가해져도 보내지 않고, 저장하면 고친 글이 들어간다)
 // 판: 따로 띄운 개발용 판(atrium-dev-p158, 47927, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9407. 한 번에 한 창만(메모리).
 //   시험 폴더 C:\Workspace\mtask-p158-a(그 폴더의 .claude/settings.local.json이 ping만 허용해 오래 도는 턴을 만든다)에 haiku 세션 p158-w를 띄운다.
-// 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p158-delivery-edit.mjs <setup|edit|map|stop>
+// 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p158-delivery-edit.mjs <setup|edit|stop>
 // 결과는 워크트리의 experiments/p158/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -137,81 +136,6 @@ async function edit() {
   } finally { await closeApp(app); }
 }
 
-async function openMission(pg) {
-  if (await pg.$('[data-role="mission"]')) return;
-  await pg.click('[data-action="mission-rail"]');
-  await pg.waitForSelector('[data-role="mission"]', { timeout: 20000 });
-  await sleep(1200);
-}
-async function closeMission(pg) { for (let i = 0; i < 3 && (await pg.$('[data-role="mission"]')); i++) { await pg.keyboard.press('Escape'); await sleep(400); } }
-// 칩 줄과 명령줄 사이 간격, 가장자리
-const geo = (pg) => pg.evaluate(() => {
-  const r = (s) => { const el = document.querySelector(s); if (!el) return null; const b = el.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
-  const chips = r('.mt-deliveries'), bar = r('.mt-bottom .mt-cmd'), stage = r('.mt-stage');
-  return { chips, bar, stage, gap: chips && bar ? bar.t - chips.b : null, inside: chips && bar ? chips.l >= bar.l - 1 && chips.r <= bar.r + 1 : null, center: chips && bar ? Math.abs((chips.l + chips.r) / 2 - (bar.l + bar.r) / 2) : null };
-});
-const sidebarOpen = (pg) => pg.evaluate(() => !!document.querySelector('[data-role=sidebar] .mt-sb2-row'));
-async function setSidebar(pg, on) {
-  if ((await sidebarOpen(pg)) === on) return;
-  await pg.evaluate(() => document.activeElement && document.activeElement.blur());
-  await pg.keyboard.press('Control+Shift+E'); await sleep(900);
-}
-
-async function map() {
-  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=9407', ...AWAKE] });
-  try {
-    await awayWin(app);
-    await winSize(app, page, 1584, 921);
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await sleep(2500);
-    await until(() => stateOf() === 'ready', 120000);
-    await startWork(page);
-    const d = await queuedChip(page, 'Reply with exactly: MAP-158');
-    check('대기 중 칩이 있다', !!d, d);
-    const board = await geo(page);
-    log(`판: ${JSON.stringify(board)}`);
-    await shotTo(page, 'map-0-board');
-    for (const [w, h] of [[1584, 921], [2576, 1380]]) {
-      await winSize(app, page, w, h);
-      for (const sb of [false, true]) {
-        await closeMission(page);
-        await setSidebar(page, sb);
-        await openMission(page);
-        await page.click('[data-role="command"]');
-        await sleep(400);
-        const g = await geo(page);
-        check(`[맵 ${w} 사이드바 ${sb ? '열림' : '닫힘'}] 칩 줄이 명령줄 바로 위(간격 8px), 바 가장자리 안, 가운데`, g.gap != null && Math.abs(g.gap - 8) <= 1 && g.inside && g.center <= 2, { gap: g.gap, inside: g.inside, center: g.center, chips: g.chips, bar: g.bar, sidebar: await sidebarOpen(page) });
-        await shotTo(page, `map-${w}-sb${sb ? 1 : 0}`);
-      }
-    }
-    // 명령줄이 여러 줄로 커져도 따라간다
-    await page.click('[data-role="command"]');
-    await page.keyboard.insertText(`@${NAME} line one`);
-    for (let i = 2; i <= 5; i++) { await page.keyboard.press('Shift+Enter'); await page.keyboard.insertText(`line ${i}`); }
-    await sleep(400);
-    const g5 = await geo(page);
-    check('[맵] 명령줄이 다섯 줄로 커져도 칩 줄이 그 위에 붙는다', g5.gap != null && Math.abs(g5.gap - 8) <= 1 && g5.bar.b - g5.bar.t > 100, { gap: g5.gap, bar: g5.bar });
-    await shotTo(page, 'map-multiline');
-    await page.keyboard.press('Control+A'); await page.keyboard.press('Delete');
-    // 맵 안에서 수정 칩
-    await page.click(`[data-delivery="${d.deliveryId}"] [data-action="delivery-edit"]`).catch(() => {});
-    await page.waitForSelector('[data-role="delivery-edit-input"]', { timeout: 5000 }).catch(() => {});
-    await sleep(300);
-    const ge = await geo(page);
-    check('[맵] 수정 칩도 명령줄 위에 붙는다', ge.gap != null && Math.abs(ge.gap - 8) <= 1, { gap: ge.gap, chips: ge.chips });
-    await shotTo(page, 'map-editing');
-    await page.keyboard.press('Escape'); await sleep(500);
-    // 판으로 돌아오면 판 모양 그대로
-    await closeMission(page);
-    await setSidebar(page, false);
-    await winSize(app, page, 1584, 921);
-    const back = await geo(page);
-    check('판의 칩 줄 자리는 그대로(바 위 54px)', board.gap != null && back.gap === board.gap, { before: board.gap, after: back.gap });
-    // 정리: 남은 대기 중 전달은 보내게 둔다
-    await until(() => !active().length, 120000, 2000);
-  } finally { await closeApp(app); }
-}
-
 async function stopBoard() {
   for (const s of call('session.list').filter((x) => /^p158-/.test(x.name))) { try { atrium('kill', s.name, '--yes'); } catch (e) { log(`kill ${s.name} ${e.message.slice(0, 100)}`); } }
   await sleep(2000);
@@ -222,7 +146,6 @@ async function stopBoard() {
 try {
   if (WHAT === 'setup') await setupBoard();
   else if (WHAT === 'edit') await edit();
-  else if (WHAT === 'map') await map();
   else if (WHAT === 'stop') await stopBoard();
 } catch (e) {
   check('시험이 끝까지 돌았다', false, e.stack || e.message);

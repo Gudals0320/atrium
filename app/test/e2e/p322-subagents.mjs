@@ -1,8 +1,8 @@
 // P322 창 시험: 보통 Claude Code(haiku) 세션의 이번 턴 서브에이전트 칩. 세션이 서브에이전트 셋을 도는 동안
-//   판 카드 칩·서브에이전트 겉판·세션 맵 칩(PC)과 휴대폰 맵 칩을 ko·en으로 찍고, 끝난 뒤 "서브 3/3 끝" 칩을 찍는다. 진행 값의 바뀜(0/3 → 3/3)을 기록한다.
-// 판: 따로 띄운 개발용 판(atrium-dev-p322, 48072, 이 워크트리의 backend/.dev)만. 창 9553, 휴대폰 흉내 프록시 48473. 한 번에 창 하나(메모리).
+//   판 카드 칩·서브에이전트 겉판을 ko·en으로 찍고, 끝난 뒤 "서브 3/3 끝" 칩을 찍는다. 진행 값의 바뀜(0/3 → 3/3)을 기록한다.
+// 판: 따로 띄운 개발용 판(atrium-dev-p322, 48072, 이 워크트리의 backend/.dev)만. 창 9553. 한 번에 창 하나(메모리).
 // 실행: node app/test/e2e/p322-subagents.mjs <setup|live|stop> [round]   결과는 experiments/p322/<round>/(저장소 밖).
-//   setup: 백엔드(가짜 tailscale)를 띄우고 새 시험 폴더에 haiku 세션 sub1을 띄운다(시험 폴더의 settings.local.json은 ping만 허용)
+//   setup: 백엔드를 띄우고 새 시험 폴더에 haiku 세션 sub1을 띄운다(시험 폴더의 settings.local.json은 ping만 허용)
 //   live: sub1에게 서브에이전트 셋을 쓰는 작은 일을 보내고 찍는다
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,16 +16,13 @@ const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p322', TAG);
 const F = 'C:\\Workspace\\mtask-p322-a';
 const CONVOS = 'C:\\Workspace\\mtask-p322-projects';
-const BOARD = 'atrium-dev-p322', PORT = '48072', DEBUG = '9553', SIM = 48473;
+const BOARD = 'atrium-dev-p322', PORT = '48072', DEBUG = '9553';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
-const L59 = await import('./p59-lib.mjs');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p322-none-',
-  ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT,
-  ATRIUM_WEB_HOSTS: `${L59.NAME}:${SIM},localhost:${SIM}`,
   MT_E2E_OUT: path.join('p322', TAG),
 };
 Object.assign(process.env, ENV);
@@ -86,57 +83,9 @@ async function pcShots(stage) {
         await page.keyboard.press('Escape'); await sleep(300);
         check(`[${lang}·${stage}] Esc로 겉판이 닫힌다`, !(await page.$('[data-role=progress-pop]')));
       }
-      // 세션 맵
-      for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
-      await page.click('[data-action="mission-rail"]').catch((e) => log('맵 단추 실패', e.message.slice(0, 80)));
-      await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }).catch(() => log('맵 카드 없음'));
-      await sleep(1500); await inject(page);
-      const mc = await page.evaluate(() => { const e = document.querySelector('[data-role="mission"] [data-role=ta-progress]'); return e ? { text: e.textContent, finished: e.dataset.finished } : null; });
-      check(`[${lang}·${stage}] 세션 맵 카드에 같은 칩`, mc && chip && mc.text === chip.text, { mc, chip: chip && chip.text });
-      const card = await page.evaluate((id) => { const e = document.querySelector(`[data-role="mission"] .mt-ta-card[data-name="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.max(0, r.x - 30), y: Math.max(0, r.y - 30), width: r.width + 60, height: r.height + 60 }; }, NAME);
-      if (card) await shot(page, `map-${stage}-${lang}`, card);
-      await shot(page, `mapfull-${stage}-${lang}`);
-      for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
     }
   } finally { await closeApp(app); }
 }
-
-async function phoneShots(stage, langs = ['ko', 'en']) {
-  const pw = await import('playwright');
-  const toUrl = (p) => 'file:///' + p.replace(/\\/g, '/');
-  const { startTsSim } = await import(toUrl(path.join(REPO, 'backend', 'tools', 'ts-sim-proxy.mjs')));
-  const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L59.NAME, login: L59.LOGIN, keepOrigin: true }); sim.cfg.ip = L59.LAPTOP_A;
-  await sim.ready;
-  const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
-  const chromeExe = (() => { try { return fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)); } catch { return null; } })();
-  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
-  const browser = await pw.chromium.launch({ headless: true, ...(chromeExe ? { executablePath: chromeExe } : {}) });
-  try {
-    for (const lang of langs) {
-      call('settings.set', { key: 'language', value: lang });
-      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: SAFARI, locale: lang === 'ko' ? 'ko-KR' : 'en-US', reducedMotion: 'reduce' });
-      const pg = await ctx.newPage();
-      pg.on('pageerror', (e) => log(`[phone pageerror] ${e.message}`));
-      await pg.goto(`http://localhost:${SIM}/`);
-      await pg.waitForSelector('[data-role=pair]', { timeout: 30000 });
-      await pg.fill('[data-field=pair-code]', call('device.code').code);
-      await pg.click('[data-action=pair-submit]');
-      await pg.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded && window.__mt.api.conn.phase === 'open', null, { timeout: 60000 });
-      await sleep(2500); await inject(pg);
-      const ok = await until(() => pg.$('[data-role=ta-progress]'), 15000);
-      const tile = await pg.evaluate(() => { const e = document.querySelector('[data-role=ta-progress-tile]'); if (!e) return null; const r = e.getBoundingClientRect(); return { text: e.textContent, shown: r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }; });
-      check(`[${lang}·${stage}] 휴대폰 맵 타일(멀리 단계)에 짧은 칩이 보인다`, tile && tile.shown, tile);
-      const t = await pg.evaluate(() => { const e = document.querySelector('[data-role=ta-progress]'); return e ? { text: e.textContent, finished: e.dataset.finished } : null; });
-      check(`[${lang}·${stage}] 휴대폰 맵 카드에 칩`, ok && t, t);
-      const x = progOf();
-      const card = x ? await pg.evaluate((id) => { const e = document.querySelector(`.mt-ta-card[data-name="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.max(0, r.x - 16), y: Math.max(0, r.y - 16), width: Math.min(390, r.width + 32), height: r.height + 32 }; }, NAME) : null;
-      if (card) await shot(pg, `phone-card-${stage}-${lang}`, card);
-      await shot(pg, `phone-${stage}-${lang}`);
-      await ctx.close();
-    }
-  } finally { await browser.close().catch(() => {}); try { sim.close && sim.close(); } catch {} }
-}
-
 
 const TASK = 'Harmless UI test; edit and create nothing. In ONE message, use your Agent tool three times in parallel (subagent_type general-purpose, model haiku, foreground). '
   + 'First: description "Find payment paths", prompt "Run the shell command: ping -n 100 127.0.0.1 . Then reply only: done." '
@@ -169,8 +118,6 @@ async function live() {
   if (!(x && x.p && !x.p.finished)) throw new Error('도는 서브에이전트가 나타나지 않았다');
   check('세션이 서브에이전트를 셋 띄우자 칩 진행이 나타났다', x.p.total === 3, x.p);
   await pcShots('run');
-  x = progOf(); note(x);
-  if (x && x.p && !x.p.finished) await phoneShots('run');
   log('끝을 기다린다');
   const t1 = Date.now();
   while (Date.now() - t1 < 10 * 60e3) { x = progOf(); note(x); if (!x || !x.p || x.p.finished) break; await sleep(1500); }
@@ -178,7 +125,7 @@ async function live() {
   await until(async () => { const y = progOf(); note(y); return y && y.state !== 'working'; }, 120000);
   x = progOf(); note(x);
   check('턴이 끝나도 다음 턴까지 끝 칩이 남는다', x && x.p && x.p.finished, x && { state: x.state, p: x.p && x.p.done });
-  if (x && x.p && x.p.finished) { await pcShots('done'); await phoneShots('done', ['ko']); }
+  if (x && x.p && x.p.finished) await pcShots('done');
   check('진행이 0에서 끝까지 바뀌었다', seen.filter((s) => s.sig !== 'none').length >= 2, seen.map((s) => s.sig));
   // 다음 턴: 서브에이전트 없이 → 칩이 지워진다
   call('session.send', { target: [NAME], text: 'Reply only: ok' });

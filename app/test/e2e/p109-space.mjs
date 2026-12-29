@@ -97,7 +97,7 @@ try {
     while (Date.now() - t0 < ms) { await page.keyboard.down(' '); await sleep(33); }
     await page.keyboard.up(' ');
   };
-  const state = () => page.evaluate(() => { const st = window.__mt.getState(); return { selected: st.selected.length, rfSel: document.querySelectorAll('.react-flow__node.selected').length, mission: st.missionOpen, search: st.searchOpen, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName).toString().slice(0, 60) }; });
+  const state = () => page.evaluate(() => { const st = window.__mt.getState(); return { selected: st.selected.length, rfSel: document.querySelectorAll('.react-flow__node.selected').length, talks: st.talksOpen, search: st.searchOpen, active: document.activeElement && (document.activeElement.className || document.activeElement.tagName).toString().slice(0, 60) }; });
 
   // 기준: 전체 보기 단추와 같은 동작(fitAll)의 보기
   await page.evaluate(() => window.__mt.getState().fitAll(0));
@@ -204,7 +204,7 @@ try {
     check('5: Space 누른 채 휠 = 전체 보기 안 함(React Flow 휠로 옮기기 그대로)', !near(wa, REF) && wa.zoom === wb.zoom, { wb, wa });
   }
 
-  // 6. 미션 맵·검색이 열렸을 때
+  // 6. 내 대화·검색이 열렸을 때
   {
     await away(); await clickBackground();
     await page.keyboard.press('Tab'); await sleep(900);
@@ -213,9 +213,9 @@ try {
     await holdSpace(500); await sleep(700);
     const after = await vp();
     const st2 = await state();
-    check('6: 미션 맵이 열렸을 때 길게 = 그대로', st.mission && st2.mission && near(after, before), { st, st2, before, after });
-    await page.keyboard.press('Escape'); await sleep(600);
-    if ((await state()).mission) { await page.evaluate(() => window.__mt.getState().missionOpen && document.querySelector('[data-action="mission-close"]')?.click()); await sleep(600); }
+    check('6: 내 대화가 열렸을 때 길게 = 그대로', st.talks && st2.talks && near(after, before), { st, st2, before, after });
+    await page.keyboard.press('Tab'); await sleep(600);
+    if ((await state()).talks) { await page.click('[data-action="talks-canvas"]'); await sleep(600); }
     await clickBackground();
     await page.keyboard.press('Control+f'); await sleep(500);
     const s3 = await state();

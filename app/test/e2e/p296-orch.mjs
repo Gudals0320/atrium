@@ -1,5 +1,5 @@
 // P296 창 시험: 자체 오케스트레이션. 개발용 판(atrium-dev-p296, 48046)에 가짜 자체 오케스트레이션 하네스(backend/.dev/p296-fake-orch.cjs,
-// 런처 fake-orch)를 띄워 둔 뒤(독립 solo가 INNER로 안에서 일하는 중) 판 카드 표, 리포 잠재우기 거절 알림, 런처 창 칸, 세션 맵 카드 표를 찍는다.
+// 런처 fake-orch)를 띄워 둔 뒤(독립 solo가 INNER로 안에서 일하는 중) 판 카드 표, 리포 잠재우기 거절 알림, 런처 창 칸을 찍는다.
 // 판: 따로 띄운 개발용 판만. 창의 원격 디버깅 포트 9527. 한 번에 한 창. 실행: node app/test/e2e/p296-orch.mjs [round]
 // 결과는 experiments/p296/<round>/(저장소 밖).
 import fs from 'node:fs';
@@ -65,13 +65,6 @@ try {
   } else log('launcher list not shown');
   await page.keyboard.press('Escape'); await sleep(500);
   await page.keyboard.press('Escape'); await sleep(500);
-  // 4) 세션 맵 카드 표
-  await page.click('[data-action=mission-rail]').catch(() => {});
-  await page.waitForSelector('[data-role=ta-orch]', { timeout: 15000 }).catch(() => {});
-  const mapTags = await page.$$eval('[data-role=ta-orch]', (els) => els.map((e) => e.textContent));
-  check('세션 맵 카드 표', mapTags.length >= 1, JSON.stringify(mapTags));
-  await sleep(800);
-  await shot(page, 'map', log);
 } finally {
   fs.writeFileSync(path.join(REPO, 'experiments', 'p296', TAG, 'results.json'), JSON.stringify(results, null, 2));
   await closeApp(app);

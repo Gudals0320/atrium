@@ -1,10 +1,9 @@
 // P439 단위 시험: 답한 카드는 칸째 사라지고(P429·P438 자리표 걷음) 붙잡힌 답은 목록 위 붙잡힌 답 줄로(lib/decisions.js heldGroups·heldCardsOf·heldWhat),
-// 목록 모양이 바뀐 직후의 누름 보호(guardBlocks·shapeKey, #964), 세션 맵 미니 창의 보는 카드(lib/map-todo.js popKey), 두 사전.
+// 목록 모양이 바뀐 직후의 누름 보호(guardBlocks·shapeKey, #964), 두 사전.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decisionsOf, activeCards, withoutCard, heldGroups, heldCardsOf, heldWhat, shapeKey, guardBlocks, GUARD_MS } from '../src/renderer/lib/decisions.js';
 import * as lib from '../src/renderer/lib/decisions.js';
-import { todoItems, popKey } from '../src/renderer/lib/map-todo.js';
 import ko from '../src/renderer/locales/ko.js';
 import en from '../src/renderer/locales/en.js';
 import fs from 'node:fs';
@@ -39,7 +38,7 @@ test('P439 불변식(#964): 모양이 바뀐 직후의 누름은 카드에 닿�
 test('P439 답한 카드는 칸째 사라진다: 자리표 셈은 없다', () => {
   for (const k of ['withGone', 'addGone', 'canUndo', 'stubState', 'keepsStub', 'heldStubSessions', 'goneSessions', 'GONE_MS', 'GONE_ACTS']) assert.equal(k in lib, false, k);
   assert.equal(fs.existsSync(new URL('../src/renderer/lib/use-gone.js', import.meta.url)), false);
-  const src = fs.readFileSync(new URL('../src/renderer/Decisions.jsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/renderer/MobileApp.jsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/renderer/MapTodo.jsx', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../src/renderer/Decisions.jsx', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/renderer/MobileApp.jsx', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /decision-gone|mp-todo-gone|GoneRow|MpGone/);
 });
 
@@ -56,16 +55,6 @@ test('P439 붙잡힌 답 줄: 세션마다 하나, 먼저 답한 세션 먼저, 
   assert.equal(heldWhat(hc.A[1], t), '했음');
   assert.equal(heldWhat(hc.B[0], t), '안 됐다: 안 보임');
   assert.equal(heldWhat(hc.B[0], T(en)), "Doesn't work: 안 보임");
-});
-
-test('P439 세션 맵 미니 창: 붙잡힌 답 줄이 있으면 보던 카드가 빠져도 남은 카드를 보이고, 없으면 지금처럼 닫힌다', () => {
-  const d = (id) => ({ id, sessionId: 'S', kind: 'decide', question: 'q' + id, options: [], createdAt: id });
-  const items = todoItems([d(2)], [{ key: 'plan:1', ownerId: 'S' }], 'S');
-  assert.equal(popKey(items, 'd:2', false), 'd:2', '보던 카드가 남아 있으면 그것');
-  assert.equal(popKey(items, 'd:1', true), 'd:2', '답한 카드가 빠지고 붙잡힌 답이 있으면 남은 첫 카드');
-  assert.equal(popKey(items, 'd:1', false), null, '붙잡힌 답이 없으면(곧바로 보냄·무시·미루기) 닫는다');
-  assert.equal(popKey([], 'd:1', true), null, '카드가 없으면 붙잡힌 답 줄만');
-  assert.equal(popKey(todoItems([d(1), d(2)], [], 'S'), 'd:1', true), 'd:1', '되돌려 카드가 돌아오면 그 카드');
 });
 
 test('P439 두 사전', () => {

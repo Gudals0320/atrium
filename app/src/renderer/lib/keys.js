@@ -61,14 +61,14 @@ export function boardShortcut(e) {
 // P294: 왼쪽·오른쪽은 미할당이다(워크스페이스 이동을 없앴다. 2026-11-21 사용자 요청). 판은 받지 않고 그대로 둔다.
 // 받으면 React Flow가 고른 노드를 방향키로 옮기지 않는다.
 // 판에 초점이 있다 = 초점이 문서 몸통(빈 캔버스를 누른 뒤 등)이거나 판 칸(.mt-stage: 캔버스, 노드 테두리, 떠 있는 단추) 안의 글을 받지 않는 곳.
-// 글을 받는 곳(입력칸, 터미널), 대화상자·메뉴·펼침 목록·찾기 바 안, 사이드바, 덮개(미션 맵, 출력 보기)가 열린 때, 노드에 들어가 터미널이 붙기를
+// 글을 받는 곳(입력칸, 터미널), 대화상자·메뉴·펼침 목록·찾기 바 안, 사이드바, 덮개(출력 보기)가 열린 때, 노드에 들어가 터미널이 붙기를
 // 기다리는 동안(pending: 친 키는 터미널로 간다)에는 받지 않는다. 조합 키(Shift 포함), 한글 조합 중, 누르고 있어 되풀이되는 키도 받지 않는다
 // → 'command' | 'search' | null(판의 키가 아니다. 그대로 둔다)
 const ARROWS = { ArrowDown: 'command', ArrowUp: 'search' };
-const NOT_BOARD = '.mt-modal, .mt-modal-bg, [role="dialog"], [role="menu"], [role="listbox"], .mt-menu, .mt-dropdown, .mt-search, .mt-mission, .mt-output';
-export function boardArrowKey(e, { dialog = null, missionOpen = false, outputOpen = false, pending = false } = {}) {
+const NOT_BOARD = '.mt-modal, .mt-modal-bg, [role="dialog"], [role="menu"], [role="listbox"], .mt-menu, .mt-dropdown, .mt-search, .mt-output';
+export function boardArrowKey(e, { dialog = null, outputOpen = false, pending = false } = {}) {
   if (!e || !ARROWS[e.key] || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return null;
-  if (dialog || missionOpen || outputOpen || pending) return null;
+  if (dialog || outputOpen || pending) return null;
   const t = e.target;
   const body = !t || t.tagName === 'BODY' || t.tagName === 'HTML' || t.nodeType === 9;
   if (!body) {
@@ -78,12 +78,12 @@ export function boardArrowKey(e, { dialog = null, missionOpen = false, outputOpe
   return ARROWS[e.key];
 }
 
-// Tab = 캔버스 ↔ "내 대화"(세션 맵이 열려 있으면 맵을 닫는다). 창의 키 잡기 단계(main.jsx onKeyCapture)에서 부른다. 내 대화의 입력칸(.mt-tk-text)에서도 받는다.
+// Tab = 캔버스 ↔ "내 대화". 창의 키 잡기 단계(main.jsx onKeyCapture)에서 부른다. 내 대화의 입력칸(.mt-tk-text)에서도 받는다.
 // Tab이 원래 일을 하는 곳: 터미널(셸 자동 완성), 명령줄 밖 입력칸(대화상자·검색·설정·이름 바꾸기 등), 대화상자·메뉴·펼침 목록·검색 바 안,
-// 명령줄의 @ 자동 완성 목록이 열려 있을 때(completing, CommandBar.jsx Tab 완성). 명령줄이 비었거나 글만 있으면 명령줄에서도 맵을 열고 닫는다.
-// Shift+Tab·Ctrl+Tab 등 조합 키, 한글 조합 중, 누르고 있어 되풀이되는 키는 받지 않는다 → true(맵 열기·닫기) | false(그대로 둔다)
+// 명령줄의 @ 자동 완성 목록이 열려 있을 때(completing, CommandBar.jsx Tab 완성). 명령줄이 비었거나 글만 있으면 명령줄에서도 화면을 바꾼다.
+// Shift+Tab·Ctrl+Tab 등 조합 키, 한글 조합 중, 누르고 있어 되풀이되는 키는 받지 않는다 → true(화면 바꾸기) | false(그대로 둔다)
 const NOT_TAB = '.mt-modal, .mt-modal-bg, [role="dialog"], [role="menu"], [role="listbox"], .mt-menu, .mt-dropdown, .mt-search';
-export function mapTabKey(e, { dialog = null, completing = false } = {}) {
+export function viewTabKey(e, { dialog = null, completing = false } = {}) {
   if (!e || e.key !== 'Tab' || (e.type && e.type !== 'keydown') || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
   if (dialog) return false;
   const t = e.target;
@@ -102,11 +102,11 @@ export const SPACE_HOLD_MS = 400;
 const NOT_PRESS = 'button, a[href], [role="button"], summary, label';
 
 // 이 Space keydown을 길게 누르기로 셀지. 판에 초점이 있다(boardArrowKey와 같은 뜻)에 더해 단추·링크·role=button이 아니고,
-// 고른 노드가 없고(판의 고름 selected, React Flow의 고름 rfSelected), 대화상자·미션 맵·출력 보기·검색이 닫혀 있고,
+// 고른 노드가 없고(판의 고름 selected, React Flow의 고름 rfSelected), 판을 덮는 화면(내 대화)·대화상자·출력 보기·검색이 닫혀 있고,
 // 노드에 들어가 터미널을 기다리는 중(pending)이 아닐 때만 → true | false(Space는 그 자리의 몫이다)
-export function spaceHoldReady(e, { dialog = null, missionOpen = false, outputOpen = false, searchOpen = false, pending = false, selected = [], rfSelected = false } = {}) {
+export function spaceHoldReady(e, { dialog = null, covered = false, outputOpen = false, searchOpen = false, pending = false, selected = [], rfSelected = false } = {}) {
   if (!e || e.key !== ' ' || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false;
-  if (dialog || missionOpen || outputOpen || searchOpen || pending || rfSelected || (selected && selected.length)) return false;
+  if (dialog || covered || outputOpen || searchOpen || pending || rfSelected || (selected && selected.length)) return false;
   const t = e.target;
   const body = !t || t.tagName === 'BODY' || t.tagName === 'HTML' || t.nodeType === 9;
   if (body) return true;

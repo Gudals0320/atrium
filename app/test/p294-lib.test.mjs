@@ -39,10 +39,11 @@ test('위 왼쪽 = 응답 필요·내 몫·작업 완료·문제·세션, 위 �
   assert.deepEqual([...rorder].sort((a, b) => a - b), rorder);
   assert.deepEqual(PEOPLE_PILLS, ['sessions-pill', 'working', 'review', 'decisions', 'inbox', 'problems']); // P302
   assert.equal(STATUS_PILLS[0], 'conn');
-  // 세션 수는 세션 알약으로 옮겼고, 연결 알약은 점 + "세션 맵" 글(P347: 점만 두던 dot-only를 걷었다)
-  assert.ok(src.includes('data-role="sessions-pill"') && src.includes("setMissionOpen(!mission)"));
+  // 세션 수는 세션 알약(사이드바를 여닫는다)에 있고, 연결 알약은 누르지 않는 점이다(끊기면 글)
+  const pill = src.slice(src.indexOf('function SessionsPill('), src.indexOf('\n}\n', src.indexOf('function SessionsPill(')));
+  assert.ok(pill.includes('data-role="sessions-pill"') && pill.includes('data-action="sessions-list"') && pill.includes('onClick={toggleSidebar}'));
   const conn = src.slice(src.indexOf('function ConnPill('), src.indexOf('function ResourcePill('));
-  assert.ok(!conn.includes('dot-only') && conn.includes("t('mapPill.label')") && !conn.includes("t('top.sessions'"));
+  assert.ok(conn.includes('data-role="conn"') && !conn.includes('dot-only') && !conn.includes("t('top.sessions'"));
 });
 
 test('워크스페이스 알약 줄(탭·묶음 칩·+n·+)은 없고, 새 워크스페이스 열기는 사이드바 워크스페이스 메뉴에 있다', () => {

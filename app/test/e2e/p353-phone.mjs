@@ -108,7 +108,7 @@ async function setupBoard() {
 const INIT = () => {
   if (window.__p353) return;
   const P = window.__p353 = { phase: 'first', t0: performance.now(), first: null, by: { first: {}, re: {} }, ev: { first: {}, re: {} }, n: { first: 0, re: 0 }, ws: null, reAt: null, reFirst: null };
-  const SEL = '.mt-pmap .mt-ta-card, [data-role=mp-ready]';
+  const SEL = '[data-role=mp-ready]';
   const tick = () => { if (!P.first && document.querySelector(SEL)) P.first = Math.round(performance.now()); if (P.reAt && !P.reFirst && P.reOpen) P.reFirst = Math.round(performance.now() - P.reAt); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
   const Real = window.WebSocket;
@@ -238,12 +238,7 @@ async function shots() {
           await shot('8-session-live');
         }
         await pg.click('[data-action=mp-back]');
-        await pg.click('[data-action=mp-tab-map]'); await shot('9-map-tree');
-        await pg.click('[data-action=mp-fullmap]');
-        const full = await pg.waitForSelector('[data-role=mp-fullmap-host] .mt-pmap, [data-role=mp-fullmap-host] [data-role=phone]', { timeout: 60000 }).then(() => true, () => false);
-        await sleep(2500); await shot('10-fullmap');
-        check('[' + lang + '] 전체 맵은 누를 때 읽는다(fullmap.js)', full, '');
-        await pg.click('[data-action=mp-fullmap-close]').catch(() => {}); await sleep(800);
+        await pg.click('[data-action=mp-tab-talks]'); await shot('9-talks');
         await pg.click('[data-action=mp-new]'); await pg.waitForSelector('[data-role=mp-spawn] [data-action=mp-spawn-go]', { timeout: 20000 }); await shot('11-new-session'); await pg.mouse.click(195, 40); await sleep(300);
         // 알림을 누른 주소(?open=)는 그 세션 화면을 바로 연다
         const p2 = await ctx.newPage();

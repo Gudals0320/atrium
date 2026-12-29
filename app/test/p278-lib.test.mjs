@@ -68,12 +68,14 @@ test('사이드바: 폴더 이름·빈 곳 = 이동, 화살표 = 접기(따로)'
   const row = src.slice(src.indexOf('function GroupRow'), src.indexOf('function WsRow'));
   assert.match(row, /onClick=\{\(\) => \{ setCursor\(r\.id\); if \(!renaming\) focusGroup\(r\); \}\}/, '줄을 누르면 focusGroup');
   assert.match(row, /<Fold [^>]*onToggle=\{\(\) => \{ setCursor\(r\.id\); toggleFold\(r\.id\); \}\}/, '접기는 화살표의 onToggle');
-  const fold = src.slice(src.indexOf('const Fold = '), src.indexOf('function focusSession'));
+  const fold = src.slice(src.indexOf('const Fold = '), src.indexOf('function goSession'));
   assert.match(fold, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); onToggle\(\); \}\}/, '화살표 누르기는 줄로 번지지 않는다(이동하지 않는다)');
   const fg = src.slice(src.indexOf('function focusGroup'), src.indexOf('function sessionTitle'));
-  assert.match(fg, /mapFocus\.group/, '세션 맵이 열려 있으면 세션 맵 쪽 이동');
   assert.match(fg, /groupKeys\(r, st\.workspaces, st\.groups\)/);
   assert.match(fg, /selectGroup\(keys/);
+  const ws = src.slice(src.indexOf('function WsRow'));
+  assert.match(ws, /onClick=\{\(\) => \{ setCursor\(r\.id\); if \(selecting\) toggleSelected\(w\.key\); else selectWorkspace\(w\.key\); \}\}/, '프로젝트 줄 누르기 = 그 영역(접지 않는다)');
+  assert.match(ws, /<Fold [^>]*onToggle=\{\(\) => \{ setCursor\(r\.id\); toggleFold\(w\.key\); \}\}/);
 });
 
 test('캔버스: 묶음 맞춤은 fitRectOf로 navigateToRect', () => {

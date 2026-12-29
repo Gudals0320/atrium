@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isolationProblems, assertIsolated, devBoardEnv, runChecked, startsBoard, stripBoardEnv, hasBoardValues } from './e2e/lib/dev-board.mjs';
-import { cssProblems } from '../scripts/check-css.mjs';
+import { cssProblems, CSS_TESTS, ORDERS, STILL_TAILS } from '../scripts/check-css.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(APP, '..');
@@ -51,7 +51,7 @@ test('clean-env 명령줄: 판을 띄울 수 있는 명령은 격리 값이 모�
   assert.equal(startsBoard(['node', 'backend/bin/atrium.mjs', '--dev', 'backend', 'start']), 'atrium');
   assert.equal(startsBoard(['node', 'experiments/p6c/tools/mt.cjs', 'ls']), 'atrium');
   assert.equal(startsBoard(['npm', 'start']), 'window');
-  assert.equal(startsBoard(['node', 'app/test/e2e/p331-map-todo.mjs', 'setup']), null);
+  assert.equal(startsBoard(['node', 'app/test/e2e/p305-todo.mjs', 'setup']), null);
   // 판 값 없이 atrium(백엔드 다시 띄우기 포함) → 거절(사례 21: 손 감싸개로 다시 띄우며 대화 기록 격리를 빠뜨림)
   let r = runChecked(['node', 'backend/bin/atrium.mjs', '--dev', 'backend', 'start'], bare);
   assert.equal(r.code, 3); assert.match(r.err, /ATRIUM_CLAUDE_PROJECTS/); assert.match(r.err, /ATRIUM_PORT/);
@@ -67,7 +67,7 @@ test('clean-env 명령줄: 판을 띄울 수 있는 명령은 격리 값이 모�
   r = runChecked(['env', ...kv.filter((x) => !x.startsWith('ATRIUM_APP_USERDATA')), 'npm', 'start'], bare);
   assert.equal(r.code, 3); assert.match(r.err, /ATRIUM_APP_USERDATA/);
   // 판 값을 스스로 넣는 시험 스크립트는 그대로, 기본 개발용 판은 일부러 고를 때만
-  assert.equal(runChecked(['node', 'app/test/e2e/p331-map-todo.mjs', 'setup'], bare).code, null);
+  assert.equal(runChecked(['node', 'app/test/e2e/p305-todo.mjs', 'setup'], bare).code, null);
   assert.equal(runChecked(['MT_DEFAULT_DEV_BOARD=1', 'node', 'backend/bin/atrium.mjs', '--dev', 'ls'], bare).code, null);
   assert.ok(!hasBoardValues(bare));
   // 셸 감싸개가 있고 이 명령줄을 부른다
@@ -106,11 +106,15 @@ test('check:css: P164 뒤에 animation·transition을 더하면(사례 12) "/* P
   // 움직임 없는 규칙은 끝에 더해도 된다
   assert.deepEqual(cssProblems(css + '\n/* P999 */\n.mt-x { color: red; }\n'), []);
 });
-test('check:css: 순서(P349는 P107 빛 층 뒤), 머리 주석이 없어지면', () => {
-  const at = css.indexOf('/* ---------- P349'), lr = css.indexOf('.mt-mm-lring { display: var(--mm-go, none)');
-  const moved = css.slice(0, lr) + css.slice(at) + css.slice(lr, at); // P349 이후를 lring 앞으로
-  assert.ok(cssProblems(moved).some((x) => x.rule === 'order' && /p349/.test(x.msg)));
+
+test('check:css: 순서 규칙과 머리 주석, 가리키는 시험 파일은 있다', () => {
   assert.ok(cssProblems(css.replace('/* P164', '/* P-164')).some((x) => /찾지 못했다/.test(x.msg)));
+  for (const f of [...CSS_TESTS, ...STILL_TAILS.map((x) => x.test), ...ORDERS.map((x) => x.test)]) assert.ok(fs.existsSync(path.join(APP, 'test', f)), f);
+  // 순서 규칙 하나를 잠깐 넣어 본다: 맞으면 통과, 뒤집으면 까닭과 고치는 법, 없는 블록이면 못 찾음
+  const withRule = (before, after) => { ORDERS.push({ before, after, test: 'x-lib', hint: '앞뒤를 바꾼다' }); try { return cssProblems(css).filter((x) => x.rule === 'order'); } finally { ORDERS.pop(); } };
+  assert.deepEqual(withRule('/* P85: 멀리 보기', '/* P164'), []);
+  assert.match(withRule('/* P164', '/* P85: 멀리 보기')[0].msg, /보다 앞에 있다\(x-lib\)[^]*앞뒤를 바꾼다/);
+  assert.match(withRule('/* P164', '/* 없는 블록')[0].msg, /찾지 못했다/);
 });
 
 // ---------- 옛 앱 빌드 ----------

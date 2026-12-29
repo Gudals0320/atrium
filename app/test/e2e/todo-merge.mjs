@@ -1,8 +1,8 @@
 // 할 일 카드 합치기(2026-12-10) 창 시험: 결정·실행·확인이 한 꼴(꼬리표 "결정", 보기 단추 + 늘 자유 답 칸, 보기는 앞세우지 않음, 추천 표식)이고
-// 질문·맥락·보기·명령이 아무리 길어도 카드가 목록 폭을 넘지 않는다(PC 할 일 목록·세션 맵 미니 창·휴대폰 홈, 넘침 버그 불변식).
+// 질문·맥락·보기·명령이 아무리 길어도 카드가 목록 폭을 넘지 않는다(PC 할 일 목록·휴대폰 홈, 넘침 버그 불변식).
 // 확인 카드의 자유 답은 세션에 "[결정] <질문> → <답>"으로 간다.
 // 판: 따로 띄운 개발용 판(atrium-dev-tmerge, 48151, backend/.dev)만. 창 원격 디버깅 9631, 휴대폰 흉내 프록시 48251. 한 번에 창·브라우저 하나.
-// 실행: node app/test/e2e/todo-merge.mjs <setup|pc|map|phone|stop> [round]   결과는 워크트리의 experiments/todo-merge/<round>/(저장소 밖).
+// 실행: node app/test/e2e/todo-merge.mjs <setup|pc|phone|stop> [round]   결과는 워크트리의 experiments/todo-merge/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -150,36 +150,6 @@ async function pc() {
   } finally { await closeApp(app); call('settings.set', { key: 'language', value: 'ko' }); }
 }
 
-// ---------- 세션 맵 미니 창 ----------
-async function map() {
-  const { app, page } = await launch({ log, env: { ...ENV }, args: ['--remote-debugging-port=' + DEBUG, ...AWAKE] });
-  try {
-    await page.setViewportSize({ width: 1440, height: 960 }).catch(() => {});
-    await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 60000 }); await sleep(2500);
-    call('settings.set', { key: 'language', value: 'ko' }); await sleep(1000);
-    const ids = await freshCards('ko');
-    if (!(await page.evaluate(() => !!window.__mt.getState().missionOpen))) { await page.click('[data-role=sessions-pill]'); await sleep(1500); }
-    const node = '[data-role="mission"] .mt-ta-card[data-name="' + LEAD + '"]';
-    await page.waitForSelector(node, { timeout: 20000 }); await sleep(800);
-    await page.evaluate((n) => { const L = window.__mtTa.lay(); const hit = [...L.cards.entries()].find(([, b]) => b.node.name === n); window.__mtTa.flyTo(hit[0], 1); }, LEAD);
-    await sleep(900);
-    const pop = '[data-role=map-todo-pop]';
-    for (let i = 0; i < 2 && !(await page.$(pop)); i++) { await page.click(node); await sleep(700); }
-    await page.waitForSelector(pop + ' [data-role=decision]', { timeout: 10000 }); await sleep(600);
-    // 카드 셋을 차례로 넘겨 가며 잰다(미니 창은 한 장씩)
-    for (let i = 0; i < 3; i++) {
-      const ov = await overflowIn(page, pop);
-      const id = await page.$eval(pop + ' [data-role=decision]', (el) => el.dataset.kind + ':' + el.dataset.id).catch(() => null);
-      check('[map] 미니 창 넘침 없음 (' + id + ')', ov && ov.ok, ov);
-      await shot(page, 'map-ko-' + i);
-      const next = await page.$(pop + ' [data-action=map-todo-next]');
-      if (!next) break; await next.click(); await sleep(600);
-    }
-    void ids;
-    await page.keyboard.press('Escape'); await sleep(300);
-  } finally { await closeApp(app); }
-}
-
 // ---------- 휴대폰 ----------
 const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
@@ -233,7 +203,6 @@ async function stop() {
 
 if (WHAT === 'setup') await setup();
 else if (WHAT === 'pc') await pc();
-else if (WHAT === 'map') await map();
 else if (WHAT === 'phone') await phone();
 else if (WHAT === 'stop') await stop();
 const fail = results.filter((r) => !r.ok);

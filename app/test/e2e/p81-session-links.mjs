@@ -89,18 +89,9 @@ const envOf = async (name) => {
 };
 // 하위 세션 명령(그 세션의 env로). 실패해도 출력을 돌려준다
 const cmd = (pe, args, ms = 150000) => new Promise((resolve) => execFile(process.execPath, [path.join(REPO, 'backend', 'bin', 'atrium-child.mjs'), ...args], { encoding: 'utf8', env: pe, timeout: ms }, (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, out: `${stdout || ''}${stderr ? `\n[stderr]\n${stderr}` : ''}`.trim() })));
-// 창에서 읽기: 노드 머리줄의 역할 칩, 사이드바 줄(들여쓰기, 역할), 미션 맵
+// 창에서 읽기: 노드 머리줄의 역할 칩, 사이드바 줄(들여쓰기, 역할)
 const chip = (name) => page.evaluate((n) => { const e = document.querySelector(`.mt-node[data-name="${n}"] [data-role=branch]`); return e ? e.textContent : null; }, name);
 const sideRow = (name) => page.evaluate((n) => { const e = document.querySelector(`.mt-sb2-row[data-name="${n}"]`); if (!e) return null; const r = e.querySelector('.mt-sb2-role'); return { indent: e.dataset.indent, pad: e.style.paddingLeft, role: r ? r.textContent : null }; }, name);
-async function mission(name) {
-  try {
-    await page.locator('[data-action=conn-mission]').first().click({ timeout: 5000 });
-    await sleep(1500);
-    await shot(name);
-  } catch (e) { log('미션 맵을 열지 못했다', e.message.slice(0, 160)); }
-  try { await page.keyboard.press('Escape'); await sleep(400); if (await page.evaluate(() => window.__mt.getState().missionOpen)) await page.locator('[data-action=conn-mission]').first().click({ timeout: 3000 }); } catch {}
-  await sleep(500);
-}
 async function view(name) {
   const s = await sess(name);
   return { parent: s && s.branch ? s.branch.parentName : null, parentSessionId: s && s.branch ? s.branch.parentSessionId : null, child: s && s.branch ? s.branch.child : null, role: s && s.branch ? s.branch.role : null, depth: s && s.branch ? s.branch.depth : null, chip: await chip(name), side: await sideRow(name) };
@@ -191,7 +182,6 @@ try {
   step('1. B가 다른 워크스페이스에 떴다', (await sess(N.b))?.ws === headKey, b1);
   await fit(headKey);
   await shot(`p81-${STAGE}-1-spawned`);
-  await mission(`p81-${STAGE}-1-mission`);
   const bEnv = await envOf(N.b);
   const me1 = await cmd(bEnv, ['me']);
   save(`p81-${STAGE}-1-me-${N.b}`, me1.out);
@@ -242,7 +232,6 @@ try {
   fs.writeFileSync(path.join(OUT, `p81-${STAGE}-2-measure.json`), JSON.stringify(m2, null, 2));
   await fit(headKey);
   await shot(`p81-${STAGE}-2-after-board`);
-  await mission(`p81-${STAGE}-2-mission`);
   if (STAGE === 'after') {
     step('2. 뗀 뒤: 부모 기록 없음, 머리줄·사이드바 역할 없음', !b2.parentSessionId && !b2.role && !(b2.chip || '').includes('lead') && !(b2.side && b2.side.role), b2);
     step('2. 뗀 뒤: atrium children에 없고 child-wait(끄기 범위)는 not_parent', !m2.inChildren && !m2.childWaitScope, { children: kids2.out, wait: wait2.out.slice(0, 200) });
@@ -301,7 +290,6 @@ try {
   await sleep(2000);
   await fit(headKey);
   await shot(`p81-${STAGE}-4-head-board`);
-  await mission(`p81-${STAGE}-4-mission`);
   const meLead4 = await cmd(leadEnv, ['me']);
   save(`p81-${STAGE}-4-me-lead`, meLead4.out);
 

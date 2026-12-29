@@ -1,4 +1,4 @@
-// P298 창 시험: 판이 띄운 Hermes 세션(hermes --tui, 화면 상태 줄로 ready를 안다)의 판 카드·세션 맵 표시와 Hermes 런처(설정 › 런처 목록·편집 틀).
+// P298 창 시험: 판이 띄운 Hermes 세션(hermes --tui, 화면 상태 줄로 ready를 안다)의 판 카드 표시와 Hermes 런처(설정 › 런처 목록·편집 틀).
 //   모델 턴을 쓰지 않는다(프롬프트를 보내지 않는다). 그림만 찍고 화면 글을 읽어 확인한다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p298, 48048, 이 워크트리의 backend/.dev)만. 창의 원격 디버깅 포트 9529. 한 번에 한 창만(메모리).
 //   판에는 미리 Hermes 독립 세션(hm1)과 Codex 리드(ld)의 Hermes 하위(hm2)가 떠 있어야 한다(기록 docs log p298).
@@ -61,17 +61,6 @@ try {
       check(`[${lang}] 판 카드 ${s.name}: hermes 종류 아이콘`, info && info.kind === 'hermes', info);
     }
     await shot(page, `board-${lang}`);
-    // 세션 맵
-    for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
-    await page.click('[data-action="mission-rail"]').catch((e) => log('맵 단추 실패', e.message.slice(0, 80)));
-    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }).catch(() => log('맵 카드 없음'));
-    await sleep(1500);
-    await page.evaluate(() => window.__mtTa && window.__mtTa.fit && window.__mtTa.fit()).catch(() => {}); await sleep(1000);
-    await shot(page, `map-${lang}`);
-    const mapCards = await page.evaluate(() => [...document.querySelectorAll('[data-role="mission"] .mt-ta-card')].map((c) => c.innerText.replace(/\s+/g, ' ').trim().slice(0, 200)));
-    log(`[${lang}] 맵 카드: ${JSON.stringify(mapCards)}`);
-    check(`[${lang}] 세션 맵: hm1·hm2 카드에 Hermes와 지금 모델`, ['hm1', 'hm2'].every((n) => mapCards.some((c) => new RegExp(`\\b${n}\\b`).test(c) && /Hermes/.test(c))), mapCards);
-    for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); }
     // 런처 목록·편집 틀
     await page.click('[data-action=settings-open]');
     await until(() => page.$('[data-role=settings]'));

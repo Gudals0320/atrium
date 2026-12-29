@@ -10,7 +10,7 @@ export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessio
 
 // 칸의 상태. PC(판 요약)와 휴대폰(줄, phone.mjs rowOf)이 같이 쓴다 → { k, why?, at }
 //   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > new(안 본 새 답) > sleep > idle, off(끝난 세션)
-//   오류도 unseen이라 새 답보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스와 세션 맵의 할 일 배지도 일하는 세션에 그대로 붙는다
+//   오류도 unseen이라 새 답보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
 //   하위의 질문을 부모가 처리 중(askRoute·held)이면 내 차례가 아니다(attention.js needsHuman과 같다)
 const BUSY = new Set(['working', 'starting', 'shell_running']);
 export function talkState(s, card = null) {

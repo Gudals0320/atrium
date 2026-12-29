@@ -30,7 +30,6 @@ test('사전: 그룹·묶음·한 줄 메모 열쇠가 없고 닫기 확인 열�
     for (const k of ['notes', 'memoSaved', 'memoFail', 'memoLabel', 'memoPlaceholder', 'memoSave']) assert.equal(d.extras[k], undefined, k);
     assert.equal(d.node.memoTitle, undefined);
     assert.equal(d.rail.group, undefined);
-    assert.equal(d.mission.colGroups, undefined);
     assert.equal(d.search.field.note, undefined);
     assert.equal(d.waitReason.batch_limit, undefined);
     for (const k of ['titleOne', 'titleMany', 'many', 'progress', 'manyArchived', 'manyDeleted']) assert.ok(d.close[k], k);

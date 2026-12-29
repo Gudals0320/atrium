@@ -51,7 +51,7 @@ test('--lbl은 판 하나에만 쓰고, 쓰는 규칙은 세 이름표(폴더 �
   assert.ok(rules.length >= 1);
   for (const m of rules) assert.match(m[1].trim(), /^\.mt-node(\.face-close)? \.mt-node-head$|^\.mt-node-head$/, m[1]);
   // JS 인라인: Regions(영역·워크트리·묶음 이름표)와 ConvoNode(워크트리 대화 상자 이름표)만
-  const files = ['Regions.jsx', 'ConvoNode.jsx', 'SessionNode.jsx', 'Docks.jsx', 'Memo.jsx', 'Kanban.jsx', 'TerminalView.jsx', 'MissionLineage.jsx'];
+  const files = ['Regions.jsx', 'ConvoNode.jsx', 'SessionNode.jsx', 'Docks.jsx', 'Memo.jsx', 'Kanban.jsx', 'TerminalView.jsx', 'MyTalks.jsx'];
   const users = files.filter((f) => read('../src/renderer/' + f).includes('var(--lbl'));
   assert.deepEqual(users.sort(), ['ConvoNode.jsx', 'Regions.jsx']);
   const rg = read('../src/renderer/Regions.jsx');

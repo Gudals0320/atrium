@@ -1,5 +1,5 @@
 // 내 채널 창 시험(사람이 손으로 고르는 세션 표시 ★): 판 카드 보통 얼굴(이름 바로 옆), 최대 줌아웃 틀 얼굴(줄 왼쪽 인라인), ⋯ 메뉴 체크 항목으로 켜고 끄기,
-// Tab 세션 맵 카드(이름 줄 오른쪽 끝)와 멀리 타일, 휴대폰 맵 탭(PC에서 바꾼 것이 다시 불러오지 않고 퍼짐), 백엔드를 다시 켜도 남음.
+// 휴대폰 "내 대화" 탭의 칸(PC에서 바꾼 것이 다시 불러오지 않고 퍼짐), 백엔드를 다시 켜도 남음.
 // 판: 따로 띄운 개발용 판(atrium-dev-mych, 48131, backend/.dev)만. 창 원격 디버깅 9631, 휴대폰 흉내 프록시 48231. 새로 만든 폴더만 워크스페이스로 연다.
 // 실행(워크트리 뿌리): node app/test/e2e/my-channel.mjs <setup|pc|phone|restart|stop>   결과·그림은 experiments/my-channel-impl/(저장소 밖)
 import fs from 'node:fs';
@@ -116,20 +116,6 @@ async function pc() {
     r = await page.evaluate(READ, 'ch-work');
     check('메뉴에서 끄면 ★가 사라진다', chOf('ch-work') === false && r.stars === 0, { channel: chOf('ch-work'), stars: r.stars });
     await page.keyboard.press('Escape'); await page.mouse.click(5, 500); await sleep(300);
-    // Tab 세션 맵
-    await page.click('[data-role=sessions-pill]'); await sleep(1500);
-    await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 }); await sleep(1500);
-    await page.mouse.move(6, 300);
-    const M = () => { const card = document.querySelector('[data-role="mission"] .mt-ta-card[data-name="ch-head"]'); if (!card) return null; const c1 = card.querySelector('.c1'), st = c1 && c1.querySelector('[data-role=channel-star]'); const cb = card.getBoundingClientRect(), sb = st ? st.getBoundingClientRect() : null, c1b = c1 ? c1.getBoundingClientRect() : null; return { n: card.querySelectorAll('[data-role=channel-star]').length, card: { l: cb.left, r: cb.right }, star: sb && { l: sb.left, r: sb.right, w: sb.width, vis: sb.width > 0 }, c1: c1b && { r: c1b.right }, others: [...document.querySelectorAll('[data-role="mission"] .mt-ta-card')].filter((x) => x.dataset.name !== 'ch-head' && x.querySelector('[data-role=channel-star]')).map((x) => x.dataset.name), tile: !!card.querySelector('.mt-ta-tile .tn [data-role=channel-star]') }; };
-    await page.evaluate(() => { const L = window.__mtTa.lay(); const id = [...L.cards.entries()].find(([, b]) => b.node.name === 'ch-head')[0]; window.__mtTa.flyTo(id); }); await sleep(1200);
-    let m = await page.evaluate(M);
-    check('Tab 맵: ch-head 카드 이름 줄 오른쪽 끝에 ★, 다른 카드는 없음', m && m.star && m.star.vis && m.c1.r - m.star.r < 6 && m.card.r - m.star.r < 30 && m.others.length === 0, m);
-    check('Tab 맵: 멀리 타일 이름 뒤에도 ★', m && m.tile, m);
-    await shot(page, 'pc-06-map');
-    for (const k of [0.3, 0.2, 0.14, 0.1, 0.07]) { await page.evaluate(([k]) => { const L = window.__mtTa.lay(), b = [...L.cards.values()].find((x) => x.node.name === 'ch-head'); window.__mtTa.set({ k, x: 700 - (b.x + b.w / 2) * k, y: 450 - (b.y + b.h / 2) * k }); }, [k]); await sleep(900); if (/lv-far/.test(await page.$eval('[data-role=ta-world]', (e) => e.className))) break; }
-    const far = await page.evaluate(() => { const card = document.querySelector('[data-role="mission"] .mt-ta-card[data-name="ch-head"]'); const s = card && card.querySelector('.mt-ta-tile .tn [data-role=channel-star]'); const b = s && s.getBoundingClientRect(); return { lv: document.querySelector('[data-role=ta-world]').className, star: b && { w: b.width, vis: b.width > 0 } }; });
-    check('Tab 맵 멀리 단계: 타일 줄 ★가 보인다', /lv-far/.test(far.lv) && far.star && far.star.vis, far);
-    await shot(page, 'pc-07-map-far');
     check('페이지 오류 없음', errs.length === 0, errs);
   } finally { await closeApp(app); }
 }
@@ -157,31 +143,19 @@ async function phone() {
     await pg.click('[data-action=pair-submit]');
     const ready = () => pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile, null, { timeout: 60000 });
     await ready();
-    await pg.evaluate(() => { for (const k of ['atrium.phoneMap.view', 'atrium.phoneMap.tab']) localStorage.removeItem(k); });
-    await pg.reload(); await ready(); await sleep(1500);
-    await pg.evaluate(() => window.__mtMobile.tab('map'));
-    await pg.waitForSelector('[data-role=mp-map] .mt-ta-card', { timeout: 30000 }); await sleep(1800);
-    await pg.evaluate(() => window.__mtMap.fit()); await sleep(900);
-    const RD = () => { const root = document.querySelector('[data-role=mp-map]'); return Object.fromEntries([...root.querySelectorAll('.mt-ta-card')].map((c) => { const cb = c.getBoundingClientRect(); const one = (q) => { const s = c.querySelector(q); if (!s) return null; const b = s.getBoundingClientRect(); return { vis: b.width > 0, color: getComputedStyle(s).color, right: Math.round(cb.right - b.right) }; }; const c1 = one('.c1 [data-role=channel-star]'), tile = one('.mt-ta-tile [data-role=channel-star]'); return [c.dataset.name, c1 || tile ? { c1, tile, vis: !!((c1 && c1.vis) || (tile && tile.vis)), color: (c1 || tile).color } : null]; })); };
-    let r = await pg.evaluate(RD);
-    check('휴대폰 맵(처음 보기): ch-head 카드에 노란 ★ 하나가 보인다(휴대폰 맵 CSS가 골라 감)', r['ch-head'] && r['ch-head'].vis && /243, 211, 107/.test(r['ch-head'].color) && !r['ch-work'] && !r['ch-other'], r);
-    await shot(pg, 'phone-01-map');
-    const near = async () => { await pg.evaluate(() => { const L = window.__mtMap.lay(); const id = [...L.cards.entries()].find(([, b]) => b.node.name === 'ch-head')[0]; window.__mtMap.goTo(id); }); await sleep(700); await pg.evaluate(() => window.__mtMap.set({ ...window.__mtMap.view(), k: 1.1 })); await sleep(500); await pg.evaluate(() => { const L = window.__mtMap.lay(); const id = [...L.cards.entries()].find(([, b]) => b.node.name === 'ch-head')[0]; window.__mtMap.goTo(id); }); await sleep(900); };
-    await near();
-    r = await pg.evaluate(RD);
-    check('휴대폰 맵(가까이): 이름 줄 오른쪽 끝에 ★', r['ch-head'] && r['ch-head'].c1 && r['ch-head'].c1.vis && r['ch-head'].c1.right < 30, r['ch-head']);
-    await shot(pg, 'phone-01b-map-near');
-    await pg.evaluate(() => window.__mtMap.fit()); await sleep(900);
+    await pg.evaluate(() => window.__mtMobile.tab('talks')); await sleep(1200);
+    const cards = () => pg.$$eval('[data-role=talk-card]', (els) => els.map((e) => e.dataset.name));
+    let r = await cards();
+    check('휴대폰 내 대화: ★가 켜진 ch-head 칸 하나', r.join() === 'ch-head', r);
+    await shot(pg, 'phone-01-talks');
     // PC(사람 API)에서 켠 것이 휴대폰에 다시 불러오지 않고 퍼진다
     call('session.channel', { session: 'ch-other', on: true }); await sleep(1800);
-    r = await pg.evaluate(RD);
-    check('PC에서 켬 → 휴대폰 맵에 바로 ★', r['ch-other'] && r['ch-other'].vis, r);
-    await shot(pg, 'phone-02-map-pushed');
+    r = await cards();
+    check('PC에서 켬 → 휴대폰 내 대화에 바로 칸이 선다', r.length === 2 && r.includes('ch-other'), r);
+    await shot(pg, 'phone-02-talks-pushed');
     call('session.channel', { session: 'ch-other', on: false }); await sleep(1800);
-    r = await pg.evaluate(RD);
-    check('PC에서 끔 → 휴대폰 맵에서 ★가 사라진다', !r['ch-other'] && r['ch-head'], r);
-    const list = await pg.evaluate(() => { window.__mtMobile.tab('sessions'); return true; }); await sleep(800);
-    check('휴대폰 세션 목록의 별 단추가 내 채널이다', list && (await pg.$$('[data-action=mp-star][aria-pressed=true]')).length === 1);
+    r = await cards();
+    check('PC에서 끔 → 휴대폰 내 대화에서 칸이 사라진다', r.join() === 'ch-head', r);
     check('휴대폰 페이지 오류 없음', errs.length === 0, errs);
     await ctx.close();
   } finally { await browser.close().catch(() => {}); sim.close && sim.close(); }

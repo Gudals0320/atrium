@@ -1,7 +1,7 @@
 // P306: 목표·마일스톤 레인의 PC 창(판 쪽 backend/src/plan-board.mjs, 셈은 lib/plans.js, 설계 experiments/p301/p301-design.md 4·5절과 v2 6·7절).
 // - LaneChips: 워크스페이스 영역 머리(세는 값 뒤)의 레인 칩. 레인마다 "수집 M2 3/7", 사용자 항목이 남으면 청록 점, focus 마일스톤이 모두 체크면 녹색 테두리.
 //   멈춤·끝 레인은 흐리게, 보관 레인은 칩에 없다(판의 탭에만). 많으면 "레인 n" 하나로 접고 누르면 레인 목록.
-// - ManagerChip: 관리자 세션 카드 머리와 세션 맵 카드의 자기 레인 칩(여럿이면 "레인 n").
+// - ManagerChip: 관리자 세션 카드 머리의 자기 레인 칩(여럿이면 "레인 n").
 // - PlanPanelHost: 칩을 누르면 그 아래 화면 기준으로 뜨는 520px 목표 판. 레인 탭, 목표 문장, 측정값(지금 값 고치기), 마일스톤 계단, 펼친 마일스톤의 목적·끝 기준·항목
 //   (체크, 더하기·고치기·지우기), 바뀜 n(기록), 관리자 표시와 넘기기, 상태 바꾸기. 사람이 고치는 범위는 HUMAN_OPS(목표 문장·마일스톤 구조는 관리자 명령).
 // - PlanCards: 할 일 목록의 가상 "실행" 카드(레인마다 focus 사용자 항목 2장 + "n개 더"). 했음 = 그 항목 체크, 미루기 = 그 항목 미루기, 목표 판 = 판 열기(P307: 휴대폰이면 PhonePlan.jsx 시트의 그 레인).
@@ -78,8 +78,8 @@ export function LaneChips({ wsKey }) {
     </span>
   );
 }
-// 관리자 세션 카드 머리·세션 맵 카드
-export function ManagerChip({ sessionId, map = false }) {
+// 관리자 세션 카드 머리
+export function ManagerChip({ sessionId }) {
   const t = useT();
   const lanes = useLanes();
   const mine = useMemo(() => managerLanes(lanes, sessionId), [lanes, sessionId]);
@@ -88,7 +88,7 @@ export function ManagerChip({ sessionId, map = false }) {
   const chips = mine.map((l) => r.chips.find((c) => c.planId === l.planId)).filter(Boolean);
   const userLeft = chips.filter((c) => !c.dim).reduce((s, c) => s + c.userLeft, 0);
   return (
-    <span className={`mt-plan-mgr${map ? ' map' : ''}`} data-role={map ? 'plan-manager-map' : 'plan-manager'} data-count={chips.length} title={t('plan.managerChipTitle', { names: chips.map((c) => c.name).join(', ') })}>
+    <span className="mt-plan-mgr" data-role="plan-manager" data-count={chips.length} title={t('plan.managerChipTitle', { names: chips.map((c) => c.name).join(', ') })}>
       {chips.length > 1 ? <FoldedChips chips={chips} n={chips.length} userLeft={userLeft} allChecked={chips.some((c) => c.allChecked && !c.dim)} t={t} small /> : <Chip c={chips[0]} t={t} small onOpen={(id, el) => openPlanPanel(id, el)} />}
     </span>
   );

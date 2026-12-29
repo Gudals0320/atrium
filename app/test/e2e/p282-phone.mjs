@@ -1,5 +1,5 @@
-// P282 창 시험: 판이 업데이트되면 원격 웹 화면이 새 화면 코드로 다시 불러오는지(한 번만, 쓰는 중이면 기다림, 보내지 않은 글·보던 화면·맵 시점 이어짐),
-// 키보드가 열렸을 때 입력 줄 아래 빈칸이 없는지(iOS 홈 화면 앱처럼 창 높이도 함께 줄 때), 위쪽 상태 줄 자리 채움, P280 결과(입력 안내·맵 두 열)가 다시 불러온 뒤 그대로인지.
+// P282 창 시험: 판이 업데이트되면 원격 웹 화면이 새 화면 코드로 다시 불러오는지(한 번만, 쓰는 중이면 기다림, 보내지 않은 글·보던 화면 이어짐),
+// 키보드가 열렸을 때 입력 줄 아래 빈칸이 없는지(iOS 홈 화면 앱처럼 창 높이도 함께 줄 때), 위쪽 상태 줄 자리 채움, P280 결과(입력 안내)가 다시 불러온 뒤 그대로인지.
 // 판: 따로 띄운 개발용 판(atrium-dev-p282, 48032, backend/.dev)만 쓴다. 휴대폰 흉내 프록시 9513. 한 번에 브라우저 하나(메모리).
 // 업데이트 흉내: 판이 내보내는 app/dist의 build.json(과 renderer.js 안 표식)을 바꾼 뒤 웹소켓을 끊는다(판 재시작 뒤 다시 붙기와 같은 길). 끝나면 되돌린다.
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p282-phone.mjs <setup|phone|stop> [round]
@@ -42,43 +42,6 @@ const call = (m, p = {}) => JSON.parse(atrium('--json', 'call', m, JSON.stringif
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 const LIVE = 'atrium-head';
-
-// ---- 흉내 모양(지어낸 이름, P202와 같고 이전 칸에 응답 필요 garam-2·오류 c10-c) ----
-const WK = (k) => ({ key: k, root: k.replace(/\/\.git$/, '') });
-const SHAPE = {
-  folders: [
-    { id: 'gz', name: 'zeta lab', members: ['d:/w/zl-web/.git', 'd:/w/zl-api/.git'] },
-    { id: 'gr', name: '연구', members: ['d:/w/res-a/.git'] },
-    { id: 'ga', name: 'Alpha', members: ['d:/w/alpha-2/.git', 'd:/w/alpha-10/.git', 'd:/w/alpha-1/.git'] },
-    { id: 'g10', name: 'course 10', members: ['d:/w/c10/.git'] },
-    { id: 'g2', name: 'Course 2', members: ['d:/w/c2/.git'] },
-    { id: 'gk', name: '가람', members: ['d:/w/garam/.git'] },
-  ],
-  workspaces: ['d:/w/zl-web/.git', 'd:/w/zl-api/.git', 'd:/w/res-a/.git', 'd:/w/alpha-2/.git', 'd:/w/alpha-10/.git', 'd:/w/alpha-1/.git', 'd:/w/c10/.git', 'd:/w/c2/.git', 'd:/w/garam/.git', 'd:/w/old-box'].map(WK),
-  // [이름, 워크스페이스 번호, 부모, 오늘?, 상태]
-  sessions: [
-    ['zl-lead', 0, null, 1, 'working'], ['zl-ui', 0, 'zl-lead', 1, 'working'], ['zl-test', 0, 'zl-lead', 0], ['zl-api', 1, null, 0], ['zl-api-2', 1, null, 0],
-    ['res-head', 2, null, 1, 'ready'], ['res-read', 2, 'res-head', 0], ['res-notes', 2, 'res-head', 0],
-    ['a1-solo', 5, null, 0], ['a2-lead', 3, null, 0], ['a2-kid', 3, 'a2-lead', 0], ['a2-kid2', 3, 'a2-lead', 0], ['a10', 4, null, 0], ['a10-b', 4, null, 0],
-    ['c10-lead', 6, null, 0], ['c10-a', 6, 'c10-lead', 0], ['c10-b', 6, 'c10-lead', 0], ['c10-c', 6, 'c10-b', 0, 'error'],
-    ['c2-x', 7, null, 0], ['c2-y', 7, null, 0], ['garam-1', 8, null, 0], ['garam-2', 8, 'garam-1', 0, 'waiting'], ['garam-3', 8, 'garam-1', 0], ['garam-4', 8, 'garam-1', 0],
-    ['box-1', 9, null, 0], ['zl-helper', 7, 'zl-lead', 0],
-  ],
-};
-const HOOK = ([shape]) => {
-  const api = window.__mt.api, st = window.__mt.getState();
-  if (!api.__p282orig) { api.__p282orig = api.call.bind(api); window.__p282st = { workspaces: st.workspaces, groups: st.groups }; }
-  const now = Date.now(), mid = new Date(now); mid.setHours(0, 0, 0, 0);
-  const todayAt = Math.max(mid.getTime() + 1000, now - 60e3), oldAt = now - 3 * 86400e3;
-  const nameOf = (root) => root.split('/').filter(Boolean).pop();
-  st.workspaces = [...shape.workspaces.map((w, i) => ({ key: w.key, name: nameOf(w.root), kind: 'repo', root: w.root, createdAt: 1e12 + i, counts: {}, worktrees: [] })), ...(window.__p282st.workspaces || [])];
-  st.groups = shape.folders.map((f) => ({ id: f.id, name: f.name, members: [...f.members] }));
-  const nodes = shape.sessions.map(([name, wi, parent, today, state], i) => ({ id: `s:${name}`, kind: 'session', sessionId: `fk-${name}`, name, agentKind: 'claude', state: state || 'sleeping', category: state === 'working' ? 'working' : 'idle', workspaceKey: shape.workspaces[wi].key,
-    parentId: parent ? `s:${parent}` : null, lineageParent: parent ? `s:${parent}` : null, peers: [], createdAt: 1e12 + i, model: 'claude-opus-5-5', effort: 'high', activeAt: today ? todayAt : oldAt, turnAt: state === 'working' ? todayAt : null, lastPrompt: ['Merge the workers', 'Draft the notes', 'Collect the tables', 'Review the parser diff'][i % 4] }));
-  const edges = shape.sessions.filter((s) => s[2]).map(([name, , parent]) => ({ from: `s:${parent}`, to: `s:${name}`, kind: 'spawn', count: 2, lastAt: now - 6e5 }));
-  api.call = async (m, p) => (m === 'mission.graph' ? { nodes: [{ id: 'human', kind: 'human', name: 'you' }, ...nodes], edges, counts: { all: nodes.length }, at: now } : api.__p282orig(m, p));
-};
-
 
 const shot = (pg, name) => pg.screenshot({ path: path.join(OUT, `${name}.png`) }).then(() => log(`그림 ${name}.png`));
 const FAKE = () => { for (const s of window.__mt.getState().sessions.values()) window.__mt.api.emit('session.updated', { ...s, kind: 'claude', hooked: true, state: 'ready' }); };
@@ -149,7 +112,7 @@ async function setupBoard() {
   check('장면: 셸 하나', call('session.list').length === 1);
 }
 
-const T = { ko: { msg: '메시지', steer: '지금 일에 넣기', today: '오늘', earlier: '이전', draft: '아직 보내지 않은 글\n둘째 줄' }, en: { msg: 'Message', steer: 'Into this turn', today: 'Today', earlier: 'Earlier', draft: 'not sent yet\nsecond line' } };
+const T = { ko: { msg: '메시지', steer: '지금 일에 넣기', draft: '아직 보내지 않은 글\n둘째 줄' }, en: { msg: 'Message', steer: 'Into this turn', draft: 'not sent yet\nsecond line' } };
 
 async function webkitRound(pw, lang, w, h, sid) {
   const tag = `${lang}-${w}`;
@@ -166,11 +129,6 @@ async function webkitRound(pw, lang, w, h, sid) {
     await pair(pg);
     const base = await loads(pg);
     check(`[${tag}] 화면 코드 표식 = 판 표식(처음)`, await pg.evaluate(() => window.__mtShell.mine) === MARK0, MARK0);
-    // 맵 시점을 옮겨 둔다
-    await pg.waitForSelector('.mt-pmap .mt-ta-card', { timeout: 20000 }); await sleep(800);
-    await pg.evaluate(() => { const v = window.__mtPm.view(); window.__mtPm.set({ x: v.x + 37, y: v.y + 53, k: v.k * 0.9 }); });
-    await sleep(100); // 저장 모으기 시간보다 짧게: 다시 불러오기 전 저장(mt-before-reload)이 남겨야 한다
-    const v0 = await pg.evaluate(() => window.__mtPm.view());
     // 세션을 열고 글을 쓰는 중(초점 있음)
     await pg.evaluate(FAKE); await pg.evaluate((id) => window.__mtPhone.open(id), sid);
     await pg.waitForSelector('[data-field=phone-text]', { timeout: 20000 }); await sleep(600);
@@ -203,16 +161,6 @@ async function webkitRound(pw, lang, w, h, sid) {
     // 같은 표식이면 다시 붙어도 다시 불러오지 않는다
     await drop(pg); await loadedOpen(pg); await sleep(2500);
     check(`[${tag}] 같은 표식이면 다시 붙어도 그대로`, (await loads(pg)) === base + 1, await loads(pg));
-    // 맵 시점
-    await pg.click('[data-action=phone-back]'); await sleep(900);
-    const v1 = await pg.evaluate(() => window.__mtPm && window.__mtPm.view());
-    check(`[${tag}] 맵 시점이 다시 불러온 뒤에도 이어진다`, v1 && Math.abs(v1.x - v0.x) < 1 && Math.abs(v1.y - v0.y) < 1 && Math.abs(v1.k - v0.k) < 1e-3, { v0, v1 });
-    // P280: 맵 두 열(탭 없음)
-    await pg.evaluate(HOOK, [SHAPE]); await pg.evaluate(() => { try { localStorage.removeItem('atrium.phoneMap.view'); } catch {} window.__mtPhone.mission(); });
-    await pg.waitForSelector('.mt-pmap .mt-ta-card', { timeout: 20000 }); await sleep(1300);
-    const m = await pg.evaluate(() => ({ ncol: window.__mtPm.lay().ncol, tabs: document.querySelectorAll('[data-role=pm-tab], .mt-pmap-tabs').length, secs: [...document.querySelectorAll('.mt-pmap [data-role=ln-section]')].map((e) => e.innerText.trim()) }));
-    check(`[${tag}] P280 맵 두 열(${T[lang].today} | ${T[lang].earlier}), 탭 없음`, m.ncol === 2 && m.tabs === 0 && m.secs.includes(T[lang].today) && m.secs.includes(T[lang].earlier), m);
-    await shot(pg, `1-after-update-map-${tag}`);
     // 새 표식인데 다시 불러와도 옛 코드가 오면(build.json만 바뀜): 한 번만 하고 그만
     const MC = 'c'.repeat(4) + String(w).padStart(4, '0') + (lang === 'ko' ? 'c' : 'e').repeat(8);
     fakeUpdate(MC, { code: false });
@@ -259,10 +207,10 @@ async function chromiumRound(pw, lang, sid) {
     try { await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } }); safe = 'top 59, bottom 34'; } catch (e) { safe = `없음(${e.message.split('\n')[0].slice(0, 80)})`; }
     log(`[${tag}] 안전 영역 흉내: ${safe}`);
     await pair(pg);
-    await pg.waitForSelector('.mt-pmap .mt-ta-card', { timeout: 20000 }).catch(() => {}); await sleep(600);
+    await sleep(600);
     const top = await pg.evaluate(TOP);
     check(`[${tag}] 상태 줄 자리 채움 높이 = 위 안전 영역, 머리줄 색`, safe === 'none' || (top.fill.h === 59 && top.fill.bg === top.head.bg), top);
-    await shot(pg, `3-top-map-${tag}`);
+    await shot(pg, `3-top-${tag}`);
     await pg.evaluate(FAKE); await pg.evaluate((id) => window.__mtPhone.open(id), sid);
     await pg.waitForSelector('[data-field=phone-text]', { timeout: 20000 }); await sleep(600); await pg.evaluate(FAKE); await sleep(300);
     const k0 = await pg.evaluate(KB);

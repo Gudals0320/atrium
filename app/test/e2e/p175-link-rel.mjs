@@ -1,6 +1,6 @@
 // P175 창 시험: 판에서 두 세션을 이을 때 하위 / 동료를 고른다.
-//   A → B: 손잡이를 끌어 잇고 상자에서 동료를 고름 → 역할 이름이 동료로, 판·선 이름표·세션 맵에서 동료.
-//   A → C: 상자 기본(하위) 그대로 → 자동 하위, 세션 맵에서 A 아래.
+//   A → B: 손잡이를 끌어 잇고 상자에서 동료를 고름 → 역할 이름이 동료로, 판·선 이름표에서 동료.
+//   A → C: 상자 기본(하위) 그대로 → 자동 하위.
 //   A → B 선 기록의 토글로 하위로 바꿈 → 사람이 정한 하위.
 // 판: 따로 띄운 개발용 판(atrium-dev-p175, 47944, backend/.dev)만 쓴다. 창 원격 디버깅 포트 9424. 한 번에 한 창만(메모리).
 //   A·B·C 모두 claude --model haiku. 시험 폴더 C:\Workspace\mtask-p175-a(새로 만든다).
@@ -95,13 +95,6 @@ const edgeOf = async (linkId) => {
 };
 // 창 언어(en|ko)에 맞춘 기대 글
 const L = { reviewer: /^(Reviewer|리뷰어)$/, peer: /^(peer|동료)$/, peerHelp: /(does not work under|하위가 아닙니다)/, peerWord: /(peer|동료)/, reviewerWord: /(Reviewer|리뷰어)/ };
-async function openMap() {
-  await page.click('[data-action="mission-rail"]');
-  await page.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 20000 });
-  await sleep(1500);
-}
-async function closeMap() { for (let i = 0; i < 3 && (await page.$('[data-role="mission"]')); i++) { await page.keyboard.press('Escape'); await sleep(400); } }
-
 try {
   await page.setViewportSize({ width: 1584, height: 921 }).catch(() => {});
   await fit();
@@ -146,24 +139,7 @@ try {
   check('판 선 이름표: 리뷰어(하위)', ec && ec.relation === 'sub' && L.reviewerWord.test(ec.text), ec);
   await shot(page, '4-board-peer-and-sub', log);
 
-  // 3) 세션 맵: B는 A의 동료, C는 A 아래
-  await openMap();
-  const map = await page.evaluate(() => {
-    const m = document.querySelector('[data-role="mission"]');
-    return { text: m.innerText.replace(/\s+/g, ' ').slice(0, 600) };
-  });
-  const g = call('mission.graph');
-  const node = (id) => (g.nodes || []).find((n) => n.id === `s:${id}` || n.id === id) || {};
-  const nb = node(B.sessionId), nc = node(C.sessionId);
-  check('세션 맵 그래프: B의 동료에 A', (nb.peers || []).some((p) => String(p).includes(A.sessionId)), { peers: nb.peers, parentId: nb.parentId });
-  // 자동 하위(역할 선)는 일 부모를 만들지 않고 선의 관계로 A 아래(Level 1)에 놓인다(P156 자동 규칙 그대로)
-  const ecMap = (g.edges || []).find((e) => String(e.from).includes(A.sessionId) && String(e.to).includes(C.sessionId) && e.kind === 'role');
-  check('세션 맵 그래프: A → C 선은 하위(자동)', ecMap && ecMap.relation === 'sub' && ecMap.relationSource === 'auto' && String(ecMap.relationUp).includes(A.sessionId), ecMap && { relation: ecMap.relation, source: ecMap.relationSource, nc: nc.parentId });
-  log('세션 맵 글', map.text);
-  await shot(page, '5-map-peer-and-sub', log);
-  await closeMap();
-
-  // 4) A → B 선 기록의 토글로 하위로
+  // 3) A → B 선 기록의 토글로 하위로
   await fit();
   await page.click(`.mt-edge-label[data-link="${ab.linkId}"]`);
   await page.waitForSelector('[data-role=link-panel]', { timeout: 5000 });
@@ -177,12 +153,6 @@ try {
   check('하위가 되면 역할 이름(동료) 보임', ab2.role === '동료', ab2.role);
   await shot(page, '7-panel-sub', log);
   await page.click('[data-role=link-panel] .mt-x'); await sleep(400);
-  await openMap();
-  const g2 = call('mission.graph');
-  const nb2 = (g2.nodes || []).find((n) => String(n.id).includes(B.sessionId)) || {};
-  check('세션 맵 그래프: B의 일 부모는 A', String(nb2.parentId || '').includes(A.sessionId), { parentId: nb2.parentId, peers: nb2.peers });
-  await shot(page, '8-map-both-sub', log);
-  await closeMap();
 } catch (e) { check('예외', false, e.stack); }
 finally {
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(results, null, 2));

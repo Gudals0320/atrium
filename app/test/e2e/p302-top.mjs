@@ -1,5 +1,5 @@
 // P302 창 시험: 위 왼쪽 알약 차례(세션 · 작업 중 · 작업 완료 · 내 몫, 그 뒤 응답 필요 · 문제), 사이드바 단추를 왼쪽 끝에,
-// 사이드바 모두 접기·모두 열기, Hermes 종류 아이콘(OMH 앱 아이콘)이 판 카드·사이드바·세션 맵·레일에.
+// 사이드바 모두 접기·모두 열기, Hermes 종류 아이콘(OMH 앱 아이콘)이 판 카드·사이드바·레일에.
 // 판: 따로 띄운 개발용 판(atrium-dev-p302, 48052, backend/.dev)만. 창의 원격 디버깅 포트 9533. 한 번에 한 창.
 // 세션: 셸 셋(하나는 아이콘 hermes 런처로 띄워 flavor hermes), 폴더(그룹) 하나에 워크스페이스 둘.
 // 실행: node app/test/e2e/p302-top.mjs <setup|pc|stop> [round]   결과는 워크트리의 experiments/p302/<round>/(저장소 밖).
@@ -92,7 +92,7 @@ const boxes = (page) => page.evaluate(() => {
 async function hermesIcons(page) {
   return page.evaluate(() => [...document.querySelectorAll('[data-kind=hermes]')].map((e) => {
     const r = e.getBoundingClientRect();
-    const where = e.closest('[data-role=sidebar]') ? 'sidebar' : e.closest('[data-role=mission]') ? 'map' : e.closest('.mt-rail') ? 'rail' : e.closest('.react-flow__node') ? 'card' : 'other';
+    const where = e.closest('[data-role=sidebar]') ? 'sidebar' : e.closest('.mt-rail') ? 'rail' : e.closest('.react-flow__node') ? 'card' : 'other';
     return { where, tag: e.tagName, src: e.getAttribute('src'), w: Math.round(r.width), ok: e.tagName !== 'IMG' || (e.complete && e.naturalWidth > 0) };
   }));
 }
@@ -173,14 +173,7 @@ async function pc() {
         check(`[${lang}] Hermes 아이콘: 판 카드·레일에 OMH 그림(로드됨)`, ['card', 'rail'].every((w) => icons.some((i) => i.where === w && i.tag === 'IMG' && /hermes\.png$/.test(i.src) && i.ok)), icons);
       }
       await toggleSide(false);
-      // 세션 맵
       await page.setViewportSize({ width: 1600, height: 1000 }).catch(() => {}); await sleep(500);
-      await page.click('[data-role=sessions-pill]'); await sleep(2500);
-      // 세션 맵 카드의 종류 칸은 모든 종류가 글자 표(C, Cx, H)와 이름이다(그림 없음)
-      const mi = await page.evaluate(() => [...document.querySelectorAll('[data-role=mission] [data-role=ta-meta]')].map((e) => e.textContent));
-      if (TAG !== 'before') check(`[${lang}] 세션 맵 카드에 Hermes 종류(글자 표 H · Hermes)`, mi.some((x) => /HHermes/.test(x)), mi);
-      await shot(page, `map-${lang}`);
-      await page.click('[data-role=sessions-pill]'); await sleep(800);
       // 카드 가까이: hm1로 가서 찍는다
       const hm = await page.evaluate(() => { const s = [...window.__mt.getState().sessions.values()].find((x) => x.name === 'hm1'); return s && s.sessionId; });
       if (hm) { await page.evaluate((id) => window.__mt.getState().navigateTo(id), hm); await sleep(1500); await shot(page, `card-hermes-${lang}`); }

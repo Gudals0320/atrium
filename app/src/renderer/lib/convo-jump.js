@@ -121,7 +121,7 @@ export const mergeTail = (old, add, from) => [...(old || []).filter((m) => m.seq
 export function mergeHead(older, old) { const first = old && old.length ? old[0].seq : Infinity; return [...(older || []).filter((m) => m.seq < first), ...(old || [])]; }
 
 // ---------- PC 패널 자리 ----------
-// list: 할 일 목록(또는 세션 맵 미니 창)의 화면 상자 | null. → { mode: right | left | over, left, top, width, height }
+// list: 할 일 목록의 화면 상자 | null. → { mode: right | left | over, left, top, width, height }
 export function panelBox({ list = null, vw, vh, margin = 12, gap = 10, minW = 520, maxW = 760, top = 52 }) {
   const t = Math.max(margin, Math.min(list ? list.top : top, vh - 240));
   const height = Math.max(200, vh - t - margin);

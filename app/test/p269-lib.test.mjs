@@ -1,4 +1,4 @@
-// P269: rig를 걷어 냈다. 창의 rig 화면(rig 판, 세션 맵 rig 묶음, 캔버스 rig 선, 휴대폰 rig 시트, 영역 메뉴 rig 줄)과 그 사전·CSS가 없다.
+// P269: rig를 걷어 냈다. 창의 rig 화면(rig 판, 캔버스 rig 선, 휴대폰 rig 시트, 영역 메뉴 rig 줄)과 그 사전·CSS가 없다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,5 +26,5 @@ test('P269 사전과 CSS에 rig 화면 글·규칙이 없다(P274: 옛 전달 �
     assert.deepEqual(keys, []);
   }
   const css = read('styles.css') + read('phone.css');
-  assert.doesNotMatch(css, /mt-rig|mt-rm2|k-rig|mt-sm-rig|mt-pm-rig|rigask|\.rigc\b|\.rig\b/);
+  assert.doesNotMatch(css, /mt-rig|mt-rm2|k-rig|rigask|\.rigc\b|\.rig\b/);
 });

@@ -180,13 +180,6 @@ async function shots() {
     const w = await faceInfo();
     check('일하는 중: 지금 하는 일 한 줄(도구와 요점, 경과)', /Bash: ping/.test(w.now || '') && /\d+s/.test(w.now || ''), w);
     await nodeShot('4-sdk-node-working.png');
-    // 세션 맵 카드
-    await page.click('[data-role=sessions-pill]').catch(() => {});
-    await sleep(2000);
-    const mapNow = await page.$$eval('[data-role=ta-sdk-now]', (els) => els.map((e) => e.textContent)).catch(() => []);
-    check('세션 맵 카드에 지금 하는 일 한 줄', mapNow.some((x) => /Bash: ping/.test(x)), mapNow);
-    await page.screenshot({ path: path.join(OUT, '5-session-map.png') });
-    await page.keyboard.press('Escape'); await sleep(800);
     // 축소(요약·틀 단계): 지금 하는 일 한 줄만
     const n = await page.evaluate((id) => window.__mt.getState().nodes.get(id) || null, sid).catch(() => null);
     log('node rect ' + JSON.stringify(n));

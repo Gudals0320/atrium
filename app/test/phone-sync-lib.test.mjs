@@ -149,19 +149,15 @@ test('PC 2: 다른 클라이언트에서 고친 대기 글은 판이 알린 글(
   for (const f of ['../src/renderer/CommandBar.jsx', '../src/renderer/DeliveryQueue.jsx']) assert.doesNotMatch(read(f), /(sentTexts|texts)\[d\.deliveryId\] \?\? d\.text/, f + ': 보낸 창의 옛 글을 앞세우지 않는다');
 });
 
-test('창 01: 빠른 종료 뒤(가볍게 연 부팅)에는 저장한 맵 탭·세션 화면을 저절로 열지 않고, 맵 조각을 못 받으면 오류 경계가 잡는다', async () => {
+test('창 01: 빠른 종료 뒤(가볍게 연 부팅)에는 세션 화면을 저절로 열지 않고, 저장한 탭은 그대로 연다', async () => {
   const { startTab, restoreOpen } = await import('../src/renderer/lib/mobile.js');
-  assert.equal(startTab('map', { lite: false }), 'map');
-  assert.equal(startTab('map', { lite: true }), 'home');
-  assert.equal(startTab('sessions', { lite: true }), 'sessions');
-  assert.equal(startTab(null, {}), 'home');
+  for (const k of ['home', 'sessions', 'talks']) assert.equal(startTab(k), k);
+  assert.equal(startTab('map'), 'talks', '옛 판이 남긴 맵 탭은 내 대화로');
+  for (const k of [null, undefined, '', 'nope']) assert.equal(startTab(k), 'home');
   assert.equal(restoreOpen({ mtMobile: 'S' }, { lite: false }), 'S');
   assert.equal(restoreOpen({ mtMobile: 'S' }, { lite: true }), null);
   assert.equal(restoreOpen(null, {}), null);
-  const app = read('../src/renderer/MobileApp.jsx');
-  assert.match(app, /class MapBoundary/, '맵 탭에 오류 경계');
-  assert.match(app, /<MapBoundary/);
-  for (const k of ['mapFailed', 'mapRetry', 'mapHome']) assert.ok(ko.mobile[k] && en.mobile[k], k);
+  for (const k of ['home', 'sessions', 'talks']) assert.ok(ko.mobile['tab_' + k] && en.mobile['tab_' + k], k);
 });
 
 test('창 18: 휴대폰 묶음은 판 store 모듈을 공용 부품(토스트 등) 때문에 읽지만 판 자료는 받지 않는다', () => {

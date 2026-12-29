@@ -1,4 +1,4 @@
-// P256 단위 시험: 휴대폰은 세션 맵으로 열고(세션 목록 화면 없음, 목록에만 있던 길은 맵 머리줄로), 세션 맵 위 검은 구간이 없고(맵 칸 규칙),
+// P256 단위 시험: 옛 휴대폰 화면(Phone.jsx)의 첫 화면과 머리줄,
 // 사용량 알약은 대표 구독 하나(기본 Claude, 고르면 바뀌고 기기에 기억, 자료가 없으면 다음 구독)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, REP_KEY, REP_DEFAULT, loadRep, saveRep, repOrder, repPart, pillOf } from '../src/renderer/lib/usage.js';
 import { translate } from '../src/renderer/lib/i18n.js';
-import { PM, phoneFit } from '../src/renderer/lib/phone-map.js';
 
 const R = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'renderer');
 const src = (f) => fs.readFileSync(path.join(R, f), 'utf8');
@@ -20,64 +19,30 @@ const view = { providers: {
 } };
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m }; };
 
-test('P256 휴대폰 기본 화면은 세션 맵, 세션 목록 화면과 그 길(목록 단추·목록으로 돌아가기)이 없다', () => {
+test('P256 옛 휴대폰 화면의 첫 화면은 내 대화 목록(PhoneTalks.jsx), 세션 화면의 뒤로는 그 목록으로', () => {
   const p = src('Phone.jsx');
-  assert.ok(!/function PhoneList\(/.test(p), '목록 화면 함수가 없다');
-  assert.ok(!/<PhoneList\b/.test(p), '목록 화면을 그리지 않는다');
-  assert.ok(!/data-role="phone-list"/.test(p) && !/'list'\}/.test(p));
-  assert.match(p, /data-view=\{s \? 'session' : 'mission'\}/, '세션을 열지 않았으면 세션 맵');
-  assert.match(p, /: <PhoneMap key=\{mapKey\} onOpen=\{\(id\) => go\(id\)\} head=\{<PhoneHead/, '바탕은 세션 맵(PhoneMap)');
-  // 세션 화면의 뒤로는 맵으로(목록 글 없음)
-  assert.ok(!/t\('phone\.list'\)/.test(p) && !/t\('phone\.back'\)/.test(p));
-  for (const f of ['PhoneMap.jsx']) {
-    const s = src(f);
-    assert.ok(!/phone-mission-back/.test(s), `${f}: 목록으로 돌아가는 단추 없음`);
-    assert.match(s, /<header className="mt-ph-head">\{head\}<\/header>/, `${f}: 머리줄은 PhoneHead`);
-  }
+  assert.match(p, /data-view=\{s \? 'session' : 'talks'\}/, '세션을 열지 않았으면 내 대화 목록');
+  assert.match(p, /: <PhoneTalks onOpen=\{\(id\) => go\(id\)\} head=\{<PhoneHead/, '바탕은 내 대화 목록');
+  assert.match(p, /data-action="phone-back"[^\n]*onClick=\{onBack\}[^\n]*\{t\('talks\.title'\)\}/, '뒤로 단추의 글은 가는 곳의 이름');
+  const s = src('PhoneTalks.jsx');
+  assert.match(s, /data-role="phone-talks"/);
+  assert.match(s, /<div className="mt-ph-head">\{head\}<\/div>/, '머리줄은 PhoneHead');
+  // ★ 세션이 위, 다른 열린 세션이 아래(★ 세션은 아래에 또 나오지 않는다)
+  assert.match(s, /talksOf\(sessions\.values\(\)\)/); assert.match(s, /\.filter\(\(s\) => !s\.channel\)/);
+  assert.ok(s.indexOf("t('talks.title')") < s.indexOf("t('phone.others')"));
+  assert.match(s, /v\.needs, \.\.\.v\.working, \.\.\.v\.groups/, '다른 세션도 기다리는 것 먼저');
 });
 
-test('P256 목록에만 있던 길은 맵 머리줄(PhoneHead)에: 로고, 연결, 사용량, 알림, 새 세션', () => {
+test('P256 머리줄(PhoneHead): 로고, 연결, 사용량, 목표 레인, 알림, 새 세션', () => {
   const p = src('Phone.jsx');
   const i = p.indexOf('function PhoneHead('), j = p.indexOf('\n}\n', i);
   const head = p.slice(i, j);
-  for (const want of ['mt-ph-brand', '<ConnPill />', '<UsagePill compact />', '<PushButton', '<PushSheet', 'data-action="phone-new"', 'onClick={onNew}']) assert.ok(head.includes(want), want);
+  for (const want of ['mt-ph-brand', '<ConnPill compact />', '<UsagePill compact />', 'data-action="phone-lanes"', '<PushButton', '<PushSheet', 'data-action="phone-new"', 'onClick={onNew}']) assert.ok(head.includes(want), want);
   assert.match(p, /<PhoneHead onNew=\{\(\) => setSpawn\(true\)\} \/>/, '+ 단추가 새 세션 시트를 연다');
-  assert.match(p, /tip=\{<InstallTip \/>\}/, '홈 화면 설치 안내도 맵 위에');
-  // 응답 필요로 가기: 맵 위 알약(기다리는 세션 → 그 카드)과 세션 화면의 "다음"
-  assert.match(src('PhoneMap.jsx'), /data-role="pl-attn"/);
+  assert.match(p, /tip=\{<InstallTip \/>\}/, '홈 화면 설치 안내도 목록 위에');
+  // 할 일로 가기: 목록 위 알약과 세션 화면의 "다음"
+  assert.match(src('PhoneTalks.jsx'), /<PhoneDecisionPill onOpen=\{onOpen\} \/>/);
   assert.match(p, /data-action="phone-next-need"/);
-});
-
-// CSS 규칙의 무게(아이디, 클래스·속성, 태그) — 이 시험에 필요한 만큼만(:is 등 없음)
-const weight = (sel) => { const s = sel.replace(/::?[a-z-]+(\([^)]*\))?/g, (m) => (m.startsWith('::') ? ' x' : '.p')); return [(s.match(/#/g) || []).length, (s.match(/[.[]/g) || []).length, (s.match(/(^|[\s>+~])[a-z]/g) || []).length]; };
-const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
-const rulesFor = (css, target) => { const out = []; const re = /([^{}]+)\{([^}]*)\}/g; let m; while ((m = re.exec(css))) { for (const sel of m[1].split(',').map((x) => x.replace(/\/\*[\s\S]*?\*\//g, '').trim())) { if (sel.endsWith(target) && /(^|;)\s*top\s*:/.test(m[2])) out.push({ sel, top: /top\s*:\s*([^;]+)/.exec(m[2])[1].trim(), w: weight(sel) }); } } return out; };
-
-test('P256 검은 구간 없음: 휴대폰 세션 맵 칸(.mt-pmap-stage.mt-sm)의 캔버스는 머리 아래 0에서 시작한다(PC 위 줄 60px 규칙을 이긴다)', () => {
-  const pc = rulesFor(src('styles.css'), '.mt-ta-vp');
-  const ph = rulesFor(src('phone.css'), '.mt-ta-vp');
-  const pc60 = pc.find((r) => r.sel === '.mt-sm .mt-ta-vp');
-  assert.ok(pc60 && pc60.top === '60px', 'PC 세션 맵은 위 줄 자리 60px');
-  const fix = ph.find((r) => r.sel.includes('.mt-pmap') && r.sel.includes('.mt-sm'));
-  assert.ok(fix, '휴대폰 맵 칸 규칙');
-  assert.equal(fix.top, '0');
-  // 휴대폰 맵 칸(.mt-pmap > .mt-pmap-stage.mt-ta.mt-sm > .mt-ta-vp)에 맞는 규칙 가운데 가장 무거운 것이 top 0
-  const applies = (sel) => ['.mt-ta-vp', '.mt-sm .mt-ta-vp', '.mt-pmap .mt-ta-vp', '.mt-pmap .mt-pmap-stage.mt-sm .mt-ta-vp'].includes(sel);
-  const all = [...pc, ...ph].filter((r) => applies(r.sel));
-  const best = all.reduce((a, r) => (cmp(r.w, a.w) >= 0 ? r : a));
-  assert.equal(best.top, '0', JSON.stringify(all));
-  assert.ok(cmp(fix.w, pc60.w) > 0, '같은 무게면 싣는 차례에 따라 60px가 이길 수 있다');
-});
-
-test('P256 맞춤은 위에 붙인다: 폭에 맞춰 높이가 남아도 맵 위가 비지 않고, 세로로 긴 세계는 전과 같다', () => {
-  const wide = { x: 40, y: 100, w: 1000, h: 800 };
-  const f = phoneFit(wide, 390, 619);
-  assert.ok(Math.abs(f.k - (390 - PM.PAD * 2) / 1000) < 1e-9, '폭에 맞춤');
-  assert.ok(Math.abs(wide.y * f.k + f.y - PM.PAD) < 1e-9, '세계 위 끝이 칸 위에서 PAD만큼');
-  assert.ok(Math.abs((wide.x + wide.w / 2) * f.k + f.x - 195) < 1e-9, '가로는 가운데');
-  const tall = { x: 0, y: 0, w: 1000, h: 4000 };
-  const g = phoneFit(tall, 390, 700);
-  assert.ok(Math.abs(g.y - PM.PAD) < 1e-9 && g.y + 4000 * g.k <= 700 - PM.DOCK + 1e-6, '세로로 긴 세계: 위 PAD, 줌 단추에 가리지 않는다');
 });
 
 test('P256 사용량 대표: 기본 Claude, 자료가 없으면 다음 구독(차례 claude → codex → agy → 처음)', () => {

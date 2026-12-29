@@ -133,7 +133,7 @@ export default {
     terminalStop: 'Stopping the board terminal server ends every session in it. When it starts again, sessions come back by resuming and turns in progress are cut off.',
     linkCut: 'Cuts the link @{from} → @{to} ("{role}"). @{from} gets no message; the link just leaves its atrium me. The history stays.',
     linkRemove: 'Removes this line from the board. The history stays.',
-    detach: 'Takes @{name} out of @{parent}\'s sub-sessions and makes it independent. @{parent} can no longer close it or keep it asleep and awake with itself, and its finished turns count as done. Who started it stays on record. To undo, make it a sub-session again in the session map.',
+    detach: 'Takes @{name} out of @{parent}\'s sub-sessions and makes it independent. @{parent} can no longer close it or keep it asleep and awake with itself, and its finished turns count as done. Who started it stays on record. To undo, link the two cards again on the board.',
     linkCutParent: 'This line joins a session and its sub-session. Cutting only the line keeps @{to} a sub-session of @{from}. Making it independent too takes @{to} out of @{from}\'s sub-sessions. Who started it stays on record.',
     detachNoParent: '@{name} is not a sub-session of any session.',
     missedTrash: { one: 'Sends {n} missed conversation ({size}, {folders} folders) to the Windows trash. Only the transcript file and its subagent transcripts go.', other: 'Sends {n} missed conversations ({size}, {folders} folders) to the Windows trash. Only transcript files and their subagent transcripts go.' },
@@ -316,6 +316,7 @@ export default {
     connBackend: 'Backend {state}',
     connTerminal: 'Terminal session {session}{version} {state}',
     connSessions: { one: '{n} session on the board', other: '{n} sessions on the board' },
+    sessionsList: 'Click to open or close the sidebar',
     connLinks: { one: '{n} link between sessions (drag a node handle onto another node to link)', other: '{n} links between sessions (drag a node handle onto another node to link)' },
     backendState: 'Backend {state}',
     terminalDown: 'terminal down',
@@ -347,7 +348,6 @@ export default {
     link: 'Link by hand: shows every node handle. Drag a handle onto another node to pick a role',
     fitAll: 'Fit all: bring every area into view',
     sidebar: 'Sidebar: repos and their sessions, closed sessions, outside conversations',
-    mission: 'Session map: who directs whom, at a glance',
     scheds: 'Repeat & schedule: messages sent at a set time, once or repeatedly',
     archive: 'Archive: archived sessions and conversations (bottom of the sidebar)',
     settings: 'Settings',
@@ -362,8 +362,6 @@ export default {
     group: 'Group',
     groupMixed: 'Nodes from different workspaces are not grouped together',
     groupMade: 'Created group @{name}',
-    mission: 'Session map',
-    missionTitle: 'Who directs whom, at a glance',
     fit: 'Fit all',
     fitTitle: 'Bring every area into view',
   },
@@ -401,7 +399,6 @@ export default {
     start: 'Start',
   },
   cmd: {
-    needTarget: 'Start with @name for the receiving session (e.g. @a run the tests)',
     sendFailed: 'Could not send: {error}',
     mentionAll: { one: ' ({n} agent on the canvas)', other: ' ({n} agents on the canvas)' },
     placeholder: '@name to direct · Enter to send · Shift+Enter newline · Ctrl+K',
@@ -720,11 +717,6 @@ export default {
       mtask: 'atrium',
       entry: 'External entry',
     },
-  },
-  mission: {
-    fail: 'Session map: {error}',
-    title: 'Session map',
-    empty: 'No sessions to show',
   },
   markdown: {
     openLink: 'Click to open the link',
@@ -1068,11 +1060,6 @@ export default {
     afterSet: 'Whole repos sleep after {n} quiet minutes',
     afterOff: 'Whole-repo sleep is off',
   },
-  // P32: 미션 맵 다시 그리기, 연결 알약으로 열기
-  mmap: {
-    pillOpen: 'Click: session map',
-    pillClose: 'Click: close the session map (Tab)',
-  },
   arrangeAll: { // P31: arrange the whole board (bottom chip)
     title: 'Arrange the whole board: lay out each area along its links, then line the areas up without overlaps (worktree boxes stay inside their repo area), keeping areas linked across workspaces (child sessions, roles, prompts) next to each other. "Undo arrange" reverts once',
     done: 'Arranged the whole board ({n} areas). "Undo arrange" reverts once',
@@ -1187,7 +1174,7 @@ export default {
     st_sleeping: 'Asleep',
     sessionsN: { one: '{n} session', other: '{n} sessions' },
     menu: 'More',
-    wsTip: 'Click to go to its area (on the board or in the session map). The arrow folds it. Drag onto a group to move it',
+    wsTip: 'Click to go to its area. The arrow folds it. Drag onto a group to move it',
     attnMore: { one: '{n} more needs a look', other: '{n} more need a look' },
     pinMore: { one: '{n} more running', other: '{n} more running' },
     kindTitle: 'Filter by kind',
@@ -1273,13 +1260,10 @@ export default {
     up: 'Larger by 5%',
     reset: '100%',
   },
-  // P46: link labels inside docks, workspace groups in the mission map
+  // P46: link labels inside docks
   dockLabel: {
     active: 'Work is going back and forth now',
     activeTitle: '\nWork is going back and forth now',
-  },
-  mmapGroup: {
-    noWorkspace: 'No workspace',
   },
   // P47: several windows (clients) on one backend
   peers: {
@@ -1651,7 +1635,7 @@ export default {
   // P66: rename a session (the name shown on the board; the agent address stays)
   channel: {
     menu: 'My channel',
-    menuHint: 'Keeps this session in My chats. A ★ appears by its name on board cards, the session map and the phone.',
+    menuHint: 'Keeps this session in My chats. A ★ appears by its name on board cards and the phone.',
     star: 'My channel',
   },
   rename: {
@@ -1759,6 +1743,7 @@ export default {
   phone: {
     toPhone: 'Phone view',
     toBoard: 'Show the board view',
+    others: 'Other sessions',
     connOpen: 'Connected',
     connRtt: 'Connected · {ms}ms',
     connRetry: 'Reconnecting…',
@@ -1897,11 +1882,6 @@ export default {
     level: 'board level {n}',
     steps: 'last steps: {v}',
   },
-  // P87: phone mission map (opened from the session list header)
-  phoneMission: {
-    short: 'Map',
-    backToMap: 'Back to the session map',
-  },
   // P88: notifications (web push) on the phone home screen app, and the PC device list and remote log
   push: {
     title: 'Notifications',
@@ -1950,13 +1930,6 @@ export default {
     typed: 'into the current turn',
     draft: 'text in the input box',
   },
-  // P94: mission map roles and relations (PC window, PC web and phone share lib/mission-model.js)
-  mmRole: {
-    lead: 'Lead',
-    subLead: 'leads',
-    worker: 'Sub-session',
-    solo: 'No links',
-  },
   groupFrame: { // P91: group frame around workspace areas on the canvas
     count: { one: '{n} area', other: '{n} areas' },
     autoTitle: 'Folders inside {root}, grouped automatically\nDrag the label to move all its areas together. Rename, remove or move workspaces out in the sidebar; your changes stay',
@@ -1973,17 +1946,6 @@ export default {
     unmute: 'Unmute this session',
     muted: 'Notifications from this session are off on this device.',
     unmuted: 'Notifications from this session are on again.',
-  },
-  mmMap: {
-    ageNow: 'now',
-    ageM: '{n}m',
-    ageH: '{n}h',
-    ageD: '{n}d',
-    sumTurn: 'Needs you',
-    sumWork: 'Working',
-    sumReview: 'Done',
-    sumNow: 'Now: {text}',
-    sumNone: 'Nothing here',
   },
   // P98: top bar chip for a group of workspaces (folder group or your group)
   wsGroupTab: {
@@ -2084,13 +2046,13 @@ export default {
     chip: 'Bring every area into view (hold Space with nothing selected)',
     zoom: 'Click to fit all (or hold Space with nothing selected)',
   },
-  // P107: light along the border of working sessions on the board and the mission map (Settings › General)
+  // P107: light along the border of working sessions on the board (Settings › General)
   workLight: {
     name: 'Working session light',
     on: 'On',
     system: 'Follow Windows',
     off: 'Off',
-    hint: 'A light runs along the border of working sessions on the board nodes and the session map cards.',
+    hint: 'A light runs along the border of working sessions on the board nodes.',
     note: 'Follow Windows stops the light while Windows animation effects are off (Settings › Accessibility › Visual effects) and shows a still colored border instead. Off always shows the still border. Phones use this setting too; there, Follow Windows uses the reduce motion setting of the phone.',
   },
   // P111: one idle session sleeps on its own even while its repo is busy (Settings › Sleep, sleeping node)
@@ -2131,7 +2093,7 @@ export default {
       ok: 'herdr-core is ready.',
     },
   },
-  // P119: done (finished turn not looked at yet, top sessions only): end mark on mission map cards and the phone chip
+  // P119: done (finished turn not looked at yet, top sessions only): tag and the phone chip
   doneMark: {
     tag: 'Done',
   },
@@ -2219,74 +2181,10 @@ export default {
     on: 'Performance trace on for 10 minutes',
     off: 'Performance trace off',
   },
-  // P149: mission map card task line for sessions that are not working
-  mmMap3: {
-    noTask: 'No task yet',
-  },
-  // P152: mission map A "Territories" (folders as territories, workspaces as islands, teams as rings, infinite canvas)
   // P153 r9: sidebar fold arrow (rows go to their area, the arrow folds)
   sbFold: {
     open: 'Expand',
     close: 'Collapse',
-  },
-  // P153 r8: session map card preview (hover or focus)
-  mmPeek: {
-    asks: 'Asks',
-    answer: 'Last answer',
-    events: 'Recent events',
-    asleep: 'Asleep or closed: showing stored info only',
-    noScreen: 'Screen not available',
-  },
-  // P153 r7: session map columns (mockup B Lineage)
-  mmLine: {
-    peer: 'peer',
-    fold: { one: '+{n} level', other: '+{n} levels' },
-    foldTip: 'Show the deeper levels of this branch',
-    unfold: 'Fold',
-    unfoldTip: 'Fold the levels below this card again',
-    dropSub: 'Sub of {name}',
-    dropPeer: 'Peer of {name}',
-    dropNone: 'Independent',
-    relSub: '{name} is now under {up}',
-    relPeer: '{name} is now a peer of {up}',
-    relNone: '{name} is now independent',
-    relCycle: 'Cannot put {name} under {up}: {up} already works under {name} (that would make a loop)',
-    relFail: 'Could not change the relation: {error}',
-    cardDragTip: 'Alt + drag: change who this session works under',
-    lead: 'Lead',
-    role: 'role',
-    task: 'task',
-    folder: 'Folder',
-    loose: 'No folder',
-    // P157: why a card is not solo (role slot), and the move hint shown on a workspace head while Alt is held
-    closedKids: 'Closed workers: {n}',
-    assigned: 'Assigned work',
-    parentClosed: 'Lead closed',
-    altMoveHint: 'Drag to move to another folder',
-  },
-  mmTerr: {
-    workspaces: { one: '{n} workspace', other: '{n} workspaces' },
-    sessions: { one: '{n} session', other: '{n} sessions' },
-    waitingTitle: 'Waiting on you: click to fly to the card and tag it in the command bar',
-    more: '+{n} more',
-    close: 'Close session map (Tab · Esc)',
-    zoomIn: 'Zoom in',
-    zoomOut: 'Zoom out',
-    fit: 'Fit',
-    fitTitle: 'Fit the whole map',
-    noFolder: 'No folder',
-    chip: { turn: 'need you', alert: 'error', work: 'working', review: 'done', rest: 'ready', sleep: 'asleep', done: 'exited' },
-    kind: { now: 'Now', ask: 'Asks', fail: 'Failed', did: 'Did', last: 'Last' },
-    rel: { spawn: 'spawned by {name}', role: 'role link from {name}', prompt: 'tasked by {name}', inWs: '{text} in {ws}', none: 'no links' },
-    leads: { one: 'leads {n} session', other: 'leads {n} sessions' },
-    edgeCross: '{from} → {ws}',
-    cardTip: 'Click: tag in the command bar (click again to untag) · double-click or Enter: show on board',
-    cardTipShell: 'Shells do not take messages · double-click or Enter: show on board',
-    movedTo: 'Moved {ws} to the {folder} folder',
-    movedOut: 'Moved {ws} out of its folder',
-    moveFail: 'Could not move the folder: {error}',
-    solo: 'solo',
-    barHint: 'Click cards to tag sessions, type, then Enter to send · double-click a card to see it on the board',
   },
   // P156: work relation between sessions (sub, peer, independent). Link log relation change and prompt tags, board peer role name
   relations: {
@@ -2307,12 +2205,6 @@ export default {
     empty: 'An empty message cannot be sent.',
     failed: 'Could not edit: {error}',
   },
-  // P160·P166: phone session map (same infinite canvas as the PC, laid out for a tall screen)
-  phoneMap: {
-    cont: '(continued)',
-    none: 'Nothing waiting for you',
-    open: 'Open session',
-  },
   // P162: desktop window paste (files copied in Explorer become paths, screenshots become [Image n] chips)
   desktopPaste: {
     foldersOnly: 'Folders are not pasted',
@@ -2320,14 +2212,6 @@ export default {
     tooBig: 'The image is too large to paste',
     failed: 'Paste failed: {error}',
     image: 'Pasted the image path',
-  },
-  // P164: background work shown on session map cards (background shells and subagents of an idle session)
-  mmBg: {
-    badge: 'Background {n}',
-    title: 'Background work',
-    kindN: '{kind} {n}',
-    kind: { shell: 'Shell', agent: 'Agent', monitor: 'Monitor', other: 'Other' }, // P395: monitor
-    noLabel: 'No description',
   },
   // P165: voice input (mic button in the command line and phone inputs)
   voice: {
@@ -2405,16 +2289,9 @@ export default {
     kept: 'The link line is kept.',
     keepFail: 'Could not keep the link line: {error}',
   },
-  mmSum: {
-    title: 'By state',
-    hide: 'Hide the state column',
-    show: 'Show the state column',
-    itemTip: 'Click: fly to this card',
-    // P179: 세션 맵 선 읽는 법(P347: 범례의 풀이 title)
-    hint: 'Only sub-session lines inside a workspace (green) are always drawn. Peer, role, request, other-workspace and independent links show as the ↔ mark at a card\'s top left; select or hover the card to draw them (blue dashes role, orange request, purple dots other workspace, dots at both ends peers, faint dots independent).',
-  },
   // P175: relation picked when linking and in the link history (sub / peer)
   linkRel: {
+    peerDone: '{name} is now a peer of {up}', subDone: '{name} is now under {up}',
     as: 'Relation',
     asLabel: "@{b} is @{a}'s",
     subHelp: 'Sub: @{b} works under @{a}. @{a} hands off the work and @{b} reports back when done.',
@@ -2431,11 +2308,6 @@ export default {
     done: '{name}: ran git init and made an empty first commit.',
     noIdentity: '{name}: git init ran, but the first commit was skipped because no git user name and email are set. In a terminal run git config --global user.name "Your Name" and git config --global user.email "you@example.com", then run git commit --allow-empty -m "Initial commit" in that folder. Worktrees need a first commit.',
     commitFail: '{name}: git init ran, but the first commit failed: {error}. Worktrees need a first commit.',
-  },
-  // P202: 세션 맵 폴더 칸 이름표(오늘 일한 폴더 · 그 밖)
-  mmSec: {
-    today: 'Today',
-    earlier: 'Earlier',
   },
   agySandbox: { // P203
     note: 'The Antigravity sandbox blocks board commands (atrium). To hand it work from the board, choose a skip-permissions mode (dontAsk, bypassPermissions).',
@@ -2506,7 +2378,7 @@ export default {
     credit: 'Credits {n}',
     creditUnlimited: 'Unlimited credits',
   },
-  // P256: phone session map head (after the list screen was removed) and the usage pill's shown subscription
+  // P256: phone first screen head and the usage pill's shown subscription
   phoneHead: {
     empty: 'No sessions on the board. Start one with the + button at the top.',
     rep: 'Shown',
@@ -2654,7 +2526,7 @@ export default {
     // P292: 휴대폰 시트 머리의 짧은 알림(하나만)
     s: { flushed: 'Sent {n} held', copied: 'Copied', snoozed: 'Snoozed to {when}', ignored: 'Ignored', held: 'Held ({n})', sent: 'Sent', didSent: 'Done, told', did: 'Marked done', checkSent: 'Result sent', raised: 'Brought out' },
   },
-  // P296: self-orchestrating sessions (launcher field, card and map tag, working inside)
+  // P296: self-orchestrating sessions (launcher field, card tag, working inside)
   orch: {
     tag: 'Orchestrator',
     tagBusy: 'Orchestrator · working inside',
@@ -2699,8 +2571,6 @@ export default {
     mark: '{n} to send',
     markTitle: '{n} answer(s) not sent to the session yet · undo or send them now from the "To do" pill at the top',
   },
-  // P293: 휴대폰 세션 맵을 열자마자 페이지가 죽은 다음 열기(가볍게 열림)
-  phoneLite: { text: 'Opened light', all: 'Show all', allTitle: 'The page stopped right after opening, so only Today opened. Tap to load and draw everything' },
   // P300: inner progress of a self-orchestrating session (read-only)
   progress: {
     dag: 'DAG',
@@ -2984,16 +2854,6 @@ export default {
     err_timeout: '{cmd} did not answer in time',
     err_failed: 'Could not check: {cmd}',
   },
-  // P331: session map to-do badge and the answer-in-place mini window (MapTodo.jsx)
-  mapTodo: {
-    badge: 'To do',
-    badgeTitle: 'To do {n}',
-    head: 'To do',
-    popTitle: 'To do for @{name}',
-    prev: 'Previous to do',
-    next: 'Next to do',
-    closeTitle: 'Close (Esc)',
-  },
   // P334: work records (atrium done --record)
   records: {
     chip: 'Records {n}',
@@ -3108,26 +2968,6 @@ export default {
       guardDetectOn: 'Runaway watch is on', guardDetectOff: 'Runaway watch is off',
     },
   },
-  // P347: session map button at the top right (text next to the dot), line legend at the bottom right of the session map
-  mapPill: {
-    label: 'Session map',
-  },
-  mmLegend: {
-    spawn: 'Sub',
-    link: 'On select', // 이 뒤 선 종류는 카드를 고르거나 마우스를 올릴 때만(풀이는 mmSum.hint)
-    role: 'Role',
-    prompt: 'Request',
-    cross: 'Other workspace',
-    peer: 'Peer',
-    lineage: 'Independent',
-  },
-  // session map link mark (↔ at the card's top left): peer, role, request, other-workspace and independent links
-  mmLink: {
-    kind: { peer: 'Peer', spawnOut: 'Sub', spawnIn: 'Parent', roleOut: 'Role sub', roleIn: 'Role parent', promptOut: 'Request sent', promptIn: 'Request from', lineageOut: 'Spawned (independent)', lineageIn: 'Spawned by (independent)', humanOut: 'Link', humanIn: 'Link' },
-    one: 'Link: @{name} ({kind}). Click to go to that card.',
-    many: '{n} links: {list}. Click to open the list.',
-    peek: 'Links',
-  },
   // P348: resource guard 2 (transitions, instant badge, faster sampling)
   p348: {
     instantX: 'Show at once (multiple)', instantXHint: 'When memory goes over this many times the memory threshold, the badge shows at the next sample without waiting for a second one. Cards still follow the thresholds. (default {n}, 0: off)',
@@ -3137,17 +2977,16 @@ export default {
   },
   // P353: 휴대폰 전용 간소 페이지(MobileApp.jsx)
   mobile: {
+    kind: { now: 'Now', ask: 'Asks', fail: 'Failed', did: 'Did', last: 'Last' },
     now: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
     done: 'Done',
-    tab_home: 'Home', tab_sessions: 'Sessions', tab_map: 'Map', tab_talks: 'My chats',
-    mapFailed: 'Could not load the map', mapRetry: 'Try again', mapHome: 'Go home', // audit 01: map chunk failed to load
+    tab_home: 'Home', tab_sessions: 'Sessions', tab_talks: 'My chats',
     count_need: 'Needs you', count_work: 'Working', count_done: 'Done',
     todo: 'To do', later: '{n} later', noTodo: 'Nothing to do.', readAll: 'Mark all read',
     cardGone: 'This card was already answered or closed.', // P357: kind tags use userTasks.kind
     writeAnswer: 'Write answer', answerPh: 'Your answer',
     todoFailed: 'Could not update the card: {error}',
     star: 'Add to My chats', unstar: 'Remove from My chats', search: 'Find a session', showSleeping: 'Show {n} sleeping sessions', noMatch: 'No session matches.',
-    relations: 'Session tree', fullMap: 'Full map', moreRows: 'Show {n} more', fullMapFailed: 'Could not open the full map: {error}',
     lastAnswer: 'Last answer', prompt: 'Prompt', terminal: 'Terminal · last 40 lines', fontDown: 'Smaller text', fontUp: 'Larger text', refresh: 'Refresh',
     history: 'Earlier', moreHistory: 'Show earlier messages', sendNow: 'Send now',
     key_esc: 'Esc', key_enter: 'Enter', key_up: 'Up arrow', key_down: 'Down arrow', key_1: 'Key 1', key_2: 'Key 2', key_3: 'Key 3', key_y: 'Key y', key_n: 'Key n',
@@ -3183,6 +3022,10 @@ export default {
     reopened: 'Card reopened.',
   },
   // "My chats" screen (MyTalks.jsx, MobileTalks.jsx)
+  // time since on phone session rows and cards (lib/session-face.js)
+  face: { ageNow: 'now', ageM: '{n}m', ageH: '{n}h', ageD: '{n}d' },
+  // background work of an idle session (board card head, terminal panes in My chats)
+  bgWork: { badge: 'Background {n}', kindN: '{kind} {n}', kind: { shell: 'Shell', agent: 'Agent', monitor: 'Monitor', other: 'Other' } },
   talks: {
     title: 'My chats', canvas: 'Canvas', switch: 'Switch screen', switchTitle: 'Switch between the canvas and my chats (Tab)',
     add: 'Add chat', addTitle: 'Pick the sessions to keep in my chats. They get a ★.', pickHead: 'Sessions to keep in my chats', search: 'Find by name or project', pickNone: 'No matching session.', pickAll: 'No session left to add.',
@@ -3285,7 +3128,7 @@ export default {
       launcher: 'Forking only works with a Claude Code launcher (interactive or SDK): {launcher}',
     },
   },
-  // P361·P366: what an SDK session spent (node and session map chip)
+  // P361·P366: what an SDK session spent (node chip)
   sdkCost: {
     title: 'What this SDK session spent (estimate: board relay log × official price list, updated {updated})',
   },
@@ -3420,10 +3263,6 @@ export default {
   p373: {
     extraTitle: 'Add-on connections',
     extraNote: 'Outside the usual agent harnesses: SDK sessions billed to an API key, and old API launchers that can no longer start.',
-  },
-  mmPlan: { // P376
-    todayAsOf: 'Today (as of {date})',
-    todayMark: 'Today',
   },
   p379: { // P379
     phoneSteerOff: 'This session takes messages after its current work ends ({why}). Just send.',

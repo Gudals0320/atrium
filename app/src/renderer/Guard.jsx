@@ -1,4 +1,4 @@
-// P341: 폭주 감시의 창 쪽. 배지(캔버스 노드 머리·세션 맵 카드·메모리 알약 줄), 폭주 할 일 카드의 몸통(Decisions.jsx DecisionRow가 kind guard면 부른다),
+// P341: 폭주 감시의 창 쪽. 배지(캔버스 노드 머리·메모리 알약 줄), 폭주 할 일 카드의 몸통(Decisions.jsx DecisionRow가 kind guard면 부른다),
 // 설정 › 세션 › 자원 쪽. 값은 자원 표본의 줄 guard(30초, 후보가 있으면 10초마다)와 카드의 guard 칸. 동작은 판 API guard.act { id | session, action }
 //   (kill 그 프로세스 끄기 | pause 세션 일시정지 | resume 다시 돌리기 | sleep 재우기 | mute 30분 묻지 않기). 끄기는 한 번 더 눌러 확인한다.
 import { useEffect, useRef, useState } from 'react';
@@ -11,7 +11,7 @@ import { SetRow, Toggle } from './Settings.jsx';
 const act = (p) => api.call('guard.act', p);
 const fmtClock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-// 배지. where: node | map | list. 멈춘 세션은 다시 돌리기 단추를 함께(map에서는 카드 누르기와 따로)
+// 배지. where: node | list. 멈춘 세션은 다시 돌리기 단추를 함께
 export function GuardBadge({ sessionId, where = 'node' }) {
   const t = useT();
   const g = useStore((st) => { const r = rowOf(st.resources, sessionId); return r && r.guard ? r.guard : null; });

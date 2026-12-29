@@ -7,6 +7,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, answerDecision, checkDecision, ignoreDecision } from './store.js';
+import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, useTalkTerm, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { talksOf, talkCard, talkState, askPending, longestTurn, talkLayout, slideTo, snapTo, flingTo, glideMs, easeOut, coverOf, moveTo, clamp } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
@@ -264,7 +265,7 @@ const Tile = memo(function Tile({ s, st, line, word, time, soon, kind, on, top1,
   const t = useT();
   const id = s.sessionId, big = kind === 'big', ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '';
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(false), term = useTalkTerm(id);
   // 좁은 타일의 쉬는 칸은 시간만 적는다(이름이 잘리지 않게)
   const w = soon && kind === 'two' ? <span className="w soon">{t('talks.soon')}</span> : <span className="w">{time ? <b>{time}</b> : null}{big || st.k !== 'idle' || !time ? <span>{word}</span> : null}</span>;
   const say = soon ? <span className="soon" data-role="talk-soon">{t('talks.soon')}</span> : <span>{st.k === 'sleep' && big ? t('talks.sleepSay') : line}</span>;
@@ -276,7 +277,7 @@ const Tile = memo(function Tile({ s, st, line, word, time, soon, kind, on, top1,
       <div className="a">
         {big ? <Logo s={s} /> : <i className={`mt-tk-dot ${st.k}`} />}
         <b className="pj">{ws}</b><span className="nm"><span>{s.name}</span></span>
-        {big ? <Workers w={wk} /> : null}
+        {big ? <Workers w={wk} /> : null}{big && termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
         {draft ? <span className="dr" data-role="talk-draft" title={t('talks.draft')}><Icon name="pen" /></span> : null}
         {big ? <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={() => setMenu((x) => !x)}><Icon name="more" /></button> : w}
       </div>
@@ -314,13 +315,13 @@ function TalkMenu({ s, acts, onClose }) {
 // ---------- 칸 ----------
 const Pane = memo(function Pane({ i, s, st, card, more, width, wk, live, away, on, head, acts }) {
   const t = useT();
-  const id = s.sessionId, [menu, setMenu] = useState(false);
+  const id = s.sessionId, [menu, setMenu] = useState(false), term = useTalkTerm(id);
   return (
     <section className={`mt-tk-pane ${st.k}${on ? ' on' : ''}`} style={{ width: `${width}%`, order: i }} data-first={i ? undefined : '1'} inert={away} data-talk={id} data-name={s.name} data-state={st.k} data-live={live ? '1' : undefined} aria-label={`${wsName(s.workspaceKey)} ${s.name}`}
       onPointerDown={(e) => { if (e.target.closest('.mt-tk-ph')) return; acts.focusOn(id); acts.touch(id); }} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) acts.touch(id); }} onFocusCapture={() => acts.focusOn(id)}>
       {head ? (
         <header className="mt-tk-ph" onClick={() => { acts.focusOn(id); acts.touch(id); }}>
-          <Logo s={s} /><b className="pj">{wsName(s.workspaceKey)}</b><span className="nm">{s.name}</span><Workers w={wk} />
+          <Logo s={s} /><b className="pj">{wsName(s.workspaceKey)}</b><span className="nm">{s.name}</span><Workers w={wk} />{termShown(s, term) ? <BgBadge s={s} t={t} /> : null}
           <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={(e) => { e.stopPropagation(); setMenu((x) => !x); }}><Icon name="more" /></button>
           {menu ? <TalkMenu s={s} acts={acts} onClose={() => setMenu(false)} /> : null}
         </header>
@@ -330,12 +331,14 @@ const Pane = memo(function Pane({ i, s, st, card, more, width, wk, live, away, o
   );
 });
 
+// 이 칸이 터미널을 보이는가(읽기 화면은 뒤 일을 스스로 적으므로 "백그라운드 n"은 터미널일 때만)
+const termShown = (s, term) => s.state !== 'sleeping' && s.billing !== 'sdk' && (!reads(s) || !!term);
 const ASK = { answer: answerDecision, check: checkDecision, ignore: ignoreDecision, send: (id, text) => api.call('session.send', { target: [id], text, source: 'bar', from: 'pane' }) };
 function Talk({ s, st, card, more, acts }) {
   const t = useT();
-  const id = s.sessionId, term = useTalkTerm(id), asking = isAsking(s), asleep = s.state === 'sleeping';
+  const id = s.sessionId, term = useTalkTerm(id), asking = isAsking(s);
   const [tick, setTick] = useState(0), [down, setDown] = useState(0);
-  const showTerm = !asleep && s.billing !== 'sdk' && (!reads(s) || !!term);
+  const showTerm = termShown(s, term);
   // "터미널에서 답하기"로 연 터미널은 질문이 사라지고 조금 지나면 읽기로 돌아간다(이어지는 다음 질문이면 그대로)
   useEffect(() => { if (term !== 'ask' || asking) return undefined; const h = setTimeout(() => setTalkTerm(id, null), BACK_MS); return () => clearTimeout(h); }, [term, asking, id]);
   const answer = () => { setTalkTerm(id, 'ask'); setTick((x) => x + 1); acts.touch(id); };

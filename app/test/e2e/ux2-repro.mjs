@@ -332,10 +332,10 @@ const cases = {
     await shot('enrole-1-board');
     await page.keyboard.press('Tab'); await sleep(1300);
     const mm = await page.evaluate(() => [...new Set([...document.querySelectorAll('body *')].map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('').trim()).filter((t) => /워커/.test(t)))].slice(0, 6));
-    await shot('enrole-2-mission');
-    await page.keyboard.press('Escape'); await sleep(400);
+    await shot('enrole-2-talks');
+    await page.click('[data-action=talks-canvas]'); await sleep(400);
     await call('settings.set', { key: 'language', value: 'ko' }); await sleep(500);
-    step('enRole: 영어 화면에 한국어 역할 이름(워커)이 보이지 않는다(H4)', ko.length === 0 && mm.length === 0, { childOut: o.trim().split('\n').slice(-1)[0].slice(0, 120), koreanOnNodes: ko, koreanInMission: mm });
+    step('enRole: 영어 화면에 한국어 역할 이름(워커)이 보이지 않는다(H4)', ko.length === 0 && mm.length === 0, { childOut: o.trim().split('\n').slice(-1)[0].slice(0, 120), koreanOnNodes: ko, koreanInTalks: mm });
   },
   // S3·S8: 응답 필요의 기다린 시간이 백엔드를 다시 켜면 0부터 다시 센다(오래 기다린 순서가 흐트러진다)
   async waitAgeRestart() {
@@ -358,7 +358,7 @@ const cases = {
     const inbox = L.atrium('inbox').split('\n').filter((l) => /tw1/.test(l)).slice(0, 2);
     step('waitAgeRestart: 백엔드를 다시 켜도 응답 필요의 기다린 시간이 이어진다(A1, C2)', t0 && t1 && !/^\d+(초|s)$/.test(t1), { sidebarBefore: t0, sidebarAfter: t1, stateBefore: a0, stateAfter: a1, inbox });
   },
-  // P141(#16)·H5: 선택 막대가 고른 노드의 머리줄을 덮고, 미션 맵을 열어도 그 위에 남아 탭을 가린다
+  // P141(#16)·H5: 선택 막대가 고른 노드의 머리줄을 덮고, 내 대화를 열어도 그 위에 남아 탭을 가린다
   async selBar() {
     await sp.spawn(L.T.DIR, 'sbx', '--kind', 'shell');
     await L.waitNode(page, 'sbx'); await sleep(1500);
@@ -374,12 +374,12 @@ const cases = {
     await shot('selbar-1-head');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1366, 768)); await sleep(800);
     await page.keyboard.press('Tab'); await sleep(1300);
-    const inMission = await page.evaluate(() => { const b = document.querySelector('[data-role="selection"]'); const sel = window.__mt.getState().selected.length; return { bar: !!(b && b.offsetParent), selected: sel }; });
-    await shot('selbar-2-mission');
-    await page.keyboard.press('Escape'); await sleep(500);
+    const inTalks = await page.evaluate(() => { const b = document.querySelector('[data-role="selection"]'); const sel = window.__mt.getState().selected.length; return { bar: !!(b && b.offsetParent), selected: sel }; });
+    await shot('selbar-2-talks');
+    await page.click('[data-action=talks-canvas]'); await sleep(500);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1584, 921)); await sleep(600);
     await page.evaluate(() => window.__mt.getState().clearSelection());
-    step('selBar: 선택 막대가 고른 노드 머리줄을 덮지 않고, 미션 맵을 여는 동안 숨는다(H5)', c1.bar && !(c1.ox > 4 && c1.oy > 0) && !inMission.bar && inMission.selected > 0, { headTopBefore: hb.top, afterSelect: c1, mission: inMission });
+    step('selBar: 선택 막대가 고른 노드 머리줄을 덮지 않고, 내 대화를 여는 동안 숨는다(H5)', c1.bar && !(c1.ox > 4 && c1.oy > 0) && !inTalks.bar && inTalks.selected > 0, { headTopBefore: hb.top, afterSelect: c1, talks: inTalks });
   },
   // S5·H5·U4: 먼 얼굴에서 칩이 많으면 세션 이름이 "@"만 남는다(작업 완료가 상태 알약과 칩으로 두 번)
   async farName() {

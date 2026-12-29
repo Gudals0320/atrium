@@ -23,7 +23,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, getState, toast, setBottomShown, setQueueOpen, fillDeliveryTexts } from './store.js';
-import { DeliveryEdit, DeliveryLine, QueuePill, QueuePop, useDeliveryEditing, useTick } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음(대기 단추로 펼치는 목록)
+import { DeliveryEdit, DeliveryLine, QueuePop, useDeliveryEditing, useTick } from './DeliveryQueue.jsx'; // P158 고치기, P172 같은 세션 대기 묶음(대기 단추로 펼치는 목록)
 import { queueBar, textOf, pruneSentTexts } from './lib/delivery-queue.js'; // P172. 감사 PC 2: textOf(판이 알린 글을 앞세운다). 감사 F P2: pruneSentTexts
 import { ThreadPanel, ThreadToggle, commandDraft } from './Thread.jsx';
 import { Icon, Mark } from './lib/icons.jsx';
@@ -38,7 +38,7 @@ import { useVoice, VoiceButton } from './Voice.jsx'; // P165
 import { splitLive } from './lib/voice-text.js'; // P165
 import { steerTargets, steerParam, steerFellBack } from './lib/steer.js'; // P248: 스티어링 선택
 import { cmdHead } from './lib/cmd-head.js'; // P274: 바 위 테두리 띠(받는 세션 칩, 스티어링 상태·Ctrl+Enter 안내)
-import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, toggleTag, switchText, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag, caretOf, caretWordAt, completeAt } from './lib/cmd-input.js'; // P142. P153: toggleTag. P155: tagDeleteRange. P436: sendLine
+import { mentionTokens, recipients, mirrorParts, isNewlineKey, insertNewline, maxFieldHeight, fieldHeight, tagDeleteRange, autoTag, autoTagText, selectTag, sendLine, sideTag, caretOf, caretWordAt, completeAt } from './lib/cmd-input.js'; // P142. P155: tagDeleteRange. P436: sendLine
 import { newHistory, historyStep, historyPush, historyCleared } from './lib/cmd-history.js'; // 보낸 글 기록 넘기기(쓰던 글을 지키는 ↑/↓)
 import { gazeTag } from './lib/gaze-pick.js'; // P354: 시선 태그
 import { sendKey, newDraftGate, noteEdit, enterSend, sendMark, leaveSend } from './lib/draft-send.js'; // 감사 창 02·03: 키 반복·보내는 중 잠금, 늦은 응답이 새 초안을 지우지 않게
@@ -147,8 +147,6 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       noteEdit(gate.current); setText(v); setPick(0);
       requestAnimationFrame(() => { const el = taRef.current; if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } });
     };
-    // P153: 세션 맵의 카드 누르기 = 받는 세션 태그 넣기·빼기(초점은 옮기지 않는다), 맵에서 친 글자 = 입력칸에 초점(그 글자는 입력칸이 받는다)
-    const onTag = (e) => { noteEdit(gate.current); setText((cur) => toggleTag(cur, String(e.detail || ''))); };
     // P176: 판에서 세션을 한 번 누름(이름) · 빈 판을 누름(null). 명령줄이 비었거나 저절로 넣은 태그만 있을 때만 바꾼다. 데스크톱만
     const onAutoTag = (e) => {
       if (isCoarse()) return;
@@ -164,11 +162,11 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       setAutoRef.current(r.auto, r.auto ? 'select' : null);
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
     };
-    // P354: 시선 태그(GazeTag.jsx). 누른 세션의 태그는 고름이 풀릴 때(release)만 바꾼다. 세션 맵이 열린 동안·설정을 끈 동안은 넣지 않는다
+    // P354: 시선 태그(GazeTag.jsx). 누른 세션의 태그는 고름이 풀릴 때(release)만 바꾼다. 설정을 끈 동안은 넣지 않는다
     const onGaze = (e) => {
       if (isCoarse()) return;
       const st = getState();
-      if (!st.gazeOn || st.missionOpen) return;
+      if (!st.gazeOn) return;
       const d = e.detail || {};
       const r = gazeTag({ text: textRef.current, auto: autoRef.current, by: autoByRef.current }, d.name || null, { release: !!d.release }, autoTag);
       setAutoRef.current(r.auto, r.by);
@@ -183,27 +181,13 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
       if (r.text !== textRef.current) { textRef.current = r.text; setText(r.text); setPick(0); }
       setFlash((n) => n + 1);
     };
-    const onFocusBar = () => { const el = taRef.current; if (el && document.activeElement !== el) { el.focus(); const n = el.value.length; el.setSelectionRange(n, n); } };
     commandDraft.addEventListener('draft', onDraft);
-    commandDraft.addEventListener('tag', onTag);
-    commandDraft.addEventListener('focus', onFocusBar);
     commandDraft.addEventListener('autotag', onAutoTag);
     commandDraft.addEventListener('selecttag', onSelectTag);
     commandDraft.addEventListener('gaze', onGaze);
     commandDraft.addEventListener('sidetag', onSideTag);
-    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('tag', onTag); commandDraft.removeEventListener('focus', onFocusBar); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
+    return () => { commandDraft.removeEventListener('draft', onDraft); commandDraft.removeEventListener('autotag', onAutoTag); commandDraft.removeEventListener('selecttag', onSelectTag); commandDraft.removeEventListener('gaze', onGaze); commandDraft.removeEventListener('sidetag', onSideTag); };
   }, []);
-  // P153: 세션 맵이 지금 글(태그된 카드 표시)을 듣는다
-  useEffect(() => { commandDraft.dispatchEvent(new CustomEvent('text', { detail: text })); }, [text]);
-  const missionOpen = useStore((st) => st.missionOpen);
-  // P153 r6: 판 ↔ 세션 맵을 오갈 때(열기·닫기·더블클릭 이동·M·Esc·닫기 단추 모두) 태그만 남은 명령줄은 비운다(switchText)
-  const wasOpen = useRef(missionOpen);
-  useEffect(() => {
-    if (wasOpen.current === missionOpen) return; wasOpen.current = missionOpen;
-    if (!switchText(textRef.current)) setAuto(null); // P354: 비운 태그는 저절로 넣은 것도 아니다
-    setText((cur) => switchText(cur));
-    if (!missionOpen) setTimeout(() => commandDraft.dispatchEvent(new Event('gazeask')), 0); // P354: 판으로 돌아오면 다시 고른다
-  }, [missionOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // P354: 설정을 끄면 시선으로 넣은 태그(사람이 고치지 않은 것)는 뺀다. 켜면 바로 다시 고른다
   const gazeOn = useStore((st) => st.gazeOn);
   useEffect(() => {
@@ -255,9 +239,9 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     const mark = sendMark(gate.current);
     // P436: 앞머리 @태그가 없으면 거절하지 않고 지금 판에서 고른 세션(누른 세션이 보이면 그것, 아니면 가운데에 가장 가까운 세션)에 보낸다
     const pickNow = () => { const ask = {}; commandDraft.dispatchEvent(new CustomEvent('sendpick', { detail: ask })); return ask.pick || null; };
-    const sl = sendLine(cur, { missionOpen: getState().missionOpen, pick: pickNow });
+    const sl = sendLine(cur, { pick: pickNow });
     if (sl.error === 'empty') return null;
-    if (sl.error) { toast(t(sl.error === 'map' ? 'cmd.needTarget' : 'cmdPick.noneInView'), 'error'); return null; }
+    if (sl.error) { toast(t('cmdPick.noneInView'), 'error'); return null; }
     const line = sl.line, picked = sl.picked;
     const out = expandImages(line, images); // P162: 그림 칩 → 파일 경로
     // P248: 스티어링 받는 세션. 고른 세션을 붙였으면 그 글로 다시 센다(입력칸의 글에는 태그가 없었다)
@@ -411,7 +395,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const noText = [...deliveries.values()].filter((d) => d.status === 'queued' && textOf(d, sentTexts) == null).length;
   useEffect(() => { if (noText) fillDeliveryTexts(); }, [noText]);
   const saveText = (id, saved) => setSentTexts((x) => ({ ...x, [id]: saved }));
-  const shown = useAutoHide(rootRef, { draft: text.trim().length > 0 && !gazeOnly, popup: options.length > 0 || threadOpen || missionOpen || popOpen, voice: voice.active }); // P153: 세션 맵이 열린 동안 늘 보인다. P176: 녹음 중에도
+  const shown = useAutoHide(rootRef, { draft: text.trim().length > 0 && !gazeOnly, popup: options.length > 0 || threadOpen || popOpen, voice: voice.active }); // P176: 녹음 중에도
   // P83: 손가락 화면. 손잡이 단추, 키보드 위로 올리기, 바 밖을 탭하면 닫기
   const [coarse] = useState(isCoarse);
   const [lift, setLift] = useState(0);
@@ -486,17 +470,16 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     {/* P43: 숨은 동안 아래에 바가 있다는 얇은 표시. 마우스를 받지 않는다 */}
     <div className="mt-bottom-hint" data-role="bottom-hint" data-on={shown || coarse ? undefined : '1'} aria-hidden="true" />
     {coarse && !shown && <button type="button" className="mt-bottom-handle" data-action="bottom-open" aria-label={t('phoneExit.cmdOpen')} onClick={openByTouch}><Mark /><span>{t('phoneExit.cmdShort')}</span></button>}
-    <div className="mt-bottom" ref={rootRef} data-role="bottom" data-hidden={shown ? undefined : '1'} data-mission={missionOpen ? '1' : undefined} data-kb={lift > 0 ? '1' : undefined} style={lift > 0 ? { '--mt-kb-lift': `${lift}px` } : undefined}>
+    <div className="mt-bottom" ref={rootRef} data-role="bottom" data-hidden={shown ? undefined : '1'} data-kb={lift > 0 ? '1' : undefined} style={lift > 0 ? { '--mt-kb-lift': `${lift}px` } : undefined}>
       {/* P11: Thread와 전달 칩은 칩 줄 위로 띄운다 */}
       <div className="mt-bottom-above">
       <ThreadPanel />
       {popOpen && <QueuePop q={q} texts={sentTexts} edit={{ editing: listEdit ? editing : null, startEdit: (d) => startEdit(d, 'list'), stopEdit }} onSaved={saveText} editingAt={editingAt} />}
-      {(lines.length > 0 || (missionOpen && q.pill)) && (
+      {lines.length > 0 && (
         <div className="mt-deliveries">
           {lines.map((d) => (editingAt === 'line' && editing.id === d.deliveryId ? (
             <DeliveryEdit key={d.deliveryId} d={d} text={editing.text} onDone={(saved) => { stopEdit(); if (saved != null) saveText(d.deliveryId, saved); }} />
           ) : <DeliveryLine key={d.deliveryId} d={d} texts={sentTexts} onEdit={(x) => startEdit(x, 'line')} />))}
-          {missionOpen && <QueuePill />}
         </div>
       )}
       </div>
@@ -513,7 +496,7 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
           <div className="mt-cmd-mirror" ref={mirRef} aria-hidden="true">
             <div className="mt-cmd-mirror-in" ref={mirInRef}>{parts.map((p, i) => (p.tag && p.tag.img ? <span key={i} className={`mt-cmd-img${p.live ? ' mt-cmd-live' : ''}`} data-img={p.tag.n}>{p.text}</span> : p.tag ? <span className={`mt-cmd-tag ${p.tag.lead ? 'to-' + p.tag.state : 'inline'}${p.live ? ' mt-cmd-live' : ''}${gazeOnly && p.tag.lead ? ' gaze' : ''}${flash && p.tag.lead ? ' flash' : ''}`} data-tag={p.tag.ref} key={flash && p.tag.lead ? 'f' + flash + ':' + i : i}>{p.text}</span> : <span key={i} className={p.live ? 'mt-cmd-live' : undefined} data-live={p.live ? '1' : undefined}>{p.text}</span>))}{'\u200b'}</div>
           </div>
-          <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={missionOpen ? t('mmTerr.barHint') : t('cmd.placeholder')} title={t('boardKeys.command')}
+          <textarea ref={taRef} className="mt-cmd-input" rows={1} style={fh.height ? { height: `${fh.height}px` } : undefined} value={text} placeholder={t('cmd.placeholder')} title={t('boardKeys.command')}
             onChange={(e) => { noteEdit(gate.current); setAuto(null); setText(e.target.value); setSel({ text: e.target.value, pos: e.target.selectionStart }); setPick(0); historyCleared(hist.current, e.target.value); }}
             onFocus={() => commandDraft.dispatchEvent(new Event('gazeask'))} onKeyDown={onKeyDown} onScroll={syncScroll} onSelect={(e) => { const v = e.target.value, pos = e.target.selectionStart; setSel((o) => (o && o.text === v && o.pos === pos ? o : { text: v, pos })); }} spellCheck={false} data-role="command"
             onPaste={(e) => {

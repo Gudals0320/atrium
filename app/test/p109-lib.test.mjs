@@ -54,9 +54,9 @@ test('P109 조건: 초점 대상 — 터미널·입력 칸·메모 편집·단�
   for (const [name, t] of no) assert.equal(spaceHoldReady(sp(t)), false, name);
 });
 
-test('P109 조건: 열린 화면(대화상자, 미션 맵, 출력 보기, 검색), 기다리는 입력이 있으면 아니다', () => {
+test('P109 조건: 열린 화면(대화상자, 내 대화, 출력 보기, 검색), 기다리는 입력이 있으면 아니다', () => {
   assert.equal(spaceHoldReady(sp(BODY), { dialog: { kind: 'spawn' } }), false);
-  assert.equal(spaceHoldReady(sp(BODY), { missionOpen: true }), false);
+  assert.equal(spaceHoldReady(sp(BODY), { covered: true }), false);
   assert.equal(spaceHoldReady(sp(BODY), { outputOpen: true }), false);
   assert.equal(spaceHoldReady(sp(BODY), { searchOpen: true }), false);
   assert.equal(spaceHoldReady(sp(BODY), { pending: true }), false, '노드에 들어가 터미널을 기다리는 중(H4)');

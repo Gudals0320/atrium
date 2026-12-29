@@ -64,7 +64,7 @@ export function badgeOf(sched, now, t) {
   if (sched.watch) return { text: String(sched.n), icon: 'eye', tip: t('p433.badgeTitle', { at: whenText(at, now, t), in: schedInText(at - now, t), n: sched.n }) }; // P433: 가장 이른 것이 조건 예약(다음 확인)
   return { text: String(sched.n), icon: sched.repeat ? 'repeat' : 'clock', tip: t('sched.badgeTitle', { at: whenText(at, now, t), in: schedInText(at - now, t), n: sched.n }) };
 }
-// 맵 카드·미션 메타 줄의 다음 때 글(가장 이른 것, 아이콘은 부르는 쪽 SchedMark.jsx). t를 주면 "내일 07:40"·"12/7(일) 11:00"
+// 휴대폰 줄의 다음 때 글(가장 이른 것, 아이콘은 부르는 쪽 SchedMark.jsx). t를 주면 "내일 07:40"·"12/7(일) 11:00"
 export const metaOf = (sched, now = Date.now(), t = null) => (sched && sched.n && sched.nextAt ? whenText(sched.nextAt, now, t) : null);
 
 // 판 전체 목록(패널 절): 열린 것만, 다음 때 순(같으면 번호 순)

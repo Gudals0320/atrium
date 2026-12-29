@@ -107,8 +107,8 @@ async function setupBoard() {
 // ---- 재기 ----
 const INIT = () => {
   if (window.__p356) return;
-  const P = window.__p356 = { phase: 'first', t0: performance.now(), first: null, by: { first: {}, re: {}, map: {}, move: {} }, ev: { first: {}, re: {}, map: {}, move: {} }, n: { first: 0, re: 0, map: 0, move: 0 }, ws: null, reAt: null, reFirst: null };
-  const SEL = '.mt-pmap .mt-ta-card, [data-role=mp-ready]';
+  const P = window.__p356 = { phase: 'first', t0: performance.now(), first: null, by: { first: {}, re: {}, }, ev: { first: {}, re: {} }, n: { first: 0, re: 0 }, ws: null, reAt: null, reFirst: null };
+  const SEL = '[data-role=mp-ready]';
   const tick = () => { if (!P.first && document.querySelector(SEL)) P.first = Math.round(performance.now()); if (P.reAt && !P.reFirst && P.reOpen) P.reFirst = Math.round(performance.now() - P.reAt); requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
   const Real = window.WebSocket;
@@ -238,12 +238,7 @@ async function shots() {
           await shot('8-session-live');
         }
         await pg.click('[data-action=mp-back]');
-        await pg.click('[data-action=mp-tab-map]'); await shot('9-map-tree');
-        await pg.click('[data-action=mp-fullmap]');
-        const full = await pg.waitForSelector('[data-role=mp-fullmap-host] .mt-pmap, [data-role=mp-fullmap-host] [data-role=phone]', { timeout: 60000 }).then(() => true, () => false);
-        await sleep(2500); await shot('10-fullmap');
-        check('[' + lang + '] 전체 맵은 누를 때 읽는다(fullmap.js)', full, '');
-        await pg.click('[data-action=mp-fullmap-close]').catch(() => {}); await sleep(800);
+        await pg.click('[data-action=mp-tab-talks]'); await shot('9-talks');
         await pg.click('[data-action=mp-new]'); await pg.waitForSelector('[data-role=mp-spawn] [data-action=mp-spawn-go]', { timeout: 20000 }); await shot('11-new-session'); await pg.mouse.click(195, 40); await sleep(300);
         // 알림을 누른 주소(?open=)는 그 세션 화면을 바로 연다
         const p2 = await ctx.newPage();
@@ -258,7 +253,6 @@ async function shots() {
   });
 }
 
-
 // ---- P356: 할 일 카드. P372부터 리드 haiku 신원으로 lib/board-agent.mjs(옛 길: 셸 칸에서 atrium-child ask → 셸은 not_board_session, 카드 0장) ----
 async function cards() {
   const { boardAgent } = await import('./lib/board-agent.mjs');
@@ -268,7 +262,7 @@ async function cards() {
   check('할 일 카드 ' + c.length, c.length >= 3, c.map((x) => x.name + ':' + x.question));
 }
 
-// ---- P356: 시안·마무리 그림(휴대폰 390×844·393×793 실제 크기, PC 세션 맵) ----
+// ---- P356: 시안·마무리 그림(휴대폰 390×844·393×793 실제 크기) ----
 const SIZES = (process.env.P356_SIZES || '390x844,393x793').split(',').map((x) => x.split('x').map(Number));
 async function shots356() {
   const pw = await import('playwright');
@@ -290,131 +284,15 @@ async function shots356() {
         await pg.click('[data-action=mp-tab-home]'); await shot('1-home');
         await pg.evaluate(() => { const b = document.querySelector('.mt-mp-body'); if (b) b.scrollTop = b.scrollHeight; }); await shot('2-home-end');
         await pg.click('[data-action=mp-tab-sessions]'); await shot('3-sessions');
-        await pg.click('[data-action=mp-tab-map]');
-        const okMap = await pg.waitForSelector('[data-role=mp-map] .mt-ta-card', { timeout: 30000 }).then(() => true, () => false);
-        if (!okMap) { await shot('4-map-fail'); throw new Error('map'); }
-        await sleep(1500); await shot('4-map-open');
-        const info = await pg.evaluate(() => ({ cards: document.querySelector('[data-role=ta-world]').dataset.cards, drawn: document.querySelectorAll('[data-role=mp-map] .mt-ta-slot').length, view: window.__mtMap.view(), asker: !!document.querySelector('[data-role=mp-map] .mt-ta-card[data-name=asker]') }));
-        log(tag + ' 처음 맵 ' + JSON.stringify(info));
-        check('[' + tag + '] 처음 맵은 첫 응답 필요 카드를 읽히는 배율(0.9 이상)로, 화면 밖 카드는 그리지 않는다', info.asker && info.view.k >= 0.9 && Number(info.drawn) < Number(info.cards), info);
-        await pg.click('[data-action=ta-fit]'); await sleep(900); await shot('5-map-fit');
-        const fitV = await pg.evaluate(() => window.__mtMap.view());
-        check('[' + tag + '] 맞춤은 폴더 띠 폭(읽히는 배율 0.26 이상)', fitV.k >= 0.26, fitV);
-        await pg.evaluate(() => { const v = window.__mtMap.view(); window.__mtMap.set({ k: 0.12, x: 10, y: 10 }); }); await sleep(900); await shot('6-map-far');
-        await pg.evaluate(() => window.__mtMap.set({ k: 0.3, x: 10, y: 10 })); await sleep(900); await shot('7-map-far30');
-        await pg.click('[data-role=pl-count][data-tier=review]').catch(() => {}); await sleep(1300); await shot('8-map-chip-done');
-        const went = await pg.evaluate(() => !!document.querySelector('[data-role=mp-map] .mt-ta-card[data-name=lead]'));
-        check('[' + tag + '] 작업 완료 알약을 누르면 그 카드로 간다', went);
-        await pg.click('[data-role=pl-attn]').catch(() => {}); await sleep(1300); await shot('9-map-chip-need');
-        await pg.click('[data-role=mp-map] .mt-ta-card[data-name=asker]'); const opened = await pg.waitForSelector('[data-role=mp-session]', { timeout: 15000 }).then(() => true, () => false);
-        check('[' + tag + '] 카드를 누르면 세션 화면', opened);
-        await shot('10-session');
+        await pg.click('[data-action=mp-tab-talks]'); await shot('4-talks');
+        await pg.click('[data-action=mp-tab-sessions]'); await pg.click('[data-role=mp-row][data-name=asker] .mt-mp-row-hit'); const opened = await pg.waitForSelector('[data-role=mp-session]', { timeout: 15000 }).then(() => true, () => false);
+        check('[' + tag + '] 줄을 누르면 세션 화면', opened);
+        await shot('5-session');
         check('[' + tag + '] 화면 오류 없음', !errs.length, errs);
         await ctx.close();
       }
-      // PC 세션 맵(같은 판, 판 화면)
-      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: lang === 'ko' ? 'ko-KR' : 'en-US' });
-      const p0 = await ctx.newPage(); await pair(p0); await p0.close();
-      const pg = await ctx.newPage();
-      await pg.goto('http://localhost:' + SIM + '/');
-      await pg.waitForFunction(() => window.__mt && window.__mt.getState && window.__mt.getState().boardLoaded, null, { timeout: 60000 }); await sleep(2000);
-      await pg.click('[data-role=sessions-pill]'); await pg.waitForSelector('[data-role="mission"] .mt-ta-card', { timeout: 30000 }); await sleep(2500);
-      await pg.screenshot({ path: path.join(OUT, lang + '-pc-map.png') });
-      await ctx.close();
     } finally { await browser.close(); }
   });
-}
-
-// ---- P356: 맵 탭 재기(새 맵 탭 vs 옛 "전체 맵", P356_OLD=1이면 옛 빌드의 전체 맵 단추). 같은 59세션 판, 390×844 터치, CDP ----
-async function mapMeasure() {
-  const pw = await import('playwright');
-  const OLD = process.env.P356_OLD === '1';
-  const rows = [];
-  await withSim(async () => {
-    const browser = await pw.chromium.launch({ headless: true, ...(chromeExe ? { executablePath: chromeExe } : {}) });
-    try {
-      const ctx = await browser.newContext(ctxOpts());
-      const p0 = await ctx.newPage(); await pair(p0); await p0.close();
-      for (let rep = 0; rep < Number(process.env.P356_REPS || 3); rep++) {
-        const pg = await ctx.newPage();
-        const errs = []; pg.on('pageerror', (e) => errs.push(e.message));
-        let statics = 0; const files = {};
-        let phase = 'first';
-        pg.on('response', async (r) => { try { const u = new URL(r.url()); if (!/\.(js|css|woff2?)$/.test(u.pathname)) return; const b = await r.body(); if (phase === 'map') { statics += b.length; files[u.pathname] = b.length; } } catch {} });
-        await pg.addInitScript(INIT);
-        await pg.addInitScript(() => { try { localStorage.setItem('mt.mobileTab', 'home'); } catch {} });
-        const cdp = await ctx.newCDPSession(pg);
-        await cdp.send('Performance.enable');
-        const heap = async () => { await cdp.send('HeapProfiler.collectGarbage').catch(() => {}); await sleep(300); const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value])); return { heapMB: Math.round(m.JSHeapUsedSize / 1e5) / 10, nodes: m.Nodes }; };
-        await pg.goto('http://localhost:' + SIM + '/');
-        await pg.waitForSelector('[data-role=mp-ready]', { state: 'attached', timeout: 60000 });
-        await sleep(5000);
-        const h0 = await heap();
-        phase = 'map';
-        await pg.evaluate(() => { const P = window.__p356; P.phase = 'map'; P.mapAt = performance.now(); P.mapFirst = null; const tick = () => { if (!P.mapFirst && document.querySelector('.mt-ta-card')) P.mapFirst = Math.round(performance.now() - P.mapAt); else if (!P.mapFirst) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
-        await pg.click('[data-action=mp-tab-map]');
-        if (OLD) await pg.click('[data-action=mp-fullmap]');
-        const okFirst = await pg.waitForFunction(() => window.__p356.mapFirst != null, null, { timeout: 60000 }).then(() => true, () => false);
-        if (!okFirst) { await pg.screenshot({ path: path.join(OUT, 'map-fail-' + rep + '.png') }).catch(() => {}); throw new Error('맵 첫 카드 없음 ' + JSON.stringify({ errs, body: await pg.evaluate(() => ({ text: (document.querySelector('.mt-mp-body') || document.body).innerText.slice(0, 200), map: window.__mtMap && window.__mtMap.map() ? { n: (window.__mtMap.map().nodes || []).length, keys: Object.keys(window.__mtMap.map()), first: JSON.stringify((window.__mtMap.map().nodes || [])[0]) } : null, rows: window.__mtMobile.state().rows.size, row0: [...window.__mtMobile.state().rows.keys()][0] })) })); }
-        await sleep(5000);
-        const h1 = await heap();
-        const a = await pg.evaluate(() => { const P = window.__p356; return { first: P.mapFirst, n: P.n.map, by: P.by.map, ev: P.ev.map, drawn: document.querySelectorAll('.mt-ta-slot').length, cards: (document.querySelector('[data-role=ta-world]') || {}).dataset ? document.querySelector('[data-role=ta-world]').dataset.cards || null : null }; });
-        // 손가락 움직이기(CDP 터치): 끌기 60번(오래 끌기) → 힙, 두 손가락 확대·축소 16번. 그동안 rAF 간격(프레임 시간)을 잰다
-        await pg.evaluate(() => { const P = window.__p356; P.phase = 'move'; });
-        const vp = await pg.$('[data-role=ta-viewport]');
-        const bx = await vp.boundingBox();
-        const cx = Math.round(bx.x + bx.width / 2), cy = Math.round(bx.y + bx.height / 2);
-        const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x: Math.round(x), y: Math.round(y), id: i })) });
-        const frames = async (fn) => {
-          const met = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
-          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 }); // 휴대폰에 가깝게 CPU 4배 느리게
-          const m0 = await met();
-          await pg.evaluate(() => { window.__fr = []; window.__frOn = true; const f = (t) => { if (!window.__frOn) return; window.__fr.push(t); requestAnimationFrame(f); }; requestAnimationFrame(f); });
-          await fn();
-          const ts = await pg.evaluate(() => { window.__frOn = false; return window.__fr; });
-          const m1 = await met();
-          await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-          const per = (k) => (ts.length > 1 ? Math.round((m1[k] - m0[k]) * 1000 / (ts.length - 1) * 100) / 100 : null);
-          const d = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b);
-          const q = (p) => (d.length ? Math.round(d[Math.min(d.length - 1, Math.floor(d.length * p))] * 10) / 10 : null);
-          return { n: d.length, p50: q(0.5), p95: q(0.95), max: d.length ? Math.round(d[d.length - 1]) : null, over20: d.length ? Math.round(d.filter((x) => x > 20).length / d.length * 1000) / 10 : null, taskMsPerFrame: per('TaskDuration'), scriptMsPerFrame: per('ScriptDuration'), styleLayoutMsPerFrame: Math.round(((m1.RecalcStyleDuration - m0.RecalcStyleDuration) + (m1.LayoutDuration - m0.LayoutDuration)) * 1000 / Math.max(1, ts.length - 1) * 100) / 100 };
-        };
-        const panF = await frames(async () => {
-          for (let i = 0; i < 60; i++) {
-            const dx = (i % 4 < 2 ? 1 : -1) * 150, dy = (i % 3 === 0 ? 1 : -1) * 220;
-            await touch('touchStart', [[cx, cy]]);
-            for (let s = 1; s <= 12; s++) { await touch('touchMove', [[cx + dx * s / 12, cy + dy * s / 12]]); await sleep(16); }
-            await touch('touchEnd', []);
-            await sleep(60);
-          }
-        });
-        await sleep(1500);
-        const hPan = await heap();
-        const drawnPan = await pg.evaluate(() => document.querySelectorAll('.mt-ta-slot').length);
-        const pinchF = await frames(async () => {
-          for (let i = 0; i < 16; i++) {
-            const out = i % 2 === 0, d0 = out ? 160 : 60, d1 = out ? 60 : 160;
-            await touch('touchStart', [[cx - d0 / 2, cy], [cx + d0 / 2, cy]]);
-            for (let s = 1; s <= 12; s++) { const d = d0 + (d1 - d0) * s / 12; await touch('touchMove', [[cx - d / 2, cy], [cx + d / 2, cy]]); await sleep(16); }
-            await touch('touchEnd', []);
-            await sleep(80);
-          }
-        });
-        await pg.click('[data-action=ta-fit]').catch(() => {});
-        await sleep(3000);
-        const h2 = await heap();
-        const b = await pg.evaluate(() => { const P = window.__p356; return { n: P.n.move, by: P.by.move, ev: P.ev.move, drawn: document.querySelectorAll('.mt-ta-slot').length }; });
-        const row = { rep, old: OLD, mapFirstMs: a.first, mapKB: kb(a.n), mapBy: a.by, mapEv: a.ev, staticKB: kb(statics), files, drawnOpen: a.drawn, cards: a.cards, heap0: h0, heapMap: h1, heapAfterPan: hPan, drawnPan, panFrames: panF, pinchFrames: pinchF, heapAfterMove: h2, moveKB: kb(b.n), moveBy: b.by, moveEv: b.ev, drawnAfter: b.drawn, errors: errs };
-        rows.push(row);
-        log('#' + rep + (OLD ? ' 옛 전체 맵' : ' 맵 탭') + ' 첫 카드 ' + a.first + 'ms / 받은 ' + row.mapKB + 'KB(API·이벤트) + 정적 ' + row.staticKB + 'KB / 힙 ' + h0.heapMB + '→' + h1.heapMB + '→움직인 뒤 ' + h2.heapMB + 'MB / DOM ' + h1.nodes + '→' + h2.nodes + ' / 그린 카드 ' + a.drawn + '/' + a.cards + ' / 움직이는 동안 받은 ' + row.moveKB + 'KB / 오래 끈 뒤 힙 ' + hPan.heapMB + 'MB / 끌기 프레임 ' + JSON.stringify(panF) + ' / 두 손가락 ' + JSON.stringify(pinchF));
-        if (rep === 0) await pg.screenshot({ path: path.join(OUT, (OLD ? 'old' : 'new') + '-map.png') }).catch(() => {});
-        await pg.close();
-      }
-      await ctx.close();
-    } finally { await browser.close(); }
-  });
-  fs.writeFileSync(path.join(OUT, (OLD ? 'old' : 'new') + '-map-measure.json'), JSON.stringify(rows, null, 2));
-  check('맵 재기 끝', rows.length > 0 && rows.every((x) => !x.errors.length), rows.map((x) => x.errors));
 }
 
 async function stopBoard() {
@@ -430,7 +308,6 @@ try {
   else if (WHAT === 'stop') await stopBoard();
   else if (WHAT === 'cards') await cards();
   else if (WHAT === 'shots356') await shots356();
-  else if (WHAT === 'mapmeasure') await mapMeasure();
   else if (WHAT === 'backend-stop') log(atrium('backend', 'stop').slice(0, 200));
   else if (WHAT === 'backend-start') log(atrium('backend', 'start').slice(0, 200));
   else if (WHAT === 'status') { const l = call('session.list'); log(JSON.stringify(l.reduce((m, s) => ((m[s.state] = (m[s.state] || 0) + 1), m), {})) + ' n=' + l.length); }

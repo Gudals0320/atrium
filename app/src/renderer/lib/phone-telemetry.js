@@ -154,7 +154,7 @@ export class TeleBuffer {
 // 홈 화면 앱인지(sd), 키보드가 열렸는지(kb). 값은 CSS px(소수 한 자리). 잘림 = rb - (vt + vh)
 // P358: 화면마다 한 번(sc: home | sessions | map | session | kb). 더한 값: 뿌리 높이(ph), html·body 높이(hh·bh), 화면 높이로 늘렸나(tl)
 export const LAY_FIELDS = ['iw', 'ih', 'ch', 'vh', 'vt', 'sw', 'sh', 'st', 'sr', 'sb', 'sl', 'rb', 'tb', 'ph', 'hh', 'bh'];
-export const LAY_SCREENS = ['home', 'sessions', 'map', 'session', 'kb'];
+export const LAY_SCREENS = ['home', 'sessions', 'talks', 'session', 'kb'];
 const n1 = (v) => (typeof v === 'number' && Number.isFinite(v) && Math.abs(v) < 1e5 ? Math.round(v * 10) / 10 : null);
 export function layoutLine(m = {}, at = Date.now()) {
   const lay = {};

@@ -221,7 +221,7 @@ async function layout() {
 
 // ---------- publish ----------
 // README가 쓰는 그림만 .github/images/로 옮긴다. 공개 검사가 1MiB 넘는 파일을 막는다
-export const README_IMAGES = ['board', 'your-turn', 'agents', 'dock', 'sidebar', 'remote', 'devices'];
+export const README_IMAGES = ['board', 'your-turn', 'dock', 'sidebar', 'remote', 'devices'];
 function publish() {
   for (const n of README_IMAGES) {
     const src = path.join(OUT, `${n}.png`);

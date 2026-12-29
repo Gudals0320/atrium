@@ -1,4 +1,4 @@
-// P8(K4) 창 쪽 순수 규칙: 하위 세션 머리줄 글, 사이드바·미션 맵의 나무 순서(부모 아래에 자식, 들여 쓰기). 단위 시험이 있다(test/p8-lib.test.mjs).
+// P8(K4) 창 쪽 순수 규칙: 하위 세션 머리줄 글, 사이드바의 나무 순서(부모 아래에 자식, 들여 쓰기). 단위 시험이 있다(test/p8-lib.test.mjs).
 // 세션 요약의 branch(백엔드 branch.mjs summaryExtra): { depth, parentSessionId, parentName, parentOpen, child, role, worktree, children }
 // P159: 모두 일 관계 기준(부모 = 일 부모, 단계 = 일 단계, 역할 = 일 역할, children = 일 자식 수). 띄운 세션은 lineageParentSessionId
 
@@ -22,7 +22,7 @@ export function branchLabel(s) {
 export const spawnOrder = (orderOf, bornOf, rest = () => 0) => (a, b) => (orderOf(a) ?? Infinity) - (orderOf(b) ?? Infinity) || (bornOf(a) || 0) - (bornOf(b) || 0) || rest(a, b);
 
 // 나무 순서: 부모가 목록에 있으면 그 바로 아래에(형제끼리는 kidCmp, 없으면 cmp 순서), 없으면 뿌리. → [{ item, indent }]
-// idOf·parentOf로 요약(sessionId, parentSessionId)과 미션 맵 노드(id, parentId) 모두에 쓴다. 고리는 끊는다
+// idOf·parentOf로 요약(sessionId, parentSessionId)과 다른 꼴에 같이 쓴다. 고리는 끊는다
 export function treeOrder(list, { cmp = () => 0, kidCmp = null, idOf = (x) => x.sessionId, parentOf = (x) => x.parentSessionId || null } = {}) {
   const ids = new Set(list.map(idOf));
   const kids = new Map();
