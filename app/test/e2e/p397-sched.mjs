@@ -199,6 +199,8 @@ async function pc() {
 
 // --tray-start: 창·초점 없이 트레이와 백엔드. 트레이 "열기"로 창이 뜨고, 두 번째 --tray-start 실행도 창을 열지 않는다
 async function tray() {
+  // 데이터 폴더를 함께 쓰는 다른 시험이 트레이를 꺼 두면 창 없는 앱은 스스로 끝난다
+  call('settings.set', { key: 'tray', value: true });
   const { _electron: electron } = await import('playwright');
   const env = Object.fromEntries(Object.entries({ ...process.env, ...ENV }).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)));
   const app = await electron.launch({ args: ['.', '--dev', '--tray-start', '--remote-debugging-port=' + DEBUG], cwd: path.join(REPO, 'app'), env, timeout: 60000 });

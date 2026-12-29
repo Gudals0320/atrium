@@ -42,7 +42,7 @@ if (STAGE === 'clean') {
   let names = [];
   try { names = JSON.parse(atrium('ls', '--json')).map((s) => s.name); } catch (e) { log('목록 실패', e.message.slice(0, 200)); }
   for (const n of names) { try { log('끄기', atrium('kill', n, '--yes').trim().split('\n').slice(-1)[0]); } catch (e) { log('끄기 실패', n, e.message.slice(0, 160)); } }
-  try { log('터미널 서버 멈춤', atrium('herdr', 'stop', '--yes').trim().slice(0, 300)); } catch (e) { log('멈춤 실패', e.message.slice(0, 200)); }
+  try { log('터미널 서버 멈춤', atrium('terminal', 'stop', '--yes').trim().slice(0, 300)); } catch (e) { log('멈춤 실패', e.message.slice(0, 200)); }
   try { log('백엔드 멈춤', atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('백엔드 멈춤 실패', e.message.slice(0, 200)); }
   if (fs.existsSync(path.join(TREPO, '.git'))) {
     for (const line of git('worktree', 'list', '--porcelain').split(/\r?\n/)) {

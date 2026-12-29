@@ -48,7 +48,7 @@ if (STAGE === 'clean') {
   let names = [];
   try { names = JSON.parse(atrium('--json', 'ls')).map((s) => s.name); } catch (e) { try { names = JSON.parse(atrium('ls', '--json')).map((s) => s.name); } catch (e2) { log('목록 실패', e2.message.slice(0, 200)); } }
   for (const n of names) { try { log('끄기', atrium('kill', n, '--yes').trim().split('\n').slice(-1)[0]); } catch (e) { log('끄기 실패', n, e.message.slice(0, 160)); } }
-  try { log('herdr 멈춤', atrium('herdr', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('herdr 멈춤 실패', e.message.slice(0, 200)); }
+  try { log('터미널 서버 멈춤', atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('터미널 서버 멈춤 실패', e.message.slice(0, 200)); }
   try { log('백엔드 멈춤', atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('백엔드 멈춤 실패', e.message.slice(0, 200)); }
   process.exit(0);
 }
@@ -77,8 +77,8 @@ async function open() {
   await sleep(800);
 }
 // 노드 머리줄의 단추는 마우스를 올려야 보인다
-// 노드가 커서(1440×810) 맞추면 배율이 0.7 아래라 머리줄 단추가 숨는다(.z-small). 배율 0.8로 머리줄 왼쪽을 화면에 둔다
-const zoomOn = async (name) => { const s = await sess(name); await page.evaluate((id) => { const st = window.__mt.getState(); const r = st.nodes.get(id); st.setViewport({ x: 200 - r.x * 0.8, y: 160 - r.y * 0.8, zoom: 0.8 }); }, s.id); await sleep(900); };
+// 노드가 커서(1440×810) 맞추면 배율이 0.7 아래라 머리줄 단추가 숨는다(.z-small). 배율 0.8로 단추가 있는 머리줄 오른쪽 끝을 화면에 둔다
+const zoomOn = async (name) => { const s = await sess(name); await page.evaluate((id) => { const st = window.__mt.getState(); const r = st.nodes.get(id); st.setViewport({ x: document.querySelector('.react-flow').clientWidth - 90 - (r.x + r.w) * 0.8, y: 160 - r.y * 0.8, zoom: 0.8 }); }, s.id); await sleep(900); };
 const nodeMenu = async (name) => { await zoomOn(name); const h = page.locator(`.mt-node[data-name="${name}"]`).first(); await h.hover({ timeout: 5000 }).catch(() => {}); await sleep(300); await page.locator(`.mt-node[data-name="${name}"] [data-action=node-menu]`).first().click({ timeout: 5000, force: true }); await sleep(600); };
 const envOf = async (name) => {
   const s = await sess(name);
@@ -92,9 +92,10 @@ const cmd = (pe, args, ms = 150000) => new Promise((resolve) => execFile(process
 // 창에서 읽기: 노드 머리줄의 역할 칩, 사이드바 줄(들여쓰기, 역할)
 const chip = (name) => page.evaluate((n) => { const e = document.querySelector(`.mt-node[data-name="${n}"] [data-role=branch]`); return e ? e.textContent : null; }, name);
 const sideRow = (name) => page.evaluate((n) => { const e = document.querySelector(`.mt-sb2-row[data-name="${n}"]`); if (!e) return null; const r = e.querySelector('.mt-sb2-role'); return { indent: e.dataset.indent, pad: e.style.paddingLeft, role: r ? r.textContent : null }; }, name);
+// 부모는 일 부모(workParent*)다. 떼기는 계보(parentSessionId)를 남기고 일 관계만 푼다(P159)
 async function view(name) {
   const s = await sess(name);
-  return { parent: s && s.branch ? s.branch.parentName : null, parentSessionId: s && s.branch ? s.branch.parentSessionId : null, child: s && s.branch ? s.branch.child : null, role: s && s.branch ? s.branch.role : null, depth: s && s.branch ? s.branch.depth : null, chip: await chip(name), side: await sideRow(name) };
+  return { parent: s && s.branch ? s.branch.workParentName : null, parentSessionId: s && s.branch ? s.branch.workParentSessionId : null, child: s && s.branch ? s.branch.child : null, role: s && s.branch ? s.branch.role : null, depth: s && s.branch ? s.branch.depth : null, chip: await chip(name), side: await sideRow(name) };
 }
 const linkBetween = async (from, to) => { const g = await call('link.list').catch(() => null); const list = Array.isArray(g) ? g : (g && g.links) || []; const a = await sess(from), b = await sess(to); return list.find((l) => l.from === a.id && l.to === b.id && !l.removedAt) || null; };
 async function openLinkPanel(from, to) {
@@ -188,7 +189,7 @@ try {
   const meLead = await cmd(leadEnv, ['me']);
   save(`p81-${STAGE}-1-me-lead`, meLead.out);
   if (STAGE === 'after') {
-    step('1. atrium me(B): 부모 lead와 역할', me1.code === 0 && /부모: @lead/.test(me1.out) && /워커/.test(me1.out), me1.out);
+    step('1. atrium me(B): 부모 lead와 역할', me1.code === 0 && /상위: @lead/.test(me1.out) && /워커/.test(me1.out), me1.out);
     step('1. atrium me(A): 하위 세션 B', meLead.code === 0 && new RegExp(`@${N.b}`).test(meLead.out), meLead.out);
     const js = await cmd(bEnv, ['me', '--json']);
     let j = null; try { j = JSON.parse(js.out); } catch {}
@@ -233,9 +234,11 @@ try {
   await fit(headKey);
   await shot(`p81-${STAGE}-2-after-board`);
   if (STAGE === 'after') {
+    const kill2 = await cmd(leadEnv, ['child-kill', N.b, '--json'], 30000);
+    save(`p81-${STAGE}-2-childkill`, kill2.out);
     step('2. 뗀 뒤: 부모 기록 없음, 머리줄·사이드바 역할 없음', !b2.parentSessionId && !b2.role && !(b2.chip || '').includes('lead') && !(b2.side && b2.side.role), b2);
-    step('2. 뗀 뒤: atrium children에 없고 child-wait(끄기 범위)는 not_parent', !m2.inChildren && !m2.childWaitScope, { children: kids2.out, wait: wait2.out.slice(0, 200) });
-    step('2. 뗀 뒤: atrium me(B)는 부모 없음', /부모 없음/.test(me2.out), me2.out);
+    step('2. 뗀 뒤: atrium children에 없고 child-kill(끄기 범위)은 not_sub로 거부, B는 그대로 떠 있다', !m2.inChildren && kill2.code !== 0 && /not_sub/.test(kill2.out) && !!(await sess(N.b)), { children: kids2.out, kill: kill2.out.slice(0, 300) });
+    step('2. 뗀 뒤: atrium me(B)는 부모 없음', /상위: 없음/.test(me2.out), me2.out);
   } else note('2. 선만 끊은 뒤 남는 것(고치기 전)', m2);
 
   // ---------- 3. 선 끊기 확인의 두 고르기 ----------
@@ -275,7 +278,7 @@ try {
   save(`p81-${STAGE}-4-child-head`, hr.out);
   if (STAGE === 'after') {
     step('4. --head 응답 글', hr.code === 0 && /헤드로 띄웠다/.test(hr.out) && /너의 워커가 아니다/.test(hr.out), hr.out);
-    await until(async () => { const s = await sess(N.h); return s && !s.branch.parentSessionId; }, 60000, 1000);
+    await until(async () => { const s = await sess(N.h); return s && !s.branch.workParentSessionId; }, 60000, 1000);
     const h4 = await view(N.h);
     step('4. 첫 요청 뒤 판이 부모 관계를 뗐다', !h4.parentSessionId && !h4.role, h4);
     const g = await call('board.get');
@@ -285,7 +288,7 @@ try {
     const hEnv = await envOf(N.h);
     const meh = await cmd(hEnv, ['me']);
     save(`p81-${STAGE}-4-me-${N.h}`, meh.out);
-    step('4. atrium me(헤드)는 부모 없음', /부모 없음/.test(meh.out), meh.out);
+    step('4. atrium me(헤드)는 부모 없음', /상위: 없음/.test(meh.out), meh.out);
   } else note('4. --head(고치기 전)', hr.out.slice(0, 400));
   await sleep(2000);
   await fit(headKey);

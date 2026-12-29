@@ -19,7 +19,7 @@ process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: path.join(DEV, 'p284', 'convos'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'p284-none-',
+  ATRIUM_CLAUDE_PROJECTS: path.join(DEV, 'p284', 'convos'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_ANSWER_LIST_MS: '0', ATRIUM_TEST_PREFIX: 'p284-none-',
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(ENV.ATRIUM_CLAUDE_PROJECTS, { recursive: true });

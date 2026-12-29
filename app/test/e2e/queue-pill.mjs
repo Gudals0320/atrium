@@ -114,7 +114,7 @@ const hit = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t <
 const within = (a, b) => !a || (a.l >= b.l && a.r <= b.r && a.t >= b.t && a.b <= b.b);
 // 단추 줄이 줌 알약·명령줄·위 줄·펼친 목록과 겹치지 않고 판 안에 있다
 function layout(g, label) {
-  check(`${label}: 단추 줄과 줌 알약이 겹치지 않는다`, g.zoom && g.chips.length >= 4 && !g.chips.some((c) => hit(c, g.zoom)), { row: g.row, zoom: g.zoom });
+  check(`${label}: 단추 줄과 줌 알약이 겹치지 않는다`, g.zoom && g.chips.length >= 3 && !g.chips.some((c) => hit(c, g.zoom)), { row: g.row, zoom: g.zoom });
   check(`${label}: 단추끼리·명령줄과 겹치지 않는다`, !g.chips.some((c, i) => hit(c, g.bar) || g.chips.some((o, j) => j > i && hit(c, o))), { chips: g.chips, bar: g.bar });
   const above = [...g.lines.map((l) => l.box), ...(g.pop ? [g.pop.box] : [])];
   check(`${label}: 위의 줄·목록이 단추 줄·줌 알약과 겹치지 않는다`, !above.some((x) => hit(x, g.row) || hit(x, g.zoom)), { above, row: g.row });

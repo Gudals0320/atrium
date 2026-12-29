@@ -384,6 +384,8 @@ async function func() {
     await drag(wsSel('infra'), `[data-sb="group"][data-group="${gF.id}"]`);
     let gs = await groups();
     check('끌기: 워크스페이스를 그룹 머리줄에 놓으면 그 그룹 끝에 든다', gs.find((g) => g.id === gF.id).members.slice(-1)[0] === k.infra, gs.map((g) => [g.name, g.members.length]));
+    // 모두 접기는 그룹도 접는다. 그 안의 줄을 끌어내려면 그룹을 편다
+    await click(page, `[data-sb="group"][data-group="${gF.id}"] [data-action="fold"]`);
     await drag(wsSel('infra'), '[data-sb="group"][data-group=""]');
     await drag(wsSel('lab'), '[data-sb="group"][data-group=""]');
     gs = await groups();
@@ -439,7 +441,7 @@ async function func() {
 
 async function clean() {
   try { for (const s of sessions()) { try { atrium('kill', s.sessionId, '--yes', '--delete'); } catch (e) { log('끄기 실패', s.name, e.message.slice(0, 160)); } } } catch (e) { log('목록 실패', e.message.slice(0, 160)); }
-  try { log('herdr 멈춤', atrium('herdr', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('herdr 멈춤 실패', e.message.slice(0, 200)); }
+  try { log('터미널 서버 멈춤', atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('터미널 서버 멈춤 실패', e.message.slice(0, 200)); }
   try { log('백엔드 멈춤', atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('백엔드 멈춤 실패', e.message.slice(0, 200)); }
   for (const d of [F.hub, F.web, F.docs, F.api, F.lab, F.tools, F.infra]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { log('지우기 실패', d, e.message.slice(0, 120)); } }
 }

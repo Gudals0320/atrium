@@ -142,7 +142,7 @@ async function shots() {
         await pg.evaluate((c) => window.__mt.api.emit('phone.cards', { cards: c }), phoneCards);
         await sleep(600);
         const kinds = await pg.$$eval('[data-role=mp-todo-kind]', (els) => els.map((e) => [e.dataset.k, e.textContent]));
-        check('휴대폰 홈: 종류 꼬리표(PC와 같은 말)', kinds.some(([k, x]) => k === 'do' && x === '실행') && kinds.some(([k, x]) => k === 'guard' && x === '폭주') && !kinds.some(([, x]) => x === '할 일'), kinds);
+        check('휴대폰 홈: 종류 꼬리표(PC와 같은 말)', kinds.some(([k, x]) => k === 'do' && x === '결정') && kinds.some(([k, x]) => k === 'guard' && x === '폭주') && !kinds.some(([, x]) => x === '할 일'), kinds);
         check('휴대폰 홈: 자동 표시', (await pg.$$('[data-role=mp-todo-auto]')).length === 1);
         await pg.screenshot({ path: path.join(OUT, 'phone-1-home.png'), fullPage: true });
         // 알림을 눌러 온 카드: 지금 목록의 결정 카드

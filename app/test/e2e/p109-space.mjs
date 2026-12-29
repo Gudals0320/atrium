@@ -42,7 +42,7 @@ const killAll = () => { for (const s of sessions()) { try { atrium('kill', s.ses
 
 if (STAGE === 'clean') {
   try { killAll(); } catch (e) { log('목록 실패', e.message.slice(0, 160)); }
-  try { log('herdr 멈춤', atrium('herdr', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('herdr 멈춤 실패', e.message.slice(0, 200)); }
+  try { log('터미널 서버 멈춤', atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('터미널 서버 멈춤 실패', e.message.slice(0, 200)); }
   try { log('백엔드 멈춤', atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('백엔드 멈춤 실패', e.message.slice(0, 200)); }
   for (const p of Object.values(F)) rmrf(p);
   process.exit(0);
