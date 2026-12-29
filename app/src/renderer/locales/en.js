@@ -3209,6 +3209,7 @@ export default {
     askOther: 'Waiting for your answer',
     answerInTerminal: 'Answer in the terminal',
     steps: 'Tasks {n}',
+    crew: { title: 'Child sessions', running: '{n} working', wait: '{n} waiting for an answer', error: '{n} failed', more: '{n} more', under: 'Workers running: {n}' },
     sub: {
       title: 'Subagents', running: '{n} working', done: '{n} done', failed: '{n} failed', cancelled: '{n} cancelled', more: '{n} more',
       state: { pending: 'Waiting', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' },

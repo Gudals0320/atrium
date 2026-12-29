@@ -3211,6 +3211,7 @@ export default {
     askOther: '답을 기다리고 있습니다',
     answerInTerminal: '터미널에서 답하기',
     steps: '할 일 {n}',
+    crew: { title: '하위 세션', running: '{n}개 작업 중', wait: '답 대기 {n}', error: '오류 {n}', more: '외 {n}개', under: '워커 {n} 작업 중' },
     sub: {
       title: '서브에이전트', running: '{n}개 작업 중', done: '{n}개 끝남', failed: '실패 {n}', cancelled: '취소 {n}', more: '외 {n}개',
       state: { pending: '기다리는 중', done: '끝남', failed: '실패', cancelled: '취소됨' },

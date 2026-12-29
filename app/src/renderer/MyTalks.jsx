@@ -15,6 +15,8 @@ import { talk, useTalkVer, usePaneTerm, flipPane, readPane, usePicking, setPicki
 import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, dragMax, rowUnder, STEP_MS, sendFace, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
+import { CrewStrip } from './CrewStrip.jsx'; // 일하는 하위 세션의 줄
+import { toCard } from './to-card.js';
 import { PaneQueue } from './DeliveryQueue.jsx';
 import { canRead, canStop, isAsking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
@@ -375,7 +377,7 @@ function Talk({ s, st, card, more, shown, acts }) {
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
-        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={ask} /> : <Asleep s={s} />}
+        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={<><Crew id={id} />{ask}</>} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
       {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
@@ -385,6 +387,7 @@ function Talk({ s, st, card, more, shown, acts }) {
     </>
   );
 }
+const Crew = ({ id }) => <CrewStrip sessions={useStore((st) => st.sessions)} id={id} onOpen={toCard} />;
 function Term({ s, tick, acts }) {
   const ref = useRef(null), [z, setZ] = useState(null);
   useLayoutEffect(() => { const el = ref.current; const fit = () => { if (el.clientWidth && el.clientHeight) setZ((o) => (o && o.w === el.clientWidth && o.h === el.clientHeight ? o : { w: el.clientWidth, h: el.clientHeight })); }; fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
