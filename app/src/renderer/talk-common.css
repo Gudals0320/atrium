@@ -6,7 +6,7 @@
 /* 하위 작업 중: 색은 작업 중과 같고, 돌지 않는 고리 */
 .mt-tk-dot.crew { background: none; border: 2px solid var(--st-working); opacity: 1; }
 .mt-tk-dot.work { background: var(--st-working); opacity: 1; } .mt-tk-dot.work::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--st-working); border-right-color: var(--st-working); animation: rv-spin 1.2s steps(12) infinite; }
-html[data-work-light="off"] .mt-tk-dot::after, html.mt-lite .mt-tk-dot::after { animation: none; } @media (prefers-reduced-motion: reduce) { .mt-tk-dot.work::after { animation: none; } }
+html[data-work-light="off"] .mt-tk-dot::after, html.mt-lite .mt-tk-dot::after { animation: none; } @media (prefers-reduced-motion: reduce) { html[data-work-light="system"] .mt-tk-dot::after { animation: none; } }
 
 /* 묻는 것: 고르면 바로 답이 간다 */
 .mt-tk-ask { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow: auto; margin: 4px max(12px, calc((100% - 900px) / 2)) 8px; padding: 11px 12px 10px; border: 1px solid var(--attn-line); border-radius: 12px; background: var(--attn-bg); font-size: 14px; line-height: 20px; color: var(--attn-text); } .mt-tk-ask > b { font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; white-space: pre-wrap; } .mt-tk-ask .y { font-size: 13px; color: var(--text-2); }
