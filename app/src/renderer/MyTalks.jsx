@@ -268,7 +268,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
       const step = (now) => { if (!m.gliding) return; const k = clamp((now - t0) / ms, 0, 1), e = ease(k); if (k >= 1) { rest(to); return; } const p = mix(a, e), dt = (now - was) / 1000; if (dt > 0) m.v = { x: (p.x - last.x) / dt, y: (p.y - last.y) / dt }; last = p; was = now; scroll(p); L.cover(p); m.af = requestAnimationFrame(step); };
       m.af = requestAnimationFrame(step);
     };
-    const show = (i) => { clearTimeout(m.idle); hurry(); const to = slideTo(i, m.gliding ? m.tgt : m.rested, L.per, L.n, L.cols); if (to !== (m.gliding ? m.tgt : m.rested) || !m.gliding) glide(to); };
+    const show = (i) => { clearTimeout(m.idle); hurry(); const to = slideTo(i, m.gliding ? m.tgt : m.rested, L.per, L.n, L.cols); if (to !== (m.gliding ? m.tgt : m.rested) || !m.gliding || (m.wh && !m.wh.end)) glide(to); }; // 휠이 아직 자리를 정하지 않았으면 여기서 정한다
     // 손으로 미는 동안 걸친 칸을 살린다
     const passing = (x, y) => { const len = rowLen(y, L.n, L.cols), row = y * L.cols; put({ at: m.rested, to: m.rested, lo: row + Math.max(0, Math.floor(x + 0.001) - 1), hi: row + Math.min(len - 1, Math.ceil(x - 0.001) + L.per), moving: true }); };
     // Shift+휠: 브라우저에 맡기면 움직임 줄이기인 PC에서 눈금마다 뛴다. 눈금은 갈 곳(x1)만 옮기고 화면은 끌려간다(pull). 휠이 멈추면 갈 곳이 민 쪽의 가까운 자리가 된다
@@ -282,10 +282,10 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     const wheelEnd = () => { const w = m.wh; if (!w) return; if (isStill()) { rest(m.tgt); return; } w.x1 = spot(m.tgt, L.cols).x; w.end = true; put({ at: m.rested, to: m.tgt, lo: m.rested, hi: m.rested, moving: true }); };
     const onWheel = (e) => {
       if (!e.shiftKey || e.ctrlKey || e.defaultPrevented || !L.n || L.per === L.n) return;
-      const d = (e.deltaX || e.deltaY) * (e.deltaMode ? 40 : 1); if (!d || slidesInside(e.target, view.current, d)) return;
+      const d = (e.deltaX || e.deltaY) * (e.deltaMode ? 40 : 1); if (!d || (!(m.wh && !m.wh.end) && slidesInside(e.target, view.current, d))) return; // 굴리는 도중에 밑으로 들어온 표에 넘기지 않는다
       e.preventDefault(); if (m.held) return;
       const p = pos(), g = spot(m.gliding ? m.tgt : m.rested, L.cols), dir = Math.sign(d), end = Math.max(0, rowLen(g.y, L.n, L.cols) - L.per), goal = m.wh ? m.wh.x1 : g.x;
-      const x1 = clamp(((goal - p.x) * dir >= -0.002 ? goal : p.x) + d / size().w, 0, end); if (!m.gliding && Math.abs(x1 - p.x) < 0.01) return;
+      const x1 = clamp(((goal - p.x) * dir >= -0.002 ? goal : p.x) + d / size().w, 0, end); if (!m.gliding && x1 === g.x) return; // 줄의 끝
       clearTimeout(m.idle); namesOn(); watch(true); m.hand = { x: e.clientX, y: e.clientY };
       if (!m.wh) { const v = m.v || { x: 0, y: 0 }; stopGlide(); m.gliding = true; m.wh = { x: p.x, y: p.y, vx: v.x, vy: v.y, t: 0 }; if (!isStill()) m.af = requestAnimationFrame(wheelStep); }
       Object.assign(m.wh, { x1, y1: g.y, end: false }); m.tgt = g.y * L.cols + wheelStop(x1, dir, end);
@@ -330,10 +330,10 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
         if (!calmAt || Math.hypot(x - calmAt.x, row - calmAt.y) > SLOW_PANE) { calmAt = { x, y: row }; clearTimeout(slow); slow = setTimeout(near, SLOW_MS); }
         if (!raf) raf = requestAnimationFrame(draw);
       };
-      const off = () => { for (const [k, h] of on) window.removeEventListener(k, h, true); clearTimeout(slow); cancelAnimationFrame(raf); m.drop = null; const p = m.held; m.held = null; return p; };
+      const off = () => { for (const [k, h] of on) window.removeEventListener(k, h, true); clearTimeout(slow); cancelAnimationFrame(raf); m.drop = null; const p = m.held; m.held = null; if (p) m.hand = hand; return p; };
       const end = (keep) => {
         if (!off()) return;
-        m.hand = hand; const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', swallow, true), 60);
+        const swallow = (ev) => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener('click', swallow, { capture: true, once: true }); setTimeout(() => window.removeEventListener('click', swallow, true), 60);
         glide(keep ? to : at, true);
       };
       const on = [['pointermove', move], ['pointerup', () => end(true)], ['pointercancel', () => end(false)], ['blur', (ev) => { if (ev.target === window) end(false); }], ['keydown', (ev) => { if (ev.key === 'Escape' && m.held) { ev.preventDefault(); ev.stopPropagation(); end(false); } }]];
