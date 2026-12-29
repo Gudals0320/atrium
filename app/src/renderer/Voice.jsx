@@ -96,7 +96,7 @@ async function openMic(onPcm) {
 // → { state, live(흐린 범위, inline), interim(흐린 글, inline 아님), active, since(녹음 시작 때), toggle, stop(ms, 까닭), finish(ms), current()(들은 글을 넣은 지금 글) }
 // context: () => { sessionId } | { names } | null(받는 세션: 다듬기 문맥)
 // onSend: (steer) => 이 입력칸을 보낸다. 주면(PC) 마이크를 누를 때 초점을 주고, 초점이 빠져도 Enter를 받는다
-export function useVoice({ text, setText, taRef, inline = true, context = null, onSend = null }) {
+export function useVoice({ text, setText: setNow, taRef, inline = true, context = null, onSend = null }) {
   const [state, setState] = useState('idle'); // idle | connecting | listening | stopping | error
   const [errKey, setErrKey] = useState(null);
   const [live, setLive] = useState(null);
@@ -108,6 +108,8 @@ export function useVoice({ text, setText, taRef, inline = true, context = null, 
   ctxRef.current = context;
   const sendRef = useRef(onSend), micRef = useRef(null);
   sendRef.current = onSend;
+  const setRef = useRef(setNow), setText = useCallback((x) => setRef.current(x), []); // 부르는 쪽이 그릴 때마다 새 함수를 줘도 녹음이 끊기지 않게(아래 듣기 effect가 다시 걸리면 녹음을 멈춘다)
+  setRef.current = setNow;
   const textRef = useRef(text);
   textRef.current = text;
   const stateRef = useRef(state);
