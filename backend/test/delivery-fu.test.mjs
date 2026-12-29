@@ -33,7 +33,9 @@ function rig(file = tmpDb(), { cfg: extra = {}, state = 'waiting' } = {}) {
   const s = { sessionId: SID, name: 'w1', kind: 'claude', origin: 'board', cwd: 'C:/x', rt: newRuntime({ kind: 'claude', hooked: true }) };
   const b = { store, sessions: new Map([[SID, s]]), bus: new EventEmitter(), api: { broadcast: () => {} }, log: () => {}, queue: q };
   const stops = [];
-  const close = async () => { await tick(10); for (const f of stops) try { f(); } catch {} q.stop(); store.close(); };
+  // 닫은 뒤에 늦게 도는 대기열(setImmediate로 예약된 pump)은 닫힌 DB를 건드리지 않는다. PC가 바쁘면 예약이 10ms 뒤로 밀린다
+  let closed = false; const pump = q.pump.bind(q); q.pump = () => { if (!closed) pump(); };
+  const close = async () => { await tick(10); for (const f of stops) try { f(); } catch {} q.stop(); closed = true; store.close(); };
   return { store, q, b, s, st, sent, file, stops, close };
 }
 const evs = (store, kind) => store.eventsOf ? store.eventsOf(SID).filter((e) => e.kind === kind) : [];
