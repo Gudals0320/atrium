@@ -9,7 +9,7 @@ import { toneOf, homeOf } from '../src/renderer/lib/mobile.js';
 import { liveFromRow } from '../src/renderer/lib/phone-row.js';
 import { inboxOf } from '../src/renderer/lib/faces.js';
 import { seenTargets } from '../src/renderer/lib/p255.js';
-import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
+import { buildRows, sidebarOrder, bucketOf } from '../src/renderer/lib/sidebar-tree.js';
 
 const WS = [{ key: 'z', name: 'zebra' }, { key: 'm', name: 'mail' }, { key: 'a', name: 'alpha' }, { key: 'r', name: 'research' }], GR = [{ id: 'g2', name: '리서치', members: ['r', 'z'] }, { id: 'g1', name: '제품', members: ['m'] }];
 const SS = [['s-a', 'a', 1], ['s10', 'z', 1], ['s9', 'z', 1], ['r1', 'r', 0], ['r1-kid', 'r', 1, 'r1'], ['r0', 'r', 1], ['m1', 'm', 1], ['lost', 'gone', 1], ['s8', 'z', 0]].map(([name, workspaceKey, c, p]) => ({ sessionId: 'id-' + name, name, workspaceKey, channel: !!c, state: 'ready', parentSessionId: p ? 'id-' + p : null }));
@@ -35,7 +35,7 @@ test('상태: 내 차례 > 작업 중 > 하위 작업 중 > 작업 완료 > 절�
   assert.equal(k({ state: 'waiting', askRoute: { parent: 'p', escalated: false } }), 'work', '부모가 처리 중인 하위 질문'); assert.equal(k({ state: 'waiting', held: { parent: 'p' } }), 'work');
   assert.equal(k({ state: 'sleeping', waking: true }), 'work');
   assert.equal(k({ state: 'sleeping', unseen: true, lastAnswerAt: 8 }), 'done', '★가 아니면 안 본 답'); const star = { channel: true, state: 'sleeping', doneAt: 9, lastAnswerAt: 8 };
-  assert.deepEqual(talkState(star), { k: 'done', at: 9 }, '작업 완료는 절전 중보다 먼저, 때는 끝난 때'); assert.equal(k({ ...star, doneAt: undefined, unseen: true }), 'sleep', '★는 안 본 답이 아니라 doneAt을 본다'); assert.equal(k({ ...star, state: 'working' }), 'work'); assert.equal(k({ ...star, state: 'error' }), 'turn:error'); assert.equal(k(star, card), 'turn:card');
+  assert.deepEqual(talkState(star), { k: 'done', at: 9 }, '작업 완료는 절전 중보다 먼저, 때는 끝난 때'); assert.equal(k({ ...star, doneAt: undefined, unseen: true }), 'sleep', '★는 안 본 답이 아니라 doneAt을 본다'); assert.equal(k({ ...star, state: 'working', doneAt: null }), 'work'); assert.equal(k({ ...star, state: 'error' }), 'turn:error'); assert.equal(k(star, card), 'turn:card');
   assert.equal(k({ state: 'sleeping' }), 'sleep'); assert.equal(k({ state: 'ready', lastAnswerAt: 2 }), 'idle'); assert.equal(k({ state: 'exited', unseen: true }), 'off'); assert.equal(k(null), 'off');
 });
 
@@ -85,7 +85,7 @@ test('스스로 이어 갈 ★ 세션(판의 hold): 내 차례 > 작업 중 > �
   for (const why of ['queue', 'agent', 'shell']) { const st = talkState({ ...rest, hold: { k: 'work', why } }); assert.equal(st.k, 'work'); assert.equal(nowLine({ ...rest }, st, null, T), 'talks.hold.' + why); }
   assert.equal(k({ k: 'sched', until: 5 }), 'sched'); assert.equal(k({ k: 'sched', until: 5 }, { state: 'sleeping' }), 'sched', '절전 중보다 먼저'); assert.equal(k({ k: 'work', why: 'queue' }, {}, { createdAt: 1 }), 'turn', '열린 카드가 먼저'); assert.equal(k({ k: 'sched' }, { state: 'waiting' }), 'turn');
   const lim = { ...rest, state: 'error', error: { type: 'rate_limit' }, hold: { k: 'limit', until: now + 90 * 60000 } }; assert.equal(talkState(lim).k, 'limit'); assert.equal(talkState({ ...lim, hold: null }).k, 'turn', '풀린 뒤에도 그대로면 내 차례');
-  assert.deepEqual(stateWords(talkState(lim), now, T), { word: 'talks.st.limit', time: 'talks.left(talks.hour(1))' }); assert.equal(stateWords({ k: 'sched', until: now + 61000 }, now, T).time, 'talks.left(talks.min(2))'); assert.equal(stateWords({ k: 'sched', until: now - 5 }, now, T).time, 'talks.left(talks.min(1))'); assert.equal(stateWords({ k: 'sched', until: null, at: null }, now, T).time, '', '때를 모르는 예약'); assert.equal(tileWord({ k: 'limit' }, T), 'talks.st.limit');
+  assert.deepEqual(stateWords(talkState(lim), now, T), { word: 'talks.st.limit', time: 'talks.left(talks.hour(1))' }); assert.equal(stateWords({ k: 'sched', until: now + 119000 }, now, T).time, 'talks.left(talks.min(2))'); assert.equal(stateWords({ k: 'sched', until: now - 5 }, now, T).time, 'talks.left(talks.min(1))'); assert.equal(stateWords({ k: 'sched', until: null, at: null }, now, T).time, '', '때를 모르는 예약'); assert.equal(tileWord({ k: 'limit' }, T), 'talks.st.limit');
   assert.equal(toneOf(lim), 'ready'); assert.equal(toneOf({ ...lim, hold: null }), 'error'); assert.deepEqual([inboxOf([lim]).problems.length, inboxOf([{ ...lim, hold: null }]).problems.length], [0, 1]);
   assert.deepEqual(liveFromRow({ sessionId: 'a', state: 'ready', hold: { k: 'crew', n: 1 } }).hold, { k: 'crew', n: 1 }); assert.equal(homeOf(new Map([['a', { ...rest, hold: { k: 'crew', n: 1 }, unseen: true }]])).done.length, 0);
 });
@@ -142,4 +142,13 @@ test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐
   assert.equal(tileWord({ k: 'idle' }, t), 'talks.st1.idle'); assert.equal(tileWord({ k: 'done' }, t), 'talks.st.done'); assert.equal(tileWord({ k: 'crew' }, t), 'talks.st.crew');
   const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready' }, { state: 'working' }]);
   assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
+});
+
+test('판이 정한 hold·doneAt·failedAt은 상태보다 먼저다: 뒤 셸만 남은 작업 중, 잠든 오류, 한도 대기의 캔버스 등급과 사이드바', () => {
+  const s = (o) => ({ sessionId: 'x', name: 'x', channel: true, state: 'ready', ...o });
+  const run = s({ state: 'working', doneAt: 5 }); assert.equal(talkState(run).k, 'done'); assert.equal(tierOf(run), 'review'); assert.equal(bucketOf(run), 'idle'); assert.equal(tierOf(s({ state: 'working' })), 'work');
+  assert.deepEqual([inboxOf([run]).working.length, inboxOf([run]).review.length], [0, 1]); assert.equal(tierOf({ ...run, channel: false, doneAt: null, unseen: true }), 'work');
+  assert.equal(talkState(s({ state: 'working', hold: { k: 'sched', until: 9 } })).k, 'sched'); assert.equal(talkState(s({ state: 'working', hold: { k: 'work', why: 'shell' } })).k, 'work');
+  for (const state of ['sleeping', 'ready']) assert.deepEqual(talkState(s({ state, failedAt: 7 })), { k: 'turn', why: 'error', at: 7 });
+  const lim = s({ state: 'error', hold: { k: 'limit', until: 9 } }); assert.equal(tierOf(lim), 'rest'); assert.equal(bucketOf(lim), 'idle'); assert.equal(tierOf(s({ state: 'error' })), 'alert'); assert.equal(bucketOf(s({ state: 'error' })), 'error');
 });

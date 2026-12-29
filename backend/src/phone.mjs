@@ -72,6 +72,7 @@ export function rowOf(s) {
     if (s.told) r.told = { text: clip(s.told.text, 160), at: s.told.at };
     if (s.lastAnswer) r.said = saidOf(s.lastAnswer);
     if (s.doneAt) r.doneAt = s.doneAt;
+    if (s.failedAt) r.failedAt = s.failedAt;
     if (s.hold) r.hold = s.hold; // 스스로 이어 갈 까닭(session-hold.mjs)
     if (s.doing) r.doing = { tool: s.doing.tool, input: Object.fromEntries(Object.entries(s.doing.input || {}).slice(0, 2).map(([k, v]) => [k, clip(v, 90)])) };
   }

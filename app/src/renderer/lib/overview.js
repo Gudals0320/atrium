@@ -3,16 +3,16 @@
 //   내 차례(turn: waiting, trust_wait, worktree_exit)와 오류(alert)는 따로 눈에 띄고, 검토 대기(review: 끝난 턴을 아직 안 봄, ★ 세션은 아직 처리하지 않음 finished.js)는 그 사이다.
 // - "작업 중만 또렷하게"(spotlight): 일함·내 차례·오류 밖의 노드를 더 물린다. 이 창 프로필의 localStorage(mt.spotlight)에 둔다(판 설정이 아니다).
 //   켜면 문서 뿌리에 mt-spot 클래스를 단다(styles.css).
-import { isFinished } from './finished.js';
+import { isFinished, doneRunning } from './finished.js';
 export const TIERS = ['work', 'turn', 'alert', 'review', 'rest', 'sleep', 'done'];
 
 export function tierOf(s) {
   if (!s) return 'rest';
   if (s.waking) return 'work';
   switch (s.state) {
-    case 'working': case 'starting': case 'shell_running': return 'work';
+    case 'working': case 'starting': case 'shell_running': return doneRunning(s) ? 'review' : 'work';
     case 'waiting': case 'trust_wait': case 'worktree_exit': return 'turn';
-    case 'error': return 'alert';
+    case 'error': return s.hold ? 'rest' : 'alert'; // 한도 대기 중(★)은 스스로 이어 간다
     case 'sleeping': return 'sleep';
     case 'exited': return 'done';
     case 'ready': case 'shell_idle': return isFinished(s) ? 'review' : 'rest';

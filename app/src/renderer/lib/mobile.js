@@ -8,7 +8,7 @@
 // - P358: 세션 화면은 터미널만. 응답(기다리는 요청·할 일 카드)은 오른쪽 아래 작은 단추(overlayButton) → 겹친 카드 넘기기(overlayPages)
 import { needsYou, isBusy, toneOf as baseTone, lastLineOf, screenBox, kbOpenOf, TALL_GAP_MAX } from './phone.js';
 import { heldByParent, needsHuman } from './attention.js'; // P384: 부모가 처리 중인 하위 질문
-import { isFinished } from './finished.js';
+import { isFinished, doneRunning } from './finished.js';
 export { heldByParent };
 
 // P355: 키 줄. 늘 보이는 한 줄(KEY_MAIN, 앞에 펼침 단추)과 펼치면 보이는 두 줄(KEY_MORE). 모두 session.keys 이름으로 보낸다
@@ -107,7 +107,7 @@ const byRecent = (a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0) || 
 export function homeOf(rows) {
   const all = [...rows.values()];
   const needs = all.filter(needsYou).sort((a, b) => (heldByParent(a) - heldByParent(b)) || waitAt(a) - waitAt(b) || byName(a, b)); // P384: 부모가 처리 중인 하위 질문은 묶음 끝에 흐리게
-  const working = all.filter((s) => !needsYou(s) && isBusy(s)).sort(byStart);
+  const working = all.filter((s) => FILTERS.work(s)).sort(byStart);
   const done = all.filter((s) => FILTERS.done(s)).sort(byRecent);
   return { needs, working, done, counts: { need: needs.filter((s) => !heldByParent(s)).length, work: working.length, done: done.length } }; // P384: 수에서는 뺀다
 }
@@ -118,7 +118,7 @@ export function matches(s, q, wsName = () => '') {
   if (!t) return true;
   return [s.name, wsName(s.workspaceKey), s.line && s.line.text, s.model].some((x) => String(x || '').toLowerCase().includes(t));
 }
-export const FILTERS = { need: needsYou, work: (s) => !needsYou(s) && isBusy(s), done: (s) => !needsYou(s) && isDone(s) };
+export const FILTERS = { need: needsYou, work: (s) => !needsYou(s) && isBusy(s) && !doneRunning(s), done: (s) => !needsYou(s) && isDone(s) };
 
 // 세션 목록 → { groups: [{ key, name, live, sleeping, total }], total }. 워크스페이스는 판 순서, 모르는 키는 그 뒤, 키가 없는 것은 맨 끝
 export function listOf(rows, workspaces = [], { query = '', filter = null } = {}) {

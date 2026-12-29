@@ -12,7 +12,7 @@ export function shortAgo(at, now, t) {
 }
 // 상태의 말과 시간 → { word, time }. 쉬는 칸만 "3분 전", 이어 갈 때를 아는 대기는 "12분 뒤"
 export function stateWords(st, now, t) {
-  if (st.until) return { word: t(`talks.st.${st.k}`), time: t('talks.left', { d: shortAgo(now - Math.max(60000, Math.ceil((st.until - now) / 60000) * 60000), now, t) }) };
+  if (st.until) return { word: t(`talks.st.${st.k}`), time: t('talks.left', { d: shortAgo(now - Math.max(60000, Math.round((st.until - now) / 60000) * 60000), now, t) }) };
   const time = shortAgo(st.at, now, t), fresh = time === t('talks.just');
   return { word: t(`talks.st.${st.k}`), time: st.k === 'idle' && time && !fresh ? t('time.ago', { d: time }) : time };
 }

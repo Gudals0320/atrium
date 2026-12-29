@@ -2,8 +2,10 @@
 // ★ 세션은 판이 싣는 doneAt(끝난 답의 때, backend/src/session-done.mjs)만 본다: 보기만 해서는 꺼지지 않고, 사람이 글을 보내거나 "확인"을 눌러야 꺼진다.
 //   대기열·뒤 일·하위·한도·예약이 남았으면 판이 doneAt 대신 hold(backend/src/session-hold.mjs)를 싣는다. 화면은 다시 셈하지 않는다
 // ★가 아닌 세션은 전처럼 안 본 턴(unseen)이다
-const RESTING = new Set(['ready', 'shell_idle', 'sleeping']);
-export const isFinished = (s) => !!s && !!(s.channel ? s.doneAt && RESTING.has(s.state) : s.unseen);
+const ASKING = new Set(['waiting', 'trust_wait', 'worktree_exit', 'error', 'exited']);
+export const isFinished = (s) => !!s && !!(s.channel ? s.doneAt && !ASKING.has(s.state) : s.unseen);
+// 턴이 끝났는데 뒤 셸이 남아 터미널만 도는 ★ 세션: 작업 중으로 세지 않는다
+export const doneRunning = (s) => !!s && s.state === 'working' && !!s.channel && isFinished(s);
 
 // 일 부모: 판 요약은 branch(일 관계, 동료·독립은 부모가 아니다), 휴대폰 줄은 up(계보 부모와 다를 때만 실린다), 둘 다 없으면 계보 부모
 export const bossOf = (s) => (s.branch && typeof s.branch === 'object' ? (s.branch.child ? s.branch.parentSessionId || null : null) : s.up !== undefined ? s.up : s.parentSessionId || null);

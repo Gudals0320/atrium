@@ -6,7 +6,6 @@
 //   깨우기는 오류를 지우고, 다시 켠 뒤 맞추기(resync)는 끊긴 턴의 쓰다 만 답을 마지막 답으로 읽어, 나중에 다시 가리면 틀린다. 늦게 온 오류·멈춤(omo 기록)만 뒤에 더한다
 //   사람이 멈춤: hook이 있는 Claude Code(SDK도)는 Esc에 Stop hook이 오지 않아 그 턴의 마지막 답 때(lastAnswerAt)가 없다. omo는 기록의 멈춤(rt.omoPaused).
 //   hook 없는 다른 종류는 판이 받은 Esc·Ctrl+C(rt.stopKey) 뒤 STOP_KEY_MS 안에 끝난 턴
-import { deriveState } from './state.mjs';
 import { holdOf, atRest } from './session-hold.mjs';
 
 export const STOP_KEY_MS = 5000;
@@ -32,23 +31,24 @@ export function judgeEnd(rt) {
   if (!was || why) rt.turnEnd = { at: t.endedAt, why };
   return rt.turnEnd;
 }
-export function doneAtOf(s) {
-  if (!s || !s.channel) return null;
-  const e = judgeEnd(s.rt);
-  return e && !e.why && e.at > (s.dealtAt || 0) ? e.at : null;
-}
+const openEnd = (s, why) => { const e = s && s.channel ? judgeEnd(s.rt) : null; return e && e.why === why && e.at > (s.dealtAt || 0) ? e.at : null; };
+export const doneAtOf = (s) => openEnd(s, null);
+// 오류로 끝난 턴을 사람이 처리하지 않았다. 잠재우기는 오류를 가리고 깨우기는 지우므로, 쉬거나 잠든 동안에도 내 차례로 남긴다
+export const failedAtOf = (s) => openEnd(s, 'error');
 
-// 요약의 두 칸: hold(스스로 이어 갈 까닭)와 doneAt(작업 완료). 함께 실리지 않는다
+// 요약의 세 칸 가운데 하나만: hold(스스로 이어 갈 까닭), doneAt(작업 완료), failedAt(오류로 끝난 뒤 쉬거나 잠듦 = 내 차례). 셈이 실패해도 요약은 나간다
 export function endFace(b, s, now = Date.now()) {
-  const hold = holdOf(b, s, now);
-  return { hold, doneAt: hold || !atRest(deriveState(s.rt).state) ? null : doneAtOf(s) };
+  try {
+    const hold = holdOf(b, s, now), rest = !hold && atRest(b, s);
+    return { hold, doneAt: rest ? doneAtOf(s) : null, failedAt: rest ? failedAtOf(s) : null };
+  } catch (e) { if (b.log) b.log('done face error', e && e.stack); return { hold: null, doneAt: null, failedAt: null }; }
 }
 
 // 사람이 그 세션을 처리했다. ★가 아니면 아무것도 하지 않는다(force: "확인"은 ★가 아니어도 봤음까지) → 표시가 꺼졌는가
 export function dealt(b, s, why, { force = false, now = Date.now() } = {}) {
   if (!s || !(s.channel || force)) return false;
   const end = s.rt && s.rt.turn && s.rt.turn.endedAt;
-  const had = doneAtOf(s) != null, unseen = !!end && (s.seenAt || 0) < end;
+  const had = doneAtOf(s) != null || failedAtOf(s) != null, unseen = !!end && (s.seenAt || 0) < end;
   s.dealtAt = s.seenAt = now;
   b.store.updateSession(s.sessionId, { dealtAt: now, seenAt: now });
   if (had) b.store.addEvent(s.sessionId, 'dealt', { why });

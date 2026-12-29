@@ -6,6 +6,7 @@
 import { matches, sidebarRows, SECTION_STEP, byName } from './sidebar.js';
 import { treeOrder } from './branch.js';
 import { askLine } from './labels.js';
+import { doneRunning } from './finished.js';
 import { problemExit } from './user-close.js'; // P125
 
 // 줄 높이(px). 창의 CSS(sidebar.css .mt-sb2-*)와 같아야 한다
@@ -39,7 +40,9 @@ export function headBadges(c, open) {
 export function bucketOf(s) {
   const st = s && s.state;
   if (st === 'waiting' || st === 'trust_wait') return s.askRoute && !s.askRoute.escalated ? 'idle' : 'need'; // P384: 부모가 처리 중인 하위 질문은 응답 필요로 세지 않는다
+  if (st === 'error' && s.hold) return 'idle'; // ★ 세션의 한도 대기 중
   if (st === 'error' || problemExit(s)) return 'error'; // P125: 사람이 닫은(user)·판이 끈(normal) 끝남은 오류가 아니다
+  if (doneRunning(s)) return 'idle';
   if (st === 'working' || st === 'shell_running' || st === 'starting') return 'working';
   if (st === 'sleeping') return 'sleeping';
   return 'idle';

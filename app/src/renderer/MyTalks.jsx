@@ -330,7 +330,7 @@ function TalkMenu({ s, st, acts, onClose }) {
   const awake = s.state !== 'sleeping', toCanvas = () => { setTalksOpen(false); setTimeout(() => { const st = getState(); if (st.navigateTo) st.navigateTo(id, { viewOnly: true }); }, 60); };
   return (
     <div className="mt-menu mt-tk-menu" role="menu" ref={box} data-role="talk-menu" onPointerDown={(e) => e.stopPropagation()}>
-      {st.k === 'done' ? item('talk-ok-menu', t('talks.menu.ok'), () => settle(id)) : null}
+      {st.k === 'done' || (st.why === 'error' && s.failedAt) ? item('talk-ok-menu', t('talks.menu.ok'), () => settle(id)) : null}
       {canStop(s) ? item('talk-stop-menu', t('talks.menu.stop'), () => stopTurn(s)) : null}
       {awake && canRead(s) ? item('talk-face', t(term ? 'talks.menu.read' : 'talks.menu.term'), () => flipPane(id)) : null}
       {!awake && !s.waking ? item('talk-wake', t('talks.menu.wake'), () => wakeSession(id)) : null}

@@ -155,6 +155,7 @@ button.mt-sb2-row, .mt-sb2-row.ws, .mt-sb2-row.grp { cursor: pointer; }
 .mt-sb2-dot.st-starting { background: var(--st-starting); }
 .mt-sb2-dot.st-waiting, .mt-sb2-dot.st-trust_wait { background: var(--attn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--attn) 30%, transparent); }
 .mt-sb2-dot.st-error { background: var(--st-error); }
+.mt-sb2-row.b-idle .mt-sb2-dot.st-error { background: var(--st-ready); } /* ★ 세션의 한도 대기 중 */
 .mt-sb2-dot.st-exited { background: var(--st-exited); }
 .mt-sb2-dot.st-sleeping { background: transparent; border: 1.5px solid var(--st-sleeping); width: 5px; height: 5px; margin: 0 4px; }
 /* P103: 세션 이름. 일하는·응답 필요·오류는 밝게, 쉬는 것은 조금 옅게, 잠든 것은 더 옅게. 강조는 지금 연 세션(here)과 응답 필요·일하는 중에만 */
@@ -162,7 +163,7 @@ button.mt-sb2-row, .mt-sb2-row.ws, .mt-sb2-row.grp { cursor: pointer; }
 .mt-sb2-row.sess.b-idle .mt-sb2-name { font-weight: 450; color: var(--chrome-text-4); }
 .mt-sb2-row.sess.b-sleeping .mt-sb2-name { font-weight: 450; color: var(--dim); }
 /* 안 본 결과: 이름 뒤 보라 점 대신 상태 점을 보라(확인할 결과, 칸반·휴대폰과 같은 색)로, 이름은 읽지 않은 글처럼 진하게 */
-.mt-sb2-row.sess.unseen:is(.b-idle, .star.b-sleeping) .mt-sb2-dot { background: var(--st-review); border-color: var(--st-review); }
+.mt-sb2-row.sess.unseen:is(.b-idle, .star.b-sleeping) .mt-sb2-dot { background: var(--st-review); border-color: var(--st-review); box-shadow: none; }
 .mt-sb2-row.sess.unseen:is(.b-idle, .star.b-sleeping) .mt-sb2-name { font-weight: 600; color: var(--text); }
 .mt-sb2-row.sess.attn { background: color-mix(in srgb, var(--attn) 7%, transparent); }
 .mt-sb2-row.sess.b-error.attn { background: color-mix(in srgb, var(--st-error) 7%, transparent); }

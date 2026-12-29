@@ -113,7 +113,7 @@ import { writeHarnessFiles, writeTokenFile, tokenFileOf } from './launch.mjs'; /
 import { attachDesktopImport } from './desktop-import.mjs'; // P34: 데스크톱 앱 세션 가져오기
 import { attachUpdater } from './updater.mjs'; // P69: 앱 안 업데이트
 import { rearmAfterLaunch, rearmOnStop } from './cc-carry.mjs'; // P398: 재시작 뒤 ScheduleWakeup 다시 걸기(p389 U4)
-import { attachSleep, draftAfterInput, terminalReportsOnly, backgroundList, closeBoardPane, closeFailedError } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
+import { attachSleep, draftAfterInput, terminalReportsOnly, closeBoardPane, closeFailedError } from './sleep.mjs'; // P21: 쉬는 Claude 세션 잠재우기와 깨우기(ARCH 5절 잠재우기, 기능 번호 D4 제안)
 import { draftEdit, draftMover, stashKeyChanged, clearKeyChanged } from './draft-aside.mjs'; // P128: 쓰다 만 글을 비키고 지시를 보낸 뒤 되돌린다
 import { migrateLegacyData, fixLegacyRecords, writeTombstone, MARKER } from './rename-migrate.mjs'; // P18: 이름 옮기기(multitask → Atrium)
 
@@ -144,7 +144,7 @@ import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
-import { holdKey, tellAbove } from './session-hold.mjs';
+import { bgOf, holdKey, tellAbove } from './session-hold.mjs';
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -629,7 +629,7 @@ export class Backend {
       if (this.adapter.connected) { const pid = this.adapter.serverPid(); if (pid && pid !== this._hcPidSaved) { this._hcPidSaved = pid; this.store.setMeta('terminalServerPid', pid); } }
     }), 2000);
     this.store.setMeta('heartbeat', Date.now());
-    this.quietTimer = setInterval(() => runJob('timer session flags', () => { for (const s of this.sessions.values()) this.broadcastSession(s, { onlyIfFlagsChanged: true }); }), 10000);
+    this.quietTimer = setInterval(() => runJob('timer session flags', () => { for (const s of this.sessions.values()) try { this.broadcastSession(s, { onlyIfFlagsChanged: true }); } catch (e) { this.log('session flags error', e && e.stack); } }), 10000);
 
     // F4: 세션 폴더의 git(워크트리). hook이 없는 세션은 터미널이 아는 폴더를 주기적으로 본다
     try { this.fillHomes(); } catch (e) { this.log('home fill error', e.stack); } // P412
@@ -891,15 +891,12 @@ export class Backend {
     const state = sleeping ? 'sleeping' : gated ? 'starting' : s.waking && st !== 'sleeping' ? 'starting' : s._readyInput && st === 'ready' ? 'starting' : st; // P299: 준비된 뒤 넣을 글(Hermes /reasoning)을 넣는 동안은 보내지 않는다
     // P240: 턴은 끝났고 뒤 일만 돈다(bgOnlyOf). 전달은 쉬는 세션처럼 보낸다. 판의 상태(working)와 뒤 일 표시는 그대로
     // bg-queue: 판이 띄운 Claude Code는 턴 끝만 본다(뒤 일 수는 보지 않는다). SDK 세션(패널 없음)은 지금처럼 뒤 일이 보여야 한다(needBg)
-    const bg = state === 'working' ? this.bgViewOf(s) : null;
+    const bg = state === 'working' ? bgOf(this, s) : null;
     const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
     // omo-steer-late: OmO가 한 턴을 도는 중(생명 주기 running, 질문 없음). 15분 넘게 묶인 대기열 글을 스티어링으로 넣을지 본다(delivery.mjs lateSteerDue). 기록은 위 omoBgOnly가 방금 읽었다
     const omoRunning = s.kind === 'omo' && state === 'working' && !bgOnly && omoRunningOf(s._omoRec || null);
     return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, held: !!this.takeBack && this.takeBack.holds(sid, d), kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
   }
-
-  // 지금 도는 뒤 일 { n, kinds, … } | null. P367: 패널 없는 SDK 세션도 stream·hook으로 안다
-  bgViewOf(s) { return isSdk(s) ? sdkBgView(s.rt) : this.sleeper ? this.sleeper.bgView(s) : (s.kind || 'claude') === 'claude' && s.paneId && !s.rt.sleep ? backgroundList(s.rt.bg, null) : null; }
 
   summary(s) {
     const rt = s.rt;
@@ -934,7 +931,7 @@ export class Backend {
       sdkFace: isSdk(s) ? sdkFaceView(rt) : null, // P367: 지금 하는 일, 백그라운드 일, 턴·누계 토큰과 금액(추정), 거절된 도구 호출
       forkFrom: rt.forkFrom ? { sessionId: rt.forkFrom.sessionId || null, name: rt.forkFrom.name || null, convId: rt.forkFrom.convId || null } : null, // P360: 갈라 온 대화(창의 옅은 "갈라 옴" 계보 선)
       // P92: 도는 Claude Code 뒤 일. P164: Stop hook 목록과 claude 아래 도구 명령 프로세스를 합친 것 { n, kinds, items: [{ kind, label }], at, via } | null
-      background: this.bgViewOf(s),
+      background: bgOf(this, s),
 
       answerSource: rt.answerSource || (rt.lastAnswer ? 'hook' : null), cwdNow: rt.cwd || s.cwd,
       git: s.git ? { isRepo: s.git.isRepo, root: s.git.root, commonDir: s.git.commonDir, mainRoot: s.git.mainRoot, isWorktree: s.git.isWorktree, branch: s.git.branch, cwd: s.git.cwd, changedFiles: s.git.changedFiles } : null,
@@ -1208,7 +1205,7 @@ export class Backend {
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
     if (!this.sessions.has(s.sessionId)) return;
     const sum = this.summary(s);
-    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}|${holdKey(sum.hold)}`;
+    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}|${sum.failedAt || ''}|${holdKey(sum.hold)}`;
     if (onlyIfFlagsChanged && key === s.lastKey) return;
     s.lastKey = key;
     if (sum.state !== s.lastState) {
@@ -3254,7 +3251,7 @@ export class Backend {
       'delivery.list': (p) => p.active ? this.queue.list(p.session ? this.resolve(p.session).sessionId : undefined).map((d) => ({ ...(this.store.getDelivery(d.deliveryId) || {}), status: d.status, reason: d.reason, attempts: d.attempts || 0, seq: d.seq ?? d.createdAt, editing: !!d.editing, steerWhy: d.steerWhy || null, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })) : this.store.deliveries({ sessionId: p.session ? this.resolve(p.session).sessionId : undefined, limit: p.limit || 20 }).map((d) => ({ ...d, name: this.nameOf(d.sessionId), kind: this.kindOfDelivery(d.sessionId) })),
       'session.kill': (p) => this.kill({ ...p, session: p.session ?? p.sessionId }), // 정본 6절의 sessionId도 받는다(코드는 session만 받았다)
       'session.sdkStop': (p) => this.stopSdkTurn(p), // P363: SDK 세션 멈추기(프로세스 끊기)
-      'session.answer': async (p) => { const s = this.resolve(p.session ?? p.sessionId), r = await this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }); if (r && r.sent) dealt(this, s, 'answer'); return r; }, // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
+      'session.answer': async (p) => { const r = await this.answer({ ...p, session: p.session ?? p.sessionId, by: undefined, via: undefined }); if (r && r.sent) try { dealt(this, this.resolve(p.session ?? p.sessionId), 'answer'); } catch (e) { this.log('dealt error', e && e.stack); } return r; }, // sessionId 별칭. by·via(바깥 입구의 답 표시)는 입구 길만 단다
       'session.keys': (p, c) => this.sendKeysTo(p, c), // P104: 휴대폰 키 줄(원격 기기도 부른다)
       'session.markSeen': (p) => { const s = this.resolve(p.session); s.seenAt = Date.now(); this.store.updateSession(s.sessionId, { seenAt: s.seenAt }); this.touch(s); this.broadcastSession(s); return { seenAt: s.seenAt }; },
       'session.dealt': (p) => dealtHandler(this, p), // "확인": ★ 세션의 작업 완료를 끈다(모든 기기)

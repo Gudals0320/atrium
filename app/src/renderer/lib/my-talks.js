@@ -15,7 +15,7 @@ export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessio
 
 // 칸의 상태. PC(판 요약)와 휴대폰(줄, phone.mjs rowOf)이 같이 쓴다 → { k, why?, at }
 //   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > crew(제 턴은 끝났고 하위가 일하는 중) > limit(한도 대기)·sched(예약 대기) > done(작업 완료: 끝났고 스스로 이어 가지 않고 사람이 아직 처리하지 않음, finished.js) > sleep > idle, off(끝난 세션)
-//   쉬는 ★ 세션이 스스로 이어 갈지는 판이 정해 hold로 싣는다(backend/src/session-hold.mjs). 오류인데 hold가 있으면 한도 대기다. crew 인자는 ★가 아닌 세션(더하기 목록)만 쓴다. until: 이어 갈 때
+//   쉬는 ★ 세션이 스스로 이어 갈지는 판이 정해 hold로 싣는다(backend/src/session-hold.mjs). 오류인데 hold가 있으면 한도 대기다. failedAt은 오류로 끝난 뒤 쉬거나 잠든 세션이다. 뒤 셸만 남은 세션은 상태가 working이어도 hold·doneAt을 따른다. crew 인자는 ★가 아닌 세션(더하기 목록)만 쓴다. until: 이어 갈 때
 //   오류는 작업 완료보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
 //   하위의 질문을 부모가 처리 중(askRoute·held)이면 내 차례가 아니다(attention.js needsHuman과 같다)
 const BUSY = new Set(['working', 'starting', 'shell_running']);
@@ -23,9 +23,9 @@ export function talkState(s, card = null, crew = 0) {
   if (!s || s.state === 'exited') return { k: 'off', at: (s && s.lastAnswerAt) || null };
   if (needsHuman(s)) return { k: 'turn', why: 'ask', at: s.waitingSince || (s.ask && s.ask.since) || null };
   const h = s.hold || null;
-  if (s.state === 'error' && !h) return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.lastActivityAt || null };
+  if ((s.state === 'error' && !h) || s.failedAt) return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.failedAt || s.lastActivityAt || null };
   if (card) return { k: 'turn', why: 'card', at: card.createdAt || null };
-  if (BUSY.has(s.state) || s.waking || heldByParent(s)) return { k: 'work', at: s.state === 'working' ? (s.turn && s.turn.startedAt) || s.turnAt || null : null };
+  if ((BUSY.has(s.state) && !(s.state === 'working' && (h || s.doneAt))) || s.waking || heldByParent(s)) return { k: 'work', at: s.state === 'working' ? (s.turn && s.turn.startedAt) || s.turnAt || null : null };
   if (h && h.k === 'work') return { k: 'work', why: h.why, at: null };
   const n = h && h.k === 'crew' ? h.n : s.channel ? 0 : crew; if (n > 0) return { k: 'crew', n, at: null };
   if (h) return { k: h.k, until: h.until || null, at: null };
