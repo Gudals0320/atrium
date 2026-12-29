@@ -212,7 +212,7 @@ test('REPL 안에서 도는 도구는 hook이 남긴 최근 호출에서 읽는�
   put(file('w'), [L.tool(7, 'r2', 'REPL', { code: 'y' }), L.result(7, 'r2', '(dispatched #2)')]); h('PreToolUse', 'REPL', 'r2'); h('PreToolUse', 'Bash', 'b2');
   assert.equal((await now()).tool, 'Bash', 'Poll이 아직 기록에 없어도 띄운 REPL은 도는 중이다');
   s.rt.recentPre.push({ tool: 'Bash', toolUseId: 'sub', input: '{}' }); assert.equal((await now()).at, s.rt.tools.find((x) => x.id === 'b2').at, '하위 에이전트의 도구(rt.tools에 없음)는 아니다');
-  h('PostToolUse', 'Bash', 'b2'); { const x = await now(); assert.equal(x.tool, 'REPL', '끝 hook이 온 도구는 끝났다'); assert.equal(x.wait, true, 'Poll만 열려 있으면 기다리는 중'); }
+  h('PostToolUse', 'Bash', 'b2'); assert.equal((await now()).wait, undefined, '결과가 적힌 옛 Poll은 세지 않는다'); h('PreToolUse', 'Poll', 'p2'); { const x = await now(); assert.equal(x.tool, 'REPL', '끝 hook이 온 도구는 끝났다'); assert.equal(x.wait, true, 'Poll만 열려 있으면 기다리는 중'); }
   h('Stop'); assert.equal(await now(), null);
 });
 
