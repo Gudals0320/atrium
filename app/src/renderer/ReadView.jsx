@@ -25,10 +25,11 @@ const PATHS = {
   read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
   web: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', agent: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c0-4 3-6 7-6s7 2 7 6', other: 'M12 5v14M5 12h14', chev: 'M9 6l6 6-6 6',
   send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', folder: 'M3 6h6l2 3h10v10H3z', branch: 'M6 9v6M18 9c0 5-12 2-12 6M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM18 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
-  check: 'M5 12.5l4.500 4.500L19 7.500', cross: 'M7 7l10 10M17 7L7 17',
+  board: 'M4 5h16v14H4zM4 9.500h16', check: 'M5 12.5l4.500 4.500L19 7.500', cross: 'M7 7l10 10M17 7L7 17',
   ask: 'M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6zM9 12l2 2 4-4', edits: 'M4 20h4L19 9l-4-4L4 16z', auto: 'M13 3L5 14h6l-1 7 8-11h-6z', plan: 'M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5', limited: 'M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3', all: 'M12 4l9.500 16h-19zM12 10v4M12 17v.5',
 };
 const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[k]} /></svg>;
+export { Ic as StripIcon };
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
@@ -378,6 +379,16 @@ function StopButton({ s, turn }) {
 // 서브에이전트(읽기 전용): 상태 칸 위에 붙박이이고 모양은 대화의 도구 줄·"생각하는 중" 줄과 같다. 머리줄을 누르면 모두 보인다(기억하지 않는다). 하나뿐이면 머리줄 없이 그 줄만 있고 누르면 글이 다 보인다
 // 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
 const nums = (text) => text.split(/(\d+)/).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
+export { nums as stripNums };
+// 오른쪽 끝을 대화 글에 맞춘다: 대화 칸의 스크롤 막대만큼 안쪽(목록에 제 막대가 있으면 그만큼 뺀다). 하위 줄(CrewStrip.jsx)도 쓴다
+function fitStrip(el) {
+  const rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return null;
+  const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px'); return log;
+}
+export function useStripFit(box, on) {
+  useLayoutEffect(() => { fitStrip(box.current); });
+  useEffect(() => { const log = fitStrip(box.current); if (!log || typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(() => fitStrip(box.current)); ro.observe(log); return () => ro.disconnect(); }, [box, on]);
+}
 function SubStrip({ v }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -386,16 +397,11 @@ function SubStrip({ v }) {
   useEffect(() => { if (!run) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [run]);
   const x = subStrip(v, t, { open });
   useEffect(() => { setOpen(false); }, [!x, !!(x && x.one)]); // eslint-disable-line react-hooks/exhaustive-deps
-  // 오른쪽 끝을 대화 글에 맞춘다: 대화 칸의 스크롤 막대만큼 안쪽(목록에 제 막대가 있으면 그만큼 뺀다)
-  const fit = () => {
-    const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return null;
-    const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px'); return log;
-  };
+  useStripFit(box, !!x);
   const at0 = document.activeElement, held = !!(box.current && box.current.contains(at0) && at0.matches(':focus-visible')); // 하나에서 여럿으로 바뀌면 누르던 단추가 다른 단추가 된다: 키보드 포커스를 잇는다
   useLayoutEffect(() => {
-    fit(); const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('[data-action=read-subs]'); if (b) b.focus({ preventScroll: true }); }
+    const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('[data-action=read-subs]'); if (b) b.focus({ preventScroll: true }); }
   });
-  useEffect(() => { const log = fit(); if (!log || typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(() => fit()); ro.observe(log); return () => ro.disconnect(); }, [!x]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!x) return null;
   const flip = (e) => { stop(e); setOpen((o) => !o); };
   const row = (r) => <>

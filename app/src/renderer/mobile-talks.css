@@ -30,6 +30,9 @@
 /* 대화 화면 */
 .mt-tp { position: absolute; inset: 0; z-index: 8; display: flex; flex-direction: column; background: var(--canvas); animation: mt-tp-in .26s cubic-bezier(.2, .8, .3, 1); } .mt-tp.out { transform: translateX(100%); animation: mt-tp-out .24s cubic-bezier(.4, 0, .8, .4); }
 @keyframes mt-tp-in { from { transform: translateX(100%); } } @keyframes mt-tp-out { from { transform: none; } } html[data-work-light="off"] .mt-tp { animation: none; } @media (prefers-reduced-motion: reduce) { html[data-work-light="system"] .mt-tp { animation: none; } }
+/* 하위의 쪽(TalkSub): 부모의 대화 위에 겹친다 */
+.mt-tp.sub { z-index: 9; } .mt-tp.sub .mt-tp-page { flex: 1; height: auto; min-height: 0; box-shadow: none; touch-action: pan-y; } .mt-tp.sub .mt-mp-title .nm { overflow: hidden; text-overflow: ellipsis; } .mt-tp.sub .mt-mp-title i { font-style: normal; font-weight: 500; color: var(--text-2); }
+.mt-tp-to { flex: none; padding: 2px calc(env(safe-area-inset-right) + 16px) 2px calc(env(safe-area-inset-left) + 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; font-weight: 650; background: var(--chrome-bg); color: var(--text-2); } .mt-tp-kept { flex: none; margin: 0 12px 12px; padding: 10px; border: 1px solid var(--panel-line-2); border-radius: 12px; background: var(--chrome-bg-2); color: var(--text); font: 0.9063rem/1.45 var(--font-ui); resize: none; }
 .mt-tp-strip { flex: none; display: grid; gap: 5px; padding: 6px 8px; border-bottom: 1px solid var(--con-line); background: var(--con-head); } .mt-tp-strip[hidden] { display: none; }
 /* 열여섯이 넘으면 네 줄 높이에서 구른다. 마지막 줄을 반쯤 보여 더 있음을 알린다 */
 .mt-tp-strip.roll { position: relative; max-height: calc(3.6 * (1.8875rem + 9px) + 3 * 4px + 5px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; }

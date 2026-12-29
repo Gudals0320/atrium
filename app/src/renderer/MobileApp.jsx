@@ -107,6 +107,7 @@ function Conn() {
 }
 
 // ---------- 뿌리 ----------
+const NO_SUBS = [], subDepth = () => { const s = history.state; return s && Array.isArray(s.mtSub) ? s.mtSub.length : 0; };
 export function MobileApp() {
   const t = useT();
   const loaded = useMobile((m) => m.loaded);
@@ -119,8 +120,12 @@ export function MobileApp() {
   const setTab = (v) => { setTabRaw(v); try { store().setItem(TAB_KEY, v); } catch {} };
   const tabRef = useRef(tab); tabRef.current = tab;
   const [filter, setFilter] = useState(null);
+  const deep0 = useRef(null); if (deep0.current == null) deep0.current = subDepth(); // 다시 읽기 전에 들어가 있던 하위의 단계
   const [open, setOpen] = useState(() => { const id = restoreOpen(history.state, bootState()); if (!id && history.state && history.state.mtMobile) try { history.replaceState(null, ''); } catch {} return id; }); // 되살리지 않은 세션 화면 기록은 지운다(뒤로 가기가 페이지 밖으로 나가지 않게)
   const [talk, setTalk] = useState(() => !!(open && history.state && history.state.mtTalk)); // 연 세션을 "내 대화"의 대화 화면으로 보는가(MobileTalks.jsx)
+  const [subs, setSubs] = useState([]); // 대화 화면에서 하위 줄로 들어간 길(MobileTalks.jsx TalkSub). 한 단계가 history 한 칸이라 뒤로 가기가 한 단계 위로 간다. 다시 읽으면 부모의 대화부터
+  useEffect(() => { const k = deep0.current; if (k) history.go(-(open ? k : k + 1)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toSub = (id) => { const next = [...subs, id]; history.pushState({ mtMobile: open, mtTalk: true, mtSub: next }, ''); setSubs(next); };
   const [spawn, setSpawn] = useState(false);
   const [push, setPush] = useState(false);
   const [focus, setFocus] = useState(null); // P357: 결정 카드 알림을 눌러 갈 카드 { id, n }
@@ -160,12 +165,14 @@ export function MobileApp() {
     return () => { timers.forEach(clearTimeout); if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } window.removeEventListener('resize', fit); document.removeEventListener('focusin', later); document.removeEventListener('focusout', later); delete window.__mtMobileFit; de.classList.remove('mt-mp-on', 'mt-kb-open', 'mt-tall'); };
   }, []);
   // 세션 화면은 history에 둔다(뒤로 가기 = 목록)
-  useEffect(() => { const onPop = (e) => { setOpen((e.state && e.state.mtMobile) || null); setTalk(!!(e.state && e.state.mtTalk)); }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
+  useEffect(() => { const onPop = (e) => { setOpen((e.state && e.state.mtMobile) || null); setTalk(!!(e.state && e.state.mtTalk)); setSubs((e.state && e.state.mtSub) || []); }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
   const go = (id, { replace = false, talk: as = false } = {}) => {
-    if (!id) { if (history.state && history.state.mtMobile) history.back(); else setOpen(null); return; }
+    const k = subDepth(); // 하위의 쪽에 있으면 그 단계들을 먼저 걷는다: 목록과 부모 사이에 남아 뒤로 가기를 막지 않게
+    if (!id) { if (history.state && history.state.mtMobile) history.go(-(k + 1)); else setOpen(null); return; }
+    if (k) { window.addEventListener('popstate', () => goRef.current(id, { replace, talk: as }), { once: true }); history.go(-k); return; }
     const next = { mtMobile: id, ...(as ? { mtTalk: true } : {}) };
     if (replace || (history.state && history.state.mtMobile)) history.replaceState(next, ''); else history.pushState(next, '');
-    setOpen(id); setTalk(as);
+    setOpen(id); setTalk(as); setSubs([]);
   };
   const goRef = useRef(go); goRef.current = go;
   // 알림을 누르면 그 세션으로(열린 창: 서비스 워커 메시지, 새로 연 창: ?open=)
@@ -185,7 +192,7 @@ export function MobileApp() {
     (async () => { for (const id of pinsToStar(readList(store(), PINS_KEY), getMobile().rows)) await call('session.channel', { session: id, on: true }); try { store().removeItem(PINS_KEY); } catch {} })().catch(() => {}); // 끊기면 다음에 열 때 다시
   }, [loaded]);
   // 연 세션이 사라지면 목록으로
-  useEffect(() => { if (open && loaded && !rows.has(open)) { setOpen(null); try { history.replaceState(null, ''); } catch {} } }, [open, loaded, rows]);
+  useEffect(() => { if (open && loaded && !rows.has(open)) { const k = subDepth(); setOpen(null); setSubs([]); try { if (k) history.go(-(k + 1)); else history.replaceState(null, ''); } catch {} } }, [open, loaded, rows]);
   window.__mtMobile = { open: (id, o) => go(id, o), tab: setTab, state: getMobile, toCard: (card) => toCard(card) }; // P357: 시험이 알림 누르기를 흉내 낸다
 
   const home = useMemo(() => homeOf(rows), [rows]);
@@ -235,7 +242,7 @@ export function MobileApp() {
             </nav>
           </>
         )}
-      {conv || gone ? <TalkConv id={conv || gone} out={!conv} onGo={(id) => go(id, { replace: true, talk: true })} onBack={() => { setGone(conv); go(null); }} scale={scale} bump={bump} /> : null}
+      {conv || gone ? <TalkConv id={conv || gone} subs={conv ? subs : NO_SUBS} out={!conv} onSub={toSub} onUp={() => history.back()} onGo={(id) => go(id, { replace: true, talk: true })} onBack={() => { setGone(conv); go(null); }} scale={scale} bump={bump} /> : null}
       {pick && <TalkPicker onClose={() => setPick(false)} />}
       {spawn && <SpawnSheet onClose={() => setSpawn(false)} onStarted={(id) => { setSpawn(false); go(id); }} />}
       {push && <PushSheet onClose={() => setPush(false)} />}

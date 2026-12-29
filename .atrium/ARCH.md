@@ -48,6 +48,7 @@
 | 기능 F: 다른 종류(F5) | [topics/feature-launchers-kinds.md](topics/feature-launchers-kinds.md) | 다른 종류, omo, AGY, dsh, Hermes, pi |
 | 기능 H·I: 단일 캔버스와 관계 표현, 그 밖의 기능 | [topics/feature-canvas.md](topics/feature-canvas.md) | 캔버스, 영역, 오버뷰, 붙여 묶기, 크기와 정리, @all, 출력 보기, Thread, 메모, 칸반, 예약, 설정, 트레이, `app/src/renderer/Sched*.jsx` |
 | 기능 I6: 내 대화 | [topics/feature-my-talks.md](topics/feature-my-talks.md) | 내 대화(고른 ★ 세션을 펼쳐 둔 화면), PC·휴대폰, `app/src/renderer/MyTalks.jsx`, `app/src/renderer/MobileTalks.jsx`, `app/src/renderer/lib/my-talks.js` |
+| 기능 I6: 내 대화의 하위 | [topics/feature-my-talks-crew.md](topics/feature-my-talks-crew.md) | 하위 줄(일하는 하위 세션), 손님 칸, 휴대폰의 하위 쪽, `app/src/renderer/CrewStrip.jsx`, `app/src/renderer/lib/talk-guests.js` |
 | 기능 J: 세션 되찾기와 사이드바 | [topics/feature-recall.md](topics/feature-recall.md) | 되찾기, 되살리기, 닫힌 세션, 판 밖 대화, 사이드바, 대화 노드, missed, 데스크톱 앱 가져오기, 옛 판 옮기기, `backend/src/herdr-migrate/**` |
 | 기능 K: 가지 펼치기(K1·K2·K5·K7) | [topics/feature-branch.md](topics/feature-branch.md) | 가지 펼치기, 하위 세션, atrium child, 일 관계, done, 일 단위 |
 | 기능 K: 모더레이터와 묶음 브랜치 | [topics/feature-branch-bundle.md](topics/feature-branch-bundle.md) | 모더레이터, 묶음 브랜치, `backend/src/bundle.mjs` |
