@@ -81,6 +81,12 @@ export const recordMethods = {
     this.st('INSERT INTO thread_results (delivery_id, item_id, session_id, name, status, reason, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(delivery_id) DO NOTHING')
       .run(r.deliveryId, r.itemId, r.sessionId, r.name ?? null, r.status, r.reason ?? null, Date.now());
   },
+  // 사람이 그 세션에 보낸 최근 글(human-told.mjs) → [{ text, at, thread }]. thread: 보내기 칸의 원문, 아니면 전달 글(띄우며 준 첫 요청 등)
+  humanTexts(sessionId, n = 12) {
+    const a = this.st("SELECT COALESCE(r.text, i.text) AS text, i.t AS at FROM thread_results r JOIN thread_items i ON i.item_id = r.item_id WHERE r.session_id = ? AND i.source IN ('bar', 'output') AND r.status NOT IN ('cancelled', 'failed') ORDER BY i.t DESC LIMIT ?").all(sessionId, n);
+    const d = this.st("SELECT text, created_at AS at FROM deliveries d WHERE d.session_id = ? AND d.origin = 'human' AND d.status NOT IN ('cancelled', 'failed') AND NOT EXISTS (SELECT 1 FROM thread_results r WHERE r.delivery_id = d.delivery_id) ORDER BY d.created_at DESC LIMIT ?").all(sessionId, n);
+    return [...a.map((x) => ({ text: x.text, at: x.at, thread: true })), ...d.map((x) => ({ text: x.text, at: x.at, thread: false }))];
+  },
   getThreadResult(deliveryId) { return threadResultRow(this.st('SELECT * FROM thread_results WHERE delivery_id = ?').get(deliveryId)); },
   threadResults(itemId) { return this.st('SELECT * FROM thread_results WHERE item_id = ? ORDER BY rowid').all(itemId).map(threadResultRow); },
   updateThreadResult(deliveryId, f) {

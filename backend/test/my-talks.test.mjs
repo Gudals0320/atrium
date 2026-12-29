@@ -1,0 +1,159 @@
+// "내 대화"의 판 쪽 신호 시험: ★ 차례(옛 판 포함), 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { Store } from '../src/store.mjs';
+import { newRuntime, applyHook, applyTermStatus, deriveState } from '../src/state.mjs';
+import { workspaceOf } from '../src/git.mjs';
+import { DeliveryQueue } from '../src/delivery.mjs';
+import { Branch } from '../src/branch.mjs';
+import { Backend } from '../src/backend.mjs';
+import { AUTO_FRESH_MS } from '../src/decisions.mjs';
+import { setChannel, orderChannels, channelList } from '../src/session-channel.mjs';
+import { bareAgree, pickTold, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
+import { rowOf } from '../src/phone.mjs';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-talks-'));
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 3000) { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('until: 시간 초과'); await tick(10); } }
+
+// 진짜 저장소·전달 대기열·Branch(결정 카드)와 Backend.prototype.send, 가짜 에이전트
+async function board({ dir = tmp(), autoDelayMs = 150 } = {}) {
+  const store = new Store(path.join(dir, 'board.db'));
+  const ws = await workspaceOf(dir);
+  try { store.insertWorkspace({ ...ws, createdAt: 1 }); } catch {}
+  const cfg = { profile: 'dev', terminalSession: 'atrium-dev-talkstest', port: 0, dataDir: dir, sessionsDir: path.join(dir, 'sessions'), inputQuietMs: 3000, submitConfirmMs: 3000, deliveryMaxWaitMs: 60000, submitRetries: 0 };
+  const b = {
+    cfg, apiToken: 't', store, sessions: new Map(), bus: new EventEmitter(), killing: new Set(), casts: [],
+    api: { broadcast: () => {} }, log: () => {}, requireTerminal: () => {}, touch: () => {},
+    adapter: { backend: 'hc', connected: true, readScreen: async () => '' },
+    hooked: (s) => s.rt.hooked !== false,
+    resolve: (id) => { const s = b.sessions.get(id); if (!s) throw new Error('not_found'); return s; },
+    summary: (s) => { const d = deriveState(s.rt); return { state: d.state, ask: d.ask || null, error: d.error || null }; },
+    ensureLink: () => null, linkEvent: () => {},
+    broadcastSession(s, o = {}) { if (!b.sessions.has(s.sessionId)) return; b.casts.push({ id: s.sessionId, cause: o.cause || null, soon: b.decisions ? b.decisions.askSoon(s.sessionId) : false, cards: b.decisions ? store.openDecisions(s.sessionId).length : 0 }); b.bus.emit('session', s, b.summary(s)); },
+  };
+  b.queue = new DeliveryQueue({ store, cfg, view: (sid) => { const s = b.sessions.get(sid); if (!s) return { closed: true }; return { state: deriveState(s.rt).state, agentPresent: true, termConnected: true, lastUserInputAt: 0, closed: false, kind: s.kind, hooked: true }; }, send: async () => {} });
+  b.branch = new Branch(b, { decisions: { answerGraceMs: 50, autoDelayMs, now: () => b.clock || Date.now() } });
+  b.decisions.autoSetting = () => true;
+  b.features = { thread: { add: (it) => { const itemId = crypto.randomUUID(); store.insertThreadItem({ itemId, t: it.t || Date.now(), source: it.source, text: it.text, targets: it.targets }); for (const d of it.deliveries) store.insertThreadResult({ deliveryId: d.deliveryId, itemId, sessionId: d.sessionId, name: d.name, status: d.status }); return { itemId }; } } };
+  b.queue.on('delivery', (d) => { try { store.updateThreadResult(d.deliveryId, { status: d.status }); } catch {} forgetTold(b.sessions.get(d.sessionId)); });
+  let born = 1;
+  const add = (name, extra = {}) => {
+    const s = { sessionId: 'id-' + name, name, cwd: dir, paneId: name + ':p1', agentName: name, permissionMode: 'manual', kind: 'claude', origin: 'board', parentSessionId: null, workspaceKey: ws.key, rt: newRuntime({}), createdAt: born++, channel: false, channelPos: null, ...extra };
+    s.rt.term.present = true; s.rt.phase = 'running'; applyTermStatus(s.rt, 'idle');
+    store.insertSession({ ...s, settingsPath: '', hookToken: '', runtime: s.rt });
+    b.sessions.set(s.sessionId, s); return s;
+  };
+  const send = (s, text, o = {}) => Backend.prototype.send.call(b, { target: [s.name], text, ...o });
+  return { b, dir, store, add, send, stop: async () => { b.queue.stop(); b.decisions.stop(); b.branch.notices.stop(); await tick(30); store.close(); } };
+}
+const turn = (b, s, answer) => { applyHook(s.rt, { hook_event_name: 'UserPromptSubmit', prompt: '일' }); applyTermStatus(s.rt, 'working'); b.broadcastSession(s); applyHook(s.rt, { hook_event_name: 'Stop', last_assistant_message: answer }); applyTermStatus(s.rt, 'idle'); b.broadcastSession(s); };
+const names = (b) => channelList(b).map((s) => s.name);
+
+test('★ 차례: 새로 켠 것은 맨 뒤, 끌어 옮긴 차례가 판에 남고, 껐다 켜면 맨 뒤', async () => {
+  const { b, dir, store, add, stop } = await board();
+  for (const n of ['a', 'b', 'c', 'd']) add(n);
+  for (const n of ['c', 'a', 'd']) setChannel(b, { session: 'id-' + n, on: true });
+  assert.deepEqual(names(b), ['c', 'a', 'd']);
+  assert.deepEqual(orderChannels(b, { order: ['id-d', 'id-b', 'id-c', 'id-d', 'x'] }).order, ['id-d', 'id-c', 'id-a'], '★ 아닌 것·모르는 것·겹친 것은 무시, 빠진 것은 뒤에');
+  setChannel(b, { session: 'id-d', on: false }); setChannel(b, { session: 'id-b', on: true }); setChannel(b, { session: 'id-d', on: true });
+  assert.deepEqual(names(b), ['c', 'a', 'b', 'd']);
+  await stop();
+  const again = new Store(path.join(dir, 'board.db'));
+  const rows = again.openSessions(); assert.deepEqual(rows.filter((s) => s.channel).sort((x, y) => x.channelPos - y.channelPos).map((s) => s.name), ['c', 'a', 'b', 'd']);
+  again.close(); void store;
+});
+
+test('차례 열이 없던 판: 그대로 열리고 ★가 남으며, 띄운 순서로 서고, 새 ★는 그 뒤', async () => {
+  const dir = tmp();
+  { const st = new Store(path.join(dir, 'board.db')); st.close(); }
+  { const db = new DatabaseSync(path.join(dir, 'board.db')); db.exec('ALTER TABLE sessions DROP COLUMN channel_pos'); db.close(); }
+  const { b, add, stop } = await board({ dir });
+  const cols = b.store.db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+  assert.ok(cols.includes('channel_pos'));
+  add('old2', { createdAt: 20 }); add('old1', { createdAt: 10 }); add('new', { createdAt: 1 });
+  for (const n of ['old1', 'old2']) { b.sessions.get('id-' + n).channel = true; b.store.updateSession('id-' + n, { channel: true }); }
+  assert.deepEqual(names(b), ['old1', 'old2']);
+  setChannel(b, { session: 'id-new', on: true });
+  assert.deepEqual(names(b), ['old1', 'old2', 'new']);
+  assert.deepEqual(channelList(b).map((s) => s.channelPos), [1, 2, 3]);
+  await stop();
+});
+
+test('동의만 한 말: 짧은 맞장구와 인자 없는 명령만 건너뛴다', () => {
+  for (const x of ['네', '응.', '진행해', '네, 진행해주세요', '그대로 진행해줘', 'ok', 'OK!', 'go ahead', 'yes please', '/compact', '좋아요 계속해', '  ']) assert.equal(bareAgree(x), true, x);
+  for (const x of ['네, 그리고 로그인 화면도 고쳐줘', '진행 상황 알려줘', '2번', '진행해?', '왜?', 'A안으로', '이대로 만든다', '/review 결제 쪽', '확인 버튼을 키워줘', '아니요', '멈춰']) assert.equal(bareAgree(x), false, x);
+  assert.deepEqual(pickTold([{ text: '로그인 고쳐줘', at: 1 }, { text: '네', at: 2 }]), { text: '로그인 고쳐줘', at: 1 });
+  assert.deepEqual(pickTold([{ text: '네', at: 1 }, { text: '진행해', at: 2 }]), { text: '진행해', at: 2 }, '모두 동의면 가장 나중 것');
+  assert.equal(pickTold([]), null);
+});
+
+test('시킨 일: 사람 글만, 취소한 글은 빼고, 고친 글로, 첫 요청과 터미널에 친 글도', async () => {
+  const { b, store, add, send, stop } = await board();
+  const s = add('head', { channel: true });
+  assert.equal(toldOf(b, s), null); forgetTold(s);
+  b.queue.enqueue(s.sessionId, '첫 요청: 가게 목록을 만들어줘', { origin: { kind: 'human' } }); forgetTold(s);
+  assert.equal(toldOf(b, s).text, '첫 요청: 가게 목록을 만들어줘');
+  await tick(3); b.queue.enqueue(s.sessionId, '[Decision] 배포할까요? → 네', { origin: { kind: 'human' } }); forgetTold(s);
+  b.queue.enqueue(s.sessionId, '다른 에이전트가 보낸 긴 지시입니다', { origin: { kind: 'agent' } }); forgetTold(s);
+  assert.equal(toldOf(b, s).text, '첫 요청: 가게 목록을 만들어줘', '카드 답과 에이전트 글은 아니다');
+  await tick(3); const r = await send(s, '결제 화면을\n고쳐줘');
+  assert.equal(toldOf(b, s).text, '결제 화면을 고쳐줘');
+  await tick(3); await send(s, '응 진행해');
+  assert.equal(toldOf(b, s).text, '결제 화면을 고쳐줘');
+  store.setThreadResultText(r.deliveries[0].deliveryId, '결제 화면만 고쳐줘'); forgetTold(s);
+  assert.equal(toldOf(b, s).text, '결제 화면만 고쳐줘');
+  store.updateThreadResult(r.deliveries[0].deliveryId, { status: 'cancelled' }); forgetTold(s);
+  assert.equal(toldOf(b, s).text, '첫 요청: 가게 목록을 만들어줘');
+  await tick(3); assert.equal(noteTyped(s, '터미널에서 시킨 일'), true); assert.equal(noteTyped(s, '네'), false);
+  assert.equal(toldOf(b, s).text, '터미널에서 시킨 일');
+  assert.ok(b.casts.some((c) => c.cause === 'told'), '★ 세션은 보낸 뒤 다시 알린다');
+  await stop();
+});
+
+test('질문 확인 중: 자동 카드를 기다리는 동안만, 카드가 먼저 나가고 꺼진다. 사람이 쓰면 꺼진다', async () => {
+  const { b, add, stop } = await board();
+  const s = add('head', { channel: true });
+  b.decisions.onSession(s, b.summary(s));
+  turn(b, s, '다 됐습니다.\n\n이대로 배포할까요?');
+  assert.equal(b.decisions.askSoon(s.sessionId), true);
+  await until(() => b.casts.some((c) => c.cause === 'ask_soon' && c.soon));
+  await until(() => b.store.openDecisions(s.sessionId).length === 1); await tick(5);
+  const off = b.casts.filter((c) => c.cause === 'ask_soon' && !c.soon).at(-1);
+  assert.ok(off && off.cards === 1, '표시가 꺼질 때 카드는 이미 있다');
+  const u = add('u', { channel: true }); b.decisions.onSession(u, b.summary(u));
+  turn(b, u, '이름을 바꿀까요?'); assert.equal(b.decisions.askSoon(u.sessionId), true);
+  b.decisions.onHuman(u.sessionId, 'pane'); assert.equal(b.decisions.askSoon(u.sessionId), false);
+  await tick(5); assert.equal(b.casts.filter((c) => c.id === u.sessionId && c.cause === 'ask_soon').at(-1).soon, false);
+  await tick(200); assert.equal(b.store.openDecisions(u.sessionId).length, 0);
+  await stop();
+});
+
+test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확인 카드를 닫는다. 명령줄 글과 명령(/…), 갓 만든 카드, 실행·나중에는 그대로', async () => {
+  const { b, store, add, send, stop } = await board();
+  const s = add('head', { channel: true });
+  const mk = (kind, ago) => store.addDecision({ sessionId: s.sessionId, name: s.name, question: kind + '?', options: [], createdAt: Date.now() - ago, kind });
+  const old = AUTO_FRESH_MS + 1000;
+  const ids = { decide: mk('decide', old).id, check: mk('check', old).id, do: mk('do', old).id, later: mk('later', old).id, fresh: mk('decide', 10).id };
+  const open = () => store.openDecisions(s.sessionId).map((d) => d.id).sort();
+  await send(s, '명령줄에서 쓴 글'); assert.equal(open().length, 5, '명령줄 글은 닫지 않는다');
+  await send(s, '/compact', { from: 'pane' }); assert.equal(open().length, 5, '명령은 답이 아니다');
+  await send(s, 'A안으로 해줘', { from: 'pane' });
+  assert.deepEqual(open(), [ids.do, ids.later, ids.fresh].sort());
+  const rec = b.decisions.recentTerminal(); assert.deepEqual(rec.map((d) => [d.id, d.via]).sort(), [[ids.decide, 'pane'], [ids.check, 'pane']].sort(), '다시 열 수 있게 목록에 남는다');
+  b.branch.handlers['decision.reopen']({ id: ids.decide }); assert.ok(open().includes(ids.decide));
+  await stop();
+});
+
+test('휴대폰 줄: ★ 세션에만 차례·시킨 일·질문 확인 중이 실린다', () => {
+  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, channelPos: 2 };
+  const on = rowOf({ ...base, channel: true }), off = rowOf({ ...base, channel: false });
+  assert.equal(on.channelPos, 2); assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
+  for (const k of ['channel', 'channelPos', 'told', 'askSoon']) assert.equal(k in off, false, k);
+});

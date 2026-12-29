@@ -142,7 +142,8 @@ import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
-import { setChannel } from './session-channel.mjs'; // 내 채널
+import { setChannel, orderChannels } from './session-channel.mjs'; // 내 채널
+import { toldOf, forgetTold, noteTyped } from './human-told.mjs'; // 시킨 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
 import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
@@ -532,6 +533,7 @@ export class Backend {
       // P271: 닫힌 세션의 전달(세션 닫힘으로 실패)도 받는 세션 이름을 보인다(보내기 칸의 실패 칩이 "@?"였다)
       this.api.broadcast('delivery', { ...d, name: this.nameOf(d.sessionId) || (this.sessions.has(d.sessionId) ? null : shownName(this.store.getSession(d.sessionId))), kind: this.kindOfDelivery(d.sessionId) }); // P417: kind(창이 OmO 스티어링을 "도는 도구 호출 뒤"로 적는다)
       const s = this.sessions.get(d.sessionId);
+      forgetTold(s);
       if (s && d.status === 'unconfirmed') s.draft = true; // P21: 보낸 글이 제출되지 않고 입력 칸에 남았을 수 있다(잠재우지 않는다)
       if (this.branch && ['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)) this.branch.onDeliveryEnd(d); // P79: 하위 세션의 첫 요청이 들어가지 않았으면 부모에게
       if (s && d.status === 'confirmed' && s.rt.interruptedTurn) s.rt.interruptedTurn = null; // 새 지시가 들어갔으면 끊긴 턴 표시를 내린다
@@ -902,6 +904,7 @@ export class Backend {
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
+      ...(s.channel ? { channelPos: s.channelPos ?? null, told: toldOf(this, s), askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일(human-told.mjs), 자동 카드를 기다리는 중
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)
@@ -1371,7 +1374,7 @@ export class Backend {
     if (ev === 'PermissionRequest' || (ev === 'PreToolUse' && s.rt.pendingAsk && s.rt.pendingAsk.toolUseId === body.tool_use_id)) info.ask = this.askView(s, { ...s.rt.pendingAsk, input: undefined });
     this.store.addEvent(s.sessionId, 'hook', info);
     this.api.broadcast('session.hook', { sessionId: s.sessionId, name: s.name, ...info });
-    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { this.decisions.onHuman(s.sessionId, 'terminal'); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
+    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { noteTyped(s, body.prompt); this.decisions.onHuman(s.sessionId, 'terminal'); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
     if (ev === 'PermissionRequest' && s.rt.pendingAsk && (s.rt.pendingAsk.kind === 'permission' || s.rt.pendingAsk.kind === 'plan')) this.readChoicesLater(s);
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && !s.rt.pendingAsk && s.rt.term.status === 'blocked') this.recheckBlockedLater(s); // P232(H18)
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && s.rt.pendingAsk && s.rt.pendingAsk.kind === 'permission' && !s.rt.pendingAsk.choices) this.readChoicesLater(s); // P232: 줄의 다음 질문이 올라왔다
@@ -2614,11 +2617,13 @@ export class Backend {
       if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
       if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s);
-      try { if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
+      // 질문 바로 아래 입력 칸("내 대화", from: 'pane')에서 보낸 글은 터미널 글처럼 손 결정·확인 카드도 닫는다. 명령(/…)은 답이 아니다
+      try { if (this.decisions && p.from === 'pane' && !bare) this.decisions.onHuman(s.sessionId, 'pane'); else if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
       return { deliveryId: d.deliveryId, sessionId: s.sessionId, name: shownName(s), status: d.status, ...steerOut(s) };
     }));
     // I2(P6b): 명령 바에서 보낸 글은 Thread에 남긴다. source: bar(기본), output(출력 보기에서 답장)
     const item = this.features ? this.features.thread.add({ source: p.source || 'bar', text: toLF(text), targets: targets.map((t) => '@' + String(t).replace(/^@/, '')), deliveries }) : null;
+    for (const s of picked.values()) if (s.channel) { forgetTold(s); this.broadcastSession(s, { cause: 'told' }); }
     return { deliveries, threadItemId: item ? item.itemId : null };
   }
 
@@ -3229,6 +3234,7 @@ export class Backend {
       ...botsHandlers(this), // P338: 설정 › 봇 탭(읽기 전용 요약, 저장소별 merge.json)
       'records.read': (p) => this.branch.units.readRecords(p || {}), // P334: 일 기록 보기(카드의 기록 단추)
       'session.rename': (p) => renameSession(this, p), // P66: 판의 이름 바꾸기(name, clear, by: human|cli)
+      'session.channelOrder': (p) => orderChannels(this, p), // "내 대화"의 차례
       'session.channel': (p) => setChannel(this, p), // 내 채널 켜고 끄기(on 없으면 뒤집기)
       'delivery.cancel': (p) => this.queue.cancelWait(p.deliveryId), // P106: 막혀 다시 보내는 중(sending)인 전달도 취소한다
       // P158: 판 칩의 수정. hold = 붙잡고 전체 글을 돌려준다, update = 고친 글로 바꾸고 놓는다(차례 그대로), release = 고치지 않고 놓는다

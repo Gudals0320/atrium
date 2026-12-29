@@ -42,6 +42,7 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     lastPre: null, // 마지막 PreToolUse { tool, toolUseId, input }
     lastPrompt: null,
     lastPromptAt: null,
+    typed: null, // 사람이 터미널에 직접 친 마지막 지시 { text, at }(human-told.mjs "시킨 일")
     turn: { startedAt: null, endedAt: null },
     lastAnswer: null,
     lastAnswerAt: null,
