@@ -1204,11 +1204,11 @@ export class Backend {
     }
   }
   // AGY의 턴 끝과 도는 작업(agy-tasks.mjs). 쉬고 작업도 없으면 읽지 않는다. 걸린 시간은 판 상태 backend.status의 agyPoll
-  pollAgyRecord(s) {
+  pollAgyRecord(s, { tell = true } = {}) {
     if (s.kind !== 'agy' || machineOf(s)) return false;
     let changed = false;
     try { changed = pollAgy(s, { cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
-    if (changed) { this.store.saveRuntime(s.sessionId, s.rt); this.broadcastSession(s, { cause: 'record:agy' }); }
+    if (changed) { this.store.saveRuntime(s.sessionId, s.rt); if (tell) this.broadcastSession(s, { cause: 'record:agy' }); }
     return changed;
   }
 
@@ -1461,7 +1461,7 @@ export class Backend {
       if (!this.hooked(s)) {
         // hook이 없는 세션: 제출 확인은 터미널 상태 working으로, 마지막 답은 턴이 끝난 화면 끝으로 대신한다(F5)
         if (s.kind === 'omo') { this.refreshOmoRecord(s); if (e.status !== 'working') this.omoRecordLater(s, e.status); } // P381: 질문(막힘·쉼)은 기록에서 본문을 읽는다. 기록이 늦게 적힐 수 있어 잠깐 다시 본다
-        if (s.kind === 'agy') this.pollAgyRecord(s); // 턴이 바뀌었는지 바로 본다(다음 주기를 기다리지 않는다)
+        if (s.kind === 'agy') this.pollAgyRecord(s, { tell: false }); // 턴이 바뀌었는지 바로 본다. 알리는 것은 아래에서 답을 읽은 뒤 한 번(먼저 알리면 바깥 입구가 앞 턴의 답을 받는다)
         if (e.status === 'working') this.queue.onAgentWorking(s.sessionId);
         if ((prev === 'working' || prev === 'blocked') && (e.status === 'idle' || e.status === 'done') && !this.queue.unsubmitted(s.sessionId)) await this.readScreenAnswer(s); // P184: 첫 요청이 입력 칸에 남은 채 끝난 시작 표시(MCP)는 답으로 읽지 않는다
         if (!s.adoptNamed) this.refreshAdoptedName(s);

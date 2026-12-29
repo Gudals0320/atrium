@@ -87,7 +87,7 @@ else if (WHAT === 'haiku') {
   const s = await ready('hk'); call('session.channel', { session: s.sessionId, on: true });
   await say('hk', 'This is a test. Run the shell command  ping -n 100 127.0.0.1  with your Bash tool and run_in_background true. Do not wait for it. Write one line STARTED and end your turn.');
   await trace('hk', 150);
-} else if (WHAT === 'cost') { const s = await agy(); log('30초 앞뒤의 살피기 값', call('backend.status').agyLook || null); await sleep(30000); log(call('backend.status').agyLook || null, s.state); }
+} else if (WHAT === 'cost') { const s = await agy(); log('30초 앞뒤의 살피기 값', call('backend.status').agyPoll || null); await sleep(30000); log(call('backend.status').agyPoll || null, s.state); }
 else if (TASK[WHAT]) {
   await agy(); await say('agyt', TASK[WHAT]);
   await trace('agyt', { cmd: 100, timer: 100, cron: 60, sub: 130 }[WHAT]);

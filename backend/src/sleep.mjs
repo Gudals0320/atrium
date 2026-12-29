@@ -651,7 +651,7 @@ export class Sleeper {
   async refreshBackground(now = Date.now()) {
     const b = this.b;
     const key = (g) => (g ? `${g.n}|${g.kinds.join(',')}` : '');
-    const list = [...b.sessions.values()].filter((s) => { const g = this.bgView(s, now); return g && (deriveState(s.rt).state !== 'working' || ((s.kind || 'claude') === 'claude' && atRest(b, s))); });
+    const list = [...b.sessions.values()].filter((s) => { const g = this.bgView(s, now) || (s.kind === 'agy' && this.bgAny(s, now)); /* AGY의 표시는 기록에서 온다: 앞서 센 셸 수도 다시 재야 끝난 세션이 닫힌다 */ return g && (deriveState(s.rt).state !== 'working' || ((s.kind || 'claude') === 'claude' && atRest(b, s))); });
     if (list.length) await this.scanBackground(list);
     for (const s of b.sessions.values()) {
       const k = key(this.bgView(s));

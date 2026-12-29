@@ -50,7 +50,7 @@ export function endFace(b, s, now = Date.now()) {
 // 사람이 그 세션을 처리했다. ★가 아니면 아무것도 하지 않는다(force: "확인"은 ★가 아니어도 봤음까지) → 표시가 꺼졌는가
 export function dealt(b, s, why, { force = false, now = Date.now() } = {}) {
   if (!s || !(s.channel || force)) return false;
-  const end = turnEndOf(s.rt);
+  const end = Math.max(turnEndOf(s.rt), (s.rt.turn && s.rt.turn.endedAt) || 0); // 안 본 답(state.mjs flags)은 터미널의 턴 끝으로 센다
   const had = doneAtOf(s) != null || failedAtOf(s) != null, unseen = !!end && (s.seenAt || 0) < end;
   s.dealtAt = s.seenAt = now;
   b.store.updateSession(s.sessionId, { dealtAt: now, seenAt: now });
