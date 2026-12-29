@@ -10,7 +10,7 @@
 //   · 주인 표식은 atrium-lab/.lab/lab.db에 이름마다 적는다(실행 ID, PID, 프로세스가 시작한 때, 워크트리, 판들의 데이터 폴더). 폴더 안에 두면 시험이 지우거나 시험 저장소의 git에 보인다.
 //     SQLite의 배타 잠금 안에서만 고치고 옮긴다. 쥔 프로세스가 죽으면 Windows가 풀고, 쓰다 만 것은 되돌아간다.
 //   · 끝내는 단계(stop·clean 등)나 단계가 없는 시험이 끝날 때 판이 꺼져 있으면 자기 폴더를 지운다. 판이 살아 있으면 두고, 판을 끄는 단계가 지운다.
-//   · 다음 실행이 처음 자리를 물을 때 주인을 본다. 주인이 모두 죽은 것을 처음 본 때를 적고, 그 뒤 12시간 넘게 그대로면 지운다(판이 다시 켜지는 틈이나 시계에 속지 않게). 자기 스크립트의 앞 단계 폴더는 건너뛴다.
+//   · 다음 실행이 처음 자리를 물을 때 주인을 본다. 주인이 모두 죽은 것을 처음 본 때를 적고, 그 뒤 12시간 넘게 그대로면 지운다(판이 다시 켜지는 틈이나 시계에 속지 않게). 처음에는 자기 워크트리의 폴더를 건너뛰고(앞 단계의 것일 수 있다) 끝날 때 본다.
 //   · 지우지 않는 것: 주인(프로세스나 그 판)이 살아 있는 폴더, 표식이 없는 폴더, 표식보다 먼저 있던 폴더, 누가 쓰는 폴더, atrium-lab 밖.
 //   · 누가 쓰는지는 이름을 바꿔 본다: 프로세스의 작업 폴더이거나 열린 파일이 있으면 Windows가 거절한다. 도는 실행 파일은 거절하지 않으므로 따로 열어 본다. 바뀌면 .lab/trash 안에서 지운다.
 //   · 링크(정션·심볼릭 링크)는 따라가지 않고 링크만 끊는다. atrium-lab이 비면 그것도 지운다.
@@ -71,55 +71,87 @@ export function makeLab({ dir = LAB, root = path.resolve(path.dirname(fileURLToP
   const rand = () => Math.random().toString(36).slice(2, 10);
   const me = { run: Math.round(started).toString(36) + '-' + pid, pid, started: Math.round(started), root, script, boards: [] };
   const mine = new Set();
-  let swept = false, seenUp = false, broken = false;
+  const pending = new Set(); // 자리는 주었지만 주인을 적지 못한 이름. 다음에 표식을 적을 때 함께 적는다
+  let swept = false, seenUp = false, failed = false;
   const nameOf = (rel) => { const n = String(rel).split(/[\\/]/)[0]; if (!NAME_RE.test(n) || String(rel).split(/[\\/]/).includes('..')) throw new Error('시험 폴더 이름: ' + rel + ' (mtask-<작업>…으로 시작한다)'); return n; };
   const at = (name) => path.join(dir, name);
   const ls = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
   // atrium-lab과 그 관리 폴더가 진짜 폴더인가. 링크면 다른 곳을 지울 수 있어 아무것도 지우지 않는다
   const real = () => [dir, META, TRASH].every((d) => { const s = lstat(d); return !s || (s.isDirectory() && !s.isSymbolicLink()); });
 
-  // 표식 파일을 배타로 쥐고 fn(q)를 한다. fn이 던지면 표식은 그대로다
-  function locked(fn, file = DB) {
-    const { DatabaseSync } = process.getBuiltinModule('node:sqlite'), t0 = Date.now(); let db = null;
+  // 표식 파일 하나를 배타로 쥔다. 다른 실행이 쥐었거나 빈 자리를 걷는 중이면 기다린다. 한 번 실패한 뒤에는 짧게만, 망가진 파일이면 기다리지 않는다
+  function openDb(file) {
+    const { DatabaseSync } = process.getBuiltinModule('node:sqlite'), t0 = Date.now(), max = failed ? Math.min(lockMs, 500) : lockMs;
     for (;;) {
-      try { fs.mkdirSync(META, { recursive: true }); db = new DatabaseSync(file); db.exec('PRAGMA busy_timeout = 2000; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owners (name TEXT PRIMARY KEY, data TEXT NOT NULL)'); break; } catch (e) {
-        try { if (db) db.close(); } catch {} db = null;
-        if (Date.now() - t0 > lockMs) throw new Error('시험 폴더 표식을 열지 못했다(' + file + '): ' + e.message);
-        nap(50); // 다른 실행이 쥐었거나 빈 자리를 걷는 중이다
+      let db = null;
+      try { fs.mkdirSync(META, { recursive: true }); db = new DatabaseSync(file); db.exec('PRAGMA busy_timeout = ' + Math.min(max, 2000) + '; BEGIN EXCLUSIVE; CREATE TABLE IF NOT EXISTS owners (name TEXT PRIMARY KEY, data TEXT NOT NULL)'); return db; } catch (e) {
+        try { if (db) db.close(); } catch {}
+        const bad = [11, 26].includes(e.errcode); // SQLITE_CORRUPT, SQLITE_NOTADB
+        if (bad || Date.now() - t0 > max) { failed = true; throw Object.assign(new Error('시험 폴더 표식을 열지 못했다(' + file + '): ' + e.message), { lab: true, bad }); }
+        nap(50);
       }
     }
+  }
+  const ops = (db) => {
     const parse = (r) => { try { const x = JSON.parse(r.data); return x && typeof x.name === 'string' && x.name.toLowerCase() === r.name && Array.isArray(x.runs) && x.runs.every((y) => y && typeof y === 'object') ? x : null; } catch { return null; } };
-    const q = {
+    return {
       get: (n) => { const r = db.prepare('SELECT name, data FROM owners WHERE name = ?').get(n.toLowerCase()); return r ? parse(r) : null; },
       put: (x) => { db.prepare('INSERT OR REPLACE INTO owners VALUES (?, ?)').run(x.name.toLowerCase(), JSON.stringify(x)); },
-      add: (x) => { db.prepare('INSERT OR IGNORE INTO owners VALUES (?, ?)').run(x.name.toLowerCase(), JSON.stringify(x)); },
       del: (n) => { db.prepare('DELETE FROM owners WHERE name = ?').run(n.toLowerCase()); },
       names: () => db.prepare('SELECT name FROM owners ORDER BY name').all().map((r) => r.name),
     };
-    try { const r = fn(q); db.exec('COMMIT'); return r; } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; } finally { db.close(); }
+  };
+  const olds = () => ls(META).filter((f) => /^old-\w+\.db$/.test(f)).map((f) => path.join(META, f));
+  // 걷으려고 이름을 바꾼 표식 파일(tidy)에 남은 주인을 새 파일로 옮긴다. 새 파일을 쥔 채 무엇보다 먼저 하므로 그 틈의 주인을 못 보는 실행이 없다.
+  // 옛 줄부터 지운다: 여기서 죽으면 표식을 잃어 그 폴더를 아무도 지우지 않을 뿐이다(거꾸로면 끝난 표식이 되살아난다)
+  function absorb(q) {
+    for (const f of olds()) {
+      let db; try { db = openDb(f); } catch (e) { if (e.bad) continue; throw e; }
+      try {
+        const o = ops(db);
+        for (const x of o.names().map(o.get).filter(Boolean)) { const y = q.get(x.name); if (y) { x.foreign = x.foreign || y.foreign; x.runs = [...x.runs.filter((r) => !y.runs.some((s) => s.run === r.run)), ...y.runs]; } q.put(x); }
+        db.exec('DELETE FROM owners; COMMIT');
+      } finally { db.close(); }
+      try { fs.unlinkSync(f); } catch {}
+    }
+  }
+  // 표식 파일을 배타로 쥐고 fn(q)를 한다. fn이 던지면 표식은 그대로다
+  function locked(fn) {
+    const db = openDb(DB), q = ops(db);
+    try {
+      if (olds().length) { absorb(q); db.exec('COMMIT; BEGIN EXCLUSIVE'); }
+      const r = fn(q); db.exec('COMMIT'); failed = false; return r;
+    } catch (e) { try { db.exec('ROLLBACK'); } catch {} throw e; } finally { db.close(); }
   }
 
   // PID가 살아 있고, 적어 둔 때에 시작한 그 프로세스인가. 한 시간 넘은 것은 PID가 다시 쓰였는지도 본다(느려서 PID마다 한 번). 모르면 살아 있다고 본다
   const starts = new Map();
   const same = (p, since) => { if (!p || !alive(p)) return false; if (!since || now() - since < 3600000) return true; if (!starts.has(p)) starts.set(p, startOf(p)); const s = starts.get(p); return s == null || s <= since + 5000; };
   const boardUp = (d) => { let i = null; try { i = JSON.parse(fs.readFileSync(path.join(d, 'backend.json'), 'utf8')); } catch { return false; } return !!i && same(i.pid, Number(i.startedAt) || 0); };
-  const living = (r) => same(r.pid, r.started) || (r.boards || []).some(boardUp);
-  // 주인이 죽은 것을 처음 본 때(gone)를 적는다. 살아 있으면 지운다 → 죽은 지 오래됐나
-  const expired = (r) => { if (living(r)) { delete r.gone; return false; } r.gone ??= now(); return now() - r.gone > safeMs; };
+  const living = (r) => r.run === me.run || same(r.pid, r.started) || (r.boards || []).some(boardUp);
+  // 주인이 죽은 것을 처음 본 때(gone)를 적는다. 살아 있으면 지우고, 그 뒤에 판이 다시 켜졌던 자취(판 기록 파일이 바뀐 때)가 있으면 그때로 미룬다 → 죽은 지 오래됐나
+  const boardLast = (r) => Math.min(now(), Math.max(0, ...(r.boards || []).map((d) => { try { return fs.statSync(path.join(d, 'logs', 'backend.log')).mtimeMs; } catch { return 0; } })));
+  const expired = (r) => { if (living(r)) { delete r.gone; return false; } r.gone = Math.max(r.gone ?? now(), boardLast(r)); return now() - r.gone > safeMs; };
 
-  // 이름 하나에 이 실행을 주인으로 적는다. 표식 없이 이미 있던 폴더는 남의 것으로 적어 지우지 않는다. 적지 못하면 표식 없는 폴더가 되어 아무도 지우지 않는다
-  function claim(rel) {
-    const name = nameOf(rel);
-    if (mine.has(name.toLowerCase()) || broken) return;
-    if (!swept) { swept = true; try { sweep({ auto: true }); } catch (e) { say('치우기 실패: ' + e.message); } }
+  // 이름들에 이 실행을 주인으로 적는다. 표식 없이 이미 있던 폴더는 남의 것으로 적어 지우지 않는다. 적지 못한 이름은 다음에 함께 적는다
+  function mark(names) {
     try {
       locked((q) => {
-        const there = !!lstat(at(name)), old = q.get(name), x = old || { name, foreign: there, runs: [] };
-        if (!there) x.foreign = false;
-        x.runs = x.runs.filter((r) => r.run !== me.run && (r.root !== root || living(r))); x.runs.push({ ...me }); q.put(x);
+        for (const name of names) {
+          const there = !!lstat(at(name)), x = q.get(name) || { name, foreign: there, runs: [] };
+          if (!there) x.foreign = false;
+          x.runs = x.runs.filter((r) => r.run !== me.run && (r.root !== root || living(r))); x.runs.push({ ...me }); q.put(x);
+        }
       });
-      mine.add(name.toLowerCase());
-    } catch (e) { broken = true; say('주인을 적지 못했다(이 실행의 폴더는 손으로 지운다): ' + e.message); } // 이름마다 다시 기다리지 않는다
+      for (const n of names) { pending.delete(n); mine.add(n); }
+    } catch (e) { if (!told) say('주인을 적지 못했다(남은 폴더는 손으로 지운다): ' + e.message); told = true; }
+  }
+  let told = false;
+  function claim(rel) {
+    const name = nameOf(rel).toLowerCase();
+    if (mine.has(name)) return;
+    if (!swept) { swept = true; try { sweep({ auto: true }); } catch (e) { say('치우기 실패: ' + e.message); } }
+    pending.add(name); mark([...pending]);
   }
   const labDirOf = (rel) => { const name = nameOf(rel); if (dir === LAB && OLD_TRUSTED.includes(name.toLowerCase())) return TRUST_ROOT + '\\' + rel; claim(rel); return dir + (dir.includes('\\') ? '\\' : path.sep) + rel; };
 
@@ -129,7 +161,7 @@ export function makeLab({ dir = LAB, root = path.resolve(path.dirname(fileURLToP
     const d = path.resolve(v); if (boardUp(d)) seenUp = true;
     if (me.boards.includes(d)) return;
     me.boards.push(d);
-    if (mine.size) { try { locked((q) => { for (const n of mine) { const x = q.get(n), r = x && x.runs.find((y) => y.run === me.run); if (r) { r.boards = me.boards; q.put(x); } } }); } catch (e) { say('판을 적지 못했다: ' + e.message); } }
+    if (mine.size || pending.size) mark([...mine, ...pending]);
   }
 
   // 지우기: .lab/trash로 옮긴 것만 지운다. 링크는 끊고, 폴더는 진짜 자리가 trash 안일 때만 들어간다
@@ -166,25 +198,29 @@ export function makeLab({ dir = LAB, root = path.resolve(path.dirname(fileURLToP
       return null;
     });
   }
-  const tryTake = (name, may) => { try { return take(name, may); } catch (e) { return '실패: ' + e.message; } };
+  const tryTake = (name, may) => { try { return take(name, may); } catch (e) { if (e.lab) throw e; return '실패: ' + e.message; } }; // 표식을 열지 못하면 이름마다 기다리지 않고 멈춘다
   const WHY = (why) => (why === 'busy' ? '누가 쓰고 있다' : why);
 
   // 표식이 없으면 관리 폴더를 걷고, 비었으면 atrium-lab도 지운다. rmdir은 빈 폴더만 지우므로 그 사이 생긴 것은 남는다.
-  // 표식 파일은 이름을 바꾼 뒤(누가 열었으면 거절된다) 그 사이 적힌 주인이 있으면 새 파일로 옮기고 지운다
+  // 표식 파일은 이름을 바꾼 뒤(누가 열었으면 거절된다) 지운다. 그 사이 적힌 주인이 있으면 새 파일로 옮긴다(absorb)
   function tidy() {
     if (!lstat(dir) || !real() || ls(TRASH).length) return;
     if (lstat(DB)) { if (locked((q) => q.names().length)) return; try { fs.renameSync(DB, path.join(META, 'old-' + rand() + '.db')); } catch { return; } }
-    for (const n of ls(META).filter((f) => /^old-\w+\.db$/.test(f))) { const f = path.join(META, n), late = locked((q) => q.names().map((k) => q.get(k)).filter(Boolean), f); if (late.length) locked((q) => late.forEach(q.add)); try { fs.unlinkSync(f); } catch {} }
+    if (olds().length) {
+      let late = false;
+      for (const f of olds()) { let db; try { db = openDb(f); } catch (e) { if (e.bad) continue; throw e; } const n = ops(db).names().length; db.close(); if (n) late = true; else { try { fs.unlinkSync(f); } catch {} } }
+      if (late) return void locked(() => {});
+    }
     for (const d of [TRASH, META, dir]) { try { fs.rmdirSync(d); } catch {} }
   }
 
-  // 주인 없는 오래된 폴더를 치운다 → [{ name, gone, why }]. auto: 이 스크립트의 앞 단계가 만든 것은 건너뛴다(곧 이어 쓴다)
+  // 주인 없는 오래된 폴더를 치운다 → [{ name, gone, why }]. auto(실행의 처음): 이 워크트리의 것은 건너뛴다(앞 단계가 만든 것을 곧 이어 쓸 수 있다). 그것은 끝날 때 본다
   function sweep({ auto = false } = {}) {
     if (!lstat(dir)) return [];
     if (!real()) { say(dir + ' 또는 그 관리 폴더가 링크다: 치우지 않는다'); return []; }
     const out = [];
     for (const name of lstat(DB) ? locked((q) => q.names()) : []) {
-      const why = tryTake(name, (x) => { if (auto && x.runs.some((r) => r.root === root && r.script === script)) return '이 시험의 앞 단계가 만들었다'; const done = x.runs.map(expired); return done.every(Boolean) ? null : x.runs.some((r) => !r.gone) ? '주인이 살아 있다' : '주인이 없어진 지 오래되지 않았다'; });
+      const why = tryTake(name, (x) => { if (auto && x.runs.some((r) => r.root === root)) return '이 워크트리가 썼다'; const done = x.runs.map(expired); return done.every(Boolean) ? null : x.runs.some((r) => !r.gone) ? '주인이 살아 있다' : '주인이 없어진 지 오래되지 않았다'; });
       out.push({ name, gone: !why, why: WHY(why) });
     }
     emptyTrash(); tidy();
@@ -215,9 +251,9 @@ export function makeLab({ dir = LAB, root = path.resolve(path.dirname(fileURLToP
     const step = Object.entries(env).filter(([k]) => /(^|_)(STAGE|STEP|PHASE)$/.test(k)).map(([, v]) => v);
     const end = [...argv, ...step].some((a) => END_RE.test(a)) || /-clean\.mjs$/.test(script);
     const up = me.boards.filter(boardUp);
-    if (!up.length && (end || (!argv.length && !step.length && seenUp))) return release();
     if (up.length && end) say('판이 아직 살아 있어 시험 폴더를 두었다(' + up.join(', ') + ')');
-    forget();
+    if (!up.length && (end || (!argv.length && !step.length && seenUp))) release(); else forget();
+    sweep(); // 이 실행이 쓰는 이름은 주인이 살아 있어 남는다
   }
   function list() { const l = ls(dir).filter((n) => n !== '.lab'); return !l.length ? [] : lstat(DB) ? locked((q) => l.map((n) => row(n, q.get(n)))) : l.map((n) => row(n, null)); }
   const row = (n, x) => ({ name: n, owner: !x ? '표식 없음' : x.foreign ? '표식보다 먼저 있던 폴더' : x.runs.some(living) ? '살아 있음' : '없음', runs: x ? x.runs : [] });

@@ -153,6 +153,34 @@ test('표식 파일이 망가져도 시험은 자리를 받고, 아무것도 지
   const d = b.put(L, 'mtask-a'); b.put(L, 'mtask-b'); L.atExit({ argv: ['stop'], env: {} }); assert.ok(has(d)); assert.equal(said.filter((s) => /주인을 적지 못했다/.test(s)).length, 1);
 });
 
+test('판이 다시 켜졌던 자취가 있으면 그때부터 12시간을 센다', (t) => {
+  const b = box(t), L = b.lab({ pid: DEAD }), d = b.put(L, 'mtask-a'), bd = path.join(b.base, 'bd'), log = path.join(bd, 'logs', 'backend.log'); L.board({ ATRIUM_DATA_DIR: bd });
+  const sweep = () => b.lab({ root: 'W2' }).sweep(); sweep(); b.later(SAFE_MS + 1000);
+  fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, 'x'); const on = new Date(Date.now() + SAFE_MS / 2); fs.utimesSync(log, on, on);
+  sweep(); assert.ok(has(d)); b.later(SAFE_MS); sweep(); assert.equal(has(d), false);
+});
+
+test('이름을 나눠 쓰는 다른 스크립트도 자기 워크트리의 앞 폴더를 처음에 지우지 않는다', (t) => {
+  const b = box(t), d = b.put(b.lab({ pid: DEAD, script: 'h1.mjs' }), 'mtask-a'), e = b.put(b.lab({ pid: DEAD, script: 'h1.mjs' }), 'mtask-old'); b.lab({ root: 'W2' }).sweep(); b.later(SAFE_MS * 2);
+  const L = b.lab({ script: 'h2.mjs' }); L.labDir('mtask-b'); assert.ok(has(d)); L.labDir('mtask-a'); L.atExit({ argv: ['run'], env: {} }); assert.ok(has(d)); assert.equal(has(e), false, '쓰지 않은 것은 끝날 때 지운다');
+});
+
+test('표식 파일을 걷는 틈에 적힌 주인을 잃지 않는다', (t) => {
+  const b = box(t), A = b.lab({ pid: 501, root: 'W2' }), d = b.put(A, 'mtask-a'); b.alive.add(501); b.board('bd', 502); b.alive.add(502);
+  const move = () => fs.renameSync(path.join(b.dir, '.lab', 'lab.db'), path.join(b.dir, '.lab', 'old-x.db'));
+  move(); A.board({ ATRIUM_DATA_DIR: path.join(b.base, 'bd') }); b.alive.delete(501);
+  move(); b.alive.add(503); const C = b.lab({ pid: 503 }); C.labDir('mtask-a'); assert.equal(C.release()[0].why, '다른 주인이 살아 있다'); assert.ok(has(d));
+  assert.deepEqual(fs.readdirSync(path.join(b.dir, '.lab')).filter((n) => n.startsWith('old-')), []);
+  b.alive.clear(); b.alive.add(process.pid); const S = () => b.lab({ root: 'W3' }).sweep(); S(); b.later(SAFE_MS * 2); S(); assert.equal(has(b.dir), false);
+});
+
+test('적지 못한 주인은 다음에 함께 적고, 표식이 잠겨 있으면 이름마다 기다리지 않는다', (t) => {
+  const b = box(t), names = ['mtask-a', 'mtask-b', 'mtask-c', 'mtask-d'], O = b.lab({ pid: DEAD, root: 'W2' }); for (const n of names) b.put(O, n); b.lab({ root: 'W3' }).sweep(); b.later(SAFE_MS * 2);
+  const h = new DatabaseSync(path.join(b.dir, '.lab', 'lab.db')); h.exec('BEGIN EXCLUSIVE');
+  const L = b.lab({ lockMs: 100 }), t0 = Date.now(); for (const n of names) L.labDir(n); assert.throws(() => L.release(names), /표식을 열지 못했다/); assert.ok(Date.now() - t0 < 5000); h.exec('ROLLBACK'); h.close();
+  L.board({ ATRIUM_DATA_DIR: path.join(b.base, 'bd') }); b.lab({ root: 'W3' }).sweep(); for (const n of names) assert.ok(has(path.join(b.dir, n)));
+});
+
 test('명령줄: new, list, rm', (t) => {
   const b = box(t), run = (...a) => spawnSync(process.execPath, [path.join(E2E, 'lib', 'lab.mjs'), ...a], { encoding: 'utf8', env: { ...process.env, MT_E2E_LAB: b.dir, ATRIUM_DATA_DIR: '' } });
   assert.equal(run('new', 'mtask-h').stdout.trim(), b.dir + path.sep + 'mtask-h'); assert.match(run('list').stdout, /mtask-h {2}주인: 없음/); assert.equal(run('rm', 'mtask-h').status, 0); assert.equal(has(b.dir), false); assert.equal(run('rm').status, 2);
