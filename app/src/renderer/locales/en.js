@@ -3186,7 +3186,7 @@ export default {
     unreadable: 'Could not read the conversation. Use the terminal.',
     nowRead: 'Reading {f}',
     nowEdit: 'Editing {f}',
-    nowRun: 'Running {f}',
+    nowRun: 'Running: {f}', nowWait: 'Waiting: {f}', nowWaitBg: 'Waiting for background work',
     nowSearch: 'Searching for {f}',
     nowWeb: 'On the web: {f}',
     nowAgent: 'A subagent is working',

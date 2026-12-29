@@ -1,6 +1,7 @@
 // 전달 대기열(ARCH 4절 B1). 세션마다 먼저 넣은 것부터 하나씩 보낸다. 한 세션이 응답을 기다리는 동안 다른 세션은 막지 않는다(E3 2.4).
 // 상태: queued(이유) → sending → sent → confirmed | unconfirmed. 그 밖에 failed(이유), cancelled.
 import crypto from 'node:crypto';
+import { compactOpen } from './state.mjs';
 import { EventEmitter } from 'node:events';
 import { toLF, promptMatches, packText } from './text.mjs';
 import { bashInputOf } from './transcript.mjs'; // P445
@@ -97,7 +98,7 @@ export function bgOnlyOf(rt, state, bg, { kind = 'claude', hooked = true, needBg
   const t = rt.turn || {};
   if (!t.startedAt || !t.endedAt || t.endedAt < t.startedAt) return false;
   if (rt.toolAt && rt.toolAt > t.endedAt) return false;
-  if (state.estimate === 'compacting' && compactBlocks(rt)) return false;
+  if ((state.estimate === 'compacting' || compactOpen(rt)) && compactBlocks(rt)) return false; // 화면이 뒤 압축을 보이지 않아도(estimate 없음) 전달의 판정은 그대로
   return needBg ? !!bg && Number(bg.n) > 0 : true;
 }
 // bg-queue: 지금 도는 압축이 턴 끝(Stop) 뒤에 시작했는가 = 전달을 막는 압축. 턴 안에서 시작한 뒤 압축은 막지 않는다(bgOnlyOf)

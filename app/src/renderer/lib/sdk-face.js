@@ -34,7 +34,7 @@ export function buildItems(messages, { max = 40 } = {}) {
     if (!m) continue;
     if (m.role === 'tool_use') {
       if (!group) { group = { type: 'tools', calls: [], seq: m.seq }; items.push(group); }
-      const call = { id: m.toolUseId || `${m.seq}-${group.calls.length}`, tool: m.tool, gist: toolGist(m.tool, m.input), input: m.input, result: null };
+      const call = { id: m.toolUseId || `${m.seq}-${group.calls.length}`, tool: m.tool, gist: toolGist(m.tool, m.input), input: m.input, result: null, ...(m.at ? { at: m.at } : {}) };
       group.calls.push(call);
       if (m.toolUseId) byId.set(m.toolUseId, { call, group });
       continue;

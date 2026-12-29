@@ -77,10 +77,10 @@ test('아래 줄: 상태마다', () => {
   const now = 1_000_000;
   const items = (c) => [{ type: 'tools', calls: [c] }];
   const w = nowRow(S({ state: 'working', turn: { startedAt: now - 192000 } }), { items: items({ id: '1', tool: 'Bash', input: { command: 'npm test', description: '단위 시험 돌리기' }, result: null }), steps: { total: 4, done: 1, doing: 1 }, now }, tk);
-  assert.deepEqual([w.k, w.text, durText(w.ms, tk)], ['work', '단위 시험 돌리기', '3분 12초']); assert.equal(w.steps.total, 4);
-  assert.equal(callNow({ tool: 'Bash', input: { command: 'npm test' } }, tk), 'npm test 실행 중'); assert.equal(callNow({ tool: 'Edit', input: { file_path: 'C:\\t\\mobile.css' } }, tk), 'mobile.css 고치는 중');
+  assert.deepEqual([w.k, w.text, durText(w.ms, tk)], ['work', '명령 실행 중: 단위 시험 돌리기', '3분 12초']); assert.equal(w.steps.total, 4);
+  assert.equal(callNow({ tool: 'Bash', input: { command: 'npm test' } }, tk), '명령 실행 중: npm test'); assert.equal(callNow({ tool: 'Edit', input: { file_path: 'C:\\t\\mobile.css' } }, tk), 'mobile.css 고치는 중');
   assert.equal(nowRow(S({ state: 'working' }), { items: [], now }, tk).text, '생각하는 중');
-  assert.equal(nowRow(S({ state: 'working' }), { items: [], running: { tool: 'Bash', input: { command: 'sleep 5', description: '5초 기다리기' } }, now }, tk).text, '5초 기다리기', '기록에 아직 없는 도구는 판이 알려 준 것으로');
+  assert.equal(nowRow(S({ state: 'working' }), { items: [], running: { tool: 'Bash', input: { command: 'sleep 5', description: '5초 기다리기' } }, now }, tk).text, '기다리는 중: 5초 기다리기', '기록에 아직 없는 도구는 판이 알려 준 것으로');
   const d = nowRow(S({ turn: { startedAt: 1000, endedAt: 61000 } }), { items: [], now }, tk); assert.deepEqual([d.k, d.text, d.ms], ['done', '끝남', 60000]);
   assert.equal(nowRow(S(), {}, tk).k, 'idle');
   const q = nowRow(S({ state: 'waiting', ask: { kind: 'permission', tool: 'Bash' } }), {}, tk); assert.deepEqual([q.k, q.text, q.act], ['ask', '명령을 실행해도 되는지 묻고 있습니다', 'terminal']);
@@ -95,6 +95,18 @@ test('아래 줄: 상태마다', () => {
   const ph = nowRow({ state: 'working', rest: true, turnAt: 1000 }, { turn: end, now }, tk); assert.deepEqual([ph.k, ph.ms], ['done', 60000], '휴대폰 줄');
   assert.equal(nowRow(S({ ...bg, state: 'working', turn: end }), { now }, tk).text, '생각하는 중', 'rest가 없으면 스스로 연 턴일 수 있다');
   assert.equal(nowRow(S({ background: { n: 0 } }), {}, tk).k, 'idle');
+});
+
+test('도는 명령은 제 시간으로, 뒤 일을 기다리는 도구는 기다림으로. 압축은 판이 말할 때만', () => {
+  const now = 1_000_000, turn = { startedAt: now - 600000 }, s = (x) => S({ state: 'working', turn, ...x }), row = (c, x) => { const r = nowRow(s(x), { running: c, now }, tk); return [r.text, r.ms]; };
+  assert.deepEqual(row({ tool: 'Bash', input: { command: 'pytest -q' }, at: now - 496000 }), ['명령 실행 중: pytest -q', 496000]);
+  assert.deepEqual(row({ tool: 'Agent', input: { description: '조사' }, at: now - 5000 }), ['조사', 600000], '명령이 아니면 턴의 시간');
+  const bg = { background: { n: 1, items: [{ kind: 'shell', label: '전체 시험', id: 'b1' }] } };
+  assert.deepEqual(row({ tool: 'TaskOutput', input: { task_id: 'b1' }, at: now - 3000 }, bg), ['기다리는 중: 전체 시험', 3000]);
+  assert.equal(row({ tool: 'BashOutput', input: { bash_id: 'zz' } }, bg)[0], '백그라운드 일을 기다리는 중'); assert.equal(row({ tool: 'REPL', input: { description: '착지 기다리기' }, wait: true })[0], '기다리는 중: 착지 기다리기');
+  for (const command of ['sleep 60; cat log', 'until grep -q OK log; do sleep 5; done', 'Start-Sleep 9']) assert.match(row({ tool: 'Bash', input: { command } })[0], /^기다리는 중: /);
+  assert.match(row({ tool: 'Bash', input: { command: 'node sleepy.mjs' } })[0], /^명령 실행 중: /);
+  assert.equal(row(null)[0], '생각하는 중'); assert.equal(row({ tool: 'Bash', input: { command: 'x' } }, { estimate: 'compacting' })[0], '대화를 압축하는 중');
 });
 
 test('단계 표시: 할 일이 있을 때만, 많으면 칸을 줄이고 수를 보인다', () => {

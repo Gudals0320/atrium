@@ -3188,7 +3188,7 @@ export default {
     unreadable: '대화 기록을 읽지 못했습니다. 터미널에서 보세요.',
     nowRead: '{f} 읽는 중',
     nowEdit: '{f} 고치는 중',
-    nowRun: '{f} 실행 중',
+    nowRun: '명령 실행 중: {f}', nowWait: '기다리는 중: {f}', nowWaitBg: '백그라운드 일을 기다리는 중',
     nowSearch: '{f} 찾는 중',
     nowWeb: '웹에서 보는 중: {f}',
     nowAgent: '서브에이전트가 일하는 중',

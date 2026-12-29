@@ -59,7 +59,8 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     sleep: null, // P21(D4): 잠듦 { at, by, memMB, convId, … }. 있으면 claude와 패널이 없고 상태는 sleeping
     workSince: null, // P173: 터미널이 working이 된 때(이번 일 구간의 시작)
     lastWork: null, // P173: 끝난 일 구간 { since, endedAt, turnless, compact } — turnless면 턴이 아니다(압축 등)
-    compact: null, // P173: 대화 압축 { trigger: manual|auto|…, at, endedAt } (PreCompact·PostCompact hook)
+    compact: null, // P173: 대화 압축 { trigger: manual|auto|…, at, endedAt, behind? } (PreCompact·PostCompact hook). behind: 턴이 도는 동안 뒤에서 도는 압축(trackTools)
+    tools: null, // 지금 도는 도구 [{ id, tool, at }]. 주 에이전트의 것만(PreToolUse에 더하고 끝 hook에 뺀다)
     recordAsk: null, // P381: 하네스 기록에서 읽은 열린 질문(omo ask_user_question, omo-record.mjs omoAskOf). hook이 없는 세션의 응답 필요 본문
     omoPaused: null, // P427: omo 기록의 생명 주기가 멈춤(paused, 사람의 Esc) { at }. 터미널이 working이어도 쉼으로 본다(omoPausedNow)
   };
@@ -164,9 +165,33 @@ export function applyHook(rt, body, now = Date.now()) {
     rt.lastWork = { ...rt.lastWork, turnless: false, late: true };
     if (ev !== 'UserPromptSubmit' && !rt.turn.endedAt) rt.turn.endedAt = now;
   }
+  trackTools(rt, body, now);
   applyBgHook(rt, body, now); // P92: 지금 도는 뒤 일(rt.bg). Stop·SubagentStop의 목록과, 턴이 도는 동안 띄우고 멈춘 것
   applySchedHook(rt, body, now); // P395: ScheduleWakeup·CronCreate·CronDelete(PostToolUse)와 Stop·SubagentStop의 session_crons
 }
+
+// 지금 도는 도구와, 압축이 뒤에서 도는가(rt.compact.behind).
+// Claude Code는 긴 대화를 턴 안에서 뒤로 압축하기도 한다: PreCompact는 턴 중에, PostCompact는 다음 턴이 열릴 때에야 온다. 세션이 정말 압축을 기다리는 것은
+// 사람의 /compact, 쉬는 동안의 압축, 도는 도구 없이 턴이 멈춰 선 압축뿐이다. PreCompact 때 도구가 돌고 있었거나 그 뒤에 턴이 움직였으면(도구, 지시, 턴 끝, 기록의 새 글) 뒤 압축이다
+const TOOL_ENDS = new Set(['PostToolUse', 'PostToolUseFailure', 'PermissionDenied']), TURN_EDGES = new Set(['UserPromptSubmit', 'Stop', 'StopFailure', 'SessionEnd']), TOOLS_MAX = 16;
+const inTurn = (rt) => !!(rt.turn && rt.turn.startedAt && !(rt.turn.endedAt && rt.turn.endedAt >= rt.turn.startedAt));
+function trackTools(rt, body, now) {
+  const ev = body.hook_event_name, had = rt.tools || [], id = body.tool_use_id || null;
+  if (ev === 'PreCompact') { if (rt.compact.trigger !== 'manual' && inTurn(rt) && had.length) rt.compact.behind = true; return; }
+  if (body.agent_id) return; // 하위 에이전트의 도구
+  if (TURN_EDGES.has(ev)) rt.tools = [];
+  else if (ev === 'PreToolUse') { if (id) rt.tools = [...had.filter((x) => x.id !== id).slice(1 - TOOLS_MAX), { id, tool: body.tool_name, at: now }]; }
+  else if (TOOL_ENDS.has(ev)) rt.tools = had.filter((x) => x.id !== id);
+  else return;
+  wentOn(rt, Infinity); // 온 차례가 곧 때다
+}
+// 압축이 시작된 뒤 턴이 움직였다. 글은 hook이 없어 대화 기록을 읽을 때 알려 준다(read-view.mjs). at: 움직인 때 → 바뀌었는가
+export function wentOn(rt, at) {
+  const c = rt.compact; if (!c || c.endedAt || c.behind || !(at > c.at)) return false;
+  c.behind = true; return true;
+}
+// 끝나지 않은 압축이 있는가(뒤 압축 포함). 전달은 이것과 compactBlocks로 정한다(delivery.mjs)
+export const compactOpen = (rt) => !!(rt.compact && !rt.compact.endedAt && rt.workSince != null && rt.compact.at >= rt.workSince - TURN_HOOK_SLACK_MS);
 
 function askFrom(kind, tool, input, toolUseId, since) {
   const a = { kind, tool, toolUseId: toolUseId || null, since, notifiedAt: null };
@@ -413,7 +438,7 @@ export function deriveState(rt) {
     return { state: 'waiting', ask: { kind: 'unknown_dialog' }, estimate: 'term blocked, no ask hook' };
   }
   if (rt.pendingAsk && (s === 'working' || s === 'idle' || s === 'done')) return { state: 'waiting', ask: rt.pendingAsk, estimate: `hook waiting, term ${s}` };
-  if (s === 'working') return rt.compact && !rt.compact.endedAt && rt.workSince != null && rt.compact.at >= rt.workSince - TURN_HOOK_SLACK_MS ? { state: 'working', estimate: 'compacting' } : { state: 'working' }; // P173: 압축 중
+  if (s === 'working') return compactOpen(rt) && !rt.compact.behind ? { state: 'working', estimate: 'compacting' } : { state: 'working' }; // P173: 압축을 기다리는 중(뒤 압축은 아니다)
   if (s === 'idle' || s === 'done') return rt.lastError ? { state: 'error', error: rt.lastError } : { state: 'ready' };
   return { state: 'starting' };
 }

@@ -34,7 +34,7 @@ export function nowLine(s, st, card, t) {
     if (s.state === 'starting') return t('read.starting');
     if (heldByParent(s)) return t('talks.parent');
     if (st.why) return t(`talks.hold.${st.why}`);
-    return s.doing ? callNow(s.doing, t) : t('read.thinking');
+    return s.doing ? callNow(s.doing, t, s.background) : t('read.thinking');
   }
   if (st.k === 'limit' || st.k === 'sched') return t(`talks.hold.${st.k}`);
   if (st.k === 'off') return t('read.exited');

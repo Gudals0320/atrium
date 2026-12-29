@@ -45,11 +45,11 @@ function realSequence(f) {
   f.term('working', 10); // hc는 뒤 일 때문에 working 그대로
 }
 
-test('bg-queue 재현: 턴 안의 뒤 압축 + 뒤 하위 에이전트 — 턴이 끝났으면 bgOnly, 카드 상태(working·compacting)는 그대로', () => {
+test('bg-queue 재현: 턴 안의 뒤 압축 + 뒤 하위 에이전트 — 턴이 끝났으면 bgOnly, 카드 상태는 working 그대로', () => {
   const f = fakeBoard();
   realSequence(f);
   const d = deriveState(f.rt);
-  assert.equal(d.state, 'working'); assert.equal(d.estimate, 'compacting', '표시는 바꾸지 않는다');
+  assert.equal(d.state, 'working'); assert.equal(d.estimate, undefined, '뒤 압축은 압축 중으로 보이지 않는다');
   assert.equal(compactBlocks(f.rt), false, '턴 안에서 시작한 압축은 막지 않는다');
   const v = f.view();
   assert.equal(v.bgOnly, true);

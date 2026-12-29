@@ -147,13 +147,20 @@ export function durText(ms, t) {
   if (m < 60) return t('read.min', { m, s: s % 60 });
   return t('read.hour', { h: Math.floor(m / 60), m: m % 60 });
 }
-// 지금 도는 도구 호출의 글. 설명(description)이 있으면 그것, 없으면 도구와 대상
-export function callNow(c, t) {
+// 기다리기만 하는 호출인가: 뒤 일의 끝을 기다리는 도구, 잠자는 명령(sleep, 되풀이하며 보는 것), REPL이 끝나기를 기다리는 Poll(wait: read-view.mjs runningOf)
+const WAITS = /^(TaskOutput|BashOutput|AgentOutput|Poll)$/, SLEEPS = /^\s*(?:sleep\b|start-sleep\b|(?:until|while|for)\b[\s\S]*\b(?:start-)?sleep\b)/i;
+export const callWaits = (c) => !!c && (!!c.wait || WAITS.test(c.tool || '') || (/^(Bash|PowerShell)$/.test(c.tool || '') && SLEEPS.test((c.input || {}).command || '')));
+// 지금 도는 도구 호출의 글. 설명(description)이 있으면 그것, 없으면 도구와 대상. bg: 요약의 background(기다리는 뒤 일의 이름을 찾는다)
+export function callNow(c, t, bg = null) {
   const i = c.input || {}, kind = toolKind(c.tool);
+  if (callWaits(c)) {
+    const id = i.task_id || i.bash_id || i.shell_id, x = id && bg && (bg.items || []).find((y) => y.id === id), f = oneLine((x && x.label) || i.description || (kind === 'run' && i.command) || '');
+    return f ? t('read.nowWait', { f }) : t('read.nowWaitBg');
+  }
   if (kind === 'read') return t('read.nowRead', { f: baseName(fileOf(c)) || c.tool });
   if (kind === 'edit') return t('read.nowEdit', { f: baseName(fileOf(c)) || c.tool });
-  if ((kind === 'run' || kind === 'agent') && i.description) return oneLine(i.description);
-  if (kind === 'run') return t('read.nowRun', { f: oneLine(i.command || i.code) || c.tool });
+  if (kind === 'agent' && i.description) return oneLine(i.description);
+  if (kind === 'run') return t('read.nowRun', { f: oneLine(i.description || i.command || i.code) || c.tool });
   if (kind === 'agent') return t('read.nowAgent');
   if (kind === 'search') return t('read.nowSearch', { f: i.pattern || i.query || c.gist || c.tool });
   if (kind === 'web') return t('read.nowWeb', { f: i.query || i.url || c.gist || c.tool });
@@ -184,8 +191,10 @@ export function nowRow(s, { items = [], steps = null, turn = null, running = nul
   if (thinking(s)) {
     const last = items[items.length - 1];
     const open = running || !last || last.type !== 'tools' ? running : [...last.calls].reverse().find((c) => !c.result); // running: hook이 알려 준 지금 도는 도구
-    const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
-    return { k: 'work', text, ms: start && !(tn.endedAt && tn.endedAt >= start) ? now - start : null, steps }; // 새 턴의 시작을 아직 못 받았으면 앞 턴의 시간을 보이지 않는다
+    const packing = s.estimate === 'compacting'; // 정말 압축을 기다릴 때만 온다(state.mjs trackTools)
+    const text = packing ? t('read.compacting') : open ? callNow(open, t, s.background) : t('read.thinking');
+    const own = !packing && open && open.at && (callWaits(open) || toolKind(open.tool) === 'run') ? open.at : null; // 명령과 기다리기는 그것이 시작한 때부터
+    return { k: 'work', text, ms: own ? Math.max(0, now - own) : start && !(tn.endedAt && tn.endedAt >= start) ? now - start : null, steps }; // 새 턴의 시작을 아직 못 받았으면 앞 턴의 시간을 보이지 않는다
   }
   if (fail) return { k: 'err', text: oneLine(fail) }; // 판은 끝난 턴으로 알지만 기록에는 오류로 끝났다(Codex)
   const has = (x) => !!(x && x.n), bg = resting(s) || has(s.sdkFace && s.sdkFace.bg) || has(s.background);

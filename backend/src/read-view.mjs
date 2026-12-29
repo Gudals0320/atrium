@@ -28,7 +28,7 @@ import { codexHomeOf } from './codex-models.mjs';
 import { safeFor } from './risky-words.mjs';
 import { claudeLineMessages, bashInputOf, isSyntheticUserText } from './transcript.mjs';
 import { canTake } from './take-back.mjs';
-import { deriveState } from './state.mjs';
+import { deriveState, wentOn } from './state.mjs';
 import { CUT } from './rewind-screen.mjs';
 import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
 import { shellWords } from './atrium-allow.mjs';
@@ -49,7 +49,7 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // ---------- 기록 한 줄 → 메시지 ----------
 const EDIT = /^(Edit|MultiEdit|Write|NotebookEdit)$/;
 const NO_TEXT = /^(Read|NotebookRead|Edit|MultiEdit|Write|NotebookEdit)$/;
-const GIST_KEYS = ['description', 'file_path', 'notebook_path', 'pattern', 'path', 'url', 'query', 'skill', 'subagent_type', 'taskId', 'status'];
+const GIST_KEYS = ['description', 'task_id', 'bash_id', 'shell_id', 'file_path', 'notebook_path', 'pattern', 'path', 'url', 'query', 'skill', 'subagent_type', 'taskId', 'status'];
 // 보통 세션이 싣는 도구 입력: 요점에 드는 칸만(파일 내용·바뀐 글은 없다)
 function gistInput(name, i) {
   const o = {};
@@ -74,17 +74,21 @@ export function runningOf(rt, msgs) {
     else if (m.role === 'tool_use' && SHELL_TOOLS.test(m.tool)) { if (!done.has(m.toolUseId)) open = true; else if (m.tool === 'Poll' && open == null) open = false; }
   }
   if (!open) return null;
-  const l = [...pre].reverse();
-  const x = l.find((y) => !SHELL_TOOLS.test(y.tool) && y.toolUseId && !done.has(y.toolUseId)) || l.find((y) => y.tool === 'REPL');
+  // 끝 hook이 온 것과 하위 에이전트의 것은 rt.tools에 없다(state.mjs trackTools)
+  const l = [...pre].reverse(), live = rt.tools ? new Map(rt.tools.map((y) => [y.id, y])) : null;
+  const x = l.find((y) => !SHELL_TOOLS.test(y.tool) && y.toolUseId && !done.has(y.toolUseId) && (!live || live.has(y.toolUseId))) || l.find((y) => y.tool === 'REPL');
   if (!x) return null;
+  const poll = live && x.tool === 'REPL' ? rt.tools.find((y) => y.tool === 'Poll') : null, at = poll ? poll.at : live && live.has(x.toolUseId) ? live.get(x.toolUseId).at : null; // poll: 안에 도는 도구 없이 기다리기만 한다
   let input = null; try { input = JSON.parse(x.input); } catch { /* 요점 없이 이름만 */ }
   const g = gistInput(x.tool, input);
   if (g.command && !g.description && x.tool !== 'REPL') { // 안의 명령에 설명이 없으면 그 REPL의 설명으로
     const r = l.find((y) => y.tool === 'REPL'); let d = null; try { d = r && JSON.parse(r.input).description; } catch { /* 명령 글로 */ }
     if (typeof d === 'string' && d) g.description = clip(d, 300);
   }
-  return { tool: x.tool, input: g };
+  return { tool: x.tool, input: g, ...(at ? { at } : {}), ...(poll ? { wait: true } : {}) };
 }
+// 압축이 시작된 뒤에 적힌 답이나 도구가 있으면 뒤 압축이다(글에는 hook이 없다)
+const wroteAfter = (rt, msgs) => { if (!rt || !rt.compact || rt.compact.endedAt || rt.compact.behind) return false; for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].role === 'assistant' || msgs[i].role === 'tool_use') return wentOn(rt, msgs[i].at || 0); return false; };
 const TASK_NO = /^\s*Task #(\d+) created/;
 const SENDS = /\b(?:atrium|mtask)\b[\s\S]*\b(?:prompt|child)\b/;
 const rawCommand = (i) => (isObj(i) ? (typeof i.command === 'string' ? i.command : typeof i.code === 'string' ? i.code : '') : '');
@@ -537,6 +541,7 @@ export class ReadView {
     const after = cont && p.afterSeq != null ? numOr(p.afterSeq, -1) : null;
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
+    if (wroteAfter(s.rt, e.msgs) && b.broadcastSession) b.broadcastSession(s, { cause: 'compact' });
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
     const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), bgEnded: endedIn(e.msgs, s.rt && s.rt.bg && s.rt.bg.tasks), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
