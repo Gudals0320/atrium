@@ -43,15 +43,15 @@
 
 - `SessionStart`는 http hook으로 오지 않아 시작 직후 ready는 터미널 `idle`로 잡는다.
 - `SubagentStop`은 상태를 바꾸지 않는다.
-- hook 붙은 Claude Code의 working 구간이 `UserPromptSubmit`·`Stop` 없이 끝나면 턴 없는 일(`/compact` 등)이라 완료·마지막 답·알림을 만들지 않는다. `PreCompact`·`PostCompact` 사이는 `estimate: compacting`이고 그동안 온 글은 대기열에 선다.
-- `Stop`·`SubagentStop`의 `background_tasks`(`running`)를 `rt.bg`에 둔다. 요약의 `background { n, kinds, items, at }`는 `rt.bg`와 claude 아래 도구 명령 프로세스를 합친 값이다(`sleep.mjs` `backgroundList`). 뒤 일 종료의 `<task-notification>` 턴은 마지막 지시가 되지 않는다(`text.mjs` `promptTask`).
+- hook 붙은 Claude Code의 working 구간이 `UserPromptSubmit`·`Stop` 없이 끝나면 턴 없는 일(`/compact` 등)이라 완료·마지막 답·알림을 만들지 않는다. 압축은 세션이 정말 기다릴 때만 `estimate: compacting`이다: 사람의 `/compact`, 쉬는 동안의 압축, 도는 도구 없이 멈춰 선 턴의 압축. `PreCompact` 때 도구가 돌고 있었거나 그 뒤에 턴이 움직이면(도구, 턴 끝, 새 지시, 기록의 새 글) 뒤 압축(`rt.compact.behind`)이라 working 그대로다(`state.mjs` `trackTools`, 지금 도는 주 에이전트의 도구는 `rt.tools`). 전달은 이 표시가 아니라 `compactOpen`과 `compactBlocks`로 정한다.
+- `Stop`·`SubagentStop`의 `background_tasks`(`running`)를 `rt.bg`에 둔다. 요약의 `background { n, kinds, items [{ kind, label, id?, startedAt?, sub?, old? }], at }`는 `rt.bg`와 claude 아래 도구 명령 프로세스를 합친 값이다(`sleep.mjs` `backgroundList`). 뒤로 간 명령은 턴 중에도 `PostToolUse`의 `backgroundTaskId`로 바로 더한다(`bg-tasks.mjs`). hook의 목록에는 주인이 없어, 하위 에이전트가 도는 동안 처음 보인 셸은 그 하위의 것(`sub`)으로 본다. 턴이 끝나고 뒤 일만 남았는지는 `rest` 하나로 말한다(`session-hold.mjs` `atRest`, 요약과 휴대폰 줄에 싣는다). 휴대폰 줄의 `background { n, items }`에는 하위 에이전트와 `sub`·`old`가 없다. 뒤 일 종료의 `<task-notification>` 턴은 마지막 지시가 되지 않는다(`text.mjs` `promptTask`).
 - 터미널 상태와 hook이 어긋나면 추정 표시를 한다. 터미널은 모르는 대화상자를 `idle`로 판정할 수 있다.
 - 터미널 `blocked`는 묻는 hook이 있으면 waiting, 화면에 "Quick safety check"면 trust_wait, 워크트리 나가기 질문이면 worktree_exit, 아니면 "알 수 없는 대화상자"다. 지금 Claude Code는 신뢰 질문 중에도 7501 blocked(`kind: permission`)를 스스로 말하고, 7501을 아직 말하지 않은 판이 띄운 화면에 신뢰 질문이 보이면 어댑터가 blocked(`kind: trust`)를 흉내 내고 글을 거부한다.
 - hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`].
 - waiting은 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
 - 권한 상세에서 `Bash`와 `PowerShell`은 같은 부류다.
 - hook 본문의 `permission_mode`(`default`, `acceptEdits`, `plan`)를 세션 상세에 둔다.
-- Claude Code는 긴 대화를 턴 안에서 뒤로 압축한다: PreCompact는 턴 중에, PostCompact는 다음 턴이 열릴 때 온다. 그 사이 턴은 평소대로 돈다. 뒤 일이 터미널을 working으로 붙들면 압축 중 추정(estimate compacting)이 몇 시간 남고, 전에는 이것이 턴이 끝난 세션의 대기열 글을 몇 시간 막았다(실제 판 114·187분, `bgOnlyOf` `compactBlocks`) [`backend/test/bg-queue.test.mjs`].
+- Claude Code는 긴 대화를 턴 안에서 뒤로 압축한다: PreCompact는 턴 중에, PostCompact는 다음 턴이 열릴 때 온다. 그 사이 턴은 평소대로 돈다. 전에는 이것을 압축 중으로 보여 8분째 도는 명령 앞에서도 "대화를 압축하는 중"이라 했고, 뒤 일이 터미널을 working으로 붙들면 그 추정이 턴이 끝난 세션의 대기열 글을 몇 시간 막았다(실제 판 114·187분, `bgOnlyOf` `compactBlocks`) [`backend/test/bg-queue.test.mjs`, `backend/test/compact-behind.test.mjs`].
 
 ## 원문 입구
 
