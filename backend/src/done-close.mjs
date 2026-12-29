@@ -27,7 +27,7 @@ const CLOSABLE = new Set(['ready', 'error', 'exited', 'sleeping']);
 //   off(설정 0) · no_mark(표시 없음) · keep(--keep) · not_sub(하위가 아님, 부모가 바뀌었거나 닫힘) · newer_unit(뒤에 다른 일) · open_unit · queued_unit
 //   land_wait(--review·원격 착지 대기) · landing(착지 뒤 닫기가 맡음) · human(done 뒤 사람이 글을 씀) · not_delivered(보고가 부모에게 아직)
 //   question(열린 카드·붙잡아 둔 답) · card_wait(자동 카드를 정하는 중, 턴 끝의 3분 기다림 포함) · live_subs · waits_units(맡긴 일이 열림) · schedule · lane(켠 레인의 관리자) · parent_waits(부모가 atrium wait 중)
-//   closing · offline · 잠재우기의 활동(working, needs_you, draft, delivering, inner_work, background, scheduled, viewing, waking) · state · wait(아직 시간 안)
+//   closing · offline · 잠재우기의 활동(working, needs_you, draft, delivering, inner_work, background, scheduled, viewing, waking) · limit_wait(곧 풀리는 한도를 기다리는 ★ 세션, 잠재우기와 같은 값) · state · wait(아직 시간 안)
 export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   const no = (why, dueAt = null) => ({ why, dueAt });
   if (!(afterMs > 0)) return no('off');
@@ -39,6 +39,7 @@ export function doneClosePlan(x, { now = Date.now(), afterMs = 0 } = {}) {
   for (const [k, why] of [['questions', 'question'], ['cardWait', 'card_wait'], ['liveSubs', 'live_subs'], ['unitsOut', 'waits_units'], ['schedules', 'schedule'], ['lanes', 'lane'], ['parentWaits', 'parent_waits'], ['closing', 'closing'], ['offline', 'offline']]) if (x[k]) return no(why);
   const act = sessionActivity({ ...x, childBusy: false, parentBusy: false }, { mode: 'auto' });
   if (act) return no(act);
+  if (x.limitStay) return no('limit_wait');
   if (!x.sleeping && !CLOSABLE.has(x.state)) return no('state');
   const since = Math.max(x.deliveredAt, x.lastDeliveryAt || 0, x.idleSince || 0, x.viewAt || 0, x.typedAt || 0, x.busyAt || 0);
   return now - since < afterMs ? no('wait', since + afterMs) : no(null);

@@ -217,3 +217,29 @@ test('P111 깨우기 범위: 리포째 잠든 세션을 깨워도 혼자 잠든 
   assert.equal(sleepScope({ rt: { sleep: { at: 1 } } }), 'repo');
   assert.equal(sleepScope({ rt: { sleep: null } }), 'repo');
 });
+
+// 구독 한도로 기다리는 ★ 세션: 풀리는 때가 6시간 안이면 저절로 잠재우지 않는다(session-hold.mjs limitStay)
+const limited = (s, resetsAt, star = true) => { s.channel = star; s.rt.lastError = { type: 'rate_limit', message: null, at: Date.now() - 40 * MIN, resetsAt }; return s; };
+const HOUR = 60 * MIN;
+test('한도 대기 중인 ★ 세션: 5시간 뒤면 깨어 있고 이웃은 잠든다. 8시간 뒤·★ 아님은 잠든다', async () => {
+  const { sl, lead, c1, c2, c3, b1, add } = board(), b2 = add('b2', 'kb');
+  limited(lead, Date.now() + 5 * HOUR); limited(b1, Date.now() + 8 * HOUR); limited(b2, Date.now() + 5 * HOUR, false);
+  assert.equal(st(lead), 'error'); assert.equal(sl.sessionPlan(lead).why, 'limit_wait'); assert.equal(sl.plan('ka').why, null, '리포를 깨워 두지 않는다');
+  await sl.tick();
+  assert.deepEqual([lead, c1, c2, c3].map(st), ['error', 'sleeping', 'sleeping', 'sleeping']); assert.deepEqual([st(b1), st(b2)], ['sleeping', 'sleeping']);
+  await sl.tick(); assert.equal(st(lead), 'error', '이웃이 모두 잠든 뒤에도');
+  lead.rt.lastError.resetsAt = Date.now() - 2 * MIN; await sl.tick(); assert.equal(st(lead), 'error', '풀리고 3분까지');
+  lead.rt.lastError.resetsAt = Date.now() - 4 * MIN; await sl.tick(); assert.equal(st(lead), 'sleeping', '이어 가지 않으면 전처럼');
+});
+test('PC가 절전에서 깨어난 뒤 3분은 저절로 잠재우지 않는다(그사이 풀린 한도에서 이어 갈 틈)', async () => {
+  const { sl, b1 } = board(); limited(b1, Date.now() - 10 * MIN); sl.tickAt = Date.now() - 20 * MIN;
+  await sl.tick(); assert.equal(st(b1), 'error'); await sl.tick(); assert.equal(st(b1), 'error');
+  sl.holdUntil = Date.now() - 1; await sl.tick(); assert.equal(st(b1), 'sleeping');
+});
+test('한도 대기 중인 ★ 세션: 바쁜 리포의 세션 규칙에서도 깨어 있고, 사람이 잠재우면 잠든다', async () => {
+  const { sl, lead, c1, c2, c3 } = board(); work(lead); limited(c1, Date.now() + 5 * HOUR); limited(c2, Date.now() + 8 * HOUR);
+  await sl.tick(); assert.deepEqual([lead, c1, c2, c3].map(st), ['working', 'error', 'sleeping', 'sleeping']);
+  await assert.rejects(sl.sleep(c1, { by: 'auto', mode: 'auto', scope: 'session' }), { code: 'sleep_limit_wait' });
+  rest(lead); await sl.sleepRepoHand({ workspace: 'repo-a' }); assert.equal(st(c1), 'sleeping');
+  const o = board(); limited(o.b1, Date.now() + 5 * HOUR); await o.sl.sleepIdle(); assert.equal(st(o.b1), 'sleeping', '쉬는 리포 모두도 사람이 고른 것');
+});

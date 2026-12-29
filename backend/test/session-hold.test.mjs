@@ -9,7 +9,7 @@ import { newRuntime, applyHook, applyTermStatus, deriveState } from '../src/stat
 import { Backend } from '../src/backend.mjs';
 import { rowOf } from '../src/phone.mjs';
 import { endFace, dealt } from '../src/session-done.mjs';
-import { holdOf, limitResetOf, SHELL_HOLD_MS, WAKE_HOLD_MS, LIMIT_LATE_MS } from '../src/session-hold.mjs';
+import { holdOf, limitStay, limitResetOf, SHELL_HOLD_MS, WAKE_HOLD_MS, LIMIT_LATE_MS } from '../src/session-hold.mjs';
 
 const MIN = 60000, tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-hold-'));
 // 진짜 Backend의 요약·알림·hook과 판 기록. 대기열·잠재우기·예약은 값만 돌려준다
@@ -90,6 +90,9 @@ test('e. 구독 한도로 끝난 턴은 풀리는 때까지 한도 대기 중, �
   const s = hit(t.add('lead', { channel: true }), { last_assistant_message: text });
   assert.deepEqual(face(t, s, at + 5), { hold: { k: 'limit', until: reset }, doneAt: null }); assert.equal(face(t, s, reset + LIMIT_LATE_MS - 1).hold.k, 'limit'); assert.deepEqual(face(t, s, reset + LIMIT_LATE_MS), { hold: null, doneAt: null });
   assert.equal(t.b.summary(s).state, 'error');
+  // 저절로 잠재우지 않는 동안: 풀리기 6시간 전부터 풀린 뒤 3분까지, ★이고 스스로 이어 갈 때만
+  assert.deepEqual([reset - 6 * 60 * MIN - 1, reset - 6 * 60 * MIN, reset + LIMIT_LATE_MS - 1, reset + LIMIT_LATE_MS].map((now) => limitStay(t.b, s, now)), [false, true, true, false]);
+  s.channel = false; assert.equal(limitStay(t.b, s, at + 5), false); s.channel = true; s.rt.lastError.autoOff = true; assert.equal(limitStay(t.b, s, at + 5), false); s.rt.lastError.autoOff = false;
   applyHook(s.rt, { hook_event_name: 'Notification', notification_type: 'quota_auto_resume_disabled' }, at + 9); assert.equal(face(t, s, at + 10).hold, null, '기다리기를 껐다');
   s.rt.lastError.autoOff = false; applyHook(s.rt, { hook_event_name: 'Notification', notification_type: 'quota_auto_resume_fired' }, reset + 5); applyTermStatus(s.rt, 'working', reset + 6); assert.equal(deriveState(s.rt).state, 'working'); stop(s, reset + 900); assert.deepEqual(face(t, s, reset + 901), { hold: null, doneAt: reset + 900 }, '이어 간 턴이 끝나면 작업 완료');
   const u = hit(t.add('u', { channel: true })); assert.equal(face(t, u, at + 5).hold, null, '글에 때가 없다');
@@ -125,7 +128,7 @@ test('대기열 → 다음 턴 → 끝: 사이에 작업 완료를 알리지 않
 });
 
 test('까닭이 끝나면 새 턴이 없어도 알린다: 취소된 글은 살피기에서, 하위의 끝은 곧바로. 휴대폰 줄에도 실린다', async () => {
-  const t = board(), s = ended(t), end = s.rt.turn.endedAt, kid = t.add('kid', { parentSessionId: 'lead' }), look = () => t.b.broadcastSession(s, { onlyIfFlagsChanged: true }), last = () => t.b.casts.filter((c) => c.sessionId === 'lead').at(-1), tick = () => new Promise((r) => setTimeout(r, 15));
+  const t = board(), s = ended(t), end = s.rt.turn.endedAt, kid = t.add('kid', { parentSessionId: 'lead' }), look = () => t.b.broadcastSession(s, { onlyIfFlagsChanged: true }), last = () => t.b.casts.filter((c) => c.sessionId === 'lead').at(-1), tick = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
   t.q.lead = 1; look(); assert.equal(last().hold.why, 'queue'); assert.deepEqual(rowOf(last()).hold, { k: 'work', why: 'queue' }); assert.equal('doneAt' in rowOf(last()), false);
   t.q.lead = 0; look(); assert.equal(last().doneAt, end, '턴이 끝난 때로'); assert.equal('hold' in rowOf(last()), false);
   start(kid, end); t.b.broadcastSession(kid); await tick(); assert.deepEqual(last().hold, { k: 'crew', n: 1 });

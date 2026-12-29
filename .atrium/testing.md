@@ -45,6 +45,7 @@
 3. 되풀이 예약은 `atrium schedule --cancel <번호>`로 모두 지운다.
 4. 터미널 서버와 백엔드를 멈추고(`atrium terminal stop --yes`, `backend stop`) 그 판의 hc 상태 폴더(`%LOCALAPPDATA%\herdr-core\<세션>`)를 지운다.
 5. 데이터 폴더는 위 단계를 마친 뒤에 지운다. 먼저 지우면 CLI가 판을 찾지 못한다.
+6. 창 시험의 `stop`(`read-view.mjs`, `my-talks.mjs`)은 빈 터미널 서버(`backend/.dev/*/hc/bin`의 `herdr-core`)를 남기고 `my-talks.mjs`는 시험 폴더를 다시 만든다. 남은 서버를 PID로 끄고 `mtask-*` 폴더를 마지막에 지운다. 서버가 남으면 워크트리 폴더가 잠긴다.
 
 ## 시험 자료와 개인 정보
 
