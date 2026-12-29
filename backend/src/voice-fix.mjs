@@ -16,7 +16,6 @@ export const VOICE_FIX_URL = 'https://api.anthropic.com/v1/messages';
 export const VOICE_FIX_API_VERSION = '2026-10-21';
 export const VOICE_FIX_KEY = 'ANTHROPIC_API_KEY';
 export const VOICE_FIX_TIMEOUT_MS = 3500; // 한 토막 다듬기 상한
-export const VOICE_FIX_WAIT_MS = 2500; // 멈춘 뒤(마지막 확정을 받은 뒤) 진행 중 다듬기를 기다리는 상한. 넘으면 원문으로 끝낸다
 export const VOICE_FIX_MAX_CHARS = 800; // 이보다 긴 토막은 다듬지 않는다
 export const CONTEXT_MAX_CHARS = 1400; // 문맥 칸 전체(약 400~500 토큰). 900자에서 판 어휘(모델·런처·하네스·다른 세션 이름)를 넣으려 늘렸다
 export const NAMES_MAX_CHARS = 600; // 맞는 이름 칸(설정 voiceTerms) 상한

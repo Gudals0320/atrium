@@ -19,7 +19,7 @@
 //      칩은 보낼 때 그림 파일 경로로 바뀌고, 마우스를 올리면 작은 미리보기, 칩 뒤 Backspace로 통째로 지운다. 웹 화면(P48 업로드)은 그대로
 // P176: 녹음 중에는 아래 바가 숨지 않는다(lib/bottom.js holdReason voice). 바가 가려지면 위에 녹음 알약(Voice.jsx VoicePill)
 // P165: 왼쪽 마이크 단추로 음성 입력(Voice.jsx). 들은 글은 녹음을 시작한 커서 자리에 들어가고, 녹음 중에는 겹이 글을 그려 미확정 글을 흐리게 보인다
-//      (textarea 글자는 투명, 커서는 그대로). 녹음 중 Enter는 녹음을 끝내고 남은 확정 글을 1초까지 받은 뒤 보낸다
+//      (textarea 글자는 투명, 커서는 그대로). 녹음 중 Enter·Ctrl+Enter는 녹음을 닫고 마지막 확정 글을 받는 대로 보낸다(그동안 바 위 띠에 "보내는 중")
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { useStore, getState, toast, setBottomShown, setQueueOpen, fillDeliveryTexts } from './store.js';
@@ -123,7 +123,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
   const [images, setImages] = useState({}); // P162: 그림 칩 번호 → { path, thumb }
   const [preview, setPreview] = useState(null); // P162: 마우스를 올린 그림 칩 { n, x, y }
   const voiceCtx = useRef(null); // 다듬기 문맥: 지금 글의 @받는 이(자동 태그 포함). sessList가 정해진 뒤 채운다
-  const voice = useVoice({ text, setText, taRef, inline: true, context: () => (voiceCtx.current ? voiceCtx.current() : null) }); // P165
+  const voice = useVoice({ text, setText, taRef, inline: true, context: () => (voiceCtx.current ? voiceCtx.current() : null), onSend: (now) => send({ steer: now }) }); // P165
+  const [voiceOut, setVoiceOut] = useState(false); // 녹음 중에 누른 보내기가 나가는 중
   const textRef = useRef(text); // P176: 저절로 넣는 태그가 지금 글을 본다
   textRef.current = text;
   const autoRef = useRef(null); // P176: 저절로 넣은 태그의 세션 이름(사람이 고치면 null)
@@ -229,7 +230,8 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
     const g = gate.current;
     if (!enterSend(g)) return;
     let done = null;
-    try { done = await sendOnce(opts); } finally { if (leaveSend(g, done ? done.mark : -1, !!done) && done) done.clear(); }
+    if (voice.active) setVoiceOut(true);
+    try { done = await sendOnce(opts); } finally { setVoiceOut(false); if (leaveSend(g, done ? done.mark : -1, !!done) && done) done.clear(); }
   }
   // 한 번 보낸다. 보냈으면 { mark: 보낼 글을 정한 때의 편집 번호, clear: 입력칸 비우기 }, 아니면 null
   async function sendOnce(opts) {
@@ -514,8 +516,9 @@ export const CommandBar = forwardRef(function CommandBar(_props, ref) {
           )}
         </div>
         {/* P274: 바 위 테두리에 걸친 띠. 이 글이 가는 세션(P142, 없는 이름·셸은 다른 모양)과 스티어링 상태·Ctrl+Enter 안내. 글 칸 폭을 먹지 않는다 */}
-        {head.show && (
+        {(head.show || voiceOut) && (
           <div className="mt-cmd-head" data-role="cmd-head">
+            {voiceOut && <span className="mt-cmd-steer-state" data-role="cmd-sending" role="status">{t('read.pend.go')}</span>}
             {toShown.length > 0 && (
               <div className="mt-cmd-to" data-role="cmd-to" aria-label={t('cmdTo.label')}>
                 <span className="mt-cmd-to-arrow" aria-hidden="true">→</span>

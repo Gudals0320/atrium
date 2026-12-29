@@ -374,24 +374,23 @@ function Asleep({ s }) {
 function TalkInput({ s, st, onSent, onType }) {
   const t = useT();
   const id = s.sessionId, taRef = useRef(null);
-  const [text, setText] = useState(() => draftOf(id)), [busy, setBusy] = useState(false);
+  const [text, setText] = useState(() => draftOf(id)), [busy, setBusy] = useState(false), [out, setOut] = useState(false); // out: 녹음 중에 누른 보내기가 나가는 중
   const gate = useRef(null); if (!gate.current) gate.current = newDraftGate();
-  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }) });
+  const voice = useVoice({ text, setText, taRef, inline: false, context: () => ({ sessionId: id }), onSend: (steer) => send(steer) });
   const canSteer = !steerBlock(s), off = st.k === 'off';
   useEffect(() => { saveDraft(id, text); }, [id, text]);
   useLayoutEffect(() => { const el = taRef.current; if (!el) return; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, TA_MAX) + 'px'; }, [text]);
   async function send(steer) {
     if (off || !enterSend(gate.current)) return;
-    let ok = false, mark = -1;
+    let ok = false, mark = -1, cur = text;
     try {
-      let cur = text;
-      if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
+      if (voice.active) { setOut(true); const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
       if (!cur.trim()) return;
       mark = sendMark(gate.current); setBusy(true); markInteracted(id);
       const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && s.state === 'working' ? { steer: true } : {}), source: 'bar', from: 'pane' });
       const fell = steerFellBack(r && r.deliveries); if (fell.length) toast(t('cmdSteer.fell', { names: '@' + s.name, why: t(`cmdSteer.why_${fell[0].why}`) }));
       ok = true; onSent();
-    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(text); else if (draftOf(id) === text) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
+    } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); setOut(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(cur); else if (draftOf(id) === cur) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
   }
   const place = (add) => { const el = taRef.current, a = el ? [el.selectionStart, el.selectionEnd] : null; setText((c) => { const r = insertAt(c, a ? a[0] : c.length, a ? a[1] : c.length, add); requestAnimationFrame(() => { if (el) { el.focus({ preventScroll: true }); el.setSelectionRange(r.caret, r.caret); } }); return r.text; }); noteEdit(gate.current); };
   const me = useRef(null);
@@ -412,13 +411,13 @@ function TalkInput({ s, st, onSent, onType }) {
   };
   return (
     <div className="mt-tk-in" data-role="talk-input" data-has={text.trim() ? '1' : undefined}>
-      <VoiceInterim voice={voice} />
+      <VoiceInterim voice={voice} sending={out} />
       <VoiceButton voice={voice} className="ib" />
       <textarea ref={taRef} className="mt-tk-text" rows={1} value={text} disabled={off} placeholder={inputHint(s, st, canSteer, t)} aria-label={t('talks.in.label', { name: s.name })} spellCheck={false} data-field="talk-text"
         onChange={(e) => { noteEdit(gate.current); setText(e.target.value); onType(); }} onKeyDown={key}
         onPaste={(e) => { if (wantsDesktopPaste(e.clipboardData, { desktop })) { e.preventDefault(); pasteDesktop(); return; } const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); upload(f); } }}
         onDragOver={(e) => { if (isWeb && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { const f = isWeb ? filesOf(e.dataTransfer) : []; if (f.length) { e.preventDefault(); upload(f); } }} />
-      {canSteer && s.state === 'working' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || !text.trim()} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
+      {canSteer && s.state === 'working' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
       <button type="button" className="ib send" data-action="talk-send" aria-label={t('cmd.send')} title={t('cmd.send')} disabled={busy || off} onClick={() => send(false)}><Icon name="arrowUp" /></button>
     </div>
   );

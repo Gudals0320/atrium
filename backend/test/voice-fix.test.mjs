@@ -279,40 +279,53 @@ test('중계: 확정 글을 먼저 보내고(seq) 다듬은 글은 voice.fix로.
   assert.ok(!logs.join('\n').match(/쿠더|CUDA|파이토워치|PyTorch/), '로그에 글이 없다');
 });
 
-test('중계: 보내기로 멈추면 마지막 확정 뒤 진행 중 다듬기를 기다렸다 끝낸다(상한 안이면 voice.fix가 voice.end보다 먼저)', async () => {
+test('중계: 보내기로 멈추면 다듬기를 기다리지 않고 마지막 확정에서 곧바로 끝내고, 그 뒤 온 다듬기는 버린다', async () => {
   const e = new FakeEngine();
-  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 150, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 1000 });
+  const logs = [], fx = fakeFixer({ plan: () => ({ ms: 150, out: 'CUDA' }) });
+  const v = new VoiceRelay({ engine: e, fixer: fx, idleMs: 0, log: (m) => logs.push(m) });
   const c = client();
   await v.start({}, c);
+  e.say(1, 'final', '쿠더');
+  await until(() => fx.calls.length === 1);
   v.stop({ reason: 'send' }, c);
-  e.say(1, 'final', '쿠더'); e.say(1, 'done');
-  await until(() => c.events.find((x) => x.e === 'voice.end'));
-  const order = c.events.map((x) => x.e).filter((x) => x === 'voice.fix' || x === 'voice.end');
-  assert.deepEqual(order, ['voice.fix', 'voice.end']);
+  e.say(1, 'final', '메모리'); e.say(1, 'done');
+  const kinds = () => c.events.map((x) => x.e).filter((x) => ['voice.text', 'voice.fix', 'voice.end'].includes(x));
+  assert.deepEqual(kinds(), ['voice.text', 'voice.text', 'voice.end'], '마지막 확정 뒤 곧바로');
   assert.equal(c.events.find((x) => x.e === 'voice.end').d.reason, 'done');
+  await until(() => logs.some((l) => /late 1/.test(l)));
+  assert.deepEqual(kinds(), ['voice.text', 'voice.text', 'voice.end'], '보낸 글의 늦은 다듬기는 보내지 않는다');
+  assert.equal(fx.calls.length, 1, '보낸 뒤의 토막은 다듬으러 보내지도 않는다');
 });
 
-test('중계: 보내기 기다림 상한을 넘긴 다듬기는 버리고 원문으로 끝낸다(실패 아님)', async () => {
+test('중계: 보내기로 멈춘 뒤 마지막 확정 전에 온 다듬기는 아직 넣는다', async () => {
   const e = new FakeEngine();
-  const logs = [];
-  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 600, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 100, log: (m) => logs.push(m) });
+  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 20, out: 'CUDA' }) }), idleMs: 0 });
   const c = client();
   await v.start({}, c);
+  e.say(1, 'final', '쿠더');
   v.stop({ reason: 'send' }, c);
-  e.say(1, 'final', '쿠더'); e.say(1, 'done');
-  const t0 = Date.now();
-  await until(() => c.events.find((x) => x.e === 'voice.end'));
-  assert.ok(Date.now() - t0 < 500, '상한에서 끝낸다');
-  assert.equal(c.events.find((x) => x.e === 'voice.end').d.reason, 'done');
-  await wait(700);
-  assert.equal(c.events.filter((x) => x.e === 'voice.fix').length, 0, '보낸 뒤 늦은 결과는 보내지 않는다');
-  await until(() => logs.some((l) => /late 1/.test(l)));
+  await until(() => c.events.find((x) => x.e === 'voice.fix'));
+  e.say(1, 'done');
+  assert.equal(c.events.at(-1).e, 'voice.end');
+});
+
+test('중계: 보내려고 마지막 글을 기다리던 녹음이 새 녹음에 밀리면 못 받은 것으로 끝낸다(잘린 글을 보내지 않게)', async () => {
+  const e = new FakeEngine();
+  const v = new VoiceRelay({ engine: e, idleMs: 0 });
+  const c = client();
+  const a = await v.start({}, c);
+  v.stop({ reason: 'send' }, c);
+  const b = await v.start({}, c);
+  assert.deepEqual(c.events.filter((x) => x.e === 'voice.end').map((x) => x.d), [{ id: a.id, reason: 'error', error: 'replaced' }]);
+  await v.start({}, c);
+  assert.deepEqual(c.events.filter((x) => x.e === 'voice.end' && x.d.id === b.id).map((x) => x.d.reason), ['done'], '그냥 밀린 녹음은 전과 같다');
+  v.dropClient(c);
 });
 
 test('중계: 마이크 단추로 멈추면 곧바로 끝내고(기다리지 않음), 끝난 뒤 온 다듬기도 그 녹음 id로 보낸다. 끊긴 클라이언트에는 안 보낸다', async () => {
   const e = new FakeEngine();
   const logs = [];
-  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 200, out: 'CUDA' }) }), idleMs: 0, fixWaitMs: 2000, log: (m) => logs.push(m) });
+  const v = new VoiceRelay({ engine: e, fixer: fakeFixer({ plan: () => ({ ms: 200, out: 'CUDA' }) }), idleMs: 0, log: (m) => logs.push(m) });
   const c = client();
   const r = await v.start({}, c);
   v.stop({ reason: 'user' }, c);
