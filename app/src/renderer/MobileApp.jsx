@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { useStore, toast } from './store.js';
 import { useMobile, getMobile, call, cardActed, noteFail } from './mobile-store.js';
 import { useT, errText } from './lib/i18n.js';
+import { shownRole } from './lib/roles.js'; // 하위의 역할(워커·모더레이터)
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 세션 화면을 저절로 되살리지 않는다
 import { homeOf, listOf, needsYou, heldByParent, tierNow, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
@@ -82,7 +83,7 @@ function FaceTop({ s, face, extra = null }) {
   const t = useT(); // P447: 기계 칩 글
   const { f, tier } = face;
   const done = tier === 'review';
-  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
+  return <span className="c1"><span className="cname" data-role="mp-name">{s.name}</span>{s.role ? <span className="mt-mp-role" data-role="mp-role">{shownRole(s.role)}</span> : null}{s.machine ? <MachineChip s={s} t={t} where="phone" /> : null}{extra}<span className="cst" data-role="mp-state">{done ? (f.age ? <span className="cago">{f.age}</span> : null) : <><i />{f.stateText}{f.age ? <span className="cago"> · {f.age}</span> : null}</>}</span></span>;
 }
 // 둘째 줄: 하네스 표 · 하네스 · 모델
 const FaceMeta = ({ face, children = null }) => <span className="c2" data-role="mp-meta"><span className="hb">{face.f.k.mark}</span><span>{face.f.harness}</span>{face.f.api ? <span className="mt-api-tag" data-role="mp-api">API</span> : null}{face.f.sdk ? <span className="mt-api-tag mt-sdk-tag" data-role="mp-sdk">SDK</span> : null}{face.f.model ? <><span className="dotsep">/</span><span>{face.f.model}</span></> : null}{face.f.schedAt ? <span className="mt-mp-sched" data-role="mp-sched"><IconMark icon={face.f.schedRep ? 'repeat' : 'clock'} text={face.f.schedAt} /></span> : null}{children}</span>; // P397: 판 예약 다음 때. P407: ⏰ 대신 선 아이콘

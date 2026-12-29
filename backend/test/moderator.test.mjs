@@ -22,6 +22,7 @@ import { WorktreeSessions } from '../src/worktree-session.mjs';
 import { makeChildWorktree } from '../src/child-worktree.mjs';
 import { unitLaneState } from '../src/lane-work.mjs';
 import { branchOnDisk } from '../src/bundle.mjs';
+import { rowOf } from '../src/phone.mjs';
 import { until } from './wait.mjs';
 
 const tmp = (p = 'mtask-mod-') => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -101,6 +102,7 @@ test('모더레이터 만들기: 표시가 기록에 남고, 워크트리 없음
   try {
     assert.equal(x.st.branchRows().find((r) => r.name === 'mod').branch.moderator, true);
     assert.equal(x.b.branch.summaryExtra(x.mod).branch.role, 'moderator');
+    assert.equal(rowOf({ ...x.mod, state: 'ready', branch: x.b.branch.summaryExtra(x.mod).branch }).role, 'moderator', '휴대폰 줄');
     assert.equal(x.L.bundles.branchOf(x.mod.sessionId), 'worktree-mod');
     const no = (p, o) => x.child(p, 'm2', { moderator: true, ...o }).then(() => null, (e) => e);
     for (const o of [{ worktree: null }, { head: true, worktree: 'm2' }, { peer: true }, { machine: 'box' }, { role: 'lead' }]) { const e = await no(x.head, o); assert.equal(e.code, 'bad_request', JSON.stringify(o)); }
