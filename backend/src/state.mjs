@@ -89,7 +89,7 @@ export function applyHook(rt, body, now = Date.now()) {
       if (rt.boardStash && !/^\s*\//.test(body.prompt || '')) rt.boardStash = null; // 글이 들어가면 Claude Code가 치워 둔 글을 돌려준다(명령은 아니다). 표시는 take-back.mjs lost
       rt.turn = { startedAt: now, endedAt: null };
       rt.lastError = null;
-      if (rt.sessionEnd && rt.sessionEnd.reason === 'clear') rt.sessionEnd = null; // /clear 뒤 새 대화가 시작됐다(끝남 표시가 아니다)
+      if (rt.sessionEnd && rt.sessionEnd.reason === 'clear') { rt.clearedAt = rt.sessionEnd.at; rt.sessionEnd = null; } // /clear 뒤 새 대화가 시작됐다(끝남 표시가 아니다)
       break;
     case 'PreToolUse':
       if (!body.agent_id) rt.toolAt = now; // P240: 주 에이전트의 도구 hook(턴이 돈다는 흔적). 하위 에이전트(agent_id)의 것은 뒤 하위 에이전트일 수 있어 세지 않는다

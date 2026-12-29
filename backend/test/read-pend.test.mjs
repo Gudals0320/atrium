@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../src/store.mjs';
-import { newRuntime } from '../src/state.mjs';
+import { newRuntime, applyHook, applyTermStatus } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
 import { packText } from '../src/text.mjs';
-import { ReadView } from '../src/read-view.mjs';
+import { ReadView, splitUser } from '../src/read-view.mjs';
 
 const now = () => Date.now();
 function board(kind = 'claude') {
@@ -101,4 +101,30 @@ test('그림이 든 글: hook과 기록이 고쳐 적어도 말풍선은 하나.
 test('되돌려 버린 글은 돌아오지 않고, 판 알림이 많이 밀려도 기다리는 글이 보인다. 오래된 실패가 있어도 거슬러 읽기는 한 번', async () => {
   const x = board(), t = now(); x.user(t - 90000, '앞 글'); x.send('d0', '오래 기다린 글', t - 80000, 'queued'); for (let i = 0; i < 80; i++) x.send('n' + i, '[Atrium] 알림 ' + i, t - 70000 + i, 'queued', { origin: 'board' }); assert.deepEqual((await x.read()).pend.map((p) => p[0]), ['d0']);
   x.move('d0', 'cancelled', t); x.b.store.updateDelivery('d0', { status: 'failed', reason: null }); await x.read(); let n = 0; const u = x.rv.reader.until.bind(x.rv.reader); x.rv.reader.until = (...a) => { n++; return u(...a); }; await x.read(); await x.read(); assert.equal(n, 0);
+});
+
+test('터미널에 /clear를 친 뒤 처음 열어도 앞 대화의 글을 들어간 글로 보이지 않는다', async () => {
+  const x = board(), t = now() - 9000; x.send('d1', '앞 대화의 글', t); x.s.rt.sessionEnd = { reason: 'clear', at: t + 1000 }; assert.deepEqual((await x.read()).pend, []);
+  applyHook(x.s.rt, { hook_event_name: 'UserPromptSubmit', prompt: '새 글' }); assert.equal(x.s.rt.sessionEnd, null); assert.deepEqual((await x.read()).pend.map((p) => p[2]), ['새 글'], '새 대화의 기록 파일이 생기기 전');
+});
+
+test('도는 턴에 끼워 넣은 글은 그 턴이 도는 동안 남는다. 전달의 까닭이 달리 적혔어도', async () => {
+  const x = board(), t = now() - 15 * 60000; x.user(t - 5000, '앞 글'); applyTermStatus(x.s.rt, 'working'); x.s.rt.term.present = true; x.s.rt.turn = { startedAt: t - 4000, endedAt: null };
+  x.send('d1', '끼워 넣은 글', t); x.b.store.updateDelivery('d1', { status: 'confirmed', reason: 'draft_moved' }); assert.deepEqual((await x.read()).pend.map((p) => p[0]), ['d1']);
+  applyTermStatus(x.s.rt, 'idle'); x.s.rt.turn.endedAt = now(); x.b.sessions.get('id-w'); assert.deepEqual((await x.read()).pend, [], '턴이 끝났는데 기록에 없으면 치운다');
+});
+
+test('되돌려 버린 갈래에 적힌 글은 판을 다시 켠 뒤에도 돌아오지 않는다', async () => {
+  const x = board(), t = now() - 9000, L = (u, p, at, text) => x.line({ type: 'user', uuid: u, parentUuid: p, timestamp: new Date(at).toISOString(), message: { role: 'user', content: text } });
+  L('a', null, t - 5000, '앞 글'); x.send('d1', '버린 글', t); L('b', 'a', t + 60, '버린 글'); x.send('d2', '고친 글', t + 2000); L('c', 'a', t + 2060, '고친 글');
+  const r = await x.read(); assert.deepEqual(r.did, [null, 'd2']); assert.deepEqual(r.pend, []);
+});
+
+test('짧은 같은 글의 임자: 더 가까운 줄이 있거나 앞을 아직 안 읽었으면 붙이지 않는다. 누가 보냈는지 모르면 고치게 하지 않는다', async () => {
+  const x = board(), t = now() - 20 * 60000, from = { origin: 'agent', fromSession: 'id-head' }, rows = (...l) => l.map(([deliveryId, at, o = {}]) => ({ deliveryId, text: '계속', status: 'confirmed', origin: 'agent', createdAt: at, sentAt: at, confirmedAt: at + 50, ...o }));
+  const L = (u, p, at, text) => x.line({ type: 'user', uuid: u, parentUuid: p, timestamp: new Date(at).toISOString(), message: { role: 'user', content: text } });
+  L('a', null, t - 5000, '앞 글'); x.send('d1', '계속', t, 'confirmed', from); L('b', 'a', t + 60, '계속'); L('c', 'b', t + 600000, '계속'); L('d', 'c', t + 610000, '사람만 쓴 글');
+  x.s.paneId = 'p1'; x.s.hooked = true; const us = (await x.read()).r.messages.filter((m) => m.role === 'user'); assert.deepEqual(us.map((m) => [m.who.k, m.did || null, !!m.ed]), [['human', null, true], ['session', 'd1', false], ['human', null, false], ['human', null, true]]);
+  assert.equal(splitUser('계속', rows(['d1', t]), new Map(), 1, t + 600000, () => false)[0].did, undefined, '넣은 때까지 읽지 않았다');
+  assert.equal(splitUser('계속', rows(['d1', t + 60000]), new Map(), 1, t)[0].who.k, 'human', '줄보다 늦게 넣은 전달'); assert.equal(splitUser('계속', rows(['d1', t, { status: 'queued', sentAt: null }]), new Map(), 1, t)[0].who.k, 'human', '아직 줄에 서 있다');
 });

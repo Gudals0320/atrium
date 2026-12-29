@@ -99,7 +99,7 @@ export class TakeBack {
     return { why: null, working: st === 'working' && !v.bgOnly };
   }
 
-  // { session, rec, seq, text, older?, last?, files? } → { ok: true, deliveryId, confirmed, files? } | { ok: false, at, reason, files? }. files: 'restored' | 'none'(되돌릴 것이 없었다) | 'failed'(하네스가 파일을 못 되돌렸다. 대화는 되돌아갔다)
+  // { session, rec, seq, text, older?, last?, files? } → { ok: true, deliveryId, confirmed, files? } | { ok: false, at, reason, files? }. files: 'restored' | 'none'(되돌릴 것이 없었다) | 'skipped'(대화가 이미 되돌아가 있어 파일은 손대지 않았다) | 'failed'(하네스가 파일을 못 되돌렸다. 대화는 되돌아갔다)
   async run(p, c) {
     const b = this.b, s = b.resolve(p.session), sid = s.sessionId, text = String(p.text ?? '').replace(/\r\n?/g, '\n');
     const no = (reason) => ({ ok: false, at: 'none', reason });
@@ -121,7 +121,7 @@ export class TakeBack {
       h.dead = true; // 시간이 넘어 버려진 일이 뒤늦게 키를 누르지 않는다
       const late = {}; let left = late;
       try { left = await Promise.race([this.leave(h, r), this.sleep(this.L.page * 5).then(() => late)]); } catch (e) { if (b.log) b.log('take back leave error', e && e.message); }
-      if (h.restored) r.files = h.restored;
+      if (h.restored) r.files = h.restored; else if (h.files && r.ok) r.files = 'skipped'; // 대화가 이미 되돌아가 있어 되돌아가기를 거치지 않았다
       h.over = true; this.held.delete(sid);
       if (left === late || left === false) this.later(); else s.rt.takeBack = null; // 닫지 못했으면 자리를 남기고 곧 다시 본다
       this.save(s);
@@ -183,6 +183,7 @@ export class TakeBack {
       if ((await this.box(h)).text) throw halt('draft');
     }
     now = this.calm(h);
+    if (now.working && h.older && h.draft && !this.answered(await this.target(h), h)) throw halt('draft'); // 멈추면 끝 글이 입력 칸에 돌아온다. 비켜 둔 글과 그 글을 둘 다 돌려놓을 수는 없다
     if (now.working) {
       await this.target(h);
       if (await this.queued(await this.view.tail(s))) throw halt('queued');
@@ -317,6 +318,7 @@ export class TakeBack {
       closed = (await this.closePages(s, gone)) === true;
     }
     if (h.moving) await h.moving.catch(() => {});
+    if (!r.ok && r.at === 'stopped' && h.tipOut && h.draft) this.lost(s, { how: 'clear', text: h.tipOut }, { result: 'lost', why: 'draft' }); // 두 글을 다 돌려놓을 수 없다: 판 기록에 남긴다
     if (!r.ok && r.at === 'stopped' && h.tipOut && !h.draft) h.draft = { kind: 'claude', how: 'clear', text: h.tipOut }; // 하네스가 돌려준 뒤의 글을 비웠는데 앞 메시지를 거두지 못했다: 그 글을 입력 칸에 돌려놓는다
     if (h.draft && !h.over) {
       const x = closed && !gone() && !killing() ? await b.queue.drafts.back(h.sid, h.draft, { status: r.ok ? 'confirmed' : 'failed' }).catch((e) => ({ result: 'stashed', why: e.code || e.message })) : { result: 'stashed', why: 'no_screen' };

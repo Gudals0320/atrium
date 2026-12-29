@@ -26,6 +26,7 @@ import { codexHomeOf } from './codex-models.mjs';
 import { safeFor } from './risky-words.mjs';
 import { claudeLineMessages, bashInputOf, isSyntheticUserText } from './transcript.mjs';
 import { canTake } from './take-back.mjs';
+import { deriveState } from './state.mjs';
 import { CUT } from './rewind-screen.mjs';
 import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotice, clip } from './text.mjs';
 import { shellWords } from './atrium-allow.mjs';
@@ -147,8 +148,9 @@ export class ReadReader extends ConvoReader {
       if (start >= e.end) e.br.push(this.found); else e.br.unshift(this.found);
       if (out.length) e.top = Math.max(e.top, out[out.length - 1].seq);
       if (!e.br.gone.length) return out;
-      if (e.br.gone.length !== was || start < e.end) e.msgs = e.msgs.filter((m) => !e.br.has(m.seq));
-      return out.filter((m) => !e.br.has(m.seq));
+      const kept = (l) => l.filter((m) => { const x = e.br.has(m.seq); if (x && m.role === 'user') e.lost = [...(e.lost || []), m].slice(-60); return !x; });
+      if (e.br.gone.length !== was || start < e.end) e.msgs = kept(e.msgs);
+      return kept(out);
     } finally { this.cur = null; this.found = null; }
   }
   // 갈래를 다 알 때까지도 읽는다: 읽은 곳 앞의 줄에서 갈라진 글이 있으면 버린 대화를 지금 것처럼 줄 수 있다
@@ -171,6 +173,7 @@ export class ReadReader extends ConvoReader {
   }
 }
 
+const stateOf = (s) => { try { return deriveState(s.rt).state; } catch { return null; } };
 const whole = (e) => e.k === 'agy' || /\.zst$/i.test(e.f);
 // 세션 → { src } | { why }
 function sourceOf(b, s) {
@@ -267,9 +270,10 @@ const same = (a, b) => promptMatches(a, b) || squash(a) === squash(b);
 const SHORT = 40, NEAR_MS = 30 * 60000;
 const whenIn = (d) => d.sentAt || (d.status === 'queued' ? null : d.updatedAt || d.createdAt); // 터미널에 넣은 때
 const ofOrigin = (d) => (d.origin === 'human' ? { k: 'human' } : d.origin === 'entry' ? { k: 'entry', via: d.via || null } : d.origin === 'agent' ? { k: 'session', from: d.fromSession || null } : { k: 'board' });
-function whoOf(text, rows, used, seq, at) {
+// lone(넣은 때): 짧은 같은 글이 그 전달에 더 가까운 줄에는 없다
+function whoOf(text, rows, used, seq, at, lone = null) {
   const fits = rows.filter((x) => same(x.text, text)), own = fits.find((x) => used.get(x.deliveryId) === seq), free = (x) => !used.has(x.deliveryId);
-  const near = (x) => at == null || at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS;
+  const near = (x) => x.status !== 'queued' && (at == null || (at - Math.max(x.sentAt || 0, x.confirmedAt || 0, x.createdAt || 0) < NEAR_MS && (x.sentAt || 0) <= at + 5000 && !(lone && !lone(whenIn(x)))));
   // 같은 글을 두 번 보냈으면 그 줄과 가장 가까운 때 넣은 전달이 임자다(아직 줄에 서 있는 것은 맨 뒤)
   const gap = (x) => { const w = whenIn(x); return w == null || at == null ? Infinity : Math.abs(at - w); };
   const best = (l) => l.reduce((a, x) => (a && gap(a) <= gap(x) ? a : x), null);
@@ -283,11 +287,11 @@ function whoOf(text, rows, used, seq, at) {
   return promptTask(text) === null ? { k: 'board' } : { k: 'session', from: null }; // 관계 줄 + 할 일 = 부모가 맡긴 첫 요청
 }
 // 사용자 줄 하나 → [{ who, text, did? }](묶음이면 글마다). did: 맞춘 전달
-export function splitUser(text, rows, used = new Map(), seq = null, at = null) {
+export function splitUser(text, rows, used = new Map(), seq = null, at = null, lone = null) {
   const whole = rows.some((x) => same(x.text, text));
   const pieces = whole ? null : packPieces(text);
   return (pieces || [text]).map((x, i) => {
-    const { did = null, ...who } = whoOf(x, rows, used, `${seq}:${i}`, at);
+    const { did = null, ...who } = whoOf(x, rows, used, `${seq}:${i}`, at, pieces ? null : lone);
     return { who, ...(did ? { did } : {}), text: clip(who.k === 'session' ? promptTask(x) || x : x, TEXT_MAX) };
   });
 }
@@ -341,21 +345,29 @@ export class ReadView {
   partsOf(s, e, m) {
     if (/^\s*<task-notification>/.test(m.text)) return null;
     if (!e.used) e.used = new Map();
-    if (!m._parts) m._parts = splitUser(m.text, this.b.store.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 60).map((d) => ({ ...d, text: safeFor(s.kind, d.text) })), e.used, m.seq, m.at);
+    if (!m._parts) {
+      // 짧은 글("계속")은 여럿이 똑같이 보낸다. 넣은 지 오래된 전달은, 그때까지 기록을 읽었고 더 가까운 같은 글이 없을 때만 이 줄의 것이다
+      const lone = (w) => m.at - w < 60000 || (!!e.msgs.length && (e.complete || (e.msgs[0].at || Infinity) <= w) && !e.msgs.some((x) => x !== m && x.role === 'user' && x.at >= w - 5000 && x.at < m.at && same(x.text, m.text)));
+      const rows = this.sentBefore(s, m); m._parts = splitUser(m.text, rows, e.used, m.seq, m.at, m.at ? lone : null);
+      // 전달로 확인하지 못한 사람 글인데 다른 세션·판이 같은 글을 보낸 적이 있다: 누가 보냈는지 모르니 고치게 하지 않는다
+      m._doubt = m._parts.length === 1 && m._parts[0].who.k === 'human' && !m._parts[0].did && rows.some((d) => d.origin !== 'human' && same(d.text, m.text));
+    }
     return m._parts;
   }
+  sentBefore(s, m) { return this.b.store.deliveriesBefore(s.sessionId, (m.at || Date.now()) + 5000, 200).map((d) => ({ ...d, text: safeFor(s.kind, d.text) })); }
   // 이 세션에 보냈지만 아직 기록에 없는 글 → [{ id, text, who, at, st, cmd? }]. 창은 이것을 대화 끝에 바로 그리고, 기록에 적히면(메시지의 did) 같은 말풍선으로 잇는다.
   // st는 전달 상태 그대로. 터미널에 친 글은 hook이 알린 글(rt.lastPrompt)로 안다(id 'p…'). 판 알림은 없다. cmd: 기록에 사용자 글로 남지 않는 명령
   // 한 번 기록에서 본 글(s._inRec)은 기록이 바뀌거나(/clear) 그 갈래가 버려져도 다시 뜨지 않는다. 판을 다시 켜면 잊으므로, 들어간 글을 기록에서 못 찾아도 잠깐만(IN_MS) 둔다
   pend(s, e) {
-    const now = Date.now(), done = s._inRec || (s._inRec = new Set()), mine = (d) => d.origin === 'human' || d.origin === 'entry', live = (d) => ['queued', 'sending', 'sent'].includes(d.status);
+    const rt = s.rt || {}, now = Date.now(), done = s._inRec || (s._inRec = new Set()), mine = (d) => d.origin === 'human' || d.origin === 'entry', live = (d) => ['queued', 'sending', 'sent'].includes(d.status);
     const saw = (id) => { done.add(id); if (done.size > 400) done.delete(done.values().next().value); };
     const all = this.b.store.deliveriesOpen(s.sessionId, now - PEND_BAD_MS).map((d) => ({ ...d, text: safeFor(s.kind, d.text), cmd: CMD.test(d.text) }));
     const taken = (d) => { if (done.has(d.deliveryId)) return true; if (!e || !e.used || !e.used.has(d.deliveryId)) return false; saw(d.deliveryId); return true; };
-    const fresh = all.filter(mine).filter((d) => d.status === 'confirmed' && NEW_TALK.test(d.text)).reduce((t, d) => Math.max(t, whenIn(d)), 0); // 마지막으로 새 대화를 연 때
+    const fresh = all.filter(mine).filter((d) => d.status === 'confirmed' && NEW_TALK.test(d.text)).reduce((t, d) => Math.max(t, whenIn(d)), Math.max(rt.clearedAt || 0, rt.sessionEnd && rt.sessionEnd.reason === 'clear' ? rt.sessionEnd.at : 0)); // 마지막으로 새 대화를 연 때(터미널에 친 /clear는 hook이 알린다)
     const first = e && e.complete && e.msgs.length && e.msgs[0].at ? e.msgs[0].at - 3000 : 0; // 이 기록이 시작한 때. 그보다 앞서 들어간 글은 앞 대화의 것
+    const held = (d) => !!rt.turn && !rt.turn.endedAt && rt.turn.startedAt < whenIn(d) - 1000 && stateOf(s) === 'working'; // 넣을 때 이미 돌던 턴이 아직 돈다
     // 턴에 끼워 넣은 글은 하네스가 쥐고 있다가 늦게 적는다. 기록 파일이 아직 없으면 이것이 유일한 자취다
-    const keep = (d) => (d.status !== 'confirmed' ? mine(d) && now - d.updatedAt < PEND_BAD_MS : !NEW_TALK.test(d.text) && whenIn(d) > fresh && whenIn(d) >= first && now - (d.confirmedAt || d.updatedAt) < (d.cmd || !e || /typed/.test(d.reason || '') ? PEND_IN_MS : IN_MS));
+    const keep = (d) => (d.status !== 'confirmed' ? mine(d) && now - d.updatedAt < PEND_BAD_MS : !NEW_TALK.test(d.text) && whenIn(d) > fresh && whenIn(d) >= first && (held(d) || now - (d.confirmedAt || d.updatedAt) < (d.cmd || !e || /typed/.test(d.reason || '') ? PEND_IN_MS : IN_MS)));
     let rows = all.filter((d) => !taken(d) && (live(d) || keep(d)));
     let typed = this.typed(s, all, now); if (typed && (done.has(typed.id) || typed.at < Math.max(first, fresh))) typed = null;
     if (!rows.length && !typed) return [];
@@ -366,6 +378,8 @@ export class ReadView {
       if (from < (e.pendFrom ?? Infinity)) { const stop = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((m) => m.at && m.at < from)); e.pendFrom = from; }
       for (const m of e.msgs) if (m.role === 'user' && m.at && m.at >= from) (this.partsOf(s, e, m) || []).forEach((x, i) => parts.push({ x, at: m.at, key: `${m.seq}:${i}` }));
       const bind = (id, p) => { p.x.did = id; e.used.set(id, p.key); saw(id); };
+      // 되돌려 버려진 갈래에 적힌 글도 이미 들어갔던 글이다(판을 다시 켜면 s._inRec이 비어 있다)
+      for (const d of went) if ((e.lost || []).some((m) => m.at && m.at >= whenIn(d) - 3000 && (same(d.text, m.text) || (packPieces(m.text) || []).some((x) => same(d.text, x))))) saw(d.deliveryId);
       const left = () => went.filter((d) => !taken(d)).reverse(), open = (d) => (p) => !p.x.did && p.at >= whenIn(d) - 3000;
       for (const d of left()) {
         const bang = /^\s*!/.test(d.text) ? squash(d.text.replace(/^\s*!/, '')) : null;
@@ -390,7 +404,7 @@ export class ReadView {
   // 전달을 거치지 않고 들어간 마지막 글(터미널에 친 글, 띄울 때 준 첫 지시) → { id, text, at } | null
   typed(s, rows, now) {
     const rt = s.rt || {}, at = rt.lastPromptAt, text = rt.lastPrompt;
-    if (!at || typeof text !== 'string' || !text.trim() || now - at > (rt.state === 'working' ? PEND_IN_MS : IN_MS)) return null;
+    if (!at || typeof text !== 'string' || !text.trim() || now - at > (stateOf(s) === 'working' ? PEND_IN_MS : IN_MS)) return null;
     if (CMD.test(text) || packPieces(text) || promptTask(text) === null || isSyntheticUserText(text)) return null;
     if (rows.some((d) => d.status !== 'queued' && (same(d.text, text) || alike(d.text, text)) && Math.abs(at - (d.confirmedAt || whenIn(d))) < 2 * IN_MS)) return null;
     return { id: 'p' + at, text: unwrapPasted(text), at };
@@ -446,7 +460,7 @@ export class ReadView {
   // 사람이 보낸 글 하나이고 그대로 고쳐 보낼 수 있는가(그 뒤에 무엇이 있는지는 보지 않는다). n: 갈래의 줄, dressed: 꾸민 글들
   humanOnly(m, n, dressed) {
     if (!n || !n.pr || n.pic || !m.text.trim() || m.text.length > TEXT_MAX || /^\s*[!/]/.test(m.text) || isSyntheticUserText(m.text) || /^\s*<task-notification>/.test(m.text)) return false;
-    const d = dressed(); return d.length === 1 && !!d[0].who && d[0].who.k === 'human' && d[0].text === m.text;
+    const d = dressed(); return d.length === 1 && !!d[0].who && d[0].who.k === 'human' && d[0].text === m.text && !m._doubt;
   }
   // 앞 메시지도 고칠 수 있게 표시한다(ed). 고치면 그 뒤의 대화가 함께 빠지므로 창이 먼저 묻는다(session.editCheck)
   mark(s, e, out) {
@@ -471,19 +485,19 @@ export class ReadView {
     const last = e.br.nodes.findLast((n) => n.pr && !e.br.has(n.s)), lm = last && e.msgs.find((x) => x.seq === last.s && x.role === 'user');
     return { older: seq != null ? this.older(s, e, seq) : null, tip: last ? { seq: last.s, text: lm && plainText(lm.text) ? lm.text : null } : null, rec: path.basename(r.src.f, '.jsonl'), file: r.src.f, mine: this.mine(s, e), br: e.br, back: (seq, near) => this.back(e, seq, near) };
   }
-  // 대화의 끝부터 거꾸로 그 글(at번째)까지, 이어서 비슷한 글이 이어지는 동안과 그 앞의 다른 글 하나 → rewindFind(rewind-screen.mjs)의 { texts, end, at }
+  // 대화의 끝부터 거꾸로 읽은 데까지의 글. 그 글은 at번째이고, 적어도 그 앞의 다른 글 하나까지는 읽는다 → rewindFind(rewind-screen.mjs)의 { texts, end, at }
   back(e, seq, near) {
     const plain = (x) => x.role === 'user' && plainText(x.text);
-    const stop = e.end - SPAN_MAX * 8; this.reader.until(e, (msgs) => e.from <= stop || msgs.some((x) => x.seq < seq && plain(x) && !near(x.text)));
-    const texts = []; let at = -1;
+    const stop = e.end - SPAN_MAX * 8, some = e.end - SPAN_MAX; this.reader.until(e, (msgs) => e.from <= stop || (e.from <= some && msgs.some((x) => x.seq < seq && plain(x) && !near(x.text)))); // 같은 글이 되풀이되는 대화에서 짝을 하나로 정하려면 앞이 더 있어야 한다
+    const texts = [], of = new Map(e.msgs.filter((x) => x.role === 'user').map((x) => [x.seq, x])); let at = -1;
     for (const n of [...e.br.nodes].reverse()) {
       if (e.br.has(n.s) || !(n.pr || n.cut)) continue;
-      const m = n.pr && e.msgs.find((x) => x.seq === n.s && x.role === 'user');
+      const m = n.pr && of.get(n.s);
       if (!m || (n.s !== seq && !plain(m))) { texts.push(n.cut ? CUT : null); continue; }
       if (n.s === seq) at = texts.length;
-      texts.push(m.text); if (n.s < seq && !near(m.text)) return { texts, end: 'other', at };
+      texts.push(m.text);
     }
-    return { texts, end: e.complete && at >= 0 ? 'start' : 'open', at };
+    return { texts, end: e.complete ? 'start' : 'open', at };
   }
   entryName(via) {
     const es = this.b.entryServer && this.b.entryServer.entries;

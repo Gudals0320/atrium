@@ -255,10 +255,10 @@ test('되돌아가기의 두 화면 모두 창으로 읽힌다: 대기열이 거
   for (const n of ['after-esc', 'working']) assert.equal(claudeDialog(shot(n)), null, n);
 });
 test('목록과 기록 맞추기: 있다, 이미 빠졌다, 모른다. 그 앞의 다른 글까지 맞아야 한다', () => {
-  const L = (...t) => [...t.map((x) => (typeof x === 'string' ? { text: x, cut: false, on: false, current: false } : x)), { text: '(current)', on: true, current: true }], v = (l, texts, end = 'other') => { const r = rewindFind(L(...l).slice(0, -1).reverse(), true, { texts, end }); return r && r.i === 0 ? 'there' : r; };
-  assert.equal(v(['가', '나'], ['나', '가']), 'there'); assert.equal(v(['나'], ['나'], 'start'), 'there'); assert.equal(v(['다', '가'], ['나', '가']), 'gone'); assert.equal(v(['다', '라'], ['나', '가']), null);
+  const L = (...t) => [...t.map((x) => (typeof x === 'string' ? { text: x, cut: false, on: false, current: false } : x)), { text: '(current)', on: true, current: true }], v = (l, texts, end = 'start') => { const r = rewindFind(L(...l).slice(0, -1).reverse(), true, { texts, end }); return r && r.i === 0 ? 'there' : r; };
+  assert.equal(v(['가', '나'], ['나', '가']), 'there'); assert.equal(v(['나'], ['나'], 'start'), 'there'); assert.equal(v(['가'], ['나', '가'], 'start'), 'gone'); assert.equal(v(['다', '가'], ['나', '가']), null, '빠진 글이 있다고 보려면 끝까지 맞거나 넉넉히 맞아야 한다'); assert.equal(v(['다', '라'], ['나', '가']), null);
   assert.equal(v(['다', '계속'], ['계속', '가']), null, '끝 줄이 같아도 앞 글이 다르면 다른 대화다(사람이 여러 글을 되돌렸다)');
-  assert.equal(v(['가', '계속', '계속'], ['계속', '계속', '가']), 'there'); assert.equal(v(['가', '계속'], ['계속', '계속', '가']), 'gone'); assert.equal(v(['다', '계속'], ['계속', '계속', '가']), null);
+  assert.equal(v(['가', '계속', '계속'], ['계속', '계속', '가']), 'there'); assert.equal(v(['가', '계속'], ['계속', '계속', '가'], 'start'), 'gone'); assert.equal(v(['다', '계속'], ['계속', '계속', '가']), null);
   assert.equal(v(['계속', '계속'], ['계속', '계속'], 'start'), 'there'); assert.equal(v(['계속'], ['계속', '계속'], 'start'), 'gone'); assert.equal(v(['계속', '계속', '계속'], ['계속', '계속'], 'start'), null);
   // 목록에 있는지 모르는 줄(null)은 있어도 없어도 맞는다. 그 줄 너머의 같은 글까지 센다
   for (const mid of [[], ['/명령']]) { assert.equal(v(['가', ...mid, '나'], ['나', null, '가']), 'there'); assert.equal(v(['가', '계속', ...mid, '계속'], ['계속', null, '계속', '가']), 'there'); assert.equal(v(['가', '계속', ...mid], ['계속', null, '계속', '가']), 'gone'); }
@@ -336,7 +336,7 @@ test('화면을 끝내 못 읽어 놓을 때 치워 둔 글을 판 기록에 남
 });
 test('사람이 터미널에서 여러 글을 되돌린 뒤: 끝 글이 같아도 남은 앞 대화를 지우지 않는다', async () => {
   const f = fake(); f.prompt('다른 지시'); f.answer('답'); f.prompt(OLD); f.answer('또 답'); f.turn(false); // 기록: 첫 지시, OLD, 다른 지시, OLD. 터미널에서는 다른 지시 앞으로 되돌렸다
-  f.list = ['첫 지시', OLD, '(current)']; const r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'other_row']); assert.ok(!f.taken && !f.sent.length); f.free();
+  f.list = ['첫 지시', OLD, '(current)']; const r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken && !f.keys.includes('enter')); assert.deepEqual(f.sent, [NEW]); f.free(); // 거두려던 글은 이미 빠져 있다: 아무것도 되돌리지 않고 보낸다
 });
 
 // ---------- 낮은 화면 검토에서 나온 자리 ----------
@@ -356,13 +356,14 @@ test('그리는 도중의 한 장면을 닫힌 것으로 읽지 않는다', asyn
   assert.equal(rewindPage(TOP + '\n  later changes by anyone. Bash changes to      ↑\n  other files are not undone.                   ↓'), 'act', '경고만 보인다');
 });
 test('줄 하나만 보이는 화면에서 두 번 먹은 키를 이미 빠진 글로 읽지 않는다. 정말 빠졌으면 현재 줄까지 내려가 확인한다', async () => {
-  const more = (f) => { f.prompt('셋'); f.answer('답'); f.prompt('넷'); f.answer('답'); f.turn(false); return f; };
+  const more = (f, ...l) => { for (const x of ['셋', '넷', ...l]) { f.prompt(x); f.answer('답'); } f.turn(false); return f; };
   let f = more(fake({ fit: 0 })); let n = 0; f.hook = (k) => { if (k === 'up' && !n++) f.sel--; }; let r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'small'], JSON.stringify(r)); assert.ok(!f.sent.length); f.free();
-  f = more(fake({ fit: 0 })); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); assert.equal((await f.go()).at, 'taken'); f.hook = null; f.box = ''; f.taken = false; f.keys.length = 0; // 거두고 못 보낸 뒤 다시
-  r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken && f.keys.includes('down')); assert.deepEqual(await f.users(), ['첫 지시', OLD, '셋', NEW]); f.free();
+  f = more(fake({ fit: 0 }), '다섯', '여섯'); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); assert.equal((await f.go()).at, 'taken'); f.hook = null; f.box = ''; f.taken = false; f.keys.length = 0; // 거두고 못 보낸 뒤 다시
+  r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken && f.keys.includes('down')); assert.deepEqual(await f.users(), ['첫 지시', OLD, '셋', '넷', '다섯', NEW]); f.free();
+  f = more(fake({ fit: 0 })); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); assert.equal((await f.go()).at, 'taken'); f.hook = null; f.box = ''; f.taken = false; r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'small'], '몇 줄 안 되는데 목록의 끝을 알 수 없다: 빠졌다고 단정하지 않는다'); assert.ok(!f.sent.length); f.free();
 });
 test('목록에 달리 보이는 메시지를 모르는 명령 줄로 넘겨 이미 빠졌다고 보지 않는다', () => {
-  const row = (text) => ({ text, cut: false, on: false, current: false }), find = (l, texts) => rewindFind(l.map(row), true, { texts, end: 'other' });
+  const row = (text) => ({ text, cut: false, on: false, current: false }), find = (l, texts) => rewindFind(l.map(row), true, { texts, end: 'start' });
   assert.equal(find(['이 굵은 글', '앞 글', '가'], ['이 <b>굵은</b> 글', null, '앞 글', '가']), null); assert.equal(find(['/compact', '앞 글', '가'], ['나', null, '앞 글', '가']), 'gone'); assert.deepEqual(find(['나', '! echo hi', '앞 글'], ['나', null, '앞 글']), { i: 0 });
 });
 test('돌려놓지 못한 글의 표시는 판을 다시 띄워도 남고, 명령이 아닌 글이 들어갈 때 지워진다', () => {
@@ -421,4 +422,17 @@ test('앞 메시지의 파일 되돌리기: 켰을 때만 고르고, 내놓지 �
   f = wrote(stack({ files: true }, '셋')); f.both = f.failed = true; r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files], [true, 'failed'], JSON.stringify(r)); f.free();
   f = wrote(stack({ files: true }, '셋')); f.both = true; r = await f.older(OLD); assert.ok(r.ok && !f.code && r.files === undefined, '끄면 대화만'); f.free();
   f = fake({ files: true }); f.both = true; r = await f.go({ files: true }); assert.ok(r.ok && !f.code, '끝 메시지에는 없다'); f.free();
+});
+test('목록의 줄이 기록과 달리 보이면, 같은 글이 되풀이되어도 다른 줄을 고르거나 이미 빠졌다고 하지 않는다', async () => {
+  // 대화 O T X O (T): X가 목록에 달리 보인다
+  for (const more of [[], ['T글']]) { const f = stack({}, 'T글', '이 <b>굵은</b> 글', OLD, ...more); f.list = ['첫 지시', OLD, 'T글', '이 굵은 글', OLD, ...more, '(current)']; const r = await f.older('T글', { nth: 0 }); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'other_row'], JSON.stringify([more, r])); assert.ok(!f.taken && !f.sent.length); f.free(); }
+  // 그림만 있는 글은 기록에서 글을 모른다
+  const g = stack({}, 'T글'); g.put({ type: 'user', message: { role: 'user', content: [{ type: 'image', source: {} }] } }); g.answer('답'); g.prompt(OLD); g.answer('답'); g.turn(false); g.list = ['첫 지시', OLD, 'T글', '[Image]', OLD, '(current)']; const q = await g.older('T글'); assert.deepEqual([q.ok, q.reason], [false, 'other_row'], JSON.stringify(q)); g.free();
+  // O T O T 끝: 사람이 터미널에서 둘째 O 앞으로 되돌렸다. 첫째 T를 거두지 않는다
+  const h = stack({}, 'T글', OLD, 'T글', '끝'); h.list = ['첫 지시', OLD, 'T글', '(current)']; const r = await h.older('T글', { nth: 1 }); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!h.taken && !h.keys.includes('enter')); h.free();
+});
+test('앞 메시지: 쓰다 만 글이 있고 끝 글이 돌아올 턴이면 멈추기 전에 그만둔다. 파일을 켰는데 손대지 못했으면 그렇게 말한다', async () => {
+  let f = stack({ working: true, box: '쓰다 만 글' }, '셋'); let r = await f.older(OLD); assert.deepEqual([r.ok, r.at, r.reason, f.box], [false, 'none', 'draft', '쓰다 만 글'], JSON.stringify(r)); assert.ok(f.working && !f.keys.includes('esc')); f.b.takeBack.holds('s1');
+  f = stack({ working: true, said: true, box: '쓰다 만 글' }, '셋'); r = await f.older(OLD); assert.equal(r.ok, true, JSON.stringify(r)); f.free();
+  f = stack({ files: true }, '셋'); f.both = true; f.hook = (k) => (k === 'ctrl+c' ? false : undefined); r = await f.older(OLD); assert.equal(r.at, 'taken'); f.hook = null; f.box = ''; r = await f.older(OLD, { files: true }); assert.deepEqual([r.ok, r.files, f.code], [true, 'skipped', undefined], JSON.stringify(r)); f.free();
 });

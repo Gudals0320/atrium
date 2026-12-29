@@ -112,37 +112,45 @@ export function quoteIs(quote, text) {
   return !!a && (cut ? b.startsWith(a) : a === b);
 }
 // 목록과 기록을 아래에서부터 맞춰 본다: 거두려는 글(texts[at])이 목록의 몇째 줄인가 → { i } | 'gone'(이미 대화에서 빠졌다) | 'cut'(목록이 압축 경계에서 끝나 그 글이 없다) | 'more'(목록의 위를 더 읽어야 안다) | null(모른다)
-// 기록에는 되돌리기만 한 것이 남지 않아, 이미 빠진 글이 기록에서는 끝 글로 보인다. 그래서 그 줄만 보지 않고 그 앞의 다른 글 하나까지 차례로 맞아야 한다
+// 기록에는 되돌리기만 한 것이 남지 않아, 이미 빠진 글이 기록에서는 끝 글로 보인다. 그래서 끝 글 몇 개가 빠졌을지(k)를 모두 견줘, 읽은 줄 전부와 맞는 답이 하나만 남을 때까지 위로 더 읽는다
+// 답이 하나여도 넉넉히 맞아야 한다(sure): 목록 끝까지 맞았거나, 빠진 글이 없고 거두려는 글과 그 앞의 다른 글까지 맞았거나, 빠진 글이 있다고 볼 때와 기록을 처음까지 읽지 못했을 때는 다섯 줄·세 가지 글이 맞았다
+//   달리 보이는 줄이 하나라도 있으면 바른 짝이 먼저 사라진다. 그때 같은 글이 되풀이되는 대화에서 엉뚱한 짝이 남는 것을 이것으로 막는다
 // rows: 아래에서부터(현재 줄은 빼고) 읽은 줄들, top: 목록의 맨 위까지 읽었다
-//   거두려는 글보다 새 글이 목록에서 빠져 있어도(끝 글을 이미 거뒀다) 그 글의 자리가 하나로 정해지면 된다
-// texts: 끝 글부터 거꾸로 거두려는 글까지, 이어서 비슷한 글(nearText)이 이어지는 동안과 그 앞의 다른 글 하나. null은 목록에 있는지 없는지 모르는 줄(명령, 하네스가 넣은 줄), CUT은 압축 경계(목록이 여기서 끝날 수 있다)
-// end: 'other'(다른 글까지 봤다) | 'start'(대화의 처음까지) | 'open'(더 앞은 모른다)
+// texts: 끝 글부터 거꾸로, 읽은 데까지 모두. null은 목록에 있는지 없는지 모르는 줄(명령, 하네스가 넣은 줄), CUT은 압축 경계(목록이 여기서 끝날 수 있다)
+// end: 'start'(대화의 처음까지 읽었다) | 'open'(더 앞은 모른다)
 export const CUT = Symbol('compact');
 export const nearText = (a, b) => { const h = (t) => bare(String(t ?? '').trim().split('\n')[0]).slice(0, 12); return h(a) === h(b); };
-export function rewindFind(rows, top, { texts, end, at = 0 }) {
-  if (end === 'open') return null;
-  const known = texts.filter((t) => typeof t === 'string'), free = rows.map((r) => /^[/!<]/.test(r.text) && !known.some((t) => rowIs(r, t))); // 모르는 줄로 넘어가도 되는 것은 명령뿐이다: 달리 보이는 메시지를 건너뛰면 이미 빠진 것으로 잘못 본다
-  let more = false;
-  // 기록의 k번째 글부터가 목록이라면: 거두려는 글이 놓이는 줄들. -1은 그 글이 목록에 없는 경우
+export function rewindFind(rows, top, past) {
+  const { texts, end, at = 0 } = past;
+  if (at < 0 || typeof texts[at] !== 'string') return null;
+  if (!rows.length) return top ? null : 'more';
+  const flat = past.flat || (past.flat = texts.map((t) => (typeof t === 'string' ? bare(t) : t))), lines = rows.map((r) => bare(r.text)), n = rows.length;
+  const fits = (i, j) => !rows[i].current && !!lines[i] && (rows[i].cut ? flat[j].startsWith(lines[i]) : flat[j] === lines[i]);
+  const free = rows.map((r, i) => /^[/!]/.test(r.text) && !flat.some((t, j) => typeof t === 'string' && fits(i, j))); // 모르는 줄로 넘어가도 되는 것은 명령뿐이다: 달리 보이는 메시지를 건너뛰면 이미 빠진 것으로 잘못 본다
+  const many = (i) => { const l = lines.slice(0, i).filter((_, k) => !free[k]); return l.length >= 5 && new Set(l).size >= 3; };
+  const ans = new Map(); // 답 → 모두 넉넉히 맞았는가
+  const sure = (k, i, a, far) => a != null && (k > at || far) && ((!k && end === 'start') || many(i));
+  const say = (a, sure) => ans.set(a, sure && ans.get(a) !== false);
+  // 끝의 k개가 빠졌다면. hit: 거두려는 글이 놓인 줄, far: 그 앞의 다른 글까지 맞았다
   const fit = (k) => {
-    const hits = new Set(), seen = new Set();
-    const go = (i, j, hit) => {
-      const key = `${i},${j},${hit}`; if (seen.has(key)) return; seen.add(key);
-      const out = i === rows.length;
-      if (j === texts.length) { if (end === 'start' && !out) return; if (end === 'start' && !top) more = true; else hits.add(hit); return; }
-      if (out && !top) { more = true; return; }
+    const seen = new Set();
+    const go = (i, j, hit, far) => {
+      const key = `${i},${j},${hit},${far}`; if (seen.has(key)) return; seen.add(key);
+      const out = i === n, a = k > at ? 'gone' : hit >= 0 ? hit : null; // null: 아직 그 글까지 못 갔다
+      if (j === texts.length && end === 'start') { if (out && top) say(a ?? 'cut', true); else if (out) say(a ?? 'more', sure(k, i, a, far)); return; }
+      if (out ? !top : j === texts.length) return say(a ?? 'more', sure(k, i, a, far));
+      if (j === texts.length) return say(null, false); // 목록은 끝났는데 기록의 앞을 모른다
       const t = texts[j];
-      if (t == null || t === CUT) { if (t === CUT && out) hits.add(hit); go(i, j + 1, hit); if (!out && free[i]) go(i + 1, j + 1, hit); return; }
-      if (!out && rowIs(rows[i], t)) go(i + 1, j + 1, j === at ? i : hit);
+      if (typeof t !== 'string') { if (t === CUT && out) say(a ?? 'cut', true); go(i, j + 1, hit, far); if (!out && free[i]) go(i + 1, j + 1, hit, far); return; }
+      if (!out && fits(i, j)) go(i + 1, j + 1, j === at ? i : hit, far || (hit >= 0 && !nearText(t, texts[at])));
     };
-    go(0, k, -1); return hits;
+    go(0, k, -1, false);
   };
-  const here = new Set(); for (let k = 0; k <= at; k++) for (const i of fit(k)) here.add(i);
-  const past = fit(at + 1).size > 0; // 그 글부터 뒤가 모두 빠졌다
-  if (more) return 'more';
-  if (!here.size) return past && rows.length ? 'gone' : null;
-  if (here.size > 1 || past) return null;
-  const i = [...here][0]; return i < 0 ? 'cut' : { i };
+  for (let k = 0; k < texts.length; k++) if (!k || typeof texts[k - 1] === 'string') fit(k);
+  if (!ans.size) return null;
+  const [[a, ok]] = ans;
+  if (ans.size > 1 || !ok) return top ? null : 'more';
+  return typeof a === 'number' ? { i: a } : a;
 }
 // 파일까지 되돌린 바로 뒤, 입력 칸 위에 실패 알림이 있는가. 그때도 대화는 되돌아가 있다(2.1.358 실측: "∷ Failed to restore the code:" 아래 "No files were restored: 1 file failed (…)")
 export const restoreFailed = (text) => {
