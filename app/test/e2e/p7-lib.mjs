@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { launch as launchApp, REPO, OUT, sleep, until, shot, logger, closeApp, waitState } from './harness.mjs';
 import { boardEnv, outName, dir } from './p11-board.mjs'; // P11: MT_E2E_BOARD=p11이면 P11 판에서
+import { labDir } from './lib/lab.mjs';
 
 const DEV = path.join(REPO, 'backend', '.dev');
 export const ENV = boardEnv({
@@ -17,7 +18,7 @@ export const ENV = boardEnv({
   MT_HERDR_SESSION: 'atrium-dev-p7',
   ATRIUM_CLAUDE_PROJECTS: [path.join(os.homedir(), '.claude', 'projects'), path.join(DEV, 'fixture-projects')].join(';'),
 });
-export const PLAIN = dir('plain', 'C:\\Workspace\\mtask-p7-plain'), PLAIN2 = dir('plain2', 'C:\\Workspace\\mtask-p7-plain2'), REPO_DIR = dir('repo', 'C:\\Workspace\\mtask-p7-repo'), WT_DIR = `${REPO_DIR}-wt`;
+export const PLAIN = dir('plain', labDir('mtask-p7-plain')), PLAIN2 = dir('plain2', labDir('mtask-p7-plain2')), REPO_DIR = dir('repo', labDir('mtask-p7-repo')), WT_DIR = labDir(path.basename(REPO_DIR) + '-wt');
 
 if ((process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) && (process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) !== ENV.ATRIUM_HERDR_SESSION) throw new Error(`이 시험은 ${ENV.ATRIUM_HERDR_SESSION}에서만`);
 if (process.env.MT_E2E_OUT !== outName('p7')) throw new Error('MT_E2E_OUT=p7를 명령줄에서 준다(harness가 먼저 읽는다)');

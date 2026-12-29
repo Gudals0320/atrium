@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { launch as launchApp, REPO, sleep, until, shot } from './harness.mjs';
 import { atriumEnv } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 const DEV = path.join(REPO, 'backend', '.dev');
 // P6c: MT_E2E_BOARD=p6c면 P6c 작업자의 판(atrium-dev-p6c, 47815)에서 같은 시험을 다시 돌린다(회귀 확인). 기본은 P6a 판
@@ -19,9 +20,9 @@ export const ENV = P17 ? atriumEnv(P17.P17_ENV) : {
   ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   MT_HERDR_SESSION: BOARD.session,
 };
-export const PROJ = P17 ? path.join('C:\\Workspace', 'mtask-p17-h5') : path.join(DEV, 'proj'); // multitask 저장소 쪽 워크스페이스(셸만: claude는 신뢰 대화상자가 뜬다)
+export const PROJ = P17 ? labDir('mtask-p17-h5') : path.join(DEV, 'proj'); // multitask 저장소 쪽 워크스페이스(셸만: claude는 신뢰 대화상자가 뜬다)
 export const PROJ_NAME = P17 ? 'mtask-p17-h5' : 'multitask'; // 저장소 폴더 이름(바꾸지 않음) // 그 워크스페이스 이름(아래쪽 단추)
-export const PLAIN = path.join('C:\\Workspace', BOARD.plain); // git이 아닌 폴더(claude 세션)
+export const PLAIN = labDir(BOARD.plain); // git이 아닌 폴더(claude 세션)
 export const PLAIN_NAME = BOARD.plain; // 그 워크스페이스 이름(영역 이름표, 아래쪽 단추)
 export const TWO = path.join(PLAIN, 'two'); // 또 하나의 git이 아닌 폴더
 export const R1 = path.join(DEV, 'repos', 'r1'); // 다른 저장소(셸만)

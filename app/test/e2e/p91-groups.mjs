@@ -1,8 +1,8 @@
 // P91 창 시험: 폴더가 안팎인 워크스페이스 묶음과 화면 비율 정리.
 // 판: herdr 세션 atrium-dev-p91, 포트 47891, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9371.
 // 장면(새로 만든 시험 폴더, git 저장소가 아니다):
-//   C:\Workspace\mtask-p91-ms\browser(s2: claude haiku), ...\browser\collector(archive-scraper: s2가 atrium child --cwd로 띄운 haiku 워커),
-//   ...\rea(rea-head: 셸), 다른 프로젝트 C:\Workspace\mtask-p91-alpha(a-lead: haiku, 셸 aw1~aw8을 역할 선 "worker"로 이음), C:\Workspace\mtask-p91-beta(셸 b1, b2).
+//   atrium-lab\mtask-p91-ms\browser(s2: claude haiku), ...\browser\collector(archive-scraper: s2가 atrium child --cwd로 띄운 haiku 워커),
+//   ...\rea(rea-head: 셸), 다른 프로젝트 atrium-lab\mtask-p91-alpha(a-lead: haiku, 셸 aw1~aw8을 역할 선 "worker"로 이음), atrium-lab\mtask-p91-beta(셸 b1, b2).
 //   묶음 뿌리 표시: P91_MARK=0이면 mtask-p91-ms에 README.md가 없고(browser·collector만 묶인다), 1이면 있다(셋이 묶인다).
 // P91_STAGE=before(고치기 전 코드: 정리 결과만 찍는다) | after(고친 코드: 묶음, 이름표, 끌기, 사람이 바꾼 것, 정리 비율) | clean(세션 끄기, 판 멈추기, 시험 폴더 지우기)
 // 결과는 experiments/p91/(git 밖). 신뢰 질문이 뜨면 backend/.dev/p91-need-trust.txt에 한 줄을 두고 멈춘다.
@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P91_STAGE || 'after';
 if (!['before', 'after', 'clean'].includes(STAGE)) throw new Error('P91_STAGE=before|after|clean');
@@ -18,8 +19,8 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p91');
 const CONVOS = path.join(OUT, 'convos');
-const MS = 'C:\\Workspace\\mtask-p91-ms';
-const F = { browser: path.join(MS, 'browser'), collector: path.join(MS, 'browser', 'collector'), rea: path.join(MS, 'rea'), alpha: 'C:\\Workspace\\mtask-p91-alpha', beta: 'C:\\Workspace\\mtask-p91-beta' };
+const MS = labDir('mtask-p91-ms');
+const F = { browser: path.join(MS, 'browser'), collector: path.join(MS, 'browser', 'collector'), rea: path.join(MS, 'rea'), alpha: labDir('mtask-p91-alpha'), beta: labDir('mtask-p91-beta') };
 const BOARD = { session: 'atrium-dev-p91', port: 47891, cdp: 9371 };
 const ENV = {
   ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

@@ -2,7 +2,7 @@
 // 사례는 ux1 재현 각본(ux1-repro.mjs)의 presetOverlap·memoKeys를 그대로 옮기고, 먼 얼굴 편집과 빈 판 안내를 더했다.
 // 판: herdr 세션 atrium-dev-p50, 포트 47869, 이 워크트리의 backend/.dev(experiments/p50/tools/env.cjs). 세션은 셸만.
 // 사용: node experiments/p50/tools/e2e.cjs p50-repro.mjs [--fresh] [--tag 이름]
-//   --fresh: 백엔드를 멈추고 판 데이터와 창 프로필을 지운 뒤 시작한다(시험 폴더 C:\Workspace\mtask-p50-*의 세션만 있는 판이어야 한다)
+//   --fresh: 백엔드를 멈추고 판 데이터와 창 프로필을 지운 뒤 시작한다(시험 폴더 atrium-lab\mtask-p50-*의 세션만 있는 판이어야 한다)
 // 결과: experiments/p50/<tag>.json, 스크린숏 <tag>-*.png
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,13 +11,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p50') throw new Error('MT_E2E_OUT=p50을 명령줄에서 준다(experiments/p50/tools/e2e.cjs)');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p50', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P50_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p50' || ENV.ATRIUM_PORT !== '47869') throw new Error('p50 판(atrium-dev-p50, 47869)만');
-if (!/^C:\\Workspace\\mtask-p50-/.test(T.DIR)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p50-*만: ${T.DIR}`);
+if (!labRe(/^mtask-p50-/).test(T.DIR)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p50-*만: ${T.DIR}`);
 
 const argv = process.argv.slice(2);
 const TAG = argv.includes('--tag') ? argv[argv.indexOf('--tag') + 1] : 'p50-repro';

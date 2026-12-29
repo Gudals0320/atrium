@@ -7,14 +7,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'shots';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p380', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p380-projects';
-const F = 'C:\\Workspace\\mtask-p380-a';
+const CONVOS = labDir('mtask-p380-projects');
+const F = labDir('mtask-p380-a');
 const BOARD = 'atrium-dev-p380', PORT = '48107', DEBUG = 9588;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE|ANTHROPIC_)/.test(k)) delete process.env[k];

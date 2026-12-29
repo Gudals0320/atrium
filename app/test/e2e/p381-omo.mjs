@@ -7,13 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const NAME = process.argv[3] || 'o1';
 const MODEL = process.argv[4] || 'chatgpt-subscription/gpt-6-luna-fast'; // omo 모델(제공자/ID). Codex 구독 자격이 막히면 anthropic-subscription/claude-haiku-5-5 // 하위 omo 세션 이름(앞 회의 일이 닫혔으면 새 이름으로)
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
-const A = 'C:\\Workspace\\mtask-p381-a', CONVOS = 'C:\\Workspace\\mtask-p381-projects';
+const A = labDir('mtask-p381-a'), CONVOS = labDir('mtask-p381-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'p381';
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');
@@ -96,7 +97,7 @@ async function stop() {
   try { log(atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('terminal stop', e.message.slice(0, 200)); }
   try { log(atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('backend stop', e.message.slice(0, 200)); }
   const hc = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'herdr-core', 'atrium-dev-p381');
-  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--C--Workspace-mtask-p381-a--');
+  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--' + labSlug('mtask-p381-a') + '--');
   for (const d of [hc, omoDir, A, CONVOS]) { try { fs.rmSync(d, { recursive: true, force: true }); log('지움', d); } catch (e) { log('못 지움', d, e.message); } }
 }
 

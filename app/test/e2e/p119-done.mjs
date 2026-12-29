@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p119') throw new Error('MT_E2E_OUT=p119를 명령줄에서 준다');
 const STAGE = process.env.MT_P119_STAGE;
@@ -19,7 +20,7 @@ const BACK = process.env.P119_BACKEND;
 if (!['run', 'clean'].includes(STAGE)) throw new Error('MT_P119_STAGE=run|clean');
 if (!['herdr', 'hc'].includes(BACK)) throw new Error('P119_BACKEND=herdr|hc');
 const DEV = path.join(REPO, 'backend', '.dev');
-const TREPO = 'C:\\Workspace\\mtask-p75-repo';
+const TREPO = labDir('mtask-p75-repo');
 const ENV = {
   ATRIUM_PROFILE: 'dev', ATRIUM_HERDR_SESSION: 'atrium-dev-p119', ATRIUM_PORT: '47898',
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),

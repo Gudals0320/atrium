@@ -1,5 +1,5 @@
 // P44 창 시험: 세션 200개 이상을 위한 사이드바, 워크스페이스 가상 그룹과 판 전체 정리, 사이드바 폭, 워크스페이스 여럿 지우기(모두 보관·모두 삭제).
-// 판: herdr 세션 atrium-dev-p44, 포트 47862, 이 워크트리의 backend/.dev(experiments/p44/tools/env.cjs). 시험 폴더 C:\Workspace\mtask-p44-a ~ f, 셸 세션 42개.
+// 판: herdr 세션 atrium-dev-p44, 포트 47862, 이 워크트리의 backend/.dev(experiments/p44/tools/env.cjs). 시험 폴더 atrium-lab\mtask-p44-a ~ f, 셸 세션 42개.
 // 셸은 "응답 필요"가 되지 않으므로 몇 개는 창 안에서만 응답 필요·오류처럼 보이게 한다(session.updated를 창에 흘린다. 백엔드는 그대로).
 // 사용: node experiments/p44/tools/e2e.cjs p44-sidebar.mjs [--fresh] [--tag 이름] [--keep]
 import fs from 'node:fs';
@@ -9,13 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p44') throw new Error('MT_E2E_OUT=p44를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p44', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P44_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p44' || ENV.ATRIUM_PORT !== '47862') throw new Error('P44 판(atrium-dev-p44, 47862)만');
-for (const d of T.DIRS) if (!/^C:\\Workspace\\mtask-p44-[a-f]$/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p44-*만: ${d}`);
+for (const d of T.DIRS) if (!labRe(/^mtask-p44-[a-f]$/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p44-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const argv = process.argv.slice(2);

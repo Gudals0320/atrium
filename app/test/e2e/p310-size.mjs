@@ -1,10 +1,11 @@
 // P310 창 시험: 사람이 정한 세션 크기(노드 메뉴의 크기 단계, 테두리 끌기)를 자동 정렬이 지키는지, 노드 메뉴 "기본 크기로"가 자동 크기로 돌리는지(ko·en 그림).
-// 판: 따로 띄운 개발용 판(atrium-dev-p310, 48060, backend/.dev)만. 창의 원격 디버깅 포트 9541. 셸 세션 셋(p310-lead, 그 하위 p310-w1·p310-w2, 시험 폴더 C:\Workspace\mtask-p310-a).
+// 판: 따로 띄운 개발용 판(atrium-dev-p310, 48060, backend/.dev)만. 창의 원격 디버깅 포트 9541. 셸 세션 셋(p310-lead, 그 하위 p310-w1·p310-w2, 시험 폴더 atrium-lab\mtask-p310-a).
 // 실행: node app/test/e2e/p310-size.mjs <setup|pc|stop> [round]
 // 결과는 워크트리의 experiments/p310/<round>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
@@ -12,7 +13,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p310', TAG);
 const CONVOS = path.join(REPO, 'experiments', 'p310', 'convos');
-const DIR = 'C:\\Workspace\\mtask-p310-a';
+const DIR = labDir('mtask-p310-a');
 const BOARD = 'atrium-dev-p310', PORT = '48060', DEBUG = '9541';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);

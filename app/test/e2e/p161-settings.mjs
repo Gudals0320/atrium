@@ -1,11 +1,12 @@
 // P161 창 시험: 설정 런처·연결 칸, 새 세션 대화상자가 CSS 이름 겹침 없이 그려지는가.
-// 판: 따로 띄운 개발용 판(atrium-dev-p161, 47930, backend/.dev)만 쓴다. 셸 세션 하나(p161-a, 시험 폴더 C:\Workspace\mtask-p161-a)만 띄운다.
+// 판: 따로 띄운 개발용 판(atrium-dev-p161, 47930, backend/.dev)만 쓴다. 셸 세션 하나(p161-a, 시험 폴더 atrium-lab\mtask-p161-a)만 띄운다.
 // 실행: node app/test/e2e/p161-settings.mjs <setup|shot|stop> [before|after]
 //   shot before: 고치기 전 커밋으로 빌드한 dist를 끼워 찍는다(검사는 기록만). shot after: 지금 빌드로 찍고 검사한다.
 // 결과는 워크트리의 experiments/p161/<before|after>/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'after';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p161', TAG);
 const CONVOS = path.join(REPO, 'experiments', 'p161', 'convos');
-const DIR = 'C:\\Workspace\\mtask-p161-a';
+const DIR = labDir('mtask-p161-a');
 const BOARD = 'atrium-dev-p161', PORT = '47930', DEBUG = 9410;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);

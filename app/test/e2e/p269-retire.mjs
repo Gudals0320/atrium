@@ -1,19 +1,20 @@
 // P269 창 시험: rig를 걷어 낸 판이 옛 판 데이터(잠든 rig 역할 세션·빌더, bypassPermissions, 설정 파일의 rig 거절 규칙)로 처음 뜨면
 //   그 세션들을 보통 세션으로 한 번 바꾸고, 캔버스·사이드바·영역 메뉴에 rig 흔적이 없다. 그림 ko.
 // 판: 따로 띄운 개발용 판(atrium-dev-p269, 48019, backend/.dev)만. 창의 원격 디버깅 포트 9500. 한 번에 한 창만(메모리).
-//   seed는 판이 꺼진 채 backend/.dev/data/board.db에 옛 판을 흉내 낸다(시험 폴더 C:\Workspace\mtask-p269-a, 지어낸 세션 ID·이름, 대화는 띄우지 않는다).
+//   seed는 판이 꺼진 채 backend/.dev/data/board.db에 옛 판을 흉내 낸다(시험 폴더 atrium-lab\mtask-p269-a, 지어낸 세션 ID·이름, 대화는 띄우지 않는다).
 // 실행: node app/test/e2e/p269-retire.mjs <seed|check|pc|stop>. 결과는 워크트리의 experiments/p269/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'check';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p269');
 const CONVOS = path.join(REPO, 'experiments', 'p269', 'convos');
-const DIR = 'C:\\Workspace\\mtask-p269-a';
+const DIR = labDir('mtask-p269-a');
 const BOARD = 'atrium-dev-p269', PORT = '48019', DEBUG = '9500';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
@@ -50,7 +51,7 @@ async function seed() {
   if (!st.getWorkspace(ws.key)) st.insertWorkspace({ ...ws, createdAt: Date.now() });
   const have = st.db.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'rig_role');
   if (!have) st.db.exec('ALTER TABLE sessions ADD COLUMN rig_role TEXT');
-  const deny = ['Edit(/c/workspace/mtask-p269-a/.atrium/rig.json)', ...['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe'].map((x) => `Bash(${x}:*)`)];
+  const deny = ['Edit(/' + DIR[0].toLowerCase() + DIR.slice(2).replaceAll('\\', '/').toLowerCase() + '/.atrium/rig.json)', ...['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe'].map((x) => `Bash(${x}:*)`)];
   for (const [name, role] of ROLES) {
     const sessionId = crypto.randomUUID();
     const settingsPath = writeSessionSettings({ file: path.join(dataDir, 'sessions', `${sessionId}.json`), hookUrl: `http://127.0.0.1:${PORT}/hooks/claude`, token: 'x'.repeat(48), sessionId, amp: { deny, hooks: { PreToolUse: { timeout: 10 } }, permissions: { disableAutoMode: 'disable' } } });

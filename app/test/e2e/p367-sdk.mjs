@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const KEY = WHAT === 'key' ? String(process.env.ANTHROPIC_API_KEY || '') : '';
@@ -15,8 +16,8 @@ delete process.env.ANTHROPIC_API_KEY;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p367', 'shots');
-const CONVOS = 'C:\\Workspace\\mtask-p367-projects';
-const F = 'C:\\Workspace\\mtask-p367-a';
+const CONVOS = labDir('mtask-p367-projects');
+const F = labDir('mtask-p367-a');
 const BOARD = 'atrium-dev-p367', PORT = '48110', DEBUG = 9591;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

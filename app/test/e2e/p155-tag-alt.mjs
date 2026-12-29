@@ -1,18 +1,19 @@
 // P155 창 시험: 판 명령줄의 태그 칩 한 번에 지우기.
 // 판: 따로 띄운 개발용 판(atrium-dev-p155, 47924, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9404. 한 번에 한 창만(메모리).
-//   셸 세션 둘(p155-a, p155-b, 시험 폴더 C:\Workspace\mtask-p155-a·-b)를 실제로 만든다.
+//   셸 세션 둘(p155-a, p155-b, 시험 폴더 atrium-lab\mtask-p155-a·-b)를 실제로 만든다.
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p155-tag-alt.mjs <setup|pc|stop>
 // 결과는 워크트리의 experiments/p155/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p155');
 const CONVOS = path.join(REPO, 'experiments', 'p155', 'convos');
-const DIR_A = 'C:\\Workspace\\mtask-p155-a', DIR_B = 'C:\\Workspace\\mtask-p155-b';
+const DIR_A = labDir('mtask-p155-a'), DIR_B = labDir('mtask-p155-b');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {

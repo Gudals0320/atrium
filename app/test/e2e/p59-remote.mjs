@@ -10,12 +10,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p59');
 const CONVOS = path.join(OUT, 'convos');
-const TEST = 'C:\\Workspace\\mtask-p59-remote';
+const TEST = labDir('mtask-p59-remote');
 const QUIET_MS = 4000;
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A, LAPTOP_B, baseOf } = L;

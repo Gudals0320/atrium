@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev', 'entry-e2e');
@@ -13,7 +14,7 @@ for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HE
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: process.env.E2E_PROJECTS || 'C:\\Workspace\\mtask-entry-e2e-projects', ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_USAGE_PROBE: 'off',
+  ATRIUM_CLAUDE_PROJECTS: process.env.E2E_PROJECTS || labDir('mtask-entry-e2e-projects'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_USAGE_PROBE: 'off',
 };
 Object.assign(process.env, ENV);
 process.env.MT_E2E_OUT = 'entry';

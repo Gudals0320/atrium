@@ -7,14 +7,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'my-channel-l5');
 const BOARD = 'atrium-dev-mychl5', PORT = '48141', DEBUG = '9641';
-const FOLDERS = ['a', 'b'].map((x) => 'C:\\Workspace\\mtask-mychl5-' + x);
-const CONVOS = 'C:\\Workspace\\mtask-mychl5-projects';
+const FOLDERS = ['a', 'b'].map((x) => labDir('mtask-mychl5-' + x));
+const CONVOS = labDir('mtask-mychl5-projects');
 const NAMES = [['l5-head', 0], ['l5-plain', 0], ['l5-other', 1]];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

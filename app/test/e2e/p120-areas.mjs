@@ -5,7 +5,7 @@
 // 3 헛 초안: 잠든 세션(haiku)을 누르기·글 보내기·atrium wake로 깨운 뒤 곧바로 손으로 잠재우면 잠든다. 깨운 뒤 창이 보낸 터미널 입력을 모아
 //   고치기 전 판정(옛 draftAfterInput)이면 초안이었는지 견준다. 사람이 친 글(보내지 않음)은 지금처럼 막는다.
 // 판: herdr·hc 세션 atrium-dev-p120, 포트 47897, 창 원격 디버깅 9377, 이 워크트리의 backend/.dev. P120_BACKEND=herdr|hc.
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p120-ws(따로 git init하는 것은 claude를 띄우지 않는 저장소뿐). MT_P120_STAGE=run | clean.
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p120-ws(따로 git init하는 것은 claude를 띄우지 않는 저장소뿐). MT_P120_STAGE=run | clean.
 // 사용: MT_E2E_OUT=p120 MT_P120_STAGE=run P120_BACKEND=herdr node test/e2e/p120-areas.mjs (app 폴더에서)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,7 @@ import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
 import { draftAfterInput } from '../../../backend/src/sleep.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p120') throw new Error('MT_E2E_OUT=p120를 명령줄에서 준다');
 const STAGE = process.env.MT_P120_STAGE;
@@ -22,7 +23,7 @@ const BACK = process.env.P120_BACKEND;
 if (!['run', 'clean'].includes(STAGE)) throw new Error('MT_P120_STAGE=run|clean');
 if (!['herdr', 'hc'].includes(BACK)) throw new Error('P120_BACKEND=herdr|hc');
 const DEV = path.join(REPO, 'backend', '.dev');
-const BASE = 'C:\\Workspace\\mtask-p120-ws';
+const BASE = labDir('mtask-p120-ws');
 const FIX = path.join(DEV, 'p120-projects');
 const ENV = {
   ATRIUM_PROFILE: 'dev', ATRIUM_HERDR_SESSION: 'atrium-dev-p120', ATRIUM_PORT: '47897',

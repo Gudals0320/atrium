@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'phone';
 const TAG = process.argv[3] || 'after';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'phone-todo-acts', TAG);
 const BOARD = 'atrium-dev-ptacts', PORT = '48171', SIM = 48271;
-const FOLDER = 'C:\\Workspace\\mtask-ptacts-a', CONVOS = 'C:\\Workspace\\mtask-ptacts-projects';
+const FOLDER = labDir('mtask-ptacts-a'), CONVOS = labDir('mtask-ptacts-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L = await import('./p59-lib.mjs');

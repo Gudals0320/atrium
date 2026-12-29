@@ -1,5 +1,5 @@
 // P111 창 시험(ARCH 4절 D4): 세션 혼자 잠재우기. 판: herdr 세션 atrium-dev-p111, 포트 47899, 이 워크트리의 backend/.dev(experiments/p111/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p111-ws\rh 하나(git이 아닌 폴더라 폴더 하나가 리포 하나). 헤드 lead와 그 하위 세션 c1·c2·c3(모두 haiku).
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p111-ws\rh 하나(git이 아닌 폴더라 폴더 하나가 리포 하나). 헤드 lead와 그 하위 세션 c1·c2·c3(모두 haiku).
 // 사용: node experiments/p111/tools/e2e.cjs p111-session.mjs
 // 차례: 0 준비 → 1 헤드가 일하는 동안 쉬는 하위 세션 셋이 하나씩 혼자 잠든다(헤드는 남는다) → 2 잠든 c1을 누르면 c1만 깨고 같은 대화로 이어진다
 //       → 3 잠든 c2에 명령 바로 글을 보내면 c2만 깨고 글이 들어간다 → 4 c1이 일하는 동안 쉬는 헤드는 잠들지 않는다(child_busy)

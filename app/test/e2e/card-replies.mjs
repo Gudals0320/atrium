@@ -6,13 +6,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'card-replies');
 const BOARD = 'atrium-dev-card-replies', PORT = '47835', DEBUG = '9635', SIM = 48335;
-const FOLDER = 'C:\\Workspace\\mtask-cardreplies-a', CONVOS = 'C:\\Workspace\\mtask-cardreplies-projects';
+const FOLDER = labDir('mtask-cardreplies-a'), CONVOS = labDir('mtask-cardreplies-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'card-replies';
 const { NAME, LOGIN, LAPTOP_A } = await import('./p59-lib.mjs');

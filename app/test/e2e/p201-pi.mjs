@@ -5,12 +5,13 @@
 // 그림은 ko·en 하나씩. 결과는 워크트리의 experiments/p201/shots/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const OUT = path.join(REPO, 'experiments', 'p201', 'shots');
 const BOARD = process.env.P201_BOARD || 'atrium-dev-p201', PORT = process.env.P201_PORT || '47970', DEBUG = process.env.P201_DEBUG || '9450';
 const DATA = process.env.P201_DATA || path.join(REPO, 'backend', '.dev', 'data');
-const DIR = process.argv[2] || 'C:/Workspace/mtask-p201-pi';
+const DIR = process.argv[2] || labDir('mtask-p201-pi');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {

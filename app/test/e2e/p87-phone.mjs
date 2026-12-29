@@ -8,13 +8,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const ENGINES = (process.env.P87_ENGINES || 'webkit,chromium').split(',').filter(Boolean);
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p87');
 const CONVOS = path.join(OUT, 'convos');
-const DIRS = ['a', 'b', 'c'].map((k) => `C:\\Workspace\\mtask-p87-${k}`);
+const DIRS = ['a', 'b', 'c'].map((k) => labDir(`mtask-p87-${k}`));
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A } = L;
 const B0 = L.board({ session: 'atrium-dev-p87', port: 47897, sim: 47893, sim2: 47894 });

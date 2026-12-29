@@ -1,6 +1,6 @@
 // P30 창 시험: 덩어리 안 연결(다리·괄호·둘레 길, 터미널 위 선 없음, 초점·마우스 강조, 다리를 누르면 오간 기록, 덩어리 안 잇기),
 // 배치 틀을 바꾼 뒤 고름 유지와 이어지는 틀·크기 단추, 붙여 막 만든 덩어리에서 첫 크기 단추·토글.
-// 판: herdr 세션 atrium-dev-p30, 포트 47848, backend/.dev(experiments/p30/tools/env.cjs). 시험 폴더는 새로 만든 C:\Workspace\mtask-p30-ws 하나, 셸만 띄운다.
+// 판: herdr 세션 atrium-dev-p30, 포트 47848, backend/.dev(experiments/p30/tools/env.cjs). 시험 폴더는 새로 만든 atrium-lab\mtask-p30-ws 하나, 셸만 띄운다.
 // 사용: node experiments/p30/tools/e2e.cjs p30-dock.mjs
 import fs from 'node:fs';
 import path from 'node:path';

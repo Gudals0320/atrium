@@ -1,5 +1,5 @@
 // P33 창 시험: 호출자. 판: herdr 세션 atrium-dev-p33, 포트 47851, 이 워크트리의 backend/.dev(experiments/p33/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p33-ws\demo 하나. 대화 목록은 그 폴더의 대화만 읽는다. claude는 haiku이고 지시는 보내지 않는다.
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p33-ws\demo 하나. 대화 목록은 그 폴더의 대화만 읽는다. claude는 haiku이고 지시는 보내지 않는다.
 // 사용: node experiments/p33/tools/e2e.cjs p33-launchers.mjs   (옮기기만: ... p33-launchers.mjs migrate)
 // 차례: 1 새 판 즐겨찾기 → 2 설정 탭에서 claude 호출자(모델 haiku)를 만들어 레일에 → 3 레일에서 누르면 그 모델로 뜬다 → 4 직접 명령 호출자
 //       → 5 즐겨찾기 순서 바꾸기·빼기, Shift+누르기 → 6 게이트웨이 닿지 않음(일반, DeepSeek 예시) → 7 codex(깔려 있으면 띄우고, 아니면 인자 풀기만)

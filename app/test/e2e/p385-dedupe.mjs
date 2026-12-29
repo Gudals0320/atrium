@@ -8,13 +8,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const OMO_MODEL = process.argv[3] || 'anthropic-subscription/claude-haiku-5-5'; // chatgpt-subscription/gpt-6-luna-fast는 질문 도구를 부르지 않고 글로만 물었다(2회)
 const OMO = process.argv[4] || 'omo-top'; // omo 세션 이름
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
-const A = 'C:\\Workspace\\mtask-p385-a', CONVOS = 'C:\\Workspace\\mtask-p385-projects';
+const A = labDir('mtask-p385-a'), CONVOS = labDir('mtask-p385-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'p385';
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');

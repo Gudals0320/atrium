@@ -4,14 +4,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'shot';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'keys-ux', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-keysux-projects';
-const A = 'C:\\Workspace\\mtask-keysux-a';
+const CONVOS = labDir('mtask-keysux-projects');
+const A = labDir('mtask-keysux-a');
 const BOARD = 'atrium-dev-keysux', PORT = '48176', DEBUG = 9657;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 const ENV = {

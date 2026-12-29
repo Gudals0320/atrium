@@ -11,11 +11,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p49');
-const TEST = 'C:\\Workspace\\mtask-p49-remote';
+const TEST = labDir('mtask-p49-remote');
 const CONVOS = path.join(OUT, 'convos');
 const NAME = 'pc.example.ts.net';
 export const ENV = {

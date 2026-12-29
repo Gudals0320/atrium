@@ -10,13 +10,14 @@ import path from 'node:path';
 import https from 'node:https';
 import crypto from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p88');
 const TLS = path.join(OUT, 'tls');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p88-a';
+const DIR = labDir('mtask-p88-a');
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A } = L;
 const B0 = L.board({ session: 'atrium-dev-p88', port: 47897, sim: 47898, sim2: 47898 });

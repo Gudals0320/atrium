@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertIsolated, hasBoardValues } from './lib/dev-board.mjs'; // P372
+import { noteUp } from './lib/lab.mjs';
 
 export const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const REPO = path.resolve(APP_ROOT, '..');
@@ -40,6 +41,7 @@ export async function launch({ query = '', log = console.log, env = {}, args = [
   if (query) await page.evaluate((q) => { location.search = q; }, query);
   await page.waitForFunction(() => window.__mt && window.__mt.getState().boardLoaded, null, { timeout: 90000 });
   await page.evaluate(() => window.__mt.pinBottom && window.__mt.pinBottom(true)); // P43: 아래 바를 늘 보이게(옛 창 시험은 바를 바로 누른다)
+  noteUp(); // 이 실행이 판을 띄웠다: 끝날 때 판이 꺼져 있으면 시험 폴더를 치운다(lib/lab.mjs)
   const pid = await app.evaluate(({ app: a }) => process.pid);
   log(`창 열림 main pid=${pid}`);
   return { app, page, mainPid: pid };

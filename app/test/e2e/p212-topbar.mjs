@@ -2,7 +2,7 @@
 // 판: 터미널 세션 atrium-dev-p212, 포트 47986, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9466.
 // P212_STAGE
 //   shot: backend/.dev/dist-<P212_DIST>(before|after)를 app/dist로 바꿔 끼우고 위 왼쪽 묶음을 찍는다(ko).
-//     장면: C:\Workspace\mtask-p212\ 아래 새 폴더를 빈 프로젝트로 연다. 저절로 만든 폴더 묶음 proj(proj\web, proj\web\collector-long-name, proj\api, 뿌리에 README.md).
+//     장면: atrium-lab\mtask-p212\ 아래 새 폴더를 빈 프로젝트로 연다. 저절로 만든 폴더 묶음 proj(proj\web, proj\web\collector-long-name, proj\api, 뿌리에 README.md).
 //     지금 워크스페이스는 묶음 안의 collector-long-name. 세션 수는 창 안에서 흉내 낸다(session.updated).
 //   clean: 판 멈추기, 시험 폴더 지우기.
 // 결과는 experiments/p212/(git 밖). 실행(워크트리 루트): P212_STAGE=shot P212_DIST=before node app/test/e2e/p212-topbar.mjs
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P212_STAGE || 'shot';
 const DIST = process.env.P212_DIST || 'after';
@@ -18,7 +19,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p212');
 const CONVOS = path.join(OUT, 'convos');
-const ROOT = 'C:\\Workspace\\mtask-p212';
+const ROOT = labDir('mtask-p212');
 const BOARD = { session: 'atrium-dev-p212', port: 47986, cdp: 9466 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

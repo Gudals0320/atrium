@@ -14,13 +14,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p65') throw new Error('MT_E2E_OUT=p65를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p65', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P65_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p65' || ENV.ATRIUM_PORT !== '47892') throw new Error('P65 판(atrium-dev-p65, 47892)만');
-if (!/^C:\\Workspace\\mtask-p65-/.test(T.DIR)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p65-*만: ${T.DIR}`);
+if (!labRe(/^mtask-p65-/).test(T.DIR)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p65-*만: ${T.DIR}`);
 
 const argv = process.argv.slice(2);
 const arg = (k, d) => (argv.includes(k) ? argv[argv.indexOf(k) + 1] : d);

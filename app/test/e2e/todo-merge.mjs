@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc';
 const TAG = process.argv[3] || 'round-1';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'todo-merge', TAG);
 const BOARD = 'atrium-dev-tmerge', PORT = '48151', DEBUG = '9631', SIM = 48251;
-const FOLDER = 'C:\\Workspace\\mtask-tmerge-a', CONVOS = 'C:\\Workspace\\mtask-tmerge-projects';
+const FOLDER = labDir('mtask-tmerge-a'), CONVOS = labDir('mtask-tmerge-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L = await import('./p59-lib.mjs');

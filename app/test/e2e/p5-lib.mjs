@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { launch as launchApp, REPO, sleep, until } from './harness.mjs';
+import { labDir } from './lib/lab.mjs';
 
 export const P5 = path.join(REPO, 'backend', '.dev', 'p5');
 export const ENV = {
@@ -14,7 +15,7 @@ export const ENV = {
 };
 export const PROJ = path.join(P5, 'proj'); // multitask 저장소 쪽 워크스페이스
 export const INNER = path.join(PROJ, 'inner'); // proj 안에 따로 git init한 저장소(다른 저장소로 cd 시험)
-export const PLAIN = 'C:\\Workspace\\mtask-p5-plain'; // git이 아닌 폴더
+export const PLAIN = labDir('mtask-p5-plain'); // git이 아닌 폴더
 export const R1 = path.join(P5, 'repos', 'r1'); // 다른 저장소
 export const R1WT = path.join(P5, 'repos', 'r1-wt'); // 그 워크트리
 

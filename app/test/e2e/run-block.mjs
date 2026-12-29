@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'live', BOARD = 'atrium-dev-foot', PORT = '48153', SIM = 48253;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'run-block');
-const CONVOS = 'C:\\Workspace\\mtask-foot-projects', DIR = 'C:\\Workspace\\mtask-foot';
+const CONVOS = labDir('mtask-foot-projects'), DIR = labDir('mtask-foot');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L59 = await import('./p59-lib.mjs');
@@ -63,7 +64,7 @@ async function setup() {
 
 // 도구 부름과 결과, 뒤 일의 알림을 적는다(이 시험이 띄운 세션의 기록만). hook 응답의 모양과 맞는지 본다
 function tools(id, tag) {
-  const root = path.join(os.homedir(), '.claude', 'projects', 'C--Workspace-mtask-foot'), out = [];
+  const root = path.join(os.homedir(), '.claude', 'projects', labSlug('mtask-foot')), out = [];
   for (const f of fs.existsSync(root) ? fs.readdirSync(root).filter((x) => x.endsWith('.jsonl')) : []) for (const l of fs.readFileSync(path.join(root, f), 'utf8').split('\n')) {
     let j; try { j = JSON.parse(l); } catch { continue; } const c = j.message && j.message.content;
     if (Array.isArray(c)) for (const x of c) { if (x.type === 'tool_use') out.push([j.timestamp, 'use', x.name, JSON.stringify(x.input).slice(0, 300)]); if (x.type === 'tool_result') out.push([j.timestamp, 'result', JSON.stringify(x.content).slice(0, 300), JSON.stringify(j.toolUseResult || null).slice(0, 300)]); }

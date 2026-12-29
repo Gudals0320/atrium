@@ -1,5 +1,5 @@
 // P28 창 시험: 화면 다듬기. 판: herdr 세션 atrium-dev-p28, 포트 47847, 이 워크트리의 backend/.dev(experiments/p28/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p28-ws\demo 하나, 세션은 셸 노드만(claude를 띄우지 않는다).
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p28-ws\demo 하나, 세션은 셸 노드만(claude를 띄우지 않는다).
 // 사용: node experiments/p28/tools/e2e.cjs p28-polish.mjs [before]
 //   before: 바꾸기 전 스크린숏만(멀리·아이콘 얼굴, 가까이 얼굴 색, 명령 입력). 결과 이름 앞에 p28-before-
 // 차례: 1 처음 화면(2초 넘게, 중간 장면) → 2 멀리·아이콘 얼굴(셸 노드 여덟에 상태를 창 안에서만 덮어 그린 장면) → 3 캔버스·콘솔 색

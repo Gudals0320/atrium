@@ -1,6 +1,6 @@
 // ux2 사용성 점검의 공용 도구: 시험 판 막기, 창 띄우기, 세션 띄우기, 넘침·겹침 재기, 화면 반영 시간과 프레임 간격 재기.
 // ux1-lib.mjs를 ux2 판 값으로 옮겼다. 판: 터미널 세션 atrium-dev-ux2(hc), 포트 47908, 창 원격 디버깅 9388, 이 워크트리의 backend/.dev(experiments/ux2/tools/env.cjs).
-// 시험 폴더는 C:\Workspace\mtask-ux2-*만. 각본(ux2-*.mjs)과 탐색 드라이버(ux2-drive.mjs)가 같이 쓴다. 결과는 experiments/ux2/(git 밖)에 둔다.
+// 시험 폴더는 atrium-lab\mtask-ux2-*만. 각본(ux2-*.mjs)과 탐색 드라이버(ux2-drive.mjs)가 같이 쓴다. 결과는 experiments/ux2/(git 밖)에 둔다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 export { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp };
 // P140: 다른 워커가 자기 판에서 재현 사례를 다시 돌릴 수 있게, 판 값(터미널 세션, 포트, 창 원격 디버깅, 시험 폴더 접두어)은 env.cjs의 BOARD에서 읽는다.
@@ -20,7 +21,7 @@ const BOARD = T.BOARD || { session: 'atrium-dev-ux2', port: '47908', cdp: 9388, 
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_TERMINAL_SESSION !== BOARD.session || ENV.ATRIUM_PORT !== BOARD.port || !/^atrium-dev-/.test(BOARD.session) || BOARD.port === '47800') throw new Error(`시험 판(${BOARD.session}, ${BOARD.port})만`);
 if (!/^mtask-[a-z0-9]+-$/.test(BOARD.prefix)) throw new Error(`시험 폴더 접두어: ${BOARD.prefix}`);
-for (const d of [T.DIR, T.DIR2, T.DIR3, T.REPO, T.CODEX_HOME]) if (!d.startsWith(`C:\\Workspace\\${BOARD.prefix}`)) throw new Error(`시험 폴더는 C:\\Workspace\\${BOARD.prefix}*만: ${d}`);
+for (const d of [T.DIR, T.DIR2, T.DIR3, T.REPO, T.CODEX_HOME]) if (!labRe(new RegExp('^' + BOARD.prefix)).test(d)) throw new Error(`시험 폴더는 atrium-lab\\${BOARD.prefix}*만: ${d}`);
 export const WS_DIR2 = path.basename(T.DIR2); // P141: 각본이 이름으로 부르는 시험 폴더(워크스페이스) 이름(판마다 다르다)
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -29,7 +30,7 @@ export const atrium = (...a) => execFileSync(process.execPath, [path.join(REPO, 
 export const lastLine = (s) => String(s).trim().split(/\r?\n/).slice(-1)[0];
 export const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', windowsHide: true });
 
-// 시험 폴더를 만든다. DIR·DIR2·DIR3은 git이 아닌 폴더(신뢰된 C:\Workspace 아래), REPO는 커밋 하나 있는 git 저장소(신뢰 질문이 뜬다. 신뢰는 대신 누르지 않는다)
+// 시험 폴더를 만든다. DIR·DIR2·DIR3은 git이 아닌 폴더(신뢰된 시험 루트 아래 atrium-lab), REPO는 커밋 하나 있는 git 저장소(신뢰 질문이 뜬다. 신뢰는 대신 누르지 않는다)
 export function prepare() {
   for (const d of [T.DIR, T.DIR2, T.DIR3]) fs.mkdirSync(d, { recursive: true });
   if (!fs.existsSync(path.join(T.REPO, '.git'))) {

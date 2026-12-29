@@ -1,5 +1,5 @@
 // P19 창 시험: Atrium 로고. 창 아이콘(WM_GETICON으로 저장), 트레이(평소 로고 → 내 차례면 주황 점 → 돌아옴), 바로가기 아이콘.
-// 판: herdr 세션 atrium-dev-p19, 포트 47835, backend/.dev/p19. 시험 폴더는 새로 만든 C:\Workspace\mtask-p19-ws\demo 하나, 시험 claude는 haiku.
+// 판: herdr 세션 atrium-dev-p19, 포트 47835, backend/.dev/p19. 시험 폴더는 새로 만든 atrium-lab\mtask-p19-ws\demo 하나, 시험 claude는 haiku.
 // 내 차례는 claude에게 AskUserQuestion으로 묻게 해서 만든다(권한 manual). 사용: MT_E2E_OUT=p19 node test/e2e/p19-logo.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,10 +8,11 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p19') throw new Error('MT_E2E_OUT=p19를 명령줄에서 준다');
 const DEV = path.join(REPO, 'backend', '.dev', 'p19');
-const DIR = 'C:\\Workspace\\mtask-p19-ws\\demo';
+const DIR = labDir('mtask-p19-ws\\demo');
 const PROJECT = path.join(os.homedir(), '.claude', 'projects', DIR.replace(/[^A-Za-z0-9]/g, '-'));
 const ENV = {
   ATRIUM_HERDR_SESSION: 'atrium-dev-p19', ATRIUM_PORT: '47835',

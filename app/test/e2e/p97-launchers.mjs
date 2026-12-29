@@ -1,6 +1,6 @@
 // P97 창 시험: 런처 만들기 흐름과 레일 빠른 생성의 이름 칸.
 // 단계(첫 인자): before(고치기 전 흐름을 따라가 찍는다) | after(새 흐름: 붙여 넣기, 실행 명령, 레일 고정, 이름 칸) | live(ocx claude 런처로 띄운 판 세션, 하위 세션, 판 다시 켜기) | stop(정리)
-// 판: herdr 세션 atrium-dev-p97, 포트 47896, 창 원격 디버깅 9376, 이 워크트리의 backend/.dev. 시험 폴더는 새로 만든 C:\Workspace\mtask-p97-ws만 쓴다.
+// 판: herdr 세션 atrium-dev-p97, 포트 47896, 창 원격 디버깅 9376, 이 워크트리의 backend/.dev. 시험 폴더는 새로 만든 atrium-lab\mtask-p97-ws만 쓴다.
 // 사용(워크트리 app 폴더에서): sh ../backend/.dev/clean-env.sh env MT_E2E_OUT=p97 node test/e2e/p97-launchers.mjs <단계>
 // 그림은 창 안만 찍는다(page.screenshot). 화면 전체·화면 영역을 찍지 않는다.
 // live 단계는 opencodex(ocx)가 깔려 있고 프록시가 돌 때만 돈다. 시험 세션은 haiku로 짧은 한 줄 일만 시킨다. opencodex 설정과 프록시는 바꾸지 않는다.
@@ -10,11 +10,12 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { REPO, OUT, sleep, until, launch, closeApp, logger } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p97') throw new Error('MT_E2E_OUT=p97를 명령줄에서 준다');
 const PHASE = process.argv[2] || 'after';
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS_ROOT = 'C:\\Workspace\\mtask-p97-ws';
+const WS_ROOT = labDir('mtask-p97-ws');
 const WS = path.join(WS_ROOT, 'demo');
 const proj = (d) => path.join(os.homedir(), '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'));
 const ENV = {

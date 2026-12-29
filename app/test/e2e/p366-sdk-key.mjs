@@ -9,13 +9,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p366', 'shots');
-const CONVOS = 'C:\\Workspace\\mtask-p366-projects';
-const F = 'C:\\Workspace\\mtask-p366-a';
+const CONVOS = labDir('mtask-p366-projects');
+const F = labDir('mtask-p366-a');
 const BOARD = 'atrium-dev-p366', PORT = '48109', DEBUG = 9590, UP = 48399;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE|ANTHROPIC_)/.test(k)) delete process.env[k];

@@ -8,12 +8,13 @@ import path from 'node:path';
 import net from 'node:net';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p372');
-const A = 'C:\\Workspace\\mtask-p372-a', CONVOS = 'C:\\Workspace\\mtask-p372-projects';
+const A = labDir('mtask-p372-a'), CONVOS = labDir('mtask-p372-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK)/.test(k)) delete process.env[k];
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');
 const { boardAgent, BoardAgentError } = await import('./lib/board-agent.mjs');

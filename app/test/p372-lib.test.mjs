@@ -15,7 +15,7 @@ const REPO = path.resolve(APP, '..');
 const { oldBuild, checkOldTree, checkOldBuild, cleanOld, treePaths } = await import(pathToFileURL(path.join(REPO, 'scripts', 'old-build.mjs')).href);
 const HOME = path.join(os.tmpdir(), 'p372-home');
 const ROOT = path.join(REPO, 'backend', '.dev');
-const OK = devBoardEnv({ name: 'p372t', port: 48107, root: ROOT, convos: 'C:\\Workspace\\mtask-p372t-projects' });
+const OK = devBoardEnv({ name: 'p372t', port: 48107, root: ROOT, convos: 'C:\\Workspace\\atrium-lab\\mtask-p372t-projects' });
 const keys = (env, o = {}) => isolationProblems(env, { home: HOME, ...o }).map((x) => x.key);
 
 test('격리: 한 벌을 모두 주면 통과, 하나라도 빠지면 그 값과 고치는 법', () => {

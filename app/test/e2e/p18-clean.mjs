@@ -7,11 +7,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../../backend/src/config.mjs';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev', 'p18');
-const DIR = 'C:\\Workspace\\mtask-p18-ws';
-const PROJECT = path.join(os.homedir(), '.claude', 'projects', 'C--Workspace-mtask-p18-ws-demo');
+const DIR = labDir('mtask-p18-ws');
+const PROJECT = path.join(os.homedir(), '.claude', 'projects', labSlug('mtask-p18-ws\\demo'));
 const HERDR = loadConfig({ argv: ['--dev'], env: {} }).herdrPath;
 const SESSIONS = ['atrium-dev-p18-old', 'atrium-dev-p18-new'];
 const keep = process.argv.includes('--keep-dirs');

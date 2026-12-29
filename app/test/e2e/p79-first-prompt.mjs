@@ -14,6 +14,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p79') throw new Error('MT_E2E_OUT=p79를 명령줄에서 준다');
 const STAGE = process.env.MT_P79_STAGE;
@@ -22,7 +23,7 @@ const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p79', '
 const ENV = T.P79_ENV;
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p79' || ENV.ATRIUM_PORT !== '47899') throw new Error('P79 판(atrium-dev-p79, 47899)만');
-if (!/^C:\\Workspace\\mtask-p7[59]-/.test(T.REPO)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p75-* 또는 mtask-p79-*만: ${T.REPO}`);
+if (!labRe(/^mtask-p7[59]-/).test(T.REPO)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p75-* 또는 mtask-p79-*만: ${T.REPO}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger(`p79-first-prompt-${STAGE}`);

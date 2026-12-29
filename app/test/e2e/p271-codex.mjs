@@ -1,6 +1,6 @@
 // P271 창 시험(이슈 #19): Codex 세션에 보내기 칸으로 짧은 한 줄(한 번에 제출), 일하는 Codex에 스티어링과 대기열 "바로 보내기",
 // 보내지 못한 전달이 보내기 칸·대기열에 보이는가. 판: 따로 띄운 개발용 판(atrium-dev-p271, 48021, 창 9502)만.
-// 시험 폴더 C:\Workspace\mtask-p271-cx(git 아님: Codex 신뢰 질문 없음), 세션 cx1·cx3(Codex, --effort low)을 미리 띄워 둔다.
+// 시험 폴더 atrium-lab\mtask-p271-cx(git 아님: Codex 신뢰 질문 없음), 세션 cx1·cx3(Codex, --effort low)을 미리 띄워 둔다.
 // 실행: (판 환경으로) node app/test/e2e/p271-codex.mjs [round]   결과는 experiments/p271/<round>/(저장소 밖)
 import fs from 'node:fs';
 import path from 'node:path';

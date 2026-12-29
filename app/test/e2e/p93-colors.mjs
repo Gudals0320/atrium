@@ -1,7 +1,7 @@
 // P93 창 시험: 상태 색(일하는 에이전트 주황, 일하는 셸 초록, 응답 필요 새 색)을 한 판에서 찍고 계산된 색을 잰다.
 // 판: herdr 세션 atrium-dev-p93, 포트 47893, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9373. 휴대폰 흉내 프록시 47903.
-// 장면(새 폴더 C:\Workspace\mtask-p93-board, git 아님): w-haiku(claude --model haiku, Bash ping 도는 중 = working), sh-run(셸, ping 도는 중),
-//   q-ask(Bash 권한 질문 = waiting), e-err(창 안에서 오류로 흉내), r-review(ready, 안 봄), z-nap(새 폴더 C:\Workspace\mtask-p93-nap, 잠듦).
+// 장면(새 폴더 atrium-lab\mtask-p93-board, git 아님): w-haiku(claude --model haiku, Bash ping 도는 중 = working), sh-run(셸, ping 도는 중),
+//   q-ask(Bash 권한 질문 = waiting), e-err(창 안에서 오류로 흉내), r-review(ready, 안 봄), z-nap(새 폴더 atrium-lab\mtask-p93-nap, 잠듦).
 //   신뢰 질문이 뜨면 backend/.dev/p93-need-trust.txt에 한 줄을 두고 멈춘다.
 // P93_STAGE=before | after | cand | clean. cand는 응답 필요 후보 색을 :root에 덮어 같은 판을 찍고 나란히 붙인 그림을 만든다.
 // 결과는 experiments/p93/(git 밖).
@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P93_STAGE || 'after';
 if (!['before', 'after', 'cand', 'clean'].includes(STAGE)) throw new Error('P93_STAGE=before|after|cand|clean');
@@ -16,8 +17,8 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p93');
 const CONVOS = path.join(OUT, 'convos');
-const BOARDDIR = 'C:\\Workspace\\mtask-p93-board';
-const NAP = 'C:\\Workspace\\mtask-p93-nap';
+const BOARDDIR = labDir('mtask-p93-board');
+const NAP = labDir('mtask-p93-nap');
 const BOARD = { session: 'atrium-dev-p93', port: 47893, sim: 47903, cdp: 9373 };
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A, baseOf } = L;

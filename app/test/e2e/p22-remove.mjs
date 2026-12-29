@@ -1,5 +1,5 @@
 // P22 창 시험: 그룹·한 줄 메모 빼기와 Delete 키 닫기. 판: herdr 세션 atrium-dev-p22, 포트 47840, 이 워크트리의 backend/.dev(experiments/p22/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p22-ws\demo 하나, 시험 claude는 haiku 여섯(s1~s6)에 짧은 지시. 대화 목록은 그 폴더의 대화만 읽는다.
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p22-ws\demo 하나, 시험 claude는 haiku 여섯(s1~s6)에 짧은 지시. 대화 목록은 그 폴더의 대화만 읽는다.
 // 사용: node experiments/p22/tools/e2e.cjs p22-remove.mjs
 // 차례: 0 준비 → 1 그룹을 만들 곳이 없다 → 2 그룹이 있던 판 기록(시험용으로 만든 것)을 띄우면 그룹이 지워지고 노드는 그 자리 → 3 한 줄 메모 칸이 뜨지 않는다
 //       → 4 터미널 안 Delete는 글자를 지운다 → 5 메모 노드는 그대로 → 6 Delete 하나(취소, 보관) → 7 멀리 본 하나(대화상자) → 8 여럿(취소, 보관) → 9 여럿 삭제 → 10 하나 삭제

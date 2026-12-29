@@ -3,7 +3,7 @@
 // 장면(시험 저장소 C:\Workspace\mtask-p75-repo, 새로 만든 git 저장소, 사람이 이 경로의 신뢰를 이미 주었다):
 //   w-lead·w-coder(claude --model haiku, Bash ping 도는 중 = working), q-ask(Bash 권한 질문 = waiting), r-idle(ready, 봤음), r-review(ready, 안 봄),
 //   x-done(/exit = exited), sh-run(셸, ping 도는 중), sh-idle(셸), 덩어리(w-coder + r-idle), 워크트리 상자 둘(셸 도는 중, 셸 쉼),
-//   잠든 세션(새 폴더 C:\Workspace\mtask-p85-nap의 z-nap, atrium sleep). 신뢰 질문이 뜨면 backend/.dev/p85-need-trust.txt에 한 줄을 두고 멈춘다.
+//   잠든 세션(새 폴더 atrium-lab\mtask-p85-nap의 z-nap, atrium sleep). 신뢰 질문이 뜨면 backend/.dev/p85-need-trust.txt에 한 줄을 두고 멈춘다.
 // 배율 네 단계(가까이 0.42, 중간 0.2, 멀리 0.12, 가장 멀리 0.07)로 찍고, 스크린숏 픽셀에서 노드 테두리 둘레의 눈에 띔(바탕과의 색 거리)을 잰다.
 // 성능: 창 안에 가짜 세션 100개를 더해(화면 안 상태만, 백엔드는 모른다) 멈춘 화면과 휠 줌 동안의 프레임 간격을 잰다(움직임 줄이기와 견준다).
 // P85_STAGE=before | after | clean. 결과는 experiments/p85/(git 밖).
@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P85_STAGE || 'after';
 if (!['before', 'after', 'clean'].includes(STAGE)) throw new Error('P85_STAGE=before|after|clean');
@@ -18,9 +19,9 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p85');
 const CONVOS = path.join(OUT, 'convos');
-const TREPO = 'C:\\Workspace\\mtask-p75-repo';
-const NAP = 'C:\\Workspace\\mtask-p85-nap';
-const WT1 = 'C:\\Workspace\\mtask-p85-wt1', WT2 = 'C:\\Workspace\\mtask-p85-wt2';
+const TREPO = labDir('mtask-p75-repo');
+const NAP = labDir('mtask-p85-nap');
+const WT1 = labDir('mtask-p85-wt1'), WT2 = labDir('mtask-p85-wt2');
 const BOARD = { session: 'atrium-dev-p85', port: 47898, sim: 47908, cdp: 9378 };
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A, baseOf } = L;

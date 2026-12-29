@@ -1,7 +1,7 @@
 // P12 창 시험: 왼쪽 레일의 Claude, 셸을 누르면 대화상자 없이 지금 워크스페이스에 설정의 새 세션 기본값으로 뜨고 그 터미널로 들어간다.
 // Shift+누르기는 대화상자를 기본값으로 연다. 설정 화면에 새 세션 기본값 절이 있다.
 // P33: 새 세션 기본값은 호출자다. 레일 단추는 즐겨찾기 호출자(data-launcher), 기본값은 Claude Code·Codex 호출자의 값, 설정 화면은 호출자 탭이다.
-// 판: herdr 세션 atrium-dev-p12, 포트 47826, backend/.dev/p12. 다른 판과 그 세션은 건드리지 않는다. 시험 폴더는 새로 만든 C:\Workspace\mtask-p12-ws\demo 하나다.
+// 판: herdr 세션 atrium-dev-p12, 포트 47826, backend/.dev/p12. 다른 판과 그 세션은 건드리지 않는다. 시험 폴더는 새로 만든 atrium-lab\mtask-p12-ws\demo 하나다.
 // 대화 목록은 그 폴더의 대화만 읽는다(실제 ~/.claude/projects 전체를 읽지 않는다). 사용: MT_E2E_OUT=p12 node test/e2e/p12-quick.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,8 +10,9 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, shot, logger, closeApp, e2eBoard } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
-const B = e2eBoard({ session: 'atrium-dev-p12', port: '47826', dev: path.join(REPO, 'backend', '.dev', 'p12'), dir: 'C:\\Workspace\\mtask-p12-ws\\demo' }); // P18: 다른 판에서 다시 돌릴 수 있게
+const B = e2eBoard({ session: 'atrium-dev-p12', port: '47826', dev: path.join(REPO, 'backend', '.dev', 'p12'), dir: labDir('mtask-p12-ws\\demo') }); // P18: 다른 판에서 다시 돌릴 수 있게
 if (!['p12', 'p18', 'p21', 'p25', 'p33'].includes(process.env.MT_E2E_OUT)) throw new Error('MT_E2E_OUT=p12를 명령줄에서 준다');
 const DEV = B.dev;
 const DIR = B.dir;

@@ -1,5 +1,5 @@
 // 여러 개 고르기와 일괄 보관·삭제 창 시험. 판: 터미널 세션 atrium-dev-msel, 포트 48231, 이 워크트리의 backend/.dev/msel(데이터·창 프로필).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-msel-ws\demo 하나, 세션은 셸 넷(m1~m4). m1~m3은 페이지 안 흉내(session.updated)로 claude 종류로 보이게 하고 m2는 작업 중으로 둔다.
+// 시험 폴더는 새로 만든 atrium-lab\mtask-msel-ws\demo 하나, 세션은 셸 넷(m1~m4). m1~m3은 페이지 안 흉내(session.updated)로 claude 종류로 보이게 하고 m2는 작업 중으로 둔다.
 // 사용: MT_E2E_OUT=msel node app/test/e2e/multi-select.mjs   (판 값은 이 파일이 넣는다. 결과는 experiments/msel/)
 // 차례: 1 Ctrl+머리줄 누르기 두 번 = 둘 고르기, 화면 그대로, 명령줄 @m1 @m2, 위 막대 하나에 보관·삭제 → 2 Ctrl+본문(터미널) 누르기도 화면 그대로
 //   → 3 본문을 친 뒤 Ctrl로 더하기·빼기 = 앞머리만 바뀜 → 4 빈 판 누르기 = 고름·태그 풀림 → 5 Ctrl+빈 판 끌기 상자 = 넷 고르기(셸 m4는 태그에서 빠짐)
@@ -9,10 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch, closeApp, OUT, REPO, sleep, logger } from './harness.mjs';
+import { labDir } from './lib/lab.mjs';
 
 const DEV = path.join(REPO, 'backend', '.dev', 'msel');
-const WS = 'C:\\Workspace\\mtask-msel-ws\\demo';
-const PROJECTS = 'C:\\Workspace\\mtask-msel-projects';
+const WS = labDir('mtask-msel-ws\\demo');
+const PROJECTS = labDir('mtask-msel-projects');
 for (const d of [DEV, WS, PROJECTS]) fs.mkdirSync(d, { recursive: true });
 const env = { ATRIUM_TERMINAL_SESSION: 'atrium-dev-msel', ATRIUM_HERDR_SESSION: 'atrium-dev-msel', ATRIUM_PORT: '48231', ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'), ATRIUM_CLAUDE_PROJECTS: PROJECTS, ATRIUM_CLAUDE_DESKTOP: 'none', MT_HERDR_SESSION: 'atrium-dev-msel' };
 const log = logger('multi-select');

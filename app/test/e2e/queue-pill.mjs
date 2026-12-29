@@ -1,18 +1,19 @@
 // 대기 단추 창 시험: 명령줄 위 단추 줄의 대기 단추(0·1·5·15개, 경고색), 펼친 목록(Esc, 바깥 누르기, 고치던 글 지키기), 사람이 보낸 글 줄.
 // 판: 터미널 세션 atrium-dev-qpill, 포트 48243, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9663.
-// 장면(새 폴더 C:\\Workspace\\mtask-qpill-a, git 아님, 셸만 띄운다): 셸 셋. 모델 턴은 없다. 일하는 중인 Claude Code와 전달은 창 안에서만 흉내 낸다.
+// 장면(새 폴더 atrium-lab\\mtask-qpill-a, git 아님, 셸만 띄운다): 셸 셋. 모델 턴은 없다. 일하는 중인 Claude Code와 전달은 창 안에서만 흉내 낸다.
 //   흉내 전달은 백엔드에 없으므로 고치기(delivery.hold·update·release)는 창의 api.call을 바꿔 받는다. 진짜 길은 p172-queue.mjs·p158-delivery-edit.mjs
 // 단계: setup | shot [ko|en|all] | clean. 먼저 창을 빌드한다(cd app && npm run build). 결과는 experiments/queue-pill/(git 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'shot', LANG = 'all'] = process.argv.slice(2);
 if (!['setup', 'shot', 'clean'].includes(STAGE) || !['ko', 'en', 'all'].includes(LANG)) throw new Error('단계: setup | shot [ko|en|all] | clean');
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'queue-pill');
-const CONVOS = 'C:\\Workspace\\mtask-qpill-projects';
+const CONVOS = labDir('mtask-qpill-projects');
 const BOARD = { session: 'atrium-dev-qpill', port: 48243, cdp: 9663 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),
@@ -34,8 +35,8 @@ const sessions = () => call('session.list');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 
-const F = 'C:\\Workspace\\mtask-qpill-a';
-if (!/^C:\\Workspace\\mtask-qpill-[a-z]+$/.test(F)) throw new Error('시험 폴더는 C:\\Workspace\\mtask-qpill-*만');
+const F = labDir('mtask-qpill-a');
+if (!labRe(/^mtask-qpill-[a-z]+$/).test(F)) throw new Error('시험 폴더는 atrium-lab\\mtask-qpill-*만');
 const LIVE = ['api-server', 'docs-writer', 'test-runner'];
 const SIZES = [{ tag: 'wide', w: 1584, h: 921, sidebar: false }, { tag: 'narrow', w: 900, h: 600, sidebar: true }];
 

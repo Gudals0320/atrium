@@ -1,10 +1,11 @@
 // P206 창 시험: 접힌 열과 손자. 부모(haiku, 1440×810)에 하위 다섯(haiku)이 [첫 열 w1·w2·w3][둘째 열 w4·w5]로 선 뒤 w2가 손자 g1을 띄우면 g1은 둘째 열 x의 빈 칸(w5 아래)에 선다.
 //   고친 뒤에는 둘째 열 w5가 제자리다(고치기 전: w5가 손자 아래로 밀림). 같은 열 w3는 예전처럼 w2 나무 아래로 밀린다(P75 규칙).
-// 판: 따로 띄운 개발용 판(atrium-dev-p206, 47978, backend/.dev)만. 창 원격 디버깅 포트 9458. 시험 폴더 C:\Workspace\mtask-p206-a(새로 만든다, git 저장소가 아니다: 신뢰 질문 없음).
+// 판: 따로 띄운 개발용 판(atrium-dev-p206, 47978, backend/.dev)만. 창 원격 디버깅 포트 9458. 시험 폴더 atrium-lab\mtask-p206-a(새로 만든다, git 저장소가 아니다: 신뢰 질문 없음).
 // 실행: node app/test/e2e/p206-tidy.mjs <place|stop> [tag]. place의 tag가 before면 고치기 전 코드(사람이 두 파일을 잠시 되돌린 백엔드)로 본다. 결과 experiments/p206/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'place';
 const TAG = process.argv[3] || 'after';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p206');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p206-a';
+const DIR = labDir('mtask-p206-a');
 const BOARD = 'atrium-dev-p206', PORT = '47978', DEBUG = '9458';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

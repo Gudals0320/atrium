@@ -1,7 +1,7 @@
 // ux1 재현 각본: 탐색(ux1-drive)에서 찾은 문제를 빈 판에서 처음부터 다시 재현하고 증거 스크린숏과 측정값을 남긴다.
 // 판: herdr 세션 atrium-dev-ux1, 포트 47867, 이 워크트리의 backend/.dev(experiments/ux1/tools/env.cjs). 세션은 셸과 haiku만.
 // 사용: node experiments/ux1/tools/e2e.cjs ux1-repro.mjs [--fresh] [--round 1|2] [--only 이름,...]
-//   --fresh: 백엔드를 멈추고 판 데이터와 창 프로필을 지운 뒤 시작한다(시험 폴더 C:\Workspace\mtask-ux1-*의 세션만 있는 판이어야 한다)
+//   --fresh: 백엔드를 멈추고 판 데이터와 창 프로필을 지운 뒤 시작한다(시험 폴더 atrium-lab\mtask-ux1-*의 세션만 있는 판이어야 한다)
 // 결과: experiments/ux1/ux1-repro-r<round>.json, 스크린숏 ux1-repro-r<round>-<사례>-*.png
 import fs from 'node:fs';
 import path from 'node:path';

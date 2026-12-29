@@ -1,6 +1,6 @@
 // P103 창 시험: 왼쪽 사이드바를 나무 모양(들여쓰기와 옅은 세로 안내선, 작은 펼침 화살표, 조용한 줄)으로 다듬기 전·뒤.
 // 판: herdr 세션 atrium-dev-p103, 포트 47897, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9377.
-// 장면(새 폴더 C:\Workspace\mtask-p103-*, git 아님, 셸만 띄운다): 워크스페이스 여덟(저절로 만든 묶음 하나, 사람이 만든 그룹 하나, 그룹 없음 넷),
+// 장면(새 폴더 atrium-lab\mtask-p103-*, git 아님, 셸만 띄운다): 워크스페이스 여덟(저절로 만든 묶음 하나, 사람이 만든 그룹 하나, 그룹 없음 넷),
 //   리드와 워커(parentSessionId), 닫힌 세션, 판 밖 대화(고정 자료), 정리 대상 대화(없는 시험 폴더의 고정 자료), 보관한 것 하나.
 //   응답 필요·오류·작업 중·잠듦·안 본 결과, 종류(claude, codex), 저장소 종류, 지휘·워커 역할은 창 안에서만 흉내 낸다(session.updated, workspace.updated).
 // 단계: setup | shot | func | clean. shot·func 뒤에 before | after(그림·기록 이름). 결과는 experiments/p103/(git 밖).
@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'shot', TAG = 'after'] = process.argv.slice(2);
 if (!['setup', 'shot', 'func', 'clean'].includes(STAGE)) throw new Error('단계: setup | shot | func | clean');
@@ -38,13 +39,12 @@ const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 
 // ---------- 장면 ----------
-const W = 'C:\\Workspace';
 const F = {
-  hub: `${W}\\mtask-p103-hub`, core: `${W}\\mtask-p103-hub\\core`, web: `${W}\\mtask-p103-web`, docs: `${W}\\mtask-p103-docs`,
-  api: `${W}\\mtask-p103-api`, lab: `${W}\\mtask-p103-lab`, tools: `${W}\\mtask-p103-tools`, infra: `${W}\\mtask-p103-infra`,
+  hub: labDir('mtask-p103-hub'), core: labDir('mtask-p103-hub\\core'), web: labDir('mtask-p103-web'), docs: labDir('mtask-p103-docs'),
+  api: labDir('mtask-p103-api'), lab: labDir('mtask-p103-lab'), tools: labDir('mtask-p103-tools'), infra: labDir('mtask-p103-infra'),
 };
-const GONE = `${W}\\mtask-p103-xold`; // 없는 시험 폴더(정리 대상 대화)
-for (const d of [...Object.values(F), GONE]) if (!/^C:\\Workspace\\mtask-p103-[a-z]+(\\core)?$/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p103-*만: ${d}`);
+const GONE = labDir('mtask-p103-xold'); // 없는 시험 폴더(정리 대상 대화)
+for (const d of [...Object.values(F), GONE]) if (!labRe(/^mtask-p103-[a-z]+(\\core)?$/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p103-*만: ${d}`);
 // 이름, 폴더, 부모(이름)
 const LIVE = [
   ['hub-main', 'hub'], ['hub-notes', 'hub'],

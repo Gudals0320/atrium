@@ -9,13 +9,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p35') throw new Error('MT_E2E_OUT=p35를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p35', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P35_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p35' || ENV.ATRIUM_PORT !== '47853') throw new Error('P35 판(atrium-dev-p35, 47853)만');
-for (const d of [T.REPO, T.WT_A, T.WT_B, T.DIR_B]) if (!/^C:\\Workspace\\mtask-p35-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p35-*만: ${d}`);
+for (const d of [T.REPO, T.WT_A, T.WT_B, T.DIR_B]) if (!labRe(/^mtask-p35-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p35-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger('p35-boxes');

@@ -1,7 +1,7 @@
 // P403 끝까지 시험(창 없음): 시험 설치 꼴 폴더에서 진짜 바꾸기 프로세스(update-swap.mjs)로 업데이트를 두 번 하고 옛 버전 폴더가 다 지워지는지 본다.
 // 설치 판처럼 백엔드를 버전 폴더의 app을 작업 폴더로 띄우고(창이 real.mjs로 뜬 꼴) 그 백엔드가 터미널 서버(hc)를 띄운다. hc는 업데이트 뒤에도 돈다.
 // 그다음 반쯤 남은 옛 버전 폴더를 만들어 두고 판을 다시 띄워 뜰 때 지우는지 본다.
-// 판: 터미널 세션 atrium-dev-p403, 포트 48106, backend/.dev/data·app. 시험 설치 폴더 MT_E2E_DIR(기본 C:\Workspace\mtask-p403-inst\versions).
+// 판: 터미널 세션 atrium-dev-p403, 포트 48106, backend/.dev/data·app. 시험 설치 폴더 MT_E2E_DIR(기본 atrium-lab\mtask-p403-inst\versions).
 // 사용: MT_E2E_OUT=p403 node test/e2e/p403-prune.mjs. MT_P403_BEFORE=1이면 복사본의 hc/core.mjs를 origin/dev 것(고치기 전)으로 바꿔 돌린다
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,12 +9,13 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { REPO, OUT, logger, sleep, until } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
 import { writeLauncher, writeCurrent, readCurrent, readResult, pruneVersions, JOB_FILE, RESULT_FILE } from '../../../backend/src/update.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p403') throw new Error('MT_E2E_OUT=p403를 명령줄에서 준다');
 const BEFORE = process.env.MT_P403_BEFORE === '1';
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS = process.env.MT_P403_WS || 'C:\\Workspace\\mtask-p403-ws';
-const INST = process.env.MT_E2E_DIR || 'C:\\Workspace\\mtask-p403-inst\\versions';
+const WS = process.env.MT_P403_WS || labDir('mtask-p403-ws');
+const INST = process.env.MT_E2E_DIR || labDir('mtask-p403-inst\\versions');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: 'atrium-dev-p403', ATRIUM_HERDR_SESSION: 'atrium-dev-p403', ATRIUM_PORT: '48106',
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),

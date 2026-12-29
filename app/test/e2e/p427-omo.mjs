@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const ARG = process.argv[3] || '';
@@ -14,8 +15,8 @@ const TAG = process.env.P427_TAG || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p427', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p427-projects';
-const A = 'C:\\Workspace\\mtask-p427-a';
+const CONVOS = labDir('mtask-p427-projects');
+const A = labDir('mtask-p427-a');
 const BOARD = 'atrium-dev-p427', PORT = '48119';
 const MODEL = process.env.P427_MODEL || 'anthropic-subscription/claude-haiku-5-5';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
@@ -44,7 +45,7 @@ const events = (n, kinds, limit = 400) => call('session.events', { session: n, l
 const ag = () => boardAgent({ env: ENV });
 const strip = (t) => String(t || '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '');
 const snap = (name, tag) => { try { const t = strip(call('terminal.snapshot', { session: name }).text); fs.writeFileSync(path.join(OUT, 'screen-' + name + '-' + tag + '.txt'), t); log('screen ' + tag + ' ' + t.length); return t; } catch (e) { log('snap ' + e.message.slice(0, 160)); return ''; } };
-const OMO_DIR = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--C--Workspace-mtask-p427-a--');
+const OMO_DIR = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--' + labSlug('mtask-p427-a') + '--');
 // omo 기록에서 since 뒤의 줄 요약(메시지 역할·끝 까닭, 생명 주기 상태·입력 번호, 그 밖의 custom 종류)
 function recordRows(sid, since) {
   let f = null; try { f = fs.readdirSync(OMO_DIR).find((x) => x.includes(sid) && x.endsWith('.jsonl')); } catch { f = null; }

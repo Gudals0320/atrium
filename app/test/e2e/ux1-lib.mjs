@@ -1,5 +1,5 @@
 // ux1 사용성 검증의 공용 도구: 시험 판 막기, 창 띄우기, 세션 띄우기, 넘침·겹침 재기, 화면 반영 시간과 프레임 간격 재기.
-// 판: herdr 세션 atrium-dev-ux1, 포트 47867, 이 워크트리의 backend/.dev(experiments/ux1/tools/env.cjs). 시험 폴더는 C:\Workspace\mtask-ux1-*만.
+// 판: herdr 세션 atrium-dev-ux1, 포트 47867, 이 워크트리의 backend/.dev(experiments/ux1/tools/env.cjs). 시험 폴더는 atrium-lab\mtask-ux1-*만.
 // 각본(ux1-s*.mjs)과 탐색 드라이버(ux1-drive.mjs)가 같이 쓴다. 결과는 experiments/ux1/(git 밖)에 둔다.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 export { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp };
 if (process.env.MT_E2E_OUT !== 'ux1') throw new Error('MT_E2E_OUT=ux1을 명령줄에서 준다(experiments/ux1/tools/e2e.cjs)');
@@ -15,7 +16,7 @@ export const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', '
 export const ENV = Object.fromEntries(Object.entries(T.UX1_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-ux1' || ENV.ATRIUM_PORT !== '47867') throw new Error('ux1 판(atrium-dev-ux1, 47867)만');
-for (const d of [T.DIR, T.DIR2, T.REPO]) if (!/^C:\\Workspace\\mtask-ux1-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-ux1-*만: ${d}`);
+for (const d of [T.DIR, T.DIR2, T.REPO]) if (!labRe(/^mtask-ux1-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-ux1-*만: ${d}`);
 for (const d of [T.PROJECTS, T.SESSIONS, T.DESK]) if (!path.resolve(d).startsWith(path.resolve(T.DEV))) throw new Error(`고정 자료는 backend/.dev 안: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 

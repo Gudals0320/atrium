@@ -1,5 +1,5 @@
 // P338 창 시험: 설정 창 v2(왼쪽 목록·설정 찾기·딸린 칸 흐려짐·ⓘ)와 봇 탭(런처 고르기, 상태 줄, 고급). 병합 봇과 저장소별 merge.json 표는 걷었다.
-// 판: 따로 띄운 개발용 판(atrium-dev-p338, 48088, backend/.dev)만 쓴다. 셸 세션 둘(p338-a, p338-b, 시험 폴더 C:\Workspace\mtask-p338-a·b)만 띄운다.
+// 판: 따로 띄운 개발용 판(atrium-dev-p338, 48088, backend/.dev)만 쓴다. 셸 세션 둘(p338-a, p338-b, 시험 폴더 atrium-lab\mtask-p338-a·b)만 띄운다.
 // 실행: node app/test/e2e/p338-settings.mjs <setup|shot|stop> [before|after]
 //   shot before: 고치기 전 커밋으로 빌드한 dist를 끼워 찍는다(그림만). shot after: 지금 빌드로 찍고 검사한다.
 //   상태 줄의 "일하는 중" 그림(bots-status-mock)은 창 안에서 bots.status 답을 흉내 낸 것이다(새 판은 오늘 한 것이 0이라).
@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'after';
@@ -14,7 +15,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p338', TAG);
 const CONVOS = path.join(REPO, 'experiments', 'p338', 'convos');
-const DIRS = { a: 'C:\\Workspace\\mtask-p338-a', b: 'C:\\Workspace\\mtask-p338-b' };
+const DIRS = { a: labDir('mtask-p338-a'), b: labDir('mtask-p338-b') };
 const BOARD = 'atrium-dev-p338', PORT = '48088', DEBUG = 9569;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);

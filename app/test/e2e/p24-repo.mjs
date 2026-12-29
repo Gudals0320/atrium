@@ -1,5 +1,5 @@
 // P24 창 시험(ARCH 4절 D4): 리포(워크스페이스) 단위 잠재우기와 깨우기. 판: herdr 세션 atrium-dev-p24, 포트 47842, 이 워크트리의 backend/.dev(experiments/p24/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p24-ws\ra, rb(git이 아닌 폴더라 폴더 하나가 리포 하나), 리포마다 haiku claude 둘(a1, a2 / b1, b2).
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p24-ws\ra, rb(git이 아닌 폴더라 폴더 하나가 리포 하나), 리포마다 haiku claude 둘(a1, a2 / b1, b2).
 // 사용: node experiments/p24/tools/e2e.cjs p24-repo.mjs
 // 차례: 0 준비 → 1 저절로(ra는 쉬어 잠들고 rb는 보는 중·내 차례·초안·일하는 중이라 깨어 있다가, 일이 끝난 뒤 통째로 잠든다) → 2 영역 이름표와 메모리 목록
 //       → 3 노드를 눌러 ra 깨우기, 글을 보내 rb 깨우기(전달) → 4 이름표 메뉴로 잠재우기·깨우기, 트레이로 쉬는 리포 모두 → 5 herdr·백엔드를 다시 켜도 잠든 채

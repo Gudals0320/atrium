@@ -12,12 +12,13 @@ import { assertTestBoard } from './p9-guard.mjs';
 import { writeLauncher, writeCurrent, pruneVersions, LAUNCHER_CMD } from '../../../backend/src/update.mjs';
 import { guiRelaunchCommand } from '../../src/main/app-id.mjs';
 import { health } from '../../../backend/src/client.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p404') throw new Error('MT_E2E_OUT=p404를 명령줄에서 준다');
 const BEFORE = process.env.MT_P404_BEFORE === '1';
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS = 'C:\\Workspace\\mtask-p404-ws';
-const INST = process.env.MT_E2E_DIR || 'C:\\Workspace\\mtask-p404-inst\\설치 폴더\\versions'; // 빈칸·한글
+const WS = labDir('mtask-p404-ws');
+const INST = process.env.MT_E2E_DIR || labDir('mtask-p404-inst\\설치 폴더\\versions'); // 빈칸·한글
 const PORT = '48107';
 const ENV = {
   ATRIUM_TERMINAL_SESSION: 'atrium-dev-p404', ATRIUM_HERDR_SESSION: 'atrium-dev-p404', ATRIUM_PORT: PORT, ATRIUM_PROFILE: 'dev',

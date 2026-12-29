@@ -4,6 +4,7 @@
 // 실행(워크트리 뿌리): node app/test/e2e/p448-shell.mjs   결과는 experiments/p448/(저장소 밖)
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'p448';
@@ -12,7 +13,7 @@ const DEV = path.join(REPO, 'backend', '.dev');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: 'atrium-dev-p448', ATRIUM_HERDR_SESSION: 'atrium-dev-p448', ATRIUM_PORT: '48145',
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-p448-projects', ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_USAGE_PROBE: 'off',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-p448-projects'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_USAGE_PROBE: 'off',
 };
 Object.assign(process.env, ENV);
 const log = logger('p448-shell');

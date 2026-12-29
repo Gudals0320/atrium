@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'shots';
 const DIST = process.env.P511_DIST || 'after';
@@ -15,7 +16,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p511', TAG);
 const BOARD = 'atrium-dev-p511', PORT = '48158', DEBUG = '9658';
-const FOLDERS = ['C:\\Workspace\\mtask-p511-a', 'C:\\Workspace\\mtask-p511-b', 'C:\\Workspace\\mtask-p511-c'];
+const FOLDERS = [labDir('mtask-p511-a'), labDir('mtask-p511-b'), labDir('mtask-p511-c')];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|CLAUDECODE$|CLAUDE_CODE_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {

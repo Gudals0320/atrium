@@ -2,19 +2,20 @@
 //   A가 atrium read C → 선 없음, A가 atrium prompt C → 일시 선(옅은 점선)이 보였다가 턴이 끝나고 여운(2분) 뒤 사라짐,
 //   A가 atrium prompt B → 영구 선, 다시 A → C 일시 선을 선 메뉴 "연결 유지"로 영구로.
 // 판: 따로 띄운 개발용 판(atrium-dev-p171, 47940, backend/.dev)만 쓴다. 창 원격 디버깅 포트 9420. 한 번에 한 창만(메모리).
-//   A·B·C 모두 claude --model haiku(시험이 A의 세션 토큰으로 atrium을 부른다). 시험 폴더 C:\Workspace\mtask-p171-a(새로 만든다).
+//   A·B·C 모두 claude --model haiku(시험이 A의 세션 토큰으로 atrium을 부른다). 시험 폴더 atrium-lab\mtask-p171-a(새로 만든다).
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p171-links.mjs <run|stop>
 // 결과는 워크트리의 experiments/p171/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p171');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p171-a';
+const DIR = labDir('mtask-p171-a');
 const BOARD = 'atrium-dev-p171', PORT = '47940', DEBUG = '9420';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

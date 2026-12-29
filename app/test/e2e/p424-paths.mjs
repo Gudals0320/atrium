@@ -8,14 +8,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const PHASE = process.argv[3] || 'after';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p424', PHASE);
-const CONVOS = 'C:\\Workspace\\mtask-p424-projects';
-const F = 'C:\\Workspace\\mtask-p424-a';
+const CONVOS = labDir('mtask-p424-projects');
+const F = labDir('mtask-p424-a');
 const BOARD = 'atrium-dev-p424', PORT = '48116', DEBUG = '9597';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
@@ -49,7 +50,7 @@ const HUMAN = [
   '  - 녹취 정리본과 사진 23장도 이 폴더에 복사했고, docs/ARCH.md 폴더 표에 한 줄 추가했습니다. 커밋은 하지 않았습니다.',
 ];
 const MORE = [
-  '● WIN ' + D + '\\code\\figs.py 와 C:/Workspace/mtask-p424-a/실습자료/2차 실습/fig/ 를 보세요',
+  '● WIN ' + D + '\\code\\figs.py 와 ' + F.replaceAll('\\', '/') + '/실습자료/2차 실습/fig/ 를 보세요',
   '  BREAK 만든 곳 (실습자료/2차',
   '  실습/code/) 입니다',
   '  NONE 없는/폴더 이름/ 과 missing.txt, code/none.py',

@@ -9,15 +9,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p397', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p397-projects';
-const F = 'C:\\Workspace\\mtask-p397-a';
-const FA = 'C:\\Workspace\\mtask-p211-a'; // AGY 신뢰 기록이 있는 빈 경로(testing.md). 없으면 만들고 stop에서 지운다
+const CONVOS = labDir('mtask-p397-projects');
+const F = labDir('mtask-p397-a');
+const FA = labDir('mtask-p211-a'); // AGY 신뢰 기록이 있는 빈 경로(testing.md). 없으면 만들고 stop에서 지운다
 const BOARD = 'atrium-dev-p397', PORT = '48105', DEBUG = '9586', SIM = 48205;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

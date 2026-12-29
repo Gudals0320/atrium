@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc';
 const TAG = process.argv[3] || 'after';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p305', TAG);
 const BOARD = 'atrium-dev-p305', PORT = process.env.P305_PORT || '48055', DEBUG = process.env.P305_DEBUG || '9536', SIM = Number(process.env.P305_SIM || 48255);
-const FOLDERS = ['C:\\Workspace\\mtask-p305-a', 'C:\\Workspace\\mtask-p305-b', 'C:\\Workspace\\mtask-p305-c'];
+const FOLDERS = [labDir('mtask-p305-a'), labDir('mtask-p305-b'), labDir('mtask-p305-c')];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|CLAUDECODE$|CLAUDE_CODE_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L = await import('./p59-lib.mjs');

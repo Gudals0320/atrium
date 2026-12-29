@@ -1,17 +1,18 @@
 // P175 창 확인: atrium child --peer로 띄운 세션의 첫 자리와 크기가 정리(P177)와 같다(짝과 같은 크기, 짝 나무 바로 아래). 다른 노드는 옮기지 않는다.
 //   lead(haiku)가 하위 w1을 띄우고 정리한 뒤, 동료 p1을 --peer로 띄운다 → 자리·크기 확인 → 다시 정리해도 p1이 그대로인지.
-// 판: 따로 띄운 개발용 판(atrium-dev-p175, 47944, backend/.dev)만. 창 원격 디버깅 포트 9424. 시험 폴더 C:\Workspace\mtask-p175-b(새로 만든다).
+// 판: 따로 띄운 개발용 판(atrium-dev-p175, 47944, backend/.dev)만. 창 원격 디버깅 포트 9424. 시험 폴더 atrium-lab\mtask-p175-b(새로 만든다).
 // 실행: bash backend/.dev/run-clean.sh node app/test/e2e/p175-peer-place.mjs <run|stop>. 결과 experiments/p175/peer-*(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p175');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p175-b';
+const DIR = labDir('mtask-p175-b');
 const BOARD = 'atrium-dev-p175', PORT = '47944', DEBUG = '9424';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

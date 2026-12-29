@@ -1,6 +1,6 @@
 // P72 창 시험: 빈 데이터 폴더의 새 판. 레일과 설정 › 런처 탭에 Claude Code·Codex·셸 셋만 있고,
 // 가짜 CODEX_HOME의 모델 목록 캐시가 Codex 모델 고르기(입력칸 아래 목록)와 atrium models에 보이며, 목록 밖 이름에 경고가 뜨는지 본다.
-// 판: herdr 세션 atrium-dev-p72, 포트 47892, 창 원격 디버깅 9372, 이 워크트리의 backend/.dev. 시험 폴더는 새로 만든 C:\Workspace\mtask-p72-ws만 쓴다.
+// 판: herdr 세션 atrium-dev-p72, 포트 47892, 창 원격 디버깅 9372, 이 워크트리의 backend/.dev. 시험 폴더는 새로 만든 atrium-lab\mtask-p72-ws만 쓴다.
 // 사용(워크트리 app 폴더에서): sh ../backend/.dev/clean-env.sh env MT_E2E_OUT=p72 node test/e2e/p72-launchers.mjs
 // 그림은 창 안만 찍는다(page.screenshot). 화면 전체·화면 영역을 찍지 않는다(다른 창, 실제 판이 담길 수 있다).
 import fs from 'node:fs';
@@ -9,10 +9,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { REPO, OUT, sleep, until, launch, closeApp, logger } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p72') throw new Error('MT_E2E_OUT=p72를 명령줄에서 준다');
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS_ROOT = 'C:\\Workspace\\mtask-p72-ws';
+const WS_ROOT = labDir('mtask-p72-ws');
 const WS = path.join(WS_ROOT, 'demo');
 const CODEX_HOME = path.join(DEV, 'codex-home-p72');
 const proj = (d) => path.join(os.homedir(), '.claude', 'projects', d.replace(/[^A-Za-z0-9]/g, '-'));

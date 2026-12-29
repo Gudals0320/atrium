@@ -9,13 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p43') throw new Error('MT_E2E_OUT=p43를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p43', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P43_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p43' || ENV.ATRIUM_PORT !== '47861') throw new Error('P43 판(atrium-dev-p43, 47861)만');
-if (!/^C:\\Workspace\\mtask-p43-/.test(T.DIR)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p43-*만: ${T.DIR}`);
+if (!labRe(/^mtask-p43-/).test(T.DIR)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p43-*만: ${T.DIR}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const argv = process.argv.slice(2);

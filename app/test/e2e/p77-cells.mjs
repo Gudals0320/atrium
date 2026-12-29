@@ -1,6 +1,6 @@
 // P77 창 시험: 덩어리의 크기 막대(가로형·세로형, 16:9·4:3, 크게·보통·작게)가 세션 칸 하나에 쓰이는가.
 // H 넷 가로형 16:9 크게, V 넷 세로형 4:3 보통, 2 × 2 가로형 16:9 보통, 고르지 않은 틀(1 + 3), 떼기·붙이기, 바깥 테두리 끌기 뒤 불 꺼짐.
-// 판: herdr 세션 atrium-dev-p77, 포트 47897, 이 워크트리의 backend/.dev(data, app). 시험 폴더는 새로 만든 C:\Workspace\mtask-p77-ws 하나. 셸 넷(s1~s4).
+// 판: herdr 세션 atrium-dev-p77, 포트 47897, 이 워크트리의 backend/.dev(data, app). 시험 폴더는 새로 만든 atrium-lab\mtask-p77-ws 하나. 셸 넷(s1~s4).
 // 고치기 전 코드로도 같은 단계를 돌려 비교한다(MT_E2E_TAG=before: 값을 재어 남기고, 기대와 다르면 실패로 적는다). 결과는 experiments/p77/(git 밖).
 // 사용(app 폴더에서, 판 값이 없는 셸로): MT_E2E_OUT=p77 MT_E2E_TAG=after node test/e2e/p77-cells.mjs [--clean]
 import fs from 'node:fs';
@@ -10,12 +10,13 @@ import { launch, closeApp, shot, logger, sleep, REPO, OUT } from './harness.mjs'
 import { assertTestBoard } from './p9-guard.mjs';
 import { loadConfig } from '../../../backend/src/config.mjs';
 import { hcStateDir } from '../../../backend/src/hc/core.mjs'; // P129: 이 판의 hc 상태 폴더(세션을 지우는 자리)
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p77') throw new Error('MT_E2E_OUT=p77을 명령줄에서 준다');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_)/.test(k)) throw new Error(`판 값이 든 셸에서 돌리지 않는다(${k}). backend/.dev/clean-env.sh로 부른다`);
 const TAG = process.env.MT_E2E_TAG || 'after';
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS = 'C:\\Workspace\\mtask-p77-ws';
+const WS = labDir('mtask-p77-ws');
 const FIX = path.join(DEV, 'fixture-projects-p77');
 const ENV = {
   ATRIUM_HERDR_SESSION: 'atrium-dev-p77', ATRIUM_PORT: '47897',

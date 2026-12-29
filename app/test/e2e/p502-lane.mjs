@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'shots';
 const TAG = process.argv[3] || 'r1';
@@ -15,7 +16,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p502', TAG);
 const BOARD = 'atrium-dev-p502', PORT = '48152', DEBUG = '9652';
-const FOLDERS = ['C:\\Workspace\\mtask-p502-a', 'C:\\Workspace\\mtask-p502-b'];
+const FOLDERS = [labDir('mtask-p502-a'), labDir('mtask-p502-b')];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|CLAUDECODE$|CLAUDE_CODE_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {
@@ -312,7 +313,7 @@ async function phone() {
 // 진짜 P500 백엔드로 맡김 → 보고됨: 말을 걸지 않는 haiku 리드(lead)의 신원으로 레인을 만들고 child --item으로 haiku 워커 w9에게 맡긴다.
 //   w9는 atrium done ok만 친다. 창은 목표 판을 연 채 plan.changed로 칩이 맡김 → 보고됨으로 바뀌는지, 바뀜 기록 줄("M1.1 @w9 보고됨")이 어떻게 보이는지 본다.
 async function real() {
-  const F = 'C:\\Workspace\\mtask-p502-c'; fs.mkdirSync(F, { recursive: true }); // git도 .claude도 없는 새 폴더(신뢰 질문 없음)
+  const F = labDir('mtask-p502-c'); fs.mkdirSync(F, { recursive: true }); // git도 .claude도 없는 새 폴더(신뢰 질문 없음)
   const { boardAgent } = await import('./lib/board-agent.mjs');
   const ag = boardAgent({ env: ENV });
   if (!sess('lead')) await ag.lead('lead', { cwd: F });

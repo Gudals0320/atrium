@@ -6,7 +6,7 @@ import { REPO } from './harness.mjs';
 
 export const P16 = process.env.MT_E2E_BOARD === 'p16';
 export const P16_DEV = path.join(REPO, 'backend', '.dev');
-// 시험 폴더: C:\Workspace\mtask-p15-ws\demo → C:\Workspace\mtask-p16-ws\demo
+// 시험 폴더: atrium-lab\mtask-p15-ws\demo → atrium-lab\mtask-p16-ws\demo
 export const p16Dir = (d) => (P16 ? d.replace(/mtask-p1\d/g, 'mtask-p16') : d);
 // 시험의 판 값을 P16 판 값으로. 시험이 바라는 MT_E2E_OUT 대신 p16을 받는다
 export function p16Env(env) {

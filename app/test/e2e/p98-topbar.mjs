@@ -2,9 +2,9 @@
 // 판: herdr 세션 atrium-dev-p98, 포트 47897, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9377.
 // P98_STAGE
 //   bar-before | bar-after: backend/.dev/dist-before|dist-after(고치기 전·뒤 빌드)를 app/dist로 바꿔 끼우고 위 바를 찍는다.
-//     장면: C:\Workspace\mtask-p98\ 아래 새 폴더 열한 개를 빈 프로젝트로 연다(사용자 그림 모양). 묶음 둘: 사람이 만든 그룹 lab(lab-x, lab-y),
+//     장면: atrium-lab\mtask-p98\ 아래 새 폴더 열한 개를 빈 프로젝트로 연다(사용자 그림 모양). 묶음 둘: 사람이 만든 그룹 lab(lab-x, lab-y),
 //     저절로 만든 폴더 묶음 proj(proj\web, proj\web\collector, proj\api, 뿌리에 README.md). 세션 수와 응답 필요는 메모리 때문에 창 안에서 흉내 낸다(session.updated).
-//   dot: C:\Workspace\mtask-p98-dot에 haiku 리드 lead, lead가 atrium child --kind codex로 띄운 Codex 워커 cx-child, 레일(호출자)로 띄운 Codex cx-rail.
+//   dot: atrium-lab\mtask-p98-dot에 haiku 리드 lead, lead가 atrium child --kind codex로 띄운 Codex 워커 cx-child, 레일(호출자)로 띄운 Codex cx-rail.
 //     얼굴(close, middle, far, icon) × 덩어리 안·밖 × 잇기 모드 안·밖 × (그대로, 고름, 가리킴)마다 창을 찍고, 세션 노드 안의 초록(#75ec9c 언저리) 요소와 픽셀을 센다.
 //     P98_DOT_TAG(before|after)로 결과 이름을 나눈다(고치기 전 빌드는 dist-before를 끼운다: P98_DIST=before).
 //   clean: 세션 끄기, 판 멈추기, 시험 폴더 지우기.
@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P98_STAGE || 'bar-after';
 if (!['bar-before', 'bar-after', 'dot', 'workers', 'clean'].includes(STAGE)) throw new Error('P98_STAGE=bar-before|bar-after|dot|workers|clean');
@@ -21,8 +22,8 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p98');
 const CONVOS = path.join(OUT, 'convos');
-const ROOT = 'C:\\Workspace\\mtask-p98';
-const DOT = 'C:\\Workspace\\mtask-p98-dot';
+const ROOT = labDir('mtask-p98');
+const DOT = labDir('mtask-p98-dot');
 const BOARD = { session: 'atrium-dev-p98', port: 47897, cdp: 9377 };
 const ENV = {
   ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

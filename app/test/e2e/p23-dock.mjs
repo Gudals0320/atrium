@@ -1,7 +1,7 @@
 // P23 창 시험: 덩어리 다듬기. 셸 노드 넷(s1~s4)으로 고른 노드 막대(그룹 단추 없음, 가로·세로 크기 여섯, 배치 틀 도형 단추),
 // 붙은 노드 테두리 끌기(안쪽은 분할선, 바깥은 그 쪽으로 커지고 줄기), 배율 0.3·1에서 분할선 잡기(화면 8px), 엇갈리는 점 손잡이, 두 번 눌러 반반,
 // 덩어리 안 점끼리 잇기와 겹친 선(연결이 없으면 점이 보이지 않음)을 본다.
-// 판: herdr 세션 atrium-dev-p23, 포트 47841, backend/.dev(experiments/p23/tools/env.cjs). 시험 폴더는 새로 만든 C:\Workspace\mtask-p23-ws 하나, 셸만 띄운다.
+// 판: herdr 세션 atrium-dev-p23, 포트 47841, backend/.dev(experiments/p23/tools/env.cjs). 시험 폴더는 새로 만든 atrium-lab\mtask-p23-ws 하나, 셸만 띄운다.
 // 사용: node experiments/p23/tools/e2e.cjs p23-dock.mjs
 // P26: 막대가 가로|세로 토글과 크기 단추 셋, 세션 수(넷)에 맞는 틀 여섯으로 바뀌었고 겹친 선이 진해졌다. P26 판(MT_E2E_BOARD=p26)에서도 돈다
 // P30: 덩어리 안 연결은 겹친 선 대신 다리·괄호·둘레 길(터미널 위 선 없음)이고 가운데 점은 잇기 모드에서만 보인다. P30 판(MT_E2E_BOARD=p30)에서도 돈다

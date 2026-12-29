@@ -15,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p78') throw new Error('MT_E2E_OUT=p78를 명령줄에서 준다');
 const STAGE = process.env.MT_P78_STAGE;
@@ -23,7 +24,7 @@ const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p78', '
 const ENV = T.P78_ENV;
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p78' || ENV.ATRIUM_PORT !== '47898') throw new Error('P78 판(atrium-dev-p78, 47898)만');
-if (!/^C:\\Workspace\\mtask-p7[58]-/.test(T.REPO)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p75-* 또는 mtask-p78-*만: ${T.REPO}`);
+if (!labRe(/^mtask-p7[58]-/).test(T.REPO)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p75-* 또는 mtask-p78-*만: ${T.REPO}`);
 fs.mkdirSync(OUT, { recursive: true });
 const { areaKey, areaAnchorList, nestedRegions, regionConflicts } = await import(pathToFileURL(path.join(REPO, 'backend', 'src', 'worktree-areas.mjs')).href);
 

@@ -1,7 +1,7 @@
 // P214 창 시험: 위 막대(목업 2차). 탭 줄 1행·2행·"+n"과 계단 배경, 0인 알약 숨김, 사용량 한 줄 꼴과 AGY 묶음 규칙, 검색 칸 없음과 Ctrl+F 찾기 창.
 // 판: 터미널 세션 atrium-dev-p214, 포트 47988, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9468.
 // P214_STAGE
-//   shot: C:\Workspace\mtask-p214\ 아래 새 폴더만 프로젝트로 연다(묶음 둘: multitask, infra). 세션 수·응답 필요는 창 안 session.updated로,
+//   shot: atrium-lab\mtask-p214\ 아래 새 폴더만 프로젝트로 연다(묶음 둘: multitask, infra). 세션 수·응답 필요는 창 안 session.updated로,
 //     사용량은 usage.updated로 흉내 낸다. 창 폭 1920·1366 × 탭 5·12 × ko·en을 찍고, Ctrl+F 찾기 창, 사용량 펼침, "+n" 목록을 본다.
 //     목업 2차 그림(experiments/p213/crop)과 나란히 놓은 비교 그림을 만든다(Edge 헤드리스).
 //   sheet: 찍어 둔 그림으로 비교 그림만 다시 만든다.
@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P214_STAGE || 'shot';
 if (!['shot', 'clean', 'sheet'].includes(STAGE)) throw new Error('P214_STAGE=shot|clean|sheet');
@@ -19,7 +20,7 @@ const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p214');
 const MOCK = process.env.P214_MOCK || path.join(REPO, 'experiments', 'p213', 'crop'); // 목업 2차 그림(주 체크아웃의 experiments를 줄 수 있다)
 const CONVOS = path.join(OUT, 'convos');
-const ROOT = 'C:\\Workspace\\mtask-p214';
+const ROOT = labDir('mtask-p214');
 const BOARD = { session: 'atrium-dev-p214', port: 47988, cdp: 9468 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

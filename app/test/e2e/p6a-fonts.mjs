@@ -1,11 +1,12 @@
 // P6a 함께 고칠 것: 승인 카드의 고정폭 글꼴에서 경로의 \가 ₩로 보이던 문제(한글 글꼴 대체). 카드 글을 실제로 그린 글꼴을 CDP로 본다. MT_E2E_OUT=p6a
 import { logger, closeApp } from './harness.mjs';
 import { launch, atrium, sessionBy, idOf, until, sleep, shot } from './p6a-lib.mjs';
+import { labDir } from './lib/lab.mjs';
 
 const log = logger('p6a-fonts');
 const { app, page } = await launch({ log });
 await sleep(1500);
-atrium('send', '@help', "Run exactly this one shell command with the Bash tool: echo hi > 'C:\\Workspace\\mtask-p6a-plain\\p6a-font.txt'"); // 쓰기라 권한을 묻는다. 작은따옴표 안이라 \는 그대로
+atrium('send', '@help', "Run exactly this one shell command with the Bash tool: echo hi > '" + labDir('mtask-p6a-plain\\p6a-font.txt') + "'"); // 쓰기라 권한을 묻는다. 작은따옴표 안이라 \는 그대로
 await until(async () => (await sessionBy(page, 'help')).state === 'waiting', 90000, 1000);
 await page.evaluate((id) => window.__mt.getState().navigateTo(id), await idOf(page, 'help'));
 await sleep(2500);

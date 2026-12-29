@@ -7,11 +7,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc', BOARD = 'atrium-dev-readview', PORT = '48141', SIM = 48241;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'read-view-impl');
-const CONVOS = 'C:\\Workspace\\mtask-readview-projects', DIR = 'C:\\Workspace\\mtask-readview-a';
+const CONVOS = labDir('mtask-readview-projects'), DIR = labDir('mtask-readview-a');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const { NAME, LOGIN, LAPTOP_A } = await import('./p59-lib.mjs');
@@ -21,8 +22,8 @@ const ENV = {
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT, ATRIUM_WEB_HOSTS: NAME + ':' + SIM + ',localhost:' + SIM,
 };
 Object.assign(process.env, ENV);
-for (const d of [OUT, CONVOS, DIR]) fs.mkdirSync(d, { recursive: true });
-fs.writeFileSync(path.join(DIR, 'README.md'), '# mtask-readview-a\n');
+for (const d of WHAT === 'stop' ? [OUT] : [OUT, CONVOS, DIR]) fs.mkdirSync(d, { recursive: true });
+if (WHAT !== 'stop') fs.writeFileSync(path.join(DIR, 'README.md'), '# mtask-readview-a\n');
 const { logger, sleep, launch, closeApp } = await import('./harness.mjs');
 (await import('./p9-guard.mjs')).assertTestBoard(ENV, { root: DEV });
 const { Backend } = await import('../../../backend/src/backend.mjs');
@@ -47,7 +48,7 @@ const L = {
   done: (s, id, bad, out = 'ok') => ({ type: 'user', timestamp: iso(s), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: out, ...(bad ? { is_error: true } : {}) }] } }),
 };
 const run = (s, name, input, bad) => { const id = 't' + (++toolNo); return [L.use(s, id, name, input), L.done(s, id, bad)]; };
-const file = (n) => 'C:\\Workspace\\mtask-readview-a\\src\\' + n;
+const file = (n) => labDir('mtask-readview-a\\src\\' + n);
 const TASK = '로그인 화면의 단추가 좁은 폭에서 두 줄로 꺾입니다. 한 줄로 나오게 고치고 시험도 돌려 주세요.';
 const FROMHEAD = '단추 줄은 네가 맡고 표는 @rv-long이 맡는다. 겹치는 파일은 form.css 하나다. 고치기 전에 서로 알린다. 끝나면 바뀐 파일 이름과 시험 수만 보고한다. 설명은 짧게 적고, 화면 그림은 저장소 밖에 둔다. 모르는 것은 추측하지 말고 묻는다.\n\n1. 폭 320, 393에서 본다\n2. 두 언어로 본다\n3. 시험을 돌린다';
 const base = () => [L.user(1, TASK), ...run(4, 'Read', { file_path: file('form.jsx') }), ...run(5, 'Read', { file_path: file('form.css') }), ...run(6, 'Grep', { pattern: 'btn-row' }), L.text(9, '단추 줄이 `flex-wrap: wrap`이라 꺾입니다. 글자 크기는 두고 **여백만** 줄이겠습니다.'),
@@ -751,7 +752,7 @@ async function echo() {
 
 async function stop() {
   for (const n of NAMES) { try { if (idsOf()[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
-  try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
+  for (const a of [['terminal', 'stop', '--yes'], ['backend', 'stop']]) { try { log(atrium(...a).trim().slice(0, 200)); } catch (e) { log(a.join(' ') + ' ' + e.message.slice(0, 200)); } }
 }
 
 try { await { setup, pc, room, subs, heads, halt, fix, fixlive, echo, pend, phone, mem, live, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }

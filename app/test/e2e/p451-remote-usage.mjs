@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
@@ -17,7 +18,7 @@ for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT,
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-p451-projects', ATRIUM_CLAUDE_DESKTOP: 'none',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-p451-projects'), ATRIUM_CLAUDE_DESKTOP: 'none',
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true });

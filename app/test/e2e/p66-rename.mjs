@@ -10,13 +10,14 @@ import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
 import { hcStateDir } from '../../../backend/src/hc/core.mjs'; // P129: 이 판의 hc 상태 폴더
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p66') throw new Error('MT_E2E_OUT=p66를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p66', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P66_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p66' || ENV.ATRIUM_PORT !== '47893') throw new Error('P66 판(atrium-dev-p66, 47893)만');
-if (!/^C:\\Workspace\\mtask-p66-/.test(T.DIR)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p66-*만: ${T.DIR}`);
+if (!labRe(/^mtask-p66-/).test(T.DIR)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p66-*만: ${T.DIR}`);
 
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)));
 const env = { ...cleanEnv(), ...T.P66_ENV };

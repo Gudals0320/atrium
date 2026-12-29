@@ -6,11 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'focus', BOARD = 'atrium-dev-tfocus', PORT = '48149';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'trust-focus');
-const DIR = 'C:\\Workspace\\mtask-tfocus', TREPO = 'C:\\Workspace\\mtask-trustq', CONVOS = 'C:\\Workspace\\mtask-tfocus-projects';
+const DIR = labDir('mtask-tfocus'), TREPO = labDir('mtask-trustq'), CONVOS = labDir('mtask-tfocus-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'trust-focus';
 const ENV = { ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT, ATRIUM_DATA_DIR: path.join(DEV, 'tf-data'), ATRIUM_APP_USERDATA: path.join(DEV, 'tf-app'),

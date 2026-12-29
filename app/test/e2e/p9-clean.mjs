@@ -1,5 +1,5 @@
 // P9 시험 판 정리: 시험 세션을 끄고(atrium kill), herdr 서버와 백엔드를 멈추고, 그 herdr 세션(atrium-dev-p9)과 데이터 폴더를 지운다.
-// --dirs를 주면 시험 폴더(C:\Workspace\mtask-p9-*)도 지운다. 다른 herdr 세션과 판은 건드리지 않는다. 열린 창은 먼저 닫는다(열린 창은 꺼진 백엔드를 다시 띄운다)
+// --dirs를 주면 시험 폴더(atrium-lab\mtask-p9-*)도 지운다. 다른 herdr 세션과 판은 건드리지 않는다. 열린 창은 먼저 닫는다(열린 창은 꺼진 백엔드를 다시 띄운다)
 // 사용(app 폴더에서): MT_E2E_OUT=p9 node test/e2e/p9-clean.mjs [--dirs]
 import fs from 'node:fs';
 import path from 'node:path';

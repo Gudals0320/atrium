@@ -10,13 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p176');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p176-a';
+const DIR = labDir('mtask-p176-a');
 const NAME = 'p176-sh';
 const TAGS = ['p176-ta', 'p176-tb']; // 자동 태그 시험의 세션(셋째는 NAME)
 const PORT = '47945', SIM = 47987, IDLE_MS = 5000;

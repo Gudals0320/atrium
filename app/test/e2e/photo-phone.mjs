@@ -8,11 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const TAG = process.argv[2] || 'after', BOARD = 'atrium-dev-photo', PORT = '48181', SIM = 48281;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'photo', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-photo-projects', F = 'C:\\Workspace\\mtask-photo-a';
+const CONVOS = labDir('mtask-photo-projects'), F = labDir('mtask-photo-a');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const { NAME, LOGIN, LAPTOP_A } = await import('./p59-lib.mjs');
@@ -40,7 +41,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KH
 
 const LONG = '[시험 대기 글] ' + '길게 이어지는 대기 글입니다. '.repeat(30) + '끝표식';
 const SCHED = '[시험 예약] 화면 폭을 넘어가는 긴 예약 제목을 끝까지 읽을 수 있는지 본다. ' + '둘째 문장도 있다. '.repeat(20) + '예약끝';
-const CHOICE = 'Yes, and always allow access to C:\\Workspace\\mtask-photo-a from this project for the rest of this session';
+const CHOICE = 'Yes, and always allow access to ' + F + ' from this project for the rest of this session';
 // 페이지 안 흉내(세션을 열기 전에): 줄과 phone.session 답을 바꾸고, 보내기·키·취소는 가로챈다
 const FAKE = ({ patch, detail, long }) => {
   const api = window.__mt.api, call0 = api.call.bind(api), emit0 = api.emit.bind(api);

@@ -1,7 +1,7 @@
 // P99 창 시험: 판 전체 정리가 다른 워크스페이스끼리의 연결(하위 세션, 역할 선)을 보고 이어진 영역을 가까이 놓는다.
 // 판: herdr 세션 atrium-dev-p99, 포트 47898, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9378.
 // 장면(새로 만든 시험 폴더, git 저장소가 아니다, 세션은 모두 셸):
-//   C:\Workspace\mtask-p99-a … -h(여덟), C:\Workspace\mtask-p99-suite\core와 ...\core\plugin(안팎 폴더라 저절로 한 묶음).
+//   atrium-lab\mtask-p99-a … -h(여덟), atrium-lab\mtask-p99-suite\core와 ...\core\plugin(안팎 폴더라 저절로 한 묶음).
 //   이은 것: a-lead가 h에 띄운 하위 세션 h-child(부모), b-lead → g-rev 역할 선 "reviewer", plugin-lead가 e에 띄운 하위 세션 e-child(묶음 안 → 묶음 밖)
 // P99_STAGE=run(장면을 만들고 처음 판, 정리 뒤를 찍는다) | clean(세션 끄기, 판 멈추기, 시험 폴더 지우기)
 // 결과는 experiments/p99/(git 밖).
@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P99_STAGE || 'run';
 if (!['run', 'clean'].includes(STAGE)) throw new Error('P99_STAGE=run|clean');
@@ -17,10 +18,9 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p99');
 const CONVOS = path.join(OUT, 'convos');
-const BASE = 'C:\\Workspace';
-const SUITE = path.join(BASE, 'mtask-p99-suite');
+const SUITE = labDir('mtask-p99-suite');
 const LETTERS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-const F = { ...Object.fromEntries(LETTERS.map((l) => [l, path.join(BASE, `mtask-p99-${l}`)])), core: path.join(SUITE, 'core'), plugin: path.join(SUITE, 'core', 'plugin') };
+const F = { ...Object.fromEntries(LETTERS.map((l) => [l, labDir(`mtask-p99-${l}`)])), core: path.join(SUITE, 'core'), plugin: path.join(SUITE, 'core', 'plugin') };
 const BOARD = { session: 'atrium-dev-p99', port: 47898, cdp: 9378 };
 const ENV = {
   ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

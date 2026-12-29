@@ -7,12 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const MODE = process.argv[3] || 'off';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
-const A_DIR = 'C:\\Workspace\\mtask-p410-a', CONVOS = 'C:\\Workspace\\mtask-p410-projects';
+const A_DIR = labDir('mtask-p410-a'), CONVOS = labDir('mtask-p410-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'p410';
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');

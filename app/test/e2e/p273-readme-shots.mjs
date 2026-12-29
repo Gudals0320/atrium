@@ -1,6 +1,6 @@
 // P273 README 스크린숏: 개발용 판(atrium-dev-p273, 48023, CDP 9504)에 지어낸 데모를 꾸며 고해상도(1920×1080, DPR 2/1.5)로 찍는다.
 // 사용자의 실제 판·대화·저장소·경로는 열지도 읽지도 찍지도 않는다.
-//   node app/test/e2e/p273-readme-shots.mjs seed       지어낸 폴더(C:\Workspace\atrium-demo\*)와 세션·덩어리·워크트리·메모·칸반을 준비한다
+//   node app/test/e2e/p273-readme-shots.mjs seed       지어낸 폴더(atrium-lab\atrium-demo\*)와 세션·덩어리·워크트리·메모·칸반을 준비한다
 //   node app/test/e2e/p273-readme-shots.mjs shoot      장면 다섯(board, dock, sidebar, remote, phone)을 experiments/p273/에 찍는다
 //   node app/test/e2e/p273-readme-shots.mjs publish    1MiB 아래인지 확인해 .github/images/로 옮긴다
 //   node app/test/e2e/p273-readme-shots.mjs clean      세션·터미널 서버(이 판만)·백엔드·데모 폴더·데이터 폴더를 정리한다
@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const APP_ROOT = path.join(REPO, 'app');
@@ -21,7 +22,7 @@ const DEV = path.join(REPO, 'backend', '.dev');
 const OUT_NAME = process.env.MT_E2E_OUT_DIR || 'p273'; // 촬영 단위마다 git 밖 experiments/<단위>/에 둔다
 const OUT = path.join(REPO, 'experiments', OUT_NAME);
 const IMAGES = path.join(REPO, '.github', 'images');
-const DEMO = process.env.MT_E2E_DEMO || 'C:\\Workspace\\atrium-demo'; // 지어낸 저장소의 부모(폴더 이름 atrium-demo가 그림에 보일 수 있다)
+const DEMO = process.env.MT_E2E_DEMO || labDir('atrium-demo'); // 지어낸 저장소의 부모(폴더 이름 atrium-demo가 그림에 보일 수 있다)
 const WEB = path.join(DEMO, 'web-app');
 const OAUTH = path.join(DEMO, 'web-app-oauth');
 const API = path.join(DEMO, 'api');

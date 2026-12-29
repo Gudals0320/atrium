@@ -1,10 +1,11 @@
 // P278 창 시험: 캔버스에서 왼쪽 사이드바의 폴더(가상 그룹) 머리를 누르면 그 폴더의 영역 묶음으로 간다. 화살표는 접기만, 빈 폴더는 아무것도 하지 않는다.
 // 판: 터미널 세션 atrium-dev-p278, 포트 48028, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9509.
-// 장면(새 폴더 C:\\Workspace\\mtask-p278-*, git 아님, 셸만 띄운다): 폴더 Team(alpha·beta), 폴더 Solo(gamma), 빈 폴더 Empty, 폴더 없음 delta.
+// 장면(새 폴더 atrium-lab\\mtask-p278-*, git 아님, 셸만 띄운다): 폴더 Team(alpha·beta), 폴더 Solo(gamma), 빈 폴더 Empty, 폴더 없음 delta.
 // 단계: setup | shot <ko|en> | clean. 결과는 experiments/p278/(git 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'shot', LANG = 'ko'] = process.argv.slice(2);
 if (!['setup', 'shot', 'clean'].includes(STAGE)) throw new Error('단계: setup | shot | clean');
@@ -34,9 +35,8 @@ const sessions = () => call('session.list');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 
-const W = 'C:\\Workspace';
-const F = { alpha: `${W}\\mtask-p278-alpha`, beta: `${W}\\mtask-p278-beta`, gamma: `${W}\\mtask-p278-gamma`, delta: `${W}\\mtask-p278-delta` };
-for (const d of Object.values(F)) if (!/^C:\\Workspace\\mtask-p278-[a-z]+$/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p278-*만: ${d}`);
+const F = { alpha: labDir('mtask-p278-alpha'), beta: labDir('mtask-p278-beta'), gamma: labDir('mtask-p278-gamma'), delta: labDir('mtask-p278-delta') };
+for (const d of Object.values(F)) if (!labRe(/^mtask-p278-[a-z]+$/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p278-*만: ${d}`);
 const LIVE = [['alpha-build', 'alpha'], ['alpha-notes', 'alpha'], ['beta-review', 'beta'], ['gamma-run', 'gamma'], ['delta-idle', 'delta']];
 const SCENE = path.join(OUT, 'scene.json');
 

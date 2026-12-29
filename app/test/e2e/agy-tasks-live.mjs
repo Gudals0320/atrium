@@ -6,11 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup', TAG = process.argv[3] || 'round-1', MODEL = process.env.MT_AGY_MODEL || 'gemini-4-hydrogen-low';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'agy-tasks', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-bgstate-projects', CLAUDE_DIR = 'C:\\Workspace\\mtask-bgstate-a', AGY_DIR = 'C:\\Workspace\\mtask-p211-a';
+const CONVOS = labDir('mtask-bgstate-projects'), CLAUDE_DIR = labDir('mtask-bgstate-a'), AGY_DIR = labDir('mtask-p211-a');
 const AGY_HOME = path.join(os.homedir(), '.gemini', 'antigravity-cli'), BOARD = 'atrium-dev-bgstate', PORT = '48193';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 const ENV = { ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT, ATRIUM_DATA_DIR: path.join(DEV, 'bgstate', 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'bgstate', 'app'),

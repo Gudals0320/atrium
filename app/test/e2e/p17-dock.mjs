@@ -1,7 +1,7 @@
 // P17 창 시험: 붙여 묶기의 분할 나무. 셸 노드 넷(s1~s4)으로 Ctrl+끌기 붙이기(가로 덩어리 아래, 덩어리 안 노드의 아래·오른쪽), 3분할(끌기와 틀),
 // 2 × 2 틀, 분할선과 바깥 크기 손잡이(비율 저장, 백엔드를 다시 켜도 같음, 터미널 칸 수가 노드 크기에 맞음), 떼기(Ctrl+끌기와 메뉴), 덩어리 안 노드 닫기,
 // 옛 한 줄 덩어리 행이 있는 판 기록을 띄웠을 때 같은 모양의 나무로 바뀌는지.
-// 판: herdr 세션 multitask-dev-p17, 포트 47833, backend/.dev(experiments/p17/tools/env.cjs). 시험 폴더는 새로 만든 C:\Workspace\mtask-p17-ws 하나, 셸만 띄운다.
+// 판: herdr 세션 multitask-dev-p17, 포트 47833, backend/.dev(experiments/p17/tools/env.cjs). 시험 폴더는 새로 만든 atrium-lab\mtask-p17-ws 하나, 셸만 띄운다.
 // 사용: node experiments/p17/tools/e2e.cjs p17-dock.mjs
 import fs from 'node:fs';
 import path from 'node:path';

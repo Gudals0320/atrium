@@ -1,17 +1,18 @@
 // P274 창 시험: 아래 명령 바의 글 칸 폭(스티어링·마이크·보내기 단추 배치)과 긴 입력(여러 줄, 긴 붙여 넣기, 공백 없는 긴 줄), 휴대폰 입력 줄.
 // 판: 터미널 세션 atrium-dev-p274, 포트 48024, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9505.
-// 장면(새 폴더 C:\\Workspace\\mtask-p274-a, git 아님, 셸만 띄운다): 셸 셋. 스티어링이 되는 Claude Code(일하는 중)는 창 안에서만 흉내 낸다(session.updated).
+// 장면(새 폴더 atrium-lab\\mtask-p274-a, git 아님, 셸만 띄운다): 셸 셋. 스티어링이 되는 Claude Code(일하는 중)는 창 안에서만 흉내 낸다(session.updated).
 // 단계: setup | shot <ko|en> [round] | clean. 결과는 experiments/p274/<round>/(git 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'shot', LANG = 'ko', ROUND = 'after'] = process.argv.slice(2);
 if (!['setup', 'shot', 'phone', 'clean'].includes(STAGE)) throw new Error('단계: setup | shot | phone | clean');
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p274', ROUND);
-const CONVOS = 'C:\\Workspace\\mtask-p274-projects';
+const CONVOS = labDir('mtask-p274-projects');
 const BOARD = { session: 'atrium-dev-p274', port: 48024, cdp: 9505 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),
@@ -39,8 +40,8 @@ const sessions = () => call('session.list');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 
-const F = 'C:\\Workspace\\mtask-p274-a';
-if (!/^C:\\Workspace\\mtask-p274-[a-z]+$/.test(F)) throw new Error('시험 폴더는 C:\\Workspace\\mtask-p274-*만');
+const F = labDir('mtask-p274-a');
+if (!labRe(/^mtask-p274-[a-z]+$/).test(F)) throw new Error('시험 폴더는 atrium-lab\\mtask-p274-*만');
 const LIVE = ['worker', 'reviewer-with-a-long-name', 'notes'];
 
 async function setup() {

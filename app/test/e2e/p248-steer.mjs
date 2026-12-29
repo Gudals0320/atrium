@@ -1,7 +1,7 @@
 // P248 창 시험: 보내기 칸의 대기열(기본)과 스티어링 선택. 긴 턴(앞 셸 ping)을 도는 haiku 세션에
 // 그냥 보낸 글은 전송 대기(턴이 끝난 뒤 들어간다), 스티어링으로 보낸 글은 그 턴 안에 Claude Code 대기 메시지로 들어가 그 턴의 답에 읽힌다.
 // 그림(ko·en): 보내기 칸의 스티어링 단추, 전달 표시. 판: 따로 띄운 개발용 판(atrium-dev-p248, 48005, 창 9485)만.
-// 시험 폴더 C:\Workspace\mtask-p248-a(ping만 허용), 세션 stt(haiku).
+// 시험 폴더 atrium-lab\mtask-p248-a(ping만 허용), 세션 stt(haiku).
 // 실행: sh backend/.dev/envp.sh node app/test/e2e/p248-steer.mjs [round]   결과는 experiments/p248/<round>/(저장소 밖)
 import fs from 'node:fs';
 import path from 'node:path';

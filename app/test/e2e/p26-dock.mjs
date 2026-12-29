@@ -1,7 +1,7 @@
 // P30: 3·4 단계(덩어리 안 연결)는 다리·둘레 길과 초점 강조로 고쳤다(터미널 위 선 없음). P30 판(MT_E2E_BOARD=p30)에서도 돈다
 // P26 창 시험: 덩어리 안 연결선(진한 색과 어두운 테두리, 밝은 셸 화면 위), 초점 세션의 선은 테두리 가운데에서, 눌러서 보기(머리줄·본문·멀리·아이콘 얼굴,
 // 85% 채우기, 이미 보면 그대로), 고른 노드 막대(맨 위 줄, 가로|세로 토글, 불 들어오는 크기 단추, 세션 수 2·3·4·6마다 다른 틀)를 본다.
-// 판: herdr 세션 atrium-dev-p26, 포트 47845, backend/.dev(experiments/p26/tools/env.cjs). 시험 폴더는 새로 만든 C:\Workspace\mtask-p26-ws 하나, 셸만 띄운다.
+// 판: herdr 세션 atrium-dev-p26, 포트 47845, backend/.dev(experiments/p26/tools/env.cjs). 시험 폴더는 새로 만든 atrium-lab\mtask-p26-ws 하나, 셸만 띄운다.
 // 사용: node experiments/p26/tools/e2e.cjs p26-dock.mjs
 import fs from 'node:fs';
 import path from 'node:path';

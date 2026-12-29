@@ -1,24 +1,25 @@
 // 내 채널 자동 정렬 창 시험: 정리(board.arrange)를 누르면 '내 채널'(★) 세션이 워크스페이스 왼쪽 위 첫 열에 위에서 아래로 서고, 나머지는 그 오른쪽.
-// 판: 따로 띄운 개발용 판(atrium-dev-archan, 48137, 이 워크트리의 backend/.dev)만. 창 원격 디버깅 9637. 새로 만든 폴더 C:\\Workspace\\mtask-archan-a만 워크스페이스로 연다(세션은 모두 셸).
+// 판: 따로 띄운 개발용 판(atrium-dev-archan, 48137, 이 워크트리의 backend/.dev)만. 창 원격 디버깅 9637. 새로 만든 폴더 atrium-lab\\mtask-archan-a만 워크스페이스로 연다(세션은 모두 셸).
 // 장면: lead, worker(lead의 하위), solo, ch-a·ch-b(★, 흩어 둔다). 정리 전·뒤와 판 전체 정리 뒤를 찍고 되돌린다.
 // 실행(워크트리 뿌리): node app/test/e2e/arrange-channel.mjs <run|clean>   결과·그림은 experiments/arrange-channel/(저장소 밖)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.argv[2] || 'run';
 if (!['run', 'clean'].includes(STAGE)) throw new Error('run|clean');
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'arrange-channel');
-const FOLDER = 'C:\\Workspace\\mtask-archan-a';
+const FOLDER = labDir('mtask-archan-a');
 const BOARD = { session: 'atrium-dev-archan', port: 48137, cdp: 9637 };
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k]; // 실제 판의 값을 물려받지 않는다
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-archan-none', ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'archan-none-', MT_E2E_OUT: 'arrange-channel',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-archan-none'), ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'archan-none-', MT_E2E_OUT: 'arrange-channel',
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true });

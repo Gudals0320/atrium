@@ -12,11 +12,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { labDir, LAB } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p48');
-const TEST = 'C:\\Workspace\\mtask-p48-web';
+const TEST = labDir('mtask-p48-web');
 const CONVOS = path.join(OUT, 'convos'); // 판 밖 대화 목록은 빈 폴더만 본다
 export const ENV = {
   ATRIUM_HERDR_SESSION: 'atrium-dev-p48', ATRIUM_PORT: '47866',
@@ -98,7 +99,7 @@ try {
   await page.click('[data-action=spawn-browse]');
   await page.waitForSelector('[data-role=folder-picker]');
   await page.waitForSelector('.mt-fpick-place');
-  await page.fill('[data-field=fpick-path]', 'C:\\Workspace');
+  await page.fill('[data-field=fpick-path]', LAB);
   await page.click('[data-action=fpick-go]');
   await page.waitForSelector('.mt-fpick-dir[data-name="mtask-p48-web"]');
   await wshot(page, '05-folder-picker');

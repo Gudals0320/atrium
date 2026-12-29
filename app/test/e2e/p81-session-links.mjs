@@ -2,7 +2,7 @@
 // 고치기 전(v0.1.3 코드)과 고친 뒤를 같은 단계로 찍는다. 고치기 전에는 없는 것(메뉴 줄, 고르기, atrium me, --head)을 "없음"으로 남긴다.
 // 판: herdr 세션 atrium-dev-p81, 포트 47898, 이 워크트리의 backend/.dev(experiments/p81/tools/env.cjs). 창의 원격 디버깅 포트 9378.
 // 리드(lead)는 시험 저장소 C:\Workspace\mtask-p75-repo(새로 만든 git 저장소, 사람이 이 경로의 신뢰를 이미 주었다)에서 띄운다. 신뢰 질문이 뜨면
-// backend/.dev/p81-need-trust.txt에 한 줄을 두고 사람이 답할 때까지 기다린다(대신 답하지 않는다). 다른 워크스페이스는 git이 아닌 새 폴더 C:\Workspace\mtask-p81-head.
+// backend/.dev/p81-need-trust.txt에 한 줄을 두고 사람이 답할 때까지 기다린다(대신 답하지 않는다). 다른 워크스페이스는 git이 아닌 새 폴더 atrium-lab\mtask-p81-head.
 // 하위 세션은 리드의 세션 설정 파일 env(ATRIUM_SESSION_ID, ATRIUM_SESSION_TOKEN)로 atrium child를 불러 만든다(리드가 칠 명령과 같은 길).
 // MT_P81_STAGE=before | after | clean. before 뒤 after는 리드를 그대로 두고(백엔드만 새 코드로) 이미 떠 있던 세션이 새 안내·스킬을 읽는지도 잰다.
 // 사용: backend/.dev/clean-env.sh env MT_E2E_OUT=p81 MT_P81_STAGE=before node app/test/e2e/p81-session-links.mjs
@@ -13,6 +13,7 @@ import { execFileSync, execFile } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir, labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p81') throw new Error('MT_E2E_OUT=p81을 명령줄에서 준다');
 const STAGE = process.env.MT_P81_STAGE;
@@ -21,7 +22,7 @@ const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p81', '
 const ENV = T.P81_ENV;
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p81' || ENV.ATRIUM_PORT !== '47898') throw new Error('P81 판(atrium-dev-p81, 47898)만');
-if (T.REPO !== 'C:\\Workspace\\mtask-p75-repo' || !/^C:\\Workspace\\mtask-p81-/.test(T.HEAD)) throw new Error('시험 폴더가 다르다');
+if (T.REPO !== labDir('mtask-p75-repo') || !labRe(/^mtask-p81-/).test(T.HEAD)) throw new Error('시험 폴더가 다르다');
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger(`p81-session-links-${STAGE}`);

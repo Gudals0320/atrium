@@ -1,10 +1,11 @@
 // P265 창 시험: 왼쪽 사이드바에서 접힌 그룹·워크스페이스 아래에 실행 중(작업 중·응답 필요)인 세션만 줄로 보인다.
 // 판: 터미널 세션 atrium-dev-p315, 포트 48065, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9546.
-// 장면(새 폴더 C:\\Workspace\\mtask-p315-*, git 아님, 셸만 띄운다): 워크스페이스 둘(alpha, gamma), alpha에 하위 둘. 상태와 활동은 창 안에서만 흉내 낸다(session.updated).
+// 장면(새 폴더 atrium-lab\\mtask-p315-*, git 아님, 셸만 띄운다): 워크스페이스 둘(alpha, gamma), alpha에 하위 둘. 상태와 활동은 창 안에서만 흉내 낸다(session.updated).
 // 단계: setup | shot <ko|en> | clean. 결과는 experiments/p315/(git 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'shot', LANG = 'ko'] = process.argv.slice(2);
 if (!['setup', 'shot', 'clean'].includes(STAGE)) throw new Error('단계: setup | shot | clean');
@@ -34,9 +35,8 @@ const sessions = () => call('session.list');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
 
-const W = 'C:\\Workspace';
-const F = { alpha: `${W}\\mtask-p315-alpha`, gamma: `${W}\\mtask-p315-gamma` };
-for (const d of Object.values(F)) if (!/^C:\\Workspace\\mtask-p315-[a-z]+$/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p315-*만: ${d}`);
+const F = { alpha: labDir('mtask-p315-alpha'), gamma: labDir('mtask-p315-gamma') };
+for (const d of Object.values(F)) if (!labRe(/^mtask-p315-[a-z]+$/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p315-*만: ${d}`);
 const LIVE = [['zeta-lead', 'alpha'], ['p10', 'alpha'], ['P9', 'alpha'], ['build', 'alpha'], ['Alpha', 'alpha'], ['run-z', 'gamma'], ['run-a', 'gamma'], ['idle', 'gamma']];
 const KIDS = [['w-b', 'zeta-lead'], ['w-a', 'zeta-lead']]; // 띄운 차례 b → a, 보이는 차례는 a → b
 const SCENE = path.join(OUT, 'scene.json');

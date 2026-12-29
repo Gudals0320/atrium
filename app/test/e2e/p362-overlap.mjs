@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const ROUND = process.argv[3] || 'after';
@@ -15,7 +16,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p362', ROUND);
 const BOARD = 'atrium-dev-p362', PORT = '48107', DEBUG = '9588';
-const DIRS = { a: 'C:\\Workspace\\mtask-p362-a', b: 'C:\\Workspace\\mtask-p362-b', c: 'C:\\Workspace\\mtask-p362-c' };
+const DIRS = { a: labDir('mtask-p362-a'), b: labDir('mtask-p362-b'), c: labDir('mtask-p362-c') };
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|CLAUDECODE$|CLAUDE_CODE_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const ENV = {

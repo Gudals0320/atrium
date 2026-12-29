@@ -9,14 +9,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p393', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p393-projects';
-const F = 'C:\\Workspace\\mtask-p393-a';
+const CONVOS = labDir('mtask-p393-projects');
+const F = labDir('mtask-p393-a');
 const BOARD = 'atrium-dev-p393', PORT = '48108', DEBUG = '9589', SIM = 48118;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
@@ -48,7 +49,7 @@ const LINES = [
   'ABS ' + W('docs') + ' end',
   'FILE src/app.txt:12 end',
   'REL ./notes.md, then ../mtask-p393-a/src/ end',
-  'BASH /c/Workspace/mtask-p393-a/src end',
+  'BASH /' + F[0].toLowerCase() + F.slice(2).replaceAll('\\', '/') + '/src end',
   'QUOTE "my dir/x y.txt" end',
   'EXE run.bat end',
   'URL https://example.com/src/app.txt end',

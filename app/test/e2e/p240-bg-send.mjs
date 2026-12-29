@@ -1,6 +1,6 @@
 // P240 창 시험: 턴은 끝났고 뒤 셸만 도는 Claude Code 세션(판 상태 working, "백그라운드 1")에 보내기 칸으로 보낸 글은
 // 전송 대기 없이 바로 들어가고(카드에 전송 대기 칩이 남지 않는다), 앞에서 셸이 도는 턴 중에는 지금처럼 기다린다. ko 그림.
-// 판: 따로 띄운 개발용 판(atrium-dev-p240, 48005, 창 9485)만. 시험 폴더 C:\Workspace\mtask-p240-a(ping만 허용), 세션 bgt(haiku).
+// 판: 따로 띄운 개발용 판(atrium-dev-p240, 48005, 창 9485)만. 시험 폴더 atrium-lab\mtask-p240-a(ping만 허용), 세션 bgt(haiku).
 // 실행: sh backend/.dev/envp.sh node app/test/e2e/p240-bg-send.mjs [round]   결과는 experiments/p240/<round>/(저장소 밖)
 import fs from 'node:fs';
 import path from 'node:path';

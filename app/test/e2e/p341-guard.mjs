@@ -1,12 +1,13 @@
 // P341 창 시험: 폭주 감시와 우선순위 낮추기(실제 개발용 판). P392: 세션 CPU 기준을 걷어 busy.js(CPU) 단계는 배지·카드가 없어야 맞다(PC 전체 100%는 p392-cpu.mjs).
-// 판: 따로 띄운 개발용 판(atrium-dev-p341, 48091, 창 원격 디버깅 9572, backend/.dev)만 쓴다. 시험 폴더 C:\Workspace\mtask-p341-a(claude haiku 세션 p341-agent),
-//   C:\Workspace\mtask-p341-b(셸 세션 p341-sh). 시험 폴더의 .claude/settings.local.json은 node 명령만 허용한다(에이전트가 가짜 자식을 뒤에서 띄우게).
+// 판: 따로 띄운 개발용 판(atrium-dev-p341, 48091, 창 원격 디버깅 9572, backend/.dev)만 쓴다. 시험 폴더 atrium-lab\mtask-p341-a(claude haiku 세션 p341-agent),
+//   atrium-lab\mtask-p341-b(셸 세션 p341-sh). 시험 폴더의 .claude/settings.local.json은 node 명령만 허용한다(에이전트가 가짜 자식을 뒤에서 띄우게).
 // 가짜 자식(스스로 끝남): busy.js(코어 하나를 바쁜 고리로, 8분 뒤 끝), grow.js(5초마다 40MB씩 늘려 600MB까지, 8분 뒤 끝). 직접 띄운 것은 stop에서 PID로 정리한다.
 // 실행: node app/test/e2e/p341-guard.mjs <setup|bg busy|bg grow|shellbusy|status|shots <tag>|ui <action> <tag>|settings|stop>
 // 결과(그림·기록)는 워크트리의 experiments/p341/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'status';
 const ARG = process.argv[3] || '';
@@ -15,7 +16,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p341');
 const CONVOS = path.join(REPO, 'experiments', 'p341', 'convos');
-const DIRS = { a: 'C:\\Workspace\\mtask-p341-a', b: 'C:\\Workspace\\mtask-p341-b' };
+const DIRS = { a: labDir('mtask-p341-a'), b: labDir('mtask-p341-b') };
 const BOARD = 'atrium-dev-p341', PORT = '48091', DEBUG = 9572;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
@@ -67,7 +68,7 @@ async function bg(which) {
 }
 // 바쁜 MCP 서버를 쓰는 새 claude 세션(쉬는 중인데 자식이 CPU를 쓴다). 폴더 c(.mcp.json + 프로젝트 MCP 자동 허용)
 async function mcpSession() {
-  const d = 'C:\\Workspace\\mtask-p341-c';
+  const d = labDir('mtask-p341-c');
   fs.mkdirSync(path.join(d, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(d, 'busy-mcp.js'), BUSY_MCP);
   // 프로젝트 .mcp.json은 승인 질문이 뜬다(대신 답하지 않는다). 시험 세션을 띄울 때 --mcp-config로 직접 넘긴다

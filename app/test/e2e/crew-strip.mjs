@@ -8,11 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'rows', BOARD = 'atrium-dev-crew', PORT = '48149', SIM = 48249;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'crew-strip');
-const CONVOS = 'C:\\Workspace\\mtask-crew-projects', DIRS = ['app', 'billing', 'docs', 'ops'].map((x) => 'C:\\Workspace\\mtask-crew-' + x);
+const CONVOS = labDir('mtask-crew-projects'), DIRS = ['app', 'billing', 'docs', 'ops'].map((x) => labDir('mtask-crew-' + x));
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
 const L59 = await import('./p59-lib.mjs');

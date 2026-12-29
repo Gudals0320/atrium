@@ -1,11 +1,12 @@
 // P392 창 시험: 세션 CPU 배지가 없고, PC 전체 CPU 100% 판 카드가 열리고 닫힌다(실제 개발용 판).
-// 판: 따로 띄운 개발용 판(atrium-dev-p392, 48107, 창 원격 디버깅 9588, backend/.dev)만 쓴다. 시험 폴더 C:\\Workspace\\mtask-p392-a(셸 세션 p392-sh).
+// 판: 따로 띄운 개발용 판(atrium-dev-p392, 48107, 창 원격 디버깅 9588, backend/.dev)만 쓴다. 시험 폴더 atrium-lab\\mtask-p392-a(셸 세션 p392-sh).
 // 워커 셸에서 띄운 부하로는 PC 전체가 100%에 닿지 않아(실측 약 60%), 시험 판에서만 ATRIUM_TEST_PC_PCT로 "100%" 기준을 낮춘다(resource-guard.mjs testPcRule).
 // 부하(burn.js)는 코어 수만큼 일꾼 스레드를 4분 돌고 스스로 끝난다. 남으면 stop이 이 폴더의 것만 PID로 끈다.
 // 실행: node app/test/e2e/p392-cpu.mjs <setup|burn|wait|shots <tag>|settings|unburn|status|stop>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'status';
 const ARG = process.argv[3] || '';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p392');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p392-a';
+const DIR = labDir('mtask-p392-a');
 const BOARD = 'atrium-dev-p392', PORT = '48107', DEBUG = 9588;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);

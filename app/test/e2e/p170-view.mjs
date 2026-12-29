@@ -1,5 +1,5 @@
 // P170 창 시험(ARCH 4절 D4): 보는 중의 시간 제한과 Codex 잠재우기·깨우기.
-// 판: 터미널 세션 atrium-dev-p170, 포트 47939, 이 워크트리의 backend/.dev/data. 백엔드를 CLI로 먼저 띄우고 codex 세션 cx1(시험 폴더 C:\Workspace\mtask-p170-cx)을 둔다.
+// 판: 터미널 세션 atrium-dev-p170, 포트 47939, 이 워크트리의 backend/.dev/data. 백엔드를 CLI로 먼저 띄우고 codex 세션 cx1(시험 폴더 atrium-lab\mtask-p170-cx)을 둔다.
 // 사용: backend/.dev/clean-env.sh 로 실제 판 변수를 지운 셸에서 ATRIUM_* 네 값과 MT_E2E_OUT=p170을 주고 node app/test/e2e/p170-view.mjs
 // 차례: 0 절전 시간 1분, cx1을 깨워 화면 가까이 둔다 → 1 90초 동안 20초마다 키(Shift)를 누르면 잠들지 않는다
 //       → 2 손을 떼면 잠든다(메모리 알약에 잠든 줄) → 3 노드를 눌러 깨우면 같은 대화(앞서 기억한 암호)를 잇는다

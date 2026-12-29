@@ -10,18 +10,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p406');
-const DIR = 'C:\\Workspace\\mtask-p406-a';
+const DIR = labDir('mtask-p406-a');
 const B0 = { session: 'atrium-dev-p406', port: 48105, sim: 48106, cdp: 9586 };
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 const L = await import('./p59-lib.mjs');
 const ENV = {
   ATRIUM_TERMINAL_SESSION: B0.session, ATRIUM_HERDR_SESSION: B0.session, ATRIUM_PORT: String(B0.port),
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-p406-projects', ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p406',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-p406-projects'), ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p406',
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: String(B0.port),
   ATRIUM_WEB_HOSTS: `${L.NAME}:${B0.sim},localhost:${B0.sim}`,
 };

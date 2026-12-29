@@ -1,5 +1,5 @@
 // P25 창 시험: 왼쪽 레일의 DeepSeek 단추. 판: herdr 세션 atrium-dev-p25, 포트 47843, 이 워크트리의 backend/.dev(experiments/p25/tools/env.cjs).
-// 시험 폴더는 새로 만든 C:\Workspace\mtask-p25-ws\demo 하나. 대화 목록은 그 폴더의 대화만 읽는다.
+// 시험 폴더는 새로 만든 atrium-lab\mtask-p25-ws\demo 하나. 대화 목록은 그 폴더의 대화만 읽는다.
 // DeepSeek API를 쓰므로 턴은 한 번(권한 질문 하나가 드는 한 마디 지시)만 한다. 직접 명령 시험은 `echo` 뒤 `claude --model haiku`(지시는 보내지 않는다).
 // 사용: node experiments/p25/tools/e2e.cjs p25-deepseek.mjs
 // 차례: 1 레일 단추(대화상자 없음, 터미널 초점, 모델) → 2 노드·레일 로고 → 3 한 마디 지시와 승인 줄, hook 상태, 답 → 4 이어 가기(등록 확인, 잠재우고 깨우기)

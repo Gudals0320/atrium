@@ -10,17 +10,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p409');
-const DIR = 'C:\\Workspace\\mtask-p409-a';
+const DIR = labDir('mtask-p409-a');
 const B0 = { session: 'atrium-dev-p409', port: 48105, cdp: 9586 };
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 const ENV = {
   ATRIUM_TERMINAL_SESSION: B0.session, ATRIUM_HERDR_SESSION: B0.session, ATRIUM_PORT: String(B0.port),
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-p409-projects', ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p409',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-p409-projects'), ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p409',
 };
 Object.assign(process.env, ENV);
 fs.mkdirSync(OUT, { recursive: true });

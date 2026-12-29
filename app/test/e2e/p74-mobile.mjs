@@ -10,12 +10,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p74');
 const CONVOS = path.join(OUT, 'convos');
-const PROJ = process.env.P74_PROJ || 'C:\\Workspace\\mtask-p74-proj';
+const PROJ = process.env.P74_PROJ || labDir('mtask-p74-proj');
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A, baseOf } = L;
 const B0 = L.board({ session: 'atrium-dev-p74', port: 47894, sim: 47895, sim2: 47896 });

@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p71') throw new Error('MT_E2E_OUT=p71를 명령줄에서 준다');
 const STAGE = process.env.MT_P71_STAGE;
@@ -20,7 +21,7 @@ const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p71', '
 const ENV = T.P71_ENV;
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p71' || ENV.ATRIUM_PORT !== '47891') throw new Error('P71 판(atrium-dev-p71, 47891)만');
-for (const d of [T.REPO, T.LEAD]) if (!/^C:\\Workspace\\mtask-p71-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p71-*만: ${d}`);
+for (const d of [T.REPO, T.LEAD]) if (!labRe(/^mtask-p71-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p71-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger(`p71-wt-${STAGE}`);

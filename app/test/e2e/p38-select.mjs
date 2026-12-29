@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 const BOARDS = { p38: ['atrium-dev-p38', '47856', 'P38_ENV'], p42: ['atrium-dev-p42', '47860', 'P42_ENV'] };
 const B = BOARDS[process.env.MT_E2E_OUT];
@@ -20,7 +21,7 @@ const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', process.
 const ENV = Object.fromEntries(Object.entries(T[B[2]]).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== B[0] || ENV.ATRIUM_PORT !== B[1]) throw new Error(`${process.env.MT_E2E_OUT} 판(${B[0]}, ${B[1]})만`);
-if (!new RegExp(`^C:\\\\Workspace\\\\mtask-${process.env.MT_E2E_OUT}-`).test(T.DIR)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-${process.env.MT_E2E_OUT}-*만: ${T.DIR}`);
+if (!labRe(new RegExp(`^mtask-${process.env.MT_E2E_OUT}-`)).test(T.DIR)) throw new Error(`시험 폴더는 atrium-lab\\mtask-${process.env.MT_E2E_OUT}-*만: ${T.DIR}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const argv = process.argv.slice(2);

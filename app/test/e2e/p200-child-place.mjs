@@ -1,11 +1,12 @@
 // P200 창 확인: 새 하위 세션 자리. 부모(haiku) 하나에 하위 둘(haiku)을 띄우고, 줄 끝 바로 아래를 긴 메모(다른 것)로 막은 뒤 하위 둘을 더 띄운다.
 //   고치기 전: 셋째는 메모 아래로 멀리 내려간다. 고친 뒤: 부모 오른쪽 새 열(부모 위 끝 높이)에 서고, 넷째는 그 아래. 다른 노드와 메모는 옮기지 않는다.
-// 판: 따로 띄운 개발용 판(atrium-dev-p200, 47969, backend/.dev)만. 창 원격 디버깅 포트 9449. 시험 폴더 C:\Workspace\mtask-p200-a(새로 만든다, git 저장소가 아니다: 신뢰 질문 없음).
+// 판: 따로 띄운 개발용 판(atrium-dev-p200, 47969, backend/.dev)만. 창 원격 디버깅 포트 9449. 시험 폴더 atrium-lab\mtask-p200-a(새로 만든다, git 저장소가 아니다: 신뢰 질문 없음).
 // 부모는 haiku(첫 요청 없음, atrium child는 판이 띄운 에이전트에서만), 하위도 haiku(첫 요청 없음). 워크트리 상자 테두리 크기는 단위 시험(backend/test/p200.test.mjs)이 본다.
 // 실행: bash backend/.dev/clean-env.sh node app/test/e2e/p200-child-place.mjs <before|after|stop>. 결과 experiments/p200/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'after';
 if (!['before', 'after', 'stop'].includes(WHAT)) throw new Error('before|after|stop');
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p200');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p200-a';
+const DIR = labDir('mtask-p200-a');
 const BOARD = 'atrium-dev-p200', PORT = '47969', DEBUG = '9449';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

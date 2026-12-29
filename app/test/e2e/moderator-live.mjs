@@ -7,12 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup', BOARD = 'atrium-dev-moderator', PORT = '48163', SIM = 48263;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'moderator');
 // 신뢰 기록이 있는 경로를 다시 쓴다(git 저장소라 새 경로면 신뢰 질문이 뜬다). 끝에 지운다
-const A = process.env.MT_MODERATOR_REPO || 'C:\\Workspace\\mtask-p229-a', REMOTE = 'C:\\Workspace\\mtask-moderator-remote.git', CONVOS = 'C:\\Workspace\\mtask-moderator-projects';
+const A = process.env.MT_MODERATOR_REPO || labDir('mtask-p229-a'), REMOTE = labDir('mtask-moderator-remote.git'), CONVOS = labDir('mtask-moderator-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'moderator';
 const L59 = await import('./p59-lib.mjs');

@@ -2,7 +2,7 @@
 // - 창의 X 단추와 같은 닫기(BrowserWindow.close)는 창을 숨기고 페이지를 내린 뒤 메모리 압박을 알리고 창을 없앤다(main gpu-purge.mjs). 앱은 트레이에 남는다.
 // - 다시 연 창(트레이 '열기')의 가까이·중간·멀리 얼굴, 터미널 선명하게 다시 그리기(캔버스 장치 픽셀), 일하는 노드 둘레(.mt-node-run, 가까이 얼굴이 아닐 때만)가 닫기 전과 같다.
 // - 창이 닫힌 동안 트레이 메뉴와 트레이 알림(내 차례)이 그대로 돈다. 다시 열기 시간을 적는다.
-// 판: herdr 세션 atrium-dev-p113, 포트 47899, backend/.dev(백엔드를 CLI로 먼저 띄운다). 시험 폴더는 새로 만든 C:\Workspace\mtask-p113-e2e(git init 하지 않는다).
+// 판: herdr 세션 atrium-dev-p113, 포트 47899, backend/.dev(백엔드를 CLI로 먼저 띄운다). 시험 폴더는 새로 만든 atrium-lab\mtask-p113-e2e(git init 하지 않는다).
 // 세션: 셸 e01~e08(가까이 얼굴 터미널 8개), haiku eh1(일하는 둘레와 권한 질문). 끝에 모두 끈다.
 // 사용: MT_E2E_OUT=p113 node test/e2e/p113-reopen.mjs   (다른 판: MT_E2E_HERDR_SESSION, MT_E2E_PORT, MT_E2E_DEV, MT_E2E_DIR)
 import fs from 'node:fs';
@@ -12,8 +12,9 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, e2eBoard } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
-const B = e2eBoard({ session: 'atrium-dev-p113', port: '47899', dev: path.join(REPO, 'backend', '.dev'), dir: 'C:\\Workspace\\mtask-p113-e2e' });
+const B = e2eBoard({ session: 'atrium-dev-p113', port: '47899', dev: path.join(REPO, 'backend', '.dev'), dir: labDir('mtask-p113-e2e') });
 if (process.env.MT_E2E_OUT !== 'p113') throw new Error('MT_E2E_OUT=p113를 명령줄에서 준다');
 const DEV = B.dev;
 const DIR = B.dir;

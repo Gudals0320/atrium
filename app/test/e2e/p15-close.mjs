@@ -1,5 +1,5 @@
 // P15 창 시험: 노드의 X를 누르면 보관, 삭제, 취소가 뜬다. 삭제는 claude를 끄고 대화 기록을 휴지통으로 보내며 판에서 지운다(닫힌 목록, 대화 노드로 다시 뜨지 않음).
-// 보관은 끄고 보관함에 둔다. 판: herdr 세션 atrium-dev-p15, 포트 47830, backend/.dev/p15. 시험 폴더는 새로 만든 C:\Workspace\mtask-p15-ws\demo 하나,
+// 보관은 끄고 보관함에 둔다. 판: herdr 세션 atrium-dev-p15, 포트 47830, backend/.dev/p15. 시험 폴더는 새로 만든 atrium-lab\mtask-p15-ws\demo 하나,
 // 시험 claude는 haiku에 한 마디 지시. 대화 목록은 그 폴더의 대화만 읽는다. 사용: MT_E2E_OUT=p15 node test/e2e/p15-close.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, shot, logger, closeApp, e2eBoard } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
-const B = e2eBoard({ session: 'atrium-dev-p15', port: '47830', dev: path.join(REPO, 'backend', '.dev', 'p15'), dir: 'C:\\Workspace\\mtask-p15-ws\\demo' }); // P18: 다른 판에서 다시 돌릴 수 있게
+const B = e2eBoard({ session: 'atrium-dev-p15', port: '47830', dev: path.join(REPO, 'backend', '.dev', 'p15'), dir: labDir('mtask-p15-ws\\demo') }); // P18: 다른 판에서 다시 돌릴 수 있게
 if (!['p15', 'p18', 'p21'].includes(process.env.MT_E2E_OUT)) throw new Error('MT_E2E_OUT=p15를 명령줄에서 준다');
 const DEV = B.dev;
 const DIR = B.dir;

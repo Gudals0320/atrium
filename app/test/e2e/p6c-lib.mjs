@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { launch as launchApp, REPO, OUT, sleep, until, shot, logger, closeApp, waitState } from './harness.mjs';
 import { boardEnv, outName, dir } from './p11-board.mjs'; // P11: MT_E2E_BOARD=p11이면 P11 판에서
+import { labDir } from './lib/lab.mjs';
 
 const DEV = path.join(REPO, 'backend', '.dev');
 export const ENV = boardEnv({
@@ -16,7 +17,7 @@ export const ENV = boardEnv({
   MT_HERDR_SESSION: 'atrium-dev-p6c',
 });
 export const PROJ = path.join(DEV, 'proj'); // 저장소 쪽(셸만: claude는 신뢰 대화상자가 뜬다)
-export const PLAIN = dir('plain', 'C:\\Workspace\\mtask-p6c-plain'); // git이 아닌 폴더(claude 세션)
+export const PLAIN = dir('plain', labDir('mtask-p6c-plain')); // git이 아닌 폴더(claude 세션)
 
 if ((process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) && (process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) !== ENV.ATRIUM_HERDR_SESSION) throw new Error(`이 시험은 ${ENV.ATRIUM_HERDR_SESSION}에서만`);
 if (process.env.MT_E2E_OUT !== outName('p6c')) throw new Error('MT_E2E_OUT=p6c를 명령줄에서 준다(harness가 먼저 읽는다)');

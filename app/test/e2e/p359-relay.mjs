@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 // 키는 읽자마자 환경에서 뺀다(뒤에 띄우는 어떤 자식에게도 가지 않게)
@@ -15,8 +16,8 @@ delete process.env.ANTHROPIC_API_KEY;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p359', 'shots');
-const CONVOS = 'C:\\Workspace\\mtask-p359-projects';
-const F = 'C:\\Workspace\\mtask-p359-a';
+const CONVOS = labDir('mtask-p359-projects');
+const F = labDir('mtask-p359-a');
 const BOARD = 'atrium-dev-p359', PORT = '48104', DEBUG = 9585;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
@@ -199,7 +200,7 @@ async function nokey() {
     check('키가 없으면 비밀번호 칸과 저장 단추', type === 'password', type);
     await (await page.$('[data-role=api-key-panel]')).screenshot({ path: path.join(OUT, '4-api-key-empty.png') });
     let err = null;
-    try { await page.evaluate(() => window.__mt.api.call('session.spawn', { cwd: 'C:\\Workspace\\mtask-p359-a', launcher: 'claude-api', name: 'nokey2' })); } catch (e) { err = String(e.message || e); }
+    try { await page.evaluate((cwd) => window.__mt.api.call('session.spawn', { cwd, launcher: 'claude-api', name: 'nokey2' }), F); } catch (e) { err = String(e.message || e); }
     check('키가 없으면 API 런처가 까닭을 보이고 띄우지 않는다', err && !byName('nokey2'), err);
   } finally { await closeApp(app); }
 }

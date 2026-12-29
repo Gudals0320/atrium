@@ -1,12 +1,13 @@
 // P109 창 시험: 고른 노드가 없을 때 판에서 Space를 살짝 길게 누르면 전체 보기(fitAll)로 바뀌고, 그 밖에는 Space가 그 자리의 몫인지 본다.
 // 판: herdr 세션 atrium-dev-p109, 포트 47898, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9378. 창 안쪽 1920×1032.
-// 장면: C:\Workspace\mtask-p109-a(셸 a1, a2), C:\Workspace\mtask-p109-b(셸 b1). 셸만 띄운다(신뢰 질문 없음).
+// 장면: atrium-lab\mtask-p109-a(셸 a1, a2), atrium-lab\mtask-p109-b(셸 b1). 셸만 띄운다(신뢰 질문 없음).
 // P109_STAGE: run(기본) | clean(세션 끄기, 판 멈추기, 시험 폴더 지우기)
 // 결과는 experiments/p109/(git 밖).
 // 실행(워크트리 루트): sh backend/.dev/clean-env.sh node app/test/e2e/p109-space.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P109_STAGE || 'run';
 if (!['run', 'clean'].includes(STAGE)) throw new Error('P109_STAGE=run|clean');
@@ -14,7 +15,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p109');
 const CONVOS = path.join(OUT, 'convos');
-const F = { a: 'C:\\Workspace\\mtask-p109-a', b: 'C:\\Workspace\\mtask-p109-b' };
+const F = { a: labDir('mtask-p109-a'), b: labDir('mtask-p109-b') };
 const BOARD = { session: 'atrium-dev-p109', port: 47898, cdp: 9378 };
 const ENV = {
   ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),

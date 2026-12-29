@@ -1,5 +1,5 @@
 // P52 창 시험: 크롬 이슈 #4(사이드바 머리줄의 세는 값), #5(대화상자 Esc·초점, 전체 보기와 떠 있는 크롬, 고른 탭의 세션 수 색).
-// 판: herdr 세션 atrium-dev-p52, 포트 47871, 이 워크트리의 backend/.dev(experiments/p52/tools/env.cjs). 시험 폴더는 C:\Workspace\mtask-p52-*만.
+// 판: herdr 세션 atrium-dev-p52, 포트 47871, 이 워크트리의 backend/.dev(experiments/p52/tools/env.cjs). 시험 폴더는 atrium-lab\mtask-p52-*만.
 // 사용: node experiments/p52/tools/e2e.cjs p52-chrome.mjs [--tag 이름] [--only 사례,...] [--no-claude]
 // 결과: experiments/p52/<tag>.json, 스크린숏 <tag>-*.png
 import fs from 'node:fs';
@@ -9,13 +9,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p52') throw new Error('MT_E2E_OUT=p52를 명령줄에서 준다(experiments/p52/tools/e2e.cjs)');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p52', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P52_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p52' || ENV.ATRIUM_PORT !== '47871') throw new Error('p52 판(atrium-dev-p52, 47871)만');
-for (const d of [T.DIR, T.DIR2]) if (!/^C:\\Workspace\\mtask-p52-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p52-*만: ${d}`);
+for (const d of [T.DIR, T.DIR2]) if (!labRe(/^mtask-p52-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p52-*만: ${d}`);
 
 const argv = process.argv.slice(2);
 const TAG = argv.includes('--tag') ? argv[argv.indexOf('--tag') + 1] : 'p52-chrome';

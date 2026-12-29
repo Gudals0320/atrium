@@ -7,14 +7,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev', 'k13');
 const OUT = path.join(REPO, 'experiments', 'k13', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-k13-projects';
-const F = 'C:\\Workspace\\mtask-p211-a'; // AGY 신뢰 기록이 있는 시험 경로(.atrium/testing.md)
+const CONVOS = labDir('mtask-k13-projects');
+const F = labDir('mtask-p211-a'); // AGY 신뢰 기록이 있는 시험 경로(.atrium/testing.md)
 const REL = '프로젝트/2차발표-new/최종발표자료/3d-viewer/사용법.txt';
 const ABS = path.join(F, ...REL.split('/'));
 const BOARD = 'atrium-dev-k13', PORT = '48133', DEBUG = '9533';

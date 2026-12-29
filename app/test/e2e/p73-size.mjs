@@ -1,6 +1,6 @@
 // P73 창 시험: 세션 크기(방향 × 종횡비 × 단계), 새 세션 크기, 혼자인 세션의 고른 노드 막대, 덩어리 바깥 비율(16:9 ↔ 4:3, 테두리 끌기 뒤 꺼짐),
 // H·V 배치 틀, 덩어리 안 분할선이 끌리지 않음, 눌러서 확대(크롬을 뺀 남은 칸을 98% 채움).
-// 판: herdr 세션 atrium-dev-p73, 포트 47893, 이 워크트리의 backend/.dev(data, app). 시험 폴더는 새로 만든 C:\Workspace\mtask-p73-ws 하나.
+// 판: herdr 세션 atrium-dev-p73, 포트 47893, 이 워크트리의 backend/.dev(data, app). 시험 폴더는 새로 만든 atrium-lab\mtask-p73-ws 하나.
 // 셸 넷(s1~s4)과 claude --model haiku 하나(h1)를 띄운다. 신뢰 대화상자가 떠도 누르지 않는다. 결과는 experiments/p73/(git 밖).
 // 사용(app 폴더에서, 판 값이 없는 셸로): MT_E2E_OUT=p73 node test/e2e/p73-size.mjs [--clean]
 import fs from 'node:fs';
@@ -10,11 +10,12 @@ import { launch, closeApp, shot, logger, sleep, REPO, OUT } from './harness.mjs'
 import { assertTestBoard } from './p9-guard.mjs';
 import { loadConfig } from '../../../backend/src/config.mjs';
 import { hcStateDir } from '../../../backend/src/hc/core.mjs'; // P129: 이 판의 hc 상태 폴더(세션을 지우는 자리)
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p73') throw new Error('MT_E2E_OUT=p73을 명령줄에서 준다');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_)/.test(k)) throw new Error(`판 값이 든 셸에서 돌리지 않는다(${k}). backend/.dev/clean-env.sh로 부른다`);
 const DEV = path.join(REPO, 'backend', '.dev');
-const WS = 'C:\\Workspace\\mtask-p73-ws';
+const WS = labDir('mtask-p73-ws');
 const FIX = path.join(DEV, 'fixture-projects-p73');
 const ENV = {
   ATRIUM_HERDR_SESSION: 'atrium-dev-p73', ATRIUM_PORT: '47893',

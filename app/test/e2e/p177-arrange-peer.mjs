@@ -1,6 +1,6 @@
 // P177 창 시험: 정리가 동료 세션을 하위처럼 작게 만들지 않는다.
 // 판: 터미널 세션 atrium-dev-p177, 포트 47946, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9426.
-// 장면(새로 만든 시험 폴더 C:\Workspace\mtask-p177-a, git 저장소가 아니다, 세션은 모두 셸):
+// 장면(새로 만든 시험 폴더 atrium-lab\mtask-p177-a, git 저장소가 아니다, 세션은 모두 셸):
 //   lead, peer-b(lead가 띄운 계보 자식 + 동료 관계 = --peer와 같은 꼴), worker-c(lead의 하위), peer-d(따로 띄운 세션, 사람이 lead의 동료로 정한다)
 // P177_STAGE=run(장면을 만들고 정리 전·뒤를 찍고 되돌린다) | clean(세션 끄기, 판 멈추기, 시험 폴더 지우기). P177_TAG: 그림 이름 앞붙이(before|after, 고치기 전·뒤 코드)
 // 결과는 experiments/p177/(git 밖).
@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P177_STAGE || 'run';
 const TAG = process.env.P177_TAG || 'after';
@@ -15,12 +16,12 @@ if (!['run', 'clean'].includes(STAGE)) throw new Error('P177_STAGE=run|clean');
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p177');
-const FOLDER = 'C:\\Workspace\\mtask-p177-a';
+const FOLDER = labDir('mtask-p177-a');
 const BOARD = { session: 'atrium-dev-p177', port: 47946, cdp: 9426 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
-  ATRIUM_CLAUDE_PROJECTS: 'C:\\Workspace\\mtask-p177-none', ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p177',
+  ATRIUM_CLAUDE_PROJECTS: labDir('mtask-p177-none'), ATRIUM_CLAUDE_DESKTOP: 'none', MT_E2E_OUT: 'p177',
 };
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k]; // 실제 판의 값을 물려받지 않는다
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

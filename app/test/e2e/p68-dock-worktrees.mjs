@@ -12,13 +12,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p68') throw new Error('MT_E2E_OUT=p68를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p68', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P68_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p68' || ENV.ATRIUM_PORT !== '47895') throw new Error('P68 판(atrium-dev-p68, 47895)만');
-for (const d of [T.REPO, ...T.WTS]) if (!/^C:\\Workspace\\mtask-p68-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p68-*만: ${d}`);
+for (const d of [T.REPO, ...T.WTS]) if (!labRe(/^mtask-p68-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p68-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger('p68-dock-worktrees');

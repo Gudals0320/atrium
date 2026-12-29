@@ -10,7 +10,7 @@
 // 쓰기:
 //   import { boardAgent } from './lib/board-agent.mjs';
 //   const ag = boardAgent({ env: ENV });                          // ENV: 판 값 한 벌(lib/dev-board.mjs devBoardEnv)
-//   await ag.lead('lead', { cwd: FOLDER });                       // haiku를 띄워 ready까지(말을 걸지 않는다)
+//   await ag.lead('lead', { cwd: FOLDER });                       // FOLDER: labDir('mtask-<작업>-a')(lib/lab.mjs). haiku를 띄워 ready까지(말을 걸지 않는다)
 //   const c = await ag.ask('lead', '어느 안으로 갈까요?', { options: ['A', 'B'] });
 //   await ag.todo('lead', 'npm 캐시 확인', { cmds: ['npm cache verify'] });
 //   await ag.expectCards(2, { session: 'lead' });
@@ -21,6 +21,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isolationProblems, isolationMessage, stripBoardEnv, sessionOf } from './dev-board.mjs';
+import { LAB, oldPlace } from './lab.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const CHILD = path.join(REPO, 'backend', 'bin', 'atrium-child.mjs');
@@ -145,12 +146,12 @@ export function boardAgent({ env, call = null, procEnv = process.env, tokenOf = 
     async lead(name, { cwd, model = 'haiku', readyMs = 180000 } = {}) {
       let s = (await sessions()).find((x) => x.name === name);
       if (s && (s.kind || 'claude') === 'shell') fail('shell_session', `${name}은 이미 셸 세션이다`, '다른 이름으로 haiku 리드를 띄운다');
-      if (!s) { if (!cwd) fail('no_cwd', 'lead: 띄울 폴더(cwd)를 준다', 'C:\\Workspace\\mtask-<작업>-a처럼 새로 만든 폴더'); await api('session.spawn', { cwd, name, model }); }
+      if (!s) { if (!cwd) fail('no_cwd', 'lead: 띄울 폴더(cwd)를 준다', "labDir('mtask-<작업>-a')(lib/lab.mjs)로 정한 새 폴더"); if (oldPlace(cwd)) fail('old_place', `${cwd}: 시험 폴더의 옛 자리다(${LAB} 밖)`, "labDir('mtask-<작업>-a')(lib/lab.mjs)를 쓴다"); await api('session.spawn', { cwd, name, model }); }
       const t0 = Date.now();
       for (;;) {
         s = (await sessions()).find((x) => x.name === name);
         if (s && s.state === 'ready') return s;
-        if (s && s.state === 'trust_wait') fail('needs_trust', `${name}이 신뢰 질문에서 멈췄다`, '신뢰된 폴더(C:\\Workspace 아래 git이 아닌 새 폴더)에 띄운다. 신뢰는 대신 답하지 않는다');
+        if (s && s.state === 'trust_wait') fail('needs_trust', `${name}이 신뢰 질문에서 멈췄다`, 'labDir(lib/lab.mjs)의 git이 아닌 새 폴더에 띄운다. 신뢰는 대신 답하지 않는다');
         if (Date.now() - t0 > readyMs) fail('not_ready', `${name}이 ${readyMs / 1000}초 안에 ready가 되지 않았다(${s ? s.state : '없음'})`, '판 화면(atrium --dev get <이름>)을 본다');
         await sleep(1500);
       }

@@ -1,7 +1,7 @@
 // P284 창 시험: 결정 카드. PC "결정 n" 알약·목록·세션 카드 표식(ko·en 그림), 보기 단추로 답 → 리드에 "[결정]" 글,
 // 무시 → 리드에 아무것도 안 감. 직접 쓴 글이 답일 때만 닫는 것은 card-answer.mjs.
 // 판: 따로 띄운 개발용 판(atrium-dev-p284, 48034, backend/.dev)만. 창의 원격 디버깅 포트 9515. 한 번에 한 창만.
-//   haiku 리드(lead, 시험 폴더 C:\Workspace\mtask-p284-a)가 atrium ask로 남긴 진짜 카드를 쓴다(흉내 없음).
+//   haiku 리드(lead, 시험 폴더 atrium-lab\mtask-p284-a)가 atrium ask로 남긴 진짜 카드를 쓴다(흉내 없음).
 // 실행: node app/test/e2e/p284-decisions.mjs <pc|pc-flow> [round]
 // 결과는 워크트리의 experiments/p284/<round>/(저장소 밖).
 import fs from 'node:fs';

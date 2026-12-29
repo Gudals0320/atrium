@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
@@ -16,8 +17,8 @@ const ONLY = process.argv.slice(4);
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p442', ['call', 'screen'].includes(WHAT) ? 'misc' : TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p442-projects';
-const A = 'C:\\Workspace\\mtask-p442-a';
+const CONVOS = labDir('mtask-p442-projects');
+const A = labDir('mtask-p442-a');
 const BOARD = 'atrium-dev-p442', PORT = '48134';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 const ENV = {

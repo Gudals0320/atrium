@@ -9,13 +9,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const STAGE = process.env.P76_STAGE || 'after';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p76');
 const CONVOS = path.join(OUT, 'convos');
-const PROJ = process.env.P76_PROJ || 'C:\\Workspace\\mtask-p76-proj';
+const PROJ = process.env.P76_PROJ || labDir('mtask-p76-proj');
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A, baseOf } = L;
 const B0 = L.board({ session: 'atrium-dev-p76', port: 47897, sim: 47898, sim2: 47899 });

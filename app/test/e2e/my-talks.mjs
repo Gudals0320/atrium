@@ -8,11 +8,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'pc', BOARD = 'atrium-dev-talks', PORT = '48147', SIM = 48247;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'my-talks-impl');
-const CONVOS = 'C:\\Workspace\\mtask-talks-projects', PROJ = ['web', 'api-server', 'blog', 'ios', 'infra', 'design-kit', 'data', 'docs', 'payments', 'search', 'mail', 'labs', 'admin', 'partners', 'landing', 'analytics', 'billing', 'mobile-web', 'support', 'releases', 'etl', 'auth', 'tokens', 'qa'], DIRS = PROJ.map((x) => 'C:\\Workspace\\mtask-' + x);
+const CONVOS = labDir('mtask-talks-projects'), PROJ = ['web', 'api-server', 'blog', 'ios', 'infra', 'design-kit', 'data', 'docs', 'payments', 'search', 'mail', 'labs', 'admin', 'partners', 'landing', 'analytics', 'billing', 'mobile-web', 'support', 'releases', 'etl', 'auth', 'tokens', 'qa'], DIRS = PROJ.map((x) => labDir('mtask-' + x));
 const GROUPS = [['제품', 0, 4], ['내부 도구', 4, 9], ['실험', 9, 24]]; // 사이드바의 폴더. 이 차례가 "내 대화"의 차례다(NAMES와 같다)
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
@@ -21,8 +22,9 @@ const ENV = { ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIU
   ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'talks-none-', ATRIUM_USAGE_PROBE: 'off',
   ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT, ATRIUM_WEB_HOSTS: L59.NAME + ':' + SIM + ',localhost:' + SIM };
 Object.assign(process.env, ENV);
-for (const d of [OUT, CONVOS, ...DIRS]) fs.mkdirSync(d, { recursive: true });
-for (const d of DIRS) fs.writeFileSync(path.join(d, 'README.md'), '# 시험 폴더\n');
+fs.mkdirSync(OUT, { recursive: true });
+if (WHAT !== 'stop') for (const d of [CONVOS, ...DIRS]) fs.mkdirSync(d, { recursive: true });
+if (WHAT !== 'stop') for (const d of DIRS) fs.writeFileSync(path.join(d, 'README.md'), '# 시험 폴더\n');
 const { logger, sleep, launch, closeApp } = await import('./harness.mjs');
 (await import('./p9-guard.mjs')).assertTestBoard(ENV, { root: DEV });
 const { Backend } = await import('../../../backend/src/backend.mjs');
@@ -589,7 +591,7 @@ async function live() {
 }
 async function stop() {
   const ids = idsOf(); for (const n of [...NAMES, SPARE]) { try { if (ids[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
-  try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
+  for (const a of [['terminal', 'stop', '--yes'], ['backend', 'stop']]) { try { log(atrium(...a).trim().slice(0, 200)); } catch (e) { log(a.join(' ') + ' ' + e.message.slice(0, 200)); } }
 }
 
 try { await { setup, pc, settle, mem, phone, both, old, live, look, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }

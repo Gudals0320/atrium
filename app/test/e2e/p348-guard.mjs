@@ -1,11 +1,12 @@
 // P348 실시험: 전환 구분(잠재우기·깨우기를 여러 번 해도 폭주 배지·카드 없음), 곧바로 배지(코어 둘 CPU 자식), 측정 간격·비용, 창 그림(ko).
-// 판: 따로 띄운 개발용 판(atrium-dev-p348, 48094, 창 원격 디버깅 9575, backend/.dev)만 쓴다. 시험 폴더 C:\Workspace\mtask-p348-a(claude haiku 둘: p348-a1, p348-a2),
-//   C:\Workspace\mtask-p348-b(셸 p348-sh). 가짜 자식 busy2.js(일꾼 스레드 셋이 바쁜 고리, 150초 뒤 스스로 끝남)는 셸 세션에서 띄운다. stop에서 남은 것을 PID로 정리한다.
+// 판: 따로 띄운 개발용 판(atrium-dev-p348, 48094, 창 원격 디버깅 9575, backend/.dev)만 쓴다. 시험 폴더 atrium-lab\mtask-p348-a(claude haiku 둘: p348-a1, p348-a2),
+//   atrium-lab\mtask-p348-b(셸 p348-sh). 가짜 자식 busy2.js(일꾼 스레드 셋이 바쁜 고리, 150초 뒤 스스로 끝남)는 셸 세션에서 띄운다. stop에서 남은 것을 PID로 정리한다.
 // 실행: node app/test/e2e/p348-guard.mjs <setup|cycles <n>|busy|shots|status|stop>
 // 결과(기록·그림)는 워크트리의 experiments/p348/(저장소 밖): samples-*.jsonl(측정마다 세션 줄), results.jsonl.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'status';
 const ARG = process.argv[3] || '';
@@ -13,7 +14,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p348');
 const CONVOS = path.join(REPO, 'experiments', 'p348', 'convos');
-const DIRS = { a: 'C:\\Workspace\\mtask-p348-a', b: 'C:\\Workspace\\mtask-p348-b' };
+const DIRS = { a: labDir('mtask-p348-a'), b: labDir('mtask-p348-b') };
 const BOARD = 'atrium-dev-p348', PORT = '48094', DEBUG = 9575;
 const AGENTS = ['p348-a1', 'p348-a2'];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];

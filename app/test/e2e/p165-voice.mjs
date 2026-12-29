@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
@@ -19,7 +20,7 @@ const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'voice-local');
 const CONVOS = path.join(OUT, 'convos');
 const WAV = path.join(OUT, 'ko.wav');
-const DIR = 'C:\\Workspace\\mtask-vl-a';
+const DIR = labDir('mtask-vl-a');
 const NAME = 'vl-w';
 const PORT = '47961', SIM = 47962;
 const VOICE_ENV = Object.fromEntries(['ATRIUM_VOICE_PYTHON', 'ATRIUM_VOICE_HF_HOME'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])); // 부를 때 준 엔진 환경(지우기 전에 받아 둔다)

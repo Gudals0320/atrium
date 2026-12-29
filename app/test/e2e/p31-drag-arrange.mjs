@@ -8,13 +8,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p31') throw new Error('MT_E2E_OUT=p31를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p31', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P31_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p31' || ENV.ATRIUM_PORT !== '47849') throw new Error('P31 판(atrium-dev-p31, 47849)만');
-for (const d of [T.REPO, T.WT_A, T.DIR_B, T.DIR_C]) if (!/^C:\\Workspace\\mtask-p31-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p31-*만: ${d}`);
+for (const d of [T.REPO, T.WT_A, T.DIR_B, T.DIR_C]) if (!labRe(/^mtask-p31-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p31-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger('p31-drag-arrange');

@@ -1,19 +1,20 @@
 // P172 창 시험: 전달 대기열. (1) 일하는 세션에 글 셋 이상 → 한 상자로 묶임, 위·아래 단추와 Alt+↑·↓로 순서 바꾸기, 수정·취소, 바꾼 순서대로 들어감
 // (2) 바로 보내기: 일하는 Claude Code에 지금 입력 칸으로 넣어 대기 메시지(스티어링)가 된다. 휴대폰 대기 글 줄은 photo-phone.mjs·held-overflow.mjs가 본다.
 // 판: 따로 띄운 개발용 판(atrium-dev-p172, 47941, backend/.dev)만 쓴다. 창의 원격 디버깅 포트 9421. 한 번에 한 창만(메모리).
-//   시험 폴더 C:\Workspace\mtask-p172-a(그 폴더의 .claude/settings.local.json이 ping만 허용해 오래 도는 턴을 만든다)에 haiku 세션 p172-w를 띄운다.
+//   시험 폴더 atrium-lab\mtask-p172-a(그 폴더의 .claude/settings.local.json이 ping만 허용해 오래 도는 턴을 만든다)에 haiku 세션 p172-w를 띄운다.
 // 실행: sh backend/.dev/clean-env.sh node app/test/e2e/p172-queue.mjs <setup|queue|steer|stop>
 // 결과는 워크트리의 experiments/p172/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p172');
 const CONVOS = path.join(REPO, 'experiments', 'p172', 'convos');
-const DIR = 'C:\\Workspace\\mtask-p172-a';
+const DIR = labDir('mtask-p172-a');
 const NAME = 'p172-w';
 const PORT = '47941';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];

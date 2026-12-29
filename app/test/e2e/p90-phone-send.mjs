@@ -7,12 +7,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p90');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p90-a';
+const DIR = labDir('mtask-p90-a');
 const L = await import('./p59-lib.mjs');
 const { NAME, LOGIN, LAPTOP_A } = L;
 const B0 = L.board({ session: 'atrium-dev-p90', port: 47898, sim: 47895, sim2: 47896 });

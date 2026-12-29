@@ -1,5 +1,5 @@
 // P370 실시험: 메모리 알약 펼침 맨 위의 추이 그림(직전 30분). 세션 몇 개를 실제로 돌려 고리를 채우고(경보·잠재우기 표시 포함) 창 그림을 찍는다.
-// 판: 따로 띄운 개발용 판(atrium-dev-p370, 48105, 창 원격 디버깅 9586, backend/.dev)만 쓴다. 시험 폴더 C:\Workspace\mtask-p370-b(git도 .claude/settings.json도 없는 새 폴더라
+// 판: 따로 띄운 개발용 판(atrium-dev-p370, 48105, 창 원격 디버깅 9586, backend/.dev)만 쓴다. 시험 폴더 atrium-lab\mtask-p370-b(git도 .claude/settings.json도 없는 새 폴더라
 //   신뢰 창 없이 뜬다, P363): claude haiku 둘(p370-b1, p370-b2, 잠재우기용)과 셸 p370-sh. 가짜 일꾼 busy.js(일꾼 스레드 셋이 바쁜 고리, 인자 초 뒤 스스로 끝남)는
 //   셸에 제어기 입력(atrium input)으로 띄운다(셸 패널은 늘 무거움 표시). stop에서 남은 것을 PID로 정리한다. 신뢰 창은 누구도 대신 받지 않는다.
 // 실행: node app/test/e2e/p370-trend.mjs <setup|drive [분]|shots|empty|status|stop>
@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'status';
 const ARG = process.argv[3] || '';
@@ -14,7 +15,7 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p370');
 const CONVOS = path.join(REPO, 'experiments', 'p370', 'convos');
-const DIRS = { a: 'C:\\Workspace\\mtask-p370-a', b: 'C:\\Workspace\\mtask-p370-b' };
+const DIRS = { a: labDir('mtask-p370-a'), b: labDir('mtask-p370-b') };
 const BOARD = 'atrium-dev-p370', PORT = '48105', DEBUG = 9586;
 const AGENTS = ['p370-b1', 'p370-b2'];
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];

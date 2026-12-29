@@ -1,5 +1,5 @@
 // P27 창 시험: 워크트리 영역(P35부터 리포 영역 안의 노란 상자, 화살표 없음). 판: herdr 세션 atrium-dev-p27, 포트 47846, 이 워크트리의 backend/.dev(experiments/p27/tools/env.cjs).
-// 시험 저장소 C:\Workspace\mtask-p27-repo를 새로 git init하고 워크트리 둘(저장소 안 .claude\worktrees\feat-a, 저장소 밖 mtask-p27-wt-b)을 만든다.
+// 시험 저장소 atrium-lab\mtask-p27-repo를 새로 git init하고 워크트리 둘(저장소 안 .claude\worktrees\feat-a, 저장소 밖 mtask-p27-wt-b)을 만든다.
 // 세션은 셸 노드만 쓰고(신뢰 대화상자가 없다), 판 밖 대화는 고정 자료(backend/.dev/p27-projects)로 둔다. claude는 띄우지 않는다.
 // 사용: node experiments/p27/tools/e2e.cjs p27-worktrees.mjs [--fresh]
 // 차례: 1 워크트리 둘 → 영역 둘과 화살표 → 2 셸·대화 노드가 그 영역에 → 3 리포 영역을 끌면 함께, 워크트리 영역만 끌면 그것만
@@ -11,13 +11,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p27') throw new Error('MT_E2E_OUT=p27를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p27', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P27_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p27' || ENV.ATRIUM_PORT !== '47846') throw new Error('P27 판(atrium-dev-p27, 47846)만');
-for (const d of [T.REPO, T.WT_B]) if (!/^C:\\Workspace\\mtask-p27-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p27-*만: ${d}`);
+for (const d of [T.REPO, T.WT_B]) if (!labRe(/^mtask-p27-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p27-*만: ${d}`);
 fs.mkdirSync(OUT, { recursive: true });
 
 const log = logger('p27-worktrees');

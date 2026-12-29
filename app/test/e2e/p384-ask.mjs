@@ -10,12 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const MODEL = process.argv[3] || 'anthropic-subscription/claude-haiku-5-5'; // 이 PC의 OmO ChatGPT 자격은 만료(P381)
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
-const A = 'C:\\Workspace\\mtask-p384-a', CONVOS = 'C:\\Workspace\\mtask-p384-projects';
+const A = labDir('mtask-p384-a'), CONVOS = labDir('mtask-p384-projects');
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = 'p384';
 const { devBoardEnv, assertIsolated } = await import('./lib/dev-board.mjs');
@@ -164,7 +165,7 @@ async function stop() {
   try { log(atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('terminal stop', e.message.slice(0, 200)); }
   try { log(atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('backend stop', e.message.slice(0, 200)); }
   const hc = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'herdr-core', 'atrium-dev-p384');
-  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--C--Workspace-mtask-p384-a--');
+  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--' + labSlug('mtask-p384-a') + '--');
   for (const d of [hc, omoDir, A, CONVOS]) { try { fs.rmSync(d, { recursive: true, force: true }); log('지움', d); } catch (e) { log('못 지움', d, e.message); } }
 }
 

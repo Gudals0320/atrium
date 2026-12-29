@@ -3,19 +3,20 @@
 //   A → C: 상자 기본(하위) 그대로 → 사람이 정한 하위(P263부터 고른 관계를 늘 적는다).
 //   A → B 선 기록의 토글로 독립 → 사람이 정한 독립(선은 남음), 다시 하위로 → 사람이 정한 하위.
 // 판: 따로 띄운 개발용 판(atrium-dev-p175, 47944, backend/.dev)만 쓴다. 창 원격 디버깅 포트 9424. 한 번에 한 창만(메모리).
-//   A·B·C 모두 claude --model haiku. 시험 폴더 C:\Workspace\mtask-p175-a(새로 만든다).
+//   A·B·C 모두 claude --model haiku. 시험 폴더 atrium-lab\mtask-p175-a(새로 만든다).
 // 실행: bash backend/.dev/run-clean.sh node app/test/e2e/p175-link-rel.mjs <run|stop>
 // 결과는 워크트리의 experiments/p175/(저장소 밖).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'run';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p175');
 const CONVOS = path.join(OUT, 'convos');
-const DIR = 'C:\\Workspace\\mtask-p175-a';
+const DIR = labDir('mtask-p175-a');
 const BOARD = 'atrium-dev-p175', PORT = '47944', DEBUG = '9424';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

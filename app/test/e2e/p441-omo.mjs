@@ -7,13 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p441', 'real');
-const CONVOS = 'C:\\Workspace\\mtask-p441-projects';
-const A = 'C:\\Workspace\\mtask-p441-a';
+const CONVOS = labDir('mtask-p441-projects');
+const A = labDir('mtask-p441-a');
 const BOARD = 'atrium-dev-p441', PORT = '48133';
 const MODEL = process.env.P441_MODEL || 'anthropic-subscription/claude-haiku-5-5';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
@@ -41,7 +42,7 @@ const events = (n, kinds, limit = 600) => call('session.events', { session: n, l
 const ag = () => boardAgent({ env: ENV });
 const strip = (t) => String(t || '').replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '').replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, '');
 const snap = (name, tag) => { try { const t = strip(call('terminal.snapshot', { session: name }).text); fs.writeFileSync(path.join(OUT, 'screen-' + name + '-' + tag + '.txt'), t); return t; } catch (e) { log('snap ' + e.message.slice(0, 160)); return ''; } };
-const OMO_DIR = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--C--Workspace-mtask-p441-a--');
+const OMO_DIR = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--' + labSlug('mtask-p441-a') + '--');
 // OmO 기록의 user 메시지(전문)와 도구 결과 글
 function recordOf(sid) {
   let f = null; try { f = fs.readdirSync(OMO_DIR).find((x) => x.includes(sid) && x.endsWith('.jsonl')); } catch { f = null; }

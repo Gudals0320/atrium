@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
@@ -17,9 +18,9 @@ const SEC = Number(process.env.MT_AGY_SEC || 70);
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'agy-wait', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-agywait-projects';
-const LEAD_DIR = 'C:\\Workspace\\mtask-agywait-a';
-const AGY_DIR = 'C:\\Workspace\\mtask-p211-a';
+const CONVOS = labDir('mtask-agywait-projects');
+const LEAD_DIR = labDir('mtask-agywait-a');
+const AGY_DIR = labDir('mtask-p211-a');
 const BOARD = 'atrium-dev-agywait', PORT = '48173';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE$|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID$|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE$)/.test(k)) delete process.env[k];
 const ENV = {

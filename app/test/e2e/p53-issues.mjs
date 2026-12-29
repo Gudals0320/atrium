@@ -1,5 +1,5 @@
 // P53 창 시험: 작은 이슈 #8(저장소 밖 대화 카드의 "⎇ HEAD"), #9(영어 "Prompt" 두 뜻), #10(첫 시작을 재시작으로 셈)을 빈 판에서 재현·확인한다.
-// 판: herdr 세션 atrium-dev-p53, 포트 47872, 이 워크트리의 backend/.dev. 시험 폴더는 C:\Workspace\mtask-p53-*만. 세션은 셸만.
+// 판: herdr 세션 atrium-dev-p53, 포트 47872, 이 워크트리의 backend/.dev. 시험 폴더는 atrium-lab\mtask-p53-*만. 세션은 셸만.
 // 사용(app에서): MT_E2E_OUT=p53 node test/e2e/p53-issues.mjs [--tag 이름]
 //   매번 백엔드를 멈추고 판 데이터와 창 프로필을 지운 뒤 시작한다(첫 시작을 보려고).
 // 결과: experiments/p53/p53-<tag>.json, 스크린숏 p53-<tag>-*.png
@@ -8,11 +8,12 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { launch, closeApp, logger, sleep, until, REPO, OUT } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir, labRe, labSlug } from './lib/lab.mjs';
 
 const argv = process.argv.slice(2);
 const TAG = `p53-${argv.includes('--tag') ? argv[argv.indexOf('--tag') + 1] : 'run'}`;
 const DEV = path.join(REPO, 'backend', '.dev');
-const DIR = 'C:\\Workspace\\mtask-p53-plain'; // git 저장소가 아닌 폴더
+const DIR = labDir('mtask-p53-plain'); // git 저장소가 아닌 폴더
 const ENV = {
   ATRIUM_HERDR_SESSION: 'atrium-dev-p53', ATRIUM_PORT: '47872',
   ATRIUM_DATA_DIR: path.join(DEV, 'data'), ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
@@ -20,7 +21,7 @@ const ENV = {
   ATRIUM_TEST_PREFIX: 'p53-never-', // 기본(mtask-)이면 시험 폴더의 대화가 missed로 빠져 카드가 뜨지 않는다
 };
 assertTestBoard(ENV, { root: DEV });
-if (!/^C:\\Workspace\\mtask-p53-/.test(DIR)) throw new Error('시험 폴더는 C:\\Workspace\\mtask-p53-*만');
+if (!labRe(/^mtask-p53-/).test(DIR)) throw new Error('시험 폴더는 atrium-lab\\mtask-p53-*만');
 
 const log = logger(TAG);
 const results = [];
@@ -40,7 +41,7 @@ for (const d of [DIR, ENV.ATRIUM_CLAUDE_PROJECTS, ENV.ATRIUM_CLAUDE_SESSIONS]) f
 const convId = '5e53a0de-0000-4000-8000-000000000053';
 const now = Date.now();
 const rec = (o, dt) => JSON.stringify({ cwd: DIR, sessionId: convId, version: '2.1.318', gitBranch: 'HEAD', entrypoint: 'cli', timestamp: new Date(now - 600000 + dt).toISOString(), ...o });
-const projDir = path.join(ENV.ATRIUM_CLAUDE_PROJECTS, 'C--Workspace-mtask-p53-plain');
+const projDir = path.join(ENV.ATRIUM_CLAUDE_PROJECTS, labSlug('mtask-p53-plain'));
 fs.mkdirSync(projDir, { recursive: true });
 fs.writeFileSync(path.join(projDir, `${convId}.jsonl`), [
   rec({ type: 'user', uuid: 'p53-u1', message: { role: 'user', content: 'p53 outside convo: say ok' } }, 0),

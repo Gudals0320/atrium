@@ -1,18 +1,19 @@
 // P289 창 시험: 이름 붙은 Claude Code 세션(위 가로줄에 이름이 끼어 그려진다)에 일하는 중 "지금 넣기"(스티어링).
 // 판: 터미널 세션 atrium-dev-p289, 포트 48039, 이 워크트리의 backend/.dev(data, app). 창의 원격 디버깅 포트 9520.
-// 장면(새 폴더 C:\\Workspace\\mtask-p289-a, git 아님): claude haiku "lead"를 띄우고 /rename으로 이름을 붙인다. ping으로 긴 턴을 만든다.
+// 장면(새 폴더 atrium-lab\\mtask-p289-a, git 아님): claude haiku "lead"를 띄우고 /rename으로 이름을 붙인다. ping으로 긴 턴을 만든다.
 // 단계: setup | run <before|after> | stop. before는 고치기 전 백엔드(P289_BACKEND), after는 이 워크트리 백엔드로 띄운 뒤 돈다.
 // 결과는 experiments/p289/<round>/(git 밖)
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labRe } from './lib/lab.mjs';
 
 const [STAGE = 'run', ROUND = 'after'] = process.argv.slice(2);
 if (!['setup', 'run', 'stop'].includes(STAGE)) throw new Error('단계: setup | run <round> | stop');
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p289', ROUND);
-const CONVOS = 'C:\\Workspace\\mtask-p289-projects';
+const CONVOS = labDir('mtask-p289-projects');
 const BOARD = { session: 'atrium-dev-p289', port: 48039, cdp: 9520 };
 const ENV = {
   ATRIUM_TERMINAL_SESSION: BOARD.session, ATRIUM_HERDR_SESSION: BOARD.session, ATRIUM_PORT: String(BOARD.port),
@@ -35,8 +36,8 @@ const sessions = () => call('session.list');
 const lead = () => sessions().find((s) => s.name === 'lead');
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail !== '' ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail).slice(0, 1600)}` : ''}`); };
-const F = 'C:\\Workspace\\mtask-p289-a';
-if (!/^C:\\Workspace\\mtask-p289-[a-z]+$/.test(F)) throw new Error('시험 폴더는 C:\\Workspace\\mtask-p289-*만');
+const F = labDir('mtask-p289-a');
+if (!labRe(/^mtask-p289-[a-z]+$/).test(F)) throw new Error('시험 폴더는 atrium-lab\\mtask-p289-*만');
 const screenText = () => atrium('screen', 'lead', '--text');
 
 async function setup() {

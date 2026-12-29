@@ -1,6 +1,6 @@
 // P20 창 시험: 초록 강조색, 내 차례는 주황(주의색), Claude 심볼(노드는 바탕 없음, 레일 단추는 주황 바탕), 명령 입력의 Atrium 로고,
 // 처음 화면(로고와 텍스트 로고)과 설정 아래 텍스트 로고. 찍어 두고 몇 가지 색과 그림 주소를 확인한다.
-// 판: herdr 세션 atrium-dev-p20, 포트 47836, backend/.dev/p20. 시험 폴더는 새로 만든 C:\Workspace\mtask-p20-ws\demo 하나, 시험 claude는 haiku.
+// 판: herdr 세션 atrium-dev-p20, 포트 47836, backend/.dev/p20. 시험 폴더는 새로 만든 atrium-lab\mtask-p20-ws\demo 하나, 시험 claude는 haiku.
 // 사용: MT_E2E_OUT=p20 node test/e2e/p20-brand.mjs
 // P28: 처음 화면은 텍스트 로고 하나(어두운 글자와 밝은 글자 두 겹), 설정 아래 텍스트 로고는 뺐다. 판 값은 MT_E2E_HERDR_SESSION·MT_E2E_PORT·MT_E2E_DEV·MT_E2E_DIR로 덮는다
 //   (예: node experiments/p28/tools/e2e.cjs p20-brand.mjs, 결과는 experiments/p28)
@@ -11,10 +11,11 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (!['p20', 'p28'].includes(process.env.MT_E2E_OUT)) throw new Error('MT_E2E_OUT=p20(또는 p28)을 명령줄에서 준다');
 const DEV = process.env.MT_E2E_DEV || path.join(REPO, 'backend', '.dev', 'p20');
-const DIR = process.env.MT_E2E_DIR || 'C:\\Workspace\\mtask-p20-ws\\demo';
+const DIR = process.env.MT_E2E_DIR || labDir('mtask-p20-ws\\demo');
 const PROJECT = path.join(os.homedir(), '.claude', 'projects', DIR.replace(/[^A-Za-z0-9]/g, '-'));
 const ENV = {
   ATRIUM_HERDR_SESSION: process.env.MT_E2E_HERDR_SESSION || 'atrium-dev-p20', ATRIUM_PORT: process.env.MT_E2E_PORT || '47836',

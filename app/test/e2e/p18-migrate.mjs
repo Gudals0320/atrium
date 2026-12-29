@@ -3,7 +3,7 @@
 //        판이 띄운 claude(haiku) 둘(c1, c2)과 셸 하나(sh1), 노드 자리, 덩어리, 그룹, 메모, 한 줄 메모, 보관한 닫힌 세션(sh2), 창 프로필(backend/.dev/p18/oldapp).
 // 새 판: 같은 포트 47834(실제처럼 옛 백엔드가 포트를 쥐고 있다), herdr 세션 atrium-dev-p18-new, backend/.dev/p18/new, 창 프로필 backend/.dev/p18/newapp.
 //        ATRIUM_LEGACY_*로 옛 판을 가리킨다. 옛 백엔드는 떠 있는 채로 둔다(새 백엔드가 끄는지 본다).
-// 실제 판(multitask, atrium, 47800)과 다른 판은 건드리지 않는다(assertLegacyTestBoard). 시험 폴더는 새로 만든 C:\Workspace\mtask-p18-ws\demo 하나.
+// 실제 판(multitask, atrium, 47800)과 다른 판은 건드리지 않는다(assertLegacyTestBoard). 시험 폴더는 새로 만든 atrium-lab\mtask-p18-ws\demo 하나.
 // 사용: MT_E2E_OUT=p18 node test/e2e/p18-migrate.mjs   (정리는 p18-clean.mjs)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,10 +13,11 @@ import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, shot, logger, closeApp } from './harness.mjs';
 import { assertTestBoard, assertLegacyTestBoard } from './p9-guard.mjs';
 import { loadConfig } from '../../../backend/src/config.mjs';
+import { labDir } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p18') throw new Error('MT_E2E_OUT=p18을 명령줄에서 준다');
 export const DEV = path.join(REPO, 'backend', '.dev', 'p18');
-export const DIR = 'C:\\Workspace\\mtask-p18-ws\\demo';
+export const DIR = labDir('mtask-p18-ws\\demo');
 const PROJECT = path.join(os.homedir(), '.claude', 'projects', DIR.replace(/[^A-Za-z0-9]/g, '-'));
 const OLD_CLI = path.join(DEV, 'oldcode', 'backend', 'bin', 'mtask.mjs');
 const PORT = '47834';

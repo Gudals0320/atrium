@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { LAB, oldPlace, noteBoard } from './lab.mjs'; // 시험 폴더 자리
 
 // 판 값 이름. 실제 판 세션의 셸에 남는 값과 같은 이름이다
 export const BOARD_KEYS = ['ATRIUM_TERMINAL_SESSION', 'ATRIUM_HERDR_SESSION', 'ATRIUM_PORT', 'ATRIUM_DATA_DIR', 'ATRIUM_APP_USERDATA', 'ATRIUM_CLAUDE_PROJECTS', 'ATRIUM_CLAUDE_DESKTOP', 'ATRIUM_CODEX_HOME'];
@@ -52,8 +53,9 @@ export function isolationProblems(env, { window = false, root = null, home = os.
   }
   const realProjects = path.join(home, '.claude', 'projects');
   const cp = val(env, 'CLAUDE_PROJECTS');
-  if (!cp) add('ATRIUM_CLAUDE_PROJECTS', '대화 기록 폴더가 없다: 판이 실제 ~/.claude/projects를 색인하고 실제 리포 이름의 워크스페이스를 연다', 'ATRIUM_CLAUDE_PROJECTS=C:\\Workspace\\mtask-<작업>-projects(새로 만든 빈 폴더)');
+  if (!cp) add('ATRIUM_CLAUDE_PROJECTS', '대화 기록 폴더가 없다: 판이 실제 ~/.claude/projects를 색인하고 실제 리포 이름의 워크스페이스를 연다', `ATRIUM_CLAUDE_PROJECTS=${LAB}\\mtask-<작업>-projects(새로 만든 빈 폴더)`);
   else if (cp.split(';').filter(Boolean).some((x) => same(x, realProjects))) add('ATRIUM_CLAUDE_PROJECTS', `대화 기록 폴더 ${cp}에 실제 ~/.claude/projects가 있다`, '새로 만든 시험 폴더만 준다');
+  else for (const x of cp.split(';').filter(oldPlace)) add('ATRIUM_CLAUDE_PROJECTS', `대화 기록 폴더 ${x}: 시험 폴더의 옛 자리다(${LAB} 밖)`, `시험 스크립트는 labDir('mtask-<작업>-projects')(lib/lab.mjs), 손으로는 ${LAB}\\mtask-<작업>-projects`);
   const dk = val(env, 'CLAUDE_DESKTOP');
   if (dk !== 'none') add('ATRIUM_CLAUDE_DESKTOP', dk ? `ATRIUM_CLAUDE_DESKTOP=${dk}: 데스크톱 앱 대화 폴더를 읽는다` : '데스크톱 앱 대화를 막지 않았다: 판이 실제 데스크톱 앱 대화 목록을 읽는다', 'ATRIUM_CLAUDE_DESKTOP=none');
   const ch = val(env, 'CODEX_HOME');
@@ -71,6 +73,7 @@ export function isolationMessage(problems, what = '개발용 판') {
 export function assertIsolated(env, opts = {}) {
   const problems = isolationProblems(env, opts);
   if (problems.length) { const e = new Error(isolationMessage(problems, opts.what)); e.code = 'not_isolated'; e.problems = problems; throw e; }
+  noteBoard(env); // 이 판이 살아 있는 동안 시험 폴더의 주인이다
   return true;
 }
 

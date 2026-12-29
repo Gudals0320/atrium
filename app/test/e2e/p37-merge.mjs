@@ -11,13 +11,14 @@ import { execFileSync } from 'node:child_process';
 import { _electron as electron } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
+import { labRe } from './lib/lab.mjs';
 
 if (process.env.MT_E2E_OUT !== 'p37') throw new Error('MT_E2E_OUT=p37를 명령줄에서 준다');
 const T = createRequire(import.meta.url)(path.join(REPO, 'experiments', 'p37', 'tools', 'env.cjs'));
 const ENV = Object.fromEntries(Object.entries(T.P37_ENV).filter(([k]) => k.startsWith('ATRIUM_')));
 assertTestBoard(ENV, { root: T.DEV });
 if (ENV.ATRIUM_HERDR_SESSION !== 'atrium-dev-p37' || ENV.ATRIUM_PORT !== '47855') throw new Error('P37 판(atrium-dev-p37, 47855)만');
-for (const d of [T.DIR_A, T.WT_1, T.WT_X, T.DIR_B]) if (!/^C:\\Workspace\\mtask-p37-/.test(d)) throw new Error(`시험 폴더는 C:\\Workspace\\mtask-p37-*만: ${d}`);
+for (const d of [T.DIR_A, T.WT_1, T.WT_X, T.DIR_B]) if (!labRe(/^mtask-p37-/).test(d)) throw new Error(`시험 폴더는 atrium-lab\\mtask-p37-*만: ${d}`);
 const PHASE = process.argv[2];
 if (!['repro', 'fix', 'flow'].includes(PHASE)) throw new Error('단계: repro | fix | flow');
 fs.mkdirSync(OUT, { recursive: true });

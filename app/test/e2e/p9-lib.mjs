@@ -10,6 +10,7 @@ import { _electron as electron, chromium } from 'playwright';
 import { APP_ROOT, REPO, OUT, sleep, until, shot, logger, closeApp } from './harness.mjs';
 import { assertTestBoard } from './p9-guard.mjs';
 import { regionsOf, overlaps, bbox } from '../../../backend/src/canvas.mjs';
+import { labDir } from './lib/lab.mjs';
 
 export const DEV = path.join(REPO, 'backend', '.dev');
 export const ENV = {
@@ -19,7 +20,7 @@ export const ENV = {
   ATRIUM_APP_USERDATA: path.join(DEV, 'app'),
   MT_HERDR_SESSION: 'atrium-dev-p9',
 };
-export const DIRS = { a: 'C:\\Workspace\\mtask-p9-a', b: 'C:\\Workspace\\mtask-p9-b', c: 'C:\\Workspace\\mtask-p9-c', shortcut: 'C:\\Workspace\\mtask-p9-shortcut' };
+export const DIRS = { a: labDir('mtask-p9-a'), b: labDir('mtask-p9-b'), c: labDir('mtask-p9-c'), shortcut: labDir('mtask-p9-shortcut') };
 
 if ((process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) && (process.env.ATRIUM_HERDR_SESSION ?? process.env.MTASK_HERDR_SESSION) !== ENV.ATRIUM_HERDR_SESSION) throw new Error('P9 시험은 atrium-dev-p9에서만');
 if (process.env.MT_E2E_OUT !== 'p9') throw new Error('MT_E2E_OUT=p9를 명령줄에서 준다(harness가 먼저 읽는다)');

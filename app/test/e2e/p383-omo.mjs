@@ -6,14 +6,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p383', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p383-projects';
-const A = 'C:\\Workspace\\mtask-p383-a';
+const CONVOS = labDir('mtask-p383-projects');
+const A = labDir('mtask-p383-a');
 const BOARD = 'atrium-dev-p383', PORT = '48105', SIM = 48205, CDP = 9586;
 const OK_MODEL = process.env.P383_OK_MODEL || 'anthropic-subscription/claude-haiku-5-5';
 const BAD_MODEL = process.env.P383_BAD_MODEL || 'chatgpt-subscription/gpt-6-luna-fast'; // 이 PC에서 자격이 만료(P379·P381·P382)
@@ -195,7 +196,7 @@ async function stop() {
   try { log(atrium('terminal', 'stop', '--yes').trim().slice(0, 200)); } catch (e) { log('terminal stop ' + e.message.slice(0, 160)); }
   try { log(atrium('backend', 'stop').trim().slice(0, 200)); } catch (e) { log('backend stop ' + e.message.slice(0, 160)); }
   const hc = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'herdr-core', BOARD);
-  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--C--Workspace-mtask-p383-a--');
+  const omoDir = path.join(os.homedir(), '.omo', 'agent', 'sessions', '--' + labSlug('mtask-p383-a') + '--');
   for (const d of [hc, omoDir, A, CONVOS]) { try { fs.rmSync(d, { recursive: true, force: true }); log('지움 ' + d); } catch (e) { log('못 지움 ' + d + ' ' + e.message); } }
 }
 

@@ -2,19 +2,20 @@
 //   (A) "ready.txt가 생기면" 조건 예약(30초마다 확인)과 (B) 끝내 맞지 않을 조건 예약(출력이 있는 명령)을 건다.
 //   맞기 전에는 판이 확인만 돌리고 w1에 아무것도 넣지 않는다(전달 0, 턴 0 = 토큰 0). ready.txt를 만들면 한 번만 넣고(전달 1, 턴 1) A는 끝나며 그 뒤로 더 넣지 않는다.
 //   그림: 노드 배지(눈 아이콘), 반복·예약 패널 줄과 상세(확인 명령·마지막 확인·출력 끝·지금 확인), ko·en.
-// 판: 따로 띄운 개발용 판(atrium-dev-p433, 48125, backend/.dev)만. 창 원격 디버깅 포트 9606. 실제 대화는 쓰지 않는다(시험 폴더 C:\\Workspace\\mtask-p433-*).
+// 판: 따로 띄운 개발용 판(atrium-dev-p433, 48125, backend/.dev)만. 창 원격 디버깅 포트 9606. 실제 대화는 쓰지 않는다(시험 폴더 atrium-lab\\mtask-p433-*).
 // 실행: node app/test/e2e/p433-when.mjs <setup|run|pc|stop> [round]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const TAG = process.argv[3] || 'round-1';
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'backend', '.dev', 'p433-exp', TAG);
-const CONVOS = 'C:\\Workspace\\mtask-p433-projects';
-const F = 'C:\\Workspace\\mtask-p433-a';
+const CONVOS = labDir('mtask-p433-projects');
+const F = labDir('mtask-p433-a');
 const BOARD = 'atrium-dev-p433', PORT = '48125', DEBUG = '9606';
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];

@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const WHAT = process.argv[2] || 'setup';
 const ROUND = process.argv[3] || 'new';
@@ -18,8 +19,8 @@ delete process.env.ANTHROPIC_API_KEY;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p360', 'shots');
-const CONVOS = 'C:\\Workspace\\mtask-p360-projects';
-const F = 'C:\\Workspace\\mtask-p360-a'; // git이 아닌 새 폴더(신뢰 질문 없음)
+const CONVOS = labDir('mtask-p360-projects');
+const F = labDir('mtask-p360-a'); // git이 아닌 새 폴더(신뢰 질문 없음)
 const BOARD = 'atrium-dev-p360', PORT = '48105', DEBUG = 9586;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR)/.test(k)) delete process.env[k];
 for (const k of Object.keys(process.env)) if (/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
@@ -240,7 +241,7 @@ async function key() {
 async function fork() {
   const I = ids();
   const before = byName('lead');
-  const txBefore = (() => { try { return fs.statSync(path.join(process.env.USERPROFILE, '.claude', 'projects', 'C--Workspace-mtask-p360-a', `${I.lead}.jsonl`)).size; } catch { return null; } })();
+  const txBefore = (() => { try { return fs.statSync(path.join(process.env.USERPROFILE, '.claude', 'projects', labSlug('mtask-p360-a'), `${I.lead}.jsonl`)).size; } catch { return null; } })();
   const r = agent(I.w1, 'fork', 'lead', '--launcher', 'claude-sdk');
   log('fork: ' + r.out.trim());
   check('atrium fork lead --launcher claude-sdk', r.ok && /갈라 열었다/.test(r.out) && /API 크레딧/.test(r.out) && /토큰/.test(r.out) && /캐시에 새로 쓴다/.test(r.out), r.out.trim().split('\n')[0]);
@@ -256,7 +257,7 @@ async function fork() {
   const argv = ev[0] && ev[0].data.args;
   check('첫 프로세스: --resume <lead> --fork-session --session-id <새 ID>', argv && argv.includes('--fork-session') && argv[argv.indexOf('--resume') + 1] === I.lead.toLowerCase() && argv[argv.indexOf('--session-id') + 1] === f.sessionId, argv && argv.slice(5, 12));
   const after = byName('lead');
-  const txAfter = (() => { try { return fs.statSync(path.join(process.env.USERPROFILE, '.claude', 'projects', 'C--Workspace-mtask-p360-a', `${I.lead}.jsonl`)).size; } catch { return null; } })();
+  const txAfter = (() => { try { return fs.statSync(path.join(process.env.USERPROFILE, '.claude', 'projects', labSlug('mtask-p360-a'), `${I.lead}.jsonl`)).size; } catch { return null; } })();
   check('원래 세션 lead는 그대로(같은 상태, 대화 기록 크기 그대로)', after && after.sessionId === I.lead && after.state === before.state && txAfter === txBefore, { before: before.state, after: after && after.state, txBefore, txAfter });
 }
 

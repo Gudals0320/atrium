@@ -12,11 +12,12 @@ import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
+import { labDir } from './lib/lab.mjs';
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev');
 const OUT = path.join(REPO, 'experiments', 'p56');
-const TEST = 'C:\\Workspace\\mtask-p56-remote';
+const TEST = labDir('mtask-p56-remote');
 const CONVOS = path.join(OUT, 'convos');
 const NAME = 'pc.example.ts.net';
 const PORT = 47875, SIM = 47895; // 흉내 프록시는 다른 작업자의 범위(47811~47877) 밖
