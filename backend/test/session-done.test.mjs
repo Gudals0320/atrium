@@ -31,7 +31,7 @@ function board(dir = tmp()) {
   b.adapter = { connected: true, readScreen: async () => '', paneKeys: async () => {}, sendText: async () => {}, sendKeys: async () => {}, getAgent: async () => ({ status: 'blocked' }) };
   b.keyChain = (_id, fn) => fn();
   b.queue = { n: 0, match: false, enqueue(sid) { return { deliveryId: 'd' + ++this.n, sessionId: sid, status: 'queued' }; }, pending: () => 0, pump: () => {}, poke: () => {}, onUserPromptSubmit() { return this.match; } };
-  b.decisions = { takeHeld: () => null, onHuman: (_sid, where) => b.human.push(where), ride: () => {}, askSoon: () => true };
+  b.decisions = { takeHeld: () => null, onHuman: (_sid, where) => b.human.push(where), ride: () => {} };
   b.features = null;
   const add = (name, extra = {}) => {
     const kind = extra.kind || 'claude';
@@ -180,8 +180,8 @@ test('★를 켜면 이미 본 답은 처리한 것, 안 본 답은 작업 완�
 
 test('요약과 휴대폰 줄: doneAt만 싣고 질문 확인 중은 없다. 표시만 바뀌어도 알린다', () => {
   const t = board(), s = doneStar(t), sum = t.b.summary(s);
-  assert.equal(sum.doneAt, 150); assert.equal('askSoon' in sum, false);
-  const row = rowOf(sum); assert.equal(row.doneAt, 150); assert.equal('askSoon' in row, false);
+  assert.equal(sum.doneAt, 150);
+  const row = rowOf(sum); assert.equal(row.doneAt, 150);
   assert.equal('doneAt' in rowOf({ ...sum, doneAt: null }), false); assert.equal('doneAt' in rowOf({ ...sum, channel: false }), false);
   t.api['session.markSeen']({ session: 'head' }); t.b.casts.length = 0;
   t.b.broadcastSession(s, { onlyIfFlagsChanged: true }); assert.equal(t.b.casts.length, 0);

@@ -2,7 +2,7 @@
 // 배경: logos에서 결정이 grill-board 파일과 결정 카드로 쌓이는 동안 BRIEF는 한 번도 바뀌지 않았고, 판은 그것을 알리는 길이 없었다.
 // - 기준점: 워크스페이스 뿌리 HEAD에서 .atrium/BRIEF.md를 바꾼 마지막 커밋. 없거나 git이 아니면 셈하지 않는다.
 // - 결정 (1): 이 워크스페이스 세션들의 결정 카드 가운데 사람이 답한 것(state answered, kind decide, 레인·폭주 카드 빼고, 답한 때가 기준점 뒤).
-//   사람이 답한 길은 via로 가른다: pc·remote(카드), terminal(터미널 글이 닫음), session(사람의 직접 글이 자동 카드를 닫음). 에이전트가
+//   사람이 답한 길은 via로 가른다: pc·remote(카드), terminal·pane·bar(사람의 직접 글이 손 카드의 답이었다), session(사람의 직접 글이 자동 카드의 답이었다). 에이전트가
 //   atrium ask --done으로 닫은 카드는 state closed(via agent)라 세지 않는다. 판이 만든 카드(예약 놓침 boardCard)는 표에 표시가 없어 가르지 못한다.
 // - 결정 (2): 기준점..HEAD에서 .atrium/docs.json decisionSources 파일을 바꾼 커밋(병합 커밋은 git log --name-only가 파일을 보이지 않아 빠진다).
 // - 문턱: 결정 DRIFT_MIN개 이상, 또는 1개 이상이고 가장 오래된 것이 DRIFT_AGE_MS를 넘음. 알림은 워크스페이스마다 판 meta docsDrift:<키>
@@ -24,7 +24,7 @@ export const DRIFT_STEP = 3;
 export const DRIFT_ITEMS = 3; // 글에 이름을 적는 결정 수
 export const DRIFT_ITEM_CHARS = 40; // 이름 하나의 글자 수(카드 질문, 커밋 제목)
 export const DRIFT_LOG_MAX = 500; // 원천 커밋을 찾을 때 읽는 커밋 수
-export const HUMAN_VIA = ['pc', 'remote', 'terminal', 'session'];
+export const HUMAN_VIA = ['pc', 'remote', 'terminal', 'pane', 'bar', 'session'];
 export const TURN_MIN = 15; // lead-canon: 사람 턴 문턱
 export const TURN_STEP = 15; // lead-canon: 알린 뒤 다시 알리는 사람 턴 수
 

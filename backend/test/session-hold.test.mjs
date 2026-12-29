@@ -21,7 +21,7 @@ function board() {
   const q = {}, stuck = new Set(), bg = {}, inner = new Set(), rows = []; let match = true;
   b.queue = { pending: (id) => q[id] || 0, stuckOf: (id) => (stuck.has(id) ? { reason: 'x' } : null), pump() {}, poke() {}, onUserPromptSubmit: (id) => { if (match) q[id] = Math.max(0, (q[id] || 0) - 1); return match; } };
   b.sleeper = { wakes: new Map(), going: new Set(), innerBusy: (s) => inner.has(s.sessionId), bgView: (s) => bg[s.sessionId] || null, workParentFn: () => (id) => (b.sessions.get(id) || {}).parentSessionId || null, schedOn: () => false, summaryExtra: () => ({}) };
-  b.decisions = { onHuman() {}, askSoon: () => false }; b.features = { schedules: { engine: { activeFor: (id) => rows.filter((r) => r.target === id) } }, summaryExtra: () => ({}) };
+  b.decisions = { onHuman() {} }; b.features = { schedules: { engine: { activeFor: (id) => rows.filter((r) => r.target === id) } }, summaryExtra: () => ({}) };
   const add = (name, x = {}) => {
     const kind = x.kind || 'claude', rt = newRuntime({ kind, hooked: kind === 'claude', now: 1 }); rt.term.present = true; applyTermStatus(rt, 'idle', 2);
     const s = { sessionId: name, name, cwd: 'C:/t/a', paneId: name + ':p1', kind, origin: 'board', agentName: name, workspaceKey: null, rt, createdAt: 1, permissionMode: 'manual', hookToken: 'tok', channel: false, lastState: null, ...x };

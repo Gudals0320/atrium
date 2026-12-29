@@ -1,5 +1,6 @@
-// "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 자동 카드를 기다리는 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
+// "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 자동 카드, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +37,7 @@ async function board({ dir = tmp(), autoDelayMs = 150 } = {}) {
     resolve: (id) => { const s = b.sessions.get(id); if (!s) throw new Error('not_found'); return s; },
     summary: (s) => { const d = deriveState(s.rt); return { state: d.state, ask: d.ask || null, error: d.error || null }; },
     ensureLink: () => null, linkEvent: () => {},
-    broadcastSession(s, o = {}) { if (!b.sessions.has(s.sessionId)) return; b.casts.push({ id: s.sessionId, cause: o.cause || null, soon: b.decisions ? b.decisions.askSoon(s.sessionId) : false, cards: b.decisions ? store.openDecisions(s.sessionId).length : 0 }); b.bus.emit('session', s, b.summary(s)); },
+    broadcastSession(s, o = {}) { if (!b.sessions.has(s.sessionId)) return; b.casts.push({ id: s.sessionId, cause: o.cause || null, cards: b.decisions ? store.openDecisions(s.sessionId).length : 0 }); b.bus.emit('session', s, b.summary(s)); },
   };
   b.queue = new DeliveryQueue({ store, cfg, view: (sid) => { const s = b.sessions.get(sid); if (!s) return { closed: true }; return { state: deriveState(s.rt).state, agentPresent: true, termConnected: true, lastUserInputAt: 0, closed: false, kind: s.kind, hooked: true }; }, send: async () => {} });
   b.branch = new Branch(b, { decisions: { answerGraceMs: 50, autoDelayMs, now: () => b.clock || Date.now() } });
@@ -122,20 +123,14 @@ test('시킨 일: 사람 글만, 취소한 글은 빼고, 고친 글로, 첫 요
   await stop();
 });
 
-test('자동 카드를 기다리는 중(decisions.askSoon): 기다리는 동안만, 카드가 먼저 나가고 꺼진다. 사람이 쓰면 꺼진다', async () => {
+test('자동 카드를 기다리는 동안 사람이 쓰면 카드가 생기지 않는다', async () => {
   const { b, add, stop } = await board();
-  const s = add('head', { channel: true });
-  b.decisions.onSession(s, b.summary(s));
-  turn(b, s, '다 됐습니다.\n\n이대로 배포할까요?');
-  assert.equal(b.decisions.askSoon(s.sessionId), true);
-  await until(() => b.casts.some((c) => c.cause === 'ask_soon' && c.soon));
-  await until(() => b.store.openDecisions(s.sessionId).length === 1); await tick(5);
-  const off = b.casts.filter((c) => c.cause === 'ask_soon' && !c.soon).at(-1);
-  assert.ok(off && off.cards === 1, '표시가 꺼질 때 카드는 이미 있다');
-  const u = add('u', { channel: true }); b.decisions.onSession(u, b.summary(u));
-  turn(b, u, '이름을 바꿀까요?'); assert.equal(b.decisions.askSoon(u.sessionId), true);
-  b.decisions.onHuman(u.sessionId, 'pane'); assert.equal(b.decisions.askSoon(u.sessionId), false);
-  await tick(5); assert.equal(b.casts.filter((c) => c.id === u.sessionId && c.cause === 'ask_soon').at(-1).soon, false);
+  const s = add('head', { channel: true }), u = add('u', { channel: true });
+  for (const x of [s, u]) b.decisions.onSession(x, b.summary(x));
+  turn(b, s, '다 됐습니다.\n\n이대로 배포할까요?'); turn(b, u, '이름을 바꿀까요?');
+  assert.equal(b.decisions.settling(s.sessionId), true); assert.equal(b.decisions.settling(u.sessionId), true);
+  b.decisions.onHuman(u.sessionId, 'pane'); assert.equal(b.decisions.settling(u.sessionId), false);
+  await until(() => b.store.openDecisions(s.sessionId).length === 1);
   await tick(200); assert.equal(b.store.openDecisions(u.sessionId).length, 0);
   await stop();
 });
@@ -152,28 +147,29 @@ test('카드 답은 그 세션의 작업 완료를 끄고, 무시와 미루기�
   await stop();
 });
 
-test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확인 카드를 닫는다. 명령줄 글과 명령(/…), 갓 만든 카드, 실행·나중에는 그대로', async () => {
+test('질문 아래 입력 칸 글(from pane)도 답인 결정·확인 카드만 닫는다. 답이 아닌 글과 명령(/…), 갓 만든 카드, 실행·나중에는 그대로', async () => {
   const { b, store, add, send, stop } = await board();
   const s = add('head', { channel: true });
   const mk = (kind, ago) => store.addDecision({ sessionId: s.sessionId, name: s.name, question: kind + '?', options: [], createdAt: Date.now() - ago, kind });
   const old = AUTO_FRESH_MS + 1000;
   const ids = { decide: mk('decide', old).id, check: mk('check', old).id, do: mk('do', old).id, later: mk('later', old).id, fresh: mk('decide', 10).id };
   const open = () => store.openDecisions(s.sessionId).map((d) => d.id).sort();
-  await send(s, '명령줄에서 쓴 글'); assert.equal(open().length, 5, '명령줄 글은 닫지 않는다');
-  await send(s, '/compact', { from: 'pane' }); assert.equal(open().length, 5, '명령은 답이 아니다');
-  await send(s, 'A안으로 해줘', { from: 'pane' });
+  const judge = fakeJudge(b, (c, d) => (d.human_message.includes('A안') ? 'answered' : 'not'));
+  await send(s, '근데 이게 뭔데?', { from: 'pane' }); await tick(10); assert.equal(open().length, 5, '되물은 글은 닫지 않는다');
+  const n = judge.calls.length; await send(s, '/compact', { from: 'pane' }); await tick(10); assert.equal(open().length, 5, '명령은 답이 아니다'); assert.equal(judge.calls.length, n, '명령은 봇에 묻지도 않는다');
+  await send(s, 'A안으로 해줘', { from: 'pane' }); await until(() => open().length === 3);
   assert.deepEqual(open(), [ids.do, ids.later, ids.fresh].sort());
   const rec = b.decisions.recentTerminal(); assert.deepEqual(rec.map((d) => [d.id, d.via]).sort(), [[ids.decide, 'pane'], [ids.check, 'pane']].sort(), '다시 열 수 있게 목록에 남는다');
   b.branch.handlers['decision.reopen']({ id: ids.decide }); assert.ok(open().includes(ids.decide));
   await stop();
 });
 
-test('휴대폰 줄: ★ 세션에만 시킨 일·작업 완료가 실린다. 질문 확인 중은 싣지 않는다', () => {
-  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, doneAt: 7, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
+test('휴대폰 줄: ★ 세션에만 시킨 일·작업 완료가 실린다', () => {
+  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, doneAt: 7, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
   const on = rowOf({ ...base, channel: true }), off = rowOf({ ...base, channel: false });
-  assert.equal('askSoon' in on, false); assert.equal(on.doneAt, 7); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
+  assert.equal(on.doneAt, 7); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
   assert.equal(on.doing.tool, 'Bash'); assert.ok(on.doing.input.command.length <= 91); assert.equal(Object.keys(on.doing.input).length, 2);
-  for (const k of ['channel', 'told', 'askSoon', 'doneAt', 'doing']) assert.equal(k in off, false, k);
+  for (const k of ['channel', 'told', 'doneAt', 'doing']) assert.equal(k in off, false, k);
 });
 
 test('휴대폰 줄의 마지막 답 앞부분: 표·코드 울타리·꾸밈 기호 없이 한 문단, 상한', () => {

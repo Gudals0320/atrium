@@ -374,7 +374,7 @@ async function askVerb() {
   if (body.done) return say(x.closed ? T('askClosed', { id: x.id }) : T('askAlready', { id: x.id, state: x.state }));
   if (body.reopen) return say(x.reopened ? T('askReopened', { id: x.id }) : T('cardOpenAlready', { id: x.id })); // P357
   say(T('askMade', { id: x.id, open: x.open, max: x.max, tag: T('tag.decide'), timing: (x.card && timingSay(x.card.timing)) || '' }));
-  say(T('askEnd', { id: x.id })); // P357: 터미널 글은 손 결정·확인 카드를 닫는다
+  say(T('askEnd', { id: x.id })); // 사람이 대화로 한 답은 판이 가려 카드를 닫는다(card-answer.mjs)
 }
 
 // ---------- P292: atrium todo ----------

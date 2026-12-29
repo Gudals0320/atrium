@@ -1,6 +1,7 @@
 // P429 단위 시험: 결정 카드 답 되돌리기(붙잡힌 답만, 되돌린 답은 어느 길로도 보내지지 않는다), 터미널 글로 연 턴에 실려 가는 답(ride_steer)의 먼저 고른 답 표시,
 // 사람이 친 글은 어느 보기로도 바뀌지 않는다(#964). 틀은 p295 시험과 같다(진짜 저장소·전달 대기열·Branch, 가짜 에이전트).
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -241,7 +242,7 @@ test('P429 불변식: 사람이 터미널에 친 글은 어느 보기의 답으�
     assert.ok(open && open.auto);
     b.clock += 60_000;
     const n0 = dl(b, lead).length;
-    b.decisions.onHuman(lead.sessionId, 'terminal');
+    assert.equal(b.decisions.onHuman(lead.sessionId, 'terminal', { text: 'A안 유지' }), 1, '보기 글 그대로면 규칙으로 닫는다');
     const x = b.store.getDecision(open.id);
     assert.equal(x.state, 'answered'); assert.equal(x.via, 'session'); assert.equal(x.answer, null, '보기를 고르지 않는다');
     assert.equal(x.held, false);
@@ -249,7 +250,8 @@ test('P429 불변식: 사람이 터미널에 친 글은 어느 보기의 답으�
     // 손 결정 카드(터미널 글이 닫음)도 답이 없다
     const hand = ask(b, lead, { question: '손 카드?', options: ['예', '아니오'] });
     b.clock += 60_000;
-    b.decisions.onHuman(lead.sessionId, 'terminal');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'terminal', { text: '응 그 카드대로 해' });
+    await until(() => b.store.getDecision(hand.id).state !== 'open'); judge.off();
     const y = b.store.getDecision(hand.id);
     assert.equal(y.via, 'terminal'); assert.equal(y.answer, null);
     // 이미 카드에서 고른 답은 사람 글로 바뀌지 않고 고른 그대로 간다

@@ -77,7 +77,7 @@ export const TEXTS = {
   atrium ask "<one-line question>" [--option "<option>"]… [--why "<one line of context>"] [--no-wait | --wait]
       A question the human must decide ("Shall I wrap it up like this?", "Shall I go this way?"): ask it in writing in the conversation, and with this also leave it on the board as a decision card. Returns the card number.
       It does not replace the conversation. End your turn after leaving it. When the human answers on the card a "[Decision] <question> → <answer>" message comes in; if they ignore it, nothing comes (no re-asking).
-      If the human answers directly in the conversation, the board closes the card. Permission, trust, model and harness questions are not cards.
+      If the human answers in the conversation instead, the board closes the card only when their text clearly answers it (asking back leaves it open). Got the answer and the card is still open: atrium ask --done <n>. Permission, trust, model and harness questions are not cards.
       --no-wait is a question you don't wait on: the answer comes soon after you go idle, or in front of a message sent to you before that. --wait is a question you stop and wait for (comes right away).
       Without either, the board decides: right away if you are resting after the turn you asked in, in the next message if you did other work in between.
       Limits: question ${ASK_QUESTION_MAX} chars, ${ASK_OPTIONS_MAX} options (${ASK_OPTION_MAX} chars each), context ${ASK_WHY_MAX} chars, ${ASK_OPEN_MAX} open cards. Only sessions that work directly with the human use it (a sub-worker asks its parent with atrium prompt).
@@ -193,7 +193,7 @@ This command works only in sessions the board launched. There are no other board
   atrium ask "<질문 한 줄>" [--option "<보기>"]… [--why "<맥락 한 줄>"] [--no-wait | --wait]
       사람이 정해야 할 질문("이대로 마무리할까요?", "이 방향으로 갈까요?")을 대화에 글로 묻고 이것으로 보드에도 결정 카드로 남긴다. 카드 번호를 돌려준다.
       대화를 갈음하지 않는다. 남긴 뒤 턴을 끝낸다. 사람이 카드에서 답하면 "[결정] <질문> → <답>" 글이 들어오고, 무시하면 아무것도 오지 않는다(되묻지 않는다).
-      사람이 대화로 직접 답하면 보드가 카드를 닫는다. 권한·신뢰·모델·하네스 질문은 카드가 아니다.
+      사람이 대화로 답하면 보드는 그 글이 분명한 답일 때만 카드를 닫는다(되물은 글이면 남는다). 답을 받았는데 카드가 열려 있으면 atrium ask --done <번호>로 닫는다. 권한·신뢰·모델·하네스 질문은 카드가 아니다.
       --no-wait는 답을 기다리지 않는 질문: 답은 네가 쉬면 곧 들어오고, 그 전에 너에게 다른 글이 가면 그 앞에 실려 온다. --wait는 답을 기다리며 멈추는 질문(곧바로 온다).
       주지 않으면 보드가 정한다: 질문한 턴 뒤로 쉬고 있으면 곧바로, 그 사이 다른 일을 했으면 다음 글에 실어.
       상한: 질문 ${ASK_QUESTION_MAX}자, 보기 ${ASK_OPTIONS_MAX}개(각 ${ASK_OPTION_MAX}자), 맥락 ${ASK_WHY_MAX}자, 열린 카드 ${ASK_OPEN_MAX}장. 사람과 직접 일하는 세션만 쓴다(하위 워커는 부모에게 atrium prompt로 묻는다).

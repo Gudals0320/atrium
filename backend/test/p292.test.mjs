@@ -2,6 +2,7 @@
 // 조건 나중은 "나중"에, 답 모으기 줄 꼴, 자동 할 일·확인 뽑기(한국어·영어), 옛 decide 카드 그대로, CLI atrium todo.
 // 진짜 저장소·전달 대기열(B1)·Branch, 가짜 에이전트(p286 시험의 틀). herdr·hc와 claude 없이 돈다.
 import test from 'node:test';
+import { fakeJudge } from './card-judge-fake.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -329,11 +330,12 @@ test('P292 자동 카드 종류: 명령 실행 부탁 → 할 일(명령 뽑기)
     await tick(5);
     turn(b, lead, 'Should I continue?');
     assert.ok(b.store.openDecisions(lead.sessionId).some((d) => d.auto && d.kind === 'decide'));
-    // 사람의 직접 글은 자동 카드를 닫는다(종류 무관). P303: 만든 지 10초 안이면 남긴다
+    // 사람의 직접 글이 답이면 자동 카드를 닫는다(종류 무관). P303: 만든 지 10초 안이면 남긴다
     b.decisions.onHuman(lead.sessionId, 'bar');
     assert.equal(b.store.openDecisions(lead.sessionId).length, 2, 'P303: 갓 만든 자동 카드는 남는다');
     b.store.db.prepare('UPDATE decisions SET created_at = created_at - 60000 WHERE auto = 1').run();
-    b.decisions.onHuman(lead.sessionId, 'bar');
+    const judge = fakeJudge(b); b.decisions.onHuman(lead.sessionId, 'bar', { text: 'yes, continue with the second part' });
+    await until(() => b.store.openDecisions(lead.sessionId).length === 1); judge.off();
     assert.deepEqual(b.store.openDecisions(lead.sessionId).map((d) => d.kind), ['do']);
   } finally { await stop(); }
 });

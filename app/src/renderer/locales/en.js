@@ -2696,7 +2696,7 @@ export default {
   // P313: to-do tidy (filters automatic to-do card candidates with a small model). P316: fields on (on/off, harness, model, effort, hourly cap)
   todoTidy: {
     name: 'To-do tidy',
-    desc: 'When an agent ends its turn asking you something or handing you work and you don’t write to it for 3 minutes, a small model reads the reply and makes 0 to 3 to-do cards (decide, run, check).',
+    desc: 'When an agent ends its turn asking you something or handing you work and you don’t write to it for 3 minutes, a small model reads the reply and makes 0 to 3 to-do cards (decide, run, check). The model also judges whether a text you write to a session answers its open card.',
     modes: { on: 'On', off: 'Off' },
     modeHint: 'Whether a small model decides the automatic to-do cards',
     modeNote: 'On: only replies that end by addressing you go to the model; if it fails or is slow, the rules make the cards. Runs on your subscription, no API key. Off: rules only.',
@@ -3015,9 +3015,10 @@ export default {
   // P357: hand cards the board closed because a person typed in the session terminal
   termAnswered: {
     head: 'Answered directly {n}',
-    headTitle: 'Cards the board closed in the last day because someone wrote directly in the session terminal or in My chats. Reopen one if that was not the answer.',
+    headTitle: 'Cards the board closed in the last day because a text written in the terminal, My chats, the command bar or the phone was taken as the answer. Reopen one if that was not the answer.',
     tag: 'Answered in terminal',
     tagPane: 'Answered in My chats',
+    tagBar: 'Answered by message',
     reopen: 'Reopen',
     reopenTitle: 'Reopen this card in the to-do list (nothing is sent to the session).',
     reopened: 'Card reopened.',

@@ -1381,7 +1381,7 @@ export class Backend {
     if (ev === 'PermissionRequest' || (ev === 'PreToolUse' && s.rt.pendingAsk && s.rt.pendingAsk.toolUseId === body.tool_use_id)) info.ask = this.askView(s, { ...s.rt.pendingAsk, input: undefined });
     this.store.addEvent(s.sessionId, 'hook', info);
     this.api.broadcast('session.hook', { sessionId: s.sessionId, name: s.name, ...info });
-    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { noteTyped(s, body.prompt); dealt(this, s, 'terminal'); this.decisions.onHuman(s.sessionId, 'terminal'); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
+    if (ev === 'UserPromptSubmit') { const matched = this.queue.onUserPromptSubmit(s.sessionId, body.prompt); if (!matched && this.decisions && humanPrompt(body.prompt)) try { noteTyped(s, body.prompt); dealt(this, s, 'terminal'); this.decisions.onHuman(s.sessionId, 'terminal', { text: String(body.prompt) }); } catch (e) { this.log('decisions human error', e.stack); } } // P284: 판의 전달과 맞지 않는 지시 = 사람이 터미널에 직접 친 글
     if (ev === 'PermissionRequest' && s.rt.pendingAsk && (s.rt.pendingAsk.kind === 'permission' || s.rt.pendingAsk.kind === 'plan')) this.readChoicesLater(s);
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && !s.rt.pendingAsk && s.rt.term.status === 'blocked') this.recheckBlockedLater(s); // P232(H18)
     if ((ev === 'PostToolUse' || ev === 'PostToolUseFailure' || ev === 'PermissionDenied') && s.rt.pendingAsk && s.rt.pendingAsk.kind === 'permission' && !s.rt.pendingAsk.choices) this.readChoicesLater(s); // P232: 줄의 다음 질문이 올라왔다
@@ -2624,8 +2624,8 @@ export class Backend {
       if (pn) { this.planNotes.keepRide(d.deliveryId, pn, s.sessionId); this.store.addEvent(s.sessionId, 'plan_note', { why: 'human_front', deliveryId: d.deliveryId, lanes: pn.lanes }); } // P501: 켠 레인의 줄도(drive)
       if (held) { this.store.addEvent(s.sessionId, 'decision_flush', { ids: held.ids, deliveryId: d.deliveryId, why: 'human_front', now: held.now, next: held.next }); this.decisions.ride(d.deliveryId, held.ids); } // P295: 실패·취소되면 다시 붙잡는다(fix-delivery B13: 판 DB에도)
       this.touch(s); dealt(this, s, p.from === 'pane' ? 'pane' : 'send');
-      // 질문 바로 아래 입력 칸("내 대화", from: 'pane')에서 보낸 글은 터미널 글처럼 손 결정·확인 카드도 닫는다. 명령(/…)은 답이 아니다
-      try { if (this.decisions && p.from === 'pane' && !bare) this.decisions.onHuman(s.sessionId, 'pane'); else if (this.decisions) this.decisions.onHuman(s.sessionId, 'bar'); } catch (e) { this.log('decisions human error', e.stack); } // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력)은 그 세션의 열린 결정 카드를 닫는다
+      // P284: 사람이 카드를 거치지 않고 직접 보낸 글(명령 바·휴대폰 입력, pane = "내 대화" 입력 칸). 그 글이 답인 카드만 닫는다. 모은 답(held)이 앞에 붙기 전의 사람 글만 넘긴다
+      try { if (this.decisions) this.decisions.onHuman(s.sessionId, p.from === 'pane' && !bare ? 'pane' : 'bar', { text: toLF(text), deliveryId: d.deliveryId }); } catch (e) { this.log('decisions human error', e.stack); }
       return { deliveryId: d.deliveryId, sessionId: s.sessionId, name: shownName(s), status: d.status, ...steerOut(s) };
     }));
     // I2(P6b): 명령 바에서 보낸 글은 Thread에 남긴다. source: bar(기본), output(출력 보기에서 답장)
