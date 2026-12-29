@@ -14,13 +14,13 @@ test('뒤 일 목록: hook만, 프로세스만, 둘 다, 낡은 hook은 프로�
   assert.equal(backgroundList(null, null, now), null);
   assert.equal(backgroundList(hook([]), { at: now, n: 0 }, now), null);
   // hook만(프로세스를 아직 보지 않음)
-  assert.deepEqual(backgroundList(hook([sh(), ag()]), null, now), { n: 2, kinds: ['shell', 'agent'], items: [{ kind: 'shell', label: 'sleep 60' }, { kind: 'agent', label: 'look around' }], at: now - 5 * MIN, via: 'hook' });
+  assert.deepEqual(backgroundList(hook([sh(), ag()]), null, now), { n: 2, kinds: ['shell', 'agent'], items: [{ kind: 'shell', label: 'sleep 60', id: 'b1' }, { kind: 'agent', label: 'look around', id: 'a1' }], at: now - 5 * MIN, via: 'hook' });
   // 프로세스만(hook이 없는 claude)
   assert.deepEqual(backgroundList(null, { at: now, n: 2 }, now), { n: 2, kinds: ['shell'], items: [{ kind: 'shell', label: null }, { kind: 'shell', label: null }], at: now, via: 'process' });
   // 둘 다: hook 뒤에 본 프로세스 수가 셸 수다. 설명은 hook 차례로 붙인다
   const both = backgroundList(hook([sh('a'), { id: 'b2', type: 'shell', label: 'b' }, ag()]), { at: now - MIN, n: 1 }, now);
   assert.equal(both.n, 2);
-  assert.deepEqual(both.items, [{ kind: 'shell', label: 'a' }, { kind: 'agent', label: 'look around' }]);
+  assert.deepEqual(both.items, [{ kind: 'shell', label: 'a', id: 'b1' }, { kind: 'agent', label: 'look around', id: 'a1' }]);
   assert.equal(both.via, 'both');
   // 낡은 hook: hook 뒤에 보니 도구 명령이 없다 → 셸 항목은 끝났다
   assert.equal(backgroundList(hook([sh()]), { at: now - MIN, n: 0 }, now), null, '뒤 셸이 끝나면 표시가 꺼진다');

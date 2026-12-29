@@ -17,7 +17,7 @@ import { isStill } from './lib/motion.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
-import { canRead, canStop, isAsking } from './lib/read-view.js';
+import { canRead, canStop, isAsking, thinking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { newDraftGate, noteEdit, enterSend, sendMark, leaveSend, sendKey } from './lib/draft-send.js';
 import { steerBlock, steerFellBack } from './lib/steer.js';
@@ -469,7 +469,7 @@ function TalkInput({ s, st, onSent, onType }) {
       if (voice.active) { setOut(true); const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
       if (!cur.trim()) return;
       mark = sendMark(gate.current); setBusy(true); markInteracted(id);
-      const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && s.state === 'working' ? { steer: true } : {}), source: 'bar', from: 'pane' });
+      const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && thinking(s) ? { steer: true } : {}), source: 'bar', from: 'pane' });
       const fell = steerFellBack(r && r.deliveries); if (fell.length) toast(t('cmdSteer.fell', { names: '@' + s.name, why: t(`cmdSteer.why_${fell[0].why}`) }));
       ok = true; onSent();
     } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); setOut(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(cur); else if (draftOf(id) === cur) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
@@ -500,7 +500,7 @@ function TalkInput({ s, st, onSent, onType }) {
         onChange={(e) => { noteEdit(gate.current); setText(e.target.value); onType(); }} onKeyDown={key}
         onPaste={(e) => { if (wantsDesktopPaste(e.clipboardData, { desktop })) { e.preventDefault(); pasteDesktop(); return; } const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); upload(f); } }}
         onDragOver={(e) => { if (isWeb && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { const f = isWeb ? filesOf(e.dataTransfer) : []; if (f.length) { e.preventDefault(); upload(f); } }} />
-      {canSteer && s.state === 'working' && face === 'send' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
+      {canSteer && thinking(s) && face === 'send' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
       <button type="button" className={`ib send${face === 'stop' ? ' stop' : ''}`} data-action={face === 'stop' ? 'talk-stop' : 'talk-send'} data-k={face === 'stop' ? halt.k : undefined} aria-label={t(face === 'send' ? 'cmd.send' : halt.k === 'busy' ? 'read.stop.busy' : 'read.stop.do')} title={t(face === 'stop' ? 'talks.menu.stop' : 'cmd.send')} aria-disabled={face === 'stop' && halt.k === 'busy' ? true : undefined} disabled={busy || off}
         onPointerDown={() => { turned.current.down = settled(); }} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={press}>{face === 'stop' ? <i className="sq" aria-hidden="true" /> : <Icon name="arrowUp" />}</button>
     </div>

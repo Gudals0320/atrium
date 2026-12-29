@@ -9,6 +9,7 @@
 //   gone: 이어 받는 창이 빼야 할 자리 [[처음, 끝)](사람이 앞 메시지로 되돌렸다, read-branch.mjs). 처음부터 받는 답에는 이미 빠져 있다
 //   pend: 보냈지만 아직 기록에 없는 글(pend). 기록에 적힌 글은 메시지에 그 전달 id(did)가 붙는다
 //   subs: 도는 서브에이전트 줄 { total, running, failed, cancelled, items: [{ name, state, startedAt, endedAt, now? }] } | null(subagent-now.mjs)
+//   bgEnded: 요약의 뒤 일(background.items) 가운데 이 기록에 끝났다고 적힌 것의 id들(bg-tasks.mjs). 턴이 도는 동안에는 요약보다 먼저 안다
 //   seq는 줄이 시작하는 바이트 자리다(convo-read.mjs). 파일은 꼬리부터 읽고 자란 만큼만 더 읽는다.
 // - 사람 글인지 세션·판 글인지는 판의 전달 기록으로 정한다(who). 여러 전달을 묶어 넣은 한 줄은 글마다 나눈다. 전달 기록이 없으면
 //   판 알림 머리("[Atrium]")를 보고, 그것도 없으면 터미널에 직접 친 사람 글이다.
@@ -33,6 +34,7 @@ import { unwrapPasted, promptMatches, promptTask, packPieces, startsAsBoardNotic
 import { shellWords } from './atrium-allow.mjs';
 import { isSdk } from './sdk-session.mjs';
 import { subsView } from './subagent-now.mjs';
+import { endedIn } from './bg-tasks.mjs';
 import { Branches, lineNode } from './read-branch.mjs';
 
 export const BLOCKS_DEFAULT = 24, BLOCKS_MAX = 80;
@@ -536,7 +538,7 @@ export class ReadView {
     // 판을 다시 켰거나 담아 둔 것을 버려 그 자리까지 읽지 않았으면 거슬러 읽는다. 너무 멀면 처음부터(reset)
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
+    const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), bgEnded: endedIn(e.msgs, s.rt && s.rt.bg && s.rt.bg.tasks), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;

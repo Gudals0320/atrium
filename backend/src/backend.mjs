@@ -144,7 +144,7 @@ import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
-import { bgOf, holdKey, tellAbove } from './session-hold.mjs';
+import { atRest, bgOf, holdKey, tellAbove } from './session-hold.mjs';
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -932,6 +932,7 @@ export class Backend {
       forkFrom: rt.forkFrom ? { sessionId: rt.forkFrom.sessionId || null, name: rt.forkFrom.name || null, convId: rt.forkFrom.convId || null } : null, // P360: 갈라 온 대화(창의 옅은 "갈라 옴" 계보 선)
       // P92: 도는 Claude Code 뒤 일. P164: Stop hook 목록과 claude 아래 도구 명령 프로세스를 합친 것 { n, kinds, items: [{ kind, label }], at, via } | null
       background: bgOf(this, s),
+      ...(d.state === 'working' && atRest(this, s, d) ? { rest: true } : {}), // 턴은 끝났고 뒤 일만 돈다(session-hold.mjs atRest). 상태는 working 그대로이고, 읽기 화면은 이것으로 끝난 턴처럼 그린다
 
       answerSource: rt.answerSource || (rt.lastAnswer ? 'hook' : null), cwdNow: rt.cwd || s.cwd,
       git: s.git ? { isRepo: s.git.isRepo, root: s.git.root, commonDir: s.git.commonDir, mainRoot: s.git.mainRoot, isWorktree: s.git.isWorktree, branch: s.git.branch, cwd: s.git.cwd, changedFiles: s.git.changedFiles } : null,
@@ -1205,7 +1206,7 @@ export class Backend {
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
     if (!this.sessions.has(s.sessionId)) return;
     const sum = this.summary(s);
-    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}|${sum.failedAt || ''}|${holdKey(sum.hold)}`;
+    const key = `${sum.state}|${sum.unseen}|${sum.quiet}|${sum.delivering}|${sum.doneAt || ''}|${sum.failedAt || ''}|${holdKey(sum.hold)}|${!!sum.rest}`;
     if (onlyIfFlagsChanged && key === s.lastKey) return;
     s.lastKey = key;
     if (sum.state !== s.lastState) {

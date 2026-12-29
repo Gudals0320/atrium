@@ -16,9 +16,12 @@ export const STOP_KINDS = ['claude', 'codex', 'agy', 'omo', 'pi'];
 export const STOP_WHY = ['asking', 'screen', 'unsupported', 'background']; // 말해 줄 까닭. 이미 끝난 턴과 겹쳐 누른 것은 말하지 않는다
 export const STOP_SLOW_MS = 5000; // 이만큼 지나도 그대로면 말한다
 // 턴은 끝났고 뒤 일만 돌면(판 상태는 working) 없다. read: session.read의 turn. 휴대폰 줄에는 턴 끝이 없어 같은 턴일 때 그것을 본다
+// 턴은 끝났고 뒤 일만 도는가. 판이 정해(backend session-hold.mjs atRest) 요약과 휴대폰 줄의 rest로 싣는다. 상태는 working 그대로다
+export const resting = (s) => !!s && s.state === 'working' && !!s.rest;
+export const thinking = (s) => !!s && s.state === 'working' && !s.rest;
 const turnKey = (s) => (s.turn && s.turn.startedAt) || s.turnAt || 0;
 const turnOver = (s, read) => { const x = s.turn || (read && read.startedAt === s.turnAt ? read : null); return !!(x && x.endedAt && x.endedAt >= (x.startedAt || 0)); };
-export const canStop = (s, read = null) => canRead(s) && s.state === 'working' && STOP_KINDS.includes(s.kind || 'claude') && !turnOver(s, read);
+export const canStop = (s, read = null) => canRead(s) && thinking(s) && STOP_KINDS.includes(s.kind || 'claude') && !turnOver(s, read);
 export const stopPress = (s, now = Date.now()) => ({ at: now, turn: turnKey(s), no: null });
 // 누른 것과 세션 → 단추 모양 { k: ready | busy | slow | no, why }. 누른 뒤 새 턴이 시작됐으면 누르지 않은 것과 같다
 export function stopView(press, s, now = Date.now()) {
@@ -110,13 +113,13 @@ export const isLong = (text, lines = 4, chars = 260) => { const s = String(text 
 
 // ---------- 이어 받기 ----------
 export const KEEP_MAX = 1200, KEEP_TO = 800; // 창이 쥐는 메시지 수. 끝을 따라가는 동안만 앞을 버린다(위로 올리면 다시 받는다)
-export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, fail: null, info: null, line: null, out: null, subs: null, edit: null, pend: [] });
+export const emptyRead = () => ({ loaded: false, why: null, rec: null, msgs: [], firstSeq: null, lastSeq: -1, more: false, steps: null, turn: null, now: null, fail: null, info: null, line: null, out: null, subs: null, bgEnded: [], edit: null, pend: [] });
 // how: 'tail'(처음·이어 읽기) | 'older'(위로 더). follow: 끝을 보고 있다
 export function mergeRead(cur, r, { how = 'tail', follow = true } = {}) {
   if (r && !r.ok && r.why === 'unreadable' && cur && cur.msgs.length) return cur; // 쓰는 중이라 잠깐 못 읽은 것: 받은 것을 그대로 둔다
   if (!r || !r.ok) return { ...emptyRead(), loaded: true, pend: (r && r.pend) || [], why: (r && r.why) || 'unreadable', turn: (r && r.turn) || null, info: (r && r.info) || null };
   if (how === 'older') return r.rec === cur.rec && r.firstSeq < cur.firstSeq ? { ...cur, msgs: r.messages.concat(cur.msgs), firstSeq: r.firstSeq, more: !!r.more } : r.rec === cur.rec ? { ...cur, more: !!r.more } : cur;
-  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, fail: r.fail || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, edit: r.edit ?? null, pend: r.pend || [] };
+  const base = { loaded: true, why: null, rec: r.rec, lastSeq: r.lastSeq, steps: r.steps || null, turn: r.turn || null, now: r.now || null, fail: r.fail || null, info: r.info || null, line: r.line || null, out: r.out || null, subs: r.subs || null, bgEnded: r.bgEnded || [], edit: r.edit ?? null, pend: r.pend || [] };
   if (r.reset || r.rec !== cur.rec || r.firstSeq !== undefined) return { ...base, msgs: r.messages, firstSeq: r.firstSeq ?? null, more: !!r.more };
   const fresh = r.messages.filter((m) => m.seq > cur.lastSeq); // 겹쳐 온 답
   let msgs = fresh.length ? cur.msgs.concat(fresh) : cur.msgs;
@@ -178,16 +181,16 @@ export function nowRow(s, { items = [], steps = null, turn = null, running = nul
   if (s.state === 'error') return { k: 'err', text: errorText(s, error) || t('read.error') };
   if (s.state === 'exited') return { k: 'end', text: t('read.exited') };
   if (s.state === 'starting') return { k: 'work', text: t('read.starting') };
-  if (s.state === 'working') {
+  if (thinking(s)) {
     const last = items[items.length - 1];
     const open = running || !last || last.type !== 'tools' ? running : [...last.calls].reverse().find((c) => !c.result); // running: hook이 알려 준 지금 도는 도구
     const text = s.estimate === 'compacting' ? t('read.compacting') : open ? callNow(open, t) : t('read.thinking');
     return { k: 'work', text, ms: start && !(tn.endedAt && tn.endedAt >= start) ? now - start : null, steps }; // 새 턴의 시작을 아직 못 받았으면 앞 턴의 시간을 보이지 않는다
   }
   if (fail) return { k: 'err', text: oneLine(fail) }; // 판은 끝난 턴으로 알지만 기록에는 오류로 끝났다(Codex)
-  const bg = (s.sdkFace && s.sdkFace.bg) || s.background;
+  const has = (x) => !!(x && x.n), bg = resting(s) || has(s.sdkFace && s.sdkFace.bg) || has(s.background);
   const ms = start && tn.endedAt && tn.endedAt >= start ? tn.endedAt - start : null;
-  if (bg && bg.n) return { k: 'done', text: t('read.doneBg', { n: bg.n }), ms: null, bg: true };
+  if (bg) return { k: 'done', text: t('read.done'), ms, bg: true }; // 도는 뒤 일은 아래 덩어리가 보인다
   return tn.endedAt || (items.length && s.lastAnswerAt) ? { k: 'done', text: t('read.done'), ms } : { k: 'idle', text: t('read.idle') };
 }
 // 단계 표시 칸들('d' 끝남, 'n' 지금, '' 남음). 열을 넘으면 열 칸으로 줄이고 수를 함께 보인다

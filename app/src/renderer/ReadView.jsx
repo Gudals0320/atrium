@@ -16,7 +16,7 @@ import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { useStop } from './use-stop.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, pendItems, joinPend } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, thinking, rowPlace, baseName, atEnd, subStrip, canStop, pendItems, joinPend } from './lib/read-view.js';
 import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from './lib/read-edit.js';
 import './read.css';
 
@@ -32,7 +32,7 @@ const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
-const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.fail, v.info, v.line, v.out, v.subs, v.edit, v.pend]);
+const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.fail, v.info, v.line, v.out, v.subs, v.bgEnded, v.edit, v.pend]);
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
   const id = s.sessionId;
@@ -60,12 +60,13 @@ function useRead(s) {
   useEffect(() => { pull(); return api.on('$open', pull); }, [pull]);
   useEffect(() => api.on('delivery', (d) => { if (d && d.sessionId === id) pull(); }), [id, pull]); // 보낸 글은 기록을 기다리지 않고 바로 보인다(pend)
   const now = s.sdkFace && s.sdkFace.now; // SDK 세션은 지금 하는 일이 바뀔 때도
-  const key = `${s.state}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
+  const key = `${s.state}|${!!s.rest}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
   useEffect(() => { const h = setTimeout(pull, 250); return () => clearTimeout(h); }, [key, pull]);
   // 턴이 막 시작했으면 바로 묻고, 그 답이 올 때까지 "생각하는 중"을 미룬다: 터미널에 친 글도 그 줄보다 먼저 보인다
-  const work = s.state === 'working', [shown, setShown] = useState(work);
+  // 턴은 끝났고 뒤 일만 돌면(rest) 생각하는 중이 아니다. 묻기는 이어 간다: 스스로 새 턴을 열면 바로 안다
+  const live = s.state === 'working', work = thinking(s), [shown, setShown] = useState(work);
   useEffect(() => { if (!work) { setShown(false); return undefined; } let on = true; const show = () => { if (on) setShown(true); }; st.current.next.push(show); pull(); const h = setTimeout(show, HOLD_MS); return () => { on = false; clearTimeout(h); }; }, [work, pull]);
-  const busy = work || !!v.subs; // 턴이 끝난 뒤에도 서브에이전트 줄이 있으면 사라질 때까지 이어 묻는다
+  const busy = live || !!v.subs; // 턴이 끝난 뒤에도 서브에이전트 줄이 있으면 사라질 때까지 이어 묻는다
   // 일하는 동안은 이어 묻는다. 턴이 끝난 뒤 한 번 더(상태 줄은 턴 끝 조금 뒤에 바뀐다), 보낸 글이 아직 들어가지 않았으면 들어갈 때까지
   const out = !busy && ((!!v.out && Object.values(v.out).some((x) => x === 'queued' || x === 'sending')) || v.pend.some((x) => ['queued', 'sending', 'sent', 'confirmed'].includes(x.st) && !(x.cmd && x.st === 'confirmed')));
   useEffect(() => { if (!busy && !out) return undefined; const h = setInterval(() => { if (!document.hidden) pull(); }, busy ? POLL_MS : OUT_MS); return () => clearInterval(h); }, [busy, out, pull]);
@@ -344,7 +345,7 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place, answe
   const t = useT();
   const [, tick] = useState(0);
   const [open, setOpen] = useState(false);
-  const work = s.state === 'working';
+  const work = thinking(s);
   useEffect(() => { if (!work) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [work]);
   const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;

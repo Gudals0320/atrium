@@ -3,7 +3,7 @@
 // P4: hook이 없는 세션(판이 띄우지 않은 에이전트, Claude Code가 아닌 종류)은 터미널 상태만으로 정한다(ARCH 4절 F3·F5).
 //   묻는 내용은 화면(pane.read)에서 읽고, 승인 카드는 "터미널에서 답하기"로 보낸다.
 import { unwrapPasted, clip, isBoardNotice } from './text.mjs';
-import { bgTasksOf } from './push-cycle.mjs'; // P92
+import { applyBgHook } from './bg-tasks.mjs'; // P92
 import { applySchedHook, endSched } from './cc-sched.mjs'; // P395: Claude Code 자체 예약(rt.sched)
 
 // P41: Claude Code가 고른 모델을 쓰지 못할 때의 글("There's an issue with the selected model (x). It may not exist or you may not have access to it.")과 오류 종류
@@ -164,8 +164,7 @@ export function applyHook(rt, body, now = Date.now()) {
     rt.lastWork = { ...rt.lastWork, turnless: false, late: true };
     if (ev !== 'UserPromptSubmit' && !rt.turn.endedAt) rt.turn.endedAt = now;
   }
-  // P92: Stop·SubagentStop의 background_tasks = 지금 도는 뒤 일(뒤 셸, 뒤 하위 에이전트). 없으면(옛 Claude Code) 전 값을 둔다
-  if (ev === 'Stop' || ev === 'SubagentStop') { const tasks = bgTasksOf(body); if (tasks) rt.bg = { tasks, at: now }; }
+  applyBgHook(rt, body, now); // P92: 지금 도는 뒤 일(rt.bg). Stop·SubagentStop의 목록과, 턴이 도는 동안 띄우고 멈춘 것
   applySchedHook(rt, body, now); // P395: ScheduleWakeup·CronCreate·CronDelete(PostToolUse)와 Stop·SubagentStop의 session_crons
 }
 

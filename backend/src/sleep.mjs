@@ -129,6 +129,7 @@ export function harnessWork(procs, root, { harness = true, launchedAt = 0, settl
 // - 셸 수: hook 뒤에 프로세스를 보았으면 그 수(0이면 hook의 셸 항목은 끝났다), 아니면 hook 셸 항목 수와 본 수 가운데 큰 것. 설명은 hook 항목 차례로 붙이고 모자라면 빈 줄(프로세스만 앎)
 // - 셸이 아닌 항목(하위 에이전트)은 프로세스가 따로 없어 hook을 BG_HOOK_MAX_MS까지 믿는다. 끝나면 Claude Code가 새 턴을 돌리고 그 Stop이 목록을 줄인다
 // - 있다/없다는 backgroundOf와 같게 나온다(절전 판정과 화면이 어긋나지 않게)
+// - id·startedAt(시작한 때)은 아는 것만 싣는다. old: 새 hook 목록에는 없는데 그 전에 센 프로세스에만 있던 셸(막 끝났을 수 있다. 다음 살피기가 정한다). 읽기 화면은 그리지 않는다
 const BG_KIND = { shell: 'shell', subagent: 'agent', monitor: 'monitor' }; // P395: Monitor 감시는 monitor
 export function backgroundList(hook, scan, now = Date.now()) {
   const hat = (hook && hook.at) || 0;
@@ -138,8 +139,9 @@ export function backgroundList(hook, scan, now = Date.now()) {
   const seen = scan ? Math.max(0, Number(scan.n) || 0) : 0;
   const nShell = after ? seen : Math.max(shells.length, seen);
   const items = [];
-  for (let i = 0; i < nShell; i++) items.push({ kind: 'shell', label: (shells[i] && shells[i].label) || null });
-  for (const t of others) items.push({ kind: BG_KIND[t.type] || 'other', label: t.label || null });
+  const item = (kind, t) => ({ kind, label: (t && t.label) || null, ...(t && t.id ? { id: t.id } : {}), ...(t && t.startedAt ? { startedAt: t.startedAt } : {}) });
+  for (let i = 0; i < nShell; i++) items.push({ ...item('shell', shells[i]), ...(!shells[i] && hook && !after ? { old: true } : {}) });
+  for (const t of others) items.push(item(BG_KIND[t.type] || 'other', t));
   if (!items.length) return null;
   const kinds = [...new Set(items.map((x) => x.kind))];
   const via = seen > 0 ? (others.length || shells.length ? 'both' : 'process') : 'hook';
