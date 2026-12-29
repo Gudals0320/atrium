@@ -8,7 +8,7 @@ import path from 'node:path';
 import { Backend } from '../src/backend.mjs';
 import { Store } from '../src/store.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
-import { newRuntime, applyTermStatus } from '../src/state.mjs';
+import { newRuntime, applyHook, applyTermStatus } from '../src/state.mjs';
 import { ReadView } from '../src/read-view.mjs';
 import { TakeBack, pendingInputs, boxIs, canTake } from '../src/take-back.mjs';
 import { rewindList, rewindActions, rewindOpen, rewindPage, rewindSmall, rewindQuote, rewindFind, CUT, rowIs, quoteIs, vimShown } from '../src/rewind-screen.mjs';
@@ -321,8 +321,8 @@ test('같은 글 사이에 목록에 없는 줄(백그라운드 끝남, 명령 �
   }
 });
 test('거두다 만 옛 글이 입력 칸에 남았으면 다시 누를 때 지운다. 치워 둔 사람의 글을 덮지 않는다', async () => {
-  const f = fake({ box: '쓰다 만 글' }); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); let r = await f.go(); assert.deepEqual([r.at, r.reason, r.draft, f.stash, f.box], ['taken', 'box', 'stashed', '쓰다 만 글', OLD]); assert.ok(f.b.draftIo && f.s.boardStash, '대기열의 비키기도 그 위에 치워 두지 않는다');
-  f.hook = null; f.taken = false; r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken); assert.equal(f.box, '쓰다 만 글', '새 글이 들어가며 돌아온다'); assert.ok(!f.s.boardStash, '돌아왔으면 다음에는 다시 치워 둘 수 있다'); assert.deepEqual(await f.users(), ['첫 지시', NEW]);
+  const f = fake({ box: '쓰다 만 글' }); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); let r = await f.go(); assert.deepEqual([r.at, r.reason, r.draft, f.stash, f.box], ['taken', 'box', 'stashed', '쓰다 만 글', OLD]); assert.ok(f.b.draftIo && f.s.rt.boardStash, '대기열의 비키기도 그 위에 치워 두지 않는다');
+  f.hook = null; f.taken = false; r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken); assert.equal(f.box, '쓰다 만 글', '새 글이 들어가며 돌아온다'); assert.ok(!f.s.rt.boardStash, '돌아왔으면 다음에는 다시 치워 둘 수 있다'); assert.deepEqual(await f.users(), ['첫 지시', NEW]);
 });
 test('동작 화면이 열린 채 터미널 연결이 끊겼다 붙으면 화면을 닫고 치워 둔 글을 돌려놓는다', async () => {
   const f = fake({ box: '쓰다 만 글', limits: { again: 10 } }); f.hook = (k) => { if (k === 'enter') { f.b.adapter.connected = false; f.s.rt.term.present = false; f.s.rt.exit = { kind: 'terminal_stopped', at: Date.now() }; } }; // onTermDisconnected가 남기는 모습
@@ -336,4 +336,35 @@ test('화면을 끝내 못 읽어 놓을 때 치워 둔 글을 판 기록에 남
 test('사람이 터미널에서 여러 글을 되돌린 뒤: 끝 글이 같아도 남은 앞 대화를 지우지 않는다', async () => {
   const f = fake(); f.prompt('다른 지시'); f.answer('답'); f.prompt(OLD); f.answer('또 답'); f.turn(false); // 기록: 첫 지시, OLD, 다른 지시, OLD. 터미널에서는 다른 지시 앞으로 되돌렸다
   f.list = ['첫 지시', OLD, '(current)']; const r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'other_row']); assert.ok(!f.taken && !f.sent.length); f.free();
+});
+
+// ---------- 낮은 화면 검토에서 나온 자리 ----------
+test('위 대화에 옮겨 적힌 입력 칸이나 가로줄로 시작하는 글이 있어도 열린 되돌아가기 화면을 알아본다', async () => {
+  const quoted = '● 화면은 이렇습니다\n  ' + RULE + '\n  ❯ 예\n  ' + RULE + '\n\n';
+  for (const n of ['act-files', 'list', 'low-1', 'p12-act']) assert.equal(claudeDialog(quoted + shot(n)), 'rewind', n);
+  assert.equal(claudeDialog(quoted + shot('after-esc')), null);
+  const lined = shot('low-1').replace('    숫자 7만 답해 줘.', '    ' + '─'.repeat(40)); assert.equal(rewindPage(lined), 'list'); assert.ok(claudeDialog(lined)); assert.equal(rewindList(lined).rows.length, 4);
+  const f = fake(); f.prompt('─'.repeat(30) + '\n표'); f.answer('답'); f.prompt(OLD); f.answer('답'); f.turn(false); f.list = ['첫 지시', OLD, '─'.repeat(30) + '…', OLD, '(current)']; f.quote = OLD;
+  f.b.adapter.paneKeys = async (p, ks) => { for (const k of ks) { await f.press(k); if (f.taken) f.list = null; } }; const r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); f.free();
+});
+test('그리는 도중의 한 장면을 닫힌 것으로 읽지 않는다', async () => {
+  const f = fake(); f.quote = '다른 글'; const real = f.screen; let half = 0;
+  f.hook = (k) => { if (k === 'esc' && f.page === 'act') half = 1; }; f.screen = () => (half && half++ < 3 ? '● 답\n\n그리는 중 ' + half : real()); f.b.adapter.readScreen = async () => f.screen();
+  const r = await f.go(); assert.deepEqual([r.at, r.reason], ['none', 'other_quote']); f.free();
+  assert.equal(rewindPage('● 답\n' + TOP + '\n  Rewind\n'), 'list', '제목만 그려졌다');
+  assert.equal(rewindPage(TOP + '\n  later changes by anyone. Bash changes to      ↑\n  other files are not undone.                   ↓'), 'act', '경고만 보인다');
+});
+test('줄 하나만 보이는 화면에서 두 번 먹은 키를 이미 빠진 글로 읽지 않는다. 정말 빠졌으면 현재 줄까지 내려가 확인한다', async () => {
+  const more = (f) => { f.prompt('셋'); f.answer('답'); f.prompt('넷'); f.answer('답'); f.turn(false); return f; };
+  let f = more(fake({ fit: 0 })); let n = 0; f.hook = (k) => { if (k === 'up' && !n++) f.sel--; }; let r = await f.go(); assert.deepEqual([r.ok, r.at, r.reason], [false, 'none', 'small'], JSON.stringify(r)); assert.ok(!f.sent.length); f.free();
+  f = more(fake({ fit: 0 })); f.hook = (k) => (k === 'ctrl+c' ? false : undefined); assert.equal((await f.go()).at, 'taken'); f.hook = null; f.box = ''; f.taken = false; f.keys.length = 0; // 거두고 못 보낸 뒤 다시
+  r = await f.go(); assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(!f.taken && f.keys.includes('down')); assert.deepEqual(await f.users(), ['첫 지시', OLD, '셋', NEW]); f.free();
+});
+test('목록에 달리 보이는 메시지를 모르는 명령 줄로 넘겨 이미 빠졌다고 보지 않는다', () => {
+  const row = (text) => ({ text, cut: false, on: false, current: false }), find = (l, texts) => rewindFind(l.map(row), true, { texts, end: 'other' });
+  assert.equal(find(['이 굵은 글', '앞 글', '가'], ['이 <b>굵은</b> 글', null, '앞 글', '가']), null); assert.equal(find(['/compact', '앞 글', '가'], ['나', null, '앞 글', '가']), 'gone'); assert.deepEqual(find(['나', '! echo hi', '앞 글'], ['나', null, '앞 글']), { i: 0 });
+});
+test('돌려놓지 못한 글의 표시는 판을 다시 띄워도 남고, 명령이 아닌 글이 들어갈 때 지워진다', () => {
+  const rt = newRuntime({ kind: 'claude', hooked: true }); rt.boardStash = 5; const back = JSON.parse(JSON.stringify(rt)); assert.equal(back.boardStash, 5);
+  applyHook(back, { hook_event_name: 'UserPromptSubmit', prompt: '/cost' }); assert.equal(back.boardStash, 5); applyHook(back, { hook_event_name: 'UserPromptSubmit', prompt: '이어서' }); assert.equal(back.boardStash, null);
 });

@@ -33,7 +33,7 @@ export function followDsh(e, fsx = fs) {
     let o; try { o = JSON.parse(l); } catch { continue; }
     const d = (o && o.data) || {}, at = num(o.time) ? o.time : null;
     if (o.type === 'subagent/catalog') { if (d.childId) e.kids.set(String(d.childId), { name: clip(String(d.label || d.name || '').replace(/\s+/g, ' ').trim(), 120), startedAt: num(d.childCreatedAt) ? d.childCreatedAt : at, external: d.mode === 'external' }); }
-    else if (o.type === 'turn/start') { e.open = true; e.turnAt = at; e.turns++; e.runs.push([at, null]); e.runs.splice(0, e.runs.length - RUNS); e.msgs = []; }
+    else if (o.type === 'turn/start') { const r = e.runs[e.runs.length - 1]; if (r && r[1] == null) r[1] = r[0]; /* 끝을 못 적고 꺼진 회차 */ e.open = true; e.turnAt = at; e.turns++; e.runs.push([at, null]); e.runs.splice(0, e.runs.length - RUNS); e.msgs = []; }
     else if (o.type === 'turn/end') { e.open = false; e.endAt = at; if (e.runs.length) e.runs[e.runs.length - 1][1] = at; e.reason = (d.reason && d.reason.kind) || null; }
     else {
       if (d.source && d.source.kind === 'subagent-settled' && d.source.senderSessionId) e.settled.set(String(d.source.senderSessionId), { at, reason: d.source.stopReason || null });
@@ -61,11 +61,12 @@ export function dshSubagentProgress({ file, home, turnStartedAt = 0, aliveFrom =
         if (near) c.log = logOf(near); else { c.wait = Math.min((c.wait || FIND_MS / 2) * 2, FIND_MAX_MS); c.findAt = now + c.wait; }
       } else if (c.log) followDsh(c.log, fsx);
       const x = c.log && c.log.turnAt ? c.log : null;
-      const live = x ? x.open : !s, wrote = x ? x.mt : k.startedAt || now;
+      const over = s && (!x || (x.open && s.at >= x.turnAt)); // 부모가 끝 알림을 받았다(하위 기록에 끝이 없어도)
+      const live = !over && (!x || x.open), wrote = x ? x.mt : k.startedAt || now;
       const gone = live && wrote < aliveFrom;
-      const run = x ? x.runs.find((r) => r[1] == null || r[1] >= from) : null; // 이번 묶음에 드는 첫 회차
+      const run = x ? x.runs.find((r) => r[1] == null || r[1] >= from || (over && r[0] === x.turnAt && s.at >= from)) : null; // 이번 묶음에 드는 첫 회차
       if (run) c.again = x.turns > 1 && (run !== x.runs[0] || x.turns > x.runs.length) ? run[0] : null;
-      const end = x ? { at: x.endAt, reason: x.reason } : s || {};
+      const end = over ? s : x ? { at: x.endAt, reason: x.reason } : {};
       Object.assign(c, { name: k.name || id, depth, startedAt: c.again || k.startedAt || c.startedAt, state: gone ? 'cancelled' : live ? 'running' : ENDS[end.reason] || 'done', endedAt: gone ? Math.round(wrote) : live ? null : end.at });
       all.push(c);
       if (c.log && depth < DEEP) walk(c.log, depth + 1);

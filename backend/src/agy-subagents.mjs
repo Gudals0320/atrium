@@ -72,7 +72,6 @@ export function agySubagentProgress({ id, home, turnStartedAt = 0, aliveFrom = 0
       const wrote = Math.max(at || 0, (wroteOf(file, fsx) || {}).at || 0);
       const gone = wrote < aliveFrom || now - wrote > staleMs;
       noteAgain(c, { live: !gone, from, at: at || now });
-      if (!c.state && !gone && at >= from && c.startedAt < from) c.again = at; // 처음 본 하위가 이번 턴에 다시 돌기 시작했다(판을 다시 띄운 뒤)
       if (c.again) c.startedAt = c.again;
       Object.assign(c, { endKey: null, state: gone ? 'cancelled' : 'running', endedAt: gone ? Math.round(wrote) : null });
     }

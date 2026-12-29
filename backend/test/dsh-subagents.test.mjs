@@ -81,3 +81,9 @@ test('다시 돌기 시작하면 앞 회차의 마지막 명령을 지금 하는
   const now = () => subsView(read(), { startedAt: T0 }, { now: S(5) }).items[0].now; assert.equal(now().input.command, 'old');
   add('a', 3, [end(3), start(4)]); assert.equal(now(), undefined); add('a', 4, [call('bash', { command: 'new' })]); assert.equal(now().input.command, 'new');
 });
+
+test('하위 기록에 턴 끝이 없어도 부모가 끝 알림을 받았으면 끝났다. 끝을 못 적고 꺼진 회차는 다시 돈 때의 시작을 가리지 않는다', (t) => {
+  const { add, read } = lab(t); add('P', 1, [kid('a', 1), kid('b', 2)]); add('a', 3, [start(1)]); add('b', 3, [start(2), end(3)]); add('P', 4, [settled('a', 4, 'error')]);
+  assert.deepEqual(states(read({ now: S(4) + 36e6 })), [['a 일', 'failed'], ['b 일', 'done']]);
+  add('a', 100, [start(100)]); const p = read({ turnStartedAt: S(99), now: S(101), cache: new Map() }); assert.deepEqual([p.total, p.running, p.items[0].startedAt], [1, 1, S(100)]);
+});

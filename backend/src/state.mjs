@@ -86,6 +86,7 @@ export function applyHook(rt, body, now = Date.now()) {
   switch (ev) {
     case 'UserPromptSubmit':
       if (!isBoardNotice(body.prompt)) { rt.lastPrompt = unwrapPasted(body.prompt); rt.lastPromptAt = now; } // P153 r13: 판 알림은 마지막 지시가 아니다. P159: 관계 줄 + 지시는 지시다(원문을 두고 보일 때 promptTask로 줄을 뗀다)
+      if (rt.boardStash && !/^\s*\//.test(body.prompt || '')) rt.boardStash = null; // 글이 들어가면 Claude Code가 치워 둔 글을 돌려준다(명령은 아니다). 표시는 take-back.mjs lost
       rt.turn = { startedAt: now, endedAt: null };
       rt.lastError = null;
       if (rt.sessionEnd && rt.sessionEnd.reason === 'clear') rt.sessionEnd = null; // /clear 뒤 새 대화가 시작됐다(끝남 표시가 아니다)

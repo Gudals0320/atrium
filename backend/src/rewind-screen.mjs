@@ -12,13 +12,14 @@ const ACTIONS = [BOTH, RESTORE, 'Restore code', 'Summarize from here', 'Summariz
 
 const LIST_HEAD = 'Restore the code and/or conversation to the point before…', ACT_HEAD = 'Restore to the point before you sent this message:';
 const NOTE = '⚠ Restored files go back whole, losing later changes by anyone. Bash changes to other files are not undone.';
+const SAID = bare(`${ACT_HEAD}|The conversation goes back to before this message.|The conversation will be unchanged.|The code will be unchanged.|The code will be restored|Messages after this point will be summarized.|Earlier messages will be summarized. This message and later ones stay as they are.|${NOTE}`); // 동작 화면에 나오는 글. 굴러가 일부만 보일 때 알아본다
 const LIST_FOOT = /^(?:↑\/↓tonavigate·)?entertocontinue·esctocancel$/, ACT_FOOT = /^entertoconfirm·esctogoback$/;
 // 맨 아래 되돌아가기 판(윗줄 ▔ 아래, 입력 칸 없음) → { lines(제목 뒤), title, up, down(오른쪽 끝에 붙은 잘림 표시) } | null
 function panel(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
   while (lines.length && !lines[lines.length - 1]) lines.pop();
   const top = lines.findLastIndex((l) => RULE.test(l)); if (top < 0) return null;
-  const body = lines.slice(top + 1); if (!body.length || body.some((l) => /^\s*─{10,}/.test(l))) return null;
+  const body = lines.slice(top + 1); if (!body.length || body.some((l) => /^─{10,}/.test(l))) return null; // 입력 칸의 줄은 첫 칸에서 시작한다(목록의 글은 들여 쓴다)
   const n = body.length - 1, up = /(?:^|\s)↑$/.test(body[0]), down = /\s↓$/.test(body[n]);
   if (up) body[0] = body[0].replace(/\s*↑$/, ''); if (down) body[n] = body[n].replace(/\s+↓$/, '');
   const i = body.findIndex((l) => l.trim()), title = i >= 0 && body[i].trim() === 'Rewind';
@@ -89,12 +90,13 @@ export function rewindActions(text) {
 // 되돌아가기 화면(어느 쪽이든)이 떠 있는가. Esc로 나갈 때 쓴다: 읽지 못한 꼴과 낮아서 잘린 꼴도 안다
 export const rewindPage = (text) => {
   const p = panel(text); if (!p) return null;
+  if (p.title && !p.lines.some((l) => l.trim())) return 'list'; // 제목만 그려졌다
   if (p.title && (footAt(p.lines, LIST_FOOT) >= 0 || afterHead(p.lines, LIST_HEAD, true) >= 0)) return 'list';
   if (p.title && (footAt(p.lines, ACT_FOOT) >= 0 || afterHead(p.lines, ACT_HEAD, true) >= 0)) return 'act';
   if (p.title) return null;
   // 제목이 위로 잘렸다: 동작 줄이 보이거나, 굴러가 중간만 보인다(잘림 표시와 아는 글)
-  const has = (re) => p.lines.some((l) => re.test(l));
-  return has(/^\s*(?:[❯↑↓]\s*)?\d+\.\s+(?:Restore c|Summarize |Never mind)/) || ((p.up || p.down) && has(/^\s*│|^\s*The (?:conversation|code) (?:goes|will)\b|^\s*(?:Messages after|Earlier messages) /)) ? 'act' : null;
+  const known = (l) => /^\s*│/.test(l) || (bare(l).length >= 6 && SAID.includes(bare(l)));
+  return p.lines.some((l) => /^\s*(?:[❯↑↓]\s*)?\d+\.\s+(?:Restore c|Summarize |Never mind)/.test(l)) || ((p.up || p.down) && p.lines.some(known)) ? 'act' : null;
 };
 export const rewindOpen = (text) => !!rewindPage(text);
 // 화면이 낮거나 좁아서 못 읽는가(다른 화면이라서가 아니라)
@@ -118,7 +120,7 @@ export const CUT = Symbol('compact');
 export const nearText = (a, b) => { const h = (t) => bare(String(t ?? '').trim().split('\n')[0]).slice(0, 12); return h(a) === h(b); };
 export function rewindFind(rows, top, { texts, end, at = 0 }) {
   if (end === 'open') return null;
-  const known = texts.filter((t) => typeof t === 'string'), free = rows.map((r) => !known.some((t) => rowIs(r, t)));
+  const known = texts.filter((t) => typeof t === 'string'), free = rows.map((r) => /^[/!<]/.test(r.text) && !known.some((t) => rowIs(r, t))); // 모르는 줄로 넘어가도 되는 것은 명령뿐이다: 달리 보이는 메시지를 건너뛰면 이미 빠진 것으로 잘못 본다
   let more = false;
   // 기록의 k번째 글부터가 목록이라면: 거두려는 글이 놓이는 줄들. -1은 그 글이 목록에 없는 경우
   const fit = (k) => {

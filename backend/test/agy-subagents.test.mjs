@@ -68,10 +68,11 @@ test('행이 먼저 끝나고 마지막 단계가 뒤에 적히거나 한 번 �
   step('a', 0, 15, [], 7); touch('a', T0 + 4000); assert.deepEqual(states(read()), [['a 일', 'failed']]);
 });
 
-test('지난 턴의 하위가 다시 돌면 남의 끝난 갈래를 끌어오지 않는다. 다른 읽개가 캐시를 비워도, 판을 다시 띄운 뒤에도', (t) => {
+test('지난 턴의 하위가 다시 돌면 남의 끝난 갈래를 끌어오지 않는다. 다른 읽개가 캐시를 비워도', (t) => {
   const { home, put, read } = lab(t), next = { turnStartedAt: T0 + 40000, now: T0 + 50000 }, cache = new Map(); put('a', { status: 'IDLE', open: 0, m: 3 }); put('b', { status: 'IDLE', open: 0, m: 4, start: 2 }); assert.equal(read({ cache }).total, 2);
-  for (let i = 0; i < 420; i++) cache.set('/claude/' + i, {}); const tr = path.join(home, 'x.jsonl'); fs.mkdirSync(path.join(home, 'x', 'subagents'), { recursive: true }); fs.writeFileSync(tr, ''); claudeSubagentProgress({ transcript: tr, cache }); assert.equal([...cache.keys()].filter((k) => k.startsWith('agy:')).length, 2); assert.ok(cache.size < 400);
-  put('a', { m: 45 }); for (const c of [cache, new Map()]) { const p = read({ ...next, cache: c }); assert.deepEqual([p.total, p.running], [1, 1]); }
+  for (let i = 0; i < 420; i++) cache.set('/claude/' + i, {}); const tr = path.join(home, 'x.jsonl'); fs.mkdirSync(path.join(home, 'x', 'subagents'), { recursive: true }); fs.writeFileSync(tr, ''); claudeSubagentProgress({ transcript: tr, cache }); assert.equal([...cache.keys()].filter((k) => k.startsWith('agy:')).length, 2); assert.ok(cache.size < 400); for (let i = 0; i < 420; i++) cache.set('omo:' + i, {}); cache.set('/claude/x', {}); claudeSubagentProgress({ transcript: tr, cache }); assert.ok(cache.has('/claude/x'), '남의 것이 많다고 제 것을 매번 비우지 않는다');
+  put('a', { m: 45 }); const p = read({ ...next, cache }); assert.deepEqual([p.total, p.running], [1, 1]);
+  assert.equal(read({ ...next, cache: new Map() }).items[0].startedAt, T0 + 1500, '판을 다시 띄운 뒤에는 멈춘 적이 있는지 모른다: 적힌 시작 그대로');
 });
 
 test('이름이 늦게 적히면 다시 읽고, 끝난 갈래가 일을 더 받으면 다시 돈다', (t) => {

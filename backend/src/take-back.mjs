@@ -133,7 +133,7 @@ export class TakeBack {
   async wait(h, ms, ok) { const t = Date.now(); while (!ok()) { if (Date.now() - t >= ms) return false; await this.sleep(this.L.poll); this.live(h); } return true; }
   // 입력 칸 { found, text }. 흐린 제안 글은 빈 칸이다
   async box(h, screen = null) {
-    const t = screen ?? (await this.look(h)), x = boxShown('claude', t) && !vimShown(t) ? claudeInputBox(t) : { found: false, text: '' };
+    const t = screen ?? (await this.look(h)), x = boxShown('claude', t) && !vimShown(t) && !rewindPage(t) ? claudeInputBox(t) : { found: false, text: '' };
     if (!x.found || !x.text) return x;
     let sug = null; try { sug = claudeSuggestion(await this.b.adapter.readScreen(h.s.paneId, { source: 'visible', format: 'ansi' })); } catch {}
     this.live(h);
@@ -157,7 +157,7 @@ export class TakeBack {
     let now = this.calm(h);
     let scr = await this.look(h);
     if (vimShown(scr)) throw halt('vim');
-    if (claudeDetailView(scr) || !boxShown('claude', scr)) throw halt('screen');
+    if (claudeDetailView(scr) || rewindPage(scr) || !boxShown('claude', scr)) throw halt('screen');
     if (now.working && (await this.queued(rec))) throw halt('queued');
     // 사람이 이미 터미널에서 멈춰 글이 입력 칸에 돌아와 있다
     let box = await this.box(h, scr), own = !now.working && boxIs(box.text, h.old) && !this.answered(rec, h);
@@ -215,6 +215,7 @@ export class TakeBack {
     const v = { rows: [], on: 0, all: null, list: null }; this.see(v, list, 0);
     // 기록과 맞는지 알 때까지 위로 읽고, 그 줄로 간다
     let hit; while ((hit = rewindFind(v.rows.slice(1), v.all === v.rows.length, past)) === 'more') await this.step(h, v, 1);
+    if (hit === 'gone' && v.list.below == null) { try { while (v.on > 0) await this.step(h, v, -1); } catch (e) { throw e.why === 'other_row' ? halt('small') : e; } } // 줄 하나만 보이는 화면: 센 만큼 내려가 현재 줄에 닿아야 제대로 센 것이다
     if (hit === 'gone') { if ((await this.closePages(h.s, () => h.dead)) !== true) throw halt('screen'); h.opened = false; this.live(h); return false; }
     if (!hit) throw halt('other_row');
     while (v.on !== hit.i + 1) await this.step(h, v, v.on < hit.i + 1 ? 1 : -1);
@@ -292,7 +293,7 @@ export class TakeBack {
     const b = this.b, s = h.s, gone = () => h.over || !s.paneId || !s.rt.term.present, killing = () => !!(b.killing && b.killing.has(h.sid));
     if (!r.ok && h.delivery) { const x = await this.settleSend(h, r.reason === 'unconfirmed' ? null : r.reason); if (x.ok) delete r.at; if (x.ok) delete r.reason; Object.assign(r, x); }
     let closed = true, kept = false;
-    if (r.ok) s.boardStash = null; // 새 글이 들어가며 치워 둔 글이 돌아왔다
+    if (r.ok) s.rt.boardStash = null; // 새 글이 들어가며 치워 둔 글이 돌아왔다
     if (!r.ok && h.opened) { // 사람이 연 화면은 닫지 않는다
       if (!h.listed) for (const t = Date.now(); Date.now() - t < this.L.page && !gone() && !rewindPage(await this.read(s)); ) await this.sleep(this.L.poll); // 늦게 열리는 화면
       closed = (await this.closePages(s, gone)) === true;
@@ -310,12 +311,22 @@ export class TakeBack {
   // 하네스가 끝났다. 터미널 연결이 끊기면 모든 세션이 terminal_stopped로 끝난 것처럼 보이지만 패널은 살아 있을 수 있다: 그것은 끝난 것으로 치지 않는다
   ended(s) { const x = s.rt.exit; return !s.paneId || !this.b.sessions.has(s.sessionId) || (x ? x.kind !== 'terminal_stopped' : this.b.adapter.connected !== false && !s.rt.term.present); }
   // 돌려놓지 못한 글은 판 기록에 남긴다
-  lost(s, draft, x) { s.boardStash = Date.now(); /* Claude Code가 아직 쥐고 있다: 다음 글이 들어갈 때까지 대기열도 그 위에 치워 두지 않는다 */ try { this.b.store.addEvent(s.sessionId, 'delivery_draft', { sessionId: s.sessionId, phase: 'back', how: draft.how, ...x, text: draft.text, by: 'take_back' }); } catch {} }
+  lost(s, draft, x) { s.rt.boardStash = Date.now(); this.save(s); /* Claude Code가 아직 쥐고 있다: 다음 글이 들어갈 때까지(state.mjs) 대기열도 그 위에 치워 두지 않는다 */ try { this.b.store.addEvent(s.sessionId, 'delivery_draft', { sessionId: s.sessionId, phase: 'back', how: draft.how, ...x, text: draft.text, by: 'take_back' }); } catch {} }
   // 화면 글 | ''(못 읽음)
   async read(s) { return String((await this.b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => '')) || ''); }
   // 되돌아가기 화면을 Esc로 닫는다 → true(닫혀 있다) | false(닫히지 않는다) | null(읽지 못했다). 화면이 바뀌는 것을 본 뒤에만 다시 누른다: 빈 입력 칸의 Esc 두 번은 되돌아가기를 연다
   async closePages(s, gone = () => false) {
-    const look = async () => { for (let i = 0; i < 3 && !gone(); i++) { const t = await this.read(s); if (t.trim()) return { page: rewindPage(t) }; await this.sleep(this.L.poll * 3); } return null; };
+    // 되돌아가기가 아니라고 치는 것은 입력 칸이 보이거나, 같은 화면이 이어질 때다: 그리는 도중의 한 장면을 닫힌 것으로 읽지 않는다
+    const look = async () => {
+      let last = null;
+      for (let i = 0; i < 8 && !gone(); i++) {
+        const t = await this.read(s), page = t.trim() ? rewindPage(t) : null;
+        if (page || (t.trim() && (boxShown('claude', t) || t === last))) return { page };
+        if (t.trim()) last = t; else if (i >= 2 && last == null) return null;
+        await this.sleep(this.L.poll * (t.trim() ? 1 : 3));
+      }
+      return last == null || gone() ? null : { page: null };
+    };
     let now = await look();
     for (let i = 0; i < 4 && now && now.page; i++) {
       if (gone()) return null;

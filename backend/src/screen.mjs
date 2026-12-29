@@ -293,11 +293,11 @@ export function claudeBashBox(text) {
 const DIALOG_FOOT = [['enter_to_save', /\bEnter to save\b/i], ['esc_to_cancel', /\bEsc to cancel\b/i], ['esc_to_close', /\bEsc to close\b/i]];
 const SETTINGS_TABS = /^\s*Settings\s+Status\s+Config\s+Usage\b/;
 export function claudeDialog(text) {
+  if (rewindOpen(text)) return 'rewind'; // 되돌아가기 화면. 여기에 글과 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다. 위 대화에 옮겨 적힌 입력 칸 그림이 있어도 창이다
   if (claudeInputBox(text).found) return null;
   const lines = tailLines(text, 60);
   const foot = lines.slice(-4);
   for (const [name, re] of DIALOG_FOOT) if (foot.some((l) => re.test(l))) return name;
-  if (rewindOpen(text)) return 'rewind'; // 되돌아가기의 동작 화면("esc to go back"). 여기에 글과 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다
   return lines.some((l) => SETTINGS_TABS.test(l)) ? 'settings_tabs' : null;
 }
 // Claude Code가 자세히 보기(Ctrl+O)로 바뀌어 있는가. 순수 함수. 입력 칸이 없고 맨 아래가 가로줄과 "Showing detailed transcript · ctrl+o to toggle …"다(2.1.358 실측, 일하는 중이면 앞에 "working · ", 좁으면 뒤가 잘린다).

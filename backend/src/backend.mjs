@@ -862,7 +862,7 @@ export class Backend {
       paste: (sid, text) => this.adapter.sendText(pane(sid), /\n/.test(text) ? text : `\x1b[200~${text}\x1b[201~`, { person: true }),
       kindOf: (sid) => { const s = this.sessions.get(sid); return s && s.paneId ? s.kind || 'claude' : null; },
       edit: (sid) => { const s = this.sessions.get(sid); return s ? s.draftEdit || null : null; },
-      userStash: (sid) => { const s = this.sessions.get(sid); return !!(s && (s.userStash || (s.boardStash && !(s.rt.lastPromptAt > s.boardStash)))); }, // boardStash: 거두다 만 자리가 남긴 치워 둔 글(take-back.mjs)
+      userStash: (sid) => { const s = this.sessions.get(sid); return !!(s && (s.userStash || s.rt.boardStash)); }, // boardStash: 거두다 만 자리가 남긴 치워 둔 글(take-back.mjs)
       stashKey: !stashKeyChanged(),
       clearKey: (kind) => !clearKeyChanged(kind), // P131: 사람이 opencode·pi의 입력 비우기 키를 바꿨으면 쓰지 않는다(설정 파일은 읽기만)
       typedSince: (sid, t) => { const s = this.sessions.get(sid); return !!(s && s.lastUserInputAt && s.lastUserInputAt >= t); },
