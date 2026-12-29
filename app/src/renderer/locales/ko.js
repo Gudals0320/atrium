@@ -3201,7 +3201,6 @@ export default {
     exited: '끝난 세션입니다',
     error: '오류로 멈췄습니다',
     done: '끝남',
-    doneBg: '백그라운드 일 {n}개 도는 중',
     idle: '기다리는 중',
     askRun: '명령을 실행해도 되는지 묻고 있습니다',
     askEdit: '파일을 고쳐도 되는지 묻고 있습니다',
@@ -3211,8 +3210,9 @@ export default {
     askOther: '답을 기다리고 있습니다',
     answerInTerminal: '터미널에서 답하기',
     steps: '할 일 {n}',
+    run: { running: '{n}개 도는 중', title: { subs: '서브에이전트', shell: '백그라운드 셸', mod: '모더레이터', worker: '워커' }, name: { subs: '서브에이전트', shell: '셸', mod: '모더레이터', worker: '워커' } },
     sub: {
-      title: '서브에이전트', running: '{n}개 작업 중', done: '{n}개 끝남', failed: '실패 {n}', cancelled: '취소 {n}', more: '외 {n}개',
+      running: '{n}개 작업 중', done: '{n}개 끝남', failed: '실패 {n}', cancelled: '취소 {n}',
       state: { pending: '기다리는 중', done: '끝남', failed: '실패', cancelled: '취소됨' },
       now: { read: '파일 읽기: {f}', edit: '파일 고치기: {f}', run: '명령: {f}', search: '찾기: {f}', web: '웹: {f}', agent: '서브에이전트에 맡김', other: '도구: {f}', think: '생각하는 중', write: '글 쓰는 중' },
     },

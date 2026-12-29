@@ -113,24 +113,6 @@
 .rv-bar .cost { color: var(--text); font-weight: 600; white-space: pre; } .rv-bar .cost .eq { font-style: normal; font-weight: 400; color: var(--dim); } .rv-bar .ex { overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 @container (max-width: 620px) { .rv-bar .in2 { gap: 7px 14px; } .rv-bar .g { gap: 6px 12px; } .rv-bar .gauge { width: 28px; } .rv-bar .mt small, .rv-bar .dir em { display: none; } }
 @container (max-width: 440px) { .rv-bar .g > .mdl, .rv-bar .perm small { display: none; } } /* 휴대폰 폭: 모델은 머리줄에 있다 */
-/* 도는 서브에이전트: 상태 칸 바로 위에 붙박이. 바탕, 양 끝, 글자 크기와 색은 대화의 도구 줄(.rv-work)·"생각하는 중" 줄(.rv-now.tail)과 같고 선이 없다. 뒤로 지나가는 대화 글은 위 가장자리에서 옅어진다
-   목록은 세 줄, 펼치면 모두를 잘리지 않은 글로 카드 높이의 40%까지(그 안에서 스크롤). 글자 크기는 안쪽에만 준다(--col의 em이 대화와 같아야 한다) */
-.rv-subs { --in: max(var(--pad), calc((100% - var(--col)) / 2)); position: relative; padding: 4px 0 8px; color: var(--dim); cursor: default; }
-.rv-subs::before { content: ""; position: absolute; left: 0; right: var(--sb, 0px); bottom: 100%; height: 12px; background: linear-gradient(to top, var(--rv-bg, var(--con-bg)), transparent); pointer-events: none; } .rv-now.foot + .rv-subs::before { display: none; }
-.rv-subs .hd, .rv-subs .ls { box-sizing: border-box; width: 100%; padding: 0 calc(var(--in) + var(--sb, 0px)) 0 var(--in); }
-.rv-subs .hd { display: flex; align-items: center; gap: 6px; min-height: 1.9em; border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; } .rv-subs .hd > * { font-size: .93em; } .rv-subs .hd:hover { color: var(--text); }
-.rv-subs .hd > svg { opacity: .75; } .rv-subs .hd b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; } .rv-subs .hd .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rv-subs .hd em, .rv-subs .cut { flex: none; margin-left: -2px; font-style: normal; } .rv-subs .hd em { font-weight: 600; color: var(--bad); }
-.rv-subs .up { flex: none; display: flex; margin-left: auto; } .rv-subs .up svg { opacity: .75; transition: transform .16s ease-out; } .rv-subs.open .up svg { transform: rotate(90deg); } .rv-subs.open .ls { max-height: 40cqh; overflow-y: auto; overscroll-behavior: contain; }
-.rv-subs .ro { display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: inherit; font-size: .95em !important; text-align: left; white-space: nowrap; } .rv-subs button.ro { cursor: pointer; }
-.rv-subs .ro > svg { width: 14px; height: 14px; opacity: .8; } .rv-subs .ro > b { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } .rv-subs .running > b { font-weight: 600; color: var(--text-2); }
-.rv-subs .w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rv-subs .running .w { color: var(--text-2); } .rv-subs .t { flex: none; font-variant-numeric: tabular-nums; } .rv-subs .failed > svg, .rv-subs .failed .w { color: var(--bad); opacity: 1; }
-.rv-subs .rv-dot::before { inset: 4px; background: var(--st-working); } .rv-subs .rv-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--st-working); border-right-color: var(--st-working); animation: rv-spin 1.2s steps(12) infinite; }
-.rv-subs.open .ro { align-items: baseline; white-space: normal; overflow-wrap: anywhere; } .rv-subs.open .ro > svg, .rv-subs.open .ro > .rv-dot { align-self: flex-start; margin-top: .35em; }
-.rv-subs .mo { padding: 1px 0 1px 25px; font-size: .9em; }
-.rv:has(.rv-subs) .rv-down button { bottom: 12px; }
-.rv.phone .rv-subs { padding: 2px 0 4px; } .rv.phone .rv-subs :is(.hd, button.ro) { min-height: 36px; } .rv.phone .rv-subs:not(.open, .one) .ls { display: none; } .rv.phone .rv-subs .ro { padding: 4px 0; }
-@container rv (max-width: 21em) { .rv-subs .hd > svg, .rv-subs em ~ .cut { display: none; } } /* 폭 320: 실패 수가 잘리지 않게 */
-@container rv (max-height: 20em) { .rv-subs { padding: 2px 0 4px; } .rv-subs:not(.open, .one) .ls { display: none; } }
 /* 휴대폰: 늘 한 줄. 누르면 나머지가 위로 펼쳐진다. 폭은 글자 크기에 견준다(em) */
 .rv-foot { flex: none; position: relative; min-width: 0; }
 .rv-bar.one .line { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 42px; padding: 5px var(--pad); border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; }

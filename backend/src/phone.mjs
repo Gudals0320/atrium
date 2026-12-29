@@ -59,7 +59,7 @@ export const saidOf = (x) => clip(String(x).slice(0, 4000).replace(/```[\s\S]*?(
 
 // 판의 세션 요약 → 휴대폰 줄
 // 뒤 일: 셸·감시만 짧게(하위 에이전트는 session.read의 subs가 보인다). 다시 센 때(at)는 싣지 않는다: 바뀐 것이 없는데 줄이 새로 가지 않게
-const BG_ITEMS = 6, BG_TEXT = 60;
+const BG_ITEMS = 12, BG_TEXT = 60;
 function bgOfRow(g) {
   const l = ((g && g.items) || []).filter((x) => x.kind !== 'agent' && !x.old);
   return l.length ? { n: l.length, items: l.slice(0, BG_ITEMS).map((x) => ({ kind: x.kind, label: x.label ? clip(x.label, BG_TEXT) : null, ...(x.id ? { id: x.id } : {}), ...(x.startedAt ? { startedAt: x.startedAt } : {}) })) } : null;

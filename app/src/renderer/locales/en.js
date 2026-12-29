@@ -3199,7 +3199,6 @@ export default {
     exited: 'This session has ended',
     error: 'Stopped with an error',
     done: 'Done',
-    doneBg: '{n} still running in the background',
     idle: 'Waiting for a message',
     askRun: 'Asking to run a command',
     askEdit: 'Asking to edit a file',
@@ -3209,8 +3208,9 @@ export default {
     askOther: 'Waiting for your answer',
     answerInTerminal: 'Answer in the terminal',
     steps: 'Tasks {n}',
+    run: { running: '{n} running', title: { subs: 'Subagents', shell: 'Background shells', mod: 'Moderators', worker: 'Workers' }, name: { subs: 'Subagents', shell: 'Shells', mod: 'Moderators', worker: 'Workers' } },
     sub: {
-      title: 'Subagents', running: '{n} working', done: '{n} done', failed: '{n} failed', cancelled: '{n} cancelled', more: '{n} more',
+      running: '{n} working', done: '{n} done', failed: '{n} failed', cancelled: '{n} cancelled',
       state: { pending: 'Waiting', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' },
       now: { read: 'Reading: {f}', edit: 'Editing: {f}', run: 'Command: {f}', search: 'Searching: {f}', web: 'Web: {f}', agent: 'Handed to a subagent', other: 'Tool: {f}', think: 'Thinking', write: 'Writing' },
     },
