@@ -241,7 +241,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     };
     const hurry = () => { if (!named() || m.held) return; if (m.nt) namesOut(); else m.hasty = true; }; // 아직 미끄러지는 중이면 자리에 서자마자
     const onHand = (e) => { if (e.type === 'keydown' ? e.repeat || MODS.has(e.key) : strip.current && strip.current.contains(e.target)) return; hurry(); }; // 위 단추를 누른 것은 다시 잡는 것일 수 있다(누르기로 끝나면 show가 부른다)
-    const namesRest = () => { if (!named() || m.nt) return; if (m.hasty) { namesOut(); return; } watch(true); m.nt = setTimeout(namesOut, NAMES_HOLD_MS); };
+    const namesRest = () => { if (!named() || m.nt || m.held) return; if (m.hasty) { namesOut(); return; } watch(true); m.nt = setTimeout(namesOut, NAMES_HOLD_MS); };
     const scroll = (p) => { const v = view.current, z = size(); v.scrollLeft = p.x * z.w; v.scrollTop = p.y * z.h; };
     const stopGlide = () => { cancelAnimationFrame(m.af); m.gliding = false; };
     // 쉬는 자리에 놓는다
@@ -265,7 +265,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
       const v = view.current, a = spot(m.rested, L.cols), z = size(), len = rowLen(a.y, L.n, L.cols), end = Math.max(0, len - L.per) * z.w;
       if (v.scrollLeft > end + 1) v.scrollLeft = end; if (Math.abs(v.scrollTop - a.y * z.h) > 1) v.scrollTop = a.y * z.h;
       paint(); const x = pos().x; if (Math.abs(x - a.x) < 0.01) return;
-      namesOn();
+      namesOn(); watch(true);
       const row = a.y * L.cols; put({ at: m.rested, to: m.rested, lo: row + Math.max(0, Math.floor(x + 0.001) - 1), hi: row + Math.min(len - 1, Math.ceil(x - 0.001) + L.per), moving: true });
       clearTimeout(m.idle); m.idle = setTimeout(snap, IDLE_MS);
     };
@@ -273,7 +273,7 @@ function useSlider(live, strip, root, { n, per, cols, W, idKey, focusAt }) {
     // 지나치는 칸은 머리와 이름만 보이고, 손이 느려지면(SLOW_MS 동안 SLOW_PANE칸 안) 그 자리의 대화를 불러온다
     const grab = (e) => {
       const el = e.target.closest('[data-i]'), at = m.gliding ? m.tgt : m.rested;
-      if (e.button || L.per === L.n || !el || e.target.closest('.mt-menu') || !inSlot(+el.dataset.i, at, L.per)) return;
+      if (e.button || (m.held && !e.isPrimary) || L.per === L.n || !el || e.target.closest('.mt-menu') || !inSlot(+el.dataset.i, at, L.per)) return;
       const r = strip.current.getBoundingClientRect(), cw = r.width / L.cols, rh = r.height / L.rows, s = { x: e.clientX, y: e.clientY }; let a = null, to = at, calmAt = null, slow = 0, raf = 0, wx = 0, row = 0, step = null;
       const near = () => {
         if (m.held) put({ at: m.rested, to, lo: m.rested, hi: m.rested, moving: true, held: true });
