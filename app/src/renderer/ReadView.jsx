@@ -387,26 +387,36 @@ function StopButton({ s, turn }) {
   );
 }
 
-// 도는 서브에이전트(읽기 전용): 상태 칸 위에 붙박이. 머리줄을 누르면 모두 보인다(기억하지 않는다). 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
+// 서브에이전트(읽기 전용): 상태 칸 위에 붙박이이고 모양은 대화의 도구 줄·"생각하는 중" 줄과 같다. 머리줄을 누르면 모두 보인다(기억하지 않는다). 하나뿐이면 머리줄 없이 그 줄만 있고 누르면 글이 다 보인다
+// 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
+const nums = (text) => text.split(/(\d+)/).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
 function SubStrip({ v }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [, tick] = useState(0);
-  const run = !!(v && v.running);
+  const box = useRef(null), run = !!(v && v.running);
   useEffect(() => { if (!run) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [run]);
   const x = subStrip(v, t, { open });
   useEffect(() => { if (!x) setOpen(false); }, [!x]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 오른쪽 끝을 대화 글에 맞춘다: 대화 칸의 스크롤 막대만큼 안쪽(목록에 제 막대가 있으면 그만큼 뺀다)
+  useLayoutEffect(() => {
+    const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return;
+    const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px');
+  });
   if (!x) return null;
+  const flip = (e) => { stop(e); setOpen((o) => !o); };
+  const row = (r) => <>
+    {r.state === 'running' ? <span className="rv-dot" aria-hidden="true" /> : <Ic k={r.state === 'done' ? 'check' : 'cross'} />}
+    <b>{r.name}</b><span className="w">{r.text}</span>{r.ms != null ? <span className="t">{durText(r.ms, t)}</span> : null}
+  </>;
+  const at = (r) => ({ className: `ro ${r.state}`, 'data-role': 'read-sub', 'data-state': r.state, title: r.text ? `${r.name}\n${r.text}` : r.name });
   return (
-    <div className={`rv-subs nodrag${open ? ' open' : ''}`} data-role="read-subs" data-open={open ? '1' : '0'} data-running={v.running} data-total={v.total} onMouseDown={stop}>
-      <button type="button" className="hd" data-action="read-subs" aria-expanded={open} onClick={(e) => { stop(e); setOpen((o) => !o); }}>
-        <Ic k="agent" /><b>{t('read.sub.title')}</b><span className="n">{x.head.join(' · ')}</span>{x.bad ? <em>· {x.bad}</em> : null}{x.cut ? <span className="cut">· {x.cut}</span> : null}<span className="up"><Ic k="chev" /></span>
-      </button>
+    <div ref={box} className={`rv-subs nodrag${open ? ' open' : ''}${x.one ? ' one' : ''}`} data-role="read-subs" data-open={open ? '1' : '0'} data-running={v.running} data-total={v.total} onMouseDown={stop}>
+      {x.one ? null : <button type="button" className="hd" data-action="read-subs" aria-expanded={open} onClick={flip}>
+        <Ic k="agent" /><span className="ti">{t('read.sub.title')}</span><span className="n">{nums(x.head.join(' · '))}</span>{x.bad ? <em>{x.head.length ? '· ' : ''}{x.bad}</em> : null}{x.cut ? <span className="cut">{x.head.length || x.bad ? '· ' : ''}{nums(x.cut)}</span> : null}<span className="up"><Ic k="chev" /></span>
+      </button>}
       <div className="ls" data-role="read-subs-list">
-        {x.rows.map((r) => <div key={r.key} className={`ro ${r.state}`} data-role="read-sub" data-state={r.state} title={r.text ? `${r.name}\n${r.text}` : r.name}>
-          {r.state === 'running' ? <span className="rv-dot" aria-hidden="true" /> : <Ic k={r.state === 'done' ? 'check' : 'cross'} />}
-          <b>{r.name}</b><span className="w">{r.text}</span>{r.ms != null ? <span className="t">{durText(r.ms, t)}</span> : null}
-        </div>)}
+        {x.rows.map((r) => (x.one ? <button key={r.key} type="button" {...at(r)} data-action="read-subs" aria-expanded={open} aria-label={`${t('read.sub.title')}: ${r.name}, ${r.text}`} onClick={flip}>{row(r)}</button> : <div key={r.key} {...at(r)}>{row(r)}</div>))}
         {x.more > 0 ? <div className="mo" data-role="read-subs-more">{t('read.sub.more', { n: x.more })}</div> : null}
       </div>
     </div>

@@ -161,11 +161,12 @@ test('서브에이전트 줄: 도는 것 먼저 세 줄, 나머지는 외 n개, 
   const it = (name, state, startedAt, endedAt = null, now) => ({ name, state, startedAt, endedAt, ...(now ? { now } : {}) });
   const v = { total: 5, running: 2, failed: 1, cancelled: 0, items: [it('느린 일', 'running', 3000, null, { k: 'tool', tool: 'Bash', input: { command: 'npm test' } }), it('첫 일', 'running', 1000, null, { k: 'tool', tool: 'Read', input: { file_path: 'C:\\x\\auth.js' } }), it('a', 'done', 1000, 5000), it('b', 'failed', 1000, 9000), it('c', 'done', 1000, 7000)] };
   const K = (k, p) => translate('ko', k, p), x = subStrip(v, K, { now: 63000 });
-  assert.equal(x.head.join(' · '), '2개 작업 중 · 3/5 끝남'); assert.deepEqual([x.bad, x.cut], ['실패 1', null]);
+  assert.equal(x.head.join(' · '), '2개 작업 중 · 2개 끝남'); assert.deepEqual([x.bad, x.cut], ['실패 1', null]);
   assert.deepEqual(x.rows.map((r) => [r.name, r.state, r.text, r.ms]), [['첫 일', 'running', '파일 읽기: auth.js', 62000], ['느린 일', 'running', '명령: npm test', 60000], ['b', 'failed', '실패', 8000]]);
   assert.equal(x.more, 2); assert.equal(x.rows.length, SUB_ROWS);
   const all = subStrip(v, K, { now: 63000, open: true }); assert.deepEqual(all.rows.slice(2).map((r) => r.name), ['b', 'c', 'a']); assert.equal(all.more, 0);
-  const end = subStrip({ total: 2, running: 0, failed: 0, cancelled: 1, items: [it('a', 'done', 1, 2), it('b', 'cancelled', 1, 3)] }, K); assert.deepEqual([end.head, end.bad, end.cut, end.rows[0].text], [['2/2 끝남'], null, '취소 1', '취소됨']);
+  const end = subStrip({ total: 2, running: 0, failed: 0, cancelled: 1, items: [it('a', 'done', 1, 2), it('b', 'cancelled', 1, 3)] }, K); assert.deepEqual([end.head, end.bad, end.cut, end.rows[0].text], [['1개 끝남'], null, '취소 1', '취소됨']);
+  assert.equal(end.one, false); assert.deepEqual(subStrip({ total: 1, running: 0, failed: 1, cancelled: 0, items: [it('a', 'failed', 1, 2)] }, K).head, [], '끝난 것이 실패뿐이면 끝남 수가 없다'); assert.equal(subStrip({ total: 1, running: 1, items: [it('a', 'running', 1)] }, K).one, true);
   assert.equal(subStrip(null, K), null); assert.equal(subStrip({ total: 0, items: [] }, K), null);
   assert.equal(subStrip({ total: 1, running: 1, items: [it('a', 'running', 9000)] }, K, { now: 1000 }).rows[0].ms, 0, '시계가 어긋나도 음수가 아니다');
 });

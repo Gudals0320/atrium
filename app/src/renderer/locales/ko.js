@@ -3209,7 +3209,7 @@ export default {
     answerInTerminal: '터미널에서 답하기',
     steps: '할 일 {n}',
     sub: {
-      title: '서브에이전트', running: '{n}개 작업 중', done: '{done}/{total} 끝남', failed: '실패 {n}', cancelled: '취소 {n}', more: '외 {n}개',
+      title: '서브에이전트', running: '{n}개 작업 중', done: '{n}개 끝남', failed: '실패 {n}', cancelled: '취소 {n}', more: '외 {n}개',
       state: { pending: '기다리는 중', done: '끝남', failed: '실패', cancelled: '취소됨' },
       now: { read: '파일 읽기: {f}', edit: '파일 고치기: {f}', run: '명령: {f}', search: '찾기: {f}', web: '웹: {f}', agent: '서브에이전트에 맡김', other: '도구: {f}', think: '생각하는 중', write: '글 쓰는 중' },
     },
