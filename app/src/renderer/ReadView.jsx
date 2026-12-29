@@ -397,12 +397,17 @@ function SubStrip({ v }) {
   const box = useRef(null), run = !!(v && v.running);
   useEffect(() => { if (!run) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [run]);
   const x = subStrip(v, t, { open });
-  useEffect(() => { if (!x) setOpen(false); }, [!x]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setOpen(false); }, [!x, !!(x && x.one)]); // eslint-disable-line react-hooks/exhaustive-deps
   // 오른쪽 끝을 대화 글에 맞춘다: 대화 칸의 스크롤 막대만큼 안쪽(목록에 제 막대가 있으면 그만큼 뺀다)
+  const fit = () => {
+    const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return null;
+    const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px'); return log;
+  };
+  const at0 = document.activeElement, held = !!(box.current && box.current.contains(at0) && at0.matches(':focus-visible')); // 하나에서 여럿으로 바뀌면 누르던 단추가 다른 단추가 된다: 키보드 포커스를 잇는다
   useLayoutEffect(() => {
-    const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return;
-    const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px');
+    fit(); const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('[data-action=read-subs]'); if (b) b.focus({ preventScroll: true }); }
   });
+  useEffect(() => { const log = fit(); if (!log || typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(() => fit()); ro.observe(log); return () => ro.disconnect(); }, [!x]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!x) return null;
   const flip = (e) => { stop(e); setOpen((o) => !o); };
   const row = (r) => <>
@@ -416,7 +421,7 @@ function SubStrip({ v }) {
         <Ic k="agent" /><span className="ti">{t('read.sub.title')}</span><span className="n">{nums(x.head.join(' · '))}</span>{x.bad ? <em>{x.head.length ? '· ' : ''}{x.bad}</em> : null}{x.cut ? <span className="cut">{x.head.length || x.bad ? '· ' : ''}{nums(x.cut)}</span> : null}<span className="up"><Ic k="chev" /></span>
       </button>}
       <div className="ls" data-role="read-subs-list">
-        {x.rows.map((r) => (x.one ? <button key={r.key} type="button" {...at(r)} data-action="read-subs" aria-expanded={open} aria-label={`${t('read.sub.title')}: ${r.name}, ${r.text}`} onClick={flip}>{row(r)}</button> : <div key={r.key} {...at(r)}>{row(r)}</div>))}
+        {x.rows.map((r) => (x.one ? <button key="one" type="button" {...at(r)} data-action="read-subs" aria-expanded={open} aria-label={`${t('read.sub.title')}: ${[r.name, r.text, r.ms != null ? durText(r.ms, t) : ''].filter(Boolean).join(', ')}`} onClick={flip}>{row(r)}</button> : <div key={r.key} {...at(r)}>{row(r)}</div>))}
         {x.more > 0 ? <div className="mo" data-role="read-subs-more">{t('read.sub.more', { n: x.more })}</div> : null}
       </div>
     </div>

@@ -129,7 +129,7 @@
 .rv-subs .mo { padding: 1px 0 1px 25px; font-size: .9em; }
 .rv:has(.rv-subs) .rv-down button { bottom: 12px; }
 .rv.phone .rv-subs { padding: 2px 0 4px; } .rv.phone .rv-subs :is(.hd, button.ro) { min-height: 36px; } .rv.phone .rv-subs:not(.open, .one) .ls { display: none; } .rv.phone .rv-subs .ro { padding: 4px 0; }
-@container rv (max-width: 21em) { .rv-subs .hd > svg, .rv-subs .cut { display: none; } } /* 폭 320: 실패 수가 잘리지 않게 */
+@container rv (max-width: 21em) { .rv-subs .hd > svg, .rv-subs em ~ .cut { display: none; } } /* 폭 320: 실패 수가 잘리지 않게 */
 @container rv (max-height: 20em) { .rv-subs { padding: 2px 0 4px; } .rv-subs:not(.open, .one) .ls { display: none; } }
 /* 휴대폰: 늘 한 줄. 누르면 나머지가 위로 펼쳐진다. 폭은 글자 크기에 견준다(em) */
 .rv-foot { flex: none; position: relative; min-width: 0; }

@@ -208,7 +208,7 @@ html:lang(en) .mt-cmd-input::placeholder { font-size: 14px; white-space: nowrap;
 .mt-node.st-error { border-color: var(--con-line-error); }
 .mt-node.st-waiting, .mt-node.st-trust_wait { border-color: var(--attn); box-shadow: var(--con-glow); }
 /* P28: 끝난·쉬는 노드는 흐리게(opacity) 하지 않고 바탕과 테두리 명도를 낮춘다. 이름과 로고는 또렷하게 둔다 */
-.mt-node.st-exited, .mt-node.idle { background: var(--con-idle-bg); border-color: var(--con-idle-line); box-shadow: none; }
+.mt-node.st-exited, .mt-node.idle { --rv-bg: var(--con-idle-bg); background: var(--con-idle-bg); border-color: var(--con-idle-line); box-shadow: none; }
 .mt-node.selected { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--info), var(--con-shadow); }
 .mt-node.st-waiting.selected, .mt-node.st-trust_wait.selected { box-shadow: 0 0 0 calc(2px * var(--inv, 1)) var(--info), var(--con-glow); }
 
@@ -1365,7 +1365,7 @@ input[type="checkbox"].mt-switch:focus-visible { outline: 2px solid var(--accent
 .mt-node-run[data-off="1"] > i { animation-play-state: paused; }
 @keyframes mt-run { to { transform: rotate(1turn); } }
 .mt-node.docked .mt-node-run { inset: 0; border-radius: 0; }
-.mt-node:is(.t-rest, .t-done):not(.face-close) { background: var(--con-idle-bg); border-color: var(--con-idle-line); box-shadow: none; }
+.mt-node:is(.t-rest, .t-done):not(.face-close) { --rv-bg: var(--con-idle-bg); background: var(--con-idle-bg); border-color: var(--con-idle-line); box-shadow: none; }
 .mt-node:is(.t-rest, .t-done):not(.face-close) .mt-node-head { background: var(--con-idle-bg); }
 .mt-node:is(.t-rest, .t-done):not(.face-close) :is(.mt-far-line, .mt-chat) { color: var(--con-idle-text); }
 .mt-node.face-icon:is(.t-rest, .t-done) { background: var(--con-idle-bg); border-color: var(--con-idle-line); }
