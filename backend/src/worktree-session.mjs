@@ -272,12 +272,14 @@ export class WorktreeSessions {
     const ws = s.workspaceKey; const w = ws && b.store.getWorkspace ? b.store.getWorkspace(ws) : null; const root = w && w.root;
     if (!root) throw apiError('not_repo', t(L0, 'merge.noRepo'));
     const cfg = readMergeConfig(root);
-    const target = cfg.config.target || (await branchOf(root).catch(() => null));
+    const base = cfg.config.target || (await branchOf(root).catch(() => null));
+    const bs = b.lander && b.lander.bundles ? b.lander.bundles : null; // 모더레이터의 워커면 묶음 브랜치(bundle.mjs)
+    const { target, bundle } = bs ? await bs.resolve(root, bs.storedOf(s.sessionId), base) : { target: base, bundle: false };
     const cwd = workCwd(s);
     const probe = cwd ? await branchProbe(cwd, target).catch(() => null) : null;
     const head = this.headOf(s);
     return { session: s.sessionId, name: shownName(s) || s.name, workspace: ws, root: slash(root), worktree: !!(probe && probe.isWorktree), branch: probe ? probe.branch : null, tip: probe ? probe.tip : null, ahead: probe ? probe.ahead : null, dirty: probe ? probe.dirty : null,
-      path: probe && probe.isWorktree ? slash(probe.root) : null, target, head: head ? shownName(head) : null, headId: head ? head.sessionId : null, busy: !!this.store().openTryOf(s.sessionId) };
+      path: probe && probe.isWorktree ? slash(probe.root) : null, target, ...(bundle ? { bundle: true } : {}), head: head ? shownName(head) : null, headId: head ? head.sessionId : null, busy: !!this.store().openTryOf(s.sessionId) };
   }
   // 넣을 곳이 없는 세션(셸, 닫힘)인가
   cannotTake(s) { return !s || s.kind === 'shell' || s.kind === 'command' || !!s.closedAt || !this.b.sessions.has(s.sessionId); }
@@ -301,7 +303,7 @@ export class WorktreeSessions {
     }
     if (v.busy) throw apiError('busy', e('merge.busy'));
     const human = !v.headId;
-    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec({ ...v, lang: langFor(b, s) }), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target } };
+    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec({ ...v, lang: langFor(b, s) }), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target, ...(v.bundle ? { landTarget: v.target } : {}) } };
     st.insertUnit(unit);
     const hold = st.queuedUnitsOf(s.sessionId).some((u) => u.id !== unit.id);
     st.addEvent(s.sessionId, 'unit_open', { unitId: unit.id, from: human ? '(human)' : v.head, origin: WT_ORIGIN, held: hold, chars: unit.spec.length });
@@ -349,7 +351,9 @@ export class WorktreeSessions {
     if (!v.worktree || !v.path) throw apiError('not_worktree', e('discard.err.notWorktree'));
     if (v.branch && v.branch === v.target) throw apiError('same_branch', e('discard.err.same'));
     if (same(v.path, v.root)) throw apiError('not_worktree', e('discard.err.root'));
-    const force = !!p.force; const keepBranch = p.keepBranch !== false || !v.branch;
+    const users = v.branch && b.lander && b.lander.bundles ? b.lander.bundles.inBundle(v.branch, v.workspace) : []; // 이 브랜치에 착지하는 워커가 살아 있으면 브랜치는 남긴다(그들의 커밋이 갈 곳이다)
+    if (users.length) b.log('worktree discard @' + v.name + ': branch ' + v.branch + ' kept, workers land into it: ' + users.join(', '));
+    const force = !!p.force; const keepBranch = p.keepBranch !== false || !v.branch || users.length > 0;
     if (v.dirty > 0 && !force) throw apiError('dirty', e('discard.err.dirty', { n: v.dirty }), { dirty: v.dirty });
     const job = { name: v.name, sessionId: s.sessionId, kind: s.kind || 'claude', workspace: v.workspace, root: v.root, path: v.path, branch: v.branch, tip: v.tip, ahead: v.ahead, dirty: v.dirty, target: v.target, keepBranch, force };
     st.addEvent(s.sessionId, 'worktree_discard', { via: v.via, path: v.path, branch: v.branch, ahead: v.ahead, dirty: v.dirty, keepBranch, force });

@@ -74,6 +74,8 @@ export function installUnits(Store) {
     },
     // k16: 그 세션이 맡은 일(최근 것부터). 착지 대기(meta.landWait) 찾기
     unitsTo(sessionId, limit = 20) { return this.st('SELECT * FROM work_units WHERE to_session = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, limit).map(unitRow); },
+    // 묶음 브랜치에 착지할 일(meta.landTarget, bundle.mjs)
+    unitsLandingIn(target, since = 0) { return this.st("SELECT * FROM work_units WHERE meta IS NOT NULL AND json_extract(meta, '$.landTarget') = ? AND created_at >= ? ORDER BY created_at DESC").all(String(target), Number(since) || 0).map(unitRow); },
     // P267: 원래 일에서 나온 마지막 합치기 일
     mergeUnitOf(sourceId) { return unitRow(this.st("SELECT * FROM work_units WHERE source_unit = ? AND origin = 'merge' ORDER BY created_at DESC LIMIT 1").get(sourceId)); },
     // 열린 옛 합치기 일(판이 뜰 때 닫는다)

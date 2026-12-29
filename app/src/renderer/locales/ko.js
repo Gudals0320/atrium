@@ -2167,6 +2167,7 @@ export default {
   roles: {
     worker: '워커',
     head: '헤드',
+    moderator: '모더레이터',
   },
   // P142: 명령 바의 받는 세션 칩
   cmdTo: {

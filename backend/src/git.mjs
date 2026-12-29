@@ -73,6 +73,12 @@ export function parseWorktreeList(out) {
 export async function worktreeList(root) { const out = await git(root, ['worktree', 'list', '--porcelain']); return out == null ? null : parseWorktreeList(out); }
 // 브랜치·커밋 이름 → 커밋 해시 | null
 export async function revOf(cwd, ref) { const out = await git(cwd, ['rev-parse', '--verify', '--quiet', String(ref) + '^{commit}']); return out ? out.trim() || null : null; }
+// 그 로컬 브랜치가 있나 → true | false | null(모름: git이 답하지 않았다). 없음과 모름을 가른다(없을 때만 다른 대상으로 판정한다, bundle.mjs)
+export function branchExists(cwd, name) {
+  return new Promise((res) => execFile('git', ['-C', cwd, 'show-ref', '--verify', '--quiet', 'refs/heads/' + String(name)], { windowsHide: true, timeout: GIT_TIMEOUT_MS }, (err) => res(!err ? true : err.code === 1 ? false : null)));
+}
+// from에 없고 to에 있는 커밋 수 → 수 | null(모름)
+export async function countAhead(cwd, from, to) { const out = await git(cwd, ['rev-list', '--count', String(from) + '..' + String(to)]); return out == null ? null : Number(out.trim()); }
 // 지금 걸린 브랜치(떼어 둔 HEAD면 null)
 export async function branchOf(cwd) { const out = await git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']); return out ? out.trim() || null : null; }
 // 하위 폴더의 합칠 거리: 워크트리인가, 브랜치, 끝 커밋, 커밋 안 한 변경 수, 합칠 브랜치보다 앞선 커밋 수.
