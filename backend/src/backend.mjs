@@ -143,7 +143,7 @@ import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
 import { setChannel, orderChannels } from './session-channel.mjs'; // 내 채널
-import { toldOf, forgetTold, noteTyped } from './human-told.mjs'; // 시킨 일
+import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
 import { TodoTidy } from './todo-tidy.mjs'; // P316: 할 일 정리
@@ -904,7 +904,7 @@ export class Backend {
     const ask = d.ask ? this.askView(s, { ...d.ask, input: undefined, waitedMs: (waitingSince || d.ask.since) ? Date.now() - (waitingSince || d.ask.since) : null }) : null;    return {
       sessionId: s.sessionId, name: shownName(s), cwd: s.cwd, paneId: s.paneId, termWorkspaceId: s.termWorkspaceId,
       channel: !!s.channel, // 내 채널(사람이 손으로 켬, session-channel.mjs)
-      ...(s.channel ? { channelPos: s.channelPos ?? null, told: toldOf(this, s), askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일(human-told.mjs), 자동 카드를 기다리는 중
+      ...(s.channel ? { channelPos: s.channelPos ?? null, told: toldOf(this, s), doing: d.state === 'working' ? doingOf(rt) : null, askSoon: !!(this.decisions && this.decisions.askSoon && this.decisions.askSoon(s.sessionId)) } : {}), // "내 대화" 화면: 차례, 시킨 일과 지금 하는 일(human-told.mjs), 자동 카드를 기다리는 중
       address: s.name, label: s.label || null, // P66: name은 보이는 이름, address는 에이전트가 쓰는 주소(에이전트 이름), label은 사람이 정한 이름(없으면 null)
       state: d.state, estimate: d.estimate || null, termStatus: rt.term.status, ask, waitingSince, error: d.error || rt.lastError || null,
       askRoute: this.childAsks ? this.childAsks.sync(s, d) : null, // P384: 하위의 질문 창을 부모가 처리 중이면 { parent, since, escalateAt, escalated, viaCard }(창은 흐리게, 알림 없음)

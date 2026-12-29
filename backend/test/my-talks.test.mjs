@@ -15,7 +15,7 @@ import { Branch } from '../src/branch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { AUTO_FRESH_MS } from '../src/decisions.mjs';
 import { setChannel, orderChannels, channelList } from '../src/session-channel.mjs';
-import { bareAgree, pickTold, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
+import { bareAgree, pickTold, doingOf, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
 import { rowOf } from '../src/phone.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-talks-'));
@@ -152,8 +152,16 @@ test('질문 아래 입력 칸 글(from pane)은 터미널 글처럼 결정·확
 });
 
 test('휴대폰 줄: ★ 세션에만 차례·시킨 일·질문 확인 중이 실린다', () => {
-  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, channelPos: 2 };
+  const base = { sessionId: 'x', name: 'x', kind: 'claude', state: 'ready', told: { text: '가'.repeat(400), at: 5 }, askSoon: true, channelPos: 2, doing: { tool: 'Bash', input: { command: 'x'.repeat(400), description: '시험', file_path: 'a' } } };
   const on = rowOf({ ...base, channel: true }), off = rowOf({ ...base, channel: false });
   assert.equal(on.channelPos, 2); assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
-  for (const k of ['channel', 'channelPos', 'told', 'askSoon']) assert.equal(k in off, false, k);
+  assert.equal(on.doing.tool, 'Bash'); assert.ok(on.doing.input.command.length <= 91); assert.equal(Object.keys(on.doing.input).length, 2);
+  for (const k of ['channel', 'channelPos', 'told', 'askSoon', 'doing']) assert.equal(k in off, false, k);
+});
+
+test('지금 하는 일: 이번 차례에 부른 마지막 도구만, 인자는 짧게', () => {
+  const rt = { turn: { startedAt: 100, endedAt: null }, lastPre: { tool: 'Read', input: { file_path: 'a/'.repeat(200), other: 'x' }, at: 150 } };
+  const d = doingOf(rt); assert.equal(d.tool, 'Read'); assert.ok(d.input.file_path.length <= 161); assert.equal('other' in d.input, false);
+  assert.equal(doingOf({ ...rt, lastPre: { ...rt.lastPre, at: 50 } }), null, '앞 차례의 도구가 아니다');
+  assert.equal(doingOf({ ...rt, turn: { startedAt: 100, endedAt: 200 } }), null); assert.equal(doingOf(null), null);
 });

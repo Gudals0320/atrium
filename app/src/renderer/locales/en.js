@@ -347,7 +347,7 @@ export default {
     link: 'Link by hand: shows every node handle. Drag a handle onto another node to pick a role',
     fitAll: 'Fit all: bring every area into view',
     sidebar: 'Sidebar: repos and their sessions, closed sessions, outside conversations',
-    mission: 'Session map: who directs whom, at a glance (Tab)',
+    mission: 'Session map: who directs whom, at a glance',
     scheds: 'Repeat & schedule: messages sent at a set time, once or repeatedly',
     archive: 'Archive: archived sessions and conversations (bottom of the sidebar)',
     settings: 'Settings',
@@ -363,7 +363,7 @@ export default {
     groupMixed: 'Nodes from different workspaces are not grouped together',
     groupMade: 'Created group @{name}',
     mission: 'Session map',
-    missionTitle: 'Who directs whom, at a glance (Tab)',
+    missionTitle: 'Who directs whom, at a glance',
     fit: 'Fit all',
     fitTitle: 'Bring every area into view',
   },
@@ -1070,7 +1070,7 @@ export default {
   },
   // P32: 미션 맵 다시 그리기, 연결 알약으로 열기
   mmap: {
-    pillOpen: 'Click: session map (Tab)',
+    pillOpen: 'Click: session map',
     pillClose: 'Click: close the session map (Tab)',
   },
   arrangeAll: { // P31: arrange the whole board (bottom chip)
@@ -1651,7 +1651,7 @@ export default {
   // P66: rename a session (the name shown on the board; the agent address stays)
   channel: {
     menu: 'My channel',
-    menuHint: 'Mark this as a session you talk to. A ★ appears by its name on board cards, the session map and the phone.',
+    menuHint: 'Keeps this session in My chats. A ★ appears by its name on board cards, the session map and the phone.',
     star: 'My channel',
   },
   rename: {
@@ -3174,12 +3174,27 @@ export default {
   },
   // P357: hand cards the board closed because a person typed in the session terminal
   termAnswered: {
-    head: 'Answered in terminal {n}',
-    headTitle: 'Cards the board closed in the last day because someone typed directly in the session terminal. Reopen one if that was not the answer.',
+    head: 'Answered directly {n}',
+    headTitle: 'Cards the board closed in the last day because someone wrote directly in the session terminal or in My chats. Reopen one if that was not the answer.',
     tag: 'Answered in terminal',
+    tagPane: 'Answered in My chats',
     reopen: 'Reopen',
     reopenTitle: 'Reopen this card in the to-do list (nothing is sent to the session).',
     reopened: 'Card reopened.',
+  },
+  // "My chats" screen (MyTalks.jsx, MobileTalks.jsx)
+  talks: {
+    title: 'My chats', canvas: 'Canvas', switch: 'Switch screen', switchTitle: 'Switch between the canvas and my chats (Tab)',
+    add: 'Add chat', addTitle: 'Pick the sessions to keep in my chats. They get a ★.', pickHead: 'Sessions to keep in my chats', search: 'Find by name or project', pickNone: 'No matching session.', pickAll: 'No session left to add.',
+    emptyHead: 'Pick the sessions you talk to', empty: 'They stay open side by side here, ready to talk to. Workers and sessions you rarely look at stay on the canvas.',
+    st: { turn: 'Needs you', work: 'Working', new: 'New answer', sleep: 'Asleep', idle: 'Last answer', off: 'Ended' },
+    just: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
+    told: 'Asked', toldNone: 'Nothing asked yet', soon: 'Checking for a question', sleepSay: 'Wakes when you send a message', parent: 'The parent session is handling a question', draft: 'Unsent draft',
+    wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}, done {done}', more: 'More',
+    menu: { read: 'Show as reading view', term: 'Show terminal', wake: 'Wake', canvas: 'Show on canvas', left: 'Move left', right: 'Move right', out: 'Remove from my chats' },
+    backRead: 'Back to reading view', byBoard: 'Question the board made from the answer', bySession: 'Question from the session', moreCards: '{n} more',
+    errorAsk: 'It stopped on an error. Ask it to continue?', goOn: 'Ask it to continue', goOnText: 'Please continue.',
+    in: { label: 'Message to @{name}', say: 'Message', work: 'Message (goes in when this turn ends)', steer: 'Message (when it finishes, Ctrl+Enter for now)', sleep: 'Sending wakes it up', ask: 'Goes in after the terminal question is answered', off: 'This session has ended' },
   },
   // P357: to-do pill on the phone terminal view (tap for a small overlay)
   termTodos: { pill: '{n} to do' },
@@ -3316,6 +3331,7 @@ export default {
     moreText: 'Show more',
     less: 'Show less',
     older: 'Show earlier messages',
+    down: 'Latest',
     empty: 'No conversation yet',
     unreadable: 'Could not read the conversation. Use the terminal.',
     nowRead: 'Reading {f}',

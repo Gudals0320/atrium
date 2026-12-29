@@ -2,6 +2,7 @@
 // OS 알림 띄우기와 알림을 눌렀을 때 갈 세션(A1, P3), 폴더 고르기(P5), 화면 배율(P45), 파일·그림 붙여 넣기(P162),
 // 터미널 글 속 경로 있는지 보기·열기(P393, main/path-open.mjs. PC 창에만 있고 웹 어댑터 web.js에는 없다)
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
+ipcRenderer.setMaxListeners(40); // 입력칸마다(명령줄, SDK 카드, 내 대화의 칸) mt:hidden을 듣는다. 새는 것이 아니다
 
 // P45: 화면 배율(창 전체 UI). 값은 창의 localStorage mt.uiScale(renderer lib/scale.js와 같은 범위 70~150%). 판을 그리기 전에 맞춘다
 const clampZoom = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0.7 && n <= 1.5 ? n : 1; };

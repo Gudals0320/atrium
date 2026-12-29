@@ -32,11 +32,12 @@ import { ReactFlowProvider, useStoreApi } from '@xyflow/react';
 import { FlowApi } from './term-flow.js'; // P355: TerminalView가 판 배율을 이 길로 읽는다
 import { api } from './api.js';
 import { ToastBox } from './Toast.jsx'; // P407: 되돌리기 버튼
-import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setMissionOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
+import { useStore, getState, openDialog, setKillAsk, setRenaming, setDebugThrow, setSearchOpen, pendingFor, setMissionOpen, setTalksOpen, setConvoNodes, setFocus, setBottomPin, ensureThread } from './store.js';
 import { OutputPanel } from './Output.jsx';
 import { RecordPanel } from './Records.jsx'; // P334: 일 기록 보기
 import { ScheduleDialog } from './Schedules.jsx'; // P397
 import { LineageMap } from './MissionLineage.jsx';
+import { MyTalks } from './MyTalks.jsx'; // 내 대화
 import { SettingsDialog } from './Settings.jsx';
 import { Canvas, MAX_CONTROLLERS } from './Canvas.jsx';
 import { Warnings, useInbox } from './InboxBar.jsx';
@@ -123,6 +124,7 @@ function App() {
   const [linking, setLinking] = useState(false);
   const [schedsOpen, setSchedsOpen] = useState(false);
   const [phone] = usePhoneLayout(isWeb); // P74. P87: 휴대폰이면 늘 목록
+  const talks = useStore((st) => st.talksOpen);
   const light = lightMode(); // P84: 반복해서 죽은 뒤의 가벼운 화면(태블릿·마우스 웹 화면의 보드 위 안내)
   useScreenFix(isWeb); // P83: iOS 홈 화면 앱의 짧은 창 높이
   useEffect(() => { if (loaded && !phone) ensureThread(); }, [loaded, phone]); // P293: 휴대폰 부팅은 Thread를 받지 않았다. 판 화면이 그려질 때(가로로 돌림 등) 한 번 받는다
@@ -132,10 +134,11 @@ function App() {
     const onKeyCapture = (e) => {
       // Ctrl+F는 판의 검색, Ctrl+K는 명령 바다. 터미널에 초점이 있어도 터미널보다 먼저 받는다(H2, P140 #13: ^K가 터미널로 가고 이어 친 글이 그 터미널에 들어갔다)
       const short = boardShortcut(e);
-      if (short) { e.preventDefault(); e.stopPropagation(); if (short === 'command') { if (cmd.current) cmd.current.focus(); } else setSearchOpen(true); return; }
-      // P178: Tab = 세션 맵 열기·닫기(lib/keys.js mapTabKey). 터미널·다른 입력칸·대화상자·@ 완성 목록에서는 Tab이 원래 일을 한다
-      if (mapTabKey(e, { dialog: getState().dialog, completing: !!document.querySelector('.mt-mention') })) { e.preventDefault(); e.stopPropagation(); setMissionOpen(!getState().missionOpen); return; }
+      if (short) { e.preventDefault(); e.stopPropagation(); if (short === 'command') { if (getState().talksOpen && getState().talkType) getState().talkType(); else if (cmd.current) cmd.current.focus(); } else setSearchOpen(true); return; }
+      // Tab = 캔버스 ↔ 내 대화(lib/keys.js mapTabKey). 세션 맵이 열려 있으면 맵을 닫는다. 터미널·다른 입력칸·대화상자·@ 완성 목록에서는 Tab이 원래 일을 한다
+      if (mapTabKey(e, { dialog: getState().dialog, completing: !!document.querySelector('.mt-mention') })) { e.preventDefault(); e.stopPropagation(); if (getState().missionOpen) setMissionOpen(false); else setTalksOpen(!getState().talksOpen); return; }
       const st = getState();
+      if (st.talksOpen) return; // 내 대화의 키는 MyTalks.jsx가 받는다
       const p = st.pendingInput && pendingFor(st.pendingInput.id);
       // P43: 판에 초점이 있을 때의 방향키(lib/keys.js boardArrowKey). 노드에 들어가 터미널을 기다리는 동안(p)은 터미널 몫이다.
       // 잡는 단계에서 받아 React Flow(고른 노드를 방향키로 옮긴다)보다 먼저 쓴다
@@ -158,6 +161,7 @@ function App() {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) { e.preventDefault(); setSearchOpen(true); return; } // Ctrl+Shift+F(잡기 단계는 Shift 없는 것만 받는다)
       if (editable(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (getState().talksOpen) return; // 보이지 않는 캔버스의 노드를 닫거나 옮기지 않는다
       if (getState().missionOpen && document.querySelector('[data-style="territories"]')) return; // P153: 세션 맵의 키는 MissionLineage.jsx가 받는다(친 글자는 명령줄로)
       // P22: 고른 세션 노드를 Delete로 닫는다(X와 같은 확인). 터미널·입력 칸·메모 편집 중에는 위의 editable에서 그대로 글자를 지운다
       const close = closeKeyTargets(e, getState());
@@ -190,7 +194,7 @@ function App() {
     const onDown = (e) => {
       if (e.key !== ' ') { if (hold.phase === 'armed') step({ type: 'cancel' }); return; }
       const st = getState();
-      const ready = !e.repeat && spaceHoldReady(e, { dialog: st.dialog, missionOpen: st.missionOpen, outputOpen: !!st.outputView, searchOpen: st.searchOpen, pending: !!(st.pendingInput && pendingFor(st.pendingInput.id)), selected: st.selected, rfSelected: !!document.querySelector('.mt-canvas .react-flow__node.selected') });
+      const ready = !e.repeat && spaceHoldReady(e, { dialog: st.dialog, missionOpen: st.missionOpen || st.talksOpen, outputOpen: !!st.outputView, searchOpen: st.searchOpen, pending: !!(st.pendingInput && pendingFor(st.pendingInput.id)), selected: st.selected, rfSelected: !!document.querySelector('.mt-canvas .react-flow__node.selected') });
       const was = hold.phase;
       step({ type: 'down', ready, repeat: e.repeat, at: performance.now() });
       if (hold.phase === 'armed' && was !== 'armed') timer = setTimeout(() => { timer = null; step({ type: 'tick', at: performance.now() }); }, SPACE_HOLD_MS + 5);
@@ -225,7 +229,7 @@ function App() {
     <div className={`mt-app${linking ? ' linking' : ''}`}>
       <div className="mt-body">
         {loaded && <Sidebar />}
-        <div className="mt-stage">
+        <div className="mt-stage" data-talks={talks ? '1' : undefined}>
           <AppBoundary>
             {loaded && <Canvas />}
           </AppBoundary>
@@ -243,6 +247,7 @@ function App() {
           {loaded && <OutputPanel />}
           {loaded && <RecordPanel />}
           {loaded && <LineageMap />}
+          {loaded && <AppBoundary><MyTalks /></AppBoundary>}
         </div>
       </div>
       <Dialogs />

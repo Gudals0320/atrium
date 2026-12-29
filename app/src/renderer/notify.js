@@ -28,7 +28,9 @@ function decide(id, key) {
   if (!s || notifyKey(s) !== key) return; // 그새 풀렸다
   const el = document.querySelector(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
   const canvas = document.querySelector('.mt-canvas');
-  let r = shouldNotify({ focused: document.hasFocus(), pageVisible: document.visibilityState === 'visible', nodeRect: el && el.getBoundingClientRect(), canvasRect: canvas && canvas.getBoundingClientRect() });
+  // 내 대화가 덮고 있으면 캔버스의 노드는 보이지 않는다. 그 화면에 선 세션은 위 줄의 타일이 늘 보인다
+  const talks = getState().talksOpen ? document.querySelector('.mt-tk') : null, tile = talks && talks.querySelector(`.mt-tk-tile[data-session="${CSS.escape(id)}"]`);
+  let r = talks ? shouldNotify({ focused: document.hasFocus(), pageVisible: document.visibilityState === 'visible', nodeRect: tile && tile.getBoundingClientRect(), canvasRect: talks.getBoundingClientRect() }) : shouldNotify({ focused: document.hasFocus(), pageVisible: document.visibilityState === 'visible', nodeRect: el && el.getBoundingClientRect(), canvasRect: canvas && canvas.getBoundingClientRect() });
   // P47: 창이 여럿 붙었으면 백엔드가 고른 클라이언트(최근에 쓴 쪽, 없으면 PC 창)만 띄운다
   const peer = notifyAllowed(getState().peers);
   if (r.notify && !peer.allowed) r = { ...r, notify: false, why: peer.reason, notifyClient: getState().peers.notify };

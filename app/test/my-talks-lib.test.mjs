@@ -61,3 +61,18 @@ test('휴대폰: 전환 단추 칸 수, 끝에서 고무줄, 고정은 ★로 �
   assert.equal(rubber(-1, 4), -0.3); assert.equal(rubber(1.5, 4), 1.5); assert.ok(Math.abs(rubber(4, 4) - 3.3) < 1e-9);
   const rows = new Map([['a', { channel: true }], ['b', {}]]); assert.deepEqual(pinsToStar(['a', 'b', 'gone'], rows), ['b']); assert.deepEqual(pinsToStar(null, rows), []);
 });
+
+test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐린 글, 워커 수', async () => {
+  const { stateWords, nowLine, firstLine, inputHint, workerCounts, shortAgo } = await import('../src/renderer/lib/talk-text.js');
+  const t = (k, p = {}) => (k === 'time.ago' ? p.d + ' 전' : k === 'talks.just' ? '방금' : k === 'talks.min' ? p.n + '분' : k === 'talks.hour' ? p.n + '시간' : k === 'talks.day' ? p.n + '일' : k);
+  const now = 10 * 86400000, ago = (m) => now - m * 60000;
+  assert.deepEqual([0.5, 3, 61, 1500].map((m) => shortAgo(ago(m), now, t)), ['방금', '3분', '1시간', '1일']); assert.equal(shortAgo(null, now, t), '');
+  assert.equal(stateWords({ k: 'idle', at: ago(5) }, now, t).time, '5분 전'); assert.equal(stateWords({ k: 'idle', at: now }, now, t).time, '방금'); assert.equal(stateWords({ k: 'new', at: ago(5) }, now, t).time, '5분');
+  assert.equal(firstLine('\n---\n## **고쳤습니다** [문서](a.md)\n둘째'), '고쳤습니다 문서'); assert.equal(firstLine('| a | b |\n|---|---|'), '| a | b |'); assert.equal(firstLine(null), '');
+  assert.equal(nowLine({ state: 'error', error: { message: '한도' } }, { k: 'turn', why: 'error' }, null, t), '한도');
+  assert.equal(nowLine({}, { k: 'turn', why: 'card' }, { question: '할까요?' }, t), '할까요?');
+  assert.equal(nowLine({ state: 'working' }, { k: 'work' }, null, t), 'read.thinking'); assert.equal(nowLine({ state: 'ready', lastAnswer: '- 끝' }, { k: 'new' }, null, t), '끝');
+  assert.equal(inputHint({ state: 'sleeping' }, { k: 'sleep' }, true, t), 'talks.in.sleep'); assert.equal(inputHint({ state: 'working' }, { k: 'work' }, false, t), 'talks.in.work'); assert.equal(inputHint({ state: 'working' }, { k: 'turn', why: 'card' }, true, t), 'talks.in.steer');
+  const w = workerCounts([{ parentSessionId: 'a', state: 'working' }, { parentSessionId: 'a', state: 'waiting' }, { parentSessionId: 'a', state: 'ready', unseen: true }, { parentSessionId: 'a', state: 'ready' }, { state: 'working' }]);
+  assert.deepEqual(w.get('a'), { need: 1, work: 1, done: 1 }); assert.equal(w.size, 1);
+});

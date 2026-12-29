@@ -72,6 +72,7 @@ const state = {
   outputView: null, // { sessionId, turn } 출력 보기 창
   recordView: null, // P334: { sessionId, unitId, file } 일 기록 보기 창
   missionOpen: false, // 미션 맵 덮개
+  talksOpen: (() => { try { return typeof sessionStorage !== 'undefined' && sessionStorage.getItem('mt.talksOpen') === '1'; } catch { return false; } })(), // "내 대화" 화면(MyTalks.jsx). 앱을 새로 열면 캔버스이고, 페이지만 다시 읽으면 보던 화면이다
   itemSelected: null, // 캔버스에서 고른 메모·칸반 노드 id(memo:…, kanban:…)
   memoEdit: null, // P50(#6): 편집을 열 메모 id(메모 노드가 받아 편집을 열고 지운다)
   // P13: 판 밖 대화 노드(읽기 전용 카드)와 대화끼리의 띄움 선. 백엔드 recall.layoutCanvas가 만든다
@@ -310,7 +311,15 @@ export function setQueueOpen(v) { if (state.queueOpen === !!v) return; state.que
 export function setOutputView(v) { state.outputView = v; changed(); }
 export function setRecordView(v) { state.recordView = v; changed(); } // P334
 // P107: 덮개를 연 동안 문서 뿌리 data-mm-open(뒤의 판 노드 둘레를 멈춘다)
-export function setMissionOpen(v) { state.missionOpen = v; applyMissionOpen(v); changed(); }
+export function setMissionOpen(v) { state.missionOpen = v; applyMissionOpen(v); if (v) putTalks(false); else if (state.talksOpen) applyMissionOpen(true); changed(); }
+// 캔버스 ↔ "내 대화". 맵과 함께 열리지 않는다. 여는 즉시 캔버스의 터미널·읽기 화면을 놓는다(같은 터미널을 한 창에서 두 번 붙이지 않게)
+function putTalks(v) { state.talksOpen = v; try { if (v) sessionStorage.setItem('mt.talksOpen', '1'); else sessionStorage.removeItem('mt.talksOpen'); } catch { /* 이 창에서만 */ } }
+export function setTalksOpen(v) {
+  if (state.talksOpen === !!v) return;
+  putTalks(!!v);
+  if (v) { state.missionOpen = false; state.attached = []; state.readers = []; state.pendingInput = null; }
+  applyMissionOpen(!!v); changed();
+}
 // 검색으로 간 칸반 카드를 2초 동안 빛낸다
 export function setFlashCard(id) { state.flashCard = id; changed(); setTimeout(() => { if (state.flashCard === id) { state.flashCard = null; changed(); } }, 2000); }
 // 시간순(seq). 창의 줄 상한과 커서 맞추기는 lib/thread.js mergeThread(감사 F 13)

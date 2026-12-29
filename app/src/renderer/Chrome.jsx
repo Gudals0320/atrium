@@ -30,6 +30,7 @@ import { seenTargets, cpuLine, fmtPct } from './lib/p255.js'; // P255: 작업 �
 import { KindIcon, pickFace } from './SessionNode.jsx';
 import { FaceSwitch } from './ReadView.jsx'; // 카드의 얼굴(읽기 | 터미널)
 import { faceOf } from './lib/read-view.js';
+import { TalksSwitch, AddTalkPill } from './MyTalks.jsx'; // 캔버스 | 내 대화
 import { DevicesPill } from './Peers.jsx'; // P47: 다른 기기 n
 import { UsagePill } from './Usage.jsx'; // P211: 구독 사용량. 레일 호출자 단추에는 보이지 않는다(로고만, 2026-11-18 사용자 요청)
 import { Icon } from './lib/icons.jsx';
@@ -73,6 +74,7 @@ export function TopLeft() {
   const t = useT();
   const { needsYou, review, problems, working, held } = useInbox();
   const fit = useTopFit();
+  const talks = useStore((st) => st.talksOpen && st.boardLoaded);
   return (
     <div className={`mt-cluster tl${fit === 'full' ? '' : ' compact'}${fit === 'stack' ? ' stack' : ''}`} data-role="top-left" data-fit={fit}>
       <SidebarButton />
@@ -80,6 +82,7 @@ export function TopLeft() {
       {api.info && api.info.profile === 'dev' && <span className="mt-dev-badge" data-role="dev-badge" title={t('top.devBadge', { session: api.info.terminalSession, port: api.info.port })}>dev</span>}
       {/* P302: 세션 · 작업 중 · 작업 완료 · 할 일, 그 뒤 응답 필요 · 문제(lib/top-pills.js PEOPLE_PILLS). 세션 말고는 0이면 숨긴다 */}
       <SessionsPill />
+      {talks && <AddTalkPill />}
       {working.length > 0 && <ListPill list={working} label={t('p302.working')} cls="working" role="working" line={(s) => (s.lastPrompt || '').replace(/\s+/g, ' ').slice(0, 120)} empty={t('p302.workingEmpty')} />}
       {review.length > 0 && <ListPill list={review} label={t('top.review')} cls="review" role="review" line={(s) => (s.lastAnswer || '').replace(/\s+/g, ' ').slice(0, 120)} empty={t('top.reviewEmpty')} readAll />}
       <DecisionPill />{/* P284: 할 일 n(P305, 응답 필요와 따로 센다) */}
@@ -326,13 +329,15 @@ function ResourcePill({ maxControllers }) {
 export function TopRight({ maxControllers }) {
   const t = useT();
   const read = useStore((st) => faceOf(st.settings)) === 'read';
+  const talks = useStore((st) => st.talksOpen);
   return (
     <div className="mt-cluster tr" data-role="top-right">
+      <TalksSwitch />
       <ConnPill />
       <DevicesPill />
       <ResourcePill maxControllers={maxControllers} />
       <UsagePill />
-      <span className="mt-cp mt-face-all" data-role="face-all"><FaceSwitch on={read} title={t('read.switchAll')} onPick={pickFace} /></span>
+      {!talks && <span className="mt-cp mt-face-all" data-role="face-all"><FaceSwitch on={read} title={t('read.switchAll')} onPick={pickFace} /></span>}{/* 내 대화의 칸은 늘 읽기로 열리고 칸마다 ⋯에서 터미널로 바꾼다 */}
       <button className="mt-cp round" onClick={() => openDialog({ kind: 'settings' })} data-action="settings-open" title={t('top.settings')}><Icon name="gear" /></button>
     </div>
   );

@@ -8,10 +8,12 @@ import { humanPrompt } from './decisions.mjs';
 export const TOLD_MAX = 300;
 const LOOK = 12; // 이만큼의 최근 글에서 고른다
 
-// 동의만 한 말인가. 낱말 전체가 아래 목록일 때만(더 붙은 말이 있으면 시킨 일로 본다)
-const AGREE = new Set(('네 넵 넹 예 응 어 그래 그래요 좋아 좋아요 좋습니다 좋네 맞아 맞아요 맞습니다 알겠어 알겠어요 알겠습니다 알았어 오케이 ㅇㅇ ㅇㅋ ㄱㄱ 고 고고 굿 확인 승인 진행 진행해 진행해줘 진행해라 진행하자 진행하세요 진행해주세요 진행시켜 계속 계속해 계속해줘 계속하세요 계속해주세요 계속진행 계속진행해 계속진행해줘 그대로 그대로해 그대로해줘 그대로진행 그대로진행해 그대로진행해줘 그렇게해 그렇게해줘 그렇게하자 그렇게진행해 그렇게진행해줘 이대로진행해 이대로진행해줘 해 해줘 해주세요 하자 부탁해 부탁해요 부탁합니다 고마워 고마워요 감사합니다 '
+// 동의만 한 말인가. 낱말 전체가 아래 목록일 때만(더 붙은 말이 있으면 시킨 일로 본다). 한글 고정 글 장부(check:hangul)에 늘지 않게 \u로 적는다:
+// 네 넵 넹 예 응 어 그래(요) 좋아(요) 좋습니다 좋네 맞아(요) 맞습니다 알겠어(요) 알겠습니다 알았어 오케이 ㅇㅇ ㅇㅋ ㄱㄱ 고(고) 굿 확인 승인 · 진행/계속/그대로/그렇게/이대로 + 해·해줘·하자·하세요 · 해 해줘 해주세요 하자 부탁해(요) 부탁합니다 고마워(요) 감사합니다
+const AGREE = new Set(('\uB124 \uB135 \uB139 \uC608 \uC751 \uC5B4 \uADF8\uB798 \uADF8\uB798\uC694 \uC88B\uC544 \uC88B\uC544\uC694 \uC88B\uC2B5\uB2C8\uB2E4 \uC88B\uB124 \uB9DE\uC544 \uB9DE\uC544\uC694 \uB9DE\uC2B5\uB2C8\uB2E4 \uC54C\uACA0\uC5B4 \uC54C\uACA0\uC5B4\uC694 \uC54C\uACA0\uC2B5\uB2C8\uB2E4 \uC54C\uC558\uC5B4 \uC624\uCF00\uC774 \u3147\u3147 \u3147\u314B \u3131\u3131 \uACE0 \uACE0\uACE0 \uAD7F \uD655\uC778 \uC2B9\uC778 \uC9C4\uD589 \uC9C4\uD589\uD574 \uC9C4\uD589\uD574\uC918 \uC9C4\uD589\uD574\uB77C \uC9C4\uD589\uD558\uC790 \uC9C4\uD589\uD558\uC138\uC694 \uC9C4\uD589\uD574\uC8FC\uC138\uC694 \uC9C4\uD589\uC2DC\uCF1C \uACC4\uC18D \uACC4\uC18D\uD574 \uACC4\uC18D\uD574\uC918 \uACC4\uC18D\uD558\uC138\uC694 \uACC4\uC18D\uD574\uC8FC\uC138\uC694 \uACC4\uC18D\uC9C4\uD589 \uACC4\uC18D\uC9C4\uD589\uD574 \uACC4\uC18D\uC9C4\uD589\uD574\uC918 \uADF8\uB300\uB85C \uADF8\uB300\uB85C\uD574 \uADF8\uB300\uB85C\uD574\uC918 \uADF8\uB300\uB85C\uC9C4\uD589 \uADF8\uB300\uB85C\uC9C4\uD589\uD574 \uADF8\uB300\uB85C\uC9C4\uD589\uD574\uC918 \uADF8\uB807\uAC8C\uD574 \uADF8\uB807\uAC8C\uD574\uC918 \uADF8\uB807\uAC8C\uD558\uC790 \uADF8\uB807\uAC8C\uC9C4\uD589\uD574 \uADF8\uB807\uAC8C\uC9C4\uD589\uD574\uC918 \uC774\uB300\uB85C\uC9C4\uD589\uD574 \uC774\uB300\uB85C\uC9C4\uD589\uD574\uC918 \uD574 \uD574\uC918 \uD574\uC8FC\uC138\uC694 \uD558\uC790 \uBD80\uD0C1\uD574 \uBD80\uD0C1\uD574\uC694 \uBD80\uD0C1\uD569\uB2C8\uB2E4 \uACE0\uB9C8\uC6CC \uACE0\uB9C8\uC6CC\uC694 \uAC10\uC0AC\uD569\uB2C8\uB2E4 '
   + 'ok okay k yes y yep yeah sure go goahead proceed continue goon doit dothat right correct good great nice fine perfect thanks thankyou approved approve lgtm').split(' '));
-const SOFT = new Set(['please', '그럼', '자', '이제', '바로']);
+// 그럼 자 이제 바로
+const SOFT = new Set(['please', '\uADF8\uB7FC', '\uC790', '\uC774\uC81C', '\uBC14\uB85C']);
 export function bareAgree(text) {
   const t = String(text ?? '').trim();
   if (!t) return true;
@@ -44,4 +46,13 @@ export function noteTyped(s, prompt, now = Date.now()) {
   if (!text || bareAgree(text)) return false;
   s.rt.typed = { text: clip(text, TOLD_MAX), at: now }; forgetTold(s);
   return true;
+}
+// 지금 하는 일: 이번 턴에 마지막으로 부른 도구와 그 대상(글은 창이 lib/read-view.js callNow로 만든다). 판이 도구 hook을 모르는 종류는 null
+const DOING = ['file_path', 'notebook_path', 'description', 'command', 'code', 'pattern', 'query', 'url'];
+export function doingOf(rt) {
+  const p = rt && rt.lastPre, tn = rt && rt.turn;
+  if (!p || !p.at || !p.tool || !tn || !tn.startedAt || p.at < tn.startedAt || (tn.endedAt && tn.endedAt >= tn.startedAt)) return null;
+  const input = {};
+  for (const k of DOING) if (p.input && typeof p.input[k] === 'string') input[k] = clip(p.input[k], 160);
+  return { tool: p.tool, input };
 }

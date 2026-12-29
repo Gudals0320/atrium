@@ -26,7 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, BackgroundVariant, useReactFlow, applyNodeChanges } from '@xyflow/react';
 import { QuickLayer, openPaneMenu, openQuickWorktree } from './QuickWorktree.jsx'; // P321: 빈 곳 메뉴, 빠른 워크트리 세션
 import { shiftAreasLocal } from './store.js'; // P27
-import { useStore, getState, setNodeLocal, saveNode, setAttached, setReaders, setCloseIds, setFocus, markSeen, toast, openDialog, selectWorkspace, noteWorkspace, matesNow, setViewNow, setSelected, setPendingInput, dockOf, loadBoard, setMemoLocal, setKanbanLocal, setConvoLocal, wsName } from './store.js';
+import { useStore, getState, setNodeLocal, saveNode, setAttached, setReaders, setCloseIds, setTalksOpen, setFocus, markSeen, toast, openDialog, selectWorkspace, noteWorkspace, matesNow, setViewNow, setSelected, setPendingInput, dockOf, loadBoard, setMemoLocal, setKanbanLocal, setConvoLocal, wsName } from './store.js';
 import { commandDraft } from './Thread.jsx'; // P176
 import { useGazeTag } from './GazeTag.jsx'; // P354
 import { ConvoNode, WorktreeBox, SpawnEdge } from './ConvoNode.jsx'; // P13
@@ -605,6 +605,7 @@ export function Canvas() {
     if (!el) return;
     const vp = rf.getViewport();
     const st = getState();
+    if (st.talksOpen) { held.current.clear(); setReaders([]); setAttached([]); return; } // 내 대화가 덮는 동안 캔버스는 아무것도 붙이지 않는다. 보고 있는 세션(closeIds)은 MyTalks.jsx가 적는다
     // P21: 잠든 세션은 패널이 없어 터미널을 붙이지 않는다(깨면 starting이 되어 붙는다)
     // P76: 전체 보기가 연 세션은 전체 보기가 터미널을 붙인다(한 창에서 한 패널을 두 번 붙이지 않는다)
     const full = fullId();
@@ -660,7 +661,8 @@ export function Canvas() {
   useEffect(() => { schedule(50); }, [storeNodes, sessions, focusId, selectedIds, viewWs, docksNow, links, schedule]); // P167: 연결이 바뀌면 짝도 바뀐다
   // 카드 얼굴(읽기 | 터미널)을 바꾸면 붙일 것을 곧바로 다시 고른다
   const face = useStore((st) => faceOf(st.settings)), termOnce = useStore((st) => st.termOnce);
-  useEffect(() => { recompute(); }, [face, termOnce, recompute]);
+  const talksOpen = useStore((st) => st.talksOpen);
+  useEffect(() => { recompute(); }, [face, termOnce, talksOpen, recompute]);
   useEffect(() => { const t = setInterval(() => recompute(), HOLD_MS + 100); window.addEventListener('resize', () => schedule()); return () => clearInterval(t); }, [recompute, schedule]);
   // P324: 판이 멈추면(zoom-var.js 멈춘 화면 값) 한 번에: 판 테두리·둘레·말풍선의 --inv 띠(lib/view-settle.js invBand, 노드마다 쓰지 않고 판 하나에),
   //   고정 글자가 읽히지 않을 만큼 먼지(data-text=far: 영역 이름표의 글을 숨긴다), 터미널 붙이기를 노드 얼굴이 바뀌는 때에 맞춘다
@@ -769,7 +771,7 @@ export function Canvas() {
       setTimeout(() => setViewNow(rf.getViewport(), sizeOf()), 200);
       schedule(250);
     };
-    st.navigateToRect = (r, duration = 250) => { const el = wrapRef.current; const vp = fitInset(r, { width: el.clientWidth, height: el.clientHeight }, regionInset(), { minZoom: 0.05, maxZoom: 1, fill: 0.92 }); if (vp) rf.setViewport(vp, { duration }); setTimeout(() => setViewNow(rf.getViewport(), sizeOf()), duration + 50); schedule(duration + 50); };
+    st.navigateToRect = (r, duration = 250) => { const el = wrapRef.current; const vp = fitInset(r, { width: el.clientWidth, height: el.clientHeight }, regionInset(), { minZoom: 0.05, maxZoom: 1, fill: 0.92 }); setTalksOpen(false); if (vp) rf.setViewport(vp, { duration }); setTimeout(() => setViewNow(rf.getViewport(), sizeOf()), duration + 50); schedule(duration + 50); };
     // P27: 리포로 가면 워크트리 영역까지 들어오게
     const repoRect = (key) => bbox([...allRegions()].filter(([k]) => wsOfArea(k) === key).map(([, r]) => r));
     st.fitWorkspace = (key) => { const r = repoRect(key); if (r) st.navigateToRect(r); };
@@ -790,6 +792,7 @@ export function Canvas() {
     st.showMemoForEdit = (r) => {
       const el = wrapRef.current;
       if (!el) return;
+      setTalksOpen(false);
       const v = memoEditView({ memo: r, viewport: rf.getViewport(), screen: { width: el.clientWidth, height: el.clientHeight } });
       if (!v) return;
       rf.setCenter(v.cx, v.cy, { zoom: v.zoom, duration: 250 });
@@ -801,6 +804,8 @@ export function Canvas() {
     // viewOnly: 화면만 옮기고 터미널 초점은 건드리지 않는다(머리줄 누르기, 터미널 안 누르기)
     // instant(P157): 날아가기 없이 한 번에(세션 맵에서 판의 세션으로 갈 때만)
     st.navigateTo = (id, { focusTerminal = false, viewOnly = false, instant = false } = {}) => {
+      // 내 대화가 열려 있으면 그 안의 세션은 칸으로 가고, 없는 세션이거나 노드를 보려는 것(viewOnly)이면 캔버스로 돌아온다
+      if (getState().talksOpen) { if (!viewOnly && getState().talkGo && getState().talkGo(id)) return; setTalksOpen(false); }
       const r = getState().nodes.get(id);
       if (!r) return;
       const el = wrapRef.current;
