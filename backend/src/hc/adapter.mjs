@@ -472,7 +472,7 @@ export class HcAdapter extends EventEmitter {
     if (timer.unref) timer.unref();
     this._trustWatch.set(key, timer);
   }
-  // P117: 판이 띄운 claude가 7501을 말하기 전에 화면을 본다. 신뢰 대화상자("Quick safety check … trust this folder")가 보이면 막힘(blocked)을 흉내 낸다.
+  // P117: 판이 띄운 claude가 7501을 말하기 전에 화면을 본다. 신뢰 대화상자(screen.mjs trustDialogOf)가 보이면 막힘(blocked)을 흉내 낸다.
   // 판은 그 뒤 화면을 읽어 trust_wait로 보이고(checkBlocked), 첫 지시는 기다린다(전달 규칙). 사람이 신뢰하면 claude가 7501 idle을 말해 풀리고,
   // 거절하면 claude가 끝나 에이전트가 떠난 것으로(trust_declined) 보이고 같은 자리에 셸이 남는다(_respawnShell). 신뢰는 사람만 답한다(판은 키를 보내지 않는다)
   // P208: Codex도 신뢰 질문 동안 상태를 말하지 않으므로 같은 길로 지켜본다(kind로 화면 글과 흉내 상태를 고른다)

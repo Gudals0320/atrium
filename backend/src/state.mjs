@@ -52,7 +52,7 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     sessionEnd: null, // SessionEnd hook { reason, at }
     exit: null, // { kind: normal|terminal_stopped|trust_declined|other, reason, at }
     trustPredicted,
-    trustScreen: null, // 화면에서 "Quick safety check"를 봤는지
+    trustScreen: null, // 화면에서 신뢰 질문을 봤는지(screen.mjs trustDialogOf)
     interruptedTurn: null, // C3: 터미널 서버가 꺼질 때 working/waiting이던 턴
     transcriptPath: null,
     claudeSessionId: null,
@@ -404,7 +404,7 @@ export function deriveState(rt) {
     // P119: 판이 스스로 닫는 중(/exit를 보내고 나가기 질문에 답한다)이면 응답 필요로 보이지 않는다. 신뢰 질문은 그대로다
     if (boardClosing(rt) && (rt.worktreeExit || !(rt.trustScreen || (h.launchPending && !h.agentSessionId && rt.hooksSinceLaunch === 0)))) return closingState(rt);
     if (rt.worktreeExit) return { state: 'waiting', ask: worktreeExitAsk(rt.worktreeExit) }; // P71: 워크트리 나가기 질문(화면에서 읽음)
-    // 신뢰 대화상자: 화면의 "Quick safety check", 또는 hook 없음 + launch_pending + agent_session 없음(E10)
+    // 신뢰 대화상자: 화면의 신뢰 질문(screen.mjs isTrustDialog), 또는 hook 없음 + launch_pending + agent_session 없음(E10)
     if (rt.trustScreen || (h.launchPending && !h.agentSessionId && rt.hooksSinceLaunch === 0)) return { state: 'trust_wait', confirmedByScreen: !!rt.trustScreen };
     return { state: 'waiting', ask: { kind: 'unknown_dialog' }, estimate: 'term blocked, no ask hook' };
   }

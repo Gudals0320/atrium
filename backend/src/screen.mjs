@@ -6,8 +6,15 @@ export function tailLines(text, n = 12) {
   return String(text || '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-n);
 }
 
-// 신뢰 대화상자(E10 2.2)
-export function isTrustDialog(text) { return /Quick safety check/i.test(text) && /trust this folder/i.test(text); }
+// 신뢰 대화상자(E10 2.2). Claude Code 2.1.358은 글과 차례가 바뀌었다: 제목 "Trust this folder?"·"Trust this repository?"(워크트리에서 열었거나 설정을 커밋한 저장소, 집 폴더면 "… and your home folder?"),
+//   고르는 줄은 "No, exit"(처음 골라져 있다)와 "Yes, I trust this folder|repository…". 대화에 인용된 글과 헷갈리지 않게 화면 끝의 고르는 줄로 알아본다
+const TRUST_YES = /^\s*(?:❯\s*)?(?:\d+[.)]\s*)?Yes, I trust this (?:folder|repository)\b/, TRUST_NO = /^\s*(?:❯\s*)?(?:\d+[.)]\s*)?No, /;
+export function isTrustDialog(text) {
+  if (/Quick safety check/i.test(text) && /trust this folder/i.test(text)) return true;
+  if (!/^\s*Trust this (?:folder|repository)\b/m.test(String(text || ''))) return false;
+  const end = tailLines(text, 8);
+  return end.some((l) => TRUST_YES.test(l)) && end.some((l) => TRUST_NO.test(l));
+}
 // P192: AGY(1.5.9)의 작업 공간 신뢰 질문("Do you trust the contents of this project?" 아래 "Yes, I trust this folder" / "No, exit"). 7501은 blocked(kind permission, "Trust this folder?")
 export function isAgyTrustDialog(text) { return /Do you trust the contents of this project\?/i.test(text) && /Yes, I trust this folder/i.test(text); }
 // P208: Codex(0.167)가 처음 쓰는 폴더(git 저장소)에서 묻는 신뢰 질문. "Folder access" 아래 "Trust this folder? Codex can read, edit, and run files here…",

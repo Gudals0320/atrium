@@ -223,6 +223,11 @@ test('E9: 권한 요청 선택지를 화면에서 읽는다', () => {
   assert.equal(c[1].label, 'Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)');
   assert.equal(c[2].label, 'No');
   assert.ok(isTrustDialog('Quick safety check: Is this a project...\n ❯ No, exit\n   Yes, I trust this folder'));
+  // Claude Code 2.1.358의 실제 화면(experiments/trust-focus)
+  const ask = (what, extra = '') => `${'─'.repeat(60)}\n Trust this ${what}?\n\n C:/work/shop\n${extra}\n Files here can run code without asking. Learn more\n\n ❯ No, exit\n   Yes, I trust this ${what}\n\n enter to confirm · esc to cancel\n\n`;
+  assert.ok(isTrustDialog(ask('folder'))); assert.ok(isTrustDialog(ask('repository', " Opened from C:\\work\\shop-fix\n An earlier Yes doesn't cover it.\n")));
+  assert.equal(isTrustDialog(ask('folder') + Array(9).fill('다음 줄').join('\n')), false, '대화에 인용된 질문은 아니다');
+  assert.equal(isTrustDialog(' Trust this folder?\n ❯ 1. Trust and continue\n   2. Back to chat'), false, 'Codex의 질문은 따로 본다');
 });
 
 test('대화 기록 읽기와 C2 보정', () => {
