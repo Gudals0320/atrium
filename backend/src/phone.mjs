@@ -67,7 +67,7 @@ function bgOfRow(g) {
 export function rowOf(s) {
   const r = { sessionId: s.sessionId, name: s.name, workspaceKey: s.workspaceKey || null, kind: s.kind || 'claude', state: s.state, createdAt: s.createdAt || 0, lastActivityAt: s.lastActivityAt || null, line: lineOf(s) };
   if (s.parentSessionId) r.parentSessionId = s.parentSessionId;
-  if (s.branch) { const up = s.branch.child ? s.branch.parentSessionId || null : null; if (up !== (s.parentSessionId || null)) r.up = up; } // 일 부모가 계보 부모와 다를 때만(동료·독립은 null). "워커 작업 중"이 본다
+  if (s.branch) { const up = s.branch.child ? s.branch.parentSessionId || null : null; if (up !== (s.parentSessionId || null)) r.up = up; if (s.branch.child && s.branch.role) r.role = clip(String(s.branch.role), 40); } // role: 워커·모더레이터 등(창과 같은 역할 이름). 일 부모가 계보 부모와 다를 때만(동료·독립은 null). "워커 작업 중"이 본다
   if (s.unseen) r.unseen = true;
   if (s.waking) r.waking = true;
   if (s.rest) r.rest = true; // 턴은 끝났고 뒤 일만 돈다(상태는 working)

@@ -7,7 +7,7 @@ import { Ic } from './read-icons.jsx';
 import { useT } from './lib/i18n.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { durText } from './lib/read-view.js';
-import { shellRows, runKinds, layRuns, runLine, LOW_EM, NARROW_EM } from './lib/run-block.js';
+import { shellRows, runKinds, layRuns, runLine, LOW_EM, LOW_CREW_EM, NARROW_EM } from './lib/run-block.js';
 import './run-block.css';
 
 const NONE = [], stop = (e) => e.stopPropagation();
@@ -26,7 +26,7 @@ export function RunBlock({ s, v, phone = false, crew = NONE, sel = null, onOpen 
   const fit = () => {
     const el = box.current, rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'); if (!log) return null;
     const ls = el.querySelector('.ls'), sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); if (ls) ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px');
-    const em = parseFloat(getComputedStyle(rv).fontSize); setLow(rv.clientHeight <= LOW_EM * em || rv.clientWidth <= NARROW_EM * em); return [rv, log];
+    const em = parseFloat(getComputedStyle(rv).fontSize); setLow(rv.clientHeight <= (onOpen ? LOW_CREW_EM : LOW_EM) * em || rv.clientWidth <= NARROW_EM * em); return [rv, log];
   };
   const at0 = document.activeElement, held = !!(box.current && box.current.contains(at0) && at0.matches(':focus-visible')); // 누르던 단추가 다른 단추로 바뀌어도(하나에서 여럿으로) 키보드 포커스를 잇는다
   useLayoutEffect(() => { fit(); const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('button'); if (b) b.focus({ preventScroll: true }); } });
