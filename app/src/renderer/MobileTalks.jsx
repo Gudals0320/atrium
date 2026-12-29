@@ -10,7 +10,7 @@ import { toast } from './store.js';
 import { useMobile, call, cardActed, putSessionDeliveries, deliveryMark } from './mobile-store.js';
 import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
 import { isStill } from './lib/motion.js';
-import { stateWords, nowLine, inputHint } from './lib/talk-text.js';
+import { stateWords, tileWord, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { TermPane, AskCompact, KeyBar, InputRow, QueueList, DoneOk, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
 import { detailFetcher } from './lib/mobile-deliveries.js';
@@ -137,7 +137,7 @@ export function TalkConv({ id, subs = [], out, onGo, onBack, onSub, onUp, scale,
           <button key={x.sessionId} type="button" ref={(el) => { if (el) strip.current.set(x.sessionId, el); else strip.current.delete(x.sessionId); }} className={`${cls(v, i, x)}${i === at ? ' on' : ''}`} data-role="talk-cell" data-name={x.name} data-state={st.k} aria-pressed={i === at}
             aria-label={[v.name(x), x.name, w.word, w.time, hasDraft(x.sessionId) ? t('talks.draft') : ''].filter(Boolean).join(', ')} onClick={() => pick(i)}>
             <span className="a"><b className="pj">{v.dup(x) ? x.name : v.name(x)}</b><span className="nm"><span>{v.dup(x) ? v.name(x) : x.name}</span></span></span>
-            <span className="b"><i className={`mt-tk-dot ${st.k}`} /><span className="tx">{w.time || w.word}</span>{hasDraft(x.sessionId) ? <Pen /> : null}</span>
+            <span className="b"><i className={`mt-tk-dot ${st.k}`} /><span className="tx">{w.time || (st.k === 'bg' ? tileWord(st, t) : w.word)}</span>{hasDraft(x.sessionId) ? <Pen /> : null}</span>
             <i className="vis" aria-hidden="true"><i /></i>
           </button>
         ); })}
