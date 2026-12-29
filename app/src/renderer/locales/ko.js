@@ -2292,9 +2292,9 @@ export default {
   },
   // P175: 세션을 이을 때·선 기록에서 고르는 관계(하위 / 동료)
   linkRel: {
-    peerDone: '{name} → {up}의 동료', subDone: '{name} → {up}의 하위',
+    peerDone: '{name} → {up}의 동료', subDone: '{name} → {up}의 하위', noneDone: '{name} → 독립({up}와 이은 선은 남습니다)',
     as: '관계',
-    asLabel: '@{b}는 @{a}의',
+    asLabel: '@{b}는 @{a}의', noneLabel: '@{b}는 @{a}와',
     subHelp: '하위: @{b}는 @{a}의 하위 세션입니다. @{a}가 일을 맡기고, @{b}는 끝나면 @{a}에 보고합니다.',
     peerHelp: '동료: @{b}는 @{a}의 하위가 아닙니다. 질문, 일 넘기기, 상대 일을 바꾸는 변경이 있을 때만 서로 보내고, 한 일은 보드의 동료 소식에 남습니다. 두 세션에 관계를 알립니다.', // P204
     createdPeer: '@{a} → @{b}를 동료로 연결하고 두 세션에 알림을 보냈습니다.',

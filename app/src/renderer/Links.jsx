@@ -100,12 +100,12 @@ export function RepoEdge({ id, sourceX, sourceY, targetX, targetY, sourcePositio
   </>;
 }
 
-// P175: 하위 / 동료 토글(잇는 상자와 선 기록이 같은 모양). value: 'sub'|'peer'|그 밖(둘 다 꺼짐)
-export function RelToggle({ value, onChange, disabled }) {
+// P175: 관계 토글(잇는 상자는 하위 / 동료, 선 기록은 독립까지). value: 'sub'|'peer'|'none'|그 밖(모두 꺼짐)
+export function RelToggle({ value, onChange, disabled, kinds = ['sub', 'peer'] }) {
   const t = useT();
   return (
     <div className="mt-reltoggle" role="radiogroup" aria-label={t('linkRel.as')} data-role="rel-toggle" data-value={value || ''}>
-      {['sub', 'peer'].map((k) => (
+      {kinds.map((k) => (
         <button key={k} type="button" role="radio" aria-checked={value === k} className={`mt-reltoggle-opt${value === k ? ' on' : ''}`} data-rel={k} disabled={disabled} onClick={() => value !== k && onChange(k)}>{t(`relations.rel.${k}`)}</button>
       ))}
     </div>
@@ -184,12 +184,12 @@ export function LinkPanel({ linkId, onClose }) {
     } catch (e) { toast(t('links.unlinkFail', { error: errText(e) }), 'error'); }
   }
   const [relBusy, setRelBusy] = useState(false);
-  async function setRelation(k) { // P175: 선 기록에서 하위·동료 바꾸기(사람이 정한 관계)
+  async function setRelation(k) { // P175: 선 기록에서 하위·동료·독립 바꾸기(사람이 정한 관계). 독립은 선과 역할을 두고 관계만 바꾼다
     setRelBusy(true);
     // 역할이 옛 관계의 기본 이름이면 새 관계의 기본 이름으로 함께 바꾼다(link.create: 관계 + 역할. P263부터 A에게 역할 알림은 없다). 사람이 쓴 이름은 그대로(relation.set)
     const all = (key) => LANGUAGES.map((l) => translate(l, key));
     const next = roleOnSwitch(link.role || link.storedRole, k, { sub: all('links.defaultRole'), subNew: t('links.defaultRole'), peer: [PEER_ROLE, ...all('relations.peerRole')] });
-    try { await (next ? api.call('link.create', { from: link.from, to: link.to, role: next, relation: k }) : api.call('relation.set', { a: link.from, b: link.to, relation: k })); toast(t(k === 'peer' ? 'linkRel.peerDone' : 'linkRel.subDone', { name: b ? b.name : '?', up: a ? a.name : '?' })); }
+    try { await (next ? api.call('link.create', { from: link.from, to: link.to, role: next, relation: k }) : api.call('relation.set', { a: link.from, b: link.to, relation: k })); toast(t({ peer: 'linkRel.peerDone', sub: 'linkRel.subDone', none: 'linkRel.noneDone' }[k], { name: b ? b.name : '?', up: a ? a.name : '?' })); }
     catch (e) { toast(t('linkRel.setFail', { error: errText(e) }), 'error'); }
     setRelBusy(false);
   }
@@ -211,9 +211,8 @@ export function LinkPanel({ linkId, onClose }) {
         <button className="mt-x" onClick={onClose} title={t('common.close')}>×</button>
       </div>
       <div className="mt-linkpanel-sub mt-reltoggle-row" data-role="link-relation">
-        <span className="mt-reltoggle-label">{t('linkRel.asLabel', { b: b ? b.name : '?', a: a ? a.name : '?' })}</span>
-        <RelToggle value={relValue(link)} onChange={setRelation} disabled={relBusy || !a || !b} />
-        {link.relation && link.relation.relation === 'none' && <span className="mt-card-sub">{t('relations.rel.none')}</span>}
+        <span className="mt-reltoggle-label">{t(relValue(link) === 'none' ? 'linkRel.noneLabel' : 'linkRel.asLabel', { b: b ? b.name : '?', a: a ? a.name : '?' })}</span>
+        <RelToggle value={relValue(link)} onChange={setRelation} disabled={relBusy || !a || !b} kinds={['sub', 'peer', 'none']} />
       </div>
       <div className="mt-linkpanel-sub">{t('links.agentName')} <span className="mono">{link.toAgentName}</span> · {t('links.panelInfo', { pane: link.toPaneId, n: link.count })}</div>
       {link.transient && <div className="mt-linkpanel-sub" data-role="link-temp-note">{t('tempLinks.note')}</div>}

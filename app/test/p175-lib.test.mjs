@@ -1,14 +1,15 @@
 // P175 창 시험: 선의 관계 → 하위 / 동료 토글 값, 동료 선 이름표의 역할 자리
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { peerView, relValue } from '../src/renderer/lib/link-relation.js';
 import { PEER_ROLE } from '../../backend/src/relations.mjs'; // P420: 판이 저장하는 동료 역할은 코드 'peer'(옛 값 '동료'도 읽는다)
 
-test('P175 relValue: 동료, 이 선의 보낸 쪽이 위인 하위만 하위, 독립·거꾸로 된 하위·관계 없음은 꺼짐', () => {
+test('P175 relValue: 동료, 이 선의 보낸 쪽이 위인 하위만 하위, 독립은 독립, 거꾸로 된 하위·관계 없음은 꺼짐', () => {
   assert.equal(relValue({ from: 'a', to: 'b', relation: { relation: 'peer', source: 'user', up: null } }), 'peer');
   assert.equal(relValue({ from: 'a', to: 'b', relation: { relation: 'sub', source: 'auto', up: 'a' } }), 'sub');
   assert.equal(relValue({ from: 'a', to: 'b', relation: { relation: 'sub', source: 'user', up: 'b' } }), null);
-  assert.equal(relValue({ from: 'a', to: 'b', relation: { relation: 'none', source: 'auto', up: null } }), null);
+  assert.equal(relValue({ from: 'a', to: 'b', relation: { relation: 'none', source: 'auto', up: null } }), 'none');
   assert.equal(relValue({ from: 'a', to: 'b' }), null);
   assert.equal(relValue(null), null);
 });
@@ -45,4 +46,13 @@ test('P175 roleOnSwitch: 옛 관계의 기본 이름이면 새 관계의 기본 
   assert.equal(roleOnSwitch('리뷰어', 'sub', d('ko')), null);
   assert.equal(roleOnSwitch('동료', 'peer', d('ko')), null);
   assert.equal(roleOnSwitch(PEER_ROLE, 'peer', d('ko')), null);
+  // 독립: 어느 역할 이름이든 그대로 둔다(relation.set만)
+  for (const r of ['리뷰어', PEER_ROLE, '설계 짝']) assert.equal(roleOnSwitch(r, 'none', d('ko')), null);
+});
+
+test('선 메뉴의 관계 토글: 하위 · 동료 · 독립, 독립은 relation.set none. 잇는 상자는 하위 · 동료만', () => {
+  const src = fs.readFileSync(new URL('../src/renderer/Links.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /<RelToggle value=\{relValue\(link\)\} [^\n]*kinds=\{\['sub', 'peer', 'none'\]\} \/>/);
+  assert.match(src, /<RelToggle value=\{rel\} onChange=\{pickRel\} disabled=\{busy\} \/>/);
+  assert.match(src, /api\.call\('relation\.set', \{ a: link\.from, b: link\.to, relation: k \}\)/);
 });

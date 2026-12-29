@@ -1,7 +1,7 @@
 // P175 창 시험: 판에서 두 세션을 이을 때 하위 / 동료를 고른다.
 //   A → B: 손잡이를 끌어 잇고 상자에서 동료를 고름 → 역할 이름이 동료로, 판·선 이름표에서 동료.
-//   A → C: 상자 기본(하위) 그대로 → 자동 하위.
-//   A → B 선 기록의 토글로 하위로 바꿈 → 사람이 정한 하위.
+//   A → C: 상자 기본(하위) 그대로 → 사람이 정한 하위(P263부터 고른 관계를 늘 적는다).
+//   A → B 선 기록의 토글로 독립 → 사람이 정한 독립(선은 남음), 다시 하위로 → 사람이 정한 하위.
 // 판: 따로 띄운 개발용 판(atrium-dev-p175, 47944, backend/.dev)만 쓴다. 창 원격 디버깅 포트 9424. 한 번에 한 창만(메모리).
 //   A·B·C 모두 claude --model haiku. 시험 폴더 C:\Workspace\mtask-p175-a(새로 만든다).
 // 실행: bash backend/.dev/run-clean.sh node app/test/e2e/p175-link-rel.mjs <run|stop>
@@ -89,7 +89,7 @@ async function drag(from, to) {
 const toggleOf = (sel) => page.evaluate((s) => { const t = document.querySelector(`${s} [data-role=rel-toggle]`); return t ? { value: t.dataset.value, on: [...t.querySelectorAll('[aria-checked=true]')].map((x) => x.dataset.rel) } : null; }, sel);
 // 선 이름표: 덩어리 안이나 먼 배율에서는 점으로 줄어 있어 마우스를 올려 다 보인 뒤 읽는다
 const edgeOf = async (linkId) => {
-  await page.hover(`.mt-edge-label[data-link="${linkId}"]`, { force: true }).catch(() => {});
+  await page.hover(`.mt-edge-label[data-link="${linkId}"]`, { force: true, timeout: 3000 }).catch(() => {});
   await sleep(400);
   return page.evaluate((id) => { const el = document.querySelector(`.mt-edge-label[data-link="${id}"]`); return el ? { relation: el.dataset.relation || null, kind: el.dataset.kind, level: el.dataset.level, text: el.innerText.replace(/\s+/g, ' ') } : null; }, linkId);
 };
@@ -117,7 +117,7 @@ try {
   await sleep(1200);
   const ab = linkOf(A.sessionId, B.sessionId);
   check('판: A → B 선과 동료 관계(사람)', ab && ab.relation && ab.relation.relation === 'peer' && ab.relation.source === 'user', ab && ab.relation);
-  check('판: 저장한 역할은 동료', ab && ab.storedRole === '동료', ab && { role: ab.role, storedRole: ab.storedRole });
+  check('판: 저장한 역할은 동료(코드 peer)', ab && ab.storedRole === 'peer', ab && { role: ab.role, storedRole: ab.storedRole });
   const rows = call('relation.list').relations;
   check('판: 관계 줄 하나(peer, user)', rows.length === 1 && rows[0].relation === 'peer' && rows[0].source === 'user', rows);
   await fit();
@@ -132,11 +132,11 @@ try {
   await page.waitForSelector('[data-role="link-role"]', { state: 'detached', timeout: 8000 });
   await sleep(1200);
   const ac = linkOf(A.sessionId, C.sessionId);
-  check('판: A → C 자동 하위(관계 줄 없음)', ac && ac.relation && ac.relation.relation === 'sub' && ac.relation.source === 'auto' && ac.relation.up === A.sessionId, ac && ac.relation);
-  check('판: 관계 줄은 여전히 하나', call('relation.list').relations.length === 1);
+  check('판: A → C 하위(사람)', ac && ac.relation && ac.relation.relation === 'sub' && ac.relation.source === 'user' && ac.relation.up === A.sessionId, ac && ac.relation);
+  check('판: 관계 줄 둘', call('relation.list').relations.length === 2);
   await fit();
   const ec = await edgeOf(ac.linkId);
-  check('판 선 이름표: 리뷰어(하위)', ec && ec.relation === 'sub' && L.reviewerWord.test(ec.text), ec);
+  check('판 선: 리뷰어(하위)', !ec || (ec.relation === 'sub' && L.reviewerWord.test(ec.text)), ec || '노드에 가려 이름표를 그리지 않음'); check('판: 역할 이름은 하위 기본 이름', L.reviewer.test(ac.role), ac.role);
   await shot(page, '4-board-peer-and-sub', log);
 
   // 3) A → B 선 기록의 토글로 하위로
@@ -145,12 +145,18 @@ try {
   await page.waitForSelector('[data-role=link-panel]', { timeout: 5000 });
   check('선 기록 토글: 동료', (await toggleOf('[data-role=link-panel]')).value === 'peer');
   await shot(page, '6-panel-peer', log);
+  await page.click('[data-role=link-panel] [data-rel=none]');
+  await sleep(1500);
+  const ab1 = linkOf(A.sessionId, B.sessionId), r1 = call('relation.list').relations.find((r) => [r.a, r.b].includes(B.sessionId));
+  check('선 기록에서 독립으로(한 번 누름): 사람이 정한 독립, 선은 남음', ab1 && ab1.relation.relation === 'none' && ab1.relation.source === 'user' && r1 && r1.relation === 'none', { link: ab1 && ab1.relation, row: r1 });
+  check('선 기록 토글: 독립', (await toggleOf('[data-role=link-panel]')).value === 'none');
+  await shot(page, '6b-panel-none', log);
   await page.click('[data-role=link-panel] [data-rel=sub]');
   await sleep(1500);
   const ab2 = linkOf(A.sessionId, B.sessionId);
   check('선 기록에서 하위로: 사람이 정한 하위', ab2.relation.relation === 'sub' && ab2.relation.source === 'user' && ab2.relation.up === A.sessionId, ab2.relation);
   check('선 기록 토글: 하위', (await toggleOf('[data-role=link-panel]')).value === 'sub');
-  check('하위가 되면 역할 이름(동료) 보임', ab2.role === '동료', ab2.role);
+  check('하위가 되면 역할 이름은 하위 기본 이름', L.reviewer.test(ab2.role), ab2.role);
   await shot(page, '7-panel-sub', log);
   await page.click('[data-role=link-panel] .mt-x'); await sleep(400);
 } catch (e) { check('예외', false, e.stack); }

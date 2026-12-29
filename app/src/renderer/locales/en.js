@@ -2291,9 +2291,9 @@ export default {
   },
   // P175: relation picked when linking and in the link history (sub / peer)
   linkRel: {
-    peerDone: '{name} is now a peer of {up}', subDone: '{name} is now under {up}',
+    peerDone: '{name} is now a peer of {up}', subDone: '{name} is now under {up}', noneDone: '{name} is now independent of {up} (the line stays)',
     as: 'Relation',
-    asLabel: "@{b} is @{a}'s",
+    asLabel: "@{b} is @{a}'s", noneLabel: '@{b} and @{a}:',
     subHelp: 'Sub: @{b} works under @{a}. @{a} hands off the work and @{b} reports back when done.',
     peerHelp: 'Peer: @{b} does not work under @{a}. They message each other only for questions, handovers, and changes that affect the other\'s work; what each one did is kept in the board\'s peer news. Both sessions are told about the relation.', // P204
     createdPeer: 'Linked @{a} → @{b} as peers and notified both sessions',
