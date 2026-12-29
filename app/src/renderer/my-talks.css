@@ -39,7 +39,7 @@
 
 /* 칸 */
 .mt-tk-view { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; } .mt-tk-view::-webkit-scrollbar { display: none; }
-.mt-tk-row { display: grid; grid-auto-rows: 100%; height: 100%; }
+.mt-tk-row { position: relative; display: grid; grid-auto-rows: 100%; height: 100%; }
 .mt-tk-pane { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; box-sizing: border-box; background: var(--con-bg); border-left: 1px solid var(--panel-line-2); } .mt-tk-pane[data-first] { border-left: 0; }
 .mt-tk-pane.on::after, .mt-tk-flash { content: ""; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 6; }
 /* 눌러서 온 칸: 테두리가 잠깐 굵어진다(채우지 않는다). 움직이지 않는 설정(lib/motion.js)이면 굵은 채로 있다가 사라진다 */
@@ -51,7 +51,15 @@
 .mt-tk-asleep { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; color: var(--dim); font-size: 14px; } .mt-tk-asleep .mt-i { width: 26px; height: 26px; color: var(--st-sleeping); } .mt-tk-asleep p { margin: 0; max-width: 32em; }
 
 
+/* 손님 칸: 하위 줄을 눌러 부모의 칸 오른쪽에 잠시 연 하위. 위 단추는 부모의 단추에 붙어 한 덩어리로 보인다. 끼고 빠지는 동안(data-sliding) 부모의 칸이 위에 있다(pane-slide.js) */
+.mt-tk[data-sliding] .mt-tk-pane { z-index: 2; }
+.mt-tk-role { flex: none; display: inline-flex; color: var(--text-2); } .mt-tk-role .mt-i { width: 14px; height: 14px; } .mt-tk-tile .mt-tk-role { margin-right: -3px; } .mt-tk-tile .mt-tk-role .mt-i { width: 12px; height: 12px; }
+.mt-tk .mt-tk-tile.joined > button { right: 0; border-radius: 6px 0 0 6px; } .mt-tk .mt-tk-tile.guest > button { left: 0; border-left: 1px solid var(--panel-line-2); border-radius: 0 6px 6px 0; } .mt-tk .mt-tk-tile.guest.joined > button { border-radius: 0; } .mt-tk .mt-tk-tile:is(.joined, .guest):not(.turn, .done, .top1) > button { background: color-mix(in srgb, var(--con-head) calc(35% + var(--v) * 65%), transparent); } .mt-tk-tile.guest .nm { font-weight: 550; }
+.mt-tk-ph .hs { flex: 0 3 auto; min-width: 2.5em; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--text-2); } .mt-tk-ph .hs + .nm { margin-left: -4px; }
+.mt-tk .mt-tk-card { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 7px; color: var(--text-2); font-size: 12.5px; } .mt-tk .mt-tk-card:hover { background: var(--panel-3); color: var(--text); } .mt-tk-card .mt-i { width: 14px; height: 14px; } .mt-tk.slim .mt-tk-card { width: 28px; padding: 0; justify-content: center; } .mt-tk.slim .mt-tk-card span { display: none; } .mt-tk-pane.guest .mt-tk-more { margin-left: -6px; }
+
 /* 입력칸 */
+.mt-tk-to { flex: 1 0 100%; padding: 3px 8px 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; line-height: 1.4; color: var(--text-2); }
 .mt-tk-in { flex: none; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; margin: 2px max(12px, calc((100% - 900px) / 2)) 12px; padding: 4px; border: 1px solid var(--panel-line-2); border-radius: 15px; background: var(--chrome-bg-2); } .mt-tk-in:focus-within { border-color: var(--accent-line); } .mt-tk-in > .mt-voice-live.sending { opacity: .8; } .mt-tk-in > .mt-voice-live.sending b { font-weight: 650; } .mt-tk-in > .mt-voice-live { flex: 1 0 100%; padding: 4px 8px 0; box-sizing: border-box; }
 .mt-tk .mt-tk-in .ib { flex: none; position: relative; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: var(--text-2); } .mt-tk-in .ib .mt-i { width: 17px; height: 17px; } .mt-tk .mt-tk-in .send { background: var(--cmd-btn-bg); color: var(--cmd-btn-ink); } .mt-tk .mt-tk-in[data-has] .send { background: var(--accent); color: var(--accent-ink); }
 .mt-tk-text { flex: 1; min-width: 0; margin: 0; padding: 7px 4px; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: 14.5px/20px var(--font-ui); height: 34px; box-sizing: border-box; scrollbar-width: none; } .mt-tk-text::placeholder { color: var(--cmd-ph); white-space: nowrap; }
