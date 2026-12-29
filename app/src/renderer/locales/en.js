@@ -115,6 +115,7 @@ export default {
     sleepWhy_scheduled: 'it has a scheduled task (a wakeup or cron the agent set in the session); sleeping would drop it, so it stays awake until the task runs', // P395
     sleepWhy_remote_unknown: 'the board could not read the remote processes, so it cannot tell whether background work is running', // P455
     sleepWhy_machine_offline: 'its remote is not connected', // P455
+    sleepWhy_limit_wait: 'it waits for a usage limit that resets soon, then goes on by itself',
     wsClose: 'Close empty workspace {name} ({root}). The folder and repo stay.',
     wsCloseMany: { one: 'Remove {n} workspace from the board. Folders and conversation files stay.', other: 'Remove {n} workspaces from the board. Folders and conversation files stay.' },
     wsCloseSessions: 'Remove {n} workspace(s) from the board ({sessions} sessions, {running} CLIs running). Choose whether to archive or delete the sessions. Folders and conversation files stay.',

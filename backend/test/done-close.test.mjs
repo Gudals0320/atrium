@@ -199,6 +199,7 @@ test('순수: 열린 일·줄 선 일은 표시가 있어도 둔다. 활동을 �
   assert.equal(doneClosePlan(ok, o).why, null);
   assert.equal(doneClosePlan({ ...ok, openUnit: true }, o).why, 'open_unit');
   assert.equal(doneClosePlan({ ...ok, queuedUnits: 1 }, o).why, 'queued_unit');
+  assert.equal(doneClosePlan({ ...ok, state: 'error', limitStay: true }, o).why, 'limit_wait', '곧 풀리는 한도를 기다리는 ★ 세션'); assert.equal(doneClosePlan({ ...ok, state: 'error' }, o).why, null);
   assert.equal(doneClosePlan({ ...ok, state: 'compacting' }, o).why, 'state', '모르는 상태는 둔다');
   assert.equal(doneClosePlan({ ...ok, state: 'x', sleeping: true }, o).why, null, '잠든 워커도 닫는다');
   assert.deepEqual(doneClosePlan({ ...ok, idleSince: 95 * MIN }, o), { why: 'wait', dueAt: 105 * MIN });

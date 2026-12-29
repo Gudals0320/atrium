@@ -40,6 +40,7 @@ import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 �
 import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 import { runJob } from './loop-watch.mjs';
+import { limitStay } from './session-hold.mjs';
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
 const BT = (b, key, vars) => T(boardLang(b), key, vars);
@@ -75,8 +76,9 @@ export const BG_HOOK_MAX_MS = 2 * 60 * 60000;
 // 리포를 잠재우지 않는 까닭: 대상 없음(asleep, nothing), 일(sessionActivity), 시간(off, idle_short), terminal_down, 잠재우기 실패 뒤 기다림(sleep_failed, P105)
 // P296: inner_work — 자체 오케스트레이션 세션이 안에서 일하는 중(바쁨 신호: 자손 프로세스·CPU·상태 파일). 손으로 잠재울 때도
 // P395: scheduled — Claude Code 자체 예약(ScheduleWakeup·CronCreate, rt.sched)이 걸려 있다. /exit를 치지 않는다(대화에 /exit 줄이 남지 않고, 확인 창 글에 기대지 않는다)
+// limit_wait — 곧 풀리는 사용량 한도를 기다리는 ★ 세션(저절로 잠재울 때만, 대상에서만 빠진다)
 // P455: remote_unknown — 원격 세션의 뒤 일을 잴 수 없다(ssh ps 실패), machine_offline — 원격 기계에 닿지 않는다(끊김·스위치 꺼짐). 둘 다 일이 아니라 대상에서만 빠진다(이 PC 세션의 잠재우기를 막지 않는다)
-export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline'];
+export const SLEEP_REASONS = ['asleep', 'nothing', 'waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'off', 'idle_short', 'terminal_down', 'sleep_failed', 'scheduled', 'remote_unknown', 'machine_offline', 'limit_wait'];
 const ACTIVITY = new Set(['waking', 'working', 'needs_you', 'draft', 'delivering', 'inner_work', 'background', 'child_busy', 'parent_busy', 'viewing', 'scheduled']);
 export const isActivity = (why) => ACTIVITY.has(why);
 
@@ -218,7 +220,8 @@ export function terminalReportsOnly(data) {
 }
 
 // 세션 하나가 리포를 잠재울 때의 대상인가(null이면 대상, 아니면 빠지는 까닭). 순수 함수
-// x: { kind, hooked, harness, convKnown, state, sleeping, waking, closing, blocked, idleSince }
+// x: { kind, hooked, harness, convKnown, state, sleeping, waking, closing, blocked, limitStay, idleSince }
+// limitStay: 곧 풀리는 한도를 기다리는 ★ 세션(session-hold.mjs). 저절로(auto)만 빼고, 일이 아니라 대상에서만 빠지므로 리포의 다른 세션은 잠든다
 // blocked(P105): 잠재우기가 실패해 다시 해 보기를 미룬 세션. 사람이 이 리포를 잠재울 때(hand)는 다시 해 본다
 // P170: 판이 띄우고 하네스 이어 가기가 되는 종류(codex, opencode, pi: harnessResumable → x.harness)도 대상이다. 이어 갈 대화 ID(convKnown)를 알아야 한다.
 //   그 종류는 뒤 일(뒤 셸·뒤 하위 에이전트)을 모르므로, 쉰 시간을 보지 않는 모두 잠재우기(bulk)에서도 쉬는 상태가 afterMs 동안 이어졌을 때만 넣는다
@@ -233,6 +236,7 @@ export function sleepTarget(x, { mode = 'auto', now = Date.now(), afterMs = 0 } 
   if (x.waking) return 'waking';
   if (x.closing) return 'closing';
   if (x.state !== 'ready' && x.state !== 'error') return 'not_ready'; // 오류로 끝난 턴도 쉬는 중이다(안 본 답은 검토 대기로 남는다)
+  if (x.limitStay && mode === 'auto') return 'limit_wait';
   if (x.blocked && mode !== 'hand') return 'sleep_failed';
   if (!claude && mode === 'bulk' && afterMs && now - (x.idleSince || 0) < afterMs) return 'idle_short';
   return null;
@@ -265,7 +269,7 @@ export function sessionSleepPlan(x, { now = Date.now(), afterMs = 0, busyAt = 0 
   const a = sessionActivity({ ...x, childBusy: x.descBusy ?? x.childBusy, parentBusy: false }, { mode: 'auto' });
   if (a) return { why: a, since, target: null };
   const t = sleepTarget(x, { mode: 'auto', now, afterMs });
-  if (t) return { why: t === 'sleeping' ? 'asleep' : t === 'sleep_failed' || t === 'waking' ? t : 'nothing', since, target: t };
+  if (t) return { why: t === 'sleeping' ? 'asleep' : t === 'sleep_failed' || t === 'waking' || t === 'limit_wait' ? t : 'nothing', since, target: t };
   if (!afterMs) return { why: 'off', since, target: null };
   if (now - since < afterMs) return { why: 'idle_short', since, target: null };
   return { why: null, since, target: null };
@@ -483,7 +487,7 @@ export class Sleeper {
       inner: !s.rt.sleep && this.innerBusy(s), // P296
       sched: this.schedOn(s), // P395: 걸린 세션 안 예약(Claude Code hook, AGY 화면). P398: Claude Code는 문턱 안만
       schedCarry: kind === 'claude' && !s.rt.sleep && !!s.paneId && b.hooked(s) && schedList(s.rt).length > 0, // P398: 판 예약으로 옮겨 실을 Claude Code 예약이 있다
-      childBusy: kids.some(busy), descBusy: desc.some(busy), parentBusy: !!(parent && busy(parent)), viewed: viewAt > 0, viewAt, idleSince: idleSince(s),
+      childBusy: kids.some(busy), descBusy: desc.some(busy), parentBusy: !!(parent && busy(parent)), viewed: viewAt > 0, viewAt, idleSince: idleSince(s), limitStay: limitStay(b, s),
     };
   }
 

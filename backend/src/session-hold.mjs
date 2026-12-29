@@ -1,7 +1,7 @@
 // 스스로 이어 갈 세션인가. ★ 세션의 턴이 끝났어도 아래 가운데 하나면 "작업 완료"(session-done.mjs)가 아니다. 요약과 휴대폰 줄의 hold로 퍼지고, 화면은 이것만 읽는다(app lib/my-talks.js talkState).
 //   work  작업 중: 그 세션에 갈 글이 대기열에 있거나 가는 중(하위의 보고·판 알림·붙잡아 둔 카드 답도), 제 뒤 하위 에이전트, 뒤 셸·감시. 셸과 감시는 턴이 끝난 뒤 SHELL_HOLD_MS까지만(켜 둔 개발 서버가 표시를 영영 가리지 않게)
 //   crew  하위 작업 중: 자손 가운데 도는 중이거나 위 work인 세션이 있다. 맡긴 일이 열려 있어도 하위가 쉬기만 하면 아니다(잊힌 일이라 표시가 필요하다)
-//   limit 한도 대기 중: 턴이 구독 한도로 끝났다. Claude Code(2.1.234부터)는 켜 둔 창에서 한도가 풀리면 스스로 이어 간다. 풀리는 때 뒤 LIMIT_LATE_MS가 지나도 그대로면 전처럼 오류(내 차례)다. 때를 모르거나 스스로 이어 가지 않으면(SDK·API 키, 기다리기를 끔) 처음부터 오류다. 기다리다 판이 잠재운 세션은 스스로 이어 가지 못하지만 풀리기 전에는 사람이 할 일도 없어, 풀릴 때까지 한도 대기 중이고 그 뒤 내 차례다(session-done.mjs failedAt)
+//   limit 한도 대기 중: 턴이 구독 한도로 끝났다. Claude Code(2.1.234부터)는 켜 둔 창에서 한도가 풀리면 스스로 이어 간다. 풀리는 때 뒤 LIMIT_LATE_MS가 지나도 그대로면 전처럼 오류(내 차례)다. 때를 모르거나 스스로 이어 가지 않으면(SDK·API 키, 기다리기를 끔) 처음부터 오류다. 기다리다 잠든 세션(6시간보다 먼 한도, 손으로 잠재움)은 스스로 이어 가지 못하지만 풀리기 전에는 사람이 할 일도 없어, 풀릴 때까지 한도 대기 중이고 그 뒤 내 차례다(session-done.mjs failedAt)
 //   sched 예약 대기 중: 제 예약(ScheduleWakeup·cron)이나 판 예약(atrium schedule, --when)이 WAKE_HOLD_MS 안에 온다. 조건 예약(--when)은 언제 맞을지 몰라 턴이 끝난 뒤 WAKE_HOLD_MS까지만
 // 뒤 일·예약·일 관계는 잠재우기가 읽는 것을 그대로 쓴다(sleep.mjs bgView·innerBusy·schedOn·workParentFn, cc-sched.mjs schedOf). 시각으로 끝나는 것은 backend의 10초 살피기가 알린다
 import { deriveState } from './state.mjs';
@@ -13,7 +13,7 @@ import { schedOf } from './cc-sched.mjs';
 import { isWatch, needsOk } from './schedules.mjs';
 import { parseResetText } from './usage-probe.mjs';
 
-export const SHELL_HOLD_MS = 30 * 60000, WAKE_HOLD_MS = 60 * 60000, LIMIT_LATE_MS = 3 * 60000, LIMIT_FRESH_MS = 15 * 60000;
+export const SHELL_HOLD_MS = 30 * 60000, WAKE_HOLD_MS = 60 * 60000, LIMIT_LATE_MS = 3 * 60000, LIMIT_FRESH_MS = 15 * 60000, LIMIT_AWAKE_MS = 6 * 3600000;
 const LONG = new Set(['shell', 'monitor']);
 const endOf = (s) => (s.rt.turn && s.rt.turn.endedAt) || 0;
 
@@ -77,6 +77,13 @@ function limitUntil(b, s, now) {
     e.resetsAt = at;
   }
   return now < e.resetsAt + LIMIT_LATE_MS ? e.resetsAt : null;
+}
+
+// 한도가 풀리면 Claude Code가 스스로 이어 가도록 저절로 끝내지 않을 ★ 세션인가(sleep.mjs의 저절로 잠재우기, done-close.mjs). 풀리는 때가 LIMIT_AWAKE_MS 안일 때만(주간 한도로 며칠을 메모리에 두지 않는다), 풀린 뒤 LIMIT_LATE_MS까지
+export function limitStay(b, s, now = Date.now()) {
+  if (!s || !s.channel || !s.rt.lastError || deriveState(s.rt).state !== 'error') return false;
+  const at = limitUntil(b, s, now);
+  return at != null && at - now <= LIMIT_AWAKE_MS;
 }
 
 // WAKE_HOLD_MS 안에 오는 예약 → { until: 때 | null(모름) } | null
