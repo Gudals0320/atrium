@@ -90,11 +90,12 @@ async function run() {
   call('session.send', { target: ['head'], text: ASK });
   const mod = await until(() => list().find((s) => s.branch && s.branch.role === 'moderator'), 240000); check('헤드가 모더레이터를 띄웠다', !!mod, mod && { name: mod.name, up: upOf(mod), model: mod.model });
   if (!mod) return finish(t0, n0);
-  const seen = new Map(); let shot = null;
+  const seen = new Map(); let shot = null, modGot = []; // 모더레이터는 끝나면 목록에서 빠지므로 살아 있을 때 받은 글을 읽어 둔다
   const end = await until(() => {
     const now = list(); for (const s of now) { const u = upOf(s); if (u && !seen.has(s.sessionId)) { seen.set(s.sessionId, { name: s.name, up: u, role: s.branch.role, wt: s.branch.worktree }); log('떴다', seen.get(s.sessionId)); } if (['waiting', 'trust_wait'].includes(s.state)) { log('묻는 중 ' + s.name + ' ' + s.state + ' ' + JSON.stringify(s.ask || null).slice(0, 300)); if (s.state === 'trust_wait') throw new Error('신뢰 질문: 답하지 않고 멈춘다(' + s.name + ')'); } }
     if (!shot && now.filter((s) => upOf(s) === mod.name).length >= 2) { const h = now.find((s) => s.name === 'head'), m = now.find((s) => s.name === mod.name); log('워커 둘이 도는 동안', { head: h.state, headHold: h.hold, mod: m && m.state }); shot = shots().catch((e) => log('그림 ' + (e.stack || e.message).slice(0, 600))); }
-    return !now.some((s) => s.name === mod.name);
+    if (now.some((s) => s.name === mod.name)) { try { modGot = got(mod.name); } catch { /* 그사이 닫혔다 */ } return false; }
+    return true;
   }, 1500000, 4000);
   if (shot) await shot; check('모더레이터가 끝나 닫혔다', end);
   await sleep(20000); // 헤드의 마지막 답
@@ -104,10 +105,10 @@ async function run() {
   const remote = G(REMOTE, 'branch', '--format=%(refname:short)').split('\n'); check('원격에는 main과 dev만 있다(묶음·워커 브랜치는 올리지 않는다)', remote.sort().join() === 'dev,main', remote); check('dev가 올라갔다', G(REMOTE, 'rev-parse', 'dev') === G(A, 'rev-parse', 'dev'));
   let t = ''; try { t = execFileSync(process.execPath, ['--test'], { cwd: A, encoding: 'utf8' }); } catch (e) { t = String(e.stdout || e.message); } check('착지한 dev에서 시험이 통과한다', /fail 0/.test(t), t.split('\n').slice(-9).join(' '));
   check('워크트리와 브랜치가 치워졌다', await until(() => G(A, 'worktree', 'list').split('\n').length === 1, 90000), G(A, 'worktree', 'list') + ' | ' + G(A, 'branch', '--format=%(refname:short)').split('\n').join(' '));
-  finish(t0, n0, mod.name);
+  finish(t0, n0, modGot);
 }
-function finish(t0, n0, mod = null) {
-  const h = got('head').slice(0), m = mod ? got(mod) : [];
+function finish(t0, n0, m = []) {
+  const h = got('head');
   const brief = (l) => l.map((d) => ({ from: d.fromName || d.from || null, origin: d.origin || null, status: d.status, text: String(d.text || '').slice(0, 700) }));
   log('헤드가 받은 글 ' + (h.length - n0) + '개(사람의 요청 포함)', brief(h)); log('모더레이터가 받은 글 ' + m.length + '개', brief(m));
   fs.writeFileSync(path.join(OUT, 'result.json'), JSON.stringify({ ms: Date.now() - t0, results, head: brief(h), moderator: brief(m), graph: G(A, 'log', '--graph', '--oneline', '--all', '-30') }, null, 1));
