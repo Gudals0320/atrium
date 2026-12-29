@@ -10,7 +10,7 @@ import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toas
 import { talk, useTalkVer, useTalkTerm, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { talksOf, talkCard, talkState, askPending, longestTurn, talkLayout, slideTo, snapTo, flingTo, glideMs, easeOut, coverOf, moveTo, clamp } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
-import { choicesOf, heldToast } from './lib/decisions.js';
+import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { canRead, isAsking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { newDraftGate, noteEdit, enterSend, sendMark, leaveSend, sendKey } from './lib/draft-send.js';
@@ -266,7 +266,7 @@ const Tile = memo(function Tile({ s, st, line, word, time, soon, kind, on, top1,
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
   // 좁은 타일의 쉬는 칸은 시간만 적는다(이름이 잘리지 않게)
-  const w = soon && kind === 'two' ? <span className="w soon">{t('talks.soon')}</span> : <span className="w">{big || st.k !== 'idle' || !time ? word + ' ' : null}<b>{time}</b></span>;
+  const w = soon && kind === 'two' ? <span className="w soon">{t('talks.soon')}</span> : <span className="w">{time ? <b>{time}</b> : null}{big || st.k !== 'idle' || !time ? <span>{word}</span> : null}</span>;
   const say = soon ? <span className="soon" data-role="talk-soon">{t('talks.soon')}</span> : <span>{st.k === 'sleep' && big ? t('talks.sleepSay') : line}</span>;
   return (
     <div ref={ref} className={`mt-tk-tile ${kind} ${st.k}${dup ? ' dup' : ''}${top1 ? ' top1' : ''}${on ? ' on' : ''}${lifted ? ' lifted' : ''}${draft ? ' draft' : ''}`} data-role="talk-tile" data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} data-soon={soon ? '1' : undefined}
@@ -275,7 +275,7 @@ const Tile = memo(function Tile({ s, st, line, word, time, soon, kind, on, top1,
         title={[`${ws} · ${s.name}`, told ? `${t('talks.told')}: ${told}` : null, `${word} ${time}${line ? `: ${line}` : ''}`].filter(Boolean).join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }} />
       <div className="a">
         {big ? <Logo s={s} /> : <i className={`mt-tk-dot ${st.k}`} />}
-        <b className="pj">{ws}</b>{big || dup ? <span className="nm">{s.name}</span> : <span className="nm" />}
+        <b className="pj">{ws}</b><span className="nm"><span>{s.name}</span></span>
         {big ? <Workers w={wk} /> : null}
         {draft ? <span className="dr" data-role="talk-draft" title={t('talks.draft')}><Icon name="pen" /></span> : null}
         {big ? <button type="button" className="mt-tk-more" data-action="talk-menu" aria-label={t('talks.more')} title={t('talks.more')} onClick={() => setMenu((x) => !x)}><Icon name="more" /></button> : w}
@@ -330,6 +330,7 @@ const Pane = memo(function Pane({ i, s, st, card, more, width, wk, live, away, o
   );
 });
 
+const ASK = { answer: answerDecision, check: checkDecision, ignore: ignoreDecision, send: (id, text) => api.call('session.send', { target: [id], text, source: 'bar', from: 'pane' }) };
 function Talk({ s, st, card, more, acts }) {
   const t = useT();
   const id = s.sessionId, term = useTalkTerm(id), asking = isAsking(s), asleep = s.state === 'sleeping';
@@ -338,7 +339,7 @@ function Talk({ s, st, card, more, acts }) {
   // "터미널에서 답하기"로 연 터미널은 질문이 사라지고 조금 지나면 읽기로 돌아간다(이어지는 다음 질문이면 그대로)
   useEffect(() => { if (term !== 'ask' || asking) return undefined; const h = setTimeout(() => setTalkTerm(id, null), BACK_MS); return () => clearTimeout(h); }, [term, asking, id]);
   const answer = () => { setTalkTerm(id, 'ask'); setTick((x) => x + 1); acts.touch(id); };
-  const ask = <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} onSent={() => setDown((x) => x + 1)} />;
+  const ask = <AskBox key={card ? card.id : st.why || ''} s={s} st={st} card={card} more={more} acts={ASK} onSent={() => setDown((x) => x + 1)} />;
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
@@ -360,31 +361,6 @@ function Term({ s, tick, acts }) {
 function Asleep({ s }) {
   const t = useT();
   return <div className="mt-tk-asleep" data-role="talk-asleep"><Icon name="moon" /><p>{firstLine(s.lastAnswer) || firstLine(s.lastPrompt) || t('talks.sleepSay')}</p><button type="button" className="mt-btn" data-action="talk-wake" disabled={!!s.waking} onClick={() => wakeSession(s.sessionId)}>{t(s.waking ? 'read.waking' : 'talks.menu.wake')}</button></div>;
-}
-
-// 묻는 것: 열린 결정·확인 카드(고르면 바로 답이 간다)와 오류. 터미널 질문은 읽기 화면의 노란 줄이 맡는다
-function AskBox({ s, st, card, more, onSent }) {
-  const t = useT();
-  const [busy, setBusy] = useState(false);
-  if (st.k !== 'turn' || st.why === 'ask') return null;
-  const run = (fn, sends) => async () => {
-    if (busy) return; setBusy(true); markInteracted(s.sessionId);
-    try { const r = await fn(); if (r && r.held) toast(t(heldToast(r.when), { name: s.name, n: r.waiting || 1 })); if (sends) onSent(); } catch (e) { toast(t('decisions.fail', { error: errText(e) }), 'error'); }
-    setBusy(false);
-  };
-  if (st.why === 'error') return (
-    <div className="mt-tk-ask" data-role="talk-ask" data-why="error"><b>{t('talks.errorAsk')}</b>
-      <div className="op"><button type="button" data-action="talk-go-on" disabled={busy} onClick={run(() => api.call('session.send', { target: [s.sessionId], text: t('talks.goOnText'), source: 'bar', from: 'pane' }), true)}>{t('talks.goOn')}</button></div></div>
-  );
-  const word = (c) => c.text || t({ ok: 'userTasks.ok', fail: 'userTasks.fail', did: 'userTasks.did' }[c.act]);
-  const pick = (c) => (c.act === 'answer' ? answerDecision(card.id, c.value) : checkDecision(card.id, c.act === 'ok'));
-  return (
-    <div className="mt-tk-ask" data-role="talk-ask" data-why="card" data-card={card.id}>
-      <b data-role="talk-question">{card.question}</b>{card.why ? <span className="y">{card.why}</span> : null}
-      <div className="op">{choicesOf(card).map((c) => <button key={c.key} type="button" data-action="talk-option" data-option={c.value || c.act} disabled={busy} onClick={run(() => pick(c), true)}>{word(c)}{c.rec ? <i>{t('userTasks.rec')}</i> : null}</button>)}</div>
-      <div className="ft"><span>{t(card.auto ? 'talks.byBoard' : 'talks.bySession')}{more > 0 ? ` · ${t('talks.moreCards', { n: more })}` : ''}</span><button type="button" data-action="talk-ignore" title={t('decisions.ignoreTitle')} disabled={busy} onClick={run(() => ignoreDecision(card.id), false)}>{t('decisions.ignore')}</button></div>
-    </div>
-  );
 }
 
 // ---------- 입력칸 ----------

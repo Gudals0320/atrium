@@ -52,6 +52,10 @@ export function askOf(a, { full = false } = {}) {
   return { kind: a.kind || 'screen', tool: a.tool || null, toolUseId: a.toolUseId || null, since: a.since || null, question: clip(String(a.question || ''), full ? ASK_TEXT_MAX : 160) || null, choices };
 }
 
+// 마지막 답의 앞부분을 한 문단으로("내 대화" 첫 화면의 큰 카드). 표·코드 울타리와 꾸밈 기호는 뺀다
+export const SAID_MAX = 240;
+export const saidOf = (x) => clip(String(x).slice(0, 4000).replace(/```[\s\S]*?(```|$)/g, ' ').split('\n').filter((l) => !/^\s*\|/.test(l)).map((l) => l.replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/, '').replace(/[*_`]{1,3}/g, '')).join(' ').replace(/\s+/g, ' ').trim(), SAID_MAX);
+
 // 판의 세션 요약 → 휴대폰 줄
 export function rowOf(s) {
   const r = { sessionId: s.sessionId, name: s.name, workspaceKey: s.workspaceKey || null, kind: s.kind || 'claude', state: s.state, createdAt: s.createdAt || 0, lastActivityAt: s.lastActivityAt || null, line: lineOf(s) };
@@ -65,6 +69,7 @@ export function rowOf(s) {
     r.channel = true;
     if (s.channelPos != null) r.channelPos = s.channelPos;
     if (s.told) r.told = { text: clip(s.told.text, 160), at: s.told.at };
+    if (s.lastAnswer) r.said = saidOf(s.lastAnswer);
     if (s.askSoon) r.askSoon = true;
     if (s.doing) r.doing = { tool: s.doing.tool, input: Object.fromEntries(Object.entries(s.doing.input || {}).slice(0, 2).map(([k, v]) => [k, clip(v, 90)])) };
   }

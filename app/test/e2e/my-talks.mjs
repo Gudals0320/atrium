@@ -1,20 +1,23 @@
-// "내 대화" 창 시험(PC). 보는 것: 1·4·8·12칸의 배치(1920x1080, 1440x810), 상태별 타일, 밀기(타일·화살표·Shift+휠·머리 끌기), 살려 두는 칸, 새 답이 꺼지는 때,
+// "내 대화" 창 시험(PC와 휴대폰). PC: 1·4·8·9·12칸의 배치(1920x1080, 1440x810), 상태별 타일, 밀기(타일·화살표·Shift+휠·머리 끌기), 살려 두는 칸, 새 답이 꺼지는 때,
 //   쓰던 글과 읽던 자리(밀었다 돌아와도, 캔버스에 갔다 와도, 글은 다시 읽어도), 결정 카드와 보내기(from:'pane'), 차례 바꾸기, 더하기·빼기, Tab, 캔버스가 터미널을 놓는지
+// 휴대폰(390, 320): 모두 한 화면에 드는 첫 화면, 대화 화면의 전환 단추, 손가락 밀기(왼쪽 끝 24px, 표, 끝), 새 답이 꺼지는 때, 카드·터미널 질문, 뒤로, 세션 목록의 ★, 옛 고정 옮기기
 // 모델 턴은 없다: 셸 세션을 띄워 두고 페이지 안에서 Claude 세션처럼 꾸민다. ★와 차례는 진짜 판에 쓴다. 대화 기록은 지어낸 것이고 실제 ReadView가 읽는다
 // 따로 띄운 개발용 판(atrium-dev-talks, 48147, backend/.dev/tk-*)만 쓴다. 그림·결과는 experiments/my-talks-impl/(저장소 밖)
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|mem|stop>
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/my-talks.mjs <setup|pc|phone|stop>
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const WHAT = process.argv[2] || 'pc', BOARD = 'atrium-dev-talks', PORT = '48147';
+const WHAT = process.argv[2] || 'pc', BOARD = 'atrium-dev-talks', PORT = '48147', SIM = 48247;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
 const DEV = path.join(REPO, 'backend', '.dev'), OUT = path.join(REPO, 'experiments', 'my-talks-impl');
-const CONVOS = 'C:\\Workspace\\mtask-talks-projects', DIRS = ['a', 'b', 'c'].map((x) => 'C:\\Workspace\\mtask-talks-' + x);
+const CONVOS = 'C:\\Workspace\\mtask-talks-projects', PROJ = ['web', 'api-server', 'blog', 'ios', 'infra', 'design-kit', 'data', 'docs', 'payments', 'search', 'web', 'api-server'], DIRS = PROJ.map((x) => 'C:\\Workspace\\mtask-' + x) /* 열한째·열두째는 앞의 프로젝트와 같다 */;
 for (const k of Object.keys(process.env)) if (/^(ATRIUM_|MTASK_|HERDR_|HC_|MT_HERDR|CLAUDECODE|CLAUDE_CODE_|CLAUDE_EFFORT|CLAUDE_PID|CLAUDE_AGENT_SDK|ELECTRON_RUN_AS_NODE)/.test(k)) delete process.env[k];
 process.env.MT_E2E_OUT = path.relative(path.join(REPO, 'experiments'), OUT);
+const L59 = await import('./p59-lib.mjs');
 const ENV = { ATRIUM_TERMINAL_SESSION: BOARD, ATRIUM_HERDR_SESSION: BOARD, ATRIUM_PORT: PORT, ATRIUM_DATA_DIR: path.join(DEV, 'tk-data'), ATRIUM_APP_USERDATA: path.join(DEV, 'tk-app'),
-  ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'talks-none-', ATRIUM_USAGE_PROBE: 'off' };
+  ATRIUM_CLAUDE_PROJECTS: CONVOS, ATRIUM_CLAUDE_DESKTOP: 'none', ATRIUM_TEST_PREFIX: 'talks-none-', ATRIUM_USAGE_PROBE: 'off',
+  ATRIUM_TAILSCALE: path.join(REPO, 'app', 'test', 'e2e', 'p49-fake-tailscale.mjs'), P49_FAKE_TS_PORT: PORT, ATRIUM_WEB_HOSTS: L59.NAME + ':' + SIM + ',localhost:' + SIM };
 Object.assign(process.env, ENV);
 for (const d of [OUT, CONVOS, ...DIRS]) fs.mkdirSync(d, { recursive: true });
 for (const d of DIRS) fs.writeFileSync(path.join(d, 'README.md'), '# 시험 폴더\n');
@@ -24,6 +27,7 @@ const { Backend } = await import('../../../backend/src/backend.mjs');
 const { Store } = await import('../../../backend/src/store.mjs');
 const { newRuntime } = await import('../../../backend/src/state.mjs');
 const { ReadView } = await import('../../../backend/src/read-view.mjs');
+const { rowOf } = await import('../../../backend/src/phone.mjs');
 
 const log = logger('my-talks-' + WHAT), results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail }); log((ok ? 'PASS ' : 'FAIL ') + name + (detail === '' ? '' : ' — ' + JSON.stringify(detail).slice(0, 900))); };
@@ -51,7 +55,7 @@ const CARD = (id, name) => ({ id: 1, sessionId: id, name, kind: 'decide', questi
 function reader(ids) {
   const dir = fs.mkdtempSync(path.join(DEV, 'tk-convo-')), b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
   b.store = new Store(path.join(dir, 'board.db')); b.sessions = new Map(); b.log = () => {}; b.cfg = { ...b.cfg, dataDir: dir };
-  NAMES.forEach((n, i) => { const s = { sessionId: ids[n], name: n, cwd: DIRS[i % 3], kind: 'claude', origin: 'board', agentName: n, workspaceKey: null, rt: newRuntime({ kind: 'claude', hooked: true }), createdAt: NOW, permissionMode: 'bypassPermissions', settings: {} };
+  NAMES.forEach((n, i) => { const s = { sessionId: ids[n], name: n, cwd: DIRS[i % 12], kind: 'claude', origin: 'board', agentName: n, workspaceKey: null, rt: newRuntime({ kind: 'claude', hooked: true }), createdAt: NOW, permissionMode: 'bypassPermissions', settings: {} };
     s.rt.transcriptPath = path.join(dir, n + '.jsonl'); b.sessions.set(s.sessionId, s); b.store.insertSession({ ...s, runtime: s.rt }); fs.writeFileSync(s.rt.transcriptPath, convo(i).map((x) => JSON.stringify(x) + '\n').join('')); });
   const rv = new ReadView(b); b.progress = { view: () => null };
   return { read: (p) => rv.read(p), add: (n, list) => fs.appendFileSync(path.join(dir, n + '.jsonl'), list.map((x) => JSON.stringify(x) + '\n').join('')) };
@@ -77,7 +81,7 @@ const FAKE = ({ patch, cards }) => {
 const LOOK = () => {
   const q = (s, r = document) => [...r.querySelectorAll(s)], R = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width) }; };
   const tk = document.querySelector('[data-role=talks]'); if (!tk) return null; const view = document.querySelector('[data-role=talks-view]'), V = view && R(view);
-  const tiles = q('[data-role=talk-tile]').map((e) => ({ name: e.dataset.name, st: e.dataset.state, soon: e.dataset.soon || null, draft: !!e.querySelector('[data-role=talk-draft]'), on: e.classList.contains('on'), top1: e.classList.contains('top1'), text: e.innerText.replace(/\s+/g, ' ').trim(), box: R(e), over: e.scrollWidth > e.clientWidth + 1 }));
+  const tiles = q('[data-role=talk-tile]').map((e) => ({ name: e.dataset.name, st: e.dataset.state, soon: e.dataset.soon || null, draft: !!e.querySelector('[data-role=talk-draft]'), on: e.classList.contains('on'), top1: e.classList.contains('top1'), text: e.innerText.replace(/\s+/g, ' ').trim(), box: R(e), over: e.scrollWidth > e.clientWidth + 1, cut: ['.pj', '.nm > span'].map((c) => { const x = e.querySelector(c), n = c === '.pj' ? x : x.parentElement; return n.scrollWidth > n.clientWidth + 1; }) }));
   const panes = q('[data-talk]').sort((a, b) => +a.style.order - +b.style.order).map((e) => ({ name: e.dataset.name, live: e.dataset.live === '1', read: !!e.querySelector('[data-role=read-view]'), term: !!e.querySelector('.xterm'), on: e.classList.contains('on'), box: R(e), full: R(e).l >= V.l - 1 && R(e).r <= V.r + 1 }));
   const a = document.activeElement, pa = a && a.closest && a.closest('[data-talk]');
   return { n: +tk.dataset.n, per: +tk.dataset.per, at: +tk.dataset.at, kind: (document.querySelector('[data-role=talks-strip]') || { dataset: {} }).dataset.kind, strip: R(document.querySelector('[data-role=talks-strip]')), view: V, tiles, panes, shown: panes.filter((p) => p.full).map((p) => p.name), live: panes.filter((p) => p.live).map((p) => p.name),
@@ -91,8 +95,8 @@ async function openWin(size) {
 }
 async function setup() {
   log(atrium('backend', 'start').trim().slice(0, 200)); await sleep(1500);
-  for (const d of DIRS) call('workspace.open', { path: d, select: d === DIRS[0] }); call('settings.set', { key: 'language', value: 'ko' });
-  const have = idsOf(); [...NAMES, SPARE].forEach((n, i) => { if (!have[n]) call('session.spawn', { cwd: DIRS[i % 3], kind: 'shell', name: n }); });
+  for (const d of new Set(DIRS)) call('workspace.open', { path: d, select: d === DIRS[0] }); call('settings.set', { key: 'language', value: 'ko' });
+  const have = idsOf(); [...NAMES, SPARE].forEach((n, i) => { if (!have[n]) call('session.spawn', { cwd: DIRS[i % 12], kind: 'shell', name: n }); });
   await sleep(3000); const ids = idsOf(); check('셸 열셋이 떴다', [...NAMES, SPARE].every((n) => ids[n]));
 }
 // 앞의 n개만 ★로, 차례도 처음대로
@@ -135,11 +139,12 @@ async function pc() {
     await sent(); await page.click(TA('blog')); await sleep(300); r = await look(); s = await sent(); check('누르면 새 답이 꺼진다', s.some((x) => x[0] === 'session.markSeen') && r.tiles[2].st === 'idle', r.tiles[2].st);
     await fit([1440, 810]); await sleep(1200); r = await look(); check('1440에서도 넷이 모두 보인다(칸 360)', r.per === 4 && r.shown.length === 4 && r.wide <= 0, { per: r.per, w: r.panes[0].box.w, wide: r.wide }); await shot('n4-1440');
 
-    // 여덟과 열둘
-    for (const [n, size] of [[8, [1920, 1080]], [12, [1920, 1080]], [12, [1440, 810]], [8, [1440, 810]]]) {
+    // 여덟, 아홉, 열둘
+    for (const [n, size] of [[8, [1920, 1080]], [9, [1920, 1080]], [9, [1440, 810]], [12, [1920, 1080]], [12, [1440, 810]], [8, [1440, 810]]]) {
       stars(ids, n); await fit(size); await page.evaluate((id) => window.__set(id, { unseen: true }), ids['docs-site']); await sleep(1800); r = await look();
       check(n + '개 ' + size[0] + ': 타일이 모두 보이고 칸은 460 이상', r.n === n && r.tiles.length === n && r.tiles.every((x) => x.box.l >= 0 && x.box.r <= r.view.r + 1 && !x.over) && r.panes[0].box.w >= 460 && r.shown.length === r.per && r.wide <= 0, { per: r.per, kind: r.kind, w: r.panes[0].box.w, strip: r.strip.b - r.strip.t, wide: r.wide });
       check(n + '개 ' + size[0] + ': 살려 두는 칸은 보이는 칸과 양옆 하나씩', r.live.length <= r.per + 2 && r.shown.every((x) => r.live.includes(x)), r.live); await shot('n' + n + '-' + size[0]);
+      check(n + '개 ' + size[0] + ': 프로젝트 이름이 온전하고, 같은 프로젝트가 둘이면 세션 이름이 온전하다', r.tiles.every((x) => (n > 10 && ['shop-web', 'api-server', 'mailer', 'labs'].includes(x.name) ? !x.cut[1] : !x.cut[0])), r.tiles.filter((x) => x.cut[0] || x.cut[1]).map((x) => [x.name, ...x.cut]));
     }
     stars(ids, 12); await fit([1920, 1080]); await sleep(1500);
     r = await look(); check('질문 확인 중은 조용히 보인다', r.tiles[9].soon === '1' && /질문 확인 중/.test(r.tiles[9].text), r.tiles[9]);
@@ -183,12 +188,115 @@ async function pc() {
     check('페이지 오류 없음', !errs.length, errs);
   } finally { await closeApp(app); }
 }
+// ---------- 휴대폰 ----------
+// 페이지 안: 줄(phone.row)을 Claude 세션처럼 꾸민다. 꾸민 값은 판의 rowOf가 만든 줄이다
+const PFAKE = ({ patch, cards }) => {
+  const api = window.__mt.api, st = window.__mtMobile.state, emit0 = api.emit.bind(api); window.__patch = patch; window.__sent = [];
+  const call0 = window.__call0 || (window.__call0 = api.call.bind(api));
+  const fix = (r) => { const p = r && window.__patch[r.sessionId]; return p ? { ...p, sessionId: r.sessionId, name: r.name, workspaceKey: r.workspaceKey, createdAt: r.createdAt, ...(r.channel ? { channel: true, channelPos: r.channelPos } : { channel: undefined, told: undefined }) } : r; };
+  const push = () => { for (const r of [...st().rows.values()]) if (window.__patch[r.sessionId]) emit0('phone.row', { rev: st().rev + 0.0001, row: fix(r) }); };
+  window.__set = (id, x) => { window.__patch[id] = { ...window.__patch[id], ...x }; push(); };
+  window.__cards = (l) => emit0('phone.cards', { cards: l });
+  api.call = async (m, p, o) => {
+    const id = p && (p.session || p.sessionId), t = p && p.target && p.target[0];
+    if (['phone.session', 'phone.close', 'board.viewing', 'session.keys'].includes(m)) window.__sent.push([m, p]);
+    if (m === 'session.read' && window.__patch[id]) return window.__read(p);
+    if (m === 'session.keys' && window.__patch[id]) return {};
+    if (['session.send', 'session.wake', 'decision.answer', 'decision.check', 'decision.ignore'].includes(m)) { window.__sent.push([m, p]); return m === 'session.send' ? { deliveries: [{ sessionId: t, deliveryId: 'x' + Math.random(), status: 'confirmed' }] } : {}; }
+    if (m === 'session.markSeen' && window.__patch[id]) { window.__sent.push([m, p]); window.__set(id, { unseen: false }); return {}; }
+    return call0(m, p, o);
+  };
+  api.emit = (ev, d) => emit0(ev, ev === 'phone.row' && d ? { ...d, row: fix(d.row) } : d);
+  push(); window.__cards(cards);
+};
+const PLOOK = () => {
+  const q = (s, r = document) => [...r.querySelectorAll(s)], R = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const cut = (x) => !!x && x.scrollWidth > x.clientWidth + 1, body = document.querySelector('.mt-mp-body'), tabs = document.querySelector('.mt-mp-tabs'), cv = document.querySelector('[data-role=talks-conv]:not(.out)');
+  const cards = q('[data-role=talk-card]').map((e) => ({ name: e.dataset.name, st: e.dataset.state, top1: e.classList.contains('top1'), text: e.innerText.replace(/\s+/g, ' ').trim(), box: R(e), pj: cut(e.querySelector('.pj')), over: e.scrollHeight > e.clientHeight + 1 }));
+  const cells = q('[data-role=talk-cell]').map((e) => ({ name: e.dataset.name, st: e.dataset.state, on: e.classList.contains('on'), text: e.innerText.replace(/\s+/g, ' ').trim(), box: R(e), pj: cut(e.querySelector('.pj')), draft: !!e.querySelector('[data-role=talk-draft]') }));
+  const pages = q('[data-role=mp-talk]').sort((a, b) => +a.style.order - +b.style.order).map((e) => ({ name: e.dataset.name, live: e.dataset.live === '1', read: !!e.querySelector('[data-role=read-view]'), term: !!e.querySelector('.xterm'), box: R(e) }));
+  const inp = cv && cv.querySelector('[data-role=mp-talk]:not([inert]) [data-role=mp-input]');
+  return { tab: document.querySelector('[data-role=mp]').dataset.tab, badge: (document.querySelector('[data-role=mp-talks-badge]') || {}).textContent || null, body: body && R(body), tabs: tabs && R(tabs), cards, conv: cv ? { at: +cv.dataset.at, n: +cv.dataset.n, title: cv.querySelector('[data-role=talk-title]').textContent, strip: R(cv.querySelector('[data-role=talks-strip]')), slide: R(cv.querySelector('[data-role=talks-slide]')) } : null,
+    cells, pages, live: pages.filter((p) => p.live).map((p) => p.name), here: cv ? pages.filter((p) => p.box.l === 0 && p.box.r === innerWidth).map((p) => p.name).join() : null, input: inp && R(inp), wide: document.documentElement.scrollWidth - innerWidth, H: innerHeight, hist: history.state };
+};
+async function phone() {
+  const pw = await import('playwright'), { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs');
+  const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L59.NAME, login: L59.LOGIN, keepOrigin: true }); sim.cfg.ip = L59.LAPTOP_A; await sim.ready;
+  const pwDir = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright'), exe = fs.existsSync(pwDir) ? fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).sort().reverse().map((x) => path.join(pwDir, x, 'chrome-win64', 'chrome.exe')).find((f) => fs.existsSync(f)) : null;
+  const ids = idsOf(), rd = reader(ids), browser = await pw.chromium.launch({ headless: true, ...(exe ? { executablePath: exe } : {}) });
+  const patch = Object.fromEntries(NAMES.map((n, i) => { const { sessionId, name, workspaceKey, createdAt, channel, channelPos, ...row } = rowOf({ sessionId: ids[n], name: n, kind: 'claude', hooked: true, model: 'claude-opus-5-6', channel: true, ...STATE(i) }); return [ids[n], row]; }));
+  try {
+    stars(ids, 4); call('settings.set', { key: 'language', value: 'ko' });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+    const pg = await ctx.newPage(), errs = []; pg.on('pageerror', (x) => errs.push(x.message)); await pg.exposeFunction('__read', (p) => rd.read(p));
+    const cdp = await ctx.newCDPSession(pg);
+    await pg.goto('http://localhost:' + SIM + '/'); await pg.waitForSelector('[data-role=pair]', { timeout: 30000 }); await pg.fill('[data-field=pair-name]', 'iPhone').catch(() => {}); await pg.fill('[data-field=pair-code]', call('device.code').code); await pg.click('[data-action=pair-submit]');
+    const ready = () => pg.waitForFunction(() => window.__mt && window.__mt.api && window.__mt.api.conn.phase === 'open' && window.__mtMobile && window.__mtMobile.state().loaded, null, { timeout: 60000 }); await ready();
+    const cards = () => [{ ...CARD(ids['shop-web'], 'shop-web'), deferred: false }], fake = () => pg.evaluate(PFAKE, { patch, cards: cards() });
+    const look = () => pg.evaluate(PLOOK), sent = () => pg.evaluate(() => window.__sent.splice(0)), shot = (f) => pg.screenshot({ path: path.join(OUT, 'm-' + f + '.png') }).catch((x) => log('그림 ' + x.message.slice(0, 80)));
+    const swipe = async (x0, y0, x1, y1, { steps = 6, gap = 16, hold = 0 } = {}) => { const at = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] }); await at('touchStart', x0, y0); for (let i = 1; i <= steps; i++) { await at('touchMove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await sleep(gap); } await sleep(hold); await at('touchEnd'); };
+    // 옛 고정 → ★ 한 번
+    await pg.evaluate((l) => localStorage.setItem('mt.mobilePins', JSON.stringify(l)), [ids['data-pipe'], ids['shop-web'], ids[SPARE], 'gone']); await pg.evaluate((id) => { window.__mt.api.emit('phone.row', { rev: window.__mtMobile.state().rev + 0.0001, row: { ...window.__mtMobile.state().rows.get(id), kind: 'claude' } }); }, ids['data-pipe']);
+    await pg.reload(); await ready(); await sleep(1500); let on = call('session.list').filter((x) => x.channel).map((x) => x.name); const left = await pg.evaluate(() => localStorage.getItem('mt.mobilePins'));
+    check('옛 고정을 한 번 옮긴다: ★는 그대로, 셸과 없는 세션은 건너뛰고, 열쇠를 지운다', left === null && ['shop-web', 'api-server', 'blog', 'app-ios'].every((x) => on.includes(x)) && !on.includes(SPARE), { on, left });
+    // 첫 화면: 한 화면에 모두
+    await pg.evaluate(() => window.__mtMobile.tab('talks')); await fake(); let r, s;
+    for (const [w, h] of [[390, 844], [320, 568]]) for (const n of [1, 4, 8, 9, 12]) {
+      await pg.setViewportSize({ width: w, height: h }); stars(ids, n); await sleep(900); r = await look();
+      check(w + ' ' + n + '개: 모두 한 화면에 들고 프로젝트 이름이 온전하다', r.cards.length === n && r.cards.every((c) => c.box.t >= r.body.t - 1 && c.box.b <= r.body.b + 1 && c.box.h >= 30 && !c.pj) && r.wide <= 0, { h: r.cards.map((c) => c.box.h), body: r.body, pj: r.cards.filter((c) => c.pj).map((c) => c.name), over: r.cards.filter((c) => c.over).map((c) => c.name) }); await shot('all-' + w + '-' + n);
+    }
+    await pg.setViewportSize({ width: 390, height: 844 }); stars(ids, 0); await sleep(700); check('없으면 고르라고 말한다', !!(await pg.$('[data-role=talks-empty]'))); await shot('none'); await pg.tap('[data-action=talks-add-first]'); await sleep(300); await pg.tap('[data-action=talks-pick][data-name=blog]').catch(() => {}); await sleep(900); on = call('session.list').filter((x) => x.channel).map((x) => x.name); check('고르면 ★가 켜진다', on.join() === 'blog', on); await shot('picker'); await pg.tap('[data-action=talks-pick-close]');
+    stars(ids, 4); await sleep(900); r = await look(); check('탭에 내 차례 수가 있다', r.badge === '2', r.badge); check('상태와 가장 오래 기다린 칸', r.cards.map((c) => c.st).join() === 'turn,work,new,turn' && r.cards[0].top1, r.cards.map((c) => c.st));
+    // 대화 화면
+    await sent(); await pg.tap('[data-role=talk-card][data-name=blog]'); await sleep(1500); r = await look(); s = await sent();
+    check('카드를 누르면 그 대화가 열리고 새 답이 꺼진다', r.conv && r.here === 'blog' && r.cells[2].on && r.live.join() === 'api-server,blog,app-ios' && s.some((x) => x[0] === 'session.markSeen'), { here: r.here, live: r.live, s: s.map((x) => x[0]) });
+    check('연 세션은 하나만 판에 알린다', s.filter((x) => x[0] === 'phone.session').every((x) => x[1].session === ids.blog), s.filter((x) => x[0] === 'phone.session'));
+    check('입력칸이 화면 아래에 온전히 있다', r.input && r.input.b <= r.H + 1 && r.input.b >= r.H - 2, r.input); await shot('conv-390-4');
+    const mid = () => (r.conv.slide.t + 120);
+    await swipe(300, mid(), 90, mid() + 6); await sleep(900); r = await look(); check('왼쪽으로 밀면 다음 대화', r.here === 'app-ios' && r.cells[3].on && r.hist.mtMobile === ids['app-ios'] && r.hist.mtTalk === true, [r.here, r.hist]); await shot('ask');
+    await swipe(300, mid(), 60, mid()); await sleep(900); r = await look(); check('끝에서는 더 넘어가지 않고 제자리로', r.here === 'app-ios');
+    await swipe(120, mid(), 330, mid()); await sleep(900); r = await look(); check('오른쪽으로 밀면 앞 대화', r.here === 'blog');
+    await swipe(10, mid(), 300, mid()); await sleep(900); r = await look(); check('왼쪽 끝 24px에서 시작한 밀기는 받지 않는다', r.here === 'blog', r.here);
+    await swipe(200, mid() + 200, 206, mid() - 60); await sleep(700); r = await look(); check('세로로 밀면 글이 움직이고 대화는 그대로', r.here === 'blog');
+    const wide = await pg.evaluate(() => { const x = document.querySelector('[data-role=mp-talk]:not([inert]) .mt-md table') || document.querySelector('[data-role=mp-talk]:not([inert]) pre'); if (!x) return null; x.style.cssText = 'display:block;width:160px;overflow-x:auto;white-space:nowrap'; x.scrollIntoView({ block: 'center' }); const b = x.getBoundingClientRect(); return { x: b.left + 120, y: b.top + 12 }; }); await sleep(300); if (wide) { await swipe(wide.x, wide.y, wide.x - 90, wide.y); await sleep(700); r = await look(); const sl = await pg.evaluate(() => { const x = document.querySelector('[data-role=mp-talk]:not([inert]) .mt-md table'); const v = x.scrollLeft; x.style.cssText = ''; return v; }); check('옆으로 넘치는 표 위에서는 표가 움직이고 대화는 그대로', r.here === 'blog' && sl > 20, { here: r.here, sl }); }
+    await swipe(200, mid(), 150, mid(), { hold: 200 }); await sleep(700); r = await look(); check('조금 끌다 놓으면 제자리', r.here === 'blog');
+    await pg.evaluate((id) => window.__set(id, { unseen: true }), ids['api-server']); await sent(); await swipe(120, mid(), 330, mid()); await sleep(450); s = await sent(); await sleep(1500); const s2 = await sent();
+    check('밀어서 온 새 답은 1초 머물면 꺼진다', !s.some((x) => x[0] === 'session.markSeen') && s2.some((x) => x[0] === 'session.markSeen' && x[1].session === ids['api-server']), [s.map((x) => x[0]), s2.map((x) => x[0])]);
+    // 카드
+    await pg.tap('[data-role=talk-cell][data-name=shop-web]'); await sleep(1300); r = await look(); check('단추를 누르면 그 대화로', r.here === 'shop-web', r.here); await shot('card');
+    const PG = (n) => '[data-role=mp-talk][data-name="' + n + '"] '; check('카드의 물음과 보기가 입력칸 위에', (await pg.$$(PG('shop-web') + '[data-action=talk-option]')).length === 2); await sent();
+    await pg.fill(PG('shop-web') + '[data-field=mp-text]', '두 화면 모두로 하고 문구도 맞춰줘'); await sleep(200); r = await look(); check('쓰는 동안 단추에 연필', r.cells[0].draft);
+    await pg.tap(PG('shop-web') + '[data-action=mp-send]'); await sleep(600); s = (await sent()).filter((x) => x[0] === 'session.send'); r = await look(); check('보낸 글은 from pane', s.length === 1 && s[0][1].from === 'pane' && s[0][1].target[0] === ids['shop-web'] && !r.cells[0].draft, s);
+    await pg.tap(PG('shop-web') + '[data-action=talk-option]'); await sleep(500); s = await sent(); r = await look(); check('보기를 누르면 답이 가고 카드가 사라진다', s.some((x) => x[0] === 'decision.answer') && r.cells[0].st !== 'turn', r.cells[0].st);
+    // 터미널 질문
+    await pg.tap('[data-role=talk-cell][data-name=app-ios]'); await sleep(1300); check('보기를 아는 질문은 여기서 번호로 답한다', (await pg.$$(PG('app-ios') + '[data-mp-choice]')).length === 3); await sent(); await pg.tap(PG('app-ios') + '[data-mp-choice="1"]'); await sleep(400); s = await sent(); check('번호는 그 세션의 키로 간다', s.some((x) => x[0] === 'session.keys' && x[1].session === ids['app-ios'] && x[1].keys.join() === '1'), s);
+    await pg.tap(PG('app-ios') + '[data-action=read-terminal]'); await sleep(2500); r = await look(); check('"터미널에서 답하기"는 그 칸만 터미널로', r.pages[3].term && !r.pages[3].read && !!(await pg.$(PG('app-ios') + '[data-role=mp-keys]'))); await shot('term');
+    await pg.evaluate((id) => window.__set(id, { state: 'ready', ask: undefined, line: { kind: 'answer', text: '끝' }, lastAnswerAt: Date.now() }), ids['app-ios']); await sleep(2500); r = await look(); check('질문이 끝나면 읽기로 돌아온다', r.pages[3].read && !r.pages[3].term);
+    // 쓰던 글, 읽던 자리, 뒤로
+    await pg.fill(PG('app-ios') + '[data-field=mp-text]', '쓰다 만 글'); await pg.evaluate((q) => { const g = document.querySelector(q + '[data-role=read-log]'); g.scrollTop = g.scrollHeight / 2; }, PG('app-ios')); await sleep(400); const top = () => pg.evaluate((q) => { const g = document.querySelector(q + '[data-role=read-log]'); return g ? Math.round(g.scrollHeight - g.scrollTop) : null; }, PG('app-ios')), t0 = await top();
+    await pg.tap('[data-role=talk-cell][data-name=shop-web]'); await sleep(1300); r = await look(); check('멀어진 쪽은 내려간다', !r.pages[3].live && r.cells[3].draft, r.live); await pg.tap('[data-role=talk-cell][data-name=app-ios]'); await sleep(1500); const t1 = await top();
+    check('돌아오면 쓰던 글과 읽던 자리', Math.abs(t1 - t0) <= 4 && (await pg.inputValue(PG('app-ios') + '[data-field=mp-text]')) === '쓰다 만 글', { t0, t1 });
+    await pg.tap('[data-role=talks-conv] [data-action=mp-back]'); await sleep(700); r = await look(); check('뒤로(모두)는 첫 화면으로', !r.conv && r.cards.length === 4 && !(r.hist && r.hist.mtMobile), r.hist);
+    await pg.tap('[data-role=talk-card][data-name=blog]'); await sleep(900); await pg.goBack(); await sleep(600); r = await look(); check('휴대폰의 뒤로 가기도 같다', !r.conv && r.tab === 'talks');
+    await pg.tap('[data-role=talk-card][data-name=blog]'); await sleep(900); call('session.channel', { session: ids.blog, on: false }); await sleep(900); check('열어 둔 채 ★를 빼면 보통 세션 화면', !!(await pg.$('[data-role=mp-session]')) && !(await look()).conv); await pg.tap('[data-action=mp-info]'); await sleep(300); await pg.tap('[data-action=mp-info-star]'); await sleep(900); check('이름 패널의 ★로 다시 넣으면 대화 화면', !!(await look()).conv && call('session.list').find((x) => x.name === 'blog').channel);
+    await pg.tap('[data-role=talks-conv] [data-action=mp-back]'); await sleep(600);
+    // 쓰던 글은 다시 읽어도
+    await pg.reload(); await ready(); await fake(); await sleep(1000); await pg.tap('[data-role=talk-card][data-name=app-ios]'); await sleep(1300); check('다시 읽어도 쓰던 글이 남는다', (await pg.inputValue(PG('app-ios') + '[data-field=mp-text]')) === '쓰다 만 글'); await pg.fill(PG('app-ios') + '[data-field=mp-text]', '');
+    // 여덟·아홉·열둘의 전환 단추
+    for (const [w, h] of [[390, 844], [320, 568]]) for (const n of [4, 8, 9, 12]) { await pg.setViewportSize({ width: w, height: h }); stars(ids, n); await sleep(1300); r = await look(); check(w + ' ' + n + '개: 전환 단추가 모두 보이고 이름이 읽힌다', r.cells.length === n && r.cells.every((c) => c.box.l >= 0 && c.box.r <= w && c.box.h >= 36) && r.conv.slide.h >= h * 0.4 && r.wide <= 0, { strip: r.conv.strip.h, slide: r.conv.slide.h, cut: r.cells.filter((c) => c.pj).map((c) => c.name) }); await shot('conv-' + w + '-' + n); }
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.tap('[data-role=talks-conv] [data-action=mp-back]'); await sleep(600);
+    // 세션 목록의 ★
+    await pg.tap('[data-action=mp-tab-sessions]'); await sleep(800); await shot('sessions'); check('세션 목록에 ★ 단추, 고정 구역은 없다', (await pg.$$('[data-action=mp-star][aria-pressed=true]')).length >= 10 && !(await pg.$('[data-action=mp-star][aria-pressed=false]')) && !(await pg.$('[data-action=mp-pin]')));
+    call('settings.set', { key: 'language', value: 'en' }); stars(ids, 8); await pg.tap('[data-action=mp-tab-talks]'); await sleep(900); await shot('en'); call('settings.set', { key: 'language', value: 'ko' });
+    check('페이지 오류 없음', !errs.length, errs); await ctx.close();
+  } finally { await browser.close().catch(() => {}); if (sim.close) sim.close(); }
+}
 async function stop() {
   const ids = idsOf(); for (const n of [...NAMES, SPARE]) { try { if (ids[n]) atrium('kill', n, '--yes'); } catch (e) { log('kill ' + n + ' ' + e.message.slice(0, 120)); } }
   try { log(atrium('backend', 'stop').trim()); } catch (e) { log('stop ' + e.message.slice(0, 200)); }
 }
 
-try { await { setup, pc, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
+try { await { setup, pc, phone, stop }[WHAT](); } catch (e) { check('실행', false, e.stack || e.message); }
 const fail = results.filter((x) => !x.ok);
 fs.writeFileSync(path.join(OUT, WHAT + '-results.json'), JSON.stringify(results, null, 1));
 log((fail.length ? 'FAIL ' : 'OK ') + (results.length - fail.length) + '/' + results.length);

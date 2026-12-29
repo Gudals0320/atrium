@@ -508,7 +508,7 @@ async function phone() {
     await go('rv-sleep'); r = await look(); check('휴대폰 잠든 세션은 잠든 화면이다', !r.read && !!(await pg.$('[data-role=mp-asleep]')), { read: r.read }); await shot('phone-sleep'); await go('rv-ask');
     const tc = await pg.evaluate(() => window.__calls.filter((x) => /^terminal\./.test(x))); check('읽기에서는 터미널을 붙이지 않는다(다른 세션으로 옮겨도 읽기 그대로)', tc.length === 0, tc);
     await pg.tap('[data-action=read-ask]'); await sleep(500); check('노란 줄을 누르면 질문 카드가 열린다', !!(await pg.$('[data-role=mp-over][data-kind=ask]')) && (await pg.$$('[data-role=mp-over] [data-mp-choice]')).length >= 3); await shot('phone-ask-open'); await pg.tap('[data-action=mp-over-hide]');
-    await pg.tap('[data-action=mp-info]'); await sleep(700); await pg.tap('[data-action=mp-info-pin]'); await sleep(300); check('고정은 이름 패널의 글 단추이고 이름 옆에 표시가 남는다', !!(await pg.$('[data-role=mp-mark-pin]')) && !(await pg.$('header [data-action=mp-pin-session]'))); await shot('phone-info'); await pg.tap('[data-action=mp-info-pin]'); await pg.tap('[data-action=mp-info-close]');
+    await pg.tap('[data-action=mp-info]'); await sleep(700); await pg.tap('[data-action=mp-info-star]'); await sleep(900); check('★(내 대화에 두기)는 이름 패널의 글 단추이고 이름 옆에 표시가 남는다', !!(await pg.$('[data-role=mp-mark-star]')) && !(await pg.$('header [data-action=mp-star-session]'))); await shot('phone-info'); await pg.tap('[data-action=mp-info-star]'); await pg.tap('[data-action=mp-info-close]');
     const head = () => pg.evaluate(() => { const h = document.querySelector('.mt-mp-shead'), w = h.clientWidth; return { over: h.scrollWidth - w, name: Math.round(h.querySelector('.mt-mp-title .nm').getBoundingClientRect().width), out: [...h.children].filter((c) => c.getBoundingClientRect().right > w + 0.5).length }; });
     for (const [w, h] of [[393, 852], [320, 568], [852, 393]]) { await pg.setViewportSize({ width: w, height: h }); await sleep(500); const x = await head(), y = await look(); check('머리줄과 목록이 폭 ' + w + '에 들어온다', x.over <= 0 && !x.out && x.name >= 30 && y.wide <= 0, { ...x, wide: y.wide }); await shot('phone-ask-' + w); }
     await pg.setViewportSize({ width: 393, height: 852 });
@@ -584,7 +584,7 @@ async function phoneBar({ pg, ids, go }) {
     x = await bar(); check(lang + ' 노란 줄도 가리지 않는다', x.btn && !hit(x.btn, x.foot) && !hit(x.btn, x.last), { btn: x.btn, foot: x.foot }); await shot(lang + '-390-ask');
     await pg.evaluate((id) => window.__emit('phone.cards', { cards: [1, 2].map((n) => ({ id: 9000 + n, sessionId: id, sessionName: 'rv-done', kind: 'decision', question: '표도 같은 여백으로 줄일까요?', options: ['예', '아니요'], createdAt: Date.now() })) }), ids['rv-done']);
   }
-  await size(820, 1100); await go('rv-work'); const wide = await bar(); await shot('wide'); check('넓은 휴대폰 폭에서도 표시가 있고 고정·알림은 머리줄', wide.mark === 'late' && !!(await pg.$('header [data-action=mp-pin-session]')), wide.mark);
+  await size(820, 1100); await go('rv-work'); const wide = await bar(); await shot('wide'); check('넓은 휴대폰 폭에서도 표시가 있고 ★·알림은 머리줄', wide.mark === 'late' && !!(await pg.$('header [data-action=mp-star-session]')), wide.mark);
   await tap('[data-role=mp-mark-sched]'); check('넓은 폭의 이름 패널에도 예약', (await bar()).rows === 1); await tap('[data-action=mp-info-close]'); await size(393, 852); call('settings.set', { key: 'language', value: 'ko' });
 }
 

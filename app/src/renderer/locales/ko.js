@@ -3143,14 +3143,14 @@ export default {
   mobile: {
     now: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
     done: '작업 완료',
-    tab_home: '홈', tab_sessions: '세션', tab_map: '맵',
+    tab_home: '홈', tab_sessions: '세션', tab_map: '맵', tab_talks: '내 대화',
     mapFailed: '맵을 불러오지 못했습니다.', mapRetry: '다시 받기', mapHome: '홈으로', // 감사 창 01: 맵 조각을 못 받음
     count_need: '응답 필요', count_work: '작업 중', count_done: '작업 완료',
     todo: '할 일', later: '나중 {n}', noTodo: '할 일이 없습니다.', readAll: '모두 읽음',
     cardGone: '이미 답했거나 닫힌 카드입니다.', // P357: 종류 꼬리표는 userTasks.kind 하나로
     writeAnswer: '답 쓰기', answerPh: '답',
     todoFailed: '카드를 바꾸지 못했습니다: {error}',
-    pin: '위에 고정', unpin: '고정 풀기', search: '세션 찾기', pinned: '고정', showSleeping: '잠든 세션 {n}개 보기', noMatch: '맞는 세션이 없습니다.',
+    star: '내 대화에 두기', unstar: '내 대화에서 빼기', search: '세션 찾기', showSleeping: '잠든 세션 {n}개 보기', noMatch: '맞는 세션이 없습니다.',
     relations: '세션 관계', fullMap: '전체 맵', moreRows: '{n}개 더 보기', fullMapFailed: '전체 맵을 열지 못했습니다: {error}',
     lastAnswer: '마지막 답', prompt: '지시', terminal: '터미널 · 마지막 40줄', fontDown: '글자 작게', fontUp: '글자 크게', refresh: '새로 고침',
     history: '이전 기록', moreHistory: '이전 기록 더 보기', sendNow: '바로 보내기',
@@ -3190,15 +3190,17 @@ export default {
   talks: {
     title: '내 대화', canvas: '캔버스', switch: '화면 바꾸기', switchTitle: '캔버스와 내 대화를 오갑니다 (Tab)',
     add: '대화 더하기', addTitle: '내 대화에 둘 세션을 고릅니다. 고른 세션에는 ★가 붙습니다.', pickHead: '내 대화에 둘 세션', search: '이름이나 프로젝트로 찾기', pickNone: '찾는 세션이 없습니다.', pickAll: '더할 세션이 없습니다.',
+    all: '모두', emptyPhone: '고른 세션들이 이 화면에 모두 보이고, 누르면 바로 이야기할 수 있습니다. PC의 내 대화와 같은 세션입니다.',
     emptyHead: '늘 이야기할 세션을 골라 두세요', empty: '고른 세션들이 이 화면에 나란히 열려 바로 이야기할 수 있습니다. 하위 세션이나 가끔 보는 세션은 캔버스에 그대로 있습니다.',
     st: { turn: '내 차례', work: '작업 중', new: '새 답', sleep: '절전 중', idle: '마지막 답', off: '종료됨' },
     just: '방금', min: '{n}분', hour: '{n}시간', day: '{n}일',
-    told: '시킨 일', toldNone: '아직 시킨 일이 없습니다', soon: '질문 확인 중', sleepSay: '메시지를 보내면 깨어납니다', parent: '부모 세션이 질문을 처리하고 있습니다', draft: '쓰던 글이 있습니다',
+    now: '지금', told: '시킨 일', toldNone: '아직 시킨 일이 없습니다', soon: '질문 확인 중', sleepSay: '메시지를 보내면 깨어납니다', parent: '부모 세션이 질문을 처리하고 있습니다', draft: '쓰던 글이 있습니다',
     wk: '워커', wkTitle: '하위 세션: 응답 필요 {need}, 작업 중 {work}, 작업 완료 {done}', more: '더 보기',
     menu: { read: '읽기로 보기', term: '터미널로 보기', wake: '깨우기', canvas: '캔버스에서 보기', left: '왼쪽으로 옮기기', right: '오른쪽으로 옮기기', out: '내 대화에서 빼기' },
     backRead: '읽기로 돌아가기', byBoard: '답을 보고 판이 만든 질문', bySession: '세션이 올린 질문', moreCards: '남은 질문 {n}',
     errorAsk: '오류로 멈췄습니다. 이어서 하게 할까요?', goOn: '이어서 해 달라고 하기', goOnText: '이어서 해 주세요.',
-    in: { label: '@{name}에게 보낼 메시지', say: '메시지', work: '메시지 (지금 일이 끝나면 들어갑니다)', steer: '메시지 (일이 끝나면, Ctrl+Enter는 바로)', sleep: '보내면 깨어나서 받습니다', ask: '터미널 질문에 답한 뒤 들어갑니다', off: '종료된 세션입니다' },
+    in: { sleepP: '보내면 깨어남', askP: '답한 뒤 전달', workP: '일 끝나면 전달',
+      label: '@{name}에게 보낼 메시지', say: '메시지', work: '메시지 (지금 일이 끝나면 들어갑니다)', steer: '메시지 (일이 끝나면, Ctrl+Enter는 바로)', sleep: '보내면 깨어나서 받습니다', ask: '터미널 질문에 답한 뒤 들어갑니다', off: '종료된 세션입니다' },
   },
   // P357: 세션 화면 터미널 보기의 할 일 알약(누르면 겹친 작은 창)
   termTodos: { pill: '할 일 {n}' },

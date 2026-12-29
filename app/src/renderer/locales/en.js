@@ -3139,14 +3139,14 @@ export default {
   mobile: {
     now: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
     done: 'Done',
-    tab_home: 'Home', tab_sessions: 'Sessions', tab_map: 'Map',
+    tab_home: 'Home', tab_sessions: 'Sessions', tab_map: 'Map', tab_talks: 'My chats',
     mapFailed: 'Could not load the map', mapRetry: 'Try again', mapHome: 'Go home', // audit 01: map chunk failed to load
     count_need: 'Needs you', count_work: 'Working', count_done: 'Done',
     todo: 'To do', later: '{n} later', noTodo: 'Nothing to do.', readAll: 'Mark all read',
     cardGone: 'This card was already answered or closed.', // P357: kind tags use userTasks.kind
     writeAnswer: 'Write answer', answerPh: 'Your answer',
     todoFailed: 'Could not update the card: {error}',
-    pin: 'Pin to top', unpin: 'Unpin', search: 'Find a session', pinned: 'Pinned', showSleeping: 'Show {n} sleeping sessions', noMatch: 'No session matches.',
+    star: 'Add to My chats', unstar: 'Remove from My chats', search: 'Find a session', showSleeping: 'Show {n} sleeping sessions', noMatch: 'No session matches.',
     relations: 'Session tree', fullMap: 'Full map', moreRows: 'Show {n} more', fullMapFailed: 'Could not open the full map: {error}',
     lastAnswer: 'Last answer', prompt: 'Prompt', terminal: 'Terminal · last 40 lines', fontDown: 'Smaller text', fontUp: 'Larger text', refresh: 'Refresh',
     history: 'Earlier', moreHistory: 'Show earlier messages', sendNow: 'Send now',
@@ -3186,15 +3186,17 @@ export default {
   talks: {
     title: 'My chats', canvas: 'Canvas', switch: 'Switch screen', switchTitle: 'Switch between the canvas and my chats (Tab)',
     add: 'Add chat', addTitle: 'Pick the sessions to keep in my chats. They get a ★.', pickHead: 'Sessions to keep in my chats', search: 'Find by name or project', pickNone: 'No matching session.', pickAll: 'No session left to add.',
+    all: 'All', emptyPhone: 'The sessions you choose are all shown here, one tap away. They are the same as on the PC.',
     emptyHead: 'Pick the sessions you talk to', empty: 'They stay open side by side here, ready to talk to. Workers and sessions you rarely look at stay on the canvas.',
     st: { turn: 'Needs you', work: 'Working', new: 'New answer', sleep: 'Asleep', idle: 'Last answer', off: 'Ended' },
     just: 'now', min: '{n}m', hour: '{n}h', day: '{n}d',
-    told: 'Asked', toldNone: 'Nothing asked yet', soon: 'Checking for a question', sleepSay: 'Wakes when you send a message', parent: 'The parent session is handling a question', draft: 'Unsent draft',
+    now: 'Now', told: 'Asked', toldNone: 'Nothing asked yet', soon: 'Checking for a question', sleepSay: 'Wakes when you send a message', parent: 'The parent session is handling a question', draft: 'Unsent draft',
     wk: 'Workers', wkTitle: 'Child sessions: needs you {need}, working {work}, done {done}', more: 'More',
     menu: { read: 'Show as reading view', term: 'Show terminal', wake: 'Wake', canvas: 'Show on canvas', left: 'Move left', right: 'Move right', out: 'Remove from my chats' },
     backRead: 'Back to reading view', byBoard: 'Question the board made from the answer', bySession: 'Question from the session', moreCards: '{n} more',
     errorAsk: 'It stopped on an error. Ask it to continue?', goOn: 'Ask it to continue', goOnText: 'Please continue.',
-    in: { label: 'Message to @{name}', say: 'Message', work: 'Message (goes in when this turn ends)', steer: 'Message (when it finishes, Ctrl+Enter for now)', sleep: 'Sending wakes it up', ask: 'Goes in after the terminal question is answered', off: 'This session has ended' },
+    in: { sleepP: 'Wakes it up', askP: 'Sent after answer', workP: 'Sent when done',
+      label: 'Message to @{name}', say: 'Message', work: 'Message (goes in when this turn ends)', steer: 'Message (when it finishes, Ctrl+Enter for now)', sleep: 'Sending wakes it up', ask: 'Goes in after the terminal question is answered', off: 'This session has ended' },
   },
   // P357: to-do pill on the phone terminal view (tap for a small overlay)
   termTodos: { pill: '{n} to do' },

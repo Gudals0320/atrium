@@ -12,11 +12,13 @@ import { useT, errText } from './lib/i18n.js';
 import { isPcCard, isLaneCard, laneCardView } from './lib/guard.js'; // P392: PC 전체 CPU 100% 판 카드, P502: 목표 레인 카드(물음은 판이 쓴 글, 단추는 미루기·무시)
 import { STATE_LABEL, shellStateText } from './lib/labels.js';
 import { bootState } from './crash-watch.js'; // 감사 창 01: 가벼운 부팅이면 맵 탭·세션 화면을 저절로 되살리지 않는다
-import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, togglePin, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
+import { homeOf, listOf, toneOf, needsYou, heldByParent, isDone, startTab, restoreOpen, PINS_KEY, TAB_KEY, OPEN_GROUPS_KEY, readList, choiceButtons, askClipped, askSig, uiFactor, pageBox, layScreen } from './lib/mobile.js';
 import { kbOpenOf } from './lib/phone.js';
 import { ToastBox } from './Toast.jsx'; // P407
 import { IconMark } from './SchedMark.jsx'; // P407
-import { SessionScreen } from './MobileSession.jsx'; // P355: 세션 화면
+import { SessionScreen, setStar } from './MobileSession.jsx'; // P355: 세션 화면
+import { TalkCards, TalkConv, TalkPicker, talkTurns } from './MobileTalks.jsx'; // 내 대화(★ 세션)
+import { pinsToStar } from './lib/my-talks.js';
 import { AskText, ChoiceButtons } from './PhoneAsk.jsx';
 import { Fold } from './PhoneFold.jsx';
 import { prunePhotos } from './photo-store.js';
@@ -48,6 +50,7 @@ const I = {
   tree: 'M6 4v14a2 2 0 0 0 2 2h3M6 9h5M6 14h5M13 6.5h7v5h-7zM13 15.5h7v5h-7z',
   plus: 'M12 5v14M5 12h14', star: 'm12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z',
   chev: 'm6 9 6 6 6-6', back: 'm15 18-6-6 6-6', right: 'm9 18 6-6-6-6', bolt: 'M13 2 4 14h7l-1 8 9-12h-7z', up: 'M12 19V5M5 12l7-7 7 7',
+  talk: 'M4 5h16v11H9l-5 4z',
   map: 'M9 4 3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', x: 'M6 6l12 12M18 6 6 18',
 };
 const Ic = ({ d, s }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true" style={s ? { width: s, height: s } : undefined}><path d={d} /></svg>;
@@ -117,8 +120,10 @@ export function MobileApp() {
   const rootRef = useRef(null);
   const [tab, setTabRaw] = useState(() => { try { return startTab(store().getItem(TAB_KEY), bootState()); } catch { return 'home'; } });
   const setTab = (v) => { setTabRaw(v); try { store().setItem(TAB_KEY, v); } catch {} };
+  const tabRef = useRef(tab); tabRef.current = tab;
   const [filter, setFilter] = useState(null);
   const [open, setOpen] = useState(() => { const id = restoreOpen(history.state, bootState()); if (!id && history.state && history.state.mtMobile) try { history.replaceState(null, ''); } catch {} return id; }); // 되살리지 않은 세션 화면 기록은 지운다(뒤로 가기가 페이지 밖으로 나가지 않게)
+  const [talk, setTalk] = useState(() => !!(open && history.state && history.state.mtTalk)); // 연 세션을 "내 대화"의 대화 화면으로 보는가(MobileTalks.jsx)
   const [spawn, setSpawn] = useState(false);
   const [push, setPush] = useState(false);
   const [focus, setFocus] = useState(null); // P357: 결정 카드 알림을 눌러 갈 카드 { id, n }
@@ -158,28 +163,41 @@ export function MobileApp() {
     return () => { timers.forEach(clearTimeout); if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } window.removeEventListener('resize', fit); document.removeEventListener('focusin', later); document.removeEventListener('focusout', later); delete window.__mtMobileFit; de.classList.remove('mt-mp-on', 'mt-kb-open', 'mt-tall'); };
   }, []);
   // 세션 화면은 history에 둔다(뒤로 가기 = 목록)
-  useEffect(() => { const onPop = (e) => setOpen((e.state && e.state.mtMobile) || null); window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
-  const go = (id, { replace = false } = {}) => {
+  useEffect(() => { const onPop = (e) => { setOpen((e.state && e.state.mtMobile) || null); setTalk(!!(e.state && e.state.mtTalk)); }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
+  const go = (id, { replace = false, talk: as = false } = {}) => {
     if (!id) { if (history.state && history.state.mtMobile) history.back(); else setOpen(null); return; }
-    const next = { mtMobile: id };
+    const next = { mtMobile: id, ...(as ? { mtTalk: true } : {}) };
     if (replace || (history.state && history.state.mtMobile)) history.replaceState(next, ''); else history.pushState(next, '');
-    setOpen(id);
+    setOpen(id); setTalk(as);
   };
   const goRef = useRef(go); goRef.current = go;
   // 알림을 누르면 그 세션으로(열린 창: 서비스 워커 메시지, 새로 연 창: ?open=)
   // P357: 결정 카드 알림(카드 번호가 있으면)은 홈의 할 일에서 그 카드로 간다(세션 화면이 아니다)
+  const talkOpt = (id) => ({ talk: tabRef.current === 'talks' && !!(getMobile().rows.get(id) || {}).channel }); // "내 대화"를 쓰는 중이면 알림의 ★ 세션도 거기서
   const toCard = (card) => { goRef.current(null); setTabRaw('home'); setFocus({ id: card, n: Date.now() }); };
-  useEffect(() => setOpenHandler((id, o) => { if (o && o.card) toCard(o.card); else if (getMobile().rows.has(id)) goRef.current(id); }), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setOpenHandler((id, o) => { if (o && o.card) toCard(o.card); else if (getMobile().rows.has(id)) goRef.current(id, talkOpt(id)); }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const launch = useRef(launchOpen());
   const launchC = useRef(launchCard());
-  useEffect(() => { const id = launch.current; const card = launchC.current; if ((!id && !card) || !loaded) return; launch.current = null; launchC.current = null; clearLaunchOpen(); if (card) toCard(card); else if (rows.has(id)) goRef.current(id); }, [loaded, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const id = launch.current; const card = launchC.current; if ((!id && !card) || !loaded) return; launch.current = null; launchC.current = null; clearLaunchOpen(); if (card) toCard(card); else if (rows.has(id)) goRef.current(id, talkOpt(id)); }, [loaded, rows]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (loaded) prunePhotos((id) => rows.has(id)); }, [loaded, rows]);
+  // 옛 "위에 고정"(이 기기)을 ★로 한 번 옮긴다. ★를 끄지는 않는다. 다 옮긴 뒤에만 지운다
+  useEffect(() => {
+    if (!loaded) return;
+    let raw = null; try { raw = store().getItem(PINS_KEY); } catch {}
+    if (raw == null) return;
+    (async () => { for (const id of pinsToStar(readList(store(), PINS_KEY), getMobile().rows)) await call('session.channel', { session: id, on: true }); try { store().removeItem(PINS_KEY); } catch {} })().catch(() => {}); // 끊기면 다음에 열 때 다시
+  }, [loaded]);
   // 연 세션이 사라지면 목록으로
   useEffect(() => { if (open && loaded && !rows.has(open)) { setOpen(null); try { history.replaceState(null, ''); } catch {} } }, [open, loaded, rows]);
-  window.__mtMobile = { open: (id) => go(id), tab: setTab, state: getMobile, toCard: (card) => toCard(card) }; // P357: 시험이 알림 누르기를 흉내 낸다
+  window.__mtMobile = { open: (id, o) => go(id, o), tab: setTab, state: getMobile, toCard: (card) => toCard(card) }; // P357: 시험이 알림 누르기를 흉내 낸다
 
   const home = useMemo(() => homeOf(rows), [rows]);
   const s = open ? rows.get(open) : null;
+  const cards = useMobile((m) => m.cards), turns = useMemo(() => talkTurns(rows, cards), [rows, cards]);
+  const conv = talk && s && s.channel ? s.sessionId : null; // ★를 뺐으면 보통 세션 화면으로
+  const [gone, setGone] = useState(null); // 뒤로 단추로 닫는 대화 화면: 옆으로 나가는 동안만 남긴다
+  useEffect(() => { if (!gone) return undefined; const h = setTimeout(() => setGone(null), 280); return () => clearTimeout(h); }, [gone]);
+  const [pick, setPick] = useState(false); // 대화 더하기
   // P355·P358: 자리가 잡힌 뒤 배치 값을 화면마다 한 번 남긴다(홈·세션 목록·맵·세션 화면, 키보드 열림). 창·보이는 높이, 화면, 안전 영역, 뿌리·아래 줄의 아래 끝, html·body 높이
   const layView = loaded ? (s ? 'session' : tab) : null;
   useEffect(() => { if (!layView) return undefined; if (window.__mtMobileFit) window.__mtMobileFit(); const tm = setTimeout(() => noteLayout(layScreen({ view: layView })), 2500); return () => clearTimeout(tm); }, [layView]);
@@ -193,7 +211,7 @@ export function MobileApp() {
   return (
     <div className="mt-mp" ref={rootRef} data-role="mp" data-tab={tab} data-view={s ? 'session' : tab}>
       <ConvoJumpSheet useCard={useMpCard} Card={MpJumpCard} useSess={useMpRow} onOpenSession={(id) => go(id)} />
-      {s ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
+      {s && !conv ? <SessionScreen key={s.sessionId} s={s} onBack={() => go(null)} onGo={(id) => go(id, { replace: true })} needIds={home.needs.map((x) => x.sessionId)} bump={bump} scale={scale} />
         : (
           <>
             <header className="mt-mp-head">
@@ -202,24 +220,27 @@ export function MobileApp() {
               <UsagePill compact view={usage} />
               <Conn />
               <PushButton onClick={() => setPush(true)} />
-              <button type="button" className="mt-mp-ib" data-action="mp-new" aria-label={t('phone.newSession')} title={t('phone.newSession')} onClick={() => setSpawn(true)}><Ic d={I.plus} /></button>
+              {tab === 'talks' ? <button type="button" className="mt-mp-ib" data-action="talks-add" aria-label={t('talks.add')} onClick={() => setPick(true)}><Ic d={I.plus} /></button> : <button type="button" className="mt-mp-ib" data-action="mp-new" aria-label={t('phone.newSession')} title={t('phone.newSession')} onClick={() => setSpawn(true)}><Ic d={I.plus} /></button>}
             </header>
             <div className="mt-mp-body" data-role={'mp-' + tab}>
               {!loaded ? <div className="mt-mp-empty">{t('app.connecting')}</div>
                 : tab === 'home' ? <Home home={home} onOpen={go} onTab={(k, f) => { setFilter(f || null); setTab(k); }} focus={focus} />
                 : tab === 'sessions' ? <Sessions filter={filter} setFilter={setFilter} onOpen={go} />
+                : tab === 'talks' ? <TalkCards onOpen={(id) => go(id, { talk: true })} onAdd={() => setPick(true)} />
                 : <MapTab onOpen={go} onHome={() => setTab('home')} />}
               {loaded && <span data-role="mp-ready" hidden />}
             </div>
             <nav className="mt-mp-tabs" role="tablist">
-              {[['home', I.home], ['sessions', I.list], ['map', I.tree]].map(([k, d]) => (
+              {[['home', I.home], ['sessions', I.list], ['talks', I.talk], ['map', I.tree]].map(([k, d]) => (
                 <button key={k} type="button" role="tab" className="mt-mp-tab" data-action={'mp-tab-' + k} aria-selected={tab === k} onClick={() => { if (k === 'sessions') setFilter(null); setTab(k); }}>
-                  <Ic d={d} /><span>{t(`mobile.tab_${k}`)}</span>{k === 'home' && home.counts.need > 0 && <span className="badge" data-role="mp-need-badge">{home.counts.need}</span>}
+                  <Ic d={d} /><span>{t(`mobile.tab_${k}`)}</span>{k === 'home' && home.counts.need > 0 && <span className="badge" data-role="mp-need-badge">{home.counts.need}</span>}{k === 'talks' && turns > 0 && <span className="badge" data-role="mp-talks-badge">{turns}</span>}
                 </button>
               ))}
             </nav>
           </>
         )}
+      {conv || gone ? <TalkConv id={conv || gone} out={!conv} onGo={(id) => go(id, { replace: true, talk: true })} onBack={() => { setGone(conv); go(null); }} scale={scale} bump={bump} /> : null}
+      {pick && <TalkPicker onClose={() => setPick(false)} />}
       {spawn && <SpawnSheet onClose={() => setSpawn(false)} onStarted={(id) => { setSpawn(false); go(id); }} />}
       {push && <PushSheet onClose={() => setPush(false)} />}
       {phase === 'blocked' && <div className="mt-mp-cover-all" data-role="mp-blocked"><p>{t('phone.connBlocked')}</p></div>}
@@ -442,7 +463,7 @@ export function TodoCard({ d, now, cards, hot = false, later = false }) { // P35
 }
 
 // 세션 줄 하나. P356: 판 세션 맵 카드와 같은 얼굴(이름·상태 색·지난 시간 / 하네스·모델 / 지금 일·마지막 한 줄, 작업 완료·할 일 꼬리표)
-function Row({ s, ws, now, onOpen, showWs = false, pinned = false, onPin = null, todo = 0 }) {
+function Row({ s, ws, now, onOpen, showWs = false, star = false, todo = 0 }) {
   const t = useT();
   const need = needsYou(s);
   const face = faceOf(t, s, now);
@@ -458,7 +479,7 @@ function Row({ s, ws, now, onOpen, showWs = false, pinned = false, onPin = null,
           {line ? <span className="c3" data-role="mp-line" data-kind={l.kind}><b>{t(`mmTerr.kind.${face.f.taskKind}`)}</b>{line}</span> : null}
         </span>
       </button>
-      {onPin && <button type="button" className={'mt-mp-pin' + (pinned ? ' on' : '')} data-action="mp-pin" aria-pressed={pinned} aria-label={t(pinned ? 'mobile.unpin' : 'mobile.pin')} onClick={() => onPin(s.sessionId)}><Ic d={I.star} /></button>}
+      {star && s.kind !== 'shell' && <button type="button" className={'mt-mp-pin' + (s.channel ? ' on' : '')} data-action="mp-star" aria-pressed={!!s.channel} aria-label={t(s.channel ? 'mobile.unstar' : 'mobile.star')} onClick={() => setStar(s, !s.channel)}><Ic d={I.star} /></button>}
     </div>
   );
 }
@@ -470,20 +491,17 @@ function Sessions({ filter, setFilter, onOpen }) {
   const ws = useMobile((m) => m.workspaces);
   const now = useNow(30000);
   const [q, setQ] = useState('');
-  const [pins, setPins] = useState(() => readList(store(), PINS_KEY));
   const [shut, setShut] = useState(() => new Set(readList(store(), OPEN_GROUPS_KEY)));
   const [sleepOpen, setSleepOpen] = useState(() => new Set());
-  const v = useMemo(() => listOf(rows, ws, { query: q, pins, filter }), [rows, ws, q, pins, filter]);
+  const v = useMemo(() => listOf(rows, ws, { query: q, filter }), [rows, ws, q, filter]);
   const cards = useMobile((m) => m.cards);
   const todo = useMemo(() => todoCounts(cards), [cards]);
-  const pin = (id) => { const n = togglePin(pins, id); setPins(n); try { store().setItem(PINS_KEY, JSON.stringify(n)); } catch {} };
   const flip = (k) => { const n = new Set(shut); const key = String(k); if (n.has(key)) n.delete(key); else n.add(key); setShut(n); try { store().setItem(OPEN_GROUPS_KEY, JSON.stringify([...n])); } catch {} };
   const searching = !!q.trim() || !!filter;
   return (
     <div data-role="mp-list">
       <div className="mt-mp-search"><input type="search" data-field="mp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('mobile.search')} autoCapitalize="off" autoCorrect="off" spellCheck={false} enterKeyHint="search" /></div>
       {filter && <div className="mt-mp-filter"><button type="button" className="mt-mp-chip" data-action="mp-filter-clear" onClick={() => setFilter(null)}>{t(`mobile.count_${filter}`)}<Ic d={I.x} s={14} /></button></div>}
-      {v.pinned.length > 0 && <><div className="mt-mp-sec"><h2>{t('mobile.pinned')}</h2><b>{v.pinned.length}</b></div>{v.pinned.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} showWs pinned onPin={pin} todo={todo.get(s.sessionId) || 0} />)}</>}
       {v.groups.map((g) => {
         const key = String(g.key);
         const closed = !searching && shut.has(key);
@@ -491,8 +509,8 @@ function Sessions({ filter, setFilter, onOpen }) {
         return (
           <section key={key} data-role="mp-group" data-ws={g.name || ''}>
             <button type="button" className="mt-mp-group" aria-expanded={!closed} onClick={() => flip(key)}><Ic d={I.chev} /><span>{g.name || t('phone.noRepo')}</span>{g.need > 0 && <span className="mt-mp-dot" data-tone="waiting" />}<span className="n">{g.total}</span></button>
-            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} pinned={v.pinSet.has(s.sessionId)} onPin={pin} todo={todo.get(s.sessionId) || 0} />)}
-            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} pinned={v.pinSet.has(s.sessionId)} onPin={pin} todo={todo.get(s.sessionId) || 0} />)
+            {!closed && g.live.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)}
+            {!closed && g.sleeping.length > 0 && (showSleep ? g.sleeping.map((s) => <Row key={s.sessionId} s={s} ws={ws} now={now} onOpen={onOpen} star todo={todo.get(s.sessionId) || 0} />)
               : <button type="button" className="mt-mp-more" data-action="mp-show-sleeping" onClick={() => setSleepOpen((x) => new Set([...x, key]))}>{t('mobile.showSleeping', { n: g.sleeping.length })}</button>)}
           </section>
         );

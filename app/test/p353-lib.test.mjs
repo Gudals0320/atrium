@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applySync, applyRow, applyGone, homeOf, listOf, treeOf, togglePin, readList, detailStale, mergeHistory, choiceButtons, uiFactor, MOBILE_KEYS, keyId, matches } from '../src/renderer/lib/mobile.js';
+import { applySync, applyRow, applyGone, homeOf, listOf, treeOf, readList, detailStale, mergeHistory, choiceButtons, uiFactor, MOBILE_KEYS, keyId, matches } from '../src/renderer/lib/mobile.js';
 import { KEY_NAMES } from '../../backend/src/keys.mjs';
 import { swRoute, shellList } from '../src/renderer/lib/sw-rules.js';
 import en from '../src/renderer/locales/en.js';
@@ -38,14 +38,13 @@ test('홈: 응답 필요는 오래 기다린 순, 작업 중·작업 완료 수'
   assert.deepEqual(h.counts, { need: 3, work: 1, done: 1 });
 });
 
-test('세션 목록: 찾기, 고정은 위에, 묶음 안 살아 있는 세션(응답 필요 → 작업 중 → 나머지) 먼저, 잠든 세션은 따로', () => {
+test('세션 목록: 찾기, 묶음 안 살아 있는 세션(응답 필요 → 작업 중 → 나머지) 먼저, 잠든 세션은 따로', () => {
   const rows = new Map([
     ['a1', row('a1', { state: 'sleeping', lastActivityAt: 1 })], ['a2', row('a2')], ['a3', row('a3', { state: 'working' })], ['a4', row('a4', { state: 'waiting' })],
     ['b1', row('b1', { workspaceKey: 'w2' })], ['c1', row('c1', { workspaceKey: null })],
   ]);
   const ws = [{ key: 'w2', name: 'two' }, { key: 'w1', name: 'one' }];
-  const v = listOf(rows, ws, { pins: ['b1', 'gone'] });
-  assert.deepEqual(v.pinned.map((s) => s.sessionId), ['b1']);
+  const v = listOf(rows, ws);
   assert.deepEqual(v.groups.map((g) => g.name), ['two', 'one', null], '판 순서, 키 없는 묶음은 끝');
   const one = v.groups[1];
   assert.deepEqual(one.live.map((s) => s.sessionId), ['a4', 'a3', 'a2']);
@@ -56,9 +55,7 @@ test('세션 목록: 찾기, 고정은 위에, 묶음 안 살아 있는 세션(�
   assert.ok(matches(row('x', { line: { text: 'Merge parser' } }), 'parser'));
 });
 
-test('고정: 앞에 넣고 다시 누르면 뺀다, 저장 값이 깨졌으면 빈 목록', () => {
-  assert.deepEqual(togglePin(['a'], 'b'), ['b', 'a']);
-  assert.deepEqual(togglePin(['b', 'a'], 'b'), ['a']);
+test('이 기기에 적은 목록: 저장 값이 깨졌으면 빈 목록', () => {
   assert.deepEqual(readList({ getItem: () => '{bad' }, 'k'), []);
   assert.deepEqual(readList({ getItem: () => '["x",1]' }, 'k'), ['x']);
 });

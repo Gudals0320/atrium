@@ -14,9 +14,9 @@ import { DeliveryQueue } from '../src/delivery.mjs';
 import { Branch } from '../src/branch.mjs';
 import { Backend } from '../src/backend.mjs';
 import { AUTO_FRESH_MS } from '../src/decisions.mjs';
-import { setChannel, orderChannels, channelList } from '../src/session-channel.mjs';
+import { setChannel, orderChannels, channelList, settleChannel } from '../src/session-channel.mjs';
 import { bareAgree, pickTold, doingOf, toldOf, forgetTold, noteTyped } from '../src/human-told.mjs';
-import { rowOf } from '../src/phone.mjs';
+import { rowOf, saidOf, SAID_MAX } from '../src/phone.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-talks-'));
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -83,6 +83,18 @@ test('차례 열이 없던 판: 그대로 열리고 ★가 남으며, 띄운 순
   setChannel(b, { session: 'id-new', on: true });
   assert.deepEqual(names(b), ['old1', 'old2', 'new']);
   assert.deepEqual(channelList(b).map((s) => s.channelPos), [1, 2, 3]);
+  await stop();
+});
+
+test('옛 ★의 차례: 판을 켤 때 ★를 단 순서로(모르면 만든 순서) 한 번 적고, 적힌 것 뒤에 선다. 닫은 ★는 싣지 않는다', async () => {
+  const { b, store, add, stop } = await board();
+  for (const [n, born] of [['late', 10], ['early', 20], ['plain', 5], ['set', 90], ['shut', 1]]) { add(n, { createdAt: born }); b.sessions.get('id-' + n).channel = true; store.updateSession('id-' + n, { channel: true }); }
+  store.addEvent('id-late', 'channel', { on: true }, 300); store.addEvent('id-early', 'channel', { on: true }, 100); store.addEvent('id-early', 'channel', { on: false }, 150); store.addEvent('id-early', 'channel', { on: true }, 200);
+  b.sessions.get('id-set').channelPos = 1; store.updateSession('id-set', { channelPos: 1 });
+  store.updateSession('id-shut', { closedAt: 5 }); assert.ok(!store.openSessions().some((s) => s.name === 'shut')); b.sessions.delete('id-shut');
+  assert.equal(settleChannel(b), 3); assert.deepEqual(names(b), ['set', 'plain', 'early', 'late']);
+  assert.deepEqual(store.openSessions().filter((s) => s.channel).sort((x, y) => x.channelPos - y.channelPos).map((s) => s.name), ['set', 'plain', 'early', 'late']);
+  assert.equal(settleChannel(b), 0);
   await stop();
 });
 
@@ -157,6 +169,13 @@ test('휴대폰 줄: ★ 세션에만 차례·시킨 일·질문 확인 중이 �
   assert.equal(on.channelPos, 2); assert.equal(on.askSoon, true); assert.equal(on.told.at, 5); assert.ok(on.told.text.length <= 161);
   assert.equal(on.doing.tool, 'Bash'); assert.ok(on.doing.input.command.length <= 91); assert.equal(Object.keys(on.doing.input).length, 2);
   for (const k of ['channel', 'channelPos', 'told', 'askSoon', 'doing']) assert.equal(k in off, false, k);
+});
+
+test('휴대폰 줄의 마지막 답 앞부분: 표·코드 울타리·꾸밈 기호 없이 한 문단, 상한', () => {
+  assert.equal(saidOf('## 끝났습니다\n\n**쿠폰** 칸을 `a.js`에서 지웠습니다.\n\n| 화면 | 전 |\n|---|---|\n\n```js\nx\n```\n- 시험 통과'), '끝났습니다 쿠폰 칸을 a.js에서 지웠습니다. 시험 통과');
+  assert.ok(saidOf('가'.repeat(900)).length <= SAID_MAX + 1);
+  assert.equal(rowOf({ sessionId: 'a', name: 'a', state: 'ready', lastAnswer: '답' }).said, undefined, '★가 아닌 줄에는 없다');
+  assert.equal(rowOf({ sessionId: 'a', name: 'a', state: 'ready', lastAnswer: '답', channel: true }).said, '답');
 });
 
 test('지금 하는 일: 이번 차례에 부른 마지막 도구만, 인자는 짧게', () => {

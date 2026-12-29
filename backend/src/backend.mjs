@@ -142,7 +142,7 @@ import { codexHomeOf } from './codex-models.mjs';
 import { TempLinks, linkPatch, tempUntilAfter } from './temp-links.mjs'; // P171: 일시 연결
 import { linkRelationPlan, linkDefaultRole, LINK_CHOICES } from './relations.mjs'; // P175: 잇는 자리에서 하위·동료
 import { shownName, findSession, takenNames, nameOwner, renameSession } from './session-label.mjs';
-import { setChannel, orderChannels } from './session-channel.mjs'; // 내 채널
+import { setChannel, orderChannels, settleChannel } from './session-channel.mjs'; // 내 채널
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -331,6 +331,7 @@ export class Backend {
       if (row.billing === SDK_BILLING) { if (rt.term.status === 'working') rt.lastError = { type: 'sdk_exit', message: 'board restarted during the turn', at: Date.now() }; rt.term.present = true; rt.term.status = 'idle'; rt.term.launchPending = false; rt.phase = 'running'; rt.exit = null; rt.pendingAsk = null; rt.askQueue = null; rt.bg = null; rt.sdkNow = null; sdkClearBg(rt); } // P367: 승인 화면이 없어 남은 질문은 풀 수 없다. 백그라운드 일도 프로세스와 함께 끝났다
       this.sessions.set(row.sessionId, { ...row, rt, lastState: null });
     }
+    settleChannel(this); // "내 대화": 차례가 없던 옛 ★에 차례를 정한다
     // P22: 그룹과 묶음 실행을 뺐다. 옛 판의 그룹·묶음 항목·그룹 대상 루프를 지우고 무엇을 지웠는지 판 이벤트로 남긴다. 노드는 그 자리에 둔다
     const dropped = this.store.dropGroups();
     if (dropped) { this.store.addEvent(null, 'groups_removed', dropped); this.log(`groups removed ${JSON.stringify(dropped)}`); }

@@ -201,6 +201,7 @@ export class Store {
     return rows.reverse().map(eventRow);
   }
   // P412: 세션의 그 종류 이벤트를 오래된 순서로 앞에서 limit개(제 워크트리 채우기)
+  lastEventAt(sessionId, kind) { const r = this.st('SELECT t FROM events WHERE session_id = ? AND kind = ? ORDER BY id DESC LIMIT 1').get(sessionId, kind); return r ? r.t : null; }
   firstEvents(sessionId, kind, limit = 5) { return this.st('SELECT * FROM events WHERE session_id = ? AND kind = ? ORDER BY id LIMIT ?').all(sessionId, kind, limit).map(eventRow); }
   // A3 복귀 요약: 시각 뒤의 이벤트를 오래된 순서로. 종류를 고를 수 있다. 차례는 시각, 같은 시각이면 id(id만으로 세우면 색인 events_t를 두고 표를 처음부터 훑는다)
   eventsAfter(t, kinds = null, limit = 20000) {

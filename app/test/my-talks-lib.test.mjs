@@ -57,9 +57,9 @@ test('쓰던 글: 7일, 빈 글은 지움, 상한', () => {
 });
 
 test('휴대폰: 전환 단추 칸 수, 끝에서 고무줄, 고정은 ★로 옮기기만', () => {
-  assert.deepEqual([1, 4, 5, 6, 8, 12].map(stripCols), [1, 4, 3, 3, 4, 4]);
+  assert.deepEqual([1, 4, 5, 6, 8, 9, 12].map(stripCols), [1, 4, 3, 3, 4, 3, 4]);
   assert.equal(rubber(-1, 4), -0.3); assert.equal(rubber(1.5, 4), 1.5); assert.ok(Math.abs(rubber(4, 4) - 3.3) < 1e-9);
-  const rows = new Map([['a', { channel: true }], ['b', {}]]); assert.deepEqual(pinsToStar(['a', 'b', 'gone'], rows), ['b']); assert.deepEqual(pinsToStar(null, rows), []);
+  const rows = new Map([['a', { channel: true }], ['b', {}], ['sh', { kind: 'shell' }]]); assert.deepEqual(pinsToStar(['a', 'b', 'sh', 'gone'], rows), ['b']); assert.deepEqual(pinsToStar(null, rows), []);
 });
 
 test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐린 글, 워커 수', async () => {

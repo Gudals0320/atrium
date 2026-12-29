@@ -92,9 +92,9 @@ export function putDraft(drafts, id, text, now = Date.now()) {
 }
 
 // ---------- 휴대폰 ----------
-export const stripCols = (n) => (n <= 4 ? Math.max(1, n) : n <= 6 ? 3 : 4);
+export const stripCols = (n) => (n <= 4 ? Math.max(1, n) : n <= 6 || n === 9 ? 3 : 4); // 아홉은 3×3(넷씩이면 줄 수는 같고 칸만 좁다)
 export const EDGE_PX = 24; // 왼쪽 끝에서 시작한 밀기는 iOS의 뒤로 가기 몫
 export const SWIPE_V = 0.3;
 export const rubber = (v, n) => (v < 0 ? v * 0.3 : v > n - 1 ? n - 1 + (v - n + 1) * 0.3 : v);
 // 고정(옛 mt.mobilePins)을 ★로 한 번 옮긴다: 아직 있는 세션 가운데 ★가 아닌 것. ★를 끄지는 않는다
-export const pinsToStar = (pins, rows) => (pins || []).filter((id) => { const s = rows.get(id); return s && !s.channel; });
+export const pinsToStar = (pins, rows) => (pins || []).filter((id) => { const s = rows.get(id); return s && !s.channel && s.kind !== 'shell'; });

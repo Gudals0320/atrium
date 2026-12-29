@@ -99,7 +99,7 @@ html.mt-mp-on body { position: fixed; inset: 0; overflow: hidden; }
 
 
 /* 아래 탭 */
-.mt-mp-tabs { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px calc(env(safe-area-inset-right) + 6px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px); background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); }
+.mt-mp-tabs { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px calc(env(safe-area-inset-right) + 6px) calc(env(safe-area-inset-bottom) + 4px) calc(env(safe-area-inset-left) + 6px); background: var(--chrome-bg); border-top: 1px solid var(--chrome-line); }
 .mt-mp-tab { min-height: 52px; display: grid; justify-items: center; align-content: center; gap: 3px; border: 0; background: none; color: var(--chrome-text-2); font-size: 0.7188rem; font-weight: 650; position: relative; }
 .mt-mp-tab[aria-selected=true] { color: var(--accent-2); }
 .mt-mp-tab .badge { position: absolute; top: 6px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--attn); color: var(--attn-ink); font-size: 0.6875rem; font-weight: 800; display: grid; place-items: center; }

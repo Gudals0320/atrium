@@ -181,7 +181,7 @@ async function phone() {
     r = await pg.evaluate(RD);
     check('PC에서 끔 → 휴대폰 맵에서 ★가 사라진다', !r['ch-other'] && r['ch-head'], r);
     const list = await pg.evaluate(() => { window.__mtMobile.tab('sessions'); return true; }); await sleep(800);
-    check('휴대폰 세션 목록의 "위에 고정"은 그대로(별 단추가 내 채널과 무관)', list && (await pg.$$('[data-action=mp-pin]')).length >= 1 && !(await pg.$('[data-role=mp-list] [data-role=channel-star], .mt-mp-row [data-role=channel-star]')));
+    check('휴대폰 세션 목록의 별 단추가 내 채널이다', list && (await pg.$$('[data-action=mp-star][aria-pressed=true]')).length === 1);
     check('휴대폰 페이지 오류 없음', errs.length === 0, errs);
     await ctx.close();
   } finally { await browser.close().catch(() => {}); sim.close && sim.close(); }

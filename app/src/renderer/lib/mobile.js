@@ -61,7 +61,7 @@ export function pageBox({ vv, innerHeight, innerWidth, screenW, screenH, standal
   const raw = vv && vv.height > 0 ? Math.min(vv.height, innerHeight > 0 ? innerHeight : vv.height) : innerHeight || 0;
   return { height: Math.max(0, Math.floor(raw)), top: b.top };
 }
-export const PINS_KEY = 'mt.mobilePins';
+export const PINS_KEY = 'mt.mobilePins'; // 옛 "위에 고정": 한 번 ★로 옮기고 지운다(MobileApp.jsx)
 export const TAB_KEY = 'mt.mobileTab';
 // 감사 창 01·원격 P1: 페이지를 잃은 다음의 가벼운 부팅(crash-watch bootState().lite)에는 무거운 화면(맵 탭 조각, 세션 화면의 터미널)을 저절로 되살리지 않는다.
 //   저장한 맵 탭은 홈으로, history에 남은 세션 화면은 열지 않는다(알림을 눌러 연 ?open=은 사람이 고른 것이라 그대로 연다)
@@ -115,14 +115,12 @@ export function matches(s, q, wsName = () => '') {
 }
 export const FILTERS = { need: needsYou, work: (s) => !needsYou(s) && isBusy(s), done: (s) => !needsYou(s) && isDone(s) };
 
-// 세션 목록 → { pinned, groups: [{ key, name, live, sleeping, total }] }. 워크스페이스는 판 순서, 모르는 키는 그 뒤, 키가 없는 것은 맨 끝
-export function listOf(rows, workspaces = [], { query = '', pins = [], filter = null } = {}) {
+// 세션 목록 → { groups: [{ key, name, live, sleeping, total }] }. 워크스페이스는 판 순서, 모르는 키는 그 뒤, 키가 없는 것은 맨 끝
+export function listOf(rows, workspaces = [], { query = '', filter = null } = {}) {
   const names = new Map(workspaces.map((w) => [w.key, w.name]));
   const wsName = (k) => names.get(k) || (k ? String(k).split('/').filter(Boolean).slice(-1)[0] : '');
   const f = filter && FILTERS[filter];
   const all = [...rows.values()].filter((s) => matches(s, query, wsName) && (!f || f(s)));
-  const pinSet = new Set(pins);
-  const pinned = pins.map((id) => all.find((s) => s.sessionId === id)).filter(Boolean);
   const order = new Map(workspaces.map((w, i) => [w.key, i]));
   const by = new Map();
   for (const s of all) { const k = s.workspaceKey || null; if (!by.has(k)) by.set(k, []); by.get(k).push(s); }
@@ -132,10 +130,9 @@ export function listOf(rows, workspaces = [], { query = '', pins = [], filter = 
     const sleeping = list.filter(asleep).sort(byRecent);
     return { key, name: key ? wsName(key) : null, live, sleeping, total: list.length, need: list.filter(needsHuman).length }; // P384
   }).sort((a, b) => (a.key == null) - (b.key == null) || (order.get(a.key) ?? 1e9) - (order.get(b.key) ?? 1e9) || String(a.name).localeCompare(String(b.name)));
-  return { pinned, groups, total: all.length, pinSet };
+  return { groups, total: all.length };
 }
 
-export function togglePin(pins, id) { const list = [...(pins || [])]; const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); else list.unshift(id); return list.slice(0, 30); }
 export function readList(storage, key) { try { const v = JSON.parse(storage.getItem(key) || '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; } }
 
 // 맵: 워크스페이스마다 깊이 우선 나무 → [{ key, name, items: [{ s, depth, guides }] }]
