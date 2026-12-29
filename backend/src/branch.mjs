@@ -825,7 +825,10 @@ export class Branch {
     const toolNames = [...nameList(o.mcp), ...nameList(o.plugin)];
     if (badNames(toolNames).length) throw apiError('bad_request', tb(lang, 'toolNameBad', { names: badNames(toolNames).join(', ') }));
     const worker = claude && !head && !machine ? workerSpec(o, this.settingsNow()) : o.keep ? { keep: true } : null;
-    const pcwd = parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
+    // 묶음의 워크트리 워커는 부모 워크트리 안이 아니라 부모를 띄운 폴더(주 체크아웃)에서 띄운다: Claude Code는 워크트리 안에서 친 claude -w를 신뢰가 없다며 거절할 수 있다
+    //   (2.1.358 실측: 신뢰 기록과 실제 폴더의 대소문자가 달랐다. 부모도 그 폴더에서 -w로 떴다). 워크트리가 생기는 자리는 같다
+    const inBundle = o.worktree && !o.cwd && !machine && claude && this.lander && (this.lander.bundles.ownRef(parent.sessionId) || this.lander.bundles.storedRef(parent.sessionId));
+    const pcwd = inBundle && parent.cwd && fs.existsSync(parent.cwd) ? parent.cwd : parent.rt.cwd && fs.existsSync(parent.rt.cwd) ? parent.rt.cwd : parent.cwd;
     const home = machine && b.machines ? b.machines.homeOf(machine) : null;
     // P454: --cwd·--worktree 없는 원격 하위(이 PC 부모)의 기본 자리: 부모 폴더가 경로 대응에 걸리면 그 원격 폴더 → 커밋 있는 저장소면 원격 워크트리(이름은 하위 이름) → 원격 홈(경고 줄)
     const remotePlace = machine && !o.cwd && !o.worktree && !remoteMachineOf(parent) ? await this.remotePlaceOf(machine, pcwd) : null;

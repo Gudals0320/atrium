@@ -54,6 +54,7 @@ async function board(dir, { store = null, from = null, lang = 'ko' } = {}) {
     ensureLink(a, z, p = {}) { let l = st.linkByPair(a, z); if (!l) { l = { linkId: 'l' + crypto.randomBytes(4).toString('hex'), from: a, to: z, role: p.role ?? null, spawned: !!p.spawned, createdAt: Date.now() }; st.insertLink(l); } return st.getLink(l.linkId); },
     linkEvent: (l, kind, text = null, data = null) => st.addLinkEvent(l.linkId, kind, text, data),
     async spawn(p) {
+      b.spawnedFrom = p.cwd;
       // claude -w: 원격 기본 브랜치(여기서는 main)에서 갈라진 워크트리. 판이 만든 워크트리(codex 등)면 그 폴더
       let cwd = p.cwd; const n = p.branch && p.branch.worktree;
       if (n && (p.kind || 'claude') === 'claude') { cwd = path.join(dir, '.claude', 'worktrees', n); if (!fs.existsSync(cwd)) G(dir, 'worktree', 'add', '-q', '-b', 'worktree-' + n, cwd, 'main'); }
@@ -109,6 +110,8 @@ test('모더레이터 만들기: 표시가 기록에 남고, 워크트리 없음
     assert.match((await no(x.head, { worktree: null })).message, /제 워크트리가 있어야 한다: atrium child/);
     assert.match((await no(x.head, { kind: 'omo' })).message, /omo은 여기서 하위 세션을 띄우지 못한다/);
     assert.equal((await no(x.mod, {})).code, 'not_top', '모더레이터 아래');
+    const wt = x.mod.cwd; x.mod.rt.cwd = wt; x.mod.cwd = x.dir; // 진짜 세션: cwd는 띄운 폴더, rt.cwd는 지금 폴더
+    await x.child(x.mod, 'k1'); assert.equal(slash(x.b.spawnedFrom), slash(x.dir), '워크트리 안이 아니라 모더레이터를 띄운 폴더에서'); x.mod.cwd = wt;
     await x.child(x.head, 'w0'); assert.equal((await no(x.s('w0'), {})).code, 'not_top', '워커 아래');
     assert.equal(x.L.bundles.isModerator(x.s('w0').sessionId), false, '말하지 않으면 보통 워커');
     x.s('w0').rt.sleep = { at: 1 };

@@ -58,18 +58,18 @@ async function setup() {
   await boardAgent({ env: ENV }).caller('head');
 }
 
-const ASK = '모두 --launcher ' + LAUNCHER + '로 띄워(모더레이터에게도 워커를 그렇게 띄우라고 적어줘). 이 묶음은 모더레이터를 하나 두고 맡겨줘. 모더레이터가 워커 둘에게 나눠 시키게 해. 묶음: (1) src/add.js에 add(a, b)와 그 시험 test/add.test.js, (2) src/mul.js에 mul(a, b)와 그 시험 test/mul.test.js. 시험 명령은 node --test. 끝나면 결과를 두 줄로 알려줘.';
+const ASK = '모두 --launcher ' + LAUNCHER + '로 띄워(모더레이터에게도 워커를 그렇게 띄우라고 적어줘). 이 묶음은 모더레이터를 하나 두고 맡겨줘. 모더레이터가 워커 둘에게 나눠 시키게 해. 묶음: (1) src/add.js에 add(a, b)와 그 시험 test/add.test.js, (2) src/mul.js에 mul(a, b)와 그 시험 test/mul.test.js. 시험 명령은 node --test. 지시는 --prompt로 줘. 끝나면 결과를 두 줄로 알려줘.';
 
 async function shots() {
   const { app, page } = await launch({ log, env: { ...ENV }, args: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
   try {
     await app.evaluate(({ BrowserWindow, screen }) => { const w = BrowserWindow.getAllWindows()[0]; w.setContentSize(1700, 1000); w.setPosition(Math.min(...screen.getAllDisplays().map((d) => d.bounds.x)) - 1900, 40); }).catch(() => {});
-    await sleep(3000);
+    await sleep(2500); if (!(await page.$('[data-action="sidebar-close"]'))) await page.click('[data-action="sidebar"]').catch((e) => log('사이드바 ' + e.message.slice(0, 160))); await sleep(1500);
     const side = await page.$$eval('.mt-sb2-role', (l) => l.map((e) => e.textContent)); check('사이드바에 역할이 보인다', side.includes('모더레이터') && side.includes('워커'), side);
     await page.evaluate(() => { const b = document.querySelector('[data-action="fit"], [data-action="zoom-fit"], [data-action="arrange"]'); if (b) b.click(); }); await sleep(1500);
     await page.screenshot({ path: path.join(OUT, 'canvas.png') });
     const heads = await page.evaluate(() => [...document.querySelectorAll('.mt-canvas [title]')].map((e) => e.textContent.trim()).filter((t) => /모더레이터|워커/.test(t)).slice(0, 12)); log('카드 머리줄', heads); check('카드 머리줄이 다르다', heads.some((t) => /@head의 모더레이터/.test(t)) && heads.some((t) => /@.+의 워커/.test(t)), heads);
-    const sb = await page.$('.mt-sb2'); if (sb) await sb.screenshot({ path: path.join(OUT, 'sidebar.png') });
+    const sb = await page.evaluateHandle(() => { let e = document.querySelector('.mt-sb2-role'); while (e && e.parentElement && e.parentElement.getBoundingClientRect().height < innerHeight * 0.95 && e.parentElement !== document.body) e = e.parentElement; return e; }).then((h) => h.asElement()); if (sb) await sb.screenshot({ path: path.join(OUT, 'sidebar.png') });
   } finally { await closeApp(app); }
   const pw = await import('playwright'), { startTsSim } = await import('../../../backend/tools/ts-sim-proxy.mjs');
   const sim = startTsSim({ listen: SIM, target: Number(PORT), name: L59.NAME, login: L59.LOGIN, keepOrigin: true }); sim.cfg.ip = L59.LAPTOP_A; await sim.ready;
