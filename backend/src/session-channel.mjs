@@ -4,7 +4,7 @@
 // 열린 세션 가운데 CHANNEL_MAX개까지. 넘으면 켜지 않고 까닭을 던진다. 이미 켠 ★는 판이 끄지 않는다. 닫은 ★ 세션을 다시 열 때 자리가 없으면 ★ 없이 돌아온다(keepChannel)
 // 화면: 판 카드 이름 곁 ★(멀리 얼굴은 줄 왼쪽), 휴대폰 줄 ★. 켜고 끄기는 노드 ⋯ 메뉴·사이드바 세션 메뉴·"내 대화"(app)
 // API session.channel { session, on }: on이 없으면 뒤집는다 → { sessionId, channel, changed }
-export const CHANNEL_MAX = 16;
+export const CHANNEL_MAX = 24;
 export const channelCount = (sessions) => { let n = 0; for (const s of sessions) if (s && s.channel) n++; return n; };
 export function setChannel(b, p = {}) {
   const s = b.resolve(p.session ?? p.sessionId);

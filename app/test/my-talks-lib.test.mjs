@@ -1,7 +1,7 @@
 // "내 대화" 화면의 셈(lib/my-talks.js): 상태 차례, 칸 나누기, 밀기, 살려 둘 칸, 쓰던 글, 고정 옮기기
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { talksOf, talkRows, talkCard, talkState, askPending, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
+import { bossOf, crewCounts, talksOf, talkRows, talkCard, talkState, askPending, longestTurn, talkLayout, PER, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, flingTo, glideMs, coverOf, readDrafts, putDraft, DRAFT_KEEP_MS, DRAFTS_MAX, stripCols, rubber, pinsToStar, CHANNEL_MAX } from '../src/renderer/lib/my-talks.js';
 import { buildRows, sidebarOrder } from '../src/renderer/lib/sidebar-tree.js';
 
 const WS = [{ key: 'z', name: 'zebra' }, { key: 'm', name: 'mail' }, { key: 'a', name: 'alpha' }, { key: 'r', name: 'research' }], GR = [{ id: 'g2', name: '리서치', members: ['r', 'z'] }, { id: 'g1', name: '제품', members: ['m'] }];
@@ -31,6 +31,17 @@ test('상태: 내 차례 > 작업 중 > 새 답 > 절전 중 > 마지막 답, �
   assert.equal(k({ state: 'sleeping' }), 'sleep'); assert.equal(k({ state: 'ready', lastAnswerAt: 2 }), 'idle'); assert.equal(k({ state: 'exited', unseen: true }), 'off'); assert.equal(k(null), 'off');
 });
 
+test('워커 작업 중: 새 답 다음, 절전 앞. 일하는 자손만 세고 동료는 세지 않는다', () => {
+  const k = (s, card, crew) => talkState(s, card, crew).k, idle = { state: 'ready', lastAnswerAt: 1 };
+  assert.equal(k(idle, null, 1), 'crew'); assert.equal(k({ state: 'sleeping' }, null, 2), 'crew'); assert.equal(k({ ...idle, unseen: true }, null, 1), 'new'); assert.equal(k({ state: 'working' }, null, 1), 'work'); assert.equal(k(idle, { createdAt: 1 }, 1), 'turn'); assert.equal(k({ state: 'error' }, null, 1), 'turn'); assert.equal(k({ state: 'exited' }, null, 1), 'off'); assert.equal(k(idle, null, 0), 'idle'); assert.equal(k(idle, null, undefined), 'idle');
+  const kid = (id, up, state, more) => ({ sessionId: id, parentSessionId: up, state, ...more }), of = (l) => Object.fromEntries(crewCounts(l));
+  const list = [kid('lead', null, 'sleeping'), kid('mid', 'lead', 'ready'), kid('deep', 'mid', 'working')];
+  assert.deepEqual(of(list), { mid: 1, lead: 1 }, '몇 단계 아래든'); assert.deepEqual(of(list.map((s) => (s.sessionId === 'deep' ? { ...s, state: 'ready' } : s))), {}, '하위의 소식만으로 꺼진다');
+  for (const state of ['waiting', 'trust_wait', 'sleeping', 'ready', 'error']) assert.deepEqual(of([kid('a', null, 'ready'), kid('b', 'a', state)]), {}, state);
+  assert.deepEqual(of([kid('a', 'b', 'working'), kid('b', 'a', 'ready')]), { b: 1 }, '고리에서도 끝난다');
+  assert.equal(bossOf({ parentSessionId: 'a', branch: { child: false, parentSessionId: null } }), null, '동료'); assert.equal(bossOf({ parentSessionId: null, branch: { child: true, parentSessionId: 'x' } }), 'x', '사람이 하위로 이은 세션'); assert.equal(bossOf({ parentSessionId: 'a', up: null, branch: 'main' }), null, '휴대폰 줄의 동료(branch는 git 브랜치)'); assert.equal(bossOf({ parentSessionId: 'a', branch: 'main' }), 'a');
+});
+
 test('카드 고르기와 질문 확인 중, 가장 오래 기다린 것', () => {
   const C = [{ id: 1, sessionId: 'a', kind: 'do', createdAt: 1 }, { id: 2, sessionId: 'a', kind: 'check', createdAt: 5 }, { id: 3, sessionId: 'a', kind: 'decide', createdAt: 3, deferred: true }, { id: 4, sessionId: 'b', kind: 'decide', createdAt: 2 }];
   assert.equal(talkCard(C, 'a').id, 2); assert.equal(talkCard(C, 'z'), null);
@@ -43,8 +54,9 @@ test('칸 나누기: 넷까지, 270보다 좁아질 때만 적게. 위 단추는
   assert.deepEqual(L(0, 1440), [1, true, 1, 1]); assert.deepEqual(L(3, 1920), [3, true, 1, 3]); assert.deepEqual(L(4, 1100), [4, true, 1, 4]);
   assert.deepEqual(L(5, 1920), [4, false, 1, 5]); assert.deepEqual(L(5, 2560), [4, false, 1, 5], '넓어도 다섯은 없다'); assert.deepEqual(L(9, 1920), [4, false, 1, 9]);
   assert.deepEqual(L(9, 1440), [4, false, 2, 5]); assert.deepEqual(L(16, 1920), [4, false, 2, 8]); assert.deepEqual(L(16, 1100), [4, false, 2, 8]); assert.deepEqual(L(16, 2560), [4, false, 2, 8]);
+  assert.deepEqual(L(24, 1920), [4, false, 3, 8]); assert.deepEqual(L(24, 1440), [4, false, 3, 8]); assert.deepEqual(L(24, 1100), [4, false, 3, 8], '좁아도 세 줄'); assert.deepEqual(L(24, 2560), [4, false, 2, 12]); assert.deepEqual(L(17, 1440), [4, false, 3, 6]);
   assert.deepEqual(L(7, 1100), [4, false, 1, 7], '둘째 줄이 넷보다 짧아지면 한 줄'); assert.deepEqual(L(9, 1000), [3, false, 2, 5]);
-  for (let n = 1; n <= 20; n++) for (let w = 300; w <= 2600; w += 50) { const x = talkLayout(n, w); assert.ok(x.all || n - (x.rows - 1) * x.cols >= x.per, `마지막 줄에도 올가미가 든다 ${n} ${w}`); assert.ok(x.per <= PER); }
+  for (let n = 1; n <= CHANNEL_MAX; n++) for (let w = 300; w <= 2600; w += 50) { const x = talkLayout(n, w); assert.ok(x.all || n - (x.rows - 1) * x.cols >= x.per, `마지막 줄에도 올가미가 든다 ${n} ${w}`); assert.ok(x.per <= PER); }
 });
 
 test('올가미의 자리: 줄을 넘지 않고, 마지막 단추에서 멈추고, 가장 조금 움직인다', () => {
@@ -72,7 +84,7 @@ test('휴대폰: 전환 단추 칸 수, 끝에서 고무줄, 고정은 ★로 �
   assert.deepEqual([1, 4, 5, 6, 8, 9, 12].map(stripCols), [1, 4, 3, 3, 4, 3, 4]);
   assert.equal(rubber(-1, 4), -0.3); assert.equal(rubber(1.5, 4), 1.5); assert.ok(Math.abs(rubber(4, 4) - 3.3) < 1e-9);
   const rows = new Map([['a', { channel: true }], ['b', {}], ['sh', { kind: 'shell' }]]); assert.deepEqual(pinsToStar(['a', 'b', 'sh', 'gone'], rows), ['b']); assert.deepEqual(pinsToStar(null, rows), []);
-  const full = new Map([...Array(CHANNEL_MAX - 1).keys()].map((i) => ['c' + i, { channel: true }])); for (const x of ['p', 'q']) full.set(x, {}); assert.deepEqual(pinsToStar(['p', 'q'], full), ['p'], '열여섯을 넘는 고정은 옮기지 않는다');
+  const full = new Map([...Array(CHANNEL_MAX - 1).keys()].map((i) => ['c' + i, { channel: true }])); for (const x of ['p', 'q']) full.set(x, {}); assert.deepEqual(pinsToStar(['p', 'q'], full), ['p'], '스물넷을 넘는 고정은 옮기지 않는다');
 });
 
 test('칸의 글: 상태와 시간, 지금 줄, 답의 첫 줄, 입력칸의 흐린 글, 워커 수', async () => {

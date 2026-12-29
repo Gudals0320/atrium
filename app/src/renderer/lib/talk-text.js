@@ -2,6 +2,7 @@
 import { askLine } from './labels.js';
 import { callNow } from './read-view.js';
 import { heldByParent } from './attention.js';
+import { bossOf } from './my-talks.js';
 
 // 짧은 시간: 방금, 3분, 2시간, 4일
 export function shortAgo(at, now, t) {
@@ -43,7 +44,7 @@ export const inputHint = (s, st, canSteer, t) => t(st.k === 'off' ? 'talks.in.of
 export function workerCounts(sessions) {
   const out = new Map();
   for (const s of sessions) {
-    const p = s.parentSessionId; if (!p) continue;
+    const p = bossOf(s); if (!p) continue;
     const k = s.state === 'waiting' || s.state === 'trust_wait' ? 'need' : s.state === 'working' ? 'work' : s.unseenSub || s.unseen ? 'done' : null;
     if (!k) continue;
     if (!out.has(p)) out.set(p, { need: 0, work: 0, done: 0 });

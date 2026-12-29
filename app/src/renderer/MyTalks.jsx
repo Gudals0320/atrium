@@ -1,5 +1,5 @@
 // "내 대화" 화면(PC 창과 넓은 웹). 사람이 고른 세션(★)을 사이드바의 차례로 늘어놓고 넷씩 보며 바로 이야기한다. 캔버스와 Tab·위 오른쪽 스위치로 오간다.
-// - 위 단추(타일): 모든 대화가 늘 보인다. 상태 점, 세션 이름, 상태 한 낱말뿐이고 나머지는 도움말에 있다. 자리가 모자라면 두 줄. 그룹이 바뀌는 곳에 가는 줄
+// - 위 단추(타일): 모든 대화가 늘 보인다. 상태 점, 세션 이름, 상태 한 낱말뿐이고 나머지는 도움말에 있다. 자리가 모자라면 두세 줄. 그룹이 바뀌는 곳에 가는 줄
 // - 올가미: 아래에 보이는 칸(넷)을 위 단추에서 두른 틀. k번째 단추가 k번째 칸이다. 잡고 옮기면 가까운 자리에 붙고 칸이 그리로 미끄러진다. 모두 보이면 없다
 // - 칸: 머리(세션 이름이 먼저), 대화(ReadView나 터미널)와 입력칸. 위 단추와 같은 줄·칸으로 놓이고, 화면이 그 위를 옆과 위아래로 움직인다
 // - 살려 두는 칸은 보이는 칸과 양옆 하나씩, 터미널은 보이는 칸만. 내려간 칸의 쓰던 글과 읽던 자리는 talk-store.js가 쥔다
@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { useStore, getState, setTalksOpen, setFocus, setCloseIds, markSeen, toast, wsName, answerDecision, checkDecision, ignoreDecision } from './store.js';
 import { BgBadge } from './SessionMarks.jsx';
 import { talk, useTalkVer, usePaneTerm, flipPane, usePicking, setPicking, setTalkTerm, hasDraft, draftOf, saveDraft, inputOf, holdInput, placeOf } from './talk-store.js';
-import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
+import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, talkLayout, spot, rowLen, inSlot, slotAt, slideTo, crewCounts, nearSlot, snapTo, glideMs, easeOut, coverOf, clamp } from './lib/my-talks.js';
 import { stateWords, tileWord, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
 import { PaneQueue } from './DeliveryQueue.jsx';
@@ -69,7 +69,7 @@ function Picker() {
   const t = useT();
   const sessions = useStore((st) => st.sessions);
   const [q, setQ] = useState('');
-  const now = useNow();
+  const now = useNow(), crew = crewCounts(sessions.values());
   const w = q.trim().toLowerCase();
   const list = [...sessions.values()].filter((s) => !s.channel && s.kind !== 'shell' && (!w || `${s.name} ${wsName(s.workspaceKey)} ${s.lastPrompt || ''}`.toLowerCase().includes(w)))
     .sort((a, b) => !!a.parentSessionId - !!b.parentSessionId || Math.max(b.touchedAt || 0, b.lastActivityAt || 0) - Math.max(a.touchedAt || 0, a.lastActivityAt || 0)); // 사람이 말하는 세션은 대개 맨 위 세션이라 하위는 뒤에
@@ -78,7 +78,7 @@ function Picker() {
       <div className="mt-dropdown-head"><span>{t('talks.pickHead')}</span><span className="cnt" data-role="talks-count" title={t('talks.max', { max: CHANNEL_MAX })}>{channelCount(sessions.values())}/{CHANNEL_MAX}</span></div>
       <input className="mt-dc-input" autoFocus data-field="talks-search" value={q} placeholder={t('talks.search')} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && list[0]) { e.preventDefault(); star(list[0].sessionId, true); setQ(''); } }} />
       <div className="mt-tk-picks">
-        {list.map((s) => { const x = stateWords(talkState(s), now, t); return (
+        {list.map((s) => { const x = stateWords(talkState(s, null, crew.get(s.sessionId)), now, t); return (
           <button key={s.sessionId} type="button" className="mt-chip" data-action="talks-pick" data-session={s.sessionId} data-name={s.name} title={s.lastPrompt || undefined} onClick={() => star(s.sessionId, true)}>
             <span className="mt-chip-line"><Logo s={s} /><b>{wsName(s.workspaceKey)}</b><span className="nm">{s.name}</span><span className="mt-chip-time">{x.word} {x.time}</span></span>
           </button>
@@ -102,8 +102,8 @@ function Talks() {
   const list = useMemo(() => rowsOf.map((x) => x.s), [rowsOf]);
   const ids = list.map((s) => s.sessionId), idKey = ids.join();
   const cardOf = list.map((s) => talkCard(cards, s.sessionId));
-  const states = list.map((s, i) => talkState(s, cardOf[i])), top1 = longestTurn(states);
-  const workers = useMemo(() => workerCounts(sessions.values()), [sessions]);
+  const workers = useMemo(() => workerCounts(sessions.values()), [sessions]), crew = useMemo(() => crewCounts(sessions.values()), [sessions]);
+  const states = list.map((s, i) => talkState(s, cardOf[i], crew.get(s.sessionId))), top1 = longestTurn(states);
 
   const box = useRef(null), [W, setW] = useState(0);
   useLayoutEffect(() => { const el = box.current; if (!el) return undefined; const fit = () => setW(el.clientWidth); fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -286,7 +286,7 @@ const Tile = memo(function Tile({ i, s, st, group, line, word, time, soon, on, t
   const id = s.sessionId, ws = wsName(s.workspaceKey), told = s.told ? s.told.text : '', short = tileWord(st, soon, t);
   const ref = useCallback((el) => { if (el) tiles.set(id, el); else tiles.delete(id); }, [id, tiles]);
   const [menu, setMenu] = useState(false);
-  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${word} ${time}${soon ? ` · ${t('talks.soon')}` : line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
+  const tip = [`${s.name} · ${group ? `${group} / ` : ''}${ws}`, `${st.k === 'crew' ? t('talks.crewN', { n: st.n }) : `${word} ${time}`}${soon ? ` · ${t('talks.soon')}` : line ? `: ${line}` : ''}`, told ? `${t('talks.told')}: ${told}` : null, draft ? t('talks.draft') : null].filter(Boolean);
   return (
     <div ref={ref} className={`mt-tk-tile ${st.k}${top1 ? ' top1' : ''}${on ? ' on' : ''}${cut ? ' cut' : ''}${held ? ' held' : ''}${soon ? ' soon' : ''}`} data-role="talk-tile" data-i={i} data-session={id} data-name={s.name} data-state={st.k} data-why={st.why} data-soon={soon ? '1' : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}>
       <button type="button" data-action="talk-go" aria-pressed={on} aria-label={`${s.name}, ${short}, ${ws}`} title={tip.join('\n')} onClick={() => { acts.goTo(id, { type: true }); acts.touch(id); }}><i className={`mt-tk-dot ${st.k}`} /><span className="t"><b className="nm">{s.name}</b><span className="w">{short}</span></span></button>

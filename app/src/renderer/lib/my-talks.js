@@ -12,18 +12,32 @@ export const talksOf = (sessions, place) => talkRows(sessions, place).map((x) =>
 // 그 세션이 사람에게 묻는 카드(결정·확인, 미룬 것 뺌) 가운데 가장 오래된 것
 export const talkCard = (cards, id) => activeCards(cards).filter((d) => d.sessionId === id && (d.kind === 'decide' || d.kind === 'check')).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0) || a.id - b.id)[0] || null;
 
+// 일 부모: 판 요약은 branch(일 관계, 동료·독립은 부모가 아니다), 휴대폰 줄은 up(계보 부모와 다를 때만 실린다), 둘 다 없으면 계보 부모
+export const bossOf = (s) => (s.branch && typeof s.branch === 'object' ? (s.branch.child ? s.branch.parentSessionId || null : null) : s.up !== undefined ? s.up : s.parentSessionId || null);
+// 일하는 하위 워커 수(몇 단계 아래든) → Map(세션 → 수). 일하는 것은 제 상태가 working인 세션뿐이다
+export function crewCounts(sessions) {
+  const all = new Map(), out = new Map(); for (const s of sessions) if (s) all.set(s.sessionId, s);
+  for (const s of all.values()) {
+    if (s.state !== 'working') continue;
+    const seen = new Set([s.sessionId]);
+    for (let p = bossOf(s); p && !seen.has(p); p = all.has(p) ? bossOf(all.get(p)) : null) { seen.add(p); out.set(p, (out.get(p) || 0) + 1); }
+  }
+  return out;
+}
+
 // 칸의 상태. PC(판 요약)와 휴대폰(줄, phone.mjs rowOf)이 같이 쓴다 → { k, why?, at }
-//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > new(안 본 새 답) > sleep > idle, off(끝난 세션)
+//   turn(내 차례: ask 터미널 질문·권한 | error 오류 | card 열린 결정·확인 카드) > work > new(안 본 새 답) > crew(제 턴은 끝났고 하위 워커가 일하는 중) > sleep > idle, off(끝난 세션)
 //   오류도 unseen이라 새 답보다 먼저 본다. 열린 카드는 일하는 중에도 내 차례다: 캔버스의 할 일 표식도 일하는 세션에 그대로 붙는다
 //   하위의 질문을 부모가 처리 중(askRoute·held)이면 내 차례가 아니다(attention.js needsHuman과 같다)
 const BUSY = new Set(['working', 'starting', 'shell_running']);
-export function talkState(s, card = null) {
+export function talkState(s, card = null, crew = 0) {
   if (!s || s.state === 'exited') return { k: 'off', at: (s && s.lastAnswerAt) || null };
   if (needsHuman(s)) return { k: 'turn', why: 'ask', at: s.waitingSince || (s.ask && s.ask.since) || null };
   if (s.state === 'error') return { k: 'turn', why: 'error', at: (s.error && s.error.at) || s.lastActivityAt || null };
   if (card) return { k: 'turn', why: 'card', at: card.createdAt || null };
   if (BUSY.has(s.state) || s.waking || heldByParent(s)) return { k: 'work', at: s.state === 'working' ? (s.turn && s.turn.startedAt) || s.turnAt || null : null };
   if (s.unseen) return { k: 'new', at: s.lastAnswerAt || (s.turn && s.turn.endedAt) || null };
+  if (crew > 0) return { k: 'crew', n: crew, at: null };
   if (s.state === 'sleeping') return { k: 'sleep', at: s.lastAnswerAt || null };
   return { k: 'idle', at: s.lastAnswerAt || null };
 }
@@ -42,14 +56,15 @@ export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const PER = 4; // 한 번에 보이는 칸은 넷. 창이 넓어지면 칸이 넓어질 뿐이다
 export const PANE_MIN = 270; // 칸이 이보다 좁아질 때만 넷보다 적게 보인다
 export const TILE_MIN = 176; // 위 단추가 이만큼(열네 글자 이름과 낱말) 되면 한 줄, 안 되면 고르게 나눈 줄
-export const TILE_TIGHT = 110; // 나눈 줄에서 단추가 이만큼은 되게
+export const ROW_FEW = 8, TILE_TIGHT = 110; // 한 줄에 여덟까지는 두 줄·세 줄로 버틴다(이름을 줄인다). 단추가 TILE_TIGHT도 안 되면 더 나눈다
 // n: 대화 수, W: 화면 폭 → { per(한 번에 보이는 칸 = 올가미의 칸), all(모두 보임, 올가미 없음), rows, cols(위 단추의 줄과 칸) }
 // 마지막 줄에도 올가미가 들어가야 하므로 그 줄이 per보다 짧아지는 나누기는 하지 않는다
 export function talkLayout(n, W) {
   if (!n) return { per: 1, all: true, rows: 1, cols: 1 };
   const per = clamp(Math.floor(W / PANE_MIN), 1, Math.min(n, PER));
   let rows = 1;
-  if (per < n) while (W / Math.ceil(n / rows) < (rows === 1 ? TILE_MIN : TILE_TIGHT) && n - rows * Math.ceil(n / (rows + 1)) >= per) rows++;
+  const tight = () => { const c = Math.ceil(n / rows), w = W / c; return w < TILE_TIGHT || (w < TILE_MIN && (rows === 1 || c > ROW_FEW)); };
+  if (per < n) while (tight() && n - rows * Math.ceil(n / (rows + 1)) >= per) rows++;
   return { per, all: per === n, rows, cols: Math.ceil(n / rows) };
 }
 // 자리(at)는 왼쪽 칸의 번호다. 올가미는 줄을 넘지 않으므로 보이는 칸은 늘 at부터 per개다

@@ -1,5 +1,5 @@
 # 화면 구조: 터미널 얼굴
-관할: 터미널, 터미널 링크, 복사, `app/src/renderer/lib/term-table.js`, `app/src/renderer/lib/term-select.js`, `app/src/renderer/term-links.js`, `app/src/renderer/lib/links.js`, `app/src/renderer/open-link.js`, `app/src/renderer/lib/paths.js`, `app/src/renderer/lib/term-fill.js`, `backend/src/input-trace.mjs`, `app/src/renderer/ErrorBoundary.jsx`, `app/src/renderer/lib/term-sharp.js`, `app/src/renderer/TerminalView.jsx`, `app/src/renderer/term-*.js`, `app/src/renderer/lib/term-*.js`
+관할: 터미널, 터미널 링크, 복사, `app/src/renderer/lib/term-table.js`, `app/src/renderer/lib/term-select.js`, `app/src/renderer/term-links.js`, `app/src/renderer/lib/links.js`, `app/src/renderer/open-link.js`, `app/src/renderer/lib/paths.js`, `app/src/renderer/lib/term-fill.js`, `backend/src/input-trace.mjs`, `app/src/renderer/ErrorBoundary.jsx`, `app/src/renderer/lib/term-sharp.js`, `app/src/renderer/TerminalView.jsx`, `app/src/renderer/term-*.js`, `app/src/renderer/lib/term-*.js`, `app/src/renderer/lib/late-focus.js`
 
 ## 지금 기준
 

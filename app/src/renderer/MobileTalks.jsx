@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from './api.js';
 import { toast } from './store.js';
 import { useMobile, call, cardActed, putSessionDeliveries, deliveryMark } from './mobile-store.js';
-import { talksOf, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
+import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, askPending, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
 import { stateWords, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { TermPane, AskCompact, KeyBar, InputRow, QueueList, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
@@ -42,7 +42,7 @@ function useTalks() {
   const rows = useMobile((m) => m.rows), cards = useMobile((m) => m.cards), ws = useMobile((m) => m.workspaces), groups = useMobile((m) => m.groups);
   useTalkVer();
   return useMemo(() => {
-    const list = talksOf(rows.values(), { workspaces: ws, groups }), card = list.map((s) => talkCard(cards, s.sessionId)), states = list.map((s, i) => talkState(s, card[i])), many = new Map();
+    const list = talksOf(rows.values(), { workspaces: ws, groups }), card = list.map((s) => talkCard(cards, s.sessionId)), crew = crewCounts(rows.values()), states = list.map((s, i) => talkState(s, card[i], crew.get(s.sessionId))), many = new Map();
     for (const s of list) many.set(s.workspaceKey, (many.get(s.workspaceKey) || 0) + 1);
     return { list, card, cards, states, top1: longestTurn(states), name: (s) => wsNameOf(ws, s.workspaceKey), dup: (s) => many.get(s.workspaceKey) > 1 };
   }, [rows, cards, ws, groups]);
@@ -74,14 +74,14 @@ export function TalkCards({ onOpen, onAdd }) {
 export function TalkPicker({ onClose }) {
   const t = useT();
   const rows = useMobile((m) => m.rows), ws = useMobile((m) => m.workspaces), now = useNow(15000);
-  const [q, setQ] = useState(''), w = q.trim().toLowerCase();
+  const [q, setQ] = useState(''), w = q.trim().toLowerCase(), crew = crewCounts(rows.values());
   const list = [...rows.values()].filter((s) => s.kind !== 'shell' && (!w || `${s.name} ${wsNameOf(ws, s.workspaceKey)}`.toLowerCase().includes(w))).sort((a, b) => !!a.parentSessionId - !!b.parentSessionId || (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
   return (
     <div className="mt-mp-sheet-bg" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="mt-mp-sheet mt-tp-pick" data-role="talks-picker" role="dialog" aria-label={t('talks.pickHead')}>
         <div className="mt-mp-sheet-h"><h3>{t('talks.pickHead')} <small data-role="talks-count">{channelCount(rows.values())}/{CHANNEL_MAX}</small></h3><button type="button" className="mt-mp-ib" data-action="talks-pick-close" aria-label={t('common.close')} onClick={onClose}><Ic d="x" /></button></div>
         <input type="search" className="mt-mp-field" data-field="talks-search" value={q} placeholder={t('talks.search')} autoCapitalize="off" autoCorrect="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
-        {list.map((s) => { const x = stateWords(talkState(s), now, t); return <button key={s.sessionId} type="button" className={s.channel ? 'on' : ''} data-action="talks-pick" data-name={s.name} aria-pressed={!!s.channel} onClick={() => setStar(s, !s.channel)}><Ic d="star" /><b>{wsNameOf(ws, s.workspaceKey)}</b><span className="nm">{s.name}</span><span className="w">{x.word}</span></button>; })}
+        {list.map((s) => { const x = stateWords(talkState(s, null, crew.get(s.sessionId)), now, t); return <button key={s.sessionId} type="button" className={s.channel ? 'on' : ''} data-action="talks-pick" data-name={s.name} aria-pressed={!!s.channel} onClick={() => setStar(s, !s.channel)}><Ic d="star" /><b>{wsNameOf(ws, s.workspaceKey)}</b><span className="nm">{s.name}</span><span className="w">{x.word}</span></button>; })}
         {!list.length ? <div className="mt-mp-empty small">{t('talks.pickNone')}</div> : null}
       </div>
     </div>
@@ -96,7 +96,10 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
   const at = Math.max(0, v.list.findIndex((s) => s.sessionId === id)), s = v.list[at];
   const ids = v.list.map((x) => x.sessionId), idKey = ids.join();
   const [info, setInfo] = useState(false);
-  const strip = useRef(new Map());
+  const strip = useRef(new Map()), nav = useRef(null);
+  // 단추 묶음은 네 줄 높이까지다(열여섯). 그보다 많으면 묶음이 구르고 지금 대화의 단추를 늘 보이게 둔다
+  const seenIn = useRef(false);
+  useLayoutEffect(() => { const el = nav.current, b = strip.current.get(id); if (!el || !b || el.scrollHeight <= el.clientHeight + 1) return; const top = b.offsetTop - (el.clientHeight - b.offsetHeight) / 2; el.scrollTo({ top, behavior: seenIn.current && !calm() ? 'smooth' : 'auto' }); seenIn.current = true; }, [id, idKey]);
   const dwell = useRef(0), L = useRef({}); Object.assign(L.current, { ids, n, at, onGo, out });
   const touch = useCallback((x) => { const m = L.current.rows && L.current.rows.get(x); if (m && (m.unseen || m.unseenSub)) call('session.markSeen', { session: x }).catch(() => {}); enterSession(x); }, []);
   L.current.rows = useMobile((m) => m.rows);
@@ -120,12 +123,12 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
         <div className="mt-mp-title" role="button" tabIndex={0} data-action="mp-info" aria-expanded={info} onClick={() => setInfo((x) => !x)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setInfo((x) => !x); } }}><b><span className="nm" data-role="talk-title">{v.name(s)}</span></b><span>{s.name}</span></div>
         {face ? <FaceSwitch className="phone" on={!term} onPick={(r) => setTalkTerm(s.sessionId, r ? null : 'keep')} /> : null}
       </header>
-      <nav className={`mt-tp-strip ${size(n)}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
+      <nav ref={nav} className={`mt-tp-strip ${size(n)}${n > 16 ? ' roll' : ''}`} style={{ gridTemplateColumns: `repeat(${stripCols(n)}, minmax(0, 1fr))` }} data-role="talks-strip" hidden={n < 2}>
         {v.list.map((x, i) => { const st = v.states[i], w = stateWords(st, now, t), soon = askPending(x, st); return (
           <button key={x.sessionId} type="button" ref={(el) => { if (el) strip.current.set(x.sessionId, el); else strip.current.delete(x.sessionId); }} className={`${cls(v, i, x)}${i === at ? ' on' : ''}`} data-role="talk-cell" data-name={x.name} data-state={st.k} aria-pressed={i === at}
             aria-label={[v.name(x), x.name, soon ? t('talks.soon') : w.word, soon ? '' : w.time, hasDraft(x.sessionId) ? t('talks.draft') : ''].filter(Boolean).join(', ')} onClick={() => pick(i)}>
             <span className="a"><b className="pj">{v.dup(x) ? x.name : v.name(x)}</b><span className="nm"><span>{v.dup(x) ? v.name(x) : x.name}</span></span></span>
-            <span className="b"><i className={`mt-tk-dot ${st.k}`} />{soon ? '…' : w.time || w.word}{hasDraft(x.sessionId) ? <Pen /> : null}</span>
+            <span className="b"><i className={`mt-tk-dot ${st.k}`} />{soon ? '…' : st.k === 'crew' ? t('talks.st1.crew') : w.time || w.word}{hasDraft(x.sessionId) ? <Pen /> : null}</span>
             <i className="vis" aria-hidden="true"><i /></i>
           </button>
         ); })}

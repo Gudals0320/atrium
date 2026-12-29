@@ -1,4 +1,4 @@
-// "내 대화"의 판 쪽 신호 시험: ★ 열여섯까지·다시 열기, 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
+// "내 대화"의 판 쪽 신호 시험: ★ 스물넷까지·다시 열기, 시킨 일, 질문 확인 중, 질문 바로 아래 입력 칸 글로 카드 닫기, 휴대폰 줄.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -54,13 +54,19 @@ async function board({ dir = tmp(), autoDelayMs = 150 } = {}) {
 }
 const turn = (b, s, answer) => { applyHook(s.rt, { hook_event_name: 'UserPromptSubmit', prompt: '일' }); applyTermStatus(s.rt, 'working'); b.broadcastSession(s); applyHook(s.rt, { hook_event_name: 'Stop', last_assistant_message: answer }); applyTermStatus(s.rt, 'idle'); b.broadcastSession(s); };
 
-test('★는 열린 세션에 열여섯까지: 넘으면 까닭과 함께 거절하고, 하나를 끄면 다시 켜진다. 이미 켠 ★는 그대로', async () => {
+test('휴대폰 줄의 일 부모: 계보 부모와 다를 때만 싣는다', () => {
+  const row = (x) => rowOf({ sessionId: 'c', name: 'c', state: 'working', ...x });
+  assert.equal('up' in row({ parentSessionId: 'a', branch: { child: true, parentSessionId: 'a' } }), false); assert.equal(row({ parentSessionId: 'a', branch: { child: false, parentSessionId: null } }).up, null);
+  assert.equal(row({ branch: { child: true, parentSessionId: 'x' } }).up, 'x'); assert.equal('up' in row({ branch: { child: false, parentSessionId: null } }), false);
+});
+
+test('★는 열린 세션에 스물넷까지: 넘으면 까닭과 함께 거절하고, 하나를 끄면 다시 켜진다. 이미 켠 ★는 그대로', async () => {
   const { b, dir, add, stop } = await board();
   for (let i = 0; i <= CHANNEL_MAX; i++) add('s' + i);
   for (let i = 0; i < CHANNEL_MAX; i++) assert.equal(setChannel(b, { session: 'id-s' + i, on: true }).changed, true);
   const last = 'id-s' + CHANNEL_MAX;
-  assert.throws(() => setChannel(b, { session: last, on: true }), (e) => e.code === 'channel_full' && e.key === 'channelFull' && e.vars.max === 16);
-  assert.throws(() => setChannel(b, { session: last }), /16/); assert.equal(b.sessions.get(last).channel, false);
+  assert.throws(() => setChannel(b, { session: last, on: true }), (e) => e.code === 'channel_full' && e.key === 'channelFull' && e.vars.max === CHANNEL_MAX);
+  assert.throws(() => setChannel(b, { session: last }), /24/); assert.equal(b.sessions.get(last).channel, false);
   assert.equal(setChannel(b, { session: 'id-s0', on: true }).changed, false, '이미 켠 것은 그대로');
   setChannel(b, { session: 'id-s3', on: false }); assert.equal(setChannel(b, { session: last }).channel, true);
   assert.equal(channelCount(b.sessions.values()), CHANNEL_MAX);

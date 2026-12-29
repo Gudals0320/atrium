@@ -6,12 +6,12 @@ import { useStore, wsName } from './store.js';
 import { useT } from './lib/i18n.js';
 import { shellStateText } from './lib/labels.js';
 import { phoneList, toneOf } from './lib/phone.js';
-import { talksOf, talkCard, talkState } from './lib/my-talks.js';
+import { talksOf, talkCard, talkState, crewCounts } from './lib/my-talks.js';
 import { stateWords, nowLine } from './lib/talk-text.js';
 import { PhoneDecisionPill } from './Decisions.jsx';
 
-function Row({ s, cards, now, t, star = false, onOpen }) {
-  const card = talkCard(cards, s.sessionId), st = talkState(s, card), { word, time } = stateWords(st, now, t);
+function Row({ s, cards, crew, now, t, star = false, onOpen }) {
+  const card = talkCard(cards, s.sessionId), st = talkState(s, card, crew.get(s.sessionId)), { word, time } = stateWords(st, now, t);
   const line = nowLine(s, st, card, t);
   return (
     <button type="button" className={`mt-ph-row${st.k === 'turn' ? ' need' : ''}`} data-role={star ? 'phone-talk' : 'phone-row'} data-session={s.sessionId} data-state={st.k} onClick={() => onOpen(s.sessionId)}>
@@ -32,7 +32,8 @@ export function PhoneTalks({ onOpen, head, tip }) {
   useEffect(() => { const h = setInterval(() => setNow(Date.now()), 15_000); return () => clearInterval(h); }, []);
   const talks = useMemo(() => talksOf(sessions.values(), { workspaces, groups }), [sessions, workspaces, groups]);
   const rest = useMemo(() => { const v = phoneList([...sessions.values()].filter((s) => !s.channel), workspaces); return [...v.needs, ...v.working, ...v.groups.flatMap((g) => g.sessions)]; }, [sessions, workspaces]);
-  const row = (s, star) => <Row key={s.sessionId} s={s} cards={cards} now={now} t={t} star={star} onOpen={onOpen} />;
+  const crew = useMemo(() => crewCounts(sessions.values()), [sessions]);
+  const row = (s, star) => <Row key={s.sessionId} s={s} cards={cards} crew={crew} now={now} t={t} star={star} onOpen={onOpen} />;
   return (
     <div className="mt-ph-list" data-role="phone-talks">
       <div className="mt-ph-head">{head}</div>
