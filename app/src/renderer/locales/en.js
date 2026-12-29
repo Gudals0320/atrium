@@ -1184,6 +1184,7 @@ export default {
     clear: 'Clear',
     noMatch: 'Nothing matches the filter',
     foldAll: 'Collapse all',
+    foldWs: 'Show workspaces only (sessions hidden)',
     unfoldAll: 'Expand all',
     resize: 'Drag to resize. Double-click for the default width',
   },

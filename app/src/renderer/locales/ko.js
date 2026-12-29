@@ -1184,6 +1184,7 @@ export default {
     clear: '지우기',
     noMatch: '조건에 맞는 항목이 없습니다.',
     foldAll: '모두 접기',
+    foldWs: '워크스페이스까지만 열기(세션 숨김)',
     unfoldAll: '모두 열기',
     resize: '드래그해서 너비를 조절합니다. 더블 클릭하면 기본 너비로 되돌립니다.',
   },
