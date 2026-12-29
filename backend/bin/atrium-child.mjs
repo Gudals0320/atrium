@@ -495,9 +495,9 @@ async function landVerb() {
   checkBoard(p);
   if (p.error) { if (flags.json) { say(JSON.stringify({ error: p.error }, null, 2)); process.exit(1); } failWith('no.land', p.error); }
   const x = p.result;
-  if (!flags.json) for (const w of x.warn || []) say(w); // 모더레이터: 닫힌 워커가 남긴 커밋(착지하기 전에. 막지는 않는다)
+  for (const w of x.warn || []) if (flags.json) process.stderr.write(w + '\n'); else say(w); // 모더레이터: 닫힌 워커가 남긴 커밋(착지하기 전에. 막지는 않는다)
   const r = landGit({ cwd: x.worktree, branch: x.branch, target: x.target, holder: x.holder, push: !!x.push, ...(name ? { expect: x.tip || null, ownMerges: !!x.remote } : {}) });
-  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r }, null, 2)); process.exit(1); } fail(why, 1); }
+  if (!r.ok) { const why = landFailText(r, name, x); if (flags.json) { say(JSON.stringify({ error: { code: r.code, message: why }, ...r, ...(x.warn ? { warn: x.warn } : {}) }, null, 2)); process.exit(1); } fail(why, 1); }
   const d = await call('land', { action: 'done', ...(name ? { name } : {}), tip: r.tip, from: r.from, pushed: r.pushed || null, pushError: r.pushError || null }, 60000);
   if (flags.json) { say(JSON.stringify(d.result ? { ...d.result, moved: r.moved, pushed: r.pushed, pushError: r.pushError, ...(x.warn ? { warn: x.warn } : {}) } : { error: d.error, git: r }, null, 2)); if (d.error) process.exit(1); return; }
   say(TL('landedCli', { hash: r.tip.slice(0, 9), branch: r.branch, target: r.target, moved: r.moved }));

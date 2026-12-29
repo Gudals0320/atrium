@@ -274,12 +274,14 @@ export class WorktreeSessions {
     const cfg = readMergeConfig(root);
     const base = cfg.config.target || (await branchOf(root).catch(() => null));
     const bs = b.lander && b.lander.bundles ? b.lander.bundles : null; // 모더레이터의 워커면 묶음 브랜치(bundle.mjs)
-    const { target, bundle } = bs ? await bs.resolve(root, bs.storedOf(s.sessionId), base) : { target: base, bundle: false };
+    const ref = bs ? bs.storedRef(s.sessionId) : null;
+    let { target, bundle } = bs ? await bs.resolve(root, ref && ref.branch, base) : { target: base, bundle: false };
     const cwd = workCwd(s);
-    const probe = cwd ? await branchProbe(cwd, target).catch(() => null) : null;
+    let probe = cwd ? await branchProbe(cwd, target).catch(() => null) : null;
+    if (bundle && probe && probe.branch === target) { target = base; bundle = false; probe = await branchProbe(cwd, target).catch(() => null); } // 모더레이터의 트리를 함께 쓰는 하위: 묶음 브랜치를 제 자신과 견주지 않는다
     const head = this.headOf(s);
     return { session: s.sessionId, name: shownName(s) || s.name, workspace: ws, root: slash(root), worktree: !!(probe && probe.isWorktree), branch: probe ? probe.branch : null, tip: probe ? probe.tip : null, ahead: probe ? probe.ahead : null, dirty: probe ? probe.dirty : null,
-      path: probe && probe.isWorktree ? slash(probe.root) : null, target, ...(bundle ? { bundle: true } : {}), head: head ? shownName(head) : null, headId: head ? head.sessionId : null, busy: !!this.store().openTryOf(s.sessionId) };
+      path: probe && probe.isWorktree ? slash(probe.root) : null, target, ...(bundle ? { bundle: true, ...(ref.mod ? { landMod: ref.mod } : {}) } : {}), head: head ? shownName(head) : null, headId: head ? head.sessionId : null, busy: !!this.store().openTryOf(s.sessionId) };
   }
   // 넣을 곳이 없는 세션(셸, 닫힘)인가
   cannotTake(s) { return !s || s.kind === 'shell' || s.kind === 'command' || !!s.closedAt || !this.b.sessions.has(s.sessionId); }
@@ -303,7 +305,7 @@ export class WorktreeSessions {
     }
     if (v.busy) throw apiError('busy', e('merge.busy'));
     const human = !v.headId;
-    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec({ ...v, lang: langFor(b, s) }), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target, ...(v.bundle ? { landTarget: v.target } : {}) } };
+    const unit = { id: newId('u'), from: human ? s.sessionId : v.headId, to: s.sessionId, origin: WT_ORIGIN, spec: mergeRequestSpec({ ...v, lang: langFor(b, s) }), status: 'open', createdAt: Date.now(), meta: { human, by: 'human', branch: v.branch, tip: v.tip, target: v.target, ...(v.bundle ? { landTarget: v.target, ...(v.landMod ? { landMod: v.landMod } : {}) } : {}) } };
     st.insertUnit(unit);
     const hold = st.queuedUnitsOf(s.sessionId).some((u) => u.id !== unit.id);
     st.addEvent(s.sessionId, 'unit_open', { unitId: unit.id, from: human ? '(human)' : v.head, origin: WT_ORIGIN, held: hold, chars: unit.spec.length });

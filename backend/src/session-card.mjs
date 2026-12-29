@@ -33,7 +33,7 @@ export function cardData(branch, s) {
   return {
     me: { name: me.me.name, kind: me.me.kind, model: [me.me.model, me.me.effort].filter(Boolean).join(' '), ws: me.me.workspace, wt: me.me.worktree, branch: me.me.branch },
     parent: me.parent ? { name: me.parent.name, state: me.parent.state, closed: !!me.parent.closed, role: me.parent.role || null } : null,
-    moderator: branch.lander && branch.lander.bundles ? branch.lander.bundles.branchOf(s.sessionId) : null, // 모더레이터면 묶음 브랜치
+    moderator: branch.lander && branch.lander.bundles && !branch.lander.bundles.goneNow(s.sessionId, s.workspaceKey ? branch.lander.wsRoot(s.workspaceKey) : null) ? branch.lander.bundles.branchOf(s.sessionId) : null, // 모더레이터면 묶음 브랜치(이미 치워졌으면 없음)
     lead,
     leadInfo,
     peers: (me.peers || []).map((x) => ({ name: x.name, state: x.state })),

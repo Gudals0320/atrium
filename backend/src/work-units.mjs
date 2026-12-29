@@ -139,7 +139,8 @@ export class WorkUnits {
     const st = this.store();
     if (!(meta && meta.landReview) && this.b.lander && this.b.lander.reviewPending && this.b.lander.reviewPending(caller.sessionId, t.sessionId)) meta = { ...(meta || {}), landReview: true }; // 검토를 기다리는 브랜치에 이어 맡기는 일도 --review다
     const lt = this.b.lander && this.b.lander.bundles ? this.b.lander.bundles.targetFor(caller, t) : null; // 모더레이터의 묶음 브랜치(맡길 때 정해 남긴다, bundle.mjs)
-    if (lt) meta = { ...(meta || {}), landTarget: lt };
+    if (lt && lt.mod === caller.sessionId && this.branch && this.branch.info && (this.branch.info.get(t.sessionId) || {}).worktree) this.b.lander.refuseGone(caller, this.langOf(caller));
+    if (lt) meta = { ...(meta || {}), landTarget: lt.branch, ...(lt.mod ? { landMod: lt.mod } : {}) };
     const hold = !!st.openTryOf(t.sessionId) || st.queuedUnitsOf(t.sessionId).length > 0;
     const unit = { id: newId('u'), from: caller.sessionId, to: t.sessionId, origin, spec: String(spec), status: 'open', createdAt: Date.now(), ...(meta ? { meta } : {}) };
     // P500: 이음은 일 단위와 같은 트랜잭션에 쓴다(이음이 실패하면 일도 없고 던진다: 이었다고 믿는 일이 이음 없이 남지 않게). 기록 줄은 그 뒤(touch는 실패해도 삼킨다)

@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dropLinks, removeLeftover, markGoneWorktree, halfRemoved, finishRemove, retryLeftovers, markLeftoverTold, procsUnder, closeGoneWorkspaces, leftoverInventory } from './wt-leftovers.mjs';
-import { isAncestor, branchExists, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf } from './git.mjs';
+import { isAncestor, branchExists, revOf, worktreeList, branchProbe, branchOf, worktreeRootOf, countAhead } from './git.mjs';
 import { STATUS_ARGS, parseStatusZ, isBoardRuntime } from './land-git.mjs';
 import { keepIgnored, IGNORED_MAX_BYTES, IGNORED_MAX_FILES } from './wt-ignored.mjs'; // 지우기 전에 git이 무시하는 파일을 옮긴다
 import { readMergeConfig, logIgnored, canonOfChange, short, workCwd, awayFromHome, homeNoteOf, landVerdict } from './land-plan.mjs';
@@ -166,7 +166,7 @@ export class Lander {
     const ws = rec && rec.ws ? rec.ws : t0.workspaceKey; const root = ws ? this.wsRoot(ws) : null;
     const r = root ? this.config(root) : null;
     const par = unit && unit.from && this.b.sessions ? this.b.sessions.get(unit.from) : null; // 대상이 비면 planFor처럼 맡긴 세션의 브랜치
-    const mod = this.bundles.branchOf(t0.sessionId); // 모더레이터면 제 묶음 브랜치
+    const mod = this.bundles.goneNow(t0.sessionId, root) ? null : this.bundles.branchOf(t0.sessionId); // 모더레이터면 제 묶음 브랜치(되살렸는데 이미 치워졌으면 보통 하위의 머리)
     const { target, bundle } = this.bundles.resolveNow(root, unit && unit.meta && unit.meta.landTarget, (r && r.config.target) || (par && !this.bundles.isModerator(par.sessionId) && par.git && par.git.branch) || null);
     return t(this.langOf(t0), 'child.landTail', { target, bundle, moderator: mod, review: !!(unit && unit.meta && unit.meta.landReview), remote, keep: isKeep(t0), orch: !!(t0.orch && (t0.orch.on ?? true)), synced });
   }
@@ -247,13 +247,25 @@ export class Lander {
     return { state: 'landed', job, lines: isKeep(child) ? this.landedLines(landed, plang, name) : this.landedLines(landed, plang), canon: landed.canon || null }; // k17: 착지 때(landed) 착지 범위 from..tip으로 센 값. git을 다시 부르지 않는다
   }
   // ---------- 모더레이터의 묶음(bundle.mjs) ----------
+  // 묶음 브랜치가 이미 치워진 모더레이터(착지한 뒤 되살림)가 워크트리 워커에게 새로 맡기면 던진다: 조각이 묶음을 거치지 않고 대상에 바로 착지한다
+  refuseGone(caller, lang) {
+    if (!caller || !this.bundles.goneNow(caller.sessionId, caller.workspaceKey ? this.wsRoot(caller.workspaceKey) : null)) return;
+    throw apiError('bundle_gone', t(lang, 'bundle.gone', { branch: this.bundles.branchOf(caller.sessionId) }));
+  }
   itemsText(lang, xs) { return xs.map((x) => t(lang, 'bundle.item.' + x.why, x)).join(', '); }
   leftText(lang, left) { return left.length ? t(lang, 'bundle.left', { list: left.map((x) => t(lang, 'bundle.leftItem', x)).join(', ') }) : null; }
   // 묶음에 열린 일·착지 안 한 커밋이 남았으면 던진다(bundle_open, 이름을 댄다). 아니면 닫힌 워커가 남긴 커밋의 목록
   async bundleGate(mod, lang) {
     const root = mod.workspaceKey ? this.wsRoot(mod.workspaceKey) : null;
     if (!root) return { left: [] };
-    const h = await this.bundles.hold(mod, root);
+    const base = await this.baseTarget(root, null, this.config(root));
+    const h = await this.bundles.hold(mod, root, base);
+    // 모더레이터의 체크아웃이 묶음 브랜치에 있지 않은데(분리된 HEAD, 다른 브랜치, 폴더 없음) 묶음에 대상에 없는 커밋이 있으면, 그것을 빼놓고 끝나지 않게 막는다
+    const mp = await branchProbe(workCwd(mod)).catch(() => null);
+    if (!(mp && mp.branch === h.branch) && (await branchExists(root, h.branch)) !== false) {
+      const n = base ? await countAhead(root, 'refs/heads/' + base, 'refs/heads/' + h.branch) : null;
+      if (n !== 0) throw apiError('bundle_open', t(lang, 'bundle.offBranch', { branch: h.branch, target: base, n }), { branch: h.branch, target: base, ahead: n });
+    }
     if (h.open.length) throw apiError('bundle_open', t(lang, 'bundle.hold', { branch: h.branch, name: shownName(mod) || mod.name, list: this.itemsText(lang, h.open) }), { workers: h.open });
     return h;
   }
@@ -264,7 +276,7 @@ export class Lander {
     try {
       const names = result === 'ok' ? [] : this.bundles.stillOpen(child);
       const root = child.workspaceKey ? this.wsRoot(child.workspaceKey) : null;
-      const left = root ? this.leftText(lang, (await this.bundles.hold(child, root)).left) : null;
+      const left = root ? this.leftText(lang, (await this.bundles.hold(child, root, await this.baseTarget(root, null, this.config(root)))).left) : null;
       return [names.length ? t(lang, 'bundle.stillOpen', { list: names.map((n) => '@' + n).join(', ') }) : null, left].filter(Boolean);
     } catch (e) { this.log('bundle lines ' + (e.stack || e.message)); return []; }
   }
@@ -415,7 +427,9 @@ export class Lander {
     const s = this.b.sessions.get(sid);
     if (s && !(s.rt && s.rt.sleep)) { const state = this.b.summary ? this.b.summary(s).state : null; if (state && !['ready', 'error', 'exited', 'sleeping'].includes(state)) return; }
     if (s && this.store().openTryOf(sid)) { this.pendingClose.delete(sid); this.log('land close skipped @' + s.name + ': a new task is open'); return; } // 그새 새 일을 받았다
-    const users = s && this.bundles.isModerator(sid) ? this.bundles.usersOf(this.bundles.branchOf(sid), this.pendingClose.get(sid).root) : [];
+    const users = s && this.bundles.isModerator(sid) ? await this.bundles.usersOf(this.bundles.branchOf(sid), this.pendingClose.get(sid).root) : [];
+    if (this.closing.has(sid) || !this.pendingClose.has(sid)) return; // git을 기다리는 동안 다른 run이 맡았다
+    if (s && this.store().openTryOf(sid)) { this.pendingClose.delete(sid); this.log('land close skipped @' + s.name + ': a new task is open'); return; }
     if (users.length) { this.pendingClose.delete(sid); this.store().addEvent(sid, 'land_cleanup', { ok: false, why: 'bundle_open', workers: users }); this.log('land close skipped @' + s.name + ': bundle workers still open ' + users.join(', ')); return; } // 착지한 뒤 워커가 새 일을 받았다
     const job = this.pendingClose.get(sid); this.pendingClose.delete(sid); this.closing.add(sid);
     try {
@@ -482,8 +496,9 @@ export class Lander {
     const { root, worktree, branch } = job;
     const keep = !!(job.keepBranch || job.force);
     if (!root || !worktree || (!branch && !keep) || (!job.target && !job.force)) return { ok: false, why: 'no_job' };
-    if (!job.force && branch && this.bundles.usersOf(branch, root).length) return { ok: false, why: 'bundle_open', worktree: false, branch: false }; // 살아 있는 워커가 아직 이 묶음 브랜치에 착지하려 한다
+    if (!job.force && branch && (await this.bundles.usersOf(branch, root)).length) return { ok: false, why: 'bundle_open', worktree: false, branch: false }; // 살아 있는 워커가 아직 이 묶음 브랜치에 착지하려 한다
     const target = job.force ? job.target : await this.liveTarget(root, job.target);
+    if (!job.force && branch && target === branch && this.bundles.isBundle(branch)) return { ok: false, why: 'not_merged', worktree: false, branch: false }; // 제 브랜치와 견주면 늘 들어 있다(묶음 브랜치의 워크트리를 묶음 브랜치로 판정하지 않는다)
     const list = await worktreeList(root).catch(() => null);
     const row = list ? list.find((w) => slash(w.path).toLowerCase() === slash(worktree).toLowerCase()) : null;
     if (list && list.length && slash(list[0].path).toLowerCase() === slash(worktree).toLowerCase()) return { ok: false, why: 'main_checkout' }; // 주 체크아웃은 지우지 않는다

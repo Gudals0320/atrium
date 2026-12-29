@@ -34,7 +34,7 @@ const slash = (p) => String(p).split(path.sep).join('/');
 
 // 주 체크아웃 dev. main은 첫 커밋에 머문다(claude -w는 원격 기본 브랜치에서 갈라진다: 묶음이 앞서 있다)
 function repo(merge = { target: 'dev' }) {
-  const dir = tmp(); G(dir, 'init', '-q', '-b', 'main'); put(dir, 'a.txt', 'a\n', 'init');
+  const dir = tmp(); G(dir, 'init', '-q', '-b', 'main'); G(dir, 'config', 'core.autocrlf', 'false'); put(dir, 'a.txt', 'a\n', 'init');
   fs.mkdirSync(path.join(dir, '.atrium')); fs.writeFileSync(path.join(dir, '.atrium', 'docs.json'), '{ "off": true }\n');
   fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), '\n/.atrium/\n/.claude/\n');
   G(dir, 'checkout', '-q', '-b', 'dev'); put(dir, 'd.txt', 'd\n', 'dev one');
@@ -293,13 +293,94 @@ test('주인 없는 워크트리: 닫힌 워커의 것은 묶음 브랜치로 �
         await until(() => !fs.existsSync(w1.cwd) && x.sent.length > before, { timeoutMs: 15000 });
         assert.equal(x.sent.at(-1).to, 'mod', '알림은 모더레이터에게'); assert.match(x.sent.at(-1).text, /worktree-mod/); assert.ok(has(x.dir, 'worktree-w1')); assert.equal(card(), undefined);
       }
-    } finally { if (wt) wt.stop(); x.stop(); }
+    } finally { if (wt) wt.stop(); await x.idle().catch(() => {}); x.stop(); }
   }
 });
 
 test('판이 만드는 워크트리(codex 등)는 부모의 HEAD가 아니라 묶음 브랜치에서 갈라진다', async () => {
+  const x = await setup();
+  try { put(x.mod.cwd, 'm.txt', 'm\n'); await x.child(x.mod, 'cx', { kind: 'codex' }); assert.equal(G(x.dir, 'rev-parse', 'worktree-cx'), G(x.mod.cwd, 'rev-parse', 'HEAD')); assert.equal(x.unit(x.s('cx')).meta.landTarget, 'worktree-mod'); } finally { await x.idle().catch(() => {}); x.stop(); }
   const dir = repo(); G(dir, 'branch', 'worktree-mod', 'dev'); G(dir, 'checkout', '-q', 'main');
   const w = await makeChildWorktree({ cwd: dir, name: 'c1', probe: { root: dir, branch: 'main' }, from: 'worktree-mod' });
   assert.equal(G(w.dir, 'rev-parse', 'HEAD'), G(dir, 'rev-parse', 'dev')); assert.equal(w.base, 'worktree-mod');
   const o = await makeChildWorktree({ cwd: dir, name: 'c2', probe: { root: dir, branch: 'main' } }); assert.equal(G(o.dir, 'rev-parse', 'HEAD'), G(dir, 'rev-parse', 'main'));
+});
+
+// ---------- 검토에서 나온 경우 ----------
+test('묶음 브랜치를 제 자신과 견주지 않는다: 모더레이터의 트리를 함께 쓴 하위가 마지막 주인이어도 착지 안 한 묶음 워크트리는 남는다', async () => {
+  const x = await setup(); let wt = null, clock = 1_000_000;
+  try {
+    put(x.mod.cwd, 'x.txt', 'x\n'); await x.child(x.mod, 'rv', { worktree: null }); const rv = x.s('rv'); rv.cwd = x.mod.cwd; x.st.updateSession(rv.sessionId, { cwd: x.mod.cwd });
+    assert.equal(x.unit(rv).meta.landTarget, 'worktree-mod');
+    const v = await new WorktreeSessions(x.b).mergeView(rv); assert.deepEqual([v.target, v.bundle, v.ahead], ['dev', undefined, 1]);
+    await x.b.kill({ session: x.mod.sessionId }); await new Promise((r) => setTimeout(r, 5)); await x.b.kill({ session: rv.sessionId });
+    assert.equal((await x.L.clean({ root: slash(x.dir), worktree: slash(x.mod.cwd), branch: 'worktree-mod', target: 'worktree-mod', keepBranch: true })).why, 'not_merged');
+    wt = attachWorktrees(x.b, { tickMs: 0, now: () => clock, orphanGraceMs: 1000 }); await wt.sync('start'); clock += 2000; await wt.sync('tick');
+    await until(() => x.st.openDecisions().some((d) => d.question.includes('worktree-mod')), { timeoutMs: 15000 }); assert.ok(fs.existsSync(x.mod.cwd));
+  } finally { if (wt) wt.stop(); await x.idle().catch(() => {}); x.stop(); }
+});
+
+test('착지해 치워진 모더레이터를 되살리면 새 워크트리 워커를 거절한다(조각이 대상에 바로 착지하지 않게). 남은 워커는 merge.json 대상으로 견준다', async () => {
+  const x = await setup({ workers: ['w1'] });
+  try {
+    const w1 = x.s('w1'); w1.worker = { keep: true }; put(w1.cwd, 'x.txt', 'x\n'); await x.land(w1); await x.done(w1);
+    G(x.dir, 'merge', '-q', '--ff-only', 'worktree-mod'); G(x.dir, 'worktree', 'remove', '--force', x.mod.cwd); G(x.dir, 'branch', '-D', 'worktree-mod'); x.mod.cwd = x.dir; // 되살린 자리: 주 체크아웃
+    const e = await x.child(x.mod, 'w2').catch((e) => e); assert.equal(e.code, 'bundle_gone'); assert.match(e.message, /새 모더레이터/); assert.equal(x.s('w2'), undefined);
+    assert.throws(() => x.U.create(x.mod, w1, '더', 'prompt'), (e) => e.code === 'bundle_gone');
+    assert.doesNotMatch(x.L.childTail(x.mod, x.unit(x.mod)), /너는 이 묶음의 모더레이터/);
+    assert.deepEqual((await x.L.bundles.hold(x.mod, x.dir, 'dev')).open, [], 'git이 답하지 않은 것으로 적지 않는다');
+    put(w1.cwd, 'y.txt', 'y\n'); assert.deepEqual((await x.L.bundles.hold(x.mod, x.dir, 'dev')).open.map((o) => [o.name, o.why, o.n]), [['w1', 'commits', 1]]);
+  } finally { await x.idle().catch(() => {}); x.stop(); }
+});
+
+test('모더레이터가 묶음 브랜치에 있지 않으면 그 브랜치에 남은 커밋을 두고 끝내지 못한다. 다른 이유로 닫지 못하던 일도 없다', async () => {
+  const x = await setup({ workers: ['w1'] });
+  try {
+    const w1 = x.s('w1'); put(w1.cwd, 'x.txt', 'x\n'); await x.land(w1); await x.done(w1); await until(() => !x.s('w1'), { timeoutMs: 15000 });
+    G(x.mod.cwd, 'checkout', '-q', '--detach', 'dev');
+    const e = await x.done(x.mod).catch((e) => e); assert.equal(e.code, 'bundle_open'); assert.match(e.message, /git switch worktree-mod/); assert.match(e.message, /커밋 1개/);
+    assert.equal(await code(x.L.verb(x.mod, { action: 'plan' })), 'bundle_open');
+    G(x.mod.cwd, 'switch', '-q', 'worktree-mod'); assert.equal((await x.land(x.mod)).r.ok, true); assert.equal((await x.done(x.mod)).land, 'landed');
+  } finally { await x.idle().catch(() => {}); x.stop(); }
+});
+
+test('검토를 기다리던 일이 뒤 일과 함께 묶음에 들었으면 모더레이터를 닫는 데 걸리지 않는다', async () => {
+  const x = await setup({ workers: ['w1'] });
+  try {
+    const w1 = x.s('w1'); w1.worker = { keep: true }; x.st.updateUnit(x.unit(w1).id, { meta: { ...x.unit(w1).meta, landReview: true } });
+    put(w1.cwd, 'x.txt', 'x\n'); assert.equal((await x.done(w1)).land, 'wait'); assert.deepEqual(await x.L.bundles.usersOf('worktree-mod', x.dir), ['w1']);
+    G(x.mod.cwd, 'merge', '-q', '--ff-only', 'worktree-w1'); // 손으로 합쳤다
+    assert.deepEqual(await x.L.bundles.usersOf('worktree-mod', x.dir), []);
+    assert.equal((await x.land(x.mod)).r.ok, true); assert.equal((await x.done(x.mod)).land, 'landed'); await until(() => !x.s('mod'), { timeoutMs: 15000 });
+  } finally { await x.idle().catch(() => {}); x.stop(); }
+});
+
+test('같은 이름으로 다시 띄운 모더레이터: 앞 모더레이터 때 열린 일도 막고, 앞 묶음이 끝난 워커의 다음 일은 새 묶음으로 새지 않는다. 자는 워커와 워커의 하위도 센다', async () => {
+  const x = await setup({ workers: ['w1', 'w2'] });
+  try {
+    const w1 = x.s('w1'), w2 = x.s('w2'), m1 = x.mod; w2.worker = { keep: true };
+    await x.child(w1, 'n1'); assert.equal(x.unit(x.s('n1')).meta.landTarget, 'worktree-mod', '워커의 하위도 묶음으로');
+    x.s('n1').rt.sleep = { at: 1 };
+    const e = await x.done(m1).catch((e) => e); assert.match(e.message, /@n1에 열린 일/); // 자는 세션
+    await x.b.branch.killChild(w1, { name: 'n1' }); await x.done(w2, '없음', 'ok');
+    await x.b.kill({ session: m1.sessionId });
+    x.st.updateUnit(x.st.unitsTo(m1.sessionId, 1)[0].id, { status: 'done', meta: { landed: { tip: 'x', target: 'dev' } } });
+    x.st.insertUnit({ id: 'ulast', from: x.head.sessionId, to: m1.sessionId, origin: 'prompt', spec: '커밋 없는 끝', status: 'done', createdAt: Date.now() + 5 });
+    await new Promise((r) => setTimeout(r, 10));
+    await x.child(x.head, 'mod2', { moderator: true, worktree: 'mod' }); const m2 = x.s('mod2');
+    assert.equal((x.U.create(x.head, w2, '다음', 'prompt').unit.meta || {}).landTarget, undefined, 'm1의 묶음은 끝났다');
+    assert.equal(x.U.create(m2, x.s('w2'), '새 묶음', 'prompt').unit.meta.landMod, m2.sessionId);
+    const h = await x.L.bundles.hold(m2, x.dir, 'dev'); assert.ok(h.open.some((o) => o.name === 'w1' && o.why === 'open'), JSON.stringify(h));
+  } finally { await x.idle().catch(() => {}); x.stop(); }
+});
+
+test('관계가 바뀌어도 대상은 그대로고, 묶음에 착지할 때 레인 관리자를 깨우지 않는다', async () => {
+  const x = await setup({ workers: ['w1'] });
+  try {
+    const w1 = x.s('w1'); x.b.branch.setRelation(x.mod, w1, 'none', { quiet: true });
+    put(w1.cwd, 'x.txt', 'x\n'); assert.equal((await x.L.verb(w1, { action: 'plan' })).target, 'worktree-mod'); await x.land(w1); await x.done(w1);
+    const seen = []; const touch0 = x.U.laneTouch.bind(x.U); x.U.laneTouch = (id, o) => { seen.push([id, !!(o && o.quiet)]); return touch0(id, o); };
+    const u = x.st.unitsLandingIn('worktree-mod')[0]; assert.equal((await x.land(x.mod)).r.ok, true);
+    assert.ok(seen.some(([id, q]) => id === u.id && q), JSON.stringify(seen)); assert.equal(seen.some(([id, q]) => id === u.id && !q), false);
+  } finally { await x.idle().catch(() => {}); x.stop(); }
 });
