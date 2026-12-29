@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './api.js';
 import { setLanguage } from './lib/i18n.js';
+import { applyWorkLight } from './lib/work-light.js';
 import { applySync, applyRow, applyGone } from './lib/mobile.js';
 import { heldCardsOf, withDeferred } from './lib/decisions.js'; // P439. 감사 창 08: withDeferred
 import { perfLog } from './perf.js';
@@ -56,9 +57,12 @@ function putSync(r) {
 }
 // 구독: 처음이면 모두, 다시 붙으면 since 뒤의 차이만
 export const phoneSubscribe = () => api.call('phone.subscribe', state.loaded && state.boot ? { since: state.rev, boot: state.boot } : {});
+// 움직임(판 설정 workLight, lib/motion.js): 휴대폰 줄에는 없어 열 때 한 번만 읽는다. 읽기 전과 읽지 못할 때는 이 기기의 움직임 줄이기를 따른다
+let lit = false;
+function readLight() { if (lit) return; lit = true; api.call('settings.get').then((r) => { if (r && r.settings) applyWorkLight(r.settings); else lit = false; }).catch(() => { lit = false; }); }
 export function startMobileStore() {
-  api.subscribe = phoneSubscribe;
-  api.on('$open', (r) => { if (r && r.phone) putSync(r); });
+  api.subscribe = phoneSubscribe; applyWorkLight({ workLight: 'system' });
+  api.on('$open', (r) => { if (r && r.phone) { putSync(r); readLight(); } });
   api.on('phone.row', (ev) => { const n = applyRow(state, ev); if (n !== state) { state.rows = n.rows; state.rev = n.rev; changed(); } });
   api.on('phone.gone', (ev) => { const n = applyGone(state, ev); state.rows = n.rows; state.rev = n.rev; changed(); });
   api.on('phone.cards', (v) => { state.cards = (v && v.cards) || []; if (v && v.held !== undefined) state.held = v.held || {}; if (v && (v.held !== undefined || v.heldCards !== undefined)) state.heldCards = heldCardsOf(v.heldCards); changed(); }); // P438: held. P439: heldCards

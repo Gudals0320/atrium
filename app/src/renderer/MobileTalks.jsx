@@ -9,6 +9,7 @@ import { api } from './api.js';
 import { toast } from './store.js';
 import { useMobile, call, cardActed, putSessionDeliveries, deliveryMark } from './mobile-store.js';
 import { talksOf, crewCounts, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, stripCols, coverOf, flingTo, clamp, glideMs, easeOut, rubber, EDGE_PX, SWIPE_V } from './lib/my-talks.js';
+import { isStill } from './lib/motion.js';
 import { stateWords, nowLine, inputHint } from './lib/talk-text.js';
 import { useTalkVer, useTalkTerm, setTalkTerm, hasDraft, draftOf, saveDraft, placeOf } from './talk-store.js';
 import { TermPane, AskCompact, KeyBar, InputRow, QueueList, DoneOk, SessionInfo, useScheds, setStar } from './MobileSession.jsx';
@@ -30,7 +31,6 @@ const HINT = { 'talks.in.sleep': 'talks.in.sleepP', 'talks.in.ask': 'talks.in.as
 const asksHere = (a) => (Array.isArray(a.choices) && a.choices.length > 0) || (Array.isArray(a.questions) && a.questions.length === 1 && (a.questions[0].options || []).length > 0);
 const DWELL_MS = 1000, BACK_MS = 1500, SLOP = 8;
 const store = () => { try { return localStorage; } catch { return null; } };
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wsNameOf = (ws, key) => { const w = ws.find((x) => x.key === key); return w ? w.name : key ? String(key).split('/').filter(Boolean).slice(-1)[0] : ''; };
 const D = { back: 'm15 18-6-6 6-6', star: 'm12 4 2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z', x: 'M6 6l12 12M18 6 6 18' };
 const Ic = ({ d }) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true"><path d={D[d]} /></svg>;
@@ -100,7 +100,7 @@ export function TalkConv({ id, out, onGo, onBack, scale, bump }) {
   const strip = useRef(new Map()), nav = useRef(null);
   // 단추 묶음은 네 줄 높이까지다(열여섯). 그보다 많으면 묶음이 구르고 지금 대화의 단추를 늘 보이게 둔다
   const seenIn = useRef(false);
-  useLayoutEffect(() => { const el = nav.current, b = strip.current.get(id); if (!el || !b || el.scrollHeight <= el.clientHeight + 1) return; const top = b.offsetTop - (el.clientHeight - b.offsetHeight) / 2; el.scrollTo({ top, behavior: seenIn.current && !calm() ? 'smooth' : 'auto' }); seenIn.current = true; }, [id, idKey]);
+  useLayoutEffect(() => { const el = nav.current, b = strip.current.get(id); if (!el || !b || el.scrollHeight <= el.clientHeight + 1) return; const top = b.offsetTop - (el.clientHeight - b.offsetHeight) / 2; el.scrollTo({ top, behavior: seenIn.current && !isStill() ? 'smooth' : 'auto' }); seenIn.current = true; }, [id, idKey]);
   const dwell = useRef(0), L = useRef({}); Object.assign(L.current, { ids, n, at, onGo, out });
   const touch = useCallback((x) => { const m = L.current.rows && L.current.rows.get(x); if (m && (m.unseen || m.unseenSub)) call('session.markSeen', { session: x }).catch(() => {}); enterSession(x); }, []);
   L.current.rows = useMobile((m) => m.rows);
@@ -164,7 +164,7 @@ function useSwipe(L, { at, n, idKey, cover, settled }) {
     const glide = (to, how) => {
       stop(); m.tgt = to; const from = m.pos, d = to - from; see(clamp(Math.round(from), 0, L.current.n - 1), to);
       const end = () => { put(to); see(to, to); live.current.settled(to, how); };
-      if (calm() || Math.abs(d) < 0.002) { end(); return; }
+      if (isStill() || Math.abs(d) < 0.002) { end(); return; }
       const t0 = performance.now(), ms = glideMs(d);
       const step = (x) => { const k = clamp((x - t0) / ms, 0, 1); if (k >= 1) { end(); return; } put(from + d * easeOut(k)); m.af = requestAnimationFrame(step); };
       m.af = requestAnimationFrame(step);
