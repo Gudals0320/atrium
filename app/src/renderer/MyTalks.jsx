@@ -5,7 +5,7 @@
 // - 살려 두는 칸은 보이는 칸과 양옆 하나씩, 터미널은 보이는 칸만. 내려간 칸의 쓰던 글과 읽던 자리는 talk-store.js가 쥔다
 // - 작업 완료는 보기만 해서는 꺼지지 않는다: 그 세션에 글을 보내거나 칸 머리·단추 메뉴의 "확인"(lib/finished.js)
 // - 멈추기: 일하는 중이고 입력칸이 비었으면 보내기 단추가 멈추기다. 쓰던 글이 있으면 ⋯ 메뉴에 있다(use-stop.js)
-// - 손님 칸: 하위 줄(CrewStrip.jsx)을 누르면 그 하위가 부모의 칸 바로 오른쪽에 끼어든다. ★가 아니고 저장하지 않는다. 닫기는 X, 빈 입력칸의 Esc, 그 줄 다시 누르기(lib/talk-guests.js, pane-slide.js)
+// - 손님 칸: 하위 줄(RunBlock.jsx)을 누르면 그 하위가 부모의 칸 바로 오른쪽에 끼어든다. ★가 아니고 저장하지 않는다. 닫기는 X, 빈 입력칸의 Esc, 그 줄 다시 누르기(lib/talk-guests.js, pane-slide.js)
 // - 여기서 보낸 글은 터미널에 친 글처럼 그 세션의 결정·확인 카드를 닫는다(session.send from:'pane', backend decisions.mjs)
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
@@ -17,13 +17,14 @@ import { talkRows, CHANNEL_MAX, channelCount, talkCard, talkState, longestTurn, 
 import { isStill } from './lib/motion.js';
 import { stateWords, tileWord, bgTip, nowLine, inputHint, workerCounts, firstLine } from './lib/talk-text.js';
 import { AskBox } from './TalkAsk.jsx'; // 묻는 것(휴대폰과 같이)
-import { CrewStrip } from './CrewStrip.jsx'; // 일하는 하위 세션의 줄
+import { RunBlock } from './RunBlock.jsx'; // 도는 일 덩어리: 여기서는 하위 세션의 줄이 더 선다
+import { crewRows } from './lib/crew-strip.js';
 import { toCard } from './to-card.js';
 import { roleName, roleOf } from './lib/crew-strip.js';
 import { withGuests, guestChain, setGuest, hostOf, guestLayout } from './lib/talk-guests.js'; // 손님 칸: 하위 줄을 누르면 부모의 칸 오른쪽에
 import { markSlide, playSlide, endSlide } from './pane-slide.js';
 import { PaneQueue } from './DeliveryQueue.jsx';
-import { canRead, canStop, isAsking } from './lib/read-view.js';
+import { canRead, canStop, isAsking, thinking } from './lib/read-view.js';
 import { kindOf, shownKind, logoFor } from './lib/kinds.js';
 import { newDraftGate, noteEdit, enterSend, sendMark, leaveSend, sendKey } from './lib/draft-send.js';
 import { steerBlock, steerFellBack } from './lib/steer.js';
@@ -490,7 +491,7 @@ function Talk({ s, st, card, more, shown, guest, mine, gone, acts }) {
   return (
     <>
       <div className="mt-tk-body" data-face={showTerm ? 'term' : reads(s) ? 'read' : 'sleep'}>
-        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={<><Crew id={id} sel={guest} acts={acts} />{ask}</>} /> : <Asleep s={s} />}
+        {showTerm ? (shown ? <Term s={s} tick={tick} acts={acts} /> : <div className="mt-tk-term" />) : reads(s) ? <ReadView s={s} className="talk" size={READ_PX} slim room stopHere={false} place={placeOf(id)} down={down} onTerminal={answer} ask={ask} runs={(p) => <Runs {...p} id={id} sel={guest} acts={acts} />} /> : <Asleep s={s} />}
         {s.interruptedTurn ? <InterruptedBanner s={s} /> : null}
       </div>
       {showTerm && (term === 'ask' || term === 'keep') ? <button type="button" className="mt-tk-back" data-action="talk-read" onClick={() => readPane(id)}>{t('talks.backRead')}</button> : null}
@@ -500,7 +501,7 @@ function Talk({ s, st, card, more, shown, guest, mine, gone, acts }) {
     </>
   );
 }
-const Crew = ({ id, sel, acts }) => <CrewStrip sessions={useStore((st) => st.sessions)} id={id} sel={sel} onOpen={(x) => acts.openGuest(id, x)} />;
+function Runs({ id, sel, acts, ...p }) { const t = useT(), l = useStore((st) => st.sessions), crew = useMemo(() => crewRows(l.values(), id, t), [l, id, t]); return <RunBlock {...p} crew={crew} sel={sel} onOpen={(x) => acts.openGuest(id, x)} />; }
 function Term({ s, tick, acts }) {
   const ref = useRef(null), [z, setZ] = useState(null);
   useLayoutEffect(() => { const el = ref.current; const fit = () => { if (el.clientWidth && el.clientHeight) setZ((o) => (o && o.w === el.clientWidth && o.h === el.clientHeight ? o : { w: el.clientWidth, h: el.clientHeight })); }; fit(); const ro = new ResizeObserver(fit); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -542,7 +543,7 @@ function TalkInput({ s, st, onSent, onType, to = false, mine = false, gone = fal
       if (voice.active) { setOut(true); const fin = await voice.finish(); if (!fin.ok) return; cur = voice.current(); }
       if (!cur.trim()) return;
       mark = sendMark(gate.current); setBusy(true); markInteracted(id);
-      const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && s.state === 'working' ? { steer: true } : {}), source: 'bar', from: 'pane' });
+      const r = await api.call('session.send', { target: [id], text: cur, ...(steer && canSteer && thinking(s) ? { steer: true } : {}), source: 'bar', from: 'pane' });
       const fell = steerFellBack(r && r.deliveries); if (fell.length) toast(t('cmdSteer.fell', { names: '@' + s.name, why: t(`cmdSteer.why_${fell[0].why}`) }));
       ok = true; onSent();
     } catch (e) { toast(t('cmd.sendFailed', { error: errText(e) }), 'error'); } finally { setBusy(false); setOut(false); const now = inputOf(id); if (ok && now !== me.current) { if (now) now.sent(cur); else if (draftOf(id) === cur) saveDraft(id, ''); } else if (leaveSend(gate.current, mark, ok)) { setText(''); saveDraft(id, ''); } }
@@ -574,7 +575,7 @@ function TalkInput({ s, st, onSent, onType, to = false, mine = false, gone = fal
         onChange={(e) => { noteEdit(gate.current); setText(e.target.value); onType(); }} onKeyDown={key}
         onPaste={(e) => { if (wantsDesktopPaste(e.clipboardData, { desktop })) { e.preventDefault(); pasteDesktop(); return; } const f = isWeb ? filesOf(e.clipboardData) : []; if (f.length) { e.preventDefault(); upload(f); } }}
         onDragOver={(e) => { if (isWeb && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }} onDrop={(e) => { const f = isWeb ? filesOf(e.dataTransfer) : []; if (f.length) { e.preventDefault(); upload(f); } }} />
-      {canSteer && s.state === 'working' && face === 'send' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
+      {canSteer && thinking(s) && face === 'send' ? <button type="button" className="steer" data-action="talk-steer" title={t('talks.sendNowTitle')} aria-label={t('talks.sendNow')} disabled={busy || (!text.trim() && !voice.active)} onClick={() => send(true)}><Icon name="steer" /><span>{t('talks.sendNow')}</span></button> : null}
       <button type="button" className={`ib send${face === 'stop' ? ' stop' : ''}`} data-action={face === 'stop' ? 'talk-stop' : 'talk-send'} data-k={face === 'stop' ? halt.k : undefined} aria-label={t(face === 'send' ? 'cmd.send' : halt.k === 'busy' ? 'read.stop.busy' : 'read.stop.do')} title={t(face === 'stop' ? 'talks.menu.stop' : 'cmd.send')} aria-disabled={face === 'stop' && halt.k === 'busy' ? true : undefined} disabled={busy || off}
         onPointerDown={() => { turned.current.down = settled(); }} onKeyDown={(e) => { if (e.repeat) e.preventDefault(); }} onClick={press}>{face === 'stop' ? <i className="sq" aria-hidden="true" /> : <Icon name="arrowUp" />}</button>
     </div>

@@ -121,7 +121,7 @@ test('P395 확인 창: /exit 확인 창의 scheduled task 줄을 센다(안내 �
 test('P395 뒤 일 목록: Monitor 감시는 monitor 종류로 보인다', () => {
   const now = Date.now();
   const g = backgroundList({ tasks: [{ id: 'm1', type: 'monitor', label: 'p395 tick' }, { id: 'a1', type: 'subagent', label: 'ping' }], at: now }, null, now);
-  assert.deepEqual(g.items, [{ kind: 'monitor', label: 'p395 tick' }, { kind: 'agent', label: 'ping' }]);
+  assert.deepEqual(g.items, [{ kind: 'monitor', label: 'p395 tick', id: 'm1' }, { kind: 'agent', label: 'ping', id: 'a1' }]);
   assert.deepEqual(g.kinds, ['monitor', 'agent']);
 });
 

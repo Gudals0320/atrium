@@ -1,0 +1,27 @@
+/* 읽기 화면 아래의 "도는 일" 덩어리(RunBlock.jsx). 바탕, 양 끝, 글자 크기와 색은 대화의 도구 줄(.rv-work)·"생각하는 중" 줄(.rv-now.tail)과 같고 선이 없다. 뒤로 지나가는 대화 글은 위 가장자리에서 옅어진다
+   높이는 종류가 함께 나눈다: 접는 것은 lib/run-block.js가 정하고, 사람이 편 뒤에는 읽기 화면 높이의 40%까지(그 안에서 스크롤). 글자 크기는 안쪽에만 준다(--col의 em이 대화와 같아야 한다) */
+.rv-runs { --in: max(var(--pad), calc((100% - var(--col)) / 2)); position: relative; padding: 4px 0 8px; color: var(--dim); cursor: default; }
+.rv-runs::before { content: ""; position: absolute; left: 0; right: var(--sb, 0px); bottom: 100%; height: 12px; background: linear-gradient(to top, var(--rv-bg, var(--con-bg)), transparent); pointer-events: none; } .rv-now.foot + .rv-runs::before { display: none; }
+.rv-runs .ls { max-height: 40cqh; overflow-y: auto; overscroll-behavior: contain; } .rv-runs .ls, .rv-runs > .hd.sum { box-sizing: border-box; width: 100%; padding: 0 calc(var(--in) + var(--sb, 0px)) 0 var(--in); }
+.rv-runs .hd { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 1.9em; padding: 0; border: 0; background: none; color: inherit; text-align: left; white-space: nowrap; cursor: pointer; } .rv-runs .hd > * { font-size: .93em; } .rv-runs .hd:hover { color: var(--text); }
+.rv-runs .hd > svg { opacity: .75; } .rv-runs .hd b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; } .rv-runs .hd .n { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rv-runs .hd em, .rv-runs .cut { flex: none; margin-left: -2px; font-style: normal; } .rv-runs .hd em { font-weight: 600; color: var(--bad); }
+.rv-runs .up { flex: none; display: flex; margin-left: auto; } .rv-runs .up svg { opacity: .75; transition: transform .16s ease-out; } .rv-runs .hd[aria-expanded="true"] .up svg { transform: rotate(90deg); }
+.rv-runs .ro { display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0; padding: 2px 0; border: 0; border-radius: 5px; background: none; color: inherit; font-size: .95em !important; text-align: left; white-space: nowrap; cursor: pointer; } .rv-runs .ro:hover :is(b, .w) { color: var(--text); }
+.rv-runs .ro.sel { background: var(--panel-2); } .rv-runs .ro.sel > :is(b, .w) { color: var(--text); } /* 옆 칸에 열려 있는 하위 */
+.rv-runs .ro > svg { width: 14px; height: 14px; opacity: .8; } .rv-runs .ro > .rv-dot + svg { margin-left: -3px; } .rv-runs .ro > svg + :is(b, small) { margin-left: -4px; }
+.rv-runs .ro > b { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } .rv-runs .ro:is(.running, .work, .crew, .wait, .error) > b { font-weight: 600; color: var(--text-2); }
+.rv-runs .ro > small { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; font-size: .9em; } .rv-runs .ro > b + small { margin-left: -4px; }
+.rv-runs .w { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; } .rv-runs .ro:is(.running, .work, .crew, .wait) .w { color: var(--text-2); } .rv-runs .t { flex: none; font-variant-numeric: tabular-nums; } .rv-runs .failed > svg, .rv-runs :is(.failed, .error) .w { color: var(--bad); opacity: 1; }
+.rv-runs .sh > b { flex: 1 1 0; max-width: none; } /* 셸은 이름이 곧 하는 일이다 */
+.rv-runs .ro.full { align-items: baseline; white-space: normal; overflow-wrap: anywhere; } .rv-runs .ro.full > :is(svg, .rv-dot) { align-self: flex-start; margin-top: .35em; }
+.rv-runs .lg { flex: none; width: 14px; height: 14px; object-fit: contain; font-size: .7em; line-height: 14px; font-weight: 700; text-align: center; } .rv-runs .ro > .rv-dot + .lg { margin-left: -3px; } .rv-runs .ro > .lg + b { margin-left: -4px; }
+.rv-runs .rv-dot::before { inset: 4px; background: var(--st-working); } .rv-runs .rv-dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid transparent; border-top-color: var(--st-working); border-right-color: var(--st-working); animation: rv-spin 1.2s steps(12) infinite; }
+/* 기다림(노랑)·오류(빨강)는 돌지 않는 점, 하위만 일하는 중은 돌지 않는 고리("내 대화"의 점과 같다) */
+.rv-runs :is(.wait, .error, .crew) > .rv-dot::after { display: none; } .rv-runs .wait > .rv-dot::before { inset: 3px; background: var(--st-waiting); } .rv-runs .held > .rv-dot { opacity: .55; }
+.rv-runs .error > .rv-dot::before { inset: 3px; background: var(--st-error); } .rv-runs .crew > .rv-dot::before { inset: 3px; box-sizing: border-box; background: none; border: 2px solid var(--st-working); }
+/* 한 줄(휴대폰, 낮은 카드): 종류와 수, 오른쪽에 기다림·오류의 수 */
+.rv-runs .at { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 650; font-variant-numeric: tabular-nums; } .rv-runs .at i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; } .rv-runs .at.wait { color: var(--attn-text); } .rv-runs .at.error { color: var(--bad); }
+.rv-runs.bar { padding: 2px 0 4px; } .rv-runs .sum + .ls { padding-bottom: 4px; }
+.rv.phone .rv-runs .hd { min-height: 36px; } .rv.phone .rv-runs .ro { min-height: 40px; padding: 4px 0; }
+.rv:has(.rv-runs) .rv-down button { bottom: 12px; }
+@container rv (max-width: 21em) { .rv-runs .kd .hd > svg, .rv-runs em ~ .cut, .rv-runs .ro > b + small { display: none; } } /* 폭 320 */

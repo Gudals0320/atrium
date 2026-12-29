@@ -40,7 +40,10 @@ const bgState = (rt) => (rt.sdkBg && typeof rt.sdkBg === 'object' ? rt.sdkBg : (
 // stream 사건 하나로 백그라운드 일 상태를 고친다
 export function applyBgEvent(rt, ev, now = Date.now()) {
   const b = bgState(rt);
-  if (ev.kind === 'bg') { b.list = ev.tasks; b.listAt = now; b.at = now; return; }
+  if (ev.kind === 'bg') { // 시작한 때는 목록에 없다: 처음 본 때를 적고 id로 잇는다
+    const from = new Map((b.list || []).map((x) => [x.id, x.startedAt]));
+    b.list = ev.tasks.map((x) => (x.id ? { ...x, startedAt: from.get(x.id) || now } : x)); b.listAt = now; b.at = now; return;
+  }
   if (ev.kind === 'task' && ev.background) {
     if (ev.toolUseId) b.pending[ev.toolUseId] = { id: ev.id || null, type: ev.type, label: ev.label || null, at: now, owner: ev.owner || null };
     b.at = now; return;
@@ -59,7 +62,7 @@ export function sdkBackground(rt, now = Date.now()) {
   const hook = rt.bg && Array.isArray(rt.bg.tasks) ? rt.bg : null;
   let list = [];
   if (b && b.list && (!hook || b.listAt >= (hook.at || 0))) list = b.list;
-  else if (hook) list = hook.tasks.map((t) => ({ id: t.id || null, type: t.type || 'other', label: t.label || null }));
+  else if (hook) list = hook.tasks.map((t) => ({ id: t.id || null, type: t.type || 'other', label: t.label || null, ...(t.startedAt ? { startedAt: t.startedAt } : {}) }));
   const seen = new Set(list.map((t) => t.id).filter(Boolean));
   const fresh = b && now - (b.at || 0) <= SDK_BG_MAX_MS;
   const listFresh = (b && b.list && now - (b.listAt || 0) <= SDK_BG_MAX_MS) || (hook && now - (hook.at || 0) <= SDK_BG_MAX_MS);
@@ -68,7 +71,7 @@ export function sdkBackground(rt, now = Date.now()) {
     if (p.id && seen.has(p.id)) continue;
     // 목록 신호가 띄운 뒤에 왔고 그 목록에 없으면 이미 끝난 것(task_notification을 놓쳤다)
     if (b.list && b.listAt > p.at && p.id) continue;
-    out.push({ id: p.id || tu, type: p.type || 'other', label: p.label || null, guess: !p.id || !b.list });
+    out.push({ id: p.id || tu, type: p.type || 'other', label: p.label || null, startedAt: p.at, guess: !p.id || !b.list });
   }
   return out;
 }
@@ -78,8 +81,8 @@ export function clearBg(rt) { rt.sdkBg = null; }
 export function bgView(rt, now = Date.now()) {
   const list = sdkBackground(rt, now);
   if (!list.length) return null;
-  const KIND = { subagent: 'agent', shell: 'shell' };
-  const items = list.map((t) => ({ kind: KIND[t.type] || 'other', label: t.label || null }));
+  const KIND = { subagent: 'agent', shell: 'shell', monitor: 'monitor' };
+  const items = list.map((t) => ({ kind: KIND[t.type] || 'other', label: t.label || null, ...(t.id ? { id: t.id } : {}), ...(t.startedAt ? { startedAt: t.startedAt } : {}) }));
   return { n: items.length, kinds: [...new Set(items.map((x) => x.kind))], items: items.slice(0, 20), at: (rt.sdkBg && rt.sdkBg.at) || (rt.bg && rt.bg.at) || null, via: 'sdk' };
 }
 

@@ -1,4 +1,4 @@
-// "내 대화"(PC)의 손님 칸: 하위 줄(CrewStrip.jsx)을 누르면 그 하위가 부모의 칸 바로 오른쪽에 잠시 끼어든다. 순수 함수(단위 시험 app/test/talk-guests-lib.test.mjs)
+// "내 대화"(PC)의 손님 칸: 하위 줄(RunBlock.jsx)을 누르면 그 하위가 부모의 칸 바로 오른쪽에 잠시 끼어든다. 순수 함수(단위 시험 app/test/talk-guests-lib.test.mjs)
 // guests: Map(부모 세션 ID → { id, last(마지막으로 본 요약), kept(끝났지만 쓰던 글이 있어 남긴 것) }). 이 창에서만 쥐고(talk-store.js talk.guests) 저장하지 않는다. ★가 아니고 상한에도 세지 않는다
 // 부모마다 하나다. 모더레이터의 손님 칸에서 그 워커를 열면 그 오른쪽에 또 하나가 선다(부모 → 손님 → 손님의 손님)
 import { talkLayout } from './my-talks.js';

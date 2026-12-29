@@ -1,8 +1,8 @@
-// 읽기 화면 아래의 하위 줄(lib/crew-strip.js): 누가 서는가, 차례, 글, 접기
+// 읽기 화면 아래의 하위 줄(lib/crew-strip.js): 누가 서는가, 차례, 글(접기는 run-block-lib.test.mjs)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setLanguage, t } from '../src/renderer/lib/i18n.js';
-import { crewRows, crewStrip, crewState, roleOf } from '../src/renderer/lib/crew-strip.js';
+import { crewRows, crewState, roleOf } from '../src/renderer/lib/crew-strip.js';
 
 const up = (p, role = 'worker', child = true) => ({ branch: { child, parentSessionId: p, role } });
 const S = (id, x) => ({ sessionId: id, name: id, state: 'ready', createdAt: 1, ...x });
@@ -13,7 +13,7 @@ test('일하거나 답을 기다리거나 오류로 멈춘 직접 하위만 선�
   const l = [S('head', { state: 'working' }), S('work', { ...up('head'), state: 'working' }), S('start', { ...up('head'), state: 'starting' }), S('ask', { ...up('head'), state: 'waiting' }), S('trust', { ...up('head'), state: 'trust_wait' }), S('err', { ...up('head'), state: 'error', error: { message: 'x' } }),
     S('rest', up('head')), S('seen', { ...up('head'), unseen: true }), S('nap', { ...up('head'), state: 'sleeping' }), S('gone', { ...up('head'), state: 'exited' }), S('peer', { ...up('head', 'peer', false), state: 'working' }), S('other', { ...up('x'), state: 'working' }), S('sh', { ...up('head'), kind: 'shell', state: 'shell_running' }), S('grand', { ...up('work'), state: 'working' })];
   assert.deepEqual(rows(l).map((r) => r.name).sort(), ['ask', 'err', 'start', 'trust', 'work']);
-  assert.deepEqual(rows(l, 'nap'), []); assert.equal(crewStrip([]), null, '없으면 자리도 없다');
+  assert.deepEqual(rows(l, 'nap'), []);
 });
 test('저는 쉬거나 잠들어도 제 하위가 일하면 일하는 것이다. 모더레이터는 한 줄이고 워커는 수로만', () => {
   const l = [S('head'), S('mod', { ...up('head', 'moderator'), lastPrompt: '묶음을 나눠라' }), S('w1', { ...up('mod'), state: 'working' }), S('w2', { ...up('mod'), state: 'working' }), S('w3', up('mod')), S('nap', { ...up('head'), state: 'sleeping' }), S('n1', { ...up('nap'), state: 'working' })];
@@ -25,7 +25,6 @@ test('저는 쉬거나 잠들어도 제 하위가 일하면 일하는 것이다.
 test('차례: 기다리는 것(오래된 것부터, 부모가 처리 중인 것은 뒤), 오류, 일하는 것은 만든 차례', () => {
   const l = [S('w2', { ...up('head'), state: 'working', createdAt: 9, turn: { startedAt: 1 } }), S('w1', { ...up('head'), state: 'working', createdAt: 5, turn: { startedAt: 8 } }), S('err', { ...up('head'), state: 'error' }), S('held', { ...up('head'), state: 'waiting', waitingSince: 1, askRoute: { parent: 'head', escalated: false } }), S('late', { ...up('head'), state: 'waiting', waitingSince: 7 }), S('old', { ...up('head'), state: 'waiting', waitingSince: 3 })];
   const r = rows(l); assert.deepEqual(r.map((x) => x.name), ['old', 'late', 'held', 'err', 'w1', 'w2']); assert.deepEqual(r.map((x) => x.held), [false, false, true, false, false, false]);
-  const x = crewStrip(r); assert.deepEqual([x.work, x.wait, x.error, x.rows.length, x.more, x.one], [2, 3, 1, 3, 3, false]); const o = crewStrip(r, { open: true }); assert.deepEqual([o.rows.length, o.more], [6, 0]); assert.equal(crewStrip(r.slice(0, 1)).one, true);
 });
 test('글: 묻는 말, 오류, 도는 도구, 모르면 마지막 지시의 첫 줄. 시간은 턴과 기다림의 시작부터', () => {
   const one = (x) => rows([S('a', { ...up('head'), ...x })])[0];

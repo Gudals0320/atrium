@@ -12,7 +12,7 @@
 // - 쓰다 만 글은 치워 두기(Ctrl+S)로만 비킨다. 치워 둘 수 없으면 하지 않는다. 돌려놓지 못했으면 답의 draft와 판 기록(delivery_draft)에 남긴다
 // - 에이전트용 명령은 없다
 import fs from 'node:fs';
-import { deriveState } from './state.mjs';
+import { compactOpen, deriveState } from './state.mjs';
 import { claudeInputBox, claudeDetailView, claudeSuggestion } from './screen.mjs';
 import { compactBlocks } from './delivery.mjs';
 import { boxShown } from './stop-turn.mjs';
@@ -93,7 +93,7 @@ export class TakeBack {
   state(s) {
     const d = deriveState(s.rt), st = d.state;
     if (st === 'waiting' || st === 'trust_wait' || s.rt.pendingAsk || s.rt.recordAsk) return { why: 'asking' };
-    if (d.estimate === 'compacting' || compactBlocks(s.rt)) return { why: 'compacting' };
+    if ((st === 'working' && compactOpen(s.rt)) || compactBlocks(s.rt)) return { why: 'compacting' };
     if (st !== 'ready' && st !== 'working') return { why: 'not_ready' };
     const v = this.b.deliveryView(s.sessionId);
     return { why: null, working: st === 'working' && !v.bgOnly };

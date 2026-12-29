@@ -58,12 +58,20 @@ export const SAID_MAX = 240;
 export const saidOf = (x) => clip(String(x).slice(0, 4000).replace(/```[\s\S]*?(```|$)/g, ' ').split('\n').filter((l) => !/^\s*\|/.test(l)).map((l) => l.replace(/^\s*(#{1,6}|[-*>]|\d+\.)\s+/, '').replace(/[*_`]{1,3}/g, '')).join(' ').replace(/\s+/g, ' ').trim(), SAID_MAX);
 
 // 판의 세션 요약 → 휴대폰 줄
+// 뒤 일: 셸·감시만 짧게(하위 에이전트는 session.read의 subs가 보인다). 다시 센 때(at)는 싣지 않는다: 바뀐 것이 없는데 줄이 새로 가지 않게
+const BG_ITEMS = 12, BG_TEXT = 60;
+function bgOfRow(g) {
+  const l = ((g && g.items) || []).filter((x) => x.kind !== 'agent' && !x.old && !x.sub);
+  return l.length ? { n: l.length, items: l.slice(0, BG_ITEMS).map((x) => ({ kind: x.kind, label: x.label ? clip(x.label, BG_TEXT) : null, ...(x.id ? { id: x.id } : {}), ...(x.startedAt ? { startedAt: x.startedAt } : {}) })) } : null;
+}
 export function rowOf(s) {
   const r = { sessionId: s.sessionId, name: s.name, workspaceKey: s.workspaceKey || null, kind: s.kind || 'claude', state: s.state, createdAt: s.createdAt || 0, lastActivityAt: s.lastActivityAt || null, line: lineOf(s) };
   if (s.parentSessionId) r.parentSessionId = s.parentSessionId;
   if (s.branch) { const up = s.branch.child ? s.branch.parentSessionId || null : null; if (up !== (s.parentSessionId || null)) r.up = up; } // 일 부모가 계보 부모와 다를 때만(동료·독립은 null). "워커 작업 중"이 본다
   if (s.unseen) r.unseen = true;
   if (s.waking) r.waking = true;
+  if (s.rest) r.rest = true; // 턴은 끝났고 뒤 일만 돈다(상태는 working)
+  const bg = bgOfRow(s.background); if (bg) r.background = bg;
   if (s.hooked === false) r.hooked = false; // 스티어링할 수 없다(lib/steer.js steerBlock)
   if (s.orch && s.orch.on) r.orch = { on: true }; // P379: 자체 오케스트레이션 세션은 스티어링 없이 대기열만(steerBlock 'orchestrates')
   if (s.flavor) r.flavor = s.flavor;

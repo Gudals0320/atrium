@@ -16,24 +16,17 @@ import { kindOf, logoFor, shownKind } from './lib/kinds.js';
 import { statusOf, modelLine, sentKey } from './lib/read-status.js';
 import { buildItems, inputHead, resultHead } from './lib/sdk-face.js';
 import { useStop } from './use-stop.js';
-import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, rowPlace, baseName, atEnd, subStrip, canStop, pendItems, joinPend } from './lib/read-view.js';
+import { toolLine, itemKey, itemSig, visibleItems, isLong, mergeRead, emptyRead, nowRow, durText, stepMarks, dropAsked, isAsking, thinking, rowPlace, baseName, atEnd, canStop, pendItems, joinPend } from './lib/read-view.js';
 import { editOf, onEdit, setEdit, sendEdit, editKey, whyKey, atKey, dropParts, wroteOf, setWrote } from './lib/read-edit.js';
+import { PATHS, Ic } from './read-icons.jsx';
+import { RunBlock } from './RunBlock.jsx'; // 아래의 도는 일(서브에이전트, 셸, 모더레이터, 워커)
 import './read.css';
 
 const POLL_MS = 2000, AFTER_MS = 3000, OUT_MS = 5000, HOLD_MS = 800, BACK_MS = 1500, FONT = 16, DRAW = 30, DRAW_MORE = 30;
-const PATHS = {
-  read: 'M14 3H6v18h12V7zM14 3v4h4', edit: 'M4 20h4L19 9l-4-4L4 16z', run: 'M5 7l5 5-5 5M13 17h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
-  web: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', agent: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c0-4 3-6 7-6s7 2 7 6', other: 'M12 5v14M5 12h14', chev: 'M9 6l6 6-6 6',
-  send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', folder: 'M3 6h6l2 3h10v10H3z', branch: 'M6 9v6M18 9c0 5-12 2-12 6M6 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM18 4a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 15a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
-  board: 'M4 5h16v14H4zM4 9.500h16', check: 'M5 12.5l4.500 4.500L19 7.500', cross: 'M7 7l10 10M17 7L7 17',
-  ask: 'M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6zM9 12l2 2 4-4', edits: 'M4 20h4L19 9l-4-4L4 16z', auto: 'M13 3L5 14h6l-1 7 8-11h-6z', plan: 'M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5', limited: 'M6 11h12v9H6zM8.5 11V8a3.500 3.500 0 0 1 7 0v3', all: 'M12 4l9.500 16h-19zM12 10v4M12 17v.5',
-};
-const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[k]} /></svg>;
-export { Ic as StripIcon };
 const stop = (e) => e.stopPropagation();
 const scaleOf = (el) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1; // 판 배율(화면 px ↔ 판 단위)
 
-const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.fail, v.info, v.line, v.out, v.subs, v.edit, v.pend]);
+const sideOf = (v) => JSON.stringify([v.steps, v.turn, v.now, v.fail, v.info, v.line, v.out, v.subs, v.bgEnded, v.edit, v.pend]);
 // 기록을 받아 쥔다. 세션이 바뀌면 부르는 쪽이 key로 새로 만든다
 function useRead(s) {
   const id = s.sessionId;
@@ -61,12 +54,13 @@ function useRead(s) {
   useEffect(() => { pull(); return api.on('$open', pull); }, [pull]);
   useEffect(() => api.on('delivery', (d) => { if (d && d.sessionId === id) pull(); }), [id, pull]); // 보낸 글은 기록을 기다리지 않고 바로 보인다(pend)
   const now = s.sdkFace && s.sdkFace.now; // SDK 세션은 지금 하는 일이 바뀔 때도
-  const key = `${s.state}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
+  const key = `${s.state}|${!!s.rest}|${s.lastActivityAt || ''}|${s.lastAnswerAt || ''}|${now ? now.since || now.kind : ''}`;
   useEffect(() => { const h = setTimeout(pull, 250); return () => clearTimeout(h); }, [key, pull]);
   // 턴이 막 시작했으면 바로 묻고, 그 답이 올 때까지 "생각하는 중"을 미룬다: 터미널에 친 글도 그 줄보다 먼저 보인다
-  const work = s.state === 'working', [shown, setShown] = useState(work);
+  // 턴은 끝났고 뒤 일만 돌면(rest) 생각하는 중이 아니다. 묻기는 이어 간다: 스스로 새 턴을 열면 바로 안다
+  const live = s.state === 'working', work = thinking(s), [shown, setShown] = useState(work);
   useEffect(() => { if (!work) { setShown(false); return undefined; } let on = true; const show = () => { if (on) setShown(true); }; st.current.next.push(show); pull(); const h = setTimeout(show, HOLD_MS); return () => { on = false; clearTimeout(h); }; }, [work, pull]);
-  const busy = work || !!v.subs; // 턴이 끝난 뒤에도 서브에이전트 줄이 있으면 사라질 때까지 이어 묻는다
+  const busy = live || !!v.subs; // 턴이 끝난 뒤에도 서브에이전트 줄이 있으면 사라질 때까지 이어 묻는다
   // 일하는 동안은 이어 묻는다. 턴이 끝난 뒤 한 번 더(상태 줄은 턴 끝 조금 뒤에 바뀐다), 보낸 글이 아직 들어가지 않았으면 들어갈 때까지
   const out = !busy && ((!!v.out && Object.values(v.out).some((x) => x === 'queued' || x === 'sending')) || v.pend.some((x) => ['queued', 'sending', 'sent', 'confirmed'].includes(x.st) && !(x.cmd && x.st === 'confirmed')));
   useEffect(() => { if (!busy && !out) return undefined; const h = setInterval(() => { if (!document.hidden) pull(); }, busy ? POLL_MS : OUT_MS); return () => clearInterval(h); }, [busy, out, pull]);
@@ -345,7 +339,7 @@ function NowRow({ s, read, items, error = null, onTerminal, onText, place, answe
   const t = useT();
   const [, tick] = useState(0);
   const [open, setOpen] = useState(false);
-  const work = s.state === 'working';
+  const work = thinking(s);
   useEffect(() => { if (!work) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [work]);
   const x = nowRow(s, { items, steps: read.v.steps, turn: read.v.turn, running: read.v.now, fail: read.v.fail, error }, t);
   const st = x.steps ? stepMarks(x.steps) : null;
@@ -376,52 +370,6 @@ function StopButton({ s, turn }) {
   );
 }
 
-// 서브에이전트(읽기 전용): 상태 칸 위에 붙박이이고 모양은 대화의 도구 줄·"생각하는 중" 줄과 같다. 머리줄을 누르면 모두 보인다(기억하지 않는다). 하나뿐이면 머리줄 없이 그 줄만 있고 누르면 글이 다 보인다
-// 낮은 카드와 휴대폰은 머리줄만 있고 누르면 목록이 열린다(read.css)
-const nums = (text) => text.split(/(\d+)/).map((x, i) => (i % 2 ? <b key={i}>{x}</b> : x));
-export { nums as stripNums };
-// 오른쪽 끝을 대화 글에 맞춘다: 대화 칸의 스크롤 막대만큼 안쪽(목록에 제 막대가 있으면 그만큼 뺀다). 하위 줄(CrewStrip.jsx)도 쓴다
-function fitStrip(el) {
-  const rv = el && el.closest('.rv'), log = rv && rv.querySelector('.rv-log'), ls = el && el.querySelector('.ls'); if (!log) return null;
-  const sb = log.offsetWidth - log.clientWidth; el.style.setProperty('--sb', sb + 'px'); ls.style.setProperty('--sb', Math.max(0, sb - (ls.offsetWidth - ls.clientWidth)) + 'px'); return log;
-}
-export function useStripFit(box, on) {
-  useLayoutEffect(() => { fitStrip(box.current); });
-  useEffect(() => { const log = fitStrip(box.current); if (!log || typeof ResizeObserver === 'undefined') return undefined; const ro = new ResizeObserver(() => fitStrip(box.current)); ro.observe(log); return () => ro.disconnect(); }, [box, on]);
-}
-function SubStrip({ v }) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const [, tick] = useState(0);
-  const box = useRef(null), run = !!(v && v.running);
-  useEffect(() => { if (!run) return undefined; const h = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(h); }, [run]);
-  const x = subStrip(v, t, { open });
-  useEffect(() => { setOpen(false); }, [!x, !!(x && x.one)]); // eslint-disable-line react-hooks/exhaustive-deps
-  useStripFit(box, !!x);
-  const at0 = document.activeElement, held = !!(box.current && box.current.contains(at0) && at0.matches(':focus-visible')); // 하나에서 여럿으로 바뀌면 누르던 단추가 다른 단추가 된다: 키보드 포커스를 잇는다
-  useLayoutEffect(() => {
-    const el = box.current; if (held && el && !el.contains(document.activeElement)) { const b = el.querySelector('[data-action=read-subs]'); if (b) b.focus({ preventScroll: true }); }
-  });
-  if (!x) return null;
-  const flip = (e) => { stop(e); setOpen((o) => !o); };
-  const row = (r) => <>
-    {r.state === 'running' ? <span className="rv-dot" aria-hidden="true" /> : <Ic k={r.state === 'done' ? 'check' : 'cross'} />}
-    <b>{r.name}</b><span className="w">{r.text}</span>{r.ms != null ? <span className="t">{durText(r.ms, t)}</span> : null}
-  </>;
-  const at = (r) => ({ className: `ro ${r.state}`, 'data-role': 'read-sub', 'data-state': r.state, title: r.text ? `${r.name}\n${r.text}` : r.name });
-  return (
-    <div ref={box} className={`rv-subs nodrag${open ? ' open' : ''}${x.one ? ' one' : ''}`} data-role="read-subs" data-open={open ? '1' : '0'} data-running={v.running} data-total={v.total} onMouseDown={stop}>
-      {x.one ? null : <button type="button" className="hd" data-action="read-subs" aria-expanded={open} onClick={flip}>
-        <Ic k="agent" /><span className="ti">{t('read.sub.title')}</span><span className="n">{nums(x.head.join(' · '))}</span>{x.bad ? <em>{x.head.length ? '· ' : ''}{x.bad}</em> : null}{x.cut ? <span className="cut">{x.head.length || x.bad ? '· ' : ''}{nums(x.cut)}</span> : null}<span className="up"><Ic k="chev" /></span>
-      </button>}
-      <div className="ls" data-role="read-subs-list">
-        {x.rows.map((r) => (x.one ? <button key="one" type="button" {...at(r)} data-action="read-subs" aria-expanded={open} aria-label={`${t('read.sub.title')}: ${[r.name, r.text, r.ms != null ? durText(r.ms, t) : ''].filter(Boolean).join(', ')}`} onClick={flip}>{row(r)}</button> : <div key={r.key} {...at(r)}>{row(r)}</div>))}
-        {x.more > 0 ? <div className="mo" data-role="read-subs-more">{t('read.sub.more', { n: x.more })}</div> : null}
-      </div>
-    </div>
-  );
-}
-
 function useReadItems(s) {
   const read = useRead(s);
   const items = useMemo(() => visibleItems(dropAsked(buildItems(read.v.msgs, { max: Infinity }), s)), [read.v.msgs, s.state, s.ask]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -431,7 +379,8 @@ export function ReadView(props) { return <Read key={props.s.sessionId} {...props
 // room: 대화 끝 아래의 빈 자리(PC). 캔버스 카드와 "내 대화"의 칸에 준다. 캔버스의 SDK 카드와 휴대폰에는 없다
 // float: 아래 칸 바로 위 오른쪽에 뜨는 단추(휴대폰의 할 일). 대화 끝에는 그만큼 자리를 둔다
 // ask: 상태 칸 바로 위의 물음("내 대화"의 질문 상자). place·down은 ReadLog. slim: 상태 칸을 휴대폰처럼 한 줄로(좁은 칸). stopHere: 떠 있는 멈추기를 보일까
-function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false, ask = null, answered = false, place = null, down = 0, slim = false, stopHere = true, size = FONT }) {
+// runs: 아래의 도는 일을 부르는 쪽이 그린다("내 대화"는 하위 세션의 줄을 더한다). 없으면 서브에이전트와 셸만
+function Read({ s, className = '', error = null, onTerminal, onText, float = null, room = false, ask = null, answered = false, runs = null, place = null, down = 0, slim = false, stopHere = true, size = FONT }) {
   const { read, items } = useReadItems(s);
   const t = useT();
   const scale = useStore((st) => st.termScale);
@@ -445,7 +394,7 @@ function Read({ s, className = '', error = null, onTerminal, onText, float = nul
       <div className="rv-foot" data-role="read-foot">
         <div className="rv-float">{stopHere ? <StopButton s={s} turn={read.v.turn} /> : null}{float}</div>
         <NowRow place="foot" s={s} read={read} items={items} error={error} onTerminal={onTerminal} onText={onText} answered={answered} />
-        <SubStrip v={read.v.subs} />
+        {runs ? runs({ s, v: read.v, phone: className === 'phone' }) : <RunBlock s={s} v={read.v} phone={className === 'phone'} />}
         {ask}
         <StatusBar s={s} v={read.v} phone={slim || className === 'phone'} />
       </div>

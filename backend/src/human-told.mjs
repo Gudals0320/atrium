@@ -48,7 +48,7 @@ export function noteTyped(s, prompt, now = Date.now()) {
   return true;
 }
 // 지금 하는 일: 이번 턴에 마지막으로 부른 도구와 그 대상(글은 창이 lib/read-view.js callNow로 만든다). 판이 도구 hook을 모르는 종류는 null
-const DOING = ['file_path', 'notebook_path', 'description', 'command', 'code', 'pattern', 'query', 'url'];
+const DOING = ['task_id', 'bash_id', 'file_path', 'notebook_path', 'description', 'command', 'code', 'pattern', 'query', 'url'];
 export function doingOf(rt) {
   const p = rt && rt.lastPre, tn = rt && rt.turn;
   if (!p || !p.at || !p.tool || !tn || !tn.startedAt || p.at < tn.startedAt || (tn.endedAt && tn.endedAt >= tn.startedAt)) return null;

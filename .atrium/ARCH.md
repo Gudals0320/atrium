@@ -48,7 +48,7 @@
 | 기능 F: 다른 종류(F5) | [topics/feature-launchers-kinds.md](topics/feature-launchers-kinds.md) | 다른 종류, omo, AGY, dsh, Hermes, pi |
 | 기능 H·I: 단일 캔버스와 관계 표현, 그 밖의 기능 | [topics/feature-canvas.md](topics/feature-canvas.md) | 캔버스, 영역, 오버뷰, 붙여 묶기, 크기와 정리, @all, 출력 보기, Thread, 메모, 칸반, 예약, 설정, 트레이, `app/src/renderer/Sched*.jsx` |
 | 기능 I6: 내 대화 | [topics/feature-my-talks.md](topics/feature-my-talks.md) | 내 대화(고른 ★ 세션을 펼쳐 둔 화면), PC·휴대폰, `app/src/renderer/MyTalks.jsx`, `app/src/renderer/MobileTalks.jsx`, `app/src/renderer/lib/my-talks.js` |
-| 기능 I6: 내 대화의 하위 | [topics/feature-my-talks-crew.md](topics/feature-my-talks-crew.md) | 하위 줄(일하는 하위 세션), 손님 칸, 휴대폰의 하위 쪽, `app/src/renderer/CrewStrip.jsx`, `app/src/renderer/lib/talk-guests.js` |
+| 기능 I6: 내 대화의 하위 | [topics/feature-my-talks-crew.md](topics/feature-my-talks-crew.md) | 하위 줄(일하는 하위 세션), 손님 칸, 휴대폰의 하위 쪽, `app/src/renderer/lib/crew-strip.js`, `app/src/renderer/lib/talk-guests.js` |
 | 기능 J: 세션 되찾기와 사이드바 | [topics/feature-recall.md](topics/feature-recall.md) | 되찾기, 되살리기, 닫힌 세션, 판 밖 대화, 사이드바, 대화 노드, missed, 데스크톱 앱 가져오기, 옛 판 옮기기, `backend/src/herdr-migrate/**` |
 | 기능 K: 가지 펼치기(K1·K2·K5·K7) | [topics/feature-branch.md](topics/feature-branch.md) | 가지 펼치기, 하위 세션, atrium child, 일 관계, done, 일 단위 |
 | 기능 K6: 착지 | [topics/feature-branch-land.md](topics/feature-branch-land.md) | 착지, atrium land, 합치기, 착지 맡기기, 병합 봇(걷음), merger, `backend/src/land-plan.mjs` |
@@ -59,3 +59,4 @@
 | API: 그 밖의 기능, 조회, 구독과 스트림 | [topics/api-other.md](topics/api-other.md) | 판 API, memo.*, schedule.*, know.query, convo.*, branch, 조회, events.subscribe, 구독 |
 | 화면 구조 | [topics/ui.md](topics/ui.md) | 화면 구조, 캔버스 요소, 세션 노드 얼굴, 터미널, 요약, 틀, `app/src/main/**`, `app/src/renderer/*.css`, `app/src/renderer/term-*.js`, `app/src/renderer/locales/**`, `app/src/renderer/lib/term-*.js` |
 | 화면 구조: 터미널 얼굴 | [topics/ui-terminal.md](topics/ui-terminal.md) | 터미널, 터미널 링크, 복사, `app/src/renderer/TerminalView.jsx`, `app/src/renderer/term-links.js` |
+| 화면 구조: 도는 일 | [topics/ui-run-block.md](topics/ui-run-block.md) | 도는 일 덩어리(서브에이전트·백그라운드 셸·모더레이터·워커), 지금 줄, `app/src/renderer/RunBlock.jsx`, `backend/src/bg-tasks.mjs` |

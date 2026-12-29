@@ -1,4 +1,4 @@
-// 읽기 화면 아래의 하위 줄(CrewStrip.jsx, "내 대화"의 칸): 그 세션의 하위 세션 가운데 일하거나, 답을 기다리거나, 오류로 멈춘 것. 순수 함수(단위 시험 app/test/crew-strip-lib.test.mjs)
+// 읽기 화면 아래의 하위 줄(RunBlock.jsx, "내 대화"의 칸): 그 세션의 하위 세션 가운데 일하거나, 답을 기다리거나, 오류로 멈춘 것. 순수 함수(단위 시험 app/test/crew-strip-lib.test.mjs)
 // 판 요약(PC)과 휴대폰 줄을 함께 받는다. 상태와 글은 "내 대화"의 것(my-talks.js talkState, talk-text.js nowLine)을 그대로 쓰고 여기서는 고르고 줄 세우기만 한다
 import { bossOf, crewCounts, talkState } from './my-talks.js';
 import { nowLine, firstLine } from './talk-text.js';
@@ -7,7 +7,6 @@ import { askLine } from './labels.js';
 import { callNow } from './read-view.js';
 import { shownRole } from './roles.js';
 
-export const CREW_ROWS = 3; // 접었을 때 보이는 줄 수
 const ASKS = new Set(['waiting', 'trust_wait', 'worktree_exit']);
 // 일 관계의 역할: 판 요약은 branch.role, 휴대폰 줄은 role(휴대폰 줄의 branch는 git 브랜치 이름이다). 모르면 워커
 export const roleName = (s) => shownRole(roleOf(s));
@@ -43,10 +42,4 @@ export function crewRows(sessions, bossId, t) {
     const role = roleOf(s); out.push({ id: s.sessionId, name: s.name, role: shownRole(role), mod: role === 'moderator', k: st.k, held: !!st.held, text: lineOf(s, st, n, t), at: st.at, s });
   }
   return out.sort((a, b) => RANK(a) - RANK(b) || (a.k === 'wait' ? (a.at || Infinity) - (b.at || Infinity) || 0 : 0) || (a.s.createdAt || 0) - (b.s.createdAt || 0) || (a.name < b.name ? -1 : 1));
-}
-// 줄들 → { work, wait, error(머리의 수), rows(보일 줄), more, one } | null
-export function crewStrip(list, { open = false, max = CREW_ROWS } = {}) {
-  if (!list.length) return null;
-  const of = (...k) => list.filter((x) => k.includes(x.k)).length, rows = open ? list : list.slice(0, max);
-  return { work: of('work', 'crew'), wait: of('wait'), error: of('error'), rows, more: list.length - rows.length, one: list.length === 1 };
 }
