@@ -102,6 +102,7 @@ export function syncAgyConvId(b, s, { by = 'statusline', candidate = null, agySe
   s._readFind = null;
   s._agyNow = null;
   if (s.rt && s.rt.taskRest) s.rt.taskRest = null;
+  if (b.decisions && b.decisions.agyJudgedIdx) b.decisions.agyJudgedIdx.delete(s.sessionId);
   s._agyClearAt = null;
   try {
     if (b.store && b.store.addEvent) {

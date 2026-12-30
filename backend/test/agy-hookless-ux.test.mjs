@@ -126,6 +126,20 @@ test('Decisions.onHuman(AGY terminal): Enter 직후 SQLite에 쓰인 사용자 �
     await look3.done;
     assert.equal(B.store.getDecision(c3.id).state, 'open', '슬래시 명령은 카드를 닫지 않는다');
     assert.equal(look3.ids.size, 0, '슬래시 명령은 턴 끝 lookAgain에서도 제외');
+
+    // /clear 뒤 새 AGY 대화 DB로 전환되어 step idx가 1부터 다시 시작해도 옛 상한(5)에 막히지 않고 판정된다
+    const agy2 = makeAgyDb();
+    try {
+      B.b.agyFileOf = () => agy2.file;
+      setTimeout(() => agy2.addUser(1, '2안 보류'), 15);
+      const c4 = B.addCard('새 대화 선택', ['1안 진행', '2안 보류']);
+      B.dec.onHuman(B.s.sessionId, 'terminal');
+      const look4 = B.dec.looks.get(B.s.sessionId).at(-1);
+      await look4.done;
+      assert.equal(B.store.getDecision(c4.id).state, 'answered', '새 대화 DB에서 idx 1이 정상 판정된다');
+    } finally { agy2.close(); }
+    B.dec.onClosed(B.s);
+    assert.equal(B.dec.agyJudgedIdx.has(B.s.sessionId), false, '세션 종료 시 agyJudgedIdx 정리');
   } finally { B.close(); agy.close(); }
 });
 

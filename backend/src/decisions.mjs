@@ -194,7 +194,7 @@ export class Decisions {
     this.b = b; this.branch = branch; this.answerGraceMs = answerGraceMs;
     this.agyReadDelays = agyReadDelays; // hook 없는 AGY 터미널 입력이 SQLite에 기록되길 기다리는 간격(ms)
     this.readAgyUser = readAgyUser; // 시험용 주입 또는 기본 AGY SQLite 읽기
-    this.agyJudgedIdx = new Map(); // 세션 ID → 이미 카드 판정에 쓴 AGY steps.idx 상한(같은 턴 글 재판정 방지)
+    this.agyJudgedIdx = new Map(); // 세션 ID → { file, idx } 이미 카드 판정에 쓴 AGY steps.idx 상한(같은 턴 글 재판정 방지, /clear로 DB가 바뀌면 초기화)
     this.now = now || (() => Date.now()); // P292: 시험이 가짜 시계로 바꾼다
     this.wakeTimer = null; // P292: 숨긴 카드를 띄울 타이머
     this.notified = new Map(); // P357: 세션 ID → 최근에 웹 푸시로 알린 카드 질문 [{ q, at }](같은 뜻으로 바뀐 자동 카드를 다시 알리지 않는다)
@@ -730,9 +730,12 @@ export class Decisions {
       let agyWait = null;
       if (text == null && where === 'terminal' && s && s.kind === 'agy') {
         if (s._modelFind && !s._modelFind.file) s._modelFind = null; // 갓 뜬 AGY 세션의 null 캐시(30초)를 비워 새 DB를 찾게 한다
-        const curIdx = this.agyStepIdx(s);
-        const prevIdx = this.agyJudgedIdx.get(sessionId);
-        agyWait = { afterIdx: Math.max(curIdx ?? -1, prevIdx ?? -1), enteredAt: at };
+        const file = this.agyFileOf(s);
+        const curIdx = this.agyStepIdx(s, file);
+        const prev = this.agyJudgedIdx.get(sessionId);
+        // /clear·/new 등으로 AGY 대화 DB가 바뀌었거나 새 DB의 idx가 앞선 상한보다 작아졌으면 옛 상한을 버린다
+        const prevIdx = prev && prev.file === file && (curIdx == null || curIdx >= prev.idx) ? prev.idx : -1;
+        agyWait = { file, afterIdx: Math.max(curIdx ?? -1, prevIdx), enteredAt: at };
       }
       const e = { text, where, ids: new Set(watch.map((d) => d.id)), closed: new Set(closed), deliveryId, front, in: !deliveryId, after: false, done: null, ...(agyWait ? { agyWait } : {}) };
       const list = [...(this.looks.get(sessionId) || []), e];
@@ -745,27 +748,36 @@ export class Decisions {
     }
     return closed;
   }
+  // AGY 세션의 현재 대화 DB 경로(원격이거나 없으면 null)
+  agyFileOf(s) { try { return this.b.agyFileOf ? this.b.agyFileOf(s) : null; } catch { return null; } }
   // AGY 세션의 현재 마지막 steps.idx(DB가 없거나 원격이면 null)
-  agyStepIdx(s) {
+  agyStepIdx(s, file = this.agyFileOf(s)) {
     if (this.readAgyUser) return this.readAgyUser(s, { lastOnly: true });
-    try {
-      const f = this.b.agyFileOf ? this.b.agyFileOf(s) : null;
-      return f ? agyLastStep(f) : null;
-    } catch { return null; }
+    try { return file ? agyLastStep(file) : null; } catch { return null; }
   }
-  // AGY 대화 기록에서 afterIdx 뒤에 새로 기록된 사람 글을 한 번 읽는다 → { idx, text } | null
+  // 이미 판정에 쓴 AGY step idx 상한을 대화 DB 파일과 함께 기억한다
+  noteAgyJudged(sid, file, idx) {
+    const prev = this.agyJudgedIdx.get(sid);
+    const next = prev && prev.file === file ? Math.max(prev.idx, idx) : idx;
+    this.agyJudgedIdx.set(sid, { file: file || null, idx: next });
+  }
+  // AGY 대화 기록에서 afterIdx 뒤에 새로 기록된 사람 글을 한 번 읽는다 → { file, idx, text } | null
   readAgyUserNow(sid, wait) {
     const s = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null;
     if (!s || s.kind !== 'agy') return null;
     if (s._modelFind && !s._modelFind.file) s._modelFind = null;
-    const afterIdx = Math.max(wait.afterIdx ?? -1, this.agyJudgedIdx.get(sid) ?? -1);
+    const file = this.agyFileOf(s);
+    const sameFile = file === (wait.file ?? null);
+    const prev = this.agyJudgedIdx.get(sid);
+    const prevIdx = prev && prev.file === file ? prev.idx : -1;
+    const afterIdx = sameFile ? Math.max(wait.afterIdx ?? -1, prevIdx) : prevIdx;
     const sinceAt = afterIdx < 0 && wait.enteredAt ? wait.enteredAt - 5000 : 0;
     try {
       const got = this.readAgyUser
         ? this.readAgyUser(s, { afterIdx, sinceAt })
-        : (() => { const f = this.b.agyFileOf ? this.b.agyFileOf(s) : null; return f ? agyLatestUserMsg(f, { afterIdx, sinceAt }) : null; })();
+        : (file ? agyLatestUserMsg(file, { afterIdx, sinceAt }) : null);
       if (!got || !got.text) return null;
-      return humanPrompt(got.text) ? { idx: Number(got.idx ?? afterIdx + 1), text: String(got.text) } : null;
+      return humanPrompt(got.text) ? { file, idx: Number(got.idx ?? afterIdx + 1), text: String(got.text) } : null;
     } catch { return null; }
   }
   // hook 없는 AGY 터미널 입력 직후 SQLite에 새 사용자 글이 쓰이길 짧게 기다려 읽는다
@@ -847,7 +859,7 @@ export class Decisions {
     if ((e.text == null || !String(e.text).trim()) && e.agyWait) {
       const got = await this.waitAgyUserText(sid, e.agyWait, want);
       if (got) {
-        this.agyJudgedIdx.set(sid, Math.max(this.agyJudgedIdx.get(sid) ?? -1, got.idx));
+        this.noteAgyJudged(sid, got.file, got.idx);
         // /clear 같은 슬래시 명령은 카드 답이 아니다(턴 끝 lookAgain에서도 건너뛴다)
         if (sendsBare({ origin: 'human', text: got.text })) { e.ids.clear(); return; }
         e.text = got.text;
@@ -878,7 +890,7 @@ export class Decisions {
         if ((e.text == null || !String(e.text).trim()) && e.agyWait) {
           const got = this.readAgyUserNow(sid, e.agyWait);
           if (got) {
-            this.agyJudgedIdx.set(sid, Math.max(this.agyJudgedIdx.get(sid) ?? -1, got.idx));
+            this.noteAgyJudged(sid, got.file, got.idx);
             if (sendsBare({ origin: 'human', text: got.text })) { e.ids.clear(); continue; }
             e.text = got.text;
           }
@@ -975,7 +987,7 @@ export class Decisions {
   // 세션이 닫히거나 보관됐다
   onClosed(s) {
     this.clearSoon(s.sessionId); this.dropAuto(s.sessionId);
-    for (const m of [this.looks, this.unanswered, this.lastTurn]) m.delete(s.sessionId);
+    for (const m of [this.looks, this.unanswered, this.lastTurn, this.agyJudgedIdx]) m.delete(s.sessionId);
     const held = this.store().heldAnswers(s.sessionId);
     if (held.length) { for (const d of held) this.store().setHeld(d.id, false); this.b.store.addEvent(s.sessionId, 'decision_flush', { ids: held.map((d) => d.id), deliveryId: null, why: 'closed' }); this.changed(); } // P286: 닫힌 세션에는 보내지 않는다
     const open = this.store().openDecisions(s.sessionId);

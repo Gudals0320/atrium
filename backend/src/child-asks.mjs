@@ -245,28 +245,31 @@ export class ChildAsks {
       sent = await b.answer({ session: T.sessionId, toolUseId: ask.toolUseId, since: ask.since, ...input });
       if (!sent || !sent.sent) { if (r) r.answeredBy = null; throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: (sent && sent.reason) || '?' })); }
     } else if (T.kind === 'agy') {
-      if (!T.paneId) { if (r) r.answeredBy = null; throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name })); }
-      // 보내기 직전 실시간 화면을 다시 확인한다: 그사이 질문이 닫혔거나 신뢰·권한 창으로 바뀌었으면 절대 키를 보내지 않는다
-      if (!T.rt.term || T.rt.term.status !== 'blocked') { if (r) r.answeredBy = null; throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' })); }
-      const scr = await b.adapter.readScreen(T.paneId, { source: 'visible' });
-      if (isAgyTrustDialog(scr)) {
-        T.rt.trustScreen = { at: this.now() }; T.rt.agyAsk = null;
+      try {
+        if (!T.paneId) throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name }));
+        // 보내기 직전 실시간 화면을 다시 확인한다: 그사이 질문이 닫혔거나 신뢰·권한 창으로 바뀌었으면 절대 키를 보내지 않는다
+        if (!T.rt.term || T.rt.term.status !== 'blocked') throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' }));
+        const scr = await b.adapter.readScreen(T.paneId, { source: 'visible' });
+        if (isAgyTrustDialog(scr)) {
+          T.rt.trustScreen = { at: this.now() }; T.rt.agyAsk = null;
+          throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'trust_dialog' }));
+        }
+        const live = parseAgyQuestionDialog(scr);
+        const q0 = ask.questions && ask.questions[0];
+        if (!live || !q0 || live.question !== q0.question || live.options.length !== (q0.options || []).length || live.options.some((o, i) => o !== q0.options[i])) {
+          throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' }));
+        }
+        const steps = agyAnswerSteps(ask, parsed, lang, live.selected);
+        for (let i = 0; i < steps.length; i++) {
+          if (i) await new Promise((res) => setTimeout(res, this.stepMs));
+          await b.adapter.paneKeys(T.paneId, steps[i].keys);
+        }
+        // AGY는 이미 enter로 확정했으므로 OmO의 추가 enter(submitMs) 루프를 돌지 않는다(다음 창/입력 칸 오입력 방지)
+        sent = { sent: true, steps: steps.map((x) => x.keys.join('+')) };
+      } catch (err) {
         if (r) r.answeredBy = null;
-        throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'trust_dialog' }));
+        throw err;
       }
-      const live = parseAgyQuestionDialog(scr);
-      const q0 = ask.questions && ask.questions[0];
-      if (!live || !q0 || live.question !== q0.question || live.options.length !== (q0.options || []).length) {
-        if (r) r.answeredBy = null;
-        throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' }));
-      }
-      const steps = agyAnswerSteps(ask, parsed, lang, live.selected);
-      for (let i = 0; i < steps.length; i++) {
-        if (i) await new Promise((res) => setTimeout(res, this.stepMs));
-        await b.adapter.paneKeys(T.paneId, steps[i].keys);
-      }
-      // AGY는 이미 enter로 확정했으므로 OmO의 추가 enter(submitMs) 루프를 돌지 않는다(다음 창/입력 칸 오입력 방지)
-      sent = { sent: true, steps: steps.map((x) => x.keys.join('+')) };
     } else {
       if (!T.paneId) throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name }));
       const steps = omoAnswerSteps(ask, parsed);

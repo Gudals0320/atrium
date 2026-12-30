@@ -163,5 +163,12 @@ test('ChildAsks.answerVerb(AGY): 부모가 방향키+Enter로 답하고, 직전 
     currentScreen = PERM_CMD_SCREEN;
     await assert.rejects(() => ca.answerVerb(parent, { name: 'worker', answers: ['1'] }), { code: 'not_sent' });
     assert.equal(sentKeys.length, 0, '권한 승인 창에는 키를 하나도 보내지 않는다');
+
+    // 4. 자유 글 거절(answer_in_terminal) 예외 시 r.answeredBy가 남지 않는다
+    currentScreen = Q_NUMBERED;
+    child.rt.agyAsk = agyScreenAsk(parseAgyQuestionDialog(Q_NUMBERED), 4000);
+    ca.sync(child);
+    await assert.rejects(() => ca.answerVerb(parent, { name: 'worker', answers: ['자유 글'] }), { code: 'answer_in_terminal' });
+    assert.equal(child.rt.askRoute.answeredBy, null, '예외 시 answeredBy를 비운다');
   } finally { store.close(); }
 });
