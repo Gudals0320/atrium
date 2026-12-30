@@ -1215,8 +1215,12 @@ export class Backend {
     let changed = false;
     try { changed = pollAgy(s, { every, force, cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
     if (changed) { this.store.saveRuntime(s.sessionId, s.rt); if (tell) this.broadcastSession(s, { cause: 'record:agy' }); }
-    if (hadItems && !(s._agyNow && s._agyNow.items && s._agyNow.items.length) && this.branch && this.branch.units && this.branch.units.stops && this.branch.units.stops.onInnerQuiet) {
-      try { this.branch.units.stops.onInnerQuiet(s); } catch (e) { this.log('agy inner quiet notice error', e.message); }
+    const stops = this.branch && this.branch.units && this.branch.units.stops;
+    if (stops && stops.checkBgStall) {
+      try { stops.checkBgStall(s); } catch (e) { this.log('agy bg stall check error', e.message); }
+    }
+    if (hadItems && !(s._agyNow && s._agyNow.items && s._agyNow.items.length) && stops && stops.onInnerQuiet) {
+      try { stops.onInnerQuiet(s); } catch (e) { this.log('agy inner quiet notice error', e.message); }
     }
     return changed;
   }

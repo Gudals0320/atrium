@@ -100,16 +100,16 @@ test('P386 자리: 위치가 비면 <리포>/.claude/worktrees/<이름>(지금 �
   assert.equal(boardWtPath('C:\\Work\\app\\', 'w1', 'E:/wt'), 'E:/wt/C_Work_app/w1');
   assert.equal(cleanWtRoot('  '), ''); assert.equal(cleanWtRoot('E:'), 'E:/');
   const r = path.join(os.tmpdir(), 'r386');
-  assert.equal(childWtDir(r, 'w1'), path.join(r, '.claude', 'worktrees', 'w1'), '비면 P382 자리 그대로');
-  assert.equal(childWtDir(r, 'w1', ''), path.join(r, '.claude', 'worktrees', 'w1'));
-  assert.ok(same(childWtDir(r, 'w1', 'E:/worktrees'), 'E:/worktrees/' + repoIdOf(r) + '/w1'));
+  assert.equal(childWtDir(r, 'wt-1'), path.join(r, '.atrium', 'worktrees', 'wt-1'), '비면 .atrium/worktrees/ 슬롯 자리');
+  assert.equal(childWtDir(r, 'wt-1', ''), path.join(r, '.atrium', 'worktrees', 'wt-1'));
+  assert.ok(same(childWtDir(r, 'wt-1', 'E:/worktrees'), 'E:/worktrees/' + repoIdOf(r) + '/wt-1'));
   const p = childWtPlan({ root: r, name: 'w1', wtRoot: 'E:/worktrees' });
-  assert.equal(p.via, 'add'); assert.deepEqual(p.git, ['-C', r, 'worktree', 'add', '-b', 'worktree-w1', childWtDir(r, 'w1', 'E:/worktrees'), 'HEAD']);
+  assert.equal(p.via, 'add'); assert.deepEqual(p.git, ['-C', r, 'worktree', 'add', '-b', 'worktree-w1', childWtDir(r, 'wt-1', 'E:/worktrees'), 'HEAD']);
   // 빠른 워크트리 세션
   assert.deepEqual(launchPlan({ kind: 'claude', root: r, name: 'q1', wtRoot: 'E:/worktrees' }), { via: 'claude-w', cwd: r, worktree: 'q1' }, 'claude -w는 위치를 따르지 않는다');
   const q = launchPlan({ kind: 'codex', root: r, name: 'q1', base: 'dev', wtRoot: 'E:/worktrees' });
   assert.ok(same(q.cwd, 'E:/worktrees/' + repoIdOf(r) + '/q1')); assert.deepEqual(q.git, ['-C', r, 'worktree', 'add', '-b', 'worktree-q1', q.cwd, 'dev']);
-  assert.ok(same(launchPlan({ kind: 'codex', root: r, name: 'q1' }).cwd, path.join(r, '.claude', 'worktrees', 'q1')), '비면 그대로');
+  assert.ok(same(launchPlan({ kind: 'codex', root: r, name: 'q1' }).cwd, path.join(r, '.atrium', 'worktrees', 'q1')), '비면 .atrium/worktrees/');
 });
 
 test('P386 설정 worktreeRoot: 기본 빈 값, 드라이브로 시작하는 절대 경로만 받는다. 드라이브가 없으면 띄우기를 거절한다', () => {
@@ -123,20 +123,20 @@ test('P386 설정 worktreeRoot: 기본 빈 값, 드라이브로 시작하는 절
 });
 
 // ---------- atrium child --worktree (다른 하네스) ----------
-test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/w1에 만들고(없는 폴더도) 그 폴더에서 띄운다 → 커밋 → 착지 판정 ok → 치우기', async () => {
+test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/wt-1에 만들고(없는 폴더도) 그 폴더에서 띄운다 → 커밋 → 착지 판정 ok → 치우기', async () => {
   const wtRoot = slash(path.join(tmp('mtask-p386root-'), 'wt')); // 아직 없는 폴더(git이 만든다)
   const { b, dir, add, stop } = await board({ worktreeRoot: wtRoot });
   try {
     const lead = add('lead');
     const r = await b.branch.spawnChild(lead, { name: 'w1', kind: 'codex', worktree: 'w1', prompt: '고쳐라', wait: false });
     const main = mainRootOf(dir);
-    const want = path.join(wtRoot, hookRepoId(G(main, 'rev-parse', '--show-toplevel')), 'w1');
+    const want = path.join(wtRoot, hookRepoId(G(main, 'rev-parse', '--show-toplevel')), 'wt-1');
     assert.ok(same(b.spawned[0].cwd, want), b.spawned[0].cwd + ' vs ' + want);
     assert.equal(b.spawned[0].worktree, null);
     assert.ok(same(r.worktreePath, want)); assert.equal(r.worktreeBranch, 'worktree-w1');
     assert.equal(fs.existsSync(path.join(dir, '.claude', 'worktrees', 'w1')), false, '저장소 안에는 만들지 않는다');
     const w = await wtOf(dir, 'worktree-w1');
-    assert.ok(w && same(w.path, want), '브랜치 worktree-w1의 워크트리가 위치 아래에');
+    assert.ok(w && same(w.path, want), '브랜치 worktree-w1의 워크트리가 위치 아래 슬롯 wt-1에');
     assert.ok(findClaudeWt(await worktreeList(dir), 'w1'), '판은 브랜치로 찾는다(상자·착지·치우기의 길)');
     // 커밋 → 착지 판정
     const child = [...b.sessions.values()].find((s) => s.name === 'w1');
@@ -157,11 +157,11 @@ test('P386 --kind codex --worktree w1: 위치를 채우면 <위치>/<리포 ID>/
   } finally { await stop(); }
 });
 
-test('P386 위치를 비우면 다른 하네스의 --worktree는 지금처럼 저장소 안 .claude/worktrees', async () => {
+test('P386 위치를 비우면 다른 하네스의 --worktree는 저장소 안 .atrium/worktrees/wt-1 슬롯', async () => {
   const { b, dir, add, stop } = await board({ worktreeRoot: '' });
   try {
     const r = await b.branch.spawnChild(add('lead'), { name: 'w2', kind: 'omo', worktree: 'w2', prompt: '고쳐라', wait: false });
-    assert.ok(same(r.worktreePath, path.join(dir, '.claude', 'worktrees', 'w2')));
+    assert.ok(same(r.worktreePath, path.join(dir, '.atrium', 'worktrees', 'wt-1')));
   } finally { await stop(); }
 });
 
@@ -195,10 +195,10 @@ test('P386 빠른 워크트리 세션(codex): 미리 보기의 boardBase, 위치
   assert.equal(pv.boardBase, base); assert.equal(pv.problem, null);
   const r = await ws.create({ workspace: 'k', name: 'q1', kind: 'codex' });
   assert.equal(r.worktree.via, 'git');
-  assert.ok(same(spawned[0].cwd, base + 'q1')); assert.ok(same(r.worktree.path, base + 'q1'));
+  assert.ok(same(spawned[0].cwd, base + 'wt-1')); assert.ok(same(r.worktree.path, base + 'wt-1'));
   const w = await wtOf(dir, 'worktree-q1');
-  assert.ok(w && same(w.path, base + 'q1'));
-  // 같은 이름: 브랜치도 있고 폴더도 있다(세션 이름 쓰임은 빼고 본다)
+  assert.ok(w && same(w.path, base + 'wt-1'));
+  // 같은 이름: 브랜치가 이미 있다(세션 이름 쓰임은 빼고 본다)
   sessions.clear();
   assert.ok(['dir_exists', 'branch_exists'].includes(await ws.nameProblem(dir, 'q1')));
   fs.mkdirSync(base + 'q2', { recursive: true });
@@ -208,5 +208,5 @@ test('P386 빠른 워크트리 세션(codex): 미리 보기의 boardBase, 위치
   // 위치를 비우면 미리 보기에 boardBase가 없다(창은 .claude/worktrees/<이름>을 보인다)
   b.features.settings.get = () => ({ ...DEFAULTS, worktreeRoot: '' });
   assert.equal((await ws.preview({ workspace: 'k', name: 'q3' })).boardBase, null);
-  G(dir, 'worktree', 'remove', '--force', base + 'q1');
+  G(dir, 'worktree', 'remove', '--force', base + 'wt-1');
 });

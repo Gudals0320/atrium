@@ -15,7 +15,8 @@ import { canvasItems, regions, settleRegions, dockOf, slotRegions, slotItems, an
 import { slotInRegion } from './canvas.mjs';
 import { boxFrame } from './tree-line.mjs'; // P75
 import { pathKey, goneWorkspaces, workspaceNames, GONE_GRACE_MS } from './workspaces.mjs';
-import { findClaudeWt, isClaudeWt } from './worktree-names.mjs'; // P337: 자리가 아니라 브랜치 worktree-<이름>으로 알아본다
+import { findClaudeWt, isClaudeWt, isSlotWorktree } from './worktree-names.mjs'; // P337: 자리가 아니라 브랜치 worktree-<이름>으로 알아본다
+import { boardWtRoot } from './child-worktree.mjs';
 import { isRemoteKey, sessionMachine } from './remote/machines.mjs'; // P447. P454: 원격 세션
 import { attachWtOrphans, isMergeBotWt, ownersOf, ORPHAN_GRACE_MS } from './wt-orphans.mjs'; // uc3d492: 주인 없이 남은 워크트리·걷은 병합 봇 체크아웃
 import { runJob } from './loop-watch.mjs';
@@ -127,7 +128,8 @@ export function attachWorktrees(b, { tickMs = TICK_MS, list = gitWorktrees, exis
       const out = rootGone ? '' : await list(w.root);
       if (out == null) continue; // 읽지 못했으면 그대로 둔다(잠깐의 실패로 영역을 지우지 않는다)
       const all = rootGone ? [] : await liveOf(out);
-      const live = all.filter((x) => !isMergeBotWt(x.path, w.root)); // uc3d492: 걷은 병합 봇의 .atrium/merge/* 체크아웃은 상자로 그리지 않는다(wt-orphans가 치우거나 묻는다)
+      const wtRoot = boardWtRoot(b);
+      const live = all.filter((x) => !isMergeBotWt(x.path, w.root) && !(isSlotWorktree(x.path, w.root, wtRoot) && !x.branch && x.detached)); // uc3d492: 걷은 병합 봇 체크아웃과 대기 중인 detached 슬롯은 상자로 그리지 않는다
       listOf.set(w.key, live);
       if (orphans && !rootGone) { try { orphans.scan(w, all, (k) => ownersOf(k, [...b.sessions.values()], (s, wt) => s.workspaceKey === w.key && placeOf(w.key, s) === wt)); } catch (e) { log(`wt orphans scan error ${e.stack}`); } }
       const have = b.store.worktreeAreas().filter((a) => a.wsKey === w.key);

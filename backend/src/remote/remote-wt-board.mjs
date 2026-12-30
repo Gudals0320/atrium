@@ -12,7 +12,8 @@ import crypto from 'node:crypto';
 import { prepareRemoteWt, landRemoteWt, removeRemoteWt, remoteWtStatus, readRemoteFile, dropFetchedRef, repoMapOf, slash, gitLocal } from './remote-wt.mjs';
 import { remoteDisplay, sessionMachine } from './machines.mjs';
 import { gitProbe, workspaceOf } from '../git.mjs';
-import { childWtDir, boardWtRoot } from '../child-worktree.mjs';
+import { boardWtRoot } from '../child-worktree.mjs';
+import { boardWtPath } from '../worktree-names.mjs';
 import { mainCheckoutOf, secretName, RECORD_FILE_MAX } from '../records.mjs';
 import { makeT } from '../texts/index.mjs';
 import { TEXTS } from '../texts/remote-wt.mjs';
@@ -83,7 +84,7 @@ export class RemoteWorktrees {
     try {
       const { m } = this._machine(rec.machine);
       const st = await remoteWtStatus({ target: m.target, wt: rec.places.wt, run: this.mg.run });
-      const dir = childWtDir(rec.root, rec.name, boardWtRoot(this.b));
+      const dir = path.normalize(boardWtPath(rec.root, rec.name, boardWtRoot(this.b)));
       this.ensureWs(await workspaceOf(rec.root), rec.name);
       const landing = await landRemoteWt({ target: m.target, machine: rec.machine, name: rec.name, root: rec.root, places: rec.places, dir, last: rec.landing || null, git: this.git, ssh: this.ssh });
       const next = { ...rec, landing: { dir: landing.dir, tip: landing.tip, dirty: st.dirty || 0, remoteTip: st.tip, at: Date.now() } };

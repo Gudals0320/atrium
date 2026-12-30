@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { workspaceOf, gitProbe } from './git.mjs';
-import { boardMakesWorktree, makeChildWorktree, undoChildWorktree, omoMainWarning, omoBranchNote, boardWtRoot } from './child-worktree.mjs'; // P382: 다른 하네스의 --worktree, OMO 경고
+import { boardMakesWorktree, makeChildWorktree, undoChildWorktree, omoMainWarning, omoBranchNote, boardWtRoot, occupiedWorktrees } from './child-worktree.mjs'; // P382: 다른 하네스의 --worktree, OMO 경고
 import { uploadsReadRule } from './uploads.mjs'; // P162
 import { ROLE_RE } from './links.mjs';
 import { SIZE_STEPS } from './canvas.mjs';
@@ -905,7 +905,7 @@ export class Branch {
     let out, gw = null, rw = null;
     try {
       if (remoteWt) { rw = await b.remoteWt.prepare(parent, { machine, name: worktree, cwd, lang }); cwd = rw.cwd; ws = remoteWorkspace(machine, cwd); info.wtVia = 'remote'; info.wtPath = rw.display; info.remoteWt = rw.rec; } // P450: 원격 클론·기준 push·워크트리·데이터 링크
-      else if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b), from: bundleTo && (await branchExists(cwd, bundleTo.branch)) === true ? bundleTo.branch : null }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
+      else if (worktree && boardMakesWorktree(kind)) { gw = await makeChildWorktree({ cwd, name: worktree, probe, wtRoot: boardWtRoot(b), from: bundleTo && (await branchExists(cwd, bundleTo.branch)) === true ? bundleTo.branch : null, occupied: () => occupiedWorktrees(b) }); info.wtVia = 'git'; info.wtPath = gw.dir.split(path.sep).join('/'); } // P382
       // 신뢰 관문이면 처음에는 -w 없이 띄운다(그 저장소의 신뢰 질문이 뜬다)
       // P41: 호출자면 그 호출자의 하네스·모델·옵션·env를 그대로 쓴다(준 --effort만 덮는다). 게이트웨이 모델과 게이트웨이 물려받기는 그 게이트웨이 호출자의 env로, 권한 모드는 부모의 것
       const base = { cwd: gw ? gw.dir : cwd, name, worktree: gate || gw || rw ? null : worktree, parentSessionId: parent.sessionId, branch: info, ...(machine ? { machine } : {}), ...(worker ? { worker } : {}) }; // P447. lean-workers: worker
@@ -915,7 +915,8 @@ export class Branch {
         : viaLauncher ? { ...base, launcher: route.launcher.id, effort: o.effort ? effort : undefined, ...(route.sdk && o.model ? { model } : {}) }
         : route.launcherDef ? { ...base, launcherDef: route.launcherDef, model, effort, permissionMode: parent.permissionMode }
         : { ...base, kind, model, effort, permissionMode: parent.permissionMode, ...(route.args ? { args: route.args } : {}) };
-      try { out = await b.spawn(sp); } catch (e) { if (rw) await b.remoteWt.undo(rw.rec); if (gw) { await undoChildWorktree(gw, (probe && (probe.mainRoot || probe.root)) || cwd); b.log(`branch child ${name}: spawn failed, removed its worktree ${gw.dir}`); } throw e; }
+      try { out = await b.spawn(sp); } catch (e) { if (rw) await b.remoteWt.undo(rw.rec); if (gw) { await undoChildWorktree(gw, (probe && (probe.mainRoot || probe.root)) || cwd); b.log(`branch child ${name}: spawn failed, rolled back its worktree ${gw.dir}`); } throw e; }
+      finally { if (gw && typeof gw.release === 'function') gw.release(); }
     } finally { this.pending.splice(this.pending.indexOf(parent.sessionId), 1); this.pendingNames.delete(name); }
     const child = b.sessions.get(out.sessionId);
     if (!child) throw apiError('spawn_failed', tb(lang, 'spawnFailed'));
@@ -934,7 +935,7 @@ export class Branch {
     b.linkEvent(l, 'role', role, { notice, via: 'command' });
     b.store.addEvent(parent.sessionId, 'branch_child', { child: name, sessionId: child.sessionId, role, depth, cwd: cwd.split(path.sep).join('/'), workspace: ws.key, worktree, ...(gw ? { wtVia: 'git', wtPath: info.wtPath, wtReused: gw.reused } : {}), ...(warning ? { warning } : {}), kind, model, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(other ? { harness: { ...other.record, argv: other.argv, ...(other.launcher && other.launcher.startCommand ? { start: other.launcher.startCommand } : {}) } } : {}) }); // P309: start(실행 명령, omh 등)
     b.store.addEvent(child.sessionId, 'branch_parent', { parent: parent.name, parentSessionId: parent.sessionId, role, depth });
-    b.log(`branch child ${parent.name} → ${name} (${kind}, ${depth}단계, ws=${ws.key}${worktree ? `, worktree ${worktree}${gw ? ` (git ${gw.reused ? 'reused' : 'add'} ${info.wtPath})` : ''}` : ''}${warning ? ', omo in main checkout' : ''})`);
+    b.log(`branch child ${parent.name} → ${name} (${kind}, ${depth}단계, ws=${ws.key}${worktree ? `, worktree ${worktree}${gw ? ` (git ${gw.via || (gw.reused ? 'reused' : 'add')} ${info.wtPath})` : ''}` : ''}${warning ? ', omo in main checkout' : ''})`);
     // 명령의 응답이 부모에게 닿지 않았으면(명령이 시간 제한으로 끊김 등) F2처럼 판이 알림을 보낸다
     if (res) res.once('close', () => { if (!res.writableFinished && b.sessions.has(parent.sessionId)) { const d = b.queue.enqueue(parent.sessionId, notice); b.linkEvent(l, 'notice', notice, { deliveryId: d.deliveryId, why: 'command response lost' }, { quiet: true }); } });
 

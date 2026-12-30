@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sleeper, agyTasksOf } from '../src/sleep.mjs';
 import { pollAgy, agyItems } from '../src/agy-tasks.mjs';
-import { UnitStops } from '../src/unit-stops.mjs';
+import { UnitStops, BG_STALL_MS } from '../src/unit-stops.mjs';
 import { registerProgressReader, registerKindProgress, PROGRESS_READERS, KIND_PROGRESS } from '../src/inner-progress.mjs';
 import { DeliveryQueue, canTypeNow, steerBlock, ASIDE_NOW_KINDS } from '../src/delivery.mjs';
 import { newRuntime, applyTermStatus, applyAgentReleased, applyExitText, applyHook, deriveState } from '../src/state.mjs';
@@ -209,6 +209,68 @@ test('AGY 헛 멈춤 방지: progress 폴링 전 막 띄운 서브에이전트�
   r.step('idle');
   await tick(50);
   assert.equal(r.sent.length, 1);
+});
+
+test('AGY 백그라운드 hang 감시: 15분(BG_STALL_MS) 이상 매달린 shell만 작업당 1회 부모에게 알리고, 완료·새 턴·예약은 취소·제외한다', async (t) => {
+  assert.equal(BG_STALL_MS, 15 * 60 * 1000);
+  const now = Date.now() + 30 * 60 * 1000;
+  const r = stopRig({ kind: 'agy', hooked: false });
+  r.us.bgStallMs = BG_STALL_MS;
+  r.us.now = () => now;
+  r.b.sessions.get('lead').lang = 'ko';
+  t.after(() => r.us.stop());
+
+  // 턴이 끝나고 shell 작업이 10분 경과(기준 미만) → 알림 없음
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-1', label: 'npm run build', startedAt: now - 10 * 60 * 1000 }] };
+  r.kid.rt.taskRest = { at: now, from: r.kid.rt.turn.startedAt, last: 5 };
+  assert.equal(r.us.checkBgStall(r.kid, now), 0);
+  await tick(40);
+  assert.equal(r.sent.length, 0);
+
+  // timer·cron은 20분 지나도 hang 알림 대상이 아니다
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'timer', id: 'task-t', label: 'remind', startedAt: now - 20 * 60 * 1000 }, { kind: 'cron', id: 'task-c', label: 'poll', startedAt: now - 30 * 60 * 1000 }] };
+  assert.equal(r.us.checkBgStall(r.kid, now), 0);
+
+  // shell이 16분 경과 → 부모에게 1회 알림(recordStop은 부르지 않는다)
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-1', label: 'npm run build', startedAt: now - 16 * 60 * 1000 }] };
+  assert.equal(r.us.checkBgStall(r.kid, now), 1);
+  // 같은 작업으로 다시 폴링해도 중복 알림 없음
+  assert.equal(r.us.checkBgStall(r.kid, now + 10_000), 0);
+  await tick(45);
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0].sid, 'lead');
+  assert.match(r.sent[0].text, /워커 @kid의 백그라운드 작업이 16분째 실행 중\(hang 의심, atrium read로 확인\)/);
+  assert.match(r.sent[0].text, /npm run build/);
+  assert.equal(r.stops.length, 0, '워커가 살아 있으므로 stopReason은 적지 않는다');
+
+  // 배치 전송 전에 작업이 끝나면 취소된다
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-2', label: 'sleep 999', startedAt: now - 15 * 60 * 1000 }] };
+  assert.equal(r.us.checkBgStall(r.kid, now), 1);
+  r.kid._agyNow = { rest: true, at: now, items: [] };
+  await tick(45);
+  assert.equal(r.sent.length, 1, '끝난 작업의 알림은 전송 전에 버린다');
+
+  // 배치 전송 전에 새 턴이 열리면(rest=false, working) 취소되고, 그 턴이 다시 끝났을 때 같은 작업이 계속 매달려 있으면 다시 알린다
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-3', label: 'vitest', startedAt: now - 18 * 60 * 1000 }] };
+  assert.equal(r.us.checkBgStall(r.kid, now), 1);
+  r.kid._agyNow = { rest: false, at: now, items: [{ kind: 'shell', id: 'task-3', label: 'vitest', startedAt: now - 18 * 60 * 1000 }] };
+  r.kid.rt.taskRest = null;
+  await tick(45);
+  assert.equal(r.sent.length, 1, '새 턴이 열리면 hang 알림을 버린다');
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-3', label: 'vitest', startedAt: now - 18 * 60 * 1000 }] };
+  r.kid.rt.taskRest = { at: now, from: r.kid.rt.turn.startedAt, last: 6 };
+  assert.equal(r.us.checkBgStall(r.kid, now), 1, '버려진 알림은 다음 쉼에서 다시 알릴 수 있다');
+  await tick(45);
+  assert.equal(r.sent.length, 2);
+
+  // 영어 부모 세션은 한글 없는 영어 알림
+  r.b.sessions.get('lead').lang = 'en';
+  r.kid._agyNow = { rest: true, at: now, items: [{ kind: 'shell', id: 'task-4', label: 'cargo test', startedAt: now - 20 * 60 * 1000 }] };
+  assert.equal(r.us.checkBgStall(r.kid, now), 1);
+  await tick(45);
+  assert.equal(r.sent.length, 3);
+  assert.match(r.sent[2].text, /Worker @kid's background task has been running for 20 min/);
+  assert.ok(!/[\uAC00-\uD7A3]/.test(r.sent[2].text));
 });
 
 // ---------- 3. delivery.mjs: AGY 로컬 슬래시 명령 빠른 확인 및 스티어링 제외 불변식 ----------

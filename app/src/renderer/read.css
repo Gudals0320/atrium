@@ -58,6 +58,8 @@
 .rv-ans strong { font-weight: 600; color: inherit; } .rv-ans strong.rv-lb, .rv-ans th strong { font-weight: 680; }
 .rv-ans .mt-md :is(h1, h2) + :is(h3, h4, .rv-bhp) { margin-top: .5em; } .rv-ans .mt-md > :first-child { margin-top: 0; }
 .rv-ans code { font-family: var(--font-mono); font-size: .88em; background: rgba(255, 250, 235, .07); padding: 1px 5px; border-radius: 4px; }
+.rv-ans .mt-md-math { display: inline; } .rv-ans .mt-md-math math { font-size: 1.04em; }
+.rv-ans .mt-md-math-block { display: block; margin: 8px 0; padding: 6px 4px; overflow-x: auto; max-width: 100%; text-align: center; } .rv-ans .mt-md-math-block math { font-size: 1.12em; }
 .rv-ans pre.mt-md-code { margin: 0 0 8px; padding: 9px 12px; overflow: auto; white-space: pre; border: 1px solid var(--panel-line); border-radius: 8px; background: var(--field-bg); line-height: 1.5; } .rv-ans pre code { background: none; padding: 0; }
 .rv-ans blockquote { margin: 0 0 8px; padding: 0 0 0 12px; border-left: 3px solid var(--panel-line-2); color: var(--text-2); }
 /* 좁은 칸에서도 낱말을 자르지 않고 표가 옆으로 밀린다 */
