@@ -12,7 +12,7 @@ test('P316 할 일 정리 칸: 판 설정이 있으면 켬/끔·하네스·모�
   const t = list[0];
   assert.deepEqual(t.fields.map((f) => [f.field, f.value]), [['mode', 'on'], ['launcher', ''], ['kind', 'claude'], ['model', 'haiku'], ['effort', 'low']]); // P338: launcher(봇의 런처 ID)
   assert.deepEqual(t.fields[0].options, ['on', 'off'], '물어봄 없음');
-  assert.deepEqual(t.fields[2].options, ['claude', 'codex'], '하네스는 고르기');
+  assert.deepEqual(t.fields[2].options, ['claude', 'codex', 'agy'], '하네스는 고르기');
   assert.deepEqual(agentsOf(FALLBACK_AGENTS, DEFAULTS), list, '옛 판 표(창의 것)와 같다');
   assert.deepEqual(agentsOf(agentsTable(), { tray: true }).map((a) => a.id), [], '옛 판(할 일 정리 키 없음)에서는 숨김');
 });
@@ -34,7 +34,7 @@ test('P316 사전: 할 일 정리 묶음이 두 사전에 같은 열쇠로', () 
   for (const d of [ko, en]) {
     for (const k of ['name', 'desc', 'modeHint', 'modeNote', 'kindHint', 'modelHint', 'effortHint', 'perHour', 'perHourHint', 'perHourSet']) assert.ok(d.todoTidy[k], k);
     for (const m of ['on', 'off']) { assert.ok(d.todoTidy.modes[m]); assert.ok(d.todoTidy.modeSet[m]); }
-    for (const h of ['claude', 'codex']) assert.ok(d.todoTidy.kinds[h]);
+    for (const h of ['claude', 'codex', 'agy']) assert.ok(d.todoTidy.kinds[h]);
     for (const b of ['mode', 'kind', 'model', 'effort', 'key', 'perHour']) assert.ok(d.todoTidy.bad[b], b);
   }
 });

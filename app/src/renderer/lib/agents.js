@@ -20,7 +20,7 @@ export const FALLBACK_AGENTS = [
   { id: 'todoTidy', dict: 'todoTidy', ready: true, fields: [ // P316: 할 일 정리(판 todoTidy*). 옛 판에는 그 키가 없어 칸이 그려지지 않는다
     { field: 'mode', key: 'todoTidyMode', default: 'on', options: ['on', 'off'] },
     { field: 'launcher', key: 'todoTidyLauncher', default: '' },
-    { field: 'kind', key: 'todoTidyKind', default: 'claude', options: ['claude', 'codex'] },
+    { field: 'kind', key: 'todoTidyKind', default: 'claude', options: ['claude', 'codex', 'agy'] },
     { field: 'model', key: 'todoTidyModel', default: 'haiku' },
     { field: 'effort', key: 'todoTidyEffort', default: 'low', options: AGENT_EFFORTS },
   ] },

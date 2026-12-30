@@ -91,7 +91,7 @@ test('봇 목록과 받는 하네스', () => {
   const bots = botsOf(null, SET);
   assert.deepEqual(bots.map((b) => b.id), ['todoTidy']);
   assert.equal(bots[0].f.launcher.key, 'todoTidyLauncher');
-  assert.deepEqual(allowedKinds(bots[0]), ['claude', 'codex']);
+  assert.deepEqual(allowedKinds(bots[0]), ['claude', 'codex', 'agy']);
   assert.equal(allowedKinds(gen()), null);
   assert.deepEqual(botsOf([{ id: 'merge', dict: 'merger', ready: true, fields: [{ field: 'mode', key: 'mergerMode', default: 'ask' }] }], { mergerMode: 'on' }), [], '옛 판이 병합 봇 줄을 주어도 그리지 않는다');
 });
