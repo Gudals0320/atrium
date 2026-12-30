@@ -26,7 +26,7 @@
 
 - 앞 일이 실패했거나, done 없이 끝났거나, 열린 시도·질문이 남았으면 `/clear`를 넣지 않고 부모에게 알린다. 넣으면 잇는 데 필요한 맥락이 사라진다.
 - `/clear` 뒤 Claude Code의 대화 ID가 바뀐다. 깨우기와 이어 가기는 새 ID를 따라야 한다.
-- AGY `--keep` 워커도 새 일 전 `/clear`를 넣지만(`keep-worker.mjs`), AGY는 hook이 없어 `/clear` 뒤 `harnessPlan.harnessSessionId`가 자동 갱신되지 않고 `delivery.mjs` `_markSlash` 화면 확인 길도 Claude Code 전용이다 [`backend/test/keep-workers.test.mjs`].
+- AGY `--keep` 워커도 새 일 전 `/clear`를 넣지만(`keep-worker.mjs`, `delivery.mjs` `_markSlash`로 화면 확인), AGY는 hook이 없어 `/clear` 뒤 `harnessPlan.harnessSessionId`가 자동 갱신되지 않는다 [`backend/test/keep-workers.test.mjs`, `backend/test/agy-lifecycle.test.mjs`].
 
 ### 일과 done
 
