@@ -1,6 +1,6 @@
 # 시험 요령
 
-개발과 시험에 쓰는 판, 환경 변수, 정리 순서, 시험 도구의 함정을 적는다. 저장소 원칙은 `CLAUDE.md`에, 판 운영 규칙은 판이 주입하는 글에 있고, 이 문서는 그 원칙을 지키는 방법이다. dev 빌드 절차는 `scripts/release-check.mjs` 머리에 있고, 낸 뒤 `experiments/head-tools/prune-dev-keep.mjs --keep 5 --yes`로 최근 5개만 남긴다. 작업마다의 시험 요령은 그 작업의 기록(`.atrium/records/`, `experiments/`)에 있다.
+개발과 시험에 쓰는 판, 환경 변수, 정리 순서, 시험 도구의 함정을 적는다. 저장소 원칙은 `AGENTS.md`(`CLAUDE.md`는 `@AGENTS.md`)에, 판 운영 규칙은 판이 주입하는 글에 있고, 이 문서는 그 원칙을 지키는 방법이다. dev 빌드 절차는 `scripts/release-check.mjs` 머리에 있고, 낸 뒤 `experiments/head-tools/prune-dev-keep.mjs --keep 5 --yes`로 최근 5개만 남긴다. 작업마다의 시험 요령은 그 작업의 기록(`.atrium/records/`, `experiments/`)에 있다.
 
 ## QA를 언제 하고 언제 끝내나
 
