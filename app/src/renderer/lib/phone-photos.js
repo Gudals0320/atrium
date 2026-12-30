@@ -3,7 +3,7 @@
 import { pathsText } from './upload.js';
 
 // Android의 갤러리·카메라만 이 형식으로 연다. 그 밖(iPhone의 단추, Android의 "파일")은 accept를 주지 않는다: iOS는 accept에 없는 파일을 흐리게 막는다.
-//   대신 accept가 없으면 iOS가 HEIC를 JPEG로 바꾸지 않고 원본으로 넘길 수 있다(실기기 확인 전). HEIC는 브라우저가 풀 수 있을 때 JPEG로 바꾸고, 못 풀면 올리지 않고 알린다(photo-store.js preparePhoto)
+//   대신 accept가 없으면 iOS가 HEIC를 JPEG로 바꾸지 않고 원본으로 넘길 수 있다(실제 iPhone에서 사진 보관함과 파일 선택으로 보내기가 됨, 2026-12-30. 그때 HEIC로 왔는지는 보지 않았다). HEIC는 브라우저가 풀 수 있을 때 JPEG로 바꾸고, 못 풀면 올리지 않고 알린다(photo-store.js preparePhoto)
 export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp';
 export const PHOTO_MAX = 10; // 한 번에 보내는 사진·파일 수
 // 긴 변 상한: Claude가 줄이지 않고 받는 가장 큰 긴 변(고해상도 모델 2576px). 더 커도 모델이 줄여 읽으니 올리는 시간만 든다
