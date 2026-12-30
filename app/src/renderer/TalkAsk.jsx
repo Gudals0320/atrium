@@ -19,7 +19,7 @@ export function AskShell({ id, why, card, head, line, children }) {
   const flip = (e) => { const g = getSelection(); if (e.type === 'click' && String(g || '') && e.currentTarget.contains(g.anchorNode)) return; setFold(id, !shut); }; // 질문의 글을 긁는 중이면 접지 않는다
   return (
     <div className={`mt-tk-ask q${shut ? ' shut' : ''}`} data-role="talk-ask" data-why={why} data-card={card} data-fold={shut ? '1' : '0'} data-settling={settling ? '1' : undefined} {...guard}>
-      <div className="hd" role="button" tabIndex={0} data-action="talk-fold" aria-expanded={!shut} title={t(shut ? 'talks.askOpen' : 'talks.askFold')} onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(e); } }}>
+      <div className="hd" role="button" tabIndex={0} data-action="talk-fold" aria-expanded={!shut} title={t(shut ? 'talks.askOpen' : 'talks.askFold')} onPointerDown={(e) => { if (e.pointerType !== 'mouse') e.preventDefault(); }} /* 손가락: 초점이 먼저 빠지면 상자가 움직여 누름이 빗나간다(keep과 같다). 마우스는 질문의 글을 긁을 수 있게 둔다 */ onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(e); } }}>
         <b data-role="talk-question">{shut ? line || head : head}</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d={shut ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} /></svg>
       </div>
       {shut ? null : children}

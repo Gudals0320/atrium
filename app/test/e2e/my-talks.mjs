@@ -616,6 +616,7 @@ async function ask() {
       const setAsk = async (a, f) => { await pg.evaluate(([x, r, d]) => { window.__full = { [x]: d }; window.__set(x, { state: 'waiting', waitingSince: Date.now(), ask: r, line: { kind: 'ask', text: '단추 색을 무엇으로 할까요?' } }); }, [tid, a, f]); await sleep(1300); };
       await setAsk(one, null); await go(tid); m = await M(T1); check(w + ': 온 글이 오기 전에는 칸이 없다', m.ask && !m.input, m.text);
       await setAsk({ ...one, toolUseId: 'm' + w }, full([{ ...q1, multiSelect: true }], { ...one, toolUseId: 'm' + w })); m = await M(T1); check(w + ': 여러 개 고르는 질문에는 칸이 없다', m.ask && !m.input, m.text);
+      await pg.tap('[data-role=talk-cell]:nth-of-type(3)'); await sleep(1200); await go(tid); // 옆 대화에 다녀온 뒤에 온 질문도 여기서 답한다(쪽이 붙은 채 떠났다 돌아온다)
       await setAsk({ ...one, toolUseId: 'n' + w }, full([q1], { ...one, toolUseId: 'n' + w })); m = await M(T1); check(w + ': 터미널 질문에 묻는 글, 보기, 직접 쓰는 칸', m.fold === '0' && m.text.includes('단추 색') && m.input && m.opt && m.main.b <= m.H + 1, m); await shot('ask-term-' + w);
       await pg.tap(T1 + FOLD); await sleep(700); m = await M(T1); check(w + ': 터미널 질문도 한 줄로 접힌다', m.fold === '1' && m.ask.h <= 46 && m.text.includes('단추 색')); await shot('ask-term-fold-' + w); await pg.tap(T1 + FOLD); await sleep(700);
       await pg.fill(T1 + F, '보라'); await pg.evaluate(() => { window.__ans = { sent: false, reason: 'stale' }; }); await sent(); await pg.tap(T1 + '[data-action=talk-reply-send]'); await sleep(700); check(w + ': 질문이 바뀌었다는 답이면 글이 남는다', (await pg.inputValue(T1 + F)) === '보라'); await pg.evaluate(() => { window.__ans = null; }); await sent(); await pg.tap(T1 + '[data-action=talk-reply-send]'); await sleep(700); s = await sent();
@@ -640,6 +641,7 @@ async function askLive() {
       const F = C + '[data-field=talk-reply-text]'; check('질문이 오고 직접 쓰는 칸이 있다', !!(await until(() => pg.$(F), 120000)), get().ask); await shot('live-ask-open'); await pg.fill(F, '보라색 violet-7'); await shot('live-ask-typed'); await pg.tap(C + '[data-action=talk-reply-send]');
       const done = await until(() => get().state === 'ready' && /violet-7/.test(get().lastAnswer || '') && get(), 90000); check('답이 이어진다', !!done, { state: get().state, last: get().lastAnswer }); await sleep(1500); await shot('live-ask-after');
       const home = path.join(process.env.USERPROFILE || '', '.claude', 'projects', DIRS[0].replace(/[^A-Za-z0-9]/g, '-')), rows = (fs.existsSync(home) ? fs.readdirSync(home) : []).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(home, f)).filter((f) => fs.statSync(f).mtimeMs > NOW).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n')).filter((x) => /tool_result/.test(x) && /violet-7/.test(x)); // 실제 세션의 기록은 시험 폴더 이름의 자리에 있다
+      check('대화 기록의 질문 답에 쓴 글이 있다', rows.length > 0, rows.map((x) => x.slice(0, 400)));
     });
   } finally { try { atrium('kill', A, '--yes', '--delete'); } catch (e) { log('kill ' + e.message.slice(0, 120)); } }
 }

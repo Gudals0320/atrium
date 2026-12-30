@@ -133,7 +133,7 @@ export function readDrafts(raw, now = Date.now()) {
 export function putDraft(drafts, id, text, now = Date.now(), max = DRAFT_MAX) {
   const out = { ...drafts };
   if (String(text || '').trim()) out[id] = { text: String(text).slice(0, max), at: now }; else delete out[id];
-  const ids = Object.keys(out);
+  const ask = (x) => x.startsWith('ask:'), ids = Object.keys(out).filter((x) => ask(x) === ask(id)); // 질문에 쓰던 답(lib/ask-box.js)과 세션에 쓰던 글은 상한을 따로 센다: 서로 밀어내지 않는다
   if (ids.length > DRAFTS_MAX) for (const x of ids.sort((a, b) => out[a].at - out[b].at).slice(0, ids.length - DRAFTS_MAX)) delete out[x];
   return out;
 }

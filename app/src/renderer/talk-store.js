@@ -32,7 +32,7 @@ export function saveDraft(id, text) {
 // 접은 질문(TalkAsk.jsx). 이 기기에 남는다. 질문에 직접 쓰던 답은 위의 쓰던 글에 질문의 열쇠로 둔다(세션의 쓰던 글과 섞이지 않는다)
 const readFold = () => { try { return readFolds(store() && store().getItem(FOLD_KEY)); } catch { return {}; } };
 let folds = readFold();
-export function setFold(key, on) { folds = putFold({ ...folds, ...readFold() }, key, on); try { store().setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* 저장하지 못해도 이 창에서는 남는다 */ } tell(); }
+export function setFold(key, on) { folds = putFold(store() ? readFold() : folds, key, on); /* 저장된 것이 먼저: 다른 창에서 펼친 질문을 되살리지 않는다 */ try { store().setItem(FOLD_KEY, JSON.stringify(folds)); } catch { /* 저장하지 못해도 이 창에서는 남는다 */ } tell(); }
 export const useFold = (key) => useSyncExternalStore(sub, () => !!folds[key]);
 
 // 읽던 자리(ReadView.jsx place), 칸마다 고른 화면('ask': 터미널, 질문이 끝나면 되돌린다. 'keep': 터미널, 사람이 되돌릴 때까지. 'read': 위 스위치가 터미널이어도 읽기)

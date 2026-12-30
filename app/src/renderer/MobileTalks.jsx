@@ -279,7 +279,7 @@ function TalkPage({ s, st, card, more, cur, touch, onSub, onRec, to = false, sca
   useEffect(() => { // 판에 연 세션으로 알린다(SessionScreen과 같다: 전달 이벤트, 보는 중, 떠나면 닫기)
     if (!cur) return undefined;
     const say = (on) => api.call('board.viewing', on ? { focus: id, close: [id], inputAgoMs: 0 } : { focus: null, close: [] }).catch(() => {});
-    say(true); fetcher.now(); const iv = setInterval(() => say(true), 30000), off = api.on('$open', () => fetcher.now());
+    fetcher.start(); say(true); fetcher.now(); const iv = setInterval(() => say(true), 30000), off = api.on('$open', () => fetcher.now());
     return () => { clearInterval(iv); off(); fetcher.stop(); say(false); api.call('phone.close').catch(() => {}); };
   }, [cur, id, fetcher]);
   const prev = useRef(s); useEffect(() => { if (cur && detailStale(prev.current, s)) fetcher.now(); prev.current = s; }, [s, cur, fetcher]);

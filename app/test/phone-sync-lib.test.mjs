@@ -90,6 +90,12 @@ test('창 08: 미루기 성공은 최신 카드 목록에서 그 카드를 미�
   assert.doesNotMatch(read('../src/renderer/MobileApp.jsx'), /setCardsLocal\(cards\.filter/, '누른 때의 배열로 덮지 않는다');
 });
 
+test('"내 대화"의 옆 대화는 떠나도 붙어 있다: 돌아와 start를 부르면 다시 읽는다(안 읽으면 터미널 질문의 보기와 칸이 뜨지 않는다)', async () => {
+  const { detailFetcher } = await import('../src/renderer/lib/mobile-deliveries.js'); let n = 0; const f = detailFetcher(() => n++, { gap: 0 });
+  f.now(); f.stop(); f.now(); assert.equal(n, 1); f.start(); f.now(); assert.equal(n, 2);
+  assert.match(read('../src/renderer/MobileTalks.jsx'), /fetcher\.start\(\); say\(true\); fetcher\.now\(\)/);
+});
+
 test('창 09: 키 뒤에 건 지연 조회는 화면을 떠나면 모두 취소된다', async (t) => {
   const { detailFetcher } = await import('../src/renderer/lib/mobile-deliveries.js');
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 });

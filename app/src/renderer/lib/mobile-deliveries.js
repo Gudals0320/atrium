@@ -53,6 +53,7 @@ export function detailFetcher(run, { gap = 1200 } = {}) {
   const f = {
     now() { if (dead) return; clearTimeout(timer); const wait = gap - (Date.now() - last); if (wait > 0) timer = setTimeout(fire, wait); else fire(); },
     after(ms) { if (dead) return; const id = setTimeout(() => { later.delete(id); f.now(); }, ms); later.add(id); },
+    start() { dead = false; }, // 떠났다 돌아온 쪽("내 대화"의 옆 대화는 떠나도 붙어 있다): stop 뒤에는 이것을 불러야 다시 읽는다
     stop() { dead = true; clearTimeout(timer); for (const id of later) clearTimeout(id); later.clear(); },
   };
   return f;

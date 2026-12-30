@@ -119,6 +119,7 @@ test('쓰던 글: 7일, 빈 글은 지움, 상한', () => {
   assert.deepEqual(readDrafts(JSON.stringify(d), now + 1000), { a: { text: '쓰던 글', at: now } }); assert.deepEqual(readDrafts(JSON.stringify(d), now + DRAFT_KEEP_MS + 1), {}); assert.deepEqual(readDrafts('깨진', now), {}); assert.deepEqual(readDrafts('[1]', now), {});
   assert.deepEqual(putDraft(d, 'a', ''), {}); assert.equal(putDraft({}, 'a', 'x'.repeat(30_000)).a.text.length, 20_000); assert.equal(putDraft({}, 'a', 'x'.repeat(30_000), 1, Infinity).a.text.length, 30_000, '창에서는 자르지 않는다');
   let m = {}; for (let i = 0; i < DRAFTS_MAX + 5; i++) m = putDraft(m, 's' + i, 'x', i); assert.equal(Object.keys(m).length, DRAFTS_MAX); assert.ok(!m.s0);
+  m = putDraft(m, 'ask:c:1', 'x', 1e6); assert.ok(m['ask:c:1'] && m.s5, '질문에 쓰던 답은 세션에 쓰던 글을 밀어내지 않는다'); assert.ok(putDraft(m, 's-new', 'x', 1e6 + 1)['ask:c:1']);
 });
 
 test('휴대폰: 전환 단추 칸 수, 끝에서 고무줄, 고정은 ★로 옮기기만', () => {
