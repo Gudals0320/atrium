@@ -12,7 +12,7 @@
 | starting | `startAgent` 뒤 준비 전 | `startAgent` 응답(`launchPending`). 서버 재시작 직후 `unknown` 포함 |
 | trust_wait | 첫 폴더의 Claude Code 신뢰 대화상자 | 시작 전 `~/.claude.json` `projects`의 `hasTrustDialogAccepted`로 예상(폴더에서 git 루트까지, 링크 워크트리는 주 저장소 루트도: Claude Code는 신뢰된 주 저장소의 워크트리를 묻지 않는다, P413). 시작 뒤 터미널 `blocked`이고 묻는 hook 없이 화면에 "Quick safety check"가 있을 때(`launch_pending: true`와 `agent_session` 없음은 보조 신호) |
 | ready | 입력 대기 | 터미널 `idle` 또는 `done` |
-| working | 턴 진행 중 | 터미널 `working`. hook `UserPromptSubmit`, `PostToolUse`가 앞선다 |
+| working | 턴 진행 중 | 터미널 `working`. hook `UserPromptSubmit`, `PostToolUse`가 먼저 오지만 판정은 터미널로 한다 |
 | waiting | 사용자 답 필요 | 터미널 `blocked` + hook `PermissionRequest` 또는 `PreToolUse`(`AskUserQuestion`, `ExitPlanMode`. 무엇을 묻는지는 이 hook으로 받음). `Notification`(`permission_prompt`)은 보조 신호 |
 | error | 턴 실패(프로세스 생존) | hook `StopFailure`(`rate_limit`, `overloaded`, `authentication_failed` 등) |
 | exited | claude 종료 | hook `SessionEnd`, 뒤이어 `agent_released`·`unknown`. 패널은 셸로 남음. 종료 종류는 `state.mjs` exitKind(normal·user·terminal_stopped·trust_declined·other). hook 없이 끝나 신뢰 거부로 짐작한 것(`exit.guessed`)은 사람 글에 "시작 직후 종료(코드 n)"로 쓰고, 끝 화면의 오류 줄(≤3)을 `exit.screen`에 둔다. 잘못 정한 끝남은 되살린다(`exit-revoke.mjs`, 이벤트 `exit_revoked`) |
@@ -35,7 +35,7 @@
 - 짧은 시간에 터미널 서버를 수천 번 부르는 설계를 피한다.
 - hook은 http 방식으로 받으며 먼저 200으로 응답하고(PreToolUse만 판의 허용 결정을 잠깐 기다린다) 그 뒤 토큰을 검증해 처리한다.
 - 화면은 가까이 보이는 노드에만 보낸다. 노드마다 제어기(hc attach 스트림, `controllerPid`는 스트림 번호)가 하나 붙는다.
-- 화면 글자를 긁어 상태를 정하지 않는다(예외: 상태를 알리지 않는 Hermes의 상태와 AGY의 blocked 확인). 상태는 터미널 상태와 hook으로, 내용(마지막 답·지시·도구 사용)은 hook 입력과 대화 기록으로 얻는다. 화면 읽기(`readScreen`)는 요약 얼굴, 시작 대화상자, 권한 선택지, hook 없는 세션 답, 셸 상태, 전달 전 입력 칸 확인, 잠재우기·워크트리 종료 확인 창, AGY 작업 줄에 쓴다.
+- 화면 글자를 긁어 상태를 정하지 않는다(예외: 상태를 알리지 않는 Hermes의 상태, AGY의 blocked 확인, 신뢰 질문과 워크트리 나가기 질문). 상태는 터미널 상태와 hook으로, 내용(마지막 답·지시·도구 사용)은 hook 입력과 대화 기록으로 얻는다. 화면 읽기(`readScreen`)는 요약 얼굴, 시작 대화상자, 권한 선택지, hook 없는 세션 답, 셸 상태, 전달 전 입력 칸 확인, 잠재우기·워크트리 종료 확인 창, AGY 작업 줄에 쓴다.
 
 ### 3. 세션 상태 모델의 규칙
 
@@ -49,7 +49,7 @@
 - 터미널 `blocked`는 묻는 hook이 있으면 waiting, 화면에 "Quick safety check"면 trust_wait, 워크트리 나가기 질문이면 worktree_exit, 아니면 "알 수 없는 대화상자"다. 지금 Claude Code는 신뢰 질문 중에도 7501 blocked(`kind: permission`)를 스스로 말하고, 7501을 아직 말하지 않은 판이 띄운 화면에 신뢰 질문이 보이면 어댑터가 blocked(`kind: trust`)를 흉내 내고 글을 거부한다.
 - AGY는 뒤 명령·타이머·서브에이전트가 남으면 턴이 끝나도 터미널이 working이다. 세션 상태는 그대로 두고, 턴 끝(`rt.taskRest`)과 도는 작업(요약 `background`의 shell·timer·cron·agent)은 대화 기록에서 읽는다(`agy-tasks.mjs`, [feature-my-talks](feature-my-talks.md)). 전달도 기록의 턴 끝을 본다([feature-send](feature-send.md)). 화면의 작업 줄("1 task(s)")은 사용자가 AGY 상태 줄을 쓰면 나오지 않는다 [`backend/test/agy-tasks.test.mjs`].
 - hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`].
-- waiting은 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
+- waiting은 그 도구의 `PostToolUse`가 오거나 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
 - 권한 상세에서 `Bash`와 `PowerShell`은 같은 부류다.
 - hook 본문의 `permission_mode`(`default`, `acceptEdits`, `plan`)를 세션 상세에 둔다.
 - Claude Code는 긴 대화를 턴 안에서 뒤로 압축한다: PreCompact는 턴 중에, PostCompact는 다음 턴이 열릴 때 온다. 그 사이 턴은 평소대로 돈다. 전에는 이것을 압축 중으로 보여 8분째 도는 명령 앞에서도 "대화를 압축하는 중"이라 했고, 뒤 일이 터미널을 working으로 붙들면 그 추정이 턴이 끝난 세션의 대기열 글을 몇 시간 막았다(실제 판 114·187분, `bgOnlyOf` `compactBlocks`) [`backend/test/bg-queue.test.mjs`, `backend/test/compact-behind.test.mjs`].
