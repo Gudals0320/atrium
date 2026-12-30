@@ -317,7 +317,7 @@ test('P398 AGY: 판의 전달은 화면이 "작업만 돎"일 때만 일하는 �
 });
 
 // 2026-12-24 실측(AGY 1.6.4, app/test/e2e/agy-wait-live.mjs): AGY가 invoke_subagent를 띄우고 턴을 끝내면 아래 줄은 쉬는 꼴("? for shortcuts")이지만
-//   서브에이전트는 "N task(s)"에 들지 않고 OSC는 working으로 남는다. 그래서 멈춤으로 알리지 않고, 대기열 글도 결과를 받아 턴이 끝난 뒤에 들어간다
+//   서브에이전트는 "N task(s)"에 들지 않고 OSC는 working으로 남는다. 그래서 멈춤으로 알리지 않는다. 화면만으로 정할 때(원격, 기록을 읽지 못함)는 대기열 글도 결과를 받아 턴이 끝난 뒤에 들어간다. 이 PC의 AGY는 기록의 턴 끝으로 바로 넣는다(agy-deliver.test.mjs)
 test('AGY 서브에이전트를 기다리는 화면: 작업만 도는 것으로 보지 않아 대기열 글이 기다림에 끼어들지 않는다', async () => {
   const scr = ['● Spawned 1 subagent (ctrl+o to expand)', '', '  WAITING', RULE, '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)', RULE,
     '  ● Agent(self: Ping and Line Counter) · Gemini Hydrogen  Waiting for 1 background task · 16s', RULE, '? for shortcuts                                    auto · Gemini Hydrogen · low'].join('\n');

@@ -145,7 +145,7 @@ import { shownName, findSession, takenNames, nameOwner, renameSession } from './
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
 import { atRest, bgOf, holdKey, tellAbove } from './session-hold.mjs';
-import { pollAgy, agyTurnOver, LOOK_MS } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
+import { pollAgy, agyTurnOver, agyLastStep, agySaid, LOOK_MS } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -478,6 +478,7 @@ export class Backend {
         if (!s || !s.paneId || (k !== 'claude' && k !== 'codex' && k !== 'dsh' && k !== 'hermes' && k !== 'omo' && k !== 'agy')) return null; // P398: agy(작업만 도는 AGY에 넣은 글은 화면으로 확인한다. 다시 보내지 않는다) // P298: hermes도 화면의 입력 칸. P383: omo(스티어링 전에 입력 칸이 비었는지 본다)
         const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' });
         const r = promptOnScreen(scr, text, k);
+        if (k === 'agy' && !r.seen && s._agySent && agySaid({ ...s._agySent, text })) return { box: 'empty', seen: true, noResend: true }; // 첫머리가 화면 밖으로 밀린 긴 글: 대화 기록에 들어갔으면 들어간 것이다
         if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
         if (k === 'claude' && r.box === 'unknown') { const bb = claudeBashBox(scr); if (bb.found) r.bash = bb.text; } // P445: 셸 모드 입력 칸("!" 뒤 글)
         if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
@@ -1214,15 +1215,16 @@ export class Backend {
     return changed;
   }
 
+  agyFileOf(s) { return machineOf(s) ? null : currentOf(this, s, 'agy', this.modelFileOf(s)).f || null; }
   // 전달이 묻는 AGY의 턴 끝(agy-tasks.mjs agyTurnOver) → true | false | null(모름: 원격 기계, 기록 없음). 물을 때마다 기록을 다시 읽는다: AGY는 작업이 끝나면 터미널 신호 없이 스스로 턴을 연다
   agyTurnOver(s) {
     if (s.kind !== 'agy' || machineOf(s)) return null;
-    try { return agyTurnOver({ file: currentOf(this, s, 'agy', this.modelFileOf(s)).f, from: s.rt.turn && s.rt.turn.startedAt, sentAt: s._agySentAt || 0 }); } catch (e) { this.log('agy record read error', e.message); return null; }
+    try { return agyTurnOver({ file: this.agyFileOf(s), from: s.rt.turn && s.rt.turn.startedAt, sentAt: s._agySent ? s._agySent.at : 0 }); } catch (e) { this.log('agy record read error', e.message); return null; }
   }
   // 작업만 도는 AGY에 넣기 직전: 화면과 기록을 다시 본다 → 'agy_busy'(그새 턴이 열렸거나, 창이 떴거나, 사람이 쓰고 있다: 넣지 않고 기다린다) | null(넣는다). 쉬는 AGY와 원격 기계의 AGY는 전처럼 넣는다
   async agyBusyNow(s) {
     if (!s.paneId || s.rt.term.status !== 'working' || !this.sleeper || machineOf(s)) return null;
-    await this.sleeper.lookAgy(s);
+    try { await this.sleeper.lookAgy(s); } catch { return 'agy_busy'; }
     return s.rt.term.status !== 'working' || this.sleeper.agyIdleNow(s) ? null : 'agy_busy';
   }
 
@@ -2251,7 +2253,13 @@ export class Backend {
       force = true;
     }
     const put = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : force ? this.adapter.prompt(target, text, { force: true }) : this.adapter.prompt(target, text));
-    const send = async (target) => { const at = Date.now(), r = await put(target); if (s.kind === 'agy') s._agySentAt = at; return r; }; // agyTurnOver: 이 글의 턴이 기록에 보이기 전의 옛 턴 끝을 믿지 않는다
+    const send = async (target) => {
+      let mark = null; // 넣기 앞의 기록: 이 글의 턴이 보이기 전의 옛 턴 끝을 믿지 않고(agyTurnOver), 뒤에 생긴 사용자 줄로 들어갔는지 본다(agySaid)
+      if (s.kind === 'agy') { mark = { at: Date.now(), file: null, after: null }; try { mark.file = this.agyFileOf(s); mark.after = agyLastStep(mark.file); } catch {} }
+      const r = await put(target);
+      if (mark) s._agySent = mark;
+      return r;
+    };
     try { return await send(s.agentName); }
     catch (e) {
       if (e.code !== 'agent_not_found' || !s.paneId || s.agentName === s.paneId) throw e;

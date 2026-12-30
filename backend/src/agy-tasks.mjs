@@ -1,7 +1,7 @@
 // AGY(Antigravity CLI) 세션의 턴 끝과 도는 작업(뒤 명령·타이머·cron)을 대화 기록에서 읽는다(읽기 전용). Claude Code의 hook 목록(rt.bg)과 같은 자리(sleep.mjs bgView)에 들어간다.
 // AGY는 작업이 걸려 있으면 턴이 끝나도 터미널 상태가 working이라, 터미널만으로는 턴이 끝난 것을 모른다. 화면의 아래 줄("1 task(s)")은 사용자 상태 줄을 쓰면 나오지 않는다.
 // 기록(1.6.5 실측, <agy>/):
-//   conversation_summaries.db의 그 대화 행: status가 IDLE이면 턴이 끝났다. not_fully_idle이면 작업이나 서브에이전트가 남았다. last_modified_time은 상태가 바뀐 때
+//   conversation_summaries.db의 그 대화 행: status가 IDLE이면 턴이 끝났다. not_fully_idle이면 작업이나 서브에이전트가 남았다. last_modified_time은 마지막 줄이 바뀐 때(쉬는 대화에서는 턴이 끝난 때), step_count는 그 행을 쓸 때의 줄 수
 //   conversations/<대화 ID>.db의 steps: 작업마다 한 줄. task_details(protobuf: 1 = 대화 ID/task-<번호>, 4 = 명령, 7 = 짧은 설명, 8 = 시작 { 초, 나노초 }), status 2 = 도는 중(3 끝남, 6 취소, 7 오류)
 //   작업이 끝나면 AGY가 알림 줄(step_type 101)을 받아 스스로 새 턴을 연다. 그동안 터미널은 working 그대로일 수 있다: 줄 번호가 늘었으면 다른 턴이다
 // - 갑자기 꺼지면 status 2가 남는다. 이번에 뜬 뒤(launchedAt) 시작한 작업만 센다
@@ -33,7 +33,7 @@ export function agyTaskOf(row, now = Date.now()) {
   const secs = Number(args.DurationSeconds), cron = args.CronExpression ? cronNext(String(args.CronExpression), now) : null;
   return { ...item, kind: args.CronExpression ? 'cron' : 'timer', label: clip(String(args.Prompt || '').replace(/\s+/g, ' ').trim(), LABEL) || item.label, ...(cron ? { until: cron } : !args.CronExpression && secs > 0 ? { until: startedAt + secs * 1000 } : {}) };
 }
-// 대화 → { idle(턴이 끝났다), open(남은 것이 있다), at(상태가 바뀐 때), last(마지막 줄 번호), items } | null(읽지 못함)
+// 대화 → { idle(턴이 끝났다), open(남은 것이 있다), at(마지막 줄이 바뀐 때), last(마지막 줄 번호), items } | null(읽지 못함)
 export function readAgyNow({ id, home, since = 0, now = Date.now() }) {
   const [row] = query(path.join(home, 'conversation_summaries.db'), 'SELECT status, not_fully_idle AS open, last_modified_time AS at FROM conversation_summaries WHERE conversation_id = ?', id) || [];
   const file = path.join(home, 'conversations', `${id}.db`), [end] = (row && query(file, 'SELECT max(idx) AS last FROM steps')) || [];
@@ -62,6 +62,13 @@ export function agyTurnOver({ file, from, sentAt = 0, now = Date.now() }) {
   if (!row.open) return null; // 남은 것이 없다는데 터미널은 일한다: 이 기록이 설명하지 못한다
   if (at < from) return now - from < SETTLE_MS ? false : null;
   return at > sentAt || now - sentAt >= SETTLE_MS;
+}
+// 넣은 글이 기록에 들어갔는가: 넣기 앞의 마지막 줄(after) 뒤에 생긴 사용자 줄(step_type 14)에 그 글의 첫머리가 있다. 빈칸과 줄바꿈은 견주지 않는다
+const bare = (x) => String(x).replace(/\s+/g, '');
+export const agyLastStep = (file) => { const [r] = (file && query(file, 'SELECT max(idx) AS last FROM steps')) || []; return r && r.last != null ? r.last : null; };
+export function agySaid({ file, text, after }) {
+  const head = bare(text).slice(0, 60);
+  return !!file && after != null && !!head && (query(file, 'SELECT step_payload AS p FROM steps WHERE idx > ? AND step_type = 14', after) || []).some((r) => bare(Buffer.from(r.p || []).toString('utf8')).includes(head));
 }
 // 터미널은 working인데 턴은 끝났는가
 export const agyResting = (s) => !!(s._agyNow && s._agyNow.rest && s.rt.taskRest && s.rt.taskRest.from === s.rt.turn.startedAt);

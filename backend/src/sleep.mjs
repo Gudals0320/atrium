@@ -187,13 +187,13 @@ export function agyIdleOf(screen) {
   return { ...w, idle, box: !b.found ? 'none' : b.text ? 'text' : 'empty' };
 }
 // 전달이 넣어도 되는 화면인가. agyIdleOf의 값(아래 줄이 없으면 n null)에 clear를 더한다. 사용자 상태 줄을 쓰면 AGY의 아래 줄이 없어 턴이 끝났는지는 기록으로 보고(agy-tasks.mjs agyTurnOver), 화면은 이것만 본다:
-//   clear: 입력 칸이 비었고(사람이 쓰던 글 없음), 돌개 줄("⣻ Generating...", 입력 칸 바로 위)과 "esc to cancel"이 없고, 창(권한·질문·신뢰)이 없다. 아래 줄이 쉬는 꼴이면 창 표지는 보지 않는다(대화가 창 글을 옮겨 적었을 수 있다)
+//   clear: 입력 칸이 비었고(사람이 쓰던 글 없음), 돌개 줄("⣻ Generating...", 입력 칸 바로 위)과 "esc to cancel"이 없고, 창(권한·질문·신뢰)이 없다. 창은 입력 칸 자리를 차지하므로 빈 입력 칸이 보이면 선택지 꼴("Yes, …")만으로는 창으로 보지 않는다(흔한 답이다). 아래 줄이 쉬는 꼴이면 창 표지를 아예 보지 않는다
 export function agyLookOf(screen) {
   const t = String(screen || ''), v = agyIdleOf(t), b = agyInputBox(t);
   const full = (ls) => ls.filter((l) => l.trim()), lines = full(t.split('\n'));
   const busy = /esc to cancel/i.test(lines[lines.length - 1] || '') || [...full(b.above || []).slice(-3), ...lines.slice(-12)].some((l) => SPIN_RE.test(l));
-  const box = !b.found ? 'none' : b.text ? 'text' : 'empty';
-  return { ...(v || { n: null, sched: null, idle: false }), box, clear: box === 'empty' && !busy && (!!(v && v.idle) || !agyDialogOf(t)) };
+  const box = !b.found ? 'none' : b.text ? 'text' : 'empty', dialog = agyDialogOf(t);
+  return { ...(v || { n: null, sched: null, idle: false }), box, clear: box === 'empty' && !busy && (!!(v && v.idle) || dialog == null || dialog === 'choice') };
 }
 export const AGY_LOOK_MS = 2500; // 이보다 오래된 화면으로는 바로 넣지 않는다
 

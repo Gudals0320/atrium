@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { newRuntime, applyTermStatus } from '../src/state.mjs';
-import { agyTurnOver } from '../src/agy-tasks.mjs';
+import { agyTurnOver, agySaid } from '../src/agy-tasks.mjs';
 import { Sleeper, agyLookOf } from '../src/sleep.mjs';
 import { promptOnScreen } from '../src/screen.mjs';
 import { DeliveryQueue } from '../src/delivery.mjs';
@@ -33,8 +33,10 @@ test('화면: 사용자 상태 줄이 있어도 입력 칸을 알아본다. 돌�
   assert.equal(agyLookOf(screen({ foot: 'esc to cancel' })).clear, false);
   assert.deepEqual([agyLookOf(screen({ box: '> half typed' })).box, agyLookOf(screen({ box: '> half typed' })).clear], ['text', false]);
   assert.equal(agyLookOf(PERMISSION).clear, false); assert.equal(agyLookOf('').clear, false);
-  assert.equal(agyLookOf(screen({ said: ['  1. Yes, it works'] })).clear, false, '창과 닮은 글이 보이면 기다린다');
-  assert.equal(agyLookOf(screen({ said: ['  1. Yes, it works'], foot: DEFAULT })).clear, true, '쉬는 아래 줄이 보이면 전처럼 넣는다');
+  for (const t of ['  Yes, the build passed.', '  No, nothing is left.', '  1. Yes, it works']) assert.equal(agyLookOf(screen({ said: [t] })).clear, true, '흔한 답은 창이 아니다: ' + t);
+  const quoted = { said: ['  Requesting permission for:'] };
+  assert.equal(agyLookOf(screen(quoted)).clear, false, '창의 머리·안내 줄이 보이면 기다린다'); assert.equal(agyLookOf(screen({ ...quoted, foot: DEFAULT })).clear, true, '쉬는 아래 줄이 보이면 전처럼 넣는다');
+  assert.deepEqual(promptOnScreen(screen(), 'word is ZEBRA', 'agy'), { box: 'empty', seen: false }, '모드 안내 줄은 사람의 글이 아니다');
 });
 
 test('기록의 턴 끝: 새 턴의 줄이 늘었는데 요약 행이 앞 턴의 IDLE이면 턴 중. 넣은 글보다 앞선 IDLE은 잠시 믿지 않는다. 설명하지 못하는 기록은 모름', () => {
@@ -59,11 +61,11 @@ async function board({ machine = null, noRecord = false } = {}) {
   const x = { h, s, T, sent: [], reads: 0, scr: screen(), onSend: () => {}, onRead: () => {} };
   const b = { cfg: { agyHome: h.home, inputQuietMs: 3000, submitConfirmMs: 30000, deliveryMaxWaitMs: 60000, submitRetries: 0, screenCheckMs: 20, dialogLookMs: 20 }, sessions: new Map([['g1', s]]), store, branch: null, log() {}, hooked: () => false, harnessSessionIdOf: (y) => y.harnessPlan.harnessSessionId,
     adapter: { connected: true, readScreen: async () => { x.reads++; const v = x.scr; x.onRead(); return v; }, prompt: async (_, text) => { x.sent.push(text); x.scr = screen({ said: ['> ' + text], spin: true }); x.onSend(text); } } };
-  for (const k of ['deliveryView', 'agyTurnOver', 'agyBusyNow', 'sendPrompt', 'modelFileOf']) b[k] = Backend.prototype[k].bind(b);
+  for (const k of ['deliveryView', 'agyFileOf', 'agyTurnOver', 'agyBusyNow', 'sendPrompt', 'modelFileOf']) b[k] = Backend.prototype[k].bind(b);
   const sl = b.sleeper = new Sleeper(b, { timers: false }); sl.bgView = () => null;
-  const q = b.queue = new DeliveryQueue({ store, cfg: b.cfg, view: b.deliveryView, send: b.sendPrompt, inspect: async (_, text) => ({ ...promptOnScreen(x.scr, text, 'agy'), noResend: true }), dialogOpen: async () => b.agyBusyNow(s) });
+  const q = b.queue = new DeliveryQueue({ store, cfg: b.cfg, view: b.deliveryView, send: b.sendPrompt, inspect: async (_, text) => (s._agySent && agySaid({ ...s._agySent, text }) ? { box: 'empty', seen: true, noResend: true } : { ...promptOnScreen(x.scr, text, 'agy'), noResend: true }), dialogOpen: async () => b.agyBusyNow(s) });
   // 대기열 주기(500ms)를 기다리지 않게 손으로 돌린다
-  const pump = async (n = 12) => { for (let i = 0; i < n; i++) { const l = sl.agyLook.get('g1'); if (l) l.at = Math.min(l.at, Date.now()); q.pump(); await tick(5); } };
+  const pump = async (n = 12) => { for (let i = 0; i < n; i++) { q.pump(); await tick(5); } };
   const stale = () => { sl.agyLook.delete('g1'); };
   return Object.assign(x, { b, q, sl, pump, stale, rest(open = 1) { h.step(14); h.task('run_command', { CommandLine: 'ping' }, { at: T + SEC }); h.step(15); h.row('IDLE', open, T + 3 * SEC); }, done() { q.stop(); store.close(); h.done(); fs.rmSync(dir, { recursive: true, force: true }); } });
 }
@@ -90,9 +92,9 @@ test('전달: AGY가 스스로 연 턴, 쓰던 글, 열린 창에는 넣지 않�
 });
 
 test('전달: 넣기 직전에 다시 본다. 앞서 본 화면이 새것이어도 그새 뜬 창·쓰던 글·새 턴에는 넣지 않는다', async () => {
-  for (const [why, change] of [['창', (x) => { x.scr = PERMISSION; }], ['쓰던 글', (x) => { x.scr = screen({ box: '> hi' }); }], ['새 턴', (x) => { x.h.step(101); }]]) {
+  for (const [why, change, at = 1] of [['창', (x) => { x.scr = PERMISSION; }], ['쓰던 글', (x) => { x.scr = screen({ box: '> hi' }); }], ['새 턴', (x) => { x.h.step(101); }, 2]]) {
     const x = await board(); x.rest(); x.s.rt.launchedAt = 0;
-    x.onRead = () => { if (x.reads === 1) setTimeout(() => change(x), 0); }; // 첫 읽기는 넣을 수 있는 화면이고, 그 뒤 바뀐다
+    x.onRead = () => { if (x.reads === at) at === 1 ? setTimeout(() => change(x), 0) : change(x); }; // 첫 읽기는 넣을 수 있는 화면이고, 그 뒤(새 턴은 넣기 직전의 둘째 읽기 때) 바뀐다
     const d = x.q.enqueue('g1', 'word is ZEBRA'); await tick(10); assert.equal(x.sl.agyLook.get('g1').clear, true, why); await x.pump();
     assert.equal(x.sent.length, 0, why); assert.equal(status(x, d), 'queued', why); x.done();
   }
@@ -104,6 +106,15 @@ test('전달: 기록이 없거나 원격 기계면 전처럼 화면의 아래 �
     x.q.enqueue('g1', 'word is ZEBRA'); await x.pump(); assert.equal(x.sent.length, 0, '아래 줄이 없으면 기다린다');
     x.scr = screen({ foot: DEFAULT }); x.stale(); await until(async () => { await x.pump(1); return x.sent.length === 1; }); x.done();
   }
+});
+
+test('전달: 첫머리가 화면 밖으로 밀린 긴 글도 대화 기록의 사용자 줄로 확인한다. 넣기 앞의 같은 글과 다른 글은 세지 않는다', async () => {
+  const x = await board(); x.rest(); const long = 'word is ZEBRA, 첫 줄\n' + 'line of a long message\n'.repeat(60), d = x.q.enqueue('g1', long);
+  x.onSend = () => { x.scr = screen({ said: ['  line of a long message'], spin: true }); };
+  await until(async () => { await x.pump(1); return x.sent.length === 1; }); await tick(60); await x.pump(); assert.equal(status(x, d), 'sent', '화면에도 기록에도 없다');
+  const say = (t) => x.h.step(14, 3, null, Buffer.from(t)), said = () => agySaid({ ...x.s._agySent, text: long }), { after } = x.s._agySent;
+  say('another text'); assert.equal(said(), false); say(long); assert.equal(said(), true); assert.equal(agySaid({ ...x.s._agySent, after: after + 2, text: long }), false, '넣기 앞의 줄');
+  await until(async () => { await x.pump(1); return status(x, d) === 'confirmed'; }); assert.equal(x.sent.length, 1); x.done();
 });
 
 test('전달: 기다리는 글이 없으면 화면도 기록도 읽지 않는다', async () => {

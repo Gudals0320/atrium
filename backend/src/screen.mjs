@@ -378,7 +378,7 @@ export function dshInputBox(text) {
 // 긴 글은 입력 칸에서 접히거나([Pasted text #1 +N lines], Codex는 [Pasted Content N chars]) 잘릴 수 있어 첫머리(40자)로 본다. kind: 'claude' | 'codex'
 const flatText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 export function promptOnScreen(screenText, prompt, kind = 'claude') {
-  const box = kind === 'codex' ? codexInputBox(screenText) : kind === 'dsh' ? dshInputBox(screenText) : kind === 'hermes' ? hermesInputBox(screenText) : kind === 'omo' ? omoInputBox(screenText) : claudeInputBox(screenText); // P270: dsh. P298: hermes. P383: omo
+  const box = kind === 'codex' ? codexInputBox(screenText) : kind === 'dsh' ? dshInputBox(screenText) : kind === 'hermes' ? hermesInputBox(screenText) : kind === 'omo' ? omoInputBox(screenText) : kind === 'agy' ? agyInputBox(screenText) : claudeInputBox(screenText); // P270: dsh. P298: hermes. P383: omo
   const want = flatText(prompt);
   const head = want.slice(0, 40);
   // P184: 여러 줄 글은 화면에서 첫 줄 뒤가 다음 줄로 넘어간다. 첫 줄이 짧으면(30자 미만) 그 첫 줄(8자 이상)로도 본다

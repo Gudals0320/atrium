@@ -2,7 +2,7 @@
 // 판: atrium-dev-bgstate, 48193, backend/.dev/bgstate. AGY 폴더는 신뢰 기록이 있는 시험 경로(.atrium/testing.md, mtask-p211-a, 같은 경로를 쓰는 시험과 함께 돌리지 않는다). 신뢰 질문이 뜨면 답하지 않고 멈춘다.
 // 실행(워크트리 뿌리): node app/test/e2e/agy-tasks-live.mjs <setup|cmd|timer|cron|sub|send|haiku|cost|stop> [round]   결과는 experiments/agy-tasks/<round>/(저장소 밖)
 //   send: 작업(MT_AGY_TASK=cmd|timer|cron|sub, 기본 cmd)을 걸고 턴을 끝낸 AGY에 글 둘을 이어 보내, 들어가기까지 걸린 때와 기록에 한 번씩만 있는지, 둘째가 첫째의 턴 뒤에 들어갔는지 본다.
-//     세션마다 따로 만든 상태 줄(--settings, 사용자 설정은 고치지 않는다)로 띄운다. MT_AGY_LINE=default면 AGY 기본 아래 줄, MT_AGY_RESTART=1이면 턴이 끝난 뒤 판의 백엔드를 다시 켜고 보낸다
+//     세션마다 따로 만든 상태 줄(--settings, 사용자 설정은 고치지 않는다)로 띄운다. MT_AGY_LINE=default면 사용자 설정의 상태 줄(없으면 AGY 기본 아래 줄), MT_AGY_LONG=1이면 첫머리가 화면 밖으로 밀리는 긴 글이고 답이 "Yes, …"다, MT_AGY_RESTART=1이면 턴이 끝난 뒤 판의 백엔드를 다시 켜고 보낸다
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -94,7 +94,8 @@ async function send() {
   shot('rest'); log('판이 보는 상태', (({ state, termStatus, rest, background }) => ({ state, termStatus, rest, background: background && background.kinds }))(byName(name)));
   if (process.env.MT_AGY_RESTART) { atrium('backend', 'stop'); await sleep(1500); atrium('backend', 'start'); await sleep(3000); log(at(), '백엔드 다시 켬', byName(name).state); }
   const sentAt = Date.now();
-  await say(name, 'Word one is ZEBRA. Run the shell command  ping -n 8 127.0.0.1  in the foreground and wait for it, then write one line NOTED ZEBRA and end your turn.');
+  const long = process.env.MT_AGY_LONG ? '\n' + Array.from({ length: 80 }, (_, i) => `Filler line ${i + 1}, ignore it.`).join('\n') : '', yes = long ? 'Yes, ' : '';
+  await say(name, `Word one is ZEBRA. Run the shell command  ping -n 8 127.0.0.1  in the foreground and wait for it, then write one line ${yes}NOTED ZEBRA and end your turn.` + long);
   await say(name, 'Word two is MANGO. Write one line NOTED MANGO and end your turn.');
   const mine = () => call('delivery.list', { session: s.sessionId, limit: 20 }).filter((d) => d.createdAt >= sentAt - 50).sort((a, b) => a.createdAt - b.createdAt);
   let was = '';

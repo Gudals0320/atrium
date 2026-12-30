@@ -17,6 +17,7 @@
 - 사람이 치는 중에는 넣지 않고, 쓰다 만 글은 비켰다가 제출 뒤 되돌린다.
 - Claude Code에 고르기·설정 창이 떠 있으면 닫힐 때까지 기다린다. 잰 표지가 있는 창만 알아보고 모르는 화면에는 그대로 보낸다(`claudeDialog`, P442). 자세히 보기(Ctrl+O)에 넣은 글은 조용히 사라지므로, 보통 보내기든 바로 넣기든 먼저 그 화면을 닫고 넣는다(`claudeDetailView`, `closeDetailView`) [`backend/test/detail-view.test.mjs`]. 다른 하네스의 펼친 화면은 재지 않았다.
 - 턴이 끝났으면 뒤 셸·하위 에이전트가 돌아 판이 working으로 보여도 넣는다(`bgOnlyOf`). 턴 끝 신호가 없는 종류는 working이면 기다린다.
+- AGY의 턴 끝은 넣기 직전에 대화 기록에서 다시 읽고(`agy-tasks.mjs` `agyTurnOver`), 화면에서는 입력 칸이 비었는지와 창·돌개 줄이 없는지를 본다(`sleep.mjs` `agyLookOf`). AGY는 작업이 끝나면 터미널 신호 없이 스스로 턴을 열고, 그때 요약 행은 1초쯤 앞 턴의 IDLE로 남는다. 그래서 행의 `step_count`가 실제 줄 수와 다르면 기다린다. 원격 AGY와 기록으로 모르는 때는 화면 아래 줄("? for shortcuts", "N task(s)")로 정하므로, 사용자 상태 줄이 있으면 작업이 끝날 때까지 기다린다. 들어간 것은 화면의 글 첫머리나 기록의 새 사용자 줄(`agySaid`)로 확인한다 [`backend/test/agy-deliver.test.mjs`].
 - 턴 안에서 시작한 압축은 기다리지 않는다. 그 PostCompact는 다음 턴이 열려야 와서, 기다리면 풀리지 않는다(`compactBlocks`).
 - Windows의 Codex는 큰 붙여 넣기가 끝나기 전에 온 Enter를 줄바꿈으로 받는다. 다 들어간 것을 화면에서 본 뒤 Enter를 친다(`codexPasteState`).
 - 사람이 보낸 `/`·`!` 명령과 `--raw` 글에는 앞에도 뒤에도 아무것도 붙이지 않는다. 하네스는 명령이 입력 맨 앞일 때만 명령으로 받는다(`sendsBare`). 붙이는 자리를 새로 만들면 이것을 먼저 본다.
@@ -53,6 +54,6 @@
 ## 원문 입구
 
 - 코드: 관할 줄의 경로와 본문의 백틱 경로.
-- 시험: `backend/test/bg-queue.test.mjs`(넣을 때), `backend/test/fix-delivery.test.mjs`·`backend/test/delivery-fu.test.mjs`(다시 뜰 때), `app/test/draft-send-lib.test.mjs`·`app/test/cmd-caret-lib.test.mjs`·`app/test/cmd-history-lib.test.mjs`(명령줄)
+- 시험: `backend/test/bg-queue.test.mjs`·`backend/test/agy-deliver.test.mjs`(넣을 때), `backend/test/fix-delivery.test.mjs`·`backend/test/delivery-fu.test.mjs`(다시 뜰 때), `app/test/draft-send-lib.test.mjs`·`app/test/cmd-caret-lib.test.mjs`·`app/test/cmd-history-lib.test.mjs`(명령줄)
 - 단위: P295, P411, P417, P434, P436, P440, P442, P445, P504
 - 옛 작업 기록(대표): `.atrium/private/log/p445-bang-confirm.md`, `.atrium/private/log/p442-slash-confirm.md`, `.atrium/private/log/p440-delivery-design.md`, `.atrium/private/log/p436-cmdbar-no-tag.md`, `.atrium/private/log/p434-long-message-cut.md`, `.atrium/private/log/p417-omo-steer.md`
