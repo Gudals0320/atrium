@@ -1,8 +1,8 @@
-// 휴대폰에서 사진 보내기와 줄인 글 펼치기: 순수 함수와 소스 불변식. 창 시험은 app/test/e2e/photo-phone.mjs
+// 휴대폰에서 사진·파일 보내기와 줄인 글 펼치기: 순수 함수와 소스 불변식. 창 시험은 app/test/e2e/photo-phone.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { photoKind, jpegOrientation, photoScale, photoPlan, photoName, photoBlock, wantsCameraChoice, withPaths, isBangText, photosReady, packPhotos, unpackPhotos, PHOTO_ACCEPT, PHOTO_MAX, PHOTO_MAX_BYTES, LONG_EDGE, SHORT_EDGE, PHOTOS_TTL_MS } from '../src/renderer/lib/phone-photos.js';
+import { photoKind, jpegOrientation, photoScale, photoPlan, photoName, guessDoc, docLabel, photoBlock, wantsCameraChoice, withPaths, isBangText, photosReady, packPhotos, unpackPhotos, PHOTO_ACCEPT, PHOTO_MAX, PHOTO_MAX_BYTES, LONG_EDGE, SHORT_EDGE, PHOTOS_TTL_MS } from '../src/renderer/lib/phone-photos.js';
 import { trayMode, askClipped, askNow, TRAY_ROW } from '../src/renderer/lib/mobile.js';
 import { UPLOAD_MAX_BYTES } from '../../backend/src/uploads.mjs';
 
@@ -21,7 +21,7 @@ test('형식은 머리 바이트로 가린다: 이름이 .jpg인 HEIC도 HEIC다
   for (const b of ['heic', 'mif1', 'avif']) assert.equal(photoKind(bytes([0, 0, 0, 24], 'ftyp', b, [0, 0, 0, 0])), 'heic', b);
   assert.equal(photoKind(bytes([0, 0, 0, 24], 'ftyp', 'isom', [0, 0])), 'other');
   assert.equal(photoKind(new Uint8Array(3)), 'other');
-  assert.doesNotMatch(PHOTO_ACCEPT, /hei[cf]|\*/i, 'HEIC를 받는다고 적으면 iOS가 바꾸지 않고 넘긴다');
+  assert.doesNotMatch(PHOTO_ACCEPT, /hei[cf]|\*/i, '갤러리·카메라는 에이전트가 여는 형식만');
 });
 
 test('EXIF 방향: 두 바이트 차례 모두, 없거나 깨졌으면 1', () => {
@@ -53,6 +53,28 @@ test('올리는 꼴: GIF는 손대지 않고, 돌려 찍은 작은 JPEG는 다�
   assert.equal(PHOTO_MAX_BYTES, UPLOAD_MAX_BYTES, '판의 상한과 같다');
 });
 
+test('파일: 머리로 사진이 아니면 파일(svg·bmp·tiff도), 읽기 전에는 형식과 확장자로 어림한다', () => {
+  for (const b of [bytes('%PDF-1.7 aaaa'), bytes('PK', [3, 4], 'aaaaaaaaaa'), bytes('<svg xmlns="x">'), bytes('BM', new Array(12).fill(0)), bytes('II*', new Array(12).fill(0)), bytes('hi')]) assert.equal(photoKind(b), 'other');
+  for (const [n, t] of [['a.pdf', 'application/pdf'], ['a.svg', 'image/svg+xml'], ['a.bmp', 'image/bmp'], ['a.tiff', 'image/tiff'], ['메모', ''], ['a.jpg.zip', '']]) assert.equal(guessDoc(n, t), true, n);
+  for (const [n, t] of [['a', 'image/jpeg'], ['IMG_1.HEIC', ''], ['b.png', 'image/png'], ['c', 'image/heic']]) assert.equal(guessDoc(n, t), false, n);
+});
+
+test('파일 칸의 이름: 확장자를 따로, 긴 이름은 가운데를 줄이고, 풀린 자모는 모은다', () => {
+  assert.deepEqual(docLabel('보고서.pdf'), { ext: 'PDF', name: '보고서' });
+  assert.deepEqual(docLabel('README'), { ext: '', name: 'README' });
+  assert.deepEqual(docLabel('.env'), { ext: '', name: '.env' });
+  assert.deepEqual(docLabel('a.tar.gz'), { ext: 'GZ', name: 'a.tar' });
+  assert.deepEqual(docLabel('보고서.pdf'.normalize('NFD')), { ext: 'PDF', name: '보고서' });
+  const long = docLabel('2026년 하반기 휴대폰 화면 점검 결과 정리 최종_v2.docx');
+  assert.equal(long.ext, 'DOCX'); assert.match(long.name, /^2026년.*….*_v2$/);
+  assert.ok([...long.name].reduce((n, c) => n + (c.codePointAt(0) >= 0x1100 && c !== '…' ? 2 : 1), 0) <= 17, long.name);
+  assert.deepEqual(docLabel(''), { ext: '', name: '' });
+});
+
+test('파일 경로: 빈칸, 한글, 괄호, &, 작은따옴표가 든 이름도 따옴표로 묶인 경로 하나다', () => {
+  for (const n of ['회의 메모 (1).txt', "a & b's.csv", '[초안] 표.xlsx']) assert.equal(withPaths('봐줘', ['C:\\u\\' + n]), '봐줘 "C:\\u\\' + n + '"');
+});
+
 test('보내지 못하는 세션: 원격 기계와 셸. SDK·다른 하네스는 된다', () => {
   assert.equal(photoBlock({ kind: 'agy', machine: { name: 'box' } }), 'machine');
   assert.equal(photoBlock({ kind: 'shell' }), 'shell');
@@ -76,6 +98,9 @@ test('다 올린 뒤에만 보낸다. 다시 불러오기에는 올린 것만 �
   assert.equal(photosReady([{ state: 'done' }]).ok, true);
   const raw = packPhotos(new Map([['s1', [{ state: 'done', path: 'C:\\a.jpg', name: 'a', thumb: 'data:image/jpeg;base64,xx' }, { state: 'fail', name: 'b' }]], ['s2', [{ state: 'work' }]]]), 1000);
   assert.deepEqual(unpackPhotos(raw, 2000), { s1: [{ name: 'a', path: 'C:\\a.jpg', thumb: 'data:image/jpeg;base64,xx' }] });
+  const mixed = packPhotos(new Map([['s1', [{ state: 'done', path: 'C:\\a.pdf', name: 'a.pdf', doc: true, thumb: null }, { state: 'done', path: 'C:\\b.jpg', name: 'b.jpg', doc: false, thumb: null }]]]), 1000);
+  assert.deepEqual(unpackPhotos(mixed, 2000), { s1: [{ name: 'a.pdf', path: 'C:\\a.pdf', thumb: null, doc: true }, { name: 'b.jpg', path: 'C:\\b.jpg', thumb: null }] });
+  assert.deepEqual(unpackPhotos('{"at":1000,"photos":{"s1":[{"name":"a","path":"C:\\\\a.jpg","thumb":null}]}}', 2000), { s1: [{ name: 'a', path: 'C:\\a.jpg', thumb: null }] }, '파일을 모르던 때의 저장');
   assert.deepEqual(unpackPhotos(raw, 1000 + PHOTOS_TTL_MS + 1), {});
   for (const bad of [null, '', '{', '[]', '{"at":1}']) assert.deepEqual(unpackPhotos(bad, 2), {});
   assert.equal(packPhotos(new Map()), null);
@@ -114,6 +139,8 @@ test('불변식: 고르기 창과 못 올린 사진이 있는 동안 다시 불�
   assert.match(st, /holdReload\('photo-pick', true\)/); assert.match(st, /holdReload\('photos', pending\(\)\)/);
   assert.doesNotMatch(st + src('PhonePhotos.jsx'), /createObjectURL/);
   assert.match(st, /if \(running\) return;/);
+  assert.match(st, /if \(mode !== 'any'\) el\.accept = PHOTO_ACCEPT;/, 'iOS는 accept에 없는 파일을 흐리게 막는다');
+  assert.ok(st.indexOf('if (doc) {') > 0 && st.indexOf('if (doc) {') < st.indexOf('d = await decode(file'), '사진이 아닌 파일은 풀지 않고 그대로 올린다');
   assert.match(src('MobileSession.jsx'), /if \(pics\.length\) removePhotos\(id, pics\.map/, '보낸 것만 지운다');
   assert.match(src('MobileSession.jsx'), /setText\(''\); takeSavedDraft\(id\);/, '보낸 글은 저장된 초안에서도 지운다');
   assert.match(src('MobileSession.jsx'), /role="mp-queue-text" rev=\{d\.textAt \|\| 0\}/, '고친 대기 글을 다시 받는다');

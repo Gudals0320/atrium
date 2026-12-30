@@ -507,7 +507,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-ms-last .err { margin-bottom: 8px; color: var(--bad); }
 .mt-mp-cover.mt-ms-cover { grid-template-columns: minmax(0, 1fr); place-content: safe center; overflow-y: auto; }
 
-/* 사진 보내기(PhonePhotos.jsx). 고른 사진 줄은 입력 줄 위 한 줄, 높이가 모자라면(useTaRoom이 data-tray=inline) 입력 줄 안에서 옆으로 스크롤한다 */
+/* 사진·파일 보내기(PhonePhotos.jsx). 고른 사진 줄은 입력 줄 위 한 줄, 높이가 모자라면(useTaRoom이 data-tray=inline) 입력 줄 안에서 옆으로 스크롤한다 */
 .mt-mp-photo-box { position: relative; flex: none; display: inline-flex; }
 .mt-mp-round.mt-mp-photo[data-off] { color: var(--cmd-btn-ink); border-color: var(--cmd-btn-line); border-style: dashed; background: var(--chrome-bg); cursor: not-allowed; } /* 스티어링 단추의 꺼진 꼴(P379)과 같다 */
 .mt-mp-photo-ask { position: absolute; z-index: 6; bottom: calc(100% + 8px); left: 0; display: flex; gap: 6px; padding: 6px; border-radius: 13px; background: var(--panel); border: 1px solid var(--panel-line-2); box-shadow: var(--panel-shadow); white-space: nowrap; }
@@ -523,12 +523,22 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-thumb .rm { top: -6px; right: -6px; width: 28px; height: 28px; background: none; }
 .mt-mp-thumb .rm svg.i { width: 18px; height: 18px; padding: 3px; box-sizing: border-box; border-radius: 50%; background: var(--panel-3); border: 1px solid var(--panel-line-2); stroke-width: 2.6; }
 .mt-mp-thumb .again { inset: 0; background: none; color: #fff; }
+/* 파일 칸: 높이는 사진과 같고(TRAY_ROW) 옆으로 길다. 이름 단추가 칸을 채우고, 실패하면 왼쪽에 다시 올리기 */
+.mt-mp-thumb.file { width: 118px; }
+.mt-mp-thumb .doc { inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; padding: 0 8px; background: none; font: inherit; line-height: 1.25; text-align: left; }
+.mt-mp-thumb .doc b { max-width: calc(100% - 14px); font-size: 0.75rem; font-weight: 700; } .mt-mp-thumb .doc span { max-width: 100%; font-size: 0.6875rem; color: var(--dim); }
+.mt-mp-thumb .doc b, .mt-mp-thumb .doc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mt-mp-thumb.file[data-state=wait] .doc b, .mt-mp-thumb.file[data-state=work] .doc b { color: var(--dim); }
+.mt-mp-thumb.file[data-state=fail] { width: 146px; } .mt-mp-thumb.file[data-state=fail] .doc { left: 32px; padding-left: 4px; } .mt-mp-thumb.file .again { right: auto; width: 34px; color: var(--bad); }
 .mt-mp-tray-line { flex: 1 0 160px; min-width: 0; max-height: 52px; overflow-y: auto; overflow-wrap: anywhere; /* 사진이 많으면 그림 쪽이 스크롤한다. 줄 높이는 그림 높이를 넘지 않는다(lib/mobile.js TRAY_ROW) */ font-size: 0.7813rem; line-height: 1.35; color: var(--dim); }
+.mt-mp-tray-line:not([data-tone=bad]) { flex: 0 0 auto; max-width: 160px; } /* 짧은 셈 글은 제 폭만: 파일 칸이 넓어 자리를 아낀다 */
 .mt-mp-tray-line[data-tone=bad] { color: var(--bad); }
 .mt-mp-input[data-tray=inline] .mt-mp-tray { flex: 0 1 auto; max-width: max(48px, calc(100% - 300px)); } /* 300px = 둥근 단추 넷과 사이, 입력칸 최소 84px */
 .mt-mp-input[data-tray=inline] textarea { min-width: 84px; }
 .mt-mp-input[data-tray=inline] .mt-mp-thumbs { padding: 0; gap: 5px; }
 .mt-mp-input[data-tray=inline] .mt-mp-thumb { width: 42px; height: 42px; box-sizing: border-box; }
 .mt-mp-input[data-tray=inline] .mt-mp-thumb .rm { top: 0; right: 0; width: 24px; height: 24px; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc { left: 0; padding: 0 3px 5px; align-items: center; justify-content: flex-end; /* ✕가 오른쪽 위를 덮는다 */ } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc b { max-width: 100%; font-size: 0.625rem; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc span { display: none; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb.file[data-state=fail] .doc { visibility: hidden; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .again { width: auto; right: 14px; }
 .mt-mp-input[data-tray=inline] .mt-mp-tray-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 화면 읽기에는 남긴다. 실패·올리는 중은 테두리와 보내기 때 알림으로 보인다 */
 @media (max-width: 430px) { .mt-mp-input { gap: 5px; } }

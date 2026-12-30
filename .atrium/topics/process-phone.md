@@ -10,7 +10,7 @@
 - 연 지 15초 안에, 가려지지 않은 채 죽은 페이지의 다음 열기만 가볍게 연다(가벼운 열기가 30분 이어지면 한 번 보통으로. `crash-watch.js`, `lib/crumbs.js` bootDecide, `lib/mobile.js`): 저장한 탭 대신 홈으로, history의 세션 화면은 되살리지 않는다(알림의 `?open=`은 연다). [`app/test/phone-sync-lib.test.mjs`] 손가락 웹은 WebGL 없이 제한된 터미널만 쓴다.
 - 휴대폰의 이상 동작(화면 오류, 실패한 판 API, 보내기 실패, 끊김, 메서드별 받은 크기)은 `lib/phone-telemetry.js`가 묶어 `web.telemetry`로 보내 원격 기록의 `tele` 줄이 되고, 일이 분명히 잘못되면 그때 상황(화면, 세션, 단계, 연결, 부팅 판단)도 남긴다. `atrium remote errors`(`phone-errors.mjs`)가 종류별과 기기·화면별 잘림을 보이고, 새 종류면 PC 창에 토스트 한 줄이다.
 
-- 사진: 입력 줄의 사진 단추로 고르거나 찍어 여러 장을 보낸다(`PhonePhotos.jsx`, `photo-store.js`, `lib/phone-photos.js`). 브라우저에서 긴 변 2576px로 줄여 기존 `/web/upload`로 올리고, 다 올라가야 보내며 글 뒤에 PC 경로를 붙인다. 실패한 사진은 남아 다시 올리거나 뺀다. 고르는 동안과 덜 올린 동안은 페이지 새로 읽기를 미룬다. 원격 기계 세션과 셸은 단추가 흐리고 누르면 까닭이 나온다(경로가 쓸모없거나 명령으로 실행된다) [`app/test/e2e/photo-phone.mjs`].
+- 사진·파일: 입력 줄의 클립 단추로 여러 개를 섞어 보낸다(`PhonePhotos.jsx`, `photo-store.js`, `lib/phone-photos.js`). 사진(머리 바이트로 가린다)만 줄이거나 JPEG로 바꾸고 그 밖의 파일은 고른 그대로 기존 `/web/upload`로 올려, 글 뒤에 PC 경로를 붙인다. 이름은 판이 고친다(`uploads.mjs` safeUploadName: `&`·`'`·`[ ]`는 `_`, 맨 앞 점은 빠진다). iPhone의 고르기 창에는 accept를 주지 않는다: 주면 iOS가 목록에 없는 파일을 흐리게 막고, 안 주면 HEIC 원본이 올 수 있어 `preparePhoto`가 바꾼다(실기기 확인 전). 고르는 동안과 덜 올린 동안은 페이지 새로 읽기를 미룬다(`holdReload`). 원격 기계 세션과 셸은 막고 까닭을 말한다 [`app/test/e2e/photo-phone.mjs`].
 - 휴대폰에는 풍선 도움말이 없으므로 줄인 내용 글은 눌러서 온 글을 볼 수 있어야 한다(`PhoneFold.jsx` Fold: 대기 글·예약, 세션 이름을 누르면 전체 이름과 마지막 답). 질문의 보기는 단추에 줄을 바꿔 다 보인다(`PhoneAsk.jsx`). 줄 목록에는 짧은 글만 싣고 온 글은 부를 때만 받는다(`phone.delivery`, `phone.session {peek}`, `schedule.get`). 고친 대기 글은 `textAt`이 바뀌어 다시 받는다. 터미널 안의 `…`는 에이전트가 줄인 것이다: 휴대폰이 세션을 열면 터미널이 그 폭(390px에서 약 56칸)이 되어 더 일찍 줄고, 그동안 PC에서도 그렇다. 접힌 명령 결과는 펼친 키 줄의 `Ctrl O`로 본다(`session.keys`의 ctrl 조합은 Ctrl+C와 이것뿐).
 
 ## 불변식과 함정
