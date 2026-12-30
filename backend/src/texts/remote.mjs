@@ -24,7 +24,7 @@ export const TEXTS = {
     'check.hosts.ok': (v) => `${v.name} is in the Host allow list`,
     'check.hosts.fail': (v) => `The Tailscale name is not in the Host allow list${v.name ? ` (${v.name}). Restart the backend or check again in a moment` : ''}`,
     'check.built.ok': 'The web screen is built',
-    'check.built.fail': 'The web screen is not built. Run: cd app && npm run build',
+    'check.built.fail': 'The web screen is not built. Run: npm run build --prefix app',
     'check.devices.ok': (v) => `${v.n} paired device(s)`,
     'check.devices.warn': 'No paired devices yet. Open the board address on the laptop and pair it with a code',
     'check.nodes.ok': 'Paired browsers can only connect from the Tailscale device they paired on',
@@ -147,7 +147,7 @@ export const TEXTS = {
     'err.lay': (v) => `Layout (${v.dev}, ${v.when}): ${v.lay}`,
     'err.layScreen': (v) => `Layout (${v.dev}, ${v.screen}, ${v.when}): ${v.lay}`,
     // web.mjs 원격 HTML 쪽(Accept-Language로 고른다): 본문 조각
-    'page.noBuild': '<h2>The board screen is not built</h2><p>The backend serves the window from <code>app/dist</code>, which does not exist yet. On the PC, run <code>cd app &amp;&amp; npm run build</code>, then reload this page.</p>',
+    'page.noBuild': '<h2>The board screen is not built</h2><p>The backend serves the window from <code>app/dist</code>, which does not exist yet. On the PC, run <code>npm run build --prefix app</code>, then reload this page.</p>',
     'page.blocked': '<h2>Remote access is blocked on the PC</h2><p>Someone at the PC turned off remote access to this board. This page tries again every 15 seconds.</p>',
   },
   ko: {
@@ -172,7 +172,7 @@ export const TEXTS = {
     'check.hosts.ok': (v) => `Host 허용 목록에 ${v.name}가 있습니다`,
     'check.hosts.fail': (v) => `Host 허용 목록에 Tailscale 이름이 없습니다${v.name ? ` (${v.name}). 백엔드를 다시 켜거나 잠시 뒤 다시 봅니다` : ''}`,
     'check.built.ok': '웹 화면 빌드 있음',
-    'check.built.fail': '웹 화면 빌드가 없습니다. cd app && npm run build',
+    'check.built.fail': '웹 화면 빌드가 없습니다. npm run build --prefix app',
     'check.devices.ok': (v) => `등록된 기기 ${v.n}대`,
     'check.devices.warn': '등록된 기기가 없습니다. 노트북에서 보드 주소를 열고 코드로 기기를 등록하세요',
     'check.nodes.ok': '등록된 브라우저는 등록에 사용한 Tailscale 기기에서만 접속할 수 있습니다',
@@ -288,7 +288,7 @@ export const TEXTS = {
     'err.lay': (v) => `배치(${v.dev}, ${v.when}): ${v.lay}`,
     'err.layScreen': (v) => `배치(${v.dev}, ${v.screen}, ${v.when}): ${v.lay}`,
     // ko 쪽은 P422 전처럼 영어 다음 줄에 한국어를 함께 둔다(바이트 그대로)
-    'page.noBuild': '<h2>The board screen is not built</h2><p>The backend serves the window from <code>app/dist</code>, which does not exist yet. On the PC, run <code>cd app &amp;&amp; npm run build</code>, then reload this page.</p>\n<h2>화면 빌드가 없습니다</h2><p>백엔드는 <code>app/dist</code>의 화면을 내줍니다. PC에서 <code>cd app &amp;&amp; npm run build</code>를 실행한 뒤 이 페이지를 다시 엽니다.</p>',
+    'page.noBuild': '<h2>The board screen is not built</h2><p>The backend serves the window from <code>app/dist</code>, which does not exist yet. On the PC, run <code>npm run build --prefix app</code>, then reload this page.</p>\n<h2>화면 빌드가 없습니다</h2><p>백엔드는 <code>app/dist</code>의 화면을 내줍니다. PC에서 <code>npm run build --prefix app</code>를 실행한 뒤 이 페이지를 다시 엽니다.</p>',
     'page.blocked': '<h2>Remote access is blocked on the PC</h2><p>Someone at the PC turned off remote access to this board. This page tries again every 15 seconds.</p>\n<h2>원격 접속이 차단되어 있습니다</h2><p>PC에서 이 보드의 원격 접속을 차단했습니다. 이 페이지는 15초마다 다시 시도합니다.</p>',
   },
 };

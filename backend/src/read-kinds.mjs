@@ -1,6 +1,6 @@
 // 읽기 화면(read-view.mjs)이 읽는 하네스별 대화 기록. Claude Code·Codex·AGY의 줄 읽기는 convo-read.mjs 것을 그대로 쓰고, 여기에는 OmO·pi·dsh의 줄 읽기와
 // 도구 이름·입력을 한 꼴로 맞추는 것(normTool), 세션 정보(하네스 버전, 맥락 크기)를 둔다. 모두 읽기만 한다.
-// - 기록에 없는 것은 지어내지 않는다: Codex·AGY 기록은 명령이 실패했는지를 확실히 적지 않아 실패 표시가 없다. 버전이 없는 기록(AGY·dsh)은 버전 칸이 없다.
+// - 기록에 없는 것은 지어내지 않는다: Codex 기록은 명령이 실패했는지를 확실히 적지 않아 실패 표시가 없다(AGY는 단계 상태 6·7과 오류 칸 31로 실패를 안다). 버전이 없는 기록(AGY·dsh)은 버전 칸이 없다.
 // - 파일 내용·바뀐 글은 넘기지 않는다(입력은 요점 칸만, 도구 결과 글은 SDK 세션만)
 import fs from 'node:fs';
 import zlib from 'node:zlib';
@@ -138,6 +138,28 @@ export function syncDsh(e, size) {
 // 권한 방식 → { id, raw }. id: ask(묻고 실행) edits(파일 수정은 자동) auto(자동 판단) plan(계획만) limited(묻지 않고 허용된 것만) all(모두 자동)
 const CLAUDE_PERM = { default: 'ask', manual: 'ask', acceptEdits: 'edits', auto: 'auto', plan: 'plan', dontAsk: 'limited', bypassPermissions: 'all' };
 export const claudePerm = (mode) => (mode ? { id: CLAUDE_PERM[mode] || 'other', raw: mode } : null);
+const AGY_BYPASS = /dangerously|bypass|yolo/i;
+const AGY_MODE = { auto: 'auto', 'accept-edits': 'acceptEdits', plan: 'plan' };
+export function agyPerm(s) {
+  const tokens = [
+    ...(typeof s.startCommand === 'string' && s.startCommand.trim() ? s.startCommand.trim().split(/\s+/) : []),
+    ...(Array.isArray(s.harnessPlan && s.harnessPlan.args) ? s.harnessPlan.args : []),
+    ...(Array.isArray(s.extraArgs) ? s.extraArgs : []),
+  ];
+  let mode = null;
+  for (let i = 0; i < tokens.length; i++) {
+    const w = tokens[i];
+    if (AGY_BYPASS.test(w)) { mode = 'bypassPermissions'; continue; }
+    if (w === '--mode' && i + 1 < tokens.length) {
+      const m = AGY_MODE[tokens[++i].replace(/^['"]|['"]$/g, '')];
+      if (m) mode = m;
+    } else if (w.startsWith('--mode=')) {
+      const m = AGY_MODE[w.slice(7).replace(/^['"]|['"]$/g, '')];
+      if (m) mode = m;
+    }
+  }
+  return claudePerm(mode || s.permissionMode);
+}
 export function codexPerm(approval, sandbox, reviewer = 'user') {
   const open = sandbox === 'danger-full-access', raw = [sandbox, approval].filter(Boolean).join(' · ');
   if (approval === 'never') return { id: open ? 'all' : 'limited', raw };

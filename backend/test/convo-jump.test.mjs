@@ -136,7 +136,7 @@ const head = (s, call = null) => msg(fld(1, msg(fld(1, Math.floor((T0 + s * 1000
 const call = (id, name, args) => msg(fld(1, id), fld(2, name), fld(3, args));
 const agyUser = (s, text) => msg(fld(1, 14), fld(5, head(s)), fld(19, msg(fld(2, text))));
 const agyResp = (s, text, think = '', calls = []) => msg(fld(1, 15), fld(5, head(s)), fld(20, msg(...(text ? [fld(1, text)] : []), ...(think ? [fld(3, think)] : []), ...calls.map((c) => fld(7, c)))));
-const agyTool = (s, c, out) => msg(fld(1, 132), fld(5, head(s, c)), fld(140, msg(fld(2, msg(fld(1, out))))));
+const agyTool = (s, c, out, { status = 3, err = '' } = {}) => msg(fld(1, 132), ...(status != null ? [fld(4, status)] : []), fld(5, head(s, c)), ...(err ? [fld(31, msg(fld(2, err), fld(3, err)))] : []), ...(out ? [fld(140, msg(fld(2, msg(fld(1, out)))))] : []));
 const agyNote = (s) => msg(fld(1, 101), fld(5, head(s)), fld(114, msg(fld(1, '[Message] system'))));
 
 test('AGY 대화 db → 메시지(읽기 전용): 14 사람 글, 15 답·생각·도구 호출, 132 결과(호출 ID로 짝), 101 알림 뺌, 쓰는 중에 채워진 끝 단계도 다시 읽는다', async () => {
@@ -166,6 +166,33 @@ test('AGY 대화 db → 메시지(읽기 전용): 14 사람 글, 15 답·생각�
     assert.deepEqual(e.msgs.map((m) => m.role), ['user', 'thinking', 'tool_use', 'tool_result', 'assistant', 'user']);
     assert.equal(anchorIn(e.msgs, { at: T0 + 2500 }).seq, 4);
     assert.deepEqual(agyStepMessages(9, Buffer.from([0xff, 0xff])), [], '깨진 단계는 건너뛴다');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('AGY 도구 결과(132): 단계 상태(4)·오류 칸(31)·SQL status에 따라 isError와 오류 글을 반영한다', async () => {
+  const c1 = call('call_ok', 'run_command', '{"CommandLine":"ls"}');
+  const c2 = call('call_err', 'run_command', '{"CommandLine":"bad"}');
+  const c3 = call('call_can', 'run_command', '{"CommandLine":"stop"}');
+  const c4 = call('call_run', 'run_command', '{"CommandLine":"wait"}');
+  assert.deepEqual(agyStepMessages(0, agyTool(1, c1, '성공', { status: 3 }))[0], { seq: 0, at: T0 + 1000, role: 'tool_result', toolUseId: 'call_ok', isError: false, text: '성공' });
+  assert.deepEqual(agyStepMessages(1, agyTool(2, c2, '', { status: 7, err: '명령 실패' }))[0], { seq: 1, at: T0 + 2000, role: 'tool_result', toolUseId: 'call_err', isError: true, text: '명령 실패' });
+  assert.equal(agyStepMessages(2, agyTool(3, c3, '취소됨', { status: 6 }))[0].isError, true);
+  assert.equal(agyStepMessages(3, agyTool(4, c4, '', { status: 2 }))[0].isError, false);
+  // step_payload에 필드 4가 없어도 steps.status 열로 오류를 안다
+  assert.equal(agyStepMessages(4, agyTool(5, c2, '', { status: null }), 7)[0].isError, true);
+  const dir = tmp();
+  try {
+    const f = path.join(dir, 'err.db');
+    const db = new DatabaseSync(f);
+    db.exec('CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer, step_payload blob)');
+    const put = db.prepare('INSERT INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, ?, ?)');
+    put.run(0, 132, 3, agyTool(1, c1, '성공', { status: 3 }));
+    put.run(1, 132, 7, agyTool(2, c2, '', { status: 7, err: '실패 글' }));
+    put.run(2, 132, 6, agyTool(3, c3, '', { status: null }));
+    db.close();
+    const r = new ConvoReader(), e = r.entry({ k: 'agy', f });
+    await r.sync(e);
+    assert.deepEqual(e.msgs.map((m) => [m.toolUseId, m.isError, m.text]), [['call_ok', false, '성공'], ['call_err', true, '실패 글'], ['call_can', true, '']]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

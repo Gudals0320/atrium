@@ -36,6 +36,12 @@ test('P211 호출자 옆 남은 양: 구독을 쓰는 호출자만(API 환경 �
   assert.equal(providerOfLauncher({ harness: 'claude', connection: 'deepseek' }), 'claude');
   assert.equal(providerOfLauncher({ harness: 'claude', preview: { env: ['ANTHROPIC_BASE_URL'] } }), null);
   assert.equal(providerOfLauncher({ harness: 'codex', env: { OPENAI_API_KEY: 'x' } }), null);
+  for (const k of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS', 'GOOGLE_GENAI_USE_VERTEXAI', 'AGY_ADC_AUTH']) {
+    assert.equal(providerOfLauncher({ harness: 'agy', env: { [k]: 'x' } }), null, k);
+    assert.equal(providerOfLauncher({ harness: 'agy', preview: { env: [k] } }), null, 'preview ' + k);
+    assert.equal(providerOfLauncher({ harness: 'agy', keys: [k] }), null, 'keys ' + k);
+  }
+  assert.equal(providerOfLauncher({ harness: 'agy', env: { gemini_api_key: 'x' } }), null, '대소문자 무시');
   assert.equal(providerOfLauncher({ harness: 'pi' }), null); assert.equal(providerOfLauncher({ harness: 'shell' }), null); assert.equal(providerOfLauncher(null), null);
   assert.deepEqual(remainingOf(view, 'claude', NOW), { pct: 19, level: 'warn', window: 'week' });
   assert.equal(remainingOf(view, 'agy', NOW), null);

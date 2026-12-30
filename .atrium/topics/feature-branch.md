@@ -20,11 +20,13 @@
 - Claude Code는 플러그인·MCP를 시작할 때만 읽는다. 도구를 나중에 켜려면 같은 대화로 다시 열어야 한다.
 - 워크트리의 자리를 짐작하지 않고 git 목록의 브랜치 `worktree-<이름>`으로 찾는다. 사용자의 WorktreeCreate hook이 다른 드라이브에 만들 수 있다(`findClaudeWt`).
 - 신뢰를 받지 않은 저장소에서 `claude -w`는 신뢰 질문 없이 바로 끝난다. 먼저 보통으로 띄워 사람이 답한 뒤 같은 패널에서 다시 띄운다(신뢰 관문).
+- AGY 부모가 `--kind` 없이 하위를 띄울 때(`inherit-harness`)는 부모의 현재 모델(`rt.modelNow`)과 인자(`joinArgs`)를 물려받고, 부모 인자에 AGY 승인 인자가 없으면 `--dangerously-skip-permissions`를 붙이며, 저장된 런처의 `effort`는 비워 `resolveLauncher`가 옛 `--effort`로 현재 모델의 추론 단계를 덮어쓰지 않게 한다 [`backend/test/agy-branch-inherit.test.mjs`].
 
 ### 이어 쓰는 워커
 
 - 앞 일이 실패했거나, done 없이 끝났거나, 열린 시도·질문이 남았으면 `/clear`를 넣지 않고 부모에게 알린다. 넣으면 잇는 데 필요한 맥락이 사라진다.
 - `/clear` 뒤 Claude Code의 대화 ID가 바뀐다. 깨우기와 이어 가기는 새 ID를 따라야 한다.
+- AGY `--keep` 워커도 새 일 전 `/clear`를 넣지만(`keep-worker.mjs`), AGY는 hook이 없어 `/clear` 뒤 `harnessPlan.harnessSessionId`가 자동 갱신되지 않고 `delivery.mjs` `_markSlash` 화면 확인 길도 Claude Code 전용이다 [`backend/test/keep-workers.test.mjs`].
 
 ### 일과 done
 

@@ -77,10 +77,10 @@ export function remainingOn(view, provider, machine = null, now = Date.now()) {
   return m ? remainingOf({ providers: m.providers || {} }, provider, now) : null;
 }
 // 호출자 → 그 호출자가 쓰는 구독 | null. API 주소·키 환경 변수를 주는 호출자는 구독이 아니다. P255: 옛 연결 참조(connection)는 보지 않는다
-const API_ENV = /^(ANTHROPIC_(BASE_URL|API_KEY|AUTH_TOKEN)|OPENAI_(BASE_URL|API_KEY)|CODEX_HOME)$/;
+const API_ENV = /^(ANTHROPIC_(BASE_URL|API_KEY|AUTH_TOKEN)|OPENAI_(BASE_URL|API_KEY)|CODEX_HOME|GEMINI_API_KEY|GOOGLE_(API_KEY|APPLICATION_CREDENTIALS|GENAI_USE_VERTEXAI)|AGY_ADC_AUTH)$/i;
 export function providerOfLauncher(l) {
   if (!l) return null;
-  const names = [...Object.keys(l.env || {}), ...((l.preview && l.preview.env) || [])];
+  const names = [...Object.keys(l.env || {}), ...((l.preview && l.preview.env) || []), ...(Array.isArray(l.keys) ? l.keys : [])];
   if (names.some((n) => API_ENV.test(n))) return null;
   return PROVIDERS.includes(l.harness) ? l.harness : null;
 }

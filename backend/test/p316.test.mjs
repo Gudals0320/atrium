@@ -9,12 +9,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { findAsks, findAsk, findProceed, proceedOf, findListChecks, mayAsk, PROCEED_OPTIONS } from '../src/auto-ask.mjs';
-import { parseTidy, jsonOf, cmdInText, tidyPrompt, claudeTidyArgs, codexTidyArgs, callTidyModel, TodoTidy, TIDY_TEXT_MAX, isClaudeModel } from '../src/todo-tidy.mjs';
+import { parseTidy, jsonOf, cmdInText, tidyPrompt, claudeTidyArgs, codexTidyArgs, agyTidyArgs, callTidyModel, pickTidyHarness, TodoTidy, TIDY_TEXT_MAX, isClaudeModel } from '../src/todo-tidy.mjs';
 import { probeEnv } from '../src/usage-probe.mjs';
 import { Store } from '../src/store.mjs';
 import { newRuntime } from '../src/state.mjs';
 import { Decisions } from '../src/decisions.mjs';
-import { SETTINGS, HELPER_AGENTS, agentsTable, normalizePatch } from '../src/settings.mjs';
+import { SETTINGS, HELPER_AGENTS, agentsTable, normalizePatch, resolveBotSettings } from '../src/settings.mjs';
 
 const F = '\x60\x60\x60'; // 코드 울타리
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p316-'));
@@ -178,11 +178,71 @@ test('P316 설정: 할 일 정리 칸이 에이전트 표에 켜지고 값 검�
   const row = agentsTable().find((a) => a.id === 'todoTidy');
   assert.equal(row.ready, true);
   assert.deepEqual(row.fields.map((f) => f.field), ['mode', 'launcher', 'kind', 'model', 'effort']); // P338: launcher(봇이 쓰는 런처 ID)
-  assert.deepEqual(row.fields[0].options, ['on', 'off']); assert.deepEqual(row.fields[2].options, ['claude', 'codex']);
+  assert.deepEqual(row.fields[0].options, ['on', 'off']); assert.deepEqual(row.fields[2].options, ['claude', 'codex', 'agy']);
   assert.equal(SETTINGS.todoTidyModel.default, 'haiku'); assert.equal(SETTINGS.todoTidyMode.default, 'on'); assert.equal(SETTINGS.todoTidyPerHour.default, 30);
   assert.deepEqual(normalizePatch({ todoTidyKind: 'codex', todoTidyPerHour: '12', todoTidyModel: 'sonnet' }), { todoTidyKind: 'codex', todoTidyPerHour: 12, todoTidyModel: 'sonnet' });
+  assert.deepEqual(normalizePatch({ todoTidyKind: 'agy' }), { todoTidyKind: 'agy' });
   assert.throws(() => normalizePatch({ todoTidyKind: 'pi' })); assert.throws(() => normalizePatch({ todoTidyPerHour: 601 })); assert.throws(() => normalizePatch({ todoTidyMode: 'ask' }));
   assert.ok(!HELPER_AGENTS.some((a) => a.id === 'merge'), '병합 봇을 걷어 merge 줄이 없다');
+  // AGY 런처를 todoTidyLauncher로 고르면 하네스·모델·노력이 풀린다
+  const resolved = resolveBotSettings({ todoTidyLauncher: 'my-agy', todoTidyKind: 'claude', todoTidyModel: '', todoTidyEffort: '' }, (id) => (id === 'my-agy' ? { id: 'my-agy', harness: 'agy', model: 'gemini-4-neon-medium', effort: 'low' } : null));
+  assert.equal(resolved.todoTidyKind, 'agy');
+  assert.equal(resolved.todoTidyModel, 'gemini-4-neon-medium');
+  assert.equal(resolved.todoTidyEffort, 'low');
+});
+
+test('P316 AGY 하네스: 인자(단계 떼기·Claude 모델 빼기), 격리 HOME·system 앞머리, 오류, 자동 폴백', async () => {
+  // agyTidyArgs: Claude 모델 이름이면 --model 생략, --effort와 함께면 agyModelArg로 단계 떼기, 빈 effort면 --effort 생략
+  const aClaude = agyTidyArgs({ model: 'haiku', effort: 'low' });
+  for (const x of ['-p', '--output-format', 'text', '--disable-slash-commands', '--sandbox', '--mode', 'plan']) assert.ok(aClaude.includes(x), x);
+  assert.ok(!aClaude.includes('--model'), 'Claude 모델 이름이면 AGY 기본 모델');
+  assert.equal(aClaude[aClaude.indexOf('--effort') + 1], 'low');
+  const aWithEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: 'low' });
+  assert.equal(aWithEffort[aWithEffort.indexOf('--model') + 1], 'gemini-4-neon', '단계 붙은 ID + --effort면 단계를 뗀다');
+  assert.equal(aWithEffort[aWithEffort.indexOf('--effort') + 1], 'low');
+  const aNoEffort = agyTidyArgs({ model: 'gemini-4-neon-medium', effort: '' });
+  assert.equal(aNoEffort[aNoEffort.indexOf('--model') + 1], 'gemini-4-neon-medium', '--effort가 비면 단계 붙은 ID 그대로');
+  assert.ok(!aNoEffort.includes('--effort'), '빈 effort는 --effort를 넘기지 않는다');
+
+  // callTidyModel(harness: 'agy'): 격리 HOME/USERPROFILE, system 앞머리, 성공/오류/missing
+  const dir = tmp();
+  let seen = null;
+  const run = async (cmd, args, o) => { seen = { cmd, args, o }; return { code: 0, out: '{"cards":[]}' }; };
+  const r = await callTidyModel({ harness: 'agy', model: 'gemini-4-neon-medium', effort: 'low', prompt: 'USER_PROMPT', system: 'SYS_PROMPT', dir, env: { PATH: 'x' }, run });
+  assert.equal(r.ok, true);
+  assert.equal(r.raw, '{"cards":[]}');
+  assert.equal(r.tokensIn, null); assert.equal(r.tokensOut, null); assert.equal(r.costUsd, null);
+  const expectedHome = path.join(dir, 'agy-home');
+  assert.equal(seen.cmd, 'agy');
+  assert.equal(seen.o.cwd, expectedHome);
+  assert.equal(seen.o.env.HOME, expectedHome);
+  assert.equal(seen.o.env.USERPROFILE, expectedHome);
+  assert.equal(seen.o.input, 'SYS_PROMPT\n\nUSER_PROMPT', 'system이 있으면 stdin 앞머리에 붙인다');
+  assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, run: async () => ({ code: -2, out: '' }) })).error, 'timeout');
+  assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, run: async () => ({ code: 1, out: '' }) })).error, 'exit_1');
+  assert.equal((await callTidyModel({ harness: 'agy', text: 'x', dir, which: () => null, run })).error, 'missing');
+  fs.rmSync(dir, { recursive: true, force: true });
+
+  // pickTidyHarness & TodoTidy: 기본값 claude가 없고 agy만 깔렸으면 conf/ask/judge 모두 agy로 동작
+  const onlyAgy = (c) => (c === 'agy' ? 'agy' : null);
+  assert.equal(pickTidyHarness('claude', onlyAgy), 'agy');
+  assert.equal(pickTidyHarness('claude', () => null), 'claude');
+  assert.equal(pickTidyHarness('codex', (c) => (c === 'codex' ? 'codex' : null)), 'codex');
+  const seenCalls = [];
+  const tidy = new TodoTidy({
+    settings: () => ({ todoTidyMode: 'on', todoTidyKind: 'claude', todoTidyPerHour: 30, language: 'ko' }),
+    dir: 'D',
+    which: onlyAgy,
+    minGapMs: 0,
+    call: async (o) => { seenCalls.push(o); return { ok: true, raw: '{"cards":[]}', ms: 10 }; },
+  });
+  assert.equal(tidy.conf().harness, 'agy');
+  await tidy.ask('s1', '확인해 주세요?');
+  await tidy.judge({ prompt: 'P', system: 'S' });
+  assert.equal(seenCalls.length, 2);
+  assert.equal(seenCalls[0].harness, 'agy');
+  assert.equal(seenCalls[1].harness, 'agy');
+  assert.equal(seenCalls[1].system, 'S');
 });
 
 // ---------- 판의 턴 끝 흐름(Decisions.autoTurn): 진짜 저장소, 가짜 할 일 정리 ----------

@@ -12,7 +12,7 @@ import { newRuntime } from '../src/state.mjs';
 import * as git from '../src/git.mjs';
 import { WorkUnits } from '../src/work-units.mjs';
 import { Lander } from '../src/land.mjs';
-import { keepClearPlan, isKeep } from '../src/keep-worker.mjs';
+import { keepClearPlan, isKeep, convTokens } from '../src/keep-worker.mjs';
 import { SDK_BILLING } from '../src/sdk-session.mjs';
 
 const tmp = (p = 'mtask-keep-') => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -41,7 +41,7 @@ async function board(dir, { summary = null } = {}) {
   let n = 0;
   const add = (name, cwd, extra = {}) => { const s = { sessionId: 's' + ++n + '-' + name, name, cwd, kind: 'claude', origin: 'board', workspaceKey: ws.key, rt: newRuntime({ kind: 'claude' }), createdAt: n, ...extra }; b.sessions.set(s.sessionId, s); store.insertSession ? null : null; return s; };
   const lead = add('lead', dir, { git: { branch: 'dev' } });
-  const child = (name, wt, worker) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt }, worker });
+  const child = (name, wt, worker, extra = {}) => add(name, wt, { parentSessionId: lead.sessionId, git: { isWorktree: true, cwd: wt }, worker, ...extra });
   const to = (s) => sent.filter((d) => d.sid === s.sessionId);
   let clock = Date.now(); // 닫힌 시각은 늘 앞으로(같은 밀리초에 닫혀 순서가 흔들리지 않게)
   const close = (unitId, status) => { const u = store.getUnit(unitId); const at = ++clock; const result = status === 'done' ? 'ok' : status === 'failed' ? 'failed' : null; for (const tr of store.triesOfUnit(unitId)) if (!tr.endedAt) store.updateTry(tr.id, { endedAt: at, ...(result ? { result } : { stopReason: status }) }); store.updateUnit(unitId, { status, closedAt: at }); return u; };
@@ -179,7 +179,85 @@ test('keepClearPlan: SDK·다른 종류는 넣지 않는다, 열린 시도가 �
   assert.equal(keepClearPlan(b, st, unit, { sessionId: 'a', kind: 'claude', worker: null }), null);
   assert.equal(keepClearPlan(b, st, { ...unit, origin: 'child' }, { sessionId: 'a', kind: 'claude', worker: KEEP }), null);
   assert.deepEqual(keepClearPlan(b, st, unit, { sessionId: 'a', kind: 'codex', worker: KEEP }), { clear: false, skip: 'not_claude' });
+  assert.deepEqual(keepClearPlan({ hooked: () => false }, st, unit, { sessionId: 'a', kind: 'claude', worker: KEEP }), { clear: false, skip: 'not_claude' });
   assert.deepEqual(keepClearPlan(b, st, unit, { sessionId: 'a', kind: 'claude', billing: SDK_BILLING, worker: KEEP }), { clear: false, skip: 'sdk' });
   assert.deepEqual(keepClearPlan(b, st, unit, { sessionId: 'busy', kind: 'claude', worker: KEEP }), { clear: false, skip: 'open_try' });
   assert.deepEqual(keepClearPlan(b, st, unit, { sessionId: 'a', kind: 'claude', worker: KEEP }), { clear: true });
+});
+
+test('keepClearPlan: AGY --keep 워커는 hook 없이도 /clear를 넣고, 기존 건너뜀 조건은 그대로 따른다', () => {
+  const baseSt = { openTryOf: () => null, queuedUnitsOf: () => [], lastTryOfSession: () => null, unitsTo: () => [] };
+  const b = { hooked: () => false }; // AGY는 hook이 없다
+  const agy = { sessionId: 'agy1', kind: 'agy', worker: KEEP };
+  const unit = { id: 'u2', origin: 'prompt', createdAt: 2 };
+
+  // hook이 false여도 AGY --keep는 /clear
+  assert.deepEqual(keepClearPlan(b, baseSt, unit, agy), { clear: true });
+  // --continue
+  assert.deepEqual(keepClearPlan(b, baseSt, { ...unit, meta: { continue: true } }, agy), { clear: false, skip: 'continue' });
+  // prev_failed
+  assert.deepEqual(keepClearPlan(b, { ...baseSt, lastTryOfSession: () => ({ unitId: 'u1', result: 'failed' }) }, unit, agy), { clear: false, skip: 'prev_failed', prev: 'u1' });
+  // prev_no_done
+  assert.deepEqual(keepClearPlan(b, { ...baseSt, lastTryOfSession: () => ({ unitId: 'u1', result: null }) }, unit, agy), { clear: false, skip: 'prev_no_done', prev: 'u1' });
+  // ask (summary 또는 rt.ask)
+  assert.deepEqual(keepClearPlan({ ...b, summary: () => ({ state: 'waiting', ask: { kind: 'question' } }) }, baseSt, unit, agy), { clear: false, skip: 'ask' });
+  assert.deepEqual(keepClearPlan(b, baseSt, unit, { ...agy, rt: { ask: { kind: 'question' } } }), { clear: false, skip: 'ask' });
+  // open_try
+  assert.deepEqual(keepClearPlan(b, { ...baseSt, openTryOf: () => ({ id: 'tr1' }) }, unit, agy), { clear: false, skip: 'open_try' });
+  // continue_queued
+  assert.deepEqual(keepClearPlan(b, { ...baseSt, queuedUnitsOf: () => [{ id: 'u3', meta: { continue: true } }] }, unit, agy), { clear: false, skip: 'continue_queued' });
+});
+
+test('WorkUnits.dispatch: AGY --keep 워커의 다음 일 앞에 /clear(raw)를 넣고 keep_clear 이벤트를 남긴다', async () => {
+  const { dir, wt } = repo();
+  const B = await board(dir);
+  B.b.hooked = () => false; // AGY는 hook이 없다
+  try {
+    const k = B.child('agy1', wt, KEEP, { kind: 'agy', rt: newRuntime({ kind: 'agy' }) });
+    const first = B.U.create(B.lead, k, 'first agy task', 'child');
+    assert.equal(first.keep, undefined, '띄울 때의 첫 일은 /clear 없음');
+    B.close(first.unit.id, 'done');
+
+    const next = B.U.create(B.lead, k, 'second agy task', 'prompt');
+    assert.deepEqual(next.keep, { clear: true });
+    const got = B.to(k).slice(1);
+    assert.equal(got.length, 2);
+    assert.equal(got[0].text, '/clear');
+    assert.equal(got[0].raw, true);
+    assert.equal(got[0].origin.kind, 'board');
+    assert.match(got[1].text, /second agy task$/);
+    assert.match(got[1].text, /판이 \/clear로 대화를 비웠다/);
+    const evs = B.store.firstEvents(k.sessionId, 'keep_clear');
+    assert.equal(evs.length, 1);
+    assert.equal(evs[0].data.unitId, next.unit.id);
+    assert.equal(evs[0].data.deliveryId, got[0].deliveryId);
+  } finally { B.stop(); }
+});
+
+test('convTokens: AGY는 tmp/statusline/<sid>.json의 meter.used 토큰 수를 읽고 없으면 null', () => {
+  const dataDir = tmp('mtask-keep-agy-');
+  try {
+    const slDir = path.join(dataDir, 'tmp', 'statusline');
+    fs.mkdirSync(slDir, { recursive: true });
+    const b = { cfg: { dataDir } };
+    const t = { sessionId: 'agy-s1', kind: 'agy' };
+
+    // 파일 없음 → null
+    assert.equal(convTokens(b, t), null);
+    // 정상 meter.used 값(atrium-statusline.mjs writeCache 꼴)
+    fs.writeFileSync(path.join(slDir, 'agy-s1.json'), JSON.stringify({ key: 'k', at: 1, out: '', meter: { used: 42000, conv: 'c1' } }));
+    assert.equal(convTokens(b, t), 42000);
+    // 0도 유효한 토큰 수
+    fs.writeFileSync(path.join(slDir, 'agy-s1.json'), JSON.stringify({ meter: { used: 0 } }));
+    assert.equal(convTokens(b, t), 0);
+    // 음수·meter 없음·깨진 JSON → null
+    fs.writeFileSync(path.join(slDir, 'agy-s1.json'), JSON.stringify({ meter: { used: -5 } }));
+    assert.equal(convTokens(b, t), null);
+    fs.writeFileSync(path.join(slDir, 'agy-s1.json'), JSON.stringify({ used: 42000 }));
+    assert.equal(convTokens(b, t), null);
+    fs.writeFileSync(path.join(slDir, 'agy-s1.json'), '{bad json');
+    assert.equal(convTokens(b, t), null);
+    // dataDir 없음 → null
+    assert.equal(convTokens({}, t), null);
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });

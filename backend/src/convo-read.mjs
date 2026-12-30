@@ -81,15 +81,15 @@ export function codexMessagesOf(o, seq) {
 }
 
 // ---------- AGY(conversations/<id>.db, steps 표) ----------
-// 2026-12 AGY 1.5.x 실측: step_payload(protobuf) 1 = 단계 종류, 5 = 단계 머리(5.1 = { 1: 초, 2: 나노초 }, 5.4 = 도구 호출 { 1: 호출 ID, 2: 도구 이름, 3: 인자 JSON }).
+// 2026-12 AGY 1.5.x 실측: step_payload(protobuf) 1 = 단계 종류, 4 = 단계 상태(2 도는 중, 3 끝남, 6 취소, 7 오류), 5 = 단계 머리(5.1 = { 1: 초, 2: 나노초 }, 5.4 = 도구 호출 { 1: 호출 ID, 2: 도구 이름, 3: 인자 JSON }), 31 = 오류(31.2·31.3 오류 글).
 //   14 사람 글(19.2), 15 모델 응답(20.1 답 글, 20.3 생각 요약, 20.7 도구 호출들 { 1: 호출 ID, 2: 이름, 3: 인자 JSON }),
-//   132 도구 실행(머리 5.4가 호출, 140.2.1이 결과 글), 101 판·하위 작업 알림(뺀다). 그 밖의 종류도 뺀다
+//   132 도구 실행(머리 5.4가 호출, 140.2.1이 결과 글, 오류면 4=7·31에 오류 글), 101 판·하위 작업 알림(뺀다). 그 밖의 종류도 뺀다
 const pbGet = (fs_, no) => { const x = fs_.find((f) => f[0] === no); return x ? x[1] : undefined; };
 const pbAll = (fs_, no) => fs_.filter((f) => f[0] === no).map((f) => f[1]);
 const pbSub = (b) => { if (!Buffer.isBuffer(b)) return []; try { return pbFields(b); } catch { return []; } };
 const pbStr = (b) => (Buffer.isBuffer(b) ? b.toString('utf8') : typeof b === 'string' ? b : '');
 const agyCall = (b) => { const f = pbSub(b); return { id: pbStr(pbGet(f, 1)) || null, name: pbStr(pbGet(f, 2)) || 'tool', args: pbStr(pbGet(f, 3)) }; };
-export function agyStepMessages(idx, payload) {
+export function agyStepMessages(idx, payload, stepStatus = null) {
   const top = pbSub(Buffer.isBuffer(payload) ? payload : Buffer.from(payload || []));
   if (!top.length) return [];
   const type = pbGet(top, 1);
@@ -109,8 +109,13 @@ export function agyStepMessages(idx, payload) {
   }
   if (type === 132) {
     const c = agyCall(pbGet(head, 4));
+    const st = pbGet(top, 4) ?? stepStatus;
+    const err = pbSub(pbGet(top, 31));
+    const errText = pbStr(pbGet(err, 2)) || pbStr(pbGet(err, 3));
+    const isError = st === 7 || st === 6 || !!errText;
     const res = pbSub(pbGet(pbSub(pbGet(top, 140)), 2));
-    return [{ seq, at, role: 'tool_result', toolUseId: c.id, isError: false, text: clip(pbStr(pbGet(res, 1)), RESULT_MAX) }];
+    const text = pbStr(pbGet(res, 1)) || errText;
+    return [{ seq, at, role: 'tool_result', toolUseId: c.id, isError, text: clip(text, RESULT_MAX) }];
   }
   return [];
 }
@@ -231,9 +236,9 @@ export class ConvoReader {
       const from = e.fresh ? 0 : Math.max(0, (e.lastIdx ?? -1) - 3);
       const keep = e.fresh ? [] : e.msgs.filter((m) => m.seq < from);
       let lastIdx = e.fresh ? -1 : e.lastIdx ?? -1;
-      for (const r of db.prepare('SELECT idx, step_payload FROM steps WHERE idx >= ? ORDER BY idx').iterate(from)) {
+      for (const r of db.prepare('SELECT idx, status, step_payload FROM steps WHERE idx >= ? ORDER BY idx').iterate(from)) {
         lastIdx = Math.max(lastIdx, Number(r.idx));
-        for (const m of agyStepMessages(r.idx, r.step_payload)) keep.push(m);
+        for (const m of agyStepMessages(r.idx, r.step_payload, r.status)) keep.push(m);
       }
       Object.assign(e, { msgs: keep, lastIdx, from: 0, complete: true, fresh: false, sig });
     } finally { try { db.close(); } catch {} }
