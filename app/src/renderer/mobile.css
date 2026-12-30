@@ -536,7 +536,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-input[data-tray=inline] .mt-mp-thumbs { padding: 0; gap: 5px; }
 .mt-mp-input[data-tray=inline] .mt-mp-thumb { width: 42px; height: 42px; box-sizing: border-box; }
 .mt-mp-input[data-tray=inline] .mt-mp-thumb .rm { top: 0; right: 0; width: 24px; height: 24px; }
-.mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc { left: 0; padding: 0 3px; align-items: center; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc b { max-width: 100%; font-size: 0.625rem; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc span { display: none; }
-.mt-mp-input[data-tray=inline] .mt-mp-thumb.file[data-state=fail] .doc { visibility: hidden; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .again { width: auto; right: 0; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc { left: 0; padding: 0 3px 5px; align-items: center; justify-content: flex-end; /* ✕가 오른쪽 위를 덮는다 */ } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc b { max-width: 100%; font-size: 0.625rem; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .doc span { display: none; }
+.mt-mp-input[data-tray=inline] .mt-mp-thumb.file[data-state=fail] .doc { visibility: hidden; } .mt-mp-input[data-tray=inline] .mt-mp-thumb.file .again { width: auto; right: 14px; }
 .mt-mp-input[data-tray=inline] .mt-mp-tray-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 화면 읽기에는 남긴다. 실패·올리는 중은 테두리와 보내기 때 알림으로 보인다 */
 @media (max-width: 430px) { .mt-mp-input { gap: 5px; } }

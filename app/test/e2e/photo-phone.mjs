@@ -230,7 +230,9 @@ try {
   for (const [tag, w, h, keys] of [['land', 852, 393, false], ['landkeys', 852, 393, true], ['kb', 393, 516, false], ['kbkeys', 393, 516, true], ['landkb', 852, 260, false]]) {
     const x = await open({ tag, w, h, keys }); const { pg } = x; await x.go(c1);
     const before = await pg.evaluate(MEASURE), small = await png(pg, 640, 480);
-    await x.pick([1, 2, 3].map((n) => ({ name: n + '.png', mimeType: 'image/png', buffer: small }))); await x.wait('done', 3); await sleep(500);
+    await x.pick([{ name: '보고서.docx', mimeType: '', buffer: Buffer.from('PK aaaaaaaaaaaa') }, ...[1, 2].map((n) => ({ name: n + '.png', mimeType: 'image/png', buffer: small }))]); await x.wait('done', 3); await sleep(500);
+    const lap = await pg.$eval('[data-doc="1"]', (e) => { const r = document.createRange(); r.selectNodeContents(e.querySelector('.doc b')); const a = r.getBoundingClientRect(), b = e.querySelector('.rm svg').getBoundingClientRect(); return { a: a.toJSON(), b: b.toJSON(), over: a.right > b.left + 1 && a.top < b.bottom - 1 }; });
+    check('[' + tag + '] 파일 칸의 확장자를 ✕가 가리지 않는다', lap.a.width > 0 && !lap.over, lap);
     const after = await pg.evaluate(MEASURE); await x.shot('photos');
     check('[' + tag + '] 사진 줄이 있어도 입력 줄이 화면 안이고 터미널 최소 높이가 남는다(' + after.tray + ')', okRow(before) ? okRow(after) : after.form.b <= before.form.b + 1, { before, after });
     await sleep(600); const again = await pg.evaluate(MEASURE); check('[' + tag + '] 사진 줄 자리가 오가지 않는다', again.tray === after.tray && again.form.b === after.form.b, [after.tray, again.tray]);
