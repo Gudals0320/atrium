@@ -1081,7 +1081,7 @@ export class Sleeper {
         if (box && box.found && box.text) { this.block(s, 'draft'); throw keyed(apiError('sleep_draft', BT(b, 'sleep.refused', { name: s.name, why: 'draft' })), 'sleepRefused', { name: s.name, reason: m('sleepWhy_draft') }); }
       }
       // 되돌아가기 화면이 열린 채 /exit와 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다: 먼저 닫고, 닫지 못하면 잠재우지 않는다(take-back.mjs)
-      if (claude && rt.term.present && b.takeBack && !(await b.takeBack.settle(s))) { this.block(s, 'sleep_failed'); throw apiError('still_running', BT(b, 'sleep.stillRunningKeys', { name: s.name, kind: 'claude' })); }
+      if ((claude || (s.kind || 'claude') === 'agy') && rt.term.present && b.takeBack && !(await b.takeBack.settle(s))) { this.block(s, 'sleep_failed'); throw apiError('still_running', BT(b, 'sleep.stillRunningKeys', { name: s.name, kind: s.kind || 'claude' })); }
       if (mach && !harnessConvId(s)) await this.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 잠재우기 직전에 한 번 더 찾는다
       if (!mach && s.kind === 'agy') syncAgyConvId(b, s, { by: 'sleep' }); // AGY /clear·/new 뒤 최신 대화 ID로 갱신 후 잠든다
       const conv = this.convFor(s);

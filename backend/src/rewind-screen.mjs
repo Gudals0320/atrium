@@ -168,3 +168,64 @@ export const restoreFailed = (text) => {
 };
 // 입력 칸 아래 줄에 vim 표시가 있는가
 export const vimShown = (text) => String(text || '').split('\n').slice(-6).some((l) => /^\s*-- (?:INSERT|NORMAL|VISUAL|VISUAL LINE|REPLACE) --/.test(l));
+
+// AGY(1.6.x 실측)의 /rewind 화면 읽기. 순수 함수.
+// - 제목: "Rewind Conversation"
+// - 항목: 비선택은 "  <첫 줄>", 선택은 "> <첫 줄>"(또는 "❯ "), 아래에 들여 쓴 때 줄("    (just now)"), 맨 끝 항목은 "(current)"
+// - 안내: "Keyboard: ↑/↓ Navigate  enter Select  esc Cancel"
+const AGY_TITLE = /^\s*Rewind Conversation\s*$/;
+const AGY_LIST_FOOT = /^Keyboard:↑\/↓Navigate(?:·)?enterSelect(?:·)?escCancel$/i;
+const AGY_META = /^\s{3,}\([^)]+\)\s*$/;
+export function agyRewindList(text) {
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  const foot = footAt(lines, AGY_LIST_FOOT);
+  if (foot < 0) return null;
+  let top = -1;
+  for (let i = foot - 1; i >= 0; i--) { if (AGY_TITLE.test(lines[i])) { top = i; break; } }
+  if (top < 0) return null;
+  const body = lines.slice(top + 1, foot);
+  while (body.length && !body[0].trim()) body.shift();
+  while (body.length && !body[body.length - 1].trim()) body.pop();
+  const more = (l, c) => { const m = new RegExp(`^\\s*${c}\\s*(\\d+)\\s+more$`, 'i').exec(l || ''); return m ? Number(m[1]) : null; };
+  const up = more(body[0], '↑'), down = body.length > 1 ? more(body[body.length - 1], '↓') : null;
+  if (up != null) body.shift(); if (down != null) body.pop();
+  const packs = []; let open = null;
+  for (const l of body) {
+    if (!l.trim()) { open = null; continue; }
+    if (open && AGY_META.test(l)) { open.push(l); open = null; continue; }
+    if (!open || /^\s*[>❯]\s+\S/.test(l)) packs.push((open = []));
+    open.push(l);
+  }
+  const rows = [];
+  for (const [i, k] of packs.entries()) {
+    const m = /^\s*(?:([>❯])\s+| {2,})(\S.*)$/.exec(k[0]);
+    if (!m || k.length > 3) return null;
+    const raw = m[2];
+    const cutEll = /…$/.test(raw), cutDots = !cutEll && /\.{3}$/.test(raw), cut = cutEll || cutDots;
+    const t = cutEll ? raw.slice(0, -1) : cutDots ? raw.slice(0, -3) : raw;
+    const current = raw === '(current)' && k.length === 1 && i === packs.length - 1 && down == null;
+    rows.push({ text: t, cut, on: !!m[1], current });
+  }
+  if (rows.filter((r) => r.on).length !== 1) return null;
+  const n = rows.length, last = rows[n - 1].current;
+  if (n > 1 && down == null && !last) return null;
+  return { rows, above: up ?? (n > 1 || down != null ? 0 : null), below: down ?? (last ? 0 : null) };
+}
+const AGY_OTHER_UI = /^─{10,}|[╭╮╰╯│┌┐└┘]|Requesting permission for\b|Do you trust the contents of this project\?|\benter\s+confirm\b|\besc\s+dismiss\b|\[y\/N\]/i;
+const AGY_ROW_LIKE = /^\s*(?:[>❯]\s+\S| {2,}\S|[↑↓]\s*\d+\s+more\s*$)/i;
+export const agyRewindPage = (text) => {
+  if (agyRewindList(text)) return 'list';
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  while (lines.length && !lines[lines.length - 1]) lines.pop();
+  const tail = lines.slice(-40);
+  const top = tail.findLastIndex((l) => AGY_TITLE.test(l));
+  if (top < 0) return null;
+  const below = tail.slice(top + 1);
+  if (footAt(below, AGY_LIST_FOOT) >= 0) return 'list';
+  // 안내 줄이 아직 안 그려졌거나 잘린 경우: 제목 아래가 항목/메타 줄뿐이고 다른 창 표지가 없을 때만 되돌아가기 화면으로 본다
+  if (below.some((l) => AGY_OTHER_UI.test(l))) return null;
+  const nonEmpty = below.filter((l) => l.trim());
+  return nonEmpty.every((l) => AGY_ROW_LIKE.test(l)) ? 'list' : null;
+};
+export const agyRewindOpen = (text) => !!agyRewindPage(text);

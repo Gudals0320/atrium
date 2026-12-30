@@ -1,0 +1,366 @@
+// AGY 세션 읽기 화면 되돌아가기(고쳐 다시 보내기): rewind-screen agyRewindList/agyRewindOpen, convo-read syncAgy truncation,
+// read-view AGY edit/ed/older/tail/back, take-back AGY 끝 메시지·앞 메시지·draft 거절·화면 불일치 취소·settle.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Backend } from '../src/backend.mjs';
+import { Store } from '../src/store.mjs';
+import { DeliveryQueue } from '../src/delivery.mjs';
+import { newRuntime, applyTermStatus } from '../src/state.mjs';
+import { ConvoReader } from '../src/convo-read.mjs';
+import { ReadView } from '../src/read-view.mjs';
+import { TakeBack, canTake } from '../src/take-back.mjs';
+import { agyRewindList, agyRewindPage, agyRewindOpen, rowIs } from '../src/rewind-screen.mjs';
+import { agyDialogOf, parseAgyQuestionDialog } from '../src/screen.mjs';
+import { boxShown } from '../src/stop-turn.mjs';
+import { keyChain } from '../src/keys.mjs';
+
+const T0 = Date.parse('2026-12-30T01:00:00Z');
+const vint = (n) => { const out = []; let v = n; do { let b = v % 128; v = Math.floor(v / 128); if (v) b |= 0x80; out.push(b); } while (v); return Buffer.from(out); };
+const fld = (no, val) => (typeof val === 'number' ? Buffer.concat([vint(no * 8), vint(val)]) : (() => { const b = Buffer.isBuffer(val) ? val : Buffer.from(String(val), 'utf8'); return Buffer.concat([vint(no * 8 + 2), vint(b.length), b]); })());
+const msg = (...parts) => Buffer.concat(parts);
+const head = (s) => msg(fld(1, msg(fld(1, Math.floor((T0 + s * 1000) / 1000)), fld(2, 0))));
+const agyUser = (s, text) => msg(fld(1, 14), fld(5, head(s)), fld(19, msg(fld(2, text))));
+const agyResp = (s, text) => msg(fld(1, 15), fld(5, head(s)), fld(20, msg(fld(1, text))));
+
+const RULE = '─'.repeat(60);
+const AGY_LIST_SAMPLE = [
+  'Rewind Conversation',
+  '',
+  '  첫 번째 지시',
+  '    (just now)',
+  '',
+  '> 두 번째 지시…',
+  '    (1m ago)',
+  '',
+  '  (current)',
+  '',
+  'Keyboard: ↑/↓ Navigate  enter Select  esc Cancel',
+].join('\n');
+
+test('agyRewindList/agyRewindOpen/agyDialogOf: 실측 AGY /rewind 목록 파싱 및 대화 창 차단', () => {
+  const l = agyRewindList(AGY_LIST_SAMPLE);
+  assert.ok(l);
+  assert.equal(l.above, 0);
+  assert.equal(l.below, 0);
+  assert.deepEqual(l.rows, [
+    { text: '첫 번째 지시', cut: false, on: false, current: false },
+    { text: '두 번째 지시', cut: true, on: true, current: false },
+    { text: '(current)', cut: false, on: false, current: true },
+  ]);
+  assert.ok(rowIs(l.rows[1], '두 번째 지시 긴 글'));
+  assert.equal(agyRewindPage(AGY_LIST_SAMPLE), 'list');
+  assert.equal(agyRewindOpen(AGY_LIST_SAMPLE), true);
+  assert.equal(agyDialogOf(AGY_LIST_SAMPLE), 'rewind');
+  assert.equal(parseAgyQuestionDialog(AGY_LIST_SAMPLE), null);
+  assert.equal(boxShown('agy', AGY_LIST_SAMPLE), false);
+
+  const idle = `● 답\n\n${RULE}\n> \n${RULE}\n  gemini-4-neon-medium`;
+  assert.equal(agyRewindList(idle), null);
+  assert.equal(agyRewindOpen(idle), false);
+  assert.equal(agyDialogOf(idle), null);
+  assert.equal(boxShown('agy', idle), true);
+
+  // 회귀: 대화 출력에 "Rewind Conversation"이 남고 아래에 권한/질문 창이 떠 있어도 rewind로 오탐하지 않는다
+  const permAfterMention = [
+    'Rewind Conversation',
+    '위 문구를 출력했습니다.',
+    '╭──────────────────────────╮',
+    '│ Requesting permission for: run_command',
+    '│ > Yes, allow tool call',
+    '│   No, deny access',
+    '╰──────────────────────────╯',
+    '↑/↓ Navigate · enter Confirm',
+  ].join('\n');
+  assert.equal(agyRewindOpen(permAfterMention), false);
+  assert.equal(agyDialogOf(permAfterMention), 'confirm_hint');
+
+  // 회귀: 빈 줄 없는 좁은 레이아웃에서도 메타 줄 뒤 항목이 분리된다
+  const tight = [
+    'Rewind Conversation',
+    '  첫 번째',
+    '    (just now)',
+    '> 두 번째',
+    '    (1m ago)',
+    '  (current)',
+    'Keyboard: ↑/↓ Navigate  enter Select  esc Cancel',
+  ].join('\n');
+  const tl = agyRewindList(tight);
+  assert.ok(tl && tl.rows.length === 3 && tl.rows[2].current && tl.rows[1].on);
+});
+
+test('syncAgy: AGY /rewind 뒤 steps 표 행 삭제(truncation) 시 캐시 잘라내기 및 재동기화', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-trunc-'));
+  try {
+    const f = path.join(dir, 'conv.db');
+    const db = new DatabaseSync(f);
+    db.exec('CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer, step_payload blob)');
+    const put = db.prepare('INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, 3, ?)');
+    put.run(0, 14, agyUser(1, '하나'));
+    put.run(1, 15, agyResp(2, '답1'));
+    put.run(2, 14, agyUser(3, '둘'));
+    put.run(3, 15, agyResp(4, '답2'));
+    const r = new ConvoReader();
+    const e = r.entry({ k: 'agy', f });
+    await r.sync(e);
+    assert.deepEqual(e.msgs.map((m) => [m.seq, m.text]), [[0, '하나'], [1, '답1'], [2, '둘'], [3, '답2']]);
+    assert.equal(e.lastIdx, 3);
+
+    // /rewind로 idx 2, 3 삭제
+    db.exec('DELETE FROM steps WHERE idx >= 2');
+    // mtime 강제 갱신(파일 시스템 해상도 보정)
+    const now = new Date(Date.now() + 2000);
+    fs.utimesSync(f, now, now);
+    await r.sync(e);
+    assert.deepEqual(e.msgs.map((m) => [m.seq, m.text]), [[0, '하나'], [1, '답1']]);
+    assert.equal(e.lastIdx, 1);
+    assert.ok(e.rewoundAt > 0 && e.rewoundFrom === 2);
+
+    // 새 메시지 덮어쓰기
+    put.run(2, 14, agyUser(5, '새 둘'));
+    const later = new Date(Date.now() + 4000);
+    fs.utimesSync(f, later, later);
+    await r.sync(e);
+    assert.deepEqual(e.msgs.map((m) => [m.seq, m.text]), [[0, '하나'], [1, '답1'], [2, '새 둘']]);
+    db.close();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 가짜 AGY 세션: SQLite steps + /rewind TUI ----------
+function fakeAgy({ box = '', limits = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tb-'));
+  const file = path.join(dir, 'agy-conv-1.db');
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer, step_payload blob)');
+  const ins = db.prepare('INSERT OR REPLACE INTO steps (idx, step_type, status, step_payload) VALUES (?, ?, 3, ?)');
+  let nextIdx = 0;
+  let clock = 1;
+  const touchDb = () => {
+    const t = new Date(Date.now() + (++clock) * 1000);
+    try { fs.utimesSync(file, t, t); } catch {}
+  };
+
+  const b = new Backend({ quietMs: 600000, port: 0, logDir: dir });
+  b.store = new Store(path.join(dir, 'board.db'));
+  b.api = { broadcast() {}, handlers: {} };
+  b.log = () => {};
+  b.keyChain = keyChain();
+  b.peers = { touch() {} };
+  b.touch = () => {};
+  b.broadcastSession = () => {};
+  b.requireTerminal = () => {};
+  b.cfg = { ...b.cfg, inputQuietMs: 20, draftPollMs: 5, agyHome: dir };
+  b.features = null; b.decisions = null; b.planNotes = null;
+  b.modelFileOf = () => file;
+
+  const s = {
+    sessionId: 's-agy', name: 'w-agy', cwd: dir, kind: 'agy', origin: 'board',
+    agentName: 'w-agy', paneId: 'p-agy', hooked: false, workspaceKey: null,
+    rt: newRuntime({ kind: 'agy', hooked: false }), createdAt: 1,
+    permissionMode: 'default', settingsPath: '', hookToken: '',
+    harnessPlan: { harnessSessionId: 'agy-conv-1', launchedAt: 1 },
+  };
+  applyTermStatus(s.rt, 'idle');
+  s.rt.term.present = true;
+  b.sessions = new Map([[s.sessionId, s]]);
+  b.store.insertSession({ ...s, runtime: s.rt });
+
+  const prompts = []; // { idx, text }
+  const f = {
+    b, s, db, dir, file, box, page: null, sel: 0, keys: [], texts: [], sent: [], wrongList: false,
+    prompt(text) {
+      const idx = nextIdx++;
+      ins.run(idx, 14, agyUser(clock, text));
+      prompts.push({ idx, text });
+      touchDb();
+      return idx;
+    },
+    answer(text) {
+      const idx = nextIdx++;
+      ins.run(idx, 15, agyResp(clock, text));
+      touchDb();
+      return idx;
+    },
+    rows() {
+      const base = f.wrongList ? ['전혀 다른 글'] : prompts.map((p) => p.text);
+      return [...base, '(current)'];
+    },
+    screen() {
+      if (f.page === 'list') {
+        const rows = f.rows();
+        const body = rows.map((t, i) => {
+          const mark = i === f.sel ? '> ' : '  ';
+          return t === '(current)' ? `${mark}${t}` : `${mark}${t}\n    (just now)`;
+        }).join('\n\n');
+        return `Rewind Conversation\n\n${body}\n\nKeyboard: ↑/↓ Navigate  enter Select  esc Cancel`;
+      }
+      return `● 답\n\n${RULE}\n> ${f.box}\n${RULE}\n  gemini-4-neon-medium`;
+    },
+    close() {
+      try { b.queue && b.queue.stop && b.queue.stop(); } catch {}
+      try { db.close(); } catch {}
+      try { b.store.close(); } catch {}
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+
+  b.adapter = {
+    connected: true,
+    readScreen: async () => f.screen(),
+    sendText: async (_paneId, text) => { f.texts.push(text); f.box += text; },
+    paneKeys: async (_paneId, ks) => {
+      for (const k of ks) {
+        f.keys.push(k);
+        if (f.page === 'list') {
+          if (k === 'esc') { f.page = null; continue; }
+          if (k === 'up') { f.sel = Math.max(0, f.sel - 1); continue; }
+          if (k === 'down') { f.sel = Math.min(f.rows().length - 1, f.sel + 1); continue; }
+          if (k === 'enter') {
+            const rows = f.rows();
+            if (f.sel < rows.length - 1) {
+              const target = prompts[f.sel];
+              if (target) {
+                db.prepare('DELETE FROM steps WHERE idx >= ?').run(target.idx);
+                nextIdx = target.idx;
+                prompts.splice(f.sel);
+                touchDb();
+                f.box = target.text;
+              }
+            }
+            f.page = null;
+          }
+          continue;
+        }
+        if (k === 'enter' && f.box.trim() === '/rewind') {
+          f.box = '';
+          f.page = 'list';
+          f.sel = f.rows().length - 1;
+          continue;
+        }
+        if (k === 'ctrl+c') {
+          f.box = '';
+        }
+      }
+    },
+  };
+
+  b.queue = new DeliveryQueue({
+    store: b.store,
+    cfg: b.cfg,
+    view: (sid, d) => b.deliveryView(sid, d),
+    send: async (_sid, text) => { f.sent.push(text); f.prompt(text); },
+  });
+  b.queue.pump = async () => {};
+  b.send = async ({ text }, opts) => {
+    const id = 'd-' + (f.sent.length + 1);
+    const d = { deliveryId: id, sessionId: s.sessionId, text, status: 'confirmed', origin: 'human', createdAt: Date.now(), confirmedAt: Date.now(), ...opts };
+    b.queue.items.set(id, d);
+    f.sent.push(text);
+    f.prompt(text);
+    return { deliveries: [{ deliveryId: id }] };
+  };
+
+  const view = new ReadView(b);
+  const tb = new TakeBack(b, view, { limits: { poll: 5, page: 300, box: 300, send: 300, all: 3000, ...limits } });
+  b.takeBack = tb;
+  f.view = view; f.tb = tb;
+  return f;
+}
+
+test('AGY canTake·ReadView(edit/ed)·끝 메시지 고쳐 다시 보내기', async () => {
+  const f = fakeAgy();
+  try {
+    assert.equal(canTake(f.s), true);
+    const seq1 = f.prompt('첫 질문');
+    f.answer('첫 답');
+    const seq2 = f.prompt('오타 질문');
+    f.answer('오타 답');
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    assert.equal(r.ok, true);
+    assert.equal(r.edit, seq2);
+    const users = r.messages.filter((m) => m.role === 'user');
+    assert.equal(users.length, 2);
+    assert.equal(users[0].ed, true);
+    assert.equal(users[1].ed, true);
+
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq2, text: '고친 질문' });
+    assert.equal(res.ok, true);
+    assert.deepEqual(f.sent, ['고친 질문']);
+    assert.ok(f.texts.includes('/rewind'));
+
+    // 되돌아가기 후 다시 읽으면 오타 질문/답이 사라지고 고친 질문이 반영된다
+    const r2 = await f.view.read({ session: f.s.sessionId, rec: r.rec, afterSeq: r.lastSeq });
+    assert.equal(r2.ok, true);
+    assert.ok(r2.messages.some((m) => m.text === '고친 질문'));
+    assert.ok(!r2.messages.some((m) => m.text === '오타 질문'));
+  } finally { f.close(); }
+});
+
+test('AGY 앞 메시지(editCheck + older editResend): 뒤 대화를 함께 거두고 새 글 전송', async () => {
+  const f = fakeAgy();
+  try {
+    const seq1 = f.prompt('첫 지시');
+    f.answer('첫 답');
+    const seq2 = f.prompt('둘째 지시');
+    f.answer('둘째 답');
+
+    const r = await f.view.read({ session: f.s.sessionId });
+    const chk = await f.tb.check({ session: f.s.sessionId, rec: r.rec, seq: seq1 });
+    assert.equal(chk.ok, true);
+    assert.equal(chk.n, 1);
+    assert.equal(chk.last, seq2);
+    assert.equal(chk.files, false);
+
+    const res = await f.tb.run({ session: f.s.sessionId, rec: r.rec, seq: seq1, text: '새 첫 지시', older: true, last: chk.last });
+    assert.equal(res.ok, true);
+    assert.deepEqual(f.sent, ['새 첫 지시']);
+
+    const r2 = await f.view.read({ session: f.s.sessionId });
+    assert.deepEqual(r2.messages.map((m) => m.text), ['새 첫 지시']);
+  } finally { f.close(); }
+});
+
+test('AGY 쓰다 만 글(draft) 거절, 목록 불일치 시 Enter 없이 Esc로 닫고 종료, settle 닫기', async () => {
+  // 1) 쓰다 만 글 거절
+  const f1 = fakeAgy({ box: '쓰던 초안' });
+  try {
+    const seq1 = f1.prompt('원래 질문');
+    f1.answer('원래 답');
+    const r = await f1.view.read({ session: f1.s.sessionId });
+    const res = await f1.tb.run({ session: f1.s.sessionId, rec: r.rec, seq: seq1, text: '고친 질문' });
+    assert.equal(res.ok, false);
+    assert.equal(res.at, 'none');
+    assert.equal(res.reason, 'draft');
+    assert.equal(f1.box, '쓰던 초안');
+  } finally { f1.close(); }
+
+  // 2) 목록 불일치 → Enter 없이 Esc로 닫기
+  const f2 = fakeAgy();
+  try {
+    const seq1 = f2.prompt('원래 질문');
+    f2.answer('원래 답');
+    f2.wrongList = true;
+    const r = await f2.view.read({ session: f2.s.sessionId });
+    const res = await f2.tb.run({ session: f2.s.sessionId, rec: r.rec, seq: seq1, text: '고친 질문' });
+    assert.equal(res.ok, false);
+    assert.equal(res.at, 'none');
+    assert.equal(res.reason, 'other_row');
+    assert.equal(f2.page, null, '실패 시 열린 /rewind 화면을 Esc로 닫아야 한다');
+    assert.ok(f2.keys.includes('esc'));
+  } finally { f2.close(); }
+
+  // 3) settle: 열린 AGY /rewind 화면을 Esc로 닫는다
+  const f3 = fakeAgy();
+  try {
+    f3.prompt('질문');
+    f3.page = 'list';
+    f3.sel = 1;
+    const ok = await f3.tb.settle(f3.s);
+    assert.equal(ok, true);
+    assert.equal(f3.page, null);
+  } finally { f3.close(); }
+});

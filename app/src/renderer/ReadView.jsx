@@ -248,7 +248,7 @@ function ReadLog({ s, read, items, detail = false, tail = null, tailKey = '', ro
   const penOn = !ed && !isAsking(s) && (s.state === 'ready' || s.state === 'working');
   // 보냈지만 아직 기록에 없는 글: 대화 끝, 지금 하는 일 위에. 고치는 칸에 든 글은 그 칸이 보인다
   const wait = useMemo(() => pendItems(v.pend, v.msgs, ed && !over ? ed.text : null), [v.pend, v.msgs, ed, over]);
-  const mine = wait.findLast((x) => x.who && x.who.k === 'human' && !x.cmd), pens = kindOf(s.kind).id === 'claude' && s.billing !== 'sdk';
+  const mine = wait.findLast((x) => x.who && x.who.k === 'human' && !x.cmd), pens = ['claude', 'agy'].includes(kindOf(s.kind).id) && s.billing !== 'sdk';
   const box = useRef(null), body = useRef(null), gap = useRef(null), size = useRef('');
   const back = useRef(null); if (back.current === null) back.current = (place && place.get()) || false; // 돌아갈 자리. 찾으면 false
   const [up, setUp] = useState(false);

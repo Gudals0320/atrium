@@ -1,7 +1,7 @@
 // 화면 요약(ARCH 5절): pane.read 글자에서 마지막 줄, 권한 요청 선택지, 신뢰 대화상자를 읽는다.
 // 상태는 화면 글자로 정하지 않는다(2.2). 여기 결과는 상세와 확인에만 쓴다.
 
-import { rewindOpen } from './rewind-screen.mjs';
+import { rewindOpen, agyRewindOpen } from './rewind-screen.mjs';
 export function tailLines(text, n = 12) {
   return String(text || '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-n);
 }
@@ -351,6 +351,7 @@ const AGY_DIALOG = [
   ['yes_no', /\[y\/N\]/i],
 ];
 export function agyDialogOf(text) {
+  if (agyRewindOpen(text)) return 'rewind';
   const tail = tailLines(text, 40).join('\n');
   for (const [name, re] of AGY_DIALOG) if (re.test(tail)) return name;
   return null;
@@ -379,7 +380,7 @@ const AGY_NAV_CONFIRM = /↑\/↓\s*navigate\b/i;
 const AGY_ENTER_CONFIRM = /\benter\s+confirm\b/i;
 const AGY_BOX_RULE = /^\s*[─━═╭╮╰╯│┌┐└┘├┤┬┴┼]+\s*$/;
 export function parseAgyQuestionDialog(text) {
-  if (!text || isAgyTrustDialog(text)) return null;
+  if (!text || isAgyTrustDialog(text) || agyRewindOpen(text)) return null;
   const lines = tailLines(text, 40);
   if (lines.length < 4) return null;
   const tail = lines.join('\n');

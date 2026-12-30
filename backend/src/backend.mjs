@@ -2713,7 +2713,7 @@ export class Backend {
     try {
       const st = () => deriveState(s.rt).state;
       // 되돌아가기 화면이 열린 채 /exit와 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다: 먼저 닫고, 닫지 못하면 키 없이 패널만 닫는다
-      const clear = !(kindName === 'claude' && s.rt.term.present && this.takeBack) || (await this.takeBack.settle(s));
+      const clear = !((kindName === 'claude' || kindName === 'agy') && s.rt.term.present && this.takeBack) || (await this.takeBack.settle(s));
       if (!clear) steps.push('rewind page open: no keys');
       if (clear && s.rt.term.present && kindName !== SHELL) {
         const exiting = !!s.rt.worktreeExit; // P71: 워크트리 나가기 질문이 이미 떠 있다. esc로 취소하지 않고 그 질문에 답한다

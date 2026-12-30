@@ -253,13 +253,26 @@ export class ConvoReader {
     const db = new DatabaseSync(e.f, { readOnly: true });
     try {
       try { db.exec('PRAGMA busy_timeout = 500'); } catch {}
+      const maxRow = db.prepare('SELECT MAX(idx) AS m FROM steps').get();
+      const maxIdx = maxRow && maxRow.m != null ? Number(maxRow.m) : -1;
+      const prevIdx = e.fresh ? -1 : e.lastIdx ?? -1;
+      // AGY /rewind는 steps 표에서 되돌린 지점 이후 행을 삭제한다(maxIdx 감소): 캐시를 잘라내고 창에 알린다
+      const shrunk = !e.fresh && maxIdx < prevIdx;
       // 끝의 몇 단계는 쓰는 중에 채워질 수 있어 다시 읽는다
-      const from = e.fresh ? 0 : Math.max(0, (e.lastIdx ?? -1) - 3);
+      const from = e.fresh ? 0 : Math.max(0, (shrunk ? maxIdx : prevIdx) - 3);
       const keep = e.fresh ? [] : e.msgs.filter((m) => m.seq < from);
-      let lastIdx = e.fresh ? -1 : e.lastIdx ?? -1;
+      let lastIdx = shrunk ? maxIdx : prevIdx;
       for (const r of db.prepare('SELECT idx, status, step_payload FROM steps WHERE idx >= ? ORDER BY idx').iterate(from)) {
         lastIdx = Math.max(lastIdx, Number(r.idx));
         for (const m of agyStepMessages(r.idx, r.step_payload, r.status)) keep.push(m);
+      }
+      if (shrunk) {
+        const now = Date.now();
+        const cut = Math.max(0, maxIdx + 1);
+        e.rewoundFrom = e.rewoundAt && now - e.rewoundAt < 10000 ? Math.min(e.rewoundFrom ?? Infinity, cut) : cut;
+        e.rewoundAt = now;
+        if (e.used) e.used = new Map();
+        if (e.done) e.done = new WeakSet();
       }
       Object.assign(e, { msgs: keep, lastIdx, from: 0, complete: true, fresh: false, sig });
     } finally { try { db.close(); } catch {} }

@@ -1,7 +1,7 @@
-// 읽기 화면의 고쳐 다시 보내기(session.editResend): 사람이 보낸 메시지를 거두고 고친 글을 그 자리에 보낸다. Claude Code만.
+// 읽기 화면의 고쳐 다시 보내기(session.editResend): 사람이 보낸 메시지를 거두고 고친 글을 그 자리에 보낸다. Claude Code와 AGY 지원.
 // - 끝 메시지는 바로 한다. 앞 메시지(older)는 그 뒤의 대화가 함께 빠지므로 창이 먼저 물어(session.editCheck) 사람이 본 끝자리(last)를 함께 준다: 그새 새 글이 들어왔으면 하지 않는다
-// - files: 그 뒤에 바뀐 파일도 되돌린다(앞 메시지에서 사람이 켰을 때만). 되돌아가기가 파일 되돌리기를 내놓지 않으면 대화만 되돌리고, 어떻게 됐는지 답의 files에 적는다
-// 차례: 붙잡기 → 입력 칸의 쓰다 만 글 비키기 → 도는 턴 멈추기(Esc) → 되돌아가기 화면(Esc Esc)에서 그 메시지 앞으로, 대화만 → 돌아온 옛 글 지우기 → 보내기 → 놓기
+// - files: 그 뒤에 바뀐 파일도 되돌린다(Claude Code 앞 메시지에서 사람이 켰을 때만. AGY /rewind는 대화만 되돌린다). 되돌아가기가 파일 되돌리기를 내놓지 않으면 대화만 되돌리고, 어떻게 됐는지 답의 files에 적는다
+// 차례: 붙잡기 → 입력 칸의 쓰다 만 글 비키기(AGY는 쓰다 만 글이 있으면 'draft'로 거절) → 도는 턴 멈추기(Esc) → 되돌아가기 화면(Claude Esc Esc / AGY /rewind+Enter)에서 그 메시지 앞으로 → 돌아온 옛 글 지우기 → 보내기 → 놓기
 // - 보낸 지 얼마 안 돼 답이 없으면 Claude Code가 멈추며 글을 입력 칸에 스스로 돌려준다. 그때는 되돌아가기 화면이 필요 없다
 // - 키마다 화면을 먼저 읽고(rewind-screen.mjs) 아는 화면일 때만 누른다. 되돌릴 수 없는 키(동작 번호) 앞에서는 기록의 마지막 메시지가 그대로인지, 고른 줄과 인용한 글이
 //   맞는지, "Restore conversation"이 꼭 하나인지 본다. 하나라도 어긋나면 Esc로 나온다. 요약하는 동작은 고르지 않는다
@@ -13,13 +13,13 @@
 // - 에이전트용 명령은 없다
 import fs from 'node:fs';
 import { compactOpen, deriveState } from './state.mjs';
-import { claudeInputBox, claudeDetailView, claudeSuggestion } from './screen.mjs';
+import { claudeInputBox, claudeDetailView, claudeSuggestion, agyInputBox } from './screen.mjs';
 import { compactBlocks } from './delivery.mjs';
 import { boxShown } from './stop-turn.mjs';
 import { keysBy } from './keys.mjs';
 import { textError } from './text-error.mjs';
 import { machineOf } from './remote/board.mjs';
-import { rewindList, rewindActions, rewindPage, rewindSmall, rewindQuote, rewindFind, nearText, quoteIs, vimShown, restoreFailed, RESTORE, BOTH } from './rewind-screen.mjs';
+import { rewindList, rewindActions, rewindPage, rewindSmall, rewindQuote, rewindFind, agyRewindList, agyRewindPage, agyRewindOpen, rowIs, nearText, quoteIs, vimShown, restoreFailed, RESTORE, BOTH } from './rewind-screen.mjs';
 
 export const LIMITS = { all: 75000, quiet: 4000, flight: 6000, stop: 12000, page: 2500, box: 4000, files: 20000, send: 25000, poll: 120, again: 2000 };
 const AGAIN = 10; // 닫지 못한 화면을 다시 보는 수. 그 뒤에는 대기열의 창 검사(claudeDialog)가 막는다
@@ -28,12 +28,17 @@ const WROTE = /"type":"file-history-delta"|"type":"tool_use"[^\n]{0,400}?"name":
 const bare = (s) => String(s ?? '').replace(/\s+/g, '');
 const FOLDED = /\[(?:Pasted text|\.{3}Truncated text) #\d+[^\]]*\]/g;
 const ENDED = ['confirmed', 'failed', 'cancelled', 'unconfirmed'];
-const RUNNING = /\besc to interrupt\b/;
+const RUNNING = /\besc to (?:interrupt|cancel)\b/i;
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const halt = (why) => Object.assign(new Error(why), { why });
+const isAgy = (s) => (s && s.kind) === 'agy';
 
 // 이 세션에서 할 수 있는가(종류만). 창의 연필은 read-view.mjs mine까지 본다
-export const canTake = (s) => !!s && (s.kind || 'claude') === 'claude' && s.billing !== 'sdk' && !!s.paneId && s.hooked !== false && !machineOf(s);
+export const canTake = (s) => {
+  if (!s || s.billing === 'sdk' || !s.paneId || machineOf(s)) return false;
+  const k = s.kind || 'claude';
+  return (k === 'claude' && s.hooked !== false) || k === 'agy';
+};
 // 입력 칸의 글이 그 메시지인가. 긴 글은 끝부분만 보이거나 한 덩이로 접힌다(folded를 허락할 때만)
 export function boxIs(box, text, { folded = false } = {}) {
   const a = bare(box), b = bare(text);
@@ -74,6 +79,10 @@ export class TakeBack {
   async check(p) {
     const s = this.b.resolve(p.session), why = this.whyNot(s); if (why) return { ok: false, reason: why };
     const x = await this.view.tail(s, Number(p.seq)), o = x && x.rec === String(p.rec ?? '') ? x.older : null; if (!o) return { ok: false, reason: 'changed' };
+    if (x.kind === 'agy') {
+      if (x.msgs.filter((m) => m.role === 'user' && m.seq > o.seq).length > FAR) return { ok: false, reason: 'far' };
+      return { ok: true, n: o.n, sessions: o.sessions, boards: o.boards, last: o.last, files: false };
+    }
     if (x.br.nodes.filter((n) => n.pr && n.s > o.seq && !x.br.has(n.s)).length > FAR) return { ok: false, reason: 'far' };
     return { ok: true, n: o.n, sessions: o.sessions, boards: o.boards, last: o.last, files: (await linesFrom(x.file, o.seq)).some((l) => WROTE.test(l)) };
   }
@@ -145,7 +154,9 @@ export class TakeBack {
   async wait(h, ms, ok) { const t = Date.now(); while (!ok()) { if (Date.now() - t >= ms) return false; await this.sleep(this.L.poll); this.live(h); } return true; }
   // 입력 칸 { found, text }. 흐린 제안 글은 빈 칸이다
   async box(h, screen = null) {
-    const t = screen ?? (await this.look(h)), x = boxShown('claude', t) && !vimShown(t) && !rewindPage(t) ? claudeInputBox(t) : { found: false, text: '' };
+    const t = screen ?? (await this.look(h));
+    if (isAgy(h.s)) return boxShown('agy', t) && !agyRewindOpen(t) ? agyInputBox(t) : { found: false, text: '' };
+    const x = boxShown('claude', t) && !vimShown(t) && !rewindPage(t) ? claudeInputBox(t) : { found: false, text: '' };
     if (!x.found || !x.text) return x;
     let sug = null; try { sug = claudeSuggestion(await this.b.adapter.readScreen(h.s.paneId, { source: 'visible', format: 'ansi' })); } catch {}
     this.live(h);
@@ -162,20 +173,21 @@ export class TakeBack {
   calm(h, { idle = false } = {}) { const x = this.state(h.s); if (x.why) throw halt(x.why); if (idle && x.working) throw halt('new_turn'); return x; }
 
   async go(h) {
-    const b = this.b, s = h.s, L = this.L;
+    const b = this.b, s = h.s, L = this.L, agy = isAgy(s), kind = agy ? 'agy' : 'claude';
     await b.keyChain(h.sid, async () => {}); // 붙잡기 전에 받은 키를 먼저 보낸다
     if (!(await this.wait(h, L.flight, () => !b.queue._ofSession(h.sid).some((d) => d.status === 'sending' || d.status === 'sent')))) throw halt('delivering');
     if (!(await this.wait(h, L.quiet, () => !(s.lastUserInputAt && Date.now() - s.lastUserInputAt < b.cfg.inputQuietMs)))) throw halt('typing');
     let rec = await this.target(h);
     let now = this.calm(h);
     let scr = await this.look(h);
-    if (vimShown(scr)) throw halt('vim');
-    if (claudeDetailView(scr) || rewindPage(scr) || !boxShown('claude', scr)) throw halt('screen');
-    if (now.working && (await this.queued(rec))) throw halt('queued');
+    if (!agy && vimShown(scr)) throw halt('vim');
+    if ((!agy && (claudeDetailView(scr) || rewindPage(scr))) || (agy && agyRewindOpen(scr)) || !boxShown(kind, scr)) throw halt('screen');
+    if (!agy && now.working && (await this.queued(rec))) throw halt('queued');
     // 사람이 이미 터미널에서 멈춰 글이 입력 칸에 돌아와 있다
     let box = await this.box(h, scr), own = !now.working && this.isTip(box, h) && !this.answered(rec, h);
     if (!own && !now.working && boxIs(box.text, h.old)) { await this.clear(h); box = await this.box(h); } // 앞에서 거두다 만 옛 글이 입력 칸에 남아 있다. 기록에 있는 글이라 비켜 둘 것이 아니다
     if (!own && box.text) {
+      if (agy) throw halt('draft'); // AGY는 Ctrl+S 치워 두기를 지원하지 않아 쓰다 만 글이 있으면 거절한다
       this.mark(h, { draft: { kind: 'claude', how: 'stash', text: box.text, rows: 1 } });
       h.moving = b.queue.drafts.aside(h.sid, { stashOnly: true }).then((d) => { h.draft = d.held || d.tried || null; return d; });
       const d = await h.moving; this.live(h);
@@ -186,10 +198,10 @@ export class TakeBack {
     if (now.working && h.older && h.draft && !this.answered(await this.target(h), h)) throw halt('draft'); // 멈추면 끝 글이 입력 칸에 돌아온다. 비켜 둔 글과 그 글을 둘 다 돌려놓을 수는 없다
     if (now.working) {
       await this.target(h);
-      if (await this.queued(await this.view.tail(s))) throw halt('queued');
-      scr = await this.look(h); if (!boxShown('claude', scr)) throw halt('screen');
+      if (!agy && (await this.queued(await this.view.tail(s)))) throw halt('queued');
+      scr = await this.look(h); if (!boxShown(kind, scr)) throw halt('screen');
       if (this.calm(h).working) await this.key(h, 'esc');
-      const ended = await this.until(h, L.stop, async (t) => { const x = this.state(s); if (x.why === 'asking') throw halt('asking'); return !x.why && !x.working && !RUNNING.test(t) && boxShown('claude', t); });
+      const ended = await this.until(h, L.stop, async (t) => { const x = this.state(s); if (x.why === 'asking') throw halt('asking'); return !x.why && !x.working && !RUNNING.test(t) && boxShown(kind, t); });
       if (!ended) throw halt('still_running');
       h.at = 'stopped';
       await this.sleep(L.poll * 3); // 돌려준 글이 그려질 때까지
@@ -198,14 +210,17 @@ export class TakeBack {
     }
     rec = await this.target(h); this.calm(h, { idle: true });
     if (own && this.answered(rec, h)) throw halt('box');
-    if (own && h.tip.seq !== h.seq) { await this.clear(h, h.tip.text); h.tipOut = h.tip.text; if (!h.draft) this.mark(h, { draft: { kind: 'claude', how: 'clear', text: h.tipOut } }); own = false; } // 뒤의 글이 먼저 돌아왔다. 비워야 되돌아가기를 열 수 있다
+    if (own && h.tip.seq !== h.seq) { await this.clear(h, h.tip.text); h.tipOut = h.tip.text; if (!h.draft && !agy) this.mark(h, { draft: { kind: 'claude', how: 'clear', text: h.tipOut } }); own = false; } // 뒤의 글이 먼저 돌아왔다. 비워야 되돌아가기를 열 수 있다
     const back = own || (await this.rewind(h)); // 거짓: 이미 대화에서 빠져 있어 돌아온 글이 없다
     h.at = 'taken';
     if (back) await this.clear(h); else if ((await this.box(h)).text) throw halt('box');
     return this.send(h);
   }
   // 그 메시지 뒤에 답이 있는가(있으면 스스로 돌려준 것이 아니다)
-  answered(rec, h) { return rec.br.nodes.some((n) => n.s > h.tip.seq && n.as); }
+  answered(rec, h) {
+    if (rec.kind === 'agy') return rec.msgs.some((m) => m.seq > h.tip.seq && (m.role === 'assistant' || m.role === 'tool_use'));
+    return rec.br.nodes.some((n) => n.s > h.tip.seq && n.as);
+  }
   isTip(box, h, o) { return h.tip.text != null && boxIs(box.text, h.tip.text, o); }
   async queued(rec) {
     const pr = rec ? rec.br.nodes.filter((n) => n.pr) : []; if (!pr.length) throw halt('changed');
@@ -214,6 +229,7 @@ export class TakeBack {
   }
 
   async rewind(h) {
+    if (isAgy(h.s)) return this.rewindAgy(h);
     const L = this.L;
     // Esc 두 번. 첫 번으로 열렸으면(그 앞의 Esc와 이어졌다) 더 누르지 않는다
     let list = null;
@@ -248,6 +264,41 @@ export class TakeBack {
     if (h.files) { if (want === BOTH && !restoreFailed(seen)) await this.sleep(L.poll * 3); h.restored = want !== BOTH ? 'none' : restoreFailed(seen) || restoreFailed(await this.look(h)) ? 'failed' : 'restored'; }
     return true;
   }
+  // AGY /rewind: 빈 입력 칸에 /rewind + Enter → 목록에서 대상 줄로 이동 → Enter 한 번으로 바로 되돌리고 옛 글이 입력 칸에 돌아오기를 기다린다
+  async rewindAgy(h) {
+    const L = this.L;
+    this.calm(h, { idle: true });
+    const x = await this.look(h);
+    let list = agyRewindList(x);
+    if (!list) {
+      const box = await this.box(h, x); if (!box.found || box.text) throw halt('screen');
+      h.opened = true;
+      await this.b.adapter.sendText(h.s.paneId, '/rewind');
+      await this.sleep(L.poll);
+      await this.key(h, 'enter');
+      list = await this.until(h, L.page * 2, (t) => agyRewindList(t));
+    } else h.opened = true;
+    if (!list) throw halt('no_list');
+    h.listed = true;
+    const rec = await this.target(h), past = rec.back(h.seq, (t) => nearText(t, h.old));
+    if (!list.rows[list.rows.length - 1].current || !list.rows[list.rows.length - 1].on) throw halt('other_row');
+    const v = { rows: [], on: 0, all: null, list: null }; this.see(v, list, 0);
+    let hit; while ((hit = rewindFind(v.rows.slice(1), v.all === v.rows.length, past, v.all == null ? null : v.all - 1)) === 'more') await this.step(h, v, 1);
+    if (hit === 'gone' && v.list.below == null) { try { while (v.on > 0) await this.step(h, v, -1); } catch (e) { throw e.why === 'other_row' ? halt('small') : e; } }
+    if (hit === 'gone') { if ((await this.closePages(h.s, () => h.dead)) !== true) throw halt('screen'); h.opened = false; this.live(h); return false; }
+    if (!hit || hit === 'cut') throw halt(hit ? 'compacted' : 'other_row');
+    while (v.on !== hit.i + 1) await this.step(h, v, v.on < hit.i + 1 ? 1 : -1);
+    // 되돌릴 수 없는 Enter 바로 앞에서 기록·상태·고른 줄을 다시 확인한다
+    await this.target(h); this.calm(h, { idle: true });
+    const cur = agyRewindList(await this.look(h)), sel = cur && cur.rows.find((r) => r.on);
+    if (!sel || !rowIs(sel, h.old)) throw halt('other_row');
+    this.live(h); h.at = 'unsure';
+    await this.key(h, 'enter');
+    const seen = await this.until(h, L.box, async (t) => { if (agyRewindOpen(t)) return false; const bx = await this.box(h, t); return bx.found && boxIs(bx.text, h.old, { folded: true }) && t; });
+    if (!seen) throw halt('not_seen');
+    if (this.view.invalidateAgy) this.view.invalidateAgy(h.s, h.seq);
+    return true;
+  }
   // 읽은 목록을 v에 더한다. v.rows[k]: 아래에서 k번째 줄(0은 현재), v.on: 고른 줄, v.all: 온 길이(모르면 null)
   // on: 고른 줄의 자리(눌러서 센 것). 줄 하나만 보이는 낮은 화면은 이것으로만 안다
   see(v, l, on) {
@@ -258,11 +309,12 @@ export class TakeBack {
   }
   // 목록에서 한 줄 위(1)·아래(-1)로. 화면이 바뀐 것을 본 뒤에만 센다: 낮은 화면에서 같은 글이 이어지면 바뀐 줄을 알 수 없어 그만둔다
   async step(h, v, d) {
+    const listOf = isAgy(h.s) ? agyRewindList : rewindList, pageOf = isAgy(h.s) ? agyRewindPage : rewindPage;
     const was = v.list, same = (a, b) => a.above === b.above && a.below === b.below && a.rows.length === b.rows.length && a.rows.every((r, i) => r.text === b.rows[i].text && r.on === b.rows[i].on);
     await this.key(h, d > 0 ? 'up' : 'down');
-    let l = await this.until(h, this.L.page, (t) => { const x = rewindList(t); return x && !same(x, was) ? x : null; });
-    if (l && l.below == null) { await this.sleep(this.L.poll); const x = rewindList(await this.look(h)); l = x && same(x, l) ? l : null; } // 그리는 도중이 아니다
-    if (!l) { const t = await this.look(h), x = rewindList(t); throw halt(rewindPage(t) === 'list' && (!x || x.below == null) ? 'small' : 'other_row'); }
+    let l = await this.until(h, this.L.page, (t) => { const x = listOf(t); return x && !same(x, was) ? x : null; });
+    if (l && l.below == null) { await this.sleep(this.L.poll); const x = listOf(await this.look(h)); l = x && same(x, l) ? l : null; } // 그리는 도중이 아니다
+    if (!l) { const t = await this.look(h), x = listOf(t); throw halt(pageOf(t) === 'list' && (!x || x.below == null) ? 'small' : 'other_row'); }
     this.see(v, l, v.on + d);
   }
   // 동작 화면에서 그 메시지가 맞는지 보고 되돌리는 동작의 번호를 읽는다 → { no, want }. files면 파일까지 되돌리기, 그것이 없으면(첫 줄이 대화만 되돌리기) 대화만. 낮아서 잘렸으면 PageUp으로 인용을, 되돌리기 줄들 안에서 위아래로 움직여 번호를 읽는다(요약 줄로는 가지 않는다)
@@ -314,12 +366,13 @@ export class TakeBack {
     let closed = true, kept = false;
     if (r.ok) s.rt.boardStash = null; // 새 글이 들어가며 치워 둔 글이 돌아왔다
     if (!r.ok && h.opened) { // 사람이 연 화면은 닫지 않는다
-      if (!h.listed) for (const t = Date.now(); Date.now() - t < this.L.page && !gone() && !rewindPage(await this.read(s)); ) await this.sleep(this.L.poll); // 늦게 열리는 화면
+      const pageOf = isAgy(s) ? agyRewindPage : rewindPage;
+      if (!h.listed) for (const t = Date.now(); Date.now() - t < this.L.page && !gone() && !pageOf(await this.read(s)); ) await this.sleep(this.L.poll); // 늦게 열리는 화면
       closed = (await this.closePages(s, gone)) === true;
     }
     if (h.moving) await h.moving.catch(() => {});
     if (!r.ok && r.at === 'stopped' && h.tipOut && h.draft) this.lost(s, { how: 'clear', text: h.tipOut }, { result: 'lost', why: 'draft' }); // 두 글을 다 돌려놓을 수 없다: 판 기록에 남긴다
-    if (!r.ok && r.at === 'stopped' && h.tipOut && !h.draft) h.draft = { kind: 'claude', how: 'clear', text: h.tipOut }; // 하네스가 돌려준 뒤의 글을 비웠는데 앞 메시지를 거두지 못했다: 그 글을 입력 칸에 돌려놓는다
+    if (!r.ok && r.at === 'stopped' && h.tipOut && !h.draft && !isAgy(s)) h.draft = { kind: 'claude', how: 'clear', text: h.tipOut }; // 하네스가 돌려준 뒤의 글을 비웠는데 앞 메시지를 거두지 못했다: 그 글을 입력 칸에 돌려놓는다
     if (h.draft && !h.over) {
       const x = closed && !gone() && !killing() ? await b.queue.drafts.back(h.sid, h.draft, { status: r.ok ? 'confirmed' : 'failed' }).catch((e) => ({ result: 'stashed', why: e.code || e.message })) : { result: 'stashed', why: 'no_screen' };
       if (x.result !== 'restored') r.draft = x.result;
@@ -337,12 +390,13 @@ export class TakeBack {
   async read(s) { return String((await this.b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => '')) || ''); }
   // 되돌아가기 화면을 Esc로 닫는다 → true(닫혀 있다) | false(닫히지 않는다) | null(읽지 못했다). 화면이 바뀌는 것을 본 뒤에만 다시 누른다: 빈 입력 칸의 Esc 두 번은 되돌아가기를 연다
   async closePages(s, gone = () => false) {
+    const agy = isAgy(s), kind = agy ? 'agy' : 'claude', pageOf = agy ? agyRewindPage : rewindPage;
     // 되돌아가기가 아니라고 치는 것은 입력 칸이 보이거나, 같은 화면이 이어질 때다: 그리는 도중의 한 장면을 닫힌 것으로 읽지 않는다
     const look = async () => {
       let last = null;
       for (let i = 0; i < 8 && !gone(); i++) {
-        const t = await this.read(s), page = t.trim() ? rewindPage(t) : null;
-        if (page || (t.trim() && (boxShown('claude', t) || t === last))) return { page };
+        const t = await this.read(s), page = t.trim() ? pageOf(t) : null;
+        if (page || (t.trim() && (boxShown(kind, t) || t === last))) return { page };
         if (t.trim()) last = t; else if (i >= 2 && last == null) return null;
         await this.sleep(this.L.poll * (t.trim() ? 1 : 3));
       }
