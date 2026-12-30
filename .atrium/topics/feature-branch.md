@@ -5,7 +5,7 @@
 
 - **K1 하위 세션 명령.** 판이 띄운 세션은 `atrium child`로 하위를 띄운다. 쓰는 법은 `atrium help`, 구조와 보안 경계는 `backend/src/branch.mjs` 머리 주석을 본다. 가볍게 띄우기는 `worker-tools.mjs`·`worker-verbs.mjs`, 이어 쓰는 워커(`--keep`)는 `keep-worker.mjs`, 다른 하네스의 워크트리는 `child-worktree.mjs`, 사람이 띄우는 워크트리 세션은 `worktree-session.mjs`다.
 - **K1 모더레이터**와 묶음 브랜치는 [feature-branch-bundle.md](feature-branch-bundle.md)에 있다.
-- **K2 끝난 하위 닫기.** `done ok`로 마지막 일을 닫은 하위는 잠시 뒤 판이 닫는다. 열어 두는 까닭은 `done-close.mjs`의 `doneClosePlan`이 전부다.
+- **K2 끝난 하위 닫기.** `done ok`로 마지막 일을 닫은 하위는 잠시 뒤 판이 닫는다. 열어 두는 까닭은 `done-close.mjs`의 `doneClosePlan`과 `treeHold`(남은 커밋·변경)에 있다.
 - **K5 일과 done.** 일은 `work-units.mjs`, 보고 없이 멈춘 하위 알림은 `unit-stops.mjs`, 하위의 질문 창은 `backend/src/child-asks.mjs`, 기록 붙이기는 `records.mjs`, 일 관계는 `relations.mjs`, 동료 소식은 `peer-news.mjs`다.
 - **K6 착지**와 판의 git 쓰기는 [feature-branch-land.md](feature-branch-land.md)에 있다.
 - **K7 옛 rig.** 옛 rig 역할 세션은 판이 뜰 때 한 번 보통 세션으로 바꾼다(`old-roles.mjs`).
