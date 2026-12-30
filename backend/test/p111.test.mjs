@@ -69,7 +69,7 @@ test('P111 에이전트 글: 판 시스템 글, atrium 스킬, CLI 도움말이 
   for (const lang of ['en', 'ko']) {
     for (const s of [HUMAN_CLI[lang].stWeb({ url: 'u', built: false, devices: 0 }), REMOTE_TEXTS[lang]['check.built.fail'], REMOTE_TEXTS[lang]['page.noBuild']]) {
       assert.doesNotMatch(s, /&&|&amp;&amp;/, `${lang}: ${s}`);
-      assert.match(s, /npm --prefix app run build/, `${lang}: ${s}`);
+      assert.match(s, /npm run build --prefix app/, `${lang}: ${s}`);
     }
   }
 });
