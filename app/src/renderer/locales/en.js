@@ -722,6 +722,8 @@ export default {
   },
   markdown: {
     openLink: 'Click to open the link',
+    copy: 'Copy',
+    copied: 'Copied',
   },
   sidebar: {
     loadFail: 'Could not load the sidebar: {error}',

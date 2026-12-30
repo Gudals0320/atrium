@@ -624,8 +624,13 @@ img.mt-kind-icon { object-fit: contain; }
 .mt-md code { background: var(--panel-3); border-radius: 4px; padding: 0 4px; font-size: .92em; }
 .mt-md .mt-md-math { display: inline; } .mt-md .mt-md-math math { font-size: 1.04em; }
 .mt-md .mt-md-math-block { display: block; margin: .5em 0; padding: 4px 2px; overflow-x: auto; max-width: 100%; text-align: center; } .mt-md .mt-md-math-block math { font-size: 1.1em; }
+.mt-md .mt-md-code-wrap { position: relative; margin: .4em 0; }
 .mt-md pre.mt-md-code { background: var(--field-bg); border: 1px solid var(--panel-line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; }
+.mt-md .mt-md-code-wrap pre.mt-md-code { margin: 0; padding-right: 58px; }
 .mt-md pre.mt-md-code code { background: none; padding: 0; }
+.mt-md .mt-md-copy { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 7px; border: 1px solid var(--panel-line-2); border-radius: 5px; background: var(--panel-2); color: var(--dim); font: 11px/1.35 var(--font-ui, inherit); cursor: pointer; opacity: .75; }
+.mt-md .mt-md-code-wrap:hover .mt-md-copy, .mt-md .mt-md-copy:hover, .mt-md .mt-md-copy:focus-visible, .mt-md .mt-md-copy.copied { opacity: 1; color: var(--text); }
+.mt-md .mt-md-copy.copied { border-color: var(--ok); color: var(--ok); }
 .mt-md blockquote { margin: .4em 0; padding: .1em .8em; border-left: 3px solid var(--panel-line-2); color: var(--text-2); }
 .mt-md table { border-collapse: collapse; margin: .4em 0; }
 .mt-md th, .mt-md td { border: 1px solid var(--panel-line-2); padding: 3px 8px; }

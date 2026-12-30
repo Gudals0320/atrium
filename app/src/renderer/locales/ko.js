@@ -722,6 +722,8 @@ export default {
   },
   markdown: {
     openLink: '클릭하면 링크를 엽니다.',
+    copy: '복사',
+    copied: '복사됨',
   },
   sidebar: {
     loadFail: '사이드바를 불러오지 못했습니다: {error}',

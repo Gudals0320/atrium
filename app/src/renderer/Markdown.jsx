@@ -1,8 +1,9 @@
 // 마크다운 보기(P6c: 출력 보기 I1, 메모 노드 I3). lib/markdown.js가 만든 나무를 React 요소로 그린다(HTML을 끼워 넣지 않는다).
 // 링크는 판 창 안에서 열지 않는다. P283: 누르면 open-link.js 규칙으로 연다(PC 창: 기본 브라우저, 원격 웹: 새 탭, http·https만). 감사 F 19: 가운데 누르기도 같은 길, 열 수 없는 대상은 href가 없다. 할 일 상자는 onToggle(차례, 참/거짓)을 주면 누를 수 있다(메모 노드, lib/markdown.js toggleTask).
-import { createContext, createElement, useContext, useMemo } from 'react';
+import { createContext, createElement, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { parseMarkdown, boldHead, plainText } from './lib/markdown.js';
 import { parseLatex } from './lib/math.js';
+import { copyText } from './lib/copy-text.js';
 import { useT } from './lib/i18n.js';
 import { openLink } from './open-link.js';
 import { markdownHref } from './lib/links.js'; // 감사 F 19
@@ -34,6 +35,29 @@ function MathView({ text, display = false }) {
   return <span className={display ? 'mt-md-math-block' : 'mt-md-math'} data-math={text}>{renderMath(tree)}</span>;
 }
 
+// 코드 블록 우측 상단 복사 버튼. pre가 가로 스크롤돼도 버튼은 래퍼 우측 상단에 고정된다
+function CodeBlock({ lang, text }) {
+  const P = useContext(TextPiece);
+  const t = useT();
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const onCopy = async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!(await copyText(text))) return;
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { setCopied(false); timer.current = null; }, 1500);
+  };
+  const label = copied ? t('markdown.copied') : t('markdown.copy');
+  return (
+    <div className="mt-md-code-wrap">
+      <button type="button" className={`mt-md-copy nodrag${copied ? ' copied' : ''}`} onClick={onCopy} title={label} aria-label={label}>{label}</button>
+      <pre className="mt-md-code" data-lang={lang || undefined}><code>{P ? <P text={text} /> : text}</code></pre>
+    </div>
+  );
+}
+
 // 문단·목록 항목 맨 앞의 이름표("**남은 것:** 글", "**남은 것**: 글")인가. 문장 속의 굵은 글과 모양을 가른다(읽기 화면)
 const isLabel = (c) => c.length > 1 && !!c[0] && c[0].t === 'b' && (/[:：]\s*$/.test(plainText(c[0].c)) || (typeof c[1] === 'string' && /^\s*[:：]/.test(c[1])));
 function Inline({ c, lead = false }) {
@@ -52,14 +76,13 @@ function Inline({ c, lead = false }) {
 }
 
 function Blocks({ blocks, onToggle, ctr, path = '', boldHeads = false }) {
-  const P = useContext(TextPiece);
   return blocks.map((b, i) => {
     const k = `${path}${i}`;
     if (b.t === 'h') { const H = `h${Math.min(6, b.level)}`; return <H key={k}><Inline c={b.c} /></H>; }
     const bh = boldHeads && b.t === 'p' ? boldHead(b, i < blocks.length - 1, blocks[i + 1]) : null; // 모양만 바꾼다: 같은 문단 안에 두어 복사한 글은 그대로다
     if (bh) return <p key={k} className="rv-bhp"><span className="rv-bh" role="heading" aria-level={3}><Inline c={bh.head} /></span><Inline c={bh.rest} /></p>;
     if (b.t === 'p') return <p key={k}><Inline c={b.c} lead /></p>;
-    if (b.t === 'code') return <pre key={k} className="mt-md-code" data-lang={b.lang || undefined}><code>{P ? <P text={b.text} /> : b.text}</code></pre>;
+    if (b.t === 'code') return <CodeBlock key={k} lang={b.lang} text={b.text} />;
     if (b.t === 'math') return <MathView key={k} text={b.text} display />;
     if (b.t === 'hr') return <hr key={k} />;
     if (b.t === 'quote') return <blockquote key={k}><Blocks blocks={b.c} onToggle={onToggle} ctr={ctr} path={`${k}.`} /></blockquote>;
