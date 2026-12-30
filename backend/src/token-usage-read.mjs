@@ -372,6 +372,7 @@ export function readAgyDb(file, mtimeMs = Date.now()) {
   if (!DatabaseSync) throw new Error('node:sqlite 없음');
   const db = new DatabaseSync(file, { readOnly: true });
   try {
+    try { db.exec('PRAGMA busy_timeout = 500'); } catch {}
     const stepAt = new Map();
     try {
       for (const r of db.prepare('SELECT idx, metadata FROM steps').iterate()) {

@@ -385,3 +385,9 @@ test('P415 쪽을 닫거나 창이 사라지거나 판이 끝나면 worker를 �
     assert.equal(tu3.worker, null);
   } finally { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }); }
 });
+
+test('P415 readAgyDb도 SQLITE_BUSY 방지를 위해 PRAGMA busy_timeout을 둔다', () => {
+  const src = fs.readFileSync(new URL('../src/token-usage-read.mjs', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export function readAgyDb('), src.indexOf('export function readOpencodeDb('));
+  assert.match(fn, /PRAGMA busy_timeout = 500/);
+});

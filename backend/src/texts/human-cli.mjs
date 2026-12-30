@@ -127,7 +127,7 @@ ${features}
     // status
     stBackend: ({ pid, port, profile, dataDir, sessions }) => `Backend pid=${pid} port=${port} profile=${profile} data=${dataDir} sessions=${sessions}`,
     stPrevRun: ({ clean, secs }) => `  Previous run: ${clean ? 'clean shutdown' : 'did not shut down cleanly'}, down for ${secs}s (session screens may show hook connection errors from that time)`,
-    stWeb: ({ url, built, devices }) => `  Web address=${url}${built ? '' : ' (no app/dist: cd app && npm run build)'} paired devices=${devices}`,
+    stWeb: ({ url, built, devices }) => `  Web address=${url}${built ? '' : ' (no app/dist: npm run build --prefix app)'} paired devices=${devices}`,
     stTerminal: ({ hc, session, running, connected, serverPid, cli }) => `Terminal (herdr-core ${hc}) session=${session} running=${running} connected=${connected} server pid=${serverPid} CLI=${cli}`,
     stCompat: ({ protocol, ok, has, problems }) => `  protocol=${protocol} compatible=${ok}${has ? ' problems: ' + problems : ''}`,
     stExe: ({ path, hasMissing, missing }) => `  executable=${path || '(none)'}${hasMissing ? ` (not ready: ${missing})` : ''}`,
@@ -362,7 +362,7 @@ ${features}
     lineElsewhere: ({ repo, root }) => `\n         ↳ 다른 ${repo ? '저장소' : '폴더'}에서 일하는 중: ${root}`,
     stBackend: ({ pid, port, profile, dataDir, sessions }) => `백엔드 pid=${pid} 포트=${port} 프로필=${profile} 데이터=${dataDir} 세션 ${sessions}개`,
     stPrevRun: ({ clean, secs }) => `  이전 실행: ${clean ? '정상 종료' : '비정상 종료'}, 꺼져 있던 시간 ${secs}초(그동안 세션 화면에 hook 연결 오류 글이 찍혔을 수 있다)`,
-    stWeb: ({ url, built, devices }) => `  화면 주소=${url}${built ? '' : ' (app/dist 없음: cd app && npm run build)'} 등록된 기기 ${devices}대`,
+    stWeb: ({ url, built, devices }) => `  화면 주소=${url}${built ? '' : ' (app/dist 없음: npm run build --prefix app)'} 등록된 기기 ${devices}대`,
     stTerminal: ({ hc, session, running, connected, serverPid, cli }) => `터미널(herdr-core ${hc}) 세션=${session} 실행=${running} 연결=${connected} 서버 pid=${serverPid} CLI=${cli}`,
     stCompat: ({ protocol, ok, has, problems }) => `  protocol=${protocol} 호환=${ok}${has ? ' 문제: ' + problems : ''}`,
     stExe: ({ path, hasMissing, missing }) => `  실행 파일=${path || '(없음)'}${hasMissing ? ` (준비 안 됨: ${missing})` : ''}`,
