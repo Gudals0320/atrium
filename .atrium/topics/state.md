@@ -48,7 +48,7 @@
 - 터미널 상태와 hook이 어긋나면 추정 표시를 한다. 터미널은 모르는 대화상자를 `idle`로 판정할 수 있다.
 - 터미널 `blocked`는 묻는 hook이 있으면 waiting, 화면에 "Quick safety check"면 trust_wait, 워크트리 나가기 질문이면 worktree_exit, 아니면 "알 수 없는 대화상자"다. 지금 Claude Code는 신뢰 질문 중에도 7501 blocked(`kind: permission`)를 스스로 말하고, 7501을 아직 말하지 않은 판이 띄운 화면에 신뢰 질문이 보이면 어댑터가 blocked(`kind: trust`)를 흉내 내고 글을 거부한다.
 - AGY는 뒤 명령·타이머·서브에이전트가 남으면 턴이 끝나도 터미널이 working이다. 세션 상태는 그대로 두고, 턴 끝(`rt.taskRest`)과 도는 작업(요약 `background`의 shell·timer·cron·agent)은 대화 기록에서 읽는다(`agy-tasks.mjs`, [feature-my-talks](feature-my-talks.md)). 전달도 기록의 턴 끝을 본다([feature-send](feature-send.md)). 화면의 작업 줄("1 task(s)")은 사용자가 AGY 상태 줄을 쓰면 나오지 않는다 [`backend/test/agy-tasks.test.mjs`].
-- hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`].
+- hook 없는 AGY의 blocked는 화면에 창(권한·질문·신뢰 표지)이 없고 입력 칸이 보이면 0.8초 뒤 다시 읽어 같을 때 끝남(ready, `rt.agyRest`)으로 보고, 전달은 보내기 직전 화면을 다시 본 뒤 hc `terminal.send` force로 넣는다(AGY는 질문 없이 끝나도 blocked를 낸다, K12) [`backend/src/screen.mjs`]. 일반 선택지 질문 창(`parseAgyQuestionDialog`)은 `rt.agyAsk`(`kind: 'question'`)로 올려 부모 라우팅을 지원하되, `trustScreen`(`trust_wait`)과 권한·파일 접근 승인은 항상 사람 몫으로 남긴다 [`backend/test/agy-child-ask.test.mjs`].
 - waiting은 그 도구의 `PostToolUse`가 오거나 터미널 상태가 `blocked`에서 `working`·`idle`로 바뀔 때 끝낸다(거부·취소에는 `PostToolUse`가 오지 않는다).
 - 권한 상세에서 `Bash`와 `PowerShell`은 같은 부류다.
 - hook 본문의 `permission_mode`(`default`, `acceptEdits`, `plan`)를 세션 상세에 둔다.
