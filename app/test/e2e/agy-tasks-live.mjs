@@ -1,6 +1,8 @@
 // AGY 실시험: 뒤 명령·타이머·cron·서브에이전트를 띄우고 턴을 끝낸 AGY 세션을 판이 어떻게 보는지 1.2초마다 적는다(터미널 상태, hold·doneAt·background, 대화 기록의 요약 행과 도는 단계, 화면).
 // 판: atrium-dev-bgstate, 48193, backend/.dev/bgstate. AGY 폴더는 신뢰 기록이 있는 시험 경로(.atrium/testing.md, mtask-p211-a, 같은 경로를 쓰는 시험과 함께 돌리지 않는다). 신뢰 질문이 뜨면 답하지 않고 멈춘다.
-// 실행(워크트리 뿌리): node app/test/e2e/agy-tasks-live.mjs <setup|cmd|timer|cron|sub|haiku|cost|stop> [round]   결과는 experiments/agy-tasks/<round>/(저장소 밖)
+// 실행(워크트리 뿌리): node app/test/e2e/agy-tasks-live.mjs <setup|cmd|timer|cron|sub|send|haiku|cost|stop> [round]   결과는 experiments/agy-tasks/<round>/(저장소 밖)
+//   send: 작업(MT_AGY_TASK=cmd|timer|cron|sub, 기본 cmd)을 걸고 턴을 끝낸 AGY에 글 둘을 이어 보내, 들어가기까지 걸린 때와 기록에 한 번씩만 있는지, 둘째가 첫째의 턴 뒤에 들어갔는지 본다.
+//     세션마다 따로 만든 상태 줄(--settings, 사용자 설정은 고치지 않는다)로 띄운다. MT_AGY_LINE=default면 AGY 기본 아래 줄, MT_AGY_RESTART=1이면 턴이 끝난 뒤 판의 백엔드를 다시 켜고 보낸다
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -62,9 +64,9 @@ async function trace(name, sec, stopWhen = null) {
   }
 }
 const ready = async (name) => { for (let i = 0; i < 60; i++) { const s = byName(name); if (s && (s.state === 'ready' || s.state === 'trust_wait')) return s; await sleep(1500); } throw new Error(name + ' 준비되지 않음'); };
-async function agy() {
-  if (!byName('agyt')) { const id = call('session.spawn', { cwd: AGY_DIR, name: 'agyt', kind: 'agy', model: MODEL, permissionMode: 'bypassPermissions' }); log('띄움', String(id.sessionId || '').slice(0, 8)); }
-  const s = await ready('agyt'); call('session.channel', { session: s.sessionId, on: true }); return s;
+async function agy(name = 'agyt', args = []) {
+  if (!byName(name)) { const id = call('session.spawn', { cwd: AGY_DIR, name, kind: 'agy', model: MODEL, permissionMode: 'bypassPermissions', ...(args.length ? { args } : {}) }); log('띄움', String(id.sessionId || '').slice(0, 8)); }
+  const s = await ready(name); call('session.channel', { session: s.sessionId, on: true }); return s;
 }
 const TASK = {
   cmd: 'This is a test. Start the shell command  ping -n 60 127.0.0.1  so that it keeps running in the background (run_command with a short WaitMsBeforeAsync). Do not wait for it, do not poll it, start no timer. Write one line STARTED and end your turn now. When it finishes later, write one line FINISHED.',
@@ -73,6 +75,38 @@ const TASK = {
   sub: 'This is a test. Start ONE subagent with your invoke_subagent tool (type "self", workspace "inherit"). Its whole task: run the shell command  ping -n 45 127.0.0.1  once, wait until it has finished, then reply with the number of lines in the file notes.txt. After starting it do not poll it and start no timer: write one line WAITING and end your turn now. When its result wakes you, write one line GOT <its number>.',
 };
 const say = async (name, text) => { const s = byName(name); const r = call('session.send', { target: [s.sessionId], text, source: 'bar' }); log('보냄', (r.deliveries || []).map((d) => d.status)); };
+// ---------- 턴이 끝난 뒤 보낸 글(전달) ----------
+const LINE = JSON.stringify({ statusLine: { type: 'command', enabled: true, command: 'echo MY-STATUS-LINE' } });
+const convOf = () => { const r = q(path.join(AGY_HOME, 'conversation_summaries.db'), "SELECT conversation_id AS id FROM conversation_summaries WHERE nesting_depth = 0 AND workspace_uris LIKE '%mtask-p211-a%' ORDER BY last_modified_time DESC LIMIT 1")[0]; return r && r.id; };
+const beat = (id) => { const [r] = q(path.join(AGY_HOME, 'conversation_summaries.db'), 'SELECT status, not_fully_idle AS open, step_count AS n, last_modified_time AS at FROM conversation_summaries WHERE conversation_id = ?', id), [l] = q(path.join(AGY_HOME, 'conversations', id + '.db'), 'SELECT idx, step_type AS type, status FROM steps ORDER BY idx DESC LIMIT 1'); return { st: String((r && (r.status || r.err)) || '').replace('CASCADE_RUN_STATUS_', ''), open: r && r.open, n: r && r.n, at: r && r.at, last: l && l.idx, type: l && l.type, ls: l && l.status }; };
+async function send() {
+  const kind = process.env.MT_AGY_TASK || 'cmd', name = 'agys', t0 = Date.now(), at = () => '+' + ((Date.now() - t0) / 1000).toFixed(1) + 's';
+  const s = await agy(name, process.env.MT_AGY_LINE === 'default' ? [] : ['--settings', LINE]);
+  if (s.state === 'trust_wait') { log('신뢰 질문: 답하지 않고 멈춘다'); process.exitCode = 1; return; }
+  const old = convOf(); await say(name, TASK[kind].replace('-n 60', '-n ' + (process.env.MT_AGY_SEC || 75)));
+  let conv = null, seen = '';
+  const look = () => { if (!conv) return null; const b = beat(conv), k = JSON.stringify(b); if (k !== seen) { seen = k; log(at(), '기록', b); } return b; };
+  const until = async (fn, sec) => { const e = Date.now() + sec * 1000; while (Date.now() < e) { look(); const v = fn(); if (v) return v; await sleep(120); } return null; };
+  if (!(await until(() => { conv = convOf(); if (conv === old) conv = null; return conv; }, 40))) { conv = old; }
+  if (!(await until(() => { const b = beat(conv); return b.st === 'IDLE' && b.open && b.last > 2; }, 90))) { log('턴이 끝나고 작업이 남은 때를 보지 못했다'); process.exitCode = 1; return; }
+  log(at(), '턴 끝, 작업 남음'); await until(() => false, 4);
+  const shot = (tag) => { try { fs.writeFileSync(path.join(OUT, 'send-' + kind + '-' + tag + '.txt'), call('terminal.snapshot', { session: s.sessionId, format: 'text' }).text || ''); } catch (e) { log('화면 ' + e.message.slice(0, 120)); } };
+  shot('rest'); log('판이 보는 상태', (({ state, termStatus, rest, background }) => ({ state, termStatus, rest, background: background && background.kinds }))(byName(name)));
+  if (process.env.MT_AGY_RESTART) { atrium('backend', 'stop'); await sleep(1500); atrium('backend', 'start'); await sleep(3000); log(at(), '백엔드 다시 켬', byName(name).state); }
+  const sentAt = Date.now();
+  await say(name, 'Word one is ZEBRA. Run the shell command  ping -n 8 127.0.0.1  in the foreground and wait for it, then write one line NOTED ZEBRA and end your turn.');
+  await say(name, 'Word two is MANGO. Write one line NOTED MANGO and end your turn.');
+  const mine = () => call('delivery.list', { session: s.sessionId, limit: 20 }).filter((d) => d.createdAt >= sentAt - 50).sort((a, b) => a.createdAt - b.createdAt);
+  let was = '';
+  await until(() => { const l = mine(), k = l.map((d) => d.status + ':' + d.reason).join(' | '); if (k !== was) { was = k; log(at(), '전달', k); if (/confirmed/.test(k)) shot('in-' + l.filter((d) => d.status === 'confirmed').length); } return l.length === 2 && l.every((d) => ['confirmed', 'unconfirmed', 'failed', 'cancelled'].includes(d.status)); }, Number(process.env.MT_AGY_WAIT || 200));
+  await until(() => { const b = beat(conv); return b.st === 'IDLE' && b.last === b.n - 1; }, 60); await until(() => false, 3); shot('end');
+  for (const d of mine()) log('결과', d.text.slice(0, 18), d.status, d.reason, '들어가기까지 ' + ((d.sentAt - d.createdAt) / 1000).toFixed(1) + 's', '확인 ' + (d.confirmedAt ? ((d.confirmedAt - d.createdAt) / 1000).toFixed(1) + 's' : '-'), '시도 ' + d.attempts);
+  const steps = q(path.join(AGY_HOME, 'conversations', conv + '.db'), 'SELECT idx, step_type AS type, status, step_payload AS p FROM steps ORDER BY idx');
+  const users = (w) => steps.filter((r) => r.type === 14 && Buffer.from(r.p || []).includes(w)).map((r) => r.idx);
+  log('기록의 사용자 줄', { ZEBRA: users('Word one is ZEBRA'), MANGO: users('Word two is MANGO') }, '줄의 종류', steps.map((r) => r.idx + ':' + r.type + '/' + r.status).join(' '));
+  if (kind === 'cmd' || kind === 'timer' || kind === 'sub') { await until(() => { const b = beat(conv); return b.st === 'IDLE' && !b.open; }, 120); log(at(), '작업까지 끝남', beat(conv)); shot('done'); }
+  log(atrium('kill', name, '--yes').trim().slice(0, 200)); // 다음 판에 작업과 예약을 남기지 않는다
+}
 async function stop() {
   for (const s of call('session.list')) { try { log(atrium('kill', s.name, '--yes').trim().slice(0, 200)); } catch (e) { log('kill ' + s.name + ' ' + e.message.slice(0, 160)); } }
   await sleep(3000);
@@ -82,6 +116,7 @@ async function stop() {
 }
 if (WHAT === 'setup') await setup();
 else if (WHAT === 'stop') await stop();
+else if (WHAT === 'send') await send();
 else if (WHAT === 'haiku') {
   if (!byName('hk')) call('session.spawn', { cwd: CLAUDE_DIR, name: 'hk', model: 'haiku', permissionMode: 'bypassPermissions' });
   const s = await ready('hk'); call('session.channel', { session: s.sessionId, on: true });
@@ -92,4 +127,4 @@ else if (TASK[WHAT]) {
   await agy(); await say('agyt', TASK[WHAT]);
   await trace('agyt', { cmd: 100, timer: 100, cron: 60, sub: 130 }[WHAT]);
   if (WHAT === 'cron') log(atrium('kill', 'agyt', '--yes').trim().slice(0, 200)); // 30분마다 턴을 여는 예약을 남기지 않는다
-} else { console.error('setup|cmd|timer|cron|sub|haiku|cost|stop'); process.exit(2); }
+} else { console.error('setup|cmd|timer|cron|sub|send|haiku|cost|stop'); process.exit(2); }

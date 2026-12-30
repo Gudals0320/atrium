@@ -5,7 +5,7 @@
 //   conversations/<대화 ID>.db의 steps: 작업마다 한 줄. task_details(protobuf: 1 = 대화 ID/task-<번호>, 4 = 명령, 7 = 짧은 설명, 8 = 시작 { 초, 나노초 }), status 2 = 도는 중(3 끝남, 6 취소, 7 오류)
 //   작업이 끝나면 AGY가 알림 줄(step_type 101)을 받아 스스로 새 턴을 연다. 그동안 터미널은 working 그대로일 수 있다: 줄 번호가 늘었으면 다른 턴이다
 // - 갑자기 꺼지면 status 2가 남는다. 이번에 뜬 뒤(launchedAt) 시작한 작업만 센다
-// - 턴이 끝난 때는 rt.turn을 고치지 않고 rt.taskRest에 따로 둔다(turnEndOf): 전달·잠재우기·알림은 전처럼 터미널 상태를 따른다
+// - 턴이 끝난 때는 rt.turn을 고치지 않고 rt.taskRest에 따로 둔다(turnEndOf): 잠재우기·알림은 전처럼 터미널 상태를 따른다. 전달은 넣기 직전에 기록을 따로 읽는다(agyTurnOver)
 // - 읽는 때: 일하는 중이거나 작업이 남았을 때만, 10초에 한 번(LOOK_MS, 판 주기 pollModels에서)과 터미널 상태가 바뀔 때. 한 번에 약 7ms(실측 34번, 최대 13ms). 쉬고 작업도 없으면 읽지 않는다. 원격 기계의 세션은 기록이 이 PC에 없어 모른다
 import fs from 'node:fs';
 import path from 'node:path';
@@ -46,6 +46,22 @@ export function readAgyNow({ id, home, since = 0, now = Date.now() }) {
 export function turnEndOf(rt) {
   const t = (rt && rt.turn) || {}, r = rt && rt.taskRest;
   return r && r.from === t.startedAt ? r.at : t.endedAt || 0;
+}
+// 전달이 넣기 직전에 묻는다: 턴이 끝나고 작업만 남았는가 → true | false(턴이 돈다) | null(기록으로는 모른다: 부른 쪽이 화면으로 정한다)
+//   file: 대화 기록, from: 터미널이 일하기 시작한 때(rt.turn.startedAt), sentAt: 판이 마지막으로 글을 넣은 때
+//   새 턴이 열리면 줄(steps)이 먼저 늘고 요약 행은 1초쯤 앞 턴의 IDLE로 남는다(1.6.5 실측). 쉬는 대화는 행의 step_count와 줄 수가 같다(대화 145개에서 모두): 다르면 턴이 도는 것이다
+//   줄도 늘기 전의 짧은 틈은 때로 막는다: 넣은 글이나 막 시작한 일보다 앞선 IDLE은 SETTLE_MS 동안 믿지 않는다. last_modified_time은 마지막 줄이 바뀐 때다
+const SETTLE_MS = 15000;
+export function agyTurnOver({ file, from, sentAt = 0, now = Date.now() }) {
+  if (!file || !from) return null;
+  const id = path.basename(file, '.db'), home = path.dirname(path.dirname(file));
+  const [row] = query(path.join(home, 'conversation_summaries.db'), 'SELECT status, not_fully_idle AS open, step_count AS n, last_modified_time AS at FROM conversation_summaries WHERE conversation_id = ?', id) || [];
+  const [end] = (row && query(file, 'SELECT max(idx) AS last FROM steps')) || [], at = row && agyTime(row.at);
+  if (!end || end.last == null || !at) return null;
+  if (!/_IDLE$/.test(row.status || '') || row.n !== end.last + 1) return false;
+  if (!row.open) return null; // 남은 것이 없다는데 터미널은 일한다: 이 기록이 설명하지 못한다
+  if (at < from) return now - from < SETTLE_MS ? false : null;
+  return at > sentAt || now - sentAt >= SETTLE_MS;
 }
 // 터미널은 working인데 턴은 끝났는가
 export const agyResting = (s) => !!(s._agyNow && s._agyNow.rest && s.rt.taskRest && s.rt.taskRest.from === s.rt.turn.startedAt);

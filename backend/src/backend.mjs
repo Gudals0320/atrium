@@ -145,7 +145,7 @@ import { shownName, findSession, takenNames, nameOwner, renameSession } from './
 import { setChannel } from './session-channel.mjs'; // 내 채널
 import { endFace, judgeEnd, dealt, dealtHandler, withCardDealt, noteStopKey } from './session-done.mjs'; // ★ 세션의 작업 완료
 import { atRest, bgOf, holdKey, tellAbove } from './session-hold.mjs';
-import { pollAgy, LOOK_MS } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
+import { pollAgy, agyTurnOver, LOOK_MS } from './agy-tasks.mjs'; // AGY 대화 기록의 턴 끝과 도는 작업
 import { toldOf, forgetTold, noteTyped, doingOf } from './human-told.mjs'; // 시킨 일, 지금 하는 일
 import { PhoneFeed, phoneHandlers, phoneRoute } from './phone.mjs'; // P353: 휴대폰 전용 간소 페이지(요약 줄, 차이 받기, 휴대폰 이벤트) // P66: 판의 이름(표시 이름)과 에이전트 주소
 import { preToolUseDecision } from './atrium-allow.mjs'; // P308: 따옴표 꼴 atrium 명령 허용
@@ -491,7 +491,8 @@ export class Backend {
       // P442: 보내기 직전에 Claude Code 화면에 고르기·설정 창이 떠 있는가(잰 표지 이름 | null). SDK·다른 종류는 보지 않는다
       // P445: Claude Code "!" 셸 명령의 기록 확인(세션 기록의 <bash-input> 줄, since 뒤에 쓰인 것만). SDK·다른 종류는 false
       bashSeen: (sid, text, since) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || (s.kind || 'claude') !== 'claude') return false; return bashInputSeen(s.rt.transcriptPath || transcriptPathFor(this.cfg.claudeProjects, s.cwd, s.rt.claudeSessionId || s.sessionId), bangBody(text), since); },
-      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' }); if (claudeDetailView(scr)) return (await this.closeDetailView(s)) ? null : 'detail_view'; return claudeDialog(scr); },
+      //   작업만 도는 AGY는 넣기 직전에 화면과 기록을 한 번 더 본다(agyBusyNow)
+      dialogOpen: async (sid) => { const s = this.sessions.get(sid); if (s && s.kind === 'agy') return this.agyBusyNow(s); if (!s || isSdk(s) || !s.paneId || (s.kind || 'claude') !== 'claude') return null; const scr = await this.adapter.readScreen(s.paneId, { source: 'visible' }); if (claudeDetailView(scr)) return (await this.closeDetailView(s)) ? null : 'detail_view'; return claudeDialog(scr); },
       leaveView: async (sid) => { const s = this.sessions.get(sid); if (s && !isSdk(s) && s.paneId && (s.kind || 'claude') === 'claude') await this.closeDetailView(s); },
     });
     // P128: 쓰다 만 글을 비킴(aside)·비키지 못함(keep)·되돌림(back). 되돌리지 못한 글은 이 이벤트의 text로 판 기록에 남는다
@@ -893,7 +894,7 @@ export class Backend {
     // P240: 턴은 끝났고 뒤 일만 돈다(bgOnlyOf). 전달은 쉬는 세션처럼 보낸다. 판의 상태(working)와 뒤 일 표시는 그대로
     // bg-queue: 판이 띄운 Claude Code는 턴 끝만 본다(뒤 일 수는 보지 않는다). SDK 세션(패널 없음)은 지금처럼 뒤 일이 보여야 한다(needBg)
     const bg = state === 'working' ? bgOf(this, s) : null;
-    const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(작업만 돌고 입력 칸 빔). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
+    const bgOnly = state === 'working' && (bgOnlyOf(s.rt, ds, bg, { kind: s.kind || 'claude', hooked: this.hooked(s), needBg: isSdk(s) }) || (s.kind === 'agy' && !!this.sleeper && this.sleeper.agyIdleNow(s)) || (s.kind === 'omo' && this.omoBgOnly(s))); // P398: AGY는 화면(입력 칸이 비고 창이 없음)과 대화 기록의 턴 끝(기록이 없으면 화면의 작업 줄). omo-queue: OmO는 기록의 생명 주기(턴 끝, 뒤 일만)
     // omo-steer-late: OmO가 한 턴을 도는 중(생명 주기 running, 질문 없음). 15분 넘게 묶인 대기열 글을 스티어링으로 넣을지 본다(delivery.mjs lateSteerDue). 기록은 위 omoBgOnly가 방금 읽었다
     const omoRunning = s.kind === 'omo' && state === 'working' && !bgOnly && omoRunningOf(s._omoRec || null);
     return { state, agentPresent: s.rt.term.present, termConnected: isSdk(s) ? true : this.adapter.connected, /* P363: SDK 세션은 터미널이 없다 */ lastUserInputAt: s.lastUserInputAt, closed: false, held: !!this.takeBack && this.takeBack.holds(sid, d), kind: s.kind || 'claude', hooked: this.hooked(s), bgOnly, orch: s.orch || null, ...(omoRunning ? { omoRunning: true } : {}) }; // P296: orch(대기열만) // P90: kind·hooked는 바로 넣기(canTypeNow)가 본다
@@ -1211,6 +1212,18 @@ export class Backend {
     try { changed = pollAgy(s, { every, cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
     if (changed) { this.store.saveRuntime(s.sessionId, s.rt); if (tell) this.broadcastSession(s, { cause: 'record:agy' }); }
     return changed;
+  }
+
+  // 전달이 묻는 AGY의 턴 끝(agy-tasks.mjs agyTurnOver) → true | false | null(모름: 원격 기계, 기록 없음). 물을 때마다 기록을 다시 읽는다: AGY는 작업이 끝나면 터미널 신호 없이 스스로 턴을 연다
+  agyTurnOver(s) {
+    if (s.kind !== 'agy' || machineOf(s)) return null;
+    try { return agyTurnOver({ file: currentOf(this, s, 'agy', this.modelFileOf(s)).f, from: s.rt.turn && s.rt.turn.startedAt, sentAt: s._agySentAt || 0 }); } catch (e) { this.log('agy record read error', e.message); return null; }
+  }
+  // 작업만 도는 AGY에 넣기 직전: 화면과 기록을 다시 본다 → 'agy_busy'(그새 턴이 열렸거나, 창이 떴거나, 사람이 쓰고 있다: 넣지 않고 기다린다) | null(넣는다). 쉬는 AGY와 원격 기계의 AGY는 전처럼 넣는다
+  async agyBusyNow(s) {
+    if (!s.paneId || s.rt.term.status !== 'working' || !this.sleeper || machineOf(s)) return null;
+    await this.sleeper.lookAgy(s);
+    return s.rt.term.status !== 'working' || this.sleeper.agyIdleNow(s) ? null : 'agy_busy';
   }
 
   broadcastSession(s, { cause, onlyIfFlagsChanged = false } = {}) {
@@ -2237,7 +2250,8 @@ export class Backend {
       }
       force = true;
     }
-    const send = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : force ? this.adapter.prompt(target, text, { force: true }) : this.adapter.prompt(target, text));
+    const put = (target) => (paste ? this.adapter.pastePrompt(target, text, { state: (scr) => (hermes ? hermesPasteState : codexPasteState)(scr, text) }) : force ? this.adapter.prompt(target, text, { force: true }) : this.adapter.prompt(target, text));
+    const send = async (target) => { const at = Date.now(), r = await put(target); if (s.kind === 'agy') s._agySentAt = at; return r; }; // agyTurnOver: 이 글의 턴이 기록에 보이기 전의 옛 턴 끝을 믿지 않는다
     try { return await send(s.agentName); }
     catch (e) {
       if (e.code !== 'agent_not_found' || !s.paneId || s.agentName === s.paneId) throw e;

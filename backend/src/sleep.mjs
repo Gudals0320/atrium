@@ -35,7 +35,7 @@ import { resumeCwdOf, humanWake, tellParent, tellSession, goneParentText } from 
 import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
 import { schedHolds, schedList, parseExitTasks, carryMatch } from './cc-sched.mjs'; // P398: 옮겨 싣기
 import { carryCreate, carryDrop } from './cc-carry.mjs'; // P398
-import { agyInputBox } from './screen.mjs'; // P398: AGY 바로 넣기
+import { agyInputBox, agyDialogOf } from './screen.mjs'; // P398: AGY 바로 넣기
 import { sessionMachine } from './remote/machines.mjs'; // P455: 원격 기계 세션도 같은 규칙으로 잠재우고 깨운다
 import { machineReachable, machineOfflineError, createRemotePane, tellParentOffline, machineBack } from './remote/remote-wake.mjs'; // P455
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
@@ -185,6 +185,15 @@ export function agyIdleOf(screen) {
   const idle = /^\s*\? for shortcuts/.test(foot) && !/esc to cancel/i.test(foot) && !lines.slice(-12).some((l) => SPIN_RE.test(l));
   const b = agyInputBox(t);
   return { ...w, idle, box: !b.found ? 'none' : b.text ? 'text' : 'empty' };
+}
+// 전달이 넣어도 되는 화면인가. agyIdleOf의 값(아래 줄이 없으면 n null)에 clear를 더한다. 사용자 상태 줄을 쓰면 AGY의 아래 줄이 없어 턴이 끝났는지는 기록으로 보고(agy-tasks.mjs agyTurnOver), 화면은 이것만 본다:
+//   clear: 입력 칸이 비었고(사람이 쓰던 글 없음), 돌개 줄("⣻ Generating...", 입력 칸 바로 위)과 "esc to cancel"이 없고, 창(권한·질문·신뢰)이 없다. 아래 줄이 쉬는 꼴이면 창 표지는 보지 않는다(대화가 창 글을 옮겨 적었을 수 있다)
+export function agyLookOf(screen) {
+  const t = String(screen || ''), v = agyIdleOf(t), b = agyInputBox(t);
+  const full = (ls) => ls.filter((l) => l.trim()), lines = full(t.split('\n'));
+  const busy = /esc to cancel/i.test(lines[lines.length - 1] || '') || [...full(b.above || []).slice(-3), ...lines.slice(-12)].some((l) => SPIN_RE.test(l));
+  const box = !b.found ? 'none' : b.text ? 'text' : 'empty';
+  return { ...(v || { n: null, sched: null, idle: false }), box, clear: box === 'empty' && !busy && (!!(v && v.idle) || !agyDialogOf(t)) };
 }
 export const AGY_LOOK_MS = 2500; // 이보다 오래된 화면으로는 바로 넣지 않는다
 
@@ -375,8 +384,8 @@ export class Sleeper {
     this.bgShown = new Map(); // P164: 세션 ID → 마지막으로 보낸 뒤 일 표시 키(수·종류)
     this.inner = new Map(); // P296: 세션 ID → 안 일 측정(inner-work.mjs innerWork 값)
     this.screenWork = new Map(); // P395: 세션 ID → { at, n, sched } AGY 화면의 작업 줄(agyTasksOf). P398: dsh는 기록의 도는 job 수(via record)
-    this.agyLook = new Map(); // P398: 세션 ID → { at, n, sched, idle, box } 일하는 AGY의 화면(바로 넣기, agyIdleOf)
-    this.agyLooking = new Set();
+    this.agyLook = new Map(); // P398: 세션 ID → { at, n, sched, idle, box, clear } 일하는 AGY의 화면(바로 넣기, agyLookOf)
+    this.agyLooking = new Map(); // 세션 ID → 도는 화면 읽기
     this.dshRec = new Map(); // P398: 세션 ID → { file, size, mtimeMs, n } dsh 기록 읽기(바뀌지 않았으면 다시 풀지 않는다)
     this.remoteScan = new Map(); // P455: 원격 세션 ID → { at, ok } 원격 프로세스 표(ssh ps)를 읽은 때와 됐는가(안 되면 remote_unknown)
     this.remoteLearn = new Map(); // P455: 원격 세션 ID → { at, turn } 대화 ID를 마지막으로 찾은 때와 그때의 턴 끝
@@ -602,26 +611,31 @@ export class Sleeper {
     const w = kind === 'agy' ? this.screenOf(s) : null;
     return !!(w && w.sched > 0);
   }
-  // P398: 일하는 AGY가 턴 없이 작업만 돈다(입력 칸 빔) → 전달은 쉬는 세션처럼 바로 넣는다(backend.deliveryView bgOnly). 화면이 낡았으면 다시 읽고 대기열을 찌른다
+  // P398: 일하는 AGY가 턴 없이 작업만 돈다(입력 칸 빔) → 전달은 쉬는 세션처럼 바로 넣는다(backend.deliveryView bgOnly). 화면이 낡았으면 다시 읽는다. 턴 끝은 부를 때마다 기록에서 다시 읽는다(agyOpen)
   agyIdleNow(s, now = Date.now()) {
     if ((s.kind || 'claude') !== 'agy' || !s.paneId || s.rt.sleep || !this.b.adapter) return false;
     const l = this.agyLook.get(s.sessionId);
     const fresh = !!l && now - l.at <= AGY_LOOK_MS && l.at >= (s.rt.launchedAt || 0);
     if (!fresh && this.b.queue && this.b.queue.pending(s.sessionId) > 0) this.lookAgy(s);
-    return fresh && l.idle && l.n > 0 && l.box === 'empty';
+    return fresh && this.agyOpen(s, l);
   }
-  async lookAgy(s) {
-    if (this.agyLooking.has(s.sessionId)) return;
-    this.agyLooking.add(s.sessionId);
-    try {
-      const scr = await Promise.race([this.b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null), sleep(3000).then(() => null)]); // 늦은 읽기 하나가 다음 읽기를 막지 않게
-      const v = scr != null ? agyIdleOf(scr) : null;
-      const was = this.agyLook.get(s.sessionId);
-      if (v) this.agyLook.set(s.sessionId, { at: Date.now(), ...v }); else this.agyLook.delete(s.sessionId);
-      const on = !!(v && v.idle && v.n > 0 && v.box === 'empty');
-      if (on !== !!(was && was.idle && was.n > 0 && was.box === 'empty')) this.b.store.addEvent(s.sessionId, 'agy_idle_tasks', { on, n: v ? v.n : null, sched: v ? v.sched : null });
-      if (on && this.b.queue && this.b.queue.poke) this.b.queue.poke(s.sessionId);
-    } finally { this.agyLooking.delete(s.sessionId); }
+  // 이 화면(agyLookOf)에 넣어도 되는가. 턴 끝은 대화 기록이 정하고(backend.agyTurnOver), 기록으로 모르면(원격 기계, 읽지 못함) 아래 줄로 본다
+  agyOpen(s, l) {
+    if (!l || !l.clear) return false;
+    const over = this.b.agyTurnOver ? this.b.agyTurnOver(s) : null;
+    return over == null ? l.idle && l.n > 0 : over;
+  }
+  lookAgy(s) {
+    const id = s.sessionId;
+    if (!this.agyLooking.has(id)) this.agyLooking.set(id, this._lookAgy(s).finally(() => this.agyLooking.delete(id)));
+    return this.agyLooking.get(id);
+  }
+  async _lookAgy(s) {
+    const scr = await Promise.race([this.b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null), sleep(3000).then(() => null)]); // 늦은 읽기 하나가 다음 읽기를 막지 않게
+    const v = scr != null ? agyLookOf(scr) : null, was = this.agyLook.get(s.sessionId), on = this.agyOpen(s, v);
+    if (v) this.agyLook.set(s.sessionId, { at: Date.now(), ...v, on }); else this.agyLook.delete(s.sessionId);
+    if (on !== !!(was && was.on)) this.b.store.addEvent(s.sessionId, 'agy_idle_tasks', { on, n: v ? v.n : null, sched: v ? v.sched : null });
+    if (on && this.b.queue && this.b.queue.poke) this.b.queue.poke(s.sessionId);
   }
   // P398: dsh 기록(~/.dsh/sessions/…)의 도는 job 수. 이번 실행(launchedAt) 뒤 시작한 것만. 기록을 모르면 null
   dshJobs(s) {

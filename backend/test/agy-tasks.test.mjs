@@ -1,29 +1,12 @@
 // AGY 대화 기록의 턴 끝과 도는 작업(agy-tasks.mjs) 시험. 기록의 꼴은 1.6.5 실측이고 내용은 지어낸 것이다
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { newRuntime, applyTermStatus, deriveState } from '../src/state.mjs';
 import { pollAgy, LOOK_MS, readAgyNow, agyItems, agyResting, turnEndOf } from '../src/agy-tasks.mjs';
+import { agyHome, CID } from './agy-home.mjs';
 
-const SEC = 1000, CID = '0a0a0a0a-1111-4222-8333-444444444444', T0 = Math.floor(Date.now() / 1000) * 1000 - 600 * SEC;
-// protobuf 쓰기: 수는 varint, 글과 묶음은 길이를 앞에
-const vint = (n) => { const o = []; do { const b = n % 128; n = Math.floor(n / 128); o.push(n ? b + 128 : b); } while (n); return Buffer.from(o); };
-const pb = (o) => Buffer.concat(Object.entries(o).flatMap(([k, v]) => (typeof v === 'number' ? [vint(k * 8), vint(v)] : (() => { const b = Buffer.isBuffer(v) ? v : Buffer.from(v); return [vint(k * 8 + 2), vint(b.length), b]; })())));
-const stamp = (ms) => new Date(ms).toISOString().replace('T', ' ').replace('Z', '0000+00:00');
-function agyHome() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-agy-tasks-')); fs.mkdirSync(path.join(home, 'conversations'));
-  const sum = new DatabaseSync(path.join(home, 'conversation_summaries.db')), con = new DatabaseSync(path.join(home, 'conversations', CID + '.db'));
-  sum.exec("CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, status text, not_fully_idle numeric, last_modified_time datetime)");
-  con.exec('CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, status integer, task_details blob, step_payload blob)');
-  const row = (status, open, at) => sum.prepare('INSERT OR REPLACE INTO conversation_summaries VALUES (?,?,?,?)').run(CID, 'CASCADE_RUN_STATUS_' + status, open ? 1 : 0, stamp(at));
-  let n = 0;
-  const step = (type, status = 3, task = null, payload = Buffer.alloc(0)) => { con.prepare('INSERT INTO steps VALUES (?,?,?,?,?)').run(n, type, status, task, payload); return n++; };
-  const task = (tool, args, { at, status = 2, name = '' } = {}) => step(132, status, pb({ 1: CID + '/task-' + n, 4: args.CommandLine || 'x', ...(name ? { 7: name } : {}), 8: pb({ 1: Math.floor(at / 1000), 2: 5e8 }) }), pb({ 1: 132, 5: pb({ 4: pb({ 1: 'c1', 2: tool, 3: JSON.stringify(args) }) }) }));
-  return { home, file: path.join(home, 'conversations', CID + '.db'), row, step, task, end: (i, status = 3) => con.prepare('UPDATE steps SET status = ? WHERE idx = ?').run(status, i), done: () => { sum.close(); con.close(); fs.rmSync(home, { recursive: true, force: true }); } };
-}
+const SEC = 1000, T0 = Math.floor(Date.now() / 1000) * 1000 - 600 * SEC;
 function session(at = T0) { const rt = newRuntime({ kind: 'agy', hooked: false, now: at - 60 * SEC }); rt.term.present = true; applyTermStatus(rt, 'idle', at - 50 * SEC); return { sessionId: 'a', name: 'a', kind: 'agy', paneId: 'a:p1', rt }; }
 
 test('도는 작업의 종류, 이름, 시작한 때, 다음 때. 앞서 뜬 AGY가 남긴 작업과 끝난 작업은 세지 않는다', () => {
