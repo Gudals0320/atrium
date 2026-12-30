@@ -4,6 +4,8 @@
 // 결과: 블록 배열. 줄 안 값은 글(string) 또는 { t: 'code' | 'b' | 'i' | 's' | 'a', c?, text?, href? } 배열이다.
 
 const FENCE = /^\s{0,3}(```+|~~~+)\s*([\w+-]*)\s*$/;
+const MATH_OPEN = /^\s{0,3}\$\$\s*$/;
+const MATH_ONE = /^\s{0,3}\$\$((?:(?!\$\$).)+)\$\$\s*$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
 const HR = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}>\s?(.*)$/;
@@ -19,7 +21,7 @@ export function parseMarkdown(src) {
   const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let i = 0;
-  const isBlockStart = (l) => FENCE.test(l) || HEADING.test(l) || HR.test(l) || QUOTE.test(l) || BULLET.test(l) || ORDERED.test(l);
+  const isBlockStart = (l) => FENCE.test(l) || MATH_OPEN.test(l) || MATH_ONE.test(l) || HEADING.test(l) || HR.test(l) || QUOTE.test(l) || BULLET.test(l) || ORDERED.test(l);
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
@@ -32,6 +34,17 @@ export function parseMarkdown(src) {
       i++; // 닫는 줄(없으면 끝까지)
       out.push({ t: 'code', lang: m[2] || '', text: body.join('\n') });
       continue;
+    }
+    if ((m = line.match(MATH_ONE)) && m[1].trim()) { out.push({ t: 'math', text: m[1].trim(), display: true }); i++; continue; }
+    if (MATH_OPEN.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && !MATH_OPEN.test(lines[j])) j++;
+      if (j < lines.length) {
+        const body = lines.slice(i + 1, j).join('\n').trim();
+        i = j + 1;
+        if (body) out.push({ t: 'math', text: body, display: true });
+        continue;
+      }
     }
     if ((m = line.match(HEADING))) { out.push({ t: 'h', level: m[1].length, c: inline(m[2]) }); i++; continue; }
     if (HR.test(line)) { out.push({ t: 'hr' }); i++; continue; }
@@ -97,11 +110,36 @@ export function inline(text) {
   let i = 0;
   while (i < s.length) {
     const ch = s[i];
-    if (ch === '\\' && i + 1 < s.length && /[\\`*_~[\]()#|>-]/.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
+    if (ch === '\\' && i + 1 < s.length && /[\\`*_~[\]()#|>$-]/.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
     if (ch === '`') {
       const n = s.slice(i).match(/^`+/)[0].length;
       const end = s.indexOf('`'.repeat(n), i + n);
       if (end > 0) { flush(); out.push({ t: 'code', text: s.slice(i + n, end).replace(/^ (.*) $/, '$1') }); i = end + n; continue; }
+    }
+    // 줄 안 수식: $$...$$와 $...$. 금액($5, $10~20, $100 and $200)을 수식으로 오인하지 않도록 앞뒤 공백·숫자 경계를 지킨다
+    if (ch === '$' && s[i + 1] === '$') {
+      let end = i + 2;
+      while (end < s.length - 1) {
+        if (s[end] === '\\') { end += 2; continue; }
+        if (s[end] === '$' && s[end + 1] === '$') break;
+        end++;
+      }
+      if (end < s.length - 1 && s[end] === '$' && s[end + 1] === '$') {
+        const body = s.slice(i + 2, end).trim();
+        if (body) { flush(); out.push({ t: 'math', text: body, display: true }); i = end + 2; continue; }
+      }
+    }
+    if (ch === '$' && s[i + 1] && s[i + 1] !== '$' && !/\s/.test(s[i + 1]) && !/\d/.test(s[i - 1] || '')) {
+      let end = i + 1, found = -1;
+      while (end < s.length) {
+        if (s[end] === '\n') break;
+        if (s[end] === '\\' && end + 1 < s.length) { end += 2; continue; }
+        if (s[end] === '$') { found = end; break; }
+        end++;
+      }
+      if (found > i + 1 && !/\s/.test(s[found - 1]) && !/\d/.test(s[found + 1] || '')) {
+        flush(); out.push({ t: 'math', text: s.slice(i + 1, found), display: false }); i = found + 1; continue;
+      }
     }
     if ((ch === '*' || ch === '_') && s[i + 1] === ch) {
       const end = s.indexOf(ch + ch, i + 2);
@@ -129,11 +167,16 @@ export function inline(text) {
 // 할 일 상자 n번째(문서 안 차례, 0부터)의 표시를 바꾼 글. 코드 블록 안은 세지 않는다
 export function toggleTask(src, n, checked) {
   const lines = String(src ?? '').split('\n');
-  let k = 0, fence = null;
+  let k = 0, fence = null, math = false;
   for (let i = 0; i < lines.length; i++) {
     const f = lines[i].match(/^\s{0,3}(```|~~~)/);
-    if (f) { fence = fence ? (fence === f[1] ? null : fence) : f[1]; continue; }
+    if (f && !math) { fence = fence ? (fence === f[1] ? null : fence) : f[1]; continue; }
     if (fence) continue;
+    if (MATH_OPEN.test(lines[i])) {
+      if (math) { math = false; continue; }
+      if (lines.slice(i + 1).some((l) => MATH_OPEN.test(l))) { math = true; continue; }
+    }
+    if (math) continue;
     const m = lines[i].match(/^((?:\s*>)*\s*(?:[-*+]|\d{1,9}[.)])\s+\[)[ xX](\]\s)/);
     if (!m) continue;
     if (k++ === n) { lines[i] = m[1] + (checked ? 'x' : ' ') + lines[i].slice(m[1].length + 1); return lines.join('\n'); }
@@ -145,7 +188,7 @@ export function toggleTask(src, n, checked) {
 // 문단 전체나 첫 줄이 통째로 굵고 뒤에 글이 이어질 때만. 뒤가 없으면(쓰는 중인 끝줄 포함) 아직 정하지 않는다.
 // 같은 줄에 글이 붙은 것("**남은 것:** …"), 60자를 넘는 것, 문장으로 끝나는 것은 강조다. 굵은 글 뒤의 쌍점은 제목에 넣는다
 export const BOLD_HEAD_MAX = 60, BOLD_SENTENCE_MAX = 40;
-const HEADED = new Set(['ul', 'ol', 'table', 'code']);
+const HEADED = new Set(['ul', 'ol', 'table', 'code', 'math']);
 const SENTENCE_END = /(?:[.!?。！？…]|니다|[어아여해에예세네]요)$/;
 export function boldHead(b, more, next = null) {
   if (!b || b.t !== 'p' || !b.c.length || b.c[0].t !== 'b') return null;

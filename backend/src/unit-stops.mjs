@@ -23,7 +23,7 @@
 //   까닭: 판·터미널이 다시 떠 OmO를 되살린 직후 시작·고르기 화면이 12~17초 blocked로 읽혀 "사람의 답을 기다린다" 헛 멈춤 알림이 갔다(11-29·12-01 실제 판).
 //   기록·hook의 질문(질문 창·권한 창), 화면에서 읽은 권한 창(fromScreen permission, P232), 신뢰 질문(trust_wait)은 지금 그대로 바로 본다.
 import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy } from './link-notice.mjs';
-import { agyItems } from './agy-tasks.mjs';
+import { agyItems, agyBgShells, agyResting, agyNowFresh } from './agy-tasks.mjs';
 import { progressReadersOf, readProgress } from './inner-progress.mjs';
 import { BOARD_PREFIX } from './text.mjs';
 import { langFor } from './notice-lang.mjs'; // P420: 멈춤 알림은 받는 상위 세션의 언어
@@ -58,6 +58,8 @@ const t = makeT(TEXTS, 'notices');
 // 멈춤 알림에 붙이는 글(에이전트가 읽는다). P420: lang은 받는 상위 세션의 언어(주지 않으면 ko)
 export const badArgsText = (x, lang = 'ko') => t(lang, 'stops.badArgs', { s: (x.ms / 1000).toFixed(1), code: x.code, line: x.line });
 
+// AGY 백그라운드 셸·명령 장기 hang 감시 기본 기준(15분)
+export const BG_STALL_MS = 15 * 60 * 1000;
 export const STOP_REASONS = ['idle_no_done', 'turn_error', 'needs_human', 'closed', 'tree_quiet', 'exited'];
 // 까닭 → 글(사전 stops.why.<까닭>. exited는 P216)
 const whyText = (why, lang) => (STOP_REASONS.includes(why) ? t(lang, `stops.why.${why}`) : why);
@@ -76,6 +78,7 @@ export function stopLine({ child, unitId, spec, why, detail = null, lang = 'ko' 
 // 상위가 받는 글(판 알림 꼴이라 상위 카드의 마지막 지시가 되지 않는다)
 export function stopNoticeText(lines, lang = 'ko') {
   const ls = lines.map((l) => (typeof l === 'string' ? l : l.line));
+  if (lines.length && lines.every((l) => l && l.why === 'bg_stall')) return ls.map((l) => `${BOARD_PREFIX} ${l}`).join('\n');
   const head = ls.length === 1 ? [`${BOARD_PREFIX} ${t(lang, 'stops.headOne', { line: ls[0] })}`] : [`${BOARD_PREFIX} ${t(lang, 'stops.headMany')}`, ...ls.map((l) => `- ${l}`)];
   const exited = lines.some((l) => l && l.why === 'exited') ? t(lang, 'stops.exited') : ''; // P216
   return [...head, t(lang, 'stops.can', { exited })].join('\n');
@@ -83,14 +86,16 @@ export function stopNoticeText(lines, lang = 'ko') {
 
 export class UnitStops {
   // units: WorkUnits
-  constructor(b, units, { batchMs = NOTICE_BATCH_MS } = {}) {
-    this.b = b; this.units = units;
+  constructor(b, units, { batchMs = NOTICE_BATCH_MS, bgStallMs = BG_STALL_MS, now = () => Date.now() } = {}) {
+    this.b = b; this.units = units; this.bgStallMs = bgStallMs; this.now = now;
     // P182: 나무 전체가 쉼을 알린 표시는 시도의 열(unit_tries.quiet_at)이다. 나무에 움직임이 생기면 지운다. 백엔드가 다시 떠도 되풀이하지 않는다
     this.timer = null;
     // P281: 턴 시작 시각(세션 → ms), 마지막 판 명령(세션 → { at, op, to }), 시도별 idle_no_done 알림을 보낸 때(시도 → ms). 메모리에만 둔다
     this.turnAt = new Map(); this.lastCmd = new Map(); this.idleSent = new Map();
     // P441: 화면에서 읽은 막힘을 지켜보는 중(세션 → { tryId, at, timer }). holdMs를 주면(시험) 설정 대신 쓴다
     this.screenHolds = new Map(); this.holdMs = null;
+    // AGY 백그라운드 셸 hang 감시: 이미 알린 작업(세션 → Set<tryId:itemKey>)과 다음 기한 시계(세션 → timer)
+    this.bgStallSent = new Map(); this.bgStallTimers = new Map();
     // 맡긴 세션의 이어지는 글이 남아 판의 대신 닫기를 미룬 시도(세션 → { tryId, timer }). timer: 그 글이 턴 없이 끝났을 때 다시 볼 시계
     this.deferred = new Map();
     this.batch = new NoticeBatcher({
@@ -105,7 +110,10 @@ export class UnitStops {
         b.log(`unit stop notice → ${units.nameOf(sid)}: ${lines.map((l) => `${l.unitId} ${l.why}`).join(', ')}`);
         return d;
       },
-      onDrop: (sid, lines) => { if (b.sessions.has(sid)) b.store.addEvent(sid, 'unit_stop_notice_dropped', { items: lines.map((l) => ({ unitId: l.unitId, why: l.why })) }); },
+      onDrop: (sid, lines) => {
+        for (const l of lines) if (l && l.why === 'bg_stall' && l.taskKey) { const set = this.bgStallSent.get(l.sessionId); if (set) { set.delete(l.taskKey); if (!set.size) this.bgStallSent.delete(l.sessionId); } }
+        if (b.sessions.has(sid)) b.store.addEvent(sid, 'unit_stop_notice_dropped', { items: lines.map((l) => ({ unitId: l.unitId, why: l.why })) });
+      },
     });
   }
   store() { return this.b.store; }
@@ -181,11 +189,76 @@ export class UnitStops {
       const s = this.b.sessions.get(tr.sessionId);
       return HUMAN.has(state) && !!(s && s.rt) && needKey(deriveState(s.rt)) === l.askKey;
     }
+    if (l.why === 'bg_stall') {
+      const s = this.b.sessions.get(tr.sessionId);
+      const ok = !!(s && this.bgResting(s) && agyBgShells(s).some((x) => (l.itemId ? x.id === l.itemId : x.startedAt === l.startedAt)));
+      if (!ok && l.taskKey) { const set = this.bgStallSent.get(l.sessionId); if (set) { set.delete(l.taskKey); if (!set.size) this.bgStallSent.delete(l.sessionId); } }
+      return ok;
+    }
     if (l.why === 'idle_no_done') {
       const s = this.b.sessions.get(tr.sessionId);
       if (s && this.innerNow(s)) return false;
     }
     return l.why === 'needs_human' ? HUMAN.has(state) : STOPPED.has(state);
+  }
+
+  // ---------- AGY 백그라운드 셸 장기 hang 감시(BG_STALL_MS) ----------
+  bgResting(s) {
+    if (!s) return false;
+    const termStatus = s.rt && s.rt.term ? s.rt.term.status : null;
+    if (termStatus === 'working') return agyNowFresh(s) && (agyResting(s) || !!(s._agyNow && s._agyNow.rest));
+    return STOPPED.has(this.units.prev.get(s.sessionId)) || termStatus === 'idle';
+  }
+  clearBgStallTimer(sid) {
+    const h = this.bgStallTimers.get(sid);
+    if (h) { clearTimeout(h); this.bgStallTimers.delete(sid); }
+  }
+  // 턴이 끝난 AGY 워커의 백그라운드 셸이 bgStallMs 이상 계속 매달려 있으면 작업당 한 번 부모에게 알린다
+  checkBgStall(s, now = this.now()) {
+    if (!s || (s.kind || 'claude') !== 'agy') return 0;
+    const sid = s.sessionId, shells = agyBgShells(s);
+    const activeKeys = new Set(shells.map((x) => String(x.id || x.startedAt)));
+    const prevSent = this.bgStallSent.get(sid);
+    if (prevSent) {
+      for (const k of [...prevSent]) if (!activeKeys.has(k.slice(k.indexOf(':') + 1))) prevSent.delete(k);
+      if (!prevSent.size) this.bgStallSent.delete(sid);
+    }
+    if (!shells.length || !this.bgResting(s)) { this.clearBgStallTimer(sid); return 0; }
+    const st = this.store(), tr = st.openTryOf(sid);
+    if (!tr || !tr.header) { this.clearBgStallTimer(sid); return 0; }
+    const d = tr.deliveryId ? st.getDelivery(tr.deliveryId) : null;
+    if (!d || d.status !== 'confirmed') { this.clearBgStallTimer(sid); return 0; }
+    const unit = st.getUnit(tr.unitId);
+    if (!unit || unit.status !== 'open' || !this.b.sessions.has(unit.from) || unit.from === sid || (unit.meta && unit.meta.human) || this.waited(unit.from, unit.to)) {
+      this.clearBgStallTimer(sid); return 0;
+    }
+    let sent = this.bgStallSent.get(sid);
+    if (!sent) { sent = new Set(); this.bgStallSent.set(sid, sent); }
+    let count = 0, nextDue = Infinity;
+    for (const item of shells) {
+      const itemKey = String(item.id || item.startedAt), taskKey = `${tr.id}:${itemKey}`;
+      if (sent.has(taskKey)) continue;
+      const elapsed = now - item.startedAt;
+      if (elapsed >= this.bgStallMs) {
+        sent.add(taskKey);
+        const mins = Math.max(1, Math.floor(elapsed / 60000));
+        const line = t(langFor(this.b, unit.from), 'stops.bgStall', { child: this.units.nameOf(sid), mins, label: item.label ? clip(item.label, 80) : null });
+        st.addEvent(sid, 'unit_stop_seen', { unitId: unit.id, tryId: tr.id, why: 'bg_stall', taskId: item.id || null, mins });
+        this.batch.add(unit.from, { key: `${tr.id}:bg_stall:${sid}:${itemKey}`, tryId: tr.id, unitId: unit.id, sessionId: sid, why: 'bg_stall', line, taskKey, itemId: item.id || null, startedAt: item.startedAt });
+        count++;
+      } else {
+        nextDue = Math.min(nextDue, item.startedAt + this.bgStallMs);
+      }
+    }
+    if (!sent.size) this.bgStallSent.delete(sid);
+    this.clearBgStallTimer(sid);
+    if (nextDue < Infinity) {
+      const delay = Math.max(1, Math.min(nextDue - now, 2147483647));
+      const h = setTimeout(() => { this.bgStallTimers.delete(sid); try { const cur = this.b.sessions.get(sid); if (cur) this.checkBgStall(cur); } catch (e) { this.b.log('unit bg stall error', e.stack); } }, delay);
+      if (h.unref) h.unref();
+      this.bgStallTimers.set(sid, h);
+    }
+    return count;
   }
 
   // ---------- 미룬 대신 닫기: 맡긴 세션의 글이 대기열에 있거나 들어가는 중이면 닫지 않고, 그 글의 턴 뒤에 다시 본다 ----------
@@ -261,6 +334,7 @@ export class UnitStops {
     if (prev !== state) this.scheduleTree();
     if (!HUMAN.has(state) && this.screenHolds.has(s.sessionId)) this.clearHold(s.sessionId, 'screen_brief'); // P441: 막힘이 holdMs 전에 풀렸다
     if (state === 'working' && prev !== 'working' && !HUMAN.has(prev)) this.turnAt.set(s.sessionId, Date.now()); // P281: 턴 시작
+    if (state === 'working' && !this.bgResting(s)) this.clearBgStallTimer(s.sessionId); // 새 턴이 열리면 hang 시계 취소
     if (this.deferred.has(s.sessionId) && prev !== state) { // 쉼으로 돌아오면 다시 본다(압축처럼 턴이 아닌 일도). 턴 끝이면 아래가 바로 본다
       if (STOPPED.has(state)) this.recheckIn(s.sessionId, this.settleMs());
       else { const h = this.deferred.get(s.sessionId); clearTimeout(h.timer); h.timer = null; }
@@ -299,6 +373,7 @@ export class UnitStops {
     if (quiet) {
       st.addEvent(s.sessionId, 'unit_stop_quiet', { unitId: tr.unitId, tryId: tr.id, why, because: quiet });
       this.b.log(`unit stop not noticed: ${this.units.nameOf(s.sessionId)} ${tr.unitId} ${why} (${quiet})`);
+      if (quiet === 'inner_work' && (s.kind || 'claude') === 'agy') this.checkBgStall(s);
     } else if (why === 'needs_human') this.humanNotice(s, tr, unit, sum);
     else this.add(tr, unit, why, why === 'turn_error' && s.rt && s.rt.turnError ? turnErrorDetail(s.rt.turnError) : null); // P383: omo 실패한 턴은 오류 글 한 줄
     return why;
@@ -318,6 +393,7 @@ export class UnitStops {
   }
   // P296: 오케스트레이션 세션의 안 일이 끝났다(sleep.mjs 바쁨 신호가 바쁨 → 조용). 쉬는데 done 없이 열린 머리 시도가 남았으면 그때 한 번 알린다
   onInnerQuiet(s) {
+    this.clearBgStallTimer(s.sessionId); this.bgStallSent.delete(s.sessionId);
     const st = this.store();
     const tr = st.openTryOf(s.sessionId);
     if (!tr || !tr.header || !STOPPED.has(this.units.prev.get(s.sessionId))) return null;
@@ -336,6 +412,7 @@ export class UnitStops {
     this.turnAt.delete(s.sessionId); this.lastCmd.delete(s.sessionId); if (tr) this.idleSent.delete(tr.id);
     this.clearHold(s.sessionId); // P441
     this.undefer(s.sessionId);
+    this.clearBgStallTimer(s.sessionId); this.bgStallSent.delete(s.sessionId);
     if (!tr || !tr.header || byParent || !unit) return null;
     return this.add(tr, unit, 'closed', reason ? closeWhy(reason, langFor(this.b, unit.from)) : null) ? unit.from : null;
   }
@@ -343,6 +420,7 @@ export class UnitStops {
   // P216: 에이전트가 끝나 셸만 남았다(work-units onExited가 시도를 닫은 뒤). detail: 다시 맡기는 길 → 알림을 건 상위 ID | null
   onExited(tr, unit, detail = null) {
     this.scheduleTree();
+    if (tr && tr.sessionId) { this.clearBgStallTimer(tr.sessionId); this.bgStallSent.delete(tr.sessionId); }
     if (!tr || !unit) return null;
     return this.add(tr, unit, 'exited', detail) ? unit.from : null;
   }
@@ -377,5 +455,5 @@ export class UnitStops {
       this.add(tr, unit, 'tree_quiet');
     }
   }
-  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; for (const sid of [...this.screenHolds.keys()]) this.clearHold(sid); for (const sid of [...this.deferred.keys()]) this.undefer(sid); }
+  stop() { this.batch.stop(); if (this.timer) clearImmediate(this.timer); this.timer = null; for (const sid of [...this.screenHolds.keys()]) this.clearHold(sid); for (const sid of [...this.deferred.keys()]) this.undefer(sid); for (const sid of [...this.bgStallTimers.keys()]) this.clearBgStallTimer(sid); this.bgStallSent.clear(); }
 }
