@@ -13,6 +13,7 @@ import { transcriptPathFor, BOARD_SYSTEM_PROMPT } from '../src/launch.mjs';
 import { SETTINGS, DEFAULTS, normalizePatch } from '../src/settings.mjs';
 import { boardSkill } from '../src/branch.mjs';
 import { TEXTS as HUMAN_CLI } from '../src/texts/human-cli.mjs'; // P422: atrium.mjs 도움말은 사전에
+import { TEXTS as REMOTE_TEXTS } from '../src/texts/remote.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mtask-p111-'));
 const MIN = 60000;
@@ -64,6 +65,13 @@ test('P111 에이전트 글: 판 시스템 글, atrium 스킬, CLI 도움말이 
   assert.match(fs.readFileSync(path.join(bin, '..', 'src', 'texts', 'child-help.mjs'), 'utf8'), /혼자 잠든 세션은 그 세션만, 리포째 잠들었으면/); // P419: 긴 사용법은 글 사전(ko는 P419 전 HELP 그대로)
   assert.match(HUMAN_CLI.ko.help({ features: '' }), /이름이면 그 세션\(프로젝트 전체가 절전되었으면 그 프로젝트\)/);
   assert.match(HUMAN_CLI.en.help({ features: '' }), /a name wakes that session \(or its project, if the whole project is asleep\)/);
+  // Windows PowerShell 5.1 호환: 빌드 안내문에 '&&' 연결이 없어야 한다
+  for (const lang of ['en', 'ko']) {
+    for (const s of [HUMAN_CLI[lang].stWeb({ url: 'u', built: false, devices: 0 }), REMOTE_TEXTS[lang]['check.built.fail'], REMOTE_TEXTS[lang]['page.noBuild']]) {
+      assert.doesNotMatch(s, /&&|&amp;&amp;/, `${lang}: ${s}`);
+      assert.match(s, /npm --prefix app run build/, `${lang}: ${s}`);
+    }
+  }
 });
 
 // ---------- 가짜 판: 리포 A(헤드 lead, 하위 c1·c2·c3, c1 아래 g1)와 리포 B(b1) ----------

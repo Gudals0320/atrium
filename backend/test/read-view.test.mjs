@@ -13,9 +13,9 @@ import { newRuntime, applyHook } from '../src/state.mjs';
 import { Backend } from '../src/backend.mjs';
 import { packText } from '../src/text.mjs';
 import { SETTINGS } from '../src/settings.mjs';
-import { normTool, codexPerm } from '../src/read-kinds.mjs';
+import { normTool, codexPerm, agyPerm } from '../src/read-kinds.mjs';
 import { meterOf } from '../bin/atrium-statusline.mjs';
-import { ReadView, ReadReader, currentOf, stepsOf, blocksBack, splitUser, readLineMessages } from '../src/read-view.mjs';
+import { ReadView, ReadReader, currentOf, stepsOf, blocksBack, splitUser, readLineMessages, readOther } from '../src/read-view.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'readview-'));
 const T0 = Date.parse('2026-12-20T01:00:00Z');
@@ -367,4 +367,37 @@ test('AGY는 상태 줄이 알린 대화를 읽는다(conv)', () => {
   const db = path.join(home, 'conversations', uid(7) + '.db'); fs.writeFileSync(db, '');
   fs.writeFileSync(path.join(data, 'tmp', 'statusline', s.sessionId + '.json'), JSON.stringify({ out: '', meter: { conv: uid(7) } }));
   assert.equal(currentOf(x.b, s, 'agy', null).f, db, '아직 배우지 못한 대화도 바로');
+});
+
+test('AGY 권한 배지(--mode auto|accept-edits|plan)·빈 오류 결과·subs 빈 talk 열쇠 방어', async () => {
+  assert.deepEqual(agyPerm({ extraArgs: ['--mode', 'auto'], permissionMode: 'default' }), { id: 'auto', raw: 'auto' });
+  assert.deepEqual(agyPerm({ extraArgs: ['--mode', 'accept-edits'] }), { id: 'edits', raw: 'acceptEdits' });
+  assert.deepEqual(agyPerm({ extraArgs: ['--mode=plan'] }), { id: 'plan', raw: 'plan' });
+  assert.deepEqual(agyPerm({ startCommand: 'agy --mode accept-edits' }), { id: 'edits', raw: 'acceptEdits' });
+  assert.deepEqual(agyPerm({ harnessPlan: { args: ['--mode', 'auto'] }, permissionMode: 'default' }), { id: 'auto', raw: 'auto' });
+  assert.deepEqual(agyPerm({ harnessPlan: { args: ['--dangerously-skip-permissions'] } }), { id: 'all', raw: 'bypassPermissions' });
+  assert.deepEqual(agyPerm({ startCommand: 'agy --dangerously-skip-permissions', extraArgs: ['--mode', 'plan'] }), { id: 'plan', raw: 'plan' });
+  assert.deepEqual(agyPerm({ extraArgs: ['--dangerously-skip-permissions'] }), { id: 'all', raw: 'bypassPermissions' });
+  assert.deepEqual(agyPerm({ permissionMode: 'plan' }), { id: 'plan', raw: 'plan' });
+  assert.equal(agyPerm({}), null);
+  // AGY 도구 결과: 도는 중(결과·오류 비었음)은 숨기고, 오류가 있으면 결과 글이 비어도 남긴다
+  assert.equal(readOther({ seq: 1, at: T0, role: 'tool_result', toolUseId: 'c1', isError: false, text: '' }, 'agy'), null);
+  assert.deepEqual(readOther({ seq: 2, at: T0, role: 'tool_result', toolUseId: 'c2', isError: true, text: '' }, 'agy'), { seq: 2, at: T0, role: 'tool_result', toolUseId: 'c2', isError: true });
+  // subs(s): /new 전 AGY처럼 talk 열쇠가 빈 문자열이면 _subMem을 쌓지 않고, rec가 바뀌면 비운다
+  const x = board(), s = x.add('ag', { kind: 'agy' });
+  s.rt.transcriptPath = null; s._readPick = null; s.harnessPlan = {};
+  const now = Date.now(); s.rt.turn = { startedAt: now - 5000, endedAt: null };
+  let cur = { kind: 'subagents', items: [{ name: 'sub1', state: 'done', startedAt: now - 4000, endedAt: now - 1000 }] };
+  x.b.progress = { view: () => cur };
+  assert.equal(x.rv.subs(s).total, 1);
+  assert.equal(s._subMem, null, '빈 talk 열쇠는 _subMem에 남기지 않는다');
+  assert.equal(x.rv.subs(s, 'conv-1.db').total, 1);
+  assert.equal(s._subMem.talk, 'conv-1.db');
+  cur = null;
+  assert.equal(x.rv.subs(s, 'conv-1.db').total, 1, '같은 대화에서는 이전 묶음을 잇는다');
+  assert.equal(x.rv.subs(s, 'conv-2.db'), null, '/new 뒤 다른 대화(rec)로 바뀌면 앞 묶음을 끊는다');
+  assert.equal(s._subMem.talk, 'conv-2.db');
+  s._readPick = { id: 'stale-pick' };
+  assert.equal(x.rv.subs(s, 'conv-3.db'), null, '새 rec가 옛 _readPick보다 앞선다');
+  assert.equal(s._subMem.talk, 'conv-3.db');
 });

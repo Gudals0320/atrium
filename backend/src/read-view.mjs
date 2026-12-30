@@ -19,7 +19,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { ConvoReader, slimInput, codexMessagesOf } from './convo-read.mjs';
-import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion, claudePerm, costOf } from './read-kinds.mjs';
+import { READ_KINDS, normTool, rawOf, piMessagesOf, syncDsh, noteMeta, headVersion, claudePerm, agyPerm, costOf } from './read-kinds.mjs';
 import { machineOf } from './remote/board.mjs';
 import { codexSessionOf, agySessionOf, agyHomeOf } from './harness.mjs';
 import { dshSessionOf, dshHomeOf, findDshSession } from './dsh.mjs';
@@ -129,7 +129,7 @@ export function readLineMessages(o, seq, { full = false } = {}) {
 export function readOther(m, k = null) {
   if (m.role === 'user' || m.role === 'assistant') return { seq: m.seq, at: m.at, role: m.role, text: m.role === 'user' ? m.text : clip(m.text, TEXT_MAX) };
   if (m.role === 'steps') return { seq: m.seq, at: m.at, role: 'tool_use', tool: 'TodoWrite', toolUseId: null, input: { todos: m.todos } };
-  if (m.role === 'tool_result') return k === 'agy' && !m.text ? null : { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: !!m.isError }; // AGY는 허락을 기다리는 동안에도 실행 단계를 적는다(결과 글이 비었다)
+  if (m.role === 'tool_result') return k === 'agy' && !m.text && !m.isError ? null : { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, isError: !!m.isError }; // AGY는 허락을 기다리는 동안에도 실행 단계를 적는다(결과 글·오류 모두 비었다)
   if (m.role !== 'tool_use') return null; // 생각·표시 줄
   const raw = rawOf(m.input), x = { seq: m.seq, at: m.at, role: m.role, toolUseId: m.toolUseId, ...normTool(m.tool, m.input) };
   if (x.tool === 'Bash' && raw.length < 65536 && SENDS.test(raw)) { x.sends = raw; x.only = !!shellWords(raw, m.tool === 'pwsh' ? 'powershell' : 'bash'); }
@@ -320,13 +320,12 @@ function statusOf(b, s) {
     return { line: t ? clip(t, 4000) : null, meter: x.meter && typeof x.meter === 'object' ? x.meter : null };
   } catch { return none; }
 }
-// 권한 방식. Codex는 기록의 턴 설정, Claude는 hook이 알린 값, AGY는 띄울 때 값. 알 수 없는 하네스(OmO·Pi·dsh)는 null
-const BYPASS = /dangerously|bypass|yolo/i;
+// 권한 방식. Codex는 기록의 턴 설정, Claude는 hook이 알린 값, AGY는 띄울 때 인자(--mode·권한 생략)·설정 값. 알 수 없는 하네스(OmO·Pi·dsh)는 null
 function permOf(s, meta) {
   const k = s.kind || 'claude';
   if (k === 'codex') return meta.perm ? meta.perm.v : null;
   if (k === 'claude') return claudePerm((s.rt && s.rt.permissionMode) || s.permissionMode);
-  if (k === 'agy') return BYPASS.test([...(s.extraArgs || []), s.startCommand || ''].join(' ')) ? { id: 'all', raw: 'bypassPermissions' } : claudePerm(s.permissionMode);
+  if (k === 'agy') return agyPerm(s);
   return null;
 }
 
@@ -543,7 +542,7 @@ export class ReadView {
     if (after != null && e.from > after) { const far = wide(e.end); R.until(e, () => far() || e.from <= after); }
     if (wroteAfter(s.rt, e.msgs) && b.broadcastSession) b.broadcastSession(s, { cause: 'compact' });
     const steps = this.steps(e), now = e.k === 'claude' ? runningOf(s.rt, e.msgs) : null;
-    const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s), bgEnded: endedIn(e.msgs, s.rt && s.rt.bg && s.rt.bg.tasks), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
+    const st0 = statusOf(b, s), more = { steps, turn, now, fail: e.meta && e.meta.fail && e.meta.fail.v ? clip(e.meta.fail.v, 400) : null, info: this.info(s, e, st0.meter), line: st0.line, subs: this.subs(s, rec), bgEnded: endedIn(e.msgs, s.rt && s.rt.bg && s.rt.bg.tasks), pend: this.pend(s, e) }, edit = () => (canTake(s) ? (this.mine(s, e) || { seq: null }).seq : null); // 고칠 수 있는 메시지는 기록을 채운 뒤에 본다
     if (after != null && after <= last() && (e.from <= after || e.complete)) {
       // AGY는 끝 몇 단계를 쓰는 중에 채운다: 끝의 단계들을 다시 주고, 창은 from부터 바꿔 끼운다
       const from = e.k === 'agy' ? Math.max(0, Math.min(after, last()) - 3) : null;
@@ -558,9 +557,10 @@ export class ReadView {
     return { ok: true, rec, ...(p.rec != null ? { reset: true } : {}), messages: this.mark(s, e, this.dress(s, e, list)), out: this.outOf(e), firstSeq: list.length ? list[0].seq : null, lastSeq: last(), ...more, edit: edit(), more: st > 0 || !e.complete };
   }
 
-  subs(s) {
-    const talk = (s.rt && s.rt.transcriptPath) || (s._readPick && s._readPick.id) || ''; // 대화가 바뀌면 앞 묶음을 잇지 않는다
-    if (!s._subMem || s._subMem.talk !== talk) s._subMem = { talk, items: [] };
+  subs(s, rec = '') {
+    const talk = (s.rt && s.rt.transcriptPath) || rec || (s._readPick && s._readPick.id) || (s.harnessPlan && s.harnessPlan.harnessSessionId) || ''; // 대화가 바뀌면 앞 묶음을 잇지 않는다
+    if (!talk) s._subMem = null; // /new 전 AGY처럼 대화 열쇠를 아직 모를 때는 빈 열쇠로 묶음을 이어 두지 않는다
+    else if (!s._subMem || s._subMem.talk !== talk) s._subMem = { talk, items: [] };
     try { return subsView(this.b.progress ? this.b.progress.view(s) : null, s.rt && s.rt.turn, { mem: s._subMem, ended: !!(s.rt && s.rt.exit) }); } catch (e) { if (this.b.log) this.b.log('read view subs error', e && e.message); return null; }
   }
   // 보낸 글이 받는 쪽에 들어갔는지(바뀌므로 읽을 때마다)
