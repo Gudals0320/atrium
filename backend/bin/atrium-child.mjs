@@ -58,12 +58,26 @@ function argvOf() {
 const argv = argvOf();
 // P449: 원격 기계에서는 판이 쓴 포트 파일(ATRIUM_PORT_FILE, 원격 판 폴더의 port)이 env의 포트보다 먼저다(원격 → 이 PC 통로의 원격 포트가 바뀌어도 따라간다)
 if (process.env.ATRIUM_PORT_FILE) { try { const p = fs.readFileSync(process.env.ATRIUM_PORT_FILE, 'utf8').trim(); if (/^\d{2,5}$/.test(p)) process.env.ATRIUM_PORT = p; } catch {} }
-const flags = {}; const pos = [];
+// --worktree 뒤에 값이 빠졌거나 바로 다른 --... 옵션이 올 때 다음 옵션을 값으로 먹거나 undefined를 무시해 주 체크아웃에 워커가 뜨는 사고를 막는다
+const flags = {}; const pos = []; const missing = [];
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
-  if (a.startsWith('--')) { const k = a.slice(2); if (BOOL.has(k)) flags[k] = true; else if (MULTI.has(k)) { (flags[k] || (flags[k] = [])).push(argv[i + 1]); i++; } else { flags[k] = argv[i + 1]; i++; } }
-  else pos.push(a);
+  if (a.startsWith('--')) {
+    const k = a.slice(2);
+    if (BOOL.has(k)) flags[k] = true;
+    else {
+      const nx = argv[i + 1];
+      if (nx === undefined || /^--[A-Za-z0-9]/.test(nx)) {
+        missing.push(k);
+        if (MULTI.has(k)) (flags[k] || (flags[k] = [])).push(undefined);
+        else flags[k] = undefined;
+      } else if (MULTI.has(k)) { (flags[k] || (flags[k] = [])).push(nx); i++; }
+      else { flags[k] = nx; i++; }
+    }
+  } else pos.push(a);
 }
+const CHILD_OPTS = new Set(['prompt', 'role', 'cwd', 'machine', 'worktree', 'model', 'launcher', 'effort', 'kind', 'plan', 'brief', 'item', 'mcp', 'plugin', 'peer', 'head', 'moderator', 'keep', 'full', 'no-wait', 'review', 'no-review', 'json', 'help']);
+const CHILD_VAL_OPTS = ['worktree', 'cwd', 'machine', 'model', 'launcher', 'effort', 'kind', 'plan', 'role', 'prompt', 'brief'];
 const [cmd, ...rest] = pos;
 const E = (name) => envVar(name);
 // P115: 세션 토큰. Claude Code는 세션 설정 파일의 env, 다른 하네스는 판 데이터 폴더의 sessions/<세션 ID>.token(친 줄에 토큰을 싣지 않는다)
@@ -170,6 +184,19 @@ async function main() {
   }
   if (cmd === 'merge') fail(T('mergerRemoved', { what: 'atrium merge go' }), 2); // 2026-12-10: 걷은 병합 봇의 동사
   if (!VERB_NAMES.includes(cmd)) fail(T('unknownVerb', { cmd, verbs: VERB_NAMES.join(', ') }), 2);
+  // child 옵션 검사(모르는 옵션 → 걷은 --no-review → 값 빠짐·빈 값 순)와 일반 동사의 값 빠짐 검사(heavy·plan은 raw argv를 직접 파싱)
+  if (cmd === 'child') {
+    for (const k of Object.keys(flags)) if (!CHILD_OPTS.has(k)) fail(T('unknownOption', { cmd: 'child', opt: k }), 2);
+    if (flags['no-review']) fail(T('mergerRemoved', { what: '--no-review' }), 2);
+    if (missing.length) fail(T('needValue', { k: missing[0] }), 2);
+    for (const k of CHILD_VAL_OPTS) {
+      if (k in flags && (flags[k] == null || (k !== 'prompt' && k !== 'role' && !String(flags[k]).trim()))) {
+        fail(T(k === 'brief' ? 'briefMissing' : 'needValue', { k }), 2);
+      }
+    }
+  } else if (cmd !== 'heavy' && cmd !== 'plan' && missing.length) {
+    fail(T('needValue', { k: missing[0] }), 2);
+  }
   TOKEN = sessionToken();
   if (!E('PORT') || !E('SESSION_ID') || !TOKEN) fail(T('notBoard'));
   let r;

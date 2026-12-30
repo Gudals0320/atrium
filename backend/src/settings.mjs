@@ -94,7 +94,7 @@ export const SETTINGS = {
   laneWakeCap: { type: 'number', default: 8, min: 1, max: 100, label: L('laneWakeCap') },
   // P316: 할 일 정리(todo-tidy.mjs). 자동 할 일 카드 후보를 작은 모델(하네스의 헤드리스 실행, 구독)로 걸러 낸다. 끄면 규칙만
   todoTidyMode: { type: 'choice', default: 'on', options: ['on', 'off'], label: L('todoTidyMode') },
-  todoTidyKind: { type: 'choice', default: 'claude', options: ['claude', 'codex'], label: L('todoTidyKind') },
+  todoTidyKind: { type: 'choice', default: 'claude', options: ['claude', 'codex', 'agy'], label: L('todoTidyKind') },
   todoTidyModel: { type: 'string', default: 'haiku', max: 80, pattern: /^([A-Za-z0-9][A-Za-z0-9._:\/\[\]-]{0,79})?$/, hint: H('todoTidyModel'), label: L('todoTidyModel') },
   todoTidyEffort: { type: 'choice', default: 'low', options: EFFORTS, label: L('todoTidyEffort') },
   todoTidyPerHour: { type: 'number', default: 30, min: 0, max: 600, label: L('todoTidyPerHour') },
@@ -135,7 +135,7 @@ export function agentsTable() {
 // P338: 봇 설정 풀기(판이 할 일 정리를 띄울 때). 봇의 런처 ID가 있고 그 런처가 있으며 봇이 받는 하네스면 종류 = 런처의 하네스,
 //   모델·노력 = 봇 키 값(덮어쓰기)이 있으면 그것, 없으면 런처의 값. 런처가 없어졌거나 ID가 비면 옛 키 그대로(옮기기 걱정 없음). find(id) → 런처 | null
 export const BOT_LAUNCHER_KEYS = [
-  { launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort', allowed: ['claude', 'codex'] },
+  { launcher: 'todoTidyLauncher', kind: 'todoTidyKind', model: 'todoTidyModel', effort: 'todoTidyEffort', allowed: ['claude', 'codex', 'agy'] },
 ];
 export function resolveBotSettings(set, find) {
   const out = { ...(set || {}) };

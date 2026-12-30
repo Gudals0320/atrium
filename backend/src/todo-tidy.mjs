@@ -11,7 +11,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { runOnce, probeEnv, removeIfEmptyTree, claudeProjectDirName } from './usage-probe.mjs';
+import { runOnce, probeEnv, removeIfEmptyTree, claudeProjectDirName, commandPlan, findCommand, pruneAgyLogs } from './usage-probe.mjs';
+import { agyModelArg } from './harness.mjs';
+import { AGY_EFFORTS } from './harness-contract.mjs';
 import { agentSteps, agentCard } from './auto-ask.mjs';
 import { DEFAULT_LANG, langOf, boardLangOf } from './lang.mjs';
 import { makeT } from './texts/index.mjs';
@@ -24,7 +26,7 @@ export const TIDY_TEXT_MAX = 6000; // 모델에 넘기는 답 끝쪽 길이
 export const TIDY_TIMEOUT_MS = 90_000;
 export const TIDY_MIN_GAP_MS = 20_000; // 세션마다 부르는 사이
 export const JUDGE_SHARE = 2 / 3; // 시간당 상한 가운데 카드 답 가리기가 쓸 수 있는 몫
-export const TIDY_HARNESSES = ['claude', 'codex'];
+export const TIDY_HARNESSES = ['claude', 'codex', 'agy'];
 const QUESTION_MAX = 200, OPTION_MAX = 40, CONTEXT_MAX = 300, CMD_MAX = 500, CMDS_MAX = 6, WHEN_MAX = 120;
 
 const HANGUL = /[\uAC00-\uD7A3]/;
@@ -141,11 +143,34 @@ export function codexTidyArgs({ model, effort, outFile }) {
   return ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '--color', 'never', ...(model && !isClaudeModel(model) ? ['--model', model] : []),
     ...(effort ? ['-c', 'model_reasoning_effort=' + (effort === 'max' || effort === 'xhigh' ? 'high' : effort)] : []), '--output-last-message', q(outFile), '-'];
 }
+// AGY: agy -p(텍스트 출력, 슬래시 명령 끔, 읽기 전용 --sandbox --mode plan).
+//   - isClaudeModel(model)(기본값 haiku 등)이면 --model을 빼 AGY 기본 모델로 돌린다.
+//   - AGY 1.5.x는 단계가 붙은 모델 ID(gemini-4-neon-medium)와 --effort를 함께 주면 모델을 버리므로 agyModelArg로 단계를 뗀다.
+//   - agy -p에는 --system-prompt가 없어 system이 있으면 stdin 앞머리에 붙이고, 격리 HOME/USERPROFILE(<dir>/agy-home)에서 돌려
+//     사용자 대화 목록·MCP를 건드리지 않는다(usage-probe.mjs probeAgy와 같은 방식).
+export function agyTidyArgs({ model, effort } = {}) {
+  const effortArgs = effort && AGY_EFFORTS.includes(effort) ? ['--effort', effort] : [];
+  const modelArgs = model && !isClaudeModel(model) ? ['--model', agyModelArg(model, effortArgs)] : [];
+  return ['-p', '--output-format', 'text', '--disable-slash-commands', '--sandbox', '--mode', 'plan', ...modelArgs, ...effortArgs];
+}
 // 한 번 부른다 → { ok, raw, ms, tokensIn, tokensOut, costUsd, error }. prompt·system을 주면 그 글로 부른다(카드 답 가리기, card-answer.mjs)
-export async function callTidyModel({ harness = 'claude', model = 'haiku', effort = 'low', text, prompt = null, system = undefined, lang = DEFAULT_LANG, dir, command = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = TIDY_TIMEOUT_MS, run = runOnce, now = () => Date.now() }) {
+export async function callTidyModel({ harness = 'claude', model = 'haiku', effort = 'low', text, prompt = null, system = undefined, lang = DEFAULT_LANG, dir, command = null, projectsDir = path.join(os.homedir(), '.claude', 'projects'), env = probeEnv(), timeoutMs = TIDY_TIMEOUT_MS, run = runOnce, which = null, now = () => Date.now() }) {
   const t0 = now();
   if (!dir) return { ok: false, error: 'no_dir', ms: 0 };
   const input = prompt ?? tidyPrompt(text, lang);
+  if (harness === 'agy') {
+    const cp = which ? commandPlan(command || 'agy', env, which) : run === runOnce ? commandPlan(command || 'agy', env, findCommand) : { file: command || 'agy', shell: false };
+    if (cp.missing) return { ok: false, error: 'missing', ms: now() - t0 };
+    const home = path.join(dir, 'agy-home'); fs.mkdirSync(home, { recursive: true });
+    const agyInput = system ? `${system}\n\n${input}` : input;
+    let r;
+    try { r = await run(cp.file, agyTidyArgs({ model, effort }), { cwd: home, env: { ...env, HOME: home, USERPROFILE: home }, timeoutMs, shell: cp.shell, input: agyInput }); }
+    finally { pruneAgyLogs(home, now()); }
+    const ms = now() - t0;
+    if (!r || r.code === -2) return { ok: false, error: 'timeout', ms };
+    if (r.code !== 0) return { ok: false, error: 'exit_' + r.code, ms };
+    return { ok: true, raw: String(r.out || ''), ms, tokensIn: null, tokensOut: null, costUsd: null };
+  }
   if (harness === 'codex') {
     const cwd = path.join(dir, 'codex'); fs.mkdirSync(cwd, { recursive: true });
     const outFile = path.join(cwd, 'last.txt'); try { fs.rmSync(outFile, { force: true }); } catch {}
@@ -172,17 +197,27 @@ export async function callTidyModel({ harness = 'claude', model = 'haiku', effor
   return { ok: true, raw: typeof o.result === 'string' ? o.result : '', ms, tokensIn: n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens), tokensOut: n(u.output_tokens), costUsd: typeof o.total_cost_usd === 'number' ? o.total_cost_usd : null };
 }
 
+// Claude/Codex 없이 AGY만 깔린 환경에서도 기본값(claude)이 없으면 TIDY_HARNESSES 순서대로 깔린 하네스(agy)로 넘어가 자동 카드 정리와 답 판정이 동작한다
+export function pickTidyHarness(want, which) {
+  const pref = TIDY_HARNESSES.includes(want) ? want : 'claude';
+  if (typeof which !== 'function') return pref;
+  if (which(pref)) return pref;
+  for (const h of TIDY_HARNESSES) { if (h !== pref && which(h)) return h; }
+  return pref;
+}
+
 // 판 쪽 차례 관리. settings() → 판 설정. call = callTidyModel(시험이 바꾼다)
 export class TodoTidy {
-  constructor({ settings = () => ({}), dir = null, call = callTidyModel, now = () => Date.now(), minGapMs = TIDY_MIN_GAP_MS, log = () => {} } = {}) {
-    this.settings = settings; this.dir = dir; this.callModel = call; this.now = now; this.minGapMs = minGapMs; this.log = log;
+  constructor({ settings = () => ({}), dir = null, call = callTidyModel, which = call === callTidyModel ? findCommand : null, now = () => Date.now(), minGapMs = TIDY_MIN_GAP_MS, log = () => {} } = {}) {
+    this.settings = settings; this.dir = dir; this.callModel = call; this.which = which; this.now = now; this.minGapMs = minGapMs; this.log = log;
     this.calls = []; // 지난 한 시간의 부른 때
     this.lastBySession = new Map();
     this.chain = Promise.resolve();
     this.waiting = new Map(); // 세션 ID → 차례를 기다리는 것의 표(새것이 오면 옛것은 skipped)
     this.busy = 0;
   }
-  conf() { const s = this.settings() || {}; return { on: s.todoTidyMode !== 'off', harness: TIDY_HARNESSES.includes(s.todoTidyKind) ? s.todoTidyKind : 'claude', model: s.todoTidyModel || 'haiku', effort: s.todoTidyEffort ?? 'low', perHour: Number.isInteger(s.todoTidyPerHour) ? s.todoTidyPerHour : 30, lang: boardLangOf(s) }; } // P421: 부를 때의 판 언어
+  // Claude/Codex 없이 AGY만 깔린 환경에서도 기본값(claude)이 없으면 TIDY_HARNESSES 순서대로 깔린 하네스(agy)로 넘어가 자동 카드 정리와 답 판정이 동작한다
+  conf() { const s = this.settings() || {}; return { on: s.todoTidyMode !== 'off', harness: pickTidyHarness(s.todoTidyKind, this.which), model: s.todoTidyModel || 'haiku', effort: s.todoTidyEffort ?? 'low', perHour: Number.isInteger(s.todoTidyPerHour) ? s.todoTidyPerHour : 30, lang: boardLangOf(s) }; } // P421: 부를 때의 판 언어
   on() { return !!this.dir && this.conf().on; }
   // 지금 부를 수 있나 → null | 까닭(off | cap | gap)
   blocked(sid) {

@@ -44,6 +44,7 @@ function cardHookOfBoard(b, sessionId, lang = null) {
 import { HARNESSES, harnessOf, splitArgs, joinArgs, startOpt, effortArgsOf, effortIgnoredLine, agentLauncherOf } from './launchers.mjs'; // P309: agentLauncherOf(하네스 계열 명령 런처) // P41. P96: splitArgs. P97: 실행 명령
 import { isModelName } from './model-name.mjs'; // P96
 import { shownModel, resumeModel } from './model-now.mjs'; // P299: atrium me의 모델·노력 수준. resumeModel: 하위가 물려받는 값
+import { agyResumeLaunch, agyTierOf, agyEffortIn } from './agy-model.mjs'; // AGY 부모의 지금 모델·추론 단계 물려받기
 import { AGY_APPROVAL } from './harness.mjs'; // P192. P329의 modelArgv는 계약 표 modelArgsFor로 합쳤다
 import { CODEX_APPROVAL, HERMES_APPROVAL, OPENCODE_APPROVAL, hasApprovalArgs as contractHasApproval, approvalArgsFor, modelArgsFor, contractLines } from './harness-contract.mjs'; // P330: 하네스 계약 표
 import { buildCatalog, resolveModel, candidateLines, describeEntry } from './models.mjs'; // P41
@@ -188,9 +189,14 @@ export function withoutModelArgs(args = []) {
 // P115: route.type 'inherit-harness'(다른 종류 부모가 종류를 주지 않고 부름)는 부모의 하네스 값(호출자, 모델, 추가 인자)을 그대로 물려받는다. 승인 인자는 옮기지 않는다(이미 그 인자에 있다)
 // P299: atrium me에 보일 모델·노력 수준(하네스가 지금 쓰는 값, 모르면 띄운 값. Hermes는 띄운 --reasoning)
 const modelEffortOf = (x) => { const m = shownModel({ model: x.model, effort: x.effort }, x.rt && x.rt.modelNow); return { model: m.model || null, effort: m.effort || null }; };
-// Claude Code 부모가 하위에게 물려주는 모델·노력 수준: 지금 쓰는 값(/model·/effort로 바꿨으면 바꾼 것, 깨우기와 같은 규칙). 모르거나 판이 모르는 노력 수준이면 띄운 값
+// Claude Code·AGY 부모가 하위에게 물려주는 모델·노력 수준: 지금 쓰는 값(/model·/effort로 바꿨으면 바꾼 것, 깨우기와 같은 규칙). 모르거나 판이 모르는 노력 수준이면 띄운 값
 export function inheritedModel(p) {
-  if ((p.kind || 'claude') !== 'claude') return { model: p.model || null, effort: p.effort || null };
+  const k = p.kind || 'claude';
+  if (k === 'agy') {
+    const r = agyResumeLaunch({ model: (p.harnessPlan && p.harnessPlan.model) || p.model || null, args: (p.harnessPlan && p.harnessPlan.args) || [] }, p.rt && p.rt.modelNow);
+    return { model: r.model, effort: agyTierOf(r.model) || agyEffortIn(r.args) || (p.rt && p.rt.modelNow && p.rt.modelNow.effort) || p.effort || null };
+  }
+  if (k !== 'claude') return { model: p.model || null, effort: p.effort || null };
   const r = resumeModel('claude', { model: p.model, effort: p.effort }, p.rt && p.rt.modelNow);
   return { model: r.model, effort: r.effort && !EFFORTS.includes(r.effort) ? p.effort || null : r.effort };
 }
@@ -206,10 +212,13 @@ export function otherKindPlan({ route, permissionMode = 'manual', lists = {} }) 
   const model = override || (l && takesModel ? l.model || null : null);
   const largs = override ? withoutModelArgs(splitArgs(l ? l.args : '')) : splitArgs(l ? l.args : '');
   // P205: AGY 하위는 부모 권한 모드와 상관없이 권한 생략으로 띄운다(AGY 샌드박스가 판 명령 atrium을 막아 하위가 atrium done을 못 한다).
-  // 호출자 추가 인자에 AGY 승인 인자가 있으면(approvalArgsOf의 launcher) 그것을 따른다
-  const agyBypass = kind === 'agy' && !inherit;
-  const approval0 = inherit ? { args: [], from: 'parent-harness' } : approvalArgsOf(kind, agyBypass ? 'bypassPermissions' : permissionMode, largs, l ? l.startCommand || '' : '');
-  const approval = agyBypass && approval0.from === 'parent' ? { ...approval0, from: 'agy-bypass' } : approval0;
+  // 함정: AGY 부모가 --kind 없이 inherit-harness로 하위를 띄울 때도 부모 인자에 AGY 승인 인자(--mode, --dangerously-skip-permissions)가 없으면
+  // --dangerously-skip-permissions를 붙여 샌드박스가 atrium done을 막지 않게 한다. 호출자·부모 인자에 AGY 승인 인자가 있으면 그것을 따른다
+  const agyBypass = kind === 'agy';
+  const approval0 = inherit && !agyBypass ? { args: [], from: 'parent-harness' } : approvalArgsOf(kind, agyBypass ? 'bypassPermissions' : permissionMode, largs, l ? l.startCommand || '' : '');
+  const approval = agyBypass && approval0.from === 'parent' ? { ...approval0, from: 'agy-bypass' }
+    : inherit && approval0.from === 'launcher' ? { ...approval0, from: 'parent-harness' }
+    : approval0;
   const args = [...largs, ...approval.args];
   return {
     launcher: l, model, args, argv: [...modelArgsFor(kind, model, l ? l.startCommand || '' : '', args), ...args], // P330: 그 하네스의 모델 모양(-m, --model, 설정·env면 없음)
@@ -887,7 +896,7 @@ export class Branch {
     const bs = this.lander.bundles; const bundleTo = !moderator && !head && !peer && worktree && ws && ws.key === parent.workspaceKey ? bs.ownRef(parent.sessionId) || bs.storedRef(parent.sessionId) : null;
     if (bundleTo && bundleTo.mod === parent.sessionId) this.lander.refuseGone(parent, lang);
     const viaLauncher = route.type === 'launcher';
-    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: claude && !o.model && !o.launcher, effort: claude && !o.effort && !viaLauncher && !!inh.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(moderator ? { moderator: true } : {}), ...(bundleTo ? { landTarget: bundleTo.branch, ...(bundleTo.mod ? { landMod: bundleTo.mod } : {}) } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
+    const info = { role, depth, by: parent.sessionId, at: Date.now(), order: this.nextOrder(parent.sessionId), worktree, ...(worktree ? { wtHome: 1 } : {}), kind, via: 'atrium child', inherited: { cwd: !o.cwd, model: (claude || route.type === 'inherit-harness') && !o.model && !o.launcher, effort: (claude || (route.type === 'inherit-harness' && kind === 'agy')) && !o.effort && !viaLauncher && !!inh.effort, permissionMode: other ? other.record.approvalFrom === 'parent' : !viaLauncher }, ...(viaLauncher || (other && other.launcher) ? { launcher: (viaLauncher ? route.launcher : other.launcher).name } : {}), ...(other ? { harness: other.record } : {}), ...(route.resolved ? { resolved: route.resolved } : {}), ...(gate ? { gate: 'trust' } : {}), ...(head ? { head: true } : {}), ...(peer ? { relation: 'peer' } : {}), ...(moderator ? { moderator: true } : {}), ...(bundleTo ? { landTarget: bundleTo.branch, ...(bundleTo.mod ? { landMod: bundleTo.mod } : {}) } : {}), ...(remotePlace ? { remotePlace } : {}) }; // P454: 원격 하위의 기본 자리(atrium me 부모 폴더 줄)
 
     this.pending.push(parent.sessionId); this.pendingNames.add(name);
     let out, gw = null, rw = null;
@@ -1039,7 +1048,12 @@ export class Branch {
       const plan = parent.harnessPlan || {};
       const found = plan.launcherId ? this.findLauncher(plan.launcherId) : null;
       const def = found && harnessOf(found.harness) && harnessOf(found.harness).kind === pk ? found : { id: null, name: plan.launcher || pk, harness: pk, icon: '', model: '', effort: '', permissionMode: '', args: '', env: {}, command: '' };
-      return { type: 'inherit-harness', kind: pk, launcherDef: { ...def, model: plan.model || '', args: (plan.args || []).join(' '), startCommand: parent.startCommand || '' }, gateway: null, resolved: null };
+      if (pk === 'agy') {
+        // 함정: resolveLauncher가 저장된 런처 def.effort를 다시 붙이면 /model로 바꾼 현재 모델의 단계(tier)를 agyModelArg가 떼고 옛 --effort를 덮어쓴다
+        const agy = agyResumeLaunch({ model: plan.model || parent.model || null, args: plan.args || [] }, parent.rt && parent.rt.modelNow);
+        return { type: 'inherit-harness', kind: pk, launcherDef: { ...def, model: agy.model || '', effort: '', args: joinArgs(agy.args), startCommand: parent.startCommand || '' }, gateway: null, resolved: null };
+      }
+      return { type: 'inherit-harness', kind: pk, launcherDef: { ...def, model: plan.model || '', args: joinArgs(plan.args || []), startCommand: parent.startCommand || '' }, gateway: null, resolved: null };
     }
     // 물려받기: 부모가 게이트웨이를 쓰는 claude 세션이면(spawn 이벤트의 env) 하위 세션도 같은 env로 띄운다. P255: 옛 연결 기록은 읽지 않는다
     const kind = o.kind ? String(o.kind) : 'claude';
