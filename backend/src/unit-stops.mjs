@@ -23,6 +23,8 @@
 //   까닭: 판·터미널이 다시 떠 OmO를 되살린 직후 시작·고르기 화면이 12~17초 blocked로 읽혀 "사람의 답을 기다린다" 헛 멈춤 알림이 갔다(11-29·12-01 실제 판).
 //   기록·hook의 질문(질문 창·권한 창), 화면에서 읽은 권한 창(fromScreen permission, P232), 신뢰 질문(trust_wait)은 지금 그대로 바로 본다.
 import { NoticeBatcher, NOTICE_BATCH_MS, closeWhy } from './link-notice.mjs';
+import { agyItems } from './agy-tasks.mjs';
+import { progressReadersOf, readProgress } from './inner-progress.mjs';
 import { BOARD_PREFIX } from './text.mjs';
 import { langFor } from './notice-lang.mjs'; // P420: 멈춤 알림은 받는 상위 세션의 언어
 import { makeT } from './texts/index.mjs';
@@ -179,6 +181,10 @@ export class UnitStops {
       const s = this.b.sessions.get(tr.sessionId);
       return HUMAN.has(state) && !!(s && s.rt) && needKey(deriveState(s.rt)) === l.askKey;
     }
+    if (l.why === 'idle_no_done') {
+      const s = this.b.sessions.get(tr.sessionId);
+      if (s && this.innerNow(s)) return false;
+    }
     return l.why === 'needs_human' ? HUMAN.has(state) : STOPPED.has(state);
   }
 
@@ -224,8 +230,30 @@ export class UnitStops {
     // 닫히는 세션도 전달을 먼저 취소하므로 그 자리에서 보지 않는다. 들어간 글은 턴이 보일 시간을 준다
     this.recheckIn(sid, d.status === 'cancelled' || d.status === 'failed' ? 0 : this.settleMs());
   }
-  // P296: 안에서 일하는 중인가(자체 오케스트레이션 세션만)
-  innerNow(s) { const sl = this.b.sleeper; return s.orch && sl ? (sl.innerBusyNow ? sl.innerBusyNow(s) : sl.innerBusy ? sl.innerBusy(s) : false) : false; }
+  // P296: 안에서 일하는 중인가(자체 오케스트레이션 세션, 또는 비동기 invoke_subagent·뒤 작업이 도는 AGY).
+  // 함정: AGY 워커는 비동기 서브에이전트나 뒤 명령·타이머를 띄운 채 턴을 끝내 ready가 된다(끝나면 AGY가 스스로 새 턴을 연다).
+  // progress 폴링(3초) 사이에 서브에이전트를 띄우고 바로 턴이 끝날 수 있으므로, 캐시가 비어 있으면 읽개(agy-subagents)를 그 자리에서 한 번 더 읽는다
+  innerNow(s) {
+    if (!s) return false;
+    const sl = this.b.sleeper;
+    if (s.orch && sl && (sl.innerBusyNow ? sl.innerBusyNow(s) : sl.innerBusy ? sl.innerBusy(s) : false)) return true;
+    if ((s.kind || 'claude') === 'agy') {
+      const pv = this.b.progress && this.b.progress.view ? this.b.progress.view(s) : null;
+      if (pv && !pv.finished && pv.running > 0) return true;
+      const items = agyItems(s, pv);
+      if (items && items.length > 0) return true;
+      if (sl && ((sl.bgAny && sl.bgAny(s)) || (sl.schedOn && sl.schedOn(s)))) return true;
+      const readers = progressReadersOf(s);
+      if (readers.length) {
+        const live = readProgress(readers, { session: s, now: Date.now() });
+        if (live && !live.finished && live.running > 0) {
+          if (this.b.progress && this.b.progress.observe) this.b.progress.observe(s, live); // 다음 폴링이 끝남을 따라가며 onInnerQuiet를 부르도록 심는다
+          return true;
+        }
+      }
+    }
+    return false;
+  }
 
   // 그 세션의 상태가 바뀌었다(WorkUnits.onSession이 부른다). tr: 그 세션의 열린 시도(머리), prev → state
   onState(s, sum, prev, tr) {
@@ -295,6 +323,7 @@ export class UnitStops {
     if (!tr || !tr.header || !STOPPED.has(this.units.prev.get(s.sessionId))) return null;
     const d = tr.deliveryId ? st.getDelivery(tr.deliveryId) : null;
     if (!d || d.status !== 'confirmed' || st.openUnitsFromCount(s.sessionId)) return null;
+    if (this.innerNow(s)) return null; // 다른 안 일(뒤 작업·서브에이전트)이 아직 남아 있으면 알리지 않는다
     const unit = st.getUnit(tr.unitId);
     if (s.orch && s.orch.reportFallback === 'last_answer' && this.units.fallbackDone) { this.units.fallbackDone(s, tr, this.turnAt.get(s.sessionId) || 0); return 'fallback'; } // P298: 하위가 끝나 조용해졌다 → 마지막 답으로 닫는다(앞서 대신 닫기가 거절돼 알렸어도 다시 해 본다: 그새 착지했을 수 있다)
     if (this.idleSent.has(tr.id)) return null;

@@ -1,0 +1,327 @@
+// AGY 백엔드 핵심 수정 4건 단위 시험:
+// 1. sleep.mjs: statusLine으로 화면 아래 줄('N task(s)')이 숨어도 SQLite 기록(agyItems)과 서브에이전트 진행으로 자동 절전(bgAny·schedOn)을 막는다.
+// 2. unit-stops.mjs: AGY 워커가 비동기 invoke_subagent·뒤 작업을 띄운 채 ready가 되어도 idle_no_done 헛 멈춤을 내지 않는다.
+// 3. delivery.mjs: AGY 로컬 슬래시 명령(/clear·/model·/tasks·/compact)은 _slashTick으로 빨리 확인하고, 스티어링·초안 비키기(canTypeNow·steerBlock·ASIDE_NOW_KINDS)는 미실측이라 제외를 지킨다.
+// 4. state.mjs: hooked: false인 AGY도 시작 직후(phase === 'starting') 종료 시 화면 오류 줄(exit.error·exit.screen)을 수집한다.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Sleeper, agyTasksOf } from '../src/sleep.mjs';
+import { pollAgy, agyItems } from '../src/agy-tasks.mjs';
+import { UnitStops } from '../src/unit-stops.mjs';
+import { registerProgressReader, registerKindProgress, PROGRESS_READERS, KIND_PROGRESS } from '../src/inner-progress.mjs';
+import { DeliveryQueue, canTypeNow, steerBlock, ASIDE_NOW_KINDS } from '../src/delivery.mjs';
+import { newRuntime, applyTermStatus, applyAgentReleased, applyExitText, applyHook, deriveState } from '../src/state.mjs';
+import { agyHome } from './agy-home.mjs';
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const flush = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
+const fakeStore = () => ({ rows: new Map(), activeDeliveries: () => [], insertDelivery(d) { this.rows.set(d.deliveryId, { ...d }); }, updateDelivery(id, p) { const r = this.rows.get(id) || {}; Object.assign(r, { status: p.status, reason: p.reason ?? null }); this.rows.set(id, r); }, getDelivery(id) { return this.rows.get(id) || null; } });
+
+// ---------- 1. sleep.mjs: SQLite 기반 AGY 자동 절전 판정 ----------
+
+test('AGY 절전: statusLine으로 아래 줄이 숨어도 SQLite timer·cron은 schedOn, shell·서브에이전트는 bgAny로 막는다', () => {
+  const now = Date.now();
+  let prog = null;
+  const b = {
+    sessions: new Map(),
+    store: { saveRuntime() {}, addEvent() {} },
+    cfg: {},
+    log() {},
+    hooked: () => false,
+    features: null,
+    progress: { view: () => prog },
+  };
+  const sl = new Sleeper(b, { timers: false });
+  const s = { sessionId: 'g1', name: 'agy1', kind: 'agy', paneId: 'w:p', rt: { sleep: null, launchedAt: now - 60000 } };
+
+  // statusLine이 아래 줄을 가린 화면: agyTasksOf는 null
+  assert.equal(agyTasksOf('> done\n────\nMY-CUSTOM-STATUS-LINE'), null);
+
+  // timer·cron만 있으면 schedOn=true, bgAny=null(예약은 뒤 일로 세지 않는다)
+  s._agyNow = { rest: false, at: now - 1000, items: [{ kind: 'timer', label: 'check', startedAt: now - 5000 }] };
+  assert.equal(sl.schedOn(s, now), true);
+  assert.equal(sl.bgAny(s, now), null);
+
+  s._agyNow = { rest: false, at: now - 1000, items: [{ kind: 'cron', label: 'poll', startedAt: now - 5000 }] };
+  assert.equal(sl.schedOn(s, now), true);
+  assert.equal(sl.bgAny(s, now), null);
+
+  // shell 데몬만 있으면 bgAny non-null, schedOn=false
+  s._agyNow = { rest: false, at: now - 1000, items: [{ kind: 'shell', label: 'npm run dev', startedAt: now - 5000 }] };
+  assert.equal(sl.schedOn(s, now), false);
+  assert.deepEqual(sl.bgAny(s, now), { n: 1, via: 'record' });
+
+  // 비동기 invoke_subagent가 도는 중(_agyNow.items는 비어도, 심지어 _agyNow가 null이어도)
+  prog = { kind: 'subagents', finished: false, running: 1, items: [{ name: 'researcher', state: 'running', startedAt: now - 3000 }] };
+  s._agyNow = { rest: false, at: now - 1000, items: [] };
+  assert.deepEqual(sl.bgAny(s, now), { n: 1, via: 'record' });
+  s._agyNow = null;
+  assert.deepEqual(agyItems(s, prog), [{ kind: 'agent', label: 'researcher', startedAt: now - 3000 }]);
+  assert.deepEqual(sl.bgAny(s, now), { n: 1, via: 'record' });
+
+  // 혼합(cron 1 + shell 1 + agent 1): schedOn=true, bgAny는 예약 뺀 2개
+  s._agyNow = { rest: false, at: now - 1000, items: [{ kind: 'cron', label: 'c', startedAt: now - 5000 }, { kind: 'shell', label: 'sh', startedAt: now - 5000 }] };
+  assert.equal(sl.schedOn(s, now), true);
+  assert.deepEqual(sl.bgAny(s, now), { n: 2, via: 'record' });
+
+  // 이전 실행(launchedAt 전)에 잰 _agyNow는 버린다
+  prog = null;
+  s._agyNow = { rest: false, at: now - 120000, items: [{ kind: 'timer', label: 'old', startedAt: now - 130000 }] };
+  assert.equal(sl.schedOn(s, now), false);
+  assert.equal(sl.bgAny(s, now), null);
+
+  // 기록이 없는 원격 AGY(_agyNow=null)는 기존처럼 screenWork로 떨어져 동작한다
+  s._agyNow = null;
+  sl.screenWork.set('g1', { at: now - 1000, n: 1, sched: 1 });
+  assert.equal(sl.schedOn(s, now), true);
+});
+
+test('AGY 절전: scanBackground가 쉬는 로컬 AGY의 SQLite를 강제 새로고침해 statusLine 아래 데몬 타이머를 잡는다', async (t) => {
+  const now = Date.now();
+  const h = agyHome();
+  t.after(() => h.done());
+  h.task('schedule', { DurationSeconds: 600, Prompt: 'ping' }, { at: now - 5000, status: 2 });
+  h.row('IDLE', true, now - 1000);
+
+  const rt = newRuntime({ kind: 'agy', hooked: false, now: now - 60000 });
+  applyTermStatus(rt, 'idle', now - 20000);
+  const s = { sessionId: 'g2', name: 'agy2', kind: 'agy', paneId: 'w:p', rt, _agyNow: null };
+
+  let forced = 0;
+  const b = {
+    sessions: new Map([['g2', s]]),
+    store: { saveRuntime() {}, addEvent() {} },
+    cfg: {},
+    log() {},
+    hooked: () => false,
+    features: null,
+    adapter: {
+      processInfo: async () => ({ shell_pid: 100, foreground_processes: [{ pid: 101, name: 'agy.exe' }] }),
+      readScreen: async () => '> done\n────\nMY-STATUS-LINE',
+    },
+    pollAgyRecord: (sess, opts = {}) => {
+      if (opts.force) forced++;
+      return pollAgy(sess, { ...opts, recordOf: () => h.file, now });
+    },
+  };
+  const sl = new Sleeper(b, { timers: false, readTable: async () => ({ procs: new Map() }) });
+
+  // 쉬는 중이라 일반 pollAgy는 건너뛰지만, scanBackground가 force로 읽어 타이머를 잡는다
+  assert.equal(pollAgy(s, { recordOf: () => h.file, now }), false);
+  await sl.scanBackground([s]);
+  assert.equal(forced, 1);
+  assert.equal(sl.schedOn(s, now), true);
+  assert.equal(sl.bgAny(s, now), null);
+});
+
+// ---------- 2. unit-stops.mjs: AGY 비동기 서브에이전트·뒤 작업 헛 멈춤 방지 ----------
+
+function stopRig({ kind = 'agy', hooked = false } = {}) {
+  const rt = newRuntime({ kind, hooked });
+  applyTermStatus(rt, 'working');
+  const sent = [], events = [], stops = [];
+  const tries = { t1: { id: 't1', sessionId: 'kid', unitId: 'u1', header: true, deliveryId: 'd1', result: null, endedAt: null } };
+  const store = {
+    getTry: (id) => tries[id],
+    openTryOf: (sid) => (sid === 'kid' ? tries.t1 : null),
+    getUnit: () => ({ id: 'u1', from: 'lead', to: 'kid', status: 'open', spec: 'fix it' }),
+    getDelivery: () => ({ status: 'confirmed' }),
+    addEvent: (sid, k, data) => events.push({ sid, kind: k, data }),
+    updateTry() {},
+    openUnitsFromCount: () => 0,
+    lastDeliveryFrom: () => null,
+  };
+  const kid = { sessionId: 'kid', name: 'kid', kind, rt, paneId: 'w:p' };
+  const b = {
+    store,
+    sessions: new Map([['kid', kid], ['lead', { sessionId: 'lead', rt: newRuntime({ kind: 'claude' }) }]]),
+    killing: new Set(),
+    log() {},
+    queue: { enqueue: (sid, text) => { sent.push({ sid, text }); return { deliveryId: 'x' + sent.length }; } },
+    progress: { view: () => null },
+  };
+  const units = { prev: new Map([['kid', 'working']]), waiters: new Map(), nameOf: (s) => s, recordStop: (s, tr, why) => stops.push(why) };
+  const us = new UnitStops(b, units, { batchMs: 25 });
+  const step = (status) => {
+    const prev = units.prev.get('kid');
+    applyTermStatus(rt, status);
+    const sum = deriveState(rt);
+    units.prev.set('kid', sum.state);
+    const why = us.onState(kid, sum, prev, prev !== sum.state ? tries.t1 : null);
+    if (why) units.recordStop(kid, tries.t1, why);
+    return why;
+  };
+  return { rt, us, units, sent, events, stops, step, kid, b, tries };
+}
+
+test('AGY 헛 멈춤 방지: 비동기 서브에이전트나 뒤 작업이 돌 때 ready가 되어도 idle_no_done을 보내지 않는다', async (t) => {
+  const r = stopRig({ kind: 'agy', hooked: false });
+  t.after(() => r.us.stop());
+  // 1) progress 캐시에 도는 서브에이전트가 있으면 inner_work로 조용히 넘긴다
+  r.b.progress = { view: () => ({ kind: 'subagents', finished: false, running: 1, items: [{ name: 'sub1', state: 'running' }] }) };
+  assert.equal(r.us.innerNow(r.kid), true);
+  r.step('idle');
+  await tick(50);
+  assert.equal(r.sent.length, 0);
+  assert.ok(r.events.some((e) => e.kind === 'unit_stop_quiet' && e.data.because === 'inner_work'));
+
+  // 2) 서브에이전트는 끝났지만 뒤 작업(_agyNow.items)이 남아 있으면 onInnerQuiet도 아직 보내지 않는다
+  r.b.progress = { view: () => ({ kind: 'subagents', finished: true, running: 0, items: [{ name: 'sub1', state: 'done' }] }) };
+  r.kid._agyNow = { rest: false, items: [{ kind: 'shell', label: 'npm test', startedAt: Date.now() }] };
+  assert.equal(r.us.innerNow(r.kid), true);
+  assert.equal(r.us.onInnerQuiet(r.kid), null);
+
+  // 3) 뒤 작업까지 끝나고 새 턴이 열리지 않으면 onInnerQuiet가 idle_no_done을 한 번 보낸다
+  r.kid._agyNow = { rest: false, items: [] };
+  assert.equal(r.us.innerNow(r.kid), false);
+  assert.equal(r.us.onInnerQuiet(r.kid), 'idle_no_done');
+  await tick(50);
+  assert.equal(r.sent.length, 1);
+  assert.equal(r.sent[0].sid, 'lead');
+});
+
+test('AGY 헛 멈춤 방지: progress 폴링 전 막 띄운 서브에이전트도 읽개를 즉시 읽어 막고, 아무 일도 없으면 idle_no_done을 보낸다', async (t) => {
+  const prevReader = PROGRESS_READERS.get('agy-subagents');
+  const prevKind = KIND_PROGRESS.get('agy');
+  let liveRunning = true;
+  const unregR = registerProgressReader('agy-subagents', ({ session }) => (session.sessionId === 'kid' && liveRunning ? { kind: 'subagents', key: 'k', label: 'sub', done: 0, total: 1, running: 1, failed: 0, finished: false, items: [{ name: 'r1', state: 'running' }] } : null));
+  const unregK = registerKindProgress('agy', 'agy-subagents');
+  t.after(() => {
+    unregR(); unregK();
+    if (prevReader) registerProgressReader('agy-subagents', prevReader);
+    if (prevKind) registerKindProgress('agy', prevKind);
+  });
+
+  // progress.view는 null이지만 live reader가 running을 돌려준다(observe로 ProgressWatcher에 심는 것도 확인)
+  const r = stopRig({ kind: 'agy', hooked: false });
+  let observed = null;
+  r.b.progress = { view: () => null, observe: (_s, live) => { observed = live; } };
+  t.after(() => r.us.stop());
+  assert.equal(r.us.innerNow(r.kid), true);
+  assert.equal(observed && observed.running, 1);
+  r.step('idle');
+  await tick(50);
+  assert.equal(r.sent.length, 0);
+
+  // live reader도 없고 뒤 작업도 없는 일반 AGY 턴 끝은 정상적으로 idle_no_done을 보낸다
+  liveRunning = false;
+  r.step('working');
+  r.step('idle');
+  await tick(50);
+  assert.equal(r.sent.length, 1);
+});
+
+// ---------- 3. delivery.mjs: AGY 로컬 슬래시 명령 빠른 확인 및 스티어링 제외 불변식 ----------
+
+function agyQueue(t, { inspect, bgOnly = false } = {}) {
+  const sends = [], enters = [];
+  const q = new DeliveryQueue({
+    store: fakeStore(),
+    cfg: {
+      submitConfirmMs: 30000, deliveryMaxWaitMs: 900000, inputQuietMs: 0,
+      submitEnterMs: 3000, submitRetryMs: 6000, submitRetries: 2,
+      screenCheckMs: 500, slashLookMs: 1000, slashEveryMs: 1000, slashConfirmMs: 8000,
+    },
+    view: () => ({ state: bgOnly ? 'working' : 'ready', bgOnly, kind: 'agy', hooked: false, termConnected: true, agentPresent: true, closed: false, held: false }),
+    send: async (_sid, text) => { sends.push(text); },
+    inspect,
+    pressEnter: async () => { enters.push(1); },
+  });
+  const run = async (ms, every = 250) => { for (let x = 0; x < ms; x += every) { t.mock.timers.tick(every); q.pump(); await flush(); } };
+  return { q, sends, enters, run };
+}
+
+test('AGY 로컬 슬래시 명령: /clear·/model·/tasks·/compact은 _slashTick으로 빨리 확인하고 bgOnly에서도 우선한다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+
+  // 1) 빈 입력 칸이면 command로 빠르게 확인(다시 보내지 않음)
+  const r1 = agyQueue(t, { inspect: async () => ({ box: 'empty', seen: false, noResend: true }) });
+  const d1 = r1.q.enqueue('s1', '/clear');
+  await r1.run(1500);
+  assert.equal(d1.slash, true);
+  assert.equal(d1.bang, false);
+  assert.equal(d1.status, 'confirmed');
+  assert.equal(d1.reason, 'command');
+  assert.equal(r1.sends.length, 1);
+
+  // 2) /model이 선택 창을 열면 command_dialog로 확인
+  const r2 = agyQueue(t, { inspect: async () => ({ box: 'unknown', seen: false, dialog: 'select_hint', noResend: true }) });
+  const d2 = r2.q.enqueue('s2', '/model');
+  await r2.run(1500);
+  assert.equal(d2.status, 'confirmed');
+  assert.equal(d2.reason, 'command_dialog');
+
+  // 3) 입력 칸에 명령이 남았으면 Enter 한 번만 치고 빈 칸이 되면 확인(재전송 없음)
+  let lookN = 0;
+  const r3 = agyQueue(t, { inspect: async () => (++lookN === 1 ? { box: 'ours', seen: false, noResend: true } : { box: 'empty', seen: false, noResend: true }) });
+  const d3 = r3.q.enqueue('s3', '/compact');
+  await r3.run(2500);
+  assert.equal(r3.enters.length, 1);
+  assert.equal(r3.sends.length, 1);
+  assert.equal(d3.status, 'confirmed');
+  assert.equal(d3.reason, 'command');
+
+  // 4) bgOnly=true인 AGY에서도 /tasks가 _screenConfirms(seen=true 요구)보다 _slashTick을 먼저 탄다
+  const r4 = agyQueue(t, { bgOnly: true, inspect: async () => ({ box: 'empty', seen: false, noResend: true }) });
+  const d4 = r4.q.enqueue('s4', '/tasks');
+  await r4.run(1500);
+  assert.equal(d4.bgOnly, true);
+  assert.equal(d4.slash, true);
+  assert.equal(d4.status, 'confirmed');
+  assert.equal(d4.reason, 'command');
+
+  // 5) AGY의 "!" 명령은 Claude Code 전용 d.bang 길로 가지 않는다
+  const r5 = agyQueue(t, { inspect: async () => ({ box: 'empty', seen: false, noResend: true }) });
+  const d5 = r5.q.enqueue('s5', '!ls');
+  await r5.run(500);
+  assert.equal(d5.slash, false);
+  assert.equal(d5.bang, false);
+});
+
+test('AGY 스티어링·초안 비키기 제외 불변식: 미실측 AGY는 canTypeNow·steerBlock·ASIDE_NOW_KINDS에서 빠진다', () => {
+  assert.equal(canTypeNow({ kind: 'agy', hooked: false, state: 'working', termConnected: true, agentPresent: true, closed: false, held: false }), false);
+  assert.equal(steerBlock({ kind: 'agy' }, false), 'kind');
+  assert.equal(ASIDE_NOW_KINDS.has('agy'), false);
+});
+
+// ---------- 4. state.mjs: hooked: false AGY 시작 직후 종료 화면 오류 수집 ----------
+
+test('AGY 시작 직후 종료(applyExitText): phase=starting이면 exit.error·exit.screen을 수집하고, 한 번이라도 돈 뒤에는 긁지 않는다', () => {
+  const errScreen = 'agy starting...\nError: authentication failed (401)\nFatal: cannot start session\nPS C:\\work>';
+
+  // 1) 시작 직후(phase === 'starting') 비정상 종료 → 오류 줄 수집, 두 번째 호출은 false
+  const rt = newRuntime({ kind: 'agy', hooked: false });
+  applyAgentReleased(rt, Date.now(), { exitCode: 1 });
+  assert.equal(rt.exit.kind, 'other');
+  assert.equal(applyExitText(rt, errScreen), true);
+  assert.equal(rt.exit.error, 'Fatal: cannot start session');
+  assert.deepEqual(rt.exit.screen, ['Error: authentication failed (401)', 'Fatal: cannot start session']);
+  assert.equal(applyExitText(rt, errScreen), false);
+
+  // 2) 이미 정상 상태(idle/working)에 들어간 뒤 종료 → 대화 속 Error 줄을 긁지 않는다
+  const ran = newRuntime({ kind: 'agy', hooked: false });
+  applyTermStatus(ran, 'idle');
+  applyAgentReleased(ran, Date.now(), { exitCode: 1 });
+  assert.equal(applyExitText(ran, errScreen), false);
+  assert.equal(ran.exit.error, undefined);
+
+  // 3) 사용자 종료(code 0)나 판 요청 종료(requested)는 수집하지 않는다
+  const userExit = newRuntime({ kind: 'agy', hooked: false });
+  applyAgentReleased(userExit, Date.now(), { exitCode: 0 });
+  assert.equal(applyExitText(userExit, errScreen), false);
+
+  const reqExit = newRuntime({ kind: 'agy', hooked: false });
+  reqExit.exitRequested = true;
+  applyAgentReleased(reqExit, Date.now(), { exitCode: 1 });
+  assert.equal(applyExitText(reqExit, errScreen), false);
+
+  // 4) 다른 hooked:false 종류(codex)는 기존대로 수집하지 않고, Claude hook 세션은 hooksSinceLaunch 규칙을 유지한다
+  const codex = newRuntime({ kind: 'codex', hooked: false });
+  applyAgentReleased(codex, Date.now(), { exitCode: 1 });
+  assert.equal(applyExitText(codex, errScreen), false);
+
+  const claude = newRuntime({ kind: 'claude', hooked: true });
+  applyHook(claude, { event: 'UserPromptSubmit', prompt: 'hi' });
+  applyAgentReleased(claude, Date.now(), { exitCode: 1 });
+  assert.equal(applyExitText(claude, errScreen), false);
+});

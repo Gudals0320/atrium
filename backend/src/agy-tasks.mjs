@@ -73,21 +73,25 @@ export function agySaid({ file, text, after }) {
 // 터미널은 working인데 턴은 끝났는가
 export const agyResting = (s) => !!(s._agyNow && s._agyNow.rest && s.rt.taskRest && s.rt.taskRest.from === s.rt.turn.startedAt);
 // 지금 도는 뒤 일(요약의 background.items 꼴) | null(기록을 읽지 못함). subs: 도는 서브에이전트(inner-progress.mjs가 읽어 둔 진행)
+// 이전 실행(launchedAt 전)에 잰 _agyNow는 버린다(서브에이전트 진행은 살린다)
+export const agyNowFresh = (s) => !!(s && s._agyNow && (s._agyNow.at == null || s._agyNow.at >= ((s.rt && s.rt.launchedAt) || 0)));
 export function agyItems(s, progress = null) {
-  if (!s._agyNow) return null;
   const subs = progress && progress.kind === 'subagents' ? progress.items.filter((x) => x.state === 'running') : [];
-  return [...s._agyNow.items, ...subs.map((x) => ({ kind: 'agent', label: x.name || null, ...(x.startedAt ? { startedAt: x.startedAt } : {}) }))];
+  const fresh = agyNowFresh(s);
+  if (!fresh && !subs.length) return null;
+  const base = fresh ? s._agyNow.items : [];
+  return [...base, ...subs.map((x) => ({ kind: 'agent', label: x.name || null, ...(x.startedAt ? { startedAt: x.startedAt } : {}) }))];
 }
 
-// 한 번 살피기 → 보일 것이 바뀌었는가. every: 앞서 읽은 지 이만큼 안이면 넘긴다(ms). recordOf(s): 지금 대화의 기록 파일 | null, cost: { n, ms, max }(판 상태 backend.status의 agyPoll)
-export function pollAgy(s, { recordOf, cost = null, every = 0, now = Date.now() } = {}) {
+// 한 번 살피기 → 보일 것이 바뀌었는가. every: 앞서 읽은 지 이만큼 안이면 넘긴다(ms). force: 쉬는 중(IsDaemon 작업·재시작 직후)이어도 절전 직전에 강제로 읽는다. recordOf(s): 지금 대화의 기록 파일 | null, cost: { n, ms, max }(판 상태 backend.status의 agyPoll)
+export function pollAgy(s, { recordOf, cost = null, every = 0, force = false, now = Date.now() } = {}) {
   if (!s || s.kind !== 'agy' || !s.rt) return false;
   const was = s._agyNow || null, rt = s.rt, key = (x) => JSON.stringify([x && x.rest, x && x.items, rt.taskRest]), before = key(was);
   if (!s.paneId || rt.sleep || rt.exit) { s._agyNow = null; return !!was; }
   const working = rt.term.status === 'working';
   if (working) s._agyAfter = now + AFTER_MS;
-  else if (!(was && was.items.length) && now > (s._agyAfter || 0)) return false;
-  if (every && now - (s._agyAt || 0) < every) return false;
+  else if (!force && !(was && was.items.length) && now > (s._agyAfter || 0)) return false;
+  if (!force && every && now - (s._agyAt || 0) < every) return false;
   s._agyAt = now;
   const t0 = performance.now(), file = recordOf(s), r = file && fs.existsSync(file) ? readAgyNow({ id: path.basename(file, '.db'), home: path.dirname(path.dirname(file)), since: rt.launchedAt || 0, now }) : null;
   if (cost) { const ms = performance.now() - t0; cost.n++; cost.ms += ms; cost.max = Math.max(cost.max, ms); }
@@ -97,6 +101,6 @@ export function pollAgy(s, { recordOf, cost = null, every = 0, now = Date.now() 
   const rest = working && r.idle && r.open && !!from && (r.at || 0) >= from;
   if (rest) { if (!old || old.from !== from || old.last !== r.last) rt.taskRest = { at: r.at, from, last: r.last }; }
   else if (old && (working || old.from !== from || old.last !== r.last)) rt.taskRest = null; // 쉬게 된 터미널에서 줄이 그대로면 앞서 본 턴 끝이 맞다
-  s._agyNow = { rest, items: r.items };
+  s._agyNow = { rest, items: r.items, at: now };
   return key(s._agyNow) !== before;
 }

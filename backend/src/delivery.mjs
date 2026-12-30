@@ -116,7 +116,9 @@ export function compactBlocks(rt) {
 // P383: OmO(omo)는 일하는 중 Enter가 스티어링 대기열이다(지금 턴의 도구 호출을 마친 뒤 다음 모델 호출 전에 들어간다). 자체 오케스트레이션이어도 스티어링을 받는다
 export const STEER_ORCH_KINDS = new Set(['omo']);
 // P427: 일하는 중 스티어링(typeAside)에 입력 칸의 쓰다 만 글을 비키고 넣는 종류. Claude Code(P143, 치워 두기)와 OmO(지우기, 정확히 아는 글만).
-//   Codex는 비우기 키 Ctrl+C가 지금 턴을 멈추므로 기다린다(P271). 실측 못 한 종류는 넣지 않는다
+//   Codex는 비우기 키 Ctrl+C가 지금 턴을 멈추므로 기다린다(P271). 실측 못 한 종류는 넣지 않는다.
+//   함정: AGY는 draft-aside.mjs에서 읽기만 허용(비키기 키 미실측)이고, 일하는 중 입력 처리·제출 확인(hook 없음·step_type 14 기록 시점)도 실측 전이라
+//   canTypeNow·steerBlock·ASIDE_NOW_KINDS에서 뺀다(넣으면 쓰던 초안에 이어 붙여 제출하거나 30초 뒤 unconfirmed로 막힌다)
 export const ASIDE_NOW_KINDS = new Set(['claude', 'omo']);
 const orchBlocks = (o, kind) => !!(o && o.on !== false) && !STEER_ORCH_KINDS.has(kind || 'claude');
 export function canTypeNow(view) {
@@ -625,10 +627,10 @@ export class DeliveryQueue extends EventEmitter {
           if (seen) { this._set(d, 'confirmed', 'record', { confirmedAt: now }); setImmediate(() => this.pump()); continue; }
         }
         if (this._isRecordOnly(d)) { this._recordWait(d, sid, now); continue; } // P434: 기록으로만 확인한다. 그동안 이 세션의 뒤 글은 판 대기열에서 기다린다
+        if (!d.slashKnown && !d.typed) this._markSlash(d); // P445: 백엔드가 다시 떠 되살린 보낸 전달(메모리의 표시가 없다)도 슬래시·셸 명령이면 그 길로(다시 보내지 않는다)
+        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(bgOnly AGY에서도 _screenConfirms보다 먼저 탄다)
         // P184: Codex는 보낸 뒤 screenCheckMs마다 화면을 보고 제출을 확인한다(working이 오면 곧바로도 본다)
         if (this._screenConfirms(d) && now - (d.screenAt || d.sentAt) >= this._screenMs()) { this._checkScreen(d); continue; }
-        if (!d.slashKnown && !d.typed) this._markSlash(d); // P445: 백엔드가 다시 떠 되살린 보낸 전달(메모리의 표시가 없다)도 슬래시·셸 명령이면 그 길로(다시 보내지 않는다)
-        if (d.slash) { this._slashTick(d, sid, now); continue; } // P442: 로컬 슬래시 명령은 화면으로 빨리 한 번 확인한다. 다시 보내지 않는다(P79 손쓰기를 타지 않는다)
         const last = d.triedAt || d.sentAt;
         // P79: 제출 확인이 늦으면 화면을 보고 Enter나 다시 보내기(최대 submitRetries번). P106: 첫 번 보기는 submitEnterMs 뒤(입력 칸에 남은 글에 Enter)
         if (this.inspect && (d.recoveries || 0) < this._retries(d) && now - last > (d.recoveries ? this._retryMs() : this._enterMs())) {
@@ -910,13 +912,15 @@ export class DeliveryQueue extends EventEmitter {
       if (action !== 'gone' && (action !== 'wait' || d.slashLooks === 1)) this.emit('recover', { deliveryId: d.deliveryId, sessionId: d.sessionId, action, box, n: d.slashLooks || 0, slash: true, ...(dialog ? { dialog } : {}) });
     }
   }
-  // P442: 슬래시 명령이면 화면 확인 길(d.slash)로 보낸다. P445: Claude Code의 "!" 셸 명령도(d.bang: 기록 확인을 먼저 한다). Claude Code가 아닌 종류는 이 길 밖
+  // P442: 슬래시 명령이면 화면 확인 길(d.slash)로 보낸다. P445: Claude Code의 "!" 셸 명령도(d.bang: 기록 확인을 먼저 한다).
+  // AGY도 로컬 슬래시 명령(/clear·/model·/tasks·/compact 등)은 hook·기록 줄이 생기지 않으므로 빠른 화면 확인(_slashTick)을 탄다("!" 셸 명령은 Claude Code 전용)
   _markSlash(d) {
     d.slashKnown = true;
-    const bang = isBangCommand(d.text);
-    const v = isSlashCommand(d.text) || bang ? this.view(d.sessionId, d) : null;
-    d.slash = !!v && (v.kind || 'claude') === 'claude';
-    d.bang = d.slash && bang;
+    const slash = isSlashCommand(d.text), bang = isBangCommand(d.text);
+    const v = slash || bang ? this.view(d.sessionId, d) : null;
+    const kind = v ? (v.kind || 'claude') : null;
+    d.slash = !!v && (kind === 'claude' || (kind === 'agy' && slash));
+    d.bang = d.slash && kind === 'claude' && bang;
   }
   // P445: 일하는 중인 Claude Code에 바로 넣지 않고 판 대기열에서 기다릴 "!" 셸 명령인가(Codex·OmO의 "!"는 이번 범위 밖: 지금 길)
   _bangHold(d, view) { return isBangCommand(d.text) && (!view || (view.kind || 'claude') === 'claude'); }

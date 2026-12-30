@@ -41,7 +41,7 @@ import { machineReachable, machineOfflineError, createRemotePane, tellParentOffl
 import { dshHomeOf, findDshSession, readDshEvents, dshJobsOf } from './dsh.mjs'; // P398: dsh 기록의 job // P395: Claude Code 자체 예약(ScheduleWakeup·CronCreate) // P329: procsCpuMs(표의 CPU 100ns → ms) // P296: 자체 오케스트레이션 세션의 안 일(바쁨 신호)
 import { runJob } from './loop-watch.mjs';
 import { limitStay, LIMIT_LATE_MS, atRest } from './session-hold.mjs';
-import { agyItems } from './agy-tasks.mjs'; // AGY 대화 기록의 도는 작업
+import { agyItems, agyNowFresh } from './agy-tasks.mjs'; // AGY 대화 기록의 도는 작업
 const T = makeT(TEXTS, 'sessions'); // P420: 잠재우기·깨우기 글(en|ko)
 // 판 언어 글(창 오류 message). keyed(…) 안에서 T(boardLang(b), '…')를 쓰면 창 시험(p16-i18n)이 그 사전 열쇠를 창 열쇠로 읽는다
 const BT = (b, key, vars) => T(boardLang(b), key, vars);
@@ -589,11 +589,22 @@ export class Sleeper {
     if (this.b.cfg && this.b.cfg.sleepBgPrecheck === false) return null;
     return this.bgAny(s, now);
   }
-  // P246: 설정과 관계없이 지금 아는 뒤 일. Claude Code는 hook(rt.bg)과 도구 명령 수, 다른 하네스는 나무의 셸 수(harnessWork). 셸·잠든 세션은 null
+  // AGY 기록(SQLite)과 진행 읽개(서브에이전트)에서 모은 지금 도는 작업 목록 | null(원격·기록 없음).
+  // 함정: 판이 statusLine을 주입하면 화면 아래 줄('1 task(s)')이 숨어 agyTasksOf가 null을 돌려준다. 절전 판정(bgAny·schedOn)도 bgView처럼 SQLite 기록을 본다
+  agyRecordItems(s) {
+    if ((s.kind || 'claude') !== 'agy') return null;
+    return agyItems(s, this.b.progress && this.b.progress.view ? this.b.progress.view(s) : null);
+  }
+  // P246: 설정과 관계없이 지금 아는 뒤 일. Claude Code는 hook(rt.bg)과 도구 명령 수, AGY는 SQLite 기록(shell·agent)과 화면·프로세스, 다른 하네스는 나무의 셸 수(harnessWork). 셸·잠든 세션은 null
   bgAny(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
-    return backgroundOf(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
+    const agy = this.agyRecordItems(s);
+    // timer·cron은 예약(schedOn)으로 세고, 뒤 명령(shell)·비동기 서브에이전트(agent)만 뒤 일(background)로 센다(예약을 뒤 일로 세면 까닭이 scheduled 대신 background가 된다)
+    const agyBg = agy ? agy.filter((x) => x.kind !== 'timer' && x.kind !== 'cron').length : 0;
+    const base = backgroundOf(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
+    if (agyBg > 0) return { n: Math.max(agyBg, base ? base.n : 0), via: base ? 'both' : 'record' };
+    return base;
   }
   // P395: 프로세스로 센 뒤 일에 AGY 화면의 작업 줄(예약이 아닌 것)을 더한다. 이번 실행(launchedAt) 전에 잰 값은 버린다
   screenOf(s) { const w = this.screenWork.get(s.sessionId); return w && w.at >= (s.rt.launchedAt || 0) ? w : null; }
@@ -603,12 +614,15 @@ export class Sleeper {
     const n = Math.max(sc ? sc.n : 0, w.n - w.sched);
     return { at: Math.max(sc ? sc.at : 0, w.at), n };
   }
-  // P395: 세션 안 예약이 걸려 있는가. Claude Code는 hook(rt.sched), AGY는 화면의 타이머·cron 줄. Codex·dsh는 판이 읽을 예약이 없다
+  // P395: 세션 안 예약이 걸려 있는가. Claude Code는 hook(rt.sched), AGY는 SQLite 기록(timer·cron) 우선·못 읽으면(원격 등) 화면의 타이머·cron 줄. Codex·dsh는 판이 읽을 예약이 없다
   schedOn(s, now = Date.now()) {
     if (s.rt.sleep || !s.paneId) return false;
     const kind = s.kind || 'claude';
     if (kind === 'claude') return schedHolds(s.rt, now);
-    const w = kind === 'agy' ? this.screenOf(s) : null;
+    if (kind !== 'agy') return false;
+    const agy = this.agyRecordItems(s);
+    if (agyNowFresh(s) && agy) return agy.some((x) => x.kind === 'timer' || x.kind === 'cron');
+    const w = this.screenOf(s);
     return !!(w && w.sched > 0);
   }
   // P398: 일하는 AGY가 턴 없이 작업만 돈다(입력 칸 빔) → 전달은 쉬는 세션처럼 바로 넣는다(backend.deliveryView bgOnly). 화면이 낡았으면 다시 읽는다. 턴 끝은 부를 때마다 기록에서 다시 읽는다(agyOpen)
@@ -660,7 +674,7 @@ export class Sleeper {
   bgView(s, now = Date.now()) {
     const kind = s.kind || 'claude';
     if (kind === 'shell' || !s.paneId || s.rt.sleep) return null;
-    const agy = kind === 'agy' ? agyItems(s, this.b.progress && this.b.progress.view ? this.b.progress.view(s) : null) : null; // 기록을 읽지 못하면(원격 등) 전처럼 프로세스와 화면 줄
+    const agy = this.agyRecordItems(s); // 기록을 읽지 못하면(원격 등) 전처럼 프로세스와 화면 줄
     if (agy) return agy.length ? { n: agy.length, kinds: [...new Set(agy.map((x) => x.kind))], items: agy.slice(0, 20), at: null, via: 'record' } : null;
     return backgroundList(kind === 'claude' ? s.rt.bg : null, this.scanOf(s), now);
   }
@@ -741,6 +755,7 @@ export class Sleeper {
         const fg = (info.foreground_processes || []).find((p) => p.pid && Number(p.pid) !== Number(info.shell_pid));
         roots.set(s.sessionId, { pid: Number(fg ? fg.pid : info.shell_pid) || null, harness: !!fg, launchedAt: s.rt.launchedAt || 0 });
         if (kind === 'agy') { // P395: AGY 작업 줄(타이머·cron·뒤 명령). AGY는 패널의 첫 프로세스로 뜬다(셸 없음)
+          if (!mach && b.pollAgyRecord) b.pollAgyRecord(s, { force: true, tell: false }); // statusLine이 아래 줄을 가려도 절전 직전에 SQLite 기록을 최신으로 읽는다
           const scr = await b.adapter.readScreen(s.paneId, { source: 'visible' }).catch(() => null);
           const w = scr != null ? agyTasksOf(scr) : null;
           if (w) this.screenWork.set(s.sessionId, { at: now, ...w });

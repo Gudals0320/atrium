@@ -351,11 +351,17 @@ export function launchErrorLines(text, n = SCREEN_ERR_LINES) {
   for (let i = lines.length - 1; i >= 0 && out.length < n; i--) if (ERR_WORD.test(lines[i])) out.unshift(lines[i].length > 200 ? lines[i].slice(0, 199) + '…' : lines[i]);
   return out;
 }
-// 끝난 에이전트의 마지막 화면 글을 끝남에 붙인다. 띄운 뒤 hook이 하나도 오지 않은 끝남(짐작한 신뢰 거부, 까닭 모름)만 본다.
-//   오류 문장이 있으면 exit.error로 두고, 짐작한 신뢰 거부는 그 문장이 신뢰 얘기가 아니면 오류 끝남(other)으로 고친다. 바뀌면 true
+// 끝난 에이전트의 마지막 화면 글을 끝남에 붙인다.
+// - hook이 있는 세션(Claude Code): 띄운 뒤 hook이 하나도 오지 않은 끝남(hooksSinceLaunch === 0)만 본다.
+// - hook이 없는 AGY(rt.hooked === false): hooksSinceLaunch가 늘 0이라 대신 rt.phase === 'starting'(첫 정상 상태 진입 전 종료)으로 시작 직후 종료를 가려,
+//   오래 돌다 꺼진 세션의 대화 속 "Error:" 줄을 종료 오류로 긁지 않게 한다.
+//   오류 문장이 있으면 exit.error·exit.screen으로 두고, 짐작한 신뢰 거부는 그 문장이 신뢰 얘기가 아니면 오류 끝남(other)으로 고친다. 바뀌면 true
 export function applyExitText(rt, text) {
   const x = rt && rt.exit;
-  if (!x || x.error || x.requested || !['trust_declined', 'other'].includes(x.kind) || (x.kind === 'trust_declined' && !x.guessed) || rt.hooked === false || rt.hooksSinceLaunch > 0) return false;
+  if (!x || x.error || x.requested || !['trust_declined', 'other'].includes(x.kind) || (x.kind === 'trust_declined' && !x.guessed)) return false;
+  if (rt.hooked === false) {
+    if (rt.kind !== 'agy' || rt.phase !== 'starting') return false;
+  } else if (rt.hooksSinceLaunch > 0) return false;
   const err = launchErrorOf(text);
   if (!err) return false;
   x.error = err;

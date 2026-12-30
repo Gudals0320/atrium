@@ -94,10 +94,22 @@ export class ProgressWatcher {
           if (next.shown && (!prev || !prev.shown || prev.shown.key !== next.shown.key)) b.log(`inner progress ${s.name}: ${next.shown.key} ${next.shown.done}/${next.shown.total}`);
           this.send(s);
         }
+        // AGY 비동기 서브에이전트가 새 턴을 열지 않고 끝났으면(취소·오류 등) 미뤄 둔 멈춤 알림을 다시 본다
+        if ((s.kind || 'claude') === 'agy' && open && (!next.shown || next.shown.finished) && b.branch && b.branch.units && b.branch.units.stops && b.branch.units.stops.onInnerQuiet) {
+          try { b.branch.units.stops.onInnerQuiet(s); } catch (e) { b.log(`agy inner quiet notice failed: ${e.message}`); }
+        }
       }
     } finally { this._busy = false; }
   }
   send(s) { if (this.b.broadcastSession && this.b.sessions.has(s.sessionId)) this.b.broadcastSession(s, { cause: 'progress' }); }
+  // 턴 끝 직후 즉시 읽은 진행을 감시 상태에 심는다(3초 폴링이 아직 못 본 AGY 비동기 서브에이전트도 끝날 때까지 따라가며 onInnerQuiet를 부를 수 있게)
+  observe(s, read) {
+    if (!s || !read || !this.wants(s)) return;
+    const prev = this.st.get(s.sessionId) || null;
+    const next = stepProgress(prev, read, { working: deriveState(s.rt).state === 'working' });
+    this.st.set(s.sessionId, next);
+    if (progressSig(prev && prev.shown) !== progressSig(next.shown)) this.send(s);
+  }
   // 요약에 실을 값 | null
   view(s) { const x = s ? this.st.get(s.sessionId) : null; return x && x.shown ? x.shown : null; }
 }

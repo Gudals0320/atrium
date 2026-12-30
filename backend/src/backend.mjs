@@ -42,7 +42,7 @@ import { ReadView, currentOf } from './read-view.mjs'; // 읽기 화면(session.
 import { StopTurn } from './stop-turn.mjs'; // 읽기 화면의 멈추기 단추
 import { TakeBack } from './take-back.mjs';
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyInputBox, agyDialogOf, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -480,8 +480,9 @@ export class Backend {
         const r = promptOnScreen(scr, text, k);
         if (k === 'agy' && !r.seen && s._agySent && agySaid({ ...s._agySent, text })) return { box: 'empty', seen: true, noResend: true }; // 첫머리가 화면 밖으로 밀린 긴 글: 대화 기록에 들어갔으면 들어간 것이다
         if (k === 'claude' && r.box === 'unknown') r.dialog = claudeDialog(scr); // P442: 입력 칸 대신 고르기·설정 창(잰 표지 이름 | null)
+        if (k === 'agy' && r.box === 'unknown') r.dialog = agyDialogOf(scr); // AGY 로컬 슬래시 명령(/model·/tasks 등)이 연 선택 창 표지
         if (k === 'claude' && r.box === 'unknown') { const bb = claudeBashBox(scr); if (bb.found) r.bash = bb.text; } // P445: 셸 모드 입력 칸("!" 뒤 글)
-        if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
+        if (r.box === 'other') r.peek = (k === 'codex' ? codexInputBox : k === 'dsh' ? dshInputBox : k === 'hermes' ? hermesInputBox : k === 'omo' ? omoInputBox : k === 'agy' ? agyInputBox : claudeInputBox)(scr).text.slice(0, 60); // P106: 무엇이 보였는지 판 기록에 남긴다
         return k === 'codex' || k === 'hermes' || k === 'omo' || k === 'agy' ? { ...r, noResend: true } : r; // P298: hermes도 붙여 넣기(pastePrompt)라 다시 보내지 않는다. P383: omo는 기록으로 확인한다(두 번 넣지 않는다)
       },
       pressEnter: async (sid) => { const s = this.sessions.get(sid); if (s && s.paneId) await this.adapter.paneKeys(s.paneId, ['enter']); },
@@ -1206,12 +1207,16 @@ export class Backend {
       this.pollAgyRecord(s, { every: LOOK_MS });
     }
   }
-  // AGY의 턴 끝과 도는 작업(agy-tasks.mjs). 쉬고 작업도 없으면 읽지 않는다. 걸린 시간은 판 상태 backend.status의 agyPoll
-  pollAgyRecord(s, { tell = true, every = 0 } = {}) {
+  // AGY의 턴 끝과 도는 작업(agy-tasks.mjs). 쉬고 작업도 없으면 읽지 않는다(force면 절전 직전처럼 강제 읽기). 걸린 시간은 판 상태 backend.status의 agyPoll
+  pollAgyRecord(s, { tell = true, every = 0, force = false } = {}) {
     if (s.kind !== 'agy' || machineOf(s)) return false;
+    const hadItems = !!(s._agyNow && s._agyNow.items && s._agyNow.items.length);
     let changed = false;
-    try { changed = pollAgy(s, { every, cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
+    try { changed = pollAgy(s, { every, force, cost: (this.agyPollCost ||= { n: 0, ms: 0, max: 0 }), recordOf: (x) => currentOf(this, x, 'agy', this.modelFileOf(x)).f }); } catch (e) { this.log('agy record poll error', e.message); }
     if (changed) { this.store.saveRuntime(s.sessionId, s.rt); if (tell) this.broadcastSession(s, { cause: 'record:agy' }); }
+    if (hadItems && !(s._agyNow && s._agyNow.items && s._agyNow.items.length) && this.branch && this.branch.units && this.branch.units.stops && this.branch.units.stops.onInnerQuiet) {
+      try { this.branch.units.stops.onInnerQuiet(s); } catch (e) { this.log('agy inner quiet notice error', e.message); }
+    }
     return changed;
   }
 

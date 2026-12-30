@@ -15,7 +15,7 @@
 | working | 턴 진행 중 | 터미널 `working`. hook `UserPromptSubmit`, `PostToolUse`가 먼저 오지만 판정은 터미널로 한다 |
 | waiting | 사용자 답 필요 | 터미널 `blocked` + hook `PermissionRequest` 또는 `PreToolUse`(`AskUserQuestion`, `ExitPlanMode`. 무엇을 묻는지는 이 hook으로 받음). `Notification`(`permission_prompt`)은 보조 신호 |
 | error | 턴 실패(프로세스 생존) | hook `StopFailure`(`rate_limit`, `overloaded`, `authentication_failed` 등) |
-| exited | claude 종료 | hook `SessionEnd`, 뒤이어 `agent_released`·`unknown`. 패널은 셸로 남음. 종료 종류는 `state.mjs` exitKind(normal·user·terminal_stopped·trust_declined·other). hook 없이 끝나 신뢰 거부로 짐작한 것(`exit.guessed`)은 사람 글에 "시작 직후 종료(코드 n)"로 쓰고, 끝 화면의 오류 줄(≤3)을 `exit.screen`에 둔다. 잘못 정한 끝남은 되살린다(`exit-revoke.mjs`, 이벤트 `exit_revoked`) |
+| exited | claude 종료 | hook `SessionEnd`, 뒤이어 `agent_released`·`unknown`. 패널은 셸로 남음. 종료 종류는 `state.mjs` exitKind(normal·user·terminal_stopped·trust_declined·other). hook 없이 끝나 신뢰 거부로 짐작한 것(`exit.guessed`)은 사람 글에 "시작 직후 종료(코드 n)"로 쓰고, 끝 화면의 오류 줄(≤3)을 `exit.screen`에 둔다. hook 없는 AGY(`hooked: false`)도 시작 직후(`phase === 'starting'`) 비정상 종료면 같은 식으로 `exit.error`·`exit.screen`을 모은다 [`backend/test/agy-lifecycle.test.mjs`]. 잘못 정한 끝남은 되살린다(`exit-revoke.mjs`, 이벤트 `exit_revoked`) |
 
 
 
