@@ -40,7 +40,7 @@ import { IconMark } from './SchedMark.jsx'; // P407
 import { MachineChip } from './MachineChip.jsx'; // P447
 import { Fold } from './PhoneFold.jsx';
 import { AskText, ChoiceButtons } from './PhoneAsk.jsx';
-import { PhotoButton, PhotoTray, photoOffText } from './PhonePhotos.jsx';
+import { PhotoButton, PhotoTray, photoOffText, photoText } from './PhonePhotos.jsx';
 import { usePhotos, photosOf, removePhotos } from './photo-store.js';
 import { photoBlock, photosReady, withPaths, isBangText } from './lib/phone-photos.js';
 
@@ -410,11 +410,11 @@ export function InputRow({ s, text, setText, gate, from, hint, onSent, off = nul
   async function sendOnce() {
     let cur = text;
     if (voice.active) { const fin = await voice.finish(); if (!fin.ok) return [false, -1]; cur = voice.current(); } // 마지막 확정을 못 받으면 보내지 않고 초안을 둔다
-    // 사진: 다 올린 것만 보낸다. 까닭을 알리고 글과 사진은 그대로 둔다
+    // 사진·파일: 다 올린 것만 보낸다. 까닭을 알리고 글과 사진은 그대로 둔다
     const pics = photosOf(id); // 음성 확정을 기다리는 사이 바뀌었을 수 있다
     if (pics.length) {
       const r = photosReady(pics);
-      const stop = noPhoto ? photoOffText(t, noPhoto) : isBangText(cur) ? t('phonePhoto.bang') : r.failed ? t('phonePhoto.sendFailed', { n: r.failed }) : r.busy ? t('phonePhoto.sendBusy') : null;
+      const stop = noPhoto ? photoOffText(t, noPhoto) : isBangText(cur) ? photoText(t, pics, 'bang') : r.failed ? photoText(t, pics, 'sendFailed', { n: r.failed }) : r.busy ? photoText(t, pics, 'sendBusy') : null;
       if (stop) { toast(stop); return [false, -1]; }
     }
     const plan = sendPlan(s, pics.length ? withPaths(cur, pics.map((p) => p.path)) : cur, { steer });

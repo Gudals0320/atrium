@@ -1,14 +1,15 @@
-// 휴대폰 세션 화면 창 시험: 사진 보내기(고르기 → 작은 그림 → 올리기 → 보내기)와 줄인 글을 눌러 다 읽기.
+// 휴대폰 세션 화면 창 시험: 사진·파일 보내기(고르기 → 작은 그림 → 올리기 → 보내기)와 줄인 글을 눌러 다 읽기.
 // 보는 것: 보낸 글에 PC에 있는 경로가 든다, 큰 사진은 줄고 EXIF 방향이 맞다, 실패 뒤 다시 올리기, 올리는 중에는 보내지 않는다, 두 번 눌러도 한 번 보낸다,
 //   원격 기계·셸 세션은 까닭만 보인다, 고르기 창이 떠 있는 동안 다시 불러오지 않는다, 다시 불러와도 글과 올린 사진이 남는다, Android의 갤러리·카메라 고르기,
 //   대기 글·예약·보기·이름·붙잡힌 답을 눌러 다 읽고 그 누름이 보내기·취소·답이 되지 않는다, 세로·가로·키보드에서 입력 줄이 화면 안이고 터미널 최소 높이가 남는다
-// 모델 턴은 없다: session.send와 session.keys는 페이지 안에서 가로챈다. 사진은 페이지에서 그린 것만 쓴다.
+//   사진이 아닌 파일은 바이트 그대로 제 이름으로 올라간다, HEIC 계열은 풀리면 JPEG로 바뀌고 아니면 까닭, 빈 파일·25MB 넘는 파일은 올리기 전에 막는다
+// 모델 턴은 없다(live만 haiku 한 턴: 폰에서 보낸 글 파일을 묻지 않고 읽는지 대화 기록으로 본다). session.send와 session.keys는 페이지 안에서 가로챈다. 사진은 페이지에서 그린 것만 쓴다.
 // 따로 띄운 개발용 판(atrium-dev-photo, 48181, backend/.dev/photo-*)과 휴대폰 흉내 프록시 48281만 쓴다.
-// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/photo-phone.mjs [round]
+// 실행(앱 빌드 뒤): sh scripts/clean-env.sh node app/test/e2e/photo-phone.mjs [round | live]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { labDir } from './lib/lab.mjs';
+import { labDir, labSlug } from './lib/lab.mjs';
 
 const TAG = process.argv[2] || 'after', BOARD = 'atrium-dev-photo', PORT = '48181', SIM = 48281;
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..');
@@ -39,6 +40,7 @@ const chromeExe = fs.readdirSync(pwDir).filter((x) => /^chromium-\d+$/.test(x)).
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36';
 
+const AVIF = 'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAD5bWV0YQAAAAAAAAAvaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAFBpY3R1cmVIYW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAdAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAABAAAAAMAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgAAgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAlbWRhdAoGGBV/vbAIMhMYAAAAUAAAAAoFeVJuQ9k6RgIo'; // 64×48 빨강
 const LONG = '[시험 대기 글] ' + '길게 이어지는 대기 글입니다. '.repeat(30) + '끝표식';
 const SCHED = '[시험 예약] 화면 폭을 넘어가는 긴 예약 제목을 끝까지 읽을 수 있는지 본다. ' + '둘째 문장도 있다. '.repeat(20) + '예약끝';
 const CHOICE = 'Yes, and always allow access to ' + F + ' from this project for the rest of this session';
@@ -99,10 +101,10 @@ try {
     await pg.goto(URL0); await pg.waitForSelector('[data-role=pair]', { timeout: 30000 });
     await pg.fill('[data-field=pair-code]', call('device.code').code); await pg.click('[data-action=pair-submit]');
     await pg.waitForSelector('[data-role=mp-ready]', { state: 'attached', timeout: 60000 }); await pg.setViewportSize({ width: w, height: h }); await sleep(1000); // 짝짓기 화면은 낮은 화면에 다 들어가지 않아 높게 연다
-    await pg.evaluate(FAKE, { patch, detail, long: LONG });
+    if (TAG !== 'live') await pg.evaluate(FAKE, { patch, detail, long: LONG });
     const x = { ctx, pg, errs, tag };
     x.go = async (id) => { await pg.evaluate((i) => window.__mtMobile.open(i), id); await pg.waitForSelector('[data-role=mp-session][data-session="' + id + '"]', { timeout: 20000 }); await sleep(1500); };
-    x.pick = async (files, sel = '[data-action=mp-photo]') => { const [fc] = await Promise.all([pg.waitForEvent('filechooser', { timeout: 10000 }), pg.tap(sel)]); await fc.setFiles(files); return fc; };
+    x.pick = async (files, sel = '[data-action=mp-photo]') => { const [fc] = await Promise.all([pg.waitForEvent('filechooser', { timeout: 10000 }), pg.tap(sel)]); x.accept = await pg.$eval('[data-role=mp-photo-input]', (e) => e.getAttribute('accept')); await fc.setFiles(files); return fc; };
     x.states = () => pg.$$eval('[data-role=mp-photo]', (l) => l.map((e) => e.dataset.state));
     x.wait = (st, n) => pg.waitForFunction(([s, k]) => { const l = [...document.querySelectorAll('[data-role=mp-photo]')]; return l.length === k && l.every((e) => e.dataset.state === s); }, [st, n], { timeout: 30000 });
     x.sent = () => pg.evaluate(() => window.__sent); x.acts = () => pg.evaluate(() => window.__acts);
@@ -114,13 +116,32 @@ try {
   const png = (pg, w, h) => pg.evaluate(DRAW, { w, h, type: 'image/png' }).then((b) => Buffer.from(b, 'base64'));
   const jpg = (pg, w, h) => pg.evaluate(DRAW, { w, h, type: 'image/jpeg' }).then((b) => Buffer.from(b, 'base64'));
 
+  // ---------- 0. live: 진짜 한 턴(haiku, low) ----------
+  if (TAG === 'live') {
+    call('session.spawn', { cwd: F, name: 'live', model: 'haiku', effort: 'low' });
+    const row = () => call('session.list').find((s) => s.name === 'live');
+    await until(() => row().state === 'ready', 120000, 1000);
+    const id = row().sessionId, code = 'K' + Math.random().toString(36).slice(2, 9).toUpperCase();
+    const x = await open({ tag: 'live', w: 390, h: 844 }); const { pg } = x; await x.go(id);
+    await x.pick([{ name: '회의 메모 (최종) [2].txt', mimeType: 'text/plain', buffer: Buffer.from('확인 낱말: ' + code + '\n') }]); await x.wait('done', 1);
+    await pg.fill('[data-field=mp-text]', '이 파일에 적힌 확인 낱말만 답해줘.'); await x.shot('before'); await pg.tap('[data-action=mp-send]');
+    const states = new Set(); const t0 = Date.now(); let ans = '';
+    while (Date.now() - t0 < 150000) { const r = row(); states.add(r.state); ans = String(call('phone.session', { session: id, peek: true }).lastAnswer || ''); if (ans.includes(code) && r.state === 'ready') break; await sleep(1000); }
+    await x.shot('answer');
+    const root = path.join(process.env.USERPROFILE, '.claude', 'projects', labSlug('mtask-photo-a')), file = fs.readdirSync(root).filter((f) => f.endsWith('.jsonl')).map((f) => path.join(root, f)).find((f) => fs.readFileSync(f, 'utf8').includes(code));
+    const lines = file ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [], parts = lines.flatMap((l) => (l.message && Array.isArray(l.message.content) ? l.message.content : []));
+    const uses = parts.filter((p) => p.type === 'tool_use').map((p) => [p.name, p.input && p.input.file_path]), got = parts.filter((p) => p.type === 'tool_result').map((p) => [!!p.is_error, JSON.stringify(p.content).includes(code)]);
+    check('[live] 대화 기록: 올린 파일을 Read로 읽어 그 내용을 받았다', uses.some((u) => u[0] === 'Read' && String(u[1]).includes('회의 메모 (최종)')) && got.some((g) => !g[0] && g[1]), { uses, got, file });
+    check('[live] 답에 파일의 낱말이 있고 권한 질문이 없었다', ans.includes(code) && !states.has('waiting'), { ans, states: [...states] });
+    await x.end();
+  } else {
   // ---------- 1. 사진: 세로 ----------
   {
     const x = await open({ tag: 'port', w: 393, h: 852 }); const { pg } = x; await x.go(c1);
     const m0 = await pg.evaluate(MEASURE); check('[port] 사진 없는 입력 줄이 화면 안', okRow(m0), m0); await x.shot('input');
     const big = withExif(await jpg(pg, 4032, 3024), 6), small = await png(pg, 640, 480);
     const fc = await x.pick([{ name: 'IMG_0001.JPG', mimeType: 'image/jpeg', buffer: big }, { name: '화면 캡처.png', mimeType: 'image/png', buffer: small }]);
-    check('[port] 여럿을 고를 수 있고 받는 형식에 HEIC가 없다', fc.isMultiple() && (await fc.element().getAttribute('accept').catch(() => 'image/jpeg')).indexOf('hei') < 0);
+    check('[port] 여럿을 고를 수 있고 받는 형식을 막지 않는다', fc.isMultiple() && !x.accept, x.accept);
     await x.wait('done', 2);
     const m1 = await pg.evaluate(MEASURE); check('[port] 고른 사진 줄이 입력 줄 위에 있고 모두 화면 안', okRow(m1) && m1.tray === 'row' && m1.thumb.inside, m1);
     check('[port] 작은 그림이 보인다', await pg.$$eval('[data-role=mp-photo] img', (l) => l.length === 2 && l.every((i) => i.naturalWidth > 0)));
@@ -167,6 +188,44 @@ try {
     await x.end();
   }
 
+  // ---------- 1b. 파일: 사진과 섞어서(390·320) ----------
+  const LONGDOC = '2026년 하반기 휴대폰 화면 점검 결과 정리 최종_v2.docx';
+  for (const [tag, w, h] of [['file390', 390, 844], ['file320', 320, 568]]) {
+    const x = await open({ tag, w, h }); const { pg } = x; await x.go(c1);
+    const small = await png(pg, 640, 480), pdf = Buffer.from('%PDF-1.7\n' + '\0\xff'.repeat(50), 'latin1'), svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><rect width="9" height="9"/></svg>');
+    await x.pick([{ name: '화면.png', mimeType: 'image/png', buffer: small }]); await x.wait('done', 1);
+    check('[' + tag + '] 사진만이면 사진이라고 말한다', (await pg.textContent('[data-role=mp-photo-line]')) === '사진 1장');
+    await pg.route(/\/web\/upload\?/, async (r) => { await sleep(700); return r.continue(); });
+    await x.pick([{ name: LONGDOC, mimeType: '', buffer: pdf }, { name: "표 & 'b' (1).pdf", mimeType: 'application/pdf', buffer: pdf }, { name: '그림.svg', mimeType: 'image/svg+xml', buffer: svg }]);
+    await sleep(200); await x.shot('busy'); await x.wait('done', 4); await sleep(300); await x.shot('mixed');
+    await pg.unroute(/\/web\/upload\?/);
+    const m = await pg.evaluate(MEASURE), tiles = await pg.$$eval('[data-role=mp-photo]', (l) => l.map((e) => [e.dataset.doc || '', !!e.querySelector('img'), e.textContent, Math.round(e.getBoundingClientRect().height)]));
+    check('[' + tag + '] 파일 칸은 그림 없이 확장자와 줄인 이름, 높이는 사진과 같다', okRow(m) && tiles.length === 4 && tiles[0][1] && tiles.slice(1).every((v) => v[0] === '1' && !v[1] && v[3] === tiles[0][3]) && /^DOCX.*…/.test(tiles[1][2]) && /^SVG/.test(tiles[3][2]), tiles);
+    check('[' + tag + '] 파일이 있으면 파일이라고 말한다', (await pg.textContent('[data-role=mp-photo-line]')) === '파일 4개');
+    await pg.tap('[data-doc="1"] [data-action=mp-photo-name]', { position: { x: 12, y: 26 } }); await sleep(300); await x.shot('name');
+    check('[' + tag + '] 파일 칸을 누르면 온 이름이 보인다', (await x.toast()).includes(LONGDOC), await x.toast());
+    if (tag === 'file390') {
+      await pg.reload(); await pg.waitForSelector('[data-role=mp-session]', { timeout: 60000 }); await sleep(1500); await pg.evaluate(FAKE, { patch: {}, detail: {}, long: LONG });
+      check('[' + tag + '] 다시 불러와도 파일이 파일로 남는다', (await x.states()).join() === 'done,done,done,done' && (await pg.$$eval('[data-doc="1"]', (l) => l.length)) === 3);
+      await pg.fill('[data-field=mp-text]', '이것들 봐줘'); await pg.tap('[data-action=mp-send]'); await pg.waitForFunction(() => window.__sent.length === 1 && !document.querySelector('[data-role=mp-photo]'), null, { timeout: 10000 });
+      const text = (await x.sent())[0].text, ps = pathsIn(text);
+      check('[' + tag + '] 파일은 바이트 그대로, 제 이름과 확장자로, 경로 하나씩 간다', ps.length === 4 && ps.every((p) => fs.existsSync(p)) && ps[1].endsWith('-' + LONGDOC) && /표 _ _b_ \(1\)\.pdf$/.test(ps[2]) && ps[3].endsWith('그림.svg') && fs.readFileSync(ps[1]).equals(pdf) && fs.readFileSync(ps[2]).equals(pdf) && fs.readFileSync(ps[3]).equals(svg), text);
+      // HEIC 계열(시험은 크로미움이 푸는 AVIF): JPEG로 바뀌어 사진으로. 풀지 못하는 HEIC는 까닭을 말하고 올리지 않는다
+      await x.pick([{ name: 'IMG_7.HEIC', mimeType: '', buffer: Buffer.from(AVIF, 'base64') }]); await x.wait('done', 1); await pg.tap('[data-action=mp-send]'); await pg.waitForFunction(() => window.__sent.length === 2, null, { timeout: 10000 });
+      const jp = pathsIn((await x.sent())[1].text)[0]; check('[' + tag + '] HEIC 계열은 JPEG로 바뀌어 간다', /IMG_7\.jpg$/.test(jp) && fs.readFileSync(jp).subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])), jp);
+      let ups = 0; pg.on('request', (r) => { if (/\/web\/upload/.test(r.url())) ups++; });
+      for (const [name, buffer, code, say] of [['IMG_8.HEIC', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(60)]), 'format', 'JPEG로 저장해'], ['빈 글.txt', Buffer.alloc(0), 'empty', '빈 파일이거나 폴더'], ['큰 파일.zip', Buffer.alloc(25 * 1024 * 1024 + 1), 'too_big', '25MB']]) {
+        await x.pick([{ name, mimeType: '', buffer }]); await x.wait('fail', 1); const line = await pg.textContent('[data-role=mp-photo-line]');
+        check('[' + tag + '] ' + code + ': 올리지 않고 까닭을 말한다', (await pg.getAttribute('[data-role=mp-photo]', 'data-code')) === code && line.includes(say) && !ups, [line, ups]); await pg.tap('[data-action=mp-photo-remove]'); await sleep(200);
+      }
+    }
+    await pg.route(/\/web\/upload\?/, (r) => r.abort()); await x.pick([{ name: '회의 기록.txt', mimeType: 'text/plain', buffer: pdf }]); await pg.waitForSelector('[data-role=mp-photo][data-state=fail]', { timeout: 20000 }); await sleep(300);
+    await pg.$eval('[data-role=mp-photo][data-state=fail]', (e) => e.scrollIntoView({ inline: 'center' })); await sleep(200); await x.shot('failed');
+    check('[' + tag + '] 실패한 파일이 남고 입력 줄이 화면 안', okRow(await pg.evaluate(MEASURE)) && /^파일 1개를 올리지 못했습니다/.test(await pg.textContent('[data-role=mp-photo-line]')));
+    await pg.unroute(/\/web\/upload\?/); await pg.tap('[data-state=fail] [data-action=mp-photo-retry]'); await pg.waitForFunction(() => !document.querySelector('[data-role=mp-photo]:not([data-state=done])'), null, { timeout: 20000 });
+    check('[' + tag + '] 실패한 파일을 다시 올린다', true); await x.end();
+  }
+
   // ---------- 2. 가로, 키보드, 키 줄 펼침 ----------
   for (const [tag, w, h, keys] of [['land', 852, 393, false], ['landkeys', 852, 393, true], ['kb', 393, 516, false], ['kbkeys', 393, 516, true], ['landkb', 852, 260, false]]) {
     const x = await open({ tag, w, h, keys }); const { pg } = x; await x.go(c1);
@@ -205,7 +264,10 @@ try {
     check('[android] 사진 찍기는 카메라를 연다', !cam.isMultiple()); await y.wait('done', 1);
     await y.pg.tap('[data-action=mp-photo]'); await sleep(200);
     const gal = await y.pick([{ name: 'gal.png', mimeType: 'image/png', buffer: small }], '[data-action=mp-photo-gallery]');
-    check('[android] 갤러리는 여럿을 고른다', gal.isMultiple()); await y.wait('done', 2); await y.end();
+    check('[android] 갤러리는 여럿을 고르고 사진만 받는다', gal.isMultiple() && /^image\//.test(y.accept || ''), y.accept); await y.wait('done', 2);
+    await y.pg.tap('[data-action=mp-photo]'); await sleep(200);
+    const doc = await y.pick([{ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') }], '[data-action=mp-photo-file]');
+    check('[android] 파일은 형식을 막지 않는다', doc.isMultiple() && !y.accept, y.accept); await y.wait('done', 3); await y.end();
   }
 
   // ---------- 4. 줄인 글을 눌러 다 읽기(세로·가로) ----------
@@ -244,6 +306,7 @@ try {
     check('[' + tag + '] 여기까지 누름이 답·되돌리기가 되지 않았다', !(await x.acts()).length, await x.acts());
     await pg.tap('[data-role=mp-term-ask] [data-mp-choice="2"]'); await sleep(300); check('[' + tag + '] 보기 단추는 그대로 답한다', (await x.acts()).join() === 'session.keys', await x.acts());
     await x.end();
+  }
   }
 } catch (e) { check('끝까지 돌았다', false, String(e.stack || e)); } finally {
   if (browser) await browser.close().catch(() => {}); if (sim) await sim.close();
