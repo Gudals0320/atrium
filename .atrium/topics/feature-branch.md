@@ -33,7 +33,7 @@
 - 한 세션에 열린 시도는 하나이고, 값은 맡긴 세션에 한 번만 간다.
 - done은 처음 본 시도만 닫는다. 판이 앞 일을 쉼으로 끝내고 다음 일을 넣은 뒤 온 done은, 워커가 다음 일을 봤을 수 없을 때만 앞 일의 늦은 보고로 친다.
 - 끝난 하위를 닫을 때 모르는 것(git이 답하지 않음, 대상 모름)이 있으면 열어 둔다. 부모는 제 끝난 워커를 `atrium revive`로 스스로 되살려도 된다.
-- 판 알림 하나가 부모의 턴 하나다. 부모가 할 일이 없는 멈춤은 알리지 않고, 보내기 전에 사정이 바뀌었으면 보내지 않는다. AGY 워커가 비동기 `invoke_subagent`(`agy-subagents`)나 뒤 작업(`agyItems`)을 띄운 채 턴을 끝내 ready가 되어도 `idle_no_done` 헛 멈춤으로 알리지 않고(`UnitStops.innerNow`), 새 턴 없이 끝나면 `onInnerQuiet`가 다시 본다 [`backend/test/agy-lifecycle.test.mjs`].
+- 판 알림 하나가 부모의 턴 하나다. 부모가 할 일이 없는 멈춤은 알리지 않고, 보내기 전에 사정이 바뀌었으면 보내지 않는다. AGY 워커가 비동기 `invoke_subagent`(`agy-subagents`)나 뒤 작업(`agyItems`)을 띄운 채 턴을 끝내 ready가 되어도 `idle_no_done` 헛 멈춤으로 알리지 않고(`UnitStops.innerNow`), 새 턴 없이 끝나면 `onInnerQuiet`가 다시 본다. 턴이 끝난 뒤 백그라운드 셸(`kind: 'shell'`)이 `BG_STALL_MS` 이상 계속 매달려 있으면 같은 작업당 한 번만 부모에게 hang 의심 알림(`stops.bgStall`)을 보내고, 작업 완료나 새 턴 시작 시 취소한다(`UnitStops.checkBgStall`, `agyBgShells`, `timer`·`cron` 제외) [`backend/test/agy-lifecycle.test.mjs`].
 - 판이 마지막 답으로 대신 닫기(`fallbackDone`)는 맡긴 세션의 글이 대기열에 있거나 들어가는 중이면 미루고, 그 글의 턴 뒤나 취소·만료·실패 뒤에 닫는다. 전에는 이어질 지시가 기다리는데 일을 닫고 착지를 안내했다. 판 알림과 예약 글은 미루지 않는다 [`backend/test/fallback-queue.test.mjs`].
 - 부모 워크트리를 함께 쓰는 하위의 done은 착지로 넘기지 않는다. 그 브랜치는 부모 것이다(`parent_worktree`).
 - `--record`는 진짜 경로로 검사해 밖을 가리키는 링크와 비밀 꼴 이름을 거절한다.

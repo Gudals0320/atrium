@@ -27,6 +27,7 @@ export const TEXTS = {
     'stops.headMany': 'Tasks you assigned stopped.',
     'stops.exited': ' Do not give more work to a session with only its shell left (exited): assign it to a new sub-session (`atrium child`).',
     'stops.can': ({ exited }) => `What you can do: see its screen with \`atrium read <name>\`, ask again with \`atrium prompt <name> "<task>"\`, and tell a person if a person must answer. Do not poll while waiting for this task.${exited || ''}`,
+    'stops.bgStall': ({ child, mins, label }) => `Worker @${child}'s background task has been running for ${mins} min (possible hang, check with atrium read)${label ? ` — ${label}` : ''}`,
     // ---------- child-asks ----------
     'ask.head': 'A sub-session asked a question',
     'ask.q': ({ i, n }) => (n > 1 ? `Question ${i}/${n}` : 'Question'),
@@ -144,6 +145,7 @@ export const TEXTS = {
     'stops.headMany': '맡긴 일이 멈췄다.',
     'stops.exited': ' 셸만 남은(종료) 세션에는 다시 시키지 않는다: 새 하위(`atrium child`)로 맡긴다.',
     'stops.can': ({ exited }) => `할 수 있는 것: 화면 보기 \`atrium read <이름>\`, 다시 시키기 \`atrium prompt <이름> "<할 일>"\`, 사람이 답해야 하면 사람에게 알린다. 이 일을 기다리며 폴링하지 않는다.${exited || ''}`,
+    'stops.bgStall': ({ child, mins, label }) => `워커 @${child}의 백그라운드 작업이 ${mins}분째 실행 중(hang 의심, atrium read로 확인)${label ? ` — ${label}` : ''}`,
     'ask.head': '하위가 질문했다',
     'ask.q': ({ i, n }) => (n > 1 ? `질문 ${i}/${n}` : '질문'),
     'ask.more': ({ n }) => `  (보기 ${n}개 더)`,

@@ -75,6 +75,8 @@ export const agyResting = (s) => !!(s._agyNow && s._agyNow.rest && s.rt.taskRest
 // 지금 도는 뒤 일(요약의 background.items 꼴) | null(기록을 읽지 못함). subs: 도는 서브에이전트(inner-progress.mjs가 읽어 둔 진행)
 // 이전 실행(launchedAt 전)에 잰 _agyNow는 버린다(서브에이전트 진행은 살린다)
 export const agyNowFresh = (s) => !!(s && s._agyNow && (s._agyNow.at == null || s._agyNow.at >= ((s.rt && s.rt.launchedAt) || 0)));
+// 지금 도는 백그라운드 셸·명령만(timer·cron 예약과 서브에이전트는 뺀다). hang 감시(unit-stops.mjs)가 쓴다
+export const agyBgShells = (s) => (agyNowFresh(s) && Array.isArray(s._agyNow.items) ? s._agyNow.items.filter((x) => x && x.kind === 'shell' && Number.isFinite(x.startedAt)) : []);
 export function agyItems(s, progress = null) {
   const subs = progress && progress.kind === 'subagents' ? progress.items.filter((x) => x.state === 'running') : [];
   const fresh = agyNowFresh(s);

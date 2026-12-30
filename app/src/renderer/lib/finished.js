@@ -9,11 +9,20 @@ export const doneRunning = (s) => !!s && s.state === 'working' && !!s.channel &&
 
 // 일 부모: 판 요약은 branch(일 관계, 동료·독립은 부모가 아니다), 휴대폰 줄은 up(계보 부모와 다를 때만 실린다), 둘 다 없으면 계보 부모
 export const bossOf = (s) => (s.branch && typeof s.branch === 'object' ? (s.branch.child ? s.branch.parentSessionId || null : null) : s.up !== undefined ? s.up : s.parentSessionId || null);
-// ★가 아닌 세션의 일하는 하위 수(더하기 목록, 몇 단계 아래든) → Map(세션 → 수). 일하는 것은 제 상태가 working인 세션뿐이다. ★ 세션은 hold를 본다
+const BG_IGN = new Set(['timer', 'cron']);
+// 턴이 끝나도 살아 있는 뒤 일(셸·감시·하위 에이전트). timer·cron(AGY 예약)과 old·sub는 뺀다
+export const activeBgItems = (s) => {
+  if (!s || s.state === 'exited' || s.state === 'sleeping' || (s.channel && s.doneAt)) return [];
+  const g = s.background;
+  if (!g) return [];
+  if (Array.isArray(g.items)) return g.items.filter((x) => x && !BG_IGN.has(x.kind) && !x.old && !x.sub);
+  return g.n > 0 && Array.isArray(g.kinds) ? g.kinds.filter((k) => !BG_IGN.has(k)).map((kind) => ({ kind })) : [];
+};
+// ★가 아닌 세션의 일하는 하위 수(더하기 목록, 몇 단계 아래든) → Map(세션 → 수). 제 상태가 working이거나 백그라운드 작업이 도는 세션이다. ★ 세션은 hold를 본다
 export function crewCounts(sessions) {
   const all = new Map(), out = new Map(); for (const s of sessions) if (s) all.set(s.sessionId, s);
   for (const s of all.values()) {
-    if (s.state !== 'working') continue;
+    if ((s.state !== 'working' || s.rest || doneRunning(s)) && !activeBgItems(s).length) continue;
     const seen = new Set([s.sessionId]);
     for (let p = bossOf(s); p && !seen.has(p); p = all.has(p) ? bossOf(all.get(p)) : null) { seen.add(p); out.set(p, (out.get(p) || 0) + 1); }
   }

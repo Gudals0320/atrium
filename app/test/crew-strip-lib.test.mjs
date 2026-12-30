@@ -42,3 +42,32 @@ test('휴대폰 줄: 일 부모는 up, 역할은 role(branch는 git 브랜치다
 test('한도 대기는 오류가 아니고, 처리하지 않은 옛 오류는 쉬는 것이다', () => {
   assert.equal(crewState({ state: 'error', channel: true, hold: { k: 'limit', until: 9 } }), null); assert.equal(crewState({ state: 'sleeping', failedAt: 3, channel: true }), null); assert.equal(crewState({ state: 'working', channel: true, doneAt: 3 }), null, '뒤 셸만 남은 끝난 ★');
 });
+test('턴이 끝나고 백그라운드 셸만 도는 하위 워커도 줄에 서고, 예약(timer·cron)·old·sub는 뺀다', () => {
+  const bg = (items) => ({ n: items.length, items });
+  // Case A: working + rest(AGY 비데몬·Claude Code bgOnly)
+  const wA = S('wA', { ...up('head'), state: 'working', rest: true, background: bg([{ kind: 'shell', label: 'npm test', id: 'task-1', startedAt: 100 }]) });
+  // Case B: ready + background(AGY IsDaemon·일반 셸)
+  const wB = S('wB', { ...up('head'), state: 'ready', background: bg([{ kind: 'shell', label: 'dev server', id: 'task-2', startedAt: 200 }, { kind: 'shell', label: 'watch', id: 'task-3', startedAt: 150 }]) });
+  // ★ 워커의 hold.bg
+  const wStar = S('wStar', { ...up('head'), channel: true, state: 'working', rest: true, hold: { k: 'bg', n: 1 }, background: bg([{ kind: 'shell', label: 'build', startedAt: 300 }]) });
+  // timer·cron·old·sub·exited·sleeping은 제외
+  const tOnly = S('tOnly', { ...up('head'), state: 'working', rest: true, background: bg([{ kind: 'timer', label: 'wait', startedAt: 10 }, { kind: 'cron', label: 'poll', startedAt: 20 }]) });
+  const stale = S('stale', { ...up('head'), state: 'ready', background: bg([{ kind: 'shell', label: 'x', old: true }, { kind: 'shell', label: 'y', sub: true }]) });
+  const gone = S('gone', { ...up('head'), state: 'exited', background: bg([{ kind: 'shell', label: 'z' }]) });
+  const r = rows([S('head'), wA, wB, wStar, tOnly, stale, gone]);
+  assert.deepEqual(r.map((x) => [x.name, x.k, x.text, x.at]), [
+    ['wA', 'bg', 'npm test', 100],
+    ['wB', 'bg', 'dev server (+1)', 150],
+    ['wStar', 'bg', 'build', 300],
+  ]);
+  // 중첩 하위(head -> mod(ready) -> grandchild(ready + bg shell))도 모더레이터 줄에 반영, timer만 있는 rest 하위는 제외
+  const mod = S('mod', { ...up('head', 'moderator'), state: 'ready' });
+  const grand = S('grand', { ...up('mod'), state: 'ready', background: bg([{ kind: 'shell', label: 'vitest', startedAt: 50 }]) });
+  const grandTimer = S('grandTimer', { ...up('mod'), state: 'working', rest: true, background: bg([{ kind: 'timer', label: 't', startedAt: 60 }]) });
+  const nested = rows([S('head'), mod, grand, grandTimer]);
+  assert.deepEqual(nested.map((x) => [x.name, x.k, x.text]), [['mod', 'crew', '워커 1 작업 중']]);
+  // 비동기 서브에이전트(kind: 'agent')만 남은 비-★ 워커는 work로 표시
+  const wAgent = S('wAgent', { ...up('head'), state: 'ready', background: bg([{ kind: 'agent', label: 'research', startedAt: 77 }]) });
+  assert.equal(rows([S('head'), wAgent])[0].k, 'work');
+  assert.equal(rows([S('head'), wAgent])[0].at, 77);
+});
