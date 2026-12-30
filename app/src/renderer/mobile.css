@@ -414,10 +414,10 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp .mono.lv-ok { color: var(--ok); }
 .mt-mp .mono.lv-warn { color: var(--warn); }
 .mt-mp .mono.lv-high { color: var(--bad); }
-.mt-mp .mt-usage-list { position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + 56px); z-index: 60; max-height: 70vh; overflow: auto; display: grid; gap: 6px; padding: 8px; border-radius: 12px; border: 1px solid var(--panel-line-2, var(--chrome-line-2)); background: var(--panel, var(--chrome-bg)); color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.mt-mp .mt-usage-list { position: fixed; left: 8px; right: 8px; top: calc(env(safe-area-inset-top) + 56px); z-index: 60; max-height: 70vh; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px; border-radius: 12px; border: 1px solid var(--panel-line-2, var(--chrome-line-2)); background: var(--panel, var(--chrome-bg)); color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
 .mt-mp .mt-usage-list .mt-dropdown-head { padding: 2px 4px 4px; color: var(--dim); font-size: 0.75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .mt-mp .mt-usage-pickhint { padding: 0 2px 4px; font-size: 0.75rem; }
-.mt-mp .mt-usage-prov { display: grid; gap: 5px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: var(--panel-2); -webkit-tap-highlight-color: transparent; }
+.mt-mp .mt-usage-prov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: var(--panel-2); -webkit-tap-highlight-color: transparent; }
 .mt-mp .mt-usage-prov.rep { border-color: var(--accent-line, rgba(255, 252, 240, 0.22)); }
 .mt-mp .mt-usage-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 8px; font-size: 0.875rem; }
 .mt-mp .mt-usage-plan { font-size: 0.6875rem; padding: 0 6px; border-radius: 6px; background: var(--panel-3); color: var(--dim); }
@@ -426,6 +426,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp .mt-usage-probing { font-size: 0.7188rem; }
 .mt-mp .mt-usage-prov.unknown .mt-usage-head .dim { margin-left: auto; }
 .mt-mp .mt-usage-win { display: grid; grid-template-columns: 92px minmax(32px, 1fr) 36px 116px; align-items: center; gap: 8px; font-size: 0.8125rem; }
+@media (max-width: 370px) { .mt-mp .mt-usage-win { grid-template-columns: 64px minmax(24px, 1fr) 36px 96px; } } /* 320 폭에서 칸이 넘쳐 오른쪽 글이 잘리지 않게 */
 .mt-mp .mt-usage-wname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mt-mp .mt-usage-bar { height: 6px; border-radius: 3px; background: var(--panel-3); overflow: hidden; }
 .mt-mp .mt-usage-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--dim); }
