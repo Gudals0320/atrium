@@ -25,7 +25,7 @@ export const BLOCKED_PATHS = [
   [/^docs\//, '옛 개발 문서(비공개 저장소 atrium-docs, git 밖)'],
   // .atrium/의 정본 문서·설정(BRIEF·ARCH·PLAN·testing·topics/·log/·*.json)은 공개한다. 판이 실행 중에 쓰는 런타임 폴더와
   // 공개하지 못하는 옛 기록의 로컬 보관(private/)만 막는다(.atrium/.gitignore와 같다)
-  [/^\.atrium\/(records|briefs|progress|merge|private)\//, '판 런타임·로컬 전용 폴더(.atrium/.gitignore, git 밖)'],
+  [/^\.atrium\/(records|briefs|progress|merge|private|worktrees)\//, '판 런타임·로컬 전용 폴더(.atrium/.gitignore, git 밖)'],
   [/^app\/design\//, '디자인 작업 폴더(git 밖)'],
   [/^\.claude\/launch\.json$/, '사용자 로컬 설정'],
   [/^backend\/\.dev\//, '개발용 판 데이터'],

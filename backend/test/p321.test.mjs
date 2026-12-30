@@ -138,13 +138,13 @@ test('P321 이름: 자동 이름 wt-<월일>-<a…z>, 겹치면 다음 글자, �
   for (const n of ['Login', '1abc', 'a_b', 'a'.repeat(33), '']) assert.ok(!WT_NAME_RE.test(n), n);
 });
 
-test('P321 띄우는 길: Claude Code는 claude -w, 다른 하네스는 git worktree add -b worktree-<이름> <리포>/.claude/worktrees/<이름> <기준>', () => {
+test('P321 띄우는 길: Claude Code는 claude -w, 다른 하네스는 git worktree add -b worktree-<이름> <리포>/.atrium/worktrees/<이름> <기준>', () => {
   const root = path.resolve('/repo/x');
   assert.deepEqual(launchPlan({ kind: 'claude', root, name: 'a1' }), { via: 'claude-w', cwd: root, worktree: 'a1' });
   const p = launchPlan({ kind: 'codex', root, name: 'a1', base: 'dev' });
   assert.equal(p.via, 'git');
-  assert.equal(p.cwd, path.join(root, '.claude', 'worktrees', 'a1'));
-  assert.deepEqual(p.git, ['-C', root, 'worktree', 'add', '-b', 'worktree-a1', path.join(root, '.claude', 'worktrees', 'a1'), 'dev']);
+  assert.equal(p.cwd, path.join(root, '.atrium', 'worktrees', 'a1'));
+  assert.deepEqual(p.git, ['-C', root, 'worktree', 'add', '-b', 'worktree-a1', path.join(root, '.atrium', 'worktrees', 'a1'), 'dev']);
   assert.equal(launchPlan({ kind: 'pi', root, name: 'b' }).git[7], 'HEAD');
   assert.equal(wtBranch('a1'), 'worktree-a1');
 });
@@ -173,11 +173,12 @@ test('P321 session.worktree: 다른 하네스는 판이 git worktree add 뒤 그
     const lead = add('lead');
     const r = await b.wtSessions.create({ workspace: ws.key, name: 'cx1', kind: 'codex', peerOf: lead.sessionId, prompt: 'fix it' });
     const sp = b.spawned.at(-1);
-    assert.equal(norm(sp.cwd), norm(wtDir(dir, 'cx1')));
+    const slot1 = path.join(dir, '.atrium', 'worktrees', 'wt-1');
+    assert.equal(norm(sp.cwd), norm(slot1));
     assert.equal(sp.kind, 'codex'); assert.equal(sp.worktree, undefined);
     assert.match(sp.prompt, /^\[Atrium\] 관계: 너는 @lead의 동료다[\s\S]*\n\nfix it$/);
-    assert.ok(fs.existsSync(wtDir(dir, 'cx1')));
-    assert.equal(G(wtDir(dir, 'cx1'), 'rev-parse', '--abbrev-ref', 'HEAD'), 'worktree-cx1');
+    assert.ok(fs.existsSync(slot1));
+    assert.equal(G(slot1, 'rev-parse', '--abbrev-ref', 'HEAD'), 'worktree-cx1');
     assert.equal(r.worktree.via, 'git'); assert.equal(r.worktree.base, 'dev'); assert.equal(r.peer, 'lead');
     const s = b.sessions.get(r.sessionId);
     assert.deepEqual(b.branch.relIndex().peersOf(s.sessionId).map((p) => p.id), [lead.sessionId]);

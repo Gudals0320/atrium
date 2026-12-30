@@ -44,7 +44,7 @@ import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/worktree.mjs';
 import { resolveLauncher } from './launchers.mjs';
 import { WT_NAME_RE, wtBranch, autoName, findClaudeWt, wtFolderTaken, boardWtBase } from './worktree-names.mjs';
-import { childWtDir, boardWtRoot, checkWtRoot } from './child-worktree.mjs'; // P386: 워크트리 위치
+import { childWtDir, boardWtRoot, checkWtRoot, makeChildWorktree, undoChildWorktree, occupiedWorktrees } from './child-worktree.mjs'; // P386: 워크트리 위치·슬롯 풀
 import { parseWorktreeList } from './worktree-areas.mjs'; // P337
 
 function apiError(code, message, extra = {}) { return Object.assign(new Error(message), { code }, extra); }
@@ -190,19 +190,21 @@ export class WorktreeSessions {
     if (plan.via === 'git') checkWtRoot(wtRoot);
     const prompt = p.prompt && String(p.prompt).trim() ? quickHeader({ head: head ? shownName(head) : null, name, lang: L0 }) + '\n\n' + String(p.prompt).trim() : null;
     const gate = plan.via === 'claude-w' && predictTrust(root, b.cfg.claudeJson).needsTrust;
-    let made = false;
+    let gw = null;
     if (plan.via === 'git') {
-      const r = await gitRun(plan.git);
-      if (!r.ok) throw apiError('git_failed', e('err.gitFailed', { error: clip(r.err.trim(), 300) }));
-      made = true;
+      try { gw = await makeChildWorktree({ cwd: root, name, probe: { mainRoot: root, root, branch: base }, wtRoot, from: base && base !== 'HEAD' ? base : null, occupied: () => occupiedWorktrees(b) }); }
+      catch (err) { if (err && err.textKey) throw err; throw apiError(err.code || 'git_failed', err.message || e('err.gitFailed', { error: clip(String(err), 300) })); }
       if (b.worktrees) await b.worktrees.sync('worktree session').catch(() => {}); // 상자를 먼저 세워 노드가 그 안에 서게
     }
-    const sp = { cwd: plan.cwd, name, ...(p.launcher ? { launcher: p.launcher } : { kind }), ...(p.model ? { model: p.model } : {}), ...(plan.via === 'claude-w' && !gate ? { worktree: name } : {}), ...(prompt && !gate ? { prompt } : {}) };
+    const wtCwd = gw ? gw.dir : plan.cwd;
+    const sp = { cwd: wtCwd, name, ...(p.launcher ? { launcher: p.launcher } : { kind }), ...(p.model ? { model: p.model } : {}), ...(plan.via === 'claude-w' && !gate ? { worktree: name } : {}), ...(prompt && !gate ? { prompt } : {}) };
     let r;
     try { r = await b.spawn(sp); }
-    catch (e) {
-      if (made) { await gitRun(['-C', root, 'worktree', 'remove', '--force', plan.cwd]); await gitRun(['-C', root, 'branch', '-D', wtBranch(name)]); b.log('worktree session ' + name + ' spawn failed, removed its worktree'); }
-      throw e;
+    catch (err) {
+      if (gw) { await undoChildWorktree(gw, root); b.log('worktree session ' + name + ' spawn failed, rolled back its worktree'); }
+      throw err;
+    } finally {
+      if (gw && typeof gw.release === 'function') gw.release();
     }
     const s = b.sessions.get(r.sessionId);
     if (s) s.quickWorktree = { name, via: plan.via };
@@ -211,7 +213,7 @@ export class WorktreeSessions {
     if (plan.via === 'claude-w' && s && !gate) this.watchWorktree(s, root, name);
     this.store().addEvent(r.sessionId, 'worktree_session', { name, via: plan.via, kind, branch: wtBranch(name), base: plan.via === 'git' ? base : null, peerOf: head ? head.sessionId : null, gate: !!gate, prompt: !!prompt });
     b.log('worktree session ' + name + ' (' + plan.via + ', ' + kind + (head ? ', peer of ' + head.name : '') + (gate ? ', trust gate' : '') + ')');
-    return { ...r, worktree: { name, branch: wtBranch(name), path: slash(plan.via === 'git' ? plan.cwd : wtDir(root, name)), via: plan.via, base: plan.via === 'git' ? base : null, gate: !!gate }, peer: head ? shownName(head) : null };
+    return { ...r, worktree: { name, branch: wtBranch(name), path: slash(plan.via === 'git' ? wtCwd : wtDir(root, name)), via: plan.via, base: plan.via === 'git' ? base : null, gate: !!gate }, peer: head ? shownName(head) : null };
   }
   // claude -w는 첫 요청(hook) 전까지 판에 리포 뿌리에서 도는 것으로 보인다. 워크트리 폴더가 생기면 hook을 기다리지 않고 그 폴더를 세션의 폴더로 보고
   //   git을 다시 읽는다(카드가 노란 상자에 들고 병합 맡기기가 보인다. 하위의 --worktree 워커는 worktrees.mjs expectedWt가 같은 일을 한다). hook이 오면 hook을 따른다

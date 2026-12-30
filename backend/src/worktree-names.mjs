@@ -20,6 +20,32 @@ export function boardWtBase(root, wtRoot = '') {
   return (r.endsWith('/') ? r : r + '/') + repoIdOf(s) + '/';
 }
 export const boardWtPath = (root, name, wtRoot = '') => boardWtBase(root, wtRoot) + name;
+// 고정 워크트리 슬롯 풀(비-Claude 하네스: AGY 등). 매번 새 폴더를 만들면 신뢰 질문(trust_wait)이 되풀이되므로
+// wt-1, wt-2, wt-3… 고정 경로를 재사용한다. worktreeRoot가 비면 <리포>/.atrium/worktrees/, 있으면 <위치>/<리포 ID>/.
+// Claude Code(claude -w)의 경로(.claude/worktrees/<이름>)는 건드리지 않는다.
+export const SLOT_NAME_RE = /^wt-([1-9]\d*)$/i;
+export const slotName = (n) => 'wt-' + n;
+export const isSlotName = (name) => SLOT_NAME_RE.test(String(name || ''));
+export function slotWtBase(root, wtRoot = '') {
+  const r = cleanWtRoot(wtRoot);
+  const s = String(root || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!r) return s + '/.atrium/worktrees/';
+  return (r.endsWith('/') ? r : r + '/') + repoIdOf(s) + '/';
+}
+export const slotWtPath = (root, slot, wtRoot = '') => slotWtBase(root, wtRoot) + (typeof slot === 'number' ? slotName(slot) : String(slot));
+// 이 워크트리 경로가 판의 고정 슬롯 자리(<리포>/.atrium/worktrees/wt-<n> 또는 <위치>/<리포 ID>/wt-<n>)인가
+export function isSlotWorktree(wtPath, root, wtRoot = '') {
+  if (!wtPath || !root) return false;
+  const p = String(wtPath).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const bases = [slotWtBase(root, ''), ...(cleanWtRoot(wtRoot) ? [slotWtBase(root, wtRoot)] : [])];
+  for (const b of bases) {
+    const bl = b.toLowerCase();
+    if (!p.startsWith(bl)) continue;
+    const rest = p.slice(bl.length);
+    if (!rest.includes('/') && SLOT_NAME_RE.test(rest)) return true;
+  }
+  return false;
+}
 // P337: Claude Code 워크트리(claude -w <이름>)의 자리는 정해져 있지 않다. 기본은 <리포>/.claude/worktrees/<이름>이지만 사용자의 WorktreeCreate hook이
 //   다른 곳(다른 드라이브 등)에 만들 수 있다. 그래서 워크트리는 git 워크트리 목록의 브랜치 worktree-<이름>으로 먼저 알아보고, 폴더 꼴(.claude/worktrees/<이름>)은 그중 한 경우로 둔다.
 const segs = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').split('/').filter(Boolean);

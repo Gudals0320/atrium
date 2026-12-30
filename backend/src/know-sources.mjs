@@ -33,7 +33,7 @@ export function kindOf(rel, tracked = true) {
   if (skippedPath(rel)) return null;
   const e = ext(rel);
   if (/^\.atrium\//i.test(rel)) { // k2
-    if (!TEXT_EXT.has(e) || /^\.atrium\/(?:progress|merge)\//i.test(rel)) return null;
+    if (!TEXT_EXT.has(e) || /^\.atrium\/(?:progress|merge|worktrees)\//i.test(rel)) return null;
     if (isCanonPath(rel)) return 'canon';
     if (/^\.atrium\/(?:log|private)\//i.test(rel)) return 'log';
     if (/^\.atrium\/briefs\//i.test(rel)) return 'record';
@@ -95,7 +95,7 @@ export function listFiles(root) {
       if (out.length >= MAX_FILES) return;
       const rel = relDir ? `${relDir}/${e.name}` : e.name;
       if (e.isSymbolicLink()) continue;
-      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !ignored(rel, true) && !/^\.atrium\/(?:progress|merge)$/i.test(rel)) walk(rel, allowCode); }
+      if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name) && !ignored(rel, true) && !/^\.atrium\/(?:progress|merge|worktrees)$/i.test(rel)) walk(rel, allowCode); }
       else if (e.isFile()) add(rel, allowCode);
     }
   };

@@ -69,20 +69,23 @@ async function board({ dir = repo(), spawnFail = false } = {}) {
 const wtOf = async (dir, branch) => (await worktreeList(dir)).find((w) => w.branch === branch) || null;
 
 // ---------- 순수 함수 ----------
-test('P382 childWtPlan: 새 이름은 -b로 만들고, 살아 있는 같은 이름 워크트리는 다시 쓰고, 브랜치만 있으면 그 브랜치로, 워크트리 아닌 폴더는 막는다', () => {
+test('P382 childWtPlan: 새 이름은 슬롯(wt-1)에 -b로 만들고, 살아 있는 같은 이름 워크트리는 다시 쓰고, 브랜치만 있으면 그 브랜치로, 워크트리 아닌 폴더는 건너뛴다', () => {
   const root = path.join(os.tmpdir(), 'r382');
+  const slot1 = childWtDir(root, 'wt-1');
+  const slot2 = childWtDir(root, 'wt-2');
   const p = childWtPlan({ root, name: 'om' });
   assert.equal(p.via, 'add'); assert.equal(p.branch, 'worktree-om'); assert.equal(p.newBranch, true);
-  assert.equal(p.dir, childWtDir(root, 'om'));
-  assert.deepEqual(p.git, ['-C', root, 'worktree', 'add', '-b', 'worktree-om', childWtDir(root, 'om'), 'HEAD']);
+  assert.equal(p.dir, slot1); assert.equal(p.slot, 'wt-1');
+  assert.deepEqual(p.git, ['-C', root, 'worktree', 'add', '-b', 'worktree-om', slot1, 'HEAD']);
   const c = childWtPlan({ root, cwd: path.join(root, 'sub'), name: 'om' });
   assert.equal(c.git[1], path.join(root, 'sub'), '기준은 부모 폴더의 HEAD(-C 부모 폴더)');
   const other = 'E:/elsewhere/om';
   assert.deepEqual(childWtPlan({ root, name: 'om', live: [{ path: slash(root), branch: 'main', main: true }, { path: other, branch: 'worktree-om' }] }), { via: 'reuse', dir: other, branch: 'worktree-om' });
   assert.equal(childWtPlan({ root, name: 'om', live: [{ path: other, branch: 'worktree-om', prunable: true }] }).via, 'add', '지워진(prunable) 워크트리는 다시 쓰지 않는다');
   const b = childWtPlan({ root, name: 'om', branchExists: true });
-  assert.equal(b.newBranch, false); assert.deepEqual(b.git.slice(-2), [childWtDir(root, 'om'), 'worktree-om']);
-  assert.equal(childWtPlan({ root, name: 'om', dirExists: true }).via, 'blocked');
+  assert.equal(b.newBranch, false); assert.deepEqual(b.git.slice(-2), [slot1, 'worktree-om']);
+  const skipped = childWtPlan({ root, name: 'om', existingDirs: [slot1] });
+  assert.equal(skipped.via, 'add'); assert.equal(skipped.dir, slot2, 'git 목록에 없는 폴더가 있으면 다음 슬롯으로 건너뛴다');
   assert.equal(boardMakesWorktree('claude'), false); assert.equal(boardMakesWorktree('omo'), true); assert.equal(boardMakesWorktree('codex'), true);
 });
 
@@ -99,12 +102,12 @@ test('P382 omoMainWarning·omoBranchNote: omo만, 주 체크아웃이고 --workt
 });
 
 // ---------- spawnChild ----------
-test('P382 --kind omo --worktree: 판이 git worktree add로 <리포>/.claude/worktrees/<이름>(브랜치 worktree-<이름>)을 만들고 그 폴더에서 띄운다(claude -w 인자 없음)', async () => {
+test('P382 --kind omo --worktree: 판이 git worktree add로 <리포>/.atrium/worktrees/wt-1(브랜치 worktree-<이름>)을 만들고 그 폴더에서 띄운다(claude -w 인자 없음)', async () => {
   const { b, dir, add, stop } = await board();
   try {
     const lead = add('lead');
     const r = await b.branch.spawnChild(lead, { name: 'om', kind: 'omo', worktree: 'om', prompt: '고쳐라', wait: false });
-    const want = path.join(dir, '.claude', 'worktrees', 'om');
+    const want = path.join(dir, '.atrium', 'worktrees', 'wt-1');
     assert.equal(b.spawned.length, 1);
     assert.ok(same(b.spawned[0].cwd, want), b.spawned[0].cwd);
     assert.equal(b.spawned[0].worktree, null, '다른 하네스에 claude -w 인자를 넘기지 않는다');
@@ -121,7 +124,7 @@ test('P382 --kind omo --worktree: 판이 git worktree add로 <리포>/.claude/wo
   } finally { await stop(); }
 });
 
-test('P382 같은 이름의 워크트리가 이미 있으면 다시 쓰고, 브랜치만 남았으면 그 브랜치로 만든다. 워크트리가 아닌 같은 이름 폴더는 띄우지 않는다', async () => {
+test('P382 같은 이름의 워크트리가 이미 있으면 다시 쓰고, 브랜치만 남았으면 그 브랜치로 만든다. 슬롯 자리에 워크트리가 아닌 폴더가 있으면 다음 슬롯을 쓴다', async () => {
   const { b, dir, add, stop } = await board();
   try {
     const lead = add('lead');
@@ -129,17 +132,17 @@ test('P382 같은 이름의 워크트리가 이미 있으면 다시 쓰고, 브�
     G(dir, 'worktree', 'add', '-q', '-b', 'worktree-om', wt, 'main');
     const r = await b.branch.spawnChild(lead, { name: 'om2', kind: 'omo', worktree: 'om', wait: false });
     assert.equal(r.worktreeReused, true); assert.ok(same(b.spawned[0].cwd, wt));
-    // 브랜치만 남음
+    // 브랜치만 남음 → 슬롯 wt-1에 그 브랜치로 만든다
     G(dir, 'branch', 'worktree-cx', 'main');
     const c = await b.branch.spawnChild(lead, { name: 'cx', kind: 'codex', worktree: 'cx', wait: false });
     assert.equal(c.worktreeReused, false); assert.equal(c.worktreeVia, 'git');
+    assert.ok(same(c.worktreePath, path.join(dir, '.atrium', 'worktrees', 'wt-1')));
     assert.ok(await wtOf(dir, 'worktree-cx'));
     assert.equal(c.branchNote, null, 'codex는 OMO 브랜치 표시가 없다');
-    // 워크트리가 아닌 폴더
-    fs.mkdirSync(path.join(dir, '.claude', 'worktrees', 'junk'), { recursive: true });
-    const n = b.spawned.length;
-    await assert.rejects(b.branch.spawnChild(lead, { name: 'jk', kind: 'omo', worktree: 'junk', wait: false }), (e) => e.code === 'name_taken');
-    assert.equal(b.spawned.length, n);
+    // wt-2 자리에 git 목록에 없는 알 수 없는 폴더가 있으면 wt-3으로 건너뛴다
+    fs.mkdirSync(path.join(dir, '.atrium', 'worktrees', 'wt-2'), { recursive: true });
+    const j = await b.branch.spawnChild(lead, { name: 'jk', kind: 'omo', worktree: 'junk', wait: false });
+    assert.ok(same(j.worktreePath, path.join(dir, '.atrium', 'worktrees', 'wt-3')));
   } finally { await stop(); }
 });
 
@@ -149,7 +152,7 @@ test('P382 띄우기가 실패하면 판이 만든 워크트리와 새 브랜치
     const lead = add('lead');
     await assert.rejects(b.branch.spawnChild(lead, { name: 'om', kind: 'omo', worktree: 'om', wait: false }), (e) => e.code === 'spawn_failed');
     assert.equal(await wtOf(dir, 'worktree-om'), null);
-    assert.equal(fs.existsSync(path.join(dir, '.claude', 'worktrees', 'om')), false);
+    assert.equal(fs.existsSync(path.join(dir, '.atrium', 'worktrees', 'wt-1')), false);
     assert.equal(G(dir, 'branch', '--list', 'worktree-om'), '');
   } finally { await stop(); }
 });

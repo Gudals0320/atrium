@@ -220,8 +220,8 @@ test('git 연결이 끊긴 폴더: 두기는 다시 묻지 않는다, 같은 카
 test('끊긴 폴더 찾기·파일 세기 단위', async () => {
   const root = tmp('mtask-orph2-u-');
   G(root, 'init', '-q');
-  assert.deepEqual(wtBasesOf(root, '').map(pathKey), [pathKey(root + '/.claude/worktrees')]);
-  assert.deepEqual(wtBasesOf(root, 'E:/wt').map(pathKey), [pathKey(root + '/.claude/worktrees'), pathKey('E:/wt/' + repoIdOf(root))]);
+  assert.deepEqual(wtBasesOf(root, '').map(pathKey), [pathKey(root + '/.claude/worktrees'), pathKey(root + '/.atrium/worktrees')]);
+  assert.deepEqual(wtBasesOf(root, 'E:/wt').map(pathKey), [pathKey(root + '/.claude/worktrees'), pathKey(root + '/.atrium/worktrees'), pathKey('E:/wt/' + repoIdOf(root))]);
   // 워크트리 워크스페이스(주 체크아웃이 아닌 뿌리)는 보지 않는다
   G(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'i');
   const w2 = tmp('mtask-orph2-u2-') + '/w'; G(root, 'worktree', 'add', '-q', '--detach', w2);

@@ -37,7 +37,7 @@ import { TEXTS } from './texts/wt-orphans.mjs';
 import { isBoardRuntime } from './land-git.mjs';
 import { liveGitMark, removeLeftover, finishRemove } from './wt-leftovers.mjs';
 import { mainCheckoutOf, RECORD_FILE_MAX } from './records.mjs';
-import { boardWtBase } from './worktree-names.mjs';
+import { boardWtBase, slotWtBase, isSlotWorktree } from './worktree-names.mjs';
 import { boardWtRoot } from './child-worktree.mjs';
 import { parseWorktreeList } from './worktree-areas.mjs';
 const t = makeT(TEXTS, 'wt-orphans');
@@ -144,7 +144,7 @@ export function wtBasesOf(root, wtRoot = '') {
   if (!root) return [];
   const main = mainCheckoutOf(root);
   if (!main || pathKey(main) !== pathKey(root)) return [];
-  const list = [boardWtBase(root, ''), ...(wtRoot ? [boardWtBase(root, wtRoot)] : [])].map((p) => p.replace(/\/+$/, ''));
+  const list = [boardWtBase(root, ''), slotWtBase(root, ''), ...(wtRoot ? [slotWtBase(root, wtRoot)] : [])].map((p) => p.replace(/\/+$/, ''));
   const seen = new Set();
   return list.filter((p) => { const k = pathKey(p); if (seen.has(k)) return false; seen.add(k); return true; });
 }
@@ -221,6 +221,7 @@ export function attachWtOrphans(b, { now = () => Date.now(), graceMs = ORPHAN_GR
     for (const x of all || []) {
       const merge = isMergeBotWt(x.path, w.root);
       if (owned(x.key) > 0) { since.delete(x.key); if (status.delete(x.key)) { syncCard(w.key); changed(); } continue; }
+      if (isSlotWorktree(x.path, w.root, wtRoot()) && !x.branch && x.detached) { since.delete(x.key); if (status.delete(x.key)) { syncCard(w.key); changed(); } continue; } // 대기 중인 빈 슬롯(detached HEAD)은 주인 없음이 아니다
       if (!merge && !isWorker(x)) continue;
       if (!since.has(x.key)) since.set(x.key, { at: now(), wsKey: w.key });
       if (now() - since.get(x.key).at < (merge ? 0 : graceMs)) continue;
