@@ -30,6 +30,7 @@ import { boardLang } from './notice-lang.mjs'; // P420: 창·CLI 오류 글은 �
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/sessions.mjs';
 import { resumable, harnessResumable } from './harness.mjs'; // P170: 판이 이어 갈 수 있는 하네스(codex, opencode, pi)
+import { syncAgyConvId } from './keep-worker.mjs'; // AGY --keep /clear 뒤 새 대화 ID 갱신
 import { readDraftBox } from './draft-aside.mjs'; // P170: 하네스 입력 칸에 보내지 않은 글이 있는가
 import { resumeCwdOf, humanWake, tellParent, tellSession, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { innerWork, fileSignals, readerSignals, procsCpuMs } from './inner-work.mjs';
@@ -514,9 +515,18 @@ export class Sleeper {
     this.learnAt ||= new Map();
     let n = 0;
     for (const s of b.sessions.values()) {
-      if ((s.kind || 'claude') === 'claude' || !s.paneId || s.rt.sleep || !s.harnessPlan || s.harnessPlan.harnessSessionId || !this.harnessOk(s) || this.machineOf(s)) continue; // P455: 원격은 learnRemoteIds(ssh)
-      if (now - (this.learnAt.get(s.sessionId) || 0) < LEARN_MS) continue;
-      this.learnAt.set(s.sessionId, now);
+      if ((s.kind || 'claude') === 'claude' || !s.paneId || s.rt.sleep || !s.harnessPlan || !this.harnessOk(s) || this.machineOf(s)) continue; // P455: 원격은 learnRemoteIds(ssh)
+      // AGY는 /clear·/new 뒤 대화 ID가 바뀔 수 있으므로 이미 ID가 있어도 상태 줄(meter.conv)·agySessionOf(_agyClearAt)로 새 ID를 따라간다
+      if (s.kind === 'agy') {
+        if (now - (this.learnAt.get(s.sessionId) || 0) < LEARN_MS && !s._agyClearAt) continue;
+        this.learnAt.set(s.sessionId, now);
+        if (syncAgyConvId(b, s, { by: 'sleep' })) { n++; continue; }
+        if (s.harnessPlan.harnessSessionId) continue;
+      } else {
+        if (s.harnessPlan.harnessSessionId) continue;
+        if (now - (this.learnAt.get(s.sessionId) || 0) < LEARN_MS) continue;
+        this.learnAt.set(s.sessionId, now);
+      }
       let id = null; try { id = b.harnessSessionIdOf(s); } catch {}
       if (!id) continue;
       const lid = String(id).toLowerCase();
@@ -1073,6 +1083,7 @@ export class Sleeper {
       // 되돌아가기 화면이 열린 채 /exit와 Enter가 들어가면 고른 동작(파일까지 되돌리기)이 실행된다: 먼저 닫고, 닫지 못하면 잠재우지 않는다(take-back.mjs)
       if (claude && rt.term.present && b.takeBack && !(await b.takeBack.settle(s))) { this.block(s, 'sleep_failed'); throw apiError('still_running', BT(b, 'sleep.stillRunningKeys', { name: s.name, kind: 'claude' })); }
       if (mach && !harnessConvId(s)) await this.learnRemote(s, { force: true }); // P455: 원격 대화 ID를 아직 모르면 잠재우기 직전에 한 번 더 찾는다
+      if (!mach && s.kind === 'agy') syncAgyConvId(b, s, { by: 'sleep' }); // AGY /clear·/new 뒤 최신 대화 ID로 갱신 후 잠든다
       const conv = this.convFor(s);
       if (mach && s.harnessPlan && s.harnessPlan.machine !== mach) { s.harnessPlan = { ...s.harnessPlan, machine: mach }; b.store.updateSession(s.sessionId, { harnessPlan: s.harnessPlan }); } // P455: 잠들면 패널이 없다. 같은 기계에서 깨우도록 판 기록에
       if (!claude) {

@@ -53,6 +53,7 @@ import { checkKeys, keyChain, keysBy } from './keys.mjs'; // P104: 휴대폰 키
 import { reopenSession } from './user-close.mjs'; // P125
 import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv, buildResumeArgs, predictTrust, transcriptPathFor, slash, recoveryPlan, writeBoardPlugin, convIdOf } from './launch.mjs';
 import { applyLean, leanArgs, leanArgsOf, leanView } from './worker-tools.mjs'; // lean-workers: 하위 워커 가볍게 띄우기
+import { syncAgyConvId } from './keep-worker.mjs'; // AGY --keep /clear 뒤 새 대화 ID 갱신
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
 import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest, agyScreenAsk } from './state.mjs';
@@ -1660,6 +1661,8 @@ export class Backend {
 
   // ---------- P115: Claude Code 밖 하네스(harness.mjs) ----------
   harnessResumable(s) { return harnessResumable(s); }
+  // AGY 상태 줄 보고·파일에서 새 대화 ID를 받아 harnessPlan.harnessSessionId를 갱신한다
+  noteAgyConv(s, id, { by = 'statusline' } = {}) { return syncAgyConvId(this, s, { by, candidate: id }); }
   // 하네스 세션 ID(이어 가기): 판이 정한 것(opencode·pi) → 기록 → 터미널이 아는 것 → Codex rollout(그 폴더, 띄운 뒤)
   harnessSessionIdOf(s) {
     const plan = s.harnessPlan || {};
