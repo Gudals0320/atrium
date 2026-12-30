@@ -220,7 +220,7 @@ try {
       }
     }
     await pg.route(/\/web\/upload\?/, (r) => r.abort()); await x.pick([{ name: '회의 기록.txt', mimeType: 'text/plain', buffer: pdf }]); await pg.waitForSelector('[data-role=mp-photo][data-state=fail]', { timeout: 20000 }); await sleep(300);
-    await pg.$eval('[data-role=mp-photo][data-state=fail]', (e) => e.scrollIntoView({ inline: 'center' })); await sleep(200); await x.shot('failed');
+    await pg.$eval('[data-role=mp-photo][data-state=fail]', (e) => e.scrollIntoView({ inline: 'center' })); await pg.waitForFunction(() => !document.querySelector('.mt-mp-toast'), null, { timeout: 15000 }).catch(() => {}); await sleep(200); await x.shot('failed');
     check('[' + tag + '] 실패한 파일이 남고 입력 줄이 화면 안', okRow(await pg.evaluate(MEASURE)) && /^파일 1개를 올리지 못했습니다/.test(await pg.textContent('[data-role=mp-photo-line]')));
     await pg.unroute(/\/web\/upload\?/); await pg.tap('[data-state=fail] [data-action=mp-photo-retry]'); await pg.waitForFunction(() => !document.querySelector('[data-role=mp-photo]:not([data-state=done])'), null, { timeout: 20000 });
     check('[' + tag + '] 실패한 파일을 다시 올린다', true); await x.end();

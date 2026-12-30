@@ -530,6 +530,7 @@ html.mt-mp-on :is(input:not([type="checkbox"], [type="radio"], [type="range"], [
 .mt-mp-thumb.file[data-state=wait] .doc b, .mt-mp-thumb.file[data-state=work] .doc b { color: var(--dim); }
 .mt-mp-thumb.file[data-state=fail] { width: 146px; } .mt-mp-thumb.file[data-state=fail] .doc { left: 32px; padding-left: 4px; } .mt-mp-thumb.file .again { right: auto; width: 34px; color: var(--bad); }
 .mt-mp-tray-line { flex: 1 0 160px; min-width: 0; max-height: 52px; overflow-y: auto; overflow-wrap: anywhere; /* 사진이 많으면 그림 쪽이 스크롤한다. 줄 높이는 그림 높이를 넘지 않는다(lib/mobile.js TRAY_ROW) */ font-size: 0.7813rem; line-height: 1.35; color: var(--dim); }
+.mt-mp-tray-line:not([data-tone=bad]) { flex: 0 0 auto; max-width: 160px; } /* 짧은 셈 글은 제 폭만: 파일 칸이 넓어 자리를 아낀다 */
 .mt-mp-tray-line[data-tone=bad] { color: var(--bad); }
 .mt-mp-input[data-tray=inline] .mt-mp-tray { flex: 0 1 auto; max-width: max(48px, calc(100% - 300px)); } /* 300px = 둥근 단추 넷과 사이, 입력칸 최소 84px */
 .mt-mp-input[data-tray=inline] textarea { min-width: 84px; }
