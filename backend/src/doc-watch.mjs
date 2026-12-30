@@ -196,7 +196,54 @@ export class DocWatch {
     if (!s || (s.kind || 'claude') === 'shell' || !s.workspaceKey) return;
     try { this.store().addEvent(sessionId, 'human_turn', { ws: s.workspaceKey, via }, this.now()); } catch {}
   }
+  // hook이 있는 세션인가(가짜 판 시험처럼 b.hooked가 없으면 기존대로 hooked로 본다)
+  hooked(s) { return typeof this.b.hooked === 'function' ? !!this.b.hooked(s) : true; }
+  // hook 없는 지휘 세션(AGY 등)은 UserPromptSubmit 앞문이 동작하지 않으므로, 밀린 지휘 알림(intro·start·warn·drift)을 CLI 응답에서 꺼내 실어 준다.
+  // includeStart/includeDrift: delegateLine이 별도로 처리할 때는 중복을 피하기 위해 끌 수 있다.
+  hooklessNotice(s, { via = 'cli', includeStart = true, includeDrift = true } = {}) {
+    try {
+      if (!s || !s.workspaceKey || this.hooked(s)) return null;
+      const root = this.rootOf(s);
+      if (!root || !this.isLead(s, root)) return null;
+      const sid = s.sessionId;
+      const st = this.store();
+      const lines = [];
+      let dirty = false;
+      const intro = this.introLine(s);
+      if (intro) {
+        lines.push(intro); dirty = true;
+        try { st.setMeta('leadTold:' + sid, { at: this.now(), via }); } catch {}
+      }
+      if (includeStart) {
+        const sp = this.startPending.get(sid);
+        if (sp) {
+          this.startPending.delete(sid); dirty = true;
+          if (needsDocStart(sp.root)) {
+            lines.push(sp.line);
+            try { st.addEvent(sid, 'doc_start_sent', { via }); } catch {}
+          }
+        }
+      }
+      const warn = this.pending.get(sid);
+      if (warn) {
+        this.pending.delete(sid); dirty = true;
+        lines.push(warn);
+        try { st.addEvent(sid, 'doc_warn', { via, line: warn }); } catch {}
+      }
+      if (includeDrift) {
+        const drift = this.driftPending.get(sid);
+        if (drift) {
+          this.driftPending.delete(sid); dirty = true;
+          lines.push(drift);
+          try { st.addEvent(sid, 'doc_drift_sent', { via }); } catch {}
+        }
+      }
+      if (dirty) this.pushCtx(sid);
+      return lines.length ? lines.join('\n') : null;
+    } catch (e) { if (this.b.log) this.b.log('doc hookless notice error', e && e.stack); return null; }
+  }
   // lead-canon B1: 위임 순간 명령 결과에 실을 정본 한 줄 | null. 지휘 세션의 한 턴에 한 번
+  // hook 없는 지휘 세션(AGY 등)은 UserPromptSubmit 앞문이 없어 밀린 introLine·문서 경고·BRIEF 밀림도 함께 실어 누락을 막는다.
   async delegateLine(caller) {
     try {
       if (!caller || !caller.workspaceKey) return null;
@@ -204,26 +251,34 @@ export class DocWatch {
       if (!root || !this.isLead(caller, root)) return null;
       const sid = caller.sessionId;
       const now = this.now();
+      const hookless = !this.hooked(caller);
       const turn = (caller.rt && caller.rt.turn && caller.rt.turn.startedAt) || 'w' + Math.floor(now / 600000);
-      if (this.delegateSaid.get(sid) === turn) return null;
-      const L = this.langOf(caller);
-      const st = this.store();
-      const sp = this.startPending.get(sid);
-      if (sp) { // 문서 없음: P346 줄을 다음 전달 대신 여기에(중복 없이)
-        this.startPending.delete(sid); this.pushCtx(sid);
-        if (!needsDocStart(sp.root)) return null;
-        this.delegateSaid.set(sid, turn);
-        try { st.addEvent(sid, 'doc_start_sent', { via: 'delegate' }); } catch {}
-        return t(L, 'delegate.start');
+      let base = null;
+      if (this.delegateSaid.get(sid) !== turn) {
+        const L = this.langOf(caller);
+        const st = this.store();
+        const sp = this.startPending.get(sid);
+        if (sp) { // 문서 없음: P346 줄을 다음 전달 대신 여기에(중복 없이)
+          this.startPending.delete(sid); this.pushCtx(sid);
+          if (needsDocStart(sp.root)) {
+            this.delegateSaid.set(sid, turn);
+            try { st.addEvent(sid, 'doc_start_sent', { via: 'delegate' }); } catch {}
+            base = t(L, 'delegate.start');
+          }
+        } else if (docsOn(root)) {
+          const d = await this.driftOf(caller.workspaceKey, root);
+          if (overThreshold(d, now)) {
+            this.delegateSaid.set(sid, turn);
+            st.setMeta('docsDrift:' + caller.workspaceKey, driftMark(d, now, caller.name)); // 턴 끝 알림이 같은 밀림을 되풀이하지 않게
+            if (this.driftPending.delete(sid)) this.pushCtx(sid);
+            try { st.addEvent(sid, 'doc_drift_sent', { via: 'delegate', brief: d.sha, n: d.n, turns: d.turns }); } catch {}
+            base = t(L, 'delegate.drift', driftVars(d, now));
+          }
+        }
       }
-      if (!docsOn(root)) return null;
-      const d = await this.driftOf(caller.workspaceKey, root);
-      if (!overThreshold(d, now)) return null;
-      this.delegateSaid.set(sid, turn);
-      st.setMeta('docsDrift:' + caller.workspaceKey, driftMark(d, now, caller.name)); // 턴 끝 알림이 같은 밀림을 되풀이하지 않게
-      if (this.driftPending.delete(sid)) this.pushCtx(sid);
-      try { st.addEvent(sid, 'doc_drift_sent', { via: 'delegate', brief: d.sha, n: d.n, turns: d.turns }); } catch {}
-      return t(L, 'delegate.drift', driftVars(d, now));
+      if (!hookless) return base;
+      const extra = this.hooklessNotice(caller, { via: 'delegate', includeStart: false, includeDrift: !base });
+      return [extra, base].filter(Boolean).join('\n') || null;
     } catch (e) { if (this.b.log) this.b.log('doc delegate line error', e && e.stack); return null; }
   }
   check(root) {
@@ -303,8 +358,9 @@ export class DocWatch {
     }
     const line = this.pending.get(sid);
     const drift = this.driftPending.get(sid); // canon-drift
-    const s = d.origin === 'human' && this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null; // lead-canon: 지휘 한 줄은 사람 글(판 입력창·휴대폰)에만
-    const intro = s ? this.introLine(s) : null;
+    const sess = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null;
+    // lead-canon: Claude(hooked)는 사람 글(origin human)에만, hook 없는 지휘 세션(AGY 등)은 앞문이 없으므로 첫 보통 판 전달(워커 done·알림 포함)에도 지휘 한 줄을 싣는다
+    const intro = sess && (d.origin === 'human' || !this.hooked(sess)) ? this.introLine(sess) : null;
     if (!line && !drift && !intro) return undefined;
     this.pending.delete(sid); this.driftPending.delete(sid);
     d.text = d.text + '\n\n' + [intro, line, drift].filter(Boolean).join('\n');

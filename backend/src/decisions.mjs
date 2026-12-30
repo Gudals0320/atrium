@@ -74,7 +74,8 @@ import { isLaneCard } from './lane-drive.mjs'; // P501: 레인 멈춤·관리자
 import { isLoopsCard } from './loops-retired.mjs'; // 걷은 루프 알림 카드(판 세션이 아니다)
 import { isWtCard } from './wt-orphans.mjs'; // uc3d492: 주인 없이 남은 워크트리 사람 카드(판 세션이 아니다)
 import { convoSourceOf } from './convo-jump.mjs'; // u480f98: 대화에서 보기
-import { CONVO_KINDS } from './convo-read.mjs';
+import { CONVO_KINDS, agyLatestUserMsg } from './convo-read.mjs';
+import { agyLastStep } from './agy-tasks.mjs';
 // P420: 글은 texts/decisions.mjs. 답 줄(머리·낱말)은 받는 세션의 언어, atrium ask·todo 오류는 부른 세션의 언어, 카드 답하기 API 오류는 판 언어
 import { makeT } from './texts/index.mjs';
 import { TEXTS } from './texts/decisions.mjs';
@@ -187,10 +188,13 @@ function answerWord(a, kind, lang) {
 
 export class Decisions {
   // b: 백엔드(sessions, store, queue, api, web, log, touch?). branch: Branch(relIndex)
-  constructor(b, branch, { answerGraceMs = 5000, now = null, groupMs = envMs(process.env.ATRIUM_ANSWER_GROUP_MS, GROUP_MS), listMs = envMs(process.env.ATRIUM_ANSWER_LIST_MS, LIST_MS), autoDelayMs = envMs(process.env.ATRIUM_AUTO_CARD_DELAY_MS, process.env.NODE_TEST_CONTEXT ? 0 : AUTO_CARD_DELAY_MS) } = {}) {
+  constructor(b, branch, { answerGraceMs = 5000, now = null, groupMs = envMs(process.env.ATRIUM_ANSWER_GROUP_MS, GROUP_MS), listMs = envMs(process.env.ATRIUM_ANSWER_LIST_MS, LIST_MS), autoDelayMs = envMs(process.env.ATRIUM_AUTO_CARD_DELAY_MS, process.env.NODE_TEST_CONTEXT ? 0 : AUTO_CARD_DELAY_MS), agyReadDelays = [150, 350, 700, 1200], readAgyUser = null } = {}) {
     this.autoDelayMs = autoDelayMs; this.autoWait = new Map(); // card-replies: 세션 ID → 자동 카드를 기다리는 턴 끝의 타이머
     this.groupMs = groupMs; this.listMs = listMs; this.soon = new Map(); // card-replies: 세션 ID → 쉬는 세션에 모은 답을 보낼 타이머
     this.b = b; this.branch = branch; this.answerGraceMs = answerGraceMs;
+    this.agyReadDelays = agyReadDelays; // hook 없는 AGY 터미널 입력이 SQLite에 기록되길 기다리는 간격(ms)
+    this.readAgyUser = readAgyUser; // 시험용 주입 또는 기본 AGY SQLite 읽기
+    this.agyJudgedIdx = new Map(); // 세션 ID → 이미 카드 판정에 쓴 AGY steps.idx 상한(같은 턴 글 재판정 방지)
     this.now = now || (() => Date.now()); // P292: 시험이 가짜 시계로 바꾼다
     this.wakeTimer = null; // P292: 숨긴 카드를 띄울 타이머
     this.notified = new Map(); // P357: 세션 ID → 최근에 웹 푸시로 알린 카드 질문 [{ q, at }](같은 뜻으로 바뀐 자동 카드를 다시 알리지 않는다)
@@ -720,7 +724,17 @@ export class Decisions {
     const watch = seen.filter((d) => !closed.includes(d.id));
     if (!cmd) this.keepOpen(sessionId, active.filter((d) => !closed.includes(d.id) && (d.auto ? d.kind !== 'guard' : d.kind === 'decide' || d.kind === 'check')).map((d) => d.id));
     if (watch.length || (closed.length && deliveryId)) {
-      const e = { text, where, ids: new Set(watch.map((d) => d.id)), closed: new Set(closed), deliveryId, front, in: !deliveryId, after: false, done: null };
+      const s = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sessionId) : null;
+      // hook 없는 AGY 터미널 직접 입력: Enter 시점에는 text가 null이고 AGY SQLite(steps.step_type=14)에 아직 기록 전일 수 있다.
+      // Enter 직전 마지막 step idx를 스냅샷해 두고(중복 판정 방지용 agyJudgedIdx와 큰 쪽), judgeText/lookAgain에서 새 사용자 메시지를 읽어 판정한다.
+      let agyWait = null;
+      if (text == null && where === 'terminal' && s && s.kind === 'agy') {
+        if (s._modelFind && !s._modelFind.file) s._modelFind = null; // 갓 뜬 AGY 세션의 null 캐시(30초)를 비워 새 DB를 찾게 한다
+        const curIdx = this.agyStepIdx(s);
+        const prevIdx = this.agyJudgedIdx.get(sessionId);
+        agyWait = { afterIdx: Math.max(curIdx ?? -1, prevIdx ?? -1), enteredAt: at };
+      }
+      const e = { text, where, ids: new Set(watch.map((d) => d.id)), closed: new Set(closed), deliveryId, front, in: !deliveryId, after: false, done: null, ...(agyWait ? { agyWait } : {}) };
       const list = [...(this.looks.get(sessionId) || []), e];
       while (list.length > LOOKS_MAX) { const i = list.findIndex((x) => x.in || !x.closed.size); if (i < 0) break; list.splice(i, 1); } // 카드를 닫았고 아직 가지 않은 글은 버리지 않는다(거두면 다시 연다)
       this.looks.set(sessionId, list);
@@ -730,6 +744,42 @@ export class Decisions {
       e.done = ask.length ? this.judgeText(sessionId, e, ask) : Promise.resolve();
     }
     return closed;
+  }
+  // AGY 세션의 현재 마지막 steps.idx(DB가 없거나 원격이면 null)
+  agyStepIdx(s) {
+    if (this.readAgyUser) return this.readAgyUser(s, { lastOnly: true });
+    try {
+      const f = this.b.agyFileOf ? this.b.agyFileOf(s) : null;
+      return f ? agyLastStep(f) : null;
+    } catch { return null; }
+  }
+  // AGY 대화 기록에서 afterIdx 뒤에 새로 기록된 사람 글을 한 번 읽는다 → { idx, text } | null
+  readAgyUserNow(sid, wait) {
+    const s = this.b.sessions && this.b.sessions.get ? this.b.sessions.get(sid) : null;
+    if (!s || s.kind !== 'agy') return null;
+    if (s._modelFind && !s._modelFind.file) s._modelFind = null;
+    const afterIdx = Math.max(wait.afterIdx ?? -1, this.agyJudgedIdx.get(sid) ?? -1);
+    const sinceAt = afterIdx < 0 && wait.enteredAt ? wait.enteredAt - 5000 : 0;
+    try {
+      const got = this.readAgyUser
+        ? this.readAgyUser(s, { afterIdx, sinceAt })
+        : (() => { const f = this.b.agyFileOf ? this.b.agyFileOf(s) : null; return f ? agyLatestUserMsg(f, { afterIdx, sinceAt }) : null; })();
+      if (!got || !got.text) return null;
+      return humanPrompt(got.text) ? { idx: Number(got.idx ?? afterIdx + 1), text: String(got.text) } : null;
+    } catch { return null; }
+  }
+  // hook 없는 AGY 터미널 입력 직후 SQLite에 새 사용자 글이 쓰이길 짧게 기다려 읽는다
+  async waitAgyUserText(sid, wait, want) {
+    const first = this.readAgyUserNow(sid, wait);
+    if (first) return first;
+    for (const ms of this.agyReadDelays || []) {
+      if (!want() || !this.b.sessions.has(sid)) return null;
+      await new Promise((res) => setTimeout(res, ms));
+      if (!want() || !this.b.sessions.has(sid)) return null;
+      const got = this.readAgyUserNow(sid, wait);
+      if (got) return got;
+    }
+    return null;
   }
   // 짧은 말("네", "2번")이 가리키는 카드인가: 마지막으로 끝난 턴 뒤에 만들었고, 그 턴의 답이 다른 것을 묻고 끝나지 않았다(카드 말고 "그 전에 커밋할까요?"에 한 대답일 수 있다)
   askedLast(sid) {
@@ -793,6 +843,29 @@ export class Decisions {
     const s = this.b.sessions.get(sid);
     const before = s && s.rt ? s.rt.lastAnswer || null : null;
     const want = () => this.activeOpen(sid).some((d) => e.ids.has(d.id));
+    // hook 없는 AGY 터미널 직접 입력: SQLite에서 직전 사용자 글을 읽어 규칙(1단계) → 봇(2단계) 순으로 판정한다
+    if ((e.text == null || !String(e.text).trim()) && e.agyWait) {
+      const got = await this.waitAgyUserText(sid, e.agyWait, want);
+      if (got) {
+        this.agyJudgedIdx.set(sid, Math.max(this.agyJudgedIdx.get(sid) ?? -1, got.idx));
+        // /clear 같은 슬래시 명령은 카드 답이 아니다(턴 끝 lookAgain에서도 건너뛴다)
+        if (sendsBare({ origin: 'human', text: got.text })) { e.ids.clear(); return; }
+        e.text = got.text;
+        const openAll = this.activeOpen(sid);
+        const live = openAll.filter((d) => e.ids.has(d.id) && cards.some((c) => c.id === d.id));
+        if (!live.length) return;
+        const liveIds = new Set(live.map((d) => d.id));
+        const rule = ruleAnswers(e.text, openAll.filter((d) => d.kind !== 'guard'), { can: (d) => liveIds.has(d.id), current: this.askedLast(sid) });
+        const ruleHits = live.filter((d) => rule.has(d.id) && rule.get(d.id).verdict === 'answered').map((d) => ({ d, why: rule.get(d.id).why, verdict: 'answered', close: 'answered' }));
+        const ruleClosed = ruleHits.length ? this.closeByText(sid, ruleHits, { where: e.where, by: 'rule' }) : [];
+        for (const id of ruleClosed) { e.ids.delete(id); e.closed.add(id); }
+        if (ruleClosed.length) { this.settle(sid); this.changed(); }
+        const told = live.filter((d) => !ruleClosed.includes(d.id) && rule.has(d.id));
+        if (told.length) this.keptByText(sid, told.map((d) => ({ d, ...rule.get(d.id) })), { where: e.where, by: 'rule' });
+        cards = live.filter((d) => !ruleClosed.includes(d.id) && !rule.has(d.id));
+        if (!cards.length) return;
+      }
+    }
     const rows = e.text == null || !String(e.text).trim() ? cards.map((d) => ({ d, verdict: 'unsure', why: 'no_text', close: null })) : await this.askJudge(sid, 'text', cards, { before, text: e.text }, want);
     try { for (const id of this.applyJudge(sid, rows, 'bot', (id) => (e.ids.has(id) ? e.where : null))) { e.ids.delete(id); e.closed.add(id); } } catch (err) { this.b.log('decision judge apply error', err && err.stack); }
   }
@@ -800,6 +873,17 @@ export class Decisions {
   async lookAgain(sid, looks, answer) {
     try {
       await Promise.all(looks.map((e) => e.done));
+      // AGY 터미널 입력이 judgeText 대기 시간 뒤에야 DB에 쓰였을 때를 대비해 턴 끝에서 한 번 더 읽는다
+      for (const e of looks) {
+        if ((e.text == null || !String(e.text).trim()) && e.agyWait) {
+          const got = this.readAgyUserNow(sid, e.agyWait);
+          if (got) {
+            this.agyJudgedIdx.set(sid, Math.max(this.agyJudgedIdx.get(sid) ?? -1, got.idx));
+            if (sendsBare({ origin: 'human', text: got.text })) { e.ids.clear(); continue; }
+            e.text = got.text;
+          }
+        }
+      }
       const newer = (id) => (this.looks.get(sid) || []).some((e) => !looks.includes(e) && e.ids.has(id)); // 그사이 사람이 또 썼다: 그 글의 턴 끝이 본다
       const whereOf = (id) => { const e = newer(id) ? null : looks.findLast((x) => x.ids.has(id)); return e ? e.where : null; };
       const open = () => this.activeOpen(sid).filter((d) => this.textCloses(d) && whereOf(d.id));

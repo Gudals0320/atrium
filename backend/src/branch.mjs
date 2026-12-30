@@ -973,7 +973,7 @@ export class Branch {
       exit: state === 'exited' && child.rt.exit ? { kind: child.rt.exit.kind, code: child.rt.exit.code ?? null, error: child.rt.exit.error || null } : null, // P337: 끝 화면의 오류 문장(claude -w가 워크트리를 만들지 못함 등)
       firstPrompt: first ? { ...first, docLine: undefined, status: (b.store.getDelivery(first.deliveryId) || {}).status || first.status } : null,
       notice, next: this.nextOf(child, { gated: !!gate && needsTrust, lang }),
-      docLine: (first && first.docLine) || null, // lead-canon B1
+      docLine: (first && first.docLine) || (!prompt && !head && !peer && this.docs && this.docs.hooklessNotice ? this.docs.hooklessNotice(parent, { via: 'child' }) : null), // lead-canon B1 + hook 없는 AGY 지휘 알림
       counts: this.countsOf(parent),
       head: head ? { detached: !child.parentSessionId } : null, // P81
     };
@@ -1588,7 +1588,8 @@ export class Branch {
     // P453: 원격 기계(스위치가 켜져 있고 이 세션이 atrium child를 쓸 때만. 원격 기계 세션·child 없는 오케스트레이션 세션은 없다)
     const canChild = pv.scope !== 'remote' && (!pv.orchestrates || (Array.isArray(pv.allowed) && pv.allowed.includes('child')));
     const machines = canChild ? this.remoteMachinesView() : null;
-    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(machines ? { machines } : {}), ...(pv.orchestrates || pv.scope === 'remote' ? { permissions: pv } : {}), // P449: 원격 기계 세션도
+    const docLine = this.docs && this.docs.hooklessNotice ? this.docs.hooklessNotice(s, { via: 'me' }) : null; // hook 없는 AGY 지휘 세션 첫 알림 보완
+    return { at: Date.now(), me, parent, peers, children, independent, lineage, roles, ...(news ? { news } : {}), ...(plans.length ? { plans } : {}), ...(machines ? { machines } : {}), ...(docLine ? { docLine } : {}), ...(pv.orchestrates || pv.scope === 'remote' ? { permissions: pv } : {}), // P449: 원격 기계 세션도
       commands: { prompt: tb(this.callerLang(s), 'cmdPrompt'), wait: tb(this.callerLang(s), 'cmdWait'), read: tb(this.callerLang(s), 'cmdRead') } }; // P116. P419: 자리표시는 부른 세션의 언어
   }
 }

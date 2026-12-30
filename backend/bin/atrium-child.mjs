@@ -289,7 +289,7 @@ async function main() {
     return;
   }
   if (cmd === 'models') return printModels(x);
-  if (cmd === 'me') { printMe(x); return printInboxPeek(); } // P440: 대기 글 수
+  if (cmd === 'me') { printMe(x); if (x.docLine) say(x.docLine); return printInboxPeek(); } // P440: 대기 글 수 + hook 없는 지휘 알림
   if (cmd === 'relate') return printRelate(x);
   if (cmd === 'child') {
     if (x.resolved) say(T('resolved', { from: x.resolved.from, to: x.resolved.to, how: ['exact', 'alias', 'as-is'].includes(x.resolved.how) ? T('how.' + x.resolved.how) : x.resolved.how }));

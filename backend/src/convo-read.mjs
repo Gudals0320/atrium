@@ -120,6 +120,27 @@ export function agyStepMessages(idx, payload, stepStatus = null) {
   return [];
 }
 
+// AGY 대화 DB에서 afterIdx보다 뒤에 새로 쓰인 최신 사용자 글(step_type=14, 판 알림 제외)을 읽는다.
+// hook 없는 AGY 터미널 직접 입력 직후에는 아직 DB에 안 쓰였을 수 있으므로 afterIdx로 앞 턴 글을 다시 읽지 않게 막는다.
+export function agyLatestUserMsg(file, { afterIdx = -1, sinceAt = 0 } = {}) {
+  if (!file) return null;
+  let db;
+  try {
+    db = new DatabaseSync(file, { readOnly: true });
+    try { db.exec('PRAGMA busy_timeout = 500'); } catch {}
+    const rows = db.prepare('SELECT idx, step_payload FROM steps WHERE idx > ? AND step_type = 14 ORDER BY idx DESC LIMIT 5').all(afterIdx);
+    for (const r of rows) {
+      const msgs = agyStepMessages(r.idx, r.step_payload);
+      for (const m of msgs) {
+        if (m.role !== 'user' || m.notice || !String(m.text || '').trim()) continue;
+        if (afterIdx < 0 && sinceAt > 0 && m.at != null && m.at < sinceAt) continue;
+        return { idx: Number(r.idx), at: m.at ?? null, text: m.text };
+      }
+    }
+    return null;
+  } catch { return null; } finally { try { db && db.close(); } catch {} }
+}
+
 // ---------- 읽기(출처마다 담아 둠) ----------
 const statOf = (f) => { try { return fs.statSync(f); } catch { return null; } };
 // 파일 머리(앞 HEAD_BYTES 바이트, 같은 파일인지 보는 표식) | ''
