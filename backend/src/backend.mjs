@@ -42,7 +42,7 @@ import { ReadView, currentOf } from './read-view.mjs'; // 읽기 화면(session.
 import { StopTurn } from './stop-turn.mjs'; // 읽기 화면의 멈추기 단추
 import { TakeBack } from './take-back.mjs';
 import { ConvoJump, convoAnchorOf } from './convo-jump.mjs'; // u480f98: 할 일 카드 → 대화에서 보기
-import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyInputBox, agyDialogOf, agyRestingBlocked, AGY_REST_CONFIRM_MS } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
+import { tailLines, isTrustDialog, trustDialogOf, TRUST_SCREEN_KINDS, parseChoices, parsePromptLine, parsePermissionDialog, shellPromptState, parseWorktreeExit, promptOnScreen, claudeInputBox, claudeDialog, claudeDetailView, claudeBashBox, codexInputBox, dshInputBox, hermesInputBox, hermesPasteState, codexPasteState, codexPasteWanted, hermesReasoningShown, hermesStateOf, isOmhScreen, omoInputBox, screenTurnFailure, agyInputBox, agyDialogOf, agyRestingBlocked, AGY_REST_CONFIRM_MS, parseAgyQuestionDialog } from './screen.mjs'; // P299: hermesReasoningShown. P309: 셸 안 Hermes·OMH 화면
 import { parseTargets, toLF, clip, isBoardNotice, promptTask } from './text.mjs';
 import { boardLangOfBackend, sessionLangOf } from './lang.mjs'; // P416: 판 언어(세션은 띄울 때의 값을 sessions.lang에 둔다)
 import { writeBoardLang } from './cli-lang.mjs'; // P422: 사람 CLI가 읽는 판 언어 파일
@@ -55,7 +55,7 @@ import { writeSessionSettings, fillSessionHooks, buildStartArgs, buildResumeArgv
 import { applyLean, leanArgs, leanArgsOf, leanView } from './worker-tools.mjs'; // lean-workers: 하위 워커 가볍게 띄우기
 import { homeFrom, homeFromEvents, resumeCwdOf, samePath, tellParent, goneParentText } from './home-wt.mjs'; // P412: 제 워크트리에서 이어 가기
 import { revokeExit } from './exit-revoke.mjs'; // P378
-import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest } from './state.mjs';
+import { newRuntime, applyHook, applyTermStatus, applyAgentDetected, applyAgentReleased, applyExitCode, applyExitText, applyTermDisconnected, deriveState, flags, worktreeExitAsk, trackWaiting, screenPermissionAsk, applyAgyRest, agyScreenAsk } from './state.mjs';
 import { worktreeOf, waitClaudeExit, beginBoardExit, endBoardExit } from './worktree-exit.mjs'; // P71: 워크트리 나가기 질문
 import { summarizeChanges, CHANGE_KINDS } from './changes.mjs';
 import { ResourceMonitor, childProcesses, tableReader } from './resources.mjs';
@@ -1777,8 +1777,13 @@ export class Backend {
     await this.refreshAgent(s);
     try {
       const text = await this.adapter.readScreen(s.paneId, { source: 'visible' });
-      if (TRUST_SCREEN_KINDS.has(s.kind || 'claude') && trustDialogOf(s.kind || 'claude', text)) { s.rt.trustScreen = { at: Date.now() }; this.store.addEvent(s.sessionId, 'trust_dialog', { tail: tailLines(text, 6) }); }
+      if (TRUST_SCREEN_KINDS.has(s.kind || 'claude') && trustDialogOf(s.kind || 'claude', text)) { s.rt.trustScreen = { at: Date.now() }; s.rt.agyAsk = null; this.store.addEvent(s.sessionId, 'trust_dialog', { tail: tailLines(text, 6) }); }
       else if ((s.kind || 'claude') === 'claude' && !this.noteWorktreeExit(s, text)) this.noteScreenPermission(s, text);
+      else if (s.kind === 'agy' && !this.hooked(s)) {
+        const q = parseAgyQuestionDialog(text);
+        s.rt.agyAsk = q ? agyScreenAsk(q) : null;
+        if (s.rt.agyAsk) s.rt.agyRest = null;
+      }
       if (!this.hooked(s)) s.rt.screenAsk = { tail: tailText(text, 14), at: Date.now() };
       if (s.kind === 'agy' && !this.hooked(s)) this.noteAgyRest(s, text); // K12
     } catch {}

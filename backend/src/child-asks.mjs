@@ -6,7 +6,8 @@
 // - 그동안 사람 쪽: 요약의 askRoute { parent, since, escalateAt, escalated, viaCard }를 창이 보고 응답 필요 목록에 흐리게만 보인다(알약 수·N 키·OS 알림에서 뺀다).
 //   휴대폰 푸시도 보내지 않는다(web-push.mjs onState). 맨 위 세션(부모 없음)과 질문 창이 아닌 대기(권한 승인·신뢰·계획 승인)는 지금처럼 사람에게 간다.
 // - 상태는 세션 runtime(rt.askRoute)에 둔다(백엔드를 다시 켜도 같은 질문에 알림을 되풀이하지 않는다). 판 요약(summary)이 sync를 불러 맞춘다.
-import { deriveState, needKey } from './state.mjs';
+import { deriveState, needKey, agyScreenAsk } from './state.mjs';
+import { isAgyTrustDialog, parseAgyQuestionDialog } from './screen.mjs';
 import { clip, BOARD_PREFIX } from './text.mjs';
 import { langFor } from './notice-lang.mjs'; // P420: 알림은 받는 부모의, atrium answer의 오류·결과는 부르는 세션의 언어
 import { makeT } from './texts/index.mjs';
@@ -93,6 +94,20 @@ export function omoAnswerSteps(ask, parsed) {
     if (qs[i] && qs[i].multiSelect) return [{ keys: p.picks.map(String) }, { keys: ['enter'] }];
     return [{ keys: [String(p.picks[0])] }];
   });
+}
+// AGY 질문 창('↑/↓ Navigate · enter Confirm' 꼴)에 칠 방향키 + Enter 키 묶음.
+// 현재 커서 위치(liveSelected 또는 파싱 시점의 selected)에서 목표 보기(pick - 1)까지 up/down 이동 후 enter를 보낸다.
+// 자유 글 입력은 선택지 메뉴에 엉뚱하게 들어갈 수 있어 터미널에서 답하도록 거절한다.
+export function agyAnswerSteps(ask, parsed, lang = 'ko', liveSelected = null) {
+  const qs = ask.questions || [];
+  if (qs.length !== 1 || !parsed.length) throw apiError('answer_in_terminal', t(lang, 'ask.err.noText'));
+  const p = parsed[0];
+  if (p.text != null || !p.picks || p.picks.length !== 1) throw apiError('answer_in_terminal', t(lang, 'ask.err.noText'));
+  const cur = Number.isInteger(liveSelected) ? liveSelected : (Number.isInteger(qs[0].selected) ? qs[0].selected : 0);
+  const delta = (p.picks[0] - 1) - cur;
+  if (delta === 0) return [{ keys: ['enter'] }];
+  if (delta > 0) return [{ keys: Array(delta).fill('down') }, { keys: ['enter'] }];
+  return [{ keys: Array(-delta).fill('up') }, { keys: ['enter'] }];
 }
 
 export class ChildAsks {
@@ -229,6 +244,29 @@ export class ChildAsks {
       const input = claudeAnswerInput(ask, parsed, lang);
       sent = await b.answer({ session: T.sessionId, toolUseId: ask.toolUseId, since: ask.since, ...input });
       if (!sent || !sent.sent) { if (r) r.answeredBy = null; throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: (sent && sent.reason) || '?' })); }
+    } else if (T.kind === 'agy') {
+      if (!T.paneId) { if (r) r.answeredBy = null; throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name })); }
+      // 보내기 직전 실시간 화면을 다시 확인한다: 그사이 질문이 닫혔거나 신뢰·권한 창으로 바뀌었으면 절대 키를 보내지 않는다
+      if (!T.rt.term || T.rt.term.status !== 'blocked') { if (r) r.answeredBy = null; throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' })); }
+      const scr = await b.adapter.readScreen(T.paneId, { source: 'visible' });
+      if (isAgyTrustDialog(scr)) {
+        T.rt.trustScreen = { at: this.now() }; T.rt.agyAsk = null;
+        if (r) r.answeredBy = null;
+        throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'trust_dialog' }));
+      }
+      const live = parseAgyQuestionDialog(scr);
+      const q0 = ask.questions && ask.questions[0];
+      if (!live || !q0 || live.question !== q0.question || live.options.length !== (q0.options || []).length) {
+        if (r) r.answeredBy = null;
+        throw apiError('not_sent', tx('ask.err.notSent', { name: T.name, reason: 'screen_changed' }));
+      }
+      const steps = agyAnswerSteps(ask, parsed, lang, live.selected);
+      for (let i = 0; i < steps.length; i++) {
+        if (i) await new Promise((res) => setTimeout(res, this.stepMs));
+        await b.adapter.paneKeys(T.paneId, steps[i].keys);
+      }
+      // AGY는 이미 enter로 확정했으므로 OmO의 추가 enter(submitMs) 루프를 돌지 않는다(다음 창/입력 칸 오입력 방지)
+      sent = { sent: true, steps: steps.map((x) => x.keys.join('+')) };
     } else {
       if (!T.paneId) throw apiError('sleeping', tx('ask.err.sleeping', { name: T.name }));
       const steps = omoAnswerSteps(ask, parsed);
@@ -247,6 +285,13 @@ export class ChildAsks {
     const t0 = this.now(); let closed = false;
     while (this.now() - t0 < this.settleMs) {
       if (T.kind === 'omo' && b.refreshOmoRecord) { try { b.refreshOmoRecord(T); } catch {} }
+      if (T.kind === 'agy' && T.paneId && T.rt.term && T.rt.term.status === 'blocked') {
+        try {
+          const scr = await b.adapter.readScreen(T.paneId, { source: 'visible' });
+          if (isAgyTrustDialog(scr)) { T.rt.trustScreen = { at: this.now() }; T.rt.agyAsk = null; }
+          else { const next = parseAgyQuestionDialog(scr); T.rt.agyAsk = next ? agyScreenAsk(next, this.now()) : null; }
+        } catch {}
+      }
       if (needKey(deriveState(T.rt)) !== key) { closed = true; break; }
       await new Promise((res) => setTimeout(res, 250));
     }

@@ -361,6 +361,100 @@ export const AGY_REST_CONFIRM_MS = 800;
 export function agyRestingBlocked(text) {
   return !agyDialogOf(text) && agyInputBox(text).found;
 }
+// AGY 워커의 일반 선택지 질문 창 파싱('↑/↓ Navigate · enter Confirm' 꼴) → { question, options, selected } | null.
+// 안전 불변식: 폴더 신뢰 질문(trust_wait)과 명령·파일 접근·계획 승인 창은 절대 부모에게 라우팅하지 않고 사람에게 남긴다(null 반환).
+const AGY_NO_ROUTE = [
+  /Do you trust the contents of this project\?/i,
+  /Yes,\s*I trust this folder/i,
+  /^\s*Requesting permission for\b/im,
+  /^\s*(?:Run this command|Allow access to this file|Do you want to proceed)\?/im,
+  /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?Yes,\s*(?:allow|I trust|and always allow)\b/im,
+  /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?No,\s*(?:deny|exit)\b/im,
+  /^\s*(?:[>❯›]\s*)?(?:\d+[.)]\s*)?Approve plan\b/im,
+  /\[y\/N\]/i,
+  /\by\/enter\s+confirm\b/i,
+];
+const AGY_NO_ROUTE_OPT = /^(?:Yes,\s*(?:allow|I trust|and always allow)|No,\s*(?:deny|exit)|Approve plan)\b/i;
+const AGY_NAV_CONFIRM = /↑\/↓\s*navigate\b/i;
+const AGY_ENTER_CONFIRM = /\benter\s+confirm\b/i;
+const AGY_BOX_RULE = /^\s*[─━═╭╮╰╯│┌┐└┘├┤┬┴┼]+\s*$/;
+export function parseAgyQuestionDialog(text) {
+  if (!text || isAgyTrustDialog(text)) return null;
+  const lines = tailLines(text, 40);
+  if (lines.length < 4) return null;
+  const tail = lines.join('\n');
+  for (const re of AGY_NO_ROUTE) if (re.test(tail)) return null;
+  // 맨 아래쪽에서 '↑/↓ Navigate · enter Confirm' 계열 안내 줄을 찾는다
+  let foot = -1;
+  for (let i = lines.length - 1; i >= 3; i--) {
+    if (AGY_NAV_CONFIRM.test(lines[i]) && AGY_ENTER_CONFIRM.test(lines[i])) { foot = i; break; }
+  }
+  if (foot < 3) return null;
+  const isBorder = (l) => isRuleLine(l) || AGY_BOX_RULE.test(l);
+  let end = foot - 1;
+  while (end >= 0 && isBorder(lines[end])) end--;
+  if (end < 2) return null;
+
+  // 1) 번호 붙은 보기(예: "> 1. red" / "  2. blue")
+  const numRe = /^\s*(?:([>❯›])\s*)?(\d+)[.)]\s+(.+\S)\s*$/;
+  let options = null, selected = 0, firstOpt = -1;
+  const numRows = [];
+  for (let i = end; i >= 0; i--) {
+    if (isBorder(lines[i])) break;
+    const m = lines[i].match(numRe);
+    if (!m) break;
+    numRows.unshift({ idx: i, cur: !!m[1], n: Number(m[2]), label: m[3].trim() });
+  }
+  if (numRows.length >= 2 && numRows.length <= 12 && numRows.every((r, k) => r.n === k + 1)) {
+    options = numRows.map((r) => r.label);
+    const sel = numRows.findIndex((r) => r.cur);
+    selected = sel >= 0 ? sel : 0;
+    firstOpt = numRows[0].idx;
+  } else {
+    // 2) 번호 없는 보기(선택 줄 "> Option A", 비선택 줄 "  Option B", 질문 줄은 같은 열의 일반 글)
+    const curRe = /^(\s*)([>❯›])\s+(.+\S)\s*$/;
+    let curIdx = -1, curIndent = 0;
+    for (let i = end; i >= Math.max(0, end - 14); i--) {
+      if (isBorder(lines[i])) break;
+      const m = lines[i].match(curRe);
+      if (m) { curIdx = i; curIndent = m[1].length; break; }
+    }
+    if (curIdx >= 1) {
+      const optIndent = curIndent + 2;
+      const isPlainOpt = (l) => {
+        if (isBorder(l) || curRe.test(l)) return false;
+        const m = l.match(/^(\s*)(.+\S)\s*$/);
+        return !!m && m[1].length >= optIndent;
+      };
+      const rows = [];
+      let top = curIdx;
+      while (top > 0 && isPlainOpt(lines[top - 1])) top--;
+      let bot = curIdx;
+      while (bot < end && isPlainOpt(lines[bot + 1])) bot++;
+      // 커서 아래에 다른 비선택 줄이 남아 있으면 보기 블록이 끝까지 맞지 않은 것
+      if (bot === end) {
+        for (let i = top; i <= bot; i++) {
+          const m = lines[i].match(curRe);
+          rows.push({ cur: !!m, label: (m ? m[3] : lines[i]).trim() });
+        }
+        if (rows.length >= 2 && rows.length <= 12 && rows.filter((r) => r.cur).length === 1) {
+          options = rows.map((r) => r.label);
+          selected = rows.findIndex((r) => r.cur);
+          firstOpt = top;
+        }
+      }
+    }
+  }
+  if (!options || options.length < 2 || firstOpt < 1) return null;
+  if (options.some((o) => AGY_NO_ROUTE_OPT.test(o))) return null;
+  // 보기 블록 바로 위에서 질문 줄을 찾는다
+  let qIdx = firstOpt - 1;
+  while (qIdx >= 0 && isBorder(lines[qIdx])) qIdx--;
+  if (qIdx < 0) return null;
+  const question = lines[qIdx].replace(/^\s*[?•●◆▶▸]\s*/, '').trim();
+  if (!question) return null;
+  return { question, options, selected };
+}
 // P270: dsh-TUI 입력 칸 읽기(0.20.2). 화면 아래쪽 둥근 상자(╭…╮ 줄과 ╰…╯ 줄) 안이고 첫 줄은 "⌸ ❯ "로 시작해 오른쪽 끝에 "⛶"(전체 화면 편집 단추)가 있다.
 // 여러 줄 글은 상자 안 다음 줄들로 이어진다. 빈 칸은 "⌸ ❯" 뒤가 비어 있다. 상자 위가 대화(사용자 글은 "❯ 글", 답은 "● 글")
 export function dshInputBox(text) {

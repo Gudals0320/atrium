@@ -62,6 +62,7 @@ export function newRuntime({ trustPredicted = false, now = Date.now(), kind = 'c
     compact: null, // P173: 대화 압축 { trigger: manual|auto|…, at, endedAt, behind? } (PreCompact·PostCompact hook). behind: 턴이 도는 동안 뒤에서 도는 압축(trackTools)
     tools: null, // 지금 도는 도구 [{ id, tool, at }]. 주 에이전트의 것만(PreToolUse에 더하고 끝 hook에 뺀다)
     recordAsk: null, // P381: 하네스 기록에서 읽은 열린 질문(omo ask_user_question, omo-record.mjs omoAskOf). hook이 없는 세션의 응답 필요 본문
+    agyAsk: null, // AGY 화면에서 읽은 일반 선택지 질문 창(screen.mjs parseAgyQuestionDialog, 권한·신뢰 제외)
     omoPaused: null, // P427: omo 기록의 생명 주기가 멈춤(paused, 사람의 Esc) { at }. 터미널이 working이어도 쉼으로 본다(omoPausedNow)
   };
 }
@@ -243,7 +244,7 @@ export function applyTermStatus(rt, status, now = Date.now(), extra = {}) {
   // P232(H18): 턴이 끝나면(쉼) 줄을 비우고, 다시 막히면 줄의 다음 질문이 기다리는 ask다
   if (status === 'idle' || status === 'done') rt.askQueue = null;
   if (status === 'blocked') nextAsk(rt);
-  if (status !== 'blocked') { rt.trustScreen = null; rt.screenAsk = null; rt.worktreeExit = null; rt.agyRest = null; }
+  if (status !== 'blocked') { rt.trustScreen = null; rt.screenAsk = null; rt.worktreeExit = null; rt.agyRest = null; rt.agyAsk = null; }
   // hook이 없는 세션의 턴은 터미널 상태로 센다(검토 대기 표시에 쓴다)
   if (rt.hooked === false && status === 'working' && prev !== 'working') rt.turn = { startedAt: now, endedAt: null };
   if (status === 'working') rt.turnError = null; // P383: 새 턴이 돈다(실패한 턴 표시를 내린다)
@@ -269,6 +270,7 @@ export function applyAgyRest(rt, now = Date.now()) {
   if (!rt || rt.kind !== 'agy' || rt.hooked !== false || rt.term.status !== 'blocked' || rt.trustScreen || rt.agyRest) return false;
   rt.agyRest = { at: now };
   rt.screenAsk = null;
+  rt.agyAsk = null;
   if (rt.turn.startedAt && !rt.turn.endedAt) rt.turn.endedAt = now;
   if (rt.workSince != null) { rt.lastWork = { since: rt.workSince, endedAt: now, turnless: false }; rt.workSince = null; }
   return true;
@@ -310,6 +312,7 @@ export function applyAgentReleased(rt, now = Date.now(), { termStopping = false,
   rt.term.status = 'unknown';
   rt.pendingAsk = null;
   rt.recordAsk = null; // P381
+  rt.agyAsk = null;
   rt.turnError = null; // P383
   rt.worktreeExit = null;
   rt.bg = null; // P92: claude가 끝나면 뒤 일도 끝난다
@@ -424,6 +427,7 @@ export function deriveState(rt) {
       if (rt.kind === 'agy' && rt.agyRest) return { state: 'ready', estimate: 'term blocked, no dialog on screen' }; // K12: 질문 없이 blocked로 끝난 AGY(화면에 창 없음, 두 번 읽어 확인)
       if (rt.kind === 'claude' && rt.worktreeExit) return { state: 'waiting', ask: worktreeExitAsk(rt.worktreeExit) };
       if (rt.recordAsk) return { state: 'waiting', ask: rt.recordAsk }; // P381: 기록에서 읽은 질문(본문·선택지). 못 읽으면 아래 화면 끝
+      if (rt.kind === 'agy' && rt.agyAsk) return { state: 'waiting', ask: rt.agyAsk }; // AGY 화면 선택지 질문(권한·신뢰는 trustScreen·screen으로 남아 사람 몫)
       return { state: 'waiting', ask: { kind: 'screen', tail: rt.screenAsk ? rt.screenAsk.tail : null, since: rt.screenAsk ? rt.screenAsk.at : h.at } };
     }
     if (s === 'working') return omoPausedNow(rt) ? { state: 'ready', estimate: 'record paused, term working' } : { state: 'working' }; // P427: 끊긴 omo(백그라운드 일이 남아 7501 working)
@@ -479,5 +483,20 @@ export function flags(rt, { seenAt = null, delivering = 0, quietMs, now = Date.n
     unseen: !!(rt.turn.endedAt && (!seenAt || seenAt < rt.turn.endedAt) && (st === 'ready' || st === 'error' || st === 'sleeping')), // P21: 잠들어도 안 본 답은 검토 대기로 남긴다
     quiet: st === 'working' && quietMs ? now - rt.lastActivityAt > quietMs : false,
     delivering,
+  };
+}
+
+// AGY 화면에서 파싱한 일반 선택지 질문 창 → rt.agyAsk (kind: 'question', ChildAsks.routableAsk 통과)
+export function agyScreenAsk(p, now = Date.now()) {
+  if (!p || !p.question || !Array.isArray(p.options) || p.options.length < 2) return null;
+  const q = String(p.question).trim();
+  const opts = p.options.map((o) => String(o ?? '').trim()).filter(Boolean);
+  if (!q || opts.length < 2) return null;
+  return {
+    kind: 'question',
+    tool: 'agy_screen',
+    summary: `${q} | ${opts.join(' / ')}`.slice(0, 160),
+    questions: [{ question: q, options: opts, multiSelect: false, selected: Number.isInteger(p.selected) ? p.selected : 0 }],
+    since: now,
   };
 }
