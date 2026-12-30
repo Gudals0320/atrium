@@ -204,10 +204,12 @@ export class UnitStops {
 
   // ---------- AGY 백그라운드 셸 장기 hang 감시(BG_STALL_MS) ----------
   bgResting(s) {
-    if (!s) return false;
+    if (!s || s.closedAt || (s.rt && s.rt.sleep)) return false;
+    const prev = this.units.prev.get(s.sessionId);
+    if (prev === 'sleeping' || prev === 'exited') return false;
     const termStatus = s.rt && s.rt.term ? s.rt.term.status : null;
     if (termStatus === 'working') return agyNowFresh(s) && (agyResting(s) || !!(s._agyNow && s._agyNow.rest));
-    return STOPPED.has(this.units.prev.get(s.sessionId)) || termStatus === 'idle';
+    return STOPPED.has(prev) || termStatus === 'idle';
   }
   clearBgStallTimer(sid) {
     const h = this.bgStallTimers.get(sid);
@@ -335,6 +337,7 @@ export class UnitStops {
     if (!HUMAN.has(state) && this.screenHolds.has(s.sessionId)) this.clearHold(s.sessionId, 'screen_brief'); // P441: 막힘이 holdMs 전에 풀렸다
     if (state === 'working' && prev !== 'working' && !HUMAN.has(prev)) this.turnAt.set(s.sessionId, Date.now()); // P281: 턴 시작
     if (state === 'working' && !this.bgResting(s)) this.clearBgStallTimer(s.sessionId); // 새 턴이 열리면 hang 시계 취소
+    if (state === 'sleeping' || state === 'exited') { this.clearBgStallTimer(s.sessionId); this.bgStallSent.delete(s.sessionId); } // 잠듦·종료 시 헛 bg_stall 방지
     if (this.deferred.has(s.sessionId) && prev !== state) { // 쉼으로 돌아오면 다시 본다(압축처럼 턴이 아닌 일도). 턴 끝이면 아래가 바로 본다
       if (STOPPED.has(state)) this.recheckIn(s.sessionId, this.settleMs());
       else { const h = this.deferred.get(s.sessionId); clearTimeout(h.timer); h.timer = null; }

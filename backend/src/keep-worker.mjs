@@ -77,8 +77,8 @@ export function syncAgyConvId(b, s, { by = 'statusline', candidate = null, agySe
   }
   if (!to && !remote && s._agyClearAt) {
     const all = b.sessions && b.sessions.values ? [...b.sessions.values()] : [];
-    // 같은 폴더의 다른 활성 AGY 세션이 아직 대화 ID를 모르면 남의 대화를 훔칠 수 있으므로 폴백을 건너뛴다
-    const siblingUnknown = all.some((o) => o !== s && o.kind === 'agy' && !o.closedAt && sameDir(o.cwd, s.cwd) && !(o.harnessPlan && o.harnessPlan.harnessSessionId));
+    // 같은 폴더의 다른 활성 AGY 세션이 아직 대화 ID를 모르거나 /clear 직후 새 ID를 기다리면 남의 대화를 훔칠 수 있으므로 폴백을 건너뛴다
+    const siblingUnknown = all.some((o) => o !== s && o.kind === 'agy' && !o.closedAt && sameDir(o.cwd, s.cwd) && (!(o.harnessPlan && o.harnessPlan.harnessSessionId) || !!o._agyClearAt));
     if (!siblingUnknown) {
       const taken = all.filter((o) => o !== s && o.kind === 'agy' && !o.closedAt).map((o) => (o.harnessPlan || {}).harnessSessionId).filter(Boolean);
       if (from) taken.push(from);

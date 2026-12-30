@@ -460,6 +460,7 @@ export class WorkUnits {
     if (none || result !== 'ok') selfLand = null;
     const now = Date.now();
     st.updateTry(tr.id, { result, doneText: text, endedAt: now });
+    if (this.stops) { this.stops.clearBgStallTimer(caller.sessionId); this.stops.bgStallSent.delete(caller.sessionId); }
     const canon = result === 'ok' && selfLand ? selfLand.canon || null : null; // k17(M3e): 이번 변경의 관할 정본을 단위 meta에(기다림·다시 대기열·측정이 읽는다). lander가 센 값
     st.updateUnit(unit.id, { status: result === 'failed' ? 'failed' : 'done', closedAt: now, ...(records ? { records } : {}), ...(canon ? { meta: { ...(unit.meta || {}), canon } } : {}) });
     const recLines = recordLines(records, this.langOfId(unit.from)); // P334: 위 세션이 받는 글 끝 "기록 <경로>". P423: 그 세션의 언어

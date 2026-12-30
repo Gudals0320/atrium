@@ -374,7 +374,7 @@ const AGY_NO_ROUTE = [
   /\[y\/N\]/i,
   /\by\/enter\s+confirm\b/i,
 ];
-const AGY_NO_ROUTE_OPT = /^(?:Yes,\s*(?:allow|I trust|and always allow)|No,\s*(?:deny|exit)|Approve plan)\b/i;
+const AGY_NO_ROUTE_OPT = /^(?:Yes,\s*(?:allow|I trust|and always allow)|No,\s*(?:deny|exit)|Approve plan|Allow once|Always allow|Allow for this session|Deny|Reject|Trust this)\b/i;
 const AGY_NAV_CONFIRM = /↑\/↓\s*navigate\b/i;
 const AGY_ENTER_CONFIRM = /\benter\s+confirm\b/i;
 const AGY_BOX_RULE = /^\s*[─━═╭╮╰╯│┌┐└┘├┤┬┴┼]+\s*$/;

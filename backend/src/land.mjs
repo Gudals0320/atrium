@@ -531,7 +531,7 @@ export class Lander {
       const memo = keepMemos(worktree, root);
       if (!memo.ok && !job.force) return { ok: false, why: 'memo_failed', worktree: false, branch: false, failed: memo.failed.slice(0, 5) };
       if (memo.copied.length) this.log('land cleanup kept progress memos ' + JSON.stringify(memo.copied) + ' from ' + worktree);
-      const ig = await keepIgnored(worktree, root, { skip, ...this.ignoredMax }); // 링크를 지우기 전에(링크 안으로는 들어가지 않는다)
+      const ig = slot ? { ok: true } : await keepIgnored(worktree, root, { skip, ...this.ignoredMax }); // 슬롯 파킹은 git clean -fd(-x 없음)로 .gitignore 파일을 지우지 않으므로 백업을 건너뛴다
       if (!ig.ok) {
         const { ok: _, ...info } = ig; // eslint-disable-line no-unused-vars
         this.log('land cleanup could not keep ignored files of ' + worktree + ' ' + JSON.stringify(info) + (job.dropIgnored ? ': removing them (chosen by a person)' : ': worktree left'));
@@ -545,7 +545,7 @@ export class Lander {
         let first = null, last = null;
         for (let i = 0; i < CLEAN_TRIES && !parked; i++) {
           if (i) await sleep(this.cleanDelayMs);
-          const r = await gitRun(worktree, ['checkout', '--detach', ...(job.force ? ['--force'] : []), baseRef]);
+          const r = await gitRun(worktree, ['checkout', '--detach', ...((job.force || runtime) ? ['--force'] : []), baseRef]);
           parked = r.ok; last = r.err; if (!r.ok && first == null) first = r.err;
         }
         if (!parked) return { ok: false, why: 'detach_failed', error: String(first || last || '').slice(0, 300), worktree: false, branch: false, ...(ignored ? { ignored } : {}) };

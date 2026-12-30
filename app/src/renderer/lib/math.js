@@ -149,22 +149,33 @@ function readRawGroup(src, startIdx) {
   return { text: out, end: src.length };
 }
 
+const MAX_DEPTH = 64;
+
 export function parseLatex(src, display = false) {
   const raw = String(src ?? '').trim();
   const toks = tokenize(raw);
   let pos = 0;
+  let depth = 0;
 
   const peek = () => toks[pos] || null;
   const take = () => toks[pos++] || null;
 
   function parseList(stop = null) {
-    const nodes = [];
-    while (pos < toks.length) {
-      const tk = peek();
-      if (stop && stop(tk)) break;
-      const n = parseScript();
-      if (n) nodes.push(n);
+    if (depth >= MAX_DEPTH) {
+      const rest = [];
+      while (pos < toks.length && !(stop && stop(peek()))) { const tk = take(); if (tk) rest.push(el('mtext', tk.v)); }
+      return rest;
     }
+    depth++;
+    const nodes = [];
+    try {
+      while (pos < toks.length) {
+        const tk = peek();
+        if (stop && stop(tk)) break;
+        const n = parseScript();
+        if (n) nodes.push(n);
+      }
+    } finally { depth--; }
     return nodes;
   }
 
@@ -258,6 +269,13 @@ export function parseLatex(src, display = false) {
   function parseAtom() {
     const tk = take();
     if (!tk) return null;
+    if (depth >= MAX_DEPTH) return el('mtext', tk.v);
+    depth++;
+    try {
+      return parseAtomBody(tk);
+    } finally { depth--; }
+  }
+  function parseAtomBody(tk) {
     if (tk.t === '{') {
       const inner = parseList((x) => x.t === '}');
       if (peek() && peek().t === '}') take();
